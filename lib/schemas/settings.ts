@@ -9,7 +9,7 @@
 import { z } from "zod";
 
 import { ehHexValido } from "@/lib/branding/rampa";
-import { normalizarTags } from "@/lib/contacts/tag-normalizada";
+import { normalizarTag, normalizarTags } from "@/lib/contacts/tag-normalizada";
 import { IDIOMAS } from "@/lib/i18n/idiomas";
 import { DIAS_MAXIMO_DO_RECORTE } from "@/lib/kanban/recorte-de-encerrados";
 import { DIAS_MAXIMO_PARA_REABRIR } from "@/lib/leads/janela-do-perdido";
@@ -33,8 +33,6 @@ import { mostrarQuandoSchema } from "./mostrar-quando";
 /**
  * Os idiomas que a interface REALMENTE serve.
  *
- * `en-US` saiu: esteve na lista desde sempre e nunca teve uma linha de
- * tradução — escolhê-lo não mudava nada. Espanhol entrou quando passou a mudar.
  * A fonte é `lib/i18n/idiomas`, para a validação e o dicionário não divergirem:
  * um idioma aceito aqui e desconhecido lá cairia no padrão em silêncio.
  */
@@ -923,6 +921,16 @@ export const crmSettingsSchema = z
      * conferência, e juntar continua sendo um clique de gestor.
      */
     duplicados_por_nome: z.boolean().catch(false),
+    /**
+     * `tag_de_contato_novo` (doc 436, opção B; ideia do #5441): a etiqueta que
+     * a ficha recebe ao NASCER de uma conversa ou importação. Quem a aplica é o
+     * banco, no ramo de INSERT de `fn_upsert_wa_contact` (migration 9611), que
+     * lê esta chave com a mesma régua de `normalizarTag`.
+     *
+     * NASCE DESLIGADA: ausente, vazia ou que não é texto = nenhuma tag, o
+     * comportamento de antes. Ficha que já existe nunca é tocada.
+     */
+    tag_de_contato_novo: z.string().optional().catch(undefined),
   })
   .catch({
     cliente_pela_agenda: false,
@@ -935,6 +943,7 @@ export const crmSettingsSchema = z
     cliente_pela_venda: false,
     pos_venda_dias: 0,
     duplicados_por_nome: false,
+    tag_de_contato_novo: undefined,
   });
 
 /**
@@ -1029,6 +1038,20 @@ export function tagsDaEquipeDaOrg(settings: unknown): string[] {
       ? (settings as Record<string, unknown>).crm
       : undefined;
   return normalizarTags(crmSettingsSchema.parse(crm ?? {}).team_contact_tags);
+}
+
+/**
+ * A tag que a ficha nova recebe nesta organização (doc 436), já normalizada, ou
+ * `null` quando a opção está desligada. Nunca lança: ausente, vazia ou lixo no
+ * jsonb é `null`, a mesma leitura que o banco faz em `fn_upsert_wa_contact`.
+ */
+export function tagDeContatoNovoDaOrg(settings: unknown): string | null {
+  const crm =
+    settings && typeof settings === "object" && !Array.isArray(settings)
+      ? (settings as Record<string, unknown>).crm
+      : undefined;
+  const tag = normalizarTag(crmSettingsSchema.parse(crm ?? {}).tag_de_contato_novo ?? "");
+  return tag === "" ? null : tag;
 }
 
 /**
@@ -1292,6 +1315,45 @@ export function ouvidoriaDeclarada(settings: unknown): OuvidoriaDaOrganizacao {
 /** Atalho booleano para quem só precisa saber se o módulo aceita registro. */
 export function ouvidoriaLigada(settings: unknown): boolean {
   return ouvidoriaDeclarada(settings).ativa === true;
+}
+
+/**
+ * O MÓDULO HOTELARIA POR EMPRESA (migration 9636) — `settings.hotelaria.ativa`.
+ *
+ * A instalação instala o módulo (ADR-0002, `modulos_instalados`); a EMPRESA
+ * ainda decide usá-lo. Numa instalação de agência, o cliente que não é hotel
+ * não vê menu, gatilho, ferramenta da IA, bloco da conversa nem rota da
+ * hotelaria. As duas decisões se somam em `capacidadesLigadas`
+ * (`lib/organizacao/capacidades.ts`) e em `hotelariaLigada`
+ * (`lib/hotelaria/modulo.ts`), nunca em cada consumidor.
+ *
+ * Mesma régua de `ouvidoria`: só o `true` EXPLÍCITO liga; ausente, `false`,
+ * `"true"` ou lixo é desligado, e a leitura nunca lança (o jsonb pode ter sido
+ * escrito por fora, sem passar pelo zod de escrita).
+ */
+export const HOTELARIA_CHAVE = "hotelaria";
+
+export const hotelariaSchema = z
+  .object({
+    /** Ausente/`false`/lixo = desligado. */
+    ativa: z.boolean().catch(false),
+  })
+  .catch({ ativa: false });
+
+export type HotelariaDaOrganizacao = z.infer<typeof hotelariaSchema>;
+
+/** O bloco lido de `organizations.settings`. Nunca lança. */
+export function hotelariaDeclarada(settings: unknown): HotelariaDaOrganizacao {
+  const raiz =
+    settings && typeof settings === "object" && !Array.isArray(settings)
+      ? (settings as Record<string, unknown>)
+      : undefined;
+  return hotelariaSchema.parse(raiz?.[HOTELARIA_CHAVE] ?? {});
+}
+
+/** A chave da EMPRESA, sozinha. O módulo da instalação é somado por quem chama. */
+export function hotelariaAtivaNaEmpresa(settings: unknown): boolean {
+  return hotelariaDeclarada(settings).ativa === true;
 }
 
 /**

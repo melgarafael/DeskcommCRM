@@ -83,6 +83,65 @@ else
   c_ylw "  Ative rodando: bash hostgator-setup-kit/update.sh"
 fi
 
+step "Entradas de fora (webhook do WhatsApp)"
+# ── Por que esta seção existe ────────────────────────────────────────────────
+# O que injeta mensagem no CRM é o webhook `/api/v1/webhooks/waha/<token>`: quem
+# tem aquele token escolhe remetente e conteúdo, e o token viaja na URL — aparece
+# em log de proxy e em histórico de navegador. A assinatura HMAC (header
+# `x-webhook-hmac`, sha512 do corpo cru) fecha esse caminho, e a primeira regra de
+# `lib/waha/webhook-auth.ts` JÁ recusa assinatura presente que não confere.
+#
+# O que depende de configuração é exigir assinatura em TUDO
+# (`WAHA_WEBHOOK_REQUIRE_SIGNATURE=true`), e o default é `false` de propósito: o
+# WAHA community não assina sem `WHATSAPP_HOOK_HMAC_KEY` no contêiner, e ligar por
+# default pararia a ingestão de todo mundo (medido na 2026.7.2 e escrito no
+# próprio módulo). Quem mostra o estado REAL das entregas é a tela `/admin/sistema`
+# (`lib/channels/assinatura-das-entregas.ts`), que sugere ligar quando elas passam
+# a chegar assinadas.
+#
+# Então o kit não decide: mede o que está no `.env` e diz onde olhar. Silêncio
+# aqui é o que faz o dono descobrir a barreira só depois de alguém usá-la.
+# `tr` com escapes octais: aspas simples dentro de `"$( )"` fecham o literal e o
+# script morre com "unexpected EOF" (medido aqui) — octal não tem essa ambiguidade.
+exigencia="$(sed -n 's/^WAHA_WEBHOOK_REQUIRE_SIGNATURE=//p' "$PROJECT_DIR/.env" 2>/dev/null | tail -n 1 | tr -d '\042\047\040\011\015')"
+case "$exigencia" in
+  true)
+    c_grn "✓ o webhook do WhatsApp só aceita entrega com assinatura válida"
+    ;;
+  *)
+    c_dim "  Entrega COM assinatura é verificada e recusada se não conferir."
+    c_dim "  Entrega SEM assinatura é aceita: hoje a barreira é o token do caminho."
+    c_dim "  Veja em /admin/sistema se as últimas entregas chegaram assinadas;"
+    c_dim "  só ligue a exigência depois disso — sem assinatura do outro lado, a ingestão para."
+    ;;
+esac
+
+step "Backups"
+# A retenção existe (`BACKUP_KEEP`, 14 por tipo) e é ela que impede o disco de
+# encher. O que não existia era ALGUÉM OLHANDO: backup que parou de rodar não faz
+# barulho — o `backup.sh` sai com erro para o `>/dev/null` do cron, e o dono só
+# descobre no dia do restore. Recência pela MTIME (`find -mmin`, portátil), não
+# pela data no nome: nome é o que o script escreveu, mtime é quando aquilo existiu.
+pasta_backup="${BACKUP_DIR:-$PROJECT_DIR/backups}"  # o mesmo default do backup.sh, que honra BACKUP_DIR do .env
+if [ ! -d "$pasta_backup" ]; then
+  c_ylw "⚠ não há pasta de backups em $pasta_backup — nada foi salvo nesta instalação."
+elif ! ls "$pasta_backup"/db-*.sql.gz >/dev/null 2>&1; then
+  c_ylw "⚠ nenhum dump do banco em $pasta_backup — o backup nunca rodou (ou foi movido)."
+  c_ylw "  Rode: bash hostgator-setup-kit/backup.sh"
+else
+  ultimo_dump="$(ls -t "$pasta_backup"/db-*.sql.gz 2>/dev/null | head -1)"
+  qtd_dumps="$(ls "$pasta_backup"/db-*.sql.gz 2>/dev/null | wc -l | tr -d ' ')"
+  tamanho_dump="$(du -h "$ultimo_dump" 2>/dev/null | awk '{print $1}')"
+  if [ -z "$(find "$ultimo_dump" -mmin -2880 2>/dev/null)" ]; then
+    c_ylw "⚠ o último dump do banco ($(basename "$ultimo_dump")) é mais velho que 48h — o backup parou de rodar."
+    c_ylw "  Confira o cron e rode: bash hostgator-setup-kit/backup.sh"
+  elif [ -z "$(find "$ultimo_dump" -mmin -60 2>/dev/null)" ]; then
+    c_grn "✓ último dump do banco: menos de 48h atrás ($tamanho_dump, $qtd_dumps guardados)"
+  else
+    c_grn "✓ último dump do banco: menos de 1h atrás ($tamanho_dump, $qtd_dumps guardados)"
+  fi
+fi
+
 step "E-mails de acesso (confirmar conta e redefinir senha)"
 # ── Por que esta seção existe ────────────────────────────────────────────────
 # Num Supabase PRÓPRIO, quem renderiza estes dois e-mails é o GoTrue, e o molde
@@ -114,8 +173,11 @@ case "${NEXT_PUBLIC_SUPABASE_URL:-}" in
     # (a) A rota do app responde? Perguntamos de DENTRO da rede do compose, como
     #     na seção de saúde acima: a rota é pública, mas o host pode estar atrás
     #     de proxy e um erro de TLS aqui seria diagnóstico errado.
-    molde="$(dc exec -T app node -e "
-fetch('http://127.0.0.1:3000/email-templates/confirmation').then(r=>r.text()).then(t=>{console.log(t);process.exit(0)}).catch(()=>process.exit(1))
+    # Abort the HTTP body read inside the container. The outer deadline also covers
+    # the Compose client when it cannot reach the Docker daemon.
+    molde="$(com_prazo 30 docker compose $(dc_files) exec -T app node -e "
+fetch('http://127.0.0.1:3000/email-templates/confirmation', {signal: AbortSignal.timeout(15000)})
+  .then(r=>r.text()).then(t=>{console.log(t);process.exit(0)}).catch(()=>process.exit(1))
 " 2>/dev/null || echo '')"
     if printf '%s' "$molde" | grep -q 'token_hash={{ .TokenHash }}'; then
       c_grn "✓ o app serve o molde em /email-templates/confirmation"
@@ -136,13 +198,24 @@ fetch('http://127.0.0.1:3000/email-templates/confirmation').then(r=>r.text()).th
     # escrito aqui seja URL http(s), e um `s/^CHAVE=//p` entraria nessa varredura
     # como se `//p` fosse o valor configurado.
     chave=GOTRUE_MAILER_TEMPLATES_CONFIRMATION
-    for c in $(docker ps --format '{{.Names}}' 2>/dev/null); do
-      v="$(docker inspect --format \
+    # Share a single deadline across the list and all inspections on this host.
+    fim_da_consulta=$((SECONDS + 30))
+    consulta_completa=1
+    containers="$(com_prazo 30 docker ps --format '{{.Names}}' 2>/dev/null)" || consulta_completa=0
+    for c in $containers; do
+      restante=$((fim_da_consulta - SECONDS))
+      if [ "$restante" -le 0 ]; then consulta_completa=0; break; fi
+      if ! v="$(com_prazo "$restante" docker inspect --format \
         '{{range .Config.Env}}{{println .}}{{end}}' "$c" 2>/dev/null \
-        | sed -n "s/^${chave}=//p" | head -1)"
+        | sed -n "s/^${chave}=//p" | head -1)"; then
+        consulta_completa=0
+        continue
+      fi
       [ -n "$v" ] && { apontado="$v"; dono="$c"; break; }
     done
-    if [ -z "$apontado" ]; then
+    if [ -z "$apontado" ] && [ "$consulta_completa" = 0 ]; then
+      c_ylw "⚠ Não foi possível conferir todos os contêineres para localizar o molde do GoTrue."
+    elif [ -z "$apontado" ]; then
       c_ylw "⚠ nenhum GoTrue desta máquina aponta para o molde do app."
       c_ylw "  Os e-mails de acesso vão sair no modelo padrão, e o link dele NÃO fecha"
       c_ylw "  a sessão quando o clique vem do webmail."

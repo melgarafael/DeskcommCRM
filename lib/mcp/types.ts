@@ -7,10 +7,10 @@ import type { MeetingBookingContext } from "@/lib/agenda/meet-delivery";
  * server core (org, role, actor, supabase admin client).
  */
 import type { z } from "zod";
-import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { Actor } from "@/lib/api/handlers/types";
 import type { Role } from "@/lib/auth/types";
+import type { createAdminClient } from "@/lib/supabase/admin";
 
 export interface McpContext {
   /** Somente o runtime in-process fornece o job original, nunca o cliente MCP. */
@@ -48,8 +48,16 @@ export interface McpContext {
   /** Escopos da linha autenticada; nunca argumentos da ferramenta. */
   tokenScopes?: readonly string[];
   requestId: string;
-  /** Service-role admin client. Tools devem filtrar `organization_id` em toda query. */
-  supabase: SupabaseClient;
+  /**
+   * Service-role admin client. Tools devem filtrar `organization_id` em toda query.
+   *
+   * A anotação é `ReturnType<typeof createAdminClient>`, e não o genérico
+   * `SupabaseClient`, de propósito: é ela que prova a ORIGEM do cliente para a
+   * cerca de tenant (`tests/unit/admin-client-exige-filtro-de-tenant.test.ts`).
+   * Com o genérico, `ctx.supabase` era indistinguível do cliente de sessão e o
+   * caminho de `lib/mcp/server.ts` ficava fora da varredura.
+   */
+  supabase: ReturnType<typeof createAdminClient>;
 }
 
 export type McpToolCategory = "read" | "write" | "handoff";

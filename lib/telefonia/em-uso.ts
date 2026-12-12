@@ -16,8 +16,8 @@
  *
  *  1. o tronco salvo em `voip_trunk_settings` (`/app/settings/voip-trunk`);
  *  2. o tronco da INSTALAÇÃO em `VOIP_TRUNK_ENDPOINT`: sem tronco salvo, a
- *     ligação de saída cai nele (`app/api/v1/calls/route.ts`), e o número (DID)
- *     só se cadastra com ele (`app/api/v1/phone-numbers/route.ts`);
+ *     ligação de saída e o cadastro do número (DID) caem nele
+ *     (`lib/voip/tronco-da-organizacao.ts`);
  *  3. um número ATIVO em `phone_numbers`: é por ele que a ligação de ENTRADA
  *     acha a organização (`workers/voice-agent`), sem ler o tronco salvo;
  *  4. uma ligação SIP já registrada em `voice_calls` (`provider = 'sip'`): é o

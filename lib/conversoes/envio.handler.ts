@@ -67,6 +67,13 @@ import {
   ehEventoDeEtapaMeta,
   rotuloDoEventoDaMeta,
 } from "./regras-meta";
+import {
+  MOTIVO_EXIGIDOS_AUSENTES,
+  identificadoresQueFaltam,
+  rotuloDoIdentificador,
+  valoresDosIdentificadores,
+  type PlataformaDeConversao,
+} from "./identificadores-da-conversao";
 import { lerRegistro, registraEnvio } from "./registro-de-envio";
 import { listarDestinosVendaGoogle, selecionarDestinoVendaGoogle } from "./destinos-venda-google";
 
@@ -93,6 +100,21 @@ export interface EventoDeEtapa {
   eventoMeta?: string;
   destinoGoogle?: DestinoGoogle;
   googleDestinationExplicit?: boolean;
+  /**
+   * Os identificadores que a regra da etapa ESCOLHEU (#5391), no vocabulário
+   * de `identificadores-do-envio.ts`. É a lista que diz o que o payload PODE
+   * carregar — a escolha, não a obrigação. Ausente = padrão de hoje.
+   */
+  identificadores?: readonly string[];
+  /**
+   * O MÍNIMO da etapa (#5391): o que o evento PRECISA carregar para sair.
+   * Vazio/ausente = sem mínimo, que é o comportamento de antes da coluna.
+   *
+   * NÃO é sinônimo de `identificadores`: a escolha diz o que a etapa manda; o
+   * mínimo diz o subconjunto dela que não pode faltar no evento. Um evento pode
+   * escolher `em` e não exigir nada — ou escolher vários e exigir só o `ph`.
+   */
+  identificadoresExigidos?: string[];
 }
 
 export async function processarConversao(
@@ -193,6 +215,7 @@ export async function processarConversao(
     cliqueDeOrigem,
     telefone,
     identidadeDoNavegador,
+    dadosDoContato,
     identificadoresGoogle,
     contaGoogleDoClique,
     googleDoContatoLegado,
@@ -269,6 +292,12 @@ export async function processarConversao(
       protocolo,
       solicitadoEm,
     });
+
+  // ─── O MÍNIMO DA ETAPA (#5391) fica DEPOIS da montagem da conversão: a
+  // conferência pergunta ao transporte o que ele vai de fato mandar, e para
+  // isso precisa do mesmo objeto (`ConversaoOffline`) e da credencial já
+  // resolvida que ele recebe no envio. Ver o bloco antes do `transporte.enviar`.
+
 
   if (vendaGoogle && !registro?.remote_request_id) {
     const destinos = await listarDestinosVendaGoogle(admin, row.organization_id);
@@ -560,12 +589,19 @@ export async function processarConversao(
     if (qualificacao?.eventoMeta) {
       if (!salvo?.event_occurred_at || !salvo.meta_event_name)
         throw new Error("Snapshot do evento de etapa ausente.");
-      qualificacao = { ocorridoEm: salvo.event_occurred_at, eventoMeta: salvo.meta_event_name };
+      // A escolha e o mínimo da etapa (#5391) que o consumidor passou seguem:
+      // o retrato só repõe o evento e a hora.
+      qualificacao = {
+        ...qualificacao,
+        ocorridoEm: salvo.event_occurred_at,
+        eventoMeta: salvo.meta_event_name,
+      };
     } else {
       if (!salvo?.event_occurred_at || !salvo.google_action_id)
         throw new Error("Snapshot da qualificação ausente.");
       if (qualificacao)
         qualificacao = {
+          ...qualificacao,
           ocorridoEm: salvo.event_occurred_at,
           googleActionId: salvo.google_action_id,
         };
@@ -621,7 +657,9 @@ export async function processarConversao(
     ),
     cliqueDeOrigem,
     identidadeDoNavegador,
+    dadosDoContato,
     identificadoresGoogle,
+    identificadores: qualificacao?.identificadores,
     telefone,
     // A coluna tem `DEFAULT 'BRL'` e um CHECK de ISO-4217; o fallback só cobre a
     // linha que teve a moeda apagada à mão.
@@ -633,6 +671,40 @@ export async function processarConversao(
       ? (registro?.meta_event_name ?? qualificacao.eventoMeta)
       : null,
   };
+
+  // ─── O MÍNIMO DA ETAPA (#5391) ─────────────────────────────────────────────
+  //
+  // A regra da etapa pode dizer o que o evento PRECISA levar para sair. Sem
+  // esta trava, o evento saía como `sent` carregando só o telefone: a Meta
+  // recebia, não casava o contato e o livro-razão mostrava sucesso — o defeito
+  // que a issue aponta. `[]` (o padrão da coluna) não barra nada.
+  //
+  // Quais identificadores o evento leva NÃO é decidido aqui (CR da #5391): a
+  // resposta vem de `transporte.identificadoresNoEvento`, que lê a MESMA
+  // montagem do payload (`user_data` na Meta, `userIdentifiers` no Google).
+  // Enquanto esta lista morava aqui, ela repetia `ph`/`fbc`/`fbp` à mão e
+  // dizia "presente" para um dado que o transporte ainda não manda — um e-mail
+  // torto contaria como mínimo cumprido e o evento sairia sem ele. Com a
+  // fonte no transporte, o campo que ele passar a mandar (ou deixar de mandar)
+  // muda a conferência no mesmo commit; o que ele não manda continua
+  // respondendo "ausente", e a etapa que exige esse dado pula COM MOTIVO em
+  // vez de marcar enviado.
+  const exigidos = qualificacao?.identificadoresExigidos ?? [];
+  if (exigidos.length > 0) {
+    const vocabulario: PlataformaDeConversao = plataforma === "google_ads" ? "google" : "meta";
+    const conhecidos = valoresDosIdentificadores(vocabulario);
+    const disponiveis = transporte
+      .identificadoresNoEvento(credencial.credencial, conversao)
+      .filter((campo) => conhecidos.includes(campo));
+    const faltando = identificadoresQueFaltam(exigidos, disponiveis);
+    if (faltando.length > 0) {
+      const detalhe = `Falta no evento: ${faltando
+        .map((valor) => rotuloDoIdentificador(vocabulario, valor))
+        .join(", ")}.`;
+      await registra("skipped", MOTIVO_EXIGIDOS_AUSENTES, detalhe);
+      return ok("skipped", MOTIVO_EXIGIDOS_AUSENTES);
+    }
+  }
 
   // Protocolo já recebido: consultar é a única operação permitida até concluir.
   const resultado =

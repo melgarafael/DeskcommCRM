@@ -94,7 +94,9 @@ esac
 # o caso de amd64 prova que aquele caminho não mudou.
 if [ "${ARM_SEM_IMAGEM:-0}" = 1 ]; then
   case " $* " in
-    *" pull"*|*" up -d"*) exit 1 ;;
+    # Sem pull, a imagem do app também não está no disco: é a pergunta que o
+    # update.sh faz antes de construir (`imagem_do_app_no_disco`).
+    *" pull"*|*" up -d"*|*" image inspect "*) exit 1 ;;
   esac
 fi
 case " $* " in
@@ -290,7 +292,7 @@ echo '── 3b. ARM64 acompanha as próximas versões pelas imagens multiarch p
 # próprias do CRM pela mesma tag, preserva a imagem ARM do WAHA gravada no
 # .env, e usa pull do registry sem tentar compilar na VPS.
 R3B="$WORK/caso3b"; mkdir -p "$R3B"
-montar_instalacao "$R3B" 0 devlikeapro/waha:noweb-arm-2026.7.2
+montar_instalacao "$R3B" 0 devlikeapro/waha:noweb-arm-2026.11.1
 OUT3B="$WORK/saida3b.txt"
 rodar_update "$R3B" aarch64 0 "$OUT3B"; RC3B="$RC"
 ENV3B="$R3B/deskcommcrm/.env"
@@ -308,7 +310,7 @@ check "o scheduler recebe a mesma versão do app" \
 check "a voz recebe a mesma versão do app" \
   grep -q "^VOICE_AGENT_IMAGE=${NS}/deskcomm-voice-agent:0.9.0$" "$ENV3B"
 check "a atualização preserva o WAHA ARM64 escolhido na instalação" \
-  grep -q '^WAHA_IMAGE=devlikeapro/waha:noweb-arm-2026.7.2$' "$ENV3B"
+  grep -q '^WAHA_IMAGE=devlikeapro/waha:noweb-arm-2026.11.1$' "$ENV3B"
 
 # ─────────────────────────────────────────────────────────────────────────────
 echo
@@ -322,10 +324,10 @@ rodar_update "$R3C" aarch64 0 "$OUT3C"; RC3C="$RC"
 ENV3C="$R3C/deskcommcrm/.env"
 check "em ARM64 com WAHA amd64 o update.sh sai com 0 (rc=$RC3C)" test "$RC3C" -eq 0
 check "o .env passa a ter o WAHA NOWEB ARM64" \
-  grep -q '^WAHA_IMAGE=devlikeapro/waha:noweb-arm-2026.7.2$' "$ENV3C"
+  grep -q '^WAHA_IMAGE=devlikeapro/waha:noweb-arm-2026.11.1$' "$ENV3C"
 check "e só uma linha de WAHA_IMAGE" test "$(grep -c '^WAHA_IMAGE=' "$ENV3C")" -eq 1
 check "o pull já sai com o WAHA ARM64 no ambiente (o ambiente vence o .env)" \
-  grep -q '^ambiente WAHA_IMAGE=devlikeapro/waha:noweb-arm-2026.7.2$' "$DOCKER_LOG"
+  grep -q '^ambiente WAHA_IMAGE=devlikeapro/waha:noweb-arm-2026.11.1$' "$DOCKER_LOG"
 check "a troca é anunciada numa linha" grep -q 'WAHA trocado para a variante oficial ARM64' "$OUT3C"
 
 R3D="$WORK/caso3d"; mkdir -p "$R3D"
@@ -335,8 +337,84 @@ rodar_update "$R3D" aarch64 0 "$OUT3D"; RC3D="$RC"
 check "em ARM64 um WAHA escolhido pelo operador fica intacto (rc=$RC3D)" \
   grep -q '^WAHA_IMAGE=devlikeapro/waha-plus:2026.7.2$' "$R3D/deskcommcrm/.env"
 
-check "em x86_64 o WAHA amd64 não muda" \
-  grep -q '^WAHA_IMAGE=devlikeapro/waha:latest-2026.7.2$' "$R3/deskcommcrm/.env"
+# ─────────────────────────────────────────────────────────────────────────────
+echo
+echo '── 3e. O pin antigo do kit sai na atualização, nas duas arquiteturas'
+# Em 30/11/2026 o WhatsApp passou a recusar a versão do WhatsApp Web embutida
+# no 2026.7.2, e esse WAHA não entende WAHA_NOWEB_WA_VERSION=auto-web. Quem tem
+# no .env o pin que o kit gravava só volta a conectar trocando a imagem — e só
+# o pin do kit é trocado: a tag que o operador escolheu fica.
+check "em x86_64 o pin antigo do kit vira o pin atual" \
+  grep -q '^WAHA_IMAGE=devlikeapro/waha:latest-2026.11.1$' "$R3/deskcommcrm/.env"
+check "e só uma linha de WAHA_IMAGE (x86_64)" \
+  test "$(grep -c '^WAHA_IMAGE=' "$R3/deskcommcrm/.env")" -eq 1
+check "a troca em x86_64 é anunciada numa linha" \
+  grep -q 'WAHA atualizado para devlikeapro/waha:latest-2026.11.1' "$OUT3"
+
+R3E="$WORK/caso3e"; mkdir -p "$R3E"
+montar_instalacao "$R3E" 0 devlikeapro/waha:noweb-arm-2026.7.2
+OUT3E="$WORK/saida3e.txt"
+rodar_update "$R3E" aarch64 0 "$OUT3E"; RC3E="$RC"
+check "em ARM64 com o pin antigo o update.sh sai com 0 (rc=$RC3E)" test "$RC3E" -eq 0
+check "em ARM64 o pin antigo do kit vira o pin ARM64 atual" \
+  grep -q '^WAHA_IMAGE=devlikeapro/waha:noweb-arm-2026.11.1$' "$R3E/deskcommcrm/.env"
+check "o pull já sai com o pin ARM64 atual no ambiente" \
+  grep -q '^ambiente WAHA_IMAGE=devlikeapro/waha:noweb-arm-2026.11.1$' "$DOCKER_LOG"
+
+R3F="$WORK/caso3f"; mkdir -p "$R3F"
+montar_instalacao "$R3F" 0 devlikeapro/waha:latest-2026.9.2
+OUT3F="$WORK/saida3f.txt"
+rodar_update "$R3F" x86_64 0 "$OUT3F"; RC3F="$RC"
+check "em x86_64 uma tag escolhida pelo operador fica intacta (rc=$RC3F)" \
+  grep -q '^WAHA_IMAGE=devlikeapro/waha:latest-2026.9.2$' "$R3F/deskcommcrm/.env"
+check "e nada é anunciado sobre o WAHA" nao_contem 'WAHA atualizado' "$OUT3F"
+
+# ─────────────────────────────────────────────────────────────────────────────
+echo
+echo '── 3f. O pin 2026.10.1 do kit também sai: o NOWEB dele para de receber (#5548)'
+# O NOWEB da 2026.10.1 conecta e envia, mas para de receber mensagens
+# (devlikeapro/waha#2346, corrigido na 2026.11.1). Quem tem no .env o pin que o
+# kit gravou desde 01/12/2026 só volta a receber trocando a imagem. A imagem
+# que o operador escolheu continua dele, ainda que seja da mesma versão.
+R3G="$WORK/caso3g"; mkdir -p "$R3G"
+montar_instalacao "$R3G" 0 devlikeapro/waha:latest-2026.10.1
+OUT3G="$WORK/saida3g.txt"
+rodar_update "$R3G" x86_64 0 "$OUT3G"; RC3G="$RC"
+check "em x86_64 com o pin 2026.10.1 o update.sh sai com 0 (rc=$RC3G)" test "$RC3G" -eq 0
+check "em x86_64 o pin 2026.10.1 do kit vira o pin atual" \
+  grep -q '^WAHA_IMAGE=devlikeapro/waha:latest-2026.11.1$' "$R3G/deskcommcrm/.env"
+check "e só uma linha de WAHA_IMAGE (x86_64, 2026.10.1)" \
+  test "$(grep -c '^WAHA_IMAGE=' "$R3G/deskcommcrm/.env")" -eq 1
+check "o pull já sai com o pin atual no ambiente (x86_64)" \
+  grep -q '^ambiente WAHA_IMAGE=devlikeapro/waha:latest-2026.11.1$' "$DOCKER_LOG"
+check "a troca da 2026.10.1 é anunciada numa linha" \
+  grep -q 'WAHA atualizado para devlikeapro/waha:latest-2026.11.1' "$OUT3G"
+
+R3H="$WORK/caso3h"; mkdir -p "$R3H"
+montar_instalacao "$R3H" 0 '"devlikeapro/waha:noweb-arm-2026.10.1"'
+OUT3H="$WORK/saida3h.txt"
+rodar_update "$R3H" aarch64 0 "$OUT3H"; RC3H="$RC"
+check "em ARM64 com o pin 2026.10.1 o update.sh sai com 0 (rc=$RC3H)" test "$RC3H" -eq 0
+check "em ARM64 o pin 2026.10.1 do kit (entre aspas) vira o pin ARM64 atual" \
+  grep -q '^WAHA_IMAGE=devlikeapro/waha:noweb-arm-2026.11.1$' "$R3H/deskcommcrm/.env"
+check "o pull já sai com o pin ARM64 atual no ambiente (2026.10.1)" \
+  grep -q '^ambiente WAHA_IMAGE=devlikeapro/waha:noweb-arm-2026.11.1$' "$DOCKER_LOG"
+
+R3I="$WORK/caso3i"; mkdir -p "$R3I"
+montar_instalacao "$R3I" 0 devlikeapro/waha-plus:2026.10.1
+OUT3I="$WORK/saida3i.txt"
+rodar_update "$R3I" x86_64 0 "$OUT3I"; RC3I="$RC"
+check "o WAHA Plus 2026.10.1 escolhido pelo operador fica intacto (rc=$RC3I)" \
+  grep -q '^WAHA_IMAGE=devlikeapro/waha-plus:2026.10.1$' "$R3I/deskcommcrm/.env"
+check "e nada é anunciado sobre o WAHA (Plus)" nao_contem 'WAHA atualizado' "$OUT3I"
+
+R3J="$WORK/caso3j"; mkdir -p "$R3J"
+montar_instalacao "$R3J" 0 'devlikeapro/waha:latest-2026.10.1@sha256:2fc1787ddbd343ed2e7d59482846d1b22aa5ca134e29aa8d42d0e88c54e24779'
+OUT3J="$WORK/saida3j.txt"
+rodar_update "$R3J" x86_64 0 "$OUT3J"; RC3J="$RC"
+check "a 2026.10.1 fixada por digest pelo operador fica intacta (rc=$RC3J)" \
+  grep -q '^WAHA_IMAGE=devlikeapro/waha:latest-2026.10.1@sha256:2fc1787ddbd343ed2e7d59482846d1b22aa5ca134e29aa8d42d0e88c54e24779$' "$R3J/deskcommcrm/.env"
+check "e nada é anunciado sobre o WAHA (digest)" nao_contem 'WAHA atualizado' "$OUT3J"
 
 # ─────────────────────────────────────────────────────────────────────────────
 echo

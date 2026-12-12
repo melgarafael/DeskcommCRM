@@ -151,6 +151,7 @@ const TIPOS_RESERVADOS = [
   "lead.date_field_due", //          0743
   "lead.stage_stale", //             9206 — mesma reserva do 0743: só o servidor emite
   "message.received", //             herdado
+  "satisfaction.rated", //           9637 — a nota é gravada pelo servidor; o tipo dispara automação que manda mensagem
 ] as const;
 
 /** Uma coluna de texto do psql (`-tA`) virada lista, sem linha vazia. */

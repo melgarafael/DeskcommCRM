@@ -34,7 +34,9 @@ import { createCallSchema, listCallsQuerySchema } from "@/lib/schemas/calls";
 import { validateRequest } from "@/lib/schemas/_validate";
 import { createClient } from "@/lib/supabase/server";
 import { originateCall } from "@/lib/voip/ariClient";
+import { TRONCO_NAO_CONFIGURADO, troncoDaOrganizacao } from "@/lib/voip/tronco-da-organizacao";
 import { idsDeContatosPessoais } from "@/app/api/v1/conversations/_handler";
+import { excluirContatosPessoais } from "@/lib/contacts/excluir-pessoais";
 
 export const dynamic = "force-dynamic";
 
@@ -120,10 +122,12 @@ export async function GET(req: NextRequest): Promise<Response> {
   // só volta ao desmarcar. A de bloqueado continua aparecendo como recusada
   // (`contact_blocked` → `canceled` em `mapStatusParaApi`) — por isso o filtro
   // é só de pessoal, pela mesma primitiva de ids da lista do inbox.
+  //
+  // A EXCLUSÃO é a régua única (`excluirContatosPessoais`): `not in` sozinho
+  // descartaria também a chamada sem contato (`NULL NOT IN (...)` = NULL), que
+  // é o caso de todo número que ainda não virou contato (#6013).
   const pessoais = await idsDeContatosPessoais(supabase, organizationId);
-  if (pessoais.length > 0) {
-    query = query.not("contact_id", "in", `(${pessoais.join(",")})`);
-  }
+  query = excluirContatosPessoais(query, pessoais);
 
   if (q.direction) query = query.eq("direction", q.direction);
 
@@ -218,20 +222,11 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   // Trunk da organização (Configurações > Trunk SIP) — fallback pro env pra
   // quem ainda não cadastrou nada na tela.
-  const { data: trunkConfig } = await supabase
-    .from("voip_trunk_settings")
-    .select("endpoint_name, is_active")
-    .eq("organization_id", activeOrg.orgId)
-    .maybeSingle();
-  const trunkEndpoint =
-    trunkConfig && trunkConfig.is_active ? trunkConfig.endpoint_name : process.env.VOIP_TRUNK_ENDPOINT;
+  const trunkEndpoint = await troncoDaOrganizacao(supabase, activeOrg.orgId);
   if (!trunkEndpoint) {
-    return fail(
-      "trunk_not_configured",
-      "Nenhum trunk SIP configurado para esta organização (Configurações > Trunk SIP).",
-      422,
-      { requestId },
-    );
+    return fail(TRONCO_NAO_CONFIGURADO.code, TRONCO_NAO_CONFIGURADO.message, TRONCO_NAO_CONFIGURADO.status, {
+      requestId,
+    });
   }
 
   // Gerado ANTES do insert e passado como `channelId` pro ARI (originateCall):

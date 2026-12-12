@@ -19,6 +19,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import {
+  erroDaEscolha,
+  escolhaInicial,
+  paraPayload,
+  type EscolhaDosIdentificadores,
+} from "@/lib/conversoes/escolha-dos-identificadores";
+import {
   CANAIS_DE_ENTRADA,
   CATEGORIAS_DE_CONVERSAO,
   type CanalDeEntrada,
@@ -27,8 +33,15 @@ import {
 } from "@/lib/conversoes/regras-google";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
+import {
+  autorizacaoDoEstadoDoEnvio,
+  regraSemAcessoConfirmado,
+  type AutorizacaoDeConversao,
+} from "@/lib/plataformas-de-anuncio/google/alcance-da-autorizacao";
+import type { AvisoDeConta } from "@/lib/plataformas-de-anuncio/google/contas-de-conversao";
 
 import { CriarAcaoNoGoogle } from "./_criarAcaoGoogle";
+import { EscolhaDosDadosDaEtapa, mensagemDaEscolha } from "./_identificadoresDaEtapa";
 
 export interface EtapaAberta {
   id: string;
@@ -51,6 +64,12 @@ interface Rascunho {
   category: CategoriaDeConversao;
   includedInConversions: boolean;
   channel: CanalDeEntrada;
+  /**
+   * Quais dados do contato esta regra manda (#5391) e qual é o mínimo para a
+   * conversão sair. É por REGRA, não por etapa: a mesma etapa pode apontar
+   * para duas contas, com públicos e exigências diferentes.
+   */
+  escolha: EscolhaDosIdentificadores;
 }
 
 const ERRO_EM_PORTUGUES: Record<string, string> = {
@@ -61,6 +80,8 @@ const ERRO_EM_PORTUGUES: Record<string, string> = {
   forbidden_role: "Só um administrador da organização pode mudar estas regras.",
   mfa_required: "Confirme o segundo fator para salvar esta mudança.",
   etapa_invalida: "Uma das etapas não existe mais ou foi fechada. Atualize a página.",
+  sem_autorizacao_de_envio:
+    "Não há autorização de envio de conversões conectada. Conecte o Google acima ou pause as regras com conta de destino: conectar uma conta para relatórios não autoriza o envio.",
   erro_ao_gravar: "Não consegui gravar agora. Tente de novo em instantes.",
 };
 
@@ -88,6 +109,7 @@ function novoRascunho(
     category: "DEFAULT",
     includedInConversions: true,
     channel: "todos",
+    escolha: escolhaInicial("google", null),
   };
 }
 
@@ -120,6 +142,8 @@ export function RegrasDeConversaoGoogle({
   contaPadraoId,
   contaPadraoMcc,
   contasSugeridas = [],
+  autorizacaoDeEnvio,
+  listaIndisponivel = false,
 }: {
   etapas: EtapaAberta[];
   regras: RegraDeConversaoGoogle[];
@@ -130,8 +154,55 @@ export function RegrasDeConversaoGoogle({
   contaPadraoMcc?: string | null;
   /** Apenas nomes e IDs; uma conexão de relatório não autoriza o envio. */
   contasSugeridas?: ContaSugeridaGoogle[];
+  /**
+   * A autorização de ENVIO — a mesma linha de `ad_platform_connections` que a
+   * gravação confere. `null` = o token de envio não está conectado; `undefined`
+   * = a tela não soube (não marca nem avisa).
+   */
+  autorizacaoDeEnvio?: AutorizacaoDeConversao | null;
+  /** A leitura da lista de contas falhou: a tela diz isso, não finge lista vazia. */
+  listaIndisponivel?: boolean;
 }) {
   const t = (texto: string) => traduzir(texto, idioma);
+
+  /**
+   * A conferência por regra usa a MESMA autorização e a MESMA função do
+   * salvamento (#5359) — nunca a lista de contas de relatórios. Sem conta
+   * padrão na conexão a marcação fica desligada: toda conta explícita seria
+   * "não confirmada" e a tela acusaria quem talvez tenha acesso direto.
+   */
+  const autorizacao =
+    autorizacaoDeEnvio && autorizacaoDeEnvio.customerId
+      ? autorizacaoDoEstadoDoEnvio(autorizacaoDeEnvio)
+      : null;
+
+  /**
+   * O aviso de conta em VALORES: a frase é literal (pt e es, no dicionário) e
+   * só os números entram por placeholder. Traduzir texto pronto do servidor
+   * não funciona — chave montada em runtime não está em dicionário nenhum e o
+   * espanhol cairia no português.
+   */
+  function mensagemDoAviso(aviso: AvisoDeConta) {
+    if (!aviso.envio) {
+      return t(
+        "A conta {conta} foi salva, mas a conexão de envio ainda não tem conta padrão. Confira se a autorização de envio tem acesso a ela: conectar uma conta para relatórios não autoriza o envio.",
+      ).replace("{conta}", aviso.conta);
+    }
+    if (aviso.mcc) {
+      return t(
+        "A conta {conta} foi salva, mas não é a conta da conexão de envio ({envio}) nem foi informada sob o MCC {mcc} dela. Confira se a autorização de envio tem acesso a ela: conectar uma conta para relatórios não autoriza o envio.",
+      )
+        .replace("{conta}", aviso.conta)
+        .replace("{envio}", aviso.envio)
+        .replace("{mcc}", aviso.mcc);
+    }
+    return t(
+      "A conta {conta} foi salva, mas não é a conta da conexão de envio ({envio}). Confira se a autorização de envio tem acesso direto a ela: conectar uma conta para relatórios não autoriza o envio.",
+    )
+      .replace("{conta}", aviso.conta)
+      .replace("{envio}", aviso.envio);
+  }
+
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
@@ -146,6 +217,7 @@ export function RegrasDeConversaoGoogle({
         destino: r.googleCustomerId ? "especifica" : "padrao",
         googleCustomerId: r.googleCustomerId ?? "",
         googleLoginCustomerId: r.googleLoginCustomerId ?? "",
+        escolha: escolhaInicial("google", r),
       });
       if (daEtapa.length === 0) return [novoRascunho(e.id, `padrao-${e.id}`)];
       return [
@@ -215,6 +287,15 @@ export function RegrasDeConversaoGoogle({
       toast.error(t("Informe os 10 dígitos da conta de destino e, se houver, do MCC."));
       return;
     }
+    // A escolha inválida não vira payload: exigir o que a regra não envia é a
+    // regra impossível (o evento nunca sai), e a action a recusaria depois.
+    for (const r of paraSalvar) {
+      const motivo = erroDaEscolha("google", r.escolha);
+      if (motivo) {
+        toast.error(mensagemDaEscolha(motivo, idioma));
+        return;
+      }
+    }
     startTransition(async () => {
       const resultado = await salvarRegrasDeConversaoGoogle(
         paraSalvar.map((r) => {
@@ -229,6 +310,7 @@ export function RegrasDeConversaoGoogle({
             category: r.category,
             included_in_conversions: r.includedInConversions,
             channel: r.channel,
+            ...paraPayload("google", r.escolha),
           };
         }),
       );
@@ -238,6 +320,7 @@ export function RegrasDeConversaoGoogle({
           atual.map((r) => (chavesSalvas.has(r.chave) ? { ...r, descartavel: false } : r)),
         );
         toast.success(t("Regras salvas."));
+        for (const aviso of resultado.avisos ?? []) toast.warning(mensagemDoAviso(aviso));
         router.refresh();
         return;
       }
@@ -279,6 +362,26 @@ export function RegrasDeConversaoGoogle({
           "Todas as regras usam a autorização de envio da conexão Google acima. Ela precisa ter acesso a cada conta de destino. Conectar uma conta para relatórios não autoriza o envio de conversões.",
         )}
       </p>
+      {autorizacaoDeEnvio === null && (
+        <p
+          className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
+          data-testid="sem-autorizacao-de-envio"
+        >
+          {t(
+            "Não há autorização de envio de conversões conectada. Conecte o Google acima ou pause as regras com conta de destino: conectar uma conta para relatórios não autoriza o envio.",
+          )}
+        </p>
+      )}
+      {listaIndisponivel && (
+        <p
+          className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
+          data-testid="lista-de-contas-indisponivel"
+        >
+          {t(
+            "Não consegui ler as contas da autorização de envio agora. Atualize a página; se persistir, reconecte o Google acima.",
+          )}
+        </p>
+      )}
       {contasSugeridas.length > 0 && (
         <datalist id="contas-google-sugeridas">
           {contasSugeridas.map((c) => (
@@ -295,9 +398,18 @@ export function RegrasDeConversaoGoogle({
               .filter((r) => r.stageId === e.id)
               .map((r, indice) => {
                 const idDom = indice === 0 ? e.id : `${e.id}-${r.chave}`;
+                const motivo = erroDaEscolha("google", r.escolha);
+                const erroDosDados = motivo ? mensagemDaEscolha(motivo, idioma) : null;
                 const customerId = r.destino === "especifica" ? r.googleCustomerId : contaPadraoId;
                 const mcc = r.destino === "especifica" ? r.googleLoginCustomerId : contaPadraoMcc;
                 const nomeDaConta = contasSugeridas.find((c) => c.customerId === customerId)?.label;
+                const semAcesso =
+                  autorizacao !== null && r.destino === "especifica"
+                    ? regraSemAcessoConfirmado(autorizacao, {
+                        googleCustomerId: r.googleCustomerId,
+                        googleLoginCustomerId: r.googleLoginCustomerId,
+                      })
+                    : false;
                 return (
                   <div
                     key={r.chave}
@@ -328,6 +440,20 @@ export function RegrasDeConversaoGoogle({
                           {" · "}
                           {mcc ? `MCC ${mcc}` : t("Acesso direto")}
                         </p>
+                        {semAcesso && (
+                          <p
+                            className="mt-1 text-xs font-medium text-amber-600 dark:text-amber-500"
+                            data-testid={`sem-acesso-${idDom}`}
+                          >
+                            {t("Sem acesso confirmado")}
+                            {" · "}
+                            {customerId}
+                            {" — "}
+                            {t(
+                              "A autorização de envio não confirma esta conta. Use a conta da conexão, informe o MCC que a administra ou conecte o Google com um usuário que tenha acesso a ela.",
+                            )}
+                          </p>
+                        )}
                       </div>
                       {r.descartavel && (
                         <Button
@@ -522,6 +648,26 @@ export function RegrasDeConversaoGoogle({
                           </Label>
                         </div>
                       </div>
+                    )}
+
+                    {/* #5391: o que esta regra manda do contato. Só o que o
+                        envio do Google sabe montar — telefone e e-mail. */}
+                    <EscolhaDosDadosDaEtapa
+                      plataforma="google"
+                      escolha={r.escolha}
+                      onChange={(escolha) => mudar(r.chave, { escolha })}
+                      idioma={idioma}
+                      idBase={`google-${r.chave}`}
+                      pausada={!r.enabled}
+                    />
+                    {erroDosDados && (
+                      <p
+                        role="alert"
+                        data-testid={`aviso-dados-google-${r.chave}`}
+                        className="mt-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm"
+                      >
+                        {erroDosDados}
+                      </p>
                     )}
                   </div>
                 );

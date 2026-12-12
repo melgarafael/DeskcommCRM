@@ -38,7 +38,19 @@ export async function avisosDeSaldoDaIa(
      ), eventos as (
        select l.provider, l.purpose, l.job_id, l.created_at, l.status,
               l.purpose = 'agent_turn' and j.kind = 'inbound_turn' as atendimento,
-              coalesce(c.id::text, concat('ponto:', l.purpose, ':', l.agent_id, ':', l.origem_da_escolha)) as conta
+              -- Sem nenhuma credencial do provedor, o resolvedor só tem a chave da instalação (o .env):
+              -- o saldo é um só, e um sucesso em qualquer ponto dela prova que o saldo voltou. Agrupar
+              -- por ponto deixava a faixa presa em pontos raros (visão de imagem, juiz do volante) até o
+              -- erro sair da janela de 7 dias. Fora disso a conta segue por ponto: com 2+ credenciais
+              -- e c nulo não se sabe qual chave saiu, e o serviço de transcrição da instalação usa
+              -- TRANSCRIPTION_API_KEY, outra chave gravada como 'openai' (o protocolo, #4697).
+              coalesce(
+                c.id::text,
+                case when l.origem_da_escolha is distinct from 'servico_da_instalacao'
+                       and not exists (select 1 from credenciais k where k.provider = l.provider)
+                  then concat('instalacao:', l.provider) end,
+                concat('ponto:', l.purpose, ':', l.agent_id, ':', l.origem_da_escolha)
+              ) as conta
        from llm_calls l
        join organizations o on o.id = l.organization_id
        left join job_queue j on j.organization_id = l.organization_id and j.id = l.job_id
@@ -50,6 +62,7 @@ export async function avisosDeSaldoDaIa(
        left join ai_purpose_bindings b on b.organization_id = l.organization_id
          and b.purpose = l.purpose and b.is_enabled
          and (l.origem_da_escolha in ('binding', 'padrao_da_organizacao', 'variavel_de_ambiente')
+           or (l.origem_da_escolha is null and l.purpose = 'sentiment_classify')
            or (l.origem_da_escolha = 'reserva_do_jev' and b.provider = l.provider))
        left join credenciais c on c.provider = l.provider
          and (c.id = coalesce(v.credential_id, b.credential_id)
@@ -73,6 +86,16 @@ export async function avisosDeSaldoDaIa(
            when l.origem_da_escolha = 'binding' then b.provider = l.provider
            when l.origem_da_escolha in ('padrao_da_organizacao', 'variavel_de_ambiente') then
              b.purpose is null and l.provider = coalesce(nullif(o.settings->'llm'->>'provider', ''), 'anthropic')
+           -- Linha sem origem: só a do clima, que a gravava assim antes do #5572. Outros
+           -- pontos ainda gravam sem origem (a visão de imagem, inclusive no recuo para o
+           -- padrão da organização) e seguem no else true.
+           when l.origem_da_escolha is null and l.purpose = 'sentiment_classify'
+             and b.purpose is not null then b.provider = l.provider
+           when l.origem_da_escolha is null and l.purpose = 'sentiment_classify'
+             and nullif(o.settings->'llm'->>'provider', '') is not null then
+             l.provider = o.settings->'llm'->>'provider'
+           -- 'chave_da_instalacao' cai aqui de propósito: a origem não prova que o
+           -- ponto trocou de provedor, e na dúvida o aviso continua.
            else true
          end
          and (v.published_at is null or l.created_at >= v.published_at)

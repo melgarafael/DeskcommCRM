@@ -111,10 +111,15 @@ export function isWithinSchedule(
  * diziam — a tela lia presença e o roteador lia a jornada.
  */
 export function estaDePlantao(
-  input: { isAvailable: boolean; schedule?: Pick<AvailabilitySchedule, "timezone" | "windows"> | null },
+  input: {
+    isAvailable: boolean;
+    schedule?: Pick<AvailabilitySchedule, "timezone" | "windows"> | null;
+    /** `true` = recebe conversa online a qualquer hora (A29, parte 2): a jornada não vale. */
+    onlineAnyTime?: boolean;
+  },
   now: Date,
 ): boolean {
-  return input.isAvailable && isWithinSchedule(input.schedule ?? null, now);
+  return input.isAvailable && (input.onlineAnyTime === true || isWithinSchedule(input.schedule ?? null, now));
 }
 
 /**
@@ -161,16 +166,30 @@ export function abriuOHorario(
 export interface AttendantEligibilityInput {
   isAvailable: boolean;
   capacity: number;
+  /**
+   * `true` = sem limite de conversas abertas (A29): a conta de folga não vale.
+   * Ausente/`false` é o comportamento de sempre (carga < capacidade). Existe para
+   * quem vende com ciclo de meses ou anos (imóveis, consultoria, advocacia) e
+   * carrega centenas de clientes em atendimento ao mesmo tempo.
+   */
+  capacityUnlimited?: boolean;
   /** Conversas abertas atribuídas ao atendente (carga atual). */
   currentLoad: number;
+  /**
+   * `true` = recebe conversa online a qualquer hora (A29, parte 2): a jornada
+   * publicada serve à Agenda (visitas) e NÃO restringe o roteamento desta pessoa.
+   * Ausente/`false` é o de sempre (a jornada restringe). A chave `isAvailable`
+   * continua mandando.
+   */
+  onlineAnyTime?: boolean;
   schedule?: Pick<AvailabilitySchedule, "timezone" | "windows"> | null;
 }
 
-/** disponível ∧ com folga (carga < capacidade) ∧ dentro do horário (§5). */
+/** disponível ∧ com folga (carga < capacidade, ou sem limite) ∧ dentro do horário (§5), ou a qualquer hora se a pessoa optou. */
 export function isAttendantEligible(input: AttendantEligibilityInput, now: Date): boolean {
   return (
     input.isAvailable &&
-    input.currentLoad < input.capacity &&
-    isWithinSchedule(input.schedule ?? null, now)
+    (input.capacityUnlimited === true || input.currentLoad < input.capacity) &&
+    (input.onlineAnyTime === true || isWithinSchedule(input.schedule ?? null, now))
   );
 }

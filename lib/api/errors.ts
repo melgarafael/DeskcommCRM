@@ -19,6 +19,12 @@ export const ApiErrorCodes = {
   // oferecer o caminho: publicar agora ou enviar sem data.
   aviso_agendado_nao_suportado: "aviso_agendado_nao_suportado",
 
+  // Push (#3116): o `endpoint` da inscrição é de um serviço que esta instalação
+  // não entrega (`lib/notifications/servicos-de-push.ts`). Código próprio para a
+  // tela distinguir "este navegador não é aceito aqui" — que tem caminho de ação,
+  // refazer a inscrição — de um corpo inválido qualquer, que não tem.
+  push_service_unsupported: "push_service_unsupported",
+
   // Configuração de agentes: validação/estado ou indisponibilidade do provedor.
   prospecting_agent_session_failed: "prospecting_agent_session_failed",
   prospecting_agent_prepare_failed: "prospecting_agent_prepare_failed",
@@ -434,6 +440,7 @@ export const ApiErrorCodes = {
   campanha_base_legal_invalida: "campanha_base_legal_invalida", // 422: interesse legítimo sem referência da LIA
   // Migration 0710 (#1330, fatia 4): campanha pelo número oficial com modelo aprovado.
   campanha_modo_do_canal: "campanha_modo_do_canal", // 422: texto livre em número oficial, ou modelo em número por QR
+  campanha_midia_invalida: "campanha_midia_invalida", // 422: arquivo fora da pasta da campanha, tipo não aceito ou legenda longa
   campanha_modelo_um_numero: "campanha_modelo_um_numero", // 422: modelo aprovado sai por um número só
   campanha_modelo_inexistente: "campanha_modelo_inexistente", // 422: o modelo não existe neste número
   campanha_modelo_nao_aprovado: "campanha_modelo_nao_aprovado", // 422: modelo pausado, recusado ou em análise
@@ -451,6 +458,15 @@ export const ApiErrorCodes = {
   campanha_email_corpo_longo: "campanha_email_corpo_longo", // 422: corpo acima do limite do envio
   campanha_email_desligada: "campanha_email_desligada", // 404: o módulo `campanha_por_email` está desligado na instalação (doc 305)
 
+  // ─── Módulo HOTELARIA (migration 9636) ───
+  // Códigos próprios porque a tela do tradutor e a agência que configura o
+  // webhook fazem coisas diferentes com cada um.
+  hotelaria_translation_failed: "hotelaria_translation_failed", // 422: o payload não traduziu; a resposta lista o campo que faltou
+  hotelaria_property_unknown: "hotelaria_property_unknown", // 404: propriedade inexistente ou de outra organização
+  hotelaria_signature_invalid: "hotelaria_signature_invalid", // 401: assinatura ou segredo do webhook não confere
+  hotelaria_property_needs_channel: "hotelaria_property_needs_channel", // 422: a jornada pronta precisa do número de WhatsApp do hotel
+  hotelaria_funnel_required: "hotelaria_funnel_required", // 422: todo hotel tem funil (decisão 5 do desenho)
+
   // 500 / upstream
   internal_error: "internal_error",
   upstream_unavailable: "upstream_unavailable",
@@ -467,6 +483,7 @@ export const ApiErrorCodes = {
 
   base_publica_nao_configurada: "base_publica_nao_configurada", // 503: NEXT_PUBLIC_APP_URL ausente, placeholder ou da própria máquina — o webhook único da instalação não é registrado
   waha_error: "waha_error",
+  connection_sync_failed: "connection_sync_failed", // 502: o WAHA subiu a sessão, mas o CRM não gravou o estado em channel_sessions
   channel_unavailable: "channel_unavailable", // 502: o transporte do canal não respondeu (ex.: listar grupos com a sessão fora de WORKING)
   // 409: a agenda do aparelho não é entregue com o store da sessão desligado
   // (a opção "Guardar o histórico anterior à vinculação"). Código próprio, e

@@ -19,6 +19,7 @@ import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { carregaEtapasCitadas } from "@/lib/followup/etapas-citadas";
+import { camposDoFunil } from "@/lib/leads/campos-do-funil";
 import { carregaModelosCitados } from "@/lib/followup/modelos-citados";
 import { triggerConfigSchema, type FollowupFlowSurface } from "@/lib/followup/api-schemas";
 import { moduloLigado } from "@/lib/instalacao/modulos";
@@ -31,6 +32,7 @@ import {
 import { publishFollowupFlowVersion } from "@/lib/followup/publish";
 import type { FlowGraph } from "@/lib/followup/graph-schema";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { CONFLITO_DO_RASCUNHO, lerVersaoDoRascunho } from "@/lib/visual/versao-do-rascunho";
 
 export const dynamic = "force-dynamic";
 
@@ -38,7 +40,7 @@ const UUID_RX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 type RouteCtx = { params: Promise<{ id: string }> };
 
-export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
+export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
 
@@ -56,12 +58,17 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
   const admin = createAdminClient();
   const { data: pointer, error: fetchErr } = await admin
     .from("followup_flow_pointers")
-    .select("id, draft_graph, trigger_config, surface")
+    .select("id, draft_graph, trigger_config, surface, updated_at")
     .eq("id", id)
     .eq("organization_id", activeOrg.orgId)
     .maybeSingle();
   if (fetchErr) return fail("internal_error", fetchErr.message, 500, { requestId });
   if (!pointer) return fail("not_found", t("Fluxo não encontrado."), 404, { requestId });
+  const versao = lerVersaoDoRascunho(req.headers);
+  if (!versao.success) return fail("invalid_request", t("Dados inválidos."), 422, { requestId });
+  if (versao.data && versao.data !== pointer.updated_at) {
+    return fail("conflict", t(CONFLITO_DO_RASCUNHO), 409, { requestId });
+  }
 
   // Roteiro de atendimento: só existe com o módulo ligado (mesma resposta de
   // quem não tem a porta), e só começa por palavra-gatilho ou roteador — nunca
@@ -230,12 +237,31 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
   // depende dele, e um `trigger_config` que não parseia não pode travar a
   // publicação de um grafo válido — vira ausência, que é "nada a avisar".
   const gatilho = triggerConfigSchema.safeParse(pointer.trigger_config);
+  // #5346 — as chaves de campo de data dos funis da conta, para a espera por
+  // data publicar só apontando para campo que existe. Consulta própria filtrada
+  // pela organização (o embed não conferiria a org no ramo service-role, mesma
+  // razão de `carregaEtapasCitadas`). Erro de leitura vira ausência: a régua que
+  // precisa do banco não confere o que não leu, mas `key` vazia continua
+  // reprovada sem ela.
+  const { data: funisParaData } = await admin
+    .from("crm_pipelines")
+    .select("settings")
+    .eq("organization_id", activeOrg.orgId);
+  const camposDeData = funisParaData
+    ? new Set(
+        funisParaData
+          .flatMap((f) => camposDoFunil((f.settings ?? null) as Record<string, unknown> | null))
+          .filter((c) => c.type === "date" && c.escopo !== "contato")
+          .map((c) => c.key),
+      )
+    : undefined;
   const validation = validateFlowForPublish(graph, {
     etapas: citadas.etapas,
     surface,
     roteiro,
     exigeModeloForaDaJanela,
     modelos: modelos.modelos,
+    ...(camposDeData ? { camposDeData } : {}),
     ...(gatilho.success ? { trigger: gatilho.data } : {}),
   });
   if (!validation.ok) {
@@ -251,8 +277,10 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
     pointerId: id,
     graph,
     createdBy: user.id,
+    ...(versao.data ? { versaoEsperada: versao.data } : {}),
   });
   if (!result.ok) {
+    if (result.code === "draft_conflict") return fail("conflict", t(CONFLITO_DO_RASCUNHO), 409, { requestId });
     if (result.code === "pointer_not_found") {
       return fail("not_found", t("Fluxo não encontrado."), 404, { requestId });
     }

@@ -33,7 +33,7 @@ import type {
   MotivoDeExclusao,
   PreviaDaImportacao,
 } from "./importacao-previa";
-import { montarPrevia, motivosDe, resumoVazio } from "./importacao-previa";
+import { montarPrevia, motivosDe, resumoVazio, TEXTO_DO_MOTIVO } from "./importacao-previa";
 import { audit } from "@/lib/audit";
 import { vereditoPuro } from "./site-classify";
 import { linksDoCandidato } from "./links-do-candidato";
@@ -57,6 +57,7 @@ import {
   TAMANHO_MAXIMO_DO_TEXTO_DA_SAIDA,
 } from "./rodape-de-saida";
 import {
+  provedorAceitaArea,
   provedorDaOrganizacao,
   provedorExigeCredencialDaOrganizacao,
   validarCredencialDaOrganizacao,
@@ -94,9 +95,9 @@ export interface Campaign {
    * `null` = não está esperando. É gravado no primeiro adiamento por reconexão
    * (`coalesce(channel_down_since, now())`) e LIMPO quando o tick observa o canal
    * em `WORKING` (ou ao iniciar/retomar a campanha). É esta a régua do teto do
-   * adiamento — `channel_sessions.last_status_change_at` não serve: a ingestão a
-   * regrava a cada evento, então um canal que alterna `STARTING`↔`STOPPED`
-   * reiniciaria o relógio a cada volta.
+   * adiamento — `channel_sessions.last_status_change_at` não serve: ele reinicia
+   * a cada TRANSIÇÃO de status (#5522), então um canal que alterna
+   * `STARTING`↔`STOPPED` reiniciaria o relógio a cada volta.
    */
   channel_down_since: Date | null;
 
@@ -224,6 +225,14 @@ export async function createSearch(
     // órfã no banco. As outras organizações resolvem as suas próprias — a
     // escolha de uma não vaza para a outra.
     const provedor = await provedorDaOrganizacao(db, org);
+    // Busca por ponto e raio só para quem sabe fazê-la (`area-da-busca.ts`). Recusada
+    // ANTES da escrita, como a escolha desconhecida: nenhuma campanha nasce com um raio
+    // que o provedor ignoraria em silêncio.
+    if (search.area && !(await provedorAceitaArea(db, org)))
+      throw new ProspectingError(
+        "O provedor de busca desta organização não busca por raio no mapa. Busque pela cidade ou região, ou escolha a Serper ou a Apify.",
+        422,
+      );
     // A credencial só é exigida de quem tem segredo POR ORGANIZAÇÃO: o
     // `local-http` da #2942 lê a URL do engine da INSTALAÇÃO
     // (`PROSPECTING_LOCAL_HTTP_URL`) e não tem o que buscar aqui.
@@ -272,18 +281,20 @@ export async function createSearch(
  * resolvidos em `data.site`. O `website` cru é preservado — é a URL que a fase de rede vai
  * buscar. O `on conflict do nothing` e o gatilho de supressão da LGPD (`return null`) são
  * indistinguíveis por `rowCount`: quem chama conta "não entrou", sem separar o motivo.
- * Não abre transação: quem chama decide.
+ * `naoGravados` devolve os índices (em `prospects`) do que não entrou, para a planilha dizer
+ * QUAL linha ficou de fora. Não abre transação: quem chama decide.
  */
 export async function gravarCandidatos(
   db: pg.PoolClient,
   org: string,
   campaignId: string,
   prospects: Prospect[],
-): Promise<{ inseridos: number; classesPuras: Record<string, number> }> {
+): Promise<{ inseridos: number; classesPuras: Record<string, number>; naoGravados: number[] }> {
   let inseridos = 0;
   const classesPuras: Record<string, number> = {};
+  const naoGravados: number[] = [];
   const agoraIso = new Date().toISOString();
-  for (const p of prospects) {
+  for (const [i, p] of prospects.entries()) {
     const puro = vereditoPuro(p.website, agoraIso);
     const data = puro ? { ...p, site: puro } : p;
     const result = await db.query(
@@ -292,11 +303,12 @@ export async function gravarCandidatos(
     );
     const gravou = result.rowCount ?? 0;
     inseridos += gravou;
+    if (gravou === 0) naoGravados.push(i);
     if (gravou > 0 && puro) {
       classesPuras[puro.classe] = (classesPuras[puro.classe] ?? 0) + 1;
     }
   }
-  return { inseridos, classesPuras };
+  return { inseridos, classesPuras, naoGravados };
 }
 export async function synchronizeSearch(db: pg.PoolClient, admin: SupabaseClient, c: Campaign) {
   if (!c.run_id) return;
@@ -506,6 +518,29 @@ function carimbarContextoDaEquipe(p: Prospect, importadoPor: string | null, em: 
 }
 
 /**
+ * Quem ficou de fora de uma planilha: o que a prévia explicou MAIS o que a prévia deixou entrar
+ * e o `unique` de telefone por organização barrou na escrita (`naoGravados`) — a empresa que já
+ * é candidata desta ou de outra campanha. Sem esta segunda parte, a linha some do recibo.
+ * ponytail: o gatilho da LGPD também devolve rowCount 0, mas a prévia roda sob o lock e já
+ * tirou os suprimidos; só uma supressão gravada no meio da escrita cairia aqui com este motivo.
+ */
+function foraDaPlanilha(
+  previa: PreviaDaImportacao,
+  naoGravados: number[],
+): LinhaExcluida[] {
+  const barradas = naoGravados.map((i): LinhaExcluida => {
+    const c = previa.entram[i]!;
+    return {
+      linha: c.linha,
+      telefone: c.prospect.phone,
+      codigo: "ja_em_campanha",
+      motivo: TEXTO_DO_MOTIVO.ja_em_campanha,
+    };
+  });
+  return [...previa.fora, ...barradas].sort((a, b) => a.linha - b.linha);
+}
+
+/**
  * Cria a campanha a partir da planilha já lida e validada (`lerPlanilhaDeProspeccao`).
  *
  * A campanha nasce `succeeded`, sem `run_id`: não há busca a sincronizar, e daí em diante é o
@@ -559,7 +594,7 @@ export async function importarPlanilha(
         [org, requestId, campos.name, search],
       );
       const campaign = rows[0]!;
-      const { inseridos, classesPuras } = await gravarCandidatos(
+      const { inseridos, classesPuras, naoGravados } = await gravarCandidatos(
         db,
         org,
         campaign.id,
@@ -573,14 +608,119 @@ export async function importarPlanilha(
         [org, campaign.id, inseridos, foraDaBase],
       );
       await db.query("commit");
+      const fora = foraDaPlanilha(previa, naoGravados);
       return {
         campaign,
         inseridos,
         ja_na_base: foraDaBase,
         classesPuras,
         repetida: false,
-        fora: previa.fora,
-        resumo: motivosDe(previa.fora),
+        fora,
+        resumo: motivosDe(fora),
+        total_linhas: previa.total_linhas,
+      };
+    } catch (error) {
+      await db.query("rollback");
+      throw error;
+    }
+  });
+}
+
+/**
+ * ADICIONAR EMPRESAS A UMA CAMPANHA EXISTENTE (#4359, item 2).
+ *
+ * A planilha do operador deixou de exigir uma campanha NOVA: as empresas que
+ * passam pela MESMA triagem da importação (`previaDaPlanilha` — linha repetida,
+ * contato do CRM, supressão da LGPD) entram na campanha que já existe, com o
+ * `campaign_id` dela. Nada é reconfigurado: conexão, agente, funil e instrução
+ * continuam os da campanha, e os negócios/conversas que ela já criou seguem
+ * intactos.
+ *
+ * A régua é a de `adjust_pace`/`select_in_queue`: só campanha PAUSADA recebe
+ * empresa. Com a campanha rodando, o tick está lendo a fila no mesmo instante;
+ * acrescentar linha no meio do envio mudaria o ritmo enquanto ele acontece. E
+ * campanha ARQUIVADA recusa antes de tudo — quem saiu da lista não pode voltar a
+ * receber empresa escondida.
+ *
+ * As contagens SOMAM (`result_count`/`skipped_count`), nunca sobrescrevem: o
+ * cartão da campanha conta o que ela tinha mais o que acabou de entrar.
+ *
+ * As empresas entram como `new` e SÓ a retomada as põe na fila: é lá que a
+ * campanha devolve os candidatos novos a `enfileirarCandidatos` — a MESMA
+ * triagem (`triarCandidato`) e o mesmo `on_start`/`on_send` da ativação. Sem
+ * isso a planilha adicionada ficaria `new` para sempre: o tick só lê `queued`.
+ */
+export const MSG_ADICIONAR_EMPRESAS_NAO_ENCONTRADA = "Campanha não encontrada.";
+export const MSG_ADICIONAR_EMPRESAS_ARQUIVADA =
+  "Desarquive a campanha antes de adicionar empresas.";
+export const MSG_ADICIONAR_EMPRESAS_PAUSADA =
+  "Pause a campanha antes de adicionar empresas.";
+
+export interface ResultadoDaAdicao {
+  campaign_id: string;
+  inseridos: number;
+  ja_na_base: number;
+  fora: LinhaExcluida[];
+  resumo: Record<MotivoDeExclusao, number>;
+  total_linhas: number;
+}
+
+export async function adicionarEmpresasDaPlanilha(
+  pool: pg.Pool,
+  org: string,
+  campaignId: string,
+  planilha: LeituraComMotivos,
+  /**
+   * Quem adicionou — o id do usuário da SESSÃO (a rota recusa token), nunca do
+   * corpo. Vira a autoria (`usuario:<id>`) do contexto da equipe de cada
+   * candidato, igual à importação que cria campanha.
+   */
+  adicionadoPor: string | null = null,
+): Promise<ResultadoDaAdicao> {
+  return withProspectingLock(pool, org, async (db) => {
+    const { rows } = await db.query<Campaign>(
+      "select * from prospecting_campaigns where organization_id=$1 and id=$2",
+      [org, campaignId],
+    );
+    const campanha = rows[0];
+    if (!campanha) throw new ProspectingError(MSG_ADICIONAR_EMPRESAS_NAO_ENCONTRADA, 404);
+    if (arquivadaEm(campanha.config))
+      throw new ProspectingError(MSG_ADICIONAR_EMPRESAS_ARQUIVADA, 409);
+    if (campanha.status !== "paused")
+      throw new ProspectingError(MSG_ADICIONAR_EMPRESAS_PAUSADA, 409);
+
+    // A classificação rodou ANTES da escrita, sob o lock: entre a prévia que o
+    // operador viu e o clique, um telefone pode ter virado contato ou o titular
+    // pode ter pedido a exclusão. A mesma `previaDaPlanilha` responde as duas.
+    const previa = await previaDaPlanilha(db, org, planilha);
+    const adicionadoEm = new Date().toISOString();
+    await db.query("begin");
+    try {
+      const { inseridos, naoGravados } = await gravarCandidatos(
+        db,
+        org,
+        campaignId,
+        previa.entram.map((c) => carimbarContextoDaEquipe(c.prospect, adicionadoPor, adicionadoEm)),
+      );
+      // Toda linha lida que não entrou: as que a prévia explicava e a que o
+      // `unique` de telefone/identificador barrou (a mesma empresa numa planilha
+      // nova). `coalesce` porque campanha antiga pode ter a coluna nula.
+      const foraDaBase = previa.total_linhas - inseridos;
+      // A volta automática da janela (`retomarCampanhasNaJanela`) não enfileira as
+      // empresas `new`: a pausa da janela vira pausa da pessoa, como na ação `pause`
+      // (sai também o aviso "volta sozinha"), e só o Retomar, que enfileira, reativa.
+      await db.query(
+        "update prospecting_campaigns set result_count=coalesce(result_count,0)+$3,skipped_count=coalesce(skipped_count,0)+$4,pausada_pela_janela=false,error=case when pausada_pela_janela then null else error end,updated_at=now() where organization_id=$1 and id=$2",
+        [org, campaignId, inseridos, foraDaBase],
+      );
+      await db.query("commit");
+      const fora = foraDaPlanilha(previa, naoGravados);
+      return {
+        campaign_id: campaignId,
+        inseridos,
+        ja_na_base: foraDaBase,
+        fora,
+        resumo: motivosDe(fora),
         total_linhas: previa.total_linhas,
       };
     } catch (error) {
@@ -1306,8 +1446,13 @@ export async function enfileirarCandidatos(
  * o teste do worker também precisam dela; aqui fica reexportada para quem já
  * importa a loja.
  */
-import { assertCanalLivre, canalDaCampanha } from "./canal-da-campanha";
+import { assertCanalLivre, canalDaCampanha, erroDoCanalOcupado } from "./canal-da-campanha";
 export { assertCanalLivre, canalDaCampanha };
+import {
+  decidirEntradaNoCanal,
+  janelaDa,
+  motivoDaEntradaNaEspera,
+} from "./janela-da-campanha";
 
 export async function activateCampaign(
   pool: pg.Pool,
@@ -1339,10 +1484,21 @@ export async function activateCampaign(
         "Aguarde a busca terminar; uma campanha já iniciada deve ser retomada.",
         409,
       );
-    // A TRAVA É DO NÚMERO, não da organização (#3896). Duas campanhas em
-    // números diferentes convivem; a segunda no MESMO número é recusada com o
-    // código `prospecting_channel_busy` e o nome de quem ocupa a conexão.
-    await assertCanalLivre(db, org, id, config.channel_session_id);
+    // A TRAVA É DO NÚMERO, não da organização (#3896) — e, desde a saída 2 da
+    // #4830, ela NEGOCIA JANELAS: duas campanhas no mesmo número convivem quando
+    // as janelas delas não se cruzam (`decidirCampanhasNoMesmoNumero`). A que
+    // chega entra PAUSADA pela janela e o tick a acorda na vez dela; o teto, o
+    // intervalo e o aquecimento continuam sendo do NÚMERO, somando as duas.
+    // Sem janela de um dos lados, ou com janelas que se cruzam, a recusa de
+    // sempre: 409 `prospecting_channel_busy` com o nome de quem ocupa.
+    const decisao = await decidirEntradaNoCanal(
+      db,
+      org,
+      id,
+      config.channel_session_id,
+      janelaDa(config),
+    );
+    if (decisao.estado === "ocupado") throw erroDoCanalOcupado(decisao.ocupante);
     if (c.config) {
       // Config PARCIAL salva pelo meio (sem `agent_id`) não pode ser comparada:
       // o `parse` cru estourava ZodError antes de qualquer comparação e a
@@ -1369,11 +1525,28 @@ export async function activateCampaign(
     ).rows;
     exigirAprovacaoAntesDoPrimeiroContato(candidates, config);
     await enfileirarCandidatos(db, admin, org, c, config, candidates);
+    // O motivo do cartão volta também na resposta: o aviso da tela é o mesmo
+    // texto, e não pode prometer "primeira abordagem em um minuto" a quem entrou
+    // pausada.
+    const motivo =
+      decisao.estado === "aguarda_a_janela"
+        ? await motivoDaEntradaNaEspera(db, org, janelaDa(config))
+        : null;
     try {
-      await db.query(
-        "update prospecting_campaigns set config=$3,channel_session_id=$4,status='running',pausada_pela_janela=false,next_send_at=now()+interval '1 minute',error=null,channel_down_since=null,updated_at=now() where organization_id=$1 and id=$2",
-        [org, id, config, config.channel_session_id],
-      );
+      if (decisao.estado === "aguarda_a_janela") {
+        // ENTRA NA ESPERA (#4830, saída 2): o número é da campanha da vez até a
+        // janela dela fechar. `pausada_pela_janela` é o que autoriza o tick a
+        // acordar ESTA sozinha na abertura (é o mesmo estado que a saída 1 usa);
+        // o motivo no cartão diz por que ela não está enviando agora.
+        await db.query(
+          "update prospecting_campaigns set config=$3,channel_session_id=$4,status='paused',pausada_pela_janela=true,error=$5,channel_down_since=null,next_send_at=now()+interval '1 minute',updated_at=now() where organization_id=$1 and id=$2",
+          [org, id, config, config.channel_session_id, motivo],
+        );
+      } else
+        await db.query(
+          "update prospecting_campaigns set config=$3,channel_session_id=$4,status='running',pausada_pela_janela=false,next_send_at=now()+interval '1 minute',error=null,channel_down_since=null,updated_at=now() where organization_id=$1 and id=$2",
+          [org, id, config, config.channel_session_id],
+        );
     } catch (error) {
       // O ÍNDICE ÚNICO PARCIAL é a última linha de defesa: quem chegar aqui sem
       // o bloqueio da organização (processo antigo, escrita fora da rota) bate
@@ -1386,7 +1559,11 @@ export async function activateCampaign(
       }
       throw error;
     }
-    return { started: true };
+    // `aguardando_janela` e `motivo` são os únicos acréscimos no retorno: a
+    // campanha INICIOU (config gravada, empresas enfileiradas), mas ainda não
+    // envia — e `motivo` é o mesmo texto do cartão. O caminho de sempre continua
+    // devolvendo exatamente `{ started: true }`.
+    return motivo === null ? { started: true } : { started: true, aguardando_janela: true, motivo };
   });
 }
 

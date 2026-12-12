@@ -48,12 +48,13 @@ export async function guardarTrunk(p: PedidoDeGuardarTrunk): Promise<ResultadoDe
     return { ok: false, motivo: "banco", detalhe: fetchErr.message };
   }
 
-  if (!existente && !p.password) {
+  const senha = p.password?.trim() || undefined;
+
+  if (!existente && !senha) {
     return { ok: false, motivo: "senha_obrigatoria_na_criacao" };
   }
 
-  const camposComuns = {
-    organization_id: p.orgId,
+  const camposAtualizaveis = {
     host: p.host,
     port: p.port,
     username: p.username,
@@ -64,10 +65,10 @@ export async function guardarTrunk(p: PedidoDeGuardarTrunk): Promise<ResultadoDe
   };
 
   let camposDeSenha = {};
-  if (p.password) {
+  if (senha) {
     let encrypted;
     try {
-      encrypted = encryptKey(p.password);
+      encrypted = encryptKey(senha);
     } catch (err) {
       return { ok: false, motivo: "cifragem", detalhe: err instanceof Error ? err.message : undefined };
     }
@@ -79,9 +80,22 @@ export async function guardarTrunk(p: PedidoDeGuardarTrunk): Promise<ResultadoDe
     };
   }
 
-  const { error } = await p.admin
-    .from("voip_trunk_settings")
-    .upsert({ ...camposComuns, ...camposDeSenha }, { onConflict: "organization_id" });
+  // #5992 — Em PostgreSQL, `INSERT ... ON CONFLICT DO UPDATE` (`.upsert()`) valida
+  // NOT NULL na linha proposta de INSERT antes de resolver o conflito. Como as quatro
+  // colunas de senha são NOT NULL (migration 0349), dar upsert numa atualização sem
+  // senha dispara erro 23502 mesmo com o trunk já cadastrado. Quando o trunk existe,
+  // usamos `.update().eq("organization_id", p.orgId)` para preservar a senha atual.
+  const { error } = existente
+    ? await p.admin
+        .from("voip_trunk_settings")
+        .update({ ...camposAtualizaveis, ...camposDeSenha })
+        .eq("organization_id", p.orgId)
+    : await p.admin
+        .from("voip_trunk_settings")
+        .upsert(
+          { organization_id: p.orgId, ...camposAtualizaveis, ...camposDeSenha },
+          { onConflict: "organization_id" },
+        );
 
   if (error) {
     return { ok: false, motivo: "banco", detalhe: error.message };
@@ -93,7 +107,7 @@ export async function guardarTrunk(p: PedidoDeGuardarTrunk): Promise<ResultadoDe
     organizationId: p.orgId,
     resourceType: "voip_trunk_settings",
     resourceId: p.orgId,
-    metadata: { host: p.host, port: p.port, username: p.username, senha_alterada: !!p.password },
+    metadata: { host: p.host, port: p.port, username: p.username, senha_alterada: !!senha },
   });
 
   return { ok: true };

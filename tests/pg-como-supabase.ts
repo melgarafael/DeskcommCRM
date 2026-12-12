@@ -19,7 +19,8 @@
  * 2. **Rede.** Timeout, retry e erro de transporte não existem neste caminho.
  * 3. **A superfície inteira do PostgREST.** Só o que está implementado abaixo:
  *    `select/insert` com `eq`, `order`, `limit`, `maybeSingle`, `single` e
- *    embed to-one (`alias:coluna_fk(colunas)`, traduzido para subquery). Um
+ *    embed to-one (`alias:coluna_fk(colunas)`, e o reverso 1:1 `tabela(colunas)`,
+ *    traduzidos para subquery). Um
  *    método não implementado **estoura** em vez de ser ignorado em silêncio —
  *    ver `naoImplementado`. Silêncio aqui viraria teste verde medindo nada.
  *
@@ -82,11 +83,41 @@ function listaDoPostgrest(bruto: unknown): string[] {
   return fatiarNoTopo(dentro).map((v) => v.trim().replace(/^"(.*)"$/, "$1"));
 }
 
+/**
+ * Coluna do PostgREST: nome simples ou caminho JSON (`metadata->a->>b`).
+ *
+ * Nasceu pelo #5925, que lê e trava a pausa por `metadata->ia_retomada->>em`.
+ * O PostgREST aceita o caminho; aqui ele virava UM identificador entre aspas,
+ * e o Postgres respondia `column ... does not exist`. Chave só de dígitos é
+ * índice de array, como no PostgREST (`->>0`).
+ */
+function colunaSql(coluna: string): string {
+  const [base, ...resto] = coluna.trim().split(/(->>?)/);
+  let sql = `"${base}"`;
+  for (let i = 0; i < resto.length; i += 2) {
+    const chave = resto[i + 1] ?? "";
+    if (!/^[A-Za-z0-9_]+$/.test(chave)) return naoImplementado(`caminho JSON '${coluna}'`);
+    sql += `${resto[i]}${/^\d+$/.test(chave) ? chave : `'${chave}'`}`;
+  }
+  return sql;
+}
+
+/**
+ * Item de projeção — `coluna`, `alias:coluna` ou `alias:metadata->a->>b`.
+ * Sem alias, o caminho JSON se chama pela última chave, como no PostgREST.
+ */
+function itemDeProjecaoSql(pedaco: string): string {
+  const m = /^\s*(?:([A-Za-z0-9_]+)\s*:)?\s*(.+?)\s*$/.exec(pedaco)!;
+  const caminho = m[2]!;
+  const nome = m[1] ?? caminho.split(/->>?/).pop()!;
+  return nome === caminho ? colunaSql(caminho) : `${colunaSql(caminho)} as "${nome}"`;
+}
+
 /** Aspas em cada coluna: `slug`, `position` e afins são palavras vivas no SQL. */
 function colunasSql(colunas: string): string {
   if (colunas.trim() === "*") return "*";
   return fatiarNoTopo(colunas)
-    .map((c) => `"${c.trim()}"`)
+    .map(itemDeProjecaoSql)
     .join(", ");
 }
 
@@ -133,24 +164,56 @@ function fatiarNoTopo(lista: string): string[] {
  */
 interface Embed {
   alias: string;
-  colunaFk: string;
+  /** `null` = embed REVERSO: a FK mora na tabela embutida e aponta para a externa. */
+  colunaFk: string | null;
   colunas: string;
 }
 
 function lerEmbed(pedaco: string): Embed | null {
   const m = /^\s*([A-Za-z0-9_]+)\s*:\s*([A-Za-z0-9_]+)\s*\(([^]*)\)\s*$/.exec(pedaco);
-  if (!m) return null;
-  return { alias: m[1]!, colunaFk: m[2]!, colunas: m[3]! };
+  if (m) return { alias: m[1]!, colunaFk: m[2]!, colunas: m[3]! };
+  // `crm_lead_scores(ai_probability)` lido a partir de `crm_leads`: a tabela
+  // embutida é a dona da FK. O PostgREST acha a coluna pelo catálogo; aqui
+  // também (`fksReversas`), e o embed só é to-one quando essa coluna é única.
+  const r = /^\s*([A-Za-z0-9_]+)\s*\(([^]*)\)\s*$/.exec(pedaco);
+  return r ? { alias: r[1]!, colunaFk: null, colunas: r[2]! } : null;
 }
 
-function embedSql(e: Embed, aliasExterno: string): string {
+function embedSql(e: Embed, aliasExterno: string, fkReversa: ReadonlyMap<string, string>): string {
   const cols = fatiarNoTopo(e.colunas)
     .map((c) => `"${c.trim()}"`)
     .join(", ");
-  return (
-    `(select to_jsonb(emb) from (select ${cols} from public."${e.alias}" ` +
-    `where "id" = ${aliasExterno}."${e.colunaFk}") emb) as "${e.alias}"`
-  );
+  const onde =
+    e.colunaFk === null
+      ? `"${fkReversa.get(e.alias) ?? naoImplementado(`embed reverso sem FK única: ${e.alias}`)}" = ${aliasExterno}."id"`
+      : `"id" = ${aliasExterno}."${e.colunaFk}"`;
+  return `(select to_jsonb(emb) from (select ${cols} from public."${e.alias}" where ${onde}) emb) as "${e.alias}"`;
+}
+
+/**
+ * A coluna de FK de cada embed reverso, lida do catálogo. Só serve FK de uma
+ * coluna ÚNICA (PK ou unique) — é o que faz o PostgREST devolver objeto, não lista.
+ */
+async function fksReversas(pool: pg.Pool, tabela: string, colunas: string): Promise<Map<string, string>> {
+  const mapa = new Map<string, string>();
+  if (colunas.trim() === "*") return mapa;
+  for (const pedaco of fatiarNoTopo(colunas)) {
+    const e = lerEmbed(pedaco);
+    if (!e || e.colunaFk !== null) continue;
+    const { rows } = await pool.query<{ coluna: string }>(
+      `select a.attname as coluna
+         from pg_constraint c
+         join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
+        where c.contype = 'f' and array_length(c.conkey, 1) = 1
+          and c.conrelid = ('public.' || quote_ident($1))::regclass
+          and c.confrelid = ('public.' || quote_ident($2))::regclass
+          and exists (select 1 from pg_index i where i.indrelid = c.conrelid and i.indisunique
+                        and i.indnatts = 1 and i.indkey[0] = c.conkey[1])`,
+      [e.alias, tabela],
+    );
+    if (rows.length === 1) mapa.set(e.alias, rows[0]!.coluna);
+  }
+  return mapa;
 }
 
 /**
@@ -158,15 +221,19 @@ function embedSql(e: Embed, aliasExterno: string): string {
  * embed: quando há, o FROM precisa de alias para a subquery poder apontar para
  * a coluna de FK da linha externa.
  */
-function projecaoSql(colunas: string, aliasExterno: string): { sql: string; temEmbed: boolean } {
+function projecaoSql(
+  colunas: string,
+  aliasExterno: string,
+  fkReversa: ReadonlyMap<string, string>,
+): { sql: string; temEmbed: boolean } {
   if (colunas.trim() === "*") return { sql: "*", temEmbed: false };
   let temEmbed = false;
   const sql = fatiarNoTopo(colunas)
     .map((pedaco) => {
       const embed = lerEmbed(pedaco);
-      if (!embed) return `"${pedaco.trim()}"`;
+      if (!embed) return itemDeProjecaoSql(pedaco);
       temEmbed = true;
-      return embedSql(embed, aliasExterno);
+      return embedSql(embed, aliasExterno, fkReversa);
     })
     .join(", ");
   return { sql, temEmbed };
@@ -185,6 +252,7 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
   private ordem: { coluna: string; asc: boolean } | null = null;
   private teto: number | null = null;
   private ou: ReturnType<typeof ouTemporal> | null = null;
+  private fkReversa: ReadonlyMap<string, string> = new Map();
 
   constructor(
     private readonly pool: pg.Pool,
@@ -310,20 +378,20 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
     const valores: unknown[] = [];
     const onde = this.filtros.map(([op, c, v]) => {
       // `is` não gasta placeholder: a palavra entra inline.
-      if (op === "is") return `"${c}" is ${literalDeIs(v)}`;
-      if (op === "is not") return `"${c}" is not ${literalDeIs(v)}`;
+      if (op === "is") return `${colunaSql(c)} is ${literalDeIs(v)}`;
+      if (op === "is not") return `${colunaSql(c)} is not ${literalDeIs(v)}`;
       valores.push(v);
       // `= any` recebe o array inteiro num placeholder só; os demais operadores
       // são infixos comuns.
-      if (op === "= any") return `"${c}" = any($${valores.length})`;
-      if (op === "not = any") return `not ("${c}" = any($${valores.length}))`;
-      return `"${c}" ${op} $${valores.length}`;
+      if (op === "= any") return `${colunaSql(c)} = any($${valores.length})`;
+      if (op === "not = any") return `not (${colunaSql(c)} = any($${valores.length}))`;
+      return `${colunaSql(c)} ${op} $${valores.length}`;
     });
     if (this.ou) {
       valores.push(this.ou.valor);
       onde.push(`("${this.ou.coluna}" is null or "${this.ou.coluna}" ${this.ou.operador} $${valores.length})`);
     }
-    const projecao = projecaoSql(this.colunas, "linha");
+    const projecao = projecaoSql(this.colunas, "linha", this.fkReversa);
     let texto = `select ${contagem ? "count(*)::int as quantidade" : projecao.sql} from public."${this.tabela}"`;
     // O alias só entra quando há embed: a subquery precisa apontar para a
     // coluna de FK DA LINHA EXTERNA, e sem alias a referência seria ambígua.
@@ -335,6 +403,7 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
   }
 
   private async linhas(): Promise<{ rows: T[]; error: ErroPg | null }> {
+    this.fkReversa = await fksReversas(this.pool, this.tabela, this.colunas);
     const { texto, valores } = this.montar();
     try {
       const r = await this.pool.query(texto, valores);
@@ -378,6 +447,7 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
       try {
         let count: number | undefined;
         if (this.opcoes?.count === "exact") {
+          this.fkReversa = await fksReversas(this.pool, this.tabela, this.colunas);
           const q = this.montar(true);
           const result = await this.pool.query(q.texto, q.valores);
           count = Number(result.rows[0]?.quantidade);
@@ -538,11 +608,11 @@ class AtualizacaoPg<T> implements PromiseLike<RespostaFalsa<unknown>> {
     const sets = Object.keys(this.patch).map((k, i) => `"${k}" = $${i + 1}`);
     const onde = this.filtros.map(([op, c, v]) => {
       // `is` não gasta placeholder: a palavra entra inline.
-      if (op === "is") return `"${c}" is ${literalDeIs(v)}`;
-      if (op === "is not") return `"${c}" is not ${literalDeIs(v)}`;
+      if (op === "is") return `${colunaSql(c)} is ${literalDeIs(v)}`;
+      if (op === "is not") return `${colunaSql(c)} is not ${literalDeIs(v)}`;
       valores.push(v);
-      if (op === "not = any") return `not ("${c}" = any($${valores.length}))`;
-      return `"${c}" ${op} $${valores.length}`;
+      if (op === "not = any") return `not (${colunaSql(c)} = any($${valores.length}))`;
+      return `${colunaSql(c)} ${op} $${valores.length}`;
     });
     if (this.ou) {
       valores.push(this.ou.valor);

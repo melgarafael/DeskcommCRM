@@ -15,6 +15,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { avisoVisivelPara, PAPEL_MINIMO_DA_CENTRAL, resolverDestinosDosAvisos } from "@/lib/ai/inbox-destino";
+import { resolverNegocioDosAvisos } from "@/lib/ai/inbox-negocio";
 import { anexarLinkDePagamento } from "@/lib/cobranca/central";
 import { traduzir } from "@/lib/i18n/dicionario";
 
@@ -52,7 +53,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   const buscar = (severity?: (typeof GRAVIDADES)[number]) => {
     let query = admin
       .from("agent_inbox_items")
-      .select("id, kind, severity, title, body, ref_kind, ref_id, status, created_at")
+      .select("id, kind, severity, title, body, ref_kind, ref_id, negocios, status, created_at")
       .eq("organization_id", org.orgId)
       .or(visivel)
       .order("created_at", { ascending: false })
@@ -80,7 +81,15 @@ export async function GET(req: NextRequest): Promise<Response> {
     .or(visivel)
     .eq("status", "open");
 
-  const comDestino = await resolverDestinosDosAvisos(await createClient(), org.orgId, org.role, data);
-  const items = await anexarLinkDePagamento(admin, org.orgId, org.role, comDestino);
+  // Um client autenticado para as duas leituras da sessão: destino e negócio.
+  const leitor = await createClient();
+  // O idioma é o de QUEM LÊ: o título do aviso de negócio parado é montado aqui,
+  // com o nome do negócio resolvido ao vivo (o aviso não guarda nome — #5238).
+  const comDestino = await resolverDestinosDosAvisos(leitor, org.orgId, org.role, data, authz.user.idioma);
+  // #5351: a tarefa e a conversa do negócio são traduzidas aqui, no lote, para
+  // que a tela agrupe avisos E tarefas do mesmo negócio. A lista continua 1:1
+  // com `agent_inbox_items` — o sino e o som leem esta mesma resposta.
+  const comNegocio = await resolverNegocioDosAvisos(leitor, org.orgId, comDestino);
+  const items = await anexarLinkDePagamento(admin, org.orgId, org.role, comNegocio);
   return ok({ items, open_count: openCount ?? 0 }, { requestId });
 }

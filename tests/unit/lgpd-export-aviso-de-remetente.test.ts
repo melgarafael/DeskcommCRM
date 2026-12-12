@@ -10,8 +10,9 @@
  *   - `appointment_notices` é seção da equipe e não sai no `data.json`
  *     (`SECOES_DA_EQUIPE`, `lib/lgpd/copia-do-titular.ts`).
  *
- * O dublê aplica `.eq`/`.in` de verdade: voltar o filtro para
- * `.eq("ref_kind", "appointment")` derruba o primeiro caso.
+ * O cliente falso (`tests/helpers/coletor-em-memoria.ts`) aplica `.eq`/`.in` de
+ * verdade: voltar o filtro para `.eq("ref_kind", "appointment")` derruba o
+ * primeiro caso.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Database } from "@/lib/database.types";
@@ -22,6 +23,7 @@ vi.mock("@/lib/logger", () => ({ logger: { warn: vi.fn() } }));
 import { collectExportData } from "@/lib/lgpd/export-collector";
 import { partesDoArquivoDoTitular } from "@/lib/lgpd/copia-do-titular";
 import { REF_REMETENTE_LEMBRETE } from "@/lib/agenda/aviso-de-remetente";
+import { clienteEmMemoria, type Linha } from "@/tests/helpers/coletor-em-memoria";
 
 type Tabelas = Database["public"]["Tables"];
 type Linhas = { [T in keyof Tabelas]?: Partial<Tabelas[T]["Row"]>[] };
@@ -30,63 +32,10 @@ const ORG = "org-a";
 const TITULAR = "contato-titular";
 const VIZINHO = "contato-vizinho";
 const request = { organizationId: ORG, requestId: "export-1", contactId: TITULAR, externalCustomerId: null };
-let tabelas: Map<string, Record<string, unknown>[]>;
+let tabelas: Record<string, Linha[]>;
 
 function semear(linhas: Linhas) {
-  tabelas = new Map(Object.entries(linhas));
-}
-
-class ReadQuery {
-  columns = "";
-  eqs: [string, unknown][] = [];
-  ins: [string, unknown[]][] = [];
-  page: [number, number] = [0, 100000];
-  constructor(readonly table: string) {}
-  select(columns: string) {
-    this.columns = columns;
-    return this;
-  }
-  eq(key: string, value: unknown) {
-    this.eqs.push([key, value]);
-    return this;
-  }
-  in(key: string, values: unknown[]) {
-    this.ins.push([key, values]);
-    return this;
-  }
-  order() {
-    return this;
-  }
-  or() {
-    return this;
-  }
-  limit(limit: number) {
-    this.page = [0, limit - 1];
-    return this;
-  }
-  range(from: number, to: number) {
-    this.page = [from, to];
-    return this;
-  }
-  async maybeSingle() {
-    const result = await this.execute();
-    return { ...result, data: result.data[0] ?? null };
-  }
-  then(resolve: (result: unknown) => unknown, reject?: (error: unknown) => unknown) {
-    return this.execute().then(resolve, reject);
-  }
-  async execute() {
-    const data = (tabelas.get(this.table) ?? [])
-      .filter((row) => this.eqs.every(([key, value]) => row[key] === value))
-      .filter((row) => this.ins.every(([key, values]) => values.includes(row[key])))
-      .slice(this.page[0], this.page[1] + 1)
-      .map((row) =>
-        Object.fromEntries(
-          this.columns.split(",").map((c) => c.trim()).map((c) => [c, row[c]]),
-        ),
-      );
-    return { data, error: null };
-  }
+  tabelas = linhas as Record<string, Linha[]>;
 }
 
 function aviso(id: string, compromisso: string, body: string) {
@@ -120,7 +69,7 @@ beforeEach(() => {
       aviso("aviso-vizinho", "compromisso-vizinho", "REMETENTE-DO-VIZINHO"),
     ],
   });
-  mock.admin.mockReturnValue({ from: (table: string) => new ReadQuery(table) });
+  mock.admin.mockReturnValue(clienteEmMemoria({ linhas: () => tabelas }));
 });
 
 describe("LGPD: aviso de remetente do lembrete no export (#2669)", () => {
