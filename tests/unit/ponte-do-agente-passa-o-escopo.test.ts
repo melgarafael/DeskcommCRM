@@ -90,12 +90,22 @@ describe("todo montador de ferramentas do turno passa o escopo", () => {
 });
 
 describe("o espelho de etapa recebe o escopo do agente publicado", () => {
-  it("o turno não omite os funis ao chamar mirrorLeadStageToCrm", () => {
+  it("o turno não omite os funis ao alcançar o espelho pelo executor compartilhado", () => {
     const fonte = readFileSync(resolve(RAIZ, "lib/agent-engine/agent/inbound-turn.ts"), "utf8");
-    const chamada = fonte.match(/const mirror = await mirrorLeadStageToCrm\([\s\S]*?\n\s*\}\);/);
-    expect(chamada, "o turno não chama o espelho do CRM").not.toBeNull();
-    expect(chamada?.[0], "o espelho ignoraria os funis autorizados na versão publicada").toMatch(
+    const chamada = fonte.match(/const update = await applyLeadStateUpdateAndMirror\([\s\S]*?\n\s*\);/);
+    expect(chamada, "o turno não chama o executor que alcança o espelho do CRM").not.toBeNull();
+    expect(chamada?.[0], "o executor ignoraria os funis autorizados na versão publicada").toMatch(
       /pipelineIds: agentConfig\.pipelineIds/,
+    );
+
+    const operacao = readFileSync(
+      resolve(RAIZ, "lib/agent-engine/agent/lead-state-operation.ts"),
+      "utf8",
+    );
+    const espelho = operacao.match(/const mirror = await mirrorLeadStageToCrm\([\s\S]*?\n\s*\}\);/);
+    expect(espelho, "o executor não chama o espelho do CRM").not.toBeNull();
+    expect(espelho?.[0], "o espelho perderia os funis recebidos do turno").toMatch(
+      /options\.pipelineIds !== undefined \? \{ pipelineIds: options\.pipelineIds \} : \{\}/,
     );
   });
 });
