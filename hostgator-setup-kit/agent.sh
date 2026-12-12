@@ -85,6 +85,74 @@ post() {  # post <json> → corpo da resposta em 2xx; VAZIO em qualquer falha
   esac
 }
 
+# ── O run que ESTE host já tentou (Defeito 2 da #1897) ──────────────────────
+#
+# Quando o app está fora do ar durante as 12 tentativas de 10 s do run_result,
+# o run fica `dispatched` do lado do app — e o heartbeat do ciclo seguinte
+# (5 min) devolve o MESMO run, que este agente reexecutava para sempre: a mesma
+# atualização, indefinidamente, com o update.sh rodando de novo a cada volta.
+#
+# A marca em disco quebra o laço. O run_id é anotado ANTES de chamar o
+# update.sh e, ao lado, o desfecho calculado (status + log_tail já escapado)
+# para reenvio. Run com id IGUAL não é reexecutado — só o recado é reenviado;
+# run com id DIFERENTE segue o caminho normal e sobrescreve a marca.
+#
+# O arquivo tem três linhas, no mesmo idioma de escrita atômica da vigília
+# (`vigia_armar`, _common.sh): linha 1 o run_id, linha 2 o status, linha 3 o
+# corpo JSON do run_result. tmp + mv para que um cron que suba no meio nunca
+# leia um arquivo pela metade — e nenhuma das três funções pode derrubar o
+# agente: quem escreve aqui está no caminho de um app fora do ar, em que o
+# disco cheio é uma das causas possíveis.
+RUN_TENTADO_ARQUIVO=".update-run-tentado"
+
+run_tentado_gravar() {  # run_tentado_gravar <run_id> <status> <corpo json>
+  local run="${1:-}" status="${2:-failed}" corpo="${3:-}" arq tmp
+  [ -n "$run" ] || return 0
+  arq="${PROJECT_DIR:?}/${RUN_TENTADO_ARQUIVO}"
+  tmp="${arq}.tmp.$$"
+  printf '%s\n%s\n%s\n' "$run" "$status" "$corpo" > "$tmp" 2>/dev/null || return 0
+  mv "$tmp" "$arq" 2>/dev/null || return 0
+  return 0
+}
+
+# A marca sai quando o desfecho alcançou o app (ou quando um run novo assume).
+run_tentado_apagar() {
+  rm -f "${PROJECT_DIR:?}/${RUN_TENTADO_ARQUIVO}" 2>/dev/null || true
+  return 0
+}
+
+# Ecoa o run_id da marca, ou VAZIO (sem marca / marca ilegível).
+run_tentado_id() {
+  local arq="${PROJECT_DIR:?}/${RUN_TENTADO_ARQUIVO}" id
+  [ -f "$arq" ] || return 0
+  id="$(sed -n '1p' "$arq" 2>/dev/null || true)"
+  printf '%s' "$id"
+  return 0
+}
+
+# Ecoa o corpo do run_result guardado, ou VAZIO.
+run_tentado_corpo() {
+  local arq="${PROJECT_DIR:?}/${RUN_TENTADO_ARQUIVO}"
+  [ -f "$arq" ] || return 0
+  sed -n '3p' "$arq" 2>/dev/null || true
+  return 0
+}
+
+# Reenvia o run_result guardado SEM reexecutar a atualização. Laço CURTO de
+# propósito: o próximo ciclo do cron (5 min) repete com a marca ainda em disco,
+# então insistir aqui os ~2 min do laço original só seguraria o cadeado à toa.
+# Devolve 0 quando o app aceitou (corpo na resposta) e 1 quando não.
+entregar_run_result_guardado() {  # <corpo json>
+  local corpo="${1:-}" out tentativa
+  [ -n "$corpo" ] || return 1
+  for tentativa in 1 2 3; do
+    out="$(post "$corpo")"
+    if [ -n "$out" ]; then return 0; fi
+    [ "$tentativa" = 3 ] || sleep 10
+  done
+  return 1
+}
+
 # A volta sozinha contada ao painel (#2757).
 #
 # O agente já fala com o app por esta rota (heartbeat e run_result); este é o
@@ -441,6 +509,28 @@ RESP="$(post "$BODY")"
 RUN_ID="$(json_field "$RESP" run_id)" || true
 [ -n "$RUN_ID" ] || exit 0
 
+# ── O mesmo run de novo? Então ele JÁ foi tentado por este host. ─────────────
+#
+# O app devolve o run enquanto ele estiver `dispatched`, e um run cujo
+# run_result não chegou (app fora do ar nas 12 tentativas de 10 s) nunca sai
+# desse estado: o próximo ciclo de 5 min receberia o MESMO id e reexecutaria a
+# atualização — o laço do Defeito 2 da #1897. Com a marca do run tentado em
+# disco, o id igual só reenvia o desfecho guardado; NÃO chama o update.sh.
+# Id diferente é pedido novo: segue o caminho normal (e sobrescreve a marca
+# logo antes de executar). Nada aqui decide por banco nem fecha run: o host
+# não fala com o banco, só marca em disco e reporta pelo canal de sempre.
+RUN_TENTADO_ID="$(run_tentado_id)" || RUN_TENTADO_ID=""
+if [ -n "$RUN_TENTADO_ID" ] && [ "$RUN_TENTADO_ID" = "$RUN_ID" ]; then
+  CORPO_GUARDADO="$(run_tentado_corpo)" || CORPO_GUARDADO=""
+  if entregar_run_result_guardado "$CORPO_GUARDADO"; then
+    run_tentado_apagar
+    log_err "run ${RUN_ID}: este host já executou a atualização e o desfecho não tinha chegado ao app — reenviei o resultado guardado e NÃO repeti a atualização"
+  else
+    log_err "run ${RUN_ID}: este host já executou a atualização e o app continua sem responder — NÃO repito a atualização; o recado é tentado de novo no próximo ciclo (5 min)"
+  fi
+  exit 0
+fi
+
 # Revalida também pedidos antigos. Força nunca usa o fallback legado sem
 # observação: o helper pode ter sumido depois de o app aceitar o pedido.
 FORCA_PEDIDA=""
@@ -593,6 +683,19 @@ if [ -n "$VOLTA_NO_TEMPO" ] || [ -n "$FORCA_PEDIDA" ]; then UPDATE_ARGS+=(--forc
 # no _common.sh.
 export RODADA_DO_BANCO_ARQUIVO="${TMPDIR:-/tmp}/deskcomm-rodada-do-banco.$$"
 rm -f "$RODADA_DO_BANCO_ARQUIVO" 2>/dev/null || true
+
+# ── Marca o run como TENTADO antes de mexer no que está no ar (#1897) ───────
+# A partir daqui o desfecho deste run é deste host. Se o update.sh morrer no
+# meio — ou o processo for morto no laço do run_result lá embaixo —, a rodada
+# seguinte encontra o MESMO run_id na marca e NÃO reexecuta a atualização: só
+# reenvia o desfecho. O corpo provisório é o "failed" honesto para esse caso
+# (o agente parou no meio); ele é substituído pelo desfecho real assim que o
+# update.sh termina e o status/tail são calculados. Escrita atômica (tmp+mv),
+# o mesmo idioma da vigília. Fora da janela de manutenção o script já saiu
+# acima: esperar a janela não marca nada.
+CORPO_PROVISORIO="{\"kind\":\"run_result\",\"run_id\":\"${RUN_ID}\",\"status\":\"failed\",\"log_tail\":\"A atualização foi iniciada por este host e terminou sem desfecho (o agente parou no meio). Não repito a atualização sozinho: confira o .update.log e o estado dos serviços.\"}"
+run_tentado_gravar "$RUN_ID" "failed" "$CORPO_PROVISORIO"
+
 set +e
 DESKCOMM_AGENT_REPORT=1 \
 DESKCOMM_AGENT_PREV_IMAGE="$PREV_IMAGE" \
@@ -659,9 +762,19 @@ BODY="{\"kind\":\"run_result\",\"run_id\":\"${RUN_ID}\",\"status\":\"${STATUS}\"
 [ -z "$RODADA_DO_BANCO" ] || BODY="${BODY},${RODADA_DO_BANCO}"
 BODY="${BODY}}"
 
+# O desfecho calculado passa a ser o da marca: é ESTE corpo (status + tail
+# encurtado, já escapado) que a rodada seguinte reenvia se o app não responder
+# agora. Gravar ANTES do laço, não depois: morrer no meio dele não pode deixar
+# a marca com o corpo provisório quando o desfecho real já é conhecido.
+run_tentado_gravar "$RUN_ID" "$STATUS" "$BODY"
+
 # O app acabou de reiniciar: insiste por ~2 min antes de desistir.
+ENTREGUE=0
 for _ in $(seq 1 12); do
   OUT="$(post "$BODY")"
-  [ -n "$OUT" ] && break
+  if [ -n "$OUT" ]; then ENTREGUE=1; break; fi
   sleep 10
 done
+# Desfecho entregue = assunto encerrado: a marca sai. Se o app não respondeu,
+# ela FICA, e o próximo ciclo (5 min) reenvia só o recado — nunca o update.sh.
+if [ "$ENTREGUE" = 1 ]; then run_tentado_apagar; fi
