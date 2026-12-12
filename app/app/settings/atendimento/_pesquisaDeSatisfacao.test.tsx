@@ -49,13 +49,13 @@ describe("Survey settings (#5945)", () => {
     fireEvent.change(question, { target: { value: "  Como fomos? Responda de 1 a 5.  " } });
     fireEvent.change(hours, { target: { value: "168" } });
     fireEvent.click(save);
-    await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    await waitFor(() => expect(question).toHaveValue("Como fomos? Responda de 1 a 5."));
+    expect(refresh).toHaveBeenCalledOnce();
     expect(patch).toHaveBeenCalledWith(path, {
       ligado: false,
       pergunta: "Como fomos? Responda de 1 a 5.",
       janela_horas: 168,
     });
-    expect(question).toHaveValue("Como fomos? Responda de 1 a 5.");
     expect(save).toBeDisabled();
   });
 
@@ -81,10 +81,10 @@ describe("Survey settings (#5945)", () => {
     const { hours, save } = fields();
     fireEvent.change(hours, { target: { value: "12" } });
     fireEvent.click(screen.getByRole("switch"));
-    await waitFor(() => expect(error).toHaveBeenCalledOnce());
+    await waitFor(() => expect(save).toBeEnabled());
+    expect(error).toHaveBeenCalledOnce();
     expect(screen.getByRole("switch")).not.toBeChecked();
     expect(hours).toHaveValue(12);
-    expect(save).toBeEnabled();
     expect(refresh).not.toHaveBeenCalled();
   });
 
@@ -112,10 +112,10 @@ describe("Survey settings (#5945)", () => {
     const draft = "Que nota você dá de 1 a 5?";
     fireEvent.change(question, { target: { value: draft } });
     fireEvent.click(save);
-    await waitFor(() => expect(error).toHaveBeenCalledWith("Falha ao salvar."));
+    await waitFor(() => expect(save).toBeEnabled());
+    expect(error).toHaveBeenCalledWith("Falha ao salvar.");
     expect(refresh).not.toHaveBeenCalled();
     expect(question).toHaveValue(draft);
-    expect(save).toBeEnabled();
     fireEvent.click(save);
     await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
     expect(patch).toHaveBeenLastCalledWith(path, { ligado: true, pergunta: draft });
