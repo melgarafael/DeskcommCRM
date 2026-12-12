@@ -86,6 +86,25 @@ export function setExecutionAgentOperation(context: AgentOperationContext): void
 /** O lease original não volta a autorizar o turno depois de Assumir → Devolver.
  * A atribuição invalida apenas trabalhos autônomos; aprovação humana, entrega
  * de compromisso e operador têm outra autoridade e não passam por esta regra.
+ *
+ * #5925 (c) — «DEVOLVER AO AUTOMÁTICO» TAMBÉM TIRA A VEZ DO TURNO ANTIGO.
+ *
+ * O `Assumir` de uma pessoa já revogava o turno pelo gatilho
+ * `trg_interromper_turnos_ao_assumir` (claim/transfer). A devolução ao
+ * automático não: ela só limpa o silêncio, grava `assignee_kind='ai'` e a marca
+ * `metadata.ia_retomada.em` — sem evento de atribuição e sem mexer em
+ * `service_revision`. Com isso o turno que já estava `running` antes da
+ * devolução seguia passando por esta guarda e, ao chamar
+ * `request_human_handoff`, gravava `force_human = true` e
+ * `bot_silenced_until = 'infinity'` por cima da decisão de quem devolveu — a
+ * IA era calada de novo depois de a equipe ter mandado ela voltar.
+ *
+ * A régua é a marca da própria devolução: se `ia_retomada.em` é POSTERIOR ao
+ * claim do job, a conversa mudou de mão durante este turno e o turno perdeu a
+ * vez. A marca é escrita por TODA devolução ao automático
+ * (`camposDaRetomadaDaConversa`, #5568), então o sinal é o mesmo do botão, do
+ * token e do cron. Devolução anterior ao claim não conta: o turno nasceu
+ * depois dela, já com a conversa de volta para a IA.
  */
 export async function requireCurrentAutonomousTurn(
   db: Queryable,
@@ -98,10 +117,21 @@ export async function requireCurrentAutonomousTurn(
   const claim = claimOfJob(job);
   if (!claim) throw new StaleServiceBoundaryError();
   const { rows } = await db.query<{ current: boolean }>(
-    `select exists(select 1 from job_queue where organization_id=$1 and id=$2
-      and contact_id=$3 and kind=$4 and status='running'
-      and locked_by=$5 and locked_at=$6::timestamptz
-      and not public.fn_autonomous_turn_revoked($1,job_queue.id)) as current`,
+    `select exists(select 1 from job_queue j
+      where j.organization_id=$1 and j.id=$2
+      and j.contact_id=$3 and j.kind=$4 and j.status='running'
+      and j.locked_by=$5 and j.locked_at=$6::timestamptz
+      and not public.fn_autonomous_turn_revoked($1,j.id)
+      -- #5925 (c): a devolução ao automático posterior ao claim tira a vez do
+      -- turno. O regex segura o cast de um em que não seja ISO (jsonb é livre;
+      -- quem grava a marca usa toISOString, mas a leitura não confia nisso).
+      and not exists (
+        select 1 from conversations c
+        where c.organization_id = j.organization_id
+          and c.id::text = j.payload->'service_boundary'->>'conversation_id'
+          and (c.metadata->'ia_retomada'->>'em') ~ '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}'
+          and (c.metadata->'ia_retomada'->>'em')::timestamptz > j.locked_at
+      )) as current`,
     [job.organization_id, job.id, job.contact_id, job.kind, claim.worker_id, claim.acquired_at],
   );
   if (!rows[0]?.current) throw new StaleServiceBoundaryError();
