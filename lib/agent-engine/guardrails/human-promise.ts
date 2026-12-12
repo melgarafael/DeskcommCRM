@@ -135,6 +135,35 @@ function buildPatternsDaAcao(target: string): RegExp[] {
         `(?:atender|atende|atendem|atendam|assumir|assume|assumem|assumam|` +
         `entrar em contato|entra em contato|entram em contato|contatar|contata|contatam)`,
     ),
+    // (2f) A DECISÃO ENTREGUE AO ALVO HUMANO — "essa decisão é da equipe", "a
+    //      aprovação fica com o responsável", "essa autorização cabe ao setor".
+    //      #6094: medido em produção — o agente respondeu "Não consigo confirmar
+    //      por aqui se a gente cobre o preço de outra clínica: essa decisão é da
+    //      equipe" e o turno terminou sem a passagem. As regras acima exigem o
+    //      verbo de ENCAMINHAR (1a/1b/1c) ou o alvo como SUJEITO de um verbo de
+    //      ação (2e); aqui o alvo é o DESTINO da decisão, e o texto não tem verbo
+    //      de passagem nenhum — mas o cliente lê, com razão, que quem decide o
+    //      pedido dele é a equipe. Só substantivos de DECISÃO entram (decisão,
+    //      critério, alçada, aprovação, autorização): "a avaliação da equipe é
+    //      importante" e "a entrega é da equipe de logística" continuam passando,
+    //      porque não prometem que alguém vai decidir este pedido. A atribuição
+    //      exige um verbo de ligação/competência no meio: "o critério do setor é
+    //      X" é afirmação de política, não promessa, e fica de fora.
+    new RegExp(
+      `\\b(?:decis\\w*|criterio|alcada|aprovacao|autorizacao)\\b${gap(12)}` +
+        `\\b(?:e|sao|fica|ficam|esta|estao|sera|serao|cabe|cabem|pertence|pertencem)\\b${gap(12)}` +
+        `\\b(?:d[ao]s?|com|para|pra|pro|ao|aos|a|as|o|os|pel[ao]s?|n[ao]s?)\\b${gap(10)}` +
+        `(?:\\b(?:nosso|nossa|nossos|nossas|o|a|os|as)\\b\\s*)?${target}\\b`,
+    ),
+    // (2f-bis) A MESMA entrega sem verbo de ligação: o substantivo de competência
+    //          já vem possessivo — "está na alçada do gerente", "a aprovação do
+    //          setor", "a autorização da equipe". Só os três substantivos de
+    //          COMPETÊNCIA entram aqui; "decisão do cliente" e "critério do
+    //          setor é X" (política, não promessa) ficam de fora.
+    new RegExp(
+      `\\b(?:alcada|aprovacao|autorizacao)\\b${gap(8)}\\b(?:d[ao]s?|com)\\b${gap(10)}` +
+        `(?:\\b(?:nosso|nossa|nossos|nossas|o|a|os|as)\\b\\s*)?${target}\\b`,
+    ),
   ];
 }
 

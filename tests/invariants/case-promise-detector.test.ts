@@ -35,6 +35,19 @@ const PROMISES: readonly string[] = [
   "sua solicitação sobre garantia está em análise pela equipe responsável",
   "isso está em análise pela nossa equipe",
   "seu caso ficou em análise com o responsável",
+  // #6094 — a DECISÃO entregue ao alvo humano, sem verbo de encaminhamento:
+  // "essa decisão é da equipe" passava pelo detector e o turno encerrava sem a
+  // passagem (medido em produção). O alvo é o destino da decisão, e é isso que
+  // o cliente lê.
+  "não consigo confirmar por aqui: essa decisão é da equipe",
+  "a decisão é do nosso responsável",
+  "essas decisões são da equipe",
+  "isso está na alçada do gerente",
+  "a autorização cabe ao setor",
+  "a aprovação fica com o responsável",
+  // #6094 — a alegação de posse que já era coberta e continua coberta; entra
+  // aqui para o léxico novo não a perder de vista na calibração.
+  "O seu pedido já está com a equipe",
 ];
 
 // NÃO detectar: ação própria do bot / frase institucional / checar SISTEMA (≠ humano).
@@ -54,6 +67,15 @@ const NON_PROMISES: readonly string[] = [
   // "em análise" sem NOMEAR quem — conservador de propósito, mesmo raciocínio das
   // outras regras (exige TARGET explícito pra reduzir falso positivo).
   "o produto está em análise técnica interna, sem previsão",
+  // #6094 — o léxico novo é só de DECISÃO/COMPETÊNCIA: menção à equipe em outro
+  // sentido (pesquisa de satisfação, prazo, política) não vira promessa.
+  "a decisão é do cliente",
+  "a decisão é sua",
+  "Sua avaliação da equipe é muito importante para nós.",
+  "o prazo é da equipe de logística",
+  "a entrega é da equipe de logística",
+  "o critério do setor é este",
+  "o atendimento da equipe é das 9h às 18h",
 ];
 
 describe("detectHumanPromise — calibração (spec 15 §10.2)", () => {
