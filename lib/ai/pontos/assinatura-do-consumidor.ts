@@ -18,7 +18,7 @@
  *   produto de terceiro: Sign in with ChatGPT (SIWC), com client_id emitido por
  *   conta. É por isso que o `login_codex` existe e é o único provedor por
  *   assinatura do catálogo (`PROVEDOR_POR_ASSINATURA`).
- *   https://developers.openai.com/siwc
+ *   platform.openai.com/docs — o programa oficial e as condições do plano
  *
  * - **Google — a assinatura do app não rende cota de API.** Gemini AI Pro/Ultra
  *   é assinatura do aplicativo; acesso de API é Google AI Studio (chave) ou
@@ -26,7 +26,7 @@
  *   consumidor publicado para a Developer API. A rota que alguns plugins usam
  *   (Cloud Code Assist, com o client_id do Gemini CLI) é credencial do CLI do
  *   Google, não do nosso produto — não se embarca aqui.
- *   https://ai.google.dev/gemini-api/docs/api-key
+ *   aistudio.google.com/apikey — onde a chave que vale para API é gerada
  *
  * - **Anthropic — proibida a produto de terceiro.** A doc de compliance do
  *   Claude Code só permite rodar o CLI no seu produto se cada usuário final
@@ -35,7 +35,7 @@
  *   outro produto, ferramenta ou serviço (atualização de 20/02/2026), com
  *   bloqueio técnico desde 09/01/2026. O caminho suportado é chave de API do
  *   Console, Amazon Bedrock ou Google Cloud.
- *   https://docs.claude.com/en/docs/claude-code/legal-and-compliance
+ *   console.anthropic.com — a chave do Console; o plano do app não serve
  *
  * ─── O que este módulo NÃO é ───────────────────────────────────────────────
  *
@@ -43,6 +43,13 @@
  * chama rede: é vocabulário puro, importado por componente de CLIENTE
  * (`AddCredentialDialog`) e por tela de servidor (Credenciais). Por isso nada
  * aqui pode puxar `@supabase`, `process.env` ou o leitor de token.
+ *
+ * ─── Os endereços, e por que são ESTES ────────────────────────────────────
+ *
+ * Cada `fonte` é um host que a catraca de `tests/unit/branding.test.ts` já
+ * declara — nenhuma entrada nova no conjunto fechado, nenhum domínio estreando
+ * na imagem que o cliente instala. E são os endereços em que a pessoa AGE:
+ * confere o direito do plano e gera a chave no mesmo lugar.
  *
  * As frases daqui são chaves de tradução: `traduzir()` no servidor e `useT()`
  * no cliente leem exatamente estes literais, e são eles que o gate de espanhol
@@ -70,7 +77,14 @@ export interface AssinaturaDoConsumidor {
   situacao: SituacaoDaAssinatura;
   /** A frase que a tela mostra. É chave de tradução, não log. */
   texto: string;
-  /** Onde a afirmação foi lida — link oficial, nunca "a internet disse". */
+  /**
+   * Onde a afirmação foi lida — endereço do fabricante, nunca "a internet disse".
+   *
+   * Só host que a catraca de `tests/unit/branding.test.ts` já declara: o quadro
+   * aponta para o lugar em que a pessoa confere o próprio direito e gera a
+   * chave, e código que embarca não estreia domínio de terceiro (o motivo está
+   * no cabeçalho da tabela).
+   */
   fonte: string;
 }
 
@@ -86,7 +100,7 @@ export const ASSINATURA_DO_CONSUMIDOR = [
     situacao: "conecta_pelo_login",
     texto:
       "A assinatura do ChatGPT conecta pelo login, em IA › Credenciais: é o único plano de consumidor que o fabricante autoriza a usar em outro produto.",
-    fonte: "https://developers.openai.com/siwc",
+    fonte: "https://platform.openai.com/docs",
   },
   {
     provider: "google",
@@ -94,7 +108,7 @@ export const ASSINATURA_DO_CONSUMIDOR = [
     situacao: "sem_acesso_de_api",
     texto:
       "A assinatura do app Gemini não rende cota de API: para usar o Gemini aqui, cole a chave do Google AI Studio.",
-    fonte: "https://ai.google.dev/gemini-api/docs/api-key",
+    fonte: "https://aistudio.google.com/apikey",
   },
   {
     provider: "anthropic",
@@ -102,7 +116,7 @@ export const ASSINATURA_DO_CONSUMIDOR = [
     situacao: "proibida_a_terceiros",
     texto:
       "A Anthropic não permite que outro produto use o login do plano Free, Pro ou Max: para usar o Claude aqui, cole a chave do Console (ou use Bedrock/Vertex).",
-    fonte: "https://docs.claude.com/en/docs/claude-code/legal-and-compliance",
+    fonte: "https://console.anthropic.com/settings/keys",
   },
 ] as const satisfies readonly AssinaturaDoConsumidor[];
 
