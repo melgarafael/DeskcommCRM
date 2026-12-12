@@ -23,7 +23,22 @@ const modelo = z.object({
     .optional(),
 });
 const provedor = z.object({ models: z.record(z.string(), modelo) });
-const catalogo = z.object({ openai: provedor, anthropic: provedor });
+/**
+ * OS FABRICANTES QUE O AGREGADOR PUBLICA NO MESMO FORMATO.
+ *
+ * A lista é fechada de propósito: o `models.dev` publica 330 provedores, a
+ * maioria gateways que revendem o mesmo modelo com outro id. Deixar o schema
+ * aberto encheria `ai_models` de `gemini-3.6-flash` de três gateways diferentes,
+ * e o seletor de agente passaria a oferecer o mesmo modelo três vezes, com
+ * preços diferentes e nenhum jeito de saber qual é o do fabricante.
+ *
+ * `google` entrou depois: o agregador publica 36 modelos Gemini com
+ * preço por milhão, `tool_call` e modalidades — medido em 2026-12-12 em
+ * `https://models.dev/api.json`. Sem ele, o self-hoster só via Gemini novo
+ * quando saísse uma release com migration, que é exatamente o problema que este
+ * módulo existe para resolver.
+ */
+const catalogo = z.object({ openai: provedor, anthropic: provedor, google: provedor });
 
 /** IDs do endpoint NATIVO, sem converter os aliases de um gateway em nomes do fabricante. */
 export function traduzirCatalogoNativo(resposta: unknown): LinhaDeCatalogo[] {
@@ -69,8 +84,14 @@ export async function sincronizarModelosNativos(
   buscar: () => Promise<unknown> = buscarCatalogoNativo,
 ) {
   const linhas = traduzirCatalogoNativo(await buscar());
+  // Piso de sanidade: os três fabricantes precisam vir com pelo menos um modelo
+  // utilizável. O schema acima falha fechado; este piso cobre o outro jeito de
+  // vir vazio — payload no formato certo, conteúdo filtrado até sobrar nada
+  // (todos `deprecated`, todos `tool_call: false`, todos com saída que não é
+  // texto). Sem o piso, uma mudança de vocabulário no agregador gravaria "0
+  // modelos novos" e o cron reportaria sucesso.
   if (
-    !["openai", "anthropic"].every((provider) =>
+    !["openai", "anthropic", "google"].every((provider) =>
       linhas.some((linha) => linha.provider === provider),
     )
   ) {
