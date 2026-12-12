@@ -1,6 +1,6 @@
 -- manifest: **A mensagem agendada passa a levar anexo (#5980).** Quatro colunas de mídia em `mensagens_agendadas` (caminho no bucket `whatsapp-media`, nome, mime e tamanho); o `body` deixa de ser obrigatório quando há anexo; o gatilho de LGPD zera os ponteiros e enfileira o arquivo na redação; e a poda de mídia para de tratar como órfão o arquivo de um agendamento pendente. O arquivo sobe pela rota de mídia da CONVERSA (a mesma do Inbox) e sai pelo `sendMessageHandler`, sem segundo caminho de envio.
 --
--- 9690 — ANEXO DA MENSAGEM AGENDADA (#5980).
+-- 9694 — ANEXO DA MENSAGEM AGENDADA (#5980).
 --
 -- O anexo não pede um caminho de envio novo: a porta do Inbox
 -- (`sendMessageHandler`) já aceita `media_storage_path`, e ele só aceita caminho

@@ -1,5 +1,5 @@
 /**
- * O ANEXO DA MENSAGEM AGENDADA NO BANCO (migration 9690, #5980).
+ * O ANEXO DA MENSAGEM AGENDADA NO BANCO (migration 9694, #5980).
  *
  * Quatro comportamentos, cada um por um modo de falha:
  *   - o check aceita legenda vazia COM anexo e recusa linha sem nada;
@@ -52,7 +52,7 @@ beforeEach(() => {
   `);
 });
 
-describe("anexo da mensagem agendada (9690)", () => {
+describe("anexo da mensagem agendada (9694)", () => {
   it("check: legenda vazia com anexo entra; linha sem texto e sem anexo não", () => {
     sql(agendamento(p("so-anexo.pdf"), ""));
     expect(conta(`select count(*) from mensagens_agendadas where organization_id = '${ORG}'`)).toBe(1);
