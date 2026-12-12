@@ -16533,6 +16533,16 @@ export type Database = {
         };
         Returns: boolean;
       };
+      fn_conversation_return_to_routing: {
+        Args: {
+          p_conversation_id: string;
+          p_entregue_em: string;
+          p_expected_assignee: string;
+          p_marca: Json;
+          p_organization_id: string;
+        };
+        Returns: boolean;
+      };
       fn_conversation_scope: {
         Args: Record<PropertyKey, never>;
         Returns: {

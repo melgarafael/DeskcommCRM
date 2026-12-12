@@ -92006,6 +92006,53 @@ $$;
 revoke execute on function public.fn_cobranca_suspender_se_devendo(uuid, text) from public, anon, authenticated;
 grant execute on function public.fn_cobranca_suspender_se_devendo(uuid, text) to service_role;
 
+-- ---- a marca da devolução ao rodízio nasce na transação que solta o dono (migration 9692) ----
+-- Espelho de supabase/migrations/20261212140002_9692_rodizio_marca_so_a_chave.sql.
+-- Grava só a chave `devolucao_ao_rodizio`: `conversations.metadata` é de vários módulos.
+
+create or replace function public.fn_conversation_return_to_routing(
+  p_organization_id uuid,
+  p_conversation_id uuid,
+  p_expected_assignee uuid,
+  p_entregue_em timestamptz,
+  p_marca jsonb
+) returns boolean
+language plpgsql
+set search_path = public
+as $$
+begin
+  -- "IA com dono" (`lib/ai/elegibilidade/ia-com-dono.ts`) protege o dono: só o
+  -- booleano `true` liga. A varredura já conferiu; aqui vale o valor de AGORA.
+  perform 1
+    from public.conversations
+   where id = p_conversation_id
+     and organization_id = p_organization_id
+     and (metadata -> 'ai_com_dono') is distinct from 'true'::jsonb
+   for no key update;
+  if not found then
+    return false;
+  end if;
+
+  if not public.fn_conversation_release_if_unanswered(
+    p_organization_id, p_conversation_id, p_expected_assignee, p_entregue_em) then
+    return false;
+  end if;
+
+  -- Só a chave desta regra. As outras são de outros módulos.
+  update public.conversations
+     set metadata = case when jsonb_typeof(metadata) = 'object' then metadata else '{}'::jsonb end
+                    || jsonb_build_object('devolucao_ao_rodizio', p_marca)
+   where id = p_conversation_id
+     and organization_id = p_organization_id;
+  return true;
+end;
+$$;
+
+revoke execute on function public.fn_conversation_return_to_routing(uuid, uuid, uuid, timestamptz, jsonb)
+  from public, anon, authenticated;
+grant execute on function public.fn_conversation_return_to_routing(uuid, uuid, uuid, timestamptz, jsonb)
+  to service_role;
+
 -- ---- evento da etapa da Meta para quem veio pela página (migration 9693, #5190) ----
 -- Espelho de supabase/migrations/20261212053642_9693_evento-da-pagina-por-etapa.sql.
 -- Coluna opcional `meta_event_da_pagina` com CHECK próprio, que só admite `null` ou
