@@ -3153,9 +3153,43 @@ export const DICIONARIO: Traducoes = {
   "Trocar email — em breve.": { es: "Cambiar email — próximamente." },
   "Fuso horário": { es: "Zona horaria" },
   "Avatar URL": { es: "URL de avatar" },
-  "Upload de arquivo — em breve. Cole uma URL pública.": {
-    es: "La carga de archivos llegará pronto. Pega una URL pública.",
+  // ─── A foto por ARQUIVO (issue #6002) ───
+  // O campo de URL continua existindo; ele só deixou de ser a ÚNICA porta. As
+  // frases abaixo são o que a tela diz quando a pessoa escolhe um arquivo.
+  "Foto do perfil": { es: "Foto de perfil" },
+  "Enviar foto": { es: "Subir foto" },
+  "Remover foto": { es: "Quitar foto" },
+  "PNG, JPG ou WebP, até {n} MB. A imagem fica guardada nesta instalação.": {
+    es: "PNG, JPG o WebP, hasta {n} MB. La imagen se guarda en esta instalación.",
   },
+  "A foto precisa ter até {n} MB.": { es: "La foto debe pesar como máximo {n} MB." },
+  "A foto precisa ser PNG, JPG ou WebP.": { es: "La foto debe ser PNG, JPG o WebP." },
+  "SVG não é aceito como foto de perfil.": { es: "SVG no se acepta como foto de perfil." },
+  "Muitas trocas de foto seguidas. Tente em alguns minutos.": {
+    es: "Demasiados cambios de foto seguidos. Inténtalo en unos minutos.",
+  },
+  "Sua sessão expirou. Entre de novo para enviar a foto.": {
+    es: "Tu sesión expiró. Vuelve a entrar para subir la foto.",
+  },
+  "Não foi possível enviar a foto.": { es: "No se pudo subir la foto." },
+  "Não foi possível remover a foto.": { es: "No se pudo quitar la foto." },
+  "A foto foi atualizada.": { es: "La foto se actualizó." },
+  "A foto foi removida.": { es: "La foto se eliminó." },
+  "Prefere um link? Cole o endereço de uma imagem. A foto enviada acima tem prioridade na tela.": {
+    es: "¿Prefieres un enlace? Pega la dirección de una imagen. La foto subida arriba tiene prioridad en la pantalla.",
+  },
+  // Respostas da rota (`app/api/v1/profile/avatar/route.ts`): a tela traduz por
+  // CÓDIGO, mas quem chama a rota por outro caminho lê esta frase.
+  "Faça login para enviar sua foto.": { es: "Inicia sesión para subir tu foto." },
+  "Faça login para remover sua foto.": { es: "Inicia sesión para quitar tu foto." },
+  "Faça login para ver a foto.": { es: "Inicia sesión para ver la foto." },
+  "Erro ao subir a foto.": { es: "Error al subir la foto." },
+  "Erro ao gravar a foto.": { es: "Error al guardar la foto." },
+  "Erro ao remover a foto.": { es: "Error al quitar la foto." },
+  "SVG não é aceito como foto de perfil: ele pode executar código quando aberto direto do endereço da imagem. Exporte o mesmo arquivo em PNG ou JPG.":
+    {
+      es: "SVG no se acepta como foto de perfil: puede ejecutar código cuando se abre directamente desde la dirección de la imagen. Exporta el mismo archivo en PNG o JPG.",
+    },
   "Nome de exibição": { es: "Nombre para mostrar" },
   "Razão social": { es: "Razón social" },
   // Os rótulos da EMPRESA vêm do perfil do país (#1946, item 4): estes dois são
