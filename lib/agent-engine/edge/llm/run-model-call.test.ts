@@ -948,3 +948,14 @@ describe("o uso dos passos concluídos sobrevive à falha do laço (#5019)", () 
   });
 });
 
+
+it("o assistente recusa a reserva da instalação quando a assinatura da empresa está desconectada", async () => {
+  vi.mocked(lerLoginCodexRenovandoSeProxima).mockResolvedValueOnce(null);
+  const { pool, inserts } = poolDaAssinatura();
+  const antes = [vi.mocked(generateText).mock.calls.length, vi.mocked(streamText).mock.calls.length];
+  await expect(runModelCall(pool, { openaiApiKey: "reserva-da-instalacao", cacheTtl: "1h" }, {
+    tenantId: ORG, purpose: "gerencial_chat", messages: [{ role: "user", content: "Consultar indicadores" }],
+  }, { registry })).rejects.toMatchObject({ name: "llm_not_configured" });
+  expect([vi.mocked(generateText).mock.calls.length, vi.mocked(streamText).mock.calls.length]).toEqual(antes);
+  expect(inserts).toHaveLength(0);
+});

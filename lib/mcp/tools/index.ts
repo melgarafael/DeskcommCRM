@@ -11,6 +11,7 @@
  */
 import type { McpToolDefinition } from "../types";
 import { amigoTools } from "./amigo";
+import { hotelariaTools } from "./hotelaria";
 import { TOOL_CATALOG, VALID_TOOL_IDS } from "./catalog";
 import { crmSearchContacts, crmGetContact, crmProposeContactField, crmUpdateContact } from "./contacts";
 import {
@@ -40,6 +41,9 @@ import {
 } from "./leads";
 import { crmGetPipelineForecast, crmListPipelines } from "./pipelines";
 import { crmSendMaterial, crmSendWhatsappMessage } from "./messages";
+// #5836 — o upload que faltava: guarda o arquivo que o próprio integrador gerou
+// e devolve o `storage_path` que o envio acima aceita.
+import { crmUploadConversationMedia } from "./midia";
 import { crmPublishWhatsappStatus } from "./status";
 import { crmStartConversationAndSend } from "./start-conversation";
 import {
@@ -137,6 +141,8 @@ import { crmDeleteTask } from "./tarefas-escrita";
 export const allTools: ReadonlyArray<McpToolDefinition> = [
   // módulo opcional `amigo` — fora do catálogo quando desligado (`deModuloDesligado`)
   ...amigoTools,
+  // módulo opcional `hotelaria` — fora do catálogo sem o módulo ou sem a capacidade da empresa
+  ...hotelariaTools,
   // read
   crmListEventTypes,
   crmFindFreeSlots,
@@ -220,6 +226,10 @@ export const allTools: ReadonlyArray<McpToolDefinition> = [
   // Diagnóstico da empresa na ficha do contato (decisão D7: grava direto).
   crmSaveLeadDiagnosis,
   crmSendWhatsappMessage,
+  // #5836 — o PRIMEIRO passo do envio de arquivo sem link público. Vem antes
+  // do material de propósito: é ele que produz o `storage_path` que os dois
+  // envios abaixo consomem.
+  crmUploadConversationMedia,
   // #4129 — o material cadastrado da empresa, como documento. Serve ao wire
   // (API/MCP); no turno, o envio é da nativa `send_message` com `material_id`.
   crmSendMaterial,

@@ -160,7 +160,9 @@ beforeEach(() => {
 describe("painel da conversa · releitura que falha (#4508)", () => {
   it("a releitura do MESMO contato avisa que está desatualizada e mantém o que já estava na tela", async () => {
     const painel = montar(conversaDe(CONTATO, "Oficina do Zé", null));
-    expect(await screen.findByText(/Negócio do Zé/)).toBeInTheDocument();
+    // O título do negócio aparece no cartão em destaque (aba Resumo) E em
+    // "Negócios recentes": o que se prende aqui é que o dado continua na tela.
+    expect((await screen.findAllByText(/Negócio do Zé/)).length).toBeGreaterThan(0);
 
     // O REST passa a estourar e algo do MESMO contato pede releitura (aqui, o
     // dono da conversa mudou — uma das dependências do efeito).
@@ -169,7 +171,7 @@ describe("painel da conversa · releitura que falha (#4508)", () => {
 
     expect(await screen.findByTestId("painel-desatualizado")).toBeInTheDocument();
     // O dado lido antes CONTINUA na tela: é o que o operador estava usando.
-    expect(screen.getByText(/Negócio do Zé/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Negócio do Zé/).length).toBeGreaterThan(0);
     expect(screen.queryByText("Não consegui ler estes dados.")).toBeNull();
   });
 
@@ -183,20 +185,24 @@ describe("painel da conversa · releitura que falha (#4508)", () => {
 
   it("CONTROLE — trocar de CONTATO com a leitura falhando não mostra o painel do anterior", async () => {
     const painel = montar(conversaDe(CONTATO, "Oficina do Zé", null));
-    expect(await screen.findByText(/Negócio do Zé/)).toBeInTheDocument();
+    // O título do negócio aparece no cartão em destaque (aba Resumo) E em
+    // "Negócios recentes": o que se prende aqui é que o dado continua na tela.
+    expect((await screen.findAllByText(/Negócio do Zé/)).length).toBeGreaterThan(0);
 
     cenario.resumoFalha = true;
     painel.rerenderCom(conversaDe(OUTRO_CONTATO, "Padaria da Ana", null));
 
     expect((await screen.findAllByText("Não consegui ler estes dados.")).length).toBeGreaterThan(0);
     // O CRM do contato anterior NÃO pode aparecer na conversa de outro.
-    expect(screen.queryByText(/Negócio do Zé/)).toBeNull();
+    expect(screen.queryAllByText(/Negócio do Zé/)).toHaveLength(0);
     expect(screen.queryByTestId("painel-desatualizado")).toBeNull();
   });
 
   it("voltar ao contato lido depois de a falha num OUTRO contato ter apagado o painel diz que não conseguiu ler", async () => {
     const painel = montar(conversaDe(CONTATO, "Oficina do Zé", null));
-    expect(await screen.findByText(/Negócio do Zé/)).toBeInTheDocument();
+    // O título do negócio aparece no cartão em destaque (aba Resumo) E em
+    // "Negócios recentes": o que se prende aqui é que o dado continua na tela.
+    expect((await screen.findAllByText(/Negócio do Zé/)).length).toBeGreaterThan(0);
 
     cenario.resumoFalha = true;
     painel.rerenderCom(conversaDe(OUTRO_CONTATO, "Padaria da Ana", null));

@@ -41,7 +41,8 @@ import { scrubMessage } from '@/lib/sentry/scrub';
 import { identificarConteudoBloqueado } from './conteudo-bloqueado';
 
 import type { Logger } from '../../obs/logger';
-import { decidirParaOSeam, marcarEconomicoQueFalhou } from './binding-do-ponto';
+import { ehPontoDoAssistente } from '@/lib/assistente-gerencial/pontos';
+import { carregarBinding, decidirParaOSeam, marcarEconomicoQueFalhou } from './binding-do-ponto';
 import type { DecisaoDeBinding } from '@/lib/ai/pontos/resolver';
 import {
   resolveOrgLlmConfig,
@@ -51,6 +52,9 @@ import {
   type OrgLlmConfig,
   type OrigemDaChaveLlm,
 } from './credentials';
+// A MESMA lista de frases de "sem saldo" da fila (#5873): a reserva troca de
+// credencial, a fila espera a recarga, e as duas têm de reconhecer o MESMO texto.
+import { provedorSemSaldo } from '@/lib/agent-engine/queue/espera-de-saldo';
 import {
   corpoDoAvisoDeGasto,
   corpoDoBloqueio,
@@ -978,7 +982,18 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
 
   // A config da org é lida ANTES da decisão porque o resolvedor precisa dela
   // como último degrau da precedência (o padrão, quando ninguém mais opinou).
-  const padrao = await resolveOrgLlmConfig(db, cfg, input.tenantId, input.llmOverride);
+  const doAssistente = ehPontoDoAssistente(purpose);
+  if (doAssistente && (input.llmOverride || input.model || input.reservaDeFormato)) {
+    throw new Error('Escolha o modelo do assistente no painel de provedores.');
+  }
+  // A empresa pode ter chave apenas no provedor do ponto. Leia a escolha antes
+  // de abrir a credencial. Nesta conversa, nem a reserva usa chave da instalação.
+  const bindingLido = doAssistente ? await carregarBinding(db, input.tenantId, purpose) : undefined;
+  if (doAssistente) cfg = { ...cfg, somenteCredencialDaEmpresa: true };
+  const credencialInicial = bindingLido
+    ? { provider: bindingLido.provider, credentialId: bindingLido.credential_id }
+    : input.llmOverride;
+  const padrao = await resolveOrgLlmConfig(db, cfg, input.tenantId, credencialInicial);
 
   // O painel de provedores entra AQUI, e é o que faz `purpose` deixar de ser
   // só um rótulo de custo e virar decisão. Sem binding configurado, `decisao`
@@ -987,6 +1002,7 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
   const decisao = input.reservaDeFormato ? decisaoDaReservaDeFormato(input, purpose, padrao) : await decidirParaOSeam(db, {
     organizationId: input.tenantId,
     purpose,
+    ...(bindingLido !== undefined ? { bindingLido } : {}),
     modeloDoCallSite: input.model,
     overrideDoAgente:
       input.llmOverride === undefined
@@ -1011,7 +1027,7 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
   // silenciosamente, porque `factory` usa `config.provider` e não
   // `decisao.provider`. `padrao` foi resolvido com `input.llmOverride`, então
   // comparar contra ele é comparar contra o que de fato está carregado.
-  const credencialJaCarregada = input.llmOverride?.credentialId ?? null;
+  const credencialJaCarregada = credencialInicial?.credentialId ?? null;
   const precisaOutraCredencial =
     decisao.provider !== padrao.provider ||
     (decisao.credentialId !== null && decisao.credentialId !== credencialJaCarregada);
@@ -1639,14 +1655,20 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
    *
    * Três freios, e todos antes de gastar a segunda chamada:
    *  - desligado por padrão (sem configuração, `decidir…` devolve `null`);
-   *  - só cota, servidor e tempo esgotado — erro de pedido (400/422) e credencial
-   *    recusada (401/403) NÃO caem, porque o mesmo corpo seria recusado de novo;
+   *  - só cota, servidor, tempo esgotado e SEM SALDO — erro de pedido (400/422
+   *    sem a frase de saldo) e credencial recusada (401/403) NÃO caem, porque o
+   *    mesmo corpo seria recusado de novo;
    *  - UMA tentativa: chamada daqui só existe no catch da chamada principal, e a
    *    política recusa a segunda por construção (`jaCaiuParaAReserva`).
    *
    * Falhou a reserva também? O erro ORIGINAL é o que sobe — e a linha de
    * `llm_calls` grava o provedor/modelo que falhou por último com origem
    * `reserva_do_modelo`, que é o que explica a troca na aba Execuções.
+   *
+   * #5873: a conta vazia da Anthropic chega como 400, o MESMO status de um corpo
+   * malformado — por isso a frase do corpo (`FRASES_DE_SEM_SALDO`, a mesma lista
+   * da fila) decide, e `provedorSemSaldo(falha)` é consultado aqui porque a frase
+   * pode estar na `cause` e não no `detalhe` (o SDK embrulha o erro do provedor).
    */
   const chamarNaReservaDoModelo = async (
     falha: unknown,
@@ -1658,6 +1680,9 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
       reserva: input.llmOverride?.reservaDeModelo ?? null,
       status,
       detalhe,
+      // A frase pode estar um nível abaixo no erro embrulhado: a fila espera a
+      // recarga lendo a `cause`, e a reserva tem de ler o mesmo lugar.
+      semSaldo: provedorSemSaldo(falha) !== null,
       // Esta função é chamada UMA vez, no catch da chamada principal: não há
       // laço, e a política recusa a segunda tentativa se alguém a chamar de novo.
       jaCaiuParaAReserva: false,
@@ -1726,7 +1751,19 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
       origem_da_escolha: origem,
     });
     startedAt = Date.now();
-    return chamarCom(configDaReserva, fabricaDaReservaDoModelo, { soOEnderecoDaCredencial: true });
+    try {
+      return await chamarCom(configDaReserva, fabricaDaReservaDoModelo, { soOEnderecoDaCredencial: true });
+    } catch (falhaDaReserva) {
+      // #5873: a falha da RESERVA sobe sozinha, mas a da principal vai junto como
+      // `cause`. Sem isso, o turno em que a principal está SEM SALDO e a reserva
+      // falha por OUTRO motivo (5xx, frase desconhecida) perderia a espera de 6 h
+      // da fila: hoje ela olha o erro da principal e reconhece o sem-saldo; depois
+      // da troca passaria a olhar só o da reserva (`provedorSemSaldo` percorre a
+      // `cause`, e é por isso que ela precisa existir).
+      // Só quando a principal caiu por SALDO: em 429/5xx a causa faria o erro sem
+      // status da reserva (tempo esgotado) herdar o status da principal em Execuções.
+      throw provedorSemSaldo(falha) === null ? falhaDaReserva : comCausaDaPrincipal(falhaDaReserva, falha);
+    }
   };
 
   /**
@@ -2124,6 +2161,39 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
     origem,
     avisos: decisao.avisos,
   };
+}
+
+/**
+ * #5873 — a falha da RESERVA sobe, mas leva a da principal como `cause`.
+ *
+ * A fila decide a espera de 6 h lendo o erro que subiu (`deveEsperarSaldo`), e o
+ * `provedorSemSaldo` percorre até quatro níveis de `cause`. Quando a reserva é
+ * acionada por falta de saldo e também falha — por 5xx, por outra frase, por chave
+ * errada —, sem esta costura o único erro visível seria o da reserva: um turno
+ * derrubado por conta vazia deixaria de esperar a recarga, que é o desfecho que a
+ * #5873 existe para consertar.
+ *
+ * Devolve o MESMO objeto sempre que possível: `identificarConteudoBloqueado` e
+ * `normalizarErro` são `instanceof`/`statusCode` do erro da reserva, e trocá-lo
+ * por um embrulho mudaria o que a aba Execuções conta. Se a `cause` já existe ou
+ * o erro é selado, sobe como veio — o registro da falha não pode virar uma
+ * segunda falha.
+ */
+function comCausaDaPrincipal(falhaDaReserva: unknown, falhaDaPrincipal: unknown): unknown {
+  if (falhaDaReserva === falhaDaPrincipal) return falhaDaReserva;
+  if (!(falhaDaReserva instanceof Error)) return falhaDaReserva;
+  if (falhaDaReserva.cause !== undefined) return falhaDaReserva;
+  try {
+    Object.defineProperty(falhaDaReserva, "cause", {
+      value: falhaDaPrincipal,
+      configurable: true,
+      writable: true,
+      enumerable: false,
+    });
+  } catch {
+    // Erro congelado: a causa não entra, e o erro da reserva é o que sobe.
+  }
+  return falhaDaReserva;
 }
 
 /**

@@ -211,7 +211,7 @@ function Row({ label, value, mono = false }: { label: string; value: string; mon
   return (
     <div className="flex justify-between gap-4">
       <span className="text-muted-foreground shrink-0">{label}</span>
-      <span className={`text-right truncate ${mono ? "font-mono text-xs" : ""}`}>{value}</span>
+      <span className={`text-right min-w-0 ${mono ? "break-all font-mono text-xs" : "break-words"}`}>{value}</span>
     </div>
   );
 }
@@ -337,10 +337,10 @@ export function LgpdRequestAdminDetail({ id }: Props) {
               </>
             )}
             {request.contact_id && (
-              <Row label="Contact ID" value={request.contact_id} mono />
+              <Row label={t("ID do contato")} value={request.contact_id} mono />
             )}
             {request.external_customer_id && (
-              <Row label="External customer ID" value={request.external_customer_id} />
+              <Row label={t("ID do cliente externo")} value={request.external_customer_id} />
             )}
             {request.completed_at && (
               <Row

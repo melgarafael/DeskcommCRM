@@ -42,8 +42,8 @@ arquitetura_suportada_pelo_kit() {
 # `waha_pin_antigo_do_kit`, para quem já instalou acompanhar.
 imagem_waha_padrao_para_arquitetura() {  # <arquitetura> → imagem; pura no argumento
   case "${1:-}" in
-    aarch64|arm64) printf '%s' 'devlikeapro/waha:noweb-arm-2026.10.1' ;;
-    *)             printf '%s' 'devlikeapro/waha:latest-2026.10.1' ;;
+    aarch64|arm64) printf '%s' 'devlikeapro/waha:noweb-arm-2026.11.1' ;;
+    *)             printf '%s' 'devlikeapro/waha:latest-2026.11.1' ;;
   esac
 }
 imagem_waha_padrao_para_host() {
@@ -58,7 +58,7 @@ imagem_waha_padrao_para_host() {
 waha_amd64_conhecido_em_arm() {  # waha_amd64_conhecido_em_arm <arquitetura> <WAHA_IMAGE do .env> → 0 = trocar
   case "${1:-}" in aarch64|arm64) ;; *) return 1 ;; esac
   case "${2:-}" in
-    ""|devlikeapro/waha|devlikeapro/waha:latest|devlikeapro/waha:latest-2026.7.2|devlikeapro/waha:latest-2026.10.1) return 0 ;;
+    ""|devlikeapro/waha|devlikeapro/waha:latest|devlikeapro/waha:latest-2026.7.2|devlikeapro/waha:latest-2026.10.1|devlikeapro/waha:latest-2026.11.1) return 0 ;;
   esac
   return 1
 }
@@ -69,13 +69,41 @@ waha_amd64_conhecido_em_arm() {  # waha_amd64_conhecido_em_arm <arquitetura> <WA
 # depois do "logging in" e nem sessão nova conseguia pedir QR. Só o 2026.8.1 em
 # diante entende WAHA_NOWEB_WA_VERSION=auto-web (o 2026.7.2 loga "invalid
 # format" e segue com a embutida), então quem tem este pin no .env só sai dele
-# trocando a imagem. Troca SÓ os pins que o próprio kit gravou; uma tag que o
-# operador escolheu fica como está. Pura no argumento.
+# trocando a imagem. O 2026.10.1 que veio depois conecta e envia, mas o NOWEB
+# dele para de receber mensagens (devlikeapro/waha#2346, corrigido na
+# 2026.11.1; #5548). Troca SÓ os pins que o próprio kit gravou; uma tag que o
+# operador escolheu (outro digest, WAHA Plus) fica como está. Pura no argumento.
 waha_pin_antigo_do_kit() {  # waha_pin_antigo_do_kit <WAHA_IMAGE do .env> → 0 = trocar
   case "${1:-}" in
     devlikeapro/waha:latest-2026.7.2|devlikeapro/waha:noweb-arm-2026.7.2) return 0 ;;
+    devlikeapro/waha:latest-2026.10.1|devlikeapro/waha:noweb-arm-2026.10.1) return 0 ;;
   esac
   return 1
+}
+
+# O padrão do WAHA que o `enter_project` exportou veio do kit que estava no
+# disco quando ele rodou. No `update.sh` esse é o kit da versão de ORIGEM: ele
+# roda antes do checkout, e a releitura do kit depois do checkout não reavalia
+# variável já exportada. Com `WAHA_IMAGE` fora do `.env`, o Compose preferia
+# esse ambiente ao padrão do compose novo, e o WAHA era recriado na imagem
+# velha (#5975, v1.124.0 → v1.143.0 em x86_64).
+#
+# Troca SÓ no ambiente, nunca no `.env`, e só quando o valor exportado é um
+# padrão do kit: a marca `WAHA_IMAGE_PADRAO_DO_KIT` (de um `enter_project` a
+# partir deste conserto) ou, para kits de antes dela, um pin de
+# `waha_pin_antigo_do_kit`. A escolha do operador — no `.env` ou exportada à
+# mão — fica como está.
+reavaliar_waha_padrao_no_ambiente() {  # reavaliar_waha_padrao_no_ambiente <envfile>
+  local no_env
+  no_env="$(sed -n 's/^WAHA_IMAGE=//p' "${1:-.env}" 2>/dev/null | tail -1 | tr -d "\"'")"
+  [ -z "$no_env" ] || return 0
+  if [ -z "${WAHA_IMAGE:-}" ] \
+     || [ "${WAHA_IMAGE}" = "${WAHA_IMAGE_PADRAO_DO_KIT:-}" ] \
+     || waha_pin_antigo_do_kit "$WAHA_IMAGE"; then
+    WAHA_IMAGE="$(imagem_waha_padrao_para_host)"
+    WAHA_IMAGE_PADRAO_DO_KIT="$WAHA_IMAGE"
+    export WAHA_IMAGE WAHA_IMAGE_PADRAO_DO_KIT
+  fi
 }
 
 # ── JÁ EXISTE UMA INSTALAÇÃO REAL AQUI? (#1266, corrigido pelo #1778) ───────
@@ -1228,6 +1256,14 @@ if timeout -k 1 5 true >/dev/null 2>&1; then
 else
   COM_PRAZO_MATA=
 fi
+# O grupo próprio do com_prazo depende de `setsid -w` (util-linux); sem ele (ou
+# com o `setsid` do busybox, que não tem `-w`) todo comando falharia na hora —
+# então cai no caminho de antes, `timeout` em primeiro plano.
+if command -v setsid >/dev/null 2>&1 && setsid -w true >/dev/null 2>&1; then
+  COM_PRAZO_GRUPO=1
+else
+  COM_PRAZO_GRUPO=
+fi
 
 com_prazo() {  # com_prazo <segundos> <comando...>
   local prazo="$1"; shift
@@ -1254,15 +1290,34 @@ com_prazo() {  # com_prazo <segundos> <comando...>
   # porque `--foreground` deixa de matar o grupo do filho. Como o stdin já
   # está fechado, o motivo de existir dele (deixar o comando ler o tty) não
   # se aplica, e é o grupo morto que libera a substituição de comando.
-  if command -v timeout >/dev/null 2>&1; then
-    if [ -n "$COM_PRAZO_MATA" ]; then
-      timeout -k 5 "$prazo" "$@" </dev/null
-    else
-      timeout "$prazo" "$@" </dev/null
-    fi
-  else
+  #
+  # Só que matar o grupo é coisa do GNU `timeout`. O do Ubuntu 26.04 é o
+  # uutils coreutils (0.10.0), que mata SÓ o filho direto — e `docker compose`
+  # é o CLI `docker` com o plugin como processo FILHO: morto o `docker`, o
+  # plugin segue com o pipe aberto. Medido com um `docker` que ignora o TERM e
+  # deixa um neto no stdout, `$(timeout -k 1 1 docker ps)`: 8 s no uutils
+  # contra 2 s no GNU 8.32. Por isso o grupo é NOSSO: `setsid` abre um grupo
+  # novo cujo id é o `$!` (o filho de `&` não lidera grupo, então o `setsid`
+  # não bifurca; o `-w` só importa se bifurcar, num shell com job control, e
+  # aí garante que o `wait` espera o comando), e, terminado o `timeout`, o que
+  # sobrou do grupo morre — com qualquer `timeout`, com ou sem `-k`, e sem
+  # deixar órfão. O código de saída segue o do `timeout` (124/137, ou o do
+  # próprio comando).
+  if ! command -v timeout >/dev/null 2>&1; then
     "$@" </dev/null
+    return
   fi
+  local pid rc=0 k=()
+  [ -n "$COM_PRAZO_MATA" ] && k=(-k 5)
+  if [ -z "$COM_PRAZO_GRUPO" ]; then
+    timeout "${k[@]}" "$prazo" "$@" </dev/null
+    return
+  fi
+  setsid -w timeout "${k[@]}" "$prazo" "$@" </dev/null &
+  pid=$!
+  wait "$pid" || rc=$?
+  kill -KILL -- "-$pid" 2>/dev/null || true
+  return "$rc"
 }
 
 # As QUATRO imagens da release estão prontas no registro?
@@ -1367,6 +1422,21 @@ pacote_do_buildx() {  # → nome do pacote (ou os dois nomes, com a origem)
   printf 'docker-buildx (Ubuntu/Debian) ou docker-buildx-plugin (repositório oficial do Docker)'
 }
 
+# O plugin buildx está instalado? → rc=0 quando sim; quando falta, imprime o
+# motivo (com o pacote DESTA VPS) e devolve 1.
+#
+# É a decisão ÚNICA dos dois pré-voos. Sem ela, `docker buildx imagetools
+# inspect` falha do mesmo jeito que um registro fora do ar, e a recusa sai como
+# "registro inacessível" — o dono vai caçar rede/DNS de uma VPS cuja rede está
+# boa (#2648, #2754). O pré-voo geral já fazia esta pergunta; o do ARM64 roda
+# ANTES dele em ARM64 e ia direto à sonda de manifesto (#5821).
+motivo_sem_buildx() {  # <versão alvo> → vazio = plugin instalado; texto = motivo
+  local versao="${1:-}"
+  com_prazo 20 docker buildx version >/dev/null 2>&1 && return 0
+  printf '%s' "o plugin buildx do Docker não está instalado nesta VPS, e é com ele que confiro se a versão $versao está publicada. Instale o pacote $(pacote_do_buildx)."
+  return 1
+}
+
 # O preflight: dá para atualizar sem derrubar o que está no ar?
 # → 0 = pode seguir; 1 = NÃO pode, com o motivo na stdout.
 #
@@ -1375,7 +1445,7 @@ pacote_do_buildx() {  # → nome do pacote (ou os dois nomes, com a origem)
 # qualquer `docker stop` — o `refuse` devolve RC 3, que o agent.sh lê como
 # "esta atualização nunca começou" e não tenta desfazer nada.
 preflight_atualizacao() {  # preflight_atualizacao <versão alvo>
-  local versao="${1:-}" veredito pacote_buildx
+  local versao="${1:-}" veredito motivo
   versao="${versao#v}"
   if ! com_prazo 30 docker info >/dev/null 2>&1; then
     printf '%s' "o Docker não respondeu em 30s (daemon parado ou travado — veja 'systemctl status docker' e 'journalctl -u docker -n 100')."
@@ -1481,10 +1551,10 @@ preflight_atualizacao() {  # preflight_atualizacao <versão alvo>
   build_local_pedido && return 0
   # Sem o plugin buildx a sonda abaixo falha nas quatro imagens, e o motivo
   # sairia como "registro fora (DNS/rede)" — diagnóstico errado, e o dono iria
-  # mexer na rede de uma VPS cuja rede está boa.
-  if ! com_prazo 20 docker buildx version >/dev/null 2>&1; then
-    pacote_buildx="$(pacote_do_buildx)"
-    printf '%s' "o plugin buildx do Docker não está instalado nesta VPS, e é com ele que confiro se a versão $versao está publicada. Instale o pacote $pacote_buildx."
+  # mexer na rede de uma VPS cuja rede está boa. A pergunta e a mensagem moram
+  # em `motivo_sem_buildx`, que o pré-voo do ARM64 também usa (#5821).
+  if ! motivo="$(motivo_sem_buildx "$versao")"; then
+    printf '%s' "$motivo"
     return 1
   fi
   veredito="$(veredito_das_imagens_da_release "$versao")"
@@ -1637,6 +1707,7 @@ baixar_imagens_da_versao() {  # baixar_imagens_da_versao <envfile> <versão alvo
        || waha_pin_antigo_do_kit "$waha_atual"; then
       WAHA_IMAGE="$(imagem_waha_padrao_para_host)"; export WAHA_IMAGE
     fi
+    reavaliar_waha_padrao_no_ambiente "$envfile"
     if [ -z "${WAHA_PULL_POLICY:-}" ]; then
       WAHA_PULL_POLICY="$(politica_de_pull_do_waha "${WAHA_IMAGE:-$(imagem_waha_padrao_para_host)}")"
       export WAHA_PULL_POLICY
@@ -2605,7 +2676,10 @@ enter_project() {
   load_env .env
   if [ -z "${WAHA_IMAGE:-}" ]; then
     WAHA_IMAGE="$(imagem_waha_padrao_para_host)"
-    export WAHA_IMAGE
+    # A marca de que este valor é o padrão DESTE kit, e não uma escolha: é por
+    # ela que `reavaliar_waha_padrao_no_ambiente` o troca depois do checkout.
+    WAHA_IMAGE_PADRAO_DO_KIT="$WAHA_IMAGE"
+    export WAHA_IMAGE WAHA_IMAGE_PADRAO_DO_KIT
   fi
   PROJECT_DIR="$(pwd)"
 }
@@ -2867,6 +2941,88 @@ ler_rodada_do_banco() {
     "$([ "$disputa" = "1" ] && printf true || printf false)" "$retentativas" "$passada"
 }
 
+# ── Módulo opcional SUSPENSO: o motivo, e o dono da tabela (#5537) ───────────
+#
+# O baseline termina com `fn_conferir_modulos_instalados()` (migration 0340), que
+# levanta ERROR quando algum módulo ficou `suspenso`: é o que impede a suspensão
+# SILENCIOSA — numa versão anterior a ela, o módulo `financeiro` ficou suspenso e
+# a atualização terminou como "concluída", sem ninguém ver.
+#
+# A mensagem dela, porém, NÃO carrega o motivo, e isso é de propósito: se o texto
+# original entrasse ali, um `already exists` casaria com `BASELINE_ERROS_BENIGNOS`
+# e a linha seria ENGOLIDA pelo filtro do kit — exatamente o silêncio que a
+# conferência existe para impedir. O motivo fica em
+# `modulos_instalados.motivo_suspensao`.
+#
+# O preço é que o operador recebia "modulo suspenso na atualizacao: financeiro —
+# o motivo esta em modulos_instalados.motivo_suspensao" e, logo abaixo, "guarde a
+# mensagem e peça ajuda" — sem causa. Medido no relato do #5537: o motivo era
+# `must be owner of table contact_identities`, e o que decide o que fazer é QUEM
+# é o dono dessa tabela em relação à conta que roda o schema.
+#
+# Por isso a leitura vai por FORA do arquivo, num SELECT separado: a mensagem do
+# baseline continua sem o motivo (é o que a mantém fora da lista de benignos) e o
+# motivo chega à tela do mesmo jeito. Nada aqui altera dono de objeto — só lê
+# catálogo. `alter table … owner to` em tabela de cliente é DDL irreversível e não
+# é decisão do kit; quem alinha a posse é `fn_normalizar_posse_do_public()`, no
+# próprio schema.
+#
+# A tabela citada no motivo é extraída por `substring()` e o dono vem de `pg_class`
+# no MESMO SELECT: sem ida e volta, e sem montar SQL com texto vindo do banco.
+MODULOS_SUSPENSOS_SQL="with suspensos as (
+  select m.modulo,
+         replace(replace(coalesce(m.motivo_suspensao, ''), '|', '/'), E'\n', ' ') as motivo,
+         substring(m.motivo_suspensao from 'must be owner of (?:table|relation) \"?([^\"[:space:]]+)') as tabela
+    from public.modulos_instalados m
+   where m.estado = 'suspenso'
+)
+select s.modulo || '|' || s.motivo || '|' || coalesce(s.tabela, '') || '|' ||
+       coalesce((select pg_get_userbyid(k.relowner)
+                   from pg_class k
+                  where k.relnamespace = 'public'::regnamespace
+                    and k.relname = s.tabela
+                  limit 1), '') || '|' || current_user
+  from suspensos s
+ order by s.modulo"
+
+#   relatar_modulos_suspensos [versão]  →  0: nenhum suspenso (ou não deu para ler)
+#                                          1: há suspenso, e a causa está na tela
+relatar_modulos_suspensos() {
+  local versao="${1:-}" linhas rc=0 modulo motivo tabela dono papel achou=0 posse=0
+  # Leitura que não deu para fazer (banco fora do ar, instalação anterior à 0340,
+  # sem privilégio) NÃO vira aviso e NÃO derruba o passo: o erro que interessa já
+  # está na tela, vindo do baseline, e um diagnóstico que falha não pode inventar
+  # causa nem sujar a saída de quem está no meio de uma atualização.
+  linhas="$(psql_run -tA -F'|' -c "$MODULOS_SUSPENSOS_SQL" 2>/dev/null)" || rc=$?
+  [ "$rc" -eq 0 ] || return 0
+  while IFS='|' read -r modulo motivo tabela dono papel; do
+    [ -n "$modulo" ] || continue
+    achou=1
+    c_ylw "⚠ módulo opcional SUSPENSO: $modulo — ${motivo:-a provisionadora falhou sem mensagem registrada}"
+    [ -z "$dono" ] || c_ylw "    a tabela $tabela é de $dono; a conexão que aplica o schema é $papel"
+    # O motivo é o sqlerrm de QUALQUER exceção da provisionadora (`when others`). O
+    # conselho de posse só vale quando ela falhou por posse E outra conta é a dona —
+    # com o mesmo papel dos dois lados, trocar a ADMIN_URL não muda nada.
+    case "$motivo" in
+      *"must be owner"*) [ -z "$dono" ] || [ "$dono" = "$papel" ] || posse=1 ;;
+    esac
+  done <<<"$linhas"
+  [ "$achou" -eq 1 ] || return 0
+  if [ "$posse" -eq 0 ]; then
+    c_ylw "  O CRM segue no ar; o que está desligado é o módulo. O motivo acima veio da provisionadora: guarde a mensagem e peça ajuda."
+    return 1
+  fi
+  c_ylw "  O CRM segue no ar; o que está desligado é o módulo. Isto é dono de OBJETO, não erro de código:"
+  c_ylw "  a provisionadora faz drop/create policy, e policy pertence ao dono da tabela."
+  c_ylw "  Num Supabase próprio, declare SUPABASE_DB_ADMIN_URL no .env com a conta dona do banco e repita:"
+  if [ -n "$versao" ]; then
+    c_ylw "    bash hostgator-setup-kit/update.sh --to $versao --force"
+  else
+    c_ylw "    bash hostgator-setup-kit/update.sh --force"
+  fi
+  return 1
+}
+
 # ── As três imagens que NÓS publicamos ───────────────────────────────────────
 # O namespace é constante e literal de propósito: ele está gravado no .env de
 # toda instalação viva, e derivá-lo de variável faria o kit antigo (que já está
@@ -2987,12 +3143,20 @@ preflight_instalacao() { # <X.Y.Z> <linux/platform> <WAHA_IMAGE efetiva>
 # para não rejeitar falsamente a instalação.
 # WAHA customizada/Plus nunca é substituída nem na sonda nem no update.
 preflight_plataforma_atualizacao() { # <vX.Y.Z> <linux/platform>; usa WAHA_IMAGE carregada
-  local tag="${1:-}" plataforma="${2:-}" versao waha
+  local tag="${1:-}" plataforma="${2:-}" versao waha motivo
   if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     printf 'Atualização exige tag numérica publicada (vX.Y.Z): %s\n' "$tag" >&2
     return 1
   fi
   versao="${tag#v}"
+  # Antes de perguntar ao registro: a sonda de manifesto precisa do plugin
+  # buildx, e sem ele TODA imagem falha. Culpar o registro aqui manda o dono
+  # caçar rede/DNS de uma VPS cuja rede está boa (é o defeito da #5821, no
+  # caminho que roda ANTES do preflight geral — que já fazia esta pergunta).
+  if ! motivo="$(motivo_sem_buildx "$versao")"; then
+    printf '%s\n' "$motivo" >&2
+    return 1
+  fi
   waha="${WAHA_IMAGE:-$(imagem_waha_padrao_para_host)}"
   if [ "$plataforma" = linux/arm64 ] && waha_amd64_conhecido_em_arm arm64 "$waha"; then
     waha="$(imagem_waha_padrao_para_arquitetura arm64)"
@@ -3190,8 +3354,11 @@ gravar_imagens() {
     WAHA_IMAGE="$(imagem_waha_padrao_para_host)"
     export WAHA_IMAGE
     set_env_var "$envfile" WAHA_IMAGE "$WAHA_IMAGE"
-    c_ylw "$(t "  (WAHA atualizado para {1}: o WhatsApp deixou de aceitar a versão anterior)" "$WAHA_IMAGE")"
+    c_ylw "$(t "  (WAHA atualizado para {1}: a versão anterior tem defeito conhecido no WhatsApp)" "$WAHA_IMAGE")"
   fi
+  # Sem `WAHA_IMAGE` no `.env`, o padrão exportado pelo kit da origem dá lugar
+  # ao desta versão, no ambiente do `up -d` (#5975).
+  reavaliar_waha_padrao_no_ambiente "$envfile"
   # O par dos avisos com o app fechado mora aqui pelo MESMO motivo do WAHA
   # acima: é a função que o update.sh antigo chama depois de reler o kit, então
   # o par chega já na primeira atualização. E chega antes do `up -d`.

@@ -7,6 +7,7 @@ import { AcervoSearch } from "./AcervoSearch";
 import { LeadEnrichment } from "./LeadEnrichment";
 import { AnuncioDoContato, type AnuncioDeOrigem, type AnuncioMaisRecente } from "./AnuncioDoContato";
 import { UltimasComprasDoContato } from "@/components/contacts/UltimasCompras";
+import { HospedagemDoContato } from "./HospedagemDoContato";
 import type { ProspectEnrichment } from "@/lib/prospecting/schema";
 import type { PersonalizacaoProspeccao } from "@/lib/prospecting/personalizar";
 import type { SituacaoDaRecusaDeOfertas } from "@/lib/lgpd/sem-interesse";
@@ -45,6 +46,7 @@ import { TarefasDaDemanda } from "./TarefasDaDemanda";
 import { NovaTarefaDaConversa } from "./NovaTarefaDaConversa";
 import { FollowupDoContato } from "./FollowupDoContato";
 import { DialogoDosModulos } from "./DialogoDosModulos";
+import { PainelDoContatoAbas } from "./painel-do-contato-abas";
 import {
   modulosPadrao,
   type IdModuloDaLateral,
@@ -68,7 +70,6 @@ import { AtalhosDoNegocio } from "@/components/kanban/AtalhosDoCard";
 import type { AtalhoDoCard } from "@/lib/leads/atalhos-do-card";
 import { AnotacoesDoCliente } from "@/components/inbox/AnotacoesDoCliente";
 import { VendasDoNegocio } from "@/components/vendas/VendasDoNegocio";
-import { BotaoRegistrarVenda } from "@/components/vendas/BotaoRegistrarVenda";
 import { useVendasDoNegocio } from "@/hooks/vendas/useVendasRegistradas";
 
 interface Props {
@@ -101,6 +102,8 @@ interface LeadRow {
   title: string;
   status: string;
   value_cents: number | null;
+  /** Com venda registrada o valor é a soma das vendas (migration 9450) — ver `ValorDoNegocio`. */
+  valor_pelas_vendas?: boolean;
   /** Mensalidade do negócio (fatia 1 da #3602); `null`/ausente = sem recorrência. */
   recurring_value_cents?: number | null;
   recurring_period?: string | null;
@@ -423,6 +426,22 @@ function faltouMotivoDoGanho(erro: unknown, leadId: string): boolean {
   return Array.isArray(faltando) && faltando.some((c) => (c as { chave?: unknown } | null)?.chave === "won_reason");
 }
 
+/**
+ * As iniciais do avatar do topo fixo (#5472, item 7).
+ *
+ * O CRM não guarda foto de contato, então o "avatar" é o círculo com a inicial
+ * do primeiro e do último nome — o mesmo desenho que os avatares de equipe já
+ * usam. Nome com uma palavra só devolve uma letra; nome vazio, nenhuma (e o
+ * círculo fica vazio, nunca com "undefined").
+ */
+function iniciaisDoNome(nome: string): string {
+  const partes = nome.trim().split(/\s+/).filter(Boolean);
+  if (partes.length === 0) return "";
+  const primeira = partes[0]?.[0] ?? "";
+  const ultima = partes.length > 1 ? (partes[partes.length - 1]?.[0] ?? "") : "";
+  return `${primeira}${ultima}`.toUpperCase();
+}
+
 /** "Funil · Etapa" — sem isto dois leads de mesmo título ficam idênticos (#943). */
 function ondeEstaOLead(l: LeadRow): string {
   return [l.funil_nome, l.etapa_nome].filter(Boolean).join(" · ");
@@ -567,11 +586,13 @@ function InboxLeadEditor({
           <EtiquetasDoNegocio tags={ativo.tags} />
         </div>
       )}
-      <EtapaDoNegocio
-        key={`etapa-${ativo.id}`}
-        lead={ativo}
-        onMovido={onSalvo}
-      />
+      {/*
+        A ETAPA DO NEGÓCIO SAI DAQUI (#5472, item 8): ela é o dado mais usado por
+        quem vende e passou a viver no cartão em destaque da aba Resumo, que
+        abre sem rolar. Continua o MESMO componente (`EtapaDoNegocio`), uma vez
+        só na tela — duplicar o seletor daria dois combobox com o mesmo nome
+        acessível e duas leituras do mesmo negócio.
+      */}
       {/*
         ABRIR O NEGÓCIO NO QUADRO DO FUNIL (issue #3004).
 
@@ -623,6 +644,53 @@ function InboxLeadEditor({
 }
 
 /**
+ * O NEGÓCIO EM DESTAQUE, na primeira aba (#5472, item 8).
+ *
+ * É o dado mais usado por quem vende — empreendimento, onde está no funil, o
+ * valor e a ETAPA, alterável aqui mesmo — e ele ficava no fim de uma coluna de
+ * ~3.700 px, dentro de "Negócios recentes". A aba Resumo abre com ele, então o
+ * cartão aparece sem rolar a 1440×900.
+ *
+ * Nada de seletor novo: quem move a etapa continua sendo o `EtapaDoNegocio` da
+ * entrega anterior (mesma rota, `/api/v1/leads/bulk` ação `move`), agora montado
+ * aqui — e só aqui, para não haver dois combobox com o mesmo nome acessível.
+ */
+function NegocioEmDestaque({
+  lead,
+  moeda,
+  onMovido,
+}: {
+  lead: LeadRow;
+  /** Moeda da organização, reserva de `lead.currency`. */
+  moeda: string;
+  onMovido: () => void;
+}) {
+  const t = useT();
+  return (
+    <section
+      data-testid="inbox-negocio-em-destaque"
+      className="rounded-lg border border-accent/40 bg-accent/5 p-3"
+    >
+      <div className="flex items-baseline justify-between gap-2">
+        <h3 className="text-xs font-semibold text-text">{t("Negócio em destaque")}</h3>
+        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+          {formatMoney(lead.value_cents, lead.currency ?? moeda)}
+        </span>
+      </div>
+      <p className="mt-1 truncate text-sm font-medium" title={lead.title}>
+        {lead.title}
+      </p>
+      <p className={CLASSES_DE_ONDE_ESTA} title={ondeEstaOLead(lead)}>
+        {ondeEstaOLead(lead)}
+      </p>
+      <div className="mt-2">
+        <EtapaDoNegocio key={`destaque-etapa-${lead.id}`} lead={lead} onMovido={onMovido} />
+      </div>
+    </section>
+  );
+}
+
+/**
  * O VALOR DO NEGÓCIO — editável, no bloco do card (issue #4546).
  *
  * O painel já mostrava o valor em "Negócios recentes", mas SEMPRE para leitura:
@@ -661,15 +729,14 @@ function ValorDoNegocio({
 }) {
   const t = useT();
   const edit = useEditLead(lead.pipeline_id);
-  // Com venda registrada, o valor é a SOMA das vendas (o banco grava em
-  // `value_cents`, migration 9450): o campo vira leitura e o "+" registra mais.
+  // Uma porta só para "quanto vendeu" (#5124): o bloco Vendas, com "Registrar
+  // venda" em cima e as vendas embaixo. O campo ao lado é a ESTIMATIVA, e só
+  // existe enquanto o negócio não tem venda (doc 413, resposta B): ela alimenta
+  // a previsão do funil, as metas e o Faturamento. Com venda, o valor é a soma
+  // (gatilho da 9450) e o campo some. O critério é o do `EditLeadDialog`: a
+  // lista OU a coluna do negócio, para o campo não piscar enquanto a lista carrega.
   const { data: vendas } = useVendasDoNegocio(lead.id);
-  const vendasDoNegocio = Array.isArray(vendas) ? vendas : [];
-  const valorPelasVendas = vendasDoNegocio.length > 0;
-  const somaDasVendas = vendasDoNegocio.reduce(
-    (soma, v) => soma + (v.currency.toUpperCase() === moeda.toUpperCase() ? v.valor_cents : 0),
-    0,
-  );
+  const temVenda = (Array.isArray(vendas) && vendas.length > 0) || lead.valor_pelas_vendas === true;
   const textoDoBanco = lead.value_cents == null ? "" : valorDoCampoDeMoeda(lead.value_cents / 100, moeda);
   const [texto, setTexto] = useState(textoDoBanco);
   // O valor relido entra no campo quando a pessoa não o mexeu: apagar a última
@@ -706,54 +773,10 @@ function ValorDoNegocio({
     }
   }
 
-  if (!podeEditar) {
-    return (
-      <div className="space-y-0.5" data-testid="inbox-valor-do-negocio">
-        <span className="block text-xs font-medium text-text">{t("Valor do negócio")}</span>
-        <p className="text-xs text-muted-foreground" data-testid="inbox-valor-somente-leitura">
-          {formatMoney(lead.value_cents, lead.currency)}
-        </p>
-      </div>
-    );
-  }
-
-  const maisVenda = (
-    <BotaoRegistrarVenda
-      leadId={lead.id}
-      titulo={lead.title}
-      moeda={moeda.toUpperCase()}
-      className="size-8 border border-border"
-      testId="inbox-valor-registrar-venda"
-      aoRegistrar={onSalvo}
-    />
-  );
-
-  if (valorPelasVendas) {
-    return (
-      <div className="space-y-1" data-testid="inbox-valor-do-negocio">
-        <span className="block text-xs font-medium text-text">
-          {t("Valor do negócio")} ({simboloDaMoeda(moeda)})
-        </span>
-        <div className="flex items-center gap-1">
-          <p
-            className="flex h-8 flex-1 items-center rounded-md border border-border bg-surface-elevated px-3 text-xs"
-            data-testid="inbox-valor-pelas-vendas"
-          >
-            {formatValorDoNegocio(somaDasVendas, moeda)}
-          </p>
-          {maisVenda}
-        </div>
-        <p className="text-[10px] text-muted-foreground">
-          {t("Soma de")} {vendasDoNegocio.length} {t("venda(s) registrada(s)")}
-        </p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-1" data-testid="inbox-valor-do-negocio">
+  const previsto = temVenda ? null : podeEditar ? (
+    <div className="space-y-1">
       <label className="block text-xs font-medium text-text" htmlFor={`valor-${lead.id}`}>
-        {t("Valor do negócio")} ({simboloDaMoeda(moeda)})
+        {t("Valor previsto")} ({simboloDaMoeda(moeda)})
       </label>
       <div className="flex items-center gap-1">
         <Input
@@ -786,12 +809,35 @@ function ValorDoNegocio({
         >
           {t("Salvar")}
         </Button>
-        {maisVenda}
       </div>
       {entendido !== null && (
         <p className="text-[10px] text-muted-foreground">= {formatValorDoNegocio(entendido, moeda)}</p>
       )}
       {erro && <p className="text-[10px] text-error-fg">{erro}</p>}
+    </div>
+  ) : (
+    <div className="space-y-0.5">
+      <span className="block text-xs font-medium text-text">{t("Valor previsto")}</span>
+      <p className="text-xs text-muted-foreground" data-testid="inbox-valor-somente-leitura">
+        {formatMoney(lead.value_cents, lead.currency)}
+      </p>
+    </div>
+  );
+
+  return (
+    <div className="space-y-3" data-testid="inbox-valor-do-negocio">
+      {previsto}
+      <div className="space-y-1" data-testid="inbox-vendas">
+        <span className="block text-xs font-medium text-text">{t("Vendas")}</span>
+        <VendasDoNegocio
+          leadId={lead.id}
+          titulo={lead.title}
+          moeda={moeda.toUpperCase()}
+          somenteLeitura={!podeEditar}
+          aoMudar={onSalvo}
+          compacto
+        />
+      </div>
     </div>
   );
 }
@@ -1178,6 +1224,9 @@ export function CRMSidePanel({
   modulosIniciais,
 }: Props) {
   const { user, activeOrg } = useAuth();
+  // As capacidades da organização decidem os blocos de módulo opcional
+  // (`CAPACIDADE_DO_MODULO`): sem `hotelaria`, nem o bloco nem o diálogo o mostram.
+  const capacidades = useMemo(() => activeOrg?.capacidades_ligadas ?? [], [activeOrg?.capacidades_ligadas]);
   const readonly = user.support?.access_mode === "support_readonly";
   // Criar tarefa é `agent`+ (a rota cobra `requireRole("agent")`): a MESMA régua
   // da tela de Tarefas (`app/app/tasks/page.tsx`). `readonly` sozinho deixava o
@@ -1619,31 +1668,70 @@ export function CRMSidePanel({
       </>
     ) : null,
 
-    "tags-do-contato": (
-      <section data-testid="inbox-tags-do-contato" className="space-y-2">
-        {tags.length > 0 && (
-          <div className="flex flex-wrap gap-1">
-            {tags.map((tag) => (
-              <ChipDeEtiqueta key={tag} tag={tag} className="h-4 px-1.5 text-[10px]" />
-            ))}
+    /*
+      ETIQUETAS — AS DUAS FONTES NUM BLOCO SÓ (#5212, item 3).
+
+      Eram dois módulos: "Tags do contato" (aba Resumo) e "Tags da conversa"
+      (aba Negócio), com duas entradas no "Personalizar lateral" e dois lugares
+      onde procurar a mesma informação. O item 3 da issue pede o contrário — um
+      bloco com TODAS as etiquetas e um rótulo discreto dizendo de onde cada uma
+      vem, porque ao tirar uma a pessoa precisa saber se está mexendo no
+      cadastro do cliente (vale para todo o histórico) ou só nesta conversa.
+
+      Nada se perdeu na fusão: os chips e o editor do contato continuam os
+      mesmos (`ChipDeEtiqueta`, `ContactTagsEditor`, `contacts.tags`), o editor
+      da conversa continua o mesmo (`ConversationTagsEditor`, que só aparece
+      para quem pode escrever), e a ordem é a de antes: contato primeiro.
+    */
+    tags: (
+      <section data-testid="inbox-tags" className="space-y-3">
+        <div className="space-y-2">
+          <h3 className="text-xs font-semibold text-text">{t("Do contato")}</h3>
+          {tags.length > 0 && (
+            <div className="flex flex-wrap gap-1">
+              {tags.map((tag) => (
+                <ChipDeEtiqueta key={tag} tag={tag} className="h-4 px-1.5 text-[10px]" />
+              ))}
+            </div>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-11 px-2 text-xs lg:h-7"
+              disabled={readonly || !contactId}
+              aria-pressed={tagEditorOpen}
+              onClick={() => setTagEditorOpen((v) => !v)}
+            >
+              <Tag size={12} className="mr-1" weight="regular" aria-hidden /> {t("Tags do contato")}
+            </Button>
           </div>
-        )}
-        <div className="flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-11 px-2 text-xs lg:h-7"
-            disabled={readonly || !contactId}
-            aria-pressed={tagEditorOpen}
-            onClick={() => setTagEditorOpen((v) => !v)}
-          >
-            <Tag size={12} className="mr-1" weight="regular" aria-hidden /> {t("Tags do contato")}
-          </Button>
+          {tagEditorOpen && contactId && (
+            // Contexto de PESSOA: a etiqueta vai para `contacts.tags` (#2979).
+            <ContactTagsEditor entityId={contactId} orgId={conversation.organization_id} tags={tags} />
+          )}
         </div>
-        {tagEditorOpen && contactId && (
-          // Contexto de PESSOA: a etiqueta vai para `contacts.tags` (#2979).
-          <ContactTagsEditor entityId={contactId} orgId={conversation.organization_id} tags={tags} />
-        )}
+        <Separator />
+        {/* Sem permissão de escrita a fonte da conversa continua VISÍVEL (só
+            não editável): o bloco é o mesmo, o que muda é o que ele oferece. */}
+        {!readonly || (conversation.tags ?? []).length > 0 ? (
+          <div className="space-y-2">
+            <h3 className="text-xs font-semibold text-text">{t("Desta conversa")}</h3>
+            {readonly ? (
+              <div className="flex flex-wrap gap-1">
+                {(conversation.tags ?? []).map((tag) => (
+                  <ChipDeEtiqueta key={tag} tag={tag} className="h-4 px-1.5 text-[10px]" />
+                ))}
+              </div>
+            ) : (
+              <ConversationTagsEditor
+                conversationId={conversation.id}
+                orgId={conversation.organization_id}
+                tags={conversation.tags ?? []}
+              />
+            )}
+          </div>
+        ) : null}
       </section>
     ),
 
@@ -1655,7 +1743,9 @@ export function CRMSidePanel({
        não vê o bloco em vez de levar 403. */
     carteira: contactId && podeVerCarteira ? (
       <section data-testid="inbox-bloco-carteira">
-        <CartaoDaCarteira contactId={contactId} />
+        {/* No topo fixo o cartão é o COMPACTO (#5472, item 7): mesmo componente,
+            mesma rota de gravação, sem o título e a frase explicativa. */}
+        <CartaoDaCarteira contactId={contactId} compacto />
       </section>
     ) : null,
 
@@ -1673,17 +1763,6 @@ export function CRMSidePanel({
           onRetry={recarregar}
           sobrescritaVocabulario={personalizacao?.vocabulario ?? null}
         />
-        <Separator />
-      </>
-    ),
-
-    "tags-da-conversa": (
-      <>
-        {!readonly && <ConversationTagsEditor
-          conversationId={conversation.id}
-          orgId={conversation.organization_id}
-          tags={conversation.tags ?? []}
-        />}
         <Separator />
       </>
     ),
@@ -1836,32 +1915,12 @@ export function CRMSidePanel({
             onSelecionar={setLeadAtivoId}
             onSalvo={recarregar}
             podeLevarParaOutroFunil={podeLevarParaOutroFunil}
-            podeEditarValor={podeEditarValor}
+            // Somente leitura (acompanhamento) também tira o campo e o botão de
+            // venda: o bloco de vendas mora dentro deste fieldset.
+            podeEditarValor={podeEditarValor && !readonly}
             moedaDaOrg={activeOrg?.currency ?? MOEDA_PADRAO}
             onTrocouDeNegocio={aoTrocarDeNegocio}
           /></fieldset>
-          {/* As VENDAS do negócio ativo (Orken CRM): registrar a compra daqui,
-              sem sair da conversa. Mesma seção do negócio aberto no funil. */}
-          {negocioAtivoId && (
-            <div className="mt-3" data-testid="inbox-vendas">
-              <h4 className="mb-1 text-xs font-semibold text-text">{t("Vendas")}</h4>
-              <VendasDoNegocio
-                leadId={negocioAtivoId}
-                titulo={leads.find((l) => l.id === negocioAtivoId)?.title ?? null}
-                moeda={(
-                  leads.find((l) => l.id === negocioAtivoId)?.currency ??
-                  activeOrg?.currency ??
-                  MOEDA_PADRAO
-                ).toUpperCase()}
-                // Apagar venda é `agent`+, o mesmo piso do campo Valor ao lado
-                // (`podeEditarValor`): com `readonly` sozinho, o viewer via a lixeira
-                // e levava 403 ao clicar (prova pela tela do #5087).
-                somenteLeitura={readonly || !podeEditarValor}
-                semRegistrar
-                aoMudar={recarregar}
-              />
-            </div>
-          )}
           </>
         ) : (
           <SemLista
@@ -1882,6 +1941,13 @@ export function CRMSidePanel({
         <Separator />
       </>
     ) : null,
+
+    /* HOSPEDAGEM (módulo opcional Hotelaria, T7): a estadia do contato. O bloco
+       some sozinho sem a capacidade `hotelaria` — o Separator vai junto. */
+    hospedagem:
+      contactId && !contact?.is_anonymized && capacidades.includes("hotelaria") ? (
+        <HospedagemDoContato contactId={contactId} comSeparador />
+      ) : null,
 
     pedidos: (
       <>
@@ -1993,41 +2059,89 @@ export function CRMSidePanel({
           que já tem o próprio gesto de fechar): é por ela que o painel do
           celular chega à personalização. Sem o controle de recolher, o espaço
           dele fica com um vazio — o botão de módulos não muda de lugar. */}
-      <div
-        className="sticky top-0 z-10 -mx-4 -mt-4 flex shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-4 py-1"
-        data-testid="inbox-cabecalho-do-painel"
-      >
-        <DialogoDosModulos modulos={modulos} onSalvos={setModulos} />
-        {onAlternarRecolhido ? (
-          <BotaoDeRecolherDoPainel recolhido={false} onAlternar={onAlternarRecolhido} />
-        ) : (
-          <span aria-hidden />
-        )}
-      </div>
-
       {/*
-        O AVISO DA RELEITURA QUE FALHOU (#4508) — `role="status"` e não
-        `alert`, pelo mesmo critério da faixa da lista (`ConversationList`): ele
-        CONVIVE com o conteúdo, não substitui a tela. O painel segue mostrando
-        a última leitura deste contato; o botão relê pelo mesmo caminho do
-        "Tentar de novo" das seções, sem recarregar a página (o que perderia
-        conversa aberta, filtro e posição na lista).
+        A CASCA (#5472, itens 7 a 10): topo fixo + quatro abas. Daqui para baixo
+        nada mudou de conteúdo — o `conteudo` é o MESMO mapa de módulos do #3008,
+        e a casca só decide em que aba cada um aparece. Ver
+        `components/inbox/painel-do-contato-abas.tsx` e o mapa em
+        `lib/inbox/abas-do-contato.ts`.
       */}
-      {desatualizado && (
-        <div
-          data-testid="painel-desatualizado"
-          role="status"
-          aria-live="polite"
-          className="flex shrink-0 flex-col gap-1 rounded-md border border-warning-border bg-warning-bg/40 p-2 text-xs"
-        >
-          <p className="text-foreground">
-            {t("A última leitura deste contato falhou. Os dados abaixo são da leitura anterior.")}
-          </p>
-          <Button size="sm" variant="outline" className="mt-1 self-start" onClick={recarregar}>
-            {t("Tentar de novo")}
-          </Button>
-        </div>
-      )}
+      <PainelDoContatoAbas
+        topo={
+          <div
+            className="flex items-center justify-between gap-2 border-b border-border py-1"
+            data-testid="inbox-cabecalho-do-painel"
+          >
+            <DialogoDosModulos modulos={modulos} capacidades={capacidades} onSalvos={setModulos} />
+            {onAlternarRecolhido ? (
+              <BotaoDeRecolherDoPainel recolhido={false} onAlternar={onAlternarRecolhido} />
+            ) : (
+              <span aria-hidden />
+            )}
+          </div>
+        }
+        identidade={
+          <div data-testid="inbox-identidade-do-contato" className="flex items-center gap-2">
+            {/*
+              Avatar de INICIAIS: o painel não tem foto de contato (o CRM não
+              guarda uma) e o mockup pede o círculo do avatar. Ele é decoração —
+              `aria-hidden` —, e o nome ao lado é o texto que o leitor de tela lê.
+            */}
+            <span
+              data-testid="inbox-avatar-do-contato"
+              aria-hidden
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground"
+            >
+              {iniciaisDoNome(displayName)}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold" title={displayName}>
+                {displayName}
+              </p>
+              {contact?.phone_number && (
+                <p className="truncate text-xs text-muted-foreground">
+                  {phoneForDisplay(contact.phone_number)}
+                </p>
+              )}
+            </div>
+          </div>
+        }
+        aviso={
+          /*
+            O AVISO DA RELEITURA QUE FALHOU (#4508) — `role="status"` e não
+            `alert`, pelo mesmo critério da faixa da lista (`ConversationList`):
+            ele CONVIVE com o conteúdo, não substitui a tela. Aqui ele fica
+            FORA do topo fixo, logo abaixo das abas: aviso que rola junto é
+            aviso que some.
+          */
+          desatualizado ? (
+            <div
+              data-testid="painel-desatualizado"
+              role="status"
+              aria-live="polite"
+              className="flex shrink-0 flex-col gap-1 rounded-md border border-warning-border bg-warning-bg/40 p-2 text-xs"
+            >
+              <p className="text-foreground">
+                {t("A última leitura deste contato falhou. Os dados abaixo são da leitura anterior.")}
+              </p>
+              <Button size="sm" variant="outline" className="mt-1 self-start" onClick={recarregar}>
+                {t("Tentar de novo")}
+              </Button>
+            </div>
+          ) : null
+        }
+        modulos={modulos}
+        conteudo={conteudo}
+        destaques={{
+          resumo: negocioAtivo ? (
+            <NegocioEmDestaque
+              lead={negocioAtivo}
+              moeda={activeOrg?.currency ?? MOEDA_PADRAO}
+              onMovido={recarregar}
+            />
+          ) : null,
+        }}
+      />
 
       {/* Montado sempre, fora da ordem: o botão que o abre mora no módulo
           Contato, e ele não pode depender de outro módulo estar visível. */}
@@ -2058,17 +2172,6 @@ export function CRMSidePanel({
         />
       )}
 
-      {/* A ORDEM E A VISIBILIDADE ESCOLHIDAS (#3008). O `contents` mantém a
-          pilha do `<aside>` como ela era — o `gap-4` continua valendo entre os
-          módulos, sem um `div` a mais para o layout negociar —, e o
-          `data-modulo` deixa a tela e os testes nomearem o bloco. */}
-      {modulos
-        .filter((modulo) => modulo.visivel)
-        .map((modulo) => (
-          <div key={modulo.id} data-modulo={modulo.id} className="contents">
-            {conteudo[modulo.id]}
-          </div>
-        ))}
     </aside>
   );
 }

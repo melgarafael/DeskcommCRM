@@ -4856,3 +4856,50 @@ por Playwright em banco fresco do `baseline.sql`, dados falsos).
 | 1 | Abrir o funil: etapa com 1.000 negócios mostra 100 cards, o contador diz 1000; etapa com 50 aparece inteira, sem botão | **PASS** (`evidence/4321-quadro-funil-grande/prova-1-mostrar-mais.png`) |
 | 2 | "Mostrar mais 100" leva a 200 cards; a busca alcança um negócio ainda não desenhado | **PASS** (`evidence/4321-quadro-funil-grande/prova-2-busca.png`) |
 | 3 | Reordenar e mover um card de etapa continua gravando depois de recarregar | **PASS** pelo teclado (`evidence/4321-quadro-funil-grande/prova-3-depois-do-arraste.png`); mouse não medido |
+
+### Fila de follow-ups: paginação e ordenação
+
+Na prova registrada em 8 de dezembro de 2026, a fila foi aberta com enrollments e promessas em um ambiente local com baseline. As capturas mostram a primeira página em andamento (`evidence/2026-12-08-fila-followups-paginada/01-fila-em-andamento-pagina-1.png`), a segunda página (`evidence/2026-12-08-fila-followups-paginada/02-fila-pagina-2.png`), a ordenação por status (`evidence/2026-12-08-fila-followups-paginada/03-ordenado-por-status.png`), todos os status ordenados por fluxo (`evidence/2026-12-08-fila-followups-paginada/04-todos-os-status-por-fluxo.png`) e a apresentação no celular (`evidence/2026-12-08-fila-followups-paginada/05-celular.png`). A prova usou 48 registros e não mede desempenho de filas grandes.
+
+## Painéis de origem e vendas `[P1]`
+
+Em Análise, a gestão lê o funil por período e investiga a atribuição registrada de cada
+contato, inclusive os que chegaram sem rastreio. A jornada automatizada
+(`tests/e2e/paineis-de-origem-e-vendas.spec.ts`) confere o valor de um ganho, a conversão,
+o filtro de origem e a continuidade até a ficha do contato.
+
+### Nova proposta: negócio antigo, rascunho existente e descarte
+
+Prova de 11 de dezembro de 2026, com a versão compilada do app e Supabase local (cenário de 486 negócios).
+
+- Aberta por `?lead_id=` de um negócio de dois anos, a tela já o traz escolhido e sugere a validade configurada, de 10 dias (`evidence/propostas-nova-proposta/1-preselecao.png`).
+- Buscar `joao` encontra o negócio de João Conceição (`evidence/propostas-nova-proposta/2-busca.png`).
+- O rascunho sem itens não mostra total zerado (`evidence/propostas-nova-proposta/3-editor.png`).
+- Negócio que já tem rascunho oferece abrir, descartar e criar outro, ou cancelar (`evidence/propostas-nova-proposta/4-rascunho-existente.png`).
+- Descartar pede confirmação na janela do sistema (`evidence/propostas-nova-proposta/5-descartar.png`).
+
+## J77 — Hotelaria: instalar, ligar, cadastrar o hotel e a reserva chegar na conversa `[P0]` (2026-12-11)
+
+Módulo opcional `hotelaria` (ADR-0002, migration 9636; PR #5644). Guia de quem conecta um PMS:
+[`docs/integracao/hotelaria-adaptadores.md`](../integracao/hotelaria-adaptadores.md). Mapa vivo:
+[`docs/architecture/hotelaria.architecture.json`](../architecture/hotelaria.architecture.json).
+
+Spec: `tests/e2e/hotelaria-reserva-chega-na-conversa.spec.ts` (CI `e2e`, `SPECS_PARTE_7`). Capturas em
+`evidence/hotelaria/`.
+
+| Caso | O quê | Prioridade | Prova | Onde |
+|---|---|---|---|---|
+| J77.1 | Instalar "Hotelaria" em `/admin/modulos` (dono do servidor) | P0 | O cartão `modulo-hotelaria` fica "instalado" | spec, passo 1 |
+| J77.2 | Instalada mas desligada na empresa: `/app/hotelaria` não existe | P0 | Página "não encontrada", nenhum cartão do painel | spec, passo 2; `app/app/hotelaria/page.test.tsx` |
+| J77.3 | Ligar em Configurações › Hotelaria | P0 | O interruptor liga e aparece "Abrir hotéis" | spec, passo 3 |
+| J77.4 | Cadastrar o hotel e ler o endereço e o segredo na tela | P0 | "Hotel cadastrado", endereço `/api/v1/hotelaria/entrada/<token>` e o segredo uma vez | spec, passo 4 |
+| J77.5 | A primeira reserva chega pelo webhook com o segredo no cabeçalho | P0 | 200 com recibo `processado`; o hóspede em "Chegam hoje" no painel | spec, passos 5 e 7 |
+| J77.6 | O PMS reenvia a mesma entrega | P0 | 200 com recibo `repetido`; nada muda, nenhum evento a mais | spec, passo 6; `lib/hotelaria/ingestao.test.ts` |
+| J77.7 | A conversa do hóspede mostra a estadia | P0 | Bloco Hospedagem (aba Negócio) com o nome do hotel, sem transbordar a lateral | spec, passo 8 |
+| J77.8 | Entrega com campo faltando | P1 | 422 com `chegada: obrigatório`; a aba Conexão lista o recibo "Recusado" com o motivo | spec, passo 9 |
+| J77.9 | Tradutor: capturar uma reserva de exemplo, mapear, pré-visualizar e salvar | P1 | A pré-visualização mostra a reserva entendida; salvar apaga a amostra | `app/api/v1/hotelaria/propriedades/[id]/amostra` e `previa` (testes de rota); **sem spec de tela** |
+| J77.10 | Jornada pronta: criar as automações da estadia, desligadas | P1 | "{n} automações criadas." e as regras desligadas em `/app/webhooks` | `app/api/v1/hotelaria/propriedades/[id]/jornada/route.test.ts`; **sem spec de tela** |
+| J77.11 | Avaliação: check-out pede a nota; nota ≥ 4 manda o link; nota ≤ 2 vira tarefa | P1 | O evento `satisfaction.rated` aciona a regra certa | `lib/hotelaria/jornada.test.ts` e os testes do núcleo (`request_satisfaction`); **sem spec de tela** |
+
+**Não provado pela tela:** o envio real pelo WhatsApp (a spec não sobe WAHA), as mensagens da jornada pronta saindo
+nos dias certos (cron `hotelaria-data-da-estadia`) e a IA lendo a estadia numa conversa de verdade.

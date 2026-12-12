@@ -1082,3 +1082,119 @@ describe("send_whatsapp_message — gatilho de etapa parada (#4018)", () => {
     expect(encontradas[0]!.contact_id).toBe(CONTACT_4018);
   });
 });
+
+/**
+ * A ação de WhatsApp disparada pelo gatilho "quando o cliente responder a nota
+ * de 1 a 5" (`satisfaction.rated`, entidade `contact`). O produto emite o fato
+ * pelo servidor (`lib/atendimento/satisfacao.ts`), com a chave de serviço e
+ * sem `service_origin` — origem é campo do servidor. O par `(tipo, entidade)`
+ * não estava na tabela que as duas pontas leem (`fn_service_event_contact`):
+ * sem ele o `emit_event` não carimba a origem, `fn_service_event_origin` recusa
+ * com `PT409` e a ação termina `failed` com `service_boundary_stale`.
+ *
+ * O caso 14 exercita a AÇÃO inteira (carimbo + `serviceForAutomation` +
+ * `sendMessageHandler`). Sem a migration 9642, ele termina `failed`. Os dois
+ * CONTROLES provam que o `else` não foi afrouxado: a entidade errada e um tipo
+ * vizinho desconhecido seguem recusados.
+ */
+describe("send_whatsapp_message — gatilho de nota recebida (satisfaction.rated)", () => {
+  /** Contato PRÓPRIO: sem compromisso ativo, para a proteção da agenda não mascarar a medida. */
+  const CONTACT_NOTA = "44444444-dddd-4000-8000-000000000001";
+  const PEDIDO_NOTA = "44444444-dddd-4000-8000-000000000002";
+
+  function semearContatoDaNota(): void {
+    sql(`
+      insert into public.contacts (id, organization_id, display_name, name, phone_number, is_blocked)
+        values ('${CONTACT_NOTA}', '${GOV_ORG}', 'Contato da nota recebida', 'Ana', '+5511944440142', false)
+        on conflict (id) do nothing;
+    `);
+  }
+
+  function par(
+    tipo: string,
+    kind: string,
+    id: string,
+  ): { suportado: boolean; contact_id: string | null } {
+    return rows(
+      `select suportado, contact_id from public.fn_service_event_contact(
+         '${GOV_ORG}'::uuid, ${sqlString(tipo)}, ${sqlString(kind)}, ${sqlString(id)}::uuid)`,
+    )[0] as { suportado: boolean; contact_id: string | null };
+  }
+
+  it("14. satisfaction.rated sem origem: emit_event carimba e a ação envia (não morre em service_boundary_stale)", async () => {
+    // 13:00Z = 10:00 em São Paulo: dentro da janela do canal.
+    vi.setSystemTime(new Date("2026-07-17T13:00:00Z"));
+    semearContatoDaNota();
+    const conversa = await ensureConversation(admin, GOV_ORG, CONTACT_NOTA, SESSION_ID);
+
+    // Como o produto emite: servidor, entidade contato, sem `service_origin`.
+    const eventoId = emitirSemOrigem("satisfaction.rated", "contact", CONTACT_NOTA, {
+      nota: 5,
+      conversa_id: conversa,
+      pedido_id: PEDIDO_NOTA,
+    });
+
+    const executor = getAction("send_whatsapp_message")!;
+    const result = await executor.execute(
+      baseCtx({
+        event: { id: eventoId } as unknown as EventRow,
+        context: {
+          contact: {
+            id: CONTACT_NOTA,
+            is_blocked: false,
+            phone_number: "+5511944440142",
+            name: "Ana",
+          },
+        },
+      }),
+      { channel_session_id: SESSION_ID, template: "Obrigado pela nota, {{contact.name}}!" },
+    );
+
+    // O desfecho do defeito era `failed` com `service_boundary_stale`.
+    expect(result.status, JSON.stringify(result)).not.toBe("failed");
+    expect(result.detail?.reason).toBe("waha_not_configured");
+
+    // O carimbo GRAVADO (valor, não existência).
+    const carimbo = rows(
+      `select payload->'service_origin'->>'kind' as kind,
+              payload->'service_origin'->'observed'->>'contact_id' as contact_id,
+              payload->'service_origin'->'observed'->>'default_session_id' as session_id
+         from public.event_log where id = '${eventoId}'`,
+    )[0] as { kind: string; contact_id: string; session_id: string };
+    expect(carimbo?.kind, "o emit_event não carimbou o par novo").toBe("command");
+    expect(carimbo?.contact_id).toBe(CONTACT_NOTA);
+    expect(carimbo?.session_id).toBe(SESSION_ID);
+    // O carimbo aponta a conversa que a ação vai usar.
+    expect(
+      rows(
+        `select 1 from public.event_log e
+          where e.id = '${eventoId}'
+            and e.payload->'service_origin'->'observed'->'destinations' @> jsonb_build_array(
+              jsonb_build_object('channel_session_id', '${SESSION_ID}',
+                'observed', jsonb_build_object('conversation_id', '${conversa}')))`,
+      ).length,
+      "o carimbo não aponta a conversa do contato",
+    ).toBe(1);
+
+    const mensagemId = String(result.detail?.message_id);
+    expect(mensagemId).toBeTruthy();
+    const encontradas = rows(
+      `select body, direction, contact_id from public.messages where id = '${mensagemId}'`,
+    );
+    expect(encontradas.length).toBe(1);
+    expect(encontradas[0]!.body).toBe("Obrigado pela nota, Ana!");
+    expect(encontradas[0]!.direction).toBe("outbound");
+    expect(encontradas[0]!.contact_id).toBe(CONTACT_NOTA);
+
+    // O par novo resolve o PRÓPRIO contato.
+    expect(par("satisfaction.rated", "contact", CONTACT_NOTA)).toMatchObject({
+      suportado: true,
+      contact_id: CONTACT_NOTA,
+    });
+    // CONTROLES: o `else` não foi afrouxado.
+    // (a) o mesmo tipo com a entidade errada segue recusado;
+    expect(par("satisfaction.rated", "crm_lead", CONTACT_NOTA).suportado).toBe(false);
+    // (b) um tipo vizinho desconhecido, com a entidade certa, segue recusado.
+    expect(par("satisfaction.answered", "contact", CONTACT_NOTA).suportado).toBe(false);
+  });
+});

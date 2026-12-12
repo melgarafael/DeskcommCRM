@@ -381,6 +381,8 @@ const chave = (func: string) => (func === "fn_attendant_metrics" ? "attendants" 
  * de ser revisto, não "consertado".
  */
 const CAMPO_DA_MEDIANA = "median_first_response_seconds";
+/** #4918 — o mesmo tratamento para o campo aditivo do ganho com o agente de IA. */
+const CAMPO_DO_GANHO_DO_AGENTE = "won_with_agent";
 
 function expectParidade(func: string, actor: string, org: string, de: string, ate: string) {
   const out = sql(`
@@ -402,11 +404,20 @@ function expectParidade(func: string, actor: string, org: string, de: string, at
         "a mediana da #3212 desapareceu da linha do atendente",
       ).toBe(true);
       delete linha[CAMPO_DA_MEDIANA];
+      expect(
+        Object.prototype.hasOwnProperty.call(linha, CAMPO_DO_GANHO_DO_AGENTE),
+        "o ganho com o agente da #4918 desapareceu da linha do atendente",
+      ).toBe(true);
+      delete linha[CAMPO_DO_GANHO_DO_AGENTE];
     }
     for (const linha of refJson ?? []) {
       expect(
         Object.prototype.hasOwnProperty.call(linha, CAMPO_DA_MEDIANA),
         "a régua de referência (corpo de origin/main) não pode ter a mediana da #3212",
+      ).toBe(false);
+      expect(
+        Object.prototype.hasOwnProperty.call(linha, CAMPO_DO_GANHO_DO_AGENTE),
+        "a régua de referência (corpo de origin/main) não pode ter o ganho com o agente da #4918",
       ).toBe(false);
     }
   }

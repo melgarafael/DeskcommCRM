@@ -489,10 +489,10 @@ else
 fi
 
 # Controle dos casos 9b/9c: tag com número de versão não é perguntada de novo.
-if [ "$(head -1 "$DUB/waha-pull" 2>/dev/null)" = "devlikeapro/waha:latest-2026.10.1 missing" ]; then
+if [ "$(head -1 "$DUB/waha-pull" 2>/dev/null)" = "devlikeapro/waha:latest-2026.11.1 missing" ]; then
   ok "WAHA de tag fixa desce com missing (o pin que já está no disco não é baixado de novo)"
 else
-  nao "WAHA fixo com missing" "devlikeapro/waha:latest-2026.10.1 missing" "$(head -1 "$DUB/waha-pull" 2>/dev/null || echo 'nenhum pull')"
+  nao "WAHA fixo com missing" "devlikeapro/waha:latest-2026.11.1 missing" "$(head -1 "$DUB/waha-pull" 2>/dev/null || echo 'nenhum pull')"
 fi
 
 # O WAHA feito na própria VPS (`WAHA_IMAGE=waha-local:…`) é o outro defeito da

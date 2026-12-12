@@ -32,6 +32,7 @@ import {
 import { agenteAceitaComandoDeCelular, lerComandoDeControle } from "@/lib/escalacao/comando-de-canal";
 import { devolverAtendimentoAoAgente } from "@/lib/escalacao/retomada";
 import { getWahaClient } from "@/lib/waha/client";
+import { lerRestricaoDoNumero } from "@/lib/waha/restricao-do-numero";
 import { chaveDaConversa, naFilaDaConversa } from "@/lib/waha/fila-da-conversa";
 import { lerBloqueioDeChamadas } from "@/lib/organizacao/bloqueio-de-chamadas";
 import { acelerarPipelineDeEventos } from "@/lib/dev/kick-local-pipeline";
@@ -64,6 +65,7 @@ import { consumirRespostaDoSuporteNoWhatsApp } from "@/lib/escalacao/resposta-wh
 import { pularPausaDaProspeccaoSemResposta } from "@/lib/prospecting/pausa-antes-da-resposta";
 import { MOTIVO_PAUSA_PULADA_MENSAGEM_DO_APARELHO_IGNORADA } from "@/lib/channels/mensagens-do-aparelho-ignoradas";
 import { aparelhoIgnoraEstaMensagem } from "@/lib/channels/mensagens-do-aparelho-ignoradas-do-canal";
+import { levaLinkDeConvite } from "@/lib/team/caminho-do-aceite";
 
 export type Admin = ReturnType<typeof createAdminClient>;
 
@@ -888,6 +890,9 @@ async function ingerirMensagemDeGrupo(
       body: bodyOf(p),
       mediaUrl: mediaUrlOf(p),
       mediaMime: mediaMimeOf(p),
+      // O mesmo leitor da conversa individual: sem isto, documento de grupo
+      // entrava sem `media_filename` e o "Baixar" saía com nome gerado.
+      nomeDoArquivo: mediaFilenameOf(p),
       temMidia: p.hasMedia === true,
       sentAt: dataDoTimestamp(p.timestamp, now),
       // `fromMe`: quem escreveu é o dono do número — o `pushName` é o da loja.
@@ -1672,6 +1677,27 @@ async function handleOutboundFromUserPhone(
   if (!p.id) return;
   // O pino não tem `body` nem mídia: sem a terceira condição ele era descartado aqui.
   if (!p.body && !localizacaoDoPayload(p) && !mediaUrlOf(p) && !p.hasMedia) return;
+
+  // ── O CONVITE DE EQUIPE NÃO VIRA ATENDIMENTO ────────────────────────────
+  //
+  // O convite pelo WhatsApp (#5714) sai por TRANSPORTE DIRETO, como o aviso de
+  // caso, e não grava linha em `messages`: o dedup de eco abaixo não o reconhece
+  // como nosso. Diferente do aviso, o destino é um número de FORA, então o corte
+  // do número interno também não serve. Sem este corte, o eco do envio virava
+  // contato, conversa e uma linha `external_device` com o link de aceite.
+  //
+  // O reconhecimento é pelo LINK de aceite, e não por um id guardado do envio:
+  // nada no schema guarda o id de um envio direto, e o link só existe num
+  // convite. Vale também para o convite colado à mão no celular.
+  // Sem telefone e sem corpo no log, pela mesma regra do corte do aviso.
+  if (levaLinkDeConvite(bodyOf(p))) {
+    logger.info("[ingest] eco de convite de equipe ignorado", {
+      organizationId: session.organization_id,
+      sessionId: session.id,
+    });
+    return;
+  }
+
   // Idem inbound. Aqui o caso que mais dói é o chatId vazio: é literalmente o
   // defeito do #108 — mensagem que o dono digitou no celular sem `to`, sem id
   // composto e sem `from`. Se voltar a acontecer por um formato novo, agora sai
@@ -2246,7 +2272,7 @@ async function handleSessionStatus(
   // aviso de sempre (quem não sabe o número não silencia conexão nenhuma).
   const { data: linha, error: erroDaLeitura } = await admin
     .from("channel_sessions")
-    .select("display_name, phone_number")
+    .select("display_name, phone_number, status_reason")
     .eq("organization_id", session.organization_id)
     .eq("id", session.id)
     .maybeSingle();
@@ -2354,11 +2380,37 @@ async function handleSessionStatus(
   // O `numero` vai junto: é o que separa conexão de QR nunca pareado dentro do
   // próprio seam de aviso (#3416) — e ele é lido ANTES do UPDATE, de propósito,
   // porque é a leitura que decide o ramo do descarte logo acima.
+
+  // ─── A restrição a contatos novos, quando o evento a traz (#5891) ────────
+  //
+  // O `WORKING` pode carregar `reachoutTimelock` (463) e `messageCapping` (475)
+  // no `data` — a MESMA leitura da sonda (`lerRestricaoDoNumero`), para a Central
+  // não depender de qual dos dois caminhos falou primeiro.
+  //
+  // E quando o evento NÃO traz nenhum dos dois, `defeitosSemMedida`: este
+  // caminho não mediu a restrição e por isso não pode FECHAR o aviso que a
+  // sonda (ou o próprio envio) abriu. Sem isso, cada `session.status` — e o
+  // WAHA manda um a cada reconexão — resolvia o crítico com `detail: null` e a
+  // varredura o reabria cinco minutos depois: o aviso piscando na Central, que
+  // é o pior desfecho dos dois.
+  const restricao = status === "WORKING" ? lerRestricaoDoNumero(p.data) : null;
+
   await sincronizarSaudeDaConexao(
     admin,
-    { id: session.id, organization_id: session.organization_id, status, phone_number: numero },
+    {
+      id: session.id,
+      organization_id: session.organization_id,
+      status,
+      phone_number: numero,
+      status_reason: linha?.status_reason as string | null | undefined,
+    },
     // Veio do próprio transporte: se ele conseguiu nos contar, está alcançável.
-    { reachable: true, status, detail: null },
+    {
+      reachable: true,
+      status,
+      detail: restricao?.detalhe ?? null,
+      ...(restricao?.semMedida ? { defeitosSemMedida: ["envio_restrito" as const] } : {}),
+    },
     apelido,
   );
 }

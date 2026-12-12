@@ -62,6 +62,7 @@ function montarMundoDeProposta(opts: MundoOpts = {}) {
   const propostasCriadas: Record<string, unknown>[] = [];
   const itensCriados: Record<string, unknown>[] = [];
   const propostasExcluidas: string[] = [];
+  let insercaoColidiu = false;
 
   vi.mocked(requireRole).mockImplementation(async (min: string) => {
     const rank = ROLE_RANK[papel] ?? 0;
@@ -101,7 +102,10 @@ function montarMundoDeProposta(opts: MundoOpts = {}) {
           insert: (linha: Record<string, unknown>) => ({
             select: () => ({
               single: async () => {
-                if (opts.insercaoColide23505) return { data: null, error: { code: "23505", message: "colisao" } };
+                if (opts.insercaoColide23505) {
+                  insercaoColidiu = true;
+                  return { data: null, error: { code: "23505", message: "colisao" } };
+                }
                 const id = `proposta-${propostasCriadas.length + 1}`;
                 // numero/ano nunca são escritos pela rota — nascem NULL por
                 // omissão da coluna, exatamente como o Postgres faria.
@@ -130,7 +134,8 @@ function montarMundoDeProposta(opts: MundoOpts = {}) {
               // Pré-checagem de rascunho único (§5.3): select→eq→eq→eq→maybeSingle.
               async maybeSingle() {
                 if (filtros.status === "rascunho" && filtros.lead_id) {
-                  return opts.rascunhoJaExiste
+                  // Na corrida, o rascunho vencedor só aparece DEPOIS do INSERT recusado.
+                  return opts.rascunhoJaExiste || insercaoColidiu
                     ? { data: { id: RASCUNHO_EXISTENTE_ID }, error: null }
                     : { data: null, error: null };
                 }
@@ -362,6 +367,8 @@ describe("POST /api/v1/proposals", () => {
     const mundo = montarMundoDeProposta({ insercaoColide23505: true });
     const res = await mundo.POST({ lead_id: mundo.leadId, titulo: "x", itens: [] });
     expect(res.status).toBe(409);
+    // Sem o id, a tela não teria o que oferecer para abrir.
+    expect(res.body.error.details?.rascunho_aberto_id).toBe(RASCUNHO_EXISTENTE_ID);
     expect(mundo.propostasCriadas).toHaveLength(0);
   });
 
