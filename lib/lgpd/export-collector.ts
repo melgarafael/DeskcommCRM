@@ -207,6 +207,31 @@ export interface ActivityRow {
 }
 
 /**
+ * A cobrança avulsa do negócio (`cobrancas_avulsas`, migration 9345).
+ *
+ * Entra porque a anonimização a REDIGE: `descricao` é o único texto livre da
+ * tabela — "Consulta da Maria Silva, outubro" — e vira `[redigido]` na virada
+ * de `is_anonymized`. Valor, moeda, vencimento, estado e VÍNCULO ficam: são
+ * registro financeiro. Sem esta coleta, o Art. 18 II devolveria um export sem
+ * exatamente a linha que a casa redige a pedido dele — e a régua de
+ * `lgpd-exporta-o-que-redige` reprova por isso. Aqui vai o dado COMPLETO:
+ * redigir o texto livre é o outro caminho, não este.
+ */
+export interface CobrancaAvulsaRow {
+  id: string;
+  lead_id: string | null;
+  conversation_id: string | null;
+  descricao: string;
+  valor_cents: number;
+  moeda: string;
+  vencimento: string | null;
+  estado: string;
+  pago_em: string | null;
+  cancelada_em: string | null;
+  created_at: string;
+}
+
+/**
  * O comentário que o titular escreveu num post do canal (`channel_comments`,
  * migrations 9678/9679). A 9679 o põe no redator da virada — `author_id` vira
  * `'removido'`, `author_username`/`author_name` viram nulo e `text` vira
@@ -912,6 +937,7 @@ export interface ExportPayload {
   lead_field_proposals: LeadFieldProposalRow[];
   orders: OrderRow[];
   activities: ActivityRow[];
+  cobrancas_avulsas: CobrancaAvulsaRow[];
   /**
    * Os comentários do titular nos posts do canal (9678). A 9679 os põe no
    * redator da virada, e esta é a outra metade: ausente quando vazio — quem
@@ -1952,6 +1978,33 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     } else if (data) {
       conferirTeto("activities", data, 500);
       activities = data;
+    }
+  }
+
+  // Cobranças avulsas — contact_id direto em cobrancas_avulsas (migration 9345).
+  //
+  // O QUE SE APAGA A PEDIDO DO TITULAR É O QUE SE ENTREGA A PEDIDO DELE. A
+  // anonimização redige `descricao` (o único texto livre da tabela) por gatilho
+  // na virada de `is_anonymized`; valor, moeda, vencimento, estado e vínculo
+  // ficam, porque a cobrança é registro financeiro. Aqui, no acesso (Art. 18
+  // II), vai a linha COMPLETA — inclusive a descrição, que só a redação apaga.
+  let cobrancas_avulsas: CobrancaAvulsaRow[] = [];
+  if (contactId) {
+    const { data, error } = await admin
+      .from("cobrancas_avulsas")
+      .select("id, lead_id, conversation_id, descricao, valor_cents, moeda, vencimento, estado, pago_em, cancelada_em, created_at")
+      .eq("organization_id", organizationId)
+      .eq("contact_id", contactId)
+      .order("created_at", { ascending: false })
+      .limit(500);
+    if (error) {
+      logger.warn("[lgpd-export-worker] cobrancas_avulsas load failed", {
+        request_id: requestId,
+        error: error.message,
+      });
+    } else if (data) {
+      conferirTeto("cobrancas_avulsas", data, 500);
+      cobrancas_avulsas = data;
     }
   }
 
@@ -3017,6 +3070,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     ...(hotelariaInstalada ? { hotelaria_reservas, hotelaria_amostras } : {}),
     orders,
     activities,
+    cobrancas_avulsas,
     ...(channel_comments.length > 0 ? { channel_comments } : {}),
     checkpoints,
     mcp_pedidos_de_acesso: mcpPedidos,
@@ -3221,6 +3275,7 @@ function emptyPayload(
     honorarios_parcelas: [],
     orders: [],
     activities: [],
+    cobrancas_avulsas: [],
     checkpoints: [],
     mcp_pedidos_de_acesso: [],
     mcp_acessos: [],

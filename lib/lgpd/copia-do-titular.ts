@@ -101,6 +101,8 @@ export const O_QUE_FICA = {
   lead_field_proposals:
     "os campos que a IA leu num documento do negocio dele e propos para o card (o documento e os valores ficam no anexo)",
   orders: "os pedidos dele na loja",
+  cobrancas_avulsas:
+    "as cobranças avulsas dele: a descrição (que a anonimização redige), o valor, a moeda, o vencimento, o estado e o negócio/conversa a que estão presas",
   activities: "o que foi registrado sobre ele e quando",
   channel_comments:
     "os comentários que ele escreveu nos posts do canal: o texto, o handle e quando comentou — o que a anonimização da 9679 apaga (seção só do data.json, como `activities`)",

@@ -47,6 +47,7 @@ function payload(): ExportPayload {
     lead_field_proposals: [],
     honorarios_contratos: [],
     honorarios_parcelas: [],
+    cobrancas_avulsas: [],
     orders: [],
     activities: [],
     appointments: [],
