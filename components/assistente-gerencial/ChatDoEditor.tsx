@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
-import { ArrowSquareOut, CaretDown, PaperPlaneTilt, Plus, Robot } from "@/lib/ui/icons";
+import { ArrowSquareOut, CaretDown, PaperPlaneTilt, Robot } from "@/lib/ui/icons";
 import { AssistenteMensagem } from "./AssistenteMensagem";
 import { useJanelaAssistenteCanvas } from "./useJanelaAssistenteCanvas";
 
@@ -179,18 +179,6 @@ export function ChatDoEditor<T>({
   const posicaoDaBarra =
     "pointer-events-none absolute inset-x-0 bottom-16 z-20 px-11 sm:px-5 lg:bottom-5";
 
-  const mais = (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      disabled
-      aria-label={t("Mais opções em breve")}
-      className="shrink-0 text-text-muted"
-    >
-      <Plus size={20} aria-hidden />
-    </Button>
-  );
   const envio = (
     <Button
       type="submit"
@@ -214,7 +202,6 @@ export function ChatDoEditor<T>({
           }}
           className={`${barra} pointer-events-auto flex min-w-0 items-center gap-2`}
         >
-          {mais}
           <Button
             type="button"
             variant="ghost"
@@ -359,8 +346,7 @@ export function ChatDoEditor<T>({
               }}
               className="block max-h-32 min-h-[46px] w-full resize-none border-0 bg-transparent px-1 py-1 text-base leading-relaxed text-text outline-hidden placeholder:text-text-muted focus-visible:ring-0 disabled:opacity-55 md:text-sm"
             />
-            <div className="mt-1 flex items-center justify-between gap-2">
-              {mais}
+            <div className="mt-1 flex items-center justify-end gap-2">
               {envio}
             </div>
           </form>

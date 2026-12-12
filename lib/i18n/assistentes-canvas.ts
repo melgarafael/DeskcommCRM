@@ -4,7 +4,6 @@ export const TEXTOS_ASSISTENTES_CANVAS = {
   "Pergunte ou peça alterações na automação...": {
     es: "Pregunta o pide cambios en la automatización...",
   },
-  "Mais opções em breve": { es: "Más opciones próximamente" },
   "Sua mensagem": { es: "Tu mensaje" },
   "Muitas solicitações. Tente novamente em instantes.": {
     es: "Demasiadas solicitudes. Inténtalo de nuevo en unos instantes.",
@@ -93,9 +92,6 @@ export const TEXTOS_ASSISTENTES_CANVAS = {
   "Pedido para a IA": { es: "Solicitud para la IA" },
   "O rascunho mudou. Repita o pedido para usar a versão atual.": {
     es: "El borrador cambió. Repite la solicitud para usar la versión actual.",
-  },
-  "Pergunte ou peça alterações no rascunho...": {
-    es: "Pregunta o solicita cambios en el borrador...",
   },
   "Histórico indisponível nesta empresa.": { es: "Historial no disponible en esta empresa." },
   "Recolher conversa": { es: "Contraer conversación" },
