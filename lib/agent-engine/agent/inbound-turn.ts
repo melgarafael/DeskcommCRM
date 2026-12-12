@@ -189,6 +189,8 @@ import { consultarAntesDeResponder } from './consulta-obrigatoria';
 import { buildOrigemBlock } from './abertura/origem-do-contato';
 import { buildEstadiaBlock } from './estadia-do-contato';
 import { agendaNoFechamento } from './abertura/agenda-no-fechamento';
+import { blocoDaFichaNoSistema, carregarCamposDaFichaDoTurno } from './ficha-que-a-ia-preenche';
+import type { CustomFieldDef } from '@/lib/schemas/settings';
 import { applyScheduleFollowup, type FollowupWindowKnobs } from './schedule-followup';
 import { podeExporScheduleFollowup } from '@/lib/followup/callback-policy';
 import {
@@ -1741,6 +1743,12 @@ export interface BlocosDoSistemaDoTurno {
   previewKind: TurnPreview['kind'] | null;
   idioma: Idioma;
   blocoDaVoz: string | null;
+  /**
+   * Os campos do funil marcados "A IA preenche este campo" (#5317), já
+   * carregados por `carregarCamposDaFichaDoTurno`. Ausente/vazio = opção
+   * desligada, e o `system` sai exatamente como hoje.
+   */
+  camposDaFicha?: readonly CustomFieldDef[];
 }
 
 /**
@@ -1776,6 +1784,10 @@ export function blocosDoSistemaDoTurno(input: BlocosDoSistemaDoTurno): string[] 
   blocos.push(...blocosDeAgendaResidentes(input.toolIds, input.idioma));
   blocos.push(...blocosDeInteresseExternoResidentes(input.toolIds));
   blocos.push(input.promptDoAgente);
+  // #5317 — o GATILHO da ficha, só com a opção ligada. Faixa 2 (por-agente):
+  // muda quando o dono mexe no funil, e aí só invalida daqui para baixo.
+  const blocoDaFicha = blocoDaFichaNoSistema(input.camposDaFicha ?? []);
+  if (blocoDaFicha !== '') blocos.push(blocoDaFicha);
   if (input.previewKind !== null) blocos.push(blocoDoModoDePrevia(input.previewKind));
   if (input.blocoDaVoz !== null) blocos.push(input.blocoDaVoz);
   blocos.push(diretivaDeIdioma(input.idioma));
@@ -4004,6 +4016,16 @@ async function executarTurnoDoAgente(
   // o bloco vai no fim (só a diretiva de idioma vem depois): o prefixo dos
   // turnos em texto continua o mesmo.
   const blocoDaVoz = blocoDaRespostaFalada(vozParaEsteTurno);
+  // #5317 — a OPÇÃO por funil: só os campos marcados nos funis que ESTE agente
+  // opera. A leitura nunca derruba o turno (falhou → lista vazia).
+  const camposDaFicha = await carregarCamposDaFichaDoTurno(
+    pool as unknown as {
+      query: (sql: string, params?: unknown[]) => Promise<{ rows: Array<{ settings: unknown }> }>;
+    },
+    tenantId,
+    agentConfig?.pipelineIds,
+    runLog,
+  );
   const blocosResidentes = blocosDoSistemaDoTurno({
     promptDoAgente: systemWithMemory,
     casosLigados: agentConfig !== null && agentConfig.casesEnabled,
@@ -4011,6 +4033,7 @@ async function executarTurnoDoAgente(
     previewKind: preview?.kind ?? null,
     idioma: idiomaDaOrg,
     blocoDaVoz,
+    camposDaFicha,
   });
   // #4260, item 1: a passada de idioma vem DEPOIS da montagem — uma passada só,
   // por dicionário (chave = o texto em português), nunca um `idioma` por `push`.
@@ -7321,8 +7344,8 @@ async function executarTurnoDoAgente(
           // #3333 — o MESMO coletor que o gate lê. A ponte anota o desfecho de cada escrita
           // (o `success` do audit), e `registroDoTurno()` o entrega ao `before-send`.
           preview
-            ? { readOnly: true, efeitos: efeitosDoTurno, nativasDoTurno }
-            : { readOnly: false, efeitos: efeitosDoTurno, nativasDoTurno },
+            ? { readOnly: true, efeitos: efeitosDoTurno, nativasDoTurno, camposDaFicha }
+            : { readOnly: false, efeitos: efeitosDoTurno, nativasDoTurno, camposDaFicha },
         );
         if (mcp !== null) {
           mcpCleanup = mcp.cleanup;

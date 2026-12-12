@@ -53,6 +53,12 @@ import {
   PRAZO_ESCRITA_NEGOCIO_MS,
 } from "./escritas-do-negocio";
 import { guardServiceEffect } from "@/lib/atendimento/fronteira-server";
+import {
+  FERRAMENTA_DA_FICHA,
+  conjuntoComAFichaDaIA,
+  descricaoDaFicha,
+} from "@/lib/agent-engine/agent/ficha-que-a-ia-preenche";
+import type { CustomFieldDef } from "@/lib/schemas/settings";
 
 export interface RuntimeHandoffSignal {
   triggered: boolean;
@@ -86,6 +92,14 @@ export interface PickToolsInput {
    * vale como nenhuma, pela mesma razão de `modulosLigados`.
    */
   capacidadesLigadas?: readonly CapacidadeDaOrganizacao[];
+  /**
+   * Os campos do funil que o dono marcou "A IA preenche este campo" (#5317).
+   *
+   * Já carregados pelo chamador (`carregarCamposDaFichaDoTurno`) porque este
+   * montador é SÍNCRONO e descobrir funil é ida ao banco. Ausente/vazio = opção
+   * desligada, e aí nada muda: nem o conjunto, nem a descrição.
+   */
+  camposQueAIAPreenche?: readonly CustomFieldDef[];
   /** Mutable signal — runtime checks after each step. */
   handoffSignal: RuntimeHandoffSignal;
   /**
@@ -288,7 +302,13 @@ function wrapMcpTool(
   const escritaRemota = def.remotoExterno !== undefined && def.category !== "read";
 
   return tool({
-    description: def.description,
+    // #5317: com campo marcado, a descrição da ferramenta da ficha DECLARA o
+    // campo alvo (chave, tipo, opções, orientação). Sem campo marcado, a
+    // descrição é a de hoje, byte a byte.
+    description:
+      def.name === FERRAMENTA_DA_FICHA
+        ? def.description + descricaoDaFicha(input.camposQueAIAPreenche ?? [])
+        : def.description,
     inputSchema,
     execute: async (args: unknown) => {
       const startedAt = Date.now();
@@ -834,7 +854,9 @@ export function pickToolsFromMcp(input: PickToolsInput): Record<string, Tool> {
   const result: Record<string, Tool> = {};
   const executarEscrita = criarFilaDeEscritasDoNegocio();
 
-  for (const id of input.toolIds) {
+  // #5317: a opção traz a ferramenta da ficha para o conjunto; sem campo
+  // marcado a lista é a mesma (ver `conjuntoComAFichaDaIA`).
+  for (const id of conjuntoComAFichaDaIA(input.toolIds, input.camposQueAIAPreenche ?? [])) {
     const def = getToolByName(id);
     if (!def) continue;
     if (def.name === HANDOFF_TOOL_NAME && !input.handoffToolEnabled) continue;

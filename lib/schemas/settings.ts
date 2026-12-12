@@ -377,6 +377,27 @@ export const customFieldSchema = z.object({
    * é a régua única dos dois caminhos.
    */
   ia_pode_ler: z.boolean().optional(),
+  /**
+   * "A IA PREENCHE ESTE CAMPO" (issue #5317) — a marca que autoriza o assistente
+   * a GRAVAR neste campo do negócio a partir da conversa.
+   *
+   * Sem `.default(false)`, pela mesma razão de `ia_pode_ler`: a tela regrava
+   * `fields` inteiro e gravar a chave em toda definição existente mudaria a
+   * forma do funil no primeiro salvamento. Quem lê só o `true` EXPLÍCITO —
+   * `campoPreenchivelPelaIa` em `lib/leads/campos-do-funil.ts`.
+   *
+   * A marca é mais forte que `ia_pode_ler` e o liga junto (o modelo precisa ver
+   * o que já existe para não sobrescrever): `campoLiberadoParaIa` aceita as
+   * duas. Desligar `ia_pode_ler` continua desligando as duas — a leitura é
+   * pré-requisito da escrita.
+   */
+  ia_preenche: z.boolean().optional(),
+  /**
+   * "QUANDO E COMO PREENCHER" (issue #5317) — a orientação do dono do funil para
+   * o campo marcado com `ia_preenche`. Vai ao modelo junto da chave; sem ela o
+   * modelo deduz a regra do rótulo, que é o que a issue mediu falhando.
+   */
+  ia_preenche_quando: z.string().max(500).optional(),
 });
 export type CustomFieldDef = z.infer<typeof customFieldSchema>;
 
