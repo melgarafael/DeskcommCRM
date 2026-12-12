@@ -337,7 +337,7 @@ function MensagensAgendadasDialog({
                       return (
                         <li key={a.id} className="flex items-center gap-3 p-3 text-sm">
                           <div className="min-w-0 flex-1">
-                            <p className="truncate font-medium">{a.title || a.body}</p>
+                            <p className="truncate font-medium">{a.title || a.body || a.media_filename || t("Arquivo anexado")}</p>
                             {/* Sem `truncate`, como o subtítulo do histórico logo abaixo: com
                                 ele, a 375px o popup passava a rolar de lado (scrollWidth 381 x
                                 373, medido na prova de tela do #4604). Quebrar a linha cabe. */}
@@ -416,7 +416,7 @@ function MensagensAgendadasDialog({
                         return (
                           <li key={a.id} className="flex items-center gap-3 p-3 text-sm">
                             <div className="min-w-0 flex-1">
-                              <p className="truncate font-medium">{a.title || a.body}</p>
+                              <p className="truncate font-medium">{a.title || a.body || a.media_filename || t("Arquivo anexado")}</p>
                               <p className="text-xs text-muted-foreground">
                                 {quando(a.scheduled_at)}
                                 {motivo ? ` · ${motivo}` : ""}
@@ -437,7 +437,7 @@ function MensagensAgendadasDialog({
                 {pendentes.map((a) => (
                   <li key={a.id} className="flex items-center gap-3 p-3 text-sm">
                     <div className="min-w-0 flex-1">
-                      <p className="truncate font-medium">{a.title || a.body}</p>
+                      <p className="truncate font-medium">{a.title || a.body || a.media_filename || t("Arquivo anexado")}</p>
                       <p className="text-xs text-muted-foreground">
                         {quando(a.scheduled_at)}
                         {a.media_storage_path ? ` · ${t("com anexo")}` : ""}

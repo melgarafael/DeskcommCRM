@@ -185,6 +185,13 @@ begin
         where m2.media_storage_path = a.caminho
           and m2.id not in (select id from alvo)
      )
+       -- Nem quando uma SÉRIE agendada ainda vai mandar o mesmo arquivo (#5980):
+       -- a mensagem vencida perde o caminho, o arquivo fica para a próxima ocorrência.
+       and not exists (
+         select 1 from public.mensagens_agendadas ag
+          where ag.media_storage_path = a.caminho
+            and ag.status = 'agendada'
+       )
     on conflict (bucket, object_path) do update
       set status = 'pending',
           attempts = 0,
