@@ -506,6 +506,9 @@ export const AUDIT_ACTIONS = [
   "automation.rule_created",
   "automation.rule_updated",
   "automation.rule_deleted",
+  // A cópia é uma regra NOVA e nasce pausada: quem auditou a original precisa
+  // ver que ela foi clonada, e `metadata.source_rule_id` diz de qual (#6019).
+  "automation.rule_duplicated",
   "automation.rule_executed",
   "automation.run_resent",
   "ai.skill_imported",

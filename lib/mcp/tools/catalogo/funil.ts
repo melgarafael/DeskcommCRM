@@ -124,6 +124,16 @@ export const TOOLS_FUNIL = declararTools([
     pacotes: ["vender"],
   },
   {
+    name: "crm_link_contact_to_lead",
+    category: "write",
+    rotulo: "Vincular outra pessoa ao negócio",
+    explicacao:
+      "Liga outra pessoa da mesma empresa a uma oportunidade, com o papel dela (por exemplo, responsável financeiro ou quem paga) — e desfaz o vínculo quando ela deixa de participar. O contato principal do negócio continua sendo o do card.",
+    oQueToca: "Funil de vendas",
+    risco: "atencao",
+    pacotes: ["vender"],
+  },
+  {
     name: "crm_move_lead_stage",
     category: "write",
     rotulo: "Mover oportunidade de etapa",

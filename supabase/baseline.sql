@@ -61025,6 +61025,9 @@ comment on column public.conversation_notes.media_retention_days is
 -- A poda de mídia passa a enxergar o anexo de negócio (passo 2b). O corpo é a
 -- ÚLTIMA definição da cadeia (0572, com o passo 2c da nota viva) mais só este
 -- delta: `'leads'` no segundo segmento e o `not exists` em crm_lead_attachments.
+-- A 9694 (#5980) acrescentou ao mesmo corpo o `not exists` em
+-- `mensagens_agendadas`: o anexo de um agendamento vivo ainda não tem linha em
+-- `messages`, e a carência de um dia do passo 2 o apagaria antes do envio.
 create or replace function public.fn_enfileirar_midia_vencida(p_limite integer default 500)
 returns jsonb
 language plpgsql
@@ -61118,6 +61121,13 @@ begin
         where m2.media_storage_path = a.caminho
           and m2.id not in (select id from alvo)
      )
+       -- Nem quando uma SÉRIE agendada ainda vai mandar o mesmo arquivo (#5980):
+       -- a mensagem vencida perde o caminho, o arquivo fica para a próxima ocorrência.
+       and not exists (
+         select 1 from public.mensagens_agendadas ag
+          where ag.media_storage_path = a.caminho
+            and ag.status = 'agendada'
+       )
     on conflict (bucket, object_path) do update
       set status = 'pending',
           attempts = 0,
@@ -61162,6 +61172,16 @@ begin
        )
        and not exists (select 1 from public.messages m where m.media_storage_path = o.name)
        and not exists (select 1 from public.contacts c where c.avatar_storage_path = o.name)
+       -- O anexo de uma mensagem AGENDADA ainda não tem linha em `messages`: ele
+       -- só vira mensagem no horário. A carência de um dia não cobre uma semana
+       -- de antecedência, então a linha viva do agendamento (envio único ou
+       -- série) segura o caminho até ele ser enviado (#5980). Cancelado ou
+       -- redigido, o ponteiro é zerado e o arquivo volta a ser órfão.
+       and not exists (
+         select 1 from public.mensagens_agendadas a
+          where a.media_storage_path = o.name
+            and a.status = 'agendada'
+       )
        -- Só linha EM CURSO segura o caminho (`pending`, ou `failed` que ainda
        -- é o registro de uma remoção não feita). Linha `deleted`/`skipped`
        -- NÃO bloqueia mais: é justamente o caso do avatar reaproveitado
@@ -92053,6 +92073,277 @@ revoke execute on function public.fn_conversation_return_to_routing(uuid, uuid, 
 grant execute on function public.fn_conversation_return_to_routing(uuid, uuid, uuid, timestamptz, jsonb)
   to service_role;
 
+-- ---- juntar fichas leva o turno de follow-up (migration 9693, #6044 e #6025) ----
+-- Espelho de supabase/migrations/20261212160001_9693_fusao_leva_o_turno_de_followup.sql.
+create or replace function public.fn_followup_generation_write()
+returns trigger language plpgsql security definer set search_path=public as $$
+begin
+ -- #1862 — DELETE que chega em CASCATA não é escrita de follow-up. Este gatilho
+ -- é BEFORE ROW: o DELETE vindo de `on delete cascade` roda sob o gatilho da
+ -- chave estrangeira, com `pg_trigger_depth() > 1`. Passa QUALQUER cascata, não
+ -- só a da ficha: apagar o contato, a inscrição (followup_enrollments), o fluxo
+ -- (followup_flow_pointers) ou a organização leva junto os registros internos.
+ -- O turno que sobra sem inscrição/evento falha fechado em
+ -- fn_followup_job_current. A profundidade não distingue cascata de DELETE
+ -- feito por outro gatilho: hoje nenhum gatilho apaga nestas duas tabelas, e
+ -- quem criar um herda esta passagem. O DELETE DIRETO (profundidade 1, com
+ -- `auth.uid()`) continua caindo na recusa abaixo — a 42501 não afrouxa.
+ if tg_op='DELETE' and pg_trigger_depth()>1 then return old; end if;
+ if tg_table_name='job_queue' then
+  -- #6044: a fusão de fichas reponta o job para a ficha que fica. Passa SÓ essa troca: a ficha
+  -- antiga já aponta para a nova (`is_merged_into` é gravado antes do repontamento) e nenhuma outra
+  -- coluna muda. Vem antes da recusa por `auth.uid()` porque quem junta fichas é um usuário logado.
+  if tg_op='UPDATE' and old.kind='followup_turn' and new.contact_id is distinct from old.contact_id
+   and to_jsonb(new)-'contact_id'=to_jsonb(old)-'contact_id'
+   and exists(select 1 from public.contacts c where c.organization_id=old.organization_id and c.id=old.contact_id and c.is_merged_into=new.contact_id)
+  then return new; end if;
+  if auth.uid() is not null and ((tg_op<>'DELETE' and new.kind='followup_turn') or (tg_op<>'INSERT' and old.kind='followup_turn')) then
+   raise exception 'followup_job_internal' using errcode='42501';
+  end if;
+  if tg_op='UPDATE' and old.kind='followup_turn' then
+   if new.organization_id<>old.organization_id or new.contact_id is distinct from old.contact_id or new.kind<>old.kind
+    or new.payload->'followup_enrollment_id' is distinct from old.payload->'followup_enrollment_id'
+    or new.payload->'node_id' is distinct from old.payload->'node_id'
+    or new.payload->'source_step_key' is distinct from old.payload->'source_step_key'
+   then raise exception 'followup_job_origin_immutable' using errcode='42501'; end if;
+  end if;
+ elsif auth.uid() is not null and (
+   (tg_op<>'DELETE' and (new.idempotency_key ~ ':[0-9]+$' or new.event_type='turn_discarded'))
+   or (tg_op<>'INSERT' and (old.idempotency_key ~ ':[0-9]+$' or old.event_type='turn_discarded'))) then
+  raise exception 'followup_step_internal' using errcode='42501';
+ end if;
+ if tg_op='DELETE' then return old; end if;
+ return new;
+end; $$;
+revoke all on function public.fn_followup_generation_write() from public,anon,authenticated;
+
+create or replace function public.fn_followup_apply_step(p_org uuid,p_id uuid,p_revision bigint,p_patch jsonb,p_event jsonb)
+returns bigint language plpgsql security definer set search_path=public as $$
+declare revision bigint; contact uuid;
+begin
+ if p_event ? 'job_id' then
+  select contact_id into contact from public.followup_enrollments where organization_id=p_org and id=p_id;
+  perform public.fn_service_lock(p_org,contact);
+  -- #6025: o contato foi lido SEM trava. Se uma fusão commitou nesse meio, o mutex acima é o da
+  -- ficha absorvida, e `fn_followup_patch`, lá embaixo, pediria o da ficha que fica já com o job
+  -- travado: a ordem inversa, 40P01 com uma segunda fusão que absorva essa ficha. Recusa antes da linha.
+  if (select e.contact_id from public.followup_enrollments e where e.organization_id=p_org and e.id=p_id) is distinct from contact then
+   raise exception 'followup_job_stale' using errcode='PT409';
+  end if;
+  perform 1 from public.job_queue where id=(p_event->>'job_id')::uuid and organization_id=p_org for update;
+  if not public.fn_followup_claim_current(p_org,(p_event->>'job_id')::uuid,p_event->'job_claim'->>'worker_id',(p_event->'job_claim'->>'acquired_at')::timestamptz)
+   or not public.fn_followup_job_current(p_org,(p_event->>'job_id')::uuid,p_id,p_event->>'node_id') then
+   raise exception 'followup_job_stale' using errcode='PT409';
+  end if;
+ end if;
+ revision:=public.fn_followup_patch(p_org,p_id,p_revision,p_patch);
+ insert into public.followup_enrollment_events(organization_id,enrollment_id,node_id,event_type,payload,idempotency_key)
+  values(p_org,p_id,p_event->>'node_id',p_event->>'event_type',coalesce(p_event->'payload','{}'::jsonb),p_event->>'idempotency_key');
+ return revision;
+end; $$;
+revoke all on function public.fn_followup_apply_step(uuid,uuid,bigint,jsonb,jsonb) from public,anon,authenticated;
+grant execute on function public.fn_followup_apply_step(uuid,uuid,bigint,jsonb,jsonb) to service_role;
+
+-- ---- anexo da mensagem agendada (migration 9694, issue #5980) ----
+-- Espelho de supabase/migrations/20261212160002_9694_anexo_da_mensagem_agendada.sql
+-- (idempotente; racional no cabeçalho dela). Quatro colunas de
+-- mídia, o check de conteúdo trocado (texto OU anexo) e o gatilho de LGPD
+-- redefinido: ele passa a zerar os ponteiros e a enfileirar o arquivo. Entra
+-- ANTES da VARREDURA anon porque (re)cria função.
+alter table public.mensagens_agendadas
+  add column if not exists media_storage_path text,
+  add column if not exists media_filename text,
+  add column if not exists media_mime text,
+  add column if not exists media_size_bytes integer;
+
+comment on column public.mensagens_agendadas.media_storage_path is
+  'Caminho do anexo no bucket whatsapp-media, sob {org}/{conversa}/ — o mesmo vocabulário de messages.media_storage_path (#5980).';
+comment on column public.mensagens_agendadas.media_filename is
+  'Nome original do arquivo, o que a tela mostra e o documento leva como filename (#5980).';
+comment on column public.mensagens_agendadas.media_mime is
+  'Mime do arquivo GRAVADO; o tipo da mensagem sai dele no envio (kindFromMime), nunca de uma coluna que espelha a função (#5980).';
+comment on column public.mensagens_agendadas.media_size_bytes is
+  'Tamanho em bytes, para a tela e para o balão (#5980).';
+
+do $$
+begin
+  alter table public.mensagens_agendadas drop constraint if exists mensagens_agendadas_body_check;
+  alter table public.mensagens_agendadas add constraint mensagens_agendadas_body_check
+    check (length(btrim(body)) > 0 or media_storage_path is not null);
+end
+$$;
+
+create or replace function public.fn_mensagens_agendadas_contato_anonimizado()
+  returns trigger
+  language plpgsql
+  security definer
+  set search_path to 'public', 'pg_temp'
+as $$
+begin
+  -- O arquivo do anexo sai junto (#5980). Enfileira ANTES de zerar o ponteiro:
+  -- depois do UPDATE não haveria mais de onde ler o caminho.
+  insert into public.storage_redaction_queue (organization_id, bucket, object_path)
+  select distinct a.organization_id, 'whatsapp-media', a.media_storage_path
+    from public.mensagens_agendadas a
+   where a.organization_id = new.organization_id
+     and a.contact_id = new.id
+     and a.media_storage_path is not null
+  on conflict (bucket, object_path) do nothing;
+
+  update public.mensagens_agendadas
+     set body = '[redigido]',
+         title = null,
+         media_storage_path = null,
+         media_filename = null,
+         media_mime = null,
+         media_size_bytes = null,
+         status = case when status = 'agendada' then 'cancelada' else status end,
+         motivo = case when status = 'agendada' then 'contato_anonimizado' else motivo end,
+         claimed_until = null,
+         updated_at = now()
+   where organization_id = new.organization_id
+     and contact_id = new.id;
+  return new;
+end$$;
+
+revoke all on function public.fn_mensagens_agendadas_contato_anonimizado() from public, anon, authenticated;
+
+-- ---- evento da etapa da Meta para quem veio pela página (migration 9695, #5190) ----
+-- Espelho de supabase/migrations/20261212160003_9695_evento-da-pagina-por-etapa.sql.
+-- Coluna opcional `meta_event_da_pagina` com CHECK próprio, que só admite `null` ou
+-- `Lead` nela. Quem recusa `Lead` no evento principal é o CHECK de `meta_event`
+-- (`meta_ads_conversion_rules_evento_conhecido`), que este bloco não toca; que o
+-- clique-para-WhatsApp não receba `Lead` depende de duas proteções da aplicação (a
+-- seleção pela origem do contato e a trava do transporte). Tudo num único bloco
+-- `do $...$`, para o `update.sh` sem `ON_ERROR_STOP` nunca deixar a tabela sem a
+-- guarda, mais a atualização do gatilho `fn_marcar_configuracao_regra_meta` para
+-- renovar `configured_at` na troca.
+do $eventoPagina9695$ begin
+  alter table public.meta_ads_conversion_rules
+    add column if not exists meta_event_da_pagina text;
+
+  update public.meta_ads_conversion_rules
+     set meta_event_da_pagina = null
+   where meta_event_da_pagina is not null
+     and meta_event_da_pagina not in ('Lead');
+
+  alter table public.meta_ads_conversion_rules
+    drop constraint if exists meta_ads_conversion_rules_evento_da_pagina_conhecido;
+  alter table public.meta_ads_conversion_rules
+    add constraint meta_ads_conversion_rules_evento_da_pagina_conhecido
+    check (meta_event_da_pagina is null or meta_event_da_pagina in ('Lead'));
+
+  comment on column public.meta_ads_conversion_rules.meta_event_da_pagina is
+    'Evento padrão da Meta enviado nesta etapa somente para quem veio pela página do anúncio (#5190). Nulo mantém o evento de meta_event. O CHECK desta coluna (meta_ads_conversion_rules_evento_da_pagina_conhecido) só admite nulo ou Lead aqui. Quem impede Lead no evento principal é o CHECK de meta_event (meta_ads_conversion_rules_evento_conhecido), que esta coluna não altera. Que o clique-para-WhatsApp não receba Lead depende de duas proteções da aplicação: a seleção pela origem do contato e a trava do transporte.';
+end $eventoPagina9695$;
+
+create or replace function public.fn_marcar_configuracao_regra_meta()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  if tg_op = 'INSERT' then
+    new.configured_at := coalesce(new.configured_at, now());
+  elsif new.stage_id is distinct from old.stage_id
+     or new.meta_event is distinct from old.meta_event
+     or new.meta_event_da_pagina is distinct from old.meta_event_da_pagina
+     or (new.enabled and not old.enabled) then
+    new.configured_at := now();
+  else
+    new.configured_at := old.configured_at;
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function public.fn_marcar_configuracao_regra_meta() from public, anon, authenticated;
+grant execute on function public.fn_marcar_configuracao_regra_meta() to service_role;
+
+-- ---- no modo "Só os seus", opção esconde os contatos de outros vendedores — FUNÇÃO (migration 9696) ----
+-- A FUNÇÃO desta migration mora AQUI, e não junto da policy dela no fim do
+-- apêndice, porque `create function` DEPOIS do bloco da VARREDURA anon (logo
+-- abaixo) nasceria com EXECUTE para anon em quem ATUALIZA: o ALTER DEFAULT
+-- PRIVILEGES do corpo do baseline grava isso em `pg_default_acl`, e a varredura
+-- só cura o que veio antes dela. Corpo idêntico ao de
+-- supabase/migrations/20261212160004_9696_contatos_so_os_do_vendedor_por_opcao.sql;
+-- a policy `tenant_isolation_contacts_read`, que chama esta função, fica no bloco
+-- da 9696 do apêndice, depois do drop da versão por organização.
+
+create or replace function public.fn_contact_scope()
+returns table (organization_id uuid, org_wide_read boolean)
+language sql stable security definer
+set search_path = public
+as $$
+  select o.organization_id,
+         public.fn_user_role_in_org(o.organization_id) in ('viewer','manager','admin')
+           or not (
+             coalesce((select z.settings->>'visibility_mode' from public.organizations z
+                        where z.id = o.organization_id), 'own_and_unassigned') = 'own'
+             and coalesce((select z.settings->'crm'->>'esconder_contatos_de_outros_vendedores' from public.organizations z
+                            where z.id = o.organization_id), 'false') = 'true'
+           )
+  from public.fn_user_org_ids() as o(organization_id);
+$$;
+
+revoke all on function public.fn_contact_scope() from public, anon;
+grant execute on function public.fn_contact_scope() to authenticated, service_role;
+
+-- A checagem POR CONTATO da leitura de `contacts`, em `security definer`.
+--
+-- Espelho de supabase/migrations/20261212160004_9696_contatos_so_os_do_vendedor_por_opcao.sql.
+-- Sem o `definer` a policy de `contacts` entra em recursão infinita: a
+-- `conversations_select` pergunta por `contacts.is_personal` e a leitura de
+-- `contacts` pergunta por `conversations.assigned_to_user_id` — o Postgres
+-- aborta com "infinite recursion detected in policy" e derruba agenda,
+-- relatório por canal e o carimbo de reunião. Chamada só no ramo do `agent` de
+-- empresa com o recorte ligado, nunca na opção desligada.
+create or replace function public.fn_contact_visivel_por_dono(
+  p_organization_id uuid,
+  p_contact_id uuid,
+  p_created_by_user_id uuid
+)
+returns boolean
+language plpgsql stable security definer
+set search_path = public
+as $$
+begin
+  -- 0149: definer com a organização por argumento confere quem chamou.
+  if not exists (
+    select 1 from public.fn_user_org_ids() o where o = p_organization_id
+  ) then
+    raise exception 'caller_not_authorized_for_org';
+  end if;
+
+  return exists (
+           select 1 from public.crm_leads l
+            where l.organization_id = p_organization_id
+              and l.contact_id = p_contact_id
+              and l.owner_user_id = (select auth.uid())
+         )
+      or exists (
+           select 1 from public.conversations c
+            where c.organization_id = p_organization_id
+              and c.contact_id = p_contact_id
+              and c.assigned_to_user_id = (select auth.uid())
+         )
+      or (
+           p_created_by_user_id is null
+           and not exists (
+             select 1 from public.crm_leads l
+              where l.organization_id = p_organization_id
+                and l.contact_id = p_contact_id
+                and l.owner_user_id is not null
+           )
+           and not exists (
+             select 1 from public.conversations c
+              where c.organization_id = p_organization_id
+                and c.contact_id = p_contact_id
+                and c.assigned_to_user_id is not null
+           )
+         );
+end;
+$$;
+
+revoke all on function public.fn_contact_visivel_por_dono(uuid, uuid, uuid) from public, anon;
+grant execute on function public.fn_contact_visivel_por_dono(uuid, uuid, uuid) to authenticated, service_role;
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
@@ -93157,7 +93448,11 @@ create policy "tenant_isolation_ai_invocations_write" on "public"."ai_invocation
 
 drop policy if exists "tenant_isolation_contacts_all" on "public"."contacts";
 drop policy if exists "tenant_isolation_contacts_read" on "public"."contacts";
-create policy "tenant_isolation_contacts_read" on "public"."contacts" for select using ("organization_id" in (select public.fn_user_org_ids()) or public.fn_is_platform_admin());
+-- `tenant_isolation_contacts_read` NÃO nasce aqui: desde a 9696 a leitura de
+-- `contacts` é por `fn_contact_scope()` ("Só os seus"), no bloco da 9696 do
+-- apêndice, no fim do arquivo. A versão por organização criada neste ponto
+-- seria redefinição intermediária: rodaria a cada update e valeria para o
+-- Atendente até o bloco final chegar (o `drop` de lá cuida do clone antigo).
 -- A escrita de `contacts` é por comando desde a 9614 (apêndice, junto da 9613): não nasce nem é derrubada aqui.
 
 drop policy if exists "warmup_tenant_isolation_all" on "public"."channel_session_warmup";
@@ -99932,6 +100227,96 @@ create index if not exists idx_conversations_org_id
 -- (migration 0658), então nenhum `create or replace` posterior desfaz o SET.
 alter function public.fn_conversa_calcula_trava_do_contato()
   set plan_cache_mode = force_custom_plan;
+
+-- ---- no modo "Só os seus", opção esconde os contatos de outros vendedores — POLICY (migration 9696) ----
+-- Espelho de supabase/migrations/20261212160004_9696_contatos_so_os_do_vendedor_por_opcao.sql.
+-- A FUNÇÃO `fn_contact_scope()` está ACIMA, imediatamente antes do bloco da
+-- VARREDURA anon (0116): aqui, depois da varredura, ela nasceria com EXECUTE
+-- para anon em quem ATUALIZA. Só a policy que a chama fica neste ponto do
+-- apêndice — o `drop` logo abaixo cuida da versão por organização de qualquer
+-- banco antigo.
+--
+-- 9696_contatos_so_os_do_vendedor_por_opcao — #4381, saída 2: no modo
+-- "Só os seus" (`settings.visibility_mode = 'own'`), uma OPÇÃO que o admin liga
+-- passa a esconder do Atendente os contatos que já são de outro vendedor.
+--
+-- ─── O atrito medido ────────────────────────────────────────────────────────
+--
+-- Conversas e negócios já respeitam o modo (`fn_can_view_conversation` /
+-- `fn_can_view_lead`), mas a leitura de `contacts` era por ORGANIZAÇÃO
+-- (`tenant_isolation_contacts_read`): o Atendente em "Só os seus" continuava
+-- vendo a ficha do cliente que está na carteira do colega. O PR #4427 (saída 1)
+-- só corrigiu o texto da tela; esta migration entrega a opção da saída 2.
+--
+-- ─── A opção, e por que ela NASCE DESLIGADA ─────────────────────────────────
+--
+-- A chave é `organizations.settings.crm.esconder_contatos_de_outros_vendedores`,
+-- no MESMO bolso jsonb das outras regras de contato (`telefone_de_ficha_vazia`,
+-- `cliente_pela_venda`, `duplicados_por_nome`). A régua é a delas: só o booleano
+-- `true` EXPLÍCITO liga; ausente, `false`, a string `"true"` ou lixo é
+-- DESLIGADO — o estado de toda instalação que já existe. Quem atualiza o
+-- produto não vê a lista de contatos mudar sem alguém marcar a caixa.
+--
+-- A opção só age quando as DUAS condições valem: o modo é `'own'` E a chave é
+-- `true`. Nos modos `all` e `own_and_unassigned`, e com a opção desligada, a
+-- leitura segue exatamente a policy por organização de antes.
+--
+-- ─── O que é "contato do vendedor" (a decisão de produto da issue) ───────────
+--
+-- O contato é visível para o Atendente quando QUALQUER um vale:
+--   1. ele é o criador (`contacts.created_by_user_id`);
+--   2. ele é responsável por algum negócio do contato (`crm_leads.owner_user_id`);
+--   3. ele é responsável por alguma conversa do contato
+--      (`conversations.assigned_to_user_id`).
+--
+-- Contato SEM dono nenhum — criado por importação/serviço (`created_by` nulo),
+-- sem negócio com responsável e sem conversa atribuída — CONTINUA VISÍVEL: a
+-- opção esconde "os contatos de outros vendedores", não a fila que ainda não é
+-- de ninguém. É também o que impede o #3479 de voltar: o contato que o próprio
+-- Atendente cadastra nasce com `created_by_user_id` dele e segue visível mesmo
+-- antes de existir conversa.
+--
+-- Gestor, administrador, leitor e admin de plataforma continuam vendo a
+-- organização inteira, como em `fn_can_view_lead`/`fn_can_view_conversation`:
+-- a restrição é do papel `agent`. O `service_role` (ingestão, importação,
+-- exportação e workers) continua fora da RLS como sempre.
+--
+-- ─── Forma ──────────────────────────────────────────────────────────────────
+--
+-- `fn_contact_scope()` devolve o que depende só da SESSÃO (por organização de
+-- que o usuário é membro), uma vez por consulta, no molde de `fn_lead_scope()`
+-- (9313) e `fn_conversation_scope()` (0726). A checagem por linha — criador,
+-- dono de negócio, dono de conversa, ficha sem dono — mora no ramo do `agent`
+-- de empresa com o recorte ligado, e só nele: `organization_id in (select …
+-- where not org_wide_read)` é InitPlan, não custa em quem está fora do recorte.
+-- A função é STABLE, SECURITY DEFINER, `search_path` blindado; os EXISTS em
+-- `crm_leads`/`conversations` filtram a organização explicitamente — nenhuma
+-- leitura cross-tenant.
+--
+-- Idempotente: `create or replace` + `drop policy if exists` antes do `create`.
+-- Espelho no apêndice de `supabase/baseline.sql`.
+
+drop policy if exists tenant_isolation_contacts_read on public.contacts;
+create policy tenant_isolation_contacts_read on public.contacts
+  for select using (
+    -- 1. plataforma: a primeira disjunção, sem argumento (InitPlan).
+    (select public.fn_is_platform_admin())
+    -- 2. papel amplo, modo não estrito ou opção desligada: a empresa toda.
+    or organization_id in (select s.organization_id from public.fn_contact_scope() s where s.org_wide_read)
+    -- 3. o criador da ficha, em organização de que é membro.
+    or (
+      created_by_user_id = (select auth.uid())
+      and organization_id in (select s.organization_id from public.fn_contact_scope() s)
+    )
+    -- 4. o ramo por CONTATO, e só ele: `agent` de empresa com o recorte ligado.
+    -- A checagem mora numa função `security definer` porque `conversations_select`
+    -- pergunta por `contacts.is_personal`: com os EXISTS aqui dentro, a policy
+    -- entra em recursão infinita e derruba tudo que toca contato por RLS.
+    or (
+      organization_id in (select s.organization_id from public.fn_contact_scope() s where not s.org_wide_read)
+      and public.fn_contact_visivel_por_dono(organization_id, id, created_by_user_id)
+    )
+  );
 
 -- ---- posse dos objetos de public converge de novo, no fim do arquivo (migration 9651) ----
 --
