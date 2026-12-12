@@ -30,7 +30,14 @@
  */
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { DETALHE_NAO_RECEBE, sincronizarSaudeDaConexao } from "@/lib/channels/health";
+import {
+  DETALHE_NAO_RECEBE,
+  MINUTOS_DE_PE_QUE_FECHAM_O_EPISODIO,
+  sincronizarSaudeDaConexao,
+} from "@/lib/channels/health";
+
+/** A janela que fecha o episódio, em segundos — a régua que a issue fixou. */
+const JANELA = MINUTOS_DE_PE_QUE_FECHAM_O_EPISODIO * 60;
 
 type Linha = Record<string, unknown>;
 
@@ -118,7 +125,7 @@ describe("duas idas e voltas são UM aviso, atualizado", () => {
 
     // Voltou, mas ainda dentro dos 10 minutos: o episódio segue aberto e nada
     // novo entra na Central.
-    expect(await rodada("WORKING", dePe(120))).toBe("episodio_aberto");
+    expect(await rodada("WORKING", dePe(JANELA / 5))).toBe("episodio_aberto");
     expect(itens).toHaveLength(1);
     expect(itens[0]).toMatchObject({ status: "open" });
 
@@ -129,7 +136,7 @@ describe("duas idas e voltas são UM aviso, atualizado", () => {
     expect(itens[0]).toMatchObject({ kind: "qr_rescan", status: "open" });
     expect(itens[0]?.body).toMatch(/2 quedas desde \d{2}:\d{2}\./);
 
-    expect(await rodada("WORKING", dePe(180))).toBe("episodio_aberto");
+    expect(await rodada("WORKING", dePe(JANELA / 3))).toBe("episodio_aberto");
     expect(await rodada("FAILED", caido())).toBe("avisado");
 
     expect(itens, "o terceiro tropeço virou um terceiro aviso").toHaveLength(1);
@@ -156,10 +163,10 @@ describe("10 minutos seguidos em WORKING fecham o episódio", () => {
   it("⭐ antes dos 10 minutos o item segue aberto; aos 10, ele fecha e a próxima queda é aviso novo", async () => {
     await rodada("FAILED", caido());
 
-    expect(await rodada("WORKING", dePe(300))).toBe("episodio_aberto");
+    expect(await rodada("WORKING", dePe(JANELA / 2))).toBe("episodio_aberto");
     expect(itens[0]).toMatchObject({ status: "open" });
 
-    expect(await rodada("WORKING", dePe(600))).toBe("resolvido");
+    expect(await rodada("WORKING", dePe(JANELA))).toBe("resolvido");
     expect(itens[0], "10 minutos contínuos não fecharam o item").toMatchObject({ status: "resolved" });
     // O episódio precisa ser esquecido, senão a queda seguinte cairia no item
     // já resolvido e não avisaria ninguém.
@@ -203,7 +210,7 @@ describe("10 minutos seguidos em WORKING fecham o episódio", () => {
     await rodada("FAILED", caido());
     if (itens[0]) itens[0].status = "resolved";
 
-    expect(await rodada("WORKING", dePe(120))).toBe("episodio_aberto");
+    expect(await rodada("WORKING", dePe(JANELA / 5))).toBe("episodio_aberto");
     expect(await rodada("SCAN_QR_CODE", caido("SCAN_QR_CODE"))).toBe("avisado");
 
     expect(itens).toHaveLength(2);
@@ -213,7 +220,7 @@ describe("10 minutos seguidos em WORKING fecham o episódio", () => {
 
 describe("o canal são, sem episódio, não muda de comportamento", () => {
   it("WORKING há horas, sem aviso aberto: ZERO escrita", async () => {
-    expect(await rodada("WORKING", dePe(7200))).toBe("sem_mudanca");
+    expect(await rodada("WORKING", dePe(JANELA * 12))).toBe("sem_mudanca");
     expect(escritas.filter((e) => !e.endsWith(":select")), "escreveu com o canal são").toEqual([]);
   });
 
@@ -240,12 +247,12 @@ describe("quem é a autoridade para fechar não mudou", () => {
 
     // A conta segue listada; a sonda diz WORKING e o NÚMERO pode continuar
     // suspenso. Fechar aqui era o defeito que a review adversarial pegou.
-    expect(await rodada("WORKING", dePe(900))).toBe("sem_mudanca");
+    expect(await rodada("WORKING", dePe(JANELA * 1.5))).toBe("sem_mudanca");
     expect(itens[0]).toMatchObject({ status: "open" });
     expect(saudeDaLinha?.escalated_status).toBe("PUSH:FAILED");
 
     // Quem abriu fecha.
-    expect(await rodada("WORKING", dePe(900), "empurrao")).toBe("resolvido");
+    expect(await rodada("WORKING", dePe(JANELA * 1.5), "empurrao")).toBe("resolvido");
     expect(itens[0]).toMatchObject({ status: "resolved" });
   });
 
