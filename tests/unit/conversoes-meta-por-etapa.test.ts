@@ -645,7 +645,7 @@ describe("evento da etapa para quem veio pela página (#5190)", () => {
   //
   // Dois tipos de prova, e os dois são necessários:
   //   1. `campo nulo` ≡ `campo ausente` (a linha como era ANTES da migration
-  //      9686, sem a chave) — um campo vazio não pode ser um terceiro estado;
+  //      9690, sem a chave) — um campo vazio não pode ser um terceiro estado;
   //   2. esse envio é o CONGELADO abaixo — igualdade entre dois caminhos que
   //      mudaram juntos não prova nada. Os congelados foram conferidos contra a
   //      `main` anterior à feature (A/B), e é isso que os ancora ao "de antes".
