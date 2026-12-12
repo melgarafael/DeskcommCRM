@@ -8,9 +8,9 @@ import type { AuthUser } from "@/lib/auth/types";
 /**
  * A FOTO DE PERFIL POR ARQUIVO (issue #6002) — provada pela ROTA.
  *
- * O defeito de origem é medido, não hipotético: o CSP da instalação é
- * `img-src 'self' data: blob:` (`next.config.ts`), então o campo «Avatar URL»
- * só funciona com link do PRÓPRIO host. O que esta rota entrega é o arquivo no
+ * O defeito de origem: o campo «Avatar URL» só aceitava um link, e o link que
+ * a pessoa tem (Drive, Instagram) costuma ser de uma página, não de uma imagem.
+ * O que esta rota entrega é o arquivo no
  * Storage da instalação + URL SAME-ORIGIN, e são estes os casos que precisam
  * reprovar se alguém afrouxar:
  *
@@ -140,8 +140,8 @@ describe("POST /api/v1/profile/avatar", () => {
 
     expect(resposta.status).toBe(200);
     const json = await corpo(resposta);
-    // RELATIVA e no nosso host: é o que o `img-src 'self'` aceita. Uma URL
-    // absoluta para o Storage seria outro origin e a foto não apareceria.
+    // RELATIVA e no nosso host: cabe no `img-src 'self'` da política alvo. Uma
+    // URL absoluta para o Storage de um bucket privado não abriria a foto.
     expect(json.data?.avatar_url).toMatch(
       new RegExp(`^/api/v1/profile/avatar/${USER_ID}\\.[0-9a-f-]{36}$`),
     );

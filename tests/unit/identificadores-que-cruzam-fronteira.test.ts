@@ -193,9 +193,9 @@ const SITES: { arquivo: string; fronteira: string; papel?: "gerador" | "validado
   // chave, e a extensão vem da assinatura dos bytes, não do nome.
   { arquivo: "app/api/v1/contacts/[id]/avatar/route.ts", fronteira: "storage.chave-de-objeto" },
   // #6002: a foto de perfil que a própria pessoa envia. A chave é
-  // `{user_id}/{uuid}.{ext}` — o `user_id` vem da SESSÃO (nunca do corpo) e o
-  // uuid é gerado aqui; a extensão sai da assinatura dos bytes (png/jpeg/webp),
-  // não do `content-type` nem do nome que o navegador mandou.
+  // `perfil/<user_id>/<uuid>`, sem extensão — o `user_id` vem da SESSÃO (nunca
+  // do corpo) e o uuid é gerado aqui; o tipo sai da assinatura dos bytes
+  // (png/jpeg/webp), não do `content-type` nem do nome que o navegador mandou.
   { arquivo: "app/api/v1/profile/avatar/route.ts", fronteira: "storage.chave-de-objeto" },
   // #3635: o upload do cabeçalho saiu da rota do parceiro para `lib/` quando o
   // canal oficial direto passou a gerenciar modelo pela tela — a lógica é a

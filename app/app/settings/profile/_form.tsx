@@ -180,8 +180,8 @@ export function ProfileForm({
         {/* ── A FOTO, POR ARQUIVO (issue #6002) ──────────────────────────────
             O campo de URL continua abaixo, para quem já tem link. Esta parte é
             a porta de quem não tem onde hospedar a imagem: o arquivo vai para o
-            Storage da própria instalação e volta por uma rota same-origin, que
-            é a única forma de o CSP (`img-src 'self'`) deixar a foto aparecer. */}
+            Storage da própria instalação (bucket privado) e volta por uma rota
+            same-origin, com sessão. */}
         <div className="space-y-3">
           <Label htmlFor="avatar_arquivo">{t("Foto do perfil")}</Label>
           <div className="flex items-center gap-4">

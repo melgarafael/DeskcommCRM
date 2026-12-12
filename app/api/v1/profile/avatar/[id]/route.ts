@@ -4,10 +4,9 @@
  * ─── Por que existe (issue #6002) ───────────────────────────────────────────
  *
  * O bucket `profile-avatars` é PRIVADO: a tela não pode apontar para o objeto
- * direto. E mesmo que pudesse, a URL do Storage é outro origin — o CSP da
- * instalação (`img-src 'self' data: blob:`, `next.config.ts`) bloquearia a
- * imagem. Esta rota devolve o binário do PRÓPRIO app, então o `<img>` do
- * `UserMenu` funciona sem afrouxar o CSP.
+ * direto. Esta rota devolve o binário do PRÓPRIO app, com sessão, e o `<img>`
+ * do `UserMenu` fica same-origin — dentro do `img-src 'self'` da política alvo
+ * (`next.config.ts`; hoje só no Report-Only, que registra e não bloqueia).
  *
  * ─── Binário, e não 307 para URL assinada ───────────────────────────────────
  *
@@ -15,8 +14,8 @@
  * browser baixa do Storage e o app não vira proxy de imagem em lista com 40
  * rostos. Aqui é o contrário: o bucket é privado e de um só dono, cada avatar é
  * buscado pelo `UserMenu`, e um `307` para `storage.../object/sign/...` seria
- * OUTRO origin — bloqueado pelo mesmo CSP que esta rota existe para respeitar.
- * Redirecionar não resolveria nada, então o binário sai daqui.
+ * OUTRO origin, fora do `img-src 'self'` da política alvo, que hoje só observa.
+ * O binário sai daqui.
  *
  * ─── Autenticação ───────────────────────────────────────────────────────────
  *

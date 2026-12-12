@@ -3,15 +3,17 @@
  *
  * ─── Por que existe, e por que o campo «Avatar URL» não bastava ───────────────
  *
- * O Perfil só oferecia colar um link. O CSP da instalação é
- * `img-src 'self' data: blob:` (`next.config.ts`), então QUALQUER host externo
- * (Google Drive, Instagram, Gravatar) é bloqueado pelo navegador e o avatar cai
- * nas iniciais — medido na instalação 1.143.0 do relato da issue #6002. Quem não
- * é técnico não tem onde hospedar a imagem no domínio do próprio CRM.
+ * O Perfil só oferecia colar um link, e quem não é técnico não tem onde
+ * hospedar a imagem: o link que a pessoa tem à mão (Google Drive, Instagram)
+ * costuma ser de uma PÁGINA, não de uma imagem, e o avatar cai nas iniciais
+ * (relato da issue #6002, instalação 1.143.0). Não é o CSP que barra: o
+ * `img-src 'self' data: blob:` de `next.config.ts` viaja só no
+ * `Content-Security-Policy-Report-Only`, que registra e não bloqueia — o CSP
+ * aplicado não tem `img-src`.
  *
  * A saída é a mesma da mídia que o produto já guarda: o arquivo vai para o
- * Storage da instalação e é servido por uma rota SAME-ORIGIN, que o `'self'` do
- * CSP aceita sem afrouxar nada.
+ * Storage da instalação e é servido por uma rota SAME-ORIGIN, que já cabe no
+ * `'self'` da política alvo se a observação virar enforce.
  *
  * ─── Bucket PRIVADO, e leitura pela rota ──────────────────────────────────────
  *
@@ -42,11 +44,11 @@
  * `FORMA_DO_NOME_DO_LOGO` em `lib/branding/logo.ts`.
  */
 
-/** Bucket privado, exclusivo de avatares de perfil. Criado na migration 9692. */
+/** Bucket privado, exclusivo de avatares de perfil. Criado na migration 9697. */
 export const BUCKET_DO_AVATAR_DO_PERFIL = "profile-avatars";
 
 /**
- * 2 MB — o MESMO número do `file_size_limit` do bucket (migration 9692) e do
+ * 2 MB — o MESMO número do `file_size_limit` do bucket (migration 9697) e do
  * `accept` da tela. Dois tetos diferentes fariam a rota aceitar o que o Storage
  * recusa, e a pessoa leria "erro ao subir a foto" em vez do motivo.
  *

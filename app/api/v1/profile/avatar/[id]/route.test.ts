@@ -5,9 +5,8 @@ import { NextRequest } from "next/server";
 /**
  * A LEITURA SAME-ORIGIN DO AVATAR (issue #6002).
  *
- * O bucket é privado e a URL do Storage é OUTRO origin — bloqueado pelo CSP
- * `img-src 'self'`. Esta rota é o que faz a foto aparecer sem afrouxar CSP
- * nenhum, então o que ela NÃO pode fazer é virar porta aberta: sem sessão, 401;
+ * O bucket é privado: a tela não alcança o objeto pela URL do Storage. Esta
+ * rota é o que faz a foto aparecer, same-origin, então o que ela NÃO pode fazer é virar porta aberta: sem sessão, 401;
  * id fora do formato `<uuid>.<uuid>`, 404 sem tocar no Storage.
  */
 

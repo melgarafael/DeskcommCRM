@@ -1,12 +1,13 @@
--- manifest: bucket privado `profile-avatars` — a foto de perfil que a pessoa envia pelo Perfil (#6002), servida por rota same-origin porque o CSP da instalação é `img-src 'self' data: blob:` e bloqueia qualquer host externo colado no campo «Avatar URL».
+-- manifest: bucket privado `profile-avatars` — a foto de perfil que a pessoa envia pelo Perfil (#6002), servida por rota same-origin e com sessão, porque o link colado no campo «Avatar URL» (Drive, Instagram) costuma ser de uma página, não de uma imagem.
 --
--- 9692 — a foto do perfil deixa de depender de um link externo (#6002).
+-- 9697 — a foto do perfil deixa de depender de um link externo (#6002).
 --
 -- O relato (operador de uma instalação em produção, GreatMulti/PT) é objetivo: o
--- Perfil só aceita colar uma URL, e o CSP da instalação bloqueia TODO host
--- externo (`img-src 'self' data: blob:` em `next.config.ts`). Google Drive,
--- Instagram, Gravatar — nada renderiza, e a pessoa fica nas iniciais sem ter
--- onde hospedar a imagem no próprio domínio do CRM.
+-- Perfil só aceita colar uma URL, e o link que a pessoa tem à mão (Google
+-- Drive, Instagram) costuma ser de uma página, não de uma imagem: nada
+-- renderiza, e a pessoa fica nas iniciais sem ter onde hospedar a foto. Não é o
+-- CSP: o `img-src 'self' data: blob:` de `next.config.ts` viaja só no
+-- `Content-Security-Policy-Report-Only`, que registra e não bloqueia.
 --
 -- ─── Por que um bucket PRÓPRIO, e não o `whatsapp-media` ─────────────────────
 --

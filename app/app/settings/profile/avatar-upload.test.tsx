@@ -12,7 +12,7 @@ import { ProfileForm } from "./_form";
  *  1. o botão «Enviar foto» EXISTE — a issue nasce de ele não existir;
  *  2. escolher um arquivo CHAMA a rota (POST multipart) e mostra a URL
  *     devolvida no próprio campo — é a prova de que a tela usa o caminho novo
- *     e não volta a depender do link externo que o CSP bloqueia;
+ *     e não volta a depender de um link externo;
  *  3. a RECUSA da rota aparece na tela com a frase do código nomeado — um
  *     arquivo grande demais não pode virar "erro inesperado" em silêncio.
  */
@@ -80,8 +80,8 @@ describe("ProfileForm — foto por upload", () => {
     expect((init as RequestInit).method).toBe("POST");
     expect(((init as RequestInit).body as FormData).get("file")).toBeInstanceOf(File);
 
-    // O campo «Avatar URL» passa a mostrar a URL SAME-ORIGIN devolvida: é o que
-    // o `img-src 'self'` aceita, e é o valor que o «Salvar» reaproveita.
+    // O campo «Avatar URL» passa a mostrar a URL SAME-ORIGIN devolvida, e é o
+    // valor que o «Salvar» reaproveita.
     await waitFor(() =>
       expect((screen.getByLabelText("Avatar URL") as HTMLInputElement).value).toBe(URL_DEVOLVIDA),
     );

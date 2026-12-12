@@ -4,13 +4,13 @@
  *
  * ─── O defeito que esta rota fecha (issue #6002) ────────────────────────────
  *
- * O Perfil só aceitava colar uma URL no campo «Avatar URL», e o CSP da
- * instalação é `img-src 'self' data: blob:` (`next.config.ts`). Qualquer host
- * externo é bloqueado pelo navegador: o `<AvatarImage src={user.avatar_url}>` do
- * `UserMenu` fica em branco e a pessoa continua nas iniciais. A imagem passa a
- * ser guardada no Storage da PRÓPRIA instalação e servida por
- * `/api/v1/profile/avatar/{id}` — same-origin, que o `'self'` do CSP aceita sem
- * afrouxar uma diretiva sequer.
+ * O Perfil só aceitava colar uma URL no campo «Avatar URL», e o link que a
+ * pessoa tem à mão (Drive, Instagram) costuma ser de uma página, não de uma
+ * imagem: o `<AvatarImage src={user.avatar_url}>` do `UserMenu` fica em branco
+ * e a pessoa continua nas iniciais. A imagem passa a ser guardada no Storage da
+ * PRÓPRIA instalação e servida por `/api/v1/profile/avatar/{id}` — same-origin,
+ * que já cabe no `img-src 'self'` da política alvo (`next.config.ts`; hoje só
+ * no Report-Only, que registra e não bloqueia).
  *
  * ─── A ORDEM, e por que ela é a decisão desta rota ──────────────────────────
  *
