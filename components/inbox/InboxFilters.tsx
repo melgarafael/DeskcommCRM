@@ -679,6 +679,7 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
    * de sincronização veria `value.search` mudar por fora e reinjetaria o termo
    * que a pessoa acabou de apagar (a corrida descrita acima).
    */
+  const campoDeBusca = useRef<HTMLInputElement>(null);
   const limparBusca = useCallback(() => {
     const atual = valorRef.current;
     propagado.current = "";
@@ -959,6 +960,7 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                   casado na linha. O que continua fora: anexo e áudio transcrito —
                   o placeholder promete o que o backend faz, nem mais nem menos. */}
               <Input
+                ref={campoDeBusca}
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 onKeyDown={(e) => {
@@ -974,7 +976,7 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                 className={cn(
                   "h-9 rounded-full border-transparent bg-surface-elevated pl-9 shadow-none focus-visible:border-border focus-visible:bg-background",
                   // Espaço para o X: sem ele o texto passa por baixo do botão.
-                  searchInput !== "" && "pr-9",
+                  searchInput !== "" && "pr-9 pointer-coarse:pr-11",
                 )}
                 aria-label={t("Buscar conversas")}
               />
@@ -984,10 +986,15 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
               {searchInput !== "" && (
                 <button
                   type="button"
-                  onClick={limparBusca}
+                  onClick={() => {
+                    limparBusca();
+                    // O X some ao limpar; sem isto o foco cai no <body> e quem
+                    // usa teclado ou leitor de tela perde o lugar.
+                    campoDeBusca.current?.focus();
+                  }}
                   aria-label={t("Limpar busca")}
                   title={t("Limpar busca")}
-                  className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-text-subtle transition-colors hover:bg-surface-elevated hover:text-text-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                  className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 pointer-coarse:right-0 pointer-coarse:size-11 items-center justify-center rounded-full text-text-subtle transition-colors hover:bg-surface-elevated hover:text-text-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <X size={14} aria-hidden />
                 </button>

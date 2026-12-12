@@ -97,6 +97,7 @@ describe("busca da lista: X e Esc para limpar", () => {
       screen.queryByRole("button", { name: "Limpar busca" }),
       "o X ficou na tela sem termo para limpar",
     ).toBeNull();
+    expect(campo, "o X sumiu e levou o foco para o <body>").toHaveFocus();
   });
 
   it("Esc zera o campo E a busca aplicada", async () => {
