@@ -92344,6 +92344,24 @@ $$;
 revoke all on function public.fn_contact_visivel_por_dono(uuid, uuid, uuid) from public, anon;
 grant execute on function public.fn_contact_visivel_por_dono(uuid, uuid, uuid) to authenticated, service_role;
 
+-- ---- bucket privado da foto do perfil (migration 9697, #6002) ----
+-- Espelho de 20261212160005_9697_bucket_do_avatar_do_perfil.sql. A foto que a
+-- pessoa envia pelo Perfil mora em `profile-avatars`, PRIVADO e SEM policy em
+-- `storage.objects`: quem escreve é o `service_role` dentro de
+-- `/api/v1/profile/avatar`, depois do gate de sessão, e quem lê é a rota
+-- `/api/v1/profile/avatar/{id}`, também com sessão. Bucket próprio, e não o
+-- `whatsapp-media`, porque aquele encolhe pela retenção da organização e a foto
+-- de uma pessoa não pertence a uma organização. 2097152 = 2 MB =
+-- `TAMANHO_MAXIMO_DO_AVATAR_DO_PERFIL` (`lib/profile/avatar.ts`).
+-- Idempotente e auto-curativo: `on conflict do update` faz o `update.sh` de um
+-- clone CONVERGIR para privado e para o teto/tipos atuais.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('profile-avatars', 'profile-avatars', false, 2097152, array['image/png', 'image/jpeg', 'image/webp'])
+on conflict (id) do update
+  set public             = excluded.public,
+      file_size_limit    = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria

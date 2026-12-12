@@ -164,33 +164,34 @@
         {
           "id": "p3",
           "titulo": "Colocar uma foto",
-          "texto": "Ainda não dá para enviar um arquivo do computador. Para ter foto, cole no campo \"Avatar URL\" o endereço de uma imagem que já está na internet, aberta para qualquer pessoa (por exemplo, a foto da equipe no site da clínica). Prefira um endereço que comece com \"https://\". Depois de salvar, a foto entra no círculo do canto de cima, no lugar das iniciais. Se não aparecer, recarregue a página.",
-          "dica": "Para tirar a foto, apague o endereço deste campo e salve: as iniciais voltam.",
+          "texto": "Para ter foto, clique em \"Enviar foto\", ao lado do círculo com as suas iniciais, e escolha uma imagem do computador ou do celular. Aceita PNG, JPG ou WebP de até 2 MB — a imagem fica guardada nesta instalação, não depende de nenhum site de fora. A foto entra no círculo do canto de cima, no lugar das iniciais. Quem já tem a imagem publicada na internet ainda pode colar no campo \"Avatar URL\" o endereço da imagem em si (o link que abre só a foto, não uma página do Drive ou do Instagram).",
+          "dica": "Para tirar a foto, clique em \"Remover foto\": as iniciais voltam.",
           "antes": [
             {
-              "acao": "fill",
+              "acao": "aguardar",
               "alvo": {
-                "rotulo": "Avatar URL",
+                "role": "button",
+                "nome": "Enviar foto",
                 "exato": true
-              },
-              "valor": "https://clinicabemviver.com.br/equipe/helena-prado.jpg"
+              }
             }
           ],
           "destaques": [
             {
               "alvo": {
-                "rotulo": "Avatar URL",
+                "role": "button",
+                "nome": "Enviar foto",
                 "exato": true
               },
-              "rotulo": "Endereço da sua foto",
+              "rotulo": "Aqui você escolhe a imagem",
               "tipo": "caixa"
             },
             {
               "alvo": {
-                "texto": "Upload de arquivo — em breve. Cole uma URL pública.",
+                "texto": "PNG, JPG ou WebP, até {n} MB. A imagem fica guardada nesta instalação.",
                 "exato": true
               },
-              "rotulo": "Envio de arquivo ainda não existe",
+              "rotulo": "O que a foto pode ser",
               "tipo": "seta"
             }
           ]
