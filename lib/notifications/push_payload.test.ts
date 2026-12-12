@@ -99,7 +99,7 @@ describe("marcaDaOrganizacaoNoPush", () => {
   it.each(["instalacao", "env", "padrao"] as const)(
     "marca que veio da camada %s não entra — as duas organizações diriam o mesmo",
     (origem) => {
-      expect(marcaDaOrganizacaoNoPush({ nome: "Deskcomm", origens: { nome: origem } })).toBeNull();
+      expect(marcaDaOrganizacaoNoPush({ nome: "Marca da instalação", origens: { nome: origem } })).toBeNull();
     },
   );
 

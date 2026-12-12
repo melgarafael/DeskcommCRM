@@ -220,7 +220,7 @@ describe("webPushInboundHandler", () => {
     });
 
     it("marca que veio da instalação não vira prefixo — nenhuma organização a reivindica", async () => {
-      marcaState.nome = "Deskcomm";
+      marcaState.nome = "Marca da instalação";
       marcaState.origem = "instalacao";
       await webPushInboundHandler.handle(inboundRow());
       const payload = enviarPushAQuemVeAConversaMock.mock.calls[0]![2];
