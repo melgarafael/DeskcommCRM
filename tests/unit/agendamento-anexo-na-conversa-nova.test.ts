@@ -291,6 +291,22 @@ describe("anexo agendado quando a conversa do envio muda (#6065)", () => {
     });
   });
 
+  it("linha que a versão anterior JÁ trocou (conversa nova, anexo na antiga) é curada", async () => {
+    // O estado que a #6065 deixou gravado: o cron antigo trocou conversa e sessão
+    // e manteve o caminho. Sem curar esta linha, a série seguiria falhando.
+    semear({ conversation_id: "conversa-nova", channel_session_id: "sessao-nova", recorrencia: "diaria", inicio_local: "2026-11-10T08:00" });
+
+    expect(await (await tick()).json()).toMatchObject({ data: { encaminhadas: 1, falhas: 0 } });
+    expect(banco.copias).toEqual([
+      { origem: "org-1/conversa-antiga/out-abc.pdf", destino: "org-1/conversa-nova/out-abc.pdf" },
+    ]);
+    expect(banco.agendamento).toMatchObject({
+      status: "agendada",
+      conversation_id: "conversa-nova",
+      media_storage_path: "org-1/conversa-nova/out-abc.pdf",
+    });
+  });
+
   it("a série diária do dia seguinte sai sem copiar de novo e sem falhar", async () => {
     semear({
       recorrencia: "diaria",

@@ -38,8 +38,6 @@ import { isMediaPathOwnedBy } from "@/lib/messaging/media/upload-validation";
 /** O que o agendamento precisa informar para o anexo trocar de conversa. */
 export interface AnexoDoAgendamento {
   organization_id: string;
-  /** A conversa ATUAL do agendamento — a de origem do arquivo, antes da troca. */
-  conversation_id: string;
   media_storage_path?: string | null;
   media_mime?: string | null;
 }
@@ -92,9 +90,13 @@ export async function prepararAnexoParaConversa(
     return { tipo: "na_conversa", media_storage_path: ag.media_storage_path };
   }
 
+  // A origem é a pasta do PRÓPRIO caminho, não a conversa atual da linha: a
+  // versão anterior a este conserto já trocou a conversa e deixou o anexo para
+  // trás (conversa = B, arquivo em A). A régua de posse abaixo continua presa à
+  // organização, então isto não cruza tenant.
   const origem: MidiaDaOrigem = {
     organization_id: ag.organization_id,
-    conversation_id: ag.conversation_id,
+    conversation_id: ag.media_storage_path.split("/")[1] ?? "",
     media_url: null,
     media_storage_path: ag.media_storage_path,
     media_mime: ag.media_mime ?? null,

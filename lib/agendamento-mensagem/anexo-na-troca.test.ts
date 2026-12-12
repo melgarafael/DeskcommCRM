@@ -13,7 +13,6 @@ const NOVA = "3f1c9b7e-0000-4000-8000-00000000000b";
 function ag(parcial: Partial<Parameters<typeof prepararAnexoParaConversa>[0]> = {}) {
   return {
     organization_id: ORG,
-    conversation_id: ANTIGA,
     media_storage_path: `${ORG}/${ANTIGA}/out-abc.pdf`,
     media_mime: "application/pdf",
     ...parcial,
