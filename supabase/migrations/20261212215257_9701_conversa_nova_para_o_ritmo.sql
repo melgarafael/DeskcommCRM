@@ -1,9 +1,9 @@
 -- manifest: **O envio pela tela ganha sinal de ritmo para conversas novas (#5893).** O freio anti-ban só existia para token, e a tela não media nada: uma equipe de 13 pessoas no mesmo número abriu 81 conversas novas num dia e 29 numa hora, o WhatsApp restringiu o número e ninguém foi avisado. `messages.abre_conversa` (boolean not null default **false**) marca a PRIMEIRA mensagem de uma conversa sem mensagem anterior — a régua que vale para toda origem, tela, token, MCP e IA, porque a marca é escrita na gravação (`sendMessageHandler`), não no caminho de quem chamou; resposta nunca marca, porque a mensagem recebida já está na conversa antes dela. O índice parcial `messages_conversa_nova_por_conexao_idx` serve a única leitura que existe (contagem por conexão nas janelas móveis de 1h e 24h). `channel_knobs.conversas_novas_por_hora`/`conversas_novas_por_dia` (NULL = default do motor em `lib/agent-engine/pacing/defaults.ts`) deixam cada conexão ajustar o próprio limite sem tabela nova. **Sem backfill de propósito:** a janela é móvel, então a coluna se enche sozinha em 24h, e reescrever `messages` inteira na atualização de uma instalação grande travaria o `update.sh` por um aviso que ainda não existia. Nada bloqueia envio: o sinal é lido pela tela e só acende uma faixa. Idempotente; espelho no apêndice do `baseline.sql`.
--- 9699 — conversa nova marcada na gravação, para o sinal de ritmo do atendente (#5893).
+-- 9701 — conversa nova marcada na gravação, para o sinal de ritmo do atendente (#5893).
 --
 -- Três colunas e um índice, nenhuma função: não há grant a revogar nem
--- SECURITY DEFINER novo, então este bloco pode ficar depois da VARREDURA anon do
--- apêndice do baseline.
+-- SECURITY DEFINER novo. O espelho no apêndice do baseline entra antes da
+-- VARREDURA anon, como todo bloco novo.
 --
 -- Por que `abre_conversa` e não `pacing_ledger.abordagem` (que já existe desde a
 -- 9455): o ledger só é escrito por quem passa pelo `before_send` do motor, e a

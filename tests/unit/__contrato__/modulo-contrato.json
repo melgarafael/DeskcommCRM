@@ -331,6 +331,7 @@
       "GET /api/v1/conversations/[id]/passagens",
       "GET /api/v1/conversations/[id]/reply-address",
       "GET /api/v1/conversations/[id]/retention",
+      "GET /api/v1/conversations/[id]/ritmo-de-conversas-novas",
       "GET /api/v1/conversations/[id]/sector",
       "GET /api/v1/conversations/[id]/transfer",
       "GET /api/v1/conversations/counts",

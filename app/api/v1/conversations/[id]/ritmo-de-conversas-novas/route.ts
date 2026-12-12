@@ -45,7 +45,9 @@ export async function GET(req: NextRequest, { params }: RouteParams): Promise<Re
   const authz = await resolveAuthDual(req, {
     requestId,
     resource: "conversations",
-    role: "agent",
+    // `viewer`, como o GET da conversa e o das mensagens: é leitura, e a sessão
+    // de suporte em modo somente leitura também abre o inbox.
+    role: "viewer",
     scope: "mcp:read",
   });
   if (!authz.ok) return authz.response;

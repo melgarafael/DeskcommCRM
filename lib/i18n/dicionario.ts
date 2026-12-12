@@ -25186,6 +25186,17 @@ export const DICIONARIO: Traducoes = {
   "order_by e order_dir exigem page.": { es: "order_by y order_dir requieren page." },
   "Status — em andamento primeiro": { es: "Estado — en curso primero" },
   "Status — encerrados primeiro": { es: "Estado — finalizados primero" },
+  // #5893 — a faixa de ritmo de conversas novas, acima do composer.
+  "Muitas conversas novas por este número": { es: "Muchas conversaciones nuevas en este número" },
+  "{{usadas}} de {{limite}} conversas novas na última hora.": {
+    es: "{{usadas}} de {{limite}} conversaciones nuevas en la última hora.",
+  },
+  "{{usadas}} de {{limite}} conversas novas nas últimas 24 horas.": {
+    es: "{{usadas}} de {{limite}} conversaciones nuevas en las últimas 24 horas.",
+  },
+  "Contatos novos em excesso podem fazer o WhatsApp restringir o número. O envio continua liberado.": {
+    es: "Demasiados contactos nuevos pueden hacer que WhatsApp restrinja el número. El envío sigue habilitado.",
+  },
 };
 
 /**
