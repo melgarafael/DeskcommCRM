@@ -1214,6 +1214,10 @@ export const DICIONARIO: Traducoes = {
   "Sufixo de URL final do Google Ads": { es: "Sufijo de URL final de Google Ads" },
   "Copiar sufixo": { es: "Copiar sufijo" },
   "Ative a codificação automática no Google Ads. O script preserva gclid, gbraid ou wbraid recebidos no site. UTMs sozinhas identificam a origem no CRM, mas não comprovam uma conversão no Google.": { es: "Activa el etiquetado automático en Google Ads. El script conserva gclid, gbraid o wbraid recibidos en el sitio. Las UTM solas identifican el origen en el CRM, pero no demuestran una conversión en Google." },
+  "Parâmetros de URL da Meta Ads": { es: "Parámetros de URL de Meta Ads" },
+  "Copiar parâmetros": { es: "Copiar parámetros" },
+  "Cole no anúncio, em Rastreamento › Parâmetros de URL.": { es: "Pégalo en el anuncio, en Seguimiento › Parámetros de URL." },
+  "O anúncio que abre o WhatsApp direto não precisa disso: a origem chega pelo próprio WhatsApp.": { es: "El anuncio que abre WhatsApp directamente no lo necesita: el origen llega por el propio WhatsApp." },
   "Não foi possível ler os links. Atualize a página para tentar novamente.": { es: "No se pudieron leer los enlaces. Actualiza la página para volver a intentarlo." },
   "Confira o nome, o telefone internacional e a mensagem.": { es: "Revisa el nombre, el teléfono internacional y el mensaje." },
   "Entre novamente para salvar.": { es: "Vuelve a iniciar sesión para guardar." },
@@ -25049,6 +25053,21 @@ export const DICIONARIO: Traducoes = {
   "Falha ao cadastrar o material.": { es: "No se pudo registrar el material." },
   "Falha ao ligar o material aos agentes.": {
     es: "No se pudo vincular el material a los agentes.",
+  },
+  // #6078 — alterar o material depois de cadastrado.
+  "Material atualizado": { es: "Material actualizado" },
+  "Material desativado": { es: "Material desactivado" },
+  "Material reativado": { es: "Material reactivado" },
+  "Materiais desativados": { es: "Materiales desactivados" },
+  "A IA não envia estes materiais. Eles ficam guardados até você reativar.": {
+    es: "La IA no envía estos materiales. Quedan guardados hasta que los reactives.",
+  },
+  "Nenhum material ativo. A IA não tem o que enviar.": {
+    es: "Ningún material activo. La IA no tiene qué enviar.",
+  },
+  "Não consegui salvar o material.": { es: "No pude guardar el material." },
+  "Não consegui salvar o material. Recarregue a página e confira antes de tentar de novo.": {
+    es: "No pude guardar el material. Recarga la página y compruébalo antes de volver a intentarlo.",
   },
 
   // #4916 — proxy de saída por número e padrão por empresa.

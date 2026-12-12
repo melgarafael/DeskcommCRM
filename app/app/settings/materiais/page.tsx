@@ -9,7 +9,7 @@
  * `service_role`: linha de material forjada pelo PostgREST apontaria para um
  * arquivo que ninguém conferiu. Aqui não há exceção — a tela lê pela RLS (o que
  * a política já entrega) e quem grava é `POST /api/v1/materiais`, com a régua de
- * tipo e tamanho do módulo.
+ * tipo e tamanho do módulo — ou `PATCH /api/v1/materiais/:id`, que altera.
  *
  * A URL do arquivo é assinada por service role porque o bucket é PRIVADO e o
  * navegador não tem como assinar nada — e só caminho que é DESTA organização é
@@ -45,6 +45,7 @@ interface LinhaDoMaterial {
   tamanho: number | string;
   quando_enviar: string | null;
   storage_path: string;
+  ativo: boolean;
 }
 
 export default async function MateriaisDaEmpresaPage() {
@@ -61,9 +62,10 @@ export default async function MateriaisDaEmpresaPage() {
   const [{ data: linhas, error: erroMateriais }, { data: agentes }] = await Promise.all([
     supabase
       .from("crm_materiais")
-      .select("id, nome, mime, tamanho, quando_enviar, storage_path")
+      .select("id, nome, mime, tamanho, quando_enviar, storage_path, ativo")
       .eq("organization_id", orgId)
-      .eq("ativo", true)
+      // Sem filtro de `ativo`: o desativado aparece na tela, na seção dele, com
+      // o botão de reativar (#6078). Quem deixa de vê-lo é o agente.
       .order("nome", { ascending: true }),
     supabase
       .from("ai_agents")
@@ -126,6 +128,7 @@ export default async function MateriaisDaEmpresaPage() {
     storage_path: m.storage_path,
     url: urls.get(m.storage_path) ?? null,
     agentes: porMaterial.get(m.id) ?? [],
+    ativo: m.ativo,
   }));
 
   return (

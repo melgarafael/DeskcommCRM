@@ -16533,6 +16533,16 @@ export type Database = {
         };
         Returns: boolean;
       };
+      fn_conversation_return_to_ai: {
+        Args: {
+          p_conversation_id: string;
+          p_expected_assignee: string;
+          p_organization_id: string;
+          p_retomada: Json;
+          p_sem_sinal_humano_desde: string;
+        };
+        Returns: boolean;
+      };
       fn_conversation_return_to_routing: {
         Args: {
           p_conversation_id: string;

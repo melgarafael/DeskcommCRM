@@ -39,14 +39,15 @@ import { SITUACOES_DO_ACOMPANHAMENTO, STATUS_CANCELAVEIS, statusCancelavel } fro
  */
 
 const CONTACT = "c0000000-0000-4000-8000-000000000001";
+const OTHER_CONTACT = "c0000000-0000-4000-8000-000000000002";
 
-const conversation = {
-  id: "cv-1",
+const conversation = (id: string, contactId: string) => ({
+  id,
   organization_id: "org-1",
-  contact_id: CONTACT,
+  contact_id: contactId,
   tags: [],
-  contacts: { id: CONTACT, display_name: "Fulana", name: null, phone_number: "5511999", tags: [] },
-} as unknown as React.ComponentProps<typeof CRMSidePanel>["conversation"];
+  contacts: { id: contactId, display_name: "Fulana", name: null, phone_number: "5511999", tags: [] },
+}) as unknown as React.ComponentProps<typeof CRMSidePanel>["conversation"];
 
 const RESPOSTA = { leads: [], orders: [], activities: [], demandas: [] };
 
@@ -114,11 +115,13 @@ vi.mock("@/hooks/auth/AuthProvider", () => ({
 
 function renderPainel() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const panel = (id: string, contactId: string) => (
     <QueryClientProvider client={client}>
-      <CRMSidePanel conversation={conversation} />
-    </QueryClientProvider>,
+      <CRMSidePanel conversation={conversation(id, contactId)} />
+    </QueryClientProvider>
   );
+  const { rerender } = render(panel("cv-1", CONTACT));
+  return (id: string, contactId: string) => rerender(panel(id, contactId));
 }
 
 /**
@@ -159,6 +162,48 @@ beforeEach(() => {
 });
 
 describe("painel do inbox — seção de follow-up", () => {
+  it("keeps the selection for the same contact and requires a fresh choice for another", async () => {
+    servirApi({ flows: [FLUXO] });
+    const switchTo = renderPainel();
+    await userEvent.selectOptions(await screen.findByTestId("escolher-fluxo-followup"), FLUXO.id);
+
+    switchTo("cv-1", CONTACT);
+    expect(screen.getByTestId("escolher-fluxo-followup")).toHaveValue(FLUXO.id);
+
+    switchTo("cv-2", OTHER_CONTACT);
+    const picker = await screen.findByTestId("escolher-fluxo-followup");
+    expect(picker).toHaveValue("");
+    expect(screen.getByTestId("iniciar-followup")).toBeDisabled();
+    await userEvent.selectOptions(picker, FLUXO.id);
+    await userEvent.click(screen.getByTestId("iniciar-followup"));
+    expect(post).toHaveBeenCalledWith("/api/v1/ai/followups/enrollments", {
+      pointer_id: FLUXO.id,
+      contact_id: OTHER_CONTACT,
+      conversation_id: "cv-2",
+    });
+  });
+
+  it("removes the previous Stop action while the next contact's enrollment loads", async () => {
+    const next = Promise.withResolvers<{ data: (typeof ENROLLMENT)[] }>();
+    get.mockImplementation((url: string) => {
+      if (url === `/api/v1/ai/followups/enrollments?contact_id=${OTHER_CONTACT}`) return next.promise;
+      if (url.includes("/followups/enrollments")) return Promise.resolve({ data: [ENROLLMENT] });
+      if (url.includes("/followup-flows")) return Promise.resolve({ data: [FLUXO] });
+      return Promise.resolve({ data: RESPOSTA });
+    });
+    const switchTo = renderPainel();
+    await screen.findByTestId("parar-followup");
+
+    switchTo("cv-2", OTHER_CONTACT);
+    expect(screen.queryByTestId("parar-followup")).toBeNull();
+    expect(screen.queryByTestId("cartao-followup")).toBeNull();
+
+    next.resolve({ data: [{ ...ENROLLMENT, id: "next-enrollment", contact_id: OTHER_CONTACT }] });
+    await userEvent.click(await screen.findByTestId("parar-followup"));
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledWith("/api/v1/ai/followups/enrollments/next-enrollment/cancel", {});
+  });
+
   it("com fluxo ativo, oferece iniciar: manda pointer_id e contact_id", async () => {
     servirApi({ flows: [FLUXO] });
     renderPainel();

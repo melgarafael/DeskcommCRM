@@ -81,6 +81,7 @@ type Agendamento = {
   event_type_id: string | null;
   owner_user_id: string | null;
   status: string;
+  service_block: boolean;
   calendar_event_types: { name: string; default_price_cents: number | null } | null;
 };
 
@@ -91,6 +92,7 @@ const agendamento = (over: Partial<Agendamento> & { id: string }): Agendamento =
   event_type_id: SERVICO,
   owner_user_id: USER,
   status: "completed",
+  service_block: false,
   calendar_event_types: { name: "Corte", default_price_cents: 5000 },
   ...over,
 });
@@ -154,7 +156,11 @@ function montarMundo(opts: {
       return cadeia;
     };
 
-    cadeia.select = () => cadeia;
+    let selectsBlock = false;
+    cadeia.select = (columns: string) => {
+      selectsBlock = columns.includes("service_block");
+      return cadeia;
+    };
     cadeia.order = () => cadeia;
     cadeia.limit = () => cadeia;
     cadeia.neq = () => cadeia;
@@ -185,7 +191,7 @@ function montarMundo(opts: {
     cadeia.then = (ok: (v: unknown) => unknown, ko: (e: unknown) => unknown) => {
       const linhas: Array<Record<string, unknown>> =
         tabela === "calendar_appointments"
-          ? (mundo.agendamentos as unknown as Array<Record<string, unknown>>)
+          ? mundo.agendamentos.map((row) => ({ ...row, service_block: selectsBlock ? row.service_block : undefined }))
           : tabela === "contacts"
             ? (mundo.contatos as unknown as Array<Record<string, unknown>>)
             : [];
@@ -349,6 +355,24 @@ describe("POST /api/v1/financeiro/comandas/faturar-lote — #4845", () => {
     expect(vendas.map((v) => v.appointment_id).sort()).toEqual([APPOINTMENT, APPOINTMENT_2].sort());
 
     expect(rpcs.filter((fn) => fn === "fn_finalizar_comanda")).toHaveLength(2);
+  });
+
+  it("skips a published service block without billing it or rejecting the real appointment", async () => {
+    montarMundo({
+      agendamentos: [
+        agendamento({ id: APPOINTMENT, status: "confirmed", service_block: true, contact_id: null, owner_user_id: null }),
+        agendamento({ id: APPOINTMENT_2, status: "confirmed", contact_id: null }),
+      ],
+    });
+    const { POST } = await import("@/app/api/v1/financeiro/comandas/faturar-lote/route");
+
+    const res = await POST(pedido(lote(APPOINTMENT, APPOINTMENT_2)));
+
+    expect(res.status).toBe(200);
+    expect((await corpo(res)).data).toMatchObject({ faturados: 1, numeros: [7] });
+    expect(insercoes["sales"]).toEqual([expect.objectContaining({ appointment_id: APPOINTMENT_2 })]);
+    expect(insercoes["sale_items"]).toHaveLength(1);
+    expect(rpcs).toEqual(["fn_proximo_numero_de_comanda", "fn_finalizar_comanda"]);
   });
 
   it("atendimento CANCELADO da própria empresa não derruba o lote (não é 'de fora')", async () => {
