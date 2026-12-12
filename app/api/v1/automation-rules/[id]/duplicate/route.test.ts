@@ -164,7 +164,7 @@ describe("POST /api/v1/automation-rules/[id]/duplicate — a cópia (#6019)", ()
 
   it("support-write recusado → devolve a recusa ANTES de qualquer leitura/escrita", async () => {
     const recusa = new Response(JSON.stringify({ error: { code: "forbidden" } }), { status: 403 });
-    vi.mocked(requireSupportWrite).mockResolvedValue(recusa);
+    vi.mocked(requireSupportWrite).mockResolvedValue(recusa as never);
     const db = dbCom();
     const { POST } = await import("./route");
 
@@ -273,17 +273,32 @@ describe("POST /api/v1/automation-rules/[id]/duplicate — o segredo do call_web
   });
 });
 
-describe("nomeDaCopia — o nome cabe no schema", () => {
-  it("sufixa com ' (cópia)'", async () => {
-    const { nomeDaCopia } = await import("@/lib/automation/nome-da-copia");
-    expect(nomeDaCopia("Boas-vindas")).toBe("Boas-vindas (cópia)");
+describe("POST /api/v1/automation-rules/[id]/duplicate — o nome da cópia", () => {
+  it("duplicar de novo não repete o nome: a segunda cópia é « (cópia 2)»", async () => {
+    authOk();
+    const db = makeDb({
+      automationRules: [
+        regra(),
+        regra({ id: "77777777-7777-4777-8777-777777777777", name: "Boas-vindas do site (cópia)" }),
+      ],
+    });
+    const { POST } = await import("./route");
+
+    const res = await POST(reqDuplicate(), ctx());
+
+    expect(res.status).toBe(201);
+    expect(inserida(db).name).toBe("Boas-vindas do site (cópia 2)");
   });
 
-  it("nome no limite de 120 não gera cópia que o editor recusaria salvar", async () => {
-    const { nomeDaCopia } = await import("@/lib/automation/nome-da-copia");
-    const nome = "x".repeat(120);
-    const copia = nomeDaCopia(nome);
-    expect(copia.length).toBeLessThanOrEqual(120);
-    expect(copia.endsWith(" (cópia)")).toBe(true);
+  it("nome no limite de 120 gera cópia que o editor ainda aceita salvar", async () => {
+    authOk();
+    const db = dbCom({ name: "x".repeat(120) });
+    const { POST } = await import("./route");
+
+    await POST(reqDuplicate(), ctx());
+
+    const nome = String(inserida(db).name);
+    expect(nome.length).toBeLessThanOrEqual(120);
+    expect(nome.endsWith(" (cópia)")).toBe(true);
   });
 });

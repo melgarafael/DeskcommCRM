@@ -80,7 +80,7 @@ function montar() {
   const cliente = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={cliente}>
-      <IdiomaProvider>
+      <IdiomaProvider locale="pt-BR">
         <RulesTab />
       </IdiomaProvider>
     </QueryClientProvider>,

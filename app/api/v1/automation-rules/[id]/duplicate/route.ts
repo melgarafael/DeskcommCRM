@@ -50,7 +50,7 @@ import {
   lerEtapasDasAcoes,
   mensagemDaEtapaDePerdaSemMotivo,
 } from "@/lib/automation/motivo-da-perda-na-acao";
-import { nomeDaCopia } from "@/lib/automation/nome-da-copia";
+import { nomeDaCopia } from "@/lib/followup/nome-da-copia";
 import { createClient } from "@/lib/supabase/server";
 import type { Json } from "@/lib/database.types";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -99,6 +99,15 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
   if (fetchErr) return fail("internal_error", fetchErr.message, 500, { requestId });
   if (!originalRow) return fail("not_found", t("Regra não encontrada."), 404, { requestId });
   const original = originalRow as unknown as RegraOriginal;
+
+  // Os nomes da organização: duplicar "X" duas vezes dá "X (cópia)" e
+  // "X (cópia 2)", e duplicar a cópia continua a linhagem em vez de empilhar
+  // "(cópia) (cópia)" — a mesma régua do fluxo de follow-up e do agente.
+  const { data: nomes, error: nomesErr } = await supabase
+    .from("automation_rules")
+    .select("name")
+    .eq("organization_id", activeOrg.orgId);
+  if (nomesErr) return fail("internal_error", nomesErr.message, 500, { requestId });
 
   // ── As MESMAS perguntas do POST de criação (#4297) ────────────────────────
   const etapasDaRegra = await lerEtapasDasAcoes(supabase, activeOrg.orgId, original.actions);
@@ -151,7 +160,13 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
     .insert({
       organization_id: activeOrg.orgId,
       created_by_user_id: user.id,
-      name: nomeDaCopia(original.name),
+      name: nomeDaCopia(
+        original.name,
+        (nomes ?? []).map((r) => String(r.name)),
+        // O `max(120)` de `createAutomationRuleSchema.name`: cópia mais longa
+        // seria recusada na primeira gravação do editor.
+        { teto: 120, raizVazia: "Automação" },
+      ),
       trigger_event: original.trigger_event,
       conditions: original.conditions,
       // VERBATIM: `secret_enc` do call_webhook segue cifrado — nada é decifrado
