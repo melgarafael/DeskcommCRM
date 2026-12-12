@@ -30,6 +30,8 @@ import { lerOuCriarHostIdSiwc } from "@/lib/ai/credenciais/host-siwc";
 import { emitirEstado } from "@/lib/agenda/google/estado";
 import { env } from "@/lib/env";
 import { PROVEDOR_POR_ASSINATURA, PROVEDORES } from "@/lib/ai/pontos/provedores";
+import Link from "next/link";
+import { lerConfigDoGeminiCodeAssist } from "@/lib/ai/pontos/gemini-code-assist";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { tagDeIdioma } from "@/lib/i18n/datas";
@@ -72,6 +74,8 @@ export default async function CredentialsPage() {
   // de tokens da conta da empresa, e vai para o painel próprio. Fora da lista
   // de chaves, ela também não mentiria como "credencial" no agrupamento por
   // provedor (que só conhece quem cadastra chave).
+  /** O app OAuth do Google é de cada instalação: sem ele o cartão nem aparece. */
+  const configuracaoDoGemini = lerConfigDoGeminiCodeAssist(process.env, null);
   const linhaDeLogin = moduloLoginCodex
     ? (todas.find((c) => c.provider === PROVEDOR_POR_ASSINATURA) ?? null)
     : null;
@@ -257,6 +261,34 @@ export default async function CredentialsPage() {
           propósito: é a primeira coisa a responder "então eu não tenho o que
           já pago?" — antes de a pessoa procurar um botão que não existe. */}
       <QuadroDeAssinaturaDoConsumidor idioma={idioma} />
+      {/*
+        A CONTA GOOGLE (#6056). O cartão aparece só quando a instalação declarou
+        o app OAuth (`GOOGLE_CODE_ASSIST_CLIENT_ID`): sem ele o botão terminaria
+        em `redirect_uri_mismatch`, que é erro do Google com cara de erro nosso.
+        A frase separa as duas coisas que o operador confunde — a assinatura do
+        aplicativo Gemini e a cota de API do AI Studio.
+      */}
+      {configuracaoDoGemini !== null && (
+        <Card data-testid="conectar-gemini">
+          <CardHeader>
+            <CardTitle>{traduzir("Conectar a conta Google (Gemini)", idioma)}</CardTitle>
+            <CardDescription>
+              {traduzir(
+                "Usa a conta que já tem o Gemini no Code Assist. A cota de API continua sendo a chave do AI Studio: a assinatura do aplicativo serve para conversar no site do Gemini, não para o agente do CRM.",
+                idioma,
+              )}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Link
+              className="text-sm underline underline-offset-4"
+              href="/api/v1/ai/credentials/gemini/iniciar"
+            >
+              {traduzir("Conectar conta Google", idioma)}
+            </Link>
+          </CardContent>
+        </Card>
+      )}
       {/* O AVISO DE QUEM NÃO VÊ O PAINEL (#4438). O #1672 decidiu que,
           desligado, o login por assinatura não aparece — e a tela ficava muda:
           quem procurava a assinatura do ChatGPT concluía que o produto não tem

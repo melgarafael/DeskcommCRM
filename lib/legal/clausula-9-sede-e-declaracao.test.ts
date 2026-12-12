@@ -52,6 +52,8 @@ const MEDIDO: readonly LinhaMedida[] = [
   { id: "anthropic", pais: "US", sede: "US", paisDeclarado: null, fonte: null },
   { id: "openai", pais: "US", sede: "US", paisDeclarado: null, fonte: null },
   { id: "openai-assinatura", pais: "US", sede: "US", paisDeclarado: null, fonte: null },
+  // A conta Google do Gemini (#6056): mesma sede de quem responde, país US.
+  { id: "google-assinatura", pais: "US", sede: "US", paisDeclarado: null, fonte: null },
   { id: "google", pais: "US", sede: "US", paisDeclarado: null, fonte: null },
   { id: "openrouter", pais: "US", sede: "US", paisDeclarado: null, fonte: null },
   {
@@ -190,9 +192,11 @@ describe("cláusula 9 — quem declarou aparece com fonte e data", () => {
 
     expect(texto.match(/declaração do provedor/g)).toHaveLength(1);
     expect(texto).toContain("DeepSeek (China — declaração do provedor, consultada em 12/11/2026)");
-    // As seis sedes aparecem como sede, e a frase do defeito não volta em
-    // nenhuma forma.
-    expect(texto.match(/sede nos Estados Unidos/g)).toHaveLength(6);
+    // As sete sedes aparecem como sede, e a frase do defeito não volta em
+    // nenhuma forma. A sétima é a conta Google do Gemini (`google-assinatura`,
+    // #6056): o Code Assist não publica a região de processamento da conta de
+    // assinatura, então o que se registra é a sede de quem responde.
+    expect(texto.match(/sede nos Estados Unidos/g)).toHaveLength(7);
     expect(texto).not.toContain("conforme a declaração de cada provedor");
   });
 

@@ -109,7 +109,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_list_ai_agents": { tokens: 115, motivo: EDITAR_ASSISTENTES },
   "crm_get_ai_agent_version": { tokens: 294, motivo: EDITAR_ASSISTENTES },
   "crm_get_ai_agent_turn": { tokens: 265, motivo: EDITAR_ASSISTENTES },
-  "crm_save_ai_agent_draft": { tokens: 1042, motivo: "editar assistentes: +478 com `configuracoes` (modelo, voz, ferramentas, passar para pessoa, dividir, imagens), +4 com o provedor aimlapi no enum, +23 com `agente_decide` no enum de `voz_quando` e a frase que diz ao modelo o que ele faz (#4228); nunca montada no turno do agente" },
+  "crm_save_ai_agent_draft": { tokens: 1047, motivo: "editar assistentes: +478 com `configuracoes` (modelo, voz, ferramentas, passar para pessoa, dividir, imagens), +4 com o provedor aimlapi no enum, +23 com `agente_decide` no enum de `voz_quando` e a frase que diz ao modelo o que ele faz (#4228), +5 com o provedor `google-assinatura` no mesmo enum (#6056); nunca montada no turno do agente" },
   "crm_test_ai_agent_version": { tokens: 406, motivo: EDITAR_ASSISTENTES },
   "crm_publish_ai_agent_version": { tokens: 264, motivo: EDITAR_ASSISTENTES },
   "crm_rollback_ai_agent": { tokens: 235, motivo: EDITAR_ASSISTENTES },
@@ -353,7 +353,10 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // impresso na falha foi 50474), não somado à mão: 50474 = 49845 + 272 + 357.
 // +508 de `crm_link_contact_to_lead` (#1506 F3). MEDIDO pelo próprio teste nesta
 // árvore, não somado à mão: 50982 = 50474 + 508.
-const TETO_TOTAL = 50982;
+// +5 do provedor `google-assinatura` no enum de provedor do `crm_save_ai_agent_draft`
+// (#6056). MEDIDO pelo próprio teste nesta árvore (o total impresso na falha foi 50987),
+// não somado à mão: 50987 = 50982 + 5.
+const TETO_TOTAL = 50987;
 
 const VARIANTE = "schedule_followup (com negócio)";
 

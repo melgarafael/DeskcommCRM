@@ -40,7 +40,9 @@ import {
 } from "@/lib/agent-engine/edge/llm/providers";
 import { CredentialUnavailableError, loadCredential } from "@/lib/ai/credentials";
 import { lerLoginCodexRenovandoSeProxima } from "@/lib/ai/credenciais/login-codex";
-import { PROVEDOR_POR_ASSINATURA } from "@/lib/ai/pontos/provedores";
+import { lerLoginGeminiRenovandoSeProxima } from "@/lib/ai/credenciais/login-gemini";
+import { PROVEDOR_GEMINI_ASSINATURA, PROVEDOR_POR_ASSINATURA } from "@/lib/ai/pontos/provedores";
+import { criarFetchDoCodeAssist } from "@/lib/ai/runtime/code-assist-transport";
 import { PROVEDOR_DE_RESERVA_DA_ASSINATURA } from "@/lib/ai/pontos/reserva-da-assinatura";
 import { fetchParaDestinoDaOrganizacao } from "@/lib/automation/destinos-internos-autorizados";
 import { decidirElegibilidadeDaConversaViaSupabase } from "@/lib/ai/elegibilidade/consulta-supabase";
@@ -212,6 +214,13 @@ export function buildModel(
       return createOpenAI({ apiKey, baseURL: OPENAI_CODEX_ENDPOINT })(modelId);
     case "google":
       return createGoogleGenerativeAI({ apiKey })(modelId);
+    case PROVEDOR_GEMINI_ASSINATURA:
+      // A conta Google: `apiKey` é o par de tokenos resolvido por
+      // `login-gemini.ts`; o transporte descobre o projeto na primeira chamada.
+      return createGoogleGenerativeAI({
+        apiKey,
+        fetch: criarFetchDoCodeAssist({ token: apiKey }),
+      })(modelId);
     // O ensaio precisa alcançar o mesmo provedor que o turno real alcança.
     // Sem este caso, o dono que instalou pela opção [1] do instalador publica
     // o agente, clica em "Teste" para conferir antes de confiar, e recebe
@@ -459,6 +468,25 @@ export async function runAgent(input: RunAgentInput): Promise<RunAgentResult> {
         credentialApiKey = reserva.apiKey;
         providerDoTurno = PROVEDOR_DE_RESERVA_DA_ASSINATURA;
       }
+    } else if (version.provider === PROVEDOR_GEMINI_ASSINATURA) {
+      // A CONTA GOOGLE: mesma lei do ChatGPT — a linha guarda par de tokenos e
+      // `loadCredential` a recusa. Sem login utilizável não há reserva a usar
+      // (a chave do Google é outro provedor, `google`), então o erro diz o que
+      // fazer em vez de trocar de fabricante por conta própria.
+      const tokens = await lerLoginGeminiRenovandoSeProxima({
+        admin: createAdminClient(),
+        orgId: run.organization_id,
+        userId: null,
+      });
+      if (!tokens) {
+        return await failRun(
+          run,
+          "credential_invalid",
+          `sem conta Google conectada para ${version.provider}: conecte em IA › Credenciais (a assinatura AI Pro do aplicativo não rende cota de API)`,
+          startedAt,
+        );
+      }
+      credentialApiKey = tokens.access_token;
     } else if (version.credential_id) {
       try {
         const credential = await loadCredential(version.credential_id, run.organization_id);

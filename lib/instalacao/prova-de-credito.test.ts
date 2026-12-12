@@ -16,21 +16,20 @@ import {
   montarRequisicaoDeProva,
   provarSaldo,
 } from "@/lib/instalacao/prova-de-credito";
-import { IDS_DE_PROVEDOR, PROVEDOR_POR_ASSINATURA } from "@/lib/ai/pontos/provedores";
+import { ehProvedorDeAssinatura, IDS_DE_PROVEDOR } from "@/lib/ai/pontos/provedores";
 
 describe("montarRequisicaoDeProva", () => {
   it("sabe cobrar TODOS os provedores que a lista oferece", () => {
     // Se a lista ganhar um provedor e este módulo não souber testá-lo, o
     // diagnóstico ficaria mudo justamente para quem escolheu o mais novo.
-    // A assinatura do ChatGPT (#1639) também não tem CHAVE a provar: quem
-    // conecta já trocou o código por tokens naquele instante, e a prova de
-    // saldo só existe para credencial que NASCEU de uma chave. `custom` nasce
-    // com o endereço na credencial: sem ele a prova não tem
-    // para onde ir, e recusar é o comportamento certo — mas a lista dos
-    // OUTROS segue medida sem endereço nenhum.
+    // A assinatura do ChatGPT (#1639) e a da conta Google (#6056) também não
+    // têm CHAVE a provar: quem conecta já trocou o código por tokens naquele
+    // instante, e a prova de saldo só existe para credencial que NASCEU de uma
+    // chave. `ehProvedorDeAssinatura` é a lista declarada — provedor de
+    // assinatura novo entra lá e sai daqui sem esta linha mudar.
     const semProva = IDS_DE_PROVEDOR.filter(
       (id) =>
-        id !== PROVEDOR_POR_ASSINATURA &&
+        !ehProvedorDeAssinatura(id) &&
         montarRequisicaoDeProva(
           id,
           "k",
@@ -44,9 +43,10 @@ describe("montarRequisicaoDeProva", () => {
   it("é uma GERAÇÃO, não uma listagem — é o que o provedor cobra", () => {
     // O ponto do arquivo inteiro: listar modelos passa com saldo zero.
     for (const id of IDS_DE_PROVEDOR) {
-      // A assinatura não nasceu de chave: não há nada para cobrar no ato de
-      // conectá-la — o código trocado por tokens já foi a prova dela.
-      if (id === PROVEDOR_POR_ASSINATURA) continue;
+      // Nenhuma assinatura nasceu de chave — ChatGPT (#1639) e conta Google
+      // (#6056): não há nada para cobrar no ato de conectar. O código trocado
+      // por tokens já foi a prova dela.
+      if (ehProvedorDeAssinatura(id)) continue;
       const req = montarRequisicaoDeProva(
         id,
         "k",

@@ -167,6 +167,38 @@ export interface ProvedorSuportado {
  */
 export const PROVEDOR_POR_ASSINATURA = "openai-assinatura";
 
+/**
+ * O SEGUNDO LOGIN (#6056): a conta Google, pelo Cloud Code Assist.
+ *
+ * Mesmo desenho do `openai-assinatura` — a linha guarda um PAR DE TOKENOS, não
+ * uma chave — com uma diferença de peso: o Code Assist exige o `project` da
+ * conta além do token, então quem lê a linha é `login-gemini.ts`, que resolve os
+ * dois. É a razão de este provedor existir em vez de reaproveitar `google`: a
+ * fábrica de modelo recebe um `apiKey` só, e o projeto não cabe ali sem virar
+ * string opaca atravessando log e erro.
+ *
+ * Fica DESLIGADO de fábrica por construção: sem `GOOGLE_CODE_ASSIST_CLIENT_ID`
+ * na instalação não há app OAuth, e o painel nem oferece o botão.
+ */
+export const PROVEDOR_GEMINI_ASSINATURA = "google-assinatura";
+
+/** Todo provedor cujo segredo é um par de tokenos. Um lugar só para a lista. */
+export const IDS_DE_ASSINATURA = [PROVEDOR_POR_ASSINATURA, PROVEDOR_GEMINI_ASSINATURA] as const;
+
+export type ProvedorDeAssinatura = (typeof IDS_DE_ASSINATURA)[number];
+
+/**
+ * A pergunta que a gravação, a rotação e o leitor genérico fazem.
+ *
+ * Existe porque o erro que importa aqui não é de tipo, é de ROTA: tratar uma
+ * linha de assinatura como chave manda o JSON dos tokenos para o provedor no
+ * lugar de uma credencial, e o provedor responde 401 — que a tela mostra como
+ * "chave inválida", culpando a pessoa por um defeito nosso.
+ */
+export function ehProvedorDeAssinatura(id: string): id is ProvedorDeAssinatura {
+  return (IDS_DE_ASSINATURA as readonly string[]).includes(id);
+}
+
 export const PROVEDORES = [
   {
     id: "anthropic",
@@ -250,6 +282,32 @@ export const PROVEDORES = [
     ondePegarAChave: "https://chatgpt.com/",
     // Placeholder do campo de chave, que para este provedor não tem o que
     // colar: o texto já diz a recusa antes de a pessoa tentar.
+    prefixoDaChave: "conectado pelo login — não se cola chave",
+  },
+  {
+    id: PROVEDOR_GEMINI_ASSINATURA,
+    rotulo: "Google pela assinatura (Gemini)",
+    // A conta é do Google: mesma sede do `google`. O Code Assist não publica a
+    // região de processamento da conta de assinatura, e o que se registra é a
+    // sede de quem responde.
+    pais: "US",
+    sede: "US",
+    paisDeclarado: null,
+    fonteDoPais: null,
+    motivoDaRegiaoNaoDeclarada:
+      "não publica a região de processamento da conta de assinatura (Code Assist)",
+    // O endpoint é o do Cloud Code Assist, da própria Google: não há base URL
+    // alternativa a apontar.
+    ondeExecutaComEndpointProprio: null,
+    quandoUsar:
+      "Conecta a conta Google que já tem o Gemini no Code Assist. NÃO é o Google AI Pro do aplicativo: aquela assinatura é da conversa no site do Gemini, e a cota de API continua sendo a chave do AI Studio. Para operação em volume, prefira a chave de API.",
+    // Sem endpoint próprio e sem catálogo sincronizável: o modelo vem do que a
+    // conta enxerga, e quem lista é o próprio Code Assist.
+    aceitaEndpointProprio: false,
+    catalogoSincronizavel: false,
+    // O link é o serviço cuja CONTA este provedor usa; o login em si acontece
+    // no painel de Credenciais desta instalação (OAuth com o app do operador).
+    ondePegarAChave: "https://codeassist.google.com/",
     prefixoDaChave: "conectado pelo login — não se cola chave",
   },
   {

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import { requirePlatformAdmin } from "@/lib/auth/requirePlatformAdmin";
+import type * as ModuloDoAdminPlataforma from "@/lib/auth/requirePlatformAdmin";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
@@ -14,7 +15,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
  */
 
 vi.mock("@/lib/auth/requirePlatformAdmin", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/auth/requirePlatformAdmin")>()),
+  ...(await importOriginal<typeof ModuloDoAdminPlataforma>()),
   requirePlatformAdmin: vi.fn(),
 }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));

@@ -18,7 +18,8 @@
 import type pg from 'pg';
 
 import { lerLoginCodexRenovandoSeProxima } from '@/lib/ai/credenciais/login-codex';
-import { PROVEDOR_POR_ASSINATURA } from '@/lib/ai/pontos/provedores';
+import { lerLoginGeminiRenovandoSeProxima, type TokensDoGemini } from '@/lib/ai/credenciais/login-gemini';
+import { PROVEDOR_GEMINI_ASSINATURA, PROVEDOR_POR_ASSINATURA } from '@/lib/ai/pontos/provedores';
 import { PROVEDOR_DE_RESERVA_DA_ASSINATURA } from '@/lib/ai/pontos/reserva-da-assinatura';
 import { marcasDeVisaoDe } from '@/lib/ai/pontos/visao-da-organizacao';
 import type { TokensDoCodex } from '@/lib/ai/pontos/pkce-da-assinatura';
@@ -416,6 +417,42 @@ export async function resolveOrgLlmConfig(
       // porta, repetida aqui por não haver porta única.
       credentialId: null,
     });
+  }
+
+  // ═══ A CONTA GOOGLE (#6056): leitor próprio, outro fabricante ═══
+  //
+  // A linha de `google-assinatura` guarda um PAR DE TOKENOS, não chave — por
+  // isso `loadCredential` a recusa e quem lê é `login-gemini.ts`, que renova na
+  // janela e devolve o access token. Sem login utilizável a escada termina no
+  // erro de sempre (`LlmNotConfiguredError`): NÃO se cai na reserva do ChatGPT,
+  // porque trocar de fabricante em silêncio é pior do que dizer que falta
+  // conectar a conta.
+  if (provider === PROVEDOR_GEMINI_ASSINATURA) {
+    let tokens: TokensDoGemini | null = null;
+    try {
+      tokens = await lerLoginGeminiRenovandoSeProxima({
+        admin: createAdminClient(),
+        orgId: organizationId,
+        userId: null,
+      });
+    } catch {
+      // "Resolvedor nunca lança": banco fora = conta indisponível = não
+      // configurado, que é o erro que a escada já sabe devolver.
+      tokens = null;
+    }
+    if (tokens === null) throw new LlmNotConfiguredError(true);
+    return {
+      provider,
+      apiKey: tokens.access_token,
+      baseUrl: null,
+      origemDaChave: 'credencial_da_organizacao',
+      defaultModel: settings.default_model ?? null,
+      visionModels: marcasDeVisaoDe(linha?.llm),
+      params: settings.params,
+      enabledModels: settings.enabled_models,
+      orcamento,
+      orcamentoIndisponivelPorque,
+    };
   }
 
   // Credencial: a ESCOLHIDA na versão publicada quando houver (ainda exigindo

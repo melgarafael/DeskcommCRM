@@ -922,6 +922,18 @@ export const DICIONARIO: Traducoes = {
       es: "Anthropic no permite que otro producto use el inicio de sesión de un plan de Claude: para usar Claude aquí, pega una clave de API de Console.",
     },
   "Documentação do fabricante": { es: "Documentación del fabricante" },
+  "Conectar a conta Google (Gemini)": { es: "Conectar la cuenta de Google (Gemini)" },
+  "Usa a conta que já tem o Gemini no Code Assist. A cota de API continua sendo a chave do AI Studio: a assinatura do aplicativo serve para conversar no site do Gemini, não para o agente do CRM.":
+    {
+      es: "Usa la cuenta que ya tiene Gemini en Code Assist. La cuota de API sigue siendo la clave de AI Studio: la suscripción de la aplicación sirve para conversar en el sitio de Gemini, no para el agente del CRM.",
+    },
+  // `quandoUsar` do provedor `google-assinatura` (#6056) — chega à tela por
+  // `t(provedor.quandoUsar)`, e não pelo literal acima.
+  "Conecta a conta Google que já tem o Gemini no Code Assist. NÃO é o Google AI Pro do aplicativo: aquela assinatura é da conversa no site do Gemini, e a cota de API continua sendo a chave do AI Studio. Para operação em volume, prefira a chave de API.":
+    {
+      es: "Conecta la cuenta de Google que ya tiene Gemini en Code Assist. NO es Google AI Pro de la aplicación: esa suscripción es para conversar en el sitio de Gemini, y la cuota de API sigue siendo la clave de AI Studio. Para operación en volumen, prefiere la clave de API.",
+    },
+  "Conectar conta Google": { es: "Conectar cuenta de Google" },
   "Ligada, a assinatura do ChatGPT deixa o agente responder com a conta do ChatGPT da sua empresa, no lugar de uma chave de API da organização. Cada empresa conecta a própria conta nesta tela, assim que o recurso estiver ligado.": {
     es: "Activada, la suscripción de ChatGPT permite que el agente responda con la cuenta de ChatGPT de tu empresa, en lugar de una clave de API de la organización. Cada empresa conecta su propia cuenta en esta pantalla, en cuanto el recurso esté activado.",
   },
@@ -959,7 +971,7 @@ export const DICIONARIO: Traducoes = {
   "reúne em um só lugar as conversas com os clientes, o funil de vendas, a agenda de atendimentos e agentes de inteligência artificial que respondem, qualificam o interesse e passam a conversa para uma pessoa quando é preciso.": { es: "reúne en un solo lugar las conversaciones con los clientes, el embudo de ventas, la agenda de atención y agentes de inteligencia artificial que responden, califican el interés y pasan la conversación a una persona cuando hace falta." },
   "Quando a empresa conecta o Google Agenda, o": { es: "Cuando la empresa conecta Google Calendar, el" },
   "mostra a ocupação da agenda e cria, altera e cancela os agendamentos pedidos pela própria pessoa. Quando conecta o Google Ads, devolve ao anúncio as vendas que ele trouxe. O uso dos dados do Google está descrito na": { es: "muestra la ocupación de la agenda y crea, modifica y cancela las citas pedidas por la propia persona. Cuando conecta Google Ads, devuelve al anuncio las ventas que trajo. El uso de los datos de Google está descrito en la" },
-  "9. Dados do Google (Agenda, Meet e Google Ads)": { es: "9. Datos de Google (Agenda, Meet y Google Ads)" },
+  "9. Dados do Google (Agenda, Meet, Google Ads e Gemini)": { es: "9. Datos de Google (Agenda, Meet, Google Ads y Gemini)" },
   "Quando uma pessoa autorizada da organização conecta uma conta Google a este sistema, os dados recebidos do Google são usados somente para a função que ela pediu:": { es: "Cuando una persona autorizada de la organización conecta una cuenta de Google a este sistema, los datos recibidos de Google se usan únicamente para la función que pidió:" },
   "Google Agenda:": { es: "Google Calendar:" },
   "Google Meet:": { es: "Google Meet:" },
@@ -968,6 +980,10 @@ export const DICIONARIO: Traducoes = {
   },
   "mostrar a ocupação da agenda, criar, alterar e cancelar os agendamentos feitos pelo próprio usuário e evitar choque de horários. O sistema guarda no servidor do operador o título e o horário dos eventos para calcular a ocupação, e o cálculo de horários livres usa apenas o início, o fim e a situação deles. O sistema não lê e-mails.": { es: "mostrar la ocupación de la agenda, crear, modificar y cancelar las citas hechas por el propio usuario y evitar choques de horario. El sistema guarda en el servidor del operador el título y el horario de los eventos para calcular la ocupación, y el cálculo de horarios libres usa solo el inicio, el fin y el estado de ellos. El sistema no lee correos electrónicos." },
   "Google Ads:": { es: "Google Ads:" },
+  "Gemini (conta Google):": { es: "Gemini (cuenta de Google):" },
+  "usar a cota do Gemini que a assinatura da própria conta Google já paga: o texto entregue ao agente é enviado ao Google para gerar a resposta, e a conta é consultada só para descobrir a qual projeto do Code Assist ela pertence. O sistema não abre arquivos, não altera nada e não guarda o histórico do site do Gemini. Esse acesso pede também o escopo cloud-platform, que é o que o serviço de assinatura exige — ele não abre ao sistema nenhum recurso do Google Cloud.": {
+    es: "usar la cuota de Gemini que la suscripción de la propia cuenta de Google ya paga: el texto entregado al agente se envía a Google para generar la respuesta, y la cuenta se consulta solo para descubrir a qué proyecto de Code Assist pertenece. El sistema no abre archivos, no modifica nada y no guarda el historial del sitio de Gemini. Ese acceso pide también el alcance cloud-platform, que es el que exige el servicio de suscripción: no abre al sistema ningún recurso de Google Cloud.",
+  },
   "enviar ao Google Ads as vendas que um anúncio trouxe, para que ele aprenda com elas, criar e listar ações de conversão e ler as métricas das campanhas da própria conta de anúncios.": { es: "enviar a Google Ads las ventas que trajo un anuncio, para que aprenda de ellas, crear y listar acciones de conversión y leer las métricas de las campañas de la propia cuenta de anuncios." },
   "Os dados do Google ficam no servidor do operador, não são vendidos, não são usados para publicidade e não são usados para treinar modelos de inteligência artificial. O uso e a transferência das informações recebidas das APIs do Google seguem a Política de Dados de Usuário dos Serviços de API do Google, incluindo os requisitos de Uso Limitado.": { es: "Los datos de Google permanecen en el servidor del operador, no se venden, no se usan para publicidad y no se usan para entrenar modelos de inteligencia artificial. El uso y la transferencia de la información recibida de las API de Google cumplen la Política de Datos de Usuario de los Servicios de API de Google, incluidos los requisitos de Uso Limitado." },
   "A conexão com a Agenda pode ser desfeita a qualquer momento em Agenda → Desconectar, e a do Google Ads é retirada pelo operador, a pedido. Em qualquer caso, a pessoa também pode revogar o acesso diretamente em": { es: "La conexión con la Agenda puede deshacerse en cualquier momento en Agenda → Desconectar, y la de Google Ads la retira el operador, a pedido. En cualquier caso, la persona también puede revocar el acceso directamente en" },

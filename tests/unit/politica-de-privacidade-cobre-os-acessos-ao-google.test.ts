@@ -30,6 +30,9 @@ const ESCOPOS_DECLARADOS: Record<string, string> = {
   "meetings.space.created": "Google Meet:",
   adwords: "Google Ads:",
   datamanager: "Google Ads:",
+  // A conta Google do Gemini (Code Assist, #6056): o serviço de assinatura só
+  // aceita este escopo, e a frase da seção "Dados do Google" diz o que ele lê.
+  "cloud-platform": "Gemini (conta Google):",
 };
 
 function escoposPedidosPeloCodigo(): Map<string, string[]> {

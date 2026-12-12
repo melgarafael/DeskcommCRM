@@ -9,7 +9,7 @@
 import { byteaToBuffer, decryptKey } from "@/lib/crypto/aes_gcm";
 import { createAdminClient } from "@/lib/supabase/admin";
 
-import { PROVEDOR_POR_ASSINATURA, type ProvedorComChave } from "@/lib/ai/pontos/provedores";
+import { ehProvedorDeAssinatura, type ProvedorComChave } from "@/lib/ai/pontos/provedores";
 
 export interface LoadedCredential {
   apiKey: string;
@@ -89,7 +89,7 @@ export async function loadCredential(
   // exatamente o que o caminho por `credentialId` de `resolveOrgLlmConfig`
   // fazia. Nenhum leitor GENÉRICO usa esta linha: quem lê tokens é
   // `lib/ai/credenciais/login-codex.ts`, que ainda consulta o módulo.
-  if (data.provider === PROVEDOR_POR_ASSINATURA) {
+  if (ehProvedorDeAssinatura(data.provider)) {
     throw new CredentialUnavailableError(
       "not_found",
       "credencial de login por assinatura: fora do caminho genérico de chave",

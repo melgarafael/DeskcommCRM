@@ -9,7 +9,8 @@ import { createOpenAI } from '@ai-sdk/openai';
 import type { LanguageModel } from 'ai';
 import { MockLanguageModelV3 } from 'ai/test';
 
-import { PROVEDOR_POR_ASSINATURA } from '@/lib/ai/pontos/provedores';
+import { PROVEDOR_GEMINI_ASSINATURA, PROVEDOR_POR_ASSINATURA } from '@/lib/ai/pontos/provedores';
+import { criarFetchDoCodeAssist } from '@/lib/ai/runtime/code-assist-transport';
 import { fetchParaDestinoDaOrganizacao } from '@/lib/automation/destinos-internos-autorizados';
 
 import { allowlistedFetch, buildAllowlist } from '../egress';
@@ -43,6 +44,7 @@ export type ProviderRegistry = Record<
 const ANTHROPIC_ENDPOINT = 'https://api.anthropic.com';
 const OPENAI_ENDPOINT = 'https://api.openai.com';
 const GOOGLE_ENDPOINT = 'https://generativelanguage.googleapis.com';
+const CODE_ASSIST_ENDPOINT = 'https://cloudcode-pa.googleapis.com';
 /**
  * A OpenRouter fala a API da OpenAI, então o provider `@ai-sdk/openai` conversa
  * com ela sem dependência nova — e os ids dela já vêm no formato
@@ -417,6 +419,21 @@ export function createDefaultRegistry(opts?: {
       })(modelId),
     google: (apiKey, modelId) =>
       createGoogleGenerativeAI({ apiKey, fetch: contain(GOOGLE_ENDPOINT) })(modelId),
+    /**
+     * A CONTA GOOGLE (#6056). `apiKey` aqui é o `access_token` OAuth da empresa,
+     * não uma chave: quem lê a linha é `login-gemini.ts`, e o projeto do Code
+     * Assist é descoberto na primeira chamada pelo próprio transporte. O egress
+     * continua contido — no endpoint do Code Assist, que é para onde o
+     * transporte reescreve a URL.
+     */
+    [PROVEDOR_GEMINI_ASSINATURA]: (apiKey, modelId) =>
+      createGoogleGenerativeAI({
+        apiKey,
+        fetch: criarFetchDoCodeAssist({
+          token: apiKey,
+          buscar: contain(CODE_ASSIST_ENDPOINT),
+        }),
+      })(modelId),
     /**
      * O `baseUrl` do painel é honrado aqui, e a allowlist do egress passa a ser
      * a DELE — não a da OpenRouter mais um furo. Apontar para um gateway

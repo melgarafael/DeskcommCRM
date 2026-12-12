@@ -1019,6 +1019,16 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     motivo:
       "endpoint da API Gemini (visão e tradução). Domínio do fornecedor, sem alternativa que não seja proxy nosso.",
   },
+  "cloudcode-pa.googleapis.com": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "endpoint do Cloud Code Assist — é para onde o transporte do provedor `google-assinatura` reescreve o pedido do SDK do Google (`lib/ai/runtime/code-assist-transport.ts`, `ENDPOINT_CODE_ASSIST` em `lib/ai/pontos/gemini-code-assist.ts`). É o mesmo backend que o Gemini CLI usa e não há domínio alternativo: a conta de assinatura só é atendida aqui, com o escopo `cloud-platform`.",
+  },
+  "codeassist.google.com": {
+    categoria: "CONSOLE",
+    motivo:
+      "página do Gemini no Code Assist onde a pessoa confere que a conta Google tem a assinatura antes de conectar (`ondePegarAChave` do provedor em `lib/ai/pontos/provedores.ts`). O produto não faz requisição para este host — a tela monta o link e quem abre é a pessoa, no mesmo caso do painel de chaves dos outros provedores.",
+  },
   "connect.facebook.net": {
     categoria: "FORNECEDOR",
     motivo:
@@ -1504,6 +1514,10 @@ describe("catraca de host de terceiro no código que embarca", () => {
       // A pessoa abre o produto ChatGPT para autenticar a conta; o CRM chama
       // apenas `api.openai.com` no fluxo SIWC.
       "chatgpt.com",
+      // Decisão escrita (#6056): página do Gemini no Code Assist, onde a pessoa
+      // confere a assinatura da conta Google; o CRM não fala com ele — só monta
+      // o link "Onde pegar a chave" da tela de Credenciais.
+      "codeassist.google.com",
       "console.anthropic.com",
       // Decisão escrita: é o painel de chaves do Jev, o mesmo caso dos outros
       // CONSOLE — o link "Onde pegar a chave" da tela de Credenciais.
