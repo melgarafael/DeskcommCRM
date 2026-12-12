@@ -3153,8 +3153,21 @@ export const DICIONARIO: Traducoes = {
   "Trocar email — em breve.": { es: "Cambiar email — próximamente." },
   "Fuso horário": { es: "Zona horaria" },
   "Avatar URL": { es: "URL de avatar" },
-  "Upload de arquivo — em breve. Cole uma URL pública.": {
-    es: "La carga de archivos llegará pronto. Pega una URL pública.",
+  // ─── A foto por ARQUIVO (#6002) ───
+  // O campo de URL continua existindo; ele só deixou de ser a ÚNICA porta.
+  "Foto do perfil": { es: "Foto de perfil" },
+  "Enviar foto": { es: "Subir foto" },
+  "Remover foto": { es: "Quitar foto" },
+  "JPG ou PNG, até 2 MB. A imagem fica guardada nesta instalação.": {
+    es: "JPG o PNG, hasta 2 MB. La imagen se guarda en esta instalación.",
+  },
+  "A foto precisa ter até 2 MB.": { es: "La foto debe pesar como máximo 2 MB." },
+  "Não foi possível enviar a foto.": { es: "No se pudo subir la foto." },
+  "Não foi possível remover a foto.": { es: "No se pudo quitar la foto." },
+  "A foto foi atualizada.": { es: "La foto se actualizó." },
+  "A foto foi removida.": { es: "La foto se eliminó." },
+  "Prefere um link? Cole o endereço de uma imagem. A foto enviada acima tem prioridade na tela.": {
+    es: "¿Prefieres un enlace? Pega la dirección de una imagen. La foto subida arriba tiene prioridad en la pantalla.",
   },
   "Nome de exibição": { es: "Nombre para mostrar" },
   "Razão social": { es: "Razón social" },

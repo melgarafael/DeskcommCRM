@@ -628,6 +628,25 @@ export const metadadosDaSessao = cache(async (): Promise<Record<string, unknown>
 });
 
 /**
+ * O `updated_at` do usuário desta sessão (ISO), para o cache-busting do preview
+ * do avatar (#6002). `""` quando não há sessão ou o campo não vem.
+ *
+ * Mesmo motivo e mesmo cache de `metadadosDaSessao`: o carimbo é lido do
+ * `/auth/v1/user` que `loadAuthUser` já pediu — nada de uma segunda ida ao
+ * GoTrue só para montar `?v=` na imagem. Quando a foto é trocada, o
+ * `updateUser` mexe neste campo, e o `router.refresh()` da tela traz o valor
+ * novo.
+ */
+export const atualizadoEmDaSessao = cache(async (): Promise<string> => {
+  const {
+    resposta: {
+      data: { user },
+    },
+  } = await sessaoDaRequisicao();
+  return typeof user?.updated_at === "string" ? user.updated_at : "";
+});
+
+/**
  * A organização ativa SEM o portão de suspensão — o corpo que `resolveActiveOrg`
  * tinha até a spec da cobrança (§4, item 3).
  *

@@ -1,5 +1,5 @@
 import { CabecalhoDaSubTela } from "@/components/settings/CabecalhoDaSubTela";
-import { requireAuth } from "@/lib/auth/server";
+import { atualizadoEmDaSessao, requireAuth } from "@/lib/auth/server";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { SEM_PREFERENCIA_DE_IDIOMA } from "@/lib/schemas/settings";
@@ -27,6 +27,9 @@ export default async function ProfilePage() {
   //                    uma preferência que ela nunca escolheu — e daí em diante
   //                    a troca de idioma da empresa passaria por cima dela.
   const idioma = user.idioma;
+  // Carimbo do usuário (`updated_at`) para o preview do avatar: é a versão que
+  // faz o browser buscar a foto nova depois de uma troca, sem `?v=` fixo.
+  const avatarVersao = await atualizadoEmDaSessao();
   return (
     <div className="flex h-full flex-col gap-6 p-6">
       <CabecalhoDaSubTela titulo={traduzir("Perfil", idioma)} idioma={idioma}>
@@ -38,6 +41,7 @@ export default async function ProfilePage() {
         email={user.email}
         initialFullName={meta.full_name}
         initialAvatarUrl={meta.avatar_url}
+        initialAvatarVersao={avatarVersao}
         initialLocale={user.locale ? normalizarIdioma(user.locale) : SEM_PREFERENCIA_DE_IDIOMA}
         initialTimezone={meta.timezone ?? "America/Sao_Paulo"}
       />

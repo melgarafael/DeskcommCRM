@@ -26,6 +26,7 @@ import {
   MAX_CATEGORIAS_DE_PERDA,
 } from "@/lib/schemas/leads";
 import { MOEDAS_SERVIDAS } from "@/lib/money";
+import { URL_DO_AVATAR_DO_PERFIL } from "@/lib/perfil/avatar";
 
 import { conversationTagSchema } from "./messaging";
 import { mostrarQuandoSchema } from "./mostrar-quando";
@@ -79,9 +80,17 @@ export const profileSchema = z.object({
   locale: z.enum([...LOCALES, SEM_PREFERENCIA_DE_IDIOMA]),
   timezone: z.string().min(1).max(64),
   avatar_url: z
-    .string()
-    .url()
-    .max(2048)
+    .union([
+      // O link colado à mão continua valendo — é a porta antiga, e quem já tem
+      // URL não perde nada.
+      z.string().url().max(2048),
+      // E o arquivo ENVIADO pelo Perfil grava a URL SAME-ORIGIN da própria
+      // instalação (`/api/v1/profile/avatar`), que não é uma URL absoluta. Sem
+      // este ramo, o «Salvar» do formulário — que reenvia o `avatar_url` já
+      // gravado — recusaria com `validation_failed` a foto que a própria tela
+      // acabou de subir.
+      z.literal(URL_DO_AVATAR_DO_PERFIL),
+    ])
     .nullable()
     .optional()
     .or(z.literal("").transform(() => null)),
