@@ -180,9 +180,11 @@ export const MOTIVO_LEGIVEL: Record<string, string> = {
   // Por isso ele fala da ÚLTIMA TENTATIVA (não de um "não sai" permanente), manda
   // tentar de novo pelo botão e só pede a conexão direta quando o canal não
   // repassa o evento. O registro guarda o evento com que nasceu (o retrato,
-  // `meta_event_name`) e a nova tentativa o respeita: mudar as escolhas da etapa
-  // vale para os PRÓXIMOS movimentos e não destrava ESTE registro.
-  evento_fora_do_canal: `Na última tentativa, este evento de etapa não saiu pelo canal da conversa. Este registro mantém o evento com que foi criado. Para tentar de novo, use o botão “Verificar ou tentar novamente”; se o canal não repassar o evento (é o caso do Lead de quem veio pela página do anúncio), configure antes a conexão direta da Meta no formulário acima. Mudar as escolhas da etapa vale só para os próximos movimentos: pelo canal saem ${EVENTOS_QUE_O_CANAL_REPASSA}.`,
+  // `meta_event_name`) e a nova tentativa o respeita: mudar os EVENTOS da etapa
+  // vale para os PRÓXIMOS movimentos e não troca o evento DESTE registro. O texto
+  // fala em eventos, e não em "escolhas": os identificadores e o mínimo exigido
+  // são lidos da regra atual a cada tentativa (terceira auditoria).
+  evento_fora_do_canal: `Na última tentativa, este evento de etapa não saiu pelo canal da conversa. Este registro mantém o evento com que foi criado. Para tentar de novo, use o botão “Verificar ou tentar novamente”; se o canal não repassar o evento (é o caso do Lead de quem veio pela página do anúncio), configure antes a conexão direta da Meta no formulário acima. Mudar os eventos da etapa vale só para os próximos movimentos: pelo canal saem ${EVENTOS_QUE_O_CANAL_REPASSA}.`,
   identificadores_exigidos_ausentes:
     "A etapa exige identificadores que este evento não leva. Complete o contato ou reduza o mínimo exigido na regra da etapa; o evento não foi enviado.",
   conexao_desabilitada: "A conexão existe mas está desligada. Ligue o envio no formulário acima.",

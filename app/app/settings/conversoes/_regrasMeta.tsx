@@ -267,9 +267,9 @@ export function RegrasDeConversaoMeta({
                         )}{" "}
                         {/* Auditoria do P3 (achado 1): "veio pela página" é a origem do
                             PRIMEIRO contato com o anúncio — a mesma que o CRM já usa nos
-                            envios à Meta, em todo evento de etapa e na venda (no Google a
-                            origem vem do negócio). Quem chegou primeiro pela página e
-                            depois clicou no WhatsApp segue recebendo `Lead`. */}
+                            envios à Meta, em todo evento de etapa e na venda. Quem chegou
+                            primeiro pela página e depois clicou no WhatsApp segue
+                            recebendo `Lead`. */}
                         {t(
                           "Vale a origem do primeiro contato do cliente com o anúncio, mesmo que ele volte depois por outro caminho.",
                         )}

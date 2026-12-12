@@ -1004,10 +1004,10 @@ describe("evento da etapa para quem veio pela página (#5190)", () => {
   // A origem que decide é a do PRIMEIRO contato do cliente com o anúncio — o que
   // está em `contacts.source_metadata` (a estampa só grava quando o contato ainda
   // não tem origem). É a mesma origem que o CRM já usa nos envios à META, em todo
-  // evento de etapa e na venda (no Google a origem vem do negócio): o campo novo
-  // não cria uma segunda noção de origem. A prova do `LeadSubmitted` é outra
-  // coisa, e nada aqui a consulta: hoje ela é por clique
-  // (`meta_ctwa_click_dispatches`), e a que mora no negócio é o caminho legado.
+  // evento de etapa e na venda: o campo novo não cria uma segunda noção de
+  // origem. A prova do `LeadSubmitted` é outra coisa, e nada aqui a consulta:
+  // hoje ela é por clique (`meta_ctwa_click_dispatches`), e a que mora no
+  // negócio é o caminho legado.
   describe("'veio pela página' é a origem do PRIMEIRO contato com o anúncio (achado 1)", () => {
     const regraComLead = () => regra({ meta_event: "QualifiedLead", meta_event_da_pagina: "Lead" });
     /** O que o negócio guarda de origem (a jornada de agora), à parte do contato. */
