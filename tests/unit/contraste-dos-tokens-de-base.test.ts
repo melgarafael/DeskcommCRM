@@ -45,6 +45,102 @@ describe("tokens de base cabem no piso de contraste", () => {
   }
 });
 
+// ── A cor CHEIA de estado também vira tinta de texto ────────────────────────
+//
+// `--color-warning` não é só preenchimento de selo: o produto escreve
+// `<p className="text-xs text-warning">` em 19 lugares, sem o sufixo `-fg` que
+// existe desde o #5850 (e que só cobre quem o adotou). Nesses pontos a tinta é
+// a cor cheia, e era ali que `warning` media 3,34:1 contra a superfície elevada
+// — a mesma `#b07a2b` do selo, ilegível como texto pequeno.
+//
+// O conserto é no token, não em cada `<p>`: a cor desce um degrau de
+// luminosidade dentro da MESMA matiz e do MESMO croma (h 72,6° → 72°,
+// C 0,114), o que também melhora o rótulo branco sobre o preenchimento
+// (3,71 → 5,24).
+//
+// `success` e `error` ficam de fora por MEDIÇÃO, e a dívida está declarada
+// abaixo com o número na mão: escurecer o verde da Sage o aproxima do accent
+// verde o bastante para a reconciliação de semânticas girar a cor, e clarear o
+// vermelho do escuro reordena os movimentos que `branding-contraste.test.ts`
+// congela. Nenhum dos dois tem hex que feche o piso sem mexer no outro
+// contrato — o caminho deles é a variante `-fg`, provada pela lista `TEXTO`.
+const CORES_DE_ESTADO: Record<Tema, readonly string[]> = {
+  claro: ["warning"],
+  escuro: ["success", "warning", "info"],
+};
+
+describe("a cor cheia de estado serve de texto e cabe no piso", () => {
+  for (const tema of TEMAS) {
+    for (const token of CORES_DE_ESTADO[tema]) {
+      it(`${tema}: \`${token}\` como texto passa de ${PISOS.texto}:1 em toda superfície`, () => {
+        for (const fundo of SUPERFICIES) {
+          expect(contrasteNoTema(token, fundo, tema), `${token} sobre ${fundo}`).toBeGreaterThanOrEqual(
+            PISOS.texto,
+          );
+        }
+      });
+    }
+  }
+
+  it("dívida declarada: `success` do claro não fecha, e o motivo é o accent", () => {
+    // `#5a8a5f` mede 3,62 na elevada. A varredura de matiz 100°–175° com croma
+    // de 0,7× a 1,8× NÃO achou um único hex que alcance 4,5:1 sem mudar o
+    // resultado de `reconciliarSemanticas` — o verde de sucesso e o accent Sage
+    // (#506d48) são a mesma família, e o piso de separação sob dicromacia
+    // (0,05) é o que impede os dois de virarem o mesmo pixel. Escurecer a cor
+    // faria a régua GIRAR o sucesso na instalação, ou seja, apagaria a cor.
+    const elevada = contrasteNoTema("success", "surface-elevated", "claro");
+    expect(
+      elevada,
+      `success no claro sobre a elevada: ${comVirgula(elevada)}:1. Se chegou ao piso, ` +
+        "veja se a reconciliação ainda segura a separação do accent antes de mover para a lista",
+    ).toBeLessThan(PISOS.texto);
+    // E o caminho que o produto usa, esse passa com folga.
+    expect(contrasteNoTema("success-fg", "surface-elevated", "claro")).toBeGreaterThanOrEqual(PISOS.texto);
+  });
+
+  it("dívida declarada: `error` do escuro não fecha na superfície elevada", () => {
+    // `#c87263` mede 5,26 sobre o `bg` e 4,91 sobre a `surface`, mas 4,37 sobre a
+    // elevada. Clarear até o piso move a cor o bastante para aparecer um
+    // `semantica_deslocada|escuro|error` a mais nas métricas congeladas de
+    // `branding-contraste.test.ts`. São dois contratos, e este PR não reescreve
+    // o outro: no escuro a tinta de erro é `error-fg`, que passa nas três.
+    const elevada = contrasteNoTema("error", "surface-elevated", "escuro");
+    expect(
+      elevada,
+      `error no escuro sobre a elevada: ${comVirgula(elevada)}:1. Se chegou ao piso, ` +
+        "confira a reconciliação e mova `error` para a lista do escuro",
+    ).toBeLessThan(PISOS.texto);
+    expect(contrasteNoTema("error-fg", "surface-elevated", "escuro")).toBeGreaterThanOrEqual(PISOS.texto);
+  });
+
+  it("ainda há uso real da cor cheia como texto (senão esta cerca mede o nada)", () => {
+    // Se um dia todo `text-warning` virar `text-warning-fg`, o piso da cor cheia
+    // deixa de ser uma questão de leitura e passa a ser só de preenchimento:
+    // aí este bloco sai inteiro, junto com a razão de o hex ter descido.
+    const arquivos = ["app", "components"].flatMap((raiz) => textosComCorCheia(path.join(process.cwd(), raiz)));
+    expect(arquivos.length, "arquivos que pintam texto com a cor cheia de estado").toBeGreaterThan(0);
+  });
+});
+
+/** Arquivos que usam `text-<estado>` sem o sufixo `-fg` (o `-fg` quebra o casamento). */
+function textosComCorCheia(dir: string): string[] {
+  const achados: string[] = [];
+  for (const entrada of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entrada.name === "node_modules" || entrada.name.startsWith(".")) continue;
+    const caminho = path.join(dir, entrada.name);
+    if (entrada.isDirectory()) achados.push(...textosComCorCheia(caminho));
+    else if (/\.tsx?$/.test(entrada.name) && !/\.(test|spec)\./.test(entrada.name)) {
+      const texto = fs.readFileSync(caminho, "utf8");
+      if (/(?:^|[\s"'])(?:[a-z-]+:)*text-(?:success|warning|error|info)(?![\w-])/.test(texto)) {
+        achados.push(path.relative(process.cwd(), caminho).replaceAll(path.sep, "/"));
+      }
+    }
+  }
+  return achados;
+}
+
+
 // ── A sobra do #5847: `border-strong` não delimita controle ──────────────────
 //
 // O #5850 separou os dois papéis: `--color-border-control` (3:1) é a borda de
