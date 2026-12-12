@@ -9,3 +9,5 @@ Quando a conexão oscilava, cada transição abria um aviso novo na Central: era
 Agora o episódio é um só: começa quando a conexão sai de `WORKING` e termina quando ela completa **10 minutos seguidos** em `WORKING`. Dentro dele, cada nova queda **atualiza o mesmo item** — o estado atual e "N quedas desde HH:MM" —, e o aviso de QR e o de conexão fora do ar dividem o mesmo item em vez de abrirem dois. Passados os 10 minutos estáveis, o item fecha sozinho e a queda seguinte é um aviso novo.
 
 Quem já está com um aviso aberto não perde nada: a atualização adota o episódio que estava em curso. O canal são e a primeira queda continuam exatamente como eram, e o aviso do número de pé com defeito (restrição, "não recebe") segue fechando na primeira medida limpa, sem esperar os 10 minutos.
+
+Contribuição de @webtecnica (#6098).
