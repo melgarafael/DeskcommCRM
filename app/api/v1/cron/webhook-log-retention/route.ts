@@ -109,6 +109,14 @@ export async function GET(req: NextRequest): Promise<Response> {
       diasComCorpo: env.WEBHOOK_LOG_BODY_RETENTION_DAYS,
       diasParaApagar: env.WEBHOOK_LOG_ROW_RETENTION_DAYS,
       lote,
+      // Fork Ruston: as ligações do 3C guardam o corpo pelo prazo próprio (o
+      // painel comercial lê daqui). Só este event_type; o resto segue o geral.
+      excecoes: [
+        {
+          eventType: "3c.call-history-was-created",
+          diasComCorpo: env.WEBHOOK_LOG_BODY_RETENTION_DAYS_LIGACOES_3C,
+        },
+      ],
     });
   } catch (err) {
     const detalhe = err instanceof Error ? err.message : String(err);

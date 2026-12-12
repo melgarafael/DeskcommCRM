@@ -139,37 +139,60 @@ function limiteEm(dias: number): string {
 }
 
 /**
- * Esvazia o corpo das linhas velhas e apaga as velhas demais.
+ * Um tipo de evento cujo corpo fica MAIS tempo que o geral (fork Ruston,
+ * 12/12/2026). O caso que a criou: as ligações do 3C
+ * (`3c.call-history-was-created`), que o painel comercial lê deste arquivo — com
+ * 7 dias o histórico de ligações sumia em uma semana.
  *
- * Os dois horizontes são independentes de propósito: o primeiro protege o
- * ESPAÇO (o corpo é 97% do peso) e o segundo protege a TABELA de crescer em
- * número de linhas para sempre. Colapsá-los num só forçaria a escolha entre
- * perder o índice forense cedo ou carregar o corpo por meses.
+ * Estreita de propósito: casa por `event_type` EXATO. Os demais provedores
+ * (WAHA, Meta...) e os outros eventos do mesmo provedor (como
+ * `3c.campanha_fora_do_filtro`, que traz lead de outro cliente) seguem no
+ * prazo geral.
  */
-export async function podarArquivoDeWebhooks(
-  admin: SupabaseClient,
-  opcoes: { diasComCorpo: number; diasParaApagar: number; lote?: number },
-): Promise<ResultadoDaPoda> {
-  const lote = opcoes.lote ?? LOTE_PADRAO;
+export interface ExcecaoDeRetencao {
+  eventType: string;
+  diasComCorpo: number;
+}
 
+/** Aspas do PostgREST num item de lista: `.` e `,` são reservados lá dentro. */
+function itemDeLista(valor: string): string {
+  return `"${valor.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+}
+
+/**
+ * Um passo de esvaziamento: escolhe o lote vencido e esvazia até a data da
+ * última linha dele. `filtro` restringe a fatia (o geral ou uma exceção) e é
+ * aplicado IGUAL no SELECT e no UPDATE — sem ele no UPDATE, o `lte` pelo corte
+ * esvaziaria também as linhas de outra fatia.
+ */
+async function esvaziarFatia(
+  admin: SupabaseClient,
+  diasComCorpo: number,
+  lote: number,
+  // O builder do supabase-js muda de tipo a cada filtro; aqui só se encadeia.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  filtro: (q: any) => any,
+): Promise<{ esvaziadas: number; encheu: boolean; falhouBusca: boolean }> {
   // ── 1. Esvaziar o corpo ───────────────────────────────────────────────────
   //
   // `archived_at is null` é o que torna a rodada IDEMPOTENTE: linha já esvaziada
   // não volta a ser escolhida, então rodar duas vezes seguidas não custa nada e
   // não escreve nada. É também o predicado do índice parcial da 0163.
-  const { data: alvos, error: erroBusca } = await admin
-    .from("webhook_events_log")
-    .select("id,received_at")
-    .is("archived_at", null)
-    .lt("received_at", limiteEm(opcoes.diasComCorpo))
+  const { data: alvos, error: erroBusca } = await filtro(
+    admin
+      .from("webhook_events_log")
+      .select("id,received_at")
+      .is("archived_at", null)
+      .lt("received_at", limiteEm(diasComCorpo)),
+  )
     .order("received_at", { ascending: true })
     .limit(lote);
 
   if (erroBusca) {
     logger.warn("[retencao-webhook] não consegui escolher as linhas", {
-      detail: erroBusca.message.slice(0, 160),
+      detail: String(erroBusca.message).slice(0, 160),
     });
-    return { esvaziadas: 0, apagadas: 0, temMais: false };
+    return { esvaziadas: 0, encheu: false, falhouBusca: true };
   }
 
   const linhas = (alvos ?? []) as { id: string; received_at: string }[];
@@ -181,33 +204,88 @@ export async function podarArquivoDeWebhooks(
   let esvaziadas = 0;
 
   if (corte !== null) {
-    const { data: esvaziadasRows, error: erroUpdate } = await admin
-      .from("webhook_events_log")
-      .update({
-        raw_body: null,
-        payload_parsed: null,
-        headers: null,
-        // O carimbo é o que diz "o corpo existiu e foi descartado" — sem ele,
-        // NULL se confundiria com "nunca teve corpo", e a próxima pessoa a
-        // investigar não saberia se o arquivo falhou ou se a poda passou.
-        archived_at: new Date().toISOString(),
-      })
-      // O MESMO predicado da escolha, e por isso continua idempotente: linha já
-      // esvaziada não volta a ser escolhida nem a ser escrita.
-      .is("archived_at", null)
-      .lte("received_at", corte)
-      .select("id");
+    const { data: esvaziadasRows, error: erroUpdate } = await filtro(
+      admin
+        .from("webhook_events_log")
+        .update({
+          raw_body: null,
+          payload_parsed: null,
+          headers: null,
+          // O carimbo é o que diz "o corpo existiu e foi descartado" — sem ele,
+          // NULL se confundiria com "nunca teve corpo", e a próxima pessoa a
+          // investigar não saberia se o arquivo falhou ou se a poda passou.
+          archived_at: new Date().toISOString(),
+        })
+        // O MESMO predicado da escolha, e por isso continua idempotente: linha já
+        // esvaziada não volta a ser escolhida nem a ser escrita.
+        .is("archived_at", null)
+        .lte("received_at", corte),
+    ).select("id");
 
     if (erroUpdate) {
       logger.warn("[retencao-webhook] não consegui esvaziar o lote", {
-        detail: erroUpdate.message.slice(0, 160),
+        detail: String(erroUpdate.message).slice(0, 160),
       });
     } else {
       // Contar o que VOLTOU, e não o que se pediu: o empate de instante pode
       // levar algumas linhas a mais, e o número que a rodada reporta tem de ser
       // o que aconteceu.
-      esvaziadas = (esvaziadasRows ?? []).length;
+      esvaziadas = ((esvaziadasRows ?? []) as unknown[]).length;
     }
+  }
+
+  return { esvaziadas, encheu: linhas.length >= lote, falhouBusca: false };
+}
+
+/**
+ * Esvazia o corpo das linhas velhas e apaga as velhas demais.
+ *
+ * Os dois horizontes são independentes de propósito: o primeiro protege o
+ * ESPAÇO (o corpo é 97% do peso) e o segundo protege a TABELA de crescer em
+ * número de linhas para sempre. Colapsá-los num só forçaria a escolha entre
+ * perder o índice forense cedo ou carregar o corpo por meses.
+ *
+ * `excecoes` dá a um `event_type` exato um prazo de corpo próprio: o passo
+ * geral deixa essas linhas de fora (inclusive no UPDATE), e cada exceção tem o
+ * seu passo, no mesmo molde de lote e idempotência. O passo 2 (apagar a linha)
+ * não conhece exceção: vale o mesmo horizonte para todas.
+ */
+export async function podarArquivoDeWebhooks(
+  admin: SupabaseClient,
+  opcoes: {
+    diasComCorpo: number;
+    diasParaApagar: number;
+    lote?: number;
+    excecoes?: ExcecaoDeRetencao[];
+  },
+): Promise<ResultadoDaPoda> {
+  const lote = opcoes.lote ?? LOTE_PADRAO;
+  const excecoes = opcoes.excecoes ?? [];
+
+  // O passo GERAL: tudo que não é de tipo em exceção. `event_type` nulo entra
+  // de propósito — um `not.in` sozinho deixaria os nulos de fora (NULL NOT IN
+  // (...) é NULL, não verdadeiro) e eles nunca perderiam o corpo.
+  const tiposEmExcecao = excecoes.map((e) => itemDeLista(e.eventType)).join(",");
+  const geral = await esvaziarFatia(admin, opcoes.diasComCorpo, lote, (q) =>
+    excecoes.length > 0
+      ? q.or(`event_type.is.null,event_type.not.in.(${tiposEmExcecao})`)
+      : q,
+  );
+
+  if (geral.falhouBusca) {
+    return { esvaziadas: 0, apagadas: 0, temMais: false };
+  }
+
+  let esvaziadas = geral.esvaziadas;
+  let encheu = geral.encheu;
+  for (const excecao of excecoes) {
+    // Busca falha numa exceção não derruba a rodada: a fatia volta a ser
+    // escolhida em 5 minutos, como a geral.
+    const r = await esvaziarFatia(admin, excecao.diasComCorpo, lote, (q) =>
+      q.eq("event_type", excecao.eventType),
+    );
+    esvaziadas += r.esvaziadas;
+    encheu = encheu || r.encheu;
   }
 
   // ── 2. Apagar as velhas demais ────────────────────────────────────────────
@@ -264,7 +342,7 @@ export async function podarArquivoDeWebhooks(
       // fila continua cheia de linhas que o passo 1 ainda tem que esvaziar, e
       // quem chama usa este sinal para saber que a poda não chegou ao regime
       // estável — o que, numa falha, é literalmente verdade.
-      temMais: linhas.length >= lote,
+      temMais: encheu,
     });
   }
 
@@ -274,6 +352,6 @@ export async function podarArquivoDeWebhooks(
     // Lote cheio = ainda há fila. Quem chama pode usar isto para saber que a
     // poda ainda não alcançou o estado estável — útil no primeiro dia, quando
     // há 31 mil linhas atrasadas e a varredura leva várias rodadas.
-    temMais: linhas.length >= lote,
+    temMais: encheu,
   };
 }

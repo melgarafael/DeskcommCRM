@@ -42,6 +42,7 @@ vi.mock("@/lib/env", () => ({
     INTERNAL_CRON_SECRET: "segredo",
     INTERNAL_SECRET: "",
     WEBHOOK_LOG_BODY_RETENTION_DAYS: "",
+    WEBHOOK_LOG_BODY_RETENTION_DAYS_LIGACOES_3C: "",
     WEBHOOK_LOG_ROW_RETENTION_DAYS: "",
     LEAD_CAPTURE_RETENTION_DAYS: "",
   },
@@ -98,6 +99,10 @@ vi.mock("@/lib/supabase/admin", () => ({
       const busca: Record<string, unknown> = {
         select: () => busca,
         is: () => busca,
+        or: () => busca,
+        // A fatia da exceção (ligações do 3C) vem vazia: as linhas do arquivo
+        // aqui são todas da fatia geral.
+        eq: () => fatiaVazia,
         lt: () => busca,
         // `lte`: desde o #2324 o esvaziamento corta por DATA (o `received_at` da
         // última linha do lote), não por lista de ids na URL.
@@ -109,6 +114,16 @@ vi.mock("@/lib/supabase/admin", () => ({
         limit: () => busca,
         then: (r: (v: unknown) => unknown) =>
           Promise.resolve({ data: linhasDoArquivo, error: null }).then(r),
+      };
+      const fatiaVazia: Record<string, unknown> = {
+        select: () => fatiaVazia,
+        is: () => fatiaVazia,
+        lt: () => fatiaVazia,
+        lte: () => fatiaVazia,
+        order: () => fatiaVazia,
+        update: () => fatiaVazia,
+        limit: () => fatiaVazia,
+        then: (r: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(r),
       };
       const buscaApagadas: Record<string, unknown> = {
         select: () => buscaApagadas,

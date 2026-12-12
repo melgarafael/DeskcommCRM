@@ -49,6 +49,7 @@ vi.mock("@/lib/env", () => ({
     INTERNAL_CRON_SECRET: "segredo",
     INTERNAL_SECRET: "",
     WEBHOOK_LOG_BODY_RETENTION_DAYS: 7,
+    WEBHOOK_LOG_BODY_RETENTION_DAYS_LIGACOES_3C: 90,
     WEBHOOK_LOG_ROW_RETENTION_DAYS: 90,
     LEAD_CAPTURE_RETENTION_DAYS: "",
   },
@@ -93,7 +94,10 @@ vi.mock("@/lib/supabase/admin", () => ({
       // diferença é que a cadeia que passou por `delete` devolve a resposta de
       // apagar, e a que não passou devolve as linhas do arquivo.
       const respostaDelete = () => (arquivo ? respostaDeleteArquivo : respostaDeleteCaptacao);
-      const respostaBusca = () => ({ data: linhasDoArquivo, error: null });
+      // A fatia da exceção (ligações do 3C, filtrada por `eq`) vem vazia: as
+      // linhas deste arquivo são todas da fatia geral.
+      let daExcecao = false;
+      const respostaBusca = () => ({ data: daExcecao ? [] : linhasDoArquivo, error: null });
 
       // A superfície do DELETE: `.delete().lt().select().order().limit()`.
       let ordenado = false;
@@ -113,6 +117,11 @@ vi.mock("@/lib/supabase/admin", () => ({
         lt: () => cadeia,
         lte: () => cadeia,
         is: () => cadeia,
+        or: () => cadeia,
+        eq: () => {
+          daExcecao = true;
+          return cadeia;
+        },
         in: () => cadeia,
         update: () => cadeia,
         select: () => cadeia,
