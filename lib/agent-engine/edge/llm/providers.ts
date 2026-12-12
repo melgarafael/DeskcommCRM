@@ -325,6 +325,26 @@ export function fetchDoProvedor(endpoint: string, allowedHosts: readonly string[
 }
 
 /**
+ * Transporte de todo provedor que aceita endereço próprio — o ponto ÚNICO onde
+ * se decide se o endereço passa pela régua de destino de organização.
+ *
+ * `baseUrl` presente é sempre escolha da ORGANIZAÇÃO (`ai_purpose_bindings.base_url`
+ * ou a credencial do personalizado), então cada requisição passa por
+ * `fetchParaDestinoDaOrganizacao` antes de a chave sair: endereço na rede do
+ * servidor não vale (decisão 22-d). Ausente, vale o endpoint canônico — que,
+ * na OpenRouter, pode ser o gateway da INSTALAÇÃO (`OPENROUTER_BASE_URL`), e
+ * esse a régua de organização não julga.
+ */
+export function fetchDoEnderecoDoProvedor(
+  baseUrl: string | null | undefined,
+  canonico: string,
+  allowedHosts: readonly string[] = [],
+): typeof fetch {
+  if (!baseUrl) return fetchDoProvedor(canonico, allowedHosts);
+  return fetchParaDestinoDaOrganizacao(fetchDoProvedor(baseUrl, allowedHosts));
+}
+
+/**
  * Providers reais do lançamento. Sonnet (Anthropic) é o default RECOMENDADO —
  * recomendação vive em .env.example/docs; o id do modelo é sempre config da org.
  *
@@ -360,6 +380,8 @@ export function createDefaultRegistry(opts?: {
   const cacheNaOpenRouter =
     opts?.openrouterPromptCache ?? process.env.OPENROUTER_PROMPT_CACHE?.trim().toLowerCase() !== 'off';
   const contain = (endpoint: string): typeof fetch => fetchDoProvedor(endpoint, extra);
+  const containDoEndereco = (baseUrl: string | undefined, canonico: string): typeof fetch =>
+    fetchDoEnderecoDoProvedor(baseUrl, canonico, extra);
   return {
     anthropic: (apiKey, modelId) =>
       createAnthropic({ apiKey, fetch: contain(ANTHROPIC_ENDPOINT) })(modelId),
@@ -400,13 +422,15 @@ export function createDefaultRegistry(opts?: {
      * a DELE — não a da OpenRouter mais um furo. Apontar para um gateway
      * próprio é escolha legítima do operador; deixar a allowlist fixa no
      * endpoint canônico faria o egress bloquear a própria configuração que a
-     * tela ofereceu, com erro de rede que ninguém liga ao painel.
+     * tela ofereceu, com erro de rede que ninguém liga ao painel. E, como todo
+     * endereço vindo da organização, passa pela régua de destino
+     * (`fetchDoEnderecoDoProvedor`).
      */
     openrouter: (apiKey, modelId, baseUrl, cache) => {
       const endpoint = baseUrl ?? OPENROUTER_ENDPOINT;
       // O embrulho fica POR FORA da contenção: o pedido modificado continua
       // passando pela allowlist. Gateway do operador nunca recebe campo novo.
-      const contido = contain(endpoint);
+      const contido = containDoEndereco(baseUrl, OPENROUTER_ENDPOINT);
       const provider = createOpenAI({
         apiKey,
         baseURL: endpoint,
@@ -438,7 +462,7 @@ export function createDefaultRegistry(opts?: {
      */
     deepseek: (apiKey, modelId, baseUrl) => {
       const endpoint = baseUrl ?? DEEPSEEK_ENDPOINT;
-      const contido = contain(endpoint);
+      const contido = containDoEndereco(baseUrl, DEEPSEEK_ENDPOINT);
       const fetchFinal =
         opts?.deepseekThinking === 'disabled' ? comRaciocinioDesligado(contido) : contido;
       return createOpenAI({ apiKey, baseURL: endpoint, fetch: fetchFinal })(modelId);
@@ -451,7 +475,7 @@ export function createDefaultRegistry(opts?: {
      */
     requesty: (apiKey, modelId, baseUrl) => {
       const endpoint = baseUrl ?? REQUESTY_ENDPOINT;
-      return createOpenAI({ apiKey, baseURL: endpoint, fetch: contain(endpoint) }).chat(modelId);
+      return createOpenAI({ apiKey, baseURL: endpoint, fetch: containDoEndereco(baseUrl, REQUESTY_ENDPOINT) }).chat(modelId);
     },
     /**
      * AI/ML API: agregador OpenAI-compatível, em `.chat()` como a Requesty.
@@ -485,7 +509,7 @@ export function createDefaultRegistry(opts?: {
       return createOpenAI({
         apiKey,
         baseURL: baseUrl,
-        fetch: fetchParaDestinoDaOrganizacao(contain(baseUrl)),
+        fetch: containDoEndereco(baseUrl, baseUrl),
         // Gateway OpenAI-compatível (9Router, LiteLLM...) pode assumir streaming quando o
         // pedido não traz `stream`; o SDK não manda o campo em generateText, e a resposta
         // vira SSE que o parse de JSON recusa ("Invalid JSON response" com HTTP 200). Pedir

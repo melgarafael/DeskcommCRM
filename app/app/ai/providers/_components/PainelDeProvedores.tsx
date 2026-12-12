@@ -49,6 +49,8 @@ import { Switch } from "@/components/ui/switch";
 import { useT } from "@/hooks/i18n/useT";
 import { normalizarVoiceId, problemaNoVoiceId } from "@/lib/ai/voz/voice-id";
 
+import type { CustoDoAssistente } from "@/lib/assistente-gerencial/custo";
+import { ConsumoDoAssistente } from "./ConsumoDoAssistente";
 import { OndeOTextoEProcessado } from "../../_components/OndeOTextoEProcessado";
 import { CartaoDeMapas } from "./CartaoDeMapas";
 import { CartaoDoJev, jevNoPonto, useDadosDoJev, type DadosDoJev } from "./CartaoDoJev";
@@ -109,6 +111,7 @@ interface Provedor {
 }
 
 interface Dados {
+  custo_assistente?: CustoDoAssistente | null;
   papeis: Record<string, { rotulo: string; explicacao: string }>;
   pontos: Ponto[];
   provedores: Provedor[];
@@ -223,6 +226,8 @@ export function PainelDeProvedores() {
           </p>
         </Card>
       )}
+
+      {dados.custo_assistente !== undefined && <ConsumoDoAssistente custo={dados.custo_assistente} />}
 
       <CartaoDoPadrao dados={dados} aoSalvar={carregar} />
       <CartaoDeVoz podeEditar={dados.podeEditar} />

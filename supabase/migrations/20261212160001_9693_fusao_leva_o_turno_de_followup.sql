@@ -1,6 +1,6 @@
 -- manifest: juntar fichas volta a funcionar quando a absorvida já teve turno de follow-up: o gatilho de job_queue deixa passar só a troca de contato que a própria fusão faz (#6044); e fn_followup_apply_step relê o contato da inscrição antes de travar o job, para essa fusão não inverter a ordem de travas (#6025).
 --
--- 9688 — #6044 e #6025, juntas porque a primeira abre o caminho da segunda.
+-- 9693 — #6044 e #6025, juntas porque a primeira abre o caminho da segunda.
 --
 -- `fn_mesclar_contatos` reponta toda FK para `contacts`, inclusive `job_queue.contact_id`.
 -- `fn_followup_generation_write` recusava a troca em qualquer job `followup_turn`, até
