@@ -126,6 +126,30 @@ export function motivoDoCasoForaDaFronteira(
   return null;
 }
 
+/**
+ * A IDENTIDADE da fronteira, sem o ESTADO que viaja junto na leitura.
+ *
+ * `readCurrentServiceBoundary` devolve `status` e `demanda_fechada_em` além dos
+ * seis campos de identidade, e `parseServiceBoundary` devolve o objeto COMO
+ * VEIO (o tipo é o da identidade, mas as chaves extras sobrevivem). Quem grava
+ * a fronteira em coluna jsonb — `ai_reply_drafts.service_boundary`, escrito por
+ * `fn_reply_begin` com `fn_service_boundary(...) - 'status' - 'demanda_fechada_em'`
+ * — grava só a identidade, então comparar o objeto inteiro com a coluna nunca
+ * casa: medido em 2026-12-12, `service_boundary = $3::jsonb` devolvia `false`
+ * para a linha do próprio rascunho (8 chaves contra 6).
+ *
+ * É a forma que se usa para perguntar "é o mesmo atendimento?" a uma coluna.
+ */
+export function identidadeDaFronteira(b: ServiceBoundary): ServiceBoundary {
+  return {
+    organization_id: b.organization_id,
+    contact_id: b.contact_id,
+    conversation_id: b.conversation_id,
+    service_revision: b.service_revision,
+    demanda_id: b.demanda_id,
+    demanda_revision: b.demanda_revision,
+  };
+}
 export function parseServiceBoundary(value: unknown): ServiceBoundary | null {
   if (!value || typeof value !== "object") return null;
   const b = value as Record<string, unknown>;
