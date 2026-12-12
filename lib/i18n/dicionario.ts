@@ -8226,6 +8226,13 @@ export const DICIONARIO: Traducoes = {
   "Mensagem para a equipe": { es: "Mensaje para el equipo" },
   "Automação ligada.": { es: "Automatización activada." },
   "Automação pausada.": { es: "Automatización pausada." },
+  "Duplicar automação": { es: "Duplicar automatización" },
+  "Automação duplicada. A cópia nasceu pausada.": {
+    es: "Automatización duplicada. La copia nació en pausa.",
+  },
+  "Não foi possível duplicar a automação.": {
+    es: "No se pudo duplicar la automatización.",
+  },
   "Crie sua primeira automação": { es: "Crea tu primera automatización" },
   "Ex.: quando entrar um contato novo, enviar uma mensagem de boas-vindas.": {
     es: "Ej.: cuando entre un contacto nuevo, enviar un mensaje de bienvenida.",

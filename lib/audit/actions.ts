@@ -506,6 +506,10 @@ export const AUDIT_ACTIONS = [
   "automation.rule_created",
   "automation.rule_updated",
   "automation.rule_deleted",
+  // Duplicar CRIA uma linha nova (pausada) a partir de outra: o rastro aponta
+  // a origem e a cópia (`metadata.source_rule_id` / `duplicate_rule_id`), que é
+  // o que responde "de onde veio esta regra?" depois (#6019).
+  "automation.rule_duplicated",
   "automation.rule_executed",
   "automation.run_resent",
   "ai.skill_imported",

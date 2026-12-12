@@ -1,6 +1,7 @@
 "use client";
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -19,7 +20,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Robot, Plus, Trash, PencilSimple, FlowArrow } from "@/lib/ui/icons";
+import { Robot, Plus, Trash, PencilSimple, FlowArrow, Copy } from "@/lib/ui/icons";
 import { SeloDeAutoria } from "@/components/operacao/SeloDeAutoria";
 import {
   useAutomationRules,
@@ -40,6 +41,7 @@ function triggerLabel(trigger: string, t: (texto: string) => string): string {
 
 export function RulesTab() {
   const t = useT();
+  const router = useRouter();
   const { data, isLoading } = useAutomationRules();
   const update = useUpdateAutomationRule();
   const del = useDeleteAutomationRule();
@@ -48,6 +50,7 @@ export function RulesTab() {
   const [editorOpen, setEditorOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<AutomationRuleRow | null>(null);
   const [deleting, setDeleting] = React.useState<AutomationRuleRow | null>(null);
+  const [duplicando, setDuplicando] = React.useState<string | null>(null);
 
   const rules = data?.data ?? [];
 
@@ -72,6 +75,33 @@ export function RulesTab() {
   const openEdit = (rule: AutomationRuleRow) => {
     setEditing(rule);
     setEditorOpen(true);
+  };
+
+  /**
+   * Duplicar cria a cópia PAUSADA no servidor e recarrega a lista (#6019): a
+   * regra nova entra no cartão com o selo "Pausada", e quem duplicou sabe que
+   * nada passou a rodar sozinho. A recusa da API (papel, regra que sumiu) sai
+   * no toast com a mensagem que o servidor mandou.
+   */
+  const duplicateRule = async (rule: AutomationRuleRow) => {
+    setDuplicando(rule.id);
+    try {
+      const resposta = await fetch(`/api/v1/automation-rules/${rule.id}/duplicate`, {
+        method: "POST",
+      });
+      if (!resposta.ok) {
+        const corpo = (await resposta.json().catch(() => null)) as {
+          error?: { message?: string };
+        } | null;
+        throw new Error(corpo?.error?.message ?? t("Não foi possível duplicar a automação."));
+      }
+      toast.success(t("Automação duplicada. A cópia nasceu pausada."));
+      router.refresh();
+    } catch (erro) {
+      toast.error(erro instanceof Error ? erro.message : t("Não foi possível duplicar a automação."));
+    } finally {
+      setDuplicando(null);
+    }
   };
 
   if (isLoading) {
@@ -163,6 +193,16 @@ export function RulesTab() {
                   aria-label={t("Editar automação")}
                 >
                   <PencilSimple />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => duplicateRule(r)}
+                  disabled={duplicando === r.id}
+                  aria-label={t("Duplicar automação")}
+                >
+                  <Copy />
                 </Button>
                 <Button
                   type="button"
