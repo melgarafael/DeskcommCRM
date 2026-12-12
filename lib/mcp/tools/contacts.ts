@@ -14,7 +14,9 @@ import {
   listContactsHandler,
   getContactHandler,
   patchContactHandler,
+  createContactHandler,
 } from "@/app/api/v1/contacts/_handler";
+import type { ContactCreate } from "@/lib/schemas";
 import type { McpToolDefinition } from "../types";
 import { CAMPOS_PROPONIVEIS, proporDadoDoContato } from "@/lib/contacts/proposta-de-dado";
 import { ESCOPO_CONTATOS_ESCRITA, tokenTemEscopo } from "@/lib/api/escopos-do-token";
@@ -621,5 +623,199 @@ export const crmUpdateContact: McpToolDefinition<typeof atualizacaoShape> = {
       ...(semEscopo.length > 0 ? { campos_que_exigem_escrita: semEscopo } : {}),
       mensagem: ENSINO_SEM_ESCRITA,
     };
+  },
+};
+
+// ---------------------------------------------------------------------------
+// crm_create_contact — cadastrar SEM mensagem, SEM card e SEM conversa (#5900)
+// ---------------------------------------------------------------------------
+
+const criacaoShape = {
+  name: z.string().min(1).max(200).describe("Nome do cliente."),
+  phone_number: z
+    .string()
+    .regex(/^\+\d{8,15}$/)
+    .optional()
+    .describe("telefone principal em formato internacional (+551****8888)"),
+  email: z.string().email().optional().describe("e-mail do cliente"),
+  source: z
+    .string()
+    .min(1)
+    .max(80)
+    .optional()
+    .describe('de onde veio o cadastro (ex.: "monde"); omitido, fica "mcp"'),
+};
+
+/** A ficha do contato que já existia — o mínimo para a integração decidir. */
+function recorteDoContatoExistente(contato: {
+  id: string;
+  name: string | null;
+  email: string | null;
+  phone_number: string | null;
+  source: string | null;
+}) {
+  return {
+    id: contato.id,
+    name: contato.name,
+    email: contato.email,
+    phone_number: contato.phone_number,
+    source: contato.source,
+  };
+}
+
+/**
+ * A PORTA QUE NÃO ABRE CONVERSA.
+ *
+ * `createContactHandler` decide se abre conversa pela `porta` que recebe
+ * (`lib/contacts/conversa-ao-criar.ts`): a `manual`, padrão da rota, ABRE. Aqui
+ * isso seria errado por desenho — a rotina copia clientes do ERP em lote, e cada
+ * contato copiado viraria uma conversa vazia na caixa de entrada, sem ninguém do
+ * outro lado e sem ninguém para atender. A porta `prospeccao` é, na regra
+ * `ABRE_CONVERSA`, a que NÃO abre por este caminho — a prospecção abre a dela por
+ * conta própria, e esta ferramenta não abre nenhuma. Não usamos `manual` e não
+ * tocamos em `_handler.ts`/`route.ts`: uma porta dedicada ("integracao") seria
+ * outro recorte.
+ */
+const PORTA_SEM_CONVERSA = { porta: "prospeccao" } as const;
+
+/**
+ * O ESCOPO FINO DECIDE SE CADASTRA.
+ *
+ * `requiresScope: "mcp:write"` é o gate do servidor — o mesmo de toda escrita.
+ * O poder de GRAVAR um cadastro, porém, vem do escopo `contacts:write`, a mesma
+ * escolha separada que a `crm_update_contact` cobra para gravar a ficha direto
+ * (#4517/#5313). Sem ele a ferramenta RECUSA: não existe "proposta de contato
+ * novo", e o agente da casa (`tokenScopes` ausente) não pode cadastrar gente a
+ * partir do texto da conversa. Quem conecta por OAuth recebe `contacts:write`
+ * quando marca a caixa à parte do consentimento (`lib/mcp/oauth/config.ts`).
+ */
+export const crmCreateContact: McpToolDefinition<typeof criacaoShape> = {
+  name: "crm_create_contact",
+  description:
+    "Cadastra um cliente novo no CRM com nome e ao menos telefone ou e-mail. NÃO envia mensagem " +
+    "ao cliente, NÃO cria negócio/card e NÃO abre conversa — é só o cadastro. Se o telefone ou o " +
+    "e-mail já pertence a outro contato desta empresa, nada é criado: retorna criado=false, " +
+    "motivo=ja_existe e o contato existente, para a integração decidir. Exige a permissão de " +
+    "cadastrar contatos (contacts:write) no token; sem ela, recusa.",
+  inputSchema: criacaoShape,
+  category: "write",
+  requiresRole: "agent",
+  requiresScope: "mcp:write",
+  handler: async (input, ctx) => {
+    // ── EM CONVERSA, CADASTRAR É SEMPRE UM TERCEIRO ────────────────────────
+    //
+    // A ferramenta não recebe `contact_id`, então todo cadastro feito durante um
+    // atendimento é de alguém que não é o contato do turno. A recusa é a mesma
+    // da `crm_update_contact`/`crm_get_contact` (#2158): motivo em texto para o
+    // modelo entender e seguir a conversa, em vez de criar um cadastro paralelo
+    // a partir do que ouviu. `ctx.contatoDoTurno` é contexto de CONFIANÇA.
+    if (ctx.contatoDoTurno) {
+      return {
+        criado: false,
+        motivo: "fora_da_conversa",
+        mensagem:
+          "esta conversa é com outra pessoa — cadastrar um cliente novo a partir dela é " +
+          "cadastrar um terceiro; siga a conversa com quem está falando.",
+      };
+    }
+
+    // ── A MESMA RÉGUA DA TELA ──────────────────────────────────────────────
+    //
+    // Sem telefone e sem e-mail o contato não é identificável e a criação vira
+    // lixo sem chave de deduplicação. A tela também exige um dos dois; aqui a
+    // recusa vem antes de qualquer escrita, para não gastar o handler.
+    if (!input.phone_number && !input.email) {
+      return {
+        criado: false,
+        motivo: "sem_identificacao",
+        mensagem:
+          "informe ao menos phone_number ou email — sem um dos dois o contato não pode ser " +
+          "cadastrado (a tela também exige um dos dois).",
+      };
+    }
+
+    if (!tokenTemEscopo(ctx.tokenScopes, ESCOPO_CONTATOS_ESCRITA)) {
+      return {
+        criado: false,
+        motivo: "sem_escopo_de_escrita",
+        mensagem:
+          "o token desta integração não tem a permissão de cadastrar contatos " +
+          "(contacts:write); peça ao responsável pelo token para incluir essa permissão.",
+      };
+    }
+
+    // O `source` ausente NÃO vira "manual": este contato não foi digitado por uma
+    // pessoa. "mcp" é a porta, e quem copia de um sistema manda o nome dele
+    // (ex.: "monde") para o cadastro contar a origem comercial.
+    const alvo: ContactCreate = {
+      name: input.name,
+      ...(input.phone_number ? { phone_number: input.phone_number } : {}),
+      ...(input.email ? { email: input.email } : {}),
+      source: input.source ?? "mcp",
+    };
+    const ctxDoHandler = {
+      organization_id: ctx.organizationId,
+      actor: ctx.actor,
+      requestId: ctx.requestId,
+    };
+
+    try {
+      const { contact } = await createContactHandler(
+        ctx.supabase,
+        ctxDoHandler,
+        alvo,
+        undefined,
+        PORTA_SEM_CONVERSA,
+      );
+      return {
+        criado: true,
+        contato: recorteDoContatoExistente(contact),
+      };
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+
+      // ── DUPLICADO NÃO É ERRO: é uma resposta (#5900) ─────────────────────
+      //
+      // O índice único parcial (`uniq_contacts_org_phone`/`uniq_contacts_org_email`)
+      // é o que decide; o handler traduz o 23505 em 409 `contact_exists` com o
+      // `contact_id` do contato vivo. A integração precisa do id para decidir
+      // (vincular card, atualizar ficha), então devolvemos a ficha em vez de
+      // lançar — e NADA é criado.
+      if (e.status === 409 && e.code === "contact_exists") {
+        const idExistente =
+          typeof e.details?.contact_id === "string" ? e.details.contact_id : null;
+        let existente;
+        if (idExistente) {
+          try {
+            const ficha = await getContactHandler(
+              ctx.supabase,
+              ctxDoHandler,
+              { contactId: idExistente, decryptPurpose: null },
+            );
+            existente = recorteDoContatoExistente(ficha);
+          } catch {
+            // A ficha não abriu (anonimizada, por exemplo): o id já basta para
+            // a integração agir, e perder o id por causa da leitura seria pior.
+            existente = { id: idExistente };
+          }
+        }
+        return {
+          criado: false,
+          motivo: "ja_existe",
+          ...(existente ? { contato: existente } : {}),
+          mensagem:
+            "já existe um contato com este telefone ou e-mail nesta empresa — nada foi criado; " +
+            "use o contato devolvido para decidir o próximo passo.",
+        };
+      }
+
+      // Qualquer outro erro do handler (validação, banco) vira resposta legível:
+      // o turno não morre numa exceção e o cadastro fica como estava.
+      return {
+        criado: false,
+        motivo: e.code,
+        mensagem: "não consegui cadastrar agora; o cadastro ficou como estava.",
+      };
+    }
   },
 };

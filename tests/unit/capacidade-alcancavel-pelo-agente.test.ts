@@ -146,6 +146,11 @@ const ESCRITA_QUE_E_TRABALHO_DE_ATENDENTE: ReadonlyArray<string> = [
   // — inclusive para o agente da casa (`tokenScopes` ausente), que continua
   // proibido de gravar por interpretação de texto (spec 17 §4b).
   "crm_update_contact",
+  // #5900 — `app/api/v1/contacts/` (POST) exige `agent`: cadastrar cliente é o
+  // trabalho de quem atende. O poder de GRAVAR o cadastro não vem do papel: a
+  // ferramenta RECUSA sem o escopo fino `contacts:write` do token (e o agente da
+  // casa não cadastra a partir do texto da conversa).
+  "crm_create_contact",
   // `app/api/v1/leads/[id]/lose/` — POST exige `agent`. Encerrar demanda que o
   // cliente declarou encerrada é o trabalho do dia (paridade medida na W2→base).
   "crm_close_demand",
