@@ -618,7 +618,12 @@ describe("o evento de ETAPA da Meta também sai pelo canal", () => {
         },
       }) as never,
     );
-    const f = vi.spyOn(globalThis, "fetch");
+    // O `fetch` responde aqui, de mentira, desde o começo do caso. Espião sem
+    // implementação só observa: se o nome do retrato fosse trocado, o envio
+    // seguiria para a rede de verdade. A asserção de zero chamadas continua.
+    const f = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(resposta({ eventsReceived: 1, eventsFailed: 0 }));
 
     const r = await conversaoDeEtapaMetaHandler.handle({
       ...evento,
@@ -732,20 +737,36 @@ describe("o texto de `evento_fora_do_canal` sai da mesma lista que o envio usa",
     expect(texto).not.toContain("Purchase");
   });
 
-  // Auditoria do P3 (achado 2): o registro parado guarda o evento com que nasceu
-  // e o reprocessamento o respeita. Escolher outro evento na etapa só vale para os
-  // PRÓXIMOS movimentos — o texto não pode mandar fazê-lo como se destravasse ESTE
-  // registro. O que destrava é a conexão direta + o botão, e o texto diz isso.
-  it("não promete que trocar o evento da etapa destrava o registro: diz o que o destrava e o que a troca muda", () => {
-    const texto = MOTIVO_LEGIVEL.evento_fora_do_canal;
-    expect(texto).toContain("este registro mantém o evento com que foi criado");
-    expect(texto).toContain("configure a conexão direta da Meta");
-    expect(texto).toContain("“Verificar ou tentar novamente”");
-    expect(texto).toContain("vale só para os próximos movimentos");
-    // O texto nunca mais usa a formulação que oferecia a troca como saída para o registro.
+  // Auditorias do P3: o motivo é lido em quatro situações — o canal ainda não
+  // repassa o evento (o `Lead` da página); o canal passou a repassar depois; a
+  // conexão direta foi configurada depois; nada mudou. Por isso o texto fala da
+  // ÚLTIMA TENTATIVA (não de um "não sai" permanente), manda tentar de novo pelo
+  // botão e só pede a conexão direta quando o canal não repassa o evento. O
+  // registro guarda o evento com que nasceu: mudar as escolhas da etapa vale para
+  // os PRÓXIMOS movimentos e não é oferecido como saída para ESTE registro.
+  it("fala da última tentativa, manda tentar de novo pelo botão e não promete que mudar a etapa destrava o registro", () => {
+    const texto = MOTIVO_LEGIVEL.evento_fora_do_canal ?? "";
+    // A parte fixa, inteira. A lista que vem depois é conferida no caso acima.
+    const [antesDaLista, lista] = texto.split("pelo canal saem ");
+    expect(antesDaLista).toBe(
+      "Na última tentativa, este evento de etapa não saiu pelo canal da conversa. " +
+        "Este registro mantém o evento com que foi criado. " +
+        "Para tentar de novo, use o botão “Verificar ou tentar novamente”; " +
+        "se o canal não repassar o evento (é o caso do Lead de quem veio pela página do anúncio), " +
+        "configure antes a conexão direta da Meta no formulário acima. " +
+        "Mudar as escolhas da etapa vale só para os próximos movimentos: ",
+    );
+    expect(lista).toMatch(/^".+" ou ".+"\.$/);
+    // Nunca mais as formulações reprovadas: o "não sai" permanente, a conexão
+    // direta como única saída e a troca de evento como conserto do registro.
+    expect(texto).not.toContain("não sai pelo canal");
+    expect(texto).not.toContain("Para enviá-lo, configure");
     expect(texto).not.toContain("Para esta etapa, escolha");
   });
 
+  // Este caso só prova que a FRASE existe no arquivo do botão. Que o botão é
+  // desenhado na linha do Histórico e pede a nova tentativa do evento certo está
+  // em `tests/unit/conversoes-historico-reprocessa-etapa-da-meta.test.tsx`.
   it("o botão que o texto manda apertar existe, com esse nome, no Histórico", () => {
     const botao = readFileSync(
       join(process.cwd(), "app/app/settings/conversoes/_reprocessar.tsx"),

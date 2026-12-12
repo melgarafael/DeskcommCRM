@@ -250,13 +250,19 @@ describe("segunda escolha para quem veio pela página do anúncio (#5190, P9)", 
     expect(caixa, "o aviso de sem saída do evento da página não foi desenhado").not.toBeNull();
     expect(caixa).toHaveAttribute("role", "alert");
     const texto = caixa?.textContent ?? "";
-    expect(texto).toContain("não sai pelo canal da conversa");
-    expect(texto).toContain("O mesmo evento");
-    expect(texto).toContain("conexão direta da Meta");
-    // Auditoria do P3 (achado 2): voltar ao mesmo evento só vale para os PRÓXIMOS
-    // movimentos; o que já ficou parado só sai pela conexão direta + o botão.
-    expect(texto).toContain("vale só para os próximos movimentos");
-    expect(texto).toContain("“Verificar ou tentar novamente”");
+    // Auditorias do P3: voltar ao mesmo evento só vale para os PRÓXIMOS
+    // movimentos; o que já ficou parado DEPENDE da conexão direta e, com ela
+    // ligada, o botão do Histórico pede uma nova tentativa. O texto inteiro:
+    expect(texto).toBe(
+      "O evento escolhido para quem veio pela página do anúncio não sai pelo canal da conversa. " +
+        "Voltar esta escolha para “O mesmo evento” vale só para os próximos movimentos. " +
+        "O que já ficou parado com este evento depende da conexão direta da Meta, configurada no formulário acima; " +
+        "com ela ligada, use o botão “Verificar ou tentar novamente”, no Histórico de envios, para pedir uma nova tentativa.",
+    );
+    // Nunca mais a formulação reprovada: "só sai ... depois do botão" fazia do
+    // botão o único gatilho e da saída uma certeza.
+    expect(texto).not.toContain("só sai");
+    expect(texto).not.toContain("depois do botão");
 
     // Voltar para "O mesmo evento" tira o aviso.
     fireEvent.change(selectPagina, { target: { value: "" } });

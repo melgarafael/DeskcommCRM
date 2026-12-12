@@ -305,13 +305,15 @@ async function enviar(
   // para quem veio pelo clique-para-WhatsApp (`business_messaging`).
   //
   // O detalhe NÃO manda "escolher outro evento" como se isso destravasse o
-  // registro: ele guarda o evento com que nasceu (o retrato) e o reprocessamento
-  // o respeita, então este registro não sai; trocar a escolha da etapa só vale
-  // para os PRÓXIMOS movimentos. O texto diz as duas coisas.
+  // registro: ele guarda o evento com que nasceu (o retrato) e a nova tentativa
+  // o respeita; trocar a escolha da etapa só vale para os PRÓXIMOS movimentos.
+  // E ele não diz "nunca": a recusa é DESTA tentativa, pela origem lida agora —
+  // um registro recusado ainda aceita nova tentativa, e com outra origem lida a
+  // mesma linha passaria. Daí "com a origem atual". O texto diz as duas coisas.
   if (comClique && ehEventoDaPagina(nomeNoFio)) {
     return {
       tipo: "permanente",
-      detalhe: `O evento "${nomeNoFio}" só vale para quem veio pela página do anúncio, e este contato veio pelo clique-para-WhatsApp. Este registro não será enviado. A escolha de evento da etapa vale para os próximos movimentos.`,
+      detalhe: `O evento "${nomeNoFio}" só vale para quem veio pela página do anúncio, e este contato veio pelo clique-para-WhatsApp. Este registro não pode ser enviado com a origem atual. A escolha de evento da etapa vale para os próximos movimentos.`,
     };
   }
   // ─── A RÉGUA DA IDENTIDADE MUDOU (issue #3149) ────────────────────────────

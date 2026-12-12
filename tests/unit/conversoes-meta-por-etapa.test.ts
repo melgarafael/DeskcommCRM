@@ -42,12 +42,37 @@ const FBCLID = "IwZXh0bgNhZW0BMABwZG9mA2FkaWQ_aem_sCQGDxQ4J562Tyyhpw7vtg";
 let tabelas: Record<string, unknown>;
 const upserts: Record<string, unknown>[] = [];
 
+/**
+ * O que o banco devolve de verdade: só as colunas pedidas no `.select(...)`.
+ *
+ * O banco de mentira devolvia a linha inteira, qualquer que fosse a lista
+ * pedida. Com isso, tirar `meta_event_da_pagina` de `COLUNAS`
+ * (`lib/conversoes/regras-meta.ts`) deixava este arquivo verde: a regra chegava
+ * com um campo que o código nem tinha pedido, e só o teste de tela inteira via o
+ * recurso desligar (QA do ajuste 3 da #5190). A linha da regra agora passa por
+ * este filtro, e os casos de "quem veio pela página" reprovam por COMPORTAMENTO
+ * quando a coluna sai da lista.
+ *
+ * Coluna pedida que a linha de mentira não tem continua ausente — o filtro não
+ * inventa `null`. O caso "nulo ≡ ausente" do P5 depende dessa diferença.
+ */
+function soAsColunasPedidas<T>(linha: T, pedidas: string | undefined): T {
+  if (pedidas === undefined || linha === null || typeof linha !== "object") return linha;
+  const nomes = new Set(pedidas.split(",").map((coluna) => coluna.trim()));
+  if (nomes.has("*")) return linha;
+  return Object.fromEntries(Object.entries(linha).filter(([coluna]) => nomes.has(coluna))) as T;
+}
+
 /** Banco de mentira com o livro-razão de verdade: o que foi gravado é relido. */
 function fakeAdmin() {
   return {
     from(tabela: string) {
+      let colunasPedidas: string | undefined;
       const construtor = {
-        select: () => construtor,
+        select: (colunas?: string) => {
+          colunasPedidas = colunas;
+          return construtor;
+        },
         eq: () => construtor,
         neq: () => construtor,
         in: () => construtor,
@@ -60,7 +85,15 @@ function fakeAdmin() {
         or: () => construtor,
         order: () => construtor,
         limit: () => construtor,
-        maybeSingle: async () => ({ data: tabelas[tabela] ?? null, error: null }),
+        maybeSingle: async () => ({
+          // Só a regra da etapa é filtrada pela lista pedida: é a leitura que este
+          // arquivo vigia. As outras tabelas seguem devolvendo a linha inteira.
+          data:
+            tabela === "meta_ads_conversion_rules"
+              ? soAsColunasPedidas(tabelas[tabela] ?? null, colunasPedidas)
+              : (tabelas[tabela] ?? null),
+          error: null,
+        }),
         upsert: async (valores: Record<string, unknown>) => {
           if (tabela === "ad_conversion_dispatches") {
             upserts.push(valores);
@@ -456,13 +489,22 @@ describe("evento da etapa para quem veio pela página (#5190)", () => {
   });
 
   it("leitura com meta_event_da_pagina desconhecido cai para null sem descartar a regra (P2)", async () => {
+    // Este banco de mentira também só devolve as colunas pedidas (ver
+    // `soAsColunasPedidas`): é ele que serve a leitura em LISTA, a da tela.
     const adminLista = {
       from: () => {
+        let colunasPedidas: string | undefined;
         const q = {
-          select: () => q,
+          select: (colunas?: string) => {
+            colunasPedidas = colunas;
+            return q;
+          },
           eq: () => q,
           maybeSingle: async () => ({
-            data: regra({ meta_event: "QualifiedLead", meta_event_da_pagina: "EventoFuturo" }),
+            data: soAsColunasPedidas(
+              regra({ meta_event: "QualifiedLead", meta_event_da_pagina: "EventoFuturo" }),
+              colunasPedidas,
+            ),
             error: null,
           }),
           then: (resolve: (v: unknown) => unknown) =>
@@ -470,7 +512,7 @@ describe("evento da etapa para quem veio pela página (#5190)", () => {
               data: [
                 regra({ meta_event: "QualifiedLead", meta_event_da_pagina: "EventoFuturo" }),
                 regra({ id: "r2", meta_event: "InitiateCheckout", meta_event_da_pagina: "Lead" }),
-              ],
+              ].map((linha) => soAsColunasPedidas(linha, colunasPedidas)),
               error: null,
             }).then(resolve),
         };
@@ -487,6 +529,37 @@ describe("evento da etapa para quem veio pela página (#5190)", () => {
     expect(lista).toHaveLength(2);
     expect(lista[0]?.metaEventDaPagina).toBeNull();
     expect(lista[1]?.metaEventDaPagina).toBe("Lead");
+  });
+
+  // GUARDA DA LEITURA (QA do ajuste 3): a escolha da página só existe para o
+  // envio se a leitura da regra PEDIR a coluna ao banco. Tirar
+  // `meta_event_da_pagina` de `COLUNAS` (`lib/conversoes/regras-meta.ts`) faz a
+  // escolha chegar vazia e o recurso desligar sem erro nenhum. O caso tem duas
+  // metades porque a segunda só vale com a primeira: se o banco de mentira voltar
+  // a devolver a linha inteira, a guarda deixa de enxergar e todo o resto fica
+  // verde outra vez.
+  it("a leitura da regra pede `meta_event_da_pagina` ao banco, e o banco de mentira só devolve o que foi pedido", async () => {
+    base(daPaginaComUtmMeta);
+    tabelas.meta_ads_conversion_rules = regra({
+      meta_event: "QualifiedLead",
+      meta_event_da_pagina: "Lead",
+    });
+    const admin = createAdminClient();
+
+    // 1. O banco de mentira filtra: o que não foi pedido não volta.
+    const { data: parcial } = await admin
+      .from("meta_ads_conversion_rules")
+      .select("id, meta_event")
+      .maybeSingle();
+    expect(parcial).toEqual({ id: "r1", meta_event: "QualifiedLead" });
+
+    // 2. A leitura de verdade pede a coluna, e por isso enxerga a escolha.
+    const lida = await lerRegraMetaDaEtapa(admin, ORG, ORCAMENTO);
+    expect(lida?.metaEvent).toBe("QualifiedLead");
+    expect(
+      lida?.metaEventDaPagina,
+      "a leitura da regra não trouxe a escolha da página: `meta_event_da_pagina` saiu da lista de colunas?",
+    ).toBe("Lead");
   });
 
   it("página com Lead configurado: sai Lead em system_generated e grava Lead no retrato (P3)", async () => {
@@ -522,7 +595,11 @@ describe("evento da etapa para quem veio pela página (#5190)", () => {
       meta_event_da_pagina: "Lead",
     });
     tabelas.ad_platform_connections = null;
-    const spy = vi.spyOn(globalThis, "fetch");
+    // O `fetch` responde AQUI, de mentira, desde o começo do caso. Espião sem
+    // implementação só observa: se o código parasse de segurar o envio, a
+    // chamada seguiria para a rede de verdade (aconteceu numa sabotagem da
+    // auditoria do P3). A asserção de zero chamadas continua sendo a prova.
+    const spy = aceito();
 
     const r = await conversaoDeEtapaMetaHandler.handle(mudouDeEtapa());
 
@@ -578,7 +655,10 @@ describe("evento da etapa para quem veio pela página (#5190)", () => {
   // restrito têm a identidade de página disponível no banco e não podem usá-la.
   describe("campo vazio mantém o envio de antes, inteiro (P5)", () => {
     const RELOGIO = new Date("2026-12-11T15:00:00.000Z");
-    afterEach(() => vi.useRealTimers());
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    });
 
     async function rodada(
       contato: unknown,
@@ -588,6 +668,12 @@ describe("evento da etapa para quem veio pela página (#5190)", () => {
       vi.restoreAllMocks();
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(RELOGIO);
+      // O congelado compara a URL inteira, e o host dela sai de
+      // `META_ADS_GRAPH_BASE_URL`. O caso não pode herdar a variável de quem roda
+      // a suíte (uma bancada com receptor local a deixa preenchida): vazia aqui,
+      // vale o host padrão do produto, que é o que a `main` mandava. A rede
+      // continua simulada pelo `aceito()` logo abaixo.
+      vi.stubEnv("META_ADS_GRAPH_BASE_URL", "");
       upserts.length = 0;
       base(contato);
       tabelas.meta_ads_click_refs = {
@@ -900,11 +986,14 @@ describe("evento da etapa para quem veio pela página (#5190)", () => {
     if (r.tipo === "permanente") {
       expect(r.detalhe).toContain("Lead");
       expect(r.detalhe).toMatch(/página/i);
-      // Ajuste 2 da auditoria: o detalhe diz que ESTE registro não sai e que a
-      // escolha da etapa vale para os próximos movimentos — não promete que trocar
-      // a escolha o destrava (o registro guarda o evento com que nasceu).
-      expect(r.detalhe).toContain("Este registro não será enviado");
+      // O detalhe diz que ESTE registro não pode sair COM A ORIGEM ATUAL e que a
+      // escolha da etapa vale para os próximos movimentos. Ele não promete que
+      // trocar a escolha o destrava (o registro guarda o evento com que nasceu),
+      // e também não diz "nunca": a trava olha a origem lida NA HORA da tentativa,
+      // e um registro recusado ainda aceita nova tentativa (segunda auditoria).
+      expect(r.detalhe).toContain("Este registro não pode ser enviado com a origem atual");
       expect(r.detalhe).toContain("vale para os próximos movimentos");
+      expect(r.detalhe).not.toContain("não será enviado");
       expect(r.detalhe).not.toContain("escolha um evento da lista principal");
     }
     expect(spy).not.toHaveBeenCalled();
@@ -914,10 +1003,11 @@ describe("evento da etapa para quem veio pela página (#5190)", () => {
   //
   // A origem que decide é a do PRIMEIRO contato do cliente com o anúncio — o que
   // está em `contacts.source_metadata` (a estampa só grava quando o contato ainda
-  // não tem origem). É a mesma origem que o CRM já usa em TODO evento de etapa e
-  // na venda: o campo novo não cria uma segunda noção de origem. O clique-para-
-  // WhatsApp de AGORA (a prova do `LeadSubmitted`) mora no negócio, é outra coisa,
-  // e nada aqui o consulta.
+  // não tem origem). É a mesma origem que o CRM já usa nos envios à META, em todo
+  // evento de etapa e na venda (no Google a origem vem do negócio): o campo novo
+  // não cria uma segunda noção de origem. A prova do `LeadSubmitted` é outra
+  // coisa, e nada aqui a consulta: hoje ela é por clique
+  // (`meta_ctwa_click_dispatches`), e a que mora no negócio é o caminho legado.
   describe("'veio pela página' é a origem do PRIMEIRO contato com o anúncio (achado 1)", () => {
     const regraComLead = () => regra({ meta_event: "QualifiedLead", meta_event_da_pagina: "Lead" });
     /** O que o negócio guarda de origem (a jornada de agora), à parte do contato. */
@@ -1025,7 +1115,9 @@ describe("evento da etapa para quem veio pela página (#5190)", () => {
         meta_event_da_pagina: null,
       });
       tabelas.ad_conversion_dispatches = retratoLead();
-      const spy = vi.spyOn(globalThis, "fetch");
+      // Resposta local desde o começo (ver o caso P3 acima): sem a trava, o envio
+      // cai neste `fetch` de mentira e o vermelho vem da asserção, nunca da rede.
+      const spy = aceito();
 
       const r = await conversaoDeEtapaMetaHandler.handle(reenvio());
 
@@ -1038,12 +1130,13 @@ describe("evento da etapa para quem veio pela página (#5190)", () => {
         detail: expect.stringContaining('O evento "Lead" só vale para quem veio pela página'),
       });
       // O texto que a pessoa lê no Histórico não promete que trocar a escolha da
-      // etapa destrava este registro (ajuste 2 da auditoria).
+      // etapa destrava este registro, e diz que a recusa vale para a origem atual.
       const detalheNoHistorico = String(
         (tabelas.ad_conversion_dispatches as Record<string, unknown>).detail,
       );
-      expect(detalheNoHistorico).toContain("Este registro não será enviado");
+      expect(detalheNoHistorico).toContain("Este registro não pode ser enviado com a origem atual");
       expect(detalheNoHistorico).toContain("vale para os próximos movimentos");
+      expect(detalheNoHistorico).not.toContain("não será enviado");
       expect(detalheNoHistorico).not.toContain("lista principal");
       // Nenhuma gravação carrega outro nome de evento.
       expect(upserts.length).toBeGreaterThan(0);

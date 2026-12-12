@@ -91180,11 +91180,13 @@ grant execute on function public.fn_conversation_release_if_unanswered(uuid, uui
 
 -- ---- evento da etapa da Meta para quem veio pela página (migration 9686, #5190) ----
 -- Espelho de supabase/migrations/20261211210000_9686_evento-da-pagina-por-etapa.sql.
--- Coluna opcional `meta_event_da_pagina` com CHECK próprio separado de `meta_event`
--- (o banco recusa `Lead` no evento principal; que o clique-para-WhatsApp não receba
--- `Lead` depende também da seleção pela origem e da trava do transporte), num único
--- bloco `do $...$` para o `update.sh` sem `ON_ERROR_STOP` nunca deixar a tabela sem
--- a guarda, e atualização do gatilho `fn_marcar_configuracao_regra_meta` para
+-- Coluna opcional `meta_event_da_pagina` com CHECK próprio, que só admite `null` ou
+-- `Lead` nela. Quem recusa `Lead` no evento principal é o CHECK de `meta_event`
+-- (`meta_ads_conversion_rules_evento_conhecido`), que este bloco não toca; que o
+-- clique-para-WhatsApp não receba `Lead` depende de duas proteções da aplicação (a
+-- seleção pela origem do contato e a trava do transporte). Tudo num único bloco
+-- `do $...$`, para o `update.sh` sem `ON_ERROR_STOP` nunca deixar a tabela sem a
+-- guarda, mais a atualização do gatilho `fn_marcar_configuracao_regra_meta` para
 -- renovar `configured_at` na troca.
 do $eventoPagina9686$ begin
   alter table public.meta_ads_conversion_rules
@@ -91202,7 +91204,7 @@ do $eventoPagina9686$ begin
     check (meta_event_da_pagina is null or meta_event_da_pagina in ('Lead'));
 
   comment on column public.meta_ads_conversion_rules.meta_event_da_pagina is
-    'Evento padrão da Meta enviado nesta etapa somente para quem veio pela página do anúncio (#5190). Nulo mantém o evento de meta_event. O CHECK próprio, separado de meta_event, só garante que Lead nunca seja gravado no evento principal; que o clique-para-WhatsApp não receba Lead depende também da seleção pela origem do contato e da trava do transporte.';
+    'Evento padrão da Meta enviado nesta etapa somente para quem veio pela página do anúncio (#5190). Nulo mantém o evento de meta_event. O CHECK desta coluna (meta_ads_conversion_rules_evento_da_pagina_conhecido) só admite nulo ou Lead aqui. Quem impede Lead no evento principal é o CHECK de meta_event (meta_ads_conversion_rules_evento_conhecido), que esta coluna não altera. Que o clique-para-WhatsApp não receba Lead depende de duas proteções da aplicação: a seleção pela origem do contato e a trava do transporte.';
 end $eventoPagina9686$;
 
 create or replace function public.fn_marcar_configuracao_regra_meta()

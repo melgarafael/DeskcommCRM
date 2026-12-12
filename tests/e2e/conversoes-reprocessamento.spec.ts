@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
-import { expect, test } from "./helpers/test";
+import { expect, test, type Locator, type Page } from "./helpers/test";
 import { credenciaisSupabaseDeTeste } from "../../scripts/lib/env-de-teste";
 import { lerCreds, loginComoAdmin } from "./helpers/login-admin";
 
@@ -204,6 +204,33 @@ test("regras de etapa da Meta: sem conexão direta, aparecem quando a venda sai 
   }
 });
 
+/**
+ * A captura do cartão de UMA regra, inteiro e sem a barra do topo por cima.
+ *
+ * O cartão ligado, com os avisos, é mais alto que a janela padrão. O Playwright
+ * então fotografa além da janela, e a barra do topo — que é `sticky` — sai
+ * desenhada por cima do cartão (foi o que as capturas da bancada mostraram).
+ * Duas medidas, e cada uma cobre um caso:
+ *  - a janela cresce até o cartão caber, com folga: a foto deixa de ser "além da
+ *    janela";
+ *  - a barra do topo fica invisível SÓ durante a foto (`style`), para o caso de o
+ *    cartão estar encostado no alto da janela, debaixo dela.
+ * A largura não muda: o desenho do cartão é o mesmo de quem usa a tela.
+ */
+async function capturaDoCartao(page: Page, cartao: Locator, caminho: string): Promise<void> {
+  const caixa = await cartao.boundingBox();
+  if (!caixa) throw new Error("O cartão da regra não está na tela.");
+  const janela = page.viewportSize() ?? { width: 1280, height: 720 };
+  const alturaNecessaria = Math.ceil(caixa.height) + 240;
+  if (alturaNecessaria > janela.height)
+    await page.setViewportSize({ width: janela.width, height: alturaNecessaria });
+  await cartao.scrollIntoViewIfNeeded();
+  await cartao.screenshot({
+    path: caminho,
+    style: '[data-casca="topo"] { visibility: hidden !important; }',
+  });
+}
+
 test("regras de etapa da Meta: o evento da página (Lead) se escolhe pela tela, avisa o que custa e sobrevive ao recarregar", async ({
   page,
 }) => {
@@ -315,12 +342,20 @@ test("regras de etapa da Meta: o evento da página (Lead) se escolhe pela tela, 
     await expect(avisoDeCusto).toContainText("origem do primeiro contato do cliente com o anúncio");
     await expect(avisoSemSaida).toBeVisible();
     await expect(avisoSemSaida).toContainText("não sai pelo canal da conversa");
-    // Auditoria do P3: voltar ao mesmo evento só vale para os próximos movimentos.
+    // Auditorias do P3: voltar ao mesmo evento só vale para os próximos movimentos; o
+    // que já ficou parado depende da conexão direta e, com ela ligada, o botão do
+    // Histórico pede uma nova tentativa.
     await expect(avisoSemSaida).toContainText("vale só para os próximos movimentos");
+    await expect(avisoSemSaida).toContainText("depende da conexão direta da Meta");
+    await expect(avisoSemSaida).toContainText(
+      "use o botão “Verificar ou tentar novamente”, no Histórico de envios, para pedir uma nova tentativa",
+    );
     await expect(avisoDoEventoPrincipal).toHaveCount(0);
-    await regra.screenshot({
-      path: "evidence/5190-lead-pela-pagina/01-lead-escolhido-com-os-avisos.png",
-    });
+    await capturaDoCartao(
+      page,
+      regra,
+      "evidence/5190-lead-pela-pagina/01-lead-escolhido-com-os-avisos.png",
+    );
 
     // Salvar grava a coluna nova; o evento principal continua sendo um da lista de sempre.
     await salvar.click();
@@ -335,9 +370,11 @@ test("regras de etapa da Meta: o evento da página (Lead) se escolhe pela tela, 
     await expect(escolha).toHaveValue("Lead");
     await expect(avisoDeCusto).toBeVisible();
     await expect(avisoSemSaida).toBeVisible();
-    await regra.screenshot({
-      path: "evidence/5190-lead-pela-pagina/02-lead-persistido-apos-recarregar.png",
-    });
+    await capturaDoCartao(
+      page,
+      regra,
+      "evidence/5190-lead-pela-pagina/02-lead-persistido-apos-recarregar.png",
+    );
 
     // Voltar a "O mesmo evento" tira os avisos e grava vazio: a saída é pela tela.
     await escolha.selectOption({ label: "O mesmo evento" });
@@ -351,9 +388,11 @@ test("regras de etapa da Meta: o evento da página (Lead) se escolhe pela tela, 
     await expect(regra).toBeVisible();
     await expect(escolha).toHaveValue("");
     await expect(avisoDeCusto).toHaveCount(0);
-    await regra.screenshot({
-      path: "evidence/5190-lead-pela-pagina/03-de-volta-ao-mesmo-evento.png",
-    });
+    await capturaDoCartao(
+      page,
+      regra,
+      "evidence/5190-lead-pela-pagina/03-de-volta-ao-mesmo-evento.png",
+    );
   } finally {
     // `stage_id` da regra não tem chave estrangeira: apagar a etapa não leva a regra.
     await admin
