@@ -270,7 +270,10 @@ function MensagensAgendadasDialog({
 
   return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
+      {/* `[&>*]:min-w-0`: o DialogContent é grid, e item de grid não encolhe abaixo
+          do conteúdo. Sem isto, o nome longo do anexo (`truncate`, sem quebra) alargava
+          o diálogo além dos 375 px e empurrava Criar/Cancelar para fora da tela. */}
+      <DialogContent className="max-w-2xl [&>*]:min-w-0">
         <DialogHeader>
           <DialogTitle>{titulo}</DialogTitle>
         </DialogHeader>
