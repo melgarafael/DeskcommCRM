@@ -23,7 +23,7 @@ const GRAPH = flowGraphSchema.parse({
 
 type Row = Record<string, unknown>;
 
-function fakeDb(pointer: Row) {
+function fakeDb(pointer: Row, agendaEsperada?: string) {
   const tables: Record<string, Row[]> = {
     followup_flow_pointers: [pointer],
     contacts: [{ id: CONTACT, organization_id: ORG }],
@@ -45,7 +45,10 @@ function fakeDb(pointer: Row) {
         insert(obj: Row) {
           mode = "insert";
           payload = obj;
-          expect(obj).not.toHaveProperty("next_eval_at");
+          // #5349: sem `nextEvalAt` (inscrição individual) a coluna fica de fora
+          // e o default now() do banco decide; o lote manda o instante agendado.
+          if (agendaEsperada) expect(obj.next_eval_at).toBe(agendaEsperada);
+          else expect(obj).not.toHaveProperty("next_eval_at");
           return b;
         },
         eq(col: string, val: unknown) {
@@ -226,5 +229,40 @@ describe("enrollFollowupFlow", () => {
         requestId: "r-3923",
       }),
     ).rejects.toMatchObject({ message: "parcela_nao_encontrada" });
+  });
+
+  it("#5349 — individual continua imediata; só o lote manda next_eval_at agendado", async () => {
+    // A inscrição individual não pode mudar: quem está com o cliente na tela
+    // espera o fluxo começar agora. O agendamento é exclusivo do lote.
+    const imediata = fakeDb({
+      id: POINTER,
+      organization_id: ORG,
+      status: "active",
+      active_version_id: VERSION,
+    });
+    const semAgenda = await enrollFollowupFlow(imediata as never, {
+      organizationId: ORG,
+      pointerId: POINTER,
+      contactId: CONTACT,
+      actorUserId: null,
+      requestId: "r-individual",
+    });
+    expect(semAgenda.ok).toBe(true);
+
+    const inicio = new Date("2026-03-11T13:00:00.000Z");
+    const agendada = fakeDb(
+      { id: POINTER, organization_id: ORG, status: "active", active_version_id: VERSION },
+      inicio.toISOString(),
+    );
+    const comAgenda = await enrollFollowupFlow(agendada as never, {
+      organizationId: ORG,
+      pointerId: POINTER,
+      contactId: CONTACT,
+      actorUserId: null,
+      requestId: "r-lote",
+      nextEvalAt: inicio,
+    });
+    expect(comAgenda.ok).toBe(true);
+    if (comAgenda.ok) expect(comAgenda.enrollment.next_eval_at).toBe(inicio.toISOString());
   });
 });
