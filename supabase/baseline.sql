@@ -92039,6 +92039,37 @@ revoke execute on function public.fn_can_view_contact(uuid, uuid, uuid) from ano
 grant execute on function public.fn_can_view_contact(uuid, uuid, uuid)
   to authenticated, service_role;
 
+-- ---- a suspensão da régua da cobrança respeita o prazo do dono (migration 9691) ----
+-- Espelho de supabase/migrations/20261212140001_9691_suspensao_da_cobranca_respeita_o_prazo.sql.
+-- `aplicarRegua` decide sobre uma leitura e chama esta função depois; o "Dar prazo"
+-- gravado no meio era ignorado e a empresa ficava suspensa com prazo no futuro.
+-- A função passa a reconferir `prazo_extra_ate` sob o mesmo `for update`.
+-- Recria função: entra ANTES da VARREDURA anon (0116).
+create or replace function public.fn_cobranca_suspender_se_devendo(p_org uuid, p_motivo text)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_prazo timestamptz;
+begin
+  select a.prazo_extra_ate into v_prazo
+    from public.cobranca_assinaturas a
+   where a.organization_id = p_org and a.estado in ('em_atraso', 'cancelada')
+   for update;
+  if not found then
+    return jsonb_build_object('changed', false, 'motivo', 'nao_deve');
+  end if;
+  if v_prazo is not null and v_prazo > now() then
+    return jsonb_build_object('changed', false, 'motivo', 'prazo_extra');
+  end if;
+  return public.fn_suspender_organizacao(p_org, 'cobranca', p_motivo, null);
+end;
+$$;
+
+revoke execute on function public.fn_cobranca_suspender_se_devendo(uuid, text) from public, anon, authenticated;
+grant execute on function public.fn_cobranca_suspender_se_devendo(uuid, text) to service_role;
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
@@ -93144,7 +93175,11 @@ create policy "tenant_isolation_ai_invocations_write" on "public"."ai_invocation
 
 drop policy if exists "tenant_isolation_contacts_all" on "public"."contacts";
 drop policy if exists "tenant_isolation_contacts_read" on "public"."contacts";
-create policy "tenant_isolation_contacts_read" on "public"."contacts" for select using ("organization_id" in (select public.fn_user_org_ids()) or public.fn_is_platform_admin());
+-- `tenant_isolation_contacts_read` NÃO nasce aqui: desde a 9661 a leitura de
+-- `contacts` é por `fn_can_view_contact` ("Só os seus"), no bloco da 9661 do
+-- apêndice, no fim do arquivo. A versão por organização criada neste ponto
+-- seria redefinição intermediária: rodaria a cada update e valeria para o
+-- Atendente até o bloco final chegar (o `drop` de lá cuida do clone antigo).
 -- A escrita de `contacts` é por comando desde a 9614 (apêndice, junto da 9613): não nasce nem é derrubada aqui.
 
 drop policy if exists "warmup_tenant_isolation_all" on "public"."channel_session_warmup";
