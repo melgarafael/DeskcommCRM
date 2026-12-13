@@ -1254,7 +1254,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
             className={cn(
               "min-h-11 rounded-full px-3 py-1 text-xs font-medium transition-colors lg:min-h-0 lg:px-2.5",
               mode === "note"
-                ? "bg-warning text-warning-fg"
+                ? "bg-warning text-bg"
                 : "text-muted-foreground hover:bg-muted",
             )}
           >

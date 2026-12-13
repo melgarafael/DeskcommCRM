@@ -93,11 +93,28 @@
   --color-neutral-900: #1c1a16;
   --color-neutral-950: #0e0d0a;
 
-  /* States (light) */
+  /* States (light)
+     A cor CHEIA de cada estado tem dois papéis: preenchimento (`bg-success`,
+     `border-warning`) e, em muitas telas, a própria tinta do texto
+     (`<p className="text-warning">`). Por isso ela também é medida como texto,
+     no piso de 4,5:1 contra as três superfícies.
+
+     `warning` media 3,34 sobre a elevada e desce um degrau na MESMA matiz e no
+     MESMO croma (`h` 72,6° → 72°, C 0,114): é a cor de antes, mais escura.
+     `success` fica de fora por medição, não por esquecimento: escurecer o verde
+     da Sage o aproxima do accent verde o bastante para a reconciliação de
+     semânticas (lib/branding/contraste.ts) passar a girar a cor — e girar é
+     justamente o que apaga a cor da marca. Varri matiz de 100° a 175° com croma
+     de 0,7× a 1,8× e NENHUM hex fecha o piso sem mexer nas métricas da régua;
+     o texto de sucesso é `success-fg` (5,85:1 na elevada). Medido em
+     tests/unit/contraste-dos-tokens-de-base.test.ts.
+
+     Os `-bg` continuam com o literal antigo de propósito: são a TINTA de fundo
+     do selo, e escurecê-la junto mudaria o chip inteiro, não só a legibilidade. */
   --color-success: #5a8a5f;
   --color-success-bg: rgba(90, 138, 95, 0.12);
   --color-success-fg: #41673f;
-  --color-warning: #b07a2b;
+  --color-warning: #966102;
   --color-warning-bg: rgba(176, 122, 43, 0.12);
   --color-warning-fg: #875a1a;
   --color-error: #a94a3c;
@@ -343,7 +360,7 @@
   --color-success: #5a8a5f;
   --color-success-bg: rgba(90, 138, 95, 0.12);
   --color-success-fg: #41673f;
-  --color-warning: #b07a2b;
+  --color-warning: #966102;
   --color-warning-bg: rgba(176, 122, 43, 0.12);
   --color-warning-fg: #875a1a;
   --color-error: #a94a3c;
@@ -453,7 +470,13 @@
   --color-neutral-900: #161510;
   --color-neutral-950: #0c0b08;
 
-  /* States (dark) */
+  /* States (dark)
+     Mesma regra do claro: a cor cheia também vira tinta de texto e mede 4,5:1
+     contra as três superfícies. Aqui ela já cabe — `success` 5,23, `warning`
+     5,81 e `info` 6,00 na elevada. A exceção é `error`: 4,37 na elevada, e
+     clarear o bastante move a matiz o suficiente para reordenar a
+     reconciliação de semânticas (branding-contraste.test.ts). Dívida declarada
+     no teste; a tinta de erro no escuro é `error-fg` (6,01). */
   --color-success: #82a077;
   --color-success-bg: rgba(130, 160, 119, 0.18);
   --color-success-fg: #a4ba9a;
