@@ -180,7 +180,7 @@ begin
   perform pg_advisory_xact_lock(hashtextextended(p_org::text, 2284));
   if exists (select 1 from public.agent_inbox_items
               where organization_id = p_org and kind = 'cobranca' and ref_kind = 'plano'
-                and created_at >= public.fn_mes_de_custo(p_org)) then
+                and created_at >= (select f.inicio from public.fn_mes_de_custo(p_org) f)) then
     return false;
   end if;
   insert into public.agent_inbox_items (organization_id, kind, severity, title, body, ref_kind, ref_id)
