@@ -181,14 +181,23 @@ function useDocumentoVisivel(): boolean {
  * aplicada ao recorte; a atrasada devolve o que já está aplicado.
  *
  * O registro é por RECORTE (organização + filtros), não por URL: é o conjunto
- * que a tela compara entre si. `APLICADAS` guarda só o último payload, e o
- * mapa não cresce com o tempo — no máximo um punhado de recortes por sessão.
+ * que a tela compara entre si. `APLICADAS` guarda os DOIS números que a tela
+ * desenha — não o payload inteiro —, porque a LEVE também precisa entrar no
+ * registro: sem isso a guarda só protegia num sentido (a leve nunca era a
+ * "aplicada", então uma completa atrasada passava por cima dela), e o mapa não
+ * cresce com o tempo — no máximo um punhado de recortes por sessão.
+ *
+ * Duas completas do MESMO recorte e da MESMA URL não se sobrepõem: a de baixo
+ * devolve a promessa da de cima (`COMPLETAS_EM_VOO`). O caso vivo da guarda é
+ * completo × leve — e duas completas de URLs diferentes que caem no mesmo
+ * recorte (é aí que a mais velha poderia voltar com o número do passado).
  * Nada disto roda no servidor: `queryFn` só é chamado no cliente (a contagem
  * nunca é pré-buscada no SSR — ver `hooks/ui/useDepoisDeMontar`).
  */
 const COMPLETAS_EM_VOO = new Map<string, Promise<ConversationCounts>>();
 const LEVES_EM_VOO = new Map<string, Promise<ContagemDaFila>>();
-const APLICADAS = new Map<string, { seq: number; dados: ConversationCounts }>();
+/** O que já foi aplicado ao recorte: a sequência e os dois números da tela. */
+const APLICADAS = new Map<string, { seq: number; fila?: number; unassigned?: number }>();
 let sequenciaDaContagem = 0;
 
 /**
@@ -228,10 +237,18 @@ export function pedirContagemCompleta(
     (dados) => {
       COMPLETAS_EM_VOO.delete(chave);
       const aplicada = APLICADAS.get(recorte);
+      const fila = dados.fila ?? dados.unassigned;
       // Chegou atrasada: o recorte já tem número mais novo. Devolve o que está
-      // aplicado, para o cache do react-query não voltar no tempo.
-      if (aplicada && minha < aplicada.seq) return aplicada.dados;
-      APLICADAS.set(recorte, { seq: minha, dados });
+      // aplicado NOS DOIS NÚMEROS que a tela desenha, sem voltar no tempo — e
+      // mantém as outras abas desta resposta, que não têm número concorrente.
+      if (aplicada && minha < aplicada.seq) {
+        return {
+          ...dados,
+          fila: aplicada.fila ?? fila,
+          unassigned: aplicada.unassigned ?? fila,
+        } as ConversationCounts;
+      }
+      APLICADAS.set(recorte, { seq: minha, fila, unassigned: dados.unassigned ?? fila });
       return dados;
     },
     (erro: unknown) => {
@@ -261,16 +278,25 @@ export function pedirContagemDaFila(
   const emVoo = LEVES_EM_VOO.get(chaveLeve);
   if (emVoo) return emVoo;
   const daCompleta = COMPLETAS_EM_VOO.get(chaveDoPedido(recorte, urlCompleta));
-  const minha = ++sequenciaDaContagem;
+  // Esperar a completa não é pedido novo: só a leve que de fato busca ganha
+  // sequência, senão ela passaria à frente da completa que a alimenta.
+  const minha = daCompleta ? 0 : ++sequenciaDaContagem;
   const pedido = (daCompleta ?? buscarLeve()).then(
     (dados) => {
       LEVES_EM_VOO.delete(chaveLeve);
+      const fila = dados.fila ?? dados.unassigned;
       const aplicada = APLICADAS.get(recorte);
-      if (aplicada && minha < aplicada.seq) {
-        const fila = aplicada.dados.fila ?? aplicada.dados.unassigned;
-        return { fila, unassigned: fila };
+      if (daCompleta) {
+        return { fila, unassigned: dados.unassigned ?? fila };
       }
-      return { fila: dados.fila ?? dados.unassigned, unassigned: dados.unassigned };
+      if (aplicada && minha < aplicada.seq) {
+        const f = aplicada.fila ?? aplicada.unassigned ?? fila;
+        return { fila: f, unassigned: aplicada.unassigned ?? f };
+      }
+      // A leve TAMBÉM entra no registro: sem isto, uma completa atrasada logo
+      // depois passaria por cima deste número com o do passado.
+      APLICADAS.set(recorte, { seq: minha, fila, unassigned: dados.unassigned ?? fila });
+      return { fila, unassigned: dados.unassigned ?? fila };
     },
     (erro: unknown) => {
       LEVES_EM_VOO.delete(chaveLeve);
