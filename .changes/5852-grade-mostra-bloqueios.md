@@ -1,6 +1,6 @@
 ---
-impacto: correcao
-secao: corrigido
+impacto: capacidade_nova
+secao: adicionado
 titulo: A grade da Agenda mostra o serviço bloqueado e o aparelho locado
 ---
 
