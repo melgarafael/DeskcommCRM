@@ -29,9 +29,11 @@ import { enrollFollowupFlow } from "@/lib/followup/enroll";
 import {
   MAX_CONTATOS_POR_LOTE,
   inscreverEmLote,
+  preverEmLote,
   type DbDaInscricaoEmLote,
 } from "@/lib/followup/inscricao-em-lote";
-import { RITMO_DO_LOTE_PADRAO, ritmoDoLoteSchema } from "@/lib/followup/ritmo-do-lote";
+import { RITMO_DO_LOTE_PADRAO, ritmoDoLoteSchema, type RitmoDoLote } from "@/lib/followup/ritmo-do-lote";
+import { fusoUtilizavel, fusoValido } from "@/lib/tempo/fusos";
 import { traduzir } from "@/lib/i18n/dicionario";
 
 export const dynamic = "force-dynamic";
@@ -40,6 +42,13 @@ const inscricaoEmLoteSchema = z.strictObject({
   pointer_id: z.string().uuid(),
   contact_ids: z.array(z.string().uuid()).min(1).max(MAX_CONTATOS_POR_LOTE),
   ritmo: ritmoDoLoteSchema.optional(),
+  /**
+   * `true` = só a PRÉVIA (#5411): a rota resolve os números e devolve
+   * `previa`/`total` sem chamar `inscreve`. É o que a tela usa para mostrar
+   * "quantos entram por dia, quantos dias e a primeira vaga" antes de
+   * confirmar. Sem o campo, inscreve de verdade (padrão de antes).
+   */
+  simular: z.boolean().optional(),
 });
 
 export async function POST(req: NextRequest): Promise<Response> {
@@ -69,6 +78,47 @@ export async function POST(req: NextRequest): Promise<Response> {
       details: parsed.error.flatten(),
     });
   }
+
+  /**
+   * O FUSO VEM DA ORGANIZAÇÃO QUANDO O CORPO NÃO O TRAZ (#5411).
+   *
+   * Antes, o schema preenchia `America/Sao_Paulo` em silêncio e o lote de uma
+   * organização em Manaus, Assunção ou Lisboa agendava no relógio de Brasília.
+   * `fusoUtilizavel` é a cadeia que o resto do produto usa: aceita o valor da
+   * coluna só se o `Intl` o reconhecer, senão cai no padrão — a coluna é texto
+   * livre e não tem CHECK (`supabase/baseline.sql`).
+   */
+  let fuso: string;
+  if (parsed.data.ritmo?.fuso !== undefined) {
+    // Fuso EXPLÍCITO e inexistente vira 422 ANTES de chegar ao `Intl`, que
+    // lançaria `RangeError` e derrubaria a chamada em 500. É o mesmo código e
+    // o mesmo formato dos outros erros de validação da rota.
+    if (!fusoValido(parsed.data.ritmo.fuso)) {
+      return fail("validation_failed", t("Campos inválidos."), 422, {
+        requestId,
+        details: {
+          formErrors: [],
+          fieldErrors: { "ritmo.fuso": [t("Fuso horário inexistente.")] },
+        },
+      });
+    }
+    fuso = parsed.data.ritmo.fuso;
+  } else {
+    const admin = createAdminClient();
+    const { data, error } = await admin
+      .from("organizations")
+      .select("timezone")
+      .eq("id", organizationId)
+      .maybeSingle();
+    if (error) {
+      return fail("internal_error", t("Não foi possível ler o fuso da organização."), 500, {
+        requestId,
+      });
+    }
+    fuso = fusoUtilizavel((data as { timezone?: string | null } | null)?.timezone);
+  }
+
+  const ritmo: RitmoDoLote = { ...RITMO_DO_LOTE_PADRAO, ...parsed.data.ritmo, fuso };
 
   const admin = createAdminClient();
   const db: DbDaInscricaoEmLote = {
@@ -103,11 +153,19 @@ export async function POST(req: NextRequest): Promise<Response> {
     },
   };
 
+  if (parsed.data.simular) {
+    const previa = await preverEmLote(
+      { db, clock: () => new Date() },
+      { contactIds: parsed.data.contact_ids, ritmo },
+    );
+    return ok({ simulado: true, ...previa }, { requestId });
+  }
+
   const resumo = await inscreverEmLote(
     { db, clock: () => new Date() },
     {
       contactIds: parsed.data.contact_ids,
-      ritmo: parsed.data.ritmo ?? RITMO_DO_LOTE_PADRAO,
+      ritmo,
     },
   );
 

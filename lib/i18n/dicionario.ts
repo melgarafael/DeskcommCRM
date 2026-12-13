@@ -23783,6 +23783,30 @@ export const DICIONARIO: Traducoes = {
   // gatilho do fluxo e com as etapas do funil; a caixa diz isso.
   "Buscar por nome ou gatilho…": { es: "Buscar por nombre o disparador…" },
   "Buscar por nome ou etapa…": { es: "Buscar por nombre o etapa…" },
+  // #5411 — inscrição em lote pela barra do quadro.
+  "Inscrever em follow-up…": { es: "Inscribir en seguimiento…" },
+  "Inscrever em follow-up": { es: "Inscribir en seguimiento" },
+  "O início de cada inscrição é distribuído por número e por dia, a partir de amanhã, no fuso da organização. Veja a prévia antes de confirmar.": {
+    es: "El inicio de cada inscripción se distribuye por número y por día, a partir de mañana, en la zona horaria de la organización. Consulta la vista previa antes de confirmar.",
+  },
+  "Fluxo de follow-up": { es: "Flujo de seguimiento" },
+  "Por dia": { es: "Por día" },
+  "Hora inicial": { es: "Hora inicial" },
+  "Hora final": { es: "Hora final" },
+  "Ver prévia": { es: "Ver vista previa" },
+  "Confirmar inscrição": { es: "Confirmar inscripción" },
+  "Fechar": { es: "Cerrar" },
+  "{n} inscritos, {r} recusados.": { es: "{n} inscritos, {r} rechazados." },
+  "{n} contatos em {numero}: {porDia} por dia, {dias} dia(s), a partir de {inicio}.": {
+    es: "{n} contactos en {numero}: {porDia} por día, {dias} día(s), a partir de {inicio}.",
+  },
+  "Não foi possível calcular a prévia.": { es: "No se pudo calcular la vista previa." },
+  "Não foi possível carregar os fluxos.": { es: "No se pudieron cargar los flujos." },
+  "Não foi possível inscrever o lote.": { es: "No se pudo inscribir el lote." },
+  "Fuso horário inexistente.": { es: "Zona horaria inexistente." },
+  "Não foi possível ler o fuso da organização.": {
+    es: "No se pudo leer la zona horaria de la organización.",
+  },
 };
 
 /**

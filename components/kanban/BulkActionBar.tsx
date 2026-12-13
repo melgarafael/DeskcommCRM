@@ -33,6 +33,7 @@ import { filtrarEtiquetas } from "@/lib/kanban/filtrar-etiquetas";
 import type { PipelineVocabulary, Stage } from "@/lib/kanban/types";
 import { LoseLeadDialog } from "./LoseLeadDialog";
 import { LevarLoteParaOutroFunilDialog } from "./LevarLoteParaOutroFunilDialog";
+import { InscreverEmFollowupEmLote } from "./InscreverEmFollowupEmLote";
 import { rotuloDoMembro } from "@/lib/users/rotulo-do-atendente";
 
 /**
@@ -332,6 +333,13 @@ export function BulkActionBar({
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
+            )}
+
+            {/* #5411: a rota do lote existia sem chamador. Fica sob o MESMO gate
+                do `requireRole("manager")` dela — `podeAtribuir` é ≥manager, e
+                mostrá-la a um `agent` prometeria um 403. */}
+            {podeAtribuir && (
+              <InscreverEmFollowupEmLote selectedIds={selectedIds} onConcluir={onClear} />
             )}
 
             <DropdownMenu>

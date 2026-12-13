@@ -13,3 +13,8 @@ janela — o padrão que já rendeu bloqueio de 12 horas.
 A resposta traz a prévia por número (quantos entram por dia, quantos dias) e o motivo de cada
 recusa, que não derruba o lote. Cada contato aceito continua sendo uma inscrição normal,
 visível e cancelável na fila. A inscrição individual não mudou: continua imediata.
+
+O teto de `por_dia` vale **por lote**: dois lotes no mesmo número e no mesmo dia podem somar
+até o dobro de `por_dia`. Contar o que já está agendado exigiria cruzar `followup_enrollments`
+com a conversa mais recente de cada contato (o número não é coluna da inscrição) e uma contagem
+por dia e por número; fica registrado como limite conhecido desta primeira entrega.

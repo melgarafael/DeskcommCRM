@@ -59,6 +59,11 @@ export interface PreviaDoNumero {
   dias: number;
   /** Início da primeira vaga (ISO) — o "a partir de amanhã às 10h" da tela. */
   primeiro_inicio: string;
+  /**
+   * O fuso em que a primeira vaga foi calculada. Vai na prévia para a tela
+   * mostrar a hora de PAREDE do tenant, e não o UTC do ISO (#5411).
+   */
+  fuso: string;
 }
 
 export interface ResumoDaInscricaoEmLote {
@@ -122,10 +127,55 @@ export async function inscreverEmLote(
       por_dia: input.ritmo.por_dia,
       dias: diasDoLote(input.ritmo, aceitos),
       primeiro_inicio: vagaDoLote(input.ritmo, agora, 0).next_eval_at.toISOString(),
+      fuso: input.ritmo.fuso,
     });
   }
   previa.sort((a, b) => a.numero.localeCompare(b.numero));
 
   const aceitos = itens.filter((i) => i.ok).length;
   return { aceitos, recusados: itens.length - aceitos, itens, previa };
+}
+
+/**
+ * A PRÉVIA DO LOTE, SEM INSCREVER NADA (#5411).
+ *
+ * A tela precisa mostrar "quantos entram por dia, quantos dias e a primeira
+ * vaga" ANTES de confirmar. Calcular isso no cliente exigiria o número de saída
+ * de cada contato — que só o servidor resolve (a conversa mais recente) — e uma
+ * segunda cópia de `vagaDoLote`. Então a MESMA rota responde a prévia com
+ * `simular: true`, sem chamar `inscreve`: nenhum contato é inscrito.
+ *
+ * `aceitos` aqui é PROJEÇÃO: todos os contatos únicos do lote, agrupados pelo
+ * número que o servidor encontrou. Recusas (contato já inscrito, sem canal) só
+ * aparecem na resposta da confirmação — antes de escrever não há como saber.
+ */
+export async function preverEmLote(
+  deps: DepsDaInscricaoEmLote,
+  input: { contactIds: string[]; ritmo: RitmoDoLote },
+): Promise<{ total: number; previa: PreviaDoNumero[] }> {
+  const agora = deps.clock();
+  const vistos = new Set<string>();
+  const porNumero = new Map<string, number>();
+
+  for (const contactId of input.contactIds) {
+    if (vistos.has(contactId)) continue;
+    vistos.add(contactId);
+    const numero = (await deps.db.numeroDoContato(contactId)) ?? NUMERO_DESCONHECIDO;
+    porNumero.set(numero, (porNumero.get(numero) ?? 0) + 1);
+  }
+
+  const previa: PreviaDoNumero[] = [];
+  for (const [numero, aceitos] of porNumero) {
+    previa.push({
+      numero,
+      aceitos,
+      por_dia: input.ritmo.por_dia,
+      dias: diasDoLote(input.ritmo, aceitos),
+      primeiro_inicio: vagaDoLote(input.ritmo, agora, 0).next_eval_at.toISOString(),
+      fuso: input.ritmo.fuso,
+    });
+  }
+  previa.sort((a, b) => a.numero.localeCompare(b.numero));
+
+  return { total: vistos.size, previa };
 }

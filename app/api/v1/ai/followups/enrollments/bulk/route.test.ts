@@ -1,0 +1,136 @@
+/**
+ * #5411 — os dois defeitos de FUSO da rota do lote, no nível da resposta.
+ *
+ *   1. sem `ritmo.fuso` no corpo, as vagas caem na janela do
+ *      `organizations.timezone` — não no literal "America/Sao_Paulo" que o
+ *      schema antigo injetava em silêncio;
+ *   2. `ritmo.fuso` inexistente responde 422 `validation_failed` — antes o
+ *      `Intl.DateTimeFormat` lançava `RangeError` e a rota saía 500.
+ *
+ * E fixa o contrato de `simular: true`: responde a prévia sem inscrever ninguém.
+ */
+const mocks = vi.hoisted(() => ({
+  auth: vi.fn(),
+  adminFrom: vi.fn(),
+  enroll: vi.fn(),
+}));
+
+vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
+vi.mock("@/lib/auth/require-role", () => ({ requireRole: mocks.auth }));
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({ from: (tabela: string) => mocks.adminFrom(tabela) }),
+}));
+vi.mock("@/lib/followup/enroll", () => ({ enrollFollowupFlow: mocks.enroll }));
+
+import { NextRequest } from "next/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { wallClock } from "@/lib/agent-engine/pacing/relogio-de-parede";
+
+import { POST } from "./route";
+
+const ORG = "11111111-1111-4111-8111-111111111111";
+const FLUXO = "f0000000-0000-4000-8000-0000000000aa";
+const NUMERO = "5511900000001";
+const CONTATOS = [
+  "c0000000-0000-4000-8000-000000000001",
+  "c0000000-0000-4000-8000-000000000002",
+];
+
+/** `organizations` — a leitura do fuso da organização. */
+function orgComFuso(timezone: string | null) {
+  const chain = {
+    select: () => chain,
+    eq: () => chain,
+    maybeSingle: async () => ({ data: { timezone }, error: null }),
+  };
+  return chain;
+}
+
+/** `conversations` — o número de saída de cada contato. */
+function conversaDoContato() {
+  const chain = {
+    select: () => chain,
+    eq: () => chain,
+    order: () => chain,
+    limit: () => chain,
+    maybeSingle: async () => ({ data: { channel_session_id: NUMERO }, error: null }),
+  };
+  return chain;
+}
+
+function pedido(corpo: Record<string, unknown>) {
+  return new NextRequest("http://localhost/api/v1/ai/followups/enrollments/bulk", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pointer_id: FLUXO, contact_ids: CONTATOS, ...corpo }),
+  });
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.adminFrom.mockImplementation((tabela: string) =>
+    tabela === "organizations" ? orgComFuso("America/Manaus") : conversaDoContato(),
+  );
+  mocks.enroll.mockResolvedValue({ ok: true, enrollment: { id: "e-1" } });
+  mocks.auth.mockResolvedValue({
+    ok: true,
+    user: { id: "u1", idioma: "pt-BR" },
+    org: { orgId: ORG, name: "Org", role: "manager" },
+  });
+});
+
+describe("POST .../enrollments/bulk — fuso (#5411)", () => {
+  it("sem ritmo no corpo, usa o fuso da organização (Manaus), não São Paulo", async () => {
+    const res = await POST(pedido({ simular: true }));
+    const body = (await res.json()) as {
+      data: { previa: Array<{ fuso: string; primeiro_inicio: string }> };
+    };
+
+    expect(res.status).toBe(200);
+    expect(body.data.previa[0].fuso).toBe("America/Manaus");
+
+    // 10h de parede em Manaus (UTC-4 no verão) — se a rota tivesse usado São
+    // Paulo (UTC-3), a parede seria 11h. A régua é a parede no fuso da org.
+    const parede = wallClock(new Date(body.data.previa[0].primeiro_inicio), "America/Manaus");
+    expect([parede.h, parede.mi]).toEqual([10, 0]);
+  });
+
+  it("ritmo sem fuso também cai no fuso da organização", async () => {
+    const res = await POST(pedido({ simular: true, ritmo: { por_dia: 5 } }));
+    const body = (await res.json()) as { data: { previa: Array<{ fuso: string }> } };
+
+    expect(res.status).toBe(200);
+    expect(body.data.previa[0].fuso).toBe("America/Manaus");
+  });
+
+  it("fuso inexistente responde 422 validation_failed e NÃO inscreve (não é 500)", async () => {
+    const res = await POST(
+      pedido({ ritmo: { fuso: "America/Asunción" } }), // o acento que o Intl recusa
+    );
+    const body = (await res.json()) as { error: { code: string } };
+
+    expect(res.status).toBe(422);
+    expect(body.error.code).toBe("validation_failed");
+    expect(mocks.enroll).not.toHaveBeenCalled();
+  });
+
+  it("simular: true devolve a prévia e não chama a inscrição", async () => {
+    const res = await POST(pedido({ simular: true, ritmo: { fuso: "America/Sao_Paulo" } }));
+    const body = (await res.json()) as {
+      data: { simulado: boolean; total: number; previa: unknown[] };
+    };
+
+    expect(res.status).toBe(200);
+    expect(body.data.simulado).toBe(true);
+    expect(body.data.total).toBe(2);
+    expect(mocks.enroll).not.toHaveBeenCalled();
+  });
+
+  it("sem simular, inscreve de verdade (201)", async () => {
+    const res = await POST(pedido({ ritmo: { fuso: "America/Sao_Paulo" } }));
+
+    expect(res.status).toBe(201);
+    expect(mocks.enroll).toHaveBeenCalledTimes(2);
+  });
+});

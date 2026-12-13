@@ -5,6 +5,7 @@ import { wallClock } from "@/lib/agent-engine/pacing/relogio-de-parede";
 import {
   NUMERO_DESCONHECIDO,
   inscreverEmLote,
+  preverEmLote,
   type DbDaInscricaoEmLote,
 } from "./inscricao-em-lote";
 
@@ -75,7 +76,14 @@ describe("inscrição em lote com ritmo por número (#5349)", () => {
     expect(dias.size).toBe(19);
     expect(dias.get("2026-03-29")).toBe(2);
     expect(resumo.previa).toEqual([
-      { numero: NUMERO, aceitos: 92, por_dia: 5, dias: 19, primeiro_inicio: "2026-03-11T13:00:00.000Z" },
+      {
+        numero: NUMERO,
+        aceitos: 92,
+        por_dia: 5,
+        dias: 19,
+        primeiro_inicio: "2026-03-11T13:00:00.000Z",
+        fuso: "America/Sao_Paulo",
+      },
     ]);
     // Nada começa antes de amanhã: o lote não despeja na janela de hoje.
     for (const a of db.agendados) {
@@ -159,5 +167,69 @@ describe("inscrição em lote com ritmo por número (#5349)", () => {
 
     expect(resumo.itens).toHaveLength(1);
     expect(db.agendados).toHaveLength(1);
+  });
+
+  it("a prévia (simular) não inscreve ninguém e projeta por número", async () => {
+    const lista = contatos(7);
+    const numeros: Record<string, string | null> = {};
+    lista.forEach((c, i) => {
+      numeros[c] = i < 5 ? "5511900000001" : "5511900000002";
+    });
+    const db = dbFake({ numeros });
+
+    const previa = await preverEmLote({ db, clock: () => AGORA }, {
+      contactIds: [...lista, "contato-0"], // duplicata no corpo não infla
+      ritmo: RITMO_5,
+    });
+
+    expect(previa.total).toBe(7);
+    expect(db.agendados).toHaveLength(0);
+    expect(previa.previa).toEqual([
+      {
+        numero: "5511900000001",
+        aceitos: 5,
+        por_dia: 5,
+        dias: 1,
+        primeiro_inicio: "2026-03-11T13:00:00.000Z",
+        fuso: "America/Sao_Paulo",
+      },
+      {
+        numero: "5511900000002",
+        aceitos: 2,
+        por_dia: 5,
+        dias: 1,
+        primeiro_inicio: "2026-03-11T13:00:00.000Z",
+        fuso: "America/Sao_Paulo",
+      },
+    ]);
+  });
+
+  it("o teto de por_dia vale POR LOTE — dois lotes no mesmo número e dia somam 2× (limite declarado em .changes)", async () => {
+    // A saída escolhida para o "teto entre lotes" (#5411) é DECLARAR o limite
+    // por lote (ver `.changes/5349-ritmo-do-lote.md`), não contar o que já está
+    // agendado. Este teste fixa o comportamento real: cada lote começa com o
+    // contador do zero. Se alguém implementar a contagem entre lotes, este teste
+    // fica vermelho e obriga a atualizar a declaração junto.
+    const numeros = Object.fromEntries(contatos(10).map((c) => [c, NUMERO]));
+
+    const primeiro = dbFake({ numeros });
+    await inscreverEmLote({ db: primeiro, clock: () => AGORA }, {
+      contactIds: contatos(5),
+      ritmo: RITMO_5,
+    });
+
+    const segundo = dbFake({ numeros });
+    await inscreverEmLote({ db: segundo, clock: () => AGORA }, {
+      contactIds: contatos(10).slice(5),
+      ritmo: RITMO_5,
+    });
+
+    expect(porDia(primeiro.agendados, RITMO_5.fuso).get("2026-03-11")).toBe(5);
+    expect(porDia(segundo.agendados, RITMO_5.fuso).get("2026-03-11")).toBe(5);
+    // Somados no MESMO número e dia: 10 — o dobro de `por_dia`, como declarado.
+    expect(
+      porDia(primeiro.agendados, RITMO_5.fuso).get("2026-03-11")! +
+        porDia(segundo.agendados, RITMO_5.fuso).get("2026-03-11")!,
+    ).toBe(10);
   });
 });

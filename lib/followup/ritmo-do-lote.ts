@@ -30,14 +30,35 @@ export const ritmoDoLoteSchema = z
     hora_inicio: z.number().int().min(0).max(23).default(10),
     /** Fim da janela: a última vaga começa ANTES desta hora. */
     hora_fim: z.number().int().min(1).max(24).default(18),
-    fuso: z.string().min(1).max(64).default("America/Sao_Paulo"),
+    /**
+     * SEM DEFAULT AQUI (#5411): o fuso que falta no corpo NÃO é o literal de
+     * São Paulo — é o `organizations.timezone` da organização ativa. O
+     * `default()` escondia essa ausência (todo corpo parseado trazia
+     * "America/Sao_Paulo"), e o lote agendava no relógio errado para toda
+     * organização fora do horário de Brasília. Quem resolve o padrão é a rota,
+     * com `fusoUtilizavel`; aqui o campo é só o que o cliente mandou.
+     *
+     * A existência do fuso é checada com `fusoValido` na rota, para responder
+     * 422 em vez de estourar `RangeError` no `Intl` (500).
+     */
+    fuso: z.string().min(1).max(64).optional(),
   })
   .refine((r) => r.hora_fim > r.hora_inicio, {
     message: "hora_fim precisa ser maior que hora_inicio",
     path: ["hora_fim"],
   });
 
-export type RitmoDoLote = z.infer<typeof ritmoDoLoteSchema>;
+/**
+ * O ritmo já RESOLVIDO: `fuso` sempre presente. O schema aceita `fuso`
+ * ausente (para a rota trocar pelo fuso da organização); quem calcula vaga
+ * recebe este tipo, e não `z.infer`, porque agendar sem fuso não faz sentido.
+ */
+export type RitmoDoLote = {
+  por_dia: number;
+  hora_inicio: number;
+  hora_fim: number;
+  fuso: string;
+};
 
 /** O exemplo da issue: "até 20 por dia por número, a partir de amanhã às 10h". */
 export const RITMO_DO_LOTE_PADRAO: RitmoDoLote = {
