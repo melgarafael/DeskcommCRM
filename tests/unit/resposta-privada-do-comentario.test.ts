@@ -2,6 +2,8 @@ import { createHmac } from "node:crypto";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { metadataInicialDoCanal } from "@/lib/ai/elegibilidade/pre-go-live";
+
 /**
  * O CAMINHO INTEIRO da resposta privada ao comentário (#5932).
  *
@@ -40,6 +42,7 @@ type Linha = Record<string, unknown>;
 
 const estado: Record<string, Linha[]> = {};
 const eventos: Linha[] = [];
+const upsertsDoComentario: Array<{ onConflict?: string; ignoreDuplicates?: boolean }> = [];
 
 function zerar() {
   for (const tabela of Object.keys(estado)) delete estado[tabela];
@@ -61,6 +64,7 @@ function zerar() {
   estado.automation_rules = [regraDaResposta()];
   estado.automation_rule_runs = [];
   eventos.length = 0;
+  upsertsDoComentario.length = 0;
 }
 
 /** Chave do índice único de `channel_comments` (migration 9678). */
@@ -71,7 +75,12 @@ function tabelaDe(nome: string) {
   return estado[nome];
 }
 
-function construtor(nome: string, op: "select" | "insert" | "update" | "upsert", corpo?: Linha) {
+function construtor(
+  nome: string,
+  op: "select" | "insert" | "update" | "upsert",
+  corpo?: Linha,
+  opcoes?: { onConflict?: string; ignoreDuplicates?: boolean },
+) {
   const filtros: Array<[string, unknown]> = [];
   let ordenarPor: string | null = null;
   let resolvido: { data: Linha[]; error: null } | null = null;
@@ -85,8 +94,27 @@ function construtor(nome: string, op: "select" | "insert" | "update" | "upsert",
       const entrada = corpo ?? {};
       if (op === "upsert") {
         const chave = chaveDoComentario(entrada);
-        if (linhas.some((l) => chaveDoComentario(l) === chave)) {
-          resolvido = { data: [], error: null };
+        const conflitoCerto = opcoes?.onConflict === "organization_id,provider,external_id";
+        const existente = conflitoCerto
+          ? linhas.find((l) => chaveDoComentario(l) === chave)
+          : undefined;
+        if (existente) {
+          // O comportamento REAL do Postgres: com ignoreDuplicates devolve
+          // zero linhas e não mexe; sem ele, atualiza e devolve a linha.
+          if (opcoes?.ignoreDuplicates === true) {
+            resolvido = { data: [], error: null };
+            return resolvido;
+          }
+          Object.assign(existente, entrada);
+          resolvido = { data: [existente], error: null };
+          return resolvido;
+        }
+        // Sem a chave declarada o "upsert" não deduplica: é o defeito que o
+        // teste precisa enxergar.
+        if (!conflitoCerto) {
+          const duplicada = { id: `${nome}-${linhas.length + 1}`, ...entrada };
+          linhas.push(duplicada);
+          resolvido = { data: [duplicada], error: null };
           return resolvido;
         }
       }
@@ -159,7 +187,15 @@ const admin = {
     select: () => construtor(nome, "select"),
     insert: (corpo: Linha) => construtor(nome, "insert", corpo),
     update: (corpo: Linha) => construtor(nome, "update", corpo),
-    upsert: (corpo: Linha) => construtor(nome, "upsert", corpo),
+    upsert: (corpo: Linha, opcoes?: { onConflict?: string; ignoreDuplicates?: boolean }) => {
+      if (nome === "channel_comments") {
+        upsertsDoComentario.push({
+          onConflict: opcoes?.onConflict,
+          ignoreDuplicates: opcoes?.ignoreDuplicates,
+        });
+      }
+      return construtor(nome, "upsert", corpo, opcoes);
+    },
   }),
 } as never;
 
@@ -263,7 +299,10 @@ beforeEach(() => {
   });
   fetchMock = vi.fn(
     async () =>
-      new Response(JSON.stringify({ status: "sent", message_id: "msg-1" }), { status: 200 }),
+      new Response(
+        JSON.stringify({ status: "success", messageId: "msg-1", commentId: "comentario-1", platform: "instagram" }),
+        { status: 200 },
+      ),
   );
   vi.stubGlobal("fetch", fetchMock);
 });
@@ -354,5 +393,152 @@ describe("o próprio perfil e o comentário sem palavra", () => {
       channel_session_id: SESSAO,
       contact_id: "contacts-1",
     });
+  });
+});
+describe("modo de teste do canal: o comentário não fura a lista", () => {
+  function canalEmTeste(extra: Linha = {}) {
+    estado.channel_sessions[0].metadata = {
+      ...metadataInicialDoCanal(),
+      social_platform: "instagram",
+      ...extra,
+    };
+  }
+
+  it("contato fora da lista: linha e evento existem, mas ZERO chamadas", async () => {
+    await entregar(payloadDoComentario());
+    canalEmTeste();
+    await drenar();
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(estado.automation_rule_runs).toHaveLength(1);
+    expect(estado.automation_rule_runs[0].status).toBe("failed");
+    expect((estado.automation_rule_runs[0].actions_result as Linha[])[0]).toMatchObject({
+      type: "reply_private_comment",
+      status: "skipped",
+      detail: { reason: "fora_da_lista_de_teste" },
+    });
+  });
+
+  it("a identidade social do comentarista NA lista: uma chamada, mesmo sem telefone", async () => {
+    await entregar(payloadDoComentario());
+    const identidade = String(estado.contacts[0].social_identity);
+    expect(identidade).not.toBe("");
+    canalEmTeste({ ai_test_social_identities: [identidade] });
+    await drenar();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(estado.automation_rule_runs[0].status).toBe("success");
+  });
+
+  it("canal formalmente aberto: uma chamada sem lista", async () => {
+    await entregar(payloadDoComentario());
+    canalEmTeste({ ai_gate_mode: "open" });
+    await drenar();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(estado.automation_rule_runs[0].status).toBe("success");
+  });
+});
+
+describe("anonimização entre a fila e o envio", () => {
+  it("contato anonimizado depois de enfileirar: zero chamadas, motivo próprio", async () => {
+    await entregar(payloadDoComentario());
+    estado.contacts[0].is_anonymized = true;
+    await drenar();
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect((estado.automation_rule_runs[0].actions_result as Linha[])[0]).toMatchObject({
+      status: "skipped",
+      detail: { reason: "contato_anonimizado" },
+    });
+  });
+
+  it("autor do comentário apagado depois de enfileirar: zero chamadas, motivo próprio", async () => {
+    await entregar(payloadDoComentario());
+    estado.channel_comments[0].author_id = "removido";
+    await drenar();
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect((estado.automation_rule_runs[0].actions_result as Linha[])[0]).toMatchObject({
+      status: "skipped",
+      detail: { reason: "comentario_autor_removido" },
+    });
+  });
+});
+
+describe("o callback message.sent da própria API não é atendimento humano", () => {
+  function payloadDaMensagem(over: Linha = {}, mensagem: Linha = {}) {
+    return {
+      id: "evt-msg-1",
+      event: "message.sent",
+      account: { id: CONTA, platform: "instagram" },
+      message: {
+        id: "msg-api-1",
+        platformMessageId: "msg-api-1",
+        conversationId: "conv-1",
+        platform: "instagram",
+        direction: "outgoing",
+        text: "Oi, mandei no direct.",
+        attachments: [],
+        sentAt: new Date().toISOString(),
+        ...mensagem,
+      },
+      conversation: { participantId: "autor_1", participantName: "Cliente" },
+      timestamp: new Date().toISOString(),
+      ...over,
+    };
+  }
+
+  function linhaDaMensagem() {
+    return (estado.messages ?? []).find((m) => m.direction === "outbound");
+  }
+
+  it("callback depois do envio: grava sent_via automation e NÃO cala a IA", async () => {
+    await entregar(payloadDoComentario());
+    await drenar();
+    await entregar(payloadDaMensagem());
+
+    expect(linhaDaMensagem()).toMatchObject({ sent_via: "automation" });
+    expect(estado.conversations?.[0]?.bot_silenced_until ?? null).toBeNull();
+  });
+
+  it("callback antes do envio: também não cala a IA nem vira external_device", async () => {
+    await entregar(payloadDaMensagem());
+    await entregar(payloadDoComentario());
+    await drenar();
+
+    expect(linhaDaMensagem()).toMatchObject({ sent_via: "automation" });
+    expect(estado.conversations?.[0]?.bot_silenced_until ?? null).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("reentrega do callback: uma linha e nenhuma pausa", async () => {
+    await entregar(payloadDoComentario());
+    await drenar();
+    await entregar(payloadDaMensagem());
+    await entregar(payloadDaMensagem());
+
+    expect((estado.messages ?? []).filter((m) => m.direction === "outbound")).toHaveLength(1);
+    expect(estado.conversations?.[0]?.bot_silenced_until ?? null).toBeNull();
+  });
+
+  it("CONTROLE: resposta de verdade pelo aplicativo (sem sentVia) cala a IA", async () => {
+    await entregar(payloadDoComentario());
+    await drenar();
+    const semSentVia = payloadDaMensagem({}, { id: "msg-humano", platformMessageId: "msg-humano" });
+    delete (semSentVia.message as Linha).sentVia;
+    await entregar(semSentVia);
+
+    expect(linhaDaMensagem()).toMatchObject({ sent_via: "external_device" });
+    expect(estado.conversations?.[0]?.bot_silenced_until ?? null).not.toBeNull();
+  });
+});
+
+describe("o dublê de banco cobra a chave de conflito e o ignoreDuplicates", () => {
+  it("a ingestão manda onConflict e ignoreDuplicates de verdade", async () => {
+    await entregar(payloadDoComentario());
+    expect(upsertsDoComentario).toEqual([
+      { onConflict: "organization_id,provider,external_id", ignoreDuplicates: true },
+    ]);
   });
 });

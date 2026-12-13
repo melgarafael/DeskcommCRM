@@ -96,6 +96,50 @@ describe("resposta privada na atividade", () => {
     expect(texto).not.toContain("Ignorado");
   });
 
+  it("canal indisponível NÃO promete nova tentativa automática", () => {
+    const texto = textoDe(
+      run(
+        [
+          {
+            type: "reply_private_comment",
+            status: "failed",
+            error: "canal_indisponivel",
+            detail: { reason: "canal_indisponivel" },
+          },
+        ],
+        "failed",
+      ),
+    );
+    expect(texto).toContain("não será repetida sozinha");
+    expect(texto).not.toContain("próxima execução tenta de novo");
+  });
+
+  it("429 mostra a espera segura do Retry-After e diz que a automação não reenvia", () => {
+    const texto = textoDe(
+      run(
+        [
+          {
+            type: "reply_private_comment",
+            status: "skipped",
+            detail: { reason: "limite_do_provedor", upstream_status: 429, retry_after_seconds: 120 },
+          },
+        ],
+        "failed",
+      ),
+    );
+    expect(texto).toContain("120 segundos");
+    expect(texto).toContain("não reenvia sozinha");
+  });
+
+  it("contato anonimizado e autor removido entram como Ignorado, com motivo", () => {
+    const anonimizado = textoDe(run([pulou("contato_anonimizado")], "failed"));
+    expect(anonimizado).toContain("Ignorado");
+    expect(anonimizado).toContain("anonimizado");
+    const removido = textoDe(run([pulou("comentario_autor_removido")], "failed"));
+    expect(removido).toContain("Ignorado");
+    expect(removido).toContain("autor do comentário");
+  });
+
   it("a função pura concorda com a tela", () => {
     expect(runFoiIgnorado(run([pulou("oportunidade_de_resposta_esgotada")], "failed"))).toBe(true);
     expect(runFoiIgnorado(run([pulou("comentario_nao_encontrado")], "failed"))).toBe(false);

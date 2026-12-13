@@ -22,6 +22,7 @@ vi.mock("@/lib/channels/zernio/credentials", async (orig) => ({
 
 import { getAction } from "@/lib/automation/actions";
 import { statusDoRun } from "@/lib/automation/engine";
+import { metadataInicialDoCanal } from "@/lib/ai/elegibilidade/pre-go-live";
 import { resultadoParaRecibo } from "@/lib/automation/resultado-para-recibo";
 import type { ActionCtx } from "@/lib/automation/types";
 import "@/lib/automation/actions/reply-private-comment";
@@ -46,12 +47,21 @@ const estado: {
   sessions: Linha[];
   erroComments: Erro;
   erroSessions: Erro;
-} = { comments: [], sessions: [], erroComments: null, erroSessions: null };
+  erroSessaoNaSegunda: boolean;
+  leiturasSessao: number;
+} = {
+  comments: [],
+  sessions: [],
+  erroComments: null,
+  erroSessions: null,
+  erroSessaoNaSegunda: false,
+  leiturasSessao: 0,
+};
 
 const agora = () => new Date().toISOString();
 const haDias = (dias: number) => new Date(Date.now() - dias * 24 * 60 * 60 * 1000).toISOString();
 
-function consulta(linhas: Linha[], erro: Erro) {
+function consulta(linhas: Linha[], erro: Erro, erroNaLeitura?: () => Erro) {
   const filtros: Array<[string, unknown]> = [];
   const q = {
     select: () => q,
@@ -63,13 +73,14 @@ function consulta(linhas: Linha[], erro: Erro) {
       filtros.push([coluna, valor]);
       return q;
     },
-    maybeSingle: async () =>
-      erro
-        ? { data: null, error: erro }
-        : {
-            data: linhas.find((l) => filtros.every(([c, v]) => (l[c] ?? null) === v)) ?? null,
-            error: null,
-          },
+    maybeSingle: async () => {
+      const erroDaLeitura = erroNaLeitura?.() ?? erro;
+      if (erroDaLeitura) return { data: null, error: erroDaLeitura };
+      return {
+        data: linhas.find((l) => filtros.every(([c, v]) => (l[c] ?? null) === v)) ?? null,
+        error: null,
+      };
+    },
   };
   return q;
 }
@@ -80,7 +91,11 @@ const admin = {
       nome === "channel_comments"
         ? consulta(estado.comments, estado.erroComments)
         : nome === "channel_sessions"
-          ? consulta(estado.sessions, estado.erroSessions)
+          ? consulta(estado.sessions, estado.erroSessions, () => {
+              if (!estado.erroSessaoNaSegunda) return null;
+              estado.leiturasSessao += 1;
+              return estado.leiturasSessao >= 2 ? { message: "db down na releitura" } : null;
+            })
           : consulta([], null),
   }),
 } as unknown as ActionCtx["admin"];
@@ -136,6 +151,7 @@ function linhaDoComentario(over: Linha = {}): Linha {
     post_id: POST,
     external_id: COMENTARIO,
     contact_id: CONTACT,
+    author_id: "autor_1",
     comment_created_at: haDias(1),
     ...over,
   };
@@ -173,6 +189,8 @@ beforeEach(() => {
   estado.sessions = [sessao()];
   estado.erroComments = null;
   estado.erroSessions = null;
+  estado.erroSessaoNaSegunda = false;
+  estado.leiturasSessao = 0;
   process.env.ZERNIO_API_BASE_URL = "https://zernio.test/api";
   credsMock.mockReset();
   credsMock.mockResolvedValue({
@@ -181,7 +199,9 @@ beforeEach(() => {
     baseUrl: "https://zernio.test/api",
     source: "session",
   });
-  fetchMock = vi.fn(async () => resposta({ status: "sent", message_id: "msg-1" }));
+  fetchMock = vi.fn(async () =>
+    resposta({ status: "success", messageId: "msg-1", commentId: COMENTARIO, platform: "instagram" }),
+  );
   vi.stubGlobal("fetch", fetchMock);
 });
 
@@ -237,7 +257,7 @@ describe("reentrega e a única resposta por comentário", () => {
   it("a segunda tentativa no mesmo comentário é recusada pelo provedor como oportunidade gasta", async () => {
     // A primeira passa; o provedor recusa a segunda com `privateReplyConsumed`.
     fetchMock
-      .mockResolvedValueOnce(resposta({ status: "sent", message_id: "msg-1" }))
+      .mockResolvedValueOnce(resposta({ status: "success", messageId: "msg-1" }))
       .mockResolvedValueOnce(resposta({ details: { privateReplyConsumed: true } }, 400));
 
     const primeira = await executar();
@@ -473,6 +493,121 @@ describe("a janela de 7 dias e as recusas do provedor", () => {
     fetchMock.mockResolvedValueOnce(resposta({ error: { message: "sem motivo" } }, 400));
     const resultado = await executar();
     expect(resultado).toMatchObject({ status: "failed", error: "falha_do_provedor" });
+  });
+});
+
+describe("modo de teste do canal antes de falar com o cliente", () => {
+  const emTeste = () => ({
+    ...metadataInicialDoCanal(),
+    social_platform: "instagram",
+  });
+
+  it("canal em teste e contato FORA da lista: zero chamadas", async () => {
+    estado.sessions = [sessao({ metadata: emTeste() })];
+    const resultado = await executar();
+    expect(resultado).toMatchObject({
+      status: "skipped",
+      detail: { reason: "fora_da_lista_de_teste" },
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("canal em teste e identidade social NA lista: envia, mesmo sem telefone", async () => {
+    const identidade = "instagram:conta-instagram-a:autor_1";
+    estado.sessions = [
+      sessao({ metadata: { ...emTeste(), ai_test_social_identities: [identidade] } }),
+    ];
+    const resultado = await executar(
+      CONFIG,
+      ctx({
+        context: {
+          contact: {
+            id: CONTACT,
+            phone_number: null,
+            social_identity: identidade,
+            is_blocked: false,
+            consent: {},
+          },
+        },
+      }),
+    );
+    expect(resultado.status).toBe("success");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("canal formalmente aberto: envia sem lista", async () => {
+    estado.sessions = [
+      sessao({ metadata: { ...emTeste(), ai_gate_mode: "open" } }),
+    ];
+    const resultado = await executar();
+    expect(resultado.status).toBe("success");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("leitura do modo de teste falha depois da sessão: NÃO envia e falha com motivo próprio", async () => {
+    estado.erroSessaoNaSegunda = true;
+    const resultado = await executar();
+    expect(resultado).toMatchObject({
+      status: "failed",
+      error: "pre_go_live_indisponivel",
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("anonimização depois de o comentário entrar na fila", () => {
+  it("contato anonimizado antes do envio: zero chamadas", async () => {
+    const resultado = await executar(
+      CONFIG,
+      ctx({
+        context: {
+          contact: {
+            id: CONTACT,
+            is_anonymized: true,
+            is_blocked: false,
+            consent: {},
+          },
+        },
+      }),
+    );
+    expect(resultado).toMatchObject({
+      status: "skipped",
+      detail: { reason: "contato_anonimizado" },
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("autor do comentário apagado (author_id removido): zero chamadas", async () => {
+    estado.comments = [linhaDoComentario({ author_id: "removido" })];
+    const resultado = await executar();
+    expect(resultado).toMatchObject({
+      status: "skipped",
+      detail: { reason: "comentario_autor_removido" },
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("2xx sem confirmação e a espera do 429", () => {
+  it("200 com corpo vazio: resultado incerto, sem recibo de sucesso", async () => {
+    fetchMock.mockResolvedValueOnce(new Response("", { status: 200 }));
+    const resultado = await executar();
+    expect(resultado).toMatchObject({
+      status: "failed",
+      error: "resultado_incerto",
+      detail: { reason: "resultado_incerto", upstream_status: 200 },
+    });
+  });
+
+  it("429 guarda o Retry-After para a tela sem prometer reenvio automático", async () => {
+    fetchMock.mockResolvedValueOnce(
+      resposta({ details: { privateReplyOutcome: "not_sent" } }, 429, { "retry-after": "120" }),
+    );
+    const resultado = await executar();
+    expect(resultado).toMatchObject({
+      status: "skipped",
+      detail: { reason: "limite_do_provedor", upstream_status: 429, retry_after_seconds: 120 },
+    });
   });
 });
 

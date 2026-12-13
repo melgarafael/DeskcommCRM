@@ -43,6 +43,7 @@ async function lerNosDoisLados(acao: AutomationRuleRunRow["actions_result"][numb
   const consulta = {
     select: vi.fn().mockReturnThis(),
     eq: vi.fn().mockReturnThis(),
+    in: vi.fn().mockReturnThis(),
     order: vi.fn().mockReturnThis(),
     limit: vi.fn().mockResolvedValue({ data: [run], error: null }),
   };
@@ -80,6 +81,94 @@ describe("o recibo protegido conserva uma causa útil para a tela e a operação
     expect(operacao[0]?.falhas).toEqual([{ acao: "call_webhook", erro: "ECONNRESET" }]);
     expect(texto).not.toContain(PESSOAL);
     expect(JSON.stringify(operacao)).not.toContain(PESSOAL);
+  });
+
+  it("a resposta privada só pulou por motivo esperado: MCP diz skipped, guarda o motivo e o filtro de falhas a exclui", async () => {
+    const runEsperado = {
+      id: "run-esperado",
+      organization_id: "empresa-sintetica",
+      rule_id: "regra-sintetica",
+      event_id: null,
+      status: "failed",
+      actions_result: [
+        {
+          type: "reply_private_comment",
+          status: "skipped",
+          detail: { reason: "janela_de_7_dias_expirada" },
+        },
+      ],
+      error: null,
+      created_at: "2026-12-13T10:00:00Z",
+      automation_rules: { name: "Regra sintética" },
+    };
+    const consulta = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      in: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockResolvedValue({ data: [runEsperado], error: null }),
+    };
+    const supabase = { from: vi.fn().mockReturnValue(consulta) } as unknown as SupabaseClient;
+    const deps = {
+      supabase,
+      organizationId: runEsperado.organization_id,
+      actor: { type: "user" as const, id: "operador-sintetico" },
+      requestId: "pedido-sintetico",
+    };
+
+    const todos = await execucoesDasRegras(deps, { limite: 10 });
+    expect(todos[0]).toMatchObject({
+      status: "skipped",
+      falhas: [],
+      motivos: ["janela_de_7_dias_expirada"],
+    });
+
+    const soFalhas = await execucoesDasRegras(deps, { limite: 10, apenasFalhas: true });
+    expect(soFalhas).toEqual([]);
+    expect(consulta.in).toHaveBeenCalledWith("status", ["failed", "partial"]);
+  });
+
+  it("run misto: preserva a falha real e o motivo esperado; only_failures não o esconde", async () => {
+    const runMisto = {
+      id: "run-misto",
+      organization_id: "empresa-sintetica",
+      rule_id: "regra-sintetica",
+      event_id: null,
+      status: "partial",
+      actions_result: [
+        {
+          type: "reply_private_comment",
+          status: "skipped",
+          detail: { reason: "comentario_ja_respondido" },
+        },
+        { type: "add_tag", status: "failed", error: "falha_do_provedor" },
+      ],
+      error: null,
+      created_at: "2026-12-13T10:00:00Z",
+      automation_rules: { name: "Regra sintética" },
+    };
+    const consulta = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      in: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockResolvedValue({ data: [runMisto], error: null }),
+    };
+    const supabase = { from: vi.fn().mockReturnValue(consulta) } as unknown as SupabaseClient;
+    const [execucao] = await execucoesDasRegras(
+      {
+        supabase,
+        organizationId: runMisto.organization_id,
+        actor: { type: "user", id: "operador-sintetico" },
+        requestId: "pedido-sintetico",
+      },
+      { limite: 10, apenasFalhas: true },
+    );
+    expect(execucao).toMatchObject({
+      status: "partial",
+      falhas: [{ acao: "add_tag", erro: "falha_do_provedor" }],
+      motivos: ["comentario_ja_respondido"],
+    });
   });
 
   it("a falha com motivo conhecido mantém a explicação da ação, sem o texto do transporte", async () => {
