@@ -19,7 +19,7 @@
  * segunda forma de desligar: uma só chave (`disabled`) escreve nos dois caminhos.
  *
  * A rodada decide a elegibilidade sobre o `metadata` que leu no começo; a
- * escrita, por isso, passa por `fn_definir_pausa_de_canal_condicional` (9711):
+ * escrita, por isso, passa por `fn_definir_pausa_de_canal_condicional` (9712):
  * ela confere o estado de AGORA na linha do canal antes de delegar para a peça
  * da 0626. Se o operador pausou à mão no meio, a agenda não toma posse da
  * pausa — devolve -1 e a rodada segue sem escrever.
