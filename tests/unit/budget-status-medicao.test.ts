@@ -13,6 +13,12 @@
  * O outro eixo — o gasto vir da régua única `fn_gasto_de_ia_do_mes`, e não da
  * coluna materializada — também está aqui, com a degradação declarada: a queda
  * para a coluna acontece, mas nunca em silêncio.
+ *
+ * E o terceiro, do #5021: a JANELA do "deste mês" vem do banco
+ * (`fn_mes_de_custo`, no fuso da ORGANIZAÇÃO), nunca do relógio em UTC do
+ * servidor. O dublê registra o `gte("created_at", ...)` para que o teste afirme
+ * sobre o instante pedido — em UTC o mês vira às 21h do último dia no Brasil, e
+ * a tela e o teto discordariam por três horas.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -32,6 +38,9 @@ interface Filtro {
   metodo: string;
   args: unknown[];
 }
+
+/** O mês de custo que o banco devolve — 03:00Z do dia 1º é o 00:00 de São Paulo. */
+const MES = { inicio: "2026-09-01T03:00:00+00:00", dia: "2026-09-01", fuso: "America/Sao_Paulo" };
 
 const LINHA = {
   organization_id: ORG,
@@ -56,6 +65,8 @@ function fazerAdmin(opts: {
   itensBloqueio?: number;
   chamadasSemPreco?: number;
   erroSemPreco?: string;
+  /** `fn_mes_de_custo` fora do ar: a janela degrada para o mês em UTC. */
+  erroDoMes?: string;
   /** Linhas de `llm_calls`: a contagem passa a ser a dos FILTROS aplicados a elas. */
   linhasDeLlmCalls?: LinhaDeLlmCalls[];
 }) {
@@ -91,12 +102,22 @@ function fazerAdmin(opts: {
     return chain;
   };
 
-  const rpc = async () =>
-    opts.erroDaRegua
+  // Por NOME: as duas RPCs têm contratos diferentes, e um dublê que respondesse
+  // a mesma coisa para as duas faria o teste medir o caminho degradado sem ver.
+  const chamadas: { nome: string; args: unknown }[] = [];
+  const rpc = async (nome: string, args: unknown) => {
+    chamadas.push({ nome, args });
+    if (nome === "fn_mes_de_custo") {
+      return opts.erroDoMes
+        ? { data: null, error: { message: opts.erroDoMes } }
+        : { data: [MES], error: null };
+    }
+    return opts.erroDaRegua
       ? { data: null, error: { message: opts.erroDaRegua } }
       : { data: opts.gastoDaRegua ?? 0, error: null };
+  };
 
-  return { cliente: { from, rpc }, filtros };
+  return { cliente: { from, rpc }, filtros, chamadas };
 }
 
 type LinhaDeLlmCalls = Record<string, string | number | null>;
@@ -131,12 +152,14 @@ function passa(l: LinhaDeLlmCalls, f: Filtro): boolean {
   });
 }
 
-function instalar(opts: Parameters<typeof fazerAdmin>[0]) {
-  const { cliente, filtros } = fazerAdmin(opts);
+type Filtros = Record<string, Filtro[]> & { chamadas: { nome: string; args: unknown }[] };
+
+function instalar(opts: Parameters<typeof fazerAdmin>[0]): Filtros {
+  const { cliente, filtros, chamadas } = fazerAdmin(opts);
   vi.mocked(createAdminClient).mockReturnValue(
     cliente as unknown as ReturnType<typeof createAdminClient>,
   );
-  return filtros;
+  return Object.assign(filtros, { chamadas });
 }
 
 beforeEach(() => {
@@ -161,12 +184,43 @@ describe("o furo de medição é medido, não presumido", () => {
       ).toBe(true);
       const janela = llm.find((f) => f.metodo === "gte" && f.args[0] === "created_at");
       expect(janela, "sem janela: um modelo sem preço de 2024 acenderia o aviso para sempre").toBeDefined();
-      const inicio = new Date(String(janela?.args[1]));
-      const agora = new Date();
-      expect(inicio.getUTCDate()).toBe(1);
-      expect(inicio.getUTCMonth()).toBe(agora.getUTCMonth());
-      expect(inicio.getUTCFullYear()).toBe(agora.getUTCFullYear());
+      // A janela é EXATAMENTE a que o banco devolveu (#5021) — não o dia 1º do
+      // relógio em UTC, que no Brasil fica três horas adiantado.
+      expect(janela?.args[1]).toBe(MES.inicio);
     });
+  });
+
+  it("a janela vem do banco, no fuso da ORGANIZAÇÃO — e não do relógio em UTC", async () => {
+    const filtros = instalar({});
+    const status = await getBudgetStatus(ORG);
+
+    const pedido = (filtros.chamadas ?? []).find((c) => c.nome === "fn_mes_de_custo");
+    expect(pedido, "o status não perguntou ao banco em que mês de custo ele está").toBeDefined();
+    expect(pedido?.args).toEqual({ p_org: ORG });
+
+    const janela = (filtros["llm_calls"] ?? []).find((f) => f.metodo === "gte" && f.args[0] === "created_at");
+    expect(janela?.args[1]).toBe(MES.inicio);
+
+    // O contrato leva o mês junto: é dele que o card tira o rótulo.
+    expect(status.periodo).toEqual(MES);
+    expect(status.current_period_start).toBe(MES.dia);
+  });
+
+  it("sem `fn_mes_de_custo`, a janela degrada para o mês em UTC — e LOGA", async () => {
+    // A degradação declarada do clone cujo `update.sh` engoliu o apêndice. Ela é
+    // a janela de ONTEM (o defeito do #5021), nunca uma janela qualquer: e o
+    // `fuso: "UTC"` do contrato diz em que calendário o número foi cortado.
+    const filtros = instalar({ erroDoMes: "function does not exist" });
+    const status = await getBudgetStatus(ORG);
+
+    const janela = (filtros["llm_calls"] ?? []).find((f) => f.metodo === "gte" && f.args[0] === "created_at");
+    const inicio = new Date(String(janela?.args[1]));
+    const agora = new Date();
+    expect(inicio.getUTCDate()).toBe(1);
+    expect(inicio.getUTCMonth()).toBe(agora.getUTCMonth());
+    expect(inicio.getUTCFullYear()).toBe(agora.getUTCFullYear());
+    expect(status.periodo.fuso).toBe("UTC");
+    expect(vi.mocked(logger.warn)).toHaveBeenCalled();
   });
 
   describe("o que é furo e o que é custo nulo por construção", () => {
