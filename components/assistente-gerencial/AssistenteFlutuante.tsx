@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
 import { ArrowSquareOut, ArrowsClockwise, PaperPlaneTilt, Robot, X } from "@/lib/ui/icons";
+import { usePecaDoRodape, type PecaDoRodape } from "@/lib/ui/rodape-ocupado";
 import { AssistenteMensagem } from "./AssistenteMensagem";
 import { useJanelaAssistenteCanvas } from "./useJanelaAssistenteCanvas";
 
@@ -19,6 +20,21 @@ type Mensagem = {
   tela?: string;
 };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * O botão fica no canto de baixo de TODA tela de `/app`, então ele é peça do
+ * rodapé (contrato em `lib/ui/rodape-ocupado.tsx`): declarado, a casca, a grade
+ * do Inbox, os editores, a gaveta do canvas, o aviso de proposta e os toasts
+ * descontam a faixa dele. Sem a declaração ele cobria o "Responder" do Inbox
+ * em 768px e o "Excluir nó" do editor no celular (prova de tela do #6111).
+ */
+export const ASSISTENTE_FLUTUANTE: PecaDoRodape = {
+  dono: "components/assistente-gerencial/AssistenteFlutuante.tsx",
+  distancia: 96,
+  altura: 44,
+};
+const BASE = `${ASSISTENTE_FLUTUANTE.distancia}px`;
+const ALTURA_DA_JANELA = `min(630px, calc(100dvh - ${BASE} - 5rem))`;
 
 export function AssistenteFlutuante({
   organizacao,
@@ -41,6 +57,7 @@ export function AssistenteFlutuante({
   const devolverFoco = useRef(false);
   const campo = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
+  const ancora = usePecaDoRodape(ASSISTENTE_FLUTUANTE);
   useEffect(() => () => pedido.current?.abort(), []);
   useEffect(() => {
     if (aberta) campo.current?.focus({ preventScroll: true });
@@ -129,9 +146,7 @@ export function AssistenteFlutuante({
     }
   }
   return (
-    <div
-      className={`pointer-events-none fixed inset-0 z-50 [--base-assistente:6rem] ${pathname === "/app/inbox" ? "max-md:[--base-assistente:max(6rem,calc(var(--rodape-ocupado,0px)+env(safe-area-inset-bottom)+4.5rem))]" : ""}`}
-    >
+    <>
       {aberta && (
         <section
           id="conversa-global-operador"
@@ -147,11 +162,12 @@ export function AssistenteFlutuante({
               : posicao
                 ? {
                     left: `clamp(8px,${posicao.x}px,calc(100vw - min(390px,100vw - 2rem) - 8px))`,
-                    top: `clamp(8px,${posicao.y}px,calc(100dvh - min(630px,100dvh - var(--base-assistente) - 5rem) - 8px))`,
+                    top: `clamp(8px,${posicao.y}px,calc(100dvh - ${ALTURA_DA_JANELA} - 8px))`,
+                    height: ALTURA_DA_JANELA,
                   }
-                : { bottom: "calc(var(--base-assistente) + 3.5rem)", right: "1.5rem" }
+                : { bottom: `calc(${BASE} + 3.5rem)`, right: "1.5rem", height: ALTURA_DA_JANELA }
           }
-          className={`pointer-events-auto fixed flex min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xl ${ampliada ? "inset-3 sm:inset-8" : "h-[min(630px,calc(100dvh-var(--base-assistente)-5rem))] w-[min(390px,calc(100vw-2rem))]"}`}
+          className={`fixed z-50 flex min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xl ${ampliada ? "inset-3 sm:inset-8" : "w-[min(390px,calc(100vw-2rem))]"}`}
         >
           <div
             onPointerDown={ampliada ? undefined : iniciarArraste}
@@ -271,25 +287,34 @@ export function AssistenteFlutuante({
           </div>
         </section>
       )}
-      <Button
-        ref={botao}
-        type="button"
-        variant={aberta ? "secondary" : "primary"}
-        aria-expanded={aberta}
-        aria-controls="conversa-global-operador"
-        aria-label={aberta ? t("Fechar Assistente do CRM") : t("Abrir Assistente do CRM")}
-        onClick={aberta ? fechar : alternar}
-        className={`pointer-events-auto fixed right-4 bottom-[var(--base-assistente)] z-0 h-11 rounded-full shadow-md md:right-6 ${ampliada ? "invisible" : ""} ${aberta ? "w-11 p-0" : "px-3"}`}
+      {/* `z-40`, o andar da barra de abas: a conversa em tela cheia do celular
+          (`z-[45]`, InboxLayout) cobre o botão como cobre a barra, e o composer
+          e a última bolha ficam livres; diálogos e gavetas (`z-50`) também. */}
+      <div
+        ref={ancora}
+        style={{ bottom: ASSISTENTE_FLUTUANTE.distancia }}
+        className="fixed right-4 z-40 flex md:right-6"
       >
-        {aberta ? (
-          <X size={20} />
-        ) : (
-          <>
-            <Robot size={20} />
-            <span className="hidden sm:inline">{t("Assistente do CRM")}</span>
-          </>
-        )}
-      </Button>
-    </div>
+        <Button
+          ref={botao}
+          type="button"
+          variant={aberta ? "secondary" : "primary"}
+          aria-expanded={aberta}
+          aria-controls="conversa-global-operador"
+          aria-label={aberta ? t("Fechar Assistente do CRM") : t("Abrir Assistente do CRM")}
+          onClick={aberta ? fechar : alternar}
+          className={`h-11 rounded-full shadow-md ${ampliada ? "invisible" : ""} ${aberta ? "w-11 p-0" : "px-3"}`}
+        >
+          {aberta ? (
+            <X size={20} />
+          ) : (
+            <>
+              <Robot size={20} />
+              <span className="hidden sm:inline">{t("Assistente do CRM")}</span>
+            </>
+          )}
+        </Button>
+      </div>
+    </>
   );
 }

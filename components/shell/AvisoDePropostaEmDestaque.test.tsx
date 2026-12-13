@@ -236,18 +236,20 @@ describe("aviso de proposta em destaque", () => {
     expect(cartao()).toBeNull();
   });
 
-  it("no celular o cartão fica ACIMA da barra de abas, pela reserva do rodapé", async () => {
+  it("o cartão fica ACIMA de toda peça do rodapé, pela reserva do rodapé", async () => {
     // `bottom-4` sozinho punha o cartão em cima do "Inbox"/"Mais" da barra de
-    // baixo. A reserva vem da mesma variável que a casca desconta
-    // (`lib/ui/rodape-ocupado.tsx`); acima de md não há barra e fica `bottom-4`.
+    // baixo no celular e, em qualquer largura, em cima do botão do Assistente
+    // do CRM (prova de tela do #6111: o botão ficava inalcançável). A reserva
+    // vem da mesma variável que a casca desconta (`lib/ui/rodape-ocupado.tsx`);
+    // sem peça nenhuma ela vale 0 e o cartão fica a 1rem do fundo, como antes.
     caixa.data = abertos([ANTIGO]);
     const { rerender } = render(<AvisoDePropostaEmDestaque />);
     caixa.data = abertos([ANTIGO, NOVO]);
     rerender(<AvisoDePropostaEmDestaque />);
 
     const c = ((await screen.findByTestId("aviso-proposta-destaque")).getAttribute("class") ?? "").split(/\s+/);
-    expect(c).toContain("max-md:bottom-[calc(var(--rodape-ocupado,0px)+1rem)]");
-    expect(c).toContain("bottom-4");
+    expect(c).toContain("bottom-[calc(var(--rodape-ocupado,0px)+1rem)]");
+    expect(c).not.toContain("bottom-4");
   });
 
   it("o cartão NÃO toca som próprio nem notifica o sistema — quem faz isso é o sino", async () => {
