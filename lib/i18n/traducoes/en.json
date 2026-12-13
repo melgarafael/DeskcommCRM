@@ -15281,5 +15281,7 @@
   "order_dir inválido.": "Invalid order_dir.",
   "order_by e order_dir exigem page.": "order_by and order_dir require page.",
   "Status — em andamento primeiro": "Status — in progress first",
-  "Status — encerrados primeiro": "Status — finished first"
+  "Status — encerrados primeiro": "Status — finished first",
+  "Loja Integrada": "Loja Integrada",
+  "Os pedidos da Loja Integrada entram no CRM e mudam de status quando a loja avisa que foram pagos, enviados ou cancelados.": "Loja Integrada orders come into the CRM and change status when the store reports that they were paid, shipped or cancelled."
 }

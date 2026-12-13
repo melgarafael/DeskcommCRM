@@ -10,7 +10,7 @@
  */
 import type { EventHandler } from "@/lib/event-log/dispatcher";
 import {
-  EVENTO_DO_PEDIDO,
+  EVENTOS_DO_PEDIDO,
   LOJA_INTEGRADA_ORDER_CONSUMER_KEY,
   processLojaIntegradaOrderCreated,
 } from "@/workers/loja-integrada-order-worker";
@@ -18,6 +18,6 @@ import {
 export const lojaIntegradaOrderHandler: EventHandler = {
   key: LOJA_INTEGRADA_ORDER_CONSUMER_KEY,
   naOrgParada: "roda",
-  events: [EVENTO_DO_PEDIDO],
+  events: [...EVENTOS_DO_PEDIDO],
   handle: processLojaIntegradaOrderCreated,
 };

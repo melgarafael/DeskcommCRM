@@ -203,6 +203,9 @@ describe("hubSections", () => {
       "/app/comandas",
       // #4227: o módulo opcional Amigo (agenda da clínica). Só com o módulo instalado.
       "/app/integrations/amigo",
+      // #5315: a conexão da Loja Integrada. Também só com o módulo ligado, e
+      // também sem linha própria no sidebar — a porta é o hub e o ⌘K.
+      "/app/integrations/loja-integrada",
       "/app/cadencias",
       "/app/products",
       // #3480 (fatia 2): o catálogo de serviços, ao lado de Produtos. Só com o módulo instalado.

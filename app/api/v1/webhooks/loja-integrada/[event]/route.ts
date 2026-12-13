@@ -34,6 +34,7 @@ import {
   idDoAviso,
   segredoConfere,
 } from "@/lib/loja-integrada/config";
+import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -66,6 +67,14 @@ function corpoDoPedido(body: Corpo): Corpo {
 }
 
 export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextResponse> {
+  // Módulo desligado (o padrão de fábrica) = a rota não existe. 404 igual ao de
+  // evento desconhecido, e ANTES de ler corpo ou tocar `tenant_integrations`:
+  // instalação que não usa a Loja Integrada não recebe corpo de terceiro.
+  const admin = createAdminClient();
+  if (!(await moduloLigado(admin, "loja_integrada"))) {
+    return fail("not_found", "Not found", 404);
+  }
+
   const { event: slug } = await ctx.params;
   const evento = eventoDoSlug(slug);
   if (!evento) {
@@ -93,8 +102,6 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
   if (!loja) {
     return fail("invalid_request", "missing_store", 400);
   }
-
-  const admin = createAdminClient();
 
   const { data: integracao, error: erroBusca } = await admin
     .from("tenant_integrations")

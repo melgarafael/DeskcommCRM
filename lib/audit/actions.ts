@@ -1840,6 +1840,9 @@ export const AUDIT_ACTIONS = [
   "loja_integrada.webhook_segredo_ilegivel",
   "loja_integrada.webhook_invalid_signature",
   "loja_integrada.webhook_received",
+  // #5315: a conexão salva pela tela (chave da loja + segredo cifrado). Metadata:
+  // a chave da loja e se o segredo foi trocado; nunca o segredo.
+  "loja_integrada.connected",
   // #4916 F3: o "Testar proxy" que PASSOU — grava a medição no canal e usou a
   // credencial guardada. Metadata: servidor, esquema e IP medido; nunca a senha.
   "channel.proxy_tested",

@@ -24,13 +24,27 @@
  * com a mensagem, o dreno mantém o evento para reentrega, e o reenvio grava
  * (lição do CR #5376).
  */
-import type { Json } from "@/lib/database.types";
+import type { Json, TablesInsert } from "@/lib/database.types";
 import type { EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
-import { idExternoDoPedido } from "@/lib/loja-integrada/config";
+import { encontrarContatoPorTelefoneComAnonimizacao } from "@/lib/channels/contato-por-telefone";
+import {
+  EVENTO_DO_PEDIDO,
+  EVENTO_DO_PEDIDO_ATUALIZADO,
+  idExternoDoPedido,
+} from "@/lib/loja-integrada/config";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const LOJA_INTEGRADA_ORDER_CONSUMER_KEY = "loja-integrada-order.v1";
-export const EVENTO_DO_PEDIDO = "loja_integrada.order_created";
+
+/**
+ * Os DOIS eventos que o mesmo pedido gera. O `created` diz que ele existe; o
+ * `updated` diz o que aconteceu com ele (pago, enviado, cancelado…). Sem o
+ * segundo, o pedido entrava e nunca mais mudava de status.
+ */
+export const EVENTOS_DO_PEDIDO = [EVENTO_DO_PEDIDO, EVENTO_DO_PEDIDO_ATUALIZADO] as const;
+
+/** Compatibilidade com quem importava o nome antigo. */
+export { EVENTO_DO_PEDIDO };
 
 /** Doutrina da #2442: plataforma que não é conector nativo grava como `external`. */
 const PROVEDOR_GENERICO = "external";
@@ -65,6 +79,8 @@ const POSTO_DO_STATUS: Record<StatusDoPedido, number> = {
 export interface PedidoGravavel {
   externalId: string;
   customerExternalId: string | null;
+  /** Telefone do cliente no corpo, quando a loja manda — é o que liga o pedido ao contato. */
+  customerPhone: string | null;
   status: StatusDoPedido;
   totalCents: number;
   currency: string;
@@ -168,6 +184,74 @@ function clienteExterno(corpo: Record<string, unknown>): string | null {
 }
 
 /**
+ * Chaves em que a Loja Integrada (e os envelopes que ela aceita) costuma mandar
+ * o telefone. Qualquer uma serve: o que importa é achar o contato para a
+ * anonimização alcançar o pedido.
+ */
+const CHAVES_DE_TELEFONE = [
+  "telefone",
+  "telefone_celular",
+  "telefone_principal",
+  "telefone_comercial",
+  "celular",
+  "fone",
+] as const;
+
+export function telefonesDoCliente(corpo: Record<string, unknown>): string[] {
+  const cliente = objeto(corpo.cliente);
+  const brutos: string[] = [];
+  for (const chave of CHAVES_DE_TELEFONE) {
+    const doTopo = texto(corpo[chave]);
+    if (doTopo) brutos.push(doTopo);
+    const doCliente = texto(cliente?.[chave]);
+    if (doCliente) brutos.push(doCliente);
+  }
+  const lista = Array.isArray(cliente?.telefones) ? cliente.telefones : [];
+  for (const item of lista) {
+    const doItem = texto(item) ?? texto(objeto(item)?.numero) ?? texto(objeto(item)?.telefone);
+    if (doItem) brutos.push(doItem);
+  }
+  return [...new Set(brutos)];
+}
+
+/**
+ * O que NUNCA volta para um pedido de contato anonimizado. A lista é de chaves
+ * do corpo cru: endereço, telefone e e-mail do cliente inteiros, mais os
+ * campos achatados que algumas configurações de loja usam.
+ */
+const CAMPOS_PESSOAIS = [
+  "cliente",
+  "cliente_id",
+  "customer",
+  "customer_id",
+  "customer_name",
+  "customer_email",
+  "customer_phone",
+  "cliente_nome",
+  "cliente_email",
+  "cliente_telefone",
+  "shipping_address",
+  "billing_address",
+  "endereco_entrega",
+  "endereco_cobranca",
+  "contact_identification",
+  "telefone",
+  "telefone_celular",
+  "telefone_principal",
+  "telefone_comercial",
+  "celular",
+  "fone",
+  "email",
+] as const;
+
+/** Cópia do payload sem os campos pessoais — o operacional (itens, total, status) fica. */
+export function semDadosPessoais(payload: Json): Json {
+  const copia = { ...(payload as Record<string, unknown>) };
+  for (const chave of CAMPOS_PESSOAIS) delete copia[chave];
+  return copia as unknown as Json;
+}
+
+/**
  * Traduz o payload do evento para a linha de `orders`. Devolve `null` quando
  * não há id: sem ele não existe chave natural, e gravar criaria uma linha
  * órfã a cada reentrega.
@@ -186,6 +270,7 @@ export function pedidoDoEvento(row: EventRow): PedidoGravavel | null {
   return {
     externalId: idExternoDoPedido(brutoId),
     customerExternalId: clienteExterno(corpo),
+    customerPhone: telefonesDoCliente(corpo)[0] ?? null,
     status: statusDoPedido(corpo),
     totalCents: centavos(corpo.valor_total ?? corpo.total_price ?? corpo.total),
     currency: moeda && moeda.length === 3 ? moeda : "BRL",
@@ -212,7 +297,7 @@ function statusSemVoltar(existente: string | null, novo: StatusDoPedido): Status
 
 export async function processLojaIntegradaOrderCreated(row: EventRow): Promise<HandlerResult> {
   const consumer_key = LOJA_INTEGRADA_ORDER_CONSUMER_KEY;
-  if (row.event_type !== EVENTO_DO_PEDIDO) {
+  if (!(EVENTOS_DO_PEDIDO as readonly string[]).includes(row.event_type)) {
     return { consumer_key, status: "skipped", detail: "evento_nao_consumido" };
   }
 
@@ -225,11 +310,12 @@ export async function processLojaIntegradaOrderCreated(row: EventRow): Promise<H
 
   const admin = createAdminClient();
 
-  // Leitura do que já existe SÓ para preservar `contact_id` e não rebaixar
-  // status. A escrita continua sendo um único upsert pela chave natural.
+  // Leitura do que já existe SÓ para preservar `contact_id`, não rebaixar
+  // status e enxergar a linha já anonimizada. A escrita continua sendo um
+  // único upsert pela chave natural.
   const { data: existente, error: erroLeitura } = await admin
     .from("orders")
-    .select("id, contact_id, status")
+    .select("id, contact_id, status, is_anonymized")
     .eq("organization_id", row.organization_id)
     .eq("external_provider", PROVEDOR_GENERICO)
     .eq("external_id", pedido.externalId)
@@ -240,27 +326,58 @@ export async function processLojaIntegradaOrderCreated(row: EventRow): Promise<H
     return { consumer_key, status: "error", detail: erroLeitura.message };
   }
 
-  const anterior = (existente ?? null) as { contact_id: string | null; status: string } | null;
+  const anterior = (existente ?? null) as {
+    contact_id: string | null;
+    status: string;
+    is_anonymized?: boolean | null;
+  } | null;
 
-  const { error } = await admin.from("orders").upsert(
-    {
-      organization_id: row.organization_id,
-      external_id: pedido.externalId,
-      external_provider: PROVEDOR_GENERICO,
-      customer_external_id: pedido.customerExternalId,
-      contact_id: anterior?.contact_id ?? null,
-      status: statusSemVoltar(anterior?.status ?? null, pedido.status),
-      total_cents: pedido.totalCents,
-      currency: pedido.currency,
-      payment_method: pedido.paymentMethod,
-      fulfillment_status: pedido.fulfillmentStatus,
-      payload: pedido.payload,
-      ordered_at: pedido.orderedAt,
-      updated_at_remote: pedido.updatedAtRemote,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: CHAVE_NATURAL },
-  );
+  // A cascata da LGPD apaga a linha por `contact_id` (lib/lgpd/redact-cascade
+  // → fn_lgpd_cascade_redact_contact). Pedido novo precisa NASCER ligado ao
+  // contato, senão a anonimização nunca o alcança.
+  const linhaJaAnonimizada = anterior?.is_anonymized === true;
+  let contatoId = anterior?.contact_id ?? null;
+  let contatoAnonimizado = false;
+  if (!linhaJaAnonimizada && pedido.customerPhone) {
+    const contato = await encontrarContatoPorTelefoneComAnonimizacao(
+      admin,
+      row.organization_id,
+      pedido.customerPhone,
+    );
+    if (contato) {
+      if (contato.is_anonymized === true) contatoAnonimizado = true;
+      else if (!contatoId) contatoId = contato.id;
+    }
+  }
+
+  // Reentrega DEPOIS da anonimização não pode ressuscitar dado pessoal: sem
+  // contato, sem id externo de cliente e sem o corpo cru. Se a linha já está
+  // anonimizada, o `payload` nem entra no upsert — o que a cascata gravou fica.
+  const semDadosPessoaisDoTitular = linhaJaAnonimizada || contatoAnonimizado;
+  const linha: TablesInsert<"orders"> = {
+    organization_id: row.organization_id,
+    external_id: pedido.externalId,
+    external_provider: PROVEDOR_GENERICO,
+    customer_external_id: semDadosPessoaisDoTitular ? null : pedido.customerExternalId,
+    contact_id: semDadosPessoaisDoTitular ? null : contatoId,
+    status: statusSemVoltar(anterior?.status ?? null, pedido.status),
+    total_cents: pedido.totalCents,
+    currency: pedido.currency,
+    payment_method: pedido.paymentMethod,
+    fulfillment_status: pedido.fulfillmentStatus,
+    ordered_at: pedido.orderedAt,
+    updated_at_remote: pedido.updatedAtRemote,
+    updated_at: new Date().toISOString(),
+  };
+  if (!linhaJaAnonimizada) {
+    linha.payload = semDadosPessoaisDoTitular
+      ? semDadosPessoais(pedido.payload)
+      : pedido.payload;
+  }
+
+  const { error } = await admin.from("orders").upsert(linha, {
+    onConflict: CHAVE_NATURAL,
+  });
 
   if (error) {
     return { consumer_key, status: "error", detail: error.message };

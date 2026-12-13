@@ -37,6 +37,13 @@ const EVENTOS: Record<string, string> = {
 
 export const EVENTO_DO_PEDIDO = EVENTOS["pedido-criado"];
 
+/**
+ * `pedido-atualizado` — o mesmo pedido mudou de situação (pago, enviado,
+ * cancelado…). O worker consome os DOIS eventos: o `created` diz que o pedido
+ * existe, o `updated` diz o que aconteceu com ele.
+ */
+export const EVENTO_DO_PEDIDO_ATUALIZADO = EVENTOS["pedido-atualizado"];
+
 export function eventoDoSlug(slug: string): string | null {
   return EVENTOS[slug] ?? null;
 }

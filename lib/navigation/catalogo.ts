@@ -877,6 +877,24 @@ export const NAV_CATALOG = [
     // navegável. Para voltar a mostrá-la, basta devolver `sidebar: true`.
   },
   {
+    // #5315: a porta da integração com a Loja Integrada. Porta de módulo mora
+    // em HUB (`tests/unit/porta-do-modulo-ligado.test.tsx`): o grupo "canais"
+    // não tem hub, então ela entra no hub do CRM, onde os pedidos aparecem.
+    // Desligada (o padrão), some do hub e do ⌘K; ligada, aparece nos dois.
+    href: "/app/integrations/loja-integrada",
+    label: "Loja Integrada",
+    description:
+      "Conecte a Loja Integrada para os pedidos da loja virarem pedidos no CRM.",
+    icon: "Storefront",
+    group: "crm",
+    section: "O dia a dia da venda",
+    // A tela não filtra por papel, mas a Server Action de salvar exige admin —
+    // mostrar a um viewer seria oferecer um botão morto.
+    minRole: "admin",
+    // SEM `sidebar`: quem usa abre pelo hub ou pelo ⌘K; não ocupa linha do menu.
+    modulo: "loja_integrada",
+  },
+  {
     href: "/app/webhooks",
     label: "Webhooks",
     description: "Avise outros sistemas quando algo acontecer aqui dentro.",

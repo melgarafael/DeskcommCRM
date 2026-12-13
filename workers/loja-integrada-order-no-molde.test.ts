@@ -117,6 +117,13 @@ vi.mock("@/lib/supabase/admin", () => ({
 
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 
+// O gate do módulo é medido em `app/api/v1/webhooks/loja-integrada/route.test.ts`;
+// aqui ele fica ligado para o caminho feliz continuar sendo o do webhook.
+vi.mock("@/lib/instalacao/modulos", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/instalacao/modulos")>();
+  return { ...original, moduloLigado: vi.fn(async () => true) };
+});
+
 import type { EventRow } from "@/lib/event-log/dispatcher";
 import { getRegisteredHandlers } from "@/lib/event-log/dispatcher";
 import { ensureHandlersRegistered } from "@/lib/event-log/register-handlers";
@@ -259,7 +266,10 @@ describe("loja_integrada.order_created grava em orders", () => {
   it("o handler está declarado para o evento e roda com a organização parada", () => {
     ensureHandlersRegistered();
     expect(lojaIntegradaOrderHandler.key).toBe(LOJA_INTEGRADA_ORDER_CONSUMER_KEY);
-    expect(lojaIntegradaOrderHandler.events).toEqual(["loja_integrada.order_created"]);
+    expect(lojaIntegradaOrderHandler.events).toEqual([
+      "loja_integrada.order_created",
+      "loja_integrada.order_updated",
+    ]);
     expect(lojaIntegradaOrderHandler.naOrgParada).toBe("roda");
     expect(getRegisteredHandlers().map((handler) => handler.key)).toContain(
       LOJA_INTEGRADA_ORDER_CONSUMER_KEY,
