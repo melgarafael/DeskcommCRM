@@ -93063,7 +93063,8 @@ revoke execute on function public.fn_criar_lead_com_anexos(uuid, jsonb, jsonb)
 grant execute on function public.fn_criar_lead_com_anexos(uuid, jsonb, jsonb)
   to service_role;
 
--- ---- interruptor do fornecedor no rodízio (migration 9705) ----
+-- ---- interruptor do fornecedor no rodízio (migration 9709, #3937) ----
+-- Espelho de supabase/migrations/20261213140003_9709_interruptor_do_fornecedor_documentado.sql.
 --
 -- ⚠️ ENTRA ANTES DO BLOCO DA VARREDURA anon (mesmo não criando função): a ordem
 -- do apêndice é a do histórico de migrations, e migrar este bloco para depois só
