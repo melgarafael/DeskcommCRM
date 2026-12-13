@@ -5,6 +5,7 @@ import { format } from "date-fns";
 import { useT } from "@/hooks/i18n/useT";
 import { Note as NoteIcon, Trash } from "@/lib/ui/icons";
 import type { Note } from "@/lib/types/messaging";
+import { procedenciaDaNota, type NotaDoLead } from "@/lib/conversas/notas-do-lead";
 
 import { AudioPlayer } from "@/components/inbox/media/AudioPlayer";
 import { DocumentCard } from "@/components/inbox/media/DocumentCard";
@@ -14,6 +15,7 @@ import { VideoMedia } from "@/components/inbox/media/VideoMedia";
 import { TextoComLinks } from "@/components/inbox/TextoComLinks";
 import { kindFromMime } from "@/lib/messaging/media/upload-validation";
 import { partesDoCorpo } from "@/lib/notifications/mentions";
+import { cn } from "@/lib/utils";
 
 /**
  * O anexo da nota interna (#1863, F3).
@@ -40,7 +42,10 @@ import { partesDoCorpo } from "@/lib/notifications/mentions";
  * política tinha no instante da remoção) é o que distingue os dois casos: sem
  * ela, nota apagada e nota que nunca teve anexo são a mesma coisa.
  */
-export function NoteMedia({ note }: { note: Note }) {
+/** Nota de conversa (a de sempre) ou nota do lead vinda de outra conversa/do negócio (12/12). */
+type NotaNoFio = Note | NotaDoLead;
+
+export function NoteMedia({ note }: { note: NotaNoFio }) {
   const t = useT();
   if (!note.media_storage_path) {
     // O aviso carrega os DIAS, como o da mensagem: "por política" sem o número
@@ -60,6 +65,8 @@ export function NoteMedia({ note }: { note: Note }) {
       </div>
     );
   }
+  // Nota do negócio não mora em conversa e não tem anexo: nada a servir.
+  if (!note.conversation_id) return null;
   const src = `/api/v1/conversations/${note.conversation_id}/notes/${note.id}/media`;
   switch (kindFromMime(note.media_mime ?? "") ?? "document") {
     case "image":
@@ -97,7 +104,7 @@ export function NoteMedia({ note }: { note: Note }) {
 }
 
 interface Props {
-  note: Note;
+  note: NotaNoFio;
   onDelete?: () => void;
 }
 
@@ -106,10 +113,21 @@ export function NoteCard({ note, onDelete }: Props) {
   const localeDaData = useLocaleDeData();
   const t = useT();
   const time = format(new Date(note.created_at), "HH:mm", { locale: localeDaData });
+  const procedencia = procedenciaDaNota(note, t);
 
   return (
-    <div className="group flex w-full min-w-0 justify-center px-4 py-1">
-      <div className="max-w-[85%] min-w-0 rounded-xl border border-warning/40 bg-warning-bg px-3 py-2 text-sm text-warning-fg shadow-sm">
+    <div className="group flex w-full min-w-0 justify-center px-4 py-1" data-origem-da-nota={procedencia ? "de-fora" : undefined}>
+      <div
+        className={cn(
+          "max-w-[85%] min-w-0 rounded-xl border bg-warning-bg px-3 py-2 text-sm text-warning-fg shadow-sm",
+          procedencia ? "border-dashed border-warning/60" : "border-warning/40",
+        )}
+      >
+        {procedencia && (
+          <div className="mb-0.5 text-[10px] font-medium uppercase tracking-wide opacity-70 wrap-anywhere" data-procedencia-da-nota>
+            {procedencia}
+          </div>
+        )}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold opacity-80">
             <NoteIcon size={12} weight="fill" aria-hidden />

@@ -1,4 +1,3 @@
-import { noPilotoDoResumo3C } from "@/lib/leads/piloto-resumo-3c";
 import type { TimelineItemView } from "@/lib/types/contacts";
 
 /**
@@ -58,8 +57,7 @@ function nuncaColapsa(item: TimelineItemView): boolean {
   return (
     item.source_module === "tres_c_transcricao" &&
     typeof r === "string" &&
-    r.trim() !== "" &&
-    noPilotoDoResumo3C([item.lead_id, item.contact_id])
+    r.trim() !== ""
   );
 }
 

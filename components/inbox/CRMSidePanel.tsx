@@ -2,7 +2,6 @@
 
 import { BotaoMarcarSemInteresse } from "@/components/contacts/BotaoMarcarSemInteresse";
 import { ResumoDaLigacao3C } from "@/components/leads/ResumoDaLigacao3C";
-import { noPilotoDoResumo3C } from "@/lib/leads/piloto-resumo-3c";
 import { CartaoDaCarteira } from "@/components/contacts/CartaoDaCarteira";
 import { RoteirosDoContato } from "@/components/contacts/RoteirosDoContato";
 import { AcervoSearch } from "./AcervoSearch";
@@ -69,6 +68,7 @@ import { rotuloParaAEquipe } from "@/lib/contacts/rotulo-do-contato";
 import { phoneForDisplay } from "@/lib/channels/phone-variants";
 import { AtalhosDoNegocio } from "@/components/kanban/AtalhosDoCard";
 import type { AtalhoDoCard } from "@/lib/leads/atalhos-do-card";
+import { NotasDoLeadNoPainel } from "@/components/inbox/NotasDoLeadNoPainel";
 import { AnotacoesDoCliente } from "@/components/inbox/AnotacoesDoCliente";
 import { VendasDoNegocio } from "@/components/vendas/VendasDoNegocio";
 import { useVendasDoNegocio } from "@/hooks/vendas/useVendasRegistradas";
@@ -1246,6 +1246,10 @@ export function CRMSidePanel({
   // quem responde "posso mudar a carteira DESTE cliente?" é o servidor, no
   // `pode_alterar` do GET, e o `CartaoDaCarteira` lê essa resposta (#3746).
   const podeVerCarteira = (user.is_platform_admin && !user.support) || roleAtLeast(activeOrg?.role, "agent");
+  // Notas do lead: o piso de `inbox.notes.view` (agent+). Viewer e suporte só
+  // leitura não leem nota interna — nem desta conversa, nem das irmãs —, e a
+  // rota (`requireRole("agent")`) recusaria com 403.
+  const podeLerNotasDoLead = (user.is_platform_admin && !user.support) || roleAtLeast(activeOrg?.role, "agent");
   // A BIBLIOTECA do acervo é `manager`+ — a página `/app/ai/knowledge/sources`
   // redireciona o resto para /403 e o GET do conteúdo cobra o mesmo papel. A
   // CONSULTA ao lado é `agent`+ (a rota de busca). É por isso que a régua do
@@ -1662,6 +1666,8 @@ export function CRMSidePanel({
           usuarioId={user.id}
           podeEditar={podeEditarValor && !readonly}
         />
+        {/* As notas do lead de TODAS as conversas dele e do negócio (12/12). */}
+        <NotasDoLeadNoPainel key={`notas-${conversation.id}`} conversationId={conversation.id} podeLer={podeLerNotasDoLead} escopo={`${user.id}:${activeOrg?.orgId ?? ""}`} />
         <Separator />
       </>
     ) : null,
@@ -2006,7 +2012,7 @@ export function CRMSidePanel({
                   </div>
                   {a.reason && <div className="mt-0.5 truncate text-muted-foreground">{t(a.reason)}</div>}
                   {/* Resumo da ligação do 3C (fork): mora no payload; o reason só tem o título. */}
-                  {noPilotoDoResumo3C([contactId, negocioAtivoId]) && <ResumoDaLigacao3C payload={a.payload} />}
+                  <ResumoDaLigacao3C payload={a.payload} />
                   {/* `wrap-anywhere`: o nome do token vem do operador (até 100
                       caracteres, sem espaço às vezes) e não pode empurrar o
                       painel para os lados (#5160). */}

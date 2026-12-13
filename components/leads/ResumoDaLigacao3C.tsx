@@ -13,8 +13,7 @@ import { useT } from "@/hooks/i18n/useT";
  *
  * Texto do resumo, não frase do produto: sem t(). Só o rótulo do botão passa por t().
  *
- * PILOTO: quem decide se a tela usa este componente é `noPilotoDoResumo3C`
- * (`lib/leads/piloto-resumo-3c.ts`); fora do piloto cada tela fica como antes.
+ * Vale para todas as organizações desde 12/12 (o piloto por id saiu).
  */
 export function resumoDaLigacao3C(payload: Record<string, unknown> | null | undefined): string | null {
   const r = payload?.resumo_da_ligacao;

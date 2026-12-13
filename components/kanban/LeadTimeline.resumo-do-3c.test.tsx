@@ -2,7 +2,6 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { LeadTimeline } from "@/components/kanban/LeadTimeline";
-import { PILOTO_RESUMO_3C } from "@/lib/leads/piloto-resumo-3c";
 import type { TimelineItemView } from "@/lib/types/contacts";
 
 /**
@@ -57,18 +56,14 @@ describe("LeadTimeline · resumo da ligação do 3C", () => {
 
   const resumoLongo = "Interesse: apartamento no litoral.\nPróximo passo: enviar tabela.";
 
-  it("PILOTO: no meio de uma linha do tempo longa, o resumo não fica escondido num bloco de dia", () => {
-    const { container } = render(
-      <LeadTimeline itens={longa(PILOTO_RESUMO_3C[0] ?? "", resumoLongo)} chegouAoVivo={new Set()} isLoading={false} isError={false} />,
-    );
-    expect(container.querySelector("[data-resumo-da-ligacao]")?.textContent).toBe(resumoLongo);
-  });
-
-  it("FORA do piloto: o agrupamento fica como antes (o resumo entra no bloco do dia)", () => {
-    const { container } = render(
-      <LeadTimeline itens={longa("lead-fora-do-piloto", resumoLongo)} chegouAoVivo={new Set()} isLoading={false} isError={false} />,
-    );
-    expect(container.querySelector("[data-resumo-da-ligacao]")).toBeNull();
+  it("no meio de uma linha do tempo longa, o resumo não fica escondido num bloco de dia (qualquer negócio, sem piloto)", () => {
+    for (const lead of ["lead-qualquer", "outro-lead"]) {
+      const { container, unmount } = render(
+        <LeadTimeline itens={longa(lead, resumoLongo)} chegouAoVivo={new Set()} isLoading={false} isError={false} />,
+      );
+      expect(container.querySelector("[data-resumo-da-ligacao]")?.textContent).toBe(resumoLongo);
+      unmount();
+    }
   });
 
   it("depois da redação de LGPD (payload redigido), o resumo some", () => {

@@ -16,7 +16,6 @@ import { useTimeline } from "@/hooks/contacts/useTimeline";
 import type { TimelineItemView as TimelineItem } from "@/lib/types/contacts";
 import { activityLabel, actorName, actorShape } from "@/lib/leads/activity-vocabulary";
 import { ResumoDaLigacao3C } from "@/components/leads/ResumoDaLigacao3C";
-import { noPilotoDoResumo3C } from "@/lib/leads/piloto-resumo-3c";
 
 interface Props {
   contactId: string;
@@ -186,7 +185,7 @@ export function TimelineView({ contactId, types }: Props) {
                         </p>
                       )}
                       {/* Resumo da ligação do 3C (fork): mora no payload; o reason só tem o título. */}
-                      {noPilotoDoResumo3C([contactId, it.lead_id]) && <ResumoDaLigacao3C payload={it.payload} />}
+                      <ResumoDaLigacao3C payload={it.payload} />
                     </div>
                   </li>
                 );

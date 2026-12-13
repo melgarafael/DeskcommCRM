@@ -12,7 +12,6 @@ import {
   actorShape,
 } from "@/lib/leads/activity-vocabulary";
 import { ResumoDaLigacao3C } from "@/components/leads/ResumoDaLigacao3C";
-import { noPilotoDoResumo3C } from "@/lib/leads/piloto-resumo-3c";
 import { agrupaTimeline, ehBlocoColapsavel, ehBlocoDeDia } from "@/lib/leads/timeline-grouping";
 import type { TimelineItemView } from "@/lib/types/contacts";
 
@@ -81,15 +80,7 @@ function Linha({ item, aoVivo }: { item: TimelineItemView; aoVivo?: boolean }) {
         {item.reason && <p className="mt-0.5 text-xs text-text-muted">{t(item.reason)}</p>}
         {/* Resumo da ligação do 3C (fork): mora no payload — o que a cascata de
             LGPD redige — e é texto do resumo, não frase do produto: sem t(). */}
-        {noPilotoDoResumo3C([item.lead_id, item.contact_id]) ? (
-          <ResumoDaLigacao3C payload={item.payload} />
-        ) : (
-          typeof item.payload?.resumo_da_ligacao === "string" && item.payload.resumo_da_ligacao.trim() !== "" && (
-            <p className="mt-1 whitespace-pre-line rounded-md border border-border px-2 py-1 text-xs text-text" data-resumo-da-ligacao>
-              {item.payload.resumo_da_ligacao}
-            </p>
-          )
-        )}
+        <ResumoDaLigacao3C payload={item.payload} />
         <p className="mt-0.5 text-[11px] text-text-muted">
           {nome} · {quando(item.performed_at, tagDoIdioma)}
         </p>

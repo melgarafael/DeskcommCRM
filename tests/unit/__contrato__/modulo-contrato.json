@@ -324,6 +324,7 @@
       "GET /api/v1/conversations/[id]",
       "GET /api/v1/conversations/[id]/group-members",
       "GET /api/v1/conversations/[id]/messages",
+      "GET /api/v1/conversations/[id]/notas-do-lead",
       "GET /api/v1/conversations/[id]/notes",
       "GET /api/v1/conversations/[id]/notes/[id]/media",
       "GET /api/v1/conversations/[id]/participants",
