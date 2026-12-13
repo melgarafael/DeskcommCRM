@@ -702,3 +702,21 @@ describe("primeira leitura do contato e o texto renderizado", () => {
     );
   });
 });
+
+describe("nome registrado e apelido do canal são campos distintos", () => {
+  it("{{contact.display_name}} usa o apelido, e {{contact.name}} usa o registro", async () => {
+    estado.contacts[0]!.name = "Ana Silva";
+    estado.contacts[0]!.display_name = "Aninha";
+    const resultado = await executar(
+      { template: "Oi {{contact.display_name}}! / {{contact.name}}" },
+      ctx({
+        context: {
+          contact: { id: CONTACT, name: "Ana Silva", display_name: "Aninha" },
+        },
+      }),
+    );
+    expect(resultado.status).toBe("success");
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).message).toBe("Oi Aninha! / Ana Silva");
+  });
+});
