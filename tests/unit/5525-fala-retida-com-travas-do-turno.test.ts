@@ -99,6 +99,10 @@ describe("#5525 — as travas moram num ponto só do turno", () => {
     expect(fonte.match(/await travasDoCorpoDoModelo\(\)/g) ?? []).toHaveLength(2);
     // #5530: as travas da fala retida somam o teto de respostas — ver
     // `5530-fala-retida-respeita-o-teto.test.ts`.
-    expect(fonte).toMatch(/texto: decisao\.corpoRetido,\s*travas: \{\s*\.\.\.\(await travasDoCorpoDoModelo\(\)\)/);
+    // Frase configurada do tenant: texto do produto, leva só o teto
+    // (`aviso-configurado-vence-fala-retida.test.ts`); a FALA DO MODELO segue com as travas.
+    expect(fonte).toMatch(
+      /texto: decisao\.corpoRetido,\s*travas: \{\s*(?:\/\/[^\n]*\n\s*)?\.\.\.\(decisao\.daFraseConfigurada === true \? \{\} : await travasDoCorpoDoModelo\(\)\)/,
+    );
   });
 });

@@ -75,6 +75,8 @@ const ids = {
 };
 const TETO = { conversationId: ids.conversationId, porConversa: N, janelaMinutos: 60 };
 const PROMESSA = "Vou passar seu pedido para atendimento humano, que vai avaliar a sua situacao.";
+/** A frase do aviso que o tenant configurou (`ai_agents.config.aviso_de_handoff`). */
+const FRASE_DO_TENANT = "Só um instante que já te retorno por aqui.";
 const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } as never;
 
 /**
@@ -128,8 +130,13 @@ const TRAVAS: TravasDoCorpoDoModelo = {
 };
 
 /** O `execute` de `request_human_handoff`: decide e manda o que sai antes da passagem. */
-async function passagem(c: ReturnType<typeof conversa>, pendente: ReturnType<typeof criarAvisoDePassagemPendente>, jaFalou: boolean) {
-  const decisao = decidirAvisoAntesDaPassagem(pendente, jaFalou);
+async function passagem(
+  c: ReturnType<typeof conversa>,
+  pendente: ReturnType<typeof criarAvisoDePassagemPendente>,
+  jaFalou: boolean,
+  fraseConfigurada: string | null = null,
+) {
+  const decisao = decidirAvisoAntesDaPassagem(pendente, jaFalou, fraseConfigurada);
   if (decisao.corpoRetido === null) return null;
   return avisarLeadDaEscalacao(c.pool, ids, {
     motivo: "pediu_humano",
@@ -140,6 +147,13 @@ async function passagem(c: ReturnType<typeof conversa>, pendente: ReturnType<typ
     log,
     corpo: { texto: decisao.corpoRetido, travas: TRAVAS },
   });
+}
+
+/** Um pendente já com corpo (para reusar `passagem` depois de uma decisão feita no teste). */
+function criarPendenteCom(corpo: string | null) {
+  const pendente = criarAvisoDePassagemPendente();
+  pendente.corpo = corpo;
+  return pendente;
 }
 
 beforeEach(() => vi.clearAllMocks());
@@ -171,6 +185,43 @@ describe("#5530 — a fala retida conta no teto de respostas da conversa", () =>
     expect(await passagem(c, pendente, true)).toEqual({ avisado: true });
     expect(c.recebidas).toEqual(["Anotei o seu pedido aqui.", PROMESSA]);
     expect(c.total()).toBe(N);
+  });
+
+  it("com frase configurada, a frase do tenant ocupa o lugar da fala retida e TAMBÉM respeita o teto", async () => {
+    const c = conversa(N - 1);
+    const pendente = criarAvisoDePassagemPendente();
+    const promessa = await sendMessage(c, PROMESSA);
+    reterPromessaDePassagem(pendente, promessa.status === "vetoed" ? promessa.code : undefined, PROMESSA);
+    expect((await sendMessage(c, "Anotei o seu pedido aqui.")).status).toBe("sent");
+
+    const desfecho = await passagem(c, pendente, true, FRASE_DO_TENANT);
+    expect(c.total(), `o cliente recebeu ${c.total()} respostas com teto ${N}`).toBeLessThanOrEqual(N);
+    expect(desfecho).toMatchObject({ avisado: false, porque: "teto_de_respostas" });
+  });
+
+  it("controle: com saldo e frase configurada, o cliente lê a frase do tenant, nunca a fala do modelo", async () => {
+    const c = conversa(N - 2);
+    const pendente = criarAvisoDePassagemPendente();
+    const promessa = await sendMessage(c, PROMESSA);
+    reterPromessaDePassagem(pendente, promessa.status === "vetoed" ? promessa.code : undefined, PROMESSA);
+    expect((await sendMessage(c, "Anotei o seu pedido aqui.")).status).toBe("sent");
+
+    expect(await passagem(c, pendente, true, FRASE_DO_TENANT)).toEqual({ avisado: true });
+    expect(c.recebidas).toEqual(["Anotei o seu pedido aqui.", FRASE_DO_TENANT]);
+  });
+
+  it("com frase configurada e o modelo calado (seq 0), a decisão arma o piso de reserva e a frase sai uma vez", async () => {
+    const c = conversa(N - 1);
+    const pendente = criarAvisoDePassagemPendente();
+    const promessa = await sendMessage(c, PROMESSA);
+    reterPromessaDePassagem(pendente, promessa.status === "vetoed" ? promessa.code : undefined, PROMESSA);
+
+    // O que o `execute` faz: a frase no lugar da retida; o piso só se ela não saiu.
+    const decisao = decidirAvisoAntesDaPassagem(pendente, false, FRASE_DO_TENANT);
+    expect(decisao).toEqual({ corpoRetido: FRASE_DO_TENANT, piso: true, daFraseConfigurada: true });
+    const desfecho = await passagem(c, criarPendenteCom(decisao.corpoRetido), false, FRASE_DO_TENANT);
+    expect(desfecho).toEqual({ avisado: true });
+    expect(c.recebidas).toEqual([FRASE_DO_TENANT]);
   });
 
   it("controle: o mesmo pool e o mesmo teto vetam o send_message na N+1 (a sonda conta de verdade)", async () => {

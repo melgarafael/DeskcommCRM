@@ -6775,7 +6775,12 @@ async function executarTurnoDoAgente(
           // da tool que o cumpre. Sai pela mesma cadeia do piso — e, como ele,
           // ANTES de `performHumanHandoff` armar o `force_human` — para não perder
           // a fala do modelo para a frase genérica (ou para o silêncio).
-          const decisao = decidirAvisoAntesDaPassagem(avisoDePassagemPendente, seq > 0);
+          const decisao = decidirAvisoAntesDaPassagem(
+            avisoDePassagemPendente,
+            seq > 0,
+            // A frase do tenant, quando existe, vence a fala retida do modelo.
+            agentConfig?.fraseDoAviso ?? null,
+          );
           // #5530 — a fala retida é RESPOSTA do modelo e conta no teto da conversa
           // como o `send_message`: sem saldo, ela não sai, e a passagem segue.
           const tetoDaFalaRetida = decisao.corpoRetido !== null ? await tetoDoTurnoDeResposta() : null;
@@ -6787,7 +6792,8 @@ async function executarTurnoDoAgente(
                   corpo: {
                     texto: decisao.corpoRetido,
                     travas: {
-                      ...(await travasDoCorpoDoModelo()),
+                      // A frase do tenant é texto do produto: só o teto vale para ela.
+                      ...(decisao.daFraseConfigurada === true ? {} : await travasDoCorpoDoModelo()),
                       ...(tetoDaFalaRetida !== null
                         ? {
                             tetoDeRespostas: {
