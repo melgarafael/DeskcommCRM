@@ -177,11 +177,12 @@ async function pausarAgenda(
   agenda: AgendaDaTabela,
   agora: Date,
   requestId: string,
-): Promise<{ pausadas: number; falhas: number; ids: string[] }> {
+): Promise<{ pausadas: number; semMudanca: number; falhas: number; ids: string[] }> {
   const canais = await canaisDaAgenda(db, agenda);
   const ids: string[] = [];
   const trilha: Rastro[] = [];
   let pausadas = 0;
+  let semMudanca = 0;
   let falhas = 0;
 
   for (const canal of canais) {
@@ -189,17 +190,42 @@ async function pausarAgenda(
     // não muda de dono — é por isso que a agenda não toma posse de uma pausa
     // manual anterior (critério 3).
     if (!canalElegivelParaPausa(canal.metadata)) continue;
-    const { data, error } = await db.rpc("fn_definir_pausa_de_canal", {
+    const { data, error } = await db.rpc("fn_definir_pausa_de_canal_condicional", {
       p_org: agenda.organization_id,
       p_canal: canal.id,
       p_desativado: true,
       p_origem: "schedule",
       p_agenda: agenda.id,
+      // A elegibilidade só aceita canal ligado; a escrita confere que ele
+      // AINDA está ligado. Se o operador pausou no meio, nada é gravado.
+      p_disabled_esperado: false,
+      p_origem_esperada: null,
+      p_agenda_esperada: null,
     });
-    if (error || data !== 1) {
+    if (error) {
       falhas++;
       logger.error("[channel-pause-scheduler] pausa recusada", {
-        detail: error?.message ?? "canal não existe ou foi arquivado na corrida",
+        detail: error.message,
+        canal: canal.id,
+        requestId,
+      });
+      continue;
+    }
+    // -1 = o canal mudou desde a leitura (pausa manual do operador no meio).
+    // Corrida perdida com honestidade: não é falha, não vira aviso e não deixa
+    // rastro de uma pausa que a agenda não fez.
+    if (data === -1) {
+      semMudanca++;
+      logger.info("[channel-pause-scheduler] pausa descartada — o canal mudou desde a leitura", {
+        canal: canal.id,
+        requestId,
+      });
+      continue;
+    }
+    if (data !== 1) {
+      falhas++;
+      logger.error("[channel-pause-scheduler] pausa recusada", {
+        detail: "canal não existe ou foi arquivado na corrida",
         canal: canal.id,
         requestId,
       });
@@ -238,7 +264,7 @@ async function pausarAgenda(
     for (const rastro of trilha) void audit(rastro);
   }
 
-  return { pausadas, falhas, ids };
+  return { pausadas, semMudanca, falhas, ids };
 }
 
 async function retomarAgenda(
@@ -247,11 +273,12 @@ async function retomarAgenda(
   vivas: readonly AgendaDaTabela[],
   agora: Date,
   requestId: string,
-): Promise<{ retomadas: number; transferidas: number; falhas: number }> {
+): Promise<{ retomadas: number; transferidas: number; semMudanca: number; falhas: number }> {
   const canais = await canaisDaAgenda(db, agenda);
   const trilha: Rastro[] = [];
   let retomadas = 0;
   let transferidas = 0;
+  let semMudanca = 0;
   let falhas = 0;
 
   for (const canal of canais) {
@@ -260,17 +287,43 @@ async function retomarAgenda(
     // Outra janela aberta cobre o canal: ele segue pausado e a posse passa a
     // ela — é o fim DELA que retoma. Mesma escrita, só muda a agenda de origem.
     const herdeira = janelaQueHerdaAPausa(agenda, canal.id, vivas, agora);
-    const { data, error } = await db.rpc("fn_definir_pausa_de_canal", {
+    const { data, error } = await db.rpc("fn_definir_pausa_de_canal_condicional", {
       p_org: agenda.organization_id,
       p_canal: canal.id,
       p_desativado: herdeira !== undefined,
       p_origem: "schedule",
       p_agenda: herdeira?.id ?? agenda.id,
+      // A rodada leu "pausado POR ESTA janela"; a escrita confere que ainda é
+      // assim. Pausa manual no meio (ou posse que já mudou) não é sobrescrita.
+      p_disabled_esperado: true,
+      p_origem_esperada: "schedule",
+      p_agenda_esperada: agenda.id,
     });
-    if (error || data !== 1) {
+    if (error) {
       falhas++;
       logger.error("[channel-pause-scheduler] retomada recusada", {
-        detail: error?.message ?? "canal não existe ou foi arquivado na corrida",
+        detail: error.message,
+        canal: canal.id,
+        requestId,
+      });
+      continue;
+    }
+    // -1 = o estado mudou desde a leitura. A pausa agora é de outro dono;
+    // religar ou transferir seria tomar posse dela. Não é falha nem aviso.
+    if (data === -1) {
+      semMudanca++;
+      logger.info(
+        herdeira
+          ? "[channel-pause-scheduler] passagem de posse descartada — o canal mudou desde a leitura"
+          : "[channel-pause-scheduler] retomada descartada — o canal mudou desde a leitura",
+        { canal: canal.id, requestId },
+      );
+      continue;
+    }
+    if (data !== 1) {
+      falhas++;
+      logger.error("[channel-pause-scheduler] retomada recusada", {
+        detail: "canal não existe ou foi arquivado na corrida",
         canal: canal.id,
         requestId,
       });
@@ -307,7 +360,7 @@ async function retomarAgenda(
     for (const rastro of trilha) void audit(rastro);
   }
 
-  return { retomadas, transferidas, falhas };
+  return { retomadas, transferidas, semMudanca, falhas };
 }
 
 /**
@@ -363,8 +416,9 @@ export async function aplicarAgendas(
     }
 
     if (acao === "pausar") {
-      const { pausadas, falhas, ids } = await pausarAgenda(db, agenda, agora, requestId);
+      const { pausadas, semMudanca, falhas, ids } = await pausarAgenda(db, agenda, agora, requestId);
       resumo.pausadas += pausadas;
+      resumo.semMudanca += semMudanca;
       resumo.falhas += falhas;
       // Falhou em algum canal: a linha NÃO vira `running`, a batida seguinte
       // tenta o resto (o que já foi pausado não é pausado de novo — elegibilidade).
@@ -378,9 +432,10 @@ export async function aplicarAgendas(
     if (acao === "expirada") {
       // Janela perdida: não pausa para o passado. Só encerra — e antes, recolhe
       // o que tenha ficado pausado numa falha parcial da própria agenda.
-      const { retomadas, transferidas, falhas } = await retomarAgenda(db, agenda, vivas, agora, requestId);
+      const { retomadas, transferidas, semMudanca, falhas } = await retomarAgenda(db, agenda, vivas, agora, requestId);
       resumo.retomadas += retomadas;
       resumo.transferidas += transferidas;
+      resumo.semMudanca += semMudanca;
       resumo.falhas += falhas;
       if (falhas > 0) continue;
       const reivindicou = await marcar(db, agenda, { status: "done", paused_channel_ids: [] }, "scheduled", agora);
@@ -390,9 +445,10 @@ export async function aplicarAgendas(
     }
 
     // acao === "retomar": fim da janela.
-    const { retomadas, transferidas, falhas } = await retomarAgenda(db, agenda, vivas, agora, requestId);
+    const { retomadas, transferidas, semMudanca, falhas } = await retomarAgenda(db, agenda, vivas, agora, requestId);
     resumo.retomadas += retomadas;
     resumo.transferidas += transferidas;
+    resumo.semMudanca += semMudanca;
     resumo.falhas += falhas;
     // Sobrou falha: continua `running` e a batida seguinte retoma o resto.
     if (falhas > 0) continue;
