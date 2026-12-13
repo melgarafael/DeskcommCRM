@@ -1999,44 +1999,101 @@ export async function sendMessageHandler(
         const candidatosDoEco = externalId
           ? (adapter.echoExternalIds?.({ externalId, recipient: chatId }) ?? [externalId])
           : [];
-        const limparEco = () =>
-          removerEcoDoProprioEnvio(
+        // O RPC `fn_reply_record_receipt` do baseline só apaga o eco
+        // `external_device`; o callback da API é `automation`. Em vez de apagar
+        // a linha (o que perderia status/tempo e o único id quando a escrita
+        // falha), marcamos ESSA linha exata como `external_device` para que o
+        // próprio RPC, na MESMA transação, apague-a. O status/tempo do callback é
+        // guardado e reposto na linha original depois do commit.
+        const { data: ecoDaApi } = externalId
+          ? await supabase
+              .from("messages")
+              .select("id, status, ack, sent_at, delivered_at, read_at, error_code, error_message")
+              .eq("organization_id", ctx.organization_id)
+              .eq("conversation_id", c.id)
+              .eq("direction", "outbound")
+              .eq("sent_via", "automation")
+              .eq("external_id", externalId)
+              .neq("id", message.id)
+              .maybeSingle()
+          : { data: null };
+        const estadoDoCallback = ecoDaApi as Record<string, unknown> | null;
+        const marcarEcoParaORpc = async () => {
+          if (!estadoDoCallback || typeof estadoDoCallback.id !== "string") return;
+          await supabase
+            .from("messages")
+            .update({ sent_via: "external_device" })
+            .eq("organization_id", ctx.organization_id)
+            .eq("id", estadoDoCallback.id);
+        };
+        const restaurarEstadoDoCallback = async () => {
+          if (!estadoDoCallback) return;
+          const status = estadoDoCallback.status;
+          if (typeof status !== "string" || status === "sent") return;
+          const { data: atual } = await supabase
+            .from("messages")
+            .select("status")
+            .eq("organization_id", ctx.organization_id)
+            .eq("id", message.id)
+            .maybeSingle();
+          const statusAtual = (atual as { status?: string } | null)?.status ?? null;
+          // Não rebaixa um estado que o canal já reportou DEPOIS do commit.
+          if (statusAtual === "failed" || statusAtual === "delivered" || statusAtual === "read") {
+            return;
+          }
+          await supabase
+            .from("messages")
+            .update({
+              status,
+              ack: estadoDoCallback.ack ?? 0,
+              ...(estadoDoCallback.sent_at ? { sent_at: estadoDoCallback.sent_at } : {}),
+              ...(estadoDoCallback.delivered_at
+                ? { delivered_at: estadoDoCallback.delivered_at }
+                : {}),
+              ...(estadoDoCallback.read_at ? { read_at: estadoDoCallback.read_at } : {}),
+              ...(estadoDoCallback.error_code ? { error_code: estadoDoCallback.error_code } : {}),
+              ...(estadoDoCallback.error_message
+                ? { error_message: estadoDoCallback.error_message }
+                : {}),
+            })
+            .eq("organization_id", ctx.organization_id)
+            .eq("id", message.id);
+        };
+        const registrar = () =>
+          recordApprovedReplyReceiptSupabase(
             supabase,
-            ctx.organization_id,
-            c.id,
+            ctx.approvedReply!,
             message.id,
             externalId,
             candidatosDoEco,
           );
-        // O RPC `fn_reply_record_receipt` do baseline só apaga o eco
-        // `external_device`; o callback da API é `automation` (mudança da
-        // #5932) e pode chegar antes. Limpar pelo id exato ANTES do RPC evita
-        // a colisão; se o callback entrar na fresta entre a limpeza e o RPC, a
-        // persistência devolve incerteza e limpamos/retentamos UMA vez. O
-        // provedor já aceitou: reconhecer não é outro envio. Sem migration.
-        await limparEco();
+        await marcarEcoParaORpc();
         try {
-          message = (await recordApprovedReplyReceiptSupabase(
-            supabase,
-            ctx.approvedReply,
-            message.id,
-            externalId,
-            candidatosDoEco,
-          )) as unknown as Message;
+          message = (await registrar()) as unknown as Message;
+          await restaurarEstadoDoCallback();
         } catch (erro) {
-          if (
-            erro instanceof ApprovedReplyReceiptPersistenceError &&
-            externalId !== null
-          ) {
-            await limparEco();
-            message = (await recordApprovedReplyReceiptSupabase(
-              supabase,
-              ctx.approvedReply,
-              message.id,
-              externalId,
-              candidatosDoEco,
-            )) as unknown as Message;
+          // Só a COLISÃO de id (23505) prova que a transação NÃO commitou e que
+          // marcar/retentar é seguro. Resposta perdida depois do commit chega
+          // como erro sem código; retentar ali repetiria o receipt e poderia
+          // sobrescrever um `failed`/`read` que o canal já reportou (#26).
+          const causa = erro instanceof ApprovedReplyReceiptPersistenceError ? erro.cause : null;
+          const codigo =
+            causa !== null && typeof causa === "object" && "code" in causa
+              ? String((causa as { code?: unknown }).code ?? "")
+              : "";
+          if (erro instanceof ApprovedReplyReceiptPersistenceError && codigo === "23505" && externalId) {
+            await marcarEcoParaORpc();
+            try {
+              message = (await registrar()) as unknown as Message;
+              await restaurarEstadoDoCallback();
+            } catch (segundo) {
+              await restaurarEstadoDoCallback();
+              throw segundo;
+            }
           } else {
+            // O RPC pode ter commitado e só a resposta se perdeu: repõe o estado
+            // que o callback trazia, sem repetir a escrita.
+            await restaurarEstadoDoCallback();
             throw erro;
           }
         }

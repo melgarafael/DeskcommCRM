@@ -677,3 +677,28 @@ describe("estado ATUAL do contato e da organização antes de cada envio", () =>
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe("primeira leitura do contato e o texto renderizado", () => {
+  it("contexto sem ficha (primeira leitura falhou), mesmo com ficha no banco: NÃO envia", async () => {
+    estado.contacts[0]!.name = "Cliente Banco";
+    const resultado = await executar(CONFIG, ctx({ context: {} }));
+    expect(resultado).toMatchObject({
+      status: "skipped",
+      detail: { reason: "no_contact" },
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("contexto só com id, ficha atual com nome: o texto sai completo", async () => {
+    estado.contacts[0]!.name = "Cliente Banco";
+    const resultado = await executar(
+      CONFIG,
+      ctx({ context: { contact: { id: CONTACT } } }),
+    );
+    expect(resultado.status).toBe("success");
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).message).toBe(
+      "Oi Cliente, mandei o link no seu direct.",
+    );
+  });
+});

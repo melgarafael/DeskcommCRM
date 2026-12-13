@@ -144,7 +144,10 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
   // O evento e a linha precisam contar a MESMA história. `entity_id` é o
   // contato do evento (`instagram.comment` nasce com `entity_kind: contact`);
   // o contexto hidrata esse mesmo contato, e a linha guarda o dela.
-  const contatoDoContexto = (ctx.context.contact as { id?: unknown } | undefined)?.id;
+  const contatoDoContextoObjeto = ctx.context.contact as
+    | { id?: unknown; name?: unknown; display_name?: unknown }
+    | undefined;
+  const contatoDoContexto = contatoDoContextoObjeto?.id;
   const contatoDoEventoNaEntidade = texto(ctx.event.entity_id);
   const confere =
     linha.organization_id === ctx.organizationId &&
@@ -158,6 +161,17 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
 
   if (!confere) {
     return { type: tipo, status: "skipped", detail: { reason: "comentario_divergente" } };
+  }
+
+  // A primeira leitura do contato é a do motor, no início do evento. Se ela
+  // falhou, o contexto NÃO tem a ficha — e uma segunda leitura do banco não
+  // pode transformar "não sei quem é" em "pode mandar". Sem esta guarda, um
+  // template com `{{nome}}` sairia como "Oi , ..." (a falha de leitura vira
+  // texto vazio no render). O segundo read continua servindo para reler o
+  // ESTADO (bloqueio, recusa, privacidade); a identidade para o texto tem de
+  // existir desde o contexto.
+  if (!contatoDoContextoObjeto || typeof contatoDoContextoObjeto.id !== "string") {
+    return { type: tipo, status: "skipped", detail: { reason: "no_contact" } };
   }
 
   if (!linha.contact_id) {
@@ -179,7 +193,9 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
   // role bypassa RLS) e falha fechada.
   const { data: contatoAtual, error: erroContato } = await ctx.admin
     .from("contacts")
-    .select("id, is_blocked, is_anonymized, is_personal, phone_number, social_identity, consent")
+    .select(
+      "id, name, display_name, is_blocked, is_anonymized, is_personal, phone_number, social_identity, consent",
+    )
     .eq("organization_id", ctx.organizationId)
     .eq("id", linha.contact_id)
     .maybeSingle();
@@ -250,7 +266,23 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
   }
 
   const agora = await instanteDoEnvio(ctx.admin, ctx.organizationId, template);
-  const mensagem = renderTemplate(template, ctx.context, undefined, agora).trim();
+  // O texto usa a ficha do CONTEXTO (que trouxe o nome no início) completada
+  // pela ficha atual para os campos que o motor não hidratou. O estado já foi
+  // validado acima; aqui só se garante que nome/display_name não fiquem vazios
+  // por uma leitura parcial.
+  const contatoAtualObj = contatoAtual as Record<string, unknown>;
+  const contextoDoRender = {
+    ...ctx.context,
+    contact: {
+      ...(contatoDoContextoObjeto as Record<string, unknown>),
+      ...contatoAtualObj,
+      name: contatoAtualObj.name ?? (contatoDoContextoObjeto as { name?: unknown }).name,
+      display_name:
+        contatoAtualObj.display_name ??
+        (contatoDoContextoObjeto as { display_name?: unknown }).display_name,
+    },
+  };
+  const mensagem = renderTemplate(template, contextoDoRender, undefined, agora).trim();
   if (!mensagem) {
     return { type: tipo, status: "skipped", detail: { reason: "texto_da_resposta_vazio" } };
   }

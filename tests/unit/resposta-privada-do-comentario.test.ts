@@ -58,6 +58,8 @@ type Linha = Record<string, unknown>;
 
 const estado: Record<string, Linha[]> = {};
 const eventos: Linha[] = [];
+let modoDoReceipt: "normal" | "falha_antes" | "perde_resposta" = "normal";
+let chamadasDoReceipt = 0;
 const upsertsDoComentario: Array<{ onConflict?: string; ignoreDuplicates?: boolean }> = [];
 
 function zerar() {
@@ -88,6 +90,8 @@ function zerar() {
   estado.automation_rules = [regraDaResposta()];
   estado.automation_rule_runs = [];
   eventos.length = 0;
+  modoDoReceipt = "normal";
+  chamadasDoReceipt = 0;
   upsertsDoComentario.length = 0;
 }
 
@@ -274,6 +278,10 @@ const admin = {
     }
     if (nome === "fn_reply_prepare") return { data: true, error: null };
     if (nome === "fn_reply_record_receipt") {
+      chamadasDoReceipt += 1;
+      if (modoDoReceipt === "falha_antes") {
+        return { data: null, error: { message: "timeout antes do commit" } };
+      }
       const mensagem = String(args.p_message);
       const externo = String(args.p_external ?? "");
       const mensagens = (estado.messages ??= []);
@@ -299,6 +307,29 @@ const admin = {
       const linha = (estado.messages ?? []).find((m) => m.id === mensagem);
       if (!linha) return { data: null, error: null };
       Object.assign(linha, { status: "sent", external_id: externo, ack: 0 });
+      if (modoDoReceipt === "perde_resposta" && args.p_job === "job-1") {
+        // O commit já aconteceu; a resposta se perde e o canal reporta falha
+        // nesse intervalo. O handler não pode repetir a escrita.
+        await entregar({
+          id: "evt-falha",
+          event: "message.failed",
+          account: { id: CONTA, platform: "instagram" },
+          message: {
+            id: "msg-api-1",
+            platformMessageId: "msg-api-1",
+            conversationId: "conv-1",
+            platform: "instagram",
+            direction: "outgoing",
+            sentVia: "api",
+            text: "oi",
+            attachments: [],
+            sentAt: new Date().toISOString(),
+          },
+          conversation: { participantId: "autor_1", participantName: "Cliente" },
+          timestamp: new Date().toISOString(),
+        });
+        throw new Error("receipt_response_lost_after_commit");
+      }
       return { data: linha, error: null };
     }
     if (nome !== "emit_event") return { data: null, error: null };
@@ -860,6 +891,56 @@ describe("callback API do envio normal do atendente", () => {
       external_id: EXTERNO,
       status: "sent",
     });
+  });
+
+  it("resposta aprovada: callback failed antes do envio não é sobrescrito por sent", async () => {
+    await entregar(callbackDoEnvio());
+    await entregar(callbackDoEnvio({ event: "message.failed", id: "evt-failed" }));
+
+    await sendMessageHandler(admin, ctxDaRespostaAprovada(), inputDoHandler);
+
+    const uma = enviados();
+    expect(uma).toHaveLength(1);
+    expect(uma[0]).toMatchObject({ sent_via: "ai", status: "failed", external_id: EXTERNO });
+  });
+
+  it("resposta aprovada: callback read antes do envio preserva o horário", async () => {
+    await entregar(callbackDoEnvio());
+    await entregar(callbackDoEnvio({ event: "message.read", id: "evt-read" }));
+    const linhaDoCallback = (estado.messages ?? []).find((m) => m.external_id === EXTERNO)!;
+    const lidoEm = new Date().toISOString();
+    linhaDoCallback.read_at = lidoEm;
+
+    await sendMessageHandler(admin, ctxDaRespostaAprovada(), inputDoHandler);
+
+    const uma = enviados();
+    expect(uma).toHaveLength(1);
+    expect(uma[0]).toMatchObject({ sent_via: "ai", status: "read", read_at: lidoEm });
+  });
+
+  it("resposta aprovada: RPC falha antes do commit ainda deixa o id externo rastreável", async () => {
+    await entregar(callbackDoEnvio());
+    modoDoReceipt = "falha_antes";
+    await expect(sendMessageHandler(admin, ctxDaRespostaAprovada(), inputDoHandler)).rejects.toThrow();
+
+    const comId = (estado.messages ?? []).find((m) => m.external_id === EXTERNO);
+    expect(comId).toBeDefined();
+    expect(comId!.sent_via).toBe("external_device");
+    // O callback posterior continua encontrando a linha pelo id externo.
+    await entregar(callbackDoEnvio({ event: "message.read", id: "evt-read-2" }));
+    expect((estado.messages ?? []).find((m) => m.external_id === EXTERNO)!.status).toBe("read");
+  });
+
+  it("resposta aprovada: resposta do RPC perdida após commit NÃO repete a escrita nem sobrescreve failed", async () => {
+    modoDoReceipt = "perde_resposta";
+    await expect(sendMessageHandler(admin, ctxDaRespostaAprovada(), inputDoHandler)).rejects.toThrow(
+      /receipt_response_lost|approved_reply_receipt_persistence_uncertain/,
+    );
+
+    const uma = enviados();
+    expect(uma).toHaveLength(1);
+    expect(uma[0]).toMatchObject({ sent_via: "ai", status: "failed", external_id: EXTERNO });
+    expect(chamadasDoReceipt).toBe(1);
   });
 
   it("resposta aprovada pela IA: callback DEPOIS deixa uma linha ai/sent", async () => {
