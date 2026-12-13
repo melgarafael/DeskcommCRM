@@ -251,6 +251,48 @@ export function semDadosPessoais(payload: Json): Json {
   return copia as unknown as Json;
 }
 
+/** Endereço do corpo → a chave em que a cascata da LGPD o procura. */
+const ENDERECO_NA_CHAVE_DA_CASCATA: Readonly<
+  Record<string, "shipping_address" | "billing_address">
+> = {
+  endereco_entrega: "shipping_address",
+  shipping_address: "shipping_address",
+  endereco_cobranca: "billing_address",
+  billing_address: "billing_address",
+};
+
+/**
+ * O corpo como ele é GRAVADO em `orders.payload`: o operacional fica onde está e
+ * todo dado pessoal vai para as chaves que a anonimização já remove
+ * (`fn_lgpd_cascade_redact_contact`, bloco "6. orders": `customer`,
+ * `shipping_address`, `billing_address`). Gravar `cliente`/`endereco_entrega`
+ * com o nome da Loja Integrada deixava o pedido anonimizado com nome, e-mail,
+ * telefone e endereço — a cascata só conhece as chaves da Nuvemshop.
+ * Nenhuma tela lê essas chaves; o contrato aqui é o da cascata.
+ */
+export function payloadNoContratoDaCascata(
+  corpo: Record<string, unknown>,
+): Record<string, unknown> {
+  const gravado: Record<string, unknown> = { ...corpo };
+  const customer: Record<string, unknown> = {};
+  for (const chave of CAMPOS_PESSOAIS) {
+    if (!(chave in corpo)) continue;
+    delete gravado[chave];
+    const valor = corpo[chave];
+    const endereco = ENDERECO_NA_CHAVE_DA_CASCATA[chave];
+    const ficha = chave === "cliente" || chave === "customer" ? objeto(valor) : null;
+    if (endereco) {
+      gravado[endereco] = valor;
+    } else if (ficha) {
+      Object.assign(customer, ficha);
+    } else {
+      customer[chave] = valor;
+    }
+  }
+  if (Object.keys(customer).length > 0) gravado.customer = customer;
+  return gravado;
+}
+
 /**
  * Traduz o payload do evento para a linha de `orders`. Devolve `null` quando
  * não há id: sem ele não existe chave natural, e gravar criaria uma linha
@@ -280,8 +322,12 @@ export function pedidoDoEvento(row: EventRow): PedidoGravavel | null {
     updatedAtRemote: texto(corpo.data_modificacao ?? corpo.updated_at)
       ? dataIso(corpo.data_modificacao ?? corpo.updated_at, emitidoEm)
       : null,
-    // A plataforma vai no payload (doutrina da #2442) sem perder o corpo cru.
-    payload: { ...corpo, platform: "loja_integrada" } as unknown as Json,
+    // A plataforma vai no payload (doutrina da #2442); o dado pessoal, nas
+    // chaves que a cascata da LGPD remove.
+    payload: {
+      ...payloadNoContratoDaCascata(corpo),
+      platform: "loja_integrada",
+    } as unknown as Json,
   };
 }
 

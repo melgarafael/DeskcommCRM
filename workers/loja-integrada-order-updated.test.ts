@@ -192,8 +192,11 @@ describe("LGPD: o pedido nasce dentro do alcance da cascata", () => {
 
     expect(h.linhas[0]?.contact_id).toBe("contato-9");
     expect(h.linhas[0]?.customer_external_id).toBe("412");
+    // O dado pessoal mora nas chaves que a cascata da LGPD remove, nunca nas
+    // do corpo cru (`cliente`), que ela não conhece.
     const payload = h.linhas[0]?.payload as Record<string, unknown>;
-    expect((payload.cliente as Record<string, unknown>).nome).toBe("Maria");
+    expect(payload).not.toHaveProperty("cliente");
+    expect((payload.customer as Record<string, unknown>).nome).toBe("Maria");
   });
 
   it("reentrega depois da anonimização NÃO devolve dado pessoal", async () => {
