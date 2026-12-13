@@ -21,7 +21,7 @@ import { loadAuthUser, resolveActiveOrg } from "@/lib/auth/server";
 import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { moduloLigado } from "@/lib/instalacao/modulos";
-import { PROVEDOR } from "@/lib/loja-integrada/config";
+import { CABECALHO_DA_LOJA, CABECALHO_DO_SEGREDO, PROVEDOR } from "@/lib/loja-integrada/config";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { Storefront } from "@/lib/ui/icons";
 
@@ -114,10 +114,18 @@ export default async function LojaIntegradaIntegrationPage() {
           </code>
           <p className="text-xs text-muted-foreground">
             {traduzir("O segredo vai no header", idioma)}{" "}
-            <code className="rounded-md bg-muted px-1 py-0.5 text-xs">
-              x-loja-integrada-token
-            </code>
-            .{" "}
+            <code className="rounded-md bg-muted px-1 py-0.5 text-xs">{CABECALHO_DO_SEGREDO}</code>
+            .
+          </p>
+          {/* A rota acha a loja por este header (ou pelo `loja_id` do corpo); sem
+              nenhum dos dois, todo aviso volta 400 missing_store. */}
+          <p className="text-xs text-muted-foreground">
+            {traduzir("O número da loja vai no header", idioma)}{" "}
+            <code className="rounded-md bg-muted px-1 py-0.5 text-xs">{CABECALHO_DA_LOJA}</code>
+            {" "}
+            {traduzir("(ou no campo loja_id do corpo do aviso).", idioma)}
+          </p>
+          <p className="text-xs text-muted-foreground">
             <Link className="underline" href="/app/settings/recursos">
               {traduzir("Ligar ou desligar a integração", idioma)}
             </Link>

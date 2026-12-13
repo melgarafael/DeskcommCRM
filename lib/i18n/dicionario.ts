@@ -15833,6 +15833,13 @@ export const DICIONARIO: Traducoes = {
   // O módulo opcional `loja_integrada` (#5315): a linha em /admin/sistema, o
   // texto em Recursos opcionais e a tela de conexão.
   "Loja Integrada": { es: "Loja Integrada" },
+  "Conecte a Loja Integrada para os pedidos da loja virarem pedidos no CRM.": {
+    es: "Conecte Loja Integrada para que los pedidos de la tienda se conviertan en pedidos en el CRM.",
+  },
+  "O número da loja vai no header": { es: "El número de la tienda va en el encabezado" },
+  "(ou no campo loja_id do corpo do aviso).": {
+    es: "(o en el campo loja_id del cuerpo del aviso).",
+  },
   "Os pedidos da Loja Integrada entram no CRM e mudam de status quando a loja avisa que foram pagos, enviados ou cancelados.": {
     es: "Los pedidos de Loja Integrada entran al CRM y cambian de estado cuando la tienda avisa que fueron pagados, enviados o cancelados.",
   },
@@ -15855,13 +15862,9 @@ export const DICIONARIO: Traducoes = {
   "O segredo é gravado cifrado e não aparece de novo. Para trocar a chave da loja, cole o segredo outra vez.": {
     es: "El secreto se guarda cifrado y no vuelve a mostrarse. Para cambiar la clave de la tienda, pegue el secreto otra vez.",
   },
-  "Salvando…": { es: "Guardando…" },
-  "Salvar conexão": { es: "Guardar conexión" },
-  "Conexão salva.": { es: "Conexión guardada." },
   "Confira a chave da loja (só números) e o segredo.": {
     es: "Revise la clave de la tienda (solo números) y el secreto.",
   },
-  "Sua sessão expirou. Entre de novo.": { es: "Tu sesión expiró. Vuelve a entrar." },
   "Escolha uma empresa antes de conectar.": { es: "Elige una empresa antes de conectar." },
   "Confirme o segundo fator para salvar a conexão.": {
     es: "Confirma el segundo factor para guardar la conexión.",
@@ -15876,6 +15879,9 @@ export const DICIONARIO: Traducoes = {
     es: "No fue posible guardar la conexión. Inténtalo de nuevo.",
   },
   "Não foi possível salvar a conexão.": { es: "No fue posible guardar la conexión." },
+  "Esta loja já está conectada a outra empresa desta instalação. Confira o número da loja.": {
+    es: "Esta tienda ya está conectada a otra empresa de esta instalación. Revise el número de la tienda.",
+  },
   "Catálogo por feed": { es: "Catálogo por feed" },
   "O sistema de estoque da revenda publica a lista de produtos num endereço, e o catálogo acompanha sozinho a cada 2 horas. Produto que sai do feed é desativado, nunca apagado.": {
     es: "El sistema de inventario del revendedor publica la lista de productos en una dirección, y el catálogo la sigue solo cada 2 horas. El producto que sale del feed se desactiva, nunca se borra.",

@@ -455,7 +455,7 @@ export const MODULOS_NA_TELA: ReadonlyArray<{
     id: "modulo-loja-integrada",
     rotulo: "Loja Integrada",
     descricao:
-      "Ligado, a tela de conexão entra em Canais e a rota de webhook aceita os avisos de pedido da Loja Integrada; pedido criado, pago, enviado ou cancelado vira e atualiza a linha em Pedidos. Desligado, a tela e a porta somem e o webhook responde 404 sem receber nada; a conexão já salva fica guardada para quando o módulo voltar.",
+      "Ligado, a tela de conexão entra no hub do CRM e no ⌘K, e a rota de webhook aceita os avisos de pedido da Loja Integrada; pedido criado, pago, enviado ou cancelado vira e atualiza a linha em Pedidos. Desligado, a tela e a porta somem e o webhook responde 404 sem receber nada; a conexão já salva fica guardada para quando o módulo voltar.",
   },
 ];
 
