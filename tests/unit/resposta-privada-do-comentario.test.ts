@@ -84,15 +84,28 @@ function construtor(
   const filtros: Array<[string, unknown]> = [];
   const emListas: Array<[string, unknown[]]> = [];
   let ordenarPor: string | null = null;
-  let resolvido: { data: Linha[]; error: null } | null = null;
+  let resolvido: { data: Linha[]; error: { code?: string; message?: string } | null } | null = null;
 
   const casam = (l: Linha) =>
     filtros.every(([coluna, valor]) => (l[coluna] ?? null) === valor) &&
     emListas.every(([coluna, valores]) => valores.includes(l[coluna] ?? null));
 
-  const resolver = (): { data: Linha[]; error: null } => {
+  const resolver = (): { data: Linha[]; error: { code?: string; message?: string } | null } => {
     if (resolvido) return resolvido;
     const linhas = tabelaDe(nome);
+    if (op === "insert" && nome === "messages") {
+      const entrada = corpo ?? {};
+      if (
+        linhas.some(
+          (l) =>
+            l.organization_id === entrada.organization_id &&
+            l.external_id === entrada.external_id,
+        )
+      ) {
+        resolvido = { data: [], error: { code: "23505", message: "duplicate key" } };
+        return resolvido;
+      }
+    }
     if (op === "insert" || op === "upsert") {
       const entrada = corpo ?? {};
       if (op === "upsert") {
@@ -158,6 +171,7 @@ function construtor(
     },
     gte: () => q,
     lte: () => q,
+    or: () => q,
     not: () => q,
     order: (coluna: string) => {
       ordenarPor = coluna;
@@ -165,12 +179,12 @@ function construtor(
     },
     limit: () => q,
     maybeSingle: async () => {
-      const { data } = resolver();
-      return { data: data[0] ?? null, error: null };
+      const { data, error } = resolver();
+      return { data: data[0] ?? null, error };
     },
     single: async () => {
-      const { data } = resolver();
-      return { data: data[0] ?? null, error: null };
+      const { data, error } = resolver();
+      return { data: data[0] ?? null, error };
     },
     then: (ok: (v: unknown) => unknown) => Promise.resolve(resolver()).then(ok),
   };
