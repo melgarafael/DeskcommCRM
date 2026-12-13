@@ -41,7 +41,10 @@
  * ═══ O QUE NÃO É MEDIDO AQUI (de propósito) ═══
  *
  *   * o envio pelo provedor de WhatsApp é DUBLÊ: o turno grava a linha em
- *     `messages` e nenhuma mensagem sai para número real;
+ *     `messages` e nenhuma mensagem sai para número real. A GUARDA do envio
+ *     real (`sendTurnMessage`, que confere a fronteira de novo antes do ledger)
+ *     é medida à parte em (a) e (d) por `erroDoEnvioReal` — sem ela, a entrada
+ *     do worker deixava passar e o envio vetava a mesma demanda editada;
  *   * concorrência de dois workers sobre o mesmo job e o tempo de entrega não
  *     são medidos — o caso mede um worker, um job, uma decisão;
  *   * a tela da Central e o clique do destino não são medidos (o destino é
@@ -55,6 +58,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 
 import { resolveCaseFromHuman } from "@/lib/agent-engine/agent/human-cases";
+import { sendTurnMessage } from "@/lib/agent-engine/edge/crm/send-message";
 import { completeJob, type JobRow } from "@/lib/agent-engine/queue/queue";
 import {
   motivoDoCasoForaDaFronteira,
@@ -183,6 +187,32 @@ async function rodarTurnoDoCaso(job: JobRow): Promise<{ entregue: boolean }> {
   }
 }
 
+/**
+ * Chama o envio REAL do turno (`sendTurnMessage`) com o claim do job. Sem o
+ * handler HTTP do app no harness, o caminho que passa por todas as guardas
+ * termina em `CrmTransportError: handler de envio indisponível`; um veto da
+ * fronteira termina antes, em `StaleServiceBoundaryError`. O texto do erro é o
+ * desfecho medido.
+ */
+async function erroDoEnvioReal(job: JobRow): Promise<string> {
+  try {
+    await sendTurnMessage(pool, {} as never, {
+      tenantId: ORG,
+      leadId: CONTACT,
+      jobId: job.id,
+      jobClaim: { worker_id: WORKER, acquired_at: job.claim_acquired_at! },
+      seq: 1,
+      conversationId: CONV,
+      body: TEXTO_DA_RESPOSTA,
+    } as never);
+    return "sem erro";
+  } catch (erro) {
+    return erro instanceof Error ? `${erro.name}: ${erro.message}` : String(erro);
+  }
+}
+
+const PASSOU_DA_GUARDA = /^CrmTransportError: handler de envio indisponível/;
+
 /** Respostas de saída que chegaram à conversa do caso. */
 function respostasNaConversa(): Promise<number> {
   return contar(
@@ -269,6 +299,10 @@ describe("#5336 — o retorno humano com a demanda editada depois da abertura do
         where id = $1 and organization_id = $2`,
       [DEMANDA, ORG],
     );
+
+    // A guarda do envio real confere a fronteira pela MESMA régua da entrada:
+    // a demanda editada não pode ser vetada aqui depois de liberada lá.
+    expect(await erroDoEnvioReal(job)).toMatch(PASSOU_DA_GUARDA);
 
     // O turno roda ANTES das asserções de leitura: se a régua estiver errada, o
     // caminho REAL do worker decide o descarte, e é o job descartado que aparece
@@ -380,6 +414,7 @@ describe("#5336 — o retorno humano com a demanda editada depois da abertura do
     ).not.toBeNull();
     expect(Number(agora!.demanda_revision)).toBe(2);
     expect(motivoDoCasoForaDaFronteira(fronteiraDoJob, agora)).toBeNull();
+    expect(await erroDoEnvioReal(job)).toMatch(PASSOU_DA_GUARDA);
 
     const turno = await rodarTurnoDoCaso(job);
     expect(turno).toEqual({ entregue: true });
