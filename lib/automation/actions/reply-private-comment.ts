@@ -114,43 +114,6 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
     return { type: tipo, status: "skipped", detail: { reason: "evento_sem_comentario" } };
   }
 
-  const template = texto(config.template);
-  if (!template) {
-    return { type: tipo, status: "failed", error: "missing_config" };
-  }
-
-  // A regra pode ter sido desligada/removida depois do match. Relê pelo par
-  // organização + id e confere que ESTA ação ainda está na posição executada.
-  // Falha fechada: sem a leitura, não há como saber se a atividade continua.
-  const { data: regra, error: erroRegra } = await ctx.admin
-    .from("automation_rules")
-    .select("id, is_active, actions")
-    .eq("organization_id", ctx.organizationId)
-    .eq("id", ctx.ruleId)
-    .maybeSingle();
-  if (erroRegra) {
-    return {
-      type: tipo,
-      status: "failed",
-      error: "regra_indisponivel",
-      detail: { reason: "regra_indisponivel" },
-    };
-  }
-  if (!regra) {
-    return { type: tipo, status: "skipped", detail: { reason: "regra_nao_encontrada" } };
-  }
-  if ((regra as { is_active?: unknown }).is_active !== true) {
-    return { type: tipo, status: "skipped", detail: { reason: "regra_parada" } };
-  }
-  const acoes = Array.isArray((regra as { actions?: unknown }).actions)
-    ? ((regra as { actions: Array<{ type?: unknown }> }).actions)
-    : [];
-  const acaoDaPosicao =
-    typeof ctx.actionIndex === "number" ? acoes[ctx.actionIndex] : acoes.find((a) => a.type === tipo);
-  if (!acaoDaPosicao || acaoDaPosicao.type !== tipo) {
-    return { type: tipo, status: "skipped", detail: { reason: "regra_sem_acao" } };
-  }
-
   const { data, error } = await ctx.admin
     .from("channel_comments")
     .select(
@@ -225,9 +188,7 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
   // role bypassa RLS) e falha fechada.
   const { data: contatoAtual, error: erroContato } = await ctx.admin
     .from("contacts")
-    .select(
-      "id, name, display_name, is_blocked, is_anonymized, is_personal, phone_number, social_identity, consent",
-    )
+    .select("*")
     .eq("organization_id", ctx.organizationId)
     .eq("id", linha.contact_id)
     .maybeSingle();
@@ -297,32 +258,6 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
     };
   }
 
-  const agora = await instanteDoEnvio(ctx.admin, ctx.organizationId, template);
-  // O texto usa a ficha do CONTEXTO (que trouxe o nome no início) completada
-  // pela ficha atual para os campos que o motor não hidratou. O estado já foi
-  // validado acima; aqui só se garante que nome/display_name não fiquem vazios
-  // por uma leitura parcial.
-  const contatoAtualObj = contatoAtual as Record<string, unknown>;
-  // `name` e `display_name` são CAMPOS DIFERENTES: o primeiro é o nome
-  // registrado/editado no CRM, o segundo é o apelido do canal. O template
-  // escolhe qual usar (`{{contact.display_name}}` é uma escolha explícita do
-  // operador). Preservar os dois também mantém a regra central de "como se
-  // chama" para as variáveis genéricas.
-  const camposAtuais = Object.fromEntries(
-    Object.entries(contatoAtualObj).filter(([, valor]) => valor !== undefined),
-  );
-  const contextoDoRender = {
-    ...ctx.context,
-    contact: {
-      ...(contatoDoContextoObjeto as Record<string, unknown>),
-      ...camposAtuais,
-    },
-  };
-  const mensagem = renderTemplate(template, contextoDoRender, undefined, agora).trim();
-  if (!mensagem) {
-    return { type: tipo, status: "skipped", detail: { reason: "texto_da_resposta_vazio" } };
-  }
-
   // ─── A ORGANIZAÇÃO PODE TER SIDO SUSPENSA NO MEIO DA FILA ───────────────
   // O dreno lê o estado da organização quando pega o lote; a fila pode levar
   // minutos e a suspensão pode acontecer entre o primeiro e o segundo evento.
@@ -341,6 +276,67 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
       detail: { reason: "org_indisponivel" },
     };
   }
+
+  // Última leitura antes de falar com o provedor: TODAS as checagens
+  // assíncronas passaram. A regra pode ter sido desligada, apagada ou ter
+  // trocado o texto enquanto o evento esperava. A configuração usada no texto
+  // é a DESTA leitura, não a que o motor casou no começo.
+  const { data: regra, error: erroRegra } = await ctx.admin
+    .from("automation_rules")
+    .select("id, is_active, actions")
+    .eq("organization_id", ctx.organizationId)
+    .eq("id", ctx.ruleId)
+    .maybeSingle();
+  if (erroRegra) {
+    return {
+      type: tipo,
+      status: "failed",
+      error: "regra_indisponivel",
+      detail: { reason: "regra_indisponivel" },
+    };
+  }
+  if (!regra) {
+    return { type: tipo, status: "skipped", detail: { reason: "regra_nao_encontrada" } };
+  }
+  if ((regra as { is_active?: unknown }).is_active !== true) {
+    return { type: tipo, status: "skipped", detail: { reason: "regra_parada" } };
+  }
+  const acoes = Array.isArray((regra as { actions?: unknown }).actions)
+    ? (regra as { actions: Array<{ type?: unknown; config?: Record<string, unknown> }> }).actions
+    : [];
+  const acaoDaPosicao =
+    typeof ctx.actionIndex === "number" ? acoes[ctx.actionIndex] : acoes.find((a) => a.type === tipo);
+  if (!acaoDaPosicao || acaoDaPosicao.type !== tipo) {
+    return { type: tipo, status: "skipped", detail: { reason: "regra_sem_acao" } };
+  }
+  const configAtual = acaoDaPosicao.config ?? {};
+  const template = texto(configAtual.template);
+  if (!template) {
+    return { type: tipo, status: "failed", error: "missing_config" };
+  }
+
+  const agora = await instanteDoEnvio(ctx.admin, ctx.organizationId, template);
+  // O texto usa a ficha do CONTEXTO (que trouxe o nome no início) completada
+  // pela ficha atual para os campos que o motor não hidratou. O estado já foi
+  // validado acima; aqui só se garante que nome/display_name não fiquem vazios
+  // por uma leitura parcial.
+  const contatoAtualObj = contatoAtual as Record<string, unknown>;
+  // A MESMA leitura do motor (`select("*")`), sobreposta ao contexto. Campo
+  // que a ficha atual tem como null/"" vence o valor antigo; email, endereço
+  // e qualquer outro campo do template seguem a mesma regra. Não há lista de
+  // colunas para envelhecer aqui.
+  const contextoDoRender = {
+    ...ctx.context,
+    contact: {
+      ...(contatoDoContextoObjeto as Record<string, unknown>),
+      ...contatoAtualObj,
+    },
+  };
+  const mensagem = renderTemplate(template, contextoDoRender, undefined, agora).trim();
+  if (!mensagem) {
+    return { type: tipo, status: "skipped", detail: { reason: "texto_da_resposta_vazio" } };
+  }
+
 
   let resultado: Awaited<ReturnType<typeof enviarRespostaPrivadaComentario>>;
   try {

@@ -55,6 +55,7 @@ const estado: {
   erroRules: Erro;
   erroSessaoNaSegunda: boolean;
   leiturasSessao: number;
+  aoLerComments?: () => void;
 } = {
   comments: [],
   sessions: [],
@@ -68,6 +69,7 @@ const estado: {
   erroRules: null,
   erroSessaoNaSegunda: false,
   leiturasSessao: 0,
+  aoLerComments: undefined,
 };
 
 const agora = () => new Date().toISOString();
@@ -75,8 +77,12 @@ const haDias = (dias: number) => new Date(Date.now() - dias * 24 * 60 * 60 * 100
 
 function consulta(linhas: Linha[], erro: Erro, erroNaLeitura?: () => Erro) {
   const filtros: Array<[string, unknown]> = [];
+  let projecao: string | null = null;
   const q = {
-    select: () => q,
+    select: (campos?: string) => {
+      projecao = campos ?? null;
+      return q;
+    },
     eq: (coluna: string, valor: unknown) => {
       filtros.push([coluna, valor]);
       return q;
@@ -88,8 +94,11 @@ function consulta(linhas: Linha[], erro: Erro, erroNaLeitura?: () => Erro) {
     maybeSingle: async () => {
       const erroDaLeitura = erroNaLeitura?.() ?? erro;
       if (erroDaLeitura) return { data: null, error: erroDaLeitura };
+      const linha = linhas.find((l) => filtros.every(([c, v]) => (l[c] ?? null) === v)) ?? null;
+      if (!linha || !projecao || projecao.includes("*")) return { data: linha, error: null };
+      const campos = projecao.split(",").map((c) => c.trim()).filter(Boolean);
       return {
-        data: linhas.find((l) => filtros.every(([c, v]) => (l[c] ?? null) === v)) ?? null,
+        data: Object.fromEntries(campos.map((campo) => [campo, linha[campo]])),
         error: null,
       };
     },
@@ -101,7 +110,12 @@ const admin = {
   from: (nome: string) => ({
     select: () =>
       nome === "channel_comments"
-        ? consulta(estado.comments, estado.erroComments)
+        ? consulta(estado.comments, estado.erroComments, () => {
+            const uma = estado.aoLerComments;
+            estado.aoLerComments = undefined;
+            uma?.();
+            return null;
+          })
         : nome === "channel_sessions"
           ? consulta(estado.sessions, estado.erroSessions, () => {
               if (!estado.erroSessaoNaSegunda) return null;
@@ -191,6 +205,10 @@ function sessao(over: Linha = {}): Linha {
 
 const CONFIG = { template: "Oi {{primeiro_nome}}, mandei o link no seu direct." };
 
+function usarTemplate(template: string) {
+  estado.rules[0]!.actions = [{ type: "reply_private_comment", config: { template } }];
+}
+
 let fetchMock: ReturnType<typeof vi.fn>;
 
 function resposta(corpo: unknown, status = 200, headers: Record<string, string> = {}) {
@@ -232,6 +250,7 @@ beforeEach(() => {
     },
   ];
   estado.erroRules = null;
+  estado.aoLerComments = undefined;
   estado.erroSessaoNaSegunda = false;
   estado.leiturasSessao = 0;
   process.env.ZERNIO_API_BASE_URL = "https://zernio.test/api";
@@ -284,12 +303,14 @@ describe("o caminho normal", () => {
   });
 
   it("texto que renderiza vazio NÃO vira DM em branco", async () => {
+    usarTemplate("{{lead.title}}");
     const resultado = await executar({ template: "{{lead.title}}" }, ctx());
     expect(resultado).toMatchObject({ status: "skipped", detail: { reason: "texto_da_resposta_vazio" } });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("config sem texto é recusa de configuração, não sucesso", async () => {
+    usarTemplate("   ");
     const resultado = await executar({ template: "   " });
     expect(resultado).toMatchObject({ status: "failed", error: "missing_config" });
     expect(fetchMock).not.toHaveBeenCalled();
@@ -723,6 +744,7 @@ describe("nome registrado e apelido do canal são campos distintos", () => {
   it("{{contact.display_name}} usa o apelido, e {{contact.name}} usa o registro", async () => {
     estado.contacts[0]!.name = "Ana Silva";
     estado.contacts[0]!.display_name = "Aninha";
+    usarTemplate("Oi {{contact.display_name}}! / {{contact.name}}");
     const resultado = await executar(
       { template: "Oi {{contact.display_name}}! / {{contact.name}}" },
       ctx({
@@ -773,10 +795,12 @@ describe("campo limpo na ficha atual vence o valor antigo do contexto", () => {
     ["display_name", "{{contact.display_name}}", "ApelidoAntigo"],
     ["name", "{{contact.name}}", "NomeAntigo"],
     ["phone_number", "{{telefone}}", "+5511999999999"],
+    ["email", "{{email}}", "cleared@example.test"],
   ] as const)("campo %s limpo não volta a sair", async (campo, template, antigo) => {
     const contexto = ctx();
     (contexto.context.contact as Record<string, unknown>)[campo] = antigo;
     estado.contacts[0]![campo] = null;
+    usarTemplate(template);
     const resultado = await executar({ template }, contexto);
     expect(resultado).toMatchObject({ status: "skipped", detail: { reason: "texto_da_resposta_vazio" } });
     expect(fetchMock).not.toHaveBeenCalled();
@@ -798,5 +822,25 @@ describe("a segunda execução do MESMO evento é recusada pelo limite do proved
       detail: { reason: "comentario_ja_respondido" },
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+
+describe("a regra é relida no fim, não no começo", () => {
+  it("desativada durante a primeira leitura de channel_comments: não envia", async () => {
+    estado.aoLerComments = () => {
+      estado.rules[0]!.is_active = false;
+    };
+    const resultado = await executar();
+    expect(resultado).toMatchObject({ status: "skipped", detail: { reason: "regra_parada" } });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("texto trocado no mesmo slot durante a leitura: envia o texto atual, nunca o antigo", async () => {
+    estado.aoLerComments = () => usarTemplate("Texto novo");
+    const resultado = await executar({ template: "Texto antigo" });
+    expect(resultado.status).toBe("success");
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).message).toBe("Texto novo");
   });
 });
