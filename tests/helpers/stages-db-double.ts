@@ -926,6 +926,54 @@ export function makeDb(opts: DbOpts = {}): Registro {
       }
       return { data: movidos, error: null };
     }
+    // `fn_criar_lead_com_anexos` (#4544): o card e as linhas dos anexos numa
+    // transação só. O dublê aplica como o banco aplica — as duas escritas, na
+    // mesma chamada —, e é isso que os testes de "falhou, não nasceu card"
+    // medem do lado do código; a atomicidade em si é do Postgres e está em
+    // `tests/invariants/card-e-anexos-na-mesma-transacao.test.ts`.
+    if (nome === "fn_criar_lead_com_anexos") {
+      const a = args as {
+        p_org: string;
+        p_linha: Record<string, unknown>;
+        p_anexos?: Array<Record<string, unknown>>;
+      };
+      const lead: Linha = {
+        status: "open",
+        source_metadata: {},
+        tags: [],
+        custom_fields: {},
+        created_at: new Date().toISOString(),
+        ...a.p_linha,
+        organization_id: a.p_org,
+      };
+      lead.id ??= `lead-clonado-${registro.tabelas.crm_leads.length + 1}`;
+      // A escrita ENTRA no registro antes de a recusa ser perguntada, como no
+      // INSERT direto: é o `writeError` (#5281) que simula o índice único do
+      // banco a partir do que foi pedido, e ele lê `db.escritas.at(-1)`.
+      const i = nEscrita++;
+      registro.escritas.push({
+        tipo: "insert",
+        table: "crm_leads",
+        patch: lead,
+        filtros: [],
+      });
+      await new Promise((r) => setTimeout(r, 0));
+      const recusa = opts.writeError?.(i + 1, "crm_leads") ?? null;
+      if (recusa) return { data: null, error: recusa };
+      registro.tabelas.crm_leads.push(lead as never);
+      for (const [indice, anexo] of (a.p_anexos ?? []).entries()) {
+        registro.tabelas.crm_lead_attachments.push({
+          id: `anexo-clonado-${registro.tabelas.crm_lead_attachments.length + indice + 1}`,
+          organization_id: a.p_org,
+          lead_id: lead.id,
+          file_size: 0,
+          mime_type: "application/octet-stream",
+          created_by: null,
+          ...anexo,
+        } as never);
+      }
+      return { data: lead, error: null };
+    }
     return { data: null, error: null };
   };
 

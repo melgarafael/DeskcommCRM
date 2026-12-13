@@ -15938,6 +15938,10 @@ export type Database = {
       };
     };
     Functions: {
+      fn_criar_lead_com_anexos: {
+        Args: { p_anexos: Json; p_linha: Json; p_org: string };
+        Returns: Json;
+      };
       fn_create_contact_for_lead: {
         Args: { p_organization_id: string; p_lead_id: string; p_contact: Json };
         Returns: Json;
