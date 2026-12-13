@@ -1,12 +1,14 @@
 /**
  * O RÓTULO DO VALOR GUARDADO EM `cpf_encrypted` (issue #2347, item 3).
  *
- * A coluna guarda CPF (`lib/contacts/cpf.ts`), mas NÃO registra o tipo do
- * documento. Numa organização portuguesa o perfil do país rotula o documento
- * como "NIF" (`lib/legal/perfil-do-pais.ts`), e o valor que veio da coluna de
- * CPF saía no PDF do titular como se fosse NIF. Como não há como saber se o
- * que está gravado é CPF ou NIF — a coluna não guarda o tipo —, o rótulo do
- * valor guardado é "NIF ou CPF".
+ * A coluna se chama `cpf_encrypted`, mas NÃO registra o tipo do documento.
+ * Numa organização portuguesa o cadastro valida e grava o NIF nela
+ * (`contactCreateSchemaDoPais`, `lib/schemas/contacts.ts`), e os CPFs gravados
+ * antes de a organização passar do Brasil para Portugal continuam lá. O perfil
+ * do país rotula o documento como "NIF" (`lib/legal/perfil-do-pais.ts`), e
+ * esses CPFs saíam no PDF do titular como se fossem NIF. Como não há como
+ * saber se o que está gravado é CPF ou NIF — a coluna não guarda o tipo —, o
+ * rótulo do valor guardado é "NIF ou CPF".
  *
  * A regra depende SÓ do rótulo do país recebido: nada de lista de países aqui.
  * Se o rótulo do país já é "CPF" (Brasil), ele fica como está; qualquer outro
