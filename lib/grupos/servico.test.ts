@@ -8,6 +8,7 @@ import {
   alternarGrupo,
   criarDepsDeGrupos,
   definirIaDoGrupo,
+  definirLigarGruposNovos,
   GrupoError,
   liberarLeituraDeGrupos,
   listarGruposComCausa,
@@ -36,6 +37,12 @@ function deps(
     registraLiberacao?: boolean;
     /** `true` = a conexão não existe na organização (outra org / id de outro). */
     sessaoDeOutraOrg?: boolean;
+    /** #5849 — o `metadata` da conexão (as chaves de tela que moram nele). */
+    metadata?: Record<string, unknown>;
+    /** #5849 — `false` = a chave de grupos novos não fica gravada no CRM. */
+    registraLigarNovos?: boolean;
+    /** #5849 — ausente = dependência não injetada (o caminho não chama o acervo). */
+    acervo?: { gravadas: number; repetidas: number; truncado: boolean; erro: string | null };
   } = {},
 ) {
   const linhas = new Map<
@@ -73,6 +80,7 @@ function deps(
               provider: DEFAULT_CHANNEL_PROVIDER,
               sessionRef: "s1",
               groupsCapability: opts.capability ?? "full",
+              metadata: opts.metadata ?? {},
             },
       ),
       listarLinhas: vi.fn(async () => [...linhas.values()]),
@@ -94,6 +102,7 @@ function deps(
       }),
       registrarLeituraLiberada: vi.fn(async () => opts.registraLiberacao ?? true),
       limparLeituraLiberada: vi.fn(async () => true),
+      registrarLigarGruposNovos: vi.fn(async () => opts.registraLigarNovos ?? true),
     },
     listGroups: vi.fn(async () =>
       opts.lista ?? [
@@ -105,6 +114,7 @@ function deps(
       ? { lerFiltroDeGrupos: vi.fn(async () => opts.filtro ?? null) }
       : {}),
     setGroupIntake: vi.fn(async () => opts.confirma ?? true),
+    ...(opts.acervo ? { trazerAcervoDoGrupo: vi.fn(async () => opts.acervo!) } : {}),
     audit: vi.fn(async () => {}),
     agora: () => new Date("2026-09-23T12:00:00.000Z"),
   };
@@ -178,7 +188,7 @@ describe("listarGruposComCausa (#5365)", () => {
       organizationId: ORG,
       channelSessionId: SESS,
     });
-    expect(r).toEqual({ grupos: [], causa: null });
+    expect(r).toEqual({ grupos: [], causa: null, ligarGruposNovos: false });
   });
 
   /**
@@ -195,7 +205,7 @@ describe("listarGruposComCausa (#5365)", () => {
       deps({ lista: [], filtro: { ignoreGroups: true, storeEnabled: false } }),
       { organizationId: ORG, channelSessionId: SESS },
     );
-    expect(r).toEqual({ grupos: [], causa: null });
+    expect(r).toEqual({ grupos: [], causa: null, ligarGruposNovos: false });
   });
 
   it("a causa não afirma o que não foi medido: diz que 'pode estar escondendo os grupos'", async () => {
@@ -217,12 +227,12 @@ describe("listarGruposComCausa (#5365)", () => {
       organizationId: ORG,
       channelSessionId: SESS,
     });
-    expect(r).toEqual({ grupos: [], causa: null });
+    expect(r).toEqual({ grupos: [], causa: null, ligarGruposNovos: false });
   });
 
   it("canal sem leitura de filtro também não declara causa", async () => {
     const r = await listarGruposComCausa(deps({ lista: [] }), { organizationId: ORG, channelSessionId: SESS });
-    expect(r).toEqual({ grupos: [], causa: null });
+    expect(r).toEqual({ grupos: [], causa: null, ligarGruposNovos: false });
   });
 
   it("lista com grupos não consulta o filtro nem declara causa", async () => {
@@ -311,6 +321,15 @@ describe("alternarGrupo", () => {
     const d = deps({ ligados: [G1] });
     await expect(alternarGrupo(d, { ...base, groupChatId: G1, ligar: true })).resolves.toEqual({ enabled: true });
     expect(d.setGroupIntake).toHaveBeenCalledWith(expect.anything(), "s1", true);
+  });
+
+  it("#5849: com a chave de grupos novos ligada, desligar o último grupo NÃO fecha o filtro", async () => {
+    // Fechar o filtro aqui deixaria a chave ligada na tela e nenhum grupo novo
+    // chegando até a próxima reconexão — a promessa vazia que a chave evita.
+    const d = deps({ ligados: [G1], metadata: { ligar_grupos_novos: true } });
+    await expect(alternarGrupo(d, { ...base, groupChatId: G1, ligar: false })).resolves.toEqual({ enabled: false });
+    expect(d.setGroupIntake).not.toHaveBeenCalledWith(expect.anything(), "s1", false);
+    expect(d.db.limparLeituraLiberada).not.toHaveBeenCalled();
   });
 
   it("C1: desligar grupo já desligado, com outro grupo ligado, não mexe no filtro", async () => {
@@ -548,5 +567,145 @@ describe("criarDepsDeGrupos — tenancy da liberação (#5365)", () => {
     }
     // A chave mora no metadata e as outras chaves são preservadas.
     expect(updates.at(-1)).toEqual({ metadata: { leitura_de_grupos_liberada: true } });
+  });
+});
+
+// ── #5849 — "Ligar grupos novos automaticamente" (chave por NÚMERO) ─────────
+
+describe("definirLigarGruposNovos", () => {
+  const baseChave = { organizationId: ORG, channelSessionId: SESS, actorUserId: "u1", requestId: "r1" };
+
+  it("LIGAR grava a chave, abre o filtro do número e audita com ator humano", async () => {
+    const d = deps();
+    await expect(definirLigarGruposNovos(d, { ...baseChave, ligado: true })).resolves.toEqual({
+      ligar_grupos_novos: true,
+      registrado: true,
+    });
+    // Sem grupo ligado nenhum, o filtro é o que faz o grupo NOVO chegar.
+    expect(d.setGroupIntake).toHaveBeenCalledWith(expect.anything(), "s1", true);
+    expect(d.db.registrarLigarGruposNovos).toHaveBeenCalledWith(ORG, SESS, true);
+    expect(d.audit).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "channel.groups_auto_enabled", actorUserId: "u1" }),
+    );
+  });
+
+  it("LIGAR com o canal sem confirmar o filtro NÃO grava a chave (promessa vazia)", async () => {
+    const d = deps({ confirma: false });
+    await expect(definirLigarGruposNovos(d, { ...baseChave, ligado: true })).rejects.toMatchObject({
+      code: "filtro_nao_confirmado",
+    });
+    expect(d.db.registrarLigarGruposNovos).not.toHaveBeenCalled();
+    expect(d.audit).not.toHaveBeenCalled();
+  });
+
+  it("LIGAR com o transporte LANÇANDO (timeout) é recusa, não chave ligada", async () => {
+    const d = deps();
+    d.setGroupIntake = vi.fn(async () => {
+      throw new Error("canal_timeout");
+    });
+    await expect(definirLigarGruposNovos(d, { ...baseChave, ligado: true })).rejects.toMatchObject({
+      code: "filtro_nao_confirmado",
+    });
+    expect(d.db.registrarLigarGruposNovos).not.toHaveBeenCalled();
+  });
+
+  it("DESLIGAR grava sem tocar no filtro quando ainda há grupo ligado", async () => {
+    const d = deps({ ligados: [G1], metadata: { ligar_grupos_novos: true } });
+    await expect(definirLigarGruposNovos(d, { ...baseChave, ligado: false })).resolves.toEqual({
+      ligar_grupos_novos: false,
+      registrado: true,
+    });
+    expect(d.db.registrarLigarGruposNovos).toHaveBeenCalledWith(ORG, SESS, false);
+    expect(d.setGroupIntake).not.toHaveBeenCalled();
+    expect(d.audit).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "channel.groups_auto_disabled", actorUserId: "u1" }),
+    );
+  });
+
+  it("DESLIGAR com zero grupos ligados devolve o número a 'ignorar grupos'", async () => {
+    const d = deps({ metadata: { ligar_grupos_novos: true } });
+    await definirLigarGruposNovos(d, { ...baseChave, ligado: false });
+    expect(d.setGroupIntake).toHaveBeenCalledWith(expect.anything(), "s1", false);
+  });
+
+  it("DESLIGAR com o filtro falhando ainda desliga a chave: o CRM já está no estado certo", async () => {
+    const d = deps({ metadata: { ligar_grupos_novos: true }, confirma: false });
+    await expect(definirLigarGruposNovos(d, { ...baseChave, ligado: false })).resolves.toEqual({
+      ligar_grupos_novos: false,
+      registrado: true,
+    });
+  });
+
+  it("gravação do CRM recusada vira `registrado: false` — a tela NÃO mostra a chave ligada", async () => {
+    const d = deps({ registraLigarNovos: false });
+    await expect(definirLigarGruposNovos(d, { ...baseChave, ligado: true })).resolves.toEqual({
+      ligar_grupos_novos: true,
+      registrado: false,
+    });
+    expect(d.audit).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "channel.groups_auto_enabled", metadata: expect.objectContaining({ registrado_no_crm: false }) }),
+    );
+  });
+
+  it("sessão de outra organização não liga nada", async () => {
+    const d = deps({ sessaoDeOutraOrg: true });
+    await expect(definirLigarGruposNovos(d, { ...baseChave, ligado: true })).rejects.toMatchObject({
+      code: "sessao_nao_encontrada",
+    });
+    expect(d.db.registrarLigarGruposNovos).not.toHaveBeenCalled();
+  });
+});
+
+describe("listarGruposComCausa — a chave por número (#5849)", () => {
+  it("vem DESLIGADA quando o metadata não tem a chave (comportamento de hoje)", async () => {
+    const r = await listarGruposComCausa(deps(), { organizationId: ORG, channelSessionId: SESS });
+    expect(r.ligarGruposNovos).toBe(false);
+  });
+
+  it("vem LIGADA quando o metadata da conexão diz `true`", async () => {
+    const r = await listarGruposComCausa(deps({ metadata: { ligar_grupos_novos: true } }), {
+      organizationId: ORG,
+      channelSessionId: SESS,
+    });
+    expect(r.ligarGruposNovos).toBe(true);
+  });
+
+  it("valor que não é `true` (texto, 1, objeto) é desligado — falha fechada", async () => {
+    for (const chave of ["true", 1, { x: 1 }, null]) {
+      const r = await listarGruposComCausa(deps({ metadata: { ligar_grupos_novos: chave } }), {
+        organizationId: ORG,
+        channelSessionId: SESS,
+      });
+      expect(r.ligarGruposNovos).toBe(false);
+    }
+  });
+});
+
+describe("alternarGrupo — o acervo ao ligar (#5849)", () => {
+  it("ligar traz o acervo do grupo DEPOIS de gravar e auditado como humano", async () => {
+    const d = deps({ acervo: { gravadas: 36, repetidas: 1, truncado: false, erro: null } });
+    await expect(alternarGrupo(d, { ...base, groupChatId: G1, ligar: true })).resolves.toEqual({ enabled: true });
+    expect(d.trazerAcervoDoGrupo).toHaveBeenCalledWith({
+      organizationId: ORG,
+      channelSessionId: SESS,
+      sessionRef: "s1",
+      groupChatId: G1,
+    });
+    // A ordem importa: o acervo grava por `grupoLigado`, que só enxerga linha LIGADA.
+    const ordemDaGravacao = vi.mocked(d.db.gravarLinha).mock.invocationCallOrder[0]!;
+    const ordemDoAcervo = vi.mocked(d.trazerAcervoDoGrupo!).mock.invocationCallOrder[0]!;
+    expect(ordemDoAcervo).toBeGreaterThan(ordemDaGravacao);
+  });
+
+  it("acervo que falha NÃO desfaz o grupo ligado — a tela não pode dizer que não ligou", async () => {
+    const d = deps({ acervo: { gravadas: 0, repetidas: 0, truncado: false, erro: "canal_messages_500" } });
+    await expect(alternarGrupo(d, { ...base, groupChatId: G1, ligar: true })).resolves.toEqual({ enabled: true });
+    expect(d.db.gravarLinha).toHaveBeenCalled();
+  });
+
+  it("DESLIGAR não traz acervo nenhum", async () => {
+    const d = deps({ ligados: [G1], acervo: { gravadas: 3, repetidas: 0, truncado: false, erro: null } });
+    await alternarGrupo(d, { ...base, groupChatId: G1, ligar: false });
+    expect(d.trazerAcervoDoGrupo).not.toHaveBeenCalled();
   });
 });

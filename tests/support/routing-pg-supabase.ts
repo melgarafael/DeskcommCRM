@@ -57,6 +57,10 @@ export function routingPgSupabase(pool: pg.Pool) {
       return this;
     }
     lte(k: string, v: unknown) { this.conditions.push([k, "<=", v]); return this; }
+    not(k: string, op: string, v: unknown) {
+      if (op !== "is" || v !== null) throw new Error(`unsupported not: ${op}`);
+      this.conditions.push([k, "is_not_null", null]); return this;
+    }
     or(expression: string) {
       const match = /^next_attempt_at.is.null,next_attempt_at.lte.(.+)$/.exec(expression);
       if (!match) throw new Error("unsupported routing OR");
@@ -91,6 +95,9 @@ export function routingPgSupabase(pool: pg.Pool) {
         const field = (s: string) => {
           const match = /^([a-z_]+)->>([a-z_]+)$/.exec(s);
           if (match) return `${identifier(match[1]!)}->>'${match[2]}'`;
+          // Caminho jsonb (`settings->routing->unanswered_return_minutes`), do cron rodizio-devolucao.
+          const caminho = /^([a-z_]+)((?:->[a-z_]+)+)$/.exec(s);
+          if (caminho) return `${identifier(caminho[1]!)}${caminho[2]!.split("->").slice(1).map((c) => `->'${c}'`).join("")}`;
           // Filtro no recurso embutido `conversations!inner(...)` (histórico do rodízio em
           // eligibles.ts): o inner join do PostgREST vira subconsulta pela FK conversation_id.
           const embutido = /^conversations\.([a-z_]+)$/.exec(s);
@@ -102,7 +109,9 @@ export function routingPgSupabase(pool: pg.Pool) {
           ? " where " +
             this.conditions
               .map(([k, op, v]) =>
-                op === "null_or_lte" ? `(${field(k)} is null or ${field(k)}<=${param(v)})` : op === "is"
+                op === "null_or_lte" ? `(${field(k)} is null or ${field(k)}<=${param(v)})` : op === "is_not_null"
+                  ? `${field(k)} is not null`
+                  : op === "is"
                   ? `${field(k)} is null`
                   : op === "in"
                     ? `${field(k)}=any(${param(v)})`

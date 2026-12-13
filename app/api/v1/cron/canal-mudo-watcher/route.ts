@@ -94,63 +94,27 @@ function tituloDoAviso(canal: CanalLido, idioma: Idioma): string {
 }
 
 /**
- * O que o corpo do aviso diz a quem abre a Central. Sem jargão e com a saída.
- * Sai no idioma da organização: a Central mostra o texto como foi gravado.
- * Em rede social a lista é de contas, e mandar "autorizar números" mandaria
- * procurar um campo que aquela conexão não tem.
- */
-function corpoDoAviso(canal: CanalLido | undefined, idioma: Idioma): string {
-  const social = ehCanalSocial(canal);
-  // #4909: o corpo nomeia o canal, como o título. É aqui que está a INSTRUÇÃO —
-  // e, com dois canais, "este canal" manda a pessoa para o principal, que
-  // responde normalmente. Sem nome gravado, a frase de antes continua valendo.
-  const nome = canal === undefined ? null : nomeDoCanal(canal);
-  if (social) {
-    return nome === null
-      ? traduzir(
-          "Este canal está em modo de teste e não tem nenhuma conta de teste autorizada, então a IA não responde a ninguém nele — as mensagens chegam no Inbox e ficam sem resposta automática. Em Conexões, autorize as contas de teste ou abra o canal ao público.",
-          idioma,
-        )
-      : preencher(
-          traduzir(
-            "O canal «{canal}» está em modo de teste e não tem nenhuma conta de teste autorizada, então a IA não responde a ninguém nele — as mensagens chegam no Inbox e ficam sem resposta automática. Em Conexões, autorize as contas de teste ou abra o canal ao público.",
-            idioma,
-          ),
-          { canal: nome },
-        );
-  }
-  return nome === null
-    ? traduzir(
-        "Este canal está em modo de teste e não tem nenhum número autorizado, então a IA não responde a ninguém nele — as mensagens chegam no Inbox e ficam sem resposta automática. Em Conexões, autorize os números de teste ou abra o canal ao público.",
-        idioma,
-      )
-    : preencher(
-        traduzir(
-          "O canal «{canal}» está em modo de teste e não tem nenhum número autorizado, então a IA não responde a ninguém nele — as mensagens chegam no Inbox e ficam sem resposta automática. Em Conexões, autorize os números de teste ou abra o canal ao público.",
-          idioma,
-        ),
-        { canal: nome },
-      );
-}
-
-/**
- * #4909, saída 2 — o motivo NOMEADO do silêncio, quando não é a lista.
+ * A SAÍDA do aviso — o clique que faz a IA responder de verdade (#4909).
  *
- * A frase entra DEPOIS do texto de antes, e só quando existe bloqueio novo: as
- * saídas 1 e 3 (nome da conexão e "contas de teste") continuam mandando no
- * texto gravado, byte a byte. O que se acrescenta é o que faltava — o clique que
- * faz a IA voltar a responder. `null` = há agente no ar e/ou roteador ligado:
- * nada a acrescentar, nada de alarme.
+ * "Autorize os números de teste ou abra o canal ao público" só resolve quando
+ * ALGUÉM responde pelo canal. Num canal sem agente publicado (ou com o agente
+ * pausado, ou com o roteador desligado), abrir ao público não faz a IA falar:
+ * falta quem fale. Por isso a última frase muda com o motivo — o aviso aponta a
+ * ação que resolve AQUELE bloqueio, e não a de outro caso.
+ *
+ * `sem_testador_autorizado` devolve a frase de antes, byte a byte: é o canal em
+ * que há agente no ar (ou roteador ligado), e ali o clique certo é o de sempre.
  */
-function fraseDoMotivo(
-  canal: CanalLido | undefined,
-  motivo: MotivoDoAviso,
-  idioma: Idioma,
-): string | null {
+function saidaDoAviso(canal: CanalLido | undefined, motivo: MotivoDoAviso, idioma: Idioma): string {
   const contas = ehCanalSocial(canal);
   switch (motivo) {
     case "sem_testador_autorizado":
-      return null;
+      return traduzir(
+        contas
+          ? "Em Conexões, autorize as contas de teste ou abra o canal ao público."
+          : "Em Conexões, autorize os números de teste ou abra o canal ao público.",
+        idioma,
+      );
     case "agente_pausado":
       return traduzir(
         contas
@@ -166,11 +130,53 @@ function fraseDoMotivo(
     case "sem_agente_no_canal":
       return traduzir(
         contas
-          ? "Nenhum agente publicado atende este canal: em IA › Agentes, ligue um agente a ele antes de autorizar contas de teste ou abrir o canal ao público."
-          : "Nenhum agente publicado atende este canal: em IA › Agentes, ligue um agente a ele antes de autorizar números de teste ou abrir o canal ao público.",
+          ? "Nenhum agente publicado atende este canal: em IA › Agentes, ligue um agente a ele e publique a versão — autorizar contas de teste ou abrir o canal ao público não faz a IA responder sem um agente no canal."
+          : "Nenhum agente publicado atende este canal: em IA › Agentes, ligue um agente a ele e publique a versão — autorizar números de teste ou abrir o canal ao público não faz a IA responder sem um agente no canal.",
         idioma,
       );
   }
+}
+
+/**
+ * O que o corpo do aviso diz a quem abre a Central. Sem jargão e com a saída.
+ * Sai no idioma da organização: a Central mostra o texto como foi gravado.
+ * Em rede social a lista é de contas, e mandar "autorizar números" mandaria
+ * procurar um campo que aquela conexão não tem.
+ *
+ * #4909: o corpo nomeia o canal, como o título — é aqui que está a INSTRUÇÃO, e
+ * com dois canais "este canal" manda a pessoa para o principal, que responde
+ * normalmente. Sem nome gravado, a frase de antes continua valendo. A última
+ * frase é um `{saida}`: o diagnóstico acima é o mesmo, mas o clique que resolve
+ * depende do motivo, e um canal sem quem responda não se resolve abrindo ao
+ * público.
+ */
+function corpoDoAviso(
+  canal: CanalLido | undefined,
+  idioma: Idioma,
+  motivo: MotivoDoAviso = "sem_testador_autorizado",
+): string {
+  const social = ehCanalSocial(canal);
+  const nome = canal === undefined ? null : nomeDoCanal(canal);
+  const texto = social
+    ? nome === null
+      ? traduzir(
+          "Este canal está em modo de teste e não tem nenhuma conta de teste autorizada, então a IA não responde a ninguém nele — as mensagens chegam no Inbox e ficam sem resposta automática. {saida}",
+          idioma,
+        )
+      : traduzir(
+          "O canal «{canal}» está em modo de teste e não tem nenhuma conta de teste autorizada, então a IA não responde a ninguém nele — as mensagens chegam no Inbox e ficam sem resposta automática. {saida}",
+          idioma,
+        )
+    : nome === null
+      ? traduzir(
+          "Este canal está em modo de teste e não tem nenhum número autorizado, então a IA não responde a ninguém nele — as mensagens chegam no Inbox e ficam sem resposta automática. {saida}",
+          idioma,
+        )
+      : traduzir(
+          "O canal «{canal}» está em modo de teste e não tem nenhum número autorizado, então a IA não responde a ninguém nele — as mensagens chegam no Inbox e ficam sem resposta automática. {saida}",
+          idioma,
+        );
+  return preencher(texto, { canal: nome ?? "", saida: saidaDoAviso(canal, motivo, idioma) });
 }
 
 /** Teto de ids por consulta `.in(...)`: 500 uuids numa URL só estoura o limite. */
@@ -405,10 +411,9 @@ async function handle(req: NextRequest): Promise<Response> {
     if (desfecho.acao === "aguardar" || aberto) continue;
 
     const idioma = await idiomaDoAviso(admin, canal.organization_id, idiomas);
-    // O texto de antes manda; o motivo novo só ACRESCENTA a frase do bloqueio.
-    const frase = fraseDoMotivo(canal, desfecho.motivo, idioma);
-    const corpoDoSilencio =
-      frase === null ? corpoDoAviso(canal, idioma) : `${corpoDoAviso(canal, idioma)} ${frase}`;
+    // O diagnóstico é o de sempre; a SAÍDA muda com o bloqueio (#4909) — num
+    // canal sem quem responda, autorizar testador não faz a IA falar.
+    const corpoDoSilencio = corpoDoAviso(canal, idioma, desfecho.motivo);
     const { data } = await admin
       .from("agent_inbox_items")
       .insert({

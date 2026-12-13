@@ -250,6 +250,13 @@ export function destinoDoHandoffDaOrg(settings: unknown): DestinoDoHandoffConfig
 export const atendimentoConfigPatchSchema = routingConfigSchema.extend({
   visibility_mode: z.enum(VISIBILITY_MODES).optional(),
   /**
+   * Opcional pela mesma razão de `visibility_mode`: um cliente antigo que só
+   * conhece o modo de roteamento não pode LIGAR (nem desligar) por omissão a
+   * opção que esconde os contatos de outros vendedores (#4381). Omitido
+   * preserva o que já valia.
+   */
+  esconder_contatos_de_outros_vendedores: z.boolean().optional(),
+  /**
    * Opcional pela MESMA razão de `visibility_mode`: a rota preserva o prazo em
    * vigor quando a chave não vem — um cliente antigo, que só conhece o modo de
    * roteamento, não pode desligar a devolução automática por omissão. O teto é
@@ -305,7 +312,8 @@ export type AtendimentoConfigPatch = z.infer<typeof atendimentoConfigPatchSchema
  *
  * Merge não-destrutivo em DOIS níveis: preserva as demais chaves de `settings`
  * (o provedor de IA mora nele) e, para o que veio OMITIDO do corpo —
- * `visibility_mode`, `handoff_return_after_minutes`, `conversation_stays_with_attendant`,
+ * `visibility_mode`, `esconder_contatos_de_outros_vendedores`,
+ * `handoff_return_after_minutes`, `conversation_stays_with_attendant`,
  * `claim_fills_empty_carteira`, `manual_reply_silence_minutes` e `unanswered_return_minutes` —, preserva o que já
  * valia. Um cliente antigo, que só conhece o modo de roteamento, não pode
  * desligar a restrição de visibilidade nem a devolução automática por omissão.
@@ -316,6 +324,7 @@ export function mesclarSettingsDeAtendimento(
 ): { settings: Record<string, unknown>; routing: RoutingConfig; destino_do_handoff: DestinoDoHandoffConfig | null } {
   const {
     visibility_mode,
+    esconder_contatos_de_outros_vendedores,
     destino_do_handoff,
     handoff_return_after_minutes,
     conversation_stays_with_attendant,
@@ -348,6 +357,22 @@ export function mesclarSettingsDeAtendimento(
   };
   const settings: Record<string, unknown> = { ...atual, routing };
   if (visibility_mode !== undefined) settings.visibility_mode = visibility_mode;
+  /**
+   * #4381 — a opção de esconder contatos mora em `settings.crm`, o MESMO bolso
+   * das outras regras de contato. A mescla é DENTRO do objeto: as chaves que já
+   * estavam lá (`telefone_de_ficha_vazia`, `cliente_pela_venda`, listas de
+   * etiquetas) ficam intactas. Omitido do corpo = preserva o que valia; o
+   * `false` EXPLÍCITO é uma decisão (desmarcar a caixa) e é gravado como tal.
+   */
+  if (esconder_contatos_de_outros_vendedores !== undefined) {
+    const crmAtual = atual.crm;
+    const crm =
+      crmAtual !== null && typeof crmAtual === "object" && !Array.isArray(crmAtual)
+        ? { ...(crmAtual as Record<string, unknown>) }
+        : {};
+    crm.esconder_contatos_de_outros_vendedores = esconder_contatos_de_outros_vendedores;
+    settings.crm = crm;
+  }
   /**
    * O destino do handoff mora em `settings.atendimento` (a árvore que o leitor
    * do handoff varre), e a mescla é DENTRO dela: outras folhas de `atendimento`

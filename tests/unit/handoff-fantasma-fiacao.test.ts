@@ -14,6 +14,10 @@ const FONTE_INBOUND = fs.readFileSync(
   path.join(process.cwd(), "lib/agent-engine/agent/inbound-turn.ts"),
   "utf8",
 );
+const FONTE_DO_DESFECHO = fs.readFileSync(
+  path.join(process.cwd(), "lib/agent-engine/agent/fim/desfecho-do-job.ts"),
+  "utf8",
+);
 /**
  * O tamanho da janela é folga, não contrato: ele existe para o `moverParaHandoff…`
  * estar NA MESMA região do `openedCaseThisTurn = true` (ou seja, depois do
@@ -68,9 +72,14 @@ describe("fiação — caso humano aberto move o lead pra etapa de handoff", () 
 
 describe("fiação — lead urgente represado pelo cap de warm-up gera alerta crítico", () => {
   it("o bloco de reagendamento por cap checa detectUrgencySignal e abre agent_inbox_items kind='handoff'", () => {
-    const i = FONTE_INBOUND.indexOf("pacingCapVeto !== null && outcomes.length === 0");
+    // #636, recorte 4: o turno decide que o teto represou tudo; o que se faz então
+    // mora em `fim/desfecho-do-job.ts`. A guarda mede os dois lados da chamada.
+    expect(FONTE_INBOUND).toMatch(
+      /if \(pacingCapVeto !== null && outcomes\.length === 0\) \{\s*await devolverJobPeloTetoDoDia\(pool, \{/,
+    );
+    const i = FONTE_DO_DESFECHO.indexOf("await rescheduleJob(");
     expect(i).toBeGreaterThan(-1);
-    const janela = FONTE_INBOUND.slice(i, i + 2000);
+    const janela = FONTE_DO_DESFECHO.slice(i, i + 2000);
     // A fonte do sinal mudou de "a última inbound do histórico" para "todo inbound
     // ainda não respondido", porque o drain COALESCE rajada: um relato de risco
     // que chega na 2ª mensagem entra de carona no job da 1ª e, lido só pela

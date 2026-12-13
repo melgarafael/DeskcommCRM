@@ -306,6 +306,13 @@ const PROVA_DE_MODULO: Record<string, { readonly arquivo: string; readonly razao
       "leem zero; authenticated e anon sem insert/update/delete (escrita só pelo service_role); " +
       "protocolo único POR organização e forma fechada cobrada por CHECK.",
   },
+  canvas_ai_histories: {
+    arquivo: "tests/invariants/assistente-historico-dos-editores.test.ts",
+    razao:
+      "Sem SELECT para authenticated: nenhuma sessão lê o histórico dos editores, nem o da " +
+      "própria organização; a função que anexa recusa anon e authenticated e só o service_role " +
+      "a executa.",
+  },
 };
 
 /* ── probe 1: a varredura de RLS, copiada do irmão (rls-completude-varredura.test.ts) ── */

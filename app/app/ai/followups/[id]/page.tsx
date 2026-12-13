@@ -1,3 +1,4 @@
+import { assistenteHabilitado } from "@/lib/assistente-gerencial/habilitado";
 import { notFound, redirect } from "next/navigation";
 
 import { carregarFluxoParaEdicao } from "@/lib/followup/editar";
@@ -33,9 +34,13 @@ export default async function FollowupFlowBuilderPage({
   // Roteiro de atendimento não abre no editor de follow-up (prova do #1130).
   if (!flow || flow.surface === "atendimento") notFound();
 
+  const sessaoIA = await assistenteHabilitado(activeOrg.orgId)
+    ? { organizacao: activeOrg.orgId, usuario: user.id }
+    : undefined;
+
   return (
     <CanvasPageFrame>
-      <FlowBuilder flowId={id} initialData={flow} />
+      <FlowBuilder sessaoIA={sessaoIA} flowId={id} initialData={flow} />
     </CanvasPageFrame>
   );
 }

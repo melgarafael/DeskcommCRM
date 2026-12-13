@@ -134,3 +134,37 @@ describe("sincronizarRecebimentoDeGrupos", () => {
     );
   });
 });
+
+// ── #5849 — a chave por número também mantém o recebimento aberto ──────────
+describe("sincronizarRecebimentoDeGrupos — a chave de grupos novos (#5849)", () => {
+  it("chave LIGADA com zero grupos ligados mantém o filtro aberto na (re)conexão", async () => {
+    // Sem isto, o grupo novo nunca chegaria: com zero grupos ligados o número
+    // está com `ignore.groups` fechado, e a chave seria uma promessa vazia.
+    const { admin } = adminDoTeste({ ligados: 0, metadata: { ligar_grupos_novos: true } });
+    const definir = vi.fn(async () => true);
+    await expect(sincronizarRecebimentoDeGrupos(admin, definir, e)).resolves.toBe("sincronizado");
+    expect(definir).toHaveBeenCalledWith("sess_x", true);
+  });
+
+  it("chave DESLIGADA e zero grupos ligados FECHA o filtro (comportamento de hoje)", async () => {
+    const { admin } = adminDoTeste({ ligados: 0, metadata: { ligar_grupos_novos: false } });
+    const definir = vi.fn(async () => true);
+    await sincronizarRecebimentoDeGrupos(admin, definir, e);
+    expect(definir).toHaveBeenCalledWith("sess_x", false);
+  });
+
+  it("chave com valor que não é `true` (texto) não abre o filtro — falha fechada", async () => {
+    const { admin } = adminDoTeste({ ligados: 0, metadata: { ligar_grupos_novos: "true" } });
+    const definir = vi.fn(async () => true);
+    await sincronizarRecebimentoDeGrupos(admin, definir, e);
+    expect(definir).toHaveBeenCalledWith("sess_x", false);
+  });
+
+  it("grupo ligado segue vencendo a chave: o filtro abre pela contagem, sem ler o metadata", async () => {
+    const { admin, tabelas } = adminDoTeste({ ligados: 1, metadata: { ligar_grupos_novos: false } });
+    const definir = vi.fn(async () => true);
+    await sincronizarRecebimentoDeGrupos(admin, definir, e);
+    expect(definir).toHaveBeenCalledWith("sess_x", true);
+    expect(tabelas).toEqual(["channel_session_groups"]);
+  });
+});

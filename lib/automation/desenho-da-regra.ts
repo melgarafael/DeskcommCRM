@@ -663,6 +663,20 @@ export function inserirDepois(desenho: Desenho, ancoraId: string | null, nova: C
 }
 
 /**
+ * Se esta caixa pode sair do desenho — a mesma régua do «Excluir caixa» da
+ * barra e do rodapé do painel.
+ *
+ * O gatilho nunca sai (é o começo da automação) e a caixa de condições que
+ * guarda um grupo do topo (`{any:[…]}`) também não (#2727): sem ela o salvar
+ * mandaria `[]`, que vale "todas", e a regra passaria a disparar para todo
+ * mundo.
+ */
+export function caixaPodeSairDoDesenho(dados: DadosDaCaixa): boolean {
+  if (dados.kind === "gatilho") return false;
+  return !(dados.kind === "condicoes" && Boolean(dados.grupoPreservado));
+}
+
+/**
  * Tira a caixa e fecha a fila — como remover um item da lista no editor de
  * hoje: o que vinha antes passa a ligar no que vinha depois. O gatilho não sai.
  */

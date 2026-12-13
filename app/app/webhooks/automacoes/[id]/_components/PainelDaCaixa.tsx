@@ -647,6 +647,30 @@ export function PainelDaLigacao({ origem, destino, onExcluir }: { origem: string
   );
 }
 
+/**
+ * #5995 — o «Excluir caixa» mora no rodapé do PAINEL, não só na barra do editor.
+ *
+ * Abaixo de `lg` o painel vira folha de baixo de `75vh` e cobre a barra (que
+ * fica atrás, no `z-30`); e fechar o painel desfaz a seleção. Com o excluir só
+ * na barra, a 375 px não havia caminho por toque. O rodapé do
+ * `PainelDoCanvas` fica FORA da área rolável, então nunca sai da vista.
+ */
+export function ExcluirDaCaixa({ onExcluir }: { onExcluir: () => void }) {
+  const t = useT();
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      className="w-full text-destructive"
+      onClick={onExcluir}
+      data-testid="designer-painel-excluir"
+    >
+      <Trash size={14} aria-hidden className="mr-1" />
+      {t("Excluir caixa")}
+    </Button>
+  );
+}
+
 export function ResumoDaAutomacao({
   percurso,
   evento,

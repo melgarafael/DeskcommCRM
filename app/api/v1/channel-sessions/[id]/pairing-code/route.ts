@@ -14,7 +14,13 @@ import {
 import { traduzir } from "@/lib/i18n/dicionario";
 
 export const dynamic = "force-dynamic";
-const input = z.object({ phone_number: pairingPhoneSchema }).strict();
+const input = z
+  .object({
+    phone_number: pairingPhoneSchema,
+    /** `true` = o operador viu o aviso de número restrito e escolheu seguir (#5892). */
+    confirmar_restrito: z.boolean().optional(),
+  })
+  .strict();
 
 export async function POST(
   req: Request,
@@ -51,6 +57,7 @@ export async function POST(
       authz.org.orgId,
       path.data.id,
       body.data.phone_number,
+      { confirmarRestrito: body.data.confirmar_restrito === true },
     );
     void audit({
       action: "channel.pairing_code_requested",
@@ -66,6 +73,7 @@ export async function POST(
       return fail(error.code, t(error.message), error.status, {
         requestId,
         headers: { ...headers, ...(error.status === 429 ? { "Retry-After": "30" } : {}) },
+        ...(error.details ? { details: error.details } : {}),
       });
     return fail(
       "pairing_unavailable",
