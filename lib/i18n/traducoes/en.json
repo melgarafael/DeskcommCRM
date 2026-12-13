@@ -5794,7 +5794,7 @@
   "Email inválido": "Invalid email",
   "Senha deve ter pelo menos 8 caracteres": "Password must have at least 8 characters",
   "Senha deve ter pelo menos 12 caracteres": "Password must have at least 12 characters",
-  "Essa senha e comum demais; escolha outra": "That password is too common; choose another",
+  "Essa senha é comum demais; escolha outra": "That password is too common; choose another",
   "Senha deve ter pelo menos uma letra": "Password must have at least one letter",
   "Senha deve ter pelo menos um número": "Password must have at least one number",
   "Senha deve ter pelo menos um símbolo": "Password must have at least one symbol",

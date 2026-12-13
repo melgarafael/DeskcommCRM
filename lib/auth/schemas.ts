@@ -72,7 +72,7 @@ export const MENSAGEM_DA_SENHA_CURTA = "Senha deve ter pelo menos 12 caracteres"
  * escolha previsível: está na lista local (`senhas-comuns.ts`), é o mesmo
  * caractere repetido, ou é uma sequência de teclado/alfabeto.
  */
-export const MENSAGEM_DA_SENHA_COMUM = "Essa senha e comum demais; escolha outra";
+export const MENSAGEM_DA_SENHA_COMUM = "Essa senha é comum demais; escolha outra";
 
 /** Janela mínima de sequência que já é previsível ("12345678", "abcdefgh"). */
 const JANELA_DA_SEQUENCIA = 8;
@@ -150,8 +150,8 @@ function recusaAcimaDoTeto(valor: string, ctx: z.RefinementCtx): void {
 }
 
 /**
- * A senha do cadastro: mínimo de 8 (a regra que já existia) mais o teto que o
- * bcrypt impõe. Sem o teto, uma senha de 80 caracteres passava no formulário e
+ * A senha do cadastro: mínimo de `MINIMO_DA_SENHA` (12, #4743), a recusa da
+ * senha comum (`recusaSenhaFraca`) e o teto que o bcrypt impõe. Sem o teto, uma senha de 80 caracteres passava no formulário e
  * a tela dizia "Não foi possível criar a conta. Tente novamente." — sem dizer
  * que o problema era o tamanho (issue #4313; o GoTrue recusa com 400).
  */

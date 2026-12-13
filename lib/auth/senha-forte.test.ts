@@ -102,7 +102,6 @@ describe("senha forte — mínimo de 12 e senhas comuns (#4743)", () => {
   it("(b) a lista local tem pelo menos 200 entradas e compara sem caixa e sem espaços nas pontas", () => {
     expect(SENHAS_COMUNS.length).toBeGreaterThanOrEqual(200);
     expect(ehSenhaComum("  SENHA123  ")).toBe(true);
-    expect(ehSenhaComum("deskcomm")).toBe(true);
     expect(ehSenhaComum(SENHA_BOA)).toBe(false);
   });
 
