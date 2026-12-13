@@ -1,7 +1,9 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { apiClient } from "@/lib/api/client";
 import { AssistenteFlutuante } from "./AssistenteFlutuante";
+import { VagaDoAssistente } from "./VagaDoAssistente";
 
 vi.mock("next/navigation", () => ({ usePathname: () => window.location.pathname }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (valor: string) => valor }));
@@ -65,4 +67,44 @@ it("cancela o pedido em curso ao trocar a sessão e descarta as mensagens da emp
   fireEvent.click(screen.getByRole("button", { name: "Abrir Assistente do CRM" }));
   expect(screen.getByRole("textbox")).toHaveValue("");
   expect(screen.getByRole("log")).toBeEmptyDOMElement();
+});
+
+// Abaixo de `md` a conversa aberta é a camada `z-[45]` do Inbox e cobre o botão
+// flutuante (`z-40`). A entrada ali é a vaga na barra da conversa do celular:
+// sem ela, de 320 a 767 px, não há como perguntar sobre a conversa aberta.
+it("no celular, a barra da conversa oferece a entrada e o pedido sai com a conversa", async () => {
+  const id = "55555555-5555-4555-8555-555555555555";
+  window.history.replaceState(null, "", "/app/inbox?id=" + id);
+  vi.mocked(apiClient.post).mockResolvedValueOnce({ data: { resposta: "Sem recibo", fontes: [] } });
+  render(
+    <>
+      <div data-testid="barra-do-celular" className="md:hidden">
+        <VagaDoAssistente />
+      </div>
+      <AssistenteFlutuante organizacao="empresa" usuario="gestor" />
+    </>,
+  );
+  const entrada = within(screen.getByTestId("barra-do-celular")).getByRole("button", {
+    name: "Perguntar ao Assistente sobre esta conversa",
+  });
+  fireEvent.click(entrada);
+  expect(entrada).toHaveAttribute("aria-expanded", "true");
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Por que não chegou?" } });
+  fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+  await screen.findByText("Sem recibo");
+  expect(vi.mocked(apiClient.post).mock.calls[0]?.[1]).toMatchObject({
+    caminho: "/app/inbox",
+    conversa_id: id,
+  });
+  fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
+  expect(entrada).toHaveFocus();
+});
+
+it("o Inbox põe a vaga na barra do celular, que existe com a conversa escolhida", () => {
+  const fonte = readFileSync("components/inbox/InboxLayout.tsx", "utf8");
+  const barra = fonte.match(
+    /\{selectedId && \(\s*<div className="[^"]*\bmd:hidden\b[^"]*">([\s\S]*?)\n {8}\)\}/,
+  );
+  expect(barra?.[1]).toContain("<VagaDoAssistente />");
+  expect(fonte).toContain("max-md:fixed max-md:inset-x-0 max-md:z-[45]");
 });

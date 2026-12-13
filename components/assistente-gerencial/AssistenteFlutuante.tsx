@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -10,6 +11,7 @@ import { ArrowSquareOut, ArrowsClockwise, PaperPlaneTilt, Robot, X } from "@/lib
 import { usePecaDoRodape, type PecaDoRodape } from "@/lib/ui/rodape-ocupado";
 import { AssistenteMensagem } from "./AssistenteMensagem";
 import { useJanelaAssistenteCanvas } from "./useJanelaAssistenteCanvas";
+import { useVagaDoAssistente } from "./VagaDoAssistente";
 
 type Mensagem = {
   role: "user" | "assistant";
@@ -54,21 +56,28 @@ export function AssistenteFlutuante({
   const [ocupado, aguardar] = useState(false);
   const pedido = useRef<AbortController | null>(null);
   const botao = useRef<HTMLButtonElement>(null);
+  const origem = useRef<HTMLElement | null>(null);
   const devolverFoco = useRef(false);
   const campo = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const ancora = usePecaDoRodape(ASSISTENTE_FLUTUANTE);
+  const vaga = useVagaDoAssistente();
   useEffect(() => () => pedido.current?.abort(), []);
   useEffect(() => {
     if (aberta) campo.current?.focus({ preventScroll: true });
     else if (devolverFoco.current) {
       devolverFoco.current = false;
-      botao.current?.focus({ preventScroll: true });
+      const volta = origem.current?.isConnected ? origem.current : botao.current;
+      volta?.focus({ preventScroll: true });
     }
   }, [aberta]);
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [historico, aberta]);
+  function abrir(event: MouseEvent<HTMLElement>) {
+    origem.current = event.currentTarget;
+    alternar();
+  }
   function fechar() {
     devolverFoco.current = true;
     ampliar(false);
@@ -289,7 +298,25 @@ export function AssistenteFlutuante({
       )}
       {/* `z-40`, o andar da barra de abas: a conversa em tela cheia do celular
           (`z-[45]`, InboxLayout) cobre o botão como cobre a barra, e o composer
-          e a última bolha ficam livres; diálogos e gavetas (`z-50`) também. */}
+          e a última bolha ficam livres; diálogos e gavetas (`z-50`) também.
+          Ali a entrada é a da vaga na barra da conversa (`VagaDoAssistente`). */}
+      {vaga &&
+        createPortal(
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="w-11 shrink-0 px-0"
+            aria-expanded={aberta}
+            aria-controls="conversa-global-operador"
+            aria-label={t("Perguntar ao Assistente sobre esta conversa")}
+            title={t("Perguntar ao Assistente sobre esta conversa")}
+            onClick={aberta ? fechar : abrir}
+          >
+            <Robot size={18} aria-hidden />
+          </Button>,
+          vaga,
+        )}
       <div
         ref={ancora}
         style={{ bottom: ASSISTENTE_FLUTUANTE.distancia }}
@@ -302,7 +329,7 @@ export function AssistenteFlutuante({
           aria-expanded={aberta}
           aria-controls="conversa-global-operador"
           aria-label={aberta ? t("Fechar Assistente do CRM") : t("Abrir Assistente do CRM")}
-          onClick={aberta ? fechar : alternar}
+          onClick={aberta ? fechar : abrir}
           className={`h-11 rounded-full shadow-md ${ampliada ? "invisible" : ""} ${aberta ? "w-11 p-0" : "px-3"}`}
         >
           {aberta ? (
