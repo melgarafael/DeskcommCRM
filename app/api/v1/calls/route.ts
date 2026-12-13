@@ -155,7 +155,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       .select("id", { count: "exact", head: true })
       .eq("organization_id", organizationId)
       .eq("provider", "sip");
-    if (pessoais.length > 0) contagem = contagem.not("contact_id", "in", `(${pessoais.join(",")})`);
+    contagem = excluirContatosPessoais(contagem, pessoais);
     if (q.direction) contagem = contagem.eq("direction", q.direction);
     const { count: total, error: falha } = await contagem;
     if (falha || total === null)
