@@ -35,6 +35,8 @@ const inicial: AtendimentoConfig = {
   handoff_return_after_minutes: null,
   conversation_stays_with_attendant: false,
   claim_fills_empty_carteira: false,
+  // #3937 — o padrão do produto é DESLIGADO: o fornecedor fica fora do rodízio.
+  distribuir_contato_fornecedor: false,
   manual_reply_silence_minutes: null,
   destino_do_handoff: null,
 };
@@ -309,5 +311,45 @@ describe("Distribuição de atendimento — assumir preenche a carteira", () => 
   it("empresa com o ajuste ligado vê a caixa marcada", () => {
     render(<AtendimentoForm initial={{ ...inicial, claim_fills_empty_carteira: true }} />);
     expect(screen.getByTestId("assumir-preenche-carteira-chave")).toBeChecked();
+  });
+});
+
+/**
+ * O FORNECEDOR NO RODÍZIO (#3937, o RESTO da issue) — a tela que liga.
+ *
+ * A recusa era incondicional no worker e não havia como pedir o contrário: quem
+ * quer distribuir o fornecedor como cliente (a agência que trata operadora como
+ * parceira) não tinha caminho no produto. O que se prova aqui: desligada — o
+ * padrão —, o corpo salvo leva `false`; ligada, leva `true`; e o texto diz a
+ * consequência das duas posições, inclusive que o padrão é não distribuir.
+ */
+describe("Distribuição de atendimento — conversa de fornecedor no rodízio (#3937)", () => {
+  it("desligado por padrão, e salvar outra coisa manda false", async () => {
+    render(<AtendimentoForm initial={inicial} />);
+    expect(screen.getByTestId("distribuir-contato-fornecedor-chave")).not.toBeChecked();
+    fireEvent.click(screen.getByTestId("opcao-modo-round_robin"));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+    expect(corpoDoPatch()).toMatchObject({ distribuir_contato_fornecedor: false });
+  });
+
+  it("ligar manda true", async () => {
+    render(<AtendimentoForm initial={inicial} />);
+    fireEvent.click(screen.getByTestId("distribuir-contato-fornecedor-chave"));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+    expect(corpoDoPatch()).toMatchObject({ distribuir_contato_fornecedor: true });
+  });
+
+  it("empresa com o ajuste ligado vê a caixa marcada", () => {
+    render(<AtendimentoForm initial={{ ...inicial, distribuir_contato_fornecedor: true }} />);
+    expect(screen.getByTestId("distribuir-contato-fornecedor-chave")).toBeChecked();
+  });
+
+  it("o texto diz a consequência de ligar E que o padrão é não distribuir", () => {
+    render(<AtendimentoForm initial={inicial} />);
+    const cartao = screen.getByTestId("distribuir-contato-fornecedor");
+    expect(cartao.textContent).toContain("Distribuir conversas de fornecedor entre a equipe");
+    expect(cartao.textContent).toContain("O padrão é não distribuir");
   });
 });

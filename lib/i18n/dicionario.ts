@@ -9686,6 +9686,21 @@ export const DICIONARIO: Traducoes = {
   "Quem recebe cada cliente novo, e o que cada atendente enxerga. As duas decisões andam juntas: distribuir sem restringir deixa todo mundo vendo a carteira do colega; restringir sem distribuir deixa o funil de cada um vazio.": {
     es: "Quién recibe a cada cliente nuevo y qué ve cada asesor. Las dos decisiones van juntas: si distribuyes sin restringir, todos ven la cartera de sus colegas; si restringes sin distribuir, el embudo de cada uno queda vacío.",
   },
+  // ─── #3937 — a conversa de fornecedor no rodízio. Os quatro textos do
+  //     interruptor novo; sem eles a tela cai no português para quem lê em
+  //     espanhol (o teste `i18n-espanhol-cobre-a-tela` cobra).
+  "A conversa de um fornecedor entra no rodízio?": {
+    es: "¿La conversación de un proveedor entra en el turno rotativo?",
+  },
+  "Fornecedor é o contato marcado assim no cadastro: a promoção da operadora, o comunicado da companhia aérea, o recado do grupo comercial. Desligado, a conversa dele não recebe dono automático e fica na fila da Central, esperando alguém abrir.": {
+    es: "Proveedor es el contacto marcado así en el registro: la promoción de la operadora, el aviso de la aerolínea, el mensaje del grupo comercial. Desactivado, su conversación no recibe responsable automático y queda en la cola de la Central, esperando a que alguien la abra.",
+  },
+  "Distribuir conversas de fornecedor entre a equipe": {
+    es: "Distribuir conversaciones de proveedor entre el equipo",
+  },
+  "Ligado, o fornecedor entra no rodízio como qualquer cliente e ocupa carga e capacidade de quem recebe. O padrão é não distribuir: a conversa fica no Inbox, sem dono.": {
+    es: "Activado, el proveedor entra en el turno rotativo como cualquier cliente y ocupa carga y capacidad de quien lo recibe. El valor por defecto es no distribuir: la conversación queda en el Inbox, sin responsable.",
+  },
   // ─── Configurações: Atualização do sistema ───
   "Não consegui iniciar a atualização. Tente de novo em instantes.": {
     es: "No pude iniciar la actualización. Inténtalo de nuevo en unos instantes.",
