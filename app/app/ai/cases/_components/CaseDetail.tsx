@@ -7,6 +7,7 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCase } from "@/hooks/ai/useCases";
+import { ApiError } from "@/lib/api/types";
 import { STATUS_BADGE_VARIANT, STATUS_LABEL, caseEventLabel } from "@/lib/ai/case-copy";
 import { useT } from "@/hooks/i18n/useT";
 import { CaseChatPanel } from "./CaseChatPanel";
@@ -15,13 +16,25 @@ import { CaseReplyPanel } from "./CaseReplyPanel";
 export function CaseDetail({ caseId }: { caseId: string | null }) {
   const localeDaData = useLocaleDeData();
   const t = useT();
-  const { data, isLoading } = useCase(caseId);
+  const { data, isLoading, isError, error } = useCase(caseId);
 
   if (caseId === null) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-1 py-16 text-center">
         <p className="text-sm font-medium">{t("Selecione um caso à esquerda")}</p>
         <p className="text-xs text-muted-foreground">{t("Os detalhes e a resposta aparecem aqui.")}</p>
+      </div>
+    );
+  }
+
+  if (isError) {
+    const notFound = error instanceof ApiError && error.status === 404;
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-1 py-16 text-center">
+        <p className="text-sm font-medium">
+          {notFound ? t("Caso não encontrado.") : t("Falha ao carregar o caso.")}
+        </p>
+        <p className="text-xs text-muted-foreground">{t("Selecione um caso à esquerda")}</p>
       </div>
     );
   }
