@@ -55,12 +55,13 @@ async function organizacao(nome: string) {
   return { org, lead };
 }
 
-async function ligacao(org: string, agente: string) {
+async function ligacao(org: string, agente: string | null) {
   const payload = {
     "call-history-was-created": {
       callHistory: {
         campaign: { id: CAMPANHA, name: "Campanha" },
-        agent: { name: agente },
+        // Sem agente, o 3C manda { id: 0, name: null } (caixa postal/URA no discador).
+        agent: agente === null ? { id: 0, name: null } : { name: agente },
         speaking_time: 60,
         call_date: "2026-12-10T13:00:00Z",
         qualification: { name: "Conectou" },
@@ -117,4 +118,15 @@ it("a roleta de uma organização não alcança negócio da outra", async () => 
     [b.lead],
   );
   expect(atividades.rows[0].n).toBe(0);
+});
+
+it("fala sem agente (agent { id: 0, name: null }) não vira conversa da SDR", async () => {
+  const c = await organizacao("Painel C");
+  await ligacao(c.org, "SDR C");
+  await ligacao(c.org, null);
+  const janela = { inicio: new Date("2026-12-10T00:00:00Z"), fim: new Date("2026-12-11T00:00:00Z") };
+  const r = await consultarLigacoes(criarPorta(pool), c.org, [CAMPANHA], janela, "America/Sao_Paulo");
+  expect(r.tentativas).toBe(2);
+  expect(r.conversas).toBe(1);
+  expect(r.por_agente.map((x) => x.agente)).toEqual(["SDR C"]);
 });

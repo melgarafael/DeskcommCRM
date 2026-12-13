@@ -225,7 +225,7 @@ export async function lerTentativas(
                 received_at) as em,
               h->'campaign'->>'id' as campanha_id,
               h->'campaign'->>'name' as campanha,
-              nullif(trim(coalesce(h->'agent'->>'name', h->'agent'->>'id')), '') as agente,
+              nullif(trim(coalesce(h->'agent'->>'name', nullif(h->'agent'->>'id', '0'))), '') as agente,
               case when (h->>'speaking_time') ~ '^\\d+(\\.\\d+)?$' then (h->>'speaking_time')::numeric else 0 end as fala,
               nullif(trim(h->'qualification'->>'name'), '') as tabulacao,
               nullif(trim(coalesce(e->'hangupCause'->>'text', h->'hangupCause'->>'text')), '') as desligamento,
