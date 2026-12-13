@@ -75,9 +75,9 @@ const estado: {
 const agora = () => new Date().toISOString();
 const haDias = (dias: number) => new Date(Date.now() - dias * 24 * 60 * 60 * 1000).toISOString();
 
-function consulta(linhas: Linha[], erro: Erro, erroNaLeitura?: () => Erro) {
+function consulta(linhas: Linha[], erro: Erro, erroNaLeitura?: () => Erro, projecaoInicial?: string) {
   const filtros: Array<[string, unknown]> = [];
-  let projecao: string | null = null;
+  let projecao: string | null = projecaoInicial ?? null;
   const q = {
     select: (campos?: string) => {
       projecao = campos ?? null;
@@ -108,27 +108,27 @@ function consulta(linhas: Linha[], erro: Erro, erroNaLeitura?: () => Erro) {
 
 const admin = {
   from: (nome: string) => ({
-    select: () =>
+    select: (campos?: string) =>
       nome === "channel_comments"
         ? consulta(estado.comments, estado.erroComments, () => {
             const uma = estado.aoLerComments;
             estado.aoLerComments = undefined;
             uma?.();
             return null;
-          })
+          }, campos)
         : nome === "channel_sessions"
           ? consulta(estado.sessions, estado.erroSessions, () => {
               if (!estado.erroSessaoNaSegunda) return null;
               estado.leiturasSessao += 1;
               return estado.leiturasSessao >= 2 ? { message: "db down na releitura" } : null;
-            })
+            }, campos)
           : nome === "contacts"
-            ? consulta(estado.contacts, estado.erroContacts)
+            ? consulta(estado.contacts, estado.erroContacts, undefined, campos)
             : nome === "organizations"
-              ? consulta(estado.organizations, estado.erroOrgs)
+              ? consulta(estado.organizations, estado.erroOrgs, undefined, campos)
               : nome === "automation_rules"
-                ? consulta(estado.rules, estado.erroRules)
-                : consulta([], null),
+                ? consulta(estado.rules, estado.erroRules, undefined, campos)
+                : consulta([], null, undefined, campos),
   }),
 } as unknown as ActionCtx["admin"];
 
