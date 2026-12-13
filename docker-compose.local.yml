@@ -27,16 +27,35 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
+      proposta_pdf:
+        condition: service_started
       waha:
         condition: service_healthy
       srh:
         condition: service_started
+    volumes:
+      - proposta-pdf-socket:/run/proposta-pdf
     healthcheck:
       test: ["CMD", "node", "-e", "require('net').connect(3000,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 5
       start_period: 40s
+
+  proposta_pdf:
+    image: deskcomm-app:local
+    pull_policy: never
+    command: ["node", "renderer-service.mjs"]
+    restart: unless-stopped
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    pids_limit: 128
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=128m"]
+    volumes:
+      - proposta-pdf-socket:/run/proposta-pdf
 
   worker:
     build:
@@ -195,5 +214,6 @@ services:
         condition: service_healthy
 
 volumes:
+  proposta-pdf-socket:
   waha-data:
   waha-media:

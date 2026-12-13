@@ -19,10 +19,13 @@ import { assertSafeOutboundUrl } from "@/lib/automation/outbound-url";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
 import {
   montarDocumentoDaProposta,
+  type DocumentoDaProposta,
   type PropostaParaDocumento,
 } from "./documento/documento-da-proposta";
 import { renderDocumentoPdf } from "./documento/pdf-do-documento";
 import { marcaDaOrganizacaoParaPdf } from "./marca-da-organizacao-para-pdf";
+import { gerarPdfDoHtml } from "./html/pdf-do-html";
+import { validarHtmlDoModelo } from "./html/validar-html";
 
 /** A proposta como o PDF a lê — as colunas que `crm_proposals` precisa entregar. */
 export interface PropostaParaPdf extends PropostaParaDocumento {
@@ -50,7 +53,7 @@ export interface OpcoesDoPdfDaProposta {
 }
 
 /** `ok: false` traz o motivo JÁ TRADUZIDO: quem chama só o escreve no 422. */
-export type PdfDaProposta = { ok: true; buffer: Buffer } | { ok: false; motivo: string };
+export type PdfDaProposta = { ok: true; buffer: Buffer; documento: DocumentoDaProposta } | { ok: false; motivo: string };
 
 interface ItemDaPropostaParaPdf {
   descricao: string;
@@ -94,7 +97,8 @@ export async function montarPdfDaProposta(
         .eq("id", proposta.contact_id)
         .maybeSingle()
     : { data: null };
-  const documento = await montarDocumentoDaProposta(admin, orgId, proposta, contatoParaDoc ?? null);
+  const codigo = opcoes.numero !== null && opcoes.ano !== null ? `${String(opcoes.numero).padStart(4, "0")}/${opcoes.ano}` : "Prévia — sem número";
+  const documento = await montarDocumentoDaProposta(admin, orgId, { ...proposta, codigo_documento: codigo }, contatoParaDoc ?? null);
   // Sem `template_slug` não há documento, e o que o cliente recebia nesse caso
   // era o PDF legado — sem as seções do modelo. É a diferença que o gestor não
   // consegue ver na tela, e a mesma recusa serve ao envio e à prévia (C1 da
@@ -109,6 +113,16 @@ export async function montarPdfDaProposta(
         .replace("{n}", String(documento.camposFaltando.length))
         .replace("{lista}", documento.camposFaltando.map((c) => t(c.rotulo)).join(", ")),
     };
+  }
+
+  if (documento.htmlRenderizado) {
+    const validacao = validarHtmlDoModelo(documento.modelo.layoutHtml ?? "");
+    if (!validacao.ok) return { ok: false, motivo: t(validacao.motivo) };
+    try {
+      return { ok: true, buffer: await gerarPdfDoHtml(documento.htmlRenderizado), documento };
+    } catch {
+      return { ok: false, motivo: t("Não foi possível gerar o PDF personalizado. Tente novamente.") };
+    }
   }
 
   // A imagem do item de catálogo (primeira foto/capa) viaja para o PDF.
@@ -177,12 +191,13 @@ export async function montarPdfDaProposta(
     destinatario: { nome: rotuloDoContato(contato, t) },
     secoes: documento.secoes,
     itens: itensDoPdf,
+    mostrarItens: documento.modelo.mostrarItens ?? true,
     totalCents: proposta.total_cents,
     moeda: proposta.moeda,
     validUntil: proposta.valid_until,
-    condicoes: proposta.condicoes,
+    condicoes: documento.modelo.mostrarCondicoes === false ? null : proposta.condicoes,
     marca: { app_name: marca.appName, accent_hex: marca.accentHex, logoUrl: marca.logoUrl },
     ...(opcoes.previa ? { previa: true } : {}),
   });
-  return { ok: true, buffer };
+  return { ok: true, buffer, documento };
 }

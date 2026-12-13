@@ -15,6 +15,7 @@ import { proximaVersao, secaoSchema, secoesParaGravar } from "@/lib/propostas/mo
 import { ROTULO_DO_MODELO } from "@/lib/propostas/modelos/rotulos";
 import { slugDaEmpresa, validarModelo } from "@/lib/propostas/modelos/validar-modelo";
 import { sePropostasDesligadas } from "@/lib/propostas/porta";
+import { validarHtmlDoModelo } from "@/lib/propostas/html/validar-html";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -27,6 +28,9 @@ const postSchema = z.union([
     descricao: z.string().max(300).nullable().optional(),
     sections: z.array(secaoSchema).max(40).optional(),
     section_order: z.array(z.string().max(60)).max(40).optional(),
+    mostrar_itens: z.boolean().optional(),
+    mostrar_condicoes: z.boolean().optional(),
+    layout_html: z.string().max(2 * 1024 * 1024).nullable().optional(),
   }),
   z.object({ acao: z.union([z.literal("ocultar"), z.literal("mostrar")]), slug: z.string().min(1).max(100) }),
 ]);
@@ -139,6 +143,8 @@ export async function POST(req: NextRequest): Promise<Response> {
       is_active: true,
     };
   } else if (parsed.data.acao === "novo") {
+    const html = parsed.data.layout_html?.trim() ? validarHtmlDoModelo(parsed.data.layout_html) : null;
+    if (html && !html.ok) return fail("validation_failed", t(html.motivo), 422, { requestId });
     const nome = parsed.data.nome.trim();
     const sections = parsed.data.sections ?? [SECAO_INICIAL];
     const sectionOrder = parsed.data.section_order ?? sections.map((s) => s.id);
@@ -173,6 +179,9 @@ export async function POST(req: NextRequest): Promise<Response> {
       descricao: parsed.data.descricao ?? null,
       sections: secoesParaGravar(sections),
       section_order: sectionOrder,
+      mostrar_itens: parsed.data.mostrar_itens ?? true,
+      mostrar_condicoes: parsed.data.mostrar_condicoes ?? true,
+      layout_html: html?.ok ? html.html : null,
       is_active: true,
     };
   } else {

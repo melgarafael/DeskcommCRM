@@ -149,6 +149,7 @@ describe("a fronteira de rede do que o cliente instala", () => {
         "app",
         "asterisk",
         "caddy",
+        "proposta_pdf",
         "redis",
         "scheduler",
         "srh",

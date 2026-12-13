@@ -80,6 +80,8 @@ RUN pnpm build
 RUN PDFJS_DIR=$(basename node_modules/.pnpm/pdfjs-dist@*) && \
     cp -a node_modules/.pnpm/@napi-rs+canvas* .next/standalone/node_modules/.pnpm/ && \
     cp -a "node_modules/pdfjs-dist" ".next/standalone/node_modules/pdfjs-dist" && \
+    if [ -L ".next/standalone/node_modules/playwright-core" ] && [ ! -e ".next/standalone/node_modules/playwright-core" ]; then rm ".next/standalone/node_modules/playwright-core"; fi && \
+    if [ ! -e ".next/standalone/node_modules/playwright-core" ]; then cp -a "node_modules/playwright-core" ".next/standalone/node_modules/playwright-core"; fi && \
     mkdir -p ".next/standalone/node_modules/.pnpm/$PDFJS_DIR/node_modules/@napi-rs" && \
     cp -a "node_modules/.pnpm/$PDFJS_DIR/node_modules/@napi-rs/canvas" \
           ".next/standalone/node_modules/.pnpm/$PDFJS_DIR/node_modules/@napi-rs/canvas" && \
@@ -137,9 +139,10 @@ ENV NODE_ENV=production \
 # ffmpeg: a derivação de vídeo (Onda 3.1) roda no processo do app — o cron
 # event-log-drain executa o media_derive handler, que chama `ffmpeg` via spawn
 # pra extrair áudio+frames. Sem o binário, todo vídeo recebido falha a derivação.
-RUN apk add --no-cache ffmpeg
+RUN apk add --no-cache ffmpeg chromium ttf-dejavu
 # non-root
 RUN addgroup -g 1001 -S nodejs && adduser -S nextjs -u 1001
+RUN mkdir -p /run/proposta-pdf && chown nextjs:nodejs /run/proposta-pdf
 # A versão que /api/v1/health reporta (invariante 7). Precisa vir por ARG: a
 # alternativa anterior era `process.env.npm_package_version`, que é `undefined`
 # sob `CMD ["node","server.js"]` — só existe quando o processo nasce de um
@@ -154,6 +157,7 @@ ENV APP_VERSION=$APP_VERSION
 # servidos de snapshots diferentes e montar a imagem de dois builds (#4967).
 COPY --from=build --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=build --chown=nextjs:nodejs /app/public ./public
+COPY --from=build --chown=nextjs:nodejs /app/lib/propostas/html/renderer-service.mjs ./renderer-service.mjs
 USER nextjs
 EXPOSE 3000
 # server.js é o entrypoint gerado pelo output standalone.

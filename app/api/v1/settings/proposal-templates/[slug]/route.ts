@@ -14,6 +14,7 @@ import { ROTULO_DO_MODELO } from "@/lib/propostas/modelos/rotulos";
 import { validarModelo } from "@/lib/propostas/modelos/validar-modelo";
 import { proximaVersao, secaoSchema, secoesParaGravar } from "@/lib/propostas/modelos/gravacao";
 import { sePropostasDesligadas } from "@/lib/propostas/porta";
+import { validarHtmlDoModelo } from "@/lib/propostas/html/validar-html";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -24,6 +25,9 @@ const patchSchema = z.object({
   descricao: z.string().max(300).nullable(),
   sections: z.array(secaoSchema).max(40),
   section_order: z.array(z.string().max(60)).max(40),
+  mostrar_itens: z.boolean().optional(),
+  mostrar_condicoes: z.boolean().optional(),
+  layout_html: z.string().max(2 * 1024 * 1024).nullable().optional(),
 });
 
 interface LinhaDoModelo {
@@ -34,12 +38,15 @@ interface LinhaDoModelo {
   version: number;
   sections: Array<{ id: string; title: string; body: string; required: boolean; conditional: boolean }>;
   section_order: string[];
+  mostrar_itens: boolean;
+  mostrar_condicoes: boolean;
+  layout_html: string | null;
 }
 
 async function copiaAtiva(admin: ReturnType<typeof createAdminClient>, orgId: string, slug: string) {
   const { data } = await admin
     .from("proposal_templates")
-    .select("id, slug, nome, descricao, version, sections, section_order")
+    .select("id, slug, nome, descricao, version, sections, section_order, mostrar_itens, mostrar_condicoes, layout_html")
     .eq("organization_id", orgId)
     .eq("slug", slug)
     .eq("is_active", true)
@@ -70,6 +77,9 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
         version: copia.version,
         sections: copia.sections,
         sectionOrder: copia.section_order,
+        mostrarItens: copia.mostrar_itens ?? true,
+        mostrarCondicoes: copia.mostrar_condicoes ?? true,
+        layoutHtml: copia.layout_html ?? null,
       },
       { requestId },
     );
@@ -99,6 +109,8 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
 
   const parsed = patchSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return fail("validation_failed", t("Campos inválidos."), 422, { requestId });
+  const html = parsed.data.layout_html?.trim() ? validarHtmlDoModelo(parsed.data.layout_html) : null;
+  if (html && !html.ok) return fail("validation_failed", t(html.motivo), 422, { requestId });
   const erros = validarModelo({
     nome: parsed.data.nome,
     descricao: parsed.data.descricao,
@@ -120,6 +132,9 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
       descricao: parsed.data.descricao,
       sections: secoesParaGravar(parsed.data.sections),
       section_order: parsed.data.section_order,
+      mostrar_itens: parsed.data.mostrar_itens ?? copia.mostrar_itens ?? true,
+      mostrar_condicoes: parsed.data.mostrar_condicoes ?? copia.mostrar_condicoes ?? true,
+      ...(parsed.data.layout_html !== undefined ? { layout_html: html?.ok ? html.html : null } : {}),
       version,
       updated_at: new Date().toISOString(),
     })

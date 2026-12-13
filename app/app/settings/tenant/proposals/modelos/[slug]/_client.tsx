@@ -9,15 +9,17 @@ import { Textarea } from "@/components/ui/textarea";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
 import type { ApiSuccess } from "@/lib/api/wrappers";
+import type { NegocioParaProposta } from "@/lib/propostas/buscar-negocios";
 import {
   rotuloDaVariavel,
   rotulosDoNegocio,
+  ROTULO_DA_VARIAVEL,
   type CampoDoFunilParaRotulo,
 } from "@/lib/propostas/documento/rotulos-das-variaveis";
 import { CHAVE_DO_MODELO_IMPORTADO } from "../_client";
 
 interface Secao { id: string; title: string; body: string; required: boolean; conditional: boolean }
-interface Modelo { nome: string; descricao: string | null; sections: Secao[]; sectionOrder: string[]; origem?: string }
+interface Modelo { nome: string; descricao: string | null; sections: Secao[]; sectionOrder: string[]; origem?: string; mostrarItens?: boolean; mostrarCondicoes?: boolean; layoutHtml?: string | null }
 
 const VARIAVEL = /\{\{([a-zA-Z0-9_.]+)\}\}/g;
 
@@ -39,6 +41,7 @@ function RotuloDaVariavel({ caminho, rotulos }: { caminho: string; rotulos: Reco
 function ehCalculadaPeloSistema(caminho: string): boolean {
   return (
     caminho.startsWith("investment.") ||
+    caminho.startsWith("proposta.") ||
     caminho.startsWith("commercial_terms.") ||
     caminho.startsWith("approval.") ||
     // `{{lead.<chave>}}` vem do CARD do negócio (#4533), não da conversa.
@@ -68,9 +71,16 @@ export function EditorDeModelo({
   const [modelo, setModelo] = useState<Modelo | null>(null);
   const [erros, setErros] = useState<Array<{ campo: string; mensagem: string }>>([]);
   const [ocupado, setOcupado] = useState(false);
+  const [negocios, setNegocios] = useState<NegocioParaProposta[] | null>(null);
+  const [buscaNegocio, setBuscaNegocio] = useState("");
+  const [negocioPrevia, setNegocioPrevia] = useState("");
+  const [pdfPrevia, setPdfPrevia] = useState<string | null>(null);
+  const [gerandoPrevia, setGerandoPrevia] = useState(false);
   const importado = slug === "novo";
 
   const rotulosDoNegocioDoFunil = useMemo(() => rotulosDoNegocio(camposDoFunil), [camposDoFunil]);
+
+  useEffect(() => () => { if (pdfPrevia) URL.revokeObjectURL(pdfPrevia); }, [pdfPrevia]);
 
   useEffect(() => {
     if (importado) {
@@ -98,6 +108,7 @@ export function EditorDeModelo({
   const variaveisUsadas = useMemo(() => {
     const achadas = new Set<string>();
     for (const s of modelo?.sections ?? []) for (const m of s.body.matchAll(VARIAVEL)) achadas.add(m[1]!);
+    for (const m of (modelo?.layoutHtml ?? "").matchAll(VARIAVEL)) achadas.add(m[1]!);
     return [...achadas];
   }, [modelo]);
 
@@ -135,6 +146,9 @@ export function EditorDeModelo({
       descricao: modelo.descricao,
       sections: modelo.sections,
       section_order: modelo.sections.map((s) => s.id),
+      mostrar_itens: modelo.mostrarItens ?? true,
+      mostrar_condicoes: modelo.mostrarCondicoes ?? true,
+      layout_html: modelo.layoutHtml ?? null,
     };
     try {
       if (importado) {
@@ -154,6 +168,33 @@ export function EditorDeModelo({
     }
   }
 
+  async function buscarNegocios() {
+    try {
+      const res = await apiClient.get<ApiSuccess<NegocioParaProposta[]>>(`/api/v1/proposals/negocios?q=${encodeURIComponent(buscaNegocio)}`);
+      setNegocios(res.data);
+    } catch (erro) { showApiError(erro); }
+  }
+
+  async function gerarPrevia() {
+    if (!modelo?.layoutHtml || !negocioPrevia) return;
+    setGerandoPrevia(true);
+    setPdfPrevia(null);
+    try {
+      const resposta = await fetch("/api/v1/proposals/previa-html", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lead_id: negocioPrevia, layout_html: modelo.layoutHtml }),
+      });
+      if (!resposta.ok) {
+        const erro = await resposta.json().catch(() => null) as { error?: { message?: string } } | null;
+        setErros([{ campo: "layout_html", mensagem: erro?.error?.message ?? "Não foi possível gerar a prévia do PDF." }]);
+        return;
+      }
+      setPdfPrevia(URL.createObjectURL(await resposta.blob()));
+    } catch {
+      setErros([{ campo: "layout_html", mensagem: "Não foi possível gerar a prévia do PDF." }]);
+    } finally { setGerandoPrevia(false); }
+  }
+
   return (
     <div className="mx-auto grid w-full max-w-5xl gap-6 p-6 lg:grid-cols-[1fr_16rem]">
       <div className="space-y-4">
@@ -167,6 +208,43 @@ export function EditorDeModelo({
           <span className="text-sm font-medium">{t("Nome do modelo")}</span>
           <Input value={modelo.nome} disabled={somenteLeitura} onChange={(e) => setModelo({ ...modelo, nome: e.target.value })} />
         </label>
+
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={modelo.mostrarItens ?? true} disabled={somenteLeitura} onChange={(e) => setModelo({ ...modelo, mostrarItens: e.target.checked })} />
+          {t("Mostrar tabela de itens e total na proposta")}
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={modelo.mostrarCondicoes ?? true} disabled={somenteLeitura} onChange={(e) => setModelo({ ...modelo, mostrarCondicoes: e.target.checked })} />
+          {t("Mostrar condições da proposta no PDF")}
+        </label>
+        <div className="space-y-2 rounded-lg border p-4">
+          <label htmlFor="layout-html" className="text-sm font-medium">{t("Layout HTML personalizado")}</label>
+          <p className="text-sm text-muted-foreground">{t("Cole o HTML ou escolha um arquivo. Sem HTML, o PDF usa o layout padrão. Imagens e fontes devem estar incorporadas ao arquivo.")}</p>
+          <Input type="file" accept=".html,text/html" disabled={somenteLeitura || gerandoPrevia} aria-label={t("Escolher arquivo HTML")} onChange={(e) => {
+            const arquivo = e.target.files?.[0];
+            if (!arquivo) return;
+            if (arquivo.size > 2 * 1024 * 1024) {
+              setErros([{ campo: "layout_html", mensagem: "O HTML ultrapassa 2 MB." }]);
+              return;
+            }
+            void arquivo.text().then((texto) => { setPdfPrevia(null); setModelo((atual) => atual && { ...atual, layoutHtml: texto }); })
+              .catch(() => setErros([{ campo: "layout_html", mensagem: "Não foi possível ler o arquivo HTML." }]));
+          }} />
+          <Textarea id="layout-html" rows={10} disabled={somenteLeitura || gerandoPrevia} value={modelo.layoutHtml ?? ""} onChange={(e) => { setPdfPrevia(null); setModelo({ ...modelo, layoutHtml: e.target.value || null }); }} />
+          {modelo.layoutHtml ? (
+            <div className="space-y-2 border-t pt-3">
+              <p className="text-sm font-medium">{t("Prévia com um negócio")}</p>
+              <p className="text-xs text-muted-foreground">{t("A prévia usa a proposta mais recente do negócio, quando existir. Valores ausentes aparecem como [a definir].")}</p>
+              <div className="flex gap-2"><Input aria-label={t("Buscar negócio para prévia")} value={buscaNegocio} onChange={(e) => setBuscaNegocio(e.target.value)} /><Button type="button" variant="outline" onClick={() => void buscarNegocios()}>{t("Buscar")}</Button></div>
+              {negocios ? <select className="w-full rounded-md border bg-background p-2 text-sm" aria-label={t("Negócio para prévia")} disabled={gerandoPrevia} value={negocioPrevia} onChange={(e) => { setNegocioPrevia(e.target.value); setPdfPrevia(null); }}>
+                <option value="">{t("Selecione o negócio")}</option>
+                {negocios.map((n) => <option key={n.id} value={n.id}>{n.title ?? n.contact?.display_name ?? n.contact?.name ?? t("Negócio sem nome")}</option>)}
+              </select> : null}
+              <Button type="button" variant="outline" disabled={!negocioPrevia || gerandoPrevia} onClick={() => void gerarPrevia()}>{gerandoPrevia ? t("Gerando…") : t("Gerar prévia em PDF")}</Button>
+              {pdfPrevia ? <a className="ml-3 text-sm underline" href={pdfPrevia} target="_blank" rel="noreferrer">{t("Abrir prévia em PDF")}</a> : null}
+            </div>
+          ) : null}
+        </div>
         <label className="block space-y-1">
           <span className="text-sm font-medium">{t("Para que serve (opcional)")}</span>
           <Input value={modelo.descricao ?? ""} disabled={somenteLeitura} onChange={(e) => setModelo({ ...modelo, descricao: e.target.value || null })} />
@@ -230,6 +308,21 @@ export function EditorDeModelo({
       </div>
 
       <aside className="space-y-2 text-sm">
+        <h2 className="font-medium">{t("Variáveis disponíveis")}</h2>
+        <ul className="space-y-1">
+          {[...new Set([...Object.keys(ROTULO_DA_VARIAVEL), ...Object.keys(rotulosDoNegocioDoFunil)])].map((variavel) => (
+            <li key={variavel} className="flex items-center justify-between gap-1">
+              <span><code className="text-xs">{`{{${variavel}}}`}</code> — <RotuloDaVariavel caminho={variavel} rotulos={rotulosDoNegocioDoFunil} /></span>
+              <Button type="button" size="sm" variant="ghost" aria-label={`${t("Copiar variável")} ${variavel}`} onClick={() => {
+                if (!navigator.clipboard) {
+                  setErros([{ campo: "clipboard", mensagem: "Não foi possível copiar a variável." }]);
+                  return;
+                }
+                void navigator.clipboard.writeText(`{{${variavel}}}`).catch(() => setErros([{ campo: "clipboard", mensagem: "Não foi possível copiar a variável." }]));
+              }}>{t("Copiar")}</Button>
+            </li>
+          ))}
+        </ul>
         <h2 className="font-medium">{t("Campos usados")}</h2>
         <p className="text-xs text-muted-foreground">{t("Escreva {{campo}} no texto; a proposta troca pelo valor de cada cliente.")}</p>
         <ul className="space-y-1">

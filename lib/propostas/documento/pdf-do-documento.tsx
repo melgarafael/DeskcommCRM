@@ -39,6 +39,7 @@ export interface DocumentoPdfInput {
   destinatario: { nome: string };
   secoes: SecaoRenderizada[];
   itens: ItemDoPdf[];
+  mostrarItens?: boolean;
   totalCents: number;
   moeda: string;
   validUntil: string | null;
@@ -106,7 +107,7 @@ function TextoDoDocumento({ texto }: { texto: string }): React.ReactElement {
 
 function Itens({ d, accent }: { d: DocumentoPdfInput; accent: string | undefined }): React.ReactElement | null {
   // Sem itens não há total a mostrar: "Total: R$ 0,00" se lê como preço.
-  if (d.itens.length === 0) return null;
+  if (d.mostrarItens === false || d.itens.length === 0) return null;
   return (
     <View style={{ marginTop: 8 }}>
       {d.itens.map((it, i) => (

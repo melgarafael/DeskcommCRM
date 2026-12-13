@@ -89,6 +89,8 @@ services:
       # (lib/dev/kick-local-pipeline.ts).
       EVENT_LOG_WORKER_DRAINS: ${EVENT_LOG_WORKER_DRAINS:-true}
     depends_on:
+      proposta_pdf:
+        condition: service_started
       srh:
         condition: service_started
       waha:
@@ -122,8 +124,26 @@ services:
       retries: 15
       start_period: 40s
     logging: *default-logging
+    volumes:
+      - proposta-pdf-socket:/run/proposta-pdf
     networks: [internal]
 
+  # O HTML é dado da empresa: o Chromium não compartilha rede nem segredos do app.
+  proposta_pdf:
+    image: ${APP_IMAGE:-ghcr.io/melgarafael/deskcommcrm:stable}
+    pull_policy: ${APP_PULL_POLICY:-always}
+    command: ["node", "renderer-service.mjs"]
+    restart: unless-stopped
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    pids_limit: 128
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=128m"]
+    volumes:
+      - proposta-pdf-socket:/run/proposta-pdf
+    logging: *default-logging
 
   # Worker 24/7 do agent-engine (fusão Vendaval) — cérebro do agente SDR.
   worker:
@@ -726,6 +746,7 @@ services:
     networks: [internal, caddy-sites]
 
 volumes:
+  proposta-pdf-socket:
   waha-data:
   waha-media:
   wacalls-data:

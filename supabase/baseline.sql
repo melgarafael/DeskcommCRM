@@ -98814,3 +98814,12 @@ alter function public.fn_conversa_calcula_trava_do_contato()
 do $f$ begin perform public.fn_normalizar_posse_do_public(); end $f$;
 
 notify pgrst, 'reload schema';
+-- Modelo de proposta: preserva itens e condições nos modelos existentes.
+alter table public.proposal_templates
+  add column if not exists mostrar_itens boolean not null default true,
+  add column if not exists mostrar_condicoes boolean not null default true;
+notify pgrst, 'reload schema';
+
+-- Layout personalizado é opcional: modelos antigos seguem o PDF padrão.
+alter table public.proposal_templates add column if not exists layout_html text;
+notify pgrst, 'reload schema';

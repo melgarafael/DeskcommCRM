@@ -406,6 +406,7 @@
       "GET /api/v1/proposals/[id]/documento",
       "GET /api/v1/proposals/[id]/previa",
       "GET /api/v1/proposals/negocios",
+      "GET /api/v1/proposals/negocios/[id]/responsavel",
       "PATCH /api/v1/leads/[id]",
       "PATCH /api/v1/proposals/[id]",
       "PATCH /api/v1/proposals/[id]/documento",
@@ -433,7 +434,8 @@
       "POST /api/v1/proposals/[id]/assistant/apply",
       "POST /api/v1/proposals/[id]/decide",
       "POST /api/v1/proposals/[id]/preencher-com-conversa",
-      "POST /api/v1/proposals/[id]/revise"
+      "POST /api/v1/proposals/[id]/revise",
+      "POST /api/v1/proposals/previa-html"
     ],
     "tarefas": []
   },
@@ -1733,6 +1735,16 @@
       ],
       "resposta": []
     },
+    "/api/v1/proposals/previa-html": {
+      "corpo": [
+        {
+          "nome": "schema",
+          "origem": "local",
+          "hash": "aba14ad400d9e842"
+        }
+      ],
+      "resposta": []
+    },
     "/api/v1/reports/activities": {
       "corpo": [
         {
@@ -1848,7 +1860,7 @@
         {
           "nome": "postSchema",
           "origem": "local",
-          "hash": "5ff99ba20560e6d5"
+          "hash": "7f124a60e4b9a8ea"
         }
       ],
       "resposta": []
@@ -1858,7 +1870,7 @@
         {
           "nome": "patchSchema",
           "origem": "local",
-          "hash": "003d90a2184fed36"
+          "hash": "c38d14a95dff6d1e"
         }
       ],
       "resposta": []

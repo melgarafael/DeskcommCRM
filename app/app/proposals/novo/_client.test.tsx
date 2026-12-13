@@ -40,9 +40,25 @@ async function enviar() {
 
 const conflito = () => new ApiError(409, "validation_failed", { rascunho_aberto_id: "r1" }, "req");
 
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => {
+  vi.resetAllMocks();
+  api.get.mockResolvedValue({ data: { situacao: "ok" } });
+});
 
 describe("Nova proposta", () => {
+  it("avisa que o responsável não tem telefone e mostra a configuração para administradores", async () => {
+    api.get.mockResolvedValue({ data: { situacao: "sem_telefone" } });
+    montar({ podeConfigurarTelefones: true });
+    expect(await screen.findByText(/O responsável pelo negócio está sem WhatsApp cadastrado/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Cadastrar telefone da equipe" })).toHaveAttribute("href", "/app/ai/cases/avisos");
+  });
+
+  it("orienta quem não administra a pedir o cadastro", async () => {
+    api.get.mockResolvedValue({ data: { situacao: "sem_telefone" } });
+    montar();
+    expect(await screen.findByText(/Peça a uma pessoa administradora/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Cadastrar telefone da equipe" })).not.toBeInTheDocument();
+  });
   it("negócio da ficha, fora da lista inicial, já vem selecionado e é o enviado", async () => {
     montar();
     expect(screen.getByRole("combobox")).toHaveTextContent("Negócio antigo");

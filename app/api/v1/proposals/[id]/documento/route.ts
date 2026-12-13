@@ -116,6 +116,7 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
     temSecaoEditada: Object.keys(lerSecoesEditadas(proposta.secoes_editadas)).length > 0,
     prontidao: null as unknown,
     resumoComercial: null,
+    layoutPersonalizado: false,
   };
   if (!proposta.template_slug) return ok(base, { requestId });
 
@@ -123,11 +124,12 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
   const documento = await montarDocumentoDaProposta(admin, authz.organizationId, proposta, contato);
   if (!documento) return ok(base, { requestId });
 
-  const { data: itens } = await admin
+  const { data: itens, error: erroItens } = await admin
     .from("crm_proposal_items")
     .select("preco_unitario_cents")
     .eq("organization_id", authz.organizationId)
     .eq("proposal_id", id);
+  if (erroItens) return fail("internal_error", t("Não foi possível carregar os itens da proposta."), 500, { requestId });
   const temItensComPreco = (itens ?? []).length > 0 && (itens ?? []).every((it) => it.preco_unitario_cents !== null);
 
   const prontidao = montarEntradaDeProntidao(
@@ -141,12 +143,14 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
       briefing_json: proposta.briefing_json,
     },
     temItensComPreco,
+    documento.modelo.mostrarItens === false && (itens ?? []).length === 0,
   );
 
   return ok(
     {
       ...base,
       modeloSlug: documento.modelo.slug,
+      layoutPersonalizado: Boolean(documento.modelo.layoutHtml),
       secoes: documento.secoes,
       variaveisFaltando: documento.pendencias,
       camposFaltando: documento.camposFaltando,
@@ -191,7 +195,9 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     if (!documento) {
       return fail("validation_failed", t("Escolha o modelo da proposta antes de preencher campos."), 422, { requestId });
     }
-    const variaveisDoModelo = new Set(documento.modelo.sections.flatMap((s) => extrairVariaveis(s.body)));
+    const variaveisDoModelo = new Set(documento.modelo.layoutHtml
+      ? extrairVariaveis(documento.modelo.layoutHtml)
+      : documento.modelo.sections.flatMap((s) => extrairVariaveis(s.body)));
     if (!variaveisDoModelo.has(campo) || ondePreencher(campo) !== "briefing") {
       return fail("validation_failed", t("Este campo não se preenche por aqui."), 422, { requestId });
     }

@@ -13,4 +13,8 @@ export interface ModeloBase {
   version: number;
   sections: SecaoDoModelo[];
   sectionOrder: string[];
+  /** Modelos antigos exibem e exigem itens. */
+  mostrarItens?: boolean;
+  mostrarCondicoes?: boolean;
+  layoutHtml?: string | null;
 }

@@ -49,6 +49,7 @@ export default async function NewProposalPage({
       preselectedLead={preselecionado}
       validadePadrao={somarDiasNoFuso(new Date(), padroes.defaultValidDays, fuso)}
       podeDescartar={roleAtLeast(activeOrg.role, "manager")}
+      podeConfigurarTelefones={roleAtLeast(activeOrg.role, "admin")}
     />
   );
 }

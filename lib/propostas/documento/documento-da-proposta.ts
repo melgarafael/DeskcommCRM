@@ -6,6 +6,7 @@ import { resolverModelo, type ModeloResolvido } from "../modelos/resolver";
 import { montarDadosDoDocumento, type ContatoParaDocumento, type DadosDaPropostaParaDocumento } from "./montar-dados";
 import { lerNegocioDoDocumento } from "./negocio-do-documento";
 import { renderizarDocumento, type SecaoRenderizada } from "./renderer";
+import { substituirVariaveisEmHtml } from "./variaveis";
 import { ondePreencher, rotuloDaVariavel, type OndePreencher } from "./rotulos-das-variaveis";
 
 export interface PropostaParaDocumento extends DadosDaPropostaParaDocumento {
@@ -31,6 +32,7 @@ export interface DocumentoDaProposta {
   pendencias: string[];
   /** Uma entrada por VARIÁVEL, na ordem em que aparece no documento. */
   camposFaltando: CampoFaltando[];
+  htmlRenderizado?: string | null;
 }
 
 /** `secoes_editadas` é jsonb sem CHECK: só entra o que for texto. */
@@ -96,10 +98,9 @@ export async function montarDocumentoDaProposta(
     proposta.valid_until ? fusoDaOrganizacao(db, organizationId) : undefined,
   ]);
 
-  const renderizado = renderizarDocumento(
-    modelo,
-    montarDadosDoDocumento(proposta, contato, negocio?.dados ?? null, fuso),
-  );
+  const dados = montarDadosDoDocumento(proposta, contato, negocio?.dados ?? null, fuso);
+  const renderizado = renderizarDocumento(modelo, dados);
+  const html = modelo.layoutHtml ? substituirVariaveisEmHtml(modelo.layoutHtml, dados) : null;
   const editadas = lerSecoesEditadas(proposta.secoes_editadas);
   const secoes: SecaoDoDocumento[] = renderizado.secoes.map((s) =>
     editadas[s.id] !== undefined
@@ -110,7 +111,10 @@ export async function montarDocumentoDaProposta(
   return {
     modelo,
     secoes,
-    pendencias: secoes.flatMap((s) => s.faltantes),
-    camposFaltando: camposFaltandoDe(secoes, negocio?.rotulos),
+    pendencias: html ? html.faltantes : secoes.flatMap((s) => s.faltantes),
+    camposFaltando: html
+      ? camposFaltandoDe([{ id: "layout_html", title: "Layout HTML", body: "", faltantes: html.faltantes, editada: false }], negocio?.rotulos)
+      : camposFaltandoDe(secoes, negocio?.rotulos),
+    htmlRenderizado: html?.textoRenderizado ?? null,
   };
 }
