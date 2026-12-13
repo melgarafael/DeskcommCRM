@@ -28,10 +28,24 @@ export function useJanelaAssistenteCanvas() {
     function soltar(event: PointerEvent) {
       if (arrasteRef.current?.id === event.pointerId) arrasteRef.current = null;
     }
+    function aoRedimensionar() {
+      const painel = painelRef.current;
+      if (!painel) return;
+      const rect = painel.getBoundingClientRect();
+      setPosicao(
+        (anterior) =>
+          anterior && {
+            x: limitar(anterior.x, window.innerWidth - rect.width - MARGEM),
+            y: limitar(anterior.y, window.innerHeight - rect.height - MARGEM),
+          },
+      );
+    }
+    window.addEventListener("resize", aoRedimensionar);
     window.addEventListener("pointermove", mover);
     window.addEventListener("pointerup", soltar);
     window.addEventListener("pointercancel", soltar);
     return () => {
+      window.removeEventListener("resize", aoRedimensionar);
       window.removeEventListener("pointermove", mover);
       window.removeEventListener("pointerup", soltar);
       window.removeEventListener("pointercancel", soltar);
