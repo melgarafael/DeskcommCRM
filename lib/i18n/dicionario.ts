@@ -20852,6 +20852,18 @@ export const DICIONARIO: Traducoes = {
   "A automação não rodou: o evento que disparou a regra não é um comentário do Instagram, ou veio sem o id do comentário.": {
     es: "La automatización no se ejecutó: el evento que disparó la regla no es un comentario de Instagram o llegó sin el id del comentario.",
   },
+  "A regra desta automação não existe mais nesta empresa. Nada foi enviado.": {
+    es: "La regla de esta automatización ya no existe en esta empresa. No se envió nada.",
+  },
+  "A regra foi desativada depois que o comentário chegou. Nada foi enviado; reative a regra para voltar a responder.": {
+    es: "La regla se desactivó después de que llegó el comentario. No se envió nada; reactiva la regla para volver a responder.",
+  },
+  "A ação de resposta privada foi removida desta regra. Nada foi enviado.": {
+    es: "La acción de respuesta privada se eliminó de esta regla. No se envió nada.",
+  },
+  "Não foi possível reler a regra agora. Nada foi enviado; esta execução não será repetida sozinha.": {
+    es: "No se pudo releer la regla ahora. No se envió nada; esta ejecución no se repetirá sola.",
+  },
   "O comentário não foi encontrado nesta empresa. Nada foi enviado; confira se ele ainda existe no Instagram.": {
     es: "No se encontró el comentario en esta empresa. No se envió nada; comprueba si sigue existiendo en Instagram.",
   },

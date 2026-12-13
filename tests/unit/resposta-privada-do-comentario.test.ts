@@ -476,6 +476,21 @@ describe("o próprio perfil e o comentário sem palavra", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("authorId compatível e account.selfId: próprio perfil não vira linha, evento nem chamada", async () => {
+    const r = await entregar(
+      payloadDoComentario(
+        {
+          account: { id: CONTA, platform: "instagram", username: "loja", selfId: "autor_1" },
+        },
+        { author: undefined, authorId: "autor_1" },
+      ),
+    );
+    expect(r).toMatchObject({ ok: true });
+    expect(estado.channel_comments).toHaveLength(0);
+    expect(eventos).toHaveLength(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("comentário sem a palavra: nada nasce, nenhuma chamada", async () => {
     const r = await entregar(payloadDoComentario({}, { text: "que post lindo" }));
     expect((r as { ok: true; body: Linha }).body).toMatchObject({

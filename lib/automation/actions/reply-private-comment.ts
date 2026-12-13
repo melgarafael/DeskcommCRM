@@ -119,6 +119,38 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
     return { type: tipo, status: "failed", error: "missing_config" };
   }
 
+  // A regra pode ter sido desligada/removida depois do match. Relê pelo par
+  // organização + id e confere que ESTA ação ainda está na posição executada.
+  // Falha fechada: sem a leitura, não há como saber se a atividade continua.
+  const { data: regra, error: erroRegra } = await ctx.admin
+    .from("automation_rules")
+    .select("id, is_active, actions")
+    .eq("organization_id", ctx.organizationId)
+    .eq("id", ctx.ruleId)
+    .maybeSingle();
+  if (erroRegra) {
+    return {
+      type: tipo,
+      status: "failed",
+      error: "regra_indisponivel",
+      detail: { reason: "regra_indisponivel" },
+    };
+  }
+  if (!regra) {
+    return { type: tipo, status: "skipped", detail: { reason: "regra_nao_encontrada" } };
+  }
+  if ((regra as { is_active?: unknown }).is_active !== true) {
+    return { type: tipo, status: "skipped", detail: { reason: "regra_parada" } };
+  }
+  const acoes = Array.isArray((regra as { actions?: unknown }).actions)
+    ? ((regra as { actions: Array<{ type?: unknown }> }).actions)
+    : [];
+  const acaoDaPosicao =
+    typeof ctx.actionIndex === "number" ? acoes[ctx.actionIndex] : acoes.find((a) => a.type === tipo);
+  if (!acaoDaPosicao || acaoDaPosicao.type !== tipo) {
+    return { type: tipo, status: "skipped", detail: { reason: "regra_sem_acao" } };
+  }
+
   const { data, error } = await ctx.admin
     .from("channel_comments")
     .select(
@@ -277,9 +309,7 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
   // operador). Preservar os dois também mantém a regra central de "como se
   // chama" para as variáveis genéricas.
   const camposAtuais = Object.fromEntries(
-    Object.entries(contatoAtualObj).filter(
-      ([, valor]) => valor !== undefined && valor !== null && valor !== "",
-    ),
+    Object.entries(contatoAtualObj).filter(([, valor]) => valor !== undefined),
   );
   const contextoDoRender = {
     ...ctx.context,

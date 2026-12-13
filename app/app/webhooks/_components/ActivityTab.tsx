@@ -399,6 +399,14 @@ const MOTIVO_DA_PARADA: Record<string, string> = {
      credencial, subcódigos da Meta, 429 e 502). */
   evento_sem_comentario:
     "A automação não rodou: o evento que disparou a regra não é um comentário do Instagram, ou veio sem o id do comentário.",
+  regra_nao_encontrada:
+    "A regra desta automação não existe mais nesta empresa. Nada foi enviado.",
+  regra_parada:
+    "A regra foi desativada depois que o comentário chegou. Nada foi enviado; reative a regra para voltar a responder.",
+  regra_sem_acao:
+    "A ação de resposta privada foi removida desta regra. Nada foi enviado.",
+  regra_indisponivel:
+    "Não foi possível reler a regra agora. Nada foi enviado; esta execução não será repetida sozinha.",
   comentario_nao_encontrado:
     "O comentário não foi encontrado nesta empresa. Nada foi enviado; confira se ele ainda existe no Instagram.",
   comentario_divergente:

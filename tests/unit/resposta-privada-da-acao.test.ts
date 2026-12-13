@@ -47,10 +47,12 @@ const estado: {
   sessions: Linha[];
   contacts: Linha[];
   organizations: Linha[];
+  rules: Linha[];
   erroComments: Erro;
   erroSessions: Erro;
   erroContacts: Erro;
   erroOrgs: Erro;
+  erroRules: Erro;
   erroSessaoNaSegunda: boolean;
   leiturasSessao: number;
 } = {
@@ -58,10 +60,12 @@ const estado: {
   sessions: [],
   contacts: [],
   organizations: [],
+  rules: [],
   erroComments: null,
   erroSessions: null,
   erroContacts: null,
   erroOrgs: null,
+  erroRules: null,
   erroSessaoNaSegunda: false,
   leiturasSessao: 0,
 };
@@ -108,7 +112,9 @@ const admin = {
             ? consulta(estado.contacts, estado.erroContacts)
             : nome === "organizations"
               ? consulta(estado.organizations, estado.erroOrgs)
-              : consulta([], null),
+              : nome === "automation_rules"
+                ? consulta(estado.rules, estado.erroRules)
+                : consulta([], null),
   }),
 } as unknown as ActionCtx["admin"];
 
@@ -149,6 +155,7 @@ function ctx(over: Partial<ActionCtx> = {}): ActionCtx {
       },
     },
     requestId: "req-1",
+    actionIndex: 0,
     ...over,
   } as ActionCtx;
 }
@@ -216,6 +223,15 @@ beforeEach(() => {
     },
   ];
   estado.organizations = [{ id: ORG, status: "active" }];
+  estado.rules = [
+    {
+      id: RULE,
+      organization_id: ORG,
+      is_active: true,
+      actions: [{ type: "reply_private_comment", config: CONFIG }],
+    },
+  ];
+  estado.erroRules = null;
   estado.erroSessaoNaSegunda = false;
   estado.leiturasSessao = 0;
   process.env.ZERNIO_API_BASE_URL = "https://zernio.test/api";
@@ -718,5 +734,69 @@ describe("nome registrado e apelido do canal são campos distintos", () => {
     expect(resultado.status).toBe("success");
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(JSON.parse(String(init.body)).message).toBe("Oi Aninha! / Ana Silva");
+  });
+});
+
+
+describe("a regra ainda existe e está ativa no momento de falar com o provedor", () => {
+  it("regra desativada depois do match: zero chamadas e motivo visível", async () => {
+    estado.rules[0]!.is_active = false;
+    const resultado = await executar();
+    expect(resultado).toMatchObject({ status: "skipped", detail: { reason: "regra_parada" } });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("regra removida depois do match: zero chamadas e motivo próprio", async () => {
+    estado.rules = [];
+    const resultado = await executar();
+    expect(resultado).toMatchObject({ status: "skipped", detail: { reason: "regra_nao_encontrada" } });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("ação removida da regra: zero chamadas e motivo próprio", async () => {
+    estado.rules[0]!.actions = [{ type: "add_tag", config: {} }];
+    const resultado = await executar();
+    expect(resultado).toMatchObject({ status: "skipped", detail: { reason: "regra_sem_acao" } });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("leitura da regra falha: falha fechada, zero chamadas", async () => {
+    estado.erroRules = { message: "db down" };
+    const resultado = await executar();
+    expect(resultado).toMatchObject({ status: "failed", detail: { reason: "regra_indisponivel" } });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("campo limpo na ficha atual vence o valor antigo do contexto", () => {
+  it.each([
+    ["display_name", "{{contact.display_name}}", "ApelidoAntigo"],
+    ["name", "{{contact.name}}", "NomeAntigo"],
+    ["phone_number", "{{telefone}}", "+5511999999999"],
+  ] as const)("campo %s limpo não volta a sair", async (campo, template, antigo) => {
+    const contexto = ctx();
+    (contexto.context.contact as Record<string, unknown>)[campo] = antigo;
+    estado.contacts[0]![campo] = null;
+    const resultado = await executar({ template }, contexto);
+    expect(resultado).toMatchObject({ status: "skipped", detail: { reason: "texto_da_resposta_vazio" } });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("a segunda execução do MESMO evento é recusada pelo limite do provedor", () => {
+  it("primeira sucesso, segunda 2534023: duas tentativas, uma só resposta e nada de sucesso na segunda", async () => {
+    fetchMock
+      .mockResolvedValueOnce(resposta({ status: "success", messageId: "dm-1", commentId: COMENTARIO }))
+      .mockResolvedValueOnce(
+        resposta({ error: { code: 2534023, error_subcode: 2534023, message: "Já respondido" } }, 400),
+      );
+    const primeira = await executar();
+    const segunda = await executar();
+    expect(primeira.status).toBe("success");
+    expect(segunda).toMatchObject({
+      status: "skipped",
+      detail: { reason: "comentario_ja_respondido" },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

@@ -20,6 +20,14 @@
 export const MOTIVO_DA_RESPOSTA_PRIVADA = {
   /** O evento não é do gatilho de comentário, ou veio sem os ids que o ligam à linha. */
   evento_sem_comentario: "evento_sem_comentario",
+  /** A regra sumiu entre o match e o envio. */
+  regra_nao_encontrada: "regra_nao_encontrada",
+  /** A regra foi desligada entre o match e o envio. */
+  regra_parada: "regra_parada",
+  /** A ação foi removida da regra entre o match e o envio. */
+  regra_sem_acao: "regra_sem_acao",
+  /** A releitura da regra falhou: falha fechada. */
+  regra_indisponivel: "regra_indisponivel",
   /** Não há `channel_comments` desta organização para o `comment_id` do evento. */
   comentario_nao_encontrado: "comentario_nao_encontrado",
   /** A linha do comentário não confere com o evento (sessão, post ou contato). */
@@ -113,6 +121,8 @@ const ESPERADOS: ReadonlySet<string> = new Set([
   MOTIVO_DA_RESPOSTA_PRIVADA.fora_da_lista_de_teste,
   MOTIVO_DA_RESPOSTA_PRIVADA.contato_pessoal,
   MOTIVO_DA_RESPOSTA_PRIVADA.org_parada,
+  MOTIVO_DA_RESPOSTA_PRIVADA.regra_parada,
+  MOTIVO_DA_RESPOSTA_PRIVADA.regra_sem_acao,
 ]);
 
 /** O motivo é um "não enviei de propósito" desta ação? */
@@ -130,6 +140,7 @@ const DE_FALHA: ReadonlySet<string> = new Set([
   MOTIVO_DA_RESPOSTA_PRIVADA.internal_error,
   MOTIVO_DA_RESPOSTA_PRIVADA.contato_indisponivel,
   MOTIVO_DA_RESPOSTA_PRIVADA.org_indisponivel,
+  MOTIVO_DA_RESPOSTA_PRIVADA.regra_indisponivel,
 ]);
 
 export interface AcaoDeRunDaRespostaPrivada {

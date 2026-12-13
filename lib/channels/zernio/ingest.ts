@@ -877,11 +877,16 @@ async function insertMessage(
       // `unique (organization_id, external_id)` devolve 23505 no eco do nosso
       // próprio envio, e o chamador lê isso como "duplicate", não como erro.
       direction: msg.direction,
-      // ─── Toda linha nascida do webhook veio de FORA do CRM ──────────────
+      // ─── De onde veio esta linha ────────────────────────────────────────
       //
       // O default da coluna é `'crm'`, e ele mente aqui: quem passou por este
       // arquivo chegou pelo webhook do provider, não pelo composer. O canal por
       // QR já carimba `external_device` no mesmo lugar.
+      //
+      // A exceção é a saída pela API do provedor (`sentVia = "api"`): é o
+      // caminho de automação — inclusive a DM da resposta privada (#5932). A
+      // coluna precisa dizer `automation`, e `ehRespostaManual` já usa o mesmo
+      // `sentVia` para NÃO tratar essa saída como um humano assumindo.
       //
       // Não é cosmético. As três funções de fricção contam SÓ
       // `external_device`, então sem este campo o painel lia "zero atendimento
@@ -889,7 +894,7 @@ async function insertMessage(
       // pelo celular. E `removerEcoDoProprioEnvio` filtra por este valor: sem
       // ele, o eco do nosso próprio envio escapa da rede e vira linha
       // duplicada na tela.
-      sent_via: eco ? "automation" : "external_device",
+      sent_via: eco || msg.sentVia === "api" ? "automation" : "external_device",
       status: msg.direction === "outbound" ? (msg.status ?? "sent") : "delivered",
       type: eco ? "template" : temAnexo ? tipoDoAnexo(primeiro?.type) : msg.location ? "location" : "text",
       // O pino vira link do mapa no corpo: é o que o agente lê e o que a
