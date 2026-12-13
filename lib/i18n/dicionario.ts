@@ -13473,6 +13473,8 @@ export const DICIONARIO: Traducoes = {
   // `errors.campo.message` (não literal, invisível ao scanner de t()).
   "Email inválido": { es: "Correo inválido" },
   "Senha deve ter pelo menos 8 caracteres": { es: "La contraseña debe tener al menos 8 caracteres" },
+  "Senha deve ter pelo menos 12 caracteres": { es: "La contraseña debe tener al menos 12 caracteres" },
+  "Essa senha e comum demais; escolha outra": { es: "Esa contraseña es demasiado común; elige otra" },
   "Senha deve ter pelo menos uma letra": { es: "La contraseña debe tener al menos una letra" },
   "Senha deve ter pelo menos um número": { es: "La contraseña debe tener al menos un número" },
   "Senha deve ter pelo menos um símbolo": { es: "La contraseña debe tener al menos un símbolo" },
