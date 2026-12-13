@@ -92743,6 +92743,50 @@ begin
 end $$;
 revoke all on function public.fn_calendar_service_check(uuid,uuid,timestamptz,uuid,uuid,timestamptz,uuid,integer) from public,anon,authenticated;
 grant execute on function public.fn_calendar_service_check(uuid,uuid,timestamptz,uuid,uuid,timestamptz,uuid,integer) to service_role;
+-- ---- conversa nova marcada na gravação, para o sinal de ritmo do inbox (migration 9701, #5893) ----
+-- Espelho de supabase/migrations/20261212215257_9701_conversa_nova_para_o_ritmo.sql.
+-- O porquê inteiro está no cabeçalho da migration. Três colunas e um índice,
+-- nenhuma função. Sem backfill: a janela do aviso é móvel e se enche sozinha em 24h.
+alter table public.messages
+  add column if not exists abre_conversa boolean not null default false;
+
+comment on column public.messages.abre_conversa is
+  'true = PRIMEIRA mensagem de uma conversa sem mensagem anterior (#5893). É a régua do aviso de ritmo por conexão; não bloqueia envio nenhum. Resposta nunca marca (a conversa já tinha a mensagem recebida). Sem backfill: a janela do aviso é móvel e se enche sozinha.';
+
+create index if not exists messages_conversa_nova_por_conexao_idx
+  on public.messages (organization_id, channel_session_id, sent_at)
+  where abre_conversa;
+
+alter table public.channel_knobs
+  add column if not exists conversas_novas_por_hora integer,
+  add column if not exists conversas_novas_por_dia integer;
+
+comment on column public.channel_knobs.conversas_novas_por_hora is
+  'Limite de conversas NOVAS por hora (janela móvel) que acende a faixa de atenção no inbox (#5893). NULL = default do degrau de aquecimento em CONVERSAS_NOVAS. Avisa, nunca bloqueia.';
+
+comment on column public.channel_knobs.conversas_novas_por_dia is
+  'Limite de conversas NOVAS nas últimas 24h que acende a faixa de atenção no inbox (#5893). NULL = default do degrau de aquecimento em CONVERSAS_NOVAS. Avisa, nunca bloqueia.';
+
+do $conversas_novas_limites$ begin
+  if not exists (
+    select 1 from pg_constraint
+     where conname = 'channel_knobs_conversas_novas_por_hora_check'
+       and conrelid = 'public.channel_knobs'::regclass
+  ) then
+    alter table public.channel_knobs
+      add constraint channel_knobs_conversas_novas_por_hora_check
+      check (conversas_novas_por_hora is null or conversas_novas_por_hora > 0);
+  end if;
+  if not exists (
+    select 1 from pg_constraint
+     where conname = 'channel_knobs_conversas_novas_por_dia_check'
+       and conrelid = 'public.channel_knobs'::regclass
+  ) then
+    alter table public.channel_knobs
+      add constraint channel_knobs_conversas_novas_por_dia_check
+      check (conversas_novas_por_dia is null or conversas_novas_por_dia > 0);
+  end if;
+end $conversas_novas_limites$;
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
