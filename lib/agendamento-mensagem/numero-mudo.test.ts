@@ -132,6 +132,34 @@ describe("diagnosticarNumeroMudo", () => {
     expect(d.mudo).toBe(false);
   });
 
+  // ── ⭐ "chegou ao servidor" ≠ "não saiu": o ack 1 separa os dois ─────────
+
+  it("⭐ envio `sent`/ack 0 que recebe ack 1 do servidor deixa de contar como preso", () => {
+    // Seis envios aceitos; só o mais velho recebeu o aviso do servidor (ack 1,
+    // gravado sem mudar o status — ver `handleAck`). Ele é a prova de que o
+    // número CHEGOU ao WhatsApp: o episódio começa nele e o que é anterior não
+    // é evidência de conexão muda.
+    const comConfirmacao = [
+      envio(0, 300),
+      envio(0, 240),
+      envio(0, 180),
+      envio(0, 120),
+      envio(0, 90),
+      envio(1, 61),
+    ];
+    const d = diagnosticarNumeroMudo({ status: "WORKING" }, comConfirmacao, AGORA);
+    expect(d.presos).toBe(0);
+    expect(d.mudo).toBe(false);
+  });
+
+  it("⭐ o caso do incidente (nenhuma confirmação de nenhum tipo) continua mudo", () => {
+    // Mesmas seis linhas, sem o ack 1: aí sim é o silêncio completo de 27/11.
+    const semConfirmacao = [envio(0, 300), envio(0, 240), envio(0, 180), envio(0, 120), envio(0, 90), envio(0, 61)];
+    const d = diagnosticarNumeroMudo({ status: "WORKING" }, semConfirmacao, AGORA);
+    expect(d.presos).toBe(6);
+    expect(d.mudo).toBe(true);
+  });
+
   it("carimbo de status ilegível não abre nem quebra o episódio", () => {
     const envios = [envio(0, 25), envio(0, 40), envio(0, 61), envio(0, 120), envio(0, 300)];
     const d = diagnosticarNumeroMudo(
@@ -230,11 +258,24 @@ function cliente(e: Estado) {
         return { data: e.sessao, error: e.sessao ? null : { message: "sem sessao" } };
       }
       if (tabela === "messages") {
+        // O dublê aplica TODOS os filtros que o Postgres aplicaria sobre as
+        // colunas que as linhas carregam: `status` (eq e in) e `created_at`
+        // (gte/lte). Sem o filtro de status o caso "presos antigos + confirmação
+        // nova" passava por dois motivos (a linha `delivered` entrava mesmo com
+        // a consulta errada) e o defeito da #5405 não tinha prova.
         const linhas = e.mensagens.filter((m) =>
           filtros.every(([coluna, operador, valorFiltro]) => {
-            if (coluna !== "created_at") return true;
-            const carimbo = valorFiltro as string;
-            return operador === "gte" ? m.created_at >= carimbo : m.created_at <= carimbo;
+            if (coluna === "created_at") {
+              const carimbo = valorFiltro as string;
+              return operador === "gte" ? m.created_at >= carimbo : m.created_at <= carimbo;
+            }
+            if (coluna === "status") {
+              if (operador === "eq") return m.status === valorFiltro;
+              if (operador === "in") return (valorFiltro as string[]).includes(m.status);
+            }
+            // `organization_id`, `channel_session_id` e `direction` são o mesmo
+            // valor em todas as linhas do cenário: filtrá-los não separa nada.
+            return true;
           }),
         );
         return { data: linhas, error: null };
@@ -249,6 +290,10 @@ function cliente(e: Estado) {
       },
       gte: (c: string, v: unknown) => {
         filtros.push([c, "gte", v]);
+        return q;
+      },
+      in: (c: string, v: unknown[]) => {
+        filtros.push([c, "in", v]);
         return q;
       },
       lte: (c: string, v: unknown) => {
@@ -310,13 +355,27 @@ describe("avaliarSaudeDoNumero", () => {
   });
 
   it("⭐ presos antigos + confirmação nova = não mudo E fecha o aviso", async () => {
+    // Cinco envios aceitos e nunca confirmados, todos mais velhos; sete
+    // entregas reais mais novas (`delivered`/`read`, o status que o ingest
+    // grava no ack 2/3). Só a leitura que enxerga os três status acha essas
+    // sete — e é a confirmação mais nova que encerra o episódio. O dublê
+    // aplica o filtro de `status`, então a consulta antiga (`.eq("status",
+    // "sent")`) deixa de ver as entregas e este caso fica vermelho.
     const e = estado({
       avisoAberto: true,
       mensagens: [
         { status: "sent", ack: 0, created_at: minutosAtras(300) },
+        { status: "sent", ack: 0, created_at: minutosAtras(240) },
         { status: "sent", ack: 0, created_at: minutosAtras(180) },
-        { status: "sent", ack: 0, created_at: minutosAtras(61) },
-        { status: "sent", ack: 2, created_at: minutosAtras(25) },
+        { status: "sent", ack: 0, created_at: minutosAtras(120) },
+        { status: "sent", ack: 0, created_at: minutosAtras(90) },
+        { status: "delivered", ack: 2, created_at: minutosAtras(70) },
+        { status: "read", ack: 3, created_at: minutosAtras(55) },
+        { status: "delivered", ack: 2, created_at: minutosAtras(45) },
+        { status: "read", ack: 3, created_at: minutosAtras(35) },
+        { status: "delivered", ack: 2, created_at: minutosAtras(25) },
+        { status: "read", ack: 3, created_at: minutosAtras(18) },
+        { status: "delivered", ack: 2, created_at: minutosAtras(9) },
       ],
     });
     const r = await avaliarSaudeDoNumero(cliente(e) as never, "org-1", "sessao-1", { agora: AGORA });

@@ -270,13 +270,19 @@ export async function avaliarSaudeDoNumero(
     // arqueologia, e o passado não pode sustentar o aviso (ver o cabeçalho).
     // O prazo por envio (o ack ainda pode chegar) é aplicado na régua.
     const corte = new Date(agora.getTime() - knobs.janelaMinutos * 60_000).toISOString();
+    // A leitura precisa trazer as CONFIRMAÇÕES, não só o que continua `sent`.
+    // O ingestor move a linha para `delivered`/`read` (`ackToStatus`), e são
+    // justamente essas linhas as provas de que o número entregou — filtrar só
+    // `sent` escondia a última confirmação e acusava de mudo um número que
+    // entregava normalmente. `sent` continua entrando porque o ack 1 do
+    // servidor é gravado sem mexer no status (ver `handleAck` do WAHA).
     const { data: mensagens, error: erroMensagens } = await admin
       .from("messages")
       .select("status, ack, created_at, error_code")
       .eq("organization_id", organizationId)
       .eq("channel_session_id", channelSessionId)
       .eq("direction", "outbound")
-      .eq("status", "sent")
+      .in("status", ["sent", "delivered", "read"])
       .gte("created_at", corte)
       .order("created_at", { ascending: false })
       .limit(200);
