@@ -260,22 +260,6 @@ const admin = {
       }
       return { data: id, error: null };
     }
-    if (nome === "fn_reply_delivery_policy" || nome === "fn_reply_receipt_policy") {
-      return {
-        data: {
-          current: true,
-          context_current: true,
-          contact_id: "55555555-5555-4555-8555-555555555555",
-          conversation_id: "22222222-2222-4222-8222-222222222222",
-          channel_session_id: "44444444-4444-4444-8444-444444444444",
-          draft_id: "66666666-6666-4666-8666-666666666666",
-          body: "oi",
-          agent_id: "77777777-7777-4777-8777-777777777777",
-        },
-        error: null,
-      };
-    }
-    if (nome === "fn_reply_prepare") return { data: true, error: null };
     if (nome !== "emit_event") return { data: null, error: null };
     const linha = {
       id: `evento-${eventos.length + 1}`,

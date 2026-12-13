@@ -169,20 +169,6 @@ export function runSoTemRespostaPrivadaIgnorada(
   );
 }
 
-/** Os motivos esperados de um run, na ordem em que as ações aparecem. */
-export function motivosEsperadosDaRespostaPrivada(
-  acoes: readonly AcaoDeRunDaRespostaPrivada[],
-): string[] {
-  return acoes
-    .filter(
-      (acao) =>
-        acao.type === "reply_private_comment" &&
-        acao.status === "skipped" &&
-        motivoEsperadoDaRespostaPrivada(motivoDaAcao(acao)),
-    )
-    .map(motivoDaAcao);
-}
-
 /** O status do recibo para um motivo devolvido pelo executor/provedor. */
 export function statusDoMotivoDaRespostaPrivada(motivo: string): "skipped" | "failed" {
   return DE_FALHA.has(motivo) ? "failed" : "skipped";
