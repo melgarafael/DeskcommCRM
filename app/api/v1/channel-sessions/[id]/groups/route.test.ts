@@ -9,6 +9,7 @@ vi.mock("@/lib/grupos/servico", async (orig) => ({
   criarDepsDeGrupos: vi.fn(() => ({})),
   listarGruposComCausa: vi.fn(),
   alternarGrupo: vi.fn(),
+  definirLigarGruposNovos: vi.fn(),
   definirIaDoGrupo: vi.fn(),
   liberarLeituraDeGrupos: vi.fn(),
 }));
@@ -17,6 +18,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import {
   alternarGrupo,
   definirIaDoGrupo,
+  definirLigarGruposNovos,
   GrupoError,
   liberarLeituraDeGrupos,
   listarGruposComCausa,
@@ -44,11 +46,14 @@ describe("grupos do número", () => {
     vi.mocked(listarGruposComCausa).mockResolvedValue({
       grupos: [{ chatId: "1@g.us", subject: "A", enabled: false, enabledAt: null, presente: true, iaResponde: false }],
       causa: null,
+      ligarGruposNovos: false,
     });
     const res = await GET(new NextRequest("http://x"), ctx);
     expect(res.status).toBe(200);
-    const corpo = (await res.json()) as { meta?: unknown };
-    expect(corpo.meta).toBeUndefined();
+    // #5849 — `meta` passou a existir sempre, com a chave por número; a CAUSA
+    // é que continua ausente quando não há causa medida.
+    const corpo = (await res.json()) as { meta: { ligar_grupos_novos: boolean; causa?: unknown } };
+    expect(corpo.meta).toEqual({ ligar_grupos_novos: false });
     expect(listarGruposComCausa).toHaveBeenCalledWith(expect.anything(), { organizationId: ORG, channelSessionId: SESS });
   });
   it("#5365: lista vazia com ignore.groups ligado devolve a CAUSA em meta, sem culpar o número", async () => {
@@ -61,6 +66,7 @@ describe("grupos do número", () => {
         passos: ["desligue", "reinicie"],
         doc: "docs/grupos-vazio-ignore-groups.md",
       },
+      ligarGruposNovos: false,
     });
     const res = await GET(new NextRequest("http://x"), ctx);
     expect(res.status).toBe(200);
@@ -163,5 +169,83 @@ describe("grupos do número", () => {
       ctx,
     );
     expect(res.status).toBe(502);
+  });
+});
+
+describe("#5849 — a chave por número 'Ligar grupos novos automaticamente'", () => {
+  it("GET devolve a chave em meta, junto da organização da sessão", async () => {
+    autorizado();
+    vi.mocked(listarGruposComCausa).mockResolvedValue({ grupos: [], causa: null, ligarGruposNovos: true });
+    const res = await GET(new NextRequest("http://x"), ctx);
+    expect(res.status).toBe(200);
+    const corpo = (await res.json()) as { meta: { ligar_grupos_novos: boolean } };
+    expect(corpo.meta.ligar_grupos_novos).toBe(true);
+  });
+
+  it("PUT com `ligar_grupos_novos` chama o serviço com o ator logado, e NÃO alterna grupo", async () => {
+    autorizado();
+    vi.mocked(definirLigarGruposNovos).mockResolvedValue({ ligar_grupos_novos: true, registrado: true });
+    const res = await PUT(
+      new NextRequest("http://x", { method: "PUT", body: JSON.stringify({ ligar_grupos_novos: true }) }),
+      ctx,
+    );
+    expect(res.status).toBe(200);
+    expect(definirLigarGruposNovos).toHaveBeenCalledWith(expect.anything(), {
+      organizationId: ORG,
+      channelSessionId: SESS,
+      ligado: true,
+      actorUserId: "u1",
+      requestId: expect.any(String),
+    });
+    expect(alternarGrupo).not.toHaveBeenCalled();
+    expect(liberarLeituraDeGrupos).not.toHaveBeenCalled();
+    const corpo = (await res.json()) as { data: { ligar_grupos_novos: boolean; registrado: boolean } };
+    expect(corpo.data).toEqual({ ligar_grupos_novos: true, registrado: true });
+  });
+
+  it("PUT com `ligar_grupos_novos: false` desliga sem confundir com ligar grupo", async () => {
+    autorizado();
+    vi.mocked(definirLigarGruposNovos).mockResolvedValue({ ligar_grupos_novos: false, registrado: true });
+    const res = await PUT(
+      new NextRequest("http://x", { method: "PUT", body: JSON.stringify({ ligar_grupos_novos: false }) }),
+      ctx,
+    );
+    expect(res.status).toBe(200);
+    expect(vi.mocked(definirLigarGruposNovos).mock.calls[0]![1]).toMatchObject({ ligado: false });
+    expect(alternarGrupo).not.toHaveBeenCalled();
+  });
+
+  it("corpo com os dois gestos ao mesmo tempo é 400 — um corpo, um gesto", async () => {
+    autorizado();
+    const res = await PUT(
+      new NextRequest("http://x", {
+        method: "PUT",
+        body: JSON.stringify({ ligar_grupos_novos: true, group_chat_id: "1@g.us", enabled: true }),
+      }),
+      ctx,
+    );
+    expect(res.status).toBe(400);
+    expect(definirLigarGruposNovos).not.toHaveBeenCalled();
+    expect(alternarGrupo).not.toHaveBeenCalled();
+  });
+
+  it("#5365: canal sem confirmar o filtro → 502 (a chave não fica ligada)", async () => {
+    autorizado();
+    vi.mocked(definirLigarGruposNovos).mockRejectedValue(new GrupoError("filtro_nao_confirmado"));
+    const res = await PUT(
+      new NextRequest("http://x", { method: "PUT", body: JSON.stringify({ ligar_grupos_novos: true }) }),
+      ctx,
+    );
+    expect(res.status).toBe(502);
+  });
+
+  it("atendente não liga a chave (a rota exige gerente)", async () => {
+    vi.mocked(requireRole).mockResolvedValue({ ok: false, response: new Response(null, { status: 403 }) } as never);
+    const res = await PUT(
+      new NextRequest("http://x", { method: "PUT", body: JSON.stringify({ ligar_grupos_novos: true }) }),
+      ctx,
+    );
+    expect(res.status).toBe(403);
+    expect(definirLigarGruposNovos).not.toHaveBeenCalled();
   });
 });

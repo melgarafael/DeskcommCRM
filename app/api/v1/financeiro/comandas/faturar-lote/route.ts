@@ -28,6 +28,7 @@ import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { percentualDoItem } from "@/lib/financeiro/comissao-do-item";
+import { TETO_DO_LOTE } from "@/lib/financeiro/limite-do-lote";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { logger } from "@/lib/logger";
 import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
@@ -35,9 +36,6 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
-
-/** Teto do lote. Acima disso a requisição estoura antes de terminar. */
-const TETO_DO_LOTE = 50;
 
 const corpoSchema = z.object({
   appointment_ids: z.array(z.string().uuid()).min(1).max(TETO_DO_LOTE),
