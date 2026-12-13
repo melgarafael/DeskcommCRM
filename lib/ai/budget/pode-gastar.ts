@@ -36,7 +36,7 @@
  * errar duro calaria uma proteção (o clima é o que chama uma pessoa quando o
  * cliente se irrita) por um soluço de banco.
  */
-import { getBudgetStatus } from "@/lib/ai/budget/check";
+import { getBudgetStatus, type BudgetStatus } from "@/lib/ai/budget/check";
 import {
   decidirOrcamento,
   normalizarModoDeOrcamento,
@@ -101,12 +101,20 @@ export async function podeGastarComIa(
     // gravado às 21h do último dia do mês ficava invisível até a meia-noite e a
     // condição 6 voltava a valer na mesma noite.
     const agora = new Date();
+    // `periodo` é do contrato novo (#5021) e vem do banco. Snapshot montado à mão
+    // — dublê de teste, chamador antigo, clone com `update.sh` atrasado — pode não
+    // tê-lo: nesse caso a janela cai em `current_period_start`, que é o MESMO dia
+    // 1º do mês de custo e existe no contrato desde antes. Deixar o acesso estourar
+    // aqui resolvia para "não avisou" e o teto em "bloquear" media mesmo assim —
+    // fail-open no lado caro, que nenhuma régua de orçamento pode ter.
+    const periodoDoStatus = (status as Partial<BudgetStatus>).periodo;
+    const inicioDoMes = periodoDoStatus?.inicio ?? status.current_period_start;
     const { count, error: erroDoAviso } = await admin
       .from("agent_inbox_items")
       .select("id", { count: "exact", head: true })
       .eq("organization_id", organizationId)
       .eq("kind", "budget_warning")
-      .gte("created_at", status.periodo.inicio);
+      .gte("created_at", inicioDoMes);
     if (erroDoAviso) {
       // Sem saber se houve aviso, a condição 6 resolve para "não avisou" — o
       // lado que segue, nunca o que bloqueia sem aviso.

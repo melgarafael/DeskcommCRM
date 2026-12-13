@@ -96,6 +96,23 @@ describe("podeGastarComIa", () => {
     });
   });
 
+  it("snapshot sem `periodo` (dublê/chamador antigo): continua BLOCANDO pelo current_period_start", async () => {
+    admin({ modo: "bloquear", avisosNoMes: 1 });
+    const semPeriodo = status({});
+    delete (semPeriodo as { periodo?: unknown }).periodo;
+    vi.mocked(getBudgetStatus).mockResolvedValue(semPeriodo);
+
+    // Sem a janela do banco o acesso a `status.periodo.inicio` estourava, a
+    // contagem caía em "não avisou" e o teto em "bloquear" media mesmo assim —
+    // fail-open no lado caro. A janela cai em `current_period_start`.
+    expect(await podeGastarComIa(ORG, "sentiment_classify")).toEqual({
+      pode: false,
+      porque: "teto_atingido",
+      gastoCents: 1500,
+      tetoCents: 1000,
+    });
+  });
+
   it("organização sem linha em ai_budgets segue, sem ler o snapshot completo", async () => {
     admin({ modo: undefined });
     expect(await podeGastarComIa(ORG, "sentiment_classify")).toEqual({
