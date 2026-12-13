@@ -92558,6 +92558,27 @@ end;$$;
 revoke all on function public.fn_reply_begin(uuid,uuid,uuid,uuid,uuid) from public,anon,authenticated;
 grant execute on function public.fn_reply_begin(uuid,uuid,uuid,uuid,uuid) to service_role;
 
+-- ---- interruptor do fornecedor no rodízio (migration 9705) ----
+--
+-- ⚠️ ENTRA ANTES DO BLOCO DA VARREDURA anon (mesmo não criando função): a ordem
+-- do apêndice é a do histórico de migrations, e migrar este bloco para depois só
+-- embaralharia a leitura do arquivo.
+--
+-- O QUE NÃO TEM AQUI: DDL e backfill. A chave
+-- `organizations.settings.routing.distribuir_contato_fornecedor` (#3937, o
+-- resto da issue) mora no jsonb e o DEFAULT dela é a AUSÊNCIA — o worker lê com
+-- `routingConfigSchema`, cujo `.default(false)` faz chave ausente valer
+-- "desligado". Escrever `false` em toda organização seria backfill decorativo
+-- (o mesmo estado, com uma escrita em cada linha) e `true` mudaria o
+-- comportamento de quem nunca pediu.
+--
+-- O QUE FICA: o comentário de catálogo, que é o registro que sobrevive ao
+-- `update.sh` e o único caminho de quem administra o banco à mão num self-host.
+-- Autocurativo: `comment on` só sobrescreve o comentário desta coluna, sem
+-- tocar em dados nem em grant.
+comment on column public.organizations.settings is
+  'Configuração da organização em jsonb. Entre as chaves: routing.mode (manual | round_robin | load), routing.distribuir_contato_fornecedor (boolean, AUSENTE = false — ligado, o contato de contact_type fornecedor entra no rodízio como qualquer cliente; desligado, ele fica sem dono na fila da Central, #3937), visibility_mode e crm. Chave ausente é sempre o comportamento de fábrica: nenhuma delas precisa ser escrita para valer.';
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
