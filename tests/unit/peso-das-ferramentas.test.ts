@@ -88,14 +88,14 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_get_lead": { tokens: 202, motivo: BASE },
   "crm_count_leads": { tokens: 356, motivo: "#4996: ganhou por_etapa (+31 tokens) e a descrição passou a dizer que por_etapa traz só o stage_id, em vez de 'nunca ids' (+8, pedido do mantenedor no #5192): com ele o agente conta todas as etapas de um funil numa chamada, em vez de uma chamada por etapa (ou de paginar crm_list_leads). Base: 317 da ferramenta nova (3 filtros — funil, etapa, status —, sem responsável, de propósito, para pesar menos)" },
   "crm_list_lead_attachments": {
-    tokens: 259,
+    tokens: 265,
     motivo:
-      "#4544: a descrição diz que o id vem daqui e vai para a leitura do documento — sem isso o agente inventava um id ou desistia de olhar o anexo",
+      "#4544: a descrição diz que o id vem daqui e vai para a leitura do documento (#4544, +6 com contrato e foto de documento na lista do QUANDO usar)",
   },
   "crm_get_lead_attachment": {
-    tokens: 413,
+    tokens: 518,
     motivo:
-      "#4544: precisa dizer que imagem/binário NÃO é transcrito (senão o agente trata resposta vazia como documento sem dados) e que o teto é por chamada",
+      "#4544: a leitura devolve url_assinada de vida curta (+105) — a descrição precisa dizer QUANDO entregar o arquivo (voucher, contrato, foto de documento) e que o link EXPIRA, senão o agente promete um endereço que morre; e continua dizendo que imagem/binário NÃO é transcrito e que o teto é por chamada",
   },
   "crm_list_pipelines": { tokens: 118, motivo: "#4667: a descrição passou a dizer que a lista traz os CAMPOS do funil (key/label/type/escopo/options[].value) e que em `custom_fields` se usa a key daí; sem isso o agente inventava a chave" },
   "crm_get_pipeline_forecast": { tokens: 281, motivo: "#4322: a descrição passou a dizer que `truncado: true` marca valores parciais quando o funil passa do teto de leitura; sem isso o agente apresenta um recorte como o total" },
@@ -356,7 +356,12 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // árvore, não somado à mão: 50982 = 50474 + 508.
 // +311 de `crm_create_contact` (#5900). MEDIDO pelo próprio teste nesta
 // árvore, não somado à mão: 51293.
-const TETO_TOTAL = 51293;
+// +111 com a URL assinada de vida curta do anexo (#4544): +6 em
+// `crm_list_lead_attachments` (contrato e foto de documento no QUANDO usar) e
+// +105 em `crm_get_lead_attachment` (o link curto, quando entregar o arquivo e
+// o aviso de que ele expira). MEDIDO pelo próprio teste nesta árvore, não
+// somado à mão: 51404.
+const TETO_TOTAL = 51404;
 
 const VARIANTE = "schedule_followup (com negócio)";
 
