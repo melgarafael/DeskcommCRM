@@ -46,11 +46,16 @@ services:
     image: deskcomm-app:local
     pull_policy: never
     command: ["node", "renderer-service.mjs"]
+    # O Chromium deixa processos filhos; sem um PID 1 que os recolha, viram
+    # zumbis, esgotam o pids_limit e o serviço passa a devolver 500.
+    init: true
     restart: unless-stopped
     network_mode: none
     read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     mem_limit: 512m
     pids_limit: 128
     tmpfs: ["/tmp:rw,noexec,nosuid,size=128m"]

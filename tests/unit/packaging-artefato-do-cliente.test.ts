@@ -121,6 +121,13 @@ describe("packaging — o artefato que o cliente instala", () => {
     expect(renderizador).not.toMatch(/^\s{4}ports:/m);
   });
 
+  it("o renderizador tem init: o node como PID 1 não recolhe os processos do Chromium", () => {
+    // Medido em 12/12/2026 com a imagem do runner: sem init, cada PDF deixa 3
+    // zumbis, que contam no pids_limit, e o 4º PDF já devolve 500 para sempre
+    // (o processo segue vivo, então o restart não o recupera).
+    expect(servicos.get("proposta_pdf")!).toMatch(/^\s{4}init:\s*true/m);
+  });
+
   it.each(NOSSOS)("o serviço '%s' declara image: — nunca só build:", (nome) => {
     const bloco = servicos.get(nome);
     expect(bloco, `serviço '${nome}' sumiu do compose de produção`).toBeDefined();
