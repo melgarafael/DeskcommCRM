@@ -40,6 +40,11 @@ function mensagemDoErro(codigo: string, idioma: Idioma): string {
       return traduzir("A Loja Integrada está desligada nesta instalação.", idioma);
     case "cifra_indisponivel":
       return traduzir("Não foi possível cifrar o segredo; nada foi gravado.", idioma);
+    case "loja_ja_conectada":
+      return traduzir(
+        "Esta loja já está conectada a outra empresa desta instalação. Confira o número da loja.",
+        idioma,
+      );
     case "erro_ao_gravar":
       return traduzir("Não foi possível gravar a conexão. Tente de novo.", idioma);
     default:

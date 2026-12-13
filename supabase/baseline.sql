@@ -14864,10 +14864,10 @@ alter table public.webhook_events_log
     -- robô logava "não consegui abrir a linha" e o corpo cru não era guardado
     -- (medido na prova de tela). O corpo do update não carrega o token.
     'telegram',
-    -- (migration 5315, #5315) a Loja Integrada entra como provedor próprio. O
+    -- (migration 9714, #5315) a Loja Integrada entra como provedor próprio. O
     -- aviso recebido grava a trilha com provider = 'loja_integrada'; sem o valor
-    -- aqui o INSERT leva 23514 e o aviso entra sem registro. A fatia da 5315 no
-    -- fim do arquivo NÃO recria esta constraint: o vocabulário final mora neste
+    -- aqui o INSERT leva 23514 e o aviso entra sem registro. A fatia da 9714 no
+    -- apêndice NÃO recria esta constraint: o vocabulário final mora neste
     -- bloco único (regra da #159).
     'loja_integrada'
   ));
@@ -89949,6 +89949,62 @@ begin
 end;
 $atualizar$;
 
+-- ---- a Loja Integrada entra como provedor próprio (migration 9714) ----
+-- Espelho de supabase/migrations/20261213225413_9714_loja_integrada_como_provedor.sql
+-- (#5315, PR #5458 de @webtecnica). `orders` fica de fora de propósito (doutrina
+-- da #2442): o pedido grava como 'external', com `payload.platform` e
+-- `external_id` prefixado.
+--
+-- A troca da constraint vai num bloco `do`: o `update.sh` re-aplica este arquivo
+-- SEM ON_ERROR_STOP, e um drop solto seguido de um add que falhasse deixaria a
+-- tabela sem guarda. No bloco, os dois acontecem juntos ou nenhum acontece.
+--
+-- `webhook_events_log_provider_check` NÃO é recriada aqui: ela tem UM bloco só,
+-- o da 0151 ("o arquivo do webhook aceita os canais novos"), que já carrega
+-- 'loja_integrada' (regra da #159).
+do $baseline_9714$
+begin
+  alter table public.tenant_integrations
+    drop constraint if exists tenant_integrations_provider_check;
+  alter table public.tenant_integrations
+    add constraint tenant_integrations_provider_check check (provider in (
+      'nuvemshop', 'vtex', 'shopify', 'loja_integrada'
+    ));
+end
+$baseline_9714$;
+
+-- A chave da loja é única na instalação: o webhook acha a empresa pelo número da
+-- loja (`store_metadata->>'store_id'`), então um número aponta para uma
+-- integração só. As repetidas são desfeitas ANTES do índice (a mais antiga fica;
+-- as outras perdem a chave e ficam 'disconnected'), senão o `update.sh` de um
+-- clone com dados quebraria aqui.
+do $baseline_9714_loja$
+begin
+  with repetidas as (
+    select id,
+           row_number() over (
+             partition by store_metadata->>'store_id'
+             order by created_at, id
+           ) as ordem
+      from public.tenant_integrations
+     where provider = 'loja_integrada'
+       and store_metadata->>'store_id' is not null
+  )
+  update public.tenant_integrations t
+     set store_metadata = t.store_metadata - 'store_id',
+         status = 'disconnected',
+         status_reason = 'loja_ja_conectada_em_outra_empresa',
+         updated_at = now()
+    from repetidas r
+   where r.id = t.id
+     and r.ordem > 1;
+
+  create unique index if not exists tenant_integrations_loja_integrada_store_key
+    on public.tenant_integrations ((store_metadata->>'store_id'))
+    where provider = 'loja_integrada';
+end
+$baseline_9714_loja$;
+
 -- ---- anonimizar alcança as fichas fundidas: a cascata (migration 9243) ----
 -- Espelho de supabase/migrations/20261107120001_9243_anonimizar_alcanca_fichas_fundidas.sql.
 -- O bloco de dados está no fim do arquivo: precisa de todos os gatilhos de anonimização criados.
@@ -101221,24 +101277,6 @@ alter policy push_subscriptions_own on public.push_subscriptions
 
 alter policy user_orgs_select on public.user_organizations
   using (((user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text) OR (select public.fn_is_platform_admin())));
-
--- ---- a Loja Integrada entra como provedor próprio (migration 5315) ----
--- Duas listas fechadas: a integração do tenant e a trilha do webhook recebido.
--- `orders` fica de fora de propósito (doutrina da #2442): o pedido grava como
--- 'external', com `payload.platform` e `external_id` prefixado.
-alter table public.tenant_integrations
-  drop constraint if exists tenant_integrations_provider_check;
-alter table public.tenant_integrations
-  add constraint tenant_integrations_provider_check check (provider in (
-    'nuvemshop', 'vtex', 'shopify', 'loja_integrada'
-  ));
-
--- `webhook_events_log_provider_check` NÃO é recriada aqui: ela tem UM bloco só,
--- o da 0151 (procurado por "o arquivo do webhook aceita os canais novos"), que
--- já carrega 'loja_integrada'. Dois blocos com o mesmo `drop`+`add` fazem o
--- `update.sh` de um clone com dados falhar no primeiro e deixar a tabela sem
--- constraint entre o drop e o add que funciona (regra da #159). A fatia da 5315
--- só alarga o vocabulário lá, no bloco único.
 
 -- ---- a vez da varredura de saúde mora em coluna própria (migration 9666) ----
 -- Espelho de supabase/migrations/20261206160000_9666_fila_da_varredura_de_saude.sql.

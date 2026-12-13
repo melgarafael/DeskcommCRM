@@ -45,6 +45,7 @@ export type SaveLojaIntegradaConnectionResult =
         | "mfa_required"
         | "modulo_desligado"
         | "cifra_indisponivel"
+        | "loja_ja_conectada"
         | "erro_ao_gravar";
       details?: unknown;
     };
@@ -115,6 +116,10 @@ export async function saveLojaIntegradaConnection(
     .select("id")
     .maybeSingle();
 
+  // A chave da loja é única na instalação (índice
+  // `tenant_integrations_loja_integrada_store_key`, migration 9714): o webhook
+  // acha a empresa pelo número da loja, então um número aponta para uma só.
+  if (error?.code === "23505") return { ok: false, error: "loja_ja_conectada" };
   if (error) return { ok: false, error: "erro_ao_gravar", details: error.message };
 
   const hdrs = await headers();

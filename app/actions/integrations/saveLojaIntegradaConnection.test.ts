@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
   rpcs: [] as Array<{ nome: string; args: Record<string, unknown> }>,
   upserts: [] as Array<{ valores: Record<string, unknown>; opcoes: Record<string, unknown> }>,
   auditado: [] as Array<Record<string, unknown>>,
+  erroDoUpsert: null as { code: string; message: string } | null,
 }));
 
 vi.mock("@/lib/auth/server", () => ({
@@ -81,7 +82,10 @@ vi.mock("@/lib/supabase/admin", () => ({
           return consulta;
         },
         select: () => consulta,
-        maybeSingle: async () => ({ data: { id: "integracao-1" }, error: null }),
+        maybeSingle: async () =>
+          h.erroDoUpsert
+            ? { data: null, error: h.erroDoUpsert }
+            : { data: { id: "integracao-1" }, error: null },
       };
       return consulta;
     },
@@ -98,6 +102,7 @@ beforeEach(() => {
   h.rpcs = [];
   h.upserts = [];
   h.auditado = [];
+  h.erroDoUpsert = null;
 });
 
 describe("saveLojaIntegradaConnection", () => {
@@ -144,6 +149,19 @@ describe("saveLojaIntegradaConnection", () => {
     expect(r).toEqual({ ok: false, error: "modulo_desligado" });
     expect(h.rpcs).toHaveLength(0);
     expect(h.upserts).toHaveLength(0);
+  });
+
+  it("chave da loja já usada por outra empresa devolve erro próprio e não audita", async () => {
+    h.erroDoUpsert = {
+      code: "23505",
+      message:
+        'duplicate key value violates unique constraint "tenant_integrations_loja_integrada_store_key"',
+    };
+
+    const r = await saveLojaIntegradaConnection({ store_id: "12345", secret: SEGREDO });
+
+    expect(r).toEqual({ ok: false, error: "loja_ja_conectada" });
+    expect(h.auditado).toHaveLength(0);
   });
 
   it("chave da loja que não é número não passa da validação", async () => {
