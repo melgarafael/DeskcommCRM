@@ -37,6 +37,7 @@ import { Composer, type ComposerHandle, type RascunhoDoComposer } from "./Compos
 import { ConversationHeader } from "./ConversationHeader";
 import { BotaoIniciarConversa } from "./PainelIniciarConversa";
 import { RetentionNotice } from "./RetentionNotice";
+import { AvisoDeRitmo } from "./AvisoDeRitmo";
 import { CRMSidePanel } from "./CRMSidePanel";
 import { ColunaDaInbox } from "./ColunaDaInbox";
 import { gradeDoDesktop } from "@/lib/inbox/hierarquia-da-inbox";
@@ -1448,6 +1449,10 @@ function InboxNoEscopo({
               />
             </div>
             <RetentionNotice conversationId={selectedConversation.id} />
+            {/* #5893: o volume de conversas NOVAS da conexão. Fica colada no
+                composer de propósito — é ali que a próxima conversa nova vai
+                nascer, e é ali que a decisão de abrir mais uma acontece. */}
+            <AvisoDeRitmo conversationId={selectedConversation.id} />
             {selectedConversation.contacts?.id && (
               <NumeroForaDoAr
                 key={`numero:${selectedConversation.id}`}
