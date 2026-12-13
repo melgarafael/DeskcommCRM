@@ -20882,6 +20882,12 @@ export const DICIONARIO: Traducoes = {
   "O contato foi anonimizado depois que o comentário entrou na fila. Nada foi enviado.": {
     es: "El contacto se anonimizó después de que el comentario entró en la cola. No se envió nada.",
   },
+  "Não foi possível ler a ficha atual do contato. Nada foi enviado; esta execução não será repetida sozinha.": {
+    es: "No se pudo leer la ficha actual del contacto. No se envió nada; esta ejecución no se repetirá sola.",
+  },
+  "Não foi possível verificar se a organização ainda pode operar. Nada foi enviado; esta execução não será repetida sozinha.": {
+    es: "No se pudo verificar si la organización todavía puede operar. No se envió nada; esta ejecución no se repetirá sola.",
+  },
   "O canal está em modo de teste e este contato não está na lista de teste. Nada foi enviado.": {
     es: "El canal está en modo de prueba y este contacto no está en la lista de prueba. No se envió nada.",
   },

@@ -47,10 +47,11 @@
 import { decidirPreGoLiveDoCanalViaSupabase } from "@/lib/ai/elegibilidade/consulta-pre-go-live";
 import { registerAction } from "@/lib/automation/actions";
 import { GATILHO_COMENTARIO } from "@/lib/automation/gatilho-do-comentario";
-import { checarGuardasDeContatoSemTelefone } from "@/lib/automation/guarda-do-contato";
+import { checarGuardasDoContatoSemTelefone } from "@/lib/automation/guarda-do-contato";
 import { instanteDoEnvio } from "@/lib/automation/instante-do-envio";
 import { statusDoMotivoDaRespostaPrivada } from "@/lib/automation/reply-private-comment-motivos";
 import { renderTemplate } from "@/lib/automation/template";
+import { assertOrgOperante, OrgNaoOperanteError } from "@/lib/organizacao/operante";
 import type { ActionCtx, ActionResultDetail } from "@/lib/automation/types";
 import { SOCIAL_PROVIDER } from "@/lib/channels/social/catalog";
 import { enviarRespostaPrivadaComentario } from "@/lib/channels/social/resposta-privada";
@@ -170,11 +171,38 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
     return { type: tipo, status: "skipped", detail: { reason: "comentario_autor_removido" } };
   }
 
+  // ─── A FICHA ATUAL, não a do começo do evento ────────────────────────────
+  // O motor hidrata o contato uma vez, no início, e TODAS as ações do evento
+  // usam aquela cópia. Se uma ação anterior (ou outro atendente) bloquear,
+  // recusar, anonimizar ou marcar como pessoal enquanto a regra roda, a DM não
+  // pode sair com o retrato velho. A leitura é por id + organização (service
+  // role bypassa RLS) e falha fechada.
+  const { data: contatoAtual, error: erroContato } = await ctx.admin
+    .from("contacts")
+    .select("id, is_blocked, is_anonymized, is_personal, phone_number, social_identity, consent")
+    .eq("organization_id", ctx.organizationId)
+    .eq("id", linha.contact_id)
+    .maybeSingle();
+
+  if (erroContato) {
+    return {
+      type: tipo,
+      status: "failed",
+      error: "contato_indisponivel",
+      detail: { reason: "contato_indisponivel" },
+    };
+  }
+  if (!contatoAtual) {
+    return { type: tipo, status: "skipped", detail: { reason: "no_contact" } };
+  }
+
   // A guarda do contato SEM o telefone: um comentário no Instagram não traz
-  // número, e exigir telefone aqui faria a ação nunca disparar. Bloqueio e
-  // recusa registrada continuam valendo — são a mesma régua das ações que
-  // mandam mensagem.
-  const guarda = checarGuardasDeContatoSemTelefone(ctx);
+  // número, e exigir telefone aqui faria a ação nunca disparar. Bloqueio,
+  // recusa, anonimização e contato pessoal continuam valendo — são a mesma
+  // régua das ações que mandam mensagem, agora sobre a ficha ATUAL.
+  const guarda = checarGuardasDoContatoSemTelefone(
+    contatoAtual as Parameters<typeof checarGuardasDoContatoSemTelefone>[0],
+  );
   if (!guarda.ok) {
     return { type: tipo, status: "skipped", detail: { reason: guarda.reason } };
   }
@@ -225,6 +253,25 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
   const mensagem = renderTemplate(template, ctx.context, undefined, agora).trim();
   if (!mensagem) {
     return { type: tipo, status: "skipped", detail: { reason: "texto_da_resposta_vazio" } };
+  }
+
+  // ─── A ORGANIZAÇÃO PODE TER SIDO SUSPENSA NO MEIO DA FILA ───────────────
+  // O dreno lê o estado da organização quando pega o lote; a fila pode levar
+  // minutos e a suspensão pode acontecer entre o primeiro e o segundo evento.
+  // O envio de mensagem comum recheca no ponto de saída; a DM fala direto com
+  // o provedor, então precisa da MESMA pergunta aqui, por ação.
+  try {
+    await assertOrgOperante(ctx.admin, ctx.organizationId);
+  } catch (erro) {
+    if (erro instanceof OrgNaoOperanteError) {
+      return { type: tipo, status: "skipped", detail: { reason: "org_parada" } };
+    }
+    return {
+      type: tipo,
+      status: "failed",
+      error: "org_indisponivel",
+      detail: { reason: "org_indisponivel" },
+    };
   }
 
   let resultado: Awaited<ReturnType<typeof enviarRespostaPrivadaComentario>>;

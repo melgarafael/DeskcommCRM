@@ -38,10 +38,18 @@ export const MOTIVO_DA_RESPOSTA_PRIVADA = {
   conta_social_sem_chave: "conta_social_sem_chave",
   /** A leitura da sessão/credencial falhou (rede ou banco). */
   canal_indisponivel: "canal_indisponivel",
+  /** A releitura da ficha do contato falhou: falha fechada. */
+  contato_indisponivel: "contato_indisponivel",
+  /** A organização foi suspensa/arquivada antes deste envio. */
+  org_parada: "org_parada",
+  /** Não foi possível reler o estado da organização: falha fechada. */
+  org_indisponivel: "org_indisponivel",
   /** O canal está em modo de teste e este contato não está na lista. */
   fora_da_lista_de_teste: "fora_da_lista_de_teste",
   /** A ficha do contato foi anonimizada depois que o comentário entrou na fila. */
   contato_anonimizado: "contato_anonimizado",
+  /** A ficha virou contato pessoal: fora da operação da empresa. */
+  contato_pessoal: "contato_pessoal",
   /** O comentário tem mais de 7 dias: o Instagram não aceita mais a resposta. */
   janela_de_7_dias_expirada: "janela_de_7_dias_expirada",
   /** O subcódigo 2534023: este comentário já recebeu a resposta privada. */
@@ -103,6 +111,8 @@ const ESPERADOS: ReadonlySet<string> = new Set([
   MOTIVO_DA_RESPOSTA_PRIVADA.contato_anonimizado,
   MOTIVO_DA_RESPOSTA_PRIVADA.comentario_autor_removido,
   MOTIVO_DA_RESPOSTA_PRIVADA.fora_da_lista_de_teste,
+  MOTIVO_DA_RESPOSTA_PRIVADA.contato_pessoal,
+  MOTIVO_DA_RESPOSTA_PRIVADA.org_parada,
 ]);
 
 /** O motivo é um "não enviei de propósito" desta ação? */
@@ -118,13 +128,33 @@ const DE_FALHA: ReadonlySet<string> = new Set([
   MOTIVO_DA_RESPOSTA_PRIVADA.falha_do_provedor,
   MOTIVO_DA_RESPOSTA_PRIVADA.missing_config,
   MOTIVO_DA_RESPOSTA_PRIVADA.internal_error,
+  MOTIVO_DA_RESPOSTA_PRIVADA.contato_indisponivel,
+  MOTIVO_DA_RESPOSTA_PRIVADA.org_indisponivel,
 ]);
 
 export interface AcaoDeRunDaRespostaPrivada {
   type?: unknown;
   status?: unknown;
   error?: unknown;
-  detail?: { reason?: unknown } | null;
+  detail?: { reason?: unknown; acao_alvo?: unknown } | null;
+}
+
+/**
+ * A ação que de fato executou a resposta privada. `ai_decide` devolve o
+ * resultado da ação-alvo com `type: "ai_decide"` e o alvo em
+ * `detail.acao_alvo`; olhar só o `type` faria a decisão escapar das duas
+ * réguas (página e MCP) e aparecer como falha.
+ */
+function alvoDaRespostaPrivada(acao: AcaoDeRunDaRespostaPrivada): string | null {
+  if (acao.type === "reply_private_comment") return "reply_private_comment";
+  if (acao.type === "ai_decide" && typeof acao.detail?.acao_alvo === "string") {
+    return acao.detail.acao_alvo;
+  }
+  return null;
+}
+
+function motivoDaAcao(acao: AcaoDeRunDaRespostaPrivada): string {
+  return String(acao.detail?.reason ?? acao.error ?? "");
 }
 
 /**
@@ -139,9 +169,9 @@ export function runSoTemRespostaPrivadaIgnorada(
     acoes.length > 0 &&
     acoes.every(
       (acao) =>
-        acao.type === "reply_private_comment" &&
+        alvoDaRespostaPrivada(acao) === "reply_private_comment" &&
         acao.status === "skipped" &&
-        motivoEsperadoDaRespostaPrivada(String(acao.detail?.reason ?? acao.error ?? "")),
+        motivoEsperadoDaRespostaPrivada(motivoDaAcao(acao)),
     )
   );
 }
@@ -153,11 +183,29 @@ export function motivosEsperadosDaRespostaPrivada(
   return acoes
     .filter(
       (acao) =>
-        acao.type === "reply_private_comment" &&
+        alvoDaRespostaPrivada(acao) === "reply_private_comment" &&
         acao.status === "skipped" &&
-        motivoEsperadoDaRespostaPrivada(String(acao.detail?.reason ?? acao.error ?? "")),
+        motivoEsperadoDaRespostaPrivada(motivoDaAcao(acao)),
     )
-    .map((acao) => String(acao.detail?.reason ?? acao.error));
+    .map(motivoDaAcao);
+}
+
+/**
+ * A execução não tem NENHUM desfecho que precise de conserto: todas as ações
+ * são sucesso ou pulo esperado da resposta privada (direta ou escolhida por
+ * `ai_decide`). É a régua do `only_failures`; um run vazio não conta como limpo.
+ */
+export function runSemFalhaReal(acoes: readonly AcaoDeRunDaRespostaPrivada[]): boolean {
+  return (
+    acoes.length > 0 &&
+    acoes.every(
+      (acao) =>
+        acao.status === "success" ||
+        (alvoDaRespostaPrivada(acao) === "reply_private_comment" &&
+          acao.status === "skipped" &&
+          motivoEsperadoDaRespostaPrivada(motivoDaAcao(acao))),
+    )
+  );
 }
 
 /** O status do recibo para um motivo devolvido pelo executor/provedor. */

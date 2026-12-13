@@ -353,14 +353,14 @@ describe("a linha e o evento precisam contar a mesma história", () => {
 
 describe("quem não pode receber", () => {
   it("contato bloqueado: zero chamadas", async () => {
-    estado.contacts[0].is_blocked = true;
+    estado.contacts[0]!.is_blocked = true;
     const resultado = await executar();
     expect(resultado).toMatchObject({ status: "skipped", detail: { reason: "contact_blocked" } });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("contato que recusou mensagens: zero chamadas", async () => {
-    estado.contacts[0].consent = { marketing: { declined_at: agora() } };
+    estado.contacts[0]!.consent = { marketing: { declined_at: agora() } };
     const resultado = await executar();
     expect(resultado).toMatchObject({ status: "skipped", detail: { reason: "consent_declined" } });
     expect(fetchMock).not.toHaveBeenCalled();
@@ -537,7 +537,7 @@ describe("modo de teste do canal antes de falar com o cliente", () => {
     estado.sessions = [
       sessao({ metadata: { ...emTeste(), ai_test_social_identities: [identidade] } }),
     ];
-    estado.contacts[0].social_identity = identidade;
+    estado.contacts[0]!.social_identity = identidade;
     const resultado = await executar();
     expect(resultado.status).toBe("success");
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -566,7 +566,7 @@ describe("modo de teste do canal antes de falar com o cliente", () => {
 
 describe("anonimização depois de o comentário entrar na fila", () => {
   it("contato anonimizado antes do envio: zero chamadas", async () => {
-    estado.contacts[0].is_anonymized = true;
+    estado.contacts[0]!.is_anonymized = true;
     const resultado = await executar();
     expect(resultado).toMatchObject({
       status: "skipped",
@@ -622,7 +622,7 @@ describe("o recibo e o agregador leem o mesmo desfecho", () => {
 });
 describe("estado ATUAL do contato e da organização antes de cada envio", () => {
   it("contato virou pessoal durante a regra: zero chamadas", async () => {
-    estado.contacts[0].is_personal = true;
+    estado.contacts[0]!.is_personal = true;
     const resultado = await executar();
     expect(resultado).toMatchObject({
       status: "skipped",
@@ -643,7 +643,7 @@ describe("estado ATUAL do contato e da organização antes de cada envio", () =>
   });
 
   it("organização suspensa antes do envio: zero chamadas", async () => {
-    estado.organizations[0].status = "suspended";
+    estado.organizations[0]!.status = "suspended";
     const resultado = await executar();
     expect(resultado).toMatchObject({
       status: "skipped",
@@ -657,7 +657,7 @@ describe("estado ATUAL do contato e da organização antes de cada envio", () =>
     expect(primeira.status).toBe("success");
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    estado.organizations[0].status = "suspended";
+    estado.organizations[0]!.status = "suspended";
     const segunda = await executar();
     expect(segunda).toMatchObject({
       status: "skipped",

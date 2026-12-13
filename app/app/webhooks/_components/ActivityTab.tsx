@@ -407,6 +407,10 @@ const MOTIVO_DA_PARADA: Record<string, string> = {
     "O autor do comentário foi apagado pela anonimização depois que o comentário entrou na fila. Nada foi enviado.",
   contato_anonimizado:
     "O contato foi anonimizado depois que o comentário entrou na fila. Nada foi enviado.",
+  contato_indisponivel:
+    "Não foi possível ler a ficha atual do contato. Nada foi enviado; esta execução não será repetida sozinha.",
+  org_indisponivel:
+    "Não foi possível verificar se a organização ainda pode operar. Nada foi enviado; esta execução não será repetida sozinha.",
   canal_nao_encontrado:
     "A conta do Instagram que recebeu o comentário não está mais conectada nesta empresa. Nada foi enviado.",
   conta_arquivada:

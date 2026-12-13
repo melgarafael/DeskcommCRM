@@ -1996,8 +1996,50 @@ export async function sendMessageHandler(
         if (ctx.serviceBoundary) await assertServiceBoundarySupabase(supabase, ctx.serviceBoundary);
       }
       if (ctx.approvedReply) {
-        message=await recordApprovedReplyReceiptSupabase(supabase,ctx.approvedReply,message.id,externalId,
-          externalId?(adapter.echoExternalIds?.({externalId,recipient:chatId})??[externalId]):[]) as unknown as Message;
+        const candidatosDoEco = externalId
+          ? (adapter.echoExternalIds?.({ externalId, recipient: chatId }) ?? [externalId])
+          : [];
+        const limparEco = () =>
+          removerEcoDoProprioEnvio(
+            supabase,
+            ctx.organization_id,
+            c.id,
+            message.id,
+            externalId,
+            candidatosDoEco,
+          );
+        // O RPC `fn_reply_record_receipt` do baseline só apaga o eco
+        // `external_device`; o callback da API é `automation` (mudança da
+        // #5932) e pode chegar antes. Limpar pelo id exato ANTES do RPC evita
+        // a colisão; se o callback entrar na fresta entre a limpeza e o RPC, a
+        // persistência devolve incerteza e limpamos/retentamos UMA vez. O
+        // provedor já aceitou: reconhecer não é outro envio. Sem migration.
+        await limparEco();
+        try {
+          message = (await recordApprovedReplyReceiptSupabase(
+            supabase,
+            ctx.approvedReply,
+            message.id,
+            externalId,
+            candidatosDoEco,
+          )) as unknown as Message;
+        } catch (erro) {
+          if (
+            erro instanceof ApprovedReplyReceiptPersistenceError &&
+            externalId !== null
+          ) {
+            await limparEco();
+            message = (await recordApprovedReplyReceiptSupabase(
+              supabase,
+              ctx.approvedReply,
+              message.id,
+              externalId,
+              candidatosDoEco,
+            )) as unknown as Message;
+          } else {
+            throw erro;
+          }
+        }
       } else {
       const candidatosDoEco = externalId
         ? (adapter.echoExternalIds?.({ externalId, recipient: chatId }) ?? [externalId])

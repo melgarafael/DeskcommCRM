@@ -24,7 +24,9 @@ import { ApiError } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
 import {
   motivosEsperadosDaRespostaPrivada,
+  runSemFalhaReal,
   runSoTemRespostaPrivadaIgnorada,
+  type AcaoDeRunDaRespostaPrivada,
 } from "@/lib/automation/reply-private-comment-motivos";
 import { contarCondicoes, type Conditions } from "@/lib/automation/conditions";
 import {
@@ -262,24 +264,45 @@ export async function execucoesDasRegras(
   // estável, até juntar `limite` falhas reais ou acabar os registros.
   const PAGINA = 100;
   const encontradas: ExecucaoVisivel[] = [];
-  let deslocamento = 0;
+  // Cursor de CHAVES, não deslocamento: uma execução nova entrando no topo
+  // entre uma página e a seguinte empurraria a última linha da página anterior
+  // para a página 2, repetindo-a e escondendo a próxima. `created_at` + `id`
+  // (ordem desc) é a posição estável da última linha lida; a próxima página só
+  // traz o que vem DEPOIS dela, independentemente de inserções novas.
+  let cursor: { criado: string; id: string } | null = null;
   while (encontradas.length < input.limite) {
-    const { data, error } = await base()
-      .in("status", ["failed", "partial"])
-      .range(deslocamento, deslocamento + PAGINA - 1);
+    let q = base().in("status", ["failed", "partial"]);
+    if (cursor) {
+      q = q.or(
+        `created_at.lt."${cursor.criado}",and(created_at.eq."${cursor.criado}",id.lt.${cursor.id})`,
+      );
+    }
+    const { data, error } = await q.range(0, PAGINA - 1);
     if (error) throw new ApiError(500, "internal_error", undefined, deps.requestId, error.message);
     const linhas = (data ?? []) as unknown as Array<Record<string, unknown>>;
     for (const linha of linhas) {
       const execucao = mapear(linha);
       // O run misto (com uma falha real) permanece; só o "todos os pulos são
       // esperados" some desta lista.
-      if (execucao.status !== "skipped" || execucao.falhas.length > 0) {
+      // A régua é a AUSÊNCIA DE FALHA REAL, não o selo do run: `add_tag`
+      // sucesso + DM que pulou de propósito vira `partial` no agregador, mas
+      // não tem nada para consertar. `ai_decide` que escolheu a DM entra pela
+      // ação-alvo.
+      const acoes = Array.isArray(linha.actions_result)
+        ? (linha.actions_result as AcaoDeRunDaRespostaPrivada[])
+        : [];
+      if (!runSemFalhaReal(acoes)) {
         encontradas.push(execucao);
         if (encontradas.length >= input.limite) break;
       }
     }
     if (linhas.length < PAGINA) break;
-    deslocamento += PAGINA;
+    const ultima = linhas[linhas.length - 1];
+    if (!ultima) break;
+    cursor = {
+      criado: String(ultima.created_at ?? ""),
+      id: String(ultima.id ?? ""),
+    };
   }
   return encontradas;
 }
