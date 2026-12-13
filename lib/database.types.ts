@@ -4384,17 +4384,20 @@ export type Database = {
         Row: {
           event_type_id: string;
           organization_id: string;
+          position: number;
           user_id: string;
         };
         ComputedFields: never;
         Insert: {
           event_type_id: string;
           organization_id: string;
+          position?: number;
           user_id: string;
         };
         Update: {
           event_type_id?: string;
           organization_id?: string;
+          position?: number;
           user_id?: string;
         };
         Relationships: [

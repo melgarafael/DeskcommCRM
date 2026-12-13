@@ -1437,7 +1437,7 @@ export async function listaTiposDeAtendimento(
    */
   const { data: habilitados, error: erroDosHabilitados } = await supabase
     .from("calendar_service_professionals")
-    .select("event_type_id, user_id")
+    .select("event_type_id, user_id, position")
     .eq("organization_id", organizationId);
   if (erroDosHabilitados) {
     return {
@@ -1447,16 +1447,27 @@ export async function listaTiposDeAtendimento(
       motivoParaCliente: `Não consegui ver o que a agenda oferece agora. ${NAO_OFERECA}`,
     };
   }
-  const profissionaisPorTipo = new Map<string, string[]>();
+  const habilitadosPorTipo = new Map<string, { id: string; posicao: number }[]>();
   for (const linha of habilitados ?? []) {
     const tipoId = String(linha.event_type_id);
-    const lista = profissionaisPorTipo.get(tipoId);
-    if (lista) lista.push(String(linha.user_id));
-    else profissionaisPorTipo.set(tipoId, [String(linha.user_id)]);
+    const entrada = { id: String(linha.user_id), posicao: Number(linha.position) };
+    const lista = habilitadosPorTipo.get(tipoId);
+    if (lista) lista.push(entrada);
+    else habilitadosPorTipo.set(tipoId, [entrada]);
   }
-  // Ordem estável (a mesma do RPC `fn_calendar_service_read`): sem o sort, o
-  // conteúdo seria igual e a string do wire mudaria a cada leitura.
-  for (const lista of profissionaisPorTipo.values()) lista.sort();
+  // A ordem que o dono salvou (`position`) vence o id (#5889); o id fecha o
+  // empate para a string do wire não mudar a cada leitura — e, com todas as
+  // posições em 0 (banco de antes da coluna), o resultado é o do `sort()` de
+  // antes. A mesma régua do RPC `fn_calendar_service_read`.
+  const profissionaisPorTipo = new Map<string, string[]>();
+  for (const [tipoId, lista] of habilitadosPorTipo) {
+    profissionaisPorTipo.set(
+      tipoId,
+      lista
+        .sort((a, b) => a.posicao - b.posicao || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+        .map((p) => p.id),
+    );
+  }
 
   return {
     ok: true,
