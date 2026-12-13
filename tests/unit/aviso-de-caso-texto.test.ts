@@ -113,7 +113,7 @@ describe("montarAvisoDeCaso", () => {
     );
     expect(texto).toContain("Caso: #0B1F");
     expect(texto).toContain(
-      "Sem citação, envie RESPONDER e a orientação, ou PERGUNTAR e a pergunta ao cliente.",
+      "Sem citação, envie RESPONDER #0B1F e a orientação, ou PERGUNTAR #0B1F e a pergunta ao cliente.",
     );
     expect(texto).toContain("A IA usa sua orientação e o histórico para continuar o atendimento.");
   });

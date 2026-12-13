@@ -19,8 +19,8 @@
  *     Responder aqui não chega ao cliente — abra o link para responder.
  *
  * Com a opção «Responder casos por este WhatsApp» ligada, a última linha dá
- * lugar às instruções de resposta — CITAR a mensagem, ou `RESPONDER` e
- * `PERGUNTAR` sem id (ver `montarAvisoDeCaso`).
+ * lugar às instruções de resposta — CITAR a mensagem, ou `RESPONDER #0B1F` e
+ * `PERGUNTAR #0B1F` com o código do caso (ver `montarAvisoDeCaso`).
  *
  * ## As decisões, cada uma com o motivo
  *
@@ -56,9 +56,10 @@
  * **O corpo não leva UUID (#5377).** Ninguém digita 36 caracteres à mão no
  * celular sem errar — era essa a origem do comando errado. O texto identifica o
  * caso pelo CÓDIGO CURTO (`codigoCurtoDoCaso`) e a resposta se resolve pela
- * entrega do aviso que chegou naquele número (`comandoPeloUltimoAviso`): quem
- * responde é o destinatário do aviso, e o caso é o do último aviso entregue a
- * ele. O comando escrito à mão perde o id e ganha o atalho da citação.
+ * entrega do aviso que chegou naquele número (`comandoPeloCodigoDoAviso`): o
+ * comando escrito à mão leva o MESMO código que o texto mostra (`RESPONDER
+ * #0B1F …`), e é ele que diz de qual caso é a orientação. Sem o código, dois
+ * avisos abertos no mesmo número faziam a orientação de um encerrar o outro.
  */
 import { tipoDeCasoLabel } from "@/lib/ai/case-copy";
 import { codigoCurtoDoCaso } from "./codigo-curto-do-caso";
@@ -158,12 +159,20 @@ export function montarAvisoDeCaso(aviso: AvisoDeCaso): string {
   if (aviso.respostaWhatsappHabilitada) {
     // Citar é o gesto que NÃO tem como errar: o caso vem da mensagem citada.
     // O comando escrito à mão continua existindo para quem não consegue citar,
-    // e também sem id — a resolução é pela entrega do aviso neste número.
+    // e leva o CÓDIGO da linha `Caso:` — é ele que diz de qual caso é a
+    // orientação quando o número tem dois avisos abertos (#5377).
     if (aviso.citacaoHabilitada) {
       linhas.push(t("Responda citando esta mensagem, só com a orientação."));
       linhas.push(t("Para perguntar ao cliente, comece a resposta com ?."));
     }
-    linhas.push(t("Sem citação, envie RESPONDER e a orientação, ou PERGUNTAR e a pergunta ao cliente."));
+    const instrucao = t(
+      "Sem citação, envie RESPONDER {codigo} e a orientação, ou PERGUNTAR {codigo} e a pergunta ao cliente.",
+    );
+    linhas.push(
+      codigo
+        ? instrucao.split("{codigo}").join(codigo)
+        : t("Sem citação, envie RESPONDER e a orientação, ou PERGUNTAR e a pergunta ao cliente."),
+    );
     linhas.push(t("A IA usa sua orientação e o histórico para continuar o atendimento."));
   } else {
     linhas.push(t("Responder aqui não chega ao cliente — abra o link para responder."));
@@ -212,7 +221,7 @@ export function montarAvisoDeTeste(entrada: {
     "",
     entrada.respostaWhatsappHabilitada
       ? t(
-          "Para orientar a IA, responda ao aviso de um caso com RESPONDER ou PERGUNTAR, o ID do caso e a sua mensagem. Responder a esta mensagem de teste não chega a ninguém.",
+          "Para orientar a IA, responda ao aviso de um caso com RESPONDER ou PERGUNTAR, o código do caso e a sua mensagem. Responder a esta mensagem de teste não chega a ninguém.",
         )
       : t("Responder aqui não chega ao cliente — abra o link para responder."),
   ].join("\n");

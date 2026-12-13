@@ -70,10 +70,13 @@ describe("montarAvisoDeCaso sem UUID", () => {
     expect(texto).toContain("Para perguntar ao cliente, comece a resposta com ?.");
   });
 
-  it("sem citação, ensina o comando sem id — a resolução é pela entrega do aviso", () => {
+  it("sem citação, ensina o comando com o código que o aviso mostra", () => {
+    // O comando escrito à mão leva o código do aviso (`RESPONDER #0B1F …`):
+    // é ele que diz DE QUAL caso é a orientação quando o mesmo número tem dois
+    // casos abertos, e é o que separa comando de conversa de cliente.
     const texto = montarAvisoDeCaso({ ...BASE, citacaoHabilitada: false });
     expect(texto).toContain(
-      "Sem citação, envie RESPONDER e a orientação, ou PERGUNTAR e a pergunta ao cliente.",
+      "Sem citação, envie RESPONDER #0B1F e a orientação, ou PERGUNTAR #0B1F e a pergunta ao cliente.",
     );
     expect(corpoSemLink(texto)).not.toMatch(UUID);
   });
@@ -91,22 +94,38 @@ describe("montarAvisoDeCaso sem UUID", () => {
 });
 
 describe("parseComandoSemId", () => {
-  it("lê os dois comandos sem id e mapeia para as ações da RPC", () => {
-    expect(parseComandoSemId("RESPONDER A escola confirmou o tamanho G.")).toEqual({
+  it("lê os dois comandos com o CÓDIGO do aviso e mapeia para as ações da RPC", () => {
+    expect(parseComandoSemId("RESPONDER #0B1F A escola confirmou o tamanho G.")).toEqual({
       action: "resolved",
+      codigo: "#0B1F",
       body: "A escola confirmou o tamanho G.",
     });
-    expect(parseComandoSemId("PERGUNTAR Qual tamanho você quer?")).toEqual({
+    // O `#` é o que o aviso mostra; quem digita sem ele continua sendo lido, e
+    // o código sai normalizado em caixa alta.
+    expect(parseComandoSemId("perguntar 0b1f Qual tamanho você quer?")).toEqual({
       action: "need_lead_info",
+      codigo: "#0B1F",
       body: "Qual tamanho você quer?",
     });
   });
 
-  it("recusa comando vazio, ATUALIZACAO solta e texto comum", () => {
+  it("recusa comando sem código, ATUALIZACAO solta, corpo vazio e texto comum", () => {
+    expect(parseComandoSemId("RESPONDER A escola confirmou o tamanho G.")).toBeNull();
     expect(parseComandoSemId("RESPONDER")).toBeNull();
     expect(parseComandoSemId("RESPONDER   ")).toBeNull();
-    expect(parseComandoSemId("RESPONDER ATUALIZACAO Autorizado")).toBeNull();
+    expect(parseComandoSemId("RESPONDER #0B1F")).toBeNull();
+    expect(parseComandoSemId("RESPONDER #0B1F   ")).toBeNull();
+    expect(parseComandoSemId("RESPONDER #0B1F ATUALIZACAO Autorizado")).toBeNull();
     expect(parseComandoSemId("bom dia, tudo certo?")).toBeNull();
     expect(parseComandoSemId(null)).toBeNull();
+  });
+
+  it("conversa que COMEÇA com o verbo não é comando (#5377)", () => {
+    // Os dois defeitos medidos no PR: a resposta humana "responder depois,
+    // estou no trânsito" e a pergunta de cliente "Perguntar uma coisa: …"
+    // eram lidas como comando e a orientação ia para o caso errado.
+    expect(parseComandoSemId("responder depois, estou no trânsito")).toBeNull();
+    expect(parseComandoSemId("Responder com calma, por favor.")).toBeNull();
+    expect(parseComandoSemId("Perguntar uma coisa: dá para remarcar a volta?")).toBeNull();
   });
 });

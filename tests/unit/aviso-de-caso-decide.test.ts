@@ -656,7 +656,7 @@ describe("aviso ao suporte — RESPONDER/PERGUNTAR só para o número da empresa
     expect(r.status).toBe("ok");
     expect(estado.enviados[0]?.to).toBe("5531998966398@c.us");
     expect(estado.enviados[0]?.body).toContain(
-      "Sem citação, envie RESPONDER e a orientação, ou PERGUNTAR e a pergunta ao cliente.",
+      "Sem citação, envie RESPONDER #2222 e a orientação, ou PERGUNTAR #2222 e a pergunta ao cliente.",
     );
     // O caso é nomeado pelo código curto; o UUID fica fora do corpo porque o
     // comando digitado não o carrega mais — a resolução é pela entrega do aviso.
@@ -738,7 +738,7 @@ describe("aviso ao suporte — RESPONDER/PERGUNTAR só para o número da empresa
       // quem responde é o destinatário e o caso é o do último aviso entregue a
       // ele, então a IDENTIFICAÇÃO mudou de lugar: está na entrega, não no texto.
       expect(estado.enviados[0]?.body).toContain(
-        "Sem citação, envie RESPONDER e a orientação, ou PERGUNTAR e a pergunta ao cliente.",
+        "Sem citação, envie RESPONDER #2222 e a orientação, ou PERGUNTAR #2222 e a pergunta ao cliente.",
       );
       expect(estado.enviados[0]?.body).toContain("Caso: #2222");
       // A LINHA DO COMANDO é a que importa: o UUID ainda vive no link
@@ -747,7 +747,7 @@ describe("aviso ao suporte — RESPONDER/PERGUNTAR só para o número da empresa
       expect(instrucao.length).toBeGreaterThan(0);
       expect(instrucao).not.toContain(CASO);
       // A entrega nasce com o id do evento do ciclo: é dela que
-      // `comandoPeloUltimoAviso` lê o `update_event_id` que a RPC exige.
+      // `comandoPeloCodigoDoAviso` lê o `update_event_id` que a RPC exige.
       expect(reivindicadas).toMatchObject([{ caseEventId: RESPOSTA }]);
     });
 
@@ -756,7 +756,7 @@ describe("aviso ao suporte — RESPONDER/PERGUNTAR só para o número da empresa
       expect((await aplicaAvisoDeCaso(deps, retorno())).status).toBe("ok");
       expect(estado.enviados[0]?.to).toBe("5531998966398@c.us");
       expect(estado.enviados[0]?.body).toContain(
-        "Sem citação, envie RESPONDER e a orientação, ou PERGUNTAR e a pergunta ao cliente.",
+        "Sem citação, envie RESPONDER #2222 e a orientação, ou PERGUNTAR #2222 e a pergunta ao cliente.",
       );
       expect(estado.enviados[0]?.body).toContain("Caso: #2222");
       // A LINHA DO COMANDO é a que importa: o UUID ainda vive no link
