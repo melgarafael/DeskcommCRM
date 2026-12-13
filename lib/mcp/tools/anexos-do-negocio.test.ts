@@ -34,19 +34,22 @@ vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 
 /** O Storage é a única borda de rede: `download` devolve os bytes da fixture. */
 const baixar = vi.fn();
+/** ...e `createSignedUrl` é o link curto — o que o teste confere é o TTL, não a string. */
+const assinarUrl = vi.fn();
 const bucketPedido: string[] = [];
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     storage: {
       from: (bucket: string) => {
         bucketPedido.push(bucket);
-        return { download: baixar };
+        return { download: baixar, createSignedUrl: assinarUrl };
       },
     },
   }),
 }));
 
 import type { McpContext } from "@/lib/mcp/types";
+import { VALIDADE_DA_URL_ASSINADA_DO_ANEXO_S } from "@/lib/leads/anexos-do-negocio";
 
 import {
   crmGetLeadAttachment,
@@ -142,6 +145,13 @@ function ctxCom(db: ReturnType<typeof bancoFalso>, extra: Partial<McpContext> = 
 
 beforeEach(() => {
   baixar.mockReset();
+  assinarUrl.mockReset();
+  // O padrão é a assinatura das URLs curtas funcionando; cada teste que precisa
+  // de recusa do Storage sobrescreve com `mockResolvedValueOnce`.
+  assinarUrl.mockImplementation(async (caminho: string) => ({
+    data: { signedUrl: `https://storage.exemplo/${caminho}?token=curto` },
+    error: null,
+  }));
   bucketPedido.length = 0;
   proporCampos.mockReset();
 });
@@ -166,6 +176,7 @@ describe("crm_list_lead_attachments — o documento do card", () => {
     });
     // A listagem não toca no Storage: listar é metadado.
     expect(baixar).not.toHaveBeenCalled();
+    expect(assinarUrl).not.toHaveBeenCalled();
   });
 
   it("lê o conteúdo do documento anexado pelo MESMO caminho de extração do acervo", async () => {
@@ -260,5 +271,143 @@ describe("crm_list_lead_attachments — o documento do card", () => {
       expect.objectContaining({ attachmentId, leadId: LEAD, organizationId: ORG }),
     );
     expect(r.propostas_criadas).toHaveLength(1);
+  });
+});
+
+/**
+ * O LINK CURTO DO ANEXO — a metade que faltava depois que listar/ler entraram.
+ *
+ * O caso real: o cliente pede o voucher, e o agente não tem o arquivo — tem o
+ * `caminho_da_midia`, que só abre com sessão no produto. A leitura passa a
+ * devolver `url_assinada` de vida curta. O que estes testes cobram:
+ *
+ *   (a) o card com DOIS anexos lista dois, e o card sem anexo lista ZERO (não
+ *       é erro) — o formato que o agente consome;
+ *   (b) a URL assinada sai com o TTL da constante (afirmado pelo valor, nunca
+ *       pela string), e `url_expira_em` diz QUANDO ela morre;
+ *   (c) quem não vê o card não vê o anexo: recusa clara e NADA assinado;
+ *   (d) Storage que não assina não derruba a leitura — o texto continua vindo,
+ *       com `url_assinada: null` (o link é conveniência, não condição).
+ */
+describe("o link curto do anexo — a URL que o agente consegue entregar", () => {
+  it("lista os DOIS anexos do card, cada um com o seu id", async () => {
+    const outroAnexo = {
+      ...anexoDaFixture(),
+      id: "66666666-6666-4666-8666-666666666666",
+      file_name: "voucher.jpg",
+      mime_type: "image/jpeg",
+      field_key: "voucher",
+    };
+
+    const r = (await crmListLeadAttachments.handler(
+      { lead_id: LEAD },
+      ctxCom(bancoPadrao({ anexos: [anexoDaFixture(), outroAnexo] })),
+    )) as { anexos: Array<{ id: string; nome: string }>; total: number };
+
+    expect(r.total).toBe(2);
+    expect(r.anexos.map((a) => a.id)).toEqual([ANEXO, outroAnexo.id]);
+    expect(r.anexos.map((a) => a.nome)).toEqual(["apolice.pdf", "voucher.jpg"]);
+  });
+
+  it("card SEM anexo devolve lista vazia — vazio é informação, não erro", async () => {
+    const r = (await crmListLeadAttachments.handler(
+      { lead_id: LEAD },
+      ctxCom(bancoPadrao({ anexos: [] })),
+    )) as { anexos: unknown[]; total: number; erro?: unknown };
+
+    expect(r.erro).toBeUndefined();
+    expect(r.anexos).toEqual([]);
+    expect(r.total).toBe(0);
+  });
+
+  it("a leitura assina o arquivo com TTL curto e diz quando a URL expira", async () => {
+    const pdf = readFileSync(join(process.cwd(), "tests/fixtures/sample-text.pdf"));
+    baixar.mockResolvedValue({ data: new Blob([pdf], { type: "application/pdf" }), error: null });
+
+    const antes = Date.now();
+    const r = (await crmGetLeadAttachment.handler(
+      { lead_id: LEAD, attachment_id: ANEXO },
+      ctxCom(bancoPadrao()),
+    )) as { anexo: { url_assinada: string | null; url_expira_em: string | null } };
+
+    // O TTL é o da constante — afirmado pelo VALOR, nunca pela string da URL.
+    expect(assinarUrl).toHaveBeenCalledWith(
+      caminhoDoAnexo(ORG, LEAD, ANEXO),
+      VALIDADE_DA_URL_ASSINADA_DO_ANEXO_S,
+    );
+    // "Curta" é requisito: nada acima de dez minutos passa por link de turno.
+    expect(VALIDADE_DA_URL_ASSINADA_DO_ANEXO_S).toBeLessThanOrEqual(600);
+
+    expect(r.anexo.url_assinada).toContain(caminhoDoAnexo(ORG, LEAD, ANEXO));
+    expect(r.anexo.url_expira_em).not.toBeNull();
+    // `url_expira_em` é o TTL da constante contado do instante da assinatura —
+    // a tolerância é do relógio do teste, não do contrato.
+    const validade = new Date(r.anexo.url_expira_em as string).getTime() - antes;
+    expect(Math.abs(validade - VALIDADE_DA_URL_ASSINADA_DO_ANEXO_S * 1000)).toBeLessThanOrEqual(5_000);
+  });
+
+  it("imagem (voucher, foto de documento): o link é o caminho, e o motivo avisa que expira", async () => {
+    const r = (await crmGetLeadAttachment.handler(
+      { lead_id: LEAD, attachment_id: ANEXO },
+      ctxCom(
+        bancoPadrao({
+          anexos: [anexoDaFixture({ file_name: "voucher.jpg", mime_type: "image/jpeg" })],
+        }),
+      ),
+    )) as {
+      anexo: { conteudo: string | null; url_assinada: string | null; motivo: string };
+    };
+
+    // Imagem não é transcrita (a régua de antes continua valendo)...
+    expect(r.anexo.conteudo).toBeNull();
+    // ...mas agora há o que entregar, e o motivo diz que o link morre.
+    expect(r.anexo.url_assinada).toContain(caminhoDoAnexo(ORG, LEAD, ANEXO));
+    expect(r.anexo.motivo).toMatch(/expira em 5 minutos/);
+    expect(r.anexo.motivo).toMatch(/não invente/);
+    // Nada foi baixado para extrair texto de imagem.
+    expect(baixar).not.toHaveBeenCalled();
+  });
+
+  it("quem não vê o card não vê o anexo — recusa clara e NADA assinado", async () => {
+    // Negócio de OUTRA organização: a listagem recusa pelo mesmo portão.
+    const daOutraOrg = bancoPadrao({
+      leads: [{ id: LEAD, organization_id: OUTRA_ORG, contact_id: CONTATO }],
+      anexos: [anexoDaFixture({ organization_id: OUTRA_ORG })],
+    });
+    const lista = (await crmListLeadAttachments.handler(
+      { lead_id: LEAD },
+      ctxCom(daOutraOrg),
+    )) as { erro: { codigo: string; mensagem: string } };
+
+    expect(lista.erro.codigo).toBe("negocio_nao_encontrado");
+    expect(lista.erro.mensagem).toMatch(/não encontrei esse negócio nesta conta/);
+
+    // Mesma organização, contato DIFERENTE do turno.
+    const foraDoTurno = (await crmListLeadAttachments.handler(
+      { lead_id: LEAD },
+      ctxCom(bancoPadrao(), { contatoDoTurno: OUTRO_CONTATO }),
+    )) as { permitido: false; motivo: string };
+
+    expect(foraDoTurno).toMatchObject({ permitido: false, motivo: "fora_da_conversa" });
+
+    // O anexo NUNCA foi assinado — nem para quem vê o negócio de outra conta.
+    expect(assinarUrl).not.toHaveBeenCalled();
+  });
+
+  it("Storage que não assina não derruba a leitura: texto vem, url_assinada fica nula", async () => {
+    const pdf = readFileSync(join(process.cwd(), "tests/fixtures/sample-text.pdf"));
+    baixar.mockResolvedValue({ data: new Blob([pdf], { type: "application/pdf" }), error: null });
+    assinarUrl.mockResolvedValueOnce({ data: null, error: { message: "storage fora" } });
+
+    const r = (await crmGetLeadAttachment.handler(
+      { lead_id: LEAD, attachment_id: ANEXO },
+      ctxCom(bancoPadrao()),
+    )) as {
+      anexo: { conteudo: string | null; url_assinada: string | null; url_expira_em: string | null };
+    };
+
+    expect(r.anexo.conteudo).toMatch(/RAG fixture/);
+    expect(r.anexo.url_assinada).toBeNull();
+    expect(r.anexo.url_expira_em).toBeNull();
   });
 });
