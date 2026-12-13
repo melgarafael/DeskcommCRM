@@ -251,12 +251,18 @@ describe("MCP only_failures com paginação real", () => {
    * trunca por limit/range e só então devolve. Em especial ele NÃO devolve
    * tudo e deixa o teste "achar" que a paginação funcionou.
    */
-  function banco(linhas: Execucao[], regra = "regra-1") {
+  function banco(
+    linhas: Execucao[],
+    regra = "regra-1",
+    aoLer?: (leitura: number) => void,
+  ) {
     const iguais: Array<[string, unknown]> = [];
     const listas: Array<[string, unknown[]]> = [];
     const ordens: Array<{ coluna: string; ascending: boolean }> = [];
     let limite: number | null = null;
     let faixa: [number, number] | null = null;
+    let cursor: { criado: string; id: string } | null = null;
+    let leituras = 0;
 
     const consulta: Record<string, unknown> = {
       select: () => consulta,
@@ -280,13 +286,26 @@ describe("MCP only_failures com paginação real", () => {
         faixa = [de, ate];
         return consulta;
       },
+      or: (filtro: string) => {
+        const m = /^created_at\.lt\.\"([^\"]+)\",and\(created_at\.eq\.\"([^\"]+)\",id\.lt\.([^)]+)\)$/.exec(
+          filtro,
+        );
+        if (m) cursor = { criado: m[1]!, id: m[3]! };
+        return consulta;
+      },
       then: (ok: (v: unknown) => unknown) => {
+        leituras += 1;
+        aoLer?.(leituras);
         let dados = linhas.filter(
           (l) =>
             iguais.every(([c, v]) => (l as unknown as Record<string, unknown>)[c] === v) &&
             listas.every(([c, vs]) =>
               vs.includes((l as unknown as Record<string, unknown>)[c]),
-            ),
+            ) &&
+            (cursor === null ||
+              String((l as unknown as Record<string, unknown>).created_at) < cursor.criado ||
+              (String((l as unknown as Record<string, unknown>).created_at) === cursor.criado &&
+                String((l as unknown as Record<string, unknown>).id) < cursor.id)),
         );
         const criterios =
           ordens.length > 0 ? ordens : [{ coluna: "created_at", ascending: false }];
@@ -405,5 +424,182 @@ describe("MCP only_failures com paginação real", () => {
       apenasFalhas: true,
     });
     expect(r.map((e) => e.id)).toEqual(["minha-regra"]);
+  });
+
+  it("sucesso + pulo esperado da resposta privada não ocupa only_failures", async () => {
+    const combinada: Execucao = {
+      ...pulou("tag-e-pulo", "2026-12-13T10:00:00Z"),
+      status: "partial",
+      actions_result: [
+        { type: "add_tag", status: "success" },
+        {
+          type: "reply_private_comment",
+          status: "skipped",
+          detail: { reason: "comentario_ja_respondido" },
+        },
+      ],
+    };
+    const supabase = banco([combinada]);
+    const soFalhas = await execucoesDasRegras(deps(supabase), { limite: 20, apenasFalhas: true });
+    expect(soFalhas).toEqual([]);
+    const normal = await execucoesDasRegras(deps(supabase), { limite: 20 });
+    expect(normal[0]).toMatchObject({ status: "partial", motivos: ["comentario_ja_respondido"] });
+  });
+
+  it("ai_decide que escolheu a resposta privada e pulou é ignorado, não falha", async () => {
+    const decisao: Execucao = {
+      ...pulou("decisao", "2026-12-13T10:00:00Z"),
+      actions_result: [
+        {
+          type: "ai_decide",
+          status: "skipped",
+          detail: { reason: "comentario_ja_respondido", acao_alvo: "reply_private_comment" },
+        },
+      ],
+    };
+    const supabase = banco([decisao]);
+    const soFalhas = await execucoesDasRegras(deps(supabase), { limite: 20, apenasFalhas: true });
+    expect(soFalhas).toEqual([]);
+    const normal = await execucoesDasRegras(deps(supabase), { limite: 20 });
+    expect(normal[0]).toMatchObject({
+      status: "skipped",
+      falhas: [],
+      motivos: ["comentario_ja_respondido"],
+    });
+  });
+
+  it("20 decisões ignoradas não escondem uma falha real anterior", async () => {
+    const linhas = [
+      ...Array.from({ length: 20 }, (_, i) => ({
+        ...pulou(`decisao-${String(i).padStart(2, "0")}`, `2026-12-13T11:00:${String(59 - i).padStart(2, "0")}Z`),
+        actions_result: [
+          {
+            type: "ai_decide",
+            status: "skipped",
+            detail: { reason: "janela_de_7_dias_expirada", acao_alvo: "reply_private_comment" },
+          },
+        ],
+      })),
+      falhou("falha-real", "2026-12-13T10:00:00Z"),
+    ];
+    const r = await execucoesDasRegras(deps(banco(linhas)), { limite: 20, apenasFalhas: true });
+    expect(r.map((e) => e.id)).toEqual(["falha-real"]);
+  });
+});
+
+
+describe("MCP only_failures com cursor estável e inserção entre páginas", () => {
+  type Execucao = {
+    id: string;
+    status: string;
+    created_at: string;
+    rule_id: string;
+    actions_result: Array<Record<string, unknown>>;
+    error: string | null;
+    automation_rules: { name: string };
+    organization_id: string;
+  };
+  const quando = (i: number) => new Date(1797160000000 - i * 1000).toISOString();
+  const pulo = (id: string, i: number): Execucao => ({
+    id,
+    status: "failed",
+    created_at: quando(i),
+    rule_id: "regra-1",
+    actions_result: [
+      { type: "reply_private_comment", status: "skipped", detail: { reason: "janela_de_7_dias_expirada" } },
+    ],
+    error: null,
+    automation_rules: { name: "Regra" },
+    organization_id: "empresa-sintetica",
+  });
+  const falha = (id: string, i: number): Execucao => ({
+    id,
+    status: "failed",
+    created_at: quando(i),
+    rule_id: "regra-1",
+    actions_result: [
+      { type: "reply_private_comment", status: "failed", error: "canal_indisponivel" },
+    ],
+    error: null,
+    automation_rules: { name: "Regra" },
+    organization_id: "empresa-sintetica",
+  });
+
+  it("inserção entre páginas não repete a falha nem esconde a seguinte", async () => {
+    const linhas: Execucao[] = [
+      ...Array.from({ length: 99 }, (_, i) => pulo(`skip-${i}`, i)),
+      falha("falha-a", 99),
+      falha("falha-b", 100),
+    ];
+    // A segunda leitura acontece depois que uma execução nova entrou no topo.
+    const supabase = (() => {
+      const iguais: Array<[string, unknown]> = [];
+      const listas: Array<[string, unknown[]]> = [];
+      let cursor: { criado: string; id: string } | null = null;
+      let leituras = 0;
+      let faixa: [number, number] | null = null;
+      const consulta: Record<string, unknown> = {
+        select: () => consulta,
+        eq: (c: string, v: unknown) => {
+          iguais.push([c, v]);
+          return consulta;
+        },
+        in: (c: string, vs: unknown[]) => {
+          listas.push([c, vs]);
+          return consulta;
+        },
+        order: () => consulta,
+        limit: () => consulta,
+        range: (a: number, b: number) => {
+          faixa = [a, b];
+          return consulta;
+        },
+        or: (filtro: string) => {
+          const m = /^created_at\.lt\.\"([^\"]+)\",and\(created_at\.eq\.\"([^\"]+)\",id\.lt\.([^)]+)\)$/.exec(
+            filtro,
+          );
+          if (m) cursor = { criado: m[1]!, id: m[3]! };
+          return consulta;
+        },
+        then: (ok: (v: unknown) => unknown) => {
+          leituras += 1;
+          if (leituras === 2) linhas.unshift(pulo("novo-no-topo", -1));
+          let dados = linhas.filter(
+            (l) =>
+              iguais.every(([c, v]) => (l as unknown as Record<string, unknown>)[c] === v) &&
+              listas.every(([c, vs]) => vs.includes((l as unknown as Record<string, unknown>)[c])) &&
+              (cursor === null ||
+                l.created_at < cursor.criado ||
+                (l.created_at === cursor.criado && l.id < cursor.id)),
+          );
+          dados = [...dados].sort((a, b) =>
+            a.created_at === b.created_at ? b.id.localeCompare(a.id) : b.created_at.localeCompare(a.created_at),
+          );
+          if (faixa) dados = dados.slice(faixa[0], faixa[1] + 1);
+          return Promise.resolve({ data: dados, error: null }).then(ok);
+        },
+      };
+      return {
+        from: (tabela: string) => {
+          if (tabela !== "automation_rules") return consulta;
+          const q = {
+            select: () => q,
+            eq: () => q,
+            maybeSingle: async () => ({ data: { id: "regra-1", organization_id: "empresa-sintetica", name: "Regra" }, error: null }),
+          };
+          return q;
+        },
+      } as unknown as SupabaseClient;
+    })();
+    const out = await execucoesDasRegras(
+      {
+        supabase,
+        organizationId: "empresa-sintetica",
+        actor: { type: "user", id: "operador-sintetico" },
+        requestId: "pedido-sintetico",
+      },
+      { limite: 2, apenasFalhas: true },
+    );
+    expect(out.map((e) => e.id)).toEqual(["falha-a", "falha-b"]);
   });
 });

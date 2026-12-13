@@ -45,15 +45,23 @@ type Erro = { message: string } | null;
 const estado: {
   comments: Linha[];
   sessions: Linha[];
+  contacts: Linha[];
+  organizations: Linha[];
   erroComments: Erro;
   erroSessions: Erro;
+  erroContacts: Erro;
+  erroOrgs: Erro;
   erroSessaoNaSegunda: boolean;
   leiturasSessao: number;
 } = {
   comments: [],
   sessions: [],
+  contacts: [],
+  organizations: [],
   erroComments: null,
   erroSessions: null,
+  erroContacts: null,
+  erroOrgs: null,
   erroSessaoNaSegunda: false,
   leiturasSessao: 0,
 };
@@ -96,7 +104,11 @@ const admin = {
               estado.leiturasSessao += 1;
               return estado.leiturasSessao >= 2 ? { message: "db down na releitura" } : null;
             })
-          : consulta([], null),
+          : nome === "contacts"
+            ? consulta(estado.contacts, estado.erroContacts)
+            : nome === "organizations"
+              ? consulta(estado.organizations, estado.erroOrgs)
+              : consulta([], null),
   }),
 } as unknown as ActionCtx["admin"];
 
@@ -189,6 +201,21 @@ beforeEach(() => {
   estado.sessions = [sessao()];
   estado.erroComments = null;
   estado.erroSessions = null;
+  estado.erroContacts = null;
+  estado.erroOrgs = null;
+  estado.contacts = [
+    {
+      id: CONTACT,
+      organization_id: ORG,
+      is_blocked: false,
+      is_anonymized: false,
+      is_personal: false,
+      phone_number: null,
+      social_identity: null,
+      consent: {},
+    },
+  ];
+  estado.organizations = [{ id: ORG, status: "active" }];
   estado.erroSessaoNaSegunda = false;
   estado.leiturasSessao = 0;
   process.env.ZERNIO_API_BASE_URL = "https://zernio.test/api";
@@ -326,29 +353,22 @@ describe("a linha e o evento precisam contar a mesma história", () => {
 
 describe("quem não pode receber", () => {
   it("contato bloqueado: zero chamadas", async () => {
-    const resultado = await executar(
-      CONFIG,
-      ctx({ context: { contact: { id: CONTACT, is_blocked: true, consent: {} } } }),
-    );
+    estado.contacts[0].is_blocked = true;
+    const resultado = await executar();
     expect(resultado).toMatchObject({ status: "skipped", detail: { reason: "contact_blocked" } });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("contato que recusou mensagens: zero chamadas", async () => {
-    const resultado = await executar(
-      CONFIG,
-      ctx({
-        context: {
-          contact: { id: CONTACT, is_blocked: false, consent: { marketing: { declined_at: agora() } } },
-        },
-      }),
-    );
+    estado.contacts[0].consent = { marketing: { declined_at: agora() } };
+    const resultado = await executar();
     expect(resultado).toMatchObject({ status: "skipped", detail: { reason: "consent_declined" } });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("contato ausente do contexto: zero chamadas", async () => {
-    const resultado = await executar(CONFIG, ctx({ context: {} }));
+  it("contato ausente da organização: zero chamadas", async () => {
+    estado.contacts = [];
+    const resultado = await executar();
     expect(resultado).toMatchObject({ status: "skipped", detail: { reason: "no_contact" } });
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -517,20 +537,8 @@ describe("modo de teste do canal antes de falar com o cliente", () => {
     estado.sessions = [
       sessao({ metadata: { ...emTeste(), ai_test_social_identities: [identidade] } }),
     ];
-    const resultado = await executar(
-      CONFIG,
-      ctx({
-        context: {
-          contact: {
-            id: CONTACT,
-            phone_number: null,
-            social_identity: identidade,
-            is_blocked: false,
-            consent: {},
-          },
-        },
-      }),
-    );
+    estado.contacts[0].social_identity = identidade;
+    const resultado = await executar();
     expect(resultado.status).toBe("success");
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -558,19 +566,8 @@ describe("modo de teste do canal antes de falar com o cliente", () => {
 
 describe("anonimização depois de o comentário entrar na fila", () => {
   it("contato anonimizado antes do envio: zero chamadas", async () => {
-    const resultado = await executar(
-      CONFIG,
-      ctx({
-        context: {
-          contact: {
-            id: CONTACT,
-            is_anonymized: true,
-            is_blocked: false,
-            consent: {},
-          },
-        },
-      }),
-    );
+    estado.contacts[0].is_anonymized = true;
+    const resultado = await executar();
     expect(resultado).toMatchObject({
       status: "skipped",
       detail: { reason: "contato_anonimizado" },
@@ -621,5 +618,62 @@ describe("o recibo e o agregador leem o mesmo desfecho", () => {
     const recibo = resultadoParaRecibo(resultado);
     expect(recibo.detail?.reason).toBe("comentario_ja_respondido");
     expect(statusDoRun([resultado])).toBe("failed");
+  });
+});
+describe("estado ATUAL do contato e da organização antes de cada envio", () => {
+  it("contato virou pessoal durante a regra: zero chamadas", async () => {
+    estado.contacts[0].is_personal = true;
+    const resultado = await executar();
+    expect(resultado).toMatchObject({
+      status: "skipped",
+      detail: { reason: "contato_pessoal" },
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("leitura da ficha do contato falha: falha fechada, zero chamadas", async () => {
+    estado.erroContacts = { message: "db down" };
+    const resultado = await executar();
+    expect(resultado).toMatchObject({
+      status: "failed",
+      error: "contato_indisponivel",
+      detail: { reason: "contato_indisponivel" },
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("organização suspensa antes do envio: zero chamadas", async () => {
+    estado.organizations[0].status = "suspended";
+    const resultado = await executar();
+    expect(resultado).toMatchObject({
+      status: "skipped",
+      detail: { reason: "org_parada" },
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("organização suspensa ENTRE duas execuções: a segunda não chama o provedor", async () => {
+    const primeira = await executar();
+    expect(primeira.status).toBe("success");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    estado.organizations[0].status = "suspended";
+    const segunda = await executar();
+    expect(segunda).toMatchObject({
+      status: "skipped",
+      detail: { reason: "org_parada" },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("leitura da organização falha: falha fechada, zero chamadas", async () => {
+    estado.erroOrgs = { message: "db down" };
+    const resultado = await executar();
+    expect(resultado).toMatchObject({
+      status: "failed",
+      error: "org_indisponivel",
+      detail: { reason: "org_indisponivel" },
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

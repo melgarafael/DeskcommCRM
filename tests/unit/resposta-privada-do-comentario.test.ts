@@ -257,6 +257,50 @@ const admin = {
       }
       return { data: id, error: null };
     }
+    if (nome === "fn_reply_delivery_policy" || nome === "fn_reply_receipt_policy") {
+      return {
+        data: {
+          current: true,
+          context_current: true,
+          contact_id: "55555555-5555-4555-8555-555555555555",
+          conversation_id: "22222222-2222-4222-8222-222222222222",
+          channel_session_id: "44444444-4444-4444-8444-444444444444",
+          draft_id: "66666666-6666-4666-8666-666666666666",
+          body: "oi",
+          agent_id: "77777777-7777-4777-8777-777777777777",
+        },
+        error: null,
+      };
+    }
+    if (nome === "fn_reply_prepare") return { data: true, error: null };
+    if (nome === "fn_reply_record_receipt") {
+      const mensagem = String(args.p_message);
+      const externo = String(args.p_external ?? "");
+      const mensagens = (estado.messages ??= []);
+      // Fiel à função do baseline: só apaga a linha de eco de DISPOSITIVO.
+      estado.messages = mensagens.filter(
+        (m) =>
+          !(
+            m.organization_id === args.p_org &&
+            m.sent_via === "external_device" &&
+            m.external_id === externo &&
+            m.id !== mensagem
+          ),
+      );
+      // A automação (callback `sentVia=api`) NÃO é apagada pela função; se ela
+      // ocupa o id, o UPDATE colide no unique — é o defeito da opinião 17.
+      if (
+        (estado.messages ?? []).some(
+          (m) => m.id !== mensagem && m.organization_id === args.p_org && m.external_id === externo,
+        )
+      ) {
+        return { data: null, error: { code: "23505", message: "duplicate key" } };
+      }
+      const linha = (estado.messages ?? []).find((m) => m.id === mensagem);
+      if (!linha) return { data: null, error: null };
+      Object.assign(linha, { status: "sent", external_id: externo, ack: 0 });
+      return { data: linha, error: null };
+    }
     if (nome !== "emit_event") return { data: null, error: null };
     const linha = {
       id: `evento-${eventos.length + 1}`,
@@ -787,5 +831,54 @@ describe("callback API do envio normal do atendente", () => {
     await sendMessageHandler(admin, ctxDoHandler, inputDoHandler);
 
     expect((estado.messages ?? []).some((m) => m.id === "automacao-legitima")).toBe(true);
+  });
+
+  function ctxDaRespostaAprovada(): HandlerCtx {
+    return {
+      ...ctxDoHandler,
+      actor: { type: "ai_agent", id: "77777777-7777-4777-8777-777777777777" },
+      approvedReply: {
+        organizationId: ORG_A,
+        jobId: "job-1",
+        jobClaim: { worker_id: "worker-1", acquired_at: new Date().toISOString() },
+      },
+    } as HandlerCtx;
+  }
+
+  it("resposta aprovada pela IA: callback ANTES também deixa uma linha ai/sent", async () => {
+    socialRequestMock.mockImplementationOnce(async () => {
+      const r = await entregar(callbackDoEnvio());
+      expect(r).toMatchObject({ ok: true });
+      return { data: { messageId: "msg-api-1" } };
+    });
+
+    await sendMessageHandler(admin, ctxDaRespostaAprovada(), inputDoHandler);
+
+    expect(enviados()).toHaveLength(1);
+    expect(enviados()[0]).toMatchObject({
+      sent_via: "ai",
+      external_id: EXTERNO,
+      status: "sent",
+    });
+  });
+
+  it("resposta aprovada pela IA: callback DEPOIS deixa uma linha ai/sent", async () => {
+    await sendMessageHandler(admin, ctxDaRespostaAprovada(), inputDoHandler);
+    await entregar(callbackDoEnvio());
+
+    expect(enviados()).toHaveLength(1);
+    expect(enviados()[0]).toMatchObject({ sent_via: "ai", external_id: EXTERNO, status: "sent" });
+  });
+
+  it("resposta aprovada pela IA: callback repetido não cria automação", async () => {
+    socialRequestMock.mockImplementationOnce(async () => {
+      await entregar(callbackDoEnvio());
+      return { data: { messageId: "msg-api-1" } };
+    });
+    await sendMessageHandler(admin, ctxDaRespostaAprovada(), inputDoHandler);
+    await entregar(callbackDoEnvio());
+
+    expect(enviados()).toHaveLength(1);
+    expect(enviados()[0]).toMatchObject({ sent_via: "ai", external_id: EXTERNO });
   });
 });

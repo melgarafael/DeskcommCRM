@@ -140,6 +140,43 @@ describe("resposta privada na atividade", () => {
     expect(removido).toContain("autor do comentário");
   });
 
+  it("ai_decide que escolheu a resposta privada e pulou: Ignorado, com o motivo", () => {
+    const texto = textoDe(
+      run(
+        [
+          {
+            type: "ai_decide",
+            status: "skipped",
+            detail: { reason: "comentario_ja_respondido", acao_alvo: "reply_private_comment" },
+          },
+        ],
+        "failed",
+      ),
+    );
+    expect(texto).toContain("Ignorado");
+    expect(texto).toContain("já recebeu a resposta privada");
+    expect(texto).not.toContain("Falhou");
+  });
+
+  it("tag com sucesso + pulo esperado: Parcial, sem inventar falha", () => {
+    const texto = textoDe(
+      run(
+        [
+          { type: "add_tag", status: "success" },
+          {
+            type: "reply_private_comment",
+            status: "skipped",
+            detail: { reason: "comentario_ja_respondido" },
+          },
+        ],
+        "partial",
+      ),
+    );
+    expect(texto).toContain("Parcial");
+    expect(texto).toContain("já recebeu a resposta privada");
+    expect(texto).not.toContain("Falhou");
+  });
+
   it("a função pura concorda com a tela", () => {
     expect(runFoiIgnorado(run([pulou("oportunidade_de_resposta_esgotada")], "failed"))).toBe(true);
     expect(runFoiIgnorado(run([pulou("comentario_nao_encontrado")], "failed"))).toBe(false);
