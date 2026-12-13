@@ -88,15 +88,15 @@ beforeEach(() => {
   h.marcaDaSaida.mockResolvedValue({ nome: "AcmeCRM" });
   h.signUp.mockResolvedValue({ data: { user: { id: USER_ID }, session: null }, error: null });
   h.getUser.mockResolvedValue({
-    data: { user: { id: USER_ID, email: "carlos.mendes@empresa.test" } },
+    data: { user: { id: USER_ID, email: "teodoro.vasquez@empresa.test" } },
     error: null,
   });
   h.getAal.mockResolvedValue({ data: { currentLevel: "aal1", nextLevel: "aal1" } });
   h.updateUser.mockResolvedValue({ data: { user: { id: USER_ID } }, error: null });
   h.loadAuthUser.mockResolvedValue({
     id: USER_ID,
-    email: "carlos.mendes@empresa.test",
-    full_name: "Carlos Mendes",
+    email: "teodoro.vasquez@empresa.test",
+    full_name: "Teodoro Vasquez",
     avatar_url: null,
     is_platform_admin: false,
     idioma: "pt-BR",
@@ -156,11 +156,11 @@ describe("signUp — recusa senha com marca ou parte local do e-mail (#6142)", (
   });
 
   it("recusa senha contendo a parte local do e-mail (>= 4 chars) e traduz a mensagem para es", async () => {
-    const senha = "Carlos.Mendes#2026";
+    const senha = "Teodoro.Vasquez#2026";
     const res = await signUp(
       {
         org_name: "Empresa Nova",
-        email: "carlos.mendes@empresa.test",
+        email: "teodoro.vasquez@empresa.test",
         password: senha,
         password_confirm: senha,
       },
@@ -207,11 +207,11 @@ describe("updatePassword — recusa senha com marca ou parte local do e-mail (#6
   it("recusa senha contendo a parte local do e-mail e traduz conforme o idioma da pessoa", async () => {
     h.loadAuthUser.mockResolvedValue({
       id: USER_ID,
-      email: "carlos.mendes@empresa.test",
+      email: "teodoro.vasquez@empresa.test",
       idioma: "es",
       organizations: [{ organization_id: ORG_ID }],
     });
-    const senha = "X9!carlos.mendes#1";
+    const senha = "X9!teodoro.vasquez#1";
     const res = await updatePassword({ password: senha, password_confirm: senha });
 
     expect(res).toEqual({
@@ -248,11 +248,11 @@ describe("trocarSenhaProvisoria — recusa senha com marca ou parte local do e-m
   it("recusa senha contendo a parte local do e-mail e traduz para o idioma da sessão", async () => {
     h.loadAuthUser.mockResolvedValue({
       id: USER_ID,
-      email: "carlos.mendes@empresa.test",
+      email: "teodoro.vasquez@empresa.test",
       idioma: "es",
       organizations: [{ organization_id: ORG_ID, senha_provisoria: true }],
     });
-    const senha = "Carlos.Mendes#2026";
+    const senha = "Teodoro.Vasquez#2026";
     const res = await trocarSenhaProvisoria({ password: senha, password_confirm: senha });
 
     expect(res).toEqual({
