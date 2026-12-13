@@ -416,9 +416,9 @@ export async function processLojaIntegradaOrderCreated(row: EventRow): Promise<H
     updated_at: new Date().toISOString(),
   };
   if (!linhaJaAnonimizada) {
-    linha.payload = semDadosPessoaisDoTitular
-      ? semDadosPessoais(pedido.payload)
-      : pedido.payload;
+    // `orders.payload` é NOT NULL; corpo nulo vira objeto vazio.
+    linha.payload =
+      (semDadosPessoaisDoTitular ? semDadosPessoais(pedido.payload) : pedido.payload) ?? {};
   }
 
   const { error } = await admin.from("orders").upsert(linha, {

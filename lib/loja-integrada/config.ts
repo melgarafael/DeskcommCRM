@@ -30,10 +30,11 @@ export const CABECALHO_DO_SEGREDO = "x-loja-integrada-token";
 export const CABECALHO_DA_LOJA = "x-loja-integrada-loja";
 
 /** Slug da URL → tipo de evento do `event_log` (exigência do CHECK do barramento). */
-const EVENTOS: Record<string, string> = {
+const EVENTOS = {
   "pedido-criado": "loja_integrada.order_created",
   "pedido-atualizado": "loja_integrada.order_updated",
-};
+} as const;
+const EVENTOS_POR_SLUG: Readonly<Record<string, string>> = EVENTOS;
 
 export const EVENTO_DO_PEDIDO = EVENTOS["pedido-criado"];
 
@@ -45,7 +46,7 @@ export const EVENTO_DO_PEDIDO = EVENTOS["pedido-criado"];
 export const EVENTO_DO_PEDIDO_ATUALIZADO = EVENTOS["pedido-atualizado"];
 
 export function eventoDoSlug(slug: string): string | null {
-  return EVENTOS[slug] ?? null;
+  return EVENTOS_POR_SLUG[slug] ?? null;
 }
 
 /**
