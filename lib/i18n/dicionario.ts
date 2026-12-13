@@ -75,7 +75,7 @@ export const DICIONARIO: Traducoes = {
   "O assistente está desligado nesta empresa.": { es: "El asistente está desactivado en esta empresa.", en: "The assistant is disabled for this company." },
   "Assistente do CRM": { es: "Asistente del CRM", en: "CRM assistant" },
   "Assistente do CRM nesta empresa": { es: "Asistente del CRM en esta empresa", en: "CRM assistant for this company" },
-  "Oferece a IA nos editores de follow-up e automação.": { es: "Ofrece IA en los editores de seguimiento y automatización.", en: "Makes AI available in the follow-up and automation editors." },
+  "Oferece a conversa flutuante e a IA nos editores de follow-up e automação.": { es: "Ofrece el chat flotante e IA en los editores de seguimiento y automatización.", en: "Provides floating chat and AI in the follow-up and automation editors." },
   "Permite que cada empresa habilite a IA nos editores de follow-up e automação.": { es: "Permite que cada empresa habilite la IA en los editores de seguimiento y automatización.", en: "Lets each company enable AI in the follow-up and automation editors." },
   "Usar o assistente do CRM nesta empresa": { es: "Usar el asistente del CRM en esta empresa", en: "Use the CRM assistant in this company" },
   "Habilita a IA nos editores de follow-up e automação.": { es: "Habilita la IA en los editores de seguimiento y automatización.", en: "Enable AI in the follow-up and automation editors." },
