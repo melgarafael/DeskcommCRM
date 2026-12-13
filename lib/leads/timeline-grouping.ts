@@ -44,6 +44,10 @@ const NUNCA_COLAPSA = new Set([
   "followup_resumed",
   "followup_snoozed",
   "followup_step_skipped",
+  // A roleta de corretores (fork, painel comercial): alguém DECIDIU quem é o
+  // corretor — confirmou o próximo, pulou alguém ou atribuiu fora da roleta. Num
+  // bloco, a troca de corretor apareceria sem quem a decidiu nem o porquê.
+  "commercial_roulette",
 ]);
 
 /**

@@ -33,6 +33,12 @@ import { telefoniaEmUso } from "@/lib/telefonia/em-uso";
  * tela, a API, a planilha e a busca do agente perguntam aqui antes de mostrá-lo.
  * Desligar não apaga o que foi guardado. A chave mora em
  * `settings.catalogo.capacidade`.
+ *
+ * `painel_comercial` (fork, Projeto Manhattan): o painel comercial de uma
+ * organização (ligações do discador e roleta de corretores), em
+ * `/app/analise/comercial`. Nasce desligado para todas; a chave mora em
+ * `settings.painel_comercial.enabled`, ao lado da configuração do próprio
+ * painel (`lib/painel-comercial/config.ts`).
  */
 export const CAPACIDADES_DA_ORGANIZACAO = [
   "propostas",
@@ -40,6 +46,7 @@ export const CAPACIDADES_DA_ORGANIZACAO = [
   "cadencias",
   "apresentacao_do_catalogo",
   "capacidade_do_produto",
+  "painel_comercial",
 ] as const;
 export type CapacidadeDaOrganizacao = (typeof CAPACIDADES_DA_ORGANIZACAO)[number];
 
@@ -60,6 +67,7 @@ const MODULO_DA_CAPACIDADE: Record<CapacidadeDaOrganizacao, ModuloOpcional | nul
   cadencias: "cadencias",
   apresentacao_do_catalogo: null,
   capacidade_do_produto: null,
+  painel_comercial: null,
 };
 
 function objeto(v: unknown): Record<string, unknown> | null {
@@ -100,6 +108,7 @@ export function capacidadesLigadas(
   }
   if (objeto(objeto(settings)?.catalogo)?.apresentacao === true) daEmpresa.push("apresentacao_do_catalogo");
   if (objeto(objeto(settings)?.catalogo)?.capacidade === true) daEmpresa.push("capacidade_do_produto");
+  if (objeto(objeto(settings)?.painel_comercial)?.enabled === true) daEmpresa.push("painel_comercial");
   return daEmpresa;
 }
 

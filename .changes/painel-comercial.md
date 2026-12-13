@@ -1,0 +1,7 @@
+---
+impacto: capacidade_nova
+secao: adicionado
+titulo: Painel comercial com funil, origem, ligações, disparos, roleta de corretores e ranking
+---
+
+Em **Análise › Painel comercial**, uma tela só reúne os números do comercial, com filtros de período, empreendimento e fonte: **Visão geral**, **Funil** (leads por etapa agora, entradas no período, conversão entre etapas, tempo parado e perdidos por motivo), **Origem** (tráfego × repescagem, cluster e interesse; campanha, conjunto, criativo, público e UTM aparecem como "aguardando dado" até os campos chegarem), **Ligações** (tentativas, conversas, minutos e conexões do discador), **Disparos** (enviados, entregues, lidos e respostas por régua e onda), **Roleta** (fila de corretores por empreendimento, com próximo da vez, pular, atribuição fora da roleta com motivo e zerar ciclo) e **Ranking** (visitas por corretor e por quem moveu o lead). A roleta não troca o responsável do negócio: grava o corretor nos campos do lead e registra o evento na linha do tempo. O card do negócio ganha o atalho **Atribuir corretor**. O item do menu aparece só para a gestão; se a empresa baixar o papel mínimo do painel para atendente, o atendente chega à roleta pelo atalho do card. Um negócio que já tem corretor só troca pela atribuição fora da roleta, com motivo, e corretor novo numa fila entra igualado ao menor placar. É uma capacidade por organização, **desligada por padrão** (`settings.painel_comercial.enabled`), e não pede mudança na estrutura do banco.

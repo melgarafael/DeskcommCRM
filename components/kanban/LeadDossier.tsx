@@ -28,6 +28,7 @@ import { LeadTimeline } from "./LeadTimeline";
 import { PropostasDoNegocio } from "./PropostasDoNegocio";
 import { TarefasDoNegocio } from "./TarefasDoNegocio";
 import { OwnerBadge } from "./OwnerBadge";
+import { AtribuirCorretorNoCard } from "@/components/painel-comercial/AtribuirCorretorNoCard";
 import { EtapaNoDossie } from "./EtapaNoDossie";
 import { BarraDeEtapas } from "./BarraDeEtapas";
 import { diasNaEtapa, type EtapaDaBarra } from "@/lib/kanban/barra-de-etapas";
@@ -311,6 +312,8 @@ export function LeadDossier({
         agentVersion={owner.agentVersion}
         foraDaEquipe={owner.foraDaEquipe}
       />
+      {/* Fork, painel comercial: some sozinho sem a capacidade ou sem fila para o lead. */}
+      <AtribuirCorretorNoCard leadId={lead.id} />
       {score && (
         // O MESMO componente do card, não uma cópia do medidor.
         // "Superfície nova herda as decisões da antiga" só vale como

@@ -282,10 +282,19 @@ export type ActivityType =
    * própria fila é a memória dela, com trecho e decisão por proposta.
    */
   | "document_attached"
-  | "cold_call_result";
+  | "cold_call_result"
+  /**
+   * A ROLETA DE CORRETORES DECIDIU O CORRETOR (fork, painel comercial). Uma pessoa
+   * confirmou o próximo da vez, pulou alguém ou atribuiu fora da roleta — o
+   * `payload.tipo` diz qual (`roleta`/`pulo`/`manual`). É desta linha que sai o
+   * placar da roleta (`lib/painel-comercial/roleta.ts`): ela é o log, não um
+   * relato. Emitida só por `lib/painel-comercial/roleta-servidor.ts`.
+   */
+  | "commercial_roulette";
 
 export const ACTIVITY_LABELS: Record<ActivityType, string> = {
   cold_call_result: "Ligação de cold call",
+  commercial_roulette: "Roleta de corretores",
   lead_created: "Entrou no funil",
   stage_changed: "Mudou de estágio",
   agent_move_corrected: "Correção do que o assistente tinha feito",

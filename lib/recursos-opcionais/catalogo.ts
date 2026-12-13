@@ -801,6 +801,19 @@ const DA_EMPRESA: RecursoOpcional[] = [
     ler: peloSettings((s) => capacidadesLigadas(s, []).includes("apresentacao_do_catalogo")),
   },
   {
+    id: "painel_comercial",
+    nome: "Painel comercial",
+    oQueFaz:
+      "Funil, origem, ligações do discador, disparos, roleta de corretores e ranking numa tela só, em Análise.",
+    nivel: "organizacao",
+    padrao: "desligado",
+    // Sem interruptor na tela por enquanto: liga-se em `settings.painel_comercial.enabled`.
+    quemDecide: "dono_do_servidor",
+    href: "/app/analise/comercial",
+    capacidade: "painel_comercial",
+    ler: peloSettings((s) => capacidadesLigadas(s, []).includes("painel_comercial")),
+  },
+  {
     id: "capacidade_do_produto",
     nome: "Capacidade do produto",
     oQueFaz:

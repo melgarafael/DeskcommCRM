@@ -983,6 +983,20 @@ export const NAV_CATALOG = [
     minRole: "manager",
   },
   {
+    // Fork (Projeto Manhattan): o painel comercial — funil, origem, ligações do
+    // discador, disparos, roleta de corretores e ranking. Capacidade da
+    // ORGANIZAÇÃO, desligada para todas por padrão; a tela recusa com 404 e
+    // confere o papel mínimo configurado (padrão manager).
+    href: "/app/analise/comercial",
+    label: "Painel comercial",
+    description: "Funil, origem, ligações, disparos e roleta de corretores, num lugar só.",
+    icon: "ChartBar",
+    group: "analise",
+    section: "Os números do período",
+    minRole: "manager",
+    capacidade: "painel_comercial",
+  },
+  {
     href: "/app/analise/leads",
     label: "Leads por origem",
     description: "Veja quem chegou e a origem registrada de cada contato.",

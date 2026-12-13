@@ -37,6 +37,10 @@ export const AUDIT_ACTIONS = [
   "amigo.synced",
   "cold_call.result",
   "cold_call.script_updated",
+  /** Painel comercial (fork): configuração salva, atribuição pela roleta e ciclo zerado. */
+  "painel_comercial.config_updated",
+  "painel_comercial.roulette_assigned",
+  "painel_comercial.cycle_reset",
   "settings.agenda_presentation_updated",
   "ad_tracking_link.saved",
   "auth.login_success",
