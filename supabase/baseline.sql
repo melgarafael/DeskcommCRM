@@ -93085,6 +93085,45 @@ grant execute on function public.fn_criar_lead_com_anexos(uuid, jsonb, jsonb)
 comment on column public.organizations.settings is
   'Configuração da organização em jsonb. Entre as chaves: routing.mode (manual | round_robin | load), routing.distribuir_contato_fornecedor (boolean, AUSENTE = false — ligado, o contato de contact_type fornecedor entra no rodízio como qualquer cliente; desligado, ele fica sem dono na fila da Central, #3937), visibility_mode e crm. Chave ausente é sempre o comportamento de fábrica: nenhuma delas precisa ser escrita para valer.';
 
+-- ---- e-mail da ficha e prévia da conversa com índice de trigrama (migration 9710, #4326 item 4) ----
+-- Espelho de supabase/migrations/20261213142801_9710_buscas_de_email_e_previa_tem_indice.sql.
+-- Não cria FUNÇÃO: poderia ficar depois da VARREDURA anon, mas a ordem do apêndice
+-- é a do histórico de migrations, então entra aqui, logo antes dela.
+--
+-- O DEFEITO MEDIDO (pg15 descartável, baseline + 40 mil contatos e 20 mil
+-- conversas numa organização, consulta no formato dos handlers, service role):
+--
+--   busca de contatos (`contacts/_handler.ts`) ...
+--     Seq Scan on contacts · Rows Removed by Filter: 40000 · 51,3 ms
+--   busca do Inbox por prévia (`conversations/_handler.ts`) ...
+--     Seq Scan on conversations · Rows Removed by Filter: 19999 · 9,2 ms
+--
+-- ... e, com estes dois índices, os MESMOS SQL viram BitmapOr sobre os índices de
+-- trigrama: 0,19 ms em `contacts` (quatro braços) e 0,09 ms em `conversations`.
+-- Um `or` só vira BitmapOr quando TODOS os braços têm índice; e-mail e prévia
+-- eram os dois últimos sem. Mesmo resultado antes e depois (md5 dos ids igual).
+--
+-- LIMITE DECLARADO: sob `authenticated` (a tela, com RLS) `like`/`ilike` não são
+-- `leakproof` e o plano segue Seq Scan — 60,6 ms e 753 ms, iguais aos de antes.
+-- Quem usa o índice é o caminho sem RLS (service role: MCP, token, worker).
+--
+-- INSTALAÇÃO GRANDE: dentro da transação não há `concurrently`; quem tem base
+-- grande cria à parte, em horário calmo. Os dois `if not exists` são
+-- auto-curativos e idempotentes.
+create extension if not exists pg_trgm;
+
+create index if not exists idx_contacts_email_trgm
+  on public.contacts using gin (email public.gin_trgm_ops);
+
+create index if not exists idx_conversations_preview_trgm
+  on public.conversations using gin (last_message_preview public.gin_trgm_ops);
+
+comment on index public.idx_contacts_email_trgm is
+  'Trigramas de contacts.email para `ilike ''%termo%''` (#4326, item 4). Sem ele, o `or` de quatro braços da busca de contatos não vira BitmapOr e lê a organização inteira no caminho do service role: medido, 40.000 linhas e 51,3 ms contra 0,19 ms com o índice. Sob RLS o planejador continua sem usá-lo (ilike não é leakproof) — o ganho é do caminho do token/MCP.';
+
+comment on index public.idx_conversations_preview_trgm is
+  'Trigramas de conversations.last_message_preview para `ilike ''%termo%''` (#4326, item 4). Último braço sem índice do `or` da busca do Inbox pelo token: medido, 19.999 linhas e 9,2 ms contra 0,09 ms com o índice. Mantido a cada mensagem nova da conversa (custo do GIN), e sem efeito sob RLS (ilike não é leakproof).';
+
 -- ---- a escrita da agenda de pausa não toma posse da pausa manual (migration 9711, #6121) ----
 -- Espelho de supabase/migrations/20261213150000_9711_pausa_de_canal_condicional.sql.
 -- A rodada lê o metadata uma vez; a escrita confere o estado de AGORA na linha
