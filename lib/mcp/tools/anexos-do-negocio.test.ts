@@ -390,7 +390,34 @@ describe("o link curto do anexo — a URL que o agente consegue entregar", () =>
 
     expect(foraDoTurno).toMatchObject({ permitido: false, motivo: "fora_da_conversa" });
 
+    // A LEITURA é quem assina — então é ela que tem de recusar sem assinar.
+    const leituraDaOutraOrg = (await crmGetLeadAttachment.handler(
+      { lead_id: LEAD, attachment_id: ANEXO },
+      ctxCom(daOutraOrg),
+    )) as { erro: { codigo: string } };
+    expect(leituraDaOutraOrg.erro.codigo).toBe("negocio_nao_encontrado");
+
+    const leituraForaDoTurno = await crmGetLeadAttachment.handler(
+      { lead_id: LEAD, attachment_id: ANEXO },
+      ctxCom(bancoPadrao(), { contatoDoTurno: OUTRO_CONTATO }),
+    );
+    expect(leituraForaDoTurno).toMatchObject({ permitido: false, motivo: "fora_da_conversa" });
+
     // O anexo NUNCA foi assinado — nem para quem vê o negócio de outra conta.
+    expect(assinarUrl).not.toHaveBeenCalled();
+  });
+
+  it("caminho fora do negócio responde como inexistente — nada baixado, NADA assinado", async () => {
+    // A linha é deste negócio, mas o objeto mora sob OUTRA organização: a cerca de
+    // posse é a última antes do Storage, e o link não pode sair sem ela.
+    const r = (await crmGetLeadAttachment.handler(
+      { lead_id: LEAD, attachment_id: ANEXO },
+      ctxCom(bancoPadrao({ anexos: [anexoDaFixture({ storage_path: caminhoDoAnexo(OUTRA_ORG, LEAD, ANEXO) })] })),
+    )) as { erro: { codigo: string }; anexo?: unknown };
+
+    expect(r.erro.codigo).toBe("anexo_nao_encontrado");
+    expect(r.anexo).toBeUndefined();
+    expect(baixar).not.toHaveBeenCalled();
     expect(assinarUrl).not.toHaveBeenCalled();
   });
 
