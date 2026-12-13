@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { getAction } from "@/lib/automation/actions";
+// O motor só tem ações porque `engine.handler` importa este módulo; o teste
+// importa o MESMO ponto de entrada, e não o executor isolado.
+import "@/lib/automation/actions/register-all";
 import { ACTION_LABELS, acaoOferecida, type ActionType } from "@/app/app/webhooks/_components/labels";
 import { actionSchema, createAutomationRuleSchema } from "@/lib/schemas/webhooks";
 

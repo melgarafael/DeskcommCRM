@@ -2034,6 +2034,25 @@ export const DICIONARIO: Traducoes = {
     es: "El envío usa el correo configurado en Admin › Correo (SMTP o Resend).",
   },
   "Enviar e-mail": { es: "Enviar correo" },
+  // #5932 — a ação "Responder no privado" no editor de automações.
+  "Responder no privado a quem comentou": { es: "Responder en privado a quien comentó" },
+  "Responder no privado": { es: "Responder en privado" },
+  "Mensagem privada": { es: "Mensaje privado" },
+  "Oi {{primeiro_nome}}, mandei o link no seu direct.": {
+    es: "Hola {{primeiro_nome}}, te envié el enlace por privado.",
+  },
+  "Vai como mensagem direta para quem comentou, pela conta do Instagram que recebeu o comentário. O Instagram aceita uma resposta privada por comentário, em até 7 dias. Não é resposta pública no post.": {
+    es: "Va como mensaje directo a quien comentó, por la cuenta de Instagram que recibió el comentario. Instagram acepta una respuesta privada por comentario, en hasta 7 días. No es una respuesta pública en la publicación.",
+  },
+  "Aqui só existem as variáveis do contato: o negócio do funil não é carregado no gatilho de comentário.": {
+    es: "Aquí solo existen las variables del contacto: el negocio del embudo no se carga en el disparador de comentario.",
+  },
+  "Esta ação só existe no gatilho de comentário do Instagram. Troque o gatilho ou retire a ação.": {
+    es: "Esta acción solo existe en el disparador de comentario de Instagram. Cambia el disparador o quita la acción.",
+  },
+  "A ação “Responder no privado a quem comentou” só existe no gatilho de comentário do Instagram: troque o gatilho ou retire a ação.": {
+    es: "La acción “Responder en privado a quien comentó” solo existe en el disparador de comentario de Instagram: cambia el disparador o quita la acción.",
+  },
   "O contato não tem e-mail cadastrado, então não havia endereço para onde enviar.": {
     es: "El contacto no tiene correo registrado, así que no había dirección a la que enviar.",
   },
@@ -4867,6 +4886,8 @@ export const DICIONARIO: Traducoes = {
   Pronto: { es: "Listo" },
   Falhou: { es: "Falló" },
   Parcial: { es: "Parcial" },
+  // #5932 — o selo do run em que a resposta privada só pulou por motivo esperado.
+  Ignorado: { es: "Omitido" },
   "Não indexado": { es: "No indexado" },
   "Citações da resposta IA": { es: "Referencias de la respuesta de la IA" },
   "Resposta sem RAG hits — modelo respondeu sem usar a base de conhecimento.": {
@@ -20827,6 +20848,64 @@ export const DICIONARIO: Traducoes = {
   "O contato está marcado como pessoal: ele não recebe mensagens da empresa.": { es: "El contacto está marcado como personal: no recibe mensajes de la empresa." },
   "A organização está suspensa ou arquivada, então nenhuma mensagem sai.": { es: "La organización está suspendida o archivada, así que no sale ningún mensaje." },
   "A pergunta da nota não pôde ser enviada (canal fora do ar ou envio recusado). O pedido foi fechado sem nota.": { es: "La pregunta de la nota no pudo enviarse (canal caído o envío rechazado). El pedido se cerró sin nota." },
+  // #5932 — as frases dos motivos da resposta privada (aba Atividade).
+  "A automação não rodou: o evento que disparou a regra não é um comentário do Instagram, ou veio sem o id do comentário.": {
+    es: "La automatización no se ejecutó: el evento que disparó la regla no es un comentario de Instagram o llegó sin el id del comentario.",
+  },
+  "O comentário não foi encontrado nesta empresa. Nada foi enviado; confira se ele ainda existe no Instagram.": {
+    es: "No se encontró el comentario en esta empresa. No se envió nada; comprueba si sigue existiendo en Instagram.",
+  },
+  "O comentário do evento não confere com o que está gravado (conversa, post ou contato). Nada foi enviado.": {
+    es: "El comentario del evento no coincide con lo guardado (conversación, publicación o contacto). No se envió nada.",
+  },
+  "A conta do Instagram que recebeu o comentário não está mais conectada nesta empresa. Nada foi enviado.": {
+    es: "La cuenta de Instagram que recibió el comentario ya no está conectada en esta empresa. No se envió nada.",
+  },
+  "A conta do Instagram que recebeu o comentário está arquivada. Desarquive ou reconecte a conta para responder.": {
+    es: "La cuenta de Instagram que recibió el comentario está archivada. Desarchiva o vuelve a conectar la cuenta para responder.",
+  },
+  "O canal desta conta está desativado. Nada foi enviado; reative o canal para a automação voltar a responder.": {
+    es: "El canal de esta cuenta está desactivado. No se envió nada; reactiva el canal para que la automatización vuelva a responder.",
+  },
+  "A conta do Instagram não está conectada agora. Reconecte em Conexões para a automação voltar a responder.": {
+    es: "La cuenta de Instagram no está conectada ahora. Vuelve a conectarla en Conexiones para que la automatización vuelva a responder.",
+  },
+  "A conta do Instagram está sem credencial válida. Reconecte em Conexões.": {
+    es: "La cuenta de Instagram no tiene credencial válida. Vuelve a conectarla en Conexiones.",
+  },
+  "Não foi possível ler a conta do Instagram agora (rede ou banco). Nada foi enviado; a próxima execução tenta de novo.": {
+    es: "No se pudo leer la cuenta de Instagram ahora (red o base de datos). No se envió nada; la próxima ejecución lo intenta de nuevo.",
+  },
+  "Passaram mais de 7 dias desde o comentário, e o Instagram não aceita mais resposta privada para ele. Nada foi enviado.": {
+    es: "Pasaron más de 7 días desde el comentario y Instagram ya no acepta una respuesta privada para él. No se envió nada.",
+  },
+  "Este comentário já recebeu a resposta privada. O Instagram só permite uma por comentário; nada foi enviado de novo.": {
+    es: "Este comentario ya recibió la respuesta privada. Instagram solo permite una por comentario; no se envió otra.",
+  },
+  "A resposta privada deste comentário já foi usada (por esta tentativa ou por uma anterior). O Instagram não permite outra, e não dá para confirmar se a anterior chegou. Confira a conversa no Instagram.": {
+    es: "La respuesta privada de este comentario ya se usó (por este intento o por uno anterior). Instagram no permite otra y no se puede confirmar si la anterior llegó. Revisa la conversación en Instagram.",
+  },
+  "O Instagram limitou temporariamente os envios desta conta. A resposta não saiu; tente de novo depois do prazo indicado pelo provedor.": {
+    es: "Instagram limitó temporalmente los envíos de esta cuenta. La respuesta no salió; vuelve a intentarlo después del plazo indicado por el proveedor.",
+  },
+  "O provedor recebeu o pedido, mas não confirmou se a resposta saiu. Confira a conversa no Instagram antes de tentar de novo; a automação não reenvia sozinha.": {
+    es: "El proveedor recibió la solicitud, pero no confirmó si la respuesta salió. Revisa la conversación en Instagram antes de volver a intentarlo; la automatización no reenvía sola.",
+  },
+  "O provedor recusou a resposta privada. Confira a conexão da conta e tente de novo.": {
+    es: "El proveedor rechazó la respuesta privada. Revisa la conexión de la cuenta y vuelve a intentarlo.",
+  },
+  "O Instagram não encontrou mais quem comentou. Nada foi enviado.": {
+    es: "Instagram ya no encuentra a quien comentó. No se envió nada.",
+  },
+  "O Instagram não permite resposta privada para este comentário (por exemplo, o autor restringiu mensagens). Nada foi enviado.": {
+    es: "Instagram no permite una respuesta privada para este comentario (por ejemplo, el autor restringió los mensajes). No se envió nada.",
+  },
+  "O autor do comentário recusou receber mensagem privada. Nada foi enviado.": {
+    es: "El autor del comentario rechazó recibir mensajes privados. No se envió nada.",
+  },
+  "A mensagem ficou vazia depois de preencher as variáveis. Nada foi enviado; escreva um texto que não dependa só de um dado que pode faltar.": {
+    es: "El mensaje quedó vacío después de completar las variables. No se envió nada; escribe un texto que no dependa solo de un dato que puede faltar.",
+  },
   "Quando a Central abrir um caso": { es: "Cuando la Central abra un caso" },
   "Quando a Central encerrar um caso": { es: "Cuando la Central cierre un caso" },
   "Criar tarefa interna (sem mensagem ao cliente)": { es: "Crear tarea interna (sin mensaje al cliente)" },

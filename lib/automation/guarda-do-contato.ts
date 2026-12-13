@@ -99,3 +99,30 @@ export function checarGuardasDeContato(
   if (recusaRegistrada(contact.consent)) return { ok: false, reason: "consent_declined" };
   return { ok: true, contact: { id: contact.id, phone_number: contact.phone_number } };
 }
+
+/**
+ * A MESMA guarda, SEM exigir telefone (#5932).
+ *
+ * A resposta privada do Instagram alcança quem comentou pelo id da conta social,
+ * não por um número — e o comentário nasce sem telefone. Reusar
+ * `checarGuardasDeContato` faria a ação nunca disparar (`no_phone` em 100% dos
+ * casos), que é o oposto do que ela existe para fazer.
+ *
+ * O que NÃO muda: contato inexistente, bloqueado e recusa registrada continuam
+ * barrando. É a régua de conformidade compartilhada, não uma lista nova.
+ */
+export type MotivoDeBloqueioSemTelefone = "no_contact" | "contact_blocked" | "consent_declined";
+
+export type ResultadoDaGuardaSemTelefone =
+  | { ok: true; contact: { id: string } }
+  | { ok: false; reason: MotivoDeBloqueioSemTelefone };
+
+export function checarGuardasDeContatoSemTelefone(
+  ctx: Pick<ActionCtx, "context">,
+): ResultadoDaGuardaSemTelefone {
+  const contact = ctx.context.contact as ContatoDoContexto | undefined;
+  if (!contact) return { ok: false, reason: "no_contact" };
+  if (contact.is_blocked) return { ok: false, reason: "contact_blocked" };
+  if (recusaRegistrada(contact.consent)) return { ok: false, reason: "consent_declined" };
+  return { ok: true, contact: { id: contact.id } };
+}

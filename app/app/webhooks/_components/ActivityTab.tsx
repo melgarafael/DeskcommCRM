@@ -1,6 +1,7 @@
 "use client";
 
 import { erroTecnicoConhecido, tipoDeErroConhecido } from "@/lib/automation/resultado-para-recibo";
+import { motivoEsperadoDaRespostaPrivada } from "@/lib/automation/reply-private-comment-motivos";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 
 import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
@@ -40,6 +41,31 @@ function relativeCreatedAt(iso: string, locale: Locale): string {
   return formatDistanceToNowStrict(new Date(iso), { addSuffix: true, locale: locale });
 }
 
+/** A ação cujo pulo esperado troca o selo do run inteiro (#5932). */
+const ACAO_DA_RESPOSTA_PRIVADA = "reply_private_comment";
+
+/**
+ * O run é um "ignorado" honesto? Só quando a ação é SÓ a resposta privada, tudo
+ * pulou e cada motivo é um desfecho esperado. Um run misto (outra ação falhou,
+ * ou uma resposta privada que falhou) continua com o selo do agregador.
+ */
+export function runFoiIgnorado(
+  run: Pick<AutomationRuleRunRow, "actions_result">,
+): boolean {
+  const acoes = run.actions_result ?? [];
+  return (
+    acoes.length > 0 &&
+    acoes.every(
+      (acao) =>
+        acao.type === ACAO_DA_RESPOSTA_PRIVADA &&
+        acao.status === "skipped" &&
+        motivoEsperadoDaRespostaPrivada(
+          String(acao.detail?.reason ?? acao.error ?? ""),
+        ),
+    )
+  );
+}
+
 function statusBadgeVariant(
   status: AutomationRuleRunRow["status"],
 ): "success" | "error" | "warning" | "info" {
@@ -49,7 +75,17 @@ function statusBadgeVariant(
   return "warning";
 }
 
-function statusBadgeLabel(status: AutomationRuleRunRow["status"], t: (texto: string) => string): string {
+function statusBadgeLabel(
+  status: AutomationRuleRunRow["status"],
+  t: (texto: string) => string,
+  ignorado = false,
+): string {
+  // #5932 — uma execução em que a ÚNICA ação é a resposta privada e TODOS os
+  // desfechos são pulos esperados (comentário expirado/já respondido, contato
+  // que recusou, canal desligado) não é "Falhou": é a regra dizendo "vi e não
+  // mandei". O status GRAVADO continua `failed` (doutrina do agregador); quem
+  // troca o selo é a tela, que tem o motivo por ação para decidir.
+  if (ignorado) return t("Ignorado");
   if (status === "success") return t("Sucesso");
   if (status === "failed") return t("Falhou");
   // "Aguardando envio", e não "Aguardando horário": desde que o agregador passou
@@ -369,6 +405,48 @@ const MOTIVO_DA_PARADA: Record<string, string> = {
     "A organização está suspensa ou arquivada, então nenhuma mensagem sai.",
   pergunta_nao_enviada:
     "A pergunta da nota não pôde ser enviada (canal fora do ar ou envio recusado). O pedido foi fechado sem nota.",
+  /* #5932 — a resposta privada ao comentário do Instagram. Os motivos nascem
+     em lib/automation/actions/reply-private-comment.ts (evento, linha,
+     janela, texto) e em lib/channels/social/resposta-privada.ts (sessão,
+     credencial, subcódigos da Meta, 429 e 502). */
+  evento_sem_comentario:
+    "A automação não rodou: o evento que disparou a regra não é um comentário do Instagram, ou veio sem o id do comentário.",
+  comentario_nao_encontrado:
+    "O comentário não foi encontrado nesta empresa. Nada foi enviado; confira se ele ainda existe no Instagram.",
+  comentario_divergente:
+    "O comentário do evento não confere com o que está gravado (conversa, post ou contato). Nada foi enviado.",
+  canal_nao_encontrado:
+    "A conta do Instagram que recebeu o comentário não está mais conectada nesta empresa. Nada foi enviado.",
+  conta_arquivada:
+    "A conta do Instagram que recebeu o comentário está arquivada. Desarquive ou reconecte a conta para responder.",
+  canal_desativado:
+    "O canal desta conta está desativado. Nada foi enviado; reative o canal para a automação voltar a responder.",
+  canal_inativo:
+    "A conta do Instagram não está conectada agora. Reconecte em Conexões para a automação voltar a responder.",
+  conta_social_sem_chave:
+    "A conta do Instagram está sem credencial válida. Reconecte em Conexões.",
+  canal_indisponivel:
+    "Não foi possível ler a conta do Instagram agora (rede ou banco). Nada foi enviado; a próxima execução tenta de novo.",
+  janela_de_7_dias_expirada:
+    "Passaram mais de 7 dias desde o comentário, e o Instagram não aceita mais resposta privada para ele. Nada foi enviado.",
+  comentario_ja_respondido:
+    "Este comentário já recebeu a resposta privada. O Instagram só permite uma por comentário; nada foi enviado de novo.",
+  oportunidade_de_resposta_esgotada:
+    "A resposta privada deste comentário já foi usada (por esta tentativa ou por uma anterior). O Instagram não permite outra, e não dá para confirmar se a anterior chegou. Confira a conversa no Instagram.",
+  limite_do_provedor:
+    "O Instagram limitou temporariamente os envios desta conta. A resposta não saiu; tente de novo depois do prazo indicado pelo provedor.",
+  resultado_incerto:
+    "O provedor recebeu o pedido, mas não confirmou se a resposta saiu. Confira a conversa no Instagram antes de tentar de novo; a automação não reenvia sozinha.",
+  falha_do_provedor:
+    "O provedor recusou a resposta privada. Confira a conexão da conta e tente de novo.",
+  comentador_nao_encontrado:
+    "O Instagram não encontrou mais quem comentou. Nada foi enviado.",
+  comentario_nao_elegivel:
+    "O Instagram não permite resposta privada para este comentário (por exemplo, o autor restringiu mensagens). Nada foi enviado.",
+  comentario_recusado:
+    "O autor do comentário recusou receber mensagem privada. Nada foi enviado.",
+  texto_da_resposta_vazio:
+    "A mensagem ficou vazia depois de preencher as variáveis. Nada foi enviado; escreva um texto que não dependa só de um dado que pode faltar.",
 };
 
 /** Os moldes de `explicacaoDoDestino` (lib/automation/actions/assign-owner.ts), por destino. */
@@ -593,24 +671,29 @@ export function ActivityTab() {
         </div>
       ) : (
         <div className="space-y-3">
-          {runs.map((run) => (
-            <Card key={run.id}>
-              <CardHeader className="space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <CardTitle className="truncate text-sm">
-                    {run.automation_rules?.name ?? t("Automação removida")}
-                  </CardTitle>
-                  <Badge variant={statusBadgeVariant(run.status)}>{statusBadgeLabel(run.status, t)}</Badge>
-                </div>
-                <p className="text-xs text-muted-foreground">{relativeCreatedAt(run.created_at, localeDaData)}</p>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                {run.actions_result.map((action, idx) => (
-                  <ActionLine key={idx} action={action} run={run} />
-                ))}
-              </CardContent>
-            </Card>
-          ))}
+          {runs.map((run) => {
+            const ignorado = runFoiIgnorado(run);
+            return (
+              <Card key={run.id}>
+                <CardHeader className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <CardTitle className="truncate text-sm">
+                      {run.automation_rules?.name ?? t("Automação removida")}
+                    </CardTitle>
+                    <Badge variant={ignorado ? "info" : statusBadgeVariant(run.status)}>
+                      {statusBadgeLabel(run.status, t, ignorado)}
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground">{relativeCreatedAt(run.created_at, localeDaData)}</p>
+                </CardHeader>
+                <CardContent className="space-y-2">
+                  {run.actions_result.map((action, idx) => (
+                    <ActionLine key={idx} action={action} run={run} />
+                  ))}
+                </CardContent>
+              </Card>
+            );
+          })}
         </div>
       )}
     </div>

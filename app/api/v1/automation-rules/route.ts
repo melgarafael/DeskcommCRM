@@ -22,6 +22,10 @@ import {
   mensagemDaEtapaDePerdaSemMotivo,
 } from "@/lib/automation/motivo-da-perda-na-acao";
 import { createAutomationRuleSchema } from "@/lib/schemas";
+import {
+  MENSAGEM_DA_RESPOSTA_PRIVADA_FORA_DO_COMENTARIO,
+  acoesForaDoGatilhoDaRespostaPrivada,
+} from "@/lib/schemas/webhooks";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { encryptRuleActionSecrets } from "@/lib/webhooks/secrets";
@@ -73,6 +77,16 @@ export async function POST(req: NextRequest): Promise<Response> {
     return fail("invalid_request", t("Dados inválidos."), 400, {
       requestId,
       details: parsed.error.flatten(),
+    });
+  }
+
+  // #5932 — a resposta privada só serve ao comentário. O schema também recusa
+  // (é a mesma régua para o editor); aqui a frase sai traduzida para o idioma
+  // de quem chamou a API. O par é o da CRIAÇÃO, então não há merge a fazer.
+  if (acoesForaDoGatilhoDaRespostaPrivada(parsed.data.trigger_event, parsed.data.actions).length) {
+    return fail("invalid_request", t(MENSAGEM_DA_RESPOSTA_PRIVADA_FORA_DO_COMENTARIO), 400, {
+      requestId,
+      details: { campo: "actions" },
     });
   }
 
