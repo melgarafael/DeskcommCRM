@@ -1,5 +1,5 @@
 -- manifest: fn_criar_lead_com_anexos — grava o card do clone e as linhas dos anexos numa transação só (#4544)
--- ---- o card clonado nasce com os anexos, na MESMA transação (migration 9707, #4544) ----
+-- ---- o card clonado nasce com os anexos, na MESMA transação (migration 9708, #4544) ----
 --
 -- O passo único da troca de funil (`criarCloneNoFunil`) copiava os anexos DEPOIS
 -- do INSERT do card, em instruções separadas. Quando o Storage recusava um

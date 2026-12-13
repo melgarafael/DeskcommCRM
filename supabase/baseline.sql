@@ -92557,81 +92557,6 @@ begin
 end;$$;
 revoke all on function public.fn_reply_begin(uuid,uuid,uuid,uuid,uuid) from public,anon,authenticated;
 grant execute on function public.fn_reply_begin(uuid,uuid,uuid,uuid,uuid) to service_role;
-
--- ---- o card clonado nasce com os anexos, na MESMA transação (migration 9707, #4544) ----
--- Espelho de supabase/migrations/20261213071342_9707_card_e_anexos_na_mesma_transacao.sql.
--- A linha do negócio e as linhas dos anexos numa transação só: ou nasce o card
--- COM os anexos, ou não nasce nada. Quem chama copia os objetos no Storage
--- ANTES (o bucket não participa de transação de banco); falha na cópia não
--- chega ao INSERT. A lista de colunas vem das CHAVES de `p_linha`, para não
--- divergir do `createLeadHandler` que a prepara.
-create or replace function public.fn_criar_lead_com_anexos(
-  p_org uuid,
-  p_linha jsonb,
-  p_anexos jsonb
-) returns jsonb
-language plpgsql security invoker set search_path = ''
-as $$
-declare
-  v_lead public.crm_leads%rowtype;
-  v_linha jsonb;
-  v_colunas text;
-  v_valores text;
-  v_anexo jsonb;
-begin
-  if p_linha is null or jsonb_typeof(p_linha) <> 'object' then
-    raise exception 'lead_sem_linha' using errcode = 'PT400';
-  end if;
-  if p_org is null then
-    raise exception 'lead_sem_organizacao' using errcode = 'PT400';
-  end if;
-
-  v_linha := p_linha || jsonb_build_object('organization_id', p_org);
-
-  select string_agg(format('%I', chave), ', ' order by chave),
-         string_agg(format('r.%I', chave), ', ' order by chave)
-    into v_colunas, v_valores
-    from jsonb_object_keys(v_linha) as chave;
-
-  execute format(
-    'insert into public.crm_leads (%s) select %s from jsonb_populate_record(null::public.crm_leads, $1) r returning *',
-    v_colunas, v_valores
-  ) using v_linha into v_lead;
-
-  if v_lead.organization_id is distinct from p_org then
-    raise exception 'lead_de_outra_organizacao' using errcode = 'PT403';
-  end if;
-
-  for v_anexo in select * from jsonb_array_elements(coalesce(p_anexos, '[]'::jsonb)) loop
-    insert into public.crm_lead_attachments (
-      organization_id, lead_id, field_key, file_name, file_size, mime_type,
-      storage_path, created_by, clonado_do_attachment_id
-    )
-    select p_org, v_lead.id,
-           v_anexo->>'field_key',
-           v_anexo->>'file_name',
-           coalesce((v_anexo->>'file_size')::bigint, 0),
-           coalesce(v_anexo->>'mime_type', 'application/octet-stream'),
-           v_anexo->>'storage_path',
-           nullif(v_anexo->>'created_by', '')::uuid,
-           nullif(v_anexo->>'clonado_do_attachment_id', '')::uuid
-     where not exists (
-       select 1 from public.crm_lead_attachments a
-        where a.organization_id = p_org
-          and a.lead_id = v_lead.id
-          and a.storage_path = v_anexo->>'storage_path'
-          and a.clonado_do_attachment_id is not distinct from
-              nullif(v_anexo->>'clonado_do_attachment_id', '')::uuid
-     );
-  end loop;
-
-  return to_jsonb(v_lead);
-end;
-$$;
-revoke execute on function public.fn_criar_lead_com_anexos(uuid, jsonb, jsonb)
-  from public, anon, authenticated;
-grant execute on function public.fn_criar_lead_com_anexos(uuid, jsonb, jsonb)
-  to service_role;
 -- ---- a grade da Agenda desenha o que já trava o serviço — bloqueio de serviço, de recurso e agenda externa (migration 9704, #5852) ----
 -- Espelho de supabase/migrations/20261213025617_9704_bloqueios_do_servico_na_grade.sql.
 -- manifest: **A grade da Agenda passa a mostrar o que já trava o serviço** — bloqueio de serviço, bloqueio de recurso (aparelho locado) e o ocupado das "Agendas que bloqueiam este serviço" viram faixa de leitura na grade, lidos por `fn_agenda_bloqueios_do_servico`. O `busy` de `fn_calendar_service_google_state` passa a sair de `fn_calendar_service_busy_ranges`, a MESMA função que a grade lê: uma régua só, para a tela não discordar da IA nem da marcação. Aditiva e idempotente: `create or replace`, nenhuma regra de disponibilidade muda.
@@ -93063,6 +92988,80 @@ begin
 end $$;
 revoke all on function public.fn_calendar_service_check(uuid,uuid,timestamptz,uuid,uuid,timestamptz,uuid,integer) from public,anon,authenticated;
 grant execute on function public.fn_calendar_service_check(uuid,uuid,timestamptz,uuid,uuid,timestamptz,uuid,integer) to service_role;
+-- ---- o card clonado nasce com os anexos, na MESMA transação (migration 9708, #4544) ----
+-- Espelho de supabase/migrations/20261213140002_9708_card_e_anexos_na_mesma_transacao.sql.
+-- A linha do negócio e as linhas dos anexos numa transação só: ou nasce o card
+-- COM os anexos, ou não nasce nada. Quem chama copia os objetos no Storage
+-- ANTES (o bucket não participa de transação de banco); falha na cópia não
+-- chega ao INSERT. A lista de colunas vem das CHAVES de `p_linha`, para não
+-- divergir do `createLeadHandler` que a prepara.
+create or replace function public.fn_criar_lead_com_anexos(
+  p_org uuid,
+  p_linha jsonb,
+  p_anexos jsonb
+) returns jsonb
+language plpgsql security invoker set search_path = ''
+as $$
+declare
+  v_lead public.crm_leads%rowtype;
+  v_linha jsonb;
+  v_colunas text;
+  v_valores text;
+  v_anexo jsonb;
+begin
+  if p_linha is null or jsonb_typeof(p_linha) <> 'object' then
+    raise exception 'lead_sem_linha' using errcode = 'PT400';
+  end if;
+  if p_org is null then
+    raise exception 'lead_sem_organizacao' using errcode = 'PT400';
+  end if;
+
+  v_linha := p_linha || jsonb_build_object('organization_id', p_org);
+
+  select string_agg(format('%I', chave), ', ' order by chave),
+         string_agg(format('r.%I', chave), ', ' order by chave)
+    into v_colunas, v_valores
+    from jsonb_object_keys(v_linha) as chave;
+
+  execute format(
+    'insert into public.crm_leads (%s) select %s from jsonb_populate_record(null::public.crm_leads, $1) r returning *',
+    v_colunas, v_valores
+  ) using v_linha into v_lead;
+
+  if v_lead.organization_id is distinct from p_org then
+    raise exception 'lead_de_outra_organizacao' using errcode = 'PT403';
+  end if;
+
+  for v_anexo in select * from jsonb_array_elements(coalesce(p_anexos, '[]'::jsonb)) loop
+    insert into public.crm_lead_attachments (
+      organization_id, lead_id, field_key, file_name, file_size, mime_type,
+      storage_path, created_by, clonado_do_attachment_id
+    )
+    select p_org, v_lead.id,
+           v_anexo->>'field_key',
+           v_anexo->>'file_name',
+           coalesce((v_anexo->>'file_size')::bigint, 0),
+           coalesce(v_anexo->>'mime_type', 'application/octet-stream'),
+           v_anexo->>'storage_path',
+           nullif(v_anexo->>'created_by', '')::uuid,
+           nullif(v_anexo->>'clonado_do_attachment_id', '')::uuid
+     where not exists (
+       select 1 from public.crm_lead_attachments a
+        where a.organization_id = p_org
+          and a.lead_id = v_lead.id
+          and a.storage_path = v_anexo->>'storage_path'
+          and a.clonado_do_attachment_id is not distinct from
+              nullif(v_anexo->>'clonado_do_attachment_id', '')::uuid
+     );
+  end loop;
+
+  return to_jsonb(v_lead);
+end;
+$$;
+revoke execute on function public.fn_criar_lead_com_anexos(uuid, jsonb, jsonb)
+  from public, anon, authenticated;
+grant execute on function public.fn_criar_lead_com_anexos(uuid, jsonb, jsonb)
+  to service_role;
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria

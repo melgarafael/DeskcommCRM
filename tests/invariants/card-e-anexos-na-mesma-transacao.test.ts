@@ -162,6 +162,33 @@ describe("fn_criar_lead_com_anexos — o card e os anexos na mesma transação (
     ).toBe("0");
   });
 
+  it("a organização é a do pedido: o jsonb não escolhe onde o card nasce, e o anexo não atravessa", () => {
+    // Uma linha que traz OUTRA organização no corpo: o card nasce na `p_org`.
+    const outraOrg = "4544b000-0000-4000-8000-00000000000b";
+    const comOutraOrg = JSON.stringify({ ...JSON.parse(linha(LEAD_NOVO, "Pacote com org forjada")), organization_id: outraOrg });
+    criar(comOutraOrg, []);
+    expect(contar(`select organization_id from crm_leads where id = '${LEAD_NOVO}';`)).toBe(ORG);
+
+    // Um anexo com o caminho de OUTRA organização é recusado, e leva o card junto.
+    const erro = (() => {
+      try {
+        criar(linha(LEAD_NOVO_COM_ANEXO_RECUSADO, "Pacote com anexo de fora"), [
+          {
+            ...anexo(LEAD_NOVO_COM_ANEXO_RECUSADO, "apolice.pdf", ANEXO_ORIGEM),
+            storage_path: `${outraOrg}/leads/${LEAD_NOVO_COM_ANEXO_RECUSADO}/voucher/apolice.pdf`,
+          },
+        ]);
+        return "";
+      } catch (err) {
+        return (err as { stderr?: string }).stderr ?? String(err);
+      }
+    })();
+    expect(erro).toContain("crm_lead_attachments_storage_path_check");
+    expect(
+      contar(`select count(*) from crm_leads where id = '${LEAD_NOVO_COM_ANEXO_RECUSADO}';`),
+    ).toBe("0");
+  });
+
   it("CONTROLE: sem anexos o card nasce normalmente", () => {
     criar(linha(LEAD_NOVO_SEM_ANEXOS, "Pacote sem documento"), []);
 
