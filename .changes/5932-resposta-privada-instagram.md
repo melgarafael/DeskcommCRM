@@ -10,6 +10,6 @@ Quando um comentário do Instagram já chega ao CRM pelo webhook, a automação 
 
 A conta precisa estar conectada, ativa e não arquivada. Antes de falar com o provedor, a ação respeita o modo de teste do canal (lista de telefones e de identidades sociais), o bloqueio e a recusa registrada do contato, a anonimização da ficha e o autor do comentário apagado; nesses casos nada é enviado e a Atividade mostra o motivo. O Instagram aceita uma resposta privada por comentário, em até 7 dias.
 
-Se o provedor não confirmar o envio (corpo ilegível, conexão interrompida ou resposta 2xx sem o contrato de sucesso), a execução fica como resultado incerto e **não** é reenviada automaticamente. Em 429, a Atividade mostra a espera segura do `Retry-After`; a automação também não reenvia sozinha. Um callback `message.sent` do próprio envio pela API é registrado como automação e não é confundido com uma pessoa assumindo a conversa.
+Se o provedor não confirmar o envio (corpo ilegível, conexão interrompida ou resposta 2xx sem o contrato de sucesso), a execução fica como resultado incerto e **não** é reenviada automaticamente. Em 429, a Atividade mostra a espera segura do `Retry-After`; a automação também não reenvia sozinha. Um callback `message.sent` do próprio envio pela API é registrado como automação e não é confundido com uma pessoa assumindo a conversa. O callback do envio normal do atendente também é reconhecido: a conversa fica com uma única linha, com a autoria de quem respondeu e o id externo correto.
 
 Contribuição de @yunshu0909, a partir da issue #5932.

@@ -109,6 +109,7 @@ describe("o recibo protegido conserva uma causa útil para a tela e a operação
       in: vi.fn().mockReturnThis(),
       order: vi.fn().mockReturnThis(),
       limit: vi.fn().mockReturnThis(),
+      range: vi.fn().mockReturnThis(),
       then: (ok: (v: unknown) => unknown) =>
         Promise.resolve({ data: [runEsperado], error: null }).then(ok),
     };
@@ -157,6 +158,7 @@ describe("o recibo protegido conserva uma causa útil para a tela e a operação
       in: vi.fn().mockReturnThis(),
       order: vi.fn().mockReturnThis(),
       limit: vi.fn().mockReturnThis(),
+      range: vi.fn().mockReturnThis(),
       then: (ok: (v: unknown) => unknown) =>
         Promise.resolve({ data: [runMisto], error: null }).then(ok),
     };

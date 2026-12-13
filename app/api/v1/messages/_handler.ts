@@ -201,6 +201,33 @@ async function removerEcoDoProprioEnvio(
     if (error)
       console.error("[messages.send] não consegui remover o eco do próprio envio", error.message);
 
+    // ─── O CALLBACK DA API PODE CHEGAR ANTES DO ENVIO TERMINAR ────────────
+    //
+    // Redes sociais registram a saída feita pela API como `automation` (não
+    // `external_device`), e o callback pode ser ingerido ANTES de o adapter
+    // devolver o mesmo id. A limpeza acima não o alcança; sem esta, a linha do
+    // callback ocupa o unique e o UPDATE da linha do envio fica sem id — a
+    // mesma frase em duas linhas, uma delas assinada como automação.
+    //
+    // O filtro é por ID EXATO do provedor, na MESMA conversa e na mesma
+    // organização. Uma automação legítima tem outro id (o id é a mensagem que
+    // saiu) e não é tocada; não há casamento por texto, horário ou "existe um
+    // envio em voo". O `neq` protege a própria linha do envio.
+    const { error: erroDoCallback } = await supabase
+      .from("messages")
+      .delete()
+      .eq("organization_id", organizationId)
+      .eq("conversation_id", conversationId)
+      .eq("direction", "outbound")
+      .eq("sent_via", "automation")
+      .in("external_id", candidatos)
+      .neq("id", minhaLinhaId);
+    if (erroDoCallback)
+      console.error(
+        "[messages.send] não consegui remover o callback adiantado da API",
+        erroDoCallback.message,
+      );
+
     // O LIMITE CONHECIDO de `wahaEchoExternalIds` (@lid × @c.us): o composto que
     // construímos usa o chat do ENVIO, e o NOWEB pode ecoar com o outro formato
     // do mesmo contato — medido em 06/10/2026: envio para `…@lid`, eco

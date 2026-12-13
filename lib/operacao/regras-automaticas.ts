@@ -209,48 +209,79 @@ export async function execucoesDasRegras(
 ): Promise<ExecucaoVisivel[]> {
   if (input.ruleId) await regraDaOrg(deps, input.ruleId);
 
-  let q = deps.supabase
-    .from("automation_rule_runs")
-    .select("id, status, created_at, actions_result, error, rule_id, automation_rules(name)")
-    .eq("organization_id", deps.organizationId)
-    .order("created_at", { ascending: false })
-    .limit(input.limite);
-  if (input.ruleId) q = q.eq("rule_id", input.ruleId);
-  if (input.apenasFalhas) q = q.in("status", ["failed", "partial"]);
+  const base = () => {
+    let q = deps.supabase
+      .from("automation_rule_runs")
+      .select("id, status, created_at, actions_result, error, rule_id, automation_rules(name)")
+      .eq("organization_id", deps.organizationId)
+      // Duas ordens: `created_at` desempata o caso comum, e o `id` dá ordem
+      // ESTÁVEL para paginação (duas execuções no mesmo instante não podem
+      // trocar de página e sumir ou repetir).
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false });
+    if (input.ruleId) q = q.eq("rule_id", input.ruleId);
+    return q;
+  };
 
-  const { data, error } = await q;
-  if (error) throw new ApiError(500, "internal_error", undefined, deps.requestId, error.message);
+  const mapear = (r: Record<string, unknown>): ExecucaoVisivel => {
+    const resultados = Array.isArray(r.actions_result)
+      ? (r.actions_result as Array<{
+          type?: unknown;
+          status?: unknown;
+          error?: unknown;
+          detail?: { reason?: unknown } | null;
+        }>)
+      : [];
+    const ignorado = runSoTemRespostaPrivadaIgnorada(resultados);
+    const motivos = motivosEsperadosDaRespostaPrivada(resultados);
+    return {
+      id: r.id as string,
+      regra: nomeDaRegra(r.automation_rules),
+      status: ignorado ? "skipped" : (r.status as string),
+      quando: r.created_at as string,
+      falhas: resultados
+        .filter((a) => a?.status === "failed")
+        .map((a) => ({
+          acao: String(a?.type ?? "desconhecida"),
+          erro: String(a?.error ?? r.error ?? "sem detalhe"),
+        })),
+      ...(motivos.length > 0 ? { motivos } : {}),
+    };
+  };
 
-  return ((data ?? []) as unknown as Array<Record<string, unknown>>)
-    .map((r) => {
-      const resultados = Array.isArray(r.actions_result)
-        ? (r.actions_result as Array<{
-            type?: unknown;
-            status?: unknown;
-            error?: unknown;
-            detail?: { reason?: unknown } | null;
-          }>)
-        : [];
-      const ignorado = runSoTemRespostaPrivadaIgnorada(resultados);
-      const motivos = motivosEsperadosDaRespostaPrivada(resultados);
-      return {
-        id: r.id as string,
-        regra: nomeDaRegra(r.automation_rules),
-        status: ignorado ? "skipped" : (r.status as string),
-        quando: r.created_at as string,
-        falhas: resultados
-          .filter((a) => a?.status === "failed")
-          .map((a) => ({
-            acao: String(a?.type ?? "desconhecida"),
-            erro: String(a?.error ?? r.error ?? "sem detalhe"),
-          })),
-        ...(motivos.length > 0 ? { motivos } : {}),
-      };
-    })
-    // `only_failures` continua achando o que consertar, mas não devolve um
-    // falso positivo que a própria tela já mostra como "Ignorado". O run misto
-    // (com uma falha real) permanece.
-    .filter((execucao) => !(input.apenasFalhas && execucao.status === "skipped" && execucao.falhas.length === 0));
+  if (!input.apenasFalhas) {
+    const { data, error } = await base().limit(input.limite);
+    if (error) throw new ApiError(500, "internal_error", undefined, deps.requestId, error.message);
+    return ((data ?? []) as unknown as Array<Record<string, unknown>>).map(mapear);
+  }
+
+  // `only_failures` é uma pergunta sobre o QUE CONSERTAR. O banco grava os
+  // pulos esperados da resposta privada como `failed` (doutrina do agregador),
+  // então pegar os N mais recentes e só depois filtrar esconderia uma falha
+  // real atrás de N pulos. Filtra na aplicação e continua paginando, em ordem
+  // estável, até juntar `limite` falhas reais ou acabar os registros.
+  const PAGINA = 100;
+  const encontradas: ExecucaoVisivel[] = [];
+  let deslocamento = 0;
+  while (encontradas.length < input.limite) {
+    const { data, error } = await base()
+      .in("status", ["failed", "partial"])
+      .range(deslocamento, deslocamento + PAGINA - 1);
+    if (error) throw new ApiError(500, "internal_error", undefined, deps.requestId, error.message);
+    const linhas = (data ?? []) as unknown as Array<Record<string, unknown>>;
+    for (const linha of linhas) {
+      const execucao = mapear(linha);
+      // O run misto (com uma falha real) permanece; só o "todos os pulos são
+      // esperados" some desta lista.
+      if (execucao.status !== "skipped" || execucao.falhas.length > 0) {
+        encontradas.push(execucao);
+        if (encontradas.length >= input.limite) break;
+      }
+    }
+    if (linhas.length < PAGINA) break;
+    deslocamento += PAGINA;
+  }
+  return encontradas;
 }
 
 /**
