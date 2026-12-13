@@ -968,10 +968,24 @@ export const acaoAlvoSchema = z.discriminatedUnion("type", [...acoesFixas]);
  * executa nada, ação sem id não é escolhível, e nenhum dos dois diz em
  * português o que aquela opção significa.
  */
+export const MENSAGEM_DA_RESPOSTA_PRIVADA_DENTRO_DA_DECISAO =
+  "A ação “Responder no privado a quem comentou” não pode ficar dentro de uma decisão da IA: use-a como ação direta da regra.";
+
 export const opcaoDoAiDecideSchema = z.object({
   id: z.string().min(1).max(60),
   rotulo: z.string().min(1).max(120),
   acao: acaoAlvoSchema,
+}).superRefine((opcao, ctx) => {
+  // O recorte do #5932 só suporta a ação DIRETA: o executor lê a posição do
+  // topo, não a opção escolhida pela IA. Recusar na porta é melhor que salvar
+  // uma regra que sempre para em `regra_sem_acao`.
+  if (opcao.acao.type === "reply_private_comment") {
+    ctx.addIssue({
+      code: "custom",
+      path: ["acao", "type"],
+      message: MENSAGEM_DA_RESPOSTA_PRIVADA_DENTRO_DA_DECISAO,
+    });
+  }
 });
 
 export const aiDecideSchema = z.object({

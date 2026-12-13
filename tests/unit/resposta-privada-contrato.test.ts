@@ -98,3 +98,35 @@ describe("o gatilho e a ação errados são recusados na porta", () => {
     expect(mensagens).toContain("só existe no gatilho de comentário");
   });
 });
+
+describe("a ação só é aceita como ação direta, não dentro de ai_decide", () => {
+  it("createAutomationRuleSchema recusa reply_private_comment em opção de ai_decide", () => {
+    const r = createAutomationRuleSchema.safeParse({
+      name: "Decisão com DM",
+      trigger_event: "instagram.comment",
+      conditions: [],
+      trigger_config: { posts: [], palavras: ["QUERO"] },
+      actions: [
+        {
+          type: "ai_decide",
+          config: {
+            custo_de_token: true,
+            instrucao: "Escolha a resposta",
+            opcoes: [
+              {
+                id: "a",
+                rotulo: "Responder",
+                acao: { type: "reply_private_comment", config: { template: "Oi" } },
+              },
+              { id: "b", rotulo: "Etiquetar", acao: { type: "add_tag", config: { tags: ["x"] } } },
+            ],
+          },
+        },
+      ],
+    });
+    expect(r.success).toBe(false);
+    expect((r.error?.issues ?? []).map((i) => i.message).join(" ")).toContain(
+      "não pode ficar dentro de uma decisão da IA",
+    );
+  });
+});
