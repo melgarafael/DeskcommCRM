@@ -72,7 +72,7 @@ interface Chamada {
  * `insert ... where not exists` de `insertInboxItem(dedupe: 'kind_e_ref')`
  * recusa um segundo aviso aberto para o mesmo (kind, conversa).
  */
-function bancoFalso(conversaDoCaso: string | null = CONVERSA) {
+function bancoFalso(conversaDoCaso: string | null = CONVERSA, locale: string | null = null) {
   const jobs = new Map<string, { status: string; last_error: string | null }>();
   const avisos: AvisoGravado[] = [];
   const chamadas: Chamada[] = [];
@@ -80,6 +80,10 @@ function bancoFalso(conversaDoCaso: string | null = CONVERSA) {
   const client = {
     query: vi.fn(async (sql: string, params?: unknown[]) => {
       chamadas.push({ sql, params });
+      if (sql.includes("from organizations where id")) {
+        // `fatosDaOrganizacao`: fuso e idioma, lidos antes da transação.
+        return { rows: [{ timezone: "America/Sao_Paulo", locale }] };
+      }
       if (sql.includes("for update")) {
         const [, id] = params as [string, string];
         const job = jobs.get(id);
@@ -129,9 +133,17 @@ function bancoFalso(conversaDoCaso: string | null = CONVERSA) {
           string,
           string,
         ];
+        // As duas chaves de dedup do `insertInboxItem` ($8 = ref, $9 = título).
+        const [porRef, porTitulo] = (params as unknown[]).slice(7) as [boolean, boolean];
         const jaAberto =
           sql.includes("where not exists") &&
-          avisos.some((a) => a.kind === kind && a.refKind === refKind && a.refId === refId && a.status === "open");
+          avisos.some(
+            (a) =>
+              a.kind === kind &&
+              a.status === "open" &&
+              (!porRef || (a.refKind === refKind && a.refId === refId)) &&
+              (!porTitulo || a.title === title),
+          );
         if (jaAberto) return { rows: [] };
         const linha: AvisoGravado = { kind, refKind, refId, status: "open", title, body };
         avisos.push(linha);
@@ -203,7 +215,9 @@ it("demanda alterada no meio: UM aviso, com o texto de quem escreveu, e o job se
 
   // 3. O TEXTO é o de quem usa: o que aconteceu, quando, e onde reconferir.
   expect(aviso.title).toBe("A resposta para Marina Prado não foi enviada");
-  expect(aviso.body).toContain("A demanda mudou depois que você escreveu");
+  expect(aviso.body).toContain("A demanda mudou depois que a resposta foi escrita");
+  // A Central é vista pela equipe inteira e o aviso não registra quem escreveu.
+  expect(`${aviso.title} ${aviso.body}`.toLowerCase()).not.toMatch(/\bvocê\b/);
   expect(aviso.body).toContain("a mensagem não foi enviada");
   expect(aviso.body).toContain("Reforma da cozinha");
   expect(aviso.body).toContain("Abra a conversa para reconferir");
@@ -276,4 +290,41 @@ it("controle: o turno que conclui (fronteira ainda válida) não passa pelo desc
   expect(banco.jobs.get("job-5336")).toEqual({ status: "running", last_error: null });
   expect(banco.avisos).toHaveLength(0);
   expect(mocks.atividade).not.toHaveBeenCalled();
+});
+
+it("organização em espanhol: o aviso sai traduzido, com os valores depois da tradução", async () => {
+  const banco = bancoFalso(CONVERSA, "es");
+  banco.jobs.set("job-5336", { status: "running", last_error: null });
+
+  await disporJobAposFalha(banco.pool, jobDoCaso(), "worker", new StaleServiceBoundaryError(), true, log);
+
+  expect(banco.avisos).toHaveLength(1);
+  const aviso = banco.avisos[0]!;
+  expect(aviso.title).toBe("La respuesta para Marina Prado no se envió");
+  expect(aviso.body).toBe(
+    "La demanda cambió después de que se escribió la respuesta: el mensaje no se envió. " +
+      "Era sobre Reforma da cozinha. " +
+      "Abre la conversación para revisar la atención y volver a escribir, si todavía tiene sentido.",
+  );
+});
+
+it("as duas origens na mesma conversa: o aviso da resposta não some atrás do retorno combinado já aberto", async () => {
+  const banco = bancoFalso();
+  // O aviso do follow-up (#4696) já aberto para a MESMA conversa, com o mesmo kind.
+  banco.avisos.push({
+    kind: "followup_descartado",
+    refKind: "conversation",
+    refId: CONVERSA,
+    status: "open",
+    title: "Retorno combinado com Marina Prado não vai sair",
+    body: "…",
+  });
+  banco.jobs.set("job-5336", { status: "running", last_error: null });
+
+  await disporJobAposFalha(banco.pool, jobDoCaso(), "worker", new StaleServiceBoundaryError(), true, log);
+
+  expect(banco.avisos.map((a) => a.title)).toEqual([
+    "Retorno combinado com Marina Prado não vai sair",
+    "A resposta para Marina Prado não foi enviada",
+  ]);
 });

@@ -2,6 +2,7 @@ import type { Pool } from "pg";
 
 import { logger } from "@/lib/logger";
 import type { Logger } from "@/lib/agent-engine/obs/logger";
+import { fatosDaOrganizacao } from "@/lib/agent-engine/agent/fatos-da-organizacao";
 import { claimOfJob } from "@/lib/agent-engine/queue/claim";
 import { cancelJob, type JobRow } from "@/lib/agent-engine/queue/queue";
 import { registrarRetornoDescartado } from "@/lib/atendimento/aviso-retorno-descartado";
@@ -50,6 +51,10 @@ export async function descartarRespostaDeCasoObsoleta(
   const claim = claimOfJob(job);
   if (!claim || job.kind !== "case_reply_turn") return;
   const caseId = typeof job.payload?.case_id === "string" ? job.payload.case_id : null;
+  // FORA da transação, como em `aviso-caso-obsoleto.ts`: uma leitura que falhe
+  // lá dentro a deixaria abortada. `fatosDaOrganizacao` nunca lança — no pior
+  // caso o aviso sai em português.
+  const { idioma } = await fatosDaOrganizacao(pool, job.organization_id);
 
   const tx = await pool.connect();
   try {
@@ -90,6 +95,7 @@ export async function descartarRespostaDeCasoObsoleta(
             // Resposta humana não tem horário combinado: a frase não inventa um.
             combinadoPara: null,
             origem: "resposta_humana",
+            idioma,
           },
           log,
         );

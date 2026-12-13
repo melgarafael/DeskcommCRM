@@ -6,6 +6,7 @@ import { partesNoFuso } from "@/lib/agenda/fuso";
 import type { Logger } from "@/lib/agent-engine/obs/logger";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { emitAgentActivityForContact } from "@/lib/leads/agent-activity";
+import type { Idioma } from "@/lib/i18n/idiomas";
 
 /**
  * O retorno COMBINADO com o cliente que não vai sair (#4696).
@@ -53,7 +54,7 @@ import { emitAgentActivityForContact } from "@/lib/leads/agent-activity";
  * `descartarRespostaDeCasoObsoleta` usa este mesmo caminho para o
  * `case_reply_turn`: a fronteira veta a resposta que uma PESSOA escreveu na
  * tela do caso, e o texto também sumia sem aviso. O canal e a garantia são os
- * mesmos (Central + linha do tempo, dedup por conversa); o que muda é a frase,
+ * mesmos (Central + linha do tempo, dedup por conversa e título); o que muda é a frase,
  * escolhida por `origem` — resposta humana não tem horário combinado e precisa
  * falar com quem escreveu, não sobre um combinado de follow-up.
  */
@@ -92,6 +93,12 @@ export interface ContextoDoRetornoDescartado {
   combinadoPara: Date | string | null;
   /** Quem foi descartado. Decide a copy e o vocabulário da linha do tempo. */
   origem?: OrigemDoRetornoDescartado;
+  /**
+   * Idioma da organização, lido pelo chamador ANTES do `begin` (uma leitura que
+   * falhe dentro da transação a aborta). Hoje só a copy de `resposta_humana` o
+   * usa — a do follow-up ainda é só português. Ausente = `pt-BR`.
+   */
+  idioma?: Idioma;
 }
 
 /** O que ficou registrado — os campos são o que os testes e o chamador cobram. */
@@ -252,7 +259,7 @@ export async function registrarRetornoDescartado(
   const quando = quandoCombinado(combinado, dados.fuso);
   const respostaHumana = ctx.origem === "resposta_humana";
   const copy = respostaHumana
-    ? copyDaRespostaDescartada({ contato: dados.contato, negocio: dados.negocio })
+    ? copyDaRespostaDescartada({ contato: dados.contato, negocio: dados.negocio }, ctx.idioma)
     : copyDoRetornoDescartado({ contato: dados.contato, negocio: dados.negocio, quando });
 
   const aviso = await emSavepoint(
@@ -272,9 +279,12 @@ export async function registrarRetornoDescartado(
           refKind: "conversation",
           refId: ctx.conversationId,
         },
-        // Um aviso por CONVERSA: o segundo descarte do mesmo contato no mesmo dia
-        // não vira segunda notificação — o combinado que não sai é o mesmo.
-        "kind_e_ref",
+        // Um aviso por CONVERSA e por TÍTULO: o segundo descarte do mesmo fato
+        // não vira segunda notificação, mas as duas origens (retorno combinado e
+        // resposta humana) gravam o mesmo kind — por `kind_e_ref`, uma
+        // engoliria a outra na mesma conversa. Os títulos são fixos por
+        // conversa e diferentes entre as origens.
+        "kind_ref_e_titulo",
       ),
   );
 
