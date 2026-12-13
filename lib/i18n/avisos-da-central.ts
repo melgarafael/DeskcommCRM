@@ -214,4 +214,12 @@ export const TEXTOS_AVISOS_DA_CENTRAL = {
   "O turno terminou sem mensagem para o cliente e a correção automática da IA também veio cortada no limite de tamanho.": { es: "El turno terminó sin mensaje para el cliente y la corrección automática de la IA también salió cortada en el límite de tamaño." },
   "A IA tentou responder, as regras de segurança barraram a mensagem, e a resposta da correção automática também foi barrada.": { es: "La IA intentó responder, las reglas de seguridad bloquearon el mensaje, y la respuesta de la corrección automática también fue bloqueada." },
   "O turno terminou sem mensagem para o cliente e a correção automática da IA gastou todas as etapas em consultas, sem chegar a responder.": { es: "El turno terminó sin mensaje para el cliente y la corrección automática de la IA gastó todas las etapas en consultas, sin llegar a responder." },
+  // #5358 — número que parece conectado e não entrega (`textoDoNumeroMudo`).
+  "um dos números": { es: "uno de los números" },
+  "O número {numero} parece conectado, mas as mensagens não estão saindo": { es: "El número {numero} parece conectado, pero los mensajes no están saliendo" },
+  "Desde antes das {hora}, {presos} envios deste número não chegaram ao servidor de mensagens, embora a conexão apareça como ativa.": { es: "Desde antes de las {hora}, {presos} envíos de este número no llegaron al servidor de mensajes, aunque la conexión aparece como activa." },
+  "{presos} envios deste número não chegaram ao servidor de mensagens, embora a conexão apareça como ativa.": { es: "{presos} envíos de este número no llegaron al servidor de mensajes, aunque la conexión aparece como activa." },
+  "Os agendamentos deste número ficam retidos até ele voltar a entregar — nada foi perdido nem cancelado.": { es: "Los mensajes programados de este número quedan retenidos hasta que vuelva a entregar — no se perdió ni se canceló nada." },
+  "Reconecte uma vez em Conexões. Se voltar a ficar mudo depois disso, o aparelho provavelmente foi desvinculado: reconecte pelo QR.": { es: "Reconecta una vez en Conexiones. Si vuelve a quedarse mudo después de eso, probablemente el dispositivo se desvinculó: reconecta con el QR." },
+  "Verificado em {hora}.": { es: "Verificado a las {hora}." },
 } as const;

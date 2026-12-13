@@ -17,7 +17,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { canalConfirmaAckPorMensagem } from "@/lib/channels/capabilities";
 import { medirEnvioSemAck, type EnvioNoSinal } from "@/lib/channels/sinal-do-envio-sem-ack";
 import { tagDeIdioma } from "@/lib/i18n/datas";
-import { idiomaDoAviso } from "@/lib/i18n/idioma-do-aviso";
+import { traduzir } from "@/lib/i18n/dicionario";
+import { idiomaDoAviso, preencher } from "@/lib/i18n/idioma-do-aviso";
 import { IDIOMA_PADRAO, type Idioma } from "@/lib/i18n/idiomas";
 
 export interface ConversaDoContato {
@@ -209,21 +210,42 @@ export function textoDoNumeroMudo(
   agora: Date = new Date(),
   idioma: Idioma = IDIOMA_PADRAO,
 ): { title: string; body: string } {
-  const numero = telefone?.trim() ? telefone : "um dos números";
-  // O aviso é gravado já no idioma de quem vai lê-lo (`organizations.locale`);
-  // a hora segue esse idioma, e não um "pt-BR" escrito à mão.
+  const numero = telefone?.trim() ? telefone : traduzir("um dos números", idioma);
+  // O aviso é gravado já no idioma de quem vai lê-lo (`organizations.locale`):
+  // a Central mostra o texto como foi gravado. A hora segue esse idioma.
   const etiqueta = tagDeIdioma(idioma);
-  const hora = diagnostico.desde
-    ? new Intl.DateTimeFormat(etiqueta, { hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(diagnostico.desde))
-    : null;
-  const title = `O número ${numero} parece conectado, mas as mensagens não estão saindo`;
+  const formatarHora = (data: Date) =>
+    new Intl.DateTimeFormat(etiqueta, { hour: "2-digit", minute: "2-digit", hour12: false }).format(data);
+  const hora = diagnostico.desde ? formatarHora(new Date(diagnostico.desde)) : null;
+  const title = preencher(
+    traduzir("O número {numero} parece conectado, mas as mensagens não estão saindo", idioma),
+    { numero },
+  );
   const body = [
     hora
-      ? `A sessão está WORKING desde antes das ${hora}, mas ${diagnostico.presos} envios seguem sem confirmação do WhatsApp (ack 0).`
-      : `A sessão está WORKING, mas ${diagnostico.presos} envios seguem sem confirmação do WhatsApp (ack 0).`,
-    "Os agendamentos deste número ficam retidos até ele voltar a entregar — nada foi perdido nem cancelado.",
-    "Reconecte uma vez em Conexões. Se voltar a ficar mudo depois disso, o aparelho provavelmente foi desvinculado: reconecte pelo QR.",
-    `Verificado em ${new Intl.DateTimeFormat(etiqueta, { hour: "2-digit", minute: "2-digit", hour12: false }).format(agora)}.`,
+      ? preencher(
+          traduzir(
+            "Desde antes das {hora}, {presos} envios deste número não chegaram ao servidor de mensagens, embora a conexão apareça como ativa.",
+            idioma,
+          ),
+          { hora, presos: diagnostico.presos },
+        )
+      : preencher(
+          traduzir(
+            "{presos} envios deste número não chegaram ao servidor de mensagens, embora a conexão apareça como ativa.",
+            idioma,
+          ),
+          { presos: diagnostico.presos },
+        ),
+    traduzir(
+      "Os agendamentos deste número ficam retidos até ele voltar a entregar — nada foi perdido nem cancelado.",
+      idioma,
+    ),
+    traduzir(
+      "Reconecte uma vez em Conexões. Se voltar a ficar mudo depois disso, o aparelho provavelmente foi desvinculado: reconecte pelo QR.",
+      idioma,
+    ),
+    preencher(traduzir("Verificado em {hora}.", idioma), { hora: formatarHora(agora) }),
   ].join("\n");
   return { title, body };
 }

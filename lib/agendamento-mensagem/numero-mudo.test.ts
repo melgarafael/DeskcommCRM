@@ -206,6 +206,26 @@ describe("textoDoNumeroMudo", () => {
     expect(texto.body).toContain("Reconecte uma vez");
     expect(texto.body).not.toContain("reiniciada automaticamente");
   });
+
+  it("fala com quem opera: sem estado interno da conexão e sem código de confirmação", () => {
+    const texto = textoDoNumeroMudo({ mudo: true, presos: 5, desde: minutosAtras(40) }, null, AGORA);
+    const tudo = `${texto.title}\n${texto.body}`;
+    expect(tudo).not.toMatch(/WORKING|ack\s*\d/i);
+    expect(texto.body).toContain("não chegaram ao servidor de mensagens");
+  });
+
+  it("sai no idioma da organização, sem marcador sobrando", () => {
+    const texto = textoDoNumeroMudo(
+      { mudo: true, presos: 21, desde: minutosAtras(93) },
+      "+55 11 99999-0000",
+      AGORA,
+      "es",
+    );
+    expect(texto.title).toBe("El número +55 11 99999-0000 parece conectado, pero los mensajes no están saliendo");
+    expect(texto.body).toContain("21 envíos de este número no llegaron al servidor de mensajes");
+    expect(texto.body).toContain("Reconecta una vez en Conexiones");
+    expect(`${texto.title}${texto.body}`).not.toMatch(/\{[a-z]+\}/);
+  });
 });
 
 type SessaoFalsa = {
