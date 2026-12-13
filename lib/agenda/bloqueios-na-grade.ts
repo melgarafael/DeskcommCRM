@@ -17,7 +17,7 @@
  *
  * A leitura é uma chamada só, `fn_agenda_bloqueios_do_servico`, e a parte de
  * terceiro dela sai de `fn_calendar_service_busy_ranges` — a MESMA função que
- * responde `busy` em `fn_calendar_service_google_state` (migration 5852). A
+ * responde `busy` em `fn_calendar_service_google_state` (migration 9704). A
  * tela não recalcula nada: se o motor mudar o que ocupa, esta leitura muda
  * junto, no banco.
  *

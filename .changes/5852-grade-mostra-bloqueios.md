@@ -20,3 +20,5 @@ A leitura não é uma segunda regra: sai de `fn_agenda_bloqueios_do_servico`, e 
 ocupado das agendas externas vem de `fn_calendar_service_busy_ranges` — a MESMA
 função que responde ao motor de disponibilidade. O que a grade desenha e o que a
 IA recusa não podem discordar.
+
+Contribuição de @webtecnica (#6118), a partir do relato de @DPalmercs na #5852.

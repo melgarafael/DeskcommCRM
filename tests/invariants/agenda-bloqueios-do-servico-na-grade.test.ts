@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { seedGov, sql } from "./gov-helpers";
 
 /**
- * A GRADE E O MOTOR LEEM O MESMO BLOQUEIO — e leem da MESMA função (migration 5852).
+ * A GRADE E O MOTOR LEEM O MESMO BLOQUEIO — e leem da MESMA função (migration 9704).
  *
  * ─── O defeito ──────────────────────────────────────────────────────────────
  *

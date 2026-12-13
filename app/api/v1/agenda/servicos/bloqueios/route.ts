@@ -4,7 +4,7 @@
  * ─── Por que uma rota, e não a grade lendo as tabelas ───────────────────────
  *
  * Porque a pergunta "este serviço está fora?" tem UM dono no produto, e ele é do
- * banco: `fn_agenda_bloqueios_do_servico` (migration 5852). Ela junta o bloqueio
+ * banco: `fn_agenda_bloqueios_do_servico` (migration 9704). Ela junta o bloqueio
  * de serviço, o de recurso e o ocupado das "Agendas que bloqueiam este serviço",
  * e este último sai de `fn_calendar_service_busy_ranges` — a MESMA função que
  * responde `busy` para o motor de disponibilidade. A grade não refaz a conta:

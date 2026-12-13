@@ -92439,10 +92439,130 @@ grant execute on function public.fn_conversation_return_to_ai(uuid, uuid, uuid, 
 
 notify pgrst, 'reload schema';
 
--- ---- #5852: a grade da Agenda desenha o que já trava o serviço — bloqueio de serviço, de recurso e agenda externa (migration 5852) ----
+-- ---- um aviso por EPISÓDIO de queda, não um por transição (migration 9699, #5895) ----
+--
+-- Espelho de supabase/migrations/20261212193432_9699_um_aviso_por_episodio_de_queda.sql;
+-- este bloco é o mesmo texto, para o self-host (que aplica só este arquivo)
+-- receber as colunas do episódio. Ver o cabeçalho da migration para o defeito
+-- medido (18 avisos em 52 minutos para a mesma conexão).
+
+alter table public.channel_session_health
+  add column if not exists episode_started_at timestamptz,
+  add column if not exists episode_drops integer not null default 0,
+  add column if not exists episode_origin text;
+
+comment on column public.channel_session_health.episode_started_at is
+  'Quando a conexão saiu de WORKING — o começo do episódio de queda. Nulo = nenhum episódio aberto (e é o estado de toda linha que nunca avisou).';
+
+comment on column public.channel_session_health.episode_drops is
+  'Quedas contadas dentro do episódio aberto; a primeira queda é 1. Zero fora de episódio e no aviso do número de pé com defeito, que não é queda.';
+
+comment on column public.channel_session_health.episode_origin is
+  'Quem abriu o episódio: varredura (o vigia que pergunta) ou empurrao (evento do provedor). A varredura não fecha o que o empurrão abriu.';
+
+do $episodio_origem$
+begin
+  alter table public.channel_session_health
+    drop constraint if exists channel_session_health_episode_origin_check;
+  alter table public.channel_session_health
+    add constraint channel_session_health_episode_origin_check
+    check (episode_origin is null or episode_origin in ('varredura', 'empurrao'));
+end
+$episodio_origem$;
+
+-- Backfill do episódio JÁ ABERTO (`escalated_status` não nulo): começo no
+-- `updated_at` da linha e uma queda contada. Idempotente — depois da primeira
+-- passada as três colunas estão preenchidas e o filtro não acha linha.
+update public.channel_session_health
+   set episode_started_at = coalesce(episode_started_at, updated_at),
+       episode_drops = greatest(episode_drops, 1),
+       episode_origin = coalesce(
+         episode_origin,
+         case when escalated_status like 'PUSH:%' then 'empurrao' else 'varredura' end
+       )
+ where escalated_status is not null
+   and (episode_started_at is null or episode_drops = 0 or episode_origin is null);
+
+-- ---- conversa nova marcada na gravação, para o sinal de ritmo do inbox (migration 9701, #5893) ----
+-- Espelho de supabase/migrations/20261212215257_9701_conversa_nova_para_o_ritmo.sql.
+-- O porquê inteiro está no cabeçalho da migration. Três colunas e um índice,
+-- nenhuma função. Sem backfill: a janela do aviso é móvel e se enche sozinha em 24h.
+alter table public.messages
+  add column if not exists abre_conversa boolean not null default false;
+
+comment on column public.messages.abre_conversa is
+  'true = PRIMEIRA mensagem de uma conversa sem mensagem anterior (#5893). É a régua do aviso de ritmo por conexão; não bloqueia envio nenhum. Resposta nunca marca (a conversa já tinha a mensagem recebida). Sem backfill: a janela do aviso é móvel e se enche sozinha.';
+
+create index if not exists messages_conversa_nova_por_conexao_idx
+  on public.messages (organization_id, channel_session_id, sent_at)
+  where abre_conversa;
+
+alter table public.channel_knobs
+  add column if not exists conversas_novas_por_hora integer,
+  add column if not exists conversas_novas_por_dia integer;
+
+comment on column public.channel_knobs.conversas_novas_por_hora is
+  'Limite de conversas NOVAS por hora (janela móvel) que acende a faixa de atenção no inbox (#5893). NULL = default do degrau de aquecimento em CONVERSAS_NOVAS. Avisa, nunca bloqueia.';
+
+comment on column public.channel_knobs.conversas_novas_por_dia is
+  'Limite de conversas NOVAS nas últimas 24h que acende a faixa de atenção no inbox (#5893). NULL = default do degrau de aquecimento em CONVERSAS_NOVAS. Avisa, nunca bloqueia.';
+
+do $conversas_novas_limites$ begin
+  if not exists (
+    select 1 from pg_constraint
+     where conname = 'channel_knobs_conversas_novas_por_hora_check'
+       and conrelid = 'public.channel_knobs'::regclass
+  ) then
+    alter table public.channel_knobs
+      add constraint channel_knobs_conversas_novas_por_hora_check
+      check (conversas_novas_por_hora is null or conversas_novas_por_hora > 0);
+  end if;
+  if not exists (
+    select 1 from pg_constraint
+     where conname = 'channel_knobs_conversas_novas_por_dia_check'
+       and conrelid = 'public.channel_knobs'::regclass
+  ) then
+    alter table public.channel_knobs
+      add constraint channel_knobs_conversas_novas_por_dia_check
+      check (conversas_novas_por_dia is null or conversas_novas_por_dia > 0);
+  end if;
+end $conversas_novas_limites$;
+
+-- ---- rejeitar com feedback e pedir outra gera sugestão nova na mesma revisão (migration 9703, #6095) ----
+-- Espelho de supabase/migrations/20261213004501_9703_sugestao_rejeitada_com_feedback_gera_outra.sql.
+-- `dismissed` entra na condição de regeração junto com `failed`: rejeitar é um
+-- estado do qual o rascunho não tem mais nada a oferecer, e quem pediu outro já
+-- disse por quê. O `feedback` gravado pelo "Rejeitar" fica na linha e a geração
+-- o lê; `pending` continua sem regerar de graça.
+create or replace function public.fn_reply_begin(p_org uuid,p_conversation uuid,p_agent uuid,p_version uuid,p_token uuid)
+returns public.ai_reply_drafts language plpgsql security definer set search_path=public as $$
+declare c public.conversations;a public.ai_agents;d public.ai_reply_drafts;contact uuid;b jsonb;
+begin
+ select contact_id into contact from public.conversations where organization_id=p_org and id=p_conversation;
+ if contact is null then raise exception 'reply_context_unavailable' using errcode='42501';end if;
+ perform public.fn_service_lock(p_org,contact);
+ select * into a from public.ai_agents where organization_id=p_org and id=p_agent and archived_at is null for share;
+ if not found or a.published_version_id is distinct from p_version then raise exception 'reply_agent_stale' using errcode='PT409';end if;
+ select * into c from public.conversations where organization_id=p_org and id=p_conversation and contact_id=contact for no key update;
+ if c.active_ai_agent_id is not null and c.active_ai_agent_id<>p_agent then raise exception 'reply_agent_stale' using errcode='PT409';end if;
+ b:=public.fn_service_boundary(p_org,p_conversation)-'status'-'demanda_fechada_em'-'service_started_at';
+ if not public.fn_meet_boundary_current(b) or exists(select 1 from public.contacts where organization_id=p_org and id=contact and (is_blocked or is_anonymized)) then raise exception 'reply_context_unavailable' using errcode='42501';end if;
+ insert into public.ai_reply_drafts(organization_id,conversation_id,contact_id,agent_id,agent_version_id,channel_session_id,service_boundary,context_revision,operation_revision,generation_token)
+ values(p_org,p_conversation,contact,p_agent,p_version,c.channel_session_id,b,c.reply_context_revision,a.operation_revision,p_token)
+ on conflict(organization_id,conversation_id,agent_id,context_revision,operation_revision) do update set
+ generation_token=case when (ai_reply_drafts.status in('failed','dismissed') or (ai_reply_drafts.status='generating' and ai_reply_drafts.updated_at<now()-interval '10 minutes')) then p_token else ai_reply_drafts.generation_token end,
+ status=case when (ai_reply_drafts.status in('failed','dismissed') or (ai_reply_drafts.status='generating' and ai_reply_drafts.updated_at<now()-interval '10 minutes')) then 'generating' else ai_reply_drafts.status end,
+ revision=ai_reply_drafts.revision+case when (ai_reply_drafts.status in('failed','dismissed') or (ai_reply_drafts.status='generating' and ai_reply_drafts.updated_at<now()-interval '10 minutes')) then 1 else 0 end,updated_at=now()
+ returning * into d;return d;
+end;$$;
+revoke all on function public.fn_reply_begin(uuid,uuid,uuid,uuid,uuid) from public,anon,authenticated;
+grant execute on function public.fn_reply_begin(uuid,uuid,uuid,uuid,uuid) to service_role;
+
+-- ---- a grade da Agenda desenha o que já trava o serviço — bloqueio de serviço, de recurso e agenda externa (migration 9704, #5852) ----
+-- Espelho de supabase/migrations/20261213025617_9704_bloqueios_do_servico_na_grade.sql.
 -- manifest: **A grade da Agenda passa a mostrar o que já trava o serviço** — bloqueio de serviço, bloqueio de recurso (aparelho locado) e o ocupado das "Agendas que bloqueiam este serviço" viram faixa de leitura na grade, lidos por `fn_agenda_bloqueios_do_servico`. O `busy` de `fn_calendar_service_google_state` passa a sair de `fn_calendar_service_busy_ranges`, a MESMA função que a grade lê: uma régua só, para a tela não discordar da IA nem da marcação. Aditiva e idempotente: `create or replace`, nenhuma regra de disponibilidade muda.
 --
--- 5852 — a grade mostra o que a IA já sabe bloqueado.
+-- 9704 — a grade mostra o que a IA já sabe bloqueado.
 --
 -- ─── O defeito, medido ──────────────────────────────────────────────────────
 --
@@ -92600,124 +92720,6 @@ revoke all on function public.fn_agenda_bloqueios_do_servico(uuid,timestamptz,ti
 grant execute on function public.fn_agenda_bloqueios_do_servico(uuid,timestamptz,timestamptz) to authenticated,service_role;
 
 notify pgrst,'reload schema';
--- ---- um aviso por EPISÓDIO de queda, não um por transição (migration 9699, #5895) ----
---
--- Espelho de supabase/migrations/20261212193432_9699_um_aviso_por_episodio_de_queda.sql;
--- este bloco é o mesmo texto, para o self-host (que aplica só este arquivo)
--- receber as colunas do episódio. Ver o cabeçalho da migration para o defeito
--- medido (18 avisos em 52 minutos para a mesma conexão).
-
-alter table public.channel_session_health
-  add column if not exists episode_started_at timestamptz,
-  add column if not exists episode_drops integer not null default 0,
-  add column if not exists episode_origin text;
-
-comment on column public.channel_session_health.episode_started_at is
-  'Quando a conexão saiu de WORKING — o começo do episódio de queda. Nulo = nenhum episódio aberto (e é o estado de toda linha que nunca avisou).';
-
-comment on column public.channel_session_health.episode_drops is
-  'Quedas contadas dentro do episódio aberto; a primeira queda é 1. Zero fora de episódio e no aviso do número de pé com defeito, que não é queda.';
-
-comment on column public.channel_session_health.episode_origin is
-  'Quem abriu o episódio: varredura (o vigia que pergunta) ou empurrao (evento do provedor). A varredura não fecha o que o empurrão abriu.';
-
-do $episodio_origem$
-begin
-  alter table public.channel_session_health
-    drop constraint if exists channel_session_health_episode_origin_check;
-  alter table public.channel_session_health
-    add constraint channel_session_health_episode_origin_check
-    check (episode_origin is null or episode_origin in ('varredura', 'empurrao'));
-end
-$episodio_origem$;
-
--- Backfill do episódio JÁ ABERTO (`escalated_status` não nulo): começo no
--- `updated_at` da linha e uma queda contada. Idempotente — depois da primeira
--- passada as três colunas estão preenchidas e o filtro não acha linha.
-update public.channel_session_health
-   set episode_started_at = coalesce(episode_started_at, updated_at),
-       episode_drops = greatest(episode_drops, 1),
-       episode_origin = coalesce(
-         episode_origin,
-         case when escalated_status like 'PUSH:%' then 'empurrao' else 'varredura' end
-       )
- where escalated_status is not null
-   and (episode_started_at is null or episode_drops = 0 or episode_origin is null);
-
--- ---- conversa nova marcada na gravação, para o sinal de ritmo do inbox (migration 9701, #5893) ----
--- Espelho de supabase/migrations/20261212215257_9701_conversa_nova_para_o_ritmo.sql.
--- O porquê inteiro está no cabeçalho da migration. Três colunas e um índice,
--- nenhuma função. Sem backfill: a janela do aviso é móvel e se enche sozinha em 24h.
-alter table public.messages
-  add column if not exists abre_conversa boolean not null default false;
-
-comment on column public.messages.abre_conversa is
-  'true = PRIMEIRA mensagem de uma conversa sem mensagem anterior (#5893). É a régua do aviso de ritmo por conexão; não bloqueia envio nenhum. Resposta nunca marca (a conversa já tinha a mensagem recebida). Sem backfill: a janela do aviso é móvel e se enche sozinha.';
-
-create index if not exists messages_conversa_nova_por_conexao_idx
-  on public.messages (organization_id, channel_session_id, sent_at)
-  where abre_conversa;
-
-alter table public.channel_knobs
-  add column if not exists conversas_novas_por_hora integer,
-  add column if not exists conversas_novas_por_dia integer;
-
-comment on column public.channel_knobs.conversas_novas_por_hora is
-  'Limite de conversas NOVAS por hora (janela móvel) que acende a faixa de atenção no inbox (#5893). NULL = default do degrau de aquecimento em CONVERSAS_NOVAS. Avisa, nunca bloqueia.';
-
-comment on column public.channel_knobs.conversas_novas_por_dia is
-  'Limite de conversas NOVAS nas últimas 24h que acende a faixa de atenção no inbox (#5893). NULL = default do degrau de aquecimento em CONVERSAS_NOVAS. Avisa, nunca bloqueia.';
-
-do $conversas_novas_limites$ begin
-  if not exists (
-    select 1 from pg_constraint
-     where conname = 'channel_knobs_conversas_novas_por_hora_check'
-       and conrelid = 'public.channel_knobs'::regclass
-  ) then
-    alter table public.channel_knobs
-      add constraint channel_knobs_conversas_novas_por_hora_check
-      check (conversas_novas_por_hora is null or conversas_novas_por_hora > 0);
-  end if;
-  if not exists (
-    select 1 from pg_constraint
-     where conname = 'channel_knobs_conversas_novas_por_dia_check'
-       and conrelid = 'public.channel_knobs'::regclass
-  ) then
-    alter table public.channel_knobs
-      add constraint channel_knobs_conversas_novas_por_dia_check
-      check (conversas_novas_por_dia is null or conversas_novas_por_dia > 0);
-  end if;
-end $conversas_novas_limites$;
-
--- ---- rejeitar com feedback e pedir outra gera sugestão nova na mesma revisão (migration 9703, #6095) ----
--- Espelho de supabase/migrations/20261213004501_9703_sugestao_rejeitada_com_feedback_gera_outra.sql.
--- `dismissed` entra na condição de regeração junto com `failed`: rejeitar é um
--- estado do qual o rascunho não tem mais nada a oferecer, e quem pediu outro já
--- disse por quê. O `feedback` gravado pelo "Rejeitar" fica na linha e a geração
--- o lê; `pending` continua sem regerar de graça.
-create or replace function public.fn_reply_begin(p_org uuid,p_conversation uuid,p_agent uuid,p_version uuid,p_token uuid)
-returns public.ai_reply_drafts language plpgsql security definer set search_path=public as $$
-declare c public.conversations;a public.ai_agents;d public.ai_reply_drafts;contact uuid;b jsonb;
-begin
- select contact_id into contact from public.conversations where organization_id=p_org and id=p_conversation;
- if contact is null then raise exception 'reply_context_unavailable' using errcode='42501';end if;
- perform public.fn_service_lock(p_org,contact);
- select * into a from public.ai_agents where organization_id=p_org and id=p_agent and archived_at is null for share;
- if not found or a.published_version_id is distinct from p_version then raise exception 'reply_agent_stale' using errcode='PT409';end if;
- select * into c from public.conversations where organization_id=p_org and id=p_conversation and contact_id=contact for no key update;
- if c.active_ai_agent_id is not null and c.active_ai_agent_id<>p_agent then raise exception 'reply_agent_stale' using errcode='PT409';end if;
- b:=public.fn_service_boundary(p_org,p_conversation)-'status'-'demanda_fechada_em'-'service_started_at';
- if not public.fn_meet_boundary_current(b) or exists(select 1 from public.contacts where organization_id=p_org and id=contact and (is_blocked or is_anonymized)) then raise exception 'reply_context_unavailable' using errcode='42501';end if;
- insert into public.ai_reply_drafts(organization_id,conversation_id,contact_id,agent_id,agent_version_id,channel_session_id,service_boundary,context_revision,operation_revision,generation_token)
- values(p_org,p_conversation,contact,p_agent,p_version,c.channel_session_id,b,c.reply_context_revision,a.operation_revision,p_token)
- on conflict(organization_id,conversation_id,agent_id,context_revision,operation_revision) do update set
- generation_token=case when (ai_reply_drafts.status in('failed','dismissed') or (ai_reply_drafts.status='generating' and ai_reply_drafts.updated_at<now()-interval '10 minutes')) then p_token else ai_reply_drafts.generation_token end,
- status=case when (ai_reply_drafts.status in('failed','dismissed') or (ai_reply_drafts.status='generating' and ai_reply_drafts.updated_at<now()-interval '10 minutes')) then 'generating' else ai_reply_drafts.status end,
- revision=ai_reply_drafts.revision+case when (ai_reply_drafts.status in('failed','dismissed') or (ai_reply_drafts.status='generating' and ai_reply_drafts.updated_at<now()-interval '10 minutes')) then 1 else 0 end,updated_at=now()
- returning * into d;return d;
-end;$$;
-revoke all on function public.fn_reply_begin(uuid,uuid,uuid,uuid,uuid) from public,anon,authenticated;
-grant execute on function public.fn_reply_begin(uuid,uuid,uuid,uuid,uuid) to service_role;
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --

@@ -10,7 +10,7 @@ import { apiClient } from "@/lib/api/client";
  * recurso (aparelho locado) e o ocupado das "Agendas que bloqueiam este serviço".
  *
  * A pergunta é UMA, e quem responde é o banco (`fn_agenda_bloqueios_do_servico`,
- * migration 5852) — a MESMA régua que o motor de disponibilidade usa. A tela não
+ * migration 9704) — a MESMA régua que o motor de disponibilidade usa. A tela não
  * recalcula: se o motor mudar o que ocupa, esta consulta muda junto.
  *
  * O recorte é o MESMO que a grade já busca para os compromissos (`de`/`ate` em

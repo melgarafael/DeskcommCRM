@@ -1,6 +1,6 @@
 -- manifest: **A grade da Agenda passa a mostrar o que já trava o serviço** — bloqueio de serviço, bloqueio de recurso (aparelho locado) e o ocupado das "Agendas que bloqueiam este serviço" viram faixa de leitura na grade, lidos por `fn_agenda_bloqueios_do_servico`. O `busy` de `fn_calendar_service_google_state` passa a sair de `fn_calendar_service_busy_ranges`, a MESMA função que a grade lê: uma régua só, para a tela não discordar da IA nem da marcação. Aditiva e idempotente: `create or replace`, nenhuma regra de disponibilidade muda.
 --
--- 5852 — a grade mostra o que a IA já sabe bloqueado.
+-- 9704 — a grade mostra o que a IA já sabe bloqueado.
 --
 -- ─── O defeito, medido ──────────────────────────────────────────────────────
 --

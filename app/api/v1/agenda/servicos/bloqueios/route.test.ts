@@ -2,7 +2,7 @@
  * A ROTA QUE A GRADE PERGUNTA — e as três decisões que ela não pode errar.
  *
  * 1. **A pergunta é do BANCO.** A rota chama `fn_agenda_bloqueios_do_servico`
- *    (migration 5852), a mesma leitura que o motor usa para o ocupado das
+ *    (migration 9704), a mesma leitura que o motor usa para o ocupado das
  *    "Agendas que bloqueiam este serviço". Refazer a conta em TypeScript criaria
  *    a segunda regra que a issue pediu para não existir: a tela diria "livre" no
  *    dia em que a IA responde "bloqueado".
