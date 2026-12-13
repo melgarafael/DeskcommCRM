@@ -661,6 +661,27 @@ describe("PATCH /api/v1/pipelines/[id] — ordem dos campos personalizados (#404
     ]);
   });
 
+  it("a auditoria registra a ORDEM, não as opções dos campos", async () => {
+    authOk();
+    makeDb({ pipelines: comCampos() });
+    const { PATCH } = await import("./route");
+    await PATCH(reqPatch({ ordem_dos_campos: ["hospedagem", "cliente", "destino"] }), ctx());
+
+    type MetadataDeAuditoria = {
+      pedido?: unknown;
+      updates?: Array<{ patch: Record<string, unknown> }>;
+    };
+    const chamada = vi.mocked(audit).mock.calls.at(-1)?.[0];
+    const metadata = chamada?.metadata as MetadataDeAuditoria | undefined;
+
+    expect(metadata?.pedido).toMatchObject({
+      ordem_dos_campos: ["hospedagem", "cliente", "destino"],
+    });
+    // A linha de auditoria diz O QUE mudou. Duplicar ali as 756 opções do campo
+    // encheria a tabela para responder a mesma pergunta que a ordem já responde.
+    expect(metadata?.updates?.every((u) => u.patch.settings === undefined)).toBe(true);
+  });
+
   it("ordem com chave fora da régua de chave de campo → 422 do schema, sem escrita", async () => {
     authOk();
     const db = makeDb({ pipelines: comCampos() });

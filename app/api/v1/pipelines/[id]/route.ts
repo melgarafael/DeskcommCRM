@@ -372,6 +372,17 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
     return fail("internal_error", error.message, 500, { requestId });
   }
 
+  // ⚠️ A AUDITORIA NÃO CARREGA O `settings` INTEIRO. Ele traz as OPÇÕES de todos
+  // os campos (756 num dos campos do relato), e a linha de auditoria existe para
+  // dizer O QUE mudou — a ordem nova já está em `pedido.ordem_dos_campos`.
+  // Duplicar a configuração ali encheria a tabela sem responder pergunta nenhuma.
+  const updatesParaAuditoria = updates.map((u) => {
+    if (u.patch.settings === undefined) return u;
+    const patchSemSettings = { ...u.patch };
+    delete patchSemSettings.settings;
+    return { ...u, patch: patchSemSettings };
+  });
+
   if (updates.length > 0) {
     void audit({
       // Tirar do arquivo tem código PRÓPRIO, espelhando o `pipeline.archived`
@@ -384,7 +395,7 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
       resourceType: "crm_pipeline",
       resourceId: pipelineId,
       requestId,
-      metadata: { pedido, updates },
+      metadata: { pedido, updates: updatesParaAuditoria },
     });
   }
 
