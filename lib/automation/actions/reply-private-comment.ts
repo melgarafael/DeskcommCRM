@@ -51,6 +51,7 @@ import { checarGuardasDoContatoSemTelefone } from "@/lib/automation/guarda-do-co
 import { instanteDoEnvio } from "@/lib/automation/instante-do-envio";
 import { statusDoMotivoDaRespostaPrivada } from "@/lib/automation/reply-private-comment-motivos";
 import { renderTemplate } from "@/lib/automation/template";
+import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { assertOrgOperante, OrgNaoOperanteError } from "@/lib/organizacao/operante";
 import type { ActionCtx, ActionResultDetail } from "@/lib/automation/types";
 import { SOCIAL_PROVIDER } from "@/lib/channels/social/catalog";
@@ -271,15 +272,20 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
   // validado acima; aqui só se garante que nome/display_name não fiquem vazios
   // por uma leitura parcial.
   const contatoAtualObj = contatoAtual as Record<string, unknown>;
+  // A mesma régua de "como se chama esta pessoa" usada na tela: nome escolhido
+  // > nome do canal, sem identificador técnico. O template não pode montar uma
+  // sétima cópia da cadeia à mão.
+  const nomeParaOTexto = nomeDoContato({
+    ...(contatoDoContextoObjeto as Record<string, unknown>),
+    ...contatoAtualObj,
+  });
   const contextoDoRender = {
     ...ctx.context,
     contact: {
       ...(contatoDoContextoObjeto as Record<string, unknown>),
       ...contatoAtualObj,
-      name: contatoAtualObj.name ?? (contatoDoContextoObjeto as { name?: unknown }).name,
-      display_name:
-        contatoAtualObj.display_name ??
-        (contatoDoContextoObjeto as { display_name?: unknown }).display_name,
+      name: nomeParaOTexto,
+      display_name: nomeParaOTexto,
     },
   };
   const mensagem = renderTemplate(template, contextoDoRender, undefined, agora).trim();
