@@ -34,6 +34,9 @@ function status(over: Partial<BudgetStatus> = {}): BudgetStatus {
     blocked_now: false,
     gasto_incompleto: false,
     current_period_start: "2026-10-01",
+    // O mês de custo vem do banco (#5021): o filtro de "já avisei neste mês"
+    // usa `periodo.inicio`, não o relógio local.
+    periodo: { inicio: "2026-10-01T03:00:00+00:00", dia: "2026-10-01", fuso: "America/Sao_Paulo" },
     last_alarm_sent_at: null,
     updated_at: new Date().toISOString(),
     ...over,

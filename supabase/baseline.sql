@@ -9792,6 +9792,116 @@ alter table public.system_version
 comment on column public.system_version.has_known_release is
   'false quando o agente do host nunca viu nenhuma tag v* no repositório (fork sem releases). Default true preserva o comportamento anterior para agentes antigos que ainda não enviam este campo.';
 
+-- ---- o mês de custo é o mês da ORGANIZAÇÃO (migration 9711) ----
+--
+-- Mora AQUI, antes do gatilho e dos recomputos da 0095 e da 0140, porque os três
+-- precisam da função no INSTALL: `install.sh` aplica o arquivo inteiro e em
+-- ordem, e um `create or replace function` que chama `fn_mes_de_custo` só pode
+-- ser criado depois dela. É a mesma dança de ordem que a 0159 documenta para
+-- entrar antes da VARREDURA anon.
+--
+-- O corte do mês de cobrança de IA era `date_trunc('month', now())` — o fuso da
+-- SESSÃO, UTC em qualquer VPS. No Brasil o mês vira às 21h do último dia: o
+-- gasto das 21h às 24h entrava no mês seguinte e o teto era liberado três horas
+-- antes. A régua passa a ser o fuso DECLARADO da organização, a mesma do
+-- faturamento (#5904) e da agenda, com o padrão do produto quando a coluna está
+-- vazia ou não é um fuso. Racional completo na migration 9711.
+--
+-- O contador `ai_budgets.current_month_consumed_cents` era somado para sempre:
+-- o gatilho não olhava a data e nada reiniciava. Agora é do PERÍODO — a
+-- primeira chamada de um mês novo reinicia o valor, e linha de mês passado
+-- (backfill, chamada atrasada) não entra na conta.
+--
+-- A definição de `fn_gasto_de_ia_do_mes` (parte C da 9711) é editada NO LUGAR
+-- no bloco da 0159, e a do aviso de 80% do plano (parte D) no bloco da cobrança:
+-- são as últimas definições de cada uma, como manda a doutrina do arquivo.
+
+-- ---- A · em que dia começou o mês de custo: a ÚNICA definição (#5021) ----
+create or replace function public.fn_mes_de_custo(
+  p_org uuid,
+  p_agora timestamptz default now()
+)
+returns table (inicio timestamptz, dia date, fuso text)
+language plpgsql
+stable
+security invoker
+set search_path = public, pg_temp
+as $fn$
+declare
+  v_fuso   text;
+  v_inicio timestamptz;
+begin
+  -- O fuso DECLARADO da organização, lido UMA vez. Organização inexistente (ou
+  -- invisível pela RLS, já que a função é INVOKER) e coluna vazia caem no
+  -- padrão do produto.
+  select nullif(btrim(coalesce(o.timezone, '')), '') into v_fuso
+    from public.organizations o
+   where o.id = p_org;
+
+  begin
+    v_inicio := date_trunc('month', p_agora at time zone coalesce(v_fuso, 'America/Sao_Paulo'))
+                  at time zone coalesce(v_fuso, 'America/Sao_Paulo');
+    v_fuso := coalesce(v_fuso, 'America/Sao_Paulo');
+  exception when invalid_parameter_value then
+    -- Fuso que não existe (`organizations.timezone` é texto livre): o mesmo
+    -- padrão do produto, e não um erro que derrubaria o teto inteiro.
+    v_inicio := date_trunc('month', p_agora at time zone 'America/Sao_Paulo')
+                  at time zone 'America/Sao_Paulo';
+    v_fuso := 'America/Sao_Paulo';
+  end;
+
+  return query select v_inicio, (v_inicio at time zone v_fuso)::date, v_fuso;
+end;
+$fn$;
+
+comment on function public.fn_mes_de_custo(uuid, timestamptz) is
+  'O mês de cobrança de IA da organização: (inicio = primeiro instante do mês no fuso da organização, dia = dia 1º civil nesse fuso, fuso = o fuso IANA usado). É a ÚNICA definição do corte do mês de custo — a régua do gasto (fn_gasto_de_ia_do_mes), o aviso de limiar (SQL_ORCAMENTO), o aviso de 80% do plano (fn_cobranca_avisar_teto_de_ia), o gatilho do contador e os recomputos de install/update chamam esta função, e o app a chama por RPC em vez de calcular "dia 1º em UTC". p_agora existe para o invariante poder perguntar "e às 22h de 31/01?"; produção não passa. Fuso vazio ou inválido cai em America/Sao_Paulo, o padrão do produto. security invoker: recebe a organização por argumento e não valida membership.';
+
+revoke execute on function public.fn_mes_de_custo(uuid, timestamptz) from public, anon, authenticated;
+grant  execute on function public.fn_mes_de_custo(uuid, timestamptz) to service_role;
+
+-- ---- B · o contador do orçamento é do PERÍODO (#5021, item 3) ----
+create or replace function public.fn_update_budget_consumption()
+returns trigger
+language plpgsql
+security definer
+set search_path to 'public'
+as $fn$
+declare
+  v_mes record;
+begin
+  select * into v_mes from public.fn_mes_de_custo(NEW.organization_id);
+
+  -- Linha de MÊS PASSADO (o backfill da 0130, uma chamada que chegou atrasada)
+  -- não é gasto DESTE mês: somá-la aqui era o que fazia o contador carregar o
+  -- histórico inteiro para dentro de um teto mensal.
+  if NEW.created_at is null or NEW.created_at < v_mes.inicio then
+    return NEW;
+  end if;
+
+  insert into public.ai_budgets (organization_id, current_month_consumed_cents, current_period_start)
+  values (NEW.organization_id, coalesce(NEW.cost_cents, 0), v_mes.dia)
+  on conflict (organization_id) do update
+  set current_month_consumed_cents =
+        case
+          -- Primeira chamada de um mês novo: o valor do mês anterior NÃO é base.
+          when public.ai_budgets.current_period_start is distinct from excluded.current_period_start
+            then coalesce(NEW.cost_cents, 0)
+          else public.ai_budgets.current_month_consumed_cents + coalesce(NEW.cost_cents, 0)
+        end,
+      current_period_start = excluded.current_period_start,
+      updated_at = now();
+  return NEW;
+end;
+$fn$;
+
+comment on function public.fn_update_budget_consumption() is
+  'Mantém ai_budgets.current_month_consumed_cents e current_period_start. O contador é do PERÍODO (#5021): a primeira chamada de um mês novo reinicia o valor, e linha de mês passado não entra na conta. O corte do mês é fn_mes_de_custo (fuso da organização).';
+
+revoke all     on function public.fn_update_budget_consumption() from public;
+revoke execute on function public.fn_update_budget_consumption() from anon, authenticated;
+grant  all     on function public.fn_update_budget_consumption() to service_role;
+
 -- ---- orçamento de IA conta o runtime real (migration 0095) ----
 -- O gatilho de consumo existia só em ai_invocations (workers legados); o
 -- agent-engine grava em llm_calls, então o contador ficava zerado e o alarme
@@ -9809,15 +9919,23 @@ create trigger trg_llm_calls_budget
 -- not exist` (medido). Quem dá a última palavra é o bloco da migration 0140,
 -- depois do backfill: ele ATRIBUI o gasto real do mês, contando cada linha uma
 -- vez só, e o valor deste bloco é sobrescrito.
-insert into public.ai_budgets (organization_id, current_month_consumed_cents)
+--
+-- O corte do mês aqui já é o da ORGANIZAÇÃO (`fn_mes_de_custo`, migration 9711):
+-- deixá-lo em UTC faria o `update.sh` gravar, entre 21h e 24h do último dia, um
+-- contador com três horas do mês seguinte — e o recomputo seguinte é o único
+-- momento em que alguém olha esse número no banco parado.
+insert into public.ai_budgets (organization_id, current_month_consumed_cents, current_period_start)
 select o.id,
-       coalesce((select sum(cost_cents) from public.llm_calls c
-                 where c.organization_id = o.id and c.created_at >= date_trunc('month', now())), 0)
-     + coalesce((select sum(cost_cents) from public.ai_invocations i
-                 where i.organization_id = o.id and i.created_at >= date_trunc('month', now())), 0)
+       coalesce((select sum(c.cost_cents) from public.llm_calls c
+                 where c.organization_id = o.id and c.created_at >= f.inicio), 0)
+     + coalesce((select sum(i.cost_cents) from public.ai_invocations i
+                 where i.organization_id = o.id and i.created_at >= f.inicio), 0),
+       f.dia
 from public.organizations o
+cross join lateral public.fn_mes_de_custo(o.id) f
 on conflict (organization_id) do update
 set current_month_consumed_cents = excluded.current_month_consumed_cents,
+    current_period_start = excluded.current_period_start,
     updated_at = now();
 
 -- ---- modelo de LLM padrão da organização (migration 0096) ----
@@ -11709,20 +11827,27 @@ comment on table public.ai_invocations is
 -- o gasto real do mês, contando cada linha uma vez só. Vale qualquer que tenha
 -- sido o estado deixado pelo trigger, e a re-aplicação chega no mesmo número.
 -- Racional completo em supabase/migrations/20260808050000_0140_*.sql.
-insert into public.ai_budgets (organization_id, current_month_consumed_cents)
+--
+-- O mês é o da ORGANIZAÇÃO (`fn_mes_de_custo`, migration 9711) desde o #5021, e
+-- a linha passa a carregar TAMBÉM `current_period_start`: é ele que faz a
+-- primeira chamada do mês seguinte REINICIAR o contador em vez de somar ao mês
+-- anterior (gatilho do bloco da 9711). Sem isso, o `update.sh` gravaria um
+-- número certo com um rótulo de período velho, e o gatilho somaria por cima.
+insert into public.ai_budgets (organization_id, current_month_consumed_cents, current_period_start)
 select o.id,
        coalesce((select sum(c.cost_cents) from public.llm_calls c
-                 where c.organization_id = o.id
-                   and c.created_at >= date_trunc('month', now())), 0)
+                 where c.organization_id = o.id and c.created_at >= f.inicio), 0)
      + coalesce((select sum(i.cost_cents) from public.ai_invocations i
-                 where i.organization_id = o.id
-                   and i.created_at >= date_trunc('month', now())
+                 where i.organization_id = o.id and i.created_at >= f.inicio
                    and not exists (
                      select 1 from public.llm_calls c2 where c2.legacy_invocation_id = i.id
-                   )), 0)
+                   )), 0),
+       f.dia
 from public.organizations o
+cross join lateral public.fn_mes_de_custo(o.id) f
 on conflict (organization_id) do update
 set current_month_consumed_cents = excluded.current_month_consumed_cents,
+    current_period_start = excluded.current_period_start,
     updated_at = now();
 -- ---- telefone do contato @lid (migration 0122) ----
 -- O kit self-host aplica SÓ este arquivo — no install (banco novo, ON_ERROR_STOP)
@@ -13390,25 +13515,39 @@ notify pgrst, 'reload schema';
 -- `create function` ancorado em início de linha depois dele, e o regex não
 -- distingue definer de invoker. É a mesma dança em dois blocos que a 0158 teve de
 -- fazer: a função aqui, o resto da migration no fim do arquivo.
-create or replace function public.fn_gasto_de_ia_do_mes(p_org uuid)
+--
+-- O MÊS deixou de ser o do servidor no #5021 (migration 9711): o corte é
+-- `fn_mes_de_custo(p_org)`, no fuso da organização. O segundo argumento
+-- (`p_agora`, default `now()`) existe para o invariante poder perguntar "e às 22h
+-- de 31/01?"; nenhum chamador de produção o passa.
+create or replace function public.fn_gasto_de_ia_do_mes(
+  p_org uuid,
+  p_agora timestamptz default now()
+)
 returns numeric
   language sql
   stable
   security invoker
   set search_path to 'public', 'pg_temp'
-as $$
+as $fn$
   select coalesce(sum(cost_cents), 0)::numeric
     from public.llm_calls
    where organization_id = p_org
-     and created_at >= date_trunc('month', now());
-$$;
+     and created_at >= (select f.inicio from public.fn_mes_de_custo(p_org, p_agora) f);
+$fn$;
 
-comment on function public.fn_gasto_de_ia_do_mes(uuid) is
-  'Gasto de IA da organização no mês corrente, em centavos de DÓLAR (llm_calls.cost_cents vem de pricing.ts, que calcula em USD). É a ÚNICA definição de gasto do produto: o gate a chama dentro de SQL_ORCAMENTO (lib/agent-engine/edge/llm/orcamento.ts), a tela a chama por RPC e o painel de saúde por tenant a chama. O dashboard de plataforma (app/api/v1/admin/dashboard/kpis) AINDA lê ai_budgets.current_month_consumed_cents, um contador acumulado que nada zera, e por isso pode divergir — a divergência está declarada naquele arquivo e o alerta de lá nunca é critical. Query inline de sum(cost_cents) em outro lugar é uma segunda régua, e a segunda régua sempre diverge — vigiado por tests/unit/orcamento-uma-regua-de-gasto.test.ts. security invoker: recebe a organização por argumento e não valida membership, então definer aqui seria leitura cross-tenant.';
+-- A assinatura de UM argumento sai DEPOIS que a de dois existe: durante o
+-- `update.sh` a chamada de um argumento passa a resolver nesta pelo DEFAULT, e
+-- não existe instante em que a régua não exista — o gate a chama a cada
+-- chamada de IA paga.
+drop function if exists public.fn_gasto_de_ia_do_mes(uuid);
 
-revoke execute on function public.fn_gasto_de_ia_do_mes(uuid)
+comment on function public.fn_gasto_de_ia_do_mes(uuid, timestamptz) is
+  'Gasto de IA da organização no mês corrente, em centavos de DÓLAR (llm_calls.cost_cents vem de pricing.ts, que calcula em USD). É a ÚNICA definição de gasto do produto: o gate a chama dentro de SQL_ORCAMENTO (lib/agent-engine/edge/llm/orcamento.ts), a tela a chama por RPC e o painel de saúde por tenant a chama. O mês é o da ORGANIZAÇÃO (#5021): vem de fn_mes_de_custo, nunca de date_trunc em UTC — no Brasil o mês vira às 21h do último dia. p_agora existe para o invariante; produção não passa. security invoker: recebe a organização por argumento e não valida membership, então definer aqui seria leitura cross-tenant.';
+
+revoke execute on function public.fn_gasto_de_ia_do_mes(uuid, timestamptz)
   from public, anon, authenticated;
-grant  execute on function public.fn_gasto_de_ia_do_mes(uuid)
+grant  execute on function public.fn_gasto_de_ia_do_mes(uuid, timestamptz)
   to service_role;
 
 notify pgrst, 'reload schema';
@@ -49597,27 +49736,31 @@ $$;
 revoke execute on function public.fn_cobranca_registrar_aviso(uuid, text, timestamptz, text, text, text) from public, anon, authenticated;
 grant execute on function public.fn_cobranca_registrar_aviso(uuid, text, timestamptz, text, text, text) to service_role;
 
--- 80% do teto de IA do plano: um aviso por organização por mês (mês em UTC).
--- A trava consultiva por org (chave 2284, vizinha das 2281-2282 do PR 2)
+-- 80% do teto de IA do plano: um aviso por organização por mês. A trava
+-- consultiva por org (chave 2284, vizinha das 2281-2282 do PR 2)
 -- faz do "já avisei este mês?" e do INSERT uma coisa só.
+--
+-- O "mês" é o da ORGANIZAÇÃO desde o #5021 (migration 9711): `fn_mes_de_custo`.
+-- Em UTC, uma organização brasileira podia receber DOIS avisos na mesma noite —
+-- um às 21h contando no mês novo e outro depois da meia-noite.
 create or replace function public.fn_cobranca_avisar_teto_de_ia(p_org uuid, p_titulo text, p_corpo text)
 returns boolean
 language plpgsql
 security invoker
 set search_path = ''
-as $$
+as $fn$
 begin
   perform pg_advisory_xact_lock(hashtextextended(p_org::text, 2284));
   if exists (select 1 from public.agent_inbox_items
               where organization_id = p_org and kind = 'cobranca' and ref_kind = 'plano'
-                and created_at >= date_trunc('month', now())) then
+                and created_at >= public.fn_mes_de_custo(p_org)) then
     return false;
   end if;
   insert into public.agent_inbox_items (organization_id, kind, severity, title, body, ref_kind, ref_id)
   values (p_org, 'cobranca', 'warn', p_titulo, p_corpo, 'plano', p_org);
   return true;
 end;
-$$;
+$fn$;
 
 revoke execute on function public.fn_cobranca_avisar_teto_de_ia(uuid, text, text) from public, anon, authenticated;
 grant execute on function public.fn_cobranca_avisar_teto_de_ia(uuid, text, text) to service_role;

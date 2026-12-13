@@ -97,16 +97,16 @@ export async function podeGastarComIa(
 
     // "Neste mês", e não "aberto" — a mesma régua da CTE `avisado_antes` e do
     // guard legado: fechar o aviso à mão não pode virar bypass do bloqueio.
+    // O mês vem do status, que o pergunta ao banco (#5021): em UTC, um aviso
+    // gravado às 21h do último dia do mês ficava invisível até a meia-noite e a
+    // condição 6 voltava a valer na mesma noite.
     const agora = new Date();
-    const inicioDoMes = new Date(
-      Date.UTC(agora.getUTCFullYear(), agora.getUTCMonth(), 1),
-    ).toISOString();
     const { count, error: erroDoAviso } = await admin
       .from("agent_inbox_items")
       .select("id", { count: "exact", head: true })
       .eq("organization_id", organizationId)
       .eq("kind", "budget_warning")
-      .gte("created_at", inicioDoMes);
+      .gte("created_at", status.periodo.inicio);
     if (erroDoAviso) {
       // Sem saber se houve aviso, a condição 6 resolve para "não avisou" — o
       // lado que segue, nunca o que bloqueia sem aviso.
