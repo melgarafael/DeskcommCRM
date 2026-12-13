@@ -32,6 +32,7 @@ function deps(opts: { canalFora?: boolean } = {}): DepsDeGrupos {
       return [{ chatId: DA_CONEXAO, subject: "Equipe" }];
     }),
     setGroupIntake: vi.fn(async () => true),
+    garantirConversaDoGrupo: vi.fn(async () => null),
     audit: vi.fn(async () => {}),
     agora: () => new Date("2026-10-26T12:00:00.000Z"),
   };

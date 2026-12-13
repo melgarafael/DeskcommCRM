@@ -114,6 +114,10 @@ function deps(
       ? { lerFiltroDeGrupos: vi.fn(async () => opts.filtro ?? null) }
       : {}),
     setGroupIntake: vi.fn(async () => opts.confirma ?? true),
+    // #2103 — a conversa do grupo nasce no "ligar". O dublê só registra a
+    // chamada: a criação de verdade (contato + conversa, idempotente) é da
+    // `garantirConversaDoGrupo` do ingest, testada lá.
+    garantirConversaDoGrupo: vi.fn(async () => ({ contactId: "c1", conversationId: "cv1" })),
     ...(opts.acervo ? { trazerAcervoDoGrupo: vi.fn(async () => opts.acervo!) } : {}),
     audit: vi.fn(async () => {}),
     agora: () => new Date("2026-09-23T12:00:00.000Z"),
