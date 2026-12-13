@@ -180,7 +180,7 @@ export function SeletorDoResultado({
         ))}
       </select>
       {naoLigar && (
-        <p id="resultado-cold-call-motivo" className="mt-1 text-xs font-medium text-error" data-testid="motivo-sem-resultado">
+        <p id="resultado-cold-call-motivo" className="mt-1 text-xs font-medium text-error-fg" data-testid="motivo-sem-resultado">
           {t("Não ligar")} · {t(ROTULO_DE_NAO_LIGAR[naoLigar])}
         </p>
       )}
@@ -566,7 +566,7 @@ function Fila({
                       <td className="px-3 py-2.5 text-text">{t("Ligação")}</td>
                       <td className="px-3 py-2.5 text-text">
                         {lead.nao_ligar ? (
-                          <span className="font-medium text-error" data-testid="nao-ligar">
+                          <span className="font-medium text-error-fg" data-testid="nao-ligar">
                             {t("Não ligar")} · {t(ROTULO_DE_NAO_LIGAR[lead.nao_ligar])}
                           </span>
                         ) : lead.tentativas === 0 && lead.etapa === "na-fila" ? (
@@ -1137,7 +1137,7 @@ function Sessao({
               )}
               <div className="mt-3 flex gap-2">
                 {naLinha ? (
-                  <Button variant="outline" className="flex-1 border-error/50 text-error transition-transform active:scale-[.98]" onClick={ligacao.desligar} data-testid="desligar">
+                  <Button variant="outline" className="flex-1 border-error/50 text-error-fg transition-transform active:scale-[.98]" onClick={ligacao.desligar} data-testid="desligar">
                     <PhoneX size={16} className="mr-2" aria-hidden /> {t("Desligar")}
                   </Button>
                 ) : lead.nao_ligar ? (
