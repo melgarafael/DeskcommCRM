@@ -1,4 +1,6 @@
 {
+  "Pergunte ou peça alterações no fluxo...": "Ask a question or request changes to the flow...",
+  "Pergunte ou peça alterações na automação...": "Ask a question or request changes to the automation...",
   "Dono da carteira dos contatos criados": "Owner of the created contacts' portfolio",
   "Eu (quem importa)": "Me (who imports)",
   "Já cadastrado como": "Already registered as",
@@ -5879,6 +5881,7 @@
   "digite na hora": "enter it at the time",
   "Opcional. Vira o valor sugerido na comanda, e pode ser mudado lá.": "Optional. Becomes the suggested amount on the service order, and can be changed there.",
   "Atendimentos sem comanda": "Appointments without a service order",
+  "Limite de {n} atendimentos por lote. Desmarque um para escolher outro.": "Limit of {n} appointments per batch. Uncheck one to select another.",
   "Já aconteceram e ninguém faturou. Marque o que quer cobrar.": "They've already happened and haven't been billed. Mark what you want to charge for.",
   "sem preço no serviço": "no price set on the service",
   "Faturar": "Bill",
@@ -15423,7 +15426,6 @@
   "Aplicar ao rascunho": "Apply to draft",
   "Pedido para a IA": "Request for the AI",
   "O rascunho mudou. Repita o pedido para usar a versão atual.": "The draft has changed. Repeat the request to use the current version.",
-  "Pergunte ou peça alterações no rascunho...": "Ask a question or request changes to the draft...",
   "Histórico indisponível nesta empresa.": "History unavailable in this organization.",
   "Recolher conversa": "Collapse conversation",
   "O rascunho mudou em outra sessão. Abra outra aba para comparar antes de salvar.": "The draft changed in another session. Open another tab to compare before saving.",

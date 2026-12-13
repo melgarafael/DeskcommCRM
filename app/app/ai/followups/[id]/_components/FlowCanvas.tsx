@@ -434,15 +434,6 @@ function FlowCanvasInner({ flowId, initialData, sessaoIA }: Props) {
             <Background />
             <Controls fitViewOptions={ENQUADRAMENTO} position="bottom-left" showInteractive className="[@media(max-height:480px)]:flex-row!" />
           </ReactFlow>
-          {sessaoIA && surface === "followup" && <ChatDoEditor
-            key={`${sessaoIA.organizacao}:${sessaoIA.usuario}:${flowId}`} sessao={sessaoIA}
-            superficie="followup" id={flowId} rascunho={liveGraph} iguais={graphsEqual}
-            aplicar={(graph) => {
-              const proximo = toReactFlow(graph);
-              setNodes(proximo.nodes); setEdges(proximo.edges); setSettings(graph.settings);
-              setSelectedNodeId(null); setSelectedEdgeId(null);
-            }}
-          />}
         </div>
         <Button
           type="button"
@@ -453,6 +444,24 @@ function FlowCanvasInner({ flowId, initialData, sessaoIA }: Props) {
         >
           <Plus size={14} aria-hidden /> {t("Adicionar nó")}
         </Button>
+
+        {sessaoIA && surface === "followup" && (
+          // A barra mora à direita dos Controls do canto inferior esquerdo: o
+          // recuo é a borda do canvas (0, lg:15rem, xl:16rem) mais margem (15px),
+          // botão (26px; 44px ao toque) e folga, já descontado o px-11/sm:px-5
+          // da barra. Em janela baixa os Controls deitam em linha e a barra sobe.
+          <div className={`pointer-events-none absolute inset-y-0 right-0 left-7 sm:left-13 lg:left-[calc(15rem+3.25rem)] xl:left-[calc(16rem+3.25rem)] [@media(max-height:480px)]:bottom-12 ${selectedNode || selectedEdge ? "lg:right-[clamp(19rem,30vw,26rem)]" : ""}`}>
+            <ChatDoEditor
+              key={`${sessaoIA.organizacao}:${sessaoIA.usuario}:${flowId}`} sessao={sessaoIA}
+              superficie="followup" id={flowId} rascunho={liveGraph} iguais={graphsEqual}
+              aplicar={(graph) => {
+                const proximo = toReactFlow(graph);
+                setNodes(proximo.nodes); setEdges(proximo.edges); setSettings(graph.settings);
+                setSelectedNodeId(null); setSelectedEdgeId(null);
+              }}
+            />
+          </div>
+        )}
 
       {/* Com o canvas ocupando a página inteira, os formulários precisam
           flutuar SOBRE ele: como irmãos no fluxo normal ficariam fora da tela.

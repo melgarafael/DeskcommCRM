@@ -5281,6 +5281,8 @@ export type Database = {
           atraso_minimo_ms: number | null;
           atraso_notar_ms: number | null;
           channel_session_id: string;
+          conversas_novas_por_dia: number | null;
+          conversas_novas_por_hora: number | null;
           created_at: string;
           health_knobs: Json | null;
           jitter_max_ms: number | null;
@@ -5305,6 +5307,8 @@ export type Database = {
           atraso_minimo_ms?: number | null;
           atraso_notar_ms?: number | null;
           channel_session_id: string;
+          conversas_novas_por_dia?: number | null;
+          conversas_novas_por_hora?: number | null;
           created_at?: string;
           health_knobs?: Json | null;
           jitter_max_ms?: number | null;
@@ -5328,6 +5332,8 @@ export type Database = {
           atraso_minimo_ms?: number | null;
           atraso_notar_ms?: number | null;
           channel_session_id?: string;
+          conversas_novas_por_dia?: number | null;
+          conversas_novas_por_hora?: number | null;
           created_at?: string;
           health_knobs?: Json | null;
           jitter_max_ms?: number | null;
@@ -5611,6 +5617,9 @@ export type Database = {
       channel_session_health: {
         Row: {
           channel_session_id: string;
+          episode_drops: number;
+          episode_origin: string | null;
+          episode_started_at: string | null;
           escalated_status: string | null;
           health_held_at: string | null;
           health_hold_active: boolean;
@@ -5625,6 +5634,9 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           channel_session_id: string;
+          episode_drops?: number;
+          episode_origin?: string | null;
+          episode_started_at?: string | null;
           escalated_status?: string | null;
           health_held_at?: string | null;
           health_hold_active?: boolean;
@@ -5638,6 +5650,9 @@ export type Database = {
         };
         Update: {
           channel_session_id?: string;
+          episode_drops?: number;
+          episode_origin?: string | null;
+          episode_started_at?: string | null;
           escalated_status?: string | null;
           health_held_at?: string | null;
           health_hold_active?: boolean;
@@ -11510,6 +11525,7 @@ export type Database = {
       };
       messages: {
         Row: {
+          abre_conversa: boolean;
           ack: number | null;
           activity_id: string | null;
           body: string | null;
@@ -11550,6 +11566,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          abre_conversa?: boolean;
           ack?: number | null;
           activity_id?: string | null;
           body?: string | null;
@@ -11589,6 +11606,7 @@ export type Database = {
           updated_at?: string;
         };
         Update: {
+          abre_conversa?: boolean;
           ack?: number | null;
           activity_id?: string | null;
           body?: string | null;

@@ -572,3 +572,89 @@ describe("GruposSheet — tradução das frases da liberação (#5365)", () => {
     }
   });
 });
+
+// ── #5849 — a chave por NÚMERO "Ligar grupos novos automaticamente" ─────────
+describe("GruposSheet — a chave de grupos novos (#5849)", () => {
+  const CHAVE = { name: "Ligar grupos novos automaticamente" } as const;
+
+  it("vem desligada quando o servidor não manda a chave (padrão de hoje)", async () => {
+    fetchMock.mockReturnValueOnce(resposta([]));
+    render(<GruposSheet channelId="s1" onClose={() => {}} />);
+    const chave = await screen.findByRole("switch", CHAVE);
+    expect(chave).not.toBeChecked();
+    expect(screen.getByText(/entra já ligado no chat/i)).toBeInTheDocument();
+  });
+
+  it("vem ligada quando o servidor manda `ligar_grupos_novos: true`", async () => {
+    fetchMock.mockReturnValueOnce(respostaComMeta([], { ligar_grupos_novos: true }));
+    render(<GruposSheet channelId="s1" onClose={() => {}} />);
+    expect(await screen.findByRole("switch", CHAVE)).toBeChecked();
+  });
+
+  it("ligar sem nenhum grupo ligado pede o aviso de volume antes de enviar", async () => {
+    fetchMock.mockReturnValueOnce(resposta([]));
+    render(<GruposSheet channelId="s1" onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("switch", CHAVE));
+
+    expect(await screen.findByText(/passa a enviar mensagens de todos os grupos/i)).toBeInTheDocument();
+    // Nada foi enviado: o aviso vem ANTES.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    fetchMock.mockReturnValueOnce(resposta({ ligar_grupos_novos: true, registrado: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Ligar mesmo assim" }));
+
+    await waitFor(() => expect(screen.getByRole("switch", CHAVE)).toBeChecked());
+    const put = fetchMock.mock.calls.find((c: unknown[]) => (c[1] as RequestInit | undefined)?.method === "PUT")!;
+    expect(JSON.parse(String((put[1] as RequestInit).body))).toEqual({ ligar_grupos_novos: true });
+  });
+
+  it("com um grupo já ligado, ligar a chave envia direto: o número já recebe grupos", async () => {
+    fetchMock
+      .mockReturnValueOnce(
+        resposta([{ chatId: "1@g.us", subject: "A", enabled: true, enabledAt: "x", presente: true }]),
+      )
+      .mockReturnValueOnce(resposta({ ligar_grupos_novos: true, registrado: true }));
+    render(<GruposSheet channelId="s1" onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("switch", CHAVE));
+    expect(screen.queryByText(/passa a enviar mensagens de todos os grupos/i)).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("switch", CHAVE)).toBeChecked());
+  });
+
+  it("canal sem confirmar o filtro (502) mantém a chave desligada e diz que nada mudou", async () => {
+    fetchMock
+      .mockReturnValueOnce(
+        resposta([{ chatId: "1@g.us", subject: "A", enabled: true, enabledAt: "x", presente: true }]),
+      )
+      .mockReturnValueOnce(resposta({ code: "filtro_nao_confirmado" }, 502));
+    render(<GruposSheet channelId="s1" onClose={() => {}} />);
+    const chave = await screen.findByRole("switch", CHAVE);
+    fireEvent.click(chave);
+    expect(await screen.findByText(/não confirmou a mudança/i)).toBeInTheDocument();
+    expect(chave).not.toBeChecked();
+  });
+
+  it("chave que não ficou gravada no CRM avisa e não se mostra ligada", async () => {
+    fetchMock
+      .mockReturnValueOnce(
+        resposta([{ chatId: "1@g.us", subject: "A", enabled: true, enabledAt: "x", presente: true }]),
+      )
+      .mockReturnValueOnce(resposta({ ligar_grupos_novos: true, registrado: false }));
+    render(<GruposSheet channelId="s1" onClose={() => {}} />);
+    const chave = await screen.findByRole("switch", CHAVE);
+    fireEvent.click(chave);
+    expect(await screen.findByText(/não ficou gravada no CRM/i)).toBeInTheDocument();
+    expect(chave).not.toBeChecked();
+  });
+
+  it("as frases novas da chave têm espanhol no dicionário", () => {
+    const novas = [
+      "Ligar grupos novos automaticamente",
+      "Ligada, todo grupo novo deste número entra já ligado no chat e o que o WhatsApp já guardou da conversa é trazido junto. A IA continua calada até você ligar a chave dela em cada grupo. Desligada, todo grupo novo nasce fora do chat, como hoje.",
+      "O WhatsApp não confirmou a mudança. Nada foi alterado; tente de novo.",
+      "A chave não ficou gravada no CRM: os grupos novos voltam a entrar desligados na próxima leitura. Tente de novo.",
+    ];
+    for (const chave of novas) {
+      expect(DICIONARIO[chave]?.es, `falta o espanhol de ${JSON.stringify(chave)}`).toBeTruthy();
+    }
+  });
+});
