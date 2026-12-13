@@ -496,8 +496,8 @@ const listRunsShape = {
 export const crmListAutomationRuns: McpToolDefinition<typeof listRunsShape> = {
   name: "crm_list_automation_runs",
   description:
-    "Histórico das regras automáticas (mais recentes primeiro): regra, status " +
-    "(success|partial|failed|skipped), quando, falhas e motivos dos pulos esperados. only_failures=true responde " +
+    "Histórico do que as regras automáticas dispararam (mais recentes primeiro): qual regra, status " +
+    "(success|partial|failed), quando, e o detalhe SÓ das ações que falharam. Use only_failures=true para responder " +
     "'o que parou de funcionar?'. Sem rule_id, traz a org inteira.",
   inputSchema: listRunsShape,
   category: "read",

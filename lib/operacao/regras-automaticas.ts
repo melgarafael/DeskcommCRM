@@ -22,12 +22,6 @@
  */
 import { ApiError } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
-import {
-  motivosEsperadosDaRespostaPrivada,
-  runSemFalhaReal,
-  runSoTemRespostaPrivadaIgnorada,
-  type AcaoDeRunDaRespostaPrivada,
-} from "@/lib/automation/reply-private-comment-motivos";
 import { contarCondicoes, type Conditions } from "@/lib/automation/conditions";
 import {
   MENSAGEM_CAMPO_DE_DATA_DO_CONTATO,
@@ -182,18 +176,10 @@ export async function definirRegraAtiva(
 export interface ExecucaoVisivel {
   id: string;
   regra: string | null;
-  /**
-   * `skipped` quando a ÚNICA ação é a resposta privada e todos os pulos são
-   * esperados (janela de 7 dias, já respondido, lista de teste, anonimização).
-   * O banco continua gravando `failed` (doutrina do agregador); este é o
-   * desfecho que a tela e o MCP leem.
-   */
   status: string;
   quando: string;
   /** Só as que NÃO deram certo — o resto é ruído para quem investiga. */
   falhas: Array<{ acao: string; erro: string }>;
-  /** Motivos dos pulos esperados, para a operação não perder a explicação. */
-  motivos?: string[];
 }
 
 /**
@@ -211,35 +197,26 @@ export async function execucoesDasRegras(
 ): Promise<ExecucaoVisivel[]> {
   if (input.ruleId) await regraDaOrg(deps, input.ruleId);
 
-  const base = () => {
-    let q = deps.supabase
-      .from("automation_rule_runs")
-      .select("id, status, created_at, actions_result, error, rule_id, automation_rules(name)")
-      .eq("organization_id", deps.organizationId)
-      // Duas ordens: `created_at` desempata o caso comum, e o `id` dá ordem
-      // ESTÁVEL para paginação (duas execuções no mesmo instante não podem
-      // trocar de página e sumir ou repetir).
-      .order("created_at", { ascending: false })
-      .order("id", { ascending: false });
-    if (input.ruleId) q = q.eq("rule_id", input.ruleId);
-    return q;
-  };
+  let q = deps.supabase
+    .from("automation_rule_runs")
+    .select("id, status, created_at, actions_result, error, rule_id, automation_rules(name)")
+    .eq("organization_id", deps.organizationId)
+    .order("created_at", { ascending: false })
+    .limit(input.limite);
+  if (input.ruleId) q = q.eq("rule_id", input.ruleId);
+  if (input.apenasFalhas) q = q.in("status", ["failed", "partial"]);
 
-  const mapear = (r: Record<string, unknown>): ExecucaoVisivel => {
+  const { data, error } = await q;
+  if (error) throw new ApiError(500, "internal_error", undefined, deps.requestId, error.message);
+
+  return ((data ?? []) as unknown as Array<Record<string, unknown>>).map((r) => {
     const resultados = Array.isArray(r.actions_result)
-      ? (r.actions_result as Array<{
-          type?: unknown;
-          status?: unknown;
-          error?: unknown;
-          detail?: { reason?: unknown } | null;
-        }>)
+      ? (r.actions_result as Array<{ type?: unknown; status?: unknown; error?: unknown }>)
       : [];
-    const ignorado = runSoTemRespostaPrivadaIgnorada(resultados);
-    const motivos = motivosEsperadosDaRespostaPrivada(resultados);
     return {
       id: r.id as string,
       regra: nomeDaRegra(r.automation_rules),
-      status: ignorado ? "skipped" : (r.status as string),
+      status: r.status as string,
       quando: r.created_at as string,
       falhas: resultados
         .filter((a) => a?.status === "failed")
@@ -247,64 +224,8 @@ export async function execucoesDasRegras(
           acao: String(a?.type ?? "desconhecida"),
           erro: String(a?.error ?? r.error ?? "sem detalhe"),
         })),
-      ...(motivos.length > 0 ? { motivos } : {}),
     };
-  };
-
-  if (!input.apenasFalhas) {
-    const { data, error } = await base().limit(input.limite);
-    if (error) throw new ApiError(500, "internal_error", undefined, deps.requestId, error.message);
-    return ((data ?? []) as unknown as Array<Record<string, unknown>>).map(mapear);
-  }
-
-  // `only_failures` é uma pergunta sobre o QUE CONSERTAR. O banco grava os
-  // pulos esperados da resposta privada como `failed` (doutrina do agregador),
-  // então pegar os N mais recentes e só depois filtrar esconderia uma falha
-  // real atrás de N pulos. Filtra na aplicação e continua paginando, em ordem
-  // estável, até juntar `limite` falhas reais ou acabar os registros.
-  const PAGINA = 100;
-  const encontradas: ExecucaoVisivel[] = [];
-  // Cursor de CHAVES, não deslocamento: uma execução nova entrando no topo
-  // entre uma página e a seguinte empurraria a última linha da página anterior
-  // para a página 2, repetindo-a e escondendo a próxima. `created_at` + `id`
-  // (ordem desc) é a posição estável da última linha lida; a próxima página só
-  // traz o que vem DEPOIS dela, independentemente de inserções novas.
-  let cursor: { criado: string; id: string } | null = null;
-  while (encontradas.length < input.limite) {
-    let q = base().in("status", ["failed", "partial"]);
-    if (cursor) {
-      q = q.or(
-        `created_at.lt."${cursor.criado}",and(created_at.eq."${cursor.criado}",id.lt.${cursor.id})`,
-      );
-    }
-    const { data, error } = await q.range(0, PAGINA - 1);
-    if (error) throw new ApiError(500, "internal_error", undefined, deps.requestId, error.message);
-    const linhas = (data ?? []) as unknown as Array<Record<string, unknown>>;
-    for (const linha of linhas) {
-      const execucao = mapear(linha);
-      // O run misto (com uma falha real) permanece; só o "todos os pulos são
-      // esperados" some desta lista.
-      // A régua é a AUSÊNCIA DE FALHA REAL, não o selo do run: `add_tag`
-      // sucesso + DM que pulou de propósito vira `partial` no agregador, mas
-      // não tem nada para consertar. `ai_decide` que escolheu a DM entra pela
-      // ação-alvo.
-      const acoes = Array.isArray(linha.actions_result)
-        ? (linha.actions_result as AcaoDeRunDaRespostaPrivada[])
-        : [];
-      if (!runSemFalhaReal(acoes)) {
-        encontradas.push(execucao);
-        if (encontradas.length >= input.limite) break;
-      }
-    }
-    if (linhas.length < PAGINA) break;
-    const ultima = linhas[linhas.length - 1];
-    if (!ultima) break;
-    cursor = {
-      criado: String(ultima.created_at ?? ""),
-      id: String(ultima.id ?? ""),
-    };
-  }
-  return encontradas;
+  });
 }
 
 /**

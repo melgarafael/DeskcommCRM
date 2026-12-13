@@ -136,32 +136,14 @@ export interface AcaoDeRunDaRespostaPrivada {
   type?: unknown;
   status?: unknown;
   error?: unknown;
-  detail?: { reason?: unknown; acao_alvo?: unknown } | null;
-}
-
-/**
- * A ação que de fato executou a resposta privada. `ai_decide` devolve o
- * resultado da ação-alvo com `type: "ai_decide"` e o alvo em
- * `detail.acao_alvo`; olhar só o `type` faria a decisão escapar das duas
- * réguas (página e MCP) e aparecer como falha.
- */
-function alvoDaRespostaPrivada(acao: AcaoDeRunDaRespostaPrivada): string | null {
-  if (acao.type === "reply_private_comment") return "reply_private_comment";
-  if (acao.type === "ai_decide" && typeof acao.detail?.acao_alvo === "string") {
-    return acao.detail.acao_alvo;
-  }
-  return null;
+  detail?: { reason?: unknown } | null;
 }
 
 function motivoDaAcao(acao: AcaoDeRunDaRespostaPrivada): string {
   return String(acao.detail?.reason ?? acao.error ?? "");
 }
 
-/**
- * O run só tem a resposta privada e TODOS os pulos são esperados. É a mesma
- * régua que a aba Atividade usa para trocar "Falhou" por "Ignorado" e que o
- * MCP usa para não devolver um falso positivo em `only_failures`.
- */
+/** O run só tem a resposta privada e TODOS os pulos são esperados. */
 export function runSoTemRespostaPrivadaIgnorada(
   acoes: readonly AcaoDeRunDaRespostaPrivada[],
 ): boolean {
@@ -169,7 +151,7 @@ export function runSoTemRespostaPrivadaIgnorada(
     acoes.length > 0 &&
     acoes.every(
       (acao) =>
-        alvoDaRespostaPrivada(acao) === "reply_private_comment" &&
+        acao.type === "reply_private_comment" &&
         acao.status === "skipped" &&
         motivoEsperadoDaRespostaPrivada(motivoDaAcao(acao)),
     )
@@ -183,29 +165,11 @@ export function motivosEsperadosDaRespostaPrivada(
   return acoes
     .filter(
       (acao) =>
-        alvoDaRespostaPrivada(acao) === "reply_private_comment" &&
+        acao.type === "reply_private_comment" &&
         acao.status === "skipped" &&
         motivoEsperadoDaRespostaPrivada(motivoDaAcao(acao)),
     )
     .map(motivoDaAcao);
-}
-
-/**
- * A execução não tem NENHUM desfecho que precise de conserto: todas as ações
- * são sucesso ou pulo esperado da resposta privada (direta ou escolhida por
- * `ai_decide`). É a régua do `only_failures`; um run vazio não conta como limpo.
- */
-export function runSemFalhaReal(acoes: readonly AcaoDeRunDaRespostaPrivada[]): boolean {
-  return (
-    acoes.length > 0 &&
-    acoes.every(
-      (acao) =>
-        acao.status === "success" ||
-        (alvoDaRespostaPrivada(acao) === "reply_private_comment" &&
-          acao.status === "skipped" &&
-          motivoEsperadoDaRespostaPrivada(motivoDaAcao(acao))),
-    )
-  );
 }
 
 /** O status do recibo para um motivo devolvido pelo executor/provedor. */

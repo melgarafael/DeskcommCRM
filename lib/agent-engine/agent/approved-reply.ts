@@ -63,24 +63,6 @@ export function createApprovedReplyHandler(
         error ?? null,
       ]);
     };
-    // O recibo pode ter falhado ANTES do commit. Nesse caso o ledger continua
-    // `requested`, mas já carrega o marcador controlado gravado por
-    // `send-message` depois que o provedor aceitou. O task NÃO pode voltar a
-    // enviar: primeiro tenta reconciliar um recibo que porventura commitou
-    // (acima, via `reconcileAcceptedSend`); se não há recibo, para e deixa o
-    // resultado como incerto para conferência, nunca como sucesso.
-    const reciboIncerto = async (): Promise<boolean> => {
-      const { rows } = await pool.query<{ incerto: boolean }>(
-        `select exists(
-           select 1 from send_ledger
-            where organization_id=$1 and job_id=$2 and seq=1
-              and status='requested'
-              and last_error='approved_reply_receipt_persistence_uncertain'
-         ) as incerto`,
-        [job.organization_id, job.id],
-      );
-      return rows[0]?.incerto === true;
-    };
     let accepted = false;
     try {
       await assertApprovedReplyReceiptPg(pool, context);
@@ -92,12 +74,6 @@ export function createApprovedReplyHandler(
         // conferência de fato fecha aqui também, sem conferir de novo.
         await registrarConferenciaDeFato();
         await settle("sent");
-        return;
-      }
-      if (await reciboIncerto()) {
-        // O provedor aceitou, mas o recibo não tem prova de commit. Não
-        // reenvia; deixa explícito que o resultado precisa de conferência.
-        await settle("failed", "receipt_uncertain");
         return;
       }
       await withServiceJob(pool, job, async () => {
@@ -192,13 +168,6 @@ export function createApprovedReplyHandler(
       ) {
         await registrarConferenciaDeFato();
         await settle("sent");
-        return;
-      }
-      if (await reciboIncerto()) {
-        // Primeira passada com resultado incerto: devolve o job para uma nova
-        // aquisição que só confere; a passada seguinte para em
-        // `receipt_uncertain` sem enviar de novo.
-        await settle("retry", "receipt_uncertain");
         return;
       }
       await settle(
