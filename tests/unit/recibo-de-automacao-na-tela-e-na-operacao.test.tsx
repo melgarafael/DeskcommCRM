@@ -45,7 +45,9 @@ async function lerNosDoisLados(acao: AutomationRuleRunRow["actions_result"][numb
     eq: vi.fn().mockReturnThis(),
     in: vi.fn().mockReturnThis(),
     order: vi.fn().mockReturnThis(),
-    limit: vi.fn().mockResolvedValue({ data: [run], error: null }),
+    limit: vi.fn().mockReturnThis(),
+    then: (ok: (v: unknown) => unknown) =>
+      Promise.resolve({ data: [run], error: null }).then(ok),
   };
   const supabase = { from: vi.fn().mockReturnValue(consulta) } as unknown as SupabaseClient;
   const operacao = await execucoesDasRegras(
@@ -106,7 +108,9 @@ describe("o recibo protegido conserva uma causa útil para a tela e a operação
       eq: vi.fn().mockReturnThis(),
       in: vi.fn().mockReturnThis(),
       order: vi.fn().mockReturnThis(),
-      limit: vi.fn().mockResolvedValue({ data: [runEsperado], error: null }),
+      limit: vi.fn().mockReturnThis(),
+      then: (ok: (v: unknown) => unknown) =>
+        Promise.resolve({ data: [runEsperado], error: null }).then(ok),
     };
     const supabase = { from: vi.fn().mockReturnValue(consulta) } as unknown as SupabaseClient;
     const deps = {
@@ -152,7 +156,9 @@ describe("o recibo protegido conserva uma causa útil para a tela e a operação
       eq: vi.fn().mockReturnThis(),
       in: vi.fn().mockReturnThis(),
       order: vi.fn().mockReturnThis(),
-      limit: vi.fn().mockResolvedValue({ data: [runMisto], error: null }),
+      limit: vi.fn().mockReturnThis(),
+      then: (ok: (v: unknown) => unknown) =>
+        Promise.resolve({ data: [runMisto], error: null }).then(ok),
     };
     const supabase = { from: vi.fn().mockReturnValue(consulta) } as unknown as SupabaseClient;
     const [execucao] = await execucoesDasRegras(

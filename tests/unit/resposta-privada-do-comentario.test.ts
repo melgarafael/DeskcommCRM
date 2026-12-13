@@ -82,10 +82,13 @@ function construtor(
   opcoes?: { onConflict?: string; ignoreDuplicates?: boolean },
 ) {
   const filtros: Array<[string, unknown]> = [];
+  const emListas: Array<[string, unknown[]]> = [];
   let ordenarPor: string | null = null;
   let resolvido: { data: Linha[]; error: null } | null = null;
 
-  const casam = (l: Linha) => filtros.every(([coluna, valor]) => (l[coluna] ?? null) === valor);
+  const casam = (l: Linha) =>
+    filtros.every(([coluna, valor]) => (l[coluna] ?? null) === valor) &&
+    emListas.every(([coluna, valores]) => valores.includes(l[coluna] ?? null));
 
   const resolver = (): { data: Linha[]; error: null } => {
     if (resolvido) return resolvido;
@@ -149,6 +152,12 @@ function construtor(
       filtros.push([coluna, valor]);
       return q;
     },
+    in: (coluna: string, valores: unknown[]) => {
+      emListas.push([coluna, valores]);
+      return q;
+    },
+    gte: () => q,
+    lte: () => q,
     not: () => q,
     order: (coluna: string) => {
       ordenarPor = coluna;
@@ -170,6 +179,20 @@ function construtor(
 
 const admin = {
   rpc: async (nome: string, args: Linha) => {
+    if (nome === "fn_upsert_wa_conversation") {
+      const id = "conv-1";
+      const conversas = (estado.conversations ??= []);
+      if (!conversas.some((c) => c.id === id)) {
+        conversas.push({
+          id,
+          organization_id: args.p_org,
+          contact_id: args.p_contact,
+          channel_session_id: args.p_session,
+          bot_silenced_until: null,
+        });
+      }
+      return { data: id, error: null };
+    }
     if (nome !== "emit_event") return { data: null, error: null };
     const linha = {
       id: `evento-${eventos.length + 1}`,
