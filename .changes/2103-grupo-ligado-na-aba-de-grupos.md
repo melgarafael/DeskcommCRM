@@ -1,5 +1,5 @@
 ---
-impacto: correcao
+impacto: nada_mudou
 secao: corrigido
 titulo: Grupo ligado aparece na aba de grupos da Inbox sem esperar mensagem
 ---
