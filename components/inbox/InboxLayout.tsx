@@ -27,6 +27,7 @@ import {
 import { useConversation, isNotFound } from "@/hooks/inbox/useConversation";
 import { useParticipantesDaConversa } from "@/hooks/inbox/useParticipantesDaConversa";
 import { filtrarListaProtegida, useRecuperacaoDaConversa } from "@/hooks/inbox/useRecuperacaoDaConversa";
+import { useTrocaDeOrganizacaoDaConversa } from "@/hooks/inbox/useTrocaDeOrganizacaoDaConversa";
 import { ConversationList } from "./ConversationList";
 import { CoresDosCanaisProvider } from "@/hooks/channels/useCoresDosCanais";
 import { BarraDeAcoesEmLote } from "./BarraDeAcoesEmLote";
@@ -37,6 +38,7 @@ import { ConversationHeader } from "./ConversationHeader";
 import { BotaoIniciarConversa } from "./PainelIniciarConversa";
 import { RetentionNotice } from "./RetentionNotice";
 import { AvisoDeRitmo } from "./AvisoDeRitmo";
+import { VagaDoAssistente } from "@/components/assistente-gerencial/VagaDoAssistente";
 import { CRMSidePanel } from "./CRMSidePanel";
 import { ColunaDaInbox } from "./ColunaDaInbox";
 import { gradeDoDesktop } from "@/lib/inbox/hierarquia-da-inbox";
@@ -768,6 +770,14 @@ function InboxNoEscopo({
   const participaDoAtendimento = participantes.data?.some((p) => p.user_id === user.id) === true;
   const selectionNotFound =
     estado === "sem-acesso" || (needsFetch && !single.isPending && !single.data && isNotFound(single.error));
+  /**
+   * O PUSH DE OUTRA EMPRESA (#5886): antes de acusar "fora do seu acesso", a
+   * tela pergunta se a conversa é de outra organização da qual a pessoa é
+   * membro — e, sendo, a empresa ativa troca (o mesmo caminho do seletor) e a
+   * página recarrega no mesmo link. A mensagem de erro fica só para quem
+   * realmente não é membro.
+   */
+  const trocandoDeOrganizacao = useTrocaDeOrganizacaoDaConversa(selectionNotFound ? selectedId : null);
 
   const colunas = colunasDoCelular(Boolean(selectedId) || estado === "sessao-expirada");
   // O teclado do celular, medido só com conversa aberta (ver `colunasDoCelular`).
@@ -1324,6 +1334,9 @@ function InboxNoEscopo({
               {t("Conversas")}
             </Button>
             <div className="flex-1" />
+            {/* A camada da conversa cobre o botão flutuante do Assistente: a
+                entrada dele no celular é esta vaga (#6111). Vazia sem Assistente. */}
+            <VagaDoAssistente />
             {selectedConversation && (
               <Button
                 variant="ghost"
@@ -1482,7 +1495,9 @@ function InboxNoEscopo({
           </div>
         ) : selectionNotFound ? (
           <div className="flex h-full items-center justify-center px-6 text-center text-sm text-muted-foreground">
-            {t("Conversa não encontrada ou fora do seu acesso.")}
+            {trocandoDeOrganizacao
+              ? t("Verificando o acesso à conversa…")
+              : t("Conversa não encontrada ou fora do seu acesso.")}
           </div>
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">

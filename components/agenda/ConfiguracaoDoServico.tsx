@@ -2,6 +2,7 @@
 import * as React from "react";
 import { randomId } from "@/lib/random-id";
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { useT } from "@/hooks/i18n/useT";
@@ -28,6 +29,9 @@ export function ConfiguracaoDoServico({ typeId, name, pessoas, onClose, onEditTy
   const t = useT(); const locale = useTagDeIdioma();
   const days = [t("Domingo"), t("Segunda-feira"), t("Terça-feira"), t("Quarta-feira"), t("Quinta-feira"), t("Sexta-feira"), t("Sábado")];
   const router = useRouter();
+  const qc = useQueryClient();
+  // Bloqueio criado ou retirado muda a faixa da grade da Agenda: o mesmo prefixo que DiasBloqueados invalida.
+  const invalidarGrade = () => qc.invalidateQueries({ queryKey: ["agenda"] });
   const [data, setData] = React.useState<Data | null>(null);
   const panelId = React.useId();
   const [tab, setTab] = React.useState("service");
@@ -197,7 +201,7 @@ export function ConfiguracaoDoServico({ typeId, name, pessoas, onClose, onEditTy
         setBlockImpact({ signature, count: preview.data.existing_reservations_preserved }); return;
       }
       const result = await apiClient.post<{ data: { existing_reservations_preserved: number } }>("/api/v1/agenda/servicos", { action: "block", input });
-      setBlockKey(randomId()); setBlockImpact(null); await load(true); setMessage(`${t("Bloqueio salvo. Reservas existentes preservadas:")} ${result.data.existing_reservations_preserved}`);
+      setBlockKey(randomId()); setBlockImpact(null); void invalidarGrade(); await load(true); setMessage(`${t("Bloqueio salvo. Reservas existentes preservadas:")} ${result.data.existing_reservations_preserved}`);
     }); }}><h3 className="font-medium">{t("Bloquear novas reservas")}</h3><p className="text-sm">{t("O bloqueio impede novas reservas no alcance escolhido. Não cancela reservas nem envia mensagens.")}</p>
       <label className="block space-y-1">{t("Alcance do bloqueio")}<select aria-label={t("Alcance do bloqueio")} className={field} value={blockScope} onChange={(e) => { setBlockScope(e.target.value); setBlockTarget(""); setBlockPublication(false); }}><option value="service">{t("Somente este serviço")}</option><option value="professional">{t("Profissional em todos os serviços")}</option><option value="resource">{t("Recurso em todos os serviços")}</option></select></label>
       {blockScope !== "service" && <select aria-label={t("Alvo do bloqueio")} className={field} required value={blockTarget} onChange={(e) => setBlockTarget(e.target.value)}><option value="">{t("Escolha")}</option>{(blockScope === "professional" ? pessoas.map((p) => ({ id: p.id, name: p.nome })) : data.resources).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>}
@@ -208,7 +212,7 @@ export function ConfiguracaoDoServico({ typeId, name, pessoas, onClose, onEditTy
       {blockImpact && <p role="status">{t("Reservas existentes neste alcance:")} {blockImpact.count}. {t("Serão preservadas. A contagem é conferida novamente ao aplicar.")}</p>}
       <Button type="submit" disabled={busy}>{t(blockImpact ? "Aplicar bloqueio no alcance acima" : "Conferir alcance do bloqueio")}</Button>
     </form>
-    <ul aria-label={t("Bloqueios ativos")}>{data.blocks.filter((b) => b.scope_kind !== "service" || b.event_type_id === typeId).map((b) => <li className="flex flex-wrap items-center justify-between gap-2 border-b py-2" key={b.id}><span>{t(b.scope_kind === "service" ? "Somente este serviço" : b.scope_kind === "professional" ? "Profissional em todos os serviços" : "Recurso em todos os serviços")} · {b.scope_kind === "professional" ? pessoas.find((p) => p.id === b.owner_user_id)?.nome : b.scope_kind === "resource" ? data.resources.find((r) => r.id === b.resource_id)?.name : name} · {new Date(b.starts_at).toLocaleString(locale, { timeZone: draft.service_timezone })} · {b.reason}</span><Button variant="outline" disabled={busy} onClick={() => void execute(async () => { await apiClient.post("/api/v1/agenda/servicos", { action: "unblock", input: { archive_id: b.id, expected_revision: b.revision } }); await load(true); })}>{t("Retirar bloqueio")}</Button></li>)}</ul>
+    <ul aria-label={t("Bloqueios ativos")}>{data.blocks.filter((b) => b.scope_kind !== "service" || b.event_type_id === typeId).map((b) => <li className="flex flex-wrap items-center justify-between gap-2 border-b py-2" key={b.id}><span>{t(b.scope_kind === "service" ? "Somente este serviço" : b.scope_kind === "professional" ? "Profissional em todos os serviços" : "Recurso em todos os serviços")} · {b.scope_kind === "professional" ? pessoas.find((p) => p.id === b.owner_user_id)?.nome : b.scope_kind === "resource" ? data.resources.find((r) => r.id === b.resource_id)?.name : name} · {new Date(b.starts_at).toLocaleString(locale, { timeZone: draft.service_timezone })} · {b.reason}</span><Button variant="outline" disabled={busy} onClick={() => void execute(async () => { await apiClient.post("/api/v1/agenda/servicos", { action: "unblock", input: { archive_id: b.id, expected_revision: b.revision } }); void invalidarGrade(); await load(true); })}>{t("Retirar bloqueio")}</Button></li>)}</ul>
     <details className="rounded-md border border-border p-3"><summary className="cursor-pointer font-medium">{t("Gerenciar recursos")}</summary><div className="mt-3 space-y-3">
     <form className="space-y-2 border-t pt-3" onSubmit={(e) => { e.preventDefault(); const values = new FormData(e.currentTarget); void execute(async () => {
       await apiClient.post("/api/v1/agenda/servicos", { action: "resource", input: { name: values.get("resource_name"), capacity: Number(values.get("resource_capacity")), kind: resourceKind } }); await load(true);
