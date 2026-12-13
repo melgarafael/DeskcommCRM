@@ -1,6 +1,5 @@
 "use client";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 
 import type { ComposerHandle, RascunhoDoComposer } from "@/components/inbox/Composer";
 import { ContextoDoChatFlutuante, type ChatFlutuanteApi } from "./contexto";
@@ -51,7 +50,6 @@ export function ChatFlutuanteProvider({
   /** O quadro a reler ao fechar: a prévia e o "sem ler" do card mudam com a conversa. */
   pipelineId: string;
 }) {
-  const qc = useQueryClient();
   const [aberta, setAberta] = useState<{
     id: string;
     versao: number;
@@ -102,10 +100,7 @@ export function ChatFlutuanteProvider({
     guardarRascunhoAtual();
     setAberta(null);
     setMinimizada(false);
-    // A conversa pode ter mudado o card (prévia, "sem ler"). Reler o quadro
-    // atualiza os dados SEM tocar em rolagem, filtro ou funil — é cache, não rota.
-    void qc.invalidateQueries({ queryKey: ["board", pipelineId] });
-  }, [guardarRascunhoAtual, qc, pipelineId]);
+  }, [guardarRascunhoAtual]);
 
   const api = useMemo<ChatFlutuanteApi>(
     () => ({ abrir, fechar, conversaAberta: aberta?.id ?? null }),
@@ -119,6 +114,7 @@ export function ChatFlutuanteProvider({
         <JanelaDaConversa
           key={`${aberta.id}:${aberta.versao}`}
           conversationId={aberta.id}
+          pipelineId={pipelineId}
           composerRef={composerRef}
           rascunhoGuardado={aberta.rascunho}
           minimizada={minimizada}

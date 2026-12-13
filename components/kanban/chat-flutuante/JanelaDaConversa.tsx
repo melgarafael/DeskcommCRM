@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 
 import { ChatThread } from "@/components/inbox/ChatThread";
 import {
@@ -37,6 +38,7 @@ import { cn } from "@/lib/utils";
  */
 export function JanelaDaConversa({
   conversationId,
+  pipelineId,
   composerRef,
   rascunhoGuardado,
   minimizada,
@@ -44,6 +46,8 @@ export function JanelaDaConversa({
   onFechar,
 }: {
   conversationId: string;
+  /** O quadro a reler ao fechar: a prévia e o "sem ler" do card mudam com a conversa. */
+  pipelineId: string;
   composerRef: MutableRefObject<ComposerHandle | null>;
   rascunhoGuardado: RascunhoDoComposer | null;
   minimizada: boolean;
@@ -51,6 +55,7 @@ export function JanelaDaConversa({
   onFechar: () => void;
 }) {
   const t = useT();
+  const qc = useQueryClient();
   const { user, activeOrg } = useAuth();
   const consulta = useConversation(conversationId, true, activeOrg?.orgId ?? undefined);
   const conversa = consulta.data ?? null;
@@ -166,7 +171,15 @@ export function JanelaDaConversa({
           variant="ghost"
           size="sm"
           className="size-8 shrink-0 px-0"
-          onClick={onFechar}
+          onClick={() => {
+            // A conversa pode ter mudado o card (prévia, "sem ler"). Reler o
+            // quadro atualiza os dados SEM tocar em rolagem, filtro ou funil —
+            // é cache, não rota. Mora aqui, e não no provider, porque o
+            // provider envolve a página inteira e não deve exigir nada para
+            // montar quando nenhuma conversa está aberta.
+            void qc.invalidateQueries({ queryKey: ["board", pipelineId] });
+            onFechar();
+          }}
           aria-label={t("Fechar janela da conversa")}
           title={t("Fechar janela da conversa")}
           data-testid="chat-flutuante-fechar"
