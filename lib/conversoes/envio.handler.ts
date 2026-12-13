@@ -65,7 +65,9 @@ import { ehEventoDeEtapa } from "./regras-google";
 import {
   EVENTOS_DE_ETAPA_NO_CANAL,
   ehEventoDeEtapaMeta,
+  eventoMetaParaOrigem,
   rotuloDoEventoDaMeta,
+  type EventoDaPagina,
 } from "./regras-meta";
 import {
   MOTIVO_EXIGIDOS_AUSENTES,
@@ -98,6 +100,8 @@ export interface EventoDeEtapa {
   evento?: NomeDoEvento;
   googleActionId?: string;
   eventoMeta?: string;
+  /** Evento opcional desta etapa da Meta apenas para quem veio pela página (#5190). */
+  eventoMetaDaPagina?: EventoDaPagina | null;
   destinoGoogle?: DestinoGoogle;
   googleDestinationExplicit?: boolean;
   /**
@@ -228,6 +232,20 @@ export async function processarConversao(
   if (qualificacao?.eventoMeta && plataforma !== "meta_ads")
     return ok("skipped", "etapa_sem_origem_meta");
 
+  // Nome efetivo do evento de etapa da Meta (#5190): calculado UMA vez depois
+  // de a origem ser conhecida. Com retrato gravado, vale o retrato; sem retrato,
+  // escolhe `eventoMetaDaPagina` apenas para quem veio pela página (`cliqueDeOrigem === ""`).
+  let eventoMetaEfetivo = qualificacao?.eventoMeta
+    ? (registro?.meta_event_name ??
+      eventoMetaParaOrigem(
+        {
+          metaEvent: qualificacao.eventoMeta,
+          metaEventDaPagina: qualificacao.eventoMetaDaPagina ?? null,
+        },
+        plataforma === "meta_ads" && cliqueDeOrigem === "",
+      ))
+    : undefined;
+
   /** O valor que a compra leva — `null` quando sai sem valor (0436). */
   let valorDaVenda: number | null =
     lead.value_cents !== null && lead.value_cents > 0 ? lead.value_cents : null;
@@ -276,7 +294,9 @@ export async function processarConversao(
               ? (registro?.event_occurred_at ?? qualificacao.ocorridoEm)
               : ocorridoEmVenda,
             googleActionId: acaoDoGoogle,
-            metaEventName: registro?.meta_event_name ?? qualificacao?.eventoMeta,
+            // Etapa da Meta: o evento efetivo (o retrato, ou o que a regra manda para esta
+            // origem). Venda e etapa do Google: o retrato, se houver — a coluna é anulável.
+            metaEventName: eventoMetaEfetivo ?? registro?.meta_event_name ?? undefined,
             ...(!registro?.remote_request_id && destinoGoogle
               ? {
                   googleCustomerId: destinoGoogle.customerId,
@@ -427,7 +447,7 @@ export async function processarConversao(
     // retrato do transporte direto: o nome padrão da Meta, o instante da
     // entrada na etapa e nenhum valor. Sem isto, quem só tem o canal via toda
     // etapa virar `sem_conexao` — uma conexão direta que ali nunca vai existir.
-    const eventoNoCanal = eventoParaOCanal(qualificacao, registro?.meta_event_name);
+    const eventoNoCanal = eventoParaOCanal(qualificacao, eventoMetaEfetivo);
     if (
       credencial.motivo === "sem_conexao" &&
       plataforma === "meta_ads" &&
@@ -502,9 +522,7 @@ export async function processarConversao(
     await registra(
       "skipped",
       motivoDaPendencia,
-      foraDoVocabularioDoCanal
-        ? eventoForaDoCanal(registro?.meta_event_name ?? qualificacao?.eventoMeta ?? "")
-        : undefined,
+      foraDoVocabularioDoCanal ? eventoForaDoCanal(eventoMetaEfetivo ?? "") : undefined,
     );
     return ok("skipped", motivoDaPendencia);
   }
@@ -596,6 +614,7 @@ export async function processarConversao(
         ocorridoEm: salvo.event_occurred_at,
         eventoMeta: salvo.meta_event_name,
       };
+      eventoMetaEfetivo = salvo.meta_event_name;
     } else {
       if (!salvo?.event_occurred_at || !salvo.google_action_id)
         throw new Error("Snapshot da qualificação ausente.");
@@ -665,11 +684,9 @@ export async function processarConversao(
     // linha que teve a moeda apagada à mão.
     moeda: moedaDaVenda ?? "BRL",
     valorCentavos: qualificacao ? null : valorDaVenda,
-    // O nome no fio do evento de etapa da Meta: o retrato, e só na falta dele a
-    // regra — mudar a regra depois não rebatiza uma conversão já registrada.
-    eventoNaPlataforma: qualificacao?.eventoMeta
-      ? (registro?.meta_event_name ?? qualificacao.eventoMeta)
-      : null,
+    // O nome no fio do evento de etapa da Meta: o retrato, e só na falta dele o
+    // evento efetivo da regra — mudar a regra depois não rebatiza uma conversão já registrada.
+    eventoNaPlataforma: qualificacao?.eventoMeta ? (eventoMetaEfetivo ?? null) : null,
   };
 
   // ─── O MÍNIMO DA ETAPA (#5391) ─────────────────────────────────────────────
@@ -805,11 +822,11 @@ function eventoForaDoCanal(nome: string): string {
  */
 function eventoParaOCanal(
   qualificacao: EventoDeEtapa | undefined,
-  retrato: string | null | undefined,
+  eventoMetaEfetivo: string | undefined,
 ): ChannelConversionInput["event"] | null {
   if (!qualificacao) return "Purchase";
   if (!qualificacao.eventoMeta) return null;
-  const nome = retrato ?? qualificacao.eventoMeta;
+  const nome = eventoMetaEfetivo ?? qualificacao.eventoMeta;
   return EVENTOS_DE_ETAPA_NO_CANAL.find((e) => e === nome) ?? null;
 }
 

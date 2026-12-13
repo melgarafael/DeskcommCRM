@@ -55,7 +55,8 @@ interface Props {
   dirty: boolean;
   selection: "node" | "edge" | null;
   onDeleteSelection: () => void;
-  onSaved: (graph: FlowGraph) => void;
+  versaoDoGrafo?: string;
+  onSaved: (graph: FlowGraph, versao?: string) => void;
   onPublishErrors: (errorsByNode: Record<string, string[]>) => void;
   onPublishSuccess: () => void;
   onAutoFit?: () => void;
@@ -92,6 +93,7 @@ export function PublishBar({
   dirty,
   selection,
   onDeleteSelection,
+  versaoDoGrafo,
   onSaved,
   onPublishErrors,
   onPublishSuccess,
@@ -102,7 +104,7 @@ export function PublishBar({
 }: Props) {
   const t = useT();
   const [openDeleteSelection, setOpenDeleteSelection] = useState(false);
-  const save = useSaveFollowupFlowDraft(flowId);
+  const save = useSaveFollowupFlowDraft(flowId, versaoDoGrafo);
   const publish = usePublishFollowupFlow(flowId);
   const disable = useDisableFollowupFlow(flowId);
   const rollback = useRollbackFollowupFlow(flowId);
@@ -112,18 +114,20 @@ export function PublishBar({
   const deRoteiro = flow.surface === "atendimento";
 
   const onSave = () => {
-    save.mutate(graph, { onSuccess: () => onSaved(graph) });
+    save.mutate(graph, { onSuccess: (salvo) => onSaved(graph, salvo?.updated_at) });
   };
 
   const onPublish = async () => {
+    let versaoSalva: string | undefined;
     try {
-      await save.mutateAsync(graph);
-      onSaved(graph);
+      const salvo = await save.mutateAsync(graph);
+      versaoSalva = versaoDoGrafo ? salvo?.updated_at : undefined;
+      onSaved(graph, salvo?.updated_at);
     } catch {
       return; // save's own onError already toasted — don't attempt publish on a failed save
     }
 
-    publish.mutate(undefined, {
+    publish.mutate(versaoSalva, {
       onSuccess: () => onPublishSuccess(),
       onError: (err) => {
         if (err instanceof ApiError && err.code === "validation_failed") {

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -13,6 +14,18 @@ import type { CapacidadeDeModuloDeTabela } from "@/lib/organizacao/capacidades";
 export type ModuloDestaEmpresa = {
   capacidade: CapacidadeDeModuloDeTabela;
   /** `true` = a empresa usa; `false` = desligou explicitamente. */
+  ativa: boolean;
+};
+
+/**
+ * Módulo que a empresa liga NA TELA DELE, não aqui: a hotelaria nasce desligada
+ * (só `settings.hotelaria.ativa = true` liga) e ligar exige cadastrar o hotel e
+ * conferir o tradutor. A mesa mostra o estado e leva à tela própria — um
+ * segundo interruptor aqui seria uma segunda porta de escrita na mesma chave,
+ * sem a auditoria e o funil que `/api/v1/hotelaria/configuracao` grava.
+ */
+export type ModuloComTelaPropria = {
+  modulo: "hotelaria";
   ativa: boolean;
 };
 
@@ -47,7 +60,13 @@ function rotuloDaCapacidade(capacidade: CapacidadeDeModuloDeTabela, t: (texto: s
  * A gravação é otimista como no bloco de módulos por empresa de
  * `/admin/sistema`: o switch anda no clique e volta no erro, com o motivo.
  */
-export function Modulos({ instalados }: { instalados: readonly ModuloDestaEmpresa[] }) {
+export function Modulos({
+  instalados,
+  comTelaPropria = [],
+}: {
+  instalados: readonly ModuloDestaEmpresa[];
+  comTelaPropria?: readonly ModuloComTelaPropria[];
+}) {
   const t = useT();
   const router = useRouter();
   const [estados, setEstados] = useState<ReadonlyMap<CapacidadeDeModuloDeTabela, boolean>>(
@@ -85,13 +104,13 @@ export function Modulos({ instalados }: { instalados: readonly ModuloDestaEmpres
           "O que a instalação tem, esta empresa pode desligar. Módulo que a instalação não tem não aparece aqui.",
         )}
       </p>
-      {instalados.length === 0 ? (
+      {instalados.length === 0 && comTelaPropria.length === 0 ? (
         <Card className="p-6">
           <p className="text-sm text-text-muted">
             {t("Nenhum módulo desta lista está instalado nesta instalação.")}
           </p>
         </Card>
-      ) : (
+      ) : instalados.length === 0 ? null : (
         <Card className="divide-y divide-border">
           {instalados.map(({ capacidade }) => {
             const ativa = estados.get(capacidade) ?? true;
@@ -116,6 +135,28 @@ export function Modulos({ instalados }: { instalados: readonly ModuloDestaEmpres
               </div>
             );
           })}
+        </Card>
+      )}
+      {comTelaPropria.length > 0 && (
+        <Card className="divide-y divide-border">
+          {comTelaPropria.map(({ modulo, ativa }) => (
+            <div
+              key={modulo}
+              data-testid={`modulo-com-tela-propria-${modulo}`}
+              className="flex flex-wrap items-center justify-between gap-4 p-6"
+            >
+              <div className="space-y-1">
+                <p className="font-medium">{t("Hotelaria")}</p>
+                <p className="text-sm text-text-muted">
+                  {ativa ? t("Ligada nesta empresa.") : t("Desligada nesta empresa.")}{" "}
+                  {t("Liga e desliga na tela da hotelaria, onde também se cadastra o hotel.")}
+                </p>
+              </div>
+              <Link href="/app/settings/hotelaria" className="text-sm font-medium text-primary underline">
+                {t("Abrir a configuração da hotelaria")}
+              </Link>
+            </div>
+          ))}
         </Card>
       )}
     </div>

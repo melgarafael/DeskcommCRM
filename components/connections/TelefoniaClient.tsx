@@ -125,13 +125,19 @@ export function TelefoniaClient({ podeCriarAgente }: { podeCriarAgente: boolean 
   async function handleCreate() {
     const number = form.number.trim();
     if (number === "") return;
-    await createMut.mutateAsync({
-      number,
-      label: form.label.trim() === "" ? null : form.label.trim(),
-      routing_mode: form.routing_mode,
-      default_ai_agent_id: form.default_ai_agent_id === SEM_AGENTE ? null : form.default_ai_agent_id,
-      is_active: true,
-    });
+    try {
+      await createMut.mutateAsync({
+        number,
+        label: form.label.trim() === "" ? null : form.label.trim(),
+        routing_mode: form.routing_mode,
+        default_ai_agent_id: form.default_ai_agent_id === SEM_AGENTE ? null : form.default_ai_agent_id,
+        is_active: true,
+      });
+    } catch {
+      // A recusa já foi mostrada pelo `onError` do hook (showApiError); aqui só
+      // evitamos que a promessa rejeitada escape como erro não tratado.
+      return;
+    }
     setDialogOpen(false);
     setForm({ number: "", label: "", routing_mode: "ai", default_ai_agent_id: SEM_AGENTE });
   }

@@ -458,6 +458,15 @@ export const ApiErrorCodes = {
   campanha_email_corpo_longo: "campanha_email_corpo_longo", // 422: corpo acima do limite do envio
   campanha_email_desligada: "campanha_email_desligada", // 404: o módulo `campanha_por_email` está desligado na instalação (doc 305)
 
+  // ─── Módulo HOTELARIA (migration 9636) ───
+  // Códigos próprios porque a tela do tradutor e a agência que configura o
+  // webhook fazem coisas diferentes com cada um.
+  hotelaria_translation_failed: "hotelaria_translation_failed", // 422: o payload não traduziu; a resposta lista o campo que faltou
+  hotelaria_property_unknown: "hotelaria_property_unknown", // 404: propriedade inexistente ou de outra organização
+  hotelaria_signature_invalid: "hotelaria_signature_invalid", // 401: assinatura ou segredo do webhook não confere
+  hotelaria_property_needs_channel: "hotelaria_property_needs_channel", // 422: a jornada pronta precisa do número de WhatsApp do hotel
+  hotelaria_funnel_required: "hotelaria_funnel_required", // 422: todo hotel tem funil (decisão 5 do desenho)
+
   // 500 / upstream
   internal_error: "internal_error",
   upstream_unavailable: "upstream_unavailable",

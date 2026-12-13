@@ -39,6 +39,35 @@ export const VALORES_DE_EVENTO_DA_META = EVENTOS_DA_META.map((e) => e.valor) as 
 ];
 
 /**
+ * Eventos padrão da Meta permitidos na regra de etapa SOMENTE para quem veio
+ * pela página do anúncio (`action_source = system_generated`, #5190).
+ *
+ * Ficam fora de `EVENTOS_DA_META`, que é a lista do evento PRINCIPAL da regra
+ * (`meta_event`) e a do CHECK dele (`meta_ads_conversion_rules_evento_conhecido`).
+ * É ESSE CHECK, que a #5190 não tocou, que recusa `Lead` em `meta_event`. A
+ * coluna da página tem o CHECK dela
+ * (`meta_ads_conversion_rules_evento_da_pagina_conhecido`), que só admite vazio
+ * ou `Lead` nela. Nenhum dos dois garante que o clique-para-WhatsApp nunca
+ * receba `Lead`: isso depende de três camadas, e cada uma cobre o que as outras
+ * não cobrem:
+ *   1. o banco — `Lead` não entra em `meta_event` (CHECK principal) e a coluna
+ *      da página só guarda vazio ou `Lead` (CHECK dela);
+ *   2. a seleção pela origem do contato (`eventoMetaParaOrigem`, usada pelo
+ *      `envio.handler.ts`) — o campo da página só vale para quem veio pela página;
+ *   3. a trava do transporte (`lib/plataformas-de-anuncio/meta/conversions.ts`) —
+ *      recusa `Lead` quando o envio carrega o clique do anúncio, mesmo que um
+ *      registro antigo tenha ficado com esse nome.
+ */
+export const EVENTOS_DA_PAGINA = [{ valor: "Lead", rotulo: "Lead (cadastro)" }] as const;
+
+export type EventoDaPagina = (typeof EVENTOS_DA_PAGINA)[number]["valor"];
+
+export const VALORES_DE_EVENTO_DA_PAGINA = EVENTOS_DA_PAGINA.map((e) => e.valor) as [
+  EventoDaPagina,
+  ...EventoDaPagina[],
+];
+
+/**
  * Os eventos de etapa que o canal sabe repassar (`ChannelConversionInput`) — um
  * recorte de `EVENTOS_DA_META`. Mora aqui, e não no envio, para o texto da
  * pendência (`MOTIVO_LEGIVEL.evento_fora_do_canal`) listar a MESMA coisa que o
@@ -89,8 +118,30 @@ export function ehEventoDaMeta(valor: unknown): valor is EventoDaMeta {
   );
 }
 
+export function ehEventoDaPagina(valor: unknown): valor is EventoDaPagina {
+  return (
+    typeof valor === "string" && (VALORES_DE_EVENTO_DA_PAGINA as readonly string[]).includes(valor)
+  );
+}
+
+/**
+ * Escolhe o nome do evento padrão da Meta conforme a origem do contato (#5190):
+ * usa `metaEventDaPagina` apenas quando o contato veio pela página E a etapa
+ * definiu esse campo; em qualquer outro caso, mantém `metaEvent`.
+ */
+export function eventoMetaParaOrigem(
+  regra: { metaEvent: string; metaEventDaPagina?: EventoDaPagina | null },
+  origemDaPagina: boolean,
+): string {
+  return origemDaPagina && regra.metaEventDaPagina ? regra.metaEventDaPagina : regra.metaEvent;
+}
+
 export function rotuloDoEventoDaMeta(valor: string): string {
-  return EVENTOS_DA_META.find((e) => e.valor === valor)?.rotulo ?? valor;
+  return (
+    EVENTOS_DA_META.find((e) => e.valor === valor)?.rotulo ??
+    EVENTOS_DA_PAGINA.find((e) => e.valor === valor)?.rotulo ??
+    valor
+  );
 }
 
 /**
@@ -136,6 +187,8 @@ export interface RegraDeConversaoMeta {
   stageId: string;
   eventName: string;
   metaEvent: EventoDaMeta;
+  /** Evento opcional desta etapa apenas para quem veio pela página do anúncio (#5190). */
+  metaEventDaPagina: EventoDaPagina | null;
   enabled: boolean;
   /** O que esta etapa pede do contato (#5391); nunca vazio por acidente: cai no padrão. */
   identificadores: string[];
@@ -152,6 +205,7 @@ interface LinhaDaRegra {
   stage_id: string;
   event_name: string;
   meta_event: string;
+  meta_event_da_pagina?: unknown;
   enabled: boolean;
   identificadores: unknown;
   identificadores_exigidos: unknown;
@@ -159,7 +213,7 @@ interface LinhaDaRegra {
 }
 
 const COLUNAS =
-  "id, stage_id, event_name, meta_event, enabled, identificadores, identificadores_exigidos, configured_at";
+  "id, stage_id, event_name, meta_event, meta_event_da_pagina, enabled, identificadores, identificadores_exigidos, configured_at";
 
 /** Linha com evento fora da lista (versão futura, dado corrompido) não vira regra. */
 function paraRegra(l: LinhaDaRegra): RegraDeConversaoMeta | null {
@@ -170,6 +224,9 @@ function paraRegra(l: LinhaDaRegra): RegraDeConversaoMeta | null {
     stageId: l.stage_id,
     eventName: l.event_name,
     metaEvent: l.meta_event,
+    // Valor desconhecido em `meta_event_da_pagina` cai para `null` (mantém o
+    // envio de hoje), sem descartar a regra inteira.
+    metaEventDaPagina: ehEventoDaPagina(l.meta_event_da_pagina) ? l.meta_event_da_pagina : null,
     enabled: l.enabled,
     identificadores,
     identificadoresExigidos: identificadoresExigidosDaColuna(

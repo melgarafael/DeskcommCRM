@@ -20,13 +20,21 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  *
  * Canal OFICIAL também não passa daqui: ele não tem sessão no transporte (nem QR
  * a mostrar), e o `null` seguia para a URL como se fosse nome de sessão.
+ *
+ * Número RESTRITO pelo WhatsApp (timelock 463 / capping 475) responde 409
+ * `numero_restrito` sem pedir o QR ao WAHA (#5892): parear de novo durante a
+ * restrição é exatamente o que a documentação do transporte desaconselha, e o
+ * número restrito perde os dispositivos já conectados. `?confirmar_restrito=true`
+ * é a saída de quem escolheu seguir mesmo assim na tela.
  */
 import { NextResponse } from "next/server";
 
-import { loadAuthUser } from "@/lib/auth/server";
-import { orgAtivaDaApi } from "@/lib/auth/require-role";
+import { mfaEmDivida } from "@/lib/auth/server";
+import { requireRole } from "@/lib/auth/require-role";
 import { ARCHIVED_AT, queryTolerantToMissingArchived } from "@/lib/channels/archived";
+import { CODIGO_NUMERO_RESTRITO, restricaoQuePedeConfirmacao } from "@/lib/channels/restricao-na-reconexao";
 import { createClient } from "@/lib/supabase/server";
+import { traduzir } from "@/lib/i18n/dicionario";
 import { comIdDaRequisicao } from "@/lib/api/wrappers";
 
 export const dynamic = "force-dynamic";
@@ -39,12 +47,19 @@ export async function GET(
   if (supportDenied) return supportDenied;
   const { id } = await params;
 
-  const user = await loadAuthUser();
-  if (!user) return comIdDaRequisicao(new NextResponse(null, { status: 401 }), _req);
-  const ativa = await orgAtivaDaApi(user);
-  if (!ativa.ok) return ativa.response;
-  const activeOrg = ativa.org;
-  if (!activeOrg) return comIdDaRequisicao(new NextResponse(null, { status: 403 }), _req);
+  // O QR é o segredo do pareamento, e lê-lo é ato de administração: a mesma
+  // régua das rotas irmãs (session, pairing-code, reconnect) — `admin` e, de
+  // quem tem segundo fator, a prova na sessão.
+  const auth = await requireRole("admin", { resource: "channel_sessions_qr" });
+  if (!auth.ok) return auth.response;
+  if (await mfaEmDivida()) {
+    return comIdDaRequisicao(
+      new NextResponse(null, { status: 403, headers: { "x-mfa": "required" } }),
+      _req,
+    );
+  }
+  const activeOrg = auth.org;
+  const t = (texto: string) => traduzir(texto, auth.user.idioma);
 
   const supabase = await createClient();
   const buscar = (colunas: string) =>
@@ -58,11 +73,14 @@ export async function GET(
   // arquivado, e exigir a coluna aqui apagaria o QR de quem está pareando agora
   // — o passo mais frágil da primeira instalação.
   const { data: sessionRaw } = await queryTolerantToMissingArchived(
-    () => buscar(`waha_session_name, ${ARCHIVED_AT}`),
-    () => buscar("waha_session_name"),
+    () => buscar(`waha_session_name, status, status_reason, metadata, ${ARCHIVED_AT}`),
+    () => buscar("waha_session_name, status, status_reason, metadata"),
   );
   const session = sessionRaw as {
     waha_session_name: string | null;
+    status?: string | null;
+    status_reason?: string | null;
+    metadata?: Record<string, unknown> | null;
     archived_at?: string | null;
   } | null;
   if (!session) return comIdDaRequisicao(new NextResponse(null, { status: 404 }), _req);
@@ -83,6 +101,36 @@ export async function GET(
       status: 409,
       headers: { "x-channel-state": "no-session" },
     }), _req);
+  }
+
+  // Número RESTRITO (#5892): o QR é o ato de PAREAR de novo, e é justamente o
+  // que o transporte pede para não fazer durante o bloqueio — o número restrito
+  // perde os dispositivos conectados, e cada pareamento atrasa a volta. A
+  // recusa vem antes de qualquer chamada ao WAHA.
+  const restricao = restricaoQuePedeConfirmacao(session.status_reason, {
+    status: session.status,
+    confirmou: new URL(_req.url).searchParams.get("confirmar_restrito") === "true",
+    metadata: session.metadata,
+  });
+  if (restricao) {
+    // 409 com corpo JSON: quem consome isto é o `<img>` do diálogo, que já
+    // mostra a imagem quebrada — o cabeçalho deixa a causa legível para quem
+    // depura, e o corpo carrega o mesmo contrato das rotas irmãs.
+    return comIdDaRequisicao(
+      NextResponse.json(
+        {
+          error: {
+            code: CODIGO_NUMERO_RESTRITO,
+            message: t(
+              "O WhatsApp restringiu este número para contatos novos: parear de novo não desfaz a restrição e pode desconectar o aparelho. Aguarde o prazo terminar.",
+            ),
+            details: { ate: restricao.ate, codigo: restricao.codigo },
+          },
+        },
+        { status: 409, headers: { "x-channel-state": CODIGO_NUMERO_RESTRITO } },
+      ),
+      _req,
+    );
   }
 
   const baseUrl = process.env.WAHA_API_BASE_URL;
