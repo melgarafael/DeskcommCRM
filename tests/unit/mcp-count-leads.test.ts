@@ -40,6 +40,7 @@ interface Call {
   opts: Record<string, unknown> | undefined;
   eqs: Record<string, unknown>;
   nots: Array<[string, string, string]>;
+  ors: string[];
   orders: string[];
 }
 
@@ -59,7 +60,7 @@ function makeCtx(
 ): { ctx: McpContext; calls: Call[] } {
   const calls: Call[] = [];
   const from = (table: string) => {
-    const call: Call = { table, opts: undefined, eqs: {}, nots: [], orders: [] };
+    const call: Call = { table, opts: undefined, eqs: {}, nots: [], ors: [], orders: [] };
     calls.push(call);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const chain: any = {
@@ -73,6 +74,10 @@ function makeCtx(
       },
       not: (col: string, op: string, val: string) => {
         call.nots.push([col, op, val]);
+        return chain;
+      },
+      or: (expr: string) => {
+        call.ors.push(expr);
         return chain;
       },
       limit: () => chain,
@@ -160,7 +165,9 @@ describe("crm_count_leads", () => {
     const { ctx, calls } = makeCtx({ all: 5, open: 5 }, { pessoais: [PESSOAL] });
     await crmCountLeads.handler({}, ctx);
     for (const c of soLeads(calls)) {
-      expect(c.nots).toEqual([["contact_id", "in", `(${PESSOAL})`]]);
+      // `NOT IN` puro descarta `contact_id IS NULL` (#6008): o filtro é o `.or`.
+      expect(c.nots).toEqual([]);
+      expect(c.ors).toEqual([`contact_id.is.null,contact_id.not.in.(${PESSOAL})`]);
     }
     // e a busca dos pessoais também é da organização certa
     const contatos = calls.find((c) => c.table === "contacts");
@@ -241,7 +248,9 @@ describe("crm_count_leads", () => {
       );
       await crmCountLeads.handler({ pipeline_id: PIPE, por_etapa: true }, ctx);
       for (const c of soLeads(calls)) {
-        expect(c.nots).toEqual([["contact_id", "in", `(${PESSOAL})`]]);
+        // `NOT IN` puro descarta `contact_id IS NULL` (#6008): o filtro é o `.or`.
+        expect(c.nots).toEqual([]);
+        expect(c.ors).toEqual([`contact_id.is.null,contact_id.not.in.(${PESSOAL})`]);
         expect(c.eqs.contact_id).toBe(CONTATO_TURNO);
       }
     });

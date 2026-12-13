@@ -125,7 +125,7 @@ export async function contextoDaConta(
   admin: SupabaseClient,
   organizationId: string,
 ): Promise<ContextoDaConta> {
-  const [etapas, mensagens, aprovados, membros, fluxos, tipos] = await Promise.all([
+  const [etapas, mensagens, aprovados, membros, fluxos, tipos, funis] = await Promise.all([
     // Etapa arquivada não é destino: o `validate-publish` a recusa
     // (`check_stage_archived`). Fora do universo, o id dela vira remapeamento
     // por nome para a etapa ativa equivalente — ou pendência.
@@ -160,10 +160,14 @@ export async function contextoDaConta(
         .select("id, name")
         .eq("organization_id", organizationId),
     ),
+    // Só o id: o funil do gatilho «Lead criado» (#4587, #5790) é conferido por
+    // existência, não por nome — o arquivo v1 não traz o nome do funil.
+    linhas(supabase.from("crm_pipelines").select("id").eq("organization_id", organizationId)),
   ]);
 
   return {
     pipelinePorEtapa: new Map(etapas.map((e) => [String(e.id), String(e.pipeline_id)])),
+    pipelines: new Set(funis.map((f) => String(f.id))),
     stages: await rotulosDeEtapa(supabase, organizationId, etapas),
     templates: new Map([
       ...mensagens.map((m) => [String(m.id), String(m.title)] as [string, string]),

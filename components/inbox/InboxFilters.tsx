@@ -1,7 +1,7 @@
 "use client";
 import { useT } from "@/hooks/i18n/useT";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CaretDown, CaretLeft, CaretRight, DotsThree, Funnel, MagnifyingGlass } from "@/lib/ui/icons";
+import { CaretDown, CaretLeft, CaretRight, DotsThree, Funnel, MagnifyingGlass, X } from "@/lib/ui/icons";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -666,6 +666,27 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
     return () => clearTimeout(t);
   }, [searchInput]);
 
+  /**
+   * LIMPAR A BUSCA — o X do campo e o Esc.
+   *
+   * Sem isto, voltar a ver a lista inteira pedia selecionar o termo e apagar:
+   * um gesto que ninguém adivinha, e que no celular vira três toques. O X só
+   * aparece com texto escrito, e o Esc consome o gesto apenas quando há o que
+   * limpar — campo vazio, a tecla segue subindo para quem mais escuta.
+   *
+   * Propaga NA HORA, sem esperar o debounce de 250 ms: limpar é um gesto único,
+   * não digitação. A marca em `propagado` é a mesma do timer — sem ela o efeito
+   * de sincronização veria `value.search` mudar por fora e reinjetaria o termo
+   * que a pessoa acabou de apagar (a corrida descrita acima).
+   */
+  const campoDeBusca = useRef<HTMLInputElement>(null);
+  const limparBusca = useCallback(() => {
+    const atual = valorRef.current;
+    propagado.current = "";
+    setSearchInput("");
+    if (atual.search !== "") onChangeRef.current({ ...atual, search: "" });
+  }, []);
+
   // Número, etiqueta, atendente e fila: um só pedaço de árvore, desenhado no
   // bloco estático do computador OU na gaveta do celular (#5465).
   const temSeletoresDeFiltro =
@@ -939,12 +960,45 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                   casado na linha. O que continua fora: anexo e áudio transcrito —
                   o placeholder promete o que o backend faz, nem mais nem menos. */}
               <Input
+                ref={campoDeBusca}
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
+                onKeyDown={(e) => {
+                  // Esc limpa o campo, como na busca dentro da conversa
+                  // (`InboxLayout.tsx`, "Fechar busca"). Com o campo já vazio a
+                  // tecla NÃO é consumida.
+                  if (e.key === "Escape" && searchInput !== "") {
+                    e.stopPropagation();
+                    limparBusca();
+                  }
+                }}
                 placeholder={t("Buscar por nome, telefone ou texto das mensagens…")}
-                className="h-9 rounded-full border-transparent bg-surface-elevated pl-9 shadow-none focus-visible:border-border focus-visible:bg-background"
+                className={cn(
+                  "h-9 rounded-full border-transparent bg-surface-elevated pl-9 shadow-none focus-visible:border-border focus-visible:bg-background",
+                  // Espaço para o X: sem ele o texto passa por baixo do botão.
+                  searchInput !== "" && "pr-9 pointer-coarse:pr-11",
+                )}
                 aria-label={t("Buscar conversas")}
               />
+              {/* O X só existe com texto escrito: com o campo vazio não há o que
+                  limpar, e um botão permanentemente apagado na linha da busca
+                  rouba espaço dos chips "Não lidos"/"Grupos". */}
+              {searchInput !== "" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    limparBusca();
+                    // O X some ao limpar; sem isto o foco cai no <body> e quem
+                    // usa teclado ou leitor de tela perde o lugar.
+                    campoDeBusca.current?.focus();
+                  }}
+                  aria-label={t("Limpar busca")}
+                  title={t("Limpar busca")}
+                  className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 pointer-coarse:right-0 pointer-coarse:size-11 items-center justify-center rounded-full text-text-subtle transition-colors hover:bg-surface-elevated hover:text-text-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <X size={14} aria-hidden />
+                </button>
+              )}
             </div>
             {/* No computador os dois chips ficam na linha da busca; no celular
                 eles moram na gaveta (abaixo), porque a linha passa a dividir o

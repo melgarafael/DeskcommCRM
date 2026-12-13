@@ -50,6 +50,7 @@
  */
 
 import { multiplicadorDoDegrau, centsComDegrau } from '@/lib/ai/custo-escalonado';
+import { idSemVariante } from '@/lib/ai/modelo-id';
 
 import type { CacheTtl } from './stable-prefix';
 
@@ -281,20 +282,30 @@ function chaveDoModelo(model: string): string | undefined {
   // ponto trocado por hífen entram no FIM: o id exato, o sem data e o sem prefixo
   // continuam vencendo, e um id que a tabela já conhece COM ponto (`gpt-6.1-terra`)
   // não é reescrito (issue #1931).
-  const semPrefixo = model.includes("/") ? model.slice(model.indexOf("/") + 1) : model;
+  //
+  // O roteador também anexa a VARIANTE (`anthropic/claude-haiku-4.5:beta`): é o
+  // MESMO modelo, logo a mesma linha, e só o recorte do sufixo a acha. As formas
+  // da variante também entram no FIM, pela mesma razão do ponto — e `:free` fica
+  // de fora (`idSemVariante`): a linha gratuita não herda a tarifa da paga.
   const comHifen = (id: string) => id.replace(/\./g, "-");
-  const candidatos = [
-    model,
-    model.replace(/-\d{8}$/, ""),
-    model.replace(/-\d{4}-\d{2}-\d{2}$/, ""),
-    semPrefixo,
-    semPrefixo.replace(/-\d{8}$/, ""),
-    semPrefixo.replace(/-\d{4}-\d{2}-\d{2}$/, ""),
-    comHifen(semPrefixo),
-    comHifen(semPrefixo.replace(/-\d{8}$/, "")),
-    comHifen(semPrefixo.replace(/-\d{4}-\d{2}-\d{2}$/, "")),
-    comHifen(model),
-  ];
+  const formas = (id: string): string[] => {
+    const semPrefixo = id.includes("/") ? id.slice(id.indexOf("/") + 1) : id;
+    return [
+      id,
+      id.replace(/-\d{8}$/, ""),
+      id.replace(/-\d{4}-\d{2}-\d{2}$/, ""),
+      semPrefixo,
+      semPrefixo.replace(/-\d{8}$/, ""),
+      semPrefixo.replace(/-\d{4}-\d{2}-\d{2}$/, ""),
+      comHifen(semPrefixo),
+      comHifen(semPrefixo.replace(/-\d{8}$/, "")),
+      comHifen(semPrefixo.replace(/-\d{4}-\d{2}-\d{2}$/, "")),
+      comHifen(id),
+    ];
+  };
+  const semVariante = idSemVariante(model);
+  const candidatos =
+    semVariante === null ? formas(model) : [...formas(model), ...formas(semVariante)];
   return candidatos.find((id) => USD_PER_MTOK[id] !== undefined);
 }
 
