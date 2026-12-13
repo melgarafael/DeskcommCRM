@@ -15453,5 +15453,7 @@
   "adicionar a ação {tipo}": "add the {tipo} action",
   "editar a ação {id}": "edit action {id}",
   "remover a ação {id}": "remove action {id}",
-  "adicionar uma mensagem ao canal conectado": "add a message to the connected channel"
+  "adicionar uma mensagem ao canal conectado": "add a message to the connected channel",
+  "Loja Integrada": "Loja Integrada",
+  "Os pedidos da Loja Integrada entram no CRM e mudam de status quando a loja avisa que foram pagos, enviados ou cancelados.": "Loja Integrada orders come into the CRM and change status when the store reports that they were paid, shipped or cancelled."
 }

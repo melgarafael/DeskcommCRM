@@ -107,6 +107,11 @@ export const MODULOS_OPCIONAIS = [
   // O `amigo` é módulo de TABELA — entra na lista geral, nunca na de flag.
   "agencias",
   "catalogo_por_feed",
+  // #5315: a ponte com a Loja Integrada. Entra DESLIGADA de fábrica — a rota
+  // de webhook, a tela de conexão e a porta do menu só existem depois que quem
+  // administra a instalação liga. Sem isto a rota ficava no ar recebendo corpo
+  // de terceiro em toda instalação, sem ninguém ter pedido.
+  "loja_integrada",
   "amigo",
   // Migration 9636: hotéis, resorts e pousadas. Módulo de TABELA — as três
   // tabelas nascem só em `fn_hotelaria_provisionar`; a empresa ainda liga o uso
@@ -150,6 +155,7 @@ export const MODULOS_OPCIONAIS_POR_FLAG = [
   "menu_de_atendimento",
   "agencias",
   "catalogo_por_feed",
+  "loja_integrada",
 ] as const satisfies readonly ModuloOpcional[];
 
 /**
@@ -302,6 +308,11 @@ export const CHAVE_DO_MODULO: Record<(typeof MODULOS_OPCIONAIS_POR_FLAG)[number]
   // rota responde 404, a seção some da tela de Produtos e o cron não lê nenhuma
   // fonte — nem a de quem configurou antes de desligar (`sincronizarFontes`).
   catalogo_por_feed: "MODULO_CATALOGO_POR_FEED",
+
+  // #5315: a Loja Integrada escreve pedido em `orders`. A chave nasce
+  // desligada; desligada, a rota de webhook responde 404 antes de qualquer
+  // leitura de banco, a tela de conexão não abre e a porta não entra no menu.
+  loja_integrada: "MODULO_LOJA_INTEGRADA",
 };
 
 const LIGADO = "ligado";
