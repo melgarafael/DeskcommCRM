@@ -93126,7 +93126,7 @@ comment on index public.idx_conversations_preview_trgm is
 
 -- #5932 — apêndice idempotente: a definição histórica de fn_reply_record_receipt acima
 -- permanece intacta; esta é a versão que funde o callback do provedor na mesma
--- transação. A migration 9711 carrega a mesma definição.
+-- transação. A migration 9712 carrega a mesma definição.
 create or replace function public.fn_reply_record_receipt(p_org uuid,p_job uuid,p_worker text,p_acquired_at timestamptz,p_message uuid,p_external text,p_echo_ids text[] default '{}')
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare contact uuid;d public.ai_reply_drafts;m public.messages;cb public.messages;
