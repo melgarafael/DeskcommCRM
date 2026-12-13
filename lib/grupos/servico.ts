@@ -21,6 +21,7 @@ import { resolveSessionRef, CHANNEL_SESSION_REF_COLUMNS, type ChannelSessionRef 
 import type { ChannelGroup, ChannelProvider } from "@/lib/channels/types";
 import { metadataComLeituraLiberada } from "@/lib/grupos/leitura-de-grupos";
 import { lerLigarGruposNovos, metadataComLigarGruposNovos } from "@/lib/grupos/grupos-novos";
+import { criarIngestDeGrupoDb, garantirConversaDoGrupo } from "@/lib/grupos/ingest";
 import { logger } from "@/lib/logger";
 
 export class GrupoError extends Error {
@@ -155,6 +156,26 @@ export interface DepsDeGrupos {
     sessionRef: string;
     groupChatId: string;
   }): Promise<{ gravadas: number; repetidas: number; truncado: boolean; erro: string | null }>;
+  /**
+   * #2103 — o grupo LIGADO ganha contato + conversa na inbox no ato de ligar.
+   *
+   * A aba Grupos lista CONVERSAS de grupo, e até aqui a conversa só nascia na
+   * primeira mensagem: um grupo silencioso (ou cujo acervo o canal não
+   * devolveu) ficava LIGADO e invisível — o relato da issue. A criação é a
+   * mesma da primeira mensagem e é IDEMPOTENTE (os uniques de `contacts` e de
+   * `conversations` recusam a segunda; ver `garantirConversaDoGrupo`), então
+   * ligar de novo não duplica linha.
+   *
+   * `null` = não deu (grupo desligado, leitura/escrita falhou). Falha aqui
+   * NÃO derruba o gesto: o grupo já está ligado no WhatsApp e no CRM, e o pior
+   * caso é a aba continuar como antes — nunca "ligou e não ligou".
+   */
+  garantirConversaDoGrupo(e: {
+    organizationId: string;
+    channelSessionId: string;
+    groupChatId: string;
+    quando: string;
+  }): Promise<{ contactId: string; conversationId: string } | null>;
 
   audit(entry: {
     action: string;
@@ -434,6 +455,29 @@ async function ligarGrupo(deps: DepsDeGrupos, s: SessaoComGrupos, e: AlternarInp
     requestId: e.requestId,
     metadata: { channel_session_id: e.channelSessionId, group_chat_id: e.groupChatId, filtro_confirmado: true },
   });
+  // ── #2103 — a conversa do grupo, ANTES da primeira mensagem ──────────────
+  //
+  // A aba Grupos lista conversas; um grupo LIGADO sem conversa era invisível
+  // até a primeira mensagem (e para sempre, num grupo silencioso). Depois da
+  // auditoria do "ligar", porque o gesto já aconteceu; antes do acervo, porque
+  // é a conversa que o acervo vai preencher. Falha NÃO sobe: o grupo já está
+  // ligado no WhatsApp e no CRM, e devolver erro faria a tela dizer que não
+  // ligou quando ligou.
+  try {
+    await deps.garantirConversaDoGrupo({
+      organizationId: e.organizationId,
+      channelSessionId: e.channelSessionId,
+      groupChatId: e.groupChatId,
+      quando: agora,
+    });
+  } catch (err) {
+    logger.warn("grupos: o grupo ligou, mas a conversa dele não foi criada na inbox", {
+      organizationId: e.organizationId,
+      channelSessionId: e.channelSessionId,
+      groupChatId: e.groupChatId,
+      causa: err instanceof Error ? err.message : String(err),
+    });
+  }
   // ── #5849 — o acervo do canal, DEPOIS de o grupo estar ligado ────────────
   //
   // Depois, e não antes: o acervo grava pelo caminho da mensagem de grupo, que
@@ -838,6 +882,15 @@ export function criarDepsDeGrupos(admin: SupabaseClient): DepsDeGrupos {
     async lerFiltroDeGrupos(provider, sessionRef) {
       const adapter = getAdapter(provider);
       return adapter.lerFiltroDeGrupos ? adapter.lerFiltroDeGrupos({ sessionRef }) : null;
+    },
+    async garantirConversaDoGrupo(e) {
+      // #2103 — a criação é a MESMA da primeira mensagem de grupo: as duas
+      // implementações (`criarContatoDoGrupo`/`criarConversaDoGrupo`) reusam
+      // `uq_contacts_grupo` e o unique de `conversations`, então repetir o
+      // gesto devolve a MESMA linha. O import é estático de propósito: ao
+      // contrário do acervo, este caminho roda no clique de ligar (frio) e é
+      // a régua que a mensagem ao vivo também usa.
+      return garantirConversaDoGrupo(criarIngestDeGrupoDb(admin), e);
     },
     async trazerAcervoDoGrupo(e) {
       // #5849 — o acervo pelo caminho de sempre: o cliente do canal que já
