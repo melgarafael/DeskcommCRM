@@ -20,7 +20,7 @@ import { TETO_TOOLS_POR_AGENTE } from "@/lib/mcp/tools/selecao-por-pacote";
 
 import type { LinhaDaVersao } from "./linha-da-versao";
 
-export const QUANDO_VOZ = ["nunca", "espelhar", "sempre", "quando_pede"] as const;
+export const QUANDO_VOZ = ["nunca", "espelhar", "sempre", "quando_pede", "agente_decide"] as const;
 
 export interface ConfiguracoesDoRascunho {
   provedor?: string;

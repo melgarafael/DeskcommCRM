@@ -386,3 +386,68 @@ describe("a tela mostra — e o motor já recusava — o compromisso que atraves
   // `tests/unit/ocupacao-do-google-vem-de-um-lugar-so.test.ts`, que varre a
   // classe inteira em vez das duas instâncias conhecidas.
 });
+
+/**
+ * ─── A BUSCA QUE TERMINA NO MEIO DO COMPROMISSO (#5667) ────────────────────
+ *
+ * O recorte de cima prende o compromisso que ATRAVESSA a borda de ENTRADA. Este
+ * prende a borda de SAÍDA, que é o defeito da #5667: `ate` corta os INÍCIOS dos
+ * candidatos, então `04:00–04:30` continua sendo oferecido com `ate=04:05`
+ * (começa antes do fim). Mas o slot TERMINA em 04:30, e a leitura da ocupação
+ * parava em `ate + buffer_after` — o evento de 04:15–04:35 ficava fora da
+ * janela lida, e a grade oferecia um horário que a reserva recusa.
+ *
+ * Tipo de 30 min, grade de 30, sem buffers: o slot é exatamente a grade, e o
+ * compromisso começa 15 min depois do início do slot. As DUAS buscas provam o
+ * recorte: com `ate=05:00` o evento já estava dentro da leitura por acaso; com
+ * `ate=04:05` só a janela alargada o enxerga. A ausência do slot na busca larga
+ * é o controle que impede "a busca curta esconde tudo" de passar por conserto.
+ */
+describe("a busca que termina no meio do compromisso lê a ocupação inteira (#5667)", () => {
+  const MEIO_DO_SLOT = {
+    id: "ev-meio-do-slot",
+    starts_at: "2026-09-16T04:15:00.000Z",
+    ends_at: "2026-09-16T04:35:00.000Z",
+  };
+
+  /** 03:00Z = 00:00 local; 05:00Z = 02:00 local — dentro da jornada 00:00–23:00. */
+  const DE = new Date("2026-09-16T03:00:00.000Z");
+
+  const buscar = async (eventos: EventoDoGoogle[], ate: string) => {
+    const resultado = await horariosLivresDaOrg(clienteFalso(tabelas(eventos)), ORG, {
+      eventTypeId: TIPO_ID,
+      ownerUserId: DONO,
+      de: DE,
+      ate: new Date(ate),
+      agora: AGORA,
+    });
+    expect(resultado.ok).toBe(true);
+    return resultado.ok ? resultado.slots.map((s) => s.inicio.toISOString()) : [];
+  };
+
+  it.each([
+    ["a busca larga (03:00→05:00)", "2026-09-16T05:00:00.000Z"],
+    ["a busca que termina no meio (03:00→04:05)", "2026-09-16T04:05:00.000Z"],
+  ])("%s não oferece 04:00–04:30 e mantém 03:30–04:00", async (_nome, ate) => {
+    const oferecidas = await buscar([MEIO_DO_SLOT], ate);
+
+    // O slot que sobrepõe o compromisso: 04:00–04:30 cruza 04:15–04:35.
+    expect(oferecidas).not.toContain("2026-09-16T04:00:00.000Z");
+    // Sem esta metade, "a busca curta não oferece nada" passaria por conserto.
+    expect(oferecidas).toContain("2026-09-16T03:30:00.000Z");
+  });
+
+  it("CONTROLE: sem compromisso, 04:00–04:30 aparece com ate=05:00", async () => {
+    const oferecidas = await buscar([], "2026-09-16T05:00:00.000Z");
+    expect(oferecidas).toContain("2026-09-16T04:00:00.000Z");
+  });
+
+  it("limite ESTRITO: compromisso que ACABA no começo do slot não o bloqueia", async () => {
+    // 03:30–04:00 encosta em 04:00: com buffer zero, encostar não é sobrepor.
+    const oferecidas = await buscar(
+      [{ id: "ev-encosta", starts_at: "2026-09-16T03:30:00.000Z", ends_at: "2026-09-16T04:00:00.000Z" }],
+      "2026-09-16T04:05:00.000Z",
+    );
+    expect(oferecidas).toContain("2026-09-16T04:00:00.000Z");
+  });
+});

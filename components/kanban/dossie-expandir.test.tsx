@@ -51,6 +51,9 @@ vi.mock("@/hooks/leads/useContatosRelacionados", () => ({
   useContatosRelacionados: () => ({ data: { data: [] }, isLoading: false, isError: false }),
 }));
 vi.mock("./ContatoDoNegocio", () => ({ ContatoDoNegocio: () => <div data-peca="contato" /> }));
+vi.mock("@/components/inbox/AnotacoesDoCliente", () => ({
+  AnotacoesDoCliente: () => <div data-peca="anotacoes" />,
+}));
 vi.mock("./LeadFieldsForm", () => ({ LeadFieldsForm: () => <div data-peca="campos" /> }));
 vi.mock("./RevisaoDoDocumento", () => ({ RevisaoDoDocumento: () => null }));
 vi.mock("./TarefasDoNegocio", () => ({ TarefasDoNegocio: () => <div data-peca="tarefas" /> }));

@@ -526,6 +526,35 @@ export async function registrarNotaDoAgente(
   return transitioned(rowCount);
 }
 
+/**
+ * O retorno humano NÃO chegou ao cliente — e a equipe precisa saber (#5336).
+ *
+ * O `case_reply_turn` termina sem enviar quando o atendimento já não é o do
+ * caso. Antes disso só existia `log.info` de worker: a tela do caso continuava
+ * dizendo "respondido" e o cliente, calado. Aqui o motivo vira LINHA NA TIMELINE
+ * do caso (`agent_noted`, ator `system`), que é a superfície que o atendente lê.
+ *
+ * Não reusa `registrarNotaDoAgente`: aquele exige caso ABERTO, e o desfecho mais
+ * comum deste caminho é o caso `resolved` cujo envio não pôde sair.
+ */
+const STATUS_COM_RETORNO_PENDENTE = ['awaiting_human', 'awaiting_lead', 'resolved'] as const;
+
+export async function registrarRetornoNaoEnviado(
+  db: Queryable,
+  tenantId: string,
+  caseId: string,
+  motivo: string,
+): Promise<boolean> {
+  const { rowCount } = await db.query(
+    `insert into agent_case_events (organization_id, case_id, kind, actor_kind, body)
+     select $1::uuid, c.id, 'agent_noted', 'system', $3::text
+       from agent_cases c
+      where c.organization_id = $1 and c.id = $2 and c.status = any($4::text[])`,
+    [tenantId, caseId, `Retorno ao cliente NÃO enviado: ${motivo}`, STATUS_COM_RETORNO_PENDENTE],
+  );
+  return transitioned(rowCount);
+}
+
 /** Como um chamado pode terminar pela mão do agente. */
 export type DesfechoDoChamado = 'resolvido' | 'sem_necessidade';
 

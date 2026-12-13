@@ -170,7 +170,9 @@ export function resumoDoNo(node: FlowNode): NoDoDossie {
         resumo:
           node.config.mode === "fixed"
             ? `espera ${duracaoLegivel(node.config.duration_ms)}${node.config.ate_o_horario ? " e só termina em horário comercial" : ""}`
-            : `espera adaptativa, entre ${duracaoLegivel(node.config.min_ms)} e ${duracaoLegivel(node.config.max_ms)}`,
+            : node.config.mode === "until_lead_date"
+              ? `espera até a data do campo «${node.config.key || "(sem campo)"}»${node.config.offset_dias ? (node.config.offset_dias > 0 ? `, ${node.config.offset_dias} dia(s) antes` : `, ${-node.config.offset_dias} dia(s) depois`) : ""}`
+              : `espera adaptativa, entre ${duracaoLegivel(node.config.min_ms)} e ${duracaoLegivel(node.config.max_ms)}`,
       };
     case "condition":
       return {
@@ -591,6 +593,15 @@ export function descreveEvento(
       // durante a carência e a janela de 24 h abriu de graça. Duas linhas
       // diferentes porque as duas saídas são diferentes: a reserva da IA segue
       // em texto livre; o passo de modelo puro não tem texto livre e é pulado.
+      // E a terceira saída (`janela_aberta`): não houve espera nenhuma — a
+      // janela JÁ estava aberta no turno e o corpo do modelo saiu como texto.
+      if (p.motivo === "janela_aberta") {
+        return {
+          titulo: "Nenhum modelo pago foi enviado — a janela de 24 horas já estava aberta",
+          detalhe: "o texto do modelo aprovado saiu como mensagem livre, sem custo de modelo",
+          ...motor,
+        };
+      }
       return {
         titulo: "Nenhum modelo pago foi enviado — o cliente escreveu antes",
         detalhe:

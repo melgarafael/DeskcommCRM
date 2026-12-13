@@ -51,13 +51,14 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { resolverExtensao, extrairTextoDoArquivo } from "@/lib/ai/rag/ingest/documento";
 import { caminhoDaMidiaDoAnexo } from "@/lib/kanban/anexos-no-card";
 import { isLeadAttachmentPathOwnedBy } from "@/lib/messaging/media/upload-validation";
+import { MAX_MEDIA_BYTES, MAX_MEDIA_MB } from "@/lib/messaging/media/types";
 import { logger } from "@/lib/logger";
 
 /** O bucket onde o anexo de campo do negócio mora (o mesmo do upload). */
 export const BUCKET_DO_ANEXO_DO_NEGOCIO = "internal-media";
 
-/** O teto de BYTES do arquivo — o mesmo que a rota de anexos impõe no upload. */
-export const TETO_DE_BYTES_DO_ANEXO = 50 * 1024 * 1024;
+/** O teto de BYTES do arquivo — o MESMO da rota de anexos, sem cópia do número. */
+export const TETO_DE_BYTES_DO_ANEXO = MAX_MEDIA_BYTES;
 
 /**
  * O teto de caracteres entregues por leitura — a MESMA régua de
@@ -319,7 +320,7 @@ export async function lerAnexoDoNegocio(
         codigo: "anexo_grande_demais",
         mensagem:
           `este anexo tem ${anexo.tamanho_bytes} bytes e o limite de leitura é ` +
-          `${TETO_DE_BYTES_DO_ANEXO} (50 MB) — peça para anexarem uma versão menor.`,
+          `${TETO_DE_BYTES_DO_ANEXO} (${MAX_MEDIA_MB} MB) — peça para anexarem uma versão menor.`,
       },
     };
   }

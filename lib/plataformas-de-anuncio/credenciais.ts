@@ -53,9 +53,9 @@ export async function lerCredencial(
   organizationId: string,
   plataforma: PlataformaDeAnuncio,
   /**
-   * A compra usa `google_conversion_action_id`; um envio de ETAPA leva a ação
-   * da própria regra (0436) e não precisa dela. Sem esta opção, a organização
-   * que só configurou etapas teria todo envio recusado como incompleto.
+   * A compra global usa `google_conversion_action_id`; a etapa ou a venda
+   * com destino explícito leva sua própria ação. Sem esta opção, uma venda
+   * corretamente roteada seria recusada quando a ação global está vazia.
    */
   opcoes: { exigirAcaoDeVenda?: boolean; destinoGoogle?: DestinoGoogle } = {},
 ): Promise<LeituraDeCredencial> {

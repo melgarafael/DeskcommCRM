@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, it, expect } from "vitest";
 
-import { costCents, precoDoModelo, type TokenUsage } from "./pricing";
+import { costCents, custoPorPassosComDegrauDoHaiku, precoDoModelo, type TokenUsage } from "./pricing";
 
 /**
  * O defeito de origem, medido numa VPS real: o agente atende em
@@ -455,5 +455,60 @@ describe("catálogo — Gemini 3.6/3.7/3.8 Flash fica em 150/750 nas duas tabela
     expect(conta?.prompt).toBe(400);
     expect(conta?.completion).toBe(2000);
     expect(conta?.notes.startsWith("catálogo"), `notes=${conta?.notes}`).toBe(true);
+  });
+});
+
+/**
+ * #5239 — o caso de borda `usage.iterations` que o #5208 deixou sem teste.
+ *
+ * Quando a compactação de contexto roda NO SERVIDOR, a Anthropic devolve, numa
+ * ÚNICA requisição, `usage.iterations` com a iteração de compactação e a de
+ * mensagem. O `usage.inputTokens` que o SDK entrega já é a SOMA delas
+ * (`convertAnthropicUsage` do `@ai-sdk/anthropic`) — a requisição continua
+ * sendo UMA. O degrau é da requisição: 120 mil somados (60 mil + 60 mil) são
+ * 5×, e não 1× por iteração, que cobraria um quinto do que a Anthropic cobra.
+ */
+describe("custoPorPassosComDegrauDoHaiku — compactação no servidor (#5239)", () => {
+  it("soma as iterações da MESMA requisição antes do degrau: 5×, não 1× por iteração", () => {
+    const iterations = [
+      { type: "compaction", inputTokens: 60_000, outputTokens: 0 },
+      { type: "message", inputTokens: 60_000, outputTokens: 0 },
+    ];
+    // O que o `convertAnthropicUsage` faz com `usage.iterations`: o inputTokens
+    // da requisição é a soma das iterações do tipo compaction/message.
+    const soma = iterations.reduce((t, i) => t + i.inputTokens, 0);
+    const usage = { inputTokens: soma, outputTokens: 0, raw: { iterations } };
+
+    const custo = custoPorPassosComDegrauDoHaiku("claude-haiku-5-5", {
+      usage,
+      steps: [{ usage }],
+    });
+
+    // 120.000 × US$ 0,1/MTok = 1,2¢; × 5 = 6¢. Iteração a iteração daria
+    // 0,6¢ + 0,6¢ = 1,2¢ — o prompt inteiro abaixo do limite que ele furou.
+    expect(custo).toBeCloseTo(6, 9);
+    const porIteracao = iterations.reduce(
+      (t, i) => t + costCents("claude-haiku-5-5", { ...NADA, inputTokens: i.inputTokens })!,
+      0,
+    );
+    expect(custo).toBeCloseTo(5 * porIteracao, 9);
+  });
+
+  it("iterações somadas abaixo do limite seguem 1× — a soma não inventa degrau", () => {
+    const iterations = [
+      { type: "compaction", inputTokens: 30_000, outputTokens: 0 },
+      { type: "message", inputTokens: 30_000, outputTokens: 0 },
+    ];
+    const soma = iterations.reduce((t, i) => t + i.inputTokens, 0);
+    const usage = { inputTokens: soma, outputTokens: 0, raw: { iterations } };
+
+    // Nenhum passo furou o limite: o contrato devolve `undefined` e o chamador
+    // cai no `costCents` do turno, que aqui É a única requisição — 60.000 ×
+    // US$ 0,1/MTok = 0,6¢, sem multiplicador. A soma das iterações não pode
+    // inventar um degrau que a requisição não atingiu.
+    expect(
+      custoPorPassosComDegrauDoHaiku("claude-haiku-5-5", { usage, steps: [{ usage }] }),
+    ).toBeUndefined();
+    expect(costCents("claude-haiku-5-5", { ...NADA, inputTokens: soma })).toBeCloseTo(0.6, 9);
   });
 });

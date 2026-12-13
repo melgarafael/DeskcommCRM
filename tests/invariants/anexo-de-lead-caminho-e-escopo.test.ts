@@ -169,7 +169,7 @@ describe("crm_lead_attachments — escopo do negócio pai", () => {
 
 describe("crm_lead_attachments — reaplicar o baseline", () => {
   // Só as PERMISSIVAS somam (OR); as restritivas do modo suporte (support_write_*) só cortam.
-  it("as policies permissivas com nomes antigos saem; ficam só as atuais", () => {
+  it("as policies permissivas com nomes antigos saem; ficam só as atuais, uma por comando", () => {
     sql(`
       drop policy if exists tenant_isolation_crm_lead_attachments_all on public.crm_lead_attachments;
       drop policy if exists crm_lead_attachments_tenant_isolate on public.crm_lead_attachments;
@@ -185,12 +185,23 @@ describe("crm_lead_attachments — reaplicar o baseline", () => {
     const fim = baseline.indexOf("\n-- ---- ", inicio + 1);
     sql(baseline.slice(inicio, fim));
 
+    // O conjunto atual NÃO é mais o par `select,write` da 0731: desde a 9620 a
+    // escrita do anexo é por COMANDO (`_write` = UPDATE, o nome que as cercas
+    // conferem por nome; mais `_insert` e `_delete`). O bloco da 0731 reaplicado
+    // recria a `_select` e a `_write` como UPDATE; `_insert` e `_delete` vêm do
+    // apêndice (bloco da 9620, depois da 9619) e não são derrubados por ele —
+    // comparar com o par de antes mediria um desenho que não existe mais. A conferência fica mais ESTREITA, não mais frouxa: nome E
+    // `cmd` de cada permissiva, então um `for all` de volta (com nome antigo ou
+    // atual) aparece aqui, e uma escrita que perdesse um dos três comandos
+    // também.
     expect(
       sql(
-        `select string_agg(policyname, ',' order by policyname) from pg_policies
+        `select string_agg(policyname || ':' || cmd, ',' order by policyname) from pg_policies
           where schemaname = 'public' and tablename = 'crm_lead_attachments' and permissive = 'PERMISSIVE';`,
       ),
-    ).toBe("tenant_isolation_crm_lead_attachments_select,tenant_isolation_crm_lead_attachments_write");
+    ).toBe(
+      "tenant_isolation_crm_lead_attachments_delete:DELETE,tenant_isolation_crm_lead_attachments_insert:INSERT,tenant_isolation_crm_lead_attachments_select:SELECT,tenant_isolation_crm_lead_attachments_write:UPDATE",
+    );
     // e a restrição continua de pé depois da reaplicação.
     expect(insereComo(USER_A, LEAD_A, caminho(ORG_B, LEAD_B, `${ANEXO_B}.pdf`))).toContain(RESTRICAO);
   });

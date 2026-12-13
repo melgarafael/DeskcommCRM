@@ -41,7 +41,13 @@ const ORG = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const USER = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const FUNIL = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const ETAPA = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
-const CONTATO_NOVO = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+/** O k-ésimo contato que o fake insere; o primeiro é o da linha 1. */
+const contatoNovo = (k: number) => `eeeeeeee-eeee-4eee-8eee-${String(k).padStart(12, "0")}`;
+const CONTATO_NOVO = contatoNovo(1);
+
+/** Kong 2.8.1 responde 414 "URI too long" acima de 8.192 B de URL. */
+const urlLongaDemais = (valores: readonly string[]) =>
+  encodeURIComponent(`in.(${valores.join(",")})`).length > 8192;
 const LEAD_NOVO = "ffffffff-ffff-4fff-8fff-ffffffffffff";
 
 const PLANILHA = "nome,telefone\nMaria Silva,11999998888\n";
@@ -77,9 +83,16 @@ function supabaseFake({ contatosComNegocio = [] as string[] } = {}) {
       return cadeia;
     };
     cadeia.maybeSingle = async () => ({ data: null, error: null });
-    cadeia.single = async () => ({ data: { id: CONTATO_NOVO }, error: null });
+    cadeia.single = async () => ({
+      data: { id: contatoNovo(inseridos.filter((i) => i.tabela === "contacts").length) },
+      error: null,
+    });
     // A cadeia postgrest é await-ável (o `await` de `.in()` final).
     cadeia.then = (ok: (valor: unknown) => void) => {
+      if (urlLongaDemais(idsSelecionados)) {
+        ok({ data: null, error: { message: "URI too long" } });
+        return;
+      }
       if (apagando && tabela === "contacts") {
         remocoes.push({ tabela, ids: idsSelecionados });
         ok({ error: null });
@@ -87,7 +100,9 @@ function supabaseFake({ contatosComNegocio = [] as string[] } = {}) {
       }
       if (tabela === "crm_leads") {
         ok({
-          data: contatosComNegocio.map((contact_id) => ({ contact_id })),
+          data: contatosComNegocio
+            .filter((id) => idsSelecionados.includes(id))
+            .map((contact_id) => ({ contact_id })),
           error: null,
         });
         return;
@@ -100,9 +115,9 @@ function supabaseFake({ contatosComNegocio = [] as string[] } = {}) {
   return { cliente: { from } as never, inseridos, remocoes };
 }
 
-function pedido(): Promise<NextRequest> {
+function pedido(planilha = PLANILHA): Promise<NextRequest> {
   const form = new FormData();
-  form.append("file", new File([PLANILHA], "leads.csv", { type: "text/csv" }));
+  form.append("file", new File([planilha], "leads.csv", { type: "text/csv" }));
   form.append("pipeline_id", FUNIL);
   form.append("stage_id", ETAPA);
   return pedidoComTamanho("http://localhost/api/v1/leads/import", { method: "POST", body: form });
@@ -110,7 +125,10 @@ function pedido(): Promise<NextRequest> {
 
 async function importar(entrada: {
   recusa?: ApiError;
+  /** Só a chamada N do `createLeadHandler` recusa; sem isto, todas. */
+  recusaNaChamada?: number;
   contatosComNegocio?: string[];
+  planilha?: string;
 }) {
   vi.mocked(requireRole).mockResolvedValue({
     ok: true,
@@ -119,13 +137,15 @@ async function importar(entrada: {
   } as never);
   const fake = supabaseFake({ contatosComNegocio: entrada.contatosComNegocio ?? [] });
   vi.mocked(createClient).mockResolvedValue(fake.cliente as never);
+  let chamada = 0;
   vi.mocked(createLeadHandler).mockImplementation(async () => {
-    if (entrada.recusa) throw entrada.recusa;
+    chamada += 1;
+    if (entrada.recusa && (entrada.recusaNaChamada ?? chamada) === chamada) throw entrada.recusa;
     return { id: LEAD_NOVO } as never;
   });
 
   const { POST } = await import("./route");
-  const res = await POST(await pedido());
+  const res = await POST(await pedido(entrada.planilha));
   return { status: res.status, corpo: (await res.json()) as Record<string, unknown>, fake };
 }
 
@@ -169,5 +189,22 @@ describe("POST /api/v1/leads/import — a recusa não deixa resto (#2297)", () =
     expect(status).toBe(404);
     expect(fake.inseridos.filter((i) => i.tabela === "contacts")).toHaveLength(1);
     expect(fake.remocoes).toEqual([]);
+  });
+
+  it("recusa na linha 300 devolve o contato dela: o desfazimento vai em lotes (#5617)", async () => {
+    // 300 ids num `.in()` único dão ~11 KB de URL: o gateway recusava, o
+    // desfazimento morria no `catch` e o contato da linha 300 ficava órfão.
+    const linhas = Array.from({ length: 300 }, (_, i) => `Pessoa ${i},119${80000000 + i}`);
+    const comNegocio = Array.from({ length: 299 }, (_, i) => contatoNovo(i + 1));
+    const { status, fake } = await importar({
+      planilha: `nome,telefone\n${linhas.join("\n")}\n`,
+      recusa: new ApiError(422, "required_fields_missing", undefined, "req-1", "Preencha os campos."),
+      recusaNaChamada: 300,
+      contatosComNegocio: comNegocio,
+    });
+
+    expect(status).toBe(422);
+    expect(fake.inseridos.filter((i) => i.tabela === "contacts")).toHaveLength(300);
+    expect(fake.remocoes).toEqual([{ tabela: "contacts", ids: [contatoNovo(300)] }]);
   });
 });

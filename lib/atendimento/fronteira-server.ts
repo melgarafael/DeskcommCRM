@@ -8,6 +8,7 @@ import type { Queryable, JobRow } from "@/lib/agent-engine/queue/queue";
 import type { ToolSet } from "@/lib/agent-engine/edge/llm/run-model-call";
 import {
   assertCurrentServiceBoundary,
+  motivoDoCasoForaDaFronteira,
   parseServiceBoundary,
   type CurrentServiceBoundary,
   type ServiceBoundary,
@@ -36,16 +37,31 @@ export async function readCurrentServiceBoundary(
   ]);
   return rows[0] ?? null;
 }
+/**
+ * Regra de comparação da fronteira.
+ *
+ * `caso` (#5336) é a referência ESTÁVEL do retorno humano — caso + conversa +
+ * demanda por ID, sem `demandas.revision`: editar próximo passo/prazo da MESMA
+ * demanda não pode matar o envio já enfileirado. `snapshot` é a regra dos demais
+ * turnos/entregas, onde a revisão faz parte da identidade do trabalho.
+ */
+export type RegraDaFronteira = "snapshot" | "caso";
+export function regraDaFronteiraDoJob(kind: string): RegraDaFronteira {
+  return kind === "case_reply_turn" ? "caso" : "snapshot";
+}
 export async function requireCurrentServiceBoundary(
   db: Queryable,
   boundary: ServiceBoundary | null,
+  regra: RegraDaFronteira = "snapshot",
 ): Promise<void> {
-  assertCurrentServiceBoundary(
-    boundary,
-    boundary
-      ? await readCurrentServiceBoundary(db, boundary.organization_id, boundary.conversation_id)
-      : null,
-  );
+  const current = boundary
+    ? await readCurrentServiceBoundary(db, boundary.organization_id, boundary.conversation_id)
+    : null;
+  if (regra === "caso") {
+    if (motivoDoCasoForaDaFronteira(boundary, current) !== null) throw new StaleServiceBoundaryError();
+    return;
+  }
+  assertCurrentServiceBoundary(boundary, current);
 }
 /**
  * Roda `acao` fora do turno em curso, para um efeito que pertence a OUTRO contato:
@@ -94,7 +110,12 @@ export async function guardServiceEffect(): Promise<void> {
   const scope = execution.getStore();
   if (scope?.job) await requireCurrentAutonomousTurn(scope.db, scope.job);
   if (scope?.agentOperation) await assertAgentOperationPg(scope.db, scope.agentOperation);
-  if (scope) await requireCurrentServiceBoundary(scope.db, scope.boundary);
+  if (scope)
+    await requireCurrentServiceBoundary(
+      scope.db,
+      scope.boundary,
+      regraDaFronteiraDoJob(scope.job?.kind ?? ""),
+    );
   if (scope?.job?.kind === "transactional_delivery") {
     const claim = claimOfJob(scope.job);
     if (!claim) assertCurrentServiceBoundary(null, null);
@@ -148,7 +169,7 @@ export async function withServiceJob<T>(
   ) {
     assertCurrentServiceBoundary(null, null);
   }
-  await requireCurrentServiceBoundary(db, boundary);
+  await requireCurrentServiceBoundary(db, boundary, regraDaFronteiraDoJob(job.kind));
   await requireCurrentAutonomousTurn(db, job);
   return execution.run({ db, boundary, job }, () =>
     job.kind === "followup_turn" && job.contact_id

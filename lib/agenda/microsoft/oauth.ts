@@ -2,8 +2,9 @@
  * OAuth da Microsoft (plataforma de identidade v2.0): consentimento, troca do
  * código e renovação.
  *
- * Só LEITURA da agenda (`Calendars.Read`): esta fatia não escreve no Outlook, e
- * pedir escrita sem usar seria pedir mais do que se precisa.
+ * Quem conecta autoriza LER e ESCREVER a própria agenda (`Calendars.ReadWrite`):
+ * é o que leva o compromisso do CRM ao Outlook. Conexão feita antes disto segue
+ * lendo, e só passa a escrever depois de reconectar (`temPermissaoDeEscrita`).
  *
  * Nada aqui lança: rede e recusa viram um desfecho nomeado.
  */
@@ -14,7 +15,7 @@ export const ESCOPOS_DA_MICROSOFT = [
   "profile",
   "offline_access",
   "https://graph.microsoft.com/User.Read",
-  "https://graph.microsoft.com/Calendars.Read",
+  "https://graph.microsoft.com/Calendars.ReadWrite",
 ] as const;
 
 const PRAZO_MS = 10_000;
@@ -91,6 +92,10 @@ export function temPermissaoDeAgenda(escopos: readonly string[]): boolean {
   return escopos.some((e) => /(^|\/)Calendars\.Read(Write)?$/i.test(e));
 }
 
+export function temPermissaoDeEscrita(escopos: readonly string[]): boolean {
+  return escopos.some((e) => /(^|\/)Calendars\.ReadWrite$/i.test(e));
+}
+
 async function pedirToken(
   app: AppDaMicrosoft,
   campos: Record<string, string>,
@@ -104,7 +109,6 @@ async function pedirToken(
       body: new URLSearchParams({
         client_id: app.clientId,
         client_secret: app.clientSecret,
-        scope: ESCOPOS_DA_MICROSOFT.join(" "),
         ...campos,
       }).toString(),
       signal: AbortSignal.timeout(PRAZO_MS),
@@ -124,12 +128,22 @@ export function trocarCodigo(
 ): Promise<LeituraDoToken> {
   return pedirToken(
     app,
-    { grant_type: "authorization_code", code, redirect_uri: app.redirectUri },
+    {
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: app.redirectUri,
+      scope: ESCOPOS_DA_MICROSOFT.join(" "),
+    },
     opcoes.agora,
     opcoes.buscar ?? fetch,
   );
 }
 
+/**
+ * A renovação vai SEM `scope`: a Microsoft devolve o que a pessoa já autorizou.
+ * Pedir aqui a lista atual recusaria toda conexão antiga, que só autorizou
+ * leitura, e derrubaria o bloqueio de horários que ela já fazia.
+ */
 export function renovar(
   app: AppDaMicrosoft,
   refreshToken: string,

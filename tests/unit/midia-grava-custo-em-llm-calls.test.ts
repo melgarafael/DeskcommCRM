@@ -96,9 +96,22 @@ const credencial = vi.hoisted(() => ({
   falhaUpdate: false,
   rejeitaUpdate: false,
   params: {} as Record<string, unknown>,
+  /** #5611: a org sem credencial de IA nenhuma, ou o resolvedor caindo por outro motivo. */
+  falhaDoResolvedor: null as null | "sem_credencial" | "erro_passageiro",
 }));
-vi.mock("@/lib/agent-engine/edge/llm/credentials", () => ({
+vi.mock("@/lib/agent-engine/edge/llm/credentials", () => {
+  // O dublê precisa carregar o `name` da classe REAL: a classificação de erro
+  // permanente (#5862, `lib/event-log/erro-de-configuracao.ts`) compara pelo
+  // nome, e um dublê sem ele não representa `LlmNotConfiguredError` — passa a
+  // representar "erro qualquer", que é justamente o que deve ser retentado.
+  class LlmNotConfiguredError extends Error {
+    override readonly name = "llm_not_configured";
+  }
+  return {
+  LlmNotConfiguredError,
   resolveOrgLlmConfig: vi.fn(async (_db: unknown, _cfg: unknown, _org: string, override?: { provider?: string }) => {
+    if (credencial.falhaDoResolvedor === "sem_credencial") throw new LlmNotConfiguredError("sem credencial de IA");
+    if (credencial.falhaDoResolvedor === "erro_passageiro") throw new Error("conexão com o banco recusada");
     if ((credencial.conversaGoogle || credencial.conversaOpenRouter) && override?.provider === "openai") throw new Error("sem credencial openai");
     return {
       provider: credencial.conversaOpenRouter ? "openrouter" : credencial.conversaGoogle ? "google" : "anthropic",
@@ -111,7 +124,8 @@ vi.mock("@/lib/agent-engine/edge/llm/credentials", () => ({
       orcamentoIndisponivelPorque: null,
     };
   }),
-}));
+  };
+});
 
 vi.mock("@/lib/agent-engine/edge/llm/providers", () => ({
   createDefaultRegistry: () => ({
@@ -196,6 +210,8 @@ import type { Env } from "@/lib/env";
 import { TranscriptionTooLargeError } from "@/lib/messaging/media/transcription";
 import { logger } from "@/lib/logger";
 import { TETO_DE_SAIDA_PADRAO } from "@/lib/agent-engine/edge/llm/run-model-call";
+import { generateText } from "ai";
+import { costCentsComDegrau } from "@/lib/agent-engine/edge/llm/pricing";
 
 function eventRow() {
   return {
@@ -233,6 +249,7 @@ beforeEach(() => {
   credencial.falhaUpdate = false;
   credencial.rejeitaUpdate = false;
   credencial.params = {};
+  credencial.falhaDoResolvedor = null;
   bindingDaVez = BINDING;
   transcricaoDoEnv.apiKey = "";
   transcricaoDoEnv.baseUrl = "";
@@ -536,6 +553,134 @@ describe("worker de mídia: chamada paga grava em llm_calls", () => {
     });
   });
 
+  /**
+   * O degrau do Haiku 5.5 no worker de mídia (#5239, letra b). A visão é UMA
+   * requisição — não há laço atrás do número —, então o `inputTokens` da
+   * chamada é a entrada que a régua lê. 120 mil × 0,1 USD/M = 1,2¢ na tabela;
+   * acima de 100 mil a Anthropic cobra 5× pela chamada inteira.
+   */
+  it("visão com Haiku 5.5 acima de 100 mil de entrada grava o degrau de 5×", async () => {
+    bindingDaVez = { ...BINDING, model_id: "claude-haiku-5-5" };
+    const { generateText } = await import("ai");
+    vi.mocked(generateText).mockResolvedValueOnce({
+      text: "descrição de mentira",
+      usage: {
+        inputTokens: 120_000,
+        outputTokens: 0,
+        inputTokenDetails: { noCacheTokens: 120_000, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      },
+    } as never);
+
+    await deriveMessageMedia(eventRow());
+    await depsDaChamada().describeImage(Buffer.from("jpeg"), "image/jpeg");
+
+    await vi.waitFor(() => expect(llmCallsInsertMock).toHaveBeenCalledTimes(1));
+    const gravado = llmCallsInsertMock.mock.calls[0]![0] as { cost_cents: number };
+    expect(gravado).toMatchObject({
+      purpose: PONTO_VISAO_DE_IMAGEM,
+      model: "claude-haiku-5-5",
+      input_tokens: 120_000,
+      cost_cents: 6,
+    });
+    // O MESMO número da rota nova, para o mesmo consumo: uma régua só.
+    expect(gravado.cost_cents).toBeCloseTo(
+      costCentsComDegrau("claude-haiku-5-5", {
+        inputTokens: 120_000,
+        outputTokens: 0,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+      })!,
+      9,
+    );
+  });
+
+  it("visão com Haiku 5.5 em 100 mil exatos continua 1× — o degrau é ACIMA do limite", async () => {
+    bindingDaVez = { ...BINDING, model_id: "claude-haiku-5-5" };
+    const { generateText } = await import("ai");
+    vi.mocked(generateText).mockResolvedValueOnce({
+      text: "descrição de mentira",
+      usage: {
+        inputTokens: 100_000,
+        outputTokens: 0,
+        inputTokenDetails: { noCacheTokens: 100_000, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      },
+    } as never);
+
+    await deriveMessageMedia(eventRow());
+    await depsDaChamada().describeImage(Buffer.from("jpeg"), "image/jpeg");
+
+    await vi.waitFor(() => expect(llmCallsInsertMock).toHaveBeenCalledTimes(1));
+    expect(llmCallsInsertMock.mock.calls[0]![0]).toMatchObject({ cost_cents: 1 });
+  });
+
+  it("o degrau não vaza para os vizinhos: 120 mil de entrada no Haiku 4.5 seguem 1×", async () => {
+    const { generateText } = await import("ai");
+    vi.mocked(generateText).mockResolvedValueOnce({
+      text: "descrição de mentira",
+      usage: {
+        inputTokens: 120_000,
+        outputTokens: 0,
+        inputTokenDetails: { noCacheTokens: 120_000, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      },
+    } as never);
+
+    await deriveMessageMedia(eventRow());
+    await depsDaChamada().describeImage(Buffer.from("jpeg"), "image/jpeg");
+
+    await vi.waitFor(() => expect(llmCallsInsertMock).toHaveBeenCalledTimes(1));
+    // 120 mil × 1 USD/M = 12¢ — o preço de antes, sem faixa para este modelo.
+    expect(llmCallsInsertMock.mock.calls[0]![0]).toMatchObject({
+      model: "claude-haiku-4-5",
+      cost_cents: 12,
+    });
+  });
+
+  it("o degrau não vaza para os vizinhos: 120 mil de entrada no Sonnet 5 seguem 1×", async () => {
+    bindingDaVez = { ...BINDING, model_id: "claude-sonnet-5" };
+    const { generateText } = await import("ai");
+    vi.mocked(generateText).mockResolvedValueOnce({
+      text: "descrição de mentira",
+      usage: {
+        inputTokens: 120_000,
+        outputTokens: 0,
+        inputTokenDetails: { noCacheTokens: 120_000, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      },
+    } as never);
+
+    await deriveMessageMedia(eventRow());
+    await depsDaChamada().describeImage(Buffer.from("jpeg"), "image/jpeg");
+
+    await vi.waitFor(() => expect(llmCallsInsertMock).toHaveBeenCalledTimes(1));
+    // 120 mil × 2 USD/M = 24¢ — inalterado.
+    expect(llmCallsInsertMock.mock.calls[0]![0]).toMatchObject({
+      model: "claude-sonnet-5",
+      cost_cents: 24,
+    });
+  });
+
+  it("o degrau também vale quando o preço vem do catálogo da instalação", async () => {
+    // Id que só o catálogo conhece (o motor não casa `:beta`): o degrau é regra
+    // da CHAMADA, não da tabela, então multiplica o preço venha ele de onde vier
+    // — como `lib/ai/cost.ts` já fazia na rota legada.
+    bindingDaVez = { ...BINDING, model_id: "anthropic/claude-haiku-5.5:beta" };
+    catalogo.custo.mockImplementation(async () => 2.5);
+    const { generateText } = await import("ai");
+    vi.mocked(generateText).mockResolvedValueOnce({
+      text: "descrição de mentira",
+      usage: {
+        inputTokens: 120_000,
+        outputTokens: 0,
+        inputTokenDetails: { noCacheTokens: 120_000, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      },
+    } as never);
+
+    await deriveMessageMedia(eventRow());
+    await depsDaChamada().describeImage(Buffer.from("jpeg"), "image/jpeg");
+
+    await vi.waitFor(() => expect(llmCallsInsertMock).toHaveBeenCalledTimes(1));
+    expect(llmCallsInsertMock.mock.calls[0]![0]).toMatchObject({ cost_cents: 12.5 });
+  });
+
   it("guarda: catálogo que nunca responde não segura o texto da visão nem o do degrau 4", async () => {
     credencial.conversaGoogle = "gemini-modelo-que-ninguem-precificou";
     bindingDaVez = null;
@@ -621,6 +766,57 @@ describe("worker de mídia: chamada paga grava em llm_calls", () => {
       cost_cents: null,
       http_status: 401,
     });
+  });
+});
+
+describe("#5611: organização sem credencial de IA, instalação com serviço de transcrição", () => {
+  beforeEach(() => {
+    bindingDaVez = null;
+    credencial.falhaDoResolvedor = "sem_credencial";
+    transcricaoDoEnv.apiKey = "chave-do-servico";
+    transcricaoDoEnv.baseUrl = "https://transcricao.exemplo/v1";
+  });
+
+  it("o áudio chega ao serviço de transcrição da instalação", async () => {
+    comAudio();
+
+    await deriveMessageMedia(eventRow());
+    await depsDaChamada().transcriber.transcribe(Buffer.from("ogg"), "audio/ogg");
+
+    expect(transcribeDoSvcMock).toHaveBeenCalled();
+  });
+
+  it("no vídeo, o quadro que pediria o modelo de imagem sai vazio, sem chamada", async () => {
+    linhaDaMensagem = { ...linhaDaMensagem, type: "video", media_mime: "video/mp4", media_storage_path: "org1/conv1/msg1.mp4" };
+
+    await deriveMessageMedia(eventRow());
+
+    await expect(depsDaChamada().describeImage(Buffer.from("jpeg"), "image/jpeg")).resolves.toBe("");
+    expect(vi.mocked(generateText)).not.toHaveBeenCalled();
+  });
+
+  it("a imagem para JÁ na primeira passada, com o recibo do desfecho terminal (#5862)", async () => {
+    credencial.limiteConhecido = true; // o dublê só encadeia `.filter` (guarda LGPD) neste modo
+    const r = await deriveMessageMedia(eventRow());
+
+    // Antes (#5611) isto era `error` — o dreno reagendava em 2^n e a foto
+    // esperava a quinta tentativa, com o turno refém do teto de 120s. Falta de
+    // credencial não melhora esperando: agora encerra e avisa na primeira.
+    expect(r).toMatchObject({ status: "skipped", detail: "credencial_ausente" });
+    expect(atualizacoesDaMensagem).toHaveBeenCalledWith(
+      expect.objectContaining({ media_derived_status: "failed" }),
+    );
+    expect(vi.mocked(deriveMediaText)).not.toHaveBeenCalled();
+  });
+
+  it("controle: erro passageiro do resolvedor no áudio sobe e vira nova tentativa", async () => {
+    comAudio();
+    credencial.falhaDoResolvedor = "erro_passageiro";
+
+    const r = await deriveMessageMedia(eventRow());
+
+    expect(r).toMatchObject({ status: "error", detail: "conexão com o banco recusada" });
+    expect(vi.mocked(deriveMediaText)).not.toHaveBeenCalled();
   });
 });
 

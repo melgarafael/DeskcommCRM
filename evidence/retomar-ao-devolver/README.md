@@ -27,3 +27,5 @@ A spec então drena o `event_log` pela rota de produção e cobra que haja **um*
 ![Conversa depois de Devolver ao automático, com a resposta do cliente como última mensagem](04-devolvido-com-o-cliente-por-ultimo.png)
 
 Mesma devolução, mas a última mensagem é do cliente. O consumidor lê o evento e **não** põe turno de retomada, porque o turno de resposta normal cuida disso. O motivo fica gravado no próprio evento: `retomada-ao-devolver.v1: pulado:ultima_fala_nao_e_da_equipe`.
+
+Esse controle vale para a mensagem do cliente cujo turno RODOU (a que causou a passagem). Se o turno dela foi pulado porque a conversa estava pausada, o turno deixa o marcador `inbound_pendente_na_pausa` na conversa e a devolução, com a opção ligada, põe o `inbound_turn` daquela mensagem de volta na fila (#5593, `lib/escalacao/pendencia-na-pausa.ts`). Mensagem pendente com mais de 24 h sai com `pulado:pendencia_antiga`.

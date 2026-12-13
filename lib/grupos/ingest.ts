@@ -19,10 +19,11 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { audit as auditReal } from "@/lib/audit";
 import { marcarConversaComMensagem } from "@/lib/channels/marcar-conversa";
-import { canonicalPhoneBR, phoneLookupVariants } from "@/lib/channels/phone-variants";
-import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { grupoLiberaIa } from "@/lib/grupos/ia-no-grupo";
+import { lerLigarGruposNovos } from "@/lib/grupos/grupos-novos";
+import { rotularParticipantes } from "@/lib/grupos/rotulos-de-participantes";
 import { logger } from "@/lib/logger";
 import { CHAVE_DAS_MENCOES, textoComMencoesResolvidas } from "@/lib/messaging/mencoes-de-grupo";
 import { remetenteDeGrupoSchema, type RemetenteDeGrupo } from "@/lib/messaging/remetente-de-grupo";
@@ -54,6 +55,26 @@ export interface EntradaDeGrupo {
    * dela); o grupo segue a mesma régua para não perder a foto que chegou sem link.
    */
   temMidia?: boolean;
+  /**
+   * Nome ORIGINAL do arquivo, lido pelo mesmo leitor da conversa individual
+   * (`mediaFilenameOf`). Sem ele, documento de grupo entrava sem
+   * `metadata.media_filename`: o cartão mostrava só o rótulo da extensão e o
+   * "Baixar" saía com o nome gerado. Ausente ou vazio, a chave não entra.
+   */
+  nomeDoArquivo?: string | null;
+  /**
+   * #5849 — mensagem vinda do ACERVO do canal, ao ligar o grupo, e não do
+   * webhook. Ela entra pelo MESMO caminho (contato, conversa, remetente,
+   * mídia), mas três coisas mudam, e as três são o passado ser passado:
+   *
+   *  - a linha leva `metadata.historico_importado = 'true'`, a chave que a
+   *    0760 já lê para cortar evento, demanda e reabertura no banco;
+   *  - a conversa NÃO é reaberta nem carimbada por mensagem (carimbar 36
+   *    mensagens de ontem encheria o contador de não lidas e subiria a
+   *    conversa por um passado que já aconteceu);
+   *  - nenhum turno de agente é pedido, nem com a chave da IA ligada no grupo.
+   */
+  historicoImportado?: boolean;
 }
 
 export interface IngestDeGrupoDb {
@@ -75,6 +96,36 @@ export interface IngestDeGrupoDb {
     } | null
   >;
   criarContatoDoGrupo(org: string, chatId: string, subject: string | null): Promise<string>;
+  /**
+   * #5849 — a chave por número "Ligar grupos novos automaticamente".
+   *
+   * Chamada SÓ quando não há linha LIGADA para o grupo. Devolve a linha que a
+   * chave abriu, ou `null` quando ela está desligada (o padrão), quando o
+   * grupo já tem linha DESLIGADA (decisão do operador, e a chave fala de grupo
+   * novo) ou quando a leitura/escrita falhou — nos três casos a mensagem é
+   * descartada como sempre foi, e o rastro fica no log.
+   *
+   * A linha nasce `enabled = true` e `ia_responde = false`: entrar na inbox e
+   * a IA responder são duas decisões (#2729), e a chave só pede a primeira.
+   * A abertura é auditada como ação do SISTEMA (sem ator humano).
+   */
+  ligarGrupoNovo?(
+    org: string,
+    session: string,
+    chatId: string,
+  ): Promise<{
+    id: string;
+    subject: string | null;
+    contactId: string | null;
+    conversationId: string | null;
+    iaResponde: boolean;
+    /**
+     * Esta chamada CRIOU a linha. Numa rajada de webhooks do mesmo grupo novo,
+     * as entregas seguintes caem no `23505` e relêem a linha: só a que a criou
+     * puxa o acervo.
+     */
+    criadaAgora: boolean;
+  } | null>;
   /**
    * `service_started_at` vai junto (#2729): a conversa de grupo nasce ABERTA e,
    * sem ele, `getLeadContext` descarta toda mensagem enviada — a régua do
@@ -158,9 +209,30 @@ export interface IngestDeGrupoDb {
 export async function gravarMensagemDeGrupo(
   db: IngestDeGrupoDb,
   e: EntradaDeGrupo,
+  opcoes: {
+    /**
+     * #5849 — chamado UMA vez, depois de a mensagem entrar, quando a chave do
+     * número abriu ESTE grupo agora. É o gancho do acervo: quem chama (a
+     * entrada do canal) traz o que o canal já guardou, e a função daqui
+     * continua sem saber o que é um cliente de canal. Falha do gancho não sobe:
+     * a mensagem já está gravada, e perder o acervo é menos ruim que devolver
+     * erro ao provedor.
+     */
+    aoAbrirGrupoNovo?: (grupoId: string) => Promise<void>;
+  } = {},
 ): Promise<"gravada" | "grupo_desligado" | "duplicada" | "vazia"> {
   if (!e.body && !e.mediaUrl && !e.temMidia) return "vazia";
-  const grupo = await db.grupoLigado(e.organizationId, e.channelSessionId, e.groupChatId);
+  let grupo = await db.grupoLigado(e.organizationId, e.channelSessionId, e.groupChatId);
+  // #5849 — a chave por número. Só depois de o grupo não ter linha LIGADA: é
+  // a entrada que cria a linha de um grupo NOVO, e um grupo que o operador
+  // desligou à mão (linha desligada) continua desligado — a chave não desfaz
+  // decisão dele.
+  let abertoAgora = false;
+  if (!grupo) {
+    const novo = (await db.ligarGrupoNovo?.(e.organizationId, e.channelSessionId, e.groupChatId)) ?? null;
+    grupo = novo;
+    abertoAgora = novo?.criadaAgora === true;
+  }
   if (!grupo) return "grupo_desligado";
 
   let contactId = grupo.contactId;
@@ -205,12 +277,16 @@ export async function gravarMensagemDeGrupo(
       // `@<lid>` e quem resolve é a exibição (`textoComMencoesResolvidas`). O
       // metadata só acrescenta a lista que faltava.
       raw_type: e.rawType,
+      ...(e.nomeDoArquivo ? { media_filename: e.nomeDoArquivo } : {}),
       ...(remetente?.success ? { group_sender: remetente.data } : {}),
       ...(mencoes.length > 0 ? { [CHAVE_DAS_MENCOES]: mencoes } : {}),
+      // #5849 — acervo trazido ao ligar: passado, não atendimento. É a chave
+      // que a 0760 corta no banco (evento, demanda, reabertura).
+      ...(e.historicoImportado ? { historico_importado: "true" } : {}),
     },
   });
   if (resultado.status === "duplicada") return "duplicada";
-  if (e.direction === "inbound")
+  if (e.direction === "inbound" && !e.historicoImportado)
     await db.reabrirSeFechada(e.organizationId, conversationId, resultado.messageId ?? undefined, e.sentAt);
 
   // Mesma prévia da conversa individual (`previewFromMessage`): a RÉGUA mora em
@@ -224,7 +300,12 @@ export async function gravarMensagemDeGrupo(
   // contato do CRM → palavra de reserva. A prévia é desnormalizada e não conhece
   // idioma de tela, então a palavra sai em pt.
   const preview = previaDaMensagem(textoComMencoesResolvidas(e.body, mencoes), e.type);
-  await db.marcarConversa(e.organizationId, conversationId, preview, e.sentAt, e.direction);
+  // #5849 — mensagem do acervo NÃO carimba: subir a conversa e somar 36 não
+  // lidas por um dia que já passou é mentira na caixa. A prévia da conversa é
+  // da mensagem ao vivo; o acervo preenche o histórico, não o topo da lista.
+  if (!e.historicoImportado) {
+    await db.marcarConversa(e.organizationId, conversationId, preview, e.sentAt, e.direction);
+  }
   // ── #2729 — a chave POR GRUPO, por último ────────────────────────────────
   //
   // Só para mensagem RECEBIDA (eco do celular é a própria operação humana) e
@@ -237,7 +318,7 @@ export async function gravarMensagemDeGrupo(
   // Daqui para baixo nada mais acontece: este pedido é o ÚNICO efeito novo do
   // grupo liberado, e ele não substitui o `message.group_received` — nenhum
   // outro consumidor passa a enxergar mensagem de grupo.
-  if (e.direction === "inbound" && grupoLiberaIa(grupo.iaResponde) && resultado.messageId) {
+  if (e.direction === "inbound" && !e.historicoImportado && grupoLiberaIa(grupo.iaResponde) && resultado.messageId) {
     await db.pedirDespachoDeIa({
       organizationId: e.organizationId,
       conversationId,
@@ -246,11 +327,38 @@ export async function gravarMensagemDeGrupo(
       messageId: resultado.messageId,
     });
   }
+  // ── #5849 — o acervo do grupo que a chave do número abriu agora ───────────
+  //
+  // Por ÚLTIMO e depois da mensagem gravada: a conversa do grupo já existe, a
+  // mensagem que abriu o grupo é o topo dela, e o acervo entra por baixo
+  // (mensagem repetida volta como `duplicada` pelo `external_id`). Falha aqui
+  // NÃO sobe: a mensagem já entrou, e um erro devolveria 500 ao provedor.
+  if (abertoAgora && opcoes.aoAbrirGrupoNovo) {
+    try {
+      await opcoes.aoAbrirGrupoNovo(grupo.id);
+    } catch (err) {
+      logger.warn("[grupos.ingest] acervo do grupo novo não veio", {
+        organization_id: e.organizationId,
+        channel_session_id: e.channelSessionId,
+        group_chat_id: e.groupChatId,
+        causa: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
   return "gravada";
 }
 
 /** Implementação real. `admin` é service role: toda consulta filtra `organization_id`. */
-export function criarIngestDeGrupoDb(admin: SupabaseClient): IngestDeGrupoDb {
+export function criarIngestDeGrupoDb(
+  admin: SupabaseClient,
+  /**
+   * #5849 — a trilha da abertura automática. Injetável para o teste provar que
+   * ela é de SISTEMA (sem ator humano) sem tocar no banco de auditoria; ausente
+   * = o `audit` de verdade.
+   */
+  deps: { audit?: typeof auditReal } = {},
+): IngestDeGrupoDb {
+  const auditar = deps.audit ?? auditReal;
   return {
     async grupoLigado(org, session, chatId) {
       const { data, error } = await admin
@@ -291,6 +399,118 @@ export function criarIngestDeGrupoDb(admin: SupabaseClient): IngestDeGrupoDb {
             iaResponde: r.ia_responde === true,
           }
         : null;
+    },
+
+    /**
+     * #5849 — a chave do número abrindo um grupo NOVO.
+     *
+     * A ordem é a da régua: primeiro a CHAVE (o metadata da sessão, a mesma
+     * casa da liberação da leitura), depois a linha. Ler a chave antes de
+     * escrever é o que faz "desligada" não custar escrita nenhuma — o caminho
+     * quente de quem nunca ligou a chave continua sendo UM select, como antes.
+     *
+     * A linha nasce por INSERT, e não por upsert: um grupo que já tem linha
+     * (desligada pelo operador) NÃO é religado pela chave. O `23505` do unique
+     * é a resposta de "já existe linha" e cai na releitura, que só devolve
+     * grupo LIGADO.
+     */
+    async ligarGrupoNovo(org, session, chatId) {
+      const { data: sessao, error: erroSessao } = await admin
+        .from("channel_sessions")
+        .select("metadata")
+        .eq("organization_id", org)
+        .eq("id", session)
+        .maybeSingle();
+      if (erroSessao) {
+        logger.warn("[grupos.ingest] chave de grupos novos não lida; mensagem descartada", {
+          organization_id: org,
+          causa: erroSessao.message,
+        });
+        return null;
+      }
+      if (!lerLigarGruposNovos((sessao as { metadata?: unknown } | null)?.metadata)) return null;
+
+      const { error: erroGravacao } = await admin
+        .from("channel_session_groups")
+        .insert({
+          organization_id: org,
+          channel_session_id: session,
+          group_chat_id: chatId,
+          // O nome do grupo não vem no payload de mensagem: a tela de Grupos
+          // preenche pelo `listGroups`, e a ficha do contato nasce como
+          // "Grupo de WhatsApp" até alguém renomear.
+          subject: null,
+          enabled: true,
+          enabled_at: new Date().toISOString(),
+          // Ação do SISTEMA: não há humano para carimbar.
+          enabled_by_user_id: null,
+        })
+        .select("id")
+        .maybeSingle();
+      const codigo = (erroGravacao as { code?: string } | null)?.code;
+      if (erroGravacao && codigo !== "23505") {
+        logger.warn("[grupos.ingest] grupo novo não ligado pela chave; mensagem descartada", {
+          organization_id: org,
+          causa: erroGravacao.message,
+        });
+        return null;
+      }
+
+      const { data, error: erroLeitura } = await admin
+        .from("channel_session_groups")
+        .select("id, subject, contact_id, conversation_id, ia_responde")
+        .eq("organization_id", org)
+        .eq("channel_session_id", session)
+        .eq("group_chat_id", chatId)
+        .eq("enabled", true)
+        .maybeSingle();
+      if (erroLeitura || !data) {
+        if (erroLeitura) {
+          logger.warn("[grupos.ingest] grupo novo ligado, mas não relido", {
+            organization_id: org,
+            causa: erroLeitura.message,
+          });
+        }
+        return null;
+      }
+      const linha = data as {
+        id: string;
+        subject: string | null;
+        contact_id: string | null;
+        conversation_id: string | null;
+        ia_responde: boolean | null;
+      };
+      // Só a linha que ESTE caminho criou é auditada: a que já existia
+      // desligada não foi aberta por ninguém, e a que já estava ligada não é
+      // evento novo (`grupoLigado` teria devolvido antes).
+      if (!erroGravacao) {
+        await auditar({
+          action: "channel.group_enabled",
+          // Ator SISTEMA: sem usuário, sem token. É a pergunta "quem ligou
+          // este grupo?" respondida com "a chave do número", não com um nome.
+          actorUserId: null,
+          organizationId: org,
+          resourceType: "channel_session_group",
+          resourceId: linha.id,
+          metadata: {
+            channel_session_id: session,
+            group_chat_id: chatId,
+            origem: "ligar_grupos_novos",
+            // A chave só age com o número recebendo grupos (ela abre o filtro
+            // ao ser ligada, e a (re)conexão o mantém aberto): a mensagem ter
+            // chegado é a prova de que o filtro estava aberto.
+            filtro_confirmado: true,
+          },
+        });
+      }
+      return {
+        id: linha.id,
+        subject: linha.subject,
+        contactId: linha.contact_id,
+        conversationId: linha.conversation_id,
+        iaResponde: linha.ia_responde === true,
+        criadaAgora: !erroGravacao,
+      };
     },
 
     async criarContatoDoGrupo(org, chatId, subject) {
@@ -411,58 +631,9 @@ export function criarIngestDeGrupoDb(admin: SupabaseClient): IngestDeGrupoDb {
     },
 
     async rotulosDasMencoes(org, mencoes) {
-      const lids = [...new Set(mencoes.map((m) => m.lid).filter((l): l is string => l !== null))];
-      const telefones = [...new Set(mencoes.flatMap((m) => (m.phone ? phoneLookupVariants(m.phone) : [])))];
-      if (lids.length === 0 && telefones.length === 0) return mencoes;
-
-      const nomePorLid = new Map<string, string>();
-      const nomePorTelefone = new Map<string, string>();
-      const lerContatos = async (coluna: "wa_lid" | "phone_number", valores: string[]) => {
-        if (valores.length === 0) return;
-        const { data, error } = await admin
-          .from("contacts")
-          .select("name, display_name, phone_number, wa_lid")
-          .eq("organization_id", org)
-          .in(coluna, valores)
-          // Contato fundido em outro não é a ficha que a tela mostra: o rótulo
-          // tem de ser o do sobrevivente, como no `CONTATO_DO_PEER`.
-          .is("is_merged_into", null)
-          .limit(200);
-        // Leitura que falhou NÃO derruba a mensagem: a menção entra sem rótulo
-        // (a tela mostra o número, como hoje) e fica o rastro de por quê.
-        if (error) {
-          logger.warn("[grupos.ingest] rótulo de menção não lido", {
-            organization_id: org,
-            coluna,
-            causa: error.message,
-          });
-          return;
-        }
-        for (const linha of (data ?? []) as Array<{
-          name: string | null;
-          display_name: string | null;
-          phone_number: string | null;
-          wa_lid: string | null;
-        }>) {
-          const nome = nomeDoContato(linha);
-          if (!nome) continue;
-          if (linha.wa_lid) nomePorLid.set(linha.wa_lid, nome);
-          if (linha.phone_number) {
-            for (const variante of phoneLookupVariants(linha.phone_number)) nomePorTelefone.set(variante, nome);
-          }
-        }
-      };
-      // Duas leituras, uma por chave indexada (`uniq_contacts_org_wa_lid` e o
-      // índice de `phone_number`) — e não um `.or()` com valor de fora montado
-      // em string, que é o tipo de SQL colado que esta base evita.
-      await lerContatos("wa_lid", lids);
-      await lerContatos("phone_number", telefones);
-
-      return mencoes.map((m) => {
-        const porLid = m.lid !== null ? nomePorLid.get(m.lid) : undefined;
-        const porTelefone = m.phone !== null ? nomePorTelefone.get(canonicalPhoneBR(m.phone)) : undefined;
-        return { ...m, name: m.name ?? porLid ?? porTelefone ?? null };
-      });
+      // A régua mora em `rotularParticipantes` desde o envio de menção (#5879):
+      // a lista de quem mencionar e a linha enviada leem o MESMO nome.
+      return rotularParticipantes(admin, org, mencoes);
     },
 
     async reabrirSeFechada(org, conversationId, messageId, quando) {

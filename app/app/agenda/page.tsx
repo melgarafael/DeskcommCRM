@@ -137,7 +137,7 @@ export default async function AgendaPage() {
   // organizações via seis tipos onde há três — e clicar no da outra org dava
   // "Tipo de agendamento não encontrado", porque a rota que marca ESCAPA a org
   // certa e não achava o tipo que esta tela ofereceu.
-  const [{ data: tipos }, { data: linhas }, { data: apresentacao }, { data: funis }] = await Promise.all([
+  const [{ data: tipos }, { data: linhas }, { data: apresentacao }, { data: funis }, { data: habilitadosPorTipo }] = await Promise.all([
     supabase
       .from("calendar_event_types")
       .select(
@@ -176,6 +176,16 @@ export default async function AgendaPage() {
       .eq("organization_id", activeOrg.orgId)
       .eq("is_archived", false)
       .order("position"),
+    // QUEM ATENDE CADA TIPO (#5291) — a lista que a visão Quadro usa para
+    // desenhar só as linhas de quem tem agenda de serviço. É a MESMA tabela que
+    // o motor de horários lê (`calendar_service_professionals`, migration 0716);
+    // ler aqui, e não no cliente, porque o Quadro nasce pintado pelo servidor.
+    // Sem linha para um tipo, a lista dele fica vazia = sem restrição, o
+    // comportamento de sempre.
+    supabase
+      .from("calendar_service_professionals")
+      .select("event_type_id, user_id")
+      .eq("organization_id", activeOrg.orgId),
   ]);
 
   /**
@@ -317,6 +327,20 @@ export default async function AgendaPage() {
       ? lerEscolhaDaCamada(await metadadosDaSessao(), funisComDatas)
       : undefined;
 
+  /**
+   * QUEM ATENDE CADA TIPO (#5291), agrupado uma vez para a lista abaixo.
+   *
+   * A tela não pergunta isso à rota: `tiposIniciais` nasce aqui, no servidor, e
+   * é a MESMA lista que o Quadro desenha. Ler a tabela no cliente seria uma
+   * segunda fonte para a mesma pergunta — e a primeira pintura sairia sem ela.
+   */
+  const profissionaisDoTipo = new Map<string, string[]>();
+  for (const linha of habilitadosPorTipo ?? []) {
+    const lista = profissionaisDoTipo.get(linha.event_type_id);
+    if (lista) lista.push(linha.user_id);
+    else profissionaisDoTipo.set(linha.event_type_id, [linha.user_id]);
+  }
+
   return (
     <>
     {agendaNoAmigo && (
@@ -384,6 +408,10 @@ export default async function AgendaPage() {
         // lista de pessoas como responsável e marcava na agenda dele — enquanto
         // os horários oferecidos vinham da jornada de outra pessoa.
         donoId: t.default_owner_user_id ?? null,
+        // QUEM ATENDE ESTE TIPO (#5291): a visão Quadro desenha uma linha por
+        // pessoa e, sem esta lista, desenhava a organização inteira — vendedor e
+        // gerente nas linhas de quem atende serviço. Vazia = sem restrição.
+        profissionais: profissionaisDoTipo.get(t.id) ?? [],
         servicoColetivo: t.service_enabled && t.booking_mode !== "individual",
         servico: t.service_enabled,
         // O LOCAL DE VERDADE. O `select` acima já trazia `location_kind` e

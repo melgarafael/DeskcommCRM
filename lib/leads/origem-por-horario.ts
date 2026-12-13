@@ -10,9 +10,10 @@
  *
  * ─── A inferência ───────────────────────────────────────────────────────────
  *
- * Contato NOVO (primeira mensagem de entrada), ainda sem origem nenhuma (nem
- * anúncio, nem site), e um clique de link rastreável sem dono nos últimos
- * `JANELA_DO_CLIQUE_MINUTOS`, para o MESMO número que recebeu a mensagem:
+ * Contato NOVO (primeira mensagem de entrada, e nascido DEPOIS do clique),
+ * ainda sem origem nenhuma (nem anúncio, nem site), e um clique de link
+ * rastreável sem dono nos últimos `JANELA_DO_CLIQUE_MINUTOS`, para o MESMO
+ * número que recebeu a mensagem:
  * quase certamente é quem clicou. A origem é estampada com
  * `origem_inferida_por: "horario"`, porque é inferência e quem lê a ficha
  * precisa saber disso.
@@ -51,6 +52,11 @@
  *     a inferência nunca disputa com ele — é o dado que vira conversão na Meta.
  *   - A reentrega (`messageId` nulo): sem a linha nova, não há como saber se é
  *     a primeira mensagem.
+ *   - O contato que JÁ EXISTIA quando o clique aconteceu (base importada,
+ *     cadastro manual, criado pela API). A primeira mensagem dele também é "a
+ *     primeira", mas ele não nasceu daquele clique: a estampa trocaria o
+ *     `source` que ele já tinha ("importação", "indicação") por "site" (#5190).
+ *     Com o código no texto ele ainda ganha a origem, porque aí é prova.
  *
  * Falha aqui é LOG, nunca exceção — mesma postura de `pos-entrada.ts`: a
  * mensagem do cliente já está gravada quando este código roda.
@@ -133,6 +139,28 @@ export interface CliqueEscolhido {
 const soDigitos = (valor: string | null | undefined) => (valor ?? "").replace(/\D/g, "");
 
 /**
+ * Puro: o clique só pode ser de quem acabou de escrever se aconteceu ANTES de o
+ * contato existir.
+ *
+ * A ordem real é clique → WhatsApp abre → mensagem → a ingestão cria o contato.
+ * Contato mais velho que o clique já estava na base (importação, cadastro
+ * manual, API) e não nasceu dele. Não dá para barrar por `source` preenchido:
+ * todo contato novo do WhatsApp já chega com `source = "whatsapp"`.
+ *
+ * Os dois horários saem do relógio do banco (`created_at default now()`). Data
+ * ilegível devolve `false`: na dúvida não se deduz.
+ */
+export function cliquePrecedeOContato(
+  cliqueCriadoEm: string | null | undefined,
+  contatoCriadoEm: string | null | undefined,
+): boolean {
+  const doClique = Date.parse(cliqueCriadoEm ?? "");
+  const doContato = Date.parse(contatoCriadoEm ?? "");
+  if (Number.isNaN(doClique) || Number.isNaN(doContato)) return false;
+  return doClique <= doContato;
+}
+
+/**
  * Puro: decide qual clique é de quem acabou de escrever, ou nenhum.
  *
  * Número da sessão desconhecido não filtra (há instalação sem o número gravado
@@ -205,7 +233,7 @@ export async function casarOrigemPorHorario(
     // ingestão, ou o contato veio do site por outro caminho.
     const { data: contato, error: erroDoContato } = await admin
       .from("contacts")
-      .select("source, source_metadata")
+      .select("source, source_metadata, created_at")
       .eq("organization_id", organizationId)
       .eq("id", contactId)
       .maybeSingle();
@@ -214,12 +242,18 @@ export async function casarOrigemPorHorario(
     const metadata = (contato?.source_metadata ?? {}) as Record<string, unknown>;
     if (!contato || metadata.ad_platform != null) return;
 
-    const linhas = cliques as Array<{
-      id: string;
-      utm: unknown;
-      created_at: string;
-      tracking_link_id: string;
-    }>;
+    // Só os cliques ANTERIORES ao contato: quem já estava na base antes do
+    // clique não nasceu dele, e fica com o `source` que tinha.
+    const contatoCriadoEm = (contato as { created_at?: string | null }).created_at;
+    const linhas = (
+      cliques as Array<{
+        id: string;
+        utm: unknown;
+        created_at: string;
+        tracking_link_id: string;
+      }>
+    ).filter((c) => cliquePrecedeOContato(c.created_at, contatoCriadoEm));
+    if (linhas.length === 0) return;
     const idsDosLinks = [...new Set(linhas.map((c) => c.tracking_link_id))];
     const [links, sessao] = await Promise.all([
       admin

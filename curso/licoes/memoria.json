@@ -118,7 +118,7 @@
           "id": "p6",
           "titulo": "De onde veio cada aprendizado",
           "texto": "O selo ao lado do título diz quem escreveu o aprendizado. \"manual\": alguém da equipe escreveu nesta tela. \"aprendido automaticamente\": o sistema revisou conversas reais, sugeriu o aprendizado, e um administrador aprovou a sugestão. \"anotado pelo agente\": um agente de IA anotou sozinho, durante o trabalho.",
-          "dica": "As sugestões automáticas não aparecem nesta tela: elas esperam na aba \"Propostas\" da tela de um agente e só viram aprendizado quando um administrador clica em \"Aplicar como memória da org\". Nesse caso, o título é o começo do próprio texto. O agente só anota sozinho quando tem ligada a ferramenta \"Anotar uma regra aprendida\".",
+          "dica": "As sugestões automáticas não aparecem nesta tela: elas esperam em \"Propostas\", na aba \"Desempenho\" da tela de um agente e só viram aprendizado quando um administrador clica em \"Aplicar como memória da org\". Nesse caso, o título é o começo do próprio texto. O agente só anota sozinho quando tem ligada a ferramenta \"Anotar uma regra aprendida\".",
           "destaques": [
             {
               "alvo": { "texto": "manual", "exato": true },

@@ -31,4 +31,14 @@ export const TOOLS_TAREFAS = declararTools([
     risco: "atencao",
     pacotes: ["escalar"],
   },
+  {
+    name: "crm_delete_task",
+    category: "write",
+    rotulo: "Apagar uma tarefa",
+    explicacao:
+      "Remove a tarefa de vez, sem deixar registro de que ela existiu — não dá para desfazer. Para encerrar o trabalho, prefira concluir.",
+    oQueToca: "Tarefas da equipe",
+    risco: "critico",
+    pacotes: ["escalar"],
+  },
 ]);

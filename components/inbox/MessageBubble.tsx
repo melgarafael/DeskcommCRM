@@ -32,7 +32,7 @@ import { nomeDaIntegracaoDaMensagem } from "@/lib/messaging/nome-da-integracao";
 import { ehMensagemInstitucional } from "@/lib/messaging/modo-de-envio";
 import { hrefDoCompromisso, puloDaAgendaDaMensagem } from "@/lib/inbox/pulo-da-agenda";
 import { CitationButton } from "@/components/ai/CitationButton";
-import { MediaRenderer } from "@/components/inbox/media/MediaRenderer";
+import { MediaRenderer, transcricaoDoAudio } from "@/components/inbox/media/MediaRenderer";
 import { MediaUnavailable } from "@/components/inbox/media/MediaUnavailable";
 import { ContactCard } from "@/components/inbox/media/ContactCard";
 import { LocationCard } from "@/components/inbox/media/LocationCard";
@@ -306,6 +306,9 @@ export function MessageBubble({
       ? t("Mídia apagada pela política de retenção ({n} dias)").replace("{n}", String(diasDaRetencao))
       : t("Mídia apagada pela política de retenção.");
   const isContact = message.type === "contact";
+  // #5302 — A nota de voz da IA sai com `body` = o texto falado e com o mesmo
+  // texto como transcrição. Com a transcrição na tela, o corpo seria repetido.
+  const corpoRepeteATranscricao = hasMedia && transcricaoDoAudio(message) !== null;
   // Pino com coordenadas: o cartão substitui o corpo, que é só o mesmo link em texto.
   const localizacao = localizacaoDaMensagem(message);
   // Saiu por MODELO aprovado: o balão diz qual e mostra as opções que o cliente
@@ -840,7 +843,7 @@ export function MessageBubble({
               </div>
             )}
 
-            {message.body && !isContact && !localizacao && (
+            {message.body && !isContact && !localizacao && !corpoRepeteATranscricao && (
               <p className="whitespace-pre-wrap wrap-anywhere leading-snug"><TextoComLinks texto={corpo} /></p>
             )}
 

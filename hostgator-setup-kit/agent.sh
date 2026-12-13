@@ -384,8 +384,9 @@ export DESKCOMM_UPDATE_LOCK_FD=9
 # Esta seção é a resposta, e ela roda ANTES do heartbeat de propósito: com o
 # app fora do ar o POST não tem resposta, e o `|| exit 0` logo abaixo encerraria
 # o agente — o cenário inteiro desta vigília. A marca que a autoriza nasce no
-# `update.sh` (passo 1.6), e quem a desarma é a própria vigília: app
-# respondendo, janela vencida ou volta já disparada.
+# `update.sh` (depois do backup e do checkout), e quem a encerra é a própria
+# vigília: janela vencida ou volta prestes a ser disparada. Uma sonda boa só
+# zera a contagem de falhas — a marca fica até a janela fechar.
 DE_VOLTA="$(vigia_ler)" || DE_VOLTA=""
 if [ -n "$DE_VOLTA" ]; then
   if app_esta_no_ar; then
@@ -603,8 +604,10 @@ set -e
 # ── 5. O app voltou? Se não, volta a imagem anterior. ───────────────────────
 STATUS="success"
 if [ $RC -eq "$REFUSED_RC" ]; then
-  # O update.sh recusou ANTES de tocar em qualquer coisa (alvo anterior ao
-  # instalado, ou impossível ter certeza). Não há nada a desfazer: reiniciar o
+  # O update.sh recusou ANTES de parar o CRM (alvo anterior ao instalado,
+  # impossível ter certeza, ou — desde a #5580 — a imagem do app não desceu com
+  # o registro fora, e o código voltou para a versão de antes). O que roda é a
+  # versão anterior, intacta. Não há nada a desfazer: reiniciar o
   # container e reescrever o .env aqui seria inventar um estrago — e reportar
   # "voltei para a versão anterior" seria a mentira que esta feature passou uma
   # onda inteira consertando. O motivo em português já está no log.
@@ -626,7 +629,7 @@ elif [ $RC -ne 0 ]; then
          dc up -d "${ROLLBACK_ARGS[@]}" >>"$LOG" 2>&1; then
       STATUS="failed_rolled_back"
       # Persiste a volta: o update.sh já gravou as imagens NOVAS (quebradas) no
-      # .env antes do pull. Sem reescrever aqui, o próximo `up -d` — o do
+      # .env antes do `up -d`. Sem reescrever aqui, o próximo `up -d` — o do
       # cliente, semanas depois — traria o app quebrado de volta e desfaria o
       # rollback em silêncio. Os IDs guardados são LOCAIS (não tags do
       # registro), então a política de pull precisa ir junto.

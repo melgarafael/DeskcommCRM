@@ -173,3 +173,21 @@ describe("redigirContatoParaModulo: texto livre", () => {
     expect(r.title).toBe("Cida pediu; fale com Carlos");
   });
 });
+
+describe("redigirContatoParaModulo: o nome e a empresa que o card do quadro mostra", () => {
+  const quadro = {
+    linhas: [{ id: "l1", title: "Proposta Ana Souza", contact_label: "Ana Souza", contact_company_name: "ACME" }],
+  };
+
+  it("⭐ módulo sem contatos: `contact_label` e `contact_company_name` viram null e o nome sai do título", () => {
+    const r = redigirContatoParaModulo(SEM, quadro);
+    expect(r.linhas[0]!.contact_label).toBeNull();
+    expect(r.linhas[0]!.contact_company_name).toBeNull();
+    expect(r.linhas[0]!.title).toBe("Proposta [contato]");
+  });
+
+  it("módulo COM contatos: intacto", () => {
+    expect(redigirContatoParaModulo(COM, quadro)).toEqual(quadro);
+  });
+});
+

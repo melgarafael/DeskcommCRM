@@ -32,7 +32,7 @@ import {
 } from "@/lib/tarefas/preferencia-de-lembrete";
 
 /**
- * Códigos, e não frases: a tela traduz (pt-BR/es) — a mesma régua das outras
+ * Códigos, e não frases: a tela traduz (pt-BR/es/en) — a mesma régua das outras
  * actions de configuração.
  */
 export type ErroDaPreferenciaDeLembrete =

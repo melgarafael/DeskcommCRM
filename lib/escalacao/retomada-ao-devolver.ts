@@ -30,6 +30,15 @@
  * passagem ("quero falar com um atendente", "quanto custa"). O agente
  * escalaria de novo no mesmo segundo em que foi devolvido.
  *
+ * ## A mensagem que chegou durante a pausa (#5593)
+ *
+ * Quando o cliente escreve com a conversa pausada, o turno dele é pulado e
+ * deixa um marcador na conversa (./pendencia-na-pausa.ts). Na devolução, cliente
+ * por último COM marcador posterior à mensagem não é "a mensagem que causou a
+ * passagem": é pendência. Aí o que volta à fila é o `inbound_turn` daquela
+ * mensagem, como se ela tivesse chegado agora — e os classificadores rodarem é
+ * o certo, porque ela é nova (se pedir humano de novo, a passagem é legítima).
+ *
  * ## Desligado por padrão
  *
  * A opção é por agente (`trigger_config.resume_on_handback`). Sem ela ligada,
@@ -43,10 +52,19 @@ import { readServiceBoundarySupabase } from "@/lib/atendimento/origem";
 
 import { resolverAgenteDaConversa, type CandidatoDeAgente } from "@/lib/ai/agents/agente-da-conversa";
 import { ehMensagemInstitucional } from "@/lib/messaging/modo-de-envio";
+import { instanteDoBanco } from "@/lib/tempo/agora";
 
 import { ultimaFalaEDaEquipe, type MensagemParaRegua } from "./fala-da-equipe";
+import {
+  lerPendenciaNaPausa,
+  situacaoDaPendencia,
+  type PendenciaNaPausa,
+} from "./pendencia-na-pausa";
 
-export type UltimaMensagem = MensagemParaRegua;
+export interface UltimaMensagem extends MensagemParaRegua {
+  /** `created_at` da mensagem (relógio do banco), para comparar com o marcador da pausa. */
+  criadaEm?: Date | null;
+}
 
 export type MotivoParaNaoRetomar =
   /** A opção do agente está desligada (o padrão). */
@@ -56,10 +74,16 @@ export type MotivoParaNaoRetomar =
   /** A conversa não tem mensagem nenhuma. */
   | "sem_mensagens"
   /**
-   * A última fala é do cliente (o turno de resposta normal cuida) ou da própria
-   * IA/automação (já houve quem falasse depois da equipe).
+   * A última fala é do cliente e o turno dela RODOU (é a que causou a passagem,
+   * ou o turno de resposta normal cuida), ou é da própria IA/automação (já houve
+   * quem falasse depois da equipe).
    */
   | "ultima_fala_nao_e_da_equipe"
+  /**
+   * A mensagem do cliente ficou sem resposta na pausa, mas passou da janela de
+   * 24 h (`IDADE_MAXIMA_DA_PENDENCIA_MS`): responder agora sai fora de contexto.
+   */
+  | "pendencia_antiga"
   /**
    * Há follow-up vivo para o contato. UMA VOZ: o fluxo pausado pela passagem
    * retoma no mesmo `ai.handoff_resolved` (lib/followup/reactivity.ts), e o
@@ -76,7 +100,8 @@ export type MotivoParaNaoRetomar =
   | "fronteira_ilegivel";
 
 export type DecisaoDeRetomada =
-  | { retomar: true }
+  /** Sem `pendencia`: continua a fala da equipe. Com ela: responde à mensagem pulada. */
+  | { retomar: true; pendencia?: PendenciaNaPausa }
   | { retomar: false; motivo: MotivoParaNaoRetomar };
 
 export interface FatosDaRetomada {
@@ -85,6 +110,9 @@ export interface FatosDaRetomada {
   acompanhamentoVivo: boolean;
   humanoNoComando: boolean;
   contatoForaDaIA: boolean;
+  /** Marcador deixado pelo turno pulado na pausa (`null` = nenhum). */
+  pendenciaNaPausa: PendenciaNaPausa | null;
+  agora: Date;
 }
 
 /**
@@ -97,7 +125,16 @@ export function decidirRetomadaAoDevolver(f: FatosDaRetomada): DecisaoDeRetomada
   if (f.contatoForaDaIA) return { retomar: false, motivo: "contato_fora_da_ia" };
   if (f.humanoNoComando) return { retomar: false, motivo: "humano_no_comando" };
   if (f.ultima === null) return { retomar: false, motivo: "sem_mensagens" };
-  if (!ultimaFalaEDaEquipe(f.ultima)) return { retomar: false, motivo: "ultima_fala_nao_e_da_equipe" };
+  if (!ultimaFalaEDaEquipe(f.ultima)) {
+    const pendente =
+      f.ultima.direction === "inbound"
+        ? situacaoDaPendencia(f.pendenciaNaPausa, f.ultima.criadaEm ?? null, f.agora)
+        : "nenhuma";
+    if (pendente === "nenhuma") return { retomar: false, motivo: "ultima_fala_nao_e_da_equipe" };
+    if (pendente === "antiga") return { retomar: false, motivo: "pendencia_antiga" };
+    if (f.acompanhamentoVivo) return { retomar: false, motivo: "acompanhamento_vivo" };
+    return { retomar: true, pendencia: f.pendenciaNaPausa! };
+  }
   if (f.acompanhamentoVivo) return { retomar: false, motivo: "acompanhamento_vivo" };
   return { retomar: true };
 }
@@ -109,6 +146,7 @@ export interface ConversaDaRetomada {
   channelSessionId: string;
   activeAgentId: string | null;
   humanoNoComando: boolean;
+  pendenciaNaPausa: PendenciaNaPausa | null;
 }
 
 export interface RetomadaAoDevolverDb {
@@ -127,6 +165,7 @@ export interface RetomadaAoDevolverDb {
     organizationId: string;
     contactId: string;
     sourceEventId: string;
+    kind: "followup_turn" | "inbound_turn";
     payload: Record<string, unknown>;
   }): Promise<boolean>;
 }
@@ -161,6 +200,8 @@ export async function agendarRetomadaAoDevolver(
     humanoNoComando: conversa.humanoNoComando,
     ultima: await db.ultimaMensagem(org, conversationId),
     acompanhamentoVivo: await db.acompanhamentoVivo(org, conversa.contactId),
+    pendenciaNaPausa: conversa.pendenciaNaPausa,
+    agora: new Date(),
   });
   if (!decisao.retomar) return { kind: "pulado", motivo: decisao.motivo };
 
@@ -169,10 +210,33 @@ export async function agendarRetomadaAoDevolver(
     return { kind: "pulado", motivo: "fronteira_ilegivel" };
   }
 
+  if (decisao.pendencia) {
+    // O turno da mensagem pulada, de novo: mesmo payload que o drain monta
+    // (`lib/agent-engine/edge/crm/drain.ts`). A fronteira sai da própria
+    // mensagem (`fn_job_service_boundary`): se o atendimento mudou desde ela,
+    // o turno é recusado como obsoleto, como qualquer inbound velho.
+    const novo = await db.enfileiraTurno({
+      organizationId: org,
+      contactId: conversa.contactId,
+      sourceEventId: input.eventId,
+      kind: "inbound_turn",
+      payload: {
+        conversation_id: conversationId,
+        contact_id: conversa.contactId,
+        channel_session_id: conversa.channelSessionId,
+        inbound_message_id: decisao.pendencia.inboundMessageId,
+        crm_event_id: decisao.pendencia.crmEventId,
+        origem: "pendencia_na_pausa",
+      },
+    });
+    return novo ? { kind: "enfileirado" } : { kind: "ja_enfileirado" };
+  }
+
   const novo = await db.enfileiraTurno({
     organizationId: org,
     contactId: conversa.contactId,
     sourceEventId: input.eventId,
+    kind: "followup_turn",
     payload: {
       mode: "retomada",
       reason: "a equipe devolveu o atendimento ao agente",
@@ -196,7 +260,7 @@ export function createSupabaseRetomadaAoDevolverDb(admin: SupabaseClient): Retom
       const { data, error } = await admin
         .from("conversations")
         .select(
-          "contact_id, channel_session_id, active_ai_agent_id, is_group, assignee_kind, assigned_to_user_id, bot_silenced_until",
+          "contact_id, channel_session_id, active_ai_agent_id, is_group, assignee_kind, assigned_to_user_id, bot_silenced_until, metadata",
         )
         .eq("organization_id", orgId)
         .eq("id", conversationId)
@@ -210,6 +274,7 @@ export function createSupabaseRetomadaAoDevolverDb(admin: SupabaseClient): Retom
         assignee_kind: string | null;
         assigned_to_user_id: string | null;
         bot_silenced_until: string | null;
+        metadata: unknown;
       } | null;
       if (!c || !c.contact_id || !c.channel_session_id || c.is_group === true) return null;
       const silenciado =
@@ -219,6 +284,7 @@ export function createSupabaseRetomadaAoDevolverDb(admin: SupabaseClient): Retom
         channelSessionId: c.channel_session_id,
         activeAgentId: c.active_ai_agent_id,
         humanoNoComando: c.assignee_kind === "user" || c.assigned_to_user_id !== null || silenciado,
+        pendenciaNaPausa: lerPendenciaNaPausa(c.metadata),
       };
     },
 
@@ -255,16 +321,23 @@ export function createSupabaseRetomadaAoDevolverDb(admin: SupabaseClient): Retom
     async ultimaMensagem(orgId, conversationId) {
       const { data, error } = await admin
         .from("messages")
-        .select("direction, sent_via, metadata")
+        .select("direction, sent_via, metadata, created_at")
         .eq("organization_id", orgId)
         .eq("conversation_id", conversationId)
         .order("sent_at", { ascending: false })
         .order("created_at", { ascending: false })
         .limit(20);
       if (error) throw new Error(error.message);
-      const linhas = (data ?? []) as Array<UltimaMensagem & { metadata?: unknown }>;
+      const linhas = (data ?? []) as Array<MensagemParaRegua & { metadata?: unknown; created_at?: unknown }>;
       const operacional = linhas.find((m) => !ehMensagemInstitucional(m.metadata));
-      return operacional ? { direction: operacional.direction, sent_via: operacional.sent_via } : null;
+      if (!operacional) return null;
+      const criadaEm = instanteDoBanco(operacional.created_at);
+      return {
+        direction: operacional.direction,
+        sent_via: operacional.sent_via,
+        // Sem hora legível, nenhuma pendência vale (`situacaoDaPendencia`).
+        ...(criadaEm !== null ? { criadaEm: new Date(criadaEm) } : {}),
+      };
     },
 
     async acompanhamentoVivo(orgId, contactId) {
@@ -291,7 +364,7 @@ export function createSupabaseRetomadaAoDevolverDb(admin: SupabaseClient): Retom
       const { error } = await admin.from("job_queue").insert({
         organization_id: input.organizationId,
         contact_id: input.contactId,
-        kind: "followup_turn",
+        kind: input.kind,
         source_event_id: input.sourceEventId,
         payload: input.payload,
       });

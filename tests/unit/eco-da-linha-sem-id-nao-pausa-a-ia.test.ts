@@ -242,15 +242,46 @@ function banco(linhas: Linha[]) {
         },
         update: (patch: Record<string, unknown>) => {
           atualizacoesDaConversa.push(patch);
-          Object.assign(conversa, patch);
+          // O dublê avalia o filtro ANTES de aplicar (é o que o banco faz):
+          // `null` do silêncio = ninguém é dono da pausa ainda.
+          const silencioAntes = conversa.bot_silenced_until as string | null;
+          let casa = true;
           const enc: Record<string, unknown> = { error: null };
           enc.eq = () => enc;
           enc.in = () => enc;
+          // #5925: a marca de devolução entra no filtro; este dublê não modela devolução.
+          enc.is = () => enc;
+          // #5925: a pausa só grava quando ninguém abriu um silêncio maior
+          // (`bot_silenced_until.is.null,bot_silenced_until.lt."<instante>"`).
+          // Sem modelar isso, o dublê mentia: devolvia linha mesmo quando o
+          // UPDATE condicional não casaria, e o log da pausa sumia no teste.
+          enc.or = (expressao: string) => {
+            const achado = /bot_silenced_until\.lt\."([^"]+)"/.exec(expressao);
+            const limite = achado?.[1] ?? null;
+            const aceitaNulo = expressao.includes("bot_silenced_until.is.null");
+            if (silencioAntes == null) {
+              casa = aceitaNulo;
+            } else if (limite !== null) {
+              const ate = Date.parse(limite);
+              // `'infinity'` nunca é menor que um instante finito.
+              casa =
+                silencioAntes !== "infinity" &&
+                Number.isFinite(ate) &&
+                Date.parse(silencioAntes) < ate;
+            } else {
+              casa = false;
+            }
+            return enc;
+          };
           // A pausa termina o UPDATE com `select("id")` e confere as linhas
-          // afetadas (#534): o dublê devolve a linha, como o supabase-js.
+          // afetadas (#534): o dublê devolve a linha quando o filtro casou.
           enc.select = () => enc;
-          enc.then = (ok: (v: unknown) => unknown) =>
-            Promise.resolve(ok({ data: [{ id: "conversa-1" }], error: null }));
+          enc.then = (ok: (v: unknown) => unknown) => {
+            if (casa) Object.assign(conversa, patch);
+            return Promise.resolve(
+              ok({ data: casa ? [{ id: "conversa-1" }] : [], error: null }),
+            );
+          };
           return enc;
         },
       };

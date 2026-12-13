@@ -73,6 +73,12 @@ let enviadasDepoisDaPergunta: unknown[] = [];
 let episodioReaberto: Array<{ id: string }> = [];
 let atualizacoesDoPedido: Array<Record<string, unknown>> = [];
 let rpcChamadas: Array<{ nome: string; args: Record<string, unknown> }> = [];
+/** O contato gravado no pedido (`satisfacao_do_atendimento.contact_id`). */
+let contatoDoPedido: string | null = "contato-1";
+/** O UPDATE com CAS devolve a linha (ganhou) ou nada (outra mensagem gravou antes). */
+let casGanho = true;
+/** O `emit_event` devolve erro (banco recusou a linha do evento). */
+let emitFalha = false;
 
 /** Elo encadeável mínimo do PostgREST, com o efeito no `await`/`maybeSingle`. */
 interface Elo {
@@ -128,7 +134,12 @@ const admin = {
         elo(
           () => {
             if (tabela === "satisfacao_do_atendimento") {
-              return { id: "pedido-1", expira_em: PRAZO, perguntado_em: PERGUNTADO_EM };
+              return {
+                id: "pedido-1",
+                expira_em: PRAZO,
+                perguntado_em: PERGUNTADO_EM,
+                contact_id: contatoDoPedido,
+              };
             }
             // A conversa como a reabertura do banco a deixou. Só a leitura do
             // reencerramento a enxerga; as outras leituras veem o de sempre.
@@ -152,7 +163,7 @@ const admin = {
       update(payload: Record<string, unknown>) {
         if (tabela === "satisfacao_do_atendimento") atualizacoesDoPedido.push(payload);
         return elo(
-          () => (tabela === "satisfacao_do_atendimento" ? { id: "pedido-1" } : null),
+          () => (tabela === "satisfacao_do_atendimento" && casGanho ? { id: "pedido-1" } : null),
           () => [],
         );
       },
@@ -160,6 +171,7 @@ const admin = {
   },
   async rpc(nome: string, args: Record<string, unknown>) {
     rpcChamadas.push({ nome, args });
+    if (nome === "emit_event" && emitFalha) return { data: null, error: { message: "event_log recusou" } };
     return { data: null, error: null };
   },
 } as never;
@@ -196,6 +208,9 @@ beforeEach(() => {
   episodioReaberto = [{ id: "msg-do-cliente" }];
   atualizacoesDoPedido = [];
   rpcChamadas = [];
+  contatoDoPedido = "contato-1";
+  casGanho = true;
+  emitFalha = false;
   audit.mockClear();
   garantirLeadDaConversa.mockClear();
   acelerarFollowupDoInbound.mockClear();
@@ -281,5 +296,96 @@ describe("#4023 — controle: o '5' que NÃO é nota reabre a conversa como hoje
     expect(garantirLeadDaConversa).toHaveBeenCalledTimes(1);
     expect(acelerarFollowupDoInbound).toHaveBeenCalledTimes(1);
     expect(turnosPedidos(), "o turno do agente é pedido como para qualquer mensagem").toHaveLength(1);
+  });
+});
+
+/**
+ * A NOTA VIRA GATILHO — `satisfaction.rated` (núcleo, PR da hotelaria).
+ *
+ * O evento nasce em `capturarRespostaDeSatisfacao`, depois do UPDATE com CAS
+ * que gravou a nota: só a mensagem que GANHOU emite, e a falha do evento não
+ * desfaz a nota (a nota é o fato; a automação é consequência).
+ *
+ * SABOTAGEM: emitir antes do CAS faz o caso "CAS perdido" acusar; deixar o erro
+ * do `emit_event` subir faz o último acusar (a nota não é capturada).
+ */
+describe("satisfaction.rated — a nota gravada vira evento de automação", () => {
+  const eventos = () => rpcChamadas.filter((c) => c.nome === "emit_event" && c.args.p_event_type === "satisfaction.rated");
+
+  it("nota gravada emite satisfaction.rated com entidade contato", async () => {
+    const { capturarRespostaDeSatisfacao } = await import("@/lib/atendimento/satisfacao");
+    const r = await capturarRespostaDeSatisfacao(admin, {
+      organizationId: "org-1",
+      conversationId: "conversa-1",
+      texto: "5",
+    });
+    expect(r).toMatchObject({ capturada: true, nota: 5, pedidoId: "pedido-1" });
+    expect(eventos()).toEqual([
+      {
+        nome: "emit_event",
+        args: {
+          p_event_type: "satisfaction.rated",
+          p_entity_kind: "contact",
+          p_entity_id: "contato-1",
+          p_payload: { nota: 5, conversa_id: "conversa-1", pedido_id: "pedido-1" },
+          p_organization_id: "org-1",
+        },
+      },
+    ]);
+  });
+
+  it("pela entrada inteira do WhatsApp, a nota emite o evento UMA vez", async () => {
+    await rodar();
+    expect(eventos()).toHaveLength(1);
+  });
+
+  it("CAS perdido (segunda mensagem '5') não emite segundo evento", async () => {
+    const { capturarRespostaDeSatisfacao } = await import("@/lib/atendimento/satisfacao");
+    await capturarRespostaDeSatisfacao(admin, { organizationId: "org-1", conversationId: "conversa-1", texto: "5" });
+    casGanho = false;
+    const segunda = await capturarRespostaDeSatisfacao(admin, {
+      organizationId: "org-1",
+      conversationId: "conversa-1",
+      texto: "5",
+    });
+    expect(segunda.capturada).toBe(false);
+    expect(eventos()).toHaveLength(1);
+  });
+
+  it("resposta vencida não emite", async () => {
+    vi.setSystemTime(new Date("2026-11-14T09:00:00.000Z"));
+    const { capturarRespostaDeSatisfacao } = await import("@/lib/atendimento/satisfacao");
+    const r = await capturarRespostaDeSatisfacao(admin, {
+      organizationId: "org-1",
+      conversationId: "conversa-1",
+      texto: "5",
+    });
+    expect(r).toMatchObject({ capturada: false, motivo: "vencida" });
+    expect(eventos()).toHaveLength(0);
+  });
+
+  it("pedido sem contato grava a nota e não emite (o evento é sobre o contato)", async () => {
+    contatoDoPedido = null;
+    const { capturarRespostaDeSatisfacao } = await import("@/lib/atendimento/satisfacao");
+    const r = await capturarRespostaDeSatisfacao(admin, {
+      organizationId: "org-1",
+      conversationId: "conversa-1",
+      texto: "4",
+    });
+    expect(r.capturada).toBe(true);
+    expect(eventos()).toHaveLength(0);
+  });
+
+  it("falha do emit_event não desfaz a nota nem lança", async () => {
+    emitFalha = true;
+    const { capturarRespostaDeSatisfacao } = await import("@/lib/atendimento/satisfacao");
+    const r = await capturarRespostaDeSatisfacao(admin, {
+      organizationId: "org-1",
+      conversationId: "conversa-1",
+      texto: "5",
+    });
+    expect(r).toMatchObject({ capturada: true, nota: 5 });
+    expect(eventos()).toHaveLength(1);
+    expect(atualizacoesDoPedido).toEqual([expect.objectContaining({ status: "respondida", nota: 5 })]);
   });
 });

@@ -34,6 +34,13 @@ import { RenomearConexao } from "./RenomearConexao";
  * consegue enviar e nunca recebe — e o defeito aparece como "o cliente
  * respondeu e não chegou", horas depois, sem nada na tela dizendo por quê.
  *
+ * ─── Mais de um número na mesma organização ─────────────────────────────────
+ *
+ * A empresa com dois WhatsApp (Comercial e Suporte) tem um cartão por número:
+ * cada conexão é uma linha própria, com o seu perfil no provedor, o seu webhook
+ * e as suas ações. "Adicionar número" pede um perfil LIVRE — o provedor aceita
+ * um WhatsApp por perfil — e reconectar um número não toca no outro.
+ *
  * Por isso o segundo passo só aparece DEPOIS de conectar, com a URL e o segredo
  * prontos para copiar, e um aviso explícito de que sem colá-los não entra
  * mensagem — quando a instalação não conseguiu registrar o webhook sozinha.
@@ -52,6 +59,12 @@ interface Estado {
   channel_session_id?: string | null;
   label: string;
   connected: boolean;
+  /**
+   * Um item por NÚMERO conectado. A organização pode ter mais de um — o caso
+   * dos dois WhatsApp (Comercial e Suporte) — e cada um é uma conexão própria,
+   * com o seu perfil no provedor.
+   */
+  connections?: ConexaoDoParceiro[];
   account_id: string | null;
   phone_number: string | null;
   display_name: string | null;
@@ -68,6 +81,20 @@ interface Estado {
   pela_instalacao?: boolean;
   /** O webhook foi registrado pela instalação (o da chave própria, ou o único das conexões de um clique). */
   webhook_automatico?: boolean;
+}
+
+/** Uma conexão (um número) da organização, como a rota de estado a devolve. */
+interface ConexaoDoParceiro {
+  channel_session_id: string;
+  account_id: string | null;
+  phone_number: string | null;
+  display_name: string | null;
+  status: string | null;
+  status_reason?: string | null;
+  has_api_key: boolean;
+  pela_instalacao: boolean;
+  webhook_url: string | null;
+  webhook_automatico: boolean;
 }
 
 interface Conectado {
@@ -175,7 +202,7 @@ export function CanalParceiroClient() {
     })();
   }, [params, router, t]);
 
-  const abrirConexao = async () => {
+  const abrirConexao = async (sessaoId?: string) => {
     setAbrindo(true);
     try {
       const r = await apiClient.post<{ data: { url: string } }>(
@@ -183,6 +210,13 @@ export function CanalParceiroClient() {
         {
           acao: "iniciar",
           coexistencia,
+          // Sem sessão alvo e com número já conectado, o clique ADICIONA: o
+          // perfil do número que já existe está ocupado, e o provedor aceita um
+          // WhatsApp por perfil. Sem isso, o "adicionar" voltava concluído no
+          // número antigo. A chave só vai quando é `true` — a rota é consumida
+          // por telas e testes que comparam o corpo inteiro.
+          ...(!sessaoId && (estado?.connected ?? false) ? { adicionar: true } : {}),
+          ...(sessaoId ? { sessao_id: sessaoId } : {}),
         },
       );
       window.location.assign(r.data.url);
@@ -221,6 +255,33 @@ export function CanalParceiroClient() {
   const mostrarChavePropria =
     !(estado?.um_clique ?? false) || usarChavePropria || (conectado && !pelaInstalacao);
 
+  /**
+   * UM cartão por número — o caso de dois WhatsApp na mesma organização.
+   *
+   * A rota devolve a lista em `connections`; contra uma instalação que ainda
+   * responde só a conexão principal, a lista é montada dela, para a tela não
+   * ficar vazia.
+   */
+  const conexoes: ConexaoDoParceiro[] =
+    estado?.connections && estado.connections.length > 0
+      ? estado.connections
+      : conectado
+        ? [
+            {
+              channel_session_id: estado?.channel_session_id ?? "",
+              account_id: estado?.account_id ?? null,
+              phone_number: estado?.phone_number ?? null,
+              display_name: estado?.display_name ?? t("Número conectado"),
+              status: estado?.status ?? null,
+              status_reason: estado?.status_reason,
+              has_api_key: estado?.has_api_key ?? false,
+              pela_instalacao: estado?.pela_instalacao ?? false,
+              webhook_url: estado?.webhook_url ?? null,
+              webhook_automatico: estado?.webhook_automatico ?? false,
+            },
+          ]
+        : [];
+
   return (
     <div className="flex flex-col gap-4">
       <Card className="flex flex-col gap-4 p-4">
@@ -242,29 +303,50 @@ export function CanalParceiroClient() {
           )}
         </div>
 
-        {conectado && (
-          <div className="rounded-md border border-border bg-muted/40 p-3 text-sm">
-            <p className="font-medium">{estado?.display_name ?? t("Número conectado")}</p>
-            <p className="text-xs text-muted-foreground">
-              {estado?.phone_number ?? t("sem número informado")} · {estado?.status ?? "—"}
-            </p>
-            <div className="mt-2 empty:hidden">
-              <DefeitoDoNumero status={estado?.status} motivo={estado?.status_reason} />
+        {conexoes.map((c) => (
+          <div
+            key={c.channel_session_id}
+            className="flex flex-col gap-3 rounded-md border border-border bg-muted/40 p-3 text-sm"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="font-medium">{c.display_name ?? t("Número conectado")}</p>
+                <p className="text-xs text-muted-foreground">
+                  {c.phone_number ?? t("sem número informado")} · {c.status ?? "—"}
+                </p>
+              </div>
+              {/* Reconectar ESTE número: o perfil é o dele, e o outro número da
+                  organização não é tocado. */}
+              {(estado?.um_clique ?? false) && c.pela_instalacao && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void abrirConexao(c.channel_session_id)}
+                  disabled={abrindo || concluindo}
+                >
+                  {t("Reconectar")}
+                </Button>
+              )}
             </div>
+            <div className="empty:hidden">
+              <DefeitoDoNumero status={c.status} motivo={c.status_reason} />
+            </div>
+            {/* Sem `channel_session_id` (instalação antiga respondendo só a
+                conexão principal), o cartão mostra o número mas não as ações
+                que precisam do id. */}
+            {c.channel_session_id ? (
+              <>
+                <ChannelAiAccess channelId={c.channel_session_id} />
+                <FunilDeEntradaDoNumero channelId={c.channel_session_id} />
+                <RenomearConexao
+                  channelId={c.channel_session_id}
+                  currentName={c.display_name}
+                  onSaved={carregar}
+                />
+              </>
+            ) : null}
           </div>
-        )}
-
-        {estado?.channel_session_id && <ChannelAiAccess channelId={estado.channel_session_id} />}
-        {estado?.channel_session_id && <FunilDeEntradaDoNumero channelId={estado.channel_session_id} />}
-        {estado?.channel_session_id && (
-          <div>
-            <RenomearConexao
-              channelId={estado.channel_session_id}
-              currentName={estado.display_name}
-              onSaved={carregar}
-            />
-          </div>
-        )}
+        ))}
         {concluindo && (
           <p className="text-sm text-muted-foreground" role="status">
             {t("Concluindo a conexão…")}
@@ -275,7 +357,7 @@ export function CanalParceiroClient() {
           <div className="flex flex-col gap-3 rounded-md border border-border p-3">
             <div>
               <p className="text-sm font-medium">
-                {conectado ? t("Reconectar o WhatsApp") : t("Conectar o WhatsApp com um clique")}
+                {conectado ? t("Adicionar número") : t("Conectar o WhatsApp com um clique")}
               </p>
               <p className="text-xs text-muted-foreground">
                 {t(
@@ -319,11 +401,11 @@ export function CanalParceiroClient() {
               </label>
             </fieldset>
             <div>
-              <Button onClick={abrirConexao} disabled={abrindo || concluindo}>
+              <Button onClick={() => void abrirConexao()} disabled={abrindo || concluindo}>
                 {abrindo
                   ? t("Abrindo…")
                   : conectado
-                    ? t("Reconectar meu WhatsApp")
+                    ? t("Adicionar número")
                     : t("Conectar meu WhatsApp")}
               </Button>
             </div>
@@ -381,6 +463,11 @@ export function CanalParceiroClient() {
               </Button>
               <p className="mt-1.5 text-xs text-muted-foreground">
                 {t("A credencial é testada contra o provedor antes de ser gravada.")}
+              </p>
+              <p className="mt-1.5 text-xs text-muted-foreground">
+                {t(
+                  "Uma conta diferente da que já está conectada vira um número NOVO: a conexão atual continua com o histórico dela.",
+                )}
               </p>
             </div>
           </div>

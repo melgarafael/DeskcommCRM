@@ -78,8 +78,11 @@ import {
   decidirPassoDoMenu,
   estadoAguardando,
   estadoConcluido,
+  estadoDescartadoDoMenu,
   estadoRepetiu,
   lerEstadoDoMenu,
+  limiteDeValidade,
+  type EstadoDescartado,
   type EstadoDoMenu,
 } from "./decisao";
 import {
@@ -114,9 +117,16 @@ export interface PortasDoMenu {
    * Toma a POSSE do menu nesta conversa, atomicamente — a corrida da #5137.
    *
    * `metadata` é o `metadata` da conversa JÁ com o estado `aguardando`, montado
-   * por quem chamou. A porta grava **só se a chave `menu_de_atendimento` ainda
-   * não existir**, numa única instrução de banco (UPDATE condicional), e diz se
-   * ESTE chamador foi quem gravou.
+   * por quem chamou. A porta grava **só se o menu ainda não estiver com a
+   * palavra**, numa única instrução de banco por condição (UPDATE condicional),
+   * e diz se ESTE chamador foi quem gravou.
+   *
+   * `estadoDescartado` é o que a LEITURA descartou (`lerEstadoDoMenu` devolveu
+   * `null` com a chave presente): a posse tem de casar com ele, e não só com a
+   * chave ausente — sem isso a conversa com a chave torta levava
+   * `menu_em_disputa` em toda mensagem e nunca via o menu (#5327). `limite` é o
+   * corte de validade da MESMA leitura, para o carimbo vencido ser reconhecido
+   * no banco.
    *
    * `{ ok: false, motivo: "menu_em_disputa" }` = outra entrada chegou primeiro.
    * Quem perde NÃO manda menu: cai no comportamento normal da entrada. Sem esta
@@ -126,6 +136,8 @@ export interface PortasDoMenu {
    */
   tomaPosse: (p: {
     metadata: Record<string, unknown>;
+    estadoDescartado: EstadoDescartado | null;
+    limite: string;
   }) => Promise<{ ok: true } | { ok: false; motivo: string }>;
   /**
    * Devolve a posse quando o envio falhou (best-effort).
@@ -384,6 +396,14 @@ export async function atenderMenuSemIa(
   if (!disponivel.livre) return { tratado: false, motivo: disponivel.motivo };
 
   const estado = lerEstadoDoMenu(conversa.metadata, agora);
+  /**
+   * A MESMA leitura, para a posse: se a chave existe e o estado foi descartado,
+   * a posse precisa saber com que forma ela casa — e o corte de validade que a
+   * leitura aplicou (#5327). Calculado aqui, uma vez, porque é aqui que `agora`
+   * e a validade vivem: a porta não tem relógio.
+   */
+  const estadoDescartado = estadoDescartadoDoMenu(conversa.metadata, agora);
+  const limite = limiteDeValidade(agora);
   const passo = decidirPassoDoMenu({
     menu,
     estado,
@@ -509,6 +529,8 @@ export async function atenderMenuSemIa(
         // como resposta a uma lista que ele nunca viu.
         const posse = await portas.tomaPosse({
           metadata: comEstadoDoMenu(conversa.metadata, estadoAguardando(agora, entrada.messageId)),
+          estadoDescartado,
+          limite,
         });
         if (!posse.ok) {
           log.info("[menu-de-atendimento] outra entrada tomou o menu — esta segue o fluxo", {

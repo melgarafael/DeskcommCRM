@@ -20,6 +20,7 @@ import {
   lerEtapasDasAcoes,
   mensagemDaEtapaDePerdaSemMotivo,
 } from "@/lib/automation/motivo-da-perda-na-acao";
+import { configDaEstadia, GATILHO_DA_ESTADIA, MENSAGEM_DA_CONFIG_DA_ESTADIA } from "@/lib/hotelaria/gatilhos";
 import { autoriaDaMudanca } from "@/lib/operacao/autoria";
 import type { Conditions } from "@/lib/automation/conditions";
 import { updateAutomationRuleSchema } from "@/lib/schemas";
@@ -143,6 +144,18 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
     ).length
   ) {
     return fail("invalid_request", t(MENSAGEM_DO_CAMPO_ALTERADO_FORA_DO_GATILHO), 400, { requestId });
+  }
+
+  // A data da estadia (Hotelaria) no PATCH parcial: o schema só confere a
+  // configuração quando o gatilho vem no corpo. Só `trigger_config` (ou religar
+  // uma regra torta) seria gravado e o cron a pularia calado (`config_invalida`).
+  // Confere o par MESCLADO com a regra gravada, pelo mesmo leitor do cron.
+  if (
+    (parsed.data.trigger_config !== undefined || parsed.data.is_active === true) &&
+    (parsed.data.trigger_event ?? gravada.trigger_event) === GATILHO_DA_ESTADIA &&
+    !configDaEstadia(parsed.data.trigger_config ?? (existing as { trigger_config: unknown }).trigger_config)
+  ) {
+    return fail("invalid_request", t(MENSAGEM_DA_CONFIG_DA_ESTADIA), 422, { requestId });
   }
 
   // Gatilho por data num campo do contato (#2791) nunca dispara: a regra que

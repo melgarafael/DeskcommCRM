@@ -2,6 +2,8 @@
 import { useMutation, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useRef } from "react";
 import { apiClient } from "@/lib/api/client";
+import { participanteDoJid } from "@/lib/grupos/mencao-no-envio";
+import { CHAVE_DAS_MENCOES } from "@/lib/messaging/mencoes-de-grupo";
 import { randomId } from "@/lib/random-id";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import type { Message } from "@/lib/types/messaging";
@@ -30,6 +32,8 @@ interface SendArgs {
   template_values?: Record<string, string>;
   /** A mensagem citada — id da NOSSA linha; o handler traduz para o do canal. */
   reply_to_message_id?: string;
+  /** Quem a mensagem menciona num grupo (#5879): o JID de cada participante. */
+  mentions?: string[];
   metadata?: Record<string, unknown>;
 }
 
@@ -130,7 +134,15 @@ export function useSendMessage() {
         sent_at: new Date().toISOString(),
         delivered_at: null,
         read_at: null,
-        metadata: { _optimistic: true },
+        metadata: {
+          _optimistic: true,
+          // #5879: a bolha provisória já troca `@<dígitos>` pela palavra do
+          // dicionário, em vez de piscar o número cru até o servidor responder
+          // com os nomes.
+          ...(args.mentions?.length
+            ? { [CHAVE_DAS_MENCOES]: args.mentions.map(participanteDoJid).filter((m) => m !== null) }
+            : {}),
+        },
         // Mensagem que acaba de sair não foi editada nem apagada — mas os
         // campos precisam existir: sem eles o otimista não é do mesmo tipo do
         // que volta do servidor, e a bolha passaria a renderizar dois formatos.

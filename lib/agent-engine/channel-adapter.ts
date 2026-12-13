@@ -93,9 +93,9 @@ export interface ChannelSendInput {
         kind?: 'audio' | 'image';
         /**
          * Presente só quando o arquivo da conversa NÃO é imagem: material da
-         * empresa (#4129) pode ser PDF/planilha e vai como DOCUMENTO. Ausente =
-         * imagem, o comportamento de sempre das fotos do produto — um agente
-         * antigo, recompilado, continua enviando foto como foto.
+         * empresa (#4129) pode ser PDF/planilha (documento) ou vídeo MP4 (#5326).
+         * Ausente = imagem, o comportamento de sempre das fotos do produto — um
+         * agente antigo, recompilado, continua enviando foto como foto.
          */
         type?: TipoDeMidiaComLegenda;
         /** Nome do documento para o cliente; ausente = o basename do arquivo. */
@@ -111,6 +111,19 @@ export interface ChannelSendInput {
    * ainda envia a mensagem — degrada, não quebra.
    */
   materialId?: string;
+  /**
+   * A mensagem que ESTA resposta CITA (#4880, ponto 2) — o NOSSO id
+   * (`messages.id`), não o do provider.
+   *
+   * Quem traduz para o id que a plataforma conhece é o handler de mensagens
+   * (`reply_to_message_id` → `citada.external_id` → `replyToExternalId`), pela
+   * mesma divisão do `OutboundEnvelope`: o runtime não conhece vocabulário de
+   * canal e o adapter não lê banco.
+   *
+   * OPCIONAL pela mesma razão de `template`/`voz`/`materialId`: ausente = envio
+   * idêntico ao de hoje, e canal cujo adapter não lê a citação envia solto.
+   */
+  replyToMessageId?: string;
 }
 
 /**

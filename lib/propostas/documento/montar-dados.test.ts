@@ -34,8 +34,8 @@ const PROPOSTA_BASE = {
   total_cents: 250000,
   moeda: "BRL",
   prazo_dias_uteis: 20,
-  valid_until: "2026-10-16T00:00:00.000Z",
-  created_at: "2026-09-26T00:00:00.000Z",
+  valid_until: "2026-10-16",
+  created_at: "2026-09-26T03:00:00.000Z",
 };
 
 describe("montarDadosDoDocumento — preço, prazo e validade (nunca vêm do briefing)", () => {

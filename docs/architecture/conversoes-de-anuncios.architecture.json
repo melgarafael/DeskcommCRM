@@ -24,6 +24,13 @@
   "mainPath": ["funil", "eventos", "handler", "transporte", "registro", "tela", "retry"],
   "nodes": [
     {
+      "id": "destinos-venda-google",
+      "lane": "dados",
+      "col": 3,
+      "type": "component",
+      "label": "google_ads_purchase_destinations · conta e ação por venda"
+    },
+    {
       "id": "regras-google",
       "lane": "dados",
       "col": 2,
@@ -35,7 +42,7 @@
       "lane": "dados",
       "col": 0,
       "type": "component",
-      "label": "Origem do contato"
+      "label": "Origem do negócio Google / contato Meta"
     },
     {
       "id": "funil",
@@ -112,7 +119,7 @@
       "lane": "motor",
       "col": 0,
       "type": "component",
-      "label": "Captura Google → referência → contato"
+      "label": "Captura Google/Meta → referência → contato"
     },
     {
       "id": "fichas-google",
@@ -267,9 +274,34 @@
       "col": 2,
       "type": "component",
       "label": "Google Ads API · leitura das campanhas da conta selecionada"
+    },
+    {
+      "id": "data-retention",
+      "lane": "motor",
+      "col": 1,
+      "type": "component",
+      "label": "Cron data-retention · expurgo de identidade do clique (90 dias ou contato anonimizado)"
     }
   ],
   "edges": [
+    {
+      "id": "google-venda-configuracao",
+      "from": "tela",
+      "to": "destinos-venda-google",
+      "label": "admin salva ou pausa cada destino; conexão existente"
+    },
+    {
+      "id": "google-venda-destino",
+      "from": "destinos-venda-google",
+      "to": "handler",
+      "label": "conta do clique escolhe um destino; Purchase único por negócio"
+    },
+    {
+      "id": "google-venda-retrato",
+      "from": "handler",
+      "to": "registro",
+      "label": "conta, ação, API e horário preservados antes do envio"
+    },
     {
       "id": "google-etapa-configuracao",
       "from": "tela",
@@ -442,7 +474,7 @@
       "id": "e19",
       "from": "script",
       "to": "captura",
-      "label": "clique no número configurado"
+      "label": "clique no número configurado (UTM, fbclid e, na Meta, cookies _fbc/_fbp)"
     },
     {
       "id": "e20",
@@ -611,6 +643,18 @@
       "from": "registro-cliques",
       "to": "tela",
       "label": "histórico e pedido de retry autorizado"
+    },
+    {
+      "id": "data-retention-refs",
+      "from": "data-retention",
+      "to": "refs",
+      "label": "redige colunas IP e navegador e remove fbc/fbp de query_raw (após 90 dias ou em contato já anonimizado)"
+    },
+    {
+      "id": "data-retention-audit",
+      "from": "data-retention",
+      "to": "audit",
+      "label": "registra retention.sweep_run quando há redação ou falha"
     }
   ]
 }

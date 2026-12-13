@@ -324,3 +324,101 @@ describe("o motivo que a tela de Conexões mostra (`status_reason`)", () => {
   // ROTA em `vigia-grava-o-defeito-do-numero.test.ts`: um caso por expressão
   // regular aqui passou verde com a escrita desligada pelo sabotador.
 });
+
+/**
+ * ─── O 463 e o 475 do WAHA (#5891) ──────────────────────────────────────────
+ *
+ * O mesmo molde, aplicado ao número pareado pelo WAHA: a restrição a contatos
+ * NOVOS chega com a sessão `WORKING`, e a tela não pode tratá-la como queda.
+ * O que estes casos prendem, um por frase que o operador lê:
+ *
+ *   - o aviso diz CONTATOS NOVOS (não "o número caiu");
+ *   - diz que a sessão segue conectada e manda NÃO reconectar — reiniciar não
+ *     desfaz a restrição, e foi o que a equipe fez por falta de aviso;
+ *   - o título não culpa a Meta (aqui quem restringe é o WhatsApp pareado);
+ *   - o aviso aberto pelo envio não é fechado por um `session.status` que não
+ *     mediu a restrição — reconectar manda um `WORKING` sem os campos, e antes
+ *     disso o aviso fechava e a varredura o reabria: piscando na Central.
+ */
+const TIMELOCK = { reachable: true, status: "WORKING", detail: `${PREFIXO_ENVIO_RESTRITO}463` };
+const CAPPING = { reachable: true, status: "WORKING", detail: `${PREFIXO_ENVIO_RESTRITO}475` };
+/** O `WORKING` que chega no webhook: não traz nenhum dos dois campos. */
+const SEM_MEDIDA_DE_RESTRICAO = { ...INTEIRO, defeitosSemMedida: ["envio_restrito" as const] };
+
+describe("a restrição a contatos novos do WhatsApp (#5891)", () => {
+  beforeEach(() => {
+    ops.length = 0;
+    escalado = null;
+  });
+
+  it("⭐ 463: contatos novos bloqueados, sessão conectada, e NADA de reconectar", () => {
+    const a = avisoDaConexao(TIMELOCK, "Vendas");
+    expect(a).toMatchObject({
+      kind: "channel_number_alert",
+      severity: "critical",
+      episodio: "ENVIO_RESTRITO_463",
+    });
+    expect(a?.title).toBe('O WhatsApp restringiu o envio do número "Vendas" para contatos novos');
+    expect(a?.body).toContain("contatos novos");
+    expect(a?.body).toContain("segue conectada");
+    expect(a?.body).toContain("Reachout Timelock");
+    expect(a?.body).toContain("Não reconecte");
+    // Queda de sessão é outra história: a restrição não pode ser lida como ela.
+    expect(a?.body).not.toMatch(/desconectad/i);
+    // E a cura não pode depender de "uma mensagem voltar a ser entregue": o
+    // bloqueio some por tempo, sem passar por esta conversa.
+    expect(a?.body).toContain("quando o WhatsApp liberar o número");
+    expect(a?.body).not.toContain("quando uma mensagem voltar a ser entregue");
+  });
+
+  it("⭐ 475: cota de contatos novos esgotada, sessão conectada", () => {
+    const a = avisoDaConexao(CAPPING, "Vendas");
+    expect(a).toMatchObject({ episodio: "ENVIO_RESTRITO_475" });
+    expect(a?.body).toContain("cota de contatos novos");
+    expect(a?.body).toContain("Message Capping");
+    expect(a?.body).toContain("segue conectada");
+    expect(a?.body).toContain("Não reconecte");
+    expect(a?.body).not.toMatch(/desconectad/i);
+  });
+
+  it("⭐ o título não culpa a Meta: quem restringiu foi o WhatsApp do número", () => {
+    expect(avisoDaConexao(TIMELOCK, "Vendas")?.title).not.toContain("Meta");
+    expect(avisoDaConexao(CAPPING, "Vendas")?.title).not.toContain("Meta");
+    // O canal oficial continua com a frase dele (o molde não foi trocado).
+    expect(avisoDaConexao(RESTRITO, "Vendas")?.title).toBe('A Meta restringiu o envio do número "Vendas"');
+  });
+
+  it("no idioma da organização — espanhol", () => {
+    const a = avisoDaConexao(TIMELOCK, "Vendas", "es");
+    expect(a?.title).toBe('WhatsApp restringió el envío del número "Vendas" a contactos nuevos');
+    expect(a?.body).toContain("La sesión sigue conectada");
+    expect(a?.body).toContain("No vuelvas a conectar");
+    expect(avisoDaConexao(CAPPING, "Vendas", "es")?.body).toContain("cuota de contactos nuevos");
+  });
+
+  it("o motivo gravado é o MESMO vocabulário do canal oficial", () => {
+    expect(motivoParaGravar(TIMELOCK, null)).toBe(`${PREFIXO_ENVIO_RESTRITO}463`);
+    expect(motivoParaGravar(CAPPING, null)).toBe(`${PREFIXO_ENVIO_RESTRITO}475`);
+    // A Conexões lê o cartão por este caminho: o código é que escolhe a frase.
+    expect(defeitoDoNumero(`${PREFIXO_ENVIO_RESTRITO}463`)).toEqual({ tipo: "envio_restrito", codigo: "463" });
+    expect(defeitoDoNumero(`${PREFIXO_ENVIO_RESTRITO}475`)).toEqual({ tipo: "envio_restrito", codigo: "475" });
+  });
+
+  it("⭐ reconectar a sessão NÃO fecha o aviso enquanto o sinal valer", async () => {
+    // `session.status` do webhook: `WORKING`, sem medir a restrição. Se este
+    // caminho fechasse o aviso, a varredura o reabriria cinco minutos depois.
+    escalado = "ENVIO_RESTRITO_463";
+    const aberta = { ...sessao, status_reason: `${PREFIXO_ENVIO_RESTRITO}463` };
+    expect(await sincronizarSaudeDaConexao(admin, aberta, SEM_MEDIDA_DE_RESTRICAO, "Vendas")).toBe(
+      "sem_mudanca",
+    );
+    expect(ops.some((o) => o.op === "update" || o.op === "upsert"), "fechou sem medir").toBe(false);
+  });
+
+  it("⭐ e fecha sozinho quando a sonda mede o número liberado", async () => {
+    escalado = "ENVIO_RESTRITO_463";
+    const aberta = { ...sessao, status_reason: `${PREFIXO_ENVIO_RESTRITO}463` };
+    expect(await sincronizarSaudeDaConexao(admin, aberta, INTEIRO, "Vendas")).toBe("resolvido");
+    expect(motivoParaGravar(INTEIRO, `${PREFIXO_ENVIO_RESTRITO}463`)).toBeNull();
+  });
+});

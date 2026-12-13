@@ -54,7 +54,7 @@ export function QuemConduz({
             type="button"
             aria-label={t("Retirar {nome}").replace("{nome}", nomeDe(id) ?? "")}
             onClick={() => onChange(adicionais.filter((x) => x !== id))}
-            className={`${pilula} gap-1 border-border-strong bg-surface-elevated`}
+            className={`${pilula} gap-1 border-border-control bg-surface-elevated`}
           >
             {nomeDe(id)} <span aria-hidden>×</span>
           </button>
@@ -67,7 +67,7 @@ export function QuemConduz({
             onChange={(e) => {
               if (e.target.value) onChange([...adicionais, e.target.value]);
             }}
-            className={`${pilula} border-dashed border-border-strong bg-surface`}
+            className={`${pilula} border-dashed border-border-control bg-surface`}
           >
             <option value="">{t("Adicionar pessoa")}</option>
             {livres.map((p) => (

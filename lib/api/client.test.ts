@@ -219,6 +219,27 @@ describe("apiClient", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it("t11c: Retry-After de uma hora NÃO é esperado — o rate_limited chega à tela na hora", async () => {
+    // Medido na vps-teste (PR #5772): limite por hora manda `Retry-After: 3600`
+    // e o botão ficava pendente a hora inteira, sem toast nem erro. Relógio
+    // falso e SEM avançar: se o cliente dormisse, a promessa nunca assentaria.
+    vi.useFakeTimers();
+    fetchMock.mockResolvedValue(
+      jsonResponse(
+        429,
+        { error: { code: "rate_limited", message: "Você já mandou três testes nesta hora." } },
+        { "Retry-After": "3600" },
+      ),
+    );
+
+    const erro = await apiClient.post("/api/v1/agenda/aviso/teste", {}).catch((e: unknown) => e);
+
+    expect(erro).toBeInstanceOf(ApiError);
+    expect((erro as ApiError).status).toBe(429);
+    expect((erro as ApiError).code).toBe("rate_limited");
+    expect(fetchMock, "repetiu depois de mandar esperar uma hora").toHaveBeenCalledTimes(1);
+  });
+
   /**
    * O ORÇAMENTO DE ESPERA DA ESCRITA (o vermelho de `followup-dossie:190`).
    *

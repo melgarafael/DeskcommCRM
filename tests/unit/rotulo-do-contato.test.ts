@@ -221,8 +221,17 @@ describe("a sétima cópia não nasce", () => {
     },
     {
       arquivo: "components/connections/CanalParceiroClient.tsx",
-      trecho: 'estado?.display_name ?? t("Número conectado")',
+      // O mesmo cartão virou um por número (dois WhatsApp na mesma organização):
+      // a leitura é a mesma coluna de CANAL, agora dentro do `map`.
+      trecho: 'c.display_name ?? t("Número conectado")',
       motivo: "nome do CANAL conectado",
+    },
+    {
+      arquivo: "components/connections/CanalParceiroClient.tsx",
+      // Reserva para instalação que ainda responde só a conexão principal, sem
+      // a lista `connections`: o cartão é montado dela. Mesmo nome de CANAL.
+      trecho: 'estado?.display_name ?? t("Número conectado")',
+      motivo: "nome do CANAL conectado, na reserva sem lista",
     },
     {
       arquivo: "components/connections/RedesSociaisClient.tsx",
@@ -248,6 +257,11 @@ describe("a sétima cópia não nasce", () => {
       arquivo: "lib/lgpd/export-collector.ts",
       trecho: "display_name: data.display_name ?? null,",
       motivo: "o export de LGPD entrega as DUAS colunas do titular cruas; não decide nome",
+    },
+    {
+      arquivo: "lib/mcp/tools/operacao.ts",
+      trecho: "display_name: c.display_name ?? null,",
+      motivo: "rótulo do CANAL (channel_sessions) entregue cru pela crm_get_channel_status (#5427); não é nome de contato",
     },
   ];
 

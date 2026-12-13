@@ -309,6 +309,12 @@ export async function POST(req: NextRequest): Promise<Response> {
   // isso os grupos são upserts SEPARADOS, nunca misturados no mesmo lote: um
   // shape por chamada (novo × existente, com foto × sem foto), sem depender de
   // o PostgREST tratar chave ausente linha a linha.
+  //
+  // O estoque segue a mesma regra: planilha SEM a coluna de quantidade não
+  // fala de estoque, então a linha de produto existente não leva
+  // `controla_estoque` nem `quantidade`, e o saldo cadastrado fica (#5607).
+  // Ter ou não a coluna vale para a planilha inteira (`temColunaEstoque` em
+  // `lerPlanilha`), por isso o grupo continua com um shape só.
   const moeda = await moedaDaOrganizacao(supabase, orgId);
 
   const base = (p: (typeof lido.produtos)[number]) => ({
@@ -321,8 +327,6 @@ export async function POST(req: NextRequest): Promise<Response> {
     marca: p.marca ?? null,
     categoria: p.categoria ?? null,
     ...(p.capacidade !== undefined ? { capacidade: p.capacidade } : {}),
-    controla_estoque: p.controla_estoque,
-    quantidade: p.quantidade,
     origem: "planilha",
   });
 
@@ -362,6 +366,9 @@ export async function POST(req: NextRequest): Promise<Response> {
     const existente = antigos.has(p.codigo);
     return {
       ...base(p),
+      ...(!existente || p.controla_estoque
+        ? { controla_estoque: p.controla_estoque, quantidade: p.quantidade }
+        : {}),
       ...(existente ? {} : { moeda }),
       ...(p.id ? { id: p.id } : {}),
       ...(p.fotos ? { fotos: p.fotos } : {}),
@@ -410,6 +417,11 @@ export async function POST(req: NextRequest): Promise<Response> {
    * teria a CHAVE PRIMÁRIA trocada, e as fotos do produto em uso passariam a
    * apontar para uma pasta que não é mais dele. Com `insert`, esse caso vira o
    * erro de código repetido que a linha já sabe relatar.
+   *
+   * O grupo `novo` da planilha SEM coluna de quantidade também vai por
+   * `insert`, pela mesma corrida: o upsert gravaria `controla_estoque=false`
+   * e `quantidade=0` por cima do saldo de um produto criado no meio da
+   * importação.
    */
   const grupos = new Map<string, typeof paraGravar>();
   for (const linha of paraGravar) {
@@ -417,7 +429,8 @@ export async function POST(req: NextRequest): Promise<Response> {
     grupos.set(chave, [...(grupos.get(chave) ?? []), linha]);
   }
   for (const [chave, linhas] of grupos) {
-    await gravarEmLotes(linhas, chave === "novo+foto" ? "insert" : "upsert");
+    const novoSemColunaDeEstoque = chave === "novo" && linhas[0]?.controla_estoque === false;
+    await gravarEmLotes(linhas, chave === "novo+foto" || novoSemColunaDeEstoque ? "insert" : "upsert");
   }
 
   // A foto que a planilha substituiu sai do bucket — a mesma limpeza que o PUT

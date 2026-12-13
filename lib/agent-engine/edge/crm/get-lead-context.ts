@@ -21,10 +21,14 @@ import { lerRemetenteDeGrupo } from '@/lib/messaging/remetente-de-grupo';
 // A mesma régua de "primeiro nome" do balão (#4031): o rótulo do prompt e o da
 // tela saem iguais para a mesma pessoa.
 import { primeiroNomeDeQuemEnviou } from '@/lib/inbox/nome-no-balao';
-import { frameMediaBody, INICIO_DA_MOLDURA_DE_MIDIA, MARCADOR_IMAGEM_NAO_VISTA } from './moldura-de-midia';
+import { frameMediaBody, frameMidiaEnviada, INICIO_DA_MOLDURA_DE_MIDIA, MARCADOR_IMAGEM_NAO_VISTA } from './moldura-de-midia';
+import { MARCADOR_NAO_LIDA } from '@/lib/messaging/media/derivable';
 
 // A régua mora num módulo folha para a tela usar a mesma conta (ver o cabeçalho de lá).
 import { countPayloadTokens } from '@/lib/ai/estimativa-de-tokens';
+import { corpoComACitacao, semACitacao } from '../../agent/citacao-da-bolha';
+// #4880 (ponto 2) — o rótulo curto que o modelo devolve em `send_message.citando`.
+import { refDaMensagem } from '../../agent/citacao-do-envio';
 export { CHARS_PER_TOKEN, countPayloadTokens } from '@/lib/ai/estimativa-de-tokens';
 
 /** Knobs do payload (env LEAD_CONTEXT_*; defaults documentados no .env.example). */
@@ -80,6 +84,20 @@ export interface LeadContextMessage {
    * parseável por `Date.parse` (o offset preserva o instante exato).
    */
   sent_at: string;
+  /**
+   * O rótulo CURTO desta mensagem (#4880, ponto 2) — os 8 primeiros caracteres
+   * do id, que é o que o modelo vê no histórico e devolve em `send_message`
+   * (`citando`) para responder citando.
+   *
+   * Curto porque o prompt é caro: um UUID inteiro por mensagem custaria ~12
+   * tokens em cada uma das 20 da janela. Estável porque é prefixo do id — a
+   * janela pode deslizar entre duas leituras e o rótulo continua apontando para
+   * a MESMA linha (um índice posicional não continuaria).
+   *
+   * Ausente quando a linha não trouxe id (fixture antiga): sem rótulo, aquela
+   * mensagem não é citável, e o resto do histórico segue como sempre.
+   */
+  ref?: string;
   /** Metadados de mídia (Onda 3): presentes só em mensagens com mídia. */
   type?: string;
   media_storage_path?: string | null;
@@ -257,6 +275,15 @@ interface HistoryRow {
   sent_on_behalf_of_user_id?: string | null;
   /** #2729: `group_sender` do ingest de grupo — a única fonte de quem falou. */
   metadata: Record<string, unknown> | null;
+  /**
+   * #2474 — a bolha que esta mensagem CITA (o "responder" do WhatsApp, gravado
+   * pelo ingest do canal e pela rota de envio, na seção de ingestão da doutrina
+   * de restrição de canal). Sem isto o turno lê
+   * "esse" e não sabe a que "esse" se refere.
+   */
+  reply_to_message_id?: string | null;
+  /** #2474 — o corpo da citada, já composto e truncado; preenchido por `resolverCitacoes`. */
+  citada?: string | null;
   /** O último modelo aprovado da conversa, trazido de FORA da janela — ver `MODELO_FIXADO_DIAS`. */
   fixado?: boolean;
 }
@@ -447,7 +474,7 @@ export async function getLeadContext(
             .query<HistoryRow>(
               `select * from (
                 (select id, direction, type, body, media_url, media_storage_path, media_mime,
-                        media_derived_text, sent_at, metadata, sent_via, sent_by_user_id, sent_on_behalf_of_user_id, false as fixado
+                        media_derived_text, sent_at, metadata, sent_via, sent_by_user_id, sent_on_behalf_of_user_id, reply_to_message_id, false as fixado
                  from messages
                  where organization_id = $1 and conversation_id = $2
                    and direction in ('inbound', 'outbound')
@@ -459,7 +486,7 @@ export async function getLeadContext(
                  limit $3)
                 union all
                 (select id, direction, type, body, media_url, media_storage_path, media_mime,
-                        media_derived_text, sent_at, metadata, sent_via, sent_by_user_id, sent_on_behalf_of_user_id, true as fixado
+                        media_derived_text, sent_at, metadata, sent_via, sent_by_user_id, sent_on_behalf_of_user_id, reply_to_message_id, true as fixado
                  from messages
                  where organization_id = $1 and conversation_id = $2
                    and direction = 'outbound' and type = 'template'
@@ -477,6 +504,11 @@ export async function getLeadContext(
          where d.organization_id=$1 and dc.conversation_id=$2 and d.fechada_em is not null limit 5`,
         [input.tenantId, conversationId]),
     ]);
+    // #2474 — a bolha citada, DEPOIS do corte da janela (uma ida ao banco só, e
+    // nenhuma quando ninguém citou): o resto do turno não muda.
+    if (conversationId) {
+      await resolverCitacoes(db, input.tenantId, conversationId, history, knobs.verImagens ?? true);
+    }
     return { conversationId, history, previousOutcomes };
   };
 
@@ -624,13 +656,93 @@ export function corpoDaMensagem(m: CorpoDaMensagemRow, verImagens = true): strin
     return legenda === '' ? MARCADOR_IMAGEM_NAO_VISTA : `${MARCADOR_IMAGEM_NAO_VISTA}\nLegenda do cliente: ${legenda}`;
   }
   const hasMedia = Boolean(m.media_storage_path || m.media_url);
-  const derived = m.media_derived_text;
+  const enviada = m.direction === 'outbound';
+  // O marcador de leitura falha diz "o cliente enviou": na mídia que NÓS
+  // enviamos ele vira o `[tipo]` de sempre (#5585).
+  const derived = enviada && m.media_derived_text === MARCADOR_NAO_LIDA ? null : m.media_derived_text;
   // Onda 3: legenda e derivado (transcrição/visão/pdf) COEXISTEM, e o derivado
   // vem ENQUADRADO (frameMediaBody) — sem isso o agente caía no reflexo
   // "não consigo ver mídia" mesmo tendo o conteúdo. Sem derivado, marcador [tipo].
-  return derived
-    ? frameMediaBody(m.type, m.body, derived)
-    : (m.body ?? (hasMedia ? `[${m.type}]` : ''));
+  // A mídia que enviamos leva a moldura de saída: a do cliente atribuía a ele a
+  // fala do atendente.
+  if (!derived) return m.body ?? (hasMedia ? `[${m.type}]` : '');
+  return enviada ? frameMidiaEnviada(m.type, m.body, derived) : frameMediaBody(m.type, m.body, derived);
+}
+
+/**
+ * ─── A BOLHA CITADA NO CONTEXTO DO TURNO (#2474) ─────────────────────────────
+ *
+ * O ingest já grava `messages.reply_to_message_id` (PR #2485) e a tela já desenha
+ * o fio (`ChatThread.tsx`). O TURNO, porém, lia só o corpo de cada linha: quando a
+ * cliente respondeu "esse" citando a bolha "Hoje, 15:30", o modelo recebeu um
+ * "esse" solto e escolheu o horário errado — no momento da decisão de compra.
+ *
+ * A regra daqui é a MESMA do resto do contexto: só a bolha citada (nunca a thread),
+ * truncada por tamanho, e nada que quebre o turno quando ela não existe (mensagem
+ * apagada, id de outro tenant, linha de reação). Citação ausente ⇒ corpo idêntico
+ * ao de hoje, byte a byte.
+ */
+export {
+  MARCADOR_DA_CITACAO,
+  LIMITE_DA_CITACAO,
+  textoDaCitacao,
+  corpoComACitacao,
+  semACitacao,
+} from '../../agent/citacao-da-bolha';
+
+/**
+ * Preenche `citada` nas linhas do histórico — UMA consulta por turno, e só quando
+ * alguma linha realmente cita outra (sem citação, zero consultas: o caminho de
+ * hoje continua com o mesmo número de idas ao banco).
+ *
+ * Escopo duro: `organization_id` + `conversation_id` da própria leitura. Uma citada
+ * de outra conversa/tenant não é achada, não entra, e o motivo vai para o log.
+ * Falha da consulta também NÃO derruba o turno: fica sem citação e registra.
+ */
+export async function resolverCitacoes(
+  db: Queryable,
+  tenantId: string,
+  conversationId: string,
+  history: readonly HistoryRow[],
+  verImagens = true,
+): Promise<void> {
+  const ids = [
+    ...new Set(
+      history
+        .map((m) => m.reply_to_message_id)
+        .filter((id): id is string => typeof id === 'string' && id.trim() !== ''),
+    ),
+  ];
+  if (ids.length === 0) return;
+  let porId: Map<string, string>;
+  try {
+    const { rows } = await db.query<CorpoDaMensagemRow & { id: string }>(
+      `select id, direction, type, body, media_url, media_storage_path, media_mime, media_derived_text
+       from messages
+       where organization_id = $1 and conversation_id = $2 and id = any($3::uuid[])`,
+      [tenantId, conversationId, ids],
+    );
+    porId = new Map(rows.map((r) => [r.id, corpoDaMensagem(r, verImagens)]));
+  } catch (erro) {
+    logger.warn(
+      'citacao_indisponivel: turno segue sem o texto da bolha citada',
+      { erro, tenantId, conversationId, citacoes: ids.length },
+    );
+    return;
+  }
+  for (const linha of history) {
+    const id = linha.reply_to_message_id;
+    if (typeof id !== 'string' || id.trim() === '') continue;
+    const texto = porId.get(id);
+    if (texto === undefined) {
+      logger.warn(
+        'citacao_nao_encontrada: id fora desta conversa/tenant ou mensagem apagada',
+        { tenantId, conversationId, citada: id },
+      );
+      continue;
+    }
+    linha.citada = texto;
+  }
 }
 
 /**
@@ -653,7 +765,7 @@ function fitToBudget(
     // A composição do corpo é UMA só, exportada logo acima: a linha canônica do
     // job passa pela mesma função. Duas receitas para a mesma linha foi o defeito
     // da #617 — o histórico mostrava o texto do áudio e a abertura dizia vazio.
-    const body = corpoDaMensagem(m, verImagens);
+    const body = corpoComACitacao(corpoDaMensagem(m, verImagens), m.citada);
     // #2729/#4580 — quem falou. Recebida de grupo traz `group_sender` (o ingest
     // grava só nesse sentido) e as demais recebidas ficam sem autor, porque numa
     // 1:1 o autor é o contato da ficha. ENVIADA traz o autor que a linha garante
@@ -661,12 +773,16 @@ function fitToBudget(
     // escreveu como se fosse dele.
     const remetente =
       m.direction === 'inbound' ? lerRemetenteDeGrupo(m.metadata) : remetenteDaSaida(m, nomesDaEquipe);
+    // #4880 (ponto 2) — o rótulo que o modelo devolve em `send_message.citando`.
+    // Sem id não há rótulo, e a linha segue sem ele (o resto não muda).
+    const ref = refDaMensagem(m.id);
     return {
       direction: m.direction,
       body,
       // Hora de PAREDE do tenant, não UTC cru — ver o comentário de `sent_at` na
       // interface acima e o cabeçalho de `isoLocalComOffset`.
       sent_at: isoLocalComOffset(m.sent_at, fuso),
+      ...(ref !== null ? { ref } : {}),
       ...(remetente !== null &&
       (remetente.name !== null || remetente.phone !== null)
         ? { sender: { name: remetente.name, phone: remetente.phone } }
@@ -714,9 +830,14 @@ export { frameMediaBody, MARCADOR_IMAGEM_NAO_VISTA };
  */
 export function textoDoClienteNaUltimaMensagem(messages: readonly LeadContextMessage[]): string {
   const ultima = messages.findLast((m) => m.direction === 'inbound');
-  if (!ultima || ultima.type !== undefined || ultima.body.startsWith(INICIO_DA_MOLDURA_DE_MIDIA)) return '';
-  return ultima.body;
+  if (!ultima || ultima.type !== undefined) return '';
+  // #2474: a citação entra no corpo que o MODELO lê; o que o cliente digitou é o
+  // corpo sem ela. A moldura se confere DEPOIS de tirar a citação: com ela na
+  // frente, o derivado de uma mídia já removida passaria por texto digitado.
+  const corpo = semACitacao(ultima.body);
+  return corpo.startsWith(INICIO_DA_MOLDURA_DE_MIDIA) ? '' : corpo;
 }
 
 /** @internal exposto p/ teste — não usar fora de testes. */
 export const __test_fitToBudget = fitToBudget;
+

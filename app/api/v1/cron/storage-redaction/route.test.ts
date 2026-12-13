@@ -32,7 +32,11 @@ function world(withPending = false) {
     attempts: 0,
     status: withPending ? "pending" : "deleted",
   };
-  const state = { readError: null as typeof READ_ERROR | null };
+  const state = {
+    readError: null as typeof READ_ERROR | null,
+    writeError: null as typeof READ_ERROR | null,
+    storageError: null as { message: string } | null,
+  };
   const requests: { url: URL; method: string; body: unknown }[] = [];
   const removed: string[] = [];
   const transport = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -52,11 +56,13 @@ function world(withPending = false) {
       return json(url.searchParams.get("status") === `eq.${row.status}` ? [row] : []);
     }
     if (url.pathname === "/rest/v1/storage_redaction_queue" && method === "PATCH") {
+      if (state.writeError) return json(state.writeError, 500);
       if (url.searchParams.get("id") === `eq.${row.id}`) Object.assign(row, body);
       return new Response(null, { status: 204 });
     }
     if (url.pathname === "/storage/v1/object/whatsapp-media" && method === "DELETE") {
       removed.push(...(body as { prefixes: string[] }).prefixes);
+      if (state.storageError) return json(state.storageError, 400);
       return json([{ name: MEDIA_PATH }]);
     }
     throw new Error(`Unexpected request: ${method} ${url.pathname}`);
@@ -167,5 +173,38 @@ describe("storage-redaction queue read failures", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ data: { pulado: "recurso_ocioso" } });
     expect(w.requests).toEqual([]);
+  });
+});
+
+describe("storage-redaction queue write failures", () => {
+  it.each([
+    { status: "deleted", attempts: 0, storageError: null },
+    { status: "skipped", attempts: 0, storageError: { message: "Object not found" } },
+    { status: "pending", attempts: 0, storageError: { message: "Storage unavailable" } },
+    { status: "failed", attempts: 2, storageError: { message: "Storage unavailable" } },
+  ])("returns 500 when recording $status fails", async ({ status, attempts, storageError }) => {
+    const w = world(true);
+    w.row.attempts = attempts;
+    w.state.storageError = storageError;
+    w.state.writeError = READ_ERROR;
+
+    const response = await GET(request());
+    expect(w.requests.filter((r) => r.method === "PATCH").map((r) => r.body))
+      .toEqual([expect.objectContaining({ status, attempts: attempts + 1 })]);
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({
+      error: { code: "internal_error", message: "storage_redaction_failed" },
+    });
+    expect(w.row).toMatchObject({ status: "pending", attempts });
+
+    w.state.writeError = null;
+    // A successful first removal can leave only the queue write to recover.
+    if (status === "deleted") w.state.storageError = { message: "Object not found" };
+    const retry = await GET(request());
+    expect(retry.status).toBe(200);
+    expect(w.row).toMatchObject({
+      status: status === "deleted" ? "skipped" : status,
+      attempts: attempts + 1,
+    });
   });
 });

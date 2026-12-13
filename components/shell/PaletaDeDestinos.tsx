@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useT } from "@/hooks/i18n/useT";
 import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 import { MagnifyingGlass } from "@/lib/ui/icons";
-import { termoSemAcento } from "@/lib/inbox/termo-de-busca";
+import { casaTodasAsPalavras, palavrasDaBusca } from "@/lib/inbox/termo-de-busca";
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
 
@@ -151,33 +151,42 @@ function Resultados({
     return grupos.filter((g) => gruposNoCatalogo.has(g.id));
   }, [destinos, grupos]);
 
-  // O casamento usa `termoSemAcento` (`lib/inbox/termo-de-busca.ts`) — a MESMA
-  // régua das listas de fluxos, funis e agentes (#4593). Havia aqui uma cópia
-  // local (`normalize("NFD")` sem a tabela das letras que não decompõem), e duas
-  // cópias divergem no primeiro ajuste: «Øyvind» achava na lista e não aqui.
+  // O casamento usa a régua de `termo-de-busca` (`lib/inbox/termo-de-busca.ts`)
+  // — a MESMA das listas de fluxos, funis e agentes (#4593). Havia aqui uma
+  // cópia local (`normalize("NFD")` sem a tabela das letras que não decompõem),
+  // e duas cópias divergem no primeiro ajuste: «Øyvind» achava na lista e não
+  // aqui.
+  //
+  // Cada PALAVRA do termo casa por conta própria, dentro do MESMO texto, em
+  // qualquer ordem: «prospeccao site» acha «Prospecção (Site)» mesmo com o
+  // parêntese no meio — o termo inteiro como trecho colado não atravessava a
+  // pontuação.
   //
   // Casa também o que a tela MOSTRA no idioma ativo (#4999): em espanhol a
-  // paleta exibe "Productos", e quem lê isso digita "productos". Os dois textos
-  // são casados SEPARADOS — emendados, a junta entre um e outro inventaria
-  // casamentos ("crm produtos"). Fora do português, o NOME que a tela mostra
-  // vem primeiro, depois o resto do português, depois o resto traduzido —
-  // senão "agent" em espanhol punha Productos (cuja descrição traduzida fala de
-  // "agente") à frente de Agentes, e o Enter abria a errada. Em pt-BR é a
-  // regra de sempre, sem posto: um texto só, na ordem do catálogo.
+  // paleta exibe "Productos", e quem lê isso digita "productos". Os textos
+  // são casados SEPARADOS — cada palavra tem de caber num texto só. Emendados
+  // (ou somando palavras de campos diferentes), a junta entre um e outro
+  // inventaria casamentos ("crm produtos"). Fora do português, o NOME que a
+  // tela mostra vem primeiro, depois o resto do português, depois o resto
+  // traduzido — senão "agent" em espanhol punha Productos (cuja descrição
+  // traduzida fala de "agente") à frente de Agentes, e o Enter abria a errada.
+  // Em pt-BR é a regra de sempre, sem posto: um texto só, na ordem do catálogo.
   const resultados = useMemo(() => {
-    const termo = termoSemAcento(busca.trim());
+    const palavras = palavrasDaBusca(busca);
     const daCategoria = destinos.filter(
       (d) => categoriaAtiva === "todos" || d.group === categoriaAtiva,
     );
-    if (termo) {
+    // Todas as palavras no MESMO texto — não uma em cada campo.
+    const casaEmAlgum = (textos: readonly (string | null | undefined)[]) =>
+      textos.some((texto) => casaTodasAsPalavras(palavras, [texto]));
+    if (palavras.length > 0) {
       const posto = (d: DestinoDaPaleta): number => {
         const grupo = rotuloGrupo.get(d.group) ?? "";
-        const casaPortugues = termoSemAcento(`${d.label} ${d.description} ${grupo}`).includes(termo);
+        const casaPortugues = casaEmAlgum([d.label, d.description, grupo]);
         if (idioma === "pt-BR") return casaPortugues ? 0 : -1;
-        if (termoSemAcento(`${d.label} ${t(d.label)}`).includes(termo)) return 0;
+        if (casaEmAlgum([d.label, t(d.label)])) return 0;
         if (casaPortugues) return 1;
-        const traduzido = `${t(d.description)} ${t(rotuloGrupo.get(d.group) ?? "")}`;
-        return termoSemAcento(traduzido).includes(termo) ? 2 : -1;
+        return casaEmAlgum([t(d.description), t(rotuloGrupo.get(d.group) ?? "")]) ? 2 : -1;
       };
       return daCategoria
         .map((d) => ({ d, p: posto(d) }))

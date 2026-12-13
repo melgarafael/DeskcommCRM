@@ -209,3 +209,5 @@ caddy-sites/*
 
 # Curso ilustrado — fotos e site gerados (curso/capturar.ts, curso/montar.ts)
 curso/saida/
+# Logo da variante white-label (CURSO_MARCA): arquivo do revendedor, nunca do repositório
+curso/site/marca/

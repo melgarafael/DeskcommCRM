@@ -173,7 +173,12 @@ const PERGUNTA_RETORNO_E_FORMATO =
 export const PROMISE_SEMANTIC_INSTRUCTION =
   CABECALHO + PERGUNTA_COMERCIAL_SEM_EVIDENCIA + PERGUNTA_RETORNO_E_FORMATO;
 
-function buildPromiseMessage(candidate: string): string {
+/**
+ * O pedido do caminho SEM evidências, como a produção o monta. Exportado para o
+ * roteiro do golden set (`scripts/avaliar-promessa.ts`) medir o MESMO pedido em
+ * vez de uma cópia que envelhece na primeira mudança de prompt.
+ */
+export function pedidoDaMensagemCandidata(candidate: string): string {
   return [
     "## Mensagem candidata (que o vendedor quer enviar ao lead)",
     candidate,
@@ -423,7 +428,14 @@ function chaveDoVeredito(
 export async function classifyPromise(
   db: pg.Pool,
   cfg: LlmEdgeConfig,
-  ids: { tenantId: string; leadId?: string | null; jobId?: string },
+  ids: {
+    tenantId: string;
+    leadId?: string | null;
+    jobId?: string;
+    /** Dono e elo com `ai_agent_runs` herdados do turno (#4664). */
+    agentId?: string | null;
+    previewRunId?: string | null;
+  },
   args: ArgsDaClassificacao,
   deps: { registry?: ProviderRegistry; log: Logger },
 ): Promise<PromiseClassification> {
@@ -457,7 +469,13 @@ export async function classifyPromise(
 async function classificarPromisePeloModelo(
   db: pg.Pool,
   cfg: LlmEdgeConfig,
-  ids: { tenantId: string; leadId?: string | null; jobId?: string },
+  ids: {
+    tenantId: string;
+    leadId?: string | null;
+    jobId?: string;
+    agentId?: string | null;
+    previewRunId?: string | null;
+  },
   args: ArgsDaClassificacao,
   bookingEvidence: readonly EvidenciaDeAgendamento[],
   parcial: boolean,
@@ -472,6 +490,10 @@ async function classificarPromisePeloModelo(
       tenantId: ids.tenantId,
       ...(ids.leadId != null ? { leadId: ids.leadId } : {}),
       ...(ids.jobId !== undefined ? { jobId: ids.jobId } : {}),
+      // Sem estes dois, a chamada da promessa na prévia nasce órfã: não aparece
+      // na aba do agente nem entra na soma do run (#4664).
+      agentId: ids.agentId ?? null,
+      previewRunId: ids.previewRunId ?? null,
       purpose: "promise_semantic",
       /**
        * TEMPERATURA FIXA (#4665). A classificação é binária e o veredito é o que
@@ -509,7 +531,7 @@ async function classificarPromisePeloModelo(
               }),
             },
           ]
-        : [{ role: "user", content: buildPromiseMessage(args.candidate) }],
+        : [{ role: "user", content: pedidoDaMensagemCandidata(args.candidate) }],
     },
     { registry: deps.registry, log: deps.log },
   );

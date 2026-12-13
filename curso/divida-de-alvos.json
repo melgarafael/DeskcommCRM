@@ -1651,33 +1651,9 @@
   {
    "modulo": "etapas-do-funil",
    "licao": "etapas-do-funil-motivos-de-perda",
-   "passo": "p2",
-   "campo": "destaque",
-   "indice": 1,
-   "tipo": "css-texto"
-  },
-  {
-   "modulo": "etapas-do-funil",
-   "licao": "etapas-do-funil-motivos-de-perda",
-   "passo": "p3",
-   "campo": "destaque",
-   "indice": 0,
-   "tipo": "css-texto"
-  },
-  {
-   "modulo": "etapas-do-funil",
-   "licao": "etapas-do-funil-motivos-de-perda",
    "passo": "p3",
    "campo": "destaque",
    "indice": 1,
-   "tipo": "css-texto"
-  },
-  {
-   "modulo": "etapas-do-funil",
-   "licao": "etapas-do-funil-motivos-de-perda",
-   "passo": "p3",
-   "campo": "antes",
-   "indice": 0,
    "tipo": "css-texto"
   },
   {

@@ -27,6 +27,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import type * as CanaisModule from "@/hooks/channels/useChannelSessions";
 import type { ChannelSession } from "@/hooks/channels/useChannelSessions";
+import { ApiError } from "@/lib/api/types";
 
 const getMock = vi.fn();
 const postMock = vi.fn();
@@ -42,7 +43,10 @@ vi.mock("@/lib/api/client", () => ({
 const toastSuccess = vi.fn();
 const toastError = vi.fn();
 vi.mock("sonner", () => ({
-  toast: { success: (m: string) => toastSuccess(m), error: (m: string) => toastError(m) },
+  toast: {
+    success: (m: string) => toastSuccess(m),
+    error: (m: string, o?: unknown) => toastError(m, o),
+  },
 }));
 
 vi.mock("@/hooks/channels/usePacingKnobs", () => ({
@@ -181,6 +185,51 @@ describe("nunca pareado em FAILED/STOPPED tem o caminho de volta", () => {
 
     expect(screen.queryByRole("button", { name: "Gerar novo QR" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Reconectar" })).toBeNull();
+  });
+});
+
+describe("falha ao gravar o estado no CRM mostra a mensagem própria e o ID", () => {
+  const FRASE =
+    "O WhatsApp respondeu, mas não conseguimos salvar o estado da conexão. Tente de novo; se repetir, veja o log do app com o código abaixo.";
+  const erroDeSincronia = (requestId: string) =>
+    new ApiError(502, "connection_sync_failed", undefined, requestId, FRASE);
+
+  it("pelo botão Reconectar", async () => {
+    listagem.data = [canal({ status: "FAILED" })];
+    postMock.mockRejectedValue(erroDeSincronia("req-reconectar"));
+
+    render(wrap(<ConnectionsClient wahaConfigured />));
+    fireEvent.click(screen.getByRole("button", { name: "Reconectar" }));
+
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(FRASE, { description: "ID: req-reconectar" }),
+    );
+  });
+
+  it("pelo Gerar novo QR da lista", async () => {
+    listagem.data = [canal({ phone_number: null, display_name: null, status: "FAILED" })];
+    postMock.mockRejectedValue(erroDeSincronia("req-lista"));
+
+    render(wrap(<ConnectionsClient wahaConfigured />));
+    fireEvent.click(screen.getByRole("button", { name: "Gerar novo QR" }));
+
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(FRASE, { description: "ID: req-lista" }),
+    );
+  });
+
+  it("pelo Gerar novo QR do diálogo de pareamento", async () => {
+    listagem.data = [canal({ status: "SCAN_QR_CODE" })];
+    getPorUrl("FAILED");
+    postMock.mockRejectedValue(erroDeSincronia("req-dialogo"));
+
+    render(wrap(<ConnectionsClient wahaConfigured />));
+    fireEvent.click(screen.getByRole("button", { name: "Mostrar o QR" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Gerar novo QR" }));
+
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(FRASE, { description: "ID: req-dialogo" }),
+    );
   });
 });
 

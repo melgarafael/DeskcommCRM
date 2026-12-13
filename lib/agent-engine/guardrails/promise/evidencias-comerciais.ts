@@ -183,6 +183,36 @@ export function criarEvidenciasComerciaisDoTurno(fontesHabilitadas: readonly str
     }
   }
 
+  /**
+   * Material do acervo ABERTO INTEIRO neste turno (`ler_documento`, #5516).
+   *
+   * No modo `leitura_direta` o índice não gera trechos: sem este registro, o
+   * preço e as condições escritos no PRÓPRIO material chegavam ao
+   * `promise_semantic` sem lastro e a resposta verdadeira era vetada. A lista de
+   * permissão é a MESMA de `registrarConhecimento` — só material habilitado do
+   * agente, do tipo que prova oferta (`fontes`), e só com texto legível. Os
+   * desfechos de erro (`documento_nao_encontrado`, `documento_vazio`,
+   * `internal_error`) são ENSINO ao modelo e não viram evidência.
+   *
+   * `fonteEsperada` é o `source_id` que o modelo pediu: serve de conferência
+   * quando o retorno não repete o id. O teto por evidência continua valendo —
+   * documento maior que ele fica de fora INTEIRO, como nas outras origens, para
+   * nunca esconder uma ressalva do fim.
+   */
+  function registrarDocumento(resultado: unknown, fonteEsperada: string): boolean {
+    const r = objeto(resultado);
+    if (!r || r.error || r.erro || r.ok === false) return false;
+    const fonte = texto(r.source_id) ?? texto(fonteEsperada);
+    const conteudo = texto(r.conteudo);
+    if (!fonte || !fontes.has(fonte) || !conteudo) return false;
+    return guardar({
+      origem: "conhecimento",
+      referencia: fonte,
+      titulo: texto(r.nome) ?? "Material habilitado para o agente",
+      conteudo,
+    });
+  }
+
   /** Apenas retornos bem-sucedidos da busca de produtos ativos da organização. */
   function registrarCatalogo(resultado: unknown) {
     const r = objeto(resultado);
@@ -352,6 +382,7 @@ export function criarEvidenciasComerciaisDoTurno(fontesHabilitadas: readonly str
 
   return {
     registrarConhecimento,
+    registrarDocumento,
     registrarCatalogo,
     registrarLeituraRemota,
     registrarConsultaDeAgenda,

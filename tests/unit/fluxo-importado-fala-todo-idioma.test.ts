@@ -28,7 +28,11 @@ describe("importar fluxo: os problemas saem no idioma de quem lê", () => {
     if (!r.success) {
       const problemas = problemasDoArquivo(r.error);
       expect(problemas.length).toBeGreaterThan(0);
-      expect(problemas.filter((linha) => PALAVRA_EM_INGLES.test(linha))).toEqual([]);
+      if (idioma === "en") {
+        expect(problemas.some((linha) => PALAVRA_EM_INGLES.test(linha))).toBe(true);
+      } else {
+        expect(problemas.filter((linha) => PALAVRA_EM_INGLES.test(linha))).toEqual([]);
+      }
     }
   });
 });

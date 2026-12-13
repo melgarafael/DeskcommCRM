@@ -1,11 +1,12 @@
 /**
- * Quantos cards uma coluna do quadro desenha (#4788).
+ * Quantos cards uma coluna do quadro desenha (#4788, #4321).
  *
- * As colunas de GANHO e de PERDA mostram os negócios de 50 em 50 ("Mostrar
- * mais"); as colunas abertas mostram todos, como sempre. Um funil com milhares
- * de perdidos fazia o quadro desenhar — e o arraste medir — milhares de cards
- * que ninguém lê. O contador, os totais e "selecionar a etapa" continuam
- * contando a coluna inteira: o corte é só do que é desenhado.
+ * Toda coluna desenha por partes ("Mostrar mais"): GANHO e PERDA de 50 em 50, as
+ * ABERTAS de 100 em 100. As abertas desenhavam todos; num funil com mil negócios
+ * numa etapa só, eram mil cards na tela, e cada clique que redesenha o quadro
+ * (marcar um card) travava o navegador. Uma etapa com até 100 negócios continua
+ * inteira, sem botão. O contador, os totais, a busca e "selecionar a etapa"
+ * continuam contando a coluna inteira: o corte é só do que é desenhado.
  *
  * O corte é sempre um PREFIXO da lista da coluna (a ordem do quadro,
  * `compararNaEtapa`). É isso que mantém o arraste certo: o índice que o dnd
@@ -14,33 +15,30 @@
  * (`KanbanBoard.handleDragEnd` lê a etapa inteira).
  *
  * Dois cards entram mesmo além do corte:
- *  - o que acabou de ser SOLTO pelo arraste: soltar logo abaixo do 50º grava a
- *    posição entre o 50º e o 51º (escondido), e o card vira o 51º — sem isto ele
- *    sumia da tela na hora;
+ *  - o que acabou de ser SOLTO pelo arraste: soltar logo abaixo do último
+ *    mostrado grava a posição entre ele e o primeiro escondido, e o card vira o
+ *    seguinte — sem isto ele sumia da tela na hora;
  *  - o do dossiê aberto (o deep link `?lead=` abre o dossiê de um negócio que
  *    pode estar além do corte).
  * O limite sobe até eles e FICA (estado da coluna): fechar o dossiê não faz o
  * card sumir de baixo do cursor.
  */
 export const CARDS_POR_VEZ = 50;
+export const CARDS_POR_VEZ_NA_ABERTA = 100;
 
-export function colunaLimitada(etapa: {
+/** De quantos em quantos a coluna desenha — o primeiro corte e cada "Mostrar mais". */
+export function passoDaColuna(etapa: {
   is_won?: boolean | null;
   is_lost?: boolean | null;
-}): boolean {
-  return Boolean(etapa.is_won || etapa.is_lost);
+}): number {
+  return etapa.is_won || etapa.is_lost ? CARDS_POR_VEZ : CARDS_POR_VEZ_NA_ABERTA;
 }
 
 /** O limite que inclui os cards que têm de aparecer. Nunca diminui. */
 export function limiteQueMostra<T extends { id: string }>(
   cards: readonly T[],
-  {
-    limitada,
-    limite,
-    fixos,
-  }: { limitada: boolean; limite: number; fixos: ReadonlyArray<string | null | undefined> },
+  { limite, fixos }: { limite: number; fixos: ReadonlyArray<string | null | undefined> },
 ): number {
-  if (!limitada) return limite;
   let n = limite;
   for (const id of fixos) {
     if (!id) continue;
@@ -50,10 +48,7 @@ export function limiteQueMostra<T extends { id: string }>(
   return n;
 }
 
-export function cardsVisiveisDaColuna<T extends { id: string }>(
-  cards: T[],
-  { limitada, limite }: { limitada: boolean; limite: number },
-): T[] {
-  if (!limitada || cards.length <= limite) return cards;
+export function cardsVisiveisDaColuna<T extends { id: string }>(cards: T[], limite: number): T[] {
+  if (cards.length <= limite) return cards;
   return cards.slice(0, limite);
 }

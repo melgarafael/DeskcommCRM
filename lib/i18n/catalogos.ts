@@ -4,10 +4,9 @@
  * ─── Só entra aqui o catálogo de um idioma que aparece ─────────────────────
  *
  * Um catálogo importado vai no pacote do navegador de TODO usuário. O de um
- * idioma `em_construcao` não é servido a ninguém, então pô-lo aqui seria pagar
- * centenas de KB por uma língua que ninguém pode escolher. A guarda está em
- * `tests/unit/catalogo-de-idioma-tem-forma`: este é o único arquivo que pode
- * importar um catálogo, e só o de um idioma visível.
+ * idioma `em_construcao` não é servido a ninguém, então não entra aqui. A guarda
+ * está em `tests/unit/catalogo-de-idioma-tem-forma`: este é o único arquivo que
+ * pode importar um catálogo, e só o de um idioma visível.
  *
  * ─── O dicionário vem antes ────────────────────────────────────────────────
  *
@@ -17,9 +16,9 @@
  */
 import type { Idioma } from "./idiomas";
 
-// ponytail: vazio enquanto nenhum idioma de catálogo é visível (turco, chinês e
-// inglês estão em construção); a promoção importa o JSON aqui.
-const CATALOGOS: Partial<Record<Idioma, Readonly<Record<string, string>>>> = {};
+import en from "./traducoes/en.json";
+
+const CATALOGOS: Partial<Record<Idioma, Readonly<Record<string, string>>>> = { en };
 
 /** Os idiomas cujo texto vem de um catálogo, e não de coluna do dicionário. */
 export const IDIOMAS_COM_CATALOGO = Object.keys(CATALOGOS) as Idioma[];

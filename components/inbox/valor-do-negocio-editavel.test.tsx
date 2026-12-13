@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
@@ -25,6 +25,10 @@ import { CRMSidePanel } from "@/components/inbox/CRMSidePanel";
  *  2) quem está abaixo do piso (viewer) VÊ o valor e NÃO recebe input;
  *  3) campo vazio não apaga o valor existente em silêncio: nada é enviado;
  *  4) texto inválido também não apaga: nada é enviado e o aviso aparece.
+ *
+ * Com a #5124 (doc 413, resposta B) o campo passou a se chamar "Valor previsto"
+ * e só existe enquanto o negócio não tem venda; com venda, fica só o bloco
+ * Vendas, com "Registrar venda" e a soma (casos 5 e 6).
  */
 
 // O piso de escrita do card é `agent` (`PATCH /api/v1/leads/[id]`,
@@ -212,5 +216,29 @@ describe("painel do inbox — valor do negócio editável", () => {
 
     await new Promise((r) => setTimeout(r, 50));
     expect(patch).not.toHaveBeenCalled();
+  });
+});
+
+describe("painel do inbox — Valor previsto só enquanto não há venda (#5124, doc 413 B)", () => {
+  it("5. sem venda: 'Valor previsto' com Salvar, e o bloco de vendas logo abaixo", async () => {
+    renderPainel();
+    const bloco = await screen.findByTestId("inbox-valor-do-negocio");
+    expect(bloco.textContent).toContain("Valor previsto (R$)");
+    const campo = screen.getByTestId("inbox-valor-input");
+    const vendas = within(bloco).getByTestId("vendas-do-negocio");
+    expect(campo.compareDocumentPosition(vendas) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // O "+" ao lado do campo saiu: a porta de registrar é o botão do bloco.
+    expect(screen.queryByTestId("inbox-valor-registrar-venda")).toBeNull();
+  });
+
+  it("6. com venda registrada: o campo some e fica só o bloco de vendas", async () => {
+    get.mockResolvedValue(resumo([{ ...NEGOCIO, valor_pelas_vendas: true }]));
+    renderPainel();
+    const bloco = await screen.findByTestId("inbox-valor-do-negocio");
+    expect(within(bloco).getByTestId("vendas-do-negocio")).toBeTruthy();
+    expect(screen.queryByTestId("inbox-valor-input")).toBeNull();
+    expect(screen.queryByTestId("inbox-valor-salvar")).toBeNull();
+    expect(screen.queryByTestId("inbox-valor-somente-leitura")).toBeNull();
+    expect(bloco.textContent).not.toContain("Valor previsto");
   });
 });

@@ -49,7 +49,7 @@
  * contrato escrito acima.
  */
 
-import { multiplicadorDoDegrau } from '@/lib/ai/custo-escalonado';
+import { multiplicadorDoDegrau, centsComDegrau } from '@/lib/ai/custo-escalonado';
 
 import type { CacheTtl } from './stable-prefix';
 
@@ -349,6 +349,28 @@ export function costCents(
   return usd * 100;
 }
 
+/**
+ * O centavo de UMA requisição, com o degrau do Haiku 5.5 aplicado (#5239).
+ *
+ * Para quem precifica uma chamada SÓ — sem `steps`, porque não há laço de
+ * ferramentas atrás do número (as tarefas do Jev, o classificador de sentimento,
+ * a mídia). É a MESMA regra de `lib/ai/custo-escalonado.ts`, e o `inputTokens`
+ * recebido é a entrada dessa requisição — nada de contagem inventada.
+ *
+ * Preço desconhecido continua `null` (ver `centsComDegrau`). Quem tem mais de
+ * um passo NÃO usa esta função: passa os `steps` para `computeCostCents` (rota
+ * nativa) ou cai em `custoPorPassosComDegrauDoHaiku` (seam do agente), que
+ * aplicam o fator sobre a entrada de CADA passo.
+ */
+export function costCentsComDegrau(
+  model: string,
+  usage: TokenUsage,
+  cacheTtl: CacheTtl = '1h',
+  em: Date = new Date(),
+): number | null {
+  return centsComDegrau(costCents(model, usage, cacheTtl, em), model, usage.inputTokens);
+}
+
 // US$ por minuto, só modelos cobrados por DURAÇÃO e só da OpenAI. Fonte:
 // https://developers.openai.com/api/docs/pricing, linha "Whisper | Transcription |
 // $0.006 / minute", conferida em 31/10/2026. `Map`, e não objeto, para que uma chave do
@@ -487,6 +509,13 @@ export function custoPorPassosComFaixaLonga(model: string, result: {
  * `undefined` quando nenhum passo passa do degrau (ou o modelo não o tem): aí
  * vale o `costCents` do turno, o mesmo número de antes. A gravação de cache de
  * cada passo é dividida por TTL pelo `usage` cru do PRÓPRIO passo, como no turno.
+ *
+ * Compactação no servidor: quando a Anthropic roda a compactação de contexto, a
+ * MESMA requisição devolve `usage.iterations` com a iteração de compactação e a
+ * de mensagem; o `usage.inputTokens` que o SDK entrega já é a SOMA delas
+ * (`convertAnthropicUsage` do provider). O degrau incide sobre essa soma — uma
+ * requisição, um degrau — e nunca iteração a iteração, que cobraria 1× de cada
+ * metade de um prompt que passou do limite (#5239).
  */
 export function custoPorPassosComDegrauDoHaiku(
   model: string,

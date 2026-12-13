@@ -16,6 +16,7 @@ import { useState } from "react";
 
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Button } from "@/components/ui/button";
+import { Paginacao } from "@/components/ui/paginacao";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
 import { formatCents, parseReaisToCents } from "@/lib/money";
@@ -71,10 +72,21 @@ export function Comandas({
   const qc = useQueryClient();
   const [abertaId, setAbertaId] = useState<string | null>(null);
 
+  const [pagina, setPagina] = useState(1);
+  const [tamanho, setTamanho] = useState(20);
+  // A chave começa por "comandas": o `recarregar` das mutações já a alcança.
   const lista = useQuery({
-    queryKey: ["comandas"],
-    queryFn: async () => (await apiClient.get<{ data: Comanda[] }>("/api/v1/financeiro/comandas")).data,
+    queryKey: ["comandas", "lista", pagina, tamanho],
+    queryFn: async () =>
+      await apiClient.get<{ data: Comanda[]; meta?: { total: number; total_pages: number } }>(
+        `/api/v1/financeiro/comandas?page=${pagina}&per_page=${tamanho}`,
+      ),
+    placeholderData: (anterior) => anterior,
   });
+  const comandasDaPagina = lista.data?.data;
+  const metaDaLista = lista.data?.meta;
+  // Apagou/finalizou a última da página final: a página some, volta à última que existe.
+  if (metaDaLista && pagina > metaDaLista.total_pages) setPagina(metaDaLista.total_pages);
 
   const detalhe = useQuery({
     queryKey: ["comandas", abertaId],
@@ -96,11 +108,8 @@ export function Comandas({
   });
 
   const recarregar = () => {
+    // The prefix includes the pending list. Invalidating it again restarts its request.
     void qc.invalidateQueries({ queryKey: ["comandas"] });
-    // A lista de pendentes encolhe a cada comanda aberta a partir de um
-    // agendamento. Sem invalidar, o atendimento recém-faturado continuaria
-    // oferecido para faturar de novo.
-    void qc.invalidateQueries({ queryKey: ["comandas", "pendentes"] });
     // A finalização dá o ponto de fidelidade. Sem invalidar, o saldo ao lado do
     // número da comanda continuaria mostrando o de antes da venda.
     void qc.invalidateQueries({ queryKey: ["fidelidade"] });
@@ -191,7 +200,7 @@ export function Comandas({
         ) : null}
 
         <ul className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto" data-testid="lista-de-comandas">
-          {(lista.data ?? []).map((c) => (
+          {(comandasDaPagina ?? []).map((c) => (
             <li key={c.id}>
               <button
                 type="button"
@@ -209,17 +218,32 @@ export function Comandas({
               </button>
             </li>
           ))}
-          {lista.data?.length === 0 ? (
+          {comandasDaPagina?.length === 0 ? (
             <li className="p-2 text-sm text-text-muted">{t("Nenhuma comanda ainda.")}</li>
           ) : null}
         </ul>
+        {metaDaLista && metaDaLista.total > 0 ? (
+          <Paginacao
+            pagina={pagina}
+            totalDePaginas={metaDaLista.total_pages}
+            total={metaDaLista.total}
+            tamanho={tamanho}
+            onPagina={setPagina}
+            onTamanho={(n) => {
+              setTamanho(n);
+              setPagina(1);
+            }}
+            carregando={lista.isFetching}
+            compacto
+          />
+        ) : null}
 
         <AtendimentosSemComanda
           pendentes={pendentes.data ?? []}
           formas={formas.data ?? []}
           moeda={moedaDaOrg}
           podeLancar={podeLancar}
-          pendenteDeEnvio={faturarLote.isPending}
+          pendenteDeEnvio={faturarLote.isPending || pendentes.isFetching}
           onFaturar={(corpo) => faturarLote.mutate(corpo)}
         />
       </section>
