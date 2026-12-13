@@ -1,5 +1,5 @@
 -- manifest: **A escrita da janela de pausa só vale se o canal ainda estiver no estado que a rodada leu.** A rodada lê `id, metadata` de todos os canais uma vez e decide a elegibilidade sobre essa cópia; `fn_definir_pausa_de_canal` grava conferindo só organização, canal e `archived_at`. Se o operador pausa à mão entre a leitura e a escrita, a agenda toma posse da pausa manual (ou a sobrescreve) e o canal é religado no fim da janela. `fn_definir_pausa_de_canal_condicional` trava a linha (`for no key update`), confere o estado de AGORA contra o esperado pela rodada e só então delega para a `fn_definir_pausa_de_canal` (intacta): devolve 1 quando gravou, 0 quando o canal não existe/foi arquivado e -1 quando o estado mudou desde a leitura. A pausa manual (`fn_definir_canal_desativado`) continua sem condição. Só `service_role`. Baseline INSTALL/UPDATE idempotente.
--- 9710 — a pausa/retomada da agenda confere o estado de AGORA na linha do canal.
+-- 9711 — a pausa/retomada da agenda confere o estado de AGORA na linha do canal.
 --
 -- Por que um invólucro e não um parâmetro novo na 0626: outra lista de
 -- argumentos criaria uma sobrecarga ao lado da função de 5 argumentos, e o
