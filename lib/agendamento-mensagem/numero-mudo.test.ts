@@ -3,10 +3,22 @@
  * Número mudo (#5358): sessão WORKING com envios aceitos e nunca confirmados.
  *
  * O que estes testes fixam, e por quê:
- *  - o sinal é o `ack` (0/nulo), não "sent sem delivered": `ack 1` com o
- *    aparelho do cliente desligado é normal e não pode virar alarme;
+ *  - o sinal é o `ack` (0/nulo) DEPOIS do prazo, não "sent sem delivered":
+ *    `ack 1` com o aparelho do cliente desligado é normal e não pode virar alarme;
  *  - o aviso sai UMA vez por episódio (sem spam a cada rodada do cron);
+ *  - ⭐ o episódio TERMINA: presos antigos + confirmação nova = não mudo, e o
+ *    aviso aberto fecha. Também termina por reconexão (mudança de status) e pelo
+ *    teto da janela — sem isso, 21 presos de 24 h antes mantinham o número
+ *    "mudo" para sempre (medido pelo mantenedor no #5405);
+ *  - o diagnóstico só vale onde o canal confirma entrega POR MENSAGEM
+ *    (`confirmaAckPorMensagem`): em canal oficial o `ack` nunca é atualizado, e
+ *    sem a capability toda conexão oficial em uso normal ficaria "muda";
  *  - nada reinicia sozinho: a avaliação só lê e escreve o item da Central.
+ *
+ * Qual envio conta e onde o episódio começa NÃO se testa aqui: essa conta mora
+ * em `lib/channels/sinal-do-envio-sem-ack.test.ts` — a régua única que o
+ * reinício da sessão travada (#5660) também usa. Aqui se testa a DECISÃO deste
+ * consumidor sobre ela.
  */
 import { describe, expect, it } from "vitest";
 
@@ -14,38 +26,47 @@ import {
   avaliarSaudeDoNumero,
   decidirAvisoDoNumero,
   diagnosticarNumeroMudo,
+  NUMERO_MUDO,
   NUMERO_MUDO_REF_KIND,
-  semConfirmacao,
   textoDoNumeroMudo,
-  type EnvioDaSessao,
 } from "@/lib/agendamento-mensagem/sessao-do-contato";
+import {
+  canalConfirmaAckPorMensagem,
+  PROVIDERS_DE_MENSAGEM,
+} from "@/lib/channels/capabilities";
+import type { EnvioNoSinal } from "@/lib/channels/sinal-do-envio-sem-ack";
 
 const AGORA = new Date("2026-11-27T12:00:00.000Z");
+
+// Os dois lados da capability derivados da matriz: nomear um canal aqui seria
+// justamente o que o invariante 1 da doutrina proíbe fora de `lib/channels/`.
+const CANAL_COM_ACK = PROVIDERS_DE_MENSAGEM.find((p) => canalConfirmaAckPorMensagem(p)) ?? null;
+const CANAL_SEM_ACK = PROVIDERS_DE_MENSAGEM.find((p) => !canalConfirmaAckPorMensagem(p)) ?? null;
 const minutosAtras = (m: number) => new Date(AGORA.getTime() - m * 60_000).toISOString();
 
-function envio(ack: number | null, minutos: number, status = "sent"): EnvioDaSessao {
-  return { status, ack, criado_em: minutosAtras(minutos) };
+function envio(ack: number | null, minutos: number, status = "sent"): EnvioNoSinal {
+  return { status, ack, created_at: minutosAtras(minutos) };
 }
 
 describe("diagnosticarNumeroMudo", () => {
-  it("sessão WORKING com 5 envios ack 0 mais velhos que a janela está muda", () => {
-    const envios = [envio(0, 25), envio(0, 40), envio(null, 61), envio(0, 300), envio(0, 400)];
+  it("sessão WORKING com 5 envios sem ack mais velhos que o prazo está muda", () => {
+    const envios = [envio(0, 25), envio(0, 40), envio(null, 61), envio(0, 120), envio(0, 300)];
     const d = diagnosticarNumeroMudo({ status: "WORKING" }, envios, AGORA);
     expect(d.mudo).toBe(true);
     expect(d.presos).toBe(5);
-    // "desde" é o mais antigo: 400 minutos antes de AGORA.
-    expect(d.desde).toBe(minutosAtras(400));
+    // "desde" é o mais antigo: 300 minutos antes de AGORA.
+    expect(d.desde).toBe(minutosAtras(300));
   });
 
   it("ack 1 (chegou ao servidor do WhatsApp) NÃO é envio preso: sem falso positivo", () => {
-    const envios = [envio(1, 30), envio(1, 60), envio(1, 120), envio(1, 240), envio(1, 480)];
+    const envios = [envio(1, 30), envio(1, 60), envio(1, 120), envio(1, 240), envio(1, 300)];
     const d = diagnosticarNumeroMudo({ status: "WORKING" }, envios, AGORA);
     expect(d.mudo).toBe(false);
     expect(d.presos).toBe(0);
     expect(d.desde).toBeNull();
   });
 
-  it("envios dentro da janela ainda podem ser lentidão normal: não está mudo", () => {
+  it("envios dentro do prazo ainda podem ser lentidão normal: não está mudo", () => {
     const envios = [envio(0, 2), envio(0, 5), envio(0, 9), envio(0, 12), envio(null, 19)];
     expect(diagnosticarNumeroMudo({ status: "WORKING" }, envios, AGORA).mudo).toBe(false);
   });
@@ -63,9 +84,63 @@ describe("diagnosticarNumeroMudo", () => {
     expect(diagnosticarNumeroMudo({ status: "FAILED" }, envios, AGORA).mudo).toBe(false);
   });
 
-  it("falha e ack negativo nunca contam como presos", () => {
-    expect(semConfirmacao({ status: "failed", ack: null, criado_em: minutosAtras(40) })).toBe(false);
-    expect(semConfirmacao({ status: "sent", ack: -1, criado_em: minutosAtras(40) })).toBe(false);
+  it("recusa do canal (`failed`) nunca conta como preso", () => {
+    const envios = [envio(null, 30, "failed"), envio(null, 40, "failed"), envio(null, 50, "failed")];
+    expect(diagnosticarNumeroMudo({ status: "WORKING" }, envios, AGORA).presos).toBe(0);
+  });
+
+  // ── ⭐ O EPISÓDIO TEM FIM (o defeito que o mantenedor mediu no #5405) ──────
+
+  it("⭐ presos antigos + confirmação nova = NÃO mudo", () => {
+    // O número entregou alguma coisa 30 min atrás (ack 2). Tudo o que foi aceito
+    // e nunca confirmado ANTES disso é passado: não é evidência do agora.
+    const envios = [envio(0, 61), envio(0, 120), envio(0, 300), envio(2, 30)];
+    const d = diagnosticarNumeroMudo({ status: "WORKING" }, envios, AGORA);
+    expect(d.mudo).toBe(false);
+    expect(d.presos).toBe(0);
+    expect(d.desde).toBeNull();
+  });
+
+  it("⭐ só os presos POSTERIORES à última confirmação contam", () => {
+    const envios = [envio(0, 300), envio(0, 200), envio(2, 120), envio(0, 90), envio(0, 60)];
+    const d = diagnosticarNumeroMudo({ status: "WORKING" }, envios, AGORA);
+    expect(d.presos).toBe(2);
+    expect(d.desde).toBe(minutosAtras(90));
+    expect(d.mudo).toBe(false);
+  });
+
+  it("⭐ reconexão (mudança de status) abre episódio novo, mesmo sem confirmação", () => {
+    const envios = [envio(0, 300), envio(0, 200), envio(0, 61), envio(0, 40), envio(0, 22)];
+    // A sessão mudou de status (reconectou) 25 min atrás: só o envio de 22 min
+    // veio depois dela — e é preso porque já passou do prazo de 20 min.
+    const d = diagnosticarNumeroMudo(
+      { status: "WORKING", last_status_change_at: minutosAtras(25) },
+      envios,
+      AGORA,
+    );
+    expect(d.presos).toBe(1);
+    expect(d.desde).toBe(minutosAtras(22));
+    expect(d.mudo).toBe(false);
+  });
+
+  it("⭐ 21 presos de 24 h atrás não mantêm o número mudo para sempre", () => {
+    // O caso (B) do parecer: sem confirmação e sem reconexão, o teto da janela
+    // encerra o episódio em vez de acusar arqueologia.
+    const envios = Array.from({ length: 21 }, (_, i) => envio(0, 24 * 60 - i));
+    const d = diagnosticarNumeroMudo({ status: "WORKING" }, envios, AGORA);
+    expect(d.presos).toBe(0);
+    expect(d.mudo).toBe(false);
+  });
+
+  it("carimbo de status ilegível não abre nem quebra o episódio", () => {
+    const envios = [envio(0, 25), envio(0, 40), envio(0, 61), envio(0, 120), envio(0, 300)];
+    const d = diagnosticarNumeroMudo(
+      { status: "WORKING", last_status_change_at: "não é data" },
+      envios,
+      AGORA,
+    );
+    expect(d.presos).toBe(5);
+    expect(d.mudo).toBe(true);
   });
 });
 
@@ -105,8 +180,15 @@ describe("textoDoNumeroMudo", () => {
   });
 });
 
+type SessaoFalsa = {
+  status: string;
+  phone_number: string | null;
+  provider: string | null;
+  last_status_change_at: string | null;
+};
+
 type Estado = {
-  sessao: { status: string; phone_number: string | null } | null;
+  sessao: SessaoFalsa | null;
   mensagens: Array<{ status: string; ack: number | null; created_at: string }>;
   avisoAberto: boolean;
   inseridos: Array<Record<string, unknown>>;
@@ -116,7 +198,12 @@ type Estado = {
 
 function estado(parcial: Partial<Estado> = {}): Estado {
   return {
-    sessao: { status: "WORKING", phone_number: "+55 11 99999-0000" },
+    sessao: {
+      status: "WORKING",
+      phone_number: "+55 11 99999-0000",
+      provider: CANAL_COM_ACK,
+      last_status_change_at: null,
+    },
     mensagens: [],
     avisoAberto: false,
     inseridos: [],
@@ -129,7 +216,9 @@ function estado(parcial: Partial<Estado> = {}): Estado {
 /** Cliente mínimo: só as cadeias que `avaliarSaudeDoNumero` usa. */
 function cliente(e: Estado) {
   const consulta = (tabela: string, operacao: "select" | "insert" | "update", valor?: unknown) => {
-    const filtros: Array<[string, unknown]> = [];
+    // Operador junto do filtro: a rota precisa ler o EPISÓDIO (`created_at >=
+    // corte`), e um `<=` no lugar disso leria justamente a arqueologia.
+    const filtros: Array<[string, string, unknown]> = [];
     if (operacao === "select") e.tabelasLidas.push(tabela);
     const resolver = () => {
       if (operacao !== "select") {
@@ -141,8 +230,13 @@ function cliente(e: Estado) {
         return { data: e.sessao, error: e.sessao ? null : { message: "sem sessao" } };
       }
       if (tabela === "messages") {
-        const corte = filtros.find(([c]) => c === "created_at")?.[1] as string | undefined;
-        const linhas = corte ? e.mensagens.filter((m) => m.created_at <= corte) : e.mensagens;
+        const linhas = e.mensagens.filter((m) =>
+          filtros.every(([coluna, operador, valorFiltro]) => {
+            if (coluna !== "created_at") return true;
+            const carimbo = valorFiltro as string;
+            return operador === "gte" ? m.created_at >= carimbo : m.created_at <= carimbo;
+          }),
+        );
         return { data: linhas, error: null };
       }
       return { data: e.avisoAberto ? { id: "item-1" } : null, error: null };
@@ -150,15 +244,15 @@ function cliente(e: Estado) {
     const q: Record<string, unknown> = {
       select: () => q,
       eq: (c: string, v: unknown) => {
-        filtros.push([c, v]);
+        filtros.push([c, "eq", v]);
         return q;
       },
       gte: (c: string, v: unknown) => {
-        filtros.push([c, v]);
+        filtros.push([c, "gte", v]);
         return q;
       },
       lte: (c: string, v: unknown) => {
-        filtros.push([c, v]);
+        filtros.push([c, "lte", v]);
         return q;
       },
       order: () => q,
@@ -180,7 +274,7 @@ function cliente(e: Estado) {
 describe("avaliarSaudeDoNumero", () => {
   it("abre UM item da Central com ref_kind próprio quando o número está mudo", async () => {
     const e = estado({
-      mensagens: [25, 40, 61, 300, 400].map((m) => ({ status: "sent", ack: 0, created_at: minutosAtras(m) })),
+      mensagens: [25, 40, 61, 120, 300].map((m) => ({ status: "sent", ack: 0, created_at: minutosAtras(m) })),
     });
     const r = await avaliarSaudeDoNumero(cliente(e) as never, "org-1", "sessao-1", { agora: AGORA });
     expect(r.diagnostico.mudo).toBe(true);
@@ -196,7 +290,7 @@ describe("avaliarSaudeDoNumero", () => {
   it("rodada seguinte não repete o aviso (um por episódio)", async () => {
     const e = estado({
       avisoAberto: true,
-      mensagens: [30, 45, 70, 200, 350].map((m) => ({ status: "sent", ack: 0, created_at: minutosAtras(m) })),
+      mensagens: [30, 45, 70, 120, 300].map((m) => ({ status: "sent", ack: 0, created_at: minutosAtras(m) })),
     });
     const r = await avaliarSaudeDoNumero(cliente(e) as never, "org-1", "sessao-1", { agora: AGORA });
     expect(r.aviso).toBe("manter");
@@ -206,7 +300,7 @@ describe("avaliarSaudeDoNumero", () => {
   it("com ack normal (1..3) não abre nada e fecha o episódio anterior", async () => {
     const e = estado({
       avisoAberto: true,
-      mensagens: [30, 45, 70, 200, 350].map((m) => ({ status: "sent", ack: 1, created_at: minutosAtras(m) })),
+      mensagens: [30, 45, 70, 120, 300].map((m) => ({ status: "sent", ack: 1, created_at: minutosAtras(m) })),
     });
     const r = await avaliarSaudeDoNumero(cliente(e) as never, "org-1", "sessao-1", { agora: AGORA });
     expect(r.diagnostico.mudo).toBe(false);
@@ -215,9 +309,77 @@ describe("avaliarSaudeDoNumero", () => {
     expect(e.tabelasEscritas).toContain("agent_inbox_items");
   });
 
+  it("⭐ presos antigos + confirmação nova = não mudo E fecha o aviso", async () => {
+    const e = estado({
+      avisoAberto: true,
+      mensagens: [
+        { status: "sent", ack: 0, created_at: minutosAtras(300) },
+        { status: "sent", ack: 0, created_at: minutosAtras(180) },
+        { status: "sent", ack: 0, created_at: minutosAtras(61) },
+        { status: "sent", ack: 2, created_at: minutosAtras(25) },
+      ],
+    });
+    const r = await avaliarSaudeDoNumero(cliente(e) as never, "org-1", "sessao-1", { agora: AGORA });
+    expect(r.diagnostico.mudo).toBe(false);
+    expect(r.diagnostico.presos).toBe(0);
+    expect(r.aviso).toBe("fechar");
+    expect(e.inseridos).toHaveLength(0);
+    expect(e.tabelasEscritas).toContain("agent_inbox_items");
+  });
+
+  // ── Capability: canal que não confirma entrega por mensagem não tem o sinal ──
+
+  it("⭐ canal que não confirma ack por mensagem não é diagnosticado (o `ack` nunca é gravado)", async () => {
+    const e = estado({
+      sessao: {
+        status: "WORKING",
+        phone_number: "+55 11 99999-0000",
+        provider: CANAL_SEM_ACK,
+        last_status_change_at: null,
+      },
+      mensagens: [25, 40, 61, 120, 300].map((m) => ({ status: "sent", ack: 0, created_at: minutosAtras(m) })),
+    });
+    const r = await avaliarSaudeDoNumero(cliente(e) as never, "org-1", "sessao-1", { agora: AGORA });
+    expect(r.diagnostico.mudo).toBe(false);
+    expect(r.aviso).toBe("nada");
+    // Nem chega a ler as mensagens: não há sinal a medir.
+    expect(e.tabelasLidas).not.toContain("messages");
+    expect(e.inseridos).toHaveLength(0);
+  });
+
+  it("⭐ conexão trocada por canal oficial fecha o aviso aberto (a evidência deixou de existir)", async () => {
+    const e = estado({
+      sessao: {
+        status: "WORKING",
+        phone_number: "+55 11 99999-0000",
+        provider: CANAL_SEM_ACK,
+        last_status_change_at: null,
+      },
+      avisoAberto: true,
+    });
+    const r = await avaliarSaudeDoNumero(cliente(e) as never, "org-1", "sessao-1", { agora: AGORA });
+    expect(r.aviso).toBe("fechar");
+    expect(e.tabelasEscritas).toContain("agent_inbox_items");
+  });
+
+  it("provider desconhecido não vira alarme (capability falha fechada)", async () => {
+    const e = estado({
+      sessao: {
+        status: "WORKING",
+        phone_number: null,
+        provider: "desconhecido",
+        last_status_change_at: null,
+      },
+      mensagens: [25, 40, 61, 120, 300].map((m) => ({ status: "sent", ack: 0, created_at: minutosAtras(m) })),
+    });
+    const r = await avaliarSaudeDoNumero(cliente(e) as never, "org-1", "sessao-1", { agora: AGORA });
+    expect(r.diagnostico.mudo).toBe(false);
+    expect(r.aviso).toBe("nada");
+  });
+
   it("não reinicia nada: a avaliação nunca escreve em channel_sessions", async () => {
     const e = estado({
-      mensagens: [30, 45, 70, 200, 350].map((m) => ({ status: "sent", ack: 0, created_at: minutosAtras(m) })),
+      mensagens: [30, 45, 70, 120, 300].map((m) => ({ status: "sent", ack: 0, created_at: minutosAtras(m) })),
     });
     await avaliarSaudeDoNumero(cliente(e) as never, "org-1", "sessao-1", { agora: AGORA });
     expect(e.tabelasEscritas).not.toContain("channel_sessions");
@@ -231,5 +393,18 @@ describe("avaliarSaudeDoNumero", () => {
     expect(r.diagnostico.mudo).toBe(false);
     expect(r.aviso).toBe("nada");
     expect(e.inseridos).toHaveLength(0);
+  });
+});
+
+describe("os ajustes deste consumidor", () => {
+  it("o teto do episódio é maior que o prazo do ack (senão nada se acumula)", () => {
+    expect(NUMERO_MUDO.janelaMinutos).toBeGreaterThan(NUMERO_MUDO.prazoDoAckMinutos);
+    expect(NUMERO_MUDO.enviosPresos).toBeGreaterThan(1);
+  });
+
+  it("a matriz tem os DOIS lados da capability (senão os casos acima testariam `null`)", () => {
+    expect(CANAL_COM_ACK).not.toBeNull();
+    expect(CANAL_SEM_ACK).not.toBeNull();
+    expect(CANAL_COM_ACK).not.toBe(CANAL_SEM_ACK);
   });
 });
