@@ -392,6 +392,9 @@ import { avisarEquipePeloVeto, avisosDoVeto } from "./envio/aviso-do-veto";
 // O rastro encadeia turno → decisão → envio em memória (sem consulta nova);
 // quem persiste continua sendo `before_send_traces`/`agent_turn_traces`.
 import { criarRastroDoEnvio, resumoDoRastro } from "./envio/rastro-do-envio";
+// ── Recorte 6 do #636 ────────────────────────────────────────────────────────
+// As marcas que as ferramentas deixam e o resto do turno lê, num objeto por turno.
+import { criarEstadoDoTurno } from "./estado/estado-do-turno";
 import { decidirSeEnfileiraOperador, gravarEfeitosDoFimDoTurno } from "./fim/efeitos-do-turno";
 import { cancelarJobPorVetoPermanente, devolverJobPeloTetoDoDia } from "./fim/desfecho-do-job";
 import { JobSettledError } from "./job-settled-error";
@@ -4253,31 +4256,29 @@ async function executarTurnoDoAgente(
     },
   });
 
+  // Recorte 6 do #636: as marcas do turno. Uma instância por turno, lida e escrita
+  // pela referência; desestruturar congelaria o valor (ver `estado/estado-do-turno.ts`).
+  const estadoDoTurno = criarEstadoDoTurno();
+
   /**
    * Resposta da IA barrada pela restrição comercial (#2877): avisa o cliente e
    * passa para a equipe. Vale para o `send_message` e o `send_template` — os dois
    * corpos que o modelo escolhe. O aviso vem ANTES da passagem, que arma o
    * silêncio que a cadeia lê.
    */
-  /**
-   * Quantas vezes, neste turno, o texto do agente foi barrado por valores/negociação
-   * SEM cliente esperando resposta (follow-up que falou de preço por conta própria).
-   * Passa de zero → o turno não passa mais a conversa para a equipe (Spec 34).
-   */
-  let vetosComerciaisSemPendencia = 0;
   const passarComercialParaEquipe = async (code: string) => {
     // Ninguém perguntou nada: o texto barrado foi invenção do agente. Avisar o
     // cliente de que "uma pessoa vai assumir" é falar com quem não pediu, e
     // pausar o automático por isso é perder a conversa. O veto fica registrado
     // na timeline (`send_vetoed`, pela cadeia) e o agente reescreve ou termina.
     if (!temMensagemDoClienteSemResposta(openingContext.context.messages)) {
-      vetosComerciaisSemPendencia += 1;
+      estadoDoTurno.vetosComerciaisSemPendencia += 1;
       return {
         ok: false as const,
         error: {
           code,
           message:
-            vetosComerciaisSemPendencia >= 2
+            estadoDoTurno.vetosComerciaisSemPendencia >= 2
               ? ERRO_COMERCIAL_SEM_PENDENCIA_2
               : ERRO_COMERCIAL_SEM_PENDENCIA_1,
         },
@@ -4981,9 +4982,6 @@ async function executarTurnoDoAgente(
     politicaDoCanal,
     deps.knobs.maxSendsPerTurn ?? DEFAULT_MAX_SENDS_PER_TURN,
   );
-  // F3-11: estágio que o MODELO confirmou via update_lead_state neste turno (a máquina
-  // F2-10 é a única porta). Comparado com a sugestão do classificador no fim → divergência.
-  let confirmedStage: LeadStage | null = null;
   // F4-04: a tabela de promessa versionada do tenant (F4-01), carregada uma vez para
   // correlacionar tentativa de promessa fora de tabela com o sinal de jailbreak — a
   // detecção NÃO depende do gate estar na cadeia default (a ordem final é da F4-08).
@@ -5235,9 +5233,6 @@ async function executarTurnoDoAgente(
     marcouNesteTurno,
     vetosAnteriores: horarioVetoCount,
   });
-  // Lido pelo `casePromiseGate` (#1873): true só depois de `schedule_followup` AGENDAR com
-  // sucesso neste turno. Libera apenas a promessa de retorno do próprio assistente.
-  let followupAgendadoNesteTurno = false;
   // ── O PREDICADO ÚNICO DO EFEITO (#3333) ────────────────────────────────────────────────
   //
   // Uma instância por turno. A ponte das tools MCP (`buildMcpTurnTools` → `pickToolsFromMcp`
@@ -5876,7 +5871,7 @@ async function executarTurnoDoAgente(
         }
         // Segundo texto com preço depois de um veto comercial sem cliente esperando:
         // nem chama a cadeia — o agente já foi avisado e insistir só gasta o turno.
-        if (vetosComerciaisSemPendencia >= 2 && contemAssuntoComercialNaSaida(body)) {
+        if (estadoDoTurno.vetosComerciaisSemPendencia >= 2 && contemAssuntoComercialNaSaida(body)) {
           return {
             ok: false,
             error: { code: "commercial_requires_human", message: ERRO_COMERCIAL_SEM_PENDENCIA_2 },
@@ -6399,7 +6394,7 @@ async function executarTurnoDoAgente(
             ...(await travasDoCorpoDoModelo()),
             followup: {
               disponivel: rawTools.schedule_followup !== undefined,
-              agendadoNesteTurno: followupAgendadoNesteTurno,
+              agendadoNesteTurno: estadoDoTurno.followupAgendadoNesteTurno,
             },
             // Só o `send_message` do `inbound_turn` arma: é o único corpo escrito pelo modelo
             // com a correção do turno mudo atrás. Ver `GateContext.lastroComercial`.
@@ -7033,7 +7028,7 @@ async function executarTurnoDoAgente(
           if (!update.ok) return update;
           // F3-11: o estágio que o modelo confirmou (a máquina F2-10 gravou) — base da
           // comparação com a sugestão do classificador no fechamento do run.
-          confirmedStage = update.state.stage;
+          estadoDoTurno.confirmedStage = update.state.stage;
           return {
             ok: true,
             status: "estado_atualizado",
@@ -7124,7 +7119,7 @@ async function executarTurnoDoAgente(
     request_human_handoff: tool({
       ...AGENT_TOOL_DEFS.request_human_handoff,
       execute: async (raw) => {
-        if (vetosComerciaisSemPendencia > 0) {
+        if (estadoDoTurno.vetosComerciaisSemPendencia > 0) {
           return {
             ok: false,
             error: {
@@ -7267,7 +7262,7 @@ async function executarTurnoDoAgente(
           if (!res.ok) {
             return res; // erro de ensino (payload / data no passado / fora da janela)
           }
-          followupAgendadoNesteTurno = true;
+          estadoDoTurno.followupAgendadoNesteTurno = true;
           return {
             ok: true,
             status: "agendado",
@@ -7375,8 +7370,6 @@ async function executarTurnoDoAgente(
   const buildCaseContextSnapshot = (): Record<string, unknown> =>
     snapshotDoCaso(effectiveContext.contact.name, effectiveContext.messages);
 
-  let caseAwaitingLead: Awaited<ReturnType<typeof getCaseAwaitingLead>> = null;
-
   // Spec 15 (Wave 3a): tools de caso humano (open_human_case/provide_case_update) só
   // entram quando a tela habilita (cases_enabled) — mesmo padrão do handoff acima.
   // Ids do closure (row do job), nunca do payload; payload inválido é erro de ENSINO
@@ -7385,7 +7378,7 @@ async function executarTurnoDoAgente(
     rawTools.open_human_case = tool({
       ...AGENT_TOOL_DEFS.open_human_case,
       execute: async (raw) => {
-        if (vetosComerciaisSemPendencia > 0) {
+        if (estadoDoTurno.vetosComerciaisSemPendencia > 0) {
           return {
             ok: false,
             error: {
@@ -7451,8 +7444,8 @@ async function executarTurnoDoAgente(
           if (
             liveJob().kind !== "inbound_turn" ||
             !input.inboundMessageId ||
-            !caseAwaitingLead ||
-            caseAwaitingLead.id !== parsed.data.case_id
+            !estadoDoTurno.caseAwaitingLead ||
+            estadoDoTurno.caseAwaitingLead.id !== parsed.data.case_id
           ) {
             return {
               ok: false,
@@ -7468,7 +7461,7 @@ async function executarTurnoDoAgente(
             {
               caseId: parsed.data.case_id,
               info: parsed.data.info,
-              requestEventId: caseAwaitingLead.eventId,
+              requestEventId: estadoDoTurno.caseAwaitingLead.eventId,
               clientMessageId: input.inboundMessageId,
               sourceJobId: liveJob().id,
             },
@@ -8313,11 +8306,11 @@ async function executarTurnoDoAgente(
     // isso o modelo nunca consegue chamar provide_case_update quando o lead simplesmente
     // responde (o caminho comum; case_reply_turn só cobre a AÇÃO do humano). Sufixo
     // por-lead (volátil) — nunca no prefixo cacheável (o case_id muda a cada caso).
-    caseAwaitingLead =
+    estadoDoTurno.caseAwaitingLead =
       preview?.kind !== "sandbox" && agentConfig !== null && agentConfig.casesEnabled
         ? await getCaseAwaitingLead(pool, tenantId, input.conversationId)
         : null;
-    const caseAwaitingLeadBlock = blocoDoCasoAguardandoCliente(caseAwaitingLead);
+    const caseAwaitingLeadBlock = blocoDoCasoAguardandoCliente(estadoDoTurno.caseAwaitingLead);
     // ── O RELÓGIO DO TURNO ────────────────────────────────────────────────────
     //
     // Entra AQUI, e o lugar é a metade do conserto.
@@ -8501,7 +8494,7 @@ async function executarTurnoDoAgente(
         ? criarParadaAposEnvioFinal({
             handoffKeywords: agentConfig?.handoffKeywords ?? [],
             casoAbertoNesteTurno: () => openedCaseThisTurn,
-            retornoAgendadoNesteTurno: () => followupAgendadoNesteTurno,
+            retornoAgendadoNesteTurno: () => estadoDoTurno.followupAgendadoNesteTurno,
           })
         : null;
     // A apresentação do catálogo é terminal: ela soma à parada do envio final, não a troca.
@@ -9171,7 +9164,7 @@ async function executarTurnoDoAgente(
       content,
       closing,
       stageSuggestion,
-      confirmedStage,
+      confirmedStage: estadoDoTurno.confirmedStage,
       goldenCandidates: deps.knobs.goldenCandidates === true,
     });
 

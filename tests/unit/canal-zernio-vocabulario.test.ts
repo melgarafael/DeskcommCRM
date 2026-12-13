@@ -48,6 +48,9 @@ describe("capabilities do canal intermediado", () => {
       reportaConversao: true,
       // O visto por id de mensagem é do canal por QR (#5015).
       marcaLidasPorMensagem: false,
+      // A confirmação por mensagem aqui é `delivered_at`, não `ack`: o sinal de
+      // envio sem ack não roda neste canal.
+      confirmaAckPorMensagem: false,
     });
   });
 
