@@ -73,8 +73,10 @@ export interface ContatoLiberadoParaEnvio {
 
 interface ContatoDoContexto {
   id: string;
+  is_anonymized?: boolean;
   is_blocked?: boolean;
   phone_number?: string | null;
+  social_identity?: string | null;
   consent?: unknown;
 }
 
@@ -111,10 +113,17 @@ export function checarGuardasDeContato(
  * O que NÃO muda: contato inexistente, bloqueado e recusa registrada continuam
  * barrando. É a régua de conformidade compartilhada, não uma lista nova.
  */
-export type MotivoDeBloqueioSemTelefone = "no_contact" | "contact_blocked" | "consent_declined";
+export type MotivoDeBloqueioSemTelefone =
+  | "no_contact"
+  | "contato_anonimizado"
+  | "contact_blocked"
+  | "consent_declined";
 
 export type ResultadoDaGuardaSemTelefone =
-  | { ok: true; contact: { id: string } }
+  | {
+      ok: true;
+      contact: { id: string; phone_number: string | null; social_identity: string | null };
+    }
   | { ok: false; reason: MotivoDeBloqueioSemTelefone };
 
 export function checarGuardasDeContatoSemTelefone(
@@ -122,7 +131,18 @@ export function checarGuardasDeContatoSemTelefone(
 ): ResultadoDaGuardaSemTelefone {
   const contact = ctx.context.contact as ContatoDoContexto | undefined;
   if (!contact) return { ok: false, reason: "no_contact" };
+  // LGPD: a ficha anonimizada não é mais a pessoa que comentou. O comentário
+  // continua na tabela (a chave de reentrega precisa dele), mas o direito ao
+  // apagamento vence a automação que estava na fila.
+  if (contact.is_anonymized) return { ok: false, reason: "contato_anonimizado" };
   if (contact.is_blocked) return { ok: false, reason: "contact_blocked" };
   if (recusaRegistrada(contact.consent)) return { ok: false, reason: "consent_declined" };
-  return { ok: true, contact: { id: contact.id } };
+  return {
+    ok: true,
+    contact: {
+      id: contact.id,
+      phone_number: contact.phone_number ?? null,
+      social_identity: contact.social_identity ?? null,
+    },
+  };
 }

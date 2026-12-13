@@ -44,6 +44,7 @@
  * coluna de "reserva de envio" + migration, que esta entrega não faz de
  * propósito — está registrado como risco no PR.
  */
+import { decidirPreGoLiveDoCanalViaSupabase } from "@/lib/ai/elegibilidade/consulta-pre-go-live";
 import { registerAction } from "@/lib/automation/actions";
 import { GATILHO_COMENTARIO } from "@/lib/automation/gatilho-do-comentario";
 import { checarGuardasDeContatoSemTelefone } from "@/lib/automation/guarda-do-contato";
@@ -65,6 +66,7 @@ type LinhaDoComentario = {
   platform: string;
   post_id: string;
   external_id: string;
+  author_id: string | null;
   contact_id: string | null;
   comment_created_at: string | null;
 };
@@ -85,6 +87,7 @@ function linhaDoComentario(data: unknown): LinhaDoComentario | null {
     platform: l.platform as string,
     post_id: l.post_id as string,
     external_id: l.external_id as string,
+    author_id: texto(l.author_id),
     contact_id: texto(l.contact_id),
     comment_created_at: texto(l.comment_created_at),
   };
@@ -118,7 +121,7 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
   const { data, error } = await ctx.admin
     .from("channel_comments")
     .select(
-      "id, organization_id, channel_session_id, provider, platform, post_id, external_id, contact_id, comment_created_at",
+      "id, organization_id, channel_session_id, provider, platform, post_id, external_id, author_id, contact_id, comment_created_at",
     )
     .eq("organization_id", ctx.organizationId)
     .eq("provider", SOCIAL_PROVIDER)
@@ -160,6 +163,13 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
     return { type: tipo, status: "skipped", detail: { reason: "no_contact" } };
   }
 
+  // A anonimização troca o autor por `removido` e mantém a linha para a chave
+  // de reentrega (migration 9679). A linha existir não é permissão para falar:
+  // o comentário já não identifica mais ninguém.
+  if (linha.author_id === "removido") {
+    return { type: tipo, status: "skipped", detail: { reason: "comentario_autor_removido" } };
+  }
+
   // A guarda do contato SEM o telefone: um comentário no Instagram não traz
   // número, e exigir telefone aqui faria a ação nunca disparar. Bloqueio e
   // recusa registrada continuam valendo — são a mesma régua das ações que
@@ -177,6 +187,38 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
     if (Number.isFinite(criadoEm) && Date.now() - criadoEm > JANELA_DA_RESPOSTA_MS) {
       return { type: tipo, status: "skipped", detail: { reason: "janela_de_7_dias_expirada" } };
     }
+  }
+
+  // ─── O MODO DE TESTE DO CANAL VALE PARA A DM TAMBÉM ──────────────────────
+  // A DM não passa pelo envio de mensagem (é chamada direta ao provedor), então
+  // a checagem de pré-go-live que o caminho de `messages` faz não acontecia
+  // aqui. Reusar a mesma função é o que impede uma conta recém-conectada de
+  // mandar DM para cliente real fora da lista de teste. A leitura falhou →
+  // falha fechada: sem saber o modo, não fala.
+  try {
+    const acesso = await decidirPreGoLiveDoCanalViaSupabase(ctx.admin, {
+      organizationId: ctx.organizationId,
+      channelSessionId: linha.channel_session_id,
+      contactPhoneNumber: guarda.contact.phone_number ?? "",
+      contactSocialIdentity: guarda.contact.social_identity,
+    });
+    if (!acesso.permite) {
+      return { type: tipo, status: "skipped", detail: { reason: acesso.motivo } };
+    }
+  } catch (erro) {
+    // A leitura é a MESMA tabela que o provedor valida depois; preservar os
+    // motivos existentes evita trocar "canal não encontrado" por um erro
+    // genérico de pré-go-live. Em qualquer outro caso, falha fechada.
+    const mensagem = erro instanceof Error ? erro.message : "";
+    if (mensagem.includes("canal não encontrado")) {
+      return { type: tipo, status: "skipped", detail: { reason: "canal_nao_encontrado" } };
+    }
+    return {
+      type: tipo,
+      status: "failed",
+      error: "canal_indisponivel",
+      detail: { reason: "canal_indisponivel" },
+    };
   }
 
   const agora = await instanteDoEnvio(ctx.admin, ctx.organizationId, template);
@@ -215,6 +257,9 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
         detail: {
           reason: resultado.motivo,
           ...(resultado.statusHttp !== null ? { upstream_status: resultado.statusHttp } : {}),
+          ...(resultado.retryAfterSeconds !== null
+            ? { retry_after_seconds: resultado.retryAfterSeconds }
+            : {}),
         },
       }
     : {
@@ -223,6 +268,9 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
         detail: {
           reason: resultado.motivo,
           ...(resultado.statusHttp !== null ? { upstream_status: resultado.statusHttp } : {}),
+          ...(resultado.retryAfterSeconds !== null
+            ? { retry_after_seconds: resultado.retryAfterSeconds }
+            : {}),
         },
       };
 }

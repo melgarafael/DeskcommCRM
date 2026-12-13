@@ -20873,8 +20873,20 @@ export const DICIONARIO: Traducoes = {
   "A conta do Instagram está sem credencial válida. Reconecte em Conexões.": {
     es: "La cuenta de Instagram no tiene credencial válida. Vuelve a conectarla en Conexiones.",
   },
-  "Não foi possível ler a conta do Instagram agora (rede ou banco). Nada foi enviado; a próxima execução tenta de novo.": {
-    es: "No se pudo leer la cuenta de Instagram ahora (red o base de datos). No se envió nada; la próxima ejecución lo intenta de nuevo.",
+  "Não foi possível ler a conta do Instagram agora (rede ou banco). Nada foi enviado; esta execução não será repetida sozinha. Confira a conexão e trate o comentário manualmente.": {
+    es: "No se pudo leer la cuenta de Instagram ahora (red o base de datos). No se envió nada; esta ejecución no se repetirá sola. Revisa la conexión y atiende el comentario manualmente.",
+  },
+  "O autor do comentário foi apagado pela anonimização depois que o comentário entrou na fila. Nada foi enviado.": {
+    es: "El autor del comentario se eliminó por la anonimización después de que el comentario entró en la cola. No se envió nada.",
+  },
+  "O contato foi anonimizado depois que o comentário entrou na fila. Nada foi enviado.": {
+    es: "El contacto se anonimizó después de que el comentario entró en la cola. No se envió nada.",
+  },
+  "O canal está em modo de teste e este contato não está na lista de teste. Nada foi enviado.": {
+    es: "El canal está en modo de prueba y este contacto no está en la lista de prueba. No se envió nada.",
+  },
+  "O Instagram limitou temporariamente os envios desta conta. A resposta não saiu. Aguarde {segundos} segundos antes de tentar de novo; a automação desta regra não reenvia sozinha.": {
+    es: "Instagram limitó temporalmente los envíos de esta cuenta. La respuesta no salió. Espera {segundos} segundos antes de volver a intentarlo; la automatización de esta regla no reenvía sola.",
   },
   "Passaram mais de 7 dias desde o comentário, e o Instagram não aceita mais resposta privada para ele. Nada foi enviado.": {
     es: "Pasaron más de 7 días desde el comentario y Instagram ya no acepta una respuesta privada para él. No se envió nada.",

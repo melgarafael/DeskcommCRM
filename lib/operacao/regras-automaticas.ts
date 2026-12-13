@@ -22,6 +22,10 @@
  */
 import { ApiError } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
+import {
+  motivosEsperadosDaRespostaPrivada,
+  runSoTemRespostaPrivadaIgnorada,
+} from "@/lib/automation/reply-private-comment-motivos";
 import { contarCondicoes, type Conditions } from "@/lib/automation/conditions";
 import {
   MENSAGEM_CAMPO_DE_DATA_DO_CONTATO,
@@ -176,10 +180,18 @@ export async function definirRegraAtiva(
 export interface ExecucaoVisivel {
   id: string;
   regra: string | null;
+  /**
+   * `skipped` quando a ÚNICA ação é a resposta privada e todos os pulos são
+   * esperados (janela de 7 dias, já respondido, lista de teste, anonimização).
+   * O banco continua gravando `failed` (doutrina do agregador); este é o
+   * desfecho que a tela e o MCP leem.
+   */
   status: string;
   quando: string;
   /** Só as que NÃO deram certo — o resto é ruído para quem investiga. */
   falhas: Array<{ acao: string; erro: string }>;
+  /** Motivos dos pulos esperados, para a operação não perder a explicação. */
+  motivos?: string[];
 }
 
 /**
@@ -209,23 +221,36 @@ export async function execucoesDasRegras(
   const { data, error } = await q;
   if (error) throw new ApiError(500, "internal_error", undefined, deps.requestId, error.message);
 
-  return ((data ?? []) as unknown as Array<Record<string, unknown>>).map((r) => {
-    const resultados = Array.isArray(r.actions_result)
-      ? (r.actions_result as Array<{ type?: unknown; status?: unknown; error?: unknown }>)
-      : [];
-    return {
-      id: r.id as string,
-      regra: nomeDaRegra(r.automation_rules),
-      status: r.status as string,
-      quando: r.created_at as string,
-      falhas: resultados
-        .filter((a) => a?.status === "failed")
-        .map((a) => ({
-          acao: String(a?.type ?? "desconhecida"),
-          erro: String(a?.error ?? r.error ?? "sem detalhe"),
-        })),
-    };
-  });
+  return ((data ?? []) as unknown as Array<Record<string, unknown>>)
+    .map((r) => {
+      const resultados = Array.isArray(r.actions_result)
+        ? (r.actions_result as Array<{
+            type?: unknown;
+            status?: unknown;
+            error?: unknown;
+            detail?: { reason?: unknown } | null;
+          }>)
+        : [];
+      const ignorado = runSoTemRespostaPrivadaIgnorada(resultados);
+      const motivos = motivosEsperadosDaRespostaPrivada(resultados);
+      return {
+        id: r.id as string,
+        regra: nomeDaRegra(r.automation_rules),
+        status: ignorado ? "skipped" : (r.status as string),
+        quando: r.created_at as string,
+        falhas: resultados
+          .filter((a) => a?.status === "failed")
+          .map((a) => ({
+            acao: String(a?.type ?? "desconhecida"),
+            erro: String(a?.error ?? r.error ?? "sem detalhe"),
+          })),
+        ...(motivos.length > 0 ? { motivos } : {}),
+      };
+    })
+    // `only_failures` continua achando o que consertar, mas não devolve um
+    // falso positivo que a própria tela já mostra como "Ignorado". O run misto
+    // (com uma falha real) permanece.
+    .filter((execucao) => !(input.apenasFalhas && execucao.status === "skipped" && execucao.falhas.length === 0));
 }
 
 /**

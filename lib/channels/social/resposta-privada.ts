@@ -76,7 +76,8 @@ export type ResultadoDaRespostaPrivada =
       motivo: MotivoDaRespostaPrivada;
       /** Status HTTP do provedor; `null` quando nem houve resposta. */
       statusHttp: number | null;
-      retryAfter: string | null;
+      /** Espera segura do `Retry-After`, em segundos; `null` quando não há. */
+      retryAfterSeconds: number | null;
     };
 
 /**
@@ -84,6 +85,23 @@ export type ResultadoDaRespostaPrivada =
  * (`{ error: { code, message, details } }` + `platformError`), mas os campos de
  * decisão também podem vir no topo — a leitura aceita as duas.
  */
+/**
+ * `Retry-After` pode vir em segundos ou como data HTTP. A tela só mostra um
+ * número de segundos; data ilegível vira `null`, nunca "0".
+ */
+function segundosDeRetryAfter(valor: string | null, agora = Date.now()): number | null {
+  if (!valor) return null;
+  const texto = valor.trim();
+  if (/^\d+$/.test(texto)) {
+    const segundos = Number(texto);
+    return Number.isSafeInteger(segundos) && segundos >= 0 ? segundos : null;
+  }
+  const quando = Date.parse(texto);
+  if (!Number.isFinite(quando)) return null;
+  const segundos = Math.max(0, Math.ceil((quando - agora) / 1000));
+  return Number.isSafeInteger(segundos) ? segundos : null;
+}
+
 function recusa(
   corpo: unknown,
   statusHttp: number | null,
@@ -101,8 +119,6 @@ function recusa(
     numero(erro.error_subcode) ??
     numero(raiz.error_subcode);
   const codigo = numero(plataforma.code) ?? numero(erro.code) ?? numero(raiz.code);
-  const mensagemDoProvedor =
-    texto(plataforma.message) ?? texto(erro.message) ?? texto(raiz.message);
   const gasto =
     detalhes.privateReplyConsumed === true ||
     raiz.privateReplyConsumed === true ||
@@ -112,14 +128,16 @@ function recusa(
     texto(raiz.privateReplyOutcome) ??
     texto(erro.privateReplyOutcome);
 
-  // Mensagem crua do provedor só no log: o recibo guarda o código fechado.
+  // Só códigos de máquina no log. O `message` do provedor pode trazer e-mail,
+  // telefone ou nome do cliente; o recibo persistido e o log não precisam dele
+  // para diagnosticar — `http_status` + `platform_code` + `platform_subcode`
+  // bastam, e são o que a investigação usa.
   logger.warn("[social] resposta privada ao comentario nao concluida", {
     organization_id: contexto.organizationId,
     comment_id: contexto.commentId,
     http_status: statusHttp,
     platform_code: codigo,
     platform_subcode: subcodigo,
-    provider_message: mensagemDoProvedor ? mensagemDoProvedor.slice(0, 300) : null,
   });
 
   const motivo: MotivoDaRespostaPrivada = (() => {
@@ -139,7 +157,12 @@ function recusa(
     return "falha_do_provedor";
   })();
 
-  return { enviado: false, motivo, statusHttp, retryAfter };
+  return {
+    enviado: false,
+    motivo,
+    statusHttp,
+    retryAfterSeconds: segundosDeRetryAfter(retryAfter),
+  };
 }
 
 /**
@@ -194,7 +217,12 @@ export async function enviarRespostaPrivadaComentario(
 ): Promise<ResultadoDaRespostaPrivada> {
   const sessao = await lerSessao(admin, entrada.organizationId, entrada.channelSessionId);
   if (!sessao.ok) {
-    return { enviado: false, motivo: sessao.motivo, statusHttp: null, retryAfter: null };
+    return {
+      enviado: false,
+      motivo: sessao.motivo,
+      statusHttp: null,
+      retryAfterSeconds: null,
+    };
   }
 
   let credenciais: Awaited<ReturnType<typeof zernioCredsForAccountId>>;
@@ -204,10 +232,20 @@ export async function enviarRespostaPrivadaComentario(
       accountId: sessao.accountId,
     });
   } catch {
-    return { enviado: false, motivo: "canal_indisponivel", statusHttp: null, retryAfter: null };
+    return {
+      enviado: false,
+      motivo: "canal_indisponivel",
+      statusHttp: null,
+      retryAfterSeconds: null,
+    };
   }
   if (!credenciais) {
-    return { enviado: false, motivo: "conta_social_sem_chave", statusHttp: null, retryAfter: null };
+    return {
+      enviado: false,
+      motivo: "conta_social_sem_chave",
+      statusHttp: null,
+      retryAfterSeconds: null,
+    };
   }
 
   const url = `${zernioBaseUrl()}/v1/inbox/comments/${encodeURIComponent(
@@ -235,7 +273,12 @@ export async function enviarRespostaPrivadaComentario(
       comment_id: entrada.commentId,
       erro: erro instanceof Error ? erro.name : "Error",
     });
-    return { enviado: false, motivo: "resultado_incerto", statusHttp: null, retryAfter: null };
+    return {
+      enviado: false,
+      motivo: "resultado_incerto",
+      statusHttp: null,
+      retryAfterSeconds: null,
+    };
   }
 
   const retryAfter = resposta.headers.get("retry-after");
@@ -253,7 +296,26 @@ export async function enviarRespostaPrivadaComentario(
     if (raiz?.success === false) {
       return recusa(corpo, resposta.status, retryAfter, entrada);
     }
+    // O contrato de SUCESSO do provedor é `status: "success"` + `messageId`.
+    // Corpo vazio, JSON cortado no meio ou envelope sem esses campos não
+    // confirma que a DM saiu; chamar isso de sucesso deixaria um recibo verde
+    // para um envio que ninguém sabe se aconteceu. E "não sei" nunca reenvia
+    // sozinho.
+    const status = texto(raiz?.status);
     const messageId = texto(raiz?.message_id) ?? texto(raiz?.messageId);
+    if (status !== "success" || !messageId) {
+      logger.warn("[social] resposta privada ao comentario sem confirmacao", {
+        organization_id: entrada.organizationId,
+        comment_id: entrada.commentId,
+        http_status: resposta.status,
+      });
+      return {
+        enviado: false,
+        motivo: "resultado_incerto",
+        statusHttp: resposta.status,
+        retryAfterSeconds: segundosDeRetryAfter(retryAfter),
+      };
+    }
     return { enviado: true, messageId };
   }
 

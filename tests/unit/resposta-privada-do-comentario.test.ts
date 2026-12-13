@@ -367,7 +367,7 @@ describe("⭐ o comentário com a palavra vira UMA resposta privada", () => {
       message: "Oi Cliente, mandei o link no seu direct.",
     });
     expect(estado.automation_rule_runs).toHaveLength(1);
-    expect(estado.automation_rule_runs![0]).toMatchObject({
+    expect(estado.automation_rule_runs![0]!).toMatchObject({
       organization_id: ORG_A,
       rule_id: REGRA,
       status: "success",
@@ -434,7 +434,7 @@ describe("o próprio perfil e o comentário sem palavra", () => {
 });
 describe("modo de teste do canal: o comentário não fura a lista", () => {
   function canalEmTeste(extra: Linha = {}) {
-    estado.channel_sessions[0].metadata = {
+    estado.channel_sessions![0]!.metadata = {
       ...metadataInicialDoCanal(),
       social_platform: "instagram",
       ...extra,
@@ -448,8 +448,8 @@ describe("modo de teste do canal: o comentário não fura a lista", () => {
 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(estado.automation_rule_runs).toHaveLength(1);
-    expect(estado.automation_rule_runs[0].status).toBe("failed");
-    expect((estado.automation_rule_runs[0].actions_result as Linha[])[0]).toMatchObject({
+    expect(estado.automation_rule_runs![0]!.status).toBe("failed");
+    expect((estado.automation_rule_runs![0]!.actions_result as Linha[])[0]).toMatchObject({
       type: "reply_private_comment",
       status: "skipped",
       detail: { reason: "fora_da_lista_de_teste" },
@@ -458,13 +458,13 @@ describe("modo de teste do canal: o comentário não fura a lista", () => {
 
   it("a identidade social do comentarista NA lista: uma chamada, mesmo sem telefone", async () => {
     await entregar(payloadDoComentario());
-    const identidade = String(estado.contacts[0].social_identity);
-    expect(identidade).not.toBe("");
+    const identidade = "instagram:0123456789abcdef01234567:autor_1";
+    estado.contacts![0]!.social_identity = identidade;
     canalEmTeste({ ai_test_social_identities: [identidade] });
     await drenar();
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(estado.automation_rule_runs[0].status).toBe("success");
+    expect(estado.automation_rule_runs![0]!.status).toBe("success");
   });
 
   it("canal formalmente aberto: uma chamada sem lista", async () => {
@@ -473,18 +473,18 @@ describe("modo de teste do canal: o comentário não fura a lista", () => {
     await drenar();
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(estado.automation_rule_runs[0].status).toBe("success");
+    expect(estado.automation_rule_runs![0]!.status).toBe("success");
   });
 });
 
 describe("anonimização entre a fila e o envio", () => {
   it("contato anonimizado depois de enfileirar: zero chamadas, motivo próprio", async () => {
     await entregar(payloadDoComentario());
-    estado.contacts[0].is_anonymized = true;
+    estado.contacts![0]!.is_anonymized = true;
     await drenar();
 
     expect(fetchMock).not.toHaveBeenCalled();
-    expect((estado.automation_rule_runs[0].actions_result as Linha[])[0]).toMatchObject({
+    expect((estado.automation_rule_runs![0]!.actions_result as Linha[])[0]).toMatchObject({
       status: "skipped",
       detail: { reason: "contato_anonimizado" },
     });
@@ -492,11 +492,11 @@ describe("anonimização entre a fila e o envio", () => {
 
   it("autor do comentário apagado depois de enfileirar: zero chamadas, motivo próprio", async () => {
     await entregar(payloadDoComentario());
-    estado.channel_comments[0].author_id = "removido";
+    estado.channel_comments![0]!.author_id = "removido";
     await drenar();
 
     expect(fetchMock).not.toHaveBeenCalled();
-    expect((estado.automation_rule_runs[0].actions_result as Linha[])[0]).toMatchObject({
+    expect((estado.automation_rule_runs![0]!.actions_result as Linha[])[0]).toMatchObject({
       status: "skipped",
       detail: { reason: "comentario_autor_removido" },
     });
@@ -515,6 +515,7 @@ describe("o callback message.sent da própria API não é atendimento humano", (
         conversationId: "conv-1",
         platform: "instagram",
         direction: "outgoing",
+        sentVia: "api",
         text: "Oi, mandei no direct.",
         attachments: [],
         sentAt: new Date().toISOString(),

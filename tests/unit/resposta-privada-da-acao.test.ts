@@ -513,7 +513,7 @@ describe("modo de teste do canal antes de falar com o cliente", () => {
   });
 
   it("canal em teste e identidade social NA lista: envia, mesmo sem telefone", async () => {
-    const identidade = "instagram:conta-instagram-a:autor_1";
+    const identidade = "instagram:0123456789abcdef01234567:autor_1";
     estado.sessions = [
       sessao({ metadata: { ...emTeste(), ai_test_social_identities: [identidade] } }),
     ];
@@ -549,7 +549,8 @@ describe("modo de teste do canal antes de falar com o cliente", () => {
     const resultado = await executar();
     expect(resultado).toMatchObject({
       status: "failed",
-      error: "pre_go_live_indisponivel",
+      error: "canal_indisponivel",
+      detail: { reason: "canal_indisponivel" },
     });
     expect(fetchMock).not.toHaveBeenCalled();
   });

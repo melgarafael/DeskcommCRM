@@ -128,6 +128,13 @@ const ORIGENS: DeclaracaoDeOrigem[] = [
     produtor: { arquivo: "lib/ai/elegibilidade/consulta-pre-go-live.ts" },
   },
   {
+    arquivo: "lib/automation/actions/reply-private-comment.ts",
+    expressao: "acesso.motivo",
+    porque:
+      "#5932 — a DM da resposta privada também passa pelo pré-go-live do canal; o único NÃO que a função devolve é `fora_da_lista_de_teste`, e o produtor é a mesma consulta das ações de mensagem",
+    produtor: { arquivo: "lib/ai/elegibilidade/consulta-pre-go-live.ts" },
+  },
+  {
     arquivo: "lib/automation/actions/send-ai-message.ts",
     expressao: "gerado.reason",
     porque:

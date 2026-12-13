@@ -1,7 +1,7 @@
 "use client";
 
 import { erroTecnicoConhecido, tipoDeErroConhecido } from "@/lib/automation/resultado-para-recibo";
-import { motivoEsperadoDaRespostaPrivada } from "@/lib/automation/reply-private-comment-motivos";
+import { runSoTemRespostaPrivadaIgnorada } from "@/lib/automation/reply-private-comment-motivos";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 
 import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
@@ -41,9 +41,6 @@ function relativeCreatedAt(iso: string, locale: Locale): string {
   return formatDistanceToNowStrict(new Date(iso), { addSuffix: true, locale: locale });
 }
 
-/** A ação cujo pulo esperado troca o selo do run inteiro (#5932). */
-const ACAO_DA_RESPOSTA_PRIVADA = "reply_private_comment";
-
 /**
  * O run é um "ignorado" honesto? Só quando a ação é SÓ a resposta privada, tudo
  * pulou e cada motivo é um desfecho esperado. Um run misto (outra ação falhou,
@@ -52,18 +49,9 @@ const ACAO_DA_RESPOSTA_PRIVADA = "reply_private_comment";
 export function runFoiIgnorado(
   run: Pick<AutomationRuleRunRow, "actions_result">,
 ): boolean {
-  const acoes = run.actions_result ?? [];
-  return (
-    acoes.length > 0 &&
-    acoes.every(
-      (acao) =>
-        acao.type === ACAO_DA_RESPOSTA_PRIVADA &&
-        acao.status === "skipped" &&
-        motivoEsperadoDaRespostaPrivada(
-          String(acao.detail?.reason ?? acao.error ?? ""),
-        ),
-    )
-  );
+  // A régua é a MESMA do MCP (`runSoTemRespostaPrivadaIgnorada`): a tela e a
+  // operação do agente não podem discordar sobre o que é "ignorado".
+  return runSoTemRespostaPrivadaIgnorada(run.actions_result ?? []);
 }
 
 function statusBadgeVariant(
@@ -238,7 +226,7 @@ const MOTIVO_DA_PARADA: Record<string, string> = {
     "O número deste canal ainda não entrou no pré-go-live, então a mensagem escrita pela IA não sai por ele.",
   numero_de_teste: "Este número está marcado como número de teste do canal.",
   fora_da_lista_de_teste:
-    "Este número está fora da lista de teste do canal, então a mensagem escrita pela IA não sai por ele.",
+    "O canal está em modo de teste e este contato não está na lista de teste. Nada foi enviado.",
   elegibilidade_indeterminada:
     "Não deu para saber se este número pode receber a mensagem da IA: a consulta falhou na hora (rede ou banco), e não é erro de configuração. Tente de novo em alguns minutos.",
   /*
@@ -415,6 +403,10 @@ const MOTIVO_DA_PARADA: Record<string, string> = {
     "O comentário não foi encontrado nesta empresa. Nada foi enviado; confira se ele ainda existe no Instagram.",
   comentario_divergente:
     "O comentário do evento não confere com o que está gravado (conversa, post ou contato). Nada foi enviado.",
+  comentario_autor_removido:
+    "O autor do comentário foi apagado pela anonimização depois que o comentário entrou na fila. Nada foi enviado.",
+  contato_anonimizado:
+    "O contato foi anonimizado depois que o comentário entrou na fila. Nada foi enviado.",
   canal_nao_encontrado:
     "A conta do Instagram que recebeu o comentário não está mais conectada nesta empresa. Nada foi enviado.",
   conta_arquivada:
@@ -426,7 +418,7 @@ const MOTIVO_DA_PARADA: Record<string, string> = {
   conta_social_sem_chave:
     "A conta do Instagram está sem credencial válida. Reconecte em Conexões.",
   canal_indisponivel:
-    "Não foi possível ler a conta do Instagram agora (rede ou banco). Nada foi enviado; a próxima execução tenta de novo.",
+    "Não foi possível ler a conta do Instagram agora (rede ou banco). Nada foi enviado; esta execução não será repetida sozinha. Confira a conexão e trate o comentário manualmente.",
   janela_de_7_dias_expirada:
     "Passaram mais de 7 dias desde o comentário, e o Instagram não aceita mais resposta privada para ele. Nada foi enviado.",
   comentario_ja_respondido:
@@ -483,6 +475,11 @@ function explicacaoDe(
   const doDetalhe = typeof detail.reason === "string" ? detail.reason : null;
   const doErro = typeof action.error === "string" ? action.error : null;
   const motivo = doDetalhe ?? doErro;
+  if (motivo === "limite_do_provedor" && typeof detail.retry_after_seconds === "number") {
+    return t(
+      "O Instagram limitou temporariamente os envios desta conta. A resposta não saiu. Aguarde {segundos} segundos antes de tentar de novo; a automação desta regra não reenvia sozinha.",
+    ).replace("{segundos}", String(detail.retry_after_seconds));
+  }
   if (motivo && MOTIVO_DA_PARADA[motivo]) return t(MOTIVO_DA_PARADA[motivo]);
   // Exceção estruturada: o código continua no detalhe para suporte; a leitura
   // principal não pode virar ECONNRESET no lugar de uma frase para quem opera.

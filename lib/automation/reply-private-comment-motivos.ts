@@ -24,6 +24,8 @@ export const MOTIVO_DA_RESPOSTA_PRIVADA = {
   comentario_nao_encontrado: "comentario_nao_encontrado",
   /** A linha do comentário não confere com o evento (sessão, post ou contato). */
   comentario_divergente: "comentario_divergente",
+  /** O autor do comentário foi apagado pela anonimização (`author_id = removido`). */
+  comentario_autor_removido: "comentario_autor_removido",
   /** A sessão do comentário não existe nesta organização (ou não é social). */
   canal_nao_encontrado: "canal_nao_encontrado",
   /** A sessão foi arquivada. */
@@ -36,6 +38,10 @@ export const MOTIVO_DA_RESPOSTA_PRIVADA = {
   conta_social_sem_chave: "conta_social_sem_chave",
   /** A leitura da sessão/credencial falhou (rede ou banco). */
   canal_indisponivel: "canal_indisponivel",
+  /** O canal está em modo de teste e este contato não está na lista. */
+  fora_da_lista_de_teste: "fora_da_lista_de_teste",
+  /** A ficha do contato foi anonimizada depois que o comentário entrou na fila. */
+  contato_anonimizado: "contato_anonimizado",
   /** O comentário tem mais de 7 dias: o Instagram não aceita mais a resposta. */
   janela_de_7_dias_expirada: "janela_de_7_dias_expirada",
   /** O subcódigo 2534023: este comentário já recebeu a resposta privada. */
@@ -89,9 +95,14 @@ const ESPERADOS: ReadonlySet<string> = new Set([
   MOTIVO_DA_RESPOSTA_PRIVADA.comentario_nao_elegivel,
   MOTIVO_DA_RESPOSTA_PRIVADA.comentario_recusado,
   // Recusas de conformidade: o contato pediu para não receber, ou não existe
-  // mais ficha para ele. São o motivo de a ação existir com guarda.
+  // mais ficha para ele. São o motivo de a ação existir com guarda. A ficha
+  // anonimizada e o autor removido entram pelo mesmo princípio: o direito ao
+  // apagamento vence a automação que já estava na fila.
   "contact_blocked",
   "consent_declined",
+  MOTIVO_DA_RESPOSTA_PRIVADA.contato_anonimizado,
+  MOTIVO_DA_RESPOSTA_PRIVADA.comentario_autor_removido,
+  MOTIVO_DA_RESPOSTA_PRIVADA.fora_da_lista_de_teste,
 ]);
 
 /** O motivo é um "não enviei de propósito" desta ação? */
@@ -108,6 +119,46 @@ const DE_FALHA: ReadonlySet<string> = new Set([
   MOTIVO_DA_RESPOSTA_PRIVADA.missing_config,
   MOTIVO_DA_RESPOSTA_PRIVADA.internal_error,
 ]);
+
+export interface AcaoDeRunDaRespostaPrivada {
+  type?: unknown;
+  status?: unknown;
+  error?: unknown;
+  detail?: { reason?: unknown } | null;
+}
+
+/**
+ * O run só tem a resposta privada e TODOS os pulos são esperados. É a mesma
+ * régua que a aba Atividade usa para trocar "Falhou" por "Ignorado" e que o
+ * MCP usa para não devolver um falso positivo em `only_failures`.
+ */
+export function runSoTemRespostaPrivadaIgnorada(
+  acoes: readonly AcaoDeRunDaRespostaPrivada[],
+): boolean {
+  return (
+    acoes.length > 0 &&
+    acoes.every(
+      (acao) =>
+        acao.type === "reply_private_comment" &&
+        acao.status === "skipped" &&
+        motivoEsperadoDaRespostaPrivada(String(acao.detail?.reason ?? acao.error ?? "")),
+    )
+  );
+}
+
+/** Os motivos esperados de um run, na ordem em que as ações aparecem. */
+export function motivosEsperadosDaRespostaPrivada(
+  acoes: readonly AcaoDeRunDaRespostaPrivada[],
+): string[] {
+  return acoes
+    .filter(
+      (acao) =>
+        acao.type === "reply_private_comment" &&
+        acao.status === "skipped" &&
+        motivoEsperadoDaRespostaPrivada(String(acao.detail?.reason ?? acao.error ?? "")),
+    )
+    .map((acao) => String(acao.detail?.reason ?? acao.error));
+}
 
 /** O status do recibo para um motivo devolvido pelo executor/provedor. */
 export function statusDoMotivoDaRespostaPrivada(motivo: string): "skipped" | "failed" {

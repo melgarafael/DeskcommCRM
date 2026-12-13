@@ -497,8 +497,10 @@ export const crmListAutomationRuns: McpToolDefinition<typeof listRunsShape> = {
   name: "crm_list_automation_runs",
   description:
     "Histórico do que as regras automáticas dispararam (mais recentes primeiro): qual regra, status " +
-    "(success|partial|failed), quando, e o detalhe SÓ das ações que falharam. Use only_failures=true para responder " +
-    "'o que parou de funcionar?'. Sem rule_id, traz a org inteira.",
+    "(success|partial|failed|skipped), quando, o detalhe SÓ das ações que falharam e, quando houver, os motivos " +
+    "dos pulos esperados da resposta privada (janela de 7 dias, já respondido, lista de teste, anonimização). " +
+    "Use only_failures=true para responder 'o que parou de funcionar?' — ele não devolve os pulos esperados. " +
+    "Sem rule_id, traz a org inteira.",
   inputSchema: listRunsShape,
   category: "read",
   requiresRole: "agent",
