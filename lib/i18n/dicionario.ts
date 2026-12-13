@@ -25207,6 +25207,17 @@ export const DICIONARIO: Traducoes = {
   "Primeiro aguardando revisão": { es: "Primero las que esperan revisión" },
   // Paginação das listas (components/ui/paginacao.tsx e paginacao-por-cursor.tsx).
   "Erro ao carregar lançamentos.": { es: "Error al cargar movimientos." },
+  // #5893 — a faixa de ritmo de conversas novas, acima do composer.
+  "Muitas conversas novas por este número": { es: "Muchas conversaciones nuevas en este número" },
+  "{{usadas}} de {{limite}} conversas novas na última hora.": {
+    es: "{{usadas}} de {{limite}} conversaciones nuevas en la última hora.",
+  },
+  "{{usadas}} de {{limite}} conversas novas nas últimas 24 horas.": {
+    es: "{{usadas}} de {{limite}} conversaciones nuevas en las últimas 24 horas.",
+  },
+  "Contatos novos em excesso podem fazer o WhatsApp restringir o número. O envio continua liberado.": {
+    es: "Demasiados contactos nuevos pueden hacer que WhatsApp restrinja el número. El envío sigue habilitado.",
+  },
   // Conexões › número restrito pelo WhatsApp (#5892): o diálogo da reconexão e
   // as três recusas de rota (reconnect, qr, pairing-code).
   "Reconectar não desfaz a restrição": { es: "Reconectar no elimina la restricción" },

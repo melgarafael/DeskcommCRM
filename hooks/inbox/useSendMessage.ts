@@ -4,6 +4,7 @@ import { useRef } from "react";
 import { apiClient } from "@/lib/api/client";
 import { participanteDoJid } from "@/lib/grupos/mencao-no-envio";
 import { CHAVE_DAS_MENCOES } from "@/lib/messaging/mencoes-de-grupo";
+import { CHAVE_DO_RITMO_DE_CONVERSAS_NOVAS } from "@/hooks/inbox/useRitmoDeConversasNovas";
 import { randomId } from "@/lib/random-id";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import type { Message } from "@/lib/types/messaging";
@@ -204,6 +205,12 @@ export function useSendMessage() {
     onSettled: (_data, _err, args) => {
       qc.invalidateQueries({ queryKey: ["messages", args.conversation_id] });
       qc.invalidateQueries({ queryKey: ["conversations"] });
+      // #5893: um envio pode ter aberto conversa nova. Recontar na hora é o que
+      // faz a faixa aparecer no mesmo dia (e no mesmo minuto) em que o número
+      // passa do recomendado, em vez de só no próximo carregamento do inbox.
+      qc.invalidateQueries({
+        queryKey: [CHAVE_DO_RITMO_DE_CONVERSAS_NOVAS, args.conversation_id],
+      });
     },
   });
 }
