@@ -29,6 +29,7 @@ import {
   lerAgendaDoGatilho,
 } from "@/lib/automation/gatilho-de-agenda";
 import { GATILHO_COMENTARIO, configDoComentario } from "@/lib/automation/gatilho-do-comentario";
+import { exigirConfigDaEstadia } from "@/lib/hotelaria/gatilhos";
 
 /**
  * Os gatilhos que o motor reconhece, e a entidade que cada um tem que trazer.
@@ -134,6 +135,27 @@ export const ENTIDADE_ESPERADA_POR_GATILHO = {
   // ele que a ação de WhatsApp precisa no contexto do motor; o telefone e o
   // `call_id` viajam no payload.
   "voice_call.missed": "contact",
+  // A NOTA DE 1 A 5 QUE O CLIENTE RESPONDEU (núcleo, PR da hotelaria). Nasce em
+  // `capturarRespostaDeSatisfacao` (`lib/atendimento/satisfacao.ts`), depois do
+  // UPDATE com CAS que gravou a nota — só a mensagem que ganhou emite. A
+  // entidade é o CONTATO; a nota, a conversa e o pedido viajam no payload
+  // (`event.nota`, `event.conversa_id`, `event.pedido_id`). Fecha o laço da
+  // pesquisa: nota alta → pedir avaliação pública; nota baixa → tarefa humana.
+  "satisfaction.rated": "contact",
+  // A HOTELARIA (módulo opcional, T5 do plano da hotelaria). Os seis por STATUS
+  // nascem da ingestão da reserva (`fn_hotelaria_gravar_reserva` grava no
+  // `event_log` com entidade `contact` e o `reserva_id` no payload); o da DATA
+  // DA ESTADIA nasce do relógio (`cron/hotelaria-data-da-estadia`, com
+  // `rule_id`). A lista mora em `lib/hotelaria/gatilhos.ts` e o teste de lá
+  // confere que os sete estão aqui. Na tela, somem do seletor sem a capacidade
+  // `hotelaria` (`CAPACIDADE_DO_GATILHO`).
+  "hotelaria.reserva_confirmada": "contact",
+  "hotelaria.checkin": "contact",
+  "hotelaria.checkout": "contact",
+  "hotelaria.reserva_cancelada": "contact",
+  "hotelaria.nao_compareceu": "contact",
+  "hotelaria.datas_alteradas": "contact",
+  "hotelaria.data_da_estadia": "contact",
   // O CASO DA CENTRAL ABRIU (#4900). A ponte do agente para o card
   // (`crm_stages.agent_stage_hint`, os sete passos de
   // `lib/agent-engine/agent/lead-state.ts`) é de mão única e serve ao funil de
@@ -812,6 +834,18 @@ const acoesFixas = [
       prioridade: z.enum(["low", "medium", "high", "urgent"]),
     }),
   }),
+  // A PESQUISA DE SATISFAÇÃO PELA AUTOMAÇÃO (núcleo, PR da hotelaria): abre o
+  // pedido de nota na conversa mais recente do contato e manda a pergunta pelo
+  // mesmo caminho do encerramento. `pergunta` vence a da empresa (aceita
+  // variáveis); `channel_session_id` escolhe o número cuja conversa recebe a
+  // pergunta. Os dois são opcionais. A resposta vira `satisfaction.rated`.
+  z.object({
+    type: z.literal("request_satisfaction"),
+    config: z.object({
+      pergunta: z.string().trim().min(1).max(500).optional(),
+      channel_session_id: z.string().uuid().optional(),
+    }),
+  }),
   // #1752 — a SEQUÊNCIA: aplicar um plano de tarefas (`task_plans[]` em
   // `organizations.settings.task_plans`) ao negócio, criando as N tarefas de
   // uma vez e na ordem. Idempotente pela marca `task_plan_applied`: repetir a
@@ -1042,6 +1076,8 @@ export const createAutomationRuleSchema = z
   .superRefine(exigirConfigDoGatilhoDeData)
   .superRefine(exigirConfigDosGatilhosDeTempo)
   .superRefine(exigirConfigDoComentario)
+  // A data da estadia (Hotelaria): âncora e N dias, a mesma leitura da varredura.
+  .superRefine(exigirConfigDaEstadia)
   .superRefine(exigirIdDaFonteWebhook)
   .superRefine(recusarLimitePorContatoTorto)
   .superRefine(recusarAntecedenciaTorta)
@@ -1234,6 +1270,8 @@ export const updateAutomationRuleSchema = z
   // O PATCH que troca o gatilho PARA o do comentário sem a configuração: mesma
   // recusa da criação (#4075).
   .superRefine(exigirConfigDoComentario)
+  // O PATCH que troca o gatilho PARA o da data da estadia sem a configuração.
+  .superRefine(exigirConfigDaEstadia)
   // Só vê o laço quando o PATCH traz gatilho E ações; o PATCH parcial é
   // conferido contra a regra gravada na rota.
   .superRefine(recusarLacoDeLead);

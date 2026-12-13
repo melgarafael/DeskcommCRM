@@ -21,6 +21,7 @@ import {
   proximoScheduledAtDaEdicao,
   regraDoCorpo,
 } from "@/lib/agendamento-mensagem/schema";
+import { isMediaPathOwnedBy } from "@/lib/messaging/media/upload-validation";
 
 export const dynamic = "force-dynamic";
 
@@ -33,16 +34,16 @@ function semEnvioEmCurso(): string {
 }
 
 /** O agendamento existe, é desta organização e a sessão enxerga a conversa dele? */
-async function visivelPelaSessao(id: string, orgId: string): Promise<boolean | "erro"> {
+async function agendamentoVisivel(id: string, orgId: string): Promise<{ conversation_id: string | null } | "erro" | null> {
   const sessao = await createClient();
   const { data, error } = await sessao
     .from("mensagens_agendadas")
-    .select("id")
+    .select("id, conversation_id")
     .eq("id", id)
     .eq("organization_id", orgId)
     .maybeSingle();
   if (error) return "erro";
-  return data !== null;
+  return data === null ? null : { conversation_id: data.conversation_id };
 }
 
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }): Promise<Response> {
@@ -74,15 +75,29 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   const scheduledAt = proxima.scheduledAt;
 
   const orgId = auth.org.orgId;
-  const visivel = await visivelPelaSessao(id, orgId);
+  const visivel = await agendamentoVisivel(id, orgId);
   if (visivel === "erro") return fail("internal_error", "Erro ao ler o agendamento.", 500, { requestId });
   if (!visivel) return fail("not_found", "Agendamento não encontrado, já terminado ou saindo agora.", 404, { requestId });
+
+  // Mesma régua do envio, conferida aqui: o anexo tem de ser um arquivo da
+  // conversa DESTE agendamento. Sem isto, um caminho de outra conversa entraria
+  // na linha e só falharia no horário, longe de quem editou.
+  if (v.media_storage_path && !isMediaPathOwnedBy(v.media_storage_path, orgId, visivel.conversation_id ?? "")) {
+    return fail("validation_failed", "O anexo não é desta conversa.", 422, {
+      requestId,
+      details: { motivo: "invalid_media_path" },
+    });
+  }
 
   const { data, error } = await createAdminClient()
     .from("mensagens_agendadas")
     .update({
       title: v.title ?? null,
       body: v.body,
+      media_storage_path: v.media_storage_path ?? null,
+      media_filename: v.media_filename ?? null,
+      media_mime: v.media_mime ?? null,
+      media_size_bytes: v.media_size_bytes ?? null,
       scheduled_at: scheduledAt,
       recorrencia: v.recorrencia,
       intervalo_dias: v.recorrencia === "a_cada_n_dias" ? (v.intervalo_dias ?? null) : null,
@@ -123,7 +138,7 @@ export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: str
   if (!z.uuid().safeParse(id).success) return fail("validation_failed", "id inválido.", 422, { requestId });
 
   const orgId = auth.org.orgId;
-  const visivel = await visivelPelaSessao(id, orgId);
+  const visivel = await agendamentoVisivel(id, orgId);
   if (visivel === "erro") return fail("internal_error", "Erro ao ler o agendamento.", 500, { requestId });
   if (!visivel) return fail("not_found", "Agendamento não encontrado, já terminado ou saindo agora.", 404, { requestId });
 

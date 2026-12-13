@@ -4,6 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AuditDetailClient } from "@/app/admin/(protected)/audit/[entryId]/_client";
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 
+const LONG_UA =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1";
+
 vi.mock("@/hooks/useAdminAuditEntry", () => ({
   useAdminAuditEntry: () => ({
     data: {
@@ -21,7 +24,7 @@ vi.mock("@/hooks/useAdminAuditEntry", () => ({
           acting_as_platform_admin: false,
           bypassed_rls: true,
           actor_ip: "203.0.113.7",
-          actor_user_agent: "Mozilla/5.0",
+          actor_user_agent: LONG_UA,
         },
         tenant: null,
         actor: null,
@@ -32,7 +35,7 @@ vi.mock("@/hooks/useAdminAuditEntry", () => ({
   }),
 }));
 
-function renderDetail(locale: "pt-BR" | "es") {
+function renderDetail(locale: "pt-BR" | "es" | "en") {
   render(
     <IdiomaProvider locale={locale}>
       <AuditDetailClient entryId="11111111-1111-4111-8111-111111111111" />
@@ -57,6 +60,12 @@ describe("detalhe da auditoria", () => {
     expect(screen.getByText("ID de la solicitud")).toBeInTheDocument();
     expect(screen.queryByText("Metadata")).toBeNull();
     expect(screen.queryByText("Request ID")).toBeNull();
+  });
+
+  it("em inglês, ID da requisição aparece traduzido", () => {
+    renderDetail("en");
+    expect(screen.getByText("Request ID")).toBeInTheDocument();
+    expect(screen.queryByText("ID da requisição")).toBeNull();
   });
 
   it("em português e espanhol, o bloco Actor aparece traduzido", () => {
@@ -124,7 +133,11 @@ describe("detalhe da auditoria: o quadro de dados extras fala o idioma da tela",
       screen.getAllByText("44444444-4444-4444-8444-444444444444").length,
     ).toBeGreaterThan(0);
     expect(screen.getByText("203.0.113.7")).toBeInTheDocument();
-    expect(screen.getByText("Mozilla/5.0")).toBeInTheDocument();
+    expect(screen.getByText(LONG_UA)).toBeInTheDocument();
+    const ua = screen.getByText(LONG_UA);
+    expect(ua.className).not.toMatch(/\btruncate\b/);
+    expect(ua.className).not.toMatch(/whitespace-nowrap/);
+    expect(ua.className).toMatch(/break-all/);
     // `bypassed_rls: true` continua virando o "Sim" traduzido, nunca "true".
     expect(screen.getByText("Sim")).toBeInTheDocument();
   });

@@ -105,6 +105,10 @@ describe('o turno inbound repassa o bloco ao buildOpening', () => {
 
   it('entrega o bloco ao buildOpening pelo ritual da abertura', () => {
     expect(fonte).toMatch(/origemBlock,\n\s+passagemBlock,\n\s+formatoDoHistorico/);
-    expect(fonte).toMatch(/origemBlock,\n\s+formatoDoHistorico,\n\s+passagemBlock,\n\s+inboundsVistasDepois,\n\s+\)/);
+    // A estadia da hotelaria (T8) entrou DEPOIS de `inboundsVistasDepois`, por
+    // último: a ordem dos que já existiam não mudou.
+    expect(fonte).toMatch(
+      /origemBlock,\n\s+formatoDoHistorico,\n\s+passagemBlock,\n\s+inboundsVistasDepois,\n\s+estadiaBlock,\n\s+\)/,
+    );
   });
 });

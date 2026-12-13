@@ -594,6 +594,12 @@ const schema = z.object({
   PACING_LEDGER_RETENTION_DAYS: z.string().optional().default(""),
   OUTBOUND_COPIES_RETENTION_DAYS: z.string().optional().default(""),
   LEAD_CHECKPOINT_RETENTION_DAYS: z.string().optional().default(""),
+  /**
+   * Recibos de entrega da hotelaria (`hotelaria_recebimentos`, módulo opcional,
+   * decisão L8 do plano 2026-12-03-hotelaria). `z.string()` pela MESMA razão das
+   * irmãs — quem interpreta é `lib/retencao/politica.ts`. Padrão 90, piso 7.
+   */
+  HOTELARIA_RECEBIMENTOS_RETENCAO_DIAS: z.string().optional().default(""),
 
   // LGPD export (S-08.04)
   LGPD_SIGNING_KEY: z.string().optional().default(""),

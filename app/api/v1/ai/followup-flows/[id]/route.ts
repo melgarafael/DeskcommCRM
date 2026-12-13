@@ -9,6 +9,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  *   e versões saem no cascade / na ordem abaixo; não dá para desfazer.
  */
 import { rascunhoDoFluxo } from "@/lib/followup/rascunho";
+import { CONFLITO_DO_RASCUNHO, lerVersaoDoRascunho, proximaVersaoDoRascunho } from "@/lib/visual/versao-do-rascunho";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
@@ -138,6 +139,8 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
   if (!existing) return fail("not_found", t("Fluxo não encontrado."), 404, { requestId });
 
   const patch = parsed.data;
+  const versao = lerVersaoDoRascunho(req.headers);
+  if (!versao.success) return fail("validation_failed", t("Dados inválidos."), 422, { requestId });
   if (Object.keys(patch).length === 0) {
     const { data: unchanged, error: reloadErr } = await supabase
       .from("followup_flow_pointers")
@@ -151,15 +154,17 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
     return ok(unchanged, { requestId });
   }
 
-  const update: Record<string, unknown> = { ...patch, updated_at: new Date().toISOString() };
+  const update: Record<string, unknown> = { ...patch, updated_at: proximaVersaoDoRascunho(versao.data) };
 
-  const { data: updated, error: updErr } = await supabase
+  let escrita = supabase
     .from("followup_flow_pointers")
     .update(update)
     .eq("id", id)
-    .eq("organization_id", authz.organizationId)
-    .select(DETAIL_COLUMNS)
-    .single();
+    .eq("organization_id", authz.organizationId);
+  if (versao.data) escrita = escrita.eq("updated_at", versao.data);
+  const retorno = escrita.select(DETAIL_COLUMNS);
+  const { data: updated, error: updErr } = versao.data ? await retorno.maybeSingle() : await retorno.single();
+  if (versao.data && !updErr && !updated) return fail("conflict", t(CONFLITO_DO_RASCUNHO), 409, { requestId });
 
   if (updErr || !updated) {
     if (updErr?.code === "23505") {

@@ -34,6 +34,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { redeSocialEmUso } from "@/lib/channels/social/em-uso";
 import { modulosLigados, type ModuloOpcional } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
+import { hotelariaAtivaNaEmpresa } from "@/lib/schemas/settings";
 import { telefoniaEmUso } from "@/lib/telefonia/em-uso";
 
 /**
@@ -53,6 +54,11 @@ import { telefoniaEmUso } from "@/lib/telefonia/em-uso";
  * Desligar não apaga o que foi guardado. A chave mora em
  * `settings.catalogo.capacidade`.
  *
+ * `hotelaria` (migration 9636): o módulo de TABELA instalado no servidor mais a
+ * chave da empresa `settings.hotelaria.ativa`. Numa instalação de agência, o
+ * cliente que não é hotel não vê menu, gatilho nem ferramenta da IA de
+ * hotelaria — e é esta resposta que todos eles leem.
+ *
  * `rede_social` (#4075): a empresa conectou uma conta de rede social. Não é
  * chave que se liga: o sinal é a conexão (`lib/channels/social/em-uso.ts`), como
  * o tronco salvo é o da telefonia. Decide se o gatilho do comentário no
@@ -62,8 +68,10 @@ export const CAPACIDADES_DA_ORGANIZACAO = [
   "propostas",
   "telefonia",
   "cadencias",
+  "assistente_do_crm",
   "apresentacao_do_catalogo",
   "capacidade_do_produto",
+  "hotelaria",
   "rede_social",
   // #5178 — módulos de TABELA com interruptor da empresa. Ficam depois das
   // capacidades que nasceram com a instalação: a empresa só pode DESLIGAR.
@@ -103,8 +111,10 @@ const MODULO_DA_CAPACIDADE: Record<CapacidadeDaOrganizacao, ModuloOpcional | nul
   propostas: "propostas",
   telefonia: null,
   cadencias: "cadencias",
+  assistente_do_crm: "studio",
   apresentacao_do_catalogo: null,
   capacidade_do_produto: null,
+  hotelaria: "hotelaria",
   rede_social: null,
   // #5178 — os três módulos de TABELA. `financeiro` e `catalogo_servicos` são
   // os slugs da INSTALAÇÃO; "comandas" e "servicos" são os nomes que o produto
@@ -152,6 +162,10 @@ function objeto(v: unknown): Record<string, unknown> | null {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 }
 
+export function empresaHabilitouAssistente(settings: unknown): boolean {
+  return objeto(objeto(settings)?.assistente_do_crm)?.enabled === true;
+}
+
 /**
  * `organizations.settings` + os módulos ligados na instalação + o sinal de
  * telefonia da organização → as capacidades ligadas. Pura; nunca lança.
@@ -170,6 +184,9 @@ export function capacidadesLigadas(
   redeSocialConectada = false,
 ): CapacidadeDaOrganizacao[] {
   const daEmpresa: CapacidadeDaOrganizacao[] = [];
+  if (empresaHabilitouAssistente(settings) && modulos.includes("studio")) {
+    daEmpresa.push("assistente_do_crm");
+  }
   const propostas = objeto(objeto(settings)?.proposals);
   const moduloDePropostas = MODULO_DA_CAPACIDADE.propostas;
   if (propostas?.enabled === true && moduloDePropostas && modulos.includes(moduloDePropostas)) {
@@ -187,6 +204,10 @@ export function capacidadesLigadas(
   }
   if (objeto(objeto(settings)?.catalogo)?.apresentacao === true) daEmpresa.push("apresentacao_do_catalogo");
   if (objeto(objeto(settings)?.catalogo)?.capacidade === true) daEmpresa.push("capacidade_do_produto");
+  const moduloDeHotelaria = MODULO_DA_CAPACIDADE.hotelaria;
+  if (hotelariaAtivaNaEmpresa(settings) && moduloDeHotelaria && modulos.includes(moduloDeHotelaria)) {
+    daEmpresa.push("hotelaria");
+  }
   if (redeSocialConectada) daEmpresa.push("rede_social");
   // #5178 — módulos de TABELA com interruptor da empresa: a instalação é o TETO
   // (sem ela, nada), e a empresa desliga com `ativa: false`. Ausente segue a

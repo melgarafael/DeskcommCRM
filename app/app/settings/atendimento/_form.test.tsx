@@ -31,6 +31,7 @@ const inicial: AtendimentoConfig = {
   max_retries: 5,
   backoff_seconds: 60,
   visibility_mode: "all",
+  esconder_contatos_de_outros_vendedores: false,
   handoff_return_after_minutes: null,
   conversation_stays_with_attendant: false,
   claim_fills_empty_carteira: false,

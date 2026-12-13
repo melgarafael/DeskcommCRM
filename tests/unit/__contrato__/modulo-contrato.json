@@ -246,6 +246,7 @@
       "GET /api/v1/team/assignable",
       "PATCH /api/v1/attendants/availability/[id]",
       "PATCH /api/v1/settings/agenda-apresentacao",
+      "PATCH /api/v1/settings/assistente-do-crm",
       "PATCH /api/v1/settings/atendimento",
       "PATCH /api/v1/settings/campanhas",
       "PATCH /api/v1/settings/catalogo",
@@ -405,6 +406,7 @@
       "GET /api/v1/proposals/[id]/assistant/disponibilidade",
       "GET /api/v1/proposals/[id]/documento",
       "GET /api/v1/proposals/[id]/previa",
+      "GET /api/v1/proposals/negocios",
       "PATCH /api/v1/leads/[id]",
       "PATCH /api/v1/proposals/[id]",
       "PATCH /api/v1/proposals/[id]/documento",
@@ -1122,7 +1124,7 @@
         {
           "nome": "createAutomationRuleSchema",
           "origem": "@/lib/schemas",
-          "hash": "d353ef9a944ede73"
+          "hash": "929a4185a9a577b7"
         }
       ],
       "resposta": []
@@ -1798,6 +1800,16 @@
           "nome": "tituloDaAgendaEntradaSchema",
           "origem": "@/lib/agenda/apresentacao",
           "hash": "178e609e81d957df"
+        }
+      ],
+      "resposta": []
+    },
+    "/api/v1/settings/assistente-do-crm": {
+      "corpo": [
+        {
+          "nome": "patchSchema",
+          "origem": "local",
+          "hash": "7993653c7dc65729"
         }
       ],
       "resposta": []

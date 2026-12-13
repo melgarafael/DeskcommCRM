@@ -58,13 +58,13 @@ describe("entrega de capacidade ao Operador", () => {
     expect(saem).not.toContain("schedule_followup");
   });
 
-  it("qualquer um dos equivalentes serve — o usuário não precisa adivinhar qual", () => {
+  it("editar campos do card não tira a atualização canônica do Conversador", () => {
     expect(
       capacidadesEntreguesAoOperador({
         operadorLigado: true,
         ferramentasDoOperador: ["crm_update_lead"],
       }),
-    ).toContain("update_lead_state");
+    ).not.toContain("update_lead_state");
   });
 
   describe("o que NÃO pode ser entregue (medido contra o catálogo real)", () => {

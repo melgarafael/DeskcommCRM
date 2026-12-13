@@ -88,6 +88,8 @@ interface EventRow extends EventoDaFila {
   payload: Record<string, unknown>;
   metadata: Record<string, unknown> | null;
   claimed_at?: string;
+  /** `next_attempt_at` gravado pelo claim: o carimbo deste processamento (ver `fecharProcessamento`). */
+  ficha_do_claim?: string;
 }
 
 const EMPTY_OUTCOMES = (): Record<RoutingOutcome, number> => ({
@@ -622,11 +624,11 @@ async function claimEvent(naFila: EventoDaFila): Promise<EventRow | null> {
   // round-trip; nenhum evento que perde o claim paga o JSONB.
   const { data, error } = await admin
     .from("event_log")
-    .update({ status: "processing", updated_at: claimedAt })
+    .update({ status: "processing", updated_at: claimedAt, next_attempt_at: claimedAt })
     .eq("id", naFila.id)
     .eq("organization_id", naFila.organization_id)
     .eq("status", "pending")
-    .select("id, updated_at, payload, metadata")
+    .select("id, updated_at, next_attempt_at, payload, metadata")
     .maybeSingle();
   if (error) {
     logger.warn("[routing-worker] claim failed", { event_id: naFila.id, error: error.message });
@@ -638,6 +640,7 @@ async function claimEvent(naFila: EventoDaFila): Promise<EventRow | null> {
     payload: (data.payload ?? {}) as Record<string, unknown>,
     metadata: (data.metadata ?? null) as Record<string, unknown> | null,
     claimed_at: data.updated_at,
+    ficha_do_claim: data.next_attempt_at,
   };
 }
 
@@ -646,23 +649,13 @@ async function markDone(
   outcome: RoutingOutcome,
   extra: Record<string, unknown> = {},
 ): Promise<void> {
-  const admin = createAdminClient();
   const consumed = Array.isArray(event.consumed_by) ? event.consumed_by.slice() : [];
   if (!consumed.includes(ROUTING_WORKER_KEY)) consumed.push(ROUTING_WORKER_KEY);
-  const { error } = await admin
-    .from("event_log")
-    .update({
-      status: "done",
-      consumed_by: consumed,
-      metadata: { ...(event.metadata ?? {}), outcome, handled_by: ROUTING_WORKER_KEY, ...extra },
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", event.id)
-    .eq("organization_id", event.organization_id)
-    .eq("status", "processing")
-    .eq("updated_at", event.claimed_at!);
-  if (error)
-    logger.warn("[routing-worker] markDone failed", { event_id: event.id, error: error.message });
+  await fecharProcessamento(event, "markDone", {
+    status: "done",
+    consumed_by: consumed,
+    metadata: { ...(event.metadata ?? {}), outcome, handled_by: ROUTING_WORKER_KEY, ...extra },
+  });
 }
 
 async function requeueEvent(
@@ -672,23 +665,94 @@ async function requeueEvent(
   extra: Record<string, unknown>,
   nextAttemptAt?: string,
 ): Promise<void> {
-  const admin = createAdminClient();
   const next = nextAttemptAt ?? new Date(now.getTime() + 60_000).toISOString();
-  const { error } = await admin
+  await fecharProcessamento(event, "requeue", {
+    status: "pending",
+    attempts,
+    next_attempt_at: next,
+    metadata: { ...(event.metadata ?? {}), last_requeue: { ...extra, at: now.toISOString() } },
+  });
+}
+
+/**
+ * O FECHAMENTO DE UM PROCESSAMENTO, COM UM PEDIDO NOVO QUE PODE TER CHEGADO NO MEIO.
+ *
+ * Uma mensagem do cliente que chega enquanto o evento está em `processing` chama
+ * `fn_request_channel_routing`. O `on conflict ... do update` alcança a linha em
+ * `processing`: o `set` não muda nada nela, mas o `trg_event_log_touch` reescreve
+ * o `updated_at`. Cercar o fechamento só pelo `updated_at` do claim fazia o
+ * fechamento não achar a linha, sem erro (o supabase-js não acusa zero linhas):
+ * o evento ficava `processing` até o reaper (300 s depois do último toque, e cada
+ * mensagem adiava), e o `metadata` deste processamento se perdia — o aviso de
+ * espera vencida, cuja marca mora ali, saía de novo.
+ *
+ * Por isso o carimbo do processamento é o `next_attempt_at` que o claim gravou: o
+ * pedido novo não o muda numa linha em `processing` (o `case` do `on conflict`
+ * devolve o valor dela), e o reaper muda (devolve a linha com `now`).
+ *
+ *   1. Ninguém tocou na linha (mesmo `updated_at` do claim): grava o desfecho.
+ *   2. Um pedido tocou (o carimbo bate, o `updated_at` não): o desfecho decidido
+ *      sobre o estado de ANTES da mensagem não vale mais. A linha volta para a
+ *      fila, vencida, com o `metadata` deste processamento (a marca do aviso fica)
+ *      — o próximo tique reavalia com a mensagem já vista. Concluir ali, em vez de
+ *      devolver, sumiria com o pedido que a mensagem fez. A tentativa decidida
+ *      sobre o estado velho não conta (`attempts` fica como o claim deixou).
+ *   3. Nem o carimbo bate: o reaper devolveu a linha ou outro tique a pegou. Este
+ *      fechamento não grava nada.
+ */
+async function fecharProcessamento(
+  event: EventRow,
+  rotulo: "markDone" | "requeue",
+  desfecho: Record<string, unknown>,
+): Promise<void> {
+  const admin = createAdminClient();
+  const agora = new Date().toISOString();
+
+  const intacta = await admin
+    .from("event_log")
+    .update({ ...desfecho, updated_at: agora })
+    .eq("id", event.id)
+    .eq("organization_id", event.organization_id)
+    .eq("status", "processing")
+    .eq("next_attempt_at", event.ficha_do_claim!)
+    .eq("updated_at", event.claimed_at!)
+    .select("id");
+  if (intacta.error) {
+    logger.warn(`[routing-worker] ${rotulo} failed`, { event_id: event.id, error: intacta.error.message });
+    return;
+  }
+  if ((intacta.data ?? []).length > 0) return;
+
+  const devolvida = await admin
     .from("event_log")
     .update({
       status: "pending",
-      attempts,
-      next_attempt_at: next,
-      metadata: { ...(event.metadata ?? {}), last_requeue: { ...extra, at: now.toISOString() } },
-      updated_at: new Date().toISOString(),
+      next_attempt_at: agora,
+      metadata: desfecho.metadata,
+      updated_at: agora,
     })
     .eq("id", event.id)
     .eq("organization_id", event.organization_id)
     .eq("status", "processing")
-    .eq("updated_at", event.claimed_at!);
-  if (error)
-    logger.warn("[routing-worker] requeue failed", { event_id: event.id, error: error.message });
+    .eq("next_attempt_at", event.ficha_do_claim!)
+    .select("id");
+  if (devolvida.error) {
+    logger.warn(`[routing-worker] ${rotulo} failed`, { event_id: event.id, error: devolvida.error.message });
+    return;
+  }
+  if ((devolvida.data ?? []).length > 0) {
+    logger.warn("[routing-worker] pedido novo durante o processamento: evento volta à fila", {
+      event_id: event.id,
+      organization_id: event.organization_id,
+      desfecho: rotulo,
+    });
+    return;
+  }
+  logger.warn("[routing-worker] fechamento sem efeito: o evento já não é deste processamento", {
+    event_id: event.id,
+    organization_id: event.organization_id,
+    desfecho: rotulo,
+  });
 }
 
 async function notice(orgId: string, conversationId: string, reason: string): Promise<void> {
