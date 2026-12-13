@@ -156,6 +156,132 @@ function useDocumentoVisivel(): boolean {
 }
 
 /**
+ * ─── UMA REQUISIÇÃO POR RECORTE, E A VELHA NUNCA DERRUBA A NOVA (#4325) ─────
+ *
+ * Duas chamadas para a MESMA URL não podem virar duas requisições. Sem isto,
+ * elas viram: `refetchInterval` e a invalidação por evento se cruzam, e o
+ * `invalidateQueries` do react-query CANCELA a busca em curso (`cancelRefetch`
+ * é o padrão) para começar outra — dois GET, e o primeiro é trabalho pago no
+ * servidor para ser jogado fora. É o mesmo defeito que
+ * `hooks/inbox/recargaDasConversas.ts` já consertou para a LISTA, agora no
+ * caminho das contagens, onde cada GET custa a varredura da organização.
+ *
+ * A promessa em voo, por URL, resolve isso na origem: quem chega enquanto há
+ * requisição aberta ESPERA por ela e recebe a mesma resposta — inclusive quem
+ * foi reiniciado pelo react-query, porque o `queryFn` devolve a promessa viva
+ * em vez de abrir outra.
+ *
+ * E a ordem? Uma requisição que já estava na estrada pode resolver DEPOIS de
+ * outra mais nova do mesmo recorte (o crachá pede `?somente=fila`, as abas
+ * pedem a contagem completa; os dois recortes são o mesmo conjunto de
+ * filtros). Sem guarda, a resposta velha do crachá escreveria `fila = 5` por
+ * cima da `fila = 3` que a contagem completa acabou de trazer — dois números
+ * diferentes para a mesma coisa na mesma tela. Cada resposta carrega a
+ * sequência em que foi PEDIDA, e só entra a que for mais nova que a última
+ * aplicada ao recorte; a atrasada devolve o que já está aplicado.
+ *
+ * O registro é por RECORTE (organização + filtros), não por URL: é o conjunto
+ * que a tela compara entre si. `APLICADAS` guarda só o último payload, e o
+ * mapa não cresce com o tempo — no máximo um punhado de recortes por sessão.
+ * Nada disto roda no servidor: `queryFn` só é chamado no cliente (a contagem
+ * nunca é pré-buscada no SSR — ver `hooks/ui/useDepoisDeMontar`).
+ */
+const COMPLETAS_EM_VOO = new Map<string, Promise<ConversationCounts>>();
+const LEVES_EM_VOO = new Map<string, Promise<ContagemDaFila>>();
+const APLICADAS = new Map<string, { seq: number; dados: ConversationCounts }>();
+let sequenciaDaContagem = 0;
+
+/**
+ * O que identifica "o mesmo conjunto de números" para a guarda de ordem.
+ *
+ * A ORGANIZAÇÃO entra na chave, e não só a URL: a rota lê a organização ativa
+ * do cookie, então a mesma URL pode ser duas perguntas diferentes — quem troca
+ * de organização com uma contagem em voo não pode receber a resposta da outra
+ * empresa (e muito menos reaproveitá-la como cache).
+ */
+function recorteDaContagem(orgId: string | null, sufixo: string): string {
+  return `${orgId ?? ""}|${sufixo}`;
+}
+
+/** A chave da requisição em voo: o recorte E o pedido, porque um serve o outro. */
+function chaveDoPedido(recorte: string, url: string): string {
+  return `${recorte}|${url}`;
+}
+
+/**
+ * A contagem COMPLETA, sem repetir requisição.
+ *
+ * `buscar` só é chamado quando não há nada em voo para esta URL. Quando há, a
+ * promessa existente é devolvida — quem chamou de novo recebe a resposta da
+ * primeira, que é exatamente a mesma pergunta.
+ */
+export function pedirContagemCompleta(
+  recorte: string,
+  url: string,
+  buscar: () => Promise<ConversationCounts>,
+): Promise<ConversationCounts> {
+  const chave = chaveDoPedido(recorte, url);
+  const emVoo = COMPLETAS_EM_VOO.get(chave);
+  if (emVoo) return emVoo;
+  const minha = ++sequenciaDaContagem;
+  const pedido = buscar().then(
+    (dados) => {
+      COMPLETAS_EM_VOO.delete(chave);
+      const aplicada = APLICADAS.get(recorte);
+      // Chegou atrasada: o recorte já tem número mais novo. Devolve o que está
+      // aplicado, para o cache do react-query não voltar no tempo.
+      if (aplicada && minha < aplicada.seq) return aplicada.dados;
+      APLICADAS.set(recorte, { seq: minha, dados });
+      return dados;
+    },
+    (erro: unknown) => {
+      COMPLETAS_EM_VOO.delete(chave);
+      throw erro;
+    },
+  );
+  COMPLETAS_EM_VOO.set(chave, pedido);
+  return pedido;
+}
+
+/**
+ * A contagem LEVE (o crachá da Fila), que é um RECORTE da completa.
+ *
+ * Se a completa do mesmo recorte já está na estrada, o crachá espera por ela e
+ * lê os dois campos que desenha — a rota leve devolve exatamente
+ * `fila`/`unassigned` do mesmo `placar`, então derivar não muda o número, e a
+ * tela do Inbox deixa de pagar duas requisições para o mesmo recorte.
+ */
+export function pedirContagemDaFila(
+  recorte: string,
+  urlLeve: string,
+  urlCompleta: string,
+  buscarLeve: () => Promise<ContagemDaFila>,
+): Promise<ContagemDaFila> {
+  const chaveLeve = chaveDoPedido(recorte, urlLeve);
+  const emVoo = LEVES_EM_VOO.get(chaveLeve);
+  if (emVoo) return emVoo;
+  const daCompleta = COMPLETAS_EM_VOO.get(chaveDoPedido(recorte, urlCompleta));
+  const minha = ++sequenciaDaContagem;
+  const pedido = (daCompleta ?? buscarLeve()).then(
+    (dados) => {
+      LEVES_EM_VOO.delete(chaveLeve);
+      const aplicada = APLICADAS.get(recorte);
+      if (aplicada && minha < aplicada.seq) {
+        const fila = aplicada.dados.fila ?? aplicada.dados.unassigned;
+        return { fila, unassigned: fila };
+      }
+      return { fila: dados.fila ?? dados.unassigned, unassigned: dados.unassigned };
+    },
+    (erro: unknown) => {
+      LEVES_EM_VOO.delete(chaveLeve);
+      throw erro;
+    },
+  );
+  LEVES_EM_VOO.set(chaveLeve, pedido);
+  return pedido;
+}
+
+/**
  * A chave do react-query da contagem (#4326, item 2).
  *
  * As duas leituras — a completa, das abas, e a leve, do crachá — têm entradas
@@ -230,7 +356,10 @@ export function useConversationCounts(
   // O `?somente=fila` viaja DEPOIS dos filtros, e é o único parâmetro que o
   // crachá acrescenta: os filtros auxiliares (não lidos, marcador, canal) são os
   // mesmos, porque a Fila tem de contar o mesmo que a aba mostra.
-  const parametros = [sufixo, somenteFila ? "somente=fila" : ""].filter(Boolean).join("&");
+  const urlCompleta = `/api/v1/conversations/counts${sufixo ? `?${sufixo}` : ""}`;
+  const urlLeve = `${urlCompleta}${sufixo ? "&" : "?"}somente=fila`;
+  /** O conjunto de números que esta tela compara entre si — ver `APLICADAS`. */
+  const recorte = recorteDaContagem(orgId, sufixo);
 
   return useQuery<ConversationCounts | ContagemDaFila>({
     // ⚠️ OS FILTROS ENTRAM NA CHAVE. Sem isso o react-query devolveria a contagem
@@ -253,11 +382,16 @@ export function useConversationCounts(
     // 30 s de sempre (#5403).
     refetchIntervalInBackground: false,
     refetchInterval: documentoVisivel ? intervalo : false,
+    // #4325: a requisição é ÚNICA por recorte enquanto está em voo, e uma
+    // resposta que chega fora de ordem não volta o número para trás — as duas
+    // regras moram em `pedirContagemCompleta`/`pedirContagemDaFila`, acima.
     queryFn: () =>
-      apiClient
-        .get<{ data: ContagemDaFila }>(
-          `/api/v1/conversations/counts${parametros ? `?${parametros}` : ""}`,
-        )
-        .then((r) => r.data),
+      somenteFila
+        ? pedirContagemDaFila(recorte, urlLeve, urlCompleta, () =>
+            apiClient.get<{ data: ContagemDaFila }>(urlLeve).then((r) => r.data),
+          )
+        : pedirContagemCompleta(recorte, urlCompleta, () =>
+            apiClient.get<{ data: ConversationCounts }>(urlCompleta).then((r) => r.data),
+          ),
   });
 }
