@@ -275,7 +275,8 @@ export async function avaliarSaudeDoNumero(
     // justamente essas linhas as provas de que o número entregou — filtrar só
     // `sent` escondia a última confirmação e acusava de mudo um número que
     // entregava normalmente. `sent` continua entrando porque o ack 1 do
-    // servidor é gravado sem mexer no status (ver `handleAck` do WAHA).
+    // servidor é gravado sem mexer no status (ver o tratamento do aviso de
+    // entrega no ingestor).
     const { data: mensagens, error: erroMensagens } = await admin
       .from("messages")
       .select("status, ack, created_at, error_code")
