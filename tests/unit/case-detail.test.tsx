@@ -222,4 +222,17 @@ describe("CaseDetail", () => {
     expect(screen.getByText("Falha ao carregar o caso.")).toBeInTheDocument();
     expect(container.querySelector("[data-esqueleto]")).toBeNull();
   });
+
+  it("poll que falha com o caso já carregado mantém o caso na tela (não troca pelo erro)", () => {
+    useCaseMock.mockReturnValue({
+      isLoading: false,
+      isError: true,
+      error: new ApiError(503, "service_unavailable", undefined, "req-503", "Indisponível"),
+      data: BASE_CASE,
+    });
+    render(wrap(<CaseDetail caseId="case-1" />));
+
+    expect(screen.getByText("Maria Silva")).toBeInTheDocument();
+    expect(screen.queryByText("Falha ao carregar o caso.")).toBeNull();
+  });
 });

@@ -27,7 +27,9 @@ export function CaseDetail({ caseId }: { caseId: string | null }) {
     );
   }
 
-  if (isError) {
+  // Só sem dado: um poll de 60 s que falha deixa isError=true COM o caso
+  // anterior em `data`, e trocar a tela aqui apagaria o rascunho da resposta.
+  if (isError && !data) {
     const notFound = error instanceof ApiError && error.status === 404;
     return (
       <div className="flex h-full flex-col items-center justify-center gap-1 py-16 text-center">
