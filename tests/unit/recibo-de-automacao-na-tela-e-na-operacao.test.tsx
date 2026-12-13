@@ -192,3 +192,216 @@ describe("o recibo protegido conserva uma causa útil para a tela e a operação
     expect(JSON.stringify(operacao)).not.toContain(PESSOAL);
   });
 });
+
+describe("MCP only_failures com paginação real", () => {
+  type Execucao = {
+    id: string;
+    status: string;
+    created_at: string;
+    rule_id: string;
+    actions_result: Array<Record<string, unknown>>;
+    error: string | null;
+    automation_rules: { name: string };
+    organization_id: string;
+  };
+
+  function pulou(id: string, quando: string, rule = "regra-1"): Execucao {
+    return {
+      id,
+      status: "failed",
+      created_at: quando,
+      rule_id: rule,
+      actions_result: [
+        {
+          type: "reply_private_comment",
+          status: "skipped",
+          detail: { reason: "janela_de_7_dias_expirada" },
+        },
+      ],
+      error: null,
+      automation_rules: { name: "Regra" },
+      organization_id: "empresa-sintetica",
+    };
+  }
+
+  function falhou(id: string, quando: string, rule = "regra-1"): Execucao {
+    return {
+      id,
+      status: "failed",
+      created_at: quando,
+      rule_id: rule,
+      actions_result: [
+        {
+          type: "reply_private_comment",
+          status: "failed",
+          error: "canal_indisponivel",
+          detail: { reason: "canal_indisponivel" },
+        },
+      ],
+      error: null,
+      automation_rules: { name: "Regra" },
+      organization_id: "empresa-sintetica",
+    };
+  }
+
+  /**
+   * Dublê que faz o que o PostgREST faz: filtra, ordena de forma estável,
+   * trunca por limit/range e só então devolve. Em especial ele NÃO devolve
+   * tudo e deixa o teste "achar" que a paginação funcionou.
+   */
+  function banco(linhas: Execucao[], regra = "regra-1") {
+    const iguais: Array<[string, unknown]> = [];
+    const listas: Array<[string, unknown[]]> = [];
+    const ordens: Array<{ coluna: string; ascending: boolean }> = [];
+    let limite: number | null = null;
+    let faixa: [number, number] | null = null;
+
+    const consulta: Record<string, unknown> = {
+      select: () => consulta,
+      eq: (coluna: string, valor: unknown) => {
+        iguais.push([coluna, valor]);
+        return consulta;
+      },
+      in: (coluna: string, valores: unknown[]) => {
+        listas.push([coluna, valores]);
+        return consulta;
+      },
+      order: (coluna: string, opcoes?: { ascending?: boolean }) => {
+        ordens.push({ coluna, ascending: opcoes?.ascending !== false });
+        return consulta;
+      },
+      limit: (n: number) => {
+        limite = n;
+        return consulta;
+      },
+      range: (de: number, ate: number) => {
+        faixa = [de, ate];
+        return consulta;
+      },
+      then: (ok: (v: unknown) => unknown) => {
+        let dados = linhas.filter(
+          (l) =>
+            iguais.every(([c, v]) => (l as unknown as Record<string, unknown>)[c] === v) &&
+            listas.every(([c, vs]) =>
+              vs.includes((l as unknown as Record<string, unknown>)[c]),
+            ),
+        );
+        const criterios =
+          ordens.length > 0 ? ordens : [{ coluna: "created_at", ascending: false }];
+        dados = [...dados].sort((a, b) => {
+          for (const { coluna, ascending } of criterios) {
+            const va = String((a as unknown as Record<string, unknown>)[coluna] ?? "");
+            const vb = String((b as unknown as Record<string, unknown>)[coluna] ?? "");
+            if (va !== vb) return ascending ? va.localeCompare(vb) : vb.localeCompare(va);
+          }
+          return 0;
+        });
+        if (faixa) dados = dados.slice(faixa[0], faixa[1] + 1);
+        else if (limite !== null) dados = dados.slice(0, limite);
+        return Promise.resolve({ data: dados, error: null }).then(ok);
+      },
+    };
+
+    const supabase = {
+      from: (tabela: string) => {
+        if (tabela !== "automation_rules") return consulta;
+        const q = {
+          select: () => q,
+          eq: () => q,
+          maybeSingle: async () => ({
+            data: { id: regra, organization_id: "empresa-sintetica", name: "Regra" },
+            error: null,
+          }),
+        };
+        return q;
+      },
+    } as unknown as SupabaseClient;
+    return supabase;
+  }
+
+  const deps = (supabase: SupabaseClient) => ({
+    supabase,
+    organizationId: "empresa-sintetica",
+    actor: { type: "user" as const, id: "operador-sintetico" },
+    requestId: "pedido-sintetico",
+  });
+
+  it("limit=1: um pulo recente não esconde a falha real mais antiga", async () => {
+    const linhas = [
+      pulou("pulo-recente", "2026-12-13T10:00:01Z"),
+      falhou("falha-antiga", "2026-12-13T10:00:00Z"),
+    ];
+    const r = await execucoesDasRegras(deps(banco(linhas)), { limite: 1, apenasFalhas: true });
+    expect(r.map((e) => e.id)).toEqual(["falha-antiga"]);
+    expect(r[0]?.status).toBe("failed");
+  });
+
+  it("default 20: 20 pulos recentes não escondem a falha anterior", async () => {
+    const linhas = [
+      ...Array.from({ length: 20 }, (_, i) =>
+        pulou(`pulo-${String(i).padStart(2, "0")}`, `2026-12-13T11:00:${String(59 - i).padStart(2, "0")}Z`),
+      ),
+      falhou("falha-antes", "2026-12-13T10:00:00Z"),
+    ];
+    const r = await execucoesDasRegras(deps(banco(linhas)), { limite: 20, apenasFalhas: true });
+    expect(r.map((e) => e.id)).toEqual(["falha-antes"]);
+  });
+
+  it("paginação com o MESMO created_at não perde nem repete a falha", async () => {
+    const quando = "2026-12-13T10:00:00Z";
+    const linhas = [
+      ...Array.from({ length: 101 }, (_, i) =>
+        pulou(`a${String(i).padStart(3, "0")}`, quando),
+      ),
+      falhou("a000-falha", quando),
+    ];
+    // `a101`..`a001` vêm antes; a falha `a000` só aparece depois da primeira
+    // página (o id desempata a mesma data).
+    const r = await execucoesDasRegras(deps(banco(linhas)), { limite: 1, apenasFalhas: true });
+    expect(r.map((e) => e.id)).toEqual(["a000-falha"]);
+  });
+
+  it("sem falha real: only_failures devolve vazio e a lista normal mostra o ignorado", async () => {
+    const linhas = [pulou("so-pulo", "2026-12-13T10:00:00Z")];
+    const supabase = banco(linhas);
+    const soFalhas = await execucoesDasRegras(deps(supabase), { limite: 5, apenasFalhas: true });
+    expect(soFalhas).toEqual([]);
+    const normal = await execucoesDasRegras(deps(supabase), { limite: 5 });
+    expect(normal[0]).toMatchObject({
+      id: "so-pulo",
+      status: "skipped",
+      motivos: ["janela_de_7_dias_expirada"],
+    });
+  });
+
+  it("execução mista: preserva a falha real e o motivo esperado", async () => {
+    const mista: Execucao = {
+      ...pulou("mista", "2026-12-13T10:00:00Z"),
+      status: "partial",
+      actions_result: [
+        { type: "reply_private_comment", status: "skipped", detail: { reason: "comentario_ja_respondido" } },
+        { type: "add_tag", status: "failed", error: "falha_do_provedor" },
+      ],
+    };
+    const r = await execucoesDasRegras(deps(banco([mista])), { limite: 5, apenasFalhas: true });
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({
+      status: "partial",
+      falhas: [{ acao: "add_tag", erro: "falha_do_provedor" }],
+      motivos: ["comentario_ja_respondido"],
+    });
+  });
+
+  it("filtro por regra continua valendo: não devolve falha de outra regra", async () => {
+    const linhas = [
+      falhou("outra-regra", "2026-12-13T10:00:00Z", "regra-2"),
+      falhou("minha-regra", "2026-12-13T09:00:00Z", "regra-1"),
+    ];
+    const r = await execucoesDasRegras(deps(banco(linhas)), {
+      ruleId: "regra-1",
+      limite: 5,
+      apenasFalhas: true,
+    });
+    expect(r.map((e) => e.id)).toEqual(["minha-regra"]);
+  });
+});

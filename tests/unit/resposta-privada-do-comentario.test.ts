@@ -22,12 +22,28 @@ import { metadataInicialDoCanal } from "@/lib/ai/elegibilidade/pre-go-live";
  * deixaria a reentrega passar verde sem provar nada. A credencial e o `fetch`
  * são dublados: nenhum pedido sai desta máquina.
  */
-const { credsMock } = vi.hoisted(() => ({ credsMock: vi.fn() }));
+const { credsMock, socialRequestMock } = vi.hoisted(() => ({
+  credsMock: vi.fn(),
+  socialRequestMock: vi.fn(),
+}));
 
 vi.mock("@/lib/channels/zernio/credentials", async (orig) => ({
   ...(await orig<typeof import("@/lib/channels/zernio/credentials")>()),
   zernioCredsForAccountId: credsMock,
 }));
+
+vi.mock("@/lib/channels/social/client", async (orig) => ({
+  ...(await orig<typeof import("@/lib/channels/social/client")>()),
+  socialRequest: socialRequestMock,
+}));
+
+vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => {}) }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
+
+import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
+import type { HandlerCtx } from "@/lib/api/handlers/types";
+import type { SendMessageInput } from "@/lib/schemas";
+import { socialMessageId } from "@/lib/channels/social/catalog";
 
 const ORG_A = "11111111-1111-4111-8111-1111111111a1";
 const SESSAO = "22222222-2222-4222-8222-22222222222a";
@@ -57,7 +73,15 @@ function zerar() {
       metadata: { social_platform: "instagram" },
     },
   ];
-  estado.organizations = [{ id: ORG_A, locale: "pt-BR", timezone: "America/Sao_Paulo" }];
+  estado.organizations = [
+    {
+      id: ORG_A,
+      locale: "pt-BR",
+      timezone: "America/Sao_Paulo",
+      status: "active",
+      settings: {},
+    },
+  ];
   estado.contacts = [];
   estado.contact_identities = [];
   estado.channel_comments = [];
@@ -77,18 +101,20 @@ function tabelaDe(nome: string) {
 
 function construtor(
   nome: string,
-  op: "select" | "insert" | "update" | "upsert",
+  op: "select" | "insert" | "update" | "upsert" | "delete",
   corpo?: Linha,
   opcoes?: { onConflict?: string; ignoreDuplicates?: boolean },
 ) {
   const filtros: Array<[string, unknown]> = [];
   const emListas: Array<[string, unknown[]]> = [];
+  const diferentes: Array<[string, unknown]> = [];
   let ordenarPor: string | null = null;
   let resolvido: { data: Linha[]; error: { code?: string; message?: string } | null } | null = null;
 
   const casam = (l: Linha) =>
     filtros.every(([coluna, valor]) => (l[coluna] ?? null) === valor) &&
-    emListas.every(([coluna, valores]) => valores.includes(l[coluna] ?? null));
+    emListas.every(([coluna, valores]) => valores.includes(l[coluna] ?? null)) &&
+    diferentes.every(([coluna, valor]) => (l[coluna] ?? null) !== valor);
 
   const resolver = (): { data: Linha[]; error: { code?: string; message?: string } | null } => {
     if (resolvido) return resolvido;
@@ -141,7 +167,26 @@ function construtor(
     }
     if (op === "update") {
       const afetadas = linhas.filter(casam);
+      const novoExternal = corpo?.external_id;
+      if (nome === "messages" && typeof novoExternal === "string" && novoExternal !== "") {
+        const colisao = linhas.some(
+          (l) =>
+            !afetadas.includes(l) &&
+            l.organization_id === (corpo?.organization_id ?? l.organization_id) &&
+            l.external_id === novoExternal,
+        );
+        if (colisao) {
+          resolvido = { data: [], error: { code: "23505", message: "duplicate key" } };
+          return resolvido;
+        }
+      }
       for (const l of afetadas) Object.assign(l, corpo ?? {});
+      resolvido = { data: afetadas, error: null };
+      return resolvido;
+    }
+    if (op === "delete") {
+      const afetadas = linhas.filter(casam);
+      estado[nome] = linhas.filter((l) => !afetadas.includes(l));
       resolvido = { data: afetadas, error: null };
       return resolvido;
     }
@@ -169,6 +214,11 @@ function construtor(
       emListas.push([coluna, valores]);
       return q;
     },
+    neq: (coluna: string, valor: unknown) => {
+      diferentes.push([coluna, valor]);
+      return q;
+    },
+    like: () => q,
     gte: () => q,
     lte: () => q,
     or: () => q,
@@ -224,6 +274,7 @@ const admin = {
     select: () => construtor(nome, "select"),
     insert: (corpo: Linha) => construtor(nome, "insert", corpo),
     update: (corpo: Linha) => construtor(nome, "update", corpo),
+    delete: () => construtor(nome, "delete"),
     upsert: (corpo: Linha, opcoes?: { onConflict?: string; ignoreDuplicates?: boolean }) => {
       if (nome === "channel_comments") {
         upsertsDoComentario.push({
@@ -578,5 +629,163 @@ describe("o dublê de banco cobra a chave de conflito e o ignoreDuplicates", () 
     expect(upsertsDoComentario).toEqual([
       { onConflict: "organization_id,provider,external_id", ignoreDuplicates: true },
     ]);
+  });
+});
+
+describe("callback API do envio normal do atendente", () => {
+  const CONTATO_HANDLER = "contato-do-handler";
+  const IDENTIDADE_HANDLER = `instagram:${CONTA}:autor_1`;
+  const EXTERNO = socialMessageId(CONTA, "msg-api-1");
+
+  const ctxDoHandler: HandlerCtx = {
+    organization_id: ORG_A,
+    actor: { type: "user", id: "user-1" },
+    requestId: "req-1",
+  };
+  const inputDoHandler = {
+    conversation_id: "conv-1",
+    type: "text",
+    body: "oi",
+  } as SendMessageInput;
+
+  function conversaDoHandler(): Linha {
+    return {
+      id: "conv-1",
+      organization_id: ORG_A,
+      status: "open",
+      contact_id: CONTATO_HANDLER,
+      channel_session_id: SESSAO,
+      is_group: false,
+      group_chat_id: null,
+      bot_silenced_until: null,
+      assigned_to_user_id: "user-1",
+      assignee_kind: "user",
+      metadata: {},
+      provider_conversation_id: "conv-1",
+      last_inbound_at: new Date().toISOString(),
+      contacts: {
+        phone_number: null,
+        wa_identity: null,
+        wa_lid: null,
+        social_identity: IDENTIDADE_HANDLER,
+        is_blocked: false,
+        is_personal: false,
+        personal_owner_user_id: null,
+      },
+      channel_sessions: {
+        id: SESSAO,
+        provider: "zernio_social",
+        zernio_account_id: CONTA,
+        status: "WORKING",
+        metadata: { social_platform: "instagram" },
+        archived_at: null,
+        display_name: "instagram · loja",
+      },
+    };
+  }
+
+  function callbackDoEnvio(over: Linha = {}, mensagem: Linha = {}) {
+    return {
+      id: "evt-msg-1",
+      event: "message.sent",
+      account: { id: CONTA, platform: "instagram" },
+      message: {
+        id: "msg-api-1",
+        platformMessageId: "msg-api-1",
+        conversationId: "conv-1",
+        platform: "instagram",
+        direction: "outgoing",
+        sentVia: "api",
+        text: "oi",
+        attachments: [],
+        sentAt: new Date().toISOString(),
+        ...mensagem,
+      },
+      conversation: { participantId: "autor_1", participantName: "Cliente" },
+      timestamp: new Date().toISOString(),
+      ...over,
+    };
+  }
+
+  beforeEach(() => {
+    zerar();
+    estado.conversations = [conversaDoHandler()];
+    estado.contacts = [
+      {
+        id: CONTATO_HANDLER,
+        organization_id: ORG_A,
+        social_identity: IDENTIDADE_HANDLER,
+        name: "Cliente",
+        display_name: "Cliente",
+        is_anonymized: false,
+        is_blocked: false,
+        consent: {},
+      },
+    ];
+    socialRequestMock.mockReset();
+    socialRequestMock.mockResolvedValue({ data: { messageId: "msg-api-1" } });
+  });
+
+  function enviados() {
+    return (estado.messages ?? []).filter((m) => m.direction === "outbound");
+  }
+
+  it("callback ANTES do resposta do envio: uma linha, autoria humana e o id externo", async () => {
+    socialRequestMock.mockImplementationOnce(async () => {
+      const r = await entregar(callbackDoEnvio());
+      expect(r).toMatchObject({ ok: true });
+      return { data: { messageId: "msg-api-1" } };
+    });
+
+    await sendMessageHandler(admin, ctxDoHandler, inputDoHandler);
+
+    expect(enviados()).toHaveLength(1);
+    expect(enviados()[0]).toMatchObject({
+      sent_via: "user",
+      sent_by_user_id: "user-1",
+      external_id: EXTERNO,
+      status: "sent",
+    });
+    expect(socialRequestMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("callback DEPOIS do envio: continua uma linha, com a autoria do atendente", async () => {
+    await sendMessageHandler(admin, ctxDoHandler, inputDoHandler);
+    await entregar(callbackDoEnvio());
+
+    expect(enviados()).toHaveLength(1);
+    expect(enviados()[0]).toMatchObject({ sent_via: "user", external_id: EXTERNO });
+  });
+
+  it("callback repetido: uma linha e nenhuma automação sobrando", async () => {
+    socialRequestMock.mockImplementationOnce(async () => {
+      await entregar(callbackDoEnvio());
+      return { data: { messageId: "msg-api-1" } };
+    });
+    await sendMessageHandler(admin, ctxDoHandler, inputDoHandler);
+    await entregar(callbackDoEnvio());
+
+    expect(enviados()).toHaveLength(1);
+    expect(enviados()[0]).toMatchObject({ sent_via: "user", external_id: EXTERNO });
+  });
+
+  it("não apaga uma automação independente com OUTRO id externo na mesma conversa", async () => {
+    const independente = {
+      id: "automacao-legitima",
+      organization_id: ORG_A,
+      conversation_id: "conv-1",
+      contact_id: CONTATO_HANDLER,
+      channel_session_id: SESSAO,
+      external_id: socialMessageId(CONTA, "msg-automacao-outra"),
+      direction: "outbound",
+      status: "sent",
+      sent_via: "automation",
+      body: "mensagem automática anterior",
+    };
+    estado.messages = [independente];
+
+    await sendMessageHandler(admin, ctxDoHandler, inputDoHandler);
+
+    expect((estado.messages ?? []).some((m) => m.id === "automacao-legitima")).toBe(true);
   });
 });
