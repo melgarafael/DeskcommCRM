@@ -1490,6 +1490,8 @@ describe("o caso que espera resposta do cliente", () => {
     );
     return id;
   }
+  /** Quem recusa é o turno, pelo caso que ele leu; o banco recusaria com outra frase. */
+  const SEM_PERGUNTA_PENDENTE = "este turno não recebeu uma pergunta pendente deste caso";
   const informado = async (caso: string) =>
     (await linhas("select 1 from agent_case_events where organization_id = $1 and case_id = $2 and kind = 'lead_provided'", [ORG, caso])).length;
 
@@ -1503,6 +1505,34 @@ describe("o caso que espera resposta do cliente", () => {
     expect(await informado(caso)).toBe(1);
   });
 
+  it("o modelo é avisado do caso, com o id que a ferramenta exige e a pergunta da equipe", async () => {
+    const caso = await casoAguardando();
+    await responder({ comCasos: true, passos: [enviar(), texto("ok")] });
+    const fita = JSON.stringify(ultimaFita);
+    expect(fita).toContain(`case_id: ${caso}`);
+    expect(fita).toContain("qual o CNPJ?");
+  });
+
+  it("num follow-up, ninguém respondeu nada: o caso segue esperando o cliente", async () => {
+    const caso = await casoAguardando();
+    await retomar({
+      comCasos: true,
+      passos: [chamar("provide_case_update", { case_id: caso, info: "CNPJ informado" }), enviar(), texto("ok")],
+    });
+    expect(await informado(caso)).toBe(0);
+    expect(resultados()).toContain(SEM_PERGUNTA_PENDENTE);
+  });
+
+  it("sem caso esperando, a ferramenta recusa e o turno segue sem erro", async () => {
+    const { erro } = await responder({
+      comCasos: true,
+      passos: [chamar("provide_case_update", { case_id: crypto.randomUUID(), info: "CNPJ informado" }), enviar(), texto("ok")],
+    });
+    expect(erro).toBeNull();
+    expect(resultados()).toContain(SEM_PERGUNTA_PENDENTE);
+    expect(enviados).toBe(1);
+  });
+
   it("outro id é recusado e nada é gravado", async () => {
     const caso = await casoAguardando();
     await responder({
@@ -1511,6 +1541,7 @@ describe("o caso que espera resposta do cliente", () => {
     });
     expect(await informado(caso)).toBe(0);
     expect(resultados()).toContain("invalid_case_state");
+    expect(resultados()).toContain(SEM_PERGUNTA_PENDENTE);
   });
 });
 
