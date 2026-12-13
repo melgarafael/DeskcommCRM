@@ -622,6 +622,7 @@ describe("o callback message.sent da própria API não é atendimento humano", (
     await entregar(payloadDaMensagem());
 
     expect(linhaDaMensagem()).toMatchObject({ sent_via: "external_device" });
+    expect((estado.messages ?? []).filter((m) => m.direction === "outbound")).toHaveLength(1);
     expect(estado.conversations?.[0]?.bot_silenced_until ?? null).toBeNull();
   });
 
