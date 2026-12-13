@@ -194,6 +194,13 @@ export function createApprovedReplyHandler(
         await settle("sent");
         return;
       }
+      if (await reciboIncerto()) {
+        // Primeira passada com resultado incerto: devolve o job para uma nova
+        // aquisição que só confere; a passada seguinte para em
+        // `receipt_uncertain` sem enviar de novo.
+        await settle("retry", "receipt_uncertain");
+        return;
+      }
       await settle(
         error instanceof StaleServiceBoundaryError ? "stale" : "failed",
         error instanceof StaleServiceBoundaryError
