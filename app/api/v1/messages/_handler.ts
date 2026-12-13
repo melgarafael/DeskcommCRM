@@ -1999,73 +1999,10 @@ export async function sendMessageHandler(
         const candidatosDoEco = externalId
           ? (adapter.echoExternalIds?.({ externalId, recipient: chatId }) ?? [externalId])
           : [];
-        // O RPC `fn_reply_record_receipt` do baseline só apaga o eco
-        // `external_device`; o callback da API é `automation`. Em vez de apagar
-        // a linha (o que perderia status/tempo e o único id quando a escrita
-        // falha), marcamos ESSA linha exata como `external_device` para que o
-        // próprio RPC, na MESMA transação, apague-a. O status/tempo do callback é
-        // guardado e reposto na linha original depois do commit.
-        const lerEcoDaApi = async (): Promise<Record<string, unknown> | null> => {
-          if (!externalId) return null;
-          const { data } = await supabase
-            .from("messages")
-            .select("id, status, ack, sent_at, delivered_at, read_at, error_code, error_message")
-            .eq("organization_id", ctx.organization_id)
-            .eq("conversation_id", c.id)
-            .eq("direction", "outbound")
-            .eq("sent_via", "automation")
-            .eq("external_id", externalId)
-            .neq("id", message.id)
-            .maybeSingle();
-          return data as Record<string, unknown> | null;
-        };
-        // A primeira consulta pode não achar nada e o callback chegar antes do
-        // RPC. Nesse caso o 23505 é a prova de que ele existe: relê a linha
-        // exata (mesma org/conversa/direção/id externo, outra linha local)
-        // antes de qualquer nova tentativa. Sem essa releitura, o retry não
-        // tem base e pode repetir cegamente.
-        let estadoDoCallback = await lerEcoDaApi();
-        const marcarEcoParaORpc = async () => {
-          if (!estadoDoCallback || typeof estadoDoCallback.id !== "string") return;
-          await supabase
-            .from("messages")
-            .update({ sent_via: "external_device" })
-            .eq("organization_id", ctx.organization_id)
-            .eq("id", estadoDoCallback.id);
-        };
-        const restaurarEstadoDoCallback = async () => {
-          if (!estadoDoCallback) return;
-          const status = estadoDoCallback.status;
-          if (typeof status !== "string" || status === "sent") return;
-          const { data: atual } = await supabase
-            .from("messages")
-            .select("status")
-            .eq("organization_id", ctx.organization_id)
-            .eq("id", message.id)
-            .maybeSingle();
-          const statusAtual = (atual as { status?: string } | null)?.status ?? null;
-          // Não rebaixa um estado que o canal já reportou DEPOIS do commit.
-          if (statusAtual === "failed" || statusAtual === "delivered" || statusAtual === "read") {
-            return;
-          }
-          await supabase
-            .from("messages")
-            .update({
-              status,
-              ack: estadoDoCallback.ack ?? 0,
-              ...(estadoDoCallback.sent_at ? { sent_at: estadoDoCallback.sent_at } : {}),
-              ...(estadoDoCallback.delivered_at
-                ? { delivered_at: estadoDoCallback.delivered_at }
-                : {}),
-              ...(estadoDoCallback.read_at ? { read_at: estadoDoCallback.read_at } : {}),
-              ...(estadoDoCallback.error_code ? { error_code: estadoDoCallback.error_code } : {}),
-              ...(estadoDoCallback.error_message
-                ? { error_message: estadoDoCallback.error_message }
-                : {}),
-            })
-            .eq("organization_id", ctx.organization_id)
-            .eq("id", message.id);
-        };
+        // A fusão do callback (status/tempo/external_id), a remoção da
+        // duplicata e o send_ledger acontecem DENTRO da transação de
+        // `fn_reply_record_receipt`. Não marcamos a fonte à mão, não apagamos
+        // antes e não restauramos depois.
         const registrar = () =>
           recordApprovedReplyReceiptSupabase(
             supabase,
@@ -2074,42 +2011,32 @@ export async function sendMessageHandler(
             externalId,
             candidatosDoEco,
           );
-        await marcarEcoParaORpc();
+        const callbackDoMesmoEnvioAindaExiste = async (): Promise<boolean> => {
+          if (!externalId) return false;
+          const { data } = await supabase
+            .from("messages")
+            .select("id")
+            .eq("organization_id", ctx.organization_id)
+            .eq("conversation_id", c.id)
+            .eq("channel_session_id", c.channel_session_id)
+            .eq("contact_id", c.contact_id)
+            .eq("direction", "outbound")
+            .eq("external_id", externalId)
+            .in("sent_via", ["automation", "external_device"])
+            .neq("id", message.id)
+            .maybeSingle();
+          return Boolean(data);
+        };
         try {
           message = (await registrar()) as unknown as Message;
-          await restaurarEstadoDoCallback();
         } catch (erro) {
-          // Só a COLISÃO de id (23505) prova que a transação NÃO commitou e que
-          // marcar/retentar é seguro. Resposta perdida depois do commit chega
-          // como erro sem código; retentar ali repetiria o receipt e poderia
-          // sobrescrever um `failed`/`read` que o canal já reportou (#26).
-          const causa = erro instanceof ApprovedReplyReceiptPersistenceError ? erro.cause : null;
-          const codigo =
-            causa !== null && typeof causa === "object" && "code" in causa
-              ? String((causa as { code?: unknown }).code ?? "")
-              : "";
-          if (erro instanceof ApprovedReplyReceiptPersistenceError && codigo === "23505" && externalId) {
-            const confirmado = await lerEcoDaApi();
-            if (!confirmado) {
-              // 23505 sem uma linha de callback confirmada não é o conflito que
-              // este caminho sabe resolver: não retenta.
-              throw erro;
-            }
-            estadoDoCallback = confirmado;
-            await marcarEcoParaORpc();
-            try {
-              message = (await registrar()) as unknown as Message;
-              await restaurarEstadoDoCallback();
-            } catch (segundo) {
-              await restaurarEstadoDoCallback();
-              throw segundo;
-            }
-          } else {
-            // O RPC pode ter commitado e só a resposta se perdeu: repõe o estado
-            // que o callback trazia, sem repetir a escrita.
-            await restaurarEstadoDoCallback();
-            throw erro;
-          }
+          // Uma resposta perdida depois do commit já apagou o callback; não
+          // há prova para repetir. Se o callback do MESMO envio continua lá,
+          // a transação não commitou e repetir a leitura/registro é seguro
+          // (uma única vez), sem reenviar a mensagem. Um timeout antes do
+          // commit, com o provedor já tendo aceitado, cai neste ramo.
+          if (!(await callbackDoMesmoEnvioAindaExiste())) throw erro;
+          message = (await registrar()) as unknown as Message;
         }
       } else {
       const candidatosDoEco = externalId

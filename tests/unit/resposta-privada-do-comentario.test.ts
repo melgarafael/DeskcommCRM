@@ -58,7 +58,7 @@ type Linha = Record<string, unknown>;
 
 const estado: Record<string, Linha[]> = {};
 const eventos: Linha[] = [];
-let modoDoReceipt: "normal" | "falha_antes" | "perde_resposta" = "normal";
+let modoDoReceipt: "normal" | "falha_antes" | "falha_primeira" | "perde_resposta" = "normal";
 let chamadasDoReceipt = 0;
 let aoChamarReceipt: (() => Promise<void>) | undefined;
 const upsertsDoComentario: Array<{ onConflict?: string; ignoreDuplicates?: boolean }> = [];
@@ -236,11 +236,14 @@ function construtor(
     limit: () => q,
     maybeSingle: async () => {
       const { data, error } = resolver();
-      return { data: data[0] ?? null, error };
+      // O PostgREST devolve uma LINHA nova, não uma referência viva ao dublê.
+      // Sem o clone, uma atualização posterior do callback (message.failed/read)
+      // mutava o objeto já capturado pelo handler e escondia a corrida.
+      return { data: data[0] ? structuredClone(data[0]) : null, error };
     },
     single: async () => {
       const { data, error } = resolver();
-      return { data: data[0] ?? null, error };
+      return { data: data[0] ? structuredClone(data[0]) : null, error };
     },
     then: (ok: (v: unknown) => unknown) => Promise.resolve(resolver()).then(ok),
   };
@@ -289,31 +292,41 @@ const admin = {
       if (modoDoReceipt === "falha_antes") {
         return { data: null, error: { message: "timeout antes do commit" } };
       }
+      if (modoDoReceipt === "falha_primeira" && chamadasDoReceipt === 1) {
+        return { data: null, error: { message: "timeout antes do commit" } };
+      }
       const mensagem = String(args.p_message);
       const externo = String(args.p_external ?? "");
       const mensagens = (estado.messages ??= []);
-      // Fiel à função do baseline: só apaga a linha de eco de DISPOSITIVO.
-      estado.messages = mensagens.filter(
+      // Fiel à transação nova: escolhe a linha mais recente do callback pelo
+      // external_id exato e pelo mesmo envio (org/conversa/sessão/contato,
+      // saída), captura status/tempos/erro, apaga a duplicata e grava no
+      // original MANTENDO o sent_via original.
+      const candidatos = mensagens.filter(
         (m) =>
-          !(
-            m.organization_id === args.p_org &&
-            m.sent_via === "external_device" &&
-            m.external_id === externo &&
-            m.id !== mensagem
-          ),
+          m.id !== mensagem &&
+          m.organization_id === args.p_org &&
+          (m.sent_via === "automation" || m.sent_via === "external_device") &&
+          m.external_id === externo,
       );
-      // A automação (callback `sentVia=api`) NÃO é apagada pela função; se ela
-      // ocupa o id, o UPDATE colide no unique — é o defeito da opinião 17.
-      if (
-        (estado.messages ?? []).some(
-          (m) => m.id !== mensagem && m.organization_id === args.p_org && m.external_id === externo,
-        )
-      ) {
-        return { data: null, error: { code: "23505", message: "duplicate key" } };
-      }
+      const callback = [...candidatos].sort((a, b) => {
+        const ua = String(a.updated_at ?? a.created_at ?? "");
+        const ub = String(b.updated_at ?? b.created_at ?? "");
+        return ua === ub ? String(b.id).localeCompare(String(a.id)) : ub.localeCompare(ua);
+      })[0];
+      estado.messages = mensagens.filter((m) => !candidatos.includes(m));
       const linha = (estado.messages ?? []).find((m) => m.id === mensagem);
       if (!linha) return { data: null, error: null };
-      Object.assign(linha, { status: "sent", external_id: externo, ack: 0 });
+      Object.assign(linha, {
+        external_id: externo,
+        status: callback?.status ?? "sent",
+        ack: callback?.ack ?? 0,
+        ...(callback?.sent_at ? { sent_at: callback.sent_at } : {}),
+        ...(callback?.delivered_at ? { delivered_at: callback.delivered_at } : {}),
+        ...(callback?.read_at ? { read_at: callback.read_at } : {}),
+        ...(callback?.error_code ? { error_code: callback.error_code } : {}),
+        ...(callback?.error_message ? { error_message: callback.error_message } : {}),
+      });
       if (modoDoReceipt === "perde_resposta" && args.p_job === "job-1") {
         // O commit já aconteceu; a resposta se perde e o canal reporta falha
         // nesse intervalo. O handler não pode repetir a escrita.
@@ -925,6 +938,22 @@ describe("callback API do envio normal do atendente", () => {
     expect(uma[0]).toMatchObject({ sent_via: "ai", status: "read", read_at: lidoEm });
   });
 
+  it("timeout antes do commit com callback do mesmo envio repete só o recibo", async () => {
+    await entregar(callbackDoEnvio());
+    modoDoReceipt = "falha_primeira";
+
+    await sendMessageHandler(admin, ctxDaRespostaAprovada(), inputDoHandler);
+
+    expect(socialRequestMock).toHaveBeenCalledTimes(1);
+    expect(enviados()).toHaveLength(1);
+    expect(enviados()[0]).toMatchObject({
+      sent_via: "ai",
+      status: "sent",
+      external_id: EXTERNO,
+    });
+    expect(chamadasDoReceipt).toBe(2);
+  });
+
   it("callback entre a consulta e o RPC: reencontra o id e deixa uma linha ai/sent", async () => {
     aoChamarReceipt = async () => {
       const r = await entregar(callbackDoEnvio());
@@ -940,7 +969,7 @@ describe("callback API do envio normal do atendente", () => {
       status: "sent",
       external_id: EXTERNO,
     });
-    expect(chamadasDoReceipt).toBe(2);
+    expect(chamadasDoReceipt).toBe(1);
   });
 
   it("callback failed/read no vão entre a consulta e o RPC preserva o estado e o horário", async () => {
@@ -961,7 +990,34 @@ describe("callback API do envio normal do atendente", () => {
       external_id: EXTERNO,
     });
     expect(uma[0]!.read_at).toBeTruthy();
-    expect(chamadasDoReceipt).toBe(2);
+    expect(chamadasDoReceipt).toBe(1);
+  });
+
+  it("status posterior à leitura e anterior ao RPC não se perde", async () => {
+    await entregar(callbackDoEnvio());
+    aoChamarReceipt = async () => {
+      await entregar(callbackDoEnvio({ event: "message.failed", id: "evt-failed-gap" }));
+    };
+
+    await sendMessageHandler(admin, ctxDaRespostaAprovada(), inputDoHandler);
+
+    const uma = enviados();
+    expect(uma).toHaveLength(1);
+    expect(uma[0]).toMatchObject({ sent_via: "ai", status: "failed", external_id: EXTERNO });
+  });
+
+  it("falha antes do commit não reporta sucesso e preserva o callback rastreável", async () => {
+    await entregar(callbackDoEnvio());
+    await entregar(callbackDoEnvio({ event: "message.failed", id: "evt-failed-rollback" }));
+    modoDoReceipt = "falha_antes";
+
+    await expect(sendMessageHandler(admin, ctxDaRespostaAprovada(), inputDoHandler)).rejects.toThrow();
+
+    const comId = (estado.messages ?? []).find((m) => m.external_id === EXTERNO);
+    expect(comId).toBeDefined();
+    expect(comId!.sent_via).toBe("automation");
+    expect(comId!.status).toBe("failed");
+    expect(comId!.external_id).toBe(EXTERNO);
   });
 
   it("resposta aprovada: RPC falha antes do commit ainda deixa o id externo rastreável", async () => {
@@ -971,7 +1027,11 @@ describe("callback API do envio normal do atendente", () => {
 
     const comId = (estado.messages ?? []).find((m) => m.external_id === EXTERNO);
     expect(comId).toBeDefined();
-    expect(comId!.sent_via).toBe("external_device");
+    // O callback nasceu `automation`; o reparo não pode apresentá-lo como
+    // "Celular" só para o RPC conseguir apagá-lo. A fonte real e o external_id
+    // precisam sobreviver à falha.
+    expect(comId!.sent_via).toBe("automation");
+    expect(comId!.external_id).toBe(EXTERNO);
     // O callback posterior continua encontrando a linha pelo id externo.
     await entregar(callbackDoEnvio({ event: "message.read", id: "evt-read-2" }));
     expect((estado.messages ?? []).find((m) => m.external_id === EXTERNO)!.status).toBe("read");
