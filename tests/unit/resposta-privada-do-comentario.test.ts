@@ -60,6 +60,7 @@ const estado: Record<string, Linha[]> = {};
 const eventos: Linha[] = [];
 let modoDoReceipt: "normal" | "falha_antes" | "perde_resposta" = "normal";
 let chamadasDoReceipt = 0;
+let aoChamarReceipt: (() => Promise<void>) | undefined;
 const upsertsDoComentario: Array<{ onConflict?: string; ignoreDuplicates?: boolean }> = [];
 
 function zerar() {
@@ -92,6 +93,7 @@ function zerar() {
   eventos.length = 0;
   modoDoReceipt = "normal";
   chamadasDoReceipt = 0;
+  aoChamarReceipt = undefined;
   upsertsDoComentario.length = 0;
 }
 
@@ -279,6 +281,11 @@ const admin = {
     if (nome === "fn_reply_prepare") return { data: true, error: null };
     if (nome === "fn_reply_record_receipt") {
       chamadasDoReceipt += 1;
+      if (aoChamarReceipt) {
+        const uma = aoChamarReceipt;
+        aoChamarReceipt = undefined;
+        await uma();
+      }
       if (modoDoReceipt === "falha_antes") {
         return { data: null, error: { message: "timeout antes do commit" } };
       }
@@ -916,6 +923,45 @@ describe("callback API do envio normal do atendente", () => {
     const uma = enviados();
     expect(uma).toHaveLength(1);
     expect(uma[0]).toMatchObject({ sent_via: "ai", status: "read", read_at: lidoEm });
+  });
+
+  it("callback entre a consulta e o RPC: reencontra o id e deixa uma linha ai/sent", async () => {
+    aoChamarReceipt = async () => {
+      const r = await entregar(callbackDoEnvio());
+      expect(r).toMatchObject({ ok: true });
+    };
+
+    await sendMessageHandler(admin, ctxDaRespostaAprovada(), inputDoHandler);
+
+    expect(socialRequestMock).toHaveBeenCalledTimes(1);
+    expect(enviados()).toHaveLength(1);
+    expect(enviados()[0]).toMatchObject({
+      sent_via: "ai",
+      status: "sent",
+      external_id: EXTERNO,
+    });
+    expect(chamadasDoReceipt).toBe(2);
+  });
+
+  it("callback failed/read no vão entre a consulta e o RPC preserva o estado e o horário", async () => {
+    aoChamarReceipt = async () => {
+      await entregar(callbackDoEnvio());
+      await entregar(callbackDoEnvio({ event: "message.read", id: "evt-read-gap" }));
+      const linha = (estado.messages ?? []).find((m) => m.external_id === EXTERNO)!;
+      linha.read_at = new Date().toISOString();
+    };
+
+    await sendMessageHandler(admin, ctxDaRespostaAprovada(), inputDoHandler);
+
+    const uma = enviados();
+    expect(uma).toHaveLength(1);
+    expect(uma[0]).toMatchObject({
+      sent_via: "ai",
+      status: "read",
+      external_id: EXTERNO,
+    });
+    expect(uma[0].read_at).toBeTruthy();
+    expect(chamadasDoReceipt).toBe(2);
   });
 
   it("resposta aprovada: RPC falha antes do commit ainda deixa o id externo rastreável", async () => {
