@@ -156,6 +156,14 @@ describe("isPublicPath", () => {
     expect(isPublicPath("/api/v1/webchat/abertura/qualquer")).toBe(false);
   });
 
+  it("libera a aparência da bolha só com a chave pública na forma certa, sem sub-path", () => {
+    expect(isPublicPath("/api/v1/webchat/bolha/wck_abc")).toBe(true);
+    expect(isPublicPath("/api/v1/webchat/bolha")).toBe(false);
+    expect(isPublicPath("/api/v1/webchat/bolha/")).toBe(false);
+    expect(isPublicPath("/api/v1/webchat/bolha/outra")).toBe(false);
+    expect(isPublicPath("/api/v1/webchat/bolha/wck_abc/x")).toBe(false);
+  });
+
   /**
    * A janela do chat (spec 36, F2): o visitante abre `/chat/<chave>` sem sessão. A chave pública é a
    * única coisa que a URL leva; a autoridade mora na rota. Âncora `$`: nenhum sub-path nasce público.

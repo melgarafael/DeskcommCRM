@@ -29,6 +29,10 @@ interface ModuloDaBolha {
   alvoDoScript: (src: string) => string | null;
   /** Fazenda pura: devolve { autoAbrirSegundos, som } quando o dado é um `ajustes` válido. */
   ajustesDaMensagem: (dado: unknown) => { autoAbrirSegundos: number; som: boolean } | null;
+  /** Função pura: a aparência lida da resposta da rota da bolha, ou null quando não há nada a aplicar. */
+  aparenciaDaResposta: (
+    corpo: unknown,
+  ) => { texto: string | null; imagem: string | null; cor: string | null; corTexto: string | null } | null;
 }
 
 // import.meta.url não é um file: dentro do jsdom; a raiz do repositório é o cwd do vitest.
@@ -490,18 +494,35 @@ describe("montagem no DOM", () => {
     expect(document.querySelector("iframe")).not.toBeNull();
   });
 
-  it("o arquivo não contém eval(, new Function, innerHTML, console.log, fetch(, document.cookie", () => {
+  it("o arquivo não contém eval(, new Function, innerHTML, console.log, document.cookie", () => {
     const texto = readFileSync(CAMINHO, "utf8");
     for (const proibido of [
       "eval(",
       "new Function",
       "innerHTML",
       "console.log",
-      "fetch(",
       "document.cookie",
+      "XMLHttpRequest",
+      "sendBeacon",
     ]) {
       expect(texto).not.toContain(proibido);
     }
+  });
+
+  // Esta cerca proibia qualquer `fetch(`. Passou a aceitar UM, o da aparência da bolha: o código
+  // colado no site só leva a chave, e é por esse pedido que a bolha conhece a frase, a imagem e a
+  // cor sem ninguém trocar o código. O que segue travado: é um só, vai à rota da bolha na origem
+  // do CRM, sem credencial, sem referrer, sem cabeçalho e sem corpo.
+  it("o arquivo faz uma única requisição, a da aparência da bolha, sem credencial e sem corpo", () => {
+    const texto = readFileSync(CAMINHO, "utf8");
+    expect(texto.split("fetch(").length - 1).toBe(1);
+    const chamada = /window\.fetch\(([\s\S]*?)\}\);/.exec(texto)?.[1] ?? "";
+    expect(chamada).toContain("origem + ROTA_DA_BOLHA + chave");
+    expect(chamada).toContain('method: "GET"');
+    expect(chamada).toContain('credentials: "omit"');
+    expect(chamada).toContain('referrerPolicy: "no-referrer"');
+    expect(chamada).not.toContain("body");
+    expect(chamada).not.toContain("headers");
   });
 });
 
@@ -1075,5 +1096,343 @@ describe("ajustes e resposta - comportamento da bolha (Tarefa 10b)", () => {
     vi.useFakeTimers();
     vi.advanceTimersByTime(60000);
     expect(iframe.style.display).toBe("none");
+  });
+});
+
+/** --- Tema da bolha: frase, imagem e cor vindas da rota de aparência --- */
+
+describe("aparenciaDaResposta (tema da bolha)", () => {
+  it("lê a frase, a imagem, a cor e a cor do texto", () => {
+    expect(
+      modulo.aparenciaDaResposta({
+        data: {
+          texto: "Olá! Como posso ajudar?",
+          imagem_url: "https://cdn.exemplo.com.br/mascote.gif",
+          cor: "#0b3d91",
+          cor_texto: "#ffffff",
+        },
+      }),
+    ).toEqual({
+      texto: "Olá! Como posso ajudar?",
+      imagem: "https://cdn.exemplo.com.br/mascote.gif",
+      cor: "#0b3d91",
+      corTexto: "#ffffff",
+    });
+  });
+
+  it.each([
+    ["tudo nulo (sem tema)", { data: { texto: null, imagem_url: null, cor: null, cor_texto: null } }],
+    ["sem data", { texto: "Oi" }],
+    ["data que não é objeto", { data: "Oi" }],
+    ["nulo", null],
+    ["texto", "Oi"],
+    ["erro da API", { error: { code: "not_found", message: "Not found." } }],
+    ["só campos fora da régua", { data: { texto: "   ", imagem_url: "http://x.exemplo.com.br/a.png", cor: "red" } }],
+  ])("devolve null para %s", (_nome, corpo) => {
+    expect(modulo.aparenciaDaResposta(corpo)).toBeNull();
+  });
+
+  it.each([
+    ["javascript:", "javascript:alert(1)"],
+    ["data:", "data:image/svg+xml,<svg onload=alert(1)>"],
+    ["http comum", "http://cdn.exemplo.com.br/a.png"],
+    ["relativa", "/mascote.png"],
+    ["protocolo relativo", "//cdn.exemplo.com.br/a.png"],
+    ["longa demais", "https://cdn.exemplo.com.br/" + "a".repeat(300)],
+    ["número", 5],
+  ])("imagem inválida (%s) é ignorada, e a frase continua valendo", (_nome, imagem_url) => {
+    expect(modulo.aparenciaDaResposta({ data: { texto: "Oi", imagem_url } })).toEqual({
+      texto: "Oi",
+      imagem: null,
+      cor: null,
+      corTexto: null,
+    });
+  });
+
+  it("frase acima de 60 caracteres é ignorada (não cortada), e a cor continua valendo", () => {
+    expect(
+      modulo.aparenciaDaResposta({ data: { texto: "a".repeat(61), cor: "#0b3d91", cor_texto: "#ffffff" } }),
+    ).toEqual({ texto: null, imagem: null, cor: "#0b3d91", corTexto: "#ffffff" });
+  });
+
+  it.each(["red", "#123", "#11223344", "rgb(0,0,0)", "#12345g", "#0b3d91;background:url(x)"])(
+    "cor inválida (%j) é ignorada",
+    (cor) => {
+      expect(modulo.aparenciaDaResposta({ data: { texto: "Oi", cor, cor_texto: "#ffffff" } })).toEqual({
+        texto: "Oi",
+        imagem: null,
+        cor: null,
+        corTexto: null,
+      });
+    },
+  );
+
+  it("cor do texto inválida cai fora sem derrubar a cor", () => {
+    expect(modulo.aparenciaDaResposta({ data: { cor: "#0b3d91", cor_texto: "branco" } })).toEqual({
+      texto: null,
+      imagem: null,
+      cor: "#0b3d91",
+      corTexto: null,
+    });
+  });
+});
+
+describe("tema da bolha - montagem no DOM", () => {
+  const SRC_CRM = "https://crm.exemplo.com.br/webchat.js";
+  const fetchOriginal = globalThis.fetch;
+  let chamadas: Array<{ url: string; init: Record<string, unknown> }> = [];
+
+  afterEach(() => {
+    document.querySelectorAll("script[src], iframe, button, div").forEach((el) => el.remove());
+    delete (window as unknown as Record<string, unknown>).__webchatMontado;
+    delete (window as unknown as Record<string, unknown>).matchMedia;
+    delete requerer.cache[requerer.resolve(CAMINHO)];
+    globalThis.fetch = fetchOriginal;
+    chamadas = [];
+    vi.useRealTimers();
+  });
+
+  /** Troca o `fetch` por um que responde com o corpo dado (ou rejeita, com `null`). */
+  function responderCom(corpo: unknown, ok = true): void {
+    globalThis.fetch = ((url: string, init: Record<string, unknown>) => {
+      chamadas.push({ url, init });
+      if (corpo === null) return Promise.reject(new TypeError("fetch failed"));
+      return Promise.resolve({ ok, status: ok ? 200 : 404, json: () => Promise.resolve(corpo) });
+    }) as unknown as typeof fetch;
+  }
+
+  async function montar(src = `${SRC_CRM}?k=wck_abc`): Promise<HTMLButtonElement> {
+    const script = document.createElement("script");
+    script.src = src;
+    document.head.appendChild(script);
+    delete requerer.cache[requerer.resolve(CAMINHO)];
+    requerer(CAMINHO);
+    // A resposta chega em microtarefas: duas voltas (json e leitura) mais uma de folga.
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    return document.querySelector("button") as HTMLButtonElement;
+  }
+
+  /** O texto próprio do botão, sem o contador nem o balão. */
+  function rotuloDe(bolha: HTMLButtonElement): string {
+    return bolha.firstChild?.nodeValue ?? "";
+  }
+
+  it("pede a aparência à rota da bolha na origem do CRM, sem credencial, sem referrer e sem corpo", async () => {
+    responderCom({ data: { texto: null, imagem_url: null, cor: null, cor_texto: null } });
+    await montar();
+    expect(chamadas).toHaveLength(1);
+    expect(chamadas[0]!.url).toBe("https://crm.exemplo.com.br/api/v1/webchat/bolha/wck_abc");
+    expect(chamadas[0]!.init).toEqual({
+      method: "GET",
+      mode: "cors",
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+    });
+  });
+
+  it("sem tema (tudo nulo), a bolha fica idêntica à de sempre", async () => {
+    responderCom({ data: { texto: null, imagem_url: null, cor: null, cor_texto: null } });
+    const bolha = await montar();
+    expect(rotuloDe(bolha)).toBe("Chat");
+    expect(bolha.style.background).toBe("rgb(31, 41, 55)");
+    expect(bolha.style.color).toBe("rgb(255, 255, 255)");
+    expect(bolha.style.height).toBe("48px");
+    expect(bolha.style.padding).toBe("0px 18px");
+    expect(bolha.getAttribute("aria-label")).toBe("Abrir chat");
+    expect(bolha.querySelector("img")).toBeNull();
+    expect(bolha.children.length).toBe(1); // só o contador
+  });
+
+  it.each([
+    ["a rede falha", null, true],
+    ["a rota responde 404", { error: { code: "not_found", message: "Not found." } }, false],
+    ["a resposta não é a esperada", { data: "<script>alert(1)</script>" }, true],
+  ])("quando %s, a bolha fica como está e nada lança", async (_nome, corpo, ok) => {
+    responderCom(corpo, ok);
+    const bolha = await montar();
+    expect(rotuloDe(bolha)).toBe("Chat");
+    expect(bolha.style.background).toBe("rgb(31, 41, 55)");
+    expect(bolha.children.length).toBe(1);
+  });
+
+  it("formato embutido não tem bolha e não pede aparência", async () => {
+    responderCom({ data: { texto: "Oi", imagem_url: null, cor: null, cor_texto: null } });
+    const alvo = document.createElement("div");
+    alvo.id = "webchat-aqui";
+    document.body.appendChild(alvo);
+    const script = document.createElement("script");
+    script.src = `${SRC_CRM}?k=wck_abc&f=embutido`;
+    script.setAttribute("data-webchat-alvo", "#webchat-aqui");
+    document.head.appendChild(script);
+    delete requerer.cache[requerer.resolve(CAMINHO)];
+    requerer(CAMINHO);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(chamadas).toHaveLength(0);
+  });
+
+  it("frase e cor: a pílula leva a frase no lugar de Chat, a cor e o texto calculado", async () => {
+    responderCom({
+      data: { texto: "Olá! Como posso ajudar?", imagem_url: null, cor: "#ffeb3b", cor_texto: "#111827" },
+    });
+    const bolha = await montar();
+    expect(rotuloDe(bolha)).toBe("Olá! Como posso ajudar?");
+    expect(bolha.style.background).toBe("rgb(255, 235, 59)");
+    expect(bolha.style.color).toBe("rgb(17, 24, 39)");
+    expect(bolha.querySelector("img")).toBeNull();
+  });
+
+  it("só a frase, sem cor: mantém o cinza e o branco de sempre", async () => {
+    responderCom({ data: { texto: "Fale com a gente", imagem_url: null, cor: null, cor_texto: null } });
+    const bolha = await montar();
+    expect(rotuloDe(bolha)).toBe("Fale com a gente");
+    expect(bolha.style.background).toBe("rgb(31, 41, 55)");
+    expect(bolha.style.color).toBe("rgb(255, 255, 255)");
+  });
+
+  it("com frase, o nome acessível do botão inclui a frase, aberto e fechado", async () => {
+    responderCom({ data: { texto: "Fale com a gente", imagem_url: null, cor: null, cor_texto: null } });
+    const bolha = await montar();
+    expect(bolha.getAttribute("aria-label")).toBe("Abrir chat: Fale com a gente");
+    fireEvent.click(bolha);
+    expect(bolha.getAttribute("aria-label")).toBe("Fechar chat: Fale com a gente");
+  });
+
+  it("frase com HTML entra como texto, sem virar elemento", async () => {
+    responderCom({
+      data: { texto: "<img src=x onerror=alert(1)>", imagem_url: null, cor: null, cor_texto: null },
+    });
+    const bolha = await montar();
+    expect(rotuloDe(bolha)).toBe("<img src=x onerror=alert(1)>");
+    expect(bolha.querySelector("img")).toBeNull();
+  });
+
+  it("imagem: entra decorativa, sem referrer, e só troca o botão depois de carregar", async () => {
+    responderCom({
+      data: {
+        texto: "Olá! Como posso ajudar?",
+        imagem_url: "https://cdn.exemplo.com.br/mascote.gif",
+        cor: "#0b3d91",
+        cor_texto: "#ffffff",
+      },
+    });
+    const bolha = await montar();
+    const imagem = bolha.querySelector("img") as HTMLImageElement;
+    expect(imagem).not.toBeNull();
+    expect(imagem.getAttribute("src")).toBe("https://cdn.exemplo.com.br/mascote.gif");
+    expect(imagem.getAttribute("alt")).toBe("");
+    expect(imagem.getAttribute("referrerpolicy")).toBe("no-referrer");
+    // Ainda carregando: a bolha de sempre continua na tela.
+    expect(imagem.style.display).toBe("none");
+    expect(rotuloDe(bolha)).toBe("Chat");
+
+    imagem.dispatchEvent(new Event("load"));
+
+    expect(imagem.style.display).toBe("block");
+    expect(rotuloDe(bolha)).toBe("");
+    expect(bolha.style.backgroundColor).toBe("transparent");
+    const frase = bolha.querySelector('[data-webchat="frase"]') as HTMLElement;
+    expect(frase.textContent).toBe("Olá! Como posso ajudar?");
+    expect(frase.style.background).toBe("rgb(11, 61, 145)");
+    expect(bolha.getAttribute("aria-label")).toBe("Abrir chat: Olá! Como posso ajudar?");
+    // O contador de não lidas segue sendo o primeiro <span> do botão.
+    expect(bolha.querySelector("span")!.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("imagem que não carrega sai do botão, e vale a pílula com a frase e a cor", async () => {
+    responderCom({
+      data: {
+        texto: "Fale com a gente",
+        imagem_url: "https://cdn.exemplo.com.br/sumiu.png",
+        cor: "#0b3d91",
+        cor_texto: "#ffffff",
+      },
+    });
+    const bolha = await montar();
+    (bolha.querySelector("img") as HTMLImageElement).dispatchEvent(new Event("error"));
+    expect(bolha.querySelector("img")).toBeNull();
+    expect(rotuloDe(bolha)).toBe("Fale com a gente");
+    expect(bolha.style.background).toBe("rgb(11, 61, 145)");
+  });
+
+  it("só a imagem, sem frase: sem balão, e o nome do botão continua Abrir chat", async () => {
+    responderCom({
+      data: { texto: null, imagem_url: "https://cdn.exemplo.com.br/mascote.png", cor: null, cor_texto: null },
+    });
+    const bolha = await montar();
+    (bolha.querySelector("img") as HTMLImageElement).dispatchEvent(new Event("load"));
+    expect(bolha.querySelector('[data-webchat="frase"]')).toBeNull();
+    expect(bolha.getAttribute("aria-label")).toBe("Abrir chat");
+  });
+
+  it("à direita a imagem fica na ponta (row-reverse); à esquerda, row", async () => {
+    const corpo = {
+      data: { texto: "Oi", imagem_url: "https://cdn.exemplo.com.br/m.png", cor: null, cor_texto: null },
+    };
+    responderCom(corpo);
+    let bolha = await montar();
+    (bolha.querySelector("img") as HTMLImageElement).dispatchEvent(new Event("load"));
+    expect(bolha.style.flexDirection).toBe("row-reverse");
+
+    document.querySelectorAll("script[src], iframe, button").forEach((el) => el.remove());
+    delete (window as unknown as Record<string, unknown>).__webchatMontado;
+    responderCom(corpo);
+    bolha = await montar(`${SRC_CRM}?k=wck_abc&p=esquerda`);
+    (bolha.querySelector("img") as HTMLImageElement).dispatchEvent(new Event("load"));
+    expect(bolha.style.flexDirection).toBe("row");
+  });
+
+  it("com reduzir movimento, a imagem e o balão aparecem sem transição", async () => {
+    (window as unknown as Record<string, unknown>).matchMedia = (consulta: string) => ({
+      matches: consulta.includes("prefers-reduced-motion"),
+    });
+    responderCom({
+      data: { texto: "Oi", imagem_url: "https://cdn.exemplo.com.br/m.png", cor: null, cor_texto: null },
+    });
+    const bolha = await montar();
+    const imagem = bolha.querySelector("img") as HTMLImageElement;
+    imagem.dispatchEvent(new Event("load"));
+    expect(imagem.style.transition).toBe("");
+    expect(imagem.style.opacity).toBe("");
+    expect((bolha.querySelector('[data-webchat="frase"]') as HTMLElement).style.transition).toBe("");
+  });
+
+  it("sem reduzir movimento, a imagem entra com transição de opacidade", async () => {
+    responderCom({
+      data: { texto: null, imagem_url: "https://cdn.exemplo.com.br/m.png", cor: null, cor_texto: null },
+    });
+    const bolha = await montar();
+    vi.useFakeTimers();
+    const imagem = bolha.querySelector("img") as HTMLImageElement;
+    imagem.dispatchEvent(new Event("load"));
+    expect(imagem.style.opacity).toBe("0");
+    expect(imagem.style.transition).toContain("opacity");
+    vi.advanceTimersByTime(50);
+    expect(imagem.style.opacity).toBe("1");
+  });
+
+  it("aparência que chega depois de desmontar não mexe em nada", async () => {
+    let resolver: (valor: unknown) => void = () => undefined;
+    globalThis.fetch = (() =>
+      new Promise((r) => {
+        resolver = r;
+      })) as unknown as typeof fetch;
+    const bolha = await montar();
+    (window as unknown as { __webchat: { remover: () => void } }).__webchat.remover();
+    resolver({
+      ok: true,
+      json: () => Promise.resolve({ data: { texto: "Oi", imagem_url: null, cor: "#0b3d91", cor_texto: "#ffffff" } }),
+    });
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(rotuloDe(bolha)).toBe("Chat");
+    expect(bolha.style.background).toBe("rgb(31, 41, 55)");
+  });
+
+  it("o foco continua visível na bolha com tema", async () => {
+    responderCom({ data: { texto: "Oi", imagem_url: null, cor: "#0b3d91", cor_texto: "#ffffff" } });
+    const bolha = await montar();
+    bolha.dispatchEvent(new Event("focus"));
+    expect(bolha.style.outline).toContain("3px");
+    bolha.dispatchEvent(new Event("blur"));
+    expect(bolha.style.outline).toBe("");
   });
 });

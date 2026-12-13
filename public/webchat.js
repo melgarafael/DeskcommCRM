@@ -6,8 +6,15 @@
  * O script cria uma bolha no canto da tela e um iframe com a janela do chat
  * (`/chat/<chave>`, ver lib/channels/webchat/janela-html.ts). A origem do CRM sai do
  * próprio `src` do script, nunca de parâmetro. Não grava nada no site: sem cookie, sem
- * localStorage, sem requisição de rede, sem <style> global. Sem avaliação de texto como código
- * e sem HTML montado por string.
+ * localStorage, sem <style> global. Sem avaliação de texto como código e sem HTML montado por
+ * string.
+ *
+ * Rede: UMA requisição, e só ela. Um GET sem credencial a `/api/v1/webchat/bolha/<chave>`, na
+ * origem do CRM, que devolve a aparência da bolha (frase, imagem e cor). O código colado no site
+ * só leva a chave, o formato e a posição, e é assim que a bolha conhece o tema sem ninguém
+ * trocar o código já colado. O pedido não leva nada da página (nem endereço, nem referrer, nem
+ * dado do visitante). Se ele falhar, ou se a conexão não tiver tema, a bolha fica como sempre
+ * foi: cinza, com "Chat".
  *
  * Escrito em JavaScript simples, sem módulo e sem build, porque é servido como arquivo
  * estático de public/ (como public/notify-sw.js e public/rastreio/v1.js).
@@ -20,6 +27,13 @@
   var LIMITE_DO_VALOR = 200;
   var LIMITE_DO_BADGE = 99;
   var LARGURA_TELA_CHEIA = 480;
+  var ROTA_DA_BOLHA = "/api/v1/webchat/bolha/";
+  var COR_HEX = /^#[0-9a-fA-F]{6}$/;
+  var LIMITE_DO_TEXTO_DA_BOLHA = 60;
+  var LIMITE_DA_URL_DA_IMAGEM = 300;
+  // O visual de sempre: é para ele que a bolha volta quando não há tema.
+  var FUNDO_PADRAO = "#1f2937";
+  var FRENTE_PADRAO = "#ffffff";
 
   /** Origem (esquema + host + porta) do src do script. Só https, ou http em loopback. */
   function origemDoScript(src) {
@@ -62,6 +76,46 @@
     if (typeof segundos !== "number" || segundos % 1 !== 0 || segundos < 0 || segundos > 120) return null;
     if (typeof som !== "boolean") return null;
     return { autoAbrirSegundos: segundos, som: som };
+  }
+
+  /** URL de imagem aceita na bolha: texto de até 300 caracteres que é uma URL https. Senão, null. */
+  function imagemHttps(valor) {
+    if (typeof valor !== "string" || valor === "" || valor.length > LIMITE_DA_URL_DA_IMAGEM) return null;
+    try {
+      return new URL(valor).protocol === "https:" ? valor : null;
+    } catch (erro) {
+      return null;
+    }
+  }
+
+  /**
+   * Função pura: a aparência da bolha lida da resposta de `/api/v1/webchat/bolha/<chave>`.
+   * Cada campo é conferido de novo aqui (o servidor já conferiu ao gravar): frase de 1 a 60
+   * caracteres, imagem só https, cor só `#rrggbb`. Campo fora da régua é ignorado, sem derrubar
+   * os outros. Sem nenhum campo válido, null: a bolha fica como está.
+   */
+  function aparenciaDaResposta(corpo) {
+    var dados = corpo && typeof corpo === "object" ? corpo.data : null;
+    if (!dados || typeof dados !== "object") return null;
+    var texto = typeof dados.texto === "string" ? dados.texto.trim() : "";
+    if (texto.length > LIMITE_DO_TEXTO_DA_BOLHA) texto = "";
+    var imagem = imagemHttps(dados.imagem_url);
+    var cor = typeof dados.cor === "string" && COR_HEX.test(dados.cor) ? dados.cor : null;
+    var corTexto =
+      cor !== null && typeof dados.cor_texto === "string" && COR_HEX.test(dados.cor_texto)
+        ? dados.cor_texto
+        : null;
+    if (texto === "" && imagem === null && cor === null) return null;
+    return { texto: texto === "" ? null : texto, imagem: imagem, cor: cor, corTexto: corTexto };
+  }
+
+  /** O visitante pediu menos movimento? Sem `matchMedia`, não. */
+  function movimentoReduzido() {
+    try {
+      return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    } catch (erro) {
+      return false;
+    }
   }
 
   /** Posição do `?p=`, se bater na lista fixa. Senão, null. */
@@ -203,6 +257,8 @@
     var contextoDoBip = null; // um AudioContext só por janela: o navegador limita quantos podem existir
     var somAtual = false; // valor de `som` do último `ajustes` válido
     var autoAbrirId = null; // timer do auto-abrir agendado, para poder cancelar na remoção
+    var montada = true; // falso depois de desmontar: a aparência que chegar atrasada não é aplicada
+    var fraseDaBolha = null; // a frase do tema, quando há: entra também no nome acessível do botão
 
     // Listeners de `window` e `document` desta montagem, para removê-los em `remover()`.
     var ouvintes = [];
@@ -246,6 +302,8 @@
     bolha.setAttribute("aria-label", "Abrir chat");
     bolha.setAttribute("aria-expanded", "false");
     bolha.textContent = "Chat";
+    // O nó de texto do rótulo: é ele que o tema troca, sem refazer o botão.
+    var rotulo = bolha.firstChild;
     estilo(bolha, {
       position: "fixed",
       [posicao === "esquerda" ? "left" : "right"]: "20px",
@@ -362,10 +420,156 @@
     function atualizar() {
       iframe.style.display = aberto || formato === "embutido" ? "block" : "none";
       bolha.setAttribute("aria-expanded", aberto ? "true" : "false");
-      bolha.setAttribute("aria-label", aberto ? "Fechar chat" : "Abrir chat");
+      // Com frase visível, o nome acessível a inclui: quem usa leitor de tela ou comando de voz
+      // encontra o botão pelo que está escrito nele.
+      bolha.setAttribute(
+        "aria-label",
+        (aberto ? "Fechar chat" : "Abrir chat") + (fraseDaBolha ? ": " + fraseDaBolha : ""),
+      );
       badge.textContent = String(naoLidas);
       badge.style.display = !aberto && formato !== "embutido" && naoLidas > 0 ? "block" : "none";
       aplicarTamanho();
+    }
+
+    // Entrada suave do que o tema acrescenta. Com "reduzir movimento", aparece de uma vez.
+    function surgir(elemento) {
+      if (movimentoReduzido()) return;
+      elemento.style.opacity = "0";
+      elemento.style.transition = "opacity 0.25s ease";
+      setTimeout(function () {
+        elemento.style.opacity = "1";
+      }, 20);
+    }
+
+    // Tema sem imagem: a mesma pílula de sempre, com a cor e a frase do tema.
+    function aplicarPilula(a) {
+      fraseDaBolha = a.texto;
+      estilo(bolha, {
+        background: a.cor || FUNDO_PADRAO,
+        color: a.cor ? a.corTexto || FRENTE_PADRAO : FRENTE_PADRAO,
+      });
+      if (a.texto) {
+        rotulo.nodeValue = a.texto;
+        // A frase pode ter até 60 caracteres: a pílula cresce para baixo em tela estreita.
+        estilo(bolha, {
+          height: "auto",
+          minHeight: "48px",
+          maxWidth: "min(300px, calc(100vw - 40px))",
+          padding: "10px 18px",
+          lineHeight: "1.3",
+          textAlign: "left",
+          whiteSpace: "normal",
+        });
+      }
+      atualizar();
+    }
+
+    // Tema com imagem: o botão vira a imagem (um mascote, por exemplo) e a frase vira um balão
+    // ao lado dela, do lado de dentro da tela.
+    function aplicarImagem(a, imagem) {
+      fraseDaBolha = a.texto;
+      rotulo.nodeValue = "";
+      estilo(bolha, {
+        display: "flex",
+        // O DOM é [contador][imagem][balão]: à direita a imagem fica na ponta e o balão antes dela.
+        flexDirection: posicao === "esquerda" ? "row" : "row-reverse",
+        alignItems: "center",
+        gap: "10px",
+        height: "auto",
+        padding: "0",
+        background: "transparent",
+        boxShadow: "none",
+        borderRadius: "16px",
+        color: a.cor ? a.corTexto || FRENTE_PADRAO : FRENTE_PADRAO,
+      });
+      estilo(imagem, { display: "block" });
+      surgir(imagem);
+      if (a.texto) {
+        var balao = document.createElement("span");
+        balao.setAttribute("data-webchat", "frase");
+        balao.textContent = a.texto;
+        estilo(balao, {
+          display: "block",
+          maxWidth: "min(240px, calc(100vw - 150px))",
+          padding: "10px 14px",
+          borderRadius: "16px",
+          background: a.cor || FUNDO_PADRAO,
+          lineHeight: "1.3",
+          textAlign: "left",
+          whiteSpace: "normal",
+          boxShadow: "0 6px 20px rgba(0, 0, 0, 0.25)",
+        });
+        bolha.appendChild(balao);
+        surgir(balao);
+      }
+      atualizar();
+    }
+
+    // Aplica a aparência que a rota devolveu. A imagem vem de terceiro: entra como <img>, sem
+    // referrer e decorativa (alt vazio; o nome do botão é o aria-label). Só troca o botão depois
+    // de a imagem carregar; se ela falhar, vale a pílula com a cor e a frase.
+    function aplicarAparencia(a) {
+      if (!a.imagem) {
+        aplicarPilula(a);
+        return;
+      }
+      var imagem = document.createElement("img");
+      imagem.alt = "";
+      imagem.setAttribute("data-webchat", "imagem");
+      imagem.setAttribute("referrerpolicy", "no-referrer");
+      imagem.setAttribute("decoding", "async");
+      imagem.setAttribute("draggable", "false");
+      estilo(imagem, {
+        display: "none",
+        height: "64px",
+        width: "auto",
+        maxWidth: "120px",
+        objectFit: "contain",
+      });
+      var decidido = false;
+      imagem.addEventListener("load", function () {
+        if (decidido || !montada) return;
+        decidido = true;
+        aplicarImagem(a, imagem);
+      });
+      imagem.addEventListener("error", function () {
+        if (decidido || !montada) return;
+        decidido = true;
+        if (imagem.parentNode) imagem.parentNode.removeChild(imagem);
+        aplicarPilula(a);
+      });
+      bolha.appendChild(imagem);
+      imagem.setAttribute("src", a.imagem);
+    }
+
+    // A única requisição deste script: a aparência da bolha. GET sem credencial e sem referrer,
+    // à origem do CRM. Qualquer falha (rede, 404, 429, resposta estranha) deixa a bolha como está.
+    function pedirAparencia() {
+      if (typeof window.fetch !== "function") return;
+      var pedido;
+      try {
+        pedido = window.fetch(origem + ROTA_DA_BOLHA + chave, {
+          method: "GET",
+          mode: "cors",
+          credentials: "omit",
+          referrerPolicy: "no-referrer",
+        });
+      } catch (erro) {
+        return;
+      }
+      if (!pedido || typeof pedido.then !== "function") return;
+      pedido
+        .then(function (resposta) {
+          return resposta && resposta.ok === true ? resposta.json() : null;
+        })
+        .then(function (corpo) {
+          if (!montada) return;
+          var aparencia = aparenciaDaResposta(corpo);
+          if (aparencia) aplicarAparencia(aparencia);
+        })
+        .catch(function () {
+          // Sem aparência: a bolha de sempre.
+        });
     }
 
     // Contexto da página: enviado ao iframe quando ele carrega e quando ele pede.
@@ -464,6 +668,7 @@
     // Desmontagem: some com o que está na tela, com os listeners desta montagem e com o
     // auto-abrir agendado. Não mexe em nada que a página tenha posto no DOM.
     function desmontar() {
+      montada = false;
       desouvir();
       if (autoAbrirId !== null) {
         clearTimeout(autoAbrirId);
@@ -501,6 +706,7 @@
     raiz.appendChild(iframe);
     raiz.appendChild(bolha);
     atualizar();
+    pedirAparencia();
   }
 
   // Toca um bip curto (~0,15 s, 880 Hz) com Web Audio, sem arquivo de áudio nem rede.
@@ -538,6 +744,7 @@
       montarContexto: montarContexto,
       aceitarMensagem: aceitarMensagem,
       ajustesDaMensagem: ajustesDaMensagem,
+      aparenciaDaResposta: aparenciaDaResposta,
     };
   }
 

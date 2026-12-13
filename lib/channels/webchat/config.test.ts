@@ -180,3 +180,60 @@ describe("configuracaoDoChatSchema: teto_anonimo", () => {
     expect(configuracaoDoChatSchema.safeParse({ pausado: true }).success).toBe(true);
   });
 });
+
+describe("configuracaoDoChatSchema: bolha (tema da bolha)", () => {
+  it("aceita a bolha completa", () => {
+    const lido = configuracaoDoChatSchema.safeParse({
+      bolha: {
+        texto: "Olá! Como posso ajudar?",
+        imagem_url: "https://cdn.example.com/mascote.gif",
+        cor: "#0b3d91",
+      },
+    });
+    expect(lido.success).toBe(true);
+  });
+
+  it("bolha é opcional, e cada campo dela também", () => {
+    expect(configuracaoDoChatSchema.safeParse({}).success).toBe(true);
+    expect(configuracaoDoChatSchema.safeParse({ bolha: { texto: "Oi" } }).success).toBe(true);
+    expect(configuracaoDoChatSchema.safeParse({ bolha: { cor: "#ABCDEF" } }).success).toBe(true);
+  });
+
+  it("aceita bolha vazia: é o pedido de tirar o tema da bolha", () => {
+    expect(configuracaoDoChatSchema.safeParse({ bolha: {} }).success).toBe(true);
+  });
+
+  it("apara o texto e a URL", () => {
+    const lido = configuracaoDoChatSchema.parse({
+      bolha: { texto: "  Oi  ", imagem_url: "  https://cdn.example.com/a.png " },
+    });
+    expect(lido.bolha).toEqual({ texto: "Oi", imagem_url: "https://cdn.example.com/a.png" });
+  });
+
+  it.each([
+    ["texto vazio", { texto: "" }],
+    ["texto só de espaços", { texto: "   " }],
+    ["texto com 61 caracteres", { texto: "a".repeat(61) }],
+    ["texto que não é texto", { texto: 5 }],
+    ["imagem http", { imagem_url: "http://cdn.example.com/a.png" }],
+    ["imagem javascript:", { imagem_url: "javascript:alert(1)" }],
+    ["imagem data:", { imagem_url: "data:image/png;base64,abc" }],
+    ["imagem que não é URL", { imagem_url: "mascote.png" }],
+    ["imagem vazia", { imagem_url: "" }],
+    ["imagem com 301 caracteres", { imagem_url: "https://" + "a".repeat(289) + ".com" }],
+    ["cor por nome", { cor: "red" }],
+    ["cor curta", { cor: "#123" }],
+    ["cor com alfa", { cor: "#11223344" }],
+    ["campo fora da lista", { texto: "Oi", onclick: "alert(1)" }],
+  ])("recusa %s", (_nome, bolha) => {
+    expect(configuracaoDoChatSchema.safeParse({ bolha }).success).toBe(false);
+  });
+
+  it("aceita texto com exatamente 60 caracteres e imagem com exatamente 300", () => {
+    const url = "https://" + "a".repeat(288) + ".com";
+    expect(url.length).toBe(300);
+    expect(
+      configuracaoDoChatSchema.safeParse({ bolha: { texto: "a".repeat(60), imagem_url: url } }).success,
+    ).toBe(true);
+  });
+});

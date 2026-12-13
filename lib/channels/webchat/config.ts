@@ -34,6 +34,23 @@ export const TEXTO_DO_AVISO_VERSAO = "v1";
 
 const campoDaColeta = z.enum(["oculto", "opcional", "obrigatorio"]);
 
+/** Cor no formato `#rrggbb`. A mesma régua da `cor` do chat. */
+const corHex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+
+/** URL de imagem que vai para o site do cliente ou para a janela: só https, até 300 caracteres. */
+const urlDeImagemHttps = z
+  .string()
+  .trim()
+  .min(1)
+  .max(300)
+  .refine((v) => {
+    try {
+      return new URL(v).protocol === "https:";
+    } catch {
+      return false;
+    }
+  });
+
 /** O que a conexão pede do visitante no primeiro contato. Campo ausente vale `opcional`. */
 export type ModoDeColeta = z.infer<typeof campoDaColeta>;
 
@@ -135,6 +152,23 @@ export const configuracaoDoChatSchema = z
       .int()
       .min(1)
       .max(TETO_ANONIMO_MAXIMO)
+      .optional(),
+    /**
+     * Aparência da BOLHA (o botão que fica no site do cliente). Tudo opcional; ausente ou `{}` = a
+     * bolha de sempre (cinza, com "Chat"). `texto` é a frase da pílula; `imagem_url` troca o botão
+     * por uma imagem (PNG ou GIF, por exemplo um mascote); `cor` é o fundo da pílula e, ausente,
+     * vale a `cor` do chat quando houver. A rota de quem administra troca o objeto inteiro, como
+     * faz com `coleta`: mandar `{}` tira o tema da bolha. Quem lê é `aparenciaDaBolha` (`bolha.ts`),
+     * e é só isso que a rota pública da bolha devolve.
+     */
+    bolha: z
+      .object({
+        texto: z.string().trim().min(1).max(60),
+        imagem_url: urlDeImagemHttps,
+        cor: corHex,
+      })
+      .partial()
+      .strict()
       .optional(),
   })
   .strict();

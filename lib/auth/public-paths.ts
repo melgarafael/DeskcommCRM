@@ -268,6 +268,10 @@ export const PUBLIC_PATHS: RegExp[] = [
   /^\/api\/v1\/webchat\/mensagens$/,
   /^\/api\/v1\/webchat\/eventos$/,
   /^\/api\/v1\/webchat\/abertura$/,
+  // A APARÊNCIA DA BOLHA: quem pede é o `webchat.js` na página do cliente, sem sessão. Só devolve
+  // frase, imagem e cor da bolha da conexão que a chave pública identifica
+  // (`app/api/v1/webchat/bolha/[chave]/route.ts`). A chave tem a mesma forma de `/chat/<chave>`.
+  /^\/api\/v1\/webchat\/bolha\/wck_[A-Za-z0-9_-]{1,64}$/,
   // A JANELA DO CHAT (spec 36, F2): o visitante abre `/chat/<chave>` sem sessão, dentro de um iframe no
   // site do cliente. A chave pública é o único dado da URL; a autoridade e a organização mora na rota
   // (`app/chat/[chave]/route.ts`). Âncora `$`: `/chat/` e sub-paths não nascem públicos de carona.
