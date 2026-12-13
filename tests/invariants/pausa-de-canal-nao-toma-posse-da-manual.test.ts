@@ -14,7 +14,7 @@ import pg from "pg";
  *   (c) na PASSAGEM DE POSSE para outra janela aberta, ela vira `schedule` da
  *       herdeira e o fim dela religa o canal.
  *
- * A 9711 põe um invólucro na frente da peça de escrita: trava a linha, confere
+ * A 9712 põe um invólucro na frente da peça de escrita: trava a linha, confere
  * o estado de AGORA contra o esperado pela rodada e devolve -1 quando mudou.
  * Aqui se mede o efeito no Postgres real, nos três caminhos, com o controle
  * positivo de cada um e o caminho manual intacto.
@@ -43,7 +43,7 @@ const CANAL_INEXISTENTE = "ca610000-0000-4000-8000-0000000000ff";
 
 type Estado = { disabled?: unknown; disabled_by?: unknown; disabled_schedule_id?: unknown };
 
-/** A escrita da agenda, com o estado que a rodada leu (a 9711). */
+/** A escrita da agenda, com o estado que a rodada leu (a 9712). */
 async function escritaDaAgenda(opts: {
   canal?: string;
   desativado: boolean;

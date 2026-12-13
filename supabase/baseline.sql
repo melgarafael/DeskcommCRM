@@ -93124,14 +93124,14 @@ comment on index public.idx_contacts_email_trgm is
 comment on index public.idx_conversations_preview_trgm is
   'Trigramas de conversations.last_message_preview para `ilike ''%termo%''` (#4326, item 4). Último braço sem índice do `or` da busca do Inbox pelo token: medido, 19.999 linhas e 9,2 ms contra 0,09 ms com o índice. Mantido a cada mensagem nova da conversa (custo do GIN), e sem efeito sob RLS (ilike não é leakproof).';
 
--- ---- a escrita da agenda de pausa não toma posse da pausa manual (migration 9711, #6121) ----
--- Espelho de supabase/migrations/20261213150000_9711_pausa_de_canal_condicional.sql.
+-- ---- a escrita da agenda de pausa não toma posse da pausa manual (migration 9712, #6121) ----
+-- Espelho de supabase/migrations/20261213170000_9712_pausa_de_canal_condicional.sql.
 -- A rodada lê o metadata uma vez; a escrita confere o estado de AGORA na linha
 -- do canal e desiste (-1) quando a pausa manual chegou no meio. A peça da 0626
 -- fica intacta; o caminho manual segue sem condição. Antes da VARREDURA anon.
 
 -- manifest: **A escrita da janela de pausa só vale se o canal ainda estiver no estado que a rodada leu.** A rodada lê `id, metadata` de todos os canais uma vez e decide a elegibilidade sobre essa cópia; `fn_definir_pausa_de_canal` grava conferindo só organização, canal e `archived_at`. Se o operador pausa à mão entre a leitura e a escrita, a agenda toma posse da pausa manual (ou a sobrescreve) e o canal é religado no fim da janela. `fn_definir_pausa_de_canal_condicional` trava a linha (`for no key update`), confere o estado de AGORA contra o esperado pela rodada e só então delega para a `fn_definir_pausa_de_canal` (intacta): devolve 1 quando gravou, 0 quando o canal não existe/foi arquivado e -1 quando o estado mudou desde a leitura. A pausa manual (`fn_definir_canal_desativado`) continua sem condição. Só `service_role`. Baseline INSTALL/UPDATE idempotente.
--- 9711 — a pausa/retomada da agenda confere o estado de AGORA na linha do canal.
+-- 9712 — a pausa/retomada da agenda confere o estado de AGORA na linha do canal.
 --
 -- Por que um invólucro e não um parâmetro novo na 0626: outra lista de
 -- argumentos criaria uma sobrecarga ao lado da função de 5 argumentos, e o
