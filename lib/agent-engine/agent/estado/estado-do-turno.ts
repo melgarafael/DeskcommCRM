@@ -36,6 +36,15 @@ export interface EstadoDoTurno {
    * do banco logo antes de o modelo rodar; `provide_case_update` só aceita o id dele.
    */
   caseAwaitingLead: CaseAwaitingLead | null;
+  /**
+   * Spec 15: este turno abriu um caso, pelo modelo (`open_human_case`) ou por um dos
+   * fail-safes (promessa sem caso, insistência clínica, turno que terminou sem mensagem).
+   *
+   * O banco quase sempre responde o mesmo (`hasOpenCaseForContact`), mas não quando a
+   * equipe resolve o caso no meio do turno: aí só esta marca sabe que ele existiu, e é
+   * ela que deixa a promessa sair e impede um segundo caso.
+   */
+  openedCaseThisTurn: boolean;
 }
 
 export function criarEstadoDoTurno(): EstadoDoTurno {
@@ -44,5 +53,6 @@ export function criarEstadoDoTurno(): EstadoDoTurno {
     confirmedStage: null,
     followupAgendadoNesteTurno: false,
     caseAwaitingLead: null,
+    openedCaseThisTurn: false,
   };
 }
