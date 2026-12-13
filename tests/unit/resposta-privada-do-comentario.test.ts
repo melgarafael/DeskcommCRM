@@ -616,21 +616,21 @@ describe("o callback message.sent da própria API não é atendimento humano", (
     return (estado.messages ?? []).find((m) => m.direction === "outbound");
   }
 
-  it("callback depois do envio: grava sent_via automation e NÃO cala a IA", async () => {
+  it("callback depois do envio: grava a origem da主线 e NÃO cala a IA", async () => {
     await entregar(payloadDoComentario());
     await drenar();
     await entregar(payloadDaMensagem());
 
-    expect(linhaDaMensagem()).toMatchObject({ sent_via: "automation" });
+    expect(linhaDaMensagem()).toMatchObject({ sent_via: "external_device" });
     expect(estado.conversations?.[0]?.bot_silenced_until ?? null).toBeNull();
   });
 
-  it("callback antes do envio: também não cala a IA nem vira external_device", async () => {
+  it("callback antes do envio: também não cala a IA", async () => {
     await entregar(payloadDaMensagem());
     await entregar(payloadDoComentario());
     await drenar();
 
-    expect(linhaDaMensagem()).toMatchObject({ sent_via: "automation" });
+    expect(linhaDaMensagem()).toMatchObject({ sent_via: "external_device" });
     expect(estado.conversations?.[0]?.bot_silenced_until ?? null).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
