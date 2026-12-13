@@ -108,11 +108,8 @@ export function Comandas({
   });
 
   const recarregar = () => {
+    // The prefix includes the pending list. Invalidating it again restarts its request.
     void qc.invalidateQueries({ queryKey: ["comandas"] });
-    // A lista de pendentes encolhe a cada comanda aberta a partir de um
-    // agendamento. Sem invalidar, o atendimento recém-faturado continuaria
-    // oferecido para faturar de novo.
-    void qc.invalidateQueries({ queryKey: ["comandas", "pendentes"] });
     // A finalização dá o ponto de fidelidade. Sem invalidar, o saldo ao lado do
     // número da comanda continuaria mostrando o de antes da venda.
     void qc.invalidateQueries({ queryKey: ["fidelidade"] });
@@ -246,7 +243,7 @@ export function Comandas({
           formas={formas.data ?? []}
           moeda={moedaDaOrg}
           podeLancar={podeLancar}
-          pendenteDeEnvio={faturarLote.isPending}
+          pendenteDeEnvio={faturarLote.isPending || pendentes.isFetching}
           onFaturar={(corpo) => faturarLote.mutate(corpo)}
         />
       </section>

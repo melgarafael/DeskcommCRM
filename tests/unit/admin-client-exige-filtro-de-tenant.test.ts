@@ -84,8 +84,18 @@ import { RAIZ_DO_REPO, arquivosDeCodigo, caminhoRelativo } from "./helpers/varre
  * importado e membro herdado) e a PASSAGEM provada pela chamada. O contrato do
  * MCP é explícito em `lib/mcp/types.ts` (`supabase:
  * ReturnType<typeof createAdminClient>`), então `ctx.supabase` entra na régua
- * quando o parâmetro `ctx` é ANOTADO (`ctx: McpContext`). O que continua fora
- * está na lista abaixo, e cada item é uma decisão — não um esquecimento.
+ * por dois caminhos: com o parâmetro ANOTADO (`ctx: McpContext`) e, desde a
+ * cerca de 10/12, SEM anotação — quando o `ctx` é o segundo parâmetro de
+ * `handler: async (input, ctx) => …` num objeto cuja variável é anotada com o
+ * `McpToolDefinition` REAL (o binding importado resolve até `lib/mcp/types`).
+ * Homônimo local no TOPO do arquivo, homônimo importado de outro módulo e
+ * homônimo declarado em escopo interno (sombreando o import, inclusive depois do
+ * uso) não contam — os controles S1–S7 provam as três recusas. A caixa do
+ * caminho segue o sistema de arquivos: exata sempre vale; variante só entra no
+ * Windows (E1–E2). Os controles dos dois caminhos
+ * estão em "controles da régua: o ctx do handler MCP", no fim do arquivo. O que
+ * continua fora está na lista abaixo, e cada item é uma decisão — não um
+ * esquecimento.
  *
  * ## O que este arquivo NÃO mede (declarado, não escondido)
  *
@@ -111,13 +121,14 @@ import { RAIZ_DO_REPO, arquivosDeCodigo, caminhoRelativo } from "./helpers/varre
  *     O defeito de 14/set segue guardado por um invariante de COMPORTAMENTO,
  *     `tests/invariants/envio-nao-alcanca-conversa-de-outro-tenant.test.ts`,
  *     não por esta varredura.
- *   - handler de ferramenta MCP com `ctx` sem anotação (`handler: async
- *     (input, ctx) =>`, tipado só pelo contexto de `McpToolDefinition`): a
- *     varredura lê AST e não vê o tipo contextual. Medido em 08/12 (fdab16f2):
- *     101 handlers nessa forma; anotados com `ctx: McpContext` a cerca segue
- *     verde, e tirar o filtro de org da leitura de `crm_leads` em
- *     `lib/mcp/tools/retencao.ts` reprova R3 — sem a anotação, a mesma
- *     retirada passa verde. Cobrir essa forma é o passo seguinte.
+ *   - as formas de `ctx.supabase` que NÃO declaram a procedência do contrato:
+ *     `satisfies McpToolDefinition`/`as McpToolDefinition` (sem anotação da
+ *     variável), anotação qualificada (`mcp.McpToolDefinition`), o tipo
+ *     re-exportado por outro módulo, `ctx["supabase"]`, `const { supabase } =
+ *     ctx` e o alias `const db = ctx.supabase` seguido de `db.from(...)`.
+ *     Medido em 10/12 (7bf2aa6e), cada uma dessas formas produz 0 cadeias: são
+ *     o limite conhecido da regra sintática, não um esquecimento. Fechá-las
+ *     exigiria o TypeChecker que a retomada recusou no caminho principal.
  *
  * ## O que foi RETIPADO nesta onda (e por que não há dispensa nova)
  *
@@ -554,10 +565,14 @@ describe("o cliente de serviço também responde ao tenant", () => {
     // O caminho do MCP: o handler não CRIA o cliente, recebe `ctx.supabase`. Se a
     // régua voltar a olhar só `createAdminClient`, este número cai a zero.
     const porParametro = CADEIAS.filter((c) => c.cliente === "ctx.supabase");
+    // 61 medido em 10/12: 27 com `ctx: McpContext` + 34 reconhecidas pelo
+    // contrato de `McpToolDefinition`. O piso é 60, não 61, porque uma cadeia
+    // pode sair numa refatoração legítima; o que não pode é a régua voltar ao
+    // patamar de antes da regra (27) e seguir verde.
     expect(
       porParametro.length,
-      "nenhuma cadeia de `ctx.supabase` medida — o cliente por parâmetro voltou a ser ponto cego",
-    ).toBeGreaterThan(20);
+      "cadeia de `ctx.supabase` sumiu da varredura — o cliente por parâmetro voltou a ser ponto cego",
+    ).toBeGreaterThanOrEqual(60);
 
     // Gêmeo conhecido: uma leitura real do MCP que carrega o tenant.
     const gemeo = porParametro.find(
@@ -728,5 +743,430 @@ describe("controles da régua: o parâmetro entra e sai pelo TIPO", () => {
     expect(cadeias).toHaveLength(1);
     expect(cadeias[0]?.criaLinha).toBe(true);
     expect(cadeias[0]?.carregaOTenant).toBe(true);
+  });
+});
+
+/**
+ * CONTROLES DO `ctx` DO HANDLER MCP — o segundo parâmetro que só o CONTEXTO tipa.
+ *
+ * O handler de ferramenta MCP não anota `ctx`: o tipo vem de
+ * `handler: (input, ctx: McpContext) => …` em `lib/mcp/types.ts`, e o despacho é
+ * dinâmico (`tool.handler(args, ctx)`). Enquanto a régua exigia anotação no
+ * parâmetro, `ctx.supabase` era ponto cego — o limite declarado no topo deste
+ * arquivo. Os casos abaixo fixam o CONTRATO da regra que fecha essa forma,
+ * sobretudo pelo lado que ela NÃO pode aceitar:
+ *
+ *   - PROCEDÊNCIA: o nome do tipo sozinho não vale. `McpToolDefinition` local
+ *     (`interface` ou `type`), homônimo importado de outro módulo e homônimo que
+ *     SOMBREIA o import em escopo interno (`type`/`interface`/`class`/`enum`/
+ *     `namespace` ou type parameter) ficam fora; conta só o binding cujo `import`
+ *     resolve no módulo de verdade e cujo nome o `tsc` veria naquele ponto;
+ *   - POSIÇÃO: `ctx` é o SEGUNDO parâmetro;
+ *   - FORMA: a variável do objeto precisa estar ANOTADA e a propriedade precisa
+ *     se chamar `handler`.
+ *
+ * O caminho da fonte sintética é ABSOLUTO e mora em `lib/mcp/tools/` de
+ * propósito. Dos 29 arquivos reais que importam `McpToolDefinition`, 24 usam
+ * caminho relativo (`../types`); com um `fileName` solto a resolução do módulo
+ * não tem de onde partir, e um controle que passasse assim não provaria a
+ * varredura real — foi exatamente o erro que a primeira simulação comitou
+ * (comparar a STRING do especificador reconhece zero).
+ */
+describe("controles da régua: o ctx do handler MCP", () => {
+  const TENANT = new Set(["coisas"]);
+  const CAMINHO_DO_CONTROLE = path.join(RAIZ_DO_REPO, "lib/mcp/tools/controle.ts");
+
+  /** A fonte sintética finge morar em `lib/mcp/tools/` para `../types` resolver no repo. */
+  const analisarHandler = (codigo: string): Cadeia[] =>
+    analisarFonte(
+      ts.createSourceFile(CAMINHO_DO_CONTROLE, codigo, ts.ScriptTarget.Latest, true),
+      CAMINHO_DO_CONTROLE,
+      TENANT,
+    );
+
+  /** A forma exata da R3: filtra por chave, não cria linha e não carrega o tenant. */
+  const naFormaR3 = (c: Cadeia): boolean => !c.criaLinha && c.filtra && !c.carregaOTenant;
+
+  it("A: `ctx.supabase` com `McpToolDefinition` importado por caminho RELATIVO", () => {
+    // A forma majoritária do repo (24 de 29 arquivos). Um resolvedor que compare
+    // o especificador do import — e não o CAMINHO do módulo — reconhece zero here.
+    const cadeias = analisarHandler(`
+      import type { McpToolDefinition } from "../types";
+
+      export const ferramenta: McpToolDefinition = {
+        handler: async (_input, ctx) => {
+          await ctx.supabase.from("coisas").select().eq("id", 1);
+        },
+      };
+    `);
+    expect(cadeias).toHaveLength(1);
+    expect(cadeias[0]?.arquivo).toBe("lib/mcp/tools/controle.ts");
+    expect(cadeias[0]?.cliente).toBe("ctx.supabase");
+    expect(cadeias.filter(naFormaR3)).toHaveLength(1);
+  });
+
+  it('B: `.schema("public")` sobre `ctx.supabase` segue a mesma cadeia', () => {
+    // O `.schema(...)` já é atravessado pela recursão do caso 1 quando o cliente
+    // é um parâmetro anotado; aqui a pergunta é se ela continua valendo quando o
+    // cliente chega pelo `ctx`.
+    const cadeias = analisarHandler(`
+      import type { McpToolDefinition } from "../types";
+
+      export const ferramenta: McpToolDefinition = {
+        handler: async (_input, ctx) => {
+          await ctx.supabase.schema("public").from("coisas").select().eq("id", 1);
+        },
+      };
+    `);
+    expect(cadeias).toHaveLength(1);
+    expect(cadeias.filter(naFormaR3)).toHaveLength(1);
+  });
+
+  it("C: reconhece quando o import RENOMEIA o binding (`McpToolDefinition as Tool`)", () => {
+    // O que identifica o contrato é o nome EXPORTADO, não o nome local: quem lê
+    // só o identificador da anotação perde esta forma.
+    const cadeias = analisarHandler(`
+      import type { McpToolDefinition as Tool } from "../types";
+
+      export const ferramenta: Tool = {
+        handler: async (_input, ctx) => {
+          await ctx.supabase.from("coisas").select().eq("id", 1);
+        },
+      };
+    `);
+    expect(cadeias).toHaveLength(1);
+    expect(cadeias[0]?.cliente).toBe("ctx.supabase");
+    expect(cadeias.filter(naFormaR3)).toHaveLength(1);
+  });
+
+  it("D: reconhece o import pelo ALIAS do projeto (`@/lib/mcp/types`)", () => {
+    // A outra forma real de import (5 dos 29 arquivos). O `@/` resolve pela raiz
+    // do repo, não pelo diretório de quem importa: o controle A cobre o caminho
+    // relativo, este cobre o alias, e os dois juntos fecham as 29 ocorrências.
+    const cadeias = analisarHandler(`
+      import type { McpToolDefinition } from "@/lib/mcp/types";
+
+      export const ferramenta: McpToolDefinition = {
+        handler: async (_input, ctx) => {
+          await ctx.supabase.from("coisas").select().eq("id", 1);
+        },
+      };
+    `);
+    expect(cadeias).toHaveLength(1);
+    expect(cadeias[0]?.cliente).toBe("ctx.supabase");
+    expect(cadeias.filter(naFormaR3)).toHaveLength(1);
+  });
+
+  it("N1: NÃO aceita `interface` local com o nome do contrato", () => {
+    const cadeias = analisarHandler(`
+      interface McpToolDefinition {
+        handler: (input: unknown, ctx: unknown) => Promise<void>;
+      }
+
+      export const ferramenta: McpToolDefinition = {
+        handler: async (_input, ctx) => {
+          await ctx.supabase.from("coisas").select().eq("id", 1);
+        },
+      };
+    `);
+    expect(cadeias, "nome de tipo local não é procedência: a regra casou pelo NOME").toHaveLength(0);
+  });
+
+  it("N2: NÃO aceita `type` local com o nome do contrato", () => {
+    const cadeias = analisarHandler(`
+      type McpToolDefinition = {
+        handler: (input: unknown, ctx: unknown) => Promise<void>;
+      };
+
+      export const ferramenta: McpToolDefinition = {
+        handler: async (_input, ctx) => {
+          await ctx.supabase.from("coisas").select().eq("id", 1);
+        },
+      };
+    `);
+    expect(cadeias, "alias de tipo local não é procedência: a regra casou pelo NOME").toHaveLength(0);
+  });
+
+  it("N3: NÃO aceita homônimo importado de OUTRO módulo", () => {
+    // O módulo não existe de propósito: o binding tem o MESMO nome do real, e só
+    // a resolução do caminho separa os dois. Regra que aceite pelo nome passa.
+    const cadeias = analisarHandler(`
+      import type { McpToolDefinition } from "./outro-modulo";
+
+      export const ferramenta: McpToolDefinition = {
+        handler: async (_input, ctx) => {
+          await ctx.supabase.from("coisas").select().eq("id", 1);
+        },
+      };
+    `);
+    expect(cadeias, "import de outro módulo casou pelo NOME em vez do caminho").toHaveLength(0);
+  });
+
+  it("N4: NÃO aceita `ctx` como PRIMEIRO parâmetro", () => {
+    // O contrato de `McpToolDefinition.handler` tipa o SEGUNDO parâmetro. Aceitar
+    // o primeiro transformaria qualquer `ctx` de assinatura caseira em cliente
+    // admin.
+    const cadeias = analisarHandler(`
+      import type { McpToolDefinition } from "../types";
+
+      export const ferramenta: McpToolDefinition = {
+        handler: async (ctx, _input) => {
+          await ctx.supabase.from("coisas").select().eq("id", 1);
+        },
+      };
+    `);
+    expect(cadeias, "`ctx` fora da posição do contrato foi aceito").toHaveLength(0);
+  });
+
+  it("N5: NÃO aceita segundo parâmetro ANOTADO como `{ supabase: SupabaseClient }`", () => {
+    // A anotação explícita é o caminho ANTIGO da régua: `SupabaseClient` não é o
+    // cliente de serviço, e o tipo contextual do handler não está em jogo aqui.
+    const cadeias = analisarHandler(`
+      import type { SupabaseClient } from "@supabase/supabase-js";
+      import type { McpToolDefinition } from "../types";
+
+      export const ferramenta: McpToolDefinition = {
+        handler: async (_input, ctx: { supabase: SupabaseClient }) => {
+          await ctx.supabase.from("coisas").select().eq("id", 1);
+        },
+      };
+    `);
+    expect(cadeias, "cliente de SESSÃO anotado à mão foi aceito como admin").toHaveLength(0);
+  });
+
+  it("N6: NÃO aceita objeto com `handler` sem a variável ANOTADA", () => {
+    // Sem a anotação não há como provar que aquele objeto é uma ferramenta MCP:
+    // o mesmo formato serve a qualquer handler de qualquer runtime.
+    const cadeias = analisarHandler(`
+      export const ferramenta = {
+        handler: async (_input, ctx) => {
+          await ctx.supabase.from("coisas").select().eq("id", 1);
+        },
+      };
+    `);
+    expect(cadeias, "objeto sem anotação foi aceito como ferramenta MCP").toHaveLength(0);
+  });
+
+  it("N7: NÃO aceita propriedade com nome diferente de `handler`", () => {
+    const cadeias = analisarHandler(`
+      import type { McpToolDefinition } from "../types";
+
+      export const ferramenta: McpToolDefinition = {
+        executar: async (_input, ctx) => {
+          await ctx.supabase.from("coisas").select().eq("id", 1);
+        },
+      };
+    `);
+    expect(cadeias, "propriedade fora do contrato foi aceita como `handler`").toHaveLength(0);
+  });
+
+  /**
+   * SOMBREAMENTO do nome de tipo.
+   *
+   * `escopo.importados` é um mapa do ARQUIVO: o import do contrato no topo e um
+   * `type`/`interface` homônimo dentro de uma função convivem no mapa e são
+   * nomes DIFERENTES para o `tsc`. A regra consultava o mapa só pelo texto, então
+   * aceitava a anotação que aponta para a sombra. O primeiro controle é o lado
+   * positivo (a sombra só conta com o NOME certo); os demais fixam o negativo.
+   */
+  it("S1: aceita o import real quando o arquivo declara outro tipo local (nome diferente)", () => {
+    // O lado positivo do sombreamento: a caminhada léxica não pode recusar por
+    // qualquer tipo local — só pelo homônimo.
+    const cadeias = analisarHandler(`
+      import type { McpToolDefinition } from "../types";
+
+      interface OutraFerramenta {
+        handler: (input: unknown, ctx: { supabase: unknown }) => Promise<void>;
+      }
+
+      export const ferramenta: McpToolDefinition = {
+        handler: async (_input, ctx) => {
+          await ctx.supabase.from("coisas").select().eq("id", 1);
+        },
+      };
+
+      void (undefined as unknown as OutraFerramenta);
+    `);
+    expect(cadeias).toHaveLength(1);
+    expect(cadeias.filter(naFormaR3)).toHaveLength(1);
+  });
+
+  it("S2: NÃO aceita `type` homônimo declarado dentro de FUNÇÃO", () => {
+    const cadeias = analisarHandler(`
+      import type { McpToolDefinition } from "../types";
+
+      export function monta() {
+        type McpToolDefinition = {
+          handler: (input: unknown, ctx: { supabase: unknown }) => Promise<void>;
+        };
+        const ferramenta: McpToolDefinition = {
+          handler: async (_input, ctx) => {
+            await ctx.supabase.from("coisas").select().eq("id", 1);
+          },
+        };
+        return ferramenta;
+      }
+    `);
+    expect(cadeias, "sombra de `type` dentro de função foi aceita como o contrato importado").toHaveLength(0);
+  });
+
+  it("S3: NÃO aceita `interface` homônima declarada dentro de BLOCO", () => {
+    const cadeias = analisarHandler(`
+      import type { McpToolDefinition } from "../types";
+
+      {
+        interface McpToolDefinition {
+          handler: (input: unknown, ctx: { supabase: unknown }) => Promise<void>;
+        }
+        const ferramenta: McpToolDefinition = {
+          handler: async (_input, ctx) => {
+            await ctx.supabase.from("coisas").select().eq("id", 1);
+          },
+        };
+        void ferramenta;
+      }
+    `);
+    expect(cadeias, "sombra de `interface` em bloco foi aceita como o contrato importado").toHaveLength(0);
+  });
+
+  it("S4: NÃO aceita homônimo declarado DEPOIS do uso", () => {
+    // No TS o nome de tipo vale no bloco inteiro; a posição não decide. Caminhada
+    // que pare no primeiro uso e só olhe para trás aceitaria este caso.
+    const cadeias = analisarHandler(`
+      import type { McpToolDefinition } from "../types";
+
+      {
+        const ferramenta: McpToolDefinition = {
+          handler: async (_input, ctx) => {
+            await ctx.supabase.from("coisas").select().eq("id", 1);
+          },
+        };
+        type McpToolDefinition = {
+          handler: (input: unknown, ctx: { supabase: unknown }) => Promise<void>;
+        };
+        void ferramenta;
+      }
+    `);
+    expect(cadeias, "sombra declarada depois do uso foi aceita como o contrato importado").toHaveLength(0);
+  });
+
+  it("S5: NÃO aceita a sombra COMPILÁVEL (`ctx: { supabase: SupabaseClient }`)", () => {
+    // O caso da auditoria: com `SupabaseClient` de sessão o código compila, então
+    // o `typecheck` não barra — a recusa tem de vir da procedência do nome.
+    const cadeias = analisarHandler(`
+      import type { SupabaseClient } from "@supabase/supabase-js";
+      import type { McpToolDefinition } from "../types";
+
+      export function monta() {
+        type McpToolDefinition = {
+          handler: (input: unknown, ctx: { supabase: SupabaseClient }) => Promise<void>;
+        };
+        const ferramenta: McpToolDefinition = {
+          handler: async (_input, ctx) => {
+            await ctx.supabase.from("coisas").select().eq("id", 1);
+          },
+        };
+        return ferramenta;
+      }
+    `);
+    expect(cadeias, "cliente de SESSÃO escondido atrás de sombra homônima foi aceito como admin").toHaveLength(0);
+  });
+
+  it("S6: NÃO aceita TYPE PARAMETER homônimo de função envolvente", () => {
+    const cadeias = analisarHandler(`
+      import type { McpToolDefinition } from "../types";
+
+      export function monta<McpToolDefinition>(valor: McpToolDefinition) {
+        const ferramenta: McpToolDefinition = {
+          handler: async (_input, ctx) => {
+            await ctx.supabase.from("coisas").select().eq("id", 1);
+          },
+        };
+        void valor;
+        return ferramenta;
+      }
+    `);
+    expect(cadeias, "type parameter homônimo foi aceito como o contrato importado").toHaveLength(0);
+  });
+
+  it("S7: NÃO aceita `class`/`enum`/`namespace` homônimos em escopo interno", () => {
+    // Todos declaram tipo — e todos sombreiam o import para o `tsc`.
+    const fontes = [
+      `class McpToolDefinition { handler = async (_input: unknown, ctx: any) => { await ctx.supabase.from("coisas").select().eq("id", 1); }; }`,
+      `enum McpToolDefinition { Handler }`,
+      `namespace McpToolDefinition { export const handler = 1; }`,
+    ].map(
+      (declaracao) => `
+        import type { McpToolDefinition } from "../types";
+
+        {
+          ${declaracao}
+          const ferramenta: McpToolDefinition = {
+            handler: async (_input, ctx) => {
+              await ctx.supabase.from("coisas").select().eq("id", 1);
+            },
+          };
+          void ferramenta;
+        }
+      `,
+    );
+
+    for (const fonte of fontes) {
+      expect(analisarHandler(fonte), "declaração de tipo homônima em escopo interno foi aceita").toHaveLength(0);
+    }
+  });
+
+  /**
+   * CAIXA do caminho. `mesmoModulo` normalizava a caixa sempre, o que trata
+   * `../tests` e `../TYPES` como o mesmo arquivo — verdade no Windows, mentira no
+   * Linux (o CI), onde são dois módulos. `process.platform` é lido a cada
+   * comparação; os controles trocam o valor e restauram no mesmo passo.
+   */
+  const comPlataforma = <T>(plataforma: NodeJS.Platform, acao: () => T): T => {
+    const original = Object.getOwnPropertyDescriptor(process, "platform");
+    Object.defineProperty(process, "platform", { value: plataforma, configurable: true, enumerable: true });
+    try {
+      return acao();
+    } finally {
+      if (original !== undefined) Object.defineProperty(process, "platform", original);
+    }
+  };
+
+  const fonteComCaixa = (especificador: string): string => `
+    import type { McpToolDefinition } from "${especificador}";
+
+    export const ferramenta: McpToolDefinition = {
+      handler: async (_input, ctx) => {
+        await ctx.supabase.from("coisas").select().eq("id", 1);
+      },
+    };
+  `;
+
+  it("E1: a caixa EXATA do caminho é aceita em qualquer sistema", () => {
+    expect(analisarHandler(fonteComCaixa("../types"))).toHaveLength(1);
+    expect(analisarHandler(fonteComCaixa("@/lib/mcp/types"))).toHaveLength(1);
+  });
+
+  it("E2: caminho que difere SÓ na caixa segue o sistema de arquivos", () => {
+    const variantes = ["../TYPES", "@/lib/mcp/TYPES"];
+
+    for (const variante of variantes) {
+      // Linux e macOS (volume case-sensitive por decisão conservadora): dois
+      // arquivos diferentes — aceitar fundiria um segundo módulo com o contrato.
+      expect(
+        comPlataforma("linux", () => analisarHandler(fonteComCaixa(variante))),
+        `no Linux "${variante}" foi aceito como o módulo do contrato`,
+      ).toHaveLength(0);
+      expect(
+        comPlataforma("darwin", () => analisarHandler(fonteComCaixa(variante))),
+        `no macOS "${variante}" foi aceito sem provar a configuração do volume`,
+      ).toHaveLength(0);
+
+      // Windows: o FS não distingue caixa — a comparação tem de acompanhar.
+      expect(
+        comPlataforma("win32", () => analisarHandler(fonteComCaixa(variante))),
+        `no Windows "${variante}" deixou de ser reconhecido como o mesmo arquivo`,
+      ).toHaveLength(1);
+    }
   });
 });

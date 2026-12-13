@@ -68,7 +68,7 @@ function escapeHtml(str: string): string {
 /**
  * @param destino  caminho interno já filtrado por `safeNext`
  * @param nomeDaMarca  `marcaDaSaida(null).nome` (nunca lança)
- * @param mensagem  texto visível enquanto o documento não segue
+ * @param mensagem  texto do fallback sem JavaScript (com JavaScript a ponte segue sem mostrar texto)
  */
 export function respostaDePonte(destino: string, nomeDaMarca: string, mensagem: string): Response {
   const script = `window.location.replace(${literalDeScript(destino)});`;
@@ -77,7 +77,13 @@ export function respostaDePonte(destino: string, nomeDaMarca: string, mensagem: 
   const nome = escapeHtml(nomeDaMarca);
 
   return new Response(
-    `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Voltando ao ${nome}</title><body><p>${escapeHtml(mensagem)}</p><a href="${alvo}">Continuar no ${nome}</a><script>${script}</script></body></html>`,
+    // O texto e o link ficam em `<noscript>`: com JavaScript (o caso normal) a
+    // ponte dura um instante e a pessoa via, nesse instante, um HTML cru sem
+    // estilo ("Abrindo…" + link sublinhado) antes da tela de verdade — o relato
+    // é de quem digita o endereço do CRM na barra. Sem JavaScript o fallback
+    // continua lá, legível e clicável. `color-scheme` deixa o instante em branco
+    // seguir o tema do sistema, em vez de piscar branco no modo escuro.
+    `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Voltando ao ${nome}</title><body><noscript><p>${escapeHtml(mensagem)}</p><a href="${alvo}">Continuar no ${nome}</a></noscript><script>${script}</script></body></html>`,
     {
       headers: {
         "Content-Type": "text/html; charset=utf-8",

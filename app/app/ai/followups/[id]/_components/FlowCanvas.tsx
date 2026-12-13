@@ -1,5 +1,7 @@
 "use client";
 
+import { ChatDoEditor, type SessaoDoEditor } from "@/components/assistente-gerencial/ChatDoEditor";
+
 import { useCallback, useMemo, useRef, useState } from "react";
 import {
   Background,
@@ -102,11 +104,12 @@ const nodeTypes: NodeTypes = {
 };
 
 interface Props {
+  sessaoIA?: SessaoDoEditor;
   flowId: string;
   initialData: FollowupFlowDetailRow;
 }
 
-function FlowCanvasInner({ flowId, initialData }: Props) {
+function FlowCanvasInner({ flowId, initialData, sessaoIA }: Props) {
   const t = useT();
   const { nomes } = useEtapasDoFluxo();
   const { data: flow } = useFollowupFlow(flowId, { initialData });
@@ -120,6 +123,7 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
   const [nodes, setNodes, onNodesChange] = useNodesState<RFNode>(initial.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<RFEdge>(initial.edges);
   const [estiloConexao, alternarEstiloConexoes] = useEstiloConexao();
+  const [versaoSalva, setVersaoSalva] = useState(initialData.updated_at);
   const [savedGraph, setSavedGraph] = useState<FlowGraph>(initialData.draft_graph ?? EMPTY_GRAPH);
   // As configurações do GRAFO (palavras-gatilho, teto de tentativas, prazo do
   // roteiro) não vivem em nó nenhum: sem este estado, salvar o rascunho as
@@ -369,7 +373,8 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
               dirty={dirty}
               selection={selectedNode ? "node" : selectedEdge ? "edge" : null}
               onDeleteSelection={onDeleteSelection}
-              onSaved={setSavedGraph}
+              versaoDoGrafo={sessaoIA ? (graphsEqual(flow.draft_graph ?? EMPTY_GRAPH, savedGraph) ? flow.updated_at : versaoSalva) : undefined}
+              onSaved={(grafo, versao) => { setSavedGraph(grafo); if (versao) setVersaoSalva(versao); }}
               onPublishErrors={markNodeErrors}
               onPublishSuccess={clearNodeErrors}
               onAutoFit={onAutoFit}
@@ -439,6 +444,24 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
         >
           <Plus size={14} aria-hidden /> {t("Adicionar nó")}
         </Button>
+
+        {sessaoIA && surface === "followup" && (
+          // A barra mora à direita dos Controls do canto inferior esquerdo: o
+          // recuo é a borda do canvas (0, lg:15rem, xl:16rem) mais margem (15px),
+          // botão (26px; 44px ao toque) e folga, já descontado o px-11/sm:px-5
+          // da barra. Em janela baixa os Controls deitam em linha e a barra sobe.
+          <div className={`pointer-events-none absolute inset-y-0 right-0 left-7 sm:left-13 lg:left-[calc(15rem+3.25rem)] xl:left-[calc(16rem+3.25rem)] [@media(max-height:480px)]:bottom-12 ${selectedNode || selectedEdge ? "lg:right-[clamp(19rem,30vw,26rem)]" : ""}`}>
+            <ChatDoEditor
+              key={`${sessaoIA.organizacao}:${sessaoIA.usuario}:${flowId}`} sessao={sessaoIA}
+              superficie="followup" id={flowId} rascunho={liveGraph} iguais={graphsEqual}
+              aplicar={(graph) => {
+                const proximo = toReactFlow(graph);
+                setNodes(proximo.nodes); setEdges(proximo.edges); setSettings(graph.settings);
+                setSelectedNodeId(null); setSelectedEdgeId(null);
+              }}
+            />
+          </div>
+        )}
 
       {/* Com o canvas ocupando a página inteira, os formulários precisam
           flutuar SOBRE ele: como irmãos no fluxo normal ficariam fora da tela.

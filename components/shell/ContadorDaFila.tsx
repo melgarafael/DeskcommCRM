@@ -3,6 +3,7 @@
 import { useAuth } from "@/hooks/auth/AuthProvider";
 import { useConversationCounts } from "@/hooks/inbox/useConversationCounts";
 import { useT } from "@/hooks/i18n/useT";
+import { useDepoisDeMontar } from "@/hooks/ui/useDepoisDeMontar";
 import { cn } from "@/lib/utils";
 
 /**
@@ -25,9 +26,18 @@ import { cn } from "@/lib/utils";
 export function ContadorDaFila({ compacto }: { compacto: boolean }) {
   const t = useT();
   const { activeOrg } = useAuth();
+  // #5996 — o `<span>` do número NÃO entra no HTML do servidor nem no primeiro
+  // render da hidratação: a contagem vem de react-query e só existe no cliente.
+  // Quando a resposta chegava enquanto a página ainda era a do servidor, o React
+  // comparava um HTML sem o nó com um render com ele (`Minified React error
+  // #418`, `isText=false`) — a mesma família do #3736, que fechou as abas do
+  // Inbox e deixou os contadores do menu abertos. `depoisDeMontar` é `false` no
+  // servidor E no snapshot de servidor do cliente, então o primeiro render é
+  // idêntico ao HTML por construção; o número entra na re-renderização seguinte.
+  const depoisDeMontar = useDepoisDeMontar();
   const { data } = useConversationCounts(activeOrg?.orgId ?? null, {}, { somenteFila: true });
   const esperando = data?.fila ?? data?.unassigned ?? 0;
-  if (!esperando) return null;
+  if (!depoisDeMontar || !esperando) return null;
   const rotulo =
     esperando === 1 ? t("1 conversa esperando uma pessoa") : `${esperando} ${t("conversas esperando uma pessoa")}`;
   return (

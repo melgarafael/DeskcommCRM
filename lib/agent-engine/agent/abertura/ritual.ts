@@ -99,6 +99,9 @@ export function blocoDoContexto(
   ];
 }
 
+/** O título da seção da estadia do hóspede (`../estadia-do-contato.ts`, módulo `hotelaria`). */
+export const TITULO_DO_BLOCO_DA_ESTADIA = '## Estadia deste contato';
+
 /**
  * Blocos do ritual de abertura (pt-br: é a língua do agente), compartilhados entre
  * o turno inbound e o follow-up (F3-03) — checkpoint + resumo + estado do funil +
@@ -146,6 +149,16 @@ export function ritualBlocks(
    * resposta de caso e retomada da escalação não pagam nada.
    */
   passagemBlock = '',
+  /**
+   * A estadia do hóspede no hotel, em uma frase (módulo opcional `hotelaria`,
+   * `../estadia-do-contato.ts`) — '' sem o módulo, sem a empresa ter ligado ou
+   * sem reserva de referência.
+   *
+   * OPCIONAL e ÚLTIMO, e não logo depois de `origemBlock`: os dois que vêm
+   * depois dele (`formatoDoHistorico`, `passagemBlock`) são posicionais, e
+   * inserir no meio deslocaria todo chamador. Só o inbound o calcula.
+   */
+  estadiaBlock = '',
 ): string[] {
   const checkpointBlock = previous
     ? JSON.stringify({
@@ -216,6 +229,8 @@ export function ritualBlocks(
     ...(origemBlock.trim() !== ''
       ? ['## Origem deste contato — o anúncio que ele clicou', origemBlock, '']
       : []),
+    // Só entra para o hóspede de um hotel com a hotelaria ligada: vazio não custa token.
+    ...(estadiaBlock.trim() !== '' ? [TITULO_DO_BLOCO_DA_ESTADIA, estadiaBlock, ''] : []),
     '## Contexto do lead (contato + últimas mensagens — o autor é o rótulo, nunca o texto)',
     // Campo de cadastro VAZIO não é prova de que a informação não existe.
     //
@@ -290,6 +305,8 @@ export function buildOpeningMessage(
     body: string;
     sender: { name: string | null; phone: string | null } | null;
   }[] = [],
+  /** A estadia do hóspede (módulo `hotelaria`); '' = a abertura de sempre. */
+  estadiaBlock = '',
 ): string {
   const entregue = (nome: string): boolean => entregues.includes(nome);
   const mensagemAtual =
@@ -368,6 +385,7 @@ export function buildOpeningMessage(
       origemBlock,
       formatoDoHistorico,
       passagemBlock,
+      estadiaBlock,
     ),
     '',
     ...mensagemAtualBlock,

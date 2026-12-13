@@ -45,6 +45,15 @@ import {
   configDoAniversario,
 } from "@/lib/automation/aniversario-do-contato";
 import { GATILHO_COMENTARIO, configDoComentario } from "@/lib/automation/gatilho-do-comentario";
+import {
+  ESTADIA_PADRAO_NA_TELA,
+  GATILHO_DA_ESTADIA,
+  estadiaDaTela,
+  estadiaNaTela,
+  type EstadiaNaTela,
+} from "@/lib/hotelaria/gatilhos";
+import { CamposDaEstadia } from "@/app/app/webhooks/_components/CamposDaEstadia";
+import { CapacidadesDoSeletor } from "@/components/variaveis/SeletorDeVariavel";
 import { configAoSalvarDaTela } from "@/lib/automation/config-ao-salvar";
 import { DIAS_DA_SEMANA, type AgendaDoGatilho } from "@/lib/automation/gatilho-de-agenda";
 import {
@@ -83,6 +92,7 @@ import {
 import { useCapacidadesLigadas, useModulosLigados } from "@/hooks/auth/AuthProvider";
 import { ActionConfigForm, defaultActionConfig, type ActionItem } from "./ActionConfigForm";
 import { EtapaDeQualquerFunil } from "./EtapaDeQualquerFunil";
+import { FunilDaCondicao, HotelDaCondicao } from "./ValoresDeCondicao";
 import { ValorDaCondicaoDoContato } from "./CondicaoDoContato";
 import { useT } from "@/hooks/i18n/useT";
 
@@ -114,11 +124,12 @@ export interface CuratedField {
   label: string;
   op: Op;
   /**
-   * Como o campo pede o valor: `stage` desenha o seletor de etapas; `sim_nao`
+   * Como o campo pede o valor: `stage` desenha o seletor de etapas; `pipeline`
+   * o de funis e `hotel` o de hotéis (`ValoresDeCondicao`); `sim_nao`
    * é a condição do contato (#3814) — sim/não, com prazo e tipo na de agenda
    * (`ValorDaCondicaoDoContato`). Ausente = texto livre.
    */
-  kind?: "stage" | "sim_nao";
+  kind?: "stage" | "sim_nao" | "pipeline" | "hotel";
   /**
    * O campo guarda uma LISTA (tags). Em lista, `contains` é pertinência — a tag
    * inteira, sem diferenciar caixa (decisão do dono, #956) —, e chamar isso de
@@ -130,6 +141,9 @@ export interface CuratedField {
 
 const LEAD_FIELDS: CuratedField[] = [
   { value: "lead.title", label: "Nome do lead", op: "eq" },
+  // Hotelaria T6 (decisão 5): a regra de ganho/perda que não deve rodar para as
+  // reservas filtra pelo funil. Serve a qualquer regra de negócio.
+  { value: "lead.pipeline_id", label: "Funil do negócio", op: "eq", kind: "pipeline" },
   { value: "lead.tags", label: "Tags do lead", op: "contains", lista: true },
   // utm_* entram pelo webhook em source_metadata (decisão da rota inbound),
   // não em custom_fields — o path aqui tem que apontar pra onde o dado mora.
@@ -159,6 +173,16 @@ const MESSAGE_FIELDS: CuratedField[] = [
 const CONTACT_FIELDS: CuratedField[] = [
   { value: "contact.tags", label: "Tags do contato", op: "contains", lista: true },
   { value: "contact.name", label: "Nome do contato", op: "contains" },
+];
+/**
+ * Hotelaria (T5): quem monta a regra da estadia filtra por QUEM é o hóspede
+ * (os campos do contato) e por QUAL hotel da rede — `event.propriedade_id`, que
+ * viaja no payload de todo evento `hotelaria.*`. O valor é o id do hotel,
+ * escolhido pelo nome (`HotelDaCondicao`, T6).
+ */
+const HOSPEDAGEM_FIELDS: CuratedField[] = [
+  ...CONTACT_FIELDS,
+  { value: "event.propriedade_id", label: "Hotel", op: "eq", kind: "hotel" },
 ];
 /**
  * #4900 — as condições do gatilho de CASO.
@@ -259,6 +283,17 @@ export const CURATED_FIELDS: Record<TriggerEvent, CuratedField[]> = {
   // #4365 — as condições são as do CONTATO: quem monta a regra quer filtrar
   // QUEM ligou (tags, nome), e o fato em si (a ligação perdida) já é o gatilho.
   "voice_call.missed": CONTACT_FIELDS,
+  // A nota é a condição própria do gatilho ("só nota 4 ou 5", "só nota até 2"):
+  // é ela que separa o pedido de avaliação pública da tarefa para o gestor.
+  "satisfaction.rated": [...CONTACT_FIELDS, { value: "event.nota", label: "Nota (1 a 5)", op: "gte" }],
+  // Hotelaria (T5): os sete com os mesmos campos — contato e hotel.
+  "hotelaria.reserva_confirmada": HOSPEDAGEM_FIELDS,
+  "hotelaria.checkin": HOSPEDAGEM_FIELDS,
+  "hotelaria.checkout": HOSPEDAGEM_FIELDS,
+  "hotelaria.reserva_cancelada": HOSPEDAGEM_FIELDS,
+  "hotelaria.nao_compareceu": HOSPEDAGEM_FIELDS,
+  "hotelaria.datas_alteradas": HOSPEDAGEM_FIELDS,
+  "hotelaria.data_da_estadia": HOSPEDAGEM_FIELDS,
   // #4900 — o caso: desfecho (`event.status`) e os campos do contato.
   "ai.case_opened": CASO_FIELDS,
   "ai.case_closed": CASO_FIELDS,
@@ -428,6 +463,8 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
     campo: "",
     dias: DIAS_PADRAO,
   });
+  const [configDaEstadiaNaTela, setConfigDaEstadiaNaTela] =
+    React.useState<EstadiaNaTela>(ESTADIA_PADRAO_NA_TELA);
   const [configDoTempo, setConfigDoTempo] = React.useState<ConfigDoTempo>({
     dias: DIAS_PADRAO,
     direcao: "da_equipe",
@@ -538,6 +575,8 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
           }
         : { pipeline_id: "", campo: "", dias: DIAS_PADRAO },
     );
+    // Hotelaria (T5): o MESMO leitor da varredura; torta abre na véspera da chegada.
+    setConfigDaEstadiaNaTela(estadiaNaTela(rule?.trigger_config));
     const silencioGuardado = configDoSilencio(rule?.trigger_config);
     const etapaGuardada = configDaEtapaParada(rule?.trigger_config);
     const tempoGuardado = silencioGuardado ?? etapaGuardada;
@@ -580,6 +619,7 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
       ]
     : [];
   const ehGatilhoDeData = triggerEvent === GATILHO_DE_DATA_DO_FUNIL;
+  const ehGatilhoDaEstadia = triggerEvent === GATILHO_DA_ESTADIA;
   const ehGatilhoDeTempo =
     triggerEvent === GATILHO_SILENCIO || triggerEvent === GATILHO_ETAPA_PARADA;
   const ehGatilhoDeNovoContato = triggerEvent === "lead.created";
@@ -661,6 +701,13 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
               dias: configDaData.dias.trim() === "" ? Number.NaN : Number(configDaData.dias),
             },
           })
+        : ehGatilhoDaEstadia
+          ? configAoSalvarDaTela({
+              gatilhoDaRegra: rule?.trigger_event,
+              configDaRegra: rule?.trigger_config,
+              gatilhoDaTela: triggerEvent,
+              configDaTela: estadiaDaTela(configDaEstadiaNaTela),
+            })
         : ehGatilhoDeTempo
           ? (() => {
               // #4595 — a janela de relógio. Sem hora não há janela, e a chave
@@ -960,6 +1007,18 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                     )}
                   </p>
                 </div>
+              </div>
+            ) : null}
+
+            {/* Hotelaria (T5): âncora e N dias. Sem eles a varredura não sabe
+                que dia procurar — o schema da API também recusa. */}
+            {ehGatilhoDaEstadia ? (
+              <div className="rounded-sm border border-border p-3">
+                <CamposDaEstadia
+                  valor={configDaEstadiaNaTela}
+                  onChange={setConfigDaEstadiaNaTela}
+                  idDoCampo="dias-da-estadia"
+                />
               </div>
             ) : null}
 
@@ -1344,6 +1403,16 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                         value={cond.value}
                         onChange={(v) => updateCondition(idx, { value: v })}
                       />
+                    ) : curated?.kind === "pipeline" ? (
+                      <FunilDaCondicao
+                        value={cond.value}
+                        onChange={(v) => updateCondition(idx, { value: v })}
+                      />
+                    ) : curated?.kind === "hotel" ? (
+                      <HotelDaCondicao
+                        value={cond.value}
+                        onChange={(v) => updateCondition(idx, { value: v })}
+                      />
                     ) : curated?.kind === "sim_nao" ? (
                       <ValorDaCondicaoDoContato
                         campo={cond.field}
@@ -1441,12 +1510,15 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                     </Button>
                   </div>
                 </div>
-                <ActionConfigForm
-                  action={action}
-                  onChange={(next) =>
-                    setActions((prev) => prev.map((a, i) => (i === idx ? next : a)))
-                  }
-                />
+                {/* `{{reserva.*}}` (hotelaria) só aparece no seletor com a capacidade. */}
+                <CapacidadesDoSeletor.Provider value={capacidadesLigadas}>
+                  <ActionConfigForm
+                    action={action}
+                    onChange={(next) =>
+                      setActions((prev) => prev.map((a, i) => (i === idx ? next : a)))
+                    }
+                  />
+                </CapacidadesDoSeletor.Provider>
               </div>
             ))}
             <Select

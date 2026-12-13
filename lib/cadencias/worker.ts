@@ -46,6 +46,7 @@ import { signCadenciaLink } from "./token";
 import type { Cadencia, Passo } from "./tipos";
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
+import { assuntoDeResposta } from "@/lib/email/assunto-do-fio";
 import { sendEmail } from "@/lib/email/roteador";
 import { env } from "@/lib/env";
 import { cadenciasLigadas } from "@/lib/cadencias/modulo";
@@ -107,12 +108,23 @@ async function carregarCadencia(admin: Admin, cadenceId: string, orgId: string) 
   return data as { id: string; status: string; passos: Passo[]; configuracao: Cadencia["configuracao"] } | null;
 }
 
-/** `Re: <assunto>` — anda pra trás na árvore só até achar um assunto não vazio. Não é threading de verdade (sem In-Reply-To); é o prefixo visível. */
+/**
+ * `Re: <assunto>` — anda pra trás na árvore só até achar um assunto não vazio.
+ *
+ * O prefixo NÃO é empilhado: o passo "mesma conversa" costuma nascer com `Re:`
+ * no assunto (quem escreve copia da mensagem anterior), e `Re: Re:` em cada
+ * passo era o comportamento antigo. Quem decide isso é `assuntoDeResposta`.
+ *
+ * Continua NÃO sendo threading de verdade — não há `In-Reply-To` nem
+ * `References` aqui, só o prefixo visível, porque hoje não existe canal de
+ * e-mail de entrada (#1121) para onde a resposta voltar. Quando existir, o fio
+ * passa a ser reconhecido pelos cabeçalhos e este assunto vira só o título.
+ */
 export function assuntoDaResposta(passos: Passo[], ultimoPassoId: string | null): string {
   if (!ultimoPassoId) return "Re:";
   const alvo = passoParaExecutar(passos, ultimoPassoId);
-  const assunto = alvo && alvo.tipo === "email" ? alvo.assunto.trim() : "";
-  return assunto ? `Re: ${assunto}` : "Re:";
+  const assunto = alvo && alvo.tipo === "email" ? alvo.assunto : "";
+  return assuntoDeResposta(assunto);
 }
 
 function corpoEmHtml(texto: string): string {

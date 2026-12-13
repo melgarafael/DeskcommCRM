@@ -36,6 +36,9 @@ vi.mock("@/app/actions/settings/updateProfile", () => ({
 vi.mock("@/app/actions/settings/updateTenant", () => ({
   updateTenant: vi.fn(async () => ({ ok: true })),
 }));
+// O Perfil usa `useRouter` (refresh depois do upload da foto, #6002); fora do
+// App Router o hook real lança. Nenhuma asserção deste arquivo muda.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 /**
  * O oráculo é escrito AQUI, e não importado do registro: se o teste perguntasse

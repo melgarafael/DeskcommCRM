@@ -66,4 +66,24 @@ describe("detalhe da requisição LGPD", () => {
     expect(screen.queryByText("Contact ID")).toBeNull();
     expect(screen.queryByText("External customer ID")).toBeNull();
   });
+
+  it("exibe os IDs completos sem truncar em telas estreitas", () => {
+    renderDetail("pt-BR");
+    const requestIdEl = screen.getByText("11111111-1111-4111-8111-111111111111");
+    const contactIdEl = screen.getByText("33333333-3333-4333-8333-333333333333");
+
+    expect(requestIdEl).not.toHaveClass("truncate");
+    expect(requestIdEl).toHaveClass("break-all", "min-w-0");
+    expect(contactIdEl).not.toHaveClass("truncate");
+    expect(contactIdEl).toHaveClass("break-all", "min-w-0");
+  });
+
+  it("valor de texto comum quebra entre palavras, nunca no meio de uma", () => {
+    renderDetail("pt-BR");
+    const externo = screen.getByText("cliente-externo-de-teste");
+
+    expect(externo).toHaveClass("break-words", "min-w-0");
+    expect(externo).not.toHaveClass("break-all");
+    expect(externo).not.toHaveClass("truncate");
+  });
 });
