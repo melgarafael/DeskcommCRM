@@ -3,8 +3,8 @@ import type { Logger } from "@/lib/agent-engine/obs/logger";
 import { claimOfJob } from "@/lib/agent-engine/queue/claim";
 import { cancelJob, failJob, type JobRow } from "@/lib/agent-engine/queue/queue";
 import { registrarRetornoNaoEnviado } from "@/lib/agent-engine/agent/human-cases";
-import { avisarRespostaDeCasoObsoleto } from "@/lib/atendimento/aviso-caso-obsoleto";
 import { descartarFollowupObsoleto } from "@/lib/atendimento/descartar-followup-obsoleto";
+import { descartarRespostaDeCasoObsoleta } from "@/lib/atendimento/descartar-resposta-de-caso";
 import { StaleServiceBoundaryError } from "@/lib/atendimento/fronteira";
 
 /** Disposição usada pelo catch real do worker, sem iniciar seus loops no teste.
@@ -23,13 +23,17 @@ export async function disporJobAposFalha(
     job.kind === "case_reply_turn" &&
     typeof job.payload.case_id === "string"
   ) {
-    await avisarRespostaDeCasoObsoleto(pool, job.organization_id, job.payload.case_id);
+    await descartarRespostaDeCasoObsoleta(pool, job, workerId, log);
     await registrarRetornoNaoEnviado(
       pool,
       job.organization_id,
       job.payload.case_id,
       "o atendimento mudou antes do envio (fronteira do atendimento vencida)",
     );
+    // O descarte acima já encerrou o job (ou o lease mudou e o próximo ciclo
+    // decide). Cair no `else` daqui chamaria `cancelJob` uma segunda vez com o
+    // lease já consumido — ruído que sugere outra decisão sobre o mesmo job.
+    return;
   }
   if (error instanceof StaleServiceBoundaryError && job.kind === "followup_turn") {
     await descartarFollowupObsoleto(pool, job, workerId, log);

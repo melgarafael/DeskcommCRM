@@ -1,7 +1,7 @@
 import type pg from "pg";
 
 import { insertInboxItem, type InboxItemRow } from "@/lib/agent-engine/db/repository";
-import { copyDoRetornoDescartado } from "@/lib/ai/agent-inbox-copy";
+import { copyDaRespostaDescartada, copyDoRetornoDescartado } from "@/lib/ai/agent-inbox-copy";
 import { partesNoFuso } from "@/lib/agenda/fuso";
 import type { Logger } from "@/lib/agent-engine/obs/logger";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
@@ -47,10 +47,32 @@ import { emitAgentActivityForContact } from "@/lib/leads/agent-activity";
  * silencioso — o descarte (que está certo) se perderia por causa do aviso (que
  * é acessório). Cada escrita roda na própria subtransação: se ela falhar, o
  * savepoint é desfeito, o fato fica registrado no log e o descarte commita.
+ *
+ * ═══ O SEGUNDO CHAMADOR (#5336) ═══
+ *
+ * `descartarRespostaDeCasoObsoleta` usa este mesmo caminho para o
+ * `case_reply_turn`: a fronteira veta a resposta que uma PESSOA escreveu na
+ * tela do caso, e o texto também sumia sem aviso. O canal e a garantia são os
+ * mesmos (Central + linha do tempo, dedup por conversa); o que muda é a frase,
+ * escolhida por `origem` — resposta humana não tem horário combinado e precisa
+ * falar com quem escreveu, não sobre um combinado de follow-up.
  */
 
 /** As duas superfícies de escrita que este módulo aceita: pool ou cliente de transação. */
 type Escrita = Pick<pg.Pool, "query">;
+
+/**
+ * DE ONDE VEM O DESCARTE — e é isso que decide a frase.
+ *
+ * `followup_turn` tinha um horário combinado (o aviso fala do combinado que não
+ * sai); `case_reply_turn` é a resposta que uma PESSOA acabou de escrever na tela
+ * do caso (#5336), e o aviso precisa chegar a quem escreveu, não a quem audita a
+ * fila. São dois fatos distintos com o MESMO desfecho técnico; usar a mesma
+ * frase nos dois faria o aviso descrever algo que não aconteceu.
+ *
+ * Ausente = `followup`, o único chamador antes da #5336.
+ */
+export type OrigemDoRetornoDescartado = "followup" | "resposta_humana";
 
 export interface ContextoDoRetornoDescartado {
   organizationId: string;
@@ -63,8 +85,13 @@ export interface ContextoDoRetornoDescartado {
    * combinado do ponto de vista de quem espera). Aceita `Date` ou texto ISO
    * porque o driver devolve um e o clone do payload pode trazer outro. `null` =
    * o job não trouxe instante, e aí a frase não inventa hora.
+   *
+   * Resposta humana não tem horário combinado: quem chama com
+   * `origem: "resposta_humana"` passa `null`.
    */
   combinadoPara: Date | string | null;
+  /** Quem foi descartado. Decide a copy e o vocabulário da linha do tempo. */
+  origem?: OrigemDoRetornoDescartado;
 }
 
 /** O que ficou registrado — os campos são o que os testes e o chamador cobram. */
@@ -223,7 +250,10 @@ export async function registrarRetornoDescartado(
         ? new Date(ctx.combinadoPara)
         : null;
   const quando = quandoCombinado(combinado, dados.fuso);
-  const copy = copyDoRetornoDescartado({ contato: dados.contato, negocio: dados.negocio, quando });
+  const respostaHumana = ctx.origem === "resposta_humana";
+  const copy = respostaHumana
+    ? copyDaRespostaDescartada({ contato: dados.contato, negocio: dados.negocio })
+    : copyDoRetornoDescartado({ contato: dados.contato, negocio: dados.negocio, quando });
 
   const aviso = await emSavepoint(
     db,
@@ -258,11 +288,13 @@ export async function registrarRetornoDescartado(
         pool: db,
         organizationId: ctx.organizationId,
         contactId: ctx.contactId,
-        type: "followup_discarded",
+        type: respostaHumana ? "resposta_descartada" : "followup_discarded",
         // O PORQUÊ em língua de gente. O código do erro fica no payload, para
         // quem for investigar — nunca no texto que a pessoa lê.
-        reason: `O retorno combinado${quando ? ` para ${quando}` : ""} não será enviado: o atendimento mudou antes do disparo.`,
-        sourceModule: "followup",
+        reason: respostaHumana
+          ? "A resposta escrita não foi enviada: a demanda mudou antes do envio."
+          : `O retorno combinado${quando ? ` para ${quando}` : ""} não será enviado: o atendimento mudou antes do disparo.`,
+        sourceModule: respostaHumana ? "atendimento" : "followup",
         sourceId: ctx.jobId,
         payload: {
           job_id: ctx.jobId,

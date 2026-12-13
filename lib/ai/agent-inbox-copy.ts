@@ -357,3 +357,39 @@ export function copyDoRetornoDescartado(dados: DadosDoRetornoDescartado): {
       `retome o contato.`,
   };
 }
+
+/**
+ * A RESPOSTA ESCRITA POR UMA PESSOA que não saiu (#5336).
+ *
+ * Mesmo desfecho da #4696 — a fronteira vetou o envio e o descarte está certo —
+ * e o mesmo defeito de SILÊNCIO: quem respondeu ao caso viu a tela aceitar o
+ * texto e a mensagem nunca chegou à conversa. O aviso tem de ser lido por quem
+ * escreveu, não por quem investiga a fila: por isso a frase começa pelo que a
+ * pessoa fez («depois que você escreveu»), diz o que aconteceu com a mensagem
+ * («não foi enviada») e termina no único lugar onde dá para conferir (a
+ * conversa).
+ *
+ * Não há instante combinado aqui: um follow-up tinha hora marcada, uma resposta
+ * humana não tem. Inventar hora — ou repetir «retorno combinado» — descreveria
+ * outro fato. E, como no resto do arquivo, nenhuma palavra daqui é o código do
+ * erro (`service_boundary_stale` não é informação de tela).
+ */
+export interface DadosDaRespostaDescartada {
+  /** Nome do contato, como está na ficha. */
+  contato: string;
+  /** A demanda a que a resposta pertencia, quando existe (nunca id nem etapa). */
+  negocio?: string | null;
+}
+
+export function copyDaRespostaDescartada(dados: DadosDaRespostaDescartada): {
+  title: string;
+  body: string;
+} {
+  const sobre = dados.negocio ? ` Era sobre ${dados.negocio}.` : "";
+  return {
+    title: `A resposta para ${dados.contato} não foi enviada`,
+    body:
+      `A demanda mudou depois que você escreveu: a mensagem não foi enviada.${sobre} ` +
+      `Abra a conversa para reconferir o atendimento e escrever de novo, se ainda fizer sentido.`,
+  };
+}
