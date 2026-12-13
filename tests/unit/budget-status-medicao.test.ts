@@ -21,6 +21,7 @@ vi.mock("@/lib/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
+import { costCents } from "@/lib/agent-engine/edge/llm/pricing";
 import { getBudgetStatus } from "@/lib/ai/budget/check";
 import { PONTO_TRANSCRICAO_DE_AUDIO } from "@/lib/ai/pontos/registro";
 import { logger } from "@/lib/logger";
@@ -217,6 +218,22 @@ describe("o furo de medição é medido, não presumido", () => {
 
     it("transcrição sem origem gravada acende: na dúvida, a medição avisa", async () => {
       expect(await avisa(semCusto({ purpose: PONTO_TRANSCRICAO_DE_AUDIO }))).toBe(true);
+    });
+
+    it("id inventado do OpenRouter: o custo sai nulo e o aviso acende (#1931)", async () => {
+      // A outra ponta da #1931: preço desconhecido não pode virar zero. O id que
+      // nenhum resolvedor conhece devolve `null` — e é esse `null` que chega à
+      // linha e acende o aviso; zero somaria no teto como chamada de graça.
+      const modelo = "x-ai/grok-9-ultra";
+      const custo = costCents(modelo, {
+        inputTokens: 1_000,
+        outputTokens: 100,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+      });
+      expect(custo).toBeNull();
+      instalar({ linhasDeLlmCalls: [semCusto({ model: modelo, cost_cents: custo })] });
+      expect((await getBudgetStatus(ORG)).gasto_incompleto).toBe(true);
     });
 
     it("linha de outra organização ou de outro mês não acende", async () => {
