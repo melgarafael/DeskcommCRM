@@ -16,6 +16,7 @@ import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { ApiError } from "@/lib/api/types";
 import { beginServiceAtOrigin } from "@/lib/atendimento/origem";
 import { roleAtLeast } from "@/lib/auth/types";
+import { kindFromMime } from "@/lib/messaging/media/upload-validation";
 import { OrgNaoOperanteError } from "@/lib/organizacao/operante";
 import type { SendMessageInput } from "@/lib/schemas";
 
@@ -26,6 +27,15 @@ export interface AgendamentoParaEnvio {
   channel_session_id: string;
   created_by_user_id: string | null;
   body: string;
+  /**
+   * O ANEXO (#5980): o caminho no bucket `whatsapp-media`, sob
+   * `{org}/{conversa}/` — o mesmo que o Inbox manda em `media_storage_path`.
+   * Nulo = agendamento de texto, como antes.
+   */
+  media_storage_path?: string | null;
+  media_filename?: string | null;
+  media_mime?: string | null;
+  media_size_bytes?: number | null;
   /** Só para série: a ocorrência é identificada pela data prevista, não só pelo agendamento. */
   recorrencia?: string | null;
   scheduled_at?: string;
@@ -86,8 +96,22 @@ export async function encaminharAgendamento(admin: SupabaseClient, ag: Agendamen
     };
     const input: SendMessageInput = {
       conversation_id: boundary.conversation_id,
-      type: "text",
-      body: ag.body,
+      // O TIPO sai do MIME gravado, pela MESMA função que classificou os bytes no
+      // upload: mime que o upload aceitou nunca vira tipo nenhum, e o que sobra
+      // (mime fora da allowlist) sai como documento — o fallback que sempre dá
+      // para baixar. Sem anexo, é texto, como sempre foi.
+      type: ag.media_storage_path ? (kindFromMime(ag.media_mime ?? "") ?? "document") : "text",
+      // Com anexo o texto é a LEGENDA e pode estar vazio: quem exigir texto aqui
+      // recusaria o PDF sem legenda, que o WhatsApp entrega normalmente.
+      ...(ag.body?.trim() ? { body: ag.body } : {}),
+      ...(ag.media_storage_path
+        ? {
+            media_storage_path: ag.media_storage_path,
+            ...(ag.media_filename ? { media_filename: ag.media_filename } : {}),
+            ...(ag.media_mime ? { media_mime: ag.media_mime } : {}),
+            ...(ag.media_size_bytes ? { media_size_bytes: ag.media_size_bytes } : {}),
+          }
+        : {}),
       metadata: { source: "scheduled_message", scheduled_message_id: ag.id, idempotency_key: chave },
     };
     const message = await sendMessageHandler(admin, ctx, input);

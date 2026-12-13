@@ -1866,6 +1866,7 @@ export function CRMSidePanel({
     followup: contactId && !contact?.is_anonymized ? (
       <>
         <FollowupDoContato
+          key={contactId}
           contactId={contactId}
           conversationId={conversation?.id ?? null}
           somenteLeitura={Boolean(user.support)}

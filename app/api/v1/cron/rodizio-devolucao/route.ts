@@ -30,26 +30,23 @@
  * dezenas de minutos. Cinco minutos de atraso não mudam nada para uma conversa
  * que já está parada.
  *
- * ## As três escritas, e por que NESTA ordem
+ * ## As duas escritas, e por que NESTA ordem
  *
- * 1. A marca em `conversations.metadata` vem PRIMEIRO. Desde a migration 9346
- *    (#3937 — decisão do mantenedor: "Liberar" não pede rodízio) o gatilho
- *    `trg_routing_assignment_changed` NÃO emite mais nada quando a conversa só
- *    perde o dono; ele emite apenas na REABERTURA (`old.status` terminal). Quem
- *    pede o rodízio nesta devolução é o passo 3, explícito. A ordem continua
- *    marca → release → pedido e o motivo do passo 1 não mudou: o pedido nunca
- *    pode existir sem a exclusão de 24 h, senão o `routing-worker` (1×/min)
- *    reentrega a conversa à MESMA pessoa.
- * 2. `fn_conversation_release_if_unanswered` (9683): sob o lock da linha,
- *    reconfere o dono LIDO, a mesma entrega (`assigned_at`) e que nenhuma
- *    resposta humana entrou em `messages` depois dela; só então chama
- *    `fn_conversation_assign(..., 'release')` — a MESMA função do botão
- *    "Liberar" da tela. Quem assumiu ou respondeu entre a leitura e a escrita
- *    ganha a corrida (`false`) — e a marca é DESFEITA, porque marcar uma
- *    devolução que não aconteceu tiraria a pessoa da conversa sem devolvê-la.
- * 3. `fn_request_channel_routing` — DEPOIS da 9346 é ele quem pede o rodízio (o
- *    gatilho do passo 2 deixou de emitir no release). Continua idempotente: o
- *    `on conflict` do índice único de evento ativo só reancora `next_attempt_at`.
+ * 1. `fn_conversation_return_to_routing` (9692) solta o dono e grava a marca na
+ *    MESMA transação. Sob o lock da linha ela reconfere o que a varredura leu: o
+ *    modo "IA com dono" desligado, o mesmo dono, a mesma entrega (`assigned_at`)
+ *    e nenhuma resposta humana em `messages` depois dela (9683). Quem assumiu ou
+ *    respondeu no meio ganha a corrida (`false`), e nada é escrito. O release é
+ *    `fn_conversation_assign(..., 'release')`, a MESMA função do botão "Liberar".
+ *    Da coluna `conversations.metadata` ela grava só a chave desta regra: as
+ *    outras são de outros módulos, e a cópia lida na varredura já pode ser velha.
+ * 2. `fn_request_channel_routing` pede o rodízio. Desde a migration 9346 (#3937 —
+ *    decisão do mantenedor: "Liberar" não pede rodízio) o gatilho
+ *    `trg_routing_assignment_changed` não emite quando a conversa só perde o
+ *    dono. Vem DEPOIS porque o pedido nunca pode existir sem a exclusão de 24 h,
+ *    senão o `routing-worker` (1×/min) reentrega a conversa à MESMA pessoa. É
+ *    idempotente: o `on conflict` do índice único de evento ativo só reancora
+ *    `next_attempt_at`.
  *
  * ## A trava das 3 horas
  *
@@ -178,15 +175,9 @@ async function ultimaRespostaHumana(
 }
 
 /**
- * Grava a marca de exclusão e devolve a conversa ao rodízio.
- * `false` = a conversa mudou desde a leitura (corrida benigna): a marca é
- * desfeita e nada mais é escrito.
- *
- * ORDEM: marca → release → pedido de rodízio (ver o cabeçalho). A marca vem
- * antes porque o pedido de rodízio nasce DENTRO da transação do release, pelo
- * gatilho `trg_routing_assignment_changed`; marcar depois deixaria o
- * `routing-worker` reentregar a conversa à mesma pessoa na janela entre os dois
- * commits.
+ * Devolve a conversa ao rodízio, com a marca de exclusão de quem não respondeu.
+ * `assignment_conflict` = a conversa mudou desde a leitura (corrida benigna):
+ * nada foi escrito.
  */
 async function devolverAoRodizio(
   admin: SupabaseClient,
@@ -197,50 +188,24 @@ async function devolverAoRodizio(
   const dono = conversa.assigned_to_user_id;
   if (dono === null) return { ok: false, erro: "sem_dono" };
 
-  const escreverMetadata = (valor: unknown) =>
-    admin
-      .from("conversations")
-      .update({ metadata: valor })
-      .eq("id", conversa.id)
-      .eq("organization_id", conversa.organization_id);
+  // A pessoa fora DESTA conversa por 24 h, e a devolução contada (é ela que faz a
+  // conversa sair do ciclo na segunda). Só a chave desta regra vai ao banco.
+  const marca = registrarDevolucaoAoRodizio(conversa.metadata, dono, agora.getTime())[
+    CHAVE_DA_DEVOLUCAO_AO_RODIZIO
+  ] as MarcasDeDevolucaoAoRodizio;
 
-  // (1) A MARCA primeiro: aquela pessoa fora DESTA conversa por 24 h, e a
-  // devolução contada (é ela que faz a conversa sair do ciclo na segunda).
-  const metadata = registrarDevolucaoAoRodizio(conversa.metadata, dono, agora.getTime());
-  const { error: markErr } = await escreverMetadata(metadata);
-  if (markErr) {
-    // Nada foi solto ainda: a falha não deixa conversa na fila sem marca.
-    return { ok: false, erro: "marca_nao_gravada", detalhe: markErr.message };
-  }
-
-  /**
-   * A marca foi escrita e a devolução NÃO aconteceu (corrida ou erro de banco):
-   * repõe o metadata lido. Best-effort de propósito — se a reposição falhar, o
-   * erro que importa é o do release; a marca órfã vira `marca_nao_revertida`
-   * para aparecer no log, nunca silêncio.
-   */
-  const desfazerMarca = async (erro: string, detalhe?: string) => {
-    const { error: revertErr } = await escreverMetadata(conversa.metadata);
-    if (revertErr) return { ok: false as const, erro: "marca_nao_revertida", detalhe: `${erro}: ${revertErr.message}` };
-    return { ok: false as const, erro, ...(detalhe ? { detalhe } : {}) };
-  };
-
-  // (2) Solta o dono pela regra de sempre (`fn_conversation_assign`, release), mas
-  // só depois de reconferir SOB O LOCK da linha o que a varredura leu: o mesmo
-  // dono, a mesma entrega (`assigned_at`) e nenhuma resposta humana em `messages`
-  // depois dela (migration 9683). A resposta que chega entre a leitura acima e
-  // aqui — pela tela, que grava a mensagem antes do provedor, ou pelo celular —
-  // ganha: `false`, e a marca é desfeita.
-  const { data: soltou, error: releaseErr } = await admin.rpc("fn_conversation_release_if_unanswered", {
+  // (1) Solta o dono e marca, reconferindo sob o lock o que a varredura leu.
+  const { data: soltou, error: releaseErr } = await admin.rpc("fn_conversation_return_to_routing", {
     p_organization_id: conversa.organization_id,
     p_conversation_id: conversa.id,
     p_expected_assignee: dono,
     p_entregue_em: entregueEm,
+    p_marca: marca,
   });
-  if (releaseErr) return desfazerMarca("release_failed", releaseErr.message);
-  if (soltou !== true) return desfazerMarca("assignment_conflict");
+  if (releaseErr) return { ok: false, erro: "release_failed", detalhe: releaseErr.message };
+  if (soltou !== true) return { ok: false, erro: "assignment_conflict" };
 
-  // (3) Devolve a conversa AO RODÍZIO. Desde a 9346 (#3937) é ESTE passo quem
+  // (2) Devolve a conversa AO RODÍZIO. Desde a 9346 (#3937) é ESTE passo quem
   // pede — o gatilho do release deixou de emitir no unassign. O `on conflict` do
   // índice único de evento ativo mantém a chamada idempotente.
   const { error: routingErr } = await admin.rpc("fn_request_channel_routing", {
@@ -249,7 +214,6 @@ async function devolverAoRodizio(
   });
   if (routingErr) return { ok: false, erro: "routing_nao_pedido", detalhe: routingErr.message };
 
-  const marca = metadata[CHAVE_DA_DEVOLUCAO_AO_RODIZIO] as MarcasDeDevolucaoAoRodizio;
   return { ok: true, devolucoes: marca.devolucoes };
 }
 

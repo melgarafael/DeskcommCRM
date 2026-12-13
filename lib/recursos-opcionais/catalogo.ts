@@ -148,7 +148,7 @@ const TEXTO_DO_MODULO: Record<ModuloOpcional, { nome: string; oQueFaz: string }>
     nome: "Amigo (sistema de clínicas)",
     oQueFaz: "A agenda passa a usar o sistema de clínicas Amigo: pacientes, vagas e consultas vêm de lá, e a IA marca pelo Amigo.",
   },
-  studio: { nome: "Assistente do CRM", oQueFaz: "Oferece a IA nos editores de follow-up e automação." },
+  studio: { nome: "Assistente do CRM", oQueFaz: "Oferece a conversa flutuante e a IA nos editores de follow-up e automação." },
   hotelaria: {
     nome: "Hotelaria (hotéis, resorts e pousadas)",
     oQueFaz: "Reservas de qualquer sistema de hotel chegam por webhook ou API: o hóspede vira contato, a reserva entra no funil e a jornada anda pelas automações.",

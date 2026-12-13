@@ -3816,6 +3816,10 @@ sim. Consertado pela ordem: publicar primeiro, decidir a porta depois.
 
 - [P1] `tests/e2e/conversoes-reprocessamento.spec.ts`: organização SEM conexão direta com a Meta. Com a chave "Enviar vendas pelo canal da conversa" desligada, a seção "O que cada etapa do funil informa à Meta" não aparece; ligada, aparece com as etapas do funil para editar. Evidência: `evidence/regras-meta-pelo-canal/01-regras-visiveis-sem-conexao-direta.png`. Não prova o envio ao provedor (coberto por `tests/unit/conversao-pelo-canal.test.ts`).
 
+### Evento da etapa para quem veio pela página (11/12/2026, #5190)
+
+- [P1] `tests/e2e/conversoes-reprocessamento.spec.ts`: organização SEM conexão direta com a Meta e com a chave "Enviar vendas pelo canal da conversa" ligada. Na etapa ligada, a escolha "Para quem veio pela página do anúncio" nasce em "O mesmo evento", sem aviso. Com "Lead", a tela avisa no ato o que isso custa (o evento acontece menos vezes e mais longe do clique, e vale a origem do primeiro contato do cliente com o anúncio) e que esse evento não sai pelo canal da conversa. "Salvar regras" grava `meta_event_da_pagina` e o evento principal da etapa não vira `Lead`; recarregar traz a mesma escolha e os mesmos avisos; voltar a "O mesmo evento" tira os avisos e grava o campo vazio. Evidência: `evidence/5190-lead-pela-pagina/01-lead-escolhido-com-os-avisos.png` (Lead escolhido, antes de salvar), `evidence/5190-lead-pela-pagina/02-lead-persistido-apos-recarregar.png` (depois de salvar e recarregar; o cartão é o mesmo, e os dois arquivos são iguais byte a byte) e `evidence/5190-lead-pela-pagina/03-de-volta-ao-mesmo-evento.png` (de volta a "O mesmo evento"). Não prova o envio à Meta nem a tela com a conexão direta ligada (a escolha do evento pela origem e a trava do envio estão em `tests/unit/conversoes-meta-por-etapa.test.ts`; o botão de nova tentativa do Histórico, em `tests/unit/conversoes-historico-reprocessa-etapa-da-meta.test.tsx`).
+
 ### Conversões Google: captura e qualificação
 
 - [P1] `tests/e2e/conversoes-reprocessamento.spec.ts`: salvar captura Google pela tela, recarregar configuração, abrir endereço com wbraid e verificar a referência criada. Destino WhatsApp interceptado; não envia mensagem nem comprova atribuição externa.
@@ -4903,3 +4907,19 @@ Spec: `tests/e2e/hotelaria-reserva-chega-na-conversa.spec.ts` (CI `e2e`, `SPECS_
 
 **Não provado pela tela:** o envio real pelo WhatsApp (a spec não sobe WAHA), as mensagens da jornada pronta saindo
 nos dias certos (cron `hotelaria-data-da-estadia`) e a IA lendo a estadia numa conversa de verdade.
+
+## J78 — Materiais da empresa: editar, trocar os agentes, desativar e reativar `[P1]` (2026-12-12)
+
+Issue #6078, primeira fatia. Tela: Configurações › Materiais da empresa. Capturas em `evidence/materiais-editar/`.
+Percorrida com `next build` + `next start` sobre um Supabase local novo do `supabase/baseline.sql`, com dois agentes.
+A coluna "Prova" inclui o que o agente enxerga, lido do mesmo banco por `listarMateriaisDoAgente`.
+
+| Caso | O quê | Prioridade | Prova | Onde |
+|---|---|---|---|---|
+| J78.1 | Editar nome, "quando enviar" e agentes de um material já cadastrado | P1 | O cartão mostra o texto novo; o agente desligado deixa de receber o material e o ligado passa a receber com o texto novo | `evidence/materiais-editar/1-cartao.png`, `evidence/materiais-editar/2-editando.png`; `app/api/v1/materiais/[id]/route.test.ts` |
+| J78.2 | Desativar | P1 | Vai para "Materiais desativados", continua lá ao recarregar, e nenhum agente o recebe | `evidence/materiais-editar/3-desativado.png`; `tests/unit/materiais-da-empresa-na-tela.test.tsx` |
+| J78.3 | Reativar | P1 | Volta para a lista com os mesmos agentes | os mesmos testes |
+| J78.4 | Editar no celular (375 px) | P1 | `scrollWidth - clientWidth` = 0 | `evidence/materiais-editar/4-celular.png` |
+
+**Sem spec de tela no CI.** **Não provado pela tela:** o agente mandando o arquivo pelo WhatsApp depois da edição (a
+rodada não subiu WAHA nem chave de IA).

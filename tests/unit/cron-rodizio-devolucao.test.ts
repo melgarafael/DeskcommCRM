@@ -12,19 +12,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  *
  * O que este arquivo prende, na ordem em que custou:
  *
- *   1. A ORDEM das escritas: a marca de exclusão vai ANTES do release. O pedido
- *      de rodízio nasce DENTRO da transação do release
- *      (`trg_routing_assignment_changed` → `fn_request_channel_routing`), então
- *      marcar depois deixava o `routing-worker` reentregar a conversa à MESMA
- *      pessoa. A trilha das chamadas é asserção literal — inverter a ordem fica
- *      vermelho, que é o defeito que o cabeçalho da rota afirmava ao contrário.
+ *   1. A ORDEM das escritas: a marca de exclusão vai JUNTO com o release (uma
+ *      RPC, migration 9692) e o pedido de rodízio só DEPOIS. Pedir antes deixava
+ *      o `routing-worker` reentregar a conversa à MESMA pessoa. A trilha das
+ *      chamadas é asserção literal — e prende também que a rota não regrava
+ *      `conversations.metadata` por fora da RPC.
  *   2. Resposta humana DEPOIS da entrega cancela a devolução. Com o controle
  *      positivo da mensagem ANTERIOR à entrega, para o caso não passar por
  *      "nunca devolve nada".
- *   3. Release em corrida (0 linhas) não deixa marca nem pede rodízio: a marca
- *      escrita no passo 1 é DESFEITA, e o metadata volta a ser o lido. A trilha
- *      mostra as duas escritas — o teste diz o que a rota faz, não o que
- *      gostaríamos que fizesse.
+ *   3. Release em corrida (`false`) não pede rodízio nem escreve mais nada. Que
+ *      a marca não fica para trás é da transação, e quem prova é o Postgres:
+ *      `tests/invariants/rodizio-devolucao-marca-so-a-chave.test.ts`.
  *   4. Varredura vazia não audita (a doutrina do `cron-audita-so-quando-ha-efeito`).
  *   5. A trava das 3 horas (promessa da #2985): entrega velha nem consulta
  *      mensagens.
@@ -68,8 +66,6 @@ let consultas: Record<string, number>;
 let rpcs: Array<{ fn: string; args: Linha }>;
 /** O que cada RPC devolve; sobrescrito caso a caso (a corrida, o erro de banco). */
 let respostas: Record<string, () => { data: unknown; error: { message: string } | null }>;
-/** Erro de UPDATE por tabela, para o caminho "marca_nao_gravada". */
-let erroDeUpdate: Record<string, string>;
 
 const SQL_NULL = Symbol("SQL NULL");
 /**
@@ -152,8 +148,6 @@ function resolver(
   const linhas = banco[tabela] ?? [];
   if (operacao === "update") {
     trilha.push({ tipo: "update", nome: tabela, valores: valores ?? {} });
-    const erro = erroDeUpdate[tabela];
-    if (erro) return { data: null, error: { message: erro } };
     const alvo = linhas.filter((l) => filtros.every((f) => passa(f, l)));
     for (const linha of alvo) Object.assign(linha, valores ?? {});
     return { data: alvo.map((l) => ({ ...l })), error: null };
@@ -298,9 +292,8 @@ beforeEach(() => {
   trilha = [];
   consultas = {};
   rpcs = [];
-  erroDeUpdate = {};
   respostas = {
-    fn_conversation_release_if_unanswered: () => ({ data: true, error: null }),
+    fn_conversation_return_to_routing: () => ({ data: true, error: null }),
     fn_request_channel_routing: () => ({ data: null, error: null }),
     fn_channel_routing_claim: () => ({ data: "assigned", error: null }),
   };
@@ -334,25 +327,24 @@ describe("GET /api/v1/cron/rodizio-devolucao", () => {
     expect(await corpoDe(res)).toEqual({ organizacoes: 1, examinadas: 1, devolvidas: 1, falhas: 0 });
 
     expect(trilha.map((e) => `${e.tipo}:${e.nome}`)).toEqual([
-      "update:conversations",
-      "rpc:fn_conversation_release_if_unanswered",
+      "rpc:fn_conversation_return_to_routing",
       "rpc:fn_request_channel_routing",
     ]);
 
-    // A marca, como ela tem de ficar: a pessoa fora por 24 h e a devolução contada.
-    const marca = banco.conversations?.[0]?.metadata as Record<string, unknown> | undefined;
-    expect(marca?.[CHAVE_DA_DEVOLUCAO_AO_RODIZIO]).toMatchObject({ devolucoes: 1 });
-    const exclusoes = (marca?.[CHAVE_DA_DEVOLUCAO_AO_RODIZIO] as { exclusoes: unknown[] }).exclusoes;
-    expect(exclusoes).toEqual([{ user_id: PESSOA_A, ate: expect.any(String) }]);
-
     // O release reconfere sob o lock o que a varredura leu (migration 9683): o
     // dono LIDO e o instante da ENTREGA, que é o corte da resposta humana.
-    const release = rpcs.find((r) => r.fn === "fn_conversation_release_if_unanswered");
+    const release = rpcs.find((r) => r.fn === "fn_conversation_return_to_routing");
     expect(release?.args).toEqual({
       p_organization_id: ORG,
       p_conversation_id: CONVERSA,
       p_expected_assignee: PESSOA_A,
       p_entregue_em: banco.conversation_assignment_events?.[0]?.created_at,
+      // Só a chave desta regra: a pessoa fora por 24 h e a devolução contada.
+      p_marca: {
+        devolucoes: 1,
+        exclusoes: [{ user_id: PESSOA_A, ate: expect.any(String) }],
+        ultima_devolucao_em: expect.any(String),
+      },
     });
 
     // Uma linha por conversa, com o que aconteceu e com quem.
@@ -393,41 +385,27 @@ describe("GET /api/v1/cron/rodizio-devolucao", () => {
     banco.messages = [mensagem(120)];
     expect(await corpoDe(await chamar())).toMatchObject({ devolvidas: 1, falhas: 0 });
     expect(trilha.map((e) => `${e.tipo}:${e.nome}`)).toEqual([
-      "update:conversations",
-      "rpc:fn_conversation_release_if_unanswered",
+      "rpc:fn_conversation_return_to_routing",
       "rpc:fn_request_channel_routing",
     ]);
   });
 
-  /**
-   * A CORRIDA, com o que ela custa: a marca já foi escrita quando o release
-   * volta 0 linhas, e é DESFEITA. O estado final tem de ser o de antes — nada de
-   * exclusão para uma devolução que não aconteceu, nada de pedido de rodízio.
-   */
-  it("release em corrida (0 linhas) não deixa marca nem pede rodízio", async () => {
-    respostas.fn_conversation_release_if_unanswered = () => ({ data: false, error: null });
+  /** A CORRIDA: quem assumiu ou respondeu no meio ganha, e a rota para ali. */
+  it("release em corrida (`false`) não pede rodízio nem escreve mais nada", async () => {
+    respostas.fn_conversation_return_to_routing = () => ({ data: false, error: null });
     const res = await chamar();
     expect(await corpoDe(res)).toEqual({ organizacoes: 1, examinadas: 1, devolvidas: 0, falhas: 0 });
 
-    // Marca, release que perde, marca desfeita: a trilha diz o que a rota faz.
+    // Uma tentativa e mais nada: sem pedido de rodízio e sem marca a desfazer.
     expect(trilha.map((e) => `${e.tipo}:${e.nome}`)).toEqual([
-      "update:conversations",
-      "rpc:fn_conversation_release_if_unanswered",
-      "update:conversations",
+      "rpc:fn_conversation_return_to_routing",
     ]);
-    expect(trilha[0]?.valores?.metadata).toMatchObject({
-      [CHAVE_DA_DEVOLUCAO_AO_RODIZIO]: { devolucoes: 1 },
-    });
-    expect(trilha[2]?.valores?.metadata).toEqual({});
-
-    expect(rpcs.some((r) => r.fn === "fn_request_channel_routing")).toBe(false);
-    expect(banco.conversations?.[0]?.metadata).toEqual({});
     expect(auditar).not.toHaveBeenCalled();
     expect(erroDeLog).not.toHaveBeenCalled();
   });
 
-  it("release com erro de banco conta falha, audita a rodada e desfaz a marca", async () => {
-    respostas.fn_conversation_release_if_unanswered = () => ({ data: null, error: { message: "deadlock detected" } });
+  it("release com erro de banco conta falha, audita a rodada e não pede rodízio", async () => {
+    respostas.fn_conversation_return_to_routing = () => ({ data: null, error: { message: "deadlock detected" } });
     const res = await chamar();
     expect(await corpoDe(res)).toMatchObject({ devolvidas: 0, falhas: 1 });
     expect(banco.conversations?.[0]?.metadata).toEqual({});
@@ -470,14 +448,6 @@ describe("GET /api/v1/cron/rodizio-devolucao", () => {
     expect(consultas.messages).toBeUndefined();
     expect(trilha).toEqual([]);
     expect(auditar).not.toHaveBeenCalled();
-  });
-
-  it("a marca de 'marca não gravada' não solta o dono: falha, e o release nem é chamado", async () => {
-    erroDeUpdate.conversations = "permission denied for table conversations";
-    const res = await chamar();
-    expect(await corpoDe(res)).toMatchObject({ devolvidas: 0, falhas: 1 });
-    expect(rpcs.some((r) => r.fn === "fn_conversation_release_if_unanswered")).toBe(false);
-    expect(erroDeLog.mock.calls[0]?.[1]).toMatchObject({ erro: "marca_nao_gravada" });
   });
 });
 

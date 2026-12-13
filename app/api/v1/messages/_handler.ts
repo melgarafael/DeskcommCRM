@@ -50,6 +50,7 @@ import { canalDesativado } from "@/lib/channels/desativado";
 import { botoesDaDefinicao } from "@/lib/channels/botoes-da-definicao";
 import { conferirDefinicao } from "@/lib/channels/conferir-definicao";
 import { publicarSaida } from "@/lib/channels/webchat/saidas-ao-vivo";
+import { conversaSemMensagemAnterior } from "@/lib/messaging/abre-conversa";
 import { CHAVE_DOS_BOTOES_DO_MODELO } from "@/lib/messaging/botoes-do-modelo";
 import { CHAVE_DO_NOME_DA_INTEGRACAO } from "@/lib/messaging/nome-da-integracao";
 import {
@@ -1407,6 +1408,19 @@ export async function sendMessageHandler(
         })
       : [];
 
+  // ─── #5893: a conversa nasce AQUI? ────────────────────────────────────────
+  //
+  // A marca vai na GRAVAÇÃO porque este é o único ponto por onde passam tela,
+  // token, MCP e IA — e a régua do aviso de ritmo precisa do total inteiro, não
+  // só do que saiu da tela. A conta é uma leitura indexada por conversa e
+  // acontece ANTES do insert (é a própria definição: "sem mensagem anterior").
+  // Falha de leitura grava `false`: nunca marca por omissão. O porquê inteiro
+  // está em `lib/messaging/abre-conversa.ts`.
+  const abreConversa = await conversaSemMensagemAnterior(supabase, {
+    organizationId: c.organization_id,
+    conversationId: c.id,
+  });
+
   const insertRow = {
     ...(ctx.internalMessageId ? { id: ctx.internalMessageId } : {}),
     organization_id: c.organization_id,
@@ -1419,6 +1433,11 @@ export async function sendMessageHandler(
     type: input.type,
     direction: "outbound" as const,
     status: "queued",
+    // #5893 — a primeira mensagem desta conversa. É a régua do aviso de ritmo
+    // por conexão (`ritmo-de-conversas-novas`); nada no envio lê esta coluna
+    // para decidir, e é de propósito: o aviso alerta. Resposta nunca marca
+    // (a mensagem recebida já estava aqui antes).
+    abre_conversa: abreConversa,
     body: input.body ?? null,
     media_url: input.media_url ?? null,
     media_mime: input.media_mime ?? null,
