@@ -960,7 +960,7 @@ describe("callback API do envio normal do atendente", () => {
       status: "read",
       external_id: EXTERNO,
     });
-    expect(uma[0].read_at).toBeTruthy();
+    expect(uma[0]!.read_at).toBeTruthy();
     expect(chamadasDoReceipt).toBe(2);
   });
 

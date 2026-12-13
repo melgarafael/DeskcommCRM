@@ -2005,19 +2005,26 @@ export async function sendMessageHandler(
         // falha), marcamos ESSA linha exata como `external_device` para que o
         // próprio RPC, na MESMA transação, apague-a. O status/tempo do callback é
         // guardado e reposto na linha original depois do commit.
-        const { data: ecoDaApi } = externalId
-          ? await supabase
-              .from("messages")
-              .select("id, status, ack, sent_at, delivered_at, read_at, error_code, error_message")
-              .eq("organization_id", ctx.organization_id)
-              .eq("conversation_id", c.id)
-              .eq("direction", "outbound")
-              .eq("sent_via", "automation")
-              .eq("external_id", externalId)
-              .neq("id", message.id)
-              .maybeSingle()
-          : { data: null };
-        const estadoDoCallback = ecoDaApi as Record<string, unknown> | null;
+        const lerEcoDaApi = async (): Promise<Record<string, unknown> | null> => {
+          if (!externalId) return null;
+          const { data } = await supabase
+            .from("messages")
+            .select("id, status, ack, sent_at, delivered_at, read_at, error_code, error_message")
+            .eq("organization_id", ctx.organization_id)
+            .eq("conversation_id", c.id)
+            .eq("direction", "outbound")
+            .eq("sent_via", "automation")
+            .eq("external_id", externalId)
+            .neq("id", message.id)
+            .maybeSingle();
+          return data as Record<string, unknown> | null;
+        };
+        // A primeira consulta pode não achar nada e o callback chegar antes do
+        // RPC. Nesse caso o 23505 é a prova de que ele existe: relê a linha
+        // exata (mesma org/conversa/direção/id externo, outra linha local)
+        // antes de qualquer nova tentativa. Sem essa releitura, o retry não
+        // tem base e pode repetir cegamente.
+        let estadoDoCallback = await lerEcoDaApi();
         const marcarEcoParaORpc = async () => {
           if (!estadoDoCallback || typeof estadoDoCallback.id !== "string") return;
           await supabase
@@ -2082,6 +2089,13 @@ export async function sendMessageHandler(
               ? String((causa as { code?: unknown }).code ?? "")
               : "";
           if (erro instanceof ApprovedReplyReceiptPersistenceError && codigo === "23505" && externalId) {
+            const confirmado = await lerEcoDaApi();
+            if (!confirmado) {
+              // 23505 sem uma linha de callback confirmada não é o conflito que
+              // este caminho sabe resolver: não retenta.
+              throw erro;
+            }
+            estadoDoCallback = confirmado;
             await marcarEcoParaORpc();
             try {
               message = (await registrar()) as unknown as Message;
