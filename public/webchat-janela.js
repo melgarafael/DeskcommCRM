@@ -108,6 +108,11 @@
   // Marcas que invertem a direção do texto: num endereço, servem para disfarçar o destino.
   var MARCA_DE_DIRECAO = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
   var LIMITE_DA_URL_NO_TEXTO = 2000;
+  // Botões de opção: linhas `[[Rótulo]]` no FIM de uma mensagem recebida.
+  var LINHA_DE_OPCAO = /^\[\[([\s\S]*)\]\]$/;
+  var LIMITE_DE_OPCOES = 8;
+  var LIMITE_DO_ROTULO_DA_OPCAO = 60;
+  var ROTULO_DO_GRUPO_DE_OPCOES = "Opções de resposta";
 
   /* ---------- funções puras (testadas) ---------- */
 
@@ -151,6 +156,51 @@
     } catch (erro) {
       return false;
     }
+  }
+
+  /**
+   * Separa, de uma mensagem RECEBIDA, o texto e os botões de opção que ela pede.
+   *
+   * A mensagem pede botões quando TERMINA com uma ou mais linhas no formato `[[Rótulo]]`, uma
+   * por linha (linha em branco entre elas, ou depois delas, não atrapalha). Devolve o texto sem
+   * essas linhas e os rótulos, na ordem. É recorte só de EXIBIÇÃO: o que está gravado na
+   * conversa continua sendo o texto com os marcadores.
+   *
+   * Marcador no meio do texto não é botão. E o bloco do fim só vale inteiro: rótulo vazio,
+   * rótulo acima de 60 caracteres, mais de 8 botões ou dois marcadores na mesma linha fazem a
+   * mensagem ser mostrada como veio, sem botão nenhum. Mostrar o texto cru é o erro visível;
+   * adivinhar qual metade era botão seria o erro escondido.
+   */
+  function separarOpcoes(texto) {
+    var bruto = typeof texto === "string" ? texto : "";
+    var comoVeio = { texto: bruto, opcoes: [] };
+    var linhas = bruto.replace(/\r\n?/g, "\n").split("\n");
+    var opcoes = [];
+    var i = linhas.length - 1;
+    for (; i >= 0; i--) {
+      var linha = linhas[i].trim();
+      if (linha === "") continue;
+      var casou = LINHA_DE_OPCAO.exec(linha);
+      if (!casou) break;
+      var rotulo = casou[1].trim();
+      if (
+        rotulo === "" ||
+        rotulo.length > LIMITE_DO_ROTULO_DA_OPCAO ||
+        rotulo.indexOf("[[") !== -1 ||
+        rotulo.indexOf("]]") !== -1
+      ) {
+        return comoVeio;
+      }
+      opcoes.unshift(rotulo);
+    }
+    if (opcoes.length === 0 || opcoes.length > LIMITE_DE_OPCOES) return comoVeio;
+    return {
+      texto: linhas
+        .slice(0, i + 1)
+        .join("\n")
+        .replace(/\s+$/, ""),
+      opcoes: opcoes,
+    };
   }
 
   /**
@@ -500,6 +550,18 @@
     return botao;
   }
 
+  /** Contorno de foco posto à mão: o botão tem cor de fundo, e o contorno padrão some nela. */
+  function focoVisivel(botao) {
+    botao.addEventListener("focus", function () {
+      botao.style.outline = "3px solid #93c5fd";
+      botao.style.outlineOffset = "2px";
+    });
+    botao.addEventListener("blur", function () {
+      botao.style.outline = "";
+      botao.style.outlineOffset = "";
+    });
+  }
+
   function horaLocal(em) {
     var data = em ? new Date(em) : new Date();
     if (isNaN(data.getTime())) return "";
@@ -704,6 +766,65 @@
       : [];
     var comAberturas = aberturas.length > 0;
     var containerAberturas = null;
+    // Botões de opção da última mensagem recebida (`separarOpcoes`). Um grupo por vez.
+    var grupoDeOpcoes = null;
+    var opcoesDaSaudacao = [];
+    // A saudação ainda é a última coisa da conversa? Deixa de ser no primeiro envio ou resposta.
+    var saudacaoEhAUltima = true;
+
+    function removerOpcoes() {
+      if (!grupoDeOpcoes) return;
+      grupoDeOpcoes.remove();
+      grupoDeOpcoes = null;
+    }
+
+    /**
+     * Desenha os botões de opção logo abaixo do último balão. Botões de verdade, num grupo com
+     * nome; o rótulo entra como texto. Sai o grupo anterior, se houver: só a ÚLTIMA mensagem
+     * recebida tem botões.
+     */
+    function mostrarOpcoes(opcoes) {
+      removerOpcoes();
+      if (!opcoes || opcoes.length === 0) return;
+      var grupo = criar(doc, "div", "opcoes", null);
+      grupo.setAttribute("role", "group");
+      grupo.setAttribute("aria-label", ROTULO_DO_GRUPO_DE_OPCOES);
+      estilo(grupo, {
+        display: "flex",
+        flexWrap: "wrap",
+        gap: ".4rem",
+        alignSelf: "flex-start",
+        maxWidth: "100%",
+      });
+      opcoes.forEach(function (rotulo) {
+        var btn = criar(doc, "button", "opcao", rotulo);
+        btn.type = "button";
+        estilo(btn, ESTILO_BOTAO);
+        if (tema) estilo(btn, TEMA_BOTAO);
+        estilo(btn, { alignSelf: "auto", maxWidth: "100%", textAlign: "left", wordBreak: "break-word" });
+        focoVisivel(btn);
+        btn.addEventListener("click", function () {
+          escolherOpcao(rotulo);
+        });
+        grupo.appendChild(btn);
+      });
+      grupoDeOpcoes = grupo;
+      ui.main.appendChild(grupo);
+      ui.main.scrollTop = ui.main.scrollHeight;
+    }
+
+    /**
+     * Clique num botão de opção: o rótulo vai como mensagem do visitante, pelo MESMO caminho do
+     * texto digitado e das respostas rápidas (`enviarDoCampo`), que também tira os botões. O que
+     * o visitante já tinha digitado no campo é guardado e devolvido.
+     */
+    function escolherOpcao(rotulo) {
+      if (estado.enviando || estado.encerrado || !estado.conversa) return;
+      var rascunho = ui.texto.value;
+      ui.texto.value = rotulo;
+      enviarDoCampo();
+      ui.texto.value = rascunho;
+    }
 
     /** Os botões das aberturas. O texto digitado fica escondido até a conversa ser aberta. */
     function mostrarAberturas() {
@@ -926,6 +1047,8 @@
     function adicionarLinha(linha) {
       vestirLinha(linha);
       ui.main.appendChild(linha);
+      // Os botões de opção ficam sempre por último: um aviso local não os empurra para o meio.
+      if (grupoDeOpcoes) ui.main.appendChild(grupoDeOpcoes);
       ui.main.scrollTop = ui.main.scrollHeight;
     }
 
@@ -1070,6 +1193,9 @@
         assinarRespostas();
       }
       mostrarAvisoDeForaDoHorario();
+      // Botões pedidos pela saudação: só aqui, depois do aceite e da coleta, e só enquanto a
+      // saudação ainda é a última coisa da conversa. Com aberturas, quem abre é o botão do agente.
+      if (saudacaoEhAUltima && !comAberturas && !grupoDeOpcoes) mostrarOpcoes(opcoesDaSaudacao);
     }
 
     /** Fora do horário: uma linha de atendente por carga, com o aviso do agente ou o texto padrão. */
@@ -1228,11 +1354,18 @@
       }
       ui.texto.value = "";
       removerRespostasRapidas();
+      // O visitante respondeu (clicando numa opção ou digitando outra coisa): os botões saem.
+      saudacaoEhAUltima = false;
+      removerOpcoes();
       enviarMensagem(m);
     }
 
     function mostrarResposta(dados) {
-      var linha = criarLinha(doc, "atendente", dados.texto, horaLocal(dados.em));
+      // Chegou outra mensagem: os botões da anterior saem, e só os desta (se pedir) entram.
+      saudacaoEhAUltima = false;
+      removerOpcoes();
+      var separado = separarOpcoes(dados.texto);
+      var linha = criarLinha(doc, "atendente", separado.texto, horaLocal(dados.em));
       var texto = linha.querySelector(".msg-texto");
       var anexo = lerAnexo(dados.anexo);
       var extra = null;
@@ -1246,9 +1379,11 @@
       if (extra) {
         linha.insertBefore(extra, texto);
         // Anexo sem legenda: sem parágrafo vazio embaixo.
-        if (!dados.texto && texto) linha.removeChild(texto);
+        if (!separado.texto && texto) linha.removeChild(texto);
       }
-      adicionarLinha(linha);
+      // Mensagem só com botões (sem texto e sem anexo): sem balão vazio, só os botões.
+      if (separado.texto !== "" || extra || separado.opcoes.length === 0) adicionarLinha(linha);
+      mostrarOpcoes(separado.opcoes);
       if (pai && typeof pai.postMessage === "function") pai.postMessage({ tipo: "resposta" }, "*");
     }
 
@@ -1400,7 +1535,11 @@
     }
 
     if (config.saudacao) {
-      adicionarLinha(criarLinha(doc, "atendente", String(config.saudacao), ""));
+      // A saudação passa pelo mesmo recorte das respostas: os botões que ela pede só aparecem
+      // quando a conversa abre (`telaConversa`), depois do aceite e da coleta.
+      var saudacao = separarOpcoes(String(config.saudacao));
+      opcoesDaSaudacao = saudacao.opcoes;
+      if (saudacao.texto !== "") adicionarLinha(criarLinha(doc, "atendente", saudacao.texto, ""));
     }
 
     mostrarPasso(false);
@@ -1436,6 +1575,7 @@
       validarColeta: validarColeta,
       normalizarContexto: normalizarContexto,
       partesComLinks: partesComLinks,
+      separarOpcoes: separarOpcoes,
       iniciar: iniciar,
     };
   } else if (typeof document !== "undefined") {

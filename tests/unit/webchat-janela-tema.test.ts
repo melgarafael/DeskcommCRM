@@ -215,10 +215,6 @@ afterEach(() => {
   delete (window as unknown as Record<string, unknown>).matchMedia;
 });
 
-// Usados pelos blocos que as entregas seguintes acrescentam a este arquivo.
-void reabrirFluxo;
-void corposDeMensagens;
-
 describe("balões e botões: sem tema, o desenho de sempre", () => {
   it("o balão do visitante e o do atendente saem com os estilos de antes do tema", async () => {
     await abrirJanela({ ...SEM_COLETA, saudacao: "Olá!" }, { eventos: [evento("m1", "Resposta")] });
@@ -403,5 +399,235 @@ describe("links nas mensagens recebidas (vale com e sem tema)", () => {
     await abrirJanela({ ...SEM_COLETA, cor_secundaria: "#ff5500" }, { eventos: [evento("m1", "https://loja.example.com")] });
     await aceitar();
     expect(paragrafoCom("https://loja.example.com").querySelector("a")!.style.color).toBe("inherit");
+  });
+});
+
+describe("botões de opção vindos da resposta (vale com e sem tema)", () => {
+  const COM_OPCOES = "Qual assunto?\n[[Orçamento]]\n[[Suporte]]";
+
+  function grupo(): HTMLElement | null {
+    return document.querySelector<HTMLElement>('[role="group"].opcoes');
+  }
+
+  function rotulos(): string[] {
+    return Array.from(grupo()?.querySelectorAll("button") ?? []).map((b) => b.textContent ?? "");
+  }
+
+  function textoDoUltimoBalao(): string {
+    const todos = linhas("atendente");
+    return todos[todos.length - 1]!.querySelector(".msg-texto")?.textContent ?? "";
+  }
+
+  it("mostra o texto sem as linhas de marcador e desenha os rótulos como botões abaixo do balão", async () => {
+    await abrirJanela(SEM_COLETA, { eventos: [evento("m1", COM_OPCOES)] });
+    await aceitar();
+
+    expect(textoDoUltimoBalao()).toBe("Qual assunto?");
+    expect(document.body.textContent).not.toContain("[[");
+    expect(rotulos()).toEqual(["Orçamento", "Suporte"]);
+    // O grupo vem logo depois do balão, dentro da lista de mensagens.
+    const main = document.getElementById("webchat-mensagens")!;
+    expect(main.lastElementChild).toBe(grupo());
+    expect(grupo()!.previousElementSibling).toBe(linhas("atendente").pop());
+  });
+
+  it("são botões de verdade, num grupo com nome, alcançáveis pelo teclado", async () => {
+    await abrirJanela(SEM_COLETA, { eventos: [evento("m1", COM_OPCOES)] });
+    await aceitar();
+
+    expect(grupo()!.getAttribute("aria-label")).toBe("Opções de resposta");
+    for (const b of Array.from(grupo()!.querySelectorAll("button"))) {
+      expect(b.tagName).toBe("BUTTON");
+      expect(b.getAttribute("type")).toBe("button");
+      expect(b.tabIndex).toBe(0);
+      expect(b.disabled).toBe(false);
+    }
+  });
+
+  it("o foco fica visível no botão de opção", async () => {
+    await abrirJanela(SEM_COLETA, { eventos: [evento("m1", COM_OPCOES)] });
+    await aceitar();
+    const b = botao("Orçamento");
+    b.dispatchEvent(new Event("focus"));
+    expect(b.style.outline).toContain("3px");
+    b.dispatchEvent(new Event("blur"));
+    expect(b.style.outline).toBe("");
+  });
+
+  it("clique envia o rótulo como mensagem do visitante, pelo caminho de envio, e os botões somem", async () => {
+    const b = await abrirJanela(SEM_COLETA, { eventos: [evento("m1", COM_OPCOES)] });
+    await aceitar();
+    botao("Suporte").click();
+    await esperarTudo();
+
+    const corpos = corposDeMensagens(b);
+    expect(corpos).toHaveLength(1);
+    expect(corpos[0]!.texto).toBe("Suporte");
+    expect(corpos[0]!.mensagem_id).toEqual(expect.any(String));
+    // Primeira mensagem do visitante: leva o aceite, como a digitada levaria.
+    expect(corpos[0]!.aceite).toEqual({ versao: "v1" });
+    expect(linhas("visitante")[0]!.querySelector(".msg-texto")!.textContent).toBe("Suporte");
+    expect(grupo()).toBeNull();
+  });
+
+  it("o clique não apaga o que o visitante já tinha digitado no campo", async () => {
+    await abrirJanela(SEM_COLETA, { eventos: [evento("m1", COM_OPCOES)] });
+    await aceitar();
+    const campo = document.getElementById("webchat-texto") as HTMLTextAreaElement;
+    campo.value = "rascunho";
+    botao("Suporte").click();
+    await esperarTudo();
+    expect(campo.value).toBe("rascunho");
+  });
+
+  it("digitar outra coisa também tira os botões", async () => {
+    const b = await abrirJanela(SEM_COLETA, { eventos: [evento("m1", COM_OPCOES)] });
+    await aceitar();
+    await digitarEEnviar("Nenhuma das duas");
+    expect(grupo()).toBeNull();
+    expect(corposDeMensagens(b)[0]!.texto).toBe("Nenhuma das duas");
+  });
+
+  it("chegar outra mensagem tira os botões da anterior; só a última recebida tem botões", async () => {
+    const b = await abrirJanela(SEM_COLETA, { eventos: [evento("m1", COM_OPCOES)] });
+    await aceitar();
+    expect(rotulos()).toEqual(["Orçamento", "Suporte"]);
+
+    b.proximosEventos([evento("m2", "Só um aviso, sem opções.")]);
+    await reabrirFluxo(b);
+    expect(grupo()).toBeNull();
+
+    b.proximosEventos([evento("m3", "E agora?\n[[Sim]]\n[[Não]]")]);
+    await reabrirFluxo(b);
+    expect(rotulos()).toEqual(["Sim", "Não"]);
+    expect(document.querySelectorAll(".opcoes")).toHaveLength(1);
+  });
+
+  it("duas mensagens com opções no mesmo fluxo: ficam só os botões da segunda", async () => {
+    await abrirJanela(SEM_COLETA, {
+      eventos: [evento("m1", COM_OPCOES) + evento("m2", "Outra pergunta\n[[A]]\n[[B]]")],
+    });
+    await aceitar();
+    expect(rotulos()).toEqual(["A", "B"]);
+    expect(document.querySelectorAll(".opcoes")).toHaveLength(1);
+    // O texto da primeira continua sem os marcadores.
+    expect(linhas("atendente").map((l) => l.querySelector(".msg-texto")?.textContent)).toEqual([
+      "Qual assunto?",
+      "Outra pergunta",
+    ]);
+  });
+
+  it("rótulo com marcação entra como texto, sem virar elemento", async () => {
+    await abrirJanela(SEM_COLETA, {
+      eventos: [evento("m1", "Escolha\n[[<script>alert(1)</script>]]\n[[<img src=x onerror=alert(1)>]]")],
+    });
+    await aceitar();
+    expect(rotulos()).toEqual(["<script>alert(1)</script>", "<img src=x onerror=alert(1)>"]);
+    expect(grupo()!.querySelector("script")).toBeNull();
+    expect(grupo()!.querySelector("img")).toBeNull();
+    for (const b of Array.from(grupo()!.querySelectorAll("button"))) expect(b.children.length).toBe(0);
+  });
+
+  it.each([
+    ["marcador no meio do texto", "Responda [[Sim]] ou [[Não]] por favor"],
+    ["marcador sem fechar", "Escolha\n[[Sim"],
+    ["rótulo vazio", "Escolha\n[[Sim]]\n[[ ]]"],
+    ["nove botões", "Escolha\n" + Array.from({ length: 9 }, (_, i) => `[[Opção ${i + 1}]]`).join("\n")],
+    ["rótulo com 61 caracteres", "Escolha\n[[" + "a".repeat(61) + "]]"],
+  ])("%s: não trata como botão e mostra o texto como veio", async (_nome, texto) => {
+    await abrirJanela(SEM_COLETA, { eventos: [evento("m1", texto)] });
+    await aceitar();
+    expect(grupo()).toBeNull();
+    expect(textoDoUltimoBalao()).toBe(texto);
+  });
+
+  it("mensagem só com botões: sem balão vazio, só os botões", async () => {
+    await abrirJanela(SEM_COLETA, { eventos: [evento("m1", "[[Sim]]\n[[Não]]")] });
+    await aceitar();
+    expect(linhas("atendente")).toHaveLength(0);
+    expect(rotulos()).toEqual(["Sim", "Não"]);
+  });
+
+  it("anexo com legenda que pede botões: o anexo fica, a legenda sai sem os marcadores", async () => {
+    await abrirJanela(SEM_COLETA, {
+      eventos: [
+        evento("m1", "Gostou?\n[[Sim]]\n[[Não]]", {
+          anexo: { tipo: "imagem", url: "https://cdn.example.com/foto.png", nome: "foto.png" },
+        }),
+      ],
+    });
+    await aceitar();
+    expect(document.querySelector(".msg-atendente img")).not.toBeNull();
+    expect(textoDoUltimoBalao()).toBe("Gostou?");
+    expect(rotulos()).toEqual(["Sim", "Não"]);
+  });
+
+  it("a saudação pede botões: o texto aparece já, os botões só depois do aceite", async () => {
+    const b = await abrirJanela({ ...SEM_COLETA, saudacao: "Olá! Sobre o que é?\n[[Orçamento]]\n[[Suporte]]" });
+    expect(linhas("atendente")[0]!.textContent).toBe("Olá! Sobre o que é?");
+    // Ainda no aviso de privacidade: sem botão de opção, para ninguém conversar sem aceitar.
+    expect(grupo()).toBeNull();
+
+    await aceitar();
+    expect(rotulos()).toEqual(["Orçamento", "Suporte"]);
+    botao("Orçamento").click();
+    await esperarTudo();
+    expect(corposDeMensagens(b)[0]!.texto).toBe("Orçamento");
+    expect(grupo()).toBeNull();
+  });
+
+  it("os botões da saudação não aparecem se já chegou uma resposta", async () => {
+    await abrirJanela(
+      { ...SEM_COLETA, saudacao: "Olá!\n[[Orçamento]]" },
+      { eventos: [evento("m1", "Resposta sem opções")] },
+    );
+    await aceitar();
+    expect(grupo()).toBeNull();
+  });
+
+  it("o texto fixo da abertura pelo botão também pede botões", async () => {
+    await abrirJanela(
+      {
+        ...SEM_COLETA,
+        aberturas: [{ botao: "Vendas", agent_id: "11111111-1111-4111-8111-111111111111", texto: "interno" }],
+      },
+      {
+        abertura: () =>
+          json(201, {
+            data: {
+              status: "aberta",
+              mensagem: { id: "a1", texto: "Sou a Ana, de vendas.\n[[Quero um orçamento]]", em: "2026-11-21T10:00:00Z" },
+            },
+          }),
+      },
+    );
+    await aceitar();
+    botao("Vendas").click();
+    await esperarTudo();
+    expect(textoDoUltimoBalao()).toBe("Sou a Ana, de vendas.");
+    expect(rotulos()).toEqual(["Quero um orçamento"]);
+  });
+
+  it("as respostas rápidas seguem aparecendo só antes da primeira mensagem", async () => {
+    await abrirJanela({ ...SEM_COLETA, respostas_rapidas: ["Quero falar com alguém"] }, { eventos: [evento("m1", COM_OPCOES)] });
+    await aceitar();
+    expect(botao("Quero falar com alguém")).toBeDefined();
+    botao("Suporte").click();
+    await esperarTudo();
+    expect(Array.from(document.querySelectorAll("button")).map((b) => b.textContent)).not.toContain(
+      "Quero falar com alguém",
+    );
+  });
+
+  it("sem tema os botões usam a cor do chat; com tema, a cor secundária", async () => {
+    await abrirJanela(SEM_COLETA, { eventos: [evento("m1", COM_OPCOES)] });
+    await aceitar();
+    expect(botao("Suporte").style.background).toBe("var(--cor)");
+
+    document.body.textContent = "";
+    await abrirJanela({ ...SEM_COLETA, cor_secundaria: "#ff5500" }, { eventos: [evento("m1", COM_OPCOES)] });
+    await aceitar();
+    expect(botao("Suporte").style.background).toBe("var(--cor-2)");
+    expect(botao("Suporte").style.color).toBe("var(--cor-2-texto)");
   });
 });
