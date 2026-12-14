@@ -20,6 +20,7 @@ import {
   NOME_DA_CONEXAO_DO_CHAT,
   novaChaveDoChat,
 } from "@/lib/channels/webchat/conexao";
+import { esquecerBolha } from "@/lib/channels/webchat/bolha-cache";
 import { chatNoSiteLigado } from "@/lib/channels/webchat/modulo";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -228,6 +229,8 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
     .select("id")
     .single();
   if (error) return fail("internal_error", error.message, 500, { requestId });
+  // A bolha desta conexão sai do cache desta instância: tema, cor ou pausa novos valem já.
+  esquecerBolha(conexao.publicKey);
 
   void audit({
     action: "channel.webchat_updated",

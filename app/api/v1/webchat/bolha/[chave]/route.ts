@@ -20,10 +20,18 @@
  * Chave inexistente, conexão arquivada, organização suspensa, módulo desligado e chat pausado
  * saem com o MESMO 404, como nas outras rotas públicas do chat. Sem tema de bolha, responde 200
  * com tudo `null`, e a bolha fica como sempre foi.
+ *
+ * ─── Ordem: limite, forma da chave, cache, banco ───────────────────────────
+ *
+ * O limite por IP vem antes de tudo, inclusive do cache: pedido respondido de memória também
+ * conta. Depois o cache em memória (`bolha-cache.ts`, um minuto por chave, inclusive do "não
+ * existe"), e só então o banco. A bolha pede esta rota a cada página do site do cliente; sem o
+ * cache, um site movimentado viraria três consultas por página.
  */
 import { fail, ok } from "@/lib/api/wrappers";
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
-import { aparenciaDaBolha } from "@/lib/channels/webchat/bolha";
+import { aparenciaDaBolha, type AparenciaDaBolha } from "@/lib/channels/webchat/bolha";
+import { guardarNoCacheDaBolha, lerDoCacheDaBolha } from "@/lib/channels/webchat/bolha-cache";
 import { conexaoPelaChave } from "@/lib/channels/webchat/conexao-pela-chave";
 import { descreverErro } from "@/lib/channels/webchat/entrada-publica";
 import { ipDoCliente } from "@/lib/http/ip-do-cliente";
@@ -47,6 +55,17 @@ function naoEncontrado() {
   return fail("not_found", "Not found.", 404, { headers: SEM_CACHE });
 }
 
+/** A resposta para uma aparência já decidida: `null` é o 404 de sempre. */
+function responder(aparencia: AparenciaDaBolha | null) {
+  if (aparencia === null) return naoEncontrado();
+  return ok(aparencia, {
+    headers: {
+      ...DE_QUALQUER_ORIGEM,
+      "Cache-Control": `public, max-age=${CACHE_SEGUNDOS}`,
+    },
+  });
+}
+
 export async function GET(req: Request, { params }: { params: Promise<{ chave: string }> }) {
   try {
     // O balde por IP vem ANTES de qualquer consulta ao banco.
@@ -61,16 +80,16 @@ export async function GET(req: Request, { params }: { params: Promise<{ chave: s
     const { chave } = await params;
     if (!CHAVE.test(chave)) return naoEncontrado();
 
-    const conexao = await conexaoPelaChave(createAdminClient(), chave);
-    // Os cinco casos (chave, arquivada, suspensa, módulo, pausado) saem como o mesmo 404.
-    if (!conexao) return naoEncontrado();
+    const agoraMs = Date.now();
+    const guardada = lerDoCacheDaBolha(chave, agoraMs);
+    if (guardada.achou) return responder(guardada.aparencia);
 
-    return ok(aparenciaDaBolha(conexao.config, conexao.tema), {
-      headers: {
-        ...DE_QUALQUER_ORIGEM,
-        "Cache-Control": `public, max-age=${CACHE_SEGUNDOS}`,
-      },
-    });
+    const conexao = await conexaoPelaChave(createAdminClient(), chave);
+    // Os cinco casos (chave, arquivada, suspensa, módulo, pausado) saem como o mesmo 404, e vão
+    // para o cache como o mesmo `null`. Se a consulta lançar, nada é guardado.
+    const aparencia = conexao ? aparenciaDaBolha(conexao.config, conexao.tema) : null;
+    guardarNoCacheDaBolha(chave, aparencia, agoraMs);
+    return responder(aparencia);
   } catch (erro) {
     // Sem a chave no log: ela identifica a conexão do cliente.
     logger.error("webchat: erro na rota pública da bolha", { rota: "bolha", ...descreverErro(erro) });

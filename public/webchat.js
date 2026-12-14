@@ -12,9 +12,11 @@
  * Rede: UMA requisição, e só ela. Um GET sem credencial a `/api/v1/webchat/bolha/<chave>`, na
  * origem do CRM, que devolve a aparência da bolha (frase, imagem e cor). O código colado no site
  * só leva a chave, o formato e a posição, e é assim que a bolha conhece o tema sem ninguém
- * trocar o código já colado. O pedido não leva nada da página (nem endereço, nem referrer, nem
- * dado do visitante). Se ele falhar, ou se a conexão não tiver tema, a bolha fica como sempre
- * foi: cinza, com "Chat".
+ * trocar o código já colado. O script não põe nada da página no pedido: sem caminho, sem
+ * referrer, sem cookie e sem dado do visitante. O que o NAVEGADOR manda por conta própria, como
+ * em todo pedido entre origens, é o cabeçalho `Origin` (esquema e host do site, sem caminho) e
+ * o endereço IP de quem visita. Se o pedido falhar, ou se a conexão não tiver tema, a bolha
+ * fica como sempre foi: cinza, com "Chat".
  *
  * Escrito em JavaScript simples, sem módulo e sem build, porque é servido como arquivo
  * estático de public/ (como public/notify-sw.js e public/rastreio/v1.js).

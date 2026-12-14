@@ -130,6 +130,8 @@ import {
   TEMA_COMPLETO,
 } from "../../../../../tests/unit/helpers/webchat-regua-da-versao-anterior";
 
+import { guardarNoCacheDaBolha, lerDoCacheDaBolha } from "@/lib/channels/webchat/bolha-cache";
+
 import { GET, PATCH, POST } from "./route";
 import { POST as GIRAR } from "./girar/route";
 
@@ -609,5 +611,39 @@ describe("PATCH e GET do tema (chave irmã `webchat_tema`)", () => {
     const registro = JSON.stringify(h.estado.auditorias);
     expect(registro).not.toContain("frase da bolha");
     expect(registro).not.toContain("segredo.png");
+  });
+});
+
+describe("quem muda a conexão tira a bolha dela do cache", () => {
+  const SEM_TEMA = { texto: null, imagem_url: null, cor: null, cor_texto: null };
+
+  it("PATCH (tema, configuração ou domínios) esquece a bolha guardada da chave", async () => {
+    await criar();
+    const chave = conexao()?.webchat_public_key as string;
+    for (const corpo of [
+      { tema: { bolha: { texto: "Oi" } } },
+      { config: { pausado: true } },
+      { allowed_origins: ["https://loja.exemplo.com.br"] },
+    ]) {
+      guardarNoCacheDaBolha(chave, SEM_TEMA, Date.now());
+      expect((await atualizar(corpo)).status).toBe(200);
+      expect(lerDoCacheDaBolha(chave, Date.now())).toEqual({ achou: false });
+    }
+  });
+
+  it("PATCH recusado (422) não mexe no cache", async () => {
+    await criar();
+    const chave = conexao()?.webchat_public_key as string;
+    guardarNoCacheDaBolha(chave, SEM_TEMA, Date.now());
+    expect((await atualizar({ tema: { fonte: "comic" } })).status).toBe(422);
+    expect(lerDoCacheDaBolha(chave, Date.now())).toEqual({ achou: true, aparencia: SEM_TEMA });
+  });
+
+  it("girar a chave esquece a bolha guardada da chave ANTIGA", async () => {
+    await criar();
+    const antiga = conexao()?.webchat_public_key as string;
+    guardarNoCacheDaBolha(antiga, SEM_TEMA, Date.now());
+    expect((await girar()).status).toBe(200);
+    expect(lerDoCacheDaBolha(antiga, Date.now())).toEqual({ achou: false });
   });
 });

@@ -4,9 +4,18 @@
  * limite por IP barra antes do banco; e a resposta pode ser lida de outra origem, sem credencial.
  * O banco é um dublê que filtra as colunas que a rota pede, como o cliente real.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GET } from "@/app/api/v1/webchat/bolha/[chave]/route";
+import {
+  esquecerBolha,
+  esvaziarCacheDaBolha,
+  guardarNoCacheDaBolha,
+  lerDoCacheDaBolha,
+  TAMANHO_MAXIMO_DO_CACHE_DA_BOLHA,
+  tamanhoDoCacheDaBolha,
+  VALIDADE_DO_CACHE_DA_BOLHA_MS,
+} from "@/lib/channels/webchat/bolha-cache";
 
 const h = vi.hoisted(() => ({
   banco: null as unknown,
@@ -124,6 +133,8 @@ describe("GET /api/v1/webchat/bolha/<chave>", () => {
     h.contador.clear();
     h.consultas = 0;
     h.logErro.mockClear();
+    // Cada caso troca o cenário da MESMA chave: sem zerar, valeria a resposta do caso anterior.
+    esvaziarCacheDaBolha();
     cenario("ok");
   });
 
@@ -185,6 +196,7 @@ describe("GET /api/v1/webchat/bolha/<chave>", () => {
     const respostas: Array<{ status: number; body: unknown }> = [];
     for (const caso of ["inexistente", "arquivada", "org_suspensa", "modulo_desligado"] as const) {
       h.contador.clear();
+      esvaziarCacheDaBolha();
       cenario(caso, TEMA_COMPLETO);
       respostas.push(await resposta(CHAVE));
     }
@@ -197,6 +209,7 @@ describe("GET /api/v1/webchat/bolha/<chave>", () => {
   it("chat pausado dá o mesmo 404 de chave inexistente, mesmo com tema", async () => {
     cenario("inexistente");
     const inexistente = await resposta(CHAVE);
+    esvaziarCacheDaBolha();
     cenario("ok", { ...TEMA_COMPLETO, webchat: { ...TEMA_COMPLETO.webchat, pausado: true } });
     const pausado = await resposta(CHAVE);
     expect(pausado.status).toBe(404);
@@ -253,5 +266,167 @@ describe("GET /api/v1/webchat/bolha/<chave>", () => {
     expect(res.status).toBe(500);
     expect(h.logErro).toHaveBeenCalled();
     expect(JSON.stringify(h.logErro.mock.calls)).not.toContain(CHAVE);
+  });
+});
+
+describe("GET /api/v1/webchat/bolha/<chave>: cache em memória", () => {
+  const AGORA = new Date("2026-12-01T12:00:00.000Z").getTime();
+
+  beforeEach(() => {
+    h.contador.clear();
+    h.consultas = 0;
+    esvaziarCacheDaBolha();
+    cenario("ok", TEMA_COMPLETO);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(AGORA);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("o segundo pedido da mesma chave não consulta o banco e devolve a mesma resposta", async () => {
+    const primeira = await resposta(CHAVE);
+    const consultasDaPrimeira = h.consultas;
+    expect(consultasDaPrimeira).toBeGreaterThan(0);
+
+    const segundaRes = await pedir(CHAVE);
+    expect(h.consultas).toBe(consultasDaPrimeira);
+    expect(segundaRes.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(segundaRes.headers.get("Cache-Control")).toBe("public, max-age=60");
+    expect({ status: segundaRes.status, body: await segundaRes.json() }).toEqual(primeira);
+  });
+
+  it("vale por um minuto: aos 59 s ainda é o cache, aos 60 s o banco é consultado de novo", async () => {
+    await pedir(CHAVE);
+    const consultasDaPrimeira = h.consultas;
+
+    vi.setSystemTime(AGORA + VALIDADE_DO_CACHE_DA_BOLHA_MS - 1_000);
+    await pedir(CHAVE);
+    expect(h.consultas).toBe(consultasDaPrimeira);
+
+    vi.setSystemTime(AGORA + VALIDADE_DO_CACHE_DA_BOLHA_MS);
+    await pedir(CHAVE);
+    expect(h.consultas).toBe(consultasDaPrimeira * 2);
+  });
+
+  it("o tema trocado no banco só aparece depois que o cache vence", async () => {
+    await pedir(CHAVE);
+    cenario("ok", { webchat_tema: { bolha: { texto: "Frase nova" } } });
+    expect(((await resposta(CHAVE)).body as { data: { texto: string } }).data.texto).toBe("Olá! Como posso ajudar?");
+
+    vi.setSystemTime(AGORA + VALIDADE_DO_CACHE_DA_BOLHA_MS);
+    expect(((await resposta(CHAVE)).body as { data: { texto: string } }).data.texto).toBe("Frase nova");
+  });
+
+  it("o `não existe` também é guardado: o segundo 404 não consulta o banco", async () => {
+    cenario("inexistente");
+    expect((await pedir(CHAVE)).status).toBe(404);
+    const consultasDaPrimeira = h.consultas;
+    const segunda = await pedir(CHAVE);
+    expect(segunda.status).toBe(404);
+    expect(segunda.headers.get("Cache-Control")).toBe("no-store");
+    expect(h.consultas).toBe(consultasDaPrimeira);
+  });
+
+  it("os casos de 404 ficam indistinguíveis também no cache: a entrada guardada é a mesma", async () => {
+    const guardadas: unknown[] = [];
+    const respostas: unknown[] = [];
+    for (const caso of ["inexistente", "arquivada", "org_suspensa", "modulo_desligado"] as const) {
+      esvaziarCacheDaBolha();
+      cenario(caso, TEMA_COMPLETO);
+      await pedir(CHAVE);
+      guardadas.push(lerDoCacheDaBolha(CHAVE, AGORA));
+      // E a resposta que sai do cache é a mesma que saiu do banco.
+      respostas.push(await resposta(CHAVE));
+    }
+    esvaziarCacheDaBolha();
+    cenario("ok", { webchat: { pausado: true }, ...{ webchat_tema: TEMA_COMPLETO.webchat_tema } });
+    await pedir(CHAVE);
+    guardadas.push(lerDoCacheDaBolha(CHAVE, AGORA));
+    respostas.push(await resposta(CHAVE));
+
+    for (const g of guardadas) expect(g).toEqual({ achou: true, aparencia: null });
+    for (const r of respostas) expect(r).toEqual(respostas[0]);
+  });
+
+  it("pedido respondido do cache também conta no limite: o 61º dá 429", async () => {
+    for (let i = 0; i < 60; i++) expect((await pedir(CHAVE)).status).toBe(200);
+    expect((await pedir(CHAVE)).status).toBe(429);
+  });
+
+  it("chave malformada não entra no cache", async () => {
+    await pedir("wck_com espaco");
+    await pedir("outra-coisa");
+    expect(tamanhoDoCacheDaBolha()).toBe(0);
+  });
+
+  it("erro do banco não é guardado: o pedido seguinte consulta de novo e responde", async () => {
+    h.banco = {
+      from: () => {
+        throw new Error("falha de teste");
+      },
+    };
+    expect((await pedir(CHAVE)).status).toBe(500);
+    expect(tamanhoDoCacheDaBolha()).toBe(0);
+    cenario("ok", TEMA_COMPLETO);
+    expect((await pedir(CHAVE)).status).toBe(200);
+  });
+
+  it("o que fica guardado é só a aparência: nada da conexão nem da organização", async () => {
+    await pedir(CHAVE);
+    const guardada = JSON.stringify(lerDoCacheDaBolha(CHAVE, AGORA));
+    for (const proibido of [ORG, CS, AGENTE, "texto interno da abertura", "cliente.example.com"]) {
+      expect(guardada).not.toContain(proibido);
+    }
+  });
+});
+
+describe("cache da bolha: tamanho limitado e esquecimento", () => {
+  const AGORA = 1_000_000;
+  const SEM_TEMA = { texto: null, imagem_url: null, cor: null, cor_texto: null };
+
+  beforeEach(() => {
+    esvaziarCacheDaBolha();
+  });
+
+  it("não passa do tamanho máximo: cheio, sai a entrada mais antiga", () => {
+    for (let i = 0; i < TAMANHO_MAXIMO_DO_CACHE_DA_BOLHA + 50; i++) {
+      guardarNoCacheDaBolha(`wck_${i}`, null, AGORA);
+    }
+    expect(tamanhoDoCacheDaBolha()).toBe(TAMANHO_MAXIMO_DO_CACHE_DA_BOLHA);
+    expect(lerDoCacheDaBolha("wck_0", AGORA)).toEqual({ achou: false });
+    expect(lerDoCacheDaBolha("wck_49", AGORA)).toEqual({ achou: false });
+    expect(lerDoCacheDaBolha("wck_50", AGORA)).toEqual({ achou: true, aparencia: null });
+    expect(lerDoCacheDaBolha(`wck_${TAMANHO_MAXIMO_DO_CACHE_DA_BOLHA + 49}`, AGORA)).toEqual({
+      achou: true,
+      aparencia: null,
+    });
+  });
+
+  it("regravar a mesma chave não cresce o cache e renova a validade", () => {
+    guardarNoCacheDaBolha("wck_a", null, AGORA);
+    guardarNoCacheDaBolha("wck_a", SEM_TEMA, AGORA + 30_000);
+    expect(tamanhoDoCacheDaBolha()).toBe(1);
+    expect(lerDoCacheDaBolha("wck_a", AGORA + VALIDADE_DO_CACHE_DA_BOLHA_MS + 1_000)).toEqual({
+      achou: true,
+      aparencia: SEM_TEMA,
+    });
+  });
+
+  it("entrada vencida sai na leitura", () => {
+    guardarNoCacheDaBolha("wck_a", SEM_TEMA, AGORA);
+    expect(lerDoCacheDaBolha("wck_a", AGORA + VALIDADE_DO_CACHE_DA_BOLHA_MS)).toEqual({ achou: false });
+    expect(tamanhoDoCacheDaBolha()).toBe(0);
+  });
+
+  it("esquecer tira só a chave pedida, e aceita chave ausente sem lançar", () => {
+    guardarNoCacheDaBolha("wck_a", SEM_TEMA, AGORA);
+    guardarNoCacheDaBolha("wck_b", SEM_TEMA, AGORA);
+    esquecerBolha("wck_a");
+    esquecerBolha(null);
+    esquecerBolha(undefined);
+    expect(lerDoCacheDaBolha("wck_a", AGORA)).toEqual({ achou: false });
+    expect(lerDoCacheDaBolha("wck_b", AGORA)).toEqual({ achou: true, aparencia: SEM_TEMA });
   });
 });
