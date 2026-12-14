@@ -927,7 +927,7 @@ describe("janela moderna: aviso de tema para a bolha e botão de enviar em ícon
 
 describe("indicador de digitação (mostrar_digitando)", () => {
   const LIGADO = { ...SEM_COLETA, mostrar_digitando: true } as const;
-  const PRAZO_MS = 20_000;
+  const PRAZO_MS = 45_000;
 
   function indicador(): HTMLElement | null {
     return document.querySelector<HTMLElement>(".msg-digitando");
@@ -988,7 +988,7 @@ describe("indicador de digitação (mostrar_digitando)", () => {
     expect(linhas("atendente").pop()!.textContent).toContain("Olá! Em que posso ajudar?");
   });
 
-  it("some sozinho depois de 20 s sem resposta", async () => {
+  it("some sozinho depois de 45 s sem resposta", async () => {
     const b = await abrirJanela(LIGADO);
     await aceitar();
     await digitarEEnviar("Oi");
@@ -1251,7 +1251,6 @@ describe("indicador de digitação: some em qualquer evento do fluxo", () => {
   it.each([
     ["um evento de outro tipo (mudança de atendimento, por exemplo)", "event: atendimento\ndata: {\"estado\":\"fechado\"}\n\n"],
     ["um evento sem nome", "data: {\"qualquer\":1}\n\n"],
-    ["uma mensagem que a janela já tinha mostrado", evento("m0", "Repetida")],
     ["uma mensagem com corpo que não lê", "event: mensagem\ndata: {nao-e-json\n\n"],
   ])("%s tira os três pontos", async (_nome, pedaco) => {
     const b = await abrirJanela(LIGADO, { eventos: [evento("m0", "Repetida")] });
@@ -1262,6 +1261,32 @@ describe("indicador de digitação: some em qualquer evento do fluxo", () => {
     b.proximosEventos([pedaco]);
     await reabrirFluxo(b);
     expect(document.querySelector(".msg-digitando")).toBeNull();
+  });
+
+  it("a mensagem que a janela já tinha mostrado NÃO tira os três pontos nem aparece de novo", async () => {
+    // O fluxo repete, a cada reabertura, o que foi entregue há pouco (é como a resposta chega a
+    // todas as abas do visitante). Quem acabou de perguntar continua vendo que a resposta vem.
+    const b = await abrirJanela(LIGADO, { eventos: [evento("m0", "Repetida")] });
+    await aceitar();
+    await digitarEEnviar("Oi");
+    const antes = linhas("atendente").length;
+    expect(document.querySelector(".msg-digitando")).not.toBeNull();
+
+    b.proximosEventos([evento("m0", "Repetida")]);
+    await reabrirFluxo(b);
+    expect(document.querySelector(".msg-digitando")).not.toBeNull();
+    expect(linhas("atendente")).toHaveLength(antes);
+
+    // A resposta de verdade, depois da repetida no mesmo fluxo, tira o indicador e aparece.
+    // (O prazo do próprio indicador também está agendado: sai da fila para a reabertura ser a
+    // próxima, e o indicador sumir pela resposta, não pelo prazo.)
+    const prazo = b.agendados.findIndex((a) => a.ms === 45_000);
+    expect(prazo).toBeGreaterThanOrEqual(0);
+    b.agendados.splice(prazo, 1);
+    b.proximosEventos([evento("m0", "Repetida") + evento("m1", "Agora sim")]);
+    await reabrirFluxo(b);
+    expect(document.querySelector(".msg-digitando")).toBeNull();
+    expect(linhas("atendente").pop()!.textContent).toContain("Agora sim");
   });
 
   it("comentário do fluxo (o `: conectado` de toda abertura) NÃO tira o indicador", async () => {

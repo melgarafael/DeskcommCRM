@@ -11580,7 +11580,7 @@
   "Mostrar Online no cabeçalho": "Show Online in the header",
   "Fora do horário de atendimento, a janela esconde o aviso sozinha.": "Outside business hours, the window hides the notice on its own.",
   "Mostrar que a resposta está a caminho": "Show that the reply is on its way",
-  "Três pontos aparecem depois que o visitante envia, até a resposta chegar ou passarem 20 segundos. Só com o atendimento aberto.": "Three dots appear after the visitor sends a message, until the reply arrives or 20 seconds pass. Only while service is open.",
+  "Três pontos aparecem depois que o visitante envia, até a resposta chegar ou passarem 45 segundos. Só com o atendimento aberto.": "Three dots appear after the visitor sends a message, until the reply arrives or 45 seconds pass. Only while service is open.",
   "Botões de opção: quando uma resposta termina com linhas no formato [[Texto do botão]], uma por linha, a janela mostra botões no lugar dessas linhas. Até 8 botões, com até 60 caracteres cada.": "Option buttons: when a reply ends with lines in the format [[Button text]], one per line, the window shows buttons in place of those lines. Up to 8 buttons, up to 60 characters each.",
   "Bolha no site": "Bubble on the site",
   "O botão que fica no canto do seu site. Em branco, ele continua cinza, escrito Chat. A mudança aparece no site em até um minuto, sem trocar o código colado.": "The button that sits in the corner of your site. Left blank, it stays gray and reads Chat. The change shows up on the site within a minute, without replacing the pasted code.",

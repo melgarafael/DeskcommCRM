@@ -8,7 +8,8 @@
  *
  * A entrega é PUSH: o stream assina o canal do visitante (Supabase Realtime) e emite o que chega
  * por ele. Quando o canal não conecta, cai no fallback de leitura a cada 2 s. Em qualquer modo o
- * stream fecha em 60 s e a janela reabre — o que ainda estiver `sent` sai na recuperação.
+ * stream fecha em 60 s e a janela reabre — o que ainda estiver `sent` sai na recuperação, junto
+ * com o que outra janela do mesmo visitante recebeu há pouco (`lib/channels/webchat/eventos.ts`).
  */
 import { comIdDaRequisicao, fail } from "@/lib/api/wrappers";
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";

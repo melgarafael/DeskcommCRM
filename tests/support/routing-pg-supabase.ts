@@ -60,8 +60,13 @@ export function routingPgSupabase(pool: pg.Pool) {
     gte(k: string, v: unknown) { this.conditions.push([k, ">=", v]); return this; }
     or(expression: string) {
       const match = /^next_attempt_at.is.null,next_attempt_at.lte.(.+)$/.exec(expression);
-      if (!match) throw new Error("unsupported routing OR");
-      this.conditions.push(["next_attempt_at", "null_or_lte", match[1]]); return this;
+      if (match) {
+        this.conditions.push(["next_attempt_at", "null_or_lte", match[1]]); return this;
+      }
+      // Leitura do stream do chat no site (`lerSaidasNovas` com `entreguesDesde`).
+      const entregues = /^status\.eq\.sent,and\(status\.eq\.delivered,delivered_at\.gte\.([^)]+)\)$/.exec(expression);
+      if (!entregues) throw new Error("unsupported routing OR");
+      this.conditions.push(["status", "sent_or_delivered_since", entregues[1]]); return this;
     }
     order(key: string, opts?: { ascending?: boolean }) {
       this.ordering.push(`${identifier(key)} ${opts?.ascending === false ? "desc" : "asc"}`); return this;
@@ -103,7 +108,9 @@ export function routingPgSupabase(pool: pg.Pool) {
           ? " where " +
             this.conditions
               .map(([k, op, v]) =>
-                op === "null_or_lte" ? `(${field(k)} is null or ${field(k)}<=${param(v)})` : op === "is"
+                op === "sent_or_delivered_since"
+                  ? `(${field(k)}='sent' or (${field(k)}='delivered' and "delivered_at">=${param(v)}::timestamptz))`
+                  : op === "null_or_lte" ? `(${field(k)} is null or ${field(k)}<=${param(v)})` : op === "is"
                   ? `${field(k)} is null`
                   : op === "in"
                     ? `${field(k)}=any(${param(v)})`

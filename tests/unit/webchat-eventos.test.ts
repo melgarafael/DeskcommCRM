@@ -86,6 +86,24 @@ class Consulta {
     this.filtrosDaConsulta.push((l) => valores.includes(l[coluna]));
     return this;
   }
+  /**
+   * Só o filtro que a leitura do stream usa: `sent`, OU `delivered` a partir de um instante (o
+   * que outra janela do mesmo visitante recebeu há pouco). Qualquer outro formato quebra o teste.
+   */
+  or(expressao: string): Consulta {
+    const casou = /^status\.eq\.sent,and\(status\.eq\.delivered,delivered_at\.gte\.([^)]+)\)$/.exec(expressao);
+    if (!casou) throw new Error(`filtro or() que o dublê não conhece: ${expressao}`);
+    const desde = Date.parse(casou[1]!);
+    h.filtros.push({ tabela: this.tabela, coluna: "or", valor: expressao });
+    this.filtrosDaConsulta.push(
+      (l) =>
+        l.status === "sent" ||
+        (l.status === "delivered" &&
+          typeof l.delivered_at === "string" &&
+          Date.parse(l.delivered_at) >= desde),
+    );
+    return this;
+  }
   is(coluna: string, valor: null): Consulta {
     this.filtrosDaConsulta.push((l) => (l[coluna] ?? null) === valor);
     return this;
@@ -327,7 +345,9 @@ describe("GET /api/v1/webchat/eventos", () => {
     // A mensagem 1 é mais antiga que a 2, e só vira `sent` agora, depois do envio da 2.
     linha(1).status = "sent";
 
-    expect(await entregasDe(token)).toEqual([id(1)]);
+    // O stream novo abre 61 s depois: a 2, entregue há pouco, sai de novo junto (é como ela
+    // chega a outra janela do mesmo visitante); a janela ignora o id que já desenhou.
+    expect(await entregasDe(token)).toEqual([id(1), id(2)]);
     expect(estado(1)).toBe("delivered");
   });
 
@@ -340,10 +360,29 @@ describe("GET /api/v1/webchat/eventos", () => {
     expect(estado(6)).toBe("queued");
   });
 
-  it("(c) `delivered` não é entregue de novo", async () => {
+  it("(c) `delivered` há pouco sai de novo num stream NOVO, sem ser marcada outra vez; depois de 2 min, não sai mais", async () => {
     const token = tokenDeVisitante();
     expect(await entregasDe(token)).toEqual([id(2)]);
+    const entregueEm = linha(2).delivered_at;
+    expect(typeof entregueEm).toBe("string");
+
+    // Outra janela do mesmo visitante (ou esta, reabrindo o stream 61 s depois): recebe a mesma
+    // resposta, e o estado da mensagem não é tocado.
+    expect(await entregasDe(token)).toEqual([id(2)]);
+    expect(estado(2)).toBe("delivered");
+    expect(linha(2).delivered_at).toBe(entregueEm);
+
+    // Terceiro stream, 122 s depois da entrega: fora da folga de 2 min, nada volta.
     expect(await entregasDe(token)).toEqual([]);
+  });
+
+  it("(d) no MESMO stream a resposta sai uma vez só, mesmo relida já `delivered`", async () => {
+    const lidos = eventos(await lerAteFechar(await GET(abrir(tokenDeVisitante())))).filter(
+      (e) => e.evento === "mensagem",
+    );
+    // O stream leu o banco dezenas de vezes em 60 s (fallback); a 2 saiu na primeira e só nela.
+    expect(h.leiturasDeMensagens).toBeGreaterThan(5);
+    expect(lidos.map((e) => e.dados.id)).toEqual([id(2)]);
   });
 
   it("com duas conversas do mesmo visitante, usa a MAIS RECENTE e não quebra", async () => {
@@ -375,7 +414,12 @@ describe("GET /api/v1/webchat/eventos", () => {
         { tabela: "conversations", coluna: "provider_conversation_id", valor: VIS },
         { tabela: "messages", coluna: "organization_id", valor: ORG },
         { tabela: "messages", coluna: "conversation_id", valor: CONV },
-        { tabela: "messages", coluna: "status", valor: "sent" },
+        // O estado vai num filtro composto: `sent`, ou `delivered` desde pouco antes de abrir.
+        {
+          tabela: "messages",
+          coluna: "or",
+          valor: expect.stringMatching(/^status\.eq\.sent,and\(status\.eq\.delivered,delivered_at\.gte\.[^,()]+\)$/),
+        },
       ]),
     );
     expect(h.filtros.some((f) => f.valor === ORG_B || f.valor === CONV_2)).toBe(false);
@@ -579,7 +623,9 @@ describe("GET /api/v1/webchat/eventos — anexo de imagem e documento", () => {
     expect(estado(11)).toBe("sent");
 
     h.assinaturaFalha = false;
-    const depois = await lidos();
+    // No stream seguinte a 2, entregue há pouco, sai de novo (a folga de outra janela do mesmo
+    // visitante); o que interessa aqui é o anexo e a ordem dele com a mensagem seguinte.
+    const depois = (await lidos()).filter((e) => e.dados.id !== id(2));
     expect(depois.map((e) => e.dados.id)).toEqual([id(10), id(11)]);
     expect(depois[0]!.dados).toHaveProperty("anexo");
     expect(estado(10)).toBe("delivered");
