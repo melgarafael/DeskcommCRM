@@ -55,7 +55,8 @@ export function TrocaSenhaProvisoriaForm() {
       } else if (res.error === "session_expired") {
         setServerError(t("Sua sessão expirou. Entre novamente com a senha que você recebeu."));
       } else if (res.error === "validation_error") {
-        setServerError(t("Dados inválidos. Confira os campos."));
+        const recusaDaSenha = (res.details?.password as string[] | undefined)?.[0];
+        setServerError(recusaDaSenha ?? t("Dados inválidos. Confira os campos."));
       } else if (res.error === "rate_limited") {
         setServerError(t("Muitas tentativas. Aguarde alguns minutos antes de tentar novamente."));
       } else {
