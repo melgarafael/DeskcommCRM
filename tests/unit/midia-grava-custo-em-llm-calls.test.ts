@@ -658,10 +658,14 @@ describe("worker de mídia: chamada paga grava em llm_calls", () => {
     });
   });
 
-  it("o degrau também vale quando o preço vem do catálogo da instalação", async () => {
-    // Id que só o catálogo conhece (o motor não casa `:beta`): o degrau é regra
-    // da CHAMADA, não da tabela, então multiplica o preço venha ele de onde vier
-    // — como `lib/ai/cost.ts` já fazia na rota legada.
+  it("o id com variante deixou de ser caso de CATÁLOGO: a tabela vence, com o degrau", async () => {
+    // Este caso existia para provar o degrau sobre o preço do CATÁLOGO: o
+    // `:beta` não casava `chaveDoModelo`, a tabela devolvia null e o catálogo
+    // respondia. A #1931 ensinou o recorte da variante, e a ordem de
+    // `decidirCustoDaChamada` (tabela, DEPOIS catálogo) manda a tabela vencer:
+    // 120 mil × 0,1 USD/M = 1,2¢, ×5 do degrau = 6¢. O catálogo nem é
+    // consultado — e é isso que este caso passa a fixar, junto do degrau.
+    // O caminho do catálogo (sem degrau) segue coberto nos dois casos acima.
     bindingDaVez = { ...BINDING, model_id: "anthropic/claude-haiku-5.5:beta" };
     catalogo.custo.mockImplementation(async () => 2.5);
     const { generateText } = await import("ai");
@@ -678,7 +682,11 @@ describe("worker de mídia: chamada paga grava em llm_calls", () => {
     await depsDaChamada().describeImage(Buffer.from("jpeg"), "image/jpeg");
 
     await vi.waitFor(() => expect(llmCallsInsertMock).toHaveBeenCalledTimes(1));
-    expect(llmCallsInsertMock.mock.calls[0]![0]).toMatchObject({ cost_cents: 12.5 });
+    expect(catalogo.custo).not.toHaveBeenCalled();
+    expect(llmCallsInsertMock.mock.calls[0]![0]).toMatchObject({
+      model: "anthropic/claude-haiku-5.5:beta",
+      cost_cents: 6,
+    });
   });
 
   it("guarda: catálogo que nunca responde não segura o texto da visão nem o do degrau 4", async () => {

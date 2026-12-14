@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 
 import { requireRole } from "@/lib/auth/require-role";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createClient } from "@/lib/supabase/server";
 
-import { GET } from "./route";
+import { GET, PATCH } from "./route";
 
 /**
  * GET /api/v1/cold-call — a fila (#3933).
@@ -116,6 +116,40 @@ beforeEach(() => {
   vi.mocked(requireRole).mockResolvedValue({ ok: true, org: { orgId: ORG }, user: { id: "u", idioma: "pt-BR" } } as never);
 });
 
+
+/** O banco da fila, com `settings` do funil trocados por um caso. */
+function customizado(settings: Linha) {
+  const base = fila(2);
+  return { ...base, crm_pipelines: [{ ...base.crm_pipelines[0]!, settings }] };
+}
+
+/** PostgREST de mentira para o PATCH: lê o funil e guarda o `settings` que for atualizado. */
+function bancoDeEscrita(settings: Linha) {
+  let gravado: Linha | null = null;
+  const from = (tabela: string) => {
+    if (tabela !== "crm_pipelines") throw new Error(`tabela inesperada: ${tabela}`);
+    const funil = { id: "funil", organization_id: ORG, is_archived: false, name: "Cold Call", settings };
+    return {
+      select: () => ({
+        eq: () => ({ eq: () => Promise.resolve({ data: [funil], error: null }) }),
+      }),
+      update: (dados: { settings: Linha }) => {
+        gravado = dados.settings;
+        return { eq: () => ({ eq: () => Promise.resolve({ error: null }) }) };
+      },
+    };
+  };
+  return { from, gravado: () => gravado };
+}
+
+function pedido(corpo: Linha) {
+  return new NextRequest("http://localhost/api/v1/cold-call", {
+    method: "PATCH",
+    body: JSON.stringify(corpo),
+    headers: { "content-type": "application/json" },
+  });
+}
+
 describe("o módulo desligado", () => {
   it("responde 404, e o funil nem é lido", async () => {
     vi.mocked(moduloLigado).mockResolvedValue(false);
@@ -204,5 +238,62 @@ describe("quem não recebe ligação chega marcado", () => {
       endereco: "Rua A, 10 - Centro - Recife - PE",
       conversa_id: "conversa-3",
     });
+  });
+});
+
+describe("os roteiros no GET", () => {
+  it("funil antigo chega como um roteiro só, e o `roteiro` continua valendo", async () => {
+    vi.mocked(createClient).mockResolvedValue(bancoFalso(customizado({ cold_call: { ativo: true, roteiro: "# Abertura\n- Olá" } })) as never);
+    const resposta = await GET();
+    const corpo = (await resposta.json()) as { data: { roteiro: string; roteiros: Linha[]; roteiro_padrao_id: string } };
+    expect(corpo.data.roteiro).toBe("# Abertura\n- Olá");
+    expect(corpo.data.roteiros).toEqual([{ id: "principal", nome: "Roteiro principal", texto: "# Abertura\n- Olá" }]);
+    expect(corpo.data.roteiro_padrao_id).toBe("principal");
+  });
+
+  it("com vários roteiros, o `roteiro` é o texto do padrão e a lista chega inteira", async () => {
+    const roteiros = [
+      { id: "abertura", nome: "Primeiro contato", texto: "# Abertura\n- Olá" },
+      { id: "retomada", nome: "Retomada", texto: "# Retomada\n- Voltando" },
+    ];
+    vi.mocked(createClient).mockResolvedValue(
+      bancoFalso(customizado({ cold_call: { ativo: true, roteiro: "velho", roteiros, roteiro_padrao_id: "retomada" } })) as never,
+    );
+    const resposta = await GET();
+    const corpo = (await resposta.json()) as { data: { roteiro: string; roteiros: Linha[]; roteiro_padrao_id: string } };
+    expect(corpo.data.roteiros).toHaveLength(2);
+    expect(corpo.data.roteiro_padrao_id).toBe("retomada");
+    expect(corpo.data.roteiro).toBe("# Retomada\n- Voltando");
+  });
+});
+
+describe("o PATCH do roteiro não apaga o resto do módulo", () => {
+  it("funil de um roteiro: troca o texto e mantém `gravacao`, `lost_reasons` e o resto de `cold_call`", async () => {
+    const banco = bancoDeEscrita({ cold_call: { ativo: true, roteiro: "velho", gravacao: { ativa: false } }, lost_reasons: ["Número errado"] });
+    vi.mocked(createClient).mockResolvedValue(banco as never);
+    const resposta = await PATCH(pedido({ roteiro: "# Novo" }));
+    expect(resposta.status).toBe(200);
+    expect(banco.gravado()).toMatchObject({
+      cold_call: { ativo: true, roteiro: "# Novo", gravacao: { ativa: false } },
+      lost_reasons: ["Número errado"],
+    });
+  });
+
+  it("funil com vários roteiros: o texto novo vai para o padrão, e a lista e os outros roteiros ficam", async () => {
+    const roteiros = [
+      { id: "abertura", nome: "Primeiro contato", texto: "# Abertura" },
+      { id: "retomada", nome: "Retomada", texto: "# Retomada" },
+    ];
+    const banco = bancoDeEscrita({ cold_call: { ativo: true, roteiro: "# Retomada", roteiros, roteiro_padrao_id: "retomada" } });
+    vi.mocked(createClient).mockResolvedValue(banco as never);
+    const resposta = await PATCH(pedido({ roteiro: "# Retomada nova" }));
+    expect(resposta.status).toBe(200);
+    const cold = banco.gravado()!.cold_call as { roteiro: string; roteiros: Array<{ id: string; texto: string }>; roteiro_padrao_id: string };
+    expect(cold.roteiro).toBe("# Retomada nova");
+    expect(cold.roteiro_padrao_id).toBe("retomada");
+    expect(cold.roteiros.map((r) => [r.id, r.texto])).toEqual([
+      ["abertura", "# Abertura"],
+      ["retomada", "# Retomada nova"],
+    ]);
   });
 });

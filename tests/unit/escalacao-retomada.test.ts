@@ -106,6 +106,12 @@ function fazerSupabase(cenario: CenarioBanco, cap: Captura) {
       update: (valores: Record<string, unknown>) => {
         ehUpdate = true;
         cap.updates.push({ tabela, valores });
+        // O dublê APLICA a escrita no cenário, como o banco faria: a leitura
+        // seguinte devolve o `metadata` que acabou de entrar. Sem isto o
+        // desfazer da marca (#6117) não teria o que ler de volta.
+        if (tabela === "conversations" && valores && "metadata" in valores) {
+          cenario.conversa = { ...(cenario.conversa ?? {}), metadata: valores.metadata };
+        }
         return chain;
       },
       insert: (valores: Record<string, unknown>) => {
@@ -158,6 +164,20 @@ function fazerSupabase(cenario: CenarioBanco, cap: Captura) {
   return {
     from,
     rpc: (fn: string, args: Record<string, unknown>) => {
+      if (fn === "fn_conversation_patch") {
+        // O dublê faz o que a função faz (#6122): grava e remove SÓ as chaves
+        // nomeadas sobre o metadata de AGORA e devolve a linha. Entra como escrita
+        // na conversa, não em `cap.rpc`: os casos medem o metadata resultante.
+        const atual = cenario.conversa?.metadata;
+        const metadata: Record<string, unknown> = {
+          ...(atual && typeof atual === "object" ? (atual as Record<string, unknown>) : {}),
+          ...(args.p_metadata_set as Record<string, unknown>),
+        };
+        for (const chave of args.p_metadata_remove as string[]) delete metadata[chave];
+        cenario.conversa = { ...(cenario.conversa ?? {}), metadata };
+        cap.updates.push({ tabela: "conversations", valores: { metadata } });
+        return Promise.resolve({ data: cenario.conversa, error: null });
+      }
       cap.rpc.push({ fn, args });
       if (fn === "emit_event") {
         return Promise.resolve({ data: null, error: cenario.erroDoEmitEvent ?? null });
@@ -224,6 +244,23 @@ function novaCaptura(): Captura {
   return { updates: [], inserts: [], rpc: [] };
 }
 
+/** Todas as escritas na conversa, na ordem em que saíram. */
+function escritasDaConversa(cap: Captura): Escrita[] {
+  return cap.updates.filter((u) => u.tabela === "conversations");
+}
+
+/**
+ * A escrita que DEVOLVE O COMANDO — a que traz `assignee_kind`.
+ *
+ * Desde o #6117 a devolução grava a conversa DUAS vezes: a marca `ia_retomada`
+ * antes de soltar a trava (passo 0a) e o comando depois do release (passo 2).
+ * `find(tabela === "conversations")` passaria a devolver a marca sozinha, e o
+ * caso mediria a escrita errada — verde ou vermelho pelo motivo errado.
+ */
+function escritaDoComando(cap: Captura): Escrita | undefined {
+  return escritasDaConversa(cap).find((u) => "assignee_kind" in u.valores);
+}
+
 async function retomar(
   cenario: CenarioBanco,
   cap: Captura,
@@ -268,7 +305,7 @@ describe("devolver o atendimento ao agente", () => {
     const cap = novaCaptura();
     await retomar(cenarioComAtendimentoHumano(), cap);
 
-    const naConversa = cap.updates.find((u) => u.tabela === "conversations");
+    const naConversa = escritaDoComando(cap);
     expect(naConversa?.valores).toMatchObject({
       bot_silenced_until: null,
       last_handoff_at: null,
@@ -297,8 +334,9 @@ describe("devolver o atendimento ao agente", () => {
     ]);
     // A coluna do dono NUNCA é escrita direto: quem escreve é a função, que grava
     // o evento de atribuição na mesma transação.
-    const naConversa = cap.updates.find((u) => u.tabela === "conversations");
-    expect(Object.keys(naConversa?.valores ?? {})).not.toContain("assigned_to_user_id");
+    for (const escrita of escritasDaConversa(cap)) {
+      expect(Object.keys(escrita.valores)).not.toContain("assigned_to_user_id");
+    }
   });
 
   it("conversa sem dono humano não gera release inútil", async () => {
@@ -394,7 +432,7 @@ describe("devolver o atendimento ao agente", () => {
       }),
     );
     // As três travas saem do mesmo jeito que no clique.
-    expect(cap.updates.find((u) => u.tabela === "conversations")?.valores).toMatchObject({
+    expect(escritaDoComando(cap)?.valores).toMatchObject({
       bot_silenced_until: null,
       assignee_kind: "ai",
     });
@@ -482,8 +520,13 @@ describe("devolver o atendimento ao agente", () => {
     expect(res).toMatchObject({ ok: false, erro: "assignment_conflict" });
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.detalhe).toBe("deadlock detected");
-    // É a PRIMEIRA escrita: falhando, a conversa não sai da fila humana.
-    expect(cap.updates.filter((u) => u.tabela === "conversations")).toEqual([]);
+    // A marca do passo (0a) entrou antes da trava; falhando a trava, ela volta
+    // atrás — a conversa não fica com um `ia_retomada` de uma devolução que não
+    // aconteceu, nem sai da fila humana.
+    const naConversa = escritasDaConversa(cap);
+    expect(naConversa, "a marca entra, e só ela").toHaveLength(2);
+    expect(naConversa[0]?.valores.metadata).toHaveProperty("ia_retomada");
+    expect(naConversa.at(-1)?.valores.metadata).not.toHaveProperty("ia_retomada");
     expect(cap.rpc).toEqual([]);
     // Controle positivo do dublê: a escrita SAIU (foi o banco que a recusou).
     // Sem isto, um dublê que simplesmente não chamasse o UPDATE daria o mesmo
@@ -544,8 +587,14 @@ describe("devolver o atendimento ao agente", () => {
         },
       },
     ]);
-    // A segunda escrita na conversa é a janela que a função fecha.
-    expect(cap.updates.filter((u) => u.tabela === "conversations")).toEqual([]);
+    // A conversa sai da fila humana pela FUNÇÃO, numa transação só (#9698) — e a
+    // única escrita daqui na conversa é a marca do passo (0a), que entra antes de
+    // a trava do contato cair (#6117).
+    const naConversa = escritasDaConversa(cap);
+    expect(naConversa).toHaveLength(1);
+    expect(naConversa[0]?.valores).toEqual({
+      metadata: { ia_retomada: { em: expect.any(String), por: "automatica" } },
+    });
     expect(cap.rpc.some((r) => r.fn === "emit_event")).toBe(true);
   });
 
@@ -563,7 +612,11 @@ describe("devolver o atendimento ao agente", () => {
       cap,
     );
     expect(res).toEqual({ ok: false, erro: "assignment_conflict" });
-    expect(cap.updates.filter((u) => u.tabela === "conversations")).toEqual([]);
+    // A marca entrou antes da trava e saiu junto com a recusa: nada de
+    // `ia_retomada` de uma devolução que o corte desfez.
+    const naConversa = escritasDaConversa(cap);
+    expect(naConversa).toHaveLength(2);
+    expect(naConversa.at(-1)?.valores.metadata).not.toHaveProperty("ia_retomada");
     expect(cap.rpc.some((r) => r.fn === "emit_event")).toBe(false);
     expect(cap.updates.filter((u) => u.tabela === "contacts")).toEqual([
       { tabela: "contacts", valores: { force_human: false } },
@@ -581,7 +634,12 @@ describe("devolver o atendimento ao agente", () => {
       cap,
     );
     expect(res).toEqual({ ok: false, erro: "assignment_conflict", detalhe: "deadlock detected" });
-    expect(cap.updates.at(-1)).toEqual({ tabela: "contacts", valores: { force_human: true } });
+    // A trava volta e a marca sai: a devolução não aconteceu, nem metade dela.
+    expect(cap.updates.filter((u) => u.tabela === "contacts").at(-1)).toEqual({
+      tabela: "contacts",
+      valores: { force_human: true },
+    });
+    expect(escritasDaConversa(cap).at(-1)?.valores.metadata).not.toHaveProperty("ia_retomada");
   });
 
   it("é idempotente: repetir com a conversa já no agente segue devolvendo ok", async () => {
@@ -609,8 +667,7 @@ describe("devolver o atendimento ao agente", () => {
       }),
       cap,
     );
-    const naConversa = cap.updates.find((u) => u.tabela === "conversations");
-    expect(naConversa?.valores.status).toBe("closed");
+    expect(escritaDoComando(cap)?.valores.status).toBe("closed");
   });
 
   // ─── A TRAVA PERMANENTE "SEMPRE ATENDIMENTO HUMANO" (issue 2379) ──────────
@@ -686,9 +743,13 @@ describe("devolver o atendimento ao agente", () => {
 
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.erro).toBe("contato_sempre_humano");
-    // A única escrita tentada é a condicionada (casou 0 linhas no banco). Dono,
-    // silêncio, autorização, sinal e linha do tempo ficam intocados.
-    expect(cap.updates).toEqual([{ tabela: "contacts", valores: { force_human: false } }]);
+    // A escrita condicionada casou 0 linhas no banco, então nada foi devolvido —
+    // e a marca que entrou antes dela (#6117) sai. Dono, silêncio, autorização,
+    // sinal e linha do tempo ficam intocados.
+    expect(cap.updates.filter((u) => u.tabela === "contacts")).toEqual([
+      { tabela: "contacts", valores: { force_human: false } },
+    ]);
+    expect(escritasDaConversa(cap).at(-1)?.valores.metadata).not.toHaveProperty("ia_retomada");
     expect(cap.inserts).toEqual([]);
     expect(cap.rpc).toEqual([]);
   });
@@ -728,7 +789,7 @@ describe("devolver o atendimento ao agente", () => {
       tabela: "contacts",
       valores: { force_human: false },
     });
-    const naConversa = cap.updates.find((u) => u.tabela === "conversations");
+    const naConversa = escritaDoComando(cap);
     expect(naConversa?.valores).toMatchObject({
       status: "closed",
       bot_silenced_until: null,
@@ -775,30 +836,44 @@ describe("a marca da retomada e a classificação da IA", () => {
     );
   }
 
-  it("⭐ a marca `ia_retomada` sai na MESMA escrita da devolução, sem perder o metadata que já existia", async () => {
+  it("⭐ a marca `ia_retomada` entra ANTES da soltura da trava, preservando o metadata que já existia", async () => {
     limparSetor.mockReset();
     const cap = novaCaptura();
     const cenario = cenarioComAtendimentoHumano({
       conversa: conversaPassadaAHumano({ metadata: { setor_origem: "ia", outra_chave: 1 } }),
     });
     await retomarComo(cenario, cap, { limparClassificacaoDaIa: true });
-    const naConversa = cap.updates.find((u) => u.tabela === "conversations");
-    const metadata = naConversa?.valores.metadata as Record<string, unknown>;
-    expect(naConversa?.valores).toMatchObject({ assignee_kind: "ai", bot_silenced_until: null });
+
+    // A ordem é o que a issue #6117 mede: a marca sai na PRIMEIRA escrita, antes
+    // de a trava do contato cair. O merge do jsonb é o de sempre — as chaves dos
+    // outros módulos sobrevivem.
+    const naConversa = escritasDaConversa(cap);
+    const indiceDaMarca = naConversa.findIndex((u) => "metadata" in u.valores);
+    const indiceDaTrava = cap.updates.findIndex(
+      (u) => u.tabela === "contacts" && u.valores.force_human === false,
+    );
+    expect(indiceDaMarca, "a marca foi escrita").toBe(0);
+    expect(indiceDaTrava, "a trava saiu depois da marca").toBeGreaterThan(indiceDaMarca);
+
+    const metadata = naConversa[0]?.valores.metadata as Record<string, unknown>;
     expect(metadata.outra_chave).toBe(1);
     expect(metadata.setor_origem).toBe("ia");
     expect(metadata.ia_retomada).toMatchObject({ por: "pessoa" });
     expect(Number.isFinite(Date.parse(String((metadata.ia_retomada as { em: string }).em)))).toBe(true);
+
+    // O comando repete a MESMA marca — um `em` só para a devolução inteira.
+    const comando = escritaDoComando(cap);
+    expect(comando?.valores).toMatchObject({ assignee_kind: "ai", bot_silenced_until: null });
+    expect((comando?.valores.metadata as Record<string, unknown>).ia_retomada).toEqual(
+      metadata.ia_retomada,
+    );
   });
 
   it("a devolução automática também marca — por `automatica` — e NÃO limpa a classificação", async () => {
     limparSetor.mockReset();
     const cap = novaCaptura();
     await retomarComo(cenarioComAtendimentoHumano(), cap, { origem: { automatica: { minutos: 60 } } });
-    const metadata = cap.updates.find((u) => u.tabela === "conversations")?.valores.metadata as Record<
-      string,
-      unknown
-    >;
+    const metadata = escritaDoComando(cap)?.valores.metadata as Record<string, unknown>;
     expect(metadata.ia_retomada).toMatchObject({ por: "automatica" });
     expect(limparSetor).not.toHaveBeenCalled();
   });

@@ -107,6 +107,9 @@ function passa(f: Filtro, linha: Linha): boolean {
   const [coluna, a, b] = f.args as [string, unknown, unknown];
   switch (f.metodo) {
     case "not":
+      // `not(coluna, "in", [...])` é o `coluna not in (...)` do PostgREST — o
+      // filtro de `type not in ('reaction','system')`.
+      if (a === "in") return !(b as unknown[]).includes(navegarJsonb(coluna, linha));
       // Filtro não modelado ESTOURA, nunca passa batido: um `every` permissivo
       // transforma "não medi" em "está certo".
       if (a !== "is" || b !== null) throw new Error(`not(${String(a)}) não modelado`);
@@ -121,17 +124,21 @@ function passa(f: Filtro, linha: Linha): boolean {
     case "lte":
       return String(navegarJsonb(coluna, linha)) <= String(b);
     case "or": {
-      // O `or` do worker (`next_attempt_at.is.null,...lte.<iso>`): aqui o único
+      // O `or` do worker (`next_attempt_at.is.null,...lte.<iso>`) e o do acervo
+      // (`metadata->>historico_importado.is.null,…neq.true`): aqui o único
       // argumento é a EXPRESSÃO, não uma coluna. Modelado no mínimo, e o que não
       // casar o padrão estoura em vez de passar.
       const [expressao] = f.args as [string];
       return expressao.split(",").some((clausula) => {
-        const m = /^([a-z_]+)\.(is\.null|lte\.(.+)|eq\.(.+))$/.exec(clausula);
+        const m = /^([a-z_>-]+)\.(is\.null|neq\.(.+)|lte\.(.+)|eq\.(.+))$/.exec(clausula);
         if (!m) throw new Error(`or não modelado: ${clausula}`);
-        const valor = String(navegarJsonb(m[1]!, linha));
-        if (m[2] === "is.null") return ehNulo(m[1]!, navegarJsonb(m[1]!, linha));
-        if (m[3] !== undefined) return valor <= m[3];
-        return valor === m[4];
+        const coluna = m[1]!;
+        const valor = navegarJsonb(coluna, linha);
+        if (m[2] === "is.null") return ehNulo(coluna, valor);
+        // `neq` no SQL: NULL não casa com `<>` (o resultado é NULL, não verdadeiro).
+        if (m[3] !== undefined) return !ehNulo(coluna, valor) && String(valor) !== m[3];
+        if (m[4] !== undefined) return String(valor) <= m[4];
+        return String(valor) === m[5];
       });
     }
   }
@@ -274,13 +281,17 @@ function eventoDaEntrega(minutosAtras: number): Linha {
   return { conversation_id: CONVERSA, reason: "routing", created_at: min(minutosAtras) };
 }
 
-function mensagem(minutosAtras: number): Linha {
+function mensagem(minutosAtras: number, extra: Linha = {}): Linha {
   return {
     organization_id: ORG,
     conversation_id: CONVERSA,
     direction: "outbound",
     sent_via: "user",
+    type: "text",
+    sent_on_behalf_of_user_id: null,
+    metadata: {},
     created_at: min(minutosAtras),
+    ...extra,
   };
 }
 
@@ -376,7 +387,10 @@ describe("GET /api/v1/cron/rodizio-devolucao", () => {
     banco.messages = [mensagem(30)]; // 90 min de entrega, resposta 30 min atrás
     const res = await chamar();
     expect(await corpoDe(res)).toEqual({ organizacoes: 1, examinadas: 1, devolvidas: 0, falhas: 0 });
-    expect(consultas.messages).toBe(1);
+    // DUAS leituras por conversa (#6123): "quem enviou" é uma disjunção — a
+    // `sent_via` da equipe OU o `sent_on_behalf_of_user_id` —, e cada lado tem o
+    // seu filtro. A trava das 3 h continua economizando as duas (caso abaixo).
+    expect(consultas.messages).toBe(2);
     expect(trilha).toEqual([]);
     expect(auditar).not.toHaveBeenCalled();
 
@@ -388,6 +402,36 @@ describe("GET /api/v1/cron/rodizio-devolucao", () => {
       "rpc:fn_conversation_return_to_routing",
       "rpc:fn_request_channel_routing",
     ]);
+  });
+
+  /**
+   * #6123 — a régua da 9698 na ROTA. Antes do conserto, os três primeiros
+   * seguravam a conversa (a rota nem chegava ao release) e os dois últimos eram
+   * invisíveis: o cron devolvia a conversa de quem tinha respondido.
+   */
+  it.each<[string, Linha]>([
+    ["reação de emoji", { type: "reaction" }],
+    ["histórico importado", { metadata: { historico_importado: "true" } }],
+    ["aviso de sistema do aparelho", { sent_via: "external_device", type: "system" }],
+  ])("controle: %s depois da entrega NÃO cancela a devolução", async (_caso, extra) => {
+    banco.messages = [mensagem(30, extra)];
+    const res = await chamar();
+    expect(await corpoDe(res)).toEqual({ organizacoes: 1, examinadas: 1, devolvidas: 1, falhas: 0 });
+    expect(trilha.map((e) => `${e.tipo}:${e.nome}`)).toEqual([
+      "rpc:fn_conversation_return_to_routing",
+      "rpc:fn_request_channel_routing",
+    ]);
+  });
+
+  it.each<[string, Linha]>([
+    ["envio por token em nome da pessoa", { sent_via: "system", sent_on_behalf_of_user_id: PESSOA_A }],
+    ["linha com a origem `crm`", { sent_via: "crm" }],
+  ])("%s depois da entrega cancela a devolução", async (_caso, extra) => {
+    banco.messages = [mensagem(30, extra)];
+    const res = await chamar();
+    expect(await corpoDe(res)).toEqual({ organizacoes: 1, examinadas: 1, devolvidas: 0, falhas: 0 });
+    expect(trilha).toEqual([]);
+    expect(auditar).not.toHaveBeenCalled();
   });
 
   /** A CORRIDA: quem assumiu ou respondeu no meio ganha, e a rota para ali. */
