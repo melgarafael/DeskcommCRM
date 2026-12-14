@@ -1,6 +1,5 @@
 /**
- * MÍDIA SEM ARQUIVO NÃO É UM BALÃO SÓ COM A HORA; TEXTO VAZIO NÃO É BALÃO
- * (#6156).
+ * MÍDIA SEM ARQUIVO NÃO É UM BALÃO SÓ COM A HORA (#6156).
  *
  * ─── O defeito, medido antes do conserto ───────────────────────────────────
  *
@@ -11,19 +10,21 @@
  * desenhava NADA: nem player, nem aviso, nem o de expiração (que exige
  * `metadata.media_status === "expired"`). O balão ficava só com a hora.
  *
- * O mesmo vão aparecia no texto: linha `type === "text"` com `body` vazio
- * (histórico importado) montava a bolha inteira para mostrar apenas a hora.
- *
  * ─── O que este arquivo mede ───────────────────────────────────────────────
  *
  * (a) cada um dos cinco tipos de arquivo SEM `media_url` e SEM
- *     `media_storage_path` mostra o aviso, com o TEXTO EXATO;
+ *     `media_storage_path` mostra o aviso, com o TEXTO EXATO do estado;
+ * (a2) o texto muda com o MOTIVO: `pendente`/`solicitada` é arquivo a caminho,
+ *     `fora_do_escopo` é "veja no celular", `indisponivel`/`failed` é "não está
+ *     no CRM" (a régua mora em `lib/inbox/midia-ausente.ts`, com teste próprio);
  * (b) CONTROLE: o mesmo tipo COM `media_url` mostra a mídia e NÃO o aviso —
  *     sem ele, "avisar em todo mundo" passaria no (a) e destruiria a tela;
  * (c) mídia marcada como expirada continua com o aviso da retenção de hoje, e
  *     não com dois avisos;
- * (d) `text` com corpo vazio, sem mídia/anúncio/localização/apagamento não
- *     renderiza nada;
+ * (d) `text` com corpo vazio: o BALÃO não decide mais esconder — quem esconde é
+ *     a montagem do fio (`lib/inbox/baloes-vazios.ts`, medido em
+ *     `tests/unit/chat-thread-sem-baloes-vazios.test.tsx`), porque esconder por
+ *     dentro tirava do DOM o `data-message-id` da citação e da âncora;
  * (e) CONTROLE: `text` com corpo continua sendo balão normal;
  * (f) texto vazio COM mídia (áudio sem legenda) continua mostrando a mídia.
  *
@@ -37,6 +38,8 @@ import { MessageBubble } from "./MessageBubble";
 import type { Message } from "@/lib/types/messaging";
 
 const AVISO_SEM_ARQUIVO = "O arquivo não está no CRM. Veja no WhatsApp do celular.";
+const AVISO_TRAZENDO = "Trazendo o arquivo do WhatsApp…";
+const AVISO_FORA_DO_CRM = "Veja no WhatsApp do celular.";
 
 function msg(over: Partial<Message> = {}): Message {
   return {
@@ -83,6 +86,33 @@ describe("MessageBubble — mídia que chegou sem o arquivo (#6156)", () => {
     },
   );
 
+  // (a2) O aviso diz o MOTIVO: o parecer da issue mediu os estados do histórico.
+  it("pendente (o arquivo ainda está vindo) não promete que ele não existe", () => {
+    render(<MessageBubble message={msg({ type: "image", metadata: { media_status: "pendente" } })} />);
+    expect(screen.getByText(AVISO_TRAZENDO)).toBeInTheDocument();
+    expect(screen.queryByText(AVISO_SEM_ARQUIVO)).not.toBeInTheDocument();
+  });
+
+  it("solicitada (o worker já vai baixar) fala em arquivo a caminho", () => {
+    render(<MessageBubble message={msg({ type: "audio", metadata: { media_status: "solicitada" } })} />);
+    expect(screen.getByText(AVISO_TRAZENDO)).toBeInTheDocument();
+  });
+
+  it("fora_do_escopo (a importação não traz o tipo) manda ver no celular", () => {
+    render(<MessageBubble message={msg({ type: "video", metadata: { media_status: "fora_do_escopo" } })} />);
+    expect(screen.getByText(AVISO_FORA_DO_CRM)).toBeInTheDocument();
+    expect(screen.queryByText(AVISO_SEM_ARQUIVO)).not.toBeInTheDocument();
+  });
+
+  it.each(["indisponivel", "failed"] as const)(
+    "media_status %s (o arquivo não vem mais) usa o aviso do arquivo ausente",
+    (status) => {
+      render(<MessageBubble message={msg({ type: "document", metadata: { media_status: status } })} />);
+      expect(screen.getByText(AVISO_SEM_ARQUIVO)).toBeInTheDocument();
+      expect(screen.queryByText(AVISO_TRAZENDO)).not.toBeInTheDocument();
+    },
+  );
+
   // (b) CONTROLE: com arquivo, o aviso não existe e a mídia é que aparece.
   it.each(TIPOS_DE_ARQUIVO)(
     "CONTROLE: %s COM media_url mostra a mídia e não o aviso",
@@ -109,19 +139,24 @@ describe("MessageBubble — mídia que chegou sem o arquivo (#6156)", () => {
     })} />);
     expect(screen.getByText("Mídia apagada pela política de retenção (30 dias)")).toBeInTheDocument();
     expect(screen.queryByText(AVISO_SEM_ARQUIVO)).not.toBeInTheDocument();
+    expect(screen.queryByText(AVISO_TRAZENDO)).not.toBeInTheDocument();
   });
 });
 
-describe("MessageBubble — texto sem corpo não vira balão (#6156)", () => {
-  // (d) O balão vazio do histórico importado: hora e nada mais.
-  it("text com body vazio e sem mídia/anúncio/localização não renderiza nada", () => {
-    const { container } = render(<MessageBubble message={msg({ type: "text", body: "" })} />);
-    expect(container).toBeEmptyDOMElement();
-  });
-
-  it("body só de espaços também não renderiza balão", () => {
-    const { container } = render(<MessageBubble message={msg({ type: "text", body: "   \n  " })} />);
-    expect(container).toBeEmptyDOMElement();
+describe("MessageBubble — o texto sem corpo é decisão da MONTAGEM (#6156)", () => {
+  /**
+   * (d) O parecer da issue foi explícito: a linha vazia sai na montagem do fio,
+   * NÃO com `return null` dentro do balão — o `data-message-id` do balão é como
+   * o "ir até a citada" e a âncora de recuperação acham a mensagem.
+   *
+   * Aqui se prende o avesso: o balão sozinho NÃO esconde mais ninguém. Quem
+   * esconde (e quem preserva a linha citada/reagida/âncora) é
+   * `semBaloesVazios`, medido em `lib/inbox/baloes-vazios.test.ts` e, na
+   * montagem real, em `tests/unit/chat-thread-sem-baloes-vazios.test.tsx`.
+   */
+  it("o balão com corpo vazio continua no DOM — quem o tira é a montagem do fio", () => {
+    render(<MessageBubble message={msg({ type: "text", body: "" })} />);
+    expect(screen.getByTestId("message-bubble")).toBeInTheDocument();
   });
 
   // (e) CONTROLE: o texto de verdade continua desenhando o balão.

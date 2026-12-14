@@ -11006,6 +11006,11 @@ export const DICIONARIO: Traducoes = {
   "O arquivo não está no CRM. Veja no WhatsApp do celular.": {
     es: "El archivo no está en el CRM. Míralo en el WhatsApp del celular.",
   },
+  // #6156 — os dois outros motivos do vão do player. `pendente`/`solicitada` é
+  // arquivo A CAMINHO (a importação ainda baixa), e `fora_do_escopo` é o tipo que
+  // a importação não traz: existe no celular de quem mandou.
+  "Trazendo o arquivo do WhatsApp…": { es: "Trayendo el archivo de WhatsApp…" },
+  "Veja no WhatsApp do celular.": { es: "Míralo en el WhatsApp del celular." },
   "Mídia apagada pela política de retenção.": { es: "Multimedia eliminada por la política de retención." },
   "Mídia apagada pela política de retenção ({n} dias)": {
     es: "Multimedia eliminada por la política de retención ({n} días)",
