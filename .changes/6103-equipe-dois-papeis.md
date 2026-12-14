@@ -10,4 +10,4 @@ A regra vale no servidor, não só na tela: as rotas de convite, de criação de
 
 Nada muda sozinho para quem já está usando: quem hoje é Gerente ou Somente leitura **mantém o vínculo** e continua vendo o próprio papel no seletor até alguém trocar — mas a única saída oferecida é um dos dois papéis. O banco não foi tocado: o CHECK de `user_organizations.role` continua com os quatro valores, e convites já emitidos para `manager` continuam sendo aceitos.
 
-Contribuição de @webtecnica (#__PR__), a partir da issue #6103.
+Contribuição de @webtecnica (#6179), a partir da issue #6103.
