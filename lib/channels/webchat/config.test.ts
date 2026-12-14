@@ -3,7 +3,7 @@
  * e o teto de respostas da IA para visitante anônimo (`teto_anonimo`), inteiro de 1 a 200 (F4, Task 2).
  */
 import { describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import type { z } from "zod";
 
 import {
   CHAVE_DO_TEMA,
