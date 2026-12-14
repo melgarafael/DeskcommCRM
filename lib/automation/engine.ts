@@ -50,6 +50,17 @@ import { ocultarProvaMetaNaResposta } from "@/lib/leads/prova-meta-lead-submitte
 
 export const AUTOMATION_CONSUMER_KEY = "automation-rules";
 
+/**
+ * A espera de quem não declara motivo próprio (`ActionExecutor.espera`): a
+ * janela de envio do número. Era o único adiamento que existia, e por isso o
+ * motor escrevia este motivo em qualquer espera (#6168).
+ */
+const ESPERA_DA_JANELA = {
+  reason: "fora_da_janela_de_envio",
+  explicacao:
+    "A regra casou e está esperando a janela de envio do número reabrir — nada foi tentado ainda.",
+} as const;
+
 const EXPECTED_ENTITY_KIND: Record<string, string> = ENTIDADE_ESPERADA_POR_GATILHO;
 
 /** Os gatilhos que o trigger do banco grava com `entity_kind='lead'` (#1528). */
@@ -266,6 +277,11 @@ export async function buildContext(admin: SupabaseClient, row: EventRow): Promis
  * antiga. Um envio já posto na fila do canal também pode ter status `adiado`,
  * por isso o motivo da ação faz parte da busca.
  *
+ * O MOTIVO vem de quem adiou (`ActionExecutor.espera`), não do motor: até a
+ * #6168 esta função escrevia a janela de envio em toda espera, e uma regra que
+ * esperava por outro motivo — o turno em curso, no `archive_conversation` —
+ * contava ao operador uma causa que não era a dela.
+ *
  * Fire-and-forget quanto a erro: perder o registro não pode impedir o
  * adiamento, que é o que protege o número.
  */
@@ -276,8 +292,9 @@ async function registrarAdiamento(
   actionType: string,
   retryAt: string,
   puladasPelaAgenda: Map<string, string | null>,
+  motivoDaEspera: { reason: string; explicacao: string },
 ): Promise<void> {
-  const motivo = "fora_da_janela_de_envio";
+  const motivo = motivoDaEspera.reason;
   let busca = admin
     .from("automation_rule_runs")
     .select("id, actions_result")
@@ -307,8 +324,7 @@ async function registrarAdiamento(
       detail: {
         reason: motivo,
         retry_at: retryAt,
-        explicacao:
-          "A regra casou e está esperando a janela de envio do número reabrir — nada foi tentado ainda.",
+        explicacao: motivoDaEspera.explicacao,
         ...(Object.keys(pulos).length ? { pular_por_agenda: pulos } : {}),
       },
     },
@@ -962,7 +978,12 @@ export async function runAutomationForEvent(
   // primeiro adiamento, só ela ainda é consultada — as demais seguem como
   // sempre, sem pergunta nenhuma. A regra adiada por conta própria não congela
   // nada: sozinha, ela também reavaliaria na volta.
-  let adiamento: { rule: RuleRow; actionType: string; until: string } | null = null;
+  let adiamento: {
+    rule: RuleRow;
+    actionType: string;
+    until: string;
+    espera: { reason: string; explicacao: string };
+  } | null = null;
   const puladasPelaAgenda = new Map<string, string | null>();
   for (const rule of applicable) {
     if (adiamento && !regraPulaPelaAgenda(rule)) continue;
@@ -981,7 +1002,7 @@ export async function runAutomationForEvent(
       );
       if (until) {
         adiouAPropria = true;
-        adiamento ??= { rule, actionType: action.type, until };
+        adiamento ??= { rule, actionType: action.type, until, espera: executor.espera ?? ESPERA_DA_JANELA };
         break;
       }
     }
@@ -992,7 +1013,15 @@ export async function runAutomationForEvent(
     // morte. Sem esta linha o evento sumia até a janela reabrir e a aba
     // Atividade não mostrava NADA — para quem montou a regra, "não apareceu
     // nada" e "não rodou" são a mesma tela (migration 0175).
-    await registrarAdiamento(admin, row, adiamento.rule, adiamento.actionType, adiamento.until, puladasPelaAgenda);
+    await registrarAdiamento(
+      admin,
+      row,
+      adiamento.rule,
+      adiamento.actionType,
+      adiamento.until,
+      puladasPelaAgenda,
+      adiamento.espera,
+    );
     return { consumer_key: AUTOMATION_CONSUMER_KEY, status: "retry", retry_at: adiamento.until };
   }
 

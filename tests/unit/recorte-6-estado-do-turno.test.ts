@@ -50,6 +50,7 @@ describe("o começo do turno", () => {
       confirmedStage: null,
       followupAgendadoNesteTurno: false,
       caseAwaitingLead: null,
+      openedCaseThisTurn: false,
     });
   });
 
