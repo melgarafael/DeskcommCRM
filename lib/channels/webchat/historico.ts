@@ -23,11 +23,16 @@
  * (`revoked_at`); saída que ainda não saiu ou falhou (`queued`, `sending`, `failed`); e NADA
  * quando o contato da conversa foi anonimizado (o pedido de apagar vale também para a janela).
  *
- * Só há histórico se a conversa teve mensagem nas últimas 24 horas. Passado isso, a janela abre
- * limpa, como a de quem volta; nada é apagado no CRM.
+ * As 24 horas são uma JANELA, e não só um portão: a consulta tem piso em `agora - 24 h`, então
+ * mensagem mais velha que isso nunca volta, mesmo numa conversa que continua viva. Conversa sem
+ * nada nas últimas 24 horas abre limpa, como a de quem volta; nada é apagado no CRM.
+ *
+ * Todo filtro (direção, tipo, status, revogada, piso de data) vai na CONSULTA, antes do limite:
+ * cinquenta saídas que falharam agora há pouco não tomam o lugar das mensagens que valem.
  *
  * Anexo: a URL é assinada na hora por `montarEvento`, com a mesma conferência de posse do
- * fluxo. Falha ao assinar vira "arquivo indisponível", e o resto do histórico sai.
+ * fluxo, todas em paralelo. Falha ao assinar vira "arquivo indisponível" só naquela mensagem, e
+ * o resto do histórico sai.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -42,14 +47,17 @@ import {
 
 /** Quantas mensagens, no máximo, voltam (as mais recentes). */
 export const LIMITE_DO_HISTORICO = 50;
-/** Conversa sem mensagem há mais tempo que isto não volta para a janela. */
+/** Mensagem mais velha que isto não volta para a janela. */
 export const VALIDADE_DO_HISTORICO_MS = 24 * 60 * 60 * 1000;
 /** Teto do texto de cada mensagem no histórico. O visitante escreve até 2.000 caracteres. */
 export const LIMITE_DO_TEXTO_NO_HISTORICO = 4000;
 
 const TIPOS_DO_HISTORICO = ["text", "image", "document"];
 /** Saída que de fato saiu. `queued`, `sending` e `failed` ficam de fora. */
-const SAIDAS_ENVIADAS = new Set(["sent", "delivered", "read"]);
+const STATUS_DE_SAIDA_ENVIADA = ["sent", "delivered", "read"];
+const SAIDAS_ENVIADAS = new Set(STATUS_DE_SAIDA_ENVIADA);
+const COLUNAS =
+  "id, direction, status, type, body, created_at, media_storage_path, media_url, media_mime, metadata";
 
 export interface MensagemDoHistorico {
   id: string;
@@ -98,55 +106,77 @@ export async function lerHistoricoDoVisitante(
   if (erroDoContato) throw new Error("webchat_historico_contato_falhou");
   if ((contato as { is_anonymized?: unknown } | null)?.is_anonymized !== false) return [];
 
-  const { data, error } = await admin
-    .from("messages")
-    .select("id, direction, status, type, body, created_at, media_storage_path, media_url, media_mime, metadata")
-    .eq("organization_id", p.organizationId)
-    .eq("conversation_id", conversationId)
-    .in("type", TIPOS_DO_HISTORICO)
-    .in("direction", ["inbound", "outbound"])
-    .is("revoked_at", null)
-    .order("created_at", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(LIMITE_DO_HISTORICO);
-  if (error) throw new Error("webchat_historico_leitura_falhou");
+  // Piso da janela de 24 horas, na própria consulta.
+  const piso = new Date(p.agora.getTime() - VALIDADE_DO_HISTORICO_MS).toISOString();
+  // Duas consultas simples (o que o visitante escreveu; o que o atendimento enviou), cada uma
+  // com TODOS os filtros antes do limite, em paralelo. Juntas e reordenadas, dão as 50 últimas.
+  const comuns = () =>
+    admin
+      .from("messages")
+      .select(COLUNAS)
+      .eq("organization_id", p.organizationId)
+      .eq("conversation_id", conversationId)
+      .is("revoked_at", null)
+      .gte("created_at", piso);
+  const [entradas, saidas] = await Promise.all([
+    comuns()
+      .eq("direction", "inbound")
+      .eq("type", "text")
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(LIMITE_DO_HISTORICO),
+    comuns()
+      .eq("direction", "outbound")
+      .in("type", TIPOS_DO_HISTORICO)
+      .in("status", STATUS_DE_SAIDA_ENVIADA)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(LIMITE_DO_HISTORICO),
+  ]);
+  if (entradas.error || saidas.error) throw new Error("webchat_historico_leitura_falhou");
 
-  // Só o que a janela pode mostrar: o texto que o visitante escreveu e a saída que de fato saiu.
-  const linhas = ((data ?? []) as LinhaDoHistorico[]).filter((l) =>
-    l.direction === "inbound"
-      ? l.type === "text"
-      : l.direction === "outbound" && SAIDAS_ENVIADAS.has(l.status ?? ""),
-  );
-  // A regra das 24 horas olha a mensagem mais recente que VOLTARIA (a primeira da leitura): uma
-  // saída que falhou agora não ressuscita uma conversa de ontem.
-  const ultima = linhas[0];
-  if (!ultima) return [];
-  const idade = p.agora.getTime() - Date.parse(ultima.created_at);
-  if (!Number.isFinite(idade) || idade > VALIDADE_DO_HISTORICO_MS) return [];
+  const pisoMs = Date.parse(piso);
+  const linhas = [...((entradas.data ?? []) as LinhaDoHistorico[]), ...((saidas.data ?? []) as LinhaDoHistorico[])]
+    // A mesma régua da consulta, conferida de novo na linha: o que não deveria ter vindo não sai.
+    .filter((l) => {
+      const em = Date.parse(l.created_at);
+      if (!Number.isFinite(em) || em < pisoMs) return false;
+      return l.direction === "inbound"
+        ? l.type === "text"
+        : l.direction === "outbound" && SAIDAS_ENVIADAS.has(l.status ?? "") && TIPOS_DO_HISTORICO.includes(l.type);
+    })
+    // As mais recentes primeiro, para o corte; depois, da mais antiga para a mais nova.
+    .sort((x, y) => (x.created_at === y.created_at ? (x.id < y.id ? 1 : -1) : x.created_at < y.created_at ? 1 : -1))
+    .slice(0, LIMITE_DO_HISTORICO)
+    .reverse();
 
-  const mensagens: MensagemDoHistorico[] = [];
-  // Da mais antiga para a mais nova, que é a ordem em que a janela desenha.
-  for (const linha of [...linhas].reverse()) {
-    if (linha.direction === "inbound") {
-      mensagens.push({ id: linha.id, de: "visitante", texto: cortar(linha.body), em: linha.created_at });
-      continue;
-    }
-    const evento = await montarEvento(
-      admin,
-      { organizationId: p.organizationId, conversationId, agoraMs: p.agora.getTime() },
-      saidaDaLinha(linha),
-    );
-    const mensagem: MensagemDoHistorico = { id: linha.id, de: "atendimento", texto: cortar(linha.body), em: linha.created_at };
-    if (evento === null) {
-      // Falha passageira ao assinar: no fluxo ela é tentada de novo; aqui, a mensagem sai sem o arquivo.
-      mensagem.anexo_indisponivel = true;
-    } else {
+  // As assinaturas dos anexos saem em paralelo; a ordem das mensagens é a da lista.
+  return Promise.all(
+    linhas.map(async (linha): Promise<MensagemDoHistorico> => {
+      const mensagem: MensagemDoHistorico = {
+        id: linha.id,
+        de: linha.direction === "inbound" ? "visitante" : "atendimento",
+        texto: cortar(linha.body),
+        em: linha.created_at,
+      };
+      if (linha.direction === "inbound") return mensagem;
+      // `montarEvento` nunca lança; ainda assim, a falha de UMA assinatura fica nela.
+      const evento = await montarEvento(
+        admin,
+        { organizationId: p.organizationId, conversationId, agoraMs: p.agora.getTime() },
+        saidaDaLinha(linha),
+      ).catch(() => null);
+      if (evento === null) {
+        // Falha passageira ao assinar: no fluxo ela é tentada de novo; aqui, a mensagem sai sem o
+        // arquivo. Mensagem só de texto não passa por assinatura e nunca chega aqui como falha.
+        if (linha.type !== "text") mensagem.anexo_indisponivel = true;
+        return mensagem;
+      }
       if (evento.anexo) mensagem.anexo = evento.anexo;
       if (evento.anexo_indisponivel) mensagem.anexo_indisponivel = true;
-    }
-    mensagens.push(mensagem);
-  }
-  return mensagens;
+      return mensagem;
+    }),
+  );
 }
 
 function cortar(texto: string | null): string {

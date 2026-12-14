@@ -72,6 +72,11 @@ function banco(tabelas: Record<string, Linha[]>, opcoes: { assinar?: (caminho: s
           testes.push((l) => valores.includes(l[coluna]));
           return b;
         },
+        gte(coluna: string, valor: unknown) {
+          consulta.filtros.push(["gte", coluna, valor]);
+          testes.push((l) => String(l[coluna]) >= String(valor));
+          return b;
+        },
         is(coluna: string, valor: null) {
           consulta.filtros.push(["is", coluna, valor]);
           testes.push((l) => (l[coluna] ?? null) === valor);
@@ -208,7 +213,7 @@ describe("lerHistoricoDoVisitante: isolamento", () => {
   it("toda consulta leva organization_id, e a de mensagens leva a conversa achada pelo token", async () => {
     const { admin, consultas } = banco(cenarioDeIsolamento());
     await lerHistoricoDoVisitante(admin, pedido());
-    expect(consultas.map((c) => c.tabela)).toEqual(["conversations", "conversations", "contacts", "messages"]);
+    expect(consultas.map((c) => c.tabela)).toEqual(["conversations", "conversations", "contacts", "messages", "messages"]);
     for (const c of consultas) {
       expect(c.filtros).toContainEqual(["eq", "organization_id", ORG_A]);
     }
@@ -220,10 +225,23 @@ describe("lerHistoricoDoVisitante: isolamento", () => {
         ["eq", "provider_conversation_id", ANA],
       ]),
     );
-    const deMensagens = consultas[3]!;
-    expect(deMensagens.filtros).toContainEqual(["eq", "conversation_id", "conv-ana"]);
-    expect(deMensagens.filtros).toContainEqual(["is", "revoked_at", null]);
-    expect(deMensagens.filtros).toContainEqual(["in", "type", ["text", "image", "document"]]);
+    // As duas consultas de mensagens (entrada e saída) levam a conversa, o piso de 24 horas e
+    // a exclusão das revogadas; a de saída leva ainda o tipo e o status, tudo antes do limite.
+    const [deEntrada, deSaida] = [consultas[3]!, consultas[4]!];
+    const piso = new Date(AGORA.getTime() - 24 * 60 * 60 * 1000).toISOString();
+    for (const c of [deEntrada, deSaida]) {
+      expect(c.filtros).toContainEqual(["eq", "conversation_id", "conv-ana"]);
+      expect(c.filtros).toContainEqual(["is", "revoked_at", null]);
+      expect(c.filtros).toContainEqual(["gte", "created_at", piso]);
+    }
+    expect(deEntrada.filtros).toEqual(expect.arrayContaining([["eq", "direction", "inbound"], ["eq", "type", "text"]]));
+    expect(deSaida.filtros).toEqual(
+      expect.arrayContaining([
+        ["eq", "direction", "outbound"],
+        ["in", "type", ["text", "image", "document"]],
+        ["in", "status", ["sent", "delivered", "read"]],
+      ]),
+    );
   });
 
   it("mensagem com a conversa certa e a organização ERRADA (linha corrompida) não sai", async () => {
@@ -317,7 +335,7 @@ describe("lerHistoricoDoVisitante: o que nunca volta", () => {
 describe("lerHistoricoDoVisitante: 24 horas e limite", () => {
   const base = { conversations: [conversa("conv-ana", ORG_A, CS_A, ANA, "ct-ana", 100000)], contacts: [contato("ct-ana", ORG_A)] };
 
-  it("última mensagem há 23 h 59 min: o histórico volta inteiro, inclusive o que é mais antigo", async () => {
+  it("as 24 horas são janela: mensagem de 23 h 59 min atrás volta, e a de três dias atrás não", async () => {
     const { admin } = banco({
       ...base,
       messages: [
@@ -325,7 +343,69 @@ describe("lerHistoricoDoVisitante: 24 horas e limite", () => {
         msg("conv-ana", ORG_A, { body: "de ontem", created_at: haMinutos(24 * 60 - 1) }),
       ],
     });
-    expect((await lerHistoricoDoVisitante(admin, pedido())).map((m) => m.texto)).toEqual(["de três dias atrás", "de ontem"]);
+    expect((await lerHistoricoDoVisitante(admin, pedido())).map((m) => m.texto)).toEqual(["de ontem"]);
+  });
+
+  it("conversa com mensagens de três dias atrás e uma de agora: só a de agora volta", async () => {
+    const { admin } = banco({
+      ...base,
+      messages: [
+        msg("conv-ana", ORG_A, { direction: "inbound", status: null, body: "pergunta de três dias atrás", created_at: haMinutos(3 * 24 * 60) }),
+        msg("conv-ana", ORG_A, { body: "resposta de três dias atrás", created_at: haMinutos(3 * 24 * 60 - 1) }),
+        msg("conv-ana", ORG_A, { direction: "inbound", status: null, body: "voltei agora", created_at: haMinutos(1) }),
+      ],
+    });
+    expect((await lerHistoricoDoVisitante(admin, pedido())).map((m) => m.texto)).toEqual(["voltei agora"]);
+  });
+
+  it("mensagem exatamente no piso das 24 horas volta; um milissegundo antes, não", async () => {
+    const noPiso = new Date(AGORA.getTime() - 24 * 60 * 60 * 1000).toISOString();
+    const antes = new Date(AGORA.getTime() - 24 * 60 * 60 * 1000 - 1).toISOString();
+    const { admin } = banco({
+      ...base,
+      messages: [
+        msg("conv-ana", ORG_A, { body: "antes do piso", created_at: antes }),
+        msg("conv-ana", ORG_A, { body: "no piso", created_at: noPiso }),
+      ],
+    });
+    expect((await lerHistoricoDoVisitante(admin, pedido())).map((m) => m.texto)).toEqual(["no piso"]);
+  });
+
+  it("os filtros vêm ANTES do limite: 60 saídas que falharam agora não esvaziam o histórico", async () => {
+    const falhas = Array.from({ length: 60 }, (_, i) =>
+      msg("conv-ana", ORG_A, { body: `falha ${i}`, status: "failed", created_at: haMinutos(1 + i / 100) }),
+    );
+    const revogadas = Array.from({ length: 60 }, (_, i) =>
+      msg("conv-ana", ORG_A, { body: `revogada ${i}`, revoked_at: haMinutos(1), created_at: haMinutos(2 + i / 100) }),
+    );
+    const { admin } = banco({
+      ...base,
+      messages: [
+        msg("conv-ana", ORG_A, { direction: "inbound", status: null, body: "pergunta", created_at: haMinutos(120) }),
+        msg("conv-ana", ORG_A, { body: "resposta", created_at: haMinutos(119) }),
+        ...falhas,
+        ...revogadas,
+      ],
+    });
+    expect((await lerHistoricoDoVisitante(admin, pedido())).map((m) => m.texto)).toEqual(["pergunta", "resposta"]);
+  });
+
+  it("entrada e saída misturadas saem em ordem de tempo, e o corte de 50 é sobre as duas juntas", async () => {
+    const mensagens = Array.from({ length: 80 }, (_, i) =>
+      msg(
+        "conv-ana",
+        ORG_A,
+        i % 2 === 0
+          ? { direction: "inbound", status: null, body: `v${i}`, created_at: haMinutos(200 - i) }
+          : { body: `a${i}`, created_at: haMinutos(200 - i) },
+      ),
+    );
+    const { admin } = banco({ ...base, messages: mensagens });
+    const historico = await lerHistoricoDoVisitante(admin, pedido());
+    expect(historico).toHaveLength(LIMITE_DO_HISTORICO);
+    expect(historico.map((m) => m.texto)).toEqual(
+      Array.from({ length: 50 }, (_, k) => (k % 2 === 0 ? `v${30 + k}` : `a${30 + k}`)),
+    );
   });
 
   it("última mensagem há 24 h e 1 min: nada volta, e nada é apagado", async () => {
@@ -432,6 +512,64 @@ describe("lerHistoricoDoVisitante: anexos", () => {
     );
     const historico = await lerHistoricoDoVisitante(admin, pedido());
     expect(historico.map((m) => m.texto)).toEqual(["antes", "foto", "depois"]);
+    expect(historico[1]!.anexo).toBeUndefined();
+    expect(historico[1]!.anexo_indisponivel).toBe(true);
+  });
+
+  it("as assinaturas saem em paralelo, e a ordem das mensagens não muda", async () => {
+    let emAndamento = 0;
+    let pico = 0;
+    const lento = banco(
+      {
+        ...base,
+        messages: Array.from({ length: 5 }, (_, i) =>
+          msg("conv-ana", ORG_A, {
+            type: "image",
+            body: `foto ${i}`,
+            media_storage_path: `${ORG_A}/conv-ana/foto-${i}.png`,
+            created_at: haMinutos(10 - i),
+          }),
+        ),
+      },
+      {},
+    );
+    const assinar = (lento.admin as unknown as { storage: { from: () => { createSignedUrl: (c: string) => Promise<unknown> } } }).storage;
+    const original = assinar.from().createSignedUrl;
+    assinar.from = () => ({
+      createSignedUrl: async (caminho: string) => {
+        emAndamento += 1;
+        pico = Math.max(pico, emAndamento);
+        // A primeira demora mais que as outras: em série, a ordem de chegada seria a mesma; em
+        // paralelo ela termina por último, e mesmo assim sai na posição dela.
+        await new Promise((r) => setTimeout(r, caminho.endsWith("foto-0.png") ? 30 : 5));
+        emAndamento -= 1;
+        return original(caminho);
+      },
+    });
+    const historico = await lerHistoricoDoVisitante(lento.admin, pedido());
+    expect(pico).toBeGreaterThan(1);
+    expect(historico.map((m) => m.texto)).toEqual(["foto 0", "foto 1", "foto 2", "foto 3", "foto 4"]);
+    expect(historico.every((m) => m.anexo !== undefined)).toBe(true);
+  });
+
+  it("uma assinatura que lança não derruba as outras", async () => {
+    const { admin } = banco(
+      {
+        ...base,
+        messages: [
+          msg("conv-ana", ORG_A, { type: "image", body: "boa", media_storage_path: `${ORG_A}/conv-ana/boa.png`, created_at: haMinutos(3) }),
+          msg("conv-ana", ORG_A, { type: "image", body: "ruim", media_storage_path: `${ORG_A}/conv-ana/ruim.png`, created_at: haMinutos(2) }),
+        ],
+      },
+      {
+        assinar: (caminho) => {
+          if (caminho.endsWith("ruim.png")) throw new Error("storage fora do ar");
+          return `https://storage.example.com/assinado/${caminho}`;
+        },
+      },
+    );
+    const historico = await lerHistoricoDoVisitante(admin, pedido());
+    expect(historico[0]!.anexo).toBeDefined();
     expect(historico[1]!.anexo).toBeUndefined();
     expect(historico[1]!.anexo_indisponivel).toBe(true);
   });
