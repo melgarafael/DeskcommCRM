@@ -64,6 +64,7 @@ import {
 import { cn } from "@/lib/utils";
 import { resolveSharedContact } from "@/lib/messaging/contact-card";
 import { BarraDeRecursos } from "@/components/inbox/composer/BarraDeRecursos";
+import { useRotuloCompletoCabe } from "@/components/inbox/composer/rotulo-do-placeholder";
 import { type Recurso } from "@/lib/inbox/recursos";
 import { lerRespostaRapidaGravada } from "@/lib/inbox/resposta-rapida";
 import type { Message } from "@/lib/types/messaging";
@@ -1089,6 +1090,9 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
   }
 
   const mostrarEnviar = Boolean(text.trim()) || mode === "note" || recusaNotaDeVoz;
+  // A faixa do rótulo: abaixo de 390px o texto completo não cabe nos 177px
+  // úteis do campo na largura de 375px (#6181). Ver `rotulo-do-placeholder`.
+  const rotuloCompletoCabe = useRotuloCompletoCabe();
   if (blockedReason && !suspenso) {
     return (
       <div className="border-t border-border bg-muted/40 px-4 py-3 text-center text-xs text-muted-foreground">
@@ -1462,7 +1466,9 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
             placeholder={
               mode === "note"
                 ? t("Escreva uma nota interna… (só o time vê)")
-                : t("Escreva uma mensagem…")
+                : rotuloCompletoCabe
+                  ? t("Escreva uma mensagem…")
+                  : t("Mensagem…")
             }
             title={
               mode === "note"
