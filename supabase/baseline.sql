@@ -93509,7 +93509,6 @@ grant execute on function public.fn_conversation_release_if_unanswered(uuid, uui
   to service_role;
 
 notify pgrst, 'reload schema';
-
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
