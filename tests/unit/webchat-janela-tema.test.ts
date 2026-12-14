@@ -14,7 +14,7 @@ import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MarcaDeSaida } from "@/lib/branding/saida";
-import type { ConfiguracaoDoChat } from "@/lib/channels/webchat/config";
+import type { ConfiguracaoDoChat, TemaDoChat } from "@/lib/channels/webchat/config";
 import { montarJanela } from "@/lib/channels/webchat/janela-html";
 
 vi.mock("@/lib/env", () => ({ env: { NEXT_PUBLIC_APP_URL: "https://crm.example.com" } }));
@@ -104,12 +104,38 @@ interface Opcoes {
   extras?: Record<string, unknown>;
 }
 
-async function abrirJanela(config: ConfiguracaoDoChat, opcoes: Opcoes = {}): Promise<Bancada> {
+/** Os campos que moram em `metadata.webchat_tema`, a chave irmã da configuração. */
+const CAMPOS_DO_TEMA = [
+  "bolha",
+  "cor_secundaria",
+  "fonte",
+  "mostrar_online",
+  "avatar_tamanho",
+  "mostrar_digitando",
+] as const;
+
+/**
+ * Os casos escrevem configuração e tema num objeto só. Aqui eles são separados como o banco
+ * guarda (`webchat` e `webchat_tema`), e é assim que chegam a `montarJanela`.
+ */
+function separar(tudo: ConfiguracaoDoChat & TemaDoChat): { config: ConfiguracaoDoChat; tema: TemaDoChat } {
+  const config: Record<string, unknown> = { ...tudo };
+  const tema: Record<string, unknown> = {};
+  for (const campo of CAMPOS_DO_TEMA) {
+    if (campo in config) {
+      tema[campo] = config[campo];
+      delete config[campo];
+    }
+  }
+  return { config: config as ConfiguracaoDoChat, tema: tema as TemaDoChat };
+}
+
+async function abrirJanela(tudo: ConfiguracaoDoChat & TemaDoChat, opcoes: Opcoes = {}): Promise<Bancada> {
   montarDom(
     montarJanela({
       chave: "wck_teste",
       marca: MARCA,
-      config,
+      ...separar(tudo),
       controlador: { razaoSocial: "Loja Exemplo Ltda", politicaUrl: null },
       origens: [],
     }).html,

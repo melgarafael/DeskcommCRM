@@ -6,7 +6,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { aparenciaDaBolha } from "./bolha";
-import type { ConfiguracaoDoChat } from "./config";
+import type { ConfiguracaoDoChat, TemaDoChat } from "./config";
 
 vi.mock("@/lib/env", () => ({ env: { NEXT_PUBLIC_APP_URL: "https://crm.example.com" } }));
 vi.mock("@/lib/webhooks/url-publica", () => ({ enderecoDaPropriaMaquina: () => false }));
@@ -23,17 +23,18 @@ function luminancia(hex: string): number {
 }
 
 describe("aparenciaDaBolha", () => {
-  it.each<[string, ConfiguracaoDoChat]>([
-    ["configuração vazia", {}],
-    ["só a cor do chat, sem tema de bolha", { cor: "#0b3d91" }],
-    ["bolha vazia (tema tirado), mesmo com a cor do chat", { cor: "#0b3d91", bolha: {} }],
-    ["outros campos, sem bolha", { titulo: "Atendimento", avatar_url: "https://cdn.example.com/a.png" }],
-  ])("%s: tudo nulo, a bolha fica como sempre foi", (_nome, config) => {
-    expect(aparenciaDaBolha(config)).toEqual(SEM_TEMA);
+  it.each<[string, ConfiguracaoDoChat, TemaDoChat]>([
+    ["configuração e tema vazios", {}, {}],
+    ["só a cor do chat, sem tema de bolha", { cor: "#0b3d91" }, {}],
+    ["bolha vazia (tema tirado), mesmo com a cor do chat", { cor: "#0b3d91" }, { bolha: {} }],
+    ["outros campos, sem bolha", { titulo: "Atendimento", avatar_url: "https://cdn.example.com/a.png" }, {}],
+    ["tema da janela, sem tema de bolha", { cor: "#0b3d91" }, { cor_secundaria: "#ff5500", fonte: "sora" }],
+  ])("%s: tudo nulo, a bolha fica como sempre foi", (_nome, config, tema) => {
+    expect(aparenciaDaBolha(config, tema)).toEqual(SEM_TEMA);
   });
 
   it("só a frase, sem cor em lugar nenhum: a cor fica nula (o cinza de sempre)", () => {
-    expect(aparenciaDaBolha({ bolha: { texto: "Olá! Como posso ajudar?" } })).toEqual({
+    expect(aparenciaDaBolha({}, { bolha: { texto: "Olá! Como posso ajudar?" } })).toEqual({
       texto: "Olá! Como posso ajudar?",
       imagem_url: null,
       cor: null,
@@ -42,29 +43,29 @@ describe("aparenciaDaBolha", () => {
   });
 
   it("com tema de bolha e sem cor própria, vale a cor do chat", () => {
-    const a = aparenciaDaBolha({ cor: "#0b3d91", bolha: { texto: "Oi" } });
+    const a = aparenciaDaBolha({ cor: "#0b3d91" }, { bolha: { texto: "Oi" } });
     expect(a.cor).toBe("#0b3d91");
   });
 
   it("a cor da bolha vence a cor do chat", () => {
-    const a = aparenciaDaBolha({ cor: "#0b3d91", bolha: { cor: "#ffeb3b" } });
+    const a = aparenciaDaBolha({ cor: "#0b3d91" }, { bolha: { cor: "#ffeb3b" } });
     expect(a.cor).toBe("#ffeb3b");
   });
 
   it("cor clara dá texto escuro, cor escura dá texto claro", () => {
-    const clara = aparenciaDaBolha({ bolha: { cor: "#ffeb3b" } });
-    const escura = aparenciaDaBolha({ bolha: { cor: "#0b3d91" } });
+    const clara = aparenciaDaBolha({}, { bolha: { cor: "#ffeb3b" } });
+    const escura = aparenciaDaBolha({}, { bolha: { cor: "#0b3d91" } });
     expect(luminancia(clara.cor_texto!)).toBeLessThan(0.1);
     expect(luminancia(escura.cor_texto!)).toBeGreaterThan(0.8);
   });
 
   it("a imagem sai como foi gravada", () => {
-    const a = aparenciaDaBolha({ bolha: { imagem_url: "https://cdn.example.com/mascote.gif" } });
+    const a = aparenciaDaBolha({}, { bolha: { imagem_url: "https://cdn.example.com/mascote.gif" } });
     expect(a.imagem_url).toBe("https://cdn.example.com/mascote.gif");
   });
 
   it("cor do chat que não é hex (linha antiga, gravada por fora) não vira cor da bolha", () => {
-    const a = aparenciaDaBolha({ cor: "red", bolha: { texto: "Oi" } } as never);
+    const a = aparenciaDaBolha({ cor: "red" } as never, { bolha: { texto: "Oi" } });
     expect(a.cor).toBeNull();
     expect(a.cor_texto).toBeNull();
   });
@@ -86,7 +87,13 @@ describe("aparenciaDaBolha", () => {
         { botao: "Vendas", agent_id: "11111111-1111-4111-8111-111111111111", texto: "texto interno da abertura" },
       ],
       teto_anonimo: 50,
+    }, {
       bolha: { texto: "Oi", imagem_url: "https://cdn.example.com/m.png", cor: "#112233" },
+      cor_secundaria: "#ff5500",
+      fonte: "sora",
+      mostrar_online: true,
+      avatar_tamanho: "grande",
+      mostrar_digitando: true,
     });
     expect(Object.keys(a).sort()).toEqual(["cor", "cor_texto", "imagem_url", "texto"]);
     const serializado = JSON.stringify(a);

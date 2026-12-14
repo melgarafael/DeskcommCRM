@@ -90,7 +90,14 @@ interface Config {
   /** Teto de respostas da IA para visitante anônimo (`metadata.webchat.teto_anonimo`).
    * 1 a 200; ausente ou inválido cai no padrão 20. */
   teto_anonimo?: number;
-  /** Tema por canal: a bolha no site e a janela. Tudo opcional; ausente = o visual de sempre. */
+}
+
+/**
+ * Tema por canal: a bolha no site e a janela (`metadata.webchat_tema`, chave irmã da
+ * configuração). Tudo opcional; ausente = o visual de sempre. Vai e volta em `tema`, nunca
+ * dentro de `config`.
+ */
+interface Tema {
   bolha?: BolhaDoChat;
   cor_secundaria?: string;
   fonte?: FonteDoChat;
@@ -107,6 +114,8 @@ interface Estado {
   public_key: string | null;
   allowed_origins: string[];
   config: Config;
+  /** Ausente em resposta de versão anterior: tratado como sem tema. */
+  tema?: Tema;
 }
 
 const buscarEstado = async (): Promise<Estado> => (await apiClient.get<{ data: Estado }>(ROTA)).data;
@@ -322,11 +331,12 @@ function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promis
   const ajustesValidos = avatarValida && autoAbrirValido && respostasValidas;
   // Tema da janela: o estado inicial vem da configuração, e só vai o que mudou. Cor secundária em
   // branco com cor salva = tirar: vai "" (o schema aceita e a janela volta a usar a cor do chat).
-  const corSecundariaInicial = estado.config.cor_secundaria ?? "";
-  const fonteInicial: FonteDoChat = estado.config.fonte ?? "sistema";
-  const onlineInicial = estado.config.mostrar_online ?? false;
-  const tamanhoDoAvatarInicial: TamanhoDoAvatar = estado.config.avatar_tamanho ?? "normal";
-  const digitandoInicial = estado.config.mostrar_digitando ?? false;
+  const temaSalvo: Tema = estado.tema ?? {};
+  const corSecundariaInicial = temaSalvo.cor_secundaria ?? "";
+  const fonteInicial: FonteDoChat = temaSalvo.fonte ?? "sistema";
+  const onlineInicial = temaSalvo.mostrar_online ?? false;
+  const tamanhoDoAvatarInicial: TamanhoDoAvatar = temaSalvo.avatar_tamanho ?? "normal";
+  const digitandoInicial = temaSalvo.mostrar_digitando ?? false;
   const [corSecundaria, setCorSecundaria] = useState(corSecundariaInicial);
   const [fonte, setFonte] = useState<FonteDoChat>(fonteInicial);
   const [mostrarOnline, setMostrarOnline] = useState(onlineInicial);
@@ -345,7 +355,7 @@ function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promis
 
   // Bolha no site: o servidor troca o objeto `bolha` inteiro (como a coleta), então vai sempre com
   // tudo o que está preenchido. Tudo em branco = `{}`, que tira o tema da bolha.
-  const bolhaInicial: BolhaDoChat = estado.config.bolha ?? {};
+  const bolhaInicial: BolhaDoChat = temaSalvo.bolha ?? {};
   const [fraseDaBolha, setFraseDaBolha] = useState(bolhaInicial.texto ?? "");
   const [imagemDaBolha, setImagemDaBolha] = useState(bolhaInicial.imagem_url ?? "");
   const [corDaBolha, setCorDaBolha] = useState(bolhaInicial.cor ?? "");
@@ -825,12 +835,12 @@ function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promis
         <div>
           <Button
             onClick={() =>
-              salvar({ config: tema }, (atualizado) => {
-                setCorSecundaria(atualizado.config.cor_secundaria ?? "");
-                setFonte(atualizado.config.fonte ?? "sistema");
-                setMostrarOnline(atualizado.config.mostrar_online ?? false);
-                setTamanhoDoAvatar(atualizado.config.avatar_tamanho ?? "normal");
-                setMostrarDigitando(atualizado.config.mostrar_digitando ?? false);
+              salvar({ tema }, (atualizado) => {
+                setCorSecundaria(atualizado.tema?.cor_secundaria ?? "");
+                setFonte(atualizado.tema?.fonte ?? "sistema");
+                setMostrarOnline(atualizado.tema?.mostrar_online ?? false);
+                setTamanhoDoAvatar(atualizado.tema?.avatar_tamanho ?? "normal");
+                setMostrarDigitando(atualizado.tema?.mostrar_digitando ?? false);
               })
             }
             disabled={ocupado || !temaMudou || !corSecundariaValida}
@@ -912,10 +922,10 @@ function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promis
         <div>
           <Button
             onClick={() =>
-              salvar({ config: { bolha } }, (atualizado) => {
-                setFraseDaBolha(atualizado.config.bolha?.texto ?? "");
-                setImagemDaBolha(atualizado.config.bolha?.imagem_url ?? "");
-                setCorDaBolha(atualizado.config.bolha?.cor ?? "");
+              salvar({ tema: { bolha } }, (atualizado) => {
+                setFraseDaBolha(atualizado.tema?.bolha?.texto ?? "");
+                setImagemDaBolha(atualizado.tema?.bolha?.imagem_url ?? "");
+                setCorDaBolha(atualizado.tema?.bolha?.cor ?? "");
               })
             }
             disabled={ocupado || !bolhaMudou || !bolhaValida}

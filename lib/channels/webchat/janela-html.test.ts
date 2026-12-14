@@ -26,16 +26,42 @@ const MARCA: MarcaDeSaida = {
 
 const CHAVE = `wck_${"A".repeat(43)}`;
 
+/** Os campos que moram em `metadata.webchat_tema`, a chave irmã da configuração. */
+const CAMPOS_DO_TEMA = [
+  "bolha",
+  "cor_secundaria",
+  "fonte",
+  "mostrar_online",
+  "avatar_tamanho",
+  "mostrar_digitando",
+] as const;
+
+/**
+ * Os casos escrevem configuração e tema num objeto só, para caberem numa linha de tabela. Aqui
+ * eles são separados como o banco guarda: tema de um lado, configuração do outro.
+ */
+function separar(tudo: unknown): { config: never; tema: never } {
+  const config: Record<string, unknown> = { ...(tudo as Record<string, unknown>) };
+  const tema: Record<string, unknown> = {};
+  for (const campo of CAMPOS_DO_TEMA) {
+    if (campo in config) {
+      tema[campo] = config[campo];
+      delete config[campo];
+    }
+  }
+  return { config: config as never, tema: tema as never };
+}
+
 function janela(
   sobrescrito: Partial<Parameters<typeof montarJanela>[0]> = {},
 ): { html: string; csp: string } {
   return montarJanela({
     chave: CHAVE,
     marca: MARCA,
-    config: {},
     controlador: { razaoSocial: "Loja Exemplo Ltda", politicaUrl: null },
     origens: [],
     ...sobrescrito,
+    ...separar(sobrescrito.config ?? {}),
   });
 }
 
@@ -299,7 +325,7 @@ function janelaDeOuro(config: unknown): { html: string; csp: string } {
   return montarJanela({
     chave: CHAVE,
     marca: MARCA,
-    config: config as never,
+    ...separar(config),
     controlador: { razaoSocial: "Loja Exemplo Ltda", politicaUrl: "https://loja.example.com/privacidade" },
     origens: ["https://loja.example.com"],
   });
@@ -317,6 +343,33 @@ describe("montarJanela: sem tema, a janela é byte a byte a de antes do tema", (
     const { html, csp } = janelaDeOuro(config);
     expect(sha256(html)).toBe(resumoDoHtml);
     expect(sha256(csp)).toBe("bad7d345e19cfb716ef5bc45e50e0d0c7c8ae6b6653267e1a768ef7a676fec81");
+  });
+
+  it("sem o campo `tema` na entrada (quem chama como a versão anterior chamava), sai a mesma janela", () => {
+    const entrada = {
+      chave: CHAVE,
+      marca: MARCA,
+      config: CONFIG_SEM_TEMA as never,
+      controlador: { razaoSocial: "Loja Exemplo Ltda", politicaUrl: "https://loja.example.com/privacidade" },
+      origens: ["https://loja.example.com"],
+    };
+    expect(sha256(montarJanela(entrada).html)).toBe(
+      "b1f7be9a44f0d2c36a1bc77fd0826a9f5da68ed38b7b5b2aa40e9decb37b0f47",
+    );
+    expect(montarJanela({ ...entrada, tema: {} }).html).toBe(montarJanela(entrada).html);
+  });
+
+  it("campo de tema posto DENTRO da configuração é ignorado: o tema só vale na chave irmã", () => {
+    const sem = janelaDeOuro(CONFIG_SEM_TEMA);
+    const com = montarJanela({
+      chave: CHAVE,
+      marca: MARCA,
+      config: { ...CONFIG_SEM_TEMA, cor_secundaria: "#ff5500", fonte: "sora", mostrar_online: true } as never,
+      controlador: { razaoSocial: "Loja Exemplo Ltda", politicaUrl: "https://loja.example.com/privacidade" },
+      origens: ["https://loja.example.com"],
+    });
+    expect(com.html).toBe(sem.html);
+    expect(com.csp).toBe(sem.csp);
   });
 
   it.each([
@@ -354,7 +407,8 @@ describe("temaDaJanela", () => {
     ["fonte fora da lista (gravada por fora)", { fonte: "comic" }, null],
     ["online que não é booleano (gravado por fora)", { mostrar_online: "sim" }, null],
   ])("%s", (_nome, config, esperado) => {
-    expect(temaDaJanela(config as never)).toEqual(esperado);
+    const partes = separar(config);
+    expect(temaDaJanela(partes.config, partes.tema)).toEqual(esperado);
   });
 });
 

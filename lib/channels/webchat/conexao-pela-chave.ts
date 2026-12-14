@@ -16,13 +16,21 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ehOperante } from "@/lib/organizacao/operante";
 
-import { configuracaoDoChatSchema, type ConfiguracaoDoChat } from "./config";
+import {
+  CHAVE_DO_TEMA,
+  configuracaoDoChatSchema,
+  lerTemaDoChat,
+  type ConfiguracaoDoChat,
+  type TemaDoChat,
+} from "./config";
 import { chatNoSiteLigado } from "./modulo";
 
 export interface ConexaoPublica {
   id: string;
   organizationId: string;
   config: ConfiguracaoDoChat;
+  /** O tema por canal (`metadata.webchat_tema`). `{}` quando não há, ou quando não passa no schema. */
+  tema: TemaDoChat;
   /** Domínios que podem embutir a janela (`frame-ancestors`). Lista vazia = ninguém. */
   allowedOrigins: string[];
 }
@@ -93,6 +101,7 @@ async function conexaoPor(
     id: linha.id as string,
     organizationId,
     config,
+    tema: lerTemaDoChat(metadata[CHAVE_DO_TEMA]),
     allowedOrigins: origens,
   };
 }

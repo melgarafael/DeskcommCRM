@@ -11,7 +11,13 @@ import { randomBytes } from "node:crypto";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { configuracaoDoChatSchema, type ConfiguracaoDoChat } from "./config";
+import {
+  CHAVE_DO_TEMA,
+  configuracaoDoChatSchema,
+  lerTemaDoChat,
+  type ConfiguracaoDoChat,
+  type TemaDoChat,
+} from "./config";
 
 export const NOME_DA_CONEXAO_DO_CHAT = "Chat no site";
 
@@ -25,6 +31,8 @@ export interface ConexaoDoChat {
   publicKey: string;
   allowedOrigins: string[];
   config: ConfiguracaoDoChat;
+  /** O tema por canal (`metadata.webchat_tema`), lido com tolerância: inválido vira `{}`. */
+  tema: TemaDoChat;
   metadata: Record<string, unknown>;
 }
 
@@ -65,6 +73,7 @@ function toConexao(linha: Record<string, unknown>): ConexaoDoChat {
     publicKey: linha.webchat_public_key as string,
     allowedOrigins: (linha.webchat_allowed_origins as string[]) ?? [],
     config: lida.success ? lida.data : {},
+    tema: lerTemaDoChat(metadata[CHAVE_DO_TEMA]),
     metadata,
   };
 }

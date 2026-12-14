@@ -65,7 +65,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ chave: s
     // Os cinco casos (chave, arquivada, suspensa, módulo, pausado) saem como o mesmo 404.
     if (!conexao) return naoEncontrado();
 
-    return ok(aparenciaDaBolha(conexao.config), {
+    return ok(aparenciaDaBolha(conexao.config, conexao.tema), {
       headers: {
         ...DE_QUALQUER_ORIGEM,
         "Cache-Control": `public, max-age=${CACHE_SEGUNDOS}`,

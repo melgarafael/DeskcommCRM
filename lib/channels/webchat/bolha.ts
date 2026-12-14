@@ -10,13 +10,13 @@
  *
  * Função PURA: não lê banco nem env.
  *
- * Sem `bolha` na configuração (ou com `bolha: {}`), tudo sai `null` e a bolha fica como sempre
+ * Sem `bolha` no tema (ou com `bolha: {}`), tudo sai `null` e a bolha fica como sempre
  * foi: cinza, com "Chat". A `cor` do chat só vale para a bolha quando há tema de bolha; sem isso,
  * quem já tinha `cor` configurada veria a bolha mudar sem ter pedido.
  */
 import { melhorFrenteSobre } from "@/lib/branding/contraste";
 
-import type { ConfiguracaoDoChat } from "./config";
+import type { ConfiguracaoDoChat, TemaDoChat } from "./config";
 
 export interface AparenciaDaBolha {
   /** A frase da pílula, ou `null` para o "Chat" de sempre. */
@@ -37,8 +37,8 @@ function hexOuNulo(valor: unknown): string | null {
   return typeof valor === "string" && HEX.test(valor) ? valor : null;
 }
 
-export function aparenciaDaBolha(config: ConfiguracaoDoChat): AparenciaDaBolha {
-  const bolha = config.bolha;
+export function aparenciaDaBolha(config: ConfiguracaoDoChat, tema: TemaDoChat): AparenciaDaBolha {
+  const bolha = tema.bolha;
   if (!bolha) return { ...SEM_TEMA };
 
   const texto = bolha.texto ?? null;

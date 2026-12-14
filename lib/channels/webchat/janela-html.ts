@@ -15,7 +15,8 @@
  *
  * ─── Tema por canal ────────────────────────────────────────────────────────
  *
- * Cor secundária, fonte, a linha "Online" e o avatar grande são opcionais (`temaDaJanela`). SEM nenhum deles, o
+ * Cor secundária, fonte, a linha "Online" e o avatar grande são opcionais e vêm do tema
+ * (`metadata.webchat_tema`, chave irmã de `webchat`; ver `config.ts`), resolvidos por `temaDaJanela`. SEM nenhum deles, o
  * HTML e a CSP saem byte a byte como sempre saíram: a folha do tema, a classe `tema`, as
  * variáveis `--cor-2` e o campo `tema` do JSON só existem quando há tema. É o que deixa quem não
  * configurou nada com a janela que já tinha.
@@ -23,12 +24,14 @@
 import { melhorFrenteSobre } from "@/lib/branding/contraste";
 import type { MarcaDeSaida } from "@/lib/branding/saida";
 
-import { TEXTO_DO_AVISO_VERSAO, type ConfiguracaoDoChat } from "./config";
+import { TEXTO_DO_AVISO_VERSAO, type ConfiguracaoDoChat, type TemaDoChat } from "./config";
 
 export interface EntradaDaJanela {
   chave: string;
   marca: MarcaDeSaida;
   config: ConfiguracaoDoChat;
+  /** O tema por canal (`metadata.webchat_tema`). Ausente ou `{}` = sem tema. */
+  tema?: TemaDoChat;
   controlador: { razaoSocial: string | null; politicaUrl: string | null };
   origens: string[];
 }
@@ -74,20 +77,19 @@ export interface TemaDaJanela {
 }
 
 /**
- * O tema que a configuração pede, ou `null` quando ela não pede nenhum. "Pedir" é ter valor que
+ * O tema que a conexão pede, ou `null` quando ela não pede nenhum. A configuração entra só
+ * pelo `avatar_url`, que mora nela. "Pedir" é ter valor que
  * muda alguma coisa: `cor_secundaria: ""`, `fonte: "sistema"`, `mostrar_online: false` e
  * `avatar_tamanho: "normal"` são o jeito de TIRAR o tema pela tela, e voltam a janela ao que era.
  * Avatar grande sem `avatar_url` não tem o que aumentar: não conta.
  */
-export function temaDaJanela(config: ConfiguracaoDoChat): TemaDaJanela | null {
+export function temaDaJanela(config: ConfiguracaoDoChat, tema: TemaDoChat): TemaDaJanela | null {
   const corSecundaria =
-    typeof config.cor_secundaria === "string" && HEX.test(config.cor_secundaria)
-      ? config.cor_secundaria
-      : null;
-  const fonte: FonteDaJanela = config.fonte === "sora" || config.fonte === "inter" ? config.fonte : "sistema";
-  const online = config.mostrar_online === true;
+    typeof tema.cor_secundaria === "string" && HEX.test(tema.cor_secundaria) ? tema.cor_secundaria : null;
+  const fonte: FonteDaJanela = tema.fonte === "sora" || tema.fonte === "inter" ? tema.fonte : "sistema";
+  const online = tema.mostrar_online === true;
   const avatarGrande =
-    config.avatar_tamanho === "grande" && typeof config.avatar_url === "string" && config.avatar_url !== "";
+    tema.avatar_tamanho === "grande" && typeof config.avatar_url === "string" && config.avatar_url !== "";
   if (corSecundaria === null && fonte === "sistema" && !online && !avatarGrande) return null;
   return { corSecundaria, fonte, online, avatarGrande };
 }
@@ -237,7 +239,8 @@ export function montarJanela(entrada: EntradaDaJanela): JanelaMontada {
 
   // Tema: sem ele, nada abaixo acrescenta um byte ao HTML. A cor secundária cai na `cor` quando
   // não foi configurada, e o texto sobre ela sai pelo contraste, como o da `cor`.
-  const tema = temaDaJanela(config);
+  const temaDoCanal = entrada.tema ?? {};
+  const tema = temaDaJanela(config, temaDoCanal);
   const cor2 = tema?.corSecundaria ?? cor;
   const cor2Texto = tema?.corSecundaria ? melhorFrenteSobre(tema.corSecundaria) : corTexto;
   const variaveis =
@@ -291,7 +294,7 @@ export function montarJanela(entrada: EntradaDaJanela): JanelaMontada {
     // Só com tema: é por este campo que o script sabe que deve desenhar os balões do tema.
     ...(tema ? { tema: { online: tema.online, avatarGrande: tema.avatarGrande } } : {}),
     // Só quando ligado: sem o campo, a janela não mostra o indicador de digitação.
-    ...(config.mostrar_digitando === true ? { digitando: true } : {}),
+    ...(temaDoCanal.mostrar_digitando === true ? { digitando: true } : {}),
   };
 
   const html = `<!doctype html>

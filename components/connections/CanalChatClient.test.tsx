@@ -695,8 +695,7 @@ it("tema da janela: mostra o que está salvo", async () => {
   h.get.mockResolvedValue({
     data: {
       ...comConexao,
-      config: {
-        ...comConexao.config,
+      tema: {
         cor_secundaria: "#ff5500",
         fonte: "sora",
         mostrar_online: true,
@@ -714,14 +713,14 @@ it("tema da janela: mostra o que está salvo", async () => {
 });
 
 it("tema da janela: salvar manda só o que mudou", async () => {
-  h.get.mockResolvedValue({ data: { ...comConexao, config: { ...comConexao.config, fonte: "sora" } } });
+  h.get.mockResolvedValue({ data: { ...comConexao, tema: { fonte: "sora" } } });
   h.patch.mockResolvedValue({ data: {} });
   mount();
   fireEvent.change(await screen.findByLabelText("Cor secundária"), { target: { value: " #FF5500 " } });
   fireEvent.click(screen.getByLabelText("Mostrar Online no cabeçalho"));
   fireEvent.click(screen.getByRole("button", { name: "Salvar tema" }));
   await waitFor(() =>
-    expect(h.patch).toHaveBeenCalledWith(ROTA, { config: { cor_secundaria: "#FF5500", mostrar_online: true } }),
+    expect(h.patch).toHaveBeenCalledWith(ROTA, { tema: { cor_secundaria: "#FF5500", mostrar_online: true } }),
   );
 });
 
@@ -735,7 +734,7 @@ it("tema da janela: cada campo vai com o nome e o valor que o servidor aceita", 
   fireEvent.click(screen.getByRole("button", { name: "Salvar tema" }));
   await waitFor(() =>
     expect(h.patch).toHaveBeenCalledWith(ROTA, {
-      config: { fonte: "inter", avatar_tamanho: "grande", mostrar_digitando: true },
+      tema: { fonte: "inter", avatar_tamanho: "grande", mostrar_digitando: true },
     }),
   );
 });
@@ -751,12 +750,12 @@ it("tema da janela: cor secundária inválida avisa e não deixa salvar", async 
 });
 
 it("tema da janela: apagar a cor secundária salva manda vazio, que é o pedido de tirar", async () => {
-  h.get.mockResolvedValue({ data: { ...comConexao, config: { ...comConexao.config, cor_secundaria: "#ff5500" } } });
+  h.get.mockResolvedValue({ data: { ...comConexao, tema: { cor_secundaria: "#ff5500" } } });
   h.patch.mockResolvedValue({ data: {} });
   mount();
   fireEvent.change(await screen.findByLabelText("Cor secundária"), { target: { value: "" } });
   fireEvent.click(screen.getByRole("button", { name: "Salvar tema" }));
-  await waitFor(() => expect(h.patch).toHaveBeenCalledWith(ROTA, { config: { cor_secundaria: "" } }));
+  await waitFor(() => expect(h.patch).toHaveBeenCalledWith(ROTA, { tema: { cor_secundaria: "" } }));
 });
 
 it("tema da janela: voltar ao valor salvo desliga o botão de novo", async () => {
@@ -773,7 +772,7 @@ it("tema da janela: voltar ao valor salvo desliga o botão de novo", async () =>
 it("tema da janela: depois de salvar, os campos voltam com o que o servidor guardou", async () => {
   h.get
     .mockResolvedValueOnce({ data: comConexao })
-    .mockResolvedValue({ data: { ...comConexao, config: { ...comConexao.config, cor_secundaria: "#ff5500" } } });
+    .mockResolvedValue({ data: { ...comConexao, tema: { cor_secundaria: "#ff5500" } } });
   h.patch.mockResolvedValue({ data: {} });
   mount();
   fireEvent.change(await screen.findByLabelText("Cor secundária"), { target: { value: "#FF5500" } });
@@ -786,8 +785,7 @@ it("bolha no site: mostra o que está salvo", async () => {
   h.get.mockResolvedValue({
     data: {
       ...comConexao,
-      config: {
-        ...comConexao.config,
+      tema: {
         bolha: { texto: "Olá! Como posso ajudar?", imagem_url: "https://cdn.exemplo.com.br/mascote.gif", cor: "#0b3d91" },
       },
     },
@@ -803,7 +801,7 @@ it("bolha no site: mostra o que está salvo", async () => {
 
 it("bolha no site: salvar manda o objeto bolha inteiro, aparado, só com o que está preenchido", async () => {
   h.get.mockResolvedValue({
-    data: { ...comConexao, config: { ...comConexao.config, bolha: { texto: "Oi", cor: "#0b3d91" } } },
+    data: { ...comConexao, tema: { bolha: { texto: "Oi", cor: "#0b3d91" } } },
   });
   h.patch.mockResolvedValue({ data: {} });
   mount();
@@ -813,20 +811,20 @@ it("bolha no site: salvar manda o objeto bolha inteiro, aparado, só com o que e
   fireEvent.click(screen.getByRole("button", { name: "Salvar bolha" }));
   await waitFor(() =>
     expect(h.patch).toHaveBeenCalledWith(ROTA, {
-      config: { bolha: { texto: "Oi", imagem_url: "https://cdn.exemplo.com.br/mascote.png", cor: "#0b3d91" } },
+      tema: { bolha: { texto: "Oi", imagem_url: "https://cdn.exemplo.com.br/mascote.png", cor: "#0b3d91" } },
     }),
   );
 });
 
 it("bolha no site: apagar tudo manda bolha vazia, que tira o tema da bolha", async () => {
   h.get.mockResolvedValue({
-    data: { ...comConexao, config: { ...comConexao.config, bolha: { texto: "Oi" } } },
+    data: { ...comConexao, tema: { bolha: { texto: "Oi" } } },
   });
   h.patch.mockResolvedValue({ data: {} });
   mount();
   fireEvent.change(await screen.findByLabelText("Frase da bolha"), { target: { value: "" } });
   fireEvent.click(screen.getByRole("button", { name: "Salvar bolha" }));
-  await waitFor(() => expect(h.patch).toHaveBeenCalledWith(ROTA, { config: { bolha: {} } }));
+  await waitFor(() => expect(h.patch).toHaveBeenCalledWith(ROTA, { tema: { bolha: {} } }));
 });
 
 it.each([
@@ -859,8 +857,8 @@ it("bolha no site: a frase não passa de 60 caracteres no campo", async () => {
   expect((screen.getByLabelText("Imagem da bolha") as HTMLInputElement).maxLength).toBe(300);
 });
 
-it("o que a tela do tema manda passa no schema do servidor", async () => {
-  const { configuracaoDoChatSchema } = await import("@/lib/channels/webchat/config");
+it("o que a tela do tema manda vai em `tema`, nunca em `config`, e passa no schema do tema", async () => {
+  const { temaDoChatSchema } = await import("@/lib/channels/webchat/config");
   h.get.mockResolvedValue({ data: comConexao });
   h.patch.mockResolvedValue({ data: {} });
   mount();
@@ -884,7 +882,24 @@ it("o que a tela do tema manda passa no schema do servidor", async () => {
   await waitFor(() => expect(h.patch).toHaveBeenCalledTimes(2));
 
   for (const chamada of h.patch.mock.calls) {
-    const corpo = chamada[1] as { config: unknown };
-    expect(configuracaoDoChatSchema.safeParse(corpo.config).success).toBe(true);
+    const corpo = chamada[1] as { config?: unknown; tema?: unknown };
+    expect(corpo).not.toHaveProperty("config");
+    expect(temaDoChatSchema.safeParse(corpo.tema).success).toBe(true);
   }
+});
+
+it("resposta sem `tema` (servidor de versão anterior): a tela abre sem tema, sem quebrar", async () => {
+  h.get.mockResolvedValue({ data: comConexao });
+  mount();
+  expect(((await screen.findByLabelText("Frase da bolha")) as HTMLInputElement).value).toBe("");
+  expect((screen.getByLabelText("Fonte da janela") as HTMLSelectElement).value).toBe("sistema");
+});
+
+it("salvar a aparência de sempre continua indo em `config`, sem levar tema junto", async () => {
+  h.get.mockResolvedValue({ data: { ...comConexao, tema: { fonte: "sora", bolha: { texto: "Oi" } } } });
+  h.patch.mockResolvedValue({ data: {} });
+  mount();
+  fireEvent.change(await screen.findByLabelText("Título"), { target: { value: "Novo título" } });
+  fireEvent.click(screen.getByRole("button", { name: "Salvar aparência" }));
+  await waitFor(() => expect(h.patch).toHaveBeenCalledWith(ROTA, { config: { titulo: "Novo título" } }));
 });

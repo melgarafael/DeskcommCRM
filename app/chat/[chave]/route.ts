@@ -74,6 +74,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ chave: s
       chave,
       marca,
       config: conexao.config,
+      tema: conexao.tema,
       controlador,
       origens: conexao.allowedOrigins,
     });

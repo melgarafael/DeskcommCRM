@@ -124,6 +124,12 @@ vi.mock("@/lib/audit", () => ({
 }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => h.admin }));
 
+import {
+  CONFIG_COMPLETA_DA_VERSAO_ANTERIOR,
+  reguaDaVersaoAnterior,
+  TEMA_COMPLETO,
+} from "../../../../../tests/unit/helpers/webchat-regua-da-versao-anterior";
+
 import { GET, PATCH, POST } from "./route";
 import { POST as GIRAR } from "./girar/route";
 
@@ -413,5 +419,195 @@ describe("GET", () => {
       config: {},
     });
     expect(corpo.public_key).toBe(conexao()?.webchat_public_key);
+  });
+});
+
+/**
+ * O tema por canal mora em `metadata.webchat_tema`, chave irmã de `metadata.webchat`. Cada uma
+ * só é regravada quando vem no corpo, e `webchat` nunca recebe campo que a versão anterior do
+ * CRM não conheça (a régua está em `tests/unit/helpers/webchat-regua-da-versao-anterior.ts`).
+ */
+describe("PATCH e GET do tema (chave irmã `webchat_tema`)", () => {
+  const metadataDaConexao = () => conexao()?.metadata as Record<string, unknown>;
+
+  it("salvar só o tema grava em `webchat_tema` e NÃO regrava `webchat`", async () => {
+    await criar();
+    await atualizar({ config: CONFIG_COMPLETA_DA_VERSAO_ANTERIOR });
+    const webchatAntes = JSON.stringify(metadataDaConexao().webchat);
+    h.estado.auditorias.length = 0;
+
+    const res = await atualizar({ tema: TEMA_COMPLETO });
+
+    expect(res.status).toBe(200);
+    expect(metadataDaConexao().webchat_tema).toEqual(TEMA_COMPLETO);
+    expect(JSON.stringify(metadataDaConexao().webchat)).toBe(webchatAntes);
+    expect((await corpoDe(res)).data.tema).toEqual(TEMA_COMPLETO);
+    expect(h.estado.auditorias).toEqual([
+      expect.objectContaining({ action: "channel.webchat_updated", metadata: { canal: "webchat", campos: ["tema"] } }),
+    ]);
+  });
+
+  it("salvar só a configuração NÃO regrava `webchat_tema`", async () => {
+    await criar();
+    await atualizar({ tema: TEMA_COMPLETO });
+    const temaAntes = JSON.stringify(metadataDaConexao().webchat_tema);
+
+    const res = await atualizar({ config: { titulo: "Fale conosco" } });
+
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(metadataDaConexao().webchat_tema)).toBe(temaAntes);
+    expect(metadataDaConexao().webchat).toEqual({ titulo: "Fale conosco" });
+    expect((await corpoDe(res)).data.tema).toEqual(TEMA_COMPLETO);
+  });
+
+  it("salvar só os domínios não mexe no metadata", async () => {
+    await criar();
+    await atualizar({ config: { titulo: "Fale conosco" }, tema: { fonte: "sora" } });
+    const antes = JSON.stringify(metadataDaConexao());
+    await atualizar({ allowed_origins: ["https://loja.exemplo.com.br"] });
+    expect(JSON.stringify(metadataDaConexao())).toBe(antes);
+  });
+
+  it("com configuração e tema completos, o que fica em `webchat` passa na régua da versão anterior", async () => {
+    await criar();
+    const res = await atualizar({ config: CONFIG_COMPLETA_DA_VERSAO_ANTERIOR, tema: TEMA_COMPLETO });
+    expect(res.status).toBe(200);
+    const lida = reguaDaVersaoAnterior.safeParse(metadataDaConexao().webchat);
+    expect(lida.success).toBe(true);
+    expect(lida.data).toEqual(CONFIG_COMPLETA_DA_VERSAO_ANTERIOR);
+    // E nenhum campo de tema escorregou para dentro de `webchat`.
+    for (const campo of Object.keys(TEMA_COMPLETO)) {
+      expect(metadataDaConexao().webchat as Record<string, unknown>).not.toHaveProperty(campo);
+    }
+  });
+
+  it("o tema mescla com o atual: mandar só a fonte não apaga a bolha nem a cor secundária", async () => {
+    await criar();
+    await atualizar({ tema: { bolha: { texto: "Oi" }, cor_secundaria: "#ff5500" } });
+    await atualizar({ tema: { fonte: "inter" } });
+    expect(metadataDaConexao().webchat_tema).toEqual({
+      bolha: { texto: "Oi" },
+      cor_secundaria: "#ff5500",
+      fonte: "inter",
+    });
+  });
+
+  it("a bolha é trocada inteira: mandar só a frase tira a imagem e a cor", async () => {
+    await criar();
+    await atualizar({ tema: { bolha: { texto: "Oi", imagem_url: "https://cdn.example.com/m.png", cor: "#112233" } } });
+    await atualizar({ tema: { bolha: { texto: "Olá" } } });
+    expect(metadataDaConexao().webchat_tema).toEqual({ bolha: { texto: "Olá" } });
+  });
+
+  it("tirar um campo (cor em branco, bolha vazia) tira só ele", async () => {
+    await criar();
+    await atualizar({ tema: TEMA_COMPLETO });
+    await atualizar({ tema: { cor_secundaria: "", bolha: {} } });
+    expect(metadataDaConexao().webchat_tema).toEqual({
+      fonte: "sora",
+      mostrar_online: true,
+      avatar_tamanho: "grande",
+      mostrar_digitando: true,
+    });
+  });
+
+  it("limpar o tema inteiro REMOVE a chave `webchat_tema`, e `webchat` fica como estava", async () => {
+    await criar();
+    await atualizar({ config: CONFIG_COMPLETA_DA_VERSAO_ANTERIOR, tema: TEMA_COMPLETO });
+    const webchatAntes = JSON.stringify(metadataDaConexao().webchat);
+
+    const res = await atualizar({
+      tema: {
+        bolha: {},
+        cor_secundaria: "",
+        fonte: "sistema",
+        mostrar_online: false,
+        avatar_tamanho: "normal",
+        mostrar_digitando: false,
+      },
+    });
+
+    expect(res.status).toBe(200);
+    expect(metadataDaConexao()).not.toHaveProperty("webchat_tema");
+    expect(JSON.stringify(metadataDaConexao().webchat)).toBe(webchatAntes);
+    expect((await corpoDe(res)).data.tema).toEqual({});
+    expect((await corpoDe(await ler())).data.tema).toEqual({});
+  });
+
+  it("as outras chaves do metadata sobrevivem a salvar tema e a salvar configuração", async () => {
+    await criar();
+    (conexao() as Record<string, unknown>).metadata = { de_outro_modulo: { a: 1 } };
+    await atualizar({ tema: { fonte: "sora" } });
+    await atualizar({ config: { titulo: "Oi" } });
+    expect(metadataDaConexao()).toEqual({
+      de_outro_modulo: { a: 1 },
+      webchat: { titulo: "Oi" },
+      webchat_tema: { fonte: "sora" },
+    });
+  });
+
+  it.each([
+    ["fonte fora da lista", { tema: { fonte: "comic" } }],
+    ["cor secundária que não é hex", { tema: { cor_secundaria: "red" } }],
+    ["imagem da bolha em http", { tema: { bolha: { imagem_url: "http://cdn.example.com/a.png" } } }],
+    ["campo desconhecido no tema", { tema: { script: "alert(1)" } }],
+    ["campo da configuração dentro do tema", { tema: { titulo: "Oi" } }],
+    ["campo de tema dentro da configuração", { config: { fonte: "sora" } }],
+    ["bolha dentro da configuração", { config: { bolha: { texto: "Oi" } } }],
+  ])("%s dá 422 e não grava nada", async (_nome, corpo) => {
+    await criar();
+    const antes = JSON.stringify(metadataDaConexao());
+    expect((await atualizar(corpo)).status).toBe(422);
+    expect(JSON.stringify(metadataDaConexao())).toBe(antes);
+  });
+
+  it("GET devolve o tema ao lado da configuração; sem conexão ou sem tema, `{}`", async () => {
+    expect((await corpoDe(await ler())).data.tema).toEqual({});
+    await criar();
+    expect((await corpoDe(await ler())).data.tema).toEqual({});
+    await atualizar({ config: { titulo: "Oi" }, tema: { fonte: "sora" } });
+    const corpo = (await corpoDe(await ler())).data;
+    expect(corpo.config).toEqual({ titulo: "Oi" });
+    expect(corpo.tema).toEqual({ fonte: "sora" });
+  });
+
+  it("tema inválido gravado por fora vira sem tema, e NÃO derruba a configuração do chat", async () => {
+    await criar();
+    (conexao() as Record<string, unknown>).metadata = {
+      webchat: { titulo: "Fale conosco", cor: "#1a4fd6" },
+      webchat_tema: { fonte: "comic", campo_de_uma_versao_futura: true },
+    };
+    const corpo = (await corpoDe(await ler())).data;
+    expect(corpo.config).toEqual({ titulo: "Fale conosco", cor: "#1a4fd6" });
+    expect(corpo.tema).toEqual({});
+  });
+
+  it("configuração inválida gravada por fora não derruba o tema", async () => {
+    await criar();
+    (conexao() as Record<string, unknown>).metadata = {
+      webchat: { titulo: "Oi", campo_estranho: 1 },
+      webchat_tema: { fonte: "sora" },
+    };
+    const corpo = (await corpoDe(await ler())).data;
+    expect(corpo.config).toEqual({});
+    expect(corpo.tema).toEqual({ fonte: "sora" });
+  });
+
+  it("salvar tema com o chat pausado mantém a pausa e não emite channel.webchat_paused", async () => {
+    await criar();
+    await atualizar({ config: { pausado: true } });
+    h.estado.auditorias.length = 0;
+    await atualizar({ tema: { mostrar_online: true } });
+    expect((metadataDaConexao().webchat as Record<string, unknown>).pausado).toBe(true);
+    expect(h.estado.auditorias.map((a) => a.action)).toEqual(["channel.webchat_updated"]);
+  });
+
+  it("o audit do tema leva só o nome do campo, nunca a URL da imagem nem a frase", async () => {
+    await criar();
+    h.estado.auditorias.length = 0;
+    await atualizar({ tema: { bolha: { texto: "frase da bolha", imagem_url: "https://cdn.example.com/segredo.png" } } });
+    const registro = JSON.stringify(h.estado.auditorias);
+    expect(registro).not.toContain("frase da bolha");
+    expect(registro).not.toContain("segredo.png");
   });
 });

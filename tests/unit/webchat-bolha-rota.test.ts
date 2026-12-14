@@ -110,7 +110,12 @@ const TEMA_COMPLETO = {
     respostas_rapidas: ["Sim"],
     aberturas: [{ botao: "Vendas", agent_id: AGENTE, texto: "texto interno da abertura" }],
     teto_anonimo: 50,
+  },
+  // O tema mora na chave irmã de `webchat`.
+  webchat_tema: {
     bolha: { texto: "Olá! Como posso ajudar?", imagem_url: "https://cdn.example.com/mascote.gif" },
+    cor_secundaria: "#ff5500",
+    fonte: "sora",
   },
 };
 
@@ -160,6 +165,9 @@ describe("GET /api/v1/webchat/bolha/<chave>", () => {
       "teto_anonimo",
       "cliente.example.com",
       CHAVE,
+      // Do próprio tema, só a bolha sai: a cor secundária e a fonte são da janela.
+      "#ff5500",
+      "sora",
     ]) {
       expect(corpo).not.toContain(proibido);
     }
@@ -189,7 +197,7 @@ describe("GET /api/v1/webchat/bolha/<chave>", () => {
   it("chat pausado dá o mesmo 404 de chave inexistente, mesmo com tema", async () => {
     cenario("inexistente");
     const inexistente = await resposta(CHAVE);
-    cenario("ok", { webchat: { ...TEMA_COMPLETO.webchat, pausado: true } });
+    cenario("ok", { ...TEMA_COMPLETO, webchat: { ...TEMA_COMPLETO.webchat, pausado: true } });
     const pausado = await resposta(CHAVE);
     expect(pausado.status).toBe(404);
     expect(pausado).toEqual(inexistente);
@@ -219,8 +227,16 @@ describe("GET /api/v1/webchat/bolha/<chave>", () => {
     expect(h.consultas).toBe(antes);
   });
 
-  it("configuração gravada fora do schema vira a padrão: 200 com tudo nulo", async () => {
-    cenario("ok", { webchat: { bolha: { texto: "Oi", onclick: "alert(1)" } } });
+  it("tema gravado fora do schema vira sem tema: 200 com tudo nulo, e nada derruba a rota", async () => {
+    cenario("ok", { webchat: { cor: "#0b3d91" }, webchat_tema: { bolha: { texto: "Oi", onclick: "alert(1)" } } });
+    expect(await resposta(CHAVE)).toEqual({
+      status: 200,
+      body: { data: { texto: null, imagem_url: null, cor: null, cor_texto: null } },
+    });
+  });
+
+  it("bolha posta DENTRO de `webchat` não vale: o tema só é lido da chave irmã", async () => {
+    cenario("ok", { webchat: { cor: "#0b3d91", bolha: { texto: "Oi" } } });
     expect(await resposta(CHAVE)).toEqual({
       status: 200,
       body: { data: { texto: null, imagem_url: null, cor: null, cor_texto: null } },
