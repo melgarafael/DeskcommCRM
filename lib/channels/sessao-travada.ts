@@ -35,6 +35,8 @@ import { STATUS_SAUDAVEL } from "@/lib/channels/health";
 import {
   JANELA_DO_SINAL_MS,
   PRAZO_DO_ACK_MS,
+  envioSemAck,
+  inicioDoEpisodio,
   medirEnvioSemAck,
   type EnvioNoSinal,
 } from "@/lib/channels/sinal-do-envio-sem-ack";
@@ -80,11 +82,31 @@ export const ACAO_DE_AUDIT = "channel.session_restarted";
 export const KIND_DO_AVISO = "channel_number_alert" as const;
 export const PREFIXO_DO_AVISO = "Sessão travada:" as const;
 
+/**
+ * O aviso de "aparelho desligado" também é um `channel_number_alert`, mas com
+ * prefixo próprio e severidade menor: a sessão está boa; o silêncio se
+ * concentra num destinatário só. Sem separar o prefixo, a volta a receber
+ * fecharia o alerta errado e o operador leria "leia o QR" num número saudável.
+ */
+export const PREFIXO_DO_AVISO_CELULAR = "Aparelho sem confirmação:" as const;
+
+/**
+ * Piso de destinatários diferentes com envio preso: com um só, o silêncio pode
+ * ser o celular do cliente desligado, não a conexão inteira muda.
+ */
+export const MINIMO_DE_DESTINATARIOS_SEM_ACK = 2;
+
 export interface EvidenciasDaSessaoTravada {
   /** Status que o transporte afirma AGORA (já normalizado em maiúsculas). */
   status: string | null;
   /** Outbound `sending` > 5 min + `failed` com o motivo do recover, na janela. */
   enviosSemAckNaJanela: number;
+  /**
+   * Destinatários (contatos) diferentes com envio sem ack DENTRO do episódio.
+   * Um só pode ser aparelho desligado; dois ou mais apontam para a conexão
+   * muda. Ausente no seam antigo = mantém o comportamento anterior.
+   */
+  destinatariosComEnvioPreso?: number;
   /** Epoch ms da última entrada recebida, ou `null` quando não houve nenhuma. */
   ultimaEntradaEm: number | null;
   /** Epoch ms do último restart registrado no audit, ou `null`. */
@@ -100,6 +122,7 @@ export type MotivoDaSessaoTravada =
   | "fora_do_estado"
   | "recebendo"
   | "sem_envio_preso"
+  | "aparelho_desligado"
   | "intervalo"
   | "devido"
   | "teto_atingido";
@@ -136,6 +159,17 @@ export function avaliarSessaoTravada(entrada: EvidenciasDaSessaoTravada): Decisa
 
   if (!Number.isFinite(entrada.enviosSemAckNaJanela) || entrada.enviosSemAckNaJanela <= 0) {
     return { acao: "nada", motivo: "sem_envio_preso" };
+  }
+
+  const destinatarios = entrada.destinatariosComEnvioPreso;
+  if (
+    typeof destinatarios === "number" &&
+    Number.isFinite(destinatarios) &&
+    destinatarios < MINIMO_DE_DESTINATARIOS_SEM_ACK
+  ) {
+    // O silêncio se concentra num destinatário só: pode ser o celular dele
+    // desligado, não a sessão muda. Caminho SEPARADO — avisa, mas NÃO reinicia.
+    return { acao: "avisar", motivo: "aparelho_desligado" };
   }
 
   const restarts = Number.isFinite(entrada.restartsNaJanela)
@@ -217,6 +251,9 @@ interface LinhaDeCarimbo {
   created_at: string | null;
 }
 
+/** A linha de `messages` que a decisão lê: o sinal + quem recebeu. */
+type EnvioDaSessao = EnvioNoSinal & { contact_id?: string | null };
+
 /**
  * Data legível, tolerante a carimbo inválido — o aviso não pode morrer por isso.
  *
@@ -261,7 +298,7 @@ async function coletarEvidencias(
 
   const { data: envios } = await admin
     .from("messages")
-    .select("status, ack, created_at, error_code")
+    .select("status, ack, created_at, error_code, contact_id")
     .eq("organization_id", sessao.organization_id)
     .eq("channel_session_id", sessao.id)
     .eq("direction", "outbound")
@@ -269,17 +306,45 @@ async function coletarEvidencias(
     // entrega nunca confirmou — o caso da #5557. Sem ele, o detector só via o
     // `sending` que nunca saiu e a consulta respondia "nenhum envio preso"
     // justamente na sessão muda.
-    .in("status", ["sending", "sent", "failed"])
+    //
+    // `delivered` e `read` TAMBÉM entram: o `handleAck` grava ack 2/3 nesses
+    // status, e são a última confirmação que corta o episódio — a mesma régua
+    // de `status in ('sent','delivered','read')` do #5405
+    // (`lib/agendamento-mensagem/sessao-do-contato.ts`). Sem eles, o detector
+    // acusava de mudo um número que acabara de entregar.
+    .in("status", ["sending", "sent", "failed", "delivered", "read"])
     .gte("created_at", inicioDosEnvios)
     .limit(200);
 
   // A régua é compartilhada (`sinal-do-envio-sem-ack.ts`): o aviso de número
   // mudo do agendamento (#5405) usa a MESMA, com o mesmo prazo e o mesmo
   // episódio. Duas cópias divergiriam na primeira mudança.
-  const sinal = medirEnvioSemAck(((envios ?? []) as EnvioNoSinal[]), {
+  const linhasDoEnvio = (envios ?? []) as EnvioDaSessao[];
+  const sinal = medirEnvioSemAck(linhasDoEnvio, {
     agoraMs,
     janelaMs: JANELA_DOS_ENVIOS_MS,
     mudancaDeStatusEm: sessao.mudancaDeStatusEm ?? null,
+  });
+
+  // Destinatários DISTINTOS com envio preso no episódio atual: é o que separa
+  // "a conexão inteira ficou muda" (dois ou mais contatos) do "o celular de um
+  // cliente está desligado" (um contato só). A conta usa a mesma régua de
+  // `envioSemAck`/`inicioDoEpisodio` — não há segunda cópia do sinal aqui.
+  const inicioDoEpisodioAtual = inicioDoEpisodio({
+    agoraMs,
+    janelaMs: JANELA_DOS_ENVIOS_MS,
+    ultimaConfirmacaoEm: sinal.ultimaConfirmacaoEm,
+    mudancaDeStatusEm: sessao.mudancaDeStatusEm ?? null,
+  });
+  const destinatarios = new Set<string>();
+  linhasDoEnvio.forEach((envio, indice) => {
+    if (!envioSemAck(envio, { agoraMs })) return;
+    const criado = Date.parse(envio.created_at ?? "");
+    if (!Number.isFinite(criado) || criado < inicioDoEpisodioAtual) return;
+    // Em produção `contact_id` é NOT NULL; ausente só em dublê antigo. Nesse
+    // caso cada linha conta como um destinatário (conservador: não transforma
+    // dado faltante em "aparelho desligado").
+    destinatarios.add(envio.contact_id ?? `sem-contato-${indice}`);
   });
 
   const { data: restarts } = await admin
@@ -297,6 +362,7 @@ async function coletarEvidencias(
 
   return {
     enviosSemAckNaJanela: sinal.enviosSemAck,
+    destinatariosComEnvioPreso: destinatarios.size,
     ultimaEntradaEm: Number.isFinite(msDaEntrada) ? msDaEntrada : null,
     ultimoRestartEm: Number.isFinite(msDoUltimoRestart) ? msDoUltimoRestart : null,
     restartsNaJanela: linhasDeRestart.length,
@@ -306,6 +372,7 @@ async function coletarEvidencias(
 async function lerAvisoAberto(
   admin: SupabaseClient,
   sessao: SessaoTravada,
+  prefixo: string = PREFIXO_DO_AVISO,
 ): Promise<{ id: string } | null> {
   const { data } = await admin
     .from("agent_inbox_items")
@@ -314,7 +381,7 @@ async function lerAvisoAberto(
     .eq("kind", KIND_DO_AVISO)
     .eq("status", "open")
     .eq("ref_id", sessao.id)
-    .like("title", `${PREFIXO_DO_AVISO}%`)
+    .like("title", `${prefixo}%`)
     .limit(1)
     .maybeSingle();
   return (data as { id: string } | null) ?? null;
@@ -364,24 +431,53 @@ export async function sincronizarSessaoTravada(
     return "reiniciada";
   }
 
-  const aviso = await lerAvisoAberto(deps.admin, sessao);
-
   if (decisao.motivo === "recebendo") {
-    if (!aviso) return "sem_mudanca";
-    const { error } = await deps.admin
-      .from("agent_inbox_items")
-      .update({ status: "resolved" })
-      .eq("organization_id", sessao.organization_id)
-      .eq("kind", KIND_DO_AVISO)
-      .eq("status", "open")
-      .eq("ref_id", sessao.id)
-      .like("title", `${PREFIXO_DO_AVISO}%`);
-    if (error) throw new Error(`sessao_travada_resolver: ${error.message}`);
+    const prefixos = [PREFIXO_DO_AVISO, PREFIXO_DO_AVISO_CELULAR];
+    const abertos: string[] = [];
+    for (const prefixo of prefixos) {
+      const aviso = await lerAvisoAberto(deps.admin, sessao, prefixo);
+      if (aviso) abertos.push(prefixo);
+    }
+    if (abertos.length === 0) return "sem_mudanca";
+    for (const prefixo of abertos) {
+      const { error } = await deps.admin
+        .from("agent_inbox_items")
+        .update({ status: "resolved" })
+        .eq("organization_id", sessao.organization_id)
+        .eq("kind", KIND_DO_AVISO)
+        .eq("status", "open")
+        .eq("ref_id", sessao.id)
+        .like("title", `${prefixo}%`);
+      if (error) throw new Error(`sessao_travada_resolver: ${error.message}`);
+    }
     return "resolvido";
   }
 
   if (decisao.acao === "avisar") {
+    const aparelhoDesligado = decisao.motivo === "aparelho_desligado";
+    const prefixo = aparelhoDesligado ? PREFIXO_DO_AVISO_CELULAR : PREFIXO_DO_AVISO;
+    const aviso = await lerAvisoAberto(deps.admin, sessao, prefixo);
     if (aviso) return "ja_avisado";
+
+    if (aparelhoDesligado) {
+      // Caminho SEPARADO do celular desligado: a sessão está WORKING e só um
+      // destinatário ficou sem confirmação. NÃO reinicia; avisa em severidade
+      // menor e sem mandar ler QR de um número que está bom.
+      const { error } = await deps.admin.from("agent_inbox_items").insert({
+        organization_id: sessao.organization_id,
+        kind: KIND_DO_AVISO,
+        severity: "warn",
+        title: `${PREFIXO_DO_AVISO_CELULAR} WhatsApp "${sessao.apelido}" sem confirmação para um destinatário`,
+        body:
+          "Envios para um único destinatário seguem sem confirmação; " +
+          "pode ser o aparelho dele desligado. A sessão não foi reiniciada.",
+        ref_kind: "channel_session",
+        ref_id: sessao.id,
+      });
+      if (error) throw new Error(`sessao_travada_avisar: ${error.message}`);
+      return "avisada";
+    }
+
     const contexto = deps.contextoDaOrganizacao
       ? await deps.contextoDaOrganizacao()
       : { idioma: IDIOMA_PADRAO, fuso: FUSO_PADRAO };

@@ -168,6 +168,17 @@ describe("avaliarSessaoTravada — a tabela de decisão", () => {
       ),
     ).toEqual({ acao: "nada", motivo: "intervalo" });
   });
+
+  it("(g) ⭐ envio preso para um único destinatário → avisa aparelho desligado, sem reiniciar", () => {
+    // Um destinatário sem confirmação não prova que a CONEXÃO ficou muda: pode
+    // ser só o aparelho dele desligado. Reiniciar a sessão aqui era o falso
+    // positivo apontado no parecer do #5660.
+    expect(
+      avaliarSessaoTravada(
+        evidencias({ enviosSemAckNaJanela: 2, destinatariosComEnvioPreso: 1 }),
+      ),
+    ).toEqual({ acao: "avisar", motivo: "aparelho_desligado" });
+  });
 });
 
 describe("sincronizarSessaoTravada — o efeito", () => {
@@ -504,6 +515,124 @@ describe("sincronizarSessaoTravada — pela CONSULTA real (sem o seam)", () => {
 
     expect(await sincronizarSessaoTravada(deps, sessao)).toBe("sem_mudanca");
     expect(chamadas).toEqual([]);
+  });
+
+  it("⭐ delivered e read são lidos como confirmação; sent conta, failed/pending não", async () => {
+    // `handleAck` grava ack 2 como `delivered` e ack 3 como `read`; a consulta
+    // não podia deixar os dois de fora, ou a última confirmação nunca existia.
+    for (const [status, ack] of [
+      ["delivered", 2],
+      ["read", 3],
+    ] as const) {
+      const admin = banco({
+        messages: [
+          entradaEm(180),
+          mensagem({ contact_id: "contato-a", created_at: minutosAtras(40) }),
+          mensagem({ contact_id: "contato-b", created_at: minutosAtras(35) }),
+          mensagem({ contact_id: "contato-a", status, ack, created_at: minutosAtras(15) }),
+        ],
+      });
+      const chamadas: string[] = [];
+      const deps = {
+        admin: admin as never,
+        reiniciar: async (n: string) => void chamadas.push(n),
+        agora: AGORA,
+      };
+
+      expect(await sincronizarSessaoTravada(deps, sessao), status).toBe("sem_mudanca");
+      expect(chamadas, status).toEqual([]);
+    }
+
+    // `sent` sem confirmação continua sendo evidência de envio preso.
+    const adminSent = banco({
+      messages: [
+        entradaEm(180),
+        mensagem({ contact_id: "contato-a", created_at: minutosAtras(30) }),
+        mensagem({ contact_id: "contato-b", created_at: minutosAtras(25) }),
+      ],
+    });
+    const chamadasSent: string[] = [];
+    const depsSent = {
+      admin: adminSent as never,
+      reiniciar: async (n: string) => void chamadasSent.push(n),
+      agora: AGORA,
+    };
+    expect(await sincronizarSessaoTravada(depsSent, sessao)).toBe("reiniciada");
+    expect(chamadasSent).toEqual(["vendas"]);
+
+    // `failed` sem `send_timeout` e status pendente/queued não são evidência de
+    // conexão muda — não podem derrubar a sessão nem virar aviso.
+    const adminSemEvidencia = banco({
+      messages: [
+        entradaEm(180),
+        mensagem({
+          contact_id: "contato-a",
+          status: "failed",
+          error_code: "invalid_number",
+          created_at: minutosAtras(30),
+        }),
+        mensagem({ contact_id: "contato-b", status: "queued", ack: 0, created_at: minutosAtras(25) }),
+        mensagem({ contact_id: "contato-c", status: "pending", ack: 0, created_at: minutosAtras(20) }),
+      ],
+    });
+    const chamadasSem: string[] = [];
+    const depsSem = {
+      admin: adminSemEvidencia as never,
+      reiniciar: async (n: string) => void chamadasSem.push(n),
+      agora: AGORA,
+    };
+    expect(await sincronizarSessaoTravada(depsSem, sessao)).toBe("sem_mudanca");
+    expect(chamadasSem).toEqual([]);
+  });
+
+  it("⭐ sessão muda reinicia; celular desligado (um destinatário) avisa sem reiniciar", async () => {
+    // Estado 1: sessão MUDA — envios presos para destinatários DIFERENTES.
+    const adminMuda = banco({
+      messages: [
+        entradaEm(180),
+        mensagem({ contact_id: "contato-a", created_at: minutosAtras(30) }),
+        mensagem({ contact_id: "contato-b", created_at: minutosAtras(25) }),
+      ],
+    });
+    const chamadasMuda: string[] = [];
+    const depsMuda = {
+      admin: adminMuda as never,
+      reiniciar: async (n: string) => void chamadasMuda.push(n),
+      agora: AGORA,
+    };
+    expect(await sincronizarSessaoTravada(depsMuda, sessao)).toBe("reiniciada");
+    expect(chamadasMuda).toEqual(["vendas"]);
+
+    // Estado 2: CELULAR DESLIGADO — os envios presos são todos do MESMO
+    // destinatário. A sessão está boa: avisa, mas não reinicia.
+    const adminCelular = banco({
+      messages: [
+        entradaEm(180),
+        mensagem({ contact_id: "contato-a", created_at: minutosAtras(30) }),
+        mensagem({ contact_id: "contato-a", created_at: minutosAtras(25) }),
+      ],
+    });
+    const chamadasCelular: string[] = [];
+    const depsCelular = {
+      admin: adminCelular as never,
+      reiniciar: async (n: string) => void chamadasCelular.push(n),
+      agora: AGORA,
+    };
+    expect(await sincronizarSessaoTravada(depsCelular, sessao)).toBe("avisada");
+    expect(chamadasCelular).toEqual([]);
+    expect(adminCelular.escritas.some((e) => e.tabela === "api_audit_log")).toBe(false);
+    const aviso = adminCelular.escritas.find(
+      (e) => e.tabela === "agent_inbox_items" && e.op === "insert",
+    );
+    expect(aviso?.payload).toMatchObject({
+      kind: KIND_DO_AVISO,
+      severity: "warn",
+      ref_kind: "channel_session",
+      ref_id: "sess-1",
+    });
+    const texto = aviso?.payload as { title?: string; body?: string };
+    expect(texto.title).toContain("Aparelho sem confirmação:");
+    expect(texto.body).not.toContain("leia o QR");
   });
 
   it("o aviso sai na hora do FUSO da organização, não na do contêiner (UTC)", async () => {
