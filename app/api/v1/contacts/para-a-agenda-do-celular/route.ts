@@ -101,7 +101,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   }
 
   const supabase = await createClient();
-  // The browser sends a POST, but PostgREST puts the IDs in the URL of each read.
+  // O navegador manda POST, mas o PostgREST põe os ids na URL de cada leitura.
   const { data, error } = await buscaEmLotes(corpo.data.ids, (ids) =>
     supabase
       .from("contacts")
