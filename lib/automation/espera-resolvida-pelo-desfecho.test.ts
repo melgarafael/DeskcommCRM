@@ -552,3 +552,88 @@ describe("o desfecho resolve a espera do mesmo evento (#6184)", () => {
     expect(linhas[0]!.status).toBe("success");
   });
 });
+
+// ═══ O pulo congelado sobrevive ao bloqueio que fecha a espera (#3813) ═══
+//
+// A decisão `nao_enviar` tomada durante a espera mora na linha `adiado` da
+// regra que adiou (`pular_por_agenda`). Quando essa regra é barrada pelo limite
+// por contato na volta, o bloqueio fecha a linha — e a vizinha ainda precisa
+// ler o pulo, nesta passagem e em qualquer passagem seguinte do mesmo evento.
+const ACAO_NAO_ENVIAR = "acao_nao_enviar_espia";
+/** O que a vizinha recebeu como decisão congelada, a cada execução. */
+const pulosVistos: unknown[] = [];
+/** O que a pré-checagem da vizinha faz, uma entrada por passagem; vazio = não adia. */
+let roteiroDaVizinha: Array<"adia" | "lanca"> = [];
+registerAction({
+  type: ACAO_NAO_ENVIAR,
+  async postponeUntil() {
+    const passo = roteiroDaVizinha.shift();
+    if (passo === "lanca") throw new Error("agenda_read_failed");
+    return passo === "adia" ? RETRY_AT : null;
+  },
+  async execute(ctx) {
+    pulosVistos.push(ctx.puloCongeladoPelaAgenda);
+    return { type: ACAO_NAO_ENVIAR, status: "success" };
+  },
+});
+
+describe("o pulo congelado sobrevive ao bloqueio que fecha a espera (#6184)", () => {
+  function mundoComPuloCongelado() {
+    const execucaoAnterior: Linha = {
+      id: "run-de-antes", organization_id: ORG, rule_id: REGRA, event_id: EVENTO_ANTERIOR,
+      status: "success", contact_id: CONTATO, created_at: "2026-10-20T10:00:00.000Z",
+      last_seen_at: "2026-10-20T10:00:00.000Z", actions_result: [],
+    };
+    const esperaComPulo = esperaAdiada({
+      actions_result: [{ type: ACAO_DA_JANELA, status: "postponed", detail: {
+        reason: "fora_da_janela_de_envio", retry_at: RETRY_AT, explicacao: "x",
+        pular_por_agenda: { [REGRA_VIZINHA]: "compromisso-1" } } }],
+    });
+    return mundo(
+      [
+        regra({ trigger_config: { uma_vez_por_contato: true }, actions: [{ type: ACAO_SEM_ESPERA, config: {} }] }),
+        regra({ id: REGRA_VIZINHA, name: "vizinha", actions: [{ type: ACAO_NAO_ENVIAR, config: { quando_ha_compromisso: "nao_enviar" } }] }),
+      ],
+      [esperaComPulo, execucaoAnterior],
+    );
+  }
+
+  beforeEach(() => {
+    pulosVistos.length = 0;
+    roteiroDaVizinha = [];
+  });
+
+  it("a vizinha nao_enviar lê a decisão congelada na espera da regra bloqueada", async () => {
+    const { cliente } = mundoComPuloCongelado();
+    await runAutomationForEvent(cliente, evento());
+    expect(pulosVistos).toEqual([{ appointment_id: "compromisso-1" }]);
+  });
+
+  it("a passagem que volta a esperar não fecha a espera: a seguinte ainda lê o pulo", async () => {
+    const { cliente, tabelas } = mundoComPuloCongelado();
+    roteiroDaVizinha = ["adia"];
+
+    const segunda = await runAutomationForEvent(cliente, evento());
+    expect(segunda.status).toBe("retry");
+    expect(pulosVistos, "a vizinha não roda enquanto espera").toEqual([]);
+
+    await runAutomationForEvent(cliente, evento());
+    expect(pulosVistos).toEqual([{ appointment_id: "compromisso-1" }]);
+    // Uma linha de bloqueio para a regra barrada — a espera convertida, não uma por passagem.
+    const daBarrada = tabelas.automation_rule_runs!.filter((l) => l.rule_id === REGRA && l.event_id === EVENTO);
+    expect(daBarrada).toHaveLength(1);
+    expect(daBarrada[0]!.id).toBe("run-espera");
+    expect(daBarrada[0]!.status, "o bloqueio não fechou a espera na passagem que executou").toBe("failed");
+  });
+
+  it("a passagem que falha na pré-checagem não fecha a espera: a repetição ainda lê o pulo", async () => {
+    const { cliente } = mundoComPuloCongelado();
+    roteiroDaVizinha = ["lanca"];
+
+    await expect(runAutomationForEvent(cliente, evento())).rejects.toThrow("agenda_read_failed");
+    expect(pulosVistos).toEqual([]);
+
+    await runAutomationForEvent(cliente, evento());
+    expect(pulosVistos).toEqual([{ appointment_id: "compromisso-1" }]);
+  });
+});

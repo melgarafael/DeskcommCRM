@@ -1092,11 +1092,21 @@ export async function runAutomationForEvent(
 
   // A decisão fica REGISTRADA, ainda que nada tenha rodado: quem montou a regra
   // precisa ver na aba Atividade que ela pulou este contato de propósito.
-  for (const { rule, motivo } of barradasPeloLimite) {
-    if (contatoIdDoEvento) await registrarBloqueioPorLimite(admin, row, rule, contatoIdDoEvento, motivo);
-  }
+  //
+  // Registrar o bloqueio FECHA a espera do par (#6184), e é na linha da espera
+  // que mora a decisão `nao_enviar` congelada para a vizinha (#3813). Por isso,
+  // quando alguma regra ainda vai rodar, o registro espera a passagem chegar à
+  // execução: uma passagem que volta a esperar, ou que falha, não fecha nada —
+  // senão a passagem seguinte do mesmo evento perderia o pulo. Sem regra para
+  // rodar, nenhuma vizinha lê pulo, e o registro sai aqui mesmo.
+  const registrarBarradasPeloLimite = async () => {
+    for (const { rule, motivo } of barradasPeloLimite) {
+      if (contatoIdDoEvento) await registrarBloqueioPorLimite(admin, row, rule, contatoIdDoEvento, motivo);
+    }
+  };
 
   if (!applicable.length) {
+    await registrarBarradasPeloLimite();
     return {
       consumer_key: AUTOMATION_CONSUMER_KEY,
       status: "ok",
@@ -1169,6 +1179,10 @@ export async function runAutomationForEvent(
     if ("error" in lidos) return { consumer_key: AUTOMATION_CONSUMER_KEY, status: "error", detail: lidos.error };
     pulosCongelados = lidos.pulos;
   }
+
+  // Só agora, com o adiamento descartado e os pulos já lidos, o bloqueio pode
+  // fechar a espera do par (ver `registrarBarradasPeloLimite`).
+  await registrarBarradasPeloLimite();
 
   // ═══ A RESERVA ANTES DE EXECUTAR (#2974) ═══
   //
