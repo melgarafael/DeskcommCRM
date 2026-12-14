@@ -1150,6 +1150,19 @@ if [ -n "$ok" ]; then
       c_ylw "   prontas não servem para a arquitetura dela. Toda atualização aqui"
       c_ylw "   segue o mesmo caminho — é mais lento e não precisa de nada manual.)"
     fi
+    # A versão que a tela mostra NÃO é escrita aqui: quem renova o retrato do
+    # host é o `agent.sh`, e ele é o PAI desta execução quando a atualização vem
+    # do painel. Numa atualização feita por SSH não há ninguém para gravar até o
+    # cron do host (`*/5`) rodar — e nesses minutos o painel oferece a versão que
+    # JÁ está no ar, que é a mesma família do #1101 lida ao contrário.
+    # Só aparece na execução de fora: no caminho do painel o cadeado é herdado
+    # ($TRAVA_PROPRIA vazio) e a frase seria mentira.
+    if [ -n "$TRAVA_PROPRIA" ]; then
+      c_ylw "  A versão na tela confirma no próximo heartbeat do host (a cada 5 min)."
+      # Sem `cd`: este script só roda da raiz do projeto (é onde o compose está),
+      # e `PROJECT_DIR` não é garantido neste ponto.
+      c_ylw "  Para confirmar agora:  bash hostgator-setup-kit/agent.sh"
+    fi
   fi
   # Dito no fim, e não no início, porque é aqui que o dono lê. Se a execução
   # anterior deixou o pin pela metade, ele nunca soube — a tela dizia "concluída"
