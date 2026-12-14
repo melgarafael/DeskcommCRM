@@ -311,11 +311,14 @@ describe("stream de eventos do chat no site: a resposta chega em todas as janela
  * importam aqui: `channel(topico)` devolve o MESMO objeto enquanto o tópico existe, e assinar de
  * novo um canal já assinado não faz nada (o segundo callback nunca recebe `SUBSCRIBED`).
  */
-function clienteRealtimeDeTeste(opcoes: { remocaoMs?: number } = {}) {
+function clienteRealtimeDeTeste(
+  opcoes: { remocaoMs?: number; estadoAoAssinar?: string; assinarLanca?: boolean } = {},
+) {
   interface CanalFalso {
     topico: string;
     assinado: boolean;
     ouvintes: Array<(m: { payload?: unknown }) => void>;
+    aoEstado: ((estado: string) => void) | null;
     on: (tipo: string, filtro: unknown, cb: (m: { payload?: unknown }) => void) => CanalFalso;
     subscribe: (cb: (estado: string) => void) => CanalFalso;
     send: (m: { payload?: unknown }) => Promise<string>;
@@ -332,14 +335,17 @@ function clienteRealtimeDeTeste(opcoes: { remocaoMs?: number } = {}) {
         topico,
         assinado: false,
         ouvintes: [],
+        aoEstado: null,
         on(_tipo, _filtro, cb) {
           canal.ouvintes.push(cb);
           return canal;
         },
         subscribe(cb) {
+          if (opcoes.assinarLanca) throw new Error("WebSocket not available");
           if (canal.assinado) return canal;
           canal.assinado = true;
-          queueMicrotask(() => cb("SUBSCRIBED"));
+          canal.aoEstado = cb;
+          queueMicrotask(() => cb(opcoes.estadoAoAssinar ?? "SUBSCRIBED"));
           return canal;
         },
         async send() {
@@ -362,7 +368,14 @@ function clienteRealtimeDeTeste(opcoes: { remocaoMs?: number } = {}) {
   const sinalizar = (topico: string) => {
     for (const cb of canais.get(topico)?.ouvintes ?? []) cb({ payload: {} });
   };
-  return { cliente: cliente as never, canais, criados, removidos, enviados, sinalizar };
+  /** O servidor fecha o canal: a biblioteca o tira da lista e avisa `CLOSED` a quem assinou. */
+  const fecharPeloServidor = (topico: string) => {
+    const canal = canais.get(topico);
+    if (!canal) return;
+    canais.delete(topico);
+    canal.aoEstado?.("CLOSED");
+  };
+  return { cliente: cliente as never, canais, criados, removidos, enviados, sinalizar, fecharPeloServidor };
 }
 
 /**
@@ -447,6 +460,60 @@ describe("canal de push: várias janelas do mesmo visitante no mesmo processo", 
     expect(rt.criados).toEqual([TOPICO, TOPICO]);
     rt.sinalizar(TOPICO);
     expect(sinais).toBe(1);
+    segunda!.cancelar();
+  });
+
+  it("canal que não conecta: as duas janelas caem no fallback, com uma remoção só, e a próxima tenta de novo", async () => {
+    const rt = clienteRealtimeDeTeste({ estadoAoAssinar: "CHANNEL_ERROR" });
+    const canal = canalAoVivo(rt.cliente);
+    const [a, b] = await Promise.all([
+      canal.assinar({ ...visitante, aoSinal: () => undefined }),
+      canal.assinar({ ...visitante, aoSinal: () => undefined }),
+    ]);
+
+    expect([a, b]).toEqual([null, null]);
+    await new Promise((r) => setTimeout(r, 5));
+    expect(rt.removidos).toEqual([TOPICO]);
+
+    // Nada ficou preso: quem chega depois cria um canal novo (e, aqui, falha de novo, sozinho).
+    expect(await canal.assinar({ ...visitante, aoSinal: () => undefined })).toBeNull();
+    expect(rt.criados).toEqual([TOPICO, TOPICO]);
+  });
+
+  it("`subscribe` que lança vale como canal que não conectou: devolve null e não deixa resto", async () => {
+    const rt = clienteRealtimeDeTeste({ assinarLanca: true });
+    const canal = canalAoVivo(rt.cliente);
+
+    expect(await canal.assinar({ ...visitante, aoSinal: () => undefined })).toBeNull();
+    await expect(publicarSaida(rt.cliente, visitante)).resolves.toBeUndefined();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(rt.criados.length).toBe(rt.removidos.length);
+    expect(rt.enviados).toEqual([]);
+  });
+
+  it("canal fechado pelo servidor depois de conectado: o próximo stream ganha um canal novo", async () => {
+    const rt = clienteRealtimeDeTeste();
+    const canal = canalAoVivo(rt.cliente);
+    let antigo = 0;
+    const primeira = await canal.assinar({ ...visitante, aoSinal: () => (antigo += 1) });
+    expect(primeira).not.toBeNull();
+
+    rt.fecharPeloServidor(TOPICO);
+    await new Promise((r) => setTimeout(r, 5));
+
+    let novo = 0;
+    const segunda = await canal.assinar({ ...visitante, aoSinal: () => (novo += 1) });
+    expect(segunda).not.toBeNull();
+    expect(rt.criados).toEqual([TOPICO, TOPICO]);
+    rt.sinalizar(TOPICO);
+    expect(novo).toBe(1);
+
+    // Quem estava no canal morto sai sem derrubar o canal novo.
+    primeira!.cancelar();
+    await new Promise((r) => setTimeout(r, 5));
+    rt.sinalizar(TOPICO);
+    expect(novo).toBe(2);
+    expect(antigo).toBe(0);
     segunda!.cancelar();
   });
 

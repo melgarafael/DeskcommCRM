@@ -124,9 +124,14 @@ async function pegar(cliente: SupabaseClient, topico: string): Promise<EntradaDo
     removida: false,
   };
   estado.entradas.set(topico, entrada);
-  entrada.pronto = esperarCanal(canal).then((conectou) => {
+  entrada.pronto = esperarCanal(canal, () => {
+    // O servidor fechou o canal DEPOIS de conectado: a biblioteca o tira da lista e ele não
+    // volta. A entrada sai do mapa para o próximo stream criar um canal novo; quem já estava
+    // nela segue pela varredura de segurança até reabrir o stream (como antes desta mudança).
+    void remover(cliente, topico, entrada);
+  }).then((conectou) => {
     // Canal que não conectou não serve a ninguém: sai já, para o próximo tentar um novo.
-    if (!conectou) remover(cliente, topico, entrada);
+    if (!conectou) void remover(cliente, topico, entrada);
     return conectou;
   });
   return entrada;
@@ -195,23 +200,34 @@ export function canalAoVivo(admin: SupabaseClient): CanalAoVivo {
   };
 }
 
-/** Espera o `SUBSCRIBED`, com teto de tempo. Erro do canal encerra a espera na hora. */
-function esperarCanal(canal: RealtimeChannel): Promise<boolean> {
+/**
+ * Espera o `SUBSCRIBED`, com teto de tempo. Erro do canal encerra a espera na hora, e um
+ * `subscribe` que lança (ambiente sem WebSocket) vale como canal que não conectou: nunca rejeita.
+ * `aoFecharDepois` avisa do `CLOSED` que chega DEPOIS de o canal ter conectado.
+ */
+function esperarCanal(canal: RealtimeChannel, aoFecharDepois?: () => void): Promise<boolean> {
   return new Promise<boolean>((resolver) => {
     let decidido = false;
+    let conectado = false;
     const decidir = (valor: boolean) => {
       if (decidido) return;
       decidido = true;
+      conectado = valor;
       clearTimeout(relogio);
       resolver(valor);
     };
     const relogio = setTimeout(() => decidir(false), ESPERA_DO_CANAL_MS);
-    canal.subscribe((estado) => {
-      if (estado === "SUBSCRIBED") decidir(true);
-      else if (estado === "CHANNEL_ERROR" || estado === "TIMED_OUT" || estado === "CLOSED") {
-        decidir(false);
-      }
-    });
+    try {
+      canal.subscribe((estado) => {
+        if (estado === "SUBSCRIBED") decidir(true);
+        else if (estado === "CLOSED" && decidido && conectado) aoFecharDepois?.();
+        else if (estado === "CHANNEL_ERROR" || estado === "TIMED_OUT" || estado === "CLOSED") {
+          decidir(false);
+        }
+      });
+    } catch {
+      decidir(false);
+    }
   });
 }
 
