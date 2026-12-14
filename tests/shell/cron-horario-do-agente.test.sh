@@ -136,6 +136,10 @@ for valor in \
   '60 2 * * *' \
   '*/5 2-5 * * 1' \
   '*/0 2 * * *' \
+  '*/ 2 * * *' \
+  '0 2-5/ * * *' \
+  '0, 2 * * *' \
+  '*/5 2,5, * * *' \
   '70-80 2 * * *' \
   '5-3 2 * * *' \
   '*/5 2-5 * *' \
@@ -486,12 +490,16 @@ check "(h) a vigília não foi barrada pela janela (a marca foi encerrada)" \
   [ ! -e "$AG/.update-vigia" ]
 
 # ── (e) valor inválido: avisa em voz alta e executa (o de hoje) ────────────
-preparar_agente '*/5 25 * * *'
-rodar_agente
-check "(e) janela inválida avisa qual variável recusou" \
-  log_contem "SYSTEM_UPDATE_WINDOW recusado ('*/5 25 * * *')"
-check "(e) e executa o pedido (digitação errada não para a instalação)" \
-  [ "$(chamadas)" = 1 ]
+# If the agent silently drops an incomplete step or list item, it will
+# postpone the update until H_FORA instead of reporting the invalid window.
+for valor in '*/5 25 * * *' "*/ $H_FORA * * *" "*/5 $H_FORA, * * *"; do
+  preparar_agente "$valor"
+  rodar_agente
+  check "(e) warns about the invalid window '$valor'" \
+    log_contem "SYSTEM_UPDATE_WINDOW recusado ('$valor')"
+  check "(e) runs the requested update once despite '$valor'" \
+    [ "$(chamadas)" = 1 ]
+done
 
 if [ "$FAILS" -gt 0 ]; then printf '\n%d falha(s)\n' "$FAILS"; exit 1; fi
 printf '\ntudo verde\n'
