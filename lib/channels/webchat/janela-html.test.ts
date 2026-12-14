@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { MarcaDeSaida } from "@/lib/branding/saida";
 
+import type { ConfiguracaoDoChat, TemaDoChat } from "./config";
 import { montarJanela, temaDaJanela } from "./janela-html";
 
 vi.mock("@/lib/env", () => ({ env: { NEXT_PUBLIC_APP_URL: "https://crm.example.com" } }));
@@ -52,9 +53,12 @@ function separar(tudo: unknown): { config: never; tema: never } {
   return { config: config as never, tema: tema as never };
 }
 
-function janela(
-  sobrescrito: Partial<Parameters<typeof montarJanela>[0]> = {},
-): { html: string; csp: string } {
+type Entrada = Parameters<typeof montarJanela>[0];
+
+/** Nos casos, `config` leva configuração e tema juntos; `separar` os divide antes de montar. */
+type Sobrescrito = Partial<Omit<Entrada, "config" | "tema">> & { config?: ConfiguracaoDoChat & TemaDoChat };
+
+function janela(sobrescrito: Sobrescrito = {}): { html: string; csp: string } {
   return montarJanela({
     chave: CHAVE,
     marca: MARCA,
