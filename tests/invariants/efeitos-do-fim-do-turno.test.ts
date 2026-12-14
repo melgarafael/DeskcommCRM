@@ -52,7 +52,7 @@ const pool = new pg.Pool({
   user: "postgres",
   password: "postgres",
   database: "postgres",
-  max: 3,
+  max: 4,
 });
 
 const ORG = "f1a00636-0000-4000-8000-000000000001";
@@ -1397,6 +1397,70 @@ describe("promessa de pessoa sem caso (casos ligados)", () => {
     });
     expect(corpos).toEqual([PROMESSA]);
     expect((await casos()).map((c) => c.source)).toEqual(["agent"]);
+  });
+});
+
+/**
+ * As ferramentas de um mesmo passo rodam juntas, então duas aberturas de caso podem
+ * se sobrepor no banco (#6247). Outra transação segura a linha da conversa: cada
+ * abertura para na conferência da chave estrangeira, ou na trava da conversa, e só
+ * com as DUAS paradas a linha é solta. Assim a sobreposição não depende de sorte.
+ */
+describe("duas aberturas de caso no mesmo passo (#6247)", () => {
+  const abrir = (title: string) =>
+    chamar("open_human_case", { title, summary: "quer o plano anual", blocker: "precisa de aprovação", kind: "duvida" });
+  const juntas = (a: ReturnType<typeof chamar>, b: ReturnType<typeof chamar>) => ({ ...a, content: [...a.content, ...b.content] });
+
+  /** Responde o cenário cujo `passo` roda com a conversa segura, e devolve quantas aberturas se sobrepuseram. */
+  async function comSobreposicao(passosAntes: Passo[], passo: Resposta, passosDepois: Passo[]): Promise<number> {
+    const outra = await pool.connect();
+    let vigia: Promise<number> = Promise.resolve(0);
+    const vigiar = async () => {
+      try {
+        for (let i = 0; i < 200; i++) {
+          const { rows } = await outra.query<{ n: number }>(
+            "select count(distinct pid)::int as n from pg_locks where not granted",
+          );
+          if ((rows[0]?.n ?? 0) >= 2) return rows[0]!.n;
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        return 0;
+      } finally {
+        await outra.query("rollback");
+      }
+    };
+    try {
+      await responder({
+        semPassagem: true,
+        passos: [
+          ...passosAntes,
+          async () => {
+            await outra.query("begin");
+            await outra.query("select 1 from conversations where id = $1 for update", [CONV_SEM_PASSAGEM]);
+            vigia = vigiar();
+            return passo;
+          },
+          ...passosDepois,
+        ],
+      });
+      return await vigia;
+    } finally {
+      await vigia;
+      outra.release();
+    }
+  }
+
+  it("dois open_human_case: um caso só", async () => {
+    expect(await comSobreposicao([], juntas(abrir("A"), abrir("B")), [enviar(), texto("ok")])).toBe(2);
+    expect(resultados()).toContain("case_already_open");
+    expect((await casos()).map((c) => [c.source, c.status])).toEqual([["agent", "awaiting_human"]]);
+  });
+
+  it("open_human_case e a insistência na promessa: um caso só, de quem chegou primeiro", async () => {
+    const passo = juntas(abrir("A"), dizer(PROMESSA));
+    expect(await comSobreposicao([dizer(PROMESSA)], passo, [dizer(PROMESSA), texto("ok")])).toBe(2);
+    expect((await casos()).map((c) => c.status)).toEqual(["awaiting_human"]);
+    expect(corpos).toEqual([PROMESSA]);
   });
 });
 

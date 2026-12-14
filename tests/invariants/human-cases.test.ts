@@ -12,6 +12,7 @@ import {
   openHumanCaseInputSchema,
   type CaseIds,
 } from "@/lib/agent-engine/agent/human-cases";
+import { readCurrentServiceBoundary, withServiceBoundary } from "@/lib/atendimento/fronteira-server";
 
 /**
  * Wave 2 (spec 15 — casos humanos) — repositório de dados + tools de dados. Real
@@ -90,6 +91,49 @@ async function seedExtraConversation(convId: string, contactId: string, org: str
      values ($1, $2, $3, $4, 'ai_handling', false) on conflict (id) do nothing`,
     [convId, org, contactId, session],
   );
+}
+
+/**
+ * Segura a linha da conversa numa transação à parte. Quem abre um caso tira a foto,
+ * insere e só então confere a chave estrangeira da conversa: é ali que ele para, com
+ * a linha gravada e o commit por fazer. Assim a sobreposição é certa, sem sorte.
+ */
+async function segurarConversa(conv: string) {
+  const client = new pg.Client({ host: "127.0.0.1", port: Number(process.env.TEST_DB_PORT ?? 54329), user: "postgres", password: "postgres", database: "postgres" });
+  await client.connect();
+  await client.query("begin");
+  await client.query("select 1 from conversations where id = $1 for update", [conv]);
+  let solta = false;
+  return {
+    async esperarPresos(n: number) {
+      for (let i = 0; i < 200; i++) {
+        const { rows } = await client.query<{ n: number }>(
+          "select count(distinct pid)::int as n from pg_locks where not granted",
+        );
+        if ((rows[0]?.n ?? 0) >= n) return;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      throw new Error(`a corrida não se formou: menos de ${n} sessão(ões) esperando`);
+    },
+    async soltar() {
+      if (solta) return;
+      solta = true;
+      await client.query("rollback");
+      await client.end();
+    },
+  };
+}
+
+async function comAberturasSobrepostas<T>(conv: string, abrirAsDuas: () => Promise<T>): Promise<T> {
+  const segura = await segurarConversa(conv);
+  try {
+    const pendentes = abrirAsDuas();
+    await segura.esperarPresos(2);
+    await segura.soltar();
+    return await pendentes;
+  } finally {
+    await segura.soltar();
+  }
 }
 
 beforeAll(async () => {
@@ -257,6 +301,57 @@ describe("wave 2 — human-cases repositório", () => {
       blocker: "Segundo motivo.",
     });
     expect(second).toMatchObject({ ok: false, error: { code: "case_already_open" } });
+  });
+
+  // As ferramentas de um mesmo passo do modelo rodam juntas: dois `open_human_case`,
+  // ou um deles e o fail-safe do `send_message`, chegam aqui ao mesmo tempo.
+  it("duas aberturas SOBREPOSTAS na mesma conversa abrem um caso só; a segunda é recusada", async () => {
+    const conv = "cccccccc-0000-4000-8000-000000000097";
+    await seedExtraConversation(conv, "cccccccc-0000-4000-8000-000000000197", ORG_A, SESSION_A);
+
+    const abrir = (title: string) =>
+      openCase(pool, ids(ORG_A, conv), { title, summary: "Bloqueio.", blocker: "Motivo." });
+    const resultados = await comAberturasSobrepostas(conv, () => Promise.all([abrir("A"), abrir("B")]));
+
+    expect(resultados.filter((r) => r.ok)).toHaveLength(1);
+    expect(resultados.find((r) => !r.ok)).toMatchObject({ error: { code: "case_already_open" } });
+    const { rows } = await pool.query("select status from agent_cases where conversation_id = $1", [conv]);
+    expect(rows).toEqual([{ status: "awaiting_human" }]);
+  });
+
+  it("aberturas sobrepostas em conversas DIFERENTES abrem as duas", async () => {
+    const um = "cccccccc-0000-4000-8000-000000000095";
+    const dois = "cccccccc-0000-4000-8000-000000000096";
+    await seedExtraConversation(um, "cccccccc-0000-4000-8000-000000000195", ORG_A, SESSION_A);
+    await seedExtraConversation(dois, "cccccccc-0000-4000-8000-000000000196", ORG_A, SESSION_A);
+
+    const abrir = (conv: string) =>
+      openCase(pool, ids(ORG_A, conv), { title: "T", summary: "Bloqueio.", blocker: "Motivo." });
+    // `um` fica preso no meio da abertura; `dois` tem de terminar sem esperar por ele.
+    const segura = await segurarConversa(um);
+    try {
+      const preso = abrir(um);
+      await segura.esperarPresos(1);
+      expect((await abrir(dois)).ok).toBe(true);
+      await segura.soltar();
+      expect((await preso).ok).toBe(true);
+    } finally {
+      await segura.soltar();
+    }
+  });
+
+  it("o caso aberto num atendimento guarda a fronteira dele junto do contexto", async () => {
+    const conv = "cccccccc-0000-4000-8000-000000000094";
+    await seedExtraConversation(conv, "cccccccc-0000-4000-8000-000000000194", ORG_A, SESSION_A);
+    const fronteira = await readCurrentServiceBoundary(pool, ORG_A, conv);
+    expect(fronteira).not.toBeNull();
+
+    await withServiceBoundary(pool, fronteira, () =>
+      openCase(pool, ids(ORG_A, conv), { title: "T", summary: "S", blocker: "B", contextSnapshot: { nome: "Ana" } }),
+    );
+
+    const { rows } = await pool.query("select context_snapshot from agent_cases where conversation_id = $1", [conv]);
+    expect(rows).toEqual([{ context_snapshot: { nome: "Ana", service_boundary: fronteira } }]);
   });
 
   it("whitelist: openHumanCaseInputSchema rejeita campo extra", () => {
