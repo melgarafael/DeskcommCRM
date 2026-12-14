@@ -12,4 +12,4 @@ O registro de idiomas ganhou o campo `varianteDe`: a régua de telas principais 
 
 O navegador que manda `pt-PT` passa a ser servido em `pt-PT`: o casamento pela tag inteira acontece antes da subtag primária. E o alarme de SLA de uma organização portuguesa, que hoje sai em português do Brasil, passa a sair do catálogo europeu («Aceda:»).
 
-Contribuição de @julioptdev (#6017).
+Contribuição de @webtecnica (#6188), a partir da issue #6017 de @julioptdev.
