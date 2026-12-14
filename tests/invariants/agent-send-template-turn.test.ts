@@ -422,6 +422,10 @@ describe("turno completo — send_template com resposta obsoleta (#6124)", () =>
     language: "pt_BR",
     values: { "1": "Ana" },
   };
+  // O gate `spinning` veta a 3ª cópia quase idêntica no mesmo número (`mass_identical`),
+  // e os casos anteriores deste arquivo já enviaram "Oi Ana, tudo certo?". Sem um nome
+  // por caso, o template some pelo anti-ban, e na `main` o caso passaria pelo motivo errado.
+  const templatePara = (nome: string) => ({ ...TEMPLATE_APROVADO, values: { "1": nome } });
 
   /**
    * 15:00 UTC (12:00 BRT) do dia atual: sempre dentro da janela horária do anti-ban
@@ -443,18 +447,27 @@ describe("turno completo — send_template com resposta obsoleta (#6124)", () =>
                now() - ($7 * interval '1 second'), now() - ($7 * interval '1 second'))`,
       [id, ORG, CONV_OBSOLETA, SESSION_META, CONTACT_OBSOLETO, body, atrasoSegundos],
     );
+    // A janela de 24h do `send_message` lê `conversations.last_inbound_at`, não `messages`.
+    await pool.query(
+      `update conversations set last_inbound_at = now() - ($2 * interval '1 second')
+        where organization_id = $1 and id = $3`,
+      [ORG, atrasoSegundos, CONV_OBSOLETA],
+    );
     return id;
   }
 
+  // Só substitui quando o prompt TRAZ resultados: a chamada do checkpoint, no fim do
+  // turno, passa pelo mesmo modelo fake sem nenhum, e zerar ali apagava o que foi lido.
   function coletaToolResults(opts: { prompt?: unknown }, destino: unknown[]): void {
-    destino.length = 0;
+    const achados: unknown[] = [];
     const msgs = (opts.prompt ?? []) as Array<{ content?: unknown }>;
     for (const msg of msgs) {
       if (!Array.isArray(msg.content)) continue;
       for (const parte of msg.content as Array<Record<string, unknown>>) {
-        if (parte.type === "tool-result") destino.push(parte.output ?? parte);
+        if (parte.type === "tool-result") achados.push(parte.output ?? parte);
       }
     }
+    if (achados.length > 0) destino.splice(0, destino.length, ...achados);
   }
 
   beforeEach(async () => {
@@ -509,7 +522,7 @@ describe("turno completo — send_template com resposta obsoleta (#6124)", () =>
                   type: "tool-call" as const,
                   toolCallId: "t1",
                   toolName: "send_template",
-                  input: JSON.stringify(TEMPLATE_APROVADO),
+                  input: JSON.stringify(templatePara("Bia")),
                 },
               ],
               finishReason: { unified: "tool-calls" as const, raw: undefined },
@@ -572,7 +585,7 @@ describe("turno completo — send_template com resposta obsoleta (#6124)", () =>
                   type: "tool-call" as const,
                   toolCallId: "t2",
                   toolName: "send_template",
-                  input: JSON.stringify(TEMPLATE_APROVADO),
+                  input: JSON.stringify(templatePara("Caio")),
                 },
               ],
               finishReason: { unified: "tool-calls" as const, raw: undefined },
@@ -634,7 +647,7 @@ describe("turno completo — send_template com resposta obsoleta (#6124)", () =>
                   type: "tool-call" as const,
                   toolCallId: "t2",
                   toolName: "send_template",
-                  input: JSON.stringify(TEMPLATE_APROVADO),
+                  input: JSON.stringify(templatePara("Duda")),
                 },
               ],
               finishReason: { unified: "tool-calls" as const, raw: undefined },
