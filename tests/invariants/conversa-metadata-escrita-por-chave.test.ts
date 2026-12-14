@@ -108,7 +108,8 @@ function comGancho(
     if (nome === "fn_conversation_patch") await disparar();
     return rpc(nome, args);
   };
-  return { cliente, disparou: () => pendente === undefined };
+  // `cliente` é o próprio `adapter.client`, com `from`/`rpc` trocados no lugar.
+  return { cliente: adapter.client, disparou: () => pendente === undefined };
 }
 
 /** O que a rota `ia-com-dono` grava: a chave do modo e mais nada. */
@@ -213,7 +214,7 @@ describe("conversations.metadata escrito por chave (#6122)", () => {
       });
     });
 
-    const doModo = await escreverModoIaComDono(cliente as ReturnType<typeof routingPgSupabase>["client"], true);
+    const doModo = await escreverModoIaComDono(cliente, true);
 
     expect(doModo.ok).toBe(true);
     expect(disparou()).toBe(true);
@@ -232,7 +233,7 @@ describe("conversations.metadata escrito por chave (#6122)", () => {
       expect((await ler()).metadata).toEqual({});
     });
 
-    const doModo = await escreverModoIaComDono(cliente as ReturnType<typeof routingPgSupabase>["client"], true);
+    const doModo = await escreverModoIaComDono(cliente, true);
 
     expect(doModo.ok).toBe(true);
     const c = await ler();
@@ -250,6 +251,29 @@ describe("conversations.metadata escrito por chave (#6122)", () => {
     expect(r.ok).toBe(true);
     const c = await ler();
     expect(c.metadata).toEqual({ handoff_tecnico: { chamado: "T-1" } });
+  });
+
+  it("o modo gravado pela porta é o que a devolução por prazo (9715, #6120) lê sob o lock", async () => {
+    // A 9715 recusa a devolução com dono quando `metadata.ai_com_dono` é o
+    // BOOLEANO `true`. A rota agora grava pela porta: se a porta gravasse outro
+    // formato (string, objeto aninhado), a devolução seguiria tirando a conversa
+    // do dono com o modo ligado. O desligado é o controle: sem ele, o `false`
+    // de cima podia vir de qualquer outra conferência da função.
+    const adapter = routingPgSupabase(pool);
+    const devolver = async () =>
+      (
+        await query("select public.fn_conversation_return_to_ai($1,$2,$3, now() + interval '1 minute', '{}') ok", [
+          org,
+          conversa,
+          ana,
+        ])
+      ).rows[0].ok as boolean;
+
+    expect((await escreverModoIaComDono(adapter.client, true)).ok).toBe(true);
+    expect(await devolver()).toBe(false);
+
+    expect((await escreverModoIaComDono(adapter.client, false)).ok).toBe(true);
+    expect(await devolver()).toBe(true);
   });
 
   it("limpeza da devolução: a marca sai, as outras chaves ficam", async () => {
@@ -286,7 +310,7 @@ describe("conversations.metadata escrito por chave (#6122)", () => {
     });
 
     const r = await limparSetorDaIaNaDevolucao({
-      db: cliente as ReturnType<typeof routingPgSupabase>["client"],
+      db: cliente,
       organizationId: org,
       conversationId: conversa,
       ator: { tipo: "user", userId: ana },

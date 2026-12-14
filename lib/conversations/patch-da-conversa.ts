@@ -13,7 +13,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  * confirmar que ele estava ligado.
  *
  * O PostgREST não mergeia jsonb num PATCH, então essa escrita precisa de SQL:
- * `fn_conversation_patch` (migration 9715) mergeia SÓ as chaves nomeadas,
+ * `fn_conversation_patch` (migration 9716) mergeia SÓ as chaves nomeadas,
  * remove SÓ as nomeadas e leva junto as colunas que andam com a chave, tudo na
  * mesma instrução. Este módulo é a porta de chamada dela — quem grava não monta
  * o jsonb de novo, diz apenas QUAL chave é sua.

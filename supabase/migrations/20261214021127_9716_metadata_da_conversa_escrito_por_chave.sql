@@ -1,5 +1,5 @@
 -- manifest: **A escrita parcial em `conversations.metadata` passa a ter um caminho só: `fn_conversation_patch`.** Cada módulo gravava o objeto INTEIRO a partir da cópia que tinha lido, e a última escrita apagava a chave do vizinho — "IA com o dono" sumia quando o setor trocava, e o inverso também. A função mergeia só as chaves que o chamador nomeia, remove só as que ele nomeia e leva junto as colunas que andam com a chave, na MESMA instrução; `security invoker`, para a RLS de quem chama continuar valendo. Baseline INSTALL/UPDATE idempotente.
--- 9715 — a chave no lugar do objeto: escrita parcial em conversations.metadata.
+-- 9716 — a chave no lugar do objeto: escrita parcial em conversations.metadata.
 --
 -- O defeito (issue #6122), medido:
 --   • `definirSetorDaConversa` lia `metadata` e gravava `{ ...metadata, setor_origem }`

@@ -61,7 +61,7 @@ interface Linha {
   contacts?: { force_human: boolean | null; ai_opt_out: boolean | null; is_blocked: boolean | null } | null;
 }
 
-/** O pedido que a rota manda para `fn_conversation_patch` (migration 9715). */
+/** O pedido que a rota manda para `fn_conversation_patch` (migration 9716). */
 type PedidoDoPatch = {
   p_organization_id?: string;
   p_conversation_id?: string;
