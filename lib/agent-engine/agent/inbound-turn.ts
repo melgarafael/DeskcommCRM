@@ -253,6 +253,11 @@ import {
   foraDoPublico,
   type TurnoNoPortao,
 } from './portoes/atendimento';
+import {
+  passarQuemPediuParaParar,
+  passarQuemPediuPessoa,
+  type PedidosDoCliente,
+} from './portoes/pedidos-do-cliente';
 import { enviarComSaidaConfiguravel } from "@/lib/prospecting/saida-configuravel";
 import { eTetoDoDia, janelaDeEnvioAberta, proximaAberturaDaJanela } from '../pacing/engine';
 import { adiadoPorJanela } from '../pacing/adiados-da-janela';
@@ -4055,16 +4060,6 @@ async function executarTurnoDoAgente(
       message: 'Resposta barrada e necessidade de atendimento humano registrada. Não envie valores nem negocie.' } };
   };
 
-  // F4-06 (acceptance 1): detecção DETERMINÍSTICA (regex PT-BR, sem LLM) de pedido explícito
-  // de atendimento humano na última mensagem do lead. Handoff é cidadão de 1ª classe (exigência
-  // Meta fiscalizada, blueprint 5.5) — dispara ANTES do modelo: o bot não gasta LLM.
-  // A ação (CRM force_human + cache + cancela crons + inbox) é idempotente.
-  //
-  // ⚠️ ORDEM: AVISA e SÓ ENTÃO silencia. Não é preferência de redação — é a única
-  // ordem que funciona. `performHumanHandoff` grava `contacts.force_human = true`,
-  // e o gate 1 da cadeia (`stopGate`) lê `(is_blocked or force_human)` DIRETO da
-  // fonte, sob o lock, a cada tentativa de envio. Avisar depois seria avisar
-  // ninguém: a própria trava que a passagem acabou de armar veta a mensagem.
   // DUAS perguntas diferentes, duas fontes diferentes — e emendá-las foi o dano
   // colateral medido do pin.
   //
@@ -4077,99 +4072,10 @@ async function executarTurnoDoAgente(
   const mensagemDoJob =
     currentInboundText ?? latestInboundSignal(openingContext.context.messages);
   const inboundsPendentes = inboundsNaoRespondidos(openingContext.context.messages);
-  // A GUARDA DO MENU DE ROBÔ (issue 3106): o casamento determinístico segue
-  // existindo, mas NÃO passa a conversa quando o que casou é fala de automação do
-  // outro lado — menu de opções numeradas ("4 - Falar com um atendente"), mensagem
-  // que se declara robô, ou saudação que chega segundos depois do NOSSO disparo de
-  // Prospecção/campanha (`ehRespostaDeRobo`). Nesses casos o turno segue para o
-  // MODELO, que vê a mensagem e já sabe reconhecer robô — o desenho do autor da
-  // issue. A guarda roda aqui, no mesmo ponto onde a detecção sempre rodou (antes
-  // do modelo e sem gastar token quando ela barra).
-  if (
-    !preview &&
-    inboundsPendentes.some(
-      (texto) =>
-        (detectHumanHandoffRequest(texto) &&
-          !ehRespostaDeRobo(texto, openingContext.context.messages)) ||
-        (agentConfig !== null && matchesHandoffKeyword(texto, agentConfig.handoffKeywords)),
-    )
-  ) {
-    const aviso = await avisarLeadDaEscalacao(pool, avisoDaEscalacao().ids, {
-      ...avisoDaEscalacao().base,
-      motivo: 'pediu_humano',
-    });
-    // `inboundsPendentes` JÁ está em memória (linha acima): a fala literal do
-    // cliente entra no briefing a custo zero. É a diferença entre quem assume
-    // ler "o cliente pediu uma pessoa" e ler o que ele de fato escreveu.
-    const briefing = montarBriefingDaPassagem({
-      checkpoint: previous,
-      pendentesDoCliente: inboundsPendentes,
-      motivo: { codigo: 'requested_human' },
-      idioma: idiomaDaOrg,
-    });
-    await performHumanHandoff(
-      pool,
-      { tenantId, leadId, conversationId: input.conversationId },
-      {
-        reason: 'requested_human',
-        conversationSummary: briefing.body,
-        passagem: { origem: 'pedido_explicito', motivoCodigo: 'requested_human', briefing },
-        avisoAoLead: aviso,
-        log: runLog,
-      },
-    );
-    runLog.info('handoff humano acionado por pedido explícito do lead (detecção determinística)', {
-      kind: liveJob().kind,
-      lead_avisado: aviso.avisado,
-    });
-    return; // bot silencia: o aviso já saiu, e nada mais sai neste turno
-  }
-
-  // F4-07: STOP AMBÍGUO ("para de me mandar isso", "não quero mais receber", "me tira da
-  // lista", ou a palavra-chave STOP/PARAR/SAIR sozinha). Detecção CONSERVADORA — na dúvida
-  // é STOP: o bot silencia JÁ (sem LLM, sem envio) via o MESMO mecanismo durável do handoff
-  // (bot_silenced_until='infinity', que SOBREVIVE à leitura do CRM que sobrescreve o cache
-  // is_opted_out) e escala à inbox para o humano confirmar o opt-out real (is_blocked) no
-  // CRM. Cancela os follow-ups agendados de tabela. Nada disso reverte (regra dura nº 2).
-  if (!preview && inboundsPendentes.some((texto) => detectAmbiguousOptOut(texto))) {
-    // O aviso daqui NÃO fala em atendente — quem pediu para parar não quer ouvir
-    // sobre atendimento (`textoDoAviso`, motivo `suspeita_de_opt_out`). Ele
-    // CONFIRMA a parada, que é o padrão de mensageria para um opt-out, e diz que
-    // uma pessoa vai conferir. Sair calado deixaria a pessoa sem saber se o
-    // pedido dela foi ouvido — e ela pediu justamente para ser ouvida.
-    const aviso = await avisarLeadDaEscalacao(pool, avisoDaEscalacao().ids, {
-      ...avisoDaEscalacao().base,
-      motivo: 'suspeita_de_opt_out',
-    });
-    const briefing = montarBriefingDaPassagem({
-      checkpoint: previous,
-      pendentesDoCliente: inboundsPendentes,
-      motivo: { codigo: 'suspected_optout' },
-      idioma: idiomaDaOrg,
-    });
-    await performHumanHandoff(
-      pool,
-      { tenantId, leadId, conversationId: input.conversationId },
-      {
-        reason: 'suspected_optout',
-        conversationSummary: briefing.body,
-        inboxTitle: TITULO_DO_HANDOFF_POR_SUSPEITA_DE_OPT_OUT,
-        passagem: { origem: 'opt_out_provavel', motivoCodigo: 'suspected_optout', briefing },
-        avisoAoLead: aviso,
-        log: runLog,
-      },
-    );
-    runLog.info('possível opt-out detectado no inbound — bot silenciado e escalado ao humano', {
-      kind: liveJob().kind,
-      lead_avisado: aviso.avisado,
-    });
-    return; // bot silencia: a confirmação já saiu, e nada mais sai neste turno
-  }
-
-  // O agente atende esta mensagem, agora? (recorte 5 do #636, `portoes/atendimento.ts`)
-  // A ORDEM é contrato: público → palavra-chave → horário → intervalo, sempre depois
-  // das duas detecções acima. As duas últimas devolvem o job à fila e lançam
-  // `JobSettledError`.
+  // O agente atende esta mensagem, agora? (recorte 5 do #636, `portoes/`)
+  // A ORDEM é contrato: pediu uma pessoa → quer parar → público → palavra-chave →
+  // horário → intervalo. As duas primeiras avisam o cliente e passam a conversa para a
+  // equipe; as duas últimas devolvem o job à fila e lançam `JobSettledError`.
   if (!preview) {
     const turnoNoPortao: TurnoNoPortao = {
       pool,
@@ -4183,6 +4089,16 @@ async function executarTurnoDoAgente(
       clock,
       log: runLog,
     };
+    const pedidos: PedidosDoCliente = {
+      inboundsPendentes,
+      historico: openingContext.context.messages,
+      checkpoint: previous,
+      idioma: idiomaDaOrg,
+      tituloDoPedidoDeParar: TITULO_DO_HANDOFF_POR_SUSPEITA_DE_OPT_OUT,
+      avisoDaEscalacao,
+    };
+    if (await passarQuemPediuPessoa(turnoNoPortao, pedidos)) return;
+    if (await passarQuemPediuParaParar(turnoNoPortao, pedidos)) return;
     if (foraDoPublico(turnoNoPortao, routed)) return;
     if (await foraDoFiltroDePalavraChave(turnoNoPortao, { inboundsPendentes, mensagemDoJob })) return;
     await adiarForaDoHorario(turnoNoPortao, deps);
