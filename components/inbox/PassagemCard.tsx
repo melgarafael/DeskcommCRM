@@ -127,6 +127,7 @@ export function PassagemCard({ cartao, contatoId, onAssumir, assumindo }: Props)
 /** As seções. Separado do invólucro porque o estado recolhido reusa exatamente isto. */
 function Corpo({ cartao, tituloId }: { cartao: CartaoDaPassagem; tituloId: string }) {
   const t = useT();
+  const envios = cartao.enviosDoTurno;
 
   if (cartao.anonimizada) {
     return (
@@ -159,6 +160,38 @@ function Corpo({ cartao, tituloId }: { cartao: CartaoDaPassagem; tituloId: strin
               </li>
             ))}
           </ol>
+        </Secao>
+      )}
+
+      {/* #6093 — o que a cadeia barrou ANTES do cliente. Seção separada da
+          lista de tentativas de propósito: "tentei" e "o cliente recebeu" são
+          fatos diferentes, e juntá-los foi o que fez quem assumiu acreditar que
+          o preço já tinha sido dito. A frase vem do veto, entre aspas, como
+          citação — nunca como conclusão da IA. */}
+      {envios !== null && envios.vetos.length > 0 && (
+        <Secao rotulo={t("Barrado antes do envio")}>
+          <p className="text-xs text-muted-foreground" data-testid="passagem-veto-aviso">
+            {t("O cliente NÃO recebeu esta mensagem.")}
+          </p>
+          <ul className="mt-1 space-y-0.5 pl-4" data-testid="passagem-vetos">
+            {envios.vetos.map((veto, i) => (
+              <li key={`${tituloId}-v${i}`} className="break-words">
+                {veto.frase !== null ? (
+                  <span className="italic">“{veto.frase}”</span>
+                ) : (
+                  <span className="italic">{t("Sem a frase registrada no rastro.")}</span>
+                )}
+                {veto.codigo !== null && (
+                  <code className="ml-1 rounded bg-muted px-1 py-0.5 text-[11px]">
+                    {veto.codigo}
+                  </code>
+                )}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {t("Mensagens que chegaram ao cliente neste turno:")} {envios.chegaram}
+          </p>
         </Secao>
       )}
 
