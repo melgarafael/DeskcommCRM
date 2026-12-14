@@ -37,9 +37,18 @@ const PARTES = readFileSync(
   "utf8",
 );
 
-function recebida(caminho: string | null, mime: string | null) {
+function recebida(
+  caminho: string | null,
+  mime: string | null,
+  type: string = mime?.startsWith("image/")
+    ? "image"
+    : mime?.startsWith("audio/")
+      ? "audio"
+      : "text",
+) {
   return {
     direction: "inbound" as const,
+    type,
     body: "",
     sent_at: "2026-12-14T10:00:00.000Z",
     media_storage_path: caminho,
@@ -52,8 +61,10 @@ const verso = recebida("org/conv/verso.jpg", "image/jpeg");
 const terceira = recebida("org/conv/terceira.jpg", "image/jpeg");
 const texto = recebida(null, null);
 const audio = recebida("org/conv/nota.ogg", "audio/ogg; codecs=opus");
+const figurinha = recebida("org/conv/figurinha.webp", "image/webp", "sticker");
 const respostaDoAgente = {
   direction: "outbound" as const,
+  type: "text",
   body: "Recebi",
   sent_at: "2026-12-14T10:00:01.000Z",
   media_storage_path: null,
@@ -89,6 +100,16 @@ describe("imagens-do-documento-chegam-ao-turno", () => {
   it("audio no meio da sequencia nao ocupa vaga do teto", () => {
     expect(
       midiasDoTurnoNativo([frente, audio, verso]).map((m) => m.media_storage_path),
+    ).toEqual(["org/conv/frente.jpg", "org/conv/verso.jpg"]);
+  });
+
+  it("figurinha depois de frente e verso nao toma a vaga do teto", () => {
+    // o laço de download de media-parts.ts descarta type 'sticker'; se ela
+    // ocupasse a vaga, só o verso chegaria ao modelo.
+    expect(
+      midiasDoTurnoNativo([frente, verso, figurinha]).map(
+        (m) => m.media_storage_path,
+      ),
     ).toEqual(["org/conv/frente.jpg", "org/conv/verso.jpg"]);
   });
 

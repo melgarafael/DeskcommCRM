@@ -18,19 +18,23 @@
 /** O mínimo que a escolha precisa saber de uma mensagem do histórico. */
 export interface MensagemComMidia {
   direction: "inbound" | "outbound" | string;
+  type?: string | null;
   media_storage_path?: string | null;
   media_mime?: string | null;
 }
 
 /**
  * O que viaja nativo: imagem ou PDF — o MESMO critério que o laço de download
- * de `media-parts.ts` aplica depois. Fica pelo tipo declarado (mime) e não pela
- * coluna `type` porque é o mime que decide se o provedor aceita a parte; uma
- * linha antiga sem mime não vira parte de qualquer forma.
+ * de `media-parts.ts` aplica depois, coluna `type` E mime. Olhar só o mime
+ * deixava a figurinha (`sticker`, `image/webp`) ocupar uma vaga do teto e ser
+ * descartada no download: com frente, verso e figurinha, só o verso chegava.
  */
 function viajaNativo(m: MensagemComMidia): boolean {
   const mime = (m.media_mime ?? "").split(";")[0]!.trim().toLowerCase();
-  return mime.startsWith("image/") || mime === "application/pdf";
+  return (
+    (m.type === "image" && mime.startsWith("image/")) ||
+    (m.type === "document" && mime === "application/pdf")
+  );
 }
 
 /**
@@ -71,7 +75,7 @@ export function midiasDoTurnoNativo<T extends MensagemComMidia>(
     const m = mensagens[i]!;
     if (m.direction !== "inbound") break;
     if (!m.media_storage_path) break;
-    // Áudio/vídeo no meio da sequência não ocupa vaga nem encerra o lote: só
+    // Áudio/vídeo/figurinha no meio da sequência não ocupa vaga nem encerra o lote: só
     // texto (sem arquivo) e resposta do agente encerram.
     if (!viajaNativo(m)) continue;
     lote.unshift(m);
