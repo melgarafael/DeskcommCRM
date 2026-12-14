@@ -166,7 +166,7 @@ async function ultimoEventoPorConversa(
  * `sent_via = 'system'`: um filtro `in` sozinho não a expressa. As duas metades
  * vão em DUAS leituras, uma por lado da disjunção, e vale a mais nova — aninhar
  * `and`/`or` numa expressão de texto do PostgREST erraria calado para "não
- * respondeu". A função no banco (9715) faz o `exists` único: é ela quem decide
+ * respondeu". A função no banco (9716) faz o `exists` único: é ela quem decide
  * sob o lock, quando esta leitura já ficou velha.
  */
 async function ultimaRespostaHumana(
