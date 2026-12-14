@@ -105,10 +105,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   const params = Object.fromEntries(new URL(req.url).searchParams.entries());
   const parsed = listCallsQuerySchema.safeParse(params);
   if (!parsed.success) {
-    return fail("validation_failed", "Query inválida.", 422, {
-      requestId,
-      details: parsed.error.flatten(),
-    });
+    return fail("validation_failed", "Query inválida.", 422, { requestId, details: parsed.error.flatten() });
   }
   const q = parsed.data;
   // O status apresentado é derivado de status + end_reason, após a consulta.
@@ -241,7 +238,8 @@ export async function POST(req: NextRequest): Promise<Response> {
         .eq("id", input.leadId)
         .maybeSingle();
       contatoId = ((negocio as { contact_id?: string | null } | null)?.contact_id ?? null) as
-        string | null;
+        | string
+        | null;
     }
     if (contatoId) {
       const { data: alvo } = await supabase
@@ -260,14 +258,9 @@ export async function POST(req: NextRequest): Promise<Response> {
   // quem ainda não cadastrou nada na tela.
   const trunkEndpoint = await troncoDaOrganizacao(supabase, activeOrg.orgId);
   if (!trunkEndpoint) {
-    return fail(
-      TRONCO_NAO_CONFIGURADO.code,
-      TRONCO_NAO_CONFIGURADO.message,
-      TRONCO_NAO_CONFIGURADO.status,
-      {
-        requestId,
-      },
-    );
+    return fail(TRONCO_NAO_CONFIGURADO.code, TRONCO_NAO_CONFIGURADO.message, TRONCO_NAO_CONFIGURADO.status, {
+      requestId,
+    });
   }
 
   // Gerado ANTES do insert e passado como `channelId` pro ARI (originateCall):
@@ -296,9 +289,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     .single();
 
   if (insertError || !callRow) {
-    return fail("internal_error", insertError?.message ?? "failed_to_create_call", 500, {
-      requestId,
-    });
+    return fail("internal_error", insertError?.message ?? "failed_to_create_call", 500, { requestId });
   }
 
   try {
@@ -322,12 +313,7 @@ export async function POST(req: NextRequest): Promise<Response> {
 
     return ok({ callId: callRow.id, channelId: channel.id }, { status: 201, requestId });
   } catch (err) {
-    await supabase
-      .from("voice_calls")
-      .update({ status: "ended", end_reason: "failed" })
-      .eq("id", callRow.id);
-    return fail("originate_failed", err instanceof Error ? err.message : "originate_failed", 502, {
-      requestId,
-    });
+    await supabase.from("voice_calls").update({ status: "ended", end_reason: "failed" }).eq("id", callRow.id);
+    return fail("originate_failed", err instanceof Error ? err.message : "originate_failed", 502, { requestId });
   }
 }
