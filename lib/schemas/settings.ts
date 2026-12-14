@@ -854,6 +854,16 @@ export const crmSettingsSchema = z
      * o bloco que as regras de contato já usam.
      */
     telefone_de_ficha_vazia: z.boolean().catch(false),
+    /**
+     * `email_de_ficha_vazia`: o espelho da chave acima para o E-MAIL. O e-mail
+     * que o cliente diz numa conversa entra SOZINHO na ficha SEM e-mail; quem já
+     * tem um continua exigindo decisão humana para trocar.
+     *
+     * ⚠️ NASCE DESLIGADA em toda organização, pela mesma régua: só o booleano
+     * `true` liga. As duas chaves são independentes — ligar o telefone não liga
+     * o e-mail.
+     */
+    email_de_ficha_vazia: z.boolean().catch(false),
     nome_informado_no_atendimento: z.boolean().catch(false),
     /**
      * `avisar_transferencia_no_whatsapp` (#3784): a transferência para atendimento
@@ -937,6 +947,7 @@ export const crmSettingsSchema = z
     internal_contact_tags: [],
     team_contact_tags: [],
     telefone_de_ficha_vazia: false,
+    email_de_ficha_vazia: false,
     nome_informado_no_atendimento: false,
     avisar_transferencia_no_whatsapp: true,
     aviso_transferencia_com_nome: false,
@@ -1071,6 +1082,22 @@ export function telefoneDeFichaVaziaLigado(settings: unknown): boolean {
       ? (settings as Record<string, unknown>).crm
       : undefined;
   return crmSettingsSchema.parse(crm ?? {}).telefone_de_ficha_vazia === true;
+}
+
+/**
+ * O interruptor do E-MAIL de ficha vazia está ligado nesta organização?
+ * **Desligado por padrão**, e nunca lança.
+ *
+ * A régua é a de `telefoneDeFichaVaziaLigado`, logo acima: só o booleano `true`
+ * liga; ausente, `false`, a string `"true"`, `1`, array ou qualquer lixo é
+ * DESLIGADO — um `settings` torto nunca liga uma escrita automática.
+ */
+export function emailDeFichaVaziaLigado(settings: unknown): boolean {
+  const crm =
+    settings && typeof settings === "object" && !Array.isArray(settings)
+      ? (settings as Record<string, unknown>).crm
+      : undefined;
+  return crmSettingsSchema.parse(crm ?? {}).email_de_ficha_vazia === true;
 }
 
 /**

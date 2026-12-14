@@ -4,7 +4,7 @@ import type { Actor } from "@/lib/api/handlers/types";
 import { resolveActiveLeadForContact, type LeadCandidate } from "@/lib/leads/active-lead";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { logger } from "@/lib/logger";
-import { telefoneDeFichaVaziaLigado } from "@/lib/schemas/settings";
+import { emailDeFichaVaziaLigado, telefoneDeFichaVaziaLigado } from "@/lib/schemas/settings";
 
 /**
  * O INTERRUPTOR E O RASTRO do telefone aplicado sozinho (#2593).
@@ -34,6 +34,28 @@ export async function lerTelefoneDeFichaVazia(
   db: SupabaseClient,
   organizationId: string,
 ): Promise<boolean> {
+  return lerInterruptor(db, organizationId, "telefone-de-ficha-vazia", telefoneDeFichaVaziaLigado);
+}
+
+/**
+ * O mesmo interruptor, para o E-MAIL de ficha vazia
+ * (`organizations.settings.crm.email_de_ficha_vazia`). Chave própria: ligar o
+ * telefone não liga o e-mail. **Desligado por padrão, e falha LÊ COMO
+ * DESLIGADO**, pela razão escrita acima.
+ */
+export async function lerEmailDeFichaVazia(
+  db: SupabaseClient,
+  organizationId: string,
+): Promise<boolean> {
+  return lerInterruptor(db, organizationId, "email-de-ficha-vazia", emailDeFichaVaziaLigado);
+}
+
+async function lerInterruptor(
+  db: SupabaseClient,
+  organizationId: string,
+  rotulo: string,
+  ligado: (settings: unknown) => boolean,
+): Promise<boolean> {
   const { data, error } = await db
     .from("organizations")
     .select("settings")
@@ -41,14 +63,14 @@ export async function lerTelefoneDeFichaVazia(
     .maybeSingle();
 
   if (error) {
-    logger.warn("[telefone-de-ficha-vazia] leitura do interruptor falhou", {
+    logger.warn(`[${rotulo}] leitura do interruptor falhou`, {
       organization_id: organizationId,
       error: error.message,
     });
     return false;
   }
   if (!data) return false;
-  return telefoneDeFichaVaziaLigado((data as { settings?: unknown }).settings);
+  return ligado((data as { settings?: unknown }).settings);
 }
 
 /** O módulo de origem da linha, e o ator quando não há agente identificado. */
@@ -98,6 +120,31 @@ export async function registrarTelefoneAplicadoNaTimeline(
     agentId: p.agentId,
     reason: `Número aplicado na ficha pelo assistente: ${p.telefone}`,
     payload: { campo: "phone_number", telefone: p.telefone, automatico: true, trecho: p.trecho ?? null },
+  });
+}
+
+/**
+ * O E-MAIL que entrou sozinho na ficha vazia — a mesma linha, pelo mesmo motivo
+ * do telefone. O endereço fica legível para quem opera, e o `trecho` mora aqui
+ * (e não na auditoria) porque esta tabela a cascata da LGPD limpa.
+ */
+export async function registrarEmailAplicadoNaTimeline(
+  db: SupabaseClient,
+  p: {
+    organizationId: string;
+    contactId: string;
+    email: string;
+    /** Só quando conhecido: a coluna `actor_agent_id` tem FK para `ai_agents`. */
+    agentId?: string | null;
+    trecho?: string | null;
+  },
+): Promise<boolean> {
+  return registrarCampoAplicadoNaTimeline(db, {
+    organizationId: p.organizationId,
+    contactId: p.contactId,
+    agentId: p.agentId,
+    reason: `E-mail aplicado na ficha pelo assistente: ${p.email}`,
+    payload: { campo: "email", email: p.email, automatico: true, trecho: p.trecho ?? null },
   });
 }
 

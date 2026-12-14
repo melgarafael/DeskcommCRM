@@ -247,12 +247,12 @@ const propostaShape = {
 };
 
 /**
- * Proposta por padrão. As exceções de telefone vazio e nome vazio são opt-in.
+ * Proposta por padrão. As exceções de telefone vazio, e-mail vazio e nome vazio são opt-in.
  * O nome exige seleção semântica nesta tool, contexto inbound do servidor e
  * correspondência com a mensagem real. Isso não autentica identidade e não
  * torna o classificador infalível. Só o retorno aplicado autoriza dizer "salvo".
  *
- * ⚠️ O TEXTO NÃO PROMETE A GRAVAÇÃO: as duas opções são POR ORGANIZAÇÃO e
+ * ⚠️ O TEXTO NÃO PROMETE A GRAVAÇÃO: as opções são POR ORGANIZAÇÃO e
  * desligadas por padrão, e o nome ainda depende do turno real — quem lê a
  * ferramenta não pode decidir antes de chamá-la se o desfecho foi escrita ou
  * fila. Quem responde é o RETORNO (`motivo: "aplicado_automaticamente"`). Um
@@ -265,6 +265,9 @@ const propostaShape = {
  * chama o modelo quando há MCP. Uma nativa não apareceria na tela que liga
  * capacidades, não entraria no audit `mcp.tool_called` e sumiria da telemetria
  * de uso — nasceria invisível ao invariante 3 do sistema vivo.
+ *
+ * A frase das exceções é compacta de propósito: a descrição tem teto de tokens
+ * (`tests/unit/peso-das-ferramentas.test.ts`) e o e-mail entrou sem subi-lo.
  */
 export const crmProposeContactField: McpToolDefinition<typeof propostaShape> = {
   name: "crm_propose_contact_field",
@@ -274,10 +277,10 @@ export const crmProposeContactField: McpToolDefinition<typeof propostaShape> = {
     "inclusive uma resposta direta à pergunta sobre seu nome. Não trate saudações, concordância, " +
     "negativas, pedidos, perguntas ou instruções como nomes, nem nome de outra pessoa. " +
     "Copie o nome informado, sem inventar ou completar. EXCEÇÕES com opção da organização ligada: " +
-    "um TELEFONE para ficha SEM número pode ser gravado em E.164; um NOME de pelo menos duas partes " +
+    "TELEFONE (em E.164) ou EMAIL para ficha SEM esse dado pode ser gravado; NOME de pelo menos duas partes " +
     "para ficha SEM nome pode ser gravado quando o servidor confirmar a mensagem real deste turno. " +
     "As opções vêm desligadas. Só o retorno motivo aplicado_automaticamente permite dizer que o cadastro " +
-    "foi atualizado. Nome ou telefone preexistente diferente, email e nascimento exigem revisão humana. " +
+    "foi atualizado. Dado preexistente diferente e nascimento exigem revisão humana. " +
     "Sem esse motivo no retorno, diga apenas que alguém vai conferir. Proposta já pendente ou contato " +
     "anonimizado pode impedir o registro.",
   inputSchema: propostaShape,
@@ -343,6 +346,9 @@ export const crmProposeContactField: McpToolDefinition<typeof propostaShape> = {
       // Este é o ÚNICO desfecho em que a mensagem pode ser repetida ao
       // cliente — ele aconteceu de verdade. Os de baixo continuam sendo do
       // fluxo interno, para o modelo decidir o que fazer em seguida.
+      //
+      // O E-MAIL de ficha vazia chega pelo mesmo motivo, na variante com
+      // `email`: mesma auditoria, e o retorno diz ao modelo QUAL dado entrou.
       if (r.motivo === "aplicado_automaticamente") {
         await audit({
           action: "contact.field_auto_applied",
@@ -360,11 +366,22 @@ export const crmProposeContactField: McpToolDefinition<typeof propostaShape> = {
             ...a.metadataActor,
             campo: input.campo,
             old_value: null,
-            new_value: r.telefone,
+            new_value: "email" in r ? r.email : r.telefone,
             automatico: true,
             legal_basis: "L-05 transactional (dado informado pelo titular em atendimento iniciado por ele)",
           },
         });
+        if ("email" in r) {
+          return {
+            proposta_criada: false,
+            motivo: r.motivo,
+            email: r.email,
+            mensagem:
+              "este contato estava SEM e-mail e o endereço que a pessoa informou foi GRAVADO no cadastro " +
+              `(${r.email}); pode dizer ao cliente que ficou anotado. ` +
+              "Um e-mail que já existia no cadastro nunca é substituído por esta chamada.",
+          };
+        }
         return {
           proposta_criada: false,
           motivo: r.motivo,
@@ -610,6 +627,28 @@ export const crmUpdateContact: McpToolDefinition<typeof atualizacaoShape> = {
         });
         propostas.push({ campo, criada: true, motivo: "aguardando_confirmacao", proposta_id: r.id });
       } else {
+        // O dado de ficha vazia (telefone ou e-mail, com a opção da organização
+        // ligada) pode ter sido GRAVADO por `proporDadoDoContato` também por
+        // esta porta. Escrita automática sem auditoria não existe: o registro é
+        // o mesmo de `crm_propose_contact_field`, sem o `trecho`.
+        if (r.motivo === "aplicado_automaticamente") {
+          await audit({
+            action: "contact.field_auto_applied",
+            actorUserId: a.actorUserId,
+            organizationId: ctx.organizationId,
+            resourceType: "contact",
+            resourceId: contact_id,
+            requestId: ctx.requestId,
+            metadata: {
+              ...a.metadataActor,
+              campo,
+              old_value: null,
+              new_value: "email" in r ? r.email : r.telefone,
+              automatico: true,
+              legal_basis: "L-05 transactional (dado informado pelo titular em atendimento iniciado por ele)",
+            },
+          });
+        }
         propostas.push({ campo, criada: false, motivo: r.motivo });
       }
     }
