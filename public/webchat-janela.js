@@ -1015,8 +1015,9 @@
      * a ESTA conversa: ela pode estar pausada nesta conversa, com uma pessoa atendendo, com o
      * teto de respostas do visitante anônimo estourado ou sem crédito. A janela não tem como
      * saber de nenhum desses casos. Por isso o prazo é limitado (45 s) e o indicador some em
-     * qualquer evento que chegue pelo fluxo, e não só numa resposta: melhor sumir cedo do que
-     * prometer por muito tempo uma resposta que não vem.
+     * qualquer evento NOVO que chegue pelo fluxo, e não só numa resposta: melhor sumir cedo do
+     * que prometer por muito tempo uma resposta que não vem. Só a mensagem que a janela já
+     * desenhou não conta (ver `tratarEvento`).
      *
      * O texto "Digitando…" fica para o leitor de tela, anunciado sem interromper (`aria-live`
      * educado). A animação é do script, e não entra para quem pediu menos movimento.
@@ -1944,18 +1945,24 @@
 
     function tratarEvento(ev) {
       estado.tentativas = 0;
-      // Qualquer evento do fluxo tira o indicador de digitação: resposta, ou um evento de outro
-      // tipo que o servidor venha a mandar (mudança de atendimento, por exemplo).
+      var dados = null;
+      if (ev.evento === "mensagem") {
+        try {
+          dados = JSON.parse(ev.dados);
+        } catch (erro) {
+          dados = null;
+        }
+      }
+      // A mensagem que esta janela já desenhou não é novidade. O fluxo a repete de propósito a
+      // cada reabertura (é assim que a resposta chega a todas as abas do visitante), e ela não
+      // pode tirar o indicador de quem acabou de perguntar e ainda espera a resposta.
+      var repetida = !!dados && typeof dados.id === "string" && recebidos[dados.id] === true;
+      if (repetida) return;
+      // Qualquer OUTRO evento do fluxo tira o indicador de digitação: resposta nova, ou um evento
+      // de outro tipo que o servidor venha a mandar (mudança de atendimento, por exemplo).
       removerDigitando();
       if (ev.evento !== "mensagem") return;
-      var dados = null;
-      try {
-        dados = JSON.parse(ev.dados);
-      } catch (erro) {
-        return;
-      }
       if (!dados || typeof dados.id !== "string" || typeof dados.texto !== "string") return;
-      if (recebidos[dados.id] === true) return;
       recebidos[dados.id] = true;
       mostrarResposta(dados);
       if (estado.aguardandoAbertura) liberarCampoDaAbertura();

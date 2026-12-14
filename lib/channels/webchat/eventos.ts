@@ -375,7 +375,8 @@ export interface AbrirFluxoParams {
  * Sem canal (não conectou, realtime desligado), o stream cai no fallback de antes: lê o banco a
  * cada `intervaloMs`. O contrato de resposta é o mesmo nos dois modos.
  *
- * Fecha ao passar de `duracaoMs`; a janela reabre e recebe o que ainda estiver `sent`.
+ * Fecha ao passar de `duracaoMs`; a janela reabre e recebe o que ainda estiver `sent`, mais o
+ * que outra janela do mesmo visitante recebeu há pouco (ver o cabeçalho do arquivo).
  * Desconexão normal (cancelamento ou aborto) não registra erro. Erro de leitura registra sem
  * detalhe do banco.
  */

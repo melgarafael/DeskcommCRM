@@ -2,7 +2,7 @@
  * O histórico da conversa do visitante, para a janela redesenhar depois de uma recarga.
  *
  * Sem isto, recarregar a página deixava a janela vazia: as mensagens já entregues não voltam
- * pelo fluxo (ele só entrega o que ainda está `sent`).
+ * pelo fluxo (ele só entrega o que ainda está `sent` e o que saiu há pouco por outra janela).
  *
  * ─── De quem é a conversa ──────────────────────────────────────────────────
  *

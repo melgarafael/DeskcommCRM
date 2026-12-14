@@ -110,6 +110,27 @@ async function gravarSaida(organizacao: string, conversaId: string, texto: strin
   );
 }
 
+/** Uma resposta que um stream do visitante já entregou (`delivered`) há `haSegundos` segundos. */
+async function gravarSaidaEntregue(
+  organizacao: string,
+  conversaId: string,
+  texto: string,
+  haSegundos: number,
+): Promise<void> {
+  const [conversa] = await consulta(
+    "select contact_id, channel_session_id from conversations where id = $1 and organization_id = $2",
+    [conversaId, organizacao],
+  );
+  if (!conversa) throw new Error("conversa_de_teste_ausente");
+  await consulta(
+    `insert into messages (organization_id, conversation_id, contact_id, channel_session_id, external_id,
+                           direction, sent_via, status, type, body, sent_at, delivered_at)
+     values ($1, $2, $3, $4, $5, 'outbound', 'ai', 'delivered', 'text', $6,
+             now() - make_interval(secs => $7), now() - make_interval(secs => $7))`,
+    [organizacao, conversaId, conversa.contact_id, conversa.channel_session_id, `wc:out:${randomUUID()}`, texto, haSegundos],
+  );
+}
+
 beforeAll(async () => {
   const anterior = await consulta("select valor from platform_config where chave = 'MODULO_CANAL_WEBCHAT'");
   moduloAnterior = anterior[0] ? ((anterior[0].valor as string | null) ?? null) : undefined;
@@ -272,6 +293,37 @@ describe("chat no site · a leitura das respostas não atravessa organização",
   it("ler a conversa de A com a organização de B devolve vazio, e o contrário também", async () => {
     expect(await lerSaidasNovas(admin, { organizationId: ORG_B, conversationId: conversaA1, limite: 50 })).toEqual([]);
     expect(await lerSaidasNovas(admin, { organizationId: ORG_A, conversationId: conversaB1, limite: 50 })).toEqual([]);
+  });
+
+  it("com a folga de outra janela: traz o `delivered` recente da PRÓPRIA conversa, e só dela", async () => {
+    await gravarSaidaEntregue(ORG_A, conversaA1, "entregue ha pouco em A1", 5);
+    await gravarSaidaEntregue(ORG_A, conversaA1, "entregue faz tempo em A1", 600);
+    await gravarSaidaEntregue(ORG_B, conversaB1, "entregue ha pouco em B1", 5);
+    const entreguesDesde = new Date(Date.now() - 120_000);
+
+    const deA1 = await lerSaidasNovas(admin, {
+      organizationId: ORG_A,
+      conversationId: conversaA1,
+      limite: 50,
+      entreguesDesde,
+    });
+    const textos = deA1.map((s) => s.texto);
+    expect(textos).toContain("resposta para A1");
+    expect(textos).toContain("entregue ha pouco em A1");
+    expect(textos).not.toContain("entregue faz tempo em A1");
+    expect(textos).not.toContain("entregue ha pouco em B1");
+    expect(textos).not.toContain("resposta para B1");
+    // Só a que já saiu por outra janela vem marcada: o stream a mostra sem tocar no estado.
+    expect(deA1.find((s) => s.texto === "entregue ha pouco em A1")!.jaEntregue).toBe(true);
+    expect(deA1.find((s) => s.texto === "resposta para A1")!.jaEntregue).toBeUndefined();
+
+    // Organização trocada: vazio, com a folga ligada também.
+    expect(
+      await lerSaidasNovas(admin, { organizationId: ORG_B, conversationId: conversaA1, limite: 50, entreguesDesde }),
+    ).toEqual([]);
+    expect(
+      await lerSaidasNovas(admin, { organizationId: ORG_A, conversationId: conversaB1, limite: 50, entreguesDesde }),
+    ).toEqual([]);
   });
 
   it("dois visitantes da mesma organização não leem a conversa um do outro", async () => {
