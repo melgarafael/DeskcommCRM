@@ -823,7 +823,7 @@ function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promis
           />
           <p className="text-xs text-muted-foreground">
             {t(
-              "Três pontos aparecem depois que o visitante envia, até a resposta chegar ou passarem 45 segundos. Só com o atendimento aberto.",
+              "Três pontos aparecem depois que o visitante envia, até a resposta chegar ou passarem 20 segundos. Só com o atendimento aberto.",
             )}
           </p>
         </div>

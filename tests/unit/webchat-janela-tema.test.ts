@@ -825,7 +825,7 @@ describe("janela moderna: aviso de tema para a bolha e botão de enviar em ícon
 
 describe("indicador de digitação (mostrar_digitando)", () => {
   const LIGADO = { ...SEM_COLETA, mostrar_digitando: true } as const;
-  const PRAZO_MS = 45_000;
+  const PRAZO_MS = 20_000;
 
   function indicador(): HTMLElement | null {
     return document.querySelector<HTMLElement>(".msg-digitando");
@@ -886,7 +886,7 @@ describe("indicador de digitação (mostrar_digitando)", () => {
     expect(linhas("atendente").pop()!.textContent).toContain("Olá! Em que posso ajudar?");
   });
 
-  it("some sozinho depois de 45 s sem resposta", async () => {
+  it("some sozinho depois de 20 s sem resposta", async () => {
     const b = await abrirJanela(LIGADO);
     await aceitar();
     await digitarEEnviar("Oi");
@@ -1121,5 +1121,34 @@ describe("botões de opção: casos de borda (indisponível, envio em voo, recar
     await aceitar();
     expect(document.querySelector(".opcoes")).toBeNull();
     expect(linhas("atendente")[0]!.querySelector(".msg-texto")!.textContent).toBe(texto);
+  });
+});
+
+describe("indicador de digitação: some em qualquer evento do fluxo", () => {
+  const LIGADO = { ...SEM_COLETA, mostrar_digitando: true } as const;
+
+  it.each([
+    ["um evento de outro tipo (mudança de atendimento, por exemplo)", "event: atendimento\ndata: {\"estado\":\"fechado\"}\n\n"],
+    ["um evento sem nome", "data: {\"qualquer\":1}\n\n"],
+    ["uma mensagem que a janela já tinha mostrado", evento("m0", "Repetida")],
+    ["uma mensagem com corpo que não lê", "event: mensagem\ndata: {nao-e-json\n\n"],
+  ])("%s tira os três pontos", async (_nome, pedaco) => {
+    const b = await abrirJanela(LIGADO, { eventos: [evento("m0", "Repetida")] });
+    await aceitar();
+    await digitarEEnviar("Oi");
+    expect(document.querySelector(".msg-digitando")).not.toBeNull();
+
+    b.proximosEventos([pedaco]);
+    await reabrirFluxo(b);
+    expect(document.querySelector(".msg-digitando")).toBeNull();
+  });
+
+  it("comentário do fluxo (o `: conectado` de toda abertura) NÃO tira o indicador", async () => {
+    const b = await abrirJanela(LIGADO);
+    await aceitar();
+    await digitarEEnviar("Oi");
+    b.proximosEventos([": conectado\n\n: modo=push\n\n"]);
+    await reabrirFluxo(b);
+    expect(document.querySelector(".msg-digitando")).not.toBeNull();
   });
 });

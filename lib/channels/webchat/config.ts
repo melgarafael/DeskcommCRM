@@ -226,7 +226,7 @@ export const temaDoChatSchema = z
     /**
      * Indicador de "digitando" (três pontos) depois que o visitante envia, enquanto a resposta
      * não chega. É só da janela: o servidor não manda sinal de digitação. Aparece com o
-     * atendimento `aberto` e some na próxima resposta ou depois de 45 s. Ausente = desligado.
+     * atendimento `aberto` e some no próximo evento do fluxo ou depois de 20 s. Ausente = desligado.
      */
     mostrar_digitando: z.boolean().optional(),
   })

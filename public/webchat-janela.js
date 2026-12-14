@@ -123,8 +123,9 @@
   // enviaria outra. Rótulo assim não vira botão. O U+200D fica de fora: é a liga dos emojis.
   var CONTROLE_OU_DIRECAO = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
   var ROTULO_DO_GRUPO_DE_OPCOES = "Opções de resposta";
-  // Indicador de digitação: quanto tempo os três pontos esperam por uma resposta.
-  var TEMPO_MAXIMO_DIGITANDO_MS = 45000;
+  // Indicador de digitação: quanto tempo os três pontos esperam por uma resposta. Curto de
+  // propósito: a janela não sabe se a IA vai mesmo responder (ver `mostrarDigitando`).
+  var TEMPO_MAXIMO_DIGITANDO_MS = 20000;
   var TEXTO_DIGITANDO = "Digitando…";
 
   /* ---------- funções puras (testadas) ---------- */
@@ -821,9 +822,16 @@
 
     /**
      * Três pontos no lugar onde a resposta vai aparecer, depois que o visitante envia. É da
-     * janela, e não do servidor: ela não sabe se alguém está digitando, só que há atendimento
-     * aberto e uma resposta a caminho. Por isso só aparece com o atendimento `aberto` (fora do
-     * horário ou sem agente, prometeria uma resposta que não vem) e some sozinho no prazo.
+     * janela, e não do servidor: ela não sabe se alguém está digitando. Só aparece com o
+     * atendimento `aberto` (fora do horário ou sem agente, prometeria uma resposta que não vem).
+     *
+     * `aberto` quer dizer só isto: a conexão tem um agente publicado, não pausado, dentro do
+     * horário dele (e a leitura que falha também vira `aberto`). NÃO diz se a IA vai responder
+     * a ESTA conversa: ela pode estar pausada nesta conversa, com uma pessoa atendendo, com o
+     * teto de respostas do visitante anônimo estourado ou sem crédito. A janela não tem como
+     * saber de nenhum desses casos. Por isso o prazo é curto (20 s) e o indicador some em
+     * qualquer evento que chegue pelo fluxo, e não só numa resposta: melhor sumir cedo do que
+     * prometer por muito tempo uma resposta que não vem.
      *
      * O texto "Digitando…" fica para o leitor de tela, anunciado sem interromper (`aria-live`
      * educado). A animação é do script, e não entra para quem pediu menos movimento.
@@ -1527,6 +1535,9 @@
 
     function tratarEvento(ev) {
       estado.tentativas = 0;
+      // Qualquer evento do fluxo tira o indicador de digitação: resposta, ou um evento de outro
+      // tipo que o servidor venha a mandar (mudança de atendimento, por exemplo).
+      removerDigitando();
       if (ev.evento !== "mensagem") return;
       var dados = null;
       try {
