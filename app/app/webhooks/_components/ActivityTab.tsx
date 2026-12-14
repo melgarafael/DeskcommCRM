@@ -49,7 +49,11 @@ function statusBadgeVariant(
   return "warning";
 }
 
-function statusBadgeLabel(status: AutomationRuleRunRow["status"], t: (texto: string) => string): string {
+function statusBadgeLabel(
+  run: AutomationRuleRunRow,
+  t: (texto: string) => string,
+): string {
+  const status = run.status;
   if (status === "success") return t("Sucesso");
   if (status === "failed") return t("Falhou");
   // "Aguardando envio", e não "Aguardando horário": desde que o agregador passou
@@ -57,7 +61,15 @@ function statusBadgeLabel(status: AutomationRuleRunRow["status"], t: (texto: str
   // desconectado, transporte não configurado), o rótulo antigo afirmava uma
   // causa — o relógio — que muitas vezes não é a certa. A causa exata aparece
   // na linha da ação, logo abaixo, onde ela pode ser específica.
-  if (status === "adiado") return t("Aguardando envio");
+  //
+  // #6168 — a espera que NÃO é de envio (o arquivamento que aguarda o turno da
+  // IA terminar) não pode ser anunciada como "Aguardando envio": o selo passou
+  // a olhar o motivo da espera. O genérico é SÓ do turno em curso: a fila do
+  // canal (`aguardando_o_canal`, transporte não configurado) também chega aqui
+  // como `adiado`, e essa é espera de envio de verdade.
+  if (status === "adiado") {
+    return run.actions_result[0]?.detail?.reason === "turno_em_curso" ? t("Aguardando") : t("Aguardando envio");
+  }
   return t("Parcial");
 }
 
@@ -600,7 +612,7 @@ export function ActivityTab() {
                   <CardTitle className="truncate text-sm">
                     {run.automation_rules?.name ?? t("Automação removida")}
                   </CardTitle>
-                  <Badge variant={statusBadgeVariant(run.status)}>{statusBadgeLabel(run.status, t)}</Badge>
+                  <Badge variant={statusBadgeVariant(run.status)}>{statusBadgeLabel(run, t)}</Badge>
                 </div>
                 <p className="text-xs text-muted-foreground">{relativeCreatedAt(run.created_at, localeDaData)}</p>
               </CardHeader>
