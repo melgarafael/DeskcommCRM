@@ -38,7 +38,7 @@ export function SaldoDaIaBanner() {
 
   return (
     <AvisoFechavel
-      chave="saldo-da-ia"
+      chave={`saldo-da-ia:${activeOrg.orgId}`}
       versao={versao}
       role="alert"
       className={cn(
