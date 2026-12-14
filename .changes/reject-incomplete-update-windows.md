@@ -1,12 +1,9 @@
 ---
 impacto: nada_mudou
 secao: corrigido
-titulo: The update agent warns about incomplete maintenance windows
+titulo: O agente da VPS recusa a janela de manutenção escrita pela metade
 ---
 
-If a minute or hour field in `SYSTEM_UPDATE_WINDOW` ends with a comma or a
-slash, the agent now warns in `.update-agent.log` and runs the requested
-update on the next check, as it does for other invalid windows. Previously,
-it silently interpreted the unfinished expression and could delay the update.
+Se o campo de minuto ou de hora de `SYSTEM_UPDATE_WINDOW` termina em vírgula ou em barra (ex.: `*/5 15, * * *`), o agente agora avisa no `.update-agent.log` e executa a atualização pedida na próxima rodada, como já fazia com outras janelas inválidas. Antes, ele lia a expressão incompleta em silêncio e podia adiar a atualização.
 
-Credit: @samirhvbr.
+Contribuição de @samirhvbr (#6084).
