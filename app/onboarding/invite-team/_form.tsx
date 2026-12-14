@@ -16,13 +16,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { sendOnboardingInvites } from "@/app/actions/onboarding/sendOnboardingInvites";
-import { ROLES, type Role } from "@/lib/schemas/team";
-import { ROTULO_DO_PAPEL } from "@/lib/auth/types";
+import { PAPEIS_ATRIBUIVEIS, ROTULO_DO_PAPEL, type PapelAtribuivel } from "@/lib/auth/types";
 
 export function InviteTeamForm() {
   const t = useT();
   const [emailsRaw, setEmailsRaw] = useState("");
-  const [role, setRole] = useState<Role>("agent");
+  const [role, setRole] = useState<PapelAtribuivel>("agent");
   const [undelivered, setUndelivered] = useState<{ email: string; accept_url: string }[]>([]);
   const [pending, startTransition] = useTransition();
 
@@ -83,7 +82,7 @@ export function InviteTeamForm() {
 
       <div className="space-y-2">
         <Label htmlFor="role">{t("O que essas pessoas podem fazer")}</Label>
-        <Select value={role} onValueChange={(v) => setRole(v as Role)}>
+        <Select value={role} onValueChange={(v) => setRole(v as PapelAtribuivel)}>
           <SelectTrigger id="role">
             <SelectValue />
           </SelectTrigger>
@@ -92,8 +91,10 @@ export function InviteTeamForm() {
               Os valores do banco (viewer, agent, manager, admin) apareciam
               crus no seletor. O produto já traduz esses papéis em
               `ROTULO_DO_PAPEL` — a tela do wizard era a única que não usava.
+              E, desde a #6103, o wizard convida pelo mesmo vocabulário da
+              Equipe: dois papéis, os de `PAPEIS_ATRIBUIVEIS`.
             */}
-            {ROLES.map((r) => (
+            {PAPEIS_ATRIBUIVEIS.map((r) => (
               <SelectItem key={r} value={r}>
                 {t(ROTULO_DO_PAPEL[r])}
               </SelectItem>

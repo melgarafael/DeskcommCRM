@@ -68,6 +68,29 @@ export function escreveComoPlatformAdmin(
 /** Papéis que uma PESSOA pode ter. Espelha `user_organizations_role_check`. */
 export const PAPEIS_HUMANOS: ReadonlyArray<Role> = ["viewer", "agent", "manager", "admin"];
 
+/**
+ * Os papéis que a EQUIPE oferece (#6103): Atendente (`agent`) e Administrador
+ * (`admin`).
+ *
+ * `PAPEIS_HUMANOS` continua com os quatro porque o CHECK do banco continua com
+ * os quatro: quem já é `manager` ou `viewer` MANTÉM o vínculo, e a linha dele na
+ * Equipe segue mostrando o papel atual até alguém trocar. Esta lista governa o
+ * outro lado da pergunta — o que se PODE CONCEDER. Ela é a fonte do `z.enum`
+ * das rotas de convite, de criação de pessoa e de troca de papel, e dos
+ * seletores que saem delas.
+ *
+ * A distinção é o ponto: enquanto "dois papéis" morasse só no `<Select>`, uma
+ * requisição fora da tela criava Gerente de novo e o produto continuava com
+ * quatro papéis de fato. Papel escondido é papel que volta na próxima chamada.
+ *
+ * `viewer` fica de fora: a issue é sobre a dúvida Gerente × Administrador, e o
+ * dono do produto não decidiu se "Somente leitura" continua como terceira
+ * opção. `ai_operator` não entra por construção — é papel de token de agente,
+ * não de pessoa.
+ */
+export const PAPEIS_ATRIBUIVEIS = ["agent", "admin"] as const;
+export type PapelAtribuivel = (typeof PAPEIS_ATRIBUIVEIS)[number];
+
 /** Rótulo pt-BR para quem configura. `ai_operator` nunca aparece em seletor de time. */
 export const ROTULO_DO_PAPEL: Record<Role, string> = {
   viewer: "Somente leitura",

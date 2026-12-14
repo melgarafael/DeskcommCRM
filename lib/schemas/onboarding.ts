@@ -4,6 +4,8 @@
  */
 import { z } from "zod";
 
+import { papelConcedivelSchema } from "./team";
+
 export const welcomeSchema = z.object({
   display_name: z.string().min(2).max(120),
   /**
@@ -128,7 +130,10 @@ export const inviteOnboardingSchema = z.object({
     .array(
       z.object({
         email: z.string().email(),
-        role: z.enum(["viewer", "agent", "manager", "admin"]),
+        // #6103: o wizard convida pelo MESMO verbo que a Equipe — Atendente e
+        // Administrador. A lista mora em `lib/auth/types.ts` (`PAPEIS_ATRIBUIVEIS`),
+        // atrás deste schema, para os dois caminhos não divergirem.
+        role: papelConcedivelSchema,
       }),
     )
     .min(1)
