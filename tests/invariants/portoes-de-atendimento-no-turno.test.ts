@@ -526,6 +526,12 @@ describe("sem régua nenhuma", () => {
     esperaResposta(await turno());
     expect(passosSemPais()).toEqual(["fala com o cliente"]);
   });
+
+  it("número sem agente publicado: nenhuma régua barra nem consulta o banco", async () => {
+    await pool.query("update ai_agents set published_version_id = null where id = $1", [AGENT]);
+    esperaResposta(await responder("Oi"));
+    expect(passosSemPais()).toEqual(["fala com o cliente"]);
+  });
 });
 
 describe("o público do agente", () => {
@@ -597,6 +603,14 @@ describe("o filtro de palavra-chave", () => {
     await mensagem("Abrimos sim!", { direcao: "outbound", via: "user" });
     await esperaSilencio(await responder("", { inboundId }));
     expect(paradas()[0]?.campos).toMatchObject({ mensagens_pendentes: 1 });
+  });
+
+  it("sem texto nenhum a julgar, atende: o filtro só cala quem ele leu", async () => {
+    await publicar(filtro);
+    const inboundId = await mensagem(" ");
+    await mensagem("Abrimos sim!", { direcao: "outbound", via: "user" });
+    esperaResposta(await responder("", { inboundId }));
+    expect(passosSemPais()).toEqual(["lê se já respondeu", "fala com o cliente"]);
   });
 
   it.each(SEM_MENSAGEM_NOVA)("%s: não passa pelo filtro", async (_nome, turno) => {
