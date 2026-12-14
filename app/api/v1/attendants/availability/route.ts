@@ -37,12 +37,14 @@ import { createAdminClient } from "@/lib/supabase/admin";
 export const dynamic = "force-dynamic";
 
 const SELECT_COLS =
-  "user_id, is_available, capacity, schedule, updated_at, last_heartbeat_at";
+  "user_id, is_available, capacity, capacity_unlimited, online_any_time, schedule, updated_at, last_heartbeat_at";
 
 interface AvailabilityRow {
   user_id: string;
   is_available: boolean;
   capacity: number;
+  capacity_unlimited: boolean;
+  online_any_time: boolean;
   schedule: unknown;
   updated_at: string | null;
   last_heartbeat_at: string | null;
@@ -167,6 +169,8 @@ export async function GET(req: NextRequest): Promise<Response> {
     email: names.get(m.userId)?.email ?? null,
     is_available: m.disponivel,
     capacity: m.capacidade,
+    capacity_unlimited: m.capacidadeSemLimite,
+    online_any_time: m.onlineAQualquerHora,
     schedule: m.agenda,
     updated_at: m.atualizadoEm,
     current_load: m.cargaAtual,

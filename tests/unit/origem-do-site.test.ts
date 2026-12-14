@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   CHAVES_DE_UTM,
@@ -6,6 +6,7 @@ import {
   estamparOrigemDaPagina,
   extrairOrigemDaPagina,
   montarCodigoDeOrigemDoSite,
+  normalizarUtm,
   TAMANHO_MAXIMO_DO_CODIGO,
 } from "@/lib/leads/origem-do-site";
 
@@ -150,6 +151,237 @@ describe("a estampagem no contato", () => {
     });
   });
 
+  // ─── O `fbc` (#5190) ──────────────────────────────────────────────────────
+  const FBCLID = "IwZXh0bgNhZW0BMABwZG9mA2FkaWQ_aem_sCQGDxQ4J562Tyyhpw7vtg";
+  const metadataGravado = (chamadas: Record<string, unknown>[]) =>
+    chamadas[0]!.p_metadata as Record<string, unknown>;
+
+  it("com `fbclid`, grava o `fbc` com a hora do CLIQUE, não a da mensagem", async () => {
+    const { admin, chamadas } = bancoDeMentira();
+    await estamparOrigemDaPagina(admin, "org-1", "contato-1", {
+      utm: { utm_source: "an", fbclid: FBCLID },
+      capturadaEm: "2026-11-20T12:07:30.000Z",
+      cliqueEm: "2026-11-20T12:00:00.000Z",
+    });
+    expect(metadataGravado(chamadas)).toMatchObject({
+      fbclid: FBCLID,
+      fbc: `fb.1.${Date.parse("2026-11-20T12:00:00.000Z")}.${FBCLID}`,
+      origem_capturada_em: "2026-11-20T12:07:30.000Z",
+    });
+  });
+
+  it("sem clique gravado (código `[dk1:]`), a hora é a da leitura do código", async () => {
+    const { admin, chamadas } = bancoDeMentira();
+    await estamparOrigemDaPagina(admin, "org-1", "contato-1", {
+      utm: { utm_source: "ig", fbclid: FBCLID },
+      capturadaEm: "2026-11-20T12:07:30.000Z",
+    });
+    expect(metadataGravado(chamadas).fbc).toBe(
+      `fb.1.${Date.parse("2026-11-20T12:07:30.000Z")}.${FBCLID}`,
+    );
+  });
+
+  it("`fbclid` de exatamente 200 caracteres pode ser um corte antigo: não ganha `fbc`", async () => {
+    const { admin, chamadas } = bancoDeMentira();
+    await estamparOrigemDaPagina(admin, "org-1", "contato-1", {
+      utm: { utm_source: "ig", fbclid: "a".repeat(200) },
+      capturadaEm: "2026-11-20T12:07:30.000Z",
+      cliqueEm: "2026-11-20T12:00:00.000Z",
+    });
+    expect(metadataGravado(chamadas)).not.toHaveProperty("fbc");
+    expect(metadataGravado(chamadas).fbclid).toHaveLength(200);
+  });
+
+  it("origem deduzida pelo horário não ganha `fbc`: o clique pode ser de outra pessoa", async () => {
+    const { admin, chamadas } = bancoDeMentira();
+    await estamparOrigemDaPagina(
+      admin,
+      "org-1",
+      "contato-1",
+      { utm: { utm_source: "ig", fbclid: FBCLID }, capturadaEm: "2026-11-20T12:07:30.000Z" },
+      { inferidaPor: "horario", sourceAnterior: "whatsapp" },
+    );
+    expect(metadataGravado(chamadas)).not.toHaveProperty("fbc");
+    expect(metadataGravado(chamadas).origem_inferida_por).toBe("horario");
+  });
+
+  it("sem `fbclid` não há `fbc`", async () => {
+    const { admin, chamadas } = bancoDeMentira();
+    await estamparOrigemDaPagina(admin, "org-1", "contato-1", {
+      utm: { utm_source: "instagram" },
+      capturadaEm: "2026-11-20T12:07:30.000Z",
+    });
+    expect(metadataGravado(chamadas)).not.toHaveProperty("fbc");
+  });
+
+  it("cookies do Pixel (#5391): fbc do cookie vence o remontado do fbclid e fbp é gravado junto", async () => {
+    const cookieFbc = `fb.2.1700000000123.${FBCLID}`;
+    const cookieFbp = "fb.1.1700000000123.1098115397";
+    const { admin, chamadas } = bancoDeMentira();
+    await estamparOrigemDaPagina(admin, "org-1", "contato-1", {
+      utm: { utm_source: "ig", fbclid: FBCLID },
+      capturadaEm: "2026-11-20T12:07:30.000Z",
+      cliqueEm: "2026-11-20T12:00:00.000Z",
+      cookiesDoPixel: { fbc: cookieFbc, fbp: cookieFbp },
+    });
+    expect(metadataGravado(chamadas)).toMatchObject({
+      fbclid: FBCLID,
+      fbc: cookieFbc,
+      fbp: cookieFbp,
+    });
+  });
+
+  it("cookie fbc de clique velho perde para o fbclid novo do clique atual; fbp permanece (C10)", async () => {
+    const fbclidNovo = "IwZXh0bgCliqueNovo_aem_Sintetico999";
+    const cookieFbcVelho = "fb.1.1690000000000.IwZXh0bgCliqueVelho_aem_Antigo111";
+    const cookieFbp = "fb.1.1700000000123.1098115397";
+    const { admin, chamadas } = bancoDeMentira();
+    await estamparOrigemDaPagina(admin, "org-1", "contato-1", {
+      utm: { utm_source: "ig", fbclid: fbclidNovo },
+      capturadaEm: "2026-11-20T12:07:30.000Z",
+      cliqueEm: "2026-11-20T12:00:00.000Z",
+      cookiesDoPixel: { fbc: cookieFbcVelho, fbp: cookieFbp },
+    });
+    expect(metadataGravado(chamadas)).toMatchObject({
+      fbclid: fbclidNovo,
+      fbc: `fb.1.${Date.parse("2026-11-20T12:00:00.000Z")}.${fbclidNovo}`,
+      fbp: cookieFbp,
+    });
+  });
+
+  it("cookie fbc com o mesmo fbclid (mesmo contendo ponto na cauda) mantém o timestamp do cookie (C10)", async () => {
+    const fbclidComPonto = "IwAR.parte1.parte2_Sintetico";
+    const cookieFbc = `fb.2.1700000000123.${fbclidComPonto}`;
+    const { admin, chamadas } = bancoDeMentira();
+    await estamparOrigemDaPagina(admin, "org-1", "contato-1", {
+      utm: { utm_source: "ig", fbclid: fbclidComPonto },
+      capturadaEm: "2026-11-20T12:07:30.000Z",
+      cliqueEm: "2026-11-20T12:00:00.000Z",
+      cookiesDoPixel: { fbc: cookieFbc },
+    });
+    expect(metadataGravado(chamadas).fbc).toBe(cookieFbc);
+  });
+
+  it("cookie fbc com sufixo da Meta (8 ou 2 legado) e mesmo fbclid vence o remontado e preserva o sufixo (C10/C13)", async () => {
+    for (const sufixo of ["ABcD_9-z", "AB"]) {
+      const cookieFbc = `fb.2.1700000000123.${FBCLID}.${sufixo}`;
+      const cookieFbp = `fb.1.1700000000123.1098115397.${sufixo}`;
+      const { admin, chamadas } = bancoDeMentira();
+      await estamparOrigemDaPagina(admin, "org-1", "contato-1", {
+        utm: { utm_source: "ig", fbclid: FBCLID },
+        capturadaEm: "2026-11-20T12:07:30.000Z",
+        cliqueEm: "2026-11-20T12:00:00.000Z",
+        cookiesDoPixel: { fbc: cookieFbc, fbp: cookieFbp },
+      });
+      expect(metadataGravado(chamadas)).toMatchObject({
+        fbclid: FBCLID,
+        fbc: cookieFbc,
+        fbp: cookieFbp,
+      });
+    }
+
+    const fbclid512 = "A".repeat(512);
+    const cookieFbc512 = `fb.2.1700000000123.${fbclid512}.ABcDEFGh`;
+    const { admin, chamadas } = bancoDeMentira();
+    await estamparOrigemDaPagina(admin, "org-1", "contato-1", {
+      utm: { utm_source: "ig", fbclid: fbclid512 },
+      capturadaEm: "2026-11-20T12:07:30.000Z",
+      cliqueEm: "2026-11-20T12:00:00.000Z",
+      cookiesDoPixel: { fbc: cookieFbc512 },
+    });
+    expect(metadataGravado(chamadas).fbc).toBe(cookieFbc512);
+  });
+
+  it("cookie fbc com sufixo da Meta mas fbclid diferente (ou sufixo inválido) perde para o remontado (C10/C13)", async () => {
+    const fbclidNovo = "IwZXh0bgCliqueNovo_aem_Sintetico999";
+    const cookieFbcOutroClique = "fb.1.1690000000000.IwZXh0bgCliqueVelho_aem_Antigo111.ABcDEFGh";
+    const cookieFbpComSufixo = "fb.1.1700000000123.1098115397.ABcDEFGh";
+    const { admin, chamadas } = bancoDeMentira();
+    await estamparOrigemDaPagina(admin, "org-1", "contato-1", {
+      utm: { utm_source: "ig", fbclid: fbclidNovo },
+      capturadaEm: "2026-11-20T12:07:30.000Z",
+      cliqueEm: "2026-11-20T12:00:00.000Z",
+      cookiesDoPixel: { fbc: cookieFbcOutroClique, fbp: cookieFbpComSufixo },
+    });
+    expect(metadataGravado(chamadas)).toMatchObject({
+      fbclid: fbclidNovo,
+      fbc: `fb.1.${Date.parse("2026-11-20T12:00:00.000Z")}.${fbclidNovo}`,
+      fbp: cookieFbpComSufixo,
+    });
+
+    for (const sufixoInvalido of ["A", "ABcDEFGh9", "ab~cd"]) {
+      const { admin: admin2, chamadas: chamadas2 } = bancoDeMentira();
+      await estamparOrigemDaPagina(admin2, "org-1", "contato-1", {
+        utm: { utm_source: "ig", fbclid: fbclidNovo },
+        capturadaEm: "2026-11-20T12:07:30.000Z",
+        cliqueEm: "2026-11-20T12:00:00.000Z",
+        cookiesDoPixel: { fbc: `fb.2.1700000000123.${fbclidNovo}.${sufixoInvalido}` },
+      });
+      expect(metadataGravado(chamadas2).fbc).toBe(
+        `fb.1.${Date.parse("2026-11-20T12:00:00.000Z")}.${fbclidNovo}`,
+      );
+    }
+  });
+
+  it("sem fbclid no clique, o fbc do cookie entra normalmente (C10)", async () => {
+    const cookieFbc = `fb.1.1700000000123.${FBCLID}`;
+    const { admin, chamadas } = bancoDeMentira();
+    await estamparOrigemDaPagina(admin, "org-1", "contato-1", {
+      utm: { utm_source: "ig" },
+      capturadaEm: "2026-11-20T12:07:30.000Z",
+      cliqueEm: "2026-11-20T12:00:00.000Z",
+      cookiesDoPixel: { fbc: cookieFbc },
+    });
+    expect(metadataGravado(chamadas).fbc).toBe(cookieFbc);
+  });
+
+  it("cookie fbc inválido cai de volta no fbc remontado pelo fbclid e mantém fbp válido", async () => {
+    const cookieFbp = "fb.1.1700000000123.1098115397";
+    const { admin, chamadas } = bancoDeMentira();
+    await estamparOrigemDaPagina(admin, "org-1", "contato-1", {
+      utm: { utm_source: "ig", fbclid: FBCLID },
+      capturadaEm: "2026-11-20T12:07:30.000Z",
+      cliqueEm: "2026-11-20T12:00:00.000Z",
+      cookiesDoPixel: { fbc: "invalido", fbp: cookieFbp },
+    });
+    expect(metadataGravado(chamadas).fbc).toBe(
+      `fb.1.${Date.parse("2026-11-20T12:00:00.000Z")}.${FBCLID}`,
+    );
+    expect(metadataGravado(chamadas).fbp).toBe(cookieFbp);
+  });
+
+  it("origem deduzida pelo horário nunca grava fbc nem fbp, mesmo se chegarem em cookiesDoPixel ou utm (#5391)", async () => {
+    const cookieFbc = `fb.1.1700000000123.${FBCLID}`;
+    const cookieFbp = "fb.1.1700000000123.1098115397";
+    const { admin, chamadas } = bancoDeMentira();
+    await estamparOrigemDaPagina(
+      admin,
+      "org-1",
+      "contato-1",
+      {
+        utm: { utm_source: "ig", fbclid: FBCLID, fbc: cookieFbc, fbp: cookieFbp },
+        capturadaEm: "2026-11-20T12:07:30.000Z",
+        cookiesDoPixel: { fbc: cookieFbc, fbp: cookieFbp },
+      },
+      { inferidaPor: "horario", sourceAnterior: "whatsapp" },
+    );
+    expect(metadataGravado(chamadas)).not.toHaveProperty("fbc");
+    expect(metadataGravado(chamadas)).not.toHaveProperty("fbp");
+    expect(metadataGravado(chamadas).origem_inferida_por).toBe("horario");
+  });
+
+  it("CHAVES_DE_UTM e normalizarUtm continuam só com chaves de campanha (sem fbc nem fbp)", () => {
+    expect(CHAVES_DE_UTM).not.toContain("fbc");
+    expect(CHAVES_DE_UTM).not.toContain("fbp");
+    expect(
+      normalizarUtm({
+        utm_source: "meta",
+        fbc: `fb.1.1700000000123.${FBCLID}`,
+        fbp: "fb.1.1700000000123.1098115397",
+      }),
+    ).toEqual({ utm_source: "meta" });
+  });
+
   it("devolve false e não lança quando o banco recusa", async () => {
     const { admin } = bancoDeMentira({ message: "permission denied" });
     await expect(
@@ -173,7 +405,8 @@ describe("o teto de tamanho do código", () => {
   it("o gerador recusa o que não caberia, em vez de emitir um link que não funciona", () => {
     // As dez chaves no teto de valor, com texto de quatro bytes por caractere.
     // O gerador corta cada valor em 200 unidades UTF-16 antes de montar — cada
-    // 🚀 ocupa duas, então sobram 100 por chave —, e o código fica com 5535
+    // 🚀 ocupa duas, então sobram 100 por chave. O `fbclid` sai inteiro (emoji
+    // não é identificador de clique), e as nove chaves que sobram dão 4986
     // caracteres, muito acima do teto. A página recebe `null` e sabe que não há
     // link — melhor do que um link que a ingestão ignoraria calada.
     const gigante = Object.fromEntries(
@@ -182,20 +415,24 @@ describe("o teto de tamanho do código", () => {
     expect(montarCodigoDeOrigemDoSite(gigante)).toBeNull();
   });
 
-  it("o pior caso plausível CABE: as dez chaves no teto de valor", () => {
-    // 2868 caracteres de base64url — o motivo de o teto ser o número que é. Se
+  it("o pior caso plausível CABE: nove rótulos no teto de valor e o `fbclid` no teto dele", () => {
+    // 3284 caracteres de base64url — o motivo de o teto ser o número que é. Se
     // este caso passasse a ser recusado, a página perderia link de campanha de
-    // verdade, e não de colagem aleatória.
-    const noLimite = Object.fromEntries(CHAVES_DE_UTM.map((chave) => [chave, "x".repeat(200)]));
+    // verdade, e não de colagem aleatória. Com o `fbclid` em 200, como os
+    // outros, eram 2868; ele atravessa inteiro até 512 desde a #5190.
+    const noLimite = Object.fromEntries(
+      CHAVES_DE_UTM.map((chave) => [chave, "x".repeat(chave === "fbclid" ? 512 : 200)]),
+    );
     const codigo = montarCodigoDeOrigemDoSite(noLimite);
     expect(codigo).not.toBeNull();
+    expect(codigo!.length).toBe(3284 + "[dk1:]".length);
     expect(codigo!.length).toBeLessThanOrEqual(TAMANHO_MAXIMO_DO_CODIGO + 8);
     expect(extrairOrigemDaPagina(codigo)?.utm).toEqual(noLimite);
   });
 
   it("aceita o código no teto exato e ignora um caractere além dele", () => {
-    const noTeto = marcadorCom("x".repeat(2233)); // carga de 3000 caracteres
-    const acima = marcadorCom("x".repeat(2234)); // carga de 3002
+    const noTeto = marcadorCom("x".repeat(2533)); // carga de 3400 caracteres
+    const acima = marcadorCom("x".repeat(2534)); // carga de 3402
     expect(noTeto.length).toBe(TAMANHO_MAXIMO_DO_CODIGO + "[dk1:".length + 1);
     expect(extrairOrigemDaPagina(noTeto)?.utm.utm_source).toHaveLength(200);
     expect(extrairOrigemDaPagina(acima)).toBeNull();
@@ -207,9 +444,49 @@ describe("o teto de tamanho do código", () => {
     // link que nunca vira atribuição.
     const cargaDoParser = (n: number) =>
       Buffer.from(JSON.stringify({ utm_source: "x".repeat(n) }), "utf8").toString("base64url");
-    expect(cargaDoParser(2233)).toHaveLength(TAMANHO_MAXIMO_DO_CODIGO);
-    expect(extrairOrigemDaPagina(marcadorCom("x".repeat(2233)))).not.toBeNull();
-    expect(extrairOrigemDaPagina(marcadorCom("x".repeat(2234)))).toBeNull();
+    expect(cargaDoParser(2533)).toHaveLength(TAMANHO_MAXIMO_DO_CODIGO);
+    expect(extrairOrigemDaPagina(marcadorCom("x".repeat(2533)))).not.toBeNull();
+    expect(extrairOrigemDaPagina(marcadorCom("x".repeat(2534)))).toBeNull();
+  });
+});
+
+/**
+ * O `fbclid` é IDENTIFICADOR DE CLIQUE, não rótulo (#5190). Até aqui ele passava
+ * pelo mesmo corte de 200 dos rótulos de campanha, e os da Meta passam disso: o
+ * que ficava gravado parecia um `fbclid` e não casava com clique nenhum.
+ */
+describe("o fbclid atravessa inteiro, ou não atravessa", () => {
+  const cargaCom = (utm: Record<string, string>) =>
+    `[dk1:${Buffer.from(JSON.stringify(utm), "utf8").toString("base64url")}]`;
+
+  it("um `fbclid` de 260 caracteres chega com os 260", () => {
+    const fbclid = `IwZXh0bgNhZW0_aem_${"A1b2".repeat(60)}xy`;
+    expect(fbclid).toHaveLength(260);
+    expect(extrairOrigemDaPagina(cargaCom({ utm_source: "ig", fbclid }))?.utm.fbclid).toBe(fbclid);
+  });
+
+  it("no teto (512) entra inteiro; com 513 sai, e o resto da origem fica", () => {
+    const noTeto = "a".repeat(512);
+    expect(normalizarUtm({ utm_source: "ig", fbclid: noTeto })).toEqual({
+      utm_source: "ig",
+      fbclid: noTeto,
+    });
+    // Recusado, nunca cortado: 512 caracteres de um `fbclid` de 513 não são o clique.
+    expect(normalizarUtm({ utm_source: "ig", fbclid: `${noTeto}a` })).toEqual({ utm_source: "ig" });
+  });
+
+  it("não mexe na caixa nem no conteúdo do `fbclid`", () => {
+    expect(normalizarUtm({ FBCLID: " IwAR2F4-dbP0l7Mn1_Iaw " }).fbclid).toBe("IwAR2F4-dbP0l7Mn1_Iaw");
+  });
+
+  it("o que não tem cara de identificador não vira `fbclid`", () => {
+    expect(normalizarUtm({ utm_source: "ig", fbclid: "colei um texto aqui" })).toEqual({
+      utm_source: "ig",
+    });
+  });
+
+  it("os rótulos de campanha continuam com o corte de 200", () => {
+    expect(normalizarUtm({ utm_campaign: "x".repeat(513) }).utm_campaign).toHaveLength(200);
   });
 });
 

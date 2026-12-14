@@ -40,7 +40,9 @@ describe("criar contato no card", () => {
         : { data: null, error: null },
     );
     const insert = vi.fn().mockResolvedValue({ error: null });
-    const from = vi.fn(() => ({ insert }));
+    // A assinatura declara a TABELA: sem ela `mock.calls` vira `[]` e a
+    // leitura de `[tabela]` não indexa nada (`noUncheckedIndexedAccess`).
+    const from = vi.fn((_tabela: string) => ({ insert }));
     const comEndereco = { ...input, zip_code: "80000-000", street: "Rua XV", city: "Curitiba" };
     const result = await createContactHandler({ rpc, from } as never, ctx, comEndereco, "lead-a");
     expect(result.contact.id).toBe("contact-a");
@@ -49,12 +51,21 @@ describe("criar contato no card", () => {
       expect.objectContaining({
         p_organization_id: "org-a",
         p_lead_id: "lead-a",
-        p_contact: expect.objectContaining({ zip_code: "80000-000", street: "Rua XV", city: "Curitiba" }),
+        p_contact: expect.objectContaining({
+          zip_code: "80000-000",
+          street: "Rua XV",
+          city: "Curitiba",
+        }),
       }),
     );
-    // O contato NÃO é inserido fora da RPC: a única escrita por `from` é a timeline.
-    expect(from).toHaveBeenCalledTimes(1);
-    expect(from).toHaveBeenCalledWith("crm_lead_activities");
+    // O contato NÃO é inserido fora da RPC: a única ESCRITA por `from` é a
+    // timeline. (A criação também LÊ `channel_sessions` — o check-exists do
+    // número, #5335 —, e leitura não é escrita: o filtro abaixo ignora a tabela
+    // da consulta.)
+    const escritas = from.mock.calls
+      .map(([tabela]) => tabela)
+      .filter((tabela) => tabela !== "channel_sessions");
+    expect(escritas).toEqual(["crm_lead_activities"]);
     expect(insert).toHaveBeenCalledWith(
       expect.objectContaining({
         lead_id: "lead-a",
@@ -71,6 +82,9 @@ describe("criar contato no card", () => {
       "contact-a",
       "session-a",
     );
+    // ... e a resposta DIZ o que aconteceu com ela (#5335), para a tela poder
+    // avisar em vez de deixar a pessoa procurar uma conversa que não nasceu.
+    expect(result.conversa).toEqual({ aberta: true, conversationId: "conversation-a" });
     expect(rpc).toHaveBeenCalledWith(
       "emit_event",
       expect.objectContaining({ p_event_type: "contact.created", p_entity_id: "contact-a" }),

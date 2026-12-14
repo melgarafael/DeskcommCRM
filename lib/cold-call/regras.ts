@@ -141,8 +141,7 @@ const ROTEIROS_PADRAO: Record<"pt" | "es" | "en", string> = {
 
 /**
  * O roteiro inicial no idioma de quem cria o funil; o que não for espanhol nem inglês sai em
- * português. `string`, e não `Idioma`: o inglês ainda está em construção e não entra no tipo,
- * mas o roteiro dele já fica pronto para quando entrar.
+ * português. `string` é intencional: esta função também aceita etiquetas de instalações antigas.
  */
 export function roteiroPadrao(idioma: string): string {
   return idioma === "es" ? ROTEIROS_PADRAO.es : idioma === "en" ? ROTEIROS_PADRAO.en : ROTEIROS_PADRAO.pt;

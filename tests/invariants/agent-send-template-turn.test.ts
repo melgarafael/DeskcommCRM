@@ -50,12 +50,14 @@ const pool = new pg.Pool({
 
 const ORG = "cccccccc-0000-4000-8000-000000000001";
 const CONTACT = "cccccccc-0000-4000-8000-000000000002";
+const CONTACT_OBSOLETO = "cccccccc-0000-4000-8000-000000000022";
 /** Sessão Cloud API — o canal que EXIGE template fora da janela. */
 const SESSION_META = "cccccccc-0000-4000-8000-000000000003";
 /** Sessão WAHA — o contraste: fala livre, e a tool nem deve existir. */
 const SESSION_WAHA = "cccccccc-0000-4000-8000-000000000013";
 const CONV = "cccccccc-0000-4000-8000-000000000004";
 const CONV_WAHA = "cccccccc-0000-4000-8000-000000000014";
+const CONV_OBSOLETA = "cccccccc-0000-4000-8000-000000000024";
 const MSG = "cccccccc-0000-4000-8000-000000000005";
 const MSG_WAHA = "cccccccc-0000-4000-8000-000000000015";
 
@@ -135,7 +137,10 @@ function modeloQueChamaTemplate(input: Record<string, unknown>) {
   };
 }
 
-function montaHandler(doGenerate: unknown) {
+function montaHandler(
+  doGenerate: unknown,
+  opts?: { respostaObsoletaTetoMs?: number; clock?: () => Date },
+) {
   return m.createInboundTurnHandler({
     crmCfg: { supabase: {} as never },
     llmCfg: { anthropicApiKey: "fake" } as never,
@@ -143,8 +148,11 @@ function montaHandler(doGenerate: unknown) {
       historyLimit: 10,
       maxContextTokens: 1000,
       notesIndexMaxTokens: 500,
-      maxSteps: 4,
+      maxSteps: 6,
       queuedRetryDelayMs: 1000,
+      ...(opts?.respostaObsoletaTetoMs !== undefined
+        ? { respostaObsoletaTetoMs: opts.respostaObsoletaTetoMs }
+        : {}),
       breaker: {
         exactFailureWarn: 2,
         exactFailureBlock: 5,
@@ -162,7 +170,11 @@ function montaHandler(doGenerate: unknown) {
         channel: "captura",
         send: async (i: EnvioCapturado) => {
           enviados.push(i);
-          return { kind: "sent" as const, idempotencyKey: "k", messageId: "m1" };
+          return {
+            kind: "sent" as const,
+            idempotencyKey: `k${enviados.length}`,
+            messageId: `m${enviados.length}`,
+          };
         },
         sessionHealth: async () => ({ healthy: true, status: "WORKING" }),
         capabilities: () => ({ freeform: false, media: true, audio: true }),
@@ -170,23 +182,24 @@ function montaHandler(doGenerate: unknown) {
       }) as never,
     // Instante fixo DENTRO da janela horária do anti-ban: um horário fora dela
     // reprovaria o turno por um motivo que não é o deste teste.
-    clock: () => new Date("2026-07-30T15:00:00Z"),
+    clock: opts?.clock ?? (() => new Date("2026-07-30T15:00:00Z")),
     sleep: async () => {},
   });
 }
 
 async function rodaTurno(
   handler: ReturnType<typeof montaHandler>,
-  alvo: { conv: string; sessao: string; msg: string; evento: string },
+  alvo: { conv: string; sessao: string; msg: string; evento: string; contact?: string },
 ): Promise<Error | null> {
+  const contactId = alvo.contact ?? CONTACT;
   // O PG efêmero é compartilhado: neutraliza jobs alheios para o claim FIFO pegar o deste.
   await pool.query("update job_queue set status = 'done' where status = 'pending'");
   const { job } = await m.queue.enqueueJob(pool, ORG, {
     kind: "inbound_turn",
-    leadId: CONTACT,
+    leadId: contactId,
     payload: {
       conversation_id: alvo.conv,
-      contact_id: CONTACT,
+      contact_id: contactId,
       channel_session_id: alvo.sessao,
       inbound_message_id: alvo.msg,
       crm_event_id: alvo.evento,
@@ -226,8 +239,10 @@ beforeAll(async () => {
   );
   await pool.query(
     `insert into contacts (id, organization_id, name, phone_number)
-     values ($1,$2,'Lead Template','+5511900000777') on conflict (id) do nothing`,
-    [CONTACT, ORG],
+     values ($1,$2,'Lead Template','+5511900000777'),
+            ($3,$2,'Lead Template Obsoleto','+5511900000778')
+     on conflict (id) do nothing`,
+    [CONTACT, ORG, CONTACT_OBSOLETO],
   );
   await pool.query(
     `insert into channel_sessions (id, organization_id, provider, meta_phone_number_id,
@@ -243,14 +258,15 @@ beforeAll(async () => {
      on conflict (id) do nothing`,
     [SESSION_WAHA, ORG],
   );
-  for (const [conv, sessao] of [
-    [CONV, SESSION_META],
-    [CONV_WAHA, SESSION_WAHA],
+  for (const [conv, sessao, contact] of [
+    [CONV, SESSION_META, CONTACT],
+    [CONV_WAHA, SESSION_WAHA, CONTACT],
+    [CONV_OBSOLETA, SESSION_META, CONTACT_OBSOLETO],
   ] as const) {
     await pool.query(
       `insert into conversations (id, organization_id, contact_id, channel_session_id, status, is_group)
        values ($1,$2,$3,$4,'open',false) on conflict (id) do nothing`,
-      [conv, ORG, CONTACT, sessao],
+      [conv, ORG, contact, sessao],
     );
   }
   // 30 HORAS: a janela de 24h está FECHADA. É o que dá sentido ao template — e o que
@@ -396,5 +412,269 @@ describe("turno completo — canal WAHA não ganha a ferramenta", () => {
     // SDK seria testar o SDK.
     void erro;
     expect(enviados.every((e) => e.template === undefined)).toBe(true);
+  });
+});
+
+describe("turno completo — send_template com resposta obsoleta (#6124)", () => {
+  const TETO = 120_000;
+  const TEMPLATE_APROVADO = {
+    template_name: "retomada",
+    language: "pt_BR",
+    values: { "1": "Ana" },
+  };
+  // O gate `spinning` veta a 3ª cópia quase idêntica no mesmo número (`mass_identical`),
+  // e os casos anteriores deste arquivo já enviaram "Oi Ana, tudo certo?". Sem um nome
+  // por caso, o template some pelo anti-ban, e na `main` o caso passaria pelo motivo errado.
+  const templatePara = (nome: string) => ({ ...TEMPLATE_APROVADO, values: { "1": nome } });
+
+  /**
+   * 15:00 UTC (12:00 BRT) do dia atual: sempre dentro da janela horária do anti-ban
+   * E sempre a menos de 24h de `now()` no Postgres, para a janela de 24h abrir em
+   * `send_message` independentemente da data em que o CI rodar.
+   */
+  const hojeAoMeioDiaUtc = (): Date => {
+    const d = new Date();
+    d.setUTCHours(15, 0, 0, 0);
+    return d;
+  };
+
+  async function inboundNaConvObsoleta(body: string, atrasoSegundos: number): Promise<string> {
+    const id = crypto.randomUUID();
+    await pool.query(
+      `insert into messages (id, organization_id, conversation_id, channel_session_id, contact_id,
+         type, direction, status, body, sent_via, sent_at, created_at)
+       values ($1,$2,$3,$4,$5,'text','inbound','delivered',$6,'external_device',
+               now() - ($7 * interval '1 second'), now() - ($7 * interval '1 second'))`,
+      [id, ORG, CONV_OBSOLETA, SESSION_META, CONTACT_OBSOLETO, body, atrasoSegundos],
+    );
+    // A janela de 24h do `send_message` lê `conversations.last_inbound_at`, não `messages`.
+    await pool.query(
+      `update conversations set last_inbound_at = now() - ($2 * interval '1 second')
+        where organization_id = $1 and id = $3`,
+      [ORG, atrasoSegundos, CONV_OBSOLETA],
+    );
+    return id;
+  }
+
+  // Só substitui quando o prompt TRAZ resultados: a chamada do checkpoint, no fim do
+  // turno, passa pelo mesmo modelo fake sem nenhum, e zerar ali apagava o que foi lido.
+  function coletaToolResults(opts: { prompt?: unknown }, destino: unknown[]): void {
+    const achados: unknown[] = [];
+    const msgs = (opts.prompt ?? []) as Array<{ content?: unknown }>;
+    for (const msg of msgs) {
+      if (!Array.isArray(msg.content)) continue;
+      for (const parte of msg.content as Array<Record<string, unknown>>) {
+        if (parte.type === "tool-result") achados.push(parte.output ?? parte);
+      }
+    }
+    if (achados.length > 0) destino.splice(0, destino.length, ...achados);
+  }
+
+  beforeEach(async () => {
+    await pool.query("delete from send_ledger where organization_id = $1 and contact_id = $2", [
+      ORG,
+      CONTACT_OBSOLETO,
+    ]);
+    await pool.query("delete from messages where organization_id = $1 and conversation_id = $2", [
+      ORG,
+      CONV_OBSOLETA,
+    ]);
+    await pool.query("delete from job_queue where organization_id = $1 and contact_id = $2", [
+      ORG,
+      CONTACT_OBSOLETO,
+    ]);
+  });
+
+  it("controle: sem mensagem nova durante o turno, send_template envia normalmente", async () => {
+    const msg = await inboundNaConvObsoleta("Oi", 15);
+    const erro = await rodaTurno(
+      montaHandler(modeloQueChamaTemplate(TEMPLATE_APROVADO), {
+        respostaObsoletaTetoMs: TETO,
+        clock: hojeAoMeioDiaUtc,
+      }),
+      {
+        conv: CONV_OBSOLETA,
+        sessao: SESSION_META,
+        msg,
+        evento: crypto.randomUUID(),
+        contact: CONTACT_OBSOLETO,
+      },
+    );
+    expect(erro).toBeNull();
+    expect(enviados).toHaveLength(1);
+    expect(enviados[0]!.template?.name).toBe("retomada");
+  });
+
+  it("mensagem nova durante o turno: send_template direto é descartado com resposta_obsoleta", async () => {
+    const msg = await inboundNaConvObsoleta("Oi", 15);
+    const resultados: unknown[] = [];
+    let passo = 0;
+    const erro = await rodaTurno(
+      montaHandler(
+        async (opts: { prompt?: unknown }) => {
+          coletaToolResults(opts, resultados);
+          passo += 1;
+          if (passo === 1) {
+            await inboundNaConvObsoleta("Quero mudar o pedido", 0);
+            return {
+              content: [
+                {
+                  type: "tool-call" as const,
+                  toolCallId: "t1",
+                  toolName: "send_template",
+                  input: JSON.stringify(templatePara("Bia")),
+                },
+              ],
+              finishReason: { unified: "tool-calls" as const, raw: undefined },
+              usage: USO,
+              warnings: [],
+            };
+          }
+          return {
+            content: [{ type: "text" as const, text: CHECKPOINT }],
+            finishReason: { unified: "stop" as const, raw: undefined },
+            usage: USO,
+            warnings: [],
+          };
+        },
+        { respostaObsoletaTetoMs: TETO, clock: hojeAoMeioDiaUtc },
+      ),
+      {
+        conv: CONV_OBSOLETA,
+        sessao: SESSION_META,
+        msg,
+        evento: crypto.randomUUID(),
+        contact: CONTACT_OBSOLETO,
+      },
+    );
+    expect(erro).toBeNull();
+    expect(enviados).toHaveLength(0);
+    expect(resultados).toHaveLength(1);
+    expect(JSON.stringify(resultados[0])).toContain("resposta_obsoleta");
+  });
+
+  it("turno já descartado por send_message também barra send_template no mesmo turno", async () => {
+    const msg = await inboundNaConvObsoleta("Oi", 15);
+    const resultados: unknown[] = [];
+    let passo = 0;
+    const erro = await rodaTurno(
+      montaHandler(
+        async (opts: { prompt?: unknown }) => {
+          coletaToolResults(opts, resultados);
+          passo += 1;
+          if (passo === 1) {
+            await inboundNaConvObsoleta("Na verdade é outro endereço", 0);
+            return {
+              content: [
+                {
+                  type: "tool-call" as const,
+                  toolCallId: "m1",
+                  toolName: "send_message",
+                  input: JSON.stringify({ body: "Tudo bem por aqui, Ana! Como posso ajudar?" }),
+                },
+              ],
+              finishReason: { unified: "tool-calls" as const, raw: undefined },
+              usage: USO,
+              warnings: [],
+            };
+          }
+          if (passo === 2) {
+            return {
+              content: [
+                {
+                  type: "tool-call" as const,
+                  toolCallId: "t2",
+                  toolName: "send_template",
+                  input: JSON.stringify(templatePara("Caio")),
+                },
+              ],
+              finishReason: { unified: "tool-calls" as const, raw: undefined },
+              usage: USO,
+              warnings: [],
+            };
+          }
+          return {
+            content: [{ type: "text" as const, text: CHECKPOINT }],
+            finishReason: { unified: "stop" as const, raw: undefined },
+            usage: USO,
+            warnings: [],
+          };
+        },
+        { respostaObsoletaTetoMs: TETO, clock: hojeAoMeioDiaUtc },
+      ),
+      {
+        conv: CONV_OBSOLETA,
+        sessao: SESSION_META,
+        msg,
+        evento: crypto.randomUUID(),
+        contact: CONTACT_OBSOLETO,
+      },
+    );
+    expect(erro).toBeNull();
+    expect(enviados).toHaveLength(0);
+    expect(resultados).toHaveLength(2);
+    expect(JSON.stringify(resultados[0])).toContain("resposta_obsoleta");
+    expect(JSON.stringify(resultados[1])).toContain("resposta_obsoleta");
+  });
+
+  it("quando send_message já saiu antes da mensagem nova (seq > 0), send_template segue liberado", async () => {
+    const msg = await inboundNaConvObsoleta("Oi", 15);
+    let passo = 0;
+    const erro = await rodaTurno(
+      montaHandler(
+        async () => {
+          passo += 1;
+          if (passo === 1) {
+            return {
+              content: [
+                {
+                  type: "tool-call" as const,
+                  toolCallId: "m1",
+                  toolName: "send_message",
+                  input: JSON.stringify({ body: "Tudo bem por aqui, Ana! Como posso ajudar?" }),
+                },
+              ],
+              finishReason: { unified: "tool-calls" as const, raw: undefined },
+              usage: USO,
+              warnings: [],
+            };
+          }
+          if (passo === 2) {
+            await inboundNaConvObsoleta("Obrigado!", 0);
+            return {
+              content: [
+                {
+                  type: "tool-call" as const,
+                  toolCallId: "t2",
+                  toolName: "send_template",
+                  input: JSON.stringify(templatePara("Duda")),
+                },
+              ],
+              finishReason: { unified: "tool-calls" as const, raw: undefined },
+              usage: USO,
+              warnings: [],
+            };
+          }
+          return {
+            content: [{ type: "text" as const, text: CHECKPOINT }],
+            finishReason: { unified: "stop" as const, raw: undefined },
+            usage: USO,
+            warnings: [],
+          };
+        },
+        { respostaObsoletaTetoMs: TETO, clock: hojeAoMeioDiaUtc },
+      ),
+      {
+        conv: CONV_OBSOLETA,
+        sessao: SESSION_META,
+        msg,
+        evento: crypto.randomUUID(),
+        contact: CONTACT_OBSOLETO,
+      },
+    );
+    expect(erro).toBeNull();
+    expect(enviados).toHaveLength(2);
+    expect(enviados[0]!.template).toBeUndefined();
+    expect(enviados[1]!.template?.name).toBe("retomada");
   });
 });

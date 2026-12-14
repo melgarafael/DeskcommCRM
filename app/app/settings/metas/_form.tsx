@@ -26,7 +26,7 @@
  * "forbidden_role" mandaria um atendente tentar de novo para falhar igual,
  * então ela diz quem pode.
  */
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
@@ -120,13 +120,6 @@ export function FormularioDaMeta({
   );
   const [falhaAoLer, setFalhaAoLer] = useState<string | null>(null);
   const metasDoPeriodo: readonly MetaGravada[] | null = lidas?.periodo === periodo ? lidas.metas : null;
-  // A leitura mais recente, para o efeito do campo consultar sem depender dela:
-  // o campo só se repõe quando muda a COMBINAÇÃO (mês, indicador, dono) ou
-  // quando a leitura do mês chega — nunca porque um salvar anterior voltou.
-  const metasAtuais = useRef(metasDoPeriodo);
-  useEffect(() => {
-    metasAtuais.current = metasDoPeriodo;
-  }, [metasDoPeriodo]);
   const mesLido = metasDoPeriodo !== null;
   const erroAoLer = falhaAoLer === periodo && metasDoPeriodo === null;
   const lendo = metasDoPeriodo === null && !erroAoLer;
@@ -203,23 +196,31 @@ export function FormularioDaMeta({
     };
   }, [periodo, metasDoPeriodo, falhaAoLer, tentativa]);
 
-  useEffect(() => {
+  // O campo só se repõe quando muda a COMBINAÇÃO (mês, indicador, dono) ou
+  // quando a leitura do mês chega — nunca porque um salvar anterior voltou.
+  // Repõe DURANTE a renderização, não num efeito: o campo destrava no mesmo
+  // commit em que a leitura chega, e um efeito aplicaria o número um tique
+  // depois — a primeira tecla, caída nessa janela, seria apagada por ele.
+  const combinacao = [periodo, indicador, vendedorId, pipelineId, mesLido].join("|");
+  const [combinacaoDoAlvo, setCombinacaoDoAlvo] = useState<string | null>(null);
+  if (combinacao !== combinacaoDoAlvo) {
+    setCombinacaoDoAlvo(combinacao);
     // Enquanto o mês novo não chega, o campo não carrega o número de outro mês.
-    const existente = (metasAtuais.current ?? []).find(
+    const existente = (metasDoPeriodo ?? []).find(
       (m) =>
         (m.periodo ?? periodo) === periodo &&
         m.indicador === indicador &&
         (m.vendedor_id ?? null) === vendedorId &&
         (m.pipeline_id ?? null) === pipelineId,
     );
-    if (!existente) {
-      setAlvo("");
-      return;
-    }
     setAlvo(
-      indicador === "valor_vendido" ? (existente.alvo / 100).toFixed(2) : String(existente.alvo),
+      !existente
+        ? ""
+        : indicador === "valor_vendido"
+          ? (existente.alvo / 100).toFixed(2)
+          : String(existente.alvo),
     );
-  }, [periodo, indicador, vendedorId, pipelineId, mesLido]);
+  }
 
   const numero = indicador === "valor_vendido" ? Number(alvo.replace(",", ".")) : Number(alvo);
   const alvoEmUnidade = Math.round(numero * (indicador === "valor_vendido" ? 100 : 1));

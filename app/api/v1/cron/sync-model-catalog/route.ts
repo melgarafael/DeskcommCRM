@@ -8,8 +8,8 @@
  * cosmético: é o número que faz o teto de orçamento da organização disparar na
  * hora certa, ou não disparar.
  *
- * Este cron concilia a OpenRouter e descobre modelos nativos da OpenAI e
- * Anthropic pelo catálogo público Models.dev. Não exige chave de IA e não
+ * Este cron concilia a OpenRouter e descobre modelos nativos da OpenAI,
+ * Anthropic e Google pelo catálogo público Models.dev. Não exige chave de IA e não
  * muda modelos escolhidos pela organização. Fontes falham independentemente;
  * falha de qualquer uma é reportada ao scheduler, sem desfazer a outra.
  *

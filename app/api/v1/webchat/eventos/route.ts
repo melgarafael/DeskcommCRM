@@ -6,8 +6,9 @@
  * conexão, a organização e a conversa saem do TOKEN e da linha da conexão no banco. O pedido
  * não traz parâmetro nenhum que escolha dado: a entrega é pelo estado da mensagem.
  *
- * O stream lê o banco a cada 2 s e fecha em 60 s: a janela reabre e recebe o que ainda está
- * `sent`.
+ * A entrega é PUSH: o stream assina o canal do visitante (Supabase Realtime) e emite o que chega
+ * por ele. Quando o canal não conecta, cai no fallback de leitura a cada 2 s. Em qualquer modo o
+ * stream fecha em 60 s e a janela reabre — o que ainda estiver `sent` sai na recuperação.
  */
 import { comIdDaRequisicao, fail } from "@/lib/api/wrappers";
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";

@@ -110,6 +110,14 @@ html, body { margin: 0; height: 100%; background: #fff; color: #1f2937;
   border-radius: 8px; font: inherit; resize: none; }
 .entrada button { padding: .55rem .9rem; border: 0; border-radius: 8px; background: var(--cor);
   color: var(--cor-texto); font: inherit; cursor: pointer; }
+.entrada textarea:focus, .coleta input:focus { outline: 2px solid var(--cor); outline-offset: 1px;
+  border-color: var(--cor); }
+.coleta > div { display: flex; flex-direction: column; gap: .25rem; }
+.coleta label { font-size: .8rem; font-weight: 500; color: #374151; }
+.coleta input { box-sizing: border-box; width: 100%; padding: .55rem .7rem; border: 1px solid #d1d5db;
+  border-radius: 8px; font: inherit; color: inherit; background: #fff; }
+.coleta input[aria-invalid="true"] { border-color: #b91c1c; }
+.coleta span[role="alert"]:empty { display: none; }
 `;
 
 /** Monta a janela. `csp` vai no cabeçalho da resposta; `html` é o corpo. */

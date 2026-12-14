@@ -68,10 +68,15 @@ describe("instanteDaParede", () => {
       instanteDaParede({ ano: 2026, mes: 11, dia: 1, hora: 1, minuto: 30 }, "America/New_York")?.toISOString(),
     ).toBe("2026-11-01T05:30:00.000Z");
 
-    // Lisboa, mesma classe, deslocamento de outro sinal.
+    // Lisbon repeats 01:30 at 00:30Z and 01:30Z.
     expect(
-      instanteDaParede({ ano: 2026, mes: 10, dia: 25, hora: 0, minuto: 30 }, "Europe/Lisbon")?.toISOString(),
-    ).toBe("2026-10-24T23:30:00.000Z");
+      instanteDaParede({ ano: 2026, mes: 10, dia: 25, hora: 1, minuto: 30 }, "Europe/Lisbon")?.toISOString(),
+    ).toBe("2026-10-25T00:30:00.000Z");
+
+    // Lord Howe repeats only half an hour.
+    expect(
+      instanteDaParede({ ano: 2026, mes: 4, dia: 5, hora: 1, minuto: 45 }, "Australia/Lord_Howe")?.toISOString(),
+    ).toBe("2026-04-04T14:45:00.000Z");
   });
 
   it("na hora que NÃO existe fora das Américas, o dia continua certo", () => {

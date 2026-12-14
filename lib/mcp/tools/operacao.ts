@@ -27,6 +27,11 @@ import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { encryptWebhookSecret } from "@/lib/webhooks/secrets";
 import { ApiError } from "@/lib/api/types";
+import { audit } from "@/lib/audit";
+import { mensagensDoAparelhoIgnoradasUpdateSchema } from "@/lib/channels/mensagens-do-aparelho-ignoradas";
+import { gravarListaDoCanal, lerListaDoCanal } from "@/lib/channels/mensagens-do-aparelho-ignoradas-do-canal";
+import { ARCHIVED_AT, queryTolerantToMissingArchived } from "@/lib/channels/archived";
+import { PROVIDERS_DE_MENSAGEM } from "@/lib/channels/capabilities";
 import {
   arquivarEtapa,
   atualizarEtapa,
@@ -558,5 +563,128 @@ export const crmListTeamMembers: McpToolDefinition<typeof listTeamShape> = {
       time.map((p) => p.user_id),
     );
     return { time: time.map((p) => ({ ...p, nome: nomes.get(p.user_id) ?? null })) };
+  },
+};
+
+// ---------------------------------------------------------------------------
+// estado da conexão de cada número de WhatsApp (channel_sessions)
+// ---------------------------------------------------------------------------
+
+/**
+ * Só o que um vigia de fora precisa para avisar "o número caiu": estado, motivo e quando mudou.
+ * Fica de fora o que é segredo ou dado de conversa: telefone, nome da sessão no transporte, QR, credenciais,
+ * mensagens e contatos. Mesmo recorte de leitura da rota GET /api/v1/channel-sessions: só canais de
+ * mensagem (sem a linha de voz) e sem os arquivados. O papel exigido aqui é `agent`, mais restrito que a
+ * rota, que aceita qualquer membro da org.
+ */
+export const CHANNEL_STATUS_COLUMNS = "id, display_name, status, status_reason, last_status_change_at, last_health_check_at";
+
+const channelStatusShape = {};
+
+export const crmGetChannelStatus: McpToolDefinition<typeof channelStatusShape> = {
+  name: "crm_get_channel_status",
+  description:
+    "Estado da conexão de cada número de WhatsApp da org: id, display_name, status (ex.: WORKING, STOPPED, " +
+    "FAILED, SCAN_QR_CODE), status_reason, last_status_change_at e last_health_check_at. Somente leitura. Não devolve " +
+    "telefone, credencial, QR nem conversa.",
+  inputSchema: channelStatusShape,
+  category: "read",
+  requiresRole: "agent",
+  requiresScope: "mcp:read",
+  handler: async (_input, ctx) => {
+    const base = () =>
+      ctx.supabase
+        .from("channel_sessions")
+        .select(CHANNEL_STATUS_COLUMNS)
+        .eq("organization_id", ctx.organizationId)
+        // A linha de chamada de voz (spec 18) mora na mesma tabela e o cron de saúde não a
+        // vigia: o `status` dela envelhece parado. Sem este recorte, um monitor de fora veria
+        // um "número caído" permanente — o mesmo recorte da rota GET /api/v1/channel-sessions
+        // e de `listarConexoesCaidas` (lib/channels/health.ts).
+        .in("provider", [...PROVIDERS_DE_MENSAGEM]);
+    const { data, error, schemaOutdated } = await queryTolerantToMissingArchived(
+      () => base().is(ARCHIVED_AT, null).order("created_at", { ascending: true }),
+      () => base().order("created_at", { ascending: true }),
+    );
+    if (error) throw new ApiError(500, "internal_error", undefined, ctx.requestId, "Não foi possível ler o estado dos canais.");
+
+    return {
+      canais: (data ?? []).map((c: Record<string, unknown>) => ({
+        id: c.id,
+        display_name: c.display_name ?? null,
+        status: c.status ?? null,
+        status_reason: c.status_reason ?? null,
+        last_status_change_at: c.last_status_change_at ?? null,
+        last_health_check_at: c.last_health_check_at ?? null,
+      })),
+      ...(schemaOutdated ? { schema_outdated: true } : {}),
+    };
+  },
+};
+
+// ---------------------------------------------------------------------------
+// mensagens do aparelho a ignorar (por canal)
+// ---------------------------------------------------------------------------
+
+const getIgnoredDeviceMessagesShape = {
+  channel_session_id: z.string().uuid(),
+};
+
+export const crmGetIgnoredDeviceMessages: McpToolDefinition<typeof getIgnoredDeviceMessagesShape> = {
+  name: "crm_get_ignored_device_messages",
+  description:
+    "Lê a lista de 'mensagens do aparelho a ignorar' de um canal de WhatsApp: textos que, quando o celular conectado " +
+    "ao número os envia, NÃO contam como uma pessoa assumindo a conversa (a IA não é pausada). Cada item tem `texto` " +
+    "e `modo` (`contem`). Lista vazia = comportamento de sempre. Use o `id` de crm_get_channel_status.",
+  inputSchema: getIgnoredDeviceMessagesShape,
+  category: "read",
+  requiresRole: "admin",
+  requiresScope: "mcp:read",
+  handler: async (input, ctx) => {
+    const lista = await lerListaDoCanal(ctx.supabase, ctx.organizationId, input.channel_session_id);
+    if (lista === "erro") throw new ApiError(500, "internal_error", undefined, ctx.requestId, "Não foi possível ler a lista do canal.");
+    if (lista === null) throw new ApiError(404, "not_found", undefined, ctx.requestId, "Canal não encontrado nesta organização.");
+    return { channel_session_id: input.channel_session_id, ignorar: lista };
+  },
+};
+
+const setIgnoredDeviceMessagesShape = {
+  channel_session_id: z.string().uuid(),
+  ...mensagensDoAparelhoIgnoradasUpdateSchema.shape,
+};
+
+export const crmSetIgnoredDeviceMessages: McpToolDefinition<typeof setIgnoredDeviceMessagesShape> = {
+  name: "crm_set_ignored_device_messages",
+  description:
+    "Define, por canal, os textos de mensagens enviadas PELO CELULAR conectado que a IA deve ignorar — o caso típico é " +
+    "outro sistema ligado ao mesmo número mandando um aviso automático ('Acabamos de receber seu contato…') que " +
+    "calava a IA antes de ela responder. Substitui a lista inteira (`ignorar: []` desliga). Cada item: `texto` " +
+    "(a mensagem casa se o contiver, sem diferença de maiúsculas e com espaços/quebras normalizados). " +
+    "A mensagem continua no histórico, gravada como 'Automação', e não pausa a IA. ATENÇÃO: uma pessoa que digitar " +
+    "o trecho também é ignorada — use texto específico e confirme com um humano. Máx. 20 itens.",
+  inputSchema: setIgnoredDeviceMessagesShape,
+  category: "write",
+  requiresRole: "admin",
+  requiresScope: "mcp:write",
+  handler: async (input, ctx) => {
+    // O mesmo schema da rota (texto vazio, entrada repetida, modo desconhecido): uma regra só.
+    const corpo = mensagensDoAparelhoIgnoradasUpdateSchema.safeParse({ ignorar: input.ignorar });
+    if (!corpo.success) {
+      throw new ApiError(422, "validation_failed", undefined, ctx.requestId, corpo.error.issues[0]?.message ?? "Lista inválida.");
+    }
+    const gravada = await gravarListaDoCanal(ctx.supabase, ctx.organizationId, input.channel_session_id, corpo.data.ignorar);
+    if (gravada === "erro") throw new ApiError(500, "internal_error", undefined, ctx.requestId, "Não foi possível salvar a lista. Verifique se o banco está atualizado.");
+    if (gravada === "inexistente") throw new ApiError(404, "not_found", undefined, ctx.requestId, "Canal não encontrado nesta organização.");
+    await audit({
+      action: "channel.device_messages_ignored_updated",
+      actorUserId: ctx.actor.type === "user" ? ctx.actor.id : null,
+      actorApiTokenId: ctx.apiTokenId,
+      organizationId: ctx.organizationId,
+      resourceType: "channel_session",
+      resourceId: input.channel_session_id,
+      requestId: ctx.requestId,
+      metadata: { entries_count: corpo.data.ignorar.length, via: "mcp" },
+    });
+    return { channel_session_id: input.channel_session_id, ignorar: corpo.data.ignorar };
   },
 };

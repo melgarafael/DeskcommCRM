@@ -141,3 +141,36 @@ export async function recalculaScoreDoLead(
   );
   return { leadId, gravou: true };
 }
+
+/**
+ * As três faixas da nota, na ordem do funil. O banco grava a mesma palavra
+ * (`ai_probability_band`), e a condição de follow-up compara contra ela — por
+ * isso a lista mora ao lado de quem ESCREVE a nota, e não só de quem avalia.
+ */
+export const BANDAS_DA_NOTA = ["frio", "morno", "quente"] as const;
+export type FaixaDaNota = (typeof BANDAS_DA_NOTA)[number];
+
+/** O que o motor de follow-up lê como condição: o número e a faixa, nada mais. */
+export interface NotaDoLead {
+  ai_probability: number | null;
+  ai_probability_band: FaixaDaNota | null;
+}
+
+/**
+ * Normaliza a linha de `crm_lead_scores` para a condição. Lead sem nota, nota
+ * fora de 0..100 e faixa que não é uma das três respondem `null` — quem avalia
+ * transforma isso em `false` (`condicao-por-nota.ts`), nunca em "nota zero".
+ */
+export function normalizarNota(
+  linha: { ai_probability?: unknown; ai_probability_band?: unknown } | null | undefined,
+): NotaDoLead {
+  const numero = linha?.ai_probability;
+  const faixa = linha?.ai_probability_band;
+  const nota =
+    typeof numero === "number" && Number.isFinite(numero) && numero >= 0 && numero <= 100 ? numero : null;
+  const limpa = typeof faixa === "string" ? faixa.trim().toLowerCase() : "";
+  return {
+    ai_probability: nota,
+    ai_probability_band: (BANDAS_DA_NOTA as readonly string[]).includes(limpa) ? (limpa as FaixaDaNota) : null,
+  };
+}

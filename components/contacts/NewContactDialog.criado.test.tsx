@@ -70,11 +70,19 @@ const CONTATO = {
 
 /** O corpo que a rota devolve, tipado pelo retorno dela. */
 const CORPO_DA_ROTA: ApiSuccess<CreateContactResult> = {
-  data: { contact: CONTATO, action: "created" },
+  data: {
+    contact: CONTATO,
+    action: "created",
+    // Ficha manual com telefone: a rota abre a conversa (#5335). O diálogo não
+    // lê o campo; completá-lo é o que mantém o corpo fiel a `CreateContactResult`.
+    conversa: { aberta: true, conversationId: "conv-77" },
+  },
 };
 
 function envolver(ui: ReactNode) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
   return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>);
 }
 
@@ -108,7 +116,12 @@ describe("NewContactDialog · onCriado", () => {
     const onCriado = vi.fn();
     const user = userEvent.setup();
     envolver(
-      <NewContactDialog open onOpenChange={vi.fn()} nomeInicial="Joana Prado" onCriado={onCriado} />,
+      <NewContactDialog
+        open
+        onOpenChange={vi.fn()}
+        nomeInicial="Joana Prado"
+        onCriado={onCriado}
+      />,
     );
 
     await user.type(screen.getByLabelText(/Telefone/i), "+5511999998888");

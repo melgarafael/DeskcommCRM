@@ -34,7 +34,7 @@ const ORG_ID = "22222222-2222-4222-8222-222222222222";
 
 /** Cada chamada a `.upsert()`/`.insert()` em `catalog_products`, na ordem em que aconteceu. */
 let upserts: Array<Array<Record<string, unknown>>> = [];
-/** Só as que foram por `insert` — o grupo do produto novo que traz foto. */
+/** Só as que foram por `insert` — o grupo do produto novo que traz foto, e o novo de planilha sem estoque. */
 let insercoes: Array<Array<Record<string, unknown>>> = [];
 /** Cada `.update()` em `catalog_products` — o passo à parte da descrição — com os filtros. */
 let atualizacoes: Array<{ valores: Record<string, unknown>; filtros: Array<[string, unknown]> }> = [];
@@ -114,9 +114,9 @@ function supabaseCom(
           upserts.push(linhas);
           return gravar(linhas);
         },
-        // O grupo `novo+foto` grava por `insert` (o `id` da pasta da foto não
-        // pode ser reescrito por um `DO UPDATE`): o fake registra os dois verbos
-        // na MESMA lista de linhas enviadas, e `insercoes` diz qual foi qual.
+        // Os grupos `novo+foto` e `novo` sem coluna de estoque gravam por
+        // `insert` (ver `gravarEmLotes`): o fake registra os dois verbos na
+        // MESMA lista de linhas enviadas, e `insercoes` diz qual foi qual.
         insert: (linhas: Array<Record<string, unknown>>) => {
           insercoes.push(linhas);
           upserts.push(linhas);
@@ -212,6 +212,39 @@ describe("POST /api/v1/products/import — reimportar não pisa a moeda de quem 
     const existente = todas.find((l) => l.codigo === "AND-01");
     expect(novo).toMatchObject({ moeda: "USD" });
     expect(existente).not.toHaveProperty("moeda");
+  });
+});
+
+describe("POST /api/v1/products/import — stock on price sheet imports", () => {
+  it("preserves saved stock when the sheet only supplies new prices", async () => {
+    vi.mocked(createClient).mockResolvedValue(supabaseCom("BRL", ["P1"]) as never);
+    const { POST } = await import("./route");
+
+    const res = await POST(await pedido(csv("P1,Existing product,25\nP2,New product,10")));
+
+    expect(res.status).toBe(200);
+    const existente = upserts.flat().find((p) => p.codigo === "P1");
+    expect(existente).toMatchObject({ preco_cents: 2500 });
+    expect(existente).not.toHaveProperty("controla_estoque");
+    expect(existente).not.toHaveProperty("quantidade");
+    expect(insercoes.flat()).toEqual([
+      expect.objectContaining({ codigo: "P2", controla_estoque: false, quantidade: 0 }),
+    ]);
+  });
+
+  it("accepts an explicit zero as a stock update", async () => {
+    vi.mocked(createClient).mockResolvedValue(supabaseCom("BRL", ["P1"]) as never);
+    const { POST } = await import("./route");
+    const arquivo = new File(["codigo,nome,preco,quantidade\nP1,Existing product,25,0"], "catalogo.csv", {
+      type: "text/csv",
+    });
+
+    const res = await POST(await pedido(arquivo));
+
+    expect(res.status).toBe(200);
+    expect(upserts.flat()).toEqual([
+      expect.objectContaining({ codigo: "P1", controla_estoque: true, quantidade: 0 }),
+    ]);
   });
 });
 

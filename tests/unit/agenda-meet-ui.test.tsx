@@ -242,3 +242,16 @@ it("ações e falha de cópia em espanhol não caem no português", async () => 
   fireEvent.click(screen.getByRole("button", { name: "Copiar enlace" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo copiar.");
 });
+it("Teams sem link: texto do Teams e nenhum botão de refazer o link", () => {
+  show({ ...initial, location_kind: "microsoft_teams", state: "failed", error: "unsupported" });
+  expect(
+    screen.getByText(
+      "O Teams não criou o link desta reunião. A agenda do Outlook escolhida precisa ter Teams na conta.",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(meetingErrors.unsupported)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Verificar link novamente" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Tentar criar link novamente" })).not.toBeInTheDocument();
+  // Mandar ao cliente segue disponível: só refazer o link é do Google.
+  expect(screen.getByRole("button", { name: "Mandar ao cliente" })).toBeEnabled();
+});

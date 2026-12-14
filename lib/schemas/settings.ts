@@ -9,7 +9,7 @@
 import { z } from "zod";
 
 import { ehHexValido } from "@/lib/branding/rampa";
-import { normalizarTags } from "@/lib/contacts/tag-normalizada";
+import { normalizarTag, normalizarTags } from "@/lib/contacts/tag-normalizada";
 import { IDIOMAS } from "@/lib/i18n/idiomas";
 import { DIAS_MAXIMO_DO_RECORTE } from "@/lib/kanban/recorte-de-encerrados";
 import { DIAS_MAXIMO_PARA_REABRIR } from "@/lib/leads/janela-do-perdido";
@@ -26,6 +26,7 @@ import {
   MAX_CATEGORIAS_DE_PERDA,
 } from "@/lib/schemas/leads";
 import { MOEDAS_SERVIDAS } from "@/lib/money";
+import { lerIdPublicoDoAvatar, ROTA_DO_AVATAR } from "@/lib/profile/avatar";
 
 import { conversationTagSchema } from "./messaging";
 import { mostrarQuandoSchema } from "./mostrar-quando";
@@ -33,8 +34,6 @@ import { mostrarQuandoSchema } from "./mostrar-quando";
 /**
  * Os idiomas que a interface REALMENTE serve.
  *
- * `en-US` saiu: esteve na lista desde sempre e nunca teve uma linha de
- * tradução — escolhê-lo não mudava nada. Espanhol entrou quando passou a mudar.
  * A fonte é `lib/i18n/idiomas`, para a validação e o dicionário não divergirem:
  * um idioma aceito aqui e desconhecido lá cairia no padrão em silêncio.
  */
@@ -81,12 +80,28 @@ export const profileSchema = z.object({
   locale: z.enum([...LOCALES, SEM_PREFERENCIA_DE_IDIOMA]),
   timezone: z.string().min(1).max(64),
   avatar_url: z
-    .string()
-    .url()
-    .max(2048)
+    .union([
+      // O link colado à mão continua valendo — é a porta antiga, e quem já tem
+      // URL não perde nada.
+      z.string().url().max(2048),
+      // E o arquivo ENVIADO pelo Perfil grava a URL SAME-ORIGIN da própria
+      // instalação (`/api/v1/profile/avatar/<usuário>.<arquivo>`), que não é uma
+      // URL absoluta. Sem este ramo, o «Salvar» do formulário — que reenvia o
+      // `avatar_url` já gravado — recusaria com `validation_failed` a foto que a
+      // própria tela acabou de subir.
+      z
+        .string()
+        .max(2048)
+        .refine(
+          (valor) =>
+            valor.startsWith(ROTA_DO_AVATAR) &&
+            lerIdPublicoDoAvatar(valor.slice(ROTA_DO_AVATAR.length)) !== null,
+          { message: "avatar_url_invalido" },
+        ),
+    ])
+    .or(z.literal("").transform(() => null))
     .nullable()
-    .optional()
-    .or(z.literal("").transform(() => null)),
+    .optional(),
 });
 export type ProfileInput = z.infer<typeof profileSchema>;
 
@@ -923,6 +938,37 @@ export const crmSettingsSchema = z
      * conferência, e juntar continua sendo um clique de gestor.
      */
     duplicados_por_nome: z.boolean().catch(false),
+    /**
+     * `esconder_contatos_de_outros_vendedores` (#4381): no modo "Só os seus",
+     * a lista de Contatos também passa a esconder as fichas que já são de outro
+     * vendedor.
+     *
+     * ⚠️ NASCE DESLIGADA em toda organização — e a régua é a das vizinhas: só
+     * o booleano `true` liga. Ausente, `false`, a string `"true"` ou lixo é
+     * DESLIGADO; quem atualiza o produto não vê a lista de contatos mudar sem
+     * alguém marcar a caixa.
+     *
+     * A opção só age quando as DUAS condições valem: `visibility_mode = 'own'`
+     * E a chave é `true`. Nos outros modos ela é inerte. A decisão de quem é o
+     * "contato do vendedor" mora na RLS (`fn_contact_scope()`, migration
+     * 9696): criador da ficha, responsável por algum negócio do contato ou
+     * responsável por alguma conversa dele. Contato sem dono continua visível.
+     *
+     * Lida pela tela/rota de Distribuição de atendimento
+     * (`esconderContatosDeOutrosVendedoresLigado`) e pelo banco na policy de
+     * leitura de `contacts`; as duas pontas usam a mesma régua.
+     */
+    esconder_contatos_de_outros_vendedores: z.boolean().catch(false),
+    /**
+     * `tag_de_contato_novo` (doc 436, opção B; ideia do #5441): a etiqueta que
+     * a ficha recebe ao NASCER de uma conversa ou importação. Quem a aplica é o
+     * banco, no ramo de INSERT de `fn_upsert_wa_contact` (migration 9611), que
+     * lê esta chave com a mesma régua de `normalizarTag`.
+     *
+     * NASCE DESLIGADA: ausente, vazia ou que não é texto = nenhuma tag, o
+     * comportamento de antes. Ficha que já existe nunca é tocada.
+     */
+    tag_de_contato_novo: z.string().optional().catch(undefined),
   })
   .catch({
     cliente_pela_agenda: false,
@@ -935,6 +981,8 @@ export const crmSettingsSchema = z
     cliente_pela_venda: false,
     pos_venda_dias: 0,
     duplicados_por_nome: false,
+    esconder_contatos_de_outros_vendedores: false,
+    tag_de_contato_novo: undefined,
   });
 
 /**
@@ -1032,6 +1080,20 @@ export function tagsDaEquipeDaOrg(settings: unknown): string[] {
 }
 
 /**
+ * A tag que a ficha nova recebe nesta organização (doc 436), já normalizada, ou
+ * `null` quando a opção está desligada. Nunca lança: ausente, vazia ou lixo no
+ * jsonb é `null`, a mesma leitura que o banco faz em `fn_upsert_wa_contact`.
+ */
+export function tagDeContatoNovoDaOrg(settings: unknown): string | null {
+  const crm =
+    settings && typeof settings === "object" && !Array.isArray(settings)
+      ? (settings as Record<string, unknown>).crm
+      : undefined;
+  const tag = normalizarTag(crmSettingsSchema.parse(crm ?? {}).tag_de_contato_novo ?? "");
+  return tag === "" ? null : tag;
+}
+
+/**
  * O interruptor de #2593 está ligado nesta organização? **Desligado por
  * padrão**, e nunca lança.
  *
@@ -1108,6 +1170,28 @@ export function duplicadosPorNomeLigado(settings: unknown): boolean {
       ? (settings as Record<string, unknown>).crm
       : undefined;
   return crmSettingsSchema.parse(crm ?? {}).duplicados_por_nome === true;
+}
+
+/**
+ * A OPÇÃO "ESCONDER TAMBÉM OS CONTATOS DE OUTROS VENDEDORES" está ligada nesta
+ * organização? **Desligada por padrão**, e nunca lança (#4381).
+ *
+ * A régua é a mesma das outras chaves de `settings.crm`: só o booleano `true`
+ * liga. Ausente — toda organização que já existia antes desta opção —, `false`,
+ * a string `"true"` ou lixo é DESLIGADO, e a leitura de `contacts` continua
+ * sendo a da organização inteira.
+ *
+ * A opção só AGE quando o `visibility_mode` é `'own'`; quem decide isso é a
+ * policy (`fn_contact_scope()`, migration 9696), que lê a MESMA chave no
+ * banco. Esta função serve à tela e à rota, para as duas mostrarem o estado que
+ * a RLS pratica.
+ */
+export function esconderContatosDeOutrosVendedoresLigado(settings: unknown): boolean {
+  const crm =
+    settings && typeof settings === "object" && !Array.isArray(settings)
+      ? (settings as Record<string, unknown>).crm
+      : undefined;
+  return crmSettingsSchema.parse(crm ?? {}).esconder_contatos_de_outros_vendedores === true;
 }
 
 /**
@@ -1292,6 +1376,45 @@ export function ouvidoriaDeclarada(settings: unknown): OuvidoriaDaOrganizacao {
 /** Atalho booleano para quem só precisa saber se o módulo aceita registro. */
 export function ouvidoriaLigada(settings: unknown): boolean {
   return ouvidoriaDeclarada(settings).ativa === true;
+}
+
+/**
+ * O MÓDULO HOTELARIA POR EMPRESA (migration 9636) — `settings.hotelaria.ativa`.
+ *
+ * A instalação instala o módulo (ADR-0002, `modulos_instalados`); a EMPRESA
+ * ainda decide usá-lo. Numa instalação de agência, o cliente que não é hotel
+ * não vê menu, gatilho, ferramenta da IA, bloco da conversa nem rota da
+ * hotelaria. As duas decisões se somam em `capacidadesLigadas`
+ * (`lib/organizacao/capacidades.ts`) e em `hotelariaLigada`
+ * (`lib/hotelaria/modulo.ts`), nunca em cada consumidor.
+ *
+ * Mesma régua de `ouvidoria`: só o `true` EXPLÍCITO liga; ausente, `false`,
+ * `"true"` ou lixo é desligado, e a leitura nunca lança (o jsonb pode ter sido
+ * escrito por fora, sem passar pelo zod de escrita).
+ */
+export const HOTELARIA_CHAVE = "hotelaria";
+
+export const hotelariaSchema = z
+  .object({
+    /** Ausente/`false`/lixo = desligado. */
+    ativa: z.boolean().catch(false),
+  })
+  .catch({ ativa: false });
+
+export type HotelariaDaOrganizacao = z.infer<typeof hotelariaSchema>;
+
+/** O bloco lido de `organizations.settings`. Nunca lança. */
+export function hotelariaDeclarada(settings: unknown): HotelariaDaOrganizacao {
+  const raiz =
+    settings && typeof settings === "object" && !Array.isArray(settings)
+      ? (settings as Record<string, unknown>)
+      : undefined;
+  return hotelariaSchema.parse(raiz?.[HOTELARIA_CHAVE] ?? {});
+}
+
+/** A chave da EMPRESA, sozinha. O módulo da instalação é somado por quem chama. */
+export function hotelariaAtivaNaEmpresa(settings: unknown): boolean {
+  return hotelariaDeclarada(settings).ativa === true;
 }
 
 /**

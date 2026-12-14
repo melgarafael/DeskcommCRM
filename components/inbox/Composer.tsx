@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { AttachMenu } from "@/components/inbox/composer/AttachMenu";
 import { AttachmentPreviewDialog, type AttachmentPreviewHandle } from "@/components/inbox/composer/AttachmentPreviewDialog";
 import { ContactPickerDialog } from "@/components/inbox/composer/ContactPickerDialog";
+import { ProductPickerDialog } from "@/components/inbox/composer/ProductPickerDialog";
 import { AudioRecorder } from "@/components/inbox/composer/AudioRecorder";
 import { ReplyReviewPanel } from "@/components/inbox/composer/ReplyReviewPanel";
 import { DraftReplyButton } from "@/components/inbox/composer/DraftReplyButton";
@@ -28,6 +29,8 @@ import {
 } from "@/components/inbox/composer/MentionMenu";
 import { resolveSlash, TemplateMenu } from "@/components/inbox/composer/TemplateMenu";
 import { useAssignableMembers } from "@/hooks/inbox/useAssignableMembers";
+import { useMembrosDoGrupo } from "@/hooks/inbox/useMembrosDoGrupo";
+import { corpoComMencoesDoGrupo, opcoesDeMencaoDoGrupo } from "@/lib/grupos/mencao-no-compositor";
 import { useCreateNote } from "@/hooks/inbox/useCreateNote";
 import { useGruposDeRespostas, useMessageTemplates } from "@/hooks/inbox/useMessageTemplates";
 import { X } from "lucide-react";
@@ -36,6 +39,7 @@ import { useSendMessage } from "@/hooks/inbox/useSendMessage";
 import { useUploadMedia, type DestinoDoUpload } from "@/hooks/inbox/useUploadMedia";
 import { useRascunhoAssistido } from "@/hooks/inbox/useRascunhoAssistido";
 import { imagemDoClipboard } from "@/lib/inbox/clipboard-image";
+import { recusaDeAnexoGrande } from "@/lib/messaging/media/types";
 import {
   interpolateTemplate,
   motivoDoCuringaLiteral,
@@ -117,6 +121,13 @@ function avisoDeRascunhoIndisponivel(motivo: MotivoDeRecusa, t: (texto: string) 
 
 interface Props {
   conversationId: string;
+  /**
+   * A conversa é um grupo num canal que sabe mencionar (#5879): o `@` da
+   * RESPOSTA abre a lista de participantes, e as escolhas saem como menção de
+   * verdade no WhatsApp. Ausente/`false`, o `@` da resposta é texto comum, como
+   * sempre foi.
+   */
+  mencaoNoGrupo?: boolean;
   /** Liga as mensagens agendadas: botão ao lado do Enviar, ou item do "+" abaixo de `sm` (a conversa tem contato e número). */
   agendamentoLigado?: boolean;
   initialDraft?: string;
@@ -208,6 +219,7 @@ interface Props {
 export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
   {
     conversationId,
+    mencaoNoGrupo = false,
     agendamentoLigado = false,
     initialDraft = "",
     rascunhoGuardado,
@@ -286,6 +298,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
    */
   const [pendingEm, setPendingEm] = useState<"reply" | "note">(rascunhoGuardado?.modoDosArquivos ?? "reply");
   const [contactPickerOpen, setContactPickerOpen] = useState(false);
+  const [productPickerOpen, setProductPickerOpen] = useState(false);
   const [agendaAberta, setAgendaAberta] = useState(false);
   const [menuDismissed, setMenuDismissed] = useState(false);
   const [mode, setMode] = useState<"reply" | "note">(rascunhoGuardado?.modo ?? initialMode);
@@ -388,9 +401,21 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
   // SÓ em nota: a menção é assunto interno, e uma menção no campo de resposta
   // sairia para o cliente como texto solto. A query roda enquanto a lista está
   // aberta — fechou o `@`, não há porque ir buscar os atendentes.
-  const gatilho = mode === "note" && !mencaoDispensada ? resolverMencao(text, caret) : null;
-  const membros = useAssignableMembers(gatilho !== null);
-  const opcoes = gatilho ? opcoesDeMencao(membros.data ?? [], gatilho.query, t) : [];
+  //
+  // #5879: na RESPOSTA de um grupo o `@` também abre, com os PARTICIPANTES do
+  // grupo no lugar dos atendentes — e aí a menção sai, de propósito, para o
+  // WhatsApp. Fora de grupo a resposta segue sem menu, pelo motivo de sempre.
+  const mencaoNaResposta = mode === "reply" && mencaoNoGrupo;
+  const gatilho = (mode === "note" || mencaoNaResposta) && !mencaoDispensada ? resolverMencao(text, caret) : null;
+  const membros = useAssignableMembers(gatilho !== null && mode === "note");
+  // A lista do grupo fica viva enquanto houver menção no campo, e não só com o
+  // menu aberto: o envio precisa dela para "todos" virar a lista inteira.
+  const participantes = useMembrosDoGrupo(conversationId, mencaoNaResposta && (gatilho !== null || mencoes.length > 0));
+  const opcoes = !gatilho
+    ? []
+    : mencaoNaResposta
+      ? opcoesDeMencaoDoGrupo(participantes.data ?? [], gatilho.query, t)
+      : opcoesDeMencao(membros.data ?? [], gatilho.query, t);
   const mencaoAberta = gatilho !== null;
   const opcaoAtual = opcoes[mencaoIndice] ?? opcoes[0];
 
@@ -487,6 +512,16 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
    */
   function escolherArquivos(files: File[]) {
     if (!files.length) return;
+    // O teto é conferido AQUI, antes de a fila existir: recusar depois do
+    // upload é a mentira que a #5305 pede para não existir (a barra anda, o
+    // arquivo sobe e só o envio falha). A régua é a MESMA do servidor,
+    // `recusaDeAnexoGrande`; a frase é a chave LITERAL do dicionário — `t()`
+    // sobre o retorno da função seria chave de runtime, e o guarda de i18n
+    // reprova (quem escolheu espanhol veria português).
+    if (files.some((file) => recusaDeAnexoGrande(file.size) !== null)) {
+      toast.error(t("O arquivo excede o limite de 50 MB."));
+      return;
+    }
     setPendingFiles(files);
     setLegendaInicial(null);
     setPendingEm(mode);
@@ -587,10 +622,16 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
     // `contato` montado uma linha acima, e a MESMA `interpolateTemplate`. Só a
     // RESPOSTA passa por aqui: a nota interna não vai ao cliente e continua
     // levando o texto como escrito (fronteira do `janelaFechada`, #2744).
+    // #5879: na resposta de grupo, o `@Nome` escolhido vira `@<dígitos>` ANTES
+    // da interpolação (o token não tem `{{ }}`, então ela não o toca), e a
+    // lista de quem é mencionado viaja junto. Fora de grupo, nada muda.
+    const doGrupo = mencaoNaResposta
+      ? corpoComMencoesDoGrupo(legivel, mencoes, participantes.data ?? [])
+      : { corpo: legivel, mentions: [] as string[] };
     const corpo =
       mode === "note"
         ? embutirMencoes(legivel, mencoes)
-        : interpolateTemplate(legivel, contato, instanteDoCompositor());
+        : interpolateTemplate(doGrupo.corpo, contato, instanteDoCompositor());
 
     setText("");
     // #4148: o clique no "Enviar" deixa o foco no BOTÃO, e este mesmo commit o
@@ -646,9 +687,13 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
         body: corpo,
         type: "text",
         ...(respondendo ? { reply_to_message_id: respondendo.id } : {}),
+        ...(doGrupo.mentions.length > 0 ? { mentions: doGrupo.mentions } : {}),
       },
       {
         onSuccess: () => {
+          // As menções DESTA mensagem saem da lista; a da próxima, escolhida
+          // enquanto esta estava no ar, fica (o mesmo cuidado da nota).
+          if (mencaoNaResposta) setMencoes((atual) => atual.filter((m) => !mencoesEnviadas.includes(m)));
           // A citação vale para UMA mensagem. Mantê-la depois do envio faria a
           // próxima frase sair citando algo que o atendente já respondeu.
           onCancelarResposta?.();
@@ -1135,6 +1180,8 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
           opcoes={opcoes}
           indice={opcaoAtual ? opcoes.indexOf(opcaoAtual) : 0}
           onPick={escolherMencao}
+          publico={mencaoNaResposta ? "participantes" : "atendentes"}
+          carregando={mencaoNaResposta && participantes.isLoading}
         />
         {/* O AVISO DO RASCUNHO SUGERIDO (issue #1611) — acima dos modos, sempre
             que a resposta está liberada. Nada aqui envia: a faixa só diz de onde
@@ -1207,7 +1254,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
             className={cn(
               "min-h-11 rounded-full px-3 py-1 text-xs font-medium transition-colors lg:min-h-0 lg:px-2.5",
               mode === "note"
-                ? "bg-warning text-warning-fg"
+                ? "bg-warning text-bg"
                 : "text-muted-foreground hover:bg-muted",
             )}
           >
@@ -1271,7 +1318,24 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
             DESTA linha, não da janela. A 1280px com o painel do contato aberto
             a coluna é tão estreita quanto no celular, e um breakpoint de tela
             não enxerga isso. */}
-        <div className="@container flex items-end gap-2">
+        {/*
+          A LINHA QUEBRA EM VEZ DE EMPURRAR O ENVIAR PARA FORA (#6134).
+
+          Medido a 768px (a barra lateral de 240px + o `p-6` do `<main>` + a
+          lista de 300px deixam 180px para a conversa, e 156px para esta
+          linha): só os quatro botões de 44px — o alvo de toque que vale até o
+          `lg` — mais os vãos já somam 208px, e o campo ainda precisa de
+          espaço. Sem quebra o excedente sai pela direita: o «Enviar» terminava
+          fora da tela e fora do `elementFromPoint` — `right = 802` no relato da
+          issue, `810` no modelo com o CSS do produto (mesma conta, mesma
+          borda).
+
+          Com `flex-wrap`, o mínimo da linha passa a ser o MAIOR item, não a
+          soma deles: o grupo de baixo (campo + ação de envio) desce inteiro
+          para a segunda linha e o botão continua de 44px. O que muda é onde a
+          linha acaba, não o tamanho do alvo.
+        */}
+        <div className="@container flex flex-wrap items-end gap-2">
           {!suspenso && <>
           {/* O "+" existe nos DOIS modos desde a F3 da #1863: em "Nota interna"
               ele abre o mesmo menu, com as DUAS primeiras opções — foto/vídeo e
@@ -1286,6 +1350,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
             disabled={respostaBarrada}
             onPick={escolherArquivos}
             onPickContact={mode === "reply" ? () => setContactPickerOpen(true) : undefined}
+            onPickProduct={mode === "reply" ? () => setProductPickerOpen(true) : undefined}
             onAgendar={agendamentoLigado && mode === "reply" ? () => setAgendaAberta(true) : undefined}
           />
           <EmojiButton
@@ -1334,6 +1399,25 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
               }}
             />
           )}
+          </>}
+          {/*
+            O CAMPO E A AÇÃO DE ENVIO SÃO UM ITEM SÓ DESTA LINHA (#6134).
+
+            Eles precisam quebrar JUNTOS: soltos, existe uma faixa de largura em
+            que o campo ainda cabe na primeira linha e o «Enviar» não — e aí o
+            botão desce sozinho, embaixo de um campo de 26px. Como grupo, ou
+            cabem os dois na linha dos ícones, ou os dois descem e o campo fica
+            com a linha inteira.
+
+            `basis-[8.25rem]` = 132px = o que o grupo ocupa no aperto (campo de
+            80px + vão de 8 + «Enviar» de 44). É o número que decide a quebra:
+            a linha só fica numa linha só quando cabem os 208px dos ícones MAIS
+            esses 132px. Medido com o CSS do produto: a 1023px cabe (campo de
+            203px, igual a antes do conserto); a 820px e a 768px não cabe, e o
+            grupo desce — o «Enviar» termina em 784 e 732, dentro da janela.
+          */}
+          <div className="flex min-w-0 grow basis-[8.25rem] items-end gap-2">
+          {!suspenso && <>
           <textarea
             ref={taRef}
             value={text}
@@ -1389,7 +1473,11 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
               // 16px abaixo do `md`: o Safari do iPhone AMPLIA a página ao focar
               // campo com fonte menor, e a conversa sai do quadro. 44px de alvo
               // até o `lg`, como o resto dos botões de toque.
-              "max-h-40 min-h-11 flex-1 resize-none rounded-md border border-input bg-background px-3 py-2 text-base md:text-sm lg:min-h-9",
+              //
+              // `min-w-20` (80px) é o piso DENTRO do grupo (#6134): sem ele o
+              // `flex-1` deixaria o campo ir a zero quando o grupo desce para a
+              // segunda linha. É este número que entra no `basis-[8.25rem]`.
+              "max-h-40 min-h-11 min-w-20 flex-1 resize-none rounded-md border border-input bg-background px-3 py-2 text-base md:text-sm lg:min-h-9",
               "placeholder:text-muted-foreground focus:ring-1 focus:ring-ring focus:outline-hidden",
             )}
             disabled={mode === "note" ? isDisabled : respostaBarrada}
@@ -1419,6 +1507,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
           {active && !mostrarEnviar && (
             <AudioRecorder conversationId={conversationId} disabled={respostaBarrada} suspenso={suspenso} />
           )}
+          </div>
         </div>
       </div>
       <AttachmentPreviewDialog
@@ -1494,6 +1583,41 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
                   },
             },
             { onSuccess: () => setContactPickerOpen(false) },
+          );
+        }}
+      />
+      <ProductPickerDialog
+        open={!suspenso && productPickerOpen}
+        onOpenChange={setProductPickerOpen}
+        contactId={currentContactId}
+        sending={send.isPending}
+        onInsertText={(textoProduto) => {
+          setText((atual) => (atual.trim() ? `${atual}\n\n${textoProduto}` : textoProduto));
+          requestAnimationFrame(() => {
+            taRef.current?.focus();
+            autoresize();
+          });
+        }}
+        onSendProduct={({ mensagem, atualizarNegocio }) => {
+          send.mutate(
+            {
+              conversation_id: conversationId,
+              type: "text",
+              body: mensagem,
+            },
+            {
+              onSuccess: async () => {
+                setProductPickerOpen(false);
+                if (!atualizarNegocio) return;
+                try {
+                  await apiClient.patch(`/api/v1/leads/${atualizarNegocio.leadId}`, {
+                    value_cents: atualizarNegocio.valueCents,
+                  });
+                } catch {
+                  toast.error(t("Mensagem enviada, mas não foi possível atualizar o valor do negócio."));
+                }
+              },
+            },
           );
         }}
       />

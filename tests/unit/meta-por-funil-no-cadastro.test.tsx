@@ -371,10 +371,44 @@ describe("#4796 — o formulário oferece o funil", () => {
     await waitFor(() => expect(alvo).toBeEnabled());
     fireEvent.change(alvo, { target: { value: "18" } });
     const leiturasAntes = form.lidos.length;
+    expect(screen.getByRole("button", { name: "Salvando…" })).toBeDisabled();
     form.liberarSalvar?.();
-    await new Promise((r) => setTimeout(r, 50));
+    // O salvar voltou quando o botão deixa de dizer «Salvando…».
+    await screen.findByRole("button", { name: "Salvar meta" });
     expect(alvo.value).toBe("18");
     expect(form.lidos.length).toBe(leiturasAntes);
+  });
+
+  it("o que se digita assim que o mês destrava não é apagado pelo número do mês", async () => {
+    // O campo destrava no MESMO commit em que a leitura do mês chega. Se o número
+    // do mês fosse aplicado só depois (num efeito), a primeira tecla caía entre o
+    // destravar e o aplicar, e o efeito a apagava. Para mirar essa janela sem
+    // depender de relógio, a tecla sai no observador de mutação — microtarefa logo
+    // após o commit, antes de qualquer efeito passivo — e sem `act`.
+    form.segurar = true;
+    await montar([]);
+    const alvo = document.getElementById("alvo") as HTMLInputElement;
+    fireEvent.change(document.getElementById("periodo")!, { target: { value: "2027-01" } });
+    await waitFor(() => expect(form.liberar).not.toBeNull());
+    expect(alvo).toBeDisabled();
+    let digitou = false;
+    const observador = new MutationObserver(() => {
+      if (alvo.disabled || digitou) return;
+      digitou = true;
+      // Tecla crua: setter nativo + evento `input`, como o navegador — o
+      // `fireEvent` da RTL embrulharia em `act`, que esvazia os efeitos antes.
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(alvo, "18");
+      alvo.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    observador.observe(alvo, { attributes: true, attributeFilter: ["disabled"] });
+    form.liberar?.();
+    await waitFor(() => expect(digitou).toBe(true));
+    observador.disconnect();
+    // A tecla foi processada numa microtarefa; o que o efeito tardio agendou fica
+    // na fila do Scheduler do React (setImmediate, FIFO) — um setImmediate depois
+    // dela só roda quando ela já rodou.
+    await new Promise((r) => setImmediate(r));
+    expect(alvo.value).toBe("18");
   });
 
   it("no mesmo mês, a resposta de um salvar não troca o que já se digita em outro indicador", async () => {
@@ -390,8 +424,10 @@ describe("#4796 — o formulário oferece o funil", () => {
     fireEvent.click(await screen.findByRole("option", { name: /Valor vendido/ }));
     await waitFor(() => expect(alvo.value).toBe("900.00"));
     fireEvent.change(alvo, { target: { value: "1800" } });
+    expect(screen.getByRole("button", { name: "Salvando…" })).toBeDisabled();
     form.liberarSalvar?.();
-    await new Promise((r) => setTimeout(r, 50));
+    // O salvar voltou quando o botão deixa de dizer «Salvando…».
+    await screen.findByRole("button", { name: "Salvar meta" });
     expect(alvo.value).toBe("1800");
   });
 

@@ -197,17 +197,39 @@ describe("ai_agent_version_channels — cercas da fatia 1", () => {
         ),
       ),
     ).toBe(1);
+    // Desde a 9667 a escrita é por COMANDO: o `_write` fica no UPDATE, com o
+    // `_insert` e o `_delete` ao lado — nenhuma policy da tabela vale para ALL.
     expect(
       Number(
         sql(
           `select count(*) from pg_policies
             where schemaname = 'public' and tablename = 'ai_agent_version_channels'
               and policyname = 'tenant_isolation_ai_agent_version_channels_write'
-              and cmd = 'ALL'
+              and cmd = 'UPDATE'
               and (coalesce(qual, '') || coalesce(with_check, '')) like '%role_at_least%';`,
         ),
       ),
     ).toBe(1);
+    expect(
+      Number(
+        sql(
+          `select count(*) from pg_policies
+            where schemaname = 'public' and tablename = 'ai_agent_version_channels'
+              and cmd = 'ALL';`,
+        ),
+      ),
+    ).toBe(0);
+    expect(
+      Number(
+        sql(
+          `select count(*) from pg_policies
+            where schemaname = 'public' and tablename = 'ai_agent_version_channels'
+              and policyname in ('tenant_isolation_ai_agent_version_channels_insert',
+                                 'tenant_isolation_ai_agent_version_channels_delete')
+              and (coalesce(qual, '') || coalesce(with_check, '')) like '%role_at_least%';`,
+        ),
+      ),
+    ).toBe(2);
   });
 
   it("a policy NÃO cita `conversations` (evita a recursão infinita de RLS)", () => {

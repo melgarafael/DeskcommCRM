@@ -136,6 +136,12 @@ async function handle(req: NextRequest): Promise<Response> {
     .select("id, organization_id, wa_identity, wa_lid, phone_number, avatar_storage_path")
     .not("wa_identity", "is", null)
     .eq("is_anonymized", false)
+    // Foto colocada pela EQUIPE fora da varredura (migration 9663). Sem este
+    // filtro o refresh reescreveria `avatar_storage_path` — o caminho é estável
+    // por contato, com upsert — e a imagem que alguém escolheu de propósito
+    // sumiria sozinha, dias depois, sem ninguém ter pedido. A origem é o que
+    // separa "o WhatsApp não tem foto" de "a decisão foi outra".
+    .eq("avatar_source", "whatsapp")
     .or(`avatar_updated_at.is.null,avatar_updated_at.lt.${cutoff}`)
     .order("avatar_updated_at", { ascending: true, nullsFirst: true })
     .limit(SCAN_LIMIT);

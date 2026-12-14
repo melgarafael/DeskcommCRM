@@ -43,12 +43,8 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { montarLinhas, type LinhaCanalBruta } from "@/lib/metrics/canais";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
-import {
-  datasDaJanela,
-  janelaDoDesempenho,
-  MAXIMO_DE_DIAS,
-  MS_POR_DIA,
-} from "@/lib/metrics/periodo-do-desempenho";
+import { MAXIMO_DE_DIAS } from "@/lib/metrics/periodo-do-desempenho";
+import { vereditoDaJanela } from "@/lib/metrics/janela-da-rota";
 import { fusoUtilizavel } from "@/lib/tempo/fusos";
 
 export const dynamic = "force-dynamic";
@@ -110,36 +106,32 @@ export async function GET(req: NextRequest): Promise<Response> {
 
   // O teto é declarado, não aplicado por baixo: a rota recusa a janela que não
   // pode medir em vez de devolver um total que mente sobre o corte.
-  const de = from.toISOString();
-  const ate = to.toISOString();
-  const dias = Math.ceil((to.getTime() - from.getTime()) / MS_POR_DIA);
-  let periodoCivilValido = false;
-
+  let veredito = vereditoDaJanela(from, to, null);
   // Preserva o limite dos intervalos ISO arbitrários. A única exceção é o
-  // período da tela, alinhado aos dias locais, alongado pelo recuo do relógio.
-  if (dias === MAXIMO_DE_DIAS + 1) {
+  // período da tela, alinhado aos dias locais, alongado pelo recuo do relógio —
+  // a régua mora em `lib/metrics/janela-da-rota.ts`, compartilhada com a irmã.
+  if (!veredito.ok && veredito.motivo === "limite" && veredito.dias === MAXIMO_DE_DIAS + 1) {
     const { data: org, error } = await authz.supabase
       .from("organizations")
       .select("timezone")
       .eq("id", authz.organizationId)
       .maybeSingle();
     if (error) return fail("internal_error", error.message, 500, { requestId });
-    const fuso = fusoUtilizavel(org?.timezone);
-    const periodo = janelaDoDesempenho(datasDaJanela({ from, to }, fuso), fuso);
-    periodoCivilValido = "janela" in periodo && periodo.janela.from === de && periodo.janela.to === ate;
+    veredito = vereditoDaJanela(from, to, fusoUtilizavel(org?.timezone));
   }
 
-  if (dias > MAXIMO_DE_DIAS && !periodoCivilValido) {
+  if (!veredito.ok) {
     return fail(
       "validation_failed",
       t("Janela de {dias} dias: o relatório por canal cobre no máximo {maximo} dias.")
-        .replace("{dias}", String(dias))
+        .replace("{dias}", String(veredito.dias))
         .replace("{maximo}", String(MAXIMO_DE_DIAS)),
       422,
       { requestId },
     );
   }
 
+  const { from: de, to: ate } = veredito.janela;
   const { data, error } = await authz.supabase.rpc("fn_channel_metrics", {
     p_org: authz.organizationId,
     p_from: de,

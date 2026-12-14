@@ -41,9 +41,12 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
+import { ipDoClienteParaInet } from "@/lib/http/ip-do-cliente";
+import { navegadorDoCliente } from "@/lib/http/navegador-do-cliente";
 import { normalizarUtm } from "@/lib/leads/origem-do-site";
 import { criarClickRef } from "@/lib/plataformas-de-anuncio/captura-de-clique";
 import { lerConfigDaLanding } from "@/lib/plataformas-de-anuncio/landing-config";
+import { normalizarCookiesDoPixel } from "@/lib/plataformas-de-anuncio/meta/fbc";
 import {
   clientIp,
   paginaDeSaida,
@@ -77,10 +80,14 @@ export async function GET(req: NextRequest, ctx: RouteContext): Promise<Response
   }
 
   const parametros = new URL(req.url).searchParams;
+  const entradas = Object.fromEntries(parametros.entries());
   // A MESMA normalização do `[dk1:]`: lista fechada de chaves e teto por valor.
   // O que não for chave de campanha não atravessa — nome, telefone e e-mail
   // ficam de fora por construção, não por filtro de última hora.
-  const utm = normalizarUtm(Object.fromEntries(parametros.entries()));
+  const utm = normalizarUtm(entradas);
+  // Cookies `_fbc`/`_fbp` do Pixel ficam em `query_raw` (fora de `utm`), pela
+  // lista fechada de `lib/plataformas-de-anuncio/meta/fbc.ts` (#5391).
+  const cookies = normalizarCookiesDoPixel(entradas);
 
   const admin = createAdminClient();
 
@@ -112,7 +119,9 @@ export async function GET(req: NextRequest, ctx: RouteContext): Promise<Response
 
   const criado = await criarClickRef(admin, "meta_ads_click_refs", organizationId, {
     utm,
-    query_raw: utm,
+    query_raw: { ...utm, ...cookies },
+    client_ip_address: ipDoClienteParaInet(req.headers),
+    client_user_agent: navegadorDoCliente(req.headers),
   });
   if (!criado) {
     // Falha ao gravar: mesma régua — a pessoa não paga o preço de um erro

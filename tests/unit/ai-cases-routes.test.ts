@@ -419,6 +419,50 @@ describe("GET /api/v1/ai/cases/:id", () => {
     expect(corpo).not.toContain("Maria");
     expect(corpo).not.toContain("+5511");
   });
+
+  it("id que não é UUID → 404 not_found sem consultar o banco (#6159)", async () => {
+    session("agent");
+    // Simula o Postgres recusando 22P02 se o id cru chegar à consulta.
+    const sessionFrom = vi.fn(() => {
+      throw new Error('invalid input syntax for type uuid: "lixo"');
+    });
+    vi.mocked(createClient).mockResolvedValue({ from: sessionFrom } as unknown as Awaited<
+      ReturnType<typeof createClient>
+    >);
+    vi.mocked(createAdminClient).mockImplementation(() => {
+      throw new Error('invalid input syntax for type uuid: "lixo"');
+    });
+
+    try {
+      const { GET } = await import("@/app/api/v1/ai/cases/[id]/route");
+      const res = await GET(new NextRequest("http://localhost/api/v1/ai/cases/lixo"), {
+        params: Promise.resolve({ id: "lixo" }),
+      });
+
+      expect(res.status).toBe(404);
+      const body = (await res.json()) as { error: { code: string; message: string } };
+      expect(body.error.code).toBe("not_found");
+      expect(body.error.message).toBe("Caso não encontrado.");
+      expect(sessionFrom).not.toHaveBeenCalled();
+      expect(vi.mocked(createAdminClient)).not.toHaveBeenCalled();
+    } finally {
+      vi.mocked(createClient).mockReset();
+      vi.mocked(createAdminClient).mockReset();
+    }
+  });
+
+  it("viewer com id malformado continua barrado (403 forbidden_role) antes da validação do id", async () => {
+    session("viewer");
+
+    const { GET } = await import("@/app/api/v1/ai/cases/[id]/route");
+    const res = await GET(new NextRequest("http://localhost/api/v1/ai/cases/lixo"), {
+      params: Promise.resolve({ id: "lixo" }),
+    });
+
+    expect(res.status).toBe(403);
+    const body = (await res.json()) as { error: { code: string } };
+    expect(body.error.code).toBe("forbidden_role");
+  });
 });
 
 // ---------------------------------------------------------------------------

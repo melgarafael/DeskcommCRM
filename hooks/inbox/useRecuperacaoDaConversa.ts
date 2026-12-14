@@ -179,7 +179,10 @@ export function useRecuperacaoDaConversa({
   };
 }
 
-const chavesDaConversa = ["conversation", "messages", "notes", "passagens", "conversation-reply-address"];
+// `group-members` (#5879) mora fora de ["conversations"] e só sai daqui: sem
+// ela na lista, os participantes do grupo sobreviveriam à sessão expirada e à
+// perda de acesso.
+const chavesDaConversa = ["conversation", "messages", "notes", "passagens", "conversation-reply-address", "group-members"];
 const chavesProtegidas = ["conversations", ...chavesDaConversa];
 
 function limparDadosDaConversa(qc: ReturnType<typeof useQueryClient>, id: string, contatoId?: string | null) {

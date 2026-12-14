@@ -33,20 +33,17 @@ import { coberturaDoCatalogo, medirFrasesDasTelasPrincipais } from "./helpers/re
  * ─── O que este arquivo faz ────────────────────────────────────────────────
  *
  * Mede as telas principais, e aprova quem atende a régua em vez de reprovar
- * quem declara o nível. As duas caras estão aqui, com idioma FICTÍCIO, porque
- * hoje nenhum idioma real declara `telas_principais` — uma régua que só é
- * exercitada no dia em que alguém a usa é uma régua não testada:
+ * quem declara o nível. As duas caras estão aqui, com idioma FICTÍCIO, além da
+ * promoção real do inglês, porque uma régua que só é exercitada no dia em que
+ * alguém a usa é uma régua não testada:
  *
  *   1. um idioma fictício que ATENDE passa (é o que o nível promete);
  *   2. um idioma fictício que NÃO atende é recusado, com o número do que falta.
  *
  * ─── O que este arquivo NÃO faz ────────────────────────────────────────────
  *
- * Não traduz nada, não promove idioma nenhum e não toca `catalogos.ts`. A
- * leitura do catálogo é `readFileSync` + `JSON.parse` — DADO, não `import`:
- * foi exatamente um `import` de `en.json` (1,61 MB) no caminho do type check
- * que derrubou `build-and-size`, as imagens e as 8 partes do e2e no #4721.
- * Este arquivo não acrescenta um byte ao programa do TypeScript.
+ * Não traduz nada. O catálogo é lido como dado pelo teste; o caminho de render
+ * importa o catálogo somente em `lib/i18n/catalogos.ts`.
  */
 
 const RAIZ = join(__dirname, "..", "..");
@@ -167,8 +164,8 @@ describe("os idiomas de verdade", () => {
     );
     expect(
       recusados.map((linha) => linha.codigo),
-      "estes idiomas declaram `telas_principais` sem atender a régua: volte para `em_construcao` " +
-        "ou complete as telas principais",
+      "estes idiomas declaram `telas_principais` sem atender a régua: complete as telas principais " +
+        "ou reverta a promoção",
     ).toEqual([]);
   });
 

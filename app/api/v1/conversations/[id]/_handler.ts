@@ -42,7 +42,11 @@ import { pedirSatisfacaoAoEncerrar } from "@/lib/atendimento/satisfacao";
 import { logger } from "@/lib/logger";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { roleAtLeast } from "@/lib/auth/types";
-import { devolverAtendimentoAoAgente } from "@/lib/escalacao/retomada";
+import {
+  camposDaRetomadaDaConversa,
+  devolverAtendimentoAoAgente,
+} from "@/lib/escalacao/retomada";
+import { silencioVigente } from "@/lib/inbox/comando-da-conversa";
 import { exigirControleDaConversa } from "@/lib/inbox/controle-da-conversa";
 import { registrarTrocaDeComando } from "@/lib/inbox/atividade-de-comando";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -76,6 +80,7 @@ interface LinhaDaConversa {
   assignee_kind: string | null;
   service_revision: number;
   bot_silenced_until: string | null;
+  metadata?: unknown;
 }
 
 async function lerConversa(
@@ -86,7 +91,7 @@ async function lerConversa(
   const { data, error } = await supabase
     .from("conversations")
     .select(
-      "id, organization_id, contact_id, channel_session_id, status, assigned_to_user_id, assignee_kind, service_revision, bot_silenced_until",
+      "id, organization_id, contact_id, channel_session_id, status, assigned_to_user_id, assignee_kind, service_revision, bot_silenced_until, metadata",
     )
     .eq("id", conversationId)
     // ⚠️ O FILTRO DE ORGANIZAÇÃO É A ÚNICA BARREIRA no caminho do token: com
@@ -352,26 +357,24 @@ export async function retomarIaHandler(
     };
   }
 
-  // ── TOKEN: só o silêncio sai ─────────────────────────────────────────────
-  const { error: updErr } = await supabase
-    .from("conversations")
-    .update({ bot_silenced_until: null })
-    .eq("id", conversationId)
-    .eq("organization_id", ctx.organization_id)
-    // Nem `assigned_to_user_id` nem `assignee_kind` entram no payload: é uma
-    // atualização de UMA coluna, e a sabotagem nº 2 é justamente acrescentar a
-    // segunda.
-    .select("id")
-    .maybeSingle();
-  if (updErr) throw new ApiError(500, "internal_error", undefined, ctx.requestId, updErr.message);
-
-  const { data: contato } = await supabase
+  // ── TOKEN: só o silêncio sai; a marca da retomada entra junto (#5568) ─────
+  const { data: contato, error: contatoErr } = await supabase
     .from("contacts")
-    .select("force_human")
+    .select("force_human, ai_opt_out")
     .eq("id", conv.contact_id ?? "")
     .eq("organization_id", ctx.organization_id)
     .maybeSingle();
-  const contatoTravado = (contato as { force_human?: boolean } | null)?.force_human === true;
+  // `ai_opt_out` é a trava PERMANENTE (issue 2379) e pode estar ligada com
+  // `force_human` desligado. O caminho da tela já a consulta; aqui ela também
+  // veta a automação — a resposta não pode dizer que voltou.
+  const contatoTravado =
+    (contato as { force_human?: boolean; ai_opt_out?: boolean } | null)?.force_human === true ||
+    (contato as { ai_opt_out?: boolean } | null)?.ai_opt_out === true;
+  // Contact_id nulo é conversa sem contato: não há o que conferir. Leitura
+  // falhou ou a linha esperada não veio: sem prova de que a IA pode voltar,
+  // então não se grava a marca (mas o silêncio continua saindo, como antes).
+  const contatoLegivel =
+    contatoErr === null && (conv.contact_id === null || contato !== null);
 
   const bloqueio: ResultadoDaRetomada["motivo_bloqueio"] =
     conv.assignee_kind === "user" || conv.assigned_to_user_id !== null
@@ -379,6 +382,33 @@ export async function retomarIaHandler(
       : contatoTravado
         ? "contato_sempre_humano"
         : null;
+
+  // A marca só nasce de uma retomada REAL: havia silêncio para limpar. Um
+  // retry do integrador (silêncio já nulo) NÃO pode empurrar `ia_retomada.em`
+  // para frente — isso apagaria da amostra do #4714 as mensagens que chegaram
+  // depois da primeira retomada.
+  const agora = new Date();
+  // Silêncio VENCIDO não é retomada: o teto de respostas grava uma data e deixa
+  // o campo preenchido depois de expirar. A régua é a mesma do resto do produto
+  // (`silencioVigente`), não "campo != null" — marcar aí moveria a amostra do
+  // #4714 e adiaria a distribuição sem nada ter sido calado.
+  const silencioAtivo = silencioVigente(conv.bot_silenced_until, agora).vigente;
+  const camposDaConversa =
+    silencioAtivo && bloqueio === null && contatoLegivel
+      ? camposDaRetomadaDaConversa(conv.metadata, "automatica", agora)
+      : { bot_silenced_until: null };
+
+  const { error: updErr } = await supabase
+    .from("conversations")
+    .update(camposDaConversa)
+    .eq("id", conversationId)
+    .eq("organization_id", ctx.organization_id)
+    // Nem `assigned_to_user_id` nem `assignee_kind` entram no payload: é uma
+    // atualização das colunas de retomada, e a sabotagem nº 2 é justamente
+    // acrescentar o dono.
+    .select("id")
+    .maybeSingle();
+  if (updErr) throw new ApiError(500, "internal_error", undefined, ctx.requestId, updErr.message);
 
   await audit({
     action: "conversation.ai_resumed_by_token",

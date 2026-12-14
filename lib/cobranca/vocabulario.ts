@@ -21,11 +21,19 @@ export const INTERVALOS = ["mes", "ano"] as const;
 export type Intervalo = (typeof INTERVALOS)[number];
 
 /**
- * A moeda do plano (migration 9332). A Stripe cobra em qualquer uma; o Asaas
- * não tem moeda e só serve BRL, e o boleto da Stripe também é só BRL. Alargar =
- * alargar o CHECK no mesmo commit.
+ * A moeda do plano (migrations 9332 e 9625). A Stripe cobra em qualquer uma
+ * que ela suporte; o Asaas não tem moeda e só serve BRL, e o boleto da Stripe
+ * também é só BRL. Alargar = alargar o CHECK no mesmo commit.
+ *
+ * `AOA` (kwanza, Angola) entrou pela #5429: o revendedor anuncia o plano na
+ * moeda local, e a tela e o preço já sabem escrevê-la (`lib/money.ts` serve
+ * AOA desde a moeda da organização — «249,90 Kz»). O MEIO de pagamento
+ * angolano ainda não tem adaptador: nenhum dos provedores de
+ * `PROVEDORES_DE_COBRANCA` cobra AOA, então o plano em kwanza nasce com preço
+ * cadastrado e exibido, e o checkout depende do adaptador da #5429 (saída 3).
+ * Não é moeda de Asaas nem de Efi — a recusa deles continua valendo.
  */
-export const MOEDAS = ["BRL", "USD", "EUR"] as const;
+export const MOEDAS = ["BRL", "USD", "EUR", "AOA"] as const;
 /** As moedas que o Asaas cobra: plano fora delas é recusado na rota e no adaptador. */
 export const MOEDAS_DO_ASAAS: readonly Moeda[] = ["BRL"];
 /** As moedas que o Efi cobra: ele não tem moeda (só BRL), mesma régua do Asaas. */

@@ -95,7 +95,14 @@ export function horizonteDoModeloMs(grafo: FlowGraph): number {
       no?.type === "wait"
         ? no.config.mode === "fixed"
           ? no.config.duration_ms
-          : no.config.max_ms
+          : no.config.mode === "smart"
+            ? no.config.max_ms
+            // #5346 — a espera por data não tem duração própria conhecida: o
+            // alvo é a data do lead, e o orçamento de caminho do catálogo não
+            // pode inventar um número. 0 = "não conto espera que não sei medir",
+            // conservador para uma estimativa de exibição (não é o teto do
+            // publish, que tem régua própria em `validate-publish.ts`).
+            : 0
         : no?.type === "match_reply"
           ? no.config.grace_timeout_ms
           : no?.type === "ai_classify"

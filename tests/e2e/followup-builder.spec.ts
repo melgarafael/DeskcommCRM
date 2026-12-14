@@ -12,6 +12,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { test, expect, type Page } from "./helpers/test";
+import { abrirConfiguracoesAvancadas } from "./helpers/editor-do-agente";
 
 import { zoomAte } from "./utils/canvas-do-fluxo";
 
@@ -982,6 +983,8 @@ test.describe("followup flow selector no editor do agente (Task 7.2)", () => {
     // --- 3. abre o editor, habilita o toggle e seleciona o fluxo publicado ---
     await page.goto(`/app/ai/agents/${agentId}`);
     await expect(page.getByRole("heading", { name: agentName })).toBeVisible();
+    // Agente sem ajuste avançado abre no modo simples (doc 434); o campo medido é do avançado.
+    await abrirConfiguracoesAvancadas(page);
 
     const followupHeading = page.getByRole("heading", { name: "Follow-up", exact: true });
     await followupHeading.scrollIntoViewIfNeeded();

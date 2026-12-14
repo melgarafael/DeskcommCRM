@@ -78,9 +78,12 @@ export async function loadEligibleAttendants(
     if (channelError) throw new Error(channelError.message);
     if (!channel) throw new InvalidRoutingChannel();
     const { data: policy, error: policyError } = await supabase.from("channel_routing_policies")
-      .select("id").eq("organization_id", organizationId).eq("channel_session_id", channelSessionId).maybeSingle();
+      .select("id, has_manager_rule").eq("organization_id", organizationId).eq("channel_session_id", channelSessionId).maybeSingle();
     if (policyError) throw new Error(policyError.message);
-    if (policy) {
+    // (#5381) Linha sem regra de gestor é a que sobrou do reset dele: carrega só
+    // `ai_wait_minutes`/`sector_id`, de admin, e não restringe ninguém. `!== false`
+    // preserva a leitura de quem instalou antes de a coluna existir.
+    if (policy && (policy as { has_manager_rule?: boolean }).has_manager_rule !== false) {
       const { data: responsibles, error } = await supabase.from("channel_routing_responsibles")
         .select("user_id").eq("organization_id", organizationId).eq("policy_id", policy.id);
       if (error) throw new Error(error.message);
@@ -123,10 +126,10 @@ export async function loadEligibleAttendants(
   if (memberError) throw new Error(memberError.message);
   const active = new Set((members ?? []).map((r: { user_id: string }) => r.user_id));
   const { data: avail, error: availabilityError } = await supabase
-    .from("attendant_availability").select("user_id, capacity, schedule")
+    .from("attendant_availability").select("user_id, capacity, capacity_unlimited, online_any_time, schedule")
     .eq("organization_id", organizationId).eq("is_available", true);
   if (availabilityError) throw new Error(availabilityError.message);
-  const rows = ((avail ?? []) as Array<{ user_id: string; capacity: number; schedule: unknown }>)
+  const rows = ((avail ?? []) as Array<{ user_id: string; capacity: number; capacity_unlimited: boolean | null; online_any_time: boolean | null; schedule: unknown }>)
     .filter((r) => active.has(r.user_id) && (allowed === null || allowed.has(r.user_id)));
   if (rows.length === 0) return [];
 
@@ -178,7 +181,7 @@ export async function loadEligibleAttendants(
     const currentLoad = loadByUser.get(r.user_id) ?? 0;
     const schedule = availabilityScheduleSchema.parse(r.schedule ?? {});
     const eligible = isAttendantEligible(
-      { isAvailable: true, capacity: r.capacity, currentLoad, schedule },
+      { isAvailable: true, capacity: r.capacity, capacityUnlimited: r.capacity_unlimited === true, onlineAnyTime: r.online_any_time === true, currentLoad, schedule },
       now,
     );
     if (eligible) {

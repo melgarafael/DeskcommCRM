@@ -76,6 +76,15 @@ function montarMundo(opts: MundoOpts = {}) {
   const escritasEmPropostas: unknown[] = [];
   const admin = {
     from: vi.fn((tabela: string) => {
+      if (tabela === "organizations") {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({ data: { timezone: "America/Sao_Paulo" }, error: null }),
+            }),
+          }),
+        };
+      }
       if (tabela === "crm_proposals") {
         return {
           select: () => {

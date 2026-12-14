@@ -304,6 +304,7 @@ export const CONTACT_ORDER_BY = [
 ] as const;
 
 export const contactListQuerySchema = z.object({
+  ids: z.array(z.string().uuid()).max(100).optional(),
   search: z.string().optional(),
   // O filtro normaliza pelo MESMO caminho da escrita: `?tag=VIP` acha o que a
   // ficha gravou como "vip" (issue #1224).

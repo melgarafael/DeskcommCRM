@@ -46,6 +46,7 @@ import { logger } from "@/lib/logger";
 import { emitirFalhaDeEntrega } from "@/lib/messaging/falha-de-entrega";
 import { nomeOriginalDaMensagem } from "@/lib/messaging/media/nome-de-arquivo";
 import { isMediaPathOwnedBy } from "@/lib/messaging/media/upload-validation";
+import { mencoesDoReenvio } from "@/lib/grupos/mencao-no-envio";
 import type { SendMessageInput } from "@/lib/schemas";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -116,6 +117,9 @@ function corpoDoReenvio(organizationId: string, m: LinhaDaMensagem): SendMessage
       type: "text",
       body: m.body,
       ...(m.reply_to_message_id ? { reply_to_message_id: m.reply_to_message_id } : {}),
+      // As pessoas marcadas no grupo (#5879): a mensagem sai de novo marcando
+      // as mesmas pessoas, e não com `@<número>` solto no texto.
+      ...mencoesDoReenvio(m.metadata),
     } as SendMessageInput;
   }
   // Mídia só da pasta desta conversa — a mesma regra do handler e do botão de

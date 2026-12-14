@@ -21,7 +21,8 @@ A VPS (Hostinger) vem com um **Traefik próprio** ocupando as portas 80/443.
 `docker-compose.traefik.yml` é o ÚNICO lugar que:
 
 - coloca no contêiner `app` as labels de roteamento
-  (`traefik.http.routers.deskcomm.rule=Host(...)`);
+  (`traefik.http.routers.<projeto>.rule=Host(...)`, com o nome do projeto do
+  compose, ou `TRAEFIK_ROTA` se estiver no `.env`);
 - associa o contêiner à rede que o Traefik enxerga (`TRAEFIK_DOCKER_NETWORK`);
 - desliga o `caddy` do compose base por profile (senão dois processos brigam
   pela mesma porta).

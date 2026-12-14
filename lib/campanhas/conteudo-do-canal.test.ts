@@ -35,6 +35,8 @@ describe("decidirConteudo", () => {
     expect(r).toEqual({
       ok: true,
       modo: "text",
+      // #5310: a decisão carrega a mídia (aqui, nenhuma).
+      midia: null,
       colunas: {
         message_mode: "text",
         provider_template_name: null,
@@ -52,6 +54,52 @@ describe("decidirConteudo", () => {
       pedido: { message_mode: "text", message_body: "Oi" },
     });
     expect(r).toMatchObject({ ok: false, codigo: "campanha_modo_do_canal", status: 422 });
+  });
+
+  // #5310: a campanha por QR aceita UMA mídia, por referência, e o texto pode
+  // ficar vazio (a imagem é o conteúdo). Estes casos são os que reprovam se a
+  // regra voltar a ser "só texto livre".
+  const MIDIA = {
+    storage_path: "org/campaigns/33333333-3333-4333-8333-333333333333.jpg",
+    media_mime: "image/jpeg",
+    media_size_bytes: 1024 * 1024,
+  };
+
+  it("número por QR com mídia: aceita, e a decisão carrega a referência", async () => {
+    const r = await decidirConteudo(SEM_BANCO, {
+      ...base,
+      modoDoCanal: "text",
+      pedido: { message_body: "", midia: MIDIA },
+    });
+    expect(r).toMatchObject({ ok: true, modo: "text", midia: MIDIA });
+    expect(r.ok && r.colunas.message_mode).toBe("text");
+  });
+
+  it("mídia de OUTRA organização é recusada na gravação — permissão se confere no servidor", async () => {
+    const r = await decidirConteudo(SEM_BANCO, {
+      ...base,
+      modoDoCanal: "text",
+      pedido: { message_body: "Oi", midia: { ...MIDIA, storage_path: "outra/campaigns/33333333-3333-4333-8333-333333333333.jpg" } },
+    });
+    expect(r).toMatchObject({ ok: false, codigo: "campanha_midia_invalida", status: 422 });
+  });
+
+  it("mídia em número oficial é recusada: lá quem manda é o modelo aprovado", async () => {
+    const r = await decidirConteudo(SEM_BANCO, {
+      ...base,
+      modoDoCanal: "template",
+      pedido: { midia: MIDIA },
+    });
+    expect(r).toMatchObject({ ok: false, codigo: "campanha_modo_do_canal", status: 422 });
+  });
+
+  it("com mídia, a legenda acima de 1.024 caracteres é recusada em vez de cortada", async () => {
+    const r = await decidirConteudo(SEM_BANCO, {
+      ...base,
+      modoDoCanal: "text",
+      pedido: { message_body: "x".repeat(1025), midia: MIDIA },
+    });
+    expect(r).toMatchObject({ ok: false, codigo: "campanha_midia_invalida" });
   });
 
   it("modelo em número por QR também é recusado", async () => {

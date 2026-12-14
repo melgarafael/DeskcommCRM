@@ -188,7 +188,7 @@
         {
           "id": "p1",
           "titulo": "Ligado e Desligado",
-          "texto": "Na parte \"Da sua empresa\", o selo mostra o estado de cada recurso na sua empresa. \"Atendentes podem mexer na agenda dos colegas\" vem ligado de fábrica e continua \"Ligado\". \"Quem tem horário marcado vira cliente\" vem desligado e continua \"Desligado\". Para mudar qualquer um dos dois, use o \"Ajustar\" da linha.",
+          "texto": "Na parte \"Da sua empresa\", o selo mostra o estado de cada recurso na sua empresa. \"Atendentes podem mexer na agenda dos colegas\" vem ligado de fábrica e continua \"Ligado\"; se você escolher \"Só os setores escolhidos\", o selo passa a mostrar \"Varia em cada item\". \"Quem tem horário marcado vira cliente\" vem desligado e continua \"Desligado\". Para mudar qualquer um dos dois, use o \"Ajustar\" da linha.",
           "rota": "/app/settings/recursos",
           "antes": [
             {

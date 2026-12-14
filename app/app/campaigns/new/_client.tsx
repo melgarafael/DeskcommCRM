@@ -31,9 +31,17 @@ import {
 import { channelLabel, useChannelSessions } from "@/hooks/channels/useChannelSessions";
 import { useT } from "@/hooks/i18n/useT";
 import { useAgentesPublicados, useEtapas, useFunis } from "@/hooks/campanhas/useDestinoDaCampanha";
+import { ArquivoDaCampanha } from "@/components/campaigns/ArquivoDaCampanha";
+import { ImportContactsDialog } from "@/components/contacts/ImportContactsDialog";
 import { SeletorDeVariavel } from "@/components/variaveis/SeletorDeVariavel";
 import { PreviaComValores } from "@/components/variaveis/PreviaComValores";
+import {
+  acrescentarEtiqueta,
+  etiquetaDaLeva as gerarEtiquetaDaLeva,
+} from "@/lib/campanhas/leva-da-planilha";
+import type { MidiaDaAbordagem } from "@/lib/prospecting/midia-da-abordagem";
 
+import { ConteudoDoEmail } from "../_components/ConteudoDoEmail";
 import {
   ModeloDaCampanha,
   variaveisIncompletas,
@@ -58,10 +66,22 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
   const [baseLegal, setBaseLegal] = useState<"consent" | "legitimate_interest">("consent");
   const [liaRef, setLiaRef] = useState("");
   const [comAlgumaTag, setComAlgumaTag] = useState("");
+  /**
+   * #5649 — a planilha de fora entra pela porta da importação de Contatos e
+   * deixa em cada contato uma etiqueta única da leva; é por ela que o público
+   * desta campanha é recortado. O estado fica aqui porque a leva é DA TELA: a
+   * mesma etiqueta vale para todas as planilhas que a pessoa subir enquanto
+   * monta esta campanha, e o resumo conta quem entrou.
+   */
+  const [planilhaAberta, setPlanilhaAberta] = useState(false);
+  const [etiquetaDaLeva, setEtiquetaDaLeva] = useState("");
+  const [leva, setLeva] = useState<{ importados: number; jaExistiam: number } | null>(null);
   const [semTags, setSemTags] = useState("");
   const [semInteracao, setSemInteracao] = useState("");
   const [limite, setLimite] = useState("100");
   const [texto, setTexto] = useState("");
+  /** #5310: a mídia do número por QR — referência devolvida pela rota de upload. */
+  const [midia, setMidia] = useState<MidiaDaAbordagem | undefined>(undefined);
   const [intervalo, setIntervalo] = useState("");
   const [janelaInicio, setJanelaInicio] = useState("");
   const [janelaFim, setJanelaFim] = useState("");
@@ -138,10 +158,34 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
   const podeSalvar =
     nome.trim() !== "" &&
     (canalDeEmail ? assunto.trim() !== "" && texto.trim() !== "" : canal !== "") &&
-    (ehOficial ? modeloPronto : texto.trim() !== "") &&
+    // Com mídia, o texto vira legenda: a campanha pode sair sem legenda nenhuma.
+    (ehOficial ? modeloPronto : texto.trim() !== "" || midia !== undefined) &&
     !broadcastTravado &&
     temCriterio &&
     (baseLegal !== "legitimate_interest" || liaRef.trim() !== "");
+
+  /**
+   * #5649 — abre o MESMO diálogo de Contatos › Importar CSV, com a etiqueta da
+   * leva. A etiqueta nasce uma vez por tela: subir uma segunda planilha soma
+   * contatos à mesma lista, em vez de trocar o recorte e deixar de fora quem já
+   * tinha entrado.
+   */
+  function abrirPlanilha() {
+    setEtiquetaDaLeva((atual) => atual || gerarEtiquetaDaLeva());
+    setPlanilhaAberta(true);
+  }
+
+  function aoImportarDaLeva(d: {
+    importados: number;
+    jaExistiam: number;
+    etiqueta: string | null;
+  }) {
+    setLeva({ importados: d.importados, jaExistiam: d.jaExistiam });
+    const tag = d.etiqueta ?? etiquetaDaLeva;
+    // O público passa a ser a leva; o que a pessoa já tinha digitado continua
+    // valendo (a lista é a UNIÃO dos critérios, então a etiqueta só acrescenta).
+    if (tag) setComAlgumaTag((atual) => acrescentarEtiqueta(atual, tag));
+  }
 
   async function salvar() {
     const criada = await criar.mutateAsync({
@@ -166,7 +210,7 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
                   provider_template_language: modelo.language,
                   provider_template_variables: modelo.variables,
                 }
-              : { message_body: texto.trim() }),
+              : { message_body: texto.trim(), ...(midia ? { midia } : {}) }),
             channel_session_ids: ehOficial ? [] : extras,
           }),
       base_legal: baseLegal,
@@ -365,6 +409,39 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
             )}
           </p>
         )}
+        <div
+          className="space-y-2 rounded-md border border-border bg-surface p-3"
+          data-testid="planilha-na-campanha"
+        >
+          <p className="text-sm font-medium">{t("Lista de fora? Suba a planilha aqui")}</p>
+          <p className="text-sm text-muted-foreground">
+            {t(
+              "O CSV entra pela mesma importação de Contatos — mesma validação, telefone normalizado, sem repetir quem já existe — e estes contatos passam a ser a lista desta campanha.",
+            )}
+          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="button" variant="outline" onClick={abrirPlanilha}>
+              {t("Carregar planilha CSV")}
+            </Button>
+            {etiquetaDaLeva && (
+              <span className="text-xs text-muted-foreground">
+                {t("Etiqueta desta lista:")}{" "}
+                <code className="rounded-sm bg-bg px-1 py-0.5 font-mono text-xs">
+                  {etiquetaDaLeva}
+                </code>
+              </span>
+            )}
+          </div>
+          {leva && (
+            <p className="text-sm" data-testid="resumo-da-planilha">
+              <strong>{leva.importados}</strong>{" "}
+              {t("contatos desta planilha entraram nesta lista")}
+              {leva.jaExistiam > 0
+                ? ` · ${leva.jaExistiam} ${t("já existiam no CRM e não entraram por esta lista")}`
+                : ""}
+            </p>
+          )}
+        </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="com-tags">{t("Com alguma destas etiquetas")}</Label>
@@ -494,22 +571,14 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
 
       <Card className="space-y-4 p-4">
         <h2 className="font-medium">{t("Mensagem")}</h2>
-        {canalDeEmail && (
-          <div className="space-y-2">
-            <Label htmlFor="assunto">{t("Assunto do e-mail")}</Label>
-            <Input
-              id="assunto"
-              value={assunto}
-              onChange={(e) => setAssunto(e.target.value)}
-              maxLength={150}
-              placeholder={t("Escreva o assunto do e-mail: é ele que o cliente vê antes de abrir.")}
-            />
-            <p className="text-sm text-muted-foreground">
-              {t("Até 150 caracteres: o cliente de e-mail corta o resto.")}
-            </p>
-          </div>
-        )}
-        {ehOficial ? (
+        {canalDeEmail ? (
+          <ConteudoDoEmail
+            assunto={assunto}
+            onAssunto={setAssunto}
+            texto={texto}
+            onTexto={setTexto}
+          />
+        ) : ehOficial ? (
           <ModeloDaCampanha
             channelSessionId={canal}
             provider={providerDoCanal}
@@ -519,16 +588,13 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
         ) : (
           <>
             <Textarea
-              rows={canalDeEmail ? 12 : 6}
+              rows={6}
               value={texto}
               onChange={(e) => setTexto(e.target.value)}
-              placeholder={
-                canalDeEmail
-                  ? t("Escreva o corpo do e-mail.")
-                  : t("Escreva como você falaria com uma pessoa só.")
-              }
-              aria-label={canalDeEmail ? t("Corpo do e-mail (texto puro)") : t("Texto da mensagem")}
+              placeholder={t("Escreva como você falaria com uma pessoa só.")}
+              aria-label={t("Texto da mensagem")}
             />
+            {!canalDeEmail && <ArquivoDaCampanha valor={midia} onChange={setMidia} />}
             <PreviaComValores texto={texto} fonte="campanha" />
             <div className="space-y-1 text-sm text-muted-foreground">
               <div className="flex items-center gap-2">
@@ -703,6 +769,13 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
         </div>
       </Card>
       )}
+
+      <ImportContactsDialog
+        open={planilhaAberta}
+        onOpenChange={setPlanilhaAberta}
+        etiquetaDaLeva={etiquetaDaLeva || undefined}
+        aoImportar={aoImportarDaLeva}
+      />
 
       <div className="flex items-center justify-end gap-2">
         <Button variant="outline" onClick={() => router.push("/app/campaigns")}>

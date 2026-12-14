@@ -253,8 +253,8 @@ describe("o preâmbulo do CI não come o orçamento dos testes", () => {
   });
 
   it("o orçamento vale para TODAS as partes da matrix, não só para uma", () => {
-    // `verify-parte` é uma `matrix` (9 partes desde 16/11/2026; 8 de 03/11 a
-    // 16/11), e o
+    // `verify-parte` é uma `matrix` (10 partes desde 01/12/2026; 9 de 16/11 a
+    // 01/12; 8 de 03/11 a 16/11), e o
     // `ORCAMENTO_MIN` vive num passo ÚNICO que todas as partes executam. Os passos vizinhos (`Cercas`,
     // `Typecheck`, `Lint`, `Kit self-host`) são todos `if: matrix.parte == N` —
     // então pôr um `if:` de parte neste aqui é uma edição de uma linha, natural
@@ -311,8 +311,8 @@ describe("o preâmbulo do CI não come o orçamento dos testes", () => {
     // VERDES: `--shard=N/3` com matrix [1, 2] deixa um terço da suíte sem rodar,
     // e `if: matrix.parte == 3` com matrix [1, 2] deixa o passo sem parte.
     // Desde 08/10/2026 há parte SEM unit (as últimas — 4 até 23/10/2026, 7 até 03/11/2026;
-    // 7 e 8 até 16/11/2026; hoje 8 e 9: cercas + as duas fatias do kit), excluídas por
-    // `if: matrix.parte != 8 && matrix.parte != 9` no passo de unit — então o N do shard é o número de
+    // 7 e 8 até 16/11/2026; 8 e 9 até 01/12/2026; hoje 9 e 10: cercas + as duas fatias do kit),
+    // excluídas por `if: matrix.parte != 9 && matrix.parte != 10` no passo de unit — então o N do shard é o número de
     // partes que RODAM unit, não o tamanho da matrix. Os dois erros verdes novos:
     // tirar a exclusão (a parte 7 roda `--shard=7/6`, que o vitest recusa ou
     // duplica) e excluir uma parte do meio (um sexto da suíte sem rodar).
