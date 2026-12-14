@@ -107,7 +107,7 @@ interface Opcoes {
   abertura?: (corpo: Record<string, unknown>) => unknown;
   extras?: Record<string, unknown>;
   /** O que a rota de histórico devolve a quem volta: a lista de mensagens, ou uma resposta pronta. */
-  historico?: unknown[] | { status: number };
+  historico?: unknown[] | { status: number } | Promise<unknown>;
   /** Troca o JSON de `#webchat-config` antes de a janela iniciar (uma página adulterada). */
   configAdulterada?: (bruta: string) => string;
 }
@@ -253,9 +253,14 @@ async function digitarEEnviar(texto: string): Promise<void> {
   await esperarTudo();
 }
 
+/** O prazo que a janela dá ao histórico de quem volta (o mesmo valor do script). */
+const PRAZO_DO_HISTORICO_MS = 4000;
+
 /** Reabre o fluxo de respostas (a janela agenda a reabertura quando o fluxo fecha). */
 async function reabrirFluxo(b: Bancada): Promise<void> {
-  const proximo = b.agendados.shift();
+  // O prazo do histórico de quem volta também fica agendado; ele não é reabertura.
+  const indice = b.agendados.findIndex((a) => a.ms !== PRAZO_DO_HISTORICO_MS);
+  const proximo = indice < 0 ? undefined : b.agendados.splice(indice, 1)[0];
   if (!proximo) throw new Error("nenhuma reabertura agendada");
   proximo.fn();
   await esperarTudo();
@@ -2008,6 +2013,81 @@ describe("quem volta sem histórico para ver: a janela abre limpa, com boas-vind
       },
     });
     expect(document.querySelectorAll(".atalhos button")).toHaveLength(1);
+  });
+
+  /** Estoura o prazo do histórico (o único agendamento de 4 s da janela). */
+  async function estourarPrazoDoHistorico(b: Bancada): Promise<void> {
+    const prazos = b.agendados.filter((a) => a.ms === PRAZO_DO_HISTORICO_MS);
+    expect(prazos).toHaveLength(1);
+    prazos[0]!.fn();
+    await esperarTudo();
+  }
+  const pedidosDe = (b: Bancada, rota: string) => b.chamadas.filter((c) => c.url.endsWith(rota)).length;
+
+  it("histórico que não responde: passado o prazo, a conversa abre limpa e o fluxo de respostas começa", async () => {
+    const b = await abrirJanela(TEMA, {
+      extras: { armazenamento: JA_INICIADA() },
+      historico: new Promise(() => undefined),
+    });
+    // Enquanto o prazo não estoura, a janela espera: nada de conversa nem de fluxo.
+    expect(pedidosDe(b, "/historico")).toBe(1);
+    expect(pedidosDe(b, "/eventos")).toBe(0);
+    expect(document.querySelectorAll(".atalhos button")).toHaveLength(0);
+
+    await estourarPrazoDoHistorico(b);
+    expect(document.querySelector(".boas-vindas-texto")!.textContent).toBe("Escolha um atalho:");
+    expect(document.querySelectorAll(".atalhos button")).toHaveLength(1);
+    expect(document.getElementById("webchat-form")!.style.display).toBe("flex");
+    expect(pedidosDe(b, "/eventos")).toBe(1);
+    expect(document.body.textContent).not.toContain("Chat indisponível");
+  });
+
+  it("resposta do histórico que chega depois do prazo é ignorada: nada é desenhado nem aberto de novo", async () => {
+    let responder: (r: unknown) => void = () => undefined;
+    const b = await abrirJanela(TEMA, {
+      extras: { armazenamento: JA_INICIADA() },
+      historico: new Promise((resolve) => {
+        responder = resolve;
+      }),
+    });
+    await estourarPrazoDoHistorico(b);
+    responder(json(200, { data: { mensagens: [{ id: "h1", de: "visitante", texto: "Oi", em: "2026-11-21T10:00:00Z" }] } }));
+    await esperarTudo();
+    expect(document.querySelectorAll(".msg-visitante")).toHaveLength(0);
+    expect(document.querySelectorAll(".atalhos button")).toHaveLength(1);
+    expect(pedidosDe(b, "/eventos")).toBe(1);
+  });
+
+  it("rota do histórico em 429: a conversa abre na hora, sem esperar o prazo, e o prazo depois não reabre nada", async () => {
+    const b = await abrirJanela(TEMA, {
+      extras: { armazenamento: JA_INICIADA() },
+      historico: json(429, { error: { code: "rate_limited", message: "x" } }),
+    });
+    expect(document.querySelectorAll(".atalhos button")).toHaveLength(1);
+    expect(document.getElementById("webchat-form")!.style.display).toBe("flex");
+    expect(pedidosDe(b, "/eventos")).toBe(1);
+
+    await estourarPrazoDoHistorico(b);
+    expect(document.querySelectorAll(".atalhos button")).toHaveLength(1);
+    expect(document.querySelectorAll(".boas-vindas-texto")).toHaveLength(1);
+    expect(pedidosDe(b, "/eventos")).toBe(1);
+  });
+
+  it("histórico que respondeu a tempo: o prazo, quando estoura, não redesenha nem reabre o fluxo", async () => {
+    const b = await abrirJanela(TEMA, {
+      extras: { armazenamento: JA_INICIADA() },
+      historico: [{ id: "h1", de: "visitante", texto: "Oi", em: "2026-11-21T10:00:00Z" }],
+    });
+    expect(document.querySelectorAll(".msg-visitante")).toHaveLength(1);
+    await estourarPrazoDoHistorico(b);
+    expect(document.querySelectorAll(".msg-visitante")).toHaveLength(1);
+    expect(document.querySelectorAll(".atalhos button")).toHaveLength(0);
+    expect(pedidosDe(b, "/eventos")).toBe(1);
+  });
+
+  it("quem abre o chat pela primeira vez não agenda prazo de histórico", async () => {
+    const b = await abrirJanela(TEMA);
+    expect(b.agendados.filter((a) => a.ms === PRAZO_DO_HISTORICO_MS)).toHaveLength(0);
   });
 
   it("quem volta sem histórico não é perguntado do aceite de novo, e a mensagem dele segue sem o aceite", async () => {

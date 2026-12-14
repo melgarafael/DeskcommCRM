@@ -39,6 +39,8 @@
   var ROTA_HISTORICO = "/api/v1/webchat/historico";
   // Quantas mensagens do histórico a janela redesenha, no máximo (o servidor já corta em 50).
   var LIMITE_DO_HISTORICO = 50;
+  // Quanto a janela espera pelo histórico antes de abrir a conversa sem ele.
+  var PRAZO_DO_HISTORICO_MS = 4000;
   var TELEFONE_INTERNACIONAL = /^\+[0-9]{8,15}$/;
   var SEPARADORES_DO_TELEFONE = /[\s().-]/g;
   var EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -1835,17 +1837,40 @@
      * Sem histórico (nenhuma mensagem, conversa parada há mais de um dia, ou a leitura falhou), a
      * janela marca `semHistorico` e abre limpa, com boas-vindas e atalhos. O histórico NÃO avisa a
      * bolha (não é resposta nova: não conta como não lida nem toca som).
+     *
+     * O passo seguinte (`depois`) roda SEMPRE, e uma vez só: com a resposta, com o erro (inclusive
+     * 429) ou quando o prazo estoura. Quem volta nunca fica parado em "Conectando…" por causa do
+     * histórico; a resposta que chegar depois do prazo é ignorada, e o que faltou vem pelo fluxo.
      */
     function carregarHistorico(depois) {
-      pedirJson(ROTA_HISTORICO, "GET", null, estado.token).then(
+      var concluido = false;
+      function seguir(lista) {
+        if (concluido) return;
+        concluido = true;
+        try {
+          desenharHistorico(lista);
+        } catch (_erro) {
+          // Desenhar o que passou não pode segurar a conversa: segue com o que já está na tela.
+        }
+        depois();
+      }
+      agendarDepois(function () {
+        seguir([]);
+      }, PRAZO_DO_HISTORICO_MS);
+      var pedido;
+      try {
+        pedido = pedirJson(ROTA_HISTORICO, "GET", null, estado.token);
+      } catch (_erro) {
+        seguir([]);
+        return;
+      }
+      pedido.then(
         function (r) {
-          var dados = r.ok && r.corpo ? r.corpo.data : null;
-          desenharHistorico(dados && Array.isArray(dados.mensagens) ? dados.mensagens : []);
-          depois();
+          var dados = r && r.ok && r.corpo ? r.corpo.data : null;
+          seguir(dados && Array.isArray(dados.mensagens) ? dados.mensagens : []);
         },
         function () {
-          estado.semHistorico = true;
-          depois();
+          seguir([]);
         },
       );
     }
