@@ -206,7 +206,7 @@ describe("inscrição em lote com ritmo por número (#5349)", () => {
 
   it("o teto de por_dia vale POR LOTE — dois lotes no mesmo número e dia somam 2× (limite declarado em .changes)", async () => {
     // A saída escolhida para o "teto entre lotes" (#5411) é DECLARAR o limite
-    // por lote (ver `.changes/5349-ritmo-do-lote.md`), não contar o que já está
+    // por lote (declarado no fragmento de release desta entrega), não contar o que já está
     // agendado. Este teste fixa o comportamento real: cada lote começa com o
     // contador do zero. Se alguém implementar a contagem entre lotes, este teste
     // fica vermelho e obriga a atualizar a declaração junto.

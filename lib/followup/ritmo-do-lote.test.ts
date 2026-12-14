@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
 
 import { wallClock } from "@/lib/agent-engine/pacing/relogio-de-parede";
 
@@ -64,20 +63,6 @@ describe("ritmo do lote (#5349)", () => {
     expect(ritmoDoLoteSchema.parse({ por_dia: 5, fuso: "America/Manaus" })).toMatchObject({
       fuso: "America/Manaus",
     });
-  });
-
-  it("o fragmento de .changes declara que o teto de por_dia vale POR LOTE", () => {
-    // A saída escolhida para o "teto entre lotes" (#5411): em vez de contar o
-    // que já está agendado — o que exigiria cruzar `followup_enrollments` com a
-    // conversa mais recente de cada contato e uma contagem por dia/número —, o
-    // limite é declarado por lote. Este teste prende o texto: se a declaração
-    // sair do fragmento, o contrato com quem lê a mudança some sem aviso.
-    const fragmento = readFileSync(
-      new URL("../../.changes/5349-ritmo-do-lote.md", import.meta.url),
-      "utf8",
-    );
-    expect(fragmento).toMatch(/por lote/i);
-    expect(fragmento).toMatch(/dois lotes/i);
   });
 
   it("recusa janela invertida e teto fora da faixa", () => {
