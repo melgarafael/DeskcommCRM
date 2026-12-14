@@ -50,6 +50,73 @@ import { mensagemDeErro } from "./erro-legivel";
 
 const TIPO = "archive_conversation";
 
+/**
+ * A ESPERA DO TURNO EM CURSO (#6168).
+ *
+ * ─── O defeito ─────────────────────────────────────────────────────────────
+ *
+ * O turno da IA chama `crm_move_lead_stage`, o negócio vira `lost` e o gatilho
+ * publica `lead.lost`. A regra "negócio perdido → arquivar a conversa" roda no
+ * dreno do `event_log` — outro worker, em paralelo ao turno — e arquiva a
+ * conversa ANTES de o turno enviar a resposta. Arquivar sobe a revisão de
+ * serviço (`fn_service_status`), a fronteira que o turno capturou na entrada
+ * fica velha e o envio da resposta é recusado com `StaleServiceBoundaryError`:
+ * `messages_sent: 0`, o cliente fica sem resposta e a conversa sai da caixa de
+ * entrada. Medido em produção (v1.147.0): lead perdido às 23:23:00.02, conversa
+ * arquivada às 23:23:00.68, turno morto às 23:23:15.92.
+ *
+ * ─── O conserto ────────────────────────────────────────────────────────────
+ *
+ * Enquanto houver job EM CURSO para o contato (`job_queue.status = 'running'`),
+ * a ação não arquiva: devolve um instante próximo em `postponeUntil`, e o motor
+ * devolve o evento para a fila (`retry`). Quando o turno termina, a próxima
+ * passada encontra a fila livre e arquiva. A regra não se perde — só espera o
+ * atendimento acabar, que é a ordem de preferência da issue.
+ *
+ * O recorte é o CONTATO, e não a conversa, porque `job_queue` não tem coluna de
+ * conversa (`lib/agent-engine/edge/crm/debounce.ts`): o job carrega o contato,
+ * e a conversa é derivada dele. Qualquer job em curso do contato conta — turno
+ * de entrada, retorno, entrega transacional —, porque todos escrevem pela mesma
+ * fronteira e todos seriam abortados pelo arquivamento.
+ *
+ * Ler a fila e não achar nada é o caso comum (a maioria das regras roda com o
+ * atendimento parado). Falha de leitura NÃO arquiva: arquivar às cegas é
+ * exatamente o que machuca o cliente, e o evento volta pela escada de retry do
+ * dreno.
+ */
+const ESPERA_DO_TURNO = {
+  reason: "turno_em_curso",
+  explicacao:
+    "O agente ainda está atendendo este contato; a conversa é arquivada quando o turno terminar — nada foi tentado ainda.",
+} as const;
+
+/** Quanto tempo a regra espera antes de rechecar a fila do contato. */
+const ESPERA_DO_TURNO_MS = 20_000;
+
+/** Há job em curso para este contato? */
+async function turnoEmCurso(admin: Admin, org: string, contato: string): Promise<boolean> {
+  const { data, error } = await admin
+    .from("job_queue")
+    .select("id")
+    .eq("organization_id", org)
+    .eq("contact_id", contato)
+    .eq("status", "running")
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  return data !== null;
+}
+
+async function postponeUntil(ctx: ActionCtx): Promise<string | null> {
+  const alvo = await resolverAlvo(ctx);
+  // Sem conversa não há o que arquivar: o `execute` registra o pulo com o
+  // motivo, e esperar por um arquivamento que não vai acontecer só empurraria
+  // o run para frente.
+  if (!alvo.conversa) return null;
+  if (!(await turnoEmCurso(ctx.admin, ctx.organizationId, alvo.conversa.contact_id))) return null;
+  return new Date(Date.now() + ESPERA_DO_TURNO_MS).toISOString();
+}
+
 /** As colunas que a decisão precisa — nada de `*` numa ação que fala com o banco. */
 type Conversa = {
   id: string;
@@ -215,4 +282,4 @@ async function execute(ctx: ActionCtx, _config: Record<string, unknown>): Promis
   };
 }
 
-registerAction({ type: TIPO, execute });
+registerAction({ type: TIPO, postponeUntil, espera: ESPERA_DO_TURNO, execute });
