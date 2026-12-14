@@ -145,7 +145,7 @@ check "árvore limpa: a revisão é o commit do disco" test "$(revisao "$ARV")" 
 # logo depois do `git checkout`): se sujassem, a revisão sairia vazia em toda
 # atualização para frente, e o carimbo do #5196 nunca aconteceria.
 mkdir -p "$ARV/backups"
-for m in .update-de-onde-vim .update.lock .update.log .deskcomm-update-diagnostico.log \
+for m in .update-de-onde-vim .update-run-tentado .update.lock .update.log .deskcomm-update-diagnostico.log \
          .deskcomm-env-antes-do-update .deskcomm-site-url-avisado .env backups/banco.sql.gz; do
   : > "$ARV/$m"
 done
