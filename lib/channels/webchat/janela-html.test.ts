@@ -490,3 +490,35 @@ describe("fontes da janela: os arquivos existem e são os de app/fonts", () => {
     expect(licenca).toContain("The Sora Project Authors");
   });
 });
+
+describe("montarJanela: janela moderna, só com tema", () => {
+  it("com tema, o botão de enviar é um ícone SVG com nome acessível", () => {
+    const { html } = janela({ config: { cor_secundaria: "#ff5500" } });
+    expect(html).toMatch(
+      /<button id="webchat-enviar" type="submit" aria-label="Enviar"><svg [^>]*aria-hidden="true" focusable="false">/,
+    );
+    expect(html).not.toContain(">Enviar</button>");
+    // O desenho é marcação fixa: nenhum script, nenhum manipulador, nada de fora.
+    const svg = /<svg[\s\S]*?<\/svg>/.exec(html)![0];
+    expect(svg).not.toMatch(/on[a-z]+=|href|<script|url\(/i);
+  });
+
+  it("sem tema, o botão de enviar é o escrito, como sempre", () => {
+    const { html } = janela();
+    expect(html).toContain('<button id="webchat-enviar" type="submit">Enviar</button>');
+    expect(html).not.toContain("<svg");
+  });
+
+  it("com tema, a folha traz o cabeçalho mais alto, o campo arredondado e o botão redondo", () => {
+    const { html } = janela({ config: { mostrar_online: true } });
+    expect(html).toMatch(/\.tema \.cabecalho \{[^}]*min-height: 64px/);
+    expect(html).toMatch(/\.tema \.entrada textarea \{[^}]*border-radius: 22px/);
+    expect(html).toMatch(/\.tema \.entrada button \{[^}]*border-radius: 50%[^}]*var\(--cor-2\)/);
+  });
+
+  it("a folha do tema não traz animação nem transição própria (a abertura suave é da bolha)", () => {
+    const { html } = janela({ config: { fonte: "sora", mostrar_online: true, cor_secundaria: "#ff5500" } });
+    const folha = /<style>([\s\S]*?)<\/style>/.exec(html)![1]!;
+    expect(folha).not.toMatch(/animation|@keyframes|transition/);
+  });
+});

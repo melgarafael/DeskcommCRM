@@ -748,12 +748,40 @@ describe("avatar: tamanho normal e grande", () => {
     expect(linhas("atendente").map((l) => l.textContent)).toEqual(["Olá!"]);
   });
 
-  it("normal com outro campo de tema: avatar de 28 px, sem referrer, e a saudação segue em balão", async () => {
+  it("normal com outro campo de tema: avatar de 40 px no cabeçalho mais alto, sem referrer, e a saudação segue em balão", async () => {
     await abrirJanela({ ...SEM_COLETA, avatar_url: AVATAR, cor_secundaria: "#ff5500", saudacao: "Olá!" });
     const avatar = avatarDoCabecalho()!;
-    expect(avatar.style.width).toBe("28px");
+    expect(avatar.style.width).toBe("40px");
     expect(avatar.getAttribute("referrerpolicy")).toBe("no-referrer");
     expect(document.querySelector(".boas-vindas")).toBeNull();
     expect(linhas("atendente")).toHaveLength(1);
+  });
+});
+
+describe("janela moderna: aviso de tema para a bolha e botão de enviar em ícone", () => {
+  it("com tema, a janela avisa a bolha com { tipo: tema }, sem dado nenhum", async () => {
+    const b = await abrirJanela({ ...SEM_COLETA, cor_secundaria: "#ff5500" });
+    expect(b.pai.postMessage).toHaveBeenCalledWith({ tipo: "tema" }, "*");
+  });
+
+  it("sem tema, a janela não manda o aviso", async () => {
+    const b = await abrirJanela({ ...SEM_COLETA, cor: "#0b3d91", saudacao: "Olá!" });
+    const tipos = b.pai.postMessage.mock.calls.map((c) => (c[0] as { tipo: string }).tipo);
+    expect(tipos).not.toContain("tema");
+    expect(tipos).toEqual(["pronto", "ajustes"]);
+  });
+
+  it("com tema, o botão de enviar em ícone envia a mensagem e tem nome acessível", async () => {
+    const b = await abrirJanela({ ...SEM_COLETA, cor_secundaria: "#ff5500" });
+    await aceitar();
+    const enviar = document.getElementById("webchat-enviar") as HTMLButtonElement;
+    expect(enviar.getAttribute("aria-label")).toBe("Enviar");
+    expect(enviar.querySelector("svg")).not.toBeNull();
+    (document.getElementById("webchat-texto") as HTMLTextAreaElement).value = "Oi";
+    document
+      .getElementById("webchat-form")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await esperarTudo();
+    expect(corposDeMensagens(b)[0]!.texto).toBe("Oi");
   });
 });

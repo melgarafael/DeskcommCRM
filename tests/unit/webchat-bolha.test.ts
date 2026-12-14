@@ -1436,3 +1436,115 @@ describe("tema da bolha - montagem no DOM", () => {
     expect(bolha.style.outline).toBe("");
   });
 });
+
+/** --- Janela com tema: quadro mais arredondado e abertura suave --- */
+
+describe("janela com tema - quadro e abertura (aviso { tipo: tema } da janela)", () => {
+  const SRC_CRM = "https://crm.exemplo.com.br/webchat.js";
+  const ORIGEM_CRM = "https://crm.exemplo.com.br";
+
+  afterEach(() => {
+    document.querySelectorAll("script[src], iframe, button").forEach((el) => el.remove());
+    delete (window as unknown as Record<string, unknown>).__webchatMontado;
+    delete (window as unknown as Record<string, unknown>).matchMedia;
+    delete requerer.cache[requerer.resolve(CAMINHO)];
+    vi.useRealTimers();
+  });
+
+  function montar(src = `${SRC_CRM}?k=wck_abc`): {
+    bolha: HTMLButtonElement;
+    iframe: HTMLIFrameElement;
+    janela: { postMessage: ReturnType<typeof vi.fn> };
+  } {
+    const script = document.createElement("script");
+    script.src = src;
+    document.head.appendChild(script);
+    delete requerer.cache[requerer.resolve(CAMINHO)];
+    requerer(CAMINHO);
+    const iframe = document.querySelector("iframe") as HTMLIFrameElement;
+    const bolha = document.querySelector("button") as HTMLButtonElement;
+    const janela = { postMessage: vi.fn() };
+    Object.defineProperty(iframe, "contentWindow", { value: janela, configurable: true });
+    return { bolha, iframe, janela };
+  }
+
+  function mensagem(data: unknown, origin: string, source: unknown): void {
+    const ev = new Event("message");
+    Object.defineProperty(ev, "data", { value: data });
+    Object.defineProperty(ev, "origin", { value: origin });
+    Object.defineProperty(ev, "source", { value: source });
+    window.dispatchEvent(ev);
+  }
+
+  it("sem o aviso, o quadro abre com os 12px de sempre, sem transição", () => {
+    const { bolha, iframe } = montar();
+    fireEvent.click(bolha);
+    expect(iframe.style.borderRadius).toBe("12px");
+    expect(iframe.style.transition).toBe("");
+    expect(iframe.style.opacity).toBe("");
+    expect(iframe.style.transform).toBe("");
+  });
+
+  it("com o aviso, o quadro fica com 18px e abre com transição de opacidade e posição", () => {
+    vi.useFakeTimers();
+    const { bolha, iframe, janela } = montar();
+    mensagem({ tipo: "tema" }, ORIGEM_CRM, janela);
+    fireEvent.click(bolha);
+    expect(iframe.style.borderRadius).toBe("18px");
+    expect(iframe.style.opacity).toBe("0");
+    vi.advanceTimersByTime(30);
+    expect(iframe.style.opacity).toBe("1");
+    expect(iframe.style.transition).toContain("opacity");
+    expect(iframe.style.transform).toBe("none");
+  });
+
+  it("com reduzir movimento, o quadro com tema aparece de uma vez", () => {
+    (window as unknown as Record<string, unknown>).matchMedia = (consulta: string) => ({
+      matches: consulta.includes("prefers-reduced-motion"),
+    });
+    const { bolha, iframe, janela } = montar();
+    mensagem({ tipo: "tema" }, ORIGEM_CRM, janela);
+    fireEvent.click(bolha);
+    expect(iframe.style.borderRadius).toBe("18px");
+    expect(iframe.style.transition).toBe("");
+    expect(iframe.style.opacity).toBe("");
+  });
+
+  it("aviso de origem ou de janela forjada é ignorado", () => {
+    const { bolha, iframe, janela } = montar();
+    mensagem({ tipo: "tema" }, "https://atacante.exemplo.com", janela);
+    mensagem({ tipo: "tema" }, ORIGEM_CRM, {});
+    fireEvent.click(bolha);
+    expect(iframe.style.borderRadius).toBe("12px");
+    expect(iframe.style.transition).toBe("");
+  });
+
+  it("painel na lateral continua sem canto arredondado, mesmo com tema", () => {
+    const { bolha, iframe, janela } = montar(`${SRC_CRM}?k=wck_abc&f=painel`);
+    mensagem({ tipo: "tema" }, ORIGEM_CRM, janela);
+    fireEvent.click(bolha);
+    expect(iframe.style.borderRadius).toBe("0px");
+  });
+
+  it("abertura automática com tema também é suave", () => {
+    vi.useFakeTimers();
+    // A abertura automática só existe com o formato dito no código colado (`f=bolha`).
+    const { iframe, janela } = montar(`${SRC_CRM}?k=wck_abc&f=bolha`);
+    mensagem({ tipo: "tema" }, ORIGEM_CRM, janela);
+    mensagem({ tipo: "ajustes", autoAbrirSegundos: 5, som: false }, ORIGEM_CRM, janela);
+    vi.advanceTimersByTime(5000);
+    expect(iframe.style.display).toBe("block");
+    expect(iframe.style.opacity).toBe("0");
+    vi.advanceTimersByTime(30);
+    expect(iframe.style.opacity).toBe("1");
+  });
+
+  it("desmontar com a abertura suave pendente não deixa timer para trás", () => {
+    vi.useFakeTimers();
+    const { bolha, janela } = montar();
+    mensagem({ tipo: "tema" }, ORIGEM_CRM, janela);
+    fireEvent.click(bolha);
+    (window as unknown as { __webchat: { remover: () => void } }).__webchat.remover();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});

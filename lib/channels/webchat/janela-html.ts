@@ -185,15 +185,22 @@ html, body { margin: 0; height: 100%; background: #fff; color: #1f2937;
  */
 const ESTILO_DO_TEMA = `
 html.tema body { color: #111827; }
-.tema .cabecalho { position: relative; z-index: 1; padding: .8rem 1rem; box-shadow: 0 1px 6px rgba(0, 0, 0, .14); }
+.tema .cabecalho { position: relative; z-index: 1; box-sizing: border-box; min-height: 64px; gap: .75rem;
+  padding: .85rem 1rem; box-shadow: 0 1px 6px rgba(0, 0, 0, .14); }
+.tema .cabecalho .marca strong { font-size: 1.02rem; }
 .tema .cabecalho .status { display: flex; align-items: center; gap: .35rem; }
 .tema .cabecalho .online { display: inline-block; width: 8px; height: 8px; border-radius: 50%;
   background: #22c55e; box-shadow: 0 0 0 2px rgba(255, 255, 255, .55); }
 .tema .mensagens { padding: 1rem; gap: .6rem; background: #f6f7f9; }
 .tema .mensagens .msg { line-height: 1.4; }
 .tema .rodape { border-top: 0; padding: .7rem .9rem .8rem; box-shadow: 0 -1px 6px rgba(0, 0, 0, .06); }
-.tema .entrada textarea { padding: .6rem .9rem; border-radius: 20px; }
-.tema .entrada button { border-radius: 20px; background: var(--cor-2); color: var(--cor-2-texto); }
+.tema .entrada { align-items: flex-end; }
+.tema .entrada textarea { box-sizing: border-box; min-height: 40px; padding: .6rem 1rem; border-radius: 22px;
+  background: #f6f7f9; }
+.tema .entrada button { flex: none; display: flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px; padding: 0; border-radius: 50%; background: var(--cor-2); color: var(--cor-2-texto); }
+.tema .entrada button svg { width: 20px; height: 20px; }
+.tema .entrada button:disabled { opacity: .6; cursor: default; }
 .tema .entrada button:focus-visible { outline: 2px solid var(--cor-2); outline-offset: 2px; }
 .tema .coleta input { border-radius: 12px; }
 `;
@@ -241,6 +248,13 @@ export function montarJanela(entrada: EntradaDaJanela): JanelaMontada {
   const status = tema?.online
     ? '<span class="status"><i class="online" aria-hidden="true"></i>Online</span>'
     : "";
+  // Com tema, o botão de enviar é um ícone: o nome dele vem do aria-label, e o desenho é
+  // decorativo. Sem tema, o botão escrito "Enviar" de sempre.
+  const botaoDeEnviar = tema
+    ? '<button id="webchat-enviar" type="submit" aria-label="Enviar">' +
+      '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
+      '<path fill="currentColor" d="M3.4 20.4 21 12 3.4 3.6 3 10.2l11 1.8-11 1.8z"/></svg></button>'
+    : '<button id="webchat-enviar" type="submit">Enviar</button>';
 
   const logo =
     marca.logoUrl !== null && LOGO_SEGURO.test(marca.logoUrl)
@@ -298,7 +312,7 @@ ${logo}
 <p class="aviso">${aviso}</p>
 <form id="webchat-form" class="entrada">
 <textarea id="webchat-texto" rows="1" maxlength="2000" autocomplete="off" placeholder="Digite sua mensagem" aria-label="Mensagem"></textarea>
-<button id="webchat-enviar" type="submit">Enviar</button>
+${botaoDeEnviar}
 </form>
 </footer>
 </div>

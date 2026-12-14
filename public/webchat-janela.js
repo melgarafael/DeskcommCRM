@@ -1487,9 +1487,9 @@
       imgAvatar.setAttribute("alt", "");
       // Com tema, a imagem (que é de terceiro) é pedida sem dizer de que página veio.
       if (tema) imgAvatar.setAttribute("referrerpolicy", "no-referrer");
-      var ladoDoAvatar = avatarGrande ? "56px" : "28px";
+      var ladoDoAvatar = avatarGrande ? "56px" : tema ? "40px" : "28px";
       estilo(imgAvatar, { width: ladoDoAvatar, height: ladoDoAvatar, borderRadius: "50%", objectFit: "cover" });
-      if (avatarGrande) estilo(imgAvatar, { flex: "none" });
+      if (tema) estilo(imgAvatar, { flex: "none" });
       ui.cabecalho.insertBefore(imgAvatar, ui.cabecalho.firstChild);
     }
 
@@ -1618,6 +1618,9 @@
     if (typeof autoAbrir !== "number" || autoAbrir % 1 !== 0 || autoAbrir < 0 || autoAbrir > 120) autoAbrir = 0;
     var som = typeof config.som === "boolean" ? config.som : false;
     if (pai && typeof pai.postMessage === "function") pai.postMessage({ tipo: "ajustes", autoAbrirSegundos: autoAbrir, som: som }, "*");
+    // Com tema, avisa a bolha: é ela quem arredonda mais o quadro e suaviza a abertura. A
+    // mensagem não leva dado nenhum, só o aviso.
+    if (tema && pai && typeof pai.postMessage === "function") pai.postMessage({ tipo: "tema" }, "*");
     abrirSessao();
 
     return { contexto: function () { return estado.contexto; } };

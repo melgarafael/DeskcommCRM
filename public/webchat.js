@@ -259,6 +259,8 @@
     var autoAbrirId = null; // timer do auto-abrir agendado, para poder cancelar na remoção
     var montada = true; // falso depois de desmontar: a aparência que chegar atrasada não é aplicada
     var fraseDaBolha = null; // a frase do tema, quando há: entra também no nome acessível do botão
+    var janelaComTema = false; // a janela avisou que tem tema: quadro mais arredondado e abertura suave
+    var aberturaId = null; // timer da abertura suave, para poder cancelar na remoção
 
     // Listeners de `window` e `document` desta montagem, para removê-los em `remover()`.
     var ouvintes = [];
@@ -412,9 +414,25 @@
           width: "380px",
           height: "600px",
           maxHeight: "calc(100vh - 110px)",
-          borderRadius: "12px",
+          borderRadius: janelaComTema ? "18px" : "12px",
         });
       }
+    }
+
+    // Abertura suave do quadro, só quando a janela tem tema. Com "reduzir movimento", o quadro
+    // aparece de uma vez, como sempre apareceu.
+    function suavizarAbertura() {
+      if (!janelaComTema || formato === "embutido" || movimentoReduzido()) return;
+      estilo(iframe, { transition: "none", opacity: "0", transform: "translateY(12px)" });
+      if (aberturaId !== null) clearTimeout(aberturaId);
+      aberturaId = setTimeout(function () {
+        aberturaId = null;
+        estilo(iframe, {
+          transition: "opacity 0.2s ease, transform 0.2s ease",
+          opacity: "1",
+          transform: "none",
+        });
+      }, 20);
     }
 
     function atualizar() {
@@ -589,6 +607,7 @@
       visitanteMexeu = true;
       if (abrir) naoLidas = 0;
       atualizar();
+      if (abrir) suavizarAbertura();
       if (aberto) iframe.focus();
       else bolha.focus();
     }
@@ -648,9 +667,14 @@
               aberto = true;
               naoLidas = 0;
               atualizar();
+              suavizarAbertura();
             }
           }, a.autoAbrirSegundos * 1000);
         }
+      } else if (dado.tipo === "tema") {
+        // A janela tem tema (só o aviso importa; a mensagem não traz dado nenhum).
+        janelaComTema = true;
+        aplicarTamanho();
       } else if (dado.tipo === "resposta") {
         var visivel = aberto || formato === "embutido";
         if (!visivel) {
@@ -673,6 +697,10 @@
       if (autoAbrirId !== null) {
         clearTimeout(autoAbrirId);
         autoAbrirId = null;
+      }
+      if (aberturaId !== null) {
+        clearTimeout(aberturaId);
+        aberturaId = null;
       }
       if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
       if (bolha.parentNode) bolha.parentNode.removeChild(bolha);
