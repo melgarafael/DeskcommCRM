@@ -36,6 +36,12 @@
   // O visual de sempre: é para ele que a bolha volta quando não há tema.
   var FUNDO_PADRAO = "#1f2937";
   var FRENTE_PADRAO = "#ffffff";
+  // Janela com tema: o quadro do protótipo (396 por 660, cantos de 24) e tela cheia até 560 px.
+  var LARGURA_TELA_CHEIA_DO_TEMA = 560;
+  var SOMBRA_DO_QUADRO_COM_TEMA = "0 30px 70px -18px rgba(15, 23, 42, 0.55), 0 0 0 1px rgba(15, 23, 42, 0.06)";
+  var SVG_NS = "http://www.w3.org/2000/svg";
+  // O balão de conversa que o círculo da bolha mostra quando o tema não traz imagem.
+  var ICONE_DE_CONVERSA = "M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z";
 
   /** Origem (esquema + host + porta) do src do script. Só https, ou http em loopback. */
   function origemDoScript(src) {
@@ -107,8 +113,27 @@
       cor !== null && typeof dados.cor_texto === "string" && COR_HEX.test(dados.cor_texto)
         ? dados.cor_texto
         : null;
-    if (texto === "" && imagem === null && cor === null) return null;
-    return { texto: texto === "" ? null : texto, imagem: imagem, cor: cor, corTexto: corTexto };
+    // A janela tem tema? Só o sim ou não: é o que deixa o quadro abrir já no tamanho do tema.
+    var janelaComTema = dados.janela_com_tema === true;
+    if (texto === "" && imagem === null && cor === null && !janelaComTema) return null;
+    return {
+      texto: texto === "" ? null : texto,
+      imagem: imagem,
+      cor: cor,
+      corTexto: corTexto,
+      janelaComTema: janelaComTema,
+    };
+  }
+
+  /** Clareia uma cor `#rrggbb` na direção do branco: `quanto` 0 devolve a cor, 1 devolve branco. */
+  function clarear(cor, quanto) {
+    var saida = "#";
+    for (var i = 0; i < 3; i++) {
+      var canal = parseInt(cor.slice(1 + i * 2, 3 + i * 2), 16);
+      var novo = Math.round(canal + (255 - canal) * quanto).toString(16);
+      saida += novo.length < 2 ? "0" + novo : novo;
+    }
+    return saida;
   }
 
   /** O visitante pediu menos movimento? Sem `matchMedia`, não. */
@@ -261,7 +286,9 @@
     var autoAbrirId = null; // timer do auto-abrir agendado, para poder cancelar na remoção
     var montada = true; // falso depois de desmontar: a aparência que chegar atrasada não é aplicada
     var fraseDaBolha = null; // a frase do tema, quando há: entra também no nome acessível do botão
-    var janelaComTema = false; // a janela avisou que tem tema: quadro mais arredondado e abertura suave
+    var janelaComTema = false; // a janela tem tema (dito pela rota da bolha ou pela própria janela)
+    var lancador = null; // a bolha do tema: frase, círculo e o que troca ao abrir e fechar
+    var flutuacao = null; // a animação de flutuar do círculo, para parar ao abrir e ao desmontar
     var aberturaId = null; // timer da abertura suave, para poder cancelar na remoção
 
     // Listeners de `window` e `document` desta montagem, para removê-los em `remover()`.
@@ -371,7 +398,7 @@
         return;
       }
 
-      var telaCheia = window.innerWidth <= LARGURA_TELA_CHEIA;
+      var telaCheia = window.innerWidth <= (janelaComTema ? LARGURA_TELA_CHEIA_DO_TEMA : LARGURA_TELA_CHEIA);
       if (formato === "painel" && aberto) {
         if (telaCheia) {
           estilo(iframe, {
@@ -407,6 +434,19 @@
           maxHeight: "none",
           borderRadius: "0",
         });
+      } else if (janelaComTema) {
+        // O quadro do tema: mais largo e mais alto, cantos de 24 e sombra forte.
+        estilo(iframe, {
+          top: "auto",
+          left: posicao === "esquerda" ? "22px" : "auto",
+          right: posicao === "esquerda" ? "auto" : "22px",
+          bottom: lancador ? "98px" : "88px",
+          width: "396px",
+          height: "660px",
+          maxHeight: "calc(100vh - 120px)",
+          borderRadius: "24px",
+          boxShadow: SOMBRA_DO_QUADRO_COM_TEMA,
+        });
       } else {
         estilo(iframe, {
           top: "auto",
@@ -416,7 +456,7 @@
           width: "380px",
           height: "600px",
           maxHeight: "calc(100vh - 110px)",
-          borderRadius: janelaComTema ? "18px" : "12px",
+          borderRadius: "12px",
         });
       }
     }
@@ -425,12 +465,18 @@
     // aparece de uma vez, como sempre apareceu.
     function suavizarAbertura() {
       if (!janelaComTema || formato === "embutido" || movimentoReduzido()) return;
-      estilo(iframe, { transition: "none", opacity: "0", transform: "translateY(12px)" });
+      // Cresce a partir do canto da bolha, com um leve passar do ponto no fim.
+      estilo(iframe, {
+        transition: "none",
+        opacity: "0",
+        transform: "translateY(18px) scale(0.94)",
+        transformOrigin: posicao === "esquerda" ? "0 100%" : "100% 100%",
+      });
       if (aberturaId !== null) clearTimeout(aberturaId);
       aberturaId = setTimeout(function () {
         aberturaId = null;
         estilo(iframe, {
-          transition: "opacity 0.2s ease, transform 0.2s ease",
+          transition: "transform 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.2), opacity 0.2s ease",
           opacity: "1",
           transform: "none",
         });
@@ -449,6 +495,7 @@
       badge.textContent = String(naoLidas);
       badge.style.display = !aberto && formato !== "embutido" && naoLidas > 0 ? "block" : "none";
       aplicarTamanho();
+      if (lancador) lancador.refletir();
     }
 
     // Entrada suave do que o tema acrescenta. Com "reduzir movimento", aparece de uma vez.
@@ -461,76 +508,192 @@
       }, 20);
     }
 
-    // Tema sem imagem: a mesma pílula de sempre, com a cor e a frase do tema.
-    function aplicarPilula(a) {
-      fraseDaBolha = a.texto;
-      estilo(bolha, {
-        background: a.cor || FUNDO_PADRAO,
-        color: a.cor ? a.corTexto || FRENTE_PADRAO : FRENTE_PADRAO,
-      });
-      if (a.texto) {
-        rotulo.nodeValue = a.texto;
-        // A frase pode ter até 60 caracteres: a pílula cresce para baixo em tela estreita.
-        estilo(bolha, {
-          height: "auto",
-          minHeight: "48px",
-          maxWidth: "min(300px, calc(100vw - 40px))",
-          padding: "10px 18px",
-          lineHeight: "1.3",
-          textAlign: "left",
-          whiteSpace: "normal",
-        });
+    function pararFlutuacao() {
+      if (!flutuacao) return;
+      try {
+        flutuacao.cancel();
+      } catch (erro) {
+        // animação já encerrada: nada a parar
       }
-      atualizar();
+      flutuacao = null;
     }
 
-    // Tema com imagem: o botão vira a imagem (um mascote, por exemplo) e a frase vira um balão
-    // ao lado dela, do lado de dentro da tela.
-    function aplicarImagem(a, imagem) {
+    /**
+     * A bolha do tema: a frase numa pílula branca e, na ponta, um círculo com o gradiente da cor
+     * da bolha e borda branca. Com imagem, ela fica ancorada embaixo e "sai" do círculo por cima
+     * (pensado para mascote de fundo transparente); sem imagem, o círculo mostra um balão de
+     * conversa. O contador de não lidas vai sobre o círculo. Aberta, a bolha vira um botão
+     * redondo com "×" na cor da bolha, sem frase.
+     *
+     * Tudo por nó de DOM e estilo embutido (este script não põe <style> no site). A flutuação é
+     * animação do script, e não entra para quem pediu menos movimento.
+     */
+    function montarLancador(a, imagem) {
+      var cor = a.cor || FUNDO_PADRAO;
+      var frente = a.cor ? a.corTexto || FRENTE_PADRAO : FRENTE_PADRAO;
+      var aEsquerda = posicao === "esquerda";
       fraseDaBolha = a.texto;
       rotulo.nodeValue = "";
       estilo(bolha, {
         display: "flex",
-        // O DOM é [contador][imagem][balão]: à direita a imagem fica na ponta e o balão antes dela.
-        flexDirection: posicao === "esquerda" ? "row" : "row-reverse",
+        // O DOM é [frase][círculo]: à direita o círculo fica na ponta; à esquerda, inverte.
+        flexDirection: aEsquerda ? "row-reverse" : "row",
         alignItems: "center",
-        gap: "10px",
+        gap: "0",
         height: "auto",
+        minHeight: "0",
+        maxWidth: "none",
         padding: "0",
-        background: "transparent",
+        border: "0",
+        borderRadius: "0",
+        background: "none",
         boxShadow: "none",
-        borderRadius: "16px",
-        color: a.cor ? a.corTexto || FRENTE_PADRAO : FRENTE_PADRAO,
+        color: frente,
+        lineHeight: "1.3",
+        whiteSpace: "normal",
+        filter: "drop-shadow(0 12px 22px rgba(15, 23, 42, 0.32))",
+        bottom: "22px",
       });
-      estilo(imagem, { display: "block" });
-      surgir(imagem);
+      bolha.style[aEsquerda ? "left" : "right"] = "22px";
+
+      var frase = null;
       if (a.texto) {
-        var balao = document.createElement("span");
-        balao.setAttribute("data-webchat", "frase");
-        balao.textContent = a.texto;
-        estilo(balao, {
+        frase = document.createElement("span");
+        frase.setAttribute("data-webchat", "frase");
+        frase.textContent = a.texto;
+        estilo(frase, {
           display: "block",
-          maxWidth: "min(240px, calc(100vw - 150px))",
-          padding: "10px 14px",
-          borderRadius: "16px",
-          background: a.cor || FUNDO_PADRAO,
+          maxWidth: "min(340px, calc(100vw - 110px))",
+          // O lado que fica debaixo do círculo leva mais folga: a frase não some atrás dele.
+          padding: aEsquerda ? "13px 19px 13px 42px" : "13px 42px 13px 19px",
+          borderRadius: "26px",
+          background: "#ffffff",
+          color: "#15203b",
+          font: "500 14.5px system-ui, -apple-system, Segoe UI, sans-serif",
           lineHeight: "1.3",
           textAlign: "left",
-          whiteSpace: "normal",
-          boxShadow: "0 6px 20px rgba(0, 0, 0, 0.25)",
         });
-        bolha.appendChild(balao);
-        surgir(balao);
+        frase.style[aEsquerda ? "marginLeft" : "marginRight"] = "-32px";
+        bolha.appendChild(frase);
+        surgir(frase);
       }
+
+      var circulo = document.createElement("span");
+      circulo.setAttribute("data-webchat", "circulo");
+      estilo(circulo, {
+        position: "relative",
+        display: "block",
+        flex: "none",
+        width: "76px",
+        height: "76px",
+        boxSizing: "border-box",
+        border: "4px solid #ffffff",
+        borderRadius: "50%",
+        background: "linear-gradient(145deg, " + clarear(cor, 0.35) + ", " + cor + ")",
+      });
+
+      var icone = null;
+      if (imagem) {
+        estilo(imagem, {
+          display: "block",
+          position: "absolute",
+          left: "-2px",
+          bottom: "0",
+          width: "calc(100% + 4px)",
+          height: "calc(100% + 6px)",
+          maxWidth: "none",
+          objectFit: "contain",
+          objectPosition: "center bottom",
+          borderRadius: "0 0 40px 40px",
+        });
+        circulo.appendChild(imagem);
+      } else {
+        icone = document.createElementNS(SVG_NS, "svg");
+        icone.setAttribute("viewBox", "0 0 24 24");
+        icone.setAttribute("aria-hidden", "true");
+        icone.setAttribute("focusable", "false");
+        icone.setAttribute("fill", "none");
+        icone.setAttribute("stroke", "currentColor");
+        icone.setAttribute("stroke-width", "2");
+        icone.setAttribute("stroke-linecap", "round");
+        icone.setAttribute("stroke-linejoin", "round");
+        var traco = document.createElementNS(SVG_NS, "path");
+        traco.setAttribute("d", ICONE_DE_CONVERSA);
+        icone.appendChild(traco);
+        estilo(icone, { position: "absolute", left: "50%", top: "50%", width: "30px", height: "30px", margin: "-15px 0 0 -15px" });
+        circulo.appendChild(icone);
+      }
+
+      // O "×" de quando a bolha está aberta. Decorativo: o nome do botão é o aria-label.
+      var xis = document.createElement("span");
+      xis.setAttribute("data-webchat", "fechar");
+      xis.setAttribute("aria-hidden", "true");
+      xis.textContent = "×";
+      estilo(xis, {
+        display: "none",
+        position: "absolute",
+        left: "0",
+        top: "0",
+        width: "100%",
+        height: "100%",
+        font: "400 32px/50px system-ui, -apple-system, Segoe UI, sans-serif",
+        textAlign: "center",
+        color: frente,
+      });
+      circulo.appendChild(xis);
+
+      // O contador de não lidas passa para cima do círculo.
+      badge.setAttribute("data-webchat", "contador");
+      estilo(badge, {
+        top: "-4px",
+        right: "-4px",
+        minWidth: "22px",
+        height: "22px",
+        padding: "0 5px",
+        boxSizing: "border-box",
+        border: "2px solid #ffffff",
+        borderRadius: "11px",
+        background: "#ff3b5c",
+        font: "700 11.5px system-ui, -apple-system, Segoe UI, sans-serif",
+        lineHeight: "18px",
+      });
+      circulo.appendChild(badge);
+      bolha.appendChild(circulo);
+      surgir(circulo);
+
+      function flutuar() {
+        if (flutuacao || movimentoReduzido() || typeof circulo.animate !== "function") return;
+        flutuacao = circulo.animate(
+          [{ transform: "translateY(0)" }, { transform: "translateY(-6px)" }, { transform: "translateY(0)" }],
+          { duration: 3600, iterations: Infinity, easing: "ease-in-out" },
+        );
+      }
+
+      lancador = {
+        // Acompanha o abrir e fechar: fechada, frase e círculo grande; aberta, o "×" num círculo menor.
+        refletir: function () {
+          if (frase) frase.style.display = aberto ? "none" : "block";
+          estilo(circulo, {
+            width: aberto ? "60px" : "76px",
+            height: aberto ? "60px" : "76px",
+            background: aberto ? cor : "linear-gradient(145deg, " + clarear(cor, 0.35) + ", " + cor + ")",
+          });
+          if (imagem) imagem.style.display = aberto ? "none" : "block";
+          if (icone) icone.style.display = aberto ? "none" : "block";
+          xis.style.display = aberto ? "block" : "none";
+          if (aberto) pararFlutuacao();
+          else flutuar();
+        },
+      };
       atualizar();
     }
 
     // Aplica a aparência que a rota devolveu. A imagem vem de terceiro: entra como <img>, sem
-    // referrer e decorativa (alt vazio; o nome do botão é o aria-label). Só troca o botão depois
-    // de a imagem carregar; se ela falhar, vale a pílula com a cor e a frase.
+    // referrer e decorativa (alt vazio; o nome do botão é o aria-label). Só troca a bolha depois
+    // de a imagem carregar; se ela falhar, vale a bolha do tema sem imagem.
     function aplicarAparencia(a) {
       if (!a.imagem) {
-        aplicarPilula(a);
+        montarLancador(a, null);
         return;
       }
       var imagem = document.createElement("img");
@@ -539,24 +702,18 @@
       imagem.setAttribute("referrerpolicy", "no-referrer");
       imagem.setAttribute("decoding", "async");
       imagem.setAttribute("draggable", "false");
-      estilo(imagem, {
-        display: "none",
-        height: "64px",
-        width: "auto",
-        maxWidth: "120px",
-        objectFit: "contain",
-      });
+      estilo(imagem, { display: "none" });
       var decidido = false;
       imagem.addEventListener("load", function () {
         if (decidido || !montada) return;
         decidido = true;
-        aplicarImagem(a, imagem);
+        montarLancador(a, imagem);
       });
       imagem.addEventListener("error", function () {
         if (decidido || !montada) return;
         decidido = true;
         if (imagem.parentNode) imagem.parentNode.removeChild(imagem);
-        aplicarPilula(a);
+        montarLancador(a, null);
       });
       bolha.appendChild(imagem);
       imagem.setAttribute("src", a.imagem);
@@ -585,7 +742,10 @@
         .then(function (corpo) {
           if (!montada) return;
           var aparencia = aparenciaDaResposta(corpo);
-          if (aparencia) aplicarAparencia(aparencia);
+          if (!aparencia) return;
+          if (aparencia.janelaComTema) janelaComTema = true;
+          if (aparencia.texto || aparencia.imagem || aparencia.cor) aplicarAparencia(aparencia);
+          else aplicarTamanho();
         })
         .catch(function () {
           // Sem aparência: a bolha de sempre.
@@ -704,6 +864,7 @@
         clearTimeout(aberturaId);
         aberturaId = null;
       }
+      pararFlutuacao();
       if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
       if (bolha.parentNode) bolha.parentNode.removeChild(bolha);
       aberto = false;
