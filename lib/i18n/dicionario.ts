@@ -14390,7 +14390,7 @@ export const DICIONARIO: Traducoes = {
   "Excluindo…": { es: "Eliminando…" },
   "Excluir contato": { es: "Eliminar contacto" },
   "Excluir contato?": { es: "¿Eliminar contacto?" },
-  "Fluxo de follow-up": { es: "Flujo de follow-up" },
+  "Fluxo de follow-up": { es: "Flujo de seguimiento" },
   "Fluxo excluído.": { es: "Flujo eliminado." },
   "Iniciar conversa com": { es: "Iniciar conversación con" },
   "Iniciar conversa no Inbox": { es: "Iniciar conversación en el Inbox" },
@@ -24899,13 +24899,10 @@ export const DICIONARIO: Traducoes = {
   "O início de cada inscrição é distribuído por número e por dia, a partir de amanhã, no fuso da organização. Veja a prévia antes de confirmar.": {
     es: "El inicio de cada inscripción se distribuye por número y por día, a partir de mañana, en la zona horaria de la organización. Consulta la vista previa antes de confirmar.",
   },
-  "Fluxo de follow-up": { es: "Flujo de seguimiento" },
   "Por dia": { es: "Por día" },
   "Hora inicial": { es: "Hora inicial" },
   "Hora final": { es: "Hora final" },
-  "Ver prévia": { es: "Ver vista previa" },
   "Confirmar inscrição": { es: "Confirmar inscripción" },
-  "Fechar": { es: "Cerrar" },
   "{n} inscritos, {r} recusados.": { es: "{n} inscritos, {r} rechazados." },
   "{n} contatos em {numero}: {porDia} por dia, {dias} dia(s), a partir de {inicio}.": {
     es: "{n} contactos en {numero}: {porDia} por día, {dias} día(s), a partir de {inicio}.",
