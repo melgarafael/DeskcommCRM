@@ -1,24 +1,7 @@
 import { ferramentaCatalogoFeegow, permissoesFeegow } from "@/lib/feegow/permissoes";
-import type { ToolBundle } from "../pacotes";
 import { declararTools } from "./tipos";
 
-const PACOTE_DA_OPERACAO = {
-  unidades: "organizar",
-  locais: "escalar",
-  profissionais: "escalar",
-  especialidades: "vender",
-  procedimentos: "vender",
-  // A marcação automática é particular: convênio e plano ajudam no repasse à recepção.
-  convenios: "escalar",
-  planos: "escalar",
-  buscar_paciente: "reter",
-  cadastro_paciente: "reter",
-  consultas_paciente: "reter",
-  medicos_paciente: "escalar",
-  profissionais_disponiveis: "escalar",
-  calendario: "escalar",
-} as const satisfies Record<(typeof permissoesFeegow)[number][0], ToolBundle>;
-
+// O catálogo do módulo tem um pacote próprio para preservar a folga do agente inicial.
 export const TOOLS_FEEGOW = declararTools([
   ...permissoesFeegow.map(([operacao, rotulo]) => ({
     name: ferramentaCatalogoFeegow(operacao),
@@ -27,7 +10,7 @@ export const TOOLS_FEEGOW = declararTools([
     explicacao: "Consulta informações autorizadas pela clínica.",
     oQueToca: "Feegow",
     risco: "seguro" as const,
-    pacotes: [PACOTE_DA_OPERACAO[operacao]],
+    pacotes: ["agenda_feegow" as const],
     modulo: "feegow" as const,
   })),
   {
@@ -37,7 +20,7 @@ export const TOOLS_FEEGOW = declararTools([
     explicacao: "Mostra horários livres para a consulta particular configurada.",
     oQueToca: "Agenda Feegow",
     risco: "seguro",
-    pacotes: ["vender"],
+    pacotes: ["agenda_feegow"],
     modulo: "feegow",
   },
   {
@@ -47,7 +30,7 @@ export const TOOLS_FEEGOW = declararTools([
     explicacao: "Marca no Feegow após confirmação do paciente identificado nesta conversa.",
     oQueToca: "Agenda Feegow",
     risco: "critico",
-    pacotes: ["reter"],
+    pacotes: ["agenda_feegow"],
     modulo: "feegow",
   },
 ]);

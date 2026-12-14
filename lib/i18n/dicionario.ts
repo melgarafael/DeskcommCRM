@@ -2173,6 +2173,10 @@ export const DICIONARIO: Traducoes = {
   // PACOTES (lib/mcp/tools/pacotes.ts) — rótulo/explicação dos pacotes de
   // capacidade na tela de criar/editar agente (ToolPicker.tsx).
   "Atender e responder": { es: "Atender y responder" },
+  "Consultas no Feegow": { es: "Consultas en Feegow" },
+  "O agente consulta horários e informações no Feegow. Autorize a marcação de consultas separadamente.": {
+    es: "El agente consulta horarios e información en Feegow. Autoriza la reserva de citas por separado.",
+  },
 
   // Painel de configuração da instalação (migration 0341) — os motivos pelos
   // quais uma chave NÃO é editável pela tela. São valores de uma tabela de

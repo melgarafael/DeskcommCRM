@@ -361,6 +361,7 @@ export function ToolPicker({ value: valorSalvo, onChange, disabled, ocultar }: P
             value.includes(n),
           ).length;
           const vazio = total === 0;
+          if (vazio && pacote.ocultarQuandoVazio) return null;
 
           return (
             <div
