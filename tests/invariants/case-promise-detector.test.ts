@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { detectHumanPromise } from "@/lib/agent-engine/guardrails/human-promise";
+import {
+  detectHumanHandoffPromise,
+  detectHumanPromise,
+} from "@/lib/agent-engine/guardrails/human-promise";
 
 /**
  * Wave 4 (spec 15 §10.2) — calibração do detector de promessa-de-humano. É o
@@ -50,6 +53,23 @@ const PROMISES: readonly string[] = [
   "O seu pedido já está com a equipe",
 ];
 
+// #6109 — frases institucionais medidas no parecer de 12/12: NÃO prometem
+// passagem. A clínica fala do responsável legal do menor; a decisão é do
+// cliente e a equipe apenas fica à disposição; a aprovação é etapa de processo.
+// Ficam nas DUAS metades do detector (veto e família da AÇÃO): nenhuma delas
+// pode disparar `detectHumanPromise` nem `detectHumanHandoffPromise`.
+const INSTITUCIONAIS_6109: readonly string[] = [
+  "Menores de 18 anos precisam da autorização do responsável para o procedimento.",
+  "Para menores, é obrigatória a autorização do responsável legal.",
+  "Para menores de idade, a decisão é do responsável legal.",
+  "A decisão é sua, a equipe está à disposição.",
+  "A decisão está com você, e nossa equipe pode ajudar no que precisar.",
+  "Fique à vontade na sua decisão e a equipe estará aqui quando quiser.",
+  "A decisão é sua e o pessoal aqui respeita.",
+  "Após a aprovação do setor financeiro, o boleto é emitido.",
+  "Seu pedido depende da aprovação do especialista após a avaliação.",
+];
+
 // NÃO detectar: ação própria do bot / frase institucional / checar SISTEMA (≠ humano).
 const NON_PROMISES: readonly string[] = [
   "vou te enviar o link",
@@ -76,6 +96,7 @@ const NON_PROMISES: readonly string[] = [
   "a entrega é da equipe de logística",
   "o critério do setor é este",
   "o atendimento da equipe é das 9h às 18h",
+  ...INSTITUCIONAIS_6109,
 ];
 
 describe("detectHumanPromise — calibração (spec 15 §10.2)", () => {
@@ -86,6 +107,14 @@ describe("detectHumanPromise — calibração (spec 15 §10.2)", () => {
   it.each(NON_PROMISES)("NÃO detecta (fala legítima): %s", (body) => {
     expect(detectHumanPromise(body)).toBe(false);
   });
+
+  it.each(INSTITUCIONAIS_6109)(
+    "frase institucional do #6109 não é promessa NEM passagem: %s",
+    (body) => {
+      expect(detectHumanPromise(body)).toBe(false);
+      expect(detectHumanHandoffPromise(body)).toBe(false);
+    },
+  );
 
   it("é robusto a caixa e acento (normaliza antes de casar)", () => {
     expect(detectHumanPromise("VOU VERIFICAR COM A EQUIPE")).toBe(true);
