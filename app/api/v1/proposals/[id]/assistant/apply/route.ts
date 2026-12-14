@@ -43,23 +43,25 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   const supabase = authz.supabase;
   // Consolidado numa unica query (o texto original consultava crm_proposals
   // duas vezes) — ja traz lead_id/contact_id que so seriam usados depois.
-  const { data: proposta } = await supabase
+  const { data: proposta, error: proposalError } = await supabase
     .from("crm_proposals")
     .select("lead_id, contact_id, titulo, condicoes, valid_until, briefing_json, status, revision, moeda")
     .eq("organization_id", authz.organizationId)
     .eq("id", id)
     .maybeSingle();
+  if (proposalError) return fail("internal_error", t("Falha ao carregar a proposta."), 500, { requestId });
   if (!proposta) return fail("not_found", t("Proposta não encontrada."), 404, { requestId });
   if (proposta.status !== "rascunho" || proposta.revision !== parsed.data.revision) {
     return fail("proposal_context_stale", t("A proposta mudou. Gere as sugestões de novo."), 409, { requestId });
   }
 
-  const { data: itens } = await supabase
+  const { data: itens, error: itemsError } = await supabase
     .from("crm_proposal_items")
     .select("id, product_id, descricao, quantidade, preco_unitario_cents, desconto_cents, position")
     .eq("organization_id", authz.organizationId)
     .eq("proposal_id", id)
     .order("position");
+  if (itemsError) return fail("internal_error", t("Falha ao carregar os itens."), 500, { requestId });
 
   const briefing =
     proposta.briefing_json && typeof proposta.briefing_json === "object" && !Array.isArray(proposta.briefing_json)
@@ -106,13 +108,20 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
     .eq("revision", parsed.data.revision)
     .select("id, revision")
     .maybeSingle();
-  if (error || !atualizada) {
+  if (error) return fail("internal_error", t("Falha ao editar a proposta."), 500, { requestId });
+  if (!atualizada) {
     return fail("proposal_context_stale", t("A proposta mudou. Gere as sugestões de novo."), 409, { requestId });
   }
 
-  await supabase.from("crm_proposal_items").delete().eq("organization_id", authz.organizationId).eq("proposal_id", id);
+  const { error: deleteError } = await supabase
+    .from("crm_proposal_items")
+    .delete()
+    .eq("organization_id", authz.organizationId)
+    .eq("proposal_id", id);
+  if (deleteError) return fail("internal_error", t("Falha ao remover os itens anteriores."), 500, { requestId });
+
   if (resolvido.itens.length > 0) {
-    await supabase.from("crm_proposal_items").insert(
+    const { error: insertError } = await supabase.from("crm_proposal_items").insert(
       resolvido.itens.map((it) => ({
         organization_id: authz.organizationId,
         proposal_id: id,
@@ -124,6 +133,7 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
         position: it.position,
       })),
     );
+    if (insertError) return fail("internal_error", t("Falha ao gravar os itens."), 500, { requestId });
   }
 
   // D10: proposta órfã (negócio apagado, `lead_id` nulo) segue editável pelo
