@@ -971,7 +971,19 @@ This is a **self-hosted** project: each person runs the CRM on their **own infra
 - **Support is community-based and "as-is".** No SLA — it's open source maintained by goodwill.
 - **You are responsible for your installation.** Updates are not automatic (you click, or run `update.sh`, when you want), and keeping/backing up your server is on you.
 - **Data protection:** whoever **hosts** the instance is the **controller** of the personal data processed there (customers, conversations, orders), with the legal obligations that follow. The project maintainers are **neither** controllers nor processors of your instance, and have no access to your database, your WhatsApp or your storage.
-- **Telemetry (Sentry):** `install.sh` **asks** during installation and respects your answer; in non-interactive mode, with no `SENTRY_DSN` set, telemetry is **off**. If you accept the community Sentry, what gets sent are **error reports** (stack traces) with national IDs, phone numbers and emails replaced, sensitive headers stripped, and webhook/invite tokens redacted from URLs — **no** performance tracing and **no** session replay, both pinned to 0 on that path. To turn it off at any time: `SENTRY_DSN=off` in `.env`. To send to **your** Sentry (there, with performance and replay): `SENTRY_DSN=<your-dsn>`. What is redacted, and why, lives in [`lib/sentry/scrub.ts`](lib/sentry/scrub.ts); DSN resolution in [`lib/sentry/dsn.ts`](lib/sentry/dsn.ts).
+- **Telemetry (Sentry)** — `install.sh` asks whether to send error reports. In
+  non-interactive mode, telemetry stays **off** unless you set `SENTRY_DSN`.
+  If you opt in to the community Sentry, error reports include stack traces.
+  The app replaces national IDs, phone numbers and email addresses, removes
+  sensitive headers and redacts webhook and invitation tokens from URLs.
+  Performance tracing and continuous session replay are off. An error report
+  can include a replay of the moments before the error. Text and media are
+  masked, and the same URL redactions apply. Pages with credentials in the URL
+  are excluded from replay. See [replay handling](lib/sentry/replay.ts).
+  Set `SENTRY_DSN=off` in `.env` to turn telemetry off at any time. To use your
+  own Sentry with performance tracing and session replay, set
+  `SENTRY_DSN=<your-dsn>`. See [data redaction](lib/sentry/scrub.ts) and
+  [DSN resolution](lib/sentry/dsn.ts).
 
 ---
 
