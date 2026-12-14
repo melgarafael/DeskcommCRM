@@ -1,9 +1,9 @@
 ---
 impacto: nada_mudou
 secao: corrigido
-titulo: Keyboard focus is visible when creating an appointment type
+titulo: O contorno de foco volta aos campos do novo tipo de agendamento
 ---
 
-The name, category, duration, location and assignee fields have clearer borders in both themes. As you tab through them, a visible outline shows which field will receive your input.
+Em Configurações › Agenda, ao criar um tipo de agendamento, os campos de nome, categoria, duração, local e responsável voltam a mostrar o contorno de foco quando você navega com Tab ou Shift+Tab, nos temas claro e escuro. A borda desses campos também ficou mais visível contra o fundo.
 
-Credit to @samirhvbr.
+Contribuição de @samirhvbr (#6224).
