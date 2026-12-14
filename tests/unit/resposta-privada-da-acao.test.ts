@@ -87,6 +87,12 @@ function consulta(linhas: Linha[], erro: Erro, erroNaLeitura?: () => Erro, proje
       filtros.push([coluna, valor]);
       return q;
     },
+    // Sem inscrições nem horários neste dublê. O motor com esses dados
+    // é exercitado no teste que parte do comentário.
+    in: () => q,
+    gte: () => q,
+    order: () => q,
+    limit: () => q,
     is: (coluna: string, valor: unknown) => {
       filtros.push([coluna, valor]);
       return q;
@@ -140,6 +146,7 @@ function evento(over: Linha = {}) {
     entity_kind: "contact",
     entity_id: CONTACT,
     payload: {
+      text: "QUERO o link",
       comment_id: COMENTARIO,
       post_id: POST,
       channel_session_id: SESSION,
@@ -233,6 +240,7 @@ beforeEach(() => {
       id: CONTACT,
       organization_id: ORG,
       is_blocked: false,
+      name: "Ana Souza",
       is_anonymized: false,
       is_personal: false,
       phone_number: null,
@@ -246,6 +254,9 @@ beforeEach(() => {
       id: RULE,
       organization_id: ORG,
       is_active: true,
+      trigger_event: "instagram.comment",
+      trigger_config: { posts: [POST], palavras: ["QUERO"] },
+      conditions: [],
       actions: [{ type: "reply_private_comment", config: CONFIG }],
     },
   ];
@@ -843,4 +854,53 @@ describe("a regra é relida no fim, não no começo", () => {
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(JSON.parse(String(init.body)).message).toBe("Texto novo");
   });
+});
+
+describe("a regra atual ainda precisa aceitar este comentário", () => {
+  it.each([
+    ["post e palavra", { trigger_config: { posts: ["other-post"], palavras: ["OUTRA"] } }],
+    ["post", { trigger_config: { posts: ["other-post"], palavras: ["QUERO"] } }],
+    ["palavra", { trigger_config: { posts: [POST], palavras: ["OUTRA"] } }],
+    ["gatilho", { trigger_event: "lead.created" }],
+    ["condição", { conditions: [{ field: "contact.name", op: "eq", value: "Outra" }] }],
+  ] as const)("troca de %s e texto entre seleção e envio", async (_, edicao) => {
+    estado.aoLerComments = () => {
+      Object.assign(estado.rules[0]!, edicao);
+      usarTemplate("CUPOM-OUTRA");
+    };
+    const resultado = await executar();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(resultado).toMatchObject({
+      status: "skipped",
+      detail: { reason: "regra_nao_aplicavel" },
+    });
+  });
+
+  it("a condição compara a ficha atual, mesmo quando o contexto ainda casa", async () => {
+    estado.rules[0]!.conditions = [{ field: "contact.name", op: "eq", value: "Ana Souza" }];
+    estado.contacts[0]!.name = "Bia";
+    await executar();
+    expect(fetchMock).not.toHaveBeenCalled();
+    estado.contacts[0]!.name = "Ana Souza";
+    await executar();
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+});
+
+it.each([null, "ilegível"])(
+  "sem data verificável (%s) não presume uma janela aberta",
+  async (data) => {
+    estado.comments = [linhaDoComentario({ comment_created_at: data })];
+    expect(await executar()).toMatchObject({ detail: { reason: "data_do_comentario_invalida" } });
+    expect(fetchMock).not.toHaveBeenCalled();
+  },
+);
+
+it("cada preparo observa bloqueio, liberação e novo bloqueio", async () => {
+  for (const bloqueado of [false, true, false, true]) {
+    estado.contacts[0]!.is_blocked = bloqueado;
+    const resultado = await executar();
+    expect(resultado.status).toBe(bloqueado ? "skipped" : "success");
+  }
+  expect(fetchMock).toHaveBeenCalledTimes(2);
 });

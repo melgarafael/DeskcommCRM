@@ -119,6 +119,10 @@ function construtor(
   const resolver = (): { data: Linha[]; error: { code?: string; message?: string } | null } => {
     if (resolvido) return resolvido;
     const linhas = tabelaDe(nome);
+    if (op === "insert" && nome === "automation_rule_runs" &&
+        !tabelaDe("automation_rules").some((r) => r.id === corpo?.rule_id)) {
+      return { data: [], error: { code: "23503", message: "rule_id" } };
+    }
     if (op === "insert" && nome === "messages") {
       const entrada = corpo ?? {};
       if (
@@ -399,6 +403,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   delete process.env.ZERNIO_API_BASE_URL;
 });
@@ -426,6 +431,149 @@ describe("⭐ o comentário com a palavra vira UMA resposta privada", () => {
       rule_id: REGRA,
       status: "success",
     });
+  });
+});
+
+describe("mudanças enquanto a credencial está sendo preparada", () => {
+  function mudarAntesDaCredencial(mudar: () => void) {
+    const obter = credsMock.getMockImplementation()!;
+    credsMock.mockImplementationOnce(async () => {
+      const credencial = await obter();
+      mudar();
+      return credencial;
+    });
+  }
+
+  function texto(template: string) {
+    estado.automation_rules![0]!.actions = [
+      { type: "reply_private_comment", config: { template } },
+    ];
+  }
+
+  beforeEach(async () => {
+    await entregar(payloadDoComentario());
+    texto("{{email}}");
+    estado.contacts![0]!.email = "old@example.test";
+  });
+
+  it.each([
+    ["regra_parada", "automation_rules", { is_active: false }],
+    ["regra_nao_encontrada", "automation_rules", null],
+    ["contact_blocked", "contacts", { is_blocked: true }],
+    ["consent_declined", "contacts", { consent: { marketing: { granted: false } } }],
+    ["texto_da_resposta_vazio", "contacts", { email: null }],
+    ["canal_desativado", "channel_sessions", { metadata: { disabled: true } }],
+    ["fora_da_lista_de_teste", "channel_sessions", { metadata: metadataInicialDoCanal() }],
+    ["org_parada", "organizations", { status: "suspended" }],
+    ["contato_pessoal", "contacts", { is_personal: true }],
+    ["contato_anonimizado", "contacts", { is_anonymized: true }],
+    ["canal_indisponivel", "channel_sessions", { zernio_account_id: "outra-conta" }],
+    ["comentario_autor_removido", "channel_comments", { author_id: "removido" }],
+    [
+      "regra_sem_acao",
+      "automation_rules",
+      { actions: [{ type: "add_tag", config: { tags: ["x"] } }, ...regraDaResposta().actions] },
+    ],
+  ] as const)("%s impede o pedido", async (reason, tabela, alteracao) => {
+    mudarAntesDaCredencial(() => {
+      if (alteracao === null) estado[tabela] = [];
+      else Object.assign(estado[tabela]![0]!, alteracao);
+    });
+    await drenar();
+    expect(credsMock).toHaveBeenCalledOnce();
+    expect(fetchMock).not.toHaveBeenCalled();
+    if (reason === "regra_nao_encontrada") {
+      expect(estado.automation_rule_runs).toHaveLength(0);
+    } else {
+      expect(estado.automation_rule_runs![0]!.actions_result).toMatchObject([
+        { detail: { reason } },
+      ]);
+    }
+  });
+
+  it("a troca de público e texto durante o preparo não alcança o comentário anterior", async () => {
+    mudarAntesDaCredencial(() => {
+      estado.automation_rules![0]!.trigger_config = { posts: ["other-post"], palavras: ["OUTRA"] };
+      texto("CUPOM-OUTRA");
+    });
+    await drenar();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(estado.automation_rule_runs![0]!.actions_result).toMatchObject([
+      { detail: { reason: "regra_nao_aplicavel" } },
+    ]);
+  });
+
+  it("reavalia o follow-up que terminou enquanto a credencial era preparada", async () => {
+    estado.automation_rules![0]!.conditions = [
+      { field: "contato.followup_vivo", op: "eq", value: "sim" },
+    ];
+    estado.followup_enrollments = [
+      { organization_id: ORG_A, contact_id: "contacts-1", status: "active" },
+    ];
+    mudarAntesDaCredencial(() => {
+      estado.followup_enrollments = [];
+    });
+    await drenar();
+    expect(credsMock).toHaveBeenCalledOnce();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(estado.automation_rule_runs![0]!.actions_result).toMatchObject([
+      { detail: { reason: "regra_nao_aplicavel" } },
+    ]);
+  });
+
+  it("só mudou o texto da regra: envia o novo", async () => {
+    mudarAntesDaCredencial(() => texto("NEW"));
+    await drenar();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body).message).toBe("NEW");
+  });
+
+  it("uma saudação adicionada no preparo usa o horário do envio no fuso da empresa", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-13T11:59:59Z"));
+    estado.channel_comments![0]!.comment_created_at = "2026-12-13T10:00:00Z";
+    estado.organizations![0]!.timezone = "UTC";
+    mudarAntesDaCredencial(() => {
+      texto("{{saudacao}}, {{nome}}");
+      vi.setSystemTime(new Date("2026-12-13T12:00:01Z"));
+    });
+    await drenar();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body).message).toBe("Boa tarde, Cliente");
+  });
+
+  it("a janela termina durante o preparo", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const inicio = Date.now();
+    estado.channel_comments![0]!.comment_created_at = new Date(
+      inicio - 7 * 86400000 + 50,
+    ).toISOString();
+    mudarAntesDaCredencial(() => vi.setSystemTime(inicio + 100));
+    await drenar();
+    expect(credsMock).toHaveBeenCalledOnce();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(estado.automation_rule_runs![0]!.actions_result).toMatchObject([
+      { detail: { reason: "janela_de_7_dias_expirada" } },
+    ]);
+  });
+
+  it("um 429 não impede o pedido da segunda ação na mesma regra", async () => {
+    const acao = regraDaResposta().actions[0]!;
+    estado.automation_rules![0]!.actions = [acao, acao];
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          details: { privateReplyOutcome: "not_sent" },
+        }),
+        { status: 429, headers: { "retry-after": "120" } },
+      ),
+    );
+    await drenar();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(estado.automation_rule_runs![0]!.actions_result).toMatchObject([
+      { status: "skipped", detail: { reason: "limite_do_provedor", retry_after_seconds: 120 } },
+      { status: "success" },
+    ]);
   });
 });
 
@@ -600,7 +748,7 @@ describe("o callback message.sent da própria API não é atendimento humano", (
     return (estado.messages ?? []).find((m) => m.direction === "outbound");
   }
 
-  it("callback depois do envio: grava a origem da主线 e NÃO cala a IA", async () => {
+  it("callback depois do envio: grava a origem como dispositivo externo e NÃO cala a IA", async () => {
     await entregar(payloadDoComentario());
     await drenar();
     await entregar(payloadDaMensagem());
@@ -749,7 +897,7 @@ describe("callback API do envio normal do atendente", () => {
     return (estado.messages ?? []).filter((m) => m.direction === "outbound");
   }
 
-  it("callback ANTES do resposta do envio: uma linha, autoria humana e o id externo", async () => {
+  it("callback ANTES da resposta do envio: uma linha, autoria humana e o id externo", async () => {
     socialRequestMock.mockImplementationOnce(async () => {
       const r = await entregar(callbackDoEnvio());
       expect(r).toMatchObject({ ok: true });

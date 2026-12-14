@@ -2050,6 +2050,18 @@ export const DICIONARIO: Traducoes = {
   "Esta ação só existe no gatilho de comentário do Instagram. Troque o gatilho ou retire a ação.": {
     es: "Esta acción solo existe en el disparador de comentario de Instagram. Cambia el disparador o quita la acción.",
   },
+  "A ação “Responder no privado a quem comentou” não pode ficar dentro de uma decisão da IA: use-a como ação direta da regra.": {
+    es: "La acción «Responder en privado a quien comentó» no puede formar parte de una decisión de la IA. Úsala como acción directa de la regla.",
+  },
+  "O comentário deixou de atender ao gatilho ou às condições atuais da regra. Esta ação não enviou a resposta.": {
+    es: "El comentario dejó de cumplir el disparador o las condiciones actuales de la regla. Esta acción no envió la respuesta.",
+  },
+  "Não foi possível confirmar a data do comentário. Esta ação não enviou a resposta.": {
+    es: "No se pudo confirmar la fecha del comentario. Esta acción no envió la respuesta.",
+  },
+  "Esta chamada não tenta de novo, mas outras ações, regras ou execuções retomadas podem fazer outro pedido.": {
+    es: "Esta llamada no se reintenta, pero otras acciones, reglas o ejecuciones reanudadas pueden hacer otra solicitud.",
+  },
   "A ação “Responder no privado a quem comentou” só existe no gatilho de comentário do Instagram: troque o gatilho ou retire a ação.": {
     es: "La acción “Responder en privado a quien comentó” solo existe en el disparador de comentario de Instagram: cambia el disparador o quita la acción.",
   },
@@ -20861,8 +20873,8 @@ export const DICIONARIO: Traducoes = {
   "A ação de resposta privada foi removida desta regra. Nada foi enviado.": {
     es: "La acción de respuesta privada se eliminó de esta regla. No se envió nada.",
   },
-  "Não foi possível reler a regra agora. Nada foi enviado; esta execução não será repetida sozinha.": {
-    es: "No se pudo releer la regla ahora. No se envió nada; esta ejecución no se repetirá sola.",
+  "Não foi possível reler a regra agora. Nada foi enviado.": {
+    es: "No se pudo releer la regla ahora. No se envió nada.",
   },
   "O comentário não foi encontrado nesta empresa. Nada foi enviado; confira se ele ainda existe no Instagram.": {
     es: "No se encontró el comentario en esta empresa. No se envió nada; comprueba si sigue existiendo en Instagram.",
@@ -20885,8 +20897,8 @@ export const DICIONARIO: Traducoes = {
   "A conta do Instagram está sem credencial válida. Reconecte em Conexões.": {
     es: "La cuenta de Instagram no tiene credencial válida. Vuelve a conectarla en Conexiones.",
   },
-  "Não foi possível ler a conta do Instagram agora (rede ou banco). Nada foi enviado; esta execução não será repetida sozinha. Confira a conexão e trate o comentário manualmente.": {
-    es: "No se pudo leer la cuenta de Instagram ahora (red o base de datos). No se envió nada; esta ejecución no se repetirá sola. Revisa la conexión y atiende el comentario manualmente.",
+  "Não foi possível ler a conta do Instagram agora (rede ou banco). Nada foi enviado. Confira a conexão e a conversa antes de responder.": {
+    es: "No se pudo leer la cuenta de Instagram ahora (red o base de datos). No se envió nada. Revisa la conexión y la conversación antes de responder.",
   },
   "O autor do comentário foi apagado pela anonimização depois que o comentário entrou na fila. Nada foi enviado.": {
     es: "El autor del comentario se eliminó por la anonimización después de que el comentario entró en la cola. No se envió nada.",
@@ -20894,20 +20906,20 @@ export const DICIONARIO: Traducoes = {
   "O contato foi anonimizado depois que o comentário entrou na fila. Nada foi enviado.": {
     es: "El contacto se anonimizó después de que el comentario entró en la cola. No se envió nada.",
   },
-  "Não foi possível ler a ficha atual do contato. Nada foi enviado; esta execução não será repetida sozinha.": {
-    es: "No se pudo leer la ficha actual del contacto. No se envió nada; esta ejecución no se repetirá sola.",
+  "Não foi possível ler a ficha atual do contato. Nada foi enviado.": {
+    es: "No se pudo leer la ficha actual del contacto. No se envió nada.",
   },
-  "Não foi possível verificar se a organização ainda pode operar. Nada foi enviado; esta execução não será repetida sozinha.": {
-    es: "No se pudo verificar si la organización todavía puede operar. No se envió nada; esta ejecución no se repetirá sola.",
+  "Não foi possível verificar se a organização ainda pode operar. Nada foi enviado.": {
+    es: "No se pudo verificar si la organización todavía puede operar. No se envió nada.",
   },
   "O canal está em modo de teste e este contato não está na lista de teste. Nada foi enviado.": {
     es: "El canal está en modo de prueba y este contacto no está en la lista de prueba. No se envió nada.",
   },
-  "O Instagram limitou temporariamente os envios desta conta. A resposta não saiu. Aguarde {segundos} segundos antes de tentar de novo; a automação desta regra não reenvia sozinha.": {
-    es: "Instagram limitó temporalmente los envíos de esta cuenta. La respuesta no salió. Espera {segundos} segundos antes de volver a intentarlo; la automatización de esta regla no reenvía sola.",
+  "Aguarde {segundos} segundos antes de tentar de novo.": {
+    es: "Espera {segundos} segundos antes de volver a intentarlo.",
   },
-  "Passaram mais de 7 dias desde o comentário, e o Instagram não aceita mais resposta privada para ele. Nada foi enviado.": {
-    es: "Pasaron más de 7 días desde el comentario y Instagram ya no acepta una respuesta privada para él. No se envió nada.",
+  "O prazo de 7 dias para responder a este comentário terminou. Esta ação não enviou a resposta.": {
+    es: "El plazo de 7 días para responder a este comentario terminó. Esta acción no envió la respuesta.",
   },
   "Este comentário já recebeu a resposta privada. O Instagram só permite uma por comentário; nada foi enviado de novo.": {
     es: "Este comentario ya recibió la respuesta privada. Instagram solo permite una por comentario; no se envió otra.",
@@ -20915,11 +20927,11 @@ export const DICIONARIO: Traducoes = {
   "A resposta privada deste comentário já foi usada (por esta tentativa ou por uma anterior). O Instagram não permite outra, e não dá para confirmar se a anterior chegou. Confira a conversa no Instagram.": {
     es: "La respuesta privada de este comentario ya se usó (por este intento o por uno anterior). Instagram no permite otra y no se puede confirmar si la anterior llegó. Revisa la conversación en Instagram.",
   },
-  "O Instagram limitou temporariamente os envios desta conta. A resposta não saiu; tente de novo depois do prazo indicado pelo provedor.": {
-    es: "Instagram limitó temporalmente los envíos de esta cuenta. La respuesta no salió; vuelve a intentarlo después del plazo indicado por el proveedor.",
+  "O Instagram limitou os envios desta conta. Esta tentativa não enviou a resposta.": {
+    es: "Instagram limitó los envíos de esta cuenta. Este intento no envió la respuesta.",
   },
-  "O provedor recebeu o pedido, mas não confirmou se a resposta saiu. Confira a conversa no Instagram antes de tentar de novo; a automação não reenvia sozinha.": {
-    es: "El proveedor recibió la solicitud, pero no confirmó si la respuesta salió. Revisa la conversación en Instagram antes de volver a intentarlo; la automatización no reenvía sola.",
+  "Não houve confirmação do envio. Confira a conversa no Instagram antes de tentar de novo.": {
+    es: "No hubo confirmación del envío. Revisa la conversación en Instagram antes de volver a intentarlo.",
   },
   "O provedor recusou a resposta privada. Confira a conexão da conta e tente de novo.": {
     es: "El proveedor rechazó la respuesta privada. Revisa la conexión de la cuenta y vuelve a intentarlo.",

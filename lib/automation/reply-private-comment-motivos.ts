@@ -26,6 +26,8 @@ export const MOTIVO_DA_RESPOSTA_PRIVADA = {
   regra_parada: "regra_parada",
   /** A ação foi removida da regra entre o match e o envio. */
   regra_sem_acao: "regra_sem_acao",
+  regra_nao_aplicavel: "regra_nao_aplicavel",
+  data_do_comentario_invalida: "data_do_comentario_invalida",
   /** A releitura da regra falhou: falha fechada. */
   regra_indisponivel: "regra_indisponivel",
   /** Não há `channel_comments` desta organização para o `comment_id` do evento. */
@@ -123,6 +125,7 @@ const ESPERADOS: ReadonlySet<string> = new Set([
   MOTIVO_DA_RESPOSTA_PRIVADA.org_parada,
   MOTIVO_DA_RESPOSTA_PRIVADA.regra_parada,
   MOTIVO_DA_RESPOSTA_PRIVADA.regra_sem_acao,
+  MOTIVO_DA_RESPOSTA_PRIVADA.regra_nao_aplicavel,
 ]);
 
 /** O motivo é um "não enviei de propósito" desta ação? */

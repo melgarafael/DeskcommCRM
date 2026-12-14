@@ -405,8 +405,12 @@ const MOTIVO_DA_PARADA: Record<string, string> = {
     "A regra foi desativada depois que o comentário chegou. Nada foi enviado; reative a regra para voltar a responder.",
   regra_sem_acao:
     "A ação de resposta privada foi removida desta regra. Nada foi enviado.",
+  regra_nao_aplicavel:
+    "O comentário deixou de atender ao gatilho ou às condições atuais da regra. Esta ação não enviou a resposta.",
+  data_do_comentario_invalida:
+    "Não foi possível confirmar a data do comentário. Esta ação não enviou a resposta.",
   regra_indisponivel:
-    "Não foi possível reler a regra agora. Nada foi enviado; esta execução não será repetida sozinha.",
+    "Não foi possível reler a regra agora. Nada foi enviado.",
   comentario_nao_encontrado:
     "O comentário não foi encontrado nesta empresa. Nada foi enviado; confira se ele ainda existe no Instagram.",
   comentario_divergente:
@@ -416,9 +420,9 @@ const MOTIVO_DA_PARADA: Record<string, string> = {
   contato_anonimizado:
     "O contato foi anonimizado depois que o comentário entrou na fila. Nada foi enviado.",
   contato_indisponivel:
-    "Não foi possível ler a ficha atual do contato. Nada foi enviado; esta execução não será repetida sozinha.",
+    "Não foi possível ler a ficha atual do contato. Nada foi enviado.",
   org_indisponivel:
-    "Não foi possível verificar se a organização ainda pode operar. Nada foi enviado; esta execução não será repetida sozinha.",
+    "Não foi possível verificar se a organização ainda pode operar. Nada foi enviado.",
   canal_nao_encontrado:
     "A conta do Instagram que recebeu o comentário não está mais conectada nesta empresa. Nada foi enviado.",
   conta_arquivada:
@@ -430,17 +434,17 @@ const MOTIVO_DA_PARADA: Record<string, string> = {
   conta_social_sem_chave:
     "A conta do Instagram está sem credencial válida. Reconecte em Conexões.",
   canal_indisponivel:
-    "Não foi possível ler a conta do Instagram agora (rede ou banco). Nada foi enviado; esta execução não será repetida sozinha. Confira a conexão e trate o comentário manualmente.",
+    "Não foi possível ler a conta do Instagram agora (rede ou banco). Nada foi enviado. Confira a conexão e a conversa antes de responder.",
   janela_de_7_dias_expirada:
-    "Passaram mais de 7 dias desde o comentário, e o Instagram não aceita mais resposta privada para ele. Nada foi enviado.",
+    "O prazo de 7 dias para responder a este comentário terminou. Esta ação não enviou a resposta.",
   comentario_ja_respondido:
     "Este comentário já recebeu a resposta privada. O Instagram só permite uma por comentário; nada foi enviado de novo.",
   oportunidade_de_resposta_esgotada:
     "A resposta privada deste comentário já foi usada (por esta tentativa ou por uma anterior). O Instagram não permite outra, e não dá para confirmar se a anterior chegou. Confira a conversa no Instagram.",
   limite_do_provedor:
-    "O Instagram limitou temporariamente os envios desta conta. A resposta não saiu; tente de novo depois do prazo indicado pelo provedor.",
+    "O Instagram limitou os envios desta conta. Esta tentativa não enviou a resposta.",
   resultado_incerto:
-    "O provedor recebeu o pedido, mas não confirmou se a resposta saiu. Confira a conversa no Instagram antes de tentar de novo; a automação não reenvia sozinha.",
+    "Não houve confirmação do envio. Confira a conversa no Instagram antes de tentar de novo.",
   falha_do_provedor:
     "O provedor recusou a resposta privada. Confira a conexão da conta e tente de novo.",
   comentador_nao_encontrado:
@@ -487,10 +491,27 @@ function explicacaoDe(
   const doDetalhe = typeof detail.reason === "string" ? detail.reason : null;
   const doErro = typeof action.error === "string" ? action.error : null;
   const motivo = doDetalhe ?? doErro;
-  if (motivo === "limite_do_provedor" && typeof detail.retry_after_seconds === "number") {
-    return t(
-      "O Instagram limitou temporariamente os envios desta conta. A resposta não saiu. Aguarde {segundos} segundos antes de tentar de novo; a automação desta regra não reenvia sozinha.",
-    ).replace("{segundos}", String(detail.retry_after_seconds));
+  if (motivo === "limite_do_provedor") {
+    const segundos = detail.retry_after_seconds;
+    const espera =
+      detail.upstream_status === 429 &&
+      typeof segundos === "number" &&
+      Number.isSafeInteger(segundos) &&
+      segundos >= 0
+        ? t("Aguarde {segundos} segundos antes de tentar de novo.").replace(
+            "{segundos}",
+            String(segundos),
+          )
+        : null;
+    return [
+      t(MOTIVO_DA_PARADA.limite_do_provedor!),
+      espera,
+      t(
+        "Esta chamada não tenta de novo, mas outras ações, regras ou execuções retomadas podem fazer outro pedido.",
+      ),
+    ]
+      .filter(Boolean)
+      .join(" ");
   }
   if (motivo && MOTIVO_DA_PARADA[motivo]) return t(MOTIVO_DA_PARADA[motivo]);
   // Exceção estruturada: o código continua no detalhe para suporte; a leitura

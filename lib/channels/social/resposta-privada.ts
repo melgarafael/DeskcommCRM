@@ -28,8 +28,7 @@
  *
  * `enviado` só com 2xx de verdade. Recusas conhecidas voltam com um `motivo`
  * do vocabulário fechado (`reply-private-comment-motivos.ts`); o executor é
- * quem transforma em recibo. Texto cru do provedor vai só para o log — nunca
- * para o recibo, que é lido por quem opera e é persistido.
+ * quem transforma em recibo. O texto cru do provedor fica fora do log e do recibo.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -58,15 +57,13 @@ const numero = (v: unknown): number | null => {
   return null;
 };
 
-export interface EntradaDaRespostaPrivada {
+interface EntradaDaRespostaPrivada {
   organizationId: string;
   /** A sessão do comentário — é dela que sai a conta que responde. */
   channelSessionId: string;
-  /** Id da rede, tirado da linha `channel_comments`, não do payload cru. */
+  /** Ids do evento que a ação confere com a linha antes de chamar enviar. */
   postId: string;
   commentId: string;
-  /** Texto já renderizado pelo executor (não é template). */
-  message: string;
 }
 
 export type ResultadoDaRespostaPrivada =
@@ -81,11 +78,6 @@ export type ResultadoDaRespostaPrivada =
     };
 
 /**
- * Lê o corpo de uma recusa. A forma do provedor tem o erro em `error`
- * (`{ error: { code, message, details } }` + `platformError`), mas os campos de
- * decisão também podem vir no topo — a leitura aceita as duas.
- */
-/**
  * `Retry-After` pode vir em segundos ou como data HTTP. A tela só mostra um
  * número de segundos; data ilegível vira `null`, nunca "0".
  */
@@ -96,12 +88,18 @@ function segundosDeRetryAfter(valor: string | null, agora = Date.now()): number 
     const segundos = Number(texto);
     return Number.isSafeInteger(segundos) && segundos >= 0 ? segundos : null;
   }
+  // Date.parse também aceita valores como "-1" e "1.5" como datas.
   const quando = Date.parse(texto);
-  if (!Number.isFinite(quando)) return null;
+  if (!Number.isFinite(quando) || new Date(quando).toUTCString() !== texto) return null;
   const segundos = Math.max(0, Math.ceil((quando - agora) / 1000));
   return Number.isSafeInteger(segundos) ? segundos : null;
 }
 
+/**
+ * Lê o corpo de uma recusa. A forma do provedor tem o erro em `error`
+ * (`{ error: { code, message, details } }` + `platformError`), mas os campos de
+ * decisão também podem vir no topo — a leitura aceita as duas.
+ */
 function recusa(
   corpo: unknown,
   statusHttp: number | null,
@@ -161,7 +159,7 @@ function recusa(
     enviado: false,
     motivo,
     statusHttp,
-    retryAfterSeconds: segundosDeRetryAfter(retryAfter),
+    retryAfterSeconds: motivo === "limite_do_provedor" ? segundosDeRetryAfter(retryAfter) : null,
   };
 }
 
@@ -170,12 +168,12 @@ function recusa(
  * organização e o provedor na consulta: service role bypassa RLS, e o id da
  * sessão vem de um payload — sem o filtro, um id de outra empresa seria aceito.
  */
-async function lerSessao(
+export async function lerSessaoDaResposta(
   admin: SupabaseClient,
   organizationId: string,
   channelSessionId: string,
 ): Promise<
-  | { ok: true; accountId: string }
+  | { ok: true; accountId: string; metadata: unknown }
   | { ok: false; motivo: MotivoDaRespostaPrivada }
 > {
   const { data, error } = await admin
@@ -201,57 +199,48 @@ async function lerSessao(
 
   const accountId = texto(linha.zernio_account_id);
   if (!accountId) return { ok: false, motivo: "conta_social_sem_chave" };
-  return { ok: true, accountId };
+  return { ok: true, accountId, metadata: linha.metadata };
 }
 
-/**
- * Envia a resposta privada. Não lança: todo desfecho vira `Resultado`.
- *
- * O executor já conferiu o comentário, a janela e o contato. Aqui a pergunta é
- * só "esta sessão ainda pode falar, com qual conta, e o que o provedor
- * respondeu?".
- */
-export async function enviarRespostaPrivadaComentario(
+/** A chave fica no canal. A função devolvida começa o HTTP sem outra leitura. */
+export async function prepararRespostaPrivadaComentario(
   admin: SupabaseClient,
   entrada: EntradaDaRespostaPrivada,
-): Promise<ResultadoDaRespostaPrivada> {
-  const sessao = await lerSessao(admin, entrada.organizationId, entrada.channelSessionId);
-  if (!sessao.ok) {
-    return {
-      enviado: false,
-      motivo: sessao.motivo,
-      statusHttp: null,
-      retryAfterSeconds: null,
-    };
-  }
-
-  let credenciais: Awaited<ReturnType<typeof zernioCredsForAccountId>>;
+): Promise<
+  | { ok: false; motivo: MotivoDaRespostaPrivada }
+  | { ok: true; accountId: string; enviar: (message: string) => Promise<ResultadoDaRespostaPrivada> }
+> {
+  const sessao = await lerSessaoDaResposta(admin, entrada.organizationId, entrada.channelSessionId);
+  if (!sessao.ok) return sessao;
+  const { accountId } = sessao;
   try {
-    credenciais = await zernioCredsForAccountId(admin, {
+    const credenciais = await zernioCredsForAccountId(admin, {
       organizationId: entrada.organizationId,
-      accountId: sessao.accountId,
+      accountId,
     });
+    if (!credenciais || credenciais.accountId !== accountId) {
+      return { ok: false, motivo: "conta_social_sem_chave" };
+    }
+    const url = `${zernioBaseUrl()}/v1/inbox/comments/${encodeURIComponent(
+      entrada.postId,
+    )}/${encodeURIComponent(entrada.commentId)}/private-reply`;
+    return {
+      ok: true,
+      accountId,
+      enviar: (message) => enviar(entrada, url, credenciais.apiKey, accountId, message),
+    };
   } catch {
-    return {
-      enviado: false,
-      motivo: "canal_indisponivel",
-      statusHttp: null,
-      retryAfterSeconds: null,
-    };
+    return { ok: false, motivo: "canal_indisponivel" };
   }
-  if (!credenciais) {
-    return {
-      enviado: false,
-      motivo: "conta_social_sem_chave",
-      statusHttp: null,
-      retryAfterSeconds: null,
-    };
-  }
+}
 
-  const url = `${zernioBaseUrl()}/v1/inbox/comments/${encodeURIComponent(
-    entrada.postId,
-  )}/${encodeURIComponent(entrada.commentId)}/private-reply`;
-
+async function enviar(
+  entrada: EntradaDaRespostaPrivada,
+  url: string,
+  apiKey: string,
+  accountId: string,
+  message: string,
+): Promise<ResultadoDaRespostaPrivada> {
   let resposta: Response;
   try {
     resposta = await fetch(url, {
@@ -260,14 +249,13 @@ export async function enviarRespostaPrivadaComentario(
       cache: "no-store",
       signal: AbortSignal.timeout(TIMEOUT_MS),
       headers: {
-        Authorization: `Bearer ${credenciais.apiKey}`,
+        Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ accountId: sessao.accountId, message: entrada.message }),
+      body: JSON.stringify({ accountId, message }),
     });
   } catch (erro) {
-    // Timeout/rede depois de o pedido sair: não dá para afirmar que não chegou.
-    // O desfecho honesto é "incerto", e a automação não reenvia sozinha.
+    // A falha de rede não informa se o pedido chegou.
     logger.warn("[social] resposta privada ao comentario sem resposta", {
       organization_id: entrada.organizationId,
       comment_id: entrada.commentId,
@@ -299,8 +287,7 @@ export async function enviarRespostaPrivadaComentario(
     // O contrato de SUCESSO do provedor é `status: "success"` + `messageId`.
     // Corpo vazio, JSON cortado no meio ou envelope sem esses campos não
     // confirma que a DM saiu; chamar isso de sucesso deixaria um recibo verde
-    // para um envio que ninguém sabe se aconteceu. E "não sei" nunca reenvia
-    // sozinho.
+    // para um envio que ninguém sabe se aconteceu.
     const status = texto(raiz?.status);
     const messageId = texto(raiz?.message_id) ?? texto(raiz?.messageId);
     if (status !== "success" || !messageId) {
@@ -313,7 +300,7 @@ export async function enviarRespostaPrivadaComentario(
         enviado: false,
         motivo: "resultado_incerto",
         statusHttp: resposta.status,
-        retryAfterSeconds: segundosDeRetryAfter(retryAfter),
+        retryAfterSeconds: null,
       };
     }
     return { enviado: true, messageId };

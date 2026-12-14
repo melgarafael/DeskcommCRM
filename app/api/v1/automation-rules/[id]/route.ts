@@ -65,7 +65,7 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
   if (!parsed.success) {
     return fail("invalid_request", t("Dados inválidos."), 400, {
       requestId,
-      details: parsed.error.flatten(),
+      details: parsed.error.flatten((issue) => t(issue.message)),
     });
   }
 

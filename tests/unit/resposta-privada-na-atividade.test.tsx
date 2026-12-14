@@ -66,7 +66,7 @@ describe("resposta privada na atividade", () => {
   it("janela de 7 dias também é ignorado, com a frase da janela", () => {
     const texto = textoDe(run([pulou("janela_de_7_dias_expirada")], "failed"));
     expect(texto).toContain("Ignorado");
-    expect(texto).toContain("mais de 7 dias");
+    expect(texto).toContain("prazo de 7 dias");
   });
 
   it("resultado incerto NÃO é ignorado: continua Falhou, com a frase de conferir a conversa", () => {
@@ -84,7 +84,9 @@ describe("resposta privada na atividade", () => {
       ),
     );
     expect(texto).toContain("Falhou");
-    expect(texto).toContain("não confirmou se a resposta saiu");
+    expect(texto).toContain("Não houve confirmação");
+    expect(texto).toContain("Confira a conversa");
+    expect(texto).not.toContain("recebeu o pedido");
     expect(texto).not.toContain("Ignorado");
   });
 
@@ -110,11 +112,11 @@ describe("resposta privada na atividade", () => {
         "failed",
       ),
     );
-    expect(texto).toContain("não será repetida sozinha");
+    expect(texto).toContain("Confira a conexão");
     expect(texto).not.toContain("próxima execução tenta de novo");
   });
 
-  it("429 mostra a espera segura do Retry-After e diz que a automação não reenvia", () => {
+  it("429 com espera válida explica o alcance da tentativa", () => {
     const texto = textoDe(
       run(
         [
@@ -128,7 +130,19 @@ describe("resposta privada na atividade", () => {
       ),
     );
     expect(texto).toContain("120 segundos");
-    expect(texto).toContain("não reenvia sozinha");
+    expect(texto).toContain("Esta chamada não tenta de novo");
+    expect(texto).toContain("outras ações, regras ou execuções retomadas");
+  });
+
+  it("não inventa prazo quando falta a espera ou a confirmação", () => {
+    for (const detail of [
+      { reason: "limite_do_provedor", upstream_status: 429 },
+      { reason: "limite_do_provedor", upstream_status: 429, retry_after_seconds: -1 },
+      { reason: "resultado_incerto", upstream_status: 429, retry_after_seconds: 120 },
+    ]) {
+      const texto = textoDe(run([{ ...pulou(detail.reason), detail }], "failed"));
+      expect(texto).not.toContain("segundos");
+    }
   });
 
   it("contato anonimizado e autor removido entram como Ignorado, com motivo", () => {

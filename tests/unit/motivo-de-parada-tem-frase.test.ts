@@ -2,6 +2,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { MOTIVO_DA_RESPOSTA_PRIVADA } from "@/lib/automation/reply-private-comment-motivos";
 import { erroTecnicoConhecido } from "@/lib/automation/resultado-para-recibo";
 
 import {
@@ -128,13 +129,6 @@ const ORIGENS: DeclaracaoDeOrigem[] = [
     produtor: { arquivo: "lib/ai/elegibilidade/consulta-pre-go-live.ts" },
   },
   {
-    arquivo: "lib/automation/actions/reply-private-comment.ts",
-    expressao: "acesso.motivo",
-    porque:
-      "#5932 — a DM da resposta privada também passa pelo pré-go-live do canal; o único NÃO que a função devolve é `fora_da_lista_de_teste`, e o produtor é a mesma consulta das ações de mensagem",
-    produtor: { arquivo: "lib/ai/elegibilidade/consulta-pre-go-live.ts" },
-  },
-  {
     arquivo: "lib/automation/actions/send-ai-message.ts",
     expressao: "gerado.reason",
     porque:
@@ -237,7 +231,7 @@ const ORIGENS: DeclaracaoDeOrigem[] = [
     arquivo: "lib/automation/actions/reply-private-comment.ts",
     expressao: "resultado.motivo",
     porque:
-      "o desfecho do provedor (sessão, credencial, subcódigos 2534023/2534024/2534014/2534025/2534066, 429 not_sent, 502 unknown) chega à tela pelo `reason`/`error` do resultado; os literais possíveis são os retornos de `recusa` e `lerSessao`, no produtor declarado ao lado",
+      "o desfecho do provedor (sessão, credencial, subcódigos 2534023/2534024/2534014/2534025/2534066, 429 not_sent, 502 unknown) chega à tela pelo `reason`/`error` do resultado; os literais possíveis são os retornos de `recusa` e `lerSessaoDaResposta`, no produtor declarado ao lado",
     produtor: { arquivo: "lib/channels/social/resposta-privada.ts" },
   },
 ];
@@ -252,6 +246,13 @@ describe("o mapa de frases e o código que emite os motivos não podem divergir"
   const cobranca = cobrarFrases(varredura, mapa, ORIGENS, RAIZ);
 
   const motivosDoMapa = [...mapa.keys()];
+
+  it("cada recusa da resposta privada tem frase e sobrevive ao recibo", () => {
+    for (const motivo of Object.values(MOTIVO_DA_RESPOSTA_PRIVADA)) {
+      expect(mapa.has(motivo), motivo).toBe(true);
+      expect(erroTecnicoConhecido(motivo), motivo).toBe(true);
+    }
+  });
 
   it("a varredura enxerga de verdade — o verde abaixo não é vacuidade", () => {
     expect(varredura.arquivosVarridos, "nenhum arquivo varrido: o caminho das ações mudou?").toBeGreaterThan(

@@ -12,7 +12,7 @@ vi.mock("@/lib/channels/zernio/credentials", async (orig) => ({
 }));
 
 import { logger } from "@/lib/logger";
-import { enviarRespostaPrivadaComentario } from "@/lib/channels/social/resposta-privada";
+import { prepararRespostaPrivadaComentario } from "@/lib/channels/social/resposta-privada";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const SESSAO = "22222222-2222-4222-8222-222222222222";
@@ -39,14 +39,15 @@ function adminDaSessao(metadata: Record<string, unknown> = {}) {
   return { from: () => q } as never;
 }
 
-function respostaDoProvedor() {
-  return enviarRespostaPrivadaComentario(adminDaSessao(), {
+async function respostaDoProvedor() {
+  const preparo = await prepararRespostaPrivadaComentario(adminDaSessao(), {
     organizationId: ORG,
     channelSessionId: SESSAO,
     postId: POST,
     commentId: COMENTARIO,
-    message: "Oi, mandei no direct.",
   });
+  if (!preparo.ok) throw new Error(preparo.motivo);
+  return preparo.enviar("Oi, mandei no direct.");
 }
 
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -142,5 +143,48 @@ describe("o log não guarda dado pessoal do provedor", () => {
     expect(registro).not.toContain("provider_message");
     expect(registro).toContain("platform_subcode");
     expect(registro).toContain("2534024");
+  });
+});
+it.each([
+  ["unknown", "120", "resultado_incerto"],
+  ["not_sent", "1.5", "limite_do_provedor"],
+  ["not_sent", "-1", "limite_do_provedor"],
+])("429 %s e espera %s não autorizam mostrar segundos", async (outcome, valor, motivo) => {
+  fetchMock.mockResolvedValueOnce(
+    new Response(JSON.stringify({ details: { privateReplyOutcome: outcome } }), {
+      status: 429,
+      headers: { "retry-after": valor },
+    }),
+  );
+  expect(await respostaDoProvedor()).toMatchObject({ motivo, retryAfterSeconds: null });
+  expect(fetchMock).toHaveBeenCalledOnce();
+});
+
+it("um 200 com recusa explícita não confirma o envio nem anuncia espera", async () => {
+  fetchMock.mockResolvedValueOnce(
+    new Response(JSON.stringify({ success: false }), {
+      status: 200,
+      headers: { "retry-after": "120" },
+    }),
+  );
+  expect(await respostaDoProvedor()).toMatchObject({
+    enviado: false,
+    motivo: "falha_do_provedor",
+    retryAfterSeconds: null,
+  });
+});
+
+it("aceita uma data HTTP de espera quando o provedor confirma que nada saiu", async () => {
+  const agora = Date.parse("2026-12-10T10:00:00Z");
+  vi.spyOn(Date, "now").mockReturnValue(agora);
+  fetchMock.mockResolvedValueOnce(
+    new Response(JSON.stringify({ details: { privateReplyOutcome: "not_sent" } }), {
+      status: 429,
+      headers: { "retry-after": new Date(agora + 90000).toUTCString() },
+    }),
+  );
+  expect(await respostaDoProvedor()).toMatchObject({
+    motivo: "limite_do_provedor",
+    retryAfterSeconds: 90,
   });
 });

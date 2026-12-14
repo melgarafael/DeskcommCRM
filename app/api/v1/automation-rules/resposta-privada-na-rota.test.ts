@@ -10,6 +10,7 @@ vi.mock("@/lib/webhooks/secrets", () => ({
   encryptRuleActionSecrets: async (_admin: unknown, actions: unknown) => actions,
 }));
 
+import { requireRole } from "@/lib/auth/require-role";
 import { ORG_ID, authOk, makeDb } from "@/tests/helpers/stages-db-double";
 
 /**
@@ -167,3 +168,42 @@ describe("PATCH — o par MESCLADO com a regra gravada", () => {
     expect(banco.escritas.some((e) => e.table === "automation_rules" && e.tipo === "update")).toBe(true);
   });
 });
+it.each(["POST", "PATCH"])(
+  "%s explica em espanhol por que a ação precisa ser direta",
+  async (metodo) => {
+    authOk();
+    const auth = await requireRole("manager");
+    if (!auth.ok) throw new Error("sem autorização no dublê");
+    vi.mocked(requireRole).mockResolvedValue({ ...auth, user: { ...auth.user, idioma: "es" } });
+    const banco = db({});
+    const body = {
+      name: "Decisão com DM",
+      trigger_event: "instagram.comment",
+      trigger_config: { posts: [], palavras: ["QUERO"] },
+      conditions: [],
+      actions: [
+        {
+          type: "ai_decide",
+          config: {
+            custo_de_token: true,
+            instrucao: "Escolha a resposta",
+            opcoes: [
+              { id: "a", rotulo: "Responder", acao: ACAO },
+              { id: "b", rotulo: "Etiquetar", acao: { type: "add_tag", config: { tags: ["x"] } } },
+            ],
+          },
+        },
+      ],
+    };
+    const res =
+      metodo === "POST"
+        ? await (await import("./route")).POST(reqPost(body))
+        : await (await import("./[id]/route")).PATCH(reqPatch(body), ctx);
+    expect(res.status).toBe(400);
+    const { error } = await res.json();
+    expect(error.details.fieldErrors.actions[0]).toContain(
+      "no puede formar parte de una decisión de la IA",
+    );
+    expect(banco.escritas).toEqual([]);
+  },
+);
