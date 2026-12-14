@@ -306,6 +306,165 @@ describe("stream de eventos do chat no site: a resposta chega em todas as janela
   });
 });
 
+/**
+ * Um cliente de Realtime de mentira que se comporta como o de verdade em dois pontos que
+ * importam aqui: `channel(topico)` devolve o MESMO objeto enquanto o tópico existe, e assinar de
+ * novo um canal já assinado não faz nada (o segundo callback nunca recebe `SUBSCRIBED`).
+ */
+function clienteRealtimeDeTeste(opcoes: { remocaoMs?: number } = {}) {
+  interface CanalFalso {
+    topico: string;
+    assinado: boolean;
+    ouvintes: Array<(m: { payload?: unknown }) => void>;
+    on: (tipo: string, filtro: unknown, cb: (m: { payload?: unknown }) => void) => CanalFalso;
+    subscribe: (cb: (estado: string) => void) => CanalFalso;
+    send: (m: { payload?: unknown }) => Promise<string>;
+  }
+  const canais = new Map<string, CanalFalso>();
+  const criados: string[] = [];
+  const removidos: string[] = [];
+  const enviados: string[] = [];
+  const cliente = {
+    channel(topico: string): CanalFalso {
+      const existente = canais.get(topico);
+      if (existente) return existente;
+      const canal: CanalFalso = {
+        topico,
+        assinado: false,
+        ouvintes: [],
+        on(_tipo, _filtro, cb) {
+          canal.ouvintes.push(cb);
+          return canal;
+        },
+        subscribe(cb) {
+          if (canal.assinado) return canal;
+          canal.assinado = true;
+          queueMicrotask(() => cb("SUBSCRIBED"));
+          return canal;
+        },
+        async send() {
+          enviados.push(topico);
+          return "ok";
+        },
+      };
+      canais.set(topico, canal);
+      criados.push(topico);
+      return canal;
+    },
+    async removeChannel(canal: CanalFalso) {
+      if (opcoes.remocaoMs) await new Promise((r) => setTimeout(r, opcoes.remocaoMs));
+      removidos.push(canal.topico);
+      if (canais.get(canal.topico) === canal) canais.delete(canal.topico);
+      return "ok";
+    },
+  };
+  /** O broadcast que chega do servidor de Realtime para quem está assinado. */
+  const sinalizar = (topico: string) => {
+    for (const cb of canais.get(topico)?.ouvintes ?? []) cb({ payload: {} });
+  };
+  return { cliente: cliente as never, canais, criados, removidos, enviados, sinalizar };
+}
+
+/**
+ * O defeito que estes testes guardam: duas janelas do mesmo visitante dividiam, sem saber, o
+ * mesmo canal do Realtime. A segunda assinatura esperava 3 s por um `SUBSCRIBED` que não vinha,
+ * desistia e REMOVIA o canal, e a primeira ficava sem push: a resposta só chegava na varredura
+ * de segurança, até 30 s depois. O mesmo acontecia quando um dos streams fechava.
+ */
+describe("canal de push: várias janelas do mesmo visitante no mesmo processo", () => {
+  const TOPICO = topicoDoVisitante({ organizationId: ORG, channelSessionId: CS, visitanteId: VIS });
+  const visitante = { organizationId: ORG, channelSessionId: CS, visitanteId: VIS };
+
+  it("duas assinaturas do mesmo visitante conectam as duas, num canal só, e o sinal acorda as duas", async () => {
+    const rt = clienteRealtimeDeTeste();
+    const canal = canalAoVivo(rt.cliente);
+    let a = 0;
+    let b = 0;
+    const assinaturaA = await canal.assinar({ ...visitante, aoSinal: () => (a += 1) });
+    const assinaturaB = await canal.assinar({ ...visitante, aoSinal: () => (b += 1) });
+
+    expect(assinaturaA).not.toBeNull();
+    expect(assinaturaB).not.toBeNull();
+    expect(rt.criados).toEqual([TOPICO]);
+    expect(rt.removidos).toEqual([]);
+
+    rt.sinalizar(TOPICO);
+    expect([a, b]).toEqual([1, 1]);
+  });
+
+  it("uma janela sair não derruba o push da outra; o canal só é removido quando a última sai", async () => {
+    const rt = clienteRealtimeDeTeste();
+    const canal = canalAoVivo(rt.cliente);
+    let a = 0;
+    let b = 0;
+    const assinaturaA = await canal.assinar({ ...visitante, aoSinal: () => (a += 1) });
+    const assinaturaB = await canal.assinar({ ...visitante, aoSinal: () => (b += 1) });
+
+    assinaturaA!.cancelar();
+    // Cancelar duas vezes (o stream fecha e o `finally` repete) não conta como duas saídas.
+    assinaturaA!.cancelar();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(rt.removidos).toEqual([]);
+
+    rt.sinalizar(TOPICO);
+    expect([a, b]).toEqual([0, 1]);
+
+    assinaturaB!.cancelar();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(rt.removidos).toEqual([TOPICO]);
+  });
+
+  it("publicar pelo mesmo cliente acorda o stream daqui e NÃO remove o canal dele", async () => {
+    const rt = clienteRealtimeDeTeste();
+    const canal = canalAoVivo(rt.cliente);
+    let sinais = 0;
+    const assinatura = await canal.assinar({ ...visitante, aoSinal: () => (sinais += 1) });
+
+    await publicarSaida(rt.cliente, visitante);
+
+    // O broadcast não volta para quem o envia: o ouvinte local é acordado direto.
+    expect(sinais).toBe(1);
+    // E o sinal ainda sai pelo canal, para streams em outro processo.
+    expect(rt.enviados).toEqual([TOPICO]);
+    expect(rt.removidos).toEqual([]);
+
+    rt.sinalizar(TOPICO);
+    expect(sinais).toBe(2);
+    assinatura!.cancelar();
+  });
+
+  it("quem chega enquanto o canal antigo ainda está sendo removido espera e ganha um canal novo", async () => {
+    const rt = clienteRealtimeDeTeste({ remocaoMs: 30 });
+    const canal = canalAoVivo(rt.cliente);
+    const primeira = await canal.assinar({ ...visitante, aoSinal: () => undefined });
+    primeira!.cancelar();
+
+    let sinais = 0;
+    const segunda = await canal.assinar({ ...visitante, aoSinal: () => (sinais += 1) });
+
+    expect(segunda).not.toBeNull();
+    expect(rt.removidos).toEqual([TOPICO]);
+    expect(rt.criados).toEqual([TOPICO, TOPICO]);
+    rt.sinalizar(TOPICO);
+    expect(sinais).toBe(1);
+    segunda!.cancelar();
+  });
+
+  it("visitantes diferentes não dividem canal nem sinal", async () => {
+    const rt = clienteRealtimeDeTeste();
+    const canal = canalAoVivo(rt.cliente);
+    const OUTRO = "66666666-6666-4666-8666-666666666666";
+    let a = 0;
+    let b = 0;
+    await canal.assinar({ ...visitante, aoSinal: () => (a += 1) });
+    await canal.assinar({ ...visitante, visitanteId: OUTRO, aoSinal: () => (b += 1) });
+
+    await publicarSaida(rt.cliente, visitante);
+    expect([a, b]).toEqual([1, 0]);
+    expect(rt.criados).toHaveLength(2);
+  });
+});
+
 describe("publicar a saída para o visitante", () => {
   it("publica um sinal VAZIO no tópico do VISITANTE (não da conversa) e fecha o canal", async () => {
     const enviados: Array<{ topico?: string; payload?: unknown }> = [];
