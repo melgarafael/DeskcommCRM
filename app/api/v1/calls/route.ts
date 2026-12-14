@@ -34,6 +34,11 @@ import { createCallSchema, listCallsQuerySchema } from "@/lib/schemas/calls";
 import { validateRequest } from "@/lib/schemas/_validate";
 import { createClient } from "@/lib/supabase/server";
 import { originateCall } from "@/lib/voip/ariClient";
+import {
+  NUMERO_DE_SAIDA_INVALIDO,
+  numeroElegivel,
+  numerosDaOrganizacao,
+} from "@/lib/voip/numero-de-saida";
 import { TRONCO_NAO_CONFIGURADO, troncoDaOrganizacao } from "@/lib/voip/tronco-da-organizacao";
 import { idsDeContatosPessoais } from "@/app/api/v1/conversations/_handler";
 import { excluirContatosPessoais } from "@/lib/contacts/excluir-pessoais";
@@ -229,6 +234,31 @@ export async function POST(req: NextRequest): Promise<Response> {
     });
   }
 
+  // Número de saída (caller ID). Até aqui era sempre o da INSTALAÇÃO, em
+  // `VOIP_DEFAULT_CALLER_ID`, mesmo com a organização cadastrando os próprios
+  // DIDs. Quem liga pode pedir um número da organização (`fromNumberId`); o
+  // número em si nunca vem do corpo — sai de `phone_numbers`, com o escopo da
+  // organização, e número inativo ou de outra organização é recusado ANTES de
+  // criar a linha em `voice_calls` (nenhuma chamada órfã, nenhum originate).
+  // Sem pedido, o env continua valendo: instalação que já configurou o caller
+  // ID por env não muda de comportamento.
+  let callerId = process.env.VOIP_DEFAULT_CALLER_ID;
+  let numeroDeSaidaId: string | null = null;
+  if (input.fromNumberId) {
+    const numeros = await numerosDaOrganizacao(supabase, activeOrg.orgId);
+    const escolhido = numeroElegivel(numeros, input.fromNumberId);
+    if (!escolhido) {
+      return fail(
+        NUMERO_DE_SAIDA_INVALIDO.code,
+        NUMERO_DE_SAIDA_INVALIDO.message,
+        NUMERO_DE_SAIDA_INVALIDO.status,
+        { requestId },
+      );
+    }
+    callerId = escolhido.number;
+    numeroDeSaidaId = escolhido.id;
+  }
+
   // Gerado ANTES do insert e passado como `channelId` pro ARI (originateCall):
   // fecha a race entre o worker recebendo StasisStart (via WebSocket, processo
   // separado) e este handler gravando asterisk_channel_id DEPOIS que o ARI
@@ -261,7 +291,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   try {
     const channel = await originateCall({
       toNumber: input.toNumber,
-      fromNumber: process.env.VOIP_DEFAULT_CALLER_ID,
+      fromNumber: callerId,
       trunkEndpoint,
       callerLabel: input.mode,
       channelId,
@@ -274,7 +304,12 @@ export async function POST(req: NextRequest): Promise<Response> {
       resourceType: "voice_calls",
       resourceId: callRow.id,
       requestId,
-      metadata: { direction: "outbound", mode: input.mode, to_number: input.toNumber },
+      metadata: {
+        direction: "outbound",
+        mode: input.mode,
+        to_number: input.toNumber,
+        ...(numeroDeSaidaId ? { from_number_id: numeroDeSaidaId } : {}),
+      },
     });
 
     return ok({ callId: callRow.id, channelId: channel.id }, { status: 201, requestId });
