@@ -64,11 +64,11 @@ function statusBadgeLabel(
   //
   // #6168 — a espera que NÃO é de envio (o arquivamento que aguarda o turno da
   // IA terminar) não pode ser anunciada como "Aguardando envio": o selo passou
-  // a olhar o motivo da espera, e o genérico só aparece para quem não é da
-  // janela do número.
+  // a olhar o motivo da espera. O genérico é SÓ do turno em curso: a fila do
+  // canal (`aguardando_o_canal`, transporte não configurado) também chega aqui
+  // como `adiado`, e essa é espera de envio de verdade.
   if (status === "adiado") {
-    const motivo = run.actions_result[0]?.detail?.reason;
-    return motivo && motivo !== "fora_da_janela_de_envio" ? t("Aguardando") : t("Aguardando envio");
+    return run.actions_result[0]?.detail?.reason === "turno_em_curso" ? t("Aguardando") : t("Aguardando envio");
   }
   return t("Parcial");
 }
