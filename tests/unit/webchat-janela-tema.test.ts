@@ -631,3 +631,129 @@ describe("botões de opção vindos da resposta (vale com e sem tema)", () => {
     expect(botao("Suporte").style.color).toBe("var(--cor-2-texto)");
   });
 });
+
+describe("avatar: tamanho normal e grande", () => {
+  const AVATAR = "https://cdn.example.com/mascote.gif";
+
+  function avatarDoCabecalho(): HTMLImageElement | null {
+    return document.querySelector<HTMLImageElement>(".cabecalho > img");
+  }
+
+  it("normal, sem tema: o avatar de sempre (28 px), a saudação em balão e nenhum bloco de boas-vindas", async () => {
+    await abrirJanela({ ...SEM_COLETA, avatar_url: AVATAR, saudacao: "Olá!" });
+    const avatar = avatarDoCabecalho()!;
+    expect(avatar.style.width).toBe("28px");
+    expect(avatar.style.height).toBe("28px");
+    expect(avatar.getAttribute("alt")).toBe("");
+    // Sem tema, a imagem sai como sempre saiu: nenhum atributo a mais.
+    expect(avatar.hasAttribute("referrerpolicy")).toBe(false);
+    expect(document.querySelector(".boas-vindas")).toBeNull();
+    expect(linhas("atendente").map((l) => l.textContent)).toEqual(["Olá!"]);
+  });
+
+  it("grande: o avatar do cabeçalho fica com 56 px, decorativo e sem referrer", async () => {
+    await abrirJanela({ ...SEM_COLETA, avatar_url: AVATAR, avatar_tamanho: "grande" });
+    const avatar = avatarDoCabecalho()!;
+    expect(avatar.style.width).toBe("56px");
+    expect(avatar.style.height).toBe("56px");
+    expect(avatar.getAttribute("alt")).toBe("");
+    expect(avatar.getAttribute("referrerpolicy")).toBe("no-referrer");
+  });
+
+  it("grande: bloco de boas-vindas no topo, com avatar de 88 px, título e saudação, no lugar do balão", async () => {
+    await abrirJanela({
+      ...SEM_COLETA,
+      titulo: "Atendimento",
+      avatar_url: AVATAR,
+      avatar_tamanho: "grande",
+      saudacao: "Olá! Como posso ajudar?",
+    });
+    const main = document.getElementById("webchat-mensagens")!;
+    const bloco = main.firstElementChild as HTMLElement;
+    expect(bloco.className).toBe("boas-vindas");
+    const imagem = bloco.querySelector("img")!;
+    expect(imagem.getAttribute("src")).toBe(AVATAR);
+    expect(imagem.style.width).toBe("88px");
+    expect(imagem.style.height).toBe("88px");
+    expect(imagem.getAttribute("alt")).toBe("");
+    expect(imagem.getAttribute("referrerpolicy")).toBe("no-referrer");
+    expect(bloco.querySelector(".boas-vindas-titulo")!.textContent).toBe("Atendimento");
+    expect(bloco.querySelector(".boas-vindas-texto")!.textContent).toBe("Olá! Como posso ajudar?");
+    // A saudação não aparece duas vezes.
+    expect(linhas("atendente")).toHaveLength(0);
+  });
+
+  it("grande: a janela não acrescenta animação ao avatar (um GIF já se move sozinho)", async () => {
+    await abrirJanela({ ...SEM_COLETA, avatar_url: AVATAR, avatar_tamanho: "grande", saudacao: "Olá!" });
+    for (const img of [avatarDoCabecalho()!, document.querySelector<HTMLImageElement>(".boas-vindas img")!]) {
+      expect(img.style.animation).toBe("");
+      expect(img.style.transition).toBe("");
+    }
+  });
+
+  it("grande, sem saudação: o bloco traz avatar e título", async () => {
+    await abrirJanela({ ...SEM_COLETA, titulo: "Atendimento", avatar_url: AVATAR, avatar_tamanho: "grande" });
+    const bloco = document.querySelector(".boas-vindas")!;
+    expect(bloco.querySelector(".boas-vindas-titulo")!.textContent).toBe("Atendimento");
+    expect(bloco.querySelector(".boas-vindas-texto")).toBeNull();
+  });
+
+  it("grande: saudação com marcação entra como texto, e o endereço dela vira link", async () => {
+    await abrirJanela({
+      ...SEM_COLETA,
+      avatar_url: AVATAR,
+      avatar_tamanho: "grande",
+      saudacao: "<img src=x onerror=alert(1)> veja https://loja.example.com",
+    });
+    const texto = document.querySelector(".boas-vindas-texto")!;
+    expect(texto.querySelector("img")).toBeNull();
+    expect(texto.querySelector("a")!.getAttribute("href")).toBe("https://loja.example.com");
+  });
+
+  it("grande: os botões pedidos pela saudação entram depois do aceite, e o marcador não aparece no bloco", async () => {
+    await abrirJanela({
+      ...SEM_COLETA,
+      avatar_url: AVATAR,
+      avatar_tamanho: "grande",
+      saudacao: "Sobre o que é?\n[[Orçamento]]\n[[Suporte]]",
+    });
+    expect(document.querySelector(".boas-vindas-texto")!.textContent).toBe("Sobre o que é?");
+    expect(document.querySelector(".opcoes")).toBeNull();
+    await aceitar();
+    expect(Array.from(document.querySelectorAll(".opcoes button")).map((b) => b.textContent)).toEqual([
+      "Orçamento",
+      "Suporte",
+    ]);
+  });
+
+  it("grande: avatar que não carrega sai do bloco, e o título e a saudação ficam", async () => {
+    await abrirJanela({
+      ...SEM_COLETA,
+      titulo: "Atendimento",
+      avatar_url: AVATAR,
+      avatar_tamanho: "grande",
+      saudacao: "Olá!",
+    });
+    const bloco = document.querySelector(".boas-vindas")!;
+    bloco.querySelector("img")!.dispatchEvent(new Event("error"));
+    expect(bloco.querySelector("img")).toBeNull();
+    expect(bloco.querySelector(".boas-vindas-titulo")!.textContent).toBe("Atendimento");
+    expect(bloco.querySelector(".boas-vindas-texto")!.textContent).toBe("Olá!");
+  });
+
+  it("grande sem avatar_url: nada muda (saudação em balão, sem bloco)", async () => {
+    await abrirJanela({ ...SEM_COLETA, avatar_tamanho: "grande", saudacao: "Olá!" });
+    expect(document.querySelector(".boas-vindas")).toBeNull();
+    expect(avatarDoCabecalho()).toBeNull();
+    expect(linhas("atendente").map((l) => l.textContent)).toEqual(["Olá!"]);
+  });
+
+  it("normal com outro campo de tema: avatar de 28 px, sem referrer, e a saudação segue em balão", async () => {
+    await abrirJanela({ ...SEM_COLETA, avatar_url: AVATAR, cor_secundaria: "#ff5500", saudacao: "Olá!" });
+    const avatar = avatarDoCabecalho()!;
+    expect(avatar.style.width).toBe("28px");
+    expect(avatar.getAttribute("referrerpolicy")).toBe("no-referrer");
+    expect(document.querySelector(".boas-vindas")).toBeNull();
+    expect(linhas("atendente")).toHaveLength(1);
+  });
+});

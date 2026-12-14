@@ -1478,12 +1478,64 @@
     montarAviso();
 
     // Avatar: se config.avatar é uma URL https, mostra um círculo no início do cabeçalho.
-    if (typeof config.avatar === "string" && config.avatar.startsWith("https://")) {
+    var temAvatar = typeof config.avatar === "string" && config.avatar.startsWith("https://");
+    // Avatar grande (tema): cabeçalho com avatar maior e bloco de boas-vindas no topo da conversa.
+    var avatarGrande = !!tema && tema.avatarGrande === true && temAvatar;
+    if (temAvatar) {
       var imgAvatar = criar(doc, "img", null, null);
       imgAvatar.setAttribute("src", config.avatar);
       imgAvatar.setAttribute("alt", "");
-      estilo(imgAvatar, { width: "28px", height: "28px", borderRadius: "50%", objectFit: "cover" });
+      // Com tema, a imagem (que é de terceiro) é pedida sem dizer de que página veio.
+      if (tema) imgAvatar.setAttribute("referrerpolicy", "no-referrer");
+      var ladoDoAvatar = avatarGrande ? "56px" : "28px";
+      estilo(imgAvatar, { width: ladoDoAvatar, height: ladoDoAvatar, borderRadius: "50%", objectFit: "cover" });
+      if (avatarGrande) estilo(imgAvatar, { flex: "none" });
       ui.cabecalho.insertBefore(imgAvatar, ui.cabecalho.firstChild);
+    }
+
+    /**
+     * Bloco de boas-vindas do avatar grande: avatar, título e saudação, centralizados, no topo
+     * da conversa. O avatar pode ser um GIF; aqui não entra animação nossa (não há como pausar
+     * um GIF, e quem pediu menos movimento não ganha mais um). Tudo por nó de DOM.
+     */
+    function criarBoasVindas(textoDaSaudacao) {
+      var bloco = criar(doc, "div", "boas-vindas", null);
+      estilo(bloco, {
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        gap: ".5rem",
+        padding: "1rem .5rem .5rem",
+        textAlign: "center",
+      });
+      var imagem = criar(doc, "img", "boas-vindas-avatar", null);
+      imagem.setAttribute("src", config.avatar);
+      imagem.setAttribute("alt", "");
+      imagem.setAttribute("referrerpolicy", "no-referrer");
+      estilo(imagem, {
+        width: "88px",
+        height: "88px",
+        borderRadius: "50%",
+        objectFit: "cover",
+        boxShadow: "0 2px 10px rgba(0, 0, 0, 0.15)",
+      });
+      // Imagem que não carrega sai do bloco: título e saudação continuam.
+      imagem.addEventListener("error", function () {
+        imagem.remove();
+      });
+      bloco.appendChild(imagem);
+      if (typeof config.titulo === "string" && config.titulo !== "") {
+        var titulo = criar(doc, "p", "boas-vindas-titulo", config.titulo);
+        estilo(titulo, { margin: "0", fontSize: "1.05rem", fontWeight: "600" });
+        bloco.appendChild(titulo);
+      }
+      if (textoDaSaudacao !== "") {
+        var texto = criar(doc, "p", "boas-vindas-texto", null);
+        preencherComLinks(doc, texto, textoDaSaudacao);
+        estilo(texto, { margin: "0", color: "#4b5563", whiteSpace: "pre-wrap", wordBreak: "break-word" });
+        bloco.appendChild(texto);
+      }
+      return bloco;
     }
 
     ui.main.setAttribute("role", "log");
@@ -1534,12 +1586,19 @@
       return { contexto: function () { return estado.contexto; } };
     }
 
+    var textoDaSaudacao = "";
     if (config.saudacao) {
       // A saudação passa pelo mesmo recorte das respostas: os botões que ela pede só aparecem
       // quando a conversa abre (`telaConversa`), depois do aceite e da coleta.
       var saudacao = separarOpcoes(String(config.saudacao));
       opcoesDaSaudacao = saudacao.opcoes;
-      if (saudacao.texto !== "") adicionarLinha(criarLinha(doc, "atendente", saudacao.texto, ""));
+      textoDaSaudacao = saudacao.texto;
+    }
+    if (avatarGrande) {
+      // Avatar grande: a saudação vai no bloco de boas-vindas, e não num balão.
+      ui.main.appendChild(criarBoasVindas(textoDaSaudacao));
+    } else if (textoDaSaudacao !== "") {
+      adicionarLinha(criarLinha(doc, "atendente", textoDaSaudacao, ""));
     }
 
     mostrarPasso(false);

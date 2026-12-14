@@ -277,3 +277,17 @@ describe("configuracaoDoChatSchema: tema da janela (cor secundária, fonte, onli
     expect(configuracaoDoChatSchema.safeParse({ mostrar_online: 1 }).success).toBe(false);
   });
 });
+
+describe("configuracaoDoChatSchema: avatar_tamanho", () => {
+  it.each(["normal", "grande"])("aceita %s", (avatar_tamanho) => {
+    expect(configuracaoDoChatSchema.safeParse({ avatar_tamanho }).success).toBe(true);
+  });
+
+  it.each(["enorme", "Grande", "", 56, true])("recusa %j", (avatar_tamanho) => {
+    expect(configuracaoDoChatSchema.safeParse({ avatar_tamanho }).success).toBe(false);
+  });
+
+  it("é opcional", () => {
+    expect(configuracaoDoChatSchema.safeParse({ avatar_url: "https://cdn.example.com/a.gif" }).success).toBe(true);
+  });
+});

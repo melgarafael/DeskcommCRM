@@ -186,6 +186,13 @@ export const configuracaoDoChatSchema = z
      * atendimento a janela esconde a linha sozinha.
      */
     mostrar_online: z.boolean().optional(),
+    /**
+     * Tamanho do avatar (`avatar_url`, que aceita GIF). `grande`: o avatar do cabeçalho cresce e
+     * a janela abre com um bloco de boas-vindas (avatar, título e saudação) no topo da conversa,
+     * no lugar do balão de saudação. Ausente = `normal`, o de sempre. Sem `avatar_url`, não muda
+     * nada.
+     */
+    avatar_tamanho: z.enum(["normal", "grande"]).optional(),
   })
   .strict();
 

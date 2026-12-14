@@ -324,6 +324,7 @@ describe("montarJanela: sem tema, a janela é byte a byte a de antes do tema", (
     ["fonte do sistema", { fonte: "sistema" }],
     ["online desligado", { mostrar_online: false }],
     ["os três juntos, todos no valor de tirar", { cor_secundaria: "", fonte: "sistema", mostrar_online: false }],
+    ["avatar no tamanho normal", { avatar_tamanho: "normal" }],
     ["só o tema da bolha (que não é da janela)", { bolha: { texto: "Oi", cor: "#112233" } }],
   ])("valor que tira o tema (%s) devolve a mesma janela da configuração sem o campo", (_nome, extra) => {
     const sem = janelaDeOuro(CONFIG_SEM_TEMA);
@@ -336,10 +337,18 @@ describe("montarJanela: sem tema, a janela é byte a byte a de antes do tema", (
 describe("temaDaJanela", () => {
   it.each([
     ["nada", {}, null],
-    ["cor secundária", { cor_secundaria: "#ff5500" }, { corSecundaria: "#ff5500", fonte: "sistema", online: false }],
-    ["fonte sora", { fonte: "sora" }, { corSecundaria: null, fonte: "sora", online: false }],
-    ["fonte inter", { fonte: "inter" }, { corSecundaria: null, fonte: "inter", online: false }],
-    ["online", { mostrar_online: true }, { corSecundaria: null, fonte: "sistema", online: true }],
+    ["cor secundária", { cor_secundaria: "#ff5500" }, { corSecundaria: "#ff5500", fonte: "sistema", online: false, avatarGrande: false }],
+    ["fonte sora", { fonte: "sora" }, { corSecundaria: null, fonte: "sora", online: false, avatarGrande: false }],
+    ["fonte inter", { fonte: "inter" }, { corSecundaria: null, fonte: "inter", online: false, avatarGrande: false }],
+    ["online", { mostrar_online: true }, { corSecundaria: null, fonte: "sistema", online: true, avatarGrande: false }],
+    [
+      "avatar grande com avatar",
+      { avatar_tamanho: "grande", avatar_url: "https://cdn.example.com/a.gif" },
+      { corSecundaria: null, fonte: "sistema", online: false, avatarGrande: true },
+    ],
+    ["avatar grande sem avatar_url", { avatar_tamanho: "grande" }, null],
+    ["avatar grande com avatar_url vazia", { avatar_tamanho: "grande", avatar_url: "" }, null],
+    ["avatar normal com avatar", { avatar_tamanho: "normal", avatar_url: "https://cdn.example.com/a.gif" }, null],
     ["cor secundária que não é hex (gravada por fora)", { cor_secundaria: "red" }, null],
     ["fonte fora da lista (gravada por fora)", { fonte: "comic" }, null],
     ["online que não é booleano (gravado por fora)", { mostrar_online: "sim" }, null],
@@ -426,10 +435,19 @@ describe("montarJanela: com tema", () => {
     expect(dadosDaJanela(janela().html)).not.toHaveProperty("tema");
     expect((dadosDaJanela(janela({ config: { mostrar_online: true } }).html) as { tema: unknown }).tema).toEqual({
       online: true,
+      avatarGrande: false,
     });
     expect((dadosDaJanela(janela({ config: { fonte: "sora" } }).html) as { tema: unknown }).tema).toEqual({
       online: false,
+      avatarGrande: false,
     });
+    expect(
+      (
+        dadosDaJanela(
+          janela({ config: { avatar_tamanho: "grande", avatar_url: "https://cdn.example.com/a.gif" } }).html,
+        ) as { tema: unknown }
+      ).tema,
+    ).toEqual({ online: false, avatarGrande: true });
   });
 
   it("valor hostil gravado por fora não chega ao style nem à classe", () => {

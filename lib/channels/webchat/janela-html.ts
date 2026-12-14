@@ -15,7 +15,7 @@
  *
  * ─── Tema por canal ────────────────────────────────────────────────────────
  *
- * Cor secundária, fonte e a linha "Online" são opcionais (`temaDaJanela`). SEM nenhum deles, o
+ * Cor secundária, fonte, a linha "Online" e o avatar grande são opcionais (`temaDaJanela`). SEM nenhum deles, o
  * HTML e a CSP saem byte a byte como sempre saíram: a folha do tema, a classe `tema`, as
  * variáveis `--cor-2` e o campo `tema` do JSON só existem quando há tema. É o que deixa quem não
  * configurou nada com a janela que já tinha.
@@ -69,12 +69,15 @@ export interface TemaDaJanela {
   corSecundaria: string | null;
   fonte: FonteDaJanela;
   online: boolean;
+  /** Avatar grande no cabeçalho e bloco de boas-vindas. Só vale com `avatar_url` preenchida. */
+  avatarGrande: boolean;
 }
 
 /**
  * O tema que a configuração pede, ou `null` quando ela não pede nenhum. "Pedir" é ter valor que
- * muda alguma coisa: `cor_secundaria: ""`, `fonte: "sistema"` e `mostrar_online: false` são o
- * jeito de TIRAR o tema pela tela, e voltam a janela ao que era.
+ * muda alguma coisa: `cor_secundaria: ""`, `fonte: "sistema"`, `mostrar_online: false` e
+ * `avatar_tamanho: "normal"` são o jeito de TIRAR o tema pela tela, e voltam a janela ao que era.
+ * Avatar grande sem `avatar_url` não tem o que aumentar: não conta.
  */
 export function temaDaJanela(config: ConfiguracaoDoChat): TemaDaJanela | null {
   const corSecundaria =
@@ -83,8 +86,10 @@ export function temaDaJanela(config: ConfiguracaoDoChat): TemaDaJanela | null {
       : null;
   const fonte: FonteDaJanela = config.fonte === "sora" || config.fonte === "inter" ? config.fonte : "sistema";
   const online = config.mostrar_online === true;
-  if (corSecundaria === null && fonte === "sistema" && !online) return null;
-  return { corSecundaria, fonte, online };
+  const avatarGrande =
+    config.avatar_tamanho === "grande" && typeof config.avatar_url === "string" && config.avatar_url !== "";
+  if (corSecundaria === null && fonte === "sistema" && !online && !avatarGrande) return null;
+  return { corSecundaria, fonte, online, avatarGrande };
 }
 
 /**
@@ -270,7 +275,7 @@ export function montarJanela(entrada: EntradaDaJanela): JanelaMontada {
     // Só os rótulos: o texto da abertura e o agente ficam no servidor.
     aberturas: (config.aberturas ?? []).map((a) => a.botao),
     // Só com tema: é por este campo que o script sabe que deve desenhar os balões do tema.
-    ...(tema ? { tema: { online: tema.online } } : {}),
+    ...(tema ? { tema: { online: tema.online, avatarGrande: tema.avatarGrande } } : {}),
   };
 
   const html = `<!doctype html>
