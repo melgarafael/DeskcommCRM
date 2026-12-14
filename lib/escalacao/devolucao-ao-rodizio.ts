@@ -103,6 +103,46 @@ export const JANELA_DE_ENTREGA_RECENTE_MINUTOS = 3 * 60;
 /** Chave do objeto dentro de `conversations.metadata`. */
 export const CHAVE_DA_DEVOLUCAO_AO_RODIZIO = "devolucao_ao_rodizio";
 
+/**
+ * A RÉGUA DE "RESPOSTA HUMANA" — uma só no repositório (#6123).
+ *
+ * A mesma da `fn_conversation_return_to_ai` (9698) e do `when` do gatilho
+ * `trg_mensagem_do_vendedor_e_atividade` (0686): fala de SAÍDA da equipe, sem
+ * reação, sem aviso de sistema e sem histórico importado. O que a 9698 tem a mais
+ * é o envio por token em nome de uma pessoa, que sai com `sent_via = 'system'` e
+ * só `sent_on_behalf_of_user_id` diz que houve gente ali.
+ *
+ * Por que a lista tem `crm`: é o DEFAULT da coluna e a origem das linhas que o
+ * próprio CRM grava em nome da equipe; a 0686 já a conta como fala humana. Sem
+ * ela, a devolução por prazo (9698) e a do rodízio discordariam sobre a mesma
+ * linha — o defeito que esta fatia fecha.
+ */
+export const SENT_VIA_DA_EQUIPE = ["user", "crm", "external_device"] as const;
+
+/**
+ * Tipos que NÃO são fala: reação de emoji e aviso do próprio canal. Reação sai
+ * com `sent_via = 'user'` (é o atendente quem reage) e segurava a conversa;
+ * aviso de sistema sai com `external_device` e fazia o mesmo. Nenhum dos dois é
+ * alguém respondendo ao cliente.
+ */
+const TIPOS_QUE_NAO_SAO_FALA = ["reaction", "system"] as const;
+
+/** Os mesmos tipos no formato do filtro `in` do PostgREST: `(reaction,system)`. */
+export const TIPOS_QUE_NAO_SAO_FALA_FILTRO = `(${TIPOS_QUE_NAO_SAO_FALA.join(",")})`;
+
+/**
+ * O acervo importado (`metadata.historico_importado = 'true'`), no formato do
+ * `or` do PostgREST. A marca está em TODO o histórico trazido depois da entrega
+ * — que é o caso que segurava a conversa: a régua antiga comparava `created_at`,
+ * e o `created_at` de uma linha importada é a hora da IMPORTAÇÃO, não a da
+ * conversa (a original vive em `sent_at`).
+ *
+ * `is null` cobre a linha sem a chave; `neq` sozinho a descartaria, porque
+ * `NULL <> 'true'` não é verdadeiro no SQL.
+ */
+export const FORA_DO_HISTORICO_IMPORTADO =
+  "metadata->>historico_importado.is.null,metadata->>historico_importado.neq.true";
+
 /** Status em que faz sentido devolver — os mesmos das regras irmãs. */
 const STATUS_DEVOLVIVEIS = new Set(["open", "pending", "claimed", "ai_handling"]);
 
@@ -242,10 +282,11 @@ export function registrarDevolucaoAoRodizio(
 }
 
 /**
- * A METADE DAS MENSAGENS. Saiu alguma mensagem de GENTE depois da entrega?
- * `sent_via` `user` é o inbox; `external_device` é o celular — o MESMO par que
- * o handoff técnico já conta (`lib/escalacao/handoff-tecnico.ts`). O aviso do
- * próprio produto sai com `ai` e não conta.
+ * A METADE DAS MENSAGENS. Saiu alguma resposta de GENTE depois da entrega?
+ * Quem conta é a régua de `SENT_VIA_DA_EQUIPE` + envio em nome de uma pessoa,
+ * sem reação/sistema/histórico importado (#6123) — a MESMA da 9698 no SQL, que
+ * é a camada que decide sob o lock. O aviso do próprio produto sai com `ai` e
+ * não conta.
  *
  * Falha de leitura chega aqui como "respondeu" (string ilegível): errar para
  * "houve resposta" mantém a conversa com a pessoa, que é o estado de antes
