@@ -128,9 +128,12 @@ export function JanelaDaConversa({
       className={cn(
         // z-40: acima do quadro e da barra de lote, ABAIXO dos diálogos e menus
         // (z-50) — o emoji, as respostas rápidas e o dossiê abrem por cima dela.
-        "fixed right-2 bottom-2 z-40 flex flex-col overflow-hidden rounded-xl border border-border bg-background shadow-2xl",
-        "w-[calc(100vw-1rem)] sm:right-4 sm:bottom-4 sm:w-[400px]",
-        minimizada ? "h-auto" : "h-[min(640px,calc(100dvh-5rem))]",
+        // O fundo sobe por `--rodape-ocupado` (lib/ui/rodape-ocupado.tsx): no
+        // celular a barra inferior também é fixed z-40 e cobria o compositor;
+        // desviar dela é mais estável que disputar camada. Já inclui a área segura.
+        "fixed right-2 bottom-[calc(var(--rodape-ocupado,0px)+0.5rem)] z-40 flex flex-col overflow-hidden rounded-xl border border-border bg-background shadow-2xl",
+        "w-[calc(100vw-1rem)] sm:right-4 sm:bottom-[calc(var(--rodape-ocupado,0px)+1rem)] sm:w-[400px]",
+        minimizada ? "h-auto" : "h-[min(640px,calc(100dvh-5rem-var(--rodape-ocupado,0px)))]",
       )}
     >
       <header className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
@@ -143,7 +146,7 @@ export function JanelaDaConversa({
         ) : (
           <div className="min-w-0 flex-1">{identificacao}</div>
         )}
-        <Button asChild variant="ghost" size="sm" className="size-8 shrink-0 px-0">
+        <Button asChild variant="ghost" size="sm" className="size-11 shrink-0 px-0 lg:size-8">
           <Link
             href={hrefDoInbox}
             aria-label={t("Abrir conversa completa no Inbox")}
@@ -157,7 +160,7 @@ export function JanelaDaConversa({
           type="button"
           variant="ghost"
           size="sm"
-          className="size-8 shrink-0 px-0"
+          className="size-11 shrink-0 px-0 lg:size-8"
           onClick={onAlternarMinimizada}
           aria-label={minimizada ? t("Restaurar conversa") : t("Minimizar conversa")}
           title={minimizada ? t("Restaurar conversa") : t("Minimizar conversa")}
@@ -170,7 +173,7 @@ export function JanelaDaConversa({
           type="button"
           variant="ghost"
           size="sm"
-          className="size-8 shrink-0 px-0"
+          className="size-11 shrink-0 px-0 lg:size-8"
           onClick={() => {
             // A conversa pode ter mudado o card (prévia, "sem ler"). Reler o
             // quadro atualiza os dados SEM tocar em rolagem, filtro ou funil —
