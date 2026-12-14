@@ -324,3 +324,84 @@ describe("linha Online do tema", () => {
     expect(document.querySelector(".cabecalho .status")).toBeNull();
   });
 });
+
+describe("links nas mensagens recebidas (vale com e sem tema)", () => {
+  function paragrafoCom(texto: string): HTMLElement {
+    const achado = Array.from(document.querySelectorAll<HTMLElement>(".msg-atendente .msg-texto")).find(
+      (p) => p.textContent === texto,
+    );
+    if (!achado) throw new Error("mensagem ausente: " + texto);
+    return achado;
+  }
+
+  it("o endereço vira <a> com target e rel seguros, e o resto do texto fica como texto", async () => {
+    const texto = "Veja em https://loja.example.com/produto?id=1. Qualquer dúvida, chame.";
+    await abrirJanela(SEM_COLETA, { eventos: [evento("m1", texto)] });
+    await aceitar();
+
+    const p = paragrafoCom(texto);
+    const links = p.querySelectorAll("a");
+    expect(links).toHaveLength(1);
+    const link = links[0]!;
+    expect(link.getAttribute("href")).toBe("https://loja.example.com/produto?id=1");
+    expect(link.textContent).toBe("https://loja.example.com/produto?id=1");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer nofollow");
+    // O único elemento dentro do parágrafo é o link: o resto são nós de texto.
+    expect(p.children.length).toBe(1);
+    expect(Array.from(p.childNodes).map((n) => n.nodeType)).toEqual([3, 1, 3]);
+  });
+
+  it("mensagem sem endereço continua com um nó de texto só, sem elemento filho", async () => {
+    await abrirJanela(SEM_COLETA, { eventos: [evento("m1", "Sem link aqui.")] });
+    await aceitar();
+    const p = paragrafoCom("Sem link aqui.");
+    expect(p.children.length).toBe(0);
+    expect(p.childNodes.length).toBe(1);
+  });
+
+  it.each([
+    ["marcação de script", "<script>alert(1)</script> veja https://loja.example.com/a"],
+    ["imagem com onerror", "<img src=x onerror=alert(1)> https://loja.example.com/a"],
+    ["âncora pronta", '<a href="javascript:alert(1)">clique</a> https://loja.example.com/a'],
+  ])("texto com %s: a marcação aparece escrita, e só o endereço http vira elemento", async (_nome, texto) => {
+    await abrirJanela(SEM_COLETA, { eventos: [evento("m1", texto)] });
+    await aceitar();
+    const p = paragrafoCom(texto);
+    expect(p.querySelector("script")).toBeNull();
+    expect(p.querySelector("img")).toBeNull();
+    expect(p.children.length).toBe(1);
+    expect(p.children[0]!.tagName).toBe("A");
+    expect(p.children[0]!.getAttribute("href")).toBe("https://loja.example.com/a");
+  });
+
+  it.each(["javascript:alert(1)", "data:text/html,<script>alert(1)</script>", "vbscript:msgbox(1)"])(
+    "%j não vira link",
+    async (texto) => {
+      await abrirJanela(SEM_COLETA, { eventos: [evento("m1", texto)] });
+      await aceitar();
+      expect(paragrafoCom(texto).querySelector("a")).toBeNull();
+    },
+  );
+
+  it("a saudação também ganha link", async () => {
+    await abrirJanela({ ...SEM_COLETA, saudacao: "Olá! Nosso site: https://loja.example.com" });
+    const p = paragrafoCom("Olá! Nosso site: https://loja.example.com");
+    expect(p.querySelector("a")!.getAttribute("href")).toBe("https://loja.example.com");
+  });
+
+  it("o que o visitante digita não vira link", async () => {
+    await abrirJanela(SEM_COLETA);
+    await aceitar();
+    await digitarEEnviar("meu site é https://visitante.example.com");
+    const p = linhas("visitante")[0]!.querySelector(".msg-texto") as HTMLElement;
+    expect(p.textContent).toBe("meu site é https://visitante.example.com");
+    expect(p.querySelector("a")).toBeNull();
+  });
+
+  it("com tema, o link herda a cor do balão", async () => {
+    await abrirJanela({ ...SEM_COLETA, cor_secundaria: "#ff5500" }, { eventos: [evento("m1", "https://loja.example.com")] });
+    await aceitar();
+    expect(paragrafoCom("https://loja.example.com").querySelector("a")!.style.color).toBe("inherit");
+  });
+});

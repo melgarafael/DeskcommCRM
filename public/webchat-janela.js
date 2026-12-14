@@ -101,7 +101,83 @@
   var TEXTO_DOCUMENTO_SEM_NOME = "Documento";
   var TEXTO_ABRIR = "Abrir / baixar: ";
 
+  // Endereço dentro do texto de uma resposta: só o que começa em http:// ou https://.
+  var URL_NO_TEXTO = /https?:\/\/[^\s<>"'`]+/gi;
+  var PONTUACAO_NO_FIM = /[.,;:!?*_~\u2026\u00bb\u201d\u2019]$/;
+  var PARES_DE_FECHO = { ")": "(", "]": "[", "}": "{" };
+  // Marcas que invertem a direção do texto: num endereço, servem para disfarçar o destino.
+  var MARCA_DE_DIRECAO = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+  var LIMITE_DA_URL_NO_TEXTO = 2000;
+
   /* ---------- funções puras (testadas) ---------- */
+
+  function contar(texto, caractere) {
+    return texto.split(caractere).length - 1;
+  }
+
+  /**
+   * Tira do fim do endereço o que é pontuação da FRASE, e não do endereço: ponto, vírgula,
+   * interrogação e afins, e o fecho de parêntese, colchete ou chave que não foi aberto dentro
+   * do próprio endereço. "(veja https://a.example/x)." vira "https://a.example/x"; já
+   * "https://a.example/wiki/Foo_(bar)" fica inteiro, porque o parêntese abre e fecha nele.
+   */
+  function apararFimDoEndereco(endereco) {
+    var atual = endereco;
+    for (;;) {
+      var ultimo = atual.charAt(atual.length - 1);
+      if (PONTUACAO_NO_FIM.test(ultimo)) {
+        atual = atual.slice(0, -1);
+      } else if (
+        Object.prototype.hasOwnProperty.call(PARES_DE_FECHO, ultimo) &&
+        contar(atual, ultimo) > contar(atual, PARES_DE_FECHO[ultimo])
+      ) {
+        atual = atual.slice(0, -1);
+      } else {
+        return atual;
+      }
+    }
+  }
+
+  /**
+   * O endereço pode virar link? Só http e https, com host, sem usuário nem senha (o truque de
+   * "https://banco.example@outro.example" mostra um site e leva a outro) e sem marca de direção.
+   */
+  function enderecoSeguro(endereco) {
+    if (endereco.length > LIMITE_DA_URL_NO_TEXTO || MARCA_DE_DIRECAO.test(endereco)) return false;
+    try {
+      var url = new URL(endereco);
+      if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+      return url.hostname !== "" && url.username === "" && url.password === "";
+    } catch (erro) {
+      return false;
+    }
+  }
+
+  /**
+   * Divide o texto de uma resposta em pedaços de texto e de link, na ordem. Vira link só o
+   * endereço http(s) escrito por extenso; `javascript:`, `data:`, `www.` sem esquema, e-mail e
+   * qualquer marcação (`<a>`, `<script>`) continuam texto. A soma dos pedaços é o texto
+   * original, caractere por caractere: nada é cortado, trocado nem acrescentado.
+   */
+  function partesComLinks(texto) {
+    var bruto = typeof texto === "string" ? texto : "";
+    var partes = [];
+    var cursor = 0;
+    var busca = new RegExp(URL_NO_TEXTO.source, "gi");
+    var casou = busca.exec(bruto);
+    while (casou !== null) {
+      var endereco = apararFimDoEndereco(casou[0]);
+      if (enderecoSeguro(endereco)) {
+        if (casou.index > cursor) partes.push({ tipo: "texto", valor: bruto.slice(cursor, casou.index) });
+        partes.push({ tipo: "link", valor: endereco });
+        cursor = casou.index + endereco.length;
+        busca.lastIndex = cursor;
+      }
+      casou = busca.exec(bruto);
+    }
+    if (cursor < bruto.length) partes.push({ tipo: "texto", valor: bruto.slice(cursor) });
+    return partes;
+  }
 
   /**
    * O anexo de uma resposta, validado: `{ tipo, url, nome }` ou null. Só `imagem` e `documento`,
@@ -430,11 +506,47 @@
     return data.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
   }
 
+  /**
+   * Põe o texto de uma mensagem RECEBIDA no parágrafo, com os endereços http(s) clicáveis. Tudo
+   * por nó de DOM: o texto entra como nó de texto e o link como `<a>` com `href` posto por
+   * atributo, então nada do que o servidor mandou é lido como HTML. Sem endereço no texto, o
+   * parágrafo fica com um nó de texto só, como sempre foi.
+   */
+  function preencherComLinks(doc, paragrafo, texto) {
+    var partes = partesComLinks(texto);
+    var temLink = partes.some(function (parte) {
+      return parte.tipo === "link";
+    });
+    if (!temLink) {
+      paragrafo.textContent = texto;
+      return;
+    }
+    paragrafo.textContent = "";
+    partes.forEach(function (parte) {
+      if (parte.tipo !== "link") {
+        paragrafo.appendChild(doc.createTextNode(parte.valor));
+        return;
+      }
+      var link = criar(doc, "a", "msg-link", parte.valor);
+      link.setAttribute("href", parte.valor);
+      link.setAttribute("target", "_blank");
+      // noopener e noreferrer: a página aberta não alcança a janela nem sabe de onde veio.
+      // nofollow: o endereço veio de uma conversa, não é recomendação do site.
+      link.setAttribute("rel", "noopener noreferrer nofollow");
+      estilo(link, { color: "inherit", textDecoration: "underline", wordBreak: "break-all" });
+      paragrafo.appendChild(link);
+    });
+  }
+
   function criarLinha(doc, tipo, texto, hora) {
     var linha = criar(doc, "div", "msg msg-" + tipo, null);
     estilo(linha, tipo === "visitante" ? ESTILO_VISITANTE : ESTILO_ATENDENTE);
     linha.style.whiteSpace = "pre-wrap";
-    var p = criar(doc, "p", "msg-texto", texto);
+    var p = criar(doc, "p", "msg-texto", null);
+    // Link só no que a janela RECEBE (resposta, saudação, avisos). O que o visitante digita
+    // segue como texto puro.
+    if (tipo === "atendente") preencherComLinks(doc, p, texto);
+    else p.textContent = texto;
     estilo(p, { margin: "0", whiteSpace: "pre-wrap", wordBreak: "break-word" });
     linha.appendChild(p);
     if (hora) {
@@ -1323,6 +1435,7 @@
       lerAnexo: lerAnexo,
       validarColeta: validarColeta,
       normalizarContexto: normalizarContexto,
+      partesComLinks: partesComLinks,
       iniciar: iniciar,
     };
   } else if (typeof document !== "undefined") {
