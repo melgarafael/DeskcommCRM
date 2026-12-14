@@ -569,7 +569,7 @@ it('carona na rajada estende o run_after do job — e o teto do knob chega na co
     if (sql.includes('select id, payload, created_at, run_after from job_queue')) {
       return { rows: [{ id: 'job-rajada', payload: {}, created_at: created, run_after: runAfter }] };
     }
-    if (sql.includes('update job_queue set run_after')) return { rows: [] };
+    if (sql.includes('update job_queue set run_after')) return { rows: [], rowCount: 1 };
     return { rows: [] };
   });
 

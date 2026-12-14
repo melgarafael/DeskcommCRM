@@ -140,6 +140,71 @@ export const CANAL_DO_JOB_SQL = `coalesce(
              and c.id::text = j.payload #>> '{service_boundary,conversation_id}'))`;
 
 /**
+ * ─── A régua única do job RETIDO (issue #6128) ─────────────────────────────
+ *
+ * "Retido" é o job que o hold de canal tirou da fila SEM perdê-lo: o `run_after`
+ * original vai para o payload em `held_run_after` e a linha passa a valer
+ * `'infinity'` (`enforceHolds`, `session-watchdog.ts`, e a retenção do próprio
+ * claim). Três consequências, e todas precisam da MESMA leitura:
+ *
+ *   - ele não é trabalho a fazer: o claim o recusa, a rajada não pega carona
+ *     nele e a janela de resposta não o acorda;
+ *   - ele não é trabalho VENCIDO: para o relógio vale `'infinity'`, nunca o
+ *     `run_after` que estiver na coluna;
+ *   - quando o canal volta, a liberação devolve o horário guardado e apaga a
+ *     marca — aí ele volta a ser elegível, UMA vez.
+ *
+ * A régua mora AQUI, e não copiada em cada consulta, porque a assimetria já
+ * custou caro: a busca da rajada excluía o retido e o UPDATE que estende a
+ * janela não, então a retenção que caísse entre os dois devolvia à coluna um
+ * horário FINITO num job ainda retido. O relógio o contava como vencido (0 ms) e
+ * o worker girava a fila a cada `QUEUE_CLAIM_RETRY_INTERVAL_MS` (250 ms) até o
+ * canal voltar, com o claim recusando o job a cada volta.
+ *
+ * `alias` é o nome da tabela na consulta (`''` quando o statement não usa
+ * alias, `'j'` quando usa). Comparar por TEXTO, sem cast de uuid, é o mesmo
+ * critério das outras consultas do drenador: payload sem a chave não casa.
+ *
+ * Sem import de RUNTIME novo neste módulo de propósito — ver o cabeçalho: o
+ * worker de teste do SIGKILL roda este arquivo direto no Node (type stripping),
+ * que não resolve especificador `.js`→`.ts`. Por isso a régua nasce aqui e os
+ * vizinhos a importam daqui, e não o contrário.
+ */
+export const MARCADOR_DE_RETENCAO = 'held_run_after';
+
+/** Canal que prendeu o job — a liberação exige que seja o MESMO número. */
+export const MARCADOR_DO_CANAL_RETIDO = 'held_channel_session_id';
+
+/** O horário VIGENTE de um job retido: é o que a retenção grava na coluna. */
+export const RUN_AFTER_DO_RETIDO = "'infinity'::timestamptz";
+
+function coluna(alias: string, nome: string): string {
+  return alias === '' ? nome : `${alias}.${nome}`;
+}
+
+/** Predicado SQL: a linha está RETIDA (o payload carrega o marcador). */
+export function jobRetidoSql(alias = ''): string {
+  return `(${coluna(alias, 'payload')} ? '${MARCADOR_DE_RETENCAO}')`;
+}
+
+/** O complemento, para as consultas que só trabalham com job livre. */
+export function jobNaoRetidoSql(alias = ''): string {
+  return `not ${jobRetidoSql(alias)}`;
+}
+
+/**
+ * `run_after` VIGENTE de uma linha da fila.
+ *
+ * Para job retido é `'infinity'`, mesmo que uma escrita antiga tenha deixado
+ * horário finito na coluna — é o que impede o relógio de contar o retido como
+ * vencido (o defeito da #6128 sobrevive em linha já danificada, e a liberação
+ * ainda devolve o horário guardado nela).
+ */
+export function runAfterVigenteSql(alias = ''): string {
+  return `case when ${jobRetidoSql(alias)} then ${RUN_AFTER_DO_RETIDO} else ${coluna(alias, 'run_after')} end`;
+}
+
+/**
  * O watchdog retém em lotes; o claim precisa respeitar a trava também entre
  * dois ticks. Go-live segura só o retorno que o negócio inicia. Canal fora do
  * ar e os demais holds de saúde seguram tanto retorno quanto resposta.
@@ -166,7 +231,7 @@ const CLAIM_SQL = `
     select j.id, ${CANAL_DO_JOB_SQL} as canal
     from job_queue j
     where j.status = 'pending'
-      and not (j.payload ? 'held_run_after')
+      and ${jobNaoRetidoSql('j')}
       and not ${JOB_SEM_HOLD_DE_CANAL_SQL}
     order by j.priority, j.run_after, j.id
     limit $1
@@ -174,9 +239,9 @@ const CLAIM_SQL = `
   ),
   retidos as (
     update job_queue j
-    set payload = jsonb_set(j.payload, '{held_run_after}', to_jsonb(j.run_after))
-                  || jsonb_build_object('held_channel_session_id', r.canal),
-        run_after = 'infinity'
+    set payload = jsonb_set(j.payload, '{${MARCADOR_DE_RETENCAO}}', to_jsonb(j.run_after))
+                  || jsonb_build_object('${MARCADOR_DO_CANAL_RETIDO}', r.canal),
+        run_after = ${RUN_AFTER_DO_RETIDO}
     from para_reter r
     where j.id = r.id
     returning j.id
@@ -231,8 +296,9 @@ const CLAIM_SQL = `
  * statements e 638 B de egress por rodada (medido no protocolo, fila vazia), e
  * numa instalação ociosa ele rodava 4×/s para sempre — a issue #258. Este aqui
  * custa 1 statement e 54 B, e é servido por `idx_job_queue_claim` (o parcial de
- * `status='pending'` que já existe): Index Only Scan, 1 buffer, 0,010 ms medidos
- * com 50 mil linhas na tabela — não degrada com o histórico.
+ * `status='pending'` que já existe). O `payload` que a régua do retido lê agora
+ * obriga um heap fetch por linha PENDENTE (não por linha da tabela): a fila
+ * pendente é a que o claim consome, não o histórico — o plano segue no índice.
  *
  * A garantia não é "o claim nunca perde um job por causa desta leitura". Ela é
  * MAIS FRACA e é a verdadeira: como a leitura é uma FOTO (o `now()` dela é o
@@ -242,7 +308,7 @@ const CLAIM_SQL = `
  * um `QUEUE_POLL_INTERVAL_MS`**. Medido: 1.300 estados de fronteira em fuzz
  * diferencial contra o `claimJobs` real, zero casos de job escondido.
  *
- * Três armadilhas, todas com caso em tests/invariants/queue-relogio.test.ts:
+ * Quatro armadilhas, todas com caso em tests/invariants/queue-relogio.test.ts:
  *   - o `case when` é OBRIGATÓRIO: `greatest(NULL, 0)` no Postgres devolve 0, não
  *     NULL — sem ele a fila VAZIA se disfarçaria de "job vencido" e o loop
  *     voltaria a girar no ritmo curto, que é exatamente o defeito da issue;
@@ -256,26 +322,33 @@ const CLAIM_SQL = `
  *     latente; num Postgres 15 quebra o RELÓGIO do worker
  *     (`workers/agent-worker/main.ts`), que é quem chama esta função.
  *     Guardado por `tests/unit/aritmetica-de-timestamp-infinito.test.ts`;
- *   - o `::int` faz o pg devolver `number`; sem ele viria `string` de `numeric`.
+ *   - o `::int` faz o pg devolver `number`; sem ele viria `string` de `numeric`;
+ *   - o relógio lê `runAfterVigenteSql` (#6128), e NÃO a coluna crua: um job
+ *     retido vale `'infinity'` mesmo que uma escrita antiga tenha deixado
+ *     horário finito ali. Sem isso, o retido vira "0 ms" — o claim recusa, o
+ *     worker volta em 250 ms, e a fila gira até o canal voltar.
  */
+export const SQL_FALTA_PARA_O_PROXIMO_JOB = `select case
+            when falta is null then null
+            -- O clamp é do TIMESTAMP, não do resultado — e a ordem é o
+            -- conserto. Ver o parágrafo do 'infinity' no cabeçalho: em
+            -- Postgres 15 a SUBTRAÇÃO estoura antes de qualquer least()
+            -- ('cannot subtract infinite timestamps'), então clampar depois
+            -- protege só quem já está no 17.
+            else greatest(
+                   extract(epoch from (
+                     least(falta, now() + interval '1 day') - now()
+                   )) * 1000,
+                   0
+                 )::int
+          end as falta_ms
+     from (select min(${runAfterVigenteSql()}) as falta
+             from job_queue
+            where status = 'pending') relogio`;
+
 export async function faltaParaOProximoJob(pool: Pool): Promise<number | null> {
   const { rows } = await pool.query<{ falta_ms: number | null }>(
-    `select case
-              when min(run_after) is null then null
-              -- O clamp é do TIMESTAMP, não do resultado — e a ordem é o
-              -- conserto. Ver o parágrafo do 'infinity' no cabeçalho: em
-              -- Postgres 15 a SUBTRAÇÃO estoura antes de qualquer least()
-              -- ('cannot subtract infinite timestamps'), então clampar depois
-              -- protege só quem já está no 17.
-              else greatest(
-                     extract(epoch from (
-                       least(min(run_after), now() + interval '1 day') - now()
-                     )) * 1000,
-                     0
-                   )::int
-            end as falta_ms
-       from job_queue
-      where status = 'pending'`,
+    SQL_FALTA_PARA_O_PROXIMO_JOB,
   );
   return rows[0]?.falta_ms ?? null;
 }
