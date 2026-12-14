@@ -155,6 +155,138 @@ describe("decidirQuedaDoModeloDeReserva — os proibidos não caem", () => {
   });
 });
 
+/**
+ * #5873 — O 400 DA CONTA VAZIA.
+ *
+ * A Anthropic diz "sem saldo" com 400, o MESMO status de um corpo malformado. A
+ * régua acima protege o corpo recusado de ser reenviado; aqui a regra nova diz
+ * que quem decide o 400 é o MOTIVO no corpo, e nada mais:
+ *  - com a frase de saldo ⇒ `sem_saldo` (o pedido está certo, a conta é que não
+ *    paga: outra credencial atende);
+ *  - sem a frase ⇒ `null`, byte a byte como antes (reenviar payload inválido é
+ *    retry em cima de um pedido que será recusado de novo).
+ */
+describe("classificarFalhaDaReservaDoModelo — o 400 é decidido pelo motivo do corpo (#5873)", () => {
+  /** O corpo real que a Anthropic devolve com a conta sem crédito. */
+  const CORPO_DA_ANTHROPIC =
+    "400 {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.\"}}";
+
+  it("400 de saldo da Anthropic ⇒ sem_saldo", () => {
+    expect(classificarFalhaDaReservaDoModelo({ status: 400, detalhe: CORPO_DA_ANTHROPIC })).toBe(
+      "sem_saldo",
+    );
+  });
+
+  it("a frase é reconhecida sem depender de caixa nem de espaços", () => {
+    for (const variacao of [
+      "your CREDIT balance IS too low to access the Anthropic API.",
+      "  Your credit balance is too low  ",
+      "credit balance is too low",
+    ]) {
+      expect(classificarFalhaDaReservaDoModelo({ status: 400, detalhe: variacao })).toBe("sem_saldo");
+    }
+  });
+
+  it("400 de CORPO INVÁLIDO continua sem cair — é o caso que não pode mudar", () => {
+    for (const corpo of [
+      "messages: at least one message is required",
+      "400 {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"messages.0.content: Input should be a valid array\"}}",
+      "invalid tool schema",
+      "max_tokens: must be greater than 0",
+      "",
+    ]) {
+      expect(classificarFalhaDaReservaDoModelo({ status: 400, detalhe: corpo })).toBeNull();
+    }
+    expect(classificarFalhaDaReservaDoModelo({ status: 400 })).toBeNull();
+  });
+
+  it("a frase na CAUSA (erro embrulhado, sem a frase no topo) chega por `semSaldo`", () => {
+    expect(
+      classificarFalhaDaReservaDoModelo({ status: 400, detalhe: "Bad Request", semSaldo: true }),
+    ).toBe("sem_saldo");
+  });
+
+  it("sem status e com a frase ⇒ sem_saldo (o SDK embrulhou e perdeu o número)", () => {
+    expect(
+      classificarFalhaDaReservaDoModelo({ status: null, detalhe: "credit balance is too low" }),
+    ).toBe("sem_saldo");
+  });
+
+  it("429/5xx continuam decididos pelo STATUS, mesmo com a frase no corpo", () => {
+    // OpenAI sinaliza sem saldo com 429: lá o motivo já é `cota`, e não muda.
+    expect(classificarFalhaDaReservaDoModelo({ status: 429, detalhe: CORPO_DA_ANTHROPIC })).toBe(
+      "cota",
+    );
+    expect(classificarFalhaDaReservaDoModelo({ status: 429, semSaldo: true })).toBe("cota");
+    expect(classificarFalhaDaReservaDoModelo({ status: 503, detalhe: CORPO_DA_ANTHROPIC })).toBe(
+      "falha_do_provedor",
+    );
+    expect(classificarFalhaDaReservaDoModelo({ status: 500, semSaldo: true })).toBe(
+      "falha_do_provedor",
+    );
+  });
+
+  it("402/401/403/422 com a frase continuam sem cair (régua intacta)", () => {
+    for (const status of [401, 402, 403, 422]) {
+      expect(classificarFalhaDaReservaDoModelo({ status, detalhe: CORPO_DA_ANTHROPIC })).toBeNull();
+      expect(classificarFalhaDaReservaDoModelo({ status, semSaldo: true })).toBeNull();
+    }
+  });
+
+  it("o tempo esgotado sem status continua tempo_esgotado (a frase não o rouba)", () => {
+    expect(classificarFalhaDaReservaDoModelo({ status: null, detalhe: "Request timed out." })).toBe(
+      "tempo_esgotado",
+    );
+  });
+
+  it("a decisão completa: 400 de saldo com reserva configurada cai UMA vez", () => {
+    expect(
+      decidirQuedaDoModeloDeReserva({
+        reserva: RESERVA,
+        status: 400,
+        detalhe: CORPO_DA_ANTHROPIC,
+        jaCaiuParaAReserva: false,
+      }),
+    ).toEqual({
+      acao: "tentar_reserva_do_modelo",
+      provedorDeReserva: "deepseek",
+      modeloDeReserva: "deepseek-chat",
+      motivo: "sem_saldo",
+    });
+    // A segunda pergunta continua sendo `null`: o corpo recusado não viaja duas vezes.
+    expect(
+      decidirQuedaDoModeloDeReserva({
+        reserva: RESERVA,
+        status: 400,
+        detalhe: CORPO_DA_ANTHROPIC,
+        jaCaiuParaAReserva: true,
+      }),
+    ).toBeNull();
+  });
+
+  it("400 de corpo inválido com reserva configurada NÃO cai", () => {
+    expect(
+      decidirQuedaDoModeloDeReserva({
+        reserva: RESERVA,
+        status: 400,
+        detalhe: "invalid tool schema",
+        jaCaiuParaAReserva: false,
+      }),
+    ).toBeNull();
+  });
+
+  it("400 de saldo sem reserva configurada não inventa degrau", () => {
+    expect(
+      decidirQuedaDoModeloDeReserva({
+        reserva: undefined,
+        status: 400,
+        detalhe: CORPO_DA_ANTHROPIC,
+        jaCaiuParaAReserva: false,
+      }),
+    ).toBeNull();
+  });
+});
+
 describe("decidirQuedaDoModeloDeReserva — UMA tentativa, sem laço", () => {
   it("depois de cair uma vez, a segunda pergunta devolve null mesmo com motivo permitido", () => {
     const primeira = decidirQuedaDoModeloDeReserva({

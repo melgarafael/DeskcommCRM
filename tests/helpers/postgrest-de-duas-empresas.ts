@@ -17,6 +17,8 @@
  * banco (`pnpm test:db`), e o defeito desta issue é anterior a ela — a rota não
  * pedia o recorte.
  */
+import { AppointmentSales } from "./appointment-sales";
+
 export type Linha = Record<string, unknown>;
 
 export type Chamada = {
@@ -33,6 +35,7 @@ export interface ConstrutorDoPostgrest {
   select(cols?: string): ConstrutorDoPostgrest;
   eq(coluna: string, valor: unknown): ConstrutorDoPostgrest;
   neq(coluna: string, valor: unknown): ConstrutorDoPostgrest;
+  is(coluna: string, valor: null): ConstrutorDoPostgrest;
   in(coluna: string, valores: readonly unknown[]): ConstrutorDoPostgrest;
   gte(coluna: string, valor: unknown): ConstrutorDoPostgrest;
   lt(coluna: string, valor: unknown): ConstrutorDoPostgrest;
@@ -95,6 +98,7 @@ export function bancoDeDuasEmpresas(inicial: Record<string, Linha[]> = {}) {
   function consulta(tabela: string, operacao: Chamada["operacao"]) {
     const filtros: Array<[string, unknown]> = [];
     const predicados: Array<(l: Linha) => boolean> = [];
+    const sales = new AppointmentSales();
     let colunas = "";
     let ordem: { coluna: string; ascendente: boolean } | null = null;
     let limite: number | null = null;
@@ -158,11 +162,26 @@ export function bancoDeDuasEmpresas(inicial: Record<string, Linha[]> = {}) {
         return construtor;
       },
       eq(coluna: string, valor: unknown) {
-        filtros.push([coluna, valor]);
+        if (tabela === "calendar_appointments" && coluna.startsWith("sales.")) {
+          sales.addFilter(coluna, (value) => value === valor);
+        } else {
+          filtros.push([coluna, valor]);
+        }
         return construtor;
       },
       neq(coluna: string, valor: unknown) {
-        predicados.push((l) => l[coluna] !== valor);
+        if (tabela === "calendar_appointments" && coluna.startsWith("sales.")) {
+          sales.addFilter(coluna, (value) => value !== valor);
+        } else {
+          predicados.push((l) => l[coluna] !== valor);
+        }
+        return construtor;
+      },
+      is(coluna: string, valor: null) {
+        if (tabela !== "calendar_appointments" || coluna !== "sales" || valor !== null || !colunas.includes("sales()")) {
+          throw new Error(`Unsupported is filter on ${tabela}.${coluna}`);
+        }
+        predicados.push((row) => sales.hasNone(row, linhasDe("sales")));
         return construtor;
       },
       in(coluna: string, valores: readonly unknown[]) {

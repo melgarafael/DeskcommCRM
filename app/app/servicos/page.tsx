@@ -4,9 +4,8 @@ import { notFound, redirect } from "next/navigation";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
-import { MODULO_SERVICOS } from "@/lib/catalogo/servicos-supabase";
 import { traduzir } from "@/lib/i18n/dicionario";
-import { moduloLigado } from "@/lib/instalacao/modulos";
+import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -19,7 +18,9 @@ export const metadata: Metadata = { title: "Serviços" };
  * O CATÁLOGO DE SERVIÇOS — módulo opcional `catalogo_servicos` (doc 212, #3480).
  *
  * Sem o módulo instalado a tela não existe (404), como as rotas dela e como as
- * telas irmãs de módulo (lista de espera, ouvidoria).
+ * telas irmãs de módulo (lista de espera, ouvidoria). E, instalado, a EMPRESA
+ * ainda pode tê-lo desligado (#5178): `moduloDaEmpresaLigado` soma o teto da
+ * instalação com `settings.catalogo_servicos.ativa`, e a resposta é a mesma 404.
  *
  * Quem pode o quê é o mesmo do catálogo de produtos: `viewer` vê, `manager`
  * cadastra e altera — serviço é preço. A rota cobra de novo; esconder o botão é
@@ -29,7 +30,7 @@ export default async function ServicosPage() {
   const user = await requireAuth();
   const org = await resolveActiveOrg(user);
   if (!org) redirect("/app");
-  if (!(await moduloLigado(createAdminClient(), MODULO_SERVICOS))) notFound();
+  if (!(await moduloDaEmpresaLigado(createAdminClient(), org.orgId, "servicos"))) notFound();
 
   const t = (texto: string) => traduzir(texto, user.idioma);
   const podeEditar = (user.is_platform_admin && !user.support) || ROLE_RANK[org.role] >= ROLE_RANK.manager;

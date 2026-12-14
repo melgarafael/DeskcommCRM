@@ -28,6 +28,17 @@ import type {JobClaim} from "../queue/claim";
  *    `(job_id, seq)` sem que um aviso vire `already_sent` de uma fala do modelo
  *    (ou o contrário).
  *
+ * ## O teto de respostas da conversa vale aqui também (#5938)
+ *
+ * O aviso de passagem é uma RESPOSTA da IA: sai pelo canal e entra em `messages`
+ * como as bolhas do `send_message`. Até o #5938 só o `send_message` e a fala
+ * retida (#5530) armavam o teto (`RunBeforeSendArgs.tetoDeRespostas`); com a
+ * frase GENÉRICA do produto (`opts.corpo` ausente) nada era entregue à cadeia e
+ * o gate, desarmado, é no-op — o aviso saía como N+1, inclusive depois de o
+ * próprio teto ter vetado o primeiro envio do turno. Quem arma agora é ESTA
+ * borda, a única por onde passam todos os avisos de escalação, com os mesmos
+ * números que o turno resolve.
+ *
  * ## O que acontece quando a cadeia VETA
  *
  * A passagem para humano acontece do mesmo jeito — quem pediu uma pessoa não
@@ -58,6 +69,11 @@ import {
 } from '../guardrails/before-send';
 import type { LgpdInput } from '../guardrails/lgpd/legal-basis';
 import type { Logger } from '../obs/logger';
+// #5938 — os MESMOS números do teto que o `send_message` do turno aplica.
+import {
+  resolverTetoDeRespostasDaOrganizacao,
+  type TetoDeRespostasKnobs,
+} from './teto-de-respostas';
 
 /**
  * `seq` do aviso no ledger de envio. Ver o cabeçalho: o turno usa 1..n.
@@ -150,6 +166,17 @@ export interface AvisoDeEscalacaoOpts {
    * passar um sem o outro.
    */
   corpo?: { texto: string; travas: TravasDoCorpoDoModelo };
+  /**
+   * #5938 — o N/W PADRÃO da INSTALAÇÃO para o teto de respostas
+   * (`deps.knobs.tetoDeRespostas`), usado quando a organização não configurou
+   * `settings.anti_ban.teto_de_respostas`.
+   *
+   * Existe para o aviso usar o MESMO número que o `send_message` do turno usou:
+   * sem ele, uma instalação que sobe com um teto baixo pelo env teria o teto
+   * valendo num caminho e não no outro — o defeito que este campo evita.
+   * Ausente = o padrão do produto (`TETO_DE_RESPOSTAS_PADRAO`).
+   */
+  tetoDeRespostasBase?: Partial<TetoDeRespostasKnobs> | null;
   disclosureMode?: 'inject' | 'veto';
   sleep?: (ms: number) => Promise<void>;
   /**
@@ -217,6 +244,31 @@ export async function avisarLeadDaEscalacao(
   }
 
   try {
+    // #5938 — O AVISO CONSULTA O TETO DE RESPOSTAS DA CONVERSA.
+    //
+    // Este aviso é uma RESPOSTA da IA (sai pelo canal, entra em `messages` como
+    // as bolhas do `send_message`), e a cadeia dele é a mesma. O que faltava era
+    // ARMAR o teto: com a frase genérica do produto (`opts.corpo` ausente)
+    // nenhum `tetoDeRespostas` chegava à cadeia, o gate ficava no-op e o aviso
+    // saía como N+1 — inclusive depois de o próprio teto ter vetado o 1º envio
+    // do turno (medido: 4 mensagens com teto 3).
+    //
+    // Quem resolve é ESTA borda — a única por onde todos os avisos de escalação
+    // passam —, pela MESMA função que o turno usa. Resolver em cada chamador
+    // criaria N cópias da régua, e a segunda a divergir seria justamente a que
+    // ninguém relê.
+    //
+    // `disparo` (follow-up) fica FORA por construção, como no gate: o teto mede
+    // resposta a quem escreveu agora, e retomada não é resposta. Corpo do modelo
+    // já traz o seu nas `travas` (#5530) — não se resolve duas vezes o mesmo.
+    const tetoDoAviso =
+      opts.origem !== 'disparo' && opts.corpo?.travas.tetoDeRespostas === undefined
+        ? await resolverTetoDeRespostasDaOrganizacao(pool, {
+            organizationId: ids.tenantId,
+            base: opts.tetoDeRespostasBase ?? null,
+            log: opts.log,
+          })
+        : null;
     const chain = await runBeforeSend({
       pool,
       log: opts.log,
@@ -254,6 +306,21 @@ export async function avisarLeadDaEscalacao(
       // Se uma delas vetar, o desfecho volta `avisado: false` e o chamador decide o
       // que sai no lugar (o piso, quando o modelo ainda não falou no turno).
       ...(opts.corpo !== undefined ? opts.corpo.travas : {}),
+      // #5938 — o teto do aviso GENÉRICO. Entra DEPOIS das travas (que, quando
+      // existem, já trazem o seu — ver a guarda acima) e vale para todo aviso de
+      // resposta desta cadeia: piso do handoff, pedido de humano, opt-out,
+      // fail-safe comercial. Com o teto cheio o aviso NÃO sai, e o desfecho
+      // abaixo leva o veto ao chamador — a passagem acontece, o cliente não fica
+      // surdo e a Central diz por quê.
+      ...(tetoDoAviso !== null
+        ? {
+            tetoDeRespostas: {
+              conversationId: ids.conversationId,
+              porConversa: tetoDoAviso.porConversa,
+              janelaMinutos: tetoDoAviso.janelaMinutos,
+            },
+          }
+        : {}),
       // Mesmo débito declarado no caminho do agente e no da re-entrada: o
       // daily_message_limit do CRM ainda não é lido no runtime.
       crmDailyLimit: null,
@@ -286,6 +353,13 @@ export async function avisarLeadDaEscalacao(
         // `atendimento_com_humano` (a conversa foi passada para a equipe) são
         // desfechos diferentes, e este campo é lido por quem diagnostica o
         // aviso que não saiu (#3310).
+        //
+        // #5938 — `teto_de_respostas` também cai aqui: o vocabulário FECHADO da
+        // passagem (`MOTIVOS_DO_AVISO`, CHECK no banco) não tem um par para "o
+        // teto anti-banimento calou o aviso", e inventar valor sem a migration
+        // do par viraria `23514` no caminho raro. O `porque` técnico é o que a
+        // Central lê e traduz (`FRASE_DO_PORQUE_DO_AVISO`) — mesma solução do
+        // corte de 24 h do #5793.
         porque: chain.code,
         ...(codigo !== undefined ? { motivoCodigo: codigo } : {}),
       };

@@ -766,3 +766,164 @@ describe("PainelDeProvedores — Gemini aposentados (#5103)", () => {
     ]);
   });
 });
+
+/**
+ * #5910 — o provedor GRAVADO aparece pelo NOME mesmo quando esta instalação não
+ * o oferece, e o que o vocabulário não conhece aparece pelo id cru. Em nenhum
+ * caso a caixa fica em branco.
+ *
+ * O caso real: a assinatura do ChatGPT gravada como padrão da organização e o
+ * módulo `login_codex` desligado depois — o GET deixa de listar a assinatura, o
+ * `<Select>` não achava o valor salvo e a caixa abria vazia, escondendo de quem
+ * administra que era a assinatura que estava no comando.
+ */
+describe("PainelDeProvedores — o provedor salvo nunca fica em branco (#5910)", () => {
+  beforeAll(() => {
+    Element.prototype.hasPointerCapture ??= () => false;
+    Element.prototype.setPointerCapture ??= () => {};
+    Element.prototype.releasePointerCapture ??= () => {};
+    Element.prototype.scrollIntoView ??= () => {};
+  });
+
+  const ROTULO_DA_ASSINATURA = "OpenAI pela assinatura (ChatGPT)";
+
+  /** O que o GET devolve com o módulo `login_codex` desligado: sem a assinatura. */
+  const OFERECIDOS = [
+    {
+      id: "anthropic",
+      rotulo: "Anthropic (Claude)",
+      quandoUsar: "Padrão.",
+      ondePegarAChave: "https://console.anthropic.com/settings/keys",
+      aceitaEndpointProprio: false,
+      pais: "US",
+      fonteDoPais: null,
+    },
+    {
+      id: "deepseek",
+      rotulo: "DeepSeek",
+      quandoUsar: "Barato.",
+      ondePegarAChave: "https://platform.deepseek.com/api_keys",
+      aceitaEndpointProprio: false,
+      pais: "CN",
+      fonteDoPais: null,
+    },
+  ];
+
+  const MODELOS = [
+    {
+      provider: "deepseek",
+      model_id: "deepseek-chat",
+      display_name: "DeepSeek Chat",
+      supports_tools: true,
+      supports_vision: false,
+      input_price_per_million_cents: 1,
+    },
+  ];
+
+  let patchDoPadrao: { provider?: string; default_model?: string }[] = [];
+
+  function dublar(extra: Record<string, unknown> = {}) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === "/api/v1/ai/providers" && init?.method === "PATCH") {
+          patchDoPadrao.push(JSON.parse(String(init.body)));
+          return new Response(JSON.stringify({ data: { avisos: [] } }), { status: 200 });
+        }
+        const data =
+          url === "/api/v1/ai/jev"
+            ? jev(false)
+            : url === "/api/v1/ai/voz"
+              ? { voiceId: null, vozesDisponiveis: [], temCredencial: false }
+              : {
+                  ...PROVEDORES,
+                  provedores: OFERECIDOS,
+                  modelos: MODELOS,
+                  podeEditar: true,
+                  ...extra,
+                };
+        return new Response(JSON.stringify({ data }), { status: 200 });
+      }),
+    );
+  }
+
+  beforeEach(() => {
+    patchDoPadrao = [];
+  });
+
+  it("a assinatura gravada como padrão aparece pelo nome, com o aviso do catálogo", async () => {
+    dublar({ padrao: { provider: "openai-assinatura", defaultModel: "gpt-5.6-sol" } });
+    montar();
+
+    const padrao = await screen.findByTestId("cartao-do-padrao");
+    const provedor = within(padrao).getByTestId("padrao-provider");
+    expect(provedor).toHaveTextContent(ROTULO_DA_ASSINATURA);
+    // O modelo salvo continua visível, e o aviso do catálogo não é escondido
+    // pelo conserto — a caixa nova convive com ele.
+    expect(within(padrao).getByTestId("padrao-modelo")).toHaveValue("gpt-5.6-sol");
+    expect(within(padrao).getByText(/O catálogo deste provedor ainda não foi baixado/)).toBeTruthy();
+  });
+
+  it("provedor que o vocabulário não conhece aparece pelo id cru, não em branco", async () => {
+    dublar({ padrao: { provider: "gateway-da-casa", defaultModel: "llama-local" } });
+    montar();
+
+    const padrao = await screen.findByTestId("cartao-do-padrao");
+    expect(within(padrao).getByTestId("padrao-provider")).toHaveTextContent("gateway-da-casa");
+  });
+
+  it("provedor oferecido continua exatamente como hoje", async () => {
+    dublar({ padrao: { provider: "anthropic", defaultModel: "claude-haiku-4-5" } });
+    montar();
+
+    const padrao = await screen.findByTestId("cartao-do-padrao");
+    expect(within(padrao).getByTestId("padrao-provider")).toHaveTextContent("Anthropic (Claude)");
+    const user = userEvent.setup();
+    await user.click(within(padrao).getByTestId("padrao-provider"));
+    expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual([
+      "Anthropic (Claude)",
+      "DeepSeek",
+    ]);
+  });
+
+  it("no cartão do ponto, o provedor gravado fora da lista também aparece pelo nome", async () => {
+    dublar({
+      padrao: { provider: "openai-assinatura", defaultModel: "gpt-5.6-sol" },
+      pontos: [
+        {
+          ...PROVEDORES.pontos[0]!,
+          efetivo: {
+            ...PROVEDORES.pontos[0]!.efetivo,
+            provider: "openai-assinatura",
+            modelId: "gpt-5.6-sol",
+            origem: "escolha",
+          },
+        },
+      ],
+    });
+    montar();
+
+    await screen.findByTestId("cartao-do-padrao");
+    fireEvent.click(screen.getByTestId("avancado-entender"));
+    expect(screen.getByTestId("provider-sentiment_classify")).toHaveTextContent(
+      ROTULO_DA_ASSINATURA,
+    );
+  });
+
+  it("trocar de provedor e salvar grava o provedor ESCOLHIDO", async () => {
+    dublar({ padrao: { provider: "openai-assinatura", defaultModel: "gpt-5.6-sol" } });
+    montar();
+
+    const padrao = await screen.findByTestId("cartao-do-padrao");
+    const user = userEvent.setup();
+    await user.click(within(padrao).getByTestId("padrao-provider"));
+    await user.click(await screen.findByRole("option", { name: "DeepSeek" }));
+    // Trocar o provedor limpa o modelo (par de outro provedor não vale aqui).
+    await user.click(within(padrao).getByTestId("padrao-modelo"));
+    await user.click(await screen.findByRole("option", { name: "DeepSeek Chat" }));
+    await user.click(within(padrao).getByTestId("salvar-padrao"));
+
+    await waitFor(() => expect(patchDoPadrao).toHaveLength(1));
+    expect(patchDoPadrao[0]).toMatchObject({ provider: "deepseek", default_model: "deepseek-chat" });
+  });
+});

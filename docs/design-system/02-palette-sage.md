@@ -98,7 +98,7 @@ Estados têm versões light e dark calibradas. Saturação fica ≤ 55% em light
 | Estado | Light | Dark | Uso |
 |--------|-------|------|-----|
 | `success` | `#5a8a5f` | `#82a077` | Confirmação positiva, status "ativo", "lido" |
-| `warning` | `#b07a2b` | `#d09455` | Atenção sem urgência, SLA próximo de vencer |
+| `warning` | `#966102` | `#d09455` | Atenção sem urgência, SLA próximo de vencer |
 | `error` | `#a94a3c` | `#c87263` | Erro, ação destrutiva, SLA estourado |
 | `info` | `#4a7a93` | `#7da9bf` | Mensagem informativa, dica |
 

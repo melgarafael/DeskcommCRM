@@ -183,6 +183,45 @@ export async function processarEntradaDoCanal(
     });
 
     if (r.ok) {
+      // ─── O lote que gravou pela metade ────────────────────────────────────
+      //
+      // `ok` é do SEAM (o payload foi lido e assinado), não do banco: um evento
+      // do lote pode ter falhado na gravação. Fechar `processed` aqui — como se
+      // fazia — entregava ao provedor um 200 que ele lê como "guardei", e o
+      // `error_message` ficava nulo: a mensagem sumia com o arquivo dizendo que
+      // deu certo (#6119).
+      //
+      //   - transitória → 503 com `Retry-After`, e a linha desta entrega fecha
+      //     `error` (a reentrega abre outra): repetir conserta;
+      //   - permanente → 200 com o motivo no arquivo, como na rota direta da
+      //     Meta: repetir não muda nada, e o corpo cru fica para quem investiga.
+      if (r.falhas) {
+        const motivo = `ingestao: ${r.falhas.motivos.join("; ")}`.slice(0, 500);
+        if (r.falhas.transitoria) {
+          await fecharArquivoDoWebhook(admin, arquivo, {
+            status: "error",
+            validSignature: true,
+            erro: motivo,
+          });
+          logger.warn("[webhook-canal] gravação falhou — pedindo a reentrega", {
+            organization_id: sessao.organization_id,
+            channel_session_id: sessao.id,
+            provider: sessao.provider,
+            request_id: requestId,
+          });
+          return fail("upstream_unavailable", "banco indisponível — reentregue o evento", 503, {
+            requestId,
+            headers: { "Retry-After": String(REENTREGA_EM_SEGUNDOS) },
+          });
+        }
+        await fecharArquivoDoWebhook(admin, arquivo, {
+          status: "error",
+          validSignature: true,
+          erro: motivo,
+        });
+        return ok(r.body, { requestId });
+      }
+
       await fecharArquivoDoWebhook(admin, arquivo, {
         status: "processed",
         validSignature: true,

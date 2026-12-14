@@ -132,10 +132,16 @@ export interface Transcodificacao {
  * Só os contêineres de áudio que este módulo recebe, lidos só do arquivo local:
  * o ffmpeg não adivinha o formato de entrada por conta própria. Vai ANTES do
  * `-i`, em toda chamada daqui.
+ *
+ * `mp3`, `aac`, `amr` e `wav` entraram com o áudio por URL (#3266): um `.mp3`
+ * publicado numa ação de automação é o caso comum, e o demuxer fora da lista
+ * fazia o ffmpeg recusar a entrada — a conversão "falhava" devolvendo o
+ * original, que num canal `opus-only` chega como anexo de música. A lista
+ * continua sendo de DEMUXERS locais (nada de protocolo de rede).
  */
 export const ENTRADA_ACEITA = [
   "-protocol_whitelist", "file",
-  "-format_whitelist", "ogg,matroska,webm,mov,mp4,m4a,3gp,3g2,mj2",
+  "-format_whitelist", "ogg,matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,mp3,aac,amr,wav",
 ] as const;
 
 /**

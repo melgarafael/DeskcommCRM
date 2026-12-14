@@ -34,6 +34,21 @@ describe("capacidadesLigadas — só o booleano true liga", () => {
   });
 });
 
+describe("capacidadesLigadas — hotelaria (módulo de tabela + chave da empresa)", () => {
+  it("settings.hotelaria.ativa === true com o módulo instalado liga a hotelaria", () => {
+    expect(capacidadesLigadas({ hotelaria: { ativa: true } }, ["hotelaria"])).toContain("hotelaria");
+  });
+  it("sem o módulo instalado, a chave da empresa não liga nada", () => {
+    expect(capacidadesLigadas({ hotelaria: { ativa: true } }, [])).not.toContain("hotelaria");
+    expect(capacidadesLigadas({ hotelaria: { ativa: true } }, ["amigo"])).not.toContain("hotelaria");
+  });
+  it("false, 'true' em texto, ausente ou lixo: desligado, sem lançar", () => {
+    for (const s of [{ hotelaria: { ativa: false } }, { hotelaria: { ativa: "true" } }, { hotelaria: true }, {}, null, "x"]) {
+      expect(capacidadesLigadas(s, ["hotelaria"]), JSON.stringify(s)).not.toContain("hotelaria");
+    }
+  });
+});
+
 describe("capacidadesLigadas — apresentação do catálogo", () => {
   it("settings.catalogo.apresentacao === true liga, sem depender de módulo da instalação", () => {
     expect(capacidadesLigadas({ catalogo: { apresentacao: true } }, [])).toEqual(["apresentacao_do_catalogo"]);
