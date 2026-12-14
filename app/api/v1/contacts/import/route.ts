@@ -382,6 +382,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   for (const { linha, contato } of candidatos) {
     const phone = contato.phone_number as string | undefined;
     const email = contato.email as string | undefined;
+    const tags = (contato.tags as string[] | undefined) ?? [];
     // Só contatos existentes ou gravados com sucesso reservam identificadores.
     // Cada repetição chega aqui para ter desfecho; uma linha inválida ou que
     // falhou no insert não pode descartar outra válida do mesmo arquivo.
@@ -415,7 +416,7 @@ export async function POST(req: NextRequest): Promise<Response> {
         organizationId: orgId,
         contatoId: idExistente,
         tagsAtuais,
-        etiquetas: (contato.tags as string[] | undefined) ?? [],
+        etiquetas: tags,
         requestId,
       });
       if (resultado.tipo === "acrescentado") {
@@ -423,10 +424,7 @@ export async function POST(req: NextRequest): Promise<Response> {
         tagsAdded += resultado.adicionadas;
         // A repetição da MESMA linha na planilha (ou outra linha do mesmo
         // contato) não pode recontar a etiqueta que este lote acabou de somar.
-        tagsPorContato.set(
-          idExistente,
-          uniaoDeEtiquetas(tagsAtuais, (contato.tags as string[] | undefined) ?? []).uniao,
-        );
+        tagsPorContato.set(idExistente, uniaoDeEtiquetas(tagsAtuais, tags).uniao);
         continue;
       }
       if (resultado.tipo === "falhou") {
@@ -446,7 +444,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       email: contato.email ?? null,
       phone_number: contato.phone_number ?? null,
       birthdate: contato.birthdate ?? null,
-      tags: contato.tags ?? [],
+      tags,
       // Endereço (#3494): o importador lê as sete colunas e as grava — sem
       // isto, exportar e reimportar perderia o endereço em silêncio, que é
       // exatamente o defeito que o round-trip do export existe para evitar.
@@ -486,8 +484,15 @@ export async function POST(req: NextRequest): Promise<Response> {
     }
 
     imported += 1;
+    const idCriado = (criado as { id: string }).id;
     if (phone) existentes.add(`tel:${phone}`);
     if (email) existentes.add(`email:${email.toLowerCase()}`);
+    // Later rows in this batch need the same contact ID and starting tags as the next batch.
+    if (acrescentarEtiquetas) {
+      if (phone) idsPorTelefone.set(phone, idCriado);
+      if (email) idsPorEmail.set(email.toLowerCase(), idCriado);
+      tagsPorContato.set(idCriado, tags);
+    }
 
     // ── CRIAR CONTATO ABRE CONVERSA? AQUI, NÃO (#3718) ─────────────────────
     //
@@ -511,7 +516,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     await abrirConversaDoContatoNovo(supabase, {
       porta: "importacao_csv",
       organizationId: orgId,
-      contactId: (criado as { id: string }).id,
+      contactId: idCriado,
       phoneNumber: phone ?? null,
       requestId,
     });
@@ -522,7 +527,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       .rpc("emit_event", {
         p_event_type: "contact.created",
         p_entity_kind: "contact",
-        p_entity_id: (criado as { id: string }).id,
+        p_entity_id: idCriado,
         p_payload: {
           source: SOURCE_IMPORT_CSV,
           has_email: !!contato.email,
