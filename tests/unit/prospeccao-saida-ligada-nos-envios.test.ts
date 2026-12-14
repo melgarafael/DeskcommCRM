@@ -50,7 +50,10 @@ describe("saída configurável ligada nos envios automáticos", () => {
     expect(idx).toBeGreaterThan(-1);
     // #5277 — a janela cresceu junto com o miolo: o passo passou a montar as
     // bolhas (texto + mídia da Resposta rápida) entre a chamada e o `channel.send`.
-    const trecho = src.slice(idx, idx + 2400);
+    // #6130 — cresceu de novo, e pelo mesmo motivo: a reconferência da pausa antes
+    // de cada bolha entrou no laço, entre a chamada e o `channel.send`. As
+    // asserções abaixo são as MESMAS — o que se alonga é só a leitura.
+    const trecho = src.slice(idx, idx + 3200);
     expect(trecho).toContain("modelo === undefined ? conversationId : null");
     // A MESMA intenção do `channel.send` (seq: 1): o `queued` re-tenta o job.
     expect(trecho).toContain("mensagem: { jobId: job.id, seq: 1 }");
