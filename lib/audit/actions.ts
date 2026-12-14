@@ -1516,6 +1516,8 @@ export const AUDIT_ACTIONS = [
   // só toma este caminho com `phone_number` vazio e valor em E.164, e a trava
   // é o `phone_number is null` no UPDATE. Distinguir de `field_proposed` é o
   // que permite responder "quantos números entraram sozinhos, e de quem".
+  // O e-mail de ficha vazia e o nome informado usam o MESMO código; o
+  // `metadata.campo` diz qual dado entrou.
   "contact.field_auto_applied",
   // O gestor mudou a carteira do cliente (põe/tira o dono) pela porta
   // dedicada `PATCH /contacts/[id]/carteira` (#2591) — a escrita é do servidor,
@@ -1538,6 +1540,10 @@ export const AUDIT_ACTIONS = [
   // cliente precisa encontrar o ato administrativo que abriu a porta, e não só
   // as gravações que ela deixou passar.
   "crm.telefone_de_ficha_vazia_alterado",
+  // O mesmo ato administrativo para o E-MAIL de ficha vazia
+  // (`organizations.settings.crm.email_de_ficha_vazia`): chave própria, código
+  // próprio — quem audita precisa saber QUAL porta foi aberta.
+  "crm.email_de_ficha_vazia_alterado",
   "crm.nome_informado_alterado",
   // O admin ligou/desligou a SUGESTÃO de duplicado pelo nome (#4138). É a opção
   // que decide se a tela de limpeza de contatos mostra "Parecidos — confira" —

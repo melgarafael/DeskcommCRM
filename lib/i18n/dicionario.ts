@@ -16799,6 +16799,19 @@ export const DICIONARIO: Traducoes = {
   "Desligado: todo telefone informado vira proposta, como o resto do dado ouvido na conversa.": {
     es: "Desactivado: todo teléfono informado se convierte en propuesta, como el resto del dato escuchado en la conversación.",
   },
+  // O espelho da opção acima para o e-mail de ficha vazia.
+  "E-mail informado pelo cliente entra sozinho na ficha sem e-mail": {
+    es: "El correo que informa el cliente entra solo en la ficha sin correo",
+  },
+  "Quando o cliente diz o e-mail numa conversa e a ficha do contato está SEM e-mail, o endereço é gravado na hora, sem esperar alguém confirmar — e aparece na linha do tempo do contato quando ele tem um negócio aberto. Nunca troca o e-mail de quem já tem um, e um e-mail que já é de outro contato continua esperando uma pessoa. Vem desligada.": {
+    es: "Cuando el cliente dice su correo electrónico en una conversación y la ficha del contacto está SIN correo, la dirección se guarda al instante, sin esperar a que alguien confirme — y aparece en la línea de tiempo del contacto cuando tiene un negocio abierto. Nunca cambia el correo de quien ya tiene uno, y un correo que ya es de otro contacto sigue esperando a una persona. Viene desactivada.",
+  },
+  "Ligado: o e-mail de um cadastro sem e-mail entra sozinho, e fica registrado na linha do tempo quando o contato tem um negócio aberto.": {
+    es: "Activado: el correo de una ficha sin correo entra solo y queda registrado en la línea de tiempo cuando el contacto tiene un negocio abierto.",
+  },
+  "Desligado: todo e-mail informado vira proposta, como o resto do dado ouvido na conversa.": {
+    es: "Desactivado: todo correo informado se convierte en propuesta, como el resto del dato escuchado en la conversación.",
+  },
   "Só um administrador da organização pode mudar esta opção.": {
     es: "Solo un administrador de la organización puede cambiar esta opción.",
   },
