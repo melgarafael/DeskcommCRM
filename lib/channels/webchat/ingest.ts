@@ -44,13 +44,11 @@ import { marcarConversaComMensagem } from "../marcar-conversa";
 import { aplicarEfeitosPosEntrada } from "../pos-entrada";
 
 import type { ModoDeColeta } from "./config";
+import { CANAL_WEBCHAT, NOME_DO_VISITANTE } from "./nome-do-visitante";
 import { enviarRespostaPronta, type RespostaProntaEnviada } from "./resposta-pronta";
 
-/** `conversations.channel` e `contacts.source` deste canal. */
-export const CANAL_WEBCHAT = "webchat";
-
-/** Nome provisório do contato até o visitante informar o dele. */
-export const NOME_DO_VISITANTE = "Visitante do site";
+// A fonte dos dois é `./nome-do-visitante` (módulo sem dependências); daqui saem reexportados.
+export { CANAL_WEBCHAT, NOME_DO_VISITANTE };
 
 /** Os campos que o visitante pode informar no primeiro contato. */
 export type CampoDeColeta = "nome" | "telefone" | "email";
