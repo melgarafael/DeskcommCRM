@@ -22,6 +22,7 @@ import { ApiError } from "@/lib/api/types";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { audit } from "@/lib/audit";
 import { origemConfiavelDoNome, registrarNomeInformado } from "@/lib/contacts/nome-informado";
+import { lerMensagemDoTurno } from "@/lib/contacts/email-informado";
 import { registrarNomeAplicadoNaTimeline } from "@/lib/contacts/telefone-aplicado";
 import { currentExecutionJob, currentExecutionBoundary, guardServiceEffect } from "@/lib/atendimento/fronteira-server";
 import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
@@ -247,12 +248,15 @@ const propostaShape = {
 };
 
 /**
- * Proposta por padrão. As exceções de telefone vazio e nome vazio são opt-in.
+ * Proposta por padrão. As exceções de telefone vazio, e-mail vazio e nome vazio são opt-in.
  * O nome exige seleção semântica nesta tool, contexto inbound do servidor e
  * correspondência com a mensagem real. Isso não autentica identidade e não
  * torna o classificador infalível. Só o retorno aplicado autoriza dizer "salvo".
+ * O e-mail usa a MESMA prova de origem do nome e só é gravado quando aparece
+ * no texto da mensagem de entrada do turno; fora de um turno comprovado (token
+ * externo, outro job) ele é sempre proposta.
  *
- * ⚠️ O TEXTO NÃO PROMETE A GRAVAÇÃO: as duas opções são POR ORGANIZAÇÃO e
+ * ⚠️ O TEXTO NÃO PROMETE A GRAVAÇÃO: as opções são POR ORGANIZAÇÃO e
  * desligadas por padrão, e o nome ainda depende do turno real — quem lê a
  * ferramenta não pode decidir antes de chamá-la se o desfecho foi escrita ou
  * fila. Quem responde é o RETORNO (`motivo: "aplicado_automaticamente"`). Um
@@ -265,6 +269,9 @@ const propostaShape = {
  * chama o modelo quando há MCP. Uma nativa não apareceria na tela que liga
  * capacidades, não entraria no audit `mcp.tool_called` e sumiria da telemetria
  * de uso — nasceria invisível ao invariante 3 do sistema vivo.
+ *
+ * A frase das exceções é compacta de propósito: a descrição tem teto de tokens
+ * (`tests/unit/peso-das-ferramentas.test.ts`) e o e-mail entrou sem subi-lo.
  */
 export const crmProposeContactField: McpToolDefinition<typeof propostaShape> = {
   name: "crm_propose_contact_field",
@@ -274,10 +281,10 @@ export const crmProposeContactField: McpToolDefinition<typeof propostaShape> = {
     "inclusive uma resposta direta à pergunta sobre seu nome. Não trate saudações, concordância, " +
     "negativas, pedidos, perguntas ou instruções como nomes, nem nome de outra pessoa. " +
     "Copie o nome informado, sem inventar ou completar. EXCEÇÕES com opção da organização ligada: " +
-    "um TELEFONE para ficha SEM número pode ser gravado em E.164; um NOME de pelo menos duas partes " +
+    "TELEFONE (em E.164) ou EMAIL para ficha SEM esse dado pode ser gravado; NOME de pelo menos duas partes " +
     "para ficha SEM nome pode ser gravado quando o servidor confirmar a mensagem real deste turno. " +
     "As opções vêm desligadas. Só o retorno motivo aplicado_automaticamente permite dizer que o cadastro " +
-    "foi atualizado. Nome ou telefone preexistente diferente, email e nascimento exigem revisão humana. " +
+    "foi atualizado. Dado preexistente diferente e nascimento exigem revisão humana. " +
     "Sem esse motivo no retorno, diga apenas que alguém vai conferir. Proposta já pendente ou contato " +
     "anonimizado pode impedir o registro.",
   inputSchema: propostaShape,
@@ -286,9 +293,14 @@ export const crmProposeContactField: McpToolDefinition<typeof propostaShape> = {
   requiresScope: "mcp:write",
   handler: async (input, ctx) => {
     // Nenhum id ou trecho do modelo confere autoridade: só o job/limite do runtime.
-    const origemNome = input.campo === "name"
+    const origemDoTurno = input.campo === "name" || input.campo === "email"
       ? origemConfiavelDoNome(ctx, input.contact_id, currentExecutionJob(), currentExecutionBoundary())
       : null;
+    const origemNome = input.campo === "name" ? origemDoTurno : null;
+    // O e-mail só entra sozinho quando está na mensagem REAL deste turno. Quem
+    // relê a mensagem é o servidor, com os ids do runtime; sem turno comprovado
+    // nada é passado adiante e o desfecho é a proposta.
+    const origemEmail = input.campo === "email" ? origemDoTurno : null;
     let textoOriginalDoNome: string | undefined;
     if (origemNome) {
       const nome = await registrarNomeInformado(getRequestPool(), origemNome, input.valor, guardServiceEffect);
@@ -319,6 +331,8 @@ export const crmProposeContactField: McpToolDefinition<typeof propostaShape> = {
       trecho: textoOriginalDoNome ?? input.trecho ?? null,
       ...(origemNome && textoOriginalDoNome !== undefined
         ? { conversationId: origemNome.conversationId, messageId: origemNome.messageId } : {}),
+      ...(origemEmail
+        ? { mensagemDoTurno: () => lerMensagemDoTurno(getRequestPool(), origemEmail) } : {}),
       // ⚠️ `agent_id`, NUNCA `actor.id`: a coluna `crm_lead_activities.actor_agent_id`
       // tem FK para `ai_agents`, e `actor.id` carrega o id do RUN (ou o do
       // token, ou a string `agent-engine` dependendo do runtime). Sem
@@ -343,6 +357,9 @@ export const crmProposeContactField: McpToolDefinition<typeof propostaShape> = {
       // Este é o ÚNICO desfecho em que a mensagem pode ser repetida ao
       // cliente — ele aconteceu de verdade. Os de baixo continuam sendo do
       // fluxo interno, para o modelo decidir o que fazer em seguida.
+      //
+      // O E-MAIL de ficha vazia chega pelo mesmo motivo, na variante com
+      // `email`: mesma auditoria, e o retorno diz ao modelo QUAL dado entrou.
       if (r.motivo === "aplicado_automaticamente") {
         await audit({
           action: "contact.field_auto_applied",
@@ -360,11 +377,22 @@ export const crmProposeContactField: McpToolDefinition<typeof propostaShape> = {
             ...a.metadataActor,
             campo: input.campo,
             old_value: null,
-            new_value: r.telefone,
+            new_value: "email" in r ? r.email : r.telefone,
             automatico: true,
             legal_basis: "L-05 transactional (dado informado pelo titular em atendimento iniciado por ele)",
           },
         });
+        if ("email" in r) {
+          return {
+            proposta_criada: false,
+            motivo: r.motivo,
+            email: r.email,
+            mensagem:
+              "este contato estava SEM e-mail e o endereço que a pessoa escreveu nesta mensagem foi GRAVADO no cadastro " +
+              `(${r.email}); pode dizer ao cliente que ficou anotado. ` +
+              "Um e-mail que já existia no cadastro nunca é substituído por esta chamada.",
+          };
+        }
         return {
           proposta_criada: false,
           motivo: r.motivo,
@@ -482,6 +510,20 @@ function autorDoAudit(ctx: { actor: { type: string; id: string }; apiTokenId?: s
   };
 }
 
+/**
+ * O que dizer quando `crm_update_contact`, sem a permissão de editar cadastro,
+ * GRAVOU algum campo (dado de ficha vazia, com a opção da organização ligada).
+ * O retorno não pode dizer "virou proposta" sobre o que já está na ficha: o
+ * modelo repetiria ao cliente que alguém ainda vai conferir.
+ */
+function mensagemDoQueFoiGravado(gravados: ReadonlyArray<{ campo: string; valor: string }>): string {
+  const lista = gravados.map((g) => `${g.campo} (${g.valor})`).join(", ");
+  return (
+    `GRAVADO no cadastro, porque a ficha estava sem esse dado: ${lista}. ` +
+    "Um dado que já existia no cadastro nunca é substituído por este caminho."
+  );
+}
+
 /** O que a recusa por escopo ensina — em texto, para o modelo decidir o próximo passo. */
 const ENSINO_SEM_ESCRITA =
   "o token desta integração não tem a permissão de editar cadastro; a mudança foi registrada como " +
@@ -578,6 +620,8 @@ export const crmUpdateContact: McpToolDefinition<typeof atualizacaoShape> = {
     // casa. A ficha não muda; a fila de confirmação ganha a linha.
     const propostas: Array<{ campo: string; criada: boolean; motivo: string; proposta_id?: string }> = [];
     const semEscopo: string[] = [];
+    /** O que `proporDadoDoContato` GRAVOU em vez de propor (dado de ficha vazia). */
+    const gravados: Array<{ campo: string; valor: string }> = [];
 
     for (const [campo, valor] of Object.entries(campos)) {
       if (valor === undefined || valor === null) continue;
@@ -610,8 +654,54 @@ export const crmUpdateContact: McpToolDefinition<typeof atualizacaoShape> = {
         });
         propostas.push({ campo, criada: true, motivo: "aguardando_confirmacao", proposta_id: r.id });
       } else {
+        // O dado de ficha vazia (telefone ou e-mail, com a opção da organização
+        // ligada) pode ter sido GRAVADO por `proporDadoDoContato` também por
+        // esta porta. Escrita automática sem auditoria não existe: o registro é
+        // o mesmo de `crm_propose_contact_field`, sem o `trecho`.
+        // (O e-mail, na prática, não chega aqui gravado: esta porta não passa a
+        // mensagem do turno, e sem ela o e-mail é sempre proposta.)
+        if (r.motivo === "aplicado_automaticamente") {
+          const valorGravado = "email" in r ? r.email : r.telefone;
+          gravados.push({ campo, valor: valorGravado });
+          await audit({
+            action: "contact.field_auto_applied",
+            actorUserId: a.actorUserId,
+            organizationId: ctx.organizationId,
+            resourceType: "contact",
+            resourceId: contact_id,
+            requestId: ctx.requestId,
+            metadata: {
+              ...a.metadataActor,
+              campo,
+              old_value: null,
+              new_value: valorGravado,
+              automatico: true,
+              legal_basis: "L-05 transactional (dado informado pelo titular em atendimento iniciado por ele)",
+            },
+          });
+        }
         propostas.push({ campo, criada: false, motivo: r.motivo });
       }
+    }
+
+    // ── O RETORNO DIZ O QUE ACONTECEU COM CADA CAMPO ──────────────────────
+    //
+    // Nada gravado: o retorno de sempre. Algo gravado: o modelo precisa saber
+    // QUAIS campos já estão na ficha (pode dizer que ficou anotado) e quais
+    // ainda esperam uma pessoa — "registrada como PROPOSTA" sobre um dado que
+    // entrou seria prometer ao cliente uma conferência que não vai acontecer.
+    if (gravados.length > 0) {
+      const restou = semEscopo.length > 0 || propostas.length > gravados.length;
+      return {
+        atualizado: !restou,
+        motivo: restou ? "gravado_em_parte" : "aplicado_automaticamente",
+        campos_gravados: gravados,
+        propostas,
+        ...(semEscopo.length > 0 ? { campos_que_exigem_escrita: semEscopo } : {}),
+        mensagem: restou
+          ? `${mensagemDoQueFoiGravado(gravados)} O RESTANTE NÃO FOI GRAVADO: ${ENSINO_SEM_ESCRITA}`
+          : `${mensagemDoQueFoiGravado(gravados)} Pode dizer ao cliente que ficou anotado.`,
+      };
     }
 
     return {

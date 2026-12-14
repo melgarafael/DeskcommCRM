@@ -71,25 +71,30 @@ test('correspondência não alega classificar linguagem: seleção semântica co
   assert.equal(nomeCorrespondeAMensagem('Tudo bem', 'Tudo bem'), 'Tudo bem');
 });
 
-function banco({ nome = null, mensagem = 'Meu nome é Maria Silva', elegivel = true, antesDoUpdate }: {
-  nome?: string | null; mensagem?: string; elegivel?: boolean; antesDoUpdate?: 'humano' | 'mensagem';
+// Dublê do banco. A régua do nome vazio é a do SQL de GRAVAR: vazio, ou o provisório ($9)
+// numa conversa do canal do chat no site ($8). O `display_name` só acompanha quando é o provisório.
+function banco({ nome = null, apelido = null, canal = 'whatsapp', mensagem = 'Meu nome é Maria Silva', elegivel = true, antesDoUpdate }: {
+  nome?: string | null; apelido?: string | null; canal?: string; mensagem?: string; elegivel?: boolean;
+  antesDoUpdate?: 'humano' | 'mensagem';
 } = {}) {
-  let atual = nome; let corpo = mensagem; let auditorias = 0;
+  let atual = nome; let apelidoAtual = apelido; let corpo = mensagem; let auditorias = 0;
   const consultas: { sql: string; args: unknown[] }[] = [];
   const resultado = <R extends QueryResultRow>(rows: Record<string, unknown>[]): QueryResult<R> => ({
     rows: rows as R[], command: '', rowCount: rows.length, oid: 0, fields: [],
   });
   return {
     consultas,
-    get nome() { return atual; }, get auditorias() { return auditorias; },
+    get nome() { return atual; }, get apelido() { return apelidoAtual; }, get auditorias() { return auditorias; },
     async query<R extends QueryResultRow>(sql: string, args: unknown[] = []): Promise<QueryResult<R>> {
       consultas.push({ sql, args });
       if (args.slice(0, 5).join('|') !== Object.values(ids).join('|') || !elegivel) return resultado<R>([]);
-      if (sql.startsWith('select m.body')) return resultado<R>([{ body: corpo, name: atual }]);
+      if (sql.startsWith('select m.body')) return resultado<R>([{ body: corpo, name: atual, channel: canal }]);
       if (sql.startsWith('with aplicado')) {
         if (antesDoUpdate === 'humano') atual = 'Nome digitado pela equipe';
         if (antesDoUpdate === 'mensagem') corpo = 'Texto editado';
-        if (atual?.trim() || args[6] !== corpo) return resultado<R>([]);
+        const provisorio = canal === args[7] && atual === args[8];
+        if ((atual?.trim() && !provisorio) || args[6] !== corpo) return resultado<R>([]);
+        if (canal === args[7] && apelidoAtual === args[8]) apelidoAtual = args[5] as string;
         atual = args[5] as string; auditorias++;
         return resultado<R>([{ id: ids.contactId, name: atual }]);
       }
@@ -148,4 +153,78 @@ test('duas chamadas concorrentes têm uma escrita e uma auditoria', async () => 
   const db = banco();
   const resultados = await Promise.all([registrarNomeInformado(db, ids, 'Maria Silva', guard), registrarNomeInformado(db, ids, 'Maria Silva', guard)]);
   assert.equal(resultados.filter((r) => r.aplicado).length, 1); assert.equal(db.auditorias, 1);
+});
+
+const PROVISORIO = 'Visitante do site';
+
+test('chat no site: o nome provisório conta como vazio e o nome informado é gravado', async () => {
+  const db = banco({ nome: PROVISORIO, apelido: PROVISORIO, canal: 'webchat' });
+  assert.deepEqual(await registrarNomeInformado(db, ids, 'Maria Silva', guard), { aplicado: true, nome: 'Maria Silva' });
+  assert.equal(db.nome, 'Maria Silva'); assert.equal(db.apelido, 'Maria Silva'); assert.equal(db.auditorias, 1);
+  // Replay: o nome agora é de gente, e não é mais sobrescrito.
+  assert.equal((await registrarNomeInformado(db, ids, 'Maria Silva', guard)).aplicado, false);
+  assert.equal(db.auditorias, 1);
+});
+
+test('a régua do provisório vai DENTRO do UPDATE, com o canal e o nome vindos da fonte única', async () => {
+  const db = banco({ nome: PROVISORIO, canal: 'webchat' });
+  await registrarNomeInformado(db, ids, 'Maria Silva', guard);
+  const gravar = db.consultas.find((c) => c.sql.startsWith('with aplicado'));
+  assert.ok(gravar);
+  assert.deepEqual(gravar.args.slice(5), ['Maria Silva', 'Meu nome é Maria Silva', 'webchat', PROVISORIO]);
+  assert.match(gravar.sql, /nullif\(btrim\(c\.name\),''\) is null or \(cv\.channel=\$8 and c\.name=\$9\)/);
+  assert.match(gravar.sql, /display_name=case when cv\.channel=\$8 and c\.display_name=\$9 then \$6 else c\.display_name end/);
+  // O texto do provisório não é repetido no SQL: chega por parâmetro.
+  assert.ok(!gravar.sql.includes(PROVISORIO));
+  // A leitura traz o canal da conversa, para a mesma decisão antes da guarda.
+  assert.match(db.consultas[0]!.sql, /^select m\.body, c\.name, cv\.channel/);
+});
+
+test('chat no site: o apelido que não é o provisório fica como estava', async () => {
+  const db = banco({ nome: PROVISORIO, apelido: 'Apelido do canal', canal: 'webchat' });
+  assert.equal((await registrarNomeInformado(db, ids, 'Maria Silva', guard)).aplicado, true);
+  assert.equal(db.nome, 'Maria Silva'); assert.equal(db.apelido, 'Apelido do canal');
+});
+
+test('o provisório em canal que NÃO é o chat no site é nome como outro qualquer: só proposta', async () => {
+  for (const canal of ['whatsapp', 'instagram', 'telegram']) {
+    const db = banco({ nome: PROVISORIO, apelido: PROVISORIO, canal });
+    assert.deepEqual(await registrarNomeInformado(db, ids, 'Maria Silva', guard),
+      { aplicado: false, textoOriginal: 'Meu nome é Maria Silva' });
+    assert.equal(db.nome, PROVISORIO); assert.equal(db.apelido, PROVISORIO); assert.equal(db.auditorias, 0);
+    assert.equal(db.consultas.length, 1, 'nem chega a tentar a escrita');
+  }
+});
+
+test('chat no site: nome real, ou provisório com outra grafia, nunca é sobrescrito', async () => {
+  for (const nome of ['Ana Humana', 'visitante do site', 'Visitante do site ', 'Visitante do site 2']) {
+    const db = banco({ nome, canal: 'webchat' });
+    assert.equal((await registrarNomeInformado(db, ids, 'Maria Silva', guard)).aplicado, false);
+    assert.equal(db.nome, nome); assert.equal(db.auditorias, 0);
+  }
+});
+
+test('chat no site: opção desligada ou conversa inelegível não escreve, mesmo com o provisório', async () => {
+  const db = banco({ nome: PROVISORIO, canal: 'webchat', elegivel: false });
+  assert.deepEqual(await registrarNomeInformado(db, ids, 'Maria Silva', guard), { aplicado: false });
+  assert.equal(db.nome, PROVISORIO); assert.equal(db.auditorias, 0);
+});
+
+test('chat no site: a mensagem ainda tem de SER o nome, e a edição humana no meio vence', async () => {
+  const outraFrase = banco({ nome: PROVISORIO, canal: 'webchat', mensagem: 'Quero um orçamento' });
+  assert.equal((await registrarNomeInformado(outraFrase, ids, 'Maria Silva', guard)).aplicado, false);
+  assert.equal(outraFrase.nome, PROVISORIO);
+  const corrida = banco({ nome: PROVISORIO, canal: 'webchat', antesDoUpdate: 'humano' });
+  assert.equal((await registrarNomeInformado(corrida, ids, 'Maria Silva', guard)).aplicado, false);
+  assert.equal(corrida.nome, 'Nome digitado pela equipe'); assert.equal(corrida.auditorias, 0);
+});
+
+test('o nome provisório tem uma fonte só: a ingestão do chat reexporta o do módulo leve', async () => {
+  const fonte = await import('@/lib/channels/webchat/nome-do-visitante');
+  assert.equal(fonte.NOME_DO_VISITANTE, PROVISORIO); assert.equal(fonte.CANAL_WEBCHAT, 'webchat');
+  const { readFileSync } = await import('node:fs');
+  const ingestao = readFileSync('lib/channels/webchat/ingest.ts', 'utf8');
+  assert.match(ingestao, /import \{ CANAL_WEBCHAT, NOME_DO_VISITANTE \} from "\.\/nome-do-visitante"/);
+  assert.match(ingestao, /export \{ CANAL_WEBCHAT, NOME_DO_VISITANTE \}/);
+  assert.ok(!ingestao.includes(`"${PROVISORIO}"`), 'o literal não pode voltar a morar na ingestão');
 });

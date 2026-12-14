@@ -40,8 +40,11 @@ import { CAMPOS_PROPONIVEIS, proporDadoDoContato, valorAceitavel } from "./propo
  * sandbox de produção), e no CI a chamada morreria no host-placeholder do setup,
  * deixando um aviso de `fetch failed` no log de um caso que é verde.
  */
+const { rpcDoServico } = vi.hoisted(() => ({
+  rpcDoServico: vi.fn(async (_fn: string, _args: unknown) => ({ data: null, error: null })),
+}));
 vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({ rpc: async () => ({ data: null, error: null }) }),
+  createAdminClient: () => ({ rpc: rpcDoServico }),
 }));
 
 // --------------------------------------------------------------------------
@@ -267,6 +270,8 @@ function dbDeTelefone(
     linhasAtualizadas?: number;
     erroNoUpdate?: { code?: string; message: string };
     settings?: unknown;
+    /** A leitura de `organizations` falha: o interruptor tem de ler como DESLIGADO. */
+    erroNoInterruptor?: { message: string };
     leads?: Linha[];
   } = {},
 ) {
@@ -299,7 +304,19 @@ function dbDeTelefone(
               select: async () => {
                 atualizacoes.push({ patch, filtros });
                 if (opcao.erroNoUpdate) return { data: null, error: opcao.erroNoUpdate };
-                const travou = filtros["phone_number IS"] === null;
+                // A trava é a do campo que o patch grava: `phone_number is null`
+                // para o telefone, `email is null` para o e-mail.
+                const colunaDaTrava = "email" in patch ? "email IS" : "phone_number IS";
+                // As guardas de contato valem como no banco: a linha só casa se
+                // o contato NÃO está anonimizado, bloqueado nem fundido. Guarda
+                // que o código não mandar não filtra nada — e o caso que a
+                // cobra reprova.
+                const guardasCasam =
+                  (filtros.is_anonymized === undefined ||
+                    (contato.is_anonymized ?? false) === filtros.is_anonymized) &&
+                  (filtros.is_blocked === undefined || (contato.is_blocked ?? false) === filtros.is_blocked) &&
+                  (filtros["is_merged_into IS"] === undefined || (contato.is_merged_into ?? null) === null);
+                const travou = filtros[colunaDaTrava] === null && guardasCasam;
                 const linhas = travou ? (opcao.linhasAtualizadas ?? 1) : 0;
                 return { data: linhas > 0 ? [{ id: contato.id }] : [], error: null };
               },
@@ -313,7 +330,10 @@ function dbDeTelefone(
         return {
           select: () => ({
             eq: () => ({
-              maybeSingle: async () => ({ data: { settings: opcao.settings ?? null }, error: null }),
+              maybeSingle: async () =>
+                opcao.erroNoInterruptor
+                  ? { data: null, error: opcao.erroNoInterruptor }
+                  : { data: { settings: opcao.settings ?? null }, error: null },
             }),
           }),
         };
@@ -425,6 +445,8 @@ describe("#2593: o telefone informado pelo cliente", () => {
     // A TRAVA: sem `phone_number IS null` no UPDATE, este código seria capaz de
     // sobrescrever um número que entrou entre a leitura e a escrita.
     expect(filtros).toMatchObject({ organization_id: ORG, id: CONTATO, "phone_number IS": null });
+    // As guardas de contato vão no MESMO UPDATE (não só na leitura de antes).
+    expect(filtros).toMatchObject({ is_anonymized: false, is_blocked: false, "is_merged_into IS": null });
     // A base legal gravada no mesmo ato, em merge — `marketing` sobrevive.
     expect(patch.consent).toMatchObject({
       marketing: { granted: true, granted_at: "2026-01-01T00:00:00.000Z" },
@@ -633,5 +655,337 @@ describe("#2593: o telefone informado pelo cliente", () => {
     });
     expect(r2.criada, JSON.stringify(r2)).toBe(true);
     expect(duplicado.inseridas).toHaveLength(1);
+  });
+});
+
+// --------------------------------------------------------------------------
+// O e-mail informado pelo cliente é aplicado SOZINHO — o espelho do telefone
+// --------------------------------------------------------------------------
+
+/** O `organizations.settings` de quem LIGOU a opção do e-mail. */
+const EMAIL_LIGADO = { crm: { cliente_pela_agenda: false, email_de_ficha_vazia: true } };
+
+describe("o e-mail informado pelo cliente (ficha vazia)", () => {
+  /**
+   * `mensagem` é o texto da mensagem de entrada do turno, como a ferramenta o
+   * entrega (relido no banco com a prova de origem do runtime). Por padrão o
+   * cliente ESCREVEU o e-mail; `undefined` explícito em `opcoes.mensagem` não
+   * existe — quem quer "sem turno" usa `semTurno`.
+   */
+  const proporEmail = (
+    db: SupabaseClient,
+    valor = "  Ana.Souza@Exemplo.COM ",
+    trecho?: string,
+    opcoes: { mensagem?: string | null; semTurno?: boolean; leitor?: () => Promise<string | null> } = {},
+  ) =>
+    proporDadoDoContato(db, {
+      organizationId: ORG,
+      contactId: CONTATO,
+      campo: "email",
+      valor,
+      ...(trecho ? { trecho } : {}),
+      ...(opcoes.semTurno
+        ? {}
+        : {
+            mensagemDoTurno:
+              opcoes.leitor ??
+              (async () => ("mensagem" in opcoes ? (opcoes.mensagem ?? null) : `Pode mandar em ${valor.trim()}.`)),
+          }),
+    });
+
+  it("opção DESLIGADA (instalação sem a chave): o e-mail vira PROPOSTA, como sempre", async () => {
+    const { db, inseridas, atualizacoes, atividades } = dbDeTelefone({ ...FICHA_VAZIA }, { settings: {} });
+
+    const r = await proporEmail(db);
+
+    expect(r.criada, JSON.stringify(r)).toBe(true);
+    expect(atualizacoes, "desligada, o cadastro NÃO pode ser tocado").toHaveLength(0);
+    expect(inseridas).toHaveLength(1);
+    expect(inseridas[0]).toMatchObject({
+      campo: "email",
+      valor_proposto: "ana.souza@exemplo.com",
+      valor_anterior: null,
+      organization_id: ORG,
+      contact_id: CONTATO,
+    });
+    expect(atividades, "proposta não gera rastro de gravação automática").toHaveLength(0);
+  });
+
+  it("as duas opções são INDEPENDENTES: ligar o telefone não liga o e-mail, e `false` explícito desliga", async () => {
+    for (const settings of [OPCAO_LIGADA, { crm: { email_de_ficha_vazia: false } }, { crm: { email_de_ficha_vazia: "true" } }]) {
+      const { db, inseridas, atualizacoes } = dbDeTelefone({ ...FICHA_VAZIA }, { settings });
+      const r = await proporEmail(db);
+      expect(r.criada, JSON.stringify(r)).toBe(true);
+      expect(atualizacoes).toHaveLength(0);
+      expect(inseridas).toHaveLength(1);
+    }
+    // E o inverso: a opção do e-mail não liga a escrita do telefone.
+    const { db, inseridas, atualizacoes } = dbDeTelefone({ ...FICHA_VAZIA }, { settings: EMAIL_LIGADO });
+    const r = await proporDadoDoContato(db, {
+      organizationId: ORG,
+      contactId: CONTATO,
+      campo: "phone_number",
+      valor: "(11) 99999-8888",
+    });
+    expect(r.criada, JSON.stringify(r)).toBe(true);
+    expect(atualizacoes).toHaveLength(0);
+    expect(inseridas).toHaveLength(1);
+  });
+
+  it("opção LIGADA + ficha SEM e-mail: grava sozinho, normalizado, sem nascer proposta", async () => {
+    rpcDoServico.mockClear();
+    const { db, inseridas, atualizacoes } = dbDeTelefone({ ...FICHA_VAZIA }, { settings: EMAIL_LIGADO });
+
+    const r = await proporEmail(db, "  Ana.Souza@Exemplo.COM ", "meu e-mail é Ana.Souza@Exemplo.COM");
+
+    // O desfecho é ESCRITA, e o valor devolvido é o que foi gravado.
+    expect(r).toEqual({ criada: false, motivo: "aplicado_automaticamente", email: "ana.souza@exemplo.com" });
+    expect(inseridas, "nada entra na fila de propostas quando o e-mail já foi gravado").toHaveLength(0);
+
+    expect(atualizacoes).toHaveLength(1);
+    const { patch, filtros } = atualizacoes[0]!;
+    expect(patch.email).toBe("ana.souza@exemplo.com");
+    expect(patch, "só o e-mail e a base legal entram no patch").not.toHaveProperty("phone_number");
+    // A TRAVA: sem `email IS null` no UPDATE, este código seria capaz de
+    // sobrescrever um e-mail que entrou entre a leitura e a escrita.
+    expect(filtros).toMatchObject({ organization_id: ORG, id: CONTATO, "email IS": null });
+    // As guardas de contato vão no MESMO UPDATE (não só na leitura de antes).
+    expect(filtros).toMatchObject({ is_anonymized: false, is_blocked: false, "is_merged_into IS": null });
+    // A base legal gravada no mesmo ato, em merge — `marketing` sobrevive.
+    expect(patch.consent).toMatchObject({
+      marketing: { granted: true, granted_at: "2026-01-01T00:00:00.000Z" },
+      transactional: {
+        granted: true,
+        granted_at: expect.any(String),
+        source: expect.stringContaining("aplicado automaticamente"),
+      },
+    });
+    // Sem evento: o PATCH da ficha não emite nenhum ao ganhar e-mail, e este
+    // caminho não inventa um.
+    expect(rpcDoServico).not.toHaveBeenCalled();
+  });
+
+  it("o RASTRO na linha do tempo: a atividade do e-mail aplicado nasce, com o trecho", async () => {
+    const { db, atividades } = dbDeTelefone({ ...FICHA_VAZIA }, { settings: EMAIL_LIGADO });
+
+    await proporEmail(db, "ana@exemplo.com", "pode mandar em ana@exemplo.com");
+
+    expect(atividades, "a gravação automática precisa deixar rastro na timeline").toHaveLength(1);
+    const a = atividades[0]!;
+    // Tipo PRÓPRIO: o título da linha e o relatório saem do tipo.
+    expect(a.type).toBe("contact_email_auto_applied");
+    expect(a.contact_id).toBe(CONTATO);
+    expect(a.lead_id).toBe(LEAD);
+    expect(a.organization_id).toBe(ORG);
+    expect(String(a.reason)).toContain("ana@exemplo.com");
+    expect(a.payload).toMatchObject({
+      campo: "email",
+      email: "ana@exemplo.com",
+      automatico: true,
+      trecho: "pode mandar em ana@exemplo.com",
+    });
+  });
+
+  it("sem negócio aberto não há linha possível — e a ausência não derruba a gravação", async () => {
+    const { db, atualizacoes, atividades } = dbDeTelefone(
+      { ...FICHA_VAZIA },
+      { settings: EMAIL_LIGADO, leads: [] },
+    );
+
+    const r = await proporEmail(db, "ana@exemplo.com");
+
+    expect(r).toEqual({ criada: false, motivo: "aplicado_automaticamente", email: "ana@exemplo.com" });
+    expect(atualizacoes).toHaveLength(1);
+    expect(atividades).toHaveLength(0);
+  });
+
+  it("ficha JÁ COM e-mail: o e-mail existente não é sobrescrito, vira proposta", async () => {
+    const { db, inseridas, atualizacoes } = dbDeTelefone(
+      { ...FICHA_VAZIA, email: "antigo@exemplo.com" },
+      { settings: EMAIL_LIGADO },
+    );
+
+    const r = await proporEmail(db, "novo@exemplo.com");
+
+    expect(r.criada, JSON.stringify(r)).toBe(true);
+    expect(atualizacoes, "nenhum UPDATE sai daqui — sobrescrever é o defeito").toHaveLength(0);
+    expect(inseridas).toHaveLength(1);
+    expect(inseridas[0]).toMatchObject({
+      campo: "email",
+      valor_proposto: "novo@exemplo.com",
+      valor_anterior: "antigo@exemplo.com",
+    });
+  });
+
+  it("o MESMO e-mail que já está na ficha não vira nada — nem escrita, nem proposta", async () => {
+    const { db, inseridas, atualizacoes } = dbDeTelefone(
+      { ...FICHA_VAZIA, email: "ana@exemplo.com" },
+      { settings: EMAIL_LIGADO },
+    );
+    expect(await proporEmail(db, " ANA@exemplo.com ")).toEqual({ criada: false, motivo: "valor_igual_ao_atual" });
+    expect(atualizacoes).toHaveLength(0);
+    expect(inseridas).toHaveLength(0);
+  });
+
+  it("e-mail de OUTRO contato (23505), corrida perdida e erro de banco viram PROPOSTA", async () => {
+    // Corrida: alguém preencheu o e-mail entre a leitura e a escrita (0 linhas).
+    const corrida = dbDeTelefone({ ...FICHA_VAZIA }, { settings: EMAIL_LIGADO, linhasAtualizadas: 0 });
+    const r1 = await proporEmail(corrida.db, "ana@exemplo.com");
+    expect(r1.criada, JSON.stringify(r1)).toBe(true);
+    expect(corrida.atualizacoes, "a escrita foi tentada, e o banco recusou").toHaveLength(1);
+    expect(corrida.inseridas).toHaveLength(1);
+    expect(corrida.atividades, "o que não foi gravado não deixa rastro de gravação").toHaveLength(0);
+
+    // Índice parcial `uniq_contacts_org_email`: o e-mail já é de outro contato
+    // vivo desta organização. Resolver isso é decisão humana (juntar as fichas).
+    const duplicado = dbDeTelefone(
+      { ...FICHA_VAZIA },
+      {
+        settings: EMAIL_LIGADO,
+        erroNoUpdate: { code: "23505", message: "duplicate key value violates unique constraint" },
+      },
+    );
+    const r2 = await proporEmail(duplicado.db, "ana@exemplo.com");
+    expect(r2.criada, JSON.stringify(r2)).toBe(true);
+    expect(duplicado.inseridas).toHaveLength(1);
+    expect(duplicado.atividades).toHaveLength(0);
+
+    const erro = dbDeTelefone(
+      { ...FICHA_VAZIA },
+      { settings: EMAIL_LIGADO, erroNoUpdate: { code: "57014", message: "canceling statement due to timeout" } },
+    );
+    const r3 = await proporEmail(erro.db, "ana@exemplo.com");
+    expect(r3.criada, JSON.stringify(r3)).toBe(true);
+    expect(erro.inseridas).toHaveLength(1);
+  });
+
+  it("falha ao LER o interruptor lê como desligado: proposta, sem tocar o cadastro", async () => {
+    const { db, inseridas, atualizacoes } = dbDeTelefone(
+      { ...FICHA_VAZIA },
+      { settings: EMAIL_LIGADO, erroNoInterruptor: { message: "connection reset" } },
+    );
+    const r = await proporEmail(db, "ana@exemplo.com");
+    expect(r.criada, JSON.stringify(r)).toBe(true);
+    expect(atualizacoes).toHaveLength(0);
+    expect(inseridas).toHaveLength(1);
+  });
+
+  it("contato ANONIMIZADO: nem escrita, nem proposta, mesmo com a opção ligada", async () => {
+    const { db, inseridas, atualizacoes } = dbDeTelefone(
+      { ...FICHA_VAZIA, is_anonymized: true },
+      { settings: EMAIL_LIGADO },
+    );
+    expect(await proporEmail(db, "ana@exemplo.com")).toEqual({ criada: false, motivo: "contato_anonimizado" });
+    expect(atualizacoes).toHaveLength(0);
+    expect(inseridas).toHaveLength(0);
+  });
+
+  it("valor que não tem forma de e-mail: nada é gravado no cadastro", async () => {
+    for (const valor of ["ana arroba exemplo", "ana@exemplo", "ana @exemplo.com", "@exemplo.com"]) {
+      const { db, inseridas, atualizacoes } = dbDeTelefone({ ...FICHA_VAZIA }, { settings: EMAIL_LIGADO });
+      expect(await proporEmail(db, valor), valor).toEqual({ criada: false, motivo: "valor_invalido" });
+      expect(atualizacoes, "valor inválido não pode encostar em contacts").toHaveLength(0);
+      expect(inseridas).toHaveLength(0);
+    }
+  });
+
+  // ── O e-mail só entra sozinho quando ESTÁ na mensagem do turno ──────────
+
+  it("chamada SEM turno comprovado (token externo, outro job): proposta, mesmo com a opção ligada", async () => {
+    const { db, inseridas, atualizacoes, atividades } = dbDeTelefone({ ...FICHA_VAZIA }, { settings: EMAIL_LIGADO });
+
+    const r = await proporEmail(db, "ana@exemplo.com", "meu e-mail é ana@exemplo.com", { semTurno: true });
+
+    expect(r.criada, JSON.stringify(r)).toBe(true);
+    expect(atualizacoes, "sem a mensagem do turno o cadastro NÃO pode ser tocado").toHaveLength(0);
+    expect(inseridas).toHaveLength(1);
+    expect(atividades).toHaveLength(0);
+  });
+
+  it("e-mail que NÃO está na mensagem do cliente: proposta — o `trecho` do modelo não vale como prova", async () => {
+    for (const mensagem of [
+      "Pode mandar para o meu contador, por favor",
+      // Parecido não é igual: outro endereço que CONTÉM o proposto.
+      "meu e-mail é mariana@exemplo.com.br",
+      "ana@exemplo.com.br",
+      "",
+      null,
+    ]) {
+      const { db, inseridas, atualizacoes } = dbDeTelefone({ ...FICHA_VAZIA }, { settings: EMAIL_LIGADO });
+      // O trecho que o modelo escreveu TEM o e-mail; a mensagem real, não.
+      const r = await proporEmail(db, "ana@exemplo.com", "meu e-mail é ana@exemplo.com", { mensagem });
+      expect(r.criada, `${JSON.stringify(mensagem)} → ${JSON.stringify(r)}`).toBe(true);
+      expect(atualizacoes, JSON.stringify(mensagem)).toHaveLength(0);
+      expect(inseridas).toHaveLength(1);
+    }
+  });
+
+  it("e-mail escrito pelo cliente com outra caixa, pontuação ou em volta de texto: gravado", async () => {
+    for (const mensagem of [
+      "ANA@Exemplo.com",
+      "Claro! É ana@exemplo.com.",
+      "meu e-mail: <ana@exemplo.com>, pode mandar",
+      "segue\nana@exemplo.com\nobrigada",
+    ]) {
+      const { db, inseridas, atualizacoes } = dbDeTelefone({ ...FICHA_VAZIA }, { settings: EMAIL_LIGADO });
+      const r = await proporEmail(db, " Ana@Exemplo.com ", undefined, { mensagem });
+      expect(r, mensagem).toEqual({ criada: false, motivo: "aplicado_automaticamente", email: "ana@exemplo.com" });
+      expect(atualizacoes, mensagem).toHaveLength(1);
+      expect(inseridas, mensagem).toHaveLength(0);
+    }
+  });
+
+  it("a leitura da mensagem que FALHA lê como ausente: proposta, sem tocar o cadastro", async () => {
+    const { db, inseridas, atualizacoes } = dbDeTelefone({ ...FICHA_VAZIA }, { settings: EMAIL_LIGADO });
+    const r = await proporEmail(db, "ana@exemplo.com", undefined, {
+      leitor: async () => {
+        throw new Error("connection reset");
+      },
+    });
+    expect(r.criada, JSON.stringify(r)).toBe(true);
+    expect(atualizacoes).toHaveLength(0);
+    expect(inseridas).toHaveLength(1);
+  });
+
+  it("opção DESLIGADA não custa a leitura da mensagem; ligada, lê UMA vez", async () => {
+    const leitor = vi.fn(async () => "ana@exemplo.com");
+    const desligada = dbDeTelefone({ ...FICHA_VAZIA }, { settings: {} });
+    await proporEmail(desligada.db, "ana@exemplo.com", undefined, { leitor });
+    expect(leitor, "desligada, nenhuma consulta a mais").not.toHaveBeenCalled();
+
+    const ligada = dbDeTelefone({ ...FICHA_VAZIA }, { settings: EMAIL_LIGADO });
+    await proporEmail(ligada.db, "ana@exemplo.com", undefined, { leitor });
+    expect(leitor).toHaveBeenCalledTimes(1);
+
+    // Ficha que já tem e-mail nem chega a ler: trocar é sempre proposta.
+    leitor.mockClear();
+    const comEmail = dbDeTelefone({ ...FICHA_VAZIA, email: "antigo@exemplo.com" }, { settings: EMAIL_LIGADO });
+    await proporEmail(comEmail.db, "ana@exemplo.com", undefined, { leitor });
+    expect(leitor).not.toHaveBeenCalled();
+  });
+
+  // ── As guardas de contato DENTRO do UPDATE ──────────────────────────────
+
+  it("contato bloqueado ou fundido em outro: o UPDATE não casa, e o dado vira proposta (e-mail e telefone)", async () => {
+    for (const estado of [{ is_blocked: true }, { is_merged_into: "e4b0b7e0-0000-4000-8000-000000000005" }]) {
+      const email = dbDeTelefone({ ...FICHA_VAZIA, ...estado }, { settings: EMAIL_LIGADO });
+      const r1 = await proporEmail(email.db, "ana@exemplo.com");
+      expect(r1.criada, JSON.stringify({ estado, r1 })).toBe(true);
+      expect(email.atualizacoes, "a escrita foi tentada e o banco recusou").toHaveLength(1);
+      expect(email.atividades, "nada foi gravado, nada é anunciado").toHaveLength(0);
+      expect(email.inseridas).toHaveLength(1);
+
+      const telefone = dbDeTelefone({ ...FICHA_VAZIA, ...estado }, { settings: OPCAO_LIGADA });
+      const r2 = await proporDadoDoContato(telefone.db, {
+        organizationId: ORG,
+        contactId: CONTATO,
+        campo: "phone_number",
+        valor: "(11) 99999-8888",
+      });
+      expect(r2.criada, JSON.stringify({ estado, r2 })).toBe(true);
+      expect(telefone.atualizacoes).toHaveLength(1);
+      expect(telefone.atividades).toHaveLength(0);
+      expect(telefone.inseridas).toHaveLength(1);
+    }
   });
 });

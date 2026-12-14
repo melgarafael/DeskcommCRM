@@ -269,6 +269,14 @@ export type ActivityType =
    */
   | "contact_field_auto_applied"
   /**
+   * O E-MAIL ENTROU SOZINHO NA FICHA — o espelho da linha acima, com tipo
+   * próprio porque o TÍTULO da linha e o agrupamento do relatório de
+   * atividades saem do tipo: reusar o de cima poria "Telefone…" em cima de um
+   * e-mail. Emitida por `registrarEmailAplicadoNaTimeline`, só com a opção
+   * `organizations.settings.crm.email_de_ficha_vazia` ligada.
+   */
+  | "contact_email_auto_applied"
+  /**
    * O DOCUMENTO ENTROU NO CARD (#3316) — o anexo (PDF, imagem) registrado em
    * `crm_lead_attachments` pela rota de anexos do negócio.
    *
@@ -419,6 +427,7 @@ export const ACTIVITY_LABELS: Record<ActivityType, string> = {
   // digitação de alguém) e de onde veio. Só assim quem lê a linha do tempo não
   // vai procurar quem foi que digitou o número.
   contact_field_auto_applied: "Telefone informado pelo cliente aplicado automaticamente",
+  contact_email_auto_applied: "E-mail informado pelo cliente aplicado automaticamente",
   // Rótulo com objeto, como o resto ("Documento anexado", não "Anexou"): o que
   // quem lê a timeline do negócio precisa saber é que um documento entrou; qual
   // campo e qual arquivo saem do payload (`field_key`/`file_name`).

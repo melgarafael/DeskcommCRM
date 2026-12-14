@@ -27,12 +27,13 @@ import { createClient } from "@/lib/supabase/server";
 import { loadChannelRoutingSettings } from "@/lib/routing/channel-policies";
 import { configAssinatura } from "@/lib/messaging/assinatura";
 import { podeAdministrarEmpresa } from "@/lib/auth/pode-administrar-empresa";
-import { regrasDeCliente, telefoneDeFichaVaziaLigado, nomeInformadoLigado, duplicadosPorNomeLigado } from "@/lib/schemas/settings";
+import { regrasDeCliente, telefoneDeFichaVaziaLigado, emailDeFichaVaziaLigado, nomeInformadoLigado, duplicadosPorNomeLigado } from "@/lib/schemas/settings";
 import { AssinaturaForm } from "./_assinatura-form";
 import { ClientePelaVenda } from "./_clientePelaVenda";
 import { ChannelRoutingForm } from "./_channels-form";
 import { AtendimentoForm } from "./_form";
 import { TelefoneDeFichaVazia } from "./_telefoneDeFichaVazia";
+import { EmailDeFichaVazia } from "./_emailDeFichaVazia";
 import { NomeInformado } from "./_nomeInformado";
 import { PersonaHumana } from "./_personaHumana";
 import { personaHumanaLigada } from "@/lib/agent-engine/persona-humana";
@@ -86,6 +87,8 @@ export default async function AtendimentoSettingsPage() {
   // (`telefoneDeFichaVaziaLigado`): a tela não pode mostrar ligado o que o
   // `proporDadoDoContato` lê como desligado.
   const telefoneDeFichaVazia = telefoneDeFichaVaziaLigado({ crm: settings.crm });
+  // O espelho para o e-mail, com chave própria e pela mesma régua do servidor.
+  const emailDeFichaVazia = emailDeFichaVaziaLigado({ crm: settings.crm });
   // #3644 — as duas chaves da regra da venda, lidas pela MESMA régua que o
   // nascimento do lead aplica (`regrasDeCliente`): a tela não pode mostrar
   // ligado o que o roteamento lê como desligado.
@@ -146,6 +149,11 @@ export default async function AtendimentoSettingsPage() {
       <NomeInformado ligada={nomeInformadoLigado({ crm: settings.crm })} idioma={idioma} podeMudar={podeAdministrarEmpresa(user, activeOrg)} />
       <TelefoneDeFichaVazia
         ligada={telefoneDeFichaVazia}
+        idioma={idioma}
+        podeMudar={podeAdministrarEmpresa(user, activeOrg)}
+      />
+      <EmailDeFichaVazia
+        ligada={emailDeFichaVazia}
         idioma={idioma}
         podeMudar={podeAdministrarEmpresa(user, activeOrg)}
       />

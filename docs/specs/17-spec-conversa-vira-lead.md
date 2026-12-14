@@ -114,8 +114,14 @@ Note a assimetria que ficaria sem esta decisão: o `pushName` do WhatsApp é CON
 e, nesta contribuição, nome vazio em **Configurações → Distribuição de atendimento**. O nome
 exige seleção pela capacidade `crm_propose_contact_field`, mensagem inbound real do próprio
 contato, contexto e revisão do runtime, correspondência com o texto e CAS que preserva edição
-humana. As opções vêm desligadas; nome existente diferente, e-mail e nascimento continuam
-aguardando revisão. O percurso e seus limites estão em
+humana. A organização também pode permitir preencher o e-mail vazio (opção própria, espelho da
+do telefone: só ficha sem e-mail, com a trava dentro da escrita, auditoria e linha na timeline).
+O e-mail tem uma exigência a mais: só entra sozinho dentro de um turno de atendimento comprovado
+pelo runtime (a mesma prova de origem do nome) e quando aparece, inteiro, no texto da mensagem de
+entrada daquele turno; fora disso é proposta.
+Para a opção do nome, o nome provisório que o chat no site dá ao visitante conta como vazio
+quando a conversa do turno é desse canal. As opções vêm desligadas; nome, telefone ou e-mail
+existente diferente e nascimento continuam aguardando revisão. O percurso e seus limites estão em
 [`Aviso de transferência humana e nome informado`](../features/atendimento-alerta-humano-nome-informado.md).
 A aplicação automática do nome registra auditoria, muda a ficha e deixa uma linha na timeline
 do contato (como o telefone aplicado); não grava consentimento. A seção abaixo descreve a confirmação humana, não transforma a

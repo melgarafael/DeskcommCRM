@@ -16,6 +16,8 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { performHumanHandoff } from "@/lib/agent-engine/agent/human-handoff";
+import { CANAL_WEBCHAT, NOME_DO_VISITANTE } from "@/lib/channels/webchat/nome-do-visitante";
+import { lerMensagemDoTurno } from "@/lib/contacts/email-informado";
 import { registrarNomeInformado } from "@/lib/contacts/nome-informado";
 
 import { GOV_ORG, GOV_SESSION, seedGov, sql } from "./gov-helpers";
@@ -33,6 +35,18 @@ const C_H2 = "dddddddd-3784-4000-8000-0000000000a4";
 const V_H2 = "dddddddd-3784-4000-8000-0000000000b4";
 const C_H3 = "dddddddd-3784-4000-8000-0000000000a5";
 const V_H3 = "dddddddd-3784-4000-8000-0000000000b5";
+// O visitante do chat no site: nasce com o nome PROVISÓRIO em `name` e `display_name`.
+const C_SITE = "dddddddd-3784-4000-8000-0000000000a6";
+const V_SITE = "dddddddd-3784-4000-8000-0000000000b6";
+const M_SITE = "dddddddd-3784-4000-8000-0000000000c6";
+// O mesmo nome provisório, numa conversa que NÃO é do chat no site.
+const C_SITE_WA = "dddddddd-3784-4000-8000-0000000000a7";
+const V_SITE_WA = "dddddddd-3784-4000-8000-0000000000b7";
+const M_SITE_WA = "dddddddd-3784-4000-8000-0000000000c7";
+// Chat no site, nome provisório, mas com um apelido que não é o provisório.
+const C_SITE_AP = "dddddddd-3784-4000-8000-0000000000a8";
+const V_SITE_AP = "dddddddd-3784-4000-8000-0000000000b8";
+const M_SITE_AP = "dddddddd-3784-4000-8000-0000000000c8";
 
 const PORTA = process.env.TEST_DB_PORT ?? "54329";
 const pool = new pg.Pool({ connectionString: `postgres://postgres:postgres@127.0.0.1:${PORTA}/postgres`, max: 2 });
@@ -46,6 +60,10 @@ const AVISO_LIGADO = `insert into public.config_aviso_de_caso (organization_id, 
 async function nome(id: string) {
   const { rows } = await pool.query<{ name: string | null }>(`select name from contacts where id=$1`, [id]);
   return rows[0]?.name ?? null;
+}
+async function apelido(id: string) {
+  const { rows } = await pool.query<{ display_name: string | null }>(`select display_name from contacts where id=$1`, [id]);
+  return rows[0]?.display_name ?? null;
 }
 async function audits(id: string) {
   const { rows } = await pool.query<{ n: string }>(`select count(*)::text n from api_audit_log where action='contact.field_auto_applied' and resource_id=$1`, [id]);
@@ -75,6 +93,18 @@ beforeAll(async () => {
     insert into public.messages (id, organization_id, conversation_id, channel_session_id, contact_id, type, direction, body, service_revision) values
       ('${M_VAZIO}','${GOV_ORG}','${V_VAZIO}','${GOV_SESSION}','${C_VAZIO}','text','inbound','Meu nome é Maria Silva',1),
       ('${M_CHEIO}','${GOV_ORG}','${V_CHEIO}','${GOV_SESSION}','${C_CHEIO}','text','inbound','Maria Silva',1);
+    insert into public.contacts (id, organization_id, display_name, name) values
+      ('${C_SITE}','${GOV_ORG}','${NOME_DO_VISITANTE}','${NOME_DO_VISITANTE}'),
+      ('${C_SITE_WA}','${GOV_ORG}','${NOME_DO_VISITANTE}','${NOME_DO_VISITANTE}'),
+      ('${C_SITE_AP}','${GOV_ORG}','Apelido do canal','${NOME_DO_VISITANTE}') on conflict do nothing;
+    insert into public.conversations (id, organization_id, contact_id, channel_session_id, status, channel) values
+      ('${V_SITE}','${GOV_ORG}','${C_SITE}','${GOV_SESSION}','ai_handling','${CANAL_WEBCHAT}'),
+      ('${V_SITE_WA}','${GOV_ORG}','${C_SITE_WA}','${GOV_SESSION}','ai_handling','whatsapp'),
+      ('${V_SITE_AP}','${GOV_ORG}','${C_SITE_AP}','${GOV_SESSION}','ai_handling','${CANAL_WEBCHAT}') on conflict do nothing;
+    insert into public.messages (id, organization_id, conversation_id, channel_session_id, contact_id, type, direction, body, service_revision) values
+      ('${M_SITE}','${GOV_ORG}','${V_SITE}','${GOV_SESSION}','${C_SITE}','text','inbound','Meu nome é Maria Silva',1),
+      ('${M_SITE_WA}','${GOV_ORG}','${V_SITE_WA}','${GOV_SESSION}','${C_SITE_WA}','text','inbound','Meu nome é Maria Silva',1),
+      ('${M_SITE_AP}','${GOV_ORG}','${V_SITE_AP}','${GOV_SESSION}','${C_SITE_AP}','text','inbound','Maria Silva',1);
   `);
   const { rows } = await pool.query(`select service_revision from messages where id=$1`, [M_VAZIO]);
   if (rows[0]?.service_revision == null) throw new Error("sonda: messages.service_revision não ficou 1 — instrumento inválido");
@@ -119,6 +149,66 @@ describe("nome informado contra Postgres", () => {
     const r2 = await registrarNomeInformado(pool, ids(C_VAZIO, V_VAZIO, M_VAZIO), "Maria Silva", nada);
     expect(r2.aplicado).toBe(false);
     expect(await audits(C_VAZIO)).toBe(1);
+  });
+});
+
+/**
+ * O PROVISÓRIO DO CHAT NO SITE conta como nome vazio — e só ele, só nesse canal.
+ *
+ * O que só o banco prova: que a régua do provisório está DENTRO do UPDATE (com o
+ * canal lido da conversa do turno), que o `display_name` acompanha só quando é o
+ * provisório, e que o mesmo texto em conversa de outro canal não é tocado.
+ */
+describe("nome provisório do chat no site contra Postgres", () => {
+  it("opção desligada: o provisório fica como está", async () => {
+    flag(false);
+    const r = await registrarNomeInformado(pool, ids(C_SITE, V_SITE, M_SITE), "Maria Silva", nada);
+    expect(r.aplicado).toBe(false);
+    expect(await nome(C_SITE)).toBe(NOME_DO_VISITANTE);
+    expect(await audits(C_SITE)).toBe(0);
+  });
+  it("provisório em conversa de outro canal: nunca sobrescreve", async () => {
+    flag(true);
+    const r = await registrarNomeInformado(pool, ids(C_SITE_WA, V_SITE_WA, M_SITE_WA), "Maria Silva", nada);
+    expect(r.aplicado).toBe(false);
+    expect(await nome(C_SITE_WA)).toBe(NOME_DO_VISITANTE);
+    expect(await apelido(C_SITE_WA)).toBe(NOME_DO_VISITANTE);
+    expect(await audits(C_SITE_WA)).toBe(0);
+  });
+  it("provisório no chat no site: grava nome e apelido uma vez, com 1 auditoria; replay não grava de novo", async () => {
+    flag(true);
+    const r = await registrarNomeInformado(pool, ids(C_SITE, V_SITE, M_SITE), "Maria Silva", nada);
+    expect(r).toEqual({ aplicado: true, nome: "Maria Silva" });
+    expect(await nome(C_SITE)).toBe("Maria Silva");
+    expect(await apelido(C_SITE)).toBe("Maria Silva");
+    expect(await audits(C_SITE)).toBe(1);
+    const r2 = await registrarNomeInformado(pool, ids(C_SITE, V_SITE, M_SITE), "Maria Silva", nada);
+    expect(r2.aplicado).toBe(false);
+    expect(await audits(C_SITE)).toBe(1);
+  });
+  it("apelido que não é o provisório fica como estava", async () => {
+    flag(true);
+    const r = await registrarNomeInformado(pool, ids(C_SITE_AP, V_SITE_AP, M_SITE_AP), "Maria Silva", nada);
+    expect(r).toEqual({ aplicado: true, nome: "Maria Silva" });
+    expect(await nome(C_SITE_AP)).toBe("Maria Silva");
+    expect(await apelido(C_SITE_AP)).toBe("Apelido do canal");
+  });
+});
+
+/**
+ * A MENSAGEM DO TURNO, relida para conferir o e-mail informado: só a mensagem de
+ * entrada do escopo que o runtime comprovou. É o texto que autoriza (ou não) a
+ * escrita automática do e-mail de ficha vazia.
+ */
+describe("mensagem do turno contra Postgres", () => {
+  it("devolve o corpo da mensagem de entrada do próprio escopo", async () => {
+    expect(await lerMensagemDoTurno(pool, ids(C_CHEIO, V_CHEIO, M_CHEIO))).toBe("Maria Silva");
+  });
+  it("outra organização, outro contato, outra conversa ou outra revisão: nada", async () => {
+    expect(await lerMensagemDoTurno(pool, ids(C_CHEIO, V_CHEIO, M_CHEIO, OUTRA_ORG))).toBeNull();
+    expect(await lerMensagemDoTurno(pool, ids(C_VAZIO, V_CHEIO, M_CHEIO))).toBeNull();
+    expect(await lerMensagemDoTurno(pool, ids(C_CHEIO, V_VAZIO, M_CHEIO))).toBeNull();
+    expect(await lerMensagemDoTurno(pool, { ...ids(C_CHEIO, V_CHEIO, M_CHEIO), serviceRevision: 2 })).toBeNull();
   });
 });
 

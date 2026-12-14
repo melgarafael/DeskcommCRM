@@ -73,13 +73,18 @@ CONFIRMADO pelo código:
   apresentação ancorada, como “Meu nome é Maria Silva”. Exige pelo menos duas partes, limita
   tamanho e caracteres, e recusa conteúdo misto e nomes de terceiros dentro de frases.
 - A escrita exige nome vazio, mesma mensagem e revisão, opção ainda ligada e contato elegível.
+  O nome provisório que o chat no site dá ao visitante conta como vazio, só quando é exatamente
+  ele e a conversa do turno é do canal do chat no site; nesse caso o apelido (`display_name`)
+  acompanha na mesma escrita, se também for o provisório.
   Conversa terminal, grupo, anonimização, bloqueio, mescla, contato pessoal, responsável humano,
   `force_human` e pausa humana impedem essa aplicação automática. `guardServiceEffect` é chamado
   antes de escrever, e o SQL revalida o escopo e o estado na própria escrita.
 - Atualização e `contact.field_auto_applied` em `api_audit_log` ficam no mesmo statement. Duas
   chamadas concorrentes não substituem um nome confirmado pela equipe. O ajuste da opção gera
   `crm.nome_informado_alterado`, com suporte somente leitura, autorização, MFA e CAS de settings.
-- Nome já preenchido, e-mail e nascimento continuam exigindo revisão. O apelido do WhatsApp é
+- Nome já preenchido e nascimento continuam exigindo revisão; o e-mail também, salvo o de ficha
+  sem e-mail quando a organização liga a opção própria dele e o e-mail aparece na mensagem de
+  entrada do turno (mesma prova de origem do nome; MCP externo e outros jobs seguem em proposta). O apelido do WhatsApp é
   separado. As regras anteriores para telefone vazio são preservadas. Só o retorno
   `aplicado_automaticamente` autoriza o modelo a dizer que o dado foi salvo.
 

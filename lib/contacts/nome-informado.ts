@@ -1,6 +1,7 @@
 /** Nome selecionado pela tool; o servidor comprova a origem e limita a escrita. */
 import type { Queryable, JobRow } from '@/lib/agent-engine/queue/queue';
 import type { ServiceBoundary } from '@/lib/atendimento/fronteira';
+import { CANAL_WEBCHAT, NOME_DO_VISITANTE } from '@/lib/channels/webchat/nome-do-visitante';
 import type { McpContext } from '@/lib/mcp/types';
 
 const PARTICULAS = new Set(['da', 'das', 'de', 'do', 'dos', 'e']);
@@ -65,8 +66,18 @@ export type ResultadoNomeInformado =
   | { aplicado: true; nome: string }
   | { aplicado: false; textoOriginal?: string };
 
+/**
+ * O chat no site cria o contato com o nome PROVISÓRIO (`NOME_DO_VISITANTE`), então a ficha do
+ * visitante nunca está "sem nome" e a exceção jamais valeria para ele. O provisório conta como
+ * vazio só quando é EXATAMENTE ele e a conversa do turno é do próprio chat no site: o mesmo texto
+ * em outro canal foi digitado por alguém e segue protegido como qualquer nome.
+ */
+function nomeAindaVazio(nome: string | null, canal: string | null | undefined): boolean {
+  return !nome?.trim() || (canal === CANAL_WEBCHAT && nome === NOME_DO_VISITANTE);
+}
+
 // Não recebe trecho do modelo. Escopo e opção valem na leitura E na escrita.
-const LER = `select m.body, c.name
+const LER = `select m.body, c.name, cv.channel
  from messages m
  join conversations cv on cv.id=m.conversation_id and cv.organization_id=m.organization_id
  join contacts c on c.id=cv.contact_id and c.organization_id=cv.organization_id
@@ -82,8 +93,13 @@ const LER = `select m.body, c.name
 
 // Nome vazio + mensagem/revisão iguais protegem edição humana e replay.
 // Auditoria no mesmo statement: falha de auditoria também reverte o UPDATE.
+// $8/$9 = canal e nome provisório do chat no site: a MESMA régua de `nomeAindaVazio`, dentro do
+// UPDATE (não é ler e depois decidir). O `display_name` só acompanha quando também é o provisório:
+// a ingestão do chat grava os dois juntos, e o apelido que veio de outro canal não é tocado.
 const GRAVAR = `with aplicado as (
- update contacts c set name=$6, updated_at=now()
+ update contacts c set name=$6,
+   display_name=case when cv.channel=$8 and c.display_name=$9 then $6 else c.display_name end,
+   updated_at=now()
  from conversations cv, messages m, organizations o
  where c.organization_id=$1 and c.id=$2 and cv.id=$3 and m.id=$4
    and cv.organization_id=c.organization_id and cv.contact_id=c.id
@@ -93,7 +109,8 @@ const GRAVAR = `with aplicado as (
    and cv.assigned_to_user_id is null and (cv.bot_silenced_until is null or cv.bot_silenced_until<=now())
    and cv.status not in ('closed','archived','resolved')
    and not c.is_anonymized and not c.is_personal and not c.is_blocked and not c.force_human
-   and c.is_merged_into is null and nullif(btrim(c.name),'') is null
+   and c.is_merged_into is null
+   and (nullif(btrim(c.name),'') is null or (cv.channel=$8 and c.name=$9))
    and o.settings->'crm'->'nome_informado_no_atendimento'='true'::jsonb
  returning c.id, c.name
 ), registro as (
@@ -110,13 +127,14 @@ export async function registrarNomeInformado(
   antesDeGravar: () => Promise<void>,
 ): Promise<ResultadoNomeInformado> {
   const parametros = [ids.organizationId, ids.contactId, ids.conversationId, ids.messageId, ids.serviceRevision];
-  const { rows } = await db.query<{ body: string; name: string | null }>(LER, parametros);
+  const { rows } = await db.query<{ body: string; name: string | null; channel?: string | null }>(LER, parametros);
   const origem = rows[0];
   if (!origem || typeof origem.body !== 'string') return { aplicado: false };
   const proposta = { aplicado: false as const, textoOriginal: origem.body };
   const nome = nomeCorrespondeAMensagem(valorSelecionadoPelaTool, origem.body);
-  if (!nome || origem.name?.trim()) return proposta;
+  if (!nome || !nomeAindaVazio(origem.name, origem.channel)) return proposta;
   await antesDeGravar();
-  const gravado = await db.query<{ id: string; name: string }>(GRAVAR, [...parametros, nome, origem.body]);
+  const gravado = await db.query<{ id: string; name: string }>(GRAVAR,
+    [...parametros, nome, origem.body, CANAL_WEBCHAT, NOME_DO_VISITANTE]);
   return gravado.rows[0] ? { aplicado: true, nome: gravado.rows[0].name } : proposta;
 }

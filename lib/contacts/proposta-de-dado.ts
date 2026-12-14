@@ -24,6 +24,23 @@
  * decisão usa no `status pending`), nenhum outro campo grava sem decisão
  * humana, e valor que não vira E.164 continua só como proposta.
  *
+ * ─── O ESPELHO: E-MAIL DE FICHA VAZIA ───────────────────────────────────────
+ *
+ * A mesma exceção, com interruptor PRÓPRIO
+ * (`organizations.settings.crm.email_de_ficha_vazia`, também desligado por
+ * padrão; `lerEmailDeFichaVazia`): e-mail válido em ficha SEM e-mail é gravado
+ * na hora, com a trava `email is null` DENTRO do UPDATE, o mesmo merge de
+ * `consent` e as mesmas duas trilhas. E-mail que SUBSTITUIRIA outro, e-mail de
+ * outro contato (23505), corrida perdida e erro continuam virando proposta. Não
+ * há evento: o PATCH da ficha não emite nenhum ao ganhar e-mail.
+ *
+ * ⚠️ E O E-MAIL TEM UMA EXIGÊNCIA A MAIS QUE O TELEFONE: só é gravado quando
+ * APARECE NA MENSAGEM DE ENTRADA DO TURNO (`dados.mensagemDoTurno`, que só a
+ * ferramenta com a prova de origem do runtime passa — a mesma do nome). Sem
+ * turno comprovado (token externo, outro job) ou sem o e-mail no texto do
+ * cliente, o desfecho é a proposta de sempre: o modelo não grava e-mail
+ * inventado nem um que não foi dito nesta mensagem.
+ *
  * A gravação deixa DUAS trilhas, e elas são diferentes de propósito:
  * a auditoria `contact.field_auto_applied` (quem audita) e a atividade
  * `contact_field_auto_applied` na timeline do contato (quem opera, e que só tem
@@ -42,7 +59,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import {
+  lerEmailDeFichaVazia,
   lerTelefoneDeFichaVazia,
+  registrarEmailAplicadoNaTimeline,
   registrarTelefoneAplicadoNaTimeline,
 } from "@/lib/contacts/telefone-aplicado";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -51,6 +70,8 @@ import { logger } from "@/lib/logger";
 import { PHONE_REGEX } from "@/lib/schemas/contacts";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { normalizePhoneBR } from "@/lib/webhooks/inbound";
+
+import { emailApareceNaMensagem } from "./email-informado";
 
 /**
  * Os campos que a IA pode propor. Fechado, e igual ao CHECK de
@@ -79,7 +100,14 @@ export type ResultadoDaProposta =
    * E.164. Motivo fora de `MotivoSemProposta` de propósito: quem lê o tipo
    * precisa ver que este desfecho tem `telefone` e que ele não é uma recusa.
    */
-  | { criada: false; motivo: "aplicado_automaticamente"; telefone: string };
+  | { criada: false; motivo: "aplicado_automaticamente"; telefone: string }
+  /**
+   * O mesmo desfecho para o E-MAIL de ficha vazia: GRAVADO, já normalizado
+   * (sem espaços nas pontas, em minúsculas). Variante própria, e não um campo
+   * opcional na de cima: quem lê distingue as duas por `"email" in r`, e o
+   * formato do desfecho do telefone fica exatamente como era.
+   */
+  | { criada: false; motivo: "aplicado_automaticamente"; email: string };
 
 export interface DadosDaProposta {
   organizationId: string;
@@ -93,6 +121,17 @@ export interface DadosDaProposta {
   agentId?: string | null;
   /** Dias até vencer. Proposta sem prazo vira badge permanente. */
   diasDePrazo?: number;
+  /**
+   * O texto da mensagem de ENTRADA do turno, relido no banco por quem tem a
+   * prova de origem do runtime (`origemConfiavelDoNome` + `lerMensagemDoTurno`).
+   * NUNCA o `trecho` do modelo. É o que autoriza a escrita automática do
+   * e-mail; quem não tem turno comprovado simplesmente não passa — e o e-mail
+   * vira proposta.
+   *
+   * É função, e não texto, para a leitura só acontecer quando a opção da
+   * organização está ligada: desligada (o padrão), nenhuma consulta a mais.
+   */
+  mensagemDoTurno?: (() => Promise<string | null>) | null;
 }
 
 /** Prazo padrão. Uma semana é tempo de alguém abrir o CRM sem ser incômodo. */
@@ -216,14 +255,15 @@ export async function proporDadoDoContato(
   //
   // Só TELEFONE, só ficha SEM número, só valor que vira E.164 — E só com a
   // opção da organização LIGADA. Quem JÁ tem número nem chega aqui (`atual` não
-  // é vazio) — trocar telefone continua exigindo decisão humana, e os outros
-  // campos (e-mail, nome, nascimento) continuam só como proposta.
+  // é vazio) — trocar telefone continua exigindo decisão humana, e nome e
+  // nascimento continuam só como proposta aqui (o e-mail tem o ramo próprio,
+  // com a opção própria, logo abaixo).
   //
   // ⚠️ A ORDEM DAS DUAS CONDIÇÕES É O DESENHO: o interruptor é lido DEPOIS de
   // as condições de dado se cumprirem (para não custar uma leitura de
-  // `organizations` em toda proposta de e-mail do produto) e ANTES do UPDATE.
-  // Desligado — que é o padrão de toda instalação —, o fluxo cai direto na
-  // proposta de sempre; nada mais neste arquivo muda de comportamento.
+  // `organizations` em proposta de nome, de nascimento ou de troca de número)
+  // e ANTES do UPDATE. Desligado — que é o padrão de toda instalação —, o
+  // fluxo cai direto na proposta de sempre.
   if (campo === "phone_number" && !atual?.trim()) {
     const e164 = telefoneE164(dados.valor);
     if (e164 && (await lerTelefoneDeFichaVazia(db, organizationId))) {
@@ -251,6 +291,53 @@ export async function proporDadoDoContato(
           trecho: dados.trecho ?? null,
         });
         return { criada: false, motivo: "aplicado_automaticamente", telefone: e164 };
+      }
+    }
+  }
+
+  // ── E-MAIL DE FICHA VAZIA: O ESPELHO DO RAMO ACIMA ────────────────────────
+  //
+  // Só E-MAIL, só ficha SEM e-mail — E só com a opção PRÓPRIA da organização
+  // LIGADA. O valor já passou pela régua de forma (`valorAceitavel`, a mesma do
+  // CHECK `contacts_email_format`) e o que se grava é o normalizado, igual ao
+  // que a confirmação humana gravaria (`valor_proposto`). Quem JÁ tem e-mail
+  // nem chega aqui: trocar continua exigindo decisão humana.
+  //
+  // A ordem é a mesma do telefone: o interruptor é lido DEPOIS de as condições
+  // de dado se cumprirem e ANTES do UPDATE — o que custa UMA leitura de
+  // `organizations` por proposta de e-mail em ficha vazia feita dentro de um
+  // turno (e nenhuma fora dele). Desligado — o padrão —, o fluxo cai direto na
+  // proposta de sempre.
+  //
+  // E a exigência que o telefone não tem: o e-mail precisa APARECER na
+  // mensagem de entrada do turno. Sem `mensagemDoTurno` (chamada fora de um
+  // turno comprovado), com a leitura falhando ou sem o e-mail no texto do
+  // cliente, nada é gravado.
+  if (campo === "email" && !atual?.trim() && dados.mensagemDoTurno) {
+    if (
+      (await lerEmailDeFichaVazia(db, organizationId)) &&
+      (await emailEstaNaMensagemDoTurno(valor, dados.mensagemDoTurno))
+    ) {
+      const gravado = await gravarEmailDeFichaVazia(db, {
+        organizationId,
+        contactId,
+        email: valor,
+        consentAtual: ((contato as Record<string, unknown>).consent as Record<string, unknown> | null) ?? null,
+      });
+      // Só o UPDATE que casou UMA linha encerra aqui. E-mail de OUTRO contato
+      // vivo (índice `uniq_contacts_org_email` → 23505), corrida perdida (0
+      // linhas) e erro de banco caem na proposta de sempre.
+      if (gravado) {
+        // O rastro visível, como o do telefone: nunca lança, e não desfaz a
+        // escrita que descreve.
+        await registrarEmailAplicadoNaTimeline(db, {
+          organizationId,
+          contactId,
+          email: valor,
+          agentId: dados.agentId ?? null,
+          trecho: dados.trecho ?? null,
+        });
+        return { criada: false, motivo: "aplicado_automaticamente", email: valor };
       }
     }
   }
@@ -337,6 +424,13 @@ async function gravarTelefoneDeFichaVazia(
     .eq("organization_id", p.organizationId)
     .eq("id", p.contactId)
     .is("phone_number", null)
+    // As guardas de CONTATO também vão DENTRO do UPDATE, como no SQL do nome
+    // (`lib/contacts/nome-informado.ts`): a leitura confere a anonimização, mas
+    // entre ela e a escrita o contato pode ter sido anonimizado, bloqueado ou
+    // fundido em outro — e dado novo não entra em nenhum dos três.
+    .eq("is_anonymized", false)
+    .eq("is_blocked", false)
+    .is("is_merged_into", null)
     .select("id");
 
   if (error) return false;
@@ -368,6 +462,79 @@ async function gravarTelefoneDeFichaVazia(
   });
 
   return true;
+}
+
+/**
+ * O e-mail está no texto que o cliente escreveu neste turno? Qualquer falha na
+ * leitura responde NÃO: o desfecho vira proposta, que é onde a pessoa decide.
+ */
+async function emailEstaNaMensagemDoTurno(
+  email: string,
+  lerMensagem: () => Promise<string | null>,
+): Promise<boolean> {
+  try {
+    const texto = await lerMensagem();
+    return typeof texto === "string" && emailApareceNaMensagem(email, texto);
+  } catch (err) {
+    logger.warn("[email-de-ficha-vazia] leitura da mensagem do turno falhou", {
+      erro: err instanceof Error ? err.message : String(err),
+    });
+    return false;
+  }
+}
+
+/**
+ * A ESCRITA do e-mail de ficha vazia — a mesma forma de
+ * `gravarTelefoneDeFichaVazia`, e a mesma TRAVA: um UPDATE só, com
+ * `email is null` DENTRO dele. Não é "ler e depois decidir": é o banco
+ * recusando a escrita se a ficha ganhou e-mail nesse meio tempo — ou se o
+ * contato foi anonimizado, bloqueado ou fundido em outro.
+ *
+ * `consent` entra no MESMO ato, em merge por finalidade, com a mesma base legal
+ * do telefone (L-05 transactional).
+ *
+ * ⚠️ SEM EVENTO, e é de propósito: o telefone emite `contact.phone_added`
+ * porque o PATCH da ficha emite; para o e-mail o PATCH não tem evento de
+ * transição (`app/api/v1/contacts/_handler.ts`), então este caminho também não
+ * inventa um.
+ *
+ * @returns `true` só quando UMA linha foi gravada.
+ */
+async function gravarEmailDeFichaVazia(
+  db: SupabaseClient,
+  p: {
+    organizationId: string;
+    contactId: string;
+    email: string;
+    consentAtual: Record<string, unknown> | null;
+  },
+): Promise<boolean> {
+  const { data, error } = await db
+    .from("contacts")
+    .update({
+      email: p.email,
+      consent: {
+        ...(p.consentAtual ?? {}),
+        transactional: {
+          granted: true,
+          granted_at: new Date().toISOString(),
+          source: "informado pelo titular em atendimento; aplicado automaticamente sem decisão humana",
+        },
+      },
+    })
+    .eq("organization_id", p.organizationId)
+    .eq("id", p.contactId)
+    .is("email", null)
+    // As mesmas guardas de contato do telefone e do nome, DENTRO do UPDATE.
+    .eq("is_anonymized", false)
+    .eq("is_blocked", false)
+    .is("is_merged_into", null)
+    .select("id");
+
+  // 23505 (e-mail de outro contato), erro de banco e corrida perdida (0 linhas):
+  // nada aconteceu, nada é anunciado.
+  if (error) return false;
+  return Array.isArray(data) && data.length === 1;
 }
 
 /**
