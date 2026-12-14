@@ -76,6 +76,8 @@ export const resultadoSchema = z.object({
   lead_id: z.string().uuid(),
   resultado: z.enum(Object.keys(RESULTADOS) as [ResultadoDaLigacao, ...ResultadoDaLigacao[]]),
   nota: z.string().trim().max(1000).optional(),
+  /** Qual roteiro da lista o vendedor seguiu. Opcional: funil de um roteiro só não manda. */
+  roteiro_id: z.string().regex(/^[a-z0-9-]{1,64}$/).optional(),
 });
 
 export const roteiroSchema = z.object({ roteiro: z.string().trim().min(1).max(10_000) });
