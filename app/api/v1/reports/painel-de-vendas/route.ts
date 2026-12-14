@@ -107,21 +107,26 @@ export async function GET(req: NextRequest): Promise<Response> {
   const supabase = await createClient();
 
   // ─── 1. Negócios ganhos e perdidos fechados na janela ─────────────────────
-  const leitura = await lerPaginado<NegocioDoPainel>(async (inicio, fim, contar) => {
+  // A win only counts without a recorded sale on ANY date. Fetch one match
+  // per deal so the PostgREST row cap cannot hide another deal's sales.
+  type NegocioDaConsulta = NegocioDoPainel & { vendas_registradas: { id: string }[] };
+  const leitura = await lerPaginado<NegocioDaConsulta>(async (inicio, fim, contar) => {
     const { data, error, count } = await supabase
       .from("crm_leads")
       .select(
-        "id, status, closed_at, value_cents, currency, pipeline_id, tags, contact_id, title, owner_user_id",
+        "id, status, closed_at, value_cents, currency, pipeline_id, tags, contact_id, title, owner_user_id, vendas_registradas(id)",
         contar ? { count: "exact" } : undefined,
       )
       .eq("organization_id", org.orgId)
+      .eq("vendas_registradas.organization_id", org.orgId)
+      .limit(1, { referencedTable: "vendas_registradas" })
       .in("status", ["won", "lost"])
       .gte("closed_at", janela.from)
       .lt("closed_at", janela.to)
       .order("closed_at", { ascending: false })
       .order("id", { ascending: true })
       .range(inicio, fim);
-    return { data: (data ?? []) as NegocioDoPainel[], error, count: count ?? null };
+    return { data: (data ?? []) as NegocioDaConsulta[], error, count: count ?? null };
   });
   if (leitura.erro) {
     // O erro SOBE: engolir transformaria falha de leitura em "não houve venda".
@@ -158,16 +163,9 @@ export async function GET(req: NextRequest): Promise<Response> {
 
   // ─── 4. Quais negócios GANHOS da janela têm venda registrada (qualquer data) ─
   const comVendaRegistrada = new Set<string>();
-  const idsGanhos = leitura.linhas.filter((n) => n.status === "won" && n.id).map((n) => n.id as string);
-  for (let i = 0; i < idsGanhos.length; i += LOTE) {
-    const { data, error } = await supabase
-      .from("vendas_registradas")
-      .select("lead_id")
-      .eq("organization_id", org.orgId)
-      .in("lead_id", idsGanhos.slice(i, i + LOTE));
-    if (error) return fail("internal_error", error.message, 500, { requestId });
-    for (const linha of (data ?? []) as Array<{ lead_id: string | null }>) {
-      if (linha.lead_id) comVendaRegistrada.add(linha.lead_id);
+  for (const negocio of leitura.linhas) {
+    if (negocio.status === "won" && negocio.id && negocio.vendas_registradas.length > 0) {
+      comVendaRegistrada.add(negocio.id);
     }
   }
 
