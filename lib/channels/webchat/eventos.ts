@@ -168,31 +168,40 @@ export async function lerSaidasNovas(
     .limit(p.limite);
   if (error) throw new Error("webchat_leitura_de_saidas_falhou");
 
-  const linhas = (data ?? []) as Array<{
-    id: string;
-    type: string;
-    body: string | null;
-    created_at: string;
-    media_storage_path?: string | null;
-    media_url?: string | null;
-    media_mime?: string | null;
-    metadata?: unknown;
-  }>;
-  return linhas.map((l) => {
-    const saida: SaidaParaEntregar = { id: l.id, texto: l.body ?? "", em: l.created_at };
-    if (l.type === "image" || l.type === "document") {
-      const caminho = l.media_storage_path ?? null;
-      saida.midia = {
-        tipo: l.type === "image" ? "imagem" : "documento",
-        caminho,
-        urlExterna: l.media_url ?? null,
-        mime: l.media_mime ?? null,
-        // O nome que o atendente ou o material deu (#4457); sem ele, o fim do caminho.
-        nome: nomeOriginalDaMensagem(l.metadata) ?? (caminho ? caminho.split("/").pop() || null : null),
-      };
-    }
-    return saida;
-  });
+  return ((data ?? []) as LinhaDeSaida[]).map(saidaDaLinha);
+}
+
+/** As colunas de `messages` que viram uma saída para a janela. */
+export interface LinhaDeSaida {
+  id: string;
+  type: string;
+  body: string | null;
+  created_at: string;
+  media_storage_path?: string | null;
+  media_url?: string | null;
+  media_mime?: string | null;
+  metadata?: unknown;
+}
+
+/**
+ * A saída que a janela mostra, a partir da linha de `messages`. A mídia sai ainda sem URL: a
+ * assinatura é de `montarEvento`. Usada pelo fluxo ao vivo e pelo histórico (`historico.ts`),
+ * para os dois desenharem a mesma mensagem do mesmo jeito.
+ */
+export function saidaDaLinha(l: LinhaDeSaida): SaidaParaEntregar {
+  const saida: SaidaParaEntregar = { id: l.id, texto: l.body ?? "", em: l.created_at };
+  if (l.type === "image" || l.type === "document") {
+    const caminho = l.media_storage_path ?? null;
+    saida.midia = {
+      tipo: l.type === "image" ? "imagem" : "documento",
+      caminho,
+      urlExterna: l.media_url ?? null,
+      mime: l.media_mime ?? null,
+      // O nome que o atendente ou o material deu (#4457); sem ele, o fim do caminho.
+      nome: nomeOriginalDaMensagem(l.metadata) ?? (caminho ? caminho.split("/").pop() || null : null),
+    };
+  }
+  return saida;
 }
 
 export interface MontarEventoParams {

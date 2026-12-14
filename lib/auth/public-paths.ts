@@ -268,6 +268,9 @@ export const PUBLIC_PATHS: RegExp[] = [
   /^\/api\/v1\/webchat\/mensagens$/,
   /^\/api\/v1\/webchat\/eventos$/,
   /^\/api\/v1\/webchat\/abertura$/,
+  // O HISTÓRICO da conversa do visitante, para a janela redesenhar depois de uma recarga. Mesma
+  // regra de `eventos`: o token vai no cabeçalho, e a conversa sai do token, nunca do pedido.
+  /^\/api\/v1\/webchat\/historico$/,
   // A APARÊNCIA DA BOLHA: quem pede é o `webchat.js` na página do cliente, sem sessão. Só devolve
   // frase, imagem e cor da bolha da conexão que a chave pública identifica
   // (`app/api/v1/webchat/bolha/[chave]/route.ts`). A chave tem a mesma forma de `/chat/<chave>`.
