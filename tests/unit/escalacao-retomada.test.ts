@@ -164,6 +164,20 @@ function fazerSupabase(cenario: CenarioBanco, cap: Captura) {
   return {
     from,
     rpc: (fn: string, args: Record<string, unknown>) => {
+      if (fn === "fn_conversation_patch") {
+        // O dublê faz o que a função faz (#6122): grava e remove SÓ as chaves
+        // nomeadas sobre o metadata de AGORA e devolve a linha. Entra como escrita
+        // na conversa, não em `cap.rpc`: os casos medem o metadata resultante.
+        const atual = cenario.conversa?.metadata;
+        const metadata: Record<string, unknown> = {
+          ...(atual && typeof atual === "object" ? (atual as Record<string, unknown>) : {}),
+          ...(args.p_metadata_set as Record<string, unknown>),
+        };
+        for (const chave of args.p_metadata_remove as string[]) delete metadata[chave];
+        cenario.conversa = { ...(cenario.conversa ?? {}), metadata };
+        cap.updates.push({ tabela: "conversations", valores: { metadata } });
+        return Promise.resolve({ data: cenario.conversa, error: null });
+      }
       cap.rpc.push({ fn, args });
       if (fn === "emit_event") {
         return Promise.resolve({ data: null, error: cenario.erroDoEmitEvent ?? null });

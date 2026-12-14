@@ -77,6 +77,7 @@ import { resolveActiveLeadForContact, type LeadCandidate } from "@/lib/leads/act
 import { logger } from "@/lib/logger";
 import { autorizarContatoParaIA } from "@/lib/ai/elegibilidade/autorizacao";
 import { limparSetorDaIaNaDevolucao } from "@/lib/atendimento/setor-da-conversa";
+import { patchDaConversa } from "@/lib/conversations/patch-da-conversa";
 import {
   CHAVE_DA_RETOMADA_DA_IA,
   lerMarcaDeRetomada,
@@ -87,26 +88,6 @@ import {
 import { createAdminClient } from "@/lib/supabase/admin";
 
 import { lerContinuidadeHumana, type ContinuidadeHumana } from "./continuidade";
-
-/**
- * O `metadata` da conversa com a marca da retomada posta, preservando o resto.
- *
- * Extraído para que a marca possa ser gravada SOZINHA, antes da soltura da trava
- * (#6117), com a MESMA regra de merge que a escrita da devolução usa depois. Duas
- * cópias do merge seriam duas chances de uma delas esquecer uma chave do jsonb.
- */
-function metadataComMarcaDaRetomada(
-  metadata: unknown,
-  por: QuemDevolveu,
-  agora: Date,
-): Record<string, unknown> {
-  return {
-    ...(metadata && typeof metadata === "object"
-      ? (metadata as Record<string, unknown>)
-      : {}),
-    [CHAVE_DA_RETOMADA_DA_IA]: marcaDeRetomada(por, agora),
-  };
-}
 
 /**
  * Os campos que TODA devolução ao automático grava na conversa, num lugar só.
@@ -123,7 +104,12 @@ export function camposDaRetomadaDaConversa(
 ): { bot_silenced_until: null; metadata: Record<string, unknown> } {
   return {
     bot_silenced_until: null,
-    metadata: metadataComMarcaDaRetomada(metadata, por, agora),
+    metadata: {
+      ...(metadata && typeof metadata === "object"
+        ? (metadata as Record<string, unknown>)
+        : {}),
+      [CHAVE_DA_RETOMADA_DA_IA]: marcaDeRetomada(por, agora),
+    },
   };
 }
 
@@ -272,22 +258,25 @@ export async function devolverAtendimentoAoAgente(
   //
   // A escrita da marca falhando é fatal: soltar a trava sem a marca reabriria
   // justamente a janela que este passo fecha.
+  //
+  // Só a NOSSA chave é gravada (#6122): o objeto lido lá em cima pode estar velho
+  // — o modo "IA com o dono", o setor ou a ouvidoria gravam no mesmo jsonb entre a
+  // leitura e esta escrita, e regravar o objeto inteiro apagaria a chave deles.
   const por: QuemDevolveu = input.limparClassificacaoDaIa ? "pessoa" : "automatica";
   const agora = new Date();
   const marcaDaRetomada = marcaDeRetomada(por, agora);
-  const { error: marcaErr } = await supabase
-    .from("conversations")
-    .update({ metadata: metadataComMarcaDaRetomada(conv.metadata, por, agora) })
-    .eq("id", input.conversationId)
-    .eq("organization_id", organizationId)
-    .select("id")
-    .maybeSingle();
-  if (marcaErr) {
+  const marcou = await patchDaConversa(supabase, {
+    organizationId,
+    conversationId: input.conversationId,
+    gravar: { [CHAVE_DA_RETOMADA_DA_IA]: marcaDaRetomada },
+  });
+  if (!marcou.ok) {
+    const detalhe = marcou.motivo === "falha" ? marcou.mensagem : "Nenhuma linha foi atualizada.";
     logger.error("[escalacao.retomada] marca da retomada não foi gravada", {
       conversation_id: input.conversationId,
-      error: marcaErr.message,
+      error: detalhe,
     });
-    return { ok: false, erro: "assignment_conflict", detalhe: marcaErr.message };
+    return { ok: false, erro: "assignment_conflict", detalhe };
   }
 
   if (conv.contact_id !== null) {
@@ -592,14 +581,13 @@ async function restaurarTrava(
  * tirá-la: um `ia_retomada` de uma devolução que não aconteceu seguraria a
  * distribuição daquela conversa e revogaria turnos por um fato que não existiu.
  *
- * A escrita é da CHAVE, não do objeto: o `metadata` é lido de novo (outros
- * módulos escrevem no mesmo jsonb — o modo "IA com o dono" liga uma chave ali no
- * meio da corrida) e só `ia_retomada` muda. Devolver o objeto lido no começo
- * apagaria a escritura alheia — foi o que `tests/invariants/
+ * A escrita é da CHAVE, não do objeto (`patchDaConversa`, #6122): só
+ * `ia_retomada` muda, e o que outros módulos gravaram no mesmo jsonb no meio da
+ * corrida fica — o modo "IA com o dono" liga uma chave ali. Devolver o objeto
+ * lido no começo apagaria a escritura alheia — foi o que `tests/invariants/
  * handoff-devolucao-confere-resposta-em-voo.test.ts` pegou.
  *
- * Duas travas contra desfazer a marca de OUTRA devolução: o `em` da leitura e a
- * condição `metadata->ia_retomada->>em = <nosso em>` no próprio UPDATE.
+ * A trava contra desfazer a marca de OUTRA devolução é o `em` relido logo antes.
  */
 async function restaurarMarcaDaRetomada(
   deps: RetomadaDeps,
@@ -621,22 +609,23 @@ async function restaurarMarcaDaRetomada(
   if (leituraErr) return falhou(leituraErr);
   if (atual === null) return;
 
-  const metadata = (atual as { metadata?: unknown }).metadata;
-  if (lerMarcaDeRetomada(metadata)?.em !== marca.em) return;
+  if (lerMarcaDeRetomada((atual as { metadata?: unknown }).metadata)?.em !== marca.em) return;
 
-  const semAMarca = { ...(metadata as Record<string, unknown>) };
   // Havia uma marca antes desta devolução? Ela volta — o estado é o de antes.
   const anterior = lerMarcaDeRetomada(conv.metadata);
-  if (anterior === null) delete semAMarca[CHAVE_DA_RETOMADA_DA_IA];
-  else semAMarca[CHAVE_DA_RETOMADA_DA_IA] = anterior;
-
-  const { error } = await deps.supabase
-    .from("conversations")
-    .update({ metadata: semAMarca })
-    .eq("id", conv.id)
-    .eq("organization_id", deps.organizationId)
-    .eq("metadata->ia_retomada->>em", marca.em);
-  if (error) falhou(error);
+  // ponytail: a conferência do `em` é a releitura acima, não o UPDATE — o
+  // `exigir` de `fn_conversation_patch` só compara colunas, não chaves do jsonb.
+  // Sobra a janela entre a releitura e esta escrita: uma devolução concorrente
+  // que grave a marca dela ali tem a marca desfeita. Fechar pede um `exigir` por
+  // chave do metadata na função, se a corrida aparecer medida.
+  const desfeita = await patchDaConversa(deps.supabase, {
+    organizationId: deps.organizationId,
+    conversationId: conv.id,
+    ...(anterior === null
+      ? { remover: [CHAVE_DA_RETOMADA_DA_IA] }
+      : { gravar: { [CHAVE_DA_RETOMADA_DA_IA]: anterior } }),
+  });
+  if (!desfeita.ok && desfeita.motivo === "falha") falhou({ message: desfeita.mensagem });
 }
 
 /**
