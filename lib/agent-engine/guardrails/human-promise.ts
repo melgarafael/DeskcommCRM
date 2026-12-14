@@ -172,10 +172,13 @@ function buildPatternsDaAcao(target: string): RegExp[] {
     //      após a avaliação"), que não promete passagem. Com verbo de ligação
     //      ("a aprovação fica com o responsável", "a aprovação é do setor")
     //      continua promessa nesta 2f.
+    //      Crase: "essa decisão cabe à equipe" normaliza para "cabe a equipe";
+    //      com crase depois de cabe/pertence é promessa, e só ali o "a" entra.
     new RegExp(
       `\\b(?:decis\\w*|criterio|alcada|aprovacao|autorizacao)\\b\\s+` +
-        `\\b(?:e|sao|fica|ficam|esta|estao|sera|serao|cabe|cabem|pertence|pertencem)\\b\\s+` +
-        `\\b(?:d[ao]s?|com|para|pra|pro|ao|aos|pel[ao]s?|n[ao]s?)\\b\\s+` +
+        `(?:\\b(?:e|sao|fica|ficam|esta|estao|sera|serao|cabe|cabem|pertence|pertencem)\\b\\s+` +
+        `\\b(?:d[ao]s?|com|para|pra|pro|ao|aos|pel[ao]s?|n[ao]s?)\\b` +
+        `|\\b(?:cabe|cabem|pertence|pertencem)\\s+as?\\b)\\s+` +
         `(?:\\b(?:nosso|nossa|nossos|nossas|o|a|os|as)\\b\\s+)?` +
         `(?:(?!responsave(?:l|is)\\s+lega(?:l|is)\\b)${target})\\b`,
     ),
@@ -221,12 +224,16 @@ function buildPatternsDoRetorno(target: string): RegExp[] {
     //     depois dos modais de futuro (vai/vao/ira/irao/poderao), não de
     //     "pode/podem". Assim a frase institucional da decisão não casa nem
     //     aqui, mantendo o resto da família do RETORNO intacto.
+    //     Com o cliente como objeto ("pode te/lhe ajudar", "pode ajudar
+    //     você") é promessa e volta ao comportamento da main; sem objeto
+    //     ("pode ajudar no que precisar") segue institucional.
     new RegExp(
       `\\b${target}\\b${gap(20)}(?:` +
         `\\b(?:vai|vao|ira|irao|poderao)\\b${gap(10)}` +
         `(?:\\b(?:te|lhe|se|nos)\\b\\s*)?(?:resolv|retorn|respond|liber|analis|verific|cuid|assum|atend|entr|aprov|confirm|contat|ajud)\\w*` +
-        `|\\b(?:pode|podem)\\b${gap(10)}` +
-        `(?:\\b(?:te|lhe|se|nos)\\b\\s*)?(?:resolv|retorn|respond|liber|analis|verific|cuid|assum|atend|entr|aprov|confirm|contat)\\w*)`,
+        `|\\b(?:pode|podem)\\b${gap(10)}(?:` +
+        `(?:\\b(?:te|lhe|se|nos)\\b\\s*)?(?:resolv|retorn|respond|liber|analis|verific|cuid|assum|atend|entr|aprov|confirm|contat)\\w*` +
+        `|\\b(?:te|lhe)\\b\\s*ajud\\w*|\\bajud\\w*\\s+(?:voce|vc)\\b))`,
     ),
     // (3) deferir a TERCEIROS via subjuntivo 3ª pessoa do plural: "assim que liberarem eu te aviso".
     new RegExp(

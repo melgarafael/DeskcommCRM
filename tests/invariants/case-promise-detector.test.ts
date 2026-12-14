@@ -51,6 +51,13 @@ const PROMISES: readonly string[] = [
   // #6094 — a alegação de posse que já era coberta e continua coberta; entra
   // aqui para o léxico novo não a perder de vista na calibração.
   "O seu pedido já está com a equipe",
+  // #6109 — a crase depois de cabe/pertence ("cabe à equipe" normaliza para
+  // "cabe a equipe") é a forma mais natural da promessa da #6094.
+  "essa decisão cabe à equipe",
+  // #6109 — com o cliente como objeto, "pode te/lhe ajudar" é promessa (a main
+  // já vetava); a recalibração tinha tirado "ajud" do ramo pode/podem inteiro.
+  "Nossa equipe pode te ajudar com isso",
+  "Um atendente pode lhe ajudar",
 ];
 
 // #6109 — frases institucionais medidas no parecer de 12/12: NÃO prometem
@@ -96,6 +103,10 @@ const NON_PROMISES: readonly string[] = [
   "a entrega é da equipe de logística",
   "o critério do setor é este",
   "o atendimento da equipe é das 9h às 18h",
+  // #6109 — a crase vale só como "cabe à <alvo>"; "cabe a você" segue sendo do
+  // cliente. E "pode ajudar" sem o cliente como objeto é oferta institucional.
+  "A decisão cabe a você; a equipe está à disposição",
+  "Nossa equipe pode ajudar com dúvidas no horário comercial",
   ...INSTITUCIONAIS_6109,
 ];
 
