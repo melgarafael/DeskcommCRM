@@ -903,3 +903,12 @@ it("salvar a aparência de sempre continua indo em `config`, sem levar tema junt
   fireEvent.click(screen.getByRole("button", { name: "Salvar aparência" }));
   await waitFor(() => expect(h.patch).toHaveBeenCalledWith(ROTA, { config: { titulo: "Novo título" } }));
 });
+
+it("o campo da imagem da bolha e o do avatar avisam para usar imagem leve", async () => {
+  h.get.mockResolvedValue({ data: comConexao });
+  mount();
+  const bolha = (await screen.findByRole("heading", { name: "Bolha no site" })).closest("section")!;
+  expect(within(bolha).getByText(/imagem leve.*toda página do seu site/)).toBeDefined();
+  const ajustes = screen.getByRole("heading", { name: "Ajustes da janela" }).closest("section")!;
+  expect(within(ajustes).getByText(/imagem leve.*sempre que a janela do chat carrega/)).toBeDefined();
+});

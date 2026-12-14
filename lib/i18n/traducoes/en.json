@@ -11594,6 +11594,8 @@
   "Escolher cor da bolha": "Choose bubble color",
   "Em branco, a bolha com frase ou imagem usa a cor do chat.": "Left blank, the bubble with a phrase or image uses the chat color.",
   "Salvar bolha": "Save bubble",
+  "Use uma imagem leve, de até uns 200 KB: ela é baixada em toda página do seu site, por quem abre o chat e por quem não abre.": "Use a lightweight image, up to about 200 KB: it is downloaded on every page of your site, whether or not the visitor opens the chat.",
+  "Use uma imagem leve, de até uns 200 KB: ela é baixada sempre que a janela do chat carrega. Um GIF pesado atrasa a abertura.": "Use a lightweight image, up to about 200 KB: it is downloaded every time the chat window loads. A heavy GIF slows down opening.",
   "Teto de respostas da IA para visitante anônimo": "AI reply limit for anonymous visitors",
   "Depois desse número a IA para de responder e a conversa fica para a equipe. Quem deixa telefone ou e-mail sai deste limite.": "After this many replies, the AI stops responding and the conversation is handed over to your team. Visitors who provide a phone number or email are exempt from this limit.",
   "Quantas respostas da IA por conversa": "AI replies per conversation",

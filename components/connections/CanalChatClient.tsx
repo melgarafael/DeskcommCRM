@@ -661,6 +661,11 @@ function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promis
           <p className="text-xs text-muted-foreground">
             {t("URL da imagem do avatar (somente https).")}
           </p>
+          <p className="text-xs text-muted-foreground">
+            {t(
+              "Use uma imagem leve, de até uns 200 KB: ela é baixada sempre que a janela do chat carrega. Um GIF pesado atrasa a abertura.",
+            )}
+          </p>
           {!avatarValida && avatarPreenchido && (
             <p role="alert" className="text-xs text-destructive">
               {t("Use https:// na URL do avatar.")}
@@ -884,6 +889,11 @@ function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promis
           <p className="text-xs text-muted-foreground">
             {t(
               "URL de uma imagem PNG ou GIF (somente https). Ela entra no lugar do botão, e a frase vira um balão ao lado.",
+            )}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {t(
+              "Use uma imagem leve, de até uns 200 KB: ela é baixada em toda página do seu site, por quem abre o chat e por quem não abre.",
             )}
           </p>
           {!imagemValida && (
