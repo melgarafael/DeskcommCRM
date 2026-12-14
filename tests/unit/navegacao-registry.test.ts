@@ -205,7 +205,13 @@ describe("hubSections", () => {
       "/app/integrations/feegow",
       // #4227: o módulo opcional Amigo (agenda da clínica). Só com o módulo instalado.
       "/app/integrations/amigo",
+      // #5315: a conexão da Loja Integrada. Também só com o módulo ligado, e
+      // também sem linha própria no sidebar — a porta é o hub e o ⌘K.
+      "/app/integrations/loja-integrada",
       "/app/cadencias",
+      // Hotelaria T7: o painel do dia; T6: os hotéis da rede. Só com o módulo instalado e ligado na empresa.
+      "/app/hotelaria",
+      "/app/hotelaria/hoteis",
       "/app/products",
       // #3480 (fatia 2): o catálogo de serviços, ao lado de Produtos. Só com o módulo instalado.
       "/app/servicos",

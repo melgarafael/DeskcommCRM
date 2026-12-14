@@ -173,8 +173,11 @@ case "${NEXT_PUBLIC_SUPABASE_URL:-}" in
     # (a) A rota do app responde? Perguntamos de DENTRO da rede do compose, como
     #     na seção de saúde acima: a rota é pública, mas o host pode estar atrás
     #     de proxy e um erro de TLS aqui seria diagnóstico errado.
-    molde="$(dc exec -T app node -e "
-fetch('http://127.0.0.1:3000/email-templates/confirmation').then(r=>r.text()).then(t=>{console.log(t);process.exit(0)}).catch(()=>process.exit(1))
+    # Abort the HTTP body read inside the container. The outer deadline also covers
+    # the Compose client when it cannot reach the Docker daemon.
+    molde="$(com_prazo 30 docker compose $(dc_files) exec -T app node -e "
+fetch('http://127.0.0.1:3000/email-templates/confirmation', {signal: AbortSignal.timeout(15000)})
+  .then(r=>r.text()).then(t=>{console.log(t);process.exit(0)}).catch(()=>process.exit(1))
 " 2>/dev/null || echo '')"
     if printf '%s' "$molde" | grep -q 'token_hash={{ .TokenHash }}'; then
       c_grn "✓ o app serve o molde em /email-templates/confirmation"
@@ -195,13 +198,24 @@ fetch('http://127.0.0.1:3000/email-templates/confirmation').then(r=>r.text()).th
     # escrito aqui seja URL http(s), e um `s/^CHAVE=//p` entraria nessa varredura
     # como se `//p` fosse o valor configurado.
     chave=GOTRUE_MAILER_TEMPLATES_CONFIRMATION
-    for c in $(docker ps --format '{{.Names}}' 2>/dev/null); do
-      v="$(docker inspect --format \
+    # Share a single deadline across the list and all inspections on this host.
+    fim_da_consulta=$((SECONDS + 30))
+    consulta_completa=1
+    containers="$(com_prazo 30 docker ps --format '{{.Names}}' 2>/dev/null)" || consulta_completa=0
+    for c in $containers; do
+      restante=$((fim_da_consulta - SECONDS))
+      if [ "$restante" -le 0 ]; then consulta_completa=0; break; fi
+      if ! v="$(com_prazo "$restante" docker inspect --format \
         '{{range .Config.Env}}{{println .}}{{end}}' "$c" 2>/dev/null \
-        | sed -n "s/^${chave}=//p" | head -1)"
+        | sed -n "s/^${chave}=//p" | head -1)"; then
+        consulta_completa=0
+        continue
+      fi
       [ -n "$v" ] && { apontado="$v"; dono="$c"; break; }
     done
-    if [ -z "$apontado" ]; then
+    if [ -z "$apontado" ] && [ "$consulta_completa" = 0 ]; then
+      c_ylw "⚠ Não foi possível conferir todos os contêineres para localizar o molde do GoTrue."
+    elif [ -z "$apontado" ]; then
       c_ylw "⚠ nenhum GoTrue desta máquina aponta para o molde do app."
       c_ylw "  Os e-mails de acesso vão sair no modelo padrão, e o link dele NÃO fecha"
       c_ylw "  a sessão quando o clique vem do webmail."

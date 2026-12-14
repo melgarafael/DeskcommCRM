@@ -32,6 +32,8 @@ const MODELO_ORIGEM = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const MODELO_DESTINO = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 const PESSOA_ORIGEM = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 const FLUXO_ORIGEM = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+const FUNIL_DE_FORA = "12121212-1212-4212-8212-121212121212";
+const FUNIL_DAQUI = "34343434-3434-4434-8434-343434343434";
 
 const pos = { x: 0, y: 0 };
 
@@ -60,6 +62,7 @@ const nomesVazios = (): NomesDaOrigem => ({
 
 const contaVazia = (): ContextoDaConta => ({
   pipelinePorEtapa: new Map(),
+  pipelines: new Set(),
   stages: new Map(),
   templates: new Map(),
   users: new Set(),
@@ -568,6 +571,54 @@ describe("importação: referências", () => {
     );
     const r = reconciliarComAConta(arquivo, contaVazia());
     expect(r.trigger_config.kind).toBe("manual");
+  });
+
+  // #5790 — o gatilho «Lead criado» guarda o `pipeline_id` do filtro (#4587). O
+  // arquivo v1 não traz o NOME do funil, então um id de outra conta não tem como
+  // ser remapeado: ou ele existe aqui e fica, ou o gatilho volta a manual — o id
+  // de fora NUNCA é gravado no rascunho.
+  it("gatilho «Lead criado» com funil de OUTRA conta volta a manual e bloqueia", () => {
+    const arquivo = idaEVolta(
+      exportar(grafo([]), nomesVazios(), {
+        kind: "lead_created",
+        params: { pipeline_id: FUNIL_DE_FORA, tag: "vip" },
+        cancel_on_reply: true,
+      }),
+    );
+    const conta = contaVazia();
+    conta.pipelines.add(FUNIL_DAQUI);
+    const r = reconciliarComAConta(arquivo, conta);
+    expect(r.trigger_config).toEqual({ kind: "manual", cancel_on_reply: true });
+    expect(r.pendencias).toEqual([{ codigo: "gatilho_trocado_para_manual", bloqueia: true }]);
+    expect(JSON.stringify(r.trigger_config)).not.toContain(FUNIL_DE_FORA);
+  });
+
+  it("gatilho «Lead criado» do funil DESTA conta passa intacto, com a etiqueta", () => {
+    const arquivo = idaEVolta(
+      exportar(grafo([]), nomesVazios(), {
+        kind: "lead_created",
+        params: { pipeline_id: FUNIL_DAQUI, tag: "vip" },
+        cancel_on_reply: true,
+      }),
+    );
+    const conta = contaVazia();
+    conta.pipelines.add(FUNIL_DAQUI);
+    const r = reconciliarComAConta(arquivo, conta);
+    expect(r.trigger_config).toEqual({
+      kind: "lead_created",
+      params: { pipeline_id: FUNIL_DAQUI, tag: "vip" },
+      cancel_on_reply: true,
+    });
+    expect(r.pendencias).toEqual([]);
+  });
+
+  it("gatilho «Lead criado» sem funil (qualquer funil) continua abrindo sem pendência", () => {
+    const arquivo = idaEVolta(
+      exportar(grafo([]), nomesVazios(), { kind: "lead_created", params: { tag: "vip" } }),
+    );
+    const r = reconciliarComAConta(arquivo, contaVazia());
+    expect(r.trigger_config).toEqual({ kind: "lead_created", params: { tag: "vip" } });
+    expect(r.pendencias).toEqual([]);
   });
 });
 

@@ -22,8 +22,13 @@ interface NavHubProps {
    * módulo desligado — o clique dava 404 (revisão do #1573, B1).
    */
   modulosLigados: readonly ModuloOpcional[];
-  /** Capacidades que a organização ligou. Ausente = o hub não filtra por capacidade. */
-  capacidadesLigadas?: readonly CapacidadeDaOrganizacao[];
+  /**
+   * Capacidades que a organização ligou. OBRIGATÓRIO pelo mesmo motivo de
+   * `modulosLigados`: opcional, o hub da Análise não a passava e mostrava a porta
+   * de Honorários a uma empresa que o desligou — o clique dava 404 (prova de tela
+   * do #5811).
+   */
+  capacidadesLigadas: readonly CapacidadeDaOrganizacao[];
   group: NavGroupId;
   isPlatformAdmin: boolean;
   role: Role | null;

@@ -22,6 +22,8 @@ import {
   MODULOS_DA_LATERAL,
   ROTULO_DO_MODULO,
   lerModulosDaLateral,
+  modulosDisponiveis,
+  moverModuloOferecido,
   modulosPadrao,
   moverModulo,
   normalizarModulos,
@@ -53,6 +55,8 @@ const LATERAL_DE_HOJE = [
   "roteiros",
   "leads",
   "compras",
+  // A estadia do contato (hotelaria, T7): só desenha com a capacidade ligada.
+  "hospedagem",
   "pedidos",
   "atividade",
   "acervo",
@@ -294,5 +298,32 @@ describe("#5212 item 3 — os dois ids antigos de etiqueta viram um módulo", ()
 
     expect(ids(lido).slice(0, 2)).toEqual(["tags", "contato"]);
     expect(lido).toHaveLength(MODULOS_DA_LATERAL.length);
+  });
+});
+
+describe("Hotelaria T7 — bloco de módulo opcional na lateral", () => {
+  it("`hospedagem` vem logo depois de `compras`", () => {
+    const i = MODULOS_DA_LATERAL.indexOf("compras");
+    expect(MODULOS_DA_LATERAL[i + 1]).toBe("hospedagem");
+  });
+
+  it("sem a capacidade `hotelaria`, o diálogo não oferece o bloco; com ela, oferece no lugar de sempre", () => {
+    const padrao = modulosPadrao();
+    expect(ids(modulosDisponiveis(padrao, []))).toEqual(MODULOS_DA_LATERAL.filter((id) => id !== "hospedagem"));
+    expect(ids(modulosDisponiveis(padrao, ["telefonia"]))).not.toContain("hospedagem");
+    expect(ids(modulosDisponiveis(padrao, ["hotelaria"]))).toEqual([...MODULOS_DA_LATERAL]);
+  });
+
+  it("mover entre os oferecidos não tira do lugar o bloco que não é oferecido", () => {
+    const padrao = modulosPadrao();
+    const oferecidos = ids(modulosDisponiveis(padrao, []));
+    // "pedidos" sobe uma posição NA TELA: passa a ficar antes de "compras".
+    const movido = moverModuloOferecido(padrao, [], oferecidos.indexOf("pedidos"), oferecidos.indexOf("compras"));
+    const lista = ids(movido);
+    expect(lista).toHaveLength(MODULOS_DA_LATERAL.length);
+    expect(lista.indexOf("pedidos")).toBe(lista.indexOf("compras") - 1);
+    expect(ids(modulosDisponiveis(movido, []))).toEqual(ids(moverModulo(modulosDisponiveis(padrao, []), 13, 12)));
+    // Fora de faixa: a mesma lista.
+    expect(moverModuloOferecido(padrao, [], 0, 99)).toBe(padrao);
   });
 });

@@ -12,6 +12,7 @@ import { provedorDaChamada } from "@/lib/ai/log-invocation";
 import { visaoEmVigor } from "@/lib/ai/pontos/capacidade-em-vigor";
 import { PONTO_TRANSCRICAO_DE_AUDIO, PONTO_VISAO_DE_IMAGEM } from "@/lib/ai/pontos/registro";
 import { costCents, type TokenUsage } from "@/lib/agent-engine/edge/llm/pricing";
+import { centsComDegrau } from "@/lib/ai/custo-escalonado";
 import { custoDoModeloForaDoMotor } from "@/lib/agent-engine/edge/llm/pricing-do-catalogo";
 import { decidirCustoDaChamada, haUsoMedido } from "@/lib/agent-engine/edge/llm/custo-da-chamada";
 import {
@@ -35,6 +36,7 @@ import type { EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
 import { deriveMediaText, type DeriveDeps } from "@/lib/messaging/media/derive";
 import { isMediaPathInOrganization } from "@/lib/messaging/media/upload-validation";
 import { MARCADOR_NAO_LIDA, TIPOS_DERIVAVEIS } from "@/lib/messaging/media/derivable";
+import { PROMPT_DA_VISAO } from "@/lib/messaging/media/prompt-de-visao";
 import { deriveVideoText } from "@/lib/messaging/media/video-derive";
 import {
   decidirTranscricao,
@@ -1066,7 +1068,9 @@ function buildDeriveDeps(
           {
             role: "user",
             content: [
-              { type: "text", text: "Descreva objetivamente esta imagem em 1-2 frases, em português, para um atendente de vendas entender o que o cliente enviou." },
+              // Documento é TRANSCRITO campo a campo, não resumido (#6163) — o
+              // texto do prompt mora em `lib/messaging/media/prompt-de-visao.ts`.
+              { type: "text", text: PROMPT_DA_VISAO },
               // AI SDK v7: file part com mediaType (o antigo image part é deprecated).
               { type: "file", data: buffer, mediaType: mime.split(";")[0]! },
             ],
@@ -1357,6 +1361,13 @@ function registrarChamadaDeMidia(
  * instalação. Síncrono quando a tabela resolve — o INSERT sai na hora, como antes
  * —, e uma promessa só no caso do catálogo. `custoDoModeloForaDoMotor` nunca
  * rejeita: banco fora do ar vira custo nulo com aviso.
+ *
+ * O degrau do Haiku 5.5 entra pela porta única (`centsComDegrau`, #5239), aplicado
+ * ao número que a decisão escolheu: a mídia precifica UMA requisição, então o
+ * `inputTokens` dela é o que a régua lê — venha o preço da tabela do motor ou do
+ * catálogo da instalação, como na rota legada (`lib/ai/cost.ts`). Sem isto, a
+ * visão e a transcrição pelo modelo da conversa gravavam o preço de tabela e
+ * ficavam até 5× abaixo da fatura acima de 100 mil tokens de entrada.
  */
 function custoComCatalogo(
   model: string,
@@ -1377,10 +1388,12 @@ function custoComCatalogo(
       daTabelaDoMotor,
       doCatalogoDaInstalacao,
     });
-  if (daTabelaDoMotor !== null) return linhaCom(decidir().costCents);
-  return custoDoModeloForaDoMotor(derivePool(), { model, provider, usage: uso, log: logger }).then((doCatalogo) =>
-    linhaCom(decidir(doCatalogo).costCents),
-  );
+  // O degrau é da CHAMADA, não da tabela: aplicado depois da decisão, cobre a
+  // tabela do motor e o catálogo da instalação com a mesma regra (#5239).
+  const linhaDe = (doCatalogoDaInstalacao?: number | null) =>
+    linhaCom(centsComDegrau(decidir(doCatalogoDaInstalacao).costCents, model, uso.inputTokens));
+  if (daTabelaDoMotor !== null) return linhaDe();
+  return custoDoModeloForaDoMotor(derivePool(), { model, provider, usage: uso, log: logger }).then(linhaDe);
 }
 
 /**

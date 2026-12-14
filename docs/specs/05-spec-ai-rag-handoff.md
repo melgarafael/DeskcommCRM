@@ -1112,6 +1112,8 @@ Com o prazo ligado, o cron `app/api/v1/cron/handoff-devolucao` (a cada 5 min) de
 a conversa que está com humano de forma durável — `bot_silenced_until = 'infinity'`,
 `assignee_kind = 'user'` ou `assigned_to_user_id` preenchido — e ficou o prazo inteiro sem
 **nenhum sinal humano** (o maior entre `last_handoff_at`, `assigned_at` e `last_outbound_at`).
+Na hora de devolver, `fn_conversation_return_to_ai` reconfere os três relógios e também `messages`, na mesma
+transação: a resposta humana que ainda está a caminho do canal não carimbou a conversa, e já conta.
 **Devolver não redistribui.** Toda devolução grava `metadata.ia_retomada`; enquanto a marca
 existir, a conversa não tiver passado para humano de novo e houver IA no ar no número, o
 `routing-worker` guarda o pedido de distribuição (reavaliado a cada 5 min, sem prazo) em vez de

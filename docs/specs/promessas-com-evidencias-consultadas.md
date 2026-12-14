@@ -18,14 +18,17 @@ as evidências comerciais recolhidas pelo servidor **no mesmo turno**:
   escreveu. Tipo desconhecido também fica de fora (lista de permissão), e uma
   falha ao ler os tipos deixa o turno sem evidência de conhecimento. O índice
   legado sem fonte identificável não autoriza condição por este caminho.
+- A memória da organização, que o servidor lê no início de todo turno (ver
+  abaixo).
 
 A evidência nunca vem dos argumentos de `send_message`, do histórico, do prompt
-do agente, de notas do cliente ou de `crm_get_org_memory`. Seleção da consulta
+do agente, de notas do cliente ou do retorno de `crm_get_org_memory`. Seleção da consulta
 não concede ao modelo poder de fabricar seu resultado. Os retornos MCP continuam
 atravessando a ponte de autorização e auditoria já existente.
 
 O acervo temporário do turno conserva até 100 itens/100.000 caracteres por
-origem (conhecimento e catálogo). Consultas de uma origem não expulsam a outra.
+origem (conhecimento, catálogo e memória). Consultas de uma origem não expulsam
+a outra.
 Para o revisor são selecionados até 20 itens/16.000 caracteres, com até 4.000 por
 item. A candidata orienta a relevância lexical, ponderada pela frequência no
 acervo, sem decidir autorização. Há espaço inicial para até três itens de cada
@@ -156,6 +159,36 @@ memoização e preservação do veto. Não provam a precisão de um modelo real 
 o atendimento completo pela tela; essa medição exige o par agente/ferramenta
 em ambiente sintético com provedor configurado.
 
+## Memória da organização como evidência (#6096)
+
+A memória da organização é o lugar onde quem configura o produto escreve preço,
+condições e diferenciais, e o servidor a lê no início de cada turno (`loadOrgMemory`:
+documento publicado pelo ponteiro + aprendizados vigentes). Sem ela na lista de
+evidências, um agente sem material de conhecimento ligado — o caso de quem só tem
+a chave da Anthropic, já que usar material exige chave de embedding da OpenAI ou
+do Google — tinha "gratuito", "incluso" e "garantia" vetados mesmo quando a
+memória dizia exatamente aquilo. O mesmo texto, cadastrado como documento,
+passava: a diferença era a origem, não o conteúdo.
+
+Pela origem `memoria`, entram: o documento publicado (uma evidência) e cada
+aprendizado vigente (uma evidência, com a referência do id da entrada). As duas
+coisas que o prompt já usava continuam iguais — a memória não é duplicada em
+material nem exige nova configuração.
+
+O recorte é o mesmo do lastro de concessão (`memoriaEscritaPorPessoas`): só o que
+uma PESSOA escreveu (`manual`) ou aprovou (`flywheel`). A anotação que o próprio
+agente gravou (`source = 'agent'`) continua no prompt e NÃO prova oferta — senão
+o agente autorizaria a própria promessa. Entrada vencida não chega ao coletor: o
+loader a descarta pelo `valid_until` no fuso da organização.
+
+A instrução com evidências passa a nomear `memoria` ao lado de `catalogo` e
+`conhecimento`: repetir fielmente a condição que ela registra não é promessa, e o
+que passa dela continua sendo. O teto por item vale igual — um documento maior
+que o limite fica de fora INTEIRO, sem calar os aprendizados, que são itens
+próprios. A memória entra no material da organização do lastro de concessão como
+já entrava (o `renderOrgMemory` do turno), e o registro de `servidor_externo`
+segue fora dele.
+
 ## Operação e visibilidade
 
 O material continua sendo editado em Conhecimento e associado ao agente; as
@@ -168,8 +201,9 @@ de tentativas recusadas. Custo continua registrado em `llm_calls`, propósito
 
 ## Living System Checklist
 
-1. Entrada: resultados reais das três ferramentas de consulta citadas e busca
-   textual complementar sobre os índices ativos dos materiais habilitados.
+1. Entrada: resultados reais das três ferramentas de consulta citadas, busca
+   textual complementar sobre os índices ativos dos materiais habilitados e a
+   memória da organização escrita por pessoa (#6096).
 2. Saída: `classifyPromise` → `semanticPromiseGate` → resposta ou veto instrutivo.
 3. Registro: auditoria MCP existente, `llm_calls` e trace da cadeia; nenhum texto
    comercial ou pessoal acrescentado aos logs. Consulta complementar registra

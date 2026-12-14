@@ -36,6 +36,9 @@ vi.mock("@/app/actions/settings/updateProfile", () => ({
 vi.mock("@/app/actions/settings/updateTenant", () => ({
   updateTenant: vi.fn(async () => ({ ok: true })),
 }));
+// O Perfil usa `useRouter` (refresh depois do upload da foto, #6002); fora do
+// App Router o hook real lança. Nenhuma asserção deste arquivo muda.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 /**
  * O oráculo é escrito AQUI, e não importado do registro: se o teste perguntasse
@@ -84,13 +87,15 @@ describe("o registro de idiomas", () => {
     // esta lista.
     expect(nivelApareceParaQuemUsa("telas_principais")).toBe(true);
     expect(nivelApareceParaQuemUsa("em_construcao")).toBe(false);
-    // Inglês é a primeira promoção real: a régua de telas principais autoriza
-    // a visibilidade com fallback em português para frases ainda ausentes.
+    // Inglês foi a primeira promoção real: a régua de telas principais autoriza
+    // a visibilidade com fallback em português para frases ainda ausentes. O
+    // `pt-PT` entra pelo mesmo nível, mas por outra porta: é variante do `pt-BR`
+    // (`varianteDe`), e a régua mede a base (#6017).
     const nivelDeTelasPrincipais: NivelDeIdioma = "telas_principais";
     const declarantes = REGISTRO_DE_IDIOMAS.filter(
       (idioma: IdiomaRegistrado) => idioma.nivel === nivelDeTelasPrincipais,
     );
-    expect(declarantes.map((idioma) => idioma.codigo)).toEqual(["en"]);
+    expect(declarantes.map((idioma) => idioma.codigo)).toEqual(["pt-PT", "en"]);
   });
 });
 

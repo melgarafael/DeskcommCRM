@@ -173,6 +173,20 @@ export interface ChannelCapabilities {
    * trabalho jogado fora no caminho da resposta.
    */
   marcaLidasPorMensagem: boolean;
+  /**
+   * O canal grava o `ack` de entrega POR MENSAGEM na linha de `messages`?
+   *
+   * É a coluna que `lib/channels/sinal-do-envio-sem-ack.ts` lê para saber se um
+   * envio foi confirmado. Num canal que não a preenche (o `ack` fica nulo para
+   * sempre), todo envio pareceria sem confirmação: o sinal daria falso alarme em
+   * massa e o operador aprenderia a ignorá-lo. Por isso o detector pergunta
+   * isto em vez de perguntar QUAL é o canal (invariante 1 da doutrina).
+   *
+   * Medido: só o transporte com aparelho pareado devolve `ack` por mensagem
+   * (`lib/waha/ingest.ts`, `handleAck`). Os canais oficiais confirmam entrega
+   * por outro caminho (`delivered_at`), que este sinal não usa.
+   */
+  confirmaAckPorMensagem: boolean;
 }
 
 /**
@@ -754,6 +768,17 @@ export interface ChannelAdapter {
 
   /** Liga/desliga o recebimento de grupos na sessão; `true` só com a troca confirmada. */
   setGroupIntake?(input: { sessionRef: string; receive: boolean }): Promise<boolean>;
+
+  /**
+   * O filtro de grupos da sessão, só para LEITURA. `ignoreGroups: true`
+   * explica uma lista vazia sem que o número esteja fora de grupo nenhum
+   * (#5365). `null` = não deu para ler — e aí não se declara causa.
+   *
+   * Opcional como os demais: canal que não expõe config não implementa.
+   */
+  lerFiltroDeGrupos?(input: {
+    sessionRef: string;
+  }): Promise<{ ignoreGroups: boolean; storeEnabled: boolean } | null>;
 
   /**
    * Envia uma DEFINIÇÃO APROVADA — o único caminho de volta quando a janela de

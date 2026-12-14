@@ -107,11 +107,19 @@ const CODIGOS_DAS_ACOES = new Set([
   "telefone_da_equipe_invalido",
   "texto_vazio",
   "titulo_vazio",
+  /* #6168 — o arquivamento que espera o turno da IA terminar (adiamento). */
+  "turno_em_curso",
   "uma_vez_por_contato",
   /* #2974, fatia 2 — o motor barra pela JANELA por contato. Sem o código aqui o
      recibo trocaria a razão por uma frase genérica, e a aba Atividade não
      conseguiria dizer qual das duas réguas decidiu. */
   "intervalo_por_contato",
+  /* A ação `request_satisfaction` (pedir nota de 1 a 5): os desfechos do pedido. */
+  "contato_pessoal",
+  "contato_sem_conversa",
+  "ja_pedida",
+  "org_parada",
+  "pergunta_nao_enviada",
   "unknown_action",
   "user_not_in_org",
   "whatsapp_enviado",

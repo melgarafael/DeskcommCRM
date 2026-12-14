@@ -4,13 +4,16 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { NAV_DESTINATIONS } from "@/lib/navigation/registry";
+import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { REGISTRO_DE_IDIOMAS } from "@/lib/i18n/registro";
 import {
   COBERTURA_MINIMA_DAS_TELAS_PRINCIPAIS,
   FRASES_MINIMAS_ESPERADAS,
   TELAS_PRINCIPAIS,
   avaliarCoberturaDasTelasPrincipais,
+  coberturaDoIdioma,
   idiomasQueNaoAtendem,
+  type CoberturaDeTelasPrincipais,
 } from "@/lib/i18n/telas-principais";
 
 import { coberturaDoCatalogo, medirFrasesDasTelasPrincipais } from "./helpers/regua-de-telas-principais";
@@ -62,6 +65,19 @@ function catalogo(codigo: string): Record<string, string> {
  * o tempo do gate sem medir nada de novo.
  */
 const MEDICAO = medirFrasesDasTelasPrincipais(TELAS_PRINCIPAIS.map((tela) => tela.href));
+
+/**
+ * A cobertura de um idioma, como o gate a mede.
+ *
+ * A língua-chave do produto é `traduzidas = total` por CONSTRUÇÃO: a chave do
+ * dicionário É o texto, e é por isso que `lib/i18n/traducoes/pt-BR.json` não
+ * existe. Sem esta linha, o `readFileSync` do catálogo estouraria com ENOENT.
+ */
+function medir(codigo: string): CoberturaDeTelasPrincipais {
+  const total = MEDICAO.frases.size;
+  if (codigo === IDIOMA_PADRAO) return { traduzidas: total, total };
+  return coberturaDoCatalogo(catalogo(codigo), MEDICAO.frases);
+}
 
 /** Um catálogo FICTÍCIO com as `n` primeiras frases das telas principais. */
 function catalogoFicticio(proporcao: number): Record<string, string> {
@@ -160,13 +176,49 @@ describe("as duas caras, com idioma fictício", () => {
 describe("os idiomas de verdade", () => {
   it("só quem declara `telas_principais` é cobrado pela régua", () => {
     const recusados = idiomasQueNaoAtendem(REGISTRO_DE_IDIOMAS, (codigo) =>
-      coberturaDoCatalogo(catalogo(codigo), MEDICAO.frases),
+      coberturaDoIdioma(codigo, medir),
     );
     expect(
       recusados.map((linha) => linha.codigo),
       "estes idiomas declaram `telas_principais` sem atender a régua: complete as telas principais " +
         "ou reverta a promoção",
     ).toEqual([]);
+  });
+
+  it("a VARIANTE é medida pela base — o catálogo dela só tem as diferenças", () => {
+    // A prova de que a conta da régua mudou de fato: o arquivo do `pt-PT` sozinho
+    // fica ABAIXO do limiar (é um dicionário de diferenças, não uma tradução) e,
+    // medido pela base declarada em `varianteDe`, atende. Se a régua voltasse a
+    // medir o arquivo, a primeira asserção continuaria verde e a segunda não.
+    const soOArquivo = coberturaDoCatalogo(catalogo("pt-PT"), MEDICAO.frases);
+    expect(soOArquivo.traduzidas / soOArquivo.total).toBeLessThan(
+      COBERTURA_MINIMA_DAS_TELAS_PRINCIPAIS,
+    );
+
+    const pelaBase = coberturaDoIdioma("pt-PT", medir);
+    expect(pelaBase).toEqual(medir("pt-BR"));
+    expect(avaliarCoberturaDasTelasPrincipais(pelaBase).atende).toBe(true);
+  });
+
+  it("variante de base INCOMPLETA é recusada — não herda promessa que a base não cumpre", () => {
+    // Idiomas fictícios: esta recusa não existe no registro de hoje, e um caminho
+    // que só roda no dia do erro é um caminho não testado.
+    const registro = [
+      { codigo: "xx-base", nivel: "telas_principais" as const },
+      { codigo: "xx-filha", nivel: "telas_principais" as const, varianteDe: "xx-base" },
+    ];
+    expect(() => coberturaDoIdioma("xx-filha", () => ({ traduzidas: 10, total: 10 }), registro)).toThrow(
+      /não a cumpre/,
+    );
+  });
+
+  it("variante que aponta para uma base ausente é recusada", () => {
+    const registro = [
+      { codigo: "xx-orfa", nivel: "telas_principais" as const, varianteDe: "xx-nao-existe" },
+    ];
+    expect(() => coberturaDoIdioma("xx-orfa", () => ({ traduzidas: 10, total: 10 }), registro)).toThrow(
+      /não está no registro/,
+    );
   });
 
   it("o nível `completo` continua sem régua nenhuma — o espanhol não afrouxa", () => {

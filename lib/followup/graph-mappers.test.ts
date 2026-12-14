@@ -218,3 +218,15 @@ describe("toReactFlow — de qual bolinha a aresta sai", () => {
     expect(fromReactFlow(nodes, edges)).toEqual(GRAFO);
   });
 });
+
+it("salvar e reabrir mantém o nó onde foi arrastado e preserva as demais posições", () => {
+  const { nodes, edges } = toReactFlow(SAMPLE_GRAPH);
+  const destino = { x: -72.5, y: 408 };
+  const movidos = nodes.map((no) => no.id === "n2" ? { ...no, position: destino } : no);
+  const salvo = fromReactFlow(movidos, edges);
+  const reaberto = toReactFlow(salvo);
+  expect(reaberto.nodes.map((no) => no.position)).toEqual(
+    SAMPLE_GRAPH.nodes.map((no) => no.id === "n2" ? destino : no.position),
+  );
+  expect(salvo.edges).toEqual(SAMPLE_GRAPH.edges);
+});

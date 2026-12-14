@@ -80,10 +80,18 @@ const INVENTARIO: readonly Declarada[] = [
   { funcao: "carregarServidorMcpExternoDoTurno", origem: "lib/mcp/servidor-externo/carregar.ts", classe: "admin" },
   { funcao: "completarDestinoDoNegocio", origem: "lib/external-db/receitas/destino-pela-referencia.ts", classe: "dual" },
   { funcao: "conferirCamposDoNegocio", origem: "lib/ai/decisao/campo-do-negocio.ts", classe: "admin" },
+  { funcao: "contextoDoAdaptador", origem: "lib/hotelaria/propriedade.ts", classe: "dual" },
   { funcao: "countConversationsHandler", origem: "app/api/v1/conversations/_handler.ts", classe: "dual" },
   { funcao: "countLeadsHandler", origem: "app/api/v1/leads/_handler.ts", classe: "dual" },
+  { funcao: "createContactHandler", origem: "app/api/v1/contacts/_handler.ts", classe: "dual" },
   { funcao: "createLeadHandler", origem: "app/api/v1/leads/_handler.ts", classe: "dual" },
   { funcao: "criarRascunho", origem: "lib/inbox/rascunho-sugerido.ts", classe: "dual" },
+  // #1506 F3 — o módulo do vínculo de pessoa recebe o `ctx.supabase` (admin no
+  // token) e o client de sessão da rota: parâmetro anotado `SupabaseClient` nos
+  // três, por isso `dual`.
+  { funcao: "desligarContatoDoNegocio", origem: "lib/leads/contatos-relacionados.ts", classe: "dual" },
+  { funcao: "lerContatosRelacionados", origem: "lib/leads/contatos-relacionados.ts", classe: "dual" },
+  { funcao: "ligarContatoAoNegocio", origem: "lib/leads/contatos-relacionados.ts", classe: "dual" },
   { funcao: "emitLeadActivity", origem: "lib/leads/activity-emitter.ts", classe: "dual" },
   { funcao: "encerraDemanda", origem: "lib/leads/encerramento.ts", classe: "dual" },
   { funcao: "encontrarContatoPorTelefone", origem: "lib/channels/contato-por-telefone.ts", classe: "dual" },
@@ -99,6 +107,7 @@ const INVENTARIO: readonly Declarada[] = [
   { funcao: "getQueueStatus", origem: "lib/routing/queue.ts", classe: "dual" },
   { funcao: "gravarListaDoCanal", origem: "lib/channels/mensagens-do-aparelho-ignoradas-do-canal.ts", classe: "dual" },
   { funcao: "horariosLivresDaOrg", origem: "lib/agenda/consulta.ts", classe: "dual" },
+  { funcao: "hotelariaLigada", origem: "lib/hotelaria/modulo.ts", classe: "dual" },
   { funcao: "idDoTipoPorSlug", origem: "lib/agenda/consulta.ts", classe: "dual" },
   { funcao: "lerAgendaDaRevisao", origem: "lib/ai/runtime/recibos-de-agendamento.ts", classe: "dual" },
   { funcao: "lerAnexoDoNegocio", origem: "lib/leads/anexos-do-negocio.ts", classe: "dual" },

@@ -39,6 +39,8 @@ const BASE = "linha de base, medida quando a cerca nasceu (2026-10-31)";
 /** Módulo opcional `amigo` (#4227): só entram no catálogo com o módulo instalado. */
 const AMIGO = "módulo amigo, fora do catálogo de quem não instalou";
 const FEEGOW = "módulo opcional Feegow (#4783), medido no catálogo com o módulo instalado";
+/** Módulo opcional `hotelaria` (T8 do plano da hotelaria): só entram com o módulo instalado E a empresa tendo ligado. */
+const HOTELARIA = "módulo hotelaria, fora do catálogo de quem não instalou ou não ligou (medida na criação, 2026-12-11)";
 /** Editar os assistentes de IA pelo ChatGPT: só admin, nunca montadas no turno do agente. */
 const EDITAR_ASSISTENTES = "editar assistentes (só admin, por aplicativo conectado); nunca montada no turno do agente";
 
@@ -48,6 +50,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_list_appointments": { tokens: 1478, motivo: BASE },
   "crm_search_contacts": { tokens: 135, motivo: BASE },
   "crm_get_contact": { tokens: 188, motivo: BASE },
+  "crm_create_contact": { tokens: 311, motivo: "#5900: ferramenta nova de cadastro sem mensagem, card ou conversa; medida na criação (2026-12-12)" },
   "crm_propose_contact_field": { tokens: 438, motivo: BASE },
   // #4517 — a ficha editável e os quatro comandos de conversa, medidos na
   // criação (2026-11-12) e remedidos neste head em 2026-11-18. Os quatro comandos
@@ -86,14 +89,14 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_get_lead": { tokens: 202, motivo: BASE },
   "crm_count_leads": { tokens: 356, motivo: "#4996: ganhou por_etapa (+31 tokens) e a descrição passou a dizer que por_etapa traz só o stage_id, em vez de 'nunca ids' (+8, pedido do mantenedor no #5192): com ele o agente conta todas as etapas de um funil numa chamada, em vez de uma chamada por etapa (ou de paginar crm_list_leads). Base: 317 da ferramenta nova (3 filtros — funil, etapa, status —, sem responsável, de propósito, para pesar menos)" },
   "crm_list_lead_attachments": {
-    tokens: 259,
+    tokens: 265,
     motivo:
-      "#4544: a descrição diz que o id vem daqui e vai para a leitura do documento — sem isso o agente inventava um id ou desistia de olhar o anexo",
+      "#4544: a descrição diz que o id vem daqui e vai para a leitura do documento (#4544, +6 com contrato e foto de documento na lista do QUANDO usar)",
   },
   "crm_get_lead_attachment": {
-    tokens: 413,
+    tokens: 518,
     motivo:
-      "#4544: precisa dizer que imagem/binário NÃO é transcrito (senão o agente trata resposta vazia como documento sem dados) e que o teto é por chamada",
+      "#4544: a leitura devolve url_assinada de vida curta (+105) — a descrição precisa dizer QUANDO entregar o arquivo (voucher, contrato, foto de documento) e que o link EXPIRA, senão o agente promete um endereço que morre; e continua dizendo que imagem/binário NÃO é transcrito e que o teto é por chamada",
   },
   "crm_list_pipelines": { tokens: 118, motivo: "#4667: a descrição passou a dizer que a lista traz os CAMPOS do funil (key/label/type/escopo/options[].value) e que em `custom_fields` se usa a key daí; sem isso o agente inventava a chave" },
   "crm_get_pipeline_forecast": { tokens: 281, motivo: "#4322: a descrição passou a dizer que `truncado: true` marca valores parciais quando o funil passa do teto de leitura; sem isso o agente apresenta um recorte como o total" },
@@ -165,6 +168,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
       "#4666: a descrição diz que `tags` SUBSTITUI a lista inteira, e entram `tags_adicionar`/`tags_remover` — sem essas palavras o agente apagava etiqueta acreditando acrescentar",
   },
   "crm_move_lead_stage": { tokens: 380, motivo: BASE },
+  "crm_link_contact_to_lead": { tokens: 508, motivo: "ferramenta nova (#1506 F3): vincula/desvincula pessoa ao negócio com papel; a descrição diz que o contato principal é recusado, que repetir atualiza o papel em vez de duplicar e que o agente nunca inventa o contact_id — medido na criação (2026-12-12)" },
   "crm_retomar_lead": { tokens: 394, motivo: BASE },
   "crm_propose_lead_fields_from_document": { tokens: 583, motivo: BASE },
   "crm_save_lead_diagnosis": { tokens: 353, motivo: "capacidade nova (#4632, decisão D7): o agente qualificador grava o diagnóstico da empresa na ficha; a descrição diz QUANDO usar (o que ele concluiu da empresa, só do contato da conversa), que grava DIRETO com o selo e que não serve para dado pessoal nem para copiar a fala do cliente" },
@@ -230,6 +234,8 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "provide_case_update": { tokens: 102, motivo: BASE },
   "send_template": { tokens: 227, motivo: BASE },
   "schedule_followup (com negócio)": { tokens: 314, motivo: BASE },
+  "crm_hotelaria_reservas_do_hospede": { tokens: 272, motivo: HOTELARIA },
+  "crm_hotelaria_disponibilidade": { tokens: 357, motivo: HOTELARIA },
   "crm_amigo_attendance_cancel": { tokens: 312, motivo: AMIGO },
   "crm_amigo_attendance_create": { tokens: 460, motivo: AMIGO },
   "crm_amigo_attendance_reschedule": { tokens: 595, motivo: AMIGO },
@@ -358,8 +364,21 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // nesta árvore (o total impresso na falha foi 49541), não somado à mão: 49541 = 49509 + 32.
 // +304 de `crm_upload_conversation_media` (#5836). MEDIDO pelo próprio teste
 // nesta árvore, não somado à mão: 49845 = 49541 + 304.
-// Feegow (#4783): 54213 no catálogo combinado, medidos pelo teste após o merge da main f2516d191.
-const TETO_TOTAL = 54213;
+// +272 e +357 das duas leituras da hotelaria (`crm_hotelaria_reservas_do_hospede` e
+// `crm_hotelaria_disponibilidade`, T8), que só entram no catálogo com o módulo `hotelaria`
+// instalado e a empresa tendo ligado. MEDIDO pelo próprio teste nesta árvore (o total
+// impresso na falha foi 50474), não somado à mão: 50474 = 49845 + 272 + 357.
+// +508 de `crm_link_contact_to_lead` (#1506 F3). MEDIDO pelo próprio teste nesta
+// árvore, não somado à mão: 50982 = 50474 + 508.
+// +311 de `crm_create_contact` (#5900). MEDIDO pelo próprio teste nesta
+// árvore, não somado à mão: 51293.
+// +111 com a URL assinada de vida curta do anexo (#4544): +6 em
+// `crm_list_lead_attachments` (contrato e foto de documento no QUANDO usar) e
+// +105 em `crm_get_lead_attachment` (o link curto, quando entregar o arquivo e
+// o aviso de que ele expira). MEDIDO pelo próprio teste nesta árvore, não
+// somado à mão: 51404.
+// Feegow (#4783): 55772 no catálogo combinado, medidos pelo teste após o merge da main 322bdb10f2.
+const TETO_TOTAL = 55772;
 
 const VARIANTE = "schedule_followup (com negócio)";
 

@@ -33,6 +33,11 @@ import {
 } from "@/lib/conversoes/regras-google";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
+import {
+  autorizacaoDoEstadoDoEnvio,
+  regraSemAcessoConfirmado,
+  type AutorizacaoDeConversao,
+} from "@/lib/plataformas-de-anuncio/google/alcance-da-autorizacao";
 import type { AvisoDeConta } from "@/lib/plataformas-de-anuncio/google/contas-de-conversao";
 
 import { CriarAcaoNoGoogle } from "./_criarAcaoGoogle";
@@ -137,6 +142,8 @@ export function RegrasDeConversaoGoogle({
   contaPadraoId,
   contaPadraoMcc,
   contasSugeridas = [],
+  autorizacaoDeEnvio,
+  listaIndisponivel = false,
 }: {
   etapas: EtapaAberta[];
   regras: RegraDeConversaoGoogle[];
@@ -147,8 +154,27 @@ export function RegrasDeConversaoGoogle({
   contaPadraoMcc?: string | null;
   /** Apenas nomes e IDs; uma conexão de relatório não autoriza o envio. */
   contasSugeridas?: ContaSugeridaGoogle[];
+  /**
+   * A autorização de ENVIO — a mesma linha de `ad_platform_connections` que a
+   * gravação confere. `null` = o token de envio não está conectado; `undefined`
+   * = a tela não soube (não marca nem avisa).
+   */
+  autorizacaoDeEnvio?: AutorizacaoDeConversao | null;
+  /** A leitura da lista de contas falhou: a tela diz isso, não finge lista vazia. */
+  listaIndisponivel?: boolean;
 }) {
   const t = (texto: string) => traduzir(texto, idioma);
+
+  /**
+   * A conferência por regra usa a MESMA autorização e a MESMA função do
+   * salvamento (#5359) — nunca a lista de contas de relatórios. Sem conta
+   * padrão na conexão a marcação fica desligada: toda conta explícita seria
+   * "não confirmada" e a tela acusaria quem talvez tenha acesso direto.
+   */
+  const autorizacao =
+    autorizacaoDeEnvio && autorizacaoDeEnvio.customerId
+      ? autorizacaoDoEstadoDoEnvio(autorizacaoDeEnvio)
+      : null;
 
   /**
    * O aviso de conta em VALORES: a frase é literal (pt e es, no dicionário) e
@@ -336,6 +362,26 @@ export function RegrasDeConversaoGoogle({
           "Todas as regras usam a autorização de envio da conexão Google acima. Ela precisa ter acesso a cada conta de destino. Conectar uma conta para relatórios não autoriza o envio de conversões.",
         )}
       </p>
+      {autorizacaoDeEnvio === null && (
+        <p
+          className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
+          data-testid="sem-autorizacao-de-envio"
+        >
+          {t(
+            "Não há autorização de envio de conversões conectada. Conecte o Google acima ou pause as regras com conta de destino: conectar uma conta para relatórios não autoriza o envio.",
+          )}
+        </p>
+      )}
+      {listaIndisponivel && (
+        <p
+          className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
+          data-testid="lista-de-contas-indisponivel"
+        >
+          {t(
+            "Não consegui ler as contas da autorização de envio agora. Atualize a página; se persistir, reconecte o Google acima.",
+          )}
+        </p>
+      )}
       {contasSugeridas.length > 0 && (
         <datalist id="contas-google-sugeridas">
           {contasSugeridas.map((c) => (
@@ -357,6 +403,13 @@ export function RegrasDeConversaoGoogle({
                 const customerId = r.destino === "especifica" ? r.googleCustomerId : contaPadraoId;
                 const mcc = r.destino === "especifica" ? r.googleLoginCustomerId : contaPadraoMcc;
                 const nomeDaConta = contasSugeridas.find((c) => c.customerId === customerId)?.label;
+                const semAcesso =
+                  autorizacao !== null && r.destino === "especifica"
+                    ? regraSemAcessoConfirmado(autorizacao, {
+                        googleCustomerId: r.googleCustomerId,
+                        googleLoginCustomerId: r.googleLoginCustomerId,
+                      })
+                    : false;
                 return (
                   <div
                     key={r.chave}
@@ -387,6 +440,20 @@ export function RegrasDeConversaoGoogle({
                           {" · "}
                           {mcc ? `MCC ${mcc}` : t("Acesso direto")}
                         </p>
+                        {semAcesso && (
+                          <p
+                            className="mt-1 text-xs font-medium text-amber-600 dark:text-amber-500"
+                            data-testid={`sem-acesso-${idDom}`}
+                          >
+                            {t("Sem acesso confirmado")}
+                            {" · "}
+                            {customerId}
+                            {" — "}
+                            {t(
+                              "A autorização de envio não confirma esta conta. Use a conta da conexão, informe o MCC que a administra ou conecte o Google com um usuário que tenha acesso a ela.",
+                            )}
+                          </p>
+                        )}
                       </div>
                       {r.descartavel && (
                         <Button

@@ -202,13 +202,33 @@ function decisao(tabela: string, cmd: string): string {
 
 /**
  * Compara, para o MESMO escopo de cada tabela da fatia, o que a policy VIVA
- * decide e o que as DUAS policies de antes decidiam. As expressões dependem só
- * de `organization_id` (de `id`, em `organizations`): o universo é todo escopo
- * alcançável, avaliado nas duas organizações, então a igualdade vale para toda
- * linha, não só para as semeadas. O eixo "dono" das fatias anteriores não existe
- * aqui — nenhuma das 5 policies cita coluna de dono, e a igualdade é provada
- * sobre o espaço inteiro de `organization_id`.
+ * decide e o que as DUAS policies de antes decidiam. Nas tabelas de escopo
+ * simples as expressões dependem só de `organization_id` (de `id`, em
+ * `organizations`): o universo é todo escopo alcançável, avaliado nas duas
+ * organizações, então a igualdade vale para toda linha.
+ *
+ * `contacts` ganhou, na migration 9696 (#4381), uma leitura que depende também
+ * de `id` e `created_by_user_id` (`fn_contact_scope`, que resolve o que é da
+ * SESSÃO uma vez e só chega na linha no ramo do recorte ligado). O universo dela é um
+ * conjunto SINTÉTICO que cobre as combinações que importam — criador nulo, dono
+ * da própria organização, colega e usuário de fora —, avaliado nas duas
+ * organizações. Com os settings de fábrica (modo `own_and_unassigned` e opção
+ * desligada), a função tem de decidir exatamente como a leitura antiga por
+ * organização; é essa a igualdade que este caso prova. A fatia do recorte novo
+ * (modo `own` + opção ligada) tem invariante próprio
+ * (`contatos-do-colega-no-modo-so-os-seus.test.ts`).
  */
+const UNIVERSO_CONTATOS = `
+  (values
+    ('${ORG_A}'::uuid, 'dddddddd-5422-6000-8000-000000000001'::uuid, null::uuid,       'propria'),
+    ('${ORG_A}'::uuid, 'dddddddd-5422-6000-8000-000000000002'::uuid, '${ADMIN_A}'::uuid, 'propria'),
+    ('${ORG_A}'::uuid, 'dddddddd-5422-6000-8000-000000000003'::uuid, '${AGENT_A}'::uuid, 'propria'),
+    ('${ORG_A}'::uuid, 'dddddddd-5422-6000-8000-000000000004'::uuid, '${ADMIN_B}'::uuid, 'propria'),
+    ('${ORG_B}'::uuid, 'dddddddd-5422-6000-8000-000000000005'::uuid, null::uuid,       'alheia'),
+    ('${ORG_B}'::uuid, 'dddddddd-5422-6000-8000-000000000006'::uuid, '${ADMIN_A}'::uuid, 'alheia')
+  ) v(organization_id, id, created_by_user_id, ponto)
+`;
+
 function divergenciasDeAlcance(): string[] {
   const ruins: string[] = [];
   for (const [tabela, coluna] of FATIA) {
@@ -234,9 +254,11 @@ function divergenciasDeAlcance(): string[] {
         || '|' || ((${LEITURA_ANTIGA[tabela]}) or (${ESCRITA_ANTIGA[tabela]}))::int
         || '|' || (${ins})::int || '|' || (${upd})::int || '|' || (${del})::int
         || '|' || (${ESCRITA_ANTIGA[tabela]})::int
-        from (values ('${ORG_A}'::uuid, 'propria'),
-                     ('${ORG_B}'::uuid, 'alheia'))
-               v(${coluna}, ponto);`;
+        from ${
+          tabela === "contacts"
+            ? UNIVERSO_CONTATOS
+            : `(values ('${ORG_A}'::uuid, 'propria'), ('${ORG_B}'::uuid, 'alheia')) v(${coluna}, ponto)`
+        };`;
     const linhas = dados(`set role authenticated;\n${PAPEIS.map(consulta).join("\n")}`);
     for (const linha of linhas) {
       const [papel, org, ponto, leituraViva, leituraAntiga, i2, u2, d2, escritaAntiga] = linha.split("|");
@@ -295,7 +317,12 @@ describe("9614 — a leitura dos contatos e da organização não paga a regra d
         MANAGER_A,
         `explain (costs off, verbose) select count(*) from public.${tabela} where ${tabela === "organizations" ? "id" : "organization_id"} = '${ORG_A}';`,
       ).join("\n");
-      expect(plano, `${tabela}: plano sem RLS (controle positivo)`).toContain("fn_user_org_ids");
+      // `contacts` delega a leitura a `fn_contact_scope()` desde a 9696
+      // (#4381, reformulada para o escopo por consulta); o marcador de "a RLS
+      // rodou" muda, o que se cobra não: nada do caminho de escrita
+      // (`_full`/`role_at_least`) pode aparecer.
+      const marcador = tabela === "contacts" ? "fn_contact_scope" : "fn_user_org_ids";
+      expect(plano, `${tabela}: plano sem RLS (controle positivo)`).toContain(marcador);
       expect(plano, `${tabela}: a leitura ainda paga o _full da escrita`).not.toContain("fn_is_platform_admin_full");
       if (tabela !== "team_invites") {
         expect(plano, `${tabela}: a leitura ainda paga o papel da escrita`).not.toContain("fn_role_at_least");

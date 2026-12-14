@@ -57,6 +57,7 @@ import {
   TAMANHO_MAXIMO_DO_TEXTO_DA_SAIDA,
 } from "./rodape-de-saida";
 import {
+  provedorAceitaArea,
   provedorDaOrganizacao,
   provedorExigeCredencialDaOrganizacao,
   validarCredencialDaOrganizacao,
@@ -224,6 +225,14 @@ export async function createSearch(
     // órfã no banco. As outras organizações resolvem as suas próprias — a
     // escolha de uma não vaza para a outra.
     const provedor = await provedorDaOrganizacao(db, org);
+    // Busca por ponto e raio só para quem sabe fazê-la (`area-da-busca.ts`). Recusada
+    // ANTES da escrita, como a escolha desconhecida: nenhuma campanha nasce com um raio
+    // que o provedor ignoraria em silêncio.
+    if (search.area && !(await provedorAceitaArea(db, org)))
+      throw new ProspectingError(
+        "O provedor de busca desta organização não busca por raio no mapa. Busque pela cidade ou região, ou escolha a Serper ou a Apify.",
+        422,
+      );
     // A credencial só é exigida de quem tem segredo POR ORGANIZAÇÃO: o
     // `local-http` da #2942 lê a URL do engine da INSTALAÇÃO
     // (`PROSPECTING_LOCAL_HTTP_URL`) e não tem o que buscar aqui.

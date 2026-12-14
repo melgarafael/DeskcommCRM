@@ -1,13 +1,13 @@
 import { assertAgentOperationPg, type AgentOperationContext } from '@/lib/ai/agents/operation';
 import { assertApprovedReplyPg, type ApprovedReplyContext } from '@/lib/ai/replies/delivery';
 import { assertMeetingDeliveryPg, type MeetingDeliveryContext } from '@/lib/agenda/meet-delivery';
-import type { JobClaim } from '../../queue/claim';
+import { carimboExigido, type JobClaim } from '../../queue/claim';
 import { assertAgendaEffectPg } from '@/lib/agenda/efeito';
 import { AgendaPuladoError } from '@/lib/agenda/escolha-no-envio';
 import { escolhaDoFluxoPg } from '@/lib/agenda/escolha-no-envio-leitura';
 import { AgendaDeferredError } from '@/lib/agenda/protecao-followup';
 import { StaleServiceBoundaryError } from '@/lib/atendimento/fronteira';
-import { requireCurrentAutonomousTurn, requireCurrentServiceBoundary } from '@/lib/atendimento/fronteira-server';
+import { regraDaFronteiraDoJob, requireCurrentAutonomousTurn, requireCurrentServiceBoundary } from '@/lib/atendimento/fronteira-server';
 import { parseServiceBoundary } from '@/lib/atendimento/fronteira';
 /**
  * Borda de saída pós-fusão: envio de mensagem SEMPRE via `sendMessageHandler` do
@@ -232,6 +232,7 @@ export async function sendTurnMessage(
   await requireCurrentServiceBoundary(
     db,
     parseServiceBoundary(sourceJobs[0]?.payload.service_boundary),
+    regraDaFronteiraDoJob(sourceJobs[0]?.kind ?? ''),
   );
   if (sourceJobs[0]) await requireCurrentAutonomousTurn(db, {
     id: input.jobId,
@@ -452,7 +453,7 @@ export async function applySendOutcome(
         job.jobId,
         job.workerId,
         'envio vetado pelo sink: contato bloqueado (is_blocked) — opt-out irrevogável',
-        job.jobClaim?.acquired_at,
+        carimboExigido(job.jobClaim),
       );
       if (job.leadId) {
         await cancelPendingCronsForLead(db, job.tenantId, job.leadId);
@@ -462,7 +463,7 @@ export async function applySendOutcome(
     case 'queued': {
       const requeued = await rescheduleJob(db, job.jobId, job.workerId, {
         delayMs: knobs.queuedRetryDelayMs,
-        acquiredAt: job.jobClaim?.acquired_at,
+        acquiredAt: carimboExigido(job.jobClaim),
         reason: 'sessão do canal fora (resposta queued) — reagendado sem consumir attempts',
       });
       return { action: 'requeued', job: requeued };

@@ -128,6 +128,28 @@ export const TOOLS_ATENDIMENTO = declararTools([
     pacotes: ["vender"],
   },
   {
+    name: "crm_create_contact",
+    category: "write",
+    // O rótulo é a promessa: cadastrar, e só isso — sem falar de conector nem
+    // de token. O gate conta os 60 caracteres e reprova jargão.
+    rotulo: "Cadastrar um cliente novo",
+    explicacao:
+      "Cria a ficha de um cliente novo a partir do nome e do telefone ou e-mail, sem enviar " +
+      "mensagem, sem abrir conversa e sem criar negócio. Se o telefone ou o e-mail já existir " +
+      "na empresa, devolve o cadastro que já estava lá em vez de duplicar.",
+    oQueToca: "Cadastro de clientes",
+    // `atencao`: grava dado pessoal de terceiro (telefone/e-mail) num cadastro
+    // novo, sem o titular presente — é o poder que a integração precisa para
+    // copiar clientes de outro sistema. Nada sai para o cliente, e o cadastro é
+    // reversível pela tela; `critico` faria a tela pedir cerimônia para uma
+    // criação que o humano já faz todo dia.
+    risco: "atencao",
+    // "vender", como as vizinhas de cadastro: "atender" está no teto, e
+    // cadastrar cliente não é o atendimento em curso. Alcançável no modo
+    // avançado.
+    pacotes: ["vender"],
+  },
+  {
     name: "crm_list_conversations",
     category: "read",
     rotulo: "Listar conversas",

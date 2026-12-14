@@ -266,6 +266,45 @@ describe("GET /api/v1/cron/catalog-feed-sync — a rodada", () => {
     expect(dados.fontes[0]).not.toHaveProperty("falhou");
   });
 
+  it("keeps existing products active when the XML feed ends midway through the catalog", async () => {
+    estado.portaoOcioso = false;
+    estado.fontes = [{
+      id: "fonte",
+      organization_id: ORG_ID,
+      url: "https://revenda.example/feed.xml",
+      formato: "xml",
+      mapeamento: {},
+      falhas_seguidas: 0,
+    }];
+    estado.produtos = [1, 2].map((i) => ({
+      id: `p-${i}`,
+      id_externo: `SKU-${i}`,
+      nome: `Product ${i}`,
+      descricao: null,
+      preco_cents: 1000,
+      fotos: null,
+      quantidade: null,
+      ativo: true,
+    }));
+    vi.mocked(buscarFeedDaUrl).mockResolvedValue({
+      ok: true,
+      texto: `<rss xmlns:g="http://base.google.com/ns/1.0"><channel>
+        <item><g:id>SKU-1</g:id><g:title>Product 1</g:title><g:price>10.00 BRL</g:price></item>
+        <item><g:id>SKU-2`,
+    });
+    const { GET } = await import("@/app/api/v1/cron/catalog-feed-sync/route");
+
+    const dados = await dadosDe(await GET(pedido()));
+
+    expect(estado.escritas.filter((e) => e.tabela === "catalog_products")).toEqual([]);
+    expect(dados).toMatchObject({ fontes: [{ desativados: 0, falhou: expect.any(String) }] });
+    expect(estado.escritas).toContainEqual({
+      tabela: "catalog_feed_sources",
+      tipo: "update",
+      valor: expect.objectContaining({ falhas_seguidas: 1, ultimo_erro: expect.any(String) }),
+    });
+  });
+
   it("fonte com defeito não desfaz as outras", async () => {
     estado.portaoOcioso = false;
     estado.fontes = [
