@@ -26,6 +26,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { TEXTO_DO_AVISO_VERSAO } from "@/lib/channels/webchat/config";
 import { conexaoPelaChave } from "@/lib/channels/webchat/conexao-pela-chave";
 import { conversaDoVisitante, lerSaidasNovas } from "@/lib/channels/webchat/eventos";
+import { lerHistoricoDoVisitante } from "@/lib/channels/webchat/historico";
 import { ingerirMensagemDoChat, type IngerirMensagemDoChatInput } from "@/lib/channels/webchat/ingest";
 
 import { routingPgSupabase } from "../support/routing-pg-supabase";
@@ -57,6 +58,11 @@ const CHAVE_B = "wck_isolamento_chave_b";
 const VISITANTE_A1 = uuid(10);
 const VISITANTE_A2 = uuid(11);
 const VISITANTE_B1 = uuid(12);
+// Visitantes só do histórico: não dependem do que os outros blocos fazem com A1, A2 e B1.
+const VISITANTE_A3 = uuid(30);
+const VISITANTE_A4 = uuid(31);
+const VISITANTE_A5 = uuid(32);
+const VISITANTE_B2 = uuid(33);
 
 /** O módulo do chat nasce desligado; o teste liga a instalação e devolve o valor anterior no fim. */
 let moduloAnterior: string | null | undefined;
@@ -364,5 +370,110 @@ describe("chat no site · anonimizar o contato limpa a identidade social", () =>
       await lerSaidasNovas(admin, { organizationId: ORG_A, conversationId: maisRecente!, limite: 50 })
     ).map((s) => s.texto);
     expect(textos).toContain("resposta na conversa nova");
+  });
+});
+
+describe("chat no site · o histórico de quem volta não atravessa organização nem visitante", () => {
+  let conversaA3: string;
+  let conversaA4: string;
+  let conversaB2: string;
+
+  /** Os textos do histórico, em ordem alfabética: aqui importa O QUE volta, não a ordem. */
+  async function textosDoHistorico(organizationId: string, channelSessionId: string, visitanteId: string) {
+    const mensagens = await lerHistoricoDoVisitante(admin, { organizationId, channelSessionId, visitanteId, agora: new Date() });
+    return mensagens.map((m) => m.texto).sort();
+  }
+
+  beforeAll(async () => {
+    const conexaoA = await conexaoDe(CHAVE_A);
+    const conexaoB = await conexaoDe(CHAVE_B);
+    for (const [conexao, visitanteId, mensagemId, texto] of [
+      [conexaoA, VISITANTE_A3, "m-a3-historico", "pergunta do A3"],
+      [conexaoA, VISITANTE_A4, "m-a4-historico", "pergunta do A4"],
+      [conexaoB, VISITANTE_B2, "m-b2-historico", "pergunta do B2"],
+    ] as const) {
+      await entrar({
+        organizationId: conexao.organizationId,
+        channelSessionId: conexao.id,
+        visitanteId,
+        mensagemId,
+        texto,
+        agora: new Date(),
+      });
+    }
+    conversaA3 = (await conversaDoVisitante(admin, { organizationId: ORG_A, channelSessionId: SESSAO_A, visitanteId: VISITANTE_A3 }))!;
+    conversaA4 = (await conversaDoVisitante(admin, { organizationId: ORG_A, channelSessionId: SESSAO_A, visitanteId: VISITANTE_A4 }))!;
+    conversaB2 = (await conversaDoVisitante(admin, { organizationId: ORG_B, channelSessionId: SESSAO_B, visitanteId: VISITANTE_B2 }))!;
+    await gravarSaida(ORG_A, conversaA3, "resposta para A3");
+    await gravarSaida(ORG_A, conversaA4, "resposta para A4");
+    await gravarSaida(ORG_B, conversaB2, "resposta para B2");
+  });
+
+  it("o histórico do visitante de A traz a conversa dele, e nada da organização B", async () => {
+    expect(await textosDoHistorico(ORG_A, SESSAO_A, VISITANTE_A3)).toEqual(["pergunta do A3", "resposta para A3"]);
+    expect(await textosDoHistorico(ORG_B, SESSAO_B, VISITANTE_B2)).toEqual(["pergunta do B2", "resposta para B2"]);
+  });
+
+  it("organização, conexão e visitante trocados entre A e B devolvem vazio", async () => {
+    // O visitante de A pedido com a organização de B, e o contrário.
+    expect(await textosDoHistorico(ORG_B, SESSAO_B, VISITANTE_A3)).toEqual([]);
+    expect(await textosDoHistorico(ORG_A, SESSAO_A, VISITANTE_B2)).toEqual([]);
+    // A conexão de uma organização pedida com a outra: a conversa não é achada.
+    expect(await textosDoHistorico(ORG_A, SESSAO_B, VISITANTE_B2)).toEqual([]);
+    expect(await textosDoHistorico(ORG_B, SESSAO_A, VISITANTE_A3)).toEqual([]);
+  });
+
+  it("dois visitantes da mesma organização não leem o histórico um do outro", async () => {
+    expect(conversaA4).not.toBe(conversaA3);
+    const deA3 = await textosDoHistorico(ORG_A, SESSAO_A, VISITANTE_A3);
+    const deA4 = await textosDoHistorico(ORG_A, SESSAO_A, VISITANTE_A4);
+    expect(deA4).toEqual(["pergunta do A4", "resposta para A4"]);
+    expect(deA3).not.toContain("pergunta do A4");
+    expect(deA3).not.toContain("resposta para A4");
+    expect(deA4).not.toContain("pergunta do A3");
+    expect(deA4).not.toContain("resposta para A3");
+  });
+
+  it("mensagem revogada não volta no histórico", async () => {
+    const [conversa] = await consulta(
+      "select contact_id, channel_session_id from conversations where id = $1 and organization_id = $2",
+      [conversaA3, ORG_A],
+    );
+    await consulta(
+      `insert into messages (organization_id, conversation_id, contact_id, channel_session_id, external_id,
+                             direction, sent_via, status, type, body, sent_at, revoked_at)
+       values ($1, $2, $3, $4, $5, 'outbound', 'ai', 'sent', 'text', $6, now(), now())`,
+      [ORG_A, conversaA3, conversa?.contact_id, conversa?.channel_session_id, `wc:out:${randomUUID()}`, "resposta revogada"],
+    );
+    const textos = await textosDoHistorico(ORG_A, SESSAO_A, VISITANTE_A3);
+    expect(textos).not.toContain("resposta revogada");
+    expect(textos).toContain("resposta para A3");
+  });
+
+  it("contato anonimizado: o histórico volta vazio", async () => {
+    const conexaoA = await conexaoDe(CHAVE_A);
+    const entrada = await entrar({
+      organizationId: conexaoA.organizationId,
+      channelSessionId: conexaoA.id,
+      visitanteId: VISITANTE_A5,
+      mensagemId: "m-a5-historico",
+      texto: "pergunta do A5",
+      agora: new Date(),
+    });
+    await gravarSaida(ORG_A, entrada.conversationId, "resposta para A5");
+    expect(await textosDoHistorico(ORG_A, SESSAO_A, VISITANTE_A5)).toEqual(["pergunta do A5", "resposta para A5"]);
+
+    const [conversa] = await consulta("select contact_id from conversations where id = $1 and organization_id = $2", [
+      entrada.conversationId,
+      ORG_A,
+    ]);
+    await consulta(
+      "update contacts set is_anonymized = true, anonymized_at = now() where id = $1 and organization_id = $2",
+      [conversa?.contact_id as string, ORG_A],
+    );
+
+    expect(await textosDoHistorico(ORG_A, SESSAO_A, VISITANTE_A5)).toEqual([]);
+    // E a anonimização de um visitante não apaga o histórico dos outros.
+    expect(await textosDoHistorico(ORG_A, SESSAO_A, VISITANTE_A4)).toEqual(["pergunta do A4", "resposta para A4"]);
   });
 });
