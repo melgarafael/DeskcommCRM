@@ -15,9 +15,9 @@ beforeAll(() => {
   HTMLElement.prototype.scrollIntoView ??= () => {};
 });
 
-function editTask(rule: RegraDeRecorrencia | null) {
+function existingTask(rule: RegraDeRecorrencia | null): Tarefa {
   const localDeadline = new Date(2026, 10, 16, 12).toISOString();
-  const task: Tarefa = {
+  return {
     id: "task",
     organization_id: "org",
     title: "Call back",
@@ -34,8 +34,11 @@ function editTask(rule: RegraDeRecorrencia | null) {
     created_at: localDeadline,
     updated_at: localDeadline,
   };
+}
+
+function editTask(rule: RegraDeRecorrencia | null) {
   const save = vi.fn<(task: NovaTarefa) => Promise<void>>().mockResolvedValue(undefined);
-  render(<FormularioDeTarefa aberto tarefa={task} aoSalvar={save} aoMudarAbertura={vi.fn()} />);
+  render(<FormularioDeTarefa aberto tarefa={existingTask(rule)} aoSalvar={save} aoMudarAbertura={vi.fn()} />);
   return save;
 }
 
@@ -49,6 +52,46 @@ const monthly: RegraDeRecorrencia = {
 async function submit() {
   await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
 }
+
+async function saveFromPanel(task: Tarefa | null) {
+  const save = vi.fn<(task: NovaTarefa) => Promise<void>>().mockResolvedValue(undefined);
+  render(
+    <FormularioDeTarefa
+      aberto
+      tarefa={task}
+      leadId="deal"
+      contactId="contact"
+      demandaId="request"
+      aoSalvar={save}
+      aoMudarAbertura={vi.fn()}
+    />,
+  );
+  fireEvent.change(screen.getByLabelText("O que precisa ser feito"), {
+    target: { value: "Return call" },
+  });
+  await submit();
+  expect(save).toHaveBeenCalledTimes(1);
+  return save.mock.calls[0]?.[0];
+}
+
+it.each([
+  { lead_id: null, contact_id: "contact" },
+  { lead_id: "deal", contact_id: null },
+])("keeps panel defaults out of the edit payload for %o", async (links) => {
+  const patch = await saveFromPanel({ ...existingTask(null), ...links });
+  expect(patch).toHaveProperty("title", "Return call");
+  expect(patch).not.toHaveProperty("lead_id");
+  expect(patch).not.toHaveProperty("contact_id");
+  expect(patch).not.toHaveProperty("demanda_id");
+});
+
+it("links a new task to the panel's deal, contact, and request", async () => {
+  expect(await saveFromPanel(null)).toMatchObject({
+    lead_id: "deal",
+    contact_id: "contact",
+    demanda_id: "request",
+  });
+});
 
 it.each([true, false])(
   "preserves an untouched series when editing a title (active: %s)",
