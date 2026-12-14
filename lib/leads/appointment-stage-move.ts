@@ -191,7 +191,12 @@ export async function moverLeadParaEtapaDeAgendamento(
     .eq("id", leadRow.stage_id)
     .maybeSingle();
 
-  const serviceOrigin = await observeServiceOrigin(admin, input.organizationId, leadRow.contact_id);
+  // Origem e evento saem pelo client de SERVIÇO (issue #6211): pela sessão da
+  // Agenda, `fn_service_observe_command` é negada a `authenticated` (migration
+  // 0223) e `emit_event` recusa `service_origin` de quem tem `auth.uid()`
+  // (migration 9637). As leituras e o UPDATE seguem pelo client recebido.
+  const servico = createAdminClient();
+  const serviceOrigin = await observeServiceOrigin(servico, input.organizationId, leadRow.contact_id);
   const posicao = await lerPosicaoDeEntrada(admin, input.organizationId, etapaRow.id);
   const { data: atualizadas, error: erroUpdate } = await admin
     .from("crm_leads")
@@ -237,10 +242,7 @@ export async function moverLeadParaEtapaDeAgendamento(
   // Mesmo evento que `agent-stage-sync.ts` e `handoff-stage-move.ts` emitem ao
   // mover o card — para que regras de automação e follow-up que escutam
   // `lead.stage_changed` reajam igual, seja qual for a mão que moveu o card.
-  // Emite pelo client de SERVIÇO: `emit_event` recusa `service_origin` de quem
-  // tem `auth.uid()` (`reserved_service_origin`, migration 9637). Pela sessão da
-  // Agenda o evento nunca chegava ao `event_log` nem às automações (issue #6211).
-  const { error: erroEvento } = await createAdminClient().rpc("emit_event" as never, {
+  const { error: erroEvento } = await servico.rpc("emit_event" as never, {
     p_event_type: "lead.stage_changed",
     p_entity_kind: "crm_lead",
     p_entity_id: leadRow.id,

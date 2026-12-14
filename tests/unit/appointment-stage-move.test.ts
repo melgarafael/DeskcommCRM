@@ -11,13 +11,16 @@ vi.mock("@/lib/leads/activity-emitter", async (orig) => ({
   emitLeadActivity: vi.fn(async () => ({ ok: true })),
 }));
 
-// O `emit_event` sai pelo client de SERVIÇO (issue #6211): o banco recusa
-// `service_origin` de quem tem `auth.uid()`. Este mock registra o que sai por ele.
+// Origem e `emit_event` saem pelo client de SERVIÇO (issue #6211): o banco nega
+// `fn_service_observe_command` e `service_origin` a quem tem `auth.uid()`. Este
+// mock registra o que sai por ele e devolve um snapshot para a observação.
 const rpcsDoServico: ChamadaRpc[] = [];
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     rpc(fn: string, args: Record<string, unknown>) {
       rpcsDoServico.push({ fn, args });
+      if (fn === "fn_service_observe_command")
+        return Promise.resolve({ data: { organization_id: args.p_org, destinations: [] }, error: null });
       return Promise.resolve({ data: null, error: null });
     },
   }),
@@ -130,13 +133,16 @@ const mover = (c: Cenario, transicao: "pending" | "confirmed" = "confirmed") =>
   });
 
 /**
- * Client de SESSÃO (`auth.uid()` presente): reproduz a recusa do `emit_event`
- * para `service_origin` (migration 9637). Qualquer emissão por aqui falha.
+ * Client de SESSÃO (`auth.uid()` presente): reproduz o que o banco nega a
+ * `authenticated` — `fn_service_observe_command` (migration 0223) e o
+ * `service_origin` no `emit_event` (migration 9637).
  */
 function fakeSessao(c: Cenario, rpcs: ChamadaRpc[] = []) {
   const base = fakeAdmin(c, rpcs);
   base.rpc = (fn: string, args: Record<string, unknown>) => {
     rpcs.push({ fn, args });
+    if (fn === "fn_service_observe_command")
+      return Promise.resolve({ data: null, error: { message: "permission denied for function fn_service_observe_command" } });
     const payload = (args.p_payload ?? {}) as Record<string, unknown>;
     if (fn === "emit_event" && "service_origin" in payload) {
       return Promise.resolve({ data: null, error: { message: "reserved_service_origin" } });
@@ -173,7 +179,13 @@ describe("moverLeadParaEtapaDeAgendamento", () => {
     expect(eventos).toHaveLength(1);
     expect(eventos[0]?.args).toMatchObject({
       p_event_type: "lead.stage_changed",
-      p_payload: expect.objectContaining({ to_stage_id: ETAPA_AGENDADO.id }),
+      p_payload: expect.objectContaining({
+        to_stage_id: ETAPA_AGENDADO.id,
+        // `unavailable` aqui faria as automações que falam com o cliente
+        // recusarem o evento como `service_stale` (issue #6211).
+        service_origin: expect.objectContaining({ kind: "command" }),
+      }),
+      p_organization_id: ORG,
     });
   });
 
