@@ -106,6 +106,8 @@ interface Opcoes {
   mensagens?: (corpo: Record<string, unknown>) => unknown;
   abertura?: (corpo: Record<string, unknown>) => unknown;
   extras?: Record<string, unknown>;
+  /** O que a rota de histórico devolve a quem volta: a lista de mensagens, ou uma resposta pronta. */
+  historico?: unknown[] | { status: number } | Promise<unknown>;
   /** Troca o JSON de `#webchat-config` antes de a janela iniciar (uma página adulterada). */
   configAdulterada?: (bruta: string) => string;
 }
@@ -180,6 +182,10 @@ async function abrirJanela(tudo: Tudo, opcoes: Opcoes = {}): Promise<Bancada> {
         }),
       );
     }
+    if (url.endsWith("/historico")) {
+      const h = opcoes.historico ?? [];
+      return Promise.resolve(Array.isArray(h) ? json(200, { data: { mensagens: h } }) : h);
+    }
     if (url.endsWith("/eventos")) {
       const proximo = filas.shift() ?? [];
       return Promise.resolve(Array.isArray(proximo) ? stream(proximo) : proximo);
@@ -247,9 +253,14 @@ async function digitarEEnviar(texto: string): Promise<void> {
   await esperarTudo();
 }
 
+/** O prazo que a janela dá ao histórico de quem volta (o mesmo valor do script). */
+const PRAZO_DO_HISTORICO_MS = 4000;
+
 /** Reabre o fluxo de respostas (a janela agenda a reabertura quando o fluxo fecha). */
 async function reabrirFluxo(b: Bancada): Promise<void> {
-  const proximo = b.agendados.shift();
+  // O prazo do histórico de quem volta também fica agendado; ele não é reabertura.
+  const indice = b.agendados.findIndex((a) => a.ms !== PRAZO_DO_HISTORICO_MS);
+  const proximo = indice < 0 ? undefined : b.agendados.splice(indice, 1)[0];
   if (!proximo) throw new Error("nenhuma reabertura agendada");
   proximo.fn();
   await esperarTudo();
@@ -1181,6 +1192,7 @@ describe("botões de opção: casos de borda (indisponível, envio em voo, recar
     await abrirJanela(
       { ...SEM_COLETA, saudacao: "Olá! Sobre o que é?\n[[Orçamento]]\n[[Suporte]]" },
       {
+        historico: [{ id: "h1", de: "visitante", texto: "Orçamento", em: "2026-11-21T10:00:00Z" }],
         extras: {
           armazenamento: {
             getItem: (k: string) => guardado.get(k) ?? null,
@@ -1392,8 +1404,11 @@ describe("cabeçalho do tema: título, subtítulo e os dois botões", () => {
   it("depois de recomeçar, a janela nova é a de um visitante novo: boas-vindas e atalhos de novo", async () => {
     const armazenamento = memoria({ "webchat:wck_teste": "T0", "webchat:wck_teste:iniciada": "1" });
     const comAtalhos = { ...TEMA, atalhos: [{ rotulo: "Quero um orçamento", icone: "obra" }] } as const;
-    await abrirJanela(comAtalhos, { extras: { recarregar: vi.fn(), armazenamento } });
-    // Quem já começou a conversa não vê os atalhos.
+    await abrirJanela(comAtalhos, {
+      extras: { recarregar: vi.fn(), armazenamento },
+      historico: [{ id: "h1", de: "visitante", texto: "Oi", em: "2026-11-21T10:00:00Z" }],
+    });
+    // Quem já começou a conversa (e a tem na tela) não vê os atalhos.
     expect(document.querySelector(".atalhos")).toBeNull();
 
     acao("Recomeçar a conversa")!.click();
@@ -1492,9 +1507,10 @@ describe("atalhos da boas-vindas", () => {
     expect(grupo()).toBeNull();
   });
 
-  it("quem já começou a conversa não vê os atalhos de novo na recarga", async () => {
+  it("quem já começou a conversa, e a tem de volta na tela, não vê os atalhos de novo na recarga", async () => {
     await abrirJanela(TEMA, {
       extras: { armazenamento: memoria({ "webchat:wck_teste": "T0", "webchat:wck_teste:iniciada": "1" }) },
+      historico: [{ id: "h1", de: "visitante", texto: "Oi", em: "2026-11-21T10:00:00Z" }],
     });
     expect(document.getElementById("webchat-form")!.style.display).toBe("flex");
     expect(grupo()).toBeNull();
@@ -1774,5 +1790,382 @@ describe("cartão de link (só com tema)", () => {
     expect(linhas("atendente")).toHaveLength(1);
     expect(linhas("atendente")[0]!.querySelector(".msg-texto")!.textContent).toBe(TEXTO);
     expect(linhas("atendente")[0]!.querySelectorAll("a")).toHaveLength(1);
+  });
+});
+
+describe("histórico ao recarregar a página", () => {
+  const JA_INICIADA = () => memoria({ "webchat:wck_teste": "T0", "webchat:wck_teste:iniciada": "1" });
+  const HISTORICO = [
+    { id: "h1", de: "visitante", texto: "Quero um orçamento", em: "2026-11-21T10:00:00Z" },
+    { id: "h2", de: "atendimento", texto: "Claro! Para qual cidade?\n[[São Paulo]]\n[[Outra]]", em: "2026-11-21T10:00:05Z" },
+    { id: "h3", de: "visitante", texto: "Outra", em: "2026-11-21T10:00:20Z" },
+    { id: "h4", de: "atendimento", texto: "Qual cidade?", em: "2026-11-21T10:00:25Z" },
+  ];
+
+  /** O texto de cada balão da conversa, na ordem da tela, com quem escreveu. */
+  function conversaNaTela(): Array<[string, string]> {
+    return Array.from(document.querySelectorAll<HTMLElement>(".msg-visitante, .msg-atendente")).map((l) => [
+      l.classList.contains("msg-visitante") ? "visitante" : "atendimento",
+      l.querySelector(".msg-texto")?.textContent ?? "",
+    ]);
+  }
+
+  it("quem volta com a conversa iniciada vê as mensagens de volta, na ordem, de quem as escreveu", async () => {
+    await abrirJanela(SEM_COLETA, { extras: { armazenamento: JA_INICIADA() }, historico: HISTORICO });
+    expect(conversaNaTela()).toEqual([
+      ["visitante", "Quero um orçamento"],
+      ["atendimento", "Claro! Para qual cidade?"],
+      ["visitante", "Outra"],
+      ["atendimento", "Qual cidade?"],
+    ]);
+    // E a janela já está na conversa, com o campo à vista.
+    expect(document.getElementById("webchat-form")!.style.display).toBe("flex");
+  });
+
+  it("o histórico é pedido com o token do visitante no cabeçalho, sem corpo e sem parâmetro na URL", async () => {
+    const b = await abrirJanela(SEM_COLETA, { extras: { armazenamento: JA_INICIADA() }, historico: HISTORICO });
+    const pedidos = b.chamadas.filter((c) => c.url.includes("/historico"));
+    expect(pedidos).toHaveLength(1);
+    expect(pedidos[0]!.url).toBe("/api/v1/webchat/historico");
+    expect(pedidos[0]!.init.method).toBe("GET");
+    expect(pedidos[0]!.init.body).toBeUndefined();
+    // O token é o que a sessão acabou de devolver para este visitante.
+    expect(pedidos[0]!.init.headers?.Authorization).toBe("Bearer T1");
+  });
+
+  it("o histórico vem antes de o fluxo de respostas abrir", async () => {
+    const b = await abrirJanela(SEM_COLETA, { extras: { armazenamento: JA_INICIADA() }, historico: HISTORICO });
+    const ordem = b.chamadas.map((c) => c.url.split("/").pop());
+    expect(ordem.indexOf("historico")).toBeGreaterThan(ordem.indexOf("sessao"));
+    expect(ordem.indexOf("historico")).toBeLessThan(ordem.indexOf("eventos"));
+  });
+
+  it("botões de opção: só os da ÚLTIMA mensagem do atendimento; os das anteriores somem do texto e não viram botão", async () => {
+    await abrirJanela(SEM_COLETA, {
+      extras: { armazenamento: JA_INICIADA() },
+      historico: [...HISTORICO.slice(0, 3), { id: "h4", de: "atendimento", texto: "Qual cidade?\n[[Campinas]]\n[[Santos]]", em: "2026-11-21T10:00:25Z" }],
+    });
+    expect(Array.from(document.querySelectorAll(".opcoes button")).map((x) => x.textContent)).toEqual(["Campinas", "Santos"]);
+    expect(document.querySelectorAll(".opcoes")).toHaveLength(1);
+    expect(document.body.textContent).not.toContain("[[");
+  });
+
+  it("se a última mensagem é do visitante, não sobra botão de opção nenhum", async () => {
+    await abrirJanela(SEM_COLETA, { extras: { armazenamento: JA_INICIADA() }, historico: HISTORICO.slice(0, 3) });
+    expect(document.querySelector(".opcoes")).toBeNull();
+  });
+
+  it("o histórico não avisa a bolha: não conta como resposta nova (sem não lida, sem som)", async () => {
+    const b = await abrirJanela(SEM_COLETA, { extras: { armazenamento: JA_INICIADA() }, historico: HISTORICO });
+    const tipos = b.pai.postMessage.mock.calls.map((c) => (c[0] as { tipo: string }).tipo);
+    expect(tipos).not.toContain("resposta");
+  });
+
+  it("mensagem que o fluxo traz de novo (ainda `sent`) não aparece duas vezes", async () => {
+    await abrirJanela(SEM_COLETA, {
+      extras: { armazenamento: JA_INICIADA() },
+      historico: HISTORICO,
+      eventos: [evento("h4", "Qual cidade?") + evento("m5", "Mensagem nova")],
+    });
+    expect(conversaNaTela().map((x) => x[1])).toEqual([
+      "Quero um orçamento",
+      "Claro! Para qual cidade?",
+      "Outra",
+      "Qual cidade?",
+      "Mensagem nova",
+    ]);
+  });
+
+  it("texto do histórico com marcação entra como texto; endereço do atendimento vira link, o do visitante não", async () => {
+    await abrirJanela(SEM_COLETA, {
+      extras: { armazenamento: JA_INICIADA() },
+      historico: [
+        { id: "h1", de: "visitante", texto: "<img src=x onerror=alert(1)> https://visitante.example.com", em: "2026-11-21T10:00:00Z" },
+        { id: "h2", de: "atendimento", texto: "<script>alert(1)</script> veja https://loja.example.com/a ok", em: "2026-11-21T10:00:05Z" },
+      ],
+    });
+    const [doVisitante] = linhas("visitante");
+    const [doAtendimento] = linhas("atendente");
+    expect(doVisitante!.querySelector("img")).toBeNull();
+    expect(doVisitante!.querySelector("a")).toBeNull();
+    expect(doAtendimento!.querySelector("script")).toBeNull();
+    expect(doAtendimento!.querySelector("a")!.getAttribute("href")).toBe("https://loja.example.com/a");
+  });
+
+  it("anexo do histórico: imagem com a URL que veio, e o aviso quando o arquivo não existe mais", async () => {
+    await abrirJanela(SEM_COLETA, {
+      extras: { armazenamento: JA_INICIADA() },
+      historico: [
+        { id: "h1", de: "atendimento", texto: "A foto", em: "2026-11-21T10:00:00Z", anexo: { tipo: "imagem", url: "https://storage.example.com/assinado/foto.png", nome: "foto.png" } },
+        { id: "h2", de: "atendimento", texto: "O contrato", em: "2026-11-21T10:00:05Z", anexo_indisponivel: true },
+        { id: "h3", de: "atendimento", texto: "Endereço estranho", em: "2026-11-21T10:00:06Z", anexo: { tipo: "imagem", url: "javascript:alert(1)", nome: "x" } },
+      ],
+    });
+    const [comFoto, semArquivo, estranho] = linhas("atendente");
+    expect(comFoto!.querySelector("img")!.getAttribute("src")).toBe("https://storage.example.com/assinado/foto.png");
+    expect(semArquivo!.textContent).toContain("Arquivo indisponível.");
+    expect(estranho!.querySelector("img")).toBeNull();
+    expect(estranho!.querySelector("a")).toBeNull();
+  });
+
+  it.each([
+    ["item que não é objeto", ["texto solto", 5, null]],
+    ["item sem id", [{ de: "visitante", texto: "oi" }]],
+    ["item sem texto", [{ id: "h1", de: "visitante" }]],
+    ["autor desconhecido", [{ id: "h1", de: "sistema", texto: "NOTA INTERNA" }]],
+  ])("histórico com %s: o item é ignorado, e a janela abre limpa", async (_nome, historico) => {
+    await abrirJanela(SEM_COLETA, { extras: { armazenamento: JA_INICIADA() }, historico });
+    expect(conversaNaTela()).toEqual([]);
+    expect(document.body.textContent).not.toContain("NOTA INTERNA");
+  });
+
+  it("a janela redesenha no máximo as 50 mais recentes, mesmo se vierem mais", async () => {
+    const muitas = Array.from({ length: 70 }, (_, i) => ({ id: `h${i}`, de: "visitante", texto: `n${i}`, em: "2026-11-21T10:00:00Z" }));
+    await abrirJanela(SEM_COLETA, { extras: { armazenamento: JA_INICIADA() }, historico: muitas });
+    const textos = conversaNaTela().map((x) => x[1]);
+    expect(textos).toHaveLength(50);
+    expect(textos[0]).toBe("n20");
+    expect(textos[49]).toBe("n69");
+  });
+
+  it("com tema: o histórico vai nas filas do tema, com cartão de link e avatar pequeno", async () => {
+    await abrirJanela(
+      { ...SEM_COLETA, cor_secundaria: "#ff5500", avatar_url: "https://cdn.example.com/a.png" },
+      {
+        extras: { armazenamento: JA_INICIADA() },
+        historico: [
+          { id: "h1", de: "visitante", texto: "Onde compro?", em: "2026-11-21T10:00:00Z" },
+          { id: "h2", de: "atendimento", texto: "Na loja:\nhttps://loja.example.com/a", em: "2026-11-21T10:00:05Z" },
+        ],
+      },
+    );
+    expect(linhas("visitante")[0]!.parentElement!.className).toBe("fila fila-visitante");
+    expect(linhas("atendente")[0]!.parentElement!.querySelector(".mini")).not.toBeNull();
+    expect(document.querySelector(".cartao a")!.getAttribute("href")).toBe("https://loja.example.com/a");
+  });
+
+  it("sem tema, o histórico usa os balões de sempre", async () => {
+    await abrirJanela(SEM_COLETA, { extras: { armazenamento: JA_INICIADA() }, historico: HISTORICO });
+    expect(linhas("visitante")[0]!.style.background).toBe("var(--cor)");
+    expect(linhas("atendente")[0]!.parentElement!.id).toBe("webchat-mensagens");
+  });
+
+  it("visitante novo (sem a marca de iniciada) não pede histórico", async () => {
+    const b = await abrirJanela(SEM_COLETA, { historico: HISTORICO });
+    expect(b.chamadas.some((c) => c.url.includes("/historico"))).toBe(false);
+    expect(conversaNaTela()).toEqual([]);
+  });
+
+  it("com aberturas pelo botão cada carga é um visitante novo: não pede histórico", async () => {
+    const b = await abrirJanela(
+      { ...SEM_COLETA, aberturas: [{ botao: "Vendas", agent_id: "11111111-1111-4111-8111-111111111111", texto: "Oi" }] },
+      { extras: { armazenamento: JA_INICIADA() }, historico: HISTORICO },
+    );
+    expect(b.chamadas.some((c) => c.url.includes("/historico"))).toBe(false);
+  });
+
+  it("depois de recomeçar, a janela recarregada é de visitante novo: não pede histórico e nada volta", async () => {
+    const armazenamento = JA_INICIADA();
+    await abrirJanela({ ...SEM_COLETA, subtitulo: "Atendimento" }, { extras: { armazenamento, recarregar: vi.fn() }, historico: HISTORICO });
+    document.querySelector<HTMLButtonElement>('.acoes button[aria-label="Recomeçar a conversa"]')!.click();
+    botao("Recomeçar").click();
+    document.body.textContent = "";
+    const b = await abrirJanela({ ...SEM_COLETA, subtitulo: "Atendimento" }, { extras: { armazenamento }, historico: HISTORICO });
+    expect(b.chamadas.some((c) => c.url.includes("/historico"))).toBe(false);
+    expect(conversaNaTela()).toEqual([]);
+  });
+});
+
+describe("quem volta sem histórico para ver: a janela abre limpa, com boas-vindas e atalhos", () => {
+  const JA_INICIADA = () => memoria({ "webchat:wck_teste": "T0", "webchat:wck_teste:iniciada": "1" });
+  const TEMA = {
+    ...SEM_COLETA,
+    saudacao: "Escolha um atalho:",
+    atalhos: [{ rotulo: "Quero um orçamento", icone: "obra" }],
+  } as const;
+
+  it.each([
+    ["a lista vem vazia (conversa parada há mais de um dia)", [] as unknown[]],
+    ["a rota responde 500", json(500, { error: { code: "internal_error", message: "x" } })],
+    ["a rota responde 429", json(429, { error: { code: "rate_limited", message: "x" } })],
+    ["a rota responde 404", json(404, { error: { code: "not_found", message: "x" } })],
+  ])("quando %s, aparecem as boas-vindas e os atalhos, e a janela não fica vazia", async (_nome, historico) => {
+    await abrirJanela(TEMA, { extras: { armazenamento: JA_INICIADA() }, historico: historico as never });
+    expect(document.querySelector(".boas-vindas-texto")!.textContent).toBe("Escolha um atalho:");
+    expect(Array.from(document.querySelectorAll(".atalhos button")).map((b) => b.textContent)).toEqual([
+      "Quero um orçamento",
+    ]);
+    expect(document.getElementById("webchat-form")!.style.display).toBe("flex");
+    // A falha do histórico não derruba a janela.
+    expect(document.body.textContent).not.toContain("Chat indisponível");
+  });
+
+  it("quando a rede falha no histórico, também: boas-vindas e atalhos", async () => {
+    await abrirJanela(TEMA, {
+      extras: {
+        armazenamento: JA_INICIADA(),
+        fetch: (url: string) =>
+          url.endsWith("/historico")
+            ? Promise.reject(new TypeError("fetch failed"))
+            : url.endsWith("/sessao")
+              ? Promise.resolve(json(200, { data: { token: "T1", visitante_id: "v1", configuracao: {}, atendimento: { estado: "aberto", abre_em: null, aviso: null } } }))
+              : Promise.resolve({ status: 200, ok: true, headers: { get: () => null }, json: () => Promise.resolve(null), body: { getReader: () => ({ read: () => Promise.resolve({ done: true }) }) } }),
+      },
+    });
+    expect(document.querySelectorAll(".atalhos button")).toHaveLength(1);
+  });
+
+  /** Estoura o prazo do histórico (o único agendamento de 4 s da janela). */
+  async function estourarPrazoDoHistorico(b: Bancada): Promise<void> {
+    const prazos = b.agendados.filter((a) => a.ms === PRAZO_DO_HISTORICO_MS);
+    expect(prazos).toHaveLength(1);
+    prazos[0]!.fn();
+    await esperarTudo();
+  }
+  const pedidosDe = (b: Bancada, rota: string) => b.chamadas.filter((c) => c.url.endsWith(rota)).length;
+
+  it("histórico que não responde: passado o prazo, a conversa abre limpa e o fluxo de respostas começa", async () => {
+    const b = await abrirJanela(TEMA, {
+      extras: { armazenamento: JA_INICIADA() },
+      historico: new Promise(() => undefined),
+    });
+    // Enquanto o prazo não estoura, a janela espera: nada de conversa nem de fluxo.
+    expect(pedidosDe(b, "/historico")).toBe(1);
+    expect(pedidosDe(b, "/eventos")).toBe(0);
+    expect(document.querySelectorAll(".atalhos button")).toHaveLength(0);
+
+    await estourarPrazoDoHistorico(b);
+    expect(document.querySelector(".boas-vindas-texto")!.textContent).toBe("Escolha um atalho:");
+    expect(document.querySelectorAll(".atalhos button")).toHaveLength(1);
+    expect(document.getElementById("webchat-form")!.style.display).toBe("flex");
+    expect(pedidosDe(b, "/eventos")).toBe(1);
+    expect(document.body.textContent).not.toContain("Chat indisponível");
+  });
+
+  it("resposta do histórico que chega depois do prazo é ignorada: nada é desenhado nem aberto de novo", async () => {
+    let responder: (r: unknown) => void = () => undefined;
+    const b = await abrirJanela(TEMA, {
+      extras: { armazenamento: JA_INICIADA() },
+      historico: new Promise((resolve) => {
+        responder = resolve;
+      }),
+    });
+    await estourarPrazoDoHistorico(b);
+    responder(json(200, { data: { mensagens: [{ id: "h1", de: "visitante", texto: "Oi", em: "2026-11-21T10:00:00Z" }] } }));
+    await esperarTudo();
+    expect(document.querySelectorAll(".msg-visitante")).toHaveLength(0);
+    expect(document.querySelectorAll(".atalhos button")).toHaveLength(1);
+    expect(pedidosDe(b, "/eventos")).toBe(1);
+  });
+
+  it("rota do histórico em 429: a conversa abre na hora, sem esperar o prazo, e o prazo depois não reabre nada", async () => {
+    const b = await abrirJanela(TEMA, {
+      extras: { armazenamento: JA_INICIADA() },
+      historico: json(429, { error: { code: "rate_limited", message: "x" } }),
+    });
+    expect(document.querySelectorAll(".atalhos button")).toHaveLength(1);
+    expect(document.getElementById("webchat-form")!.style.display).toBe("flex");
+    expect(pedidosDe(b, "/eventos")).toBe(1);
+
+    await estourarPrazoDoHistorico(b);
+    expect(document.querySelectorAll(".atalhos button")).toHaveLength(1);
+    expect(document.querySelectorAll(".boas-vindas-texto")).toHaveLength(1);
+    expect(pedidosDe(b, "/eventos")).toBe(1);
+  });
+
+  it("histórico que respondeu a tempo: o prazo, quando estoura, não redesenha nem reabre o fluxo", async () => {
+    const b = await abrirJanela(TEMA, {
+      extras: { armazenamento: JA_INICIADA() },
+      historico: [{ id: "h1", de: "visitante", texto: "Oi", em: "2026-11-21T10:00:00Z" }],
+    });
+    expect(document.querySelectorAll(".msg-visitante")).toHaveLength(1);
+    await estourarPrazoDoHistorico(b);
+    expect(document.querySelectorAll(".msg-visitante")).toHaveLength(1);
+    expect(document.querySelectorAll(".atalhos button")).toHaveLength(0);
+    expect(pedidosDe(b, "/eventos")).toBe(1);
+  });
+
+  it("quem abre o chat pela primeira vez não agenda prazo de histórico", async () => {
+    const b = await abrirJanela(TEMA);
+    expect(b.agendados.filter((a) => a.ms === PRAZO_DO_HISTORICO_MS)).toHaveLength(0);
+  });
+
+  it("quem volta sem histórico não é perguntado do aceite de novo, e a mensagem dele segue sem o aceite", async () => {
+    const b = await abrirJanela(TEMA, { extras: { armazenamento: JA_INICIADA() }, historico: [] });
+    expect(Array.from(document.querySelectorAll("button")).some((x) => x.textContent === "Aceitar e continuar")).toBe(false);
+    botao("Quero um orçamento").click();
+    await esperarTudo();
+    const [envio] = corposDeMensagens(b);
+    expect(envio!.texto).toBe("Quero um orçamento");
+    // O aceite já foi registrado na primeira conversa; se o servidor o pedir de novo (422), a
+    // janela volta ao passo de aceite, como sempre fez.
+    expect(envio!.aceite).toBeUndefined();
+  });
+
+  it("sem atalhos no tema, quem volta sem histórico revê os botões pedidos pela saudação", async () => {
+    await abrirJanela(
+      { ...SEM_COLETA, saudacao: "Sobre o que é?\n[[Orçamento]]\n[[Suporte]]" },
+      { extras: { armazenamento: JA_INICIADA() }, historico: [] },
+    );
+    expect(Array.from(document.querySelectorAll(".opcoes button")).map((x) => x.textContent)).toEqual(["Orçamento", "Suporte"]);
+  });
+});
+
+describe("ajustes da revisão: aceite com aberturas, recomeçar com envio em voo, rodapé à vista", () => {
+  it("aceite ao enviar NÃO vale com aberturas pelo botão: o passo de aceite continua", async () => {
+    await abrirJanela({
+      ...SEM_COLETA,
+      aceite_ao_enviar: true,
+      aberturas: [{ botao: "Vendas", agent_id: "11111111-1111-4111-8111-111111111111", texto: "Oi" }],
+    });
+    expect(Array.from(document.querySelectorAll("button")).some((x) => x.textContent === "Aceitar e continuar")).toBe(true);
+    expect(document.getElementById("webchat-form")!.style.display).toBe("none");
+  });
+
+  it("com aceite ao enviar, o rodapé está à vista, com o campo e o aviso de privacidade dentro dele", async () => {
+    await abrirJanela({ ...SEM_COLETA, aceite_ao_enviar: true });
+    const rodape = document.querySelector<HTMLElement>(".rodape")!;
+    expect(rodape.style.display).toBe("block");
+    const aviso = rodape.querySelector<HTMLElement>(".aviso")!;
+    expect(aviso.textContent).toContain("você concorda com o tratamento dos seus dados");
+    expect(aviso.style.display).toBe("");
+    expect(rodape.querySelector("#webchat-texto")).not.toBeNull();
+    // O passo (aceite/coleta) está fechado: o aviso não ficou preso nele.
+    expect(document.querySelector<HTMLElement>(".passo")!.style.display).toBe("none");
+    expect(document.querySelector(".passo .aviso")).toBeNull();
+  });
+
+  it("recomeçar com um envio em voo: a resposta que chega depois não regrava o token nem a marca de iniciada", async () => {
+    let soltar: (r: unknown) => void = () => undefined;
+    const pendente = new Promise((resolver) => {
+      soltar = resolver;
+    });
+    const armazenamento = memoria();
+    const recarregar = vi.fn();
+    await abrirJanela(
+      { ...SEM_COLETA, aceite_ao_enviar: true },
+      { extras: { armazenamento, recarregar }, mensagens: () => pendente },
+    );
+    await digitarEEnviar("Oi");
+    // Com o envio ainda em voo, o visitante recomeça.
+    document.querySelector<HTMLButtonElement>('.acoes button[aria-label="Recomeçar a conversa"]')!.click();
+    botao("Recomeçar").click();
+    expect(recarregar).toHaveBeenCalledTimes(1);
+    expect(armazenamento.mapa.size).toBe(0);
+
+    // A resposta do envio antigo chega, com token novo: nada volta para o armazenamento.
+    soltar(json(201, { data: { mensagem_id: "x", status: "queued", token_novo: "T-ANTIGO" } }));
+    await esperarTudo();
+    expect(armazenamento.mapa.size).toBe(0);
+  });
+
+  it("depois de recomeçar, a janela não agenda reenvio nem reconexão", async () => {
+    const b = await abrirJanela({ ...SEM_COLETA, aceite_ao_enviar: true }, { extras: { recarregar: vi.fn() } });
+    const antes = b.agendados.length;
+    document.querySelector<HTMLButtonElement>('.acoes button[aria-label="Recomeçar a conversa"]')!.click();
+    botao("Recomeçar").click();
+    await digitarEEnviar("depois de recomeçar");
+    expect(corposDeMensagens(b)).toHaveLength(0);
+    expect(b.agendados.length).toBe(antes);
   });
 });

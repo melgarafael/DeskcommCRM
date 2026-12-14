@@ -57,6 +57,7 @@ export function routingPgSupabase(pool: pg.Pool) {
       return this;
     }
     lte(k: string, v: unknown) { this.conditions.push([k, "<=", v]); return this; }
+    gte(k: string, v: unknown) { this.conditions.push([k, ">=", v]); return this; }
     or(expression: string) {
       const match = /^next_attempt_at.is.null,next_attempt_at.lte.(.+)$/.exec(expression);
       if (!match) throw new Error("unsupported routing OR");

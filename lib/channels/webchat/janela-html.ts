@@ -24,6 +24,7 @@
 import { melhorFrenteSobre, razaoDeContraste } from "@/lib/branding/contraste";
 import type { MarcaDeSaida } from "@/lib/branding/saida";
 
+import { textoFixoSobreCor } from "./texto-sobre-cor";
 import { TEXTO_DO_AVISO_VERSAO, type ConfiguracaoDoChat, type IconeDeAtalho, type TemaDoChat } from "./config";
 
 export interface EntradaDaJanela {
@@ -134,6 +135,7 @@ export function temaDaJanela(config: ConfiguracaoDoChat, tema: TemaDoChat): Tema
   ) {
     return null;
   }
+  const temAberturas = Array.isArray(config.aberturas) && config.aberturas.length > 0;
   const coletaOculta =
     config.coleta?.nome === "oculto" && config.coleta?.telefone === "oculto" && config.coleta?.email === "oculto";
   return {
@@ -145,7 +147,9 @@ export function temaDaJanela(config: ConfiguracaoDoChat, tema: TemaDoChat): Tema
     boasVindasTitulo,
     placeholder,
     atalhos,
-    aceiteAoEnviar: pediuAceiteAoEnviar && coletaOculta,
+    // Com aberturas pelo botão o campo de texto fica escondido até o clique num agente: sem o
+    // passo de aceite a primeira tela ficaria sem ação. O passo continua.
+    aceiteAoEnviar: pediuAceiteAoEnviar && coletaOculta && !temAberturas,
   };
 }
 
@@ -357,7 +361,7 @@ html.tema body { color: #15203b; background: #f3f6fc; }
   border: 0; border-radius: 13px; background: var(--cor-2); color: var(--cor-2-texto); cursor: pointer; }
 .tema .entrada button:hover:not(:disabled) { background: var(--cor-2-escura); }
 .tema .entrada button:disabled { opacity: .6; cursor: default; }
-.tema .rodape .aviso { margin: 6px 0 0; color: #6b7791; font-size: .66rem; text-align: center; }
+.tema .rodape .aviso { margin: 6px 0 0; color: #5b6781; font-size: .66rem; text-align: center; }
 .tema .passo .aviso { color: #5b6781; font-size: .8rem; }
 
 @keyframes webchat-sobe { from { opacity: 0; transform: translateY(8px); } }
@@ -449,7 +453,10 @@ export function montarJanela(entrada: EntradaDaJanela): JanelaMontada {
   const temaDoCanal = entrada.tema ?? {};
   const tema = temaDaJanela(config, temaDoCanal);
   const cor2 = tema?.corSecundaria ?? cor;
-  const cor2Texto = tema?.corSecundaria ? melhorFrenteSobre(tema.corSecundaria) : corTexto;
+  // O texto sobre a cor secundária: a escolha do tema (`texto_sobre_cor`), ou o contraste.
+  const cor2Texto =
+    textoFixoSobreCor(temaDoCanal.texto_sobre_cor) ??
+    (tema?.corSecundaria ? melhorFrenteSobre(tema.corSecundaria) : corTexto);
   const variaveis =
     `--cor: ${cor}; --cor-texto: ${corTexto}` + (tema ? `; ${variaveisDoTema(cor, cor2, cor2Texto)}` : "");
   const classes = tema ? ` class="tema${tema.fonte !== "sistema" ? ` fonte-${tema.fonte}` : ""}"` : "";

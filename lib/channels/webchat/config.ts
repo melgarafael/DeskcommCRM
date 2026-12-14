@@ -29,6 +29,7 @@ import { TETO_ANONIMO_MAXIMO } from "../teto-do-anonimo";
 import { enderecoDaPropriaMaquina } from "@/lib/webhooks/url-publica";
 
 import { ICONES_DE_ATALHO } from "./icones-de-atalho";
+import { ESCOLHAS_DE_TEXTO_SOBRE_COR } from "./texto-sobre-cor";
 
 export { ICONES_DE_ATALHO, type IconeDeAtalho } from "./icones-de-atalho";
 
@@ -287,6 +288,13 @@ export const temaDoChatSchema = z
      * recusada na ingestão (`motivoDaRecusa`), com ou sem este campo.
      */
     aceite_ao_enviar: z.boolean().optional(),
+    /**
+     * A cor do texto e dos ícones sobre a cor secundária da janela (balão do visitante, seta de
+     * enviar) e sobre a cor da bolha (o "×"). `automatico` (padrão) é o cálculo de contraste;
+     * `claro` e `escuro` valem no lugar dele, para a marca que pede branco sobre uma cor em que o
+     * cálculo escolheria preto. Ver `texto-sobre-cor.ts`.
+     */
+    texto_sobre_cor: z.enum(ESCOLHAS_DE_TEXTO_SOBRE_COR).optional(),
   })
   .strict();
 
@@ -324,6 +332,9 @@ export function temaParaGravar(tema: TemaDoChat): TemaDoChat {
   if (tema.placeholder !== undefined && tema.placeholder !== "") limpo.placeholder = tema.placeholder;
   if (tema.atalhos !== undefined && tema.atalhos.length > 0) limpo.atalhos = tema.atalhos;
   if (tema.aceite_ao_enviar === true) limpo.aceite_ao_enviar = true;
+  if (tema.texto_sobre_cor === "claro" || tema.texto_sobre_cor === "escuro") {
+    limpo.texto_sobre_cor = tema.texto_sobre_cor;
+  }
   return limpo;
 }
 

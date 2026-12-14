@@ -124,3 +124,34 @@ describe("aparenciaDaBolha", () => {
     expect(serializado).not.toContain("avatar");
   });
 });
+
+describe("aparenciaDaBolha: texto_sobre_cor", () => {
+  const VERDE = "#0db044";
+
+  it("automático (ou ausente): a cor do texto sai pelo contraste", () => {
+    const ausente = aparenciaDaBolha({}, { bolha: { cor: VERDE } }).cor_texto;
+    const automatico = aparenciaDaBolha({}, { bolha: { cor: VERDE }, texto_sobre_cor: "automatico" }).cor_texto;
+    expect(automatico).toBe(ausente);
+    expect(ausente).not.toBe("#ffffff");
+  });
+
+  it("claro: branco sobre a cor da bolha, mesmo onde o cálculo escolheria escuro", () => {
+    expect(aparenciaDaBolha({}, { bolha: { cor: VERDE }, texto_sobre_cor: "claro" }).cor_texto).toBe("#ffffff");
+  });
+
+  it("escuro: tinta escura sobre a cor da bolha, mesmo onde o cálculo escolheria claro", () => {
+    expect(aparenciaDaBolha({}, { bolha: { cor: "#0b3d91" }, texto_sobre_cor: "escuro" }).cor_texto).toBe("#15203b");
+  });
+
+  it("vale também quando a bolha herda a cor do chat", () => {
+    expect(aparenciaDaBolha({ cor: VERDE }, { bolha: { texto: "Oi" }, texto_sobre_cor: "claro" }).cor_texto).toBe("#ffffff");
+  });
+
+  it("sem cor de bolha, a cor do texto continua nula (a bolha usa o cinza e o branco de sempre)", () => {
+    expect(aparenciaDaBolha({}, { bolha: { texto: "Oi" }, texto_sobre_cor: "escuro" }).cor_texto).toBeNull();
+  });
+
+  it("sozinho, não é tema de bolha nem de janela", () => {
+    expect(aparenciaDaBolha({ cor: VERDE }, { texto_sobre_cor: "claro" })).toEqual({ ...SEM_TEMA });
+  });
+});

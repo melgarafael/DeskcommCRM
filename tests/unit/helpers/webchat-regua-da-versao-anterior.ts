@@ -111,4 +111,5 @@ export const TEMA_COMPLETO: TemaDoChat = {
     { rotulo: "Falar com uma pessoa", icone: "telefone", secundario: true },
   ],
   aceite_ao_enviar: true,
+  texto_sobre_cor: "claro",
 };

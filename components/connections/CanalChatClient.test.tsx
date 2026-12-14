@@ -1109,3 +1109,77 @@ it("o que a tela do tema do protótipo manda passa no schema do tema, e nada vai
     expect(temaDoChatSchema.safeParse(corpo.tema).success).toBe(true);
   }
 });
+
+/** --- Texto sobre a cor, e aceite com aberturas --- */
+
+it("texto sobre a cor: nasce no automático, mostra o que está salvo e vai como `tema.texto_sobre_cor`", async () => {
+  h.get.mockResolvedValue({ data: comConexao });
+  h.patch.mockResolvedValue({ data: {} });
+  mount();
+  const seletor = (await screen.findByLabelText("Texto sobre a cor secundária e a cor da bolha")) as HTMLSelectElement;
+  expect(seletor.value).toBe("automatico");
+  expect(Array.from(seletor.options).map((o) => o.value)).toEqual(["automatico", "claro", "escuro"]);
+  fireEvent.change(seletor, { target: { value: "claro" } });
+  fireEvent.click(screen.getByRole("button", { name: "Salvar tema" }));
+  await waitFor(() => expect(h.patch).toHaveBeenCalledWith(ROTA, { tema: { texto_sobre_cor: "claro" } }));
+});
+
+it("texto sobre a cor: claro sobre um verde médio avisa do pouco contraste, e NÃO impede salvar", async () => {
+  h.get.mockResolvedValue({ data: { ...comConexao, tema: { cor_secundaria: "#0db044" } } });
+  h.patch.mockResolvedValue({ data: {} });
+  mount();
+  const seletor = await screen.findByLabelText("Texto sobre a cor secundária e a cor da bolha");
+  const secao = screen.getByRole("heading", { name: "Tema da janela" }).closest("section")!;
+  // No automático não há aviso.
+  expect(within(secao).queryByRole("alert")).toBeNull();
+
+  fireEvent.change(seletor, { target: { value: "claro" } });
+  expect(within(secao).getByRole("alert").textContent).toContain("pouco contraste");
+  const salvar = screen.getByRole("button", { name: "Salvar tema" }) as HTMLButtonElement;
+  expect(salvar.disabled).toBe(false);
+  fireEvent.click(salvar);
+  await waitFor(() => expect(h.patch).toHaveBeenCalledWith(ROTA, { tema: { texto_sobre_cor: "claro" } }));
+});
+
+it.each([
+  ["claro sobre azul escuro", "#0b3d91", "claro"],
+  ["escuro sobre amarelo", "#ffeb3b", "escuro"],
+])("texto sobre a cor: %s tem contraste bom, sem aviso", async (_nome, cor, escolha) => {
+  h.get.mockResolvedValue({ data: { ...comConexao, tema: { cor_secundaria: cor } } });
+  mount();
+  fireEvent.change(await screen.findByLabelText("Texto sobre a cor secundária e a cor da bolha"), {
+    target: { value: escolha },
+  });
+  const secao = screen.getByRole("heading", { name: "Tema da janela" }).closest("section")!;
+  expect(within(secao).queryByRole("alert")).toBeNull();
+});
+
+it("texto sobre a cor: o aviso também olha a cor da bolha e a cor que está sendo digitada", async () => {
+  h.get.mockResolvedValue({
+    data: { ...comConexao, tema: { cor_secundaria: "#0b3d91", texto_sobre_cor: "claro", bolha: { cor: "#0b3d91" } } },
+  });
+  mount();
+  await screen.findByLabelText("Texto sobre a cor secundária e a cor da bolha");
+  const secao = screen.getByRole("heading", { name: "Tema da janela" }).closest("section")!;
+  expect(within(secao).queryByRole("alert")).toBeNull();
+  // A cor da bolha muda para um amarelo claro: branco sobre ela não se lê.
+  fireEvent.change(screen.getByLabelText("Cor da bolha"), { target: { value: "#ffeb3b" } });
+  expect(within(secao).getByRole("alert").textContent).toContain("pouco contraste");
+});
+
+it("aceite sem o passo com aberturas pelo botão: a tela avisa que o passo de aceite continua", async () => {
+  h.get.mockResolvedValue({
+    data: {
+      ...comConexao,
+      config: {
+        ...comConexao.config,
+        coleta: { nome: "oculto", telefone: "oculto", email: "oculto" },
+        aberturas: [{ botao: "Vendas", agent_id: "11111111-1111-4111-8111-111111111111", texto: "Oi" }],
+      },
+    },
+  });
+  mount();
+  fireEvent.click(await screen.findByLabelText("Sem o passo Aceitar e continuar"));
+  const secao = screen.getByRole("heading", { name: "Tema da janela" }).closest("section")!;
+  expect(within(secao).getByRole("alert").textContent).toContain("botões de agente");
+});

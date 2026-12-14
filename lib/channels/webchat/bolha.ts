@@ -14,10 +14,9 @@
  * foi: cinza, com "Chat". A `cor` do chat só vale para a bolha quando há tema de bolha; sem isso,
  * quem já tinha `cor` configurada veria a bolha mudar sem ter pedido.
  */
-import { melhorFrenteSobre } from "@/lib/branding/contraste";
-
 import type { ConfiguracaoDoChat, TemaDoChat } from "./config";
 import { temaDaJanela } from "./janela-html";
+import { textoSobreCor } from "./texto-sobre-cor";
 
 export interface AparenciaDaBolha {
   /** A frase da pílula, ou `null` para o "Chat" de sempre. */
@@ -26,7 +25,7 @@ export interface AparenciaDaBolha {
   imagem_url: string | null;
   /** O fundo da pílula, ou `null` para o cinza de sempre. */
   cor: string | null;
-  /** A cor do texto sobre `cor`, calculada pelo contraste. `null` quando `cor` é `null`. */
+  /** A cor do texto sobre `cor`: a escolha do tema, ou o cálculo de contraste. `null` quando `cor` é `null`. */
   cor_texto: string | null;
   /**
    * A janela desta conexão tem tema? É o que deixa a bolha abrir o quadro já no tamanho e com
@@ -60,7 +59,8 @@ export function aparenciaDaBolha(config: ConfiguracaoDoChat, tema: TemaDoChat): 
     texto,
     imagem_url: imagem,
     cor,
-    cor_texto: cor !== null ? melhorFrenteSobre(cor) : null,
+    // A escolha do tema (`texto_sobre_cor`) vale no lugar do cálculo de contraste.
+    cor_texto: cor !== null ? textoSobreCor(cor, tema.texto_sobre_cor) : null,
     janela_com_tema,
   };
 }

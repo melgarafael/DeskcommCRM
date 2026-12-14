@@ -156,6 +156,12 @@ describe("isPublicPath", () => {
     expect(isPublicPath("/api/v1/webchat/abertura/qualquer")).toBe(false);
   });
 
+  it("libera o histórico do visitante, sem sub-path", () => {
+    expect(isPublicPath("/api/v1/webchat/historico")).toBe(true);
+    expect(isPublicPath("/api/v1/webchat/historico/qualquer")).toBe(false);
+    expect(isPublicPath("/api/v1/webchat/historico/11111111-1111-4111-8111-111111111111")).toBe(false);
+  });
+
   it("libera a aparência da bolha só com a chave pública na forma certa, sem sub-path", () => {
     expect(isPublicPath("/api/v1/webchat/bolha/wck_abc")).toBe(true);
     expect(isPublicPath("/api/v1/webchat/bolha")).toBe(false);

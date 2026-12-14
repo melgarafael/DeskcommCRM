@@ -23942,6 +23942,12 @@ export const DICIONARIO: Traducoes = {
   "Escolher cor da bolha": { es: "Elegir color de la burbuja" },
   "Em branco, a bolha com frase ou imagem usa a cor do chat.": { es: "En blanco, la burbuja con frase o imagen usa el color del chat." },
   "Salvar bolha": { es: "Guardar burbuja" },
+  "Texto sobre a cor secundária e a cor da bolha": { es: "Texto sobre el color secundario y el color de la burbuja" },
+  "Automático (o que se lê melhor)": { es: "Automático (lo que se lee mejor)" },
+  "Claro (branco)": { es: "Claro (blanco)" },
+  "Vale para o balão do visitante, a seta de enviar e o × da bolha. No automático, a janela escolhe claro ou escuro pelo contraste com a cor.": { es: "Se aplica al globo del visitante, a la flecha de enviar y a la × de la burbuja. En automático, la ventana elige claro u oscuro según el contraste con el color." },
+  "Com esta escolha o texto fica com pouco contraste sobre a cor (abaixo de 4,5 para 1) e pode ficar difícil de ler. Você pode salvar assim mesmo.": { es: "Con esta elección el texto queda con poco contraste sobre el color (por debajo de 4,5 a 1) y puede ser difícil de leer. Puedes guardarlo de todos modos." },
+  "Este chat abre a conversa por botões de agente (aberturas): com eles, o passo de aceite continua aparecendo.": { es: "Este chat abre la conversación con botones de agente (aperturas): con ellos, el paso de aceptación sigue apareciendo." },
   // Tema do chat no site: cabeçalho, boas-vindas, aceite e atalhos.
   "Subtítulo do cabeçalho": { es: "Subtítulo del encabezado" },
   "Ex.: Atendimento · resposta em minutos": { es: "Ej.: Atención · respuesta en minutos" },
