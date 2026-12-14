@@ -4,7 +4,7 @@
  * A bolha roda no site do cliente (`public/webchat.js`), fora do iframe, e o código colado no
  * site só leva a chave, o formato e a posição. Para a bolha saber a frase, a imagem e a cor sem
  * ninguém trocar o código já colado, ela pergunta a esta rota. Por isso o que sai daqui é
- * ESTRITAMENTE aparência: nenhum outro campo da configuração (coleta, aberturas, teto, pausa),
+ * ESTRITAMENTE aparência (da bolha, mais o sim ou não de a janela ter tema): nenhum outro campo da configuração (coleta, aberturas, teto, pausa),
  * nada da organização, nada da conexão. A lista de campos é fechada nesta função, não um recorte
  * do objeto de configuração: campo novo no schema não vaza de carona.
  *
@@ -17,6 +17,7 @@
 import { melhorFrenteSobre } from "@/lib/branding/contraste";
 
 import type { ConfiguracaoDoChat, TemaDoChat } from "./config";
+import { temaDaJanela } from "./janela-html";
 
 export interface AparenciaDaBolha {
   /** A frase da pílula, ou `null` para o "Chat" de sempre. */
@@ -27,25 +28,32 @@ export interface AparenciaDaBolha {
   cor: string | null;
   /** A cor do texto sobre `cor`, calculada pelo contraste. `null` quando `cor` é `null`. */
   cor_texto: string | null;
+  /**
+   * A janela desta conexão tem tema? É o que deixa a bolha abrir o quadro já no tamanho e com
+   * os cantos do tema, antes de a janela carregar e avisar por conta própria. Só o sim ou não:
+   * nenhum campo do tema da janela sai por aqui.
+   */
+  janela_com_tema: boolean;
 }
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
-const SEM_TEMA: AparenciaDaBolha = { texto: null, imagem_url: null, cor: null, cor_texto: null };
+const SEM_BOLHA = { texto: null, imagem_url: null, cor: null, cor_texto: null };
 
 function hexOuNulo(valor: unknown): string | null {
   return typeof valor === "string" && HEX.test(valor) ? valor : null;
 }
 
 export function aparenciaDaBolha(config: ConfiguracaoDoChat, tema: TemaDoChat): AparenciaDaBolha {
+  const janela_com_tema = temaDaJanela(config, tema) !== null;
   const bolha = tema.bolha;
-  if (!bolha) return { ...SEM_TEMA };
+  if (!bolha) return { ...SEM_BOLHA, janela_com_tema };
 
   const texto = bolha.texto ?? null;
   const imagem = bolha.imagem_url ?? null;
   const corDaBolha = hexOuNulo(bolha.cor);
   // `bolha: {}` é o pedido de tirar o tema: nada a aplicar, nem a cor do chat.
-  if (texto === null && imagem === null && corDaBolha === null) return { ...SEM_TEMA };
+  if (texto === null && imagem === null && corDaBolha === null) return { ...SEM_BOLHA, janela_com_tema };
 
   const cor = corDaBolha ?? hexOuNulo(config.cor);
   return {
@@ -53,5 +61,6 @@ export function aparenciaDaBolha(config: ConfiguracaoDoChat, tema: TemaDoChat): 
     imagem_url: imagem,
     cor,
     cor_texto: cor !== null ? melhorFrenteSobre(cor) : null,
+    janela_com_tema,
   };
 }

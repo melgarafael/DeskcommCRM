@@ -32,7 +32,13 @@ interface ModuloDaBolha {
   /** Função pura: a aparência lida da resposta da rota da bolha, ou null quando não há nada a aplicar. */
   aparenciaDaResposta: (
     corpo: unknown,
-  ) => { texto: string | null; imagem: string | null; cor: string | null; corTexto: string | null } | null;
+  ) => {
+    texto: string | null;
+    imagem: string | null;
+    cor: string | null;
+    corTexto: string | null;
+    janelaComTema: boolean;
+  } | null;
 }
 
 // import.meta.url não é um file: dentro do jsdom; a raiz do repositório é o cwd do vitest.
@@ -1102,7 +1108,9 @@ describe("ajustes e resposta - comportamento da bolha (Tarefa 10b)", () => {
 /** --- Tema da bolha: frase, imagem e cor vindas da rota de aparência --- */
 
 describe("aparenciaDaResposta (tema da bolha)", () => {
-  it("lê a frase, a imagem, a cor e a cor do texto", () => {
+  const VAZIA = { texto: null, imagem: null, cor: null, corTexto: null, janelaComTema: false };
+
+  it("lê a frase, a imagem, a cor, a cor do texto e se a janela tem tema", () => {
     expect(
       modulo.aparenciaDaResposta({
         data: {
@@ -1110,6 +1118,7 @@ describe("aparenciaDaResposta (tema da bolha)", () => {
           imagem_url: "https://cdn.exemplo.com.br/mascote.gif",
           cor: "#0b3d91",
           cor_texto: "#ffffff",
+          janela_com_tema: true,
         },
       }),
     ).toEqual({
@@ -1117,19 +1126,29 @@ describe("aparenciaDaResposta (tema da bolha)", () => {
       imagem: "https://cdn.exemplo.com.br/mascote.gif",
       cor: "#0b3d91",
       corTexto: "#ffffff",
+      janelaComTema: true,
     });
   });
 
   it.each([
-    ["tudo nulo (sem tema)", { data: { texto: null, imagem_url: null, cor: null, cor_texto: null } }],
+    ["tudo nulo (sem tema)", { data: { texto: null, imagem_url: null, cor: null, cor_texto: null, janela_com_tema: false } }],
     ["sem data", { texto: "Oi" }],
     ["data que não é objeto", { data: "Oi" }],
     ["nulo", null],
     ["texto", "Oi"],
     ["erro da API", { error: { code: "not_found", message: "Not found." } }],
     ["só campos fora da régua", { data: { texto: "   ", imagem_url: "http://x.exemplo.com.br/a.png", cor: "red" } }],
+    ["janela_com_tema que não é booleano", { data: { janela_com_tema: "sim" } }],
   ])("devolve null para %s", (_nome, corpo) => {
     expect(modulo.aparenciaDaResposta(corpo)).toBeNull();
+  });
+
+  it("só a janela com tema, sem tema de bolha: devolve o aviso, com a bolha vazia", () => {
+    expect(
+      modulo.aparenciaDaResposta({
+        data: { texto: null, imagem_url: null, cor: null, cor_texto: null, janela_com_tema: true },
+      }),
+    ).toEqual({ ...VAZIA, janelaComTema: true });
   });
 
   it.each([
@@ -1141,43 +1160,34 @@ describe("aparenciaDaResposta (tema da bolha)", () => {
     ["longa demais", "https://cdn.exemplo.com.br/" + "a".repeat(300)],
     ["número", 5],
   ])("imagem inválida (%s) é ignorada, e a frase continua valendo", (_nome, imagem_url) => {
-    expect(modulo.aparenciaDaResposta({ data: { texto: "Oi", imagem_url } })).toEqual({
-      texto: "Oi",
-      imagem: null,
-      cor: null,
-      corTexto: null,
-    });
+    expect(modulo.aparenciaDaResposta({ data: { texto: "Oi", imagem_url } })).toEqual({ ...VAZIA, texto: "Oi" });
   });
 
   it("frase acima de 60 caracteres é ignorada (não cortada), e a cor continua valendo", () => {
     expect(
       modulo.aparenciaDaResposta({ data: { texto: "a".repeat(61), cor: "#0b3d91", cor_texto: "#ffffff" } }),
-    ).toEqual({ texto: null, imagem: null, cor: "#0b3d91", corTexto: "#ffffff" });
+    ).toEqual({ ...VAZIA, cor: "#0b3d91", corTexto: "#ffffff" });
   });
 
   it.each(["red", "#123", "#11223344", "rgb(0,0,0)", "#12345g", "#0b3d91;background:url(x)"])(
     "cor inválida (%j) é ignorada",
     (cor) => {
       expect(modulo.aparenciaDaResposta({ data: { texto: "Oi", cor, cor_texto: "#ffffff" } })).toEqual({
+        ...VAZIA,
         texto: "Oi",
-        imagem: null,
-        cor: null,
-        corTexto: null,
       });
     },
   );
 
   it("cor do texto inválida cai fora sem derrubar a cor", () => {
     expect(modulo.aparenciaDaResposta({ data: { cor: "#0b3d91", cor_texto: "branco" } })).toEqual({
-      texto: null,
-      imagem: null,
+      ...VAZIA,
       cor: "#0b3d91",
-      corTexto: null,
     });
   });
 });
 
-describe("tema da bolha - montagem no DOM", () => {
+describe("tema da bolha - montagem no DOM (pílula com a frase e círculo na ponta)", () => {
   const SRC_CRM = "https://crm.exemplo.com.br/webchat.js";
   const fetchOriginal = globalThis.fetch;
   let chamadas: Array<{ url: string; init: Record<string, unknown> }> = [];
@@ -1186,6 +1196,7 @@ describe("tema da bolha - montagem no DOM", () => {
     document.querySelectorAll("script[src], iframe, button, div").forEach((el) => el.remove());
     delete (window as unknown as Record<string, unknown>).__webchatMontado;
     delete (window as unknown as Record<string, unknown>).matchMedia;
+    delete (HTMLElement.prototype as unknown as Record<string, unknown>).animate;
     delete requerer.cache[requerer.resolve(CAMINHO)];
     globalThis.fetch = fetchOriginal;
     chamadas = [];
@@ -1212,13 +1223,19 @@ describe("tema da bolha - montagem no DOM", () => {
     return document.querySelector("button") as HTMLButtonElement;
   }
 
-  /** O texto próprio do botão, sem o contador nem o balão. */
+  /** O texto próprio do botão, sem o contador, a frase nem o círculo. */
   function rotuloDe(bolha: HTMLButtonElement): string {
     return bolha.firstChild?.nodeValue ?? "";
   }
 
+  const parte = (bolha: HTMLElement, nome: string) => bolha.querySelector<HTMLElement>(`[data-webchat="${nome}"]`);
+
+  const dados = (extra: Record<string, unknown>) => ({
+    data: { texto: null, imagem_url: null, cor: null, cor_texto: null, janela_com_tema: false, ...extra },
+  });
+
   it("pede a aparência à rota da bolha na origem do CRM, sem credencial, sem referrer e sem corpo", async () => {
-    responderCom({ data: { texto: null, imagem_url: null, cor: null, cor_texto: null } });
+    responderCom(dados({}));
     await montar();
     expect(chamadas).toHaveLength(1);
     expect(chamadas[0]!.url).toBe("https://crm.exemplo.com.br/api/v1/webchat/bolha/wck_abc");
@@ -1231,13 +1248,16 @@ describe("tema da bolha - montagem no DOM", () => {
   });
 
   it("sem tema (tudo nulo), a bolha fica idêntica à de sempre", async () => {
-    responderCom({ data: { texto: null, imagem_url: null, cor: null, cor_texto: null } });
+    responderCom(dados({}));
     const bolha = await montar();
     expect(rotuloDe(bolha)).toBe("Chat");
     expect(bolha.style.background).toBe("rgb(31, 41, 55)");
     expect(bolha.style.color).toBe("rgb(255, 255, 255)");
     expect(bolha.style.height).toBe("48px");
     expect(bolha.style.padding).toBe("0px 18px");
+    expect(bolha.style.right).toBe("20px");
+    expect(bolha.style.bottom).toBe("20px");
+    expect(bolha.style.filter).toBe("");
     expect(bolha.getAttribute("aria-label")).toBe("Abrir chat");
     expect(bolha.querySelector("img")).toBeNull();
     expect(bolha.children.length).toBe(1); // só o contador
@@ -1256,7 +1276,7 @@ describe("tema da bolha - montagem no DOM", () => {
   });
 
   it("formato embutido não tem bolha e não pede aparência", async () => {
-    responderCom({ data: { texto: "Oi", imagem_url: null, cor: null, cor_texto: null } });
+    responderCom(dados({ texto: "Oi" }));
     const alvo = document.createElement("div");
     alvo.id = "webchat-aqui";
     document.body.appendChild(alvo);
@@ -1270,27 +1290,43 @@ describe("tema da bolha - montagem no DOM", () => {
     expect(chamadas).toHaveLength(0);
   });
 
-  it("frase e cor: a pílula leva a frase no lugar de Chat, a cor e o texto calculado", async () => {
-    responderCom({
-      data: { texto: "Olá! Como posso ajudar?", imagem_url: null, cor: "#ffeb3b", cor_texto: "#111827" },
-    });
+  it("frase e cor, sem imagem: pílula branca com a frase e círculo na cor da bolha, com o balão de conversa", async () => {
+    responderCom(dados({ texto: "Olá! Como posso ajudar?", cor: "#0b3d91", cor_texto: "#ffffff" }));
     const bolha = await montar();
-    expect(rotuloDe(bolha)).toBe("Olá! Como posso ajudar?");
-    expect(bolha.style.background).toBe("rgb(255, 235, 59)");
-    expect(bolha.style.color).toBe("rgb(17, 24, 39)");
+    expect(rotuloDe(bolha)).toBe("");
+    // O botão em si fica sem fundo: o desenho é da frase e do círculo.
+    expect(bolha.style.padding).toBe("0px");
+    expect(bolha.style.boxShadow).toBe("none");
+    expect(bolha.style.filter).toContain("drop-shadow");
+    const frase = parte(bolha, "frase")!;
+    expect(frase.textContent).toBe("Olá! Como posso ajudar?");
+    expect(frase.style.background).toBe("rgb(255, 255, 255)");
+    const circulo = parte(bolha, "circulo")!;
+    expect(circulo.style.width).toBe("76px");
+    expect(circulo.style.borderRadius).toBe("50%");
+    expect(circulo.style.background).toContain("linear-gradient");
+    expect(circulo.style.background).toContain("rgb(11, 61, 145)");
+    expect(circulo.querySelector("svg")).not.toBeNull();
     expect(bolha.querySelector("img")).toBeNull();
   });
 
-  it("só a frase, sem cor: mantém o cinza e o branco de sempre", async () => {
-    responderCom({ data: { texto: "Fale com a gente", imagem_url: null, cor: null, cor_texto: null } });
+  it("só a cor: círculo na cor da bolha, sem pílula", async () => {
+    responderCom(dados({ cor: "#0b3d91", cor_texto: "#ffffff" }));
     const bolha = await montar();
-    expect(rotuloDe(bolha)).toBe("Fale com a gente");
-    expect(bolha.style.background).toBe("rgb(31, 41, 55)");
-    expect(bolha.style.color).toBe("rgb(255, 255, 255)");
+    expect(parte(bolha, "frase")).toBeNull();
+    expect(parte(bolha, "circulo")).not.toBeNull();
+    expect(bolha.getAttribute("aria-label")).toBe("Abrir chat");
+  });
+
+  it("só a frase, sem cor: o círculo usa o cinza de sempre", async () => {
+    responderCom(dados({ texto: "Fale com a gente" }));
+    const bolha = await montar();
+    expect(parte(bolha, "frase")!.textContent).toBe("Fale com a gente");
+    expect(parte(bolha, "circulo")!.style.background).toContain("rgb(31, 41, 55)");
   });
 
   it("com frase, o nome acessível do botão inclui a frase, aberto e fechado", async () => {
-    responderCom({ data: { texto: "Fale com a gente", imagem_url: null, cor: null, cor_texto: null } });
+    responderCom(dados({ texto: "Fale com a gente" }));
     const bolha = await montar();
     expect(bolha.getAttribute("aria-label")).toBe("Abrir chat: Fale com a gente");
     fireEvent.click(bolha);
@@ -1298,116 +1334,149 @@ describe("tema da bolha - montagem no DOM", () => {
   });
 
   it("frase com HTML entra como texto, sem virar elemento", async () => {
-    responderCom({
-      data: { texto: "<img src=x onerror=alert(1)>", imagem_url: null, cor: null, cor_texto: null },
-    });
+    responderCom(dados({ texto: "<img src=x onerror=alert(1)>" }));
     const bolha = await montar();
-    expect(rotuloDe(bolha)).toBe("<img src=x onerror=alert(1)>");
+    const frase = parte(bolha, "frase")!;
+    expect(frase.textContent).toBe("<img src=x onerror=alert(1)>");
+    expect(frase.children.length).toBe(0);
     expect(bolha.querySelector("img")).toBeNull();
   });
 
-  it("imagem: entra decorativa, sem referrer, e só troca o botão depois de carregar", async () => {
-    responderCom({
-      data: {
+  it("imagem: entra decorativa e sem referrer, e só troca a bolha depois de carregar; ela sai do círculo por cima", async () => {
+    responderCom(
+      dados({
         texto: "Olá! Como posso ajudar?",
         imagem_url: "https://cdn.exemplo.com.br/mascote.gif",
         cor: "#0b3d91",
         cor_texto: "#ffffff",
-      },
-    });
+      }),
+    );
     const bolha = await montar();
     const imagem = bolha.querySelector("img") as HTMLImageElement;
-    expect(imagem).not.toBeNull();
     expect(imagem.getAttribute("src")).toBe("https://cdn.exemplo.com.br/mascote.gif");
     expect(imagem.getAttribute("alt")).toBe("");
     expect(imagem.getAttribute("referrerpolicy")).toBe("no-referrer");
     // Ainda carregando: a bolha de sempre continua na tela.
     expect(imagem.style.display).toBe("none");
     expect(rotuloDe(bolha)).toBe("Chat");
+    expect(parte(bolha, "circulo")).toBeNull();
 
     imagem.dispatchEvent(new Event("load"));
 
+    const circulo = parte(bolha, "circulo")!;
+    expect(circulo.contains(imagem)).toBe(true);
     expect(imagem.style.display).toBe("block");
-    expect(rotuloDe(bolha)).toBe("");
-    expect(bolha.style.backgroundColor).toBe("transparent");
-    const frase = bolha.querySelector('[data-webchat="frase"]') as HTMLElement;
-    expect(frase.textContent).toBe("Olá! Como posso ajudar?");
-    expect(frase.style.background).toBe("rgb(11, 61, 145)");
+    // Ancorada embaixo e mais alta que o círculo: é o que a faz "sair" por cima.
+    expect(imagem.style.bottom).toBe("0px");
+    expect(imagem.style.height).toBe("calc(100% + 6px)");
+    expect(imagem.style.objectPosition).toBe("center bottom");
+    expect(circulo.querySelector("svg")).toBeNull();
+    expect(parte(bolha, "frase")!.textContent).toBe("Olá! Como posso ajudar?");
     expect(bolha.getAttribute("aria-label")).toBe("Abrir chat: Olá! Como posso ajudar?");
-    // O contador de não lidas segue sendo o primeiro <span> do botão.
-    expect(bolha.querySelector("span")!.getAttribute("aria-hidden")).toBe("true");
   });
 
-  it("imagem que não carrega sai do botão, e vale a pílula com a frase e a cor", async () => {
-    responderCom({
-      data: {
-        texto: "Fale com a gente",
-        imagem_url: "https://cdn.exemplo.com.br/sumiu.png",
-        cor: "#0b3d91",
-        cor_texto: "#ffffff",
-      },
-    });
+  it("imagem que não carrega sai do botão, e vale a bolha do tema sem imagem", async () => {
+    responderCom(dados({ texto: "Fale com a gente", imagem_url: "https://cdn.exemplo.com.br/sumiu.png", cor: "#0b3d91" }));
     const bolha = await montar();
     (bolha.querySelector("img") as HTMLImageElement).dispatchEvent(new Event("error"));
     expect(bolha.querySelector("img")).toBeNull();
-    expect(rotuloDe(bolha)).toBe("Fale com a gente");
-    expect(bolha.style.background).toBe("rgb(11, 61, 145)");
+    expect(parte(bolha, "frase")!.textContent).toBe("Fale com a gente");
+    expect(parte(bolha, "circulo")!.querySelector("svg")).not.toBeNull();
   });
 
-  it("só a imagem, sem frase: sem balão, e o nome do botão continua Abrir chat", async () => {
-    responderCom({
-      data: { texto: null, imagem_url: "https://cdn.exemplo.com.br/mascote.png", cor: null, cor_texto: null },
-    });
+  it("o contador de não lidas vai sobre o círculo, em vermelho, e segue a contagem", async () => {
+    responderCom(dados({ texto: "Oi", cor: "#0b3d91" }));
     const bolha = await montar();
-    (bolha.querySelector("img") as HTMLImageElement).dispatchEvent(new Event("load"));
-    expect(bolha.querySelector('[data-webchat="frase"]')).toBeNull();
-    expect(bolha.getAttribute("aria-label")).toBe("Abrir chat");
+    const contador = parte(bolha, "contador")!;
+    expect(parte(bolha, "circulo")!.contains(contador)).toBe(true);
+    expect(contador.getAttribute("aria-hidden")).toBe("true");
+    expect(contador.style.background).toBe("rgb(255, 59, 92)");
+    expect(contador.style.display).toBe("none");
+
+    const iframe = document.querySelector("iframe") as HTMLIFrameElement;
+    const janela = { postMessage: vi.fn() };
+    Object.defineProperty(iframe, "contentWindow", { value: janela, configurable: true });
+    const ev = new Event("message");
+    Object.defineProperty(ev, "data", { value: { tipo: "resposta" } });
+    Object.defineProperty(ev, "origin", { value: "https://crm.exemplo.com.br" });
+    Object.defineProperty(ev, "source", { value: janela });
+    window.dispatchEvent(ev);
+    expect(contador.textContent).toBe("1");
+    expect(contador.style.display).toBe("block");
   });
 
-  it("à direita a imagem fica na ponta (row-reverse); à esquerda, row", async () => {
-    const corpo = {
-      data: { texto: "Oi", imagem_url: "https://cdn.exemplo.com.br/m.png", cor: null, cor_texto: null },
-    };
+  it("aberta, a bolha vira um botão redondo com × na cor da bolha, sem frase; fechada, volta", async () => {
+    responderCom(dados({ texto: "Oi", imagem_url: "https://cdn.exemplo.com.br/m.png", cor: "#0b3d91", cor_texto: "#ffffff" }));
+    const bolha = await montar();
+    const imagem = bolha.querySelector("img") as HTMLImageElement;
+    imagem.dispatchEvent(new Event("load"));
+    const circulo = parte(bolha, "circulo")!;
+    const frase = parte(bolha, "frase")!;
+    const xis = parte(bolha, "fechar")!;
+    expect(xis.style.display).toBe("none");
+
+    fireEvent.click(bolha);
+    expect(frase.style.display).toBe("none");
+    expect(imagem.style.display).toBe("none");
+    expect(xis.style.display).toBe("block");
+    expect(xis.textContent).toBe("×");
+    expect(xis.getAttribute("aria-hidden")).toBe("true");
+    expect(circulo.style.width).toBe("60px");
+    expect(circulo.style.background).toBe("rgb(11, 61, 145)");
+
+    fireEvent.click(bolha);
+    expect(frase.style.display).toBe("block");
+    expect(imagem.style.display).toBe("block");
+    expect(xis.style.display).toBe("none");
+    expect(circulo.style.width).toBe("76px");
+  });
+
+  it("à direita o círculo fica na ponta (row); à esquerda, row-reverse", async () => {
+    const corpo = dados({ texto: "Oi", cor: "#0b3d91" });
     responderCom(corpo);
     let bolha = await montar();
-    (bolha.querySelector("img") as HTMLImageElement).dispatchEvent(new Event("load"));
-    expect(bolha.style.flexDirection).toBe("row-reverse");
+    expect(bolha.style.flexDirection).toBe("row");
+    expect(bolha.style.right).toBe("22px");
 
     document.querySelectorAll("script[src], iframe, button").forEach((el) => el.remove());
     delete (window as unknown as Record<string, unknown>).__webchatMontado;
     responderCom(corpo);
     bolha = await montar(`${SRC_CRM}?k=wck_abc&p=esquerda`);
-    (bolha.querySelector("img") as HTMLImageElement).dispatchEvent(new Event("load"));
-    expect(bolha.style.flexDirection).toBe("row");
+    expect(bolha.style.flexDirection).toBe("row-reverse");
+    expect(bolha.style.left).toBe("22px");
   });
 
-  it("com reduzir movimento, a imagem e o balão aparecem sem transição", async () => {
+  it("o círculo flutua; com reduzir movimento, não flutua nem entra com transição", async () => {
+    const animar = vi.fn(() => ({ cancel: vi.fn() }));
+    (HTMLElement.prototype as unknown as Record<string, unknown>).animate = animar;
+    responderCom(dados({ texto: "Oi", cor: "#0b3d91" }));
+    let bolha = await montar();
+    expect(animar).toHaveBeenCalledTimes(1);
+    expect(parte(bolha, "frase")!.style.transition).toContain("opacity");
+
+    document.querySelectorAll("script[src], iframe, button").forEach((el) => el.remove());
+    delete (window as unknown as Record<string, unknown>).__webchatMontado;
+    animar.mockClear();
     (window as unknown as Record<string, unknown>).matchMedia = (consulta: string) => ({
       matches: consulta.includes("prefers-reduced-motion"),
     });
-    responderCom({
-      data: { texto: "Oi", imagem_url: "https://cdn.exemplo.com.br/m.png", cor: null, cor_texto: null },
-    });
-    const bolha = await montar();
-    const imagem = bolha.querySelector("img") as HTMLImageElement;
-    imagem.dispatchEvent(new Event("load"));
-    expect(imagem.style.transition).toBe("");
-    expect(imagem.style.opacity).toBe("");
-    expect((bolha.querySelector('[data-webchat="frase"]') as HTMLElement).style.transition).toBe("");
+    responderCom(dados({ texto: "Oi", cor: "#0b3d91" }));
+    bolha = await montar();
+    expect(animar).not.toHaveBeenCalled();
+    expect(parte(bolha, "frase")!.style.transition).toBe("");
+    expect(parte(bolha, "circulo")!.style.transition).toBe("");
   });
 
-  it("sem reduzir movimento, a imagem entra com transição de opacidade", async () => {
-    responderCom({
-      data: { texto: null, imagem_url: "https://cdn.exemplo.com.br/m.png", cor: null, cor_texto: null },
-    });
+  it("aberta, a flutuação para; desmontar também a cancela", async () => {
+    const cancelar = vi.fn();
+    (HTMLElement.prototype as unknown as Record<string, unknown>).animate = vi.fn(() => ({ cancel: cancelar }));
+    responderCom(dados({ texto: "Oi", cor: "#0b3d91" }));
     const bolha = await montar();
-    vi.useFakeTimers();
-    const imagem = bolha.querySelector("img") as HTMLImageElement;
-    imagem.dispatchEvent(new Event("load"));
-    expect(imagem.style.opacity).toBe("0");
-    expect(imagem.style.transition).toContain("opacity");
-    vi.advanceTimersByTime(50);
-    expect(imagem.style.opacity).toBe("1");
+    fireEvent.click(bolha);
+    expect(cancelar).toHaveBeenCalledTimes(1);
+    fireEvent.click(bolha); // fecha: volta a flutuar
+    (window as unknown as { __webchat: { remover: () => void } }).__webchat.remover();
+    expect(cancelar).toHaveBeenCalledTimes(2);
   });
 
   it("aparência que chega depois de desmontar não mexe em nada", async () => {
@@ -1418,44 +1487,56 @@ describe("tema da bolha - montagem no DOM", () => {
       })) as unknown as typeof fetch;
     const bolha = await montar();
     (window as unknown as { __webchat: { remover: () => void } }).__webchat.remover();
-    resolver({
-      ok: true,
-      json: () => Promise.resolve({ data: { texto: "Oi", imagem_url: null, cor: "#0b3d91", cor_texto: "#ffffff" } }),
-    });
+    resolver({ ok: true, json: () => Promise.resolve(dados({ texto: "Oi", cor: "#0b3d91" })) });
     for (let i = 0; i < 5; i++) await Promise.resolve();
     expect(rotuloDe(bolha)).toBe("Chat");
     expect(bolha.style.background).toBe("rgb(31, 41, 55)");
   });
 
   it("o foco continua visível na bolha com tema", async () => {
-    responderCom({ data: { texto: "Oi", imagem_url: null, cor: "#0b3d91", cor_texto: "#ffffff" } });
+    responderCom(dados({ texto: "Oi", cor: "#0b3d91", cor_texto: "#ffffff" }));
     const bolha = await montar();
     bolha.dispatchEvent(new Event("focus"));
     expect(bolha.style.outline).toContain("3px");
     bolha.dispatchEvent(new Event("blur"));
     expect(bolha.style.outline).toBe("");
   });
+
+  it("janela com tema e bolha sem tema: a bolha fica a de sempre, e o quadro abre no tamanho do tema", async () => {
+    Object.defineProperty(window, "innerWidth", { value: 1200, configurable: true });
+    responderCom(dados({ janela_com_tema: true }));
+    const bolha = await montar();
+    expect(rotuloDe(bolha)).toBe("Chat");
+    expect(bolha.children.length).toBe(1);
+    fireEvent.click(bolha);
+    const iframe = document.querySelector("iframe") as HTMLIFrameElement;
+    expect(iframe.style.width).toBe("396px");
+    expect(iframe.style.bottom).toBe("88px");
+  });
 });
 
-/** --- Janela com tema: quadro mais arredondado e abertura suave --- */
+/** --- Janela com tema: o quadro do protótipo e a abertura suave --- */
 
-describe("janela com tema - quadro e abertura (aviso { tipo: tema } da janela)", () => {
+describe("janela com tema - quadro e abertura", () => {
   const SRC_CRM = "https://crm.exemplo.com.br/webchat.js";
   const ORIGEM_CRM = "https://crm.exemplo.com.br";
+  const larguraOriginal = window.innerWidth;
 
   afterEach(() => {
     document.querySelectorAll("script[src], iframe, button").forEach((el) => el.remove());
     delete (window as unknown as Record<string, unknown>).__webchatMontado;
     delete (window as unknown as Record<string, unknown>).matchMedia;
     delete requerer.cache[requerer.resolve(CAMINHO)];
+    Object.defineProperty(window, "innerWidth", { value: larguraOriginal, configurable: true });
     vi.useRealTimers();
   });
 
-  function montar(src = `${SRC_CRM}?k=wck_abc`): {
+  function montar(src = `${SRC_CRM}?k=wck_abc`, largura = 1200): {
     bolha: HTMLButtonElement;
     iframe: HTMLIFrameElement;
     janela: { postMessage: ReturnType<typeof vi.fn> };
   } {
+    Object.defineProperty(window, "innerWidth", { value: largura, configurable: true });
     const script = document.createElement("script");
     script.src = src;
     document.head.appendChild(script);
@@ -1476,26 +1557,53 @@ describe("janela com tema - quadro e abertura (aviso { tipo: tema } da janela)",
     window.dispatchEvent(ev);
   }
 
-  it("sem o aviso, o quadro abre com os 12px de sempre, sem transição", () => {
+  it("sem tema, o quadro abre como sempre: 380 por 600, cantos de 12, sem transição", () => {
     const { bolha, iframe } = montar();
     fireEvent.click(bolha);
+    expect(iframe.style.width).toBe("380px");
+    expect(iframe.style.height).toBe("600px");
     expect(iframe.style.borderRadius).toBe("12px");
+    expect(iframe.style.right).toBe("20px");
+    expect(iframe.style.bottom).toBe("88px");
     expect(iframe.style.transition).toBe("");
     expect(iframe.style.opacity).toBe("");
     expect(iframe.style.transform).toBe("");
   });
 
-  it("com o aviso, o quadro fica com 18px e abre com transição de opacidade e posição", () => {
+  it("com tema, o quadro tem 396 por 660 (até a altura da tela), cantos de 24 e sombra forte", () => {
+    const { bolha, iframe, janela } = montar();
+    mensagem({ tipo: "tema" }, ORIGEM_CRM, janela);
+    fireEvent.click(bolha);
+    expect(iframe.style.width).toBe("396px");
+    expect(iframe.style.height).toBe("660px");
+    // O jsdom reordena a conta (calc(-120px + 100vh)): confere as duas parcelas.
+    expect(iframe.style.maxHeight).toContain("100vh");
+    expect(iframe.style.maxHeight).toContain("120px");
+    expect(iframe.style.borderRadius).toBe("24px");
+    expect(iframe.style.right).toBe("22px");
+    expect(iframe.style.boxShadow).toContain("70px");
+  });
+
+  it("com tema, abre crescendo do canto da bolha, com escala e opacidade", () => {
     vi.useFakeTimers();
     const { bolha, iframe, janela } = montar();
     mensagem({ tipo: "tema" }, ORIGEM_CRM, janela);
     fireEvent.click(bolha);
-    expect(iframe.style.borderRadius).toBe("18px");
     expect(iframe.style.opacity).toBe("0");
+    expect(iframe.style.transform).toContain("scale(0.94)");
+    expect(iframe.style.transformOrigin).toBe("100% 100%");
     vi.advanceTimersByTime(30);
     expect(iframe.style.opacity).toBe("1");
-    expect(iframe.style.transition).toContain("opacity");
+    expect(iframe.style.transition).toContain("transform");
     expect(iframe.style.transform).toBe("none");
+  });
+
+  it("à esquerda, o quadro com tema cresce do canto esquerdo", () => {
+    const { bolha, iframe, janela } = montar(`${SRC_CRM}?k=wck_abc&p=esquerda`);
+    mensagem({ tipo: "tema" }, ORIGEM_CRM, janela);
+    fireEvent.click(bolha);
+    expect(iframe.style.left).toBe("22px");
+    expect(iframe.style.transformOrigin).toBe("0px 100%");
   });
 
   it("com reduzir movimento, o quadro com tema aparece de uma vez", () => {
@@ -1505,9 +1613,26 @@ describe("janela com tema - quadro e abertura (aviso { tipo: tema } da janela)",
     const { bolha, iframe, janela } = montar();
     mensagem({ tipo: "tema" }, ORIGEM_CRM, janela);
     fireEvent.click(bolha);
-    expect(iframe.style.borderRadius).toBe("18px");
+    expect(iframe.style.borderRadius).toBe("24px");
     expect(iframe.style.transition).toBe("");
     expect(iframe.style.opacity).toBe("");
+  });
+
+  it.each([
+    [560, "100%", "0px"],
+    [561, "396px", "24px"],
+  ])("com tema, em tela de %i px de largura a janela tem %s de largura", (largura, esperada, cantos) => {
+    const { bolha, iframe, janela } = montar(`${SRC_CRM}?k=wck_abc`, largura);
+    mensagem({ tipo: "tema" }, ORIGEM_CRM, janela);
+    fireEvent.click(bolha);
+    expect(iframe.style.width).toBe(esperada);
+    expect(iframe.style.borderRadius).toBe(cantos);
+  });
+
+  it("sem tema, a tela cheia continua começando em 480 px", () => {
+    const { bolha, iframe } = montar(`${SRC_CRM}?k=wck_abc`, 520);
+    fireEvent.click(bolha);
+    expect(iframe.style.width).toBe("380px");
   });
 
   it("aviso de origem ou de janela forjada é ignorado", () => {

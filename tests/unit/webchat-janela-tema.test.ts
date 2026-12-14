@@ -22,6 +22,8 @@ vi.mock("@/lib/webhooks/url-publica", () => ({ enderecoDaPropriaMaquina: () => f
 
 interface Modulo {
   iniciar: (opcoes: Record<string, unknown>) => unknown;
+  /** Os nomes dos ícones de atalho que o script sabe desenhar. */
+  ICONES_DE_ATALHO: string[];
 }
 
 // import.meta.url não é um file: dentro do jsdom; a raiz do repositório é o cwd do vitest.
@@ -104,6 +106,8 @@ interface Opcoes {
   mensagens?: (corpo: Record<string, unknown>) => unknown;
   abertura?: (corpo: Record<string, unknown>) => unknown;
   extras?: Record<string, unknown>;
+  /** Troca o JSON de `#webchat-config` antes de a janela iniciar (uma página adulterada). */
+  configAdulterada?: (bruta: string) => string;
 }
 
 /** Os campos que moram em `metadata.webchat_tema`, a chave irmã da configuração. */
@@ -114,13 +118,27 @@ const CAMPOS_DO_TEMA = [
   "mostrar_online",
   "avatar_tamanho",
   "mostrar_digitando",
+  "subtitulo",
+  "boas_vindas_titulo",
+  "placeholder",
+  "atalhos",
+  "aceite_ao_enviar",
 ] as const;
 
 /**
  * Os casos escrevem configuração e tema num objeto só. Aqui eles são separados como o banco
  * guarda (`webchat` e `webchat_tema`), e é assim que chegam a `montarJanela`.
  */
-function separar(tudo: ConfiguracaoDoChat & TemaDoChat): { config: ConfiguracaoDoChat; tema: TemaDoChat } {
+/**
+ * Configuração e tema juntos, como os casos escrevem. Os atalhos aceitam lista só de leitura
+ * (os casos usam `as const`) e ícone como texto (há caso com ícone que o schema recusaria).
+ */
+type Tudo = ConfiguracaoDoChat &
+  Omit<TemaDoChat, "atalhos"> & {
+    atalhos?: ReadonlyArray<{ rotulo: string; icone: string; secundario?: boolean }>;
+  };
+
+function separar(tudo: Tudo): { config: ConfiguracaoDoChat; tema: TemaDoChat } {
   const config: Record<string, unknown> = { ...tudo };
   const tema: Record<string, unknown> = {};
   for (const campo of CAMPOS_DO_TEMA) {
@@ -132,7 +150,7 @@ function separar(tudo: ConfiguracaoDoChat & TemaDoChat): { config: ConfiguracaoD
   return { config: config as ConfiguracaoDoChat, tema: tema as TemaDoChat };
 }
 
-async function abrirJanela(tudo: ConfiguracaoDoChat & TemaDoChat, opcoes: Opcoes = {}): Promise<Bancada> {
+async function abrirJanela(tudo: Tudo, opcoes: Opcoes = {}): Promise<Bancada> {
   montarDom(
     montarJanela({
       chave: "wck_teste",
@@ -142,6 +160,10 @@ async function abrirJanela(tudo: ConfiguracaoDoChat & TemaDoChat, opcoes: Opcoes
       origens: [],
     }).html,
   );
+  if (opcoes.configAdulterada) {
+    const no = document.getElementById("webchat-config")!;
+    no.textContent = opcoes.configAdulterada(no.textContent ?? "");
+  }
   const chamadas: Chamada[] = [];
   const filas: Array<string[] | { status: number }> = [opcoes.eventos ?? []];
   const fetchFn = (url: string, init: Chamada["init"] = {}) => {
@@ -280,59 +302,93 @@ describe("balões e botões: sem tema, o desenho de sempre", () => {
   });
 });
 
-describe("balões e botões: com tema", () => {
+describe("balões e botões: com tema, o desenho é da folha", () => {
   const TEMA = { ...SEM_COLETA, cor: "#0b3d91", cor_secundaria: "#ff5500" } as const;
 
-  it("o balão do visitante usa a cor secundária, com cantos e sombra", async () => {
+  it("o balão do visitante vai numa fila à direita, sem estilo embutido: a cor e os cantos são da folha", async () => {
     await abrirJanela(TEMA);
     await aceitar();
     await digitarEEnviar("Oi");
 
     const visitante = linhas("visitante")[0]!;
-    expect(visitante.style.background).toBe("var(--cor-2)");
-    expect(visitante.style.color).toBe("var(--cor-2-texto)");
-    // O jsdom encurta "16px 16px 4px 16px" (o quarto canto repete o segundo).
-    expect(visitante.style.borderRadius).toBe("16px 16px 4px");
-    expect(visitante.style.boxShadow).not.toBe("");
-    // A hora herda a cor do balão, em vez do cinza fixo.
-    expect((visitante.querySelector(".msg-hora") as HTMLElement).style.color).toBe("inherit");
+    expect(visitante.getAttribute("style")).toBeNull();
+    expect(visitante.parentElement!.className).toBe("fila fila-visitante");
+    expect(visitante.parentElement!.querySelector(".mini")).toBeNull();
+    expect(visitante.querySelector(".msg-texto")!.getAttribute("style")).toBeNull();
   });
 
-  it("o balão do atendente (resposta e saudação) fica claro, com cantos e sombra", async () => {
+  it("o balão do atendente (resposta e saudação) vai numa fila à esquerda, sem estilo embutido", async () => {
     await abrirJanela({ ...TEMA, saudacao: "Olá!" }, { eventos: [evento("m1", "Resposta")] });
     await aceitar();
 
     const atendentes = linhas("atendente");
-    expect(atendentes.map((l) => l.textContent)).toEqual(expect.arrayContaining(["Olá!"]));
-    expect(atendentes.length).toBe(2);
+    expect(atendentes.map((l) => l.querySelector(".msg-texto")?.textContent)).toEqual(["Olá!", "Resposta"]);
     for (const atendente of atendentes) {
-      expect(atendente.style.background).toBe("rgb(255, 255, 255)");
-      expect(atendente.style.borderRadius).toBe("16px 16px 16px 4px");
-      expect(atendente.style.boxShadow).not.toBe("");
+      expect(atendente.getAttribute("style")).toBeNull();
+      expect(atendente.parentElement!.className).toBe("fila fila-atendente");
     }
   });
 
-  it("as respostas rápidas usam a cor secundária", async () => {
-    await abrirJanela({ ...TEMA, respostas_rapidas: ["Sim"] });
+  it("com avatar, cada balão do atendimento leva o avatar pequeno ao lado, decorativo e sem referrer", async () => {
+    await abrirJanela(
+      { ...TEMA, avatar_url: "https://cdn.example.com/a.png" },
+      { eventos: [evento("m1", "Resposta")] },
+    );
     await aceitar();
-    expect(botao("Sim").style.background).toBe("var(--cor-2)");
-    expect(botao("Sim").style.color).toBe("var(--cor-2-texto)");
+    await digitarEEnviar("Oi");
+
+    const mini = linhas("atendente")[0]!.parentElement!.querySelector(".mini")!;
+    expect(mini.getAttribute("aria-hidden")).toBe("true");
+    const imagem = mini.querySelector("img")!;
+    expect(imagem.getAttribute("src")).toBe("https://cdn.example.com/a.png");
+    expect(imagem.getAttribute("alt")).toBe("");
+    expect(imagem.getAttribute("referrerpolicy")).toBe("no-referrer");
+    // O balão do visitante não leva avatar.
+    expect(linhas("visitante")[0]!.parentElement!.querySelector(".mini")).toBeNull();
   });
 
-  it("os botões de abertura usam a cor secundária", async () => {
+  it("sem avatar, o balão do atendimento vai sem avatar pequeno", async () => {
+    await abrirJanela(TEMA, { eventos: [evento("m1", "Resposta")] });
+    await aceitar();
+    expect(document.querySelector(".mini")).toBeNull();
+  });
+
+  it("o estado do envio some quando a mensagem foi enviada, e aparece quando falha", async () => {
+    await abrirJanela(TEMA, { mensagens: () => json(500, { error: { code: "internal_error", message: "x" } }) });
+    await aceitar();
+    await digitarEEnviar("Oi");
+    const estado = linhas("visitante")[0]!.querySelector(".msg-estado") as HTMLElement;
+    expect(estado.textContent).toContain("tentar de novo");
+    expect(estado.style.display).toBe("block");
+
+    document.body.textContent = "";
+    await abrirJanela(TEMA);
+    await aceitar();
+    await digitarEEnviar("Oi");
+    expect((linhas("visitante")[0]!.querySelector(".msg-estado") as HTMLElement).style.display).toBe("none");
+  });
+
+  it("as respostas rápidas e os botões de abertura viram pílulas do tema, sem estilo embutido", async () => {
+    await abrirJanela({ ...TEMA, respostas_rapidas: ["Sim"] });
+    await aceitar();
+    expect(botao("Sim").className).toBe("opcao");
+    expect(botao("Sim").getAttribute("style")).toBeNull();
+
+    document.body.textContent = "";
     await abrirJanela({
       ...TEMA,
       aberturas: [{ botao: "Vendas", agent_id: "11111111-1111-4111-8111-111111111111", texto: "Oi" }],
     });
     await aceitar();
-    expect(botao("Vendas").style.background).toBe("var(--cor-2)");
+    expect(botao("Vendas").className).toBe("opcao");
+    expect(botao("Vendas").getAttribute("style")).toBeNull();
   });
 
-  it("tema sem cor secundária (só a fonte) também veste os balões", async () => {
+  it("tema sem cor secundária (só a fonte) também põe os balões na fila", async () => {
     await abrirJanela({ ...SEM_COLETA, fonte: "sora" });
     await aceitar();
     await digitarEEnviar("Oi");
-    expect(linhas("visitante")[0]!.style.background).toBe("var(--cor-2)");
+    expect(linhas("visitante")[0]!.parentElement!.className).toBe("fila fila-visitante");
   });
 });
 
@@ -432,10 +488,16 @@ describe("links nas mensagens recebidas (vale com e sem tema)", () => {
     expect(p.querySelector("a")).toBeNull();
   });
 
-  it("com tema, o link herda a cor do balão", async () => {
-    await abrirJanela({ ...SEM_COLETA, cor_secundaria: "#ff5500" }, { eventos: [evento("m1", "https://loja.example.com")] });
+  it("com tema, o link do meio da frase fica sem estilo embutido", async () => {
+    await abrirJanela(
+      { ...SEM_COLETA, cor_secundaria: "#ff5500" },
+      { eventos: [evento("m1", "Veja https://loja.example.com hoje")] },
+    );
     await aceitar();
-    expect(paragrafoCom("https://loja.example.com").querySelector("a")!.style.color).toBe("inherit");
+    // Endereço no meio do texto (aqui, com mais texto na linha) segue link comum; a cor é da folha.
+    const link = paragrafoCom("Veja https://loja.example.com hoje").querySelector("a")!;
+    expect(link.getAttribute("href")).toBe("https://loja.example.com");
+    expect(link.getAttribute("style")).toBeNull();
   });
 });
 
@@ -656,7 +718,7 @@ describe("botões de opção vindos da resposta (vale com e sem tema)", () => {
     );
   });
 
-  it("sem tema os botões usam a cor do chat; com tema, a cor secundária", async () => {
+  it("sem tema os botões usam a cor do chat; com tema, são pílulas da folha", async () => {
     await abrirJanela(SEM_COLETA, { eventos: [evento("m1", COM_OPCOES)] });
     await aceitar();
     expect(botao("Suporte").style.background).toBe("var(--cor)");
@@ -664,40 +726,66 @@ describe("botões de opção vindos da resposta (vale com e sem tema)", () => {
     document.body.textContent = "";
     await abrirJanela({ ...SEM_COLETA, cor_secundaria: "#ff5500" }, { eventos: [evento("m1", COM_OPCOES)] });
     await aceitar();
-    expect(botao("Suporte").style.background).toBe("var(--cor-2)");
-    expect(botao("Suporte").style.color).toBe("var(--cor-2-texto)");
+    // Com tema: pílula da folha, sem estilo embutido, alinhada ao balão.
+    expect(botao("Suporte").className).toBe("opcao");
+    expect(botao("Suporte").getAttribute("style")).toBeNull();
+    expect(document.querySelector(".opcoes")!.getAttribute("style")).toBeNull();
   });
 });
 
-describe("avatar: tamanho normal e grande", () => {
+describe("avatar e boas-vindas", () => {
   const AVATAR = "https://cdn.example.com/mascote.gif";
 
-  function avatarDoCabecalho(): HTMLImageElement | null {
-    return document.querySelector<HTMLImageElement>(".cabecalho > img");
-  }
-
-  it("normal, sem tema: o avatar de sempre (28 px), a saudação em balão e nenhum bloco de boas-vindas", async () => {
+  it("sem tema: o avatar de sempre (28 px, sem atributo a mais), a saudação em balão e nenhum bloco de boas-vindas", async () => {
     await abrirJanela({ ...SEM_COLETA, avatar_url: AVATAR, saudacao: "Olá!" });
-    const avatar = avatarDoCabecalho()!;
+    const avatar = document.querySelector<HTMLImageElement>(".cabecalho > img")!;
     expect(avatar.style.width).toBe("28px");
     expect(avatar.style.height).toBe("28px");
     expect(avatar.getAttribute("alt")).toBe("");
-    // Sem tema, a imagem sai como sempre saiu: nenhum atributo a mais.
     expect(avatar.hasAttribute("referrerpolicy")).toBe(false);
+    expect(document.querySelector(".avatar")).toBeNull();
     expect(document.querySelector(".boas-vindas")).toBeNull();
     expect(linhas("atendente").map((l) => l.textContent)).toEqual(["Olá!"]);
   });
 
-  it("grande: o avatar do cabeçalho fica com 56 px, decorativo e sem referrer", async () => {
-    await abrirJanela({ ...SEM_COLETA, avatar_url: AVATAR, avatar_tamanho: "grande" });
-    const avatar = avatarDoCabecalho()!;
-    expect(avatar.style.width).toBe("56px");
-    expect(avatar.style.height).toBe("56px");
-    expect(avatar.getAttribute("alt")).toBe("");
-    expect(avatar.getAttribute("referrerpolicy")).toBe("no-referrer");
+  it("com tema e avatar normal: círculo com anel no cabeçalho, imagem decorativa e sem referrer", async () => {
+    await abrirJanela({ ...SEM_COLETA, avatar_url: AVATAR, cor_secundaria: "#ff5500", saudacao: "Olá!" });
+    const avatar = document.querySelector<HTMLElement>(".cabecalho > .avatar")!;
+    expect(avatar.className).toBe("avatar");
+    const imagem = avatar.querySelector("img")!;
+    expect(imagem.getAttribute("src")).toBe(AVATAR);
+    expect(imagem.getAttribute("alt")).toBe("");
+    expect(imagem.getAttribute("referrerpolicy")).toBe("no-referrer");
+    expect(imagem.getAttribute("style")).toBeNull();
+    // Sem avatar grande, atalhos nem título próprio: a saudação segue em balão.
+    expect(document.querySelector(".boas-vindas")).toBeNull();
+    expect(linhas("atendente")).toHaveLength(1);
   });
 
-  it("grande: bloco de boas-vindas no topo, com avatar de 88 px, título e saudação, no lugar do balão", async () => {
+  it("avatar grande: o do cabeçalho ganha a classe do tamanho grande (a imagem sai do círculo pela folha)", async () => {
+    await abrirJanela({ ...SEM_COLETA, avatar_url: AVATAR, avatar_tamanho: "grande" });
+    expect(document.querySelector(".cabecalho > .avatar")!.className).toBe("avatar avatar-grande");
+  });
+
+  it("mostrar_online com avatar: o ponto vai SOBRE o avatar, e some fora do horário", async () => {
+    await abrirJanela({ ...SEM_COLETA, avatar_url: AVATAR, mostrar_online: true });
+    const ponto = document.querySelector<HTMLElement>(".cabecalho .avatar .online")!;
+    expect(ponto.getAttribute("aria-hidden")).toBe("true");
+    expect(ponto.style.display).toBe("");
+    // O ponto não se repete ao lado do texto.
+    expect(document.querySelectorAll(".cabecalho .online")).toHaveLength(1);
+
+    document.body.textContent = "";
+    await abrirJanela(
+      { ...SEM_COLETA, avatar_url: AVATAR, mostrar_online: true, subtitulo: "Atendimento" },
+      { atendimento: { estado: "fechado", abre_em: null, aviso: null } },
+    );
+    expect(document.querySelector<HTMLElement>(".cabecalho .avatar .online")!.style.display).toBe("none");
+    // O subtítulo escrito por quem configurou fica.
+    expect(document.querySelector<HTMLElement>(".cabecalho .status")!.style.display).toBe("");
+  });
+
+  it("avatar grande: bloco de boas-vindas no topo, com o círculo do avatar, o título e a saudação, no lugar do balão", async () => {
     await abrirJanela({
       ...SEM_COLETA,
       titulo: "Atendimento",
@@ -708,10 +796,8 @@ describe("avatar: tamanho normal e grande", () => {
     const main = document.getElementById("webchat-mensagens")!;
     const bloco = main.firstElementChild as HTMLElement;
     expect(bloco.className).toBe("boas-vindas");
-    const imagem = bloco.querySelector("img")!;
+    const imagem = bloco.querySelector(".grande img")!;
     expect(imagem.getAttribute("src")).toBe(AVATAR);
-    expect(imagem.style.width).toBe("88px");
-    expect(imagem.style.height).toBe("88px");
     expect(imagem.getAttribute("alt")).toBe("");
     expect(imagem.getAttribute("referrerpolicy")).toBe("no-referrer");
     expect(bloco.querySelector(".boas-vindas-titulo")!.textContent).toBe("Atendimento");
@@ -720,22 +806,32 @@ describe("avatar: tamanho normal e grande", () => {
     expect(linhas("atendente")).toHaveLength(0);
   });
 
-  it("grande: a janela não acrescenta animação ao avatar (um GIF já se move sozinho)", async () => {
+  it("título das boas-vindas: o próprio vence o título do chat, e basta ele para o bloco existir", async () => {
+    await abrirJanela({ ...SEM_COLETA, titulo: "Lia", boas_vindas_titulo: "Olá! Eu sou a Lia", saudacao: "Em que posso ajudar?" });
+    const bloco = document.querySelector(".boas-vindas")!;
+    expect(bloco.querySelector(".boas-vindas-titulo")!.textContent).toBe("Olá! Eu sou a Lia");
+    expect(bloco.querySelector(".boas-vindas-texto")!.textContent).toBe("Em que posso ajudar?");
+    // Sem avatar grande, o bloco vai sem o círculo.
+    expect(bloco.querySelector(".grande")).toBeNull();
+    expect(linhas("atendente")).toHaveLength(0);
+  });
+
+  it("título das boas-vindas com marcação entra como texto", async () => {
+    await abrirJanela({ ...SEM_COLETA, boas_vindas_titulo: "<img src=x onerror=alert(1)>" });
+    const titulo = document.querySelector(".boas-vindas-titulo")!;
+    expect(titulo.textContent).toBe("<img src=x onerror=alert(1)>");
+    expect(titulo.children.length).toBe(0);
+  });
+
+  it("a janela não acrescenta animação ao avatar (um GIF já se move sozinho)", async () => {
     await abrirJanela({ ...SEM_COLETA, avatar_url: AVATAR, avatar_tamanho: "grande", saudacao: "Olá!" });
-    for (const img of [avatarDoCabecalho()!, document.querySelector<HTMLImageElement>(".boas-vindas img")!]) {
+    for (const img of Array.from(document.querySelectorAll<HTMLImageElement>(".avatar img, .boas-vindas img"))) {
       expect(img.style.animation).toBe("");
       expect(img.style.transition).toBe("");
     }
   });
 
-  it("grande, sem saudação: o bloco traz avatar e título", async () => {
-    await abrirJanela({ ...SEM_COLETA, titulo: "Atendimento", avatar_url: AVATAR, avatar_tamanho: "grande" });
-    const bloco = document.querySelector(".boas-vindas")!;
-    expect(bloco.querySelector(".boas-vindas-titulo")!.textContent).toBe("Atendimento");
-    expect(bloco.querySelector(".boas-vindas-texto")).toBeNull();
-  });
-
-  it("grande: saudação com marcação entra como texto, e o endereço dela vira link", async () => {
+  it("saudação do bloco: marcação entra como texto, e o endereço vira link sem estilo embutido", async () => {
     await abrirJanela({
       ...SEM_COLETA,
       avatar_url: AVATAR,
@@ -744,10 +840,13 @@ describe("avatar: tamanho normal e grande", () => {
     });
     const texto = document.querySelector(".boas-vindas-texto")!;
     expect(texto.querySelector("img")).toBeNull();
-    expect(texto.querySelector("a")!.getAttribute("href")).toBe("https://loja.example.com");
+    const link = texto.querySelector("a")!;
+    expect(link.getAttribute("href")).toBe("https://loja.example.com");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer nofollow");
+    expect(link.getAttribute("style")).toBeNull();
   });
 
-  it("grande: os botões pedidos pela saudação entram depois do aceite, e o marcador não aparece no bloco", async () => {
+  it("os botões pedidos pela saudação entram depois do aceite, e o marcador não aparece no bloco", async () => {
     await abrirJanela({
       ...SEM_COLETA,
       avatar_url: AVATAR,
@@ -763,7 +862,7 @@ describe("avatar: tamanho normal e grande", () => {
     ]);
   });
 
-  it("grande: avatar que não carrega sai do bloco, e o título e a saudação ficam", async () => {
+  it("avatar grande que não carrega: o círculo sai do bloco, e o título e a saudação ficam", async () => {
     await abrirJanela({
       ...SEM_COLETA,
       titulo: "Atendimento",
@@ -773,25 +872,17 @@ describe("avatar: tamanho normal e grande", () => {
     });
     const bloco = document.querySelector(".boas-vindas")!;
     bloco.querySelector("img")!.dispatchEvent(new Event("error"));
-    expect(bloco.querySelector("img")).toBeNull();
+    expect(bloco.querySelector(".grande")).toBeNull();
     expect(bloco.querySelector(".boas-vindas-titulo")!.textContent).toBe("Atendimento");
     expect(bloco.querySelector(".boas-vindas-texto")!.textContent).toBe("Olá!");
   });
 
-  it("grande sem avatar_url: nada muda (saudação em balão, sem bloco)", async () => {
+  it("avatar grande sem avatar_url: nada muda (saudação em balão, sem bloco, sem tema)", async () => {
     await abrirJanela({ ...SEM_COLETA, avatar_tamanho: "grande", saudacao: "Olá!" });
     expect(document.querySelector(".boas-vindas")).toBeNull();
-    expect(avatarDoCabecalho()).toBeNull();
+    expect(document.querySelector(".avatar")).toBeNull();
     expect(linhas("atendente").map((l) => l.textContent)).toEqual(["Olá!"]);
-  });
-
-  it("normal com outro campo de tema: avatar de 40 px no cabeçalho mais alto, sem referrer, e a saudação segue em balão", async () => {
-    await abrirJanela({ ...SEM_COLETA, avatar_url: AVATAR, cor_secundaria: "#ff5500", saudacao: "Olá!" });
-    const avatar = avatarDoCabecalho()!;
-    expect(avatar.style.width).toBe("40px");
-    expect(avatar.getAttribute("referrerpolicy")).toBe("no-referrer");
-    expect(document.querySelector(".boas-vindas")).toBeNull();
-    expect(linhas("atendente")).toHaveLength(1);
+    expect(linhas("atendente")[0]!.parentElement!.id).toBe("webchat-mensagens");
   });
 });
 
@@ -950,12 +1041,30 @@ describe("indicador de digitação (mostrar_digitando)", () => {
     expect(animar).not.toHaveBeenCalled();
   });
 
-  it("com tema, o indicador usa o balão do tema", async () => {
+  it("com tema, o indicador é um balão da folha, na fila do atendimento", async () => {
     await abrirJanela({ ...LIGADO, cor_secundaria: "#ff5500" });
     await aceitar();
     await digitarEEnviar("Oi");
-    expect(indicador()!.style.background).toBe("rgb(255, 255, 255)");
-    expect(indicador()!.style.boxShadow).not.toBe("");
+    const linha = indicador()!;
+    expect(linha.getAttribute("style")).toBeNull();
+    expect(linha.parentElement!.className).toBe("fila fila-atendente");
+    for (const ponto of Array.from(linha.querySelectorAll(".msg-digitando-ponto"))) {
+      expect(ponto.getAttribute("style")).toBeNull();
+    }
+  });
+
+  it("com tema e avatar, o indicador vem com o avatar pequeno ao lado e some inteiro com a resposta", async () => {
+    const b = await abrirJanela({ ...LIGADO, cor_secundaria: "#ff5500", avatar_url: "https://cdn.example.com/a.png" });
+    await aceitar();
+    await digitarEEnviar("Oi");
+    const fila = indicador()!.parentElement!;
+    expect(fila.querySelector(".mini")).not.toBeNull();
+    expect(document.getElementById("webchat-mensagens")!.lastElementChild).toBe(fila);
+
+    b.proximosEventos([evento("m1", "Resposta")]);
+    await reabrirFluxo(b);
+    expect(indicador()).toBeNull();
+    expect(fila.isConnected).toBe(false);
   });
 
   it("os botões de opção da resposta ficam abaixo do indicador do envio seguinte", async () => {
@@ -1150,5 +1259,520 @@ describe("indicador de digitação: some em qualquer evento do fluxo", () => {
     b.proximosEventos([": conectado\n\n: modo=push\n\n"]);
     await reabrirFluxo(b);
     expect(document.querySelector(".msg-digitando")).not.toBeNull();
+  });
+});
+
+/** Um armazenamento em memória, para o teste ver o que a janela guarda e apaga. */
+function memoria(inicial: Record<string, string> = {}) {
+  const mapa = new Map<string, string>(Object.entries(inicial));
+  return {
+    mapa,
+    getItem: (k: string) => mapa.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      mapa.set(k, v);
+    },
+    removeItem: (k: string) => {
+      mapa.delete(k);
+    },
+  };
+}
+
+describe("cabeçalho do tema: título, subtítulo e os dois botões", () => {
+  const TEMA = { ...SEM_COLETA, titulo: "Lia", subtitulo: "Atendimento · resposta em minutos" } as const;
+
+  function acao(nome: string): HTMLButtonElement | null {
+    return document.querySelector<HTMLButtonElement>(`.cabecalho .acoes button[aria-label="${nome}"]`);
+  }
+
+  it("mostra o título e o subtítulo, e não o nome da marca", async () => {
+    await abrirJanela(TEMA);
+    const cabecalho = document.querySelector(".cabecalho")!;
+    expect(cabecalho.querySelector(".marca strong")!.textContent).toBe("Lia");
+    expect(cabecalho.querySelector(".status")!.textContent).toBe("Atendimento · resposta em minutos");
+    expect(cabecalho.textContent).not.toContain("Loja Exemplo");
+  });
+
+  it("o aviso de privacidade segue com o nome do controlador, e não com o título do chat", async () => {
+    await abrirJanela(TEMA);
+    const aviso = document.querySelector(".aviso")!;
+    expect(aviso.textContent).toContain("Loja Exemplo Ltda");
+    expect(aviso.textContent).not.toContain("Lia");
+  });
+
+  it("sem tema, o cabeçalho tem só o × de sempre, sem os botões do tema", async () => {
+    await abrirJanela({ ...SEM_COLETA, titulo: "Lia" });
+    expect(document.querySelector(".acoes")).toBeNull();
+    expect(document.querySelector('button[aria-label="Fechar chat"]')!.textContent).toBe("×");
+    expect(document.querySelector(".cabecalho .marca strong")!.textContent).toBe("Loja Exemplo");
+  });
+
+  it("os dois botões são botões de verdade, com nome, e o ícone é SVG decorativo feito por nó", async () => {
+    await abrirJanela(TEMA);
+    for (const nome of ["Recomeçar a conversa", "Minimizar o chat"]) {
+      const botaoDeAcao = acao(nome)!;
+      expect(botaoDeAcao.tagName).toBe("BUTTON");
+      expect(botaoDeAcao.getAttribute("type")).toBe("button");
+      const svg = botaoDeAcao.querySelector("svg")!;
+      expect(svg.namespaceURI).toBe("http://www.w3.org/2000/svg");
+      expect(svg.getAttribute("aria-hidden")).toBe("true");
+      expect(svg.querySelector("path")!.namespaceURI).toBe("http://www.w3.org/2000/svg");
+    }
+    expect(document.querySelector('button[aria-label="Fechar chat"]')).toBeNull();
+  });
+
+  it("minimizar avisa a bolha para fechar; Esc também", async () => {
+    const b = await abrirJanela(TEMA);
+    acao("Minimizar o chat")!.click();
+    expect(b.pai.postMessage).toHaveBeenCalledWith({ tipo: "fechar" }, "*");
+    b.pai.postMessage.mockClear();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(b.pai.postMessage).toHaveBeenCalledWith({ tipo: "fechar" }, "*");
+  });
+
+  it("aberta direto, sem página em volta, a janela não mostra o botão de minimizar", async () => {
+    // Na página `/chat/<chave>` aberta numa aba, o pai da janela é ela mesma.
+    await abrirJanela(TEMA, { extras: { pai: window } });
+    expect(acao("Minimizar o chat")).toBeNull();
+    expect(acao("Recomeçar a conversa")).not.toBeNull();
+  });
+
+  it("recomeçar pede confirmação na própria janela, sem diálogo do navegador, e cancelar não apaga nada", async () => {
+    const confirmar = vi.spyOn(window, "confirm");
+    const recarregar = vi.fn();
+    const armazenamento = memoria({ "webchat:wck_teste": "T0", "webchat:wck_teste:iniciada": "1" });
+    await abrirJanela(TEMA, { extras: { recarregar, armazenamento } });
+
+    acao("Recomeçar a conversa")!.click();
+    const barra = document.querySelector<HTMLElement>(".confirmar")!;
+    expect(barra.getAttribute("role")).toBe("group");
+    expect(barra.textContent).toContain("Recomeçar a conversa?");
+    // O foco vai para o Cancelar: Enter por engano não apaga a conversa.
+    expect(document.activeElement).toBe(botao("Cancelar"));
+    expect(confirmar).not.toHaveBeenCalled();
+
+    botao("Cancelar").click();
+    expect(document.querySelector(".confirmar")).toBeNull();
+    expect(recarregar).not.toHaveBeenCalled();
+    expect(armazenamento.mapa.has("webchat:wck_teste:iniciada")).toBe(true);
+    expect(document.activeElement).toBe(acao("Recomeçar a conversa"));
+    confirmar.mockRestore();
+  });
+
+  it("confirmar o recomeço apaga o token e a marca de iniciada e recarrega a janela", async () => {
+    const recarregar = vi.fn();
+    const armazenamento = memoria({ "webchat:wck_teste": "T0", "webchat:wck_teste:iniciada": "1" });
+    await abrirJanela(TEMA, { extras: { recarregar, armazenamento } });
+    // A sessão devolveu um token novo, que a janela guardou.
+    expect(armazenamento.mapa.get("webchat:wck_teste")).toBe("T1");
+
+    acao("Recomeçar a conversa")!.click();
+    botao("Recomeçar").click();
+
+    expect(armazenamento.mapa.has("webchat:wck_teste")).toBe(false);
+    expect(armazenamento.mapa.has("webchat:wck_teste:iniciada")).toBe(false);
+    expect(recarregar).toHaveBeenCalledTimes(1);
+    expect(document.querySelector(".confirmar")).toBeNull();
+  });
+
+  it("com a pergunta aberta, Esc responde a ela (cancela) e não fecha a janela; o botão alterna", async () => {
+    const recarregar = vi.fn();
+    const b = await abrirJanela(TEMA, { extras: { recarregar } });
+    acao("Recomeçar a conversa")!.click();
+    b.pai.postMessage.mockClear();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(document.querySelector(".confirmar")).toBeNull();
+    expect(b.pai.postMessage).not.toHaveBeenCalled();
+    expect(recarregar).not.toHaveBeenCalled();
+
+    acao("Recomeçar a conversa")!.click();
+    acao("Recomeçar a conversa")!.click();
+    expect(document.querySelector(".confirmar")).toBeNull();
+  });
+
+  it("depois de recomeçar, a janela nova é a de um visitante novo: boas-vindas e atalhos de novo", async () => {
+    const armazenamento = memoria({ "webchat:wck_teste": "T0", "webchat:wck_teste:iniciada": "1" });
+    const comAtalhos = { ...TEMA, atalhos: [{ rotulo: "Quero um orçamento", icone: "obra" }] } as const;
+    await abrirJanela(comAtalhos, { extras: { recarregar: vi.fn(), armazenamento } });
+    // Quem já começou a conversa não vê os atalhos.
+    expect(document.querySelector(".atalhos")).toBeNull();
+
+    acao("Recomeçar a conversa")!.click();
+    botao("Recomeçar").click();
+    // A recarga, com o armazenamento que o recomeço deixou.
+    document.body.textContent = "";
+    await abrirJanela(comAtalhos, { extras: { armazenamento } });
+    await aceitar();
+    expect(document.querySelectorAll(".atalhos button")).toHaveLength(1);
+  });
+});
+
+describe("atalhos da boas-vindas", () => {
+  const ATALHOS = [
+    { rotulo: "Quero um orçamento", icone: "obra" },
+    { rotulo: "Onde comprar", icone: "local" },
+    { rotulo: "Falar com uma pessoa", icone: "telefone", secundario: true },
+  ] as const;
+  const TEMA = { ...SEM_COLETA, saudacao: "Escolha um atalho:", atalhos: ATALHOS } as const;
+
+  function grupo(): HTMLElement | null {
+    return document.querySelector<HTMLElement>(".atalhos");
+  }
+
+  it("o script sabe desenhar exatamente os ícones que o schema aceita", async () => {
+    const { ICONES_DE_ATALHO } = await import("@/lib/channels/webchat/icones-de-atalho");
+    expect([...modulo.ICONES_DE_ATALHO].sort()).toEqual([...ICONES_DE_ATALHO].sort());
+  });
+
+  it("aparecem logo abaixo das boas-vindas, depois do aceite, num grupo com nome", async () => {
+    await abrirJanela(TEMA);
+    // Antes do aceite: a boas-vindas já aparece, os atalhos ainda não (ninguém conversa sem aceitar).
+    expect(document.querySelector(".boas-vindas-texto")!.textContent).toBe("Escolha um atalho:");
+    expect(grupo()).toBeNull();
+
+    await aceitar();
+    expect(grupo()!.getAttribute("role")).toBe("group");
+    expect(grupo()!.getAttribute("aria-label")).toBe("Atalhos");
+    expect(grupo()!.previousElementSibling!.className).toBe("boas-vindas");
+    expect(Array.from(grupo()!.querySelectorAll("button")).map((b) => b.textContent)).toEqual([
+      "Quero um orçamento",
+      "Onde comprar",
+      "Falar com uma pessoa",
+    ]);
+  });
+
+  it("cada atalho é um botão com o ícone em SVG decorativo e o rótulo como texto; o secundário vai sem ícone", async () => {
+    await abrirJanela(TEMA);
+    await aceitar();
+    const [primeiro, , secundario] = Array.from(grupo()!.querySelectorAll("button"));
+    expect(primeiro!.getAttribute("type")).toBe("button");
+    expect(primeiro!.className).toBe("atalho");
+    const svg = primeiro!.querySelector(".atalho-icone svg")!;
+    expect(svg.namespaceURI).toBe("http://www.w3.org/2000/svg");
+    expect(svg.getAttribute("aria-hidden")).toBe("true");
+    expect(svg.children.length).toBeGreaterThan(0);
+    expect(primeiro!.querySelector(".atalho-rotulo")!.textContent).toBe("Quero um orçamento");
+    expect(secundario!.className).toBe("atalho atalho-secundario");
+    expect(secundario!.querySelector("svg")).toBeNull();
+  });
+
+  it("rótulo com marcação entra como texto; atalho de ícone desconhecido não é desenhado", async () => {
+    await abrirJanela({
+      ...SEM_COLETA,
+      atalhos: [
+        { rotulo: "<img src=x onerror=alert(1)>", icone: "obra" },
+        { rotulo: "Sem desenho", icone: "foguete" },
+      ],
+    } as never);
+    await aceitar();
+    const botoes = Array.from(grupo()!.querySelectorAll("button"));
+    expect(botoes).toHaveLength(1);
+    expect(botoes[0]!.querySelector(".atalho-rotulo")!.textContent).toBe("<img src=x onerror=alert(1)>");
+    expect(grupo()!.querySelector("img")).toBeNull();
+  });
+
+  it("clique envia o rótulo como mensagem do visitante, com o aceite, e os atalhos somem", async () => {
+    const b = await abrirJanela(TEMA);
+    await aceitar();
+    botao("Onde comprar").click();
+    await esperarTudo();
+
+    const corpos = corposDeMensagens(b);
+    expect(corpos).toHaveLength(1);
+    expect(corpos[0]!.texto).toBe("Onde comprar");
+    expect(corpos[0]!.aceite).toEqual({ versao: "v1" });
+    expect(linhas("visitante")[0]!.querySelector(".msg-texto")!.textContent).toBe("Onde comprar");
+    expect(grupo()).toBeNull();
+    expect(document.activeElement).toBe(document.getElementById("webchat-texto"));
+  });
+
+  it("digitar em vez de tocar também tira os atalhos", async () => {
+    await abrirJanela(TEMA);
+    await aceitar();
+    await digitarEEnviar("Tenho outra dúvida");
+    expect(grupo()).toBeNull();
+  });
+
+  it("quem já começou a conversa não vê os atalhos de novo na recarga", async () => {
+    await abrirJanela(TEMA, {
+      extras: { armazenamento: memoria({ "webchat:wck_teste": "T0", "webchat:wck_teste:iniciada": "1" }) },
+    });
+    expect(document.getElementById("webchat-form")!.style.display).toBe("flex");
+    expect(grupo()).toBeNull();
+  });
+
+  it("com atalhos, as respostas rápidas e os botões da saudação não aparecem na primeira tela", async () => {
+    await abrirJanela({
+      ...TEMA,
+      saudacao: "Escolha:\n[[Opção da saudação]]",
+      respostas_rapidas: ["Resposta rápida"],
+    });
+    await aceitar();
+    const textos = Array.from(document.querySelectorAll("button")).map((b) => b.textContent);
+    expect(textos).toContain("Quero um orçamento");
+    expect(textos).not.toContain("Resposta rápida");
+    expect(textos).not.toContain("Opção da saudação");
+    expect(document.querySelector(".boas-vindas-texto")!.textContent).toBe("Escolha:");
+  });
+
+  it("sem atalhos, as respostas rápidas seguem aparecendo, como sempre", async () => {
+    await abrirJanela({ ...SEM_COLETA, cor_secundaria: "#ff5500", respostas_rapidas: ["Resposta rápida"] });
+    await aceitar();
+    expect(botao("Resposta rápida")).toBeDefined();
+  });
+
+  it("clique duplo no atalho envia uma vez só", async () => {
+    const b = await abrirJanela(TEMA);
+    await aceitar();
+    const primeiro = grupo()!.querySelector("button")!;
+    primeiro.click();
+    primeiro.click();
+    await esperarTudo();
+    expect(corposDeMensagens(b).map((c) => c.texto)).toEqual(["Quero um orçamento"]);
+  });
+
+  it("chat indisponível tira os atalhos", async () => {
+    const b = await abrirJanela(TEMA);
+    await aceitar();
+    expect(grupo()).not.toBeNull();
+    b.proximaRespostaDoFluxo(json(401, { error: { code: "unauthenticated", message: "x" } }));
+    await reabrirFluxo(b);
+    expect(grupo()).toBeNull();
+  });
+
+  it("com aberturas pelo botão, quem abre é o agente: os atalhos não aparecem", async () => {
+    await abrirJanela({
+      ...TEMA,
+      aberturas: [{ botao: "Vendas", agent_id: "11111111-1111-4111-8111-111111111111", texto: "Oi" }],
+    });
+    await aceitar();
+    expect(grupo()).toBeNull();
+    expect(botao("Vendas")).toBeDefined();
+  });
+});
+
+describe("aceite ao enviar (sem o passo Aceitar e continuar)", () => {
+  const TEMA = { ...SEM_COLETA, aceite_ao_enviar: true } as const;
+
+  function temBotao(texto: string): boolean {
+    return Array.from(document.querySelectorAll("button")).some((b) => b.textContent === texto);
+  }
+
+  it("a janela abre direto na conversa: campo à vista, sem o botão de aceitar, e o aviso debaixo do campo", async () => {
+    await abrirJanela(TEMA);
+    expect(temBotao("Aceitar e continuar")).toBe(false);
+    const form = document.getElementById("webchat-form")!;
+    expect(form.style.display).toBe("flex");
+    const aviso = document.querySelector<HTMLElement>(".aviso")!;
+    // O aviso é o mesmo texto de sempre (a versão v1 do aviso), agora sempre à vista no rodapé.
+    expect(aviso.textContent).toContain("Ao enviar a primeira mensagem, você concorda com o tratamento dos seus dados por");
+    expect(aviso.textContent).toContain("Loja Exemplo Ltda");
+    expect(form.nextElementSibling).toBe(aviso);
+    expect(aviso.closest(".rodape")).not.toBeNull();
+  });
+
+  it("a PRIMEIRA mensagem digitada leva o aceite, com a versão do aviso; a segunda não leva", async () => {
+    const b = await abrirJanela(TEMA);
+    await digitarEEnviar("Oi");
+    await digitarEEnviar("Tudo bem?");
+    const [primeira, segunda] = corposDeMensagens(b);
+    expect(primeira!.aceite).toEqual({ versao: "v1" });
+    expect(segunda!.aceite).toBeUndefined();
+  });
+
+  it("a primeira mensagem por ATALHO também leva o aceite", async () => {
+    const b = await abrirJanela({ ...TEMA, atalhos: [{ rotulo: "Quero um orçamento", icone: "obra" }] });
+    // Sem passo de aceite, os atalhos já estão na primeira tela.
+    botao("Quero um orçamento").click();
+    await esperarTudo();
+    const [primeira] = corposDeMensagens(b);
+    expect(primeira!.texto).toBe("Quero um orçamento");
+    expect(primeira!.aceite).toEqual({ versao: "v1" });
+  });
+
+  it("a primeira mensagem por botão da saudação também leva o aceite", async () => {
+    const b = await abrirJanela({ ...TEMA, saudacao: "Sobre o que é?\n[[Orçamento]]" });
+    botao("Orçamento").click();
+    await esperarTudo();
+    expect(corposDeMensagens(b)[0]!.aceite).toEqual({ versao: "v1" });
+  });
+
+  it("nenhuma mensagem sai sem aceite enquanto o servidor não aceitou a primeira: o reenvio após falha leva de novo", async () => {
+    let n = 0;
+    const b = await abrirJanela(TEMA, {
+      mensagens: (corpo) => {
+        n += 1;
+        return n === 1
+          ? json(500, { error: { code: "internal_error", message: "x" } })
+          : json(201, { data: { mensagem_id: corpo.mensagem_id, status: "queued" } });
+      },
+    });
+    await digitarEEnviar("Oi");
+    const falha = Array.from(document.querySelectorAll<HTMLElement>(".msg-estado")).find((el) =>
+      el.textContent?.includes("tentar de novo"),
+    )!;
+    falha.click();
+    await esperarTudo();
+    const [primeira, reenvio] = corposDeMensagens(b);
+    expect(primeira!.aceite).toEqual({ versao: "v1" });
+    expect(reenvio!.aceite).toEqual({ versao: "v1" });
+    expect(reenvio!.mensagem_id).toBe(primeira!.mensagem_id);
+  });
+
+  it("se o servidor recusa a primeira mensagem (422), a janela volta ao passo de aceite, e o reenvio leva o aceite", async () => {
+    let n = 0;
+    const b = await abrirJanela(TEMA, {
+      mensagens: (corpo) => {
+        n += 1;
+        return n === 1
+          ? json(422, { error: { code: "validation_failed", message: "Dados inválidos." } })
+          : json(201, { data: { mensagem_id: corpo.mensagem_id, status: "queued" } });
+      },
+    });
+    await digitarEEnviar("Oi");
+    expect(temBotao("Aceitar e continuar")).toBe(true);
+    await aceitar();
+    const falha = Array.from(document.querySelectorAll<HTMLElement>(".msg-estado")).find((el) =>
+      el.textContent?.includes("tentar de novo"),
+    )!;
+    falha.click();
+    await esperarTudo();
+    expect(corposDeMensagens(b).map((c) => c.aceite)).toEqual([{ versao: "v1" }, { versao: "v1" }]);
+  });
+
+  it("com algum campo de coleta à vista, o passo de aceite continua, mesmo com o campo ligado", async () => {
+    await abrirJanela({
+      aceite_ao_enviar: true,
+      coleta: { nome: "opcional", telefone: "oculto", email: "oculto" },
+    });
+    expect(temBotao("Aceitar e continuar")).toBe(true);
+    expect(document.getElementById("webchat-form")!.style.display).toBe("none");
+  });
+
+  it("desligado (padrão), o passo de aceite continua, com tema e coleta oculta", async () => {
+    await abrirJanela({ ...SEM_COLETA, cor_secundaria: "#ff5500" });
+    expect(temBotao("Aceitar e continuar")).toBe(true);
+  });
+
+  it("sem tema, o passo de aceite e a posição do aviso são os de sempre", async () => {
+    await abrirJanela(SEM_COLETA);
+    expect(temBotao("Aceitar e continuar")).toBe(true);
+    await aceitar();
+    // Sem tema, o aviso fica ACIMA do campo.
+    expect(document.querySelector(".aviso")!.nextElementSibling).toBe(document.getElementById("webchat-form"));
+  });
+
+  it("a configuração adulterada na página (aceite ligado com coleta à vista) não pula o aceite", async () => {
+    // O servidor só liga `aceiteAoEnviar` com a coleta oculta; o script confere de novo por conta própria.
+    await abrirJanela(
+      { aceite_ao_enviar: true, coleta: { nome: "obrigatorio", telefone: "oculto", email: "oculto" } },
+      {
+        configAdulterada: (bruta) => {
+          const dados = JSON.parse(bruta) as { tema: { aceiteAoEnviar: boolean } };
+          expect(dados.tema.aceiteAoEnviar).toBe(false);
+          dados.tema.aceiteAoEnviar = true;
+          return JSON.stringify(dados);
+        },
+      },
+    );
+    expect(temBotao("Aceitar e continuar")).toBe(true);
+  });
+});
+
+describe("cartão de link (só com tema)", () => {
+  const TEMA = { ...SEM_COLETA, cor_secundaria: "#ff5500" } as const;
+  const TEXTO = "A compra é pela loja oficial:\nhttps://www.loja.example.com/produtos/impermeabilizantes\nQualquer dúvida, chame.";
+
+  it("a linha que é só um endereço vira cartão, e o texto em volta segue em balões, na ordem", async () => {
+    await abrirJanela(TEMA, { eventos: [evento("m1", TEXTO)] });
+    await aceitar();
+
+    const main = document.getElementById("webchat-mensagens")!;
+    const ordem = Array.from(main.children).map((no) =>
+      no.classList.contains("cartao") ? "cartao" : (no.querySelector(".msg-texto")?.textContent ?? no.className),
+    );
+    expect(ordem).toEqual(["A compra é pela loja oficial:", "cartao", "Qualquer dúvida, chame."]);
+
+    const cartao = main.querySelector(".cartao")!;
+    expect(cartao.querySelector(".cartao-texto b")!.textContent).toBe("loja.example.com");
+    expect(cartao.querySelector(".cartao-texto")!.textContent).toBe("loja.example.com/produtos/impermeabilizantes");
+    const botaoDoCartao = cartao.querySelector("a")!;
+    expect(botaoDoCartao.textContent).toBe("Abrir");
+    expect(botaoDoCartao.getAttribute("href")).toBe("https://www.loja.example.com/produtos/impermeabilizantes");
+    expect(botaoDoCartao.getAttribute("target")).toBe("_blank");
+    expect(botaoDoCartao.getAttribute("rel")).toBe("noopener noreferrer nofollow");
+    expect(botaoDoCartao.getAttribute("aria-label")).toBe("Abrir: loja.example.com");
+  });
+
+  it("endereço do WhatsApp: botão verde com o texto Chamar no WhatsApp", async () => {
+    await abrirJanela(TEMA, { eventos: [evento("m1", "É só chamar:\nhttps://wa.me/5511999990000")] });
+    await aceitar();
+    const botaoDoCartao = document.querySelector(".cartao a")!;
+    expect(botaoDoCartao.textContent).toBe("Chamar no WhatsApp");
+    expect(botaoDoCartao.className).toBe("cartao-botao cartao-whatsapp");
+    expect(botaoDoCartao.getAttribute("href")).toBe("https://wa.me/5511999990000");
+    expect(document.querySelector(".cartao-texto b")!.textContent).toBe("WhatsApp");
+  });
+
+  it("endereço no meio da frase continua link comum, sem cartão", async () => {
+    await abrirJanela(TEMA, { eventos: [evento("m1", "Veja em https://loja.example.com/a e me diga.")] });
+    await aceitar();
+    expect(document.querySelector(".cartao")).toBeNull();
+    expect(document.querySelector(".msg-atendente a")!.getAttribute("href")).toBe("https://loja.example.com/a");
+  });
+
+  it.each([
+    ["javascript:", "javascript:alert(1)"],
+    ["data:", "data:text/html,<script>alert(1)</script>"],
+    ["usuário e senha", "https://banco.example.com@outro.example.net/entrar"],
+    ["marcação", '<a href="https://loja.example.com">clique</a>'],
+  ])("linha com %s não vira cartão", async (_nome, linha) => {
+    await abrirJanela(TEMA, { eventos: [evento("m1", "Olha:\n" + linha)] });
+    await aceitar();
+    expect(document.querySelector(".cartao")).toBeNull();
+    expect(document.querySelector(".msg-atendente script")).toBeNull();
+  });
+
+  it("título e caminho do cartão entram como texto", async () => {
+    await abrirJanela(TEMA, { eventos: [evento("m1", "https://loja.example.com/<img%20src=x>?a=<b>")] });
+    await aceitar();
+    const cartao = document.querySelector(".cartao")!;
+    expect(cartao.querySelector("img")).toBeNull();
+    expect(cartao.querySelectorAll("b")).toHaveLength(1);
+  });
+
+  it("com avatar, o cartão fica alinhado ao balão (depois do avatar pequeno)", async () => {
+    await abrirJanela({ ...TEMA, avatar_url: "https://cdn.example.com/a.png" }, { eventos: [evento("m1", "https://loja.example.com/a")] });
+    await aceitar();
+    expect(document.querySelector(".cartao")!.className).toBe("cartao com-mini");
+  });
+
+  it("mensagem com cartão e botões de opção: o cartão vem antes, e os botões ficam por último", async () => {
+    await abrirJanela(TEMA, { eventos: [evento("m1", "Veja:\nhttps://loja.example.com/a\n[[Vi]]\n[[Não abriu]]")] });
+    await aceitar();
+    const main = document.getElementById("webchat-mensagens")!;
+    expect(main.lastElementChild!.className).toBe("opcoes");
+    expect(main.lastElementChild!.previousElementSibling!.className).toBe("cartao");
+  });
+
+  it("anexo numa mensagem que é só um endereço: o anexo vai num balão, e o cartão também aparece", async () => {
+    await abrirJanela(TEMA, {
+      eventos: [
+        evento("m1", "https://loja.example.com/a", {
+          anexo: { tipo: "imagem", url: "https://cdn.example.com/foto.png", nome: "foto.png" },
+        }),
+      ],
+    });
+    await aceitar();
+    expect(document.querySelector(".msg-atendente img")).not.toBeNull();
+    expect(document.querySelector(".cartao")).not.toBeNull();
+  });
+
+  it("sem tema, a mesma mensagem é um balão só, com o link comum de sempre", async () => {
+    await abrirJanela(SEM_COLETA, { eventos: [evento("m1", TEXTO)] });
+    await aceitar();
+    expect(document.querySelector(".cartao")).toBeNull();
+    expect(linhas("atendente")).toHaveLength(1);
+    expect(linhas("atendente")[0]!.querySelector(".msg-texto")!.textContent).toBe(TEXTO);
+    expect(linhas("atendente")[0]!.querySelectorAll("a")).toHaveLength(1);
   });
 });

@@ -7,6 +7,7 @@ import type { z } from "zod";
 
 import {
   CHAVE_DO_TEMA,
+  ICONES_DE_ATALHO,
   configuracaoDoChatSchema,
   lerTemaDoChat,
   temaDoChatSchema,
@@ -395,11 +396,90 @@ describe("temaParaGravar: o que não muda nada não vai para o banco", () => {
       {},
     ],
     ["bolha só com a frase fica", { bolha: { texto: "Oi" } }, { bolha: { texto: "Oi" } }],
+    ["textos em branco (pedido de tirar) somem", { subtitulo: "", boas_vindas_titulo: "", placeholder: "" }, {}],
+    ["lista de atalhos vazia (pedido de tirar) some", { atalhos: [] }, {}],
+    ["aceite ao enviar em falso some", { aceite_ao_enviar: false }, {}],
+    [
+      "textos, atalhos e aceite preenchidos ficam",
+      { subtitulo: "Atendimento", atalhos: [{ rotulo: "Orçamento", icone: "obra" }], aceite_ao_enviar: true },
+      { subtitulo: "Atendimento", atalhos: [{ rotulo: "Orçamento", icone: "obra" }], aceite_ao_enviar: true },
+    ],
   ])("%s", (_nome, entrada, esperado) => {
     expect(temaParaGravar(entrada)).toEqual(esperado);
   });
 
   it("o que sai passa de novo no schema do tema", () => {
     expect(temaDoChatSchema.safeParse(temaParaGravar(TEMA_COMPLETO)).success).toBe(true);
+  });
+});
+
+describe("temaDoChatSchema: cabeçalho, boas-vindas, campo de mensagem e aceite", () => {
+  it.each([
+    ["subtitulo", 60],
+    ["boas_vindas_titulo", 80],
+    ["placeholder", 60],
+  ] as const)("%s aceita de 1 a %i caracteres, e o vazio como pedido de tirar", (campo, maximo) => {
+    expect(temaDoChatSchema.safeParse({ [campo]: "a" }).success).toBe(true);
+    expect(temaDoChatSchema.safeParse({ [campo]: "a".repeat(maximo) }).success).toBe(true);
+    expect(temaDoChatSchema.safeParse({ [campo]: "" }).success).toBe(true);
+    expect(temaDoChatSchema.safeParse({ [campo]: "a".repeat(maximo + 1) }).success).toBe(false);
+    expect(temaDoChatSchema.safeParse({ [campo]: "   " }).success).toBe(false);
+    expect(temaDoChatSchema.safeParse({ [campo]: 5 }).success).toBe(false);
+  });
+
+  it("apara os textos", () => {
+    expect(temaDoChatSchema.parse({ subtitulo: "  Atendimento  " }).subtitulo).toBe("Atendimento");
+  });
+
+  it("aceite_ao_enviar só aceita booleano, e é opcional", () => {
+    expect(temaDoChatSchema.safeParse({ aceite_ao_enviar: true }).success).toBe(true);
+    expect(temaDoChatSchema.safeParse({ aceite_ao_enviar: false }).success).toBe(true);
+    expect(temaDoChatSchema.safeParse({}).success).toBe(true);
+    expect(temaDoChatSchema.safeParse({ aceite_ao_enviar: "sim" }).success).toBe(false);
+  });
+});
+
+describe("temaDoChatSchema: atalhos", () => {
+  const atalho = { rotulo: "Quero um orçamento", icone: "obra" };
+
+  it("aceita de 1 a 8 atalhos, com ou sem `secundario`, e a lista vazia como pedido de tirar", () => {
+    expect(temaDoChatSchema.safeParse({ atalhos: [atalho] }).success).toBe(true);
+    expect(temaDoChatSchema.safeParse({ atalhos: [{ ...atalho, secundario: true }] }).success).toBe(true);
+    expect(temaDoChatSchema.safeParse({ atalhos: Array.from({ length: 8 }, () => atalho) }).success).toBe(true);
+    expect(temaDoChatSchema.safeParse({ atalhos: [] }).success).toBe(true);
+  });
+
+  it.each(ICONES_DE_ATALHO)("aceita o ícone %s", (icone) => {
+    expect(temaDoChatSchema.safeParse({ atalhos: [{ rotulo: "Oi", icone }] }).success).toBe(true);
+  });
+
+  it("a lista de ícones tem os doze combinados, sem repetição", () => {
+    expect([...ICONES_DE_ATALHO].sort()).toEqual(
+      ["carrinho", "casa", "chat", "documento", "duvida", "estrela", "ferramenta", "local", "loja", "obra", "pessoa", "telefone"],
+    );
+  });
+
+  it.each([
+    ["nove atalhos", Array.from({ length: 9 }, () => atalho)],
+    ["rótulo vazio", [{ ...atalho, rotulo: "" }]],
+    ["rótulo só de espaços", [{ ...atalho, rotulo: "   " }]],
+    ["rótulo com 61 caracteres", [{ ...atalho, rotulo: "a".repeat(61) }]],
+    ["rótulo com inversão de direção (U+202E)", [{ ...atalho, rotulo: "Sim \u202Eoãn" }]],
+    ["rótulo com quebra de linha", [{ ...atalho, rotulo: "Uma\nDuas" }]],
+    ["rótulo com caractere nulo", [{ ...atalho, rotulo: "Oi\u0000" }]],
+    ["ícone fora da lista", [{ ...atalho, icone: "foguete" }]],
+    ["ícone que é marcação", [{ ...atalho, icone: "<svg onload=alert(1)>" }]],
+    ["ícone ausente", [{ rotulo: "Oi" }]],
+    ["campo desconhecido", [{ ...atalho, href: "https://exemplo.com" }]],
+    ["secundario que não é booleano", [{ ...atalho, secundario: "sim" }]],
+    ["lista que não é lista", "obra"],
+  ])("recusa %s", (_nome, atalhos) => {
+    expect(temaDoChatSchema.safeParse({ atalhos }).success).toBe(false);
+  });
+
+  it("apara o rótulo", () => {
+    expect(temaDoChatSchema.parse({ atalhos: [{ rotulo: "  Oi  ", icone: "chat" }] }).atalhos).toEqual([
+      { rotulo: "Oi", icone: "chat" },
+    ]);
   });
 });

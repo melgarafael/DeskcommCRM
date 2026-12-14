@@ -142,7 +142,7 @@ describe("GET /api/v1/webchat/bolha/<chave>", () => {
     cenario("ok", { webchat: { titulo: "Atendimento", cor: "#0b3d91" } });
     expect(await resposta(CHAVE)).toEqual({
       status: 200,
-      body: { data: { texto: null, imagem_url: null, cor: null, cor_texto: null } },
+      body: { data: { texto: null, imagem_url: null, cor: null, cor_texto: null, janela_com_tema: false } },
     });
   });
 
@@ -156,6 +156,8 @@ describe("GET /api/v1/webchat/bolha/<chave>", () => {
         imagem_url: "https://cdn.example.com/mascote.gif",
         cor: "#0b3d91",
         cor_texto: expect.stringMatching(/^#[0-9a-f]{6}$/i),
+        // O tema de exemplo tem cor secundária e fonte: a janela tem tema.
+        janela_com_tema: true,
       },
     });
   });
@@ -165,7 +167,7 @@ describe("GET /api/v1/webchat/bolha/<chave>", () => {
     const res = await pedir(CHAVE);
     const corpo = await res.text();
     const dados = (JSON.parse(corpo) as { data: Record<string, unknown> }).data;
-    expect(Object.keys(dados).sort()).toEqual(["cor", "cor_texto", "imagem_url", "texto"]);
+    expect(Object.keys(dados).sort()).toEqual(["cor", "cor_texto", "imagem_url", "janela_com_tema", "texto"]);
     for (const proibido of [
       "texto interno da abertura",
       AGENTE,
@@ -244,7 +246,7 @@ describe("GET /api/v1/webchat/bolha/<chave>", () => {
     cenario("ok", { webchat: { cor: "#0b3d91" }, webchat_tema: { bolha: { texto: "Oi", onclick: "alert(1)" } } });
     expect(await resposta(CHAVE)).toEqual({
       status: 200,
-      body: { data: { texto: null, imagem_url: null, cor: null, cor_texto: null } },
+      body: { data: { texto: null, imagem_url: null, cor: null, cor_texto: null, janela_com_tema: false } },
     });
   });
 
@@ -252,7 +254,7 @@ describe("GET /api/v1/webchat/bolha/<chave>", () => {
     cenario("ok", { webchat: { cor: "#0b3d91", bolha: { texto: "Oi" } } });
     expect(await resposta(CHAVE)).toEqual({
       status: 200,
-      body: { data: { texto: null, imagem_url: null, cor: null, cor_texto: null } },
+      body: { data: { texto: null, imagem_url: null, cor: null, cor_texto: null, janela_com_tema: false } },
     });
   });
 
@@ -373,6 +375,13 @@ describe("GET /api/v1/webchat/bolha/<chave>: cache em memória", () => {
     expect((await pedir(CHAVE)).status).toBe(200);
   });
 
+  it("o sim ou não de a janela ter tema vai junto no cache, e sai igual do banco e da memória", async () => {
+    const doBanco = await resposta(CHAVE);
+    const daMemoria = await resposta(CHAVE);
+    expect((doBanco.body as { data: { janela_com_tema: boolean } }).data.janela_com_tema).toBe(true);
+    expect(daMemoria).toEqual(doBanco);
+  });
+
   it("o que fica guardado é só a aparência: nada da conexão nem da organização", async () => {
     await pedir(CHAVE);
     const guardada = JSON.stringify(lerDoCacheDaBolha(CHAVE, AGORA));
@@ -384,7 +393,7 @@ describe("GET /api/v1/webchat/bolha/<chave>: cache em memória", () => {
 
 describe("cache da bolha: tamanho limitado e esquecimento", () => {
   const AGORA = 1_000_000;
-  const SEM_TEMA = { texto: null, imagem_url: null, cor: null, cor_texto: null };
+  const SEM_TEMA = { texto: null, imagem_url: null, cor: null, cor_texto: null, janela_com_tema: false };
 
   beforeEach(() => {
     esvaziarCacheDaBolha();

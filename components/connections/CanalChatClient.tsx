@@ -22,6 +22,7 @@ import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
 import { copyToClipboard } from "@/lib/clipboard";
 import { codigoParaColar, linkDireto } from "@/lib/channels/webchat/codigo-para-colar";
+import { ICONES_DE_ATALHO, type IconeDeAtalho } from "@/lib/channels/webchat/icones-de-atalho";
 import { TETO_ANONIMO_MAXIMO, TETO_ANONIMO_PADRAO } from "@/lib/channels/teto-do-anonimo";
 import { useT } from "@/hooks/i18n/useT";
 
@@ -104,6 +105,47 @@ interface Tema {
   mostrar_online?: boolean;
   avatar_tamanho?: TamanhoDoAvatar;
   mostrar_digitando?: boolean;
+  subtitulo?: string;
+  boas_vindas_titulo?: string;
+  placeholder?: string;
+  atalhos?: AtalhoDoChat[];
+  aceite_ao_enviar?: boolean;
+}
+
+/** Um atalho da boas-vindas (`metadata.webchat_tema.atalhos`). */
+interface AtalhoDoChat {
+  rotulo: string;
+  icone: IconeDeAtalho;
+  secundario?: boolean;
+}
+
+/** Mesmos tetos do servidor (`atalhos` em `lib/channels/webchat/config.ts`). */
+const MAXIMO_DE_ATALHOS = 8;
+const MAXIMO_DO_ROTULO_DO_ATALHO = 60;
+
+/** O nome de cada ícone na tela. A chave é o valor que vai para o servidor. */
+const NOME_DO_ICONE: Record<IconeDeAtalho, string> = {
+  obra: "Obra",
+  loja: "Loja",
+  duvida: "Dúvida",
+  local: "Local no mapa",
+  documento: "Documento",
+  casa: "Casa",
+  telefone: "Telefone",
+  chat: "Balão de conversa",
+  carrinho: "Carrinho de compras",
+  ferramenta: "Ferramenta",
+  pessoa: "Pessoa",
+  estrela: "Estrela",
+};
+
+/** Os atalhos como o servidor os compara: rótulo aparado e `secundario` só quando marcado. */
+function atalhosParaEnviar(lista: AtalhoDoChat[]): AtalhoDoChat[] {
+  return lista.map((a) => ({
+    rotulo: a.rotulo.trim(),
+    icone: a.icone,
+    ...(a.secundario === true ? { secundario: true } : {}),
+  }));
 }
 
 interface Estado {
@@ -337,11 +379,19 @@ function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promis
   const onlineInicial = temaSalvo.mostrar_online ?? false;
   const tamanhoDoAvatarInicial: TamanhoDoAvatar = temaSalvo.avatar_tamanho ?? "normal";
   const digitandoInicial = temaSalvo.mostrar_digitando ?? false;
+  const subtituloInicial = temaSalvo.subtitulo ?? "";
+  const tituloDasBoasVindasInicial = temaSalvo.boas_vindas_titulo ?? "";
+  const placeholderInicial = temaSalvo.placeholder ?? "";
+  const aceiteAoEnviarInicial = temaSalvo.aceite_ao_enviar ?? false;
   const [corSecundaria, setCorSecundaria] = useState(corSecundariaInicial);
   const [fonte, setFonte] = useState<FonteDoChat>(fonteInicial);
   const [mostrarOnline, setMostrarOnline] = useState(onlineInicial);
   const [tamanhoDoAvatar, setTamanhoDoAvatar] = useState<TamanhoDoAvatar>(tamanhoDoAvatarInicial);
   const [mostrarDigitando, setMostrarDigitando] = useState(digitandoInicial);
+  const [subtitulo, setSubtitulo] = useState(subtituloInicial);
+  const [tituloDasBoasVindas, setTituloDasBoasVindas] = useState(tituloDasBoasVindasInicial);
+  const [placeholderDoCampo, setPlaceholderDoCampo] = useState(placeholderInicial);
+  const [aceiteAoEnviar, setAceiteAoEnviar] = useState(aceiteAoEnviarInicial);
 
   const corSecundariaAparada = corSecundaria.trim();
   const corSecundariaValida = corSecundariaAparada === "" || CORES_HEX.test(corSecundariaAparada);
@@ -351,7 +401,37 @@ function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promis
   if (mostrarOnline !== onlineInicial) tema.mostrar_online = mostrarOnline;
   if (tamanhoDoAvatar !== tamanhoDoAvatarInicial) tema.avatar_tamanho = tamanhoDoAvatar;
   if (mostrarDigitando !== digitandoInicial) tema.mostrar_digitando = mostrarDigitando;
+  // Textos do tema: em branco com texto salvo = tirar (vai "", como a cor secundária).
+  if (subtitulo.trim() !== subtituloInicial) tema.subtitulo = subtitulo.trim();
+  if (tituloDasBoasVindas.trim() !== tituloDasBoasVindasInicial) tema.boas_vindas_titulo = tituloDasBoasVindas.trim();
+  if (placeholderDoCampo.trim() !== placeholderInicial) tema.placeholder = placeholderDoCampo.trim();
+  if (aceiteAoEnviar !== aceiteAoEnviarInicial) tema.aceite_ao_enviar = aceiteAoEnviar;
   const temaMudou = Object.keys(tema).length > 0;
+  // O aceite sem passo próprio só vale com a coleta toda oculta: a tela avisa quando não vale.
+  const coletaSalva = coletaAtual(estado.config);
+  const coletaTodaOculta = CAMPOS.every((campo) => coletaSalva[campo] === "oculto");
+
+  // Atalhos da boas-vindas: a lista inteira vai de uma vez (o servidor a troca inteira). Lista
+  // vazia tira os atalhos.
+  const atalhosIniciais: AtalhoDoChat[] = temaSalvo.atalhos ?? [];
+  const [atalhos, setAtalhos] = useState<AtalhoDoChat[]>(atalhosIniciais);
+  const atalhosValidos = atalhos.every((a) => {
+    const rotulo = a.rotulo.trim();
+    return rotulo.length >= 1 && rotulo.length <= MAXIMO_DO_ROTULO_DO_ATALHO;
+  });
+  const atalhosMudaram =
+    JSON.stringify(atalhosParaEnviar(atalhos)) !== JSON.stringify(atalhosParaEnviar(atalhosIniciais));
+  const trocarAtalho = (indice: number, mudanca: Partial<AtalhoDoChat>) =>
+    setAtalhos((lista) => lista.map((a, i) => (i === indice ? { ...a, ...mudanca } : a)));
+  const moverAtalho = (indice: number, passo: -1 | 1) =>
+    setAtalhos((lista) => {
+      const destino = indice + passo;
+      if (destino < 0 || destino >= lista.length) return lista;
+      const nova = [...lista];
+      const [movido] = nova.splice(indice, 1);
+      if (movido) nova.splice(destino, 0, movido);
+      return nova;
+    });
 
   // Bolha no site: o servidor troca o objeto `bolha` inteiro (como a coleta), então vai sempre com
   // tudo o que está preenchido. Tudo em branco = `{}`, que tira o tema da bolha.
@@ -818,6 +898,66 @@ function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promis
           </p>
         </div>
         <div className="flex flex-col gap-1.5">
+          <Label htmlFor="canal-chat-subtitulo">{t("Subtítulo do cabeçalho")}</Label>
+          <Input
+            id="canal-chat-subtitulo"
+            value={subtitulo}
+            maxLength={60}
+            placeholder={t("Ex.: Atendimento · resposta em minutos")}
+            onChange={(e) => setSubtitulo(e.target.value)}
+          />
+          <p className="text-xs text-muted-foreground">
+            {t(
+              "A linha debaixo do título. Com tema, o cabeçalho da janela mostra o título e esta linha, e não o nome da marca do CRM.",
+            )}
+          </p>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="canal-chat-boas-vindas-titulo">{t("Título das boas-vindas")}</Label>
+          <Input
+            id="canal-chat-boas-vindas-titulo"
+            value={tituloDasBoasVindas}
+            maxLength={80}
+            placeholder={t("Ex.: Olá! Como posso ajudar?")}
+            onChange={(e) => setTituloDasBoasVindas(e.target.value)}
+          />
+          <p className="text-xs text-muted-foreground">
+            {t("Aparece no topo da conversa, acima da saudação. Em branco, vale o título do chat.")}
+          </p>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="canal-chat-placeholder">{t("Texto de exemplo do campo de mensagem")}</Label>
+          <Input
+            id="canal-chat-placeholder"
+            value={placeholderDoCampo}
+            maxLength={60}
+            placeholder={t("Digite sua mensagem")}
+            onChange={(e) => setPlaceholderDoCampo(e.target.value)}
+          />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="canal-chat-aceite-ao-enviar">{t("Sem o passo Aceitar e continuar")}</Label>
+          <input
+            id="canal-chat-aceite-ao-enviar"
+            type="checkbox"
+            checked={aceiteAoEnviar}
+            onChange={(e) => setAceiteAoEnviar(e.target.checked)}
+            className="h-4 w-4 rounded-sm border-input"
+          />
+          <p className="text-xs text-muted-foreground">
+            {t(
+              "A janela abre direto na conversa, com o aviso de privacidade sempre à vista debaixo do campo. O aceite é registrado na primeira mensagem do visitante, do mesmo jeito que o botão registra. Só vale com Nome, Telefone e E-mail da coleta em Oculto.",
+            )}
+          </p>
+          {aceiteAoEnviar && !coletaTodaOculta && (
+            <p role="alert" className="text-xs text-destructive">
+              {t(
+                "A coleta do visitante tem campo que não está Oculto: o passo de aceite continua aparecendo até a coleta ficar toda em Oculto.",
+              )}
+            </p>
+          )}
+        </div>
+        <div className="flex flex-col gap-1.5">
           <Label htmlFor="canal-chat-digitando">{t("Mostrar que a resposta está a caminho")}</Label>
           <input
             id="canal-chat-digitando"
@@ -846,6 +986,10 @@ function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promis
                 setMostrarOnline(atualizado.tema?.mostrar_online ?? false);
                 setTamanhoDoAvatar(atualizado.tema?.avatar_tamanho ?? "normal");
                 setMostrarDigitando(atualizado.tema?.mostrar_digitando ?? false);
+                setSubtitulo(atualizado.tema?.subtitulo ?? "");
+                setTituloDasBoasVindas(atualizado.tema?.boas_vindas_titulo ?? "");
+                setPlaceholderDoCampo(atualizado.tema?.placeholder ?? "");
+                setAceiteAoEnviar(atualizado.tema?.aceite_ao_enviar ?? false);
               })
             }
             disabled={ocupado || !temaMudou || !corSecundariaValida}
@@ -853,6 +997,116 @@ function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promis
             {t("Salvar tema")}
           </Button>
         </div>
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <h4 className="text-sm font-medium">{t("Atalhos da boas-vindas")}</h4>
+        <p className="text-xs text-muted-foreground">
+          {t(
+            "Cartões com ícone que o visitante toca no lugar de digitar. O toque envia o texto do atalho como mensagem dele. Aparecem antes da primeira mensagem e tomam o lugar das respostas rápidas.",
+          )}
+        </p>
+        {atalhos.length === 0 && (
+          <p className="text-xs text-muted-foreground">{t("Nenhum atalho. A janela abre sem atalhos.")}</p>
+        )}
+        <ol className="flex flex-col gap-3">
+          {atalhos.map((atalho, indice) => (
+            <li key={indice} className="flex flex-col gap-2 rounded-md border border-input p-3">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor={`canal-chat-atalho-rotulo-${indice}`}>
+                  {t("Texto do atalho {n}").replace("{n}", String(indice + 1))}
+                </Label>
+                <Input
+                  id={`canal-chat-atalho-rotulo-${indice}`}
+                  value={atalho.rotulo}
+                  maxLength={MAXIMO_DO_ROTULO_DO_ATALHO}
+                  onChange={(e) => trocarAtalho(indice, { rotulo: e.target.value })}
+                />
+              </div>
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor={`canal-chat-atalho-icone-${indice}`}>
+                    {t("Ícone do atalho {n}").replace("{n}", String(indice + 1))}
+                  </Label>
+                  <select
+                    id={`canal-chat-atalho-icone-${indice}`}
+                    value={atalho.icone}
+                    onChange={(e) => trocarAtalho(indice, { icone: e.target.value as IconeDeAtalho })}
+                    className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                  >
+                    {ICONES_DE_ATALHO.map((icone) => (
+                      <option key={icone} value={icone}>
+                        {t(NOME_DO_ICONE[icone])}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={atalho.secundario === true}
+                    onChange={(e) => trocarAtalho(indice, { secundario: e.target.checked })}
+                    className="h-4 w-4 rounded-sm border-input"
+                  />
+                  {t("Secundário (largura total, sem ícone)")}
+                </label>
+                <div className="flex gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-label={t("Subir o atalho {n}").replace("{n}", String(indice + 1))}
+                    onClick={() => moverAtalho(indice, -1)}
+                    disabled={indice === 0}
+                  >
+                    ↑
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-label={t("Descer o atalho {n}").replace("{n}", String(indice + 1))}
+                    onClick={() => moverAtalho(indice, 1)}
+                    disabled={indice === atalhos.length - 1}
+                  >
+                    ↓
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-label={t("Remover o atalho {n}").replace("{n}", String(indice + 1))}
+                    onClick={() => setAtalhos((lista) => lista.filter((_, i) => i !== indice))}
+                  >
+                    {t("Remover")}
+                  </Button>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ol>
+        {!atalhosValidos && (
+          <p role="alert" className="text-xs text-destructive">
+            {t("Todo atalho precisa de um texto, de 1 a 60 caracteres.")}
+          </p>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            onClick={() => setAtalhos((lista) => [...lista, { rotulo: "", icone: "chat" }])}
+            disabled={atalhos.length >= MAXIMO_DE_ATALHOS}
+          >
+            {t("Adicionar atalho")}
+          </Button>
+          <Button
+            onClick={() =>
+              salvar({ tema: { atalhos: atalhosParaEnviar(atalhos) } }, (atualizado) =>
+                setAtalhos(atualizado.tema?.atalhos ?? []),
+              )
+            }
+            disabled={ocupado || !atalhosMudaram || !atalhosValidos}
+          >
+            {t("Salvar atalhos")}
+          </Button>
+        </div>
+        <p className="text-xs text-muted-foreground">{t("Até 8 atalhos.")}</p>
       </section>
 
       <section className="flex flex-col gap-3">
