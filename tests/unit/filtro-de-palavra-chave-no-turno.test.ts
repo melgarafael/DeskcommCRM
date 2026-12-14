@@ -613,6 +613,11 @@ describe("fiação — o portão vem DEPOIS das duas detecções", () => {
     join(process.cwd(), "lib/agent-engine/agent/inbound-turn.ts"),
     "utf8",
   );
+  // O corpo do portão mora aqui desde o recorte 5 do #636; a ORDEM segue no turno.
+  const PORTAO = readFileSync(
+    join(process.cwd(), "lib/agent-engine/agent/portoes/atendimento.ts"),
+    "utf8",
+  );
 
   it("executarTurnoDoAgente: detecções, depois o filtro, depois a janela", () => {
     const i = FONTE.indexOf("async function executarTurnoDoAgente(");
@@ -620,8 +625,8 @@ describe("fiação — o portão vem DEPOIS das duas detecções", () => {
     const t = FONTE.slice(i);
     const handoff = t.indexOf("detectHumanHandoffRequest(texto)");
     const optOut = t.indexOf("detectAmbiguousOptOut(texto)");
-    const filtro = t.indexOf("turnoDisparaNasMensagens(");
-    const janela = t.indexOf("msAteAJanelaAbrir(agentConfig.janelaDeAtendimento");
+    const filtro = t.indexOf("await foraDoFiltroDePalavraChave(");
+    const janela = t.indexOf("await adiarForaDoHorario(");
     expect(handoff, "a detecção de pedido de humano não está no turno").toBeGreaterThan(-1);
     expect(optOut, "a detecção de opt-out não está no turno").toBeGreaterThan(-1);
     expect(filtro, "o portão do filtro sumiu do turno").toBeGreaterThan(-1);
@@ -632,9 +637,7 @@ describe("fiação — o portão vem DEPOIS das duas detecções", () => {
   });
 
   it("o portão julga `inboundsPendentes` (a rajada), não só a mensagem fixada", () => {
-    const i = FONTE.indexOf("async function executarTurnoDoAgente(");
-    const t = FONTE.slice(i);
-    expect(t).toMatch(
+    expect(PORTAO).toMatch(
       /inboundsPendentes\.length > 0\s*\?\s*inboundsPendentes\s*:\s*mensagemDoJob/,
     );
   });
@@ -646,8 +649,7 @@ describe("fiação — o portão vem DEPOIS das duas detecções", () => {
    * denuncia: é a ligação que se vigia.
    */
   it("o portão lê a âncora do agente que vai responder, ANTES de julgar a mensagem", () => {
-    const i = FONTE.indexOf("async function executarTurnoDoAgente(");
-    const t = FONTE.slice(i);
+    const t = PORTAO.slice(PORTAO.indexOf("export async function foraDoFiltroDePalavraChave("));
     const leitura = t.indexOf("agenteJaRespondeuNoAtendimento(pool");
     expect(leitura, "a leitura da âncora sumiu do turno").toBeGreaterThan(-1);
     expect(t, "a âncora precisa ser do agente que vai responder").toMatch(
@@ -666,7 +668,7 @@ describe("fiação — o portão vem DEPOIS das duas detecções", () => {
    */
   it("o sticky do roteador NÃO é mais a âncora", () => {
     const i = FONTE.indexOf("async function executarTurnoDoAgente(");
-    const t = FONTE.slice(i);
+    const t = FONTE.slice(i) + PORTAO;
     expect(t, "o turno voltou a ler o engajamento da resolução").not.toMatch(
       /'agenteJaEngajado' in routed/,
     );
