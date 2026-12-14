@@ -629,13 +629,14 @@ export const DICIONARIO: Traducoes = {
   "Só ativas": { es: "Solo activas" },
   "Nenhuma campanha ativa neste período.": { es: "Ninguna campaña activa en este período." },
   "Avisar também nas transferências para atendimento humano": { es: "Avisar también en las transferencias a atención humana" },
-  "Cada transferência manda uma mensagem ao mesmo número e conta no limite diário dele. Desligue para receber só os avisos de casos.": { es: "Cada transferencia envía un mensaje al mismo número y cuenta en su límite diario. Desactívalo para recibir solo los avisos de casos." },
+  "O aviso de transferência exige uma conexão que aceite texto livre. Cada aviso vai para o mesmo número e conta no limite diário dele. Desligue para receber só os avisos de casos.": { es: "Los avisos de transferencia requieren una conexión que admita texto libre. Cada aviso se envía al mismo número y cuenta para su límite diario. Desactiva esta opción para recibir solo avisos de casos." },
   "Incluir o primeiro nome do cliente na mensagem": { es: "Incluir el primer nombre del cliente en el mensaje" },
   "Por padrão a mensagem leva só o link. Com esta opção, ela também mostra o primeiro nome do cliente. O motivo da transferência continua só no CRM, ao abrir a conversa.": { es: "Por defecto el mensaje lleva solo el enlace. Con esta opción, también muestra el primer nombre del cliente. El motivo de la transferencia sigue solo en el CRM, al abrir la conversación." },
   "Também param de sair, até você cadastrar um número de novo: os avisos de transferência para atendimento humano, os avisos da Agenda que usam o mesmo número dos casos e as automações com a ação \"Mensagem para a equipe\".": { es: "También dejan de salir, hasta que registres otro número: los avisos de transferencia a atención humana, los avisos de la Agenda que usan el mismo número que los casos y las automatizaciones con la acción \"Mensaje para el equipo\"." },
-  "Nas transferências para atendimento humano, há uma tentativa de aviso por episódio, sem resumo da conversa. Depois de retomar o atendimento automático, uma nova transferência pode gerar outro aviso. Consulte o resultado na Central de alertas; responda ao cliente pelo CRM.": { es: "En las transferencias a atención humana hay un intento de aviso por episodio, sin resumen de la conversación. Después de reanudar la atención automática, una nueva transferencia puede generar otro aviso. Consulta el resultado en la Central de alertas; responde al cliente desde el CRM." },
+  "O modelo leva os avisos de casos, o teste e as automações com a ação \"Mensagem para a equipe\". Esta conexão não envia avisos de transferência para atendimento humano.": { es: "El modelo lleva los avisos de casos, la prueba y las automatizaciones con la acción \"Mensaje para el equipo\". Esta conexión no envía avisos de transferencia a atención humana." },
+  "Nas transferências para atendimento humano, só as conexões que aceitam texto livre fazem uma tentativa de aviso por episódio, sem resumo da conversa. Depois de retomar o atendimento automático, uma nova transferência pode gerar outro aviso. Consulte o resultado na Central de alertas e responda ao cliente pelo CRM.": { es: "En las transferencias a atención humana, solo las conexiones que admiten texto libre intentan enviar un aviso por episodio, sin resumen de la conversación. Después de reanudar la atención automática, una nueva transferencia puede generar otro aviso. Consulta el resultado en la Central de alertas y responde al cliente desde el CRM." },
   "Os avisos podem sair fora do horário comercial e respeitam a conexão e os limites de envio do número.": { es: "Los avisos pueden enviarse fuera del horario comercial y respetan la conexión y los límites de envío del número." },
-  "Os avisos de casos dependem dessa permissão. As transferências para atendimento humano continuam podendo avisar a equipe, sem habilitar a abertura de casos.": { es: "Los avisos de casos dependen de este permiso. Las transferencias a atención humana pueden seguir avisando al equipo sin habilitar la apertura de casos." },
+  "Os avisos de casos dependem dessa permissão. Os de transferência não dependem dela, mas exigem uma conexão que aceite texto livre.": { es: "Los avisos de casos dependen de este permiso. Los de transferencia no lo necesitan, pero requieren una conexión que admita texto libre." },
   "Um assistente em modo assistido não abre casos sozinho. Os avisos de transferência dependem de a conversa ser efetivamente passada para atendimento humano.": { es: "Un asistente en modo asistido no abre casos por sí solo. Los avisos de transferencia dependen de que la conversación pase efectivamente a atención humana." },
   "Últimos avisos de casos": { es: "Últimos avisos de casos" },
   "Esta lista registra avisos de casos. O resultado dos avisos de transferência para atendimento humano aparece no respectivo item da Central de alertas.": { es: "Esta lista registra avisos de casos. El resultado de los avisos de transferencia a atención humana aparece en el elemento correspondiente de la Central de alertas." },
@@ -18603,8 +18604,8 @@ export const DICIONARIO: Traducoes = {
     { es: "Enviar aviso de prueba" },
   "Escolha um número conectado":
     { es: "Elige un número conectado" },
-  "Escolha um número da equipe para receber uma mensagem toda vez que o assistente travar e precisar de uma pessoa.":
-    { es: "Elige un número del equipo para recibir un mensaje cada vez que el asistente se trabe y necesite a una persona." },
+  "Escolha a conexão que envia os avisos e o número da equipe que os recebe.":
+    { es: "Elige la conexión que envía los avisos y el número del equipo que los recibe." },
   "Escolher outro número":
     { es: "Elegir otro número" },
   "A pessoa pode ser cliente da própria empresa — a equipe que viaja pela própria agência, por exemplo. Nesse caso o número ainda recebe o aviso e continua entrando no CRM: diferente de um número interno, que deixa de virar atendimento.":
@@ -25344,6 +25345,15 @@ export const DICIONARIO: Traducoes = {
   "O WhatsApp restringiu este número para contatos novos: pedir um novo código de pareamento não desfaz a restrição e pode desconectar o aparelho. Aguarde o prazo terminar.": {
     es: "WhatsApp restringió este número para contactos nuevos: pedir un nuevo código de emparejamiento no elimina la restricción y puede desconectar el dispositivo. Espera a que termine el plazo.",
   },
+  // Chat flutuante do funil: responder ao lead sem sair do quadro.
+  "Conversa com": { es: "Conversación con" },
+  "Abrir conversa completa no Inbox": { es: "Abrir la conversación completa en el Inbox" },
+  "Restaurar conversa": { es: "Restaurar conversación" },
+  "Minimizar conversa": { es: "Minimizar conversación" },
+  "Fechar janela da conversa": { es: "Cerrar la ventana de la conversación" },
+  "Não foi possível carregar a conversa.": { es: "No fue posible cargar la conversación." },
+  "Abrir esta conversa aqui, sem sair do funil": { es: "Abrir esta conversación aquí, sin salir del embudo" },
+  "Abrir conversa aqui, sem sair do funil": { es: "Abrir conversación aquí, sin salir del embudo" },
 };
 
 /**
