@@ -247,11 +247,18 @@ export function ColdCall() {
   // A rota já manda a lista pronta; a leitura local cobre resposta antiga em cache e o funil que
   // só tem o `roteiro` de sempre.
   const roteiros = useMemo<RoteirosDoFunil>(() => {
-    if (dados?.roteiros?.length) {
-      return { roteiros: dados.roteiros, padraoId: dados.roteiro_padrao_id ?? dados.roteiros[0]!.id };
-    }
-    return roteirosDoFunil({ cold_call: { ativo: true, roteiro: dados?.roteiro ?? "" } });
-  }, [dados]);
+    const lidos = dados?.roteiros?.length
+      ? { roteiros: dados.roteiros, padraoId: dados.roteiro_padrao_id ?? dados.roteiros[0]!.id }
+      : roteirosDoFunil({ cold_call: { ativo: true, roteiro: dados?.roteiro ?? "" } });
+    // O nome do roteiro de funil antigo é uma constante de lib/, que o t() da tela não alcança.
+    // Só o nome de fábrica é traduzido: o que a pessoa escreveu fica como ela escreveu.
+    return {
+      ...lidos,
+      roteiros: lidos.roteiros.map((r) =>
+        r.id === ID_DO_ROTEIRO_PRINCIPAL && r.nome === NOME_DO_ROTEIRO_PRINCIPAL ? { ...r, nome: t("Roteiro principal") } : r,
+      ),
+    };
+  }, [dados, t]);
 
   if (consulta.isPending) {
     return (
@@ -680,8 +687,8 @@ function EditorDoRoteiro({
   // Funil antigo abre com o roteiro de sempre, como "Roteiro principal"; salvar a lista o
   // transforma em `roteiros[]` com o mesmo texto, sem perder nada.
   const inicial = useMemo<RoteiroDoFunil[]>(
-    () => (roteiros.roteiros.length ? roteiros.roteiros : [{ id: ID_DO_ROTEIRO_PRINCIPAL, nome: NOME_DO_ROTEIRO_PRINCIPAL, texto: roteiro }]),
-    [roteiros, roteiro],
+    () => (roteiros.roteiros.length ? roteiros.roteiros : [{ id: ID_DO_ROTEIRO_PRINCIPAL, nome: t("Roteiro principal"), texto: roteiro }]),
+    [roteiros, roteiro, t],
   );
   const [lista, setLista] = useState<RoteiroDoFunil[]>(inicial);
   const [padraoId, setPadraoId] = useState<string>(roteiros.padraoId ?? inicial[0]!.id);

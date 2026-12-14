@@ -573,6 +573,7 @@ export const DICIONARIO: Traducoes = {
   "Roteiro da ligação": { es: "Guion de la llamada", en: "Call script" },
   "Roteiro de cold call": { es: "Guion de cold call" },
   "Roteiro em edição": { es: "Guion en edición", en: "Script being edited" },
+  "Roteiro principal": { es: "Guion principal", en: "Main script" },
   "Roteiro salvo.": { es: "Guion guardado." },
   "Roteiros de cold call": { es: "Guiones de cold call", en: "Cold call scripts" },
   "Roteiros salvos.": { es: "Guiones guardados.", en: "Scripts saved." },

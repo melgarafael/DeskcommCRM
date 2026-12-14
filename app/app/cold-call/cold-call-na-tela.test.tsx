@@ -17,7 +17,12 @@ import { apiClient } from "@/lib/api/client";
 
 import { ColdCall, SeletorDoResultado } from "./_client";
 
-vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
+// Identidade por padrão; o caso de espanhol liga o dicionário de verdade.
+const idioma = vi.hoisted(() => ({ atual: null as "es" | null }));
+vi.mock("@/hooks/i18n/useT", async () => {
+  const { traduzir } = await import("@/lib/i18n/dicionario");
+  return { useT: () => (s: string) => (idioma.atual ? traduzir(s, idioma.atual) : s) };
+});
 vi.mock("@/hooks/i18n/useLocaleDeData", () => ({ useTagDeIdioma: () => "pt-BR" }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
   useActiveOrg: () => ({ orgId: "org-1", name: "Clínica", role: "admin" }),
@@ -73,7 +78,10 @@ function comQuery(ui: ReactNode) {
   return <QueryClientProvider client={qc}>{ui}</QueryClientProvider>;
 }
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  idioma.atual = null;
+});
 afterEach(cleanup);
 
 describe("importar na tela do Cold Call atualiza a fila", () => {
@@ -256,6 +264,26 @@ describe("vários roteiros no funil", () => {
     await vi.waitFor(() => expect(apiClient.put).toHaveBeenCalled());
     const corpo = vi.mocked(apiClient.put).mock.calls[0]![1] as { roteiros: Array<{ id: string }> };
     expect(corpo.roteiros.map((r) => r.id)).toEqual(["abertura", "retomada", criado]);
+  });
+
+  it("em espanhol, o roteiro de funil antigo abre como \"Guion principal\", no seletor e no nome", async () => {
+    idioma.atual = "es";
+    // É o que a rota manda para funil antigo: o nome de fábrica, em português, vindo de lib/.
+    vi.mocked(apiClient.get).mockResolvedValue({
+      data: {
+        funil: FUNIL,
+        roteiro: "# Abertura\n- Falo da Clínica",
+        roteiros: [{ id: "principal", nome: "Roteiro principal", texto: "# Abertura\n- Falo da Clínica" }],
+        roteiro_padrao_id: "principal",
+        leads: [],
+      },
+    });
+    render(comQuery(<ColdCall />));
+    fireEvent.click(await screen.findByTestId("editar-roteiro"));
+
+    const seletor = (await screen.findByTestId("roteiro-em-edicao")) as HTMLSelectElement;
+    expect(seletor.options[0]!.textContent).toBe("Guion principal");
+    expect((screen.getByTestId("nome-do-roteiro") as HTMLInputElement).value).toBe("Guion principal");
   });
 });
 
