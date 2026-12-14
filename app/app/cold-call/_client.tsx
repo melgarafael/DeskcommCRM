@@ -39,6 +39,15 @@ import {
   type MotivoParaNaoLigar,
   type ResultadoDaLigacao,
 } from "@/lib/cold-call/regras";
+import {
+  ID_DO_ROTEIRO_PRINCIPAL,
+  LIMITE_DE_ROTEIROS,
+  NOME_DO_ROTEIRO_PRINCIPAL,
+  roteiroDaLigacao,
+  roteirosDoFunil,
+  type RoteiroDoFunil,
+  type RoteirosDoFunil,
+} from "@/lib/cold-call/roteiros";
 import { liberarSons, tocarAtendeu, tocarDiscando, tocarEncerrou, tocarRecusada } from "@/lib/cold-call/sons";
 import { GuiaDoColdCall, guiaJaVisto } from "./_guia";
 import {
@@ -103,6 +112,9 @@ interface Lead {
 interface Dados {
   funil: { id: string; name: string; slug: string; description: string | null; position: number; is_default: boolean } | null;
   roteiro: string;
+  /** A lista completa; funil antigo chega com um roteiro só, "principal". */
+  roteiros?: RoteiroDoFunil[];
+  roteiro_padrao_id?: string | null;
   leads: Lead[];
 }
 
@@ -232,6 +244,14 @@ export function ColdCall() {
   });
 
   const dados = consulta.data;
+  // A rota já manda a lista pronta; a leitura local cobre resposta antiga em cache e o funil que
+  // só tem o `roteiro` de sempre.
+  const roteiros = useMemo<RoteirosDoFunil>(() => {
+    if (dados?.roteiros?.length) {
+      return { roteiros: dados.roteiros, padraoId: dados.roteiro_padrao_id ?? dados.roteiros[0]!.id };
+    }
+    return roteirosDoFunil({ cold_call: { ativo: true, roteiro: dados?.roteiro ?? "" } });
+  }, [dados]);
 
   if (consulta.isPending) {
     return (
@@ -281,7 +301,15 @@ export function ColdCall() {
   }
 
   if (sessao) {
-    return <Sessao roteiro={dados.roteiro} leads={dados.leads} ordemInicial={sessao} aoSair={() => setSessao(null)} />;
+    return (
+      <Sessao
+        roteiro={dados.roteiro}
+        roteiros={roteiros}
+        leads={dados.leads}
+        ordemInicial={sessao}
+        aoSair={() => setSessao(null)}
+      />
+    );
   }
 
   return (
@@ -294,7 +322,7 @@ export function ColdCall() {
         aoEditarRoteiro={() => setEditando(true)}
         aoAbrirGuia={() => setGuia(true)}
       />
-      {editando && <EditorDoRoteiro roteiro={dados.roteiro} aoFechar={() => setEditando(false)} />}
+      {editando && <EditorDoRoteiro roteiros={roteiros} roteiro={dados.roteiro} aoFechar={() => setEditando(false)} />}
       {guia && <GuiaDoColdCall aoFechar={() => setGuia(false)} />}
     </>
   );
@@ -638,24 +666,65 @@ function Fila({
   );
 }
 
-function EditorDoRoteiro({ roteiro, aoFechar }: { roteiro: string; aoFechar: () => void }) {
+function EditorDoRoteiro({
+  roteiros,
+  roteiro,
+  aoFechar,
+}: {
+  roteiros: RoteirosDoFunil;
+  roteiro: string;
+  aoFechar: () => void;
+}) {
   const t = useT();
   const qc = useQueryClient();
-  const [texto, setTexto] = useState(roteiro);
+  // Funil antigo abre com o roteiro de sempre, como "Roteiro principal"; salvar a lista o
+  // transforma em `roteiros[]` com o mesmo texto, sem perder nada.
+  const inicial = useMemo<RoteiroDoFunil[]>(
+    () => (roteiros.roteiros.length ? roteiros.roteiros : [{ id: ID_DO_ROTEIRO_PRINCIPAL, nome: NOME_DO_ROTEIRO_PRINCIPAL, texto: roteiro }]),
+    [roteiros, roteiro],
+  );
+  const [lista, setLista] = useState<RoteiroDoFunil[]>(inicial);
+  const [padraoId, setPadraoId] = useState<string>(roteiros.padraoId ?? inicial[0]!.id);
+  const [atualId, setAtualId] = useState<string>(roteiros.padraoId ?? inicial[0]!.id);
+  const atual = lista.find((r) => r.id === atualId) ?? lista[0]!;
+  const podeSalvar = lista.every((r) => r.nome.trim() && r.texto.trim());
+
   const salvar = useMutation({
-    mutationFn: () => apiClient.patch("/api/v1/cold-call", { roteiro: texto }),
+    mutationFn: () => apiClient.put("/api/v1/cold-call/roteiros", { roteiros: lista, roteiro_padrao_id: padraoId }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: CHAVE });
-      toast.success(t("Roteiro salvo."));
+      toast.success(t("Roteiros salvos."));
       aoFechar();
     },
     onError: showApiError,
   });
+
+  const mudar = (campo: "nome" | "texto", valor: string) =>
+    setLista((l) => l.map((r) => (r.id === atual.id ? { ...r, [campo]: valor } : r)));
+
+  const novo = () => {
+    const ids = new Set(lista.map((r) => r.id));
+    let n = lista.length + 1;
+    while (ids.has(`roteiro-${n}`)) n++;
+    const criado: RoteiroDoFunil = { id: `roteiro-${n}`, nome: `${t("Roteiro")} ${n}`, texto: `# ${t("Abertura")}\n- ` };
+    setLista([...lista, criado]);
+    setAtualId(criado.id);
+  };
+
+  const excluir = () => {
+    if (lista.length <= 1) return;
+    const resto = lista.filter((r) => r.id !== atual.id);
+    // O padrão apagado cai no primeiro que sobrou: o funil não pode ficar sem padrão.
+    if (padraoId === atual.id) setPadraoId(resto[0]!.id);
+    setLista(resto);
+    setAtualId(resto[0]!.id);
+  };
+
   return (
     <Dialog open onOpenChange={(aberto) => !aberto && aoFechar()}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{t("Roteiro de cold call")}</DialogTitle>
+          <DialogTitle>{t("Roteiros de cold call")}</DialogTitle>
         </DialogHeader>
         <p className="text-sm text-text-muted">
           {t("Use [nome da empresa] e [seu nome]: na ligação, eles viram o nome do lead e o seu.")}
@@ -663,18 +732,53 @@ function EditorDoRoteiro({ roteiro, aoFechar }: { roteiro: string; aoFechar: () 
         <p className="text-sm text-text-muted">
           {t("Use # para títulos, [Marca] no começo da fala para a situação, e as lacunas [nome do negócio] e [seu nome].")}
         </p>
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs text-text-muted">
+            {t("Roteiro em edição")}
+            <select
+              value={atual.id}
+              onChange={(e) => setAtualId(e.target.value)}
+              className="h-10 rounded-xl border border-border bg-surface-elevated/40 px-2 text-sm text-text outline-hidden transition-colors focus:border-accent"
+              data-testid="roteiro-em-edicao"
+            >
+              {lista.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.nome}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Button variant="outline" onClick={novo} disabled={lista.length >= LIMITE_DE_ROTEIROS} data-testid="novo-roteiro">
+            {t("Novo roteiro")}
+          </Button>
+          <Button variant="ghost" onClick={excluir} disabled={lista.length <= 1} data-testid="excluir-roteiro">
+            {t("Excluir")}
+          </Button>
+        </div>
+        <Input
+          value={atual.nome}
+          onChange={(e) => mudar("nome", e.target.value)}
+          maxLength={80}
+          aria-label={t("Nome do roteiro")}
+          placeholder={t("Ex.: primeiro contato, retomada, indicação")}
+          data-testid="nome-do-roteiro"
+        />
         <Textarea
-          value={texto}
-          onChange={(e) => setTexto(e.target.value)}
-          rows={16}
+          value={atual.texto}
+          onChange={(e) => mudar("texto", e.target.value)}
+          rows={14}
           aria-label={t("Roteiro de cold call")}
           data-testid="texto-do-roteiro"
         />
+        <label className="flex items-center gap-2 text-sm text-text">
+          <input type="radio" checked={padraoId === atual.id} onChange={() => setPadraoId(atual.id)} data-testid="roteiro-padrao" />
+          {t("Este é o roteiro padrão da sessão")}
+        </label>
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={aoFechar}>
             {t("Cancelar")}
           </Button>
-          <Button onClick={() => salvar.mutate()} disabled={salvar.isPending || !texto.trim()} data-testid="salvar-roteiro">
+          <Button onClick={() => salvar.mutate()} disabled={salvar.isPending || !podeSalvar} data-testid="salvar-roteiro">
             {t("Salvar")}
           </Button>
         </div>
@@ -760,11 +864,13 @@ type AbaDoRoteiro = "roteiro" | "abertura" | "tarefas" | "historico";
 
 function Sessao({
   roteiro,
+  roteiros,
   leads,
   ordemInicial,
   aoSair,
 }: {
   roteiro: string;
+  roteiros: RoteirosDoFunil;
   leads: Lead[];
   ordemInicial: string[];
   aoSair: () => void;
@@ -779,6 +885,9 @@ function Sessao({
   const [posicao, setPosicao] = useState(0);
   const [resultado, setResultado] = useState<ResultadoDaLigacao | null>(null);
   const [nota, setNota] = useState("");
+  // A escolha vale para as próximas ligações da sessão: quem troca de público não reescolhe a cada lead.
+  const [roteiroId, setRoteiroId] = useState<string | null>(() => roteiroDaLigacao(roteiros, null)?.id ?? null);
+  const roteiroAtual = roteiroDaLigacao(roteiros, roteiroId);
   const [feitas, setFeitas] = useState(0);
   const [abaDoRoteiro, setAbaDoRoteiro] = useState<AbaDoRoteiro>("roteiro");
   // Em notebook não cabem quatro colunas: Resumo e Roteiro dividem o mesmo espaço, por abas.
@@ -800,8 +909,16 @@ function Sessao({
   };
 
   const salvar = useMutation({
-    mutationFn: (r: ResultadoDaLigacao) =>
-      apiClient.post("/api/v1/cold-call/resultado", { lead_id: lead!.id, resultado: r, nota: nota.trim() || undefined }),
+    mutationFn: (r: ResultadoDaLigacao) => {
+      // Só faz sentido com mais de um roteiro; funil de um só continua mandando o corpo de antes.
+      const seguido = roteiros.roteiros.length > 1 ? roteiroAtual?.id : undefined;
+      return apiClient.post("/api/v1/cold-call/resultado", {
+        lead_id: lead!.id,
+        resultado: r,
+        nota: nota.trim() || undefined,
+        ...(seguido ? { roteiro_id: seguido } : {}),
+      });
+    },
     onSuccess: (_d, r) => {
       if (r !== "removido") setFeitas((n) => n + 1);
       void qc.invalidateQueries({ queryKey: CHAVE });
@@ -815,9 +932,10 @@ function Sessao({
     else proximo();
   };
 
+  const textoDoRoteiro = roteiroAtual?.texto ?? roteiro;
   const linhas = useMemo(
-    () => (lead ? linhasDoRoteiro(roteiro, { negocio: lead.titulo, quemLiga: primeiroNome(usuario), suaEmpresa: organizacao?.name }) : []),
-    [lead, roteiro, usuario, organizacao?.name],
+    () => (lead ? linhasDoRoteiro(textoDoRoteiro, { negocio: lead.titulo, quemLiga: primeiroNome(usuario), suaEmpresa: organizacao?.name }) : []),
+    [lead, textoDoRoteiro, usuario, organizacao?.name],
   );
   const linhasDaAba = useMemo(() => {
     if (abaDoRoteiro !== "abertura") return linhas;
@@ -1302,6 +1420,23 @@ function Sessao({
           <div className="min-h-0 flex-1 overflow-y-auto p-4 [scrollbar-width:thin]">
             {(abaDoRoteiro === "roteiro" || abaDoRoteiro === "abertura") && (
               <div className="flex flex-col gap-4" data-testid="roteiro">
+                {roteiros.roteiros.length > 1 && (
+                  <label className="flex flex-col gap-1 text-xs text-text-muted">
+                    {t("Roteiro da ligação")}
+                    <select
+                      value={roteiroAtual?.id ?? ""}
+                      onChange={(e) => setRoteiroId(e.target.value)}
+                      className="h-10 rounded-xl border border-border bg-surface-elevated/40 px-2 text-sm text-text outline-hidden transition-colors focus:border-accent"
+                      data-testid="seletor-de-roteiro"
+                    >
+                      {roteiros.roteiros.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.nome}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 {linhasDaAba.map((linha, i) =>
                   linha.tipo === "titulo" ? (
                     <h3 key={i} className="mt-3 flex items-center gap-2 text-lg font-bold text-text first:mt-0">

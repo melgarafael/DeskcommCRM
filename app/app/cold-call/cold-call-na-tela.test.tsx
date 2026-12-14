@@ -25,7 +25,7 @@ vi.mock("@/hooks/auth/AuthProvider", () => ({
 }));
 vi.mock("@/hooks/team/useTeamMembers", () => ({ useTeamMembers: () => ({ data: { data: [] } }) }));
 vi.mock("./_guia", () => ({ GuiaDoColdCall: () => null, guiaJaVisto: () => true }));
-vi.mock("@/lib/api/client", () => ({ apiClient: { get: vi.fn(), post: vi.fn(), patch: vi.fn() } }));
+vi.mock("@/lib/api/client", () => ({ apiClient: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn() } }));
 // A sessão de ligação lê o canal de voz; aqui ele não está pareado, e a ligação sai pelo discador.
 vi.mock("@/hooks/voice/useVoiceSessionStatus", () => ({ useVoiceSessionStatus: () => ({ data: undefined, refetch: vi.fn() }) }));
 vi.mock("@/components/voice/VoiceCallContext", () => ({
@@ -160,6 +160,76 @@ describe("quem não recebe ligação chega sem telefone, e a fila segue funciona
     fireEvent.click(await screen.findByTestId("vamos-comecar"));
     expect((await screen.findAllByText("+55119000002")).length).toBeGreaterThan(0);
     expect(screen.queryByText("Lead 1")).toBeNull();
+  });
+});
+
+describe("vários roteiros no funil", () => {
+  const ROTEIROS = [
+    { id: "abertura", nome: "Primeiro contato", texto: "# Abertura\n- Falo da Clínica" },
+    { id: "retomada", nome: "Retomada", texto: "# Retomada\n- Voltando ao contato" },
+  ];
+  const dados = { data: { funil: FUNIL, roteiro: ROTEIROS[0]!.texto, roteiros: ROTEIROS, roteiro_padrao_id: "abertura", leads: [lead(1)] } };
+
+  it("o seletor começa no padrão, troca o roteiro da tela e o resultado grava qual foi seguido", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue(dados);
+    vi.mocked(apiClient.post).mockResolvedValue({});
+    render(comQuery(<ColdCall />));
+    fireEvent.click(await screen.findByTestId("vamos-comecar"));
+
+    const seletor = (await screen.findByTestId("seletor-de-roteiro")) as HTMLSelectElement;
+    expect(seletor.value).toBe("abertura");
+    expect(screen.getByText("Falo da Clínica")).toBeTruthy();
+
+    fireEvent.change(seletor, { target: { value: "retomada" } });
+    expect(await screen.findByText("Voltando ao contato")).toBeTruthy();
+
+    fireEvent.change(screen.getByTestId("resultado-cold-call"), { target: { value: "nao_atendeu" } });
+    fireEvent.click(screen.getByTestId("seguir-no-topo"));
+    await vi.waitFor(() =>
+      expect(apiClient.post).toHaveBeenCalledWith(
+        "/api/v1/cold-call/resultado",
+        expect.objectContaining({ lead_id: "lead-1", resultado: "nao_atendeu", roteiro_id: "retomada" }),
+      ),
+    );
+  });
+
+  it("funil de um roteiro só não mostra o seletor e não manda `roteiro_id`", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({
+      data: { funil: FUNIL, roteiro: "# Abertura\n- Falo da Clínica", leads: [lead(1)] },
+    });
+    vi.mocked(apiClient.post).mockResolvedValue({});
+    render(comQuery(<ColdCall />));
+    fireEvent.click(await screen.findByTestId("vamos-comecar"));
+    expect(screen.queryByTestId("seletor-de-roteiro")).toBeNull();
+
+    fireEvent.change(screen.getByTestId("resultado-cold-call"), { target: { value: "nao_atendeu" } });
+    fireEvent.click(screen.getByTestId("seguir-no-topo"));
+    await vi.waitFor(() => expect(apiClient.post).toHaveBeenCalled());
+    const corpo = vi.mocked(apiClient.post).mock.calls[0]![1] as Record<string, unknown>;
+    expect(corpo).not.toHaveProperty("roteiro_id");
+  });
+
+  it("o editor salva a lista inteira no PUT, com nome e padrão", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ data: { funil: FUNIL, roteiro: ROTEIROS[0]!.texto, roteiros: ROTEIROS, roteiro_padrao_id: "abertura", leads: [] } });
+    vi.mocked(apiClient.put).mockResolvedValue({});
+    render(comQuery(<ColdCall />));
+    fireEvent.click(await screen.findByTestId("editar-roteiro"));
+
+    fireEvent.change(await screen.findByTestId("texto-do-roteiro"), { target: { value: "# Abertura\n- Texto novo" } });
+    fireEvent.click(screen.getByTestId("salvar-roteiro"));
+
+    await vi.waitFor(() =>
+      expect(apiClient.put).toHaveBeenCalledWith(
+        "/api/v1/cold-call/roteiros",
+        expect.objectContaining({
+          roteiro_padrao_id: "abertura",
+          roteiros: [
+            { id: "abertura", nome: "Primeiro contato", texto: "# Abertura\n- Texto novo" },
+            ROTEIROS[1],
+          ],
+        }),
+      ),
+    );
   });
 });
 

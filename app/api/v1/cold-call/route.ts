@@ -13,8 +13,8 @@ import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
+import { funilDoColdCall } from "@/lib/cold-call/funil";
 import {
-  configDoFunil,
   ETAPAS_DO_COLD_CALL,
   MOTIVOS_DE_PERDA_DO_COLD_CALL,
   motivoParaNaoLigar,
@@ -22,6 +22,7 @@ import {
   roteiroSchema,
 } from "@/lib/cold-call/regras";
 import { seColdCallDesligado } from "@/lib/cold-call/modulo";
+import { comRoteiroEditado, roteiroDaLigacao, roteirosDoFunil } from "@/lib/cold-call/roteiros";
 import { lotesDeIds } from "@/lib/kanban/selecao";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { posicaoEntre, slugDeFunil } from "@/lib/pipelines/pipeline-editing";
@@ -32,8 +33,6 @@ export const dynamic = "force-dynamic";
 
 const NOME_DO_FUNIL = "Cold Call";
 const LIMITE_DA_FILA = 1000;
-
-type Supabase = Awaited<ReturnType<typeof createClient>>;
 
 /** `.in()` em lotes que cabem na URL; o erro de qualquer lote sobe. */
 async function emLotes<T>(
@@ -50,20 +49,6 @@ async function emLotes<T>(
   return linhas;
 }
 
-async function funilDoColdCall(supabase: Supabase, orgId: string) {
-  const { data, error } = await supabase
-    .from("crm_pipelines")
-    .select("id, name, slug, description, position, is_default, settings")
-    .eq("organization_id", orgId)
-    .eq("is_archived", false);
-  if (error) throw new Error(error.message);
-  for (const funil of data ?? []) {
-    const config = configDoFunil(funil.settings);
-    if (config) return { funil, config };
-  }
-  return null;
-}
-
 export async function GET(): Promise<Response> {
   const requestId = randomUUID();
   const authz = await requireRole("agent", { requestId, resource: "crm_leads" });
@@ -75,7 +60,10 @@ export async function GET(): Promise<Response> {
 
   try {
     const achado = await funilDoColdCall(supabase, orgId);
-    if (!achado) return ok({ funil: null, roteiro: "", leads: [] }, { requestId });
+    if (!achado) {
+      return ok({ funil: null, roteiro: "", roteiros: [], roteiro_padrao_id: null, leads: [] }, { requestId });
+    }
+    const roteiros = roteirosDoFunil(achado.funil.settings);
 
     const [{ data: etapas, error: erroEtapas }, { data: leads, error: erroLeads }] = await Promise.all([
       supabase
@@ -149,7 +137,9 @@ export async function GET(): Promise<Response> {
     return ok(
       {
         funil: { id: achado.funil.id, name: achado.funil.name, slug: achado.funil.slug, description: achado.funil.description, position: achado.funil.position, is_default: achado.funil.is_default },
-        roteiro: achado.config.roteiro,
+        roteiro: roteiroDaLigacao(roteiros, null)?.texto ?? achado.config.roteiro,
+        roteiros: roteiros.roteiros,
+        roteiro_padrao_id: roteiros.padraoId,
         leads: (leads ?? []).map((l) => {
           const contato = l.contact_id ? contatoPorId.get(l.contact_id) : undefined;
           const naoLigar = motivoParaNaoLigar(contato);
@@ -280,10 +270,9 @@ export async function PATCH(req: NextRequest): Promise<Response> {
   try {
     const achado = await funilDoColdCall(supabase, orgId);
     if (!achado) return fail("not_found", t("O funil de cold call ainda não foi criado."), 404, { requestId });
-    const settings = {
-      ...(achado.funil.settings as Record<string, unknown>),
-      cold_call: { ativo: true, roteiro: lido.data.roteiro },
-    };
+    // O `cold_call` inteiro é preservado, não recriado: gravar `{ ativo, roteiro }` apagava
+    // `roteiros`, a gravação e qualquer outra chave do módulo sem avisar.
+    const settings = comRoteiroEditado(achado.funil.settings, lido.data.roteiro);
     const { error } = await supabase
       .from("crm_pipelines")
       .update({ settings: settings as never })
