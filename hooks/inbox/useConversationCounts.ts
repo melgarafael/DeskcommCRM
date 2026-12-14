@@ -194,8 +194,15 @@ function useDocumentoVisivel(): boolean {
  * Nada disto roda no servidor: `queryFn` só é chamado no cliente (a contagem
  * nunca é pré-buscada no SSR — ver `hooks/ui/useDepoisDeMontar`).
  */
-const COMPLETAS_EM_VOO = new Map<string, Promise<ConversationCounts>>();
-const LEVES_EM_VOO = new Map<string, Promise<ContagemDaFila>>();
+type PedidoEmVoo<T> = {
+  promessa: Promise<T>;
+  /** Chegou pedido novo enquanto esta busca está na estrada: uma extra depois. */
+  suja: boolean;
+  buscar: () => Promise<T>;
+};
+
+const COMPLETAS_EM_VOO = new Map<string, PedidoEmVoo<ConversationCounts>>();
+const LEVES_EM_VOO = new Map<string, PedidoEmVoo<ContagemDaFila>>();
 /** O que já foi aplicado ao recorte: a sequência e os dois números da tela. */
 const APLICADAS = new Map<string, { seq: number; fila?: number; unassigned?: number }>();
 let sequenciaDaContagem = 0;
@@ -218,46 +225,83 @@ function chaveDoPedido(recorte: string, url: string): string {
 }
 
 /**
+ * A junção de pedidos para a MESMA pergunta — e sem engolir a escrita que
+ * invalidou a contagem com uma requisição já em voo.
+ *
+ * Quem chega enquanto há busca na estrada recebe a mesma promessa (uma
+ * requisição só), MAS quando o pedido vem de uma invalidação — ou de uma
+ * chamada direta, sem a marca do react-query — o estado vira SUJO. Quando a
+ * busca atual termina, UMA busca nova começa, depois da última invalidação, e
+ * agrupa todos os pedidos do meio: duas invalidações durante a mesma
+ * requisição em voo geram uma única busca extra. É o mesmo desenho do
+ * `descarregar` de `recargaDasConversas.ts`: esperar a que já está na estrada
+ * e só então recarregar, em vez de devolver a resposta de antes da escrita.
+ */
+function pedirJunto<T>(
+  mapa: Map<string, PedidoEmVoo<T>>,
+  chave: string,
+  buscar: () => Promise<T>,
+  invalidada: boolean,
+  executar: (buscarAgora: () => Promise<T>) => Promise<T>,
+): Promise<T> {
+  const existente = mapa.get(chave);
+  if (existente) {
+    if (invalidada) {
+      existente.suja = true;
+      existente.buscar = buscar;
+    }
+    return existente.promessa;
+  }
+  const estado = { suja: false, buscar } as PedidoEmVoo<T>;
+  const promessa = (async () => {
+    let resultado = await executar(estado.buscar);
+    while (estado.suja) {
+      estado.suja = false;
+      resultado = await executar(estado.buscar);
+    }
+    return resultado;
+  })().finally(() => {
+    if (mapa.get(chave) === estado) mapa.delete(chave);
+  });
+  estado.promessa = promessa;
+  mapa.set(chave, estado);
+  return promessa;
+}
+
+/**
  * A contagem COMPLETA, sem repetir requisição.
  *
  * `buscar` só é chamado quando não há nada em voo para esta URL. Quando há, a
  * promessa existente é devolvida — quem chamou de novo recebe a resposta da
- * primeira, que é exatamente a mesma pergunta.
+ * primeira, que é exatamente a mesma pergunta. Se o pedido novo veio de uma
+ * invalidação pós-escrita (`invalidada`), a junção marca o estado como sujo e
+ * faz uma busca extra quando a atual terminar (ver `pedirJunto`).
  */
 export function pedirContagemCompleta(
   recorte: string,
   url: string,
   buscar: () => Promise<ConversationCounts>,
+  invalidada = true,
 ): Promise<ConversationCounts> {
   const chave = chaveDoPedido(recorte, url);
-  const emVoo = COMPLETAS_EM_VOO.get(chave);
-  if (emVoo) return emVoo;
-  const minha = ++sequenciaDaContagem;
-  const pedido = buscar().then(
-    (dados) => {
-      COMPLETAS_EM_VOO.delete(chave);
-      const aplicada = APLICADAS.get(recorte);
-      const fila = dados.fila ?? dados.unassigned;
-      // Chegou atrasada: o recorte já tem número mais novo. Devolve o que está
-      // aplicado NOS DOIS NÚMEROS que a tela desenha, sem voltar no tempo — e
-      // mantém as outras abas desta resposta, que não têm número concorrente.
-      if (aplicada && minha < aplicada.seq) {
-        return {
-          ...dados,
-          fila: aplicada.fila ?? fila,
-          unassigned: aplicada.unassigned ?? fila,
-        } as ConversationCounts;
-      }
-      APLICADAS.set(recorte, { seq: minha, fila, unassigned: dados.unassigned ?? fila });
-      return dados;
-    },
-    (erro: unknown) => {
-      COMPLETAS_EM_VOO.delete(chave);
-      throw erro;
-    },
-  );
-  COMPLETAS_EM_VOO.set(chave, pedido);
-  return pedido;
+  return pedirJunto(COMPLETAS_EM_VOO, chave, buscar, invalidada, async (buscarAgora) => {
+    const minha = ++sequenciaDaContagem;
+    const dados = await buscarAgora();
+    const aplicada = APLICADAS.get(recorte);
+    const fila = dados.fila ?? dados.unassigned;
+    // Chegou atrasada: o recorte já tem número mais novo. Devolve o que está
+    // aplicado NOS DOIS NÚMEROS que a tela desenha, sem voltar no tempo — e
+    // mantém as outras abas desta resposta, que não têm número concorrente.
+    if (aplicada && minha < aplicada.seq) {
+      return {
+        ...dados,
+        fila: aplicada.fila ?? fila,
+        unassigned: aplicada.unassigned ?? fila,
+      } as ConversationCounts;
+    }
+    APLICADAS.set(recorte, { seq: minha, fila, unassigned: dados.unassigned ?? fila });
+    return dados;
+  });
 }
 
 /**
@@ -266,45 +310,41 @@ export function pedirContagemCompleta(
  * Se a completa do mesmo recorte já está na estrada, o crachá espera por ela e
  * lê os dois campos que desenha — a rota leve devolve exatamente
  * `fila`/`unassigned` do mesmo `placar`, então derivar não muda o número, e a
- * tela do Inbox deixa de pagar duas requisições para o mesmo recorte.
+ * tela do Inbox deixa de pagar duas requisições para o mesmo recorte. A espera
+ * é refeita a cada volta da junção: se a completa ganhou uma busca extra, a
+ * leve também recebe o número de depois da escrita.
  */
 export function pedirContagemDaFila(
   recorte: string,
   urlLeve: string,
   urlCompleta: string,
   buscarLeve: () => Promise<ContagemDaFila>,
+  invalidada = true,
 ): Promise<ContagemDaFila> {
   const chaveLeve = chaveDoPedido(recorte, urlLeve);
-  const emVoo = LEVES_EM_VOO.get(chaveLeve);
-  if (emVoo) return emVoo;
-  const daCompleta = COMPLETAS_EM_VOO.get(chaveDoPedido(recorte, urlCompleta));
-  // Esperar a completa não é pedido novo: só a leve que de fato busca ganha
-  // sequência, senão ela passaria à frente da completa que a alimenta.
-  const minha = daCompleta ? 0 : ++sequenciaDaContagem;
-  const pedido = (daCompleta ?? buscarLeve()).then(
-    (dados) => {
-      LEVES_EM_VOO.delete(chaveLeve);
+  const chaveCompleta = chaveDoPedido(recorte, urlCompleta);
+  return pedirJunto(LEVES_EM_VOO, chaveLeve, buscarLeve, invalidada, async (buscarLeveAgora) => {
+    const daCompleta = COMPLETAS_EM_VOO.get(chaveCompleta);
+    if (daCompleta) {
+      const dados = await daCompleta.promessa;
       const fila = dados.fila ?? dados.unassigned;
-      const aplicada = APLICADAS.get(recorte);
-      if (daCompleta) {
-        return { fila, unassigned: dados.unassigned ?? fila };
-      }
-      if (aplicada && minha < aplicada.seq) {
-        const f = aplicada.fila ?? aplicada.unassigned ?? fila;
-        return { fila: f, unassigned: aplicada.unassigned ?? f };
-      }
-      // A leve TAMBÉM entra no registro: sem isto, uma completa atrasada logo
-      // depois passaria por cima deste número com o do passado.
-      APLICADAS.set(recorte, { seq: minha, fila, unassigned: dados.unassigned ?? fila });
       return { fila, unassigned: dados.unassigned ?? fila };
-    },
-    (erro: unknown) => {
-      LEVES_EM_VOO.delete(chaveLeve);
-      throw erro;
-    },
-  );
-  LEVES_EM_VOO.set(chaveLeve, pedido);
-  return pedido;
+    }
+    // Esperar a completa não é pedido novo: só a leve que de fato busca ganha
+    // sequência, senão ela passaria à frente da completa que a alimenta.
+    const minha = ++sequenciaDaContagem;
+    const dados = await buscarLeveAgora();
+    const fila = dados.fila ?? dados.unassigned;
+    const aplicada = APLICADAS.get(recorte);
+    if (aplicada && minha < aplicada.seq) {
+      const f = aplicada.fila ?? aplicada.unassigned ?? fila;
+      return { fila: f, unassigned: aplicada.unassigned ?? f };
+    }
+    // A leve TAMBÉM entra no registro: sem isto, uma completa atrasada logo
+    // depois passaria por cima deste número com o do passado.
+    APLICADAS.set(recorte, { seq: minha, fila, unassigned: dados.unassigned ?? fila });
+    return { fila, unassigned: dados.unassigned ?? fila };
+  });
 }
 
 /**
@@ -411,13 +451,27 @@ export function useConversationCounts(
     // #4325: a requisição é ÚNICA por recorte enquanto está em voo, e uma
     // resposta que chega fora de ordem não volta o número para trás — as duas
     // regras moram em `pedirContagemCompleta`/`pedirContagemDaFila`, acima.
-    queryFn: () =>
-      somenteFila
-        ? pedirContagemDaFila(recorte, urlLeve, urlCompleta, () =>
-            apiClient.get<{ data: ContagemDaFila }>(urlLeve).then((r) => r.data),
+    // A invalidação pós-escrita chega aqui com a query marcada como
+    // `isInvalidated`: esse é o sinal de que o pedido em voo precisa deixar o
+    // estado sujo e sofrer UMA busca extra depois de terminar. Duas leituras
+    // simultâneas (dois `refetch()` no mesmo tique, sem invalidação) continuam
+    // virando uma requisição só.
+    queryFn: ({ client, queryKey }) => {
+      const invalidada = client.getQueryState(queryKey)?.isInvalidated === true;
+      return somenteFila
+        ? pedirContagemDaFila(
+            recorte,
+            urlLeve,
+            urlCompleta,
+            () => apiClient.get<{ data: ContagemDaFila }>(urlLeve).then((r) => r.data),
+            invalidada,
           )
-        : pedirContagemCompleta(recorte, urlCompleta, () =>
-            apiClient.get<{ data: ConversationCounts }>(urlCompleta).then((r) => r.data),
-          ),
+        : pedirContagemCompleta(
+            recorte,
+            urlCompleta,
+            () => apiClient.get<{ data: ConversationCounts }>(urlCompleta).then((r) => r.data),
+            invalidada,
+          );
+    },
   });
 }
