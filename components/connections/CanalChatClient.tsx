@@ -23,6 +23,7 @@ import { ApiError } from "@/lib/api/types";
 import { copyToClipboard } from "@/lib/clipboard";
 import { codigoParaColar, linkDireto } from "@/lib/channels/webchat/codigo-para-colar";
 import { ICONES_DE_ATALHO, type IconeDeAtalho } from "@/lib/channels/webchat/icones-de-atalho";
+import { escolhaComPoucoContraste, type TextoSobreCor } from "@/lib/channels/webchat/texto-sobre-cor";
 import { TETO_ANONIMO_MAXIMO, TETO_ANONIMO_PADRAO } from "@/lib/channels/teto-do-anonimo";
 import { useT } from "@/hooks/i18n/useT";
 
@@ -77,6 +78,11 @@ interface Config {
   saudacao?: string;
   cor?: string;
   coleta?: Partial<Record<Campo, ModoDeColeta>>;
+  /**
+   * Aberturas pelo botão (`metadata.webchat.aberturas`). A tela não as edita; só precisa saber
+   * se existem, porque com elas o aceite sem passo próprio não vale.
+   */
+  aberturas?: unknown[];
   /** Chat pausado pela organização (`metadata.webchat.pausado`). */
   pausado?: boolean;
   /** Formato da janela do chat (`metadata.webchat.formato`). */
@@ -110,6 +116,7 @@ interface Tema {
   placeholder?: string;
   atalhos?: AtalhoDoChat[];
   aceite_ao_enviar?: boolean;
+  texto_sobre_cor?: TextoSobreCor;
 }
 
 /** Um atalho da boas-vindas (`metadata.webchat_tema.atalhos`). */
@@ -406,10 +413,19 @@ function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promis
   if (tituloDasBoasVindas.trim() !== tituloDasBoasVindasInicial) tema.boas_vindas_titulo = tituloDasBoasVindas.trim();
   if (placeholderDoCampo.trim() !== placeholderInicial) tema.placeholder = placeholderDoCampo.trim();
   if (aceiteAoEnviar !== aceiteAoEnviarInicial) tema.aceite_ao_enviar = aceiteAoEnviar;
-  const temaMudou = Object.keys(tema).length > 0;
   // O aceite sem passo próprio só vale com a coleta toda oculta: a tela avisa quando não vale.
   const coletaSalva = coletaAtual(estado.config);
   const coletaTodaOculta = CAMPOS.every((campo) => coletaSalva[campo] === "oculto");
+  // E não vale com aberturas pelo botão: quem abre a conversa é o clique num agente.
+  const temAberturas = (estado.config.aberturas ?? []).length > 0;
+
+  // Texto sobre a cor secundária e sobre a cor da bolha: o cálculo de contraste, ou a escolha
+  // de quem responde pela marca. Abaixo de 4,5:1 a tela avisa, e deixa salvar.
+  const textoSobreCorInicial: TextoSobreCor = temaSalvo.texto_sobre_cor ?? "automatico";
+  const [textoSobreCor, setTextoSobreCor] = useState<TextoSobreCor>(textoSobreCorInicial);
+  if (textoSobreCor !== textoSobreCorInicial) tema.texto_sobre_cor = textoSobreCor;
+
+  const temaMudou = Object.keys(tema).length > 0;
 
   // Atalhos da boas-vindas: a lista inteira vai de uma vez (o servidor a troca inteira). Lista
   // vazia tira os atalhos.
@@ -455,6 +471,14 @@ function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promis
     imagemAparada !== (bolhaInicial.imagem_url ?? "") ||
     corDaBolhaAparada !== (bolhaInicial.cor ?? "");
   const bolhaValida = fraseValida && imagemValida && corDaBolhaValida;
+  // As cores sobre as quais a escolha vale, como estão na tela agora (ou salvas).
+  const corSecundariaEmUso = CORES_HEX.test(corSecundariaAparada) ? corSecundariaAparada : estado.config.cor;
+  const corDaBolhaDigitada = corDaBolhaAparada;
+  const corDaBolhaEmUso = CORES_HEX.test(corDaBolhaDigitada) ? corDaBolhaDigitada : estado.config.cor;
+  const poucoContrasteNaJanela =
+    corSecundariaEmUso !== undefined && CORES_HEX.test(corSecundariaEmUso) && escolhaComPoucoContraste(corSecundariaEmUso, textoSobreCor);
+  const poucoContrasteNaBolha =
+    corDaBolhaEmUso !== undefined && CORES_HEX.test(corDaBolhaEmUso) && escolhaComPoucoContraste(corDaBolhaEmUso, textoSobreCor);
 
   // Teto do anônimo: inteiro de 1 a 200. Em branco = "não mudar" (vale o salvo, ou 20 se nunca salvo).
   const tetoBruto = tetoAnonimo.trim();
@@ -855,6 +879,31 @@ function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promis
           )}
         </div>
         <div className="flex flex-col gap-1.5">
+          <Label htmlFor="canal-chat-texto-sobre-cor">{t("Texto sobre a cor secundária e a cor da bolha")}</Label>
+          <select
+            id="canal-chat-texto-sobre-cor"
+            value={textoSobreCor}
+            onChange={(e) => setTextoSobreCor(e.target.value as TextoSobreCor)}
+            className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+          >
+            <option value="automatico">{t("Automático (o que se lê melhor)")}</option>
+            <option value="claro">{t("Claro (branco)")}</option>
+            <option value="escuro">{t("Escuro")}</option>
+          </select>
+          <p className="text-xs text-muted-foreground">
+            {t(
+              "Vale para o balão do visitante, a seta de enviar e o × da bolha. No automático, a janela escolhe claro ou escuro pelo contraste com a cor.",
+            )}
+          </p>
+          {(poucoContrasteNaJanela || poucoContrasteNaBolha) && (
+            <p role="alert" className="text-xs text-destructive">
+              {t(
+                "Com esta escolha o texto fica com pouco contraste sobre a cor (abaixo de 4,5 para 1) e pode ficar difícil de ler. Você pode salvar assim mesmo.",
+              )}
+            </p>
+          )}
+        </div>
+        <div className="flex flex-col gap-1.5">
           <Label htmlFor="canal-chat-fonte">{t("Fonte da janela")}</Label>
           <select
             id="canal-chat-fonte"
@@ -949,6 +998,13 @@ function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promis
               "A janela abre direto na conversa, com o aviso de privacidade sempre à vista debaixo do campo. O aceite é registrado na primeira mensagem do visitante, do mesmo jeito que o botão registra. Só vale com Nome, Telefone e E-mail da coleta em Oculto.",
             )}
           </p>
+          {aceiteAoEnviar && temAberturas && (
+            <p role="alert" className="text-xs text-destructive">
+              {t(
+                "Este chat abre a conversa por botões de agente (aberturas): com eles, o passo de aceite continua aparecendo.",
+              )}
+            </p>
+          )}
           {aceiteAoEnviar && !coletaTodaOculta && (
             <p role="alert" className="text-xs text-destructive">
               {t(
@@ -990,6 +1046,7 @@ function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promis
                 setTituloDasBoasVindas(atualizado.tema?.boas_vindas_titulo ?? "");
                 setPlaceholderDoCampo(atualizado.tema?.placeholder ?? "");
                 setAceiteAoEnviar(atualizado.tema?.aceite_ao_enviar ?? false);
+                setTextoSobreCor(atualizado.tema?.texto_sobre_cor ?? "automatico");
               })
             }
             disabled={ocupado || !temaMudou || !corSecundariaValida}
