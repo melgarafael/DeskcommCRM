@@ -24,11 +24,26 @@ import { modulosLigados } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { capacidadesDaOrganizacao } from "@/lib/organizacao/capacidades";
 import { chaveDaRequisicao } from "@/lib/api/idempotency";
+import { MAX_MEDIA_BASE64_CHARS } from "@/lib/messaging/media/upload-da-conversa";
 import { z } from "zod";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export const maxDuration = 300;
+
+/**
+ * Teto do corpo JSON-RPC que o transporte aceita (#5836).
+ *
+ * O SDK recusa com 413 qualquer corpo acima de 4 MiB por padrão — antes de
+ * qualquer ferramenta rodar. Com `crm_upload_conversation_media`, o corpo
+ * carrega o arquivo em base64: 10 MB de arquivo são ~13,3 MB de string, e o
+ * padrão recusaria todo arquivo acima de ~3 MB com uma mensagem genérica. O
+ * teto é o base64 do maior arquivo aceito mais 1 MiB para o envelope e para
+ * base64 quebrado em linhas de 76 colunas (o `\r\n` escapado soma ~5%).
+ * Só se chega aqui com bearer válido; a rota REST irmã já aceita 51 MB do
+ * mesmo token.
+ */
+const TETO_DO_CORPO_JSON_RPC = MAX_MEDIA_BASE64_CHARS + 1024 * 1024;
 
 function jsonRpcError(
   code: number,
@@ -85,7 +100,7 @@ async function handle(req: NextRequest): Promise<Response> {
     return jsonRpcError(-32602, "Idempotency-Key deve ser UUID", 400, requestId);
   }
 
-  const transport = new WebStandardStreamableHTTPServerTransport({});
+  const transport = new WebStandardStreamableHTTPServerTransport({ maxRequestBodySize: TETO_DO_CORPO_JSON_RPC });
   const admin = createAdminClient();
   const server = createMcpServer(
     auth,

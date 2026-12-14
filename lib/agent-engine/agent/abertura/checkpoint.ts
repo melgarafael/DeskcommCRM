@@ -178,6 +178,31 @@ export async function insertCheckpoint(
   );
 }
 
+/** Checkpoint mais recente do lead — a memória que atravessa sessões. */
+export async function latestCheckpoint(
+  db: Queryable,
+  tenantId: string,
+  leadId: string,
+): Promise<LeadCheckpointRow | null> {
+  const boundary = currentExecutionBoundary();
+  const { rows } = await db.query<LeadCheckpointRow>(
+    `select * from lead_checkpoints where organization_id=$1 and contact_id=$2
+      ${boundary ? 'and conversation_id=$3 and service_revision=$4 and demanda_id is not distinct from $5::uuid and demanda_revision is not distinct from $6::bigint' : ''}
+      order by seq desc limit 1`,
+    boundary
+      ? [
+          tenantId,
+          leadId,
+          boundary.conversation_id,
+          boundary.service_revision,
+          boundary.demanda_id,
+          boundary.demanda_revision,
+        ]
+      : [tenantId, leadId],
+  );
+  return rows[0] ?? null;
+}
+
 /**
  * O fechamento veio fora do contrato. `problemas` diz O QUE falhou — caminho e
  * código de cada problema do Zod, ou a ausência de JSON —, nunca o texto do
@@ -304,8 +329,12 @@ export async function fecharOTurno<R extends { text: string; callId?: string | n
     opcoes.log?.warn('fechamento do turno recusado — pedindo uma correção antes de re-tentar o turno', {
       problemas: err.problemas,
     });
+    // Resposta vazia não vai como turno `assistant`: a Anthropic recusa bloco de texto
+    // vazio com 400, e o 400 não é recusa — pularia a correção e a reserva (#5781). A
+    // correção fica logo depois da instrução de fechamento (dois `user` seguidos, que o
+    // SDK junta numa mensagem só).
     const segunda = await opcoes.pedir([
-      { role: 'assistant', content: primeira.text },
+      ...(primeira.text.trim() ? [{ role: 'assistant' as const, content: primeira.text }] : []),
       { role: 'user', content: correcaoDoFechamento(err.paraOModelo) },
     ]);
     try {

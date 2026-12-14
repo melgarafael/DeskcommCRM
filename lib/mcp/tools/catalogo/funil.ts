@@ -72,7 +72,7 @@ export const TOOLS_FUNIL = declararTools([
     category: "read",
     rotulo: "Ler o conteúdo de um documento do negócio",
     explicacao:
-      "Lê o texto de um arquivo anexado à oportunidade (por exemplo a apólice do seguro ou o voucher da viagem), para a IA encontrar ali dados como número da apólice, localizador e hotel sem pedir tudo de novo ao cliente. Imagem não é lida.",
+      "Lê o texto de um arquivo anexado à oportunidade (por exemplo a apólice do seguro ou o voucher da viagem), para a IA encontrar ali dados como número da apólice, localizador e hotel sem pedir tudo de novo ao cliente. Imagem não é lida, mas o arquivo vem com um link que expira em poucos minutos, para repassar a quem precisa abrir.",
     oQueToca: "Funil de vendas",
     risco: "seguro",
     // Mesma jornada do `crm_list_lead_attachments` (ver o comentário acima): a
@@ -119,6 +119,16 @@ export const TOOLS_FUNIL = declararTools([
     rotulo: "Atualizar uma oportunidade",
     explicacao:
       "Altera dados de uma oportunidade de venda: valor do negócio, responsável e informações colhidas na conversa.",
+    oQueToca: "Funil de vendas",
+    risco: "atencao",
+    pacotes: ["vender"],
+  },
+  {
+    name: "crm_link_contact_to_lead",
+    category: "write",
+    rotulo: "Vincular outra pessoa ao negócio",
+    explicacao:
+      "Liga outra pessoa da mesma empresa a uma oportunidade, com o papel dela (por exemplo, responsável financeiro ou quem paga) — e desfaz o vínculo quando ela deixa de participar. O contato principal do negócio continua sendo o do card.",
     oQueToca: "Funil de vendas",
     risco: "atencao",
     pacotes: ["vender"],

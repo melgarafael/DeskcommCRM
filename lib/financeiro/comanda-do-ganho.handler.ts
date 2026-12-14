@@ -53,6 +53,7 @@ import type { EventHandler, EventRow, HandlerResult } from "@/lib/event-log/disp
 import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { audit } from "@/lib/audit";
 import { moduloLigado } from "@/lib/instalacao/modulos";
+import { empresaDesligouModulo } from "@/lib/organizacao/capacidades";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 import { comandaDoGanho, ORIGEM_DA_COMANDA_DO_GANHO } from "./comanda-do-ganho";
@@ -138,6 +139,19 @@ async function handle(row: EventRow): Promise<HandlerResult> {
   // em todo ganho de quem nunca ligou a comanda.
   if (!(await moduloLigado(admin, "financeiro"))) {
     return resultado("skipped", "modulo_financeiro_nao_instalado");
+  }
+  // #5178 — a EMPRESA pode desligar as Comandas (`settings.financeiro.ativa =
+  // false`). Desligada, o ganho não abre comanda. Erro ao ler é `error`, não
+  // `skipped`: o evento volta para a fila em vez de perder a comanda de quem
+  // nunca desligou.
+  const { data: empresa, error: erroEmpresa } = await admin
+    .from("organizations")
+    .select("settings")
+    .eq("id", row.organization_id)
+    .maybeSingle();
+  if (erroEmpresa) return resultado("error", `empresa: ${erroEmpresa.message}`);
+  if (empresaDesligouModulo((empresa as { settings?: unknown } | null)?.settings, "comandas")) {
+    return resultado("skipped", "comandas_desligadas_na_empresa");
   }
 
   // A descrição do item vem do FUNIL, nunca do título do negócio (que costuma

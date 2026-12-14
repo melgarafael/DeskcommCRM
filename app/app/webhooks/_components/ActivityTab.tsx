@@ -49,7 +49,11 @@ function statusBadgeVariant(
   return "warning";
 }
 
-function statusBadgeLabel(status: AutomationRuleRunRow["status"], t: (texto: string) => string): string {
+function statusBadgeLabel(
+  run: AutomationRuleRunRow,
+  t: (texto: string) => string,
+): string {
+  const status = run.status;
   if (status === "success") return t("Sucesso");
   if (status === "failed") return t("Falhou");
   // "Aguardando envio", e não "Aguardando horário": desde que o agregador passou
@@ -57,7 +61,15 @@ function statusBadgeLabel(status: AutomationRuleRunRow["status"], t: (texto: str
   // desconectado, transporte não configurado), o rótulo antigo afirmava uma
   // causa — o relógio — que muitas vezes não é a certa. A causa exata aparece
   // na linha da ação, logo abaixo, onde ela pode ser específica.
-  if (status === "adiado") return t("Aguardando envio");
+  //
+  // #6168 — a espera que NÃO é de envio (o arquivamento que aguarda o turno da
+  // IA terminar) não pode ser anunciada como "Aguardando envio": o selo passou
+  // a olhar o motivo da espera. O genérico é SÓ do turno em curso: a fila do
+  // canal (`aguardando_o_canal`, transporte não configurado) também chega aqui
+  // como `adiado`, e essa é espera de envio de verdade.
+  if (status === "adiado") {
+    return run.actions_result[0]?.detail?.reason === "turno_em_curso" ? t("Aguardando") : t("Aguardando envio");
+  }
   return t("Parcial");
 }
 
@@ -356,6 +368,19 @@ const MOTIVO_DA_PARADA: Record<string, string> = {
     "O servidor recusou o endereço de quem envia. Confira o remetente em Admin › E-mail.",
   dominio_nao_verificado:
     "O domínio do remetente não está verificado na Resend. Verifique o domínio na conta Resend e tente de novo.",
+  /* A ação `request_satisfaction` (pedir nota de 1 a 5). Os motivos do
+     contato e da janela reusam os de cima (`contact_blocked`, `no_contact`,
+     `fora_da_janela_de_envio`); estes são os do pedido. */
+  contato_sem_conversa:
+    "O cliente não tem conversa com a empresa (no número escolhido, quando houver um), então a nota não foi pedida. A ação não abre conversa nova.",
+  ja_pedida:
+    "Já havia um pedido de nota esperando resposta nesta conversa, então a pergunta não foi repetida.",
+  contato_pessoal:
+    "O contato está marcado como pessoal: ele não recebe mensagens da empresa.",
+  org_parada:
+    "A organização está suspensa ou arquivada, então nenhuma mensagem sai.",
+  pergunta_nao_enviada:
+    "A pergunta da nota não pôde ser enviada (canal fora do ar ou envio recusado). O pedido foi fechado sem nota.",
 };
 
 /** Os moldes de `explicacaoDoDestino` (lib/automation/actions/assign-owner.ts), por destino. */
@@ -587,7 +612,7 @@ export function ActivityTab() {
                   <CardTitle className="truncate text-sm">
                     {run.automation_rules?.name ?? t("Automação removida")}
                   </CardTitle>
-                  <Badge variant={statusBadgeVariant(run.status)}>{statusBadgeLabel(run.status, t)}</Badge>
+                  <Badge variant={statusBadgeVariant(run.status)}>{statusBadgeLabel(run, t)}</Badge>
                 </div>
                 <p className="text-xs text-muted-foreground">{relativeCreatedAt(run.created_at, localeDaData)}</p>
               </CardHeader>

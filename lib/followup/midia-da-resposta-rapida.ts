@@ -42,6 +42,7 @@ import {
   BUCKET_DAS_MIDIAS,
   MAXIMO_DE_MIDIAS,
   ehMidiaDeAudio,
+  ehMidiaDeVideo,
   mimeDaMidia,
   midiaPertenceAoTemplate,
   type MidiaDeTemplate,
@@ -75,7 +76,7 @@ export const MOTIVO_MIDIA_DA_RESPOSTA_FORA_DO_MODELO =
   "A mídia da Resposta rápida aponta para um arquivo que não pertence a ela. Abra a Resposta rápida, envie o arquivo de novo e escolha-a no passo outra vez.";
 
 export const MOTIVO_ARQUIVO_DA_RESPOSTA_SUMIU =
-  "O arquivo da Resposta rápida não está mais no Storage desta instalação — a imagem ou o áudio não pôde ser preparado, e o texto não sai sozinho no lugar dela.";
+  "O arquivo da Resposta rápida não está mais no Storage desta instalação — a imagem, o vídeo ou o áudio não pôde ser preparado, e o texto não sai sozinho no lugar dele.";
 
 /**
  * A coluna `midias` é `jsonb` gravável pelo PostgREST: quem LÊ confere, como em
@@ -145,7 +146,9 @@ export async function prepararMidiasDaRespostaRapida(
     midias.push({
       url: assinada.trim(),
       // O tipo sai do CAMINHO, nunca do `media_mime` da linha (regra da #2833).
-      type: ehMidiaDeAudio(entrada) ? "audio" : "image",
+      // O vídeo MP4 (#5277) é o terceiro tipo: sem este ramo ele sairia como
+      // `image` e o canal recusaria — ou pior, tentaria enviá-lo como foto.
+      type: ehMidiaDeAudio(entrada) ? "audio" : ehMidiaDeVideo(entrada) ? "video" : "image",
       mime: mimeDaMidia(entrada.storage_path),
     });
   }

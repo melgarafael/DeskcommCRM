@@ -1,5 +1,5 @@
 "use client";
-import { useState, type RefObject } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import { useT } from "@/hooks/i18n/useT";
 import Link from "next/link";
 import {
@@ -110,6 +110,35 @@ const STATUS_LABEL: Record<string, string> = {
   closed: "Fechada",
   archived: "Arquivada",
 };
+
+/**
+ * AS DUAS CERCADAS DO ATALHO DA BUSCA (#5978, item 2).
+ *
+ * `Ctrl+F`/`Cmd+F` é o gesto que a pessoa TENTA para buscar dentro da conversa,
+ * e o que ele abria era o "localizar" do navegador — que só alcança o que está
+ * pintado na tela e ignora as mensagens que o fio ainda não carregou. O atalho
+ * faz o MESMO que o clique na lupa; o que estas duas funções garantem é que ele
+ * não atropele nada que já existia:
+ *
+ *   1. **Campo de texto focado não é sequestrado.** Quem está escrevendo (ou
+ *      corrigindo o termo da busca) pode querer o localizar do navegador, e
+ *      trocar o gesto por um campo que filtra mensagens seria uma armadilha
+ *      muda — o texto digitado iria para outro lugar.
+ *   2. **Diálogo aberto não é atravessado.** Fechar/Arquivar, o convite e a
+ *      reserva são modais: abrir a busca POR BAIXO deles deixaria a pessoa
+ *      digitando num campo que ela não vê. O Radix só monta o conteúdo do
+ *      diálogo com ele aberto, então a pergunta ao documento basta.
+ */
+function focoEstaEmCampoDeTexto(): boolean {
+  const alvo = document.activeElement;
+  if (!(alvo instanceof HTMLElement)) return false;
+  if (alvo.isContentEditable) return true;
+  return alvo.tagName === "INPUT" || alvo.tagName === "TEXTAREA" || alvo.tagName === "SELECT";
+}
+
+function haDialogoAberto(): boolean {
+  return document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
+}
 
 export function ConversationHeader({
   conversation,
@@ -253,6 +282,37 @@ export function ConversationHeader({
   // leitura-só, porque a ordem dos hooks não pode mudar entre renderizações.
   const enderecoDaResposta = useEnderecoDaResposta(conversation.id, conversation.last_inbound_at ?? null);
   const endereco = enderecoDaResposta.data?.data ?? null;
+
+  /**
+   * O ATALHO DA BUSCA (#5978, item 2) — o mesmo `onBuscar` que a lupa chama.
+   *
+   * A lupa existia desde a #1793 e passava despercebida: um membro só a achou
+   * dois meses depois (relato da comunidade). O atalho é a porta que ele tentou
+   * primeiro, e é o que o `title` do botão passa a anunciar.
+   *
+   * Sem `onBuscar` — cabeçalho montado por tela que não tem busca — não existe
+   * atalho. Em leitura-só também não: ali a lupa nem é desenhada, e um atalho
+   * que abre um campo invisível seria pior que nenhum.
+   *
+   * Com a busca JÁ aberta o atalho não a fecha: `Ctrl+F` é gesto de ABRIR, e
+   * quem fecha é a lupa (o X) e o Esc. O `preventDefault` continua, para o
+   * "localizar" do navegador não abrir por cima do campo nenhum.
+   */
+  const leituraSo = user.support?.access_mode === "support_readonly";
+  useEffect(() => {
+    if (!onBuscar || leituraSo) return;
+    const abrir = onBuscar;
+    function aoTeclar(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      if (event.key.toLowerCase() !== "f") return;
+      if (focoEstaEmCampoDeTexto() || haDialogoAberto()) return;
+      event.preventDefault();
+      if (buscaAberta) return;
+      abrir();
+    }
+    window.addEventListener("keydown", aoTeclar);
+    return () => window.removeEventListener("keydown", aoTeclar);
+  }, [onBuscar, buscaAberta, leituraSo]);
 
   /**
    * QUEM MANDA, uma pergunta com uma resposta.
@@ -495,7 +555,11 @@ export function ConversationHeader({
             className="w-11 px-0 lg:w-8"
             onClick={onBuscar}
             aria-label={t("Buscar nesta conversa")}
-            title={t("Buscar nesta conversa")}
+            // O ATALHO NO `title` (#5978, item 2): a lupa continua só ícone
+            // pela decisão de espaço comentada acima, e o `title` é onde a
+            // ferramenta se apresenta. O `aria-label` NÃO muda — ele é o nome
+            // acessível que o e2e e a régua do #3003 procuram.
+            title={t("Buscar nesta conversa (Ctrl+F)")}
             data-testid="buscar-na-conversa"
             aria-expanded={buscaAberta}
           >

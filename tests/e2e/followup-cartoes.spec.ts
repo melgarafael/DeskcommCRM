@@ -27,6 +27,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { expect, test, type Page } from "./helpers/test";
+import { conferirAlvoDoCanvas } from "./utils/alvo-do-canvas";
 
 import { zoomAte } from "./utils/canvas-do-fluxo";
 
@@ -475,5 +476,105 @@ test.describe("o cartão do nó diz o que o motor faz", () => {
     await page.goto(`/app/ai/followups/${flowId}`);
     await expect(page.locator(".react-flow")).toBeVisible({ timeout: PRAZO });
     await page.screenshot({ path: path.join(ARTIFACTS_DIR, "cartoes-03-dois-leads-duas-saidas.png"), fullPage: true });
+  });
+});
+
+for (const largura of [1280, 375]) {
+  test.describe(`rascunho no canvas de ${largura}px`, () => {
+    test.use({ viewport: { width: largura, height: 812 }, hasTouch: largura === 375 });
+
+    test("arrastar, salvar e reabrir conserva a posição e o traçado é só do navegador", async ({ page }) => {
+      await login(page, creds.users.manager!.email);
+      const id = await novoFluxo(page, `E2E posição ${largura} ${Date.now()}`);
+      try {
+        // O rascunho exige pelo menos dois nós para ser salvo.
+        for (const tipo of ["trigger", "wait"]) {
+          if (largura === 375) await page.getByRole("button", { name: "Adicionar nó", exact: true }).click();
+          await page.getByTestId(`palette-add-${tipo}`).filter({ visible: true }).click();
+        }
+        const [gatilho] = await idPorPrefixo(page, "trigger");
+        if (!gatilho) throw new Error("O gatilho adicionado não apareceu.");
+        const no = page.locator(`.react-flow__node[data-id="${gatilho}"]`);
+        const caixa = await no.boundingBox();
+        if (!caixa) throw new Error("O gatilho não tem área na tela.");
+        const posicao = () => no.evaluate((el) => getComputedStyle(el).transform);
+        const antes = await posicao();
+        await moverNo(page, gatilho, caixa.x + caixa.width / 2 + 30, caixa.y + 65);
+        const movida = await posicao();
+        expect(movida).not.toEqual(antes);
+        const salvar = page.getByRole("button", { name: "Salvar", exact: true });
+        const [gravacao] = await Promise.all([
+          page.waitForResponse((res) =>
+            res.request().method() === "PATCH" && new URL(res.url()).pathname === `/api/v1/ai/followup-flows/${id}`,
+          ),
+          salvar.click(),
+        ]);
+        expect(gravacao.status(), "o servidor deve aceitar o rascunho antes de conferir o botão").toBe(200);
+        await expect(salvar).toBeDisabled();
+        const estilo = page.getByRole("button", { name: /Linhas do canvas/ });
+        await estilo.click();
+        await expect(estilo).toHaveAccessibleName(/Linhas do canvas: Curva suave/);
+        await expect(salvar).toBeDisabled();
+        await page.reload();
+        await expect(no).toBeVisible();
+        await expect.poll(posicao).toEqual(movida);
+        await expect(estilo).toHaveAccessibleName(/Linhas do canvas: Curva suave/);
+      } finally {
+        await page.request.delete(`/api/v1/ai/followup-flows/${id}`);
+      }
+    });
+  });
+}
+
+test.describe("barra e zoom do follow-up no celular", () => {
+  test.setTimeout(120_000);
+  test.use({ viewport: { width: 375, height: 667 }, hasTouch: true });
+
+  test("exibe Salvar e Publicar inteiros nas três larguras e mantém o zoom acessível ao girar", async ({ page }) => {
+    await login(page, creds.users.manager!.email);
+    const id = await novoFluxo(page, `E2E barra do follow-up ${Date.now()}`);
+    try {
+      const adicionar = page.getByRole("button", { name: "Adicionar nó", exact: true });
+      const salvar = page.getByRole("button", { name: "Salvar", exact: true });
+      const publicar = page.getByRole("button", { name: "Publicar", exact: true });
+      for (const tipo of ["trigger", "wait"]) {
+        await adicionar.click();
+        await page.getByTestId(`palette-add-${tipo}`).filter({ visible: true }).click();
+      }
+      await expect(salvar).toBeEnabled();
+
+      for (const [width, height] of [[320, 568], [360, 640], [375, 667]] as const) {
+        await test.step(`Barra em ${width} px`, async () => {
+          await page.setViewportSize({ width, height });
+          await conferirAlvoDoCanvas(salvar);
+          await conferirAlvoDoCanvas(publicar);
+          await expect.poll(() => publicar.evaluate((botao) => {
+            const barra = botao.parentElement!;
+            return barra.scrollWidth - barra.clientWidth;
+          }), { message: "A linha de publicação precisa caber na tela" }).toBeLessThanOrEqual(1);
+          await conferirAlvoDoCanvas(adicionar);
+          await expect.poll(() => page.evaluate(() =>
+            document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          )).toBeLessThanOrEqual(1);
+        });
+      }
+
+      await page.setViewportSize({ width: 568, height: 320 });
+      const ampliar = page.locator(".react-flow__controls-zoomin");
+      await conferirAlvoDoCanvas(ampliar);
+      await conferirAlvoDoCanvas(page.locator(".react-flow__controls-fitview"));
+      await ampliar.click();
+
+      await page.setViewportSize({ width: 1280, height: 720 });
+      const espera = page.locator('.react-flow__node[data-id^="wait-"]');
+      await conferirAlvoDoCanvas(espera);
+      await espera.click();
+      const painel = page.getByTestId("node-config-sheet");
+      await expect(painel).toBeInViewport({ ratio: 1 });
+      await conferirAlvoDoCanvas(painel.getByRole("button", { name: "Fechar", exact: true }));
+    } finally {
+      const remocao = await page.request.delete(`/api/v1/ai/followup-flows/${id}`);
+      expect(remocao.ok()).toBe(true);
+    }
   });
 });

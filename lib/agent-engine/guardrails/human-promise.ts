@@ -35,6 +35,15 @@ const TARGET_WORDS = [
   "gerente",
   "supervisor",
   "departamento",
+  // #5525 — "passar seu pedido para ATENDIMENTO HUMANO" é a forma mais comum de
+  // nomear o destino da passagem e não casava em nenhuma regra: a issue mediu a
+  // frase literal ("Vou passar seu pedido para atendimento humano, que vai
+  // avaliar...") PASSANDO pelo freio novo. O composto entra inteiro, e não
+  // "atendimento" solto, porque "vou passar o horário de atendimento" (gap de 14
+  // caracteres entre o verbo e o alvo) viraria veto de uma frase legítima — a
+  // palavra sozinha nomeia o SERVIÇO, não a pessoa. Com "humano" colado, o alvo
+  // só casa quando o texto nomeia a retaguarda, que é o que o detector promete.
+  "atendimento humano",
 ] as const;
 const TARGET_WORD_SET = new Set<string>(TARGET_WORDS);
 const TARGET = `(?:${TARGET_WORDS.join("|")})`;

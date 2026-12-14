@@ -40,6 +40,10 @@ export const SO_SESSAO_POR_DESENHO: Record<string, string> = {
     "fatia 1 só de tela: a escrita recusa token com 403 no handler e a leitura fica atrás do proxy; a do agente vem por ferramenta própria",
   "app/api/v1/tabelas-de-valores/[id]/importar/route.ts":
     "importar planilha exige a tela (403 para token), como a importação de prospecção",
+  // #5296 (saída 3): a rota aciona o número conectado. A porta de token pede um
+  // escopo de canal que ainda não existe; até lá, só a sessão da tela.
+  "app/api/v1/contacts/import/etiquetas-do-whatsapp/route.ts":
+    "aciona o número conectado: fica só para a sessão da tela (403 para token) até existir escopo de canal para a porta",
 };
 
 const UUID_DE_AMOSTRA = "00000000-0000-4000-8000-000000000000";

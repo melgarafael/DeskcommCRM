@@ -186,10 +186,22 @@ export interface Lead {
   /**
    * Derivado (não é coluna), SÓ para token de módulo sem a área `contatos`: o nome do contato, lido para o
    * filtro de texto livre (`lib/modulo/redigir-contato.ts`) e anulado em seguida. Sessão e módulo com
-   * `contatos` nunca recebem estes campos.
+   * `contatos` nunca recebem estes campos (o nome que a sessão vê é `contact_label`, abaixo).
    */
   contact_name?: string;
   contact_display_name?: string;
+  /**
+   * Derivado (não é coluna): o nome do CONTATO como o card o mostra (`nomeDoContato`: `name`, depois
+   * `display_name`; nunca o nome da agenda do celular, nunca identificador técnico). Ausente quando não há
+   * contato, o contato foi anonimizado ou não tem nome apresentável. Vale para toda instalação; token de
+   * módulo sem `contatos` recebe `null` (`lib/modulo/redigir-contato.ts`).
+   */
+  contact_label?: string;
+  /**
+   * Derivado (não é coluna): o nome da EMPRESA do contato (`trade_name || legal_name`), só com o módulo
+   * Empresas e pessoas (`crm_b2b`) ligado. Ausente nos demais casos.
+   */
+  contact_company_name?: string;
   /**
    * Derivado (não é coluna): os marcadores das CONVERSAS do contato deste
    * negócio — a terceira caixa, "Tags da conversa" no painel do Inbox, onde a

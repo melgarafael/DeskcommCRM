@@ -151,6 +151,17 @@ test.describe("navegação agrupada", () => {
     await loginAdmin(page);
     await sidebar(page).getByRole("link", { name: "Funis", exact: true }).click();
     await page.waitForURL(/\/app\/kanban/);
+
+    // ⚠️ `?lista=1` NÃO É RUÍDO (#5769): com um único funil vivo, `/app/kanban`
+    // abre o quadro desse funil. A lista — que é o que este caso prova alcançável
+    // pelo vizinho "Funis" — é o endereço com o parâmetro, e é ele que o link
+    // "Todos os funis" do cabeçalho do quadro oferece. Clicamos nesse link, e não
+    // em `page.goto`, porque é o caminho que o usuário faz: o item do sidebar
+    // leva ao quadro e o "Todos os funis" é a porta de volta que o #5769 abriu.
+    // Sem o parâmetro, o heading "Funis" nunca apareceria.
+    await page.getByTestId("ir-para-todos-os-funis").click();
+    await page.waitForURL(/\/app\/kanban\?lista=1/);
+
     await expect(page.getByRole("heading", { name: "Funis", level: 1 })).toBeVisible();
   });
 

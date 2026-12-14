@@ -547,6 +547,10 @@ export async function triggerHandoff(
           {
             motivoCodigo: motivoDaPassagem(input.reason),
             aviso: desfechoDaPassagem(aviso),
+            // O `porque` técnico não entra na coluna (ela é traduzida pela
+            // tela), mas é o que a Central usa AGORA para explicar o corte de
+            // 24 h sem gravar um motivo que não existe no CHECK do banco.
+            porque: aviso.avisado ? null : aviso.porque,
             percebidoPeloJev,
           },
           (texto) => traduzir(texto, idiomaDaOrg),

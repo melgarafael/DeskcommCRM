@@ -613,7 +613,7 @@ export function RoutingCard({ canManage }: { canManage: boolean }) {
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="backoff">Backoff (s)</Label>
+            <Label htmlFor="backoff">{t("Espera entre tentativas (segundos)")}</Label>
             <Input
               id="backoff"
               type="number"

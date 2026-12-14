@@ -6,6 +6,7 @@
  * (quando o payload entra na pipeline pós-verificação HMAC).
  */
 import { z } from "zod";
+import { JID_DE_MENCAO, MAXIMO_DE_MENCOES } from "@/lib/grupos/mencao-no-envio";
 import { COMANDOS_DO_BANCO, type ComandoDoBanco } from "@/lib/inbox/comando-da-conversa";
 import {
   MAXIMO_DE_ETIQUETAS_NO_FILTRO,
@@ -123,6 +124,18 @@ const camposDoEnvio = z.object({
    * o vocabulário do canal, que é justamente o que o seam existe para evitar.
    */
   reply_to_message_id: z.string().uuid().optional(),
+  /**
+   * Quem esta mensagem MENCIONA, em conversa de GRUPO (#5879): o JID de cada
+   * participante (`<dígitos>@lid` ou `<dígitos>@c.us`), com o `@<dígitos>`
+   * correspondente já no `body` — ou `@todos` com a lista inteira.
+   *
+   * Opcional e sem default: quem não manda não ganha chave nova no corpo
+   * validado, e o hash da idempotência de quem já integra não muda. Fora de
+   * grupo, ou em mensagem que não é texto, o campo é ignorado — a menção nunca
+   * é motivo de recusa. Quem grava `metadata.mentions` é o servidor, a partir
+   * desta lista: a mesma chave vinda no `metadata` do cliente é descartada.
+   */
+  mentions: z.array(z.string().regex(JID_DE_MENCAO)).max(MAXIMO_DE_MENCOES).optional(),
   /**
    * Quem DECIDIU este envio, quando quem aperta é um token (#1613).
    *
@@ -326,6 +339,10 @@ export const bulkConversationActionSchema = z.discriminatedUnion("action", [
   }),
   z.object({
     action: z.literal("mark-read"),
+    ids: z.array(z.string().uuid()).min(1),
+  }),
+  z.object({
+    action: z.literal("mark-unread"),
     ids: z.array(z.string().uuid()).min(1),
   }),
   z.object({

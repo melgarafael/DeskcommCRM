@@ -1437,7 +1437,7 @@ export async function listaTiposDeAtendimento(
    */
   const { data: habilitados, error: erroDosHabilitados } = await supabase
     .from("calendar_service_professionals")
-    .select("event_type_id, user_id")
+    .select("event_type_id, user_id, position")
     .eq("organization_id", organizationId);
   if (erroDosHabilitados) {
     return {
@@ -1447,16 +1447,20 @@ export async function listaTiposDeAtendimento(
       motivoParaCliente: `Não consegui ver o que a agenda oferece agora. ${NAO_OFERECA}`,
     };
   }
-  const profissionaisPorTipo = new Map<string, string[]>();
+  const profissionaisPorTipo = new Map<string, Array<{ id: string; posicao: number | null }>>();
   for (const linha of habilitados ?? []) {
     const tipoId = String(linha.event_type_id);
+    const item = { id: String(linha.user_id), posicao: linha.position == null ? null : Number(linha.position) };
     const lista = profissionaisPorTipo.get(tipoId);
-    if (lista) lista.push(String(linha.user_id));
-    else profissionaisPorTipo.set(tipoId, [String(linha.user_id)]);
+    if (lista) lista.push(item);
+    else profissionaisPorTipo.set(tipoId, [item]);
   }
-  // Ordem estável (a mesma do RPC `fn_calendar_service_read`): sem o sort, o
-  // conteúdo seria igual e a string do wire mudaria a cada leitura.
-  for (const lista of profissionaisPorTipo.values()) lista.sort();
+  // A MESMA ordem do RPC `fn_calendar_service_read` (#5889): a posição escolhida
+  // pela clínica primeiro; sem posição, a ordem determinística de hoje (user_id).
+  for (const lista of profissionaisPorTipo.values()) {
+    lista.sort((a, b) =>
+      (a.posicao ?? Number.MAX_SAFE_INTEGER) - (b.posicao ?? Number.MAX_SAFE_INTEGER) || a.id.localeCompare(b.id));
+  }
 
   return {
     ok: true,
@@ -1507,7 +1511,7 @@ export async function listaTiposDeAtendimento(
           : Number(t.default_price_cents),
       // #5291: quem atende este tipo, para a rota e o MCP. A visão Quadro NÃO lê
       // daqui: recebe a mesma lista pelo page.tsx, que lê a tabela direto.
-      professionals: profissionaisPorTipo.get(String(t.id)) ?? [],
+      professionals: (profissionaisPorTipo.get(String(t.id)) ?? []).map((p) => p.id),
       ...(t.service_enabled ? { servico: { booking_mode: String(t.booking_mode), capacity: t.service_capacity == null ? null : Number(t.service_capacity),
         revision: Number(t.service_revision), publication_mode: String(t.service_publication_mode) } } : {}),
     })),

@@ -69,6 +69,9 @@ export const ALVO_DE_FUNIL: Record<string, AlvoDeFunil> = {
   // ---- escrevem em crm_leads: o coração do escopo ----
   crm_create_lead: "pipeline_no_argumento",
   crm_update_lead: "funil_vem_do_lead",
+  // #1506 F3 — vincular uma pessoa ao negócio é mexer no card: o funil sai do
+  // `lead_id` informado, como em `crm_update_lead`.
+  crm_link_contact_to_lead: "funil_vem_do_lead",
   crm_move_lead_stage: "funil_vem_do_lead",
   // Encerrar é a escrita de MAIOR dano do inventário e não aparece na frase
   // "mover card": dá o negócio por ganho ou perdido, tira do radar e das
@@ -167,6 +170,10 @@ export const ALVO_DE_FUNIL: Record<string, AlvoDeFunil> = {
   // #4129 — envia o DOCUMENTO da empresa na conversa; não lê nem move negócio,
   // e o material é catálogo da organização. Mesmo alvo da irmã acima.
   crm_send_material: "sem_funil",
+  // #5836 — guarda o arquivo na conversa e devolve o caminho para o envio.
+  // Não recebe `lead_id` nem `pipeline_id` e não toca `crm_leads`; a barreira
+  // dela é a posse da conversa (organização) na regra compartilhada do upload.
+  crm_upload_conversation_media: "sem_funil",
   // O Status do WhatsApp não toca negócio nenhum: é publicação de mídia no
   // canal. Declarado (e não ausente) porque a régua de vacuidade recusa a
   // ferramenta nova que ninguém classificou.
@@ -196,6 +203,8 @@ export const ALVO_DE_FUNIL: Record<string, AlvoDeFunil> = {
   // #4517 — a ficha editada por token. Recebe `contact_id` e grava `contacts`,
   // nunca `crm_leads`; o funil do contato não é tocado.
   crm_update_contact: "sem_funil",
+  // #5900 — cadastro novo: grava só `contacts`, sem negócio e sem funil.
+  crm_create_contact: "sem_funil",
   crm_save_org_memory: "sem_funil",
   crm_propose_contact_field: "sem_funil",
   // O diagnóstico mora na FICHA do contato (decisão D8), que vale entre funis:

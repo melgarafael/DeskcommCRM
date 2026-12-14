@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { geolocalizacaoDaApify } from "./area-da-busca";
 import type { SearchInput } from "./schema";
 import type { Idioma } from "@/lib/i18n/idiomas";
 
@@ -123,7 +124,12 @@ export async function startSearch(key: string, input: SearchInput, opcoes: Opcoe
       `acts/${ACTOR}/runs?maxItems=${input.limit}&maxTotalChargeUsd=${input.budget_usd}&timeout=300`,
       {
         searchStringsArray: [input.niche],
-        locationQuery: input.location,
+        // Com área (`area-da-busca.ts`), o recorte é o círculo e não o texto: o actor
+        // usa `customGeolocation` NO LUGAR de `locationQuery`, e mandar os dois
+        // deixaria a escolha para ele.
+        ...(input.area
+          ? { customGeolocation: geolocalizacaoDaApify(input.area) }
+          : { locationQuery: input.location }),
         maxCrawledPlacesPerSearch: input.limit,
         // Os códigos de idioma do produto são os mesmos do actor (`pt-BR`, `es`, e também os
         // que ainda não estão visíveis no seletor) — conferido no esquema de entrada dele em

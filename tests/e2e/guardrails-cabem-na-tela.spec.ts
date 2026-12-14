@@ -232,5 +232,8 @@ test("o «Adicionar guardrail» do agente de voz cabe nos 375 px, com a aba vazi
         `botão.right=${botao.right.toFixed(2)}`,
     );
     expect(botao.right, "o botão passa da borda direita a 320 px").toBeLessThanOrEqual(320);
+    const salvar = await caixa(page.getByRole("button", { name: "Salvar", exact: true }));
+    const areaDoEditor = await caixa(painel);
+    expect(salvar.right, "Salvar ultrapassa a área de conteúdo do editor").toBeLessThanOrEqual(areaDoEditor.right);
   });
 });

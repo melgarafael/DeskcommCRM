@@ -90,7 +90,7 @@ services:
         condition: service_healthy
 
   waha:
-    image: devlikeapro/waha:latest-2026.10.1
+    image: devlikeapro/waha:latest-2026.11.1
     # `platform` FIXADO por medição, não por hábito (#3032).
     #
     # O índice da tag acima publica UM arquivo só: `linux/amd64`. Medido em
@@ -101,7 +101,8 @@ services:
     #    {"architecture":"unknown","os":"unknown"}]
     #
     # e de novo em 2026-12-01 sobre `latest-2026.10.1`, pela API do Docker Hub
-    # (`/v2/repositories/devlikeapro/waha/tags/latest-2026.10.1`): só `amd64`.
+    # (`/v2/repositories/devlikeapro/waha/tags/latest-2026.10.1`): só `amd64`,
+    # e em 2026-12-07 sobre `latest-2026.11.1`, pela mesma API: só `amd64`.
     #
     # A tag irmã, a de arm64, é o espelho disso — só `linux/arm64`. Nenhuma das
     # duas é multi-arch, então "trocar por uma tag multi-arch" não existe para

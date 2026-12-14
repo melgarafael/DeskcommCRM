@@ -316,8 +316,18 @@ fi
 # construção local não depende do registro, e recusá-la aqui a anularia
 # justamente com o registro fora.
 PLATAFORMA_HOST="$(plataforma_oci_do_host "$(uname -m 2>/dev/null || true)" 2>/dev/null || true)"
-if [ "$PLATAFORMA_HOST" = linux/arm64 ] && ! build_local_pedido && ! preflight_plataforma_atualizacao "$TARGET_TAG" "$PLATAFORMA_HOST"; then
-  refuse "A versão $TARGET_TAG não está completa para $PLATAFORMA_HOST ou a WAHA configurada é incompatível. Não alterei banco, imagens nem código. Confira o registry e repita."
+if [ "$PLATAFORMA_HOST" = linux/arm64 ] && ! build_local_pedido; then
+  # O motivo vem da própria sonda, e não de uma frase fixa: falta do plugin
+  # buildx, imagem publicada pela metade e registro fora têm causas (e
+  # consertos) diferentes. Carimbar "não está completa... confira o registry"
+  # nas três mandava caçar rede numa VPS cuja rede está boa (#5821) — e a
+  # sonda já sabe dizer qual das três é.
+  if ! MOTIVO_PLATAFORMA="$(preflight_plataforma_atualizacao "$TARGET_TAG" "$PLATAFORMA_HOST" 2>&1)"; then
+    refuse "Atualização NÃO começou — nada foi parado, nada foi baixado, e a versão atual segue no ar.
+  Motivo: $MOTIVO_PLATAFORMA
+  Não alterei banco, imagens nem código. Resolva o motivo acima e rode de novo:
+    bash hostgator-setup-kit/update.sh"
+  fi
 fi
 if [ -n "$MESMA_TAG" ] && [ -n "$FORCE" ]; then
   # Com --force na mesma tag ninguém conferiu a imagem: quem chega aqui pediu
@@ -607,6 +617,13 @@ orientar_banco_incompleto() {
       c_ylw "  Num Supabase próprio, declare SUPABASE_DB_ADMIN_URL no .env — é ela que roda o schema — e"
       c_ylw "  repita a atualização:"
       c_ylw "    bash hostgator-setup-kit/update.sh --to $TARGET_TAG --force" ;;
+    *"modulo suspenso na atualizacao"*)
+      # A linha da conferência NOMEIA o módulo e manda olhar a coluna do motivo; o motivo
+      # e o dono da tabela saem de `relatar_modulos_suspensos`, logo acima (#5537). Sem esta
+      # ramificação o desfecho era "guarde a mensagem e peça ajuda" — opaco para uma causa
+      # que o banco já sabe responder.
+      c_ylw "  Há módulo opcional SUSPENSO: o motivo de cada um está listado acima, com o que fazer"
+      c_ylw "  quando é caso de dono de tabela." ;;
     *)
       c_ylw "  O resto dos erros acima repetir não cura: guarde a mensagem e peça ajuda." ;;
   esac
@@ -651,6 +668,10 @@ if [ -f supabase/baseline.sql ]; then
     # PERMISSÃO, que foi escrito justamente para ela.
     listar_erros_do_banco "$BANCO_INCOMPLETO" 20
     c_ylw "  O app pode ainda funcionar."
+    # O motivo do módulo suspenso vem do banco, num SELECT separado — a mensagem do
+    # baseline não o carrega de propósito, para não casar com a lista de benignos
+    # (ver `relatar_modulos_suspensos`, _common.sh). A falha desta leitura é muda.
+    relatar_modulos_suspensos "$TARGET_TAG" || true
     orientar_banco_incompleto
   fi
   # ── E AS REGRAS DE ISOLAMENTO SÃO CONFERIDAS ──────────────────────────────

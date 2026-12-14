@@ -27,6 +27,8 @@ import { MARCADOR_NAO_LIDA } from '@/lib/messaging/media/derivable';
 // A régua mora num módulo folha para a tela usar a mesma conta (ver o cabeçalho de lá).
 import { countPayloadTokens } from '@/lib/ai/estimativa-de-tokens';
 import { corpoComACitacao, semACitacao } from '../../agent/citacao-da-bolha';
+// #4880 (ponto 2) — o rótulo curto que o modelo devolve em `send_message.citando`.
+import { refDaMensagem } from '../../agent/citacao-do-envio';
 export { CHARS_PER_TOKEN, countPayloadTokens } from '@/lib/ai/estimativa-de-tokens';
 
 /** Knobs do payload (env LEAD_CONTEXT_*; defaults documentados no .env.example). */
@@ -82,6 +84,20 @@ export interface LeadContextMessage {
    * parseável por `Date.parse` (o offset preserva o instante exato).
    */
   sent_at: string;
+  /**
+   * O rótulo CURTO desta mensagem (#4880, ponto 2) — os 8 primeiros caracteres
+   * do id, que é o que o modelo vê no histórico e devolve em `send_message`
+   * (`citando`) para responder citando.
+   *
+   * Curto porque o prompt é caro: um UUID inteiro por mensagem custaria ~12
+   * tokens em cada uma das 20 da janela. Estável porque é prefixo do id — a
+   * janela pode deslizar entre duas leituras e o rótulo continua apontando para
+   * a MESMA linha (um índice posicional não continuaria).
+   *
+   * Ausente quando a linha não trouxe id (fixture antiga): sem rótulo, aquela
+   * mensagem não é citável, e o resto do histórico segue como sempre.
+   */
+  ref?: string;
   /** Metadados de mídia (Onda 3): presentes só em mensagens com mídia. */
   type?: string;
   media_storage_path?: string | null;
@@ -757,12 +773,16 @@ function fitToBudget(
     // escreveu como se fosse dele.
     const remetente =
       m.direction === 'inbound' ? lerRemetenteDeGrupo(m.metadata) : remetenteDaSaida(m, nomesDaEquipe);
+    // #4880 (ponto 2) — o rótulo que o modelo devolve em `send_message.citando`.
+    // Sem id não há rótulo, e a linha segue sem ele (o resto não muda).
+    const ref = refDaMensagem(m.id);
     return {
       direction: m.direction,
       body,
       // Hora de PAREDE do tenant, não UTC cru — ver o comentário de `sent_at` na
       // interface acima e o cabeçalho de `isoLocalComOffset`.
       sent_at: isoLocalComOffset(m.sent_at, fuso),
+      ...(ref !== null ? { ref } : {}),
       ...(remetente !== null &&
       (remetente.name !== null || remetente.phone !== null)
         ? { sender: { name: remetente.name, phone: remetente.phone } }

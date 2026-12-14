@@ -61,6 +61,24 @@ export function useUpdateAutomationRule() {
   });
 }
 
+/**
+ * Duplica a regra na MESMA organização (#6019). A rota recusa com as mesmas
+ * réguas do cadastro — `showApiError` mostra a mensagem nomeada no toast, do
+ * mesmo jeito que criar/editar mostram.
+ */
+export function useDuplicateAutomationRule() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) =>
+      apiClient.post<{ data: AutomationRuleRow }>(
+        `/api/v1/automation-rules/${id}/duplicate`,
+        undefined,
+      ),
+    onError: showApiError,
+    onSuccess: () => qc.invalidateQueries({ queryKey: RULES_KEY }),
+  });
+}
+
 export function useDeleteAutomationRule() {
   const qc = useQueryClient();
   return useMutation({

@@ -217,7 +217,9 @@ describe('o que muda por turno fica no FIM (#4668)', () => {
       TRANSPARENCIA_SYSTEM_BLOCK,
       AUTORIA_SYSTEM_BLOCK,
       CASES_SYSTEM_BLOCK,
-      ...blocosDeAgendaResidentes(FERRAMENTAS),
+      // O bloco da agenda é o ÚNICO residente composto ramo a ramo (#4260):
+      // nasce já no idioma do turno, então a expectativa acompanha o `es`.
+      ...blocosDeAgendaResidentes(FERRAMENTAS, 'es'),
       prompt,
       blocoDoModoDePrevia('sandbox'),
       BLOCO_DA_RESPOSTA_FALADA,

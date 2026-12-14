@@ -8,19 +8,40 @@ import {
 } from "@/lib/agendamento-mensagem/recorrencia";
 
 /**
- * Edição de uma mensagem de texto agendada: o texto, a série (recorrência, início,
- * término opcional) e o que fazer se o número estiver fora do ar. Contato e número
- * NÃO vêm do corpo: saem da conversa, lida pela sessão.
+ * Edição de uma mensagem agendada: o texto (ou só o anexo), a série (recorrência,
+ * início, término opcional) e o que fazer se o número estiver fora do ar. Contato
+ * e número NÃO vêm do corpo: saem da conversa, lida pela sessão.
  *
  * The client sends wall time (`inicio_local`, `YYYY-MM-DDTHH:mm`) with its IANA
  * time zone (`tz`). The server calculates the resulting instant.
  */
 const dataLocal = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "data_local_invalida");
 
-export const editarAgendamentoSchema = z
+/**
+ * O ANEXO (#5980), no vocabulário de `messages`: o caminho do arquivo no bucket
+ * `whatsapp-media` e o descritor que a rota de upload da conversa devolve.
+ *
+ * Nada de coluna `type`: o tipo da mensagem sai de `kindFromMime(media_mime)` na
+ * hora do envio — a MESMA função que o upload usa para classificar os bytes.
+ * Uma coluna que espelha a função diverge dela na primeira allowlist nova.
+ */
+const anexo = {
+  media_storage_path: z.string().trim().min(1).max(500).optional().nullable(),
+  media_filename: z.string().trim().min(1).max(200).optional().nullable(),
+  media_mime: z.string().trim().min(1).max(120).optional().nullable(),
+  media_size_bytes: z.number().int().positive().optional().nullable(),
+};
+
+const camposDoAgendamento = z
   .object({
     title: z.string().trim().max(120).optional().nullable(),
-    body: z.string().trim().min(1, "mensagem_vazia").max(4096),
+    /**
+     * Legenda: com anexo, o texto pode vir vazio (o WhatsApp manda a mídia sem
+     * legenda). Sem anexo, continua obrigatório — é a regra "o agendamento tem
+     * CONTEÚDO", conferida no `.refine` abaixo e também pelo check da tabela.
+     */
+    body: z.string().trim().max(4096).default(""),
+    ...anexo,
     recorrencia: z.enum(RECORRENCIAS).default("nenhuma"),
     intervalo_dias: z.number().int().min(1).max(365).optional().nullable(),
     inicio_local: dataLocal,
@@ -30,8 +51,21 @@ export const editarAgendamentoSchema = z
   })
   .strict();
 
+/** O que o agendamento leva: texto ou anexo. Vazio é o único corpo recusado. */
+function temConteudo(v: { body?: string; media_storage_path?: string | null }): boolean {
+  return Boolean(v.body && v.body.trim()) || Boolean(v.media_storage_path);
+}
+
+export const editarAgendamentoSchema = camposDoAgendamento.refine(temConteudo, {
+  message: "mensagem_vazia",
+  path: ["body"],
+});
+
 /** Criação: a edição mais a conversa onde o atendente agendou. */
-export const criarAgendamentoSchema = editarAgendamentoSchema.extend({ conversation_id: z.uuid() }).strict();
+export const criarAgendamentoSchema = camposDoAgendamento.extend({ conversation_id: z.uuid() }).strict().refine(temConteudo, {
+  message: "mensagem_vazia",
+  path: ["body"],
+});
 
 /** A regra de recorrência a partir do corpo validado. */
 export function regraDoCorpo(v: {

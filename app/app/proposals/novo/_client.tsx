@@ -1,11 +1,21 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Loader2, Search } from "lucide-react";
 
 import { showApiError } from "@/components/feedback/ApiErrorToast";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -26,70 +36,91 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useT } from "@/hooks/i18n/useT";
-import { diaDeHojeLocal } from "@/lib/ai/pacing-knobs";
 import { apiClient } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/types";
 import type { ApiSuccess } from "@/lib/api/wrappers";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
-import { filtrarNegocios } from "@/lib/propostas/filtrar-negocios";
-
-export interface LeadOption {
-  id: string;
-  title: string | null;
-  contact_id: string;
-  contact: {
-    id: string;
-    name: string | null;
-    display_name: string | null;
-    phone_number: string | null;
-  } | null;
-}
+import type { NegocioParaProposta } from "@/lib/propostas/buscar-negocios";
 
 interface NewProposalClientProps {
-  initialLeads: LeadOption[];
-  preselectedLeadId?: string;
-}
-
-/**
- * A validade padrão de uma proposta: HOJE + 15 dias, contando no calendário de
- * quem usa a tela (#2935). A soma acontece em data LOCAL e só então é
- * formatada; `toISOString()` convertia para UTC e, depois das 21h em Brasília,
- * o "hoje + 15" saía com 16 dias.
- */
-export function validadePadrao(agora: Date = new Date()): string {
-  const d = new Date(agora);
-  d.setDate(d.getDate() + 15);
-  return diaDeHojeLocal(d);
+  initialLeads: NegocioParaProposta[];
+  /** O negócio da ficha de onde a pessoa veio, mesmo fora da lista inicial. */
+  preselectedLead: NegocioParaProposta | null;
+  /** `YYYY-MM-DD`, já na validade e no fuso da organização. */
+  validadePadrao: string;
+  /** Descartar rascunho é de gestor, como na rota. */
+  podeDescartar: boolean;
 }
 
 export function NewProposalClient({
   initialLeads,
-  preselectedLeadId,
+  preselectedLead,
+  validadePadrao,
+  podeDescartar,
 }: NewProposalClientProps) {
   const t = useT();
   const router = useRouter();
 
-  // Data default: 15 dias no futuro, no calendário de quem usa a tela (#2935).
-  const dataValidadePadrao = useMemo(() => validadePadrao(), []);
-
-  const [leadId, setLeadId] = useState<string>(() => {
-    if (preselectedLeadId && initialLeads.some((l) => l.id === preselectedLeadId)) {
-      return preselectedLeadId;
-    }
-    return "";
-  });
+  const [selecionado, setSelecionado] = useState<NegocioParaProposta | null>(preselectedLead);
   const [buscaLead, setBuscaLead] = useState("");
+  const [resultado, setResultado] = useState<NegocioParaProposta[] | null>(null);
+  const [buscando, setBuscando] = useState(false);
+  const [buscaFalhou, setBuscaFalhou] = useState(false);
   const [titulo, setTitulo] = useState("");
-  const [validUntil, setValidUntil] = useState(dataValidadePadrao);
+  const [validUntil, setValidUntil] = useState(validadePadrao);
   const [condicoes, setCondicoes] = useState("");
   const [criando, setCriando] = useState(false);
+  const [rascunhoAbertoId, setRascunhoAbertoId] = useState<string | null>(null);
 
-  // Filtro de leads para facilitar busca caso haja muitos negócios (sem acento, #4413)
-  const leadsFiltrados = useMemo(
-    () => filtrarNegocios(initialLeads, buscaLead),
-    [initialLeads, buscaLead],
-  );
+  const leadId = selecionado?.id ?? "";
+  const termo = buscaLead.trim();
+  const semNegocios = initialLeads.length === 0 && !preselectedLead;
 
-  function getLeadLabel(lead: LeadOption): string {
+  function aoDigitarBusca(valor: string) {
+    const mudou = valor.trim() !== termo;
+    setBuscaLead(valor);
+    if (!mudou) return;
+    setResultado(null);
+    setBuscaFalhou(false);
+    setBuscando(valor.trim() !== "");
+  }
+
+  // A busca vai ao servidor: a lista inicial é só uma amostra dos mais recentes.
+  useEffect(() => {
+    if (termo === "") return;
+    const controller = new AbortController();
+    const espera = setTimeout(() => {
+      apiClient
+        .get<ApiSuccess<NegocioParaProposta[]>>(
+          `/api/v1/proposals/negocios?q=${encodeURIComponent(termo)}`,
+          { signal: controller.signal },
+        )
+        .then((res) => {
+          if (controller.signal.aborted) return;
+          setResultado(res.data);
+          setBuscando(false);
+        })
+        .catch((erro: unknown) => {
+          if (controller.signal.aborted) return;
+          setBuscando(false);
+          setBuscaFalhou(true);
+          showApiError(erro);
+        });
+    }, 300);
+    return () => {
+      clearTimeout(espera);
+      controller.abort();
+    };
+  }, [termo]);
+
+  const encontrados = termo === "" ? initialLeads : (resultado ?? []);
+  // O escolhido continua na lista mesmo fora da busca, senão o Select o apaga.
+  const opcoes =
+    selecionado && !encontrados.some((l) => l.id === selecionado.id)
+      ? [selecionado, ...encontrados]
+      : encontrados;
+
+  function getLeadLabel(lead: NegocioParaProposta): string {
     const nomeContato = rotuloDoContato(lead.contact);
     const tituloNegocio = lead.title ? `${lead.title} — ` : "";
     return `${tituloNegocio}${nomeContato}`;
@@ -97,7 +128,10 @@ export function NewProposalClient({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    await criar();
+  }
 
+  async function criar() {
     if (!leadId) {
       alert(t("Por favor, selecione o negócio associado à proposta."));
       return;
@@ -122,9 +156,28 @@ export function NewProposalClient({
       // Redireciona para o editor da proposta recém-criada
       router.push(`/app/proposals/${res.data.id}`);
     } catch (err) {
-      showApiError(err);
       setCriando(false);
+      const aberto = err instanceof ApiError && err.status === 409 ? err.details?.rascunho_aberto_id : undefined;
+      if (typeof aberto === "string") {
+        setRascunhoAbertoId(aberto);
+        return;
+      }
+      showApiError(err);
     }
+  }
+
+  async function descartarECriar() {
+    if (!rascunhoAbertoId) return;
+    setCriando(true);
+    try {
+      await apiClient.delete(`/api/v1/proposals/${rascunhoAbertoId}`);
+    } catch (err) {
+      setCriando(false);
+      showApiError(err);
+      return;
+    }
+    setRascunhoAbertoId(null);
+    await criar();
   }
 
   return (
@@ -150,7 +203,7 @@ export function NewProposalClient({
 
         <form onSubmit={handleSubmit}>
           <CardContent className="space-y-5">
-            {initialLeads.length === 0 ? (
+            {semNegocios ? (
               <div
                 role="alert"
                 className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300"
@@ -172,14 +225,14 @@ export function NewProposalClient({
                 {t("Negócio (Lead)")} <span className="text-destructive">*</span>
               </Label>
 
-              {initialLeads.length > 5 ? (
+              {!semNegocios ? (
                 <div className="relative mb-2">
                   <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
                   <Input
                     type="search"
                     placeholder={t("Filtrar negócio por título, cliente ou telefone…")}
                     value={buscaLead}
-                    onChange={(e) => setBuscaLead(e.target.value)}
+                    onChange={(e) => aoDigitarBusca(e.target.value)}
                     className="pl-8 text-sm"
                     disabled={criando}
                   />
@@ -188,26 +241,34 @@ export function NewProposalClient({
 
               <Select
                 value={leadId}
-                onValueChange={setLeadId}
-                disabled={criando || initialLeads.length === 0}
+                onValueChange={(id) => setSelecionado(opcoes.find((l) => l.id === id) ?? null)}
+                disabled={criando || semNegocios}
               >
                 <SelectTrigger id="lead-select" className="w-full">
                   <SelectValue placeholder={t("Selecione o negócio...")} />
                 </SelectTrigger>
                 <SelectContent className="max-h-60">
-                  {leadsFiltrados.length === 0 ? (
+                  {opcoes.map((lead) => (
+                    <SelectItem key={lead.id} value={lead.id}>
+                      {getLeadLabel(lead)}
+                    </SelectItem>
+                  ))}
+                  {opcoes.length === 0 ? (
                     <div className="p-3 text-center text-sm text-muted-foreground">
-                      {t("Nenhum negócio encontrado com este filtro.")}
+                      {buscando ? t("Buscando…") : t("Nenhum negócio encontrado com este filtro.")}
                     </div>
-                  ) : (
-                    leadsFiltrados.map((lead) => (
-                      <SelectItem key={lead.id} value={lead.id}>
-                        {getLeadLabel(lead)}
-                      </SelectItem>
-                    ))
-                  )}
+                  ) : null}
                 </SelectContent>
               </Select>
+              {termo !== "" && !buscaFalhou ? (
+                <p role="status" className="text-xs text-muted-foreground">
+                  {buscando
+                    ? t("Buscando…")
+                    : encontrados.length === 0
+                      ? t("Nenhum negócio encontrado com este filtro.")
+                      : t("Negócios encontrados: {n}.").replace("{n}", String(encontrados.length))}
+                </p>
+              ) : null}
               <p className="text-xs text-muted-foreground">
                 {t("A proposta será vinculada ao negócio e ao contato correspondente.")}
               </p>
@@ -273,7 +334,7 @@ export function NewProposalClient({
 
             <Button
               type="submit"
-              disabled={criando || !leadId || !titulo.trim() || initialLeads.length === 0}
+              disabled={criando || !leadId || !titulo.trim() || semNegocios}
             >
               {criando ? (
                 <>
@@ -287,6 +348,38 @@ export function NewProposalClient({
           </CardFooter>
         </form>
       </Card>
+
+      <AlertDialog
+        open={rascunhoAbertoId !== null}
+        onOpenChange={(aberto) => {
+          if (!aberto && !criando) setRascunhoAbertoId(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("Este negócio já tem um rascunho")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {podeDescartar
+                ? t("Você pode continuar o rascunho que já existe ou descartá-lo e criar um novo.")
+                : t("Continue o rascunho que já existe. Descartar é com um gestor.")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={criando}>{t("Cancelar")}</AlertDialogCancel>
+            {podeDescartar ? (
+              <Button variant="outline" disabled={criando} onClick={() => void descartarECriar()}>
+                {t("Descartar e criar novo")}
+              </Button>
+            ) : null}
+            <AlertDialogAction
+              disabled={criando}
+              onClick={() => router.push(`/app/proposals/${rascunhoAbertoId}`)}
+            >
+              {t("Abrir rascunho existente")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

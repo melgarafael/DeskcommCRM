@@ -158,6 +158,56 @@ export interface PacingKnobs {
 }
 
 /**
+ * O RITMO DE CONVERSAS NOVAS — o único freio que fala com quem digita (#5893).
+ *
+ * ═══ Por que este número existe, e por que ele NÃO freia ═══
+ *
+ * Os outros limites deste arquivo medem DISPARO: O número que estoura o teto de
+ * warm-up é o que manda 200 mensagens em laço. O risco medido na #5893 é outro:
+ * uma equipe de 13 pessoas no mesmo número abriu **81 conversas novas num dia e
+ * 29 numa hora**, quase todas iniciadas pela equipe, e o WhatsApp restringiu o
+ * número sem ninguém ser avisado. Velocidade de digitação não é o problema —
+ * VOLUME DE CONTATOS NOVOS é.
+ *
+ * Por isso este número ALERTA e nunca bloqueia: quem digita é uma pessoa
+ * atendendo alguém, e um 429 aqui seria o sistema recusando o trabalho para
+ * proteger um número que ninguém mandou proteger. O envio segue; o aviso é o
+ * produto.
+ *
+ * ═══ Os dois degraus ═══
+ *
+ * A régua é a do aquecimento, não uma nova: número em aquecimento tem teto
+ * baixo, número formado pode falar mais. "Aquecido" é `numeroJaAquecido`
+ * (`lib/ai/pacing-knobs`), a MESMA conta que decide o teto diário do motor —
+ * declarar "pular o aquecimento" na ficha move os dois de uma vez.
+ *
+ * Os valores são os do pedido (#5893): 5/h e 20/dia em aquecimento, 15/h e
+ * 60/dia formado. Ficam AQUI, e não em `channel_knobs` só, porque são o default
+ * de quem nunca abriu a ficha — a coluna da conexão (`conversas_novas_por_hora`,
+ * `conversas_novas_por_dia`) só sobrepõe.
+ *
+ * `limiarDeAtencao` é a fração em que a faixa aparece: 80% do limite, como
+ * pedido — avisar no limite exato avisaria depois de já ter passado.
+ */
+export interface LimitesDeConversasNovas {
+  /** Conversas novas permitidas na última hora (janela MÓVEL de 60 min). */
+  porHora: number;
+  /** Conversas novas permitidas nas últimas 24h (janela MÓVEL de 24h). */
+  porDia: number;
+}
+
+export const CONVERSAS_NOVAS: {
+  emAquecimento: LimitesDeConversasNovas;
+  aquecido: LimitesDeConversasNovas;
+  /** Fração do limite a partir da qual a faixa de atenção aparece (0 < x <= 1). */
+  limiarDeAtencao: number;
+} = {
+  emAquecimento: { porHora: 5, porDia: 20 },
+  aquecido: { porHora: 15, porDia: 60 },
+  limiarDeAtencao: 0.8,
+};
+
+/**
  * Limites de SANIDADE da edição de knobs no Console (FU-14) — validação de entrada do
  * operador, não defaults de comportamento. Moram aqui porque a doutrina proíbe número de
  * pacing fora deste módulo (scripts/lint-pacing.ts); o Console os importa em vez de

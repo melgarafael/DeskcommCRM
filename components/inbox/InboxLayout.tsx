@@ -11,6 +11,7 @@ import { useSelecaoEmLote } from "@/hooks/inbox/useSelecaoEmLote";
 import { estadoDaJanela } from "@/lib/channels/janela";
 import { recusaNotaDeVoz } from "@/lib/channels/capabilities";
 import { motivoDaJanelaFechada, motivoDoContato } from "@/lib/inbox/motivo-do-envio-bloqueado";
+import { canalMencionaEmGrupo } from "@/lib/channels/mencao-em-grupo";
 import { composerBloqueadoAteAssumir } from "@/lib/inbox/bloqueio-ate-assumir";
 import { JanelaFechadaAviso } from "@/components/inbox/JanelaFechadaAviso";
 import { NumeroForaDoAr } from "@/components/inbox/NumeroForaDoAr";
@@ -26,6 +27,7 @@ import {
 import { useConversation, isNotFound } from "@/hooks/inbox/useConversation";
 import { useParticipantesDaConversa } from "@/hooks/inbox/useParticipantesDaConversa";
 import { filtrarListaProtegida, useRecuperacaoDaConversa } from "@/hooks/inbox/useRecuperacaoDaConversa";
+import { useTrocaDeOrganizacaoDaConversa } from "@/hooks/inbox/useTrocaDeOrganizacaoDaConversa";
 import { ConversationList } from "./ConversationList";
 import { CoresDosCanaisProvider } from "@/hooks/channels/useCoresDosCanais";
 import { BarraDeAcoesEmLote } from "./BarraDeAcoesEmLote";
@@ -35,6 +37,8 @@ import { Composer, type ComposerHandle, type RascunhoDoComposer } from "./Compos
 import { ConversationHeader } from "./ConversationHeader";
 import { BotaoIniciarConversa } from "./PainelIniciarConversa";
 import { RetentionNotice } from "./RetentionNotice";
+import { AvisoDeRitmo } from "./AvisoDeRitmo";
+import { VagaDoAssistente } from "@/components/assistente-gerencial/VagaDoAssistente";
 import { CRMSidePanel } from "./CRMSidePanel";
 import { ColunaDaInbox } from "./ColunaDaInbox";
 import { gradeDoDesktop } from "@/lib/inbox/hierarquia-da-inbox";
@@ -766,6 +770,14 @@ function InboxNoEscopo({
   const participaDoAtendimento = participantes.data?.some((p) => p.user_id === user.id) === true;
   const selectionNotFound =
     estado === "sem-acesso" || (needsFetch && !single.isPending && !single.data && isNotFound(single.error));
+  /**
+   * O PUSH DE OUTRA EMPRESA (#5886): antes de acusar "fora do seu acesso", a
+   * tela pergunta se a conversa é de outra organização da qual a pessoa é
+   * membro — e, sendo, a empresa ativa troca (o mesmo caminho do seletor) e a
+   * página recarrega no mesmo link. A mensagem de erro fica só para quem
+   * realmente não é membro.
+   */
+  const trocandoDeOrganizacao = useTrocaDeOrganizacaoDaConversa(selectionNotFound ? selectedId : null);
 
   const colunas = colunasDoCelular(Boolean(selectedId) || estado === "sessao-expirada");
   // O teclado do celular, medido só com conversa aberta (ver `colunasDoCelular`).
@@ -863,6 +875,15 @@ function InboxNoEscopo({
     }
   }, [selectedId, searchParams, pathname, linhaPermitida, trocarSelecao, conversasDaLista, filters.search]);
   const handleVisibleChange = useCallback((ids: string[]) => setVisibleIds(ids), []);
+  const marcarLeitura = useCallback(
+    (id: string, naoLida: boolean) => {
+      // A conversa aberta é marcada como lida sozinha (`useMarkAsRead`): sem
+      // fechá-la, o "não lida" duraria um segundo e meio.
+      if (naoLida && id === selectedId) handleSelect(null);
+      lote.mutate({ ids: [id], action: naoLida ? "mark-unread" : "mark-read" });
+    },
+    [lote, selectedId, handleSelect],
+  );
   const handleFocusReply = useCallback(() => composerRef.current?.focus(), []);
   const handleClaim = useCallback(() => {
     if (!selectedConversation) return;
@@ -1248,6 +1269,16 @@ function InboxNoEscopo({
             onLimparFiltros={limparFiltrosAuxiliares}
             selecionados={selecao.selecionados}
             onAlternarSelecao={podeAgirEmLote ? selecao.alternar : undefined}
+            // Toque longo no cartão (#5589): entra no modo seleção já marcando
+            // a conversa tocada. Não desmarca ao repetir o gesto numa linha que
+            // já está marcada — o toque longo é porta de ENTRADA, não alternador.
+            onToqueLongoSelecao={
+              podeAgirEmLote
+                ? (id) => {
+                    if (!selecao.selecionados.has(id)) selecao.alternar(id);
+                  }
+                : undefined
+            }
             onSelecionarTodosVisiveis={
               podeAgirEmLote
                 ? () =>
@@ -1257,6 +1288,7 @@ function InboxNoEscopo({
                 : undefined
             }
             podeMarcarExemplo={podeMarcarExemplo}
+            onMarcarLeitura={podeAgirEmLote ? marcarLeitura : undefined}
           />
         </div>
       </ColunaDaInbox>
@@ -1302,6 +1334,9 @@ function InboxNoEscopo({
               {t("Conversas")}
             </Button>
             <div className="flex-1" />
+            {/* A camada da conversa cobre o botão flutuante do Assistente: a
+                entrada dele no celular é esta vaga (#6111). Vazia sem Assistente. */}
+            <VagaDoAssistente />
             {selectedConversation && (
               <Button
                 variant="ghost"
@@ -1418,6 +1453,10 @@ function InboxNoEscopo({
               />
             </div>
             <RetentionNotice conversationId={selectedConversation.id} />
+            {/* #5893: o volume de conversas NOVAS da conexão. Fica colada no
+                composer de propósito — é ali que a próxima conversa nova vai
+                nascer, e é ali que a decisão de abrir mais uma acontece. */}
+            <AvisoDeRitmo conversationId={selectedConversation.id} />
             {selectedConversation.contacts?.id && (
               <NumeroForaDoAr
                 key={`numero:${selectedConversation.id}`}
@@ -1456,7 +1495,9 @@ function InboxNoEscopo({
           </div>
         ) : selectionNotFound ? (
           <div className="flex h-full items-center justify-center px-6 text-center text-sm text-muted-foreground">
-            {t("Conversa não encontrada ou fora do seu acesso.")}
+            {trocandoDeOrganizacao
+              ? t("Verificando o acesso à conversa…")
+              : t("Conversa não encontrada ou fora do seu acesso.")}
           </div>
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
@@ -1470,6 +1511,12 @@ function InboxNoEscopo({
               key={rascunhoVivo ? `rascunho:${rascunhoVivo.conversationId}` : `composer:${editor.versao}`}
               ref={composerRef}
               conversationId={conversaDoComposer}
+              // #5879: o `@` da resposta menciona participantes só em grupo de
+              // canal que sabe mencionar — pergunta à capacidade, nunca ao nome.
+              mencaoNoGrupo={
+                selectedConversation?.is_group === true &&
+                canalMencionaEmGrupo(selectedConversation?.channel_sessions?.provider)
+              }
               suspenso={recuperando}
               rascunhoGuardado={editor.id === conversaDoComposer ? editor.rascunho : null}
               agendamentoLigado={

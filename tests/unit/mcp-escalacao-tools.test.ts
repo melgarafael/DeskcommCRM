@@ -86,6 +86,9 @@ function fazerSupabase(resolve: Resolver) {
           error: null,
         });
       }
+      // `patchDaConversa` (#6122): o banco devolve a LINHA escrita (objeto);
+      // uma lista seria lida como "a linha mudou desde a leitura".
+      if (funcao === "fn_conversation_patch") return Promise.resolve({ data: { id: CONV }, error: null });
       return Promise.resolve({ data: [{ id: CONV }], error: null });
     },
     // O lookup de NOME (issue #1539) fala com o endpoint admin do GoTrue. O
