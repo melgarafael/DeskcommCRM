@@ -512,7 +512,7 @@ function FormularioDoAviso({ estado }: { estado: EstadoDoAviso }) {
         <div className="flex flex-col gap-1.5" data-testid="bloco-do-modelo">
           <p className="text-sm font-medium">
             {t(
-              "O modelo vale só para avisos de casos e para o teste. Esta conexão não envia avisos de transferência para atendimento humano.",
+              "O modelo leva os avisos de casos, o teste e as automações com a ação \"Mensagem para a equipe\". Esta conexão não envia avisos de transferência para atendimento humano.",
             )}
           </p>
           <Label htmlFor="modelo">{t("Modelo aprovado que leva o aviso")}</Label>

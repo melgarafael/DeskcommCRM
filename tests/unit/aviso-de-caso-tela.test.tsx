@@ -187,7 +187,7 @@ describe("o número oficial com modelo aprovado (migration 9094)", () => {
     await user.click(select);
     await user.click(await screen.findByRole("option", { name: /Oficial/ }));
     const block = screen.getByTestId("bloco-do-modelo");
-    expect(block).toHaveTextContent(/só para avisos de casos e para o teste/i);
+    expect(block).toHaveTextContent(/leva os avisos de casos, o teste e as automações/i);
     expect(block).toHaveTextContent(warning);
 
     await user.click(select);
