@@ -9546,7 +9546,7 @@ alter table public.channel_sessions
   add column if not exists telegram_bot_id text,
   add column if not exists telegram_token_encrypted bytea;
 
--- twilio (migration 9673, canal de SMS — issue #4415) — colunas do fornecedor de
+-- twilio (migration 9718, canal de SMS — issue #4415) — colunas do fornecedor de
 -- SMS, nullable e antes das constraints que as referenciam.
 alter table public.channel_sessions
   add column if not exists twilio_phone_number_sid text,
@@ -9588,7 +9588,7 @@ alter table public.channel_sessions
 alter table public.channel_sessions
   add constraint channel_sessions_provider_check
   -- 'wacalls' (0233), 'zernio_social' (0368), 'datafy' (0387), 'telegram'
-  -- (9342), 'webchat' (9471) e 'twilio' (9673) somados AQUI — UM bloco só.
+  -- (9342), 'webchat' (9471) e 'twilio' (9718) somados AQUI — UM bloco só.
   check (provider = any (array['waha'::text, 'meta_cloud'::text, 'zernio'::text, 'wacalls'::text, 'zernio_social'::text, 'datafy'::text, 'telegram'::text, 'twilio'::text, 'webchat'::text]));
 end
 $x$;
@@ -9609,7 +9609,7 @@ alter table public.channel_sessions
     (provider = 'datafy'     and datafy_phone_number_id is not null) or
     -- Bot do Telegram (migration 9342): endereça pelo id do robô.
     (provider = 'telegram'   and telegram_bot_id      is not null) or
-    -- SMS (migration 9673): endereça pelo id do número no fornecedor.
+    -- SMS (migration 9718): endereça pelo id do número no fornecedor.
     (provider = 'twilio'     and twilio_phone_number_sid is not null) or
     -- Chat no site (9471): endereça pela chave pública do widget.
     (provider = 'webchat'    and webchat_public_key   is not null)
@@ -14861,7 +14861,7 @@ alter table public.webhook_events_log
 alter table public.webhook_events_log
   add constraint webhook_events_log_provider_check check (provider in (
     'waha', 'nuvemshop', 'generic', 'meta_cloud', 'zernio', 'datafy',
-    -- (migration 9673) o SMS: a rota genérica de canal arquiva o corpo cru
+    -- (migration 9718) o SMS: a rota genérica de canal arquiva o corpo cru
     -- com o provider da sessão antes de conferir a assinatura.
     'twilio',
     -- (migration 0601) os provedores de cobrança do revendedor. A linha deles
@@ -88763,8 +88763,8 @@ grant execute on function public.fn_upsert_wa_contact(uuid, text, text, text, te
 
 notify pgrst, 'reload schema';
 
--- ---- canal de SMS: o canal da conversa vem da conexão (migration 9673, #4415) ----
--- A PRIMEIRA metade do espelho da 9673. Fica DEPOIS do apêndice da 9664 (que
+-- ---- canal de SMS: o canal da conversa vem da conexão (migration 9718, #4415) ----
+-- A PRIMEIRA metade do espelho da 9718. Fica DEPOIS do apêndice da 9664 (que
 -- reescreveu esta função com a leitura antes do INSERT e gravava 'whatsapp'
 -- fixo) e ANTES da VARREDURA anon, que proíbe create function depois dela. É a
 -- ÚLTIMA definição de `fn_upsert_wa_conversation` no arquivo: o corpo da 9664
@@ -101664,7 +101664,7 @@ do $f$ begin perform public.fn_normalizar_posse_do_public(); end $f$;
 
 notify pgrst, 'reload schema';
 
--- ---- canal de SMS (migration 9673, issue #4415) ----
+-- ---- canal de SMS (migration 9718, issue #4415) ----
 -- O vocabulário (`channel_sessions.provider`, `channel_sessions_provider_ref_check`,
 -- `webhook_events_log_provider_check` e `conversations_channel_check`) e as
 -- colunas foram somados nos blocos ÚNICOS de cada constraint, lá em cima, e a

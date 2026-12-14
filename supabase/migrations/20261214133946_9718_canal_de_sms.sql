@@ -1,9 +1,9 @@
 -- manifest: canal de SMS (#4415) — fn_upsert_wa_conversation tira o canal da conexão (sms), colunas do número e da conta do fornecedor de SMS, provider 'twilio' nos CHECKs de channel_sessions e webhook_events_log, canal 'sms' em conversations, e um número de SMS = uma conexão ativa, e uma conexão de SMS ativa por organização
 --
--- 9673 · Canal de SMS (issue #4415). Nasceu como 9364 no PR #4574; virou 9611 ao
+-- 9718 · Canal de SMS (issue #4415). Nasceu como 9364 no PR #4574; virou 9611 ao
 -- juntar com a main de 01/12/2026, 9623 em 02/12, quando a 9611 da main (tag de
 -- contato novo) entrou antes, 9634 em 03/12, porque a 9623 também estava em
--- dois PRs abertos, e 9673 em 08/12: a 9664 da main reescreveu
+-- dois PRs abertos, e 9718 em 08/12: a 9664 da main reescreveu
 -- `fn_upsert_wa_conversation` (leitura antes do INSERT) com 'whatsapp' fixo, e
 -- roda depois de qualquer número menor. Esta migration precisa vir DEPOIS dela,
 -- e o corpo abaixo é o da 9664 com o canal tirado da conexão.
@@ -36,8 +36,8 @@
 -- recusaria a linha e a entrada do SMS ficaria sem o único registro do que o
 -- fornecedor mandou. `conversations_channel_check` ganha `sms`.
 --
--- As listas são as da main de 01/12/2026 (com o Telegram da 9342, o chat no site
--- da 9471, o TikTok e o Efi da 9418) mais o SMS: recriar o CHECK sem um valor que
+-- As listas são as da main de 14/12/2026 (com o Telegram da 9342, o chat no site
+-- da 9471, o TikTok e o Efi da 9418 e a Loja Integrada da 9714) mais o SMS: recriar o CHECK sem um valor que
 -- já existe derrubaria o outro canal. Quem mexer nestas listas depois soma aqui E
 -- no bloco único do baseline.
 --
@@ -87,7 +87,7 @@ alter table public.webhook_events_log
 alter table public.webhook_events_log
   add constraint webhook_events_log_provider_check check (provider in (
     'waha', 'nuvemshop', 'generic', 'meta_cloud', 'zernio', 'datafy', 'telegram', 'twilio',
-    'stripe', 'asaas', 'efi'
+    'stripe', 'asaas', 'efi', 'loja_integrada'
   ));
 
 alter table public.conversations
