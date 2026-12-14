@@ -4498,6 +4498,13 @@ async function executarTurnoDoAgente(
     return [];
   });
   const evidenciasComerciais = criarEvidenciasComerciaisDoTurno(fontesQueProvamOferta);
+  // #6096 — a memória da organização entra como evidência comercial do turno: é
+  // texto que uma PESSOA da empresa escreveu, e é onde quem configura o produto
+  // põe preço, condições e diferenciais. Sem isto, agente sem material ligado (o
+  // caso de quem só tem a chave da Anthropic, sem embedding) tinha "gratuito",
+  // "incluso" e "garantia" vetados mesmo com a política escrita na memória.
+  // O filtro de autoria mora no registrador: anotação do próprio agente não prova.
+  evidenciasComerciais.registrarMemoriaDaOrganizacao(orgMemory);
   // `imagem_url` só vale para endereço que uma ferramenta de dados devolveu neste turno.
   const procedenciaDeImagens = criarProcedenciaDeImagens();
   const efeitosDoTurno = criarEfeitoDasEscrituras();
