@@ -49,6 +49,7 @@ import {
 } from "@/lib/contacts/para-a-agenda-do-celular";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import { buscaEmLotes } from "@/lib/supabase/em-lotes";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -100,13 +101,16 @@ export async function POST(req: NextRequest): Promise<Response> {
   }
 
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("contacts")
-    .select(COLUNAS)
-    .in("id", corpo.data.ids)
-    .eq("organization_id", authz.org.orgId)
-    .eq("kind", "person")
-    .is("is_merged_into", null);
+  // The browser sends a POST, but PostgREST puts the IDs in the URL of each read.
+  const { data, error } = await buscaEmLotes(corpo.data.ids, (ids) =>
+    supabase
+      .from("contacts")
+      .select(COLUNAS)
+      .in("id", ids)
+      .eq("organization_id", authz.org.orgId)
+      .eq("kind", "person")
+      .is("is_merged_into", null),
+  );
 
   if (error) {
     return fail(

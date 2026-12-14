@@ -6,6 +6,7 @@
  * sobre linhas em memória. Assim, tirar um filtro da rota muda o que volta, e o
  * teste fica vermelho — em vez de só conferir que um método foi chamado.
  */
+import { createClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
@@ -94,6 +95,32 @@ const lote = (ids: string[]) =>
 
 const cartoes = (texto: string) => texto.match(/BEGIN:VCARD/g)?.length ?? 0;
 
+// Let the real client encode the filter. A query builder mock never sees the
+// 8 KiB request limit that also applies to the CSV importer.
+function contactGateway(failOnRequest?: number) {
+  const urls: URL[] = [];
+  const db = createClient("http://localhost", "test", {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: {
+      fetch: async (input) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        urls.push(url);
+        if (Buffer.byteLength(url.pathname + url.search) > 8192) {
+          return new Response("URI too long", { status: 414 });
+        }
+        if (urls.length === failOnRequest) {
+          return Response.json({ message: "Failed to read contacts" }, { status: 400 });
+        }
+        // Return each batch in reverse order to exercise selection order across batches.
+        const ids = url.searchParams.get("id")!.slice(4, -1).split(",");
+        return Response.json(ids.reverse().map((id) => ({ id, name: id })));
+      },
+    },
+  });
+  deps.from.mockImplementation((table: string) => db.from(table));
+  return urls;
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   deps.papel.atual = "manager";
@@ -154,6 +181,33 @@ describe("POST do lote", () => {
 
   it("seleção só de outra organização devolve 404", async () => {
     expect((await lote([id(2)])).status).toBe(404);
+    expect(deps.audit).not.toHaveBeenCalled();
+  });
+
+  it("exports 500 contacts in selection order with the same filters on every request", async () => {
+    const urls = contactGateway();
+    const ids = Array.from({ length: 500 }, (_, i) => id(1000 + i));
+    const res = await lote(ids);
+
+    expect(res.status).toBe(200);
+    const names = Array.from((await res.text()).matchAll(/^FN:(.+)$/gm), (match) => match[1]);
+    expect(names).toEqual(ids);
+    for (const url of urls) {
+      expect(url.searchParams.get("organization_id")).toBe(`eq.${ORG}`);
+      expect(url.searchParams.get("kind")).toBe("eq.person");
+      expect(url.searchParams.get("is_merged_into")).toBe("is.null");
+    }
+    expect(deps.audit).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not return a partial file or log success when a later batch fails", async () => {
+    const urls = contactGateway(2);
+    const res = await lote(Array.from({ length: 200 }, (_, i) => id(1000 + i)));
+
+    expect(urls.length).toBeGreaterThan(1);
+    expect(res.status).toBe(500);
+    expect(res.headers.has("Content-Disposition")).toBe(false);
+    expect(await res.text()).not.toContain("BEGIN:VCARD");
     expect(deps.audit).not.toHaveBeenCalled();
   });
 
