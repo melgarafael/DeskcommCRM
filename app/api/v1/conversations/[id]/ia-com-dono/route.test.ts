@@ -1,19 +1,29 @@
 /**
- * O MODO "IA COM O DONO" NA ROTA (#3967, fatia 1).
+ * O MODO "IA COM O DONO" NA ROTA (#3967, fatia 1) — e a escrita por CHAVE (#6122).
  *
  * O que este arquivo mede: o CONTRATO DE ESCRITA da rota. O ponto da issue é que
  * a conversa ganha a IA sem perder o dono, então o teste não olha só a resposta
- * 200 — ele olha o PAYLOAD do UPDATE:
+ * 200 — ele olha o PEDIDO que a rota manda para `fn_conversation_patch`:
  *
- *   - escreve `metadata.ai_com_dono` e `bot_silenced_until`, e MAIS NADA;
+ *   - grava `metadata.ai_com_dono` e `bot_silenced_until`, e MAIS NADA;
+ *   - NÃO carrega cópia do resto do jsonb — é a ausência dela que impede a rota
+ *     de desfazer a chave que outro módulo gravou entre a leitura e a escrita
+ *     (o defeito medido na #6122: a troca de setor apagava `ai_com_dono`);
  *   - não toca `assigned_to_user_id`/`assignee_kind`/`assigned_at`/`status`/
  *     contadores — é a ausência de escrita que prova "a conversa não perdeu o
  *     dono nem saiu da fila";
  *   - não chama `fn_conversation_assign` (o `release`/claim da RPC) em nenhum
  *     caminho.
  *
+ * A preservação do que os OUTROS módulos gravaram não se prova aqui (o dublê não
+ * é o Postgres): ela mora em
+ * `tests/invariants/conversa-metadata-escrita-por-chave.test.ts`, com a função
+ * de verdade. Aqui se prova o que a rota PEDE.
+ *
  * ─── SABOTAGEM ─────────────────────────────────────────────────────────────
- * - Acrescentar `assigned_to_user_id: null` ao UPDATE: "escreve SÓ metadata e
+ * - Voltar a montar `metadata` a partir da leitura (`{ ...conv.metadata, ... }`):
+ *   "não carrega cópia do resto do jsonb" acusa.
+ * - Acrescentar `assigned_to_user_id: null` às colunas: "escreve SÓ a chave e o
  *   silêncio" acusa.
  * - Trocar `bot_silenced_until: null` por `SILENCIO_DURAVEL` no ramo de ligar:
  *   "ligar limpa o silêncio" acusa (e é o que faria o gate calar a IA).
@@ -51,30 +61,45 @@ interface Linha {
   contacts?: { force_human: boolean | null; ai_opt_out: boolean | null; is_blocked: boolean | null } | null;
 }
 
+/** O pedido que a rota manda para `fn_conversation_patch` (migration 9715). */
+type PedidoDoPatch = {
+  p_organization_id?: string;
+  p_conversation_id?: string;
+  p_metadata_set?: Record<string, unknown>;
+  p_metadata_remove?: string[];
+  p_columns?: Record<string, unknown>;
+  p_expect?: Record<string, unknown> | null;
+};
+
 /**
- * Dublê do client de request. Guarda o payload do UPDATE em `escritas` — é dele
- * que saem as asserções de "só isto foi escrito". `rpc` existe para provar que a
- * rota NÃO passa por `fn_conversation_assign`.
+ * Dublê do client de request. Guarda o PEDIDO do patch em `patch` — é dele que
+ * saem as asserções de "só isto foi escrito". `rpc` existe também para provar
+ * que a rota NÃO passa por `fn_conversation_assign`.
+ *
+ * Não há `update` no dublê de propósito: se a rota voltar a escrever o objeto
+ * inteiro por PATCH, o teste quebra em vez de passar medindo o payload errado.
  */
 function duble(linha: Linha | null) {
-  const estado = { payload: null as Record<string, unknown> | null, rpc: [] as string[] };
+  const estado = { patch: null as PedidoDoPatch | null, rpc: [] as string[] };
   const base: Record<string, unknown> = {};
   base.select = () => base;
   base.eq = () => base;
   base.maybeSingle = async () => ({ data: linha, error: null });
-  base.update = (payload: Record<string, unknown>) => {
-    estado.payload = payload;
-    const depois: Record<string, unknown> = {};
-    depois.eq = () => depois;
-    depois.select = () => depois;
-    depois.maybeSingle = async () => ({ data: { id: CONVERSA, ...linha, ...payload }, error: null });
-    return depois;
-  };
   const client = {
     from: () => base,
-    rpc: async (nome: string) => {
+    rpc: async (nome: string, pedido?: PedidoDoPatch) => {
       estado.rpc.push(nome);
-      return { data: null, error: null };
+      if (nome !== "fn_conversation_patch") return { data: null, error: null };
+      estado.patch = pedido ?? null;
+      if (!linha) return { data: null, error: null };
+      // A função de verdade grava SÓ as chaves nomeadas; o dublê faz o mesmo,
+      // para a resposta da rota sair com o metadata que o banco devolveria.
+      const metadata: Record<string, unknown> = {
+        ...((linha.metadata as Record<string, unknown> | null) ?? {}),
+        ...(pedido?.p_metadata_set ?? {}),
+      };
+      for (const chave of pedido?.p_metadata_remove ?? []) delete metadata[chave];
+      return { data: { ...linha, ...(pedido?.p_columns ?? {}), metadata }, error: null };
     },
   };
   vi.mocked(createClient).mockResolvedValue(client as never);
@@ -118,7 +143,7 @@ beforeEach(() => {
 });
 
 describe("ia-com-dono: ligar", () => {
-  it("escreve metadata.ai_com_dono e limpa o silêncio — e MAIS NADA (o dono fica)", async () => {
+  it("grava metadata.ai_com_dono e limpa o silêncio — e MAIS NADA (o dono fica)", async () => {
     const estado = duble(comDono());
     const res = await chamar({ ligado: true });
     const corpo = await res.json();
@@ -128,19 +153,22 @@ describe("ia-com-dono: ligar", () => {
     // O dono é o mesmo antes e depois: a resposta o devolve por nome.
     expect(corpo.data.dono_preservado).toBe(EU);
 
-    const payload = estado.payload!;
-    expect(Object.keys(payload).sort()).toEqual(["bot_silenced_until", "metadata"]);
-    expect(payload.bot_silenced_until).toBeNull();
-    expect(payload.metadata).toEqual({ handoff_tecnico: { chamado: "T-1" }, ai_com_dono: true });
+    const pedido = estado.patch!;
+    expect(pedido.p_metadata_set).toEqual({ ai_com_dono: true });
+    expect(pedido.p_metadata_remove).toEqual([]);
+    expect(pedido.p_columns).toEqual({ bot_silenced_until: null });
+    expect(pedido.p_expect ?? null).toBeNull();
+    expect(pedido.p_organization_id).toBe(ORG);
+    expect(pedido.p_conversation_id).toBe(CONVERSA);
   });
 
   it("NÃO chama fn_conversation_assign: nenhum release, nenhum claim", async () => {
     const estado = duble(comDono());
     await chamar({ ligado: true });
-    expect(estado.rpc).toEqual([]);
+    expect(estado.rpc).toEqual(["fn_conversation_patch"]);
   });
 
-  it("preserva as outras marcas do jsonb (handoff_tecnico, devolucao_ao_rodizio)", async () => {
+  it("NÃO carrega cópia do resto do jsonb — a chave dos outros não vai junto", async () => {
     const estado = duble(
       comDono({
         metadata: {
@@ -152,7 +180,24 @@ describe("ia-com-dono: ligar", () => {
     );
     await chamar({ ligado: true });
 
-    expect(estado.payload!.metadata).toEqual({
+    // Se a rota voltasse a mandar o objeto inteiro, ele viria aqui — e o módulo
+    // que escrevesse no meio do caminho perderia a chave. O pedido só tem a
+    // NOSSA chave.
+    expect(estado.patch!.p_metadata_set).toEqual({ ai_com_dono: true });
+    expect(JSON.stringify(estado.patch)).not.toContain("handoff_tecnico");
+    expect(JSON.stringify(estado.patch)).not.toContain("devolucao_ao_rodizio");
+  });
+
+  it("a resposta traz o metadata que o BANCO devolveu (o resto continua lá)", async () => {
+    duble(
+      comDono({
+        metadata: { handoff_tecnico: { chamado: "T-9" }, devolucao_ao_rodizio: { devolucoes: 2 } },
+      }),
+    );
+    const res = await chamar({ ligado: true });
+    const corpo = await res.json();
+
+    expect(corpo.data.conversation.metadata).toEqual({
       handoff_tecnico: { chamado: "T-9" },
       devolucao_ao_rodizio: { devolucoes: 2 },
       ai_com_dono: true,
@@ -166,7 +211,7 @@ describe("ia-com-dono: ligar", () => {
 
     expect(res.status).toBe(409);
     expect(corpo.error.message).toContain("não tem atendente");
-    expect(estado.payload).toBeNull();
+    expect(estado.patch).toBeNull();
   });
 });
 
@@ -179,11 +224,12 @@ describe("ia-com-dono: desligar", () => {
     expect(res.status).toBe(200);
     expect(corpo.data.ai_com_dono).toBe(false);
 
-    const payload = estado.payload!;
-    expect(Object.keys(payload).sort()).toEqual(["bot_silenced_until", "metadata"]);
-    expect(payload.bot_silenced_until).toBe("infinity");
+    const pedido = estado.patch!;
     // Desligar REMOVE a chave: quem nunca ligou tem o mesmo jsonb de antes.
-    expect(payload.metadata).toEqual({});
+    expect(pedido.p_metadata_remove).toEqual(["ai_com_dono"]);
+    expect(pedido.p_metadata_set).toEqual({});
+    expect(pedido.p_columns).toEqual({ bot_silenced_until: "infinity" });
+    expect(corpo.data.conversation.metadata).toEqual({});
   });
 
   it("desligar não exige dono (é o caminho de saída, não de entrada)", async () => {
@@ -191,7 +237,18 @@ describe("ia-com-dono: desligar", () => {
     const res = await chamar({ ligado: false });
 
     expect(res.status).toBe(200);
-    expect(estado.payload!.metadata).toEqual({ handoff_tecnico: { chamado: "T-1" } });
+    expect(estado.patch!.p_metadata_remove).toEqual(["ai_com_dono"]);
+  });
+
+  it("desligar não apaga a chave dos outros módulos", async () => {
+    const estado = duble(comDono({ metadata: { ai_com_dono: true, handoff_tecnico: { chamado: "T-1" } } }));
+    const res = await chamar({ ligado: false });
+    const corpo = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(estado.patch!.p_metadata_remove).toEqual(["ai_com_dono"]);
+    expect(JSON.stringify(estado.patch)).not.toContain("handoff_tecnico");
+    expect(corpo.data.conversation.metadata).toEqual({ handoff_tecnico: { chamado: "T-1" } });
   });
 });
 
@@ -207,7 +264,7 @@ describe("ia-com-dono: recusas (trava do contato e conversa encerrada)", () => {
 
     expect(res.status).toBe(409);
     expect(corpo.error.message).toContain(trecho);
-    expect(estado.payload).toBeNull();
+    expect(estado.patch).toBeNull();
   });
 
   it.each([
@@ -218,7 +275,7 @@ describe("ia-com-dono: recusas (trava do contato e conversa encerrada)", () => {
     const res = await chamar({ ligado: true });
 
     expect(res.status).toBe(409);
-    expect(estado.payload).toBeNull();
+    expect(estado.patch).toBeNull();
   });
 
   it("conversa inexistente: 404", async () => {
@@ -232,7 +289,7 @@ describe("ia-com-dono: recusas (trava do contato e conversa encerrada)", () => {
     const res = await chamar({ ligado: "sim" });
 
     expect(res.status).toBe(400);
-    expect(estado.payload).toBeNull();
+    expect(estado.patch).toBeNull();
   });
 });
 
@@ -247,7 +304,7 @@ describe("ia-com-dono: permissões da casa", () => {
 
     expect(res.status).toBe(403);
     expect(requireRole).not.toHaveBeenCalled();
-    expect(estado.payload).toBeNull();
+    expect(estado.patch).toBeNull();
   });
 
   it("agent que NÃO é o dono não liga a IA na conversa do colega: 403 e nada é escrito", async () => {
@@ -257,7 +314,7 @@ describe("ia-com-dono: permissões da casa", () => {
 
     expect(res.status).toBe(403);
     expect(corpo.error.code).toBe("forbidden");
-    expect(estado.payload).toBeNull();
+    expect(estado.patch).toBeNull();
   });
 
   it.each(["manager", "admin"])("%s liga a IA na conversa de outro atendente (o dono fica)", async (role) => {
@@ -268,7 +325,7 @@ describe("ia-com-dono: permissões da casa", () => {
 
     expect(res.status).toBe(200);
     expect(corpo.data.dono_preservado).toBe(OUTRO);
-    expect(estado.payload!.bot_silenced_until).toBeNull();
+    expect(estado.patch!.p_columns).toEqual({ bot_silenced_until: null });
   });
 
   it("agent que não é o dono DESLIGA (como o pausar): 200", async () => {
@@ -276,7 +333,7 @@ describe("ia-com-dono: permissões da casa", () => {
     const res = await chamar({ ligado: false });
 
     expect(res.status).toBe(200);
-    expect(estado.payload!.bot_silenced_until).toBe("infinity");
+    expect(estado.patch!.p_columns).toEqual({ bot_silenced_until: "infinity" });
   });
 
   it("viewer não escreve (requireRole 'agent' recusa)", async () => {
@@ -289,6 +346,6 @@ describe("ia-com-dono: permissões da casa", () => {
     const res = await chamar({ ligado: true });
 
     expect(res.status).toBe(403);
-    expect(estado.payload).toBeNull();
+    expect(estado.patch).toBeNull();
   });
 });
