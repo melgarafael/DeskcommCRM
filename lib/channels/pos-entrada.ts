@@ -149,6 +149,15 @@ export interface EntradaDeMensagem {
    * nascia com `source = 'whatsapp'`.
    */
   canal?: string;
+  /**
+   * Resposta própria do CANAL para esta mensagem, sem IA (chat no site: atalho com resposta
+   * pronta). Roda no ponto do despacho, depois de demanda, campanha e follow-up, como o menu de
+   * atendimento sem IA: `true` = o canal respondeu, e o turno do agente NÃO é pedido para esta
+   * mensagem; `false` ou exceção = segue o caminho de sempre (menu, depois agente).
+   *
+   * Ausente em todos os outros canais: nada muda para eles.
+   */
+  respostaDoCanal?: () => Promise<boolean>;
 }
 
 /**
@@ -1277,6 +1286,31 @@ async function pedirDespachoDoAgente(admin: Admin, entrada: EntradaDeMensagem): 
       organization_id: entrada.organizationId,
       detail: err instanceof Error ? err.message.slice(0, 120) : "unknown",
     });
+  }
+
+  // O canal tem resposta própria para esta mensagem (chat no site: atalho com
+  // resposta pronta). Se ela saiu, o agente não é chamado para ESTA entrada: o
+  // texto fixo já respondeu, e um turno responderia por cima. Se não saiu (ou
+  // lançou), a mensagem segue como qualquer outra — o silêncio é o pior desfecho.
+  if (entrada.respostaDoCanal) {
+    let respondeu = false;
+    try {
+      respondeu = await entrada.respostaDoCanal();
+    } catch (err) {
+      logger.warn("pos-entrada: resposta do canal falhou — segue o caminho de sempre", {
+        organization_id: entrada.organizationId,
+        conversation_id: entrada.conversationId,
+        detail: err instanceof Error ? err.message.slice(0, 120) : "unknown",
+      });
+    }
+    if (respondeu) {
+      logger.info("pos-entrada: o canal respondeu por conta própria — IA não despachada", {
+        organization_id: entrada.organizationId,
+        conversation_id: entrada.conversationId,
+        origem: entrada.origem,
+      });
+      return;
+    }
   }
 
   // O menu não lança: qualquer desfecho dele é um `tratado` booleano, e

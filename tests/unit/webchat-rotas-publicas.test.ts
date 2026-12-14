@@ -623,3 +623,92 @@ describe("POST /api/v1/webchat/mensagens", () => {
     expect(h.ingerir.mock.calls[0]![1]).not.toHaveProperty("contexto");
   });
 });
+
+describe("POST /api/v1/webchat/mensagens · atalho com resposta pronta", () => {
+  const RESPOSTA = "Claro! Para qual cidade?\n[[Campinas]]\n[[Santos]]";
+  const TEMA = {
+    webchat_tema: {
+      atalhos: [
+        { rotulo: "Quero um orçamento", icone: "obra", resposta: RESPOSTA },
+        { rotulo: "Onde comprar", icone: "loja" },
+      ],
+    },
+  };
+  type Pedido = { mensagemId: string; respostaPronta?: string };
+
+  beforeEach(() => {
+    h.contador.clear();
+    h.logErro.mockClear();
+    cenario("ok", TEMA);
+    h.ingerir.mockReset();
+    // Como a ingestão real: só devolve `resposta` quando recebeu o texto da resposta pronta.
+    h.ingerir.mockImplementation(async (_banco: unknown, p: Pedido) => ({
+      status: "ingested",
+      conversationId: "conversa-de-teste",
+      messageId: p.mensagemId,
+      ...(p.respostaPronta
+        ? { resposta: { id: "saida-1", texto: p.respostaPronta, em: "2026-11-20T12:00:01.000Z" } }
+        : {}),
+    }));
+  });
+
+  function enviar(corpo: Record<string, unknown>) {
+    return mensagens(pedido("mensagens", { mensagem_id: randomUUID(), ...corpo }, tokenDeVisitante()));
+  }
+  function pedidoDaIngestao(): Pedido {
+    return h.ingerir.mock.calls[0]![1] as Pedido;
+  }
+
+  it("índice de um atalho com resposta e texto igual ao rótulo: a resposta sai da configuração e volta no 201", async () => {
+    const r = await resposta(await enviar({ texto: "Quero um orçamento", atalho: 0 }));
+    expect(r.status).toBe(201);
+    expect(pedidoDaIngestao().respostaPronta).toBe(RESPOSTA);
+    expect((r.body as { data: Record<string, unknown> }).data.resposta).toEqual({
+      id: "saida-1",
+      texto: RESPOSTA,
+      em: "2026-11-20T12:00:01.000Z",
+    });
+  });
+
+  it("o texto da resposta nunca vem do corpo: campo `resposta` no pedido dá 422 e nada é gravado", async () => {
+    const r = await enviar({ texto: "Quero um orçamento", atalho: 0, resposta: "texto escolhido pelo visitante" });
+    expect(r.status).toBe(422);
+    expect(h.ingerir).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["atalho sem resposta pronta", { texto: "Onde comprar", atalho: 1 }],
+    ["índice que não existe na configuração", { texto: "Quero um orçamento", atalho: 5 }],
+    ["texto que não é o rótulo daquele atalho", { texto: "Me diga outra coisa", atalho: 0 }],
+    ["rótulo de outro atalho", { texto: "Onde comprar", atalho: 0 }],
+    ["pedido sem índice", { texto: "Quero um orçamento" }],
+  ])("%s: mensagem comum, sem resposta pronta (segue para a IA)", async (_nome, corpo) => {
+    const r = await resposta(await enviar(corpo));
+    expect(r.status).toBe(201);
+    expect(h.ingerir).toHaveBeenCalledTimes(1);
+    expect(pedidoDaIngestao()).not.toHaveProperty("respostaPronta");
+    expect((r.body as { data: Record<string, unknown> }).data).not.toHaveProperty("resposta");
+  });
+
+  it.each([8, -1, 1.5, "0", null, [0]])("índice inválido (%j) dá 422", async (atalho) => {
+    const r = await enviar({ texto: "Quero um orçamento", atalho });
+    expect(r.status).toBe(422);
+    expect(h.ingerir).not.toHaveBeenCalled();
+  });
+
+  it("canal sem tema: o índice não vale nada, e a mensagem é comum", async () => {
+    cenario("ok");
+    const r = await resposta(await enviar({ texto: "Quero um orçamento", atalho: 0 }));
+    expect(r.status).toBe(201);
+    expect(pedidoDaIngestao()).not.toHaveProperty("respostaPronta");
+  });
+
+  it("o mesmo limite das mensagens: o 21º envio com atalho em um minuto dá 429", async () => {
+    for (let i = 0; i < 20; i += 1) {
+      expect((await enviar({ texto: "Quero um orçamento", atalho: 0 })).status).toBe(201);
+    }
+    const r = await enviar({ texto: "Quero um orçamento", atalho: 0 });
+    expect(r.status).toBe(429);
+    expect(h.ingerir).toHaveBeenCalledTimes(20);
+  });
+});

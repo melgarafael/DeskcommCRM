@@ -31,6 +31,14 @@ vi.mock("@/lib/channels/pos-entrada", () => ({
 vi.mock("@/lib/channels/marcar-conversa", () => ({
   marcarConversaComMensagem: vi.fn(async () => undefined),
 }));
+// A porta de envio da resposta pronta tem o próprio arquivo de teste; aqui importa QUANDO ela é chamada.
+vi.mock("@/lib/channels/webchat/resposta-pronta", () => ({
+  enviarRespostaPronta: vi.fn(async (_admin: unknown, p: { texto: string }) => ({
+    id: "saida-1",
+    texto: p.texto,
+    em: "2026-11-20T12:00:01.000Z",
+  })),
+}));
 // `normalizarUtm` fica real; só a gravação da origem vira dublê. O padrão devolve `true` (gravou).
 vi.mock("@/lib/leads/origem-do-site", async (importOriginal) => {
   const real = await importOriginal<object>();
@@ -41,6 +49,7 @@ const { ingerirMensagemDoChat, NOME_DO_VISITANTE } = await import("@/lib/channel
 const { aplicarEfeitosPosEntrada } = await import("@/lib/channels/pos-entrada");
 const { marcarConversaComMensagem } = await import("@/lib/channels/marcar-conversa");
 const { estamparOrigemDaPagina } = await import("@/lib/leads/origem-do-site");
+const { enviarRespostaPronta } = await import("@/lib/channels/webchat/resposta-pronta");
 
 const ORG = "org-1";
 const CS = "cs-1";
@@ -60,6 +69,7 @@ type Sobre = Partial<{
   contato: { nome?: string; telefone?: string; email?: string } | undefined;
   coleta: Partial<Record<"nome" | "telefone" | "email", "oculto" | "opcional" | "obrigatorio">> | undefined;
   contexto: { href?: string; referrer?: string; utm?: Record<string, string> } | undefined;
+  respostaPronta: string | undefined;
 }>;
 
 function cenario(linhas: Linhas = {}): Falso {
@@ -618,5 +628,124 @@ describe("origem da página e contexto — só na primeira mensagem", () => {
 
     expect(r).toMatchObject({ status: "ingested" });
     expect(linhasDaTabela(falso, "messages")).toHaveLength(1);
+  });
+});
+
+describe("atalho com resposta pronta: a primeira mensagem responde sem IA", () => {
+  type Entrada = { respostaDoCanal?: () => Promise<boolean>; messageId: string | null; conversationId: string };
+  /** A entrada que a ingestão passou aos efeitos de pós-entrada na chamada `n`. */
+  function entradaDosEfeitos(n = 0): Entrada {
+    return vi.mocked(aplicarEfeitosPosEntrada).mock.calls[n]![1] as unknown as Entrada;
+  }
+  /** Os efeitos rodam e, no ponto do despacho, tentam a resposta do canal (como o pós-entrada real). */
+  function efeitosQueTentamAResposta() {
+    vi.mocked(aplicarEfeitosPosEntrada).mockImplementationOnce(async (_admin, entrada) => {
+      await (entrada as unknown as Entrada).respostaDoCanal?.();
+    });
+  }
+
+  it("primeira mensagem com resposta pronta: a entrada é gravada como sempre e os efeitos recebem a resposta do canal", async () => {
+    const falso = cenario();
+    const r = await ingerir(falso, { texto: "Quero um orçamento", respostaPronta: "Claro! Para qual cidade?" });
+
+    expect(r).toMatchObject({ status: "ingested", conversationId: "conv-1" });
+    // A fala do visitante entra como ENTRADA normal, com o aceite.
+    expect(linhasDaTabela(falso, "messages")[0]).toMatchObject({
+      direction: "inbound",
+      body: "Quero um orçamento",
+      metadata: { webchat_aceite: { versao: VERSAO, em: AGORA.toISOString() } },
+    });
+    // Os efeitos de pós-entrada rodam (contato, conversa e negócio nascem como hoje).
+    expect(aplicarEfeitosPosEntrada).toHaveBeenCalledTimes(1);
+    expect(typeof entradaDosEfeitos().respostaDoCanal).toBe("function");
+    // Quem decide a hora de responder é o pós-entrada: a ingestão não envia por conta própria.
+    expect(enviarRespostaPronta).not.toHaveBeenCalled();
+    expect(r).not.toHaveProperty("resposta");
+  });
+
+  it("quando o pós-entrada pede, a resposta sai com o texto recebido, na conversa e na organização da entrada", async () => {
+    const falso = cenario();
+    efeitosQueTentamAResposta();
+    const r = await ingerir(falso, { texto: "Quero um orçamento", respostaPronta: "Claro! Para qual cidade?" });
+
+    expect(enviarRespostaPronta).toHaveBeenCalledTimes(1);
+    expect(enviarRespostaPronta).toHaveBeenCalledWith(expect.anything(), {
+      organizationId: ORG,
+      channelSessionId: CS,
+      conversationId: "conv-1",
+      mensagemDeEntradaId: linhasDaTabela(falso, "messages")[0]!.id,
+      texto: "Claro! Para qual cidade?",
+    });
+    expect(r).toMatchObject({
+      status: "ingested",
+      resposta: { id: "saida-1", texto: "Claro! Para qual cidade?", em: "2026-11-20T12:00:01.000Z" },
+    });
+  });
+
+  it("a resposta do canal diz `true` quando saiu e `false` quando o envio não saiu (aí o agente é chamado)", async () => {
+    await ingerir(cenario(), { respostaPronta: "Claro!" });
+    expect(await entradaDosEfeitos().respostaDoCanal!()).toBe(true);
+
+    vi.mocked(enviarRespostaPronta).mockResolvedValueOnce(null);
+    await ingerir(cenario(), { mensagemId: "m-9", respostaPronta: "Claro!" });
+    expect(await entradaDosEfeitos(1).respostaDoCanal!()).toBe(false);
+  });
+
+  it("envio que não saiu: a mensagem fica gravada e o resultado vem sem `resposta`", async () => {
+    const falso = cenario();
+    vi.mocked(enviarRespostaPronta).mockResolvedValueOnce(null);
+    efeitosQueTentamAResposta();
+    const r = await ingerir(falso, { respostaPronta: "Claro!" });
+
+    expect(r).toMatchObject({ status: "ingested" });
+    expect(r).not.toHaveProperty("resposta");
+    expect(linhasDaTabela(falso, "messages")).toHaveLength(1);
+  });
+
+  it("só vale na primeira mensagem: na segunda, a resposta pronta é ignorada e o caminho é o comum", async () => {
+    const falso = cenario();
+    await ingerir(falso);
+    vincularConversa(falso);
+
+    efeitosQueTentamAResposta();
+    const r = await ingerir(falso, {
+      mensagemId: "m-2",
+      texto: "Quero um orçamento",
+      aceite: undefined,
+      respostaPronta: "Claro! Para qual cidade?",
+    });
+
+    expect(r).toMatchObject({ status: "ingested" });
+    expect(r).not.toHaveProperty("resposta");
+    expect(entradaDosEfeitos(1)).not.toHaveProperty("respostaDoCanal");
+    expect(enviarRespostaPronta).not.toHaveBeenCalled();
+  });
+
+  it("sem resposta pronta, os efeitos não recebem resposta do canal (o caminho de sempre, byte a byte)", async () => {
+    await ingerir(cenario());
+    expect(entradaDosEfeitos()).not.toHaveProperty("respostaDoCanal");
+    expect(enviarRespostaPronta).not.toHaveBeenCalled();
+  });
+
+  it("reenvio da mesma mensagem não responde de novo", async () => {
+    const falso = cenario();
+    efeitosQueTentamAResposta();
+    await ingerir(falso, { respostaPronta: "Claro!" });
+    const r = await ingerir(falso, { respostaPronta: "Claro!" });
+
+    expect(r).toMatchObject({ status: "duplicate" });
+    expect(r).not.toHaveProperty("resposta");
+    expect(aplicarEfeitosPosEntrada).toHaveBeenCalledTimes(1);
+    expect(enviarRespostaPronta).toHaveBeenCalledTimes(1);
+  });
+
+  it("primeira mensagem sem aceite continua recusada, com ou sem resposta pronta: nada é criado nem respondido", async () => {
+    const falso = cenario();
+    const r = await ingerir(falso, { aceite: undefined, respostaPronta: "Claro!" });
+
+    expect(r).toMatchObject({ status: "recusada", motivo: "aceite_ausente" });
+    expect(escritasEm(falso, "messages")).toBe(0);
+    expect(aplicarEfeitosPosEntrada).not.toHaveBeenCalled();
+    expect(enviarRespostaPronta).not.toHaveBeenCalled();
   });
 });

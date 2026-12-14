@@ -26,6 +26,14 @@
  * `obrigatorio`, a ingestão recusa ANTES de criar contato, conversa ou mensagem.
  * A hora do aceite é a que chega em `aceite.em` (a rota põe a do servidor), e só a
  * primeira mensagem o grava em `messages.metadata.webchat_aceite`.
+ *
+ * ─── Resposta pronta (atalho da boas-vindas) ───────────────────────────────
+ *
+ * Com `respostaPronta` (texto que a ROTA tirou da configuração do canal, nunca do corpo do
+ * pedido) e SÓ na primeira mensagem: a entrada é gravada como sempre, com todos os efeitos de
+ * pós-entrada, e no ponto do despacho o texto fixo sai como mensagem de saída. Saindo, o turno
+ * do agente não é pedido para esta entrada; não saindo, a mensagem segue o caminho comum. Fora
+ * da primeira mensagem o campo é ignorado: não é um jeito de calar a IA no meio da conversa.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -36,6 +44,7 @@ import { marcarConversaComMensagem } from "../marcar-conversa";
 import { aplicarEfeitosPosEntrada } from "../pos-entrada";
 
 import type { ModoDeColeta } from "./config";
+import { enviarRespostaPronta, type RespostaProntaEnviada } from "./resposta-pronta";
 
 /** `conversations.channel` e `contacts.source` deste canal. */
 export const CANAL_WEBCHAT = "webchat";
@@ -75,13 +84,24 @@ export interface IngerirMensagemDoChatInput {
    * Rótulo de origem, não permissão: as UTM passam por `normalizarUtm` antes de qualquer gravação.
    */
   contexto?: { href?: string | undefined; referrer?: string | undefined; utm?: Record<string, string> | undefined } | undefined;
+  /**
+   * Resposta pronta do atalho clicado: texto fixo da CONFIGURAÇÃO do canal (a rota o resolve; o
+   * corpo do pedido nunca o traz). Só a primeira mensagem do visitante usa; nas seguintes é ignorado.
+   */
+  respostaPronta?: string | undefined;
 }
 
 /** Por que a primeira mensagem não entrou. Não diz ao visitante qual campo falta. */
 export type MotivoDaRecusa = "aceite_ausente" | "campo_obrigatorio";
 
 export type IngerirMensagemDoChatResult =
-  | { status: "ingested" | "duplicate"; conversationId: string; messageId: string | null }
+  | {
+      status: "ingested" | "duplicate";
+      conversationId: string;
+      messageId: string | null;
+      /** A resposta pronta que saiu para esta entrada. A janela a mostra na hora e a ignora no fluxo pelo `id`. */
+      resposta?: RespostaProntaEnviada;
+    }
   | { status: "recusada"; motivo: MotivoDaRecusa; conversationId: null; messageId: null };
 
 const CAMPOS: readonly CampoDeColeta[] = ["nome", "telefone", "email"];
@@ -153,6 +173,10 @@ export async function ingerirMensagemDoChat(
     canal: CANAL_WEBCHAT,
   });
 
+  // Só a primeira mensagem do visitante pode levar resposta pronta.
+  const respostaPronta = primeira && p.respostaPronta ? p.respostaPronta : null;
+  const enviada: { resposta: RespostaProntaEnviada | null } = { resposta: null };
+
   await aplicarEfeitosPosEntrada(admin, {
     organizationId: p.organizationId,
     contactId,
@@ -163,9 +187,29 @@ export async function ingerirMensagemDoChat(
     nomeDoContato: NOME_DO_VISITANTE,
     origem: "webchat_widget",
     canal: CANAL_WEBCHAT,
+    // No ponto do despacho: se o texto fixo saiu, o turno do agente não é pedido para esta entrada.
+    ...(respostaPronta
+      ? {
+          respostaDoCanal: async () => {
+            enviada.resposta = await enviarRespostaPronta(admin, {
+              organizationId: p.organizationId,
+              channelSessionId: p.channelSessionId,
+              conversationId,
+              mensagemDeEntradaId: inserted,
+              texto: respostaPronta,
+            });
+            return enviada.resposta !== null;
+          },
+        }
+      : {}),
   });
 
-  return { status: "ingested", conversationId, messageId: inserted };
+  return {
+    status: "ingested",
+    conversationId,
+    messageId: inserted,
+    ...(enviada.resposta ? { resposta: enviada.resposta } : {}),
+  };
 }
 
 /**
