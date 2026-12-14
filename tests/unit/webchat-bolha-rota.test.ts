@@ -162,6 +162,14 @@ describe("GET /api/v1/webchat/bolha/<chave>", () => {
     });
   });
 
+  it("a cor do texto reflete `texto_sobre_cor` do tema", async () => {
+    cenario("ok", { webchat_tema: { bolha: { cor: "#0db044" }, texto_sobre_cor: "claro" } });
+    expect(((await resposta(CHAVE)).body as { data: { cor_texto: string } }).data.cor_texto).toBe("#ffffff");
+    esvaziarCacheDaBolha();
+    cenario("ok", { webchat_tema: { bolha: { cor: "#0db044" } } });
+    expect(((await resposta(CHAVE)).body as { data: { cor_texto: string } }).data.cor_texto).not.toBe("#ffffff");
+  });
+
   it("só sai aparência: nada da coleta, das aberturas, do agente, da organização ou da conexão", async () => {
     cenario("ok", TEMA_COMPLETO);
     const res = await pedir(CHAVE);

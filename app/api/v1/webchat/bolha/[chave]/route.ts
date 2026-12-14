@@ -5,8 +5,10 @@
  * cookie. A chave pública (`wck_`) está na URL e não é segredo (está no código colado no site,
  * como em `/chat/<chave>`). Ela só identifica a conexão; a organização sai da LINHA da conexão.
  *
- * Devolve SÓ aparência da bolha (frase, imagem, cor e cor do texto), montada por
- * `aparenciaDaBolha`. Nada mais da configuração sai por aqui.
+ * Devolve SÓ aparência: da bolha (frase, imagem, cor e cor do texto) e `janela_com_tema`, um
+ * sim ou não que diz se a janela desta conexão tem tema (é o que deixa o quadro abrir já no
+ * tamanho do tema, antes de a janela carregar). Tudo montado por `aparenciaDaBolha`, em lista
+ * fechada: nenhum valor do tema da janela, e nada mais da configuração, sai por aqui.
  *
  * ─── Por que esta rota responde a outra origem ─────────────────────────────
  *

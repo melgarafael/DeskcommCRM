@@ -537,6 +537,7 @@ describe("PATCH e GET do tema (chave irmã `webchat_tema`)", () => {
         placeholder: "",
         atalhos: [],
         aceite_ao_enviar: false,
+        texto_sobre_cor: "automatico",
       },
     });
 

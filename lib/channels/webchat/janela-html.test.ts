@@ -40,6 +40,7 @@ const CAMPOS_DO_TEMA = [
   "placeholder",
   "atalhos",
   "aceite_ao_enviar",
+  "texto_sobre_cor",
 ] as const;
 
 /**
@@ -391,6 +392,7 @@ describe("montarJanela: sem tema, a janela é byte a byte a de antes do tema", (
     ["subtítulo, título das boas-vindas e texto do campo em branco", { subtitulo: "", boas_vindas_titulo: "", placeholder: "" }],
     ["lista de atalhos vazia", { atalhos: [] }],
     ["aceite ao enviar desligado", { aceite_ao_enviar: false }],
+    ["texto sobre a cor escolhido, sem nenhum campo de tema da janela", { texto_sobre_cor: "claro" }],
     ["só o tema da bolha (que não é da janela)", { bolha: { texto: "Oi", cor: "#112233" } }],
   ])("valor que tira o tema (%s) devolve a mesma janela da configuração sem o campo", (_nome, extra) => {
     const sem = janelaDeOuro(CONFIG_SEM_TEMA);
@@ -595,6 +597,16 @@ describe("montarJanela: aceite ao enviar", () => {
     expect(aceite({ aceite_ao_enviar: true, ...(coleta ? { coleta } : {}) })).toBe(false);
   });
 
+  it("com aberturas pelo botão, o passo de aceite continua mesmo com a coleta oculta", () => {
+    expect(
+      aceite({
+        aceite_ao_enviar: true,
+        coleta: OCULTA,
+        aberturas: [{ botao: "Vendas", agent_id: "11111111-1111-4111-8111-111111111111", texto: "Oi" }],
+      }),
+    ).toBe(false);
+  });
+
   it("desligado, o passo de aceite continua mesmo com a coleta oculta", () => {
     expect(aceite({ mostrar_online: true, coleta: OCULTA })).toBe(false);
   });
@@ -769,5 +781,56 @@ describe("montarJanela: indicador de digitação", () => {
     expect(html).not.toContain('class="tema');
     expect(html).not.toContain("--cor-2");
     expect(csp).toBe(janela().csp);
+  });
+});
+
+describe("montarJanela: texto sobre a cor secundária (texto_sobre_cor)", () => {
+  const variavel = (html: string, nome: string) => new RegExp(`--${nome}: ([^;"]+)`).exec(html)?.[1];
+  const VERDE = "#0db044";
+
+  it("automático: o texto sobre a secundária sai pelo contraste (no verde médio, escuro)", () => {
+    const { html } = janela({ config: { cor_secundaria: VERDE } });
+    expect(variavel(html, "cor-2-texto")).not.toBe("#ffffff");
+    expect(variavel(janela({ config: { cor_secundaria: VERDE, texto_sobre_cor: "automatico" } }).html, "cor-2-texto")).toBe(
+      variavel(html, "cor-2-texto"),
+    );
+  });
+
+  it("claro: branco sobre a secundária; escuro: tinta escura", () => {
+    expect(variavel(janela({ config: { cor_secundaria: VERDE, texto_sobre_cor: "claro" } }).html, "cor-2-texto")).toBe("#ffffff");
+    expect(variavel(janela({ config: { cor_secundaria: "#0b3d91", texto_sobre_cor: "escuro" } }).html, "cor-2-texto")).toBe(
+      "#15203b",
+    );
+  });
+
+  it("vale também quando a secundária é a própria cor do chat (tema sem cor secundária)", () => {
+    const { html } = janela({ config: { cor: VERDE, mostrar_online: true, texto_sobre_cor: "claro" } });
+    expect(variavel(html, "cor-2")).toBe(VERDE);
+    expect(variavel(html, "cor-2-texto")).toBe("#ffffff");
+  });
+
+  it("não mexe no texto do cabeçalho, que fica sobre a cor do chat e segue pelo contraste", () => {
+    const sem = janela({ config: { cor: "#ffeb3b", cor_secundaria: VERDE } }).html;
+    const com = janela({ config: { cor: "#ffeb3b", cor_secundaria: VERDE, texto_sobre_cor: "claro" } }).html;
+    expect(corDoTexto(com)).toBe(corDoTexto(sem));
+  });
+
+  it("valor estranho gravado por fora cai no cálculo e não chega ao style", () => {
+    const { html } = janela({
+      config: { cor_secundaria: VERDE, texto_sobre_cor: 'claro; } body{display:none} </style>' } as never,
+    });
+    expect(html).not.toContain("display:none");
+    expect(variavel(html, "cor-2-texto")).toMatch(/^#[0-9a-f]{6}$/);
+  });
+});
+
+describe("montarJanela: o aviso de privacidade do rodapé é legível", () => {
+  it("a cor do aviso sobre o fundo branco do rodapé tem contraste de 4,5:1 ou mais", () => {
+    const { html } = janela({ config: { mostrar_online: true } });
+    const cor = /\.tema \.rodape \.aviso \{[^}]*color: (#[0-9a-f]{6})/.exec(html)![1]!;
+    const fundo = /\.tema \.rodape \{[^}]*background: (#[0-9a-f]{3,6})/.exec(html)![1]!;
+    expect(fundo).toBe("#fff");
+    const [clara, escura] = [luminancia("#ffffff"), luminancia(cor)];
+    expect((clara + 0.05) / (escura + 0.05)).toBeGreaterThanOrEqual(4.5);
   });
 });

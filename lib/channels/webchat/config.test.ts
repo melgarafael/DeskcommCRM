@@ -399,6 +399,9 @@ describe("temaParaGravar: o que não muda nada não vai para o banco", () => {
     ["textos em branco (pedido de tirar) somem", { subtitulo: "", boas_vindas_titulo: "", placeholder: "" }, {}],
     ["lista de atalhos vazia (pedido de tirar) some", { atalhos: [] }, {}],
     ["aceite ao enviar em falso some", { aceite_ao_enviar: false }, {}],
+    ["texto sobre a cor no automático some", { texto_sobre_cor: "automatico" }, {}],
+    ["texto sobre a cor claro fica", { texto_sobre_cor: "claro" }, { texto_sobre_cor: "claro" }],
+    ["texto sobre a cor escuro fica", { texto_sobre_cor: "escuro" }, { texto_sobre_cor: "escuro" }],
     [
       "textos, atalhos e aceite preenchidos ficam",
       { subtitulo: "Atendimento", atalhos: [{ rotulo: "Orçamento", icone: "obra" }], aceite_ao_enviar: true },
@@ -481,5 +484,21 @@ describe("temaDoChatSchema: atalhos", () => {
     expect(temaDoChatSchema.parse({ atalhos: [{ rotulo: "  Oi  ", icone: "chat" }] }).atalhos).toEqual([
       { rotulo: "Oi", icone: "chat" },
     ]);
+  });
+});
+
+describe("temaDoChatSchema: texto_sobre_cor", () => {
+  it.each(["automatico", "claro", "escuro"])("aceita %s", (texto_sobre_cor) => {
+    expect(temaDoChatSchema.safeParse({ texto_sobre_cor }).success).toBe(true);
+  });
+
+  it.each(["branco", "preto", "Claro", "#ffffff", "", 1, true])("recusa %j", (texto_sobre_cor) => {
+    expect(temaDoChatSchema.safeParse({ texto_sobre_cor }).success).toBe(false);
+  });
+
+  it("é opcional, e não é campo de `webchat` (a régua da versão anterior o recusa lá)", () => {
+    expect(temaDoChatSchema.safeParse({}).success).toBe(true);
+    expect(configuracaoDoChatSchema.safeParse({ texto_sobre_cor: "claro" }).success).toBe(false);
+    expect(reguaDaVersaoAnterior.safeParse({ texto_sobre_cor: "claro" }).success).toBe(false);
   });
 });
