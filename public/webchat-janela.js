@@ -9,7 +9,13 @@
  *
  * JavaScript simples, sem módulo e sem build, servido como arquivo estático de public/.
  * Todo texto que vem do servidor, da configuração ou do visitante entra na tela como texto
- * puro. Os textos com acento estão escritos como escapes Unicode no código-fonte, então o
+ * puro, por nó de DOM. Há dois recortes de EXIBIÇÃO sobre o texto recebido, ambos por função
+ * pura e sem HTML montado: endereço http(s) vira link (`partesComLinks`) e linhas `[[Rótulo]]`
+ * no fim da mensagem viram botões de opção (`separarOpcoes`).
+ *
+ * Tema por canal: a configuração só traz `tema` quando a conexão configurou algum campo de
+ * tema. Sem ele, os balões, os botões e o avatar saem como saíam antes de o tema existir.
+ * Os textos com acento estão escritos como escapes Unicode no código-fonte, então o
  * arquivo não depende da codificação com que o servidor o entrega.
  */
 (function () {
