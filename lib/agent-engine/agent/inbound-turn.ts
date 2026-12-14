@@ -310,7 +310,6 @@ import {
 import { criarEfeitoDasEscrituras } from '@/lib/ai/runtime/efeito-das-escritas';
 import { lerAgendaDaRevisao, type EvidenciaDeAgendamento } from '@/lib/ai/runtime/recibos-de-agendamento';
 import { ferramentasDeRegistroDoAgente } from '../guardrails/registro-sem-efeito';
-import { colherDaFerramenta } from '../guardrails/horario-da-agenda';
 import { isStatusSendable } from '../../channels/meta/template-binding';
 import { capabilitiesOf } from '@/lib/channels/capabilities';
 import { renderTemplateBody } from '@/lib/channels/meta/render-template';
@@ -366,6 +365,7 @@ import { avisarEquipePeloVeto, avisosDoVeto } from './envio/aviso-do-veto';
 import { criarRastroDoEnvio, resumoDoRastro } from './envio/rastro-do-envio';
 // ── Recorte 6 do #636 ────────────────────────────────────────────────────────
 // As marcas que as ferramentas deixam e o resto do turno lê, num objeto por turno.
+import { criarAgendaDoTurno } from './estado/agenda-do-turno';
 import { criarEstadoDoTurno } from './estado/estado-do-turno';
 import { decidirSeEnfileiraOperador, gravarEfeitosDoFimDoTurno } from './fim/efeitos-do-turno';
 import { cancelarJobPorVetoPermanente, devolverJobPeloTetoDoDia } from './fim/desfecho-do-job';
@@ -4674,49 +4674,15 @@ async function executarTurnoDoAgente(
       });
     });
   };
-  // Arma o `agendaStallGate` (before-send.ts): true assim que crm_find_free_slots,
-  // crm_book_appointment ou crm_reschedule_appointment executar neste turno — marcado no
-  // wrapper das tools MCP, mais abaixo. `send_message` lê o valor NO MOMENTO do envio; como
-  // as tools do modelo rodam em passos anteriores do mesmo loop, o valor já está certo
-  // quando o modelo decide mandar a resposta.
-  let agendaToolCalledThisTurn = false;
-  // Arma o `horarioDaAgendaGate`: não basta a tool ter RODADO, o texto precisa citar o que
-  // ela DEVOLVEU. Colhido no mesmo wrapper das tools MCP; lido no momento do envio.
-  const horariosLivresDoTurno = new Set<string>();
-  const marcadosNesteTurno = new Set<string>();
-  let marcouNesteTurno = false;
-  let fusoDaAgenda: string | null = null;
-  let horarioVetoCount = 0;
-  // Compromissos que o contato JÁ tem: lembrar a consulta dele não é horário inventado.
-  // Uma leitura por turno, iniciada já; falha de leitura = lista vazia (o gate fica mais
-  // rígido, nunca mais frouxo).
-  let compromissosDoContato: string[] = [];
-  const leituraDosCompromissos: Promise<void> = leadId
-    ? pool
-        .query<{ starts_at: Date; time_zone: string | null }>(
-          `select starts_at, time_zone from public.calendar_appointments
-            where organization_id = $1 and contact_id = $2 and status <> 'cancelled'
-              and starts_at > now() - interval '1 day'
-            order by starts_at limit 50`,
-          [tenantId, leadId],
-        )
-        .then((r) => {
-          compromissosDoContato = r.rows.map((x) => new Date(x.starts_at).toISOString());
-          fusoDaAgenda ??= r.rows.find((x) => x.time_zone)?.time_zone ?? null;
-        })
-        .catch((err: unknown) => {
-          runLog.warn('compromissos do contato não lidos (gate de horário fica mais rígido)', {
-            error: err instanceof Error ? err.message : String(err),
-          });
-        })
-    : Promise.resolve();
-  const horariosDaAgenda = (): NonNullable<GateContext['horariosDaAgenda']> => ({
+  // O que o turno sabe da agenda (recorte 6 do #636): o embrulho das tools MCP, mais abaixo,
+  // avisa quando uma ferramenta começa e quando volta; o envio pergunta NA HORA. A leitura dos
+  // compromissos do contato parte aqui.
+  const agendaDoTurno = criarAgendaDoTurno({
+    pool,
+    tenantId,
+    leadId,
     ativo: agentConfig !== null && temFerramentaDeAgenda(agentConfig.toolIds),
-    fuso: fusoDaAgenda ?? 'America/Sao_Paulo',
-    livres: [...horariosLivresDoTurno],
-    doContato: [...compromissosDoContato, ...marcadosNesteTurno],
-    marcouNesteTurno,
-    vetosAnteriores: horarioVetoCount,
+    log: runLog,
   });
   // ── O PREDICADO ÚNICO DO EFEITO (#3333) ────────────────────────────────────────────────
   //
@@ -4768,9 +4734,9 @@ async function executarTurnoDoAgente(
     agenda: {
       active: agentConfig !== null && temFerramentaDeAgenda(agentConfig.toolIds),
       ferramentas: agentConfig === null ? [] : ferramentasDeAgendaDoAgente(agentConfig.toolIds),
-      toolCalledThisTurn: agendaToolCalledThisTurn,
+      toolCalledThisTurn: agendaDoTurno.foiChamada(),
     },
-    horariosDaAgenda: (await leituraDosCompromissos, horariosDaAgenda()),
+    horariosDaAgenda: (await agendaDoTurno.compromissosLidos, agendaDoTurno.paraOEnvio()),
     // #3333 — o gate lê o predicado único do efeito no momento do envio (as tools do
     // modelo rodam em passos anteriores do MESMO loop, então o coletor já está certo).
     // `registroDoTurno()` devolve o MESMO `efeitosDoTurno` que a ponte alimenta.
@@ -6062,12 +6028,7 @@ async function executarTurnoDoAgente(
           // Recorte 3 do #636: a 1ª tentativa já vira elo — inclusive quando ela
           // veta e um fail-safe re-roda a cadeia (o veto não some do rastro).
           rastroDoEnvio.registrarCadeia(chain);
-          if (
-            chain.status === 'vetoed' &&
-            (chain.code === 'horario_sem_fonte' || chain.code === 'agenda_confirmou_sem_marcar')
-          ) {
-            horarioVetoCount += 1;
-          }
+          if (chain.status === 'vetoed') agendaDoTurno.contarVeto(chain.code);
           if (chain.status === 'vetoed' && chain.code === 'case_promise_without_case') {
             // Wave 4 — fail-safe da invariante sagrada: o lead NUNCA recebe promessa-de-
             // humano sem caso aberto. 1ª vez no turno: erro-de-ensino (o modelo re-tenta —
@@ -7072,16 +7033,9 @@ async function executarTurnoDoAgente(
               rawTools[name] = {
                 ...mcpTool,
                 execute: (async (...args: Parameters<typeof executeOriginal>) => {
-                  agendaToolCalledThisTurn = true;
+                  agendaDoTurno.chamou();
                   const resultado = await executeOriginal(...args);
-                  // Colheita para o `horarioDaAgendaGate`, de QUALQUER tool de agenda: a
-                  // conjunta com o horário ocupado devolve `horarios[]` e manda oferecer um
-                  // deles. Pura e sem exceção — embalagem inesperada colhe nada.
-                  const colheita = colherDaFerramenta(resultado);
-                  if (colheita.fuso !== null) fusoDaAgenda = colheita.fuso;
-                  for (const i of colheita.livres) horariosLivresDoTurno.add(i);
-                  if (colheita.marcou) marcouNesteTurno = true;
-                  for (const i of colheita.marcados) marcadosNesteTurno.add(i);
+                  agendaDoTurno.colher(resultado);
                   // A lista que a ferramenta devolveu é EVIDÊNCIA do turno, não
                   // promessa do modelo: o que ele faz depois é copiá-la para a
                   // mensagem. Sem este registro a conferência de promessa lia a
@@ -7281,7 +7235,7 @@ async function executarTurnoDoAgente(
       : null;
     // A callback de contexto da prévia é SÍNCRONA: sem esperar aqui, a consulta que o contato
     // JÁ tem ainda não foi lida quando o gate de horário confere, e lembrá-la vira veto falso.
-    if (preview) await leituraDosCompromissos;
+    if (preview) await agendaDoTurno.compromissosLidos;
     const previewTools =
       preview && previewContext
         ? applyPreviewPolicy(
@@ -7300,9 +7254,9 @@ async function executarTurnoDoAgente(
               agenda: {
                 active: previewContext.agenda?.active ?? false,
                 ferramentas: previewContext.agenda?.ferramentas ?? [],
-                toolCalledThisTurn: agendaToolCalledThisTurn,
+                toolCalledThisTurn: agendaDoTurno.foiChamada(),
               },
-              horariosDaAgenda: horariosDaAgenda(),
+              horariosDaAgenda: agendaDoTurno.paraOEnvio(),
               // Síncrono: sem a leitura das enviadas fora da janela — o Testar pode mostrar
               // um veto que a produção resolveria com elas.
               lastroComercial: lastroDoTurno(),
