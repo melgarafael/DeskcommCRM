@@ -29,6 +29,9 @@ type Linha = Record<string, unknown>;
 
 function banco(settings: Linha | null) {
   let gravado: Linha | null = null;
+  // Os filtros do update, na ordem: a rota filtra a org da sessão além do id do funil, e é esse
+  // filtro que nenhum outro caso enxergava.
+  const filtrosDoUpdate: Array<[string, unknown]> = [];
   const from = (tabela: string) => {
     if (tabela !== "crm_pipelines") throw new Error(`tabela inesperada: ${tabela}`);
     const funil = { id: "funil", organization_id: ORG, is_archived: false, name: "Cold Call", settings };
@@ -40,11 +43,15 @@ function banco(settings: Linha | null) {
       }),
       update: (dados: { settings: Linha }) => {
         gravado = dados.settings;
-        return { eq: () => ({ eq: () => Promise.resolve({ error: null }) }) };
+        const eq = (coluna: string, valor: unknown) => {
+          filtrosDoUpdate.push([coluna, valor]);
+          return filtrosDoUpdate.length >= 2 ? Promise.resolve({ error: null }) : { eq };
+        };
+        return { eq };
       },
     };
   };
-  return { from, gravado: () => gravado };
+  return { from, gravado: () => gravado, filtrosDoUpdate };
 }
 
 const roteiro = (id: string, texto = `# ${id}\n- fala`) => ({ id, nome: id, texto });
@@ -125,6 +132,28 @@ describe("a lista válida", () => {
       },
     });
     expect(audit).toHaveBeenCalledWith(expect.objectContaining({ action: "cold_call.scripts_updated", resourceId: "funil" }));
+    expect(db.filtrosDoUpdate).toEqual([
+      ["id", "funil"],
+      ["organization_id", ORG],
+    ]);
+  });
+
+  it("organization_id no corpo é ignorado: o update filtra a org da sessão", async () => {
+    const db = banco({ cold_call: { ativo: true, roteiro: "velho" } });
+    vi.mocked(createClient).mockResolvedValue(db as never);
+
+    const r = await enviar({
+      roteiros: [roteiro("a")],
+      roteiro_padrao_id: "a",
+      organization_id: "33333333-3333-4333-8333-333333333333",
+    });
+
+    expect(r.status).toBe(200);
+    expect(db.filtrosDoUpdate).toEqual([
+      ["id", "funil"],
+      ["organization_id", ORG],
+    ]);
+    expect(db.gravado()).not.toHaveProperty("organization_id");
   });
 });
 
