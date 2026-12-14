@@ -332,6 +332,10 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     reportaConversao: false,
     // SMS não tem confirmação de leitura: não há o que marcar como lido.
     marcaLidasPorMensagem: false,
+    // A entrega do SMS chega pelo aviso de status do fornecedor e carimba
+    // `delivered_at` (`lib/channels/sms/status.ts`), como nos canais oficiais;
+    // o `ack` por mensagem fica nulo, e o sinal de envio sem ack não o conta.
+    confirmaAckPorMensagem: false,
   },
 };
 
