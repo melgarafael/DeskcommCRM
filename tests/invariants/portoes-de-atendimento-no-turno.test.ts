@@ -5,6 +5,8 @@ import type * as InboundTurn from "@/lib/agent-engine/agent/inbound-turn";
 import type * as FollowupTurn from "@/lib/agent-engine/agent/followup-turn";
 import type * as CaseReplyTurn from "@/lib/agent-engine/agent/case-reply-turn";
 import type * as AvisoForaDoHorario from "@/lib/agent-engine/agent/aviso-fora-do-horario";
+import type * as AgentConfig from "@/lib/agent-engine/agent/agent-config";
+import type * as Preview from "@/lib/agent-engine/agent/preview";
 import type * as Providers from "@/lib/agent-engine/edge/llm/providers";
 import type * as Queue from "@/lib/agent-engine/queue/queue";
 import type * as Fronteira from "@/lib/atendimento/fronteira-server";
@@ -12,11 +14,11 @@ import type { LogFields, Logger } from "@/lib/agent-engine/obs/logger";
 import type { ChannelSendResult } from "@/lib/agent-engine/channel-adapter";
 
 /**
- * O AGENTE ATENDE ESTA MENSAGEM, AGORA? — as quatro réguas que o turno passa
- * depois das detecções de "quero uma pessoa" e "quero parar" e antes do modelo:
- * o público do agente (#3722), o filtro de palavra-chave (#2679, #3142), o
- * horário de funcionamento (#1926, #3877) e o intervalo mínimo entre respostas
- * (#3940).
+ * O AGENTE ATENDE ESTA MENSAGEM, AGORA? — o que o turno pergunta antes de chamar
+ * o modelo. Primeiro as duas detecções sobre o que o cliente escreveu: "quero uma
+ * pessoa" (F4-06, #3106) e "quero parar" (F4-07). Depois as quatro réguas: o
+ * público do agente (#3722), o filtro de palavra-chave (#2679, #3142), o horário
+ * de funcionamento (#1926, #3877) e o intervalo mínimo entre respostas (#3940).
  *
  * Roda os três handlers reais (mensagem, follow-up e retorno de caso) contra o
  * banco real e descreve o que fica: se o modelo foi chamado, o que saiu para o
@@ -77,6 +79,9 @@ const DEZ_MIN = 600_000;
 
 type Modules = {
   createInboundTurnHandler: typeof InboundTurn.createInboundTurnHandler;
+  runAgentPreview: typeof InboundTurn.runAgentPreview;
+  loadAgentVersionConfig: typeof AgentConfig.loadAgentVersionConfig;
+  preview: typeof Preview;
   JobSettledError: typeof InboundTurn.JobSettledError;
   createFollowupTurnHandler: typeof FollowupTurn.createFollowupTurnHandler;
   createCaseReplyTurnHandler: typeof CaseReplyTurn.createCaseReplyTurnHandler;
@@ -107,18 +112,22 @@ interface Agente {
     };
   };
   intervaloMs?: number;
+  /** Palavras de passagem da tela. Ausente: as do banco, que incluem "atendente". */
+  palavrasDePassagem?: string[];
 }
 
 /** Versão publicada é imutável no banco: cada caso publica a sua. Devolve o id dela. */
 async function publicar(a: Agente): Promise<string> {
   const { rows } = await pool.query<{ id: string }>(
     `insert into ai_agent_versions (organization_id, agent_id, version_number, system_prompt, provider, model,
-                                    channel_session_id, status, published_at, trigger_config, reply_min_interval_ms)
+                                    channel_session_id, status, published_at, trigger_config, reply_min_interval_ms,
+                                    handoff_keywords)
      select $1, $2, coalesce(max(version_number), 0) + 1, 'você é um vendedor', 'anthropic', 'claude-dos-portoes',
-            $3, 'published', now(), $4::jsonb, $5
+            $3, 'published', now(), $4::jsonb, $5,
+            coalesce($6::text[], array['falar com humano', 'atendente', 'pessoa real'])
        from ai_agent_versions where agent_id = $2
      returning id`,
-    [ORG, AGENT, SESSION, JSON.stringify({ filters: a.filtros ?? {} }), a.intervaloMs ?? null],
+    [ORG, AGENT, SESSION, JSON.stringify({ filters: a.filtros ?? {} }), a.intervaloMs ?? null, a.palavrasDePassagem ?? null],
   );
   await pool.query("update ai_agents set published_version_id = $1 where id = $2", [rows[0]!.id, AGENT]);
   return rows[0]!.id;
@@ -168,11 +177,19 @@ interface Cenario {
   falhar?: string;
   /** Roda quando o turno chega neste marco, antes da consulta. */
   quando?: readonly [string, () => Promise<unknown>];
+  /** Roda quando o turno vai escrever o aviso da passagem, antes de a cadeia de envio conferir as travas. */
+  antesDoAviso?: () => Promise<unknown>;
+  /** O canal recusa o envio. */
+  canalFora?: boolean;
 }
+
+/** A consulta com que o aviso da passagem começa: o idioma em que ele será escrito. */
+const COMECO_DO_AVISO = /^select locale from organizations where id = \$1$/;
 
 function poolGravador(c: Cenario): pg.Pool {
   const query = async (sql: unknown, params?: unknown[]) => {
     const s = typeof sql === "string" ? sql : ((sql as { text?: string }).text ?? "");
+    if (c.antesDoAviso && COMECO_DO_AVISO.test(s)) await c.antesDoAviso();
     const marco = MARCOS.find(([, re]) => re.test(s))?.[0];
     if (marco !== undefined) {
       passos.push(marco);
@@ -228,6 +245,7 @@ function deps(c: Cenario): InboundTurn.InboundTurnDeps {
       ({
         channel: "captura",
         send: async (envio: { body: string }): Promise<ChannelSendResult> => {
+          if (c.canalFora) throw new Error("canal fora do ar");
           passos.push("fala com o cliente");
           corpos.push(envio.body);
           return {
@@ -323,16 +341,16 @@ async function responder(corpo: string, c: Cenario & { inboundId?: string } = {}
   );
 }
 
-async function retomar(): Promise<Desfecho> {
-  await mensagem("Vou pensar e te falo");
+async function retomar(corpo = "Vou pensar e te falo"): Promise<Desfecho> {
+  await mensagem(corpo);
   const fronteira = await m.readCurrentServiceBoundary(pool, ORG, CONV);
   expect(fronteira, "a conversa do teste não tem fronteira de atendimento").not.toBeNull();
   return rodar("followup_turn", { service_boundary: fronteira, reason: "o cliente parou de responder" }, {});
 }
 
 /** A equipe respondeu o caso que o agente abriu; o agente repassa ao cliente. */
-async function retornarCaso(): Promise<Desfecho> {
-  await mensagem("Vocês conseguem entregar na terça?");
+async function retornarCaso(corpo = "Vocês conseguem entregar na terça?"): Promise<Desfecho> {
+  await mensagem(corpo);
   await pool.query(
     `insert into agent_cases (id, organization_id, conversation_id, title, summary, blocker, status, closed_at)
      values ($1,$2,$3,'Entrega','cliente quer terça','prazo fora da tabela','resolved',now())`,
@@ -343,10 +361,30 @@ async function retornarCaso(): Promise<Desfecho> {
 
 /** Os turnos que não respondem uma mensagem nova. */
 const SEM_MENSAGEM_NOVA = [
-  ["follow-up", retomar],
-  ["retorno de caso", retornarCaso],
+  ["follow-up", () => retomar()],
+  ["retorno de caso", () => retornarCaso()],
 ] as const;
 const TODO_TURNO = [["mensagem", () => responder("Oi")], ...SEM_MENSAGEM_NOVA] as const;
+
+/** O teste do agente na tela ("Testar"): a mesma conversa, sem job e sem cliente do outro lado. */
+async function testarNaTela(versao: string, corpo: string): Promise<Preview.PreviewResult> {
+  const agent = await m.loadAgentVersionConfig(pool, ORG, AGENT, versao);
+  expect(agent).not.toBeNull();
+  const result = m.preview.newPreviewResult();
+  passos = [];
+  registros = [];
+  await m.runAgentPreview(deps({}), poolGravador({}), {
+    kind: "sandbox",
+    organizationId: ORG,
+    runId: crypto.randomUUID(),
+    agent: agent!,
+    contactId: null,
+    channelId: SESSION,
+    context: m.preview.scenarioContext([{ direction: "inbound", body: corpo, sent_at: SEXTA.toISOString() }]),
+    result,
+  });
+  return result;
+}
 
 /** Pedidos que passam na frente de qualquer régua deste arquivo. */
 const PEDIDOS = [
@@ -443,6 +481,9 @@ beforeAll(async () => {
   const turno = await import("@/lib/agent-engine/agent/inbound-turn");
   m = {
     createInboundTurnHandler: turno.createInboundTurnHandler,
+    runAgentPreview: turno.runAgentPreview,
+    loadAgentVersionConfig: (await import("@/lib/agent-engine/agent/agent-config")).loadAgentVersionConfig,
+    preview: await import("@/lib/agent-engine/agent/preview"),
     JobSettledError: turno.JobSettledError,
     createFollowupTurnHandler: (await import("@/lib/agent-engine/agent/followup-turn")).createFollowupTurnHandler,
     createCaseReplyTurnHandler: (await import("@/lib/agent-engine/agent/case-reply-turn")).createCaseReplyTurnHandler,
@@ -531,6 +572,224 @@ describe("sem régua nenhuma", () => {
     await pool.query("update ai_agents set published_version_id = null where id = $1", [AGENT]);
     esperaResposta(await responder("Oi"));
     expect(passosSemPais()).toEqual(["fala com o cliente"]);
+  });
+});
+
+describe("quem pede uma pessoa ou pede para parar", () => {
+  /** Sem palavras de passagem na tela, só a detecção do próprio turno decide. */
+  const semPalavras: Agente = { palavrasDePassagem: [] };
+  const PESSOA = "Quero falar com um atendente";
+  const PARAR = "para de me mandar isso";
+  const MENU = "Escolha uma opção:\n1 - Ver produtos\n2 - Segunda via\n4 - Falar com um atendente";
+
+  const DESFECHO = {
+    requested_human: {
+      origem: "pedido_explicito",
+      titulo: "Handoff humano solicitado — assumir a conversa",
+      aviso: /chamando alguém da equipe|acionar uma pessoa do time|para um atendente humano/,
+      log: "handoff humano acionado por pedido explícito do lead (detecção determinística)",
+    },
+    suspected_optout: {
+      origem: "opt_out_provavel",
+      titulo: "Suspeita de opt-out — assumir a conversa e pedir ao cliente a palavra que a regra reconhece",
+      aviso: /Encaminhei seu pedido para uma pessoa da equipe confirmar\.$/,
+      log: "possível opt-out detectado no inbound — bot silenciado e escalado ao humano",
+    },
+  } as const;
+  type Motivo = keyof typeof DESFECHO;
+
+  const passagem = async () =>
+    (
+      await pool.query<{ origem: string; motivo_codigo: string; notes: string; body: string; cliente_avisado: boolean }>(
+        "select origem, motivo_codigo, notes, body, cliente_avisado from passagens_de_atendimento where organization_id = $1",
+        [ORG],
+      )
+    ).rows;
+  const naCentral = async () =>
+    (
+      await pool.query<{ title: string }>(
+        "select title from agent_inbox_items where organization_id = $1 and kind = 'handoff'",
+        [ORG],
+      )
+    ).rows.map((r) => r.title);
+  const comAEquipe = async () =>
+    (
+      await pool.query<{ force_human: boolean; silenciada: boolean; motivo: string | null }>(
+        `select c.force_human, v.bot_silenced_until = 'infinity' is true as silenciada, v.last_handoff_reason as motivo
+           from contacts c join conversations v on v.contact_id = c.id where c.organization_id = $1`,
+        [ORG],
+      )
+    ).rows[0]!;
+
+  /** Tudo o que muda conforme o pedido: o texto ao cliente, a linha, a Central, o motivo gravado e o log. */
+  async function esperaPedido(d: Desfecho, motivo: Motivo): Promise<void> {
+    const quer = DESFECHO[motivo];
+    await esperaPassagem(d, motivo);
+    expect(corpos).toEqual([expect.stringMatching(quer.aviso)]);
+    expect(await passagem()).toEqual([expect.objectContaining({ origem: quer.origem, cliente_avisado: true })]);
+    expect(await naCentral()).toEqual([quer.titulo]);
+    expect(await comAEquipe()).toEqual({ force_human: true, silenciada: true, motivo });
+    const linhas = registros.filter((r) => Object.values(DESFECHO).some((x) => x.log === r.msg));
+    expect(linhas).toEqual([
+      { nivel: "info", msg: quer.log, campos: expect.objectContaining({ kind: d.kind, lead_avisado: true }) },
+    ]);
+    expect(await tracoDo(d.jobId)).toEqual([{ status: "completed", messages_sent: 0, error_message: null }]);
+  }
+
+  /** O modelo atendeu e a conversa continua no automático. */
+  async function esperaAtendimento(d: Desfecho): Promise<void> {
+    esperaResposta(d);
+    expect(passosSemPais()).toEqual(["fala com o cliente"]);
+    expect(await passagens()).toEqual([]);
+    expect(await comAEquipe()).toEqual({ force_human: false, silenciada: false, motivo: null });
+  }
+
+  const COM_PEDIDO = [
+    ["mensagem", responder],
+    ["follow-up", retomar],
+    ["retorno de caso", retornarCaso],
+  ] as const;
+  it.each(
+    COM_PEDIDO.flatMap(([nome, turno]) => [
+      [nome, "pessoa", turno, PESSOA, "requested_human"] as const,
+      [nome, "parar", turno, PARAR, "suspected_optout"] as const,
+    ]),
+  )("%s com pedido de %s: avisa, passa para a equipe e não chama o modelo", async (_nome, _pedido, turno, corpo, motivo) => {
+    await publicar(semPalavras);
+    await esperaPedido(await turno(corpo), motivo);
+  });
+
+  it.each([
+    ["pessoa", PESSOA, "requested_human"],
+    ["parar", PARAR, "suspected_optout"],
+  ] as const)("número sem agente publicado: o pedido de %s é ouvido do mesmo jeito", async (_nome, corpo, motivo) => {
+    await pool.query("update ai_agents set published_version_id = null where id = $1", [AGENT]);
+    await esperaPedido(await responder(corpo), motivo);
+  });
+
+  it.each([
+    ["parar e depois pessoa", PARAR, PESSOA],
+    ["pessoa e depois parar", PESSOA, PARAR],
+  ] as const)("os dois pedidos na mesma rajada (%s): vale o de pessoa, uma vez só", async (_nome, antes, depois) => {
+    await publicar(semPalavras);
+    await mensagem(antes);
+    await esperaPedido(await responder(depois), "requested_human");
+    expect((await passagem())[0]?.notes).toBe(`${antes} ${depois}`);
+  });
+
+  it.each([
+    ["pessoa, no começo", PESSOA, "Boa tarde", "requested_human"],
+    ["pessoa, no fim", "Boa tarde", PESSOA, "requested_human"],
+    ["parar, no começo", PARAR, "Boa tarde", "suspected_optout"],
+    ["parar, no fim", "Boa tarde", PARAR, "suspected_optout"],
+  ] as const)("o pedido é ouvido em qualquer ponto da rajada (%s)", async (_nome, antes, depois, motivo) => {
+    await publicar(semPalavras);
+    await mensagem(antes);
+    await esperaPedido(await responder(depois), motivo);
+  });
+
+  it.each([
+    ["pessoa", PESSOA],
+    ["parar", PARAR],
+  ] as const)("pedido de %s que já teve resposta não passa a conversa de novo", async (_nome, corpo) => {
+    await publicar(semPalavras);
+    await mensagem(corpo);
+    await mensagem("Combinado!", { direcao: "outbound", via: "user" });
+    await esperaAtendimento(await responder("Vocês abrem sábado?"));
+  });
+
+  it("o menu do robô do outro lado não é pedido de pessoa: o modelo atende", async () => {
+    await publicar(semPalavras);
+    await esperaAtendimento(await responder(MENU));
+  });
+
+  it("a saudação automática que responde ao nosso disparo não é pedido de pessoa", async () => {
+    await publicar(semPalavras);
+    // O atendimento começa no disparo, como na Prospecção; sem isto ele começaria na resposta.
+    await pool.query("update conversations set service_started_at = now() where id = $1", [CONV]);
+    await mensagem("Olá! Conhece a nossa loja?", { direcao: "outbound", via: "user" });
+    await esperaAtendimento(await responder(PESSOA));
+  });
+
+  it("a palavra de passagem da tela passa a conversa, sem diferença de maiúscula", async () => {
+    await publicar({ palavrasDePassagem: ["Gerência"] });
+    await esperaPedido(await responder("chama a GERÊNCIA"), "requested_human");
+  });
+
+  it("a mesma frase sem a palavra na tela é atendida pelo modelo", async () => {
+    await publicar(semPalavras);
+    await esperaAtendimento(await responder("chama a GERÊNCIA"));
+  });
+
+  it("a palavra da tela vale até dentro de um menu: é escolha de quem opera o agente", async () => {
+    await publicar({ palavrasDePassagem: ["atendente"] });
+    await esperaPedido(await responder(MENU), "requested_human");
+  });
+
+  it.each([
+    ["pessoa", PESSOA],
+    ["parar", PARAR],
+    ["palavra da tela", "chama a gerência"],
+  ] as const)("no teste da tela, o pedido (%s) é respondido pelo modelo e ninguém é chamado", async (_nome, corpo) => {
+    const versao = await publicar({ palavrasDePassagem: ["gerência"] });
+    const previa = await testarNaTela(versao, corpo);
+    expect(atendimentos).toBeGreaterThan(0);
+    expect(previa.candidates).toHaveLength(1);
+    expect(corpos).toEqual([]);
+    expect(passosSemPais()).toEqual([]);
+    expect(await passagens()).toEqual([]);
+    expect(await naCentral()).toEqual([]);
+  });
+
+  it.each([
+    ["pessoa", PESSOA, "requested_human"],
+    ["parar", PARAR, "suspected_optout"],
+  ] as const)("aviso que não sai não segura a passagem (%s), e a equipe fica sabendo", async (_nome, corpo, motivo) => {
+    await publicar(semPalavras);
+    const { erro } = await responder(corpo, { canalFora: true });
+    expect(erro).toBeNull();
+    expect(atendimentos).toBe(0);
+    expect(passos).toEqual(["passa para a equipe"]);
+    expect(await passagem()).toEqual([expect.objectContaining({ motivo_codigo: motivo, cliente_avisado: false })]);
+    expect(registros.find((r) => r.msg === DESFECHO[motivo].log)?.campos).toMatchObject({ lead_avisado: false });
+  });
+
+  it.each([
+    ["pessoa", PESSOA, "requested_human"],
+    ["parar", PARAR, "suspected_optout"],
+  ] as const)("a equipe assume entre o pedido (%s) e o aviso: o cliente não é avisado, e a passagem fica registrada", async (_nome, corpo, motivo) => {
+    await publicar(semPalavras);
+    const { erro } = await responder(corpo, {
+      antesDoAviso: () => pool.query("update contacts set force_human = true where id = $1", [CONTACT]),
+    });
+    expect(erro).toBeNull();
+    expect(atendimentos).toBe(0);
+    expect(passos).toEqual(["passa para a equipe"]);
+    expect(await passagem()).toEqual([expect.objectContaining({ motivo_codigo: motivo, cliente_avisado: false })]);
+    expect(await naCentral()).toEqual([DESFECHO[motivo].titulo]);
+  });
+
+  it.each([
+    ["pessoa", PESSOA, "El cliente pidió hablar con una persona"],
+    ["parar", PARAR, "El cliente parece haber pedido no recibir más mensajes"],
+  ] as const)("quem assume (pedido de %s) lê o motivo, a fala literal e o resumo da conversa, no idioma da organização", async (_nome, corpo, porque) => {
+    await publicar(semPalavras);
+    await pool.query(
+      `insert into lead_checkpoints (organization_id, contact_id, conversation_id, rolling_summary)
+       values ($1,$2,$3,'Cliente orçou a mesa de jantar.')`,
+      [ORG, CONTACT, CONV],
+    );
+    await pool.query("update organizations set locale = 'es' where id = $1", [ORG]);
+    try {
+      expect((await responder(corpo)).erro).toBeNull();
+    } finally {
+      await pool.query("update organizations set locale = default where id = $1", [ORG]);
+    }
+    const [linha] = await passagem();
+    expect(linha?.notes).toBe(corpo);
+    expect(linha?.body).toContain(corpo);
+    expect(linha?.body).toContain("Cliente orçou a mesa de jantar.");
+    expect(linha?.body).toContain(`Por qué la IA pasó la conversación: ${porque}`);
   });
 });
 
