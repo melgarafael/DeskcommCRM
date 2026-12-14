@@ -1159,9 +1159,10 @@ if [ -n "$ok" ]; then
     # ($TRAVA_PROPRIA vazio) e a frase seria mentira.
     if [ -n "$TRAVA_PROPRIA" ]; then
       c_ylw "  A versão na tela confirma no próximo heartbeat do host (a cada 5 min)."
-      # Sem `cd`: este script só roda da raiz do projeto (é onde o compose está),
-      # e `PROJECT_DIR` não é garantido neste ponto.
-      c_ylw "  Para confirmar agora:  bash hostgator-setup-kit/agent.sh"
+      # Com `cd`: o script também roda da pasta ACIMA do projeto (o
+      # `enter_project` do início entra em `deskcommcrm/` e fixa `PROJECT_DIR`),
+      # e o shell de quem leu continua lá, onde o caminho relativo não existe.
+      c_ylw "  Para confirmar agora:  cd \"$PROJECT_DIR\" && bash hostgator-setup-kit/agent.sh"
     fi
   fi
   # Dito no fim, e não no início, porque é aqui que o dono lê. Se a execução

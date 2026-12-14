@@ -12,7 +12,8 @@ que já está no ar, embora a atualização tenha terminado com sucesso.
 
 A mensagem final passa a nomear isso, **só no caminho de fora**: o `update.sh` já sabe distinguir os
 dois casos pelo cadeado (`$TRAVA_PROPRIA`), então quem atualiza pelo painel não vê a frase — lá ela
-seria falsa, porque o próprio `agent.sh` grava a versão ao terminar. Não há mudança de comportamento
+não se aplica, porque o próprio painel cobre essa janela: enquanto o heartbeat não chega, ele assume a
+versão do run que terminou bem (`lib/system/update-run.ts`). Não há mudança de comportamento
 nem de estado: é uma linha de saída, no mesmo lugar onde o arquivo já avisa sobre o build local e
 sobre o pin que faltava.
 
