@@ -4838,9 +4838,6 @@ async function executarTurnoDoAgente(
     deps.jev ?? {},
   );
   let outOfTablePromiseAttempted = false;
-  // Spec 15 (Wave 4 lê este flag): true quando open_human_case abriu um caso NESTE
-  // turno — aqui só declara e seta; o consumo (ex.: guardrail de promessa) é da Wave 4.
-  let openedCaseThisTurn = false;
   // Wave 4 — contador do fail-safe do guardrail anti-alucinação (case_promise_without_case):
   // 1º veto no turno é erro-de-ensino (o modelo re-tenta); persistir uma 2ª vez aciona o
   // auto-abre-caso (ver send_message.execute). Por turno (closure), nunca cross-turno.
@@ -6058,7 +6055,7 @@ async function executarTurnoDoAgente(
             lgpd,
             casesEnabled: agentConfig?.casesEnabled ?? false,
             hasOpenCase,
-            openedCaseThisTurn,
+            openedCaseThisTurn: estadoDoTurno.openedCaseThisTurn,
             // #5191 — a ferramenta de PASSAGEM está NO TURNO? O `casePromiseGate`
             // continua vetando a promessa explícita de humano sem caso, mas com
             // ela na mão a razão do veto manda chamar `request_human_handoff` em
@@ -6363,7 +6360,7 @@ async function executarTurnoDoAgente(
               // prometendo humano sem caso; mantém a invariante com o erro de ensino original.
               return { ok: false, error: { code: chain.code, message: chain.message } };
             }
-            openedCaseThisTurn = true;
+            estadoDoTurno.openedCaseThisTurn = true;
             moverParaHandoffBestEffort('case_promise_autofallback');
             // Re-roda a cadeia INTEIRA agora que há caso aberto — o send real acontece
             // DENTRO do runBeforeSend (via args.send); nunca chamamos o canal por fora
@@ -6391,7 +6388,7 @@ async function executarTurnoDoAgente(
             if (
               clinicalClaimVetoCount >= MAX_VETOS_DE_AFIRMACAO_CLINICA &&
               agentConfig?.casesEnabled === true &&
-              !openedCaseThisTurn &&
+              !estadoDoTurno.openedCaseThisTurn &&
               !hasOpenCase
             ) {
               const auto = await openCase(
@@ -6412,7 +6409,7 @@ async function executarTurnoDoAgente(
                 },
               );
               if (auto.ok) {
-                openedCaseThisTurn = true;
+                estadoDoTurno.openedCaseThisTurn = true;
                 moverParaHandoffBestEffort('clinical_claim_autofallback');
                 return {
                   ok: false,
@@ -6456,8 +6453,8 @@ async function executarTurnoDoAgente(
             // tê-lo mudado); reusar o do objeto capturado re-vetaria no case_promise.
             chain = await runBeforeSend({
               ...beforeSendArgs,
-              openedCaseThisTurn,
-              hasOpenCase: hasOpenCase || openedCaseThisTurn,
+              openedCaseThisTurn: estadoDoTurno.openedCaseThisTurn,
+              hasOpenCase: hasOpenCase || estadoDoTurno.openedCaseThisTurn,
               enforceInternalVocabulary: false,
             });
             rastroDoEnvio.registrarCadeia(chain);
@@ -7055,7 +7052,7 @@ async function executarTurnoDoAgente(
             { ...parsed.data, contextSnapshot: buildCaseContextSnapshot() },
           );
           if (!res.ok) return res;
-          openedCaseThisTurn = true;
+          estadoDoTurno.openedCaseThisTurn = true;
           moverParaHandoffBestEffort('open_human_case');
           // ACH-03: a expectativa vai junto com a confirmação. Medido num turno
           // real: o agente abria o caso e prometia ao cliente que "alguém entra
@@ -8102,7 +8099,7 @@ async function executarTurnoDoAgente(
       modoDaParada === 'on' && paradaElegivel
         ? criarParadaAposEnvioFinal({
             handoffKeywords: agentConfig?.handoffKeywords ?? [],
-            casoAbertoNesteTurno: () => openedCaseThisTurn,
+            casoAbertoNesteTurno: () => estadoDoTurno.openedCaseThisTurn,
             retornoAgendadoNesteTurno: () => estadoDoTurno.followupAgendadoNesteTurno,
           })
         : null;
@@ -8458,7 +8455,7 @@ async function executarTurnoDoAgente(
             traduzir('O turno terminou sem mensagem para o cliente e a correção automática da IA gastou todas as etapas em consultas, sem chegar a responder.', idioma),
         }[desfechoTerminal],
       });
-      if (agentConfig?.casesEnabled === true && !openedCaseThisTurn && !haCasoAberto) {
+      if (agentConfig?.casesEnabled === true && !estadoDoTurno.openedCaseThisTurn && !haCasoAberto) {
         try {
           const caso = await openCase(
             pool,
@@ -8473,7 +8470,7 @@ async function executarTurnoDoAgente(
             },
           );
           if (caso.ok) {
-            openedCaseThisTurn = true;
+            estadoDoTurno.openedCaseThisTurn = true;
             moverParaHandoffBestEffort(desfechoTerminal);
           } else {
             // Caso não abriu (já existe um aberto) — a falha fica visível pelo log
