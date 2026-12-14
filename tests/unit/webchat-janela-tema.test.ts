@@ -129,7 +129,16 @@ const CAMPOS_DO_TEMA = [
  * Os casos escrevem configuração e tema num objeto só. Aqui eles são separados como o banco
  * guarda (`webchat` e `webchat_tema`), e é assim que chegam a `montarJanela`.
  */
-function separar(tudo: ConfiguracaoDoChat & TemaDoChat): { config: ConfiguracaoDoChat; tema: TemaDoChat } {
+/**
+ * Configuração e tema juntos, como os casos escrevem. Os atalhos aceitam lista só de leitura
+ * (os casos usam `as const`) e ícone como texto (há caso com ícone que o schema recusaria).
+ */
+type Tudo = ConfiguracaoDoChat &
+  Omit<TemaDoChat, "atalhos"> & {
+    atalhos?: ReadonlyArray<{ rotulo: string; icone: string; secundario?: boolean }>;
+  };
+
+function separar(tudo: Tudo): { config: ConfiguracaoDoChat; tema: TemaDoChat } {
   const config: Record<string, unknown> = { ...tudo };
   const tema: Record<string, unknown> = {};
   for (const campo of CAMPOS_DO_TEMA) {
@@ -141,7 +150,7 @@ function separar(tudo: ConfiguracaoDoChat & TemaDoChat): { config: ConfiguracaoD
   return { config: config as ConfiguracaoDoChat, tema: tema as TemaDoChat };
 }
 
-async function abrirJanela(tudo: ConfiguracaoDoChat & TemaDoChat, opcoes: Opcoes = {}): Promise<Bancada> {
+async function abrirJanela(tudo: Tudo, opcoes: Opcoes = {}): Promise<Bancada> {
   montarDom(
     montarJanela({
       chave: "wck_teste",

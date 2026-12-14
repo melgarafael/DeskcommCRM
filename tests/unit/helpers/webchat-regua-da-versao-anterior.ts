@@ -18,6 +18,8 @@
  */
 import { z } from "zod";
 
+import type { TemaDoChat } from "@/lib/channels/webchat/config";
+
 const campoDaColeta = z.enum(["oculto", "opcional", "obrigatorio"]);
 
 /** `TETO_ANONIMO_MAXIMO` de `lib/channels/teto-do-anonimo.ts` na revisão `68c6cfe`. */
@@ -94,7 +96,7 @@ export const CONFIG_COMPLETA_DA_VERSAO_ANTERIOR = {
 } as const;
 
 /** Um tema com TODOS os campos do tema por canal. */
-export const TEMA_COMPLETO = {
+export const TEMA_COMPLETO: TemaDoChat = {
   bolha: { texto: "Olá! Como posso ajudar?", imagem_url: "https://cdn.example.com/mascote.png", cor: "#0b3d91" },
   cor_secundaria: "#ff5500",
   fonte: "sora",
@@ -109,4 +111,4 @@ export const TEMA_COMPLETO = {
     { rotulo: "Falar com uma pessoa", icone: "telefone", secundario: true },
   ],
   aceite_ao_enviar: true,
-} satisfies Record<string, unknown>;
+};
