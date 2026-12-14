@@ -42,15 +42,49 @@
 # "parece ótimo!" postado antes de medir é a semente do carimbo, e carimbo é
 # pior que silêncio — porque lava. Toda frase daqui é sobre o PROCESSO.
 #
+# ## O gatilho anterior MORREU em 2026-12-02, e o relógio de runs é a prova
+#
+# Até 2026-12-02 este arquivo disparava em `pull_request_target`. Nessa data o
+# GitHub passou a APLICAR a policy padrão de eventos, que bloqueia esse evento em
+# repositório público (`actions/reference/security/securely-using-pull_request_target`,
+# seção "Default policy for pull_request_target", diz literalmente: "GitHub
+# provides a default event policy that blocks the pull_request_target event in
+# public repositories"). O workflow continua REGISTRADO e `active` na API — o run
+# nasce e morre em `startup_failure`, com ZERO jobs, e nenhum aviso chega a
+# ninguém.
+#
+# Medido em 2026-12-14 sobre os 1000 runs mais recentes deste workflow:
+#
+#   último run que ACOLHEU de verdade ..... 46942586373 · 2026-12-02T18:38:48Z
+#   primeiro `startup_failure` depois dele . 47017297403 · 2026-12-03T02:08:27Z
+#   `startup_failure` desde então ......... 437 de 437 (100% da janela)
+#
+# O defeito não é de código: é de EVENTO. Nenhum ajuste no corpo do `run:` traria
+# a acolhida de volta enquanto o gatilho fosse um evento bloqueado.
+#
+# ## Por que `schedule`, e não `workflow_run` do `ci`
+#
+# `workflow_run` também roda no contexto da BASE e não é bloqueado pela policy.
+# Ele foi RECUSADO porque não serve à população desta mensagem: no primeiro PR de
+# quem nunca contribuiu, TODOS os workflows ficam em `action_required` até uma
+# pessoa liberar — é justamente o que o texto abaixo avisa. Um `workflow_run`
+# espera o `ci` CONCLUIR, então a acolhida chegaria DEPOIS da liberação, contando
+# que os workflows estão parados a quem já viu alguém liberá-los. A varredura
+# periódica não depende de CI nenhum: ela olha a LISTA de PRs abertos.
+#
+# O preço é o atraso: até 10 min entre abrir o PR e receber o aviso, contra um
+# prazo prometido de um dia útil. Em repositório público, minuto de Actions é
+# gratuito; a rodada sem nada a fazer gasta segundos.
+#
 # ## A parte perigosa, e ela decide o desenho inteiro
 #
-# `pull_request_target` roda no contexto da BASE: com os segredos do repositório
-# e com permissão de escrita, num evento disparado por quem é de fora. É um
-# vetor de escalada conhecido, e a única defesa que não depende de vigilância é
-# o job não encostar em nada que venha do PR:
+# Este job roda no contexto da BASE: com o token do repositório e permissão de
+# escrita, falando sobre conteúdo escrito por quem é de fora. O evento agora é o
+# relógio, não a pessoa — mas o DADO que ele lê veio dela, e a defesa não pode
+# depender de vigilância:
 #
-#   1. ZERO CHECKOUT, e zero `uses:`. Este job não baixa uma linha de código —
-#      nem do fork, nem da base, nem de action de terceiro. Sem `actions/checkout`
+#   1. ZERO CHECKOUT, e zero `uses:`. Este job não baixa uma linha de código — nem
+#      do fork, nem da base, nem de action de terceiro. Sem `actions/checkout`
 #      não existe `npm install`, não existe script de `package.json`, não existe
 #      `.github/actions/*` do fork: não há bytes do contribuidor no runner.
 #   2. PERMISSÃO MÍNIMA E EXPLÍCITA: `pull-requests: write` e nada mais. Declarar
@@ -59,13 +93,16 @@
 #      No topo, e não por job, pela mesma razão escrita em `ci.yml`: job
 #      acrescentado depois nasce restrito em vez de herdar o default do
 #      repositório, que muda fora do repo, num clique, sem PR.
-#   3. NENHUM DADO DO PR DENTRO DE `run:`. Título, corpo e nome de branch são
-#      texto escolhido por quem abriu o PR; interpolados por `${{ }}` viram
-#      CÓDIGO no shell antes de o shell existir. O único dado que este job usa é
-#      o login, e ele entra por `env:` e é citado com aspas — nunca por `${{ }}`
-#      no corpo do `run:`.
+#   3. NENHUM DADO DO PR DENTRO DE `${{ }}`: título, corpo, nome de branch e
+#      login são texto escolhido por quem abriu o PR, e interpolação é feita
+#      ANTES de o shell existir. O login entra como VALOR lido da resposta da
+#      API, é filtrado por formato e citado com aspas; nenhum campo do PR chega
+#      ao `run:` por `env:` do Actions.
 #   4. O texto fixo vai por heredoc COM ASPAS (`<<'MD'`). Sem as aspas, as crases
 #      da própria prosa (`` `gh pr checks` ``) viram substituição de comando.
+#   5. O RECORTE DE FORK É COMPARAÇÃO, NÃO BUSCA: `head.repo.full_name` contra o
+#      próprio repositório. Comparar não é trazer; nenhum SHA ou `ref` de PR é
+#      usado para buscar código.
 #
 # ## Por que o texto apresenta `--required` como atalho PARCIAL
 #
@@ -95,23 +132,44 @@
 #     portão do GitHub existe exatamente para uma pessoa olhar antes disso, e
 #     automatizá-lo o remove justamente para a população que ele protege;
 #   - exigiria `actions: write` aqui dentro, inflando este workflow de "sabe
-#     comentar" para "sabe aprovar e re-executar workflow" — num arquivo
-#     `pull_request_target`, que já é o alvo mais valioso do repositório;
-#   - e rodaria em `opened`, antes de qualquer humano ter visto o diff.
+#     comentar" para "sabe aprovar e re-executar workflow" — num arquivo que fala
+#     em nome do repositório no PR de um estranho;
+#   - e rodaria antes de qualquer humano ter visto o diff.
 #
 # Então a acolhida só AVISA que os runs estão parados. Quem tria libera com:
 #   gh api "repos/$REPO/actions/runs" --jq '.workflow_runs[]|select(.status=="action_required")|.id'
 #   gh api --method POST "repos/$REPO/actions/runs/<id>/approve"
+#
+# ## Voltar ao instante do `opened`: é decisão de administrador, não deste arquivo
+#
+# Para acolher no segundo em que o PR abre, o caminho é uma Actions event policy
+# que permita `pull_request_target` NESTE repositório (Settings → Actions →
+# Policies, ou `POST /repos/{owner}/{repo}/actions/policies` com
+# `allowed_events: ["pull_request_target"]` e `workflow_path` apontando para
+# `.github/workflows/acolhida.yml`). Um workflow que se auto-habilita mente sobre
+# quem decidiu: nada aqui cria ou altera policy.
 name: acolhida
 
 on:
-  # `opened` e só. `synchronize`/`reopened` re-disparariam a acolhida a cada push
-  # do contribuidor — e a boa-vinda que chega quatro vezes é ruído, não acolhida.
-  pull_request_target:
-    types: [opened]
+  # O RELÓGIO. `schedule` roda na branch DEFAULT e não é bloqueado pela policy de
+  # eventos. A cada 10 min é o meio-termo entre "a pessoa espera meia hora" e
+  # "gasta rodada à toa": o que importa é chegar antes de a conversa esfriar, e a
+  # promessa é de um dia útil.
+  schedule:
+    - cron: "*/10 * * * *"
+  # Para quem quiser o aviso agora, sem esperar o relógio — e para provar este
+  # arquivo depois de mexer nele: Actions → acolhida → Run workflow.
+  workflow_dispatch:
 
 permissions:
   pull-requests: write
+
+# Duas rodadas ao mesmo tempo leriam a mesma lista e postariam a mesma acolhida
+# duas vezes. A âncora do texto protege contra repetição, mas ela é lida e escrita
+# em pontos distintos no tempo; esta trava fecha a janela entre os dois.
+concurrency:
+  group: acolhida
+  cancel-in-progress: false
 
 jobs:
   # `github.repository_owner` guarda o fork: este arquivo vai para a `main` de um
@@ -120,52 +178,101 @@ jobs:
   # mantenedores que nunca concordaram com ele, e apontando um gate de merge que
   # não é o dela. É `repository_owner` e não `repository` porque renomear o
   # repositório não deve calar a acolhida; mudar de dono deve.
+  #
+  # A segunda condição fecha a porta do `workflow_dispatch` disparado numa branch
+  # de trabalho: ali o Actions executaria a cópia DAQUELA branch com o token de
+  # escrita do repositório. `schedule` já roda só na default; isto alinha o
+  # disparo manual à mesma regra em vez de deixar dois comportamentos.
   acolher:
-    if: github.repository_owner == 'melgarafael' && github.event.pull_request.head.repo.full_name != github.repository
+    if: github.repository_owner == 'melgarafael' && github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - name: Acolher quem abriu o PR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-          LOGIN: ${{ github.event.pull_request.user.login }}
+          # Até onde olhar para trás. O relógio acorda a cada 10 min, então a janela
+          # larga só serve para o dia em que ele ficou parado (workflow desabilitado,
+          # incidente do Actions): PR aberto nesse buraco é acolhido quando a rodada
+          # volta, em vez de ficar sem resposta para sempre.
+          JANELA_DE_DIAS: "7"
+          # Teto por rodada. Uma enxurrada de PRs de fork (ataque de ruído) não vira
+          # dezenas de comentários num minuto: o resto espera a rodada seguinte, e o
+          # teto aparece no log.
+          LIMITE_DE_PR: "20"
         run: |
           set -euo pipefail
 
-          # IDEMPOTÊNCIA REAL, e ela não é sobre re-execução: um humano pode ter
-          # acolhido antes (ou já ter dado o veredito). A triagem carimba TODO
-          # comentário com a âncora invisível `triagem-de-pr:v1:pass=N`; achar
-          # qualquer uma delas significa que a conversa já começou, e a boa-vinda
-          # do robô chegaria depois da pessoa.
-          #
-          # Falha aqui ABORTA de propósito. Se a listagem não respondeu, não
-          # sabemos se já há acolhida — e postar no escuro duplica. Vermelho
-          # visível vale mais que um comentário em dobro.
-          COMENTARIOS="$(mktemp)"
-          gh api --paginate "repos/${REPO}/issues/${PR}/comments" --jq '.[].body' > "${COMENTARIOS}"
-          if grep -qF 'triagem-de-pr:v1:' "${COMENTARIOS}"; then
-            echo "âncora de triagem já presente no PR #${PR} — a conversa já começou, nada a postar"
-            exit 0
-          fi
+          CORTE="$(date -u -d "${JANELA_DE_DIAS} days ago" +%Y-%m-%dT%H:%M:%SZ)"
 
-          # O login é o ÚNICO dado do PR que entra no texto, e ele entra como
-          # valor, não como código. O GitHub restringe login a alfanumérico com
-          # hífen interno, no máximo 39 caracteres; qualquer coisa fora disso não
-          # é um login, e vira saudação sem nome em vez de virar conteúdo.
-          SAUDACAO="Recebido — obrigado por isto."
-          if printf '%s' "${LOGIN}" | grep -qE '^[A-Za-z0-9](-?[A-Za-z0-9]){0,38}$'; then
-            SAUDACAO="Recebido, @${LOGIN} — obrigado por isto."
-          fi
+          # QUEM CANDIDATA. A lista vem da API, não do evento: `schedule` não carrega
+          # PR nenhum. `state=open` + `sort=created` ordena do mais novo para o mais
+          # velho — a acolhida interessa a quem acabou de abrir.
+          LISTA="$(mktemp)"
+          gh api --paginate \
+            "repos/${REPO}/pulls?state=open&sort=created&direction=desc&per_page=50" \
+            --jq '.[] | [.number, .created_at, (.head.repo.full_name // ""), .user.login] | @tsv' \
+            < /dev/null > "${LISTA}"
 
-          CORPO="$(mktemp)"
-          {
-            printf '<!-- triagem-de-pr:v1:pass=1 -->\n'
-            printf '%s\n\n' "${SAUDACAO}"
-            # Heredoc COM aspas: nada aqui dentro é expandido pelo shell, e as
-            # crases da prosa continuam sendo crases.
-            cat <<'MD'
+          # O RECORTE. PR interno não recebe boas-vindas de robô, e PR de fork fora da
+          # janela já teve a chance dele. Comparar `head.repo.full_name` com o próprio
+          # repositório é a MESMA condição que o `if:` fazia quando o evento era por
+          # PR — só que agora ela é dado da API, não payload do evento.
+          CANDIDATOS="$(mktemp)"
+          awk -F'\t' -v repo="${REPO}" -v corte="${CORTE}" \
+            '$3 != "" && $3 != repo && $2 >= corte { print $1 "\t" $4 }' \
+            "${LISTA}" > "${CANDIDATOS}"
+
+          echo "PRs abertos lidos: $(wc -l < "${LISTA}") · candidatos de fork na janela: $(wc -l < "${CANDIDATOS}")"
+
+          ACOLHIDOS=0
+          JA_CONVERSANDO=0
+
+          while IFS=$'\t' read -r PR LOGIN; do
+            if [ -z "${PR:-}" ]; then
+              continue
+            fi
+            if [ "${ACOLHIDOS}" -ge "${LIMITE_DE_PR}" ]; then
+              echo "teto de ${LIMITE_DE_PR} acolhidas nesta rodada — o resto fica para a proxima"
+              break
+            fi
+
+            # IDEMPOTÊNCIA REAL, e agora ela é o coração do desenho: este job acorda a
+            # cada 10 min e vê os MESMOS PRs de novo. Um humano também pode ter
+            # acolhido antes (ou já ter dado o veredito). A triagem carimba TODO
+            # comentário com a âncora invisível `triagem-de-pr:v1:pass=N`; achar
+            # qualquer uma delas significa que a conversa já começou, e a boa-vinda do
+            # robô chegaria depois da pessoa. A PRÓPRIA acolhida carrega a âncora — é
+            # ela que impede a segunda, a terceira e a centésima postagem no mesmo PR.
+            #
+            # Falha aqui ABORTA de propósito. Se a listagem não respondeu, não sabemos
+            # se já há acolhida — e postar no escuro duplica. Vermelho visível vale
+            # mais que um comentário em dobro.
+            COMENTARIOS="$(mktemp)"
+            gh api --paginate "repos/${REPO}/issues/${PR}/comments" --jq '.[].body' \
+              < /dev/null > "${COMENTARIOS}"
+            if grep -qF 'triagem-de-pr:v1:' "${COMENTARIOS}"; then
+              JA_CONVERSANDO=$((JA_CONVERSANDO + 1))
+              continue
+            fi
+
+            # O login é o ÚNICO dado do PR que entra no texto, e ele entra como
+            # valor, não como código. O GitHub restringe login a alfanumérico com
+            # hífen interno, no máximo 39 caracteres; qualquer coisa fora disso não
+            # é um login, e vira saudação sem nome em vez de virar conteúdo.
+            SAUDACAO="Recebido — obrigado por isto."
+            if printf '%s' "${LOGIN}" | grep -qE '^[A-Za-z0-9](-?[A-Za-z0-9]){0,38}$'; then
+              SAUDACAO="Recebido, @${LOGIN} — obrigado por isto."
+            fi
+
+            CORPO="$(mktemp)"
+            {
+              printf '<!-- triagem-de-pr:v1:pass=1 -->\n'
+              printf '%s\n\n' "${SAUDACAO}"
+              # Heredoc COM aspas: nada aqui dentro é expandido pelo shell, e as
+              # crases da prosa continuam sendo crases.
+              cat <<'MD'
           Uma coisa vai parecer erro seu e não é:
 
           - No primeiro PR de quem nunca contribuiu aqui, os workflows ficam **parados esperando
@@ -186,7 +293,13 @@ jobs:
           Esta mensagem é automática e não diz nada sobre o seu PR: ela é sobre o processo. O que vem
           depois é pessoa.
           MD
-          } > "${CORPO}"
+            } > "${CORPO}"
 
-          gh api --method POST "repos/${REPO}/issues/${PR}/comments" \
-            -F "body=@${CORPO}" --jq '.html_url'
+            gh api --method POST "repos/${REPO}/issues/${PR}/comments" \
+              -F "body=@${CORPO}" --jq '.html_url' < /dev/null
+
+            ACOLHIDOS=$((ACOLHIDOS + 1))
+            echo "acolhida postada no PR #${PR}"
+          done < "${CANDIDATOS}"
+
+          echo "acolhidas nesta rodada: ${ACOLHIDOS} · ja em conversa: ${JA_CONVERSANDO}"

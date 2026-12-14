@@ -263,13 +263,19 @@ const GATILHO_ESPERADO: Record<string, { condicao: string | null; efeito: string
   "acolhida.yml::acolher": {
     condicao:
       "github.repository_owner == 'melgarafael' && " +
-      "github.event.pull_request.head.repo.full_name != github.repository",
+      "github.ref_name == github.event.repository.default_branch",
     efeito:
       "Este job posta a acolhida automática em PR de fork — a resposta em minutos que existe " +
-      "porque três contribuidores fecharam o próprio PR achando que tinham errado. As duas " +
-      "condições são deliberadas e cada uma barra um caminho: sem a de fork, PR interno recebe " +
-      "boas-vindas de robô; sem a de dono, o fork de cada self-hoster herda um bot que fala pela " +
-      "gente no repositório dele, prometendo um prazo que ninguém lá concordou em cumprir.",
+      "porque três contribuidores fecharam o próprio PR achando que tinham errado. Desde " +
+      "2026-12-02 ele dispara pelo relógio (`schedule`), porque `pull_request_target` passou a " +
+      "ser bloqueado pela policy padrão do GitHub em repositório público e todo run morria em " +
+      "`startup_failure` (issue #5946). As duas condições são deliberadas e cada uma barra um " +
+      "caminho: sem a de dono, o fork de cada self-hoster herda um bot que fala pela gente no " +
+      "repositório dele, prometendo um prazo que ninguém lá concordou em cumprir; sem a de " +
+      "branch, um `workflow_dispatch` numa branch de trabalho rodaria a cópia DAQUELA branch com " +
+      "o token de escrita do repositório. O recorte de fork saiu do `if:` (não existe " +
+      "`github.event.pull_request` em `schedule`) e virou comparação de `head.repo.full_name` no " +
+      "corpo do `run:`, cobrado por tests/unit/acolhida-nao-toca-no-fork.test.ts.",
   },
   "relogio.yml::tick": {
     condicao: "vars.RELOGIO_LIGADO == '1' || github.event_name == 'workflow_dispatch'",

@@ -3,15 +3,18 @@
  *
  * ## O que está sendo vigiado, e por que este arquivo existe
  *
- * `.github/workflows/acolhida.yml` roda em `pull_request_target`. Esse gatilho é a
- * única maneira de comentar num PR de fork — o `GITHUB_TOKEN` de `pull_request` em
- * fork é read-only — e ele vem com o preço: o job roda no contexto da BASE, com os
- * SEGREDOS do repositório e com permissão de escrita, disparado por quem é de fora.
+ * `.github/workflows/acolhida.yml` roda no contexto da BASE: com o token do
+ * repositório e com permissão de escrita, falando sobre conteúdo escrito por quem
+ * é de fora. O evento deixou de ser `pull_request_target` em 2026-12-02 (a policy
+ * padrão do GitHub bloqueia esse evento em repositório público e todo run morria
+ * em `startup_failure` — issue #5946, vigiado por `acolhida-dispara.test.ts`), e
+ * passou a ser o relógio: `schedule` na branch default. O privilégio continua
+ * sendo o mesmo, então a defesa continua tendo de ser estrutural.
  *
  * Todo o desenho daquele arquivo é uma única aposta: o job não encosta em NADA que
  * venha do PR. As quatro propriedades abaixo são essa aposta escrita como gate.
  * Nenhuma delas é opinião de estilo — cada uma corresponde a um caminho publicado
- * de escalada em `pull_request_target`:
+ * de escalada num workflow privilegiado que lê dado de terceiro:
  *
  *   1. ZERO `uses:` (⇒ zero `actions/checkout`) e zero chave `ref:`. Um checkout com
  *      `ref: github.event.pull_request.head.sha` põe a árvore do fork no runner que
@@ -25,8 +28,10 @@
  *      existir: `${{ github.event.pull_request.title }}` num `run:` é execução de
  *      comando, não leitura de string. A asserção é sobre a linha CRUA, comentário
  *      de shell incluído — o Actions interpola lá também.
- *   4. O gatilho é só `opened`. `synchronize`/`reopened` fariam a acolhida chegar a
- *      cada push, e ampliariam a janela em que um workflow privilegiado dispara.
+ *   4. O job só age no relógio, e só na branch default. `schedule` não é disparado
+ *      por pessoa nenhuma, e a condição da branch impede que um
+ *      `workflow_dispatch` numa branch de trabalho execute a cópia DAQUELA branch
+ *      com o token de escrita do repositório.
  *
  * ## O instrumento, e por que ele começa por um controle positivo
  *
@@ -131,8 +136,15 @@ describe("acolhida: um workflow privilegiado que não toca no código do fork", 
     // E o recorte de `${{ }}` enxerga alguma coisa: o arquivo TEM interpolação —
     // ela vive em `env:`, que é o lugar seguro. Se nem essa fosse vista, a
     // asserção "nenhuma em `run:`" não estaria medindo nada.
-    const emEnv = mapeamento("env", 8).filter((l) => l.includes("${{"));
-    expect(emEnv.length, "interpolações lidas no bloco `env:` do passo").toBeGreaterThanOrEqual(4);
+    const emEnv = mapeamento("env", 8);
+    expect(emEnv.length, "entradas lidas no bloco `env:` do passo").toBeGreaterThanOrEqual(4);
+    // Duas das quatro entradas são `${{ }}` do Actions (`secrets.GITHUB_TOKEN` e
+    // `github.repository`); as outras duas são configuração literal. Se nem as
+    // duas aparecessem, o recorte de interpolação estaria cego.
+    expect(
+      emEnv.filter((l) => l.includes("${{")).length,
+      "interpolações lidas no bloco `env:` do passo",
+    ).toBeGreaterThanOrEqual(2);
   });
 
   it("não baixa uma linha de código: nenhum `uses:`, nenhum `ref:`", () => {
@@ -201,18 +213,34 @@ describe("acolhida: um workflow privilegiado que não toca no código do fork", 
     ).toEqual([]);
   });
 
-  it("dispara só em `opened`, e só em `pull_request_target`", () => {
-    expect(mapeamento("on", 0)).toEqual(["pull_request_target:", "types: [opened]"]);
+  it("dispara pelo relógio — e nunca por um evento que a policy padrão bloqueia", () => {
+    // `pull_request_target` faz o run morrer em `startup_failure` desde 2026-12-02;
+    // o gate que cobra isso em detalhe é `acolhida-dispara.test.ts` (issue #5946).
+    // Aqui fica a parte que pertence a ESTE arquivo: o privilégio só é aceitável
+    // enquanto o gatilho não for algo que uma pessoa de fora dispara.
+    expect(mapeamento("on", 0)).toEqual([
+      "schedule:",
+      '- cron: "*/10 * * * *"',
+      "workflow_dispatch:",
+    ]);
   });
 
   it("só acolhe PR de fork, e não fala pelos forks deste repositório", () => {
     const condicao = EFETIVAS.filter((l) => /^ {4}if:/.test(l)).join("");
-    expect(condicao).toContain(
-      "github.event.pull_request.head.repo.full_name != github.repository",
-    );
-    // Este arquivo vai para a `main` de um produto self-host: sem a guarda de dono,
-    // o fork de cada pessoa herda um bot que fala pela gente no repositório dela.
+    // A guarda de dono: este arquivo vai para a `main` de um produto self-host,
+    // e sem ela o fork de cada pessoa herda um bot que fala pela gente no
+    // repositório dela.
     expect(condicao).toContain("github.repository_owner == 'melgarafael'");
+    // E a guarda de branch: `workflow_dispatch` numa branch de trabalho rodaria a
+    // cópia DAQUELA branch com o token de escrita do repositório.
+    expect(condicao).toContain("github.ref_name == github.event.repository.default_branch");
+
+    // O recorte de fork não sumiu com o evento por PR: ele virou comparação no
+    // corpo do `run:`, e continua sendo comparação — `head.repo.full_name` contra
+    // `${REPO}`, nunca um SHA ou `ref` para ir buscar o código.
+    expect(runs[0]!.conteudo.join("\n"), "o PR interno não recebe boas-vindas de robô").toContain(
+      "head.repo.full_name",
+    );
   });
 
   it("lê os comentários e desiste se a conversa já começou — ANTES de postar", () => {
