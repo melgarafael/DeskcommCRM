@@ -487,7 +487,8 @@ export async function POST(req: NextRequest): Promise<Response> {
     const idCriado = (criado as { id: string }).id;
     if (phone) existentes.add(`tel:${phone}`);
     if (email) existentes.add(`email:${email.toLowerCase()}`);
-    // Later rows in this batch need the same contact ID and starting tags as the next batch.
+    // #6221 — as linhas seguintes DESTE lote precisam do id e das etiquetas de
+    // partida da ficha recém-criada, como o próximo lote as leria do banco.
     if (acrescentarEtiquetas) {
       if (phone) idsPorTelefone.set(phone, idCriado);
       if (email) idsPorEmail.set(email.toLowerCase(), idCriado);
