@@ -38,7 +38,7 @@ import { cn } from "@/lib/utils";
  * lançar. Aqui toda leitura/escrita é protegida: sem storage a faixa aparece
  * (o aviso é mais importante que a preferência) e nada quebra.
  */
-const PREFIXO_DA_CHAVE = "deskcomm:aviso-fechado:";
+const PREFIXO_DA_CHAVE = "aviso-fechado:";
 
 function versaoFechada(chave: string): string | null {
   if (typeof window === "undefined") return null;
