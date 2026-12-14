@@ -8,4 +8,4 @@ Quando um cliente mandava uma mensagem nova enquanto a IA ainda preparava a resp
 
 Agora o envio de template confere o mesmo descarte antes de disparar. Se chegou mensagem nova do cliente ou se o turno já foi descartado, nenhum template sai, e o turno seguinte lê a conversa inteira e responde com tudo junto. Turnos que já começaram a responder antes da mensagem nova seguem podendo concluir normalmente.
 
-Contribuição de @pingshengyanyuren-a11y (#6124).
+Contribuição de @pingshengyanyuren-a11y (#6166, issue #6124).
