@@ -36,6 +36,9 @@
   var ROTA_MENSAGENS = "/api/v1/webchat/mensagens";
   var ROTA_ABERTURA = "/api/v1/webchat/abertura";
   var ROTA_EVENTOS = "/api/v1/webchat/eventos";
+  var ROTA_HISTORICO = "/api/v1/webchat/historico";
+  // Quantas mensagens do histórico a janela redesenha, no máximo (o servidor já corta em 50).
+  var LIMITE_DO_HISTORICO = 50;
   var TELEFONE_INTERNACIONAL = /^\+[0-9]{8,15}$/;
   var SEPARADORES_DO_TELEFONE = /[\s().-]/g;
   var EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -1465,7 +1468,9 @@
 
     /** O tema pediu aceite sem passo próprio, e não há campo de coleta a preencher antes? */
     function aceiteAoEnviar() {
-      return !!tema && tema.aceiteAoEnviar === true && !temCamposDeColeta();
+      // Com aberturas pelo botão quem abre a conversa é o clique num agente, e o campo de texto
+      // fica escondido até lá: sem o passo de aceite a primeira tela ficaria sem ação nenhuma.
+      return !!tema && tema.aceiteAoEnviar === true && !temCamposDeColeta() && !comAberturas;
     }
 
     /* Passo 1: aviso e aceite. */
@@ -1572,7 +1577,10 @@
       ui.texto.focus();
       // Quem ainda não começou a conversa e tem atalhos no tema vê os atalhos: eles tomam o lugar
       // das respostas rápidas e dos botões da saudação na primeira tela.
-      var comAtalhos = atalhos.length > 0 && !comAberturas && saudacaoEhAUltima && !estado.primeiraEnviada;
+      // "Ainda não começou" inclui quem volta e não tem histórico para ver (conversa parada há
+      // mais de um dia): a janela abre limpa, com boas-vindas e atalhos, e não vazia.
+      var semConversaNaTela = !estado.primeiraEnviada || estado.semHistorico === true;
+      var comAtalhos = atalhos.length > 0 && !comAberturas && saudacaoEhAUltima && semConversaNaTela;
       // Com aberturas, os botões de agente; sem elas, as respostas rápidas antes da primeira mensagem.
       if (comAberturas) mostrarAberturas();
       else if (comAtalhos) mostrarAtalhos();
@@ -1587,7 +1595,7 @@
       // saudação ainda é a última coisa da conversa. Com aberturas, quem abre é o botão do agente.
       // E só para quem ainda não começou a conversa: quem volta com a marca "iniciada" já passou
       // por essa escolha, e não a vê de novo a cada recarga da página.
-      if (saudacaoEhAUltima && !comAberturas && !grupoDeOpcoes && !estado.primeiraEnviada && atalhos.length === 0) {
+      if (saudacaoEhAUltima && !comAberturas && !grupoDeOpcoes && semConversaNaTela && atalhos.length === 0) {
         mostrarOpcoes(opcoesDaSaudacao);
       }
     }
@@ -1764,6 +1772,16 @@
       saudacaoEhAUltima = false;
       removerOpcoes();
       removerDigitando();
+      desenharResposta(dados, true);
+      if (pai && typeof pai.postMessage === "function") pai.postMessage({ tipo: "resposta" }, "*");
+    }
+
+    /**
+     * Desenha uma mensagem do atendimento: balão (ou balões e cartões, com tema), anexo e, se
+     * `comOpcoes`, os botões que ela pede. É o mesmo desenho para a resposta que chega pelo fluxo
+     * e para a que volta do histórico; no histórico, só a ÚLTIMA mensagem leva botões.
+     */
+    function desenharResposta(dados, comOpcoes) {
       var separado = separarOpcoes(dados.texto);
       // Com tema, a linha que é só um endereço vira cartão; o texto em volta segue em balões, na
       // ordem. Sem tema há um trecho só, o texto inteiro, e o desenho é o de sempre.
@@ -1806,8 +1824,60 @@
         if (vazio) soAnexo.removeChild(vazio);
         adicionarLinha(soAnexo);
       }
-      mostrarOpcoes(separado.opcoes);
-      if (pai && typeof pai.postMessage === "function") pai.postMessage({ tipo: "resposta" }, "*");
+      if (comOpcoes) mostrarOpcoes(separado.opcoes);
+    }
+
+    /**
+     * Redesenha a conversa de quem volta (recarregou a página): pede o histórico com o token do
+     * visitante e desenha as mensagens na ordem, antes de o fluxo de respostas abrir. Cada id
+     * entra em `recebidos`, então a mensagem que o fluxo ainda trouxer não aparece duas vezes.
+     *
+     * Sem histórico (nenhuma mensagem, conversa parada há mais de um dia, ou a leitura falhou), a
+     * janela marca `semHistorico` e abre limpa, com boas-vindas e atalhos. O histórico NÃO avisa a
+     * bolha (não é resposta nova: não conta como não lida nem toca som).
+     */
+    function carregarHistorico(depois) {
+      pedirJson(ROTA_HISTORICO, "GET", null, estado.token).then(
+        function (r) {
+          var dados = r.ok && r.corpo ? r.corpo.data : null;
+          desenharHistorico(dados && Array.isArray(dados.mensagens) ? dados.mensagens : []);
+          depois();
+        },
+        function () {
+          estado.semHistorico = true;
+          depois();
+        },
+      );
+    }
+
+    function desenharHistorico(lista) {
+      var validas = lista
+        .filter(function (m) {
+          return (
+            m &&
+            typeof m === "object" &&
+            typeof m.id === "string" &&
+            typeof m.texto === "string" &&
+            (m.de === "visitante" || m.de === "atendimento")
+          );
+        })
+        .slice(-LIMITE_DO_HISTORICO);
+      if (validas.length === 0) {
+        estado.semHistorico = true;
+        return;
+      }
+      // Há conversa na tela: a saudação deixa de ser a última coisa, e os atalhos não entram.
+      saudacaoEhAUltima = false;
+      validas.forEach(function (m, indice) {
+        if (recebidos[m.id] === true) return;
+        recebidos[m.id] = true;
+        if (m.de === "visitante") {
+          // O que o visitante escreveu: texto puro, sem link e sem o estado de envio.
+          adicionarLinha(criarLinha(doc, "visitante", m.texto, horaLocal(m.em)));
+          return;
+        }
+        desenharResposta(m, indice === validas.length - 1);
+      });
     }
 
     function tratarEvento(ev) {
@@ -1897,7 +1967,9 @@
           // Com `aceite_ao_enviar` e sem campo de coleta, também: não há passo de aceite, o aviso
           // fica à vista no rodapé e a PRIMEIRA mensagem leva o aceite (`enviarMensagem`), como
           // levaria depois do botão. Quem exige o aceite é o servidor, nos dois caminhos.
-          if (estado.primeiraEnviada || aceiteAoEnviar()) telaConversa();
+          // Quem volta tem a conversa redesenhada ANTES de a conversa abrir (e de o fluxo começar).
+          if (estado.primeiraEnviada) carregarHistorico(telaConversa);
+          else if (aceiteAoEnviar()) telaConversa();
           else telaAceite();
         })
         .catch(function () {
@@ -2033,6 +2105,12 @@
       apagarTokenNo(armazenamento, chave);
       apagarFlagIniciada(armazenamento, chave);
       estado.token = null;
+      // Daqui em diante esta carga da janela não grava mais nada: um envio que ainda esteja em
+      // voo, ao voltar, gravaria de novo o token e a marca "iniciada" que acabaram de ser
+      // apagados, e a janela recarregada voltaria como o visitante antigo. Encerrada, ela também
+      // não agenda reenvio nem reconexão.
+      armazenamento = null;
+      estado.encerrado = true;
       fecharConfirmacao(false);
       recarregar();
     }
