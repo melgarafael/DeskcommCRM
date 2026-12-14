@@ -5,6 +5,22 @@
  * com CHECK no banco; a aparência e os textos vivem em `channel_sessions.metadata.webchat` e
  * são lidos só por este schema. Zod aqui é a régua de quem ESCREVE; o CHECK do banco é a régua
  * de quem grava por fora da rota.
+ *
+ * ─── O tema mora numa chave IRMÃ, e não dentro de `webchat` ────────────────
+ *
+ * O tema por canal (bolha, cor secundária, fonte, linha Online, avatar grande, indicador de
+ * digitação) fica em `channel_sessions.metadata.webchat_tema`, lido por `temaDoChatSchema`.
+ *
+ * O motivo é a volta de versão. `configuracaoDoChatSchema` é `.strict()`, e quem lê
+ * (`conexao.ts`, `conexao-pela-chave.ts`) troca a configuração inteira por `{}` quando ela não
+ * passa. Uma versão ANTERIOR do CRM que encontrasse campo de tema dentro de `webchat` perderia
+ * título, cor, saudação, coleta e aberturas de uma vez, e o primeiro salvar de quem administra
+ * regravaria `{}` por cima, apagando até a pausa. Com o tema na chave irmã, a versão anterior
+ * simplesmente não o enxerga, e `webchat` continua com exatamente as chaves que ela aceita.
+ *
+ * REGRA: campo novo de aparência entra em `temaDoChatSchema`, nunca em
+ * `configuracaoDoChatSchema`. Quem cobra é `config.test.ts`, com a cópia do schema da versão
+ * anterior ("régua da versão anterior").
  */
 import { z } from "zod";
 
@@ -33,6 +49,23 @@ const ORIGEM_LOCALHOST = /^http:\/\/localhost(:[0-9]{1,5})?$/i;
 export const TEXTO_DO_AVISO_VERSAO = "v1";
 
 const campoDaColeta = z.enum(["oculto", "opcional", "obrigatorio"]);
+
+/** Cor no formato `#rrggbb`. A mesma régua da `cor` do chat. */
+const corHex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+
+/** URL de imagem que vai para o site do cliente ou para a janela: só https, até 300 caracteres. */
+const urlDeImagemHttps = z
+  .string()
+  .trim()
+  .min(1)
+  .max(300)
+  .refine((v) => {
+    try {
+      return new URL(v).protocol === "https:";
+    } catch {
+      return false;
+    }
+  });
 
 /** O que a conexão pede do visitante no primeiro contato. Campo ausente vale `opcional`. */
 export type ModoDeColeta = z.infer<typeof campoDaColeta>;
@@ -140,6 +173,93 @@ export const configuracaoDoChatSchema = z
   .strict();
 
 export type ConfiguracaoDoChat = z.infer<typeof configuracaoDoChatSchema>;
+
+/** A chave de `channel_sessions.metadata` onde o tema mora, irmã de `webchat`. */
+export const CHAVE_DO_TEMA = "webchat_tema";
+
+/**
+ * O tema por canal (`channel_sessions.metadata.webchat_tema`). Tudo opcional: sem nenhum
+ * campo, a bolha e a janela ficam como sempre foram.
+ */
+export const temaDoChatSchema = z
+  .object({
+    /**
+     * Aparência da BOLHA (o botão que fica no site do cliente). Tudo opcional; ausente ou `{}` = a
+     * bolha de sempre (cinza, com "Chat"). `texto` é a frase da pílula; `imagem_url` troca o botão
+     * por uma imagem (PNG ou GIF, por exemplo um mascote); `cor` é o fundo da pílula e, ausente,
+     * vale a `cor` do chat quando houver. A rota de quem administra troca o objeto inteiro, como
+     * faz com `coleta` na configuração: mandar `{}` tira o tema da bolha. Quem lê é `aparenciaDaBolha` (`bolha.ts`),
+     * e é só isso que a rota pública da bolha devolve.
+     */
+    bolha: z
+      .object({
+        texto: z.string().trim().min(1).max(60),
+        imagem_url: urlDeImagemHttps,
+        cor: corHex,
+      })
+      .partial()
+      .strict()
+      .optional(),
+    /**
+     * Cor secundária da JANELA: o balão do visitante, o botão de enviar, as respostas rápidas e os
+     * botões de abertura. `#rrggbb`; ausente = a `cor`. `""` é o pedido de tirar (a rota mescla o
+     * tema, então campo omitido não apaga), como em `avatar_url`; não chega a ser gravado.
+     */
+    cor_secundaria: z.union([corHex, z.literal("")]).optional(),
+    /**
+     * Fonte da janela. `sora` e `inter` são servidas pelo próprio CRM (`public/webchat-fontes/`,
+     * licença OFL): a janela nunca busca fonte em terceiro. Ausente = `sistema`.
+     */
+    fonte: z.enum(["sistema", "sora", "inter"]).optional(),
+    /**
+     * Linha de status "Online" com o ponto verde no cabeçalho da janela. Fora do horário de
+     * atendimento a janela esconde a linha sozinha.
+     */
+    mostrar_online: z.boolean().optional(),
+    /**
+     * Tamanho do avatar (o `avatar_url` da configuração, que aceita GIF). `grande`: o avatar do cabeçalho cresce e
+     * a janela abre com um bloco de boas-vindas (avatar, título e saudação) no topo da conversa,
+     * no lugar do balão de saudação. Ausente = `normal`, o de sempre. Sem `avatar_url`, não muda
+     * nada.
+     */
+    avatar_tamanho: z.enum(["normal", "grande"]).optional(),
+    /**
+     * Indicador de "digitando" (três pontos) depois que o visitante envia, enquanto a resposta
+     * não chega. É só da janela: o servidor não manda sinal de digitação. Aparece com o
+     * atendimento `aberto` e some no próximo evento do fluxo ou depois de 20 s. Ausente = desligado.
+     */
+    mostrar_digitando: z.boolean().optional(),
+  })
+  .strict();
+
+export type TemaDoChat = z.infer<typeof temaDoChatSchema>;
+
+/**
+ * Leitura TOLERANTE do tema gravado: o que não passa no schema vira "sem tema". Tema é enfeite;
+ * um valor estranho nele (gravado por fora, ou por uma versão futura) nunca derruba a
+ * configuração do chat nem a entrada do visitante.
+ */
+export function lerTemaDoChat(bruto: unknown): TemaDoChat {
+  const lido = temaDoChatSchema.safeParse(bruto ?? {});
+  return lido.success ? lido.data : {};
+}
+
+/**
+ * O tema como vai para o banco: sem os valores que só existem para PEDIR a retirada
+ * (`cor_secundaria: ""`, `bolha: {}`) e sem os que são o padrão (`fonte: "sistema"`,
+ * `avatar_tamanho: "normal"`, os dois booleanos em `false`). Limpar tudo pela tela devolve `{}`,
+ * e quem grava tira a chave `webchat_tema` do `metadata`.
+ */
+export function temaParaGravar(tema: TemaDoChat): TemaDoChat {
+  const limpo: TemaDoChat = {};
+  if (tema.bolha !== undefined && Object.keys(tema.bolha).length > 0) limpo.bolha = tema.bolha;
+  if (tema.cor_secundaria !== undefined && tema.cor_secundaria !== "") limpo.cor_secundaria = tema.cor_secundaria;
+  if (tema.fonte !== undefined && tema.fonte !== "sistema") limpo.fonte = tema.fonte;
+  if (tema.mostrar_online === true) limpo.mostrar_online = true;
+  if (tema.avatar_tamanho === "grande") limpo.avatar_tamanho = "grande";
+  if (tema.mostrar_digitando === true) limpo.mostrar_digitando = true;
+  return limpo;
+}
 
 /** Formato da janela do chat (F2-B). */
 export type FormatoDoChat = z.infer<typeof configuracaoDoChatSchema>["formato"];

@@ -6,16 +6,21 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import {
+  CHAVE_DO_TEMA,
   configuracaoDoChatSchema,
   instalacaoEmLoopback,
   origensPermitidasSchema,
+  temaDoChatSchema,
+  temaParaGravar,
   type ConfiguracaoDoChat,
+  type TemaDoChat,
 } from "@/lib/channels/webchat/config";
 import {
   acharConexaoDoChat,
   NOME_DA_CONEXAO_DO_CHAT,
   novaChaveDoChat,
 } from "@/lib/channels/webchat/conexao";
+import { esquecerBolha } from "@/lib/channels/webchat/bolha-cache";
 import { chatNoSiteLigado } from "@/lib/channels/webchat/modulo";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -23,8 +28,13 @@ import { createAdminClient } from "@/lib/supabase/admin";
 /**
  * GET   /api/v1/channels/webchat — estado da conexão do chat no site.
  * POST  /api/v1/channels/webchat — cria a conexão (uma por organização), com a chave `wck_`.
- * PATCH /api/v1/channels/webchat — muda a lista de domínios e a configuração (aparência, textos, coleta,
- *   pausa). Pausar é `config.pausado: true`; a mudança de valor emite `channel.webchat_paused` além do `updated`.
+ * PATCH /api/v1/channels/webchat — muda a lista de domínios, a configuração (aparência, textos, coleta,
+ *   pausa) e o tema. Pausar é `config.pausado: true`; a mudança de valor emite `channel.webchat_paused` além do `updated`.
+ *
+ * `config` e `tema` são duas chaves do `metadata` (`webchat` e `webchat_tema`), e cada uma só é
+ * regravada quando vem no corpo: salvar só o tema não toca em `webchat`, e salvar só a
+ * configuração não toca em `webchat_tema`. O porquê de serem duas está em
+ * `lib/channels/webchat/config.ts` (a volta de versão).
  *
  * O giro da chave é `POST .../girar`. Molde: `app/api/v1/channels/bot/route.ts`.
  *
@@ -48,11 +58,13 @@ function atualizacaoSchema(emLoopback: boolean) {
     .object({
       allowed_origins: origensPermitidasSchema(emLoopback).optional(),
       config: configuracaoDoChatSchema.optional(),
+      tema: temaDoChatSchema.optional(),
     })
     .strict()
-    .refine((corpo) => corpo.allowed_origins !== undefined || corpo.config !== undefined, {
-      message: "nada para mudar",
-    });
+    .refine(
+      (corpo) => corpo.allowed_origins !== undefined || corpo.config !== undefined || corpo.tema !== undefined,
+      { message: "nada para mudar" },
+    );
 }
 
 export async function GET(_req: NextRequest): Promise<NextResponse> {
@@ -72,7 +84,16 @@ export async function GET(_req: NextRequest): Promise<NextResponse> {
   }
   if (!conexao) {
     return ok(
-      { connected: false, id: null, display_name: null, status: null, public_key: null, allowed_origins: [], config: {} },
+      {
+        connected: false,
+        id: null,
+        display_name: null,
+        status: null,
+        public_key: null,
+        allowed_origins: [],
+        config: {},
+        tema: {},
+      },
       { requestId },
     );
   }
@@ -85,6 +106,7 @@ export async function GET(_req: NextRequest): Promise<NextResponse> {
       public_key: conexao.publicKey,
       allowed_origins: conexao.allowedOrigins,
       config: conexao.config,
+      tema: conexao.tema,
     },
     { requestId },
   );
@@ -181,10 +203,21 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
 
   // A configuração MESCLA com a atual: quem manda só o título não apaga a cor nem a coleta.
   const configDepois: ConfiguracaoDoChat = { ...conexao.config, ...parsed.data.config };
+  // O tema também MESCLA com o atual, e o que sobra passa por `temaParaGravar`: os valores que
+  // só pedem a retirada (cor em branco, bolha vazia) e os padrões não vão para o banco.
+  const temaDepois: TemaDoChat = temaParaGravar({ ...conexao.tema, ...parsed.data.tema });
   const patch: Record<string, unknown> = {};
   if (parsed.data.allowed_origins !== undefined) patch.webchat_allowed_origins = parsed.data.allowed_origins;
-  if (parsed.data.config !== undefined) {
-    patch.metadata = { ...conexao.metadata, webchat: configDepois };
+  if (parsed.data.config !== undefined || parsed.data.tema !== undefined) {
+    // Parte do `metadata` como está no banco: a chave que NÃO veio no corpo segue byte a byte.
+    const metadata: Record<string, unknown> = { ...conexao.metadata };
+    if (parsed.data.config !== undefined) metadata.webchat = configDepois;
+    if (parsed.data.tema !== undefined) {
+      // Tema limpo: a chave sai do `metadata`, e a conexão volta a ser como a de quem nunca teve tema.
+      if (Object.keys(temaDepois).length > 0) metadata[CHAVE_DO_TEMA] = temaDepois;
+      else delete metadata[CHAVE_DO_TEMA];
+    }
+    patch.metadata = metadata;
   }
 
   const { error } = await admin
@@ -196,6 +229,8 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
     .select("id")
     .single();
   if (error) return fail("internal_error", error.message, 500, { requestId });
+  // A bolha desta conexão sai do cache desta instância: tema, cor ou pausa novos valem já.
+  esquecerBolha(conexao.publicKey);
 
   void audit({
     action: "channel.webchat_updated",
@@ -227,6 +262,7 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
       id: conexao.id,
       allowed_origins: parsed.data.allowed_origins ?? conexao.allowedOrigins,
       config: parsed.data.config !== undefined ? configDepois : conexao.config,
+      tema: parsed.data.tema !== undefined ? temaDepois : conexao.tema,
     },
     { requestId },
   );

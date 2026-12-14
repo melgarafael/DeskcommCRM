@@ -26,6 +26,54 @@ export function splitIntoBubbles(text: string, maxChars: number): string[] {
   // Vazio, ou só com caractere invisível (spec 28): não há bolha a mandar.
   if (semConteudoVisivel(trimmed)) return [];
 
+  // Botões de opção do chat no site: o bloco de linhas `[[Rótulo]]` do FIM viaja inteiro, junto
+  // da última bolha (ver `separarBlocoDeOpcoes`). Texto sem esse bloco segue o caminho de sempre.
+  const { corpo, bloco } = separarBlocoDeOpcoes(trimmed);
+  if (bloco === "") return bolhasDoTexto(trimmed, maxChars);
+  const doCorpo = semConteudoVisivel(corpo) ? [] : bolhasDoTexto(corpo, maxChars);
+  if (doCorpo.length === 0) return [bloco];
+  // ponytail: a última bolha pode passar de maxChars pelo tamanho do bloco (no máximo 8 linhas
+  // curtas na janela); é o preço de os botões chegarem inteiros e na mensagem certa.
+  doCorpo[doCorpo.length - 1] = `${doCorpo[doCorpo.length - 1]}\n${bloco}`;
+  return doCorpo;
+}
+
+/** Linha que é só um marcador de botão de opção do chat no site: `[[Rótulo]]`. */
+const LINHA_DE_OPCAO = /^\[\[.*\]\]$/;
+
+/**
+ * Separa o bloco de linhas `[[Rótulo]]` que FECHA o texto (linhas em branco entre elas não
+ * contam) do corpo que vem antes. Sem bloco no fim, devolve o texto inteiro como corpo.
+ *
+ * Por que existe. A janela do chat no site desenha botões quando a ÚLTIMA mensagem recebida
+ * termina com essas linhas (`separarOpcoes`, em `public/webchat-janela.js`). O corte em bolhas
+ * quebrava isso de três jeitos: (1) com linha em branco entre os marcadores, cada um virava uma
+ * mensagem, e a janela ficava só com o botão da última; (2) num parágrafo acima do teto, as
+ * frases eram rejuntadas com espaço, e o primeiro marcador saía colado no fim da frase
+ * ("...ajudar? [[Sim]]"), deixando de ser linha de marcador; (3) o corte por palavra apagava as
+ * quebras de linha do bloco. Tirando o bloco ANTES de cortar e devolvendo-o à última bolha, uma
+ * linha por marcador, os três somem.
+ *
+ * Não confere limite de quantidade nem de tamanho do rótulo: quem decide se o bloco vira botão
+ * é a janela. Aqui a única garantia é que ele chega inteiro e no fim da última mensagem. Nos
+ * outros canais o marcador é texto como outro qualquer, e só muda de lugar se fechar o texto.
+ */
+export function separarBlocoDeOpcoes(texto: string): { corpo: string; bloco: string } {
+  const linhas = texto.split("\n");
+  const marcadores: string[] = [];
+  let i = linhas.length - 1;
+  for (; i >= 0; i--) {
+    const linha = linhas[i]!.trim();
+    if (linha === "") continue;
+    if (!LINHA_DE_OPCAO.test(linha)) break;
+    marcadores.unshift(linha);
+  }
+  if (marcadores.length === 0) return { corpo: texto, bloco: "" };
+  return { corpo: linhas.slice(0, i + 1).join("\n").trim(), bloco: marcadores.join("\n") };
+}
+
+/** O corte em bolhas de um texto já aparado e com conteúdo visível. */
+function bolhasDoTexto(trimmed: string, maxChars: number): string[] {
   const bubbles: string[] = [];
   for (const para of trimmed.split(/\n{2,}/)) {
     const p = para.trim();

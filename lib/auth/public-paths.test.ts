@@ -156,6 +156,25 @@ describe("isPublicPath", () => {
     expect(isPublicPath("/api/v1/webchat/abertura/qualquer")).toBe(false);
   });
 
+  it("libera a aparência da bolha só com a chave pública na forma certa, sem sub-path", () => {
+    expect(isPublicPath("/api/v1/webchat/bolha/wck_abc")).toBe(true);
+    expect(isPublicPath("/api/v1/webchat/bolha")).toBe(false);
+    expect(isPublicPath("/api/v1/webchat/bolha/")).toBe(false);
+    expect(isPublicPath("/api/v1/webchat/bolha/outra")).toBe(false);
+    expect(isPublicPath("/api/v1/webchat/bolha/wck_abc/x")).toBe(false);
+  });
+
+  it("libera as fontes da janela do chat (woff2 e licença), e nada mais daquela pasta", () => {
+    expect(isPublicPath("/webchat-fontes/sora-100-800-latin.woff2")).toBe(true);
+    expect(isPublicPath("/webchat-fontes/inter-100-900-latin.woff2")).toBe(true);
+    expect(isPublicPath("/webchat-fontes/OFL.txt")).toBe(true);
+    expect(isPublicPath("/webchat-fontes")).toBe(false);
+    expect(isPublicPath("/webchat-fontes/")).toBe(false);
+    expect(isPublicPath("/webchat-fontes/README.md")).toBe(false);
+    expect(isPublicPath("/webchat-fontes/sub/sora.woff2")).toBe(false);
+    expect(isPublicPath("/webchat-fontes/../app/x.woff2")).toBe(false);
+  });
+
   /**
    * A janela do chat (spec 36, F2): o visitante abre `/chat/<chave>` sem sessão. A chave pública é a
    * única coisa que a URL leva; a autoridade mora na rota. Âncora `$`: nenhum sub-path nasce público.

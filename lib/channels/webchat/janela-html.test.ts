@@ -3,11 +3,16 @@
  * quem pode embutir (frame-ancestors), escape de todo texto do banco e o JSON que não fecha
  * a tag de script.
  */
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { describe, expect, it, vi } from "vitest";
 
 import type { MarcaDeSaida } from "@/lib/branding/saida";
 
-import { montarJanela } from "./janela-html";
+import type { ConfiguracaoDoChat, TemaDoChat } from "./config";
+import { montarJanela, temaDaJanela } from "./janela-html";
 
 vi.mock("@/lib/env", () => ({ env: { NEXT_PUBLIC_APP_URL: "https://crm.example.com" } }));
 vi.mock("@/lib/webhooks/url-publica", () => ({ enderecoDaPropriaMaquina: () => false }));
@@ -22,16 +27,45 @@ const MARCA: MarcaDeSaida = {
 
 const CHAVE = `wck_${"A".repeat(43)}`;
 
-function janela(
-  sobrescrito: Partial<Parameters<typeof montarJanela>[0]> = {},
-): { html: string; csp: string } {
+/** Os campos que moram em `metadata.webchat_tema`, a chave irmã da configuração. */
+const CAMPOS_DO_TEMA = [
+  "bolha",
+  "cor_secundaria",
+  "fonte",
+  "mostrar_online",
+  "avatar_tamanho",
+  "mostrar_digitando",
+] as const;
+
+/**
+ * Os casos escrevem configuração e tema num objeto só, para caberem numa linha de tabela. Aqui
+ * eles são separados como o banco guarda: tema de um lado, configuração do outro.
+ */
+function separar(tudo: unknown): { config: never; tema: never } {
+  const config: Record<string, unknown> = { ...(tudo as Record<string, unknown>) };
+  const tema: Record<string, unknown> = {};
+  for (const campo of CAMPOS_DO_TEMA) {
+    if (campo in config) {
+      tema[campo] = config[campo];
+      delete config[campo];
+    }
+  }
+  return { config: config as never, tema: tema as never };
+}
+
+type Entrada = Parameters<typeof montarJanela>[0];
+
+/** Nos casos, `config` leva configuração e tema juntos; `separar` os divide antes de montar. */
+type Sobrescrito = Partial<Omit<Entrada, "config" | "tema">> & { config?: ConfiguracaoDoChat & TemaDoChat };
+
+function janela(sobrescrito: Sobrescrito = {}): { html: string; csp: string } {
   return montarJanela({
     chave: CHAVE,
     marca: MARCA,
-    config: {},
     controlador: { razaoSocial: "Loja Exemplo Ltda", politicaUrl: null },
     origens: [],
     ...sobrescrito,
+    ...separar(sobrescrito.config ?? {}),
   });
 }
 
@@ -266,5 +300,301 @@ describe("montarJanela: dados da janela (Tarefa 10a)", () => {
       janela({ config: { respostas_rapidas: ["texto <tag> e & mais"] } }).html,
     ) as Record<string, unknown>;
     expect(dados.respostasRapidas).toEqual(["texto <tag> e & mais"]);
+  });
+});
+
+/** --- Tema por canal: cor secundária, fonte e linha "Online" --- */
+
+function sha256(texto: string): string {
+  return createHash("sha256").update(texto).digest("hex");
+}
+
+/** Uma configuração com todos os campos de antes do tema preenchidos, e nenhum campo de tema. */
+const CONFIG_SEM_TEMA = {
+  titulo: "Atendimento",
+  saudacao: "Olá! Como posso ajudar?",
+  cor: "#0b3d91",
+  coleta: { nome: "obrigatorio", telefone: "opcional", email: "oculto" },
+  formato: "painel",
+  posicao: "esquerda",
+  avatar_url: "https://cdn.example.com/avatar.png",
+  auto_abrir_segundos: 30,
+  som: true,
+  respostas_rapidas: ["Sim", "Não"],
+  aberturas: [{ botao: "Vendas", agent_id: "11111111-1111-4111-8111-111111111111", texto: "Oi" }],
+  teto_anonimo: 50,
+} as const;
+
+function janelaDeOuro(config: unknown): { html: string; csp: string } {
+  return montarJanela({
+    chave: CHAVE,
+    marca: MARCA,
+    ...separar(config),
+    controlador: { razaoSocial: "Loja Exemplo Ltda", politicaUrl: "https://loja.example.com/privacidade" },
+    origens: ["https://loja.example.com"],
+  });
+}
+
+describe("montarJanela: sem tema, a janela é byte a byte a de antes do tema", () => {
+  // Os resumos foram medidos rodando a versão ANTERIOR ao tema (revisão 68c6cfe) com estas
+  // mesmas entradas. Quem tem o chat no ar e não configurou tema recebe exatamente este HTML e
+  // esta CSP. Se um destes resumos mudar, a mudança alcançou quem não pediu: ou é engano, ou é
+  // decisão que precisa ser dita no PR (e aí o resumo novo entra aqui, medido de novo).
+  it.each([
+    ["configuração vazia", {}, "39e25bfa9f1e0dcd2de1e9dddd66f72d6a6073e6a0b895baaf577ecd47639370"],
+    ["configuração completa, sem campo de tema", CONFIG_SEM_TEMA, "b1f7be9a44f0d2c36a1bc77fd0826a9f5da68ed38b7b5b2aa40e9decb37b0f47"],
+  ])("%s", (_nome, config, resumoDoHtml) => {
+    const { html, csp } = janelaDeOuro(config);
+    expect(sha256(html)).toBe(resumoDoHtml);
+    expect(sha256(csp)).toBe("bad7d345e19cfb716ef5bc45e50e0d0c7c8ae6b6653267e1a768ef7a676fec81");
+  });
+
+  it("sem o campo `tema` na entrada (quem chama como a versão anterior chamava), sai a mesma janela", () => {
+    const entrada = {
+      chave: CHAVE,
+      marca: MARCA,
+      config: CONFIG_SEM_TEMA as never,
+      controlador: { razaoSocial: "Loja Exemplo Ltda", politicaUrl: "https://loja.example.com/privacidade" },
+      origens: ["https://loja.example.com"],
+    };
+    expect(sha256(montarJanela(entrada).html)).toBe(
+      "b1f7be9a44f0d2c36a1bc77fd0826a9f5da68ed38b7b5b2aa40e9decb37b0f47",
+    );
+    expect(montarJanela({ ...entrada, tema: {} }).html).toBe(montarJanela(entrada).html);
+  });
+
+  it("campo de tema posto DENTRO da configuração é ignorado: o tema só vale na chave irmã", () => {
+    const sem = janelaDeOuro(CONFIG_SEM_TEMA);
+    const com = montarJanela({
+      chave: CHAVE,
+      marca: MARCA,
+      config: { ...CONFIG_SEM_TEMA, cor_secundaria: "#ff5500", fonte: "sora", mostrar_online: true } as never,
+      controlador: { razaoSocial: "Loja Exemplo Ltda", politicaUrl: "https://loja.example.com/privacidade" },
+      origens: ["https://loja.example.com"],
+    });
+    expect(com.html).toBe(sem.html);
+    expect(com.csp).toBe(sem.csp);
+  });
+
+  it.each([
+    ["cor secundária em branco", { cor_secundaria: "" }],
+    ["fonte do sistema", { fonte: "sistema" }],
+    ["online desligado", { mostrar_online: false }],
+    ["os três juntos, todos no valor de tirar", { cor_secundaria: "", fonte: "sistema", mostrar_online: false }],
+    ["avatar no tamanho normal", { avatar_tamanho: "normal" }],
+    ["indicador de digitação desligado", { mostrar_digitando: false }],
+    ["só o tema da bolha (que não é da janela)", { bolha: { texto: "Oi", cor: "#112233" } }],
+  ])("valor que tira o tema (%s) devolve a mesma janela da configuração sem o campo", (_nome, extra) => {
+    const sem = janelaDeOuro(CONFIG_SEM_TEMA);
+    const com = janelaDeOuro({ ...CONFIG_SEM_TEMA, ...extra });
+    expect(com.html).toBe(sem.html);
+    expect(com.csp).toBe(sem.csp);
+  });
+});
+
+describe("temaDaJanela", () => {
+  it.each([
+    ["nada", {}, null],
+    ["cor secundária", { cor_secundaria: "#ff5500" }, { corSecundaria: "#ff5500", fonte: "sistema", online: false, avatarGrande: false }],
+    ["fonte sora", { fonte: "sora" }, { corSecundaria: null, fonte: "sora", online: false, avatarGrande: false }],
+    ["fonte inter", { fonte: "inter" }, { corSecundaria: null, fonte: "inter", online: false, avatarGrande: false }],
+    ["online", { mostrar_online: true }, { corSecundaria: null, fonte: "sistema", online: true, avatarGrande: false }],
+    [
+      "avatar grande com avatar",
+      { avatar_tamanho: "grande", avatar_url: "https://cdn.example.com/a.gif" },
+      { corSecundaria: null, fonte: "sistema", online: false, avatarGrande: true },
+    ],
+    ["avatar grande sem avatar_url", { avatar_tamanho: "grande" }, null],
+    ["avatar grande com avatar_url vazia", { avatar_tamanho: "grande", avatar_url: "" }, null],
+    ["avatar normal com avatar", { avatar_tamanho: "normal", avatar_url: "https://cdn.example.com/a.gif" }, null],
+    ["cor secundária que não é hex (gravada por fora)", { cor_secundaria: "red" }, null],
+    ["fonte fora da lista (gravada por fora)", { fonte: "comic" }, null],
+    ["online que não é booleano (gravado por fora)", { mostrar_online: "sim" }, null],
+  ])("%s", (_nome, config, esperado) => {
+    const partes = separar(config);
+    expect(temaDaJanela(partes.config, partes.tema)).toEqual(esperado);
+  });
+});
+
+describe("montarJanela: com tema", () => {
+  it("a cor secundária vai em --cor-2, com o texto calculado pelo contraste", () => {
+    const clara = janela({ config: { cor: "#0b3d91", cor_secundaria: "#ffeb3b" } }).html;
+    expect(clara).toContain("--cor: #0b3d91");
+    expect(clara).toContain("--cor-2: #ffeb3b");
+    const textoClara = /--cor-2-texto: (#[0-9a-fA-F]{6})/.exec(clara)![1]!;
+    expect(luminancia(textoClara)).toBeLessThan(0.1);
+
+    const escura = janela({ config: { cor_secundaria: "#3b0764" } }).html;
+    const textoEscura = /--cor-2-texto: (#[0-9a-fA-F]{6})/.exec(escura)![1]!;
+    expect(luminancia(textoEscura)).toBeGreaterThan(0.8);
+  });
+
+  it("tema sem cor secundária: --cor-2 repete a cor e o texto dela", () => {
+    const { html } = janela({ config: { cor: "#0b3d91", mostrar_online: true } });
+    expect(html).toContain("--cor-2: #0b3d91");
+    expect(/--cor-2-texto: (#[0-9a-fA-F]{6})/.exec(html)![1]).toBe(corDoTexto(html));
+  });
+
+  it("tema sem cor nenhuma na configuração: --cor-2 é a cor da marca", () => {
+    const { html } = janela({ config: { fonte: "inter" } });
+    expect(html).toContain("--cor-2: #506d48");
+    expect(html).toContain("--cor-2-texto: #ffffff");
+  });
+
+  it("marca a página com a classe tema e traz a folha do tema", () => {
+    const { html } = janela({ config: { mostrar_online: true } });
+    expect(html).toMatch(/<html lang="pt-BR" class="tema" style="/);
+    expect(html).toContain(".tema .entrada button");
+    expect(html).toContain("var(--cor-2)");
+  });
+
+  it.each([
+    ["sora", "Webchat Sora", "/webchat-fontes/sora-100-800-latin.woff2"],
+    ["inter", "Webchat Inter", "/webchat-fontes/inter-100-900-latin.woff2"],
+  ] as const)("fonte %s: @font-face da própria origem, classe e font-src 'self'", (fonte, familia, arquivo) => {
+    const { html, csp } = janela({ config: { fonte } });
+    expect(html).toContain(`class="tema fonte-${fonte}"`);
+    expect(html).toContain(`@font-face { font-family: "${familia}"`);
+    expect(html).toContain(`src: url("${arquivo}") format("woff2")`);
+    expect(html).toContain("font-display: swap");
+    expect(csp.split(";").map((d) => d.trim())).toContain("font-src 'self'");
+  });
+
+  it("a janela nunca busca fonte em terceiro: nenhuma URL de fora no CSS nem na CSP de fonte", () => {
+    for (const fonte of ["sora", "inter"] as const) {
+      const { html, csp } = janela({ config: { fonte } });
+      const folha = /<style>([\s\S]*?)<\/style>/.exec(html)![1]!;
+      expect(folha).not.toMatch(/url\(\s*["']?(https?:)?\/\//);
+      expect(folha).not.toContain("@import");
+      expect(html).not.toMatch(/fonts\.(googleapis|gstatic)/);
+      expect(csp).not.toMatch(/font-src[^;]*(https:|\*|data:)/);
+    }
+  });
+
+  it("tema sem fonte própria não traz @font-face nem font-src", () => {
+    const { html, csp } = janela({ config: { cor_secundaria: "#ff5500" } });
+    expect(html).not.toContain("@font-face");
+    expect(csp).not.toContain("font-src");
+  });
+
+  it("o tema não afrouxa o resto da política: script, conexão e enquadramento seguem iguais", () => {
+    const sem = janela({ origens: ["https://a.example.com"] }).csp;
+    const com = janela({ origens: ["https://a.example.com"], config: { fonte: "sora", cor_secundaria: "#ff5500" } }).csp;
+    expect(com).toBe(`${sem}; font-src 'self'`);
+  });
+
+  it("mostrar_online põe a linha Online com o ponto decorativo; sem ele, a linha não existe", () => {
+    const com = janela({ config: { mostrar_online: true } }).html;
+    expect(com).toContain('<span class="status"><i class="online" aria-hidden="true"></i>Online</span>');
+    const sem = janela({ config: { cor_secundaria: "#ff5500" } }).html;
+    expect(sem).not.toContain('class="status"');
+  });
+
+  it("o JSON da janela leva tema só quando há tema", () => {
+    expect(dadosDaJanela(janela().html)).not.toHaveProperty("tema");
+    expect((dadosDaJanela(janela({ config: { mostrar_online: true } }).html) as { tema: unknown }).tema).toEqual({
+      online: true,
+      avatarGrande: false,
+    });
+    expect((dadosDaJanela(janela({ config: { fonte: "sora" } }).html) as { tema: unknown }).tema).toEqual({
+      online: false,
+      avatarGrande: false,
+    });
+    expect(
+      (
+        dadosDaJanela(
+          janela({ config: { avatar_tamanho: "grande", avatar_url: "https://cdn.example.com/a.gif" } }).html,
+        ) as { tema: unknown }
+      ).tema,
+    ).toEqual({ online: false, avatarGrande: true });
+  });
+
+  it("valor hostil gravado por fora não chega ao style nem à classe", () => {
+    const { html } = janela({
+      config: {
+        cor_secundaria: '#fff;} body{display:none} </style><script>alert(1)</script>',
+        fonte: 'sora" onload="alert(1)',
+        mostrar_online: true,
+      } as never,
+    });
+    expect(html).not.toContain("display:none");
+    expect(html).not.toContain("alert(1)");
+    expect(html).toMatch(/<html lang="pt-BR" class="tema" style="/);
+  });
+});
+
+describe("fontes da janela: os arquivos existem e são os de app/fonts", () => {
+  const raiz = process.cwd();
+
+  it.each(["sora-100-800-latin.woff2", "inter-100-900-latin.woff2"])("%s", (arquivo) => {
+    const servido = readFileSync(resolve(raiz, "public/webchat-fontes", arquivo));
+    const origem = readFileSync(resolve(raiz, "app/fonts", arquivo));
+    // Assinatura de um WOFF2.
+    expect(servido.subarray(0, 4).toString("latin1")).toBe("wOF2");
+    expect(sha256(servido.toString("base64"))).toBe(sha256(origem.toString("base64")));
+  });
+
+  it("todo arquivo de fonte que a folha cita existe em public/", () => {
+    for (const fonte of ["sora", "inter"] as const) {
+      const { html } = janela({ config: { fonte } });
+      const caminho = /src: url\("(\/webchat-fontes\/[^"]+)"\)/.exec(html)![1]!;
+      expect(existsSync(resolve(raiz, "public", caminho.slice(1)))).toBe(true);
+    }
+  });
+
+  it("a licença acompanha as fontes e nomeia as duas famílias", () => {
+    const licenca = readFileSync(resolve(raiz, "public/webchat-fontes/OFL.txt"), "utf8");
+    expect(licenca).toContain("SIL Open Font License, Version 1.1");
+    expect(licenca).toContain("The Inter Project Authors");
+    expect(licenca).toContain("The Sora Project Authors");
+  });
+});
+
+describe("montarJanela: janela moderna, só com tema", () => {
+  it("com tema, o botão de enviar é um ícone SVG com nome acessível", () => {
+    const { html } = janela({ config: { cor_secundaria: "#ff5500" } });
+    expect(html).toMatch(
+      /<button id="webchat-enviar" type="submit" aria-label="Enviar"><svg [^>]*aria-hidden="true" focusable="false">/,
+    );
+    expect(html).not.toContain(">Enviar</button>");
+    // O desenho é marcação fixa: nenhum script, nenhum manipulador, nada de fora.
+    const svg = /<svg[\s\S]*?<\/svg>/.exec(html)![0];
+    expect(svg).not.toMatch(/on[a-z]+=|href|<script|url\(/i);
+  });
+
+  it("sem tema, o botão de enviar é o escrito, como sempre", () => {
+    const { html } = janela();
+    expect(html).toContain('<button id="webchat-enviar" type="submit">Enviar</button>');
+    expect(html).not.toContain("<svg");
+  });
+
+  it("com tema, a folha traz o cabeçalho mais alto, o campo arredondado e o botão redondo", () => {
+    const { html } = janela({ config: { mostrar_online: true } });
+    expect(html).toMatch(/\.tema \.cabecalho \{[^}]*min-height: 64px/);
+    expect(html).toMatch(/\.tema \.entrada textarea \{[^}]*border-radius: 22px/);
+    expect(html).toMatch(/\.tema \.entrada button \{[^}]*border-radius: 50%[^}]*var\(--cor-2\)/);
+  });
+
+  it("a folha do tema não traz animação nem transição própria (a abertura suave é da bolha)", () => {
+    const { html } = janela({ config: { fonte: "sora", mostrar_online: true, cor_secundaria: "#ff5500" } });
+    const folha = /<style>([\s\S]*?)<\/style>/.exec(html)![1]!;
+    expect(folha).not.toMatch(/animation|@keyframes|transition/);
+  });
+});
+
+describe("montarJanela: indicador de digitação", () => {
+  it("o JSON leva digitando só quando ligado", () => {
+    expect(dadosDaJanela(janela().html)).not.toHaveProperty("digitando");
+    expect(dadosDaJanela(janela({ config: { mostrar_digitando: false } }).html)).not.toHaveProperty("digitando");
+    expect((dadosDaJanela(janela({ config: { mostrar_digitando: true } }).html) as { digitando: unknown }).digitando).toBe(
+      true,
+    );
+  });
+
+  it("ligar o indicador não é tema: a janela não ganha a classe nem a folha do tema", () => {
+    const { html, csp } = janela({ config: { mostrar_digitando: true } });
+    expect(html).not.toContain('class="tema');
+    expect(html).not.toContain("--cor-2");
+    expect(csp).toBe(janela().csp);
   });
 });

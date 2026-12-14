@@ -93,6 +93,8 @@ describe("conexaoPelaChave: origens da conexão", () => {
       id: CS,
       organizationId: ORG,
       config: { titulo: "Oi" },
+      // Campo novo do retorno: o tema por canal, da chave irmã `webchat_tema`. Sem ela, `{}`.
+      tema: {},
       allowedOrigins: ["https://a.example.com"],
     });
   });
@@ -128,7 +130,66 @@ describe("conexaoPelaChave e conexaoPeloId: chat pausado", () => {
       id: CS,
       organizationId: ORG,
       config: { pausado: false },
+      tema: {},
       allowedOrigins: [],
     });
+  });
+});
+
+describe("conexaoPelaChave: o tema vem da chave irmã `webchat_tema`", () => {
+  beforeEach(() => {
+    h.moduloLigado = true;
+  });
+
+  it("lê o tema de `metadata.webchat_tema`, ao lado da configuração de `metadata.webchat`", async () => {
+    const r = await conexaoPelaChave(
+      bancoCom({
+        ...conexaoBase,
+        metadata: { webchat: { titulo: "Oi" }, webchat_tema: { fonte: "sora", bolha: { texto: "Olá" } } },
+      }),
+      CHAVE,
+    );
+    expect(r?.config).toEqual({ titulo: "Oi" });
+    expect(r?.tema).toEqual({ fonte: "sora", bolha: { texto: "Olá" } });
+  });
+
+  it("tema inválido vira sem tema e NÃO derruba a configuração nem a entrada do visitante", async () => {
+    const r = await conexaoPelaChave(
+      bancoCom({
+        ...conexaoBase,
+        metadata: { webchat: { titulo: "Oi", cor: "#0b3d91" }, webchat_tema: { fonte: "comic", de_uma_versao_futura: 1 } },
+      }),
+      CHAVE,
+    );
+    expect(r).not.toBeNull();
+    expect(r?.config).toEqual({ titulo: "Oi", cor: "#0b3d91" });
+    expect(r?.tema).toEqual({});
+  });
+
+  it("configuração inválida não derruba o tema", async () => {
+    const r = await conexaoPelaChave(
+      bancoCom({
+        ...conexaoBase,
+        metadata: { webchat: { titulo: "Oi", chave_estranha: 1 }, webchat_tema: { fonte: "sora" } },
+      }),
+      CHAVE,
+    );
+    expect(r?.config).toEqual({});
+    expect(r?.tema).toEqual({ fonte: "sora" });
+  });
+
+  it("campo de tema dentro de `webchat` não é tema: a configuração cai na padrão, como em qualquer chave estranha", async () => {
+    const r = await conexaoPelaChave(
+      bancoCom({ ...conexaoBase, metadata: { webchat: { titulo: "Oi", fonte: "sora" } } }),
+      CHAVE,
+    );
+    expect(r?.config).toEqual({});
+    expect(r?.tema).toEqual({});
+  });
+
+  it("a pausa continua valendo com tema gravado", async () => {
+    const pausada = { ...conexaoBase, metadata: { webchat: { pausado: true }, webchat_tema: { fonte: "sora" } } };
+    expect(await conexaoPelaChave(bancoCom(pausada), CHAVE)).toBeNull();
+    expect(await conexaoPeloId(bancoCom(pausada), CS)).toBeNull();
   });
 });

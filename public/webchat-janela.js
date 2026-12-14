@@ -9,7 +9,13 @@
  *
  * JavaScript simples, sem módulo e sem build, servido como arquivo estático de public/.
  * Todo texto que vem do servidor, da configuração ou do visitante entra na tela como texto
- * puro. Os textos com acento estão escritos como escapes Unicode no código-fonte, então o
+ * puro, por nó de DOM. Há dois recortes de EXIBIÇÃO sobre o texto recebido, ambos por função
+ * pura e sem HTML montado: endereço http(s) vira link (`partesComLinks`) e linhas `[[Rótulo]]`
+ * no fim da mensagem viram botões de opção (`separarOpcoes`).
+ *
+ * Tema por canal: a configuração só traz `tema` quando a conexão configurou algum campo de
+ * tema. Sem ele, os balões, os botões e o avatar saem como saíam antes de o tema existir.
+ * Os textos com acento estão escritos como escapes Unicode no código-fonte, então o
  * arquivo não depende da codificação com que o servidor o entrega.
  */
 (function () {
@@ -69,6 +75,30 @@
     alignSelf: "flex-start",
   };
 
+  // Tema por canal: o que muda nos balões e nos botões que este script cria. Só é aplicado
+  // quando a configuração traz `tema` (ver `temaDaJanela` em janela-html.ts); sem ele, valem os
+  // estilos acima, sem tirar nem pôr. `--cor-2` é a cor secundária (ou a `cor`, quando não há).
+  var TEMA_VISITANTE = {
+    background: "var(--cor-2)",
+    color: "var(--cor-2-texto)",
+    padding: ".6rem .85rem",
+    borderRadius: "16px 16px 4px 16px",
+    boxShadow: "0 1px 2px rgba(0, 0, 0, 0.12)",
+  };
+  var TEMA_ATENDENTE = {
+    background: "#ffffff",
+    color: "#111827",
+    padding: ".6rem .85rem",
+    borderRadius: "16px 16px 16px 4px",
+    boxShadow: "0 1px 2px rgba(0, 0, 0, 0.12)",
+  };
+  var TEMA_BOTAO = {
+    background: "var(--cor-2)",
+    color: "var(--cor-2-texto)",
+    padding: ".55rem 1rem",
+    borderRadius: "999px",
+  };
+
   /** URL de anexo aceita: https, ou http só no loopback (Storage local de desenvolvimento). */
   var URL_DE_ANEXO = /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)(:[0-9]{1,5})?\/)\S+$/i;
   var LIMITE_NOME_ANEXO = 255;
@@ -77,7 +107,150 @@
   var TEXTO_DOCUMENTO_SEM_NOME = "Documento";
   var TEXTO_ABRIR = "Abrir / baixar: ";
 
+  // Endereço dentro do texto de uma resposta: só o que começa em http:// ou https://.
+  var URL_NO_TEXTO = /https?:\/\/[^\s<>"'`]+/gi;
+  // Pontuação da FRASE que pode estar colada no fim de um endereço. O `_` não entra: faz parte
+  // de endereço de verdade (`/a_b_`). O `*` entra: é o negrito de quem escreve em markdown.
+  var PONTUACAO_NO_FIM = ".,;:!?*~\u2026\u00bb\u201d\u2019";
+  // Marcas que invertem a direção do texto: num endereço, servem para disfarçar o destino.
+  var MARCA_DE_DIRECAO = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+  var LIMITE_DA_URL_NO_TEXTO = 2000;
+  // Botões de opção: linhas `[[Rótulo]]` no FIM de uma mensagem recebida.
+  var LINHA_DE_OPCAO = /^\[\[([\s\S]*)\]\]$/;
+  var LIMITE_DE_OPCOES = 8;
+  var LIMITE_DO_ROTULO_DA_OPCAO = 60;
+  // Caractere de controle ou marca de direção (bidi) num rótulo: o botão mostraria uma coisa e
+  // enviaria outra. Rótulo assim não vira botão. O U+200D fica de fora: é a liga dos emojis.
+  var CONTROLE_OU_DIRECAO = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+  var ROTULO_DO_GRUPO_DE_OPCOES = "Opções de resposta";
+  // Indicador de digitação: quanto tempo os três pontos esperam por uma resposta. Curto de
+  // propósito: a janela não sabe se a IA vai mesmo responder (ver `mostrarDigitando`).
+  var TEMPO_MAXIMO_DIGITANDO_MS = 20000;
+  var TEXTO_DIGITANDO = "Digitando…";
+
   /* ---------- funções puras (testadas) ---------- */
+
+  /**
+   * Tira do fim do endereço o que é pontuação da FRASE, e não do endereço: ponto, vírgula,
+   * interrogação e afins, e o fecho de parêntese, colchete ou chave que não foi aberto dentro
+   * do próprio endereço. "(veja https://a.example/x)." vira "https://a.example/x"; já
+   * "https://a.example/wiki/Foo_(bar)" fica inteiro, porque o parêntese abre e fecha nele.
+   *
+   * Em tempo LINEAR: uma passada conta quantos fechos sobram sem par, e o corte anda com um
+   * índice, sem recontar nem recortar o texto a cada caractere. Contando de novo a cada passo,
+   * um endereço seguido de vinte mil parênteses travava a janela por mais de um segundo.
+   */
+  function apararFimDoEndereco(endereco) {
+    var sobrando = { ")": 0, "]": 0, "}": 0 };
+    for (var i = 0; i < endereco.length; i++) {
+      var c = endereco.charAt(i);
+      if (c === "(") sobrando[")"] -= 1;
+      else if (c === "[") sobrando["]"] -= 1;
+      else if (c === "{") sobrando["}"] -= 1;
+      else if (c === ")" || c === "]" || c === "}") sobrando[c] += 1;
+    }
+    var fim = endereco.length;
+    while (fim > 0) {
+      var ultimo = endereco.charAt(fim - 1);
+      if (PONTUACAO_NO_FIM.indexOf(ultimo) !== -1) {
+        fim -= 1;
+      } else if (Object.prototype.hasOwnProperty.call(sobrando, ultimo) && sobrando[ultimo] > 0) {
+        sobrando[ultimo] -= 1;
+        fim -= 1;
+      } else {
+        break;
+      }
+    }
+    return endereco.slice(0, fim);
+  }
+
+  /**
+   * O endereço pode virar link? Só http e https, com host, sem usuário nem senha (o truque de
+   * "https://banco.example@outro.example" mostra um site e leva a outro) e sem marca de direção.
+   */
+  function enderecoSeguro(endereco) {
+    if (endereco.length > LIMITE_DA_URL_NO_TEXTO || MARCA_DE_DIRECAO.test(endereco)) return false;
+    try {
+      var url = new URL(endereco);
+      if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+      return url.hostname !== "" && url.username === "" && url.password === "";
+    } catch (erro) {
+      return false;
+    }
+  }
+
+  /**
+   * Separa, de uma mensagem RECEBIDA, o texto e os botões de opção que ela pede.
+   *
+   * A mensagem pede botões quando TERMINA com uma ou mais linhas no formato `[[Rótulo]]`, uma
+   * por linha (linha em branco entre elas, ou depois delas, não atrapalha). Devolve o texto sem
+   * essas linhas e os rótulos, na ordem. É recorte só de EXIBIÇÃO: o que está gravado na
+   * conversa continua sendo o texto com os marcadores.
+   *
+   * Marcador no meio do texto não é botão. E o bloco do fim só vale inteiro: rótulo vazio,
+   * rótulo acima de 60 caracteres, rótulo com caractere de controle ou marca de direção, mais
+   * de 8 botões ou dois marcadores na mesma linha fazem a mensagem ser mostrada como veio, sem
+   * botão nenhum. Mostrar o texto cru é o erro visível;
+   * adivinhar qual metade era botão seria o erro escondido.
+   */
+  function separarOpcoes(texto) {
+    var bruto = typeof texto === "string" ? texto : "";
+    var comoVeio = { texto: bruto, opcoes: [] };
+    var linhas = bruto.replace(/\r\n?/g, "\n").split("\n");
+    var opcoes = [];
+    var i = linhas.length - 1;
+    for (; i >= 0; i--) {
+      var linha = linhas[i].trim();
+      if (linha === "") continue;
+      var casou = LINHA_DE_OPCAO.exec(linha);
+      if (!casou) break;
+      var rotulo = casou[1].trim();
+      if (
+        rotulo === "" ||
+        rotulo.length > LIMITE_DO_ROTULO_DA_OPCAO ||
+        CONTROLE_OU_DIRECAO.test(rotulo) ||
+        rotulo.indexOf("[[") !== -1 ||
+        rotulo.indexOf("]]") !== -1
+      ) {
+        return comoVeio;
+      }
+      opcoes.unshift(rotulo);
+    }
+    if (opcoes.length === 0 || opcoes.length > LIMITE_DE_OPCOES) return comoVeio;
+    return {
+      texto: linhas
+        .slice(0, i + 1)
+        .join("\n")
+        .replace(/\s+$/, ""),
+      opcoes: opcoes,
+    };
+  }
+
+  /**
+   * Divide o texto de uma resposta em pedaços de texto e de link, na ordem. Vira link só o
+   * endereço http(s) escrito por extenso; `javascript:`, `data:`, `www.` sem esquema, e-mail e
+   * qualquer marcação (`<a>`, `<script>`) continuam texto. A soma dos pedaços é o texto
+   * original, caractere por caractere: nada é cortado, trocado nem acrescentado.
+   */
+  function partesComLinks(texto) {
+    var bruto = typeof texto === "string" ? texto : "";
+    var partes = [];
+    var cursor = 0;
+    var busca = new RegExp(URL_NO_TEXTO.source, "gi");
+    var casou = busca.exec(bruto);
+    while (casou !== null) {
+      var endereco = apararFimDoEndereco(casou[0]);
+      if (enderecoSeguro(endereco)) {
+        if (casou.index > cursor) partes.push({ tipo: "texto", valor: bruto.slice(cursor, casou.index) });
+        partes.push({ tipo: "link", valor: endereco });
+        cursor = casou.index + endereco.length;
+        busca.lastIndex = cursor;
+      }
+      casou = busca.exec(bruto);
+    }
+    if (cursor < bruto.length) partes.push({ tipo: "texto", valor: bruto.slice(cursor) });
+    return partes;
+  }
 
   /**
    * O anexo de uma resposta, validado: `{ tipo, url, nome }` ou null. Só `imagem` e `documento`,
@@ -400,17 +573,78 @@
     return botao;
   }
 
+  /** Contorno de foco posto à mão: o botão tem cor de fundo, e o contorno padrão some nela. */
+  function focoVisivel(botao) {
+    botao.addEventListener("focus", function () {
+      botao.style.outline = "3px solid #93c5fd";
+      botao.style.outlineOffset = "2px";
+    });
+    botao.addEventListener("blur", function () {
+      botao.style.outline = "";
+      botao.style.outlineOffset = "";
+    });
+  }
+
+  /** O visitante pediu menos movimento? Sem `matchMedia`, não. */
+  function movimentoReduzido(janela) {
+    try {
+      return !!(
+        janela &&
+        typeof janela.matchMedia === "function" &&
+        janela.matchMedia("(prefers-reduced-motion: reduce)").matches
+      );
+    } catch (erro) {
+      return false;
+    }
+  }
+
   function horaLocal(em) {
     var data = em ? new Date(em) : new Date();
     if (isNaN(data.getTime())) return "";
     return data.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
   }
 
+  /**
+   * Põe o texto de uma mensagem RECEBIDA no parágrafo, com os endereços http(s) clicáveis. Tudo
+   * por nó de DOM: o texto entra como nó de texto e o link como `<a>` com `href` posto por
+   * atributo, então nada do que o servidor mandou é lido como HTML. Sem endereço no texto, o
+   * parágrafo fica com um nó de texto só, como sempre foi.
+   */
+  function preencherComLinks(doc, paragrafo, texto) {
+    var partes = partesComLinks(texto);
+    var temLink = partes.some(function (parte) {
+      return parte.tipo === "link";
+    });
+    if (!temLink) {
+      paragrafo.textContent = texto;
+      return;
+    }
+    paragrafo.textContent = "";
+    partes.forEach(function (parte) {
+      if (parte.tipo !== "link") {
+        paragrafo.appendChild(doc.createTextNode(parte.valor));
+        return;
+      }
+      var link = criar(doc, "a", "msg-link", parte.valor);
+      link.setAttribute("href", parte.valor);
+      link.setAttribute("target", "_blank");
+      // noopener e noreferrer: a página aberta não alcança a janela nem sabe de onde veio.
+      // nofollow: o endereço veio de uma conversa, não é recomendação do site.
+      link.setAttribute("rel", "noopener noreferrer nofollow");
+      estilo(link, { color: "inherit", textDecoration: "underline", wordBreak: "break-all" });
+      paragrafo.appendChild(link);
+    });
+  }
+
   function criarLinha(doc, tipo, texto, hora) {
     var linha = criar(doc, "div", "msg msg-" + tipo, null);
     estilo(linha, tipo === "visitante" ? ESTILO_VISITANTE : ESTILO_ATENDENTE);
     linha.style.whiteSpace = "pre-wrap";
-    var p = criar(doc, "p", "msg-texto", texto);
+    var p = criar(doc, "p", "msg-texto", null);
+    // Link só no que a janela RECEBE (resposta, saudação, avisos). O que o visitante digita
+    // segue como texto puro.
+    if (tipo === "atendente") preencherComLinks(doc, p, texto);
+    else p.textContent = texto;
     estilo(p, { margin: "0", whiteSpace: "pre-wrap", wordBreak: "break-word" });
     linha.appendChild(p);
     if (hora) {
@@ -554,6 +788,8 @@
     var configLida = lerConfig(ui.configNo);
     var config = configLida || {};
     var chave = chaveDoCaminho(caminho);
+    // Tema por canal: nulo quando a conexão não configurou nenhum. Nulo = a janela de sempre.
+    var tema = config.tema && typeof config.tema === "object" ? config.tema : null;
     var recebidos = {};
     var respostasRapidasMostradas = false;
     var containerRespostasRapidas = null;
@@ -566,6 +802,163 @@
       : [];
     var comAberturas = aberturas.length > 0;
     var containerAberturas = null;
+    // Botões de opção da última mensagem recebida (`separarOpcoes`). Um grupo por vez.
+    var grupoDeOpcoes = null;
+    var opcoesDaSaudacao = [];
+    // A saudação ainda é a última coisa da conversa? Deixa de ser no primeiro envio ou resposta.
+    var saudacaoEhAUltima = true;
+
+    // Indicador de digitação (`metadata.webchat.mostrar_digitando`). Um por vez.
+    var digitando = null;
+    var geracaoDoDigitando = 0;
+
+    function removerDigitando() {
+      // Toda remoção vira a geração: o prazo de um indicador antigo não tira um mais novo.
+      geracaoDoDigitando += 1;
+      if (!digitando) return;
+      digitando.remove();
+      digitando = null;
+    }
+
+    /**
+     * Três pontos no lugar onde a resposta vai aparecer, depois que o visitante envia. É da
+     * janela, e não do servidor: ela não sabe se alguém está digitando. Só aparece com o
+     * atendimento `aberto` (fora do horário ou sem agente, prometeria uma resposta que não vem).
+     *
+     * `aberto` quer dizer só isto: a conexão tem um agente publicado, não pausado, dentro do
+     * horário dele (e a leitura que falha também vira `aberto`). NÃO diz se a IA vai responder
+     * a ESTA conversa: ela pode estar pausada nesta conversa, com uma pessoa atendendo, com o
+     * teto de respostas do visitante anônimo estourado ou sem crédito. A janela não tem como
+     * saber de nenhum desses casos. Por isso o prazo é curto (20 s) e o indicador some em
+     * qualquer evento que chegue pelo fluxo, e não só numa resposta: melhor sumir cedo do que
+     * prometer por muito tempo uma resposta que não vem.
+     *
+     * O texto "Digitando…" fica para o leitor de tela, anunciado sem interromper (`aria-live`
+     * educado). A animação é do script, e não entra para quem pediu menos movimento.
+     */
+    function mostrarDigitando() {
+      if (config.digitando !== true || estado.encerrado) return;
+      var at = estado.atendimento;
+      if (!at || at.estado !== "aberto") return;
+      removerDigitando();
+      var linha = criar(doc, "div", "msg msg-digitando", null);
+      estilo(linha, ESTILO_ATENDENTE);
+      if (tema) estilo(linha, TEMA_ATENDENTE);
+      estilo(linha, { position: "relative", display: "flex", alignItems: "center", gap: "4px" });
+      linha.setAttribute("aria-live", "polite");
+      var falado = criar(doc, "span", "msg-digitando-texto", TEXTO_DIGITANDO);
+      estilo(falado, {
+        position: "absolute",
+        width: "1px",
+        height: "1px",
+        overflow: "hidden",
+        clip: "rect(0 0 0 0)",
+        whiteSpace: "nowrap",
+      });
+      linha.appendChild(falado);
+      var parado = movimentoReduzido(janela);
+      for (var i = 0; i < 3; i++) {
+        var ponto = criar(doc, "span", "msg-digitando-ponto", null);
+        ponto.setAttribute("aria-hidden", "true");
+        estilo(ponto, {
+          width: "6px",
+          height: "6px",
+          margin: "4px 0",
+          borderRadius: "50%",
+          background: "currentColor",
+          opacity: ".5",
+        });
+        if (!parado && typeof ponto.animate === "function") {
+          ponto.animate([{ opacity: 0.25 }, { opacity: 1 }, { opacity: 0.25 }], {
+            duration: 1200,
+            iterations: Infinity,
+            delay: i * 200,
+          });
+        }
+        linha.appendChild(ponto);
+      }
+      digitando = linha;
+      ui.main.appendChild(linha);
+      if (grupoDeOpcoes) ui.main.appendChild(grupoDeOpcoes);
+      ui.main.scrollTop = ui.main.scrollHeight;
+      var minhaGeracao = geracaoDoDigitando;
+      agendar(function () {
+        if (geracaoDoDigitando === minhaGeracao) removerDigitando();
+      }, TEMPO_MAXIMO_DIGITANDO_MS);
+    }
+
+    function removerOpcoes() {
+      if (!grupoDeOpcoes) return;
+      grupoDeOpcoes.remove();
+      grupoDeOpcoes = null;
+    }
+
+    /**
+     * Desenha os botões de opção logo abaixo do último balão. Botões de verdade, num grupo com
+     * nome; o rótulo entra como texto. Sai o grupo anterior, se houver: só a ÚLTIMA mensagem
+     * recebida tem botões.
+     */
+    function mostrarOpcoes(opcoes) {
+      removerOpcoes();
+      if (!opcoes || opcoes.length === 0) return;
+      var grupo = criar(doc, "div", "opcoes", null);
+      grupo.setAttribute("role", "group");
+      grupo.setAttribute("aria-label", ROTULO_DO_GRUPO_DE_OPCOES);
+      estilo(grupo, {
+        display: "flex",
+        flexWrap: "wrap",
+        gap: ".4rem",
+        alignSelf: "flex-start",
+        maxWidth: "100%",
+      });
+      opcoes.forEach(function (rotulo) {
+        var btn = criar(doc, "button", "opcao", rotulo);
+        btn.type = "button";
+        estilo(btn, ESTILO_BOTAO);
+        if (tema) estilo(btn, TEMA_BOTAO);
+        estilo(btn, { alignSelf: "auto", maxWidth: "100%", textAlign: "left", wordBreak: "break-word" });
+        focoVisivel(btn);
+        btn.addEventListener("click", function () {
+          escolherOpcao(rotulo);
+        });
+        grupo.appendChild(btn);
+      });
+      grupoDeOpcoes = grupo;
+      // Chegou com um envio em voo: os botões nascem travados e soltam quando o envio termina.
+      travarOpcoesDuranteOEnvio();
+      ui.main.appendChild(grupo);
+      ui.main.scrollTop = ui.main.scrollHeight;
+    }
+
+    /**
+     * Com um envio em voo os botões ficam desabilitados, como o botão de enviar: a janela manda
+     * uma mensagem por vez, e um clique que não pudesse virar envio sumiria sem efeito. Travado
+     * à vista é melhor do que clique perdido.
+     */
+    function travarOpcoesDuranteOEnvio() {
+      if (!grupoDeOpcoes) return;
+      var travado = estado.enviando === true;
+      Array.prototype.forEach.call(grupoDeOpcoes.querySelectorAll("button"), function (btn) {
+        btn.disabled = travado;
+        estilo(btn, { opacity: travado ? ".6" : "", cursor: travado ? "default" : "pointer" });
+      });
+    }
+
+    /**
+     * Clique num botão de opção: o rótulo vai como mensagem do visitante, pelo MESMO caminho do
+     * texto digitado e das respostas rápidas (`enviarDoCampo`), que também tira os botões. O que
+     * o visitante já tinha digitado no campo é guardado e devolvido.
+     */
+    function escolherOpcao(rotulo) {
+      // Sem como enviar agora, o clique não faz nada E os botões ficam onde estão.
+      if (estado.enviando || estado.encerrado || !estado.conversa) return;
+      var rascunho = ui.texto.value;
+      ui.texto.value = rotulo;
+      enviarDoCampo();
+      ui.texto.value = rascunho;
+      // O botão clicado saiu da tela: o foco vai para o campo, e não se perde no documento.
+      ui.texto.focus();
+    }
 
     /** Os botões das aberturas. O texto digitado fica escondido até a conversa ser aberta. */
     function mostrarAberturas() {
@@ -578,6 +971,7 @@
         var btn = criar(doc, "button", null, rotulo);
         btn.type = "button";
         estilo(btn, ESTILO_BOTAO);
+        if (tema) estilo(btn, TEMA_BOTAO);
         btn.addEventListener("click", function () {
           abrirPeloBotao(indice, botoes);
         });
@@ -671,6 +1065,7 @@
         var btn = criar(doc, "button", null, texto);
         btn.type = "button";
         estilo(btn, ESTILO_BOTAO);
+        if (tema) estilo(btn, TEMA_BOTAO);
         btn.addEventListener("click", function () {
           ui.texto.value = texto;
           enviarDoCampo();
@@ -712,6 +1107,7 @@
 
     function atualizarControles() {
       ui.enviar.disabled = estado.enviando;
+      travarOpcoesDuranteOEnvio();
     }
 
     function trocarToken(novo) {
@@ -765,6 +1161,9 @@
     function indisponivel() {
       if (estado.encerrado) return;
       estado.encerrado = true;
+      removerDigitando();
+      // Chat indisponível: nada mais pode ser enviado, então não sobra botão que prometa enviar.
+      removerOpcoes();
       mostrarPasso(false);
       var aviso = criar(doc, "p", null, "Chat indisponível");
       aviso.setAttribute("role", "status");
@@ -773,8 +1172,23 @@
       estilo(ui.rodape, { display: "none" });
     }
 
+    /** Com tema, o balão ganha a cor secundária (visitante), cantos e sombra. Sem tema, nada. */
+    function vestirLinha(linha) {
+      if (!tema) return;
+      var doVisitante = linha.className.indexOf("msg-visitante") !== -1;
+      estilo(linha, doVisitante ? TEMA_VISITANTE : TEMA_ATENDENTE);
+      var hora = linha.querySelector(".msg-hora");
+      // A hora herda a cor do balão: o cinza fixo some sobre uma cor secundária escura.
+      if (hora) estilo(hora, { color: "inherit", opacity: ".75" });
+    }
+
     function adicionarLinha(linha) {
+      vestirLinha(linha);
       ui.main.appendChild(linha);
+      // O indicador de digitação e os botões de opção ficam sempre por último: um aviso local
+      // não os empurra para o meio.
+      if (digitando) ui.main.appendChild(digitando);
+      if (grupoDeOpcoes) ui.main.appendChild(grupoDeOpcoes);
       ui.main.scrollTop = ui.main.scrollHeight;
     }
 
@@ -919,6 +1333,13 @@
         assinarRespostas();
       }
       mostrarAvisoDeForaDoHorario();
+      // Botões pedidos pela saudação: só aqui, depois do aceite e da coleta, e só enquanto a
+      // saudação ainda é a última coisa da conversa. Com aberturas, quem abre é o botão do agente.
+      // E só para quem ainda não começou a conversa: quem volta com a marca "iniciada" já passou
+      // por essa escolha, e não a vê de novo a cada recarga da página.
+      if (saudacaoEhAUltima && !comAberturas && !grupoDeOpcoes && !estado.primeiraEnviada) {
+        mostrarOpcoes(opcoesDaSaudacao);
+      }
     }
 
     /** Fora do horário: uma linha de atendente por carga, com o aviso do agente ou o texto padrão. */
@@ -1007,6 +1428,7 @@
             estado.primeiraEnviada = true;
             estado.cargaComEnvioOk = true;
             mostrarAvisoSemAgente();
+            mostrarDigitando();
             gravarFlagIniciada(armazenamento, chave);
             var novo = r.corpo && r.corpo.data && r.corpo.data.token_novo;
             if (typeof novo === "string" && novo !== "") trocarToken(novo);
@@ -1077,11 +1499,19 @@
       }
       ui.texto.value = "";
       removerRespostasRapidas();
+      // O visitante respondeu (clicando numa opção ou digitando outra coisa): os botões saem.
+      saudacaoEhAUltima = false;
+      removerOpcoes();
       enviarMensagem(m);
     }
 
     function mostrarResposta(dados) {
-      var linha = criarLinha(doc, "atendente", dados.texto, horaLocal(dados.em));
+      // Chegou outra mensagem: os botões da anterior saem, e só os desta (se pedir) entram.
+      saudacaoEhAUltima = false;
+      removerOpcoes();
+      removerDigitando();
+      var separado = separarOpcoes(dados.texto);
+      var linha = criarLinha(doc, "atendente", separado.texto, horaLocal(dados.em));
       var texto = linha.querySelector(".msg-texto");
       var anexo = lerAnexo(dados.anexo);
       var extra = null;
@@ -1095,14 +1525,19 @@
       if (extra) {
         linha.insertBefore(extra, texto);
         // Anexo sem legenda: sem parágrafo vazio embaixo.
-        if (!dados.texto && texto) linha.removeChild(texto);
+        if (!separado.texto && texto) linha.removeChild(texto);
       }
-      adicionarLinha(linha);
+      // Mensagem só com botões (sem texto e sem anexo): sem balão vazio, só os botões.
+      if (separado.texto !== "" || extra || separado.opcoes.length === 0) adicionarLinha(linha);
+      mostrarOpcoes(separado.opcoes);
       if (pai && typeof pai.postMessage === "function") pai.postMessage({ tipo: "resposta" }, "*");
     }
 
     function tratarEvento(ev) {
       estado.tentativas = 0;
+      // Qualquer evento do fluxo tira o indicador de digitação: resposta, ou um evento de outro
+      // tipo que o servidor venha a mandar (mudança de atendimento, por exemplo).
+      removerDigitando();
       if (ev.evento !== "mensagem") return;
       var dados = null;
       try {
@@ -1169,6 +1604,11 @@
           if (!r.ok || !dados || typeof dados.token !== "string") throw new Error("sessao");
           trocarToken(dados.token);
           estado.atendimento = lerAtendimento(dados.atendimento);
+          // Fora do horário, a linha "Online" do tema some: a janela não diz o que não é verdade.
+          var statusDoTema = ui.cabecalho.querySelector(".status");
+          if (statusDoTema && estado.atendimento && estado.atendimento.estado === "fechado") {
+            estilo(statusDoTema, { display: "none" });
+          }
           estado.tentativas = 0;
           setReconectando(false);
           // Visitante que já teve a primeira mensagem aceita (flag e token) vai direto à conversa.
@@ -1187,12 +1627,64 @@
     montarAviso();
 
     // Avatar: se config.avatar é uma URL https, mostra um círculo no início do cabeçalho.
-    if (typeof config.avatar === "string" && config.avatar.startsWith("https://")) {
+    var temAvatar = typeof config.avatar === "string" && config.avatar.startsWith("https://");
+    // Avatar grande (tema): cabeçalho com avatar maior e bloco de boas-vindas no topo da conversa.
+    var avatarGrande = !!tema && tema.avatarGrande === true && temAvatar;
+    if (temAvatar) {
       var imgAvatar = criar(doc, "img", null, null);
       imgAvatar.setAttribute("src", config.avatar);
       imgAvatar.setAttribute("alt", "");
-      estilo(imgAvatar, { width: "28px", height: "28px", borderRadius: "50%", objectFit: "cover" });
+      // Com tema, a imagem (que é de terceiro) é pedida sem dizer de que página veio.
+      if (tema) imgAvatar.setAttribute("referrerpolicy", "no-referrer");
+      var ladoDoAvatar = avatarGrande ? "56px" : tema ? "40px" : "28px";
+      estilo(imgAvatar, { width: ladoDoAvatar, height: ladoDoAvatar, borderRadius: "50%", objectFit: "cover" });
+      if (tema) estilo(imgAvatar, { flex: "none" });
       ui.cabecalho.insertBefore(imgAvatar, ui.cabecalho.firstChild);
+    }
+
+    /**
+     * Bloco de boas-vindas do avatar grande: avatar, título e saudação, centralizados, no topo
+     * da conversa. O avatar pode ser um GIF; aqui não entra animação nossa (não há como pausar
+     * um GIF, e quem pediu menos movimento não ganha mais um). Tudo por nó de DOM.
+     */
+    function criarBoasVindas(textoDaSaudacao) {
+      var bloco = criar(doc, "div", "boas-vindas", null);
+      estilo(bloco, {
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        gap: ".5rem",
+        padding: "1rem .5rem .5rem",
+        textAlign: "center",
+      });
+      var imagem = criar(doc, "img", "boas-vindas-avatar", null);
+      imagem.setAttribute("src", config.avatar);
+      imagem.setAttribute("alt", "");
+      imagem.setAttribute("referrerpolicy", "no-referrer");
+      estilo(imagem, {
+        width: "88px",
+        height: "88px",
+        borderRadius: "50%",
+        objectFit: "cover",
+        boxShadow: "0 2px 10px rgba(0, 0, 0, 0.15)",
+      });
+      // Imagem que não carrega sai do bloco: título e saudação continuam.
+      imagem.addEventListener("error", function () {
+        imagem.remove();
+      });
+      bloco.appendChild(imagem);
+      if (typeof config.titulo === "string" && config.titulo !== "") {
+        var titulo = criar(doc, "p", "boas-vindas-titulo", config.titulo);
+        estilo(titulo, { margin: "0", fontSize: "1.05rem", fontWeight: "600" });
+        bloco.appendChild(titulo);
+      }
+      if (textoDaSaudacao !== "") {
+        var texto = criar(doc, "p", "boas-vindas-texto", null);
+        preencherComLinks(doc, texto, textoDaSaudacao);
+        estilo(texto, { margin: "0", color: "#4b5563", whiteSpace: "pre-wrap", wordBreak: "break-word" });
+        bloco.appendChild(texto);
+      }
+      return bloco;
     }
 
     ui.main.setAttribute("role", "log");
@@ -1243,8 +1735,19 @@
       return { contexto: function () { return estado.contexto; } };
     }
 
+    var textoDaSaudacao = "";
     if (config.saudacao) {
-      adicionarLinha(criarLinha(doc, "atendente", String(config.saudacao), ""));
+      // A saudação passa pelo mesmo recorte das respostas: os botões que ela pede só aparecem
+      // quando a conversa abre (`telaConversa`), depois do aceite e da coleta.
+      var saudacao = separarOpcoes(String(config.saudacao));
+      opcoesDaSaudacao = saudacao.opcoes;
+      textoDaSaudacao = saudacao.texto;
+    }
+    if (avatarGrande) {
+      // Avatar grande: a saudação vai no bloco de boas-vindas, e não num balão.
+      ui.main.appendChild(criarBoasVindas(textoDaSaudacao));
+    } else if (textoDaSaudacao !== "") {
+      adicionarLinha(criarLinha(doc, "atendente", textoDaSaudacao, ""));
     }
 
     mostrarPasso(false);
@@ -1264,6 +1767,9 @@
     if (typeof autoAbrir !== "number" || autoAbrir % 1 !== 0 || autoAbrir < 0 || autoAbrir > 120) autoAbrir = 0;
     var som = typeof config.som === "boolean" ? config.som : false;
     if (pai && typeof pai.postMessage === "function") pai.postMessage({ tipo: "ajustes", autoAbrirSegundos: autoAbrir, som: som }, "*");
+    // Com tema, avisa a bolha: é ela quem arredonda mais o quadro e suaviza a abertura. A
+    // mensagem não leva dado nenhum, só o aviso.
+    if (tema && pai && typeof pai.postMessage === "function") pai.postMessage({ tipo: "tema" }, "*");
     abrirSessao();
 
     return { contexto: function () { return estado.contexto; } };
@@ -1279,6 +1785,8 @@
       lerAnexo: lerAnexo,
       validarColeta: validarColeta,
       normalizarContexto: normalizarContexto,
+      partesComLinks: partesComLinks,
+      separarOpcoes: separarOpcoes,
       iniciar: iniciar,
     };
   } else if (typeof document !== "undefined") {
