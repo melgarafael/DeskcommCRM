@@ -170,6 +170,22 @@ export const configuracaoDoChatSchema = z
       .partial()
       .strict()
       .optional(),
+    /**
+     * Cor secundária da JANELA: o balão do visitante, o botão de enviar, as respostas rápidas e os
+     * botões de abertura. `#rrggbb`; ausente = a `cor`. `""` é o pedido de tirar (a rota mescla a
+     * configuração, então campo omitido não apaga), como em `avatar_url`.
+     */
+    cor_secundaria: z.union([corHex, z.literal("")]).optional(),
+    /**
+     * Fonte da janela. `sora` e `inter` são servidas pelo próprio CRM (`public/webchat-fontes/`,
+     * licença OFL): a janela nunca busca fonte em terceiro. Ausente = `sistema`.
+     */
+    fonte: z.enum(["sistema", "sora", "inter"]).optional(),
+    /**
+     * Linha de status "Online" com o ponto verde no cabeçalho da janela. Fora do horário de
+     * atendimento a janela esconde a linha sozinha.
+     */
+    mostrar_online: z.boolean().optional(),
   })
   .strict();
 

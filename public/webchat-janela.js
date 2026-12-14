@@ -69,6 +69,30 @@
     alignSelf: "flex-start",
   };
 
+  // Tema por canal: o que muda nos balões e nos botões que este script cria. Só é aplicado
+  // quando a configuração traz `tema` (ver `temaDaJanela` em janela-html.ts); sem ele, valem os
+  // estilos acima, sem tirar nem pôr. `--cor-2` é a cor secundária (ou a `cor`, quando não há).
+  var TEMA_VISITANTE = {
+    background: "var(--cor-2)",
+    color: "var(--cor-2-texto)",
+    padding: ".6rem .85rem",
+    borderRadius: "16px 16px 4px 16px",
+    boxShadow: "0 1px 2px rgba(0, 0, 0, 0.12)",
+  };
+  var TEMA_ATENDENTE = {
+    background: "#ffffff",
+    color: "#111827",
+    padding: ".6rem .85rem",
+    borderRadius: "16px 16px 16px 4px",
+    boxShadow: "0 1px 2px rgba(0, 0, 0, 0.12)",
+  };
+  var TEMA_BOTAO = {
+    background: "var(--cor-2)",
+    color: "var(--cor-2-texto)",
+    padding: ".55rem 1rem",
+    borderRadius: "999px",
+  };
+
   /** URL de anexo aceita: https, ou http só no loopback (Storage local de desenvolvimento). */
   var URL_DE_ANEXO = /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)(:[0-9]{1,5})?\/)\S+$/i;
   var LIMITE_NOME_ANEXO = 255;
@@ -554,6 +578,8 @@
     var configLida = lerConfig(ui.configNo);
     var config = configLida || {};
     var chave = chaveDoCaminho(caminho);
+    // Tema por canal: nulo quando a conexão não configurou nenhum. Nulo = a janela de sempre.
+    var tema = config.tema && typeof config.tema === "object" ? config.tema : null;
     var recebidos = {};
     var respostasRapidasMostradas = false;
     var containerRespostasRapidas = null;
@@ -578,6 +604,7 @@
         var btn = criar(doc, "button", null, rotulo);
         btn.type = "button";
         estilo(btn, ESTILO_BOTAO);
+        if (tema) estilo(btn, TEMA_BOTAO);
         btn.addEventListener("click", function () {
           abrirPeloBotao(indice, botoes);
         });
@@ -671,6 +698,7 @@
         var btn = criar(doc, "button", null, texto);
         btn.type = "button";
         estilo(btn, ESTILO_BOTAO);
+        if (tema) estilo(btn, TEMA_BOTAO);
         btn.addEventListener("click", function () {
           ui.texto.value = texto;
           enviarDoCampo();
@@ -773,7 +801,18 @@
       estilo(ui.rodape, { display: "none" });
     }
 
+    /** Com tema, o balão ganha a cor secundária (visitante), cantos e sombra. Sem tema, nada. */
+    function vestirLinha(linha) {
+      if (!tema) return;
+      var doVisitante = linha.className.indexOf("msg-visitante") !== -1;
+      estilo(linha, doVisitante ? TEMA_VISITANTE : TEMA_ATENDENTE);
+      var hora = linha.querySelector(".msg-hora");
+      // A hora herda a cor do balão: o cinza fixo some sobre uma cor secundária escura.
+      if (hora) estilo(hora, { color: "inherit", opacity: ".75" });
+    }
+
     function adicionarLinha(linha) {
+      vestirLinha(linha);
       ui.main.appendChild(linha);
       ui.main.scrollTop = ui.main.scrollHeight;
     }
@@ -1169,6 +1208,11 @@
           if (!r.ok || !dados || typeof dados.token !== "string") throw new Error("sessao");
           trocarToken(dados.token);
           estado.atendimento = lerAtendimento(dados.atendimento);
+          // Fora do horário, a linha "Online" do tema some: a janela não diz o que não é verdade.
+          var statusDoTema = ui.cabecalho.querySelector(".status");
+          if (statusDoTema && estado.atendimento && estado.atendimento.estado === "fechado") {
+            estilo(statusDoTema, { display: "none" });
+          }
           estado.tentativas = 0;
           setReconectando(false);
           // Visitante que já teve a primeira mensagem aceita (flag e token) vai direto à conversa.

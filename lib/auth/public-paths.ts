@@ -272,6 +272,11 @@ export const PUBLIC_PATHS: RegExp[] = [
   // frase, imagem e cor da bolha da conexão que a chave pública identifica
   // (`app/api/v1/webchat/bolha/[chave]/route.ts`). A chave tem a mesma forma de `/chat/<chave>`.
   /^\/api\/v1\/webchat\/bolha\/wck_[A-Za-z0-9_-]{1,64}$/,
+  // AS FONTES DA JANELA DO CHAT (`public/webchat-fontes/`): arquivo estático que o visitante sem
+  // sessão baixa de dentro da janela. O matcher do `proxy.ts` só dispensa algumas extensões, e
+  // `.woff2` não é uma delas: sem esta entrada a fonte viraria um redirect para o login. Só
+  // `.woff2` e o texto da licença, direto na pasta.
+  /^\/webchat-fontes\/[A-Za-z0-9.-]+\.(?:woff2|txt)$/,
   // A JANELA DO CHAT (spec 36, F2): o visitante abre `/chat/<chave>` sem sessão, dentro de um iframe no
   // site do cliente. A chave pública é o único dado da URL; a autoridade e a organização mora na rota
   // (`app/chat/[chave]/route.ts`). Âncora `$`: `/chat/` e sub-paths não nascem públicos de carona.

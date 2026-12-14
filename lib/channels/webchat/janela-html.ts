@@ -12,6 +12,13 @@
  * Todo texto que vem do banco passa por `escaparHtml`. A configuração vai em
  * `<script type="application/json">`, com `<`, `>` e `&` escapados, para que nenhum valor
  * feche a tag.
+ *
+ * ─── Tema por canal ────────────────────────────────────────────────────────
+ *
+ * Cor secundária, fonte e a linha "Online" são opcionais (`temaDaJanela`). SEM nenhum deles, o
+ * HTML e a CSP saem byte a byte como sempre saíram: a folha do tema, a classe `tema`, as
+ * variáveis `--cor-2` e o campo `tema` do JSON só existem quando há tema. É o que deixa quem não
+ * configurou nada com a janela que já tinha.
  */
 import { melhorFrenteSobre } from "@/lib/branding/contraste";
 import type { MarcaDeSaida } from "@/lib/branding/saida";
@@ -38,6 +45,47 @@ const ORIGEM_LOCALHOST = /^http:\/\/localhost(:[0-9]{1,5})?$/i;
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const POLITICA_HTTP = /^https?:\/\/\S+$/i;
 const LOGO_SEGURO = /^(https:\/\/\S+|\/(?!\/)\S*)$/;
+
+/**
+ * As fontes que a janela pode usar além da do sistema. Os arquivos moram em
+ * `public/webchat-fontes/` e saem da mesma origem da janela: nenhum pedido a terceiro (nada de
+ * Google Fonts), então abrir o chat não conta a ninguém de fora que o visitante passou ali.
+ * A faixa é a do recorte latino dos arquivos; letra fora dela cai na fonte do sistema.
+ */
+const FONTES_PROPRIAS = {
+  sora: { familia: "Webchat Sora", arquivo: "/webchat-fontes/sora-100-800-latin.woff2", pesos: "100 800" },
+  inter: { familia: "Webchat Inter", arquivo: "/webchat-fontes/inter-100-900-latin.woff2", pesos: "100 900" },
+} as const;
+
+const FAIXA_LATINA =
+  "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, " +
+  "U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD";
+
+export type FonteDaJanela = "sistema" | keyof typeof FONTES_PROPRIAS;
+
+/** O tema da janela, já resolvido. `null` = sem tema: a janela de sempre. */
+export interface TemaDaJanela {
+  /** A cor secundária configurada, ou `null` para usar a `cor`. */
+  corSecundaria: string | null;
+  fonte: FonteDaJanela;
+  online: boolean;
+}
+
+/**
+ * O tema que a configuração pede, ou `null` quando ela não pede nenhum. "Pedir" é ter valor que
+ * muda alguma coisa: `cor_secundaria: ""`, `fonte: "sistema"` e `mostrar_online: false` são o
+ * jeito de TIRAR o tema pela tela, e voltam a janela ao que era.
+ */
+export function temaDaJanela(config: ConfiguracaoDoChat): TemaDaJanela | null {
+  const corSecundaria =
+    typeof config.cor_secundaria === "string" && HEX.test(config.cor_secundaria)
+      ? config.cor_secundaria
+      : null;
+  const fonte: FonteDaJanela = config.fonte === "sora" || config.fonte === "inter" ? config.fonte : "sistema";
+  const online = config.mostrar_online === true;
+  if (corSecundaria === null && fonte === "sistema" && !online) return null;
+  return { corSecundaria, fonte, online };
+}
 
 /**
  * As origens que são de fato origens. Descarta tudo que não bate a forma: caminho, espaço,
@@ -77,7 +125,7 @@ function politicaProvedora(url: string | null): string | null {
   return url !== null && POLITICA_HTTP.test(url) ? url : null;
 }
 
-function montarCsp(origens: string[]): string {
+function montarCsp(origens: string[], comFontePropria: boolean): string {
   const ancestrais = origens.length > 0 ? origens.join(" ") : "'none'";
   return [
     `frame-ancestors ${ancestrais}`,
@@ -91,6 +139,10 @@ function montarCsp(origens: string[]): string {
     "img-src 'self' https: data:",
     "style-src 'self' 'unsafe-inline'",
     "script-src 'self'",
+    // Só com fonte própria escolhida. O `default-src 'self'` já deixaria a fonte da mesma origem
+    // passar; a diretiva explícita prende a regra à fonte: afrouxar o padrão um dia não abre
+    // fonte de terceiro de carona.
+    ...(comFontePropria ? ["font-src 'self'"] : []),
   ].join("; ");
 }
 
@@ -122,6 +174,35 @@ html, body { margin: 0; height: 100%; background: #fff; color: #1f2937;
 .coleta span[role="alert"]:empty { display: none; }
 `;
 
+/**
+ * O que o tema acrescenta à folha. Só entra no HTML quando há tema. As cores dos balões e dos
+ * botões que nascem no script (`webchat-janela.js`) são postas por ele, lendo `--cor-2`.
+ */
+const ESTILO_DO_TEMA = `
+html.tema body { color: #111827; }
+.tema .cabecalho { position: relative; z-index: 1; padding: .8rem 1rem; box-shadow: 0 1px 6px rgba(0, 0, 0, .14); }
+.tema .cabecalho .status { display: flex; align-items: center; gap: .35rem; }
+.tema .cabecalho .online { display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  background: #22c55e; box-shadow: 0 0 0 2px rgba(255, 255, 255, .55); }
+.tema .mensagens { padding: 1rem; gap: .6rem; background: #f6f7f9; }
+.tema .mensagens .msg { line-height: 1.4; }
+.tema .rodape { border-top: 0; padding: .7rem .9rem .8rem; box-shadow: 0 -1px 6px rgba(0, 0, 0, .06); }
+.tema .entrada textarea { padding: .6rem .9rem; border-radius: 20px; }
+.tema .entrada button { border-radius: 20px; background: var(--cor-2); color: var(--cor-2-texto); }
+.tema .entrada button:focus-visible { outline: 2px solid var(--cor-2); outline-offset: 2px; }
+.tema .coleta input { border-radius: 12px; }
+`;
+
+function estiloDaFonte(fonte: FonteDaJanela): string {
+  if (fonte === "sistema") return "";
+  const f = FONTES_PROPRIAS[fonte];
+  return `
+@font-face { font-family: "${f.familia}"; font-style: normal; font-weight: ${f.pesos}; font-display: swap;
+  src: url("${f.arquivo}") format("woff2"); unicode-range: ${FAIXA_LATINA}; }
+html.tema, html.tema body { font-family: "${f.familia}", system-ui, -apple-system, "Segoe UI", sans-serif; }
+`;
+}
+
 /** Monta a janela. `csp` vai no cabeçalho da resposta; `html` é o corpo. */
 export function montarJanela(entrada: EntradaDaJanela): JanelaMontada {
   const { chave, marca, config, controlador } = entrada;
@@ -141,6 +222,20 @@ export function montarJanela(entrada: EntradaDaJanela): JanelaMontada {
         : "#ffffff";
   const politica = politicaProvedora(controlador.politicaUrl);
   const nomeDoControlador = controlador.razaoSocial ?? marca.nome;
+
+  // Tema: sem ele, nada abaixo acrescenta um byte ao HTML. A cor secundária cai na `cor` quando
+  // não foi configurada, e o texto sobre ela sai pelo contraste, como o da `cor`.
+  const tema = temaDaJanela(config);
+  const cor2 = tema?.corSecundaria ?? cor;
+  const cor2Texto = tema?.corSecundaria ? melhorFrenteSobre(tema.corSecundaria) : corTexto;
+  const variaveis =
+    `--cor: ${cor}; --cor-texto: ${corTexto}` +
+    (tema ? `; --cor-2: ${cor2}; --cor-2-texto: ${cor2Texto}` : "");
+  const classes = tema ? ` class="tema${tema.fonte !== "sistema" ? ` fonte-${tema.fonte}` : ""}"` : "";
+  const estilo = tema ? ESTILO + ESTILO_DO_TEMA + estiloDaFonte(tema.fonte) : ESTILO;
+  const status = tema?.online
+    ? '<span class="status"><i class="online" aria-hidden="true"></i>Online</span>'
+    : "";
 
   const logo =
     marca.logoUrl !== null && LOGO_SEGURO.test(marca.logoUrl)
@@ -174,22 +269,24 @@ export function montarJanela(entrada: EntradaDaJanela): JanelaMontada {
     respostasRapidas: config.respostas_rapidas ?? [],
     // Só os rótulos: o texto da abertura e o agente ficam no servidor.
     aberturas: (config.aberturas ?? []).map((a) => a.botao),
+    // Só com tema: é por este campo que o script sabe que deve desenhar os balões do tema.
+    ...(tema ? { tema: { online: tema.online } } : {}),
   };
 
   const html = `<!doctype html>
-<html lang="pt-BR" style="--cor: ${cor}; --cor-texto: ${corTexto}">
+<html lang="pt-BR"${classes} style="${variaveis}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>${escaparHtml(titulo)}</title>
-<style>${ESTILO}</style>
+<style>${estilo}</style>
 </head>
 <body>
 <div id="webchat-app">
 <header class="cabecalho">
 ${logo}
-<div class="marca"><strong>${escaparHtml(marca.nome)}</strong><span>${escaparHtml(titulo)}</span></div>
+<div class="marca"><strong>${escaparHtml(marca.nome)}</strong><span>${escaparHtml(titulo)}</span>${status}</div>
 </header>
 <main id="webchat-mensagens" class="mensagens" aria-live="polite"></main>
 <footer class="rodape">
@@ -206,7 +303,7 @@ ${logo}
 </html>
 `;
 
-  return { html, csp: montarCsp(origens) };
+  return { html, csp: montarCsp(origens, tema !== null && tema.fonte !== "sistema") };
 }
 
 /**

@@ -237,3 +237,43 @@ describe("configuracaoDoChatSchema: bolha (tema da bolha)", () => {
     ).toBe(true);
   });
 });
+
+describe("configuracaoDoChatSchema: tema da janela (cor secundária, fonte, online)", () => {
+  it("aceita o tema completo", () => {
+    expect(
+      configuracaoDoChatSchema.safeParse({ cor_secundaria: "#ff5500", fonte: "sora", mostrar_online: true })
+        .success,
+    ).toBe(true);
+  });
+
+  it("os três campos são opcionais", () => {
+    expect(configuracaoDoChatSchema.safeParse({ titulo: "Oi" }).success).toBe(true);
+  });
+
+  it("cor_secundaria aceita #rrggbb e o vazio, que é o pedido de tirar", () => {
+    expect(configuracaoDoChatSchema.safeParse({ cor_secundaria: "#ABCDEF" }).success).toBe(true);
+    expect(configuracaoDoChatSchema.safeParse({ cor_secundaria: "" }).success).toBe(true);
+  });
+
+  it.each(["red", "#123", "#11223344", "rgb(0,0,0)", "#12345g", " ", "#ff5500;color:red"])(
+    "recusa cor_secundaria %j",
+    (cor_secundaria) => {
+      expect(configuracaoDoChatSchema.safeParse({ cor_secundaria }).success).toBe(false);
+    },
+  );
+
+  it.each(["sistema", "sora", "inter"])("aceita fonte %s", (fonte) => {
+    expect(configuracaoDoChatSchema.safeParse({ fonte }).success).toBe(true);
+  });
+
+  it.each(["Sora", "roboto", "", "https://fonts.example.com/x.woff2", 1])("recusa fonte %j", (fonte) => {
+    expect(configuracaoDoChatSchema.safeParse({ fonte }).success).toBe(false);
+  });
+
+  it("mostrar_online só aceita booleano", () => {
+    expect(configuracaoDoChatSchema.safeParse({ mostrar_online: true }).success).toBe(true);
+    expect(configuracaoDoChatSchema.safeParse({ mostrar_online: false }).success).toBe(true);
+    expect(configuracaoDoChatSchema.safeParse({ mostrar_online: "sim" }).success).toBe(false);
+    expect(configuracaoDoChatSchema.safeParse({ mostrar_online: 1 }).success).toBe(false);
+  });
+});
