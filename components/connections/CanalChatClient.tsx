@@ -47,6 +47,29 @@ type Campo = "nome" | "telefone" | "email";
 const CAMPOS: Campo[] = ["nome", "telefone", "email"];
 type FormatoDoChat = "bolha" | "painel" | "embutido" | "pagina";
 type PosicaoDoChat = "direita" | "esquerda";
+type FonteDoChat = "sistema" | "sora" | "inter";
+type TamanhoDoAvatar = "normal" | "grande";
+
+/** Aparência da bolha (`metadata.webchat.bolha`). O servidor troca o objeto inteiro. */
+interface BolhaDoChat {
+  texto?: string;
+  imagem_url?: string;
+  cor?: string;
+}
+
+/** Mesmos tetos do servidor (`bolha` em `lib/channels/webchat/config.ts`). */
+const MAXIMO_DA_FRASE_DA_BOLHA = 60;
+const MAXIMO_DA_URL_DE_IMAGEM = 300;
+
+/** A mesma régua do servidor para imagem: URL https de até 300 caracteres. */
+function urlDeImagemValida(valor: string): boolean {
+  if (valor.length > MAXIMO_DA_URL_DE_IMAGEM) return false;
+  try {
+    return new URL(valor).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
 
 interface Config {
   titulo?: string;
@@ -67,6 +90,13 @@ interface Config {
   /** Teto de respostas da IA para visitante anônimo (`metadata.webchat.teto_anonimo`).
    * 1 a 200; ausente ou inválido cai no padrão 20. */
   teto_anonimo?: number;
+  /** Tema por canal: a bolha no site e a janela. Tudo opcional; ausente = o visual de sempre. */
+  bolha?: BolhaDoChat;
+  cor_secundaria?: string;
+  fonte?: FonteDoChat;
+  mostrar_online?: boolean;
+  avatar_tamanho?: TamanhoDoAvatar;
+  mostrar_digitando?: boolean;
 }
 
 interface Estado {
@@ -290,6 +320,52 @@ function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promis
     respostasRapidas.trim() !== respostasInicial;
 
   const ajustesValidos = avatarValida && autoAbrirValido && respostasValidas;
+  // Tema da janela: o estado inicial vem da configuração, e só vai o que mudou. Cor secundária em
+  // branco com cor salva = tirar: vai "" (o schema aceita e a janela volta a usar a cor do chat).
+  const corSecundariaInicial = estado.config.cor_secundaria ?? "";
+  const fonteInicial: FonteDoChat = estado.config.fonte ?? "sistema";
+  const onlineInicial = estado.config.mostrar_online ?? false;
+  const tamanhoDoAvatarInicial: TamanhoDoAvatar = estado.config.avatar_tamanho ?? "normal";
+  const digitandoInicial = estado.config.mostrar_digitando ?? false;
+  const [corSecundaria, setCorSecundaria] = useState(corSecundariaInicial);
+  const [fonte, setFonte] = useState<FonteDoChat>(fonteInicial);
+  const [mostrarOnline, setMostrarOnline] = useState(onlineInicial);
+  const [tamanhoDoAvatar, setTamanhoDoAvatar] = useState<TamanhoDoAvatar>(tamanhoDoAvatarInicial);
+  const [mostrarDigitando, setMostrarDigitando] = useState(digitandoInicial);
+
+  const corSecundariaAparada = corSecundaria.trim();
+  const corSecundariaValida = corSecundariaAparada === "" || CORES_HEX.test(corSecundariaAparada);
+  const tema: Record<string, unknown> = {};
+  if (corSecundariaAparada !== corSecundariaInicial) tema.cor_secundaria = corSecundariaAparada;
+  if (fonte !== fonteInicial) tema.fonte = fonte;
+  if (mostrarOnline !== onlineInicial) tema.mostrar_online = mostrarOnline;
+  if (tamanhoDoAvatar !== tamanhoDoAvatarInicial) tema.avatar_tamanho = tamanhoDoAvatar;
+  if (mostrarDigitando !== digitandoInicial) tema.mostrar_digitando = mostrarDigitando;
+  const temaMudou = Object.keys(tema).length > 0;
+
+  // Bolha no site: o servidor troca o objeto `bolha` inteiro (como a coleta), então vai sempre com
+  // tudo o que está preenchido. Tudo em branco = `{}`, que tira o tema da bolha.
+  const bolhaInicial: BolhaDoChat = estado.config.bolha ?? {};
+  const [fraseDaBolha, setFraseDaBolha] = useState(bolhaInicial.texto ?? "");
+  const [imagemDaBolha, setImagemDaBolha] = useState(bolhaInicial.imagem_url ?? "");
+  const [corDaBolha, setCorDaBolha] = useState(bolhaInicial.cor ?? "");
+
+  const fraseAparada = fraseDaBolha.trim();
+  const imagemAparada = imagemDaBolha.trim();
+  const corDaBolhaAparada = corDaBolha.trim();
+  const fraseValida = fraseAparada.length <= MAXIMO_DA_FRASE_DA_BOLHA;
+  const imagemValida = imagemAparada === "" || urlDeImagemValida(imagemAparada);
+  const corDaBolhaValida = corDaBolhaAparada === "" || CORES_HEX.test(corDaBolhaAparada);
+  const bolha: BolhaDoChat = {};
+  if (fraseAparada !== "") bolha.texto = fraseAparada;
+  if (imagemAparada !== "") bolha.imagem_url = imagemAparada;
+  if (corDaBolhaAparada !== "") bolha.cor = corDaBolhaAparada;
+  const bolhaMudou =
+    fraseAparada !== (bolhaInicial.texto ?? "") ||
+    imagemAparada !== (bolhaInicial.imagem_url ?? "") ||
+    corDaBolhaAparada !== (bolhaInicial.cor ?? "");
+  const bolhaValida = fraseValida && imagemValida && corDaBolhaValida;
+
   // Teto do anônimo: inteiro de 1 a 200. Em branco = "não mudar" (vale o salvo, ou 20 se nunca salvo).
   const tetoBruto = tetoAnonimo.trim();
   const tetoNumero = /^[0-9]+$/.test(tetoBruto) ? Number(tetoBruto) : null;
@@ -645,6 +721,206 @@ function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promis
             }
           >
             {t("Salvar ajustes")}
+          </Button>
+        </div>
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <h4 className="text-sm font-medium">{t("Tema da janela")}</h4>
+        <p className="text-xs text-muted-foreground">
+          {t("Opcional. Sem nada preenchido aqui, a janela fica com o visual de sempre.")}
+        </p>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="canal-chat-cor-secundaria">{t("Cor secundária")}</Label>
+          <div className="flex items-center gap-2">
+            <input
+              type="color"
+              aria-label={t("Escolher cor secundária")}
+              value={CORES_HEX.test(corSecundariaAparada) ? corSecundariaAparada : (estado.config.cor ?? "#000000")}
+              onChange={(e) => setCorSecundaria(e.target.value)}
+              className="h-9 w-12 cursor-pointer rounded-md border border-input bg-background p-1"
+            />
+            <Input
+              id="canal-chat-cor-secundaria"
+              className="font-mono"
+              value={corSecundaria}
+              placeholder="#rrggbb"
+              onChange={(e) => setCorSecundaria(e.target.value)}
+            />
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {t(
+              "Vale para o balão do visitante, o botão de enviar e os botões de resposta. Em branco, a janela usa a cor do chat.",
+            )}
+          </p>
+          {!corSecundariaValida && (
+            <p role="alert" className="text-xs text-destructive">
+              {t("Use o formato #rrggbb, por exemplo #1d4ed8.")}
+            </p>
+          )}
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="canal-chat-fonte">{t("Fonte da janela")}</Label>
+          <select
+            id="canal-chat-fonte"
+            value={fonte}
+            onChange={(e) => setFonte(e.target.value as FonteDoChat)}
+            className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+          >
+            <option value="sistema">{t("Fonte do aparelho")}</option>
+            <option value="sora">Sora</option>
+            <option value="inter">Inter</option>
+          </select>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="canal-chat-avatar-tamanho">{t("Tamanho do avatar")}</Label>
+          <select
+            id="canal-chat-avatar-tamanho"
+            value={tamanhoDoAvatar}
+            onChange={(e) => setTamanhoDoAvatar(e.target.value as TamanhoDoAvatar)}
+            className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+          >
+            <option value="normal">{t("Normal")}</option>
+            <option value="grande">{t("Grande")}</option>
+          </select>
+          <p className="text-xs text-muted-foreground">
+            {t(
+              "Grande aumenta o avatar e abre a conversa com um bloco de boas-vindas: avatar, título e saudação. Precisa do avatar preenchido em Ajustes da janela; a imagem pode ser um GIF.",
+            )}
+          </p>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="canal-chat-online">{t("Mostrar Online no cabeçalho")}</Label>
+          <input
+            id="canal-chat-online"
+            type="checkbox"
+            checked={mostrarOnline}
+            onChange={(e) => setMostrarOnline(e.target.checked)}
+            className="h-4 w-4 rounded-sm border-input"
+          />
+          <p className="text-xs text-muted-foreground">
+            {t("Fora do horário de atendimento, a janela esconde o aviso sozinha.")}
+          </p>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="canal-chat-digitando">{t("Mostrar que a resposta está a caminho")}</Label>
+          <input
+            id="canal-chat-digitando"
+            type="checkbox"
+            checked={mostrarDigitando}
+            onChange={(e) => setMostrarDigitando(e.target.checked)}
+            className="h-4 w-4 rounded-sm border-input"
+          />
+          <p className="text-xs text-muted-foreground">
+            {t(
+              "Três pontos aparecem depois que o visitante envia, até a resposta chegar ou passarem 45 segundos. Só com o atendimento aberto.",
+            )}
+          </p>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {t(
+            "Botões de opção: quando uma resposta termina com linhas no formato [[Texto do botão]], uma por linha, a janela mostra botões no lugar dessas linhas. Até 8 botões, com até 60 caracteres cada.",
+          )}
+        </p>
+        <div>
+          <Button
+            onClick={() =>
+              salvar({ config: tema }, (atualizado) => {
+                setCorSecundaria(atualizado.config.cor_secundaria ?? "");
+                setFonte(atualizado.config.fonte ?? "sistema");
+                setMostrarOnline(atualizado.config.mostrar_online ?? false);
+                setTamanhoDoAvatar(atualizado.config.avatar_tamanho ?? "normal");
+                setMostrarDigitando(atualizado.config.mostrar_digitando ?? false);
+              })
+            }
+            disabled={ocupado || !temaMudou || !corSecundariaValida}
+          >
+            {t("Salvar tema")}
+          </Button>
+        </div>
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <h4 className="text-sm font-medium">{t("Bolha no site")}</h4>
+        <p className="text-xs text-muted-foreground">
+          {t(
+            "O botão que fica no canto do seu site. Em branco, ele continua cinza, escrito Chat. A mudança aparece no site em até um minuto, sem trocar o código colado.",
+          )}
+        </p>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="canal-chat-bolha-frase">{t("Frase da bolha")}</Label>
+          <Input
+            id="canal-chat-bolha-frase"
+            value={fraseDaBolha}
+            maxLength={MAXIMO_DA_FRASE_DA_BOLHA}
+            placeholder={t("Ex.: Olá! Como posso ajudar?")}
+            onChange={(e) => setFraseDaBolha(e.target.value)}
+          />
+          {!fraseValida && (
+            <p role="alert" className="text-xs text-destructive">
+              {t("Use até 60 caracteres na frase da bolha.")}
+            </p>
+          )}
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="canal-chat-bolha-imagem">{t("Imagem da bolha")}</Label>
+          <Input
+            id="canal-chat-bolha-imagem"
+            value={imagemDaBolha}
+            maxLength={MAXIMO_DA_URL_DE_IMAGEM}
+            placeholder="https://example.com/mascote.png"
+            onChange={(e) => setImagemDaBolha(e.target.value)}
+          />
+          <p className="text-xs text-muted-foreground">
+            {t(
+              "URL de uma imagem PNG ou GIF (somente https). Ela entra no lugar do botão, e a frase vira um balão ao lado.",
+            )}
+          </p>
+          {!imagemValida && (
+            <p role="alert" className="text-xs text-destructive">
+              {t("Use https:// na URL da imagem da bolha.")}
+            </p>
+          )}
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="canal-chat-bolha-cor">{t("Cor da bolha")}</Label>
+          <div className="flex items-center gap-2">
+            <input
+              type="color"
+              aria-label={t("Escolher cor da bolha")}
+              value={CORES_HEX.test(corDaBolhaAparada) ? corDaBolhaAparada : (estado.config.cor ?? "#000000")}
+              onChange={(e) => setCorDaBolha(e.target.value)}
+              className="h-9 w-12 cursor-pointer rounded-md border border-input bg-background p-1"
+            />
+            <Input
+              id="canal-chat-bolha-cor"
+              className="font-mono"
+              value={corDaBolha}
+              placeholder="#rrggbb"
+              onChange={(e) => setCorDaBolha(e.target.value)}
+            />
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {t("Em branco, a bolha com frase ou imagem usa a cor do chat.")}
+          </p>
+          {!corDaBolhaValida && (
+            <p role="alert" className="text-xs text-destructive">
+              {t("Use o formato #rrggbb, por exemplo #1d4ed8.")}
+            </p>
+          )}
+        </div>
+        <div>
+          <Button
+            onClick={() =>
+              salvar({ config: { bolha } }, (atualizado) => {
+                setFraseDaBolha(atualizado.config.bolha?.texto ?? "");
+                setImagemDaBolha(atualizado.config.bolha?.imagem_url ?? "");
+                setCorDaBolha(atualizado.config.bolha?.cor ?? "");
+              })
+            }
+            disabled={ocupado || !bolhaMudou || !bolhaValida}
+          >
+            {t("Salvar bolha")}
           </Button>
         </div>
       </section>
