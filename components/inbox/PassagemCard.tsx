@@ -182,7 +182,7 @@ function Corpo({ cartao, tituloId }: { cartao: CartaoDaPassagem; tituloId: strin
                   <span className="italic">{t("Sem a frase registrada no rastro.")}</span>
                 )}
                 {veto.codigo !== null && (
-                  <code className="ml-1 rounded bg-muted px-1 py-0.5 text-[11px]">
+                  <code className="ml-1 rounded-[4px] bg-muted px-1 py-0.5 text-[11px]">
                     {veto.codigo}
                   </code>
                 )}

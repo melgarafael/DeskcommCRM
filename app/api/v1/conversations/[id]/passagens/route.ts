@@ -150,7 +150,7 @@ async function responderPassagens(
 
   const linhas = data ?? [];
   const nomes = await nomesDosAtendentes(organizationId, linhas.map((l) => l.reconhecido_por));
-  const tracos = await lerTracosDaConversa(supabase, conversationId);
+  const tracos = await lerTracosDaConversa(supabase, conversationId, organizationId);
 
   return ok(
     // `reconhecido_por` continua na linha mesmo sem nome: o dono é a VERDADE, o
@@ -188,12 +188,14 @@ async function responderPassagens(
 async function lerTracosDaConversa(
   supabase: SupabaseClient,
   conversationId: string,
+  organizationId: string,
 ): Promise<Array<{ created_at: string; ferramentas: unknown }>> {
   try {
     const { data, error } = await supabase
       .from("agent_turn_traces")
       .select("created_at, ferramentas")
       .eq("conversation_id", conversationId)
+      .eq("organization_id", organizationId)
       .eq("is_dry_run", false)
       .order("created_at", { ascending: false })
       .limit(TETO_DE_TRACOS);
