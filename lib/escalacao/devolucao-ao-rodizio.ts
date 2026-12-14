@@ -104,7 +104,11 @@ export const JANELA_DE_ENTREGA_RECENTE_MINUTOS = 3 * 60;
 export const CHAVE_DA_DEVOLUCAO_AO_RODIZIO = "devolucao_ao_rodizio";
 
 /**
- * A RÉGUA DE "RESPOSTA HUMANA" — uma só no repositório (#6123).
+ * A RÉGUA DE "RESPOSTA HUMANA" do rodízio (#6123).
+ *
+ * Ainda há cópias privadas das mesmas listas: `SENT_VIA_DE_GENTE` em
+ * `lib/ai/handoff/aviso-ao-lead.ts` e `FORA_DO_ACERVO` em
+ * `lib/messaging/recebidas-a-ler.ts`. Quem mudar uma muda as três.
  *
  * A mesma da `fn_conversation_return_to_ai` (9698) e do `when` do gatilho
  * `trg_mensagem_do_vendedor_e_atividade` (0686): fala de SAÍDA da equipe, sem

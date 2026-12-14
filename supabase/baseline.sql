@@ -93543,11 +93543,11 @@ grant execute on function public.fn_definir_pausa_de_canal_condicional(uuid, uui
 
 notify pgrst, 'reload schema';
 
--- ---- a régua de resposta do rodízio é a mesma da 9698 (migration 9716, #6123) ----
--- Espelho de supabase/migrations/20261214003000_9716_rodizio_confere_resposta_humana.sql.
+-- ---- a régua de resposta do rodízio é a mesma da 9698 (migration 9717, #6123) ----
+-- Espelho de supabase/migrations/20261214054849_9717_rodizio_confere_resposta_humana.sql.
 -- Reação, aviso de sistema e histórico importado não seguram a conversa; o envio em nome de uma pessoa segura.
 
--- 9716 — a régua de "resposta humana" do rodízio é a MESMA da 9698.
+-- 9717 — a régua de "resposta humana" do rodízio é a MESMA da 9698.
 --
 -- Por que as duas camadas e não só a rota: a rota pula a conversa ANTES de
 -- chegar ao banco, então é ela quem decide a maioria dos casos; mas entre a
