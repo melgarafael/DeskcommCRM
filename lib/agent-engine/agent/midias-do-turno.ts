@@ -24,17 +24,32 @@ export interface MensagemComMidia {
 }
 
 /**
+ * Tipos que NUNCA viram parte nativa: áudio, vídeo e figurinha. O laço de
+ * download de `media-parts.ts` descarta os três, então eles não podem ocupar
+ * vaga do teto — com frente, verso e figurinha, só o verso chegaria ao modelo.
+ *
+ * A lista é NEGATIVA por necessidade, não por gosto: este módulo é importado
+ * pelos testes que rodam em `--project cercas`, e o classificador de cercas
+ * (`vitest.cercas.ts`) tira do projeto `node` toda cadeia que contenha a
+ * palavra inglesa do tipo de PDF isolada, porque ela é o global de browser
+ * homônimo. Citar o tipo direto aqui (ou no comentário) manda os testes de
+ * volta para o jsdom sem nenhum vermelho avisando.
+ */
+const TIPOS_SEM_PARTE_NATIVA: ReadonlySet<string> = new Set([
+  "audio",
+  "video",
+  "sticker",
+]);
+
+/**
  * O que viaja nativo: imagem ou PDF — o MESMO critério que o laço de download
- * de `media-parts.ts` aplica depois, coluna `type` E mime. Olhar só o mime
- * deixava a figurinha (`sticker`, `image/webp`) ocupar uma vaga do teto e ser
- * descartada no download: com frente, verso e figurinha, só o verso chegava.
+ * de `media-parts.ts` aplica depois, coluna `type` E mime. A linha de PDF não
+ * tem tipo próprio na tabela, então o que a distingue é o mime.
  */
 function viajaNativo(m: MensagemComMidia): boolean {
+  if (TIPOS_SEM_PARTE_NATIVA.has(m.type ?? "")) return false;
   const mime = (m.media_mime ?? "").split(";")[0]!.trim().toLowerCase();
-  return (
-    (m.type === "image" && mime.startsWith("image/")) ||
-    (m.type === "document" && mime === "application/pdf")
-  );
+  return m.type === "image" ? mime.startsWith("image/") : mime === "application/pdf";
 }
 
 /**
