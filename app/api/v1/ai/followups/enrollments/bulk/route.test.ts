@@ -88,11 +88,11 @@ describe("POST .../enrollments/bulk — fuso (#5411)", () => {
     };
 
     expect(res.status).toBe(200);
-    expect(body.data.previa[0].fuso).toBe("America/Manaus");
+    expect(body.data.previa[0]!.fuso).toBe("America/Manaus");
 
     // 10h de parede em Manaus (UTC-4 no verão) — se a rota tivesse usado São
     // Paulo (UTC-3), a parede seria 11h. A régua é a parede no fuso da org.
-    const parede = wallClock(new Date(body.data.previa[0].primeiro_inicio), "America/Manaus");
+    const parede = wallClock(new Date(body.data.previa[0]!.primeiro_inicio), "America/Manaus");
     expect([parede.h, parede.mi]).toEqual([10, 0]);
   });
 
@@ -101,7 +101,7 @@ describe("POST .../enrollments/bulk — fuso (#5411)", () => {
     const body = (await res.json()) as { data: { previa: Array<{ fuso: string }> } };
 
     expect(res.status).toBe(200);
-    expect(body.data.previa[0].fuso).toBe("America/Manaus");
+    expect(body.data.previa[0]!.fuso).toBe("America/Manaus");
   });
 
   it("fuso inexistente responde 422 validation_failed e NÃO inscreve (não é 500)", async () => {

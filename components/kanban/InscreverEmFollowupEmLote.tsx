@@ -20,6 +20,7 @@
  * diálogo fechado.
  */
 import { useEffect, useState } from "react";
+import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -59,10 +60,10 @@ type RespostaConfirmacao = {
 
 const ROTA = "/api/v1/ai/followups/enrollments/bulk";
 
-/** O ISO em hora de parede do fuso do lote (não em UTC). */
-function horaDaVaga(iso: string, fuso: string): string {
+/** O ISO em hora de parede do fuso do lote (não em UTC), no idioma da tela. */
+function horaDaVaga(iso: string, fuso: string, tagDoIdioma: string): string {
   try {
-    return new Intl.DateTimeFormat("pt-BR", {
+    return new Intl.DateTimeFormat(tagDoIdioma, {
       timeZone: fuso,
       dateStyle: "short",
       timeStyle: "short",
@@ -90,6 +91,7 @@ export function InscreverEmFollowupEmLote({
   const [resumo, setResumo] = useState<{ aceitos: number; recusados: number } | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(false);
+  const tagDoIdioma = useTagDeIdioma();
 
   useEffect(() => {
     if (!aberto || fluxos !== null) return;
@@ -262,7 +264,7 @@ export function InscreverEmFollowupEmLote({
                         .replace("{numero}", p.numero)
                         .replace("{porDia}", String(p.por_dia))
                         .replace("{dias}", String(p.dias))
-                        .replace("{inicio}", horaDaVaga(p.primeiro_inicio, p.fuso))}
+                        .replace("{inicio}", horaDaVaga(p.primeiro_inicio, p.fuso, tagDoIdioma))}
                     </li>
                   ))}
                 </ul>

@@ -74,7 +74,7 @@ describe("InscreverEmFollowupEmLote (#5411)", () => {
 
     await waitFor(() => expect(screen.getByTestId("followup-previa")).toBeInTheDocument());
     expect(post).toHaveBeenCalledTimes(1);
-    const [, corpoPrevia] = post.mock.calls[0];
+    const [, corpoPrevia] = post.mock.calls[0]!;
     expect(corpoPrevia).toMatchObject({
       pointer_id: "fluxo-1",
       contact_ids: SELECIONADOS,
@@ -93,7 +93,7 @@ describe("InscreverEmFollowupEmLote (#5411)", () => {
 
     await waitFor(() => expect(onConcluir).toHaveBeenCalled());
     expect(post).toHaveBeenCalledTimes(2);
-    const [, corpoConfirmacao] = post.mock.calls[1];
+    const [, corpoConfirmacao] = post.mock.calls[1]!;
     expect(corpoConfirmacao).toMatchObject({ simular: false });
     expect(screen.getByTestId("followup-lote-resultado")).toHaveTextContent("3 inscritos");
   });
