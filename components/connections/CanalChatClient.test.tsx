@@ -912,3 +912,200 @@ it("o campo da imagem da bolha e o do avatar avisam para usar imagem leve", asyn
   const ajustes = screen.getByRole("heading", { name: "Ajustes da janela" }).closest("section")!;
   expect(within(ajustes).getByText(/imagem leve.*sempre que a janela do chat carrega/)).toBeDefined();
 });
+
+/** --- Tema do protótipo: cabeçalho, boas-vindas, aceite e atalhos --- */
+
+const semColeta = { nome: "oculto", telefone: "oculto", email: "oculto" } as const;
+
+it("cabeçalho, boas-vindas e campo: mostram o que está salvo e salvam só o que mudou, em `tema`", async () => {
+  h.get.mockResolvedValue({
+    data: { ...comConexao, tema: { subtitulo: "Atendimento", boas_vindas_titulo: "Olá!", placeholder: "Escreva aqui" } },
+  });
+  h.patch.mockResolvedValue({ data: {} });
+  mount();
+  const subtitulo = (await screen.findByLabelText("Subtítulo do cabeçalho")) as HTMLInputElement;
+  expect(subtitulo.value).toBe("Atendimento");
+  expect(subtitulo.maxLength).toBe(60);
+  const titulo = screen.getByLabelText("Título das boas-vindas") as HTMLInputElement;
+  expect(titulo.value).toBe("Olá!");
+  expect(titulo.maxLength).toBe(80);
+  const campo = screen.getByLabelText("Texto de exemplo do campo de mensagem") as HTMLInputElement;
+  expect(campo.value).toBe("Escreva aqui");
+  expect(campo.maxLength).toBe(60);
+
+  fireEvent.change(subtitulo, { target: { value: "  Atendimento · online agora " } });
+  fireEvent.click(screen.getByRole("button", { name: "Salvar tema" }));
+  await waitFor(() =>
+    expect(h.patch).toHaveBeenCalledWith(ROTA, { tema: { subtitulo: "Atendimento · online agora" } }),
+  );
+});
+
+it("apagar um texto salvo do tema manda vazio, que é o pedido de tirar", async () => {
+  h.get.mockResolvedValue({ data: { ...comConexao, tema: { subtitulo: "Atendimento", placeholder: "Escreva aqui" } } });
+  h.patch.mockResolvedValue({ data: {} });
+  mount();
+  fireEvent.change(await screen.findByLabelText("Subtítulo do cabeçalho"), { target: { value: "" } });
+  fireEvent.change(screen.getByLabelText("Texto de exemplo do campo de mensagem"), { target: { value: "  " } });
+  fireEvent.click(screen.getByRole("button", { name: "Salvar tema" }));
+  await waitFor(() => expect(h.patch).toHaveBeenCalledWith(ROTA, { tema: { subtitulo: "", placeholder: "" } }));
+});
+
+it("aceite sem o passo: a caixa explica o que muda e vai como aceite_ao_enviar", async () => {
+  h.get.mockResolvedValue({ data: { ...comConexao, config: { ...comConexao.config, coleta: semColeta } } });
+  h.patch.mockResolvedValue({ data: {} });
+  mount();
+  const caixa = (await screen.findByLabelText("Sem o passo Aceitar e continuar")) as HTMLInputElement;
+  expect(caixa.checked).toBe(false);
+  const secao = screen.getByRole("heading", { name: "Tema da janela" }).closest("section")!;
+  expect(within(secao).getByText(/aviso de privacidade sempre à vista.*primeira mensagem do visitante/)).toBeDefined();
+
+  fireEvent.click(caixa);
+  // Com a coleta toda oculta, não há aviso de que o passo continua.
+  expect(within(secao).queryByRole("alert")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Salvar tema" }));
+  await waitFor(() => expect(h.patch).toHaveBeenCalledWith(ROTA, { tema: { aceite_ao_enviar: true } }));
+});
+
+it("aceite sem o passo com coleta à vista: a tela avisa que o passo de aceite continua", async () => {
+  // A conexão de exemplo pede nome e telefone como opcionais.
+  h.get.mockResolvedValue({ data: comConexao });
+  mount();
+  fireEvent.click(await screen.findByLabelText("Sem o passo Aceitar e continuar"));
+  const secao = screen.getByRole("heading", { name: "Tema da janela" }).closest("section")!;
+  expect(within(secao).getByRole("alert").textContent).toContain("o passo de aceite continua aparecendo");
+});
+
+it("atalhos: sem nenhum salvo, a lista começa vazia e o salvar desligado", async () => {
+  h.get.mockResolvedValue({ data: comConexao });
+  mount();
+  await screen.findByRole("heading", { name: "Atalhos da boas-vindas" });
+  expect(screen.getByText("Nenhum atalho. A janela abre sem atalhos.")).toBeDefined();
+  expect((screen.getByRole("button", { name: "Salvar atalhos" }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it("atalhos: adicionar, preencher e salvar manda a lista inteira, aparada, em `tema.atalhos`", async () => {
+  h.get.mockResolvedValue({ data: comConexao });
+  h.patch.mockResolvedValue({ data: {} });
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Adicionar atalho" }));
+  // Atalho novo sem texto: avisa e não deixa salvar.
+  const secao = screen.getByRole("heading", { name: "Atalhos da boas-vindas" }).closest("section")!;
+  expect(within(secao).getByRole("alert").textContent).toContain("precisa de um texto");
+  expect((screen.getByRole("button", { name: "Salvar atalhos" }) as HTMLButtonElement).disabled).toBe(true);
+
+  fireEvent.change(screen.getByLabelText("Texto do atalho 1"), { target: { value: "  Quero um orçamento " } });
+  fireEvent.change(screen.getByLabelText("Ícone do atalho 1"), { target: { value: "obra" } });
+  fireEvent.click(screen.getByRole("button", { name: "Adicionar atalho" }));
+  fireEvent.change(screen.getByLabelText("Texto do atalho 2"), { target: { value: "Falar com uma pessoa" } });
+  fireEvent.click(within(secao).getAllByLabelText("Secundário (largura total, sem ícone)")[1]!);
+  fireEvent.click(screen.getByRole("button", { name: "Salvar atalhos" }));
+
+  await waitFor(() =>
+    expect(h.patch).toHaveBeenCalledWith(ROTA, {
+      tema: {
+        atalhos: [
+          { rotulo: "Quero um orçamento", icone: "obra" },
+          { rotulo: "Falar com uma pessoa", icone: "chat", secundario: true },
+        ],
+      },
+    }),
+  );
+});
+
+it("atalhos: o seletor de ícone oferece exatamente os ícones que o servidor aceita", async () => {
+  const { ICONES_DE_ATALHO } = await import("@/lib/channels/webchat/icones-de-atalho");
+  h.get.mockResolvedValue({ data: { ...comConexao, tema: { atalhos: [{ rotulo: "Oi", icone: "estrela" }] } } });
+  mount();
+  const seletor = (await screen.findByLabelText("Ícone do atalho 1")) as HTMLSelectElement;
+  expect(seletor.value).toBe("estrela");
+  expect(Array.from(seletor.options).map((o) => o.value)).toEqual([...ICONES_DE_ATALHO]);
+  for (const opcao of Array.from(seletor.options)) expect(opcao.textContent).not.toBe("");
+});
+
+it("atalhos: subir, descer e remover mudam a ordem que vai para o servidor", async () => {
+  h.get.mockResolvedValue({
+    data: {
+      ...comConexao,
+      tema: {
+        atalhos: [
+          { rotulo: "Um", icone: "obra" },
+          { rotulo: "Dois", icone: "loja" },
+          { rotulo: "Três", icone: "chat" },
+        ],
+      },
+    },
+  });
+  h.patch.mockResolvedValue({ data: {} });
+  mount();
+  await screen.findByLabelText("Texto do atalho 3");
+  // O primeiro não sobe e o último não desce.
+  expect((screen.getByRole("button", { name: "Subir o atalho 1" }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole("button", { name: "Descer o atalho 3" }) as HTMLButtonElement).disabled).toBe(true);
+
+  fireEvent.click(screen.getByRole("button", { name: "Descer o atalho 1" })); // Dois, Um, Três
+  fireEvent.click(screen.getByRole("button", { name: "Subir o atalho 3" })); // Dois, Três, Um
+  fireEvent.click(screen.getByRole("button", { name: "Remover o atalho 1" })); // Três, Um
+  expect((screen.getByLabelText("Texto do atalho 1") as HTMLInputElement).value).toBe("Três");
+  fireEvent.click(screen.getByRole("button", { name: "Salvar atalhos" }));
+  await waitFor(() =>
+    expect(h.patch).toHaveBeenCalledWith(ROTA, {
+      tema: {
+        atalhos: [
+          { rotulo: "Três", icone: "chat" },
+          { rotulo: "Um", icone: "obra" },
+        ],
+      },
+    }),
+  );
+});
+
+it("atalhos: remover todos manda a lista vazia, que tira os atalhos", async () => {
+  h.get.mockResolvedValue({ data: { ...comConexao, tema: { atalhos: [{ rotulo: "Um", icone: "obra" }] } } });
+  h.patch.mockResolvedValue({ data: {} });
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Remover o atalho 1" }));
+  fireEvent.click(screen.getByRole("button", { name: "Salvar atalhos" }));
+  await waitFor(() => expect(h.patch).toHaveBeenCalledWith(ROTA, { tema: { atalhos: [] } }));
+});
+
+it("atalhos: no oitavo, o botão de adicionar desliga; voltar à lista salva desliga o salvar", async () => {
+  const oito = Array.from({ length: 8 }, (_, i) => ({ rotulo: `Atalho ${i + 1}`, icone: "chat" }));
+  h.get.mockResolvedValue({ data: { ...comConexao, tema: { atalhos: oito } } });
+  mount();
+  await screen.findByLabelText("Texto do atalho 8");
+  expect((screen.getByRole("button", { name: "Adicionar atalho" }) as HTMLButtonElement).disabled).toBe(true);
+  const salvar = screen.getByRole("button", { name: "Salvar atalhos" }) as HTMLButtonElement;
+  expect(salvar.disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText("Texto do atalho 1"), { target: { value: "Outro" } });
+  expect(salvar.disabled).toBe(false);
+  fireEvent.change(screen.getByLabelText("Texto do atalho 1"), { target: { value: "Atalho 1" } });
+  expect(salvar.disabled).toBe(true);
+  expect((screen.getByLabelText("Texto do atalho 1") as HTMLInputElement).maxLength).toBe(60);
+});
+
+it("o que a tela do tema do protótipo manda passa no schema do tema, e nada vai em `config`", async () => {
+  const { temaDoChatSchema } = await import("@/lib/channels/webchat/config");
+  h.get.mockResolvedValue({ data: { ...comConexao, config: { ...comConexao.config, coleta: semColeta } } });
+  h.patch.mockResolvedValue({ data: {} });
+  mount();
+  fireEvent.change(await screen.findByLabelText("Subtítulo do cabeçalho"), { target: { value: "Atendimento" } });
+  fireEvent.change(screen.getByLabelText("Título das boas-vindas"), { target: { value: "Olá!" } });
+  fireEvent.change(screen.getByLabelText("Texto de exemplo do campo de mensagem"), { target: { value: "Escreva aqui" } });
+  fireEvent.click(screen.getByLabelText("Sem o passo Aceitar e continuar"));
+  fireEvent.click(screen.getByRole("button", { name: "Salvar tema" }));
+  await waitFor(() => expect(h.patch).toHaveBeenCalledTimes(1));
+
+  fireEvent.click(screen.getByRole("button", { name: "Adicionar atalho" }));
+  fireEvent.change(screen.getByLabelText("Texto do atalho 1"), { target: { value: "Quero um orçamento" } });
+  await waitFor(() =>
+    expect((screen.getByRole("button", { name: "Salvar atalhos" }) as HTMLButtonElement).disabled).toBe(false),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Salvar atalhos" }));
+  await waitFor(() => expect(h.patch).toHaveBeenCalledTimes(2));
+
+  for (const chamada of h.patch.mock.calls) {
+    const corpo = chamada[1] as { config?: unknown; tema?: unknown };
+    expect(corpo).not.toHaveProperty("config");
+    expect(temaDoChatSchema.safeParse(corpo.tema).success).toBe(true);
+  }
+});
