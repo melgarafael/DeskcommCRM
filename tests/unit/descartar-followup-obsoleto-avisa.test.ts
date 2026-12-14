@@ -40,7 +40,7 @@ const job = {
 beforeEach(() => {
   vi.clearAllMocks();
   tx.query.mockImplementation(async (sql: string) =>
-    sql.includes("for update") ? { rows: [{ id: "job" }] } : { rows: [] },
+    sql.includes("for update") ? { rows: [{ id: "job", contact_id: "contato" }] } : { rows: [] },
   );
   mocks.registrar.mockResolvedValue({ aviso: null, linhaDoTempo: false, falhou: false });
 });
@@ -84,6 +84,41 @@ it("job sem conversa na fronteira não inventa aviso sem destino", async () => {
   mocks.cancel.mockResolvedValue({ id: "job" });
   await descartarFollowupObsoleto(pool, { ...job, payload: {} } as JobRow, "worker", log);
   expect(mocks.registrar).not.toHaveBeenCalled();
+});
+
+it("#6126: o mutex da ficha vem ANTES do for update no job", async () => {
+  // A ordem canônica do serviço é contato (mutex) → contato → conversa → job,
+  // a de `fn_mesclar_contatos`. Travar o job primeiro fecha o ciclo AB-BA com
+  // a fusão e o Postgres derruba um dos dois com 40P01.
+  mocks.cancel.mockResolvedValue({ id: "job" });
+  await descartarFollowupObsoleto(pool, job, "worker", log);
+  const chamadas = tx.query.mock.calls.map(([sql]) => String(sql));
+  const mutex = chamadas.findIndex((sql) => sql.includes("fn_service_lock"));
+  const trava = chamadas.findIndex((sql) => sql.includes("for update"));
+  expect(mutex, "sem o mutex da ficha, o `for update` no job é o primeiro lock").toBeGreaterThanOrEqual(0);
+  expect(mutex).toBeLessThan(trava);
+  expect(tx.query).toHaveBeenCalledWith("select public.fn_service_lock($1::uuid,$2::uuid)", [
+    "org",
+    "contato",
+  ]);
+});
+
+it("#6126: ficha absorvida pela fusão não recebe rastro (o mutex é de outra ficha)", async () => {
+  // O contato vem do claim. Se a fusão commitou antes do mutex, o job já aponta
+  // para a ficha que ficou: escrever o rastro seria escrever na lápide, e o
+  // descarte não é mais deste ciclo.
+  mocks.cancel.mockResolvedValue({ id: "job" });
+  tx.query.mockImplementation(async (sql: string) =>
+    sql.includes("for update") ? { rows: [{ id: "job", contact_id: "ficha-que-ficou" }] } : { rows: [] },
+  );
+  await descartarFollowupObsoleto(pool, job, "worker", log);
+  expect(mocks.cancel).not.toHaveBeenCalled();
+  expect(mocks.registrar).not.toHaveBeenCalled();
+  expect(log.warn).toHaveBeenCalledExactlyOnceWith("followup_stale_discard_ficha_mesclada", {
+    job_id: "job",
+    organization_id: "org",
+    contact_id: "contato",
+  });
 });
 
 it("quandoCombinado lê o Date do driver e o texto do payload igual, no fuso da empresa", () => {

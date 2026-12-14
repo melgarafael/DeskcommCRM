@@ -7,7 +7,7 @@ import { AgendaPuladoError } from '@/lib/agenda/escolha-no-envio';
 import { escolhaDoFluxoPg } from '@/lib/agenda/escolha-no-envio-leitura';
 import { AgendaDeferredError } from '@/lib/agenda/protecao-followup';
 import { StaleServiceBoundaryError } from '@/lib/atendimento/fronteira';
-import { requireCurrentAutonomousTurn, requireCurrentServiceBoundary } from '@/lib/atendimento/fronteira-server';
+import { regraDaFronteiraDoJob, requireCurrentAutonomousTurn, requireCurrentServiceBoundary } from '@/lib/atendimento/fronteira-server';
 import { parseServiceBoundary } from '@/lib/atendimento/fronteira';
 /**
  * Borda de saída pós-fusão: envio de mensagem SEMPRE via `sendMessageHandler` do
@@ -232,6 +232,7 @@ export async function sendTurnMessage(
   await requireCurrentServiceBoundary(
     db,
     parseServiceBoundary(sourceJobs[0]?.payload.service_boundary),
+    regraDaFronteiraDoJob(sourceJobs[0]?.kind ?? ''),
   );
   if (sourceJobs[0]) await requireCurrentAutonomousTurn(db, {
     id: input.jobId,

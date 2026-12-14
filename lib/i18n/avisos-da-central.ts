@@ -146,6 +146,11 @@ export const TEXTOS_AVISOS_DA_CENTRAL = {
   "a OpenAI recusou a renovação do login": { es: "OpenAI rechazó la renovación del inicio de sesión" },
   "a renovação do login falhou sem motivo identificado": { es: "la renovación del inicio de sesión falló sin un motivo identificado" },
   "Resposta registrada; atendimento mudou": { es: "Respuesta registrada; la atención cambió" },
+  // #5336 — a resposta escrita no caso que o descarte por demanda alterada não enviou.
+  "A resposta para {contato} não foi enviada": { es: "La respuesta para {contato} no se envió" },
+  "A demanda mudou depois que a resposta foi escrita: a mensagem não foi enviada.": { es: "La demanda cambió después de que se escribió la respuesta: el mensaje no se envió." },
+  "Era sobre {negocio}.": { es: "Era sobre {negocio}." },
+  "Abra a conversa para reconferir o atendimento e escrever de novo, se ainda fizer sentido.": { es: "Abre la conversación para revisar la atención y volver a escribir, si todavía tiene sentido." },
   "Apresentação do catálogo interrompida: a mídia do produto mudou": { es: "Presentación del catálogo interrumpida: el contenido multimedia del producto cambió" },
   "A foto ou o áudio do produto {produto} foi trocado ou removido enquanto a apresentação esperava para continuar. O cliente já tinha recebido {enviadas} mensagem(ns); o agente responde o restante com as próprias palavras.": { es: "La foto o el audio del producto {produto} se cambió o se eliminó mientras la presentación esperaba para continuar. El cliente ya había recibido {enviadas} mensaje(s); el agente responde el resto con sus propias palabras." },
   "O webhook da Meta recebeu um payload fora do contrato": { es: "El webhook de Meta recibió un payload fuera del contrato" },
@@ -214,4 +219,12 @@ export const TEXTOS_AVISOS_DA_CENTRAL = {
   "O turno terminou sem mensagem para o cliente e a correção automática da IA também veio cortada no limite de tamanho.": { es: "El turno terminó sin mensaje para el cliente y la corrección automática de la IA también salió cortada en el límite de tamaño." },
   "A IA tentou responder, as regras de segurança barraram a mensagem, e a resposta da correção automática também foi barrada.": { es: "La IA intentó responder, las reglas de seguridad bloquearon el mensaje, y la respuesta de la corrección automática también fue bloqueada." },
   "O turno terminou sem mensagem para o cliente e a correção automática da IA gastou todas as etapas em consultas, sem chegar a responder.": { es: "El turno terminó sin mensaje para el cliente y la corrección automática de la IA gastó todas las etapas en consultas, sin llegar a responder." },
+  // #5358 — número que parece conectado e não entrega (`textoDoNumeroMudo`).
+  "um dos números": { es: "uno de los números" },
+  "O número {numero} parece conectado, mas as mensagens não estão saindo": { es: "El número {numero} parece conectado, pero los mensajes no están saliendo" },
+  "Desde antes das {hora}, {presos} envios deste número não chegaram ao servidor de mensagens, embora a conexão apareça como ativa.": { es: "Desde antes de las {hora}, {presos} envíos de este número no llegaron al servidor de mensajes, aunque la conexión aparece como activa." },
+  "{presos} envios deste número não chegaram ao servidor de mensagens, embora a conexão apareça como ativa.": { es: "{presos} envíos de este número no llegaron al servidor de mensajes, aunque la conexión aparece como activa." },
+  "Os agendamentos deste número ficam retidos até ele voltar a entregar — nada foi perdido nem cancelado.": { es: "Los mensajes programados de este número quedan retenidos hasta que vuelva a entregar — no se perdió ni se canceló nada." },
+  "Reconecte uma vez em Conexões. Se voltar a ficar mudo depois disso, o aparelho provavelmente foi desvinculado: reconecte pelo QR.": { es: "Reconecta una vez en Conexiones. Si vuelve a quedarse mudo después de eso, probablemente el dispositivo se desvinculó: reconecta con el QR." },
+  "Verificado em {hora}.": { es: "Verificado a las {hora}." },
 } as const;
