@@ -11,6 +11,7 @@ import type { AvisoDeSaldoDaIa } from "@/lib/ai/saude-do-saldo";
 import { apiClient } from "@/lib/api/client";
 import { roleAtLeast } from "@/lib/auth/types";
 import { cn } from "@/lib/utils";
+import { AvisoFechavel } from "@/components/ui/AvisoFechavel";
 
 export function SaldoDaIaBanner() {
   const t = useT();
@@ -30,18 +31,23 @@ export function SaldoDaIaBanner() {
       || data?.orgId !== activeOrg.orgId || !data.avisos.length) return null;
 
   const nomes = data.avisos.map(({ provider }) => rotuloDoProvedor(provider) ?? provider);
+  const provedores = [...data.avisos.map(({ provider }) => provider)].sort();
   const atendimento = data.avisos.some((aviso) => aviso.atendimento);
   const podeAbrirProvedores = roleAtLeast(activeOrg.role, "manager");
+  const versao = `${provedores.join(",")}:${atendimento ? "atendimento" : "etapa"}`;
 
   return (
-    <div
+    <AvisoFechavel
+      chave="saldo-da-ia"
+      versao={versao}
       role="alert"
       className={cn(
-        "flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b px-4 py-2 text-sm backdrop-blur",
+        "border-b px-4 py-2 text-sm backdrop-blur",
         atendimento
           ? "border-red-300 bg-red-100/95 text-red-950 dark:border-red-800/60 dark:bg-red-950/80 dark:text-red-50"
           : "border-amber-300 bg-amber-100/95 text-amber-950 dark:border-amber-800/60 dark:bg-amber-950/80 dark:text-amber-50",
       )}
+      conteudoClassName="flex-wrap justify-between gap-x-3 gap-y-1"
     >
       <div className="flex min-w-0 items-start gap-2">
         <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
@@ -64,6 +70,6 @@ export function SaldoDaIaBanner() {
           {t("Ver provedores de IA")}
         </Link>
       )}
-    </div>
+    </AvisoFechavel>
   );
 }
