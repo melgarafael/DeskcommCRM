@@ -137,7 +137,7 @@ const CAMPOS_DO_TEMA = [
  */
 type Tudo = ConfiguracaoDoChat &
   Omit<TemaDoChat, "atalhos"> & {
-    atalhos?: ReadonlyArray<{ rotulo: string; icone: string; secundario?: boolean }>;
+    atalhos?: ReadonlyArray<{ rotulo: string; icone: string; secundario?: boolean; descricao?: string; resposta?: string }>;
   };
 
 function separar(tudo: Tudo): { config: ConfiguracaoDoChat; tema: TemaDoChat } {
@@ -2167,5 +2167,250 @@ describe("ajustes da revisão: aceite com aberturas, recomeçar com envio em voo
     await digitarEEnviar("depois de recomeçar");
     expect(corposDeMensagens(b)).toHaveLength(0);
     expect(b.agendados.length).toBe(antes);
+  });
+});
+
+describe("atalho com descrição e com resposta pronta", () => {
+  const RESPOSTA = "Claro! Para qual cidade?\n[[Campinas]]\n[[Santos]]";
+  const TEMA = {
+    ...SEM_COLETA,
+    saudacao: "Escolha um atalho:",
+    mostrar_digitando: true,
+    atalhos: [
+      { rotulo: "Onde comprar", icone: "loja" },
+      {
+        rotulo: "Quero um orçamento",
+        icone: "obra",
+        descricao: "Construtora, engenharia e outros",
+        resposta: RESPOSTA,
+      },
+    ],
+  } as const;
+  const PRONTA = { id: "r1", texto: RESPOSTA, em: "2026-11-21T10:00:01Z" };
+  /** O servidor: devolve a resposta pronta só para o pedido que traz o índice do atalho que a tem. */
+  const servidor = (corpo: Record<string, unknown>) =>
+    json(201, {
+      data: { mensagem_id: corpo.mensagem_id, status: "ingested", ...(corpo.atalho === 1 ? { resposta: PRONTA } : {}) },
+    });
+
+  function cartao(rotulo: string): HTMLButtonElement {
+    const achado = Array.from(document.querySelectorAll<HTMLElement>(".atalho .atalho-rotulo")).find(
+      (r) => r.textContent === rotulo,
+    );
+    if (!achado) throw new Error("atalho ausente: " + rotulo);
+    return achado.closest("button") as HTMLButtonElement;
+  }
+  const textosDoAtendimento = () =>
+    Array.from(document.querySelectorAll<HTMLElement>(".msg-atendente .msg-texto")).map((t) => t.textContent);
+  const opcoesNaTela = () => Array.from(document.querySelectorAll(".opcoes button")).map((b) => b.textContent);
+
+  it("o cartão com descrição mostra a segunda linha abaixo do rótulo; o sem descrição fica como sempre", async () => {
+    await abrirJanela(TEMA);
+    await aceitar();
+    const comDescricao = cartao("Quero um orçamento");
+    const textos = comDescricao.querySelector(".atalho-textos")!;
+    expect(Array.from(textos.children).map((c) => [c.className, c.textContent])).toEqual([
+      ["atalho-rotulo", "Quero um orçamento"],
+      ["atalho-descricao", "Construtora, engenharia e outros"],
+    ]);
+
+    const semDescricao = cartao("Onde comprar");
+    expect(semDescricao.querySelector(".atalho-textos")).toBeNull();
+    expect(semDescricao.querySelector(".atalho-descricao")).toBeNull();
+    expect(Array.from(semDescricao.children).map((c) => c.className)).toEqual(["atalho-icone", "atalho-rotulo"]);
+  });
+
+  it("descrição com marcação entra como texto", async () => {
+    await abrirJanela({
+      ...SEM_COLETA,
+      atalhos: [{ rotulo: "Orçamento", icone: "obra", descricao: "<img src=x onerror=alert(1)>" }],
+    });
+    await aceitar();
+    expect(cartao("Orçamento").querySelector(".atalho-descricao")!.textContent).toBe("<img src=x onerror=alert(1)>");
+    expect(document.querySelector(".atalhos img")).toBeNull();
+  });
+
+  it("o texto da resposta pronta não está na página antes do clique", async () => {
+    await abrirJanela(TEMA);
+    await aceitar();
+    expect(document.documentElement.innerHTML).not.toContain("Para qual cidade");
+  });
+
+  it("clique no atalho com resposta pronta: vai o rótulo e o ÍNDICE da configuração, nunca a descrição nem a resposta", async () => {
+    const b = await abrirJanela(TEMA, { mensagens: servidor });
+    await aceitar();
+    cartao("Quero um orçamento").click();
+    await esperarTudo();
+
+    const corpos = corposDeMensagens(b);
+    expect(corpos).toHaveLength(1);
+    expect(corpos[0]).toMatchObject({ texto: "Quero um orçamento", atalho: 1, aceite: { versao: "v1" } });
+    expect(Object.keys(corpos[0]!).sort()).toEqual(["aceite", "atalho", "mensagem_id", "texto"]);
+    expect(linhas("visitante")[0]!.querySelector(".msg-texto")!.textContent).toBe("Quero um orçamento");
+  });
+
+  it("a resposta pronta aparece na hora, depois da fala do visitante, com os botões que ela pede e sem \"digitando\"", async () => {
+    await abrirJanela(TEMA, { mensagens: servidor });
+    await aceitar();
+    cartao("Quero um orçamento").click();
+    await esperarTudo();
+
+    expect(textosDoAtendimento()).toEqual(["Claro! Para qual cidade?"]);
+    expect(opcoesNaTela()).toEqual(["Campinas", "Santos"]);
+    expect(document.querySelector(".msg-digitando")).toBeNull();
+    expect(document.querySelector(".atalhos")).toBeNull();
+    const ordem = Array.from(document.querySelectorAll(".msg-visitante, .msg-atendente")).map((l) =>
+      l.classList.contains("msg-visitante") ? "visitante" : "atendimento",
+    );
+    expect(ordem).toEqual(["visitante", "atendimento"]);
+  });
+
+  it("a resposta pronta aparece uma vez só: o fluxo traz a mesma linha depois e ela é ignorada", async () => {
+    const b = await abrirJanela(TEMA, { mensagens: servidor });
+    await aceitar();
+    cartao("Quero um orçamento").click();
+    await esperarTudo();
+
+    b.proximosEventos([evento("r1", RESPOSTA)]);
+    await reabrirFluxo(b);
+    expect(textosDoAtendimento()).toEqual(["Claro! Para qual cidade?"]);
+    expect(opcoesNaTela()).toEqual(["Campinas", "Santos"]);
+  });
+
+  it("se o fluxo entrega a resposta antes de o envio voltar, ela também aparece uma vez só", async () => {
+    let responder: (r: unknown) => void = () => undefined;
+    const b = await abrirJanela(TEMA, {
+      mensagens: () =>
+        new Promise((resolve) => {
+          responder = resolve;
+        }) as never,
+    });
+    await aceitar();
+    cartao("Quero um orçamento").click();
+    await esperarTudo();
+
+    b.proximosEventos([evento("r1", RESPOSTA)]);
+    await reabrirFluxo(b);
+    expect(textosDoAtendimento()).toEqual(["Claro! Para qual cidade?"]);
+
+    const [corpo] = corposDeMensagens(b);
+    responder(servidor(corpo!));
+    await esperarTudo();
+    expect(textosDoAtendimento()).toEqual(["Claro! Para qual cidade?"]);
+  });
+
+  it("a mensagem seguinte do visitante é comum: sem índice, e o \"digitando\" volta", async () => {
+    const b = await abrirJanela(TEMA, { mensagens: servidor });
+    await aceitar();
+    cartao("Quero um orçamento").click();
+    await esperarTudo();
+    botao("Campinas").click();
+    await esperarTudo();
+
+    const corpos = corposDeMensagens(b);
+    expect(corpos).toHaveLength(2);
+    expect(corpos[1]!.texto).toBe("Campinas");
+    expect(corpos[1]).not.toHaveProperty("atalho");
+    expect(document.querySelector(".msg-digitando")).not.toBeNull();
+  });
+
+  it("atalho SEM resposta pronta: o pedido sai como sempre saiu, sem índice, e a janela espera o agente", async () => {
+    const b = await abrirJanela(TEMA, { mensagens: servidor });
+    await aceitar();
+    cartao("Onde comprar").click();
+    await esperarTudo();
+
+    const [corpo] = corposDeMensagens(b);
+    expect(Object.keys(corpo!).sort()).toEqual(["aceite", "mensagem_id", "texto"]);
+    expect(textosDoAtendimento()).toEqual([]);
+    expect(document.querySelector(".msg-digitando")).not.toBeNull();
+  });
+
+  it("digitar o rótulo em vez de tocar não manda índice: é mensagem comum", async () => {
+    const b = await abrirJanela(TEMA, { mensagens: servidor });
+    await aceitar();
+    await digitarEEnviar("Quero um orçamento");
+    expect(corposDeMensagens(b)[0]).not.toHaveProperty("atalho");
+  });
+
+  it("o índice é o da lista da configuração, mesmo quando um atalho anterior não é desenhado", async () => {
+    const b = await abrirJanela(
+      {
+        ...SEM_COLETA,
+        atalhos: [
+          { rotulo: "Sem desenho", icone: "foguete" },
+          { rotulo: "Quero um orçamento", icone: "obra", resposta: RESPOSTA },
+        ],
+      } as never,
+      { mensagens: servidor },
+    );
+    await aceitar();
+    expect(document.querySelectorAll(".atalho")).toHaveLength(1);
+    cartao("Quero um orçamento").click();
+    await esperarTudo();
+    expect(corposDeMensagens(b)[0]!.atalho).toBe(1);
+  });
+
+  it("envio que falhou e é tentado de novo leva o mesmo índice", async () => {
+    let tentativas = 0;
+    const b = await abrirJanela(TEMA, {
+      mensagens: (corpo) => {
+        tentativas += 1;
+        return tentativas === 1 ? json(500, { error: { code: "internal_error", message: "x" } }) : servidor(corpo);
+      },
+    });
+    await aceitar();
+    cartao("Quero um orçamento").click();
+    await esperarTudo();
+    expect(textosDoAtendimento()).toEqual([]);
+
+    (linhas("visitante")[0]!.querySelector(".msg-estado") as HTMLElement).click();
+    await esperarTudo();
+    const corpos = corposDeMensagens(b);
+    expect(corpos).toHaveLength(2);
+    expect(corpos[1]!.mensagem_id).toBe(corpos[0]!.mensagem_id);
+    expect(corpos[1]!.atalho).toBe(1);
+    expect(textosDoAtendimento()).toEqual(["Claro! Para qual cidade?"]);
+  });
+
+  it("servidor que não devolve a resposta (índice recusado, ou envio que não saiu): a janela espera o agente", async () => {
+    await abrirJanela(TEMA, {
+      mensagens: (corpo) => json(201, { data: { mensagem_id: corpo.mensagem_id, status: "ingested" } }),
+    });
+    await aceitar();
+    cartao("Quero um orçamento").click();
+    await esperarTudo();
+    expect(textosDoAtendimento()).toEqual([]);
+    expect(document.querySelector(".msg-digitando")).not.toBeNull();
+  });
+
+  it.each([
+    ["sem id", { texto: "Oi", em: "2026-11-21T10:00:01Z" }],
+    ["com texto que não é texto", { id: "r1", texto: 5, em: "2026-11-21T10:00:01Z" }],
+    ["que é uma lista", [PRONTA]],
+  ])("resposta malformada (%s) é ignorada, e a conversa segue", async (_nome, resposta) => {
+    await abrirJanela(TEMA, {
+      mensagens: (corpo) => json(201, { data: { mensagem_id: corpo.mensagem_id, status: "ingested", resposta } }),
+    });
+    await aceitar();
+    cartao("Quero um orçamento").click();
+    await esperarTudo();
+    expect(textosDoAtendimento()).toEqual([]);
+    expect(document.body.textContent).not.toContain("Chat indisponível");
+  });
+
+  it("ao recarregar, o histórico mostra as duas falas (a do visitante e a resposta pronta), com os botões dela", async () => {
+    await abrirJanela(TEMA, {
+      extras: { armazenamento: memoria({ "webchat:wck_teste": "T0", "webchat:wck_teste:iniciada": "1" }) },
+      historico: [
+        { id: "h1", de: "visitante", texto: "Quero um orçamento", em: "2026-11-21T10:00:00Z" },
+        { id: "r1", de: "atendimento", texto: RESPOSTA, em: "2026-11-21T10:00:01Z" },
+      ],
+    });
+    expect(linhas("visitante").map((l) => l.querySelector(".msg-texto")!.textContent)).toEqual(["Quero um orçamento"]);
+    expect(textosDoAtendimento()).toEqual(["Claro! Para qual cidade?"]);
+    expect(opcoesNaTela()).toEqual(["Campinas", "Santos"]);
+    // A conversa já começou: os atalhos não voltam.
+    expect(document.querySelector(".atalhos")).toBeNull();
   });
 });

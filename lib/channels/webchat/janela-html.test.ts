@@ -576,6 +576,35 @@ describe("montarJanela: com tema", () => {
     expect(html.split("</script>").length - 1).toBe(2);
     expect(html).not.toContain("<img src=x>");
   });
+
+  it("a descrição e o sinal de resposta pronta vão no JSON só quando existem; o TEXTO da resposta nunca vai para a página", () => {
+    const { html } = janela({
+      config: {
+        atalhos: [
+          {
+            rotulo: "Orçamento",
+            icone: "obra",
+            descricao: "Construtora, engenharia e outros",
+            resposta: "Texto da resposta pronta que fica no servidor",
+          },
+          { rotulo: "Onde comprar", icone: "loja" },
+        ],
+      },
+    });
+    const tema = (dadosDaJanela(html) as { tema: Record<string, unknown> }).tema;
+    expect(tema.atalhos).toEqual([
+      { rotulo: "Orçamento", icone: "obra", secundario: false, descricao: "Construtora, engenharia e outros", comResposta: true },
+      // Sem os campos novos, o atalho vai com as três chaves de sempre.
+      { rotulo: "Onde comprar", icone: "loja", secundario: false },
+    ]);
+    expect(html).not.toContain("Texto da resposta pronta que fica no servidor");
+  });
+
+  it("a folha do tema traz a segunda linha do cartão do atalho", () => {
+    const { html } = janela({ config: { atalhos: [{ rotulo: "Orçamento", icone: "obra", descricao: "Obras e reformas" }] } });
+    expect(html).toMatch(/\.tema \.atalho-textos \{[^}]*flex-direction: column/);
+    expect(html).toMatch(/\.tema \.atalho-descricao \{[^}]*font-size: \.7rem/);
+  });
 });
 
 describe("montarJanela: aceite ao enviar", () => {
