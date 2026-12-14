@@ -92567,9 +92567,10 @@ on conflict (id) do update
       file_size_limit    = excluded.file_size_limit,
       allowed_mime_types = excluded.allowed_mime_types;
 
--- ---- a devolução automática ao agente confere a resposta em voo (migration 9698) ----
--- Espelho de supabase/migrations/20261212160006_9698_devolucao_a_ia_confere_resposta_em_voo.sql.
--- Uma transação só: confere dono, status, relógios e `messages`, solta o dono e devolve o comando.
+-- ---- a devolução por prazo reconfere o "IA com o dono" sob o lock (migration 9715) ----
+-- Espelho de supabase/migrations/20261213230500_9715_devolucao_reconfere_ia_com_dono.sql.
+-- Uma transação só: confere dono, status, relógios, `messages` e o modo "IA com o dono",
+-- solta o dono e devolve o comando. Substitui o bloco da 9698 (mesma assinatura).
 
 create or replace function public.fn_conversation_return_to_ai(
   p_organization_id uuid,
@@ -92583,7 +92584,8 @@ set search_path = public
 as $$
 begin
   -- O que a varredura decidiu tem de valer AGORA: mesmo dono (nulo é uma
-  -- precondição), conversa não encerrada e nenhum sinal humano depois do corte.
+  -- precondição), conversa não encerrada, nenhum sinal humano depois do corte
+  -- e o modo "IA com o dono" ainda desligado.
   perform 1
     from public.conversations
    where id = p_conversation_id
@@ -92593,6 +92595,10 @@ begin
      and coalesce(last_handoff_at, '-infinity') <= p_sem_sinal_humano_desde
      and coalesce(assigned_at, '-infinity') <= p_sem_sinal_humano_desde
      and coalesce(last_outbound_at, '-infinity') <= p_sem_sinal_humano_desde
+     -- #6120: o modo ligado DEPOIS da varredura protege o dono do mesmo jeito.
+     -- Sem dono ele é inerte — mesma régua de `modoProtegeODono`.
+     and (assigned_to_user_id is null
+          or (metadata -> 'ai_com_dono') is distinct from 'true'::jsonb)
    for no key update;
   if not found then
     return false;
