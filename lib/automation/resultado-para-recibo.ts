@@ -107,6 +107,8 @@ const CODIGOS_DAS_ACOES = new Set([
   "telefone_da_equipe_invalido",
   "texto_vazio",
   "titulo_vazio",
+  /* #6168 — o arquivamento que espera o turno da IA terminar (adiamento). */
+  "turno_em_curso",
   "uma_vez_por_contato",
   /* #2974, fatia 2 — o motor barra pela JANELA por contato. Sem o código aqui o
      recibo trocaria a razão por uma frase genérica, e a aba Atividade não
