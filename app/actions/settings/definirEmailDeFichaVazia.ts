@@ -20,6 +20,13 @@
  * COMPARTILHADO, então a mescla preserva as outras chaves — inclusive
  * `crm.telefone_de_ficha_vazia`, que é independente desta.
  *
+ * ⚠️ E O GRAVAR CONFERE O QUE FOI LIDO, como `definirNomeInformado`: o UPDATE
+ * só casa a linha se `settings` ainda é o jsonb da leitura. Sem isso, duas
+ * opções salvas ao mesmo tempo (esta e a do telefone, que moram no mesmo
+ * objeto) se atropelariam, e a que gravasse por último apagaria a outra sem
+ * erro nenhum. Perdeu a corrida: nada é gravado, nada é auditado, e a tela
+ * pede para recarregar.
+ *
  * O gate é `admin`, o mesmo da action do telefone: a decisão muda o que o
  * SISTEMA grava na ficha de um cliente sem ninguém conferir.
  */
@@ -44,6 +51,7 @@ export type ResultadoEmailDeFichaVazia =
         | "forbidden_role"
         | "forbidden_tenant"
         | "mfa_required"
+        | "configuracao_mudou"
         | "erro_ao_gravar";
     };
 
@@ -68,13 +76,21 @@ export async function definirEmailDeFichaVazia(
     .select("settings")
     .eq("id", org.orgId)
     .maybeSingle();
-  if (erroLeitura) return { ok: false, error: "erro_ao_gravar" };
+  if (erroLeitura || !atual) return { ok: false, error: "erro_ao_gravar" };
 
-  const settings = (atual?.settings ?? {}) as Record<string, unknown>;
+  const settings = (atual.settings ?? {}) as Record<string, unknown>;
   const crm = (settings.crm ?? {}) as Record<string, unknown>;
   const novo = { ...settings, crm: { ...crm, email_de_ficha_vazia: entrada.data } };
 
-  const { error } = await admin.from("organizations").update({ settings: novo }).eq("id", org.orgId);
+  const { data: salva, error } = await admin
+    .from("organizations")
+    .update({ settings: novo })
+    .eq("id", org.orgId)
+    // A trava: só grava por cima do MESMO jsonb que foi lido.
+    .eq("settings", JSON.stringify(settings))
+    .select("id")
+    .maybeSingle();
+  if (!error && !salva) return { ok: false, error: "configuracao_mudou" };
   if (error) {
     logger.error("[email-de-ficha-vazia] a gravação da opção falhou", {
       organization_id: org.orgId,

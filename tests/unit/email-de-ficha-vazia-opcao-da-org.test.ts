@@ -21,6 +21,7 @@ import { describe, expect, it } from "vitest";
 
 import { AUDIT_ACTIONS } from "@/lib/audit/actions";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { ACTIVITY_LABELS } from "@/lib/leads/activity-vocabulary";
 import { emailDeFichaVaziaLigado, telefoneDeFichaVaziaLigado } from "@/lib/schemas/settings";
 
 const RAIZ = join(__dirname, "..", "..");
@@ -86,6 +87,20 @@ describe("a opção tem tela e tem caminho de escrita", () => {
     expect(action).not.toContain("telefone_de_ficha_vazia:");
   });
 
+  it("a action só grava por cima do MESMO jsonb que leu (não atropela outra opção salva junto)", () => {
+    // `settings.crm` guarda várias opções no mesmo objeto: ler, mesclar e gravar
+    // sem conferir faria a última gravação apagar a outra, sem erro.
+    const action = ler("app/actions/settings/definirEmailDeFichaVazia.ts");
+    expect(action).toContain('.eq("settings", JSON.stringify(settings))');
+    expect(action).toMatch(/\.select\("id"\)\s*\.maybeSingle\(\)/);
+    // Perdeu a corrida: erro próprio, ANTES da auditoria.
+    const conflito = action.indexOf('error: "configuracao_mudou"');
+    expect(conflito).toBeGreaterThan(-1);
+    expect(conflito).toBeLessThan(action.indexOf("await audit("));
+    // E a tela tem o que dizer nesse caso.
+    expect(ler("app/app/settings/atendimento/_emailDeFichaVazia.tsx")).toContain("configuracao_mudou:");
+  });
+
   it("a ação de auditoria da mudança está na lista fechada", () => {
     expect(AUDIT_ACTIONS as readonly string[]).toContain("crm.email_de_ficha_vazia_alterado");
   });
@@ -100,6 +115,9 @@ describe("a opção tem tela e tem caminho de escrita", () => {
 
 describe("a opção fala os idiomas do telefone", () => {
   const TEXTOS = [
+    // O rótulo da linha do tempo do e-mail aplicado e o aviso de conflito ao salvar.
+    ACTIVITY_LABELS.contact_email_auto_applied,
+    "A configuração mudou enquanto você salvava. Recarregue a página e tente de novo.",
     "E-mail informado pelo cliente entra sozinho na ficha sem e-mail",
     "Quando o cliente diz o e-mail numa conversa e a ficha do contato está SEM e-mail, o endereço é gravado na hora, sem esperar alguém confirmar — e aparece na linha do tempo do contato quando ele tem um negócio aberto. Nunca troca o e-mail de quem já tem um, e um e-mail que já é de outro contato continua esperando uma pessoa. Vem desligada.",
     "Ligado: o e-mail de um cadastro sem e-mail entra sozinho, e fica registrado na linha do tempo quando o contato tem um negócio aberto.",
@@ -114,9 +132,35 @@ describe("a opção fala os idiomas do telefone", () => {
     >,
   };
 
+  it("a linha do tempo do e-mail tem rótulo PRÓPRIO, e o do telefone não mudou", () => {
+    // O título da linha e o agrupamento do relatório de atividades saem do tipo:
+    // com o tipo do telefone, um e-mail apareceria como "Telefone…".
+    expect(ACTIVITY_LABELS.contact_email_auto_applied).toBe(
+      "E-mail informado pelo cliente aplicado automaticamente",
+    );
+    expect(ACTIVITY_LABELS.contact_field_auto_applied).toBe(
+      "Telefone informado pelo cliente aplicado automaticamente",
+    );
+    expect(readFileSync(join(RAIZ, "lib/contacts/telefone-aplicado.ts"), "utf8")).toContain(
+      'type: "contact_email_auto_applied"',
+    );
+  });
+
+  it("o cartão do nome diz o que acontece com o nome provisório do chat no site", () => {
+    const frase =
+      'No chat no site, o nome provisório "{nome}" conta como nome vazio: ligada, a opção o troca pelo nome que o visitante informar.';
+    const cartao = readFileSync(join(RAIZ, "app/app/settings/atendimento/_nomeInformado.tsx"), "utf8");
+    expect(cartao).toContain(frase);
+    expect(cartao).toContain("NOME_DO_VISITANTE");
+    expect(traduzir(frase, "es")).not.toBe(frase);
+    for (const codigo of Object.keys(catalogos)) {
+      expect(catalogos[codigo as keyof typeof catalogos][frase], `sem ${codigo}`).toContain("{nome}");
+    }
+  });
+
   it("os textos do cartão são os que a tela usa", () => {
     const cartao = readFileSync(join(RAIZ, "app/app/settings/atendimento/_emailDeFichaVazia.tsx"), "utf8");
-    for (const texto of TEXTOS) {
+    for (const texto of TEXTOS.slice(1)) {
       expect(cartao, `o cartão não usa: ${texto.slice(0, 40)}…`).toContain(JSON.stringify(texto));
     }
   });

@@ -27,6 +27,7 @@ const ERRO: Record<string, string> = {
   forbidden_tenant: "Você não está em nenhuma organização ativa.",
   forbidden_role: "Só um administrador da organização pode mudar esta opção.",
   mfa_required: "Confirme o segundo fator para salvar esta mudança.",
+  configuracao_mudou: "A configuração mudou enquanto você salvava. Recarregue a página e tente de novo.",
 };
 
 export function EmailDeFichaVazia({
