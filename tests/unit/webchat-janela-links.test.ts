@@ -78,6 +78,12 @@ describe("partesComLinks: pontuação da frase fica fora do link", () => {
     ["o mesmo, dentro de parênteses da frase", "(https://pt.example.org/wiki/Foo_(bar))", "https://pt.example.org/wiki/Foo_(bar)"],
     ["o mesmo, com ponto final", "Leia https://pt.example.org/wiki/Foo_(bar).", "https://pt.example.org/wiki/Foo_(bar)"],
     ["ponto no meio do caminho fica", "https://loja.example.com/arquivo.pdf", "https://loja.example.com/arquivo.pdf"],
+    ["sublinhado no fim fica: faz parte do endereço", "https://a.example/a_b_", "https://a.example/a_b_"],
+    ["sublinhado no fim, seguido de ponto da frase", "Veja https://a.example/a_b_.", "https://a.example/a_b_"],
+    ["sublinhado no meio fica", "https://a.example/a_b_c", "https://a.example/a_b_c"],
+    ["asterisco no MEIO fica, o do fim sai", "https://a.example/x*negrito*", "https://a.example/x*negrito"],
+    ["dois asteriscos no fim saem", "https://a.example/x**", "https://a.example/x"],
+    ["til no meio fica", "https://a.example/~usuario/pagina", "https://a.example/~usuario/pagina"],
     ["interrogação da consulta fica", "https://loja.example.com/a?b=1", "https://loja.example.com/a?b=1"],
   ])("mantém o que é do endereço: %s", (_nome, texto, esperado) => {
     expect(links(texto)).toEqual([esperado]);
@@ -163,5 +169,32 @@ describe("partesComLinks: o texto não muda", () => {
     const texto = "a https://loja.example.com b";
     expect(modulo.partesComLinks(texto)).toEqual(modulo.partesComLinks(texto));
     expect(links(texto)).toEqual(["https://loja.example.com"]);
+  });
+});
+
+describe("partesComLinks: trabalho limitado (tempo linear)", () => {
+  /** Roda e devolve o resultado com o tempo gasto, em milissegundos. */
+  function medir<T>(fn: () => T): { valor: T; ms: number } {
+    const inicio = performance.now();
+    const valor = fn();
+    return { valor, ms: performance.now() - inicio };
+  }
+
+  // Com o corte que recontava os parênteses a cada caractere, cada um destes textos levava mais
+  // de um segundo (quadrático). Linear, leva milissegundos; o teto de 300 ms é folga para
+  // máquina carregada, e ainda fica uma ordem de grandeza abaixo do que travava.
+  it.each<[string, string, string[]]>([
+    ["endereço seguido de vinte mil parênteses", "https://a.b/" + ")".repeat(20000), ["https://a.b/"]],
+    ["endereço seguido de vinte mil colchetes e chaves", "https://a.b/" + "]}".repeat(10000), ["https://a.b/"]],
+    ["endereço seguido de vinte mil pontos", "https://a.b/x" + ".".repeat(20000), ["https://a.b/x"]],
+    ["endereço seguido de vinte mil asteriscos", "https://a.b/x" + "*".repeat(20000), ["https://a.b/x"]],
+    ["vinte mil parênteses abertos e depois fechados (endereço longo demais: fica texto)", "https://a.b/" + "(".repeat(10000) + ")".repeat(10000), []],
+    ["dois mil endereços, cada um com dez parênteses", ("https://a.b/c" + ")".repeat(10) + " ").repeat(2000), Array.from({ length: 2000 }, () => "https://a.b/c")],
+    ["vinte mil esquemas colados, sem host", "https://".repeat(20000), []],
+  ])("%s", (_nome, texto, esperado) => {
+    const { valor, ms } = medir(() => modulo.partesComLinks(texto));
+    expect(valor.filter((p) => p.tipo === "link").map((p) => p.valor)).toEqual(esperado);
+    expect(valor.map((p) => p.valor).join("")).toBe(texto);
+    expect(ms).toBeLessThan(300);
   });
 });

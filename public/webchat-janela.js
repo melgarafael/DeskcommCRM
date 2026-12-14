@@ -109,8 +109,9 @@
 
   // Endereço dentro do texto de uma resposta: só o que começa em http:// ou https://.
   var URL_NO_TEXTO = /https?:\/\/[^\s<>"'`]+/gi;
-  var PONTUACAO_NO_FIM = /[.,;:!?*_~\u2026\u00bb\u201d\u2019]$/;
-  var PARES_DE_FECHO = { ")": "(", "]": "[", "}": "{" };
+  // Pontuação da FRASE que pode estar colada no fim de um endereço. O `_` não entra: faz parte
+  // de endereço de verdade (`/a_b_`). O `*` entra: é o negrito de quem escreve em markdown.
+  var PONTUACAO_NO_FIM = ".,;:!?*~\u2026\u00bb\u201d\u2019";
   // Marcas que invertem a direção do texto: num endereço, servem para disfarçar o destino.
   var MARCA_DE_DIRECAO = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
   var LIMITE_DA_URL_NO_TEXTO = 2000;
@@ -128,31 +129,38 @@
 
   /* ---------- funções puras (testadas) ---------- */
 
-  function contar(texto, caractere) {
-    return texto.split(caractere).length - 1;
-  }
-
   /**
    * Tira do fim do endereço o que é pontuação da FRASE, e não do endereço: ponto, vírgula,
    * interrogação e afins, e o fecho de parêntese, colchete ou chave que não foi aberto dentro
    * do próprio endereço. "(veja https://a.example/x)." vira "https://a.example/x"; já
    * "https://a.example/wiki/Foo_(bar)" fica inteiro, porque o parêntese abre e fecha nele.
+   *
+   * Em tempo LINEAR: uma passada conta quantos fechos sobram sem par, e o corte anda com um
+   * índice, sem recontar nem recortar o texto a cada caractere. Contando de novo a cada passo,
+   * um endereço seguido de vinte mil parênteses travava a janela por mais de um segundo.
    */
   function apararFimDoEndereco(endereco) {
-    var atual = endereco;
-    for (;;) {
-      var ultimo = atual.charAt(atual.length - 1);
-      if (PONTUACAO_NO_FIM.test(ultimo)) {
-        atual = atual.slice(0, -1);
-      } else if (
-        Object.prototype.hasOwnProperty.call(PARES_DE_FECHO, ultimo) &&
-        contar(atual, ultimo) > contar(atual, PARES_DE_FECHO[ultimo])
-      ) {
-        atual = atual.slice(0, -1);
+    var sobrando = { ")": 0, "]": 0, "}": 0 };
+    for (var i = 0; i < endereco.length; i++) {
+      var c = endereco.charAt(i);
+      if (c === "(") sobrando[")"] -= 1;
+      else if (c === "[") sobrando["]"] -= 1;
+      else if (c === "{") sobrando["}"] -= 1;
+      else if (c === ")" || c === "]" || c === "}") sobrando[c] += 1;
+    }
+    var fim = endereco.length;
+    while (fim > 0) {
+      var ultimo = endereco.charAt(fim - 1);
+      if (PONTUACAO_NO_FIM.indexOf(ultimo) !== -1) {
+        fim -= 1;
+      } else if (Object.prototype.hasOwnProperty.call(sobrando, ultimo) && sobrando[ultimo] > 0) {
+        sobrando[ultimo] -= 1;
+        fim -= 1;
       } else {
-        return atual;
+        break;
       }
     }
+    return endereco.slice(0, fim);
   }
 
   /**
