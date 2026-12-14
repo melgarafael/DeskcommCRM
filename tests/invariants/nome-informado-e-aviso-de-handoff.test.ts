@@ -17,6 +17,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { performHumanHandoff } from "@/lib/agent-engine/agent/human-handoff";
 import { CANAL_WEBCHAT, NOME_DO_VISITANTE } from "@/lib/channels/webchat/nome-do-visitante";
+import { lerMensagemDoTurno } from "@/lib/contacts/email-informado";
 import { registrarNomeInformado } from "@/lib/contacts/nome-informado";
 
 import { GOV_ORG, GOV_SESSION, seedGov, sql } from "./gov-helpers";
@@ -191,6 +192,23 @@ describe("nome provisório do chat no site contra Postgres", () => {
     expect(r).toEqual({ aplicado: true, nome: "Maria Silva" });
     expect(await nome(C_SITE_AP)).toBe("Maria Silva");
     expect(await apelido(C_SITE_AP)).toBe("Apelido do canal");
+  });
+});
+
+/**
+ * A MENSAGEM DO TURNO, relida para conferir o e-mail informado: só a mensagem de
+ * entrada do escopo que o runtime comprovou. É o texto que autoriza (ou não) a
+ * escrita automática do e-mail de ficha vazia.
+ */
+describe("mensagem do turno contra Postgres", () => {
+  it("devolve o corpo da mensagem de entrada do próprio escopo", async () => {
+    expect(await lerMensagemDoTurno(pool, ids(C_CHEIO, V_CHEIO, M_CHEIO))).toBe("Maria Silva");
+  });
+  it("outra organização, outro contato, outra conversa ou outra revisão: nada", async () => {
+    expect(await lerMensagemDoTurno(pool, ids(C_CHEIO, V_CHEIO, M_CHEIO, OUTRA_ORG))).toBeNull();
+    expect(await lerMensagemDoTurno(pool, ids(C_VAZIO, V_CHEIO, M_CHEIO))).toBeNull();
+    expect(await lerMensagemDoTurno(pool, ids(C_CHEIO, V_VAZIO, M_CHEIO))).toBeNull();
+    expect(await lerMensagemDoTurno(pool, { ...ids(C_CHEIO, V_CHEIO, M_CHEIO), serviceRevision: 2 })).toBeNull();
   });
 });
 

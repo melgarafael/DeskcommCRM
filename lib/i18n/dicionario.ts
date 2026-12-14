@@ -16864,6 +16864,17 @@ export const DICIONARIO: Traducoes = {
   "Janela ativa: compras dos últimos": { es: "Ventana activa: compras de los últimos" },
   "dias não abrem negócio novo.": { es: "días no abren negocio nuevo." },
   "Use um número inteiro entre 0 e 365.": { es: "Usa un número entero entre 0 y 365." },
+  // O rótulo da atividade `contact_email_auto_applied`, o conflito ao salvar a
+  // opção do e-mail e a frase do cartão do nome sobre o chat no site.
+  "E-mail informado pelo cliente aplicado automaticamente": {
+    es: "Correo informado por el cliente aplicado automáticamente",
+  },
+  "A configuração mudou enquanto você salvava. Recarregue a página e tente de novo.": {
+    es: "La configuración cambió mientras guardabas. Recarga la página e inténtalo de nuevo.",
+  },
+  "No chat no site, o nome provisório \"{nome}\" conta como nome vazio: ligada, a opção o troca pelo nome que o visitante informar.": {
+    es: "En el chat del sitio, el nombre provisional \"{nome}\" cuenta como nombre vacío: activada, la opción lo cambia por el nombre que informe el visitante.",
+  },
   // O rótulo da atividade `contact_field_auto_applied` na linha do tempo.
   "Telefone informado pelo cliente aplicado automaticamente": {
     es: "Teléfono informado por el cliente aplicado automáticamente",

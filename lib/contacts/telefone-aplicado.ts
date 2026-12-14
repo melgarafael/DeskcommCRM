@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Actor } from "@/lib/api/handlers/types";
 import { resolveActiveLeadForContact, type LeadCandidate } from "@/lib/leads/active-lead";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
+import type { ActivityType } from "@/lib/leads/activity-vocabulary";
 import { logger } from "@/lib/logger";
 import { emailDeFichaVaziaLigado, telefoneDeFichaVaziaLigado } from "@/lib/schemas/settings";
 
@@ -143,6 +144,9 @@ export async function registrarEmailAplicadoNaTimeline(
     organizationId: p.organizationId,
     contactId: p.contactId,
     agentId: p.agentId,
+    // Tipo PRÓPRIO: o título da linha e o agrupamento do relatório de
+    // atividades saem do tipo, e o do telefone diz "Telefone…".
+    type: "contact_email_auto_applied",
     reason: `E-mail aplicado na ficha pelo assistente: ${p.email}`,
     payload: { campo: "email", email: p.email, automatico: true, trecho: p.trecho ?? null },
   });
@@ -172,6 +176,8 @@ async function registrarCampoAplicadoNaTimeline(
     organizationId: string;
     contactId: string;
     agentId?: string | null;
+    /** Sem tipo, a linha é a de sempre (telefone e nome). */
+    type?: ActivityType;
     reason: string;
     payload: Record<string, unknown>;
   },
@@ -220,7 +226,7 @@ async function registrarCampoAplicadoNaTimeline(
       organizationId: p.organizationId,
       leadId: alvo.leadId,
       contactId: p.contactId,
-      type: "contact_field_auto_applied",
+      type: p.type ?? "contact_field_auto_applied",
       sourceModule: MODULO,
       actor,
       reason: p.reason,

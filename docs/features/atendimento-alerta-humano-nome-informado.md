@@ -83,7 +83,8 @@ CONFIRMADO pelo código:
   chamadas concorrentes não substituem um nome confirmado pela equipe. O ajuste da opção gera
   `crm.nome_informado_alterado`, com suporte somente leitura, autorização, MFA e CAS de settings.
 - Nome já preenchido e nascimento continuam exigindo revisão; o e-mail também, salvo o de ficha
-  sem e-mail quando a organização liga a opção própria dele. O apelido do WhatsApp é
+  sem e-mail quando a organização liga a opção própria dele e o e-mail aparece na mensagem de
+  entrada do turno (mesma prova de origem do nome; MCP externo e outros jobs seguem em proposta). O apelido do WhatsApp é
   separado. As regras anteriores para telefone vazio são preservadas. Só o retorno
   `aplicado_automaticamente` autoriza o modelo a dizer que o dado foi salvo.
 

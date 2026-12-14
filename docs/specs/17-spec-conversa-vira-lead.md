@@ -116,6 +116,9 @@ exige seleção pela capacidade `crm_propose_contact_field`, mensagem inbound re
 contato, contexto e revisão do runtime, correspondência com o texto e CAS que preserva edição
 humana. A organização também pode permitir preencher o e-mail vazio (opção própria, espelho da
 do telefone: só ficha sem e-mail, com a trava dentro da escrita, auditoria e linha na timeline).
+O e-mail tem uma exigência a mais: só entra sozinho dentro de um turno de atendimento comprovado
+pelo runtime (a mesma prova de origem do nome) e quando aparece, inteiro, no texto da mensagem de
+entrada daquele turno; fora disso é proposta.
 Para a opção do nome, o nome provisório que o chat no site dá ao visitante conta como vazio
 quando a conversa do turno é desse canal. As opções vêm desligadas; nome, telefone ou e-mail
 existente diferente e nascimento continuam aguardando revisão. O percurso e seus limites estão em
