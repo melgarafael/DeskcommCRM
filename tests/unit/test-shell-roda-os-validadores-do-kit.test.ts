@@ -55,7 +55,10 @@ describe("test:shell", () => {
         `,
         "scripts/conferir-isolamento-do-kit.sh",
       ],
-      { encoding: "utf8", env: { PATH: process.env.PATH, GH_TOKEN: "fixture", LOCAL_RELEASE: local } },
+      {
+        encoding: "utf8",
+        env: { NODE_ENV: "test", PATH: process.env.PATH, GH_TOKEN: "fixture", LOCAL_RELEASE: local },
+      },
     );
     const release = local || "v1.91.0";
     for (const tag of [release, "v1.63.0"]) {
