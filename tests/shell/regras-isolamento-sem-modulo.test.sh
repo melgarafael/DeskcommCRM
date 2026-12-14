@@ -65,6 +65,7 @@ check() {  # check <descrição> <comando de verificação...>
   if "${@:2}"; then printf '  ✓ %s\n' "$1"; else printf '  ✗ %s\n' "$1"; FAILS=$((FAILS + 1)); fi
 }
 nao_contem() { ! grep -q -- "$1" "$2"; }  # nao_contem <texto> <arquivo>
+contem_em_uma_linha() { tr '\n' ' ' < "$2" | grep -q -- "$1"; }  # o comando partido em linhas, lido como um só
 
 # ── Dublês ───────────────────────────────────────────────────────────────────
 mkdir -p "$WORK/bin"
@@ -94,6 +95,13 @@ case " $* " in
   *" imagetools inspect --format "*) printf 'linux/amd64\n' ;;
   # Aplicação do baseline: sai limpa, como sai um psql que não achou erro nenhum.
   *" -f /b.sql "*) ;;
+esac
+# A recriação das regras que faltam manda o SQL pelo stdin de um `psql` sem
+# `-c` nem `-f`: guardá-lo é o que deixa o caso 5 provar QUE comando chegou ao
+# banco — e não só que a conferência reclamou.
+case " $* " in
+  *" -c "*|*" -f "*) ;;
+  *" -i "*" psql "*) cat >> "$DOCKER_STDIN_LOG" ;;
 esac
 exit 0
 STUB
@@ -131,7 +139,7 @@ cat > "$WORK/bin/uname" <<STUB
 exec "$REAL_UNAME" "\$@"
 STUB
 chmod +x "$WORK/bin/docker" "$WORK/bin/crontab" "$WORK/bin/flock" "$WORK/bin/curl" "$WORK/bin/uname"
-export DOCKER_LOG="$WORK/docker.log" FAKE_CRONTAB="$WORK/crontab.txt"
+export DOCKER_LOG="$WORK/docker.log" DOCKER_STDIN_LOG="$WORK/docker-stdin.sql" FAKE_CRONTAB="$WORK/crontab.txt"
 export PATH="$WORK/bin:$PATH"
 # O baseline do teste é aplicado por um dublê que não dorme entre tentativas.
 export BASELINE_ESPERA_S=0
@@ -344,6 +352,7 @@ check "e NÃO é um ✓ com zero regras conferidas" \
 echo "── 5. Módulo instalado e uma regra de duas linhas faltando: ainda reprova"
 montar_instalacao "$WORK/caso5"
 OUTFILE="$WORK/saida5.txt"; RC=0
+: > "$DOCKER_STDIN_LOG"
 rodar caso5 "$REGRAS_LEADS
 $REGRAS_HONORARIOS_SEM_DELETE" "leads
 $TABELAS_HONORARIOS"
@@ -353,6 +362,14 @@ check "aponta exatamente a regra apagada" \
   grep -q "honorarios_contratos_delete na tabela honorarios_contratos" "$OUTFILE"
 check "e só ela (as outras continuam no lugar)" test "$(grep -c '^   • ' "$OUTFILE")" -eq 1
 check "não diz que está tudo no lugar" nao_contem "todas no lugar" "$OUTFILE"
+# O dublê não muda o banco depois da recriação, então a segunda conferência
+# reprova de novo; o que se prova aqui é o SQL que a recriação ENVIOU. Com o
+# espaço literal de antes entre o nome e `on public.`, a regra de duas linhas
+# não casava e o `psql` recebia nada, em silêncio.
+check "a recriação manda ao banco a regra de duas linhas, inteira" \
+  contem_em_uma_linha 'create policy honorarios_contratos_delete  *on public\.honorarios_contratos  *for delete using (true);' "$DOCKER_STDIN_LOG"
+check "e só ela (nenhuma regra no lugar é recriada)" \
+  test "$(grep -c 'create policy' "$DOCKER_STDIN_LOG")" -eq 1
 
 # ── 6. Idempotência: a mesma instalação, duas execuções seguidas ─────────────
 echo "── 6. Rodar duas vezes seguidas: mesma saída, sem recriar nada"
