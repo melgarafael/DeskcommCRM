@@ -1,9 +1,9 @@
 ---
 impacto: nada_mudou
 secao: corrigido
-titulo: The risk radar shows deals as soon as a short stage goes cold
+titulo: O radar de risco mostra o negócio assim que uma etapa curta esfria
 ---
 
-With a four-hour stage window, a deal now appears at risk after four hours without activity and critical after twelve. Previously, both could stay hidden until the next day. Stages without a custom window still use 24 hours, and explicit minimum-hour filters still apply.
+Numa etapa com janela de quatro horas, o negócio parado passa a aparecer em risco depois de quatro horas sem movimento e como crítico depois de doze. Antes, os dois podiam ficar escondidos até o dia seguinte, porque o radar só mostrava o que estava parado havia 24 horas ou mais. Etapas sem janela própria seguem com 24 horas, e o filtro explícito de horas mínimas (`min_hours`) continua valendo na API e no MCP.
 
-Credit to @samirhvbr.
+Contribuição de @samirhvbr (#6218), a partir do relato de @franceschini-lucas (#1532).
