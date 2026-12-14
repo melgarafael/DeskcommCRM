@@ -291,3 +291,13 @@ describe("configuracaoDoChatSchema: avatar_tamanho", () => {
     expect(configuracaoDoChatSchema.safeParse({ avatar_url: "https://cdn.example.com/a.gif" }).success).toBe(true);
   });
 });
+
+describe("configuracaoDoChatSchema: mostrar_digitando", () => {
+  it("só aceita booleano, e é opcional", () => {
+    expect(configuracaoDoChatSchema.safeParse({ mostrar_digitando: true }).success).toBe(true);
+    expect(configuracaoDoChatSchema.safeParse({ mostrar_digitando: false }).success).toBe(true);
+    expect(configuracaoDoChatSchema.safeParse({}).success).toBe(true);
+    expect(configuracaoDoChatSchema.safeParse({ mostrar_digitando: "sim" }).success).toBe(false);
+    expect(configuracaoDoChatSchema.safeParse({ mostrar_digitando: 1 }).success).toBe(false);
+  });
+});

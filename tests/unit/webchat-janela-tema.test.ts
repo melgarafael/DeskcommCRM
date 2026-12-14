@@ -785,3 +785,152 @@ describe("janela moderna: aviso de tema para a bolha e botão de enviar em ícon
     expect(corposDeMensagens(b)[0]!.texto).toBe("Oi");
   });
 });
+
+describe("indicador de digitação (mostrar_digitando)", () => {
+  const LIGADO = { ...SEM_COLETA, mostrar_digitando: true } as const;
+  const PRAZO_MS = 45_000;
+
+  function indicador(): HTMLElement | null {
+    return document.querySelector<HTMLElement>(".msg-digitando");
+  }
+
+  /** Roda o prazo do indicador (o `agendar` da janela é capturado pela bancada). */
+  function vencerPrazo(b: Bancada, qual = 0): void {
+    const prazos = b.agendados.filter((a) => a.ms === PRAZO_MS);
+    if (!prazos[qual]) throw new Error("prazo do indicador não agendado");
+    prazos[qual]!.fn();
+  }
+
+  afterEach(() => {
+    delete (HTMLElement.prototype as unknown as Record<string, unknown>).animate;
+  });
+
+  it("desligado (padrão): enviar não mostra indicador nenhum", async () => {
+    const b = await abrirJanela(SEM_COLETA);
+    await aceitar();
+    await digitarEEnviar("Oi");
+    expect(indicador()).toBeNull();
+    expect(b.agendados.filter((a) => a.ms === PRAZO_MS)).toHaveLength(0);
+  });
+
+  it("ligado e com atendimento aberto: depois do envio aparecem três pontos, por último na conversa", async () => {
+    await abrirJanela(LIGADO);
+    await aceitar();
+    expect(indicador()).toBeNull();
+    await digitarEEnviar("Oi");
+
+    const linha = indicador()!;
+    expect(linha.querySelectorAll(".msg-digitando-ponto")).toHaveLength(3);
+    expect(document.getElementById("webchat-mensagens")!.lastElementChild).toBe(linha);
+  });
+
+  it("é anunciado sem interromper: aria-live educado, texto para o leitor de tela e pontos decorativos", async () => {
+    await abrirJanela(LIGADO);
+    await aceitar();
+    await digitarEEnviar("Oi");
+
+    const linha = indicador()!;
+    expect(linha.getAttribute("aria-live")).toBe("polite");
+    expect(linha.querySelector(".msg-digitando-texto")!.textContent).toBe("Digitando…");
+    for (const ponto of Array.from(linha.querySelectorAll(".msg-digitando-ponto"))) {
+      expect(ponto.getAttribute("aria-hidden")).toBe("true");
+    }
+  });
+
+  it("some quando chega a próxima resposta", async () => {
+    const b = await abrirJanela(LIGADO);
+    await aceitar();
+    await digitarEEnviar("Oi");
+    expect(indicador()).not.toBeNull();
+
+    b.proximosEventos([evento("m1", "Olá! Em que posso ajudar?")]);
+    await reabrirFluxo(b);
+    expect(indicador()).toBeNull();
+    expect(linhas("atendente").pop()!.textContent).toContain("Olá! Em que posso ajudar?");
+  });
+
+  it("some sozinho depois de 45 s sem resposta", async () => {
+    const b = await abrirJanela(LIGADO);
+    await aceitar();
+    await digitarEEnviar("Oi");
+    expect(b.agendados.filter((a) => a.ms === PRAZO_MS)).toHaveLength(1);
+    vencerPrazo(b);
+    expect(indicador()).toBeNull();
+  });
+
+  it("o prazo de um envio antigo não tira o indicador de um envio mais novo", async () => {
+    const b = await abrirJanela(LIGADO);
+    await aceitar();
+    await digitarEEnviar("Oi");
+    b.proximosEventos([evento("m1", "Resposta")]);
+    await reabrirFluxo(b);
+    await digitarEEnviar("Mais uma coisa");
+    const novo = indicador();
+    expect(novo).not.toBeNull();
+
+    vencerPrazo(b, 0); // o prazo do primeiro envio
+    expect(indicador()).toBe(novo);
+    vencerPrazo(b, 1); // o do segundo
+    expect(indicador()).toBeNull();
+  });
+
+  it.each([
+    ["fora do horário", { estado: "fechado", abre_em: null, aviso: null }],
+    ["sem agente", { estado: "sem_agente", abre_em: null, aviso: null }],
+  ])("%s: não promete resposta, não mostra indicador", async (_nome, atendimento) => {
+    await abrirJanela(LIGADO, { atendimento });
+    await aceitar();
+    await digitarEEnviar("Oi");
+    expect(indicador()).toBeNull();
+  });
+
+  it("envio recusado não mostra indicador", async () => {
+    await abrirJanela(LIGADO, { mensagens: () => json(500, { error: { code: "internal_error", message: "x" } }) });
+    await aceitar();
+    await digitarEEnviar("Oi");
+    expect(indicador()).toBeNull();
+  });
+
+  it("anima os três pontos quando o visitante não pediu menos movimento", async () => {
+    const animar = vi.fn();
+    (HTMLElement.prototype as unknown as Record<string, unknown>).animate = animar;
+    await abrirJanela(LIGADO);
+    await aceitar();
+    await digitarEEnviar("Oi");
+    expect(animar).toHaveBeenCalledTimes(3);
+  });
+
+  it("com reduzir movimento, os pontos ficam parados", async () => {
+    const animar = vi.fn();
+    (HTMLElement.prototype as unknown as Record<string, unknown>).animate = animar;
+    (window as unknown as Record<string, unknown>).matchMedia = (consulta: string) => ({
+      matches: consulta.includes("prefers-reduced-motion"),
+    });
+    await abrirJanela(LIGADO);
+    await aceitar();
+    await digitarEEnviar("Oi");
+    expect(indicador()!.querySelectorAll(".msg-digitando-ponto")).toHaveLength(3);
+    expect(animar).not.toHaveBeenCalled();
+  });
+
+  it("com tema, o indicador usa o balão do tema", async () => {
+    await abrirJanela({ ...LIGADO, cor_secundaria: "#ff5500" });
+    await aceitar();
+    await digitarEEnviar("Oi");
+    expect(indicador()!.style.background).toBe("rgb(255, 255, 255)");
+    expect(indicador()!.style.boxShadow).not.toBe("");
+  });
+
+  it("os botões de opção da resposta ficam abaixo do indicador do envio seguinte", async () => {
+    const b = await abrirJanela(LIGADO, { eventos: [evento("m1", "Qual?\n[[A]]\n[[B]]")] });
+    await aceitar();
+    await digitarEEnviar("Outra coisa");
+    // Digitar tira os botões; o indicador é o último.
+    expect(document.querySelector(".opcoes")).toBeNull();
+    expect(document.getElementById("webchat-mensagens")!.lastElementChild).toBe(indicador());
+    b.proximosEventos([evento("m2", "E agora?\n[[Sim]]")]);
+    await reabrirFluxo(b);
+    expect(indicador()).toBeNull();
+    expect(document.getElementById("webchat-mensagens")!.lastElementChild!.className).toBe("opcoes");
+  });
+});

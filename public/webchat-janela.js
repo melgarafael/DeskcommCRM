@@ -113,6 +113,9 @@
   var LIMITE_DE_OPCOES = 8;
   var LIMITE_DO_ROTULO_DA_OPCAO = 60;
   var ROTULO_DO_GRUPO_DE_OPCOES = "Opções de resposta";
+  // Indicador de digitação: quanto tempo os três pontos esperam por uma resposta.
+  var TEMPO_MAXIMO_DIGITANDO_MS = 45000;
+  var TEXTO_DIGITANDO = "Digitando…";
 
   /* ---------- funções puras (testadas) ---------- */
 
@@ -562,6 +565,19 @@
     });
   }
 
+  /** O visitante pediu menos movimento? Sem `matchMedia`, não. */
+  function movimentoReduzido(janela) {
+    try {
+      return !!(
+        janela &&
+        typeof janela.matchMedia === "function" &&
+        janela.matchMedia("(prefers-reduced-motion: reduce)").matches
+      );
+    } catch (erro) {
+      return false;
+    }
+  }
+
   function horaLocal(em) {
     var data = em ? new Date(em) : new Date();
     if (isNaN(data.getTime())) return "";
@@ -771,6 +787,78 @@
     var opcoesDaSaudacao = [];
     // A saudação ainda é a última coisa da conversa? Deixa de ser no primeiro envio ou resposta.
     var saudacaoEhAUltima = true;
+
+    // Indicador de digitação (`metadata.webchat.mostrar_digitando`). Um por vez.
+    var digitando = null;
+    var geracaoDoDigitando = 0;
+
+    function removerDigitando() {
+      // Toda remoção vira a geração: o prazo de um indicador antigo não tira um mais novo.
+      geracaoDoDigitando += 1;
+      if (!digitando) return;
+      digitando.remove();
+      digitando = null;
+    }
+
+    /**
+     * Três pontos no lugar onde a resposta vai aparecer, depois que o visitante envia. É da
+     * janela, e não do servidor: ela não sabe se alguém está digitando, só que há atendimento
+     * aberto e uma resposta a caminho. Por isso só aparece com o atendimento `aberto` (fora do
+     * horário ou sem agente, prometeria uma resposta que não vem) e some sozinho no prazo.
+     *
+     * O texto "Digitando…" fica para o leitor de tela, anunciado sem interromper (`aria-live`
+     * educado). A animação é do script, e não entra para quem pediu menos movimento.
+     */
+    function mostrarDigitando() {
+      if (config.digitando !== true || estado.encerrado) return;
+      var at = estado.atendimento;
+      if (!at || at.estado !== "aberto") return;
+      removerDigitando();
+      var linha = criar(doc, "div", "msg msg-digitando", null);
+      estilo(linha, ESTILO_ATENDENTE);
+      if (tema) estilo(linha, TEMA_ATENDENTE);
+      estilo(linha, { position: "relative", display: "flex", alignItems: "center", gap: "4px" });
+      linha.setAttribute("aria-live", "polite");
+      var falado = criar(doc, "span", "msg-digitando-texto", TEXTO_DIGITANDO);
+      estilo(falado, {
+        position: "absolute",
+        width: "1px",
+        height: "1px",
+        overflow: "hidden",
+        clip: "rect(0 0 0 0)",
+        whiteSpace: "nowrap",
+      });
+      linha.appendChild(falado);
+      var parado = movimentoReduzido(janela);
+      for (var i = 0; i < 3; i++) {
+        var ponto = criar(doc, "span", "msg-digitando-ponto", null);
+        ponto.setAttribute("aria-hidden", "true");
+        estilo(ponto, {
+          width: "6px",
+          height: "6px",
+          margin: "4px 0",
+          borderRadius: "50%",
+          background: "currentColor",
+          opacity: ".5",
+        });
+        if (!parado && typeof ponto.animate === "function") {
+          ponto.animate([{ opacity: 0.25 }, { opacity: 1 }, { opacity: 0.25 }], {
+            duration: 1200,
+            iterations: Infinity,
+            delay: i * 200,
+          });
+        }
+        linha.appendChild(ponto);
+      }
+      digitando = linha;
+      ui.main.appendChild(linha);
+      if (grupoDeOpcoes) ui.main.appendChild(grupoDeOpcoes);
+      ui.main.scrollTop = ui.main.scrollHeight;
+      var minhaGeracao = geracaoDoDigitando;
+      agendar(function () {
+        if (geracaoDoDigitando === minhaGeracao) removerDigitando();
+      }, TEMPO_MAXIMO_DIGITANDO_MS);
+    }
 
     function removerOpcoes() {
       if (!grupoDeOpcoes) return;
@@ -1026,6 +1114,7 @@
     function indisponivel() {
       if (estado.encerrado) return;
       estado.encerrado = true;
+      removerDigitando();
       mostrarPasso(false);
       var aviso = criar(doc, "p", null, "Chat indisponível");
       aviso.setAttribute("role", "status");
@@ -1047,7 +1136,9 @@
     function adicionarLinha(linha) {
       vestirLinha(linha);
       ui.main.appendChild(linha);
-      // Os botões de opção ficam sempre por último: um aviso local não os empurra para o meio.
+      // O indicador de digitação e os botões de opção ficam sempre por último: um aviso local
+      // não os empurra para o meio.
+      if (digitando) ui.main.appendChild(digitando);
       if (grupoDeOpcoes) ui.main.appendChild(grupoDeOpcoes);
       ui.main.scrollTop = ui.main.scrollHeight;
     }
@@ -1284,6 +1375,7 @@
             estado.primeiraEnviada = true;
             estado.cargaComEnvioOk = true;
             mostrarAvisoSemAgente();
+            mostrarDigitando();
             gravarFlagIniciada(armazenamento, chave);
             var novo = r.corpo && r.corpo.data && r.corpo.data.token_novo;
             if (typeof novo === "string" && novo !== "") trocarToken(novo);
@@ -1364,6 +1456,7 @@
       // Chegou outra mensagem: os botões da anterior saem, e só os desta (se pedir) entram.
       saudacaoEhAUltima = false;
       removerOpcoes();
+      removerDigitando();
       var separado = separarOpcoes(dados.texto);
       var linha = criarLinha(doc, "atendente", separado.texto, horaLocal(dados.em));
       var texto = linha.querySelector(".msg-texto");

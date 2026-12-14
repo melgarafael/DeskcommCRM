@@ -290,6 +290,8 @@ export function montarJanela(entrada: EntradaDaJanela): JanelaMontada {
     aberturas: (config.aberturas ?? []).map((a) => a.botao),
     // Só com tema: é por este campo que o script sabe que deve desenhar os balões do tema.
     ...(tema ? { tema: { online: tema.online, avatarGrande: tema.avatarGrande } } : {}),
+    // Só quando ligado: sem o campo, a janela não mostra o indicador de digitação.
+    ...(config.mostrar_digitando === true ? { digitando: true } : {}),
   };
 
   const html = `<!doctype html>

@@ -325,6 +325,7 @@ describe("montarJanela: sem tema, a janela é byte a byte a de antes do tema", (
     ["online desligado", { mostrar_online: false }],
     ["os três juntos, todos no valor de tirar", { cor_secundaria: "", fonte: "sistema", mostrar_online: false }],
     ["avatar no tamanho normal", { avatar_tamanho: "normal" }],
+    ["indicador de digitação desligado", { mostrar_digitando: false }],
     ["só o tema da bolha (que não é da janela)", { bolha: { texto: "Oi", cor: "#112233" } }],
   ])("valor que tira o tema (%s) devolve a mesma janela da configuração sem o campo", (_nome, extra) => {
     const sem = janelaDeOuro(CONFIG_SEM_TEMA);
@@ -520,5 +521,22 @@ describe("montarJanela: janela moderna, só com tema", () => {
     const { html } = janela({ config: { fonte: "sora", mostrar_online: true, cor_secundaria: "#ff5500" } });
     const folha = /<style>([\s\S]*?)<\/style>/.exec(html)![1]!;
     expect(folha).not.toMatch(/animation|@keyframes|transition/);
+  });
+});
+
+describe("montarJanela: indicador de digitação", () => {
+  it("o JSON leva digitando só quando ligado", () => {
+    expect(dadosDaJanela(janela().html)).not.toHaveProperty("digitando");
+    expect(dadosDaJanela(janela({ config: { mostrar_digitando: false } }).html)).not.toHaveProperty("digitando");
+    expect((dadosDaJanela(janela({ config: { mostrar_digitando: true } }).html) as { digitando: unknown }).digitando).toBe(
+      true,
+    );
+  });
+
+  it("ligar o indicador não é tema: a janela não ganha a classe nem a folha do tema", () => {
+    const { html, csp } = janela({ config: { mostrar_digitando: true } });
+    expect(html).not.toContain('class="tema');
+    expect(html).not.toContain("--cor-2");
+    expect(csp).toBe(janela().csp);
   });
 });
