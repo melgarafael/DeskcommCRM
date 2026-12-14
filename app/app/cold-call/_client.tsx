@@ -704,9 +704,13 @@ function EditorDoRoteiro({
 
   const novo = () => {
     const ids = new Set(lista.map((r) => r.id));
-    let n = lista.length + 1;
-    while (ids.has(`roteiro-${n}`)) n++;
-    const criado: RoteiroDoFunil = { id: `roteiro-${n}`, nome: `${t("Roteiro")} ${n}`, texto: `# ${t("Abertura")}\n- ` };
+    // O id não sai da contagem da lista: depois de uma exclusão ela repetiria o id apagado, e o
+    // `roteiro_id` dos resultados antigos passaria a contar para o roteiro novo. Date.now e não
+    // crypto.randomUUID, que não existe fora de https (self-host por http).
+    const base = `roteiro-${Date.now().toString(36)}`;
+    let id = base;
+    for (let n = 2; ids.has(id); n++) id = `${base}-${n}`;
+    const criado: RoteiroDoFunil = { id, nome: `${t("Roteiro")} ${lista.length + 1}`, texto: `# ${t("Abertura")}\n- ` };
     setLista([...lista, criado]);
     setAtualId(criado.id);
   };

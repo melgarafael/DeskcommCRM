@@ -231,6 +231,32 @@ describe("vários roteiros no funil", () => {
       ),
     );
   });
+
+  it("criar, excluir e criar de novo não reaproveita o id apagado", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ data: { funil: FUNIL, roteiro: ROTEIROS[0]!.texto, roteiros: ROTEIROS, roteiro_padrao_id: "abertura", leads: [] } });
+    vi.mocked(apiClient.put).mockResolvedValue({});
+    render(comQuery(<ColdCall />));
+    fireEvent.click(await screen.findByTestId("editar-roteiro"));
+    const emEdicao = () => (screen.getByTestId("roteiro-em-edicao") as HTMLSelectElement).value;
+    await screen.findByTestId("novo-roteiro");
+
+    // Relógio que anda só durante os cliques: duas criações no mesmo milissegundo não são o que a
+    // pessoa faz na tela, e o waitFor abaixo precisa do relógio de verdade.
+    let agora = 1_800_000_000_000;
+    const relogio = vi.spyOn(Date, "now").mockImplementation(() => (agora += 1000));
+    fireEvent.click(screen.getByTestId("novo-roteiro"));
+    const apagado = emEdicao();
+    fireEvent.click(screen.getByTestId("excluir-roteiro"));
+    fireEvent.click(screen.getByTestId("novo-roteiro"));
+    const criado = emEdicao();
+    relogio.mockRestore();
+    expect(criado).not.toBe(apagado);
+
+    fireEvent.click(screen.getByTestId("salvar-roteiro"));
+    await vi.waitFor(() => expect(apiClient.put).toHaveBeenCalled());
+    const corpo = vi.mocked(apiClient.put).mock.calls[0]![1] as { roteiros: Array<{ id: string }> };
+    expect(corpo.roteiros.map((r) => r.id)).toEqual(["abertura", "retomada", criado]);
+  });
 });
 
 describe('Cold call: "sao joao" acha o lead "São João"', () => {
