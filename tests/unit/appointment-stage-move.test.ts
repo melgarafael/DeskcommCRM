@@ -11,6 +11,18 @@ vi.mock("@/lib/leads/activity-emitter", async (orig) => ({
   emitLeadActivity: vi.fn(async () => ({ ok: true })),
 }));
 
+// O `emit_event` sai pelo client de SERVIÇO (issue #6211): o banco recusa
+// `service_origin` de quem tem `auth.uid()`. Este mock registra o que sai por ele.
+const rpcsDoServico: ChamadaRpc[] = [];
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    rpc(fn: string, args: Record<string, unknown>) {
+      rpcsDoServico.push({ fn, args });
+      return Promise.resolve({ data: null, error: null });
+    },
+  }),
+}));
+
 const ORG = "org-1";
 const LEAD = {
   id: "lead-1",
@@ -117,14 +129,31 @@ const mover = (c: Cenario, transicao: "pending" | "confirmed" = "confirmed") =>
     transicao,
   });
 
+/**
+ * Client de SESSÃO (`auth.uid()` presente): reproduz a recusa do `emit_event`
+ * para `service_origin` (migration 9637). Qualquer emissão por aqui falha.
+ */
+function fakeSessao(c: Cenario, rpcs: ChamadaRpc[] = []) {
+  const base = fakeAdmin(c, rpcs);
+  base.rpc = (fn: string, args: Record<string, unknown>) => {
+    rpcs.push({ fn, args });
+    const payload = (args.p_payload ?? {}) as Record<string, unknown>;
+    if (fn === "emit_event" && "service_origin" in payload) {
+      return Promise.resolve({ data: null, error: { message: "reserved_service_origin" } });
+    }
+    return Promise.resolve({ data: null, error: null });
+  };
+  return base;
+}
+
 async function moverObservando(c: Cenario, transicao: "pending" | "confirmed" = "confirmed") {
-  const rpcs: ChamadaRpc[] = [];
-  const r = await moverLeadParaEtapaDeAgendamento(fakeAdmin(c, rpcs), {
+  rpcsDoServico.length = 0;
+  const r = await moverLeadParaEtapaDeAgendamento(fakeSessao(c), {
     organizationId: ORG,
     leadId: LEAD.id,
     transicao,
   });
-  return { r, eventos: rpcs.filter((x) => x.fn === "emit_event") };
+  return { r, eventos: rpcsDoServico.filter((x) => x.fn === "emit_event") };
 }
 
 describe("moverLeadParaEtapaDeAgendamento", () => {
