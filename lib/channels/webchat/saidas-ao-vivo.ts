@@ -54,6 +54,117 @@ export function topicoDoVisitante(p: TopicoDoVisitante): string {
 }
 
 /**
+ * ─── Um canal por tópico, com vários donos (fork) ─────────────────────────────
+ *
+ * `client.channel(topico)` do Realtime devolve o MESMO objeto quando o tópico já existe naquele
+ * cliente, e o cliente de serviço é um só por processo. Com um `channel()` por chamada, duas
+ * janelas do mesmo visitante (duas abas) dividiam o canal sem saber: a segunda assinatura nunca
+ * recebia o `SUBSCRIBED` (assinar de novo um canal já assinado não faz nada), desistia em 3 s e
+ * REMOVIA o canal, derrubando também o push da primeira. O mesmo acontecia quando um stream
+ * fechava (a cada 60 s) com o outro aberto, e quando um envio publicava pelo mesmo cliente. A
+ * janela prejudicada só recebia a resposta na varredura de segurança, até 30 s depois.
+ *
+ * Aqui cada tópico tem UMA entrada por cliente, com contagem de uso: quem chega depois entra na
+ * mesma entrada, o sinal acorda todos os ouvintes dela, e o canal só é removido quando o último
+ * sai. A remoção é esperada antes de o mesmo tópico ser criado de novo, para ninguém receber um
+ * canal que está fechando.
+ */
+interface EntradaDoTopico {
+  canal: RealtimeChannel;
+  /** Resolve `true` quando o canal conectou, `false` quando não (aí todos caem no fallback). */
+  pronto: Promise<boolean>;
+  ouvintes: Set<() => void>;
+  usos: number;
+  removida: boolean;
+}
+
+interface EstadoDoCliente {
+  entradas: Map<string, EntradaDoTopico>;
+  /** Remoções em andamento, por tópico: criar de novo espera a anterior terminar. */
+  saindo: Map<string, Promise<void>>;
+}
+
+const estados = new WeakMap<object, EstadoDoCliente>();
+
+function estadoDo(cliente: SupabaseClient): EstadoDoCliente {
+  let estado = estados.get(cliente);
+  if (!estado) {
+    estado = { entradas: new Map(), saindo: new Map() };
+    estados.set(cliente, estado);
+  }
+  return estado;
+}
+
+/** Entra no canal do tópico (criando e assinando se for o primeiro). Sempre pareie com `soltar`. */
+async function pegar(cliente: SupabaseClient, topico: string): Promise<EntradaDoTopico> {
+  const estado = estadoDo(cliente);
+  // O laço cobre quem esperou uma remoção e, ao voltar, encontrou outra em andamento.
+  for (;;) {
+    const existente = estado.entradas.get(topico);
+    if (existente) {
+      existente.usos += 1;
+      return existente;
+    }
+    const saindo = estado.saindo.get(topico);
+    if (!saindo) break;
+    await saindo;
+  }
+
+  const ouvintes = new Set<() => void>();
+  const canal = cliente.channel(topico, { config: { broadcast: { ack: true, self: false } } });
+  // O payload não é lido: o sinal só acorda, e o texto sai do banco.
+  canal.on("broadcast", { event: EVENTO }, () => {
+    for (const ouvinte of [...ouvintes]) ouvinte();
+  });
+  const entrada: EntradaDoTopico = {
+    canal,
+    pronto: Promise.resolve(false),
+    ouvintes,
+    usos: 1,
+    removida: false,
+  };
+  estado.entradas.set(topico, entrada);
+  entrada.pronto = esperarCanal(canal, () => {
+    // O servidor fechou o canal DEPOIS de conectado: a biblioteca o tira da lista e ele não
+    // volta. A entrada sai do mapa para o próximo stream criar um canal novo; quem já estava
+    // nela segue pela varredura de segurança até reabrir o stream (como antes desta mudança).
+    void remover(cliente, topico, entrada);
+  }).then((conectou) => {
+    // Canal que não conectou não serve a ninguém: sai já, para o próximo tentar um novo.
+    if (!conectou) void remover(cliente, topico, entrada);
+    return conectou;
+  });
+  return entrada;
+}
+
+/** Tira a entrada do mapa e remove o canal, uma vez só. */
+function remover(cliente: SupabaseClient, topico: string, entrada: EntradaDoTopico): Promise<void> {
+  const estado = estadoDo(cliente);
+  if (entrada.removida) return estado.saindo.get(topico) ?? Promise.resolve();
+  entrada.removida = true;
+  entrada.ouvintes.clear();
+  if (estado.entradas.get(topico) === entrada) estado.entradas.delete(topico);
+  const saida = Promise.resolve()
+    .then(() => cliente.removeChannel(entrada.canal))
+    .then(
+      () => undefined,
+      () => undefined,
+    )
+    .then(() => {
+      if (estado.saindo.get(topico) === saida) estado.saindo.delete(topico);
+    });
+  estado.saindo.set(topico, saida);
+  return saida;
+}
+
+/** Sai do canal do tópico. O canal só é removido quando o último dono sai. */
+function soltar(cliente: SupabaseClient, topico: string, entrada: EntradaDoTopico): Promise<void> {
+  entrada.usos -= 1;
+  if (entrada.usos > 0 || entrada.removida) return Promise.resolve();
+  return remover(cliente, topico, entrada);
+}
+
+/**
  * O canal de push do Supabase Realtime. `assinar` é o lado do stream; `publicar` é o lado do
  * envio (o handler de mensagens).
  */
@@ -63,47 +174,60 @@ export function canalAoVivo(admin: SupabaseClient): CanalAoVivo {
       // Cliente sem realtime (dublê de teste, versão sem o módulo): fallback, sem erro.
       if (typeof admin?.channel !== "function") return null;
 
-      const canal = admin.channel(topicoDoVisitante(p), {
-        config: { broadcast: { self: false } },
-      });
+      const topico = topicoDoVisitante(p);
+      const entrada = await pegar(admin, topico);
+      entrada.ouvintes.add(p.aoSinal);
 
-      // O payload não é lido: o sinal só acorda, e o texto sai do banco.
-      canal.on("broadcast", { event: EVENTO }, () => p.aoSinal());
-
-      const conectou = await esperarCanal(canal);
+      const conectou = await entrada.pronto;
       if (!conectou) {
-        await admin.removeChannel(canal).catch(() => undefined);
+        entrada.ouvintes.delete(p.aoSinal);
+        await soltar(admin, topico, entrada);
         logger.warn("webchat: canal de push não conectou; o stream segue pelo fallback", {
           rota: "eventos",
         });
         return null;
       }
+      let cancelada = false;
       return {
         cancelar() {
-          void admin.removeChannel(canal).catch(() => undefined);
+          if (cancelada) return;
+          cancelada = true;
+          entrada.ouvintes.delete(p.aoSinal);
+          void soltar(admin, topico, entrada);
         },
       };
     },
   };
 }
 
-/** Espera o `SUBSCRIBED`, com teto de tempo. Erro do canal encerra a espera na hora. */
-function esperarCanal(canal: RealtimeChannel): Promise<boolean> {
+/**
+ * Espera o `SUBSCRIBED`, com teto de tempo. Erro do canal encerra a espera na hora, e um
+ * `subscribe` que lança (ambiente sem WebSocket) vale como canal que não conectou: nunca rejeita.
+ * `aoFecharDepois` avisa do `CLOSED` que chega DEPOIS de o canal ter conectado.
+ */
+function esperarCanal(canal: RealtimeChannel, aoFecharDepois?: () => void): Promise<boolean> {
   return new Promise<boolean>((resolver) => {
     let decidido = false;
+    let conectado = false;
     const decidir = (valor: boolean) => {
       if (decidido) return;
       decidido = true;
+      conectado = valor;
       clearTimeout(relogio);
       resolver(valor);
     };
     const relogio = setTimeout(() => decidir(false), ESPERA_DO_CANAL_MS);
-    canal.subscribe((estado) => {
-      if (estado === "SUBSCRIBED") decidir(true);
-      else if (estado === "CHANNEL_ERROR" || estado === "TIMED_OUT" || estado === "CLOSED") {
-        decidir(false);
-      }
-    });
+    try {
+      canal.subscribe((estado) => {
+        if (estado === "SUBSCRIBED") decidir(true);
+        else if (estado === "CLOSED" && decidido && conectado) aoFecharDepois?.();
+        else if (estado === "CHANNEL_ERROR" || estado === "TIMED_OUT" || estado === "CLOSED") {
+          decidir(false);
+        }
+      });
+    } catch {
+      decidir(false);
+    }
   });
 }
 
@@ -120,16 +244,20 @@ export async function publicarSaida(
   const cliente = admin as SupabaseClient | undefined;
   if (!cliente || typeof cliente.channel !== "function") return;
 
-  const canal = cliente.channel(topicoDoVisitante(p), {
-    config: { broadcast: { ack: true, self: false } },
-  });
+  const topico = topicoDoVisitante(p);
+  let entrada: EntradaDoTopico | null = null;
   try {
-    const conectou = await esperarCanal(canal);
+    entrada = await pegar(cliente, topico);
+    const conectou = await entrada.pronto;
     if (!conectou) return;
-    await canal.send({ type: "broadcast", event: EVENTO, payload: {} });
+    // Stream aberto NESTE processo, pelo mesmo cliente: o broadcast não volta para quem o envia
+    // (`self: false`), então os ouvintes daqui são acordados direto. O envio pelo canal segue
+    // para os streams que estiverem em outro processo.
+    for (const ouvinte of [...entrada.ouvintes]) ouvinte();
+    await entrada.canal.send({ type: "broadcast", event: EVENTO, payload: {} });
   } catch {
     // Sem push, sem estrago: o fallback do stream cobre.
   } finally {
-    await cliente.removeChannel(canal).catch(() => undefined);
+    if (entrada) await soltar(cliente, topico, entrada).catch(() => undefined);
   }
 }
