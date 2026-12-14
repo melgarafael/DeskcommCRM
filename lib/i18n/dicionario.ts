@@ -23963,6 +23963,14 @@ export const DICIONARIO: Traducoes = {
   "Cartões com ícone que o visitante toca no lugar de digitar. O toque envia o texto do atalho como mensagem dele. Aparecem antes da primeira mensagem e tomam o lugar das respostas rápidas.": { es: "Tarjetas con ícono que el visitante toca en lugar de escribir. El toque envía el texto del atajo como mensaje suyo. Aparecen antes del primer mensaje y ocupan el lugar de las respuestas rápidas." },
   "Nenhum atalho. A janela abre sem atalhos.": { es: "Ningún atajo. La ventana abre sin atajos." },
   "Texto do atalho {n}": { es: "Texto del atajo {n}" },
+  "Descrição do atalho {n} (opcional)": { es: "Descripción del atajo {n} (opcional)" },
+  "Resposta pronta do atalho {n} (opcional)": { es: "Respuesta lista del atajo {n} (opcional)" },
+  "Descrição (opcional): segunda linha, pequena, no cartão do atalho. Só aparece na tela; a mensagem enviada continua sendo o texto do atalho.": {
+    es: "Descripción (opcional): segunda línea, pequeña, en la tarjeta del atajo. Solo aparece en pantalla; el mensaje enviado sigue siendo el texto del atajo.",
+  },
+  "Resposta pronta (opcional): texto fixo que o chat envia na hora quando o visitante toca no atalho como primeira mensagem, sem passar pelo agente de IA. O agente entra a partir da mensagem seguinte. Aceita linhas [[Texto do botão]] e endereços de páginas.": {
+    es: "Respuesta lista (opcional): texto fijo que el chat envía al instante cuando el visitante toca el atajo como primer mensaje, sin pasar por el agente de IA. El agente entra a partir del mensaje siguiente. Acepta líneas [[Texto del botón]] y direcciones de páginas.",
+  },
   "Ícone do atalho {n}": { es: "Ícono del atajo {n}" },
   "Secundário (largura total, sem ícone)": { es: "Secundario (ancho completo, sin ícono)" },
   "Subir o atalho {n}": { es: "Subir el atajo {n}" },
