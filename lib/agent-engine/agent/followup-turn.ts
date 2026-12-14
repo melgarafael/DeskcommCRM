@@ -788,19 +788,17 @@ export function createFollowupTurnHandler(deps: FollowupTurnDeps) {
  * quem recebe precisa dele: sem a data, "adiado" e "some" são a mesma coisa
  * para o enrollment.
  *
- * `pausado` (#6130) é o passo que PAROU NO MEIO: a IA foi pausada (sem ninguém
- * assumir a conversa) entre uma bolha e a seguinte. Não é `skipped` — aquele
- * cancela a inscrição, e uma pausa não é recusa do fluxo — nem `deferred`, que
- * o consumidor re-agenda por um cron e trocaria o job por outro de id novo
- * (a identidade do ledger é `(job_id, seq)`: job novo reenviaria a bolha 1).
- * O job adiado é o MESMO, sem gastar tentativa, e volta na hora da
- * reconferência — ver o ramo `pausado` em `runFlowDrivenTurn`.
+ * A PAUSA NO MEIO DO PASSO (#6130) NÃO É UM QUARTO ESTADO. O envio que para no
+ * meio volta como `deferred` com a MESMA `reason` do portão do começo do passo
+ * (`pessoa_no_comando`); o que não cabe nele — a bolha interrompida e o fato de o
+ * job adiado ser o MESMO, e não um de id novo — sai por `aoPararNoMeio`, fora do
+ * tipo. Assim a cerca de desfecho terminal continua valendo: três estados, nenhum
+ * deles novo, e o `complete()` do enrollment nunca recebe um quarto valor.
  */
 type EnvioFixoDesfecho =
   | { kind: "sent" }
   | { kind: "deferred"; until: Date; reason: string; janelaRegulatoria: boolean }
-  | { kind: "skipped" }
-  | { kind: "pausado"; until: Date; bolhasEnviadas: number };
+  | { kind: "skipped" };
 
 /** Quantas mensagens do fim da conversa o turno de retomada lê para achar as falas da equipe. */
 const FALAS_DA_EQUIPE_LIDAS = 8;
@@ -1191,6 +1189,18 @@ async function runFlowDrivenTurn(
         return;
       }
       // Texto do operador: sem camada semântica (ver o cabeçalho de sendFixedOutbound).
+      /**
+       * #6130 — A BOLHA INTERROMPIDA NÃO VIRA UM QUARTO DESFECHO.
+       *
+       * O envio que para no meio devolve `deferred` (o estado que já existe) e
+       * registra AQUI a bolha em que parou: é o que a leitura do ramo precisa
+       * para reagendar o MESMO job e logar quantas saíram. A caixa (e não um
+       * `let` solto) é de propósito: `let` atribuído só dentro do `send` da
+       * cadeia é estreitado para `null` pelo TypeScript, e o `!== null` vira
+       * `never` — o erro que aparece como "property does not exist on type never".
+       */
+      const paradaDoPasso: { atual: { until: Date; bolhasEnviadas: number } | null } = { atual: null };
+      const lerParadaDoPasso = (): { until: Date; bolhasEnviadas: number } | null => paradaDoPasso.atual;
       let desfecho: EnvioFixoDesfecho;
       try {
         desfecho = await sendFixedOutbound(
@@ -1203,6 +1213,9 @@ async function runFlowDrivenTurn(
           // passo de uma redação só: o envio segue sem escolha, como antes.
           passo.tipo === 'texto' ? passo.variacoes : undefined,
           passo.tipo === 'texto' && passo.textoAntesDoAudio === true,
+          (pausa) => {
+            paradaDoPasso.atual = pausa;
+          },
         );
       } catch (err) {
         // #3813 — CORRIDA: o compromisso nasceu entre a leitura acima e o
@@ -1232,11 +1245,12 @@ async function runFlowDrivenTurn(
       // motivo falso, porque o worker estava vivo e o envio só esperava a
       // janela abrir. Uma noite de sábado com domingo fechado (33h) já passava
       // do orçamento na `main`; a faixa de envio por agente chega a 159h.
+      const pausaDoPasso = lerParadaDoPasso();
       if (desfecho.kind === 'sent') {
         await complete(pool, { jobId:job.id,jobClaim:claimOfJob(job), organizationId: target.tenantId, enrollmentId, nodeId, result: { kind: 'sent' } });
       } else if (desfecho.kind === 'skipped') {
         await complete(pool,{jobId:job.id,jobClaim:claimOfJob(job),organizationId:target.tenantId,enrollmentId,nodeId,result:{kind:'skipped',reason:'O envio foi recusado pelas regras do atendimento.'}});
-      } else if (desfecho.kind === 'pausado') {
+      } else if (pausaDoPasso !== null) {
         // #6130 — A PAUSA NO MEIO DO PASSO: o que já saiu fica, o resto NÃO sai.
         //
         // Três escolhas, e cada uma fecha um jeito de o defeito voltar:
@@ -1245,7 +1259,9 @@ async function runFlowDrivenTurn(
         //    começo (`pessoa_no_comando`): o passo não avança, `steps_taken` não
         //    sobe, `next_eval_at` vai para a reconferência e o evento
         //    `action_deferred` é prova de vida do dead-man. `skipped` CANCELARIA
-        //    a inscrição — pausa não é recusa do fluxo.
+        //    a inscrição — pausa não é recusa do fluxo. O desfecho continua sendo
+        //    um dos TRÊS do tipo: a pausa lê a mesma régua do portão, e a cerca
+        //    de desfecho terminal não abre exceção.
         // 2. `rescheduleJob`, e não `rescheduleReentry`: o job adiado é o MESMO,
         //    sem gastar tentativa. O cron de reagendamento criaria um job de id
         //    novo, e a identidade do ledger é `(job_id, seq)` — a bolha 1 seria
@@ -1254,15 +1270,15 @@ async function runFlowDrivenTurn(
         //    o worker não deve concluí-lo nem re-tentá-lo (mesmo contrato de
         //    `devolverJobPeloTetoDoDia`).
         const agora = clock();
-        await complete(pool,{jobId:job.id,jobClaim:claimOfJob(job),organizationId:target.tenantId,enrollmentId,nodeId,result:{kind:'deferred',until:desfecho.until,reason:'pessoa_no_comando',janelaRegulatoria:false}});
+        await complete(pool,{jobId:job.id,jobClaim:claimOfJob(job),organizationId:target.tenantId,enrollmentId,nodeId,result:{kind:'deferred',until:pausaDoPasso.until,reason:'pessoa_no_comando',janelaRegulatoria:false}});
         const reenfileirado = await rescheduleJob(pool, job.id, ctx.workerId, {
-          delayMs: Math.max(desfecho.until.getTime() - agora.getTime(), 1_000),
+          delayMs: Math.max(pausaDoPasso.until.getTime() - agora.getTime(), 1_000),
           reason: 'pausa da IA no meio do passo — as bolhas restantes esperam a reconferência',
           acquiredAt: carimboExigido(claimOfJob(job)),
         });
         runLog.info('passo do fluxo adiado no meio — as bolhas restantes não saem enquanto a IA estiver pausada', {
-          bolhas_enviadas: desfecho.bolhasEnviadas,
-          reconferir_em: desfecho.until.toISOString(),
+          bolhas_enviadas: pausaDoPasso.bolhasEnviadas,
+          reconferir_em: pausaDoPasso.until.toISOString(),
           reenfileirado: reenfileirado !== null,
           node_id: nodeId,
         });
@@ -1935,6 +1951,15 @@ async function sendFixedOutbound(
   variacoes?: readonly string[],
   /** #5277 — ver `PassoSemIa.textoAntesDoAudio`. */
   textoAntesDoAudio = false,
+  /**
+   * #6130 — O PASSO QUE PAROU NO MEIO, FORA DO TIPO DO DESFECHO.
+   *
+   * A pausa da IA no meio de um passo multi-bolha devolve o `deferred` que já
+   * existe (mesma `reason` do portão do começo), mas o job adiado é o MESMO e a
+   * bolha interrompida é informação de quem chamou — não cabem nos três estados
+   * da cerca de desfecho terminal. Por isso sai por aqui, e só quando parou.
+   */
+  aoPararNoMeio?: (pausa: { until: Date; bolhasEnviadas: number }) => void,
 ): Promise<EnvioFixoDesfecho> {
   const { tenantId, leadId, channelSessionId, conversationId } = target;
   const runLog = withFields(deps.log, { job_id: job.id, tenant_id: tenantId, lead_id: leadId });
@@ -2068,10 +2093,18 @@ async function sendFixedOutbound(
    * fica registrada nesta variável e é devolvida logo depois da cadeia — antes
    * de qualquer leitura do veto, porque a pausa não é veto: é espera.
    */
-  let paradaNoMeio:
+  type ParadaNoMeio =
     | { tipo: 'adiada'; until: Date; bolhasEnviadas: number }
-    | { tipo: 'cancelada'; bolhasEnviadas: number }
-    | null = null;
+    | { tipo: 'cancelada'; bolhasEnviadas: number };
+  /**
+   * A caixa (e não um `let` solto) é deliberada: variável só atribuída dentro do
+   * `send` da cadeia é estreitada para `null` pelo TypeScript, e o `!== null` da
+   * leitura depois da cadeia vira `never` — o typecheck quebra com "property does
+   * not exist on type never". A leitura passa por uma função tipada, que devolve
+   * o tipo declarado.
+   */
+  const estadoDaParada: { atual: ParadaNoMeio | null } = { atual: null };
+  const lerParadaNoMeio = (): ParadaNoMeio | null => estadoDaParada.atual;
 
   const chain = await runBeforeSend({
     pool,
@@ -2188,7 +2221,7 @@ async function sendFixedOutbound(
             );
             if (pessoa === null) return false;
             if (pessoa.kind === 'cancelada') {
-              paradaNoMeio = { tipo: 'cancelada', bolhasEnviadas: indice };
+              estadoDaParada.atual = { tipo: 'cancelada', bolhasEnviadas: indice };
               runLog.info('passo do fluxo encerrado no meio — a política de handoff manda cancelar', {
                 bolhas_enviadas: indice,
                 bolhas_do_passo: bolhas.length,
@@ -2196,7 +2229,7 @@ async function sendFixedOutbound(
               });
               return true;
             }
-            paradaNoMeio = { tipo: 'adiada', until: pessoa.ate, bolhasEnviadas: indice };
+            estadoDaParada.atual = { tipo: 'adiada', until: pessoa.ate, bolhasEnviadas: indice };
             runLog.info('passo do fluxo interrompido no meio — a IA está pausada sem ninguém assumir', {
               bolhas_enviadas: indice,
               bolhas_do_passo: bolhas.length,
@@ -2253,9 +2286,19 @@ async function sendFixedOutbound(
   // esperam a reconferência. Ler o veto primeiro devolveria o passo ao caminho
   // de `skipped` (que CANCELA a inscrição) ou de re-tentativa (que faria o
   // passo terminar quando a pausa acabar).
+  const paradaNoMeio = lerParadaNoMeio();
   if (paradaNoMeio !== null) {
     if (paradaNoMeio.tipo === 'cancelada') return { kind: 'skipped' };
-    return { kind: 'pausado', until: paradaNoMeio.until, bolhasEnviadas: paradaNoMeio.bolhasEnviadas };
+    // A bolha interrompida vai para quem chamou (o job adiado é o MESMO, sem
+    // gastar tentativa) e o desfecho volta como `deferred` — um dos três estados
+    // do tipo, com a `reason` do portão do começo do passo.
+    aoPararNoMeio?.({ until: paradaNoMeio.until, bolhasEnviadas: paradaNoMeio.bolhasEnviadas });
+    return {
+      kind: 'deferred',
+      until: paradaNoMeio.until,
+      reason: 'pessoa_no_comando',
+      janelaRegulatoria: false,
+    };
   }
 
   if (chain.status === 'vetoed') {
