@@ -1148,7 +1148,14 @@
      * de boas-vindas. O clique envia o rótulo como mensagem do visitante, pelo mesmo caminho dos
      * botões de opção. O ícone é desenhado por nó de SVG a partir do NOME que veio da
      * configuração; o rótulo entra como texto.
+     *
+     * `descricao` (opcional) é a segunda linha do cartão, só visual. `comResposta` marca o atalho
+     * que tem resposta pronta no servidor: o clique manda também o ÍNDICE dele, e a resposta
+     * volta no próprio envio (o texto dela nunca está na página).
      */
+    // O índice do atalho com resposta pronta que está sendo enviado agora (só durante o clique).
+    var atalhoEscolhido = null;
+
     function mostrarAtalhos() {
       if (grupoDeAtalhos || atalhos.length === 0) return;
       var grupo = criar(doc, "div", "atalhos", null);
@@ -1163,9 +1170,19 @@
           quadro.appendChild(criarIcone(doc, ICONES_DE_ATALHO[atalho.icone]));
           btn.appendChild(quadro);
         }
-        btn.appendChild(criar(doc, "span", "atalho-rotulo", rotulo));
+        var descricao = typeof atalho.descricao === "string" ? atalho.descricao.trim() : "";
+        if (descricao !== "") {
+          var textos = criar(doc, "span", "atalho-textos", null);
+          textos.appendChild(criar(doc, "span", "atalho-rotulo", rotulo));
+          textos.appendChild(criar(doc, "span", "atalho-descricao", descricao));
+          btn.appendChild(textos);
+        } else {
+          btn.appendChild(criar(doc, "span", "atalho-rotulo", rotulo));
+        }
+        // O índice é o da lista da configuração (a mesma que o servidor lê), não o da tela.
+        var indice = atalho.comResposta === true ? tema.atalhos.indexOf(atalho) : -1;
         btn.addEventListener("click", function () {
-          escolherOpcao(rotulo);
+          escolherOpcao(rotulo, indice);
         });
         grupo.appendChild(btn);
       });
@@ -1183,13 +1200,17 @@
      * Clique num botão de opção: o rótulo vai como mensagem do visitante, pelo MESMO caminho do
      * texto digitado e das respostas rápidas (`enviarDoCampo`), que também tira os botões. O que
      * o visitante já tinha digitado no campo é guardado e devolvido.
+     *
+     * `atalho` (só nos atalhos com resposta pronta) é o índice que acompanha a mensagem.
      */
-    function escolherOpcao(rotulo) {
+    function escolherOpcao(rotulo, atalho) {
       // Sem como enviar agora, o clique não faz nada E os botões ficam onde estão.
       if (estado.enviando || estado.encerrado || !estado.conversa) return;
       var rascunho = ui.texto.value;
       ui.texto.value = rotulo;
+      atalhoEscolhido = typeof atalho === "number" && atalho >= 0 ? atalho : null;
       enviarDoCampo();
+      atalhoEscolhido = null;
       ui.texto.value = rascunho;
       // O botão clicado saiu da tela: o foco vai para o campo, e não se perde no documento.
       ui.texto.focus();
@@ -1679,6 +1700,8 @@
         if (estado.contato) corpo.contato = estado.contato;
         var contexto = contextoParaEnvio(estado.contexto);
         if (contexto) corpo.contexto = contexto;
+        // Atalho com resposta pronta: só o índice vai; o servidor tira o texto da configuração.
+        if (typeof m.atalho === "number") corpo.atalho = m.atalho;
       }
 
       pedirJson(ROTA_MENSAGENS, "POST", corpo, estado.token).then(
@@ -1690,12 +1713,23 @@
             atualizarEstado(m);
             estado.primeiraEnviada = true;
             estado.cargaComEnvioOk = true;
-            mostrarAvisoSemAgente();
-            mostrarDigitando();
+            // A resposta pronta do atalho volta no próprio envio: aparece já, sem "digitando" (não
+            // há turno a esperar) e sem o aviso de "sem agente" (a resposta está na tela). O fluxo
+            // traz a mesma linha depois, e ela é ignorada pelo id.
+            var pronta = r.corpo && r.corpo.data ? r.corpo.data.resposta : null;
+            var temPronta = !!pronta && typeof pronta.id === "string" && typeof pronta.texto === "string";
+            if (!temPronta) {
+              mostrarAvisoSemAgente();
+              mostrarDigitando();
+            }
             gravarFlagIniciada(armazenamento, chave);
             var novo = r.corpo && r.corpo.data && r.corpo.data.token_novo;
             if (typeof novo === "string" && novo !== "") trocarToken(novo);
             if (estado.ultimaFalha === m) estado.ultimaFalha = null;
+            if (temPronta && recebidos[pronta.id] !== true) {
+              recebidos[pronta.id] = true;
+              mostrarResposta(pronta);
+            }
             return;
           }
           m.estado = "falhou";
@@ -1760,6 +1794,7 @@
         m.linha = criarLinhaDoVisitante(m);
         adicionarLinha(m.linha);
       }
+      if (atalhoEscolhido !== null) m.atalho = atalhoEscolhido;
       ui.texto.value = "";
       removerRespostasRapidas();
       // O visitante respondeu (clicando numa opção ou digitando outra coisa): os botões saem.

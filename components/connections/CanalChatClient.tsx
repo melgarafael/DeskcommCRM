@@ -124,11 +124,17 @@ interface AtalhoDoChat {
   rotulo: string;
   icone: IconeDeAtalho;
   secundario?: boolean;
+  /** Segunda linha do cartão, só visual. */
+  descricao?: string;
+  /** Resposta pronta: texto fixo que responde ao primeiro clique, sem o agente de IA. */
+  resposta?: string;
 }
 
 /** Mesmos tetos do servidor (`atalhos` em `lib/channels/webchat/config.ts`). */
 const MAXIMO_DE_ATALHOS = 8;
 const MAXIMO_DO_ROTULO_DO_ATALHO = 60;
+const MAXIMO_DA_DESCRICAO_DO_ATALHO = 60;
+const MAXIMO_DA_RESPOSTA_DO_ATALHO = 500;
 
 /** O nome de cada ícone na tela. A chave é o valor que vai para o servidor. */
 const NOME_DO_ICONE: Record<IconeDeAtalho, string> = {
@@ -146,12 +152,17 @@ const NOME_DO_ICONE: Record<IconeDeAtalho, string> = {
   estrela: "Estrela",
 };
 
-/** Os atalhos como o servidor os compara: rótulo aparado e `secundario` só quando marcado. */
+/**
+ * Os atalhos como o servidor os compara: rótulo aparado, `secundario` só quando marcado, e
+ * descrição e resposta pronta só quando preenchidas (campo em branco não vai: é o jeito de tirar).
+ */
 function atalhosParaEnviar(lista: AtalhoDoChat[]): AtalhoDoChat[] {
   return lista.map((a) => ({
     rotulo: a.rotulo.trim(),
     icone: a.icone,
     ...(a.secundario === true ? { secundario: true } : {}),
+    ...((a.descricao ?? "").trim() !== "" ? { descricao: (a.descricao ?? "").trim() } : {}),
+    ...((a.resposta ?? "").trim() !== "" ? { resposta: (a.resposta ?? "").trim() } : {}),
   }));
 }
 
@@ -433,7 +444,12 @@ function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promis
   const [atalhos, setAtalhos] = useState<AtalhoDoChat[]>(atalhosIniciais);
   const atalhosValidos = atalhos.every((a) => {
     const rotulo = a.rotulo.trim();
-    return rotulo.length >= 1 && rotulo.length <= MAXIMO_DO_ROTULO_DO_ATALHO;
+    return (
+      rotulo.length >= 1 &&
+      rotulo.length <= MAXIMO_DO_ROTULO_DO_ATALHO &&
+      (a.descricao ?? "").trim().length <= MAXIMO_DA_DESCRICAO_DO_ATALHO &&
+      (a.resposta ?? "").trim().length <= MAXIMO_DA_RESPOSTA_DO_ATALHO
+    );
   });
   const atalhosMudaram =
     JSON.stringify(atalhosParaEnviar(atalhos)) !== JSON.stringify(atalhosParaEnviar(atalhosIniciais));
@@ -1063,6 +1079,8 @@ function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promis
             "Cartões com ícone que o visitante toca no lugar de digitar. O toque envia o texto do atalho como mensagem dele. Aparecem antes da primeira mensagem e tomam o lugar das respostas rápidas.",
           )}
         </p>
+        <p className="text-xs text-muted-foreground">{t("Descrição (opcional): segunda linha, pequena, no cartão do atalho. Só aparece na tela; a mensagem enviada continua sendo o texto do atalho.")}</p>
+        <p className="text-xs text-muted-foreground">{t("Resposta pronta (opcional): texto fixo que o chat envia na hora quando o visitante toca no atalho como primeira mensagem, sem passar pelo agente de IA. O agente entra a partir da mensagem seguinte. Aceita linhas [[Texto do botão]] e endereços de páginas.")}</p>
         {atalhos.length === 0 && (
           <p className="text-xs text-muted-foreground">{t("Nenhum atalho. A janela abre sem atalhos.")}</p>
         )}
@@ -1078,6 +1096,29 @@ function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promis
                   value={atalho.rotulo}
                   maxLength={MAXIMO_DO_ROTULO_DO_ATALHO}
                   onChange={(e) => trocarAtalho(indice, { rotulo: e.target.value })}
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor={`canal-chat-atalho-descricao-${indice}`}>
+                  {t("Descrição do atalho {n} (opcional)").replace("{n}", String(indice + 1))}
+                </Label>
+                <Input
+                  id={`canal-chat-atalho-descricao-${indice}`}
+                  value={atalho.descricao ?? ""}
+                  maxLength={MAXIMO_DA_DESCRICAO_DO_ATALHO}
+                  onChange={(e) => trocarAtalho(indice, { descricao: e.target.value })}
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor={`canal-chat-atalho-resposta-${indice}`}>
+                  {t("Resposta pronta do atalho {n} (opcional)").replace("{n}", String(indice + 1))}
+                </Label>
+                <Textarea
+                  id={`canal-chat-atalho-resposta-${indice}`}
+                  rows={3}
+                  value={atalho.resposta ?? ""}
+                  maxLength={MAXIMO_DA_RESPOSTA_DO_ATALHO}
+                  onChange={(e) => trocarAtalho(indice, { resposta: e.target.value })}
                 />
               </div>
               <div className="flex flex-wrap items-end gap-3">

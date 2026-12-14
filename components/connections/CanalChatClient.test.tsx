@@ -1183,3 +1183,73 @@ it("aceite sem o passo com aberturas pelo botão: a tela avisa que o passo de ac
   const secao = screen.getByRole("heading", { name: "Tema da janela" }).closest("section")!;
   expect(within(secao).getByRole("alert").textContent).toContain("botões de agente");
 });
+
+it("atalhos: descrição e resposta pronta carregam o que está salvo, e a tela explica o que cada uma faz", async () => {
+  h.get.mockResolvedValue({
+    data: {
+      ...comConexao,
+      tema: {
+        atalhos: [
+          { rotulo: "Quero um orçamento", icone: "obra", descricao: "Obras e reformas", resposta: "Claro! Para qual cidade?" },
+          { rotulo: "Onde comprar", icone: "loja" },
+        ],
+      },
+    },
+  });
+  mount();
+  const descricao = (await screen.findByLabelText("Descrição do atalho 1 (opcional)")) as HTMLInputElement;
+  const resposta = screen.getByLabelText("Resposta pronta do atalho 1 (opcional)") as HTMLTextAreaElement;
+  expect(descricao.value).toBe("Obras e reformas");
+  expect(resposta.value).toBe("Claro! Para qual cidade?");
+  // Os mesmos tetos do servidor.
+  expect(descricao.maxLength).toBe(60);
+  expect(resposta.maxLength).toBe(500);
+  expect((screen.getByLabelText("Descrição do atalho 2 (opcional)") as HTMLInputElement).value).toBe("");
+  expect((screen.getByLabelText("Resposta pronta do atalho 2 (opcional)") as HTMLTextAreaElement).value).toBe("");
+  // Nada mudou ainda.
+  expect((screen.getByRole("button", { name: "Salvar atalhos" }) as HTMLButtonElement).disabled).toBe(true);
+
+  const secao = screen.getByRole("heading", { name: "Atalhos da boas-vindas" }).closest("section")!;
+  expect(secao.textContent).toContain("sem passar pelo agente de IA");
+  expect(secao.textContent).toContain("O agente entra a partir da mensagem seguinte");
+  expect(secao.textContent).toContain("a mensagem enviada continua sendo o texto do atalho");
+});
+
+it("atalhos: descrição e resposta pronta vão aparadas, e campo em branco não vai (é o jeito de tirar)", async () => {
+  h.get.mockResolvedValue({
+    data: {
+      ...comConexao,
+      tema: {
+        atalhos: [
+          { rotulo: "Quero um orçamento", icone: "obra", descricao: "Obras e reformas", resposta: "Claro! Para qual cidade?" },
+          { rotulo: "Onde comprar", icone: "loja" },
+        ],
+      },
+    },
+  });
+  h.patch.mockResolvedValue({ data: {} });
+  mount();
+  // Limpar a descrição do primeiro tira o campo; o segundo ganha descrição e resposta de várias linhas.
+  fireEvent.change(await screen.findByLabelText("Descrição do atalho 1 (opcional)"), { target: { value: "   " } });
+  fireEvent.change(screen.getByLabelText("Descrição do atalho 2 (opcional)"), { target: { value: "  Lojas e revendas " } });
+  fireEvent.change(screen.getByLabelText("Resposta pronta do atalho 2 (opcional)"), {
+    target: { value: "  Temos lojas em duas cidades:\n[[Campinas]]\n[[Santos]]  " },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Salvar atalhos" }));
+
+  await waitFor(() =>
+    expect(h.patch).toHaveBeenCalledWith(ROTA, {
+      tema: {
+        atalhos: [
+          { rotulo: "Quero um orçamento", icone: "obra", resposta: "Claro! Para qual cidade?" },
+          {
+            rotulo: "Onde comprar",
+            icone: "loja",
+            descricao: "Lojas e revendas",
+            resposta: "Temos lojas em duas cidades:\n[[Campinas]]\n[[Santos]]",
+          },
+        ],
+      },
+    }),
+  );
+});

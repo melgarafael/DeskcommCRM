@@ -485,6 +485,45 @@ describe("temaDoChatSchema: atalhos", () => {
       { rotulo: "Oi", icone: "chat" },
     ]);
   });
+
+  it("descrição e resposta pronta são opcionais: sem elas o atalho sai como sempre saiu", () => {
+    expect(temaDoChatSchema.parse({ atalhos: [atalho] }).atalhos).toEqual([atalho]);
+  });
+
+  it("aceita descrição de 1 a 60 e resposta pronta de 1 a 500, aparadas", () => {
+    const lido = temaDoChatSchema.parse({
+      atalhos: [{ ...atalho, descricao: "  Construtora, engenharia e outros ", resposta: "  Claro! Para qual cidade?  " }],
+    });
+    expect(lido.atalhos).toEqual([
+      { ...atalho, descricao: "Construtora, engenharia e outros", resposta: "Claro! Para qual cidade?" },
+    ]);
+    expect(temaDoChatSchema.safeParse({ atalhos: [{ ...atalho, descricao: "a".repeat(60) }] }).success).toBe(true);
+    expect(temaDoChatSchema.safeParse({ atalhos: [{ ...atalho, resposta: "a".repeat(500) }] }).success).toBe(true);
+  });
+
+  it("a resposta pronta aceita várias linhas, linhas [[...]] e endereço; a quebra do Windows vira a comum", () => {
+    const resposta = "Temos lojas em duas cidades:\r\nhttps://exemplo.com/lojas\r\n[[Campinas]]\r\n[[Santos]]";
+    expect(temaDoChatSchema.parse({ atalhos: [{ ...atalho, resposta }] }).atalhos![0]!.resposta).toBe(
+      "Temos lojas em duas cidades:\nhttps://exemplo.com/lojas\n[[Campinas]]\n[[Santos]]",
+    );
+  });
+
+  it.each([
+    ["descrição vazia", { descricao: "" }],
+    ["descrição só de espaços", { descricao: "   " }],
+    ["descrição com 61 caracteres", { descricao: "a".repeat(61) }],
+    ["descrição com quebra de linha", { descricao: "Uma\nDuas" }],
+    ["descrição com inversão de direção (U+202E)", { descricao: "Sim \u202Eoãn" }],
+    ["descrição que não é texto", { descricao: 1 }],
+    ["resposta vazia", { resposta: "" }],
+    ["resposta só de espaços e quebras", { resposta: " \n " }],
+    ["resposta com 501 caracteres", { resposta: "a".repeat(501) }],
+    ["resposta com caractere nulo", { resposta: "Oi\u0000" }],
+    ["resposta com inversão de direção (U+202E)", { resposta: "Sim \u202Eoãn" }],
+    ["resposta que não é texto", { resposta: ["Oi"] }],
+  ])("recusa %s", (_nome, extra) => {
+    expect(temaDoChatSchema.safeParse({ atalhos: [{ ...atalho, ...extra }] }).success).toBe(false);
+  });
 });
 
 describe("temaDoChatSchema: texto_sobre_cor", () => {

@@ -73,6 +73,13 @@ export interface AtalhoDaJanela {
   rotulo: string;
   icone: IconeDeAtalho;
   secundario: boolean;
+  /** A segunda linha do cartão. Só existe quando a configuração a traz. */
+  descricao?: string;
+  /**
+   * O atalho tem resposta pronta. Só o sinal vai para a página (a janela manda o índice no
+   * clique); o texto da resposta fica no servidor. Só existe quando a configuração a traz.
+   */
+  comResposta?: true;
 }
 
 /** O tema da janela, já resolvido. `null` = sem tema: a janela de sempre. */
@@ -120,6 +127,8 @@ export function temaDaJanela(config: ConfiguracaoDoChat, tema: TemaDoChat): Tema
     rotulo: a.rotulo,
     icone: a.icone,
     secundario: a.secundario === true,
+    ...(typeof a.descricao === "string" && a.descricao.trim() !== "" ? { descricao: a.descricao.trim() } : {}),
+    ...(typeof a.resposta === "string" && a.resposta.trim() !== "" ? { comResposta: true as const } : {}),
   }));
   const pediuAceiteAoEnviar = tema.aceite_ao_enviar === true;
   if (
@@ -309,6 +318,8 @@ html.tema body { color: #15203b; background: #f3f6fc; }
   box-shadow: 0 8px 18px -10px rgba(var(--cor-2-rgb), .7); }
 .tema .atalho-icone { display: grid; flex: none; place-items: center; width: 32px; height: 32px;
   border-radius: 10px; background: var(--cor-2-suave); color: var(--cor-2-icone); }
+.tema .atalho-textos { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tema .atalho-descricao { color: #5b6781; font-size: .7rem; font-weight: 400; line-height: 1.3; }
 .tema .atalho-secundario { grid-column: 1 / -1; justify-content: center; border-style: dashed; background: none;
   color: #5b6781; font-weight: 400; text-align: center; }
 .tema .atalho:disabled, .tema .opcao:disabled { opacity: .6; cursor: default; }

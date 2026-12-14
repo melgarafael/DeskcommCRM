@@ -6,6 +6,11 @@
  * corpo só traz o id da mensagem (idempotente) e o texto.
  *
  * Grava e enfileira, e responde 201 sem esperar a IA: a ingestão cuida do resto.
+ *
+ * `atalho` (opcional) é o ÍNDICE do atalho da boas-vindas que o visitante tocou. O texto da
+ * resposta pronta sai da configuração do canal no servidor, nunca do corpo; índice que não existe,
+ * atalho sem resposta ou texto diferente do rótulo: mensagem comum. Quando a resposta pronta sai,
+ * ela volta em `resposta` (`{ id, texto, em }`, o formato do evento do fluxo).
  */
 import { z } from "zod";
 
@@ -14,6 +19,7 @@ import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { conexaoPeloId, tokenDoBearer } from "@/lib/channels/webchat/conexao-pela-chave";
 import { descreverErro, lerCorpoJson } from "@/lib/channels/webchat/entrada-publica";
 import { ingerirMensagemDoChat } from "@/lib/channels/webchat/ingest";
+import { respostaProntaDoAtalho } from "@/lib/channels/webchat/resposta-pronta";
 import { assinarTokenDeVisitante, lerTokenDeVisitante } from "@/lib/channels/webchat/token";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -82,6 +88,8 @@ const corpoSchema = z
     aceite: z.object({ versao: z.string().trim().min(1).max(40) }).optional(),
     contato: contatoSchema.optional(),
     contexto: contextoSchema.optional(),
+    // Só o índice (a lista tem no máximo 8 atalhos). O texto da resposta nunca vem do corpo.
+    atalho: z.number().int().min(0).max(7).optional(),
   })
   .strict();
 
@@ -145,6 +153,9 @@ export async function POST(req: Request) {
     // Conexão arquivada, organização suspensa ou módulo desligado: o mesmo 404 da chave.
     if (!conexao) return fail("not_found", "Not found.", 404);
 
+    // A resposta pronta sai da configuração gravada (o tema do canal), conferida com o rótulo.
+    const respostaPronta = respostaProntaDoAtalho(conexao.tema, corpo.atalho, corpo.texto);
+
     const resultado = await ingerirMensagemDoChat(admin, {
       organizationId: conexao.organizationId,
       channelSessionId: conexao.id,
@@ -157,6 +168,7 @@ export async function POST(req: Request) {
       ...(corpo.contato ? { contato: corpo.contato } : {}),
       ...(corpo.contexto ? { contexto: corpo.contexto } : {}),
       coleta: conexao.config.coleta,
+      ...(respostaPronta ? { respostaPronta } : {}),
     });
     // Primeira mensagem sem aceite ou sem campo obrigatório: 422 genérico, nada foi criado.
     if (resultado.status === "recusada") return fail("validation_failed", "Dados inválidos.", 422);
@@ -165,6 +177,8 @@ export async function POST(req: Request) {
       {
         mensagem_id: corpo.mensagem_id,
         status: resultado.status,
+        // A resposta pronta do atalho, já gravada: a janela mostra na hora, sem esperar o fluxo.
+        ...(resultado.resposta ? { resposta: resultado.resposta } : {}),
         // Token perto do vencimento: o navegador troca pelo novo, com o mesmo visitante.
         ...(visitante.renovar
           ? {

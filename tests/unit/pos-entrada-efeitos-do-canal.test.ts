@@ -663,6 +663,50 @@ describe("despacho do agente", () => {
     rpcErro = { message: "rpc fora do ar" };
     await expect(rodar()).resolves.toBeUndefined();
   });
+
+  // ─── Resposta própria do canal (chat no site: atalho com resposta pronta) ───
+  it("canal que respondeu por conta própria: o turno NÃO é pedido para esta mensagem", async () => {
+    const respostaDoCanal = vi.fn(async () => true);
+    await rodar({ respostaDoCanal });
+    expect(respostaDoCanal).toHaveBeenCalledTimes(1);
+    expect(sequencia).not.toContain("rpc:ai_agent.dispatch_requested");
+  });
+
+  it("a resposta do canal vem DEPOIS do nascimento do lead e do follow-up, e o dreno ainda roda", async () => {
+    const respostaDoCanal = vi.fn(async () => true);
+    await rodar({ respostaDoCanal });
+    expect(garantirLeadDaConversa).toHaveBeenCalledTimes(1);
+    const ordemDe = (m: { mock: { invocationCallOrder: number[] } }) => m.mock.invocationCallOrder[0]!;
+    expect(ordemDe(garantirLeadDaConversa)).toBeLessThan(ordemDe(respostaDoCanal));
+    expect(ordemDe(vi.mocked(acelerarFollowupDoInbound))).toBeLessThan(ordemDe(respostaDoCanal));
+    expect(ordemDe(respostaDoCanal)).toBeLessThan(ordemDe(vi.mocked(drenarEventosDoInbound)));
+  });
+
+  it("canal que NÃO respondeu (`false`): o turno é pedido como sempre", async () => {
+    const respostaDoCanal = vi.fn(async () => false);
+    await rodar({ respostaDoCanal });
+    expect(respostaDoCanal).toHaveBeenCalledTimes(1);
+    expect(sequencia).toContain("rpc:ai_agent.dispatch_requested");
+  });
+
+  it("resposta do canal que lança: a ingestão não cai e o turno é pedido", async () => {
+    const respostaDoCanal = vi.fn(async () => {
+      throw new Error("envio fora do ar");
+    });
+    await expect(rodar({ respostaDoCanal })).resolves.toBeUndefined();
+    expect(sequencia).toContain("rpc:ai_agent.dispatch_requested");
+  });
+
+  it("sem id de mensagem, a resposta do canal nem é tentada", async () => {
+    const respostaDoCanal = vi.fn(async () => true);
+    await rodar({ messageId: null, respostaDoCanal });
+    expect(respostaDoCanal).not.toHaveBeenCalled();
+  });
+
+  it("sem resposta do canal (todos os outros canais), o turno é pedido: nada muda", async () => {
+    await rodar();
+    expect(sequencia.filter((p) => p === "rpc:ai_agent.dispatch_requested")).toHaveLength(1);
+  });
 });
 
 describe("nascimento do lead", () => {

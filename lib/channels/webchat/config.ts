@@ -182,6 +182,13 @@ export type ConfiguracaoDoChat = z.infer<typeof configuracaoDoChatSchema>;
 /** Caractere de controle ou marca de direção: a mesma régua que a rota de mensagens recusa. */
 const CONTROLE_OU_DIRECAO = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
 
+/**
+ * O mesmo de `CONTROLE_OU_DIRECAO`, menos tab e quebra de linha: é a régua do texto que sai como
+ * mensagem de várias linhas (a resposta pronta de um atalho pode trazer linhas `[[...]]`).
+ */
+const CONTROLE_OU_DIRECAO_FORA_DE_LINHA =
+  /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+
 /** Texto curto do tema, ou `""` como pedido de tirar (a rota mescla: campo omitido não apaga). */
 function textoCurtoOuVazio(maximo: number) {
   return z.union([z.string().trim().min(1).max(maximo), z.literal("")]);
@@ -260,6 +267,13 @@ export const temaDoChatSchema = z
      *
      * O rótulo vai como mensagem, então segue a régua da rota de mensagens: sem caractere de
      * controle nem marca de direção (um rótulo assim seria recusado no envio).
+     *
+     * `descricao` é a segunda linha, pequena, do cartão: só visual (o que vai como mensagem
+     * continua sendo o rótulo).
+     *
+     * `resposta` é a resposta pronta: texto fixo que responde ao PRIMEIRO clique do visitante sem
+     * chamar modelo (ver `resposta-pronta.ts`). Pode ter várias linhas, linhas `[[...]]` (viram
+     * botões) e endereços (viram cartões). Não vai para a página: fica no servidor.
      */
     atalhos: z
       .array(
@@ -273,6 +287,24 @@ export const temaDoChatSchema = z
               .refine((v) => !CONTROLE_OU_DIRECAO.test(v)),
             icone: z.enum(ICONES_DE_ATALHO),
             secundario: z.boolean().optional(),
+            descricao: z
+              .string()
+              .trim()
+              .min(1)
+              .max(60)
+              .refine((v) => !CONTROLE_OU_DIRECAO.test(v))
+              .optional(),
+            resposta: z
+              .string()
+              .transform((v) => v.replace(/\r\n?/g, "\n").trim())
+              .pipe(
+                z
+                  .string()
+                  .min(1)
+                  .max(500)
+                  .refine((v) => !CONTROLE_OU_DIRECAO_FORA_DE_LINHA.test(v)),
+              )
+              .optional(),
           })
           .strict(),
       )
