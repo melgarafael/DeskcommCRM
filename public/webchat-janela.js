@@ -1849,7 +1849,7 @@
         concluido = true;
         try {
           desenharHistorico(lista);
-        } catch (_erro) {
+        } catch (erro) {
           // Desenhar o que passou não pode segurar a conversa: segue com o que já está na tela.
         }
         depois();
@@ -1860,7 +1860,7 @@
       var pedido;
       try {
         pedido = pedirJson(ROTA_HISTORICO, "GET", null, estado.token);
-      } catch (_erro) {
+      } catch (erro) {
         seguir([]);
         return;
       }
