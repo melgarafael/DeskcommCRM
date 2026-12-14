@@ -92,6 +92,8 @@ interface Bancada {
   agendados: Array<{ fn: () => void; ms: number }>;
   /** Empurra mais eventos: a próxima abertura do fluxo (a janela reabre sozinha) os entrega. */
   proximosEventos: (pedacos: string[]) => void;
+  /** A próxima abertura do fluxo recebe esta resposta pronta (um 401, por exemplo), e não um fluxo. */
+  proximaRespostaDoFluxo: (resposta: { status: number }) => void;
 }
 
 const esperarTudo = () => new Promise<void>((r) => setTimeout(r, 0));
@@ -141,7 +143,7 @@ async function abrirJanela(tudo: ConfiguracaoDoChat & TemaDoChat, opcoes: Opcoes
     }).html,
   );
   const chamadas: Chamada[] = [];
-  const filas: string[][] = [opcoes.eventos ?? []];
+  const filas: Array<string[] | { status: number }> = [opcoes.eventos ?? []];
   const fetchFn = (url: string, init: Chamada["init"] = {}) => {
     chamadas.push({ url, init });
     if (url.endsWith("/sessao")) {
@@ -156,7 +158,10 @@ async function abrirJanela(tudo: ConfiguracaoDoChat & TemaDoChat, opcoes: Opcoes
         }),
       );
     }
-    if (url.endsWith("/eventos")) return Promise.resolve(stream(filas.shift() ?? []));
+    if (url.endsWith("/eventos")) {
+      const proximo = filas.shift() ?? [];
+      return Promise.resolve(Array.isArray(proximo) ? stream(proximo) : proximo);
+    }
     if (url.endsWith("/abertura")) {
       const corpo = JSON.parse(String(init.body)) as Record<string, unknown>;
       return Promise.resolve(opcoes.abertura ? opcoes.abertura(corpo) : json(201, { data: { status: "aberta" } }));
@@ -193,7 +198,13 @@ async function abrirJanela(tudo: ConfiguracaoDoChat & TemaDoChat, opcoes: Opcoes
     ...opcoes.extras,
   });
   await esperarTudo();
-  return { chamadas, pai, agendados, proximosEventos: (pedacos) => filas.push(pedacos) };
+  return {
+    chamadas,
+    pai,
+    agendados,
+    proximosEventos: (pedacos) => filas.push(pedacos),
+    proximaRespostaDoFluxo: (resposta) => filas.push(resposta),
+  };
 }
 
 function botao(texto: string): HTMLButtonElement {
@@ -958,5 +969,157 @@ describe("indicador de digitação (mostrar_digitando)", () => {
     await reabrirFluxo(b);
     expect(indicador()).toBeNull();
     expect(document.getElementById("webchat-mensagens")!.lastElementChild!.className).toBe("opcoes");
+  });
+});
+
+describe("botões de opção: casos de borda (indisponível, envio em voo, recarga, foco, direção)", () => {
+  const COM_OPCOES = "Qual assunto?\n[[Orçamento]]\n[[Suporte]]";
+
+  function botoesDeOpcao(): HTMLButtonElement[] {
+    return Array.from(document.querySelectorAll<HTMLButtonElement>(".opcoes button"));
+  }
+
+  /** Um envio que fica em voo até o teste soltar. */
+  function envioControlado() {
+    let soltar: (resposta: unknown) => void = () => undefined;
+    const pendente = new Promise((resolver) => {
+      soltar = resolver;
+    });
+    return { pendente, soltar };
+  }
+
+  it("chat indisponível (401 no fluxo) tira os botões de opção", async () => {
+    const b = await abrirJanela(SEM_COLETA, { eventos: [evento("m1", COM_OPCOES)] });
+    await aceitar();
+    expect(botoesDeOpcao()).toHaveLength(2);
+
+    b.proximaRespostaDoFluxo(json(401, { error: { code: "unauthenticated", message: "x" } }));
+    await reabrirFluxo(b);
+
+    expect(document.body.textContent).toContain("Chat indisponível");
+    expect(document.querySelector(".opcoes")).toBeNull();
+  });
+
+  it("chat indisponível por 404 no envio também não deixa botão para trás", async () => {
+    const envio = envioControlado();
+    const b = await abrirJanela(SEM_COLETA, { mensagens: () => envio.pendente });
+    await aceitar();
+    await digitarEEnviar("Oi");
+    // A resposta com opções chega com o envio ainda em voo.
+    b.proximosEventos([evento("m1", COM_OPCOES)]);
+    await reabrirFluxo(b);
+    expect(botoesDeOpcao()).toHaveLength(2);
+
+    envio.soltar(json(404, { error: { code: "not_found", message: "Not found." } }));
+    await esperarTudo();
+    expect(document.body.textContent).toContain("Chat indisponível");
+    expect(document.querySelector(".opcoes")).toBeNull();
+  });
+
+  it("com um envio em voo os botões ficam desabilitados: o clique não some sem efeito", async () => {
+    const envio = envioControlado();
+    const b = await abrirJanela(SEM_COLETA, {
+      mensagens: (corpo) => (corpo.texto === "Oi" ? envio.pendente : json(201, { data: { mensagem_id: corpo.mensagem_id } })),
+    });
+    await aceitar();
+    await digitarEEnviar("Oi");
+    b.proximosEventos([evento("m1", COM_OPCOES)]);
+    await reabrirFluxo(b);
+
+    // Em voo: travados à vista.
+    expect(botoesDeOpcao().map((x) => x.disabled)).toEqual([true, true]);
+    botao("Suporte").click();
+    await esperarTudo();
+    // Nada foi enviado pelo clique, e os botões continuam na tela.
+    expect(corposDeMensagens(b).map((c) => c.texto)).toEqual(["Oi"]);
+    expect(botoesDeOpcao().map((x) => x.textContent)).toEqual(["Orçamento", "Suporte"]);
+
+    // O envio termina: os botões soltam, e o clique agora envia.
+    envio.soltar(json(201, { data: { mensagem_id: "x", status: "queued" } }));
+    await esperarTudo();
+    expect(botoesDeOpcao().map((x) => x.disabled)).toEqual([false, false]);
+    botao("Suporte").click();
+    await esperarTudo();
+    expect(corposDeMensagens(b).map((c) => c.texto)).toEqual(["Oi", "Suporte"]);
+    expect(document.querySelector(".opcoes")).toBeNull();
+  });
+
+  it("clique duplo no mesmo botão envia uma vez só", async () => {
+    const b = await abrirJanela(SEM_COLETA, { eventos: [evento("m1", COM_OPCOES)] });
+    await aceitar();
+    const suporte = botao("Suporte");
+    suporte.click();
+    suporte.click();
+    await esperarTudo();
+    expect(corposDeMensagens(b).map((c) => c.texto)).toEqual(["Suporte"]);
+  });
+
+  it("depois do clique o foco vai para o campo de texto", async () => {
+    await abrirJanela(SEM_COLETA, { eventos: [evento("m1", COM_OPCOES)] });
+    await aceitar();
+    const suporte = botao("Suporte");
+    suporte.focus();
+    suporte.click();
+    await esperarTudo();
+    expect(document.activeElement).toBe(document.getElementById("webchat-texto"));
+  });
+
+  it("os botões da saudação não reaparecem na recarga de quem já começou a conversa", async () => {
+    const guardado = new Map<string, string>([
+      ["webchat:wck_teste", "T0"],
+      ["webchat:wck_teste:iniciada", "1"],
+    ]);
+    await abrirJanela(
+      { ...SEM_COLETA, saudacao: "Olá! Sobre o que é?\n[[Orçamento]]\n[[Suporte]]" },
+      {
+        extras: {
+          armazenamento: {
+            getItem: (k: string) => guardado.get(k) ?? null,
+            setItem: (k: string, v: string) => {
+              guardado.set(k, v);
+            },
+            removeItem: (k: string) => {
+              guardado.delete(k);
+            },
+          },
+        },
+      },
+    );
+    // Quem volta com a marca "iniciada" cai direto na conversa, sem aviso nem coleta.
+    expect(document.getElementById("webchat-form")!.style.display).toBe("flex");
+    // O texto da saudação aparece (sem os marcadores), mas os botões não voltam.
+    expect(linhas("atendente")[0]!.textContent).toBe("Olá! Sobre o que é?");
+    expect(document.querySelector(".opcoes")).toBeNull();
+  });
+
+  it("os botões da saudação aparecem para quem ainda não começou, mesmo com token guardado", async () => {
+    // Token sem a marca "iniciada": o aviso é pedido de novo, e a escolha ainda não foi feita.
+    const guardado = new Map<string, string>([["webchat:wck_teste", "T0"]]);
+    await abrirJanela(
+      { ...SEM_COLETA, saudacao: "Olá!\n[[Orçamento]]" },
+      {
+        extras: {
+          armazenamento: {
+            getItem: (k: string) => guardado.get(k) ?? null,
+            setItem: (k: string, v: string) => {
+              guardado.set(k, v);
+            },
+            removeItem: (k: string) => {
+              guardado.delete(k);
+            },
+          },
+        },
+      },
+    );
+    await aceitar();
+    expect(botoesDeOpcao().map((x) => x.textContent)).toEqual(["Orçamento"]);
+  });
+
+  it("rótulo com inversão de direção (U+202E) não vira botão: a mensagem aparece como veio", async () => {
+    const texto = "Escolha\n[[Sim ‮oãn]]";
+    await abrirJanela(SEM_COLETA, { eventos: [evento("m1", texto)] });
+    await aceitar();
+    expect(document.querySelector(".opcoes")).toBeNull();
+    expect(linhas("atendente")[0]!.querySelector(".msg-texto")!.textContent).toBe(texto);
   });
 });

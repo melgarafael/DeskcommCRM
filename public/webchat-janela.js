@@ -118,6 +118,9 @@
   var LINHA_DE_OPCAO = /^\[\[([\s\S]*)\]\]$/;
   var LIMITE_DE_OPCOES = 8;
   var LIMITE_DO_ROTULO_DA_OPCAO = 60;
+  // Caractere de controle ou marca de direção (bidi) num rótulo: o botão mostraria uma coisa e
+  // enviaria outra. Rótulo assim não vira botão. O U+200D fica de fora: é a liga dos emojis.
+  var CONTROLE_OU_DIRECAO = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
   var ROTULO_DO_GRUPO_DE_OPCOES = "Opções de resposta";
   // Indicador de digitação: quanto tempo os três pontos esperam por uma resposta.
   var TEMPO_MAXIMO_DIGITANDO_MS = 45000;
@@ -176,8 +179,9 @@
    * conversa continua sendo o texto com os marcadores.
    *
    * Marcador no meio do texto não é botão. E o bloco do fim só vale inteiro: rótulo vazio,
-   * rótulo acima de 60 caracteres, mais de 8 botões ou dois marcadores na mesma linha fazem a
-   * mensagem ser mostrada como veio, sem botão nenhum. Mostrar o texto cru é o erro visível;
+   * rótulo acima de 60 caracteres, rótulo com caractere de controle ou marca de direção, mais
+   * de 8 botões ou dois marcadores na mesma linha fazem a mensagem ser mostrada como veio, sem
+   * botão nenhum. Mostrar o texto cru é o erro visível;
    * adivinhar qual metade era botão seria o erro escondido.
    */
   function separarOpcoes(texto) {
@@ -195,6 +199,7 @@
       if (
         rotulo === "" ||
         rotulo.length > LIMITE_DO_ROTULO_DA_OPCAO ||
+        CONTROLE_OU_DIRECAO.test(rotulo) ||
         rotulo.indexOf("[[") !== -1 ||
         rotulo.indexOf("]]") !== -1
       ) {
@@ -903,8 +908,24 @@
         grupo.appendChild(btn);
       });
       grupoDeOpcoes = grupo;
+      // Chegou com um envio em voo: os botões nascem travados e soltam quando o envio termina.
+      travarOpcoesDuranteOEnvio();
       ui.main.appendChild(grupo);
       ui.main.scrollTop = ui.main.scrollHeight;
+    }
+
+    /**
+     * Com um envio em voo os botões ficam desabilitados, como o botão de enviar: a janela manda
+     * uma mensagem por vez, e um clique que não pudesse virar envio sumiria sem efeito. Travado
+     * à vista é melhor do que clique perdido.
+     */
+    function travarOpcoesDuranteOEnvio() {
+      if (!grupoDeOpcoes) return;
+      var travado = estado.enviando === true;
+      Array.prototype.forEach.call(grupoDeOpcoes.querySelectorAll("button"), function (btn) {
+        btn.disabled = travado;
+        estilo(btn, { opacity: travado ? ".6" : "", cursor: travado ? "default" : "pointer" });
+      });
     }
 
     /**
@@ -913,11 +934,14 @@
      * o visitante já tinha digitado no campo é guardado e devolvido.
      */
     function escolherOpcao(rotulo) {
+      // Sem como enviar agora, o clique não faz nada E os botões ficam onde estão.
       if (estado.enviando || estado.encerrado || !estado.conversa) return;
       var rascunho = ui.texto.value;
       ui.texto.value = rotulo;
       enviarDoCampo();
       ui.texto.value = rascunho;
+      // O botão clicado saiu da tela: o foco vai para o campo, e não se perde no documento.
+      ui.texto.focus();
     }
 
     /** Os botões das aberturas. O texto digitado fica escondido até a conversa ser aberta. */
@@ -1067,6 +1091,7 @@
 
     function atualizarControles() {
       ui.enviar.disabled = estado.enviando;
+      travarOpcoesDuranteOEnvio();
     }
 
     function trocarToken(novo) {
@@ -1121,6 +1146,8 @@
       if (estado.encerrado) return;
       estado.encerrado = true;
       removerDigitando();
+      // Chat indisponível: nada mais pode ser enviado, então não sobra botão que prometa enviar.
+      removerOpcoes();
       mostrarPasso(false);
       var aviso = criar(doc, "p", null, "Chat indisponível");
       aviso.setAttribute("role", "status");
@@ -1292,7 +1319,11 @@
       mostrarAvisoDeForaDoHorario();
       // Botões pedidos pela saudação: só aqui, depois do aceite e da coleta, e só enquanto a
       // saudação ainda é a última coisa da conversa. Com aberturas, quem abre é o botão do agente.
-      if (saudacaoEhAUltima && !comAberturas && !grupoDeOpcoes) mostrarOpcoes(opcoesDaSaudacao);
+      // E só para quem ainda não começou a conversa: quem volta com a marca "iniciada" já passou
+      // por essa escolha, e não a vê de novo a cada recarga da página.
+      if (saudacaoEhAUltima && !comAberturas && !grupoDeOpcoes && !estado.primeiraEnviada) {
+        mostrarOpcoes(opcoesDaSaudacao);
+      }
     }
 
     /** Fora do horário: uma linha de atendente por carga, com o aviso do agente ou o texto padrão. */

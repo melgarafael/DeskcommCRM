@@ -88,8 +88,23 @@ describe("separarOpcoes: não vira botão, e o texto sai como veio", () => {
     ["texto depois do marcador na mesma linha", "Escolha\n[[Sim]] obrigado"],
     ["vazio", ""],
     ["só espaços", "   \n  "],
+    ["rótulo com inversão de direção (U+202E)", "Escolha\n[[Sim \u202Eoãn]]"],
+    ["rótulo com isolamento de direção (U+2066)", "Escolha\n[[\u2066Sim\u2069]]"],
+    ["rótulo com marca direita-esquerda (U+200F)", "Escolha\n[[Sim\u200F]]"],
+    ["rótulo com marca árabe de direção (U+061C)", "Escolha\n[[Sim\u061C]]"],
+    ["rótulo com tabulação no meio", "Escolha\n[[Sim\tNão]]"],
+    ["rótulo com caractere nulo", "Escolha\n[[Sim\u0000]]"],
+    ["rótulo com controle C1 (U+0085)", "Escolha\n[[Sim\u0085Não]]"],
+    ["um rótulo com direção invertida entre bons", "Escolha\n[[Sim]]\n[[N\u202Eão]]\n[[Talvez]]"],
   ])("%s", (_nome, entrada) => {
     expect(modulo.separarOpcoes(entrada)).toEqual({ texto: entrada, opcoes: [] });
+  });
+
+  it("emoji composto (com a liga U+200D) continua valendo como rótulo", () => {
+    expect(modulo.separarOpcoes("Escolha\n[[Família 👨‍👩‍👧]]")).toEqual({
+      texto: "Escolha",
+      opcoes: ["Família 👨‍👩‍👧"],
+    });
   });
 
   it.each([null, undefined, 5, {}, ["[[Sim]]"]])("entrada que não é texto (%j) devolve vazio", (entrada) => {
