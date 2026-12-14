@@ -1634,13 +1634,13 @@ describe("o caso que espera resposta do cliente", () => {
 });
 
 /**
- * ⚠️ COMPORTAMENTO DE HOJE, EM DISCUSSÃO. O `send_template` não confere a
- * resposta obsoleta (#6124) nem o teto de respostas da conversa (#6127). Estes
- * casos não dizem que isso está certo: existem para que mover o estado não o
- * mude sem querer. Se a decisão numa das issues for barrar o template, o número
- * esperado na linha dela se inverte.
+ * O `send_template` confere a resposta obsoleta (#6124): quando o cliente
+ * escreveu de novo antes do primeiro envio do turno, nem texto nem template
+ * saem. Já o teto de respostas da conversa (#6127) segue em aberto — o caso
+ * abaixo não diz que isso está certo, apenas trava o comportamento atual até
+ * a decisão da issue.
  */
-describe("send_template: o que ele confere hoje", () => {
+describe("send_template: resposta obsoleta (#6124) e teto (#6127)", () => {
   const obsoleta = async () => void (await mensagemDoCliente("espera, mudei de ideia", CONV_OFICIAL, SESSION_OFICIAL));
 
   it("controle: sem mensagem nova, o template sai", async () => {
@@ -1648,15 +1648,16 @@ describe("send_template: o que ele confere hoje", () => {
     expect(enviados).toBe(1);
   });
 
-  it("#6124: com mensagem nova na fila, o texto é descartado e o template que vem depois SAI", async () => {
+  it("#6124: com mensagem nova na fila, o texto é descartado e o template que vem depois também é barrado", async () => {
     await responder({ oficial: true, antesDoModelo: obsoleta, passos: [enviar(), modeloDeMensagem("Ana"), texto("ok")] });
-    expect(resultados()).toContain("resposta_obsoleta");
-    expect(corpos).toEqual(["Oi Ana, tudo certo?"]);
+    expect(resultados().match(/resposta_obsoleta/g)).toHaveLength(2);
+    expect(corpos).toEqual([]);
   });
 
-  it("#6124: com mensagem nova na fila, o template sozinho SAI", async () => {
+  it("#6124: com mensagem nova na fila, o template sozinho também é descartado", async () => {
     await responder({ oficial: true, antesDoModelo: obsoleta, passos: [modeloDeMensagem("Bia"), texto("ok")] });
-    expect(corpos).toEqual(["Oi Bia, tudo certo?"]);
+    expect(resultados()).toContain("resposta_obsoleta");
+    expect(corpos).toEqual([]);
   });
 
   it("#6127: com o teto de respostas atingido, o texto é barrado e o template SAI", async () => {
