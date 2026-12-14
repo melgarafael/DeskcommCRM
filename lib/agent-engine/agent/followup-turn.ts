@@ -787,11 +787,20 @@ export function createFollowupTurnHandler(deps: FollowupTurnDeps) {
  * O que aconteceu com um envio sem LLM. `deferred` carrega o INSTANTE porque
  * quem recebe precisa dele: sem a data, "adiado" e "some" são a mesma coisa
  * para o enrollment.
+ *
+ * `pausado` (#6130) é o passo que PAROU NO MEIO: a IA foi pausada (sem ninguém
+ * assumir a conversa) entre uma bolha e a seguinte. Não é `skipped` — aquele
+ * cancela a inscrição, e uma pausa não é recusa do fluxo — nem `deferred`, que
+ * o consumidor re-agenda por um cron e trocaria o job por outro de id novo
+ * (a identidade do ledger é `(job_id, seq)`: job novo reenviaria a bolha 1).
+ * O job adiado é o MESMO, sem gastar tentativa, e volta na hora da
+ * reconferência — ver o ramo `pausado` em `runFlowDrivenTurn`.
  */
 type EnvioFixoDesfecho =
   | { kind: "sent" }
   | { kind: "deferred"; until: Date; reason: string; janelaRegulatoria: boolean }
-  | { kind: "skipped" };
+  | { kind: "skipped" }
+  | { kind: "pausado"; until: Date; bolhasEnviadas: number };
 
 /** Quantas mensagens do fim da conversa o turno de retomada lê para achar as falas da equipe. */
 const FALAS_DA_EQUIPE_LIDAS = 8;
@@ -1227,6 +1236,37 @@ async function runFlowDrivenTurn(
         await complete(pool, { jobId:job.id,jobClaim:claimOfJob(job), organizationId: target.tenantId, enrollmentId, nodeId, result: { kind: 'sent' } });
       } else if (desfecho.kind === 'skipped') {
         await complete(pool,{jobId:job.id,jobClaim:claimOfJob(job),organizationId:target.tenantId,enrollmentId,nodeId,result:{kind:'skipped',reason:'O envio foi recusado pelas regras do atendimento.'}});
+      } else if (desfecho.kind === 'pausado') {
+        // #6130 — A PAUSA NO MEIO DO PASSO: o que já saiu fica, o resto NÃO sai.
+        //
+        // Três escolhas, e cada uma fecha um jeito de o defeito voltar:
+        //
+        // 1. `deferred` para o ENROLLMENT, com a mesma `reason` do portão do
+        //    começo (`pessoa_no_comando`): o passo não avança, `steps_taken` não
+        //    sobe, `next_eval_at` vai para a reconferência e o evento
+        //    `action_deferred` é prova de vida do dead-man. `skipped` CANCELARIA
+        //    a inscrição — pausa não é recusa do fluxo.
+        // 2. `rescheduleJob`, e não `rescheduleReentry`: o job adiado é o MESMO,
+        //    sem gastar tentativa. O cron de reagendamento criaria um job de id
+        //    novo, e a identidade do ledger é `(job_id, seq)` — a bolha 1 seria
+        //    reenviada ao cliente na retomada, que é o defeito oposto.
+        // 3. `JobSettledError`: o job já saiu de 'running' por decisão do run, e
+        //    o worker não deve concluí-lo nem re-tentá-lo (mesmo contrato de
+        //    `devolverJobPeloTetoDoDia`).
+        const agora = clock();
+        await complete(pool,{jobId:job.id,jobClaim:claimOfJob(job),organizationId:target.tenantId,enrollmentId,nodeId,result:{kind:'deferred',until:desfecho.until,reason:'pessoa_no_comando',janelaRegulatoria:false}});
+        const reenfileirado = await rescheduleJob(pool, job.id, ctx.workerId, {
+          delayMs: Math.max(desfecho.until.getTime() - agora.getTime(), 1_000),
+          reason: 'pausa da IA no meio do passo — as bolhas restantes esperam a reconferência',
+          acquiredAt: carimboExigido(claimOfJob(job)),
+        });
+        runLog.info('passo do fluxo adiado no meio — as bolhas restantes não saem enquanto a IA estiver pausada', {
+          bolhas_enviadas: desfecho.bolhasEnviadas,
+          reconferir_em: desfecho.until.toISOString(),
+          reenfileirado: reenfileirado !== null,
+          node_id: nodeId,
+        });
+        throw new JobSettledError('pausa da IA no meio do passo — job adiado, sem retentativa');
       } else {
         await complete(pool,{jobId:job.id,jobClaim:claimOfJob(job),organizationId:target.tenantId,enrollmentId,nodeId,result:{kind:'deferred',until:desfecho.until,reason:desfecho.reason,janelaRegulatoria:desfecho.janelaRegulatoria}});
       }
@@ -2020,6 +2060,19 @@ async function sendFixedOutbound(
     }
   }
 
+  /**
+   * #6130 — A PARADA NO MEIO DO PASSO VOLTA POR AQUI, NÃO PELO `send`.
+   *
+   * O laço das bolhas roda dentro do `send` da cadeia de guardrails: o que ele
+   * `return`a é o resultado do ENVIO, não o desfecho do passo. Então a parada
+   * fica registrada nesta variável e é devolvida logo depois da cadeia — antes
+   * de qualquer leitura do veto, porque a pausa não é veto: é espera.
+   */
+  let paradaNoMeio:
+    | { tipo: 'adiada'; until: Date; bolhasEnviadas: number }
+    | { tipo: 'cancelada'; bolhasEnviadas: number }
+    | null = null;
+
   const chain = await runBeforeSend({
     pool,
     log: runLog,
@@ -2080,12 +2133,98 @@ async function sendFixedOutbound(
               ? (await loadChannelKnobs(pool, tenantId, channelSessionId, runLog)).knobs
               : null;
           const dormir = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+          /**
+           * #6130 — A PAUSA DA IA PODE CHEGAR NO MEIO DO PASSO.
+           *
+           * O portão do começo do turno/passo é uma FOTOGRAFIA: ele responde
+           * "posso falar?" antes da primeira bolha. Um passo com várias mídias
+           * emite uma bolha por arquivo, com o throttle + jitter do número entre
+           * elas (`pausaEntreBolhas`, abaixo) — segundos em que a IA pode ser
+           * pausada sem ninguém assumir a conversa. Até aqui, a única régua
+           * reconferida a cada bolha era a da vez do turno
+           * (`requireCurrentAutonomousTurn`), que vê revogação e devolução ao
+           * automático, NÃO o silêncio: o passo terminava de sair depois da pausa.
+           *
+           * A reconferência usa a MESMA função do portão do passo
+           * (`aplicarPessoaNoComandoAoTurno`), e não uma segunda cópia da regra:
+           * é ela que conhece a `handoff_policy` do fluxo (`pause` adia, `cancel`
+           * encerra) e a opção "enviar mesmo com a conversa atribuída" (#3974) —
+           * que libera SÓ a posse, nunca `force_human`/`ai_opt_out`/contato
+           * interno nem a pausa sem dono. Uma cópia crua de `isLeadInHandoff`
+           * aqui cortaria os fluxos que pediram para enviar com dono.
+           *
+           * Só há o que interromper quando o passo emite MAIS DE UMA bolha: no
+           * passo de uma bolha o portão do começo e o do envio são o mesmo
+           * instante, e não se paga a leitura duas vezes. Fora de fluxo (job sem
+           * inscrição/nó) não existe `handoff_policy` a consultar, e o portão do
+           * começo já cobre o caso.
+           */
+          const enrollmentDoPasso =
+            typeof job.payload.followup_enrollment_id === 'string'
+              ? job.payload.followup_enrollment_id
+              : null;
+          const nodeDoPasso = typeof job.payload.node_id === 'string' ? job.payload.node_id : null;
+          /**
+           * O resultado da reconferência NÃO pode sair por `return` daqui de
+           * dentro: esta função é o `send` do `runBeforeSend`, e o que ela
+           * devolve vai para a cadeia de guardrails, não para
+           * `sendFixedOutbound`. A parada fica registrada em `paradaNoMeio` e
+           * quem a devolve é o próprio `sendFixedOutbound`, depois da cadeia.
+           */
+          const pausaAntesDaBolha = async (indice: number): Promise<boolean> => {
+            if (bolhas.length < 2 || enrollmentDoPasso === null || nodeDoPasso === null) return false;
+            const pessoa = await aplicarPessoaNoComandoAoTurno(
+              pool,
+              {
+                organizationId: tenantId,
+                enrollmentId: enrollmentDoPasso,
+                nodeId: nodeDoPasso,
+                contactId: leadId,
+                // O passo manda texto pronto (corpo do operador ou modelo aprovado):
+                // é o caso em que a opção #3974 vale, a mesma leitura do portão.
+                passoDeTexto: true,
+              },
+              clock(),
+            );
+            if (pessoa === null) return false;
+            if (pessoa.kind === 'cancelada') {
+              paradaNoMeio = { tipo: 'cancelada', bolhasEnviadas: indice };
+              runLog.info('passo do fluxo encerrado no meio — a política de handoff manda cancelar', {
+                bolhas_enviadas: indice,
+                bolhas_do_passo: bolhas.length,
+                node_id: nodeDoPasso,
+              });
+              return true;
+            }
+            paradaNoMeio = { tipo: 'adiada', until: pessoa.ate, bolhasEnviadas: indice };
+            runLog.info('passo do fluxo interrompido no meio — a IA está pausada sem ninguém assumir', {
+              bolhas_enviadas: indice,
+              bolhas_do_passo: bolhas.length,
+              reconferir_em: pessoa.ate.toISOString(),
+              node_id: nodeDoPasso,
+            });
+            return true;
+          };
           let ultimo: Awaited<ReturnType<typeof channel.send>> | undefined;
           for (let indice = 0; indice < bolhas.length; indice += 1) {
             const bolha = bolhas[indice]!;
             if (indice > 0 && pausaEntreBolhas !== null) {
               await dormir(
                 pausaEntreBolhas.throttleMs + Math.floor(Math.random() * pausaEntreBolhas.jitterMaxMs),
+              );
+            }
+            // Conferida DEPOIS da pausa anti-ban e imediatamente antes do envio:
+            // a pausa que chega durante o throttle também vale.
+            if (await pausaAntesDaBolha(indice)) {
+              // Nada saiu nesta bolha. A cadeia recebe um resultado benigno
+              // (`ultimo`) porque o passo JÁ entregou as anteriores; quem corta
+              // de verdade é o `sendFixedOutbound`, depois da cadeia.
+              return (
+                ultimo ?? {
+                  kind: 'already_sent' as const,
+                  idempotencyKey: `pausa:${job.id}:${indice + 1}`,
+                  messageId: null,
+                }
               );
             }
             ultimo = await channel.send({
@@ -2108,6 +2247,16 @@ async function sendFixedOutbound(
         },
       ),
   });
+
+  // #6130 — A PAUSA NO MEIO DO PASSO, ANTES DE QUALQUER LEITURA DO VETO.
+  // A bolha interrompida não é veto: as anteriores já saíram e as seguintes só
+  // esperam a reconferência. Ler o veto primeiro devolveria o passo ao caminho
+  // de `skipped` (que CANCELA a inscrição) ou de re-tentativa (que faria o
+  // passo terminar quando a pausa acabar).
+  if (paradaNoMeio !== null) {
+    if (paradaNoMeio.tipo === 'cancelada') return { kind: 'skipped' };
+    return { kind: 'pausado', until: paradaNoMeio.until, bolhasEnviadas: paradaNoMeio.bolhasEnviadas };
+  }
 
   if (chain.status === 'vetoed') {
     if (chain.code === 'outside_window' && chain.nextAllowedAt !== undefined) {
