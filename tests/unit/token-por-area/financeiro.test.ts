@@ -220,6 +220,7 @@ const CASOS: readonly Caso[] = [
       calendar_appointments: [
         {
           id: AGENDA_A,
+          service_block: false,
           organization_id: ORG_A,
           title: "Atendimento da A",
           starts_at: "2001-06-01T10:00:00.000Z",
@@ -229,6 +230,7 @@ const CASOS: readonly Caso[] = [
         },
         {
           id: AGENDA_B,
+          service_block: false,
           organization_id: ORG_B,
           title: "Atendimento da B",
           starts_at: "2001-06-01T11:00:00.000Z",

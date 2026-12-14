@@ -25,12 +25,14 @@ function deps(opts: { canalFora?: boolean } = {}): DepsDeGrupos {
       definirIa: vi.fn(async () => null),
       registrarLeituraLiberada: vi.fn(async () => true),
       limparLeituraLiberada: vi.fn(async () => true),
+      registrarLigarGruposNovos: vi.fn(async () => true),
     },
     listGroups: vi.fn(async () => {
       if (opts.canalFora) throw new Error("timeout");
       return [{ chatId: DA_CONEXAO, subject: "Equipe" }];
     }),
     setGroupIntake: vi.fn(async () => true),
+    garantirConversaDoGrupo: vi.fn(async () => null),
     audit: vi.fn(async () => {}),
     agora: () => new Date("2026-10-26T12:00:00.000Z"),
   };

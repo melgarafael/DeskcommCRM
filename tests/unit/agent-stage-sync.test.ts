@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
+import { acaoFicaParada, CABECALHO_DO_ASSISTIDO } from "@/lib/automation/parada-no-assistido";
 import {
   razaoDaMudancaPeloAgente,
   resolveDestinoDoAgente,
@@ -113,6 +114,7 @@ type Resposta = { data: unknown; error: { message: string } | null };
 interface Cenario {
   /** Os `update` em `crm_leads`, na ordem (#3461: a posição de entrada). */
   escritas?: unknown[];
+  headers?: Array<{ tabela: string; nome: string; valor: string; escrita: boolean }>;
   /** O primeiro card da etapa de destino, lido para pôr o que chega no topo. */
   topo?: Resposta;
   leads: Resposta;
@@ -185,6 +187,10 @@ function fakeAdmin(c: Cenario, rpcs: ChamadaRpc[] = []) {
         },
         limit: () => b,
         eq: () => b,
+        setHeader: (nome: string, valor: string) => {
+          c.headers?.push({ tabela, nome, valor, escrita: b._update });
+          return b;
+        },
         maybeSingle: () =>
           Promise.resolve(
             tabela === "crm_leads" && b._topo
@@ -428,5 +434,40 @@ describe("o assistente move pela MESMA régua dos outros caminhos (#1536)", () =
     );
     expect(r.ok ? null : r.reason).toBe("campos_obrigatorios");
     expect(r.ok ? null : r.detail).toContain("Concorrente");
+  });
+});
+
+
+describe("o espelho preserva a aprovação das saídas no modo assistido", () => {
+  it("marca o evento e o UPDATE para que a trava alcance também os triggers", async () => {
+    const headers: NonNullable<Cenario["headers"]> = [];
+    const rpcs: ChamadaRpc[] = [];
+    const result = await sincronizaEstagioDoAgente(fakeAdmin(cenario({ headers }), rpcs), {
+      organizationId: ORG, contactId: CONTATO, passo: "negotiating", operationMode: "assisted",
+    });
+    expect(result.moveu).toBe(true);
+    expect(headers).toEqual([{
+      tabela: "crm_leads", nome: CABECALHO_DO_ASSISTIDO, valor: "assisted", escrita: true,
+    }]);
+    const event = rpcs.find((row) => row.fn === "emit_event")!;
+    expect(event.args.p_metadata).toMatchObject({ actor_operation_mode: "assisted" });
+    const row = { metadata: event.args.p_metadata } as Parameters<typeof acaoFicaParada>[0];
+    expect(acaoFicaParada(row, { type: "send_whatsapp_message" })).toBe(true);
+    expect(acaoFicaParada(row, { type: "send_email" })).toBe(true);
+  });
+
+  it.each([undefined, "automatic"] as const)("modo %s mantém evento e escrita legados", async (operationMode) => {
+    const headers: NonNullable<Cenario["headers"]> = [];
+    const rpcs: ChamadaRpc[] = [];
+    const result = await sincronizaEstagioDoAgente(fakeAdmin(cenario({ headers }), rpcs), {
+      organizationId: ORG, contactId: CONTATO, passo: "negotiating",
+      ...(operationMode !== undefined ? { operationMode } : {}),
+    });
+    expect(result.moveu).toBe(true);
+    expect(headers).toEqual([]);
+    const event = rpcs.find((row) => row.fn === "emit_event")!;
+    expect(event.args.p_metadata).not.toHaveProperty("actor_operation_mode");
+    const row = { metadata: event.args.p_metadata } as Parameters<typeof acaoFicaParada>[0];
+    expect(acaoFicaParada(row, { type: "send_whatsapp_message" })).toBe(false);
   });
 });
