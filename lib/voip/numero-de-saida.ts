@@ -29,6 +29,18 @@ export interface NumeroDaOrganizacao {
   is_active: boolean;
 }
 
+/**
+ * O número da organização só vale como caller ID quando a ligação sai pelo
+ * tronco que a PRÓPRIA organização cadastrou. No tronco da instalação quem
+ * responde pelo número de saída é o operador (`VOIP_DEFAULT_CALLER_ID`).
+ */
+export const NUMERO_DE_SAIDA_EXIGE_TRONCO_DA_ORGANIZACAO = {
+  code: "from_number_requires_org_trunk",
+  message:
+    "Para ligar por um número da organização, cadastre o trunk em Configurações › Trunk SIP.",
+  status: 422,
+} as const;
+
 export const NUMERO_DE_SAIDA_INVALIDO = {
   code: "from_number_invalid",
   message:
@@ -56,19 +68,19 @@ export function numeroElegivel(
  * inativos, porque o seletor precisa mostrar o inativo com o motivo (o pedido
  * por ele é recusado por `numeroElegivel`, não por sumir da lista).
  *
- * Erro de leitura devolve `[]`: quem PEDIU um número recusa com
- * `from_number_invalid` (fail-closed, sem escolher por conta própria) e quem
- * não pediu segue no env da instalação.
+ * Erro de leitura devolve `null`, nunca `[]`: lista vazia faria a rota
+ * responder "não é número ativo" (422) a uma falha do banco, e quem lê a
+ * resposta iria procurar defeito no número em vez de no servidor.
  */
 export async function numerosDaOrganizacao(
   supabase: SupabaseClient,
   organizationId: string,
-): Promise<NumeroDaOrganizacao[]> {
+): Promise<NumeroDaOrganizacao[] | null> {
   const { data, error } = await supabase
     .from("phone_numbers")
     .select("id, number, label, is_active")
     .eq("organization_id", organizationId)
     .order("created_at", { ascending: true });
-  if (error) return [];
+  if (error) return null;
   return (data ?? []) as NumeroDaOrganizacao[];
 }

@@ -35,11 +35,16 @@ import { validateRequest } from "@/lib/schemas/_validate";
 import { createClient } from "@/lib/supabase/server";
 import { originateCall } from "@/lib/voip/ariClient";
 import {
+  NUMERO_DE_SAIDA_EXIGE_TRONCO_DA_ORGANIZACAO,
   NUMERO_DE_SAIDA_INVALIDO,
   numeroElegivel,
   numerosDaOrganizacao,
 } from "@/lib/voip/numero-de-saida";
-import { TRONCO_NAO_CONFIGURADO, troncoDaOrganizacao } from "@/lib/voip/tronco-da-organizacao";
+import {
+  TRONCO_NAO_CONFIGURADO,
+  troncoDaOrganizacao,
+  troncoSalvoDaOrganizacao,
+} from "@/lib/voip/tronco-da-organizacao";
 import { idsDeContatosPessoais } from "@/app/api/v1/conversations/_handler";
 import { excluirContatosPessoais } from "@/lib/contacts/excluir-pessoais";
 
@@ -245,7 +250,16 @@ export async function POST(req: NextRequest): Promise<Response> {
   let callerId = process.env.VOIP_DEFAULT_CALLER_ID;
   let numeroDeSaidaId: string | null = null;
   if (input.fromNumberId) {
+    // Só no tronco da própria organização. No da instalação (fallback do env)
+    // o pedido é recusado e o caller ID segue sendo o do operador.
+    if ((await troncoSalvoDaOrganizacao(supabase, activeOrg.orgId)) !== trunkEndpoint) {
+      const r = NUMERO_DE_SAIDA_EXIGE_TRONCO_DA_ORGANIZACAO;
+      return fail(r.code, r.message, r.status, { requestId });
+    }
     const numeros = await numerosDaOrganizacao(supabase, activeOrg.orgId);
+    if (!numeros) {
+      return fail("internal_error", "Falha ao ler os números da organização.", 500, { requestId });
+    }
     const escolhido = numeroElegivel(numeros, input.fromNumberId);
     if (!escolhido) {
       return fail(

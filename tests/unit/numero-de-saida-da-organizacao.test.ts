@@ -17,6 +17,10 @@
  *   dela) e a auditoria passa a registrar número alheio.
  * - Trocar o `if (!escolhido)` por cair no env: os dois casos de recusa caem
  *   para 201 e a linha em `voice_calls` é criada.
+ * - Tirar a comparação com `troncoSalvoDaOrganizacao` na rota: "no tronco da
+ *   instalação o pedido de número é recusado" cai para 201.
+ * - Voltar `numerosDaOrganizacao` a devolver `[]` no erro: "falha ao ler os
+ *   números é 500" cai para 422.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -84,7 +88,7 @@ function num(id: string, ativo = true): NumeroDaOrganizacao {
  * `organization_id`, que é a única barreira contra ligar com número alheio
  * (a tela lê por RLS; aqui a régua é o filtro explícito).
  */
-function cadeiaDeLeitura(dados: Linha[], filtros: Array<[string, unknown]>) {
+function cadeiaDeLeitura(dados: Linha[], filtros: Array<[string, unknown]>, falha = false) {
   let atuais = [...dados];
   const q: Record<string, unknown> = {
     select: () => q,
@@ -95,12 +99,14 @@ function cadeiaDeLeitura(dados: Linha[], filtros: Array<[string, unknown]>) {
     },
     order: () => q,
     then: (resolve: (v: unknown) => unknown) =>
-      Promise.resolve({ data: atuais, error: null }).then(resolve),
+      Promise.resolve(
+        falha ? { data: null, error: { message: "falha simulada" } } : { data: atuais, error: null },
+      ).then(resolve),
   };
   return q;
 }
 
-function clienteFalso(opcoes: { trunk: Linha | null; numeros: Linha[] }) {
+function clienteFalso(opcoes: { trunk: Linha | null; numeros: Linha[]; falhaNaLeitura?: boolean }) {
   const inseridos: Linha[] = [];
   const atualizados: Linha[] = [];
   const filtrosDeNumero: Array<[string, unknown]> = [];
@@ -115,7 +121,7 @@ function clienteFalso(opcoes: { trunk: Linha | null; numeros: Linha[] }) {
       return q;
     }
     if (tabela === "phone_numbers") {
-      return cadeiaDeLeitura(opcoes.numeros, filtrosDeNumero);
+      return cadeiaDeLeitura(opcoes.numeros, filtrosDeNumero, opcoes.falhaNaLeitura);
     }
     if (tabela === "voice_calls") {
       return {
@@ -241,6 +247,53 @@ describe("POST /api/v1/calls — número de saída", () => {
 
     expect(res.status).toBe(422);
     expect(corpo.error.code).toBe("from_number_invalid");
+    expect(f.inseridos).toHaveLength(0);
+    expect(vi.mocked(originateCall)).not.toHaveBeenCalled();
+  });
+
+  it("no tronco da instalação o pedido de número é recusado antes de criar a linha", async () => {
+    vi.stubEnv("VOIP_TRUNK_ENDPOINT", "PJSIP/trunk-da-instalacao");
+    const f = clienteFalso({ trunk: null, numeros: NUMEROS });
+    vi.mocked(createClient).mockResolvedValue(f.cliente);
+    const { POST } = await import("@/app/api/v1/calls/route");
+
+    const res = await POST(pedido({ toNumber: "+15550009999", fromNumberId: NUMERO_ATIVO }) as never);
+    const corpo = (await res.json()) as { error: { code: string } };
+
+    expect(res.status).toBe(422);
+    expect(corpo.error.code).toBe("from_number_requires_org_trunk");
+    expect(f.inseridos).toHaveLength(0);
+    expect(vi.mocked(originateCall)).not.toHaveBeenCalled();
+  });
+
+  it("controle: no tronco da instalação, sem pedido, sai pelo env como antes", async () => {
+    vi.stubEnv("VOIP_TRUNK_ENDPOINT", "PJSIP/trunk-da-instalacao");
+    const f = clienteFalso({ trunk: null, numeros: NUMEROS });
+    vi.mocked(createClient).mockResolvedValue(f.cliente);
+    const { POST } = await import("@/app/api/v1/calls/route");
+
+    const res = await POST(pedido({ toNumber: "+15550009999" }) as never);
+
+    expect(res.status).toBe(201);
+    expect(vi.mocked(originateCall)).toHaveBeenCalledWith(
+      expect.objectContaining({ fromNumber: ENV_CALLER_ID, trunkEndpoint: "PJSIP/trunk-da-instalacao" }),
+    );
+  });
+
+  it("falha ao ler os números é 500, não 'número inválido', e nada é originado", async () => {
+    const f = clienteFalso({
+      trunk: { endpoint_name: "PJSIP/trunk-da-org", is_active: true },
+      numeros: NUMEROS,
+      falhaNaLeitura: true,
+    });
+    vi.mocked(createClient).mockResolvedValue(f.cliente);
+    const { POST } = await import("@/app/api/v1/calls/route");
+
+    const res = await POST(pedido({ toNumber: "+15550009999", fromNumberId: NUMERO_ATIVO }) as never);
+    const corpo = (await res.json()) as { error: { code: string } };
+
+    expect(res.status).toBe(500);
+    expect(corpo.error.code).toBe("internal_error");
     expect(f.inseridos).toHaveLength(0);
     expect(vi.mocked(originateCall)).not.toHaveBeenCalled();
   });
