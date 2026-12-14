@@ -109,7 +109,7 @@ export function foraDoPublico(
  * (`turnoDisparaNasMensagens`).
  *
  * "SEM TEXTO" é a régua do roteador (`resolve-turn-agent.ts`): sem `body` e
- * sem `media_derived_text`. O corpo composto por `corpoDaMensagem` devolve
+ * sem texto derivado da mídia. O corpo composto por `corpoDaMensagem` devolve
  * `[audio]`/`[image]` — nunca `null` — para mídia ainda não transcrita, e é
  * `corpoTemTexto` que faz a falha aberta da mídia rodar de verdade
  * (ponto 2).
