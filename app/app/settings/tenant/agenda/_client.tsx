@@ -557,10 +557,11 @@ export function TiposDeAgendamentoClient({
    * transformaria "Definir depois" num controle decorativo, e deixar um tipo sem
    * dono continua sendo escolha legítima de quem opera.
    */
-  const [rascunho, setRascunho] = React.useState<Rascunho>(() => ({
+  const novoRascunho = (): Rascunho => ({
     ...VAZIO,
     default_owner_user_id: usuarioAtualId,
-  }));
+  });
+  const [rascunho, setRascunho] = React.useState(novoRascunho);
   const [salvando, setSalvando] = React.useState(false);
   const [editandoId, setEditandoId] = React.useState<string | null>(null);
   const [servicoId, setServicoId] = React.useState<string | null>(null);
@@ -608,7 +609,8 @@ export function TiposDeAgendamentoClient({
                 );
                 if (feito) {
                   setCriando(false);
-                  setRascunho(VAZIO);
+                  setRascunho(novoRascunho());
+                  setServiceDraft(false);
                 }
               }}
             >
