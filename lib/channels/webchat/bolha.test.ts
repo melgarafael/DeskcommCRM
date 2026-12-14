@@ -11,7 +11,7 @@ import type { ConfiguracaoDoChat, TemaDoChat } from "./config";
 vi.mock("@/lib/env", () => ({ env: { NEXT_PUBLIC_APP_URL: "https://crm.example.com" } }));
 vi.mock("@/lib/webhooks/url-publica", () => ({ enderecoDaPropriaMaquina: () => false }));
 
-const SEM_TEMA = { texto: null, imagem_url: null, cor: null, cor_texto: null };
+const SEM_TEMA = { texto: null, imagem_url: null, cor: null, cor_texto: null, janela_com_tema: false };
 
 /** Luminância relativa WCAG de um hex #rrggbb. Só para o teste medir o lado do texto. */
 function luminancia(hex: string): number {
@@ -28,7 +28,6 @@ describe("aparenciaDaBolha", () => {
     ["só a cor do chat, sem tema de bolha", { cor: "#0b3d91" }, {}],
     ["bolha vazia (tema tirado), mesmo com a cor do chat", { cor: "#0b3d91" }, { bolha: {} }],
     ["outros campos, sem bolha", { titulo: "Atendimento", avatar_url: "https://cdn.example.com/a.png" }, {}],
-    ["tema da janela, sem tema de bolha", { cor: "#0b3d91" }, { cor_secundaria: "#ff5500", fonte: "sora" }],
   ])("%s: tudo nulo, a bolha fica como sempre foi", (_nome, config, tema) => {
     expect(aparenciaDaBolha(config, tema)).toEqual(SEM_TEMA);
   });
@@ -39,7 +38,26 @@ describe("aparenciaDaBolha", () => {
       imagem_url: null,
       cor: null,
       cor_texto: null,
+      janela_com_tema: false,
     });
+  });
+
+  it("tema da janela sem tema de bolha: a bolha fica nula, e só o aviso de janela com tema sai", () => {
+    expect(aparenciaDaBolha({ cor: "#0b3d91" }, { cor_secundaria: "#ff5500", fonte: "sora" })).toEqual({
+      ...SEM_TEMA,
+      janela_com_tema: true,
+    });
+  });
+
+  it.each<[string, TemaDoChat, boolean]>([
+    ["só a bolha", { bolha: { texto: "Oi" } }, false],
+    ["só o indicador de digitação", { mostrar_digitando: true }, false],
+    ["subtítulo", { subtitulo: "Atendimento" }, true],
+    ["atalhos", { atalhos: [{ rotulo: "Orçamento", icone: "obra" }] }, true],
+    ["aceite ao enviar", { aceite_ao_enviar: true }, true],
+    ["valores de tirar o tema", { cor_secundaria: "", fonte: "sistema", subtitulo: "", atalhos: [] }, false],
+  ])("janela_com_tema com %s", (_nome, tema, esperado) => {
+    expect(aparenciaDaBolha({}, tema).janela_com_tema).toBe(esperado);
   });
 
   it("com tema de bolha e sem cor própria, vale a cor do chat", () => {
@@ -95,8 +113,12 @@ describe("aparenciaDaBolha", () => {
       avatar_tamanho: "grande",
       mostrar_digitando: true,
     });
-    expect(Object.keys(a).sort()).toEqual(["cor", "cor_texto", "imagem_url", "texto"]);
+    // Da janela sai só o sim ou não: nenhum valor do tema dela (cor secundária, fonte, atalhos).
+    expect(Object.keys(a).sort()).toEqual(["cor", "cor_texto", "imagem_url", "janela_com_tema", "texto"]);
+    expect(a.janela_com_tema).toBe(true);
     const serializado = JSON.stringify(a);
+    expect(serializado).not.toContain("#ff5500");
+    expect(serializado).not.toContain("sora");
     expect(serializado).not.toContain("texto interno da abertura");
     expect(serializado).not.toContain("11111111-1111-4111-8111-111111111111");
     expect(serializado).not.toContain("avatar");

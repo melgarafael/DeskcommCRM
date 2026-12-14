@@ -35,6 +35,11 @@ const CAMPOS_DO_TEMA = [
   "mostrar_online",
   "avatar_tamanho",
   "mostrar_digitando",
+  "subtitulo",
+  "boas_vindas_titulo",
+  "placeholder",
+  "atalhos",
+  "aceite_ao_enviar",
 ] as const;
 
 /**
@@ -383,6 +388,9 @@ describe("montarJanela: sem tema, a janela é byte a byte a de antes do tema", (
     ["os três juntos, todos no valor de tirar", { cor_secundaria: "", fonte: "sistema", mostrar_online: false }],
     ["avatar no tamanho normal", { avatar_tamanho: "normal" }],
     ["indicador de digitação desligado", { mostrar_digitando: false }],
+    ["subtítulo, título das boas-vindas e texto do campo em branco", { subtitulo: "", boas_vindas_titulo: "", placeholder: "" }],
+    ["lista de atalhos vazia", { atalhos: [] }],
+    ["aceite ao enviar desligado", { aceite_ao_enviar: false }],
     ["só o tema da bolha (que não é da janela)", { bolha: { texto: "Oi", cor: "#112233" } }],
   ])("valor que tira o tema (%s) devolve a mesma janela da configuração sem o campo", (_nome, extra) => {
     const sem = janelaDeOuro(CONFIG_SEM_TEMA);
@@ -412,7 +420,9 @@ describe("temaDaJanela", () => {
     ["online que não é booleano (gravado por fora)", { mostrar_online: "sim" }, null],
   ])("%s", (_nome, config, esperado) => {
     const partes = separar(config);
-    expect(temaDaJanela(partes.config, partes.tema)).toEqual(esperado);
+    // O que a linha da tabela não diz fica no padrão: sem textos, sem atalhos, com o passo de aceite.
+    const padrao = { subtitulo: null, boasVindasTitulo: null, placeholder: null, atalhos: [], aceiteAoEnviar: false };
+    expect(temaDaJanela(partes.config, partes.tema)).toEqual(esperado === null ? null : { ...padrao, ...esperado });
   });
 });
 
@@ -483,20 +493,162 @@ describe("montarJanela: com tema", () => {
     expect(com).toBe(`${sem}; font-src 'self'`);
   });
 
-  it("mostrar_online põe a linha Online com o ponto decorativo; sem ele, a linha não existe", () => {
+  it("mostrar_online sem subtítulo põe a linha Online, marcada como automática; sem ele, a linha não existe", () => {
     const com = janela({ config: { mostrar_online: true } }).html;
-    expect(com).toContain('<span class="status"><i class="online" aria-hidden="true"></i>Online</span>');
+    // Sem avatar, o ponto vai ao lado do texto (com avatar, o script o põe sobre o avatar).
+    expect(com).toContain(
+      '<span class="status status-automatico"><i class="online" aria-hidden="true"></i>Online</span>',
+    );
     const sem = janela({ config: { cor_secundaria: "#ff5500" } }).html;
-    expect(sem).not.toContain('class="status"');
+    expect(sem).not.toContain('class="status');
   });
+
+  it("com avatar, o ponto de online não vai no HTML: é o script que o põe sobre o avatar", () => {
+    const { html } = janela({ config: { mostrar_online: true, avatar_url: "https://cdn.example.com/a.png" } });
+    expect(html).toContain('<span class="status status-automatico">Online</span>');
+  });
+
+  it("subtítulo: é a linha debaixo do título, escapada, e não é marcada como automática", () => {
+    const { html } = janela({ config: { titulo: "Lia", subtitulo: "Atendimento <b>agora</b>", mostrar_online: true } });
+    expect(html).toContain(
+      '<span class="status"><i class="online" aria-hidden="true"></i>Atendimento &lt;b&gt;agora&lt;/b&gt;</span>',
+    );
+    expect(html).not.toContain("status-automatico");
+    expect(html).not.toContain("<b>agora</b>");
+  });
+
+  it("com tema, o cabeçalho mostra o título do chat e NÃO o nome nem o logo da marca", () => {
+    const comLogo = { ...MARCA, logoUrl: "https://cdn.example.com/logo.png" };
+    const { html } = janela({ marca: comLogo, config: { titulo: "Lia", subtitulo: "Atendimento" } });
+    const cabecalho = /<header class="cabecalho">([\s\S]*?)<\/header>/.exec(html)![1]!;
+    expect(cabecalho).toContain("<strong>Lia</strong>");
+    expect(cabecalho).not.toContain("Loja Exemplo");
+    expect(cabecalho).not.toContain("<img");
+  });
+
+  it("sem título configurado, o cabeçalho com tema cai no nome da marca (o título padrão do chat)", () => {
+    const { html } = janela({ config: { subtitulo: "Atendimento" } });
+    expect(html).toContain('<div class="marca"><strong>Loja Exemplo</strong><span class="status">Atendimento</span></div>');
+  });
+
+  it("sem tema, o cabeçalho segue com a marca em cima e o título embaixo", () => {
+    const { html } = janela({ config: { titulo: "Lia" } });
+    expect(html).toContain('<div class="marca"><strong>Loja Exemplo</strong><span>Lia</span></div>');
+  });
+
+  it("o nome do controlador no aviso de privacidade não muda com o tema", () => {
+    const sem = janela({ config: { titulo: "Lia" } }).html;
+    const com = janela({ config: { titulo: "Lia", subtitulo: "Atendimento" } }).html;
+    const aviso = (html: string) => /<p class="aviso">([\s\S]*?)<\/p>/.exec(html)![1];
+    expect(aviso(com)).toBe(aviso(sem));
+    expect(aviso(com)).toContain("<strong>Loja Exemplo Ltda</strong>");
+    expect((dadosDaJanela(com) as { tema: { nomeDoControlador: string } }).tema.nomeDoControlador).toBe(
+      "Loja Exemplo Ltda",
+    );
+  });
+
+  it("texto do campo de mensagem: o configurado, escapado; sem ele, o de sempre", () => {
+    expect(janela({ config: { placeholder: 'Diga "oi" <aqui>' } }).html).toContain(
+      'placeholder="Diga &quot;oi&quot; &lt;aqui&gt;"',
+    );
+    expect(janela({ config: { mostrar_online: true } }).html).toContain('placeholder="Digite sua mensagem"');
+  });
+
+  it("os atalhos e o título das boas-vindas vão no JSON da janela, e só lá", () => {
+    const { html } = janela({
+      config: {
+        boas_vindas_titulo: "Olá! <eu>",
+        atalhos: [
+          { rotulo: "Orçamento </script><img src=x>", icone: "obra" },
+          { rotulo: "Falar com alguém", icone: "telefone", secundario: true },
+        ],
+      },
+    });
+    const tema = (dadosDaJanela(html) as { tema: Record<string, unknown> }).tema;
+    expect(tema.boasVindasTitulo).toBe("Olá! <eu>");
+    expect(tema.atalhos).toEqual([
+      { rotulo: "Orçamento </script><img src=x>", icone: "obra", secundario: false },
+      { rotulo: "Falar com alguém", icone: "telefone", secundario: true },
+    ]);
+    // O rótulo não fecha a tag do JSON nem vira marcação da página.
+    expect(html.split("</script>").length - 1).toBe(2);
+    expect(html).not.toContain("<img src=x>");
+  });
+});
+
+describe("montarJanela: aceite ao enviar", () => {
+  const OCULTA = { nome: "oculto", telefone: "oculto", email: "oculto" } as const;
+  const aceite = (config: Record<string, unknown>) =>
+    (dadosDaJanela(janela({ config: config as never }).html) as { tema: { aceiteAoEnviar: boolean } }).tema.aceiteAoEnviar;
+
+  it("vale com o campo ligado E a coleta toda oculta", () => {
+    expect(aceite({ aceite_ao_enviar: true, coleta: OCULTA })).toBe(true);
+  });
+
+  it.each([
+    ["coleta ausente (cada campo vale opcional)", undefined],
+    ["nome opcional", { ...OCULTA, nome: "opcional" }],
+    ["telefone obrigatório", { ...OCULTA, telefone: "obrigatorio" }],
+    ["e-mail opcional", { ...OCULTA, email: "opcional" }],
+    ["coleta só com dois campos ocultos (o terceiro vale opcional)", { nome: "oculto", telefone: "oculto" }],
+  ])("com %s, o passo de aceite continua", (_nome, coleta) => {
+    expect(aceite({ aceite_ao_enviar: true, ...(coleta ? { coleta } : {}) })).toBe(false);
+  });
+
+  it("desligado, o passo de aceite continua mesmo com a coleta oculta", () => {
+    expect(aceite({ mostrar_online: true, coleta: OCULTA })).toBe(false);
+  });
+
+  it("a versão do aviso e o texto do aviso são os mesmos com e sem o aceite ao enviar", () => {
+    const com = janela({ config: { aceite_ao_enviar: true, coleta: OCULTA } }).html;
+    const sem = janela({ config: { mostrar_online: true, coleta: OCULTA } }).html;
+    const aviso = (html: string) => /<p class="aviso">([\s\S]*?)<\/p>/.exec(html)![1];
+    expect(aviso(com)).toBe(aviso(sem));
+    expect((dadosDaJanela(com) as { versaoDoAviso: string }).versaoDoAviso).toBe("v1");
+  });
+});
+
+describe("montarJanela: cores derivadas do tema", () => {
+  const variavel = (html: string, nome: string) => new RegExp(`--${nome}: ([^;"]+)`).exec(html)?.[1];
+
+  it("cor escura: links e pílulas usam a própria cor sobre branco", () => {
+    const { html } = janela({ config: { cor: "#0b3d91", mostrar_online: true } });
+    expect(variavel(html, "cor-tinta")).toBe("#0b3d91");
+  });
+
+  it("cor clara demais para escrever sobre branco: links e pílulas caem na tinta escura", () => {
+    const { html } = janela({ config: { cor: "#ffeb3b", mostrar_online: true } });
+    expect(variavel(html, "cor-tinta")).toBe("#15203b");
+  });
+
+  it("traz os tons derivados da cor secundária, todos em hex, e os canais para o brilho do cabeçalho", () => {
+    const { html } = janela({ config: { cor: "#0b3d91", cor_secundaria: "#0db044" } });
+    for (const nome of ["cor-b", "cor-2-escura", "cor-2-clara", "cor-2-suave", "cor-2-suave-b", "cor-2-icone"]) {
+      expect(variavel(html, nome)).toMatch(/^#[0-9a-f]{6}$/);
+    }
+    expect(variavel(html, "cor-2-rgb")).toBe("13, 176, 68");
+  });
+
+  it("o ícone do atalho se destaca do fundo suave (3:1 ou mais), também com secundária clara", () => {
+    for (const cor of ["#0db044", "#ffeb3b", "#ffffff", "#000000"]) {
+      const { html } = janela({ config: { cor_secundaria: cor } });
+      const icone = variavel(html, "cor-2-icone")!;
+      const fundo = variavel(html, "cor-2-suave")!;
+      const [clara, escura] = [luminancia(fundo), luminancia(icone)].sort((a, b) => b - a) as [number, number];
+      expect((clara + 0.05) / (escura + 0.05)).toBeGreaterThanOrEqual(3);
+    }
+  });
+});
+
+describe("montarJanela: com tema (JSON da janela e valor hostil)", () => {
 
   it("o JSON da janela leva tema só quando há tema", () => {
     expect(dadosDaJanela(janela().html)).not.toHaveProperty("tema");
-    expect((dadosDaJanela(janela({ config: { mostrar_online: true } }).html) as { tema: unknown }).tema).toEqual({
+    expect((dadosDaJanela(janela({ config: { mostrar_online: true } }).html) as { tema: unknown }).tema).toMatchObject({
       online: true,
       avatarGrande: false,
     });
-    expect((dadosDaJanela(janela({ config: { fonte: "sora" } }).html) as { tema: unknown }).tema).toEqual({
+    expect((dadosDaJanela(janela({ config: { fonte: "sora" } }).html) as { tema: unknown }).tema).toMatchObject({
       online: false,
       avatarGrande: false,
     });
@@ -506,7 +658,7 @@ describe("montarJanela: com tema", () => {
           janela({ config: { avatar_tamanho: "grande", avatar_url: "https://cdn.example.com/a.gif" } }).html,
         ) as { tema: unknown }
       ).tema,
-    ).toEqual({ online: false, avatarGrande: true });
+    ).toMatchObject({ online: false, avatarGrande: true });
   });
 
   it("valor hostil gravado por fora não chega ao style nem à classe", () => {
@@ -568,17 +720,38 @@ describe("montarJanela: janela moderna, só com tema", () => {
     expect(html).not.toContain("<svg");
   });
 
-  it("com tema, a folha traz o cabeçalho mais alto, o campo arredondado e o botão redondo", () => {
+  it("com tema, a folha traz o cabeçalho em gradiente com base curva, a cápsula do campo e o botão de enviar", () => {
     const { html } = janela({ config: { mostrar_online: true } });
-    expect(html).toMatch(/\.tema \.cabecalho \{[^}]*min-height: 64px/);
-    expect(html).toMatch(/\.tema \.entrada textarea \{[^}]*border-radius: 22px/);
-    expect(html).toMatch(/\.tema \.entrada button \{[^}]*border-radius: 50%[^}]*var\(--cor-2\)/);
+    expect(html).toMatch(/\.tema \.cabecalho \{[^}]*radial-gradient[^}]*linear-gradient\(135deg, var\(--cor\), var\(--cor-b\)\)/);
+    expect(html).toMatch(/\.tema \.cabecalho::after \{[^}]*border-radius: 18px 18px 0 0/);
+    expect(html).toMatch(/\.tema \.entrada \{[^}]*border-radius: 18px/);
+    expect(html).toMatch(/\.tema \.entrada button \{[^}]*border-radius: 13px[^}]*var\(--cor-2\)/);
   });
 
-  it("a folha do tema não traz animação nem transição própria (a abertura suave é da bolha)", () => {
+  it("a folha traz os balões, as pílulas de opção, os atalhos e o cartão de link do tema", () => {
+    const { html } = janela({ config: { mostrar_online: true } });
+    expect(html).toMatch(/\.tema \.msg \{[^}]*border-radius: 18px 18px 18px 6px/);
+    expect(html).toMatch(/\.tema \.msg-visitante \{[^}]*border-radius: 18px 18px 6px 18px[^}]*linear-gradient/);
+    expect(html).toMatch(/\.tema \.opcao \{[^}]*border: 1\.5px solid var\(--cor-tinta\)[^}]*border-radius: 99px/);
+    expect(html).toMatch(/\.tema \.atalhos \{[^}]*grid-template-columns: 1fr 1fr/);
+    expect(html).toMatch(/\.tema \.atalho-secundario \{[^}]*grid-column: 1 \/ -1[^}]*border-style: dashed/);
+    expect(html).toMatch(/\.tema \.cartao-whatsapp \{/);
+  });
+
+  it("todo foco de botão e de link fica visível na folha do tema", () => {
+    const { html } = janela({ config: { mostrar_online: true } });
+    expect(html).toMatch(/\.tema button:focus-visible, \.tema a:focus-visible \{[^}]*outline: 3px solid/);
+    expect(html).toMatch(/\.tema \.entrada:focus-within \{[^}]*border-color/);
+  });
+
+  it("quem pediu menos movimento não recebe animação nem transição da folha do tema", () => {
     const { html } = janela({ config: { fonte: "sora", mostrar_online: true, cor_secundaria: "#ff5500" } });
     const folha = /<style>([\s\S]*?)<\/style>/.exec(html)![1]!;
-    expect(folha).not.toMatch(/animation|@keyframes|transition/);
+    expect(folha).toMatch(
+      /@media \(prefers-reduced-motion: reduce\) \{\s*\.tema \*, \.tema \*::before, \.tema \*::after \{[^}]*animation: none !important;[^}]*transition: none !important;/,
+    );
+    // Sem tema, a folha segue sem animação nenhuma.
+    expect(/<style>([\s\S]*?)<\/style>/.exec(janela().html)![1]).not.toMatch(/animation|@keyframes|transition/);
   });
 });
 

@@ -101,4 +101,12 @@ export const TEMA_COMPLETO = {
   mostrar_online: true,
   avatar_tamanho: "grande",
   mostrar_digitando: true,
-} as const;
+  subtitulo: "Atendimento · resposta em minutos",
+  boas_vindas_titulo: "Olá! Eu sou o assistente",
+  placeholder: "Escreva o que você precisa…",
+  atalhos: [
+    { rotulo: "Quero um orçamento", icone: "obra" },
+    { rotulo: "Falar com uma pessoa", icone: "telefone", secundario: true },
+  ],
+  aceite_ao_enviar: true,
+} satisfies Record<string, unknown>;

@@ -28,6 +28,10 @@ import { env } from "@/lib/env";
 import { TETO_ANONIMO_MAXIMO } from "../teto-do-anonimo";
 import { enderecoDaPropriaMaquina } from "@/lib/webhooks/url-publica";
 
+import { ICONES_DE_ATALHO } from "./icones-de-atalho";
+
+export { ICONES_DE_ATALHO, type IconeDeAtalho } from "./icones-de-atalho";
+
 export const MAXIMO_DE_ORIGENS = 20;
 
 /** Formato padrão da janela do chat. */
@@ -174,6 +178,14 @@ export const configuracaoDoChatSchema = z
 
 export type ConfiguracaoDoChat = z.infer<typeof configuracaoDoChatSchema>;
 
+/** Caractere de controle ou marca de direção: a mesma régua que a rota de mensagens recusa. */
+const CONTROLE_OU_DIRECAO = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+
+/** Texto curto do tema, ou `""` como pedido de tirar (a rota mescla: campo omitido não apaga). */
+function textoCurtoOuVazio(maximo: number) {
+  return z.union([z.string().trim().min(1).max(maximo), z.literal("")]);
+}
+
 /** A chave de `channel_sessions.metadata` onde o tema mora, irmã de `webchat`. */
 export const CHAVE_DO_TEMA = "webchat_tema";
 
@@ -229,6 +241,52 @@ export const temaDoChatSchema = z
      * atendimento `aberto` e some no próximo evento do fluxo ou depois de 20 s. Ausente = desligado.
      */
     mostrar_digitando: z.boolean().optional(),
+    /**
+     * A linha debaixo do título no cabeçalho da janela (ex.: "Atendimento · resposta em minutos").
+     * Com tema, o cabeçalho mostra o `titulo` e esta linha, e NÃO o nome da marca da instalação.
+     */
+    subtitulo: textoCurtoOuVazio(60).optional(),
+    /** O título do bloco de boas-vindas. Ausente = o `titulo` do chat. */
+    boas_vindas_titulo: textoCurtoOuVazio(80).optional(),
+    /** O texto de exemplo do campo de mensagem. Ausente = "Digite sua mensagem". */
+    placeholder: textoCurtoOuVazio(60).optional(),
+    /**
+     * Atalhos da boas-vindas: cartões com ícone que o visitante toca no lugar de digitar. O clique
+     * envia o `rotulo` como mensagem dele, pelo mesmo caminho do texto digitado. Aparecem antes
+     * da primeira mensagem e, quando existem, tomam o lugar das `respostas_rapidas` e dos botões
+     * `[[...]]` da saudação na primeira tela. `secundario` desenha o atalho em largura total,
+     * com borda tracejada. Lista vazia é o pedido de tirar.
+     *
+     * O rótulo vai como mensagem, então segue a régua da rota de mensagens: sem caractere de
+     * controle nem marca de direção (um rótulo assim seria recusado no envio).
+     */
+    atalhos: z
+      .array(
+        z
+          .object({
+            rotulo: z
+              .string()
+              .trim()
+              .min(1)
+              .max(60)
+              .refine((v) => !CONTROLE_OU_DIRECAO.test(v)),
+            icone: z.enum(ICONES_DE_ATALHO),
+            secundario: z.boolean().optional(),
+          })
+          .strict(),
+      )
+      .max(8)
+      .optional(),
+    /**
+     * Aceite sem passo próprio. `true` E coleta inicial toda `oculto`: a janela abre direto na
+     * conversa, com o aviso de privacidade sempre à vista no rodapé, e o aceite é gravado na
+     * primeira mensagem (digitada ou por atalho), exatamente como o botão "Aceitar e continuar"
+     * grava. Com algum campo de coleta `opcional` ou `obrigatorio`, o passo de sempre continua.
+     *
+     * O que NÃO muda: quem exige o aceite é o servidor. A primeira mensagem sem `aceite` é
+     * recusada na ingestão (`motivoDaRecusa`), com ou sem este campo.
+     */
+    aceite_ao_enviar: z.boolean().optional(),
   })
   .strict();
 
@@ -247,7 +305,8 @@ export function lerTemaDoChat(bruto: unknown): TemaDoChat {
 /**
  * O tema como vai para o banco: sem os valores que só existem para PEDIR a retirada
  * (`cor_secundaria: ""`, `bolha: {}`) e sem os que são o padrão (`fonte: "sistema"`,
- * `avatar_tamanho: "normal"`, os dois booleanos em `false`). Limpar tudo pela tela devolve `{}`,
+ * `avatar_tamanho: "normal"`, os booleanos em `false`, textos em branco, lista de atalhos vazia).
+ * Limpar tudo pela tela devolve `{}`,
  * e quem grava tira a chave `webchat_tema` do `metadata`.
  */
 export function temaParaGravar(tema: TemaDoChat): TemaDoChat {
@@ -258,6 +317,13 @@ export function temaParaGravar(tema: TemaDoChat): TemaDoChat {
   if (tema.mostrar_online === true) limpo.mostrar_online = true;
   if (tema.avatar_tamanho === "grande") limpo.avatar_tamanho = "grande";
   if (tema.mostrar_digitando === true) limpo.mostrar_digitando = true;
+  if (tema.subtitulo !== undefined && tema.subtitulo !== "") limpo.subtitulo = tema.subtitulo;
+  if (tema.boas_vindas_titulo !== undefined && tema.boas_vindas_titulo !== "") {
+    limpo.boas_vindas_titulo = tema.boas_vindas_titulo;
+  }
+  if (tema.placeholder !== undefined && tema.placeholder !== "") limpo.placeholder = tema.placeholder;
+  if (tema.atalhos !== undefined && tema.atalhos.length > 0) limpo.atalhos = tema.atalhos;
+  if (tema.aceite_ao_enviar === true) limpo.aceite_ao_enviar = true;
   return limpo;
 }
 

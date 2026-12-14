@@ -494,6 +494,16 @@ describe("PATCH e GET do tema (chave irmã `webchat_tema`)", () => {
     });
   });
 
+  it("os atalhos são trocados inteiros: a lista nova substitui a anterior, na ordem enviada", async () => {
+    await criar();
+    await atualizar({ tema: { atalhos: [{ rotulo: "Um", icone: "obra" }, { rotulo: "Dois", icone: "loja" }] } });
+    await atualizar({ tema: { atalhos: [{ rotulo: "Dois", icone: "loja" }, { rotulo: "Três", icone: "chat", secundario: true }] } });
+    expect((metadataDaConexao().webchat_tema as Record<string, unknown>).atalhos).toEqual([
+      { rotulo: "Dois", icone: "loja" },
+      { rotulo: "Três", icone: "chat", secundario: true },
+    ]);
+  });
+
   it("a bolha é trocada inteira: mandar só a frase tira a imagem e a cor", async () => {
     await criar();
     await atualizar({ tema: { bolha: { texto: "Oi", imagem_url: "https://cdn.example.com/m.png", cor: "#112233" } } });
@@ -504,13 +514,9 @@ describe("PATCH e GET do tema (chave irmã `webchat_tema`)", () => {
   it("tirar um campo (cor em branco, bolha vazia) tira só ele", async () => {
     await criar();
     await atualizar({ tema: TEMA_COMPLETO });
-    await atualizar({ tema: { cor_secundaria: "", bolha: {} } });
-    expect(metadataDaConexao().webchat_tema).toEqual({
-      fonte: "sora",
-      mostrar_online: true,
-      avatar_tamanho: "grande",
-      mostrar_digitando: true,
-    });
+    await atualizar({ tema: { cor_secundaria: "", bolha: {}, subtitulo: "", atalhos: [] } });
+    const { bolha: _bolha, cor_secundaria: _cor, subtitulo: _subtitulo, atalhos: _atalhos, ...resto } = TEMA_COMPLETO;
+    expect(metadataDaConexao().webchat_tema).toEqual(resto);
   });
 
   it("limpar o tema inteiro REMOVE a chave `webchat_tema`, e `webchat` fica como estava", async () => {
@@ -526,6 +532,11 @@ describe("PATCH e GET do tema (chave irmã `webchat_tema`)", () => {
         mostrar_online: false,
         avatar_tamanho: "normal",
         mostrar_digitando: false,
+        subtitulo: "",
+        boas_vindas_titulo: "",
+        placeholder: "",
+        atalhos: [],
+        aceite_ao_enviar: false,
       },
     });
 
@@ -554,6 +565,10 @@ describe("PATCH e GET do tema (chave irmã `webchat_tema`)", () => {
     ["imagem da bolha em http", { tema: { bolha: { imagem_url: "http://cdn.example.com/a.png" } } }],
     ["campo desconhecido no tema", { tema: { script: "alert(1)" } }],
     ["campo da configuração dentro do tema", { tema: { titulo: "Oi" } }],
+    ["atalho com ícone fora da lista", { tema: { atalhos: [{ rotulo: "Oi", icone: "foguete" }] } }],
+    ["nove atalhos", { tema: { atalhos: Array.from({ length: 9 }, () => ({ rotulo: "Oi", icone: "chat" })) } }],
+    ["subtítulo dentro da configuração", { config: { subtitulo: "Atendimento" } }],
+    ["atalhos dentro da configuração", { config: { atalhos: [{ rotulo: "Oi", icone: "chat" }] } }],
     ["campo de tema dentro da configuração", { config: { fonte: "sora" } }],
     ["bolha dentro da configuração", { config: { bolha: { texto: "Oi" } } }],
   ])("%s dá 422 e não grava nada", async (_nome, corpo) => {
@@ -615,7 +630,7 @@ describe("PATCH e GET do tema (chave irmã `webchat_tema`)", () => {
 });
 
 describe("quem muda a conexão tira a bolha dela do cache", () => {
-  const SEM_TEMA = { texto: null, imagem_url: null, cor: null, cor_texto: null };
+  const SEM_TEMA = { texto: null, imagem_url: null, cor: null, cor_texto: null, janela_com_tema: false };
 
   it("PATCH (tema, configuração ou domínios) esquece a bolha guardada da chave", async () => {
     await criar();

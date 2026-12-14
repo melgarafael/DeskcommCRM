@@ -75,29 +75,62 @@
     alignSelf: "flex-start",
   };
 
-  // Tema por canal: o que muda nos balões e nos botões que este script cria. Só é aplicado
-  // quando a configuração traz `tema` (ver `temaDaJanela` em janela-html.ts); sem ele, valem os
-  // estilos acima, sem tirar nem pôr. `--cor-2` é a cor secundária (ou a `cor`, quando não há).
-  var TEMA_VISITANTE = {
-    background: "var(--cor-2)",
-    color: "var(--cor-2-texto)",
-    padding: ".6rem .85rem",
-    borderRadius: "16px 16px 4px 16px",
-    boxShadow: "0 1px 2px rgba(0, 0, 0, 0.12)",
+  // Tema por canal. Só vale quando a configuração traz `tema` (ver `temaDaJanela` em
+  // janela-html.ts). Com tema, o desenho mora na folha (`ESTILO_DO_TEMA`): este script cria os
+  // elementos com as classes certas e tira deles o estilo embutido. Sem tema, valem os estilos
+  // acima, sem tirar nem pôr.
+
+  // Os ícones que um atalho pode levar. Lista FECHADA, a mesma de `ICONES_DE_ATALHO` em
+  // lib/channels/webchat/config.ts: da configuração vem só o NOME, e o desenho é daqui. Cada
+  // forma é ["path", d] ou ["circle", cx, cy, r], numa caixa de 24 por 24, e vira nó de SVG
+  // (`criarIcone`), nunca HTML montado.
+  var ICONES_DE_ATALHO = {
+    obra: [["path", "M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6"]],
+    loja: [["path", "M4 9l1-5h14l1 5M4 9v11h16V9M4 9h16M9 20v-6h6v6"]],
+    duvida: [
+      ["circle", 12, 12, 9],
+      ["path", "M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 1-1 1.7M12 17h.01"],
+    ],
+    local: [
+      ["path", "M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z"],
+      ["circle", 12, 10, 2.5],
+    ],
+    documento: [
+      ["path", "M7 3h7l5 5v13H7z"],
+      ["path", "M14 3v5h5M10 13h6M10 17h6"],
+    ],
+    casa: [["path", "M3 11l9-7 9 7M5 10v10h14V10"]],
+    telefone: [
+      ["path", "M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"],
+    ],
+    chat: [["path", "M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"]],
+    carrinho: [
+      ["path", "M3 4h2l2.4 11h10.2L20 7H6.2"],
+      ["circle", 9, 19, 1.5],
+      ["circle", 17, 19, 1.5],
+    ],
+    ferramenta: [["path", "M14.7 6.3a4 4 0 0 0 5 5L11 20a2.1 2.1 0 0 1-3-3l8.7-8.7a4 4 0 0 0-2-2z"]],
+    pessoa: [
+      ["circle", 12, 8, 4],
+      ["path", "M4 21a8 8 0 0 1 16 0"],
+    ],
+    estrela: [["path", "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"]],
   };
-  var TEMA_ATENDENTE = {
-    background: "#ffffff",
-    color: "#111827",
-    padding: ".6rem .85rem",
-    borderRadius: "16px 16px 16px 4px",
-    boxShadow: "0 1px 2px rgba(0, 0, 0, 0.12)",
-  };
-  var TEMA_BOTAO = {
-    background: "var(--cor-2)",
-    color: "var(--cor-2-texto)",
-    padding: ".55rem 1rem",
-    borderRadius: "999px",
-  };
+  var ICONE_RECOMECAR = [
+    ["path", "M3 12a9 9 0 1 0 3-6.7"],
+    ["path", "M3 4v5h5"],
+  ];
+  var ICONE_MINIMIZAR = [["path", "M6 9l6 6 6-6"]];
+  var SVG_NS = "http://www.w3.org/2000/svg";
+  var ROTULO_DO_GRUPO_DE_ATALHOS = "Atalhos";
+  var TEXTO_RECOMECAR = "Recomeçar a conversa";
+  var TEXTO_MINIMIZAR = "Minimizar o chat";
+  var PERGUNTA_RECOMECAR = "Recomeçar a conversa? O que foi escrito aqui some desta tela.";
+  // Cartão de link (tema): quanto do caminho do endereço cabe na segunda linha.
+  var LIMITE_DO_CAMINHO_NO_CARTAO = 40;
+  var HOSTS_DO_WHATSAPP = ["wa.me", "api.whatsapp.com"];
+  var TEXTO_ABRIR_LINK = "Abrir";
+  var TEXTO_CHAMAR_NO_WHATSAPP = "Chamar no WhatsApp";
 
   /** URL de anexo aceita: https, ou http só no loopback (Storage local de desenvolvimento). */
   var URL_DE_ANEXO = /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)(:[0-9]{1,5})?\/)\S+$/i;
@@ -250,6 +283,71 @@
     }
     if (cursor < bruto.length) partes.push({ tipo: "texto", valor: bruto.slice(cursor) });
     return partes;
+  }
+
+  /**
+   * Separa o texto de uma mensagem RECEBIDA em trechos de texto e CARTÕES de link, na ordem.
+   *
+   * Vira cartão a LINHA que é só um endereço http(s) (pontuação da frase colada no fim não
+   * conta), e só se o endereço passar pela mesma régua dos links (`enderecoSeguro`). Endereço
+   * no meio de uma frase não é cartão: continua link comum dentro do balão.
+   *
+   * O cartão leva o endereço como veio, o título (o host, sem "www."), o caminho encurtado e se
+   * é do WhatsApp. Devolve sempre ao menos um trecho; sem cartão nenhum, o texto volta inteiro,
+   * como veio.
+   */
+  function separarCartoes(texto) {
+    var bruto = typeof texto === "string" ? texto : "";
+    var trechos = [];
+    var pendentes = [];
+    var algumCartao = false;
+
+    function despejarTexto() {
+      // Linhas em branco nas pontas do trecho saem: elas só separavam o texto do endereço.
+      var valor = pendentes.join("\n").replace(/^\s*\n/, "").replace(/\s+$/, "");
+      pendentes = [];
+      if (valor.trim() !== "") trechos.push({ tipo: "texto", valor: valor });
+    }
+
+    bruto
+      .replace(/\r\n?/g, "\n")
+      .split("\n")
+      .forEach(function (linha) {
+        var cartao = cartaoDaLinha(linha);
+        if (!cartao) {
+          pendentes.push(linha);
+          return;
+        }
+        algumCartao = true;
+        despejarTexto();
+        trechos.push(cartao);
+      });
+    if (!algumCartao) return [{ tipo: "texto", valor: bruto }];
+    despejarTexto();
+    return trechos;
+  }
+
+  /** O cartão de uma linha que é só um endereço seguro, ou null. */
+  function cartaoDaLinha(linha) {
+    var aparada = typeof linha === "string" ? linha.trim() : "";
+    if (!/^https?:\/\/\S+$/i.test(aparada)) return null;
+    var endereco = apararFimDoEndereco(aparada);
+    if (!enderecoSeguro(endereco)) return null;
+    var url = new URL(endereco);
+    var host = url.hostname.toLowerCase();
+    var doWhatsApp = HOSTS_DO_WHATSAPP.indexOf(host) !== -1;
+    var caminho = url.pathname === "/" ? "" : url.pathname;
+    if (url.search !== "") caminho += url.search;
+    if (caminho.length > LIMITE_DO_CAMINHO_NO_CARTAO) {
+      caminho = caminho.slice(0, LIMITE_DO_CAMINHO_NO_CARTAO - 1) + "…";
+    }
+    return {
+      tipo: "cartao",
+      endereco: endereco,
+      titulo: doWhatsApp ? "WhatsApp" : host.replace(/^www\./, ""),
+      caminho: doWhatsApp ? "" : caminho,
+      whatsapp: doWhatsApp,
+    };
   }
 
   /**
@@ -566,6 +664,26 @@
     return elemento;
   }
 
+  /** Um ícone de linha, 24 por 24, feito de nós de SVG. Decorativo: quem tem nome é o botão. */
+  function criarIcone(doc, formas) {
+    var svg = doc.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    formas.forEach(function (forma) {
+      var no = doc.createElementNS(SVG_NS, forma[0] === "circle" ? "circle" : "path");
+      if (forma[0] === "circle") {
+        no.setAttribute("cx", String(forma[1]));
+        no.setAttribute("cy", String(forma[2]));
+        no.setAttribute("r", String(forma[3]));
+      } else {
+        no.setAttribute("d", forma[1]);
+      }
+      svg.appendChild(no);
+    });
+    return svg;
+  }
+
   function botaoPrimario(doc, texto) {
     var botao = criar(doc, "button", null, texto);
     botao.type = "button";
@@ -761,6 +879,12 @@
         window.setTimeout(funcao, ms);
       };
     var armazenamento = "armazenamento" in o ? o.armazenamento : armazenamentoDoNavegador();
+    // Recarregar a janela (o "recomeçar" do tema). Injetável: no teste não há navegação.
+    var recarregar =
+      o.recarregar ||
+      function () {
+        janela.location.reload();
+      };
     var caminho = o.caminho !== undefined ? o.caminho : janela.location.pathname;
 
     var ui = montarInterface(doc);
@@ -790,6 +914,60 @@
     var chave = chaveDoCaminho(caminho);
     // Tema por canal: nulo quando a conexão não configurou nenhum. Nulo = a janela de sempre.
     var tema = config.tema && typeof config.tema === "object" ? config.tema : null;
+    // Avatar: uma URL https em `config.avatar`. Com tema, ele aparece também ao lado dos balões.
+    var temAvatar = typeof config.avatar === "string" && config.avatar.indexOf("https://") === 0;
+    var avatarGrande = !!tema && tema.avatarGrande === true && temAvatar;
+    // Atalhos da boas-vindas (tema): só os de ícone conhecido e rótulo de texto.
+    var atalhos =
+      tema && Array.isArray(tema.atalhos)
+        ? tema.atalhos.filter(function (a) {
+            return (
+              a &&
+              typeof a.rotulo === "string" &&
+              a.rotulo.trim() !== "" &&
+              Object.prototype.hasOwnProperty.call(ICONES_DE_ATALHO, a.icone)
+            );
+          })
+        : [];
+    var grupoDeAtalhos = null;
+    var blocoDeBoasVindas = null;
+
+    /**
+     * Com tema, o desenho é da folha (`ESTILO_DO_TEMA`, em janela-html.ts): o elemento perde o
+     * estilo embutido que este script pôs e ganha a classe. É o que deixa a folha mandar em
+     * hover, foco e pseudo-elemento, que estilo embutido não alcança. Sem tema, nada muda.
+     */
+    function vestir(elemento, classe) {
+      if (!tema) return elemento;
+      elemento.removeAttribute("style");
+      if (classe) elemento.className = elemento.className ? elemento.className + " " + classe : classe;
+      return elemento;
+    }
+
+    /** A imagem do avatar, decorativa e pedida sem dizer de que página veio. */
+    function imagemDoAvatar() {
+      var imagem = criar(doc, "img", null, null);
+      imagem.setAttribute("src", config.avatar);
+      imagem.setAttribute("alt", "");
+      imagem.setAttribute("referrerpolicy", "no-referrer");
+      return imagem;
+    }
+
+    /** O avatar pequeno ao lado do balão do atendimento (tema, com avatar). */
+    function criarMini() {
+      var mini = criar(doc, "span", avatarGrande ? "mini mini-grande" : "mini", null);
+      mini.setAttribute("aria-hidden", "true");
+      mini.appendChild(imagemDoAvatar());
+      return mini;
+    }
+
+    /** Põe um nó no fim da conversa, mantendo o indicador de digitação e as opções por último. */
+    function adicionarNo(no) {
+      ui.main.appendChild(no);
+      if (digitando) ui.main.appendChild(digitando);
+      if (grupoDeOpcoes) ui.main.appendChild(grupoDeOpcoes);
+      ui.main.scrollTop = ui.main.scrollHeight;
+    }
     var recebidos = {};
     var respostasRapidasMostradas = false;
     var containerRespostasRapidas = null;
@@ -843,8 +1021,8 @@
       removerDigitando();
       var linha = criar(doc, "div", "msg msg-digitando", null);
       estilo(linha, ESTILO_ATENDENTE);
-      if (tema) estilo(linha, TEMA_ATENDENTE);
       estilo(linha, { position: "relative", display: "flex", alignItems: "center", gap: "4px" });
+      vestir(linha, null);
       linha.setAttribute("aria-live", "polite");
       var falado = criar(doc, "span", "msg-digitando-texto", TEXTO_DIGITANDO);
       estilo(falado, {
@@ -855,6 +1033,7 @@
         clip: "rect(0 0 0 0)",
         whiteSpace: "nowrap",
       });
+      vestir(falado, null);
       linha.appendChild(falado);
       var parado = movimentoReduzido(janela);
       for (var i = 0; i < 3; i++) {
@@ -868,17 +1047,20 @@
           background: "currentColor",
           opacity: ".5",
         });
+        vestir(ponto, null);
         if (!parado && typeof ponto.animate === "function") {
-          ponto.animate([{ opacity: 0.25 }, { opacity: 1 }, { opacity: 0.25 }], {
-            duration: 1200,
-            iterations: Infinity,
-            delay: i * 200,
-          });
+          ponto.animate(
+            tema
+              ? [{ transform: "translateY(0)" }, { transform: "translateY(-4px)", offset: 0.3 }, { transform: "translateY(0)" }]
+              : [{ opacity: 0.25 }, { opacity: 1 }, { opacity: 0.25 }],
+            { duration: tema ? 1000 : 1200, iterations: Infinity, delay: i * (tema ? 150 : 200) },
+          );
         }
         linha.appendChild(ponto);
       }
-      digitando = linha;
-      ui.main.appendChild(linha);
+      // Com tema, o indicador vem na mesma fila dos balões, com o avatar pequeno ao lado.
+      digitando = tema ? enfileirar(linha) : linha;
+      ui.main.appendChild(digitando);
       if (grupoDeOpcoes) ui.main.appendChild(grupoDeOpcoes);
       ui.main.scrollTop = ui.main.scrollHeight;
       var minhaGeracao = geracaoDoDigitando;
@@ -911,13 +1093,16 @@
         alignSelf: "flex-start",
         maxWidth: "100%",
       });
+      // Com tema, as pílulas ficam alinhadas ao balão (depois do avatar pequeno, quando há).
+      vestir(grupo, temAvatar ? "com-mini" : null);
       opcoes.forEach(function (rotulo) {
         var btn = criar(doc, "button", "opcao", rotulo);
         btn.type = "button";
         estilo(btn, ESTILO_BOTAO);
-        if (tema) estilo(btn, TEMA_BOTAO);
         estilo(btn, { alignSelf: "auto", maxWidth: "100%", textAlign: "left", wordBreak: "break-word" });
-        focoVisivel(btn);
+        // Com tema o foco visível é da folha (`:focus-visible`); sem tema, é posto à mão.
+        if (tema) vestir(btn, null);
+        else focoVisivel(btn);
         btn.addEventListener("click", function () {
           escolherOpcao(rotulo);
         });
@@ -936,12 +1121,57 @@
      * à vista é melhor do que clique perdido.
      */
     function travarOpcoesDuranteOEnvio() {
-      if (!grupoDeOpcoes) return;
       var travado = estado.enviando === true;
-      Array.prototype.forEach.call(grupoDeOpcoes.querySelectorAll("button"), function (btn) {
-        btn.disabled = travado;
-        estilo(btn, { opacity: travado ? ".6" : "", cursor: travado ? "default" : "pointer" });
+      [grupoDeOpcoes, grupoDeAtalhos].forEach(function (grupo) {
+        if (!grupo) return;
+        Array.prototype.forEach.call(grupo.querySelectorAll("button"), function (btn) {
+          btn.disabled = travado;
+          // Com tema, o desenho do botão travado é da folha (`:disabled`).
+          if (!tema) estilo(btn, { opacity: travado ? ".6" : "", cursor: travado ? "default" : "pointer" });
+        });
       });
+    }
+
+    function removerAtalhos() {
+      if (!grupoDeAtalhos) return;
+      grupoDeAtalhos.remove();
+      grupoDeAtalhos = null;
+    }
+
+    /**
+     * Os atalhos da boas-vindas (tema): cartões com ícone, em duas colunas, logo abaixo do bloco
+     * de boas-vindas. O clique envia o rótulo como mensagem do visitante, pelo mesmo caminho dos
+     * botões de opção. O ícone é desenhado por nó de SVG a partir do NOME que veio da
+     * configuração; o rótulo entra como texto.
+     */
+    function mostrarAtalhos() {
+      if (grupoDeAtalhos || atalhos.length === 0) return;
+      var grupo = criar(doc, "div", "atalhos", null);
+      grupo.setAttribute("role", "group");
+      grupo.setAttribute("aria-label", ROTULO_DO_GRUPO_DE_ATALHOS);
+      atalhos.forEach(function (atalho) {
+        var rotulo = atalho.rotulo.trim();
+        var btn = criar(doc, "button", atalho.secundario === true ? "atalho atalho-secundario" : "atalho", null);
+        btn.type = "button";
+        if (atalho.secundario !== true) {
+          var quadro = criar(doc, "span", "atalho-icone", null);
+          quadro.appendChild(criarIcone(doc, ICONES_DE_ATALHO[atalho.icone]));
+          btn.appendChild(quadro);
+        }
+        btn.appendChild(criar(doc, "span", "atalho-rotulo", rotulo));
+        btn.addEventListener("click", function () {
+          escolherOpcao(rotulo);
+        });
+        grupo.appendChild(btn);
+      });
+      grupoDeAtalhos = grupo;
+      travarOpcoesDuranteOEnvio();
+      // Logo depois do bloco de boas-vindas, antes de qualquer mensagem.
+      if (blocoDeBoasVindas && blocoDeBoasVindas.parentNode === ui.main) {
+        ui.main.insertBefore(grupo, blocoDeBoasVindas.nextSibling);
+      } else {
+        ui.main.insertBefore(grupo, ui.main.firstChild);
+      }
     }
 
     /**
@@ -971,13 +1201,14 @@
         var btn = criar(doc, "button", null, rotulo);
         btn.type = "button";
         estilo(btn, ESTILO_BOTAO);
-        if (tema) estilo(btn, TEMA_BOTAO);
+        vestir(btn, "opcao");
         btn.addEventListener("click", function () {
           abrirPeloBotao(indice, botoes);
         });
         botoes.push(btn);
         container.appendChild(btn);
       });
+      vestir(container, "opcoes");
       containerAberturas = container;
       ui.rodape.insertBefore(container, ui.form);
     }
@@ -1065,7 +1296,7 @@
         var btn = criar(doc, "button", null, texto);
         btn.type = "button";
         estilo(btn, ESTILO_BOTAO);
-        if (tema) estilo(btn, TEMA_BOTAO);
+        vestir(btn, "opcao");
         btn.addEventListener("click", function () {
           ui.texto.value = texto;
           enviarDoCampo();
@@ -1075,6 +1306,7 @@
         });
         container.appendChild(btn);
       });
+      vestir(container, "opcoes");
       containerRespostasRapidas = container;
       ui.rodape.insertBefore(container, ui.form);
     }
@@ -1164,6 +1396,7 @@
       removerDigitando();
       // Chat indisponível: nada mais pode ser enviado, então não sobra botão que prometa enviar.
       removerOpcoes();
+      removerAtalhos();
       mostrarPasso(false);
       var aviso = criar(doc, "p", null, "Chat indisponível");
       aviso.setAttribute("role", "status");
@@ -1172,34 +1405,40 @@
       estilo(ui.rodape, { display: "none" });
     }
 
-    /** Com tema, o balão ganha a cor secundária (visitante), cantos e sombra. Sem tema, nada. */
-    function vestirLinha(linha) {
-      if (!tema) return;
+    /**
+     * Com tema, cada balão vai numa "fila": o avatar pequeno (quando há avatar) e o balão, lado a
+     * lado. O balão e o que este script pôs dentro dele perdem o estilo embutido: o desenho é da
+     * folha. O estado do envio (`msg-estado`) fica como está, porque muda a cada tentativa.
+     */
+    function enfileirar(linha) {
       var doVisitante = linha.className.indexOf("msg-visitante") !== -1;
-      estilo(linha, doVisitante ? TEMA_VISITANTE : TEMA_ATENDENTE);
-      var hora = linha.querySelector(".msg-hora");
-      // A hora herda a cor do balão: o cinza fixo some sobre uma cor secundária escura.
-      if (hora) estilo(hora, { color: "inherit", opacity: ".75" });
+      linha.removeAttribute("style");
+      Array.prototype.forEach.call(
+        linha.querySelectorAll(".msg-texto, .msg-hora, .msg-anexo-indisponivel, .msg-imagem, .msg-link"),
+        function (no) {
+          no.removeAttribute("style");
+        },
+      );
+      var fila = criar(doc, "div", "fila fila-" + (doVisitante ? "visitante" : "atendente"), null);
+      if (!doVisitante && temAvatar) fila.appendChild(criarMini());
+      fila.appendChild(linha);
+      return fila;
     }
 
     function adicionarLinha(linha) {
-      vestirLinha(linha);
-      ui.main.appendChild(linha);
-      // O indicador de digitação e os botões de opção ficam sempre por último: um aviso local
-      // não os empurra para o meio.
-      if (digitando) ui.main.appendChild(digitando);
-      if (grupoDeOpcoes) ui.main.appendChild(grupoDeOpcoes);
-      ui.main.scrollTop = ui.main.scrollHeight;
+      adicionarNo(tema ? enfileirar(linha) : linha);
     }
 
     function montarAviso() {
       var aviso = ui.aviso;
       aviso.textContent = "";
       var controlador = config.controlador && typeof config.controlador === "object" ? config.controlador : {};
+      // Com tema o cabeçalho mostra o título do chat, e não a marca: o nome vem na configuração.
+      var nomeDoTema = tema && typeof tema.nomeDoControlador === "string" ? tema.nomeDoControlador : "";
       var nome =
         typeof controlador.razaoSocial === "string" && controlador.razaoSocial !== ""
           ? controlador.razaoSocial
-          : (ui.marca && ui.marca.textContent) || "o responsável por este site";
+          : nomeDoTema || (ui.marca && ui.marca.textContent) || "o responsável por este site";
       aviso.appendChild(
         doc.createTextNode(
           "Ao enviar a primeira mensagem, você concorda com o tratamento dos seus dados por ",
@@ -1222,6 +1461,11 @@
       return CAMPOS.some(function (campo) {
         return modoDaColeta(config.coleta, campo) !== "oculto";
       });
+    }
+
+    /** O tema pediu aceite sem passo próprio, e não há campo de coleta a preencher antes? */
+    function aceiteAoEnviar() {
+      return !!tema && tema.aceiteAoEnviar === true && !temCamposDeColeta();
     }
 
     /* Passo 1: aviso e aceite. */
@@ -1319,14 +1563,20 @@
       estado.conversa = true;
       ui.passo.textContent = "";
       estilo(ui.passo, { display: "none" });
-      ui.rodape.insertBefore(ui.aviso, ui.form);
+      // Com tema, o aviso de privacidade é a linha pequena DEBAIXO do campo; sem tema, fica acima.
+      if (tema) ui.rodape.appendChild(ui.aviso);
+      else ui.rodape.insertBefore(ui.aviso, ui.form);
       estilo(ui.rodape, { display: "block" });
       estilo(ui.form, { display: "flex" });
       mostrarStatus("");
       ui.texto.focus();
+      // Quem ainda não começou a conversa e tem atalhos no tema vê os atalhos: eles tomam o lugar
+      // das respostas rápidas e dos botões da saudação na primeira tela.
+      var comAtalhos = atalhos.length > 0 && !comAberturas && saudacaoEhAUltima && !estado.primeiraEnviada;
       // Com aberturas, os botões de agente; sem elas, as respostas rápidas antes da primeira mensagem.
       if (comAberturas) mostrarAberturas();
-      else mostrarRespostasRapidas();
+      else if (comAtalhos) mostrarAtalhos();
+      else if (atalhos.length === 0) mostrarRespostasRapidas();
       // Voltar à coleta (422 na primeira mensagem) passa de novo por aqui: o fluxo abre uma vez só.
       if (!estado.fluxoIniciado) {
         estado.fluxoIniciado = true;
@@ -1337,7 +1587,7 @@
       // saudação ainda é a última coisa da conversa. Com aberturas, quem abre é o botão do agente.
       // E só para quem ainda não começou a conversa: quem volta com a marca "iniciada" já passou
       // por essa escolha, e não a vê de novo a cada recarga da página.
-      if (saudacaoEhAUltima && !comAberturas && !grupoDeOpcoes && !estado.primeiraEnviada) {
+      if (saudacaoEhAUltima && !comAberturas && !grupoDeOpcoes && !estado.primeiraEnviada && atalhos.length === 0) {
         mostrarOpcoes(opcoesDaSaudacao);
       }
     }
@@ -1396,10 +1646,13 @@
       if (falhou) m.estadoEl.setAttribute("role", "button");
       else m.estadoEl.removeAttribute("role");
       estilo(m.estadoEl, {
-        color: falhou ? "#b91c1c" : "#6b7280",
+        // Com tema o balão do visitante é colorido: o estado herda a cor dele, e o "enviada" some
+        // (fica só o que pede atenção: enviando, ou não enviada).
+        color: tema ? "inherit" : falhou ? "#b91c1c" : "#6b7280",
         cursor: falhou ? "pointer" : "default",
         textDecoration: falhou ? "underline" : "none",
       });
+      if (tema) estilo(m.estadoEl, { display: m.estado === "enviada" ? "none" : "block" });
     }
 
     function enviarMensagem(m) {
@@ -1502,6 +1755,7 @@
       // O visitante respondeu (clicando numa opção ou digitando outra coisa): os botões saem.
       saudacaoEhAUltima = false;
       removerOpcoes();
+      removerAtalhos();
       enviarMensagem(m);
     }
 
@@ -1511,8 +1765,9 @@
       removerOpcoes();
       removerDigitando();
       var separado = separarOpcoes(dados.texto);
-      var linha = criarLinha(doc, "atendente", separado.texto, horaLocal(dados.em));
-      var texto = linha.querySelector(".msg-texto");
+      // Com tema, a linha que é só um endereço vira cartão; o texto em volta segue em balões, na
+      // ordem. Sem tema há um trecho só, o texto inteiro, e o desenho é o de sempre.
+      var trechos = tema ? separarCartoes(separado.texto) : [{ tipo: "texto", valor: separado.texto }];
       var anexo = lerAnexo(dados.anexo);
       var extra = null;
       if (anexo) {
@@ -1522,13 +1777,35 @@
         extra = criar(doc, "p", "msg-anexo-indisponivel", TEXTO_ANEXO_INDISPONIVEL);
         estilo(extra, { margin: "0", fontStyle: "italic", color: "#6b7280" });
       }
-      if (extra) {
-        linha.insertBefore(extra, texto);
-        // Anexo sem legenda: sem parágrafo vazio embaixo.
-        if (!separado.texto && texto) linha.removeChild(texto);
+      var anexoPosto = false;
+      trechos.forEach(function (trecho) {
+        if (trecho.tipo === "cartao") {
+          adicionarNo(criarCartao(trecho));
+          return;
+        }
+        var linha = criarLinha(doc, "atendente", trecho.valor, horaLocal(dados.em));
+        var texto = linha.querySelector(".msg-texto");
+        // O anexo acompanha o primeiro trecho de texto.
+        var comAnexo = extra !== null && !anexoPosto;
+        if (comAnexo) {
+          anexoPosto = true;
+          linha.insertBefore(extra, texto);
+          // Anexo sem legenda: sem parágrafo vazio embaixo.
+          if (!trecho.valor && texto) linha.removeChild(texto);
+        }
+        // Mensagem só com botões (sem texto e sem anexo): sem balão vazio, só os botões.
+        if (trecho.valor !== "" || comAnexo || (trechos.length === 1 && separado.opcoes.length === 0)) {
+          adicionarLinha(linha);
+        }
+      });
+      if (extra !== null && !anexoPosto) {
+        // Só cartões no texto: o anexo vai num balão só dele.
+        var soAnexo = criarLinha(doc, "atendente", "", horaLocal(dados.em));
+        var vazio = soAnexo.querySelector(".msg-texto");
+        soAnexo.insertBefore(extra, vazio);
+        if (vazio) soAnexo.removeChild(vazio);
+        adicionarLinha(soAnexo);
       }
-      // Mensagem só com botões (sem texto e sem anexo): sem balão vazio, só os botões.
-      if (separado.texto !== "" || extra || separado.opcoes.length === 0) adicionarLinha(linha);
       mostrarOpcoes(separado.opcoes);
       if (pai && typeof pai.postMessage === "function") pai.postMessage({ tipo: "resposta" }, "*");
     }
@@ -1604,15 +1881,23 @@
           if (!r.ok || !dados || typeof dados.token !== "string") throw new Error("sessao");
           trocarToken(dados.token);
           estado.atendimento = lerAtendimento(dados.atendimento);
-          // Fora do horário, a linha "Online" do tema some: a janela não diz o que não é verdade.
-          var statusDoTema = ui.cabecalho.querySelector(".status");
-          if (statusDoTema && estado.atendimento && estado.atendimento.estado === "fechado") {
-            estilo(statusDoTema, { display: "none" });
+          // Fora do horário, o ponto verde e a linha "Online" que o tema pôs sozinho somem: a
+          // janela não diz o que não é verdade. O subtítulo escrito por quem configurou fica.
+          if (estado.atendimento && estado.atendimento.estado === "fechado") {
+            Array.prototype.forEach.call(
+              ui.cabecalho.querySelectorAll(".online, .status-automatico"),
+              function (no) {
+                estilo(no, { display: "none" });
+              },
+            );
           }
           estado.tentativas = 0;
           setReconectando(false);
           // Visitante que já teve a primeira mensagem aceita (flag e token) vai direto à conversa.
-          if (estado.primeiraEnviada) telaConversa();
+          // Com `aceite_ao_enviar` e sem campo de coleta, também: não há passo de aceite, o aviso
+          // fica à vista no rodapé e a PRIMEIRA mensagem leva o aceite (`enviarMensagem`), como
+          // levaria depois do botão. Quem exige o aceite é o servidor, nos dois caminhos.
+          if (estado.primeiraEnviada || aceiteAoEnviar()) telaConversa();
           else telaAceite();
         })
         .catch(function () {
@@ -1627,92 +1912,200 @@
     montarAviso();
 
     // Avatar: se config.avatar é uma URL https, mostra um círculo no início do cabeçalho.
-    var temAvatar = typeof config.avatar === "string" && config.avatar.startsWith("https://");
-    // Avatar grande (tema): cabeçalho com avatar maior e bloco de boas-vindas no topo da conversa.
-    var avatarGrande = !!tema && tema.avatarGrande === true && temAvatar;
-    if (temAvatar) {
+    if (temAvatar && !tema) {
       var imgAvatar = criar(doc, "img", null, null);
       imgAvatar.setAttribute("src", config.avatar);
       imgAvatar.setAttribute("alt", "");
-      // Com tema, a imagem (que é de terceiro) é pedida sem dizer de que página veio.
-      if (tema) imgAvatar.setAttribute("referrerpolicy", "no-referrer");
-      var ladoDoAvatar = avatarGrande ? "56px" : tema ? "40px" : "28px";
-      estilo(imgAvatar, { width: ladoDoAvatar, height: ladoDoAvatar, borderRadius: "50%", objectFit: "cover" });
-      if (tema) estilo(imgAvatar, { flex: "none" });
+      estilo(imgAvatar, { width: "28px", height: "28px", borderRadius: "50%", objectFit: "cover" });
       ui.cabecalho.insertBefore(imgAvatar, ui.cabecalho.firstChild);
     }
+    if (temAvatar && tema) {
+      // Com tema: círculo com anel claro. No tamanho grande a imagem "sai" do círculo por cima
+      // (pensado para mascote de fundo transparente); no normal, preenche o círculo (foto).
+      var avatarDoTema = criar(doc, "span", avatarGrande ? "avatar avatar-grande" : "avatar", null);
+      avatarDoTema.appendChild(imagemDoAvatar());
+      if (tema.online === true) {
+        var pontoOnline = criar(doc, "i", "online", null);
+        pontoOnline.setAttribute("aria-hidden", "true");
+        avatarDoTema.appendChild(pontoOnline);
+      }
+      ui.cabecalho.insertBefore(avatarDoTema, ui.cabecalho.firstChild);
+    }
+
+    // Boas-vindas (tema): com avatar grande, com atalhos ou com título próprio.
+    var comBoasVindas =
+      !!tema &&
+      (avatarGrande ||
+        atalhos.length > 0 ||
+        (typeof tema.boasVindasTitulo === "string" && tema.boasVindasTitulo !== ""));
 
     /**
-     * Bloco de boas-vindas do avatar grande: avatar, título e saudação, centralizados, no topo
-     * da conversa. O avatar pode ser um GIF; aqui não entra animação nossa (não há como pausar
-     * um GIF, e quem pediu menos movimento não ganha mais um). Tudo por nó de DOM.
+     * Bloco de boas-vindas do tema: o avatar grande (quando há), o título e a saudação,
+     * centralizados, no topo da conversa. O avatar pode ser um GIF; aqui não entra animação
+     * nossa (não há como pausar um GIF, e quem pediu menos movimento não ganha mais um). Tudo
+     * por nó de DOM, e o desenho é da folha do tema.
      */
     function criarBoasVindas(textoDaSaudacao) {
       var bloco = criar(doc, "div", "boas-vindas", null);
-      estilo(bloco, {
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        gap: ".5rem",
-        padding: "1rem .5rem .5rem",
-        textAlign: "center",
-      });
-      var imagem = criar(doc, "img", "boas-vindas-avatar", null);
-      imagem.setAttribute("src", config.avatar);
-      imagem.setAttribute("alt", "");
-      imagem.setAttribute("referrerpolicy", "no-referrer");
-      estilo(imagem, {
-        width: "88px",
-        height: "88px",
-        borderRadius: "50%",
-        objectFit: "cover",
-        boxShadow: "0 2px 10px rgba(0, 0, 0, 0.15)",
-      });
-      // Imagem que não carrega sai do bloco: título e saudação continuam.
-      imagem.addEventListener("error", function () {
-        imagem.remove();
-      });
-      bloco.appendChild(imagem);
-      if (typeof config.titulo === "string" && config.titulo !== "") {
-        var titulo = criar(doc, "p", "boas-vindas-titulo", config.titulo);
-        estilo(titulo, { margin: "0", fontSize: "1.05rem", fontWeight: "600" });
-        bloco.appendChild(titulo);
+      if (avatarGrande) {
+        var circulo = criar(doc, "span", "grande", null);
+        var imagem = imagemDoAvatar();
+        imagem.className = "boas-vindas-avatar";
+        // Imagem que não carrega sai do bloco, com o círculo: título e saudação continuam.
+        imagem.addEventListener("error", function () {
+          circulo.remove();
+        });
+        circulo.appendChild(imagem);
+        bloco.appendChild(circulo);
       }
+      var tituloDoBloco =
+        typeof tema.boasVindasTitulo === "string" && tema.boasVindasTitulo !== ""
+          ? tema.boasVindasTitulo
+          : typeof config.titulo === "string"
+            ? config.titulo
+            : "";
+      if (tituloDoBloco !== "") bloco.appendChild(criar(doc, "p", "boas-vindas-titulo", tituloDoBloco));
       if (textoDaSaudacao !== "") {
         var texto = criar(doc, "p", "boas-vindas-texto", null);
         preencherComLinks(doc, texto, textoDaSaudacao);
-        estilo(texto, { margin: "0", color: "#4b5563", whiteSpace: "pre-wrap", wordBreak: "break-word" });
+        Array.prototype.forEach.call(texto.querySelectorAll("a"), function (link) {
+          link.removeAttribute("style");
+        });
         bloco.appendChild(texto);
       }
       return bloco;
+    }
+
+    /**
+     * O cartão de um endereço que veio sozinho numa linha (tema). Título e caminho entram como
+     * texto; o endereço já passou por `enderecoSeguro` e vai no `href` por atributo, com
+     * `target` e `rel` como nos links do balão.
+     */
+    function criarCartao(cartao) {
+      var no = criar(doc, "div", temAvatar ? "cartao com-mini" : "cartao", null);
+      var texto = criar(doc, "div", "cartao-texto", null);
+      texto.appendChild(criar(doc, "b", null, cartao.titulo));
+      if (cartao.caminho !== "") texto.appendChild(doc.createTextNode(cartao.caminho));
+      no.appendChild(texto);
+      var botao = criar(
+        doc,
+        "a",
+        cartao.whatsapp ? "cartao-botao cartao-whatsapp" : "cartao-botao",
+        cartao.whatsapp ? TEXTO_CHAMAR_NO_WHATSAPP : TEXTO_ABRIR_LINK,
+      );
+      botao.setAttribute("href", cartao.endereco);
+      botao.setAttribute("target", "_blank");
+      botao.setAttribute("rel", "noopener noreferrer nofollow");
+      // O nome do botão diz para onde ele leva: "Abrir" sozinho não distingue dois cartões.
+      botao.setAttribute(
+        "aria-label",
+        (cartao.whatsapp ? TEXTO_CHAMAR_NO_WHATSAPP : TEXTO_ABRIR_LINK) + ": " + cartao.titulo,
+      );
+      no.appendChild(botao);
+      return no;
     }
 
     ui.main.setAttribute("role", "log");
     estilo(ui.form, { display: "none" });
     estilo(ui.rodape, { display: "none" });
 
-    var fechar = criar(doc, "button", null, "×");
-    fechar.type = "button";
-    fechar.setAttribute("aria-label", "Fechar chat");
-    estilo(fechar, {
-      marginLeft: "auto",
-      background: "transparent",
-      border: "0",
-      color: "inherit",
-      font: "inherit",
-      fontSize: "1.4rem",
-      lineHeight: "1",
-      padding: "0 .2rem",
-      cursor: "pointer",
-    });
-    ui.cabecalho.appendChild(fechar);
-
     function fecharJanela() {
       if (pai && typeof pai.postMessage === "function") pai.postMessage({ tipo: "fechar" }, "*");
     }
-    fechar.addEventListener("click", fecharJanela);
+
+    // Confirmação do "recomeçar" (tema). Uma barra na própria janela, sem diálogo do navegador.
+    var confirmacao = null;
+
+    function fecharConfirmacao(devolverFoco) {
+      if (!confirmacao) return;
+      confirmacao.remove();
+      confirmacao = null;
+      if (devolverFoco && botaoRecomecar) botaoRecomecar.focus();
+    }
+
+    /**
+     * Recomeçar: apaga o token e a marca "iniciada" do visitante e recarrega a janela, que volta
+     * como a de um visitante novo (boas-vindas e atalhos de novo). É o mesmo que a janela já faz
+     * a cada carga quando há aberturas. A conversa anterior continua no CRM; ela só deixa de
+     * estar ligada a este navegador.
+     */
+    function recomecar() {
+      apagarTokenNo(armazenamento, chave);
+      apagarFlagIniciada(armazenamento, chave);
+      estado.token = null;
+      fecharConfirmacao(false);
+      recarregar();
+    }
+
+    function pedirConfirmacaoDeRecomecar() {
+      if (confirmacao) {
+        fecharConfirmacao(true);
+        return;
+      }
+      var barra = criar(doc, "div", "confirmar", null);
+      barra.setAttribute("role", "group");
+      barra.setAttribute("aria-label", TEXTO_RECOMECAR);
+      barra.appendChild(criar(doc, "span", null, PERGUNTA_RECOMECAR));
+      var sim = criar(doc, "button", "confirmar-sim", "Recomeçar");
+      sim.type = "button";
+      sim.addEventListener("click", recomecar);
+      var nao = criar(doc, "button", "confirmar-nao", "Cancelar");
+      nao.type = "button";
+      nao.addEventListener("click", function () {
+        fecharConfirmacao(true);
+      });
+      barra.appendChild(sim);
+      barra.appendChild(nao);
+      confirmacao = barra;
+      // Logo abaixo do cabeçalho: é de lá que a pergunta veio.
+      ui.app.insertBefore(barra, ui.cabecalho.nextSibling);
+      nao.focus();
+    }
+
+    function botaoDeAcao(rotulo, formas, aoClicar) {
+      var botao = criar(doc, "button", null, null);
+      botao.type = "button";
+      botao.setAttribute("aria-label", rotulo);
+      botao.setAttribute("title", rotulo);
+      botao.appendChild(criarIcone(doc, formas));
+      botao.addEventListener("click", aoClicar);
+      return botao;
+    }
+
+    var botaoRecomecar = null;
+    if (tema) {
+      // Com tema: dois botões de ícone à direita do cabeçalho. O de minimizar fala com a bolha,
+      // então só existe quando há uma página em volta (a janela aberta direto não tem a quem pedir).
+      var acoes = criar(doc, "div", "acoes", null);
+      botaoRecomecar = botaoDeAcao(TEXTO_RECOMECAR, ICONE_RECOMECAR, pedirConfirmacaoDeRecomecar);
+      acoes.appendChild(botaoRecomecar);
+      if (pai && pai !== janela && typeof pai.postMessage === "function") {
+        acoes.appendChild(botaoDeAcao(TEXTO_MINIMIZAR, ICONE_MINIMIZAR, fecharJanela));
+      }
+      ui.cabecalho.appendChild(acoes);
+    } else {
+      var fechar = criar(doc, "button", null, "×");
+      fechar.type = "button";
+      fechar.setAttribute("aria-label", "Fechar chat");
+      estilo(fechar, {
+        marginLeft: "auto",
+        background: "transparent",
+        border: "0",
+        color: "inherit",
+        font: "inherit",
+        fontSize: "1.4rem",
+        lineHeight: "1",
+        padding: "0 .2rem",
+        cursor: "pointer",
+      });
+      ui.cabecalho.appendChild(fechar);
+      fechar.addEventListener("click", fecharJanela);
+    }
     doc.addEventListener("keydown", function (evento) {
-      if (evento.key === "Escape" || evento.key === "Esc") fecharJanela();
+      if (evento.key !== "Escape" && evento.key !== "Esc") return;
+      // Com a pergunta do "recomeçar" aberta, Esc responde a ela; senão, fecha a janela.
+      if (confirmacao) fecharConfirmacao(true);
+      else fecharJanela();
     });
 
     ui.form.addEventListener("submit", function (evento) {
@@ -1743,9 +2136,10 @@
       opcoesDaSaudacao = saudacao.opcoes;
       textoDaSaudacao = saudacao.texto;
     }
-    if (avatarGrande) {
-      // Avatar grande: a saudação vai no bloco de boas-vindas, e não num balão.
-      ui.main.appendChild(criarBoasVindas(textoDaSaudacao));
+    if (comBoasVindas) {
+      // Com boas-vindas, a saudação vai no bloco, e não num balão.
+      blocoDeBoasVindas = criarBoasVindas(textoDaSaudacao);
+      ui.main.appendChild(blocoDeBoasVindas);
     } else if (textoDaSaudacao !== "") {
       adicionarLinha(criarLinha(doc, "atendente", textoDaSaudacao, ""));
     }
@@ -1787,6 +2181,8 @@
       normalizarContexto: normalizarContexto,
       partesComLinks: partesComLinks,
       separarOpcoes: separarOpcoes,
+      separarCartoes: separarCartoes,
+      ICONES_DE_ATALHO: Object.keys(ICONES_DE_ATALHO),
       iniciar: iniciar,
     };
   } else if (typeof document !== "undefined") {

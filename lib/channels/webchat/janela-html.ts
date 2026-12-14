@@ -21,10 +21,10 @@
  * variáveis `--cor-2` e o campo `tema` do JSON só existem quando há tema. É o que deixa quem não
  * configurou nada com a janela que já tinha.
  */
-import { melhorFrenteSobre } from "@/lib/branding/contraste";
+import { melhorFrenteSobre, razaoDeContraste } from "@/lib/branding/contraste";
 import type { MarcaDeSaida } from "@/lib/branding/saida";
 
-import { TEXTO_DO_AVISO_VERSAO, type ConfiguracaoDoChat, type TemaDoChat } from "./config";
+import { TEXTO_DO_AVISO_VERSAO, type ConfiguracaoDoChat, type IconeDeAtalho, type TemaDoChat } from "./config";
 
 export interface EntradaDaJanela {
   chave: string;
@@ -67,21 +67,43 @@ const FAIXA_LATINA =
 export type FonteDaJanela = "sistema" | keyof typeof FONTES_PROPRIAS;
 
 /** O tema da janela, já resolvido. `null` = sem tema: a janela de sempre. */
+/** Um atalho da boas-vindas, como vai para a janela. */
+export interface AtalhoDaJanela {
+  rotulo: string;
+  icone: IconeDeAtalho;
+  secundario: boolean;
+}
+
+/** O tema da janela, já resolvido. `null` = sem tema: a janela de sempre. */
 export interface TemaDaJanela {
   /** A cor secundária configurada, ou `null` para usar a `cor`. */
   corSecundaria: string | null;
   fonte: FonteDaJanela;
   online: boolean;
-  /** Avatar grande no cabeçalho e bloco de boas-vindas. Só vale com `avatar_url` preenchida. */
+  /** Avatar grande no cabeçalho e na boas-vindas. Só vale com `avatar_url` preenchida. */
   avatarGrande: boolean;
+  subtitulo: string | null;
+  boasVindasTitulo: string | null;
+  placeholder: string | null;
+  atalhos: AtalhoDaJanela[];
+  /**
+   * Sem passo de aceite: pedido pelo tema E com a coleta inicial toda oculta. Com qualquer
+   * campo de coleta à vista, é `false` e o passo de sempre continua.
+   */
+  aceiteAoEnviar: boolean;
+}
+
+function textoDoTema(valor: unknown): string | null {
+  return typeof valor === "string" && valor.trim() !== "" ? valor.trim() : null;
 }
 
 /**
- * O tema que a conexão pede, ou `null` quando ela não pede nenhum. A configuração entra só
- * pelo `avatar_url`, que mora nela. "Pedir" é ter valor que
- * muda alguma coisa: `cor_secundaria: ""`, `fonte: "sistema"`, `mostrar_online: false` e
- * `avatar_tamanho: "normal"` são o jeito de TIRAR o tema pela tela, e voltam a janela ao que era.
- * Avatar grande sem `avatar_url` não tem o que aumentar: não conta.
+ * O tema que a conexão pede, ou `null` quando ela não pede nenhum. A configuração entra pelo
+ * `avatar_url` e pela coleta, que moram nela. "Pedir" é ter valor que muda alguma coisa:
+ * `cor_secundaria: ""`, `fonte: "sistema"`, `mostrar_online: false`, `avatar_tamanho: "normal"`,
+ * texto em branco, lista de atalhos vazia e `aceite_ao_enviar: false` são o jeito de TIRAR o
+ * tema pela tela, e voltam a janela ao que era. Avatar grande sem `avatar_url` não tem o que
+ * aumentar: não conta. A bolha (`bolha`) e o indicador de digitação não são tema da janela.
  */
 export function temaDaJanela(config: ConfiguracaoDoChat, tema: TemaDoChat): TemaDaJanela | null {
   const corSecundaria =
@@ -90,8 +112,41 @@ export function temaDaJanela(config: ConfiguracaoDoChat, tema: TemaDoChat): Tema
   const online = tema.mostrar_online === true;
   const avatarGrande =
     tema.avatar_tamanho === "grande" && typeof config.avatar_url === "string" && config.avatar_url !== "";
-  if (corSecundaria === null && fonte === "sistema" && !online && !avatarGrande) return null;
-  return { corSecundaria, fonte, online, avatarGrande };
+  const subtitulo = textoDoTema(tema.subtitulo);
+  const boasVindasTitulo = textoDoTema(tema.boas_vindas_titulo);
+  const placeholder = textoDoTema(tema.placeholder);
+  const atalhos: AtalhoDaJanela[] = (Array.isArray(tema.atalhos) ? tema.atalhos : []).map((a) => ({
+    rotulo: a.rotulo,
+    icone: a.icone,
+    secundario: a.secundario === true,
+  }));
+  const pediuAceiteAoEnviar = tema.aceite_ao_enviar === true;
+  if (
+    corSecundaria === null &&
+    fonte === "sistema" &&
+    !online &&
+    !avatarGrande &&
+    subtitulo === null &&
+    boasVindasTitulo === null &&
+    placeholder === null &&
+    atalhos.length === 0 &&
+    !pediuAceiteAoEnviar
+  ) {
+    return null;
+  }
+  const coletaOculta =
+    config.coleta?.nome === "oculto" && config.coleta?.telefone === "oculto" && config.coleta?.email === "oculto";
+  return {
+    corSecundaria,
+    fonte,
+    online,
+    avatarGrande,
+    subtitulo,
+    boasVindasTitulo,
+    placeholder,
+    atalhos,
+    aceiteAoEnviar: pediuAceiteAoEnviar && coletaOculta,
+  };
 }
 
 /**
@@ -182,29 +237,134 @@ html, body { margin: 0; height: 100%; background: #fff; color: #1f2937;
 `;
 
 /**
- * O que o tema acrescenta à folha. Só entra no HTML quando há tema. As cores dos balões e dos
- * botões que nascem no script (`webchat-janela.js`) são postas por ele, lendo `--cor-2`.
+ * A folha da janela COM tema. Só entra no HTML quando há tema. O script (`webchat-janela.js`)
+ * cria os elementos com estas classes e, com tema, não põe estilo embutido neles: é aqui que
+ * mora o desenho, inclusive o que estilo embutido não alcança (hover, foco, pseudo-elemento).
+ *
+ * As cores vêm das variáveis de `variaveisDoTema`; os tons neutros (tinta, cinza, fundo, linha)
+ * são fixos. O último bloco desliga animação e transição para quem pediu menos movimento.
  */
 const ESTILO_DO_TEMA = `
-html.tema body { color: #111827; }
-.tema .cabecalho { position: relative; z-index: 1; box-sizing: border-box; min-height: 64px; gap: .75rem;
-  padding: .85rem 1rem; box-shadow: 0 1px 6px rgba(0, 0, 0, .14); }
-.tema .cabecalho .marca strong { font-size: 1.02rem; }
-.tema .cabecalho .status { display: flex; align-items: center; gap: .35rem; }
-.tema .cabecalho .online { display: inline-block; width: 8px; height: 8px; border-radius: 50%;
-  background: #22c55e; box-shadow: 0 0 0 2px rgba(255, 255, 255, .55); }
-.tema .mensagens { padding: 1rem; gap: .6rem; background: #f6f7f9; }
-.tema .mensagens .msg { line-height: 1.4; }
-.tema .rodape { border-top: 0; padding: .7rem .9rem .8rem; box-shadow: 0 -1px 6px rgba(0, 0, 0, .06); }
-.tema .entrada { align-items: flex-end; }
-.tema .entrada textarea { box-sizing: border-box; min-height: 40px; padding: .6rem 1rem; border-radius: 22px;
-  background: #f6f7f9; }
-.tema .entrada button { flex: none; display: flex; align-items: center; justify-content: center;
-  width: 40px; height: 40px; padding: 0; border-radius: 50%; background: var(--cor-2); color: var(--cor-2-texto); }
-.tema .entrada button svg { width: 20px; height: 20px; }
+.tema *, .tema *::before, .tema *::after { box-sizing: border-box; }
+html.tema body { color: #15203b; background: #f3f6fc; }
+.tema #webchat-app { background: #f3f6fc; }
+.tema svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2;
+  stroke-linecap: round; stroke-linejoin: round; }
+.tema button:focus-visible, .tema a:focus-visible { outline: 3px solid var(--cor-tinta); outline-offset: 2px; }
+
+.tema .cabecalho { position: relative; flex: none; gap: 12px; padding: 16px 16px 26px;
+  background: radial-gradient(260px 140px at 88% -20%, rgba(var(--cor-2-rgb), .55), transparent 70%),
+    linear-gradient(135deg, var(--cor), var(--cor-b)); }
+.tema .cabecalho::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 18px;
+  background: #f3f6fc; border-radius: 18px 18px 0 0; }
+.tema .cabecalho .marca { flex: 1; min-width: 0; }
+.tema .cabecalho .marca strong { overflow: hidden; font-size: 1.12rem; font-weight: 600; letter-spacing: -.01em;
+  text-overflow: ellipsis; white-space: nowrap; }
+.tema .cabecalho .marca span { margin-top: 2px; overflow: hidden; font-size: .76rem; opacity: .85;
+  text-overflow: ellipsis; white-space: nowrap; }
+.tema .online { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 50%; background: #35e06f; }
+.tema .status .online { margin-right: .35rem; }
+.tema .avatar { position: relative; flex: none; width: 44px; height: 44px; border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, .9); background: linear-gradient(145deg, var(--cor-2-clara), var(--cor-2)); }
+.tema .avatar img { position: absolute; left: 0; bottom: 0; width: 100%; height: 100%; border-radius: 50%;
+  object-fit: cover; }
+.tema .avatar-grande { width: 58px; height: 58px; }
+.tema .avatar-grande img { left: -2px; width: calc(100% + 4px); height: calc(100% + 8px);
+  border-radius: 0 0 32px 32px; object-fit: contain; object-position: center bottom; }
+.tema .avatar .online { position: absolute; right: 0; bottom: 1px; width: 13px; height: 13px;
+  border: 2.5px solid var(--cor); }
+.tema .acoes { position: relative; display: flex; flex: none; gap: 4px; margin-left: auto; }
+.tema .acoes button { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0;
+  border-radius: 10px; background: rgba(255, 255, 255, .14); color: inherit; cursor: pointer; }
+.tema .acoes button:hover { background: rgba(255, 255, 255, .26); }
+.tema .acoes button:focus-visible { outline-color: var(--cor-texto); }
+
+.tema .confirmar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 14px 8px;
+  padding: 10px 12px; border: 1px solid #e3e8f3; border-radius: 14px; background: #fff; font-size: .82rem; }
+.tema .confirmar span { flex: 1; min-width: 8rem; }
+.tema .confirmar button { padding: 6px 12px; border: 1.5px solid var(--cor-tinta); border-radius: 10px;
+  background: #fff; color: var(--cor-tinta); font: inherit; font-size: .8rem; font-weight: 600; cursor: pointer; }
+.tema .confirmar .confirmar-sim { background: var(--cor-tinta); color: #fff; }
+
+.tema .mensagens { gap: 8px; padding: 4px 14px 12px; scroll-behavior: smooth; }
+.tema .boas-vindas { padding: 6px 8px 4px; text-align: center; }
+.tema .boas-vindas .grande { position: relative; display: block; width: 104px; height: 104px; margin: 6px auto 0;
+  border-radius: 50%; background: linear-gradient(145deg, var(--cor-2-suave), var(--cor-2-suave-b)); }
+.tema .boas-vindas .grande img { position: absolute; left: -6px; bottom: 0; width: calc(100% + 12px);
+  height: calc(100% + 16px); border-radius: 0 0 56px 56px; object-fit: contain; object-position: center bottom; }
+.tema .boas-vindas-titulo { margin: 12px 0 4px; font-size: 1.08rem; font-weight: 700; letter-spacing: -.01em; }
+.tema .boas-vindas-texto { margin: 0; color: #5b6781; font-size: .86rem; line-height: 1.5; white-space: pre-wrap;
+  overflow-wrap: anywhere; }
+.tema .boas-vindas-texto a { color: var(--cor-tinta); font-weight: 600; }
+.tema .atalhos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
+.tema .atalho { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 10px 11px;
+  border: 1px solid #e3e8f3; border-radius: 14px; background: #fff; color: #15203b; font: inherit; font-size: .8rem;
+  font-weight: 500; line-height: 1.25; text-align: left; overflow-wrap: anywhere; cursor: pointer;
+  transition: transform .15s, border-color .15s, box-shadow .15s; }
+.tema .atalho:hover:not(:disabled) { transform: translateY(-2px); border-color: var(--cor-2);
+  box-shadow: 0 8px 18px -10px rgba(var(--cor-2-rgb), .7); }
+.tema .atalho-icone { display: grid; flex: none; place-items: center; width: 32px; height: 32px;
+  border-radius: 10px; background: var(--cor-2-suave); color: var(--cor-2-icone); }
+.tema .atalho-secundario { grid-column: 1 / -1; justify-content: center; border-style: dashed; background: none;
+  color: #5b6781; font-weight: 400; text-align: center; }
+.tema .atalho:disabled, .tema .opcao:disabled { opacity: .6; cursor: default; }
+
+.tema .fila { display: flex; align-items: flex-end; gap: 8px; max-width: 100%; animation: webchat-sobe .28s both; }
+.tema .fila-visitante { justify-content: flex-end; }
+.tema .mini { flex: none; width: 30px; height: 30px; overflow: hidden; border-radius: 50%;
+  background: linear-gradient(145deg, var(--cor-2-clara), var(--cor-2)); }
+.tema .mini img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center 10%; }
+.tema .mini-grande img { transform: scale(1.5); transform-origin: center 10%; }
+.tema .msg { max-width: 82%; padding: 10px 13px; border-radius: 18px 18px 18px 6px; background: #fff;
+  box-shadow: 0 1px 2px rgba(21, 32, 59, .06), 0 6px 16px -10px rgba(21, 32, 59, .25); color: #15203b;
+  font-size: .87rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tema .msg p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tema .msg a { color: var(--cor-tinta); font-weight: 600; }
+.tema .msg-visitante { border-radius: 18px 18px 6px 18px;
+  background: linear-gradient(135deg, var(--cor-2), var(--cor-2-escura)); box-shadow: none; color: var(--cor-2-texto); }
+.tema .msg-visitante a { color: inherit; }
+.tema .msg-hora { display: none; }
+.tema .msg-estado { display: block; margin-top: 2px; font-size: .68rem; text-align: right; }
+.tema .msg-imagem { display: block; max-width: 100%; max-height: 240px; border-radius: 10px; }
+.tema .msg-digitando { display: flex; align-items: center; gap: 4px; padding: 13px 14px; }
+.tema .msg-digitando-ponto { width: 7px; height: 7px; border-radius: 50%; background: #aab4cb; }
+.tema .msg-digitando-texto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
+  white-space: nowrap; }
+.tema .opcoes { display: flex; flex-wrap: wrap; gap: 7px; margin: 0 0 2px; animation: webchat-sobe .3s .05s both; }
+.tema .com-mini { margin-left: 38px; }
+.tema .opcao { padding: 7px 14px; border: 1.5px solid var(--cor-tinta); border-radius: 99px; background: #fff;
+  color: var(--cor-tinta); font: inherit; font-size: .82rem; font-weight: 500; text-align: left;
+  overflow-wrap: anywhere; cursor: pointer; transition: background .15s, color .15s; }
+.tema .opcao:hover:not(:disabled), .tema .opcao:focus-visible { background: var(--cor-tinta); color: #fff; }
+.tema .cartao { display: flex; align-items: center; gap: 10px; padding: 12px; border: 1px solid #e3e8f3;
+  border-radius: 16px; background: #fff; animation: webchat-sobe .3s both; }
+.tema .cartao-texto { flex: 1; min-width: 0; overflow: hidden; color: #5b6781; font-size: .8rem; line-height: 1.35;
+  text-overflow: ellipsis; white-space: nowrap; }
+.tema .cartao-texto b { display: block; overflow: hidden; color: #15203b; font-size: .88rem; text-overflow: ellipsis; }
+.tema .cartao-botao { flex: none; padding: 8px 12px; border-radius: 10px; background: var(--cor);
+  color: var(--cor-texto); font-size: .8rem; font-weight: 600; text-decoration: none; }
+.tema .cartao-whatsapp { background: #087a2f; color: #fff; }
+
+.tema .rodape { flex: none; padding: 8px 12px 10px; border-top: 1px solid #e3e8f3; background: #fff;
+  box-shadow: none; }
+.tema .entrada { align-items: flex-end; gap: 8px; padding: 5px 5px 5px 14px; border: 1.5px solid transparent;
+  border-radius: 18px; background: #f3f6fc; transition: border-color .15s; }
+.tema .entrada:focus-within { border-color: var(--cor-tinta); }
+.tema .entrada textarea { max-height: 90px; padding: 8px 0; border: 0; border-radius: 0; outline: none;
+  background: none; color: inherit; font-size: .88rem; }
+.tema .entrada textarea:focus { border: 0; outline: none; }
+.tema .entrada button { display: grid; flex: none; place-items: center; width: 38px; height: 38px; padding: 0;
+  border: 0; border-radius: 13px; background: var(--cor-2); color: var(--cor-2-texto); cursor: pointer; }
+.tema .entrada button:hover:not(:disabled) { background: var(--cor-2-escura); }
 .tema .entrada button:disabled { opacity: .6; cursor: default; }
-.tema .entrada button:focus-visible { outline: 2px solid var(--cor-2); outline-offset: 2px; }
-.tema .coleta input { border-radius: 12px; }
+.tema .rodape .aviso { margin: 6px 0 0; color: #6b7791; font-size: .66rem; text-align: center; }
+.tema .passo .aviso { color: #5b6781; font-size: .8rem; }
+
+@keyframes webchat-sobe { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) {
+  .tema *, .tema *::before, .tema *::after { animation: none !important; transition: none !important;
+    scroll-behavior: auto !important; }
+}
 `;
 
 function estiloDaFonte(fonte: FonteDaJanela): string {
@@ -215,6 +375,53 @@ function estiloDaFonte(fonte: FonteDaJanela): string {
   src: url("${f.arquivo}") format("woff2"); unicode-range: ${FAIXA_LATINA}; }
 html.tema, html.tema body { font-family: "${f.familia}", system-ui, -apple-system, "Segoe UI", sans-serif; }
 `;
+}
+
+function logoDaMarca(marca: MarcaDeSaida): string {
+  return marca.logoUrl !== null && LOGO_SEGURO.test(marca.logoUrl)
+    ? `<img class="logo" src="${escaparHtml(marca.logoUrl)}" alt="">`
+    : "";
+}
+
+/** Mistura duas cores `#rrggbb`: `quanto` 0 devolve a primeira, 1 devolve a segunda. */
+function misturar(cor: string, com: string, quanto: number): string {
+  const canal = (hex: string, i: number): number => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);
+  return (
+    "#" +
+    [0, 1, 2]
+      .map((i) => Math.round(canal(cor, i) * (1 - quanto) + canal(com, i) * quanto))
+      .map((v) => v.toString(16).padStart(2, "0"))
+      .join("")
+  );
+}
+
+/** Tons fixos da janela com tema. Não são campos: o tema só escolhe a `cor` e a `cor_secundaria`. */
+const TINTA = "#15203b";
+const BRANCO = "#ffffff";
+const PRETO = "#000000";
+
+/**
+ * As variáveis de cor que a folha do tema usa, todas derivadas da `cor` e da cor secundária.
+ * O que é TEXTO passa pelo contraste: a cor que escreve sobre branco (`--cor-tinta`: links,
+ * pílulas de opção) só é a `cor` se ela for legível ali, e o ícone do atalho só usa o tom
+ * escuro da secundária se ele se destacar do fundo suave. Senão, vale a tinta escura.
+ */
+function variaveisDoTema(cor: string, cor2: string, cor2Texto: string): string {
+  const cor2Escura = misturar(cor2, PRETO, 0.2);
+  const cor2Suave = misturar(cor2, BRANCO, 0.88);
+  const canais = [0, 1, 2].map((i) => parseInt(cor2.slice(1 + i * 2, 3 + i * 2), 16)).join(", ");
+  return [
+    `--cor-b: ${misturar(cor, BRANCO, 0.16)}`,
+    `--cor-tinta: ${razaoDeContraste(cor, BRANCO) >= 4.5 ? cor : TINTA}`,
+    `--cor-2: ${cor2}`,
+    `--cor-2-texto: ${cor2Texto}`,
+    `--cor-2-escura: ${cor2Escura}`,
+    `--cor-2-clara: ${misturar(cor2, BRANCO, 0.35)}`,
+    `--cor-2-suave: ${cor2Suave}`,
+    `--cor-2-suave-b: ${misturar(cor2, BRANCO, 0.7)}`,
+    `--cor-2-icone: ${razaoDeContraste(cor2Escura, cor2Suave) >= 3 ? cor2Escura : TINTA}`,
+    `--cor-2-rgb: ${canais}`,
+  ].join("; ");
 }
 
 /** Monta a janela. `csp` vai no cabeçalho da resposta; `html` é o corpo. */
@@ -244,25 +451,35 @@ export function montarJanela(entrada: EntradaDaJanela): JanelaMontada {
   const cor2 = tema?.corSecundaria ?? cor;
   const cor2Texto = tema?.corSecundaria ? melhorFrenteSobre(tema.corSecundaria) : corTexto;
   const variaveis =
-    `--cor: ${cor}; --cor-texto: ${corTexto}` +
-    (tema ? `; --cor-2: ${cor2}; --cor-2-texto: ${cor2Texto}` : "");
+    `--cor: ${cor}; --cor-texto: ${corTexto}` + (tema ? `; ${variaveisDoTema(cor, cor2, cor2Texto)}` : "");
   const classes = tema ? ` class="tema${tema.fonte !== "sistema" ? ` fonte-${tema.fonte}` : ""}"` : "";
   const estilo = tema ? ESTILO + ESTILO_DO_TEMA + estiloDaFonte(tema.fonte) : ESTILO;
-  const status = tema?.online
-    ? '<span class="status"><i class="online" aria-hidden="true"></i>Online</span>'
-    : "";
+  const temAvatar = typeof config.avatar_url === "string" && config.avatar_url !== "";
+  // A linha debaixo do título. Com subtítulo, é ele. Sem subtítulo e com `mostrar_online`, é
+  // "Online" (que a janela esconde fora do horário). O ponto verde vai SOBRE o avatar, posto
+  // pelo script; sem avatar, vai aqui, ao lado do texto.
+  const ponto = tema?.online && !temAvatar ? '<i class="online" aria-hidden="true"></i>' : "";
+  const status =
+    tema?.subtitulo != null
+      ? `<span class="status">${ponto}${escaparHtml(tema.subtitulo)}</span>`
+      : tema?.online
+        ? `<span class="status status-automatico">${ponto}Online</span>`
+        : "";
   // Com tema, o botão de enviar é um ícone: o nome dele vem do aria-label, e o desenho é
   // decorativo. Sem tema, o botão escrito "Enviar" de sempre.
   const botaoDeEnviar = tema
     ? '<button id="webchat-enviar" type="submit" aria-label="Enviar">' +
       '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
-      '<path fill="currentColor" d="M3.4 20.4 21 12 3.4 3.6 3 10.2l11 1.8-11 1.8z"/></svg></button>'
+      '<path d="M5 12h14M13 6l6 6-6 6"/></svg></button>'
     : '<button id="webchat-enviar" type="submit">Enviar</button>';
-
-  const logo =
-    marca.logoUrl !== null && LOGO_SEGURO.test(marca.logoUrl)
-      ? `<img class="logo" src="${escaparHtml(marca.logoUrl)}" alt="">`
-      : "";
+  const placeholder = tema?.placeholder ?? "Digite sua mensagem";
+  // Com tema, o cabeçalho é do CHAT (título e subtítulo), e não da marca da instalação: quem
+  // conversa no site do cliente não precisa ler o nome de quem hospeda o CRM. O nome do
+  // controlador no aviso de privacidade não muda.
+  const cabecalho = tema
+    ? `<div class="marca"><strong>${escaparHtml(titulo)}</strong>${status}</div>`
+    : `${logoDaMarca(marca)}
+<div class="marca"><strong>${escaparHtml(marca.nome)}</strong><span>${escaparHtml(titulo)}</span></div>`;
 
   const linkDaPolitica = politica
     ? ` <a href="${escaparHtml(politica)}" target="_blank" rel="noopener noreferrer">Política de privacidade</a>`
@@ -292,7 +509,20 @@ export function montarJanela(entrada: EntradaDaJanela): JanelaMontada {
     // Só os rótulos: o texto da abertura e o agente ficam no servidor.
     aberturas: (config.aberturas ?? []).map((a) => a.botao),
     // Só com tema: é por este campo que o script sabe que deve desenhar os balões do tema.
-    ...(tema ? { tema: { online: tema.online, avatarGrande: tema.avatarGrande } } : {}),
+    ...(tema
+      ? {
+          tema: {
+            online: tema.online,
+            avatarGrande: tema.avatarGrande,
+            boasVindasTitulo: tema.boasVindasTitulo,
+            atalhos: tema.atalhos,
+            aceiteAoEnviar: tema.aceiteAoEnviar,
+            // O nome que o aviso de privacidade mostra. Sem tema o script o lê do cabeçalho
+            // (que mostra a marca); com tema o cabeçalho mostra o título do chat, então vai aqui.
+            nomeDoControlador,
+          },
+        }
+      : {}),
     // Só quando ligado: sem o campo, a janela não mostra o indicador de digitação.
     ...(temaDoCanal.mostrar_digitando === true ? { digitando: true } : {}),
   };
@@ -309,14 +539,13 @@ export function montarJanela(entrada: EntradaDaJanela): JanelaMontada {
 <body>
 <div id="webchat-app">
 <header class="cabecalho">
-${logo}
-<div class="marca"><strong>${escaparHtml(marca.nome)}</strong><span>${escaparHtml(titulo)}</span>${status}</div>
+${cabecalho}
 </header>
 <main id="webchat-mensagens" class="mensagens" aria-live="polite"></main>
 <footer class="rodape">
 <p class="aviso">${aviso}</p>
 <form id="webchat-form" class="entrada">
-<textarea id="webchat-texto" rows="1" maxlength="2000" autocomplete="off" placeholder="Digite sua mensagem" aria-label="Mensagem"></textarea>
+<textarea id="webchat-texto" rows="1" maxlength="2000" autocomplete="off" placeholder="${escaparHtml(placeholder)}" aria-label="Mensagem"></textarea>
 ${botaoDeEnviar}
 </form>
 </footer>
