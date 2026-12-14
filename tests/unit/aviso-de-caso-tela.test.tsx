@@ -177,6 +177,38 @@ describe("o número oficial com modelo aprovado (migration 9094)", () => {
     expect(screen.queryByTestId("bloco-do-modelo")).toBeNull();
   });
 
+  it("explains the template limit when switching connections before saving", async () => {
+    montar(estado({ conexoes: [estado().conexoes[0]!, oficialComModelo] }));
+    const user = userEvent.setup({ delay: null });
+    const select = screen.getByLabelText("Conexão que envia os avisos");
+    const warning = /esta conexão não envia avisos de transferência/i;
+    expect(screen.queryByText(warning)).toBeNull();
+
+    await user.click(select);
+    await user.click(await screen.findByRole("option", { name: /Oficial/ }));
+    const block = screen.getByTestId("bloco-do-modelo");
+    expect(block).toHaveTextContent(/só para avisos de casos e para o teste/i);
+    expect(block).toHaveTextContent(warning);
+
+    await user.click(select);
+    await user.click(await screen.findByRole("option", { name: "Plantão" }));
+    expect(screen.queryByText(warning)).toBeNull();
+  });
+
+  it("qualifies handoff notices even when cases are off and a template is saved", () => {
+    montar(
+      estado({
+        conexoes: [oficialComModelo],
+        config: { ...configOficial(MODELO.id), ligado: true },
+        avisos: [{ codigo: "casos_desligados", bloqueia: false }],
+      }),
+    );
+    expect(screen.getByTestId("alerta-casos_desligados")).toHaveTextContent(/texto livre/i);
+    expect(screen.getByText(/uma tentativa de aviso por episódio/i)).toHaveTextContent(/texto livre/i);
+    expect(screen.getByTestId("bloco-do-modelo")).toHaveTextContent(/não envia avisos de transferência/i);
+    expect(screen.getByRole("button", { name: "Enviar aviso de teste" })).toBeEnabled();
+  });
+
   it("o bloqueio do modelo vira frase, com o caminho para criar um", () => {
     montar(
       estado({
