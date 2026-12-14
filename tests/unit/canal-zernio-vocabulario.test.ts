@@ -40,6 +40,7 @@ describe("capabilities do canal intermediado", () => {
       // A agenda do aparelho só existe para quem conversa com o aparelho
       // (#2736); o canal oficial não lê agenda nenhuma de celular.
       phonebook: false,
+      whatsappLabels: false,
       // Status é do APP do WhatsApp: a API oficial não tem o endpoint, então
       // nem o canal intermediado (que espelha a Meta) publica Status (#3397).
       statusUpdates: false,
@@ -47,6 +48,9 @@ describe("capabilities do canal intermediado", () => {
       reportaConversao: true,
       // O visto por id de mensagem é do canal por QR (#5015).
       marcaLidasPorMensagem: false,
+      // A confirmação por mensagem aqui é `delivered_at`, não `ack`: o sinal de
+      // envio sem ack não roda neste canal.
+      confirmaAckPorMensagem: false,
     });
   });
 

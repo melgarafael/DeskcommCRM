@@ -23,7 +23,8 @@ import type { ServiceBoundary } from "@/lib/atendimento/fronteira";
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
-import { evaluateConditions, usaFatosDoContato, type Conditions } from "@/lib/automation/conditions";
+import { evaluateConditions, usaFatosDoChecklist, usaFatosDoContato, type Conditions } from "@/lib/automation/conditions";
+import { carregarFatosDoChecklist } from "@/lib/automation/fatos-do-checklist";
 import { carregarFatosDoContato } from "@/lib/automation/fatos-do-contato";
 import { hidratarCamposDoFunil } from "@/lib/automation/campos-do-render";
 import { anexarOpcoesDoRender } from "@/lib/automation/opcoes-do-render";
@@ -34,12 +35,16 @@ import { horasDoIntervaloNaConfig } from "@/lib/automation/limite-por-contato";
 import type { ActionResultDetail } from "@/lib/automation/types";
 import { audit } from "@/lib/audit";
 import { regraDoEvento } from "@/lib/automation/gatilho-de-data-do-funil";
+import { reservaDoContexto } from "@/lib/hotelaria/contexto-do-motor";
+import { recorteDoGatilhoCasa } from "@/lib/automation/recorte-do-gatilho";
 import {
   acoesQueFechamLaco,
+  campoFaltandoNoPayload,
   ENTIDADE_ESPERADA_POR_GATILHO,
   GATILHOS_DO_TRIGGER_DE_LEAD,
 } from "@/lib/schemas/webhooks";
 import { logger } from "@/lib/logger";
+import { portaDaAplicacao } from "@/lib/db";
 import { lerEscolhaNoEnvio } from "@/lib/agenda/escolha-no-envio";
 import { ocultarProvaMetaNaResposta } from "@/lib/leads/prova-meta-lead-submitted";
 
@@ -143,6 +148,38 @@ export async function buildContext(admin: SupabaseClient, row: EventRow): Promis
       .eq("organization_id", org)
       .maybeSingle();
     if (contact) context.contact = contact;
+  } else if (row.entity_kind === "agent_case") {
+    // ── O CASO (#4900) ─────────────────────────────────────────────────────
+    //
+    // O gatilho de caso existe para o card do funil de ATENDIMENTO acompanhar o
+    // chamado, e quem move o card é a ação `create_or_move_lead` — que precisa
+    // de um CONTATO. O caso sempre tem um (`agent_cases.conversation_id` é not
+    // null e `conversations.contact_id` também), e o emissor já o manda no
+    // payload; a leitura aqui é a versão de AGORA da ficha, como no compromisso.
+    //
+    // O NEGÓCIO NÃO É HIDRATADO de propósito: `payload.lead_id` é o card que a
+    // conversa já tinha — no funil de VENDAS, tipicamente. Hidratá-lo faria a
+    // ação tentar mover ESSE card para a etapa do atendimento, e o
+    // `moveLeadHandler` recusa mover entre funis. Sem `lead` no contexto, a ação
+    // procura o card do contato NO FUNIL DA REGRA e o cria se ainda não existir,
+    // que é exatamente o desenho do funil de atendimento.
+    const caixa = row.payload as Record<string, unknown>;
+    context.case = {
+      id: row.entity_id ?? (typeof caixa.case_id === "string" ? caixa.case_id : null),
+      status: typeof caixa.status === "string" ? caixa.status : null,
+      conversation_id: typeof caixa.conversation_id === "string" ? caixa.conversation_id : null,
+      source: typeof caixa.source === "string" ? caixa.source : null,
+    };
+    const contactId = typeof caixa.contact_id === "string" ? caixa.contact_id : null;
+    if (contactId) {
+      const { data: contact } = await admin
+        .from("contacts")
+        .select("*")
+        .eq("id", contactId)
+        .eq("organization_id", org)
+        .maybeSingle();
+      if (contact) context.contact = contact;
+    }
   } else if (row.entity_kind === "calendar_appointment" && row.entity_id) {
     const { data: appointment } = await admin
       .from("calendar_appointments")
@@ -201,6 +238,21 @@ export async function buildContext(admin: SupabaseClient, row: EventRow): Promis
         .maybeSingle();
       if (lead) context.lead = ocultarProvaMetaNaResposta(lead as Record<string, unknown>);
     }
+  }
+  // ── A RESERVA DO HÓSPEDE (`{{reserva.*}}`, módulo Hotelaria, T5) ────────────
+  //
+  // Nos gatilhos `hotelaria.*` o payload traz o `reserva_id` da linha gravada; na
+  // nota da pesquisa (`satisfaction.rated`) só há o contato, e vale a reserva de
+  // referência dele (`lib/hotelaria/contexto-do-motor.ts`). Com a hotelaria
+  // desligada a leitura devolve `null` sem tocar nas tabelas do módulo, e a
+  // chave `reserva` simplesmente não existe no contexto.
+  if (row.event_type.startsWith("hotelaria.") || row.event_type === "satisfaction.rated") {
+    const reservaId = typeof row.payload?.reserva_id === "string" ? row.payload.reserva_id : null;
+    const contato = context.contact as { id?: unknown } | undefined;
+    const contactId =
+      typeof contato?.id === "string" ? contato.id : row.entity_kind === "contact" ? row.entity_id : null;
+    const reserva = await reservaDoContexto(admin, org, { reservaId, contactId }, new Date());
+    if (reserva) context.reserva = reserva;
   }
   return context;
 }
@@ -261,9 +313,19 @@ async function registrarAdiamento(
       },
     },
   ];
+  // Um instante só para as duas escritas possíveis (insert e update): `retry_at`
+  // é a próxima volta, `last_seen_at` é agora, e o par tem de contar a mesma
+  // história na linha.
+  const agora = new Date().toISOString();
   const error = erroDaBusca ?? (espera
+    // A MESMA escrita do adiamento carrega o BATIMENTO (#5278): `last_seen_at`
+    // diz "esta espera foi rechecada agora", e é por ele que a lista ordena.
+    // Sem isso, a espera longa e ainda viva afundaria atrás das execuções
+    // novas, porque o `created_at` dela é de quando começou a esperar (#5099).
+    // A rechecagem é UPDATE na linha que já existe — nunca INSERT: a espera
+    // continua sendo UMA linha por regra e evento.
     ? await admin.from("automation_rule_runs")
-      .update({ actions_result: actionsResult })
+      .update({ actions_result: actionsResult, last_seen_at: agora })
       .eq("organization_id", row.organization_id)
       .eq("id", espera.id)
     : await admin.from("automation_rule_runs").insert({
@@ -272,6 +334,7 @@ async function registrarAdiamento(
       event_id: row.id,
       status: "adiado",
       actions_result: actionsResult,
+      last_seen_at: agora,
     })).error;
   if (error) {
     logger.error("[automation.engine] não foi possível registrar o adiamento", {
@@ -598,6 +661,10 @@ async function registrarBloqueioPorLimite(
     contact_id: contactId,
     status: statusDoRun(results),
     actions_result: resultadosParaRecibo(results),
+    // #5278: a linha nasce vista agora. A lista ordena por `last_seen_at`, e uma
+    // execução nova sem batimento cairia para o fim da lista (atrás de esperas
+    // velhas) — que é o defeito que a coluna existe para corrigir.
+    last_seen_at: new Date().toISOString(),
   });
   if (error) {
     logger.error("[automation.engine] não foi possível registrar o bloqueio por contato", {
@@ -681,10 +748,34 @@ export async function runAutomationForEvent(
     return { consumer_key: AUTOMATION_CONSUMER_KEY, status: "skipped", detail: "caused_by_rule" };
   }
 
-  const expectedKind = EXPECTED_ENTITY_KIND[row.event_type];
+  // ── O GATILHO que este evento representa (#4900) ─────────────────────────
+  //
+  // `event_type` E o nome do gatilho: a regra grava `ai.case_opened`, que é o
+  // nome que o barramento publica desde a 0148. Não há tradução — o banco
+  // recusa o nome sem ponto no CHECK de `automation_rules.trigger_event`, então
+  // a regra e o evento têm de falar a mesma língua.
+  const gatilho = row.event_type;
+
+  const expectedKind = EXPECTED_ENTITY_KIND[gatilho];
   if (expectedKind && entidadeDoEvento(row) !== expectedKind) {
 
     return { consumer_key: AUTOMATION_CONSUMER_KEY, status: "skipped", detail: "entity_kind_mismatch" };
+  }
+
+  // ── O PAYLOAD QUE A AÇÃO PRECISA (#4900) ─────────────────────────────────
+  //
+  // Gatilho de caso carrega `contact_id` (o dono do card) e `status` (o
+  // desfecho). Sem o contato não há card a mover, e criar um card SEM contato
+  // seria pior que não agir: o motor pula e DIZ o campo que faltou, como faz
+  // com a entidade errada. Gatilho que não declara payload exigido não passa
+  // por aqui (devolve `null`).
+  const faltandoNoPayload = campoFaltandoNoPayload(gatilho, row.payload);
+  if (faltandoNoPayload) {
+    return {
+      consumer_key: AUTOMATION_CONSUMER_KEY,
+      status: "skipped",
+      detail: `payload_incompleto:${faltandoNoPayload}`,
+    };
   }
 
   // Contato pessoal (spec 21, caminho 8): evento de pessoal não casa com regra
@@ -697,7 +788,9 @@ export async function runAutomationForEvent(
     .from("automation_rules")
     .select("id, name, conditions, actions, trigger_config")
     .eq("organization_id", row.organization_id)
-    .eq("trigger_event", row.event_type)
+    // Pelo gatilho, que é o `event_type` — a regra grava exatamente o nome do
+    // evento (`ai.case_opened`).
+    .eq("trigger_event", gatilho)
     .eq("is_active", true)
     .order("created_at", { ascending: true });
   if (error) {
@@ -767,6 +860,24 @@ export async function runAutomationForEvent(
       ? await carregarFatosDoContato(admin, row.organization_id, contatoIdDoEvento)
       : null;
 
+  // ═══ OS FATOS DO CHECKLIST, UMA LEITURA POR AVALIAÇÃO (#4717 item 5) ═══
+  //
+  // "O checklist deste card está concluído?" é estado de `crm_lead_activities`
+  // (a aplicação e as marcações) e de `crm_tasks` — nada disso mora no evento.
+  // A leitura é UMA por avaliação, e só quando alguma regra casada usa a
+  // condição: instalação sem regra assim não ganha leitura nenhuma por evento.
+  // O negócio vem do CONTEXTO hidratado (`context.lead`), que é quem o
+  // `lead.updated`, o gatilho de data e o de silêncio enchem.
+  const leadIdDoEvento = (context.lead as { id?: unknown } | undefined)?.id;
+  const fatosDoChecklist =
+    typeof leadIdDoEvento === "string" &&
+    matched.some((rule) => usaFatosDoChecklist(rule.conditions ?? []))
+      ? await carregarFatosDoChecklist(portaDaAplicacao(), {
+          organizationId: row.organization_id,
+          leadId: leadIdDoEvento,
+        })
+      : null;
+
   // A pergunta ao banco é feita UMA vez por regra, antes do filtro (o filtro é
   // síncrono e não pode esperar): quem já rodou para este contato está aqui.
   //
@@ -795,15 +906,15 @@ export async function runAutomationForEvent(
 
   const barradasPeloLimite: Array<{ rule: RuleRow; motivo: MotivoDoBloqueio }> = [];
   const applicable = matched.filter((rule) => {
-    const configuredSourceId = rule.trigger_config?.webhook_source_id;
+    // O recorte do GATILHO (fonte do negócio, post + palavra do comentário)
+    // mora num registro por tipo de evento — `recorte-do-gatilho.ts`. Aqui só se
+    // pergunta; um `if` por gatilho dentro desta seleção envelheceria em cadeia.
     if (
-      row.event_type === "lead.created" &&
-      typeof configuredSourceId === "string" &&
-      configuredSourceId !== webhookSourceId
+      !recorteDoGatilhoCasa(row.event_type, rule.trigger_config, row.payload, { webhookSourceId })
     ) {
       return false;
     }
-    if (!evaluateConditions(rule.conditions ?? [], context, fatosDoContato)) return false;
+    if (!evaluateConditions(rule.conditions ?? [], context, fatosDoContato, fatosDoChecklist)) return false;
     const temLimite =
       regraRodaUmaVezPorContato(rule) || intervaloPorContatoHoras(rule) !== null;
     if (temLimite && !contatoIdDoEvento) {
@@ -1039,6 +1150,9 @@ export async function runAutomationForEvent(
         contact_id: contatoIdDoEvento,
         status,
         actions_result: resultadosParaRecibo(results),
+        // #5278: mesma razão do registro do bloqueio — a linha nasce vista
+        // agora, senão a execução nova sem batimento cai para o fim da lista.
+        last_seen_at: new Date().toISOString(),
       })
       .select("id")
       .maybeSingle();

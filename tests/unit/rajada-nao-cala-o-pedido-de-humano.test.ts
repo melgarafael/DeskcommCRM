@@ -101,6 +101,10 @@ const FONTE = readFileSync(
   join(process.cwd(), "lib/agent-engine/agent/inbound-turn.ts"),
   "utf8",
 );
+const FONTE_DO_TETO = readFileSync(
+  join(process.cwd(), "lib/agent-engine/agent/fim/desfecho-do-job.ts"),
+  "utf8",
+);
 
 describe("fiação — as duas perguntas leem de fontes diferentes", () => {
   it("handoff, opt-out e urgência leem os inbounds pendentes, POR MENSAGEM", () => {
@@ -109,7 +113,10 @@ describe("fiação — as duas perguntas leem de fontes diferentes", () => {
     expect(FONTE).toMatch(/const inboundsPendentes = inboundsNaoRespondidos\(/);
     expect(FONTE).toMatch(/inboundsPendentes\.some\([\s\S]{0,200}?detectHumanHandoffRequest\(/);
     expect(FONTE).toMatch(/inboundsPendentes\.some\(\(texto\) => detectAmbiguousOptOut\(texto\)\)/);
-    expect(FONTE).toMatch(/inboundsPendentes\.some\(\(texto\) => detectUrgencySignal\(texto\)\)/);
+    // #636, recorte 4: a pergunta da urgência mora no desfecho do teto do dia, e é o
+    // turno que entrega a lista inteira a ele.
+    expect(FONTE_DO_TETO).toMatch(/inboundsPendentes\.some\(\(texto\) => detectUrgencySignal\(texto\)\)/);
+    expect(FONTE).toMatch(/await devolverJobPeloTetoDoDia\(pool, \{\s*veto: pacingCapVeto,\s*inboundsPendentes,/);
     // E nenhum deles voltou a olhar só a última linha do histórico.
     expect(FONTE).not.toMatch(/detectAmbiguousOptOut\(latestInboundSignal\(/);
   });

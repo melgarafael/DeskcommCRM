@@ -7,11 +7,26 @@
  * e a exclusão do job em HOLD — e as duas precisam de régua própria.
  *
  * Contrato:
- *   - mensagem que chega enquanto há job PENDING **do mesmo contato** dentro da
- *     janela viaja de carona nele: o turno lê o histórico completo e responde a
- *     todas as mensagens do lote;
+ *   - mensagem que chega enquanto há job PENDING **do mesmo contato NA MESMA
+ *     CONVERSA** dentro da janela viaja de carona nele: o turno lê o histórico
+ *     completo daquela conversa e responde a todas as mensagens do lote;
  *   - mensagem que chega fora da janela abre janela nova;
  *   - `debounceMs = 0` desliga a coalescência: job imediato, zero consulta.
+ *
+ * ─── A carona é da CONVERSA, não do contato (#5926) ─────────────────────────
+ *
+ * O contato fala com a empresa por mais de um número — uma `channel_sessions` e
+ * uma conversa em cada (`uniq_conversations_1to1_per_contact_session`,
+ * `baseline.sql:5002`) — e o turno lê UM `payload.conversation_id` só. Enquanto a
+ * consulta procurava por `organization_id` + `contact_id`, a mensagem do número 2
+ * pegava carona no job do número 1, o evento dela virava `done` e ninguém
+ * respondia no número 2: o job pendente não tem como responder em duas conversas.
+ * Medido: contato com duas conversas, job pendente só na primeira, mensagem na
+ * segunda devolvia `coalescido` apontando para o job da primeira.
+ *
+ * Por isso a janela — o SELECT, o `alvo` e o UPDATE que a estende — é chaveada
+ * pela CONVERSA. Duas mensagens seguidas no MESMO número continuam coalescendo
+ * (é a mesma conversa); duas em números diferentes abrem um turno cada.
  *
  * ─── A janela é DESLIZANTE, com TETO (issue #196, parte (b)) ──────────────────
  *
@@ -39,6 +54,19 @@ import type pg from 'pg';
 import { adiadoPelaJanelaDeResposta } from '../../pacing/adiados-da-janela';
 
 /**
+ * A quem a janela pertence: a conversa da mensagem que chegou.
+ *
+ * `conversationId` é OBRIGATÓRIO de propósito. Ele é a chave que separa os
+ * números do mesmo contato, e o `payload` do job é a única coluna que a guarda
+ * (a `job_queue` não tem coluna de conversa, `baseline.sql:6299-6318`).
+ */
+export interface AlvoDaRajada {
+  organizationId: string;
+  contactId: string;
+  conversationId: string;
+}
+
+/**
  * Job pendente do contato que pode receber a mensagem de carona.
  *
  * Duas portas, e as DUAS precisam existir:
@@ -64,12 +92,19 @@ import { adiadoPelaJanelaDeResposta } from '../../pacing/adiados-da-janela';
  * em produção (2026-09-14): 6 mensagens ao longo de 7h, zero resposta, zero job
  * novo — só o coalescing silencioso repetido no mesmo job.
  *
- * `order by created_at asc`: com dois jobs pendentes do mesmo contato (um
+ * `order by created_at asc`: com dois jobs pendentes da MESMA conversa (um
  * adiado pela janela + um da rajada), a âncora é o MAIS ANTIGO — é dele que o
  * teto conta e é ele que o contato está esperando.
+ *
+ * `payload->>'conversation_id' = $4`: a carona é da CONVERSA (#5926). Sem esta
+ * linha, a mensagem do segundo número do contato entra no job do primeiro — que
+ * lê só o `payload.conversation_id` dele — e o número 2 fica sem resposta.
+ * Comparação por TEXTO de propósito: payload sem a chave (ou com id malformado)
+ * simplesmente não recebe carona, em vez de derrubar o dreno com cast de uuid.
  */
 const SQL_JOB_PARA_COALESCER = `select id, payload, created_at, run_after from job_queue
  where organization_id = $1 and contact_id = $2
+   and payload->>'conversation_id' = $4::text
    and kind = 'inbound_turn' and status = 'pending'
    and (run_after > now() or created_at + ($3::int * interval '1 millisecond') > now())
    and not (payload ? 'held_run_after')
@@ -150,7 +185,7 @@ export function emMs(valor: Date | string | null | undefined): number | null {
 
 export async function buscarJobParaCoalescer(
   pool: pg.Pool,
-  alvo: { organizationId: string; contactId: string },
+  alvo: AlvoDaRajada,
   tetoMs: number,
 ): Promise<CandidatoDeCarona | undefined> {
   const { rows } = await pool.query<{
@@ -158,7 +193,12 @@ export async function buscarJobParaCoalescer(
     payload: unknown;
     created_at?: Date | string | null;
     run_after?: Date | string | null;
-  }>(SQL_JOB_PARA_COALESCER, [alvo.organizationId, alvo.contactId, tetoMs]);
+  }>(SQL_JOB_PARA_COALESCER, [
+    alvo.organizationId,
+    alvo.contactId,
+    tetoMs,
+    alvo.conversationId,
+  ]);
   const row = rows[0];
   if (row === undefined) return undefined;
   return {
@@ -247,7 +287,7 @@ export function debounceEfetivo(
  */
 async function estenderJanelaDaRajada(
   pool: pg.Pool,
-  alvo: { organizationId: string; contactId: string },
+  alvo: AlvoDaRajada,
   candidato: CandidatoDeCarona,
   p: { agora: number; debounceMs: number; tetoMs: number },
 ): Promise<{ ate: Date | null; erro?: string }> {
@@ -289,7 +329,7 @@ async function estenderJanelaDaRajada(
  */
 export async function decidirRajada(
   pool: pg.Pool,
-  alvo: { organizationId: string; contactId: string },
+  alvo: AlvoDaRajada,
   debounceMs: number,
   agora: number = Date.now(),
   janelaDeRespostaAberta?: () => Promise<boolean>,

@@ -22,7 +22,7 @@ export const appointmentSnapshotSchema = z.object({
   ends_at: z.string(),
   time_zone: z.string(),
   status: z.enum(["pending", "confirmed", "completed", "no_show", "cancelled"]),
-  location_kind: z.enum(["in_person", "phone", "whatsapp", "video_link", "google_meet"]),
+  location_kind: z.enum(["in_person", "phone", "whatsapp", "video_link", "google_meet", "microsoft_teams"]),
   location_details: z.string().nullable(),
   guest_email: z.string().nullable(),
   /**

@@ -44,9 +44,11 @@ const CAPABILITIES = [
   "podeReagir",
   "transmissao",
   "phonebook",
+  "whatsappLabels",
   "statusUpdates",
   "reportaConversao",
   "marcaLidasPorMensagem",
+  "confirmaAckPorMensagem",
 ] as const;
 
 describe("matriz capability × provider é exaustiva", () => {

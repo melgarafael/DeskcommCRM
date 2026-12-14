@@ -1,4 +1,4 @@
-<!-- traduzido-de: docs/white-label.md@b4c1c13cdced -->
+<!-- traduzido-de: docs/white-label.md@bd1a0ad881fd -->
 
 [🇧🇷 Português](white-label.md) · [🇺🇸 English](white-label.en.md) · 🇪🇸 Español
 
@@ -119,8 +119,11 @@ La frontera, que es deliberada:
 | Dentro del sistema (`/app/...`), después de entrar | La de la **organización**, si la tiene; si no, la de la instalación |
 | Correos de acceso (confirmación de cuenta, recuperación de contraseña) | La de la **instalación** |
 | Invitación de equipo, correos de LGPD | La de la **organización** que los envió |
+| Pantalla de consentimiento de OpenAI (IA › Credenciales › Conectar la suscripción de ChatGPT) | La de la **organización**, si la tiene; si no, la de la instalación |
 
 El motivo de que el login quede fuera no es una limitación: **antes de que la persona entre, el sistema no sabe de qué organización es.** Pintar el login con el color de alguna de ellas sería elegir una a ciegas.
+
+**El nombre sugerido en el inicio de sesión de la suscripción de ChatGPT también sigue la marca** — y sigue siendo solo una sugerencia. El campo “Nombre” de la pantalla de consentimiento de OpenAI se abre con el nombre de tu marca (el de la organización, si tiene uno; si no, el de la instalación), y quien conecta puede cambiarlo ahí mismo antes de continuar. El panel de conexión muestra el nombre que va a aparecer y avisa que se puede editar.
 
 Esto no vuelve obsoleta la instalación dedicada — ver la comparación de abajo, que sigue valiendo por infraestructura, aislamiento y discurso de venta.
 
@@ -208,6 +211,19 @@ Aun así, los dos modelos sirven a propósitos diferentes:
 | **Mejor para** | Revender con la marca del cliente | Tu propia operación atendiendo varias cuentas |
 
 Si tu cliente pregunta "¿dónde quedan mis datos?", la instalación dedicada tiene la respuesta más simple de dar — y de defender.
+
+### Socio con su propia cartera de clientes
+
+Existe un nivel intermedio entre el administrador de la instalación y el cliente, y **no** es un `platform_admin` con menos poder: es una **organización habilitada como agencia**. Quien administra esa organización crea las organizaciones de sus propios clientes y entra en ellas para administrarlas, sin ver tus organizaciones ni las de otra agencia.
+
+El módulo `agencias` nace **apagado** (`lib/instalacao/modulos.ts`, clave `MODULO_AGENCIAS`). Apagado, la pantalla no existe, las rutas responden 404 y la base rechaza (`fn_agencias_ligado`). Encendido, habilitas la organización en **Admin de la plataforma → Tenants → [organización]** (`app/admin/(protected)/tenants/[id]/page.tsx`), defines el **límite de clientes** y eliges si esos clientes entran en el acuerdo comercial de la agencia.
+
+- **Qué ve.** Solo su propia cartera: `Configuración → Empresa → Organizaciones clientes` (`app/app/settings/organizacoes/page.tsx`) lista los vínculos de esa agencia, y la policy `agencia_clientes_leitura` no devuelve ninguna fila de otra.
+- **Qué crea.** `fn_agencia_criar_cliente` crea la organización, el vínculo con la agencia y el recibo de la creación en la misma transacción, dentro del límite. Con cobro activo, solo crea si marcaste los clientes como incluidos.
+- **Cómo entra.** No se vuelve miembro: abre una sesión de hasta una hora (`fn_agencia_abrir_cliente`) con el nombre de la agencia en la auditoría (`agency.session_started`), y el vínculo no puede convertirse en invitación, membership ni token permanente (`fn_agencia_barrar_acesso_permanente`).
+- **La prueba.** `tests/invariants/agencias.test.ts` prueba, por el camino de autenticación que usa producción, que la agencia no lee la organización ajena ni abre el cliente de otra agencia.
+
+**Lo que este nivel no hace:** no factura a los clientes del socio (el cobro del revendedor es otra cosa, [ADR-0004](adr/0004-cobranca-do-revendedor.md)); no entrega la organización creada a un responsable — la creación no pide correo, así que la organización nace sin nadie con acceso, e invitar a quien va a usarla es un paso aparte; no da dominio propio por organización; y no es una jerarquía de varios niveles (una agencia no crea otra agencia, `agencia_cliente_nao_pode_ser_agencia`). Para operar la cartera con salud, modelo de agente y aceptación por cliente, lo que existe es la administración de la plataforma — la consola de agencia sigue siendo un [borrador](specs/19-spec-console-de-agencia.md).
 
 ---
 

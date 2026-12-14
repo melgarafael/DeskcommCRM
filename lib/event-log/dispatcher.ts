@@ -14,6 +14,8 @@
 
 import { logger } from "@/lib/logger";
 
+import { erroDeConfiguracao } from "@/lib/event-log/erro-de-configuracao";
+
 export interface EventRow {
   id: string;
   organization_id: string;
@@ -46,6 +48,18 @@ export interface HandlerResult {
   /** ISO timestamp — obrigatório quando status="retry"; drain reagenda sem contar attempt. */
   retry_at?: string;
   detail?: string;
+  /**
+   * `status="error"` que NÃO melhora com nova tentativa — hoje só falta de
+   * credencial de IA (`erroDeConfiguracao`, `./erro-de-configuracao.ts`).
+   *
+   * Quem preenche é a PONTE deste módulo, no `catch` abaixo: quando um handler
+   * deixa o erro subir, a classificação já foi feita com o objeto na mão, e o
+   * dreno — que só recebe `HandlerResult` — não teria como refazê-la. O dreno
+   * lê este campo para marcar o evento `dead` na hora, em vez de gastar as 5
+   * tentativas da escada de 2^n: falta de configuração não vira `pending` de
+   * novo só porque o relógio andou (#5862).
+   */
+  permanent?: boolean;
 }
 
 /** `detail` do `skipped` de um handler "pula" numa organização parada. */
@@ -121,7 +135,15 @@ export async function dispatchEvent(
         event_id: row.id,
         error: detail,
       });
-      results.push({ consumer_key: handler.key, status: "error", detail });
+      results.push({
+        consumer_key: handler.key,
+        status: "error",
+        detail,
+        // A classificação morre aqui se não viajar: o dreno só vê strings, e um
+        // erro de configuração que voltasse como `error` comum custaria as 5
+        // tentativas da escada de 2^n antes de virar `dead` (#5862).
+        ...(erroDeConfiguracao(err) ? { permanent: true } : {}),
+      });
     }
   }
   return results;

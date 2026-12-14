@@ -14,6 +14,15 @@ import { rotuloDoMembro } from "@/lib/users/rotulo-do-atendente";
 
 interface Props {
   contactId: string;
+  /**
+   * VERSÃO COMPACTA (#5472, item 7): o painel do Inbox usa o cartão no TOPO
+   * FIXO, ao lado do nome e do telefone. O que sai é o peso de cartão de ficha
+   * — título, frase explicativa e o `p-4` —, não a função: o dono continua
+   * visível, o seletor continua o mesmo e a gravação continua na MESMA porta
+   * (`PATCH /api/v1/contacts/[id]/carteira`). Um segundo componente aqui seria
+   * a segunda régua de permissão que o #3746 pagou para ter uma só.
+   */
+  compacto?: boolean;
 }
 
 /**
@@ -43,7 +52,7 @@ interface Props {
  * lista que preenche o seletor). Duas razões: uma fonte de nomes só, e a lista
  * já está em cache quando o seletor abre.
  */
-export function CartaoDaCarteira({ contactId }: Props) {
+export function CartaoDaCarteira({ contactId, compacto = false }: Props) {
   const t = useT();
   const carteira = useCarteiraDoContato(contactId, true);
   // A capacidade vem do SERVIDOR (#3746): é a mesma régua que o PATCH aplica.
@@ -79,20 +88,34 @@ export function CartaoDaCarteira({ contactId }: Props) {
   if (carteira.isError) return null;
 
   return (
-    <Card className="p-4" data-testid="carteira-do-contato">
-      <div className="flex items-start gap-3">
-        <UsersThree size={20} weight="duotone" aria-hidden className="mt-0.5 text-muted-foreground" />
+    <Card className={compacto ? "p-2" : "p-4"} data-testid="carteira-do-contato">
+      <div className={compacto ? "flex items-center gap-2" : "flex items-start gap-3"}>
+        <UsersThree
+          size={compacto ? 14 : 20}
+          weight="duotone"
+          aria-hidden
+          className={compacto ? "shrink-0 text-muted-foreground" : "mt-0.5 text-muted-foreground"}
+        />
         <div className="min-w-0 flex-1">
-          <h2 className="text-sm font-semibold">{t("Carteira")}</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {t("O vendedor dono deste cliente. Sem dono, o atendimento segue o fluxo de sempre.")}
-          </p>
+          {/* No compacto o título e a frase explicativa saem: o topo fixo já
+              diz de quem é a conversa, e repetir isso empurraria os blocos. */}
+          {!compacto && (
+            <>
+              <h2 className="text-sm font-semibold">{t("Carteira")}</h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {t("O vendedor dono deste cliente. Sem dono, o atendimento segue o fluxo de sempre.")}
+              </p>
+            </>
+          )}
 
           {!carteira.data ? (
-            <Skeleton className="mt-3 h-6 w-40" />
+            <Skeleton className={compacto ? "h-5 w-32" : "mt-3 h-6 w-40"} />
           ) : donoAtual ? (
-            <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="carteira-dono">
-              <span className="text-sm">
+            <div
+              className={compacto ? "flex flex-wrap items-center gap-1.5" : "mt-3 flex flex-wrap items-center gap-2"}
+              data-testid="carteira-dono"
+            >
+              <span className={compacto ? "text-xs" : "text-sm"}>
                 {t("Dono da carteira:")}{" "}
                 <strong>{nomeDoDono ?? t("Membro da equipe")}</strong>
               </span>
@@ -103,22 +126,31 @@ export function CartaoDaCarteira({ contactId }: Props) {
               )}
             </div>
           ) : (
-            <p className="mt-3 text-sm text-muted-foreground" data-testid="carteira-vazio">
+            <p
+              className={compacto ? "text-xs text-muted-foreground" : "mt-3 text-sm text-muted-foreground"}
+              data-testid="carteira-vazio"
+            >
               {t("Sem vendedor dono. O atendimento segue o fluxo de sempre.")}
             </p>
           )}
 
           {podeMudar && (
-            <div className="mt-3 flex flex-wrap items-end gap-2">
-              <div className="space-y-1">
-                <Label htmlFor={idDoSeletor}>{t("Escolha o vendedor dono")}</Label>
+            <div className={compacto ? "mt-1 flex items-end gap-1" : "mt-3 flex flex-wrap items-end gap-2"}>
+              <div className={compacto ? "min-w-0 flex-1 space-y-1" : "space-y-1"}>
+                <Label htmlFor={idDoSeletor} className={compacto ? "sr-only" : undefined}>
+                  {t("Escolha o vendedor dono")}
+                </Label>
                 {/* Select NATIVO, como o das telas de cobrança e agenda: o dono é um
                     punhado de ids e o rótulo é o nome do membro — a lista não pede
                     um combobox com busca, e um `<select>` é alcançável por teclado
                     e leitor de tela sem mais uma camada de JS. */}
                 <select
                   id={idDoSeletor}
-                  className="h-11 w-full lg:h-9 max-w-xs rounded-md border bg-background px-2 text-sm"
+                  className={
+                    compacto
+                      ? "h-11 w-full rounded-md border bg-background px-1.5 text-xs lg:h-8"
+                      : "h-11 w-full lg:h-9 max-w-xs rounded-md border bg-background px-2 text-sm"
+                  }
                   value={selecionado}
                   data-testid="carteira-seletor"
                   onChange={(e) => setSelecionado(e.target.value)}
@@ -133,6 +165,7 @@ export function CartaoDaCarteira({ contactId }: Props) {
               </div>
               <Button
                 size="sm"
+                className={compacto ? "px-2 text-xs lg:h-8" : undefined}
                 disabled={!mudou || definir.isPending}
                 data-testid="carteira-salvar"
                 onClick={() => definir.mutate(selecionadoLimpo)}

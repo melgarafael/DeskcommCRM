@@ -13,15 +13,20 @@ import {
 } from "@/components/ui/table";
 import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
+import { CaretDown, CaretUp } from "@/lib/ui/icons";
 import {
   armazenamentoLocal,
   gravarOrdemLembrada,
   lerOrdemLembrada,
 } from "@/lib/plataformas-de-anuncio/meta/ordem-lembrada";
 import {
+  ORDEM_DA_COLUNA,
   ORDEM_PADRAO,
+  type ColunaOrdenavel,
   type CriterioDeOrdenacao,
+  direcaoDoCriterio,
   ordenarCampanhas,
+  proximoCriterioDaColuna,
   rotuloDoIndicador,
 } from "@/lib/plataformas-de-anuncio/meta/tabela-de-campanhas";
 import type { LinhaDeCampanha } from "@/lib/plataformas-de-anuncio/types";
@@ -82,6 +87,58 @@ function Numero({ valor, casas = 0 }: { valor: number | null; casas?: number }) 
         maximumFractionDigits: casas,
       })}
     </>
+  );
+}
+
+/**
+ * Cabeçalho que ordena pelo clique (#3911, item 2).
+ *
+ * ─── Por que o `aria-sort` mora no `th`, e não no botão ─────────────────────
+ *
+ * `aria-sort` é atributo de CÉLULA de cabeçalho (`columnheader`): é ali que o
+ * leitor de tela lê "ordenado do maior para o menor" ao percorrer a tabela. No
+ * botão (que é o padrão de `ContactsTable`) ele é aceito pelo navegador e
+ * ignorado pela tecnologia assistiva, então a seta nunca é anunciada.
+ *
+ * A seta desenhada é enfeite (`aria-hidden`): quem não vê a tela recebe a
+ * mesma informação pelo `aria-sort`.
+ */
+function CabecalhoOrdenavel({
+  rotulo,
+  coluna,
+  criterio,
+  aoOrdenar,
+  className,
+}: {
+  rotulo: string;
+  coluna: ColunaOrdenavel;
+  criterio: CriterioDeOrdenacao;
+  aoOrdenar: (coluna: ColunaOrdenavel) => void;
+  className?: string;
+}) {
+  const { primeiro, segundo } = ORDEM_DA_COLUNA[coluna];
+  const ativa = criterio === primeiro || criterio === segundo;
+  const direcao = ativa ? direcaoDoCriterio(criterio) : null;
+  const apagado = "text-muted-foreground";
+  const aceso = "text-foreground";
+
+  return (
+    <TableHead
+      className={className}
+      aria-sort={direcao === "asc" ? "ascending" : direcao === "desc" ? "descending" : "none"}
+    >
+      <button
+        type="button"
+        onClick={() => aoOrdenar(coluna)}
+        className="inline-flex items-center gap-1 font-medium hover:text-foreground"
+      >
+        {rotulo}
+        <span className="inline-flex flex-col -space-y-1" aria-hidden>
+          <CaretUp size={12} weight="bold" className={direcao === "asc" ? aceso : apagado} />
+          <CaretDown size={12} weight="bold" className={direcao === "desc" ? aceso : apagado} />
+        </span>
+      </button>
+    </TableHead>
   );
 }
 
@@ -182,6 +239,17 @@ export function TabelaDeCampanhas({ linhas, moeda, avisos }: Props) {
   }
 
   /**
+   * O clique no cabeçalho cai na MESMA troca do seletor.
+   *
+   * Dois controles, um estado: se o cabeçalho tivesse um `useState` próprio, o
+   * seletor passaria a mentir sobre a ordem desenhada e o `localStorage`
+   * guardaria só a metade que ninguém está vendo.
+   */
+  function ordenarPorColuna(coluna: ColunaOrdenavel) {
+    trocarCriterio(proximoCriterioDaColuna(coluna, criterio));
+  }
+
+  /**
    * A ressalva da leitura, quando existe: é o `title` do "—" da coluna do
    * Connect rate. Sem ela, "não veio da plataforma" e "mediu zero" ficam
    * idênticos na tela — e o erro invisível é pior que o visível.
@@ -258,8 +326,8 @@ export function TabelaDeCampanhas({ linhas, moeda, avisos }: Props) {
         colunas, e dentro do `overflow-x-auto` ele rolaria junto, ficando fora da
         tela justamente em tela estreita, que é onde ele mais importa.
       */}
-      <div className="flex items-center justify-end gap-2">
-        <label className="mr-2 flex items-center gap-2 text-sm text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <label className="mr-2 flex shrink-0 items-center gap-2 text-sm text-muted-foreground">
           <input
             type="checkbox"
             checked={soAtivas}
@@ -268,24 +336,48 @@ export function TabelaDeCampanhas({ linhas, moeda, avisos }: Props) {
           />
           {t("Só ativas")}
         </label>
-        <label htmlFor="ordem-das-campanhas" className="text-sm text-muted-foreground">
-          {t("Ordenar por")}
-        </label>
-        <select
-          id="ordem-das-campanhas"
-          value={criterio}
-          onChange={(evento) => trocarCriterio(evento.target.value as CriterioDeOrdenacao)}
-          className="h-9 rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm"
-        >
-          {/*
-            O rótulo diz o que a ordem SIGNIFICA para quem opera, não o nome do
-            campo: "mais recentes" é `created_time` desc, e ninguém abre a aba
-            pensando em `created_time`.
-          */}
-          <option value="mais_recentes">{t("Mais recentes")}</option>
-          <option value="mais_antigas">{t("Mais antigas")}</option>
-          <option value="status">{t("Ativas primeiro")}</option>
-        </select>
+        {/* Rótulo e seletor quebram juntos: no celular "Ordenar por" não fica na linha do "Só ativas". */}
+        <div className="flex shrink-0 items-center gap-2">
+          <label htmlFor="ordem-das-campanhas" className="text-sm text-muted-foreground">
+            {t("Ordenar por")}
+          </label>
+          <select
+            id="ordem-das-campanhas"
+            value={criterio}
+            onChange={(evento) => trocarCriterio(evento.target.value as CriterioDeOrdenacao)}
+            className="h-9 rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm"
+          >
+            {/*
+              O rótulo diz o que a ordem SIGNIFICA para quem opera, não o nome do
+              campo: "mais recentes" é `created_time` desc, e ninguém abre a aba
+              pensando em `created_time`.
+
+              As ordens estão em grupos porque o cabeçalho também ordena (#3911,
+              item 2): o seletor virou o lugar de ver TODAS as ordens disponíveis,
+              e onze opções soltas não se leem. As duas primeiras continuam sendo
+              as que a tela já oferecia desde o #3921.
+            */}
+            <optgroup label={t("Data de criação")}>
+              <option value="mais_recentes">{t("Mais recentes")}</option>
+              <option value="mais_antigas">{t("Mais antigas")}</option>
+            </optgroup>
+            <optgroup label={t("Data de início")}>
+              <option value="inicio_recente">{t("Início mais recente")}</option>
+              <option value="inicio_antiga">{t("Início mais antigo")}</option>
+            </optgroup>
+            <optgroup label={t("Métricas")}>
+              <option value="gasto_maior">{t("Maior gasto")}</option>
+              <option value="gasto_menor">{t("Menor gasto")}</option>
+              <option value="resultado_maior">{t("Mais resultados")}</option>
+              <option value="resultado_menor">{t("Menos resultados")}</option>
+              <option value="custo_menor">{t("Menor custo por resultado")}</option>
+              <option value="custo_maior">{t("Maior custo por resultado")}</option>
+            </optgroup>
+            <optgroup label={t("Status")}>
+              <option value="status">{t("Ativas primeiro")}</option>
+            </optgroup>
+          </select>
+        </div>
       </div>
       {/*
         O scroll horizontal mora AQUI, num contêiner próprio — nunca no `<body>`.
@@ -309,10 +401,33 @@ export function TabelaDeCampanhas({ linhas, moeda, avisos }: Props) {
                 <TableHead className="sticky left-0 z-10 bg-bg">{t("Campanha")}</TableHead>
                 <TableHead>{t("Status")}</TableHead>
                 <TableHead>{t("Veiculação")}</TableHead>
-                <TableHead>{t("Início")}</TableHead>
-                <TableHead className="text-right">{t("Resultado")}</TableHead>
-                <TableHead className="text-right">{t("Custo por Resultado")}</TableHead>
-                <TableHead className="text-right">{t("Valor Gasto")}</TableHead>
+                <CabecalhoOrdenavel
+                  rotulo={t("Início")}
+                  coluna="inicio"
+                  criterio={criterio}
+                  aoOrdenar={ordenarPorColuna}
+                />
+                <CabecalhoOrdenavel
+                  rotulo={t("Resultado")}
+                  coluna="resultado"
+                  criterio={criterio}
+                  aoOrdenar={ordenarPorColuna}
+                  className="text-right"
+                />
+                <CabecalhoOrdenavel
+                  rotulo={t("Custo por Resultado")}
+                  coluna="custo"
+                  criterio={criterio}
+                  aoOrdenar={ordenarPorColuna}
+                  className="text-right"
+                />
+                <CabecalhoOrdenavel
+                  rotulo={t("Valor Gasto")}
+                  coluna="gasto"
+                  criterio={criterio}
+                  aoOrdenar={ordenarPorColuna}
+                  className="text-right"
+                />
                 <TableHead className="text-right">{t("Impressões")}</TableHead>
                 <TableHead className="text-right">{t("Alcance")}</TableHead>
                 <TableHead className="text-right">{t("CPM")}</TableHead>

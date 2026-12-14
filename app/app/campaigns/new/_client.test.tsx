@@ -43,6 +43,12 @@ vi.mock("@/hooks/campanhas/useDestinoDaCampanha", () => ({
   useEtapas: () => ({ data: [], isLoading: false }),
   useAgentesPublicados: () => ({ data: [], isLoading: false }),
 }));
+// #5649: a tela monta o diálogo de importação de planilha, que fala com o
+// React Query. Aqui ele é fronteira, como os outros filhos da tela — o que esta
+// suíte mede é a prévia e o canal, não a importação (tem suíte própria).
+vi.mock("@/components/contacts/ImportContactsDialog", () => ({
+  ImportContactsDialog: () => null,
+}));
 
 const AVISO = /bateu o teto de 20\.000 negócios desta prévia/;
 

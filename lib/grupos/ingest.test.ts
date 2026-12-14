@@ -2,7 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 
 import { logger } from "@/lib/logger";
 
-import { criarIngestDeGrupoDb, gravarMensagemDeGrupo, type EntradaDeGrupo, type IngestDeGrupoDb } from "./ingest";
+import {
+  criarIngestDeGrupoDb,
+  garantirConversaDoGrupo,
+  gravarMensagemDeGrupo,
+  type EntradaDeGrupo,
+  type IngestDeGrupoDb,
+} from "./ingest";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const SESS = "22222222-2222-4222-8222-222222222222";
@@ -15,9 +21,12 @@ function db(
   grupo: Awaited<ReturnType<IngestDeGrupoDb["grupoLigado"]>>,
   dup = false,
   messageId = "m1",
+  /** #5849 — o que `ligarGrupoNovo` devolve (a chave do número). */
+  novo: Awaited<ReturnType<NonNullable<IngestDeGrupoDb["ligarGrupoNovo"]>>> = null,
 ) {
   return {
     grupoLigado: vi.fn<IngestDeGrupoDb["grupoLigado"]>(async () => grupo),
+    ligarGrupoNovo: vi.fn<NonNullable<IngestDeGrupoDb["ligarGrupoNovo"]>>(async () => novo),
     criarContatoDoGrupo: vi.fn<IngestDeGrupoDb["criarContatoDoGrupo"]>(async () => "contato-g"),
     criarConversaDoGrupo: vi.fn<IngestDeGrupoDb["criarConversaDoGrupo"]>(async () => "conversa-g"),
     vincular: vi.fn<IngestDeGrupoDb["vincular"]>(async () => {}),
@@ -44,6 +53,8 @@ const ligado = (extra: Partial<NonNullable<Awaited<ReturnType<IngestDeGrupoDb["g
   iaResponde: false,
   ...extra,
 });
+/** #5849 — o grupo que a chave do número abriu NESTA entrega. */
+const aberto = (extra: Parameters<typeof ligado>[0] = {}) => ({ ...ligado(extra), criadaAgora: true });
 
 describe("gravarMensagemDeGrupo", () => {
   it("grupo desligado: descarta sem gravar nada", async () => {
@@ -122,6 +133,21 @@ describe("gravarMensagemDeGrupo", () => {
       raw_type: "chat",
       group_sender: { name: "Maria", phone: "+5521999990000", lid: null },
     });
+  });
+
+  it("documento: o nome original do arquivo vai para metadata.media_filename", async () => {
+    const d = db(ligado());
+    await gravarMensagemDeGrupo(
+      d,
+      entrada({ body: null, type: "document", mediaUrl: "https://x/y.pdf", mediaMime: "application/pdf", nomeDoArquivo: "Contrato.pdf" }),
+    );
+    expect((d.inserirMensagem.mock.calls[0]![0]!.metadata as Record<string, unknown>).media_filename).toBe("Contrato.pdf");
+  });
+
+  it("nome vazio ou ausente não grava a chave", async () => {
+    const d = db(ligado());
+    await gravarMensagemDeGrupo(d, entrada({ body: null, type: "image", mediaUrl: "https://x/y.jpg", nomeDoArquivo: null }));
+    expect(d.inserirMensagem.mock.calls[0]![0]!.metadata).not.toHaveProperty("media_filename");
   });
 
   it("mensagem sem texto e sem mídia é ignorada", async () => {
@@ -628,5 +654,231 @@ describe("criarIngestDeGrupoDb — dois webhooks do mesmo grupo novo terminam nu
     ).resolves.toBeUndefined();
     expect(aviso).toHaveBeenCalled();
     aviso.mockRestore();
+  });
+});
+
+// ── #5849 — "Ligar grupos novos automaticamente" (chave por NÚMERO) ─────────
+
+describe("gravarMensagemDeGrupo — a chave do número (#5849)", () => {
+  it("PADRÃO DESLIGADO: sem linha ligada e sem a chave, a mensagem é descartada como sempre foi", async () => {
+    const d = db(null, false, "m1", null);
+    await expect(gravarMensagemDeGrupo(d, entrada())).resolves.toBe("grupo_desligado");
+    expect(d.ligarGrupoNovo).toHaveBeenCalledWith(ORG, SESS, "1@g.us");
+    expect(d.inserirMensagem).not.toHaveBeenCalled();
+    expect(d.criarContatoDoGrupo).not.toHaveBeenCalled();
+  });
+
+  it("LIGADA: o grupo novo entra já ligado, a mensagem entra e a IA continua calada", async () => {
+    const d = db(null, false, "m1", aberto({ id: "g-novo", subject: null, contactId: null, conversationId: null }));
+    await expect(gravarMensagemDeGrupo(d, entrada())).resolves.toBe("gravada");
+    expect(d.criarContatoDoGrupo).toHaveBeenCalledWith(ORG, "1@g.us", null);
+    expect(d.criarConversaDoGrupo).toHaveBeenCalled();
+    expect(d.vincular).toHaveBeenCalledWith(ORG, "g-novo", "contato-g", "conversa-g");
+    expect(d.inserirMensagem).toHaveBeenCalledTimes(1);
+    // A chave do número NÃO liga a IA do grupo: são duas decisões (#2729).
+    expect(d.pedirDespachoDeIa).not.toHaveBeenCalled();
+  });
+
+  it("LIGADA: o gancho do acervo é chamado UMA vez, com o grupo que a chave abriu", async () => {
+    const d = db(null, false, "m1", aberto({ id: "g-novo", contactId: "c", conversationId: "v" }));
+    const aoAbrirGrupoNovo = vi.fn(async () => {});
+    await gravarMensagemDeGrupo(d, entrada(), { aoAbrirGrupoNovo });
+    expect(aoAbrirGrupoNovo).toHaveBeenCalledTimes(1);
+    expect(aoAbrirGrupoNovo).toHaveBeenCalledWith("g-novo");
+  });
+
+  it("LIGADA: na rajada, a entrega que caiu no 23505 grava a mensagem mas NÃO repete o acervo", async () => {
+    const d = db(null, false, "m1", { ...aberto({ id: "g-novo", contactId: "c", conversationId: "v" }), criadaAgora: false });
+    const aoAbrirGrupoNovo = vi.fn(async () => {});
+    await expect(gravarMensagemDeGrupo(d, entrada(), { aoAbrirGrupoNovo })).resolves.toBe("gravada");
+    expect(aoAbrirGrupoNovo).not.toHaveBeenCalled();
+  });
+
+  it("LIGADA: grupo que o operador já tinha DESLIGADO não é religado pela chave", async () => {
+    // `ligarGrupoNovo` devolve null quando a linha desligada já existe: a
+    // decisão do operador vence, e a mensagem é descartada.
+    const d = db(null, false, "m1", null);
+    await expect(gravarMensagemDeGrupo(d, entrada())).resolves.toBe("grupo_desligado");
+    expect(d.inserirMensagem).not.toHaveBeenCalled();
+  });
+
+  it("grupo JÁ ligado não passa pela chave nem pelo acervo, e mensagem repetida não duplica", async () => {
+    const d = db(ligado(), true);
+    const aoAbrirGrupoNovo = vi.fn(async () => {});
+    await expect(gravarMensagemDeGrupo(d, entrada(), { aoAbrirGrupoNovo })).resolves.toBe("duplicada");
+    expect(d.ligarGrupoNovo).not.toHaveBeenCalled();
+    expect(aoAbrirGrupoNovo).not.toHaveBeenCalled();
+    expect(d.inserirMensagem).toHaveBeenCalledTimes(1);
+  });
+
+  it("gancho do acervo que falha NÃO derruba a mensagem que já entrou", async () => {
+    const d = db(null, false, "m1", aberto({ id: "g-novo", contactId: "c", conversationId: "v" }));
+    await expect(
+      gravarMensagemDeGrupo(d, entrada(), {
+        aoAbrirGrupoNovo: async () => {
+          throw new Error("canal_messages_500");
+        },
+      }),
+    ).resolves.toBe("gravada");
+  });
+
+  it("mensagem do ACERVO: leva a chave do histórico, não reabre, não carimba e não pede turno", async () => {
+    const d = db(ligado({ iaResponde: true }));
+    await gravarMensagemDeGrupo(d, entrada({ historicoImportado: true }));
+    const row = d.inserirMensagem.mock.calls[0]![0] as { metadata: Record<string, unknown> };
+    // A chave que a 0760 lê no banco (texto 'true', não booleano).
+    expect(row.metadata.historico_importado).toBe("true");
+    expect(d.reabrirSeFechada).not.toHaveBeenCalled();
+    expect(d.marcarConversa).not.toHaveBeenCalled();
+    expect(d.pedirDespachoDeIa).not.toHaveBeenCalled();
+  });
+
+  it("CONTROLE: a mensagem ao vivo continua carimbando, reabrindo e pedindo turno quando a IA está liberada", async () => {
+    const d = db(ligado({ iaResponde: true }));
+    await gravarMensagemDeGrupo(d, entrada());
+    const row = d.inserirMensagem.mock.calls[0]![0] as { metadata: Record<string, unknown> };
+    expect(row.metadata.historico_importado).toBeUndefined();
+    expect(d.reabrirSeFechada).toHaveBeenCalled();
+    expect(d.marcarConversa).toHaveBeenCalled();
+    expect(d.pedirDespachoDeIa).toHaveBeenCalled();
+  });
+});
+
+describe("criarIngestDeGrupoDb — ligarGrupoNovo (#5849)", () => {
+  it("chave DESLIGADA (metadata sem a chave): não escreve nada", async () => {
+    const { admin, comandos } = adminDeMentira({ leitura: { channel_sessions: { data: { metadata: {} }, error: null } } });
+    const audit = vi.fn(async () => {});
+    await expect(criarIngestDeGrupoDb(admin as never, { audit }).ligarGrupoNovo!(ORG, SESS, "1@g.us")).resolves.toBeNull();
+    expect(comandos.filter((c) => c.op === "insert")).toHaveLength(0);
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("metadata ausente é o mesmo que desligada", async () => {
+    const { admin } = adminDeMentira({ leitura: { channel_sessions: { data: { metadata: null }, error: null } } });
+    await expect(criarIngestDeGrupoDb(admin as never).ligarGrupoNovo!(ORG, SESS, "1@g.us")).resolves.toBeNull();
+  });
+
+  it("chave LIGADA: cria a linha com enabled=true e enabled_by_user_id nulo (ação do sistema)", async () => {
+    const { admin, comandos } = adminDeMentira({
+      leitura: {
+        channel_sessions: { data: { metadata: { ligar_grupos_novos: true } }, error: null },
+        channel_session_groups: {
+          data: { id: "g-novo", subject: null, contact_id: null, conversation_id: null, ia_responde: false },
+          error: null,
+        },
+      },
+    });
+    const audit = vi.fn(async () => {});
+    const r = await criarIngestDeGrupoDb(admin as never, { audit }).ligarGrupoNovo!(ORG, SESS, "1@g.us");
+    expect(r).toEqual({ id: "g-novo", subject: null, contactId: null, conversationId: null, iaResponde: false, criadaAgora: true });
+    const insercao = comandos.find((c) => c.tabela === "channel_session_groups" && c.op === "insert")!;
+    expect(insercao.linha).toMatchObject({
+      organization_id: ORG,
+      channel_session_id: SESS,
+      group_chat_id: "1@g.us",
+      enabled: true,
+      enabled_by_user_id: null,
+    });
+    // Não liga a IA junto (#2729): a coluna nem é tocada na criação.
+    expect((insercao.linha as Record<string, unknown>).ia_responde).toBeUndefined();
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "channel.group_enabled",
+        actorUserId: null,
+        organizationId: ORG,
+        resourceId: "g-novo",
+        metadata: expect.objectContaining({ origem: "ligar_grupos_novos", group_chat_id: "1@g.us" }),
+      }),
+    );
+  });
+
+  it("linha DESLIGADA que já existia (23505) não é religada: relê só o que está LIGADO e devolve null", async () => {
+    const { admin, comandos } = adminDeMentira({
+      leitura: {
+        channel_sessions: { data: { metadata: { ligar_grupos_novos: true } }, error: null },
+        // A releitura filtra `enabled = true` e não acha a linha desligada.
+        channel_session_groups: { data: null, error: null },
+      },
+      insercao: { channel_session_groups: DUP },
+    });
+    const audit = vi.fn(async () => {});
+    await expect(criarIngestDeGrupoDb(admin as never, { audit }).ligarGrupoNovo!(ORG, SESS, "1@g.us")).resolves.toBeNull();
+    const releitura = comandos.find((c) => c.tabela === "channel_session_groups" && c.op === "select")!;
+    expect(releitura.filtros).toEqual(
+      expect.arrayContaining([
+        ["organization_id", ORG],
+        ["channel_session_id", SESS],
+        ["group_chat_id", "1@g.us"],
+        ["enabled", true],
+      ]),
+    );
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("erro de banco ao ler a chave não sobe: devolve null e a mensagem é descartada", async () => {
+    const { admin } = adminDeMentira({
+      leitura: { channel_sessions: { data: null, error: { code: "42501", message: "sem permissão" } } },
+    });
+    await expect(criarIngestDeGrupoDb(admin as never).ligarGrupoNovo!(ORG, SESS, "1@g.us")).resolves.toBeNull();
+  });
+});
+
+/**
+ * #2103 — a conversa do grupo LIGADO nasce no "ligar", não na primeira
+ * mensagem. A régua é a mesma dos testes acima (contato + conversa do grupo +
+ * vínculo na linha); o que muda é QUANDO ela roda.
+ */
+describe("garantirConversaDoGrupo (#2103)", () => {
+  it("grupo ligado sem contato/conversa: cria os dois e vincula na linha", async () => {
+    const d = db(ligado({ subject: "Cliente A", contactId: null, conversationId: null }));
+    await expect(
+      garantirConversaDoGrupo(d, {
+        organizationId: ORG,
+        channelSessionId: SESS,
+        groupChatId: "1@g.us",
+        quando: "2026-12-13T12:00:00.000Z",
+      }),
+    ).resolves.toEqual({ contactId: "contato-g", conversationId: "conversa-g" });
+    expect(d.criarContatoDoGrupo).toHaveBeenCalledWith(ORG, "1@g.us", "Cliente A");
+    // O episódio começa no gesto de ligar — não no `now()` de quem chama.
+    expect(d.criarConversaDoGrupo).toHaveBeenCalledWith(ORG, SESS, "contato-g", "1@g.us", "2026-12-13T12:00:00.000Z");
+    expect(d.vincular).toHaveBeenCalledWith(ORG, "g1", "contato-g", "conversa-g");
+  });
+
+  it("ligar o MESMO grupo de novo (linha já vinculada) não cria segunda linha", async () => {
+    const d = db(ligado());
+    const e = { organizationId: ORG, channelSessionId: SESS, groupChatId: "1@g.us", quando: "2026-12-13T12:00:00.000Z" };
+    await expect(garantirConversaDoGrupo(d, e)).resolves.toEqual({ contactId: "c", conversationId: "v" });
+    await expect(garantirConversaDoGrupo(d, e)).resolves.toEqual({ contactId: "c", conversationId: "v" });
+    expect(d.criarContatoDoGrupo).not.toHaveBeenCalled();
+    expect(d.criarConversaDoGrupo).not.toHaveBeenCalled();
+    expect(d.vincular).not.toHaveBeenCalled();
+  });
+
+  it("grupo DESLIGADO: não cria nada (só os escolhidos entram na inbox)", async () => {
+    const d = db(null);
+    await expect(
+      garantirConversaDoGrupo(d, {
+        organizationId: ORG,
+        channelSessionId: SESS,
+        groupChatId: "1@g.us",
+        quando: "2026-12-13T12:00:00.000Z",
+      }),
+    ).resolves.toBeNull();
+    expect(d.criarContatoDoGrupo).not.toHaveBeenCalled();
+    expect(d.criarConversaDoGrupo).not.toHaveBeenCalled();
+  });
+
+  it("a leitura é da organização e do número de quem chamou (isolamento)", async () => {
+    const d = db(ligado({ contactId: null, conversationId: null }));
+    await garantirConversaDoGrupo(d, {
+      organizationId: ORG,
+      channelSessionId: SESS,
+      groupChatId: "1@g.us",
+      quando: "2026-12-13T12:00:00.000Z",
+    });
+    expect(d.grupoLigado).toHaveBeenCalledWith(ORG, SESS, "1@g.us");
+    expect(d.criarConversaDoGrupo.mock.calls[0]![0]).toBe(ORG);
+    expect(d.criarConversaDoGrupo.mock.calls[0]![1]).toBe(SESS);
   });
 });

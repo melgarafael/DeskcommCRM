@@ -298,4 +298,45 @@ describe("GET /api/v1/health — a causa do banco, com o runbook que cada uma pe
     expect(semMemoria).toContain("postgrest-replay-do-gateway.md");
     expect(replay).toContain("supabase-sem-memoria-no-free.md");
   });
+
+  it("(f) 402 é cota do plano: causa própria, runbook do custo e `reason` intacto", async () => {
+    // O molde é o caso (a), com o status trocado: 402 é o que o Supabase devolve
+    // no projeto INTEIRO quando uma cota do grátis estoura (egress de 5 GB/mês,
+    // storage de 1 GB) — o runbook de custo descreve o sintoma em §0. Antes, este
+    // corpo caía em `http_402`/`resposta_inesperada` e mandava procurar proxy.
+    resposta(402, JSON.stringify({ message: "Payment Required" }));
+    const check = await supabase();
+    expect(check.status).toBe("down");
+    // Causa própria — e NÃO a de schema cache, que é o ramo vizinho e errado aqui.
+    expect(check.causa).toBe("cota_do_plano_estourada");
+    expect(check.causa).not.toBe("postgrest_sem_schema_cache");
+    // O ponteiro é o runbook que mede as CINCO cotas, não o do compute.
+    expect(check.runbook).toBe(RUNBOOKS.cotaDoPlano);
+    expect(check.runbook).not.toBe(RUNBOOKS.semMemoriaNoFree);
+    // `reason` é contrato de quem já consome: era `resposta_inesperada` antes de
+    // existir `causa`, e continua sendo. Ganhar diagnóstico não renomeia campo.
+    expect(check.reason).toBe("resposta_inesperada");
+  });
+
+  it("(g) a mensagem do 402 diz o que a pessoa FAZ (Settings → Usage, qual cota)", async () => {
+    // O texto só sai inteiro para quem tem o segredo interno — a rota é pública e
+    // redige `error`. Mesmo caminho do `?verbose=1` dos casos de vazamento.
+    resposta(402, "");
+    const { GET } = await import("./route");
+    const { NextRequest } = await import("next/server");
+    const req = new NextRequest("https://crm.exemplo.com.br/api/v1/health?verbose=1", {
+      headers: { authorization: `Bearer ${SEGREDO}` },
+    });
+    const { data } = await (await GET(req)).json();
+    const check = data.checks.supabase;
+    expect(check.causa).toBe("cota_do_plano_estourada");
+    expect(check.reason).toBe("resposta_inesperada");
+    // Ação, não diagnóstico: onde olhar, qual cota, e o que NÃO fazer.
+    expect(check.error).toContain("Settings → Usage");
+    expect(check.error).toContain("Egress");
+    expect(check.error).toContain("cota");
+    expect(check.error).toContain("Não reinicie");
+    // O detalhe medido continua no texto (o mesmo formato das outras causas).
+    expect(check.error).toContain("HTTP 402");
+  });
 });

@@ -210,6 +210,9 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
         contact_id: run.contact_id ?? null,
         status: statusDoRun(results),
         actions_result: resultadosParaRecibo(results),
+        // #5278: a execução nasce vista agora — a lista ordena por
+        // `last_seen_at`, e esta linha sem batimento cairia para o fim.
+        last_seen_at: new Date().toISOString(),
       })
       .select("*")
       .single();

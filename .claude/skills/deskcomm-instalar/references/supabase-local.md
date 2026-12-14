@@ -116,7 +116,8 @@ do Supabase e o Caddy volta ao `Caddyfile` sem as rotas do login — o site abre
 ## Migrar uma instalação que já usa o Supabase da nuvem
 
 Não use o `install-single-server.sh` por cima de uma instalação com dados: ele grava um dono novo e
-roda o `install.sh`, e o banco local nasceria vazio. A migração (subir o Supabase local isolado,
-restaurar o backup, copiar os arquivos anexados, trocar as chaves do `.env` e religar o CRM com o
-overlay) tem passos que o `restore.sh` não cobre hoje — **peça ajuda antes** (mesma orientação de
-`references/supabase.md`, seção "Trocar de projeto ou restaurar").
+roda o `install.sh`, e o `restore.sh` recusa o backup num banco que já tem o schema. A migração
+é feita à mão, pelo runbook [`docs/runbooks/migrar-para-supabase-local.md`](../../../../docs/runbooks/migrar-para-supabase-local.md):
+subir o Supabase local sem o `install.sh`, trocar as chaves do `.env`, restaurar o backup, religar o
+CRM com o overlay, subir os arquivos anexados da nuvem e, se der errado, voltar atrás. Siga o
+runbook na ordem e confira cada passo antes do próximo; as sessões caem e as senhas continuam.

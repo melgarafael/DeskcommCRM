@@ -82,6 +82,9 @@ export const GRUPOS_DE_VARIAVEL = [
   "contato",
   "campo-do-negocio",
   "campo-do-contato",
+  // Hotelaria (T5): a reserva do hóspede. Só aparece no seletor com a
+  // capacidade `hotelaria` ligada (`VariavelDoCatalogo.capacidade`).
+  "hospedagem",
   "acao",
 ] as const;
 
@@ -95,6 +98,7 @@ export const ROTULO_DO_GRUPO: Readonly<Record<GrupoDeVariavel, string>> = {
   contato: "Contato",
   "campo-do-negocio": "Campo do negócio",
   "campo-do-contato": "Campo do contato",
+  hospedagem: "Hospedagem",
   // Grupo das variáveis que a AÇÃO preenche (o `{{resumo}}` do e-mail): não são
   // variáveis de CRM e por isso não estão no catálogo.
   acao: "Da ação",
@@ -112,6 +116,13 @@ export interface VariavelDoCatalogo {
   origem: OrigemDoDado;
   /** As fontes que hoje têm regra para este nome. */
   disponivelEm: readonly Resolvedor[];
+  /**
+   * A capacidade da organização sem a qual o SELETOR não oferece a variável
+   * (`components/variaveis/SeletorDeVariavel.tsx`). É o "desligado por padrão"
+   * dos módulos opcionais: a clínica não vê `{{reserva.quarto}}` na lista.
+   * Ausente = toda organização vê.
+   */
+  capacidade?: "hotelaria";
 }
 
 /** A chave que o catálogo usa para um caminho: raiz + `.*`. */
@@ -270,7 +281,83 @@ export const VARIAVEIS_DO_CATALOGO: readonly VariavelDoCatalogo[] = [
     },
     disponivelEm: ["automacao"],
   },
+  // ── Hotelaria (T5): `context.reserva`, que o `buildContext` do motor preenche
+  // nos gatilhos `hotelaria.*` e em `satisfaction.rated`
+  // (`lib/hotelaria/contexto-do-motor.ts`). Chave FECHADA com ponto: `reserva`
+  // não é raiz de campo aberto — são só estas cinco.
+  {
+    nome: "reserva.quarto",
+    grupo: "hospedagem",
+    descricao: "Quarto da reserva do hóspede",
+    exemplo: "214",
+    origem: {
+      fonte: "hotelaria_reservas.quarto",
+      regra:
+        "A reserva do evento (gatilhos de hotelaria) ou a de referência do contato (nota da " +
+        "pesquisa): hospedada > finalizada nos últimos 7 dias > a próxima chegada. Sem quarto " +
+        "informado pelo hotel, sai vazio.",
+    },
+    disponivelEm: ["automacao"],
+    capacidade: "hotelaria",
+  },
+  {
+    nome: "reserva.chegada",
+    grupo: "hospedagem",
+    descricao: "Data de chegada da reserva (use {{reserva.chegada|data}} para o formato do idioma)",
+    exemplo: "2026-12-20",
+    origem: {
+      fonte: "hotelaria_reservas.chegada",
+      regra: "A mesma reserva de `reserva.quarto`, em `AAAA-MM-DD`; `|data` formata no idioma da empresa.",
+    },
+    disponivelEm: ["automacao"],
+    capacidade: "hotelaria",
+  },
+  {
+    nome: "reserva.saida",
+    grupo: "hospedagem",
+    descricao: "Data de saída da reserva (use {{reserva.saida|data}} para o formato do idioma)",
+    exemplo: "2026-12-23",
+    origem: {
+      fonte: "hotelaria_reservas.saida",
+      regra: "A mesma reserva de `reserva.quarto`, em `AAAA-MM-DD`; `|data` formata no idioma da empresa.",
+    },
+    disponivelEm: ["automacao"],
+    capacidade: "hotelaria",
+  },
+  {
+    nome: "reserva.hotel",
+    grupo: "hospedagem",
+    descricao: "Nome do hotel da reserva",
+    exemplo: "Hotel Mar",
+    origem: {
+      fonte: "hotelaria_propriedades.nome",
+      regra: "O hotel (propriedade) da mesma reserva de `reserva.quarto`, da mesma organização.",
+    },
+    disponivelEm: ["automacao"],
+    capacidade: "hotelaria",
+  },
+  {
+    nome: "reserva.link_de_avaliacao",
+    grupo: "hospedagem",
+    descricao: "Link de avaliação pública do hotel da reserva",
+    exemplo: "https://<o-link-de-avaliacao-do-hotel>",
+    origem: {
+      fonte: "hotelaria_propriedades.link_de_avaliacao",
+      regra: "Cadastrado na tela do hotel; sem link cadastrado, sai vazio.",
+    },
+    disponivelEm: ["automacao"],
+    capacidade: "hotelaria",
+  },
 ];
+
+/** As variáveis da reserva (Hotelaria) — só a automação as resolve. */
+const VARIAVEIS_DA_RESERVA = [
+  "reserva.quarto",
+  "reserva.chegada",
+  "reserva.saida",
+  "reserva.hotel",
+  "reserva.link_de_avaliacao",
+] as const;
 
 /** Um curinga cobre um mapa inteiro (`lead.*`); o resto é chave fechada. */
 export function eCuringa(nome: string): boolean {
@@ -451,6 +538,28 @@ export const LACUNAS_CONHECIDAS: readonly Lacuna[] = [
       "Campo do CONTATO não é origem no fluxo: `lead_custom` lê só o negócio (#2791), e não há " +
       "origem para `{{contact.*}}`.",
   },
+  // A reserva do hóspede (Hotelaria) só existe no contexto do motor de
+  // automação: as três outras fontes não têm reserva nenhuma à mão. Um efeito
+  // por fonte, o mesmo para as cinco variáveis.
+  ...VARIAVEIS_DA_RESERVA.flatMap((variavel): Lacuna[] => [
+    {
+      variavel,
+      fonte: "inbox",
+      efeito: `Literal \`{{${variavel}}}\` na mensagem do cliente — a resposta rápida não conhece reserva.`,
+    },
+    {
+      variavel,
+      fonte: "campanha",
+      efeito:
+        `Fica LITERAL e entra em \`desconhecidas\` na prévia: campanha não é disparada por reserva, ` +
+        "e o operador vê o token cru antes de enviar.",
+    },
+    {
+      variavel,
+      fonte: "fluxo",
+      efeito: "Sem origem equivalente: o slot do modelo aprovado não oferece dado da reserva.",
+    },
+  ]),
 ];
 
 /** Um token que existe em mais de uma fonte com SIGNIFICADOS diferentes. */

@@ -233,29 +233,32 @@ describe("GET /api/v1/metrics/attendants — mediana e recorte por etiqueta", ()
 });
 
 describe("GET /api/v1/metrics/attendants — nome e e-mail do atendente", () => {
-  it("só membro da organização ativa ganha nome e e-mail", async () => {
+  it("só membro da organização ativa ganha nome e e-mail, numa consulta só (zero GoTrue)", async () => {
     permitido();
     servico.ligado = true;
     const FORA = "44444444-4444-4444-8444-444444444444";
-    const usuarios: Record<string, { email: string; user_metadata: Record<string, unknown> }> = {
-      [OWNER]: { email: "ana@exemplo.com", user_metadata: { full_name: "Ana" } },
-      [FORA]: { email: "carol@exemplo.com", user_metadata: { full_name: "Carol" } },
-    };
-    let orgConsultada: unknown = null;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const vinculos: any = {
-      select: () => vinculos,
-      eq: (_col: string, v: unknown) => ((orgConsultada = v), vinculos),
-      in: async () => ({
-        data: orgConsultada === ORG_ID ? [{ user_id: OWNER }] : [],
-        error: null,
-      }),
-    };
+    const chamadasGetUser: string[] = [];
+    const chamadasRpc: Array<{ funcao: string; args: Record<string, unknown> }> = [];
+    // O dublê da função SQL reproduz a REGRA dela: só quem tem vínculo com a
+    // `p_org` ganha linha; `FORA` não tem, então não aparece no mapa.
     servico.admin.mockReturnValue({
-      from: () => vinculos,
+      rpc: async (funcao: string, args: Record<string, unknown>) => {
+        chamadasRpc.push({ funcao, args });
+        if (funcao !== "fn_nomes_dos_membros") {
+          return { data: null, error: { message: `rpc inesperado: ${funcao}` } };
+        }
+        const ids = (args.p_ids ?? []) as string[];
+        const linhas = ids
+          .filter((id) => id === OWNER)
+          .map((id) => ({ user_id: id, full_name: "Ana", email: "ana@exemplo.com" }));
+        return { data: linhas, error: null };
+      },
       auth: {
         admin: {
-          getUserById: async (id: string) => ({ data: { user: usuarios[id] ?? null }, error: null }),
+          getUserById: async (id: string) => {
+            chamadasGetUser.push(id);
+            return { data: { user: null }, error: null };
+          },
         },
       },
     });
@@ -272,5 +275,134 @@ describe("GET /api/v1/metrics/attendants — nome e e-mail do atendente", () => 
     const porId = new Map(linhas.map((l) => [l.user_id, l]));
     expect(porId.get(OWNER)).toMatchObject({ name: "Ana", email: "ana@exemplo.com" });
     expect(porId.get(FORA)).toMatchObject({ name: null, email: null });
+
+    // #4326 (item 3): nome E e-mail saem de UMA consulta, não de uma ida ao
+    // GoTrue por atendente (a rota pedia e-mail a `/admin/users/{id}`).
+    expect(
+      chamadasGetUser,
+      `a rota pediu ${chamadasGetUser.length} e-mails ao GoTrue; deveria ser 0, com uma consulta a fn_nomes_dos_membros`,
+    ).toHaveLength(0);
+    expect(chamadasRpc).toHaveLength(1);
+    expect(chamadasRpc[0]?.funcao).toBe("fn_nomes_dos_membros");
+    expect(chamadasRpc[0]?.args).toMatchObject({ p_org: ORG_ID });
+  });
+});
+
+/**
+ * #4918, parte (a) — o ganho do AGENTE de IA na resposta da rota.
+ *
+ * A RPC devolve `attendants[].won_with_agent` (subset de `won`), `ai_agents`
+ * (por agente) e `no_owner` (sem dono nenhum). A rota é medida no que É DELA:
+ * não perder nenhum dos três, NÃO inventar nome quando o agente não resolve, e
+ * continuar funcionando contra um banco que ainda não recebeu a migration 9671
+ * (campos ausentes viram 0/[] e a consulta de nome nem acontece).
+ */
+const AGENTE = "44444444-4444-4444-8444-444444444444";
+
+function fakeSupabaseComAgentes(
+  rpc: Resposta,
+  agentes: Array<{ id: string; name: string | null }>,
+) {
+  const chamadas: Array<{ nome: string; args: Record<string, unknown> }> = [];
+  const tabelas: string[] = [];
+  const idsConsultados: string[][] = [];
+  const filtros: Array<[string, unknown]> = [];
+  const client = {
+    rpc(nome: string, args: Record<string, unknown>) {
+      chamadas.push({ nome, args });
+      return Promise.resolve(rpc);
+    },
+    from(tabela: string) {
+      tabelas.push(tabela);
+      return {
+        select: () => ({
+          eq: (coluna: string, valor: unknown) => {
+            filtros.push([coluna, valor]);
+            return {
+              in: (_coluna: string, ids: string[]) => {
+                idsConsultados.push(ids);
+                return Promise.resolve({
+                  data: agentes.filter((a) => ids.includes(a.id)),
+                  error: null,
+                });
+              },
+            };
+          },
+        }),
+      };
+    },
+  };
+  return { chamadas, tabelas, idsConsultados, filtros, client };
+}
+
+describe("#4918 — ganho do agente de IA na resposta da rota", () => {
+  it("o ganho do agente sai SEPARADO, com nome resolvido, e o sem-dono declarado", async () => {
+    permitido();
+    const { client, tabelas, filtros } = fakeSupabaseComAgentes(
+      {
+        data: {
+          attendants: [atendente({ won: 4, won_with_agent: 3 })],
+          ai_agents: [{ agent_id: AGENTE, won: 2, lost: 1 }],
+          no_owner: { won: 1, lost: 0 },
+        },
+        error: null,
+      },
+      [{ id: AGENTE, name: "SDR de vendas" }],
+    );
+    vi.mocked(createClient).mockResolvedValue(client as never);
+
+    const res = await chamar();
+    expect(res.status).toBe(200);
+    const corpo = ((await res.json()) as { data: Record<string, unknown> }).data;
+
+    // A parte do agente DENTRO do ganho do atendente: subset, não pote paralelo.
+    const [linha] = corpo.attendants as Array<Record<string, unknown>>;
+    expect(linha?.won).toBe(4);
+    expect(linha?.won_with_agent).toBe(3);
+    // O agente tem linha própria — com o nome de `ai_agents`, pelo client da sessão.
+    expect(corpo.ai_agents).toEqual([{ agent_id: AGENTE, won: 2, lost: 1, name: "SDR de vendas" }]);
+    expect(corpo.no_owner).toEqual({ won: 1, lost: 0 });
+    expect(tabelas).toContain("ai_agents");
+    // Pelo token o client é o de serviço (sem RLS): a organização vai explícita.
+    expect(filtros).toEqual([["organization_id", ORG_ID]]);
+  });
+
+  it("agente que não resolve nome vira `name: null` — o id é a verdade, o nome é cortesia", async () => {
+    permitido();
+    const { client } = fakeSupabaseComAgentes(
+      {
+        data: { attendants: [], ai_agents: [{ agent_id: AGENTE, won: 5, lost: 0 }] },
+        error: null,
+      },
+      [],
+    );
+    vi.mocked(createClient).mockResolvedValue(client as never);
+
+    const res = await chamar();
+    const corpo = ((await res.json()) as { data: Record<string, unknown> }).data;
+    expect((corpo.ai_agents as Array<Record<string, unknown>>)[0]).toMatchObject({
+      agent_id: AGENTE,
+      won: 5,
+      name: null,
+    });
+  });
+
+  it("banco anterior à 9671 (sem os campos) não quebra: [] e zeros, sem consulta de nome", async () => {
+    permitido();
+    const { client, tabelas } = fakeSupabaseComAgentes(
+      { data: { attendants: [atendente({ won: 2 })] }, error: null },
+      [],
+    );
+    vi.mocked(createClient).mockResolvedValue(client as never);
+
+    const res = await chamar();
+    expect(res.status).toBe(200);
+    const corpo = ((await res.json()) as { data: Record<string, unknown> }).data;
+    expect(corpo.ai_agents).toEqual([]);
+    expect(corpo.no_owner).toEqual({ won: 0, lost: 0 });
+    const [linha] = corpo.attendants as Array<Record<string, unknown>>;
+    // Ausência do campo no banco vira 0 — NUNCA atribuição inventada.
+    expect(linha?.won_with_agent).toBe(0);
+    expect(tabelas).not.toContain("ai_agents");
   });
 });

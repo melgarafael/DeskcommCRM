@@ -73,7 +73,15 @@ export async function lerPaginado<T>(
  * `truncado` só é `true` quando ALGUM lote esgotou `PAGINAS_MAXIMAS` páginas
  * sem provar o fim — quem chama decide se avisa (o quadro avisa, no
  * `truncado` do corpo).
+ *
+ * Os lotes vão em até `LOTES_SIMULTANEOS` por vez: em série, os 37 lotes de um
+ * funil com 3.600 negócios somavam a latência um do outro. Com teto, e não
+ * todos de uma vez, para uma tela não ocupar sozinha as conexões do banco. As
+ * páginas DENTRO de um lote seguem em série (a próxima depende da anterior), e
+ * as linhas saem na ordem dos lotes, como antes.
  */
+export const LOTES_SIMULTANEOS = 6;
+
 export async function lerPaginadoEmLotes<T>(
   ids: readonly string[],
   pagina: (
@@ -87,12 +95,27 @@ export async function lerPaginadoEmLotes<T>(
     count: number | null;
   }>,
 ): Promise<{ linhas: T[]; truncado: boolean; erro: string | null }> {
-  if (ids.length === 0) return { linhas: [], truncado: false, erro: null };
+  const lotes: string[][] = [];
+  for (let i = 0; i < ids.length; i += IDS_POR_LOTE) lotes.push(ids.slice(i, i + IDS_POR_LOTE));
+
+  const respostas: Array<Awaited<ReturnType<typeof lerPaginado<T>>>> = [];
+  let proximo = 0;
+  let falhou = false;
+  const fila = async () => {
+    while (!falhou && proximo < lotes.length) {
+      const i = proximo++;
+      const lote = lotes[i]!;
+      respostas[i] = await lerPaginado<T>((inicio, fim, contar) => pagina(lote, inicio, fim, contar));
+      if (respostas[i]!.erro) falhou = true;
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(LOTES_SIMULTANEOS, lotes.length) }, fila));
+
+  // Na ordem dos lotes. Um lote só deixa de ser pedido depois de um erro num
+  // anterior, e esta leitura para no erro antes de chegar nele.
   const linhas: T[] = [];
   let truncado = false;
-  for (let i = 0; i < ids.length; i += IDS_POR_LOTE) {
-    const lote = ids.slice(i, i + IDS_POR_LOTE);
-    const r = await lerPaginado<T>((inicio, fim, contar) => pagina(lote, inicio, fim, contar));
+  for (const r of respostas) {
     if (r.erro) return { linhas, truncado: false, erro: r.erro };
     linhas.push(...r.linhas);
     if (r.truncado) truncado = true;

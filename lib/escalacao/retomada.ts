@@ -60,10 +60,38 @@ import { resolveActiveLeadForContact, type LeadCandidate } from "@/lib/leads/act
 import { logger } from "@/lib/logger";
 import { autorizarContatoParaIA } from "@/lib/ai/elegibilidade/autorizacao";
 import { limparSetorDaIaNaDevolucao } from "@/lib/atendimento/setor-da-conversa";
-import { CHAVE_DA_RETOMADA_DA_IA, marcaDeRetomada } from "@/lib/routing/retomada-da-ia";
+import {
+  CHAVE_DA_RETOMADA_DA_IA,
+  marcaDeRetomada,
+  type QuemDevolveu,
+} from "@/lib/routing/retomada-da-ia";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 import { lerContinuidadeHumana, type ContinuidadeHumana } from "./continuidade";
+
+/**
+ * Os campos que TODA devolução ao automático grava na conversa, num lugar só.
+ *
+ * #5568: a tela já escrevia `metadata.ia_retomada`; o caminho por token e o MCP
+ * só limpavam `bot_silenced_until`, e a amostra do #4714 voltava a enxergar as
+ * mensagens que causaram o silêncio. A função devolve os dois campos JUNTOS para
+ * que cada caminho os ponha na sua própria update, sem copiar o merge do jsonb.
+ */
+export function camposDaRetomadaDaConversa(
+  metadata: unknown,
+  por: QuemDevolveu,
+  agora: Date,
+): { bot_silenced_until: null; metadata: Record<string, unknown> } {
+  return {
+    bot_silenced_until: null,
+    metadata: {
+      ...(metadata && typeof metadata === "object"
+        ? (metadata as Record<string, unknown>)
+        : {}),
+      [CHAVE_DA_RETOMADA_DA_IA]: marcaDeRetomada(por, agora),
+    },
+  };
+}
 
 export interface RetomadaDeps {
   /** Admin client (service role) OU client do request — os dois filtram org aqui. */
@@ -145,8 +173,9 @@ export async function devolverAtendimentoAoAgente(
     /**
      * Cron de prazo vencido: o corte (ISO) depois do qual um sinal humano —
      * passagem, "assumir" ou mensagem que saiu — desfaz a devolução. Conferido
-     * na MESMA escrita que solta o dono ou devolve o comando, porque o cron
-     * decidiu sobre uma leitura antiga e a pessoa pode ter respondido no meio.
+     * na MESMA transação que solta o dono e devolve o comando, porque o cron
+     * decidiu sobre uma leitura antiga e a pessoa pode ter respondido no meio —
+     * ou estar com a resposta a caminho do canal, ainda sem carimbo na conversa.
      */
     semSinalHumanoDesde?: string;
   },
@@ -232,18 +261,24 @@ export async function devolverAtendimentoAoAgente(
   // desse recibo também recusa antes dos efeitos de retomada. Cron/tool sem
   // precondição explícita conservam o contrato de liberação anterior.
   const corte = input.semSinalHumanoDesde;
-  if (conv.assigned_to_user_id !== null && corte !== undefined) {
-    // Dono E relógio conferidos sob o lock da linha, e o release na mesma
-    // transação (migration 9472). `false` = a conversa mudou depois da varredura.
-    const { data: soltou, error: releaseErr } = await supabase.rpc("fn_conversation_release_if_idle", {
+  if (corte !== undefined) {
+    // Prazo vencido: os passos (1) e (2) numa transação só (migration 9698), com
+    // dono, relógios e `messages` conferidos sob o lock da linha. `false` = a
+    // conversa mudou depois da varredura, ou alguém está respondendo agora.
+    const { data: devolveu, error: devolucaoErr } = await supabase.rpc("fn_conversation_return_to_ai", {
       p_organization_id: organizationId,
       p_conversation_id: input.conversationId,
       p_expected_assignee: conv.assigned_to_user_id,
       p_sem_sinal_humano_desde: corte,
+      p_retomada: marcaDeRetomada("automatica", new Date()),
     });
-    if (releaseErr || soltou !== true) {
+    if (devolucaoErr || devolveu !== true) {
       await restaurarTrava(deps, conv.contact_id, travaEstavaLigada);
-      return { ok: false, erro: "assignment_conflict", ...(releaseErr ? { detalhe: releaseErr.message } : {}) };
+      return {
+        ok: false,
+        erro: "assignment_conflict",
+        ...(devolucaoErr ? { detalhe: devolucaoErr.message } : {}),
+      };
     }
   } else if (conv.assigned_to_user_id !== null) {
     const exigeDono = input.expectedAssignee !== undefined;
@@ -267,48 +302,41 @@ export async function devolverAtendimentoAoAgente(
   // null` (CHECK conversations_assignee_kind_coherence) — o filtro `.is(...)` é o
   // guarda otimista: se alguém assumiu entre o release e aqui, 0 linhas e a gente
   // reporta o conflito em vez de estourar a constraint.
-  // Sem dono não houve release: esta é a única escrita, e o relógio vai nela.
-  const conferirRelogio = corte !== undefined && conv.assigned_to_user_id === null;
-  const proximoStatus = STATUS_REATIVAVEIS.has(conv.status ?? "")
-    ? "ai_handling"
-    : (conv.status ?? "open");
-  let devolucao = supabase
-    .from("conversations")
-    .update({
-      bot_silenced_until: null,
-      last_handoff_at: null,
-      last_handoff_reason: null,
-      assignee_kind: "ai",
-      status: proximoStatus,
-      status_changed_at: new Date().toISOString(),
-      // A marca que segura a distribuição automática enquanto a IA atende e a
-      // conversa não passa para humano de novo (`lib/routing/retomada-da-ia.ts`).
-      // Na MESMA escrita da devolução: gravada depois, um "oi" do cliente no meio
-      // já pediria — e ganharia — a distribuição.
-      metadata: {
-        ...(conv.metadata && typeof conv.metadata === "object"
-          ? (conv.metadata as Record<string, unknown>)
-          : {}),
-        [CHAVE_DA_RETOMADA_DA_IA]: marcaDeRetomada(
-          input.limparClassificacaoDaIa ? "pessoa" : "automatica",
-          new Date(),
-        ),
-      },
-    })
-    .eq("id", input.conversationId)
-    .eq("organization_id", organizationId)
-    .is("assigned_to_user_id", null);
-  if (conferirRelogio) {
-    for (const coluna of ["last_handoff_at", "assigned_at", "last_outbound_at"]) {
-      devolucao = devolucao.or(`${coluna}.is.null,${coluna}.lte.${corte}`);
+  if (corte === undefined) {
+    const proximoStatus = STATUS_REATIVAVEIS.has(conv.status ?? "")
+      ? "ai_handling"
+      : (conv.status ?? "open");
+    // A marca que segura a distribuição automática enquanto a IA atende e a
+    // conversa não passa para humano de novo (`lib/routing/retomada-da-ia.ts`).
+    // Na MESMA escrita da devolução: gravada depois, um "oi" do cliente no meio
+    // já pediria — e ganharia — a distribuição. `camposDaRetomadaDaConversa` é a
+    // regra única que o token e o MCP também usam (#5568).
+    const camposDaRetomada = camposDaRetomadaDaConversa(
+      conv.metadata,
+      input.limparClassificacaoDaIa ? "pessoa" : "automatica",
+      new Date(),
+    );
+    const { data: atualizada, error: updErr } = await supabase
+      .from("conversations")
+      .update({
+        ...camposDaRetomada,
+        last_handoff_at: null,
+        last_handoff_reason: null,
+        assignee_kind: "ai",
+        status: proximoStatus,
+        status_changed_at: new Date().toISOString(),
+      })
+      .eq("id", input.conversationId)
+      .eq("organization_id", organizationId)
+      .is("assigned_to_user_id", null)
+      .select("id")
+      .maybeSingle();
+    if (updErr || !atualizada) {
+      await restaurarTrava(deps, conv.contact_id, travaEstavaLigada);
+      return updErr
+        ? { ok: false, erro: "assignment_conflict", detalhe: updErr.message }
+        : { ok: false, erro: "assignment_conflict" };
     }
-  }
-  const { data: atualizada, error: updErr } = await devolucao.select("id").maybeSingle();
-  if (updErr || !atualizada) {
-    await restaurarTrava(deps, conv.contact_id, travaEstavaLigada);
-    return updErr
-      ? { ok: false, erro: "assignment_conflict", detalhe: updErr.message }
-      : { ok: false, erro: "assignment_conflict" };
   }
 
   // (3b) ELEGIBILIDADE: devolver o atendimento à IA é uma decisão humana

@@ -220,7 +220,11 @@ export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="sm">
+          <Button
+            variant="outline"
+            size="sm"
+            ativo={!!filters.owner && filters.owner !== "any"}
+          >
             {t("Responsável")}: {ownerLabel}
           </Button>
         </DropdownMenuTrigger>
@@ -265,7 +269,11 @@ export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="sm">
+          <Button
+            variant="outline"
+            size="sm"
+            ativo={!!filters.status && filters.status !== "all"}
+          >
             {t("Status")}: {statusLabel}
           </Button>
         </DropdownMenuTrigger>
@@ -285,7 +293,7 @@ export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps
         <>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm">
+              <Button variant="outline" size="sm" ativo={!!filters.lostReason}>
                 {t("Motivo")}: {motivoLabel}
               </Button>
             </DropdownMenuTrigger>
@@ -308,7 +316,7 @@ export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps
           {categoriasPerdidas.length > 0 ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm">
+                <Button variant="outline" size="sm" ativo={!!filters.lostCategory}>
                   {t("Categoria")}: {categoriaLabel}
                 </Button>
               </DropdownMenuTrigger>
@@ -335,7 +343,12 @@ export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="sm" disabled={tagOptions.length === 0}>
+          <Button
+            variant="outline"
+            size="sm"
+            ativo={marcadoresEscolhidos.length > 0}
+            disabled={tagOptions.length === 0}
+          >
             {marcadoresEscolhidos[0] ? (
               <PontoDaEtiqueta tag={marcadoresEscolhidos[0]} className="mr-2" />
             ) : null}

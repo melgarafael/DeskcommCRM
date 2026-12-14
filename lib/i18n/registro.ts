@@ -105,9 +105,9 @@ export const REGISTRO_DE_IDIOMAS = [
     // resolve pela região de quem lê (data, número), em vez de impor os EUA.
     tagBcp47: "en",
     subtagsDoNavegador: ["en"],
-    // Catálogo em `lib/i18n/traducoes/en.json`, lido por `catalogos.ts` (fatia 4
-    // do PROG-022). Aparece quando o nível for promovido.
-    nivel: "em_construcao",
+    // Catálogo em `lib/i18n/traducoes/en.json`; a régua de telas principais
+    // mede a cobertura antes de aparecer e mantém fallback em português.
+    nivel: "telas_principais",
     mantenedor: null,
   },
 ] as const satisfies readonly IdiomaRegistrado[];

@@ -311,7 +311,13 @@ describe("fiação do gate — a EXECUÇÃO da ferramenta de agenda arma o sinal
     const j = FONTE_INBOUND.indexOf("update_lead_state: tool({", i);
     expect(i).toBeGreaterThan(-1);
     expect(j).toBeGreaterThan(i);
-    const corpo = FONTE_INBOUND.slice(i, j);
+    // #5525 — as travas do corpo do modelo moram num ponto só, que o send_message espalha.
+    expect(FONTE_INBOUND.slice(i, j)).toMatch(/\.\.\.\(await travasDoCorpoDoModelo\(\)\)/);
+    const k = FONTE_INBOUND.indexOf("const travasDoCorpoDoModelo = ");
+    const l = FONTE_INBOUND.indexOf("const outcomes", k);
+    expect(k).toBeGreaterThan(-1);
+    expect(l).toBeGreaterThan(k);
+    const corpo = FONTE_INBOUND.slice(k, l);
     // Desde a #831 o `send_message` não compara com uma ferramenta só: ele pergunta
     // às duas funções de fiação, e `temFerramentaDeMarcacao` cobre também a que
     // consulta e marca numa chamada só (`crm_find_and_book_appointment`).

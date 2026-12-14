@@ -19,9 +19,12 @@
  * ─── A régua, espelhada da policy ─────────────────────────────────────────
  *
  *  - platform admin, `viewer`, `manager` e `admin`: veem tudo (`null`);
- *  - "Atendentes podem mexer na agenda dos colegas" LIGADA (o padrão, e
- *    ausente conta como ligada — `colegasPodemMexerNaAgendaLigado`): tudo;
- *  - desligada, vale "O que cada atendente enxerga" (`visibility_mode`,
+ *  - "Atendentes podem mexer na agenda dos colegas" LIBERADA PARA ESTA PESSOA
+ *    (`colegasLiberados`): tudo. Desde a #5304 a resposta é POR CHAMADOR — no
+ *    modo por setor, quem está num setor marcado é liberado e quem está fora
+ *    não —, então ela vem do banco (`fn_colegas_podem_mexer_na_agenda`, a mesma
+ *    função da policy) e não da leitura de `settings`, que só sabe o modo;
+ *  - não liberada, vale "O que cada atendente enxerga" (`visibility_mode`,
  *    ausente = `own_and_unassigned`, como o `coalesce` da função):
  *      `all` → tudo; `own_and_unassigned` → as suas, as que criou e as sem
  *      responsável; qualquer outro valor → as suas e as que criou (`own`).
@@ -29,7 +32,6 @@
  * Nunca lança: `settings` torto cai na mesma leitura que o banco faria.
  */
 import type { Role } from "@/lib/auth/types";
-import { colegasPodemMexerNaAgendaLigado } from "@/lib/schemas/settings";
 
 /** `null` = vê as tarefas da equipe; senão, o recorte que a RLS aplica. */
 export type EscopoDaTelaDeTarefas = "own_and_unassigned" | "own" | null;
@@ -38,12 +40,17 @@ export function escopoDaTelaDeTarefas(entrada: {
   papel: Role;
   /** `user.is_platform_admin` — o `fn_is_platform_admin()` da policy. */
   platformAdmin: boolean;
-  /** `organizations.settings` da organização ativa. */
+  /**
+   * `fn_colegas_podem_mexer_na_agenda(org)` respondido PELA SESSÃO de quem abre
+   * a tela — a mesma resposta que a policy dá a esta pessoa.
+   */
+  colegasLiberados: boolean;
+  /** `organizations.settings` da organização ativa (só `visibility_mode`). */
   settings: unknown;
 }): EscopoDaTelaDeTarefas {
   if (entrada.platformAdmin) return null;
   if (entrada.papel === "viewer" || entrada.papel === "manager" || entrada.papel === "admin") return null;
-  if (colegasPodemMexerNaAgendaLigado(entrada.settings)) return null;
+  if (entrada.colegasLiberados) return null;
 
   const modo =
     entrada.settings && typeof entrada.settings === "object" && !Array.isArray(entrada.settings)

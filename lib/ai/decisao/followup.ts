@@ -32,7 +32,7 @@
  */
 import type pg from "pg";
 
-import { costCents } from "@/lib/agent-engine/edge/llm/pricing";
+import { costCentsComDegrau } from "@/lib/agent-engine/edge/llm/pricing";
 import { logger } from "@/lib/logger";
 import { scrubMessage } from "@/lib/sentry/scrub";
 
@@ -197,7 +197,7 @@ export async function registrarFollowupDoJev(
         jev.tokensDeEntrada,
         jev.tokensDeSaida,
         // Fracionário, e `null` para versão sem preço na tabela — como o roteador.
-        costCents(jev.modelo, {
+        costCentsComDegrau(jev.modelo, {
           inputTokens: jev.tokensDeEntrada,
           outputTokens: jev.tokensDeSaida,
           cacheReadTokens: 0,

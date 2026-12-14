@@ -91,6 +91,17 @@ it("com conexão: mostra o código para colar com a chave e a origem desta pági
   );
 });
 
+it("ao lado de Copiar link há Abrir link, que abre o link direto em outra aba", async () => {
+  h.get.mockResolvedValue({ data: comConexao });
+  mount();
+  await screen.findByLabelText("Link direto");
+  expect(screen.getByRole("button", { name: "Copiar link" })).toBeTruthy();
+  const abrir = screen.getByRole("link", { name: "Abrir link" }) as HTMLAnchorElement;
+  expect(abrir.getAttribute("href")).toBe(`${window.location.origin}/chat/${CHAVE}`);
+  expect(abrir.getAttribute("target")).toBe("_blank");
+  expect(abrir.getAttribute("rel")).toBe("noopener noreferrer");
+});
+
 it("copiar sem permissão do navegador avisa em vez de falhar em silêncio", async () => {
   h.get.mockResolvedValue({ data: comConexao });
   Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });

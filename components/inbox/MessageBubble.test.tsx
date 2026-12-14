@@ -918,3 +918,43 @@ describe("mensagem enviada por modelo", () => {
     expect(screen.queryByRole("list", { name: "Opções enviadas ao cliente" })).toBeNull();
   });
 });
+
+/**
+ * #5302 — A nota de voz da IA mostra o texto uma vez só.
+ *
+ * O envio da voz grava o texto falado no `body` e o texto original como
+ * transcrição (`media_derived_text`, já `ready`). O balão mostrava os dois.
+ * Com a transcrição na tela, o corpo não se repete — vale também para as
+ * notas já gravadas. Sem transcrição pronta, o corpo continua sendo o texto.
+ */
+describe("MessageBubble — nota de voz da IA (#5302)", () => {
+  const notaDeVoz = (over: Partial<Message> = {}) =>
+    msg({
+      type: "audio",
+      sent_via: "ai",
+      media_url: "/api/v1/media/m1",
+      media_storage_path: "p1",
+      media_mime: "audio/ogg",
+      media_derived_status: "ready",
+      media_derived_text: "Texto original 🎉",
+      body: "texto falado já limpo",
+      ...over,
+    });
+
+  it("mostra a transcrição e não repete o corpo embaixo", () => {
+    render(<MessageBubble message={notaDeVoz()} />);
+    expect(screen.getByTestId("transcricao-de-audio")).toHaveTextContent("Texto original 🎉");
+    expect(screen.queryByText("texto falado já limpo")).toBeNull();
+  });
+
+  it("nota já gravada com os dois textos iguais: o texto aparece uma vez", () => {
+    render(<MessageBubble message={notaDeVoz({ body: "Oi, tudo bem?", media_derived_text: "Oi, tudo bem?" })} />);
+    expect(screen.getAllByText("Oi, tudo bem?")).toHaveLength(1);
+  });
+
+  it("controle — sem transcrição pronta, o corpo continua sendo o texto do balão", () => {
+    render(<MessageBubble message={notaDeVoz({ media_derived_status: "failed", media_derived_text: null })} />);
+    expect(screen.getByText("texto falado já limpo")).toBeInTheDocument();
+    expect(screen.queryByTestId("transcricao-de-audio")).toBeNull();
+  });
+});

@@ -86,6 +86,14 @@ import {
   tetoDeRespostasGate,
 } from '../agent/teto-de-respostas';
 import type { RespostasDaConversa, TetoDeRespostasArmado } from '../agent/teto-de-respostas';
+// Interlocutor automático (#4590, item 2): o outro lado é um robô. Mora em
+// `agent/` pelo mesmo motivo do teto — a leitura é da CONVERSA, não do número.
+import {
+  CODIGO_DO_INTERLOCUTOR_AUTOMATICO,
+  carregarQuadroDoInterlocutor,
+  interlocutorAutomaticoGate,
+} from '../agent/interlocutor-automatico';
+import type { QuadroDoInterlocutor } from '../agent/interlocutor-automatico';
 // Limite de resposta que a REDE impõe (A21, TikTok: 48 h, 10 mensagens, 2 para a
 // equipe). Mora ao lado do teto vizinho, pelo mesmo motivo: a conta é da conversa.
 import {
@@ -113,6 +121,20 @@ export interface GateContext {
   now: Date;
   /** corpo candidato (para o gate de spinning). */
   body: string;
+  /**
+   * A CHAVE da trava de repetição quando ela NÃO é o `body` (#5475).
+   *
+   * Presente = o passo sai como ÁUDIO: mensagem de VOZ, sem legenda, então o
+   * `body` do passo não chega ao cliente e julgar por ele vetava o áudio por um
+   * texto que ninguém recebeu. A chave passa a ser o ARQUIVO que sai
+   * (`chaveDaCopia`, em `spinning/chave-da-copia.ts`): áudios diferentes com o
+   * mesmo texto não colidem, e o MESMO áudio reenviado continua vetado. O
+   * `body` segue sendo o corpo enviado e o insumo de TODOS os outros gates.
+   *
+   * Ausente = `body` — todos os caminhos de texto e os de mídia COM legenda
+   * (imagem, vídeo, documento) ficam byte a byte como antes.
+   */
+  chaveDeRepeticao?: string;
   /**
    * STOP irrevogável: `contacts.is_blocked` OR `contacts.force_human`, lidos DIRETO da
    * fonte (mesmo banco pós-fusão — não existe mais cache) SOB o lock desta tentativa,
@@ -213,6 +235,22 @@ export interface GateContext {
    */
   tetoDeRespostas?: RespostasDaConversa;
   /**
+   * Interlocutor automático (#4590, item 2): o que as últimas mensagens desta
+   * CONVERSA dizem sobre quem está do outro lado (menu numerado repetido,
+   * mensagem idêntica, mesmo molde, cadência de robô).
+   *
+   * **OPCIONAL, e ausente = DESARMADO** — pela mesma razão do `tetoDeRespostas`:
+   * só o `send_message` do turno de entrada arma, e lá o veto volta ao modelo
+   * como erro instrutivo. Follow-up, template e resposta aprovada não têm
+   * mensagem recebida agora; armar ali seria veto de conteúdo em caminho
+   * determinístico, onde veto é drop silencioso.
+   *
+   * `naoConferido: true` = armado e a leitura falhou: passa com
+   * `skipped: 'nao_conferido'` (fail-open COM registro). Não confundir com o
+   * campo ausente.
+   */
+  interlocutorAutomatico?: QuadroDoInterlocutor;
+  /**
    * O limite de resposta que a REDE da sessão impõe (A21). **AUSENTE = a rede não
    * tem limite próprio medido** (WhatsApp, Instagram, Facebook): o gate registra
    * `skipped: 'not_applicable'` (invariante 4 da doutrina). `respostasNaJanela:
@@ -259,11 +297,14 @@ export interface GateContext {
   /**
    * Guardrail anti-alucinação de casos humanos (spec 15 §10.2, Wave 4) — a invariante
    * sagrada é: o lead NUNCA recebe promessa-de-humano sem um caso aberto. `casesEnabled`
-   * false = feature off para a org → `casePromiseGate` no-op (default retrocompatível para
-   * TODOS os outros callers de `runBeforeSend`, que nem sabem desta camada). `hasOpenCase`
-   * (lido no turno via `hasOpenCaseForContact`) OU `openedCaseThisTurn` (a IA já chamou
-   * `open_human_case` neste turno) tornam o gate no-op também — só veta quando a candidata
-   * promete humano E não há caso nenhum.
+   * false = feature off para a org: não há CASO para exigir; mas a promessa explícita de
+   * PASSAGEM ainda é cobrada contra o fato da passagem no turno (#5525, ver
+   * `handoffFeitoNesteTurno`) — sem isso o cliente lia o aviso e ninguém acionava
+   * atendimento. Essa cobrança é OPT-IN: só existe para o chamador que informa
+   * `handoffFeitoNesteTurno`. `hasOpenCase` (lido no turno via `hasOpenCaseForContact`) OU
+   * `openedCaseThisTurn` (a IA já chamou `open_human_case` neste turno) tornam o gate
+   * no-op também — com casos ligados, só veta quando a candidata promete humano E não há
+   * caso nenhum.
    */
   casesEnabled: boolean;
   hasOpenCase: boolean;
@@ -281,6 +322,28 @@ export interface GateContext {
    * continua exigindo caso aberto, porque não existe passagem para onde ir.
    */
   handoffDisponivel?: boolean;
+  /**
+   * #5525 — a PASSAGEM (`request_human_handoff`) foi acionada NESTE turno? Com os
+   * casos DESLIGADOS não há caso para abrir, mas a promessa explícita de passagem
+   * (`detectHumanHandoffPromise`) precisa da chamada que a cumpre: sem este sinal,
+   * `casePromiseGate` liberava a promessa e o cliente esperava um atendente que
+   * ninguém acionou. O valor vem de `passouParaAEquipe` (`inbound-turn.ts`), setado
+   * no `execute` de `request_human_handoff` — é o FATO da chamada no turno, não a
+   * prova de que ela concluiu (ver a limitação declarada no PR #5525).
+   *
+   * **A PRESENÇA do campo é o que ARMA o freio (#5525, CR do mantenedor).** Ele é
+   * opt-in, como `internalVocabularyEnforced`: só cobra de quem sabe responder
+   * "houve passagem neste turno?". Quem não informa não é vetado — e isso importa
+   * porque o freio não devolve texto ao modelo fora do laço do agente:
+   * `approved-reply.ts` transforma veto em `settle('failed')` (o texto que uma
+   * PESSOA aprovou não sairia), o aviso de troca de agente do roteador e a
+   * pergunta do roteiro são texto cadastrado pelo dono, e o follow-up é
+   * determinístico. O único chamador que informa o campo com valor real é o turno
+   * de inbound (o corpo do modelo); `aviso-de-escalacao.ts` informa `true` porque
+   * a passagem é a linha seguinte dele. Ausente = freio DE ARMAS BAIXADAS, e não
+   * "nenhuma passagem no turno".
+   */
+  handoffFeitoNesteTurno?: boolean;
   /**
    * Nome(s) próprio(s) que o PROMPT do tenant usa para a retaguarda humana (ex.:
    * "Fulano"), somados ao vocabulário genérico do `casePromiseGate`
@@ -484,7 +547,11 @@ export type MotivoDoStop = 'contato_bloqueado' | 'contato_interno' | 'atendiment
  * chamada de modelo para ouvir o mesmo veto — a contagem não muda com o texto.
  */
 export const VETOS_IRREVOGAVEIS: ReadonlySet<string> = new Set<
-  MotivoDoStop | 'lgpd_anonymized' | 'lgpd_missing_legal_basis' | typeof CODIGO_DO_TETO_DE_RESPOSTAS
+  | MotivoDoStop
+  | 'lgpd_anonymized'
+  | 'lgpd_missing_legal_basis'
+  | typeof CODIGO_DO_TETO_DE_RESPOSTAS
+  | typeof CODIGO_DO_INTERLOCUTOR_AUTOMATICO
 >([
   'contato_bloqueado',
   'contato_interno',
@@ -492,6 +559,7 @@ export const VETOS_IRREVOGAVEIS: ReadonlySet<string> = new Set<
   'lgpd_anonymized',
   'lgpd_missing_legal_basis',
   CODIGO_DO_TETO_DE_RESPOSTAS,
+  CODIGO_DO_INTERLOCUTOR_AUTOMATICO,
 ]);
 
 /** Gate 1 — STOP/opt-out/força-humano: veto IRREVOGÁVEL (regra dura nº 2), 1ª linha. */
@@ -687,7 +755,8 @@ export const casePromiseGate: Gate = {
     // a guarda liberava tudo na primeira linha e "Combinado, retomamos daqui a duas
     // horas" saía sem nada agendado, deixando o cliente esperando. Aqui o ramo roda
     // ANTES da guarda e o `!handoffExplicito` impede que ele roube a PASSAGEM para
-    // humano (que, sem casos, segue liberada de propósito: não há caso para abrir).
+    // humano (que, sem casos, tem o freio próprio logo abaixo: não há caso para abrir,
+    // mas há passagem a exigir — #5525).
     //
     // `!handoffExplicito` e NÃO `!lexicoHumano` (#3816): o veto de passagem do léxico
     // era o que deixava "Nossa equipe vai te responder em breve." — família do
@@ -725,7 +794,40 @@ export const casePromiseGate: Gate = {
         }
       }
     }
-    if (!ctx.casesEnabled) return { pass: true };
+    // ── (B) PASSAGEM explícita com os casos DESLIGADOS (#5525) ──
+    // Sem casos não há CASO para abrir — mas a promessa explícita de PASSAGEM
+    // ("vou passar para o atendimento humano") precisa da chamada que a cumpre.
+    // Até aqui ela saía liberada no `return` abaixo: o cliente lia o aviso e
+    // ninguém acionava atendimento (o defeito medido na issue). O par
+    // promessa→ação da passagem com casos LIGADOS (`case_promise_without_case`,
+    // mais abaixo) só roda adiante; este é o equivalente dos casos desligados, e
+    // usa a MESMA razão (`RAZAO_DE_PASSAGEM_SEM_CASO`) para gate e fail-safe não
+    // discordarem (#5191/#3816).
+    //
+    // `soRetornoDeHumano` NÃO cai aqui: ele é `lexicoHumano && !handoffExplicito`,
+    // logo `handoffExplicito` é falso para a família do RETORNO — ela segue no
+    // ramo do `followup` acima (`followup_promise_without_followup`, #3725/#3816).
+    if (!ctx.casesEnabled) {
+      // #5525 (CR do mantenedor) — o freio é OPT-IN: só cobra de quem INFORMA o
+      // campo (o turno de inbound, que sabe ler `passouParaAEquipe`). Medido no
+      // CR: com `?? false` na montagem do contexto, o freio valia também para a
+      // resposta aprovada por uma pessoa (`approved-reply.ts` virava
+      // `settle('failed')`), para o aviso de troca de agente do roteador, para o
+      // follow-up, para a pergunta do roteiro e para o template — nenhum deles
+      // tem modelo no laço para reescrever, e nenhum foi pedido por esta issue.
+      // Chamador que não conhece o campo não muda de comportamento.
+      if (handoffExplicito && ctx.handoffFeitoNesteTurno !== undefined) {
+        // A passagem JÁ foi acionada neste turno: a promessa tem a ação que a
+        // cumpre, e o aviso pode sair.
+        if (ctx.handoffFeitoNesteTurno === true) return { pass: true };
+        return {
+          pass: false,
+          code: 'handoff_promise_without_handoff',
+          reason: RAZAO_DE_PASSAGEM_SEM_CASO,
+        };
+      }
+      return { pass: true };
+    }
     if (ctx.hasOpenCase || ctx.openedCaseThisTurn) return { pass: true };
     // Lê TRÊS sinais, em OU — e o OU é o ponto. Exigir todos faria o conserto
     // não consertar nada: o léxico de humano (`detectHumanPromise`) é o filtro
@@ -1041,10 +1143,10 @@ export function anunciaVerificacaoDeAgenda(body: string): boolean {
  * "`a`, `b` ou `c`". Usado pelo veto de agenda e pelo bloco residente de agenda
  * (`inbound-turn.ts`), que precisam nomear as MESMAS ferramentas do mesmo jeito.
  */
-export function nomesDasFerramentas(nomes: readonly string[]): string {
+export function nomesDasFerramentas(nomes: readonly string[], conjuncao = ' ou '): string {
   const marcados = nomes.map((n) => `\`${n}\``);
   if (marcados.length <= 1) return marcados.join('');
-  return `${marcados.slice(0, -1).join(', ')} ou ${marcados[marcados.length - 1]}`;
+  return `${marcados.slice(0, -1).join(', ')}${conjuncao}${marcados[marcados.length - 1]}`;
 }
 
 /**
@@ -1333,7 +1435,9 @@ const spinningGate: Gate = {
     // disciplina do `messagingWindowGate` com canal sem janela).
     if (ctx.spinningEnforced === false) return { pass: true, skipped: 'not_applicable' };
     const decision = decideSpinning({
-      candidate: ctx.body,
+      // #5475 — no passo de áudio o texto do passo não é enviado; quem colide
+      // com a janela é o ARQUIVO (ver `GateContext.chaveDeRepeticao`).
+      candidate: ctx.chaveDeRepeticao ?? ctx.body,
       window: ctx.spinning.window,
       knobs: ctx.spinning.knobs,
     });
@@ -1403,7 +1507,12 @@ const spinningGate: Gate = {
 // resposta que a PRÓPRIA REDE impõe (TikTok: 48 h, 10 mensagens, 2 só para a equipe).
 // Hetero-restrição: em rede sem limite medido registra `skipped: 'not_applicable'`, então a
 // v15 não muda o destino de nenhum envio que já existia — muda o TRACE.
-export const BEFORE_SEND_CHAIN_VERSION = 15;
+// v16 (#4590 item 2): insere `interlocutorAutomaticoGate` entre `limite_da_rede` e `spinning` —
+// reconhece o outro lado como atendimento automático (menu numerado repetido, mensagem idêntica,
+// mesmo molde, cadência de robô) e cala a conversa com aviso na Central. Desarmado por default;
+// só o turno de entrada arma. O teto conta a CONTAGEM, o limite da rede conta a REDE e este lê o
+// CONTEÚDO recebido — réguas independentes.
+export const BEFORE_SEND_CHAIN_VERSION = 16;
 
 /**
  * Gate 6.3 — CONFERÊNCIA DE FATO (#2231): a afirmação de FATO da resposta
@@ -1445,6 +1554,11 @@ export const factualClaimGate: Gate = {
  *   (3) pacing — janela/throttle/warm-up/caps anti-ban (F2-11);
  *   (3.5) teto_de_respostas — N respostas automáticas na MESMA conversa dentro de W
  *         minutos (#4590): responde a quem escreveu, mas não 216 vezes por hora;
+ *   (3.55) limite_da_rede — o limite de resposta que a própria REDE impõe (A21, TikTok:
+ *         48 h, 10 mensagens, 2 só para a equipe): o que a rede recusaria não sai;
+ *   (3.6) interlocutor_automatico — as mensagens RECEBIDAS nesta conversa têm cara de
+ *         atendimento automático: menu repetido, mesma mensagem, mesmo molde,
+ *         cadência de robô (#4590, item 2);
  *   (4) spinning — template idêntico em massa (F2-12);
  *   (5) promise — validação determinística de preço/desconto/parcelamento (F4-01);
  *   (5.5) concessao_sem_lastro — valor ou concessão afirmados como condição que só o cliente trouxe;
@@ -1471,6 +1585,7 @@ export const BEFORE_SEND_GATES: readonly Gate[] = [
   messagingWindowGate,
   tetoDeRespostasGate,
   limiteDaRedeGate,
+  interlocutorAutomaticoGate,
   spinningGate,
   promiseGate,
   concessaoSemLastroGate,
@@ -1530,6 +1645,13 @@ export interface RunBeforeSendArgs {
   /** número (channel_sessions.id do CRM) — chave da serialização e do estado anti-ban. */
   channelSessionId: string;
   body: string;
+  /**
+   * #5475 — a chave da trava de repetição quando NÃO é o `body`: no passo de
+   * ÁUDIO o que sai é o arquivo (mensagem de voz, sem legenda) e o texto do
+   * passo não chega ao cliente. Quem calcula é `chaveDaCopia`; AUSENTE = `body`
+   * (texto e mídia com legenda seguem como antes).
+   */
+  chaveDeRepeticao?: string;
   /** `contacts.is_blocked` lido no get_lead_context deste turno; OR com a leitura direta da fonte no gate stop. */
   optedOutThisTurn: boolean;
   /**
@@ -1556,14 +1678,29 @@ export interface RunBeforeSendArgs {
    * dentro de W minutos, com a conversa junto — o par inteiro num objeto só para
    * que não exista tentativa "armada" sem saber de que atendimento se conta.
    *
-   * AUSENTE (default) = no-op. Só o `send_message` do turno de entrada passa
-   * isto (`inbound-turn.ts`; ver `GateContext.tetoDeRespostas`). Disparo de
-   * prospecção não atravessa esta cadeia, e follow-up é retomada — não resposta.
+   * AUSENTE (default) = no-op. Armam isto os caminhos de RESPOSTA: o
+   * `send_message` do turno de entrada (`inbound-turn.ts`) e o aviso de
+   * escalação (`avisarLeadDaEscalacao`, #5938 — a fala retida e a frase genérica
+   * do produto). Ver `GateContext.tetoDeRespostas`. Disparo de prospecção não
+   * atravessa esta cadeia, e follow-up é retomada — não resposta.
    *
    * A contagem é lida SOB o lock do número (como o estado de pacing/spinning):
    * é o que faz a tentativa enxergar a resposta que o job anterior efetivou.
    */
   tetoDeRespostas?: TetoDeRespostasArmado;
+  /**
+   * Arma o `interlocutorAutomaticoGate` (#4590, item 2): a amostra das últimas
+   * mensagens desta CONVERSA é lida sob o MESMO lock do número, e o gate
+   * reconhece o outro lado como atendimento automático.
+   *
+   * AUSENTE (default) = no-op. Só o `send_message` do turno de entrada passa
+   * isto (`inbound-turn.ts`), junto do `tetoDeRespostas` — é o único caminho em
+   * que existe mensagem recebida agora e em que o veto volta ao modelo.
+   *
+   * Carrega a CONVERSA, não só um booleano: sem o id a leitura não teria de
+   * onde tirar a amostra.
+   */
+  interlocutorAutomatico?: { conversationId: string };
   now: Date;
   /** injeções de teste (jitter determinístico + espera sem relógio real). */
   rng?: () => number;
@@ -1605,6 +1742,14 @@ export interface RunBeforeSendArgs {
   openedCaseThisTurn?: boolean;
   /** Ver `GateContext.handoffDisponivel` (#5191). Ausente = passagem fora do turno. */
   handoffDisponivel?: boolean;
+  /**
+   * Ver `GateContext.handoffFeitoNesteTurno` (#5525). **A presença arma o freio de
+   * promessa-de-passagem nos casos DESLIGADOS**; ausente = freio desarmado (o
+   * chamador não sabe se houve passagem — resposta aprovada, follow-up, textos do
+   * roteador, template). Quem informa aqui é o turno de inbound, com
+   * `passouParaAEquipe`, e o aviso de escalação, com `true`.
+   */
+  handoffFeitoNesteTurno?: boolean;
   /** Ver `GateContext.humanPromiseExtraTargets`. Ausente = só cargos genéricos. */
   humanPromiseExtraTargets?: readonly string[];
   /**
@@ -1669,7 +1814,21 @@ export interface RunBeforeSendArgs {
    * corpo FINAL (o disclosureGate F4-05 pode emendá-lo via `amendBody`): quem monta o send DEVE
    * enviar este `body`, não o corpo original capturado antes da cadeia.
    */
-  send: (body: string) => Promise<ChannelSendResult>;
+  send: (body: string, saldo?: SaldoDoEnvio) => Promise<ChannelSendResult>;
+}
+
+/**
+ * O que ainda cabe nos limites lidos sob o lock, entregue ao `send` (#5924).
+ * Ausente = nenhum limite lido nesta tentativa (o `send` segue como antes).
+ */
+export interface SaldoDoEnvio {
+  /**
+   * Quantas mensagens físicas ainda cabem no teto de respostas da CONVERSA
+   * (`porConversa - naJanela`, sempre >= 1 quando o gate passou). O teto conta
+   * cada bolha e cada foto (`teto-de-respostas.ts`), mas o gate roda uma vez
+   * por envio: sem este número, uma resposta de 3 bolhas com 19/20 fechava em 22.
+   */
+  respostasQueCabem?: number;
 }
 
 /** Pure chain shared by real delivery and preview; no locks, writes or transport. */
@@ -1944,6 +2103,17 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
             log: args.log,
           })
         : undefined;
+    // #4590 item 2 — a amostra desta CONVERSA, lida sob o mesmo lock do número.
+    // A leitura nunca lança (`carregarQuadroDoInterlocutor` devolve
+    // `naoConferido`), então uma trava auxiliar não derruba o turno.
+    const quadroDoInterlocutor =
+      args.interlocutorAutomatico !== undefined
+        ? await carregarQuadroDoInterlocutor(client, {
+            organizationId: args.tenantId,
+            conversationId: args.interlocutorAutomatico.conversationId,
+            log: args.log,
+          })
+        : undefined;
     // A21 — o limite que a REDE impõe à resposta (TikTok), lido SOB o mesmo lock. Rede sem
     // limite medido devolve `undefined` depois de UMA leitura da sessão: nenhum outro canal
     // paga mais que isso.
@@ -2003,7 +2173,9 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
         ...(abordagem !== undefined ? { abordagem } : {}),
       },
       spinning: { knobs: spinningKnobs, window },
+      ...(args.chaveDeRepeticao !== undefined ? { chaveDeRepeticao: args.chaveDeRepeticao } : {}),
       ...(respostasDaConversa !== undefined ? { tetoDeRespostas: respostasDaConversa } : {}),
+      ...(quadroDoInterlocutor !== undefined ? { interlocutorAutomatico: quadroDoInterlocutor } : {}),
       ...(limiteDaRede !== undefined ? { limiteDaRede } : {}),
       ...(args.enforceSpinning === false ? { spinningEnforced: false as const } : {}),
       promise: {
@@ -2023,6 +2195,14 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
       hasOpenCase: args.hasOpenCase ?? false,
       openedCaseThisTurn: args.openedCaseThisTurn ?? false,
       handoffDisponivel: args.handoffDisponivel ?? false,
+      // #5525 — PRESENÇA, não valor: `undefined` aqui é o que deixa o freio de
+      // promessa-de-passagem desarmado para os chamadores que não informam o
+      // campo (resposta aprovada, follow-up, textos do roteador, template). Um
+      // `?? false` transformava "não sei" em "não houve passagem" e vetava os
+      // cinco. Ver `GateContext.handoffFeitoNesteTurno`.
+      ...(args.handoffFeitoNesteTurno !== undefined
+        ? { handoffFeitoNesteTurno: args.handoffFeitoNesteTurno }
+        : {}),
       ...(args.humanPromiseExtraTargets !== undefined
         ? { humanPromiseExtraTargets: args.humanPromiseExtraTargets }
         : {}),
@@ -2119,7 +2299,16 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
     // ctx.body é o corpo FINAL (emendado pelo disclosureGate F4-05 quando aplicável).
     if (args.approvedReply && ctx.body !== args.body)
       throw new Error('reply_body_changed_reapproval_required');
-    const outcome = await args.send(ctx.body);
+    // #5924 — o gate do teto passou com `naJanela < porConversa`; o envio leva o
+    // saldo para cortar as bolhas e fotos nele (ver `SaldoDoEnvio`).
+    const respostasQueCabem =
+      respostasDaConversa?.naJanela != null
+        ? Math.max(1, respostasDaConversa.porConversa - respostasDaConversa.naJanela)
+        : undefined;
+    const outcome =
+      respostasQueCabem !== undefined
+        ? await args.send(ctx.body, { respostasQueCabem })
+        : await args.send(ctx.body);
 
     // Registra pacing + copy SÓ no envio físico fresco ('sent'). 'already_sent'/'queued'
     // já foram (ou serão) contabilizados na tentativa original — o ledger F2-06 faz as
@@ -2132,7 +2321,15 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
       // Simetria com o gate desarmado: quem não é julgado pela janela não entra
       // nela. Ver `GateContext.spinningEnforced`.
       if (args.enforceSpinning !== false) {
-        await recordCopy(client, args.tenantId, args.channelSessionId, ctx.body, args.now);
+        // #5475 — grava a MESMA chave que o gate comparou (o arquivo, no áudio);
+        // gravar o texto faria a janela mentir sobre o que o cliente recebeu.
+        await recordCopy(
+          client,
+          args.tenantId,
+          args.channelSessionId,
+          ctx.chaveDeRepeticao ?? ctx.body,
+          args.now,
+        );
       }
     }
     await client.query('commit');

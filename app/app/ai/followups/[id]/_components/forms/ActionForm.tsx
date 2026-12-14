@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,6 +18,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { CampoComVariaveis } from "@/components/variaveis/CampoComVariaveis";
 import type { FonteDeVariavel, VariaveisDoModelo } from "@/lib/channels/meta/variaveis-do-fluxo";
 import { actionConfigSchema, MAX_VARIACOES_DO_PASSO } from "@/lib/followup/graph-schema";
+import {
+  tamanhoDaMidiaDoPassoAceito,
+  tipoDaMidiaDoPasso,
+} from "@/lib/followup/midia-do-passo";
 import type { VariavelDoModelo } from "@/lib/followup/modelos-aprovados";
 import { MODOS_DA_ACAO, opcoes, type ModoDaAcao } from "@/lib/followup/vocabulario";
 import { camposDoFunil, camposPorEscopo } from "@/lib/leads/campos-do-funil";
@@ -313,11 +317,47 @@ export function ActionForm({
   const aprovados = useModelosAprovadosDoFluxo();
   const variaveisDe = (id: string) => aprovados.data?.find((m) => m.id === id)?.variaveis ?? [];
   // #2734 — mídia OPCIONAL do passo: com uma imagem, um vídeo, um áudio ou um
-  // documento (#2972), o texto acima vira a LEGENDA. O upload pela tela ainda não
-  // existe nesta fatia — o campo é a URL.
+  // documento (#2972), o texto acima vira a LEGENDA.
+  //
+  // #5277 — DUAS PORTAS para o mesmo anexo: a URL colada (como sempre foi, e o
+  // que todo fluxo já publicado usa) e o ARQUIVO subido daqui. O upload não
+  // grava URL no passo: grava o caminho no bucket privado, e a URL é assinada na
+  // hora do envio — uma assinatura morreria durante a espera de dias do
+  // follow-up. Por isso são estados separados, e um limpa o outro.
   const [mediaUrl, setMediaUrl] = useState(
     config.mode === "text" ? (config.media_url ?? "") : "",
   );
+  const [mediaStoragePath, setMediaStoragePath] = useState(
+    config.mode === "text" ? (config.media_storage_path ?? "") : "",
+  );
+  const [mediaName, setMediaName] = useState(config.mode === "text" ? (config.media_name ?? "") : "");
+  const [mediaPreviewUrl, setMediaPreviewUrl] = useState<string | null>(null);
+  const [enviandoMidia, setEnviandoMidia] = useState(false);
+  const [erroDaMidia, setErroDaMidia] = useState<string | null>(null);
+
+  // A PRÉVIA do anexo: o bucket é privado, então a URL curta do arquivo já
+  // gravado vem da rota (que confere a posse); para a URL colada, ela mesma
+  // serve. Falha de assinatura só esconde a prévia — o anexo continua no passo.
+  useEffect(() => {
+    // A URL colada é a própria prévia (derivada abaixo); só o caminho do bucket
+    // precisa de assinatura, e essa chamada é assíncrona.
+    if (mediaStoragePath === "") return;
+    let vivo = true;
+    void (async () => {
+      try {
+        const resposta = await fetch(
+          `/api/v1/ai/followup-flows/midia?caminho=${encodeURIComponent(mediaStoragePath)}`,
+        );
+        const json = (await resposta.json().catch(() => null)) as { data?: { url?: string | null } } | null;
+        if (vivo) setMediaPreviewUrl(json?.data?.url ?? null);
+      } catch {
+        if (vivo) setMediaPreviewUrl(null);
+      }
+    })();
+    return () => {
+      vivo = false;
+    };
+  }, [mediaStoragePath]);
   const [error, setError] = useState<string | null>(null);
 
   const commit = (next: {
@@ -325,6 +365,8 @@ export function ActionForm({
     body: string;
     variacoes: string[];
     mediaUrl: string;
+    mediaStoragePath: string;
+    mediaName: string;
     promptHint: string;
     fallbackTemplateId: string;
     templateId: string;
@@ -348,6 +390,10 @@ export function ActionForm({
             body: next.body,
             ...(redacoesExtras.length > 0 ? { variacoes: redacoesExtras } : {}),
             ...(next.mediaUrl.trim() ? { media_url: next.mediaUrl.trim() } : {}),
+            // #5277 — o arquivo subido vai como CAMINHO; `media_name` é só o nome
+            // que a tela mostra (o arquivo no bucket tem uuid).
+            ...(next.mediaStoragePath.trim() ? { media_storage_path: next.mediaStoragePath.trim() } : {}),
+            ...(next.mediaName.trim() ? { media_name: next.mediaName.trim() } : {}),
           }
         : next.mode === "ai_message"
           ? {
@@ -369,8 +415,90 @@ export function ActionForm({
     onChange(parsed.data);
   };
 
-  const fields = { body, variacoes, mediaUrl, promptHint, fallbackTemplateId, templateId, templateValues };
+  /**
+   * Sobe o arquivo escolhido e grava o CAMINHO no passo (#5277). A conferência
+   * de tipo e tamanho é a do ENVIO (`tipoDaMidiaDoPasso` /
+   * `tamanhoDaMidiaDoPassoAceito`), feita antes do `fetch` para não gastar a
+   * banda de quem está configurando com um arquivo que a rota recusaria.
+   */
+  async function enviarMidia(escolhido: File | null) {
+    if (!escolhido) return;
+    setErroDaMidia(null);
+    const tipo = tipoDaMidiaDoPasso(escolhido.name);
+    if (!tipo.ok) {
+      setErroDaMidia(tipo.motivo);
+      return;
+    }
+    const tamanho = tamanhoDaMidiaDoPassoAceito(tipo.type, escolhido.size);
+    if (!tamanho.ok) {
+      setErroDaMidia(tamanho.motivo);
+      return;
+    }
+    setEnviandoMidia(true);
+    try {
+      const form = new FormData();
+      form.append("file", escolhido);
+      const resposta = await fetch("/api/v1/ai/followup-flows/midia", {
+        method: "POST",
+        body: form,
+      });
+      const json = (await resposta.json().catch(() => null)) as
+        | {
+            data?: { midia?: { storage_path?: string }; nome?: string; url?: string | null };
+            error?: { message?: string };
+          }
+        | null;
+      const caminho = json?.data?.midia?.storage_path ?? "";
+      if (!resposta.ok || caminho === "") {
+        setErroDaMidia(json?.error?.message ?? t("Não foi possível enviar o arquivo."));
+        return;
+      }
+      const nome = json?.data?.nome ?? escolhido.name;
+      setMediaUrl("");
+      setMediaStoragePath(caminho);
+      setMediaName(nome);
+      setMediaPreviewUrl(json?.data?.url ?? null);
+      commit({ mode, ...fields, mediaUrl: "", mediaStoragePath: caminho, mediaName: nome });
+    } catch {
+      setErroDaMidia(t("Não foi possível enviar o arquivo."));
+    } finally {
+      setEnviandoMidia(false);
+    }
+  }
+
+  /** Remove o anexo do passo — o arquivo no bucket fica (é barato e é o histórico). */
+  function removerMidia() {
+    setMediaUrl("");
+    setMediaStoragePath("");
+    setMediaName("");
+    setMediaPreviewUrl(null);
+    setErroDaMidia(null);
+    commit({ mode, ...fields, mediaUrl: "", mediaStoragePath: "", mediaName: "" });
+  }
+
+  const fields = {
+    body,
+    variacoes,
+    mediaUrl,
+    mediaStoragePath,
+    mediaName,
+    promptHint,
+    fallbackTemplateId,
+    templateId,
+    templateValues,
+  };
   const variaveisDoEscolhido = variaveisDe(templateId);
+  // O anexo que a tela mostra: o caminho subido vence a URL, como no envio.
+  const anexoAtual = mediaStoragePath !== "" ? mediaStoragePath : mediaUrl;
+  const avaliacaoDoAnexo = anexoAtual === "" ? null : tipoDaMidiaDoPasso(anexoAtual);
+  const tipoAnexado = avaliacaoDoAnexo !== null && avaliacaoDoAnexo.ok ? avaliacaoDoAnexo.type : null;
+  const previewDoAnexo = mediaStoragePath !== "" ? mediaPreviewUrl : mediaUrl.trim() !== "" ? mediaUrl.trim() : null;
+  const nomeDoAnexo =
+    mediaName !== ""
+      ? mediaName
+      : anexoAtual === ""
+        ? ""
+        : (anexoAtual.split("/").pop() ?? anexoAtual);
 
   return (
     <div className="space-y-3">
@@ -480,8 +608,57 @@ export function ActionForm({
               <Plus size={14} aria-hidden className="mr-1" /> {t("Redação")}
             </Button>
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="action-media-url">{t("Imagem, vídeo, áudio ou documento (opcional)")}</Label>
+          <div className="space-y-2" data-testid="action-media">
+            <Label htmlFor="action-media-file">{t("Imagem, vídeo, áudio ou documento (opcional)")}</Label>
+            {/* #5277 — o anexo atual, com prévia e a opção de remover. Antes o
+                campo era só a URL, e quem já tinha um anexo não o via. */}
+            {(mediaStoragePath !== "" || mediaUrl !== "") && (
+              <div className="flex items-center gap-3 rounded-sm border border-border p-2">
+                {previewDoAnexo !== null && tipoAnexado === "image" && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={previewDoAnexo}
+                    alt={t("Prévia do arquivo anexado")}
+                    className="h-12 w-12 rounded-sm object-cover"
+                  />
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm">{nomeDoAnexo}</p>
+                  {previewDoAnexo !== null && (
+                    <a
+                      href={previewDoAnexo}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-xs underline"
+                    >
+                      {t("Abrir arquivo")}
+                    </a>
+                  )}
+                </div>
+                <Button type="button" variant="ghost" size="sm" onClick={removerMidia}>
+                  {t("Remover anexo")}
+                </Button>
+              </div>
+            )}
+            <Input
+              id="action-media-file"
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/3gpp,video/quicktime,audio/ogg,audio/mpeg,audio/mp4,audio/aac,audio/amr,audio/wav,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain,text/csv,application/zip"
+              disabled={enviandoMidia}
+              onChange={(e) => {
+                const escolhido = e.target.files?.[0] ?? null;
+                void enviarMidia(escolhido);
+              }}
+            />
+            {enviandoMidia && <p className="text-xs text-text-muted">{t("Enviando o arquivo…")}</p>}
+            {erroDaMidia !== null && (
+              <p role="alert" className="text-xs text-error-fg">
+                {erroDaMidia}
+              </p>
+            )}
+            <Label htmlFor="action-media-url" className="text-xs text-text-muted">
+              {t("ou cole o link de um arquivo que já está publicado")}
+            </Label>
             <Input
               id="action-media-url"
               type="url"
@@ -490,7 +667,16 @@ export function ActionForm({
               placeholder="https://…/oferta.pdf"
               onChange={(e) => {
                 setMediaUrl(e.target.value);
-                commit({ mode, ...fields, mediaUrl: e.target.value });
+                // A URL colada TROCA o arquivo subido: um anexo por passo.
+                setMediaStoragePath("");
+                setMediaName("");
+                commit({
+                  mode,
+                  ...fields,
+                  mediaUrl: e.target.value,
+                  mediaStoragePath: "",
+                  mediaName: "",
+                });
               }}
             />
             <p className="text-xs text-text-muted">
@@ -553,6 +739,11 @@ export function ActionForm({
           )}
           <p className="text-xs text-text-muted">
             {t("Depois de 24 horas sem resposta do cliente, só um modelo aprovado no WhatsApp chega até ele.")}
+          </p>
+          {/* #5277 — a mídia da Resposta rápida vai junto: antes, só o texto saía
+              e a imagem/o áudio ficavam de fora sem aviso. */}
+          <p className="text-xs text-text-muted">
+            {t("Se o modelo escolhido for uma Resposta rápida com imagem ou áudio, o arquivo vai junto com o texto. Áudio sai como mensagem de voz e não leva legenda: o texto vai numa mensagem antes dele.")}
           </p>
         </div>
       )}

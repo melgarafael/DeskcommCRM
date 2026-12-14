@@ -84,6 +84,17 @@ export type ActivityType =
    * pergunta sem resposta visível que `consent_declined` já documenta aqui.
    */
   | "followup_discarded"
+  /**
+   * A RESPOSTA QUE UMA PESSOA ESCREVEU NO CASO E NÃO SAIU (#5336).
+   *
+   * Mesmo veto da linha acima — a demanda mudou entre a escrita e o envio —,
+   * mas o fato é outro: não era um combinado de follow-up, era o texto que
+   * alguém digitou na tela e viu a tela aceitar. Reusar
+   * `followup_discarded` faria a ficha dizer «retorno combinado», que descreve
+   * o que não aconteceu, e quem escreveu não teria como reconhecer o próprio
+   * caso na timeline.
+   */
+  | "resposta_descartada"
   | "demand_closed"
   /**
    * O NEGÓCIO FOI (OU DEIXOU DE SER) CLASSIFICADO COMO NÃO COMERCIAL (#4191).
@@ -196,6 +207,15 @@ export type ActivityType =
    */
   | "task_plan_applied"
   /**
+   * UM ITEM AVULSO entrou no checklist do card (#4717, item 6).
+   *
+   * Tipo próprio, e não `task_created`: quem lê a timeline precisa distinguir
+   * "alguém combinou uma tarefa" de "alguém acrescentou uma etapa à cadência
+   * deste card". A linha carrega `source_id` = id da tarefa, e é ela que
+   * `lib/tarefas/checklist.ts` lê para incluir o item na lista.
+   */
+  | "task_checklist_item_added"
+  /**
    * DOIS CADASTROS DA MESMA PESSOA VIRARAM UM. Emitido por
    * `fn_mesclar_contatos` (migration 0215) em cada negócio que o contato
    * vencedor passou a ter — inclusive nos que ELE não tinha e herdou do
@@ -273,6 +293,15 @@ export type ActivityType =
    * própria fila é a memória dela, com trecho e decisão por proposta.
    */
   | "document_attached"
+  /**
+   * HOTELARIA (módulo opcional, migration 9636): a reserva que o sistema do
+   * hotel mandou, na vida do card dela (`lib/hotelaria/ingestao.ts`). Só nasce
+   * onde o módulo está instalado e ligado; o `reason` não leva nome, telefone
+   * nem e-mail do hóspede.
+   */
+  | "hotelaria_reserva_recebida"
+  | "hotelaria_status_mudou"
+  | "hotelaria_datas_mudaram"
   | "cold_call_result";
 
 export const ACTIVITY_LABELS: Record<ActivityType, string> = {
@@ -344,6 +373,9 @@ export const ACTIVITY_LABELS: Record<ActivityType, string> = {
   // palavra de fila, e quem lê a linha do tempo precisa saber que uma mensagem
   // combinada não sai.
   followup_discarded: "Retorno combinado não será enviado",
+  // Rótulo que nomeia a AÇÃO de quem lê: o texto que a pessoa escreveu não
+  // chegou ao cliente. "Descartado" sozinho seria palavra de fila.
+  resposta_descartada: "Resposta escrita não foi enviada",
   // PROMESSA SEM RESPONSÁVEL. Entra na timeline pelo mesmo critério do
   // `diffCheckpoint`: só o que muda o que alguém faria a seguir. Turno em que o
   // Operador AGIU não gera linha própria — as ferramentas dele já geram as delas
@@ -379,6 +411,7 @@ export const ACTIVITY_LABELS: Record<ActivityType, string> = {
   task_created: "Tarefa combinada",
   task_completed: "Tarefa concluída",
   task_plan_applied: "Plano de tarefas aplicado",
+  task_checklist_item_added: "Item acrescentado ao checklist do card",
   // Rótulo com OBJETO e sem jargão de banco: "Mesclado" sozinho é palavra de
   // engenheiro. O que aconteceu, para quem lê a timeline do negócio, é que dois
   // cadastros da mesma pessoa viraram um — e é por isso que este negócio pode
@@ -404,6 +437,9 @@ export const ACTIVITY_LABELS: Record<ActivityType, string> = {
   // quem lê a timeline do negócio precisa saber é que um documento entrou; qual
   // campo e qual arquivo saem do payload (`field_key`/`file_name`).
   document_attached: "Documento anexado ao negócio",
+  hotelaria_reserva_recebida: "Reserva recebida do hotel",
+  hotelaria_status_mudou: "Status da reserva mudou",
+  hotelaria_datas_mudaram: "Datas da reserva mudaram",
 };
 
 /** Quando o tipo é legado/desconhecido, a linha ainda é honesta — sem jargão. */

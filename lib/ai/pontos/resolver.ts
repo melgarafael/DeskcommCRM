@@ -94,7 +94,15 @@ export type OrigemDaEscolha =
    */
   | "reserva_do_jev"
   /** Observação: a IA de sempre falhou, e a nota do Jev, já medida, decidiu. */
-  | "jev_cobriu";
+  | "jev_cobriu"
+  /**
+   * A chave da instalação atendeu (origem `padrao` do gateway). O provedor dela
+   * pode não ser o do ponto nem o da organização, mesmo com o binding ligado
+   * (a credencial dele não decifrou, ou o par era inválido). Por isso não vira
+   * `variavel_de_ambiente`: o aviso de saldo não tem como saber se o ponto
+   * trocou de provedor, e na dúvida continua avisando (#5572).
+   */
+  | "chave_da_instalacao";
 
 export const EXPLICACAO_DA_ORIGEM: Record<OrigemDaEscolha, string> = {
   agente_publicado: "Definido na versão publicada do agente.",
@@ -124,6 +132,7 @@ export const EXPLICACAO_DA_ORIGEM: Record<OrigemDaEscolha, string> = {
   jev_teste: "Teste na tela do roteador — não entra na comparação.",
   reserva_do_jev: "O Jev não respondeu; a IA de sempre mediu no lugar dele.",
   jev_cobriu: "A IA de sempre falhou, mas o Jev já tinha medido esta mensagem: nada se perdeu.",
+  chave_da_instalacao: "A chave da instalação atendeu: a empresa não tinha, para este ponto, uma chave própria que funcionasse.",
 };
 
 /** Uma linha de `ai_purpose_bindings`, já filtrada por organização. */

@@ -1,6 +1,7 @@
 // lib/propostas/documento/documento-da-proposta.ts
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { fusoDaOrganizacao } from "../data-no-fuso";
 import { resolverModelo, type ModeloResolvido } from "../modelos/resolver";
 import { montarDadosDoDocumento, type ContatoParaDocumento, type DadosDaPropostaParaDocumento } from "./montar-dados";
 import { lerNegocioDoDocumento } from "./negocio-do-documento";
@@ -90,11 +91,14 @@ export async function montarDocumentoDaProposta(
 
   // A leitura do card é de APOIO: `null` (sem `lead_id`, sem linha, banco
   // recusando) devolve o documento de antes, com as três fontes de sempre.
-  const negocio = await lerNegocioDoDocumento(db, organizationId, proposta.lead_id ?? null, proposta.moeda);
+  const [negocio, fuso] = await Promise.all([
+    lerNegocioDoDocumento(db, organizationId, proposta.lead_id ?? null, proposta.moeda),
+    proposta.valid_until ? fusoDaOrganizacao(db, organizationId) : undefined,
+  ]);
 
   const renderizado = renderizarDocumento(
     modelo,
-    montarDadosDoDocumento(proposta, contato, negocio?.dados ?? null),
+    montarDadosDoDocumento(proposta, contato, negocio?.dados ?? null, fuso),
   );
   const editadas = lerSecoesEditadas(proposta.secoes_editadas);
   const secoes: SecaoDoDocumento[] = renderizado.secoes.map((s) =>

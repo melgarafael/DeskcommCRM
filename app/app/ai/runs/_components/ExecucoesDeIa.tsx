@@ -23,7 +23,9 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useT } from "@/hooks/i18n/useT";
 import { PROVEDOR_DO_JEV } from "@/lib/ai/decisao/credencial";
+import { AbasDasExecucoes } from "./AbasDasExecucoes";
 import { RoteamentoResultados } from "./RoteamentoResultados";
+import { TracosDoTurno } from "./TracosDoTurno";
 
 /**
  * O MESMO formato da tela de Uso — as duas leem `llm_calls.cost_cents`, que é
@@ -80,6 +82,7 @@ export function ExecucoesDeIa() {
   const parametros = useSearchParams();
   const provider = parametros.get("provider");
   const abaRoteamento = parametros.get("tab") === "roteamento";
+  const abaTraco = parametros.get("tab") === "traco";
   const soOJev = provider === PROVEDOR_DO_JEV;
 
   const carregar = useCallback(async () => {
@@ -114,10 +117,14 @@ export function ExecucoesDeIa() {
   }, [soErros, provider, t]);
 
   useEffect(() => {
+    // Aba de leitura própria: ela busca a SUA rota e não precisa da lista de
+    // execuções. Antes, a aba de roteamento já pagava essa requisição à toa.
+    if (abaRoteamento || abaTraco) return;
     void carregar();
-  }, [carregar]);
+  }, [abaRoteamento, abaTraco, carregar]);
 
   if (abaRoteamento) return <RoteamentoResultados />;
+  if (abaTraco) return <TracosDoTurno />;
 
   if (erro) {
     return (
@@ -141,7 +148,7 @@ export function ExecucoesDeIa() {
     <div className="mx-auto w-full max-w-5xl p-6" data-testid="execucoes-de-ia">
       <header className="mb-6">
         <h1 className="text-2xl font-semibold tracking-tight">{t("Execuções de IA")}</h1>
-        <div className="mt-2 flex gap-3 text-sm"><span aria-current="page" className="font-medium">{t("Execuções")}</span><a href="/app/ai/runs?tab=roteamento" className="underline">{t("Roteamento")}</a></div>
+        <AbasDasExecucoes atual="Execuções" />
         <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
           {t(
             "Tudo que a inteligência artificial fez por aqui — e, quando algo falhou, o que aconteceu e o que fazer.",

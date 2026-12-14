@@ -26,18 +26,15 @@
  *
  * ─── O limiar, e por que DOIS TERÇOS ───────────────────────────────────────
  *
- * Medido nesta árvore (16 rotas, 4.573 frases distintas na união das telas
- * principais): inglês 71,6%, turco 79,7%, chinês 50,0%. Dois terços separam os
- * dois catálogos completos do que está pela metade, e deixam ~5 pontos de folga
+ * Medido nesta árvore (16 rotas, 5.046 frases distintas na união das telas
+ * principais): inglês 67,4%, turco 74,4%, chinês 47,0%. Dois terços separam
+ * os catálogos que já podem aparecer do que está pela metade, e deixam folga
  * para o inglês absorver frase nova sem virar vermelho a cada PR — que é o
- * ponto do nível. Com 4.573 frases no denominador, um PR que acrescenta trinta
- * frases em português move a cobertura 0,65 ponto: o idioma pode crescer com o
- * produto em vez de congelar o produto.
+ * ponto do nível. O denominador e a porcentagem são re-medidos pelo gate; não
+ * copie estes números para decidir uma promoção futura.
  *
- * O que NÃO entra na conta: o `lib/i18n/catalogos.ts` (a carga do catálogo na
- * tela) e a tradução em si. Esta fatia entrega a RÉGUA; promover o inglês é a
- * fatia seguinte, e ela é que decide entre carga assíncrona e JSON fora do
- * programa do TypeScript.
+ * O que NÃO entra na conta: a tradução em si. A carga do catálogo acontece em
+ * `lib/i18n/catalogos.ts`, somente para idioma visível.
  *
  * ─── Por que este módulo não é importado por nada da tela ──────────────────
  *

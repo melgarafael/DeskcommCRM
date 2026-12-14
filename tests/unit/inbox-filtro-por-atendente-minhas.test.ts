@@ -41,6 +41,39 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     auth: { getUser: async () => ({ data: { user: { id: GERENTE } }, error: null }) },
     from: () => consulta(),
+    /**
+     * #4325, causa 1 — o badge passou a sair de `fn_inbox_contagens`. O dublê
+     * imita só o que ESTE arquivo mede: `mine` ignora o atendente escolhido
+     * (`p_usuario`) e `all` o aplica (`p_atendente`). A régua inteira da função
+     * — pessoal, pré-filtro do comando, teto das pastas — é provada em Postgres
+     * por `tests/invariants/contagens-em-uma-passada.test.ts`.
+     */
+    rpc: async (nome: string, argumentos: Record<string, unknown>) => {
+      if (nome !== "fn_inbox_contagens") throw new Error(`rpc inesperado: ${nome}`);
+      const atendente = (argumentos.p_atendente ?? null) as string | null;
+      const daOrg = linhas.filter((l) => l.organization_id === argumentos.p_org);
+      return {
+        data: {
+          fila: 0,
+          automatico: 0,
+          mine: daOrg.filter(
+            (l) => l.assigned_to_user_id === argumentos.p_usuario && l.status !== "archived",
+          ).length,
+          all: daOrg.filter(
+            (l) =>
+              (atendente === null || l.assigned_to_user_id === atendente) &&
+              l.status !== "archived",
+          ).length,
+          closed: 0,
+          closed_truncada: false,
+          archived: 0,
+          archived_truncada: false,
+          pessoal: 0,
+          por_fila: {},
+        },
+        error: null,
+      };
+    },
   }),
 }));
 vi.mock("@/lib/auth/server", () => ({ loadAuthUser: async () => ({ id: GERENTE }) }));

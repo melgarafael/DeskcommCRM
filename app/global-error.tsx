@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { copyToClipboard } from "@/lib/clipboard";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO, idiomaDelNavegador, type Idioma } from "@/lib/i18n/idiomas";
+import { IDIOMAS_VISIVEIS } from "@/lib/i18n/registro";
 
 export default function GlobalError({
   error,
@@ -66,40 +67,30 @@ export default function GlobalError({
               marginBottom: "0.75rem",
             }}
           >
-            <button
-              type="button"
-              onClick={() => setIdioma("es")}
-              style={{
-                padding: "0.2rem 0.5rem",
-                fontSize: "0.75rem",
-                borderRadius: 4,
-                border: "1px solid",
-                borderColor: idioma === "es" ? "#1c1917" : "#e7e5e4",
-                background: idioma === "es" ? "#1c1917" : "white",
-                color: idioma === "es" ? "white" : "#57534e",
-                cursor: "pointer",
-                fontWeight: idioma === "es" ? 600 : 400,
-              }}
-            >
-              ES
-            </button>
-            <button
-              type="button"
-              onClick={() => setIdioma("pt-BR")}
-              style={{
-                padding: "0.2rem 0.5rem",
-                fontSize: "0.75rem",
-                borderRadius: 4,
-                border: "1px solid",
-                borderColor: idioma === "pt-BR" ? "#1c1917" : "#e7e5e4",
-                background: idioma === "pt-BR" ? "#1c1917" : "white",
-                color: idioma === "pt-BR" ? "white" : "#57534e",
-                cursor: "pointer",
-                fontWeight: idioma === "pt-BR" ? 600 : 400,
-              }}
-            >
-              PT
-            </button>
+            {IDIOMAS_VISIVEIS.map(({ codigo, rotuloCurto }) => {
+              const ativo = idioma === codigo;
+              return (
+                <button
+                  key={codigo}
+                  type="button"
+                  onClick={() => setIdioma(codigo)}
+                  aria-pressed={ativo}
+                  style={{
+                    padding: "0.2rem 0.5rem",
+                    fontSize: "0.75rem",
+                    borderRadius: 4,
+                    border: "1px solid",
+                    borderColor: ativo ? "#1c1917" : "#e7e5e4",
+                    background: ativo ? "#1c1917" : "white",
+                    color: ativo ? "white" : "#57534e",
+                    cursor: "pointer",
+                    fontWeight: ativo ? 600 : 400,
+                  }}
+                >
+                  {rotuloCurto}
+                </button>
+              );
+            })}
           </div>
           <h1 style={{ fontSize: "1.5rem", margin: "0 0 0.5rem", fontWeight: 600 }}>
             {traduzir("Algo deu errado", idioma)}

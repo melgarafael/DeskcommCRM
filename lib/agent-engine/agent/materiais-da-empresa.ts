@@ -32,8 +32,7 @@ import {
   materialPertenceAOrganizacao,
   motivoIncompativelComCanal,
   nomeDoMaterialParaOCliente,
-  tamanhoLegivel,
-  TAMANHO_MAXIMO_DO_MATERIAL,
+  tamanhoDoMaterialAceito,
   tipoDeMaterial,
   type TipoDeMaterial,
 } from '@/lib/materiais/materiais';
@@ -165,7 +164,8 @@ export function descreverMateriais(materiais: readonly MaterialOferecivel[]): st
   });
   return (
     '\n\nMateriais da empresa que você PODE enviar nesta conversa ' +
-    '(use o id em `material_id`; o material vai como DOCUMENTO e o texto de `body` vira a legenda dele):\n' +
+    '(use o id em `material_id`; o material vai como ARQUIVO — documento, imagem ou vídeo — ' +
+    'e o texto de `body` vira a legenda dele):\n' +
     linhas.join('\n')
   );
 }
@@ -283,7 +283,7 @@ export async function prepararMaterialDaEmpresa(
 
   const tipo = tipoDeMaterial(material.storage_path, material.mime);
   if (!tipo.ok) {
-    return { ok: false, code: 'material_tipo_recusado', message: tipo.motivo };
+    return { ok: false, code: tipo.code, message: tipo.motivo };
   }
   if (!materialCompativelComCanal(tipo.type, tipo.mime, input.canal)) {
     return {
@@ -293,25 +293,11 @@ export async function prepararMaterialDaEmpresa(
     };
   }
 
-  const tamanho = Number(material.tamanho);
-  if (!Number.isFinite(tamanho) || tamanho <= 0) {
-    return {
-      ok: false,
-      code: 'material_tamanho_invalido',
-      message:
-        'o arquivo deste material está vazio ou sem tamanho registrado — ele não é enviado. ' +
-        'Avise a equipe; responda sem prometer o material.',
-    };
-  }
-  if (tamanho > TAMANHO_MAXIMO_DO_MATERIAL) {
-    return {
-      ok: false,
-      code: 'material_grande_demais',
-      message:
-        `o arquivo deste material tem ${tamanhoLegivel(tamanho)}, acima do limite de ` +
-        `${tamanhoLegivel(TAMANHO_MAXIMO_DO_MATERIAL)} — ele não é enviado. ` +
-        'Avise a equipe; responda sem prometer o material.',
-    };
+  // O teto é por TIPO (#5326): vídeo tem os 16 MB do WhatsApp; documento e
+  // imagem, os 50 MB do bucket. A régua é a mesma que a lista consulta.
+  const tamanho = tamanhoDoMaterialAceito(tipo.type, Number(material.tamanho));
+  if (!tamanho.ok) {
+    return { ok: false, code: tamanho.code, message: tamanho.motivo };
   }
 
   // ── Freios de reenvio ────────────────────────────────────────────────────

@@ -43,6 +43,30 @@ describe("o painel de conexão da empresa", () => {
     cleanup();
   });
 
+  it("avisa que o nome sugerido pela OpenAI pode ser trocado quando o link leva a sugestão (#5343)", () => {
+    // Quem instala com marca própria viu a tela de consentimento da OpenAI com o
+    // campo "Nome" preenchido pelo nome do produto original. O aviso usa o nome
+    // que o link de fato manda, para não mentir se a sugestão mudar.
+    const url =
+      "https://auth.openai.com/api/accounts/authorize?client_id=x&agent_name_hint=Produto+Original";
+    render(
+      <PainelDeLoginCodex url={url} codeVerifier={"v".repeat(60)} conectado={false} validada={false} siwcAutorizado={false} />,
+    );
+    const aviso = screen.getByTestId("aviso-nome-sugerido-codex").textContent ?? "";
+    expect(aviso).toContain("“Produto Original”");
+    expect(aviso).toContain("campo “Nome”");
+    expect(aviso).toContain("antes de continuar");
+    cleanup();
+  });
+
+  it("não fala de nome sugerido quando o link não leva sugestão (reconexão com client_id)", () => {
+    render(
+      <PainelDeLoginCodex url="https://auth.openai.com/api/accounts/authorize?client_id=app_1" codeVerifier={"v".repeat(60)} conectado={true} validada={true} siwcAutorizado={true} />,
+    );
+    expect(screen.queryByTestId("aviso-nome-sugerido-codex")).toBeNull();
+    cleanup();
+  });
+
   it("diz que a conta conectada é DA EMPRESA e oferece desconectar", () => {
     render(
       <PainelDeLoginCodex url="u" codeVerifier={"v".repeat(60)} conectado={true} validada={true} siwcAutorizado={true} />,
