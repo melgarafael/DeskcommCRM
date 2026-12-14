@@ -106,6 +106,10 @@ begin
    where cs.organization_id = v_conversa.organization_id
      and cs.id = v_conversa.channel_session_id;
 
+  if v_sessao_nova.id is null then
+    return jsonb_build_object('aplicado', false, 'motivo', 'sessao_nova_inexistente');
+  end if;
+
   select cs.* into v_sessao_origem
     from public.channel_sessions cs
    where cs.organization_id = v_conversa.organization_id
