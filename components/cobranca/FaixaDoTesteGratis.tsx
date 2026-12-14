@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 
+import { AvisoFechavel } from "@/components/ui/AvisoFechavel";
 import { useT } from "@/hooks/i18n/useT";
 import { fraseDaFaixa } from "@/lib/cobranca/faixa";
 
@@ -13,14 +14,17 @@ import { fraseDaFaixa } from "@/lib/cobranca/faixa";
 export function FaixaDoTesteGratis({ dias }: { dias: number }) {
   const t = useT();
   return (
-    <div
+    <AvisoFechavel
+      chave="teste-gratis"
+      versao={`teste-gratis:${dias}`}
       role="status"
-      className="flex flex-wrap items-center justify-center gap-2 border-b border-sky-300 bg-sky-50 px-4 py-2 text-sm text-sky-950 dark:border-sky-800/60 dark:bg-sky-950/60 dark:text-sky-50"
+      className="border-b border-sky-300 bg-sky-50 px-4 py-2 text-sm text-sky-950 dark:border-sky-800/60 dark:bg-sky-950/60 dark:text-sky-50"
+      conteudoClassName="flex-wrap justify-center gap-2"
     >
       <span>{t(fraseDaFaixa(dias)).replace("{n}", String(dias))}</span>
       <Link href="/app/settings/billing" className="font-medium underline">
         {t("Ver o plano")}
       </Link>
-    </div>
+    </AvisoFechavel>
   );
 }

@@ -76,7 +76,7 @@ const CORPO_DO_ESTADO = {
 const DESCARTE_COM_COMANDOS = {
   titulo: "Mensagens comuns deste número são ignoradas",
   corpo:
-    "Para orientar a IA sem falar diretamente com o cliente, responda ao aviso com RESPONDER, o ID do caso e sua orientação. Use PERGUNTAR, o ID do caso e a pergunta para pedir que a IA esclareça algo com o cliente. Outras mensagens deste número são ignoradas.",
+    "Para orientar a IA sem falar diretamente com o cliente, responda ao aviso com RESPONDER, o código do caso (o #0B1F que o aviso mostra) e sua orientação. Use PERGUNTAR, o código do caso e a pergunta para pedir que a IA esclareça algo com o cliente. Outras mensagens deste número são ignoradas.",
 } as const;
 
 /** Para onde o leigo vai resolver cada estado. Ausente = resolve nesta tela. */

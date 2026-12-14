@@ -98,6 +98,8 @@ function rotuloDoMotivo(motivo: string | null, t: (texto: string) => string): st
       return t("quem agendou não tem mais acesso");
     case "contato_anonimizado":
       return t("contato anonimizado");
+    case "anexo_indisponivel":
+      return t("o anexo não estava disponível no armazenamento");
     default:
       return motivo;
   }

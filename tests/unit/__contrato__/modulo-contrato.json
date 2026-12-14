@@ -57,6 +57,7 @@
       "GET /api/v1/agenda/painel-do-dia",
       "GET /api/v1/agenda/pessoas",
       "GET /api/v1/agenda/servicos",
+      "GET /api/v1/agenda/servicos/bloqueios",
       "GET /api/v1/agenda/tipos",
       "GET /api/v1/agenda/vinculos",
       "PATCH /api/v1/agenda/agendamentos",
@@ -331,6 +332,7 @@
       "GET /api/v1/conversations/[id]/passagens",
       "GET /api/v1/conversations/[id]/reply-address",
       "GET /api/v1/conversations/[id]/retention",
+      "GET /api/v1/conversations/[id]/ritmo-de-conversas-novas",
       "GET /api/v1/conversations/[id]/sector",
       "GET /api/v1/conversations/[id]/transfer",
       "GET /api/v1/conversations/counts",
@@ -565,6 +567,16 @@
           "nome": "querySchema",
           "origem": "local",
           "hash": "d17b5c6d449c3802"
+        }
+      ],
+      "resposta": []
+    },
+    "/api/v1/agenda/servicos/bloqueios": {
+      "corpo": [
+        {
+          "nome": "recorteSchema",
+          "origem": "local",
+          "hash": "351449c1e3e84f22"
         }
       ],
       "resposta": []
@@ -1524,7 +1536,7 @@
         {
           "nome": "bodySchema",
           "origem": "local",
-          "hash": "f9576bd3ffc7c6d2"
+          "hash": "42cafa75d55d39f6"
         }
       ],
       "resposta": []
@@ -1899,7 +1911,7 @@
         {
           "nome": "routingConfigSchema",
           "origem": "@/lib/schemas",
-          "hash": "4e0ab2881e855169"
+          "hash": "73be78b19dd6478f"
         }
       ],
       "resposta": []

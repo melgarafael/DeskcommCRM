@@ -7,6 +7,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
 import { assistenteHabilitado } from "@/lib/assistente-gerencial/habilitado";
 import { limiteDeMensagens } from "@/lib/assistente-gerencial/limite";
 import { responderComIaDaEmpresa } from "@/lib/assistente-gerencial/modelo";
+import { POST as conversa } from "./conversa/route";
 import { POST as fluxo } from "./fluxo/route";
 import { POST as automacao } from "./automacao/route";
 import { GET as historico } from "./historico/[surface]/[id]/route";
@@ -25,6 +26,7 @@ const comum = {
   mensagens: [{ role: "user", content: "O que acontece aqui?" }],
 };
 const cenarios = [
+  { post: conversa, recurso: "metrics", dados: { caminho: "/app/inbox", conversa_id: id } },
   {
     post: fluxo,
     recurso: "followup_flows",

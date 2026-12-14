@@ -1355,6 +1355,15 @@ export const AUDIT_ACTIONS = [
   // e sim "quem abriu o número para receber TODOS os grupos, e quando" — é a
   // mesma trilha que explica um volume de mensagem de grupo fora da fila.
   "channel.groups_intake_released",
+  // #5849 — "Ligar grupos novos automaticamente": a chave por NÚMERO que faz o
+  // grupo novo entrar já ligado na inbox. Ação própria (e o par desligado)
+  // porque a pergunta é outra: não "quem ligou ESTE grupo", e sim "quem disse
+  // que grupo novo entra sozinho neste número, e desde quando". Cada grupo que
+  // a chave abrir entra como `channel.group_enabled` com ator SISTEMA e
+  // `metadata.origem = "ligar_grupos_novos"` — a trilha de quem causou o quê.
+  "channel.groups_auto_enabled",
+  "channel.groups_auto_disabled",
+
   // "Enviar vendas pelo canal da conversa" (doc 76, PR #1819): ligar faz o
   // valor da venda e o telefone do cliente saírem para o provedor do canal.
   "conversions.report_via_channel_updated",
@@ -1558,6 +1567,10 @@ export const AUDIT_ACTIONS = [
   // — nunca o nome do arquivo, porque a trilha é lida por quem opera a
   // plataforma inteira.
   "crm.material_created",
+  // O material cadastrado foi ALTERADO (#6078): nome, "quando enviar", agentes
+  // ou o estado `ativo`. O metadata diz QUAIS campos e quantos agentes entraram
+  // e saíram — o texto novo não entra, pela mesma razão do cadastro.
+  "crm.material_updated",
   // O admin da plataforma exportou o INVENTÁRIO das instalações em CSV (#2777).
   // É leitura, mas é leitura EM ESCALA DE PLATAFORMA: grava quem, quando, QUANTO
   // saiu, se o teto cortou e QUE filtros valiam — nunca o texto da busca, que é
@@ -1846,6 +1859,20 @@ export const AUDIT_ACTIONS = [
   // Metadata com o convite, o canal, o destino MASCARADO e o desfecho — nunca o
   // telefone do convidado, pela mesma razão do aviso de caso.
   "member.invite_whatsapp_sent",
+  /**
+   * #5315 — a Loja Integrada entra no molde da Nuvemshop. O recebedor do
+   * webhook autentica pelo segredo combinado no header e registra na trilha
+   * cada desfecho que NÃO é sucesso (sem segredo, segredo ilegível, assinatura
+   * errada) mais o aviso aceito. Ações próprias, e não `channel.updated`, para
+   * que quem audita filtre pela plataforma sem ler metadata.
+   */
+  "loja_integrada.webhook_sem_segredo",
+  "loja_integrada.webhook_segredo_ilegivel",
+  "loja_integrada.webhook_invalid_signature",
+  "loja_integrada.webhook_received",
+  // #5315: a conexão salva pela tela (chave da loja + segredo cifrado). Metadata:
+  // a chave da loja e se o segredo foi trocado; nunca o segredo.
+  "loja_integrada.connected",
   // #4916 F3: o "Testar proxy" que PASSOU — grava a medição no canal e usou a
   // credencial guardada. Metadata: servidor, esquema e IP medido; nunca a senha.
   "channel.proxy_tested",
@@ -1865,6 +1892,12 @@ export const AUDIT_ACTIONS = [
   "cron.hotelaria_stay_date",
   "assistant.enabled_changed",
   "assistant.history_saved",
+  // #5894 — outro celular foi pareado na MESMA conexão e o aquecimento do número
+  // anterior deixou de valer. Metadata leva os QUATRO últimos dígitos do número
+  // que saiu e do que entrou (o suficiente para reconhecer a linha) e se a idade
+  // do número novo chegou a voltar a zero: é a pergunta "por que este número
+  // começou a prospectar no primeiro dia?" respondida sem abrir o histórico.
+  "channel.numero_trocado",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

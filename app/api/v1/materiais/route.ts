@@ -45,7 +45,6 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  */
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
-import { z } from "zod";
 
 import { lerCorpoComTeto } from "@/lib/api/corpo-com-teto";
 import { fail, ok } from "@/lib/api/wrappers";
@@ -54,6 +53,12 @@ import { requireRole } from "@/lib/auth/require-role";
 import { ipDoCliente } from "@/lib/http/ip-do-cliente";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { logger } from "@/lib/logger";
+import {
+  agentesSchema,
+  conferirAgentesDaOrganizacao,
+  nomeSchema,
+  quandoEnviarSchema,
+} from "@/lib/materiais/cadastro";
 import {
   BUCKET_DOS_MATERIAIS,
   TAMANHO_MAXIMO_DO_MATERIAL,
@@ -68,18 +73,8 @@ export const dynamic = "force-dynamic";
 /** Folga do envelope multipart sobre o teto do arquivo. */
 const FOLGA_DO_ENVELOPE = 1_048_576;
 
-/** O mesmo teto da descrição da ferramenta: `quando_enviar` é frase, não parágrafo. */
-const QUANDO_ENVIAR_MAXIMO = 140;
-
-/** O CHECK da tabela: 1..200 caracteres depois do `btrim`. */
-const NOME_MAXIMO = 200;
-
 /** A forma do caminho que `materialPertenceAOrganizacao` confere depois. */
 const EXTENSAO_VALIDA = /^[a-z0-9]{1,8}$/;
-
-const nomeSchema = z.string().trim().min(1).max(NOME_MAXIMO);
-const quandoEnviarSchema = z.string().trim().max(QUANDO_ENVIAR_MAXIMO);
-const agentesSchema = z.array(z.string().uuid()).max(50);
 
 /** A extensão do arquivo, em minúsculas, ou `null` quando não é uma extensão. */
 function extensaoDoArquivo(nome: string): string | null {
@@ -209,30 +204,23 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   // Agentes conferidos ANTES do upload: um id de outra empresa não pode virar
   // vínculo (o trigger do banco recusaria, mas chegaria como 500 sem nome).
-  if (agentes.length > 0) {
-    const { data: existentes, error: erroAgentes } = await admin
-      .from("ai_agents")
-      .select("id")
-      .eq("organization_id", orgId)
-      .in("id", agentes);
-    if (erroAgentes) {
+  const conferidos = await conferirAgentesDaOrganizacao(admin, orgId, agentes);
+  if (!conferidos.ok) {
+    if (conferidos.erro !== null) {
       logger.error("[materiais] não consegui conferir os agentes", {
-        detalhe: erroAgentes.message,
+        detalhe: conferidos.erro,
         requestId,
       });
       return fail("internal_error", t("Não consegui conferir os agentes da empresa."), 500, {
         requestId,
       });
     }
-    const achados = new Set((existentes ?? []).map((a: { id: string }) => a.id));
-    if (achados.size !== agentes.length) {
-      return fail(
-        "validation_failed",
-        t("Um dos agentes escolhidos não é desta empresa. Recarregue a página e escolha de novo."),
-        422,
-        { requestId },
-      );
-    }
+    return fail(
+      "validation_failed",
+      t("Um dos agentes escolhidos não é desta empresa. Recarregue a página e escolha de novo."),
+      422,
+      { requestId },
+    );
   }
 
   const bytes = new Uint8Array(await escolhido.arrayBuffer());

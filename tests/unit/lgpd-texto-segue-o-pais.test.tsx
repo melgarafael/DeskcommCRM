@@ -367,10 +367,22 @@ describe("data.json e PDF de acesso", () => {
     const pdf = pdfDe(cheio, { contato: { cpf_informado_na_conversa: true } });
     const i = pdf.indexOf("Informado na conversa (***.***.*47-25)");
     expect(pdf.slice(i - 2, i)).toEqual(["CPF", ":"]);
-    // O que está guardado na coluna, numa organização portuguesa, é o NIF.
+    // O que está guardado vem da coluna `cpf_encrypted`, que não registra o
+    // tipo do documento: numa organização portuguesa o rótulo do país é "NIF",
+    // mas o valor guardado pode ser CPF — por isso "NIF ou CPF" (#2347).
     const guardado = pdfDe(cheio, { contato: { cpf_present: true } });
     const j = guardado.indexOf("Armazenado (criptografado)");
-    expect(guardado.slice(j - 2, j)).toEqual(["NIF", ":"]);
+    expect(guardado.slice(j - 2, j)).toEqual(["NIF ou CPF", ":"]);
+  });
+
+  it("Brasil: o valor guardado continua rotulado só \"CPF\", sem \"ou CPF\" (#2347)", async () => {
+    // No Brasil o rótulo do país já é "CPF"; a regra do valor guardado
+    // (`rotuloDoValorGuardado`) não acrescenta nada. Nenhuma fixture muda.
+    const { cheio } = await dataJson(null, "America/Sao_Paulo");
+    const pdf = pdfDe(cheio, { contato: { cpf_present: true } });
+    const j = pdf.indexOf("Armazenado (criptografado)");
+    expect(pdf.slice(j - 2, j)).toEqual(["CPF", ":"]);
+    expect(pdf.join("")).not.toContain("ou CPF");
   });
 
   it("Portugal: o aviso de assinatura pendente não nomeia a LGPD", async () => {
