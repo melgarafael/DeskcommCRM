@@ -56,10 +56,10 @@ describe("a fila respeita o hold antes do tick do watchdog (#2327)", () => {
     expect(claim).toContain("run_after = 'infinity'");
     expect(relogio).not.toContain("channel_session_health");
     expect(relogio).toContain("least(falta, now() + interval '1 day')");
-    // #6128 — e o horário que ele agrega é o VIGENTE: retido vale 'infinity',
-    // não o `run_after` que a coluna tiver. Sem isso o job retido vira 0 ms.
-    expect(relogio).toContain("min(case when (payload ? 'held_run_after')");
-    expect(relogio).toContain("then 'infinity'::timestamptz else run_after end");
+    // #6128 — o job retido fica fora do `min()`: vale 'infinity', não o
+    // `run_after` que a coluna tiver. Sem isso o job retido vira 0 ms.
+    expect(relogio).toContain("and not (payload ? 'held_run_after'))");
+    expect(relogio).toContain("then 'infinity'::timestamptz end");
   });
 
   it("o claim resolve a conversa pelo tenant e contato, sem cast do payload", async () => {

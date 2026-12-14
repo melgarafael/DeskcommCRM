@@ -81,23 +81,18 @@ const ADIADOS = "lib/agent-engine/pacing/adiados-da-janela.ts";
 
 describe("job-retido-nao-parece-vencido", () => {
   it("retido não é vencido, e volta a ser elegível quando o canal volta", () => {
-    const fila = fonte(FILA);
-
     // ── 1. A régua é UMA, e o relógio lê a régua — não a coluna crua. ──────
     //
-    // No defeito, o relógio perguntava `min(run_after)`: para o job retido isso
-    // é o horário que a extensão deixou ali, não o `'infinity'` que a retenção
-    // prometeu. Por isso ele respondia 0 ms.
+    // No defeito, o relógio perguntava `min(run_after)` sobre TODO pendente: para
+    // o job retido isso é o horário que a extensão deixou ali, não o
+    // `'infinity'` que a retenção prometeu. Por isso ele respondia 0 ms. O
+    // `min()` segue sobre a coluna crua (é o que mantém o plano no índice), mas
+    // o retido sai pelo WHERE, com a régua.
     const relogio = sqlDe(FILA, "SQL_FALTA_PARA_O_PROXIMO_JOB");
-    expect(relogio).toContain("min(${runAfterVigenteSql()})");
-    expect(relogio).not.toContain("min(run_after)");
-
-    // A régua do horário vigente: retido vale `'infinity'` — a MESMA constante
-    // que a retenção escreve na coluna (claim e watchdog). É essa igualdade
-    // literal que faz os dois lados falarem do mesmo instante.
-    const vigente = /export function runAfterVigenteSql[\s\S]*?\n}/.exec(fila)?.[0] ?? "";
-    expect(vigente).toContain("then ${RUN_AFTER_DO_RETIDO}");
-    expect(vigente).toContain("else ${coluna(alias, 'run_after')}");
+    expect(relogio).toContain("and ${jobNaoRetidoSql()})");
+    // Só retidos: o teto de 1 dia, a MESMA constante que a retenção escreve na
+    // coluna (claim e watchdog) — e não `null`, que é "fila vazia".
+    expect(relogio).toContain("then ${RUN_AFTER_DO_RETIDO} end");
     const claim = sqlDe(FILA, "CLAIM_SQL");
     expect(claim).toContain("run_after = ${RUN_AFTER_DO_RETIDO}");
     expect(fonte(WATCHDOG)).toContain("run_after = ${RUN_AFTER_DO_RETIDO}");
@@ -150,7 +145,6 @@ describe("job-retido-nao-parece-vencido", () => {
     expect(fila.match(/'held_channel_session_id'/g) ?? []).toHaveLength(1);
     expect(fila).toContain("export function jobRetidoSql");
     expect(fila).toContain("export function jobNaoRetidoSql");
-    expect(fila).toContain("export function runAfterVigenteSql");
 
     // Os quatro vizinhos do par consulta↔retenção usam a régua.
     for (const arquivo of [DEBOUNCE, WATCHDOG, ADIADOS]) {

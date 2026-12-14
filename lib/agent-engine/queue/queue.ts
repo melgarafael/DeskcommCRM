@@ -150,7 +150,7 @@ export const CANAL_DO_JOB_SQL = `coalesce(
  *   - ele não é trabalho a fazer: o claim o recusa, a rajada não pega carona
  *     nele e a janela de resposta não o acorda;
  *   - ele não é trabalho VENCIDO: para o relógio vale `'infinity'`, nunca o
- *     `run_after` que estiver na coluna;
+ *     `run_after` que estiver na coluna (ver `SQL_FALTA_PARA_O_PROXIMO_JOB`);
  *   - quando o canal volta, a liberação devolve o horário guardado e apaga a
  *     marca — aí ele volta a ser elegível, UMA vez.
  *
@@ -190,18 +190,6 @@ export function jobRetidoSql(alias = ''): string {
 /** O complemento, para as consultas que só trabalham com job livre. */
 export function jobNaoRetidoSql(alias = ''): string {
   return `not ${jobRetidoSql(alias)}`;
-}
-
-/**
- * `run_after` VIGENTE de uma linha da fila.
- *
- * Para job retido é `'infinity'`, mesmo que uma escrita antiga tenha deixado
- * horário finito na coluna — é o que impede o relógio de contar o retido como
- * vencido (o defeito da #6128 sobrevive em linha já danificada, e a liberação
- * ainda devolve o horário guardado nela).
- */
-export function runAfterVigenteSql(alias = ''): string {
-  return `case when ${jobRetidoSql(alias)} then ${RUN_AFTER_DO_RETIDO} else ${coluna(alias, 'run_after')} end`;
 }
 
 /**
@@ -296,9 +284,18 @@ const CLAIM_SQL = `
  * statements e 638 B de egress por rodada (medido no protocolo, fila vazia), e
  * numa instalação ociosa ele rodava 4×/s para sempre — a issue #258. Este aqui
  * custa 1 statement e 54 B, e é servido por `idx_job_queue_claim` (o parcial de
- * `status='pending'` que já existe). O `payload` que a régua do retido lê agora
- * obriga um heap fetch por linha PENDENTE (não por linha da tabela): a fila
- * pendente é a que o claim consome, não o histórico — o plano segue no índice.
+ * `status='pending'` que já existe). Medido com EXPLAIN (ANALYZE, BUFFERS) no
+ * Postgres do `pnpm test:db` (pg15), 50 mil pendentes (2 mil retidos, um deles
+ * com horário finito) + 5 mil `done`: Index Scan no índice, 8 buffers, 0,03 ms
+ * — o patamar da consulta antiga (Index Only Scan, 3 buffers, 0,02 ms). Só a
+ * fila SEM nenhum job livre lê os retidos um a um (2 mil retidos: 98 buffers,
+ * 0,4 ms), e aí o worker não tem mesmo o que fazer.
+ *
+ * O `min()` agrega a COLUNA, nunca uma expressão: é o que deixa o Postgres
+ * trocar o agregado por "o primeiro do índice". A primeira versão do #6200
+ * agregava `min(case when retido then 'infinity' else run_after end)`, e com
+ * os mesmos 50 mil pendentes o plano virou Seq Scan: 800 buffers, 8 ms, a cada
+ * rodada ociosa. Guardado em tests/invariants/queue-relogio.test.ts.
  *
  * A garantia não é "o claim nunca perde um job por causa desta leitura". Ela é
  * MAIS FRACA e é a verdadeira: como a leitura é uma FOTO (o `now()` dela é o
@@ -323,10 +320,13 @@ const CLAIM_SQL = `
  *     (`workers/agent-worker/main.ts`), que é quem chama esta função.
  *     Guardado por `tests/unit/aritmetica-de-timestamp-infinito.test.ts`;
  *   - o `::int` faz o pg devolver `number`; sem ele viria `string` de `numeric`;
- *   - o relógio lê `runAfterVigenteSql` (#6128), e NÃO a coluna crua: um job
- *     retido vale `'infinity'` mesmo que uma escrita antiga tenha deixado
- *     horário finito ali. Sem isso, o retido vira "0 ms" — o claim recusa, o
- *     worker volta em 250 ms, e a fila gira até o canal voltar.
+ *   - o job RETIDO fica fora do `min()` (#6128): ele vale `'infinity'` mesmo que
+ *     uma escrita antiga tenha deixado horário finito na coluna. Sem isso, o
+ *     retido vira "0 ms" — o claim recusa, o worker volta em 250 ms, e a fila
+ *     gira até o canal voltar. Quando SÓ há retidos, o relógio responde o teto
+ *     de 1 dia, e não `null`: `null` é "fila vazia" e põe o laço no recuo de
+ *     até `QUEUE_IDLE_MAX_INTERVAL_MS`, e a liberação (`enforceHolds`) não
+ *     acorda a soneca — o job liberado esperaria até esse teto para sair.
  */
 export const SQL_FALTA_PARA_O_PROXIMO_JOB = `select case
             when falta is null then null
@@ -342,9 +342,15 @@ export const SQL_FALTA_PARA_O_PROXIMO_JOB = `select case
                    0
                  )::int
           end as falta_ms
-     from (select min(${runAfterVigenteSql()}) as falta
-             from job_queue
-            where status = 'pending') relogio`;
+     from (select coalesce(
+                    (select min(run_after)
+                       from job_queue
+                      where status = 'pending'
+                        and ${jobNaoRetidoSql()}),
+                    -- Sem job livre, o que sobra pendente é retido: vale o teto.
+                    case when (select min(run_after) from job_queue where status = 'pending') is not null
+                         then ${RUN_AFTER_DO_RETIDO} end
+                  ) as falta) relogio`;
 
 export async function faltaParaOProximoJob(pool: Pool): Promise<number | null> {
   const { rows } = await pool.query<{ falta_ms: number | null }>(
