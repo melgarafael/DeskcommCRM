@@ -148,6 +148,11 @@ const TEXTO_DO_MODULO: Record<ModuloOpcional, { nome: string; oQueFaz: string }>
     nome: "Amigo (sistema de clínicas)",
     oQueFaz: "A agenda passa a usar o sistema de clínicas Amigo: pacientes, vagas e consultas vêm de lá, e a IA marca pelo Amigo.",
   },
+  studio: { nome: "Assistente do CRM", oQueFaz: "Oferece a conversa flutuante e a IA nos editores de follow-up e automação." },
+  hotelaria: {
+    nome: "Hotelaria (hotéis, resorts e pousadas)",
+    oQueFaz: "Reservas de qualquer sistema de hotel chegam por webhook ou API: o hóspede vira contato, a reserva entra no funil e a jornada anda pelas automações.",
+  },
   ouvidoria: {
     nome: "Ouvidoria",
     oQueFaz: "Reclamações, denúncias, elogios e sugestões com protocolo próprio, lidas só por administradores e fora do funil.",
@@ -226,6 +231,10 @@ const TEXTO_DO_MODULO: Record<ModuloOpcional, { nome: string; oQueFaz: string }>
   menu_de_atendimento: {
     nome: "Menu de atendimento sem IA",
     oQueFaz: "A primeira mensagem recebe um menu com opções numeradas e o cliente escolhe por número — fila, pessoa ou arquivo — sem nenhuma resposta gerada por IA.",
+  },
+  loja_integrada: {
+    nome: "Loja Integrada",
+    oQueFaz: "Os pedidos da Loja Integrada entram no CRM e mudam de status quando a loja avisa que foram pagos, enviados ou cancelados.",
   },
 };
 
@@ -461,7 +470,81 @@ const DO_SERVIDOR: RecursoOpcional[] = [
 ];
 
 const DA_EMPRESA: RecursoOpcional[] = [
+  {
+    id: "assistente_da_empresa",
+    nome: "Assistente do CRM nesta empresa",
+    oQueFaz: "Habilita a IA nos editores de follow-up e automação.",
+    nivel: "organizacao",
+    padrao: "desligado",
+    quemDecide: "admin",
+    href: "/app/settings/tenant",
+    modulo: "studio",
+    capacidade: "assistente_do_crm",
+    ler: (f) => {
+      if (f.settings === null || f.modulos === null) return "nao_lido";
+      return capacidadesLigadas(f.settings, f.modulos).includes("assistente_do_crm") ? "ligado" : "desligado";
+    },
+  },
+  // `href: null` até a tela de configuração da hotelaria existir (T6 do plano
+  // docs/superpowers/plans/2026-12-03-hotelaria.md, `/app/settings/hotelaria`):
+  // link para tela que não existe é o defeito que o catálogo proíbe.
+  { id: "hotelaria_da_empresa", nome: "Hotelaria da empresa", oQueFaz: "Esta empresa recebe reservas de hotéis, resorts ou pousadas. Desligada, nenhuma tela, gatilho ou ferramenta da IA de hotelaria aparece para ela.", nivel: "organizacao", padrao: "desligado", quemDecide: "admin", href: "/app/settings/hotelaria", modulo: "hotelaria", capacidade: "hotelaria", ler: (f) => f.settings === null || f.modulos === null ? "nao_lido" : capacidadesLigadas(f.settings, f.modulos).includes("hotelaria") ? "ligado" : "desligado" },
   { id: "cadencias_da_empresa", nome: "Cadências de e-mail da empresa", oQueFaz: "Sequências opcionais com inscrição manual e descadastro, usando o e-mail da instalação.", nivel: "organizacao", padrao: "desligado", quemDecide: "admin", href: "/app/settings/cadencias", modulo: "cadencias", capacidade: "cadencias", ler: (f) => f.settings === null || f.modulos === null ? "nao_lido" : capacidadesLigadas(f.settings, f.modulos).includes("cadencias") ? "ligado" : "desligado" },
+  {
+    // #5178 — o interruptor da EMPRESA nos três módulos de TABELA. Vem logo
+    // depois das cadências porque é o mesmo nível (a empresa decide) e a mesma
+    // chave de leitura (`capacidadesLigadas`), mas o padrão é outro: `ligado`,
+    // porque a instalação já os tem e a empresa só desce.
+    id: "honorarios_da_empresa",
+    nome: "Honorários desta empresa",
+    oQueFaz: "O modelo de cobrança de cada caso e o calendário de parcelas para esta empresa.",
+    nivel: "organizacao",
+    padrao: "ligado",
+    quemDecide: "admin",
+    href: "/app/settings/modulos",
+    modulo: "honorarios",
+    capacidade: "honorarios",
+    ler: (f) =>
+      f.settings === null || f.modulos === null
+        ? "nao_lido"
+        : capacidadesLigadas(f.settings, f.modulos).includes("honorarios")
+          ? "ligado"
+          : "desligado",
+  },
+  {
+    id: "comandas_da_empresa",
+    nome: "Comandas desta empresa",
+    oQueFaz: "O balcão de vendas, com o que foi feito, por quem, e quanto o cliente paga.",
+    nivel: "organizacao",
+    padrao: "ligado",
+    quemDecide: "admin",
+    href: "/app/settings/modulos",
+    modulo: "financeiro",
+    capacidade: "comandas",
+    ler: (f) =>
+      f.settings === null || f.modulos === null
+        ? "nao_lido"
+        : capacidadesLigadas(f.settings, f.modulos).includes("comandas")
+          ? "ligado"
+          : "desligado",
+  },
+  {
+    id: "servicos_da_empresa",
+    nome: "Serviços desta empresa",
+    oQueFaz: "O catálogo de serviços com hora marcada, projeto ou plano recorrente.",
+    nivel: "organizacao",
+    padrao: "ligado",
+    quemDecide: "admin",
+    href: "/app/settings/modulos",
+    modulo: "catalogo_servicos",
+    capacidade: "servicos",
+    ler: (f) =>
+      f.settings === null || f.modulos === null
+        ? "nao_lido"
+        : capacidadesLigadas(f.settings, f.modulos).includes("servicos")
+          ? "ligado"
+          : "desligado",
+  },
   {
     id: "conversa_fica_com_quem_atendeu",
     nome: "A conversa fica com quem atendeu",

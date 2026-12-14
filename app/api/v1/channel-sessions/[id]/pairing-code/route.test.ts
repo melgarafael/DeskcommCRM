@@ -39,7 +39,9 @@ it("requires admin, uses trusted org, returns no-store and audits without phone 
   const response = await call();
   expect(response.status).toBe(200);
   expect(h.role).toHaveBeenCalledWith("admin", expect.anything());
-  expect(h.request).toHaveBeenCalledWith({}, "trusted-org", id, "5511999991234");
+  expect(h.request).toHaveBeenCalledWith({}, "trusted-org", id, "5511999991234", {
+    confirmarRestrito: false,
+  });
   expect(response.headers.get("cache-control")).toContain("no-store");
   expect(h.audit).toHaveBeenCalledWith(
     expect.objectContaining({ action: "channel.pairing_code_requested", resourceId: id }),

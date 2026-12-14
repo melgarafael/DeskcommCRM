@@ -583,10 +583,11 @@ it('carona na rajada estende o run_after do job — e o teto do knob chega na co
     s.includes('select id, payload, created_at, run_after from job_queue'),
   );
   expect(consulta, 'a consulta de carona deveria ter rodado').toBeGreaterThanOrEqual(0);
-  expect(params[consulta], 'o teto vai como parâmetro do SELECT').toEqual([
+  expect(params[consulta], 'a carona é do contato NESTA conversa (#5926)').toEqual([
     event.organization_id,
     event.payload.contact_id,
     45_000,
+    event.payload.conversation_id,
   ]);
 
   const estender = calls.findIndex((s) => s.includes('update job_queue set run_after'));

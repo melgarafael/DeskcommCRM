@@ -32,6 +32,7 @@ import {
 import { agenteAceitaComandoDeCelular, lerComandoDeControle } from "@/lib/escalacao/comando-de-canal";
 import { devolverAtendimentoAoAgente } from "@/lib/escalacao/retomada";
 import { getWahaClient } from "@/lib/waha/client";
+import { lerRestricaoDoNumero } from "@/lib/waha/restricao-do-numero";
 import { chaveDaConversa, naFilaDaConversa } from "@/lib/waha/fila-da-conversa";
 import { lerBloqueioDeChamadas } from "@/lib/organizacao/bloqueio-de-chamadas";
 import { acelerarPipelineDeEventos } from "@/lib/dev/kick-local-pipeline";
@@ -879,29 +880,58 @@ async function ingerirMensagemDeGrupo(
   if (!p.id) return;
   const now = new Date().toISOString();
   try {
-    await gravarMensagemDeGrupo(criarIngestDeGrupoDb(admin as unknown as SupabaseClient), {
-      organizationId: session.organization_id,
-      channelSessionId: session.id,
-      groupChatId,
-      direction,
-      externalId: p.id,
-      type: resolveMessageType(p),
-      body: bodyOf(p),
-      mediaUrl: mediaUrlOf(p),
-      mediaMime: mediaMimeOf(p),
-      // O mesmo leitor da conversa individual: sem isto, documento de grupo
-      // entrava sem `media_filename` e o "Baixar" saía com nome gerado.
-      nomeDoArquivo: mediaFilenameOf(p),
-      temMidia: p.hasMedia === true,
-      sentAt: dataDoTimestamp(p.timestamp, now),
-      // `fromMe`: quem escreveu é o dono do número — o `pushName` é o da loja.
-      remetente: direction === "inbound" ? remetenteDoGrupo(p) : null,
-      // #3566 — quem foi mencionado vai junto, nas duas direções: a lista está
-      // no payload de qualquer mensagem de grupo, e o eco de um envio nosso
-      // também tem as menções que o celular escreveu.
-      mencoes: mencoesDoGrupo(p),
-      rawType: p.type ?? null,
-    });
+    await gravarMensagemDeGrupo(
+      criarIngestDeGrupoDb(admin as unknown as SupabaseClient),
+      {
+        organizationId: session.organization_id,
+        channelSessionId: session.id,
+        groupChatId,
+        direction,
+        externalId: p.id,
+        type: resolveMessageType(p),
+        body: bodyOf(p),
+        mediaUrl: mediaUrlOf(p),
+        mediaMime: mediaMimeOf(p),
+        // O mesmo leitor da conversa individual: sem isto, documento de grupo
+        // entrava sem `media_filename` e o "Baixar" saía com nome gerado.
+        nomeDoArquivo: mediaFilenameOf(p),
+        temMidia: p.hasMedia === true,
+        sentAt: dataDoTimestamp(p.timestamp, now),
+        // `fromMe`: quem escreveu é o dono do número — o `pushName` é o da loja.
+        remetente: direction === "inbound" ? remetenteDoGrupo(p) : null,
+        // #3566 — quem foi mencionado vai junto, nas duas direções: a lista está
+        // no payload de qualquer mensagem de grupo, e o eco de um envio nosso
+        // também tem as menções que o celular escreveu.
+        mencoes: mencoesDoGrupo(p),
+        rawType: p.type ?? null,
+      },
+      {
+        // #5849 — a chave do número abriu este grupo AGORA: o acervo que o
+        // canal já guardou entra por baixo desta mensagem. O `import` é
+        // dinâmico de propósito — `lib/channels/historico/acervo-de-grupo.ts`
+        // importa os leitores de payload DAQUI, e um import estático fecharia o ciclo
+        // `waha/ingest → channels/historico/acervo-de-grupo → waha/ingest`.
+        aoAbrirGrupoNovo: async () => {
+          const { criarDepsDoAcervo, trazerAcervoDoGrupo } = await import("@/lib/channels/historico/acervo-de-grupo");
+          const sessionRef = session.waha_session_name;
+          if (!sessionRef) return;
+          const acervo = await trazerAcervoDoGrupo(criarDepsDoAcervo(admin as unknown as SupabaseClient), {
+            organizationId: session.organization_id,
+            channelSessionId: session.id,
+            sessionRef,
+            groupChatId,
+          });
+          if (acervo.erro) {
+            logger.warn("waha.ingest: acervo do grupo novo não veio", {
+              organization_id: session.organization_id,
+              group_chat_id: groupChatId,
+              gravadas: acervo.gravadas,
+              causa: acervo.erro,
+            });
+          }
+        },
+      },
+    );
   } catch (err) {
     logger.error("waha.ingest: mensagem de grupo não gravada", {
       organization_id: session.organization_id,
@@ -2129,6 +2159,24 @@ async function handleAck(admin: Admin, session: Session, p: WahaPayload): Promis
     logger.warn("waha.ingest: aviso de entrega não gravado", { detail: error.message });
   }
 
+  // ACK 1 numa linha que já saiu (`status = sent`, `ack = 0`). O envio normal
+  // grava `sent`/`ack 0`; sem este caminho o aviso do servidor nunca entrava
+  // na linha (o `antes` acima só cobre `sending`) e o número parecia mudo por
+  // 20 min mesmo tendo CHEGADO ao servidor do WhatsApp. Grava só o ack: o
+  // status já é `sent`, e "chegou ao servidor" não é "o aparelho recebeu" —
+  // quem move para `delivered`/`read` continua sendo o ACK 2/3.
+  if (status === "sent") {
+    const { error: erroSoAck } = await admin
+      .from("messages")
+      .update({ ack })
+      .eq("organization_id", session.organization_id)
+      .in("external_id", candidates)
+      .eq("status", "sent");
+    if (erroSoAck) {
+      logger.warn("waha.ingest: ack de servidor não gravado", { detail: erroSoAck.message });
+    }
+  }
+
   // Ordem das horas: entregue antes de lido. "Lido sem entregue antes" carimba
   // as duas com o mesmo `now`, como o Zernio. Cada coluna só recebe a primeira.
   if (ack >= 2) await carimbarUmaVez(admin, session, candidates, "delivered_at", now);
@@ -2271,7 +2319,7 @@ async function handleSessionStatus(
   // aviso de sempre (quem não sabe o número não silencia conexão nenhuma).
   const { data: linha, error: erroDaLeitura } = await admin
     .from("channel_sessions")
-    .select("display_name, phone_number")
+    .select("display_name, phone_number, status_reason")
     .eq("organization_id", session.organization_id)
     .eq("id", session.id)
     .maybeSingle();
@@ -2379,11 +2427,37 @@ async function handleSessionStatus(
   // O `numero` vai junto: é o que separa conexão de QR nunca pareado dentro do
   // próprio seam de aviso (#3416) — e ele é lido ANTES do UPDATE, de propósito,
   // porque é a leitura que decide o ramo do descarte logo acima.
+
+  // ─── A restrição a contatos novos, quando o evento a traz (#5891) ────────
+  //
+  // O `WORKING` pode carregar `reachoutTimelock` (463) e `messageCapping` (475)
+  // no `data` — a MESMA leitura da sonda (`lerRestricaoDoNumero`), para a Central
+  // não depender de qual dos dois caminhos falou primeiro.
+  //
+  // E quando o evento NÃO traz nenhum dos dois, `defeitosSemMedida`: este
+  // caminho não mediu a restrição e por isso não pode FECHAR o aviso que a
+  // sonda (ou o próprio envio) abriu. Sem isso, cada `session.status` — e o
+  // WAHA manda um a cada reconexão — resolvia o crítico com `detail: null` e a
+  // varredura o reabria cinco minutos depois: o aviso piscando na Central, que
+  // é o pior desfecho dos dois.
+  const restricao = status === "WORKING" ? lerRestricaoDoNumero(p.data) : null;
+
   await sincronizarSaudeDaConexao(
     admin,
-    { id: session.id, organization_id: session.organization_id, status, phone_number: numero },
+    {
+      id: session.id,
+      organization_id: session.organization_id,
+      status,
+      phone_number: numero,
+      status_reason: linha?.status_reason as string | null | undefined,
+    },
     // Veio do próprio transporte: se ele conseguiu nos contar, está alcançável.
-    { reachable: true, status, detail: null },
+    {
+      reachable: true,
+      status,
+      detail: restricao?.detalhe ?? null,
+      ...(restricao?.semMedida ? { defeitosSemMedida: ["envio_restrito" as const] } : {}),
+    },
     apelido,
   );
 }

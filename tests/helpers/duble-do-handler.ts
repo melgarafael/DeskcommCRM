@@ -93,6 +93,8 @@ export interface RetornoDoDubleDoHandler {
 
 interface CadeiaAguardavel extends PromiseLike<{ error: null }> {
   eq: (coluna: string, valor: unknown) => CadeiaAguardavel;
+  /** O filtro `or` do PostgREST, gravado inteiro (`coluna: "or"`), como o `.eq()`. */
+  or: (filtro: string) => CadeiaAguardavel;
 }
 
 function cadeiaAguardavel(
@@ -102,6 +104,10 @@ function cadeiaAguardavel(
   const cadeia: CadeiaAguardavel = {
     eq: (coluna, valor) => {
       capturas.filtros[tabela]!.push({ coluna, valor });
+      return cadeia;
+    },
+    or: (filtro) => {
+      capturas.filtros[tabela]!.push({ coluna: "or", valor: filtro });
       return cadeia;
     },
     then: (resolve, reject) => Promise.resolve({ error: null }).then(resolve, reject),

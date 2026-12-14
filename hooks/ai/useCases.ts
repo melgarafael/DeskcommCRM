@@ -1,6 +1,7 @@
 "use client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/types";
 import type { ChamadoDaLista } from "@/lib/escalacao/chamados";
 
 /** Espelha o CHECK de agent_cases.status (migration 0066, spec 15 §7). */
@@ -105,8 +106,12 @@ export function useCase(id: string | null) {
   return useQuery({
     queryKey: ["ai-case", id],
     enabled: id !== null,
-    refetchInterval: 60_000,
-    queryFn: () => apiClient.get<{ data: CaseDetailData }>(`/api/v1/ai/cases/${id}`).then((r) => r.data),
+    refetchInterval: (query) =>
+      query.state.error instanceof ApiError && query.state.error.status === 404 ? false : 60_000,
+    queryFn: () =>
+      apiClient
+        .get<{ data: CaseDetailData }>(`/api/v1/ai/cases/${encodeURIComponent(id!)}`)
+        .then((r) => r.data),
   });
 }
 

@@ -856,7 +856,13 @@ export function processNode(input: {
       //
       // Depois de estacionar (`waitElapsed`, o `wait_started` em
       // `${nó}:${passos-1}`) qualquer wake corta, como sempre cortou.
-      if (wokeEarly && (waitElapsed || !continuacaoDaClassificacao)) {
+      // #5896 — espera imune (`immune_to_reply`, fixa ou por data) também não é
+      // cortada na 1ª passada: a janela entre o advance para o `wait` e o tick
+      // que grava `dormente` deixa a inscrição `active`, e o inbound acordaria a
+      // espera antes de ela existir. Depois de estacionar ela está `dormente`, e
+      // a reatividade não a alcança.
+      const imuneAoContato = node.config.mode !== "smart" && node.config.immune_to_reply === true;
+      if (wokeEarly && !imuneAoContato && (waitElapsed || !continuacaoDaClassificacao)) {
         const edge = selectEdge(edges, node.id, { type: "always" });
         if (!edge) return { kind: "fail", error: `wait node "${node.id}" has no outbound edge after elapsing` };
         return { kind: "advance", next_node_id: edge.target, next_eval_at: clock() };

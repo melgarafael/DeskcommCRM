@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
-import { expect, test } from "./helpers/test";
+import { expect, test, type Locator, type Page } from "./helpers/test";
 import { credenciaisSupabaseDeTeste } from "../../scripts/lib/env-de-teste";
 import { lerCreds, loginComoAdmin } from "./helpers/login-admin";
 
@@ -198,6 +198,208 @@ test("regras de etapa da Meta: sem conexão direta, aparecem quando a venda sai 
       fullPage: true,
     });
   } finally {
+    await admin.from("organizations").update({ settings: original }).eq("id", org);
+    await admin.from("crm_stages").delete().eq("organization_id", org).eq("id", stage);
+    await admin.from("crm_pipelines").delete().eq("organization_id", org).eq("id", pipeline);
+  }
+});
+
+/**
+ * A captura do cartão de UMA regra, inteiro e sem a barra do topo por cima.
+ *
+ * O cartão ligado, com os avisos, é mais alto que a janela padrão. O Playwright
+ * então fotografa além da janela, e a barra do topo — que é `sticky` — sai
+ * desenhada por cima do cartão (foi o que as capturas da bancada mostraram).
+ * Duas medidas, e cada uma cobre um caso:
+ *  - a janela cresce até o cartão caber, com folga: a foto deixa de ser "além da
+ *    janela";
+ *  - a barra do topo fica invisível SÓ durante a foto (`style`), para o caso de o
+ *    cartão estar encostado no alto da janela, debaixo dela.
+ * A largura não muda: o desenho do cartão é o mesmo de quem usa a tela.
+ */
+async function capturaDoCartao(page: Page, cartao: Locator, caminho: string): Promise<void> {
+  const caixa = await cartao.boundingBox();
+  if (!caixa) throw new Error("O cartão da regra não está na tela.");
+  const janela = page.viewportSize() ?? { width: 1280, height: 720 };
+  const alturaNecessaria = Math.ceil(caixa.height) + 240;
+  if (alturaNecessaria > janela.height)
+    await page.setViewportSize({ width: janela.width, height: alturaNecessaria });
+  await cartao.scrollIntoViewIfNeeded();
+  await cartao.screenshot({
+    path: caminho,
+    style: '[data-casca="topo"] { visibility: hidden !important; }',
+  });
+}
+
+test("regras de etapa da Meta: o evento da página (Lead) se escolhe pela tela, avisa o que custa e sobrevive ao recarregar", async ({
+  page,
+}) => {
+  // Entrar na tela, resolver a organização e criar o funil custam mais que o
+  // padrão do arquivo; o que o caso mede (duas gravações e duas recargas) também.
+  test.setTimeout(90_000);
+  const creds = await loginComoAdmin(page, lerCreds());
+  const { data: users, error: usersError } = await admin.auth.admin.listUsers();
+  if (usersError) throw usersError;
+  const user = users.users.find((u) => u.email === creds.users.admin!.email);
+  if (!user) throw new Error("Admin de teste ausente");
+  const { data: membro, error: membroError } = await admin
+    .from("user_organizations")
+    .select("organization_id")
+    .eq("user_id", user.id)
+    .limit(1)
+    .single();
+  if (membroError) throw membroError;
+  const org = membro.organization_id;
+  // Sem conexão direta, `Lead` não tem saída pelo canal da conversa: é o que
+  // acende o aviso de "sem saída" que este caso precisa ver na tela.
+  const { data: conexao, error: erroConexao } = await admin
+    .from("ad_platform_connections")
+    .select("organization_id")
+    .eq("organization_id", org)
+    .eq("platform", "meta_ads")
+    .maybeSingle();
+  if (erroConexao) throw erroConexao;
+  expect(conexao, "este caso exige uma organização sem conexão direta com a Meta").toBeNull();
+  const { data: linhaOrg, error: erroOrg } = await admin
+    .from("organizations")
+    .select("settings")
+    .eq("id", org)
+    .single();
+  if (erroOrg) throw erroOrg;
+  const original = linhaOrg.settings ?? {};
+  const objeto = typeof original === "object" && !Array.isArray(original) ? original : {};
+  const conversoes = objeto.conversions;
+  const comAVendaPeloCanal = {
+    ...objeto,
+    conversions: {
+      ...(conversoes && typeof conversoes === "object" && !Array.isArray(conversoes)
+        ? conversoes
+        : {}),
+      report_via_channel: true,
+    },
+  };
+  const pipeline = randomUUID(),
+    stage = randomUUID();
+  const etapa = `Orçamento enviado ${stage.slice(0, 8)}`;
+  const lerRegra = async () => {
+    const { data, error } = await admin
+      .from("meta_ads_conversion_rules")
+      .select("enabled, meta_event, meta_event_da_pagina")
+      .eq("organization_id", org)
+      .eq("stage_id", stage)
+      .maybeSingle();
+    if (error) throw error;
+    return data;
+  };
+  try {
+    const { error: p } = await admin.from("crm_pipelines").insert({
+      id: pipeline,
+      organization_id: org,
+      name: "Regras Meta teste",
+      slug: `regras-meta-${pipeline.slice(0, 8)}`,
+    });
+    if (p) throw p;
+    const { error: s } = await admin.from("crm_stages").insert({
+      id: stage,
+      organization_id: org,
+      pipeline_id: pipeline,
+      name: etapa,
+      slug: `orcamento-${stage.slice(0, 8)}`,
+      position: 1,
+    });
+    if (s) throw s;
+    const { error: e1 } = await admin
+      .from("organizations")
+      .update({ settings: comAVendaPeloCanal })
+      .eq("id", org);
+    if (e1) throw e1;
+
+    await page.goto("/app/settings/conversoes");
+    const regra = page.getByTestId(`regra-meta-${stage}`);
+    const escolha = regra.getByLabel("Para quem veio pela página do anúncio");
+    // A página tem outro "Salvar regras" (o do Google): o botão certo é o do cartão da Meta.
+    const salvar = page
+      .getByTestId("regras-meta-por-etapa")
+      .getByRole("button", { name: "Salvar regras", exact: true });
+    const avisoDeCusto = page.getByTestId(`aviso-evento-pagina-${stage}`);
+    const avisoSemSaida = page.getByTestId(`aviso-evento-pagina-fora-do-canal-${stage}`);
+    const avisoDoEventoPrincipal = page.getByTestId(`aviso-evento-fora-do-canal-${stage}`);
+    await expect(regra.getByText(etapa, { exact: true })).toBeVisible();
+
+    // A escolha só existe com a etapa ligada e nasce em "O mesmo evento", sem aviso:
+    // quem não mexe continua com o comportamento de hoje.
+    await regra.getByRole("switch", { name: "Enviar evento à Meta nesta etapa" }).click();
+    await expect(escolha).toHaveValue("");
+    await expect(avisoDeCusto).toHaveCount(0);
+    await expect(avisoSemSaida).toHaveCount(0);
+
+    // Lead: a tela avisa NO ATO o que custa (menos volume, mais longe do clique) e que,
+    // sem conexão direta, esse evento não tem por onde sair. O evento principal da etapa
+    // segue pelo canal, e o aviso dele não acende.
+    await escolha.selectOption({ value: "Lead" });
+    await expect(avisoDeCusto).toBeVisible();
+    // Auditoria do P3 (achado 1): a tela diz qual origem vale.
+    await expect(avisoDeCusto).toContainText("origem do primeiro contato do cliente com o anúncio");
+    await expect(avisoSemSaida).toBeVisible();
+    await expect(avisoSemSaida).toContainText("não sai pelo canal da conversa");
+    // Auditorias do P3: voltar ao mesmo evento só vale para os próximos movimentos; o
+    // que já ficou parado depende da conexão direta e, com ela ligada, o botão do
+    // Histórico pede uma nova tentativa.
+    await expect(avisoSemSaida).toContainText("vale só para os próximos movimentos");
+    await expect(avisoSemSaida).toContainText("depende da conexão direta da Meta");
+    await expect(avisoSemSaida).toContainText(
+      "use o botão “Verificar ou tentar novamente”, no Histórico de envios, para pedir uma nova tentativa",
+    );
+    await expect(avisoDoEventoPrincipal).toHaveCount(0);
+    await capturaDoCartao(
+      page,
+      regra,
+      "evidence/5190-lead-pela-pagina/01-lead-escolhido-com-os-avisos.png",
+    );
+
+    // Salvar grava a coluna nova; o evento principal continua sendo um da lista de sempre.
+    await salvar.click();
+    await expect
+      .poll(lerRegra, { timeout: 15_000 })
+      .toMatchObject({ enabled: true, meta_event_da_pagina: "Lead" });
+    expect((await lerRegra())?.meta_event, "o evento principal nunca vira Lead").not.toBe("Lead");
+
+    // Recarregar traz a mesma escolha e os mesmos avisos.
+    await page.reload();
+    await expect(regra).toBeVisible();
+    await expect(escolha).toHaveValue("Lead");
+    await expect(avisoDeCusto).toBeVisible();
+    await expect(avisoSemSaida).toBeVisible();
+    await capturaDoCartao(
+      page,
+      regra,
+      "evidence/5190-lead-pela-pagina/02-lead-persistido-apos-recarregar.png",
+    );
+
+    // Voltar a "O mesmo evento" tira os avisos e grava vazio: a saída é pela tela.
+    await escolha.selectOption({ label: "O mesmo evento" });
+    await expect(avisoDeCusto).toHaveCount(0);
+    await expect(avisoSemSaida).toHaveCount(0);
+    await salvar.click();
+    await expect
+      .poll(async () => (await lerRegra())?.meta_event_da_pagina, { timeout: 15_000 })
+      .toBeNull();
+    await page.reload();
+    await expect(regra).toBeVisible();
+    await expect(escolha).toHaveValue("");
+    await expect(avisoDeCusto).toHaveCount(0);
+    await capturaDoCartao(
+      page,
+      regra,
+      "evidence/5190-lead-pela-pagina/03-de-volta-ao-mesmo-evento.png",
+    );
+  } finally {
+    // `stage_id` da regra não tem chave estrangeira: apagar a etapa não leva a regra.
+    await admin
+      .from("meta_ads_conversion_rules")
+      .delete()
+      .eq("organization_id", org)
+      .eq("stage_id", stage);
     await admin.from("organizations").update({ settings: original }).eq("id", org);
     await admin.from("crm_stages").delete().eq("organization_id", org).eq("id", stage);
     await admin.from("crm_pipelines").delete().eq("organization_id", org).eq("id", pipeline);

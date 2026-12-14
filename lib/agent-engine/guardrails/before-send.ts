@@ -1678,9 +1678,11 @@ export interface RunBeforeSendArgs {
    * dentro de W minutos, com a conversa junto — o par inteiro num objeto só para
    * que não exista tentativa "armada" sem saber de que atendimento se conta.
    *
-   * AUSENTE (default) = no-op. Só o `send_message` do turno de entrada passa
-   * isto (`inbound-turn.ts`; ver `GateContext.tetoDeRespostas`). Disparo de
-   * prospecção não atravessa esta cadeia, e follow-up é retomada — não resposta.
+   * AUSENTE (default) = no-op. Armam isto os caminhos de RESPOSTA: o
+   * `send_message` do turno de entrada (`inbound-turn.ts`) e o aviso de
+   * escalação (`avisarLeadDaEscalacao`, #5938 — a fala retida e a frase genérica
+   * do produto). Ver `GateContext.tetoDeRespostas`. Disparo de prospecção não
+   * atravessa esta cadeia, e follow-up é retomada — não resposta.
    *
    * A contagem é lida SOB o lock do número (como o estado de pacing/spinning):
    * é o que faz a tentativa enxergar a resposta que o job anterior efetivou.

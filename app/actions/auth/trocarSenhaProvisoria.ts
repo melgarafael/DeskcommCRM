@@ -7,6 +7,7 @@ import { ipDoCliente } from "@/lib/http/ip-do-cliente";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { resetPasswordSchema, type ResetPasswordInput } from "@/lib/auth/schemas";
+import { validarSenhaComContexto } from "@/lib/auth/senha-contextual";
 import { invalidarUsuario } from "@/lib/auth/cache-curto";
 import { loadAuthUser } from "@/lib/auth/server";
 import { permanentAccessError } from "@/lib/impersonate/support";
@@ -88,6 +89,16 @@ export async function trocarSenhaProvisoria(
   if (emailDaConta) {
     const bloqueio = await bloqueioProgressivoDeConta(emailDaConta);
     if (bloqueio.bloqueado) return { ok: false, error: "rate_limited" };
+  }
+
+  const erroDeContexto = await validarSenhaComContexto({
+    senha: parsed.data.password,
+    email: emailDaConta,
+    organizationId: orgs[0] ?? null,
+    idioma: user.idioma,
+  });
+  if (erroDeContexto) {
+    return { ok: false, error: "validation_error", details: { password: [erroDeContexto] } };
   }
 
   const hdrs = await headers();

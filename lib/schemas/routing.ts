@@ -121,6 +121,23 @@ export const routingConfigSchema = z.object({
    * `assumirPreencheCarteira()`; o banco não lê esta chave.
    */
   claim_fills_empty_carteira: z.boolean().default(false),
+  /**
+   * "Conversa de fornecedor entra no rodízio?" (#3937, o RESTO da issue).
+   * Desligado = o comportamento de sempre: o contato de `contact_type`
+   * `fornecedor` (promoção de operadora, comunicado de companhia aérea, recado
+   * de grupo comercial — issue #3005) não recebe dono automático e a conversa
+   * fica na fila da Central, com o pedido fechado em
+   * `skipped_contato_fornecedor`.
+   *
+   * Ligado: o fornecedor é distribuído como qualquer cliente. A recusa era
+   * INCONDICIONAL até esta chave existir; o padrão é `false` justamente para
+   * que quem já está em produção não mude de comportamento sem pedir.
+   *
+   * Quem lê é o worker (`lib/routing/worker.ts`), no MESMO ponto do filtro do
+   * contato — depois do pessoal, que continua fora nas duas posições. O banco
+   * não lê esta chave: quem decide a distribuição é o worker.
+   */
+  distribuir_contato_fornecedor: z.boolean().default(false),
 });
 export type RoutingConfig = z.infer<typeof routingConfigSchema>;
 
@@ -250,6 +267,13 @@ export function destinoDoHandoffDaOrg(settings: unknown): DestinoDoHandoffConfig
 export const atendimentoConfigPatchSchema = routingConfigSchema.extend({
   visibility_mode: z.enum(VISIBILITY_MODES).optional(),
   /**
+   * Opcional pela mesma razão de `visibility_mode`: um cliente antigo que só
+   * conhece o modo de roteamento não pode LIGAR (nem desligar) por omissão a
+   * opção que esconde os contatos de outros vendedores (#4381). Omitido
+   * preserva o que já valia.
+   */
+  esconder_contatos_de_outros_vendedores: z.boolean().optional(),
+  /**
    * Opcional pela MESMA razão de `visibility_mode`: a rota preserva o prazo em
    * vigor quando a chave não vem — um cliente antigo, que só conhece o modo de
    * roteamento, não pode desligar a devolução automática por omissão. O teto é
@@ -268,6 +292,13 @@ export const atendimentoConfigPatchSchema = routingConfigSchema.extend({
   conversation_stays_with_attendant: z.boolean().optional(),
   /** Opcional pela mesma razão: cliente antigo não desliga nem liga o ajuste por omissão. */
   claim_fills_empty_carteira: z.boolean().optional(),
+  /**
+   * Opcional pela mesma razão das outras chaves, e aqui a omissão pesa MAIS:
+   * um cliente antigo da API que só conhece o modo de roteamento não pode
+   * começar a distribuir fornecedor por descuido — nem parar de distribuir, se
+   * a organização ligou o interruptor de propósito.
+   */
+  distribuir_contato_fornecedor: z.boolean().optional(),
   /** Opcional pela mesma razão: cliente antigo não volta o prazo para 60 por omissão. */
   manual_reply_silence_minutes: z
     .number()
@@ -305,8 +336,10 @@ export type AtendimentoConfigPatch = z.infer<typeof atendimentoConfigPatchSchema
  *
  * Merge não-destrutivo em DOIS níveis: preserva as demais chaves de `settings`
  * (o provedor de IA mora nele) e, para o que veio OMITIDO do corpo —
- * `visibility_mode`, `handoff_return_after_minutes`, `conversation_stays_with_attendant`,
- * `claim_fills_empty_carteira`, `manual_reply_silence_minutes` e `unanswered_return_minutes` —, preserva o que já
+ * `visibility_mode`, `esconder_contatos_de_outros_vendedores`,
+ * `handoff_return_after_minutes`, `conversation_stays_with_attendant`,
+ * `claim_fills_empty_carteira`, `distribuir_contato_fornecedor`,
+ * `manual_reply_silence_minutes` e `unanswered_return_minutes` —, preserva o que já
  * valia. Um cliente antigo, que só conhece o modo de roteamento, não pode
  * desligar a restrição de visibilidade nem a devolução automática por omissão.
  */
@@ -316,10 +349,12 @@ export function mesclarSettingsDeAtendimento(
 ): { settings: Record<string, unknown>; routing: RoutingConfig; destino_do_handoff: DestinoDoHandoffConfig | null } {
   const {
     visibility_mode,
+    esconder_contatos_de_outros_vendedores,
     destino_do_handoff,
     handoff_return_after_minutes,
     conversation_stays_with_attendant,
     claim_fills_empty_carteira,
+    distribuir_contato_fornecedor,
     manual_reply_silence_minutes,
     unanswered_return_minutes,
     ...routingInput
@@ -337,6 +372,8 @@ export function mesclarSettingsDeAtendimento(
       conversation_stays_with_attendant ?? routingAtual.conversation_stays_with_attendant,
     claim_fills_empty_carteira:
       claim_fills_empty_carteira ?? routingAtual.claim_fills_empty_carteira,
+    distribuir_contato_fornecedor:
+      distribuir_contato_fornecedor ?? routingAtual.distribuir_contato_fornecedor,
     manual_reply_silence_minutes:
       manual_reply_silence_minutes !== undefined
         ? manual_reply_silence_minutes
@@ -348,6 +385,22 @@ export function mesclarSettingsDeAtendimento(
   };
   const settings: Record<string, unknown> = { ...atual, routing };
   if (visibility_mode !== undefined) settings.visibility_mode = visibility_mode;
+  /**
+   * #4381 — a opção de esconder contatos mora em `settings.crm`, o MESMO bolso
+   * das outras regras de contato. A mescla é DENTRO do objeto: as chaves que já
+   * estavam lá (`telefone_de_ficha_vazia`, `cliente_pela_venda`, listas de
+   * etiquetas) ficam intactas. Omitido do corpo = preserva o que valia; o
+   * `false` EXPLÍCITO é uma decisão (desmarcar a caixa) e é gravado como tal.
+   */
+  if (esconder_contatos_de_outros_vendedores !== undefined) {
+    const crmAtual = atual.crm;
+    const crm =
+      crmAtual !== null && typeof crmAtual === "object" && !Array.isArray(crmAtual)
+        ? { ...(crmAtual as Record<string, unknown>) }
+        : {};
+    crm.esconder_contatos_de_outros_vendedores = esconder_contatos_de_outros_vendedores;
+    settings.crm = crm;
+  }
   /**
    * O destino do handoff mora em `settings.atendimento` (a árvore que o leitor
    * do handoff varre), e a mescla é DENTRO dela: outras folhas de `atendimento`

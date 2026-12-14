@@ -170,4 +170,29 @@ describe("AddCredentialDialog — a chave no provedor da assinatura (#2952)", ()
     expect(await screen.findByText("Chave muito curta")).toBeInTheDocument();
     expect(api.post).not.toHaveBeenCalled();
   });
+
+  /**
+   * A COMPRA ERRADA ACONTECE AQUI, NÃO NA TELA DE PREÇOS.
+   *
+   * Quem assina o Google AI Pro ou o Claude Pro chega neste diálogo para
+   * "conectar a conta". O aviso tem de aparecer ANTES do campo da chave — é o
+   * último instante em que a pessoa ainda pode usar a assinatura para o que ela
+   * serve e comprar a chave certa.
+   */
+  it("no Gemini, diz que a assinatura não se conecta por login e manda colar a chave do AI Studio", () => {
+    montar("google");
+    expect(screen.getByTestId("aviso-assinatura")).toHaveTextContent(/Google AI Studio/);
+  });
+
+  it("no Claude, diz que a Anthropic não permite o login do plano em outro produto", () => {
+    montar("anthropic");
+    expect(screen.getByTestId("aviso-assinatura")).toHaveTextContent(/Console/);
+  });
+
+  it("provedor sem plano de consumidor não ganha aviso nenhum", () => {
+    // Aviso em todo provedor ensina a ignorar aviso: OpenRouter não tem plano
+    // de consumidor a explicar, e a tela fica quieta.
+    montar("openrouter");
+    expect(screen.queryByTestId("aviso-assinatura")).not.toBeInTheDocument();
+  });
 });
