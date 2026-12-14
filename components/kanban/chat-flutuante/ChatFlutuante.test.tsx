@@ -3,6 +3,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { forwardRef, useImperativeHandle, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { DEFAULT_CHANNEL_PROVIDER } from "@/lib/channels/capabilities";
+
 /**
  * O chat flutuante do funil: responder ao lead sem sair do quadro.
  *
@@ -41,9 +43,15 @@ const conversaMock = vi.hoisted(() => ({
       is_personal: false,
       tags: [],
     },
-    channel_sessions: { provider: "waha", phone_number: null, display_name: null },
   } as Record<string, unknown> | undefined,
 }));
+// O canal vem da matriz de capacidades, nunca pelo nome; e fora do `vi.hoisted`,
+// que roda antes dos imports.
+conversaMock.data!.channel_sessions = {
+  provider: DEFAULT_CHANNEL_PROVIDER,
+  phone_number: null,
+  display_name: null,
+};
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 vi.mock("next/link", () => ({

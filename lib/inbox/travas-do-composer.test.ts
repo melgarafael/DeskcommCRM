@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
+import { CHANNEL_CAPABILITIES, DEFAULT_CHANNEL_PROVIDER } from "@/lib/channels/capabilities";
+
 import { travasDoComposer, type ContextoDasTravas } from "./travas-do-composer";
+
+// Pergunta à capacidade, nunca ao nome: o canal que proíbe texto livre fora da janela de 24h.
+const CANAL_REGULADO = Object.entries(CHANNEL_CAPABILITIES).find(
+  ([, c]) => c.freeformOutsideWindow === false,
+)?.[0];
+if (!CANAL_REGULADO) throw new Error("nenhum canal com janela regulatória na matriz");
 
 /**
  * As travas do compositor, numa função só (chat flutuante do funil).
@@ -28,7 +36,7 @@ const base = {
   assigned_to_user_id: "eu",
   last_inbound_at: "2026-12-12T11:00:00Z",
   contacts: { id: "c1", name: "Ana", is_blocked: false, is_anonymized: false },
-  channel_sessions: { provider: "waha" },
+  channel_sessions: { provider: DEFAULT_CHANNEL_PROVIDER },
 };
 
 describe("travasDoComposer", () => {
@@ -87,7 +95,7 @@ describe("travasDoComposer", () => {
     const tr = travasDoComposer(
       {
         ...base,
-        channel_sessions: { provider: "meta_cloud" },
+        channel_sessions: { provider: CANAL_REGULADO },
         last_inbound_at: "2026-12-10T11:00:00Z",
       },
       ctx(),
