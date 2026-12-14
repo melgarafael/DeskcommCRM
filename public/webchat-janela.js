@@ -161,9 +161,11 @@
   // enviaria outra. Rótulo assim não vira botão. O U+200D fica de fora: é a liga dos emojis.
   var CONTROLE_OU_DIRECAO = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
   var ROTULO_DO_GRUPO_DE_OPCOES = "Opções de resposta";
-  // Indicador de digitação: quanto tempo os três pontos esperam por uma resposta. Curto de
-  // propósito: a janela não sabe se a IA vai mesmo responder (ver `mostrarDigitando`).
-  var TEMPO_MAXIMO_DIGITANDO_MS = 20000;
+  // Indicador de digitação: quanto tempo os três pontos esperam por uma resposta. Limitado de
+  // propósito: a janela não sabe se a IA vai mesmo responder (ver `mostrarDigitando`). Mas tem
+  // de cobrir o tempo de um turno do agente: medido em produção, a resposta leva de 14 a 25 s, e
+  // com 20 s o indicador sumia pouco antes de ela chegar, como se o atendimento tivesse desistido.
+  var TEMPO_MAXIMO_DIGITANDO_MS = 45000;
   var TEXTO_DIGITANDO = "Digitando…";
 
   /* ---------- funções puras (testadas) ---------- */
@@ -1012,7 +1014,7 @@
      * horário dele (e a leitura que falha também vira `aberto`). NÃO diz se a IA vai responder
      * a ESTA conversa: ela pode estar pausada nesta conversa, com uma pessoa atendendo, com o
      * teto de respostas do visitante anônimo estourado ou sem crédito. A janela não tem como
-     * saber de nenhum desses casos. Por isso o prazo é curto (20 s) e o indicador some em
+     * saber de nenhum desses casos. Por isso o prazo é limitado (45 s) e o indicador some em
      * qualquer evento que chegue pelo fluxo, e não só numa resposta: melhor sumir cedo do que
      * prometer por muito tempo uma resposta que não vem.
      *

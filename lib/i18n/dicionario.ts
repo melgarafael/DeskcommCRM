@@ -23928,7 +23928,7 @@ export const DICIONARIO: Traducoes = {
   "Mostrar Online no cabeçalho": { es: "Mostrar En línea en el encabezado" },
   "Fora do horário de atendimento, a janela esconde o aviso sozinha.": { es: "Fuera del horario de atención, la ventana oculta el aviso por sí sola." },
   "Mostrar que a resposta está a caminho": { es: "Mostrar que la respuesta está en camino" },
-  "Três pontos aparecem depois que o visitante envia, até a resposta chegar ou passarem 20 segundos. Só com o atendimento aberto.": { es: "Aparecen tres puntos después de que el visitante envía, hasta que llega la respuesta o pasan 20 segundos. Solo con la atención abierta." },
+  "Três pontos aparecem depois que o visitante envia, até a resposta chegar ou passarem 45 segundos. Só com o atendimento aberto.": { es: "Aparecen tres puntos después de que el visitante envía, hasta que llega la respuesta o pasan 45 segundos. Solo con la atención abierta." },
   "Botões de opção: quando uma resposta termina com linhas no formato [[Texto do botão]], uma por linha, a janela mostra botões no lugar dessas linhas. Até 8 botões, com até 60 caracteres cada.": { es: "Botones de opción: cuando una respuesta termina con líneas en el formato [[Texto del botón]], una por línea, la ventana muestra botones en lugar de esas líneas. Hasta 8 botones, de hasta 60 caracteres cada uno." },
   "Bolha no site": { es: "Burbuja en el sitio" },
   "O botão que fica no canto do seu site. Em branco, ele continua cinza, escrito Chat. A mudança aparece no site em até um minuto, sem trocar o código colado.": { es: "El botón que queda en la esquina de tu sitio. En blanco, sigue gris, con el texto Chat. El cambio aparece en el sitio en hasta un minuto, sin cambiar el código pegado." },

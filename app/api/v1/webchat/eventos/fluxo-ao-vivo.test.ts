@@ -15,7 +15,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { abrirFluxoDeEventos } from "@/lib/channels/webchat/eventos";
+import { abrirFluxoDeEventos, lerSaidasNovas } from "@/lib/channels/webchat/eventos";
 import { canalAoVivo, publicarSaida, topicoDoVisitante } from "@/lib/channels/webchat/saidas-ao-vivo";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
@@ -31,6 +31,10 @@ interface Duble {
   entregues: Array<{ id: string; conversationId: string }>;
   /** Quantas leituras de `messages` ainda respondem vazio antes de devolver a saída `sent`. */
   vaziasAntesDaSaida: number;
+  /** O `status` com que a saída volta do banco. Padrão: `sent`. */
+  statusDaSaida?: "sent" | "delivered";
+  /** Os filtros `or(...)` que a leitura de `messages` usou, na ordem. */
+  filtrosOr?: string[];
 }
 
 function adminDeTeste(d: Duble) {
@@ -39,6 +43,10 @@ function adminDeTeste(d: Duble) {
       select: () => c,
       update: () => consulta(tabela, true),
       eq: () => c,
+      or: (filtro: string) => {
+        if (tabela === "messages" && !atualizando) (d.filtrosOr ??= []).push(filtro);
+        return c;
+      },
       in: () => c,
       is: () => c,
       order: () => c,
@@ -51,7 +59,9 @@ function adminDeTeste(d: Duble) {
           d.leituras += 1;
           const devolve = d.leituras > d.vaziasAntesDaSaida;
           resultado = {
-            data: devolve ? [{ id: SAIDA.id, body: SAIDA.texto, created_at: SAIDA.em }] : [],
+            data: devolve
+              ? [{ id: SAIDA.id, body: SAIDA.texto, created_at: SAIDA.em, status: d.statusDaSaida ?? "sent" }]
+              : [],
             error: null,
           };
         }
@@ -231,6 +241,68 @@ describe("stream de eventos do chat no site: push com fallback medido", () => {
 
     expect(idsEntregues(texto)).toEqual([SAIDA.id]);
     expect(duble.leituras).toBe(1);
+  });
+});
+
+/**
+ * Duas abas do mesmo visitante abrem dois streams com o mesmo token. O defeito que estes testes
+ * guardam: a resposta saía só no stream que lesse primeiro (ele a marcava `delivered`), e a outra
+ * aba — muitas vezes a que fez a pergunta — só a via depois de recarregar a página.
+ */
+describe("stream de eventos do chat no site: a resposta chega em todas as janelas do visitante", () => {
+  it("a saída que OUTRO stream já marcou `delivered` sai neste também, sem marcar de novo", async () => {
+    const duble: Duble = { leituras: 0, entregues: [], vaziasAntesDaSaida: 0, statusDaSaida: "delivered" };
+    const { canal } = canalDeTeste();
+    const texto = await new Response(abrir(duble, canal, 80)).text();
+
+    expect(idsEntregues(texto)).toEqual([SAIDA.id]);
+    expect(texto).toContain(`"texto":"${SAIDA.texto}"`);
+    // Já estava `delivered`: este stream só mostra, não mexe no estado.
+    expect(duble.entregues).toEqual([]);
+  });
+
+  it("a mesma saída não sai duas vezes no mesmo stream, mesmo relida já `delivered`", async () => {
+    const duble: Duble = { leituras: 0, entregues: [], vaziasAntesDaSaida: 0, statusDaSaida: "delivered" };
+    const { canal, estado } = canalDeTeste();
+    const fluxo = abrir(duble, canal, 150);
+    await new Promise((r) => setTimeout(r, 30));
+    estado.aoSinal?.();
+    await new Promise((r) => setTimeout(r, 30));
+    estado.aoSinal?.();
+
+    const texto = await new Response(fluxo).text();
+
+    expect(duble.leituras).toBeGreaterThanOrEqual(2);
+    expect(idsEntregues(texto)).toEqual([SAIDA.id]);
+  });
+
+  it("o stream lê o que está `sent` e o `delivered` só de pouco antes de ele abrir", async () => {
+    const duble: Duble = { leituras: 0, entregues: [], vaziasAntesDaSaida: Number.POSITIVE_INFINITY };
+    const { canal } = canalDeTeste();
+    const antes = Date.now();
+    await new Response(abrir(duble, canal, 60)).text();
+    const depois = Date.now();
+
+    expect(duble.filtrosOr?.length).toBe(1);
+    const filtro = duble.filtrosOr![0]!;
+    const casou = /^status\.eq\.sent,and\(status\.eq\.delivered,delivered_at\.gte\.([^)]+)\)$/.exec(filtro);
+    expect(casou).not.toBeNull();
+    // Dois minutos antes de o stream abrir: cobre a reabertura, sem reenviar a conversa inteira.
+    const desde = Date.parse(casou![1]!);
+    expect(desde).toBeGreaterThanOrEqual(antes - 120_000 - 5);
+    expect(desde).toBeLessThanOrEqual(depois - 120_000 + 5);
+  });
+
+  it("fora do stream a leitura continua a de sempre: só `sent`, sem filtro composto", async () => {
+    const duble: Duble = { leituras: 0, entregues: [], vaziasAntesDaSaida: 0 };
+    const saidas = await lerSaidasNovas(adminDeTeste(duble), {
+      organizationId: ORG,
+      conversationId: CONV,
+      limite: 50,
+    });
+
+    expect(saidas).toEqual([{ id: SAIDA.id, texto: SAIDA.texto, em: SAIDA.em }]);
+    expect(duble.filtrosOr ?? []).toEqual([]);
   });
 });
 

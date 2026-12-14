@@ -927,7 +927,7 @@ describe("janela moderna: aviso de tema para a bolha e botão de enviar em ícon
 
 describe("indicador de digitação (mostrar_digitando)", () => {
   const LIGADO = { ...SEM_COLETA, mostrar_digitando: true } as const;
-  const PRAZO_MS = 20_000;
+  const PRAZO_MS = 45_000;
 
   function indicador(): HTMLElement | null {
     return document.querySelector<HTMLElement>(".msg-digitando");
@@ -988,7 +988,7 @@ describe("indicador de digitação (mostrar_digitando)", () => {
     expect(linhas("atendente").pop()!.textContent).toContain("Olá! Em que posso ajudar?");
   });
 
-  it("some sozinho depois de 20 s sem resposta", async () => {
+  it("some sozinho depois de 45 s sem resposta", async () => {
     const b = await abrirJanela(LIGADO);
     await aceitar();
     await digitarEEnviar("Oi");

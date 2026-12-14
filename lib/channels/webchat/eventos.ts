@@ -14,6 +14,18 @@
  * Nota interna não entra aqui: ela mora em `conversation_notes`, fora de `messages`. Mensagem
  * `system` tem `type` próprio e fica de fora pelo mesmo filtro.
  *
+ * ─── Mais de uma janela do mesmo visitante (fork) ─────────────────────────────
+ *
+ * O visitante pode ter o site aberto em duas abas: as duas guardam o mesmo token e abrem, cada
+ * uma, o seu stream. Só com a regra acima, a resposta saía no stream que lesse primeiro, que a
+ * marcava `delivered`, e a OUTRA aba (muitas vezes a que fez a pergunta) nunca a mostrava: só
+ * depois de recarregar a página, pelo histórico.
+ *
+ * Por isso cada stream entrega também o que OUTRO stream já marcou `delivered` há pouco: desde
+ * `FOLGA_DE_OUTRA_JANELA_MS` antes de este stream abrir. Essas saem sem tocar no estado (já estão
+ * `delivered`). A janela ignora o id que já desenhou, então repetir não duplica nada na tela; a
+ * folga cobre o intervalo em que a aba estava reabrindo o stream (ele fecha a cada 60 s).
+ *
  * ─── Anexo: imagem e documento ────────────────────────────────────────────
  *
  * Saída de `image` ou `document` (o material da empresa que a IA manda, ou o arquivo que o
@@ -66,6 +78,12 @@ const INTERVALO_DE_SEGURANCA_MS = 30_000;
 /** Menor distância entre duas leituras acordadas por sinal: uma rajada vira uma leitura só. */
 const INTERVALO_MINIMO_ENTRE_LEITURAS_MS = 250;
 const LIMITE_POR_LEITURA = 50;
+/**
+ * Até quanto tempo antes de o stream abrir uma saída marcada `delivered` por OUTRO stream do
+ * mesmo visitante ainda é entregue por este. Cobre a reabertura do stream (60 s de vida, mais a
+ * espera de reconexão, que cresce quando há erro) sem reenviar a conversa inteira.
+ */
+const FOLGA_DE_OUTRA_JANELA_MS = 2 * 60_000;
 /** O bucket das mídias de mensagem (o mesmo da rota `/api/v1/messages/[id]/media`). */
 const BUCKET_DE_MIDIA = "whatsapp-media";
 /** Os tipos de saída que a janela sabe mostrar. Vídeo, áudio e contato o adapter já recusa. */
@@ -121,6 +139,11 @@ export interface SaidaParaEntregar {
   em: string;
   /** Só em saída de `image` ou `document`. */
   midia?: MidiaDaSaida;
+  /**
+   * Outro stream do mesmo visitante já a marcou `delivered`: sai neste também, sem marcar de
+   * novo. Só aparece na leitura com `entreguesDesde`.
+   */
+  jaEntregue?: true;
 }
 
 /** O anexo como sai no evento: a URL já assinada. */
@@ -144,31 +167,50 @@ export interface LerSaidasNovasParams {
   organizationId: string;
   conversationId: string;
   limite: number;
+  /**
+   * Opcional (o stream passa): traz também as saídas que OUTRO stream do mesmo visitante marcou
+   * `delivered` a partir deste instante. Elas voltam com `jaEntregue`. Sem este campo, a leitura
+   * é a de sempre: só o que está `sent`.
+   */
+  entreguesDesde?: Date;
 }
 
 /**
  * As saídas de texto, imagem e documento ainda não entregues (`status = 'sent'`), em ordem de
  * `created_at` e `id`. Sending e queued ficam de fora: ainda estão com o worker de envio.
- * Delivered também: já saíram.
+ * Delivered também: já saíram — a não ser as que saíram há pouco por OUTRA janela do mesmo
+ * visitante, quando `entreguesDesde` vem preenchido (ver o cabeçalho do arquivo).
  */
 export async function lerSaidasNovas(
   admin: SupabaseClient,
   p: LerSaidasNovasParams,
 ): Promise<SaidaParaEntregar[]> {
-  const { data, error } = await admin
+  const base = admin
     .from("messages")
-    .select("id, type, body, created_at, media_storage_path, media_url, media_mime, metadata")
+    .select("id, type, body, status, created_at, media_storage_path, media_url, media_mime, metadata")
     .eq("organization_id", p.organizationId)
     .eq("conversation_id", p.conversationId)
     .eq("direction", "outbound")
-    .in("type", TIPOS_ENTREGUES)
-    .eq("status", "sent")
+    .in("type", TIPOS_ENTREGUES);
+  // Uma consulta só, para o custo por leitura continuar o mesmo: `sent`, OU `delivered` desde o
+  // instante pedido. O instante é gerado aqui (`toISOString`), nunca vem do pedido do visitante.
+  const filtrada =
+    p.entreguesDesde === undefined
+      ? base.eq("status", "sent")
+      : base.or(
+          `status.eq.sent,and(status.eq.delivered,delivered_at.gte.${p.entreguesDesde.toISOString()})`,
+        );
+  const { data, error } = await filtrada
     .order("created_at", { ascending: true })
     .order("id", { ascending: true })
     .limit(p.limite);
   if (error) throw new Error("webchat_leitura_de_saidas_falhou");
 
-  return ((data ?? []) as LinhaDeSaida[]).map(saidaDaLinha);
+  return ((data ?? []) as LinhaDeSaida[]).map((linha) => {
+    const saida = saidaDaLinha(linha);
+    if (linha.status === "delivered") saida.jaEntregue = true;
+    return saida;
+  });
 }
 
 /** As colunas de `messages` que viram uma saída para a janela. */
@@ -176,6 +218,8 @@ export interface LinhaDeSaida {
   id: string;
   type: string;
   body: string | null;
+  /** Só a leitura do stream pede: `delivered` aqui é saída que já saiu por outra janela. */
+  status?: string | null;
   created_at: string;
   media_storage_path?: string | null;
   media_url?: string | null;
@@ -379,6 +423,7 @@ export function abrirFluxoDeEventos(p: AbrirFluxoParams): ReadableStream<Uint8Ar
         }
       };
       const inicio = relogio();
+      const entreguesDesde = new Date(inicio - FOLGA_DE_OUTRA_JANELA_MS);
       let conversaId: string | null = null;
       const entregues = new Set<string>();
       // O sinal do canal só levanta esta bandeira e acorda o laço; quem entrega é a leitura.
@@ -419,6 +464,8 @@ export function abrirFluxoDeEventos(p: AbrirFluxoParams): ReadableStream<Uint8Ar
           organizationId: p.organizationId,
           conversationId: conversaId,
           limite: LIMITE_POR_LEITURA,
+          // O que outra janela do mesmo visitante entregou há pouco sai nesta também.
+          entreguesDesde,
         });
         for (const m of novas) {
           if (entregues.has(m.id)) continue;
@@ -435,6 +482,8 @@ export function abrirFluxoDeEventos(p: AbrirFluxoParams): ReadableStream<Uint8Ar
           if (!emitir(`event: mensagem\ndata: ${JSON.stringify(evento)}\n\n`)) {
             break;
           }
+          // Já marcada por outro stream do mesmo visitante: aqui ela só precisava aparecer.
+          if (m.jaEntregue) continue;
           await marcarEntregue(p.admin, {
             organizationId: p.organizationId,
             conversationId: conversaId,
