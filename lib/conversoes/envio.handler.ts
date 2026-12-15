@@ -81,6 +81,22 @@ import { listarDestinosVendaGoogle, selecionarDestinoVendaGoogle } from "./desti
 
 const CONSUMER_KEY = "conversoes.venda";
 
+/**
+ * O `leadgen_id` do Instant Form que gerou o negócio, lido do carimbo
+ * `source_metadata.meta_lead_ads` (gravado em `lib/leads/lead-ads/entrada.ts`).
+ * É a MESMA origem de `ad_platform`/`ad_source_id` que `lerAtribuicao` lê —
+ * sem este carimbo não há id do formulário e o campo sai nulo, nunca vazio
+ * falsificado. Somente leads `meta_ads` carregam o bloco; os demais (clique,
+ * Google, orgânico) devolvem `null` e o transporte omite o campo.
+ */
+function metaLeadIdDoNegocio(sourceMetadata: unknown): string | null {
+  if (sourceMetadata == null || typeof sourceMetadata !== "object") return null;
+  const bloco = (sourceMetadata as Record<string, unknown>).meta_lead_ads;
+  if (bloco == null || typeof bloco !== "object") return null;
+  const id = (bloco as Record<string, unknown>).leadgen_id;
+  return typeof id === "string" && id.trim() !== "" ? id : null;
+}
+
 /** Backoff do transitório. O drain reagenda sem contar tentativa. */
 const ESPERA_PADRAO_MS = 5 * 60 * 1000;
 
@@ -678,6 +694,9 @@ export async function processarConversao(
     identidadeDoNavegador,
     dadosDoContato,
     identificadoresGoogle,
+    // O lead_id EM CLARO do Instant Form (a Meta exige o `leadgen_id` da
+    // entrega em `user_data.lead_id`); só caminho `meta_ads`, em claro.
+    metaLeadId: metaLeadIdDoNegocio(lead.source_metadata),
     identificadores: qualificacao?.identificadores,
     telefone,
     // A coluna tem `DEFAULT 'BRL'` e um CHECK de ISO-4217; o fallback só cobre a

@@ -193,6 +193,19 @@ export function montarUserData(
   const comClique = conversao.cliqueDeOrigem.trim() !== "";
   const identidadeDoNavegador = conversao.identidadeDoNavegador ?? null;
   const userData: Record<string, unknown> = comClique ? { ctwa_clid: conversao.cliqueDeOrigem } : {};
+  // ─── O ID do FORMULÁRIO EM CLARO (Meta Conversion Leads CRM) ──────────────
+  //
+  // A documentação da Meta (Conversion Leads CRM integration) manda o
+  // `leadgen_id` da entrega em `user_data.lead_id`, SEM hash, e é o campo de
+  // correspondência de prioridade mais alta do fluxo de formulário — acima do
+  // telefone em hash. Só o caminho SEM clique o carrega (`metaLeadId` nasce do
+  // carimbo `meta_lead_ads`; CTWA e Google não têm): quem veio de conversa
+  // casou pelo `ctwa_clid` e o campo de página seria ruído. Em claro de
+  // propósito — não é PII derivada (é um id de 15-17 dígitos da Meta).
+  const metaLeadId = conversao.metaLeadId?.trim();
+  if (!comClique && metaLeadId !== undefined && metaLeadId !== "") {
+    userData.lead_id = metaLeadId;
+  }
   // ─── A identidade da PÁGINA (#2317) ───────────────────────────────────────
   //
   // O lead que chegou por FORMULÁRIO trouxe o clique da landing page, e a
@@ -350,6 +363,12 @@ async function enviar(
   const alvosDeRedacao = alvosDeRedacaoDoEnvio(userData);
 
   const customData: Record<string, unknown> = {};
+  // O fluxo de CRM declara a origem do sistema na `custom_data` (docs da Meta,
+  // Conversion Leads CRM integration: `event_source` entre os exemplos
+  // documentados). Só no caminho do formulário (`system_generated`): o
+  // business-messaging (clique-para-WhatsApp) tem a própria origem declarada
+  // (`action_source` + `messaging_channel` acima) e não é CRM de formulário.
+  if (!comClique) customData.event_source = "crm";
   if (ehCompra && conversao.valorCentavos !== null) {
     customData.value = conversao.valorCentavos / 100;
     customData.currency = conversao.moeda.toUpperCase();

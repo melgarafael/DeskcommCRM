@@ -102,6 +102,14 @@ export interface ConversaoOffline {
    */
   identidadeDoNavegador?: { fbc: string | null; fbp: string | null };
   identificadoresGoogle?: IdentificadoresGoogle;
+  /**
+   * O `leadgen_id` do formulário Meta que gerou este negócio (Instant Form),
+   * EM CLARO — a documentação da Meta (Conversion Leads CRM integration) diz
+   * que ele viaja como `user_data.lead_id`, sem hash, e é o campo de
+   * correspondência de prioridade mais alta do fluxo de formulário. Vazio
+   * nos caminhos de clique-para-WhatsApp e Google.
+   */
+  metaLeadId?: string | null;
   /** E.164 sem `+`, ainda EM CLARO: o hash é responsabilidade do transporte. */
   telefone: string | null;
   /**
