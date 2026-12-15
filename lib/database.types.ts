@@ -16725,6 +16725,11 @@ export type Database = {
           isSetofReturn: false;
         };
       };
+      /** O dia CIVIL da organização no instante pedido (#6240): régua do caixa automático. */
+      fn_dia_civil_da_organizacao: {
+        Args: { p_instante?: string; p_org: string };
+        Returns: string;
+      };
       fn_encerrar_roteiros_vencidos: { Args: { p_limite?: number }; Returns: number };
       fn_encrypt_oauth: { Args: { plaintext: string }; Returns: string };
       fn_end_support: { Args: { p_actor: string; p_session: string }; Returns: Json };
