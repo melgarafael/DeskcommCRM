@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, expect, it, vi } from "vitest";
 
-import type { NovaTarefa, RegraDeRecorrencia, Tarefa } from "@/lib/tarefas/tipos";
+import type { EdicaoDaTarefa, RegraDeRecorrencia, Tarefa } from "@/lib/tarefas/tipos";
 
 import { FormularioDeTarefa } from "./FormularioDeTarefa";
 
@@ -36,9 +36,17 @@ function existingTask(rule: RegraDeRecorrencia | null): Tarefa {
   };
 }
 
-function editTask(rule: RegraDeRecorrencia | null) {
-  const save = vi.fn<(task: NovaTarefa) => Promise<void>>().mockResolvedValue(undefined);
-  render(<FormularioDeTarefa aberto tarefa={existingTask(rule)} aoSalvar={save} aoMudarAbertura={vi.fn()} />);
+function editTask(rule: RegraDeRecorrencia | null, overrides: Partial<Tarefa> = {}) {
+  const save = vi.fn<(task: EdicaoDaTarefa) => Promise<void>>().mockResolvedValue(undefined);
+  render(
+    <FormularioDeTarefa
+      aberto
+      tarefa={{ ...existingTask(rule), ...overrides }}
+      aoSalvar={save}
+      aoEditar={(_, patch) => save(patch)}
+      aoMudarAbertura={vi.fn()}
+    />,
+  );
   return save;
 }
 
@@ -54,12 +62,13 @@ async function submit() {
 }
 
 async function saveFromPanel(task: Tarefa | null) {
-  const save = vi.fn<(task: NovaTarefa) => Promise<void>>().mockResolvedValue(undefined);
+  const save = vi.fn<(task: EdicaoDaTarefa) => Promise<void>>().mockResolvedValue(undefined);
   render(
     <FormularioDeTarefa
       aberto
       tarefa={task}
       leadId="deal"
+      aoEditar={(_, patch) => save(patch)}
       contactId="contact"
       demandaId="request"
       aoSalvar={save}
@@ -146,4 +155,42 @@ it("adds a daily series to a one-off task using its displayed hour", async () =>
     hora: 12,
     ativa: true,
   });
+});
+
+it("does not reopen a task completed elsewhere or round its deadline on a title edit", async () => {
+  const patch = await saveFromPanel({
+    ...existingTask(null),
+    due_date: "2026-12-16T14:35:45.321Z",
+    description: "Call after lunch",
+  });
+  expect(patch).toEqual({ title: "Return call" });
+});
+
+it("allows clearing details and the deadline without overwriting a newer title", async () => {
+  const save = editTask(null, { description: "Call after lunch" });
+  fireEvent.change(screen.getByLabelText("Detalhes"), { target: { value: "" } });
+  fireEvent.change(screen.getByLabelText("Prazo"), { target: { value: "" } });
+  await submit();
+  expect(save).toHaveBeenCalledWith({ description: null, due_date: null });
+});
+
+it("saves deliberate changes to status, priority and the local time", async () => {
+  const save = editTask(null);
+  for (const [field, option] of [["Situação", "Concluída"], ["Prioridade", "Urgente"]] as const) {
+    fireEvent.keyDown(screen.getByRole("combobox", { name: field }), { key: "Enter" });
+    await userEvent.click(await screen.findByRole("option", { name: option }));
+  }
+  fireEvent.change(screen.getByLabelText("Horário"), { target: { value: "16:30" } });
+  await submit();
+  expect(save).toHaveBeenCalledWith({
+    status: "done",
+    priority: "urgent",
+    due_date: new Date(2026, 10, 16, 16, 30).toISOString(),
+  });
+});
+
+it("skips the request when the task has no edits", async () => {
+  const save = editTask(null);
+  await submit();
+  expect(save).not.toHaveBeenCalled();
 });
