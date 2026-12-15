@@ -12080,6 +12080,15 @@ export const DICIONARIO: Traducoes = {
   "Imagem removida. O contato volta a usar a foto do WhatsApp.": {
     es: "Imagen quitada. El contacto vuelve a usar la foto de WhatsApp.",
   },
+  // #6287 — o botão que pede a foto do WhatsApp agora e a explicação quando a
+  // foto é manual (o cron não sobrescreve 'manual').
+  "Atualizar foto do WhatsApp": { es: "Actualizar foto de WhatsApp" },
+  "Atualização pedida. A foto do WhatsApp será buscada na próxima varredura.": {
+    es: "Actualización solicitada. La foto de WhatsApp se buscará en el próximo barrido.",
+  },
+  "A foto atual foi enviada pela equipe. O WhatsApp não sobrescreve uma imagem enviada pela equipe; remova a imagem para voltar à foto do WhatsApp.": {
+    es: "La foto actual fue enviada por el equipo. WhatsApp no sobrescribe una imagen enviada por el equipo; quita la imagen para volver a la foto de WhatsApp.",
+  },
   "edição bloqueada.": { es: "edición bloqueada." },
   "Visão geral": { es: "Resumen" },
   "Última atividade": { es: "Última actividad" },
