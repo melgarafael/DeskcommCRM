@@ -384,6 +384,30 @@ describe("#6301: a entrega que cai depois de gravar a mensagem", () => {
     }
   });
 
+  it("mensagem terminada e eco do app com falha permanente no mesmo lote: a linha fecha como erro, com o motivo", async () => {
+    const lote = JSON.parse(corpoDe("wamid.E1"));
+    lote.entry[0].changes.push({
+      field: "smb_message_echoes",
+      value: {
+        messaging_product: "whatsapp",
+        metadata: { display_phone_number: "5511300000000", phone_number_id: NUMERO },
+        message_echoes: [{ from: "5511300000000", to: CLIENTE, id: "wamid.ECO1", timestamp: agora(), type: "text", text: { body: "já te atendo" } }],
+      },
+    });
+    await pool.query(`create or replace function public.teste_recusa_eco() returns trigger language plpgsql as $$
+      begin raise exception 'recusa do teste' using errcode = 'P0001'; end $$`);
+    await pool.query(
+      "create trigger teste_recusa_eco before insert on public.messages for each row when (new.external_id = 'wamid.ECO1') execute function public.teste_recusa_eco()",
+    );
+    try {
+      expect((await entregar(JSON.stringify(lote))).corpo.outcomes).toEqual(["ingested", "eco:failed"]);
+      expect((await estado("wamid.E1")).marca).toBe("concluida");
+      expect(await arquivo()).toEqual([{ status: "error", error_message: "ingestao: eco: mensagem: recusa do teste" }]);
+    } finally {
+      await pool.query("drop trigger if exists teste_recusa_eco on public.messages");
+    }
+  });
+
   it("a poda apaga só a marca mais velha que o corte", async () => {
     expect((await entregar(corpoDe("wamid.M1"))).corpo.outcomes).toEqual(["ingested"]);
     expect((await entregar(corpoDe("wamid.M2"))).corpo.outcomes).toEqual(["ingested"]);
