@@ -78,6 +78,24 @@
  * contato de lá é outro endereço). Sem ela a organização que conectou o
  * Instagram primeiro recebia o lembrete numa conversa social, recusada pela
  * janela de 24h fechada.
+ *
+ * ═══ E O QUE A PORTA ESCOLHEU ENTRA NA CONTA (#3358) ═══
+ *
+ * A porta devolve mais que um id (`escolherSessaoParaEnvio`): por qual PROVIDER
+ * a mensagem sairia e se ele é do tipo pedido. Com isso a rodada distingue três
+ * desfechos que antes eram o mesmo `whatsapp_falhou`:
+ *
+ *   - `whatsapp_canal_social` — pedimos telefone, a organização não tem nenhum
+ *     que possa enviar. O canal social não disca número; tentar deixaria uma
+ *     conversa vazia no inbox e a recusa genérica no lugar do motivo.
+ *   - `whatsapp_fora_da_janela` — o canal escolhido é de janela regulatória e o
+ *     contato não escreveu nas últimas 24h: texto livre é recusado na entrega
+ *     (131047). A régua é a única do produto (`lib/channels/janela.ts`).
+ *   - o envio, quando o canal alcança o número e pode falar agora.
+ *
+ * E o desempate entre DOIS números de WhatsApp é declarado: primeiro os que
+ * aceitam texto livre a qualquer hora (`preferirTextoLivre`), e entre iguais a
+ * conexão mais antiga — o critério que já era o de todos os chamadores.
  */
 import { randomUUID } from "node:crypto";
 
@@ -86,9 +104,10 @@ import type { NextRequest } from "next/server";
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
-import { ensureConversation, sessaoProntaParaEnvio } from "@/lib/automation/start-conversation";
+import { ensureConversation, escolherSessaoParaEnvio } from "@/lib/automation/start-conversation";
 import { espacarEnvio } from "@/lib/automation/throttle";
 import { contatosDonosDosExtras } from "@/lib/channels/contato-por-telefone";
+import { aJanelaRegulatoriaSeAplica, canalAceitaTextoLivreAgora } from "@/lib/channels/janela";
 import { phoneLookupVariants } from "@/lib/channels/phone-variants";
 import { autorizaCron } from "@/lib/auth/cron-auth";
 import { recursoOcioso } from "@/lib/cron/piso-ocioso";
@@ -327,6 +346,45 @@ interface Rodada {
   pulados: Record<string, number>;
 }
 
+/**
+ * O canal escolhido aceita TEXTO LIVRE agora, para ESTE contato? (#3358)
+ *
+ * A régua é a do produto inteiro — `canalAceitaTextoLivreAgora`
+ * (`lib/channels/janela.ts`), a mesma que a tela do Inbox e o `agenda-reminder`
+ * usam —, e a pergunta é por CONVERSA: a janela de 24 h corre desde a última
+ * mensagem do cliente NAQUELE canal. Por isso a leitura é recortada a
+ * organização + contato + sessão, e é feita só quando o provider tem janela:
+ * no canal por QR não há relógio a consultar.
+ *
+ * Conversa inexistente é janela fechada, e é o caso comum deste cron — o
+ * lembrete quase sempre abre a conversa. Leitura que FALHA responde `true` de
+ * propósito: o envio é a resposta, e o pior desfecho dele já é uma mensagem
+ * `failed` com o código da plataforma; perder o lembrete por uma consulta que
+ * não veio seria trocar um defeito por outro.
+ */
+async function aceitaTextoLivreDoContato(
+  admin: ReturnType<typeof createAdminClient>,
+  input: {
+    organizationId: string;
+    contactId: string;
+    channelSessionId: string;
+    provider: string | null;
+    agora: Date;
+  },
+): Promise<boolean> {
+  if (!aJanelaRegulatoriaSeAplica(input.provider)) return true;
+  const { data, error } = await admin
+    .from("conversations")
+    .select("last_inbound_at")
+    .eq("organization_id", input.organizationId)
+    .eq("contact_id", input.contactId)
+    .eq("channel_session_id", input.channelSessionId)
+    .maybeSingle();
+  if (error) return true;
+  const ultima = (data as { last_inbound_at: string | null } | null)?.last_inbound_at ?? null;
+  return canalAceitaTextoLivreAgora(input.provider, ultima, input.agora);
+}
+
 async function rodar(admin: ReturnType<typeof createAdminClient>, requestId: string): Promise<Rodada> {
   const agora = new Date();
   const { piso, corte } = janelaDaVarredura(agora);
@@ -476,19 +534,30 @@ async function rodar(admin: ReturnType<typeof createAdminClient>, requestId: str
     //
     // Sem opt-in a consulta nem sai do canto: não se busca canal da
     // organização, não se busca contato, não se abre conversa. Com opt-in, o
-    // canal vem de `sessaoProntaParaEnvio` (a mesma porta que a automação de
+    // canal vem de `escolherSessaoParaEnvio` (a mesma porta que a automação de
     // mensagens usa) — sem sessão de canal da organização a rodada NEM TENTA.
     const pref = preferencias.get(responsavel) ?? lerPreferenciaDeLembrete(undefined);
     if (pref.whatsapp) {
-      // O DESTINO DESTA RODADA É UM TELEFONE (#3358) — o número que a pessoa
-      // deixou, casado logo abaixo com `contacts.phone_number`. Sem a
-      // preferência, a porta devolvia a sessão `WORKING` mais ANTIGA da
-      // organização, e numa organização que conectou o Instagram/Facebook antes
-      // do WhatsApp a escolhida era a social: o lembrete era gravado numa
-      // conversa de Instagram e recusado pela janela de 24h fechada. O `create`
-      // de contato e a conversa compartilhada ainda chamam sem a opção
-      // (continuação do #3358).
-      const canalId = await sessaoProntaParaEnvio(admin, tarefa.organization_id, { preferirTelefone: true });
+      // O DESTINO DESTA RODADA É UM TELEFONE, E SAI EM TEXTO LIVRE (#3358).
+      //
+      // O número é o que a pessoa deixou, casado logo abaixo com
+      // `contacts.phone_number`: sem `preferirTelefone` a porta devolvia a
+      // sessão `WORKING` mais ANTIGA da organização, e numa organização que
+      // conectou o Instagram/Facebook antes do WhatsApp a escolhida era a
+      // social — o lembrete era gravado numa conversa de Instagram e recusado
+      // pela janela de 24h fechada.
+      //
+      // `preferirTextoLivre` decide o caso em que há DOIS números de WhatsApp:
+      // o de janela regulatória (API oficial) aceita o texto e a plataforma
+      // recusa a ENTREGA com 131047 quando o cliente não escreveu nas últimas
+      // 24h — e a conversa deste lembrete quase sempre nasce agora. O canal que
+      // fala a qualquer hora vem primeiro; a data de conexão decide entre
+      // iguais.
+      const escolha = await escolherSessaoParaEnvio(admin, tarefa.organization_id, {
+        preferirTelefone: true,
+        preferirTextoLivre: true,
+      });
+      const canalId = escolha.id;
       const telefone = pref.whatsapp_numero ?? null;
       let contatoId: string | null = null;
       // A tela grava só dígitos (`5511999990000`) e `contacts.phone_number`
@@ -522,9 +591,27 @@ async function rodar(admin: ReturnType<typeof createAdminClient>, requestId: str
         }
       }
 
+      // A JANELA É DESTE CONTATO NESTE CANAL (#3358): a mesma régua do
+      // `agenda-reminder` (`lib/channels/janela.ts`), e só consultada quando o
+      // provider escolhido tem janela — no canal por QR ela é sempre aberta.
+      const aceitaTextoLivreAgora =
+        canalId && contatoId
+          ? await aceitaTextoLivreDoContato(admin, {
+              organizationId: tarefa.organization_id,
+              contactId: contatoId,
+              channelSessionId: canalId,
+              provider: escolha.provider,
+              agora,
+            })
+          : false;
+
       const decisao = decidirWhatsappDoLembrete({
         pref,
         temCanal: Boolean(canalId),
+        // O degrau DECLARADO da porta: pedimos telefone e ela respondeu que o
+        // canal escolhido não alcança número (só há social na organização).
+        canalAlcancaTelefone: escolha.atendeuOPedido,
+        canalAceitaTextoLivre: aceitaTextoLivreAgora,
         temTelefone: Boolean(telefone),
         temContato: Boolean(contatoId),
       });

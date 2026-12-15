@@ -39,3 +39,17 @@ export function utmsDoLink(
 export const SUFIXO_GOOGLE =
   "utm_source=google&utm_medium=cpc&utm_campaign={campaignid}&utm_content={creative}&utm_term={keyword}&google_campaign_id={campaignid}&google_adgroup_id={adgroupid}&google_ad_id={creative}";
 export const MODELO_GOOGLE = `{lpurl}?${SUFIXO_GOOGLE}`;
+
+/**
+ * Os parâmetros que o anúncio da Meta leva no campo "Parâmetros de URL".
+ *
+ * O `utm_source` NÃO é o literal "meta": `{{site_source_name}}` preserva a rede
+ * de onde veio o clique (`fb`, `ig`, `an`, `th`, `msg`). Desde o #5416 todas
+ * essas redes contam como anúncio da Meta, e escrever "meta" apagaria essa
+ * distinção na origem do contato.
+ *
+ * `utm_adset`, `utm_ad` e `utm_placement` são os nomes que `origemDoContato` lê
+ * para preencher conjunto, anúncio e posicionamento na ficha.
+ */
+export const SUFIXO_META =
+  "utm_source={{site_source_name}}&utm_medium=paid_social&utm_campaign={{campaign.name}}&utm_adset={{adset.name}}&utm_ad={{ad.name}}&utm_placement={{placement}}";

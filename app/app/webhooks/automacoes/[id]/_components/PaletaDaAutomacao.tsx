@@ -24,6 +24,12 @@ interface Props {
  * ações são as MESMAS do seletor "Adicionar ação" do editor em lista, e com a
  * mesma trava: nos gatilhos de encerramento e responsável, mover o lead e
  * atribuir responsável ficam desabilitados (fechariam laço, #1528).
+ *
+ * #5932 — a resposta privada ao comentário fica FORA desta paleta nesta
+ * entrega: o canvas ainda não tem o recorte de posts/palavras do gatilho, e
+ * oferecê-la aqui daria uma regra que não salva. Ela continua na lista e nas
+ * regras já salvas; quando o canvas ganhar a configuração do comentário, esta
+ * chamada passa o evento e a capacidade (o recorte já está em `acaoOferecida`).
  */
 export function PaletaDaAutomacao({ evento, temCondicoes, onAdd, variant = "desktop" }: Props) {
   const t = useT();
@@ -35,9 +41,9 @@ export function PaletaDaAutomacao({ evento, temCondicoes, onAdd, variant = "desk
       <Button
         key={tipo}
         type="button"
-        variant="secondary"
+        variant="outline"
         size="sm"
-        className="h-auto min-h-9 justify-start gap-2 py-1.5 text-left"
+        className="h-auto min-h-9 justify-start gap-2 bg-surface py-1.5 text-left shadow-xs"
         draggable={!travado}
         disabled={!!travado}
         title={travado ?? titulo}
@@ -58,8 +64,8 @@ export function PaletaDaAutomacao({ evento, temCondicoes, onAdd, variant = "desk
   return (
     <aside
       className={cn(
-        "flex flex-col gap-1.5 overflow-y-auto p-3",
-        mobile ? "h-full w-full" : "hidden w-56 shrink-0 border-r border-border bg-surface lg:flex",
+        "flex flex-col gap-1.5",
+        mobile ? "h-full w-full overflow-y-auto p-3" : "hidden w-56 overflow-visible lg:flex",
       )}
       data-testid="paleta-da-automacao"
     >

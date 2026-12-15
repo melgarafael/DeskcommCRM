@@ -9,6 +9,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { invalidarUsuario } from "@/lib/auth/cache-curto";
 import { logger } from "@/lib/logger";
 import { resetPasswordSchema, type ResetPasswordInput } from "@/lib/auth/schemas";
+import { validarSenhaComContexto } from "@/lib/auth/senha-contextual";
+import { parseAcceptLanguage } from "@/lib/i18n/idiomas";
 import { audit } from "@/lib/audit";
 import {
   bloqueioProgressivoDeConta,
@@ -85,6 +87,22 @@ export async function updatePassword(
       await registrarFalhaDeMfa(user.id);
       return { ok: false, error: "mfa_invalid" };
     }
+  }
+
+  let authUser: Awaited<ReturnType<typeof loadAuthUser>> = null;
+  try {
+    authUser = await loadAuthUser();
+  } catch {
+    // Fallback seguro: sem leitura de perfil, vale a marca da instalação e o e-mail da sessão.
+  }
+  const erroDeContexto = await validarSenhaComContexto({
+    senha: parsed.data.password,
+    email: user.email ?? authUser?.email ?? null,
+    organizationId: authUser?.organizations?.[0]?.organization_id ?? null,
+    idioma: authUser?.idioma ?? parseAcceptLanguage(hdrs.get("accept-language")),
+  });
+  if (erroDeContexto) {
+    return { ok: false, error: "validation_error", details: { password: [erroDeContexto] } };
   }
 
   const { error } = await supabase.auth.updateUser({ password: parsed.data.password });

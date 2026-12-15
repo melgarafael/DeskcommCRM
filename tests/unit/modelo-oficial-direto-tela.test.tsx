@@ -244,6 +244,31 @@ describe("tela do canal oficial direto — gestão de modelo", () => {
     expect(within(caixa).getByRole("button", { name: "Apagar assim mesmo" })).toBeTruthy();
   });
 
+  it("⭐ recusa da plataforma mostra o MOTIVO dela, não só a frase genérica (#6177)", async () => {
+    h.toasts = [];
+    h.post.mockRejectedValue(
+      new ApiError(
+        422,
+        "validation_failed",
+        { codigo: "100", motivo: "Invalid parameter — Use só letras minúsculas, números e sublinhado." },
+        "req-1",
+        "A plataforma recusou o modelo. Confira nome, categoria, cabeçalho, corpo e exemplos e tente de novo.",
+      ),
+    );
+    montar();
+
+    fireEvent.click(screen.getByTestId("btn-criar-modelo"));
+    const form = document.querySelector('[data-formulario-do-modelo="criar"]') as HTMLElement;
+    fireEvent.change(within(form).getByLabelText("Nome do modelo"), { target: { value: "Pedido Saiu" } });
+    fireEvent.change(within(form).getByLabelText("Conteúdo"), { target: { value: "Seu pedido saiu." } });
+    fireEvent.click(within(form).getByRole("button", { name: "Enviar para revisão" }));
+
+    await waitFor(() => expect(h.toasts.some((m) => m.startsWith("erro:"))).toBe(true));
+    const erro = h.toasts.find((m) => m.startsWith("erro:"))!;
+    expect(erro).toContain("A plataforma recusou o modelo.");
+    expect(erro).toContain("Use só letras minúsculas, números e sublinhado.");
+  });
+
   it("⭐ o idioma do modelo novo nasce no idioma da organização", () => {
     // Nem o padrão (pt_BR) nem o "es" herdado: só passa se ler a organização.
     h.localeDaOrg = "en";

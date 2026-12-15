@@ -15,8 +15,10 @@
  *     barrado pela faixa do #2844).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { ApiError } from "@/lib/api/types";
 
 /** O que o `useT()` real devolve: uma função `texto -> string`. */
 type Tradutor = (texto: string) => string;
@@ -205,6 +207,57 @@ beforeEach(() => {
   sendMutate.mockReset();
   noteMutate.mockReset();
   toastWarning.mockReset();
+});
+
+describe("reply selection while a send is pending", () => {
+  const message = (id: string) => ({ id, body: id, direction: "inbound" as const, type: "text", metadata: {} });
+
+  function Editor({ quoted = true }: { quoted?: boolean }) {
+    const [reply, setReply] = useState(quoted ? message("first") : null);
+    return (
+      <>
+        <button onClick={() => setReply(message("second"))}>Choose another message</button>
+        <Composer conversationId="conv-1" respondendo={reply} onCancelarResposta={() => setReply(null)} />
+      </>
+    );
+  }
+
+  function settle(result: "success" | "citacao_apagada") {
+    const callbacks = sendMutate.mock.calls[0]![1];
+    act(() => {
+      if (result === "success") callbacks.onSuccess();
+      else callbacks.onError(new ApiError(422, result, undefined, "request-1"));
+    });
+  }
+
+  it.each(["success", "citacao_apagada"] as const)("preserves a later selection on %s", async (result) => {
+    render(<Editor />);
+    await enviarDigitando("A");
+    expect(sendMutate.mock.calls[0]![0].reply_to_message_id).toBe("first");
+    fireEvent.click(screen.getByText("Choose another message"));
+    settle(result);
+
+    expect(screen.getByText("second")).toBeInTheDocument();
+    await enviarDigitando("B");
+    expect(sendMutate.mock.calls[1]![0].reply_to_message_id).toBe("second");
+  });
+
+  it.each(["success", "citacao_apagada"] as const)("clears the original selection on %s", async (result) => {
+    render(<Editor />);
+    await enviarDigitando("A");
+    settle(result);
+    expect(screen.queryByText("first")).toBeNull();
+    expect(screen.getByRole("textbox")).toHaveValue(result === "success" ? "" : "A");
+  });
+
+  it("keeps a quote chosen during an unquoted send until explicitly canceled", async () => {
+    render(<Editor quoted={false} />);
+    await enviarDigitando("A");
+    fireEvent.click(screen.getByText("Choose another message"));
+    settle("success");
+    fireEvent.click(screen.getByLabelText("Cancelar resposta"));
+    expect(screen.queryByText("second")).toBeNull();
+  });
 });
 
 describe("curinga DIGITADO interpola no envio (#2891)", () => {

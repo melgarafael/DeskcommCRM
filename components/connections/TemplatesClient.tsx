@@ -186,9 +186,15 @@ export function TemplatesClient() {
       setEditando(null);
     },
     // A mensagem da ROTA chega ao operador: é ela que distingue "sem permissão
-    // na conta" de "nome inválido" de "não deu".
-    onError: (e: unknown) =>
-      toast.error(e instanceof Error ? t(e.message) : t("Não consegui falar com a plataforma.")),
+    // na conta" de "nome inválido" de "não deu". E, quando a plataforma recusou
+    // o modelo, o MOTIVO dela vai junto (`details.motivo`) — sem ele a frase
+    // genérica não diz qual campo corrigir (#6177). O motivo é da plataforma e
+    // não se traduz.
+    onError: (e: unknown) => {
+      if (!(e instanceof Error)) return toast.error(t("Não consegui falar com a plataforma."));
+      const motivo = e instanceof ApiError && typeof e.details?.motivo === "string" ? e.details.motivo.trim() : "";
+      toast.error(motivo ? `${t(e.message)} ${t("Motivo:")} ${motivo}` : t(e.message));
+    },
   });
 
   const apagar = useMutation({

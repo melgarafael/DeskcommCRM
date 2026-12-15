@@ -61,7 +61,7 @@ const CANAL = "44444444-4444-4444-8444-444444444444";
 type Linha = Record<string, unknown>;
 
 interface Escrita {
-  tipo: "update" | "delete";
+  tipo: "update" | "delete" | "insert";
   table: string;
   patch: Linha | null;
   filtros: Array<[string, unknown]>;
@@ -122,16 +122,19 @@ function makeDb(opts: DbOpts = {}): Registro {
     private head = false;
     private contar = false;
     private single = false;
+    /** `.select()` encadeado a um UPDATE: é o que pede as linhas tocadas de volta. */
+    private selecionado = false;
 
     constructor(
       private readonly table: string,
-      private readonly op: "select" | "update" | "delete",
+      private readonly op: "select" | "update" | "delete" | "insert",
       private readonly patch: Linha | null = null,
     ) {}
 
     select(_cols?: string, o?: { count?: string; head?: boolean }): this {
       this.head = o?.head === true;
       this.contar = o?.count !== undefined;
+      this.selecionado = true;
       return this;
     }
     eq(col: string, val: unknown): this {
@@ -189,13 +192,22 @@ function makeDb(opts: DbOpts = {}): Registro {
       registro.eventos.push(`${this.op}:${this.table}`);
       if (erro) return { data: null, error: erro };
 
+      if (this.op === "insert") {
+        const id = `novo-${nEscritas}`;
+        const linha = { id, ...this.patch };
+        (tabelas[this.table] ??= []).push(linha);
+        return { data: [{ id }], error: null };
+      }
+
       const alvo = this.casam();
       if (this.op === "delete") {
         tabelas[this.table] = (tabelas[this.table] ?? []).filter((l) => !alvo.includes(l));
       } else {
         for (const l of alvo) Object.assign(l, this.patch);
       }
-      return { data: null, error: null };
+      // UPDATE com `.select()` devolve as linhas que casaram: é como a rota sabe
+      // se foi ELA quem virou o telefone.
+      return { data: this.selecionado ? alvo.map((l) => ({ id: l.id })) : null, error: null };
     }
 
     then<R1 = unknown, R2 = never>(
@@ -212,6 +224,7 @@ function makeDb(opts: DbOpts = {}): Registro {
         new Q(table, "select").select(cols, o),
       update: (patch: Linha) => new Q(table, "update", patch),
       delete: () => new Q(table, "delete"),
+      insert: (linha: Linha) => new Q(table, "insert", linha),
     }),
   };
 
@@ -240,7 +253,7 @@ function authOk(): void {
 }
 
 /** Transporte do canal pareado por QR, registrando a ordem junto com o banco. */
-function wahaOk(registro: Registro) {
+function wahaOk(registro: Registro, jid = "5531999998888@c.us") {
   const cliente = {
     logoutSession: vi.fn(async () => {
       registro.eventos.push("waha:logout");
@@ -248,7 +261,7 @@ function wahaOk(registro: Registro) {
     deleteSession: vi.fn(async () => {
       registro.eventos.push("waha:delete");
     }),
-    getVerifiedSession: vi.fn(async () => ({ name: "org_2222_abc", status: "WORKING", me: { id: "5531999998888@c.us" } })),
+    getVerifiedSession: vi.fn(async () => ({ name: "org_2222_abc", status: "WORKING", me: { id: jid } })),
   };
   vi.mocked(getWahaClient).mockReturnValue(cliente as never);
   return cliente;
@@ -669,6 +682,128 @@ describe("GET /api/v1/channel-sessions/[id]", () => {
     expect(res.status).toBe(200);
     expect(waha.getVerifiedSession).not.toHaveBeenCalled();
     expect((await res.json()).data.waha_configured).toBe(false);
+  });
+
+  /**
+   * ⭐ #5894 — o defeito medido: outro celular pareado na MESMA conexão herdava o
+   * aquecimento do anterior. `warmup_started_at` só era carimbado no primeiro
+   * `WORKING` e `channel_knobs.number_activated_at` não se mexia, então um chip
+   * recém-ativado nascia "aquecido" e prospectava no mesmo dia.
+   */
+  it("aparelho DIFERENTE na mesma conexão → recomeça o aquecimento, avisa a Central e audita", async () => {
+    authOk();
+    const db = makeDb({ sessions: [canal({ phone_number: "5511966664444" })] });
+    wahaOk(db, "5511955553333@c.us");
+    const { GET } = await import("./route");
+    const res = await GET(reqGet(), ctx());
+
+    expect(res.status).toBe(200);
+    const patch = db.escritas[0]?.patch as Linha;
+    expect(patch.phone_number).toBe("5511955553333");
+    // As duas colunas da sessão andam JUNTAS com o telefone: o início passa a ser
+    // agora e o fim volta a NULL (é a coluna que gera `is_warmup_complete`).
+    expect(patch.warmup_started_at).toEqual(expect.any(String));
+    expect(patch.warmup_completed_at).toBeNull();
+    // Compare-and-set: só quem virou a linha anuncia a troca.
+    expect(db.escritas[0]?.filtros).toContainEqual(["phone_number", "5511966664444"]);
+
+    const aviso = db.linhas("agent_inbox_items")[0];
+    expect(aviso).toMatchObject({
+      organization_id: ORG,
+      kind: "channel_number_alert",
+      title: "Número novo nesta conexão: o ritmo de aquecimento recomeçou",
+      ref_kind: "channel_session",
+      ref_id: CANAL,
+    });
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "channel.numero_trocado", resourceId: CANAL }),
+    );
+  });
+
+  /** Primeiro pareamento não tem aquecimento a herdar — e não pode "recomeçar" nada. */
+  it("primeiro pareamento grava o número e NÃO reinicia o aquecimento", async () => {
+    authOk();
+    const db = makeDb({ sessions: [canal({ phone_number: null })] });
+    wahaOk(db, "5511955553333@c.us");
+    const { GET } = await import("./route");
+    await GET(reqGet(), ctx());
+
+    const patch = db.escritas[0]?.patch as Linha;
+    expect(patch.phone_number).toBe("5511955553333");
+    expect(patch).not.toHaveProperty("warmup_started_at");
+    expect(patch).not.toHaveProperty("warmup_completed_at");
+    expect(db.linhas("agent_inbox_items")).toHaveLength(0);
+    expect(audit).not.toHaveBeenCalledWith(expect.objectContaining({ action: "channel.numero_trocado" }));
+  });
+
+  /**
+   * ⭐ O `!==` cru regravava o telefone quando o JID voltava sem o nono dígito —
+   * e, com a régua nova, "regravou" não pode virar "recomeçou o aquecimento".
+   */
+  it("mesmo celular sem o nono dígito → nada muda (nem telefone, nem ritmo)", async () => {
+    authOk();
+    const db = makeDb({ sessions: [canal({ phone_number: "+5511988887777" })] });
+    wahaOk(db, "551188887777@c.us");
+    const { GET } = await import("./route");
+    const body = await (await GET(reqGet(), ctx())).json();
+
+    expect(body.data.phone_number).toBe("551188887777");
+    expect(db.escritas).toHaveLength(1);
+    const patch = db.escritas[0]?.patch as Linha;
+    expect(patch).not.toHaveProperty("phone_number");
+    expect(patch).not.toHaveProperty("warmup_started_at");
+    expect(db.linhas("agent_inbox_items")).toHaveLength(0);
+  });
+
+  /**
+   * A Central e a tela do QR pollam esta rota: duas requisições com a leitura
+   * velha do telefone. Quem chega depois não vira a linha (compare-and-set) e
+   * não pode anunciar a MESMA troca de novo.
+   */
+  it("troca já gravada por outra requisição → não reinicia de novo, não avisa, não audita", async () => {
+    authOk();
+    const db = makeDb({ sessions: [canal({ phone_number: "5511966664444" })] });
+    const waha = wahaOk(db, "5511955553333@c.us");
+    // Entre a leitura da sessão e o UPDATE, a outra requisição já gravou o número novo.
+    waha.getVerifiedSession.mockImplementationOnce(async () => {
+      const linhas = db.linhas("channel_sessions");
+      linhas[0] = { ...linhas[0], phone_number: "5511955553333" };
+      return { name: "org_2222_abc", status: "WORKING", me: { id: "5511955553333@c.us" } };
+    });
+    const { GET } = await import("./route");
+    const res = await GET(reqGet(), ctx());
+
+    expect(res.status).toBe(200);
+    expect(db.linhas("agent_inbox_items")).toHaveLength(0);
+    expect(db.escritas.some((e) => e.table === "channel_knobs")).toBe(false);
+    expect(audit).not.toHaveBeenCalledWith(expect.objectContaining({ action: "channel.numero_trocado" }));
+  });
+
+  /**
+   * O número novo já está ligado em OUTRO canal ativo (23505 da trava 0106): a
+   * troca não foi gravada, então o banco segue com o número anterior e nada do
+   * aquecimento pode recomeçar — nem na linha, nem na idade, nem no aviso.
+   */
+  it("número novo em conflito com outro canal → não grava a troca nem recomeça o aquecimento", async () => {
+    authOk();
+    const db = makeDb({
+      sessions: [canal({ phone_number: "5511966664444" })],
+      writeError: (n) => (n === 1 ? { code: "23505", message: "duplicate key" } : null),
+    });
+    wahaOk(db, "5511955553333@c.us");
+    const { GET } = await import("./route");
+    const res = await GET(reqGet(), ctx());
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.data.phone_number_conflict).toBe(true);
+    const retry = db.escritas[1]?.patch as Linha;
+    expect(retry).not.toHaveProperty("phone_number");
+    expect(retry).not.toHaveProperty("warmup_started_at");
+    expect(retry).not.toHaveProperty("warmup_completed_at");
+    expect(db.linhas("agent_inbox_items")).toHaveLength(0);
+    expect(db.escritas.some((e) => e.table === "channel_knobs")).toBe(false);
+    expect(audit).not.toHaveBeenCalledWith(expect.objectContaining({ action: "channel.numero_trocado" }));
   });
 });
 

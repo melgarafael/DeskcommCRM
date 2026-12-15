@@ -28,10 +28,10 @@ export function NodePalette({ onAdd, variant = "desktop", surface = "followup" }
   return (
     <aside
       className={cn(
-        "flex flex-col gap-1.5 overflow-y-auto p-3",
+        "flex flex-col gap-1.5 overflow-y-auto",
         isMobile
-          ? "h-full w-full"
-          : "hidden w-56 shrink-0 border-r border-border bg-surface lg:flex",
+          ? "h-full w-full p-3"
+          : "hidden w-56 p-0 lg:flex",
       )}
       data-testid="node-palette"
     >
@@ -45,9 +45,9 @@ export function NodePalette({ onAdd, variant = "desktop", surface = "followup" }
           <Button
             key={visual.type}
             type="button"
-            variant="secondary"
+            variant="outline"
             size="sm"
-            className="justify-start gap-2"
+            className="justify-start gap-2 bg-surface shadow-xs"
             draggable
             onDragStart={(e) => {
               e.dataTransfer.setData("application/x-followup-node-type", visual.type);

@@ -85,7 +85,10 @@ describe("decisão: a transcrição chegou depois da resposta sem o texto", () =
     const decisao = decidirReacaoAposDerivacao({
       conversa: conversa({ metadata: marcaSemTexto() }),
       messageId: "msg1",
-      agora: new Date(),
+      // O relógio é PINADO a minutos da marca: desde o #5928 a marca vence em
+      // 24 h, e `new Date()` sobre uma fixture de 02/11 mediria a expiração em
+      // vez da reemissão.
+      agora: new Date("2026-11-02T15:24:04.000Z"),
       humanoRespondeuDepoisDaMarca: false,
       conversaAndouDepois: false,
     });

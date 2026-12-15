@@ -256,7 +256,7 @@ describe("desfecho distinto, caso humano único, nunca duplica", () => {
   it("casesEnabled gateia o caso — mesma régua dos fail-safes clínico e de promessa", () => {
     const bloco = blocoTerminal();
     expect(bloco).toContain("agentConfig?.casesEnabled === true");
-    expect(bloco).toContain("!openedCaseThisTurn");
+    expect(bloco).toContain("!estadoDoTurno.openedCaseThisTurn");
     expect(bloco).toContain("hasOpenCaseForContact(pool, tenantId, input.conversationId)");
     // A FALHA continua visível pelo log mesmo com cases desligados.
     expect(bloco).toContain("runLog.error(`${desfechoTerminal} — sem nenhuma mensagem entregue`");
@@ -265,7 +265,7 @@ describe("desfecho distinto, caso humano único, nunca duplica", () => {
   it("um caso por turno: `caso.ok` gateia o move do funil e a falha fica visível", () => {
     const bloco = blocoTerminal();
     expect(bloco).toContain("if (caso.ok) {");
-    expect(bloco).toContain("openedCaseThisTurn = true;");
+    expect(bloco).toContain("estadoDoTurno.openedCaseThisTurn = true;");
     expect(bloco).toContain("moverParaHandoffBestEffort(desfechoTerminal);");
     // Caso já aberto → log distinto, sem segundo move; openCase que lançou
     // também fica visível (não engole a causa original).

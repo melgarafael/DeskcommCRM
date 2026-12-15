@@ -41,7 +41,12 @@ import {
 import { sincronizarSaudeDaConexao } from "./health";
 import { lerEnvelopeMeta } from "./meta/envelope";
 import { avisarStatusDoModelo, desfechoDoAviso } from "./meta/aviso-do-modelo";
-import { ingestMetaAppContactSync, ingestMetaEcho, ingestMetaInbound } from "./meta/ingest";
+import {
+  ingestMetaAppContactSync,
+  ingestMetaEcho,
+  ingestMetaInbound,
+  type IngestOutcome,
+} from "./meta/ingest";
 import {
   MOTIVO_CONTATO_ANONIMIZADO,
   MOTIVO_TITULAR_APAGADO,
@@ -88,8 +93,27 @@ export interface InboundWebhookInput {
   secret: string | null;
 }
 
+/**
+ * Gravações do lote que NÃO entraram.
+ *
+ * Existe porque o desfecho `failed` da ingestão não pode morrer na lista de
+ * `outcomes`: a entrada fechava o arquivo como `processed` e respondia 200, e o
+ * provedor — que leu 200 — não reentregava. A mensagem sumia com o arquivo
+ * dizendo que deu certo (issue #6119).
+ */
+export interface FalhasDeGravacao {
+  /** `etapa: motivo` de cada gravação que não entrou, na ordem do lote. */
+  motivos: string[];
+  /**
+   * Alguma delas é transitória (`lib/waha/falha-transitoria.ts`)? Então repetir
+   * resolve: a entrada pede a reentrega (503). Nenhuma é: repetir não muda nada,
+   * e a entrada arquiva o corpo com o motivo (200).
+   */
+  transitoria: boolean;
+}
+
 export type InboundWebhookOutcome =
-  | { ok: true; body: Record<string, unknown> }
+  | { ok: true; body: Record<string, unknown>; falhas?: FalhasDeGravacao }
   | {
       ok: false;
       /**
@@ -553,6 +577,18 @@ async function datafyInbound(
   const eventos = parseMetaWebhook(leitura.envelope);
   const desfechos: string[] = [];
   const agora = new Date().toISOString();
+  // A política de falha do lote, a MESMA da rota direta da Meta (`anotarFalha`
+  // lá): transitória pede a reentrega, permanente fica arquivada com o motivo.
+  // Antes dela, `failed` só entrava na lista e a entrega fechava como
+  // `processed` com 200 — a mensagem sumia e o arquivo dizia que deu certo
+  // (#6119).
+  let pedirReentrega = false;
+  const falhas: string[] = [];
+  const anotarFalha = (tipo: string, r: IngestOutcome) => {
+    if (r.status !== "failed") return;
+    if (r.transitoria) pedirReentrega = true;
+    falhas.push(`${tipo}: ${r.reason}`);
+  };
   /**
    * A pergunta do apagado a pedido é do LOTE (uma consulta para todos os
    * contatos desta entrega, migration 9321). `undefined` = ainda não perguntou;
@@ -580,6 +616,7 @@ async function datafyInbound(
         channelSessionId: input.session.id,
       });
       desfechos.push(r.status);
+      anotarFalha("mensagem", r);
       continue;
     }
     if (e.kind === "outbound_echo") {
@@ -593,6 +630,7 @@ async function datafyInbound(
         channelSessionId: input.session.id,
       });
       desfechos.push(`eco:${r.status}`);
+      anotarFalha("eco", r);
       continue;
     }
     if (e.kind === "app_contact_sync") {
@@ -624,6 +662,7 @@ async function datafyInbound(
         apagadosDaAgenda ?? undefined,
       );
       desfechos.push(`contato:${r.status}`);
+      anotarFalha("contato", r);
       if (r.status === "ignored" && r.reason === MOTIVO_TITULAR_APAGADO) {
         puladosPorTitularApagado += 1;
       }
@@ -684,6 +723,18 @@ async function datafyInbound(
       pulados_por_titular_apagado: puladosPorTitularApagado,
       pulados_por_contato_anonimizado: puladosPorContatoAnonimizado,
     });
+  }
+
+  // A falha de gravação NÃO se resume a `outcomes`: ela sobe com o desfecho
+  // para a entrada decidir entre pedir a reentrega (transitória) e arquivar o
+  // corpo com o motivo (permanente). Sem isso o lote terminava sempre em
+  // `ok: true` e o arquivo fechava `processed` com a mensagem perdida (#6119).
+  if (falhas.length > 0) {
+    return {
+      ok: true,
+      body: { received: eventos.length, outcomes: desfechos },
+      falhas: { motivos: falhas, transitoria: pedirReentrega },
+    };
   }
 
   return { ok: true, body: { received: eventos.length, outcomes: desfechos } };

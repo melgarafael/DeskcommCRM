@@ -16,7 +16,11 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { PROVIDERS_DE_MENSAGEM, PROVIDERS_DE_TELEFONE } from "@/lib/channels/capabilities";
+import {
+  CHANNEL_CAPABILITIES,
+  PROVIDERS_DE_MENSAGEM,
+  PROVIDERS_DE_TELEFONE,
+} from "@/lib/channels/capabilities";
 
 import { escolherSessaoParaEnvio, sessaoProntaParaEnvio } from "./start-conversation";
 
@@ -292,18 +296,130 @@ describe("abrir sem canal escolhido pula os canais DESLIGADOS (#4092)", () => {
     // nenhum continua `session_not_found` (404). Sem essa distinção o
     // conserto trocaria o código da recusa.
     const semNada = await escolherSessaoParaEnvio(bancoDeMentira([]), "org-1");
-    expect(semNada).toEqual({ id: null, todosDesligados: false });
+    expect(semNada).toEqual({
+      id: null,
+      todosDesligados: false,
+      provider: null,
+      atendeuOPedido: true,
+    });
 
     const todosDesligados = await escolherSessaoParaEnvio(
       bancoDeMentira([DESLIGADO, { ...SOCIAL, metadata: { disabled: true } }]),
       "org-1",
     );
-    expect(todosDesligados).toEqual({ id: null, todosDesligados: true });
+    expect(todosDesligados).toEqual({
+      id: null,
+      todosDesligados: true,
+      provider: null,
+      atendeuOPedido: true,
+    });
 
     const comUmPronto = await escolherSessaoParaEnvio(
       bancoDeMentira([DESLIGADO, WHATSAPP]),
       "org-1",
     );
-    expect(comUmPronto).toEqual({ id: "whatsapp", todosDesligados: false });
+    expect(comUmPronto).toEqual({
+      id: "whatsapp",
+      todosDesligados: false,
+      provider: PROVIDER_DE_APARELHO,
+      atendeuOPedido: true,
+    });
+  });
+});
+
+/**
+ * A ESCOLHA É EXPLÍCITA, E O DESEMPATE É DECLARADO (#3358).
+ *
+ * O que a #3364 entregou foi a preferência por telefone; o que faltava era a
+ * porta DIZER o que escolheu. Um `id` sozinho não distingue "o canal pedido" de
+ * "o degrau de sempre", e o cron do lembrete dizia `enviar` para um canal que
+ * não disca número — a falha aparecia longe da causa, como "O canal recusou o
+ * envio".
+ *
+ * Aqui se mede o DESEMPATE entre DOIS canais que alcançam o telefone: dentro do
+ * mesmo degrau manda a data de conexão (`created_at asc`), e é isso que faz dois
+ * números de WhatsApp responderem sempre o mesmo. Quando o chamador declara que
+ * o que sai é TEXTO LIVRE, o canal que fala a qualquer hora vem primeiro — um
+ * aviso de sistema abre a conversa, e a janela de 24 h nunca esteve aberta nela.
+ */
+describe("dois canais de telefone: o desempate é declarado, e o degrau tem nome (#3358)", () => {
+  /** Um canal de telefone que aceita texto livre a qualquer hora (o por QR). */
+  const TELEFONE_SEM_JANELA = PROVIDERS_DE_TELEFONE.find(
+    (p) => CHANNEL_CAPABILITIES[p].freeformOutsideWindow,
+  ) as string;
+  /** Um canal de telefone com janela regulatória (a API oficial e os parceiros). */
+  const TELEFONE_COM_JANELA = PROVIDERS_DE_TELEFONE.find(
+    (p) => !CHANNEL_CAPABILITIES[p].freeformOutsideWindow,
+  ) as string;
+
+  /** O canal de janela, conectado ANTES: é o mais antigo da organização. */
+  const COM_JANELA: Linha = {
+    ...WHATSAPP,
+    id: "com-janela",
+    provider: TELEFONE_COM_JANELA,
+    created_at: "2026-01-01T00:00:00Z",
+  };
+  const SEM_JANELA: Linha = {
+    ...WHATSAPP,
+    id: "sem-janela",
+    provider: TELEFONE_SEM_JANELA,
+    created_at: "2026-06-01T00:00:00Z",
+  };
+
+  it("o canal que fala a qualquer hora vem primeiro quando o chamador declara TEXTO LIVRE", async () => {
+    const cenário = [COM_JANELA, SEM_JANELA];
+
+    expect(
+      await sessaoProntaParaEnvio(bancoDeMentira(cenário), "org-1", {
+        preferirTelefone: true,
+        preferirTextoLivre: true,
+      }),
+    ).toBe("sem-janela");
+  });
+
+  it("sem a declaração de texto livre, a data de conexão continua decidindo (a ordem de antes)", async () => {
+    // A opção é do CHAMADOR: quem não a passa — o `create` de contato e a
+    // conversa compartilhada — segue exatamente na ordem de criação, e a
+    // mudança não vira um reordenamento global do utilitário.
+    const cenário = [COM_JANELA, SEM_JANELA];
+
+    expect(await sessaoProntaParaEnvio(bancoDeMentira(cenário), "org-1", { preferirTelefone: true })).toBe(
+      "com-janela",
+    );
+  });
+
+  it("os dois alcançam o telefone: `atendeuOPedido` é verdadeiro e o provider é o escolhido", async () => {
+    const cenário = [COM_JANELA, SEM_JANELA];
+
+    const escolha = await escolherSessaoParaEnvio(bancoDeMentira(cenário), "org-1", {
+      preferirTelefone: true,
+      preferirTextoLivre: true,
+    });
+
+    expect(escolha).toEqual({
+      id: "sem-janela",
+      todosDesligados: false,
+      provider: TELEFONE_SEM_JANELA,
+      atendeuOPedido: true,
+    });
+  });
+
+  it("organização SÓ com social: a escolha DIZ que degradou, em vez de deixar quem chama acreditar", async () => {
+    // É o caso que o cron precisa distinguir: pediram telefone, não há nenhum, e
+    // a resposta é o canal de mensagem de sempre. `atendeuOPedido: false` é o
+    // degrau — quem chama pula com `canal_social` e o motivo fica registrado.
+    const soSocial = [SOCIAL, FACEBOOK];
+
+    const escolha = await escolherSessaoParaEnvio(bancoDeMentira(soSocial), "org-1", {
+      preferirTelefone: true,
+      preferirTextoLivre: true,
+    });
+
+    expect(escolha).toEqual({
+      id: "instagram",
+      todosDesligados: false,
+      provider: PROVIDER_SOCIAL,
+      atendeuOPedido: false,
+    });
   });
 });

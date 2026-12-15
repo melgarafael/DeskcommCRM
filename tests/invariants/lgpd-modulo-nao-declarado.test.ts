@@ -119,6 +119,16 @@ const ALLOWLIST: Record<string, string> = {
     "quantidade, reason em vocabulário do programa e idempotency_key são dado " +
     "do programa de fidelidade, e a pessoa por trás já está anônima na cascata " +
     "(contact_id vira contato anonimizado, não contato legível).",
+  "hotelaria.hotelaria_propriedades":
+    "O hotel da rede: `nome` é o nome do HOTEL, não de pessoa — é o que derruba a régua. " +
+    "O único dado de hóspede possível é a `amostra` transitória do tradutor, que o gatilho " +
+    "trg_hotelaria_redigir_titular (migration 9636) apaga ao anonimizar qualquer contato da " +
+    "organização; a sessão nem a lê (grant por coluna). Provado em hotelaria-modulo.test.ts.",
+  "hotelaria.hotelaria_reservas":
+    "A estadia é dado do negócio (datas, quarto, valores); o hóspede não é copiado, a fonte é " +
+    "`contacts`. O único texto livre é `observacoes`, que trg_hotelaria_redigir_titular " +
+    "(migration 9636) apaga ao anonimizar o contato; o vínculo fica, apontando para o contato " +
+    "já anonimizado, e apagar o contato o zera (on delete set null). Provado em hotelaria-modulo.test.ts.",
   "ouvidoria.ouvidoria_manifestacoes":
     "Decisão escrita no catálogo LGPD (#3611, fatia 1): a manifestação é o " +
     "documento da ouvidoria que a empresa tem de responder, e redigir o texto " +
