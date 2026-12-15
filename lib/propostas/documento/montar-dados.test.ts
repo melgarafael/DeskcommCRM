@@ -39,6 +39,19 @@ const PROPOSTA_BASE = {
 };
 
 describe("montarDadosDoDocumento — preço, prazo e validade (nunca vêm do briefing)", () => {
+  it("não apresenta zero como preço quando a precificação está pendente", () => {
+    const dados = montarDadosDoDocumento({ ...PROPOSTA_BASE, total_cents: 0, pricing_status: "missing" }, null);
+    expect(dados.investment).toEqual({ total_formatted: null });
+    expect(substituirVariaveis("Investimento: {{investment.total_formatted}}", dados)).toMatchObject({
+      textoRenderizado: "Investimento: [a definir]",
+      faltantes: ["investment.total_formatted"],
+    });
+  });
+
+  it("preserva zero quando o preço foi definido", () => {
+    const dados = montarDadosDoDocumento({ ...PROPOSTA_BASE, total_cents: 0, pricing_status: "manual" }, null);
+    expect((dados.investment as { total_formatted: string }).total_formatted.replace(/\u00a0/g, " ")).toBe("R$ 0,00");
+  });
   it("investment.total_formatted vem de total_cents + moeda, formatado por formatCents", () => {
     const dados = montarDadosDoDocumento(PROPOSTA_BASE, null);
     // formatCents usa NBSP entre símbolo e número — normaliza antes de

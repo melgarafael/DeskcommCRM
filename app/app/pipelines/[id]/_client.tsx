@@ -7,6 +7,7 @@ import { useBoard } from "@/hooks/kanban/useBoard";
 import { useDensidadeDoQuadro } from "@/hooks/kanban/useDensidadeDoQuadro";
 import { useCorDaEtapaNoQuadro } from "@/hooks/kanban/useCorDaEtapaNoQuadro";
 import { CoresDosCanaisProvider } from "@/hooks/channels/useCoresDosCanais";
+import { ChatFlutuanteProvider } from "@/components/kanban/chat-flutuante/ChatFlutuante";
 
 function formatError(err: unknown, t: (texto: string) => string): string {
   if (err instanceof Error) return err.message;
@@ -305,6 +306,10 @@ export function PipelinePageClient({
     // #5469: a cor de cada número nasce UMA vez por tela e desce por contexto
     // até o rótulo do canal no card — a mesma cor da Inbox para o mesmo número.
     <CoresDosCanaisProvider>
+    {/* O chat flutuante (responder sem sair do quadro) vale para a tela do
+        funil inteira: o card pede, a janela aparece por cima, e fechar não
+        navega — rolagem, filtros e funil ficam como estavam. */}
+    <ChatFlutuanteProvider pipelineId={pipelineId}>
     <div
       // O QUADRO CABE NA TELA. A página rolava com a janela: o quadro media o
       // que media a coluna mais comprida, e a barra de rolagem horizontal ficava
@@ -619,6 +624,7 @@ export function PipelinePageClient({
         />
       )}
     </div>
+    </ChatFlutuanteProvider>
     </CoresDosCanaisProvider>
   );
 }

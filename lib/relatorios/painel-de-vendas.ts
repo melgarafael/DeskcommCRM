@@ -225,12 +225,10 @@ export function montarPainelDeVendas(entrada: {
 
   // ── 1. As vendas do período, das duas origens ─────────────────────────────
   const todas: VendaDoPeriodo[] = [];
-  let outraMoeda = 0;
   for (const v of entrada.vendasRegistradas ?? []) {
     if (v.data < janela.de || v.data > janela.ate) continue;
     const negocio = v.lead_id ? entrada.negociosDasVendas?.get(v.lead_id) : undefined;
     const centavos = centavosNaMoeda(v.valor_cents, v.currency);
-    if (centavos === null) outraMoeda++;
     todas.push({
       id: v.id,
       origem: "registrada",
@@ -251,7 +249,6 @@ export function montarPainelDeVendas(entrada: {
     // O negócio que tem venda registrada conta pelas vendas, não pelo ganho.
     if (n.id && comRegistro.has(n.id)) continue;
     const centavos = centavosNaMoeda(n.value_cents, n.currency);
-    if (centavos === null) outraMoeda++;
     todas.push({
       id: n.id ?? `ganho-${todas.length}`,
       origem: "ganho",
@@ -285,14 +282,17 @@ export function montarPainelDeVendas(entrada: {
   let vendido = 0;
   let comValor = 0;
   let semValor = 0;
+  let outraMoeda = 0;
   for (const v of vendas) {
     const ponto = serie[indice.get(granularidade === "dia" ? v.dia : v.dia.slice(0, 7)) ?? -1];
     if (ponto) ponto.vendas++;
-    if (v.centavos !== null && v.centavos > 0) {
+    if (v.centavos === null) {
+      outraMoeda++;
+    } else if (v.centavos > 0) {
       comValor++;
       vendido += v.centavos;
       if (ponto) ponto.centavos += v.centavos;
-    } else if (v.centavos !== null) {
+    } else {
       semValor++;
     }
   }

@@ -144,6 +144,20 @@ export const REGISTRO_DE_IDIOMAS = [
     mantenedor: null,
   },
   {
+    codigo: "fr",
+    nomeNativo: "Français",
+    rotuloCurto: "FR",
+    // `fr` e não `fr-FR`, pela mesma razão do `es`: o público é a francofonia
+    // inteira (África, Europa, Canadá), não só a França (issue #6273).
+    tagBcp47: "fr",
+    subtagsDoNavegador: ["fr"],
+    // Catálogo em `lib/i18n/traducoes/fr.json`, traduzido na ordem das telas
+    // do menu lateral; glossário em `docs/i18n/fr-glossaire.md`. Aparece quando
+    // atingir a régua de telas principais.
+    nivel: "em_construcao",
+    mantenedor: null,
+  },
+  {
     codigo: "en",
     nomeNativo: "English",
     rotuloCurto: "EN",

@@ -42,6 +42,7 @@ import { cancelJob, rescheduleJob, type JobRow } from '../../queue/queue';
 import { cancelPendingCronsForLead } from '../../cron/scheduler';
 import { CrmTransportError, type CrmEdgeConfig } from './mcp-client';
 import type { TipoDeMidiaComLegenda } from '@/lib/messaging/media/midia-com-legenda';
+import type { TipoDaMidiaEnviada } from '@/lib/messaging/media/enviar-como';
 
 /** Erro de negócio não classificado do handler (ex.: conversa inexistente) — ledger fica 'requested'. */
 export class SendToolError extends Error {
@@ -130,7 +131,7 @@ export interface SendMessageInput {
         /** Nome do documento para o cliente; ausente = o basename do arquivo. */
         filename?: string;
       }
-    | { url: string; mime: string; type: TipoDeMidiaComLegenda };
+    | { url: string; mime: string; type: TipoDaMidiaEnviada; comoNotaDeVideo?: true };
   /**
    * O material da empresa que ESTA mensagem carrega (#4129), quando houver.
    *
@@ -182,6 +183,9 @@ export function corpoDoEnvio(
               type: input.media.type,
               media_url: input.media.url,
               media_mime: input.media.mime,
+              // Figurinha já chega como `type: 'sticker'`; a nota de vídeo é a
+              // marca abaixo. Quem decide se o canal honra é o handler.
+              ...(input.media.comoNotaDeVideo ? { como_nota_de_video: true } : {}),
             }
           : {
               // Material da empresa (#4129) é documento; foto de produto não
