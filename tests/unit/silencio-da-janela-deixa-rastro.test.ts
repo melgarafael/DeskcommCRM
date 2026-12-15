@@ -171,28 +171,36 @@ describe("o turno realmente CHAMA o aviso — nas duas direções", () => {
     join(process.cwd(), "lib/agent-engine/agent/inbound-turn.ts"),
     "utf8",
   );
+  // #636, recorte 5: a janela mora em `portoes/entrada.ts`, e o turno a chama.
+  const entrada = readFileSync(
+    join(process.cwd(), "lib/agent-engine/agent/portoes/entrada.ts"),
+    "utf8",
+  );
+  const portao = entrada.slice(entrada.indexOf("export async function adiarForaDaJanelaAntiBan("));
+
+  it("o turno chama o portão da janela", () => {
+    expect(turno).toMatch(/await adiarForaDaJanelaAntiBan\(turnoNaEntrada, eTurnoDeResposta\(liveJob\(\)\)\)/);
+    expect(entrada.indexOf("export async function adiarForaDaJanelaAntiBan(")).toBeGreaterThan(-1);
+  });
 
   it("o adiamento por janela abre o aviso", () => {
     expect(
-      /avisarJanelaFechada\s*\(/.test(turno),
-      "inbound-turn.ts não chama avisarJanelaFechada — o silêncio volta a ser invisível",
+      /avisarJanelaFechada\s*\(/.test(portao),
+      "o portão da janela não chama avisarJanelaFechada — o silêncio volta a ser invisível",
     ).toBe(true);
   });
 
   it("a janela aberta resolve o aviso", () => {
     expect(
-      /resolverAvisoDeJanela\s*\(/.test(turno),
-      "inbound-turn.ts não chama resolverAvisoDeJanela — o aviso ficaria pendurado depois que o número volta a atender",
+      /resolverAvisoDeJanela\s*\(/.test(portao),
+      "o portão da janela não chama resolverAvisoDeJanela — o aviso ficaria pendurado depois que o número volta a atender",
     ).toBe(true);
   });
 
   it("as duas chamadas estão no MESMO gate — a resolução não pode viver noutro lugar", () => {
     // Se a resolução migrar para um cron ou para outro ponto do turno, o laço
     // deixa de fechar onde foi aberto e volta a depender de varredura.
-    const gate = turno.slice(
-      turno.indexOf("janelaDeEnvioAberta(agora, knobs"),
-      turno.indexOf("Fase 3: stickiness do router"),
-    );
+    const gate = portao.slice(portao.indexOf("janelaDeEnvioAberta(agora, knobs"));
     expect(gate).toContain("avisarJanelaFechada");
     expect(gate).toContain("resolverAvisoDeJanela");
   });
