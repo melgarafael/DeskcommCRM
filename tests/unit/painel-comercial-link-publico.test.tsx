@@ -21,6 +21,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { zerarCacheDoPainel } from "@/lib/painel-comercial/cache";
 import { hashDaChave } from "@/lib/painel-comercial/link-publico";
 
 interface OrgFalsa {
@@ -208,6 +209,8 @@ async function status(chave: string, sp: Record<string, string> = {}): Promise<"
 }
 
 beforeEach(() => {
+  // O cache do painel vive no processo: cada caso começa sem leitura guardada.
+  zerarCacheDoPainel();
   estado.orgs.clear();
   estado.consultas.length = 0;
   estado.auditoria.length = 0;

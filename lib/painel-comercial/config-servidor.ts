@@ -15,6 +15,7 @@ import type pg from "pg";
 
 import type { Db } from "@/lib/db";
 
+import { invalidarCacheDoPainel } from "./cache";
 import { CHAVE_DO_PAINEL, configDoSettings, type ConfigDoPainel } from "./config";
 
 export async function lerConfigDoPainel(db: Db, organizationId: string): Promise<ConfigDoPainel> {
@@ -83,13 +84,16 @@ export async function mudarConfigDoPainel(
   organizationId: string,
   mudar: (atual: ConfigDoPainel) => ConfigDoPainel | Promise<ConfigDoPainel>,
 ): Promise<ConfigDoPainel> {
-  return emTransacao(pool, async (client) => {
+  const gravado = await emTransacao(pool, async (client) => {
     const atual = await configTravada(client, organizationId);
     if (!atual) throw new Error("organização não encontrada");
     const nova = await mudar(atual);
     await gravarConfigTravada(client, organizationId, nova);
     return nova;
   });
+  // Depois do commit: o painel não pode seguir mostrando o que valia antes.
+  invalidarCacheDoPainel(organizationId);
+  return gravado;
 }
 
 export interface FunilDaOrganizacao {

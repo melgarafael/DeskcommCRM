@@ -22,7 +22,8 @@ import type { Idioma } from "@/lib/i18n/idiomas";
 import { logger } from "@/lib/logger";
 import { funisDaOrganizacao } from "@/lib/painel-comercial/config-servidor";
 import { PESO_LIBERADO, type ConfigDoPainel } from "@/lib/painel-comercial/config";
-import { agregarDisparos, lerDisparos, SEM_ONDA, SEM_REGUA } from "@/lib/painel-comercial/disparos";
+import { dbDoPainel } from "@/lib/painel-comercial/cache";
+import { agregarDisparos, SEM_ONDA, SEM_REGUA } from "@/lib/painel-comercial/disparos";
 import {
   agregarFunil,
   agregarOrigem,
@@ -39,8 +40,7 @@ import {
   type FiltroDeFonte,
   type JanelaDoPainel,
 } from "@/lib/painel-comercial/funil";
-import { lerBase, nomesDeUsuarios } from "@/lib/painel-comercial/leitura";
-import { consultarLigacoes } from "@/lib/painel-comercial/ligacoes";
+import { baseDoPainel, disparosDoPainel, ligacoesDoPainel, nomesDoPainel } from "@/lib/painel-comercial/leituras-do-painel";
 import { estadoDaRoleta, filaDoLeadNoBanco } from "@/lib/painel-comercial/roleta-servidor";
 import { periodoDoAtalho } from "@/lib/relatorios/atalhos-de-periodo";
 import { fusoDoRelatorio, inicioDoDia, periodoPassaDoTeto, proximoDia } from "@/lib/relatorios/janela";
@@ -153,7 +153,10 @@ export interface ConteudoDoPainel {
 }
 
 export async function montarConteudoDoPainel(entrada: EntradaDoConteudo): Promise<ConteudoDoPainel> {
-  const { db, organizationId, config, filtros, agora, idioma, publico } = entrada;
+  const { organizationId, config, filtros, agora, idioma, publico } = entrada;
+  // Toda consulta daqui espera vaga no semáforo do painel (`cache.ts`); as
+  // leituras pesadas também passam pelo cache por organização + entradas.
+  const db = dbDoPainel(entrada.db);
   const podeConfigurar = !publico && entrada.podeConfigurar === true;
   const { aba, fonte, empreendimento, fuso, janela } = filtros;
   const t = (texto: string) => traduzir(texto, idioma);
@@ -168,7 +171,7 @@ export async function montarConteudoDoPainel(entrada: EntradaDoConteudo): Promis
   const montar = async (): Promise<ReactNode> => {
     if (publico && !(ABAS_PUBLICAS as readonly Aba[]).includes(aba)) return null;
     const precisaDaBase = aba === "visao" || aba === "funil" || aba === "origem" || aba === "ranking";
-    const dadosBase = precisaDaBase ? await lerBase(db, organizationId, janela) : null;
+    const dadosBase = precisaDaBase ? await baseDoPainel(db, organizationId, janela) : null;
     if (dadosBase) empreendimentos.push(...empreendimentosDisponiveis(dadosBase));
     const recorte = dadosBase ? recortar(dadosBase, config, { empreendimento, fonte }, janela) : null;
     const visitas = recorte ? visitasDoPeriodo(recorte, config) : [];
@@ -177,8 +180,8 @@ export async function montarConteudoDoPainel(entrada: EntradaDoConteudo): Promis
     if (aba === "visao" && dadosBase && recorte) {
       const [topo, ligacoes, disparos] = [
         numerosDoTopo(recorte, visitas, janela),
-        await consultarLigacoes(db, organizationId, config.campanhas_3c, janela, fuso),
-        agregarDisparos(await lerDisparos(db, organizationId, janela), config.disparos),
+        await ligacoesDoPainel(db, organizationId, config.campanhas_3c, janela, fuso),
+        agregarDisparos(await disparosDoPainel(db, organizationId, janela), config.disparos),
       ];
       const serie = new Map(serieDiaria(recorte, visitas, janela, fuso).map((d) => [d.dia, { ...d, conversas: 0 }]));
       for (const d of ligacoes.por_dia) {
@@ -292,7 +295,7 @@ export async function montarConteudoDoPainel(entrada: EntradaDoConteudo): Promis
     }
 
     if (aba === "ligacoes") {
-      const l = await consultarLigacoes(db, organizationId, config.campanhas_3c, janela, fuso);
+      const l = await ligacoesDoPainel(db, organizationId, config.campanhas_3c, janela, fuso);
       return (
         <>
           <p role="note" className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100">
@@ -346,7 +349,7 @@ export async function montarConteudoDoPainel(entrada: EntradaDoConteudo): Promis
     }
 
     if (aba === "disparos") {
-      const d = agregarDisparos(await lerDisparos(db, organizationId, janela), config.disparos);
+      const d = agregarDisparos(await disparosDoPainel(db, organizationId, janela), config.disparos);
       const linhas = (ls: typeof d.por_regua) =>
         ls.map((x) => [
           x.valor === SEM_REGUA ? t("sem régua") : x.valor === SEM_ONDA ? t("sem onda") : x.valor,
@@ -387,10 +390,10 @@ export async function montarConteudoDoPainel(entrada: EntradaDoConteudo): Promis
     if (aba === "ranking" && recorte) {
       const corretores = rankingDeCorretores(visitas, dadosBase?.atribuicoes ?? []);
       const quemMoveu = rankingDeQuemMoveu(visitas);
-      const nomes = await nomesDeUsuarios(db, organizationId, quemMoveu.map((r) => r.nome).filter((x) => x !== "—"), {
+      const nomes = await nomesDoPainel(db, organizationId, quemMoveu.map((r) => r.nome).filter((x) => x !== "—"), {
         semEmail: publico,
       });
-      const ligacoes = await consultarLigacoes(db, organizationId, config.campanhas_3c, janela, fuso);
+      const ligacoes = await ligacoesDoPainel(db, organizationId, config.campanhas_3c, janela, fuso);
       return (
         <>
           <Secao titulo={t("Corretores")} nota={t("Pelo corretor da roleta vigente na data de cada visita.")}>

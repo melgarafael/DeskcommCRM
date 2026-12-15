@@ -26,6 +26,7 @@ import { buildLeadActivityRow } from "@/lib/leads/activity-emitter";
 import type { ActivityType } from "@/lib/leads/activity-vocabulary";
 import { dataNoFuso, inicioDoDia } from "@/lib/relatorios/janela";
 
+import { invalidarCacheDoPainel } from "./cache";
 import { configDoSettings, type ConfigDoPainel, type FilaDaRoleta, type MembroDaFila } from "./config";
 import { configTravada, emTransacao, gravarConfigTravada } from "./config-servidor";
 import { filaDoLead } from "./empreendimento";
@@ -152,7 +153,7 @@ export async function executarAcaoDaRoleta(
   entrada: { organizationId: string; actorUserId: string; agora: Date } & AcaoDaRoleta,
 ): Promise<ResultadoDaRoleta> {
   const { organizationId: org } = entrada;
-  return emTransacao(pool, async (client) => {
+  const gravado = await emTransacao(pool, async (client) => {
     await client.query(`select pg_advisory_xact_lock(hashtext($1))`, [
       `${MODULO_DA_ROLETA}:${org}:${entrada.fila_id}`,
     ]);
@@ -287,6 +288,9 @@ export async function executarAcaoDaRoleta(
       corretor_anterior: lead.anterior,
     };
   });
+  // Depois do commit: o painel não pode seguir mostrando o que valia antes.
+  invalidarCacheDoPainel(org);
+  return gravado;
 }
 
 /** "Zerar ciclo": só move o marco de início da fila. Nada é apagado. */
@@ -296,7 +300,7 @@ export async function zerarCicloDaFila(
   filaId: string,
   agora: Date,
 ): Promise<FilaDaRoleta> {
-  return emTransacao(pool, async (client) => {
+  const gravado = await emTransacao(pool, async (client) => {
     const config = await configTravada(client, organizationId);
     const fila = config?.filas.find((f) => f.id === filaId);
     if (!config || !fila) throw new ErroDaRoleta("fila_inexistente");
@@ -307,6 +311,9 @@ export async function zerarCicloDaFila(
     });
     return nova;
   });
+  // Depois do commit: o painel não pode seguir mostrando o que valia antes.
+  invalidarCacheDoPainel(organizationId);
+  return gravado;
 }
 
 // ─── O estado para a tela ───────────────────────────────────────────────────
