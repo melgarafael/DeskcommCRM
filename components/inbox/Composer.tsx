@@ -651,13 +651,19 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
     const anteriores = restauracao.current;
     const prefixoAnterior = anteriores.map((item) => item.texto).join("\n");
     const atual = textoAtual.current;
-    const rascunho =
-      prefixoAnterior && atual.startsWith(prefixoAnterior)
-        ? atual.slice(prefixoAnterior.length).replace(/^\n/, "")
-        : atual;
-    const novas = [...anteriores, entrada].sort((a, b) => a.ordem - b.ordem);
+    // O prefixo só é reconstruído se o campo ainda o traz INTACTO, até a quebra
+    // de linha: editado ou apagado, o texto da pessoa vale como está e a falha
+    // nova entra na frente dele, sem ressuscitar nem partir o que ela mexeu.
+    const intacto =
+      !prefixoAnterior ||
+      atual === prefixoAnterior ||
+      atual.startsWith(`${prefixoAnterior}\n`);
+    const rascunho = intacto ? atual.slice(prefixoAnterior.length).replace(/^\n/, "") : atual;
+    const novas = intacto
+      ? [...anteriores, entrada].sort((a, b) => a.ordem - b.ordem)
+      : [entrada, ...anteriores];
     restauracao.current = novas;
-    const prefixoNovo = novas.map((item) => item.texto).join("\n");
+    const prefixoNovo = intacto ? novas.map((item) => item.texto).join("\n") : entrada.texto;
     const restaurado = rascunho ? `${prefixoNovo}\n${rascunho}` : prefixoNovo;
     setText(restaurado);
     requestAnimationFrame(() => autoresize());

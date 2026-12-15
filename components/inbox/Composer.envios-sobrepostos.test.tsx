@@ -256,3 +256,32 @@ describe.each([
     await waitFor(() => expect(campo().value).toBe("B\nC"));
   });
 });
+
+describe("#6262 — o que a pessoa mexeu no texto restaurado vale como está", () => {
+  it("edita o A restaurado antes de B falhar: o texto editado sobrevive inteiro", async () => {
+    await prepararDoisEnviosComRascunho("reply");
+    await falhar(0);
+    await waitFor(() => expect(campo().value).toBe("A\nC"));
+    await digitar("Ax\nC");
+    await falhar(1);
+    await waitFor(() => expect(campo().value).not.toBe("Ax\nC"));
+    expect(campo().value).toBe("B\nAx\nC");
+  });
+  it("apaga o A restaurado antes de B falhar: A não ressuscita", async () => {
+    await prepararDoisEnviosComRascunho("reply");
+    await falhar(0);
+    await waitFor(() => expect(campo().value).toBe("A\nC"));
+    await digitar("C");
+    await falhar(1);
+    await waitFor(() => expect(campo().value).not.toBe("C"));
+    expect(campo().value).toBe("B\nC");
+  });
+  it("as duas falhas não reenviam nada", async () => {
+    await prepararDoisEnviosComRascunho("reply");
+    await falhar(0);
+    await falhar(1);
+    await waitFor(() => expect(campo().value).toBe("A\nB\nC"));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+});
