@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks/i18n/useT";
 import { ApiError } from "@/lib/api/types";
-import { Trash, UploadSimple } from "@/lib/ui/icons";
+import { ArrowsClockwise, Trash, UploadSimple } from "@/lib/ui/icons";
 
 /**
  * Foto de perfil do contato, com o caminho de troca manual (migration 9663).
@@ -147,6 +147,44 @@ export function AvatarDoContato({ contactId, nome, origem, versao, podeEditar, o
     }
   }
 
+  /**
+   * Pede ao cron que busque a foto do WhatsApp agora, em vez de esperar os
+   * 7 dias do `REFRESH_AFTER_DAYS`. O `DELETE` da rota grava
+   * `avatar_updated_at = null` (e devolve `avatar_source` para 'whatsapp'),
+   * que é exatamente a fila da varredura — o mesmo atalho de remover a imagem
+   * manual, sem caminho novo no servidor.
+   *
+   * Só aparece quando a origem NÃO é 'manual': o cron pula quem está em
+   * 'manual' e um `DELETE` aqui apagaria a imagem escolhida pela equipe. A
+   * tela diz isso em vez de mostrar um botão que não faz o que promete.
+   */
+  async function atualizarDoWhatsapp() {
+    setOcupado(true);
+    try {
+      const res = await fetch(`/api/v1/contacts/${contactId}/avatar`, { method: "DELETE" });
+      if (!res.ok) {
+        const corpo = (await res.json().catch(() => null)) as {
+          error?: { code?: string; message?: string; details?: Record<string, unknown> };
+        } | null;
+        throw new ApiError(
+          res.status,
+          corpo?.error?.code ?? "internal_error",
+          corpo?.error?.details,
+          "",
+          corpo?.error?.message,
+          corpo === null,
+        );
+      }
+      setSrcSemArquivo(src);
+      toast.success(t("Atualização pedida. A foto do WhatsApp será buscada na próxima varredura."));
+      onMudou?.();
+    } catch (err) {
+      showApiError(err);
+    } finally {
+      setOcupado(false);
+    }
+  }
+
   return (
     <div className="flex items-center gap-3">
       <div className="relative flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted">
@@ -186,6 +224,18 @@ export function AvatarDoContato({ contactId, nome, origem, versao, podeEditar, o
               <UploadSimple size={14} weight="bold" aria-hidden />
               <span>{manual ? t("Trocar imagem") : t("Enviar imagem")}</span>
             </Button>
+            {!manual && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={ocupado}
+                onClick={() => void atualizarDoWhatsapp()}
+              >
+                <ArrowsClockwise size={14} weight="bold" aria-hidden />
+                <span>{t("Atualizar foto do WhatsApp")}</span>
+              </Button>
+            )}
             {manual && (
               <Button type="button" size="sm" variant="ghost" disabled={ocupado} onClick={remover}>
                 <Trash size={14} weight="bold" aria-hidden />
@@ -207,6 +257,18 @@ export function AvatarDoContato({ contactId, nome, origem, versao, podeEditar, o
               }}
             />
           </div>
+        )}
+
+        {/* Com foto manual o cron não visita o contato (`avatar_source =
+            'manual'`), então o botão de buscar a foto do WhatsApp sumiria sem
+            explicação. A frase diz o que fazer: remover a imagem devolve o
+            contato à varredura. */}
+        {podeEditar && manual && (
+          <span className="text-xs text-muted-foreground">
+            {t(
+              "A foto atual foi enviada pela equipe. O WhatsApp não sobrescreve uma imagem enviada pela equipe; remova a imagem para voltar à foto do WhatsApp.",
+            )}
+          </span>
         )}
       </div>
     </div>
