@@ -28,10 +28,13 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { enrollFollowupFlow } from "@/lib/followup/enroll";
 import {
   MAX_CONTATOS_POR_LOTE,
+  NUMERO_DESCONHECIDO,
   inscreverEmLote,
   preverEmLote,
   type DbDaInscricaoEmLote,
+  type PreviaDoNumero,
 } from "@/lib/followup/inscricao-em-lote";
+import { nomeDoCanal } from "@/lib/channels/estado";
 import { RITMO_DO_LOTE_PADRAO, ritmoDoLoteSchema, type RitmoDoLote } from "@/lib/followup/ritmo-do-lote";
 import { fusoUtilizavel, fusoValido } from "@/lib/tempo/fusos";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -190,8 +193,33 @@ export async function POST(req: NextRequest): Promise<Response> {
     },
   };
 
+  /**
+   * A prévia agrupa pelo `channel_session_id` da conversa — um UUID. A tela
+   * mostra o nome que o operador reconhece (o mesmo da tela de canais), lido de
+   * `channel_sessions` DENTRO da organização; o grupo sem número vira "Sem
+   * número", nunca o literal `sem_numero`.
+   */
+  async function rotular(previa: PreviaDoNumero[]): Promise<PreviaDoNumero[]> {
+    const ids = previa.map((p) => p.numero).filter((n) => n !== NUMERO_DESCONHECIDO);
+    const sessoes = new Map<string, { display_name: string | null; phone_number: string | null }>();
+    if (ids.length > 0) {
+      const { data, error } = await admin
+        .from("channel_sessions")
+        .select("id, display_name, phone_number")
+        .eq("organization_id", organizationId)
+        .in("id", ids);
+      if (error) throw new Error(error.message);
+      for (const s of data ?? []) sessoes.set(s.id, s);
+    }
+    return previa.map((p) => ({
+      ...p,
+      rotulo:
+        p.numero === NUMERO_DESCONHECIDO ? t("Sem número") : nomeDoCanal(sessoes.get(p.numero) ?? {}, t),
+    }));
+  }
+
   if (parsed.data.simular) {
-    const previa = await preverEmLote(
+    const simulacao = await preverEmLote(
       { db, clock: () => new Date() },
       {
         leadIds: parsed.data.lead_ids,
@@ -199,7 +227,10 @@ export async function POST(req: NextRequest): Promise<Response> {
         ritmo,
       },
     );
-    return ok({ simulado: true, ...previa }, { requestId });
+    return ok(
+      { simulado: true, ...simulacao, previa: await rotular(simulacao.previa) },
+      { requestId },
+    );
   }
 
   const resumo = await inscreverEmLote(
@@ -211,5 +242,5 @@ export async function POST(req: NextRequest): Promise<Response> {
     },
   );
 
-  return ok(resumo, { requestId, status: 201 });
+  return ok({ ...resumo, previa: await rotular(resumo.previa) }, { requestId, status: 201 });
 }

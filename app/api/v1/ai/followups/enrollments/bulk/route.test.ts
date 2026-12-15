@@ -13,12 +13,17 @@ const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   adminFrom: vi.fn(),
   enroll: vi.fn(),
+  sessoes: [] as Array<{ id: string; display_name: string | null; phone_number: string | null }>,
+  filtrosDaSessao: [] as Array<[string, unknown]>,
 }));
 
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: mocks.auth }));
 vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({ from: (tabela: string) => mocks.adminFrom(tabela) }),
+  createAdminClient: () => ({
+    from: (tabela: string) =>
+      tabela === "channel_sessions" ? sessoesDaOrg() : mocks.adminFrom(tabela),
+  }),
 }));
 vi.mock("@/lib/followup/enroll", () => ({ enrollFollowupFlow: mocks.enroll }));
 
@@ -31,7 +36,8 @@ import { POST } from "./route";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const FLUXO = "f0000000-0000-4000-8000-0000000000aa";
-const NUMERO = "5511900000001";
+// Na conversa, o "número" é o `channel_session_id` — um UUID, como no banco.
+const NUMERO = "5e550000-0000-4000-8000-000000000001";
 const CONTATOS = [
   "c0000000-0000-4000-8000-000000000001",
   "c0000000-0000-4000-8000-000000000002",
@@ -74,6 +80,22 @@ function leadsDaOrg(mapa: Record<string, string | null>, filtros?: Array<[string
   return chain;
 }
 
+/** `channel_sessions` — o nome do número; registra os filtros para a prova de tenancy. */
+function sessoesDaOrg() {
+  const chain = {
+    select: () => chain,
+    eq: (campo: string, valor: unknown) => {
+      mocks.filtrosDaSessao.push([campo, valor]);
+      return chain;
+    },
+    in: async (_campo: string, ids: string[]) => ({
+      data: mocks.sessoes.filter((s) => ids.includes(s.id)),
+      error: null,
+    }),
+  };
+  return chain;
+}
+
 /** `conversations` — o número de saída de cada contato. */
 function conversaDoContato() {
   const chain = {
@@ -96,6 +118,8 @@ function pedido(corpo: Record<string, unknown>) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.sessoes = [{ id: NUMERO, display_name: "Vendas", phone_number: "5511900000001" }];
+  mocks.filtrosDaSessao = [];
   mocks.adminFrom.mockImplementation((tabela: string) =>
     tabela === "organizations" ? orgComFuso("America/Manaus") : conversaDoContato(),
   );
@@ -152,6 +176,45 @@ describe("POST .../enrollments/bulk — fuso (#5411)", () => {
     expect(body.data.simulado).toBe(true);
     expect(body.data.total).toBe(2);
     expect(mocks.enroll).not.toHaveBeenCalled();
+  });
+
+  it("a prévia traz o NOME do número, lido da sessão da org — não o UUID", async () => {
+    const res = await POST(pedido({ simular: true }));
+    const body = (await res.json()) as {
+      data: { previa: Array<{ numero: string; rotulo?: string }> };
+    };
+
+    expect(res.status).toBe(200);
+    expect(body.data.previa[0]!.rotulo).toBe("Vendas");
+    expect(mocks.filtrosDaSessao).toContainEqual(["organization_id", ORG]);
+
+    // Sessão sem apelido cai no telefone, como na tela de canais.
+    mocks.sessoes = [{ id: NUMERO, display_name: null, phone_number: "5511900000001" }];
+    const res2 = await POST(pedido({ ritmo: { fuso: "America/Sao_Paulo" } }));
+    const body2 = (await res2.json()) as { data: { previa: Array<{ rotulo?: string }> } };
+    expect(body2.data.previa[0]!.rotulo).toBe("5511900000001");
+  });
+
+  it("contato sem conversa cai no grupo sem número, rotulado — nunca o literal sem_numero", async () => {
+    mocks.adminFrom.mockImplementation((tabela: string) => {
+      if (tabela === "organizations") return orgComFuso("America/Manaus");
+      const chain = {
+        select: () => chain,
+        eq: () => chain,
+        order: () => chain,
+        limit: () => chain,
+        maybeSingle: async () => ({ data: null, error: null }),
+      };
+      return chain;
+    });
+
+    const res = await POST(pedido({ simular: true }));
+    const body = (await res.json()) as {
+      data: { previa: Array<{ numero: string; rotulo?: string }> };
+    };
+
+    expect(body.data.previa).toHaveLength(1);
+    expect(body.data.previa[0]!.rotulo).toBe("Sem número");
   });
 
   it("sem simular, inscreve de verdade (201)", async () => {

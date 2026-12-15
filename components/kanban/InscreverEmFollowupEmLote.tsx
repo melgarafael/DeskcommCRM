@@ -42,6 +42,8 @@ type PreviaDoNumero = {
   dias: number;
   primeiro_inicio: string;
   fuso: string;
+  /** Nome do número (a rota resolve); `numero` é o id da sessão e não vai à tela. */
+  rotulo?: string;
 };
 
 type FluxoPublicado = { id: string; name: string; status: string };
@@ -337,7 +339,7 @@ export function InscreverEmFollowupEmLote({
                     <li key={p.numero} data-testid={`followup-previa-${p.numero}`}>
                       {t("{n} contatos em {numero}: {porDia} por dia, {dias} dia(s), a partir de {inicio}.")
                         .replace("{n}", String(p.aceitos))
-                        .replace("{numero}", p.numero)
+                        .replace("{numero}", p.rotulo ?? t("Número sem nome"))
                         .replace("{porDia}", String(p.por_dia))
                         .replace("{dias}", String(p.dias))
                         .replace("{inicio}", horaDaVaga(p.primeiro_inicio, p.fuso, tagDoIdioma))}

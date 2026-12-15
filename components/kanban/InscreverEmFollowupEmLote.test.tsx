@@ -35,7 +35,11 @@ function previaFalsa() {
       total: 3,
       previa: [
         {
-          numero: "5511900000001",
+          // O "número" que a rota agrupa é o id da sessão (UUID); o que a tela
+          // mostra é o `rotulo`. Antes este teste usava um telefone aqui e não
+          // via que a tela imprimia o UUID.
+          numero: "5e550000-0000-4000-8000-000000000001",
+          rotulo: "Vendas",
           aceitos: 3,
           por_dia: 20,
           dias: 1,
@@ -93,8 +97,9 @@ describe("InscreverEmFollowupEmLote (#5411)", () => {
     });
     expect(corpoPrevia).not.toHaveProperty("contact_ids");
     // A prévia por número aparece ANTES do envio.
-    const linha = screen.getByTestId("followup-previa-5511900000001");
-    expect(linha).toHaveTextContent("3 contatos em 5511900000001");
+    const linha = screen.getByTestId("followup-previa-5e550000-0000-4000-8000-000000000001");
+    expect(linha).toHaveTextContent("3 contatos em Vendas");
+    expect(screen.queryByText(/5e550000-0000-4000-8000-000000000001/)).toBeNull();
     expect(linha).toHaveTextContent("20 por dia");
     expect(linha).toHaveTextContent("1 dia");
 

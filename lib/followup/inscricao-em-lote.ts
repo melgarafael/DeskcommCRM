@@ -76,6 +76,12 @@ export interface PreviaDoNumero {
    * mostrar a hora de PAREDE do tenant, e não o UTC do ISO (#5411).
    */
   fuso: string;
+  /**
+   * O NOME do número para a tela (apelido ou telefone, via `nomeDoCanal`).
+   * `numero` é o `channel_session_id` — um UUID que o operador não reconhece —
+   * e quem preenche este campo é a rota, que lê `channel_sessions` da org.
+   */
+  rotulo?: string;
 }
 
 export interface ResumoDaInscricaoEmLote {
