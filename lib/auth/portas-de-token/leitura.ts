@@ -41,6 +41,10 @@ export const MODELOS_DA_LEITURA: readonly ModeloDePorta[] = [
   "/api/v1/metrics/channels",
   "/api/v1/metrics/contatos-novos",
   "/api/v1/metrics/funil",
+  // O funil por ORIGEM (gap G7): qualificação, desqualificados e agendados por
+  // família de captação (formulário × WhatsApp × resto). Leitura, mesmo piso e
+  // mesmo escopo de `funil`; a conta vive em `lib/metrics/funil-por-origem.ts`.
+  "/api/v1/metrics/funil-por-origem",
   "/api/v1/metrics/lost",
   "/api/v1/metrics/metas",
   "/api/v1/metrics/serie",
