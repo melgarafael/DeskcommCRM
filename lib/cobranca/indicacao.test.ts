@@ -21,6 +21,7 @@ import {
   linhasDaComissao,
   linkDeIndicacao,
   normalizarCodigoDeIndicacao,
+  relatorioDasIndicacoes,
   relatorioDoIndicador,
   resumoDaComissao,
   type AssinaturaIndicada,
@@ -411,5 +412,58 @@ describe("relatorioDoIndicador — o 'a receber' de quem indicou", () => {
     expect(relatorio?.linhas).toHaveLength(1);
     expect(relatorio?.linhas[0]).toMatchObject({ organizacaoId: OUTRA, paga: true, comissaoCents: 998 });
     expect(leuDono).toBe(false);
+  });
+});
+
+describe("relatorioDasIndicacoes — a aba de quem revende", () => {
+  it("⭐ cada indicação traz os donos, se a assinatura está paga e a comissão a pagar", async () => {
+    const PAGA = "bbbbbbbb-2222-4222-8222-222222222222";
+    const EM_TESTE = "cccccccc-3333-4333-8333-333333333333";
+    const marcador = { indicacao: { codigo: "IND0B7C1F2E11", indicador_organization_id: EMPRESA, em: "2026-12-01T00:00:00.000Z" } };
+    const client = {
+      auth: { admin: { getUserById: async (id: string) => ({ data: { user: { email: `${id}@exemplo.test` } }, error: null }) } },
+      from() {
+        const q = {
+          select: () => q,
+          not: () => q,
+          order: () => q,
+          limit: async () => ({
+            data: [
+              {
+                id: PAGA,
+                display_name: "Paga",
+                created_by: "dono-paga",
+                settings: marcador,
+                cobranca_assinaturas: {
+                  estado: "ativa",
+                  periodo_pago_desde: "2026-12-02T00:00:00.000Z",
+                  cobranca_planos: { nome: "Mensal", preco_cents: 4990, moeda: "BRL" },
+                },
+              },
+              {
+                id: EM_TESTE,
+                display_name: "Em teste",
+                created_by: "dono-teste",
+                settings: marcador,
+                cobranca_assinaturas: { estado: "trial", periodo_pago_desde: null, cobranca_planos: { nome: "Mensal", preco_cents: 4990, moeda: "BRL" } },
+              },
+              { id: "dddddddd-4444-4444-8444-444444444444", display_name: "Sem assinatura", created_by: null, settings: marcador, cobranca_assinaturas: null },
+            ],
+            error: null,
+          }),
+          in: async () => ({ data: [{ id: EMPRESA, display_name: "Empresa Indicadora", created_by: "dono-indicadora" }], error: null }),
+        };
+        return q;
+      },
+    } as never;
+
+    const lista = await relatorioDasIndicacoes(client);
+    expect(lista?.map((l) => [l.indicada.nome, l.comissao?.paga ?? null, l.comissao?.comissaoCents ?? null])).toEqual([
+      ["Paga", true, 998],
+      ["Em teste", false, 0],
+      ["Sem assinatura", null, null],
+    ]);
+    expect(lista?.[0]?.indicadora.dono.email).toBe("dono-indicadora@exemplo.test");
+    expect(lista?.[0]?.indicada.dono.email).toBe("dono-paga@exemplo.test");
   });
 });

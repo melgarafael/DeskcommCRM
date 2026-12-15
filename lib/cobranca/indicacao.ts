@@ -374,11 +374,14 @@ export interface IndicacaoDaLista {
   em: string;
   indicadora: IndicadaDoRelatorio;
   indicada: IndicadaDoRelatorio;
+  /** A assinatura da indicada, paga ou não, com a comissão. `null` = sem assinatura. */
+  comissao: LinhaDaComissao | null;
 }
 
 /**
  * O painel de quem revende: todas as indicações gravadas no nascimento das
- * empresas, com a indicadora, a indicada e o dono de cada uma. Leitura que
+ * empresas, com a indicadora, a indicada, o dono de cada uma e a comissão — o
+ * que quem revende confere antes de pagar. Leitura que
  * falha devolve `null` — a tela não mostra relação inventada.
  */
 export async function relatorioDasIndicacoes(
@@ -386,13 +389,13 @@ export async function relatorioDasIndicacoes(
 ): Promise<IndicacaoDaLista[] | null> {
   const { data, error } = await admin
     .from("organizations")
-    .select("id, display_name, created_by, settings")
+    .select(`id, display_name, created_by, settings, ${COLUNAS_DA_ASSINATURA}`)
     .not("settings->indicacao->>indicador_organization_id", "is", null)
     .order("display_name")
     .limit(1000);
   if (error) return null;
 
-  const linhas = (data ?? []) as Array<{ id?: string; display_name?: string | null; created_by?: string | null; settings?: unknown }>;
+  const linhas = (data ?? []) as Array<LinhaCrua & { settings?: unknown }>;
   const indicacoes = linhas
     .map((linha) => {
       if (!linha.id) return null;
@@ -400,7 +403,7 @@ export async function relatorioDasIndicacoes(
       if (!marcador) return null;
       return { linha, marcador };
     })
-    .filter((x): x is { linha: { id: string; display_name?: string | null; created_by?: string | null }; marcador: IndicacaoGravada } => x !== null);
+    .filter((x): x is { linha: LinhaCrua & { id: string }; marcador: IndicacaoGravada } => x !== null);
 
   const idsIndicadoras = [...new Set(indicacoes.map((i) => i.marcador.indicadorOrganizationId))];
   const indicadoras = idsIndicadoras.length
@@ -432,6 +435,7 @@ export async function relatorioDasIndicacoes(
         cruaIndicadora?.created_by,
       ),
       indicada: doNome(linha.id, linha.display_name, linha.created_by),
+      comissao: linhasDaComissao([assinaturaDaCrua(linha)].filter((a): a is AssinaturaIndicada => a !== null))[0] ?? null,
     };
   });
 }

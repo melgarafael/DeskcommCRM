@@ -3,10 +3,11 @@ import { formatadorDeData } from "@/lib/cobranca/fuso";
 import { linkDeIndicacao, type IndicacaoDaLista } from "@/lib/cobranca/indicacao";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
+import { formatCents } from "@/lib/money";
 
 /**
  * A aba Indicações de /admin/cobranca: a indicadora, a indicada e o dono de
- * cada uma, com o link da empresa que indica. Só é montada com a cobrança
+ * cada uma, se a assinatura está paga e a comissão, com o link da empresa que indica. Só é montada com a cobrança
  * ligada (a página responde 404 antes de chegar aqui).
  */
 export function IndicacoesDaCobranca({
@@ -40,12 +41,15 @@ export function IndicacoesDaCobranca({
               <th className="pr-4 font-medium">{t("Indicada")}</th>
               <th className="pr-4 font-medium">{t("Dono da indicada")}</th>
               <th className="pr-4 font-medium">{t("Quando")}</th>
+              <th className="pr-4 font-medium">{t("Assinatura paga")}</th>
+              <th className="pr-4 font-medium">{t("Comissão")}</th>
               <th className="font-medium">{t("Link da indicadora")}</th>
             </tr>
           </thead>
           <tbody>
             {indicacoes.map((linha) => {
               const link = linkDeIndicacao(base, linha.indicadora.id);
+              const { comissao } = linha;
               return (
                 <tr key={`${linha.indicadora.id}-${linha.indicada.id}`} className="border-t">
                   <td className="py-2 pr-4">{linha.indicadora.nome}</td>
@@ -53,6 +57,8 @@ export function IndicacoesDaCobranca({
                   <td className="pr-4">{linha.indicada.nome}</td>
                   <td className="pr-4">{linha.indicada.dono.email ?? "—"}</td>
                   <td className="pr-4">{data.format(new Date(linha.em))}</td>
+                  <td className="pr-4">{comissao ? (comissao.paga ? t("Sim") : t("Não")) : "—"}</td>
+                  <td className="pr-4">{comissao ? formatCents(comissao.comissaoCents, comissao.moeda) : "—"}</td>
                   <td className="py-1">{link ? <CopiarLinkDeIndicacao link={link} /> : "—"}</td>
                 </tr>
               );
