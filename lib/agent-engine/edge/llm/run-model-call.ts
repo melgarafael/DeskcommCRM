@@ -2138,7 +2138,7 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
         input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_cents, latency_ms,
         status, origem_da_escolha, agent_id,
         passos, entrada_do_primeiro_passo, chars_sistema, chars_ferramentas, chars_mensagens,
-        partes_de_midia, prefixo_hash, cache_write_1h_tokens, preview_run_id, motivo_da_queda)
+        partes_de_midia, prefixo_hash, cache_write_1h_tokens, motivo_da_queda, preview_run_id)
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'ok', $14, $15,
         $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)
      returning id`,
@@ -2170,12 +2170,13 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
       // Provedor sem a divisão (nenhum passo com `cache_creation`) grava nulo —
       // "não medido", nunca 0. Os outros escritores de `llm_calls` também.
       usage.cacheWrite1hTokens ?? null,
-      // #4426: na prévia, o run que guarda a pergunta e a resposta do teste.
-      input.previewRunId ?? null,
       // #6304: a linha de sucesso da queda na reserva da assinatura guarda por
       // que a assinatura saiu (`limite_de_uso`, `token_expirado`…). Nula fora
       // da queda — inclusive quando a reserva nunca foi acionada.
       motivoDaQuedaQueCaiu(),
+      // #4426: na prévia, o run que guarda a pergunta e a resposta do teste.
+      // Fica como ÚLTIMA coluna do INSERT: é a chave que a soma do fechamento usa.
+      input.previewRunId ?? null,
     ],
   );
 
@@ -2370,8 +2371,8 @@ async function registrarFalha(
        (organization_id, contact_id, job_id, variant_id, purpose, provider, model,
         input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_cents, latency_ms,
         status, error_code, error_message, http_status, origem_da_escolha, agent_id,
-        preview_run_id, motivo_da_queda)
-     values ($1, $2, $3, $4, $5, $6, $7, $15, $16, $17, $18, $19, $8, 'erro', $9, $10, $11, $12, $13, $14, $20)`,
+        motivo_da_queda, preview_run_id)
+     values ($1, $2, $3, $4, $5, $6, $7, $15, $16, $17, $18, $19, $8, 'erro', $9, $10, $11, $12, $13, $20, $14)`,
     [
       d.input.tenantId,
       d.input.leadId ?? null,
