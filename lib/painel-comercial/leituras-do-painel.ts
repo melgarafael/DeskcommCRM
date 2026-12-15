@@ -22,13 +22,23 @@ import type { Db } from "@/lib/db";
 import { dbDoPainel, lembrar } from "./cache";
 import { lerDisparos, type CampanhaDeDisparo } from "./disparos";
 import type { Base, JanelaDoPainel } from "./funil";
-import { lerBase, nomesDeUsuarios } from "./leitura";
+import { lerBaseDaJanela, lerBaseFixa, nomesDeUsuarios } from "./leitura";
 import { consultarLigacoes, type ResumoDasLigacoes } from "./ligacoes";
 
 const datas = (janela: JanelaDoPainel) => [janela.inicio.toISOString(), janela.fim.toISOString()];
 
-export function baseDoPainel(db: Db, organizationId: string, janela: JanelaDoPainel): Promise<Base> {
-  return lembrar(organizationId, ["base", ...datas(janela)], () => lerBase(dbDoPainel(db), organizationId, janela));
+/**
+ * A base em duas entradas do cache: leads, etapas e funis (que não dependem do
+ * período) numa chave SEM datas, aproveitada por todos os períodos — é a parte
+ * grande, e assim existe uma cópia por organização, não uma por período; e as
+ * entradas em etapa + o log da roleta, por janela.
+ */
+export async function baseDoPainel(db: Db, organizationId: string, janela: JanelaDoPainel): Promise<Base> {
+  const [fixa, daJanela] = await Promise.all([
+    lembrar(organizationId, ["base-fixa"], () => lerBaseFixa(dbDoPainel(db), organizationId)),
+    lembrar(organizationId, ["base-da-janela", ...datas(janela)], () => lerBaseDaJanela(dbDoPainel(db), organizationId, janela)),
+  ]);
+  return { ...fixa, ...daJanela };
 }
 
 export function ligacoesDoPainel(

@@ -26,9 +26,24 @@ import { ATIVIDADE_DA_ROLETA, CAMPO_CORRETOR_NOME } from "./roleta-servidor";
 
 const iso = (coluna: string) => `to_char(${coluna} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`;
 
+/** A parte da base que NÃO depende do período: leads, etapas e funis. */
+export type BaseFixa = Pick<Base, "leads" | "etapas" | "funis">;
+/** A parte da base que depende do período: entradas em etapa e o log da roleta até o fim. */
+export type BaseDaJanela = Pick<Base, "entradas" | "atribuicoes">;
+
+/**
+ * A base inteira, como sempre foi. Dividida em duas metades para o cache do
+ * painel (`leituras-do-painel.ts`) guardar os leads UMA vez por organização,
+ * e não uma cópia por período pedido.
+ */
 export async function lerBase(db: Db, organizationId: string, janela: JanelaDoPainel): Promise<Base> {
+  const [fixa, daJanela] = await Promise.all([lerBaseFixa(db, organizationId), lerBaseDaJanela(db, organizationId, janela)]);
+  return { ...fixa, ...daJanela };
+}
+
+export async function lerBaseFixa(db: Db, organizationId: string): Promise<BaseFixa> {
   const chaves = [...CAMPOS_DE_ORIGEM, CAMPO_CORRETOR_NOME];
-  const [leads, mudancas, nascimentos, etapas, funis, atribuicoes] = await Promise.all([
+  const [leads, etapas, funis] = await Promise.all([
     db.query<LeadDoPainel>(
       `select id::text as id, pipeline_id::text as pipeline_id, stage_id::text as stage_id, status,
               coalesce(tags, '{}') as tags, source, lost_reason, lost_from_stage_id::text as lost_from_stage_id,
@@ -41,6 +56,24 @@ export async function lerBase(db: Db, organizationId: string, janela: JanelaDoPa
         where organization_id = $1`,
       [organizationId, chaves],
     ),
+    db.query<EtapaDoPainel>(
+      `select id::text as id, pipeline_id::text as pipeline_id, name as nome, position as posicao, is_won, is_lost
+         from public.crm_stages
+        where organization_id = $1 and not is_archived`,
+      [organizationId],
+    ),
+    db.query<FunilDoPainel>(
+      `select id::text as id, name as nome, position as posicao
+         from public.crm_pipelines
+        where organization_id = $1 and not is_archived`,
+      [organizationId],
+    ),
+  ]);
+  return { leads, etapas, funis };
+}
+
+export async function lerBaseDaJanela(db: Db, organizationId: string, janela: JanelaDoPainel): Promise<BaseDaJanela> {
+  const [mudancas, nascimentos, atribuicoes] = await Promise.all([
     db.query<EntradaDeEtapa>(
       `select lead_id::text as lead_id,
               coalesce(payload->>'to_stage_id', payload->>'para') as stage_id,
@@ -72,18 +105,6 @@ export async function lerBase(db: Db, organizationId: string, janela: JanelaDoPa
           and l.created_at >= $2::timestamptz and l.created_at < $3::timestamptz`,
       [organizationId, janela.inicio.toISOString(), janela.fim.toISOString()],
     ),
-    db.query<EtapaDoPainel>(
-      `select id::text as id, pipeline_id::text as pipeline_id, name as nome, position as posicao, is_won, is_lost
-         from public.crm_stages
-        where organization_id = $1 and not is_archived`,
-      [organizationId],
-    ),
-    db.query<FunilDoPainel>(
-      `select id::text as id, name as nome, position as posicao
-         from public.crm_pipelines
-        where organization_id = $1 and not is_archived`,
-      [organizationId],
-    ),
     // O log da roleta até o fim da janela: o ranking credita cada visita ao
     // corretor vigente NA DATA dela. Só o nome gravado na linha, nada do lead.
     db.query<AtribuicaoDoLog>(
@@ -93,7 +114,7 @@ export async function lerBase(db: Db, organizationId: string, janela: JanelaDoPa
       [organizationId, ATIVIDADE_DA_ROLETA, janela.fim.toISOString()],
     ),
   ]);
-  return { leads, entradas: [...mudancas, ...nascimentos.filter((n) => n.stage_id)], etapas, funis, atribuicoes };
+  return { entradas: [...mudancas, ...nascimentos.filter((n) => n.stage_id)], atribuicoes };
 }
 
 /**

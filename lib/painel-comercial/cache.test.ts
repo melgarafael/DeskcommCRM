@@ -66,6 +66,17 @@ describe("cache das leituras do painel", () => {
     expect(consultas).toHaveLength(depoisDaPrimeira);
   });
 
+  it("os leads são lidos uma vez por organização, não uma por período", async () => {
+    const { db, consultas } = bancoQueConta();
+    const outra = { inicio: new Date("2026-11-01T03:00:00Z"), fim: new Date("2026-12-01T03:00:00Z") };
+    await baseDoPainel(db, ORG_A, JANELA);
+    await baseDoPainel(db, ORG_A, outra);
+    const leads = consultas.filter((c) => c.sql.includes("from public.crm_leads") && c.sql.includes("as campos"));
+    expect(leads).toHaveLength(1);
+    // As 3 da janela, uma vez por período; as 3 fixas, uma vez só.
+    expect(consultas).toHaveLength(9);
+  });
+
   it("o TTL vence e a leitura volta ao banco", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-15T12:00:00Z"));
@@ -225,6 +236,34 @@ describe("semáforo das consultas", () => {
     await umTick();
     expect(pendentes).toHaveLength(LIMITE_DE_CONSULTAS);
     expect(semaforoDoPainel().naFila()).toBe(4);
+    while (pendentes.length) {
+      pendentes.shift()!();
+      await umTick();
+    }
+    await Promise.all(consultas);
+    expect(semaforoDoPainel().emUso()).toBe(0);
+  });
+
+  it("outra cópia do módulo (bundler) reconhece a porta já embrulhada e não pega segunda vaga", async () => {
+    const pendentes: (() => void)[] = [];
+    const db: Db = {
+      query: <T,>() =>
+        new Promise<T[]>((resolve) => {
+          pendentes.push(() => resolve([]));
+        }),
+      queryOne: async <T,>() => null as T | null,
+    };
+    const daPrimeira = dbDoPainel(db);
+    vi.resetModules();
+    const segunda = await import("./cache");
+    expect(segunda.dbDoPainel).not.toBe(dbDoPainel);
+    expect(segunda.dbDoPainel(daPrimeira)).toBe(daPrimeira);
+
+    // Embrulhada pela segunda cópia, o teto cheio ainda anda (com vaga dupla, travaria).
+    const porta = segunda.dbDoPainel(daPrimeira);
+    const consultas = Array.from({ length: LIMITE_DE_CONSULTAS * 2 }, () => porta.query("select 1"));
+    await umTick();
+    expect(pendentes).toHaveLength(LIMITE_DE_CONSULTAS);
     while (pendentes.length) {
       pendentes.shift()!();
       await umTick();

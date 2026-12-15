@@ -45,8 +45,10 @@ export const TTL_DO_CACHE_MS = 3 * 60_000;
 
 /**
  * Teto de resultados guardados no processo, para a memória não crescer sem
- * limite (cada base de leads de uma organização grande tem alguns MB). Passou
- * do teto, sai o usado há mais tempo.
+ * limite. Passou do teto, sai o usado há mais tempo. A parte grande (todos os
+ * leads da organização, alguns MB numa organização grande) tem UMA entrada por
+ * organização, sem datas na chave (`baseDoPainel`); as entradas por período
+ * são só o que cai na janela.
  */
 export const MAX_ENTRADAS_NO_CACHE = 30;
 
@@ -181,7 +183,18 @@ export function invalidarCacheDoPainel(organizationId: string): void {
 
 // ─── A porta com vez ────────────────────────────────────────────────────────
 
+/**
+ * A marca da porta já embrulhada. `Symbol.for` (registro global), e não
+ * `instanceof`: o bundler pode carregar duas cópias deste módulo (ver o
+ * cabeçalho), cada uma com a sua classe, e o semáforo é um só. Uma cópia
+ * embrulhando a porta da outra faria a consulta segurar uma vaga e esperar
+ * outra no mesmo semáforo — com o teto cheio assim, tudo para.
+ */
+const MARCA_DA_PORTA_COM_VEZ = Symbol.for("deskcomm.painel-comercial.porta-com-vez");
+
 class PortaComVez implements Db {
+  readonly [MARCA_DA_PORTA_COM_VEZ] = true;
+
   constructor(readonly original: Db) {}
 
   query<T>(sql: string, parametros?: Parametros): Promise<T[]> {
@@ -199,5 +212,5 @@ class PortaComVez implements Db {
  * consulta nunca pega duas vagas (o que travaria tudo com o teto cheio).
  */
 export function dbDoPainel(db: Db): Db {
-  return db instanceof PortaComVez ? db : new PortaComVez(db);
+  return (db as Partial<Record<typeof MARCA_DA_PORTA_COM_VEZ, unknown>>)[MARCA_DA_PORTA_COM_VEZ] === true ? db : new PortaComVez(db);
 }
