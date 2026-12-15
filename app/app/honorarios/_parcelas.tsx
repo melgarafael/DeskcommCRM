@@ -147,7 +147,7 @@ export function Parcelas({
             {lista.map((p) => (
               <tr key={p.id} className="border-b border-border/60" data-testid={`parcela-${p.id}`}>
                 <td className="py-1 text-text-muted">#{p.numero}</td>
-                <td className="py-1">{new Date(p.vencimento).toLocaleDateString(tagDoIdioma)}</td>
+                <td className="py-1">{new Date(p.vencimento).toLocaleDateString(tagDoIdioma, { timeZone: "UTC" })}</td>
                 <td className="py-1 text-right tabular-nums">
                   {formatCents(p.valor_cents, p.currency)}
                 </td>

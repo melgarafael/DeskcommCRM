@@ -39,6 +39,13 @@ import { ParProvedorModeloInvalidoError, validarParProvedorModelo } from '@/lib/
 import { decidirQuedaDoProvedor, decidirQuedaDoModeloDeReserva, type MotivoDaQueda } from '@/lib/ai/pontos/reserva-da-assinatura';
 import { scrubMessage } from '@/lib/sentry/scrub';
 import { identificarConteudoBloqueado } from './conteudo-bloqueado';
+import {
+  LlmBudgetExceededError,
+  LlmEnderecoExigeChaveDaEmpresaError,
+  limitarMensagemDoProvedor,
+  normalizarErroDoProvedor,
+  redigirSegredoDoProvedor,
+} from './erro-do-provedor';
 
 import type { Logger } from '../../obs/logger';
 import { ehPontoDoAssistente } from '@/lib/assistente-gerencial/pontos';
@@ -102,27 +109,7 @@ export type { ModelMessage, ToolSet } from 'ai';
 export type { LlmEdgeConfig } from './credentials';
 export { llmEdgeConfigFromEnv, LlmNotConfiguredError } from './credentials';
 
-/** Teto mensal da org esgotado — runs recusados ANTES do provider (zero tokens). */
-export class LlmBudgetExceededError extends Error {
-  override readonly name = 'llm_budget_exceeded';
-  /**
-   * Veto PERMANENTE de negócio, não incidente de sistema — tentar de novo daqui
-   * a um minuto dá o mesmo resultado, porque o gasto não diminui sozinho.
-   *
-   * Quem lê isto é a fila (`workers/agent-worker/main.ts`), para mandar o job
-   * ao `cancelJob` em vez do `failJob`: sem isso, um bloqueio produz N conversas
-   * × `max_attempts` tentativas e N alertas CRÍTICOS `job_dead` sem dedup,
-   * afogando o único `budget_exceeded` — que é o alerta que explica. O
-   * REPONTAMENTO da fila é da onda seguinte; o rótulo entra aqui, com o erro.
-   */
-  readonly terminal = true;
-  /** `motivo` só muda no teto do PLANO (`MOTIVO_TETO_DO_PLANO`); o padrão é o do orçamento da org. */
-  constructor(
-    motivo = 'orçamento mensal de IA da organização atingido — chamada recusada antes de sair byte para o provedor; ajuste o teto em Uso de IA › Orçamento, desligue a proteção, ou aguarde a virada do mês (agent_inbox_items kind=budget_exceeded)',
-  ) {
-    super(motivo);
-  }
-}
+export { LlmBudgetExceededError, LlmEnderecoExigeChaveDaEmpresaError } from './erro-do-provedor';
 
 /**
  * A ASSINATURA FALHOU E NÃO HÁ PARA ONDE CAIR (#3371) — a conversa vai para uma
@@ -170,34 +157,6 @@ export class LlmModelNotEnabledError extends Error {
   override readonly name = 'llm_model_not_enabled';
   constructor(model: string) {
     super(`modelo não habilitado para a org (enabled_models): ${model}`);
-  }
-}
-
-/**
- * Endereço próprio escolhido pela ORGANIZAÇÃO + chave da INSTALAÇÃO: a chamada
- * é recusada antes de sair byte (decisão 22-a do dono do produto).
- *
- * A mensagem é a instrução, numa linha só, porque é ela que chega a quem opera
- * por três caminhos: a tela de Execuções (via `llm_calls.error_message`), o
- * ensaio do agente (que mostra o erro na tela) e o `job_dead` da fila, que
- * guarda a primeira linha de `last_error` no corpo do aviso.
- *
- * NÃO é `terminal`, e isso é escolha: `terminal` manda a fila cancelar o job
- * sem retry, e a fila só pode fazer isso com segurança porque o orçamento tem
- * a escolta de handoff em `runAgentTurn` — este erro não tem. Sem a escolta, o
- * job cancelado deixaria a conversa sem resposta e sem ninguém. Como erro
- * comum, ele segue o mesmo caminho dos irmãos de configuração
- * (`LlmNotConfiguredError`, `LlmModelNotEnabledError`): a fila tenta de novo
- * com espera crescente — quem corrigir a configuração nesse intervalo tem a
- * conversa respondida — e, esgotadas as tentativas, o `job_dead` leva esta
- * frase como motivo.
- */
-export class LlmEnderecoExigeChaveDaEmpresaError extends Error {
-  override readonly name = 'llm_endereco_exige_chave_da_empresa';
-  constructor() {
-    super(
-      'o endereço de IA configurado para esta empresa só é usado com a chave dela, e ela não tem chave cadastrada para este provedor — a chave da instalação não é enviada a endereço escolhido pela empresa; cadastre a chave da empresa em Agente de IA › Provedores, ou tire o endereço próprio para voltar ao provedor padrão da instalação',
-    );
   }
 }
 
@@ -2293,94 +2252,15 @@ function comCausaDaPrincipal(falhaDaReserva: unknown, falhaDaPrincipal: unknown)
  * "por que o funcionário não responde" teria uma classificação própria, e as
  * duas telas dariam nomes diferentes ao mesmo erro do provedor.
  */
-/**
- * O status HTTP de uma falha do provedor, inclusive quando ela chega EMBRULHADA.
- *
- * O `generateText` tenta de novo sozinho (`maxRetries`, padrão 2) as falhas
- * retentáveis — justamente 429 e 5xx — e, ao desistir, lança um `RetryError`
- * SEM `statusCode`: o status mora em `lastError` (e em `errors[]`). Ler só o
- * topo devolvia `null` para cota e provedor fora, e com isso a reserva de
- * modelo configurada nunca assumia nesses dois casos (prova de tela do #4617)
- * e a tela de Execuções mostrava 503 como "erro desconhecido".
- */
-function statusHttpDoErro(err: unknown, profundidade = 0): number | null {
-  if (!err || typeof err !== 'object' || profundidade > 3) return null;
-  const e = err as {
-    statusCode?: unknown;
-    status?: unknown;
-    lastError?: unknown;
-    errors?: unknown;
-    cause?: unknown;
-  };
-  if (typeof e.statusCode === 'number') return e.statusCode;
-  if (typeof e.status === 'number') return e.status;
-  if (e.lastError) return statusHttpDoErro(e.lastError, profundidade + 1);
-  if (Array.isArray(e.errors) && e.errors.length > 0) {
-    return statusHttpDoErro(e.errors[e.errors.length - 1], profundidade + 1);
-  }
-  if (e.cause) return statusHttpDoErro(e.cause, profundidade + 1);
-  return null;
-}
-
 export function normalizarErro(err: unknown): {
   error_code: string;
   error_message: string;
   http_status: number | null;
 } {
-  const bloqueio = identificarConteudoBloqueado(err);
-  if (bloqueio) return { error_code: 'conteudo_bloqueado', error_message: bloqueio.message, http_status: bloqueio.statusCode ?? null };
-  const bruto = err instanceof Error ? err.message : String(err);
-  const status = statusHttpDoErro(err);
-
-  // O único erro deste seam que NÃO vem do provedor: a recusa é NOSSA, e é
-  // deliberada. Casada pela CLASSE e não por regex, porque aqui não há três
-  // grafias de fornecedor para reconciliar — há um objeto que nós mesmos
-  // construímos. Sem este ramo a tela de Execuções mostraria "Não conseguimos
-  // classificar esta falha" no caso mais bem explicado do produto.
-  if (err instanceof LlmBudgetExceededError) {
-    return { error_code: 'orcamento_esgotado', error_message: redigirMensagemDoProvedor(bruto), http_status: null };
-  }
-  // A outra recusa nossa: endereço da empresa com a chave da instalação.
-  if (err instanceof LlmEnderecoExigeChaveDaEmpresaError) {
-    return {
-      error_code: 'endereco_exige_chave_da_empresa',
-      error_message: redigirMensagemDoProvedor(bruto),
-      http_status: null,
-    };
-  }
-
-  let codigo = 'erro_desconhecido';
-  if (status === 401 || status === 403 || /unauthor|invalid.*api.?key|authentication|incorrect api key/i.test(bruto)) {
-    codigo = 'credencial_recusada';
-  } else if (status === 404 || /model.*not.*found|does not exist/i.test(bruto)) {
-    codigo = 'modelo_inexistente';
-  } else if (status === 429 || /rate.?limit|quota|insufficient.*credit|credit balance is too low|no credits remaining/i.test(bruto)) {
-    // A Anthropic diz "sem crédito" com 400 ("Your credit balance is too low…"),
-    // o mesmo status de um pedido malformado — só a frase distingue. Sem ela a
-    // tela de Execuções mostrava "erro desconhecido" no caso mais fácil de
-    // resolver (recarregar). A espera pela recarga é da fila: `espera-de-saldo.ts`.
-    codigo = 'limite_ou_saldo';
-  } else if ((status !== null && status >= 500) || /timeout|ECONNREFUSED|fetch failed|network/i.test(bruto)) {
-    codigo = 'provedor_indisponivel';
-  } else if (/tool|function.?call/i.test(bruto)) {
-    codigo = 'modelo_sem_ferramentas';
-  }
-
-  return {
-    error_code: codigo,
-    // Redigida E truncada. O comentário anterior dizia "sem
-    // prompt/resposta/chave" e o único tratamento era o `slice` — a garantia
-    // estava escrita e não existia, que é pior que não existir e ninguém
-    // achar que existe.
-    //
-    // A mensagem crua do provedor vai para `llm_calls.error_message`, sai no
-    // JSON de `GET /api/v1/ai/runs` e é renderizada na tela de Execuções para
-    // qualquer `manager` da organização. Um endpoint OpenAI-compatível
-    // apontado por `base_url` — caminho que o painel de provedores abre — pode
-    // ecoar no corpo de erro o header de autorização ou o prompt recebido.
-    error_message: redigirMensagemDoProvedor(bruto),
-    http_status: typeof status === 'number' ? status : null,
-  };
+  // #6305: a regra pura (corpo da recusa, status, redação de segredo e teto)
+  // mora em `erro-do-provedor.ts`; aqui entra só a metade que conhece o
+  // `scrubMessage` (PII de titular), somada à redação de segredo.
+  return normalizarErroDoProvedor(err, redigirMensagemDoProvedor);
 }
 
 /**
@@ -2388,22 +2268,11 @@ export function normalizarErro(err: unknown): {
  * dado do titular. Trunca DEPOIS de redigir — cortar antes deixaria meia chave
  * passar, e meia chave ainda identifica de quem ela é.
  *
- * Os padrões de chave (`sk-…`, `Bearer …`) vêm daqui e não do
- * `lib/sentry/scrub.ts` porque lá o alvo é PII de titular; os dois se somam.
+ * Os padrões de chave (`sk-…`, `Bearer …`) vêm de `erro-do-provedor.ts` e não
+ * do `lib/sentry/scrub.ts` porque lá o alvo é PII de titular; os dois se somam.
  */
 export function redigirMensagemDoProvedor(bruto: string): string {
-  const semSegredo = bruto
-    // Chaves de API dos provedores que este produto fala: `sk-ant-…`,
-    // `sk-or-v1-…`, `sk-proj-…`, `sk-…`, e as do Google (`AIza…`).
-    .replace(/\bsk-[A-Za-z0-9_-]{8,}/g, '[CHAVE]')
-    .replace(/\bAIza[A-Za-z0-9_-]{10,}/g, '[CHAVE]')
-    // A do Jev (`apikey_<hex>_<hex>`), que não tem `sk-` e aparece solta.
-    .replace(/\bapikey_[A-Za-z0-9_]{16,}/g, '[CHAVE]')
-    // O header inteiro, em qualquer caixa, com ou sem `Authorization:` na
-    // frente — é assim que ele costuma aparecer ecoado num corpo de erro.
-    .replace(/\b[Bb]earer\s+[A-Za-z0-9._-]{8,}/g, 'Bearer [CHAVE]')
-    .replace(/\b(x-api-key|api[-_]?key|authorization)\b\s*[:=]\s*\S+/gi, '$1: [CHAVE]');
-  return scrubMessage(semSegredo).slice(0, 500);
+  return limitarMensagemDoProvedor(scrubMessage(redigirSegredoDoProvedor(bruto)));
 }
 
 /**

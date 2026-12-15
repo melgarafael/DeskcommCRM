@@ -3031,6 +3031,9 @@ export const DICIONARIO: Traducoes = {
   Responder: { es: "Responder" },
   "Nota interna": { es: "Nota interna" },
   "Escreva uma mensagem…": { es: "Escribe un mensaje…" },
+  // O rótulo curto das larguras em que o completo não cabe (#6181). Mesma
+  // frase-chave do `aria-label` do campo: encurtar não muda o que ele diz.
+  "Mensagem…": { es: "Mensaje…" },
   "Escreva uma nota interna… (só o time vê)": {
     es: "Escribe una nota interna… (solo la ve el equipo)",
   },
@@ -14459,7 +14462,7 @@ export const DICIONARIO: Traducoes = {
   "Excluindo…": { es: "Eliminando…" },
   "Excluir contato": { es: "Eliminar contacto" },
   "Excluir contato?": { es: "¿Eliminar contacto?" },
-  "Fluxo de follow-up": { es: "Flujo de follow-up" },
+  "Fluxo de follow-up": { es: "Flujo de seguimiento" },
   "Fluxo excluído.": { es: "Flujo eliminado." },
   "Iniciar conversa com": { es: "Iniciar conversación con" },
   "Iniciar conversa no Inbox": { es: "Iniciar conversación en el Inbox" },
@@ -25167,6 +25170,33 @@ export const DICIONARIO: Traducoes = {
   "Abrir agenda Feegow": { es: "Abrir la agenda de Feegow" },
   "Consulte a equipe responsável pela agenda da clínica.": { es: "Consulta con el equipo responsable de la agenda de la clínica." },
   "Consultar locais de atendimento": { es: "Consultar consultorios" },
+  // #5411 — inscrição em lote pela barra do quadro.
+  "Inscrever em follow-up…": { es: "Inscribir en seguimiento…" },
+  "Inscrever em follow-up": { es: "Inscribir en seguimiento" },
+  "O início de cada inscrição é distribuído por número e por dia, a partir de amanhã, no fuso da organização. Veja a prévia antes de confirmar.": {
+    es: "El inicio de cada inscripción se distribuye por número y por día, a partir de mañana, en la zona horaria de la organización. Consulta la vista previa antes de confirmar.",
+  },
+  "Por dia": { es: "Por día" },
+  "Hora inicial": { es: "Hora inicial" },
+  "Hora final": { es: "Hora final" },
+  "Confirmar inscrição": { es: "Confirmar inscripción" },
+  "{n} inscritos, {r} recusados.": { es: "{n} inscritos, {r} rechazados." },
+  "{item}: {motivo}": { es: "{item}: {motivo}" },
+  "Negócio sem contato vinculado.": { es: "Negocio sin contacto vinculado." },
+  "Contato já está em um follow-up ativo.": { es: "El contacto ya está en un seguimiento activo." },
+  "Fluxo de follow-up inativo.": { es: "Flujo de seguimiento inactivo." },
+  "Este fluxo não aceita inscrição em lote.": { es: "Este flujo no acepta inscripción en lote." },
+  "Motivo não informado.": { es: "Motivo no informado." },
+  "{n} contatos em {numero}: {porDia} por dia, {dias} dia(s), a partir de {inicio}.": {
+    es: "{n} contactos en {numero}: {porDia} por día, {dias} día(s), a partir de {inicio}.",
+  },
+  "Não foi possível calcular a prévia.": { es: "No se pudo calcular la vista previa." },
+  "Não foi possível carregar os fluxos.": { es: "No se pudieron cargar los flujos." },
+  "Não foi possível inscrever o lote.": { es: "No se pudo inscribir el lote." },
+  "Fuso horário inexistente.": { es: "Zona horaria inexistente." },
+  "Não foi possível ler o fuso da organização.": {
+    es: "No se pudo leer la zona horaria de la organización.",
+  },
   // #5355/#5410 — o seletor da faixa da nota: «Faixa» é o nome do campo e
   // «Escolha a faixa» é o vazio do seletor. «Rango» é o termo usado no CRM
   // em espanhol para a faixa de uma nota, não a tradução de palavra isolada.
