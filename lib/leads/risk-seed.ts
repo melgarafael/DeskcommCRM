@@ -76,7 +76,7 @@ export interface ResultadoDoSeed {
 }
 
 /** Teto de páginas do radar: 50 páginas de 1.000 = 50 mil negócios por organização. */
-export const LIMITE_DE_PAGINAS_DO_RADAR = 50;
+const LIMITE_DE_PAGINAS_DO_RADAR = 50;
 
 interface LeadRow {
   id: string;

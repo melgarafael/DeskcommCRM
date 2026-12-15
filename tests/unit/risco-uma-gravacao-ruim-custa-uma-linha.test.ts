@@ -72,10 +72,13 @@ function adminDuble() {
       }
       if (tabela === "crm_lead_risk_states") {
         return {
-          // Leitura PAGINADA (`.order().range()`): nenhum estado gravado, fim provado por count 0.
+          // Leitura PAGINADA por lote de ids (`.in().order().range()`): nenhum
+          // estado gravado, fim provado por count 0.
           select: () => ({
             eq: () => ({
-              order: () => ({ range: async () => ({ data: [], error: null, count: 0 }) }),
+              in: () => ({
+                order: () => ({ range: async () => ({ data: [], error: null, count: 0 }) }),
+              }),
             }),
           }),
           upsert: async (linha: { lead_id: string }) => {
