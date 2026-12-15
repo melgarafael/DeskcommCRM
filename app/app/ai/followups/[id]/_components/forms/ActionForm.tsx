@@ -23,7 +23,7 @@ import {
   tipoDaMidiaDoPasso,
 } from "@/lib/followup/midia-do-passo";
 import type { VariavelDoModelo } from "@/lib/followup/modelos-aprovados";
-import { MODOS_DA_ACAO, opcoes, type ModoDaAcao } from "@/lib/followup/vocabulario";
+import { ENVIAR_COMO, MODOS_DA_ACAO, opcoes, type ModoDaAcao } from "@/lib/followup/vocabulario";
 import { camposDoFunil, camposPorEscopo } from "@/lib/leads/campos-do-funil";
 import { Plus, Trash } from "@/lib/ui/icons";
 import { eCuringa, variavelDoCatalogo, variaveisDe } from "@/lib/variaveis/catalogo";
@@ -723,7 +723,7 @@ export function ActionForm({
                       {escolhaPossivel === "figurinha" ? t("Imagem comum") : t("Vídeo comum")}
                     </SelectItem>
                     <SelectItem value={escolhaPossivel}>
-                      {escolhaPossivel === "figurinha" ? t("Figurinha") : t("Vídeo bolinha (nota de vídeo)")}
+                      {t(ENVIAR_COMO[escolhaPossivel])}
                     </SelectItem>
                   </SelectContent>
                 </Select>
