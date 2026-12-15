@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
 import type { ApiSuccess } from "@/lib/api/wrappers";
+import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import type { NegocioParaProposta } from "@/lib/propostas/buscar-negocios";
 import {
   rotuloDaVariavel,
@@ -238,7 +239,7 @@ export function EditorDeModelo({
               <div className="flex gap-2"><Input aria-label={t("Buscar negócio para prévia")} value={buscaNegocio} onChange={(e) => setBuscaNegocio(e.target.value)} /><Button type="button" variant="outline" onClick={() => void buscarNegocios()}>{t("Buscar")}</Button></div>
               {negocios ? <select className="w-full rounded-md border bg-background p-2 text-sm" aria-label={t("Negócio para prévia")} disabled={gerandoPrevia} value={negocioPrevia} onChange={(e) => { setNegocioPrevia(e.target.value); setPdfPrevia(null); }}>
                 <option value="">{t("Selecione o negócio")}</option>
-                {negocios.map((n) => <option key={n.id} value={n.id}>{n.title ?? n.contact?.display_name ?? n.contact?.name ?? t("Negócio sem nome")}</option>)}
+                {negocios.map((n) => <option key={n.id} value={n.id}>{n.title ?? nomeDoContato(n.contact) ?? t("Negócio sem nome")}</option>)}
               </select> : null}
               <Button type="button" variant="outline" disabled={!negocioPrevia || gerandoPrevia} onClick={() => void gerarPrevia()}>{gerandoPrevia ? t("Gerando…") : t("Gerar prévia em PDF")}</Button>
               {pdfPrevia ? <a className="ml-3 text-sm underline" href={pdfPrevia} target="_blank" rel="noreferrer">{t("Abrir prévia em PDF")}</a> : null}
