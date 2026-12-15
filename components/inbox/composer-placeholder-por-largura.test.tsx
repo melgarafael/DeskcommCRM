@@ -111,12 +111,15 @@ class ResizeObserverFalso {
 
   constructor(cb: ResizeObserverCallback) {
     this.cb = cb;
+  }
+
+  // O callback só fica armado quando o campo é OBSERVADO: sem o `observe()`
+  // o hook não acompanharia o redimensionamento, e o teste tem de ver isso.
+  observe() {
     avisarResize = () => {
       this.cb([], this as unknown as ResizeObserver);
     };
   }
-
-  observe() {}
   unobserve() {}
   disconnect() {}
 }
