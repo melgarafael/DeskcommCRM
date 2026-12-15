@@ -245,7 +245,21 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
   ref,
 ) {
   const t = useT();
-  const [text, setText] = useState(rascunhoGuardado?.texto ?? initialDraft);
+  const [text, setTextEstado] = useState(rascunhoGuardado?.texto ?? initialDraft);
+  /**
+   * Espelho SÍNCRONO do campo (#6262).
+   *
+   * Uma falha de envio pode chegar antes de o React confirmar o `setText("")`
+   * do `handleSubmit` (e o mock síncrono dos testes é justamente esse caso).
+   * Ler o DOM ou o estado defasado duplicaria o texto restaurado; o ref
+   * acompanha cada `setText` na hora, inclusive os funcionais.
+   */
+  const textoAtual = useRef(text);
+  function setText(valor: string | ((atual: string) => string)): void {
+    const proximo = typeof valor === "function" ? valor(textoAtual.current) : valor;
+    textoAtual.current = proximo;
+    setTextEstado(proximo);
+  }
   const previewRef = useRef<AttachmentPreviewHandle | null>(null);
   const enviandoAnexos = useRef(false);
   // O aviso some no primeiro ENVIO: depois do clique o rascunho foi usado, e
@@ -355,6 +369,19 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
     currentReply.current = respondendo;
   }, [respondendo]);
   const taRef = useRef<HTMLTextAreaElement | null>(null);
+  /**
+   * #6262 — FILA DE RESTAURAÇÃO dos envios sobrepostos.
+   *
+   * Cada envio recebe a sua ordem de submissão. Quando um deles falha, o texto
+   * entra nesta fila e o campo é recomposto na ordem de ENVIO (não na ordem em
+   * que as respostas chegaram) acima do rascunho que já está sendo digitado.
+   * Assim A e B que falham voltam como `A\nB\nC` nas duas ordens de resposta, e
+   * o texto de um envio aceito nunca entra na fila. A fila é zerada a cada novo
+   * envio porque o que já foi restaurado no campo vira parte do texto enviado.
+   */
+  const proximoEnvio = useRef(0);
+  const restauracao = useRef<Array<{ ordem: number; texto: string; mencoes: MencaoEscolhida[] }>>([]);
+  const mencoesRestauradas = useRef<MencaoEscolhida[]>([]);
   const send = useSendMessage();
   const upload = useUploadMedia();
   const createNote = useCreateNote();
@@ -612,6 +639,31 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
     });
   }
 
+  /**
+   * Devolve ao campo o texto de UM envio que falhou, mantendo os que já
+   * falharam em ordem de submissão e o rascunho atual por último (#6262).
+   */
+  function restaurarEnvioFalho(entrada: {
+    ordem: number;
+    texto: string;
+    mencoes: MencaoEscolhida[];
+  }): string {
+    const anteriores = restauracao.current;
+    const prefixoAnterior = anteriores.map((item) => item.texto).join("\n");
+    const atual = textoAtual.current;
+    const rascunho =
+      prefixoAnterior && atual.startsWith(prefixoAnterior)
+        ? atual.slice(prefixoAnterior.length).replace(/^\n/, "")
+        : atual;
+    const novas = [...anteriores, entrada].sort((a, b) => a.ordem - b.ordem);
+    restauracao.current = novas;
+    const prefixoNovo = novas.map((item) => item.texto).join("\n");
+    const restaurado = rascunho ? `${prefixoNovo}\n${rascunho}` : prefixoNovo;
+    setText(restaurado);
+    requestAnimationFrame(() => autoresize());
+    return restaurado;
+  }
+
   function handleSubmit() {
     const legivel = text.trim();
     if (!legivel || (mode === "note" ? isDisabled : envioBarrado)) return;
@@ -639,18 +691,18 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
         ? embutirMencoes(legivel, mencoes)
         : interpolateTemplate(doGrupo.corpo, contato, instanteDoCompositor());
 
+    // Cada envio desta remessa tem a sua ordem na fila de restauração (#6262);
+    // o que já voltou ao campo segue junto no texto que está saindo agora.
+    const ordem = proximoEnvio.current++;
+    restauracao.current = [];
+    mencoesRestauradas.current = [];
+
     setText("");
     // #4148: o clique no "Enviar" deixa o foco no BOTÃO, e este mesmo commit o
     // troca pelo gravador (campo vazio) — o foco cai no `body`. Devolvê-lo ao
     // campo é o que permite a segunda mensagem sem clicar na caixa.
     devolverFocoAoCampo();
 
-    // Se a pessoa já começou a próxima resposta, preserve os dois textos.
-    const restaurar = (current: string) => (current ? `${legivel}\n${current}` : legivel);
-    const restoreOnError = () => {
-      setText(restaurar);
-      requestAnimationFrame(() => autoresize());
-    };
     // As escolhas DESTA nota, guardadas no envio: o campo segue editável
     // durante o envio, e a 1ª tecla poda `mencoes` contra um texto que já não
     // tem o `@Nome` enviado. Sem isto, o retry voltava sem o id e saía como
@@ -662,18 +714,26 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
         { conversation_id: conversationId, body: corpo },
         {
           onError: () => {
-            restoreOnError();
-            // Na FRENTE das atuais: o texto enviado volta antes do novo, e o
-            // `embutirMencoes` pareia ocorrência e escolha por ordem.
-            const restaurado = restaurar(taRef.current?.value ?? "");
+            const filaAnterior = mencoesRestauradas.current;
+            const restaurado = restaurarEnvioFalho({
+              ordem,
+              texto: legivel,
+              mencoes: mencoesEnviadas,
+            });
+            // Na ORDEM DA FILA: o texto restaurado voltou antes do rascunho, e
+            // o `embutirMencoes` pareia ocorrência e escolha por ordem.
+            const daFila = restauracao.current.flatMap((item) =>
+              item.mencoes.map(({ id, nome }) => ({ id, nome })),
+            );
+            mencoesRestauradas.current = daFila;
             setMencoes((atual) =>
               podarMencoes(restaurado, [
                 // Sem `inicio`: o texto restaurado passou pelas edições feitas
                 // DURANTE o envio, e a posição guardada não acompanha esse
                 // texto. Sem posição a poda volta a decidir por presença e a
                 // ordem é a de escolha — o contrato de antes da #2463.
-                ...mencoesEnviadas.map(({ id, nome }) => ({ id, nome })),
-                ...atual.filter((m) => !mencoesEnviadas.includes(m)),
+                ...daFila,
+                ...atual.filter((m) => !filaAnterior.includes(m)),
               ]),
             );
           },
@@ -717,7 +777,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
         // atendente", a faixa diz PARA ONDE IR e trava a caixa — a frase
         // sozinha mandava transferir uma conversa que já é de quem está aqui.
         onError: (erro) => {
-          restoreOnError();
+          restaurarEnvioFalho({ ordem, texto: legivel, mencoes: [] });
           // #4787: a citada foi apagada DEPOIS de escolhida. O servidor recusou
           // (`citacao_apagada`) — e a citação não tem como ficar: sem tirá-la,
           // todo Enter seguinte levaria a mesma recusa e a resposta ficaria
