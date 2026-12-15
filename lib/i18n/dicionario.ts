@@ -17606,6 +17606,7 @@ export const DICIONARIO: Traducoes = {
   "Não há assinatura de webhook para ressincronizar.": { es: "No hay suscripción de webhook para resincronizar." },
   "Nenhum canal social para ressincronizar.": { es: "No hay ningún canal social para resincronizar." },
   "Não foi possível ler o canal para ressincronizar o webhook.": { es: "No se pudo leer el canal para resincronizar el webhook." },
+  "Webhook criado; não foi possível confirmar o estado no CRM.": { es: "Webhook creado; no se pudo confirmar el estado en el CRM." },
   "Configure a integração primeiro.": { es: "Configura la integración primero." },
   "Não foi possível recuperar a assinatura da conexão.": { es: "No se pudo recuperar la suscripción de la conexión." },
   "Receber no atendimento": { es: "Recibir en atención" },

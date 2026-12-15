@@ -7,6 +7,7 @@ import { lerLimiteEstourado } from "@/lib/cobranca/limites";
 import { fecharAvisoDePausaDoCanalArquivado } from "@/lib/channels/central-de-pausa";
 import { resolverSaudeDaConexaoRemovida } from "@/lib/channels/health";
 import { logger } from "@/lib/logger";
+import { EVENTO_DE_COMENTARIO } from "../zernio/comentario";
 import { inboxSupported, SOCIAL_PROVIDER } from "./catalog";
 import { listSocialAccounts, socialRequest, SocialError } from "./client";
 
@@ -142,6 +143,43 @@ export async function socialChannels(db: SupabaseClient, org: string) {
     metadata: row.metadata as Record<string, unknown>,
   }));
 }
+/**
+ * Os eventos que a assinatura de cada canal social recebe. O comentário de post
+ * (`comment.received`, #6283) entra para a automação de comentário (#4075,
+ * #6281): sem ele na assinatura, o provedor nunca entrega o evento e a regra não
+ * dispara numa conta real.
+ */
+export const EVENTOS_DO_WEBHOOK_SOCIAL = [
+  "message.received",
+  "message.sent",
+  "message.delivered",
+  "message.read",
+  "message.failed",
+  EVENTO_DE_COMENTARIO,
+] as const;
+
+/**
+ * A assinatura deste canal já foi criada com a lista atual? Só o CRM sabe: a
+ * listagem `webhooks/settings` não prova quais eventos uma assinatura tem (o
+ * repo só lê `_id`, `url` e `isActive` dela), então a marca é a que o próprio
+ * CRM gravou ao criar. Ausente = assinatura anterior ao #6283.
+ */
+function assinaturaTemOsEventos(metadata: Record<string, unknown> | null | undefined): boolean {
+  const gravados = metadata?.social_webhook_events;
+  return Array.isArray(gravados) && EVENTOS_DO_WEBHOOK_SOCIAL.every((e) => gravados.includes(e));
+}
+
+async function criarAssinatura(key: string, w: { name: string; url: string; secret: string }) {
+  return z
+    .object({ webhook: z.object({ _id: z.string() }) })
+    .parse(
+      await socialRequest(key, "webhooks/settings", {
+        ...w,
+        events: [...EVENTOS_DO_WEBHOOK_SOCIAL],
+        isActive: true,
+      }),
+    ).webhook._id;
+}
 export async function connectSocialInbox(
   db: SupabaseClient,
   org: string,
@@ -242,26 +280,26 @@ export async function connectSocialInbox(
         "O webhook foi desativado pelo provedor. Reative-o após corrigir a falha.",
         409,
       );
-    const webhookId =
-      found?._id ??
-      z.object({ webhook: z.object({ _id: z.string() }) }).parse(
-        await socialRequest(integration.key, "webhooks/settings", {
-          name: `CRM ${account.platform} ${accountId.slice(-8)}`,
-          url: webhookUrl,
-          secret,
-          events: [
-            "message.received",
-            "message.sent",
-            "message.delivered",
-            "message.read",
-            "message.failed",
-          ],
-          isActive: true,
-        }),
-      ).webhook._id;
+    // A achada pode ter nascido com uma lista de eventos mais curta (sem o
+    // comentário, #6283) e a listagem não diz quais ela tem: troca-se por uma
+    // nova. Cria ANTES de apagar, para nunca haver um intervalo sem assinatura.
+    const webhookId = await criarAssinatura(integration.key, {
+      name: `CRM ${account.platform} ${accountId.slice(-8)}`,
+      url: webhookUrl,
+      secret,
+    });
+    if (found)
+      await deleteAtProvider(integration.key, `webhooks/settings?webhookId=${encodeURIComponent(found._id)}`);
     const { error: updateError } = await db
       .from("channel_sessions")
-      .update({ status: "WORKING", metadata: { ...metadata, social_webhook_id: webhookId } })
+      .update({
+        status: "WORKING",
+        metadata: {
+          ...metadata,
+          social_webhook_id: webhookId,
+          social_webhook_events: [...EVENTOS_DO_WEBHOOK_SOCIAL],
+        },
+      })
       .eq("organization_id", org)
       .eq("id", channelId);
     if (updateError)
@@ -332,7 +370,7 @@ export async function ressincronizarAssinaturaSocial(
   if (!canal) throw new SocialError("Nenhum canal social para ressincronizar.", 404);
   const { data, error } = await db
     .from("channel_sessions")
-    .select("webhook_path_token")
+    .select("webhook_path_token, webhook_secret_encrypted")
     .eq("organization_id", org)
     .eq("id", canal.id)
     .maybeSingle();
@@ -351,14 +389,55 @@ export async function ressincronizarAssinaturaSocial(
   const achada = (await assinaturas()).find((w) => w.url.endsWith(caminho));
   if (!achada) throw new SocialError("Não há assinatura de webhook para ressincronizar.", 422);
   const url = `${publicBase}${caminho}`;
-  if (achada.url === url) {
-    if (!achada.isActive)
-      throw new SocialError(
-        "O webhook foi desativado pelo provedor. Reative-o após corrigir a falha.",
-        409,
-      );
-    return { channel_id: canal.id, resynced: false };
+  if (achada.url === url && !achada.isActive)
+    throw new SocialError(
+      "O webhook foi desativado pelo provedor. Reative-o após corrigir a falha.",
+      409,
+    );
+  if (!assinaturaTemOsEventos(canal.metadata)) {
+    // Assinatura anterior ao #6283, sem o comentário. O repo não prova que o
+    // PUT do provedor aceite `events` (só `url`, `isActive`, `profileIds` e
+    // `accountIds`), então troca-se a assinatura: cria a nova com o mesmo
+    // caminho e segredo, grava o id, e só então apaga a velha — nunca um
+    // intervalo sem assinatura nem um id gravado que aponte para a apagada.
+    const cifrado = data?.webhook_secret_encrypted;
+    const secret = typeof cifrado === "string" ? await decryptWebhookSecret(db, cifrado) : null;
+    if (!secret) throw new SocialError("Não foi possível recuperar a assinatura da conexão.", 422);
+    const nova = await criarAssinatura(integration.key, {
+      name: `CRM ${String(canal.metadata?.social_platform ?? "social")} ${accountId.slice(-8)}`,
+      url,
+      secret,
+    });
+    // ponytail: ler-e-regravar o metadata logo antes do UPDATE estreita, mas não
+    // fecha, a corrida com o toggle `disabled` (0545). Se ela aparecer, a saída
+    // é uma RPC com `jsonb_set`, como a 0545 fez para o `disabled`.
+    const { data: atual, error: erroDeLeitura } = await db
+      .from("channel_sessions")
+      .select("metadata")
+      .eq("organization_id", org)
+      .eq("id", canal.id)
+      .maybeSingle();
+    const { error: erroDeGravacao } = erroDeLeitura
+      ? { error: erroDeLeitura }
+      : await db
+          .from("channel_sessions")
+          .update({
+            metadata: {
+              ...((atual?.metadata as Record<string, unknown> | null) ?? {}),
+              social_webhook_id: nova,
+              social_webhook_events: [...EVENTOS_DO_WEBHOOK_SOCIAL],
+            },
+          })
+          .eq("organization_id", org)
+          .eq("id", canal.id);
+    if (erroDeGravacao) {
+      await deleteAtProvider(integration.key, `webhooks/settings?webhookId=${encodeURIComponent(nova)}`);
+      throw new SocialError("Webhook criado; não foi possível confirmar o estado no CRM.", 500);
+    }
+    await deleteAtProvider(integration.key, `webhooks/settings?webhookId=${encodeURIComponent(achada._id)}`);
+    return { channel_id: canal.id, resynced: true };
   }
+  if (achada.url === url) return { channel_id: canal.id, resynced: false };
   await socialRequest(
     integration.key,
     "webhooks/settings",

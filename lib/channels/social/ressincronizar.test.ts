@@ -39,7 +39,7 @@ vi.mock("../zernio/credentials", () => ({ zernioBaseUrl: () => "https://zernio.t
 
 import { DICIONARIO } from "@/lib/i18n/dicionario";
 
-import { ressincronizarAssinaturaSocial } from "./store";
+import { EVENTOS_DO_WEBHOOK_SOCIAL, ressincronizarAssinaturaSocial } from "./store";
 
 const ORG = "org-1";
 const CONTA = "a".repeat(24);
@@ -64,7 +64,7 @@ function fakeDb(canais: Record<string, unknown>[], token: string = TOKEN) {
         maybeSingle: async () => {
           if (tabela === "channel_integrations")
             return { data: { profile_id: "p", credential_encrypted: "x" }, error: null };
-          if (campos === "webhook_path_token")
+          if (campos.startsWith("webhook_path_token"))
             return { data: { webhook_path_token: token }, error: null };
           return { data: null, error: null };
         },
@@ -88,7 +88,9 @@ const canal = {
   zernio_account_id: CONTA,
   display_name: "Instagram · brand",
   status: "WORKING",
-  metadata: { social_webhook_id: "wh-1" },
+  // Assinatura já com a lista atual: a troca por causa dos eventos (#6283)
+  // tem a sua suíte em `assinatura-de-comentario.test.ts`.
+  metadata: { social_webhook_id: "wh-1", social_webhook_events: [...EVENTOS_DO_WEBHOOK_SOCIAL] },
   updated_at: "2026-10-05T00:00:00Z",
 };
 
