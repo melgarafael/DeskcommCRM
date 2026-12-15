@@ -328,18 +328,6 @@ export function ReassignDialog({
               </div>
             )}
 
-            <div className="space-y-1.5">
-              <Label htmlFor="fila-reason">{t("Motivo (opcional)")}</Label>
-              <Textarea
-                id="fila-reason"
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                placeholder={t("Ex.: o responsável pediu para falar com a Pedagogia")}
-                maxLength={500}
-                rows={2}
-              />
-            </div>
-
             {erroDaFila && (
               <p className="text-xs text-destructive" role="alert" data-testid="erro-da-fila">
                 {erroDaFila}

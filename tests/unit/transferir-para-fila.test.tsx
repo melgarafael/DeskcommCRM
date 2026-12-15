@@ -131,6 +131,15 @@ describe("transferir para fila (#4950)", () => {
     );
   });
 
+  it("a aba Fila não pede motivo: nenhuma das duas rotas grava o texto", () => {
+    // `PUT /sector` não lê motivo e `POST /release` grava `reason='release'` fixo.
+    // Um campo de motivo aqui faria quem escreve achar que ficou no histórico.
+    abrir({ podeTransferirParaFila: true, conversaEhMinha: true, abaInicial: "fila" });
+    expect(screen.getByTestId("aba-transferir-fila")).toBeTruthy();
+    expect(document.getElementById("fila-reason")).toBeNull();
+    expect(screen.queryByText("Motivo (opcional)")).toBeNull();
+  });
+
   it("com o interruptor de soltar o responsável desligado, só move a fila", async () => {
     abrir({ podeTransferirParaFila: true, conversaEhMinha: true, abaInicial: "fila" });
     await escolherPedagogia();
