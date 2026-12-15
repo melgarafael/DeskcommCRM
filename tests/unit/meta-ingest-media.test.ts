@@ -92,6 +92,7 @@ describe("ingestão oficial de mídia", () => {
       status: "ingested",
       messageId: "message-1",
       conversationId: "conversation-1",
+      efeitos: "concluidos",
     });
     expect(estado.insert).toMatchObject({
       type: "image",

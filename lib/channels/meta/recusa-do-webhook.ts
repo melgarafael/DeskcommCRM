@@ -205,6 +205,21 @@ export async function arquivarEntregaDaMeta(
       arquivo = "novo";
     } else if (error.code === "23505") {
       arquivo = "ja_existia";
+      // A entrega com mensagem recebida já nasce arquivada como `received`
+      // (`arquivarEntregaAceita`, #6301), com este mesmo id. A falha permanente
+      // fecha essa linha como erro, com o motivo: tentar de novo não muda nada.
+      const { error: erroAoFechar } = await admin
+        .from("webhook_events_log")
+        .update({ status: "error", error_message: motivo.slice(0, 500), processed_at: new Date().toISOString() })
+        .eq("id", id)
+        .eq("status", "received");
+      if (erroAoFechar) {
+        logger.error("[meta.webhook] não consegui fechar a entrega aceita como erro", {
+          request_id: entrada.requestId,
+          log_id: id,
+          detail: erroAoFechar.message.slice(0, 160),
+        });
+      }
     } else {
       // Falha que não é dedup: o corpo cru é justamente o que se queria guardar,
       // então isso vai para o log com força (o aviso abaixo ainda é tentado).
@@ -223,6 +238,53 @@ export async function arquivarEntregaDaMeta(
   }
 
   return { logId: id, arquivo };
+}
+
+/**
+ * Arquiva ANTES de processar a entrega que traz mensagem recebida (#6301), com o
+ * mesmo id derivado do corpo: a reentrega da Meta cai na MESMA linha. A linha
+ * nasce `received` e aceita (a assinatura já conferiu), e quem a fecha é a
+ * entrega que terminou os efeitos; a que ficar aberta, o `webhook-replay`
+ * retoma. Devolve o id, ou `null` quando o banco recusou: aí a entrega segue
+ * como antes, sem a rede de segurança. Nunca lança.
+ */
+export async function arquivarEntregaAceita(
+  admin: SupabaseClient,
+  entrada: EntregaRecusada,
+): Promise<string | null> {
+  const id = idDaEntrega(entrada.sessao.organizationId, entrada.token, entrada.rawBody);
+  try {
+    const { error } = await admin.from("webhook_events_log").insert({
+      id,
+      organization_id: entrada.sessao.organizationId,
+      channel_session_id: entrada.sessao.id,
+      provider: CHANNEL_PROVIDER_META,
+      webhook_path_token: entrada.token,
+      http_method: "POST",
+      headers: cabecalhosSeguros(entrada.headers),
+      raw_body: entrada.rawBody,
+      payload_parsed: comoObjeto(entrada.rawBody),
+      signature_header: entrada.headers.get("x-hub-signature-256"),
+      valid_signature: true,
+      event_type: null,
+      external_id: null,
+      status: "received",
+      attempts: 0,
+    });
+    if (!error || error.code === "23505") return id;
+    logger.error("[meta.webhook] entrega aceita não arquivada: sem retomada se o processo cair", {
+      request_id: entrada.requestId,
+      log_id: id,
+      detail: error.message.slice(0, 160),
+    });
+  } catch (err) {
+    logger.error("[meta.webhook] entrega aceita não arquivada: sem retomada se o processo cair", {
+      request_id: entrada.requestId,
+      log_id: id,
+      detail: err instanceof Error ? err.message.slice(0, 160) : "desconhecido",
+    });
+  }
+  return null;
 }
 
 /**

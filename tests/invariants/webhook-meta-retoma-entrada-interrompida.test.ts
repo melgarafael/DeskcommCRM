@@ -1,0 +1,288 @@
+/**
+ * A entrega da Meta que cai depois de gravar a mensagem é retomada pelo arquivo,
+ * sem repetir efeito (#6301).
+ *
+ * Antes: a rota gravava a mensagem e só depois rodava o carimbo, o opt-out, o
+ * negócio e o despacho do agente. Se o processo morresse no meio, a reentrega
+ * batia no `23505`, devolvia `duplicate`, e nada mais rodava: a mensagem ficava no
+ * inbox sem resposta, sem janela de 24 h e, se era um "PARAR", sem bloquear o
+ * contato.
+ *
+ * Agora a rota arquiva a entrega antes de processar e só a entrega que terminou
+ * os efeitos fecha a linha. O `webhook-replay` retoma a linha aberta pela marca
+ * dos efeitos (`efeitos_da_entrada`): sem marca roda tudo; marca sem fim roda só
+ * o que é seguro repetir e avisa a Central.
+ *
+ * A queda é simulada assim: depois da escrita escolhida, nenhuma consulta da
+ * primeira entrega volta (o processo morreu). Rota, ingestão, funções, gatilhos e
+ * índices são os reais; só o transporte (PostgREST) é o adaptador de
+ * `tests/support`.
+ */
+import { createHmac } from "node:crypto";
+
+import { Pool } from "pg";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { routingPgSupabase } from "../support/routing-pg-supabase";
+
+const banco = vi.hoisted(() => ({ client: null as unknown }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => banco.client }));
+vi.mock("@/lib/channels/meta/app", () => ({
+  appDaMeta: async () => ({ appSecret: "app-secret-de-teste", verifyToken: "verify-de-teste" }),
+}));
+vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
+vi.mock("@/lib/audit", () => ({ audit: vi.fn() }));
+
+import { POST } from "@/app/api/v1/webhooks/meta/[token]/route";
+import { reivindicarEfeitos } from "@/lib/channels/meta/efeitos-da-entrada";
+import { retomarEntregasDaMeta } from "@/lib/channels/meta/retomar-entregas";
+import {
+  MENSAGEM_DO_NUMERO_OFICIAL_QUE_NAO_ENTROU,
+  MENSAGEM_DO_NUMERO_OFICIAL_SEM_ATENDIMENTO,
+} from "@/lib/event-log/aviso-de-evento-morto";
+
+const pool = new Pool({
+  host: "127.0.0.1",
+  port: Number(process.env.TEST_DB_PORT),
+  user: "postgres",
+  password: "postgres",
+  database: "postgres",
+  max: 5,
+});
+
+const ORG = "ffffffff-6301-4000-8000-000000000001";
+const SESSAO = "ffffffff-6301-4000-8000-000000000002";
+const TOKEN = "token-do-webhook-meta-retomada";
+const NUMERO = "100000000006301";
+const WABA = "200000000006301";
+const CLIENTE = "5511900006301";
+
+/** `depoisDe`: a próxima escrita que casar "derruba o processo" depois de gravar. */
+const queda: { depoisDe: RegExp | null; caiu: boolean } = { depoisDe: null, caiu: false };
+const INSERT_DA_MENSAGEM = /insert\s+into\s+("?public"?\.)?"?messages"?/i;
+const INSERT_DA_MARCA = /insert\s+into\s+("?public"?\.)?"?efeitos_da_entrada"?/i;
+
+const agora = () => String(Math.floor(Date.now() / 1000));
+const corpoDe = (id: string, body = "oi, vocês entregam?") =>
+  JSON.stringify({
+    object: "whatsapp_business_account",
+    entry: [{
+      id: WABA,
+      changes: [{
+        field: "messages",
+        value: {
+          messaging_product: "whatsapp",
+          metadata: { display_phone_number: "5511300000000", phone_number_id: NUMERO },
+          contacts: [{ profile: { name: "Cliente" }, wa_id: CLIENTE }],
+          messages: [{ from: CLIENTE, id, timestamp: agora(), type: "text", text: { body } }],
+        },
+      }],
+    }],
+  });
+
+function entregar(corpo: string) {
+  const assinatura = createHmac("sha256", "app-secret-de-teste").update(corpo, "utf8").digest("hex");
+  return POST(
+    new Request(`http://x/api/v1/webhooks/meta/${TOKEN}`, {
+      method: "POST",
+      body: corpo,
+      headers: { "x-hub-signature-256": `sha256=${assinatura}` },
+    }) as never,
+    { params: Promise.resolve({ token: TOKEN }) },
+  ).then(async (res) => ({ status: res.status, corpo: (await res.json()) as { outcomes?: string[] } }));
+}
+
+/** A primeira entrega morre depois da escrita `depoisDe`; devolve quando ela "caiu". */
+async function entregarECair(corpo: string, depoisDe: RegExp) {
+  queda.depoisDe = depoisDe;
+  void entregar(corpo);
+  await vi.waitFor(() => expect(queda.caiu).toBe(true), { timeout: 10_000 });
+  queda.caiu = false; // outro processo atende o que vem depois
+}
+
+/** O cron roda cinco minutos depois: a linha do arquivo fica mais velha que a espera. */
+async function rodarOReplay(idade = "6 minutes") {
+  await pool.query(
+    "update webhook_events_log set received_at = now() - $2::interval where organization_id = $1 and status = 'received'",
+    [ORG, idade],
+  );
+  return retomarEntregasDaMeta(banco.client as never, new Date());
+}
+
+async function estado(externalId: string) {
+  const msg = await pool.query("select id, conversation_id from messages where organization_id=$1 and external_id=$2", [
+    ORG,
+    externalId,
+  ]);
+  const id = msg.rows[0]?.id as string | undefined;
+  const contar = async (sql: string) => Number((await pool.query(sql, [ORG, id])).rows[0].n);
+  const despachos = id
+    ? await contar(
+        "select count(*)::int n from event_log where organization_id=$1 and entity_id=$2 and event_type='ai_agent.dispatch_requested'",
+      )
+    : 0;
+  const marca = id
+    ? ((await pool.query("select concluido_em from efeitos_da_entrada where organization_id=$1 and message_id=$2", [ORG, id]))
+        .rows[0] ?? null)
+    : null;
+  const conversa = msg.rows[0]
+    ? (await pool.query("select last_inbound_at from conversations where id=$1", [msg.rows[0].conversation_id])).rows[0]
+    : null;
+  return {
+    linhas: msg.rowCount,
+    despachos,
+    carimbada: conversa?.last_inbound_at != null,
+    marca: marca === null ? "nenhuma" : marca.concluido_em ? "concluida" : "iniciada",
+  };
+}
+
+const arquivo = async () =>
+  (await pool.query("select status, error_message from webhook_events_log where organization_id=$1", [ORG])).rows;
+const bloqueado = async () =>
+  (await pool.query("select is_blocked from contacts where organization_id=$1", [ORG])).rows.map(
+    (x: { is_blocked: boolean }) => x.is_blocked,
+  );
+const avisos = async () =>
+  (await pool.query("select title from agent_inbox_items where organization_id=$1 and kind='event_dead' order by title", [ORG]))
+    .rows.map((x: { title: string }) => x.title);
+
+beforeAll(async () => {
+  const client = {
+    query: async (sql: string, valores?: unknown[]) => {
+      if (queda.caiu) return new Promise(() => undefined); // o processo morreu: nada mais volta
+      const r = await pool.query(sql, valores);
+      if (queda.depoisDe && queda.depoisDe.test(sql)) {
+        queda.depoisDe = null;
+        queda.caiu = true;
+        return new Promise(() => undefined); // gravou, e a resposta nunca chega ao código
+      }
+      return r;
+    },
+  };
+  banco.client = routingPgSupabase(client as unknown as Pool).client;
+  await pool.query("insert into organizations (id, slug, legal_name, display_name) values ($1, 'meta-6301', 'Org', 'Org')", [
+    ORG,
+  ]);
+  await pool.query(
+    `insert into channel_sessions (id, organization_id, webhook_path_token, webhook_secret_encrypted, status,
+                                   provider, meta_phone_number_id, meta_waba_id)
+     values ($1, $2, $3, '\\xab', 'WORKING', 'meta_cloud', $4, $5)`,
+    [SESSAO, ORG, TOKEN, NUMERO, WABA],
+  );
+});
+
+beforeEach(async () => {
+  queda.depoisDe = null;
+  queda.caiu = false;
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  await pool.query("delete from agent_inbox_items where organization_id=$1", [ORG]);
+  await pool.query("delete from webhook_events_log where organization_id=$1", [ORG]);
+  await pool.query("delete from event_log where organization_id=$1", [ORG]);
+  await pool.query("delete from messages where organization_id=$1", [ORG]);
+  await pool.query("delete from conversations where organization_id=$1", [ORG]);
+  await pool.query("delete from contacts where organization_id=$1", [ORG]);
+});
+
+afterAll(async () => {
+  await pool.end();
+});
+
+describe("#6301: a entrega que cai depois de gravar a mensagem", () => {
+  it("controle: sem queda, a entrega roda tudo, marca o fim e fecha o arquivo; a reentrega não repete nada", async () => {
+    expect((await entregar(corpoDe("wamid.C0"))).corpo.outcomes).toEqual(["ingested"]);
+    expect(await estado("wamid.C0")).toEqual({ linhas: 1, despachos: 1, carimbada: true, marca: "concluida" });
+    expect(await arquivo()).toEqual([{ status: "processed", error_message: null }]);
+
+    expect((await entregar(corpoDe("wamid.C0"))).corpo.outcomes).toEqual(["duplicate"]);
+    await rodarOReplay();
+    expect(await estado("wamid.C0")).toEqual({ linhas: 1, despachos: 1, carimbada: true, marca: "concluida" });
+    expect(await avisos()).toEqual([]);
+  });
+
+  it("queda logo depois do INSERT: a reentrega não fecha o arquivo, e o replay roda os efeitos uma vez", async () => {
+    await entregarECair(corpoDe("wamid.Q1"), INSERT_DA_MENSAGEM);
+
+    expect((await entregar(corpoDe("wamid.Q1"))).corpo.outcomes).toEqual(["duplicate"]);
+    expect(await estado("wamid.Q1")).toEqual({ linhas: 1, despachos: 0, carimbada: false, marca: "nenhuma" });
+    expect(await arquivo()).toEqual([{ status: "received", error_message: null }]);
+
+    expect(await rodarOReplay()).toMatchObject({ lidas: 1, processadas: 1 });
+    expect(await estado("wamid.Q1")).toEqual({ linhas: 1, despachos: 1, carimbada: true, marca: "concluida" });
+    expect(await arquivo()).toEqual([{ status: "processed", error_message: null }]);
+    expect(await avisos()).toEqual([]);
+
+    // A rodada seguinte não acha mais nada.
+    expect(await rodarOReplay()).toMatchObject({ lidas: 0 });
+    expect((await estado("wamid.Q1")).despachos).toBe(1);
+  });
+
+  it("PARAR com queda logo depois do INSERT: o replay bloqueia o contato", async () => {
+    await entregarECair(corpoDe("wamid.P1", "PARAR"), INSERT_DA_MENSAGEM);
+    expect((await entregar(corpoDe("wamid.P1", "PARAR"))).corpo.outcomes).toEqual(["duplicate"]);
+    expect(await bloqueado()).toEqual([false]);
+
+    await rodarOReplay();
+    expect(await bloqueado()).toEqual([true]);
+    expect((await estado("wamid.P1")).marca).toBe("concluida");
+  });
+
+  it("queda depois da marca de início: o replay não repete os efeitos, bloqueia o PARAR, carimba e avisa", async () => {
+    await entregarECair(corpoDe("wamid.P2", "PARAR"), INSERT_DA_MARCA);
+    expect((await entregar(corpoDe("wamid.P2", "PARAR"))).corpo.outcomes).toEqual(["duplicate"]);
+    expect(await estado("wamid.P2")).toEqual({ linhas: 1, despachos: 0, carimbada: false, marca: "iniciada" });
+
+    expect(await rodarOReplay()).toMatchObject({ lidas: 1, processadas: 1 });
+    expect(await bloqueado()).toEqual([true]);
+    // Só o seguro: nada de despacho, e a marca continua sem fim.
+    expect(await estado("wamid.P2")).toEqual({ linhas: 1, despachos: 0, carimbada: true, marca: "iniciada" });
+    expect(await arquivo()).toEqual([{ status: "processed", error_message: "retomada_so_o_seguro" }]);
+    expect(await avisos()).toEqual([MENSAGEM_DO_NUMERO_OFICIAL_SEM_ATENDIMENTO.titulo]);
+  });
+
+  it("a mensagem que nem entrou: o replay a grava e roda os efeitos, como a entrega faria", async () => {
+    // A entrega caiu entre o arquivo e o INSERT, e a Meta desistiu de reentregar.
+    await entregarECair(corpoDe("wamid.N1"), /insert\s+into\s+("?public"?\.)?"?webhook_events_log"?/i);
+    expect((await estado("wamid.N1")).linhas).toBe(0);
+
+    await rodarOReplay();
+    expect(await estado("wamid.N1")).toEqual({ linhas: 1, despachos: 1, carimbada: true, marca: "concluida" });
+  });
+
+  it("vencida (mais de 6 h): não acorda o agente; a que nem entrou vira aviso", async () => {
+    await entregarECair(corpoDe("wamid.V1"), INSERT_DA_MENSAGEM);
+    await entregarECair(corpoDe("wamid.V2"), /insert\s+into\s+("?public"?\.)?"?webhook_events_log"?/i);
+
+    expect(await rodarOReplay("7 hours")).toMatchObject({ lidas: 2, processadas: 2 });
+    expect(await estado("wamid.V1")).toEqual({ linhas: 1, despachos: 0, carimbada: true, marca: "nenhuma" });
+    expect((await estado("wamid.V2")).linhas).toBe(0);
+    expect(await avisos()).toEqual(
+      [MENSAGEM_DO_NUMERO_OFICIAL_QUE_NAO_ENTROU.titulo, MENSAGEM_DO_NUMERO_OFICIAL_SEM_ATENDIMENTO.titulo].sort(),
+    );
+  });
+
+  it("a marca não grava (banco instável, migration não aplicada): a entrega roda os efeitos como antes e fecha", async () => {
+    await pool.query(`create or replace function public.teste_recusa_marca() returns trigger language plpgsql as $$
+      begin raise exception 'recusa do teste' using errcode = '57014'; end $$`);
+    await pool.query(
+      "create trigger teste_recusa_marca before insert on public.efeitos_da_entrada for each row execute function public.teste_recusa_marca()",
+    );
+    try {
+      expect((await entregar(corpoDe("wamid.F1"))).corpo.outcomes).toEqual(["ingested"]);
+      expect(await estado("wamid.F1")).toEqual({ linhas: 1, despachos: 1, carimbada: true, marca: "nenhuma" });
+      expect(await arquivo()).toEqual([{ status: "processed", error_message: null }]);
+    } finally {
+      await pool.query("drop trigger if exists teste_recusa_marca on public.efeitos_da_entrada");
+    }
+  });
+
+  it("a reivindicação é de um só: duas ao mesmo tempo, uma ganha", async () => {
+    expect((await entregar(corpoDe("wamid.R1"))).corpo.outcomes).toEqual(["ingested"]);
+    const { id } = (await pool.query("select id from messages where organization_id=$1", [ORG])).rows[0];
+    await pool.query("delete from efeitos_da_entrada where message_id=$1", [id]);
+    const ganhou = await Promise.all([
+      reivindicarEfeitos(banco.client as never, ORG, id),
+      reivindicarEfeitos(banco.client as never, ORG, id),
+    ]);
+    expect(ganhou.filter(Boolean)).toHaveLength(1);
+  });
+});
