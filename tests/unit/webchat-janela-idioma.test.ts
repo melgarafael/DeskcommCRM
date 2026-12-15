@@ -250,3 +250,27 @@ describe("o cabeçalho e o aviso da janela", () => {
     expect(aviso).not.toContain("Lda..");
   });
 });
+
+describe("o cabeçalho não repete o nome", () => {
+  function cabecalho(logoUrl: string | null, titulo?: string) {
+    const html = montarJanela({
+      chave: "wck_teste",
+      marca: { ...MARCA, logoUrl },
+      config: (titulo === undefined ? {} : { titulo }) as never,
+      controlador: { razaoSocial: null, politicaUrl: null },
+      origens: [],
+    }).html;
+    return html.match(/<div class="marca">[\s\S]*?<\/div>/)![0];
+  }
+
+  it("com logo e sem título próprio, só o logo aparece (o nome fica para o leitor de tela)", () => {
+    expect(cabecalho("https://loja.exemplo.pt/logo.png")).toBe(
+      '<div class="marca"><strong class="so-leitor">Loja Exemplo</strong></div>',
+    );
+  });
+
+  it("sem logo e sem título próprio, o nome aparece uma vez só", () => {
+    expect(cabecalho(null)).toBe('<div class="marca"><strong>Loja Exemplo</strong></div>');
+    expect(cabecalho(null, "Loja Exemplo")).toBe('<div class="marca"><strong>Loja Exemplo</strong></div>');
+  });
+});

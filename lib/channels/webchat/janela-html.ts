@@ -102,7 +102,7 @@ const ESTILO = `
 html, body { margin: 0; height: 100%; background: #fff; color: #1f2937;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
 #webchat-app { display: flex; flex-direction: column; height: 100%; }
-.cabecalho { display: flex; align-items: center; gap: .6rem; padding: .7rem .9rem;
+.cabecalho { display: flex; align-items: center; gap: .6rem; padding: 1rem;
   background: var(--cor); color: var(--cor-texto); }
 .cabecalho .logo { height: 28px; width: auto; }
 .cabecalho .marca { display: flex; flex-direction: column; line-height: 1.2; }
@@ -111,7 +111,7 @@ html, body { margin: 0; height: 100%; background: #fff; color: #1f2937;
   clip: rect(0 0 0 0); white-space: nowrap; }
 .cabecalho .marca .so-leitor + span { font-size: 1rem; font-weight: 600; opacity: 1; }
 .mensagens { flex: 1; overflow-y: auto; padding: .8rem; display: flex; flex-direction: column; gap: .5rem; }
-.rodape { border-top: 1px solid #e5e7eb; padding: .6rem .8rem; }
+.rodape { border-top: 1px solid #e5e7eb; padding: .8rem 1rem 1rem; }
 .aviso { margin: 0 0 .5rem; font-size: .75rem; color: #4b5563; }
 .aviso a { color: inherit; }
 .entrada { display: flex; gap: .5rem; }
@@ -159,8 +159,13 @@ export function montarJanela(entrada: EntradaDaJanela): JanelaMontada {
 
   // Com logo, o nome escrito ao lado repetia o que o logo já diz ("[TORRES DOMUS] Torres Domus").
   // O nome segue no HTML para o leitor de tela (e para o aviso do script, que o lê dali), só não
-  // aparece; o título da janela sobe para o lugar dele.
+  // aparece. O subtítulo só aparece quando a configuração tem um título próprio, diferente do
+  // nome: sem ele, a janela escrevia o nome duas vezes, uma em cima da outra.
   const classeDoNome = logo !== "" ? ' class="so-leitor"' : "";
+  const subtitulo =
+    config.titulo !== undefined && config.titulo !== marca.nome
+      ? `<span>${escaparHtml(config.titulo)}</span>`
+      : "";
 
   const linkDaPolitica = politica
     ? ` <a href="${escaparHtml(politica)}" target="_blank" rel="noopener noreferrer">${escaparHtml(t("Política de privacidade"))}</a>`
@@ -205,7 +210,7 @@ export function montarJanela(entrada: EntradaDaJanela): JanelaMontada {
 <div id="webchat-app">
 <header class="cabecalho">
 ${logo}
-<div class="marca"><strong${classeDoNome}>${escaparHtml(marca.nome)}</strong><span>${escaparHtml(titulo)}</span></div>
+<div class="marca"><strong${classeDoNome}>${escaparHtml(marca.nome)}</strong>${subtitulo}</div>
 </header>
 <main id="webchat-mensagens" class="mensagens" aria-live="polite"></main>
 <footer class="rodape">

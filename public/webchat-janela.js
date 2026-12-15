@@ -649,7 +649,8 @@
 
     function mostrarPasso(comAviso) {
       ui.passo.textContent = "";
-      estilo(ui.passo, { display: "block", padding: ".8rem", borderTop: "1px solid #e5e7eb" });
+      // Mesma margem do cabeçalho (1rem), para o botão não colar na borda de baixo.
+      estilo(ui.passo, { display: "block", padding: "1rem", borderTop: "1px solid #e5e7eb" });
       if (comAviso) ui.passo.appendChild(ui.aviso);
     }
 
