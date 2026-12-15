@@ -93,10 +93,14 @@ import {
  * CONVERSA EM TELA CHEIA (F2 da ADR-0006). Escolhida, a conversa vira uma
  * camada `fixed` abaixo do `md`, em vez de um layout novo:
  *
- *   - `z-[45]` cobre o TopBar (z-20) e a barra de abas (z-40) sem que ninguém
- *     os edite, e fica abaixo das faixas de cima e dos portais Radix (z-50);
- *   - o topo desconta `--faixas-de-cima`: o aviso de canal caído é o único
- *     sinal de "nada entra nem sai" quando só há um número;
+ *   - `z-[45]` cobre a barra de abas (z-40) sem que ninguém os edite, e fica
+ *     abaixo das faixas de cima e dos portais Radix (z-50);
+ *   - o topo desconta o TopBar (`h-14` = 3.5rem) (#6327): a barra de cima
+ *     continua visível e clicável no celular, e o seletor de idioma recebe o
+ *     clique; a barra da conversa (`Conversas`/`Ficha`, `md:hidden`) segue no
+ *     topo da camada, logo abaixo do TopBar, sem perder o papel dela;
+ *   - o topo também desconta `--faixas-de-cima`: o aviso de canal caído é o
+ *     único sinal de "nada entra nem sai" quando só há um número;
  *   - `--vv-topo`/`--vv-altura` (`useAlturaVisivel`) colam a camada na área
  *     visível com o teclado aberto; sem eles vale o `100dvh`;
  *   - a área segura de baixo sai quando o teclado abre, porque aí o indicador
@@ -109,8 +113,10 @@ import {
  */
 const CAMADA_DA_CONVERSA = [
   "max-md:fixed max-md:inset-x-0 max-md:z-[45] max-md:bg-background",
-  "max-md:top-[max(var(--vv-topo,0px),var(--faixas-de-cima,0px))]",
-  "max-md:h-[calc(var(--vv-topo,0px)+var(--vv-altura,100dvh)-max(var(--vv-topo,0px),var(--faixas-de-cima,0px)))]",
+  // O TopBar tem `h-14` (3.5rem): a camada nasce depois dele, para não cobrir
+  // a barra de cima nem roubar o clique do seletor de idioma (#6327).
+  "max-md:top-[max(var(--vv-topo,0px),calc(var(--faixas-de-cima,0px)+3.5rem))]",
+  "max-md:h-[calc(var(--vv-topo,0px)+var(--vv-altura,100dvh)-max(var(--vv-topo,0px),calc(var(--faixas-de-cima,0px)+3.5rem)))]",
   "max-md:pt-[env(safe-area-inset-top)] max-md:pb-[env(safe-area-inset-bottom)] max-md:data-[teclado-aberto]:pb-0",
 ].join(" ");
 

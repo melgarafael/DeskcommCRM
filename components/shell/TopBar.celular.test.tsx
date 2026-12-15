@@ -97,9 +97,11 @@ vi.mock("@/components/modulo/PainelDoModulo", () => ({
 }));
 
 import { TopBar } from "./TopBar";
+import { colunasDoCelular } from "@/components/inbox/InboxLayout";
 
-function classes(el: Element): string[] {
-  return (el.getAttribute("class") ?? "").split(/\s+/).filter(Boolean);
+function classes(el: Element | string): string[] {
+  const texto = typeof el === "string" ? el : (el.getAttribute("class") ?? "");
+  return texto.split(/\s+/).filter(Boolean);
 }
 
 describe("o topo do celular em 320px", () => {
@@ -165,5 +167,29 @@ describe("o topo do celular em 320px", () => {
     render(<TopBar />);
     const header = document.querySelector("header[data-casca='topo']");
     expect(header).not.toBeNull();
+  });
+
+  it("a camada da conversa do celular começa abaixo do TopBar — o seletor de idioma recebe o clique", () => {
+    render(<TopBar />);
+    const header = document.querySelector("header[data-casca='topo']") as HTMLElement;
+    const c = classes(header);
+    // O TopBar tem 56px (`h-14` = 3.5rem); a camada da conversa desconta essa
+    // altura para não cobrir a barra de cima no celular (#6327).
+    expect(c).toContain("h-14");
+    expect(c).toContain("z-20");
+
+    const { conversa } = colunasDoCelular(true);
+    const classesDaConversa = classes(conversa);
+    // `max-md:` mantém 1440px pixel a pixel igual: só o celular recebe a camada.
+    expect(classesDaConversa).toContain("max-md:fixed");
+    expect(classesDaConversa).toContain("max-md:z-[45]");
+    // O topo desconta o TopBar (3.5rem) e as faixas; a altura desconta o mesmo
+    // topo, então a camada continua colada na borda de baixo da área visível.
+    expect(classesDaConversa).toContain(
+      "max-md:top-[max(var(--vv-topo,0px),calc(var(--faixas-de-cima,0px)+3.5rem))]",
+    );
+    expect(classesDaConversa).toContain(
+      "max-md:h-[calc(var(--vv-topo,0px)+var(--vv-altura,100dvh)-max(var(--vv-topo,0px),calc(var(--faixas-de-cima,0px)+3.5rem)))]",
+    );
   });
 });

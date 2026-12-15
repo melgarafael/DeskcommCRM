@@ -198,6 +198,7 @@ async function medirCamada(page: Page) {
       const alvo = document.elementFromPoint(x, y);
       return !!(coluna && alvo && coluna.contains(alvo));
     };
+    const cabecalho = document.querySelector<HTMLElement>("header[data-casca='topo']");
     const faixas = parseFloat(
       getComputedStyle(document.documentElement).getPropertyValue("--faixas-de-cima") || "0",
     );
@@ -211,6 +212,7 @@ async function medirCamada(page: Page) {
       topo: r?.top ?? -1,
       base: r?.bottom ?? -1,
       faixas,
+      baseDoTopo: cabecalho?.getBoundingClientRect().bottom ?? -1,
       cobreTopBar: dentro(195, faixas + 28),
       cobreAbas: dentro(195, window.innerHeight - 14),
       larguraDoBody: document.body.scrollWidth,
@@ -225,7 +227,7 @@ async function medirCamada(page: Page) {
 }
 
 test.describe("atender pelo celular", () => {
-  test("A-1 a conversa ocupa a tela inteira e cobre as barras", async ({ page }) => {
+  test("A-1 a conversa ocupa a tela inteira abaixo do topo e cobre as abas", async ({ page }) => {
     await entrar(page);
     await abrirPelaLista(page);
     const fonteDaBusca = await page.evaluate(() => {
@@ -236,9 +238,20 @@ test.describe("atender pelo celular", () => {
 
     const m = await medirCamada(page);
     expect(m.fixa, "a conversa não virou camada fixa").toBe(true);
-    expect(Math.abs(m.topo - m.faixas), `topo ${m.topo} ≠ faixas ${m.faixas}`).toBeLessThanOrEqual(1);
+    // A camada nasce abaixo do TopBar (h-14 = 56px), não na borda de cima:
+    // o seletor de idioma continua visível e clicável no celular (#6327).
+    expect(
+      Math.abs(m.topo - m.baseDoTopo),
+      `topo ${m.topo} ≠ base do topo ${m.baseDoTopo}`,
+    ).toBeLessThanOrEqual(1);
     expect(Math.abs(m.base - ALTURA), `base ${m.base}`).toBeLessThanOrEqual(1);
-    expect(m.cobreTopBar, "a barra de cima aparece por cima da conversa").toBe(true);
+    expect(m.cobreTopBar, "a conversa cobriu a barra de cima").toBe(false);
+    const seletorDeIdioma = await page.getByTestId("seletor-de-idioma").evaluate((botao) => {
+      const r = botao.getBoundingClientRect();
+      const alvo = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return { livre: !!alvo && botao.contains(alvo), topo: r.top, base: r.bottom };
+    });
+    expect(seletorDeIdioma.livre, "o seletor de idioma do topo não recebe o clique").toBe(true);
     expect(m.cobreAbas, "a barra de abas aparece por cima da conversa").toBe(true);
     expect(m.larguraDoBody).toBeLessThanOrEqual(LARGURA);
     expect(m.estouroDaColuna, "algo dentro da conversa estoura na horizontal").toBeLessThanOrEqual(1);
@@ -411,18 +424,20 @@ test.describe("atender pelo celular", () => {
         while (coluna && getComputedStyle(coluna).position !== "fixed") coluna = coluna.parentElement;
         const alvo = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
         const campo = document.querySelector('textarea[aria-label="Mensagem"]')!.getBoundingClientRect();
+        const cabecalho = document.querySelector<HTMLElement>("header[data-casca='topo']");
         return {
           baseDasFaixas: involucro.bottom,
           topoDaCamada: coluna?.getBoundingClientRect().top ?? -1,
+          baseDoTopo: cabecalho?.getBoundingClientRect().bottom ?? -1,
           faixaPorCima: el.contains(alvo),
           baseDoCampo: campo.bottom,
         };
       });
-      expect(Math.abs(m.topoDaCamada - m.baseDasFaixas), JSON.stringify(m)).toBeLessThanOrEqual(1);
+      expect(Math.abs(m.topoDaCamada - m.baseDoTopo), JSON.stringify(m)).toBeLessThanOrEqual(1);
       expect(m.faixaPorCima, "a conversa cobriu o aviso de canal desconectado").toBe(true);
       expect(m.baseDoCampo, "o composer saiu pela borda de baixo").toBeLessThanOrEqual(ALTURA);
       const barraDeVoltar = await voltar(page).boundingBox();
-      expect(barraDeVoltar!.y).toBeGreaterThanOrEqual(m.baseDasFaixas - 1);
+      expect(barraDeVoltar!.y).toBeGreaterThanOrEqual(m.topoDaCamada - 1);
       await page.screenshot({ path: path.join(EVIDENCE, "a6-conversa-com-faixa.png") });
 
       // Numa tela longa a página rola, e a barra de cima tem de grudar ABAIXO
@@ -497,8 +512,8 @@ test.describe("atender pelo celular", () => {
     // campo dela passaria sem medida.
     await page.getByRole("button", { name: "Buscar nesta conversa", exact: true }).tap();
     await expect(page.getByLabel("Buscar nas mensagens carregadas")).toBeVisible();
-    // Só o que está DENTRO da camada da conversa: a lista e a barra de cima
-    // ficam por baixo dela (invisíveis ou cobertas) e não são alcançáveis.
+    // Só o que está DENTRO da camada da conversa: a lista fica invisível atrás
+    // dela e não é alcançável; a barra de cima continua visível e clicável.
     const campos = await fio(page).evaluate((fioEl) => {
       let camada: HTMLElement | null = fioEl as HTMLElement;
       while (camada && getComputedStyle(camada).position !== "fixed") camada = camada.parentElement;
