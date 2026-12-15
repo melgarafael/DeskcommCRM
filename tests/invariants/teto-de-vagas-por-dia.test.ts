@@ -144,6 +144,35 @@ describe("teto de vagas por dia do serviço", () => {
     expect(rows[0].n).toBe(2);
   });
 
+  it("remarcar dentro do mesmo dia não gasta uma segunda vaga (p_ignore sai da conta)", async () => {
+    const tipo = await servico(2);
+    const primeira = await reservar(tipo, semana(5, "17:00:00Z"));
+    await reservar(tipo, semana(5, "18:00:00Z")); // a cota do dia está cheia (2 de 2)
+
+    // Mover a primeira para as 16h locais do MESMO dia: ela não pode contar a si mesma.
+    const { rows: [linha] } = await pool.query("select id,revision from calendar_appointments where organization_id=$1 and id=$2", [tenantA.org, primeira.id]);
+    await pool.query("select fn_appointment_change_core($1,$2,$3,$4::jsonb,false,null)", [tenantA.org, linha.id, linha.revision,
+      JSON.stringify({ starts_at: semana(5, "19:00:00Z") })]);
+    const { rows: [movida] } = await pool.query("select starts_at from calendar_appointments where id=$1", [linha.id]);
+    expect(new Date(movida.starts_at).toISOString()).toBe(new Date(semana(5, "19:00:00Z")).toISOString());
+
+    // E a cota continua cheia para uma TERCEIRA reserva no mesmo dia.
+    await expect(reservar(tipo, semana(5, "20:00:00Z"))).rejects.toThrow(/teto_de_vagas_por_dia/);
+  });
+
+  it("o dia é o do FUSO DO SERVIÇO, não o dia UTC", async () => {
+    // Serviço em Tóquio (UTC+9): 16:00Z já é quarta 01h local e 13:00Z ainda é terça 22h local —
+    // o mesmo dia UTC, dois dias locais. Com teto 1, as duas cabem; contar pelo dia UTC
+    // poria a reserva das 16:00Z na cota da terça e recusaria as 13:00Z.
+    const tipo = randomUUID();
+    await pool.query("insert into calendar_event_types(id,organization_id,name,slug,duration_minutes,minimum_notice_minutes,service_enabled,booking_mode,service_timezone,teto_de_vagas_por_dia) values($1::uuid,$2,'Procedimento fictício',$1::text,30,0,true,'individual','Asia/Tokyo',1)", [tipo, tenantA.org]);
+    await pool.query("insert into calendar_service_schedule(organization_id,event_type_id,weekday,timing_kind,start_minute) values($1,$2,2,'fixed',1320),($1,$2,3,'fixed',60)", [tenantA.org, tipo]);
+    await pool.query("insert into calendar_service_professionals(organization_id,event_type_id,user_id,position) values($1,$2,$3,0)", [tenantA.org, tipo, tenantA.manager]);
+
+    await reservar(tipo, semana(4, "16:00:00Z"));
+    expect(await conferir(tipo, semana(4, "13:00:00Z"))).toMatchObject({ available: true });
+  });
+
   it("controle: serviço sem teto (NULL) continua oferecendo e gravando o dia inteiro", async () => {
     const tipo = await servico(null);
     await reservar(tipo, semana(3, "17:00:00Z"));
