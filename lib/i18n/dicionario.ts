@@ -15661,6 +15661,11 @@ export const DICIONARIO: Traducoes = {
   // a colisão vira TS1117 (chave duplicada) se as duas usarem a mesma string.
   "Chamar": { es: "Llamar" },
   "Em ligação": { es: "En llamada" },
+  // Rótulos da fase da ligação no Cold Call (#6251): chegam ao `t()` por variável.
+  "Pronto para ligar": { es: "Listo para llamar" },
+  "Ligação encerrada": { es: "Llamada finalizada" },
+  "Discando...": { es: "Marcando..." },
+  "Discador aberto": { es: "Marcador abierto" },
   "Chamada de voz recebida": { es: "Llamada de voz recibida" },
   "Recusar chamada": { es: "Rechazar llamada" },
   "Atender chamada": { es: "Atender llamada" },
@@ -25279,6 +25284,8 @@ export const DICIONARIO: Traducoes = {
   "desconhecido": { es: "desconocido" },
   "prévia": { es: "vista previa" },
   "ferramentas": { es: "herramientas" },
+  "ferramenta": { es: "herramienta" },
+  "falhou": { es: "falló" },
   "bloqueadas": { es: "bloqueadas" },
   "Ocultar o rastro": { es: "Ocultar el rastro" },
   "Ver o rastro": { es: "Ver el rastro" },
