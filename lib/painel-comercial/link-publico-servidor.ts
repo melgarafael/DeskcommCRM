@@ -8,6 +8,13 @@
  * configuração do painel ao mesmo tempo não apaga o link, e gerar o link não
  * apaga a configuração (nem `enabled`).
  *
+ * LIMITE CONHECIDO: a trava só protege contra quem também trava. Há gravadores de
+ * `settings` que leem e regravam o objeto inteiro sem trava (por exemplo
+ * `app/actions/settings/definirCorPorCanal.ts`); numa corrida de milissegundos com
+ * um deles, uma troca ou revogação pode ser desfeita e a chave anterior voltar a
+ * abrir. Depois de revogar por suspeita de vazamento, confira na tela que o link
+ * sumiu.
+ *
  * ACHAR pela chave é a única leitura sem sessão: a organização sai da LINHA
  * cujo hash bate, nunca do pedido. Chave fora do formato, hash que não bate,
  * organização que não opera e painel desligado devolvem o MESMO `null` — a

@@ -220,13 +220,15 @@ function apagarCpfETelefone(trecho: string, perfisDePais: boolean): string {
  *     transporte assina — então na instalação padrão o token do path é a credencial
  *     INTEIRA daquela rota. Publicá-lo na telemetria a anula.
  *   /team/accept-invite/<token>       — link de convite, aberto no browser.
+ *   /painel/<chave>                   — link público do painel comercial (TV): a chave é
+ *                                       o único controle de acesso da página.
  *
  * O segmento do canal é `[^/]+` de propósito, não uma lista: canal novo ganha a
  * proteção sozinho, e este arquivo não precisa nomear provider (invariante 1 de
  * `docs/doctrine/restricao-de-canal.md`).
  */
 const CREDENTIAL_PATH =
-  /(\/api\/v1\/webhooks\/[^/?#\s]+\/|\/team\/accept-invite\/)[^/?#\s]+/g;
+  /(\/api\/v1\/webhooks\/[^/?#\s]+\/|\/team\/accept-invite\/|\/painel\/)[^/?#\s]+/g;
 
 /** Parâmetro de query (ou de fragmento) que carrega credencial: `token_hash`, `code`… */
 const CREDENTIAL_PARAM = /token|code|secret|password|otp|^sig$/i;

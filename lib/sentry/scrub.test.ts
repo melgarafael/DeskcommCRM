@@ -19,6 +19,7 @@ describe("scrubUrl", () => {
       `/api/v1/webhooks/in/${TOKEN}`,
       `/api/v1/webhooks/canal-qualquer/${TOKEN}`,
       `/team/accept-invite/${TOKEN}`,
+      `/painel/${TOKEN}`,
     ]) {
       const out = scrubUrl(`https://crm.exemplo.com${path}`);
       expect(out).not.toContain(TOKEN);
