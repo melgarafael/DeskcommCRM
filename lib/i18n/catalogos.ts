@@ -17,9 +17,10 @@
 import type { Idioma } from "./idiomas";
 
 import en from "./traducoes/en.json";
+import fr from "./traducoes/fr.json";
 import ptPT from "./traducoes/pt-PT.json";
 
-const CATALOGOS: Partial<Record<Idioma, Readonly<Record<string, string>>>> = { en, "pt-PT": ptPT };
+const CATALOGOS: Partial<Record<Idioma, Readonly<Record<string, string>>>> = { en, fr, "pt-PT": ptPT };
 
 /** Os idiomas cujo texto vem de um catálogo, e não de coluna do dicionário. */
 export const IDIOMAS_COM_CATALOGO = Object.keys(CATALOGOS) as Idioma[];
