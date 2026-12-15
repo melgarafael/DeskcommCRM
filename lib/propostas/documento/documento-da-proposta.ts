@@ -45,7 +45,7 @@ export function lerSecoesEditadas(valor: unknown): Record<string, string> {
   return saida;
 }
 
-const CAMINHO_DO_TOTAL = "investment.total_formatted";
+const CAMINHOS_DO_TOTAL: ReadonlySet<string> = new Set(["investment.total_formatted", "proposta.total"]);
 
 function camposFaltandoDe(
   secoes: SecaoDoDocumento[],
@@ -106,7 +106,8 @@ export async function montarDocumentoDaProposta(
   const editadas = lerSecoesEditadas(proposta.secoes_editadas);
   // Modelo que dispensa a tabela de itens aceita proposta sem preço: o total
   // não é campo a preencher, e cobrá-lo travaria o envio que o modelo permite.
-  const exigido = (caminho: string) => modelo.mostrarItens !== false || caminho !== CAMINHO_DO_TOTAL;
+  const exigido = (caminho: string) => modelo.mostrarItens !== false || !CAMINHOS_DO_TOTAL.has(caminho);
+  const faltantesDoHtml = html ? html.faltantes.filter(exigido) : null;
   const secoes: SecaoDoDocumento[] = renderizado.secoes.map((s) =>
     editadas[s.id] !== undefined
       ? { ...s, body: editadas[s.id]!, faltantes: [], editada: true }
@@ -116,9 +117,9 @@ export async function montarDocumentoDaProposta(
   return {
     modelo,
     secoes,
-    pendencias: html ? html.faltantes : secoes.flatMap((s) => s.faltantes),
-    camposFaltando: html
-      ? camposFaltandoDe([{ id: "layout_html", title: "Layout HTML", body: "", faltantes: html.faltantes, editada: false }], negocio?.rotulos)
+    pendencias: faltantesDoHtml ?? secoes.flatMap((s) => s.faltantes),
+    camposFaltando: faltantesDoHtml
+      ? camposFaltandoDe([{ id: "layout_html", title: "Layout HTML", body: "", faltantes: faltantesDoHtml, editada: false }], negocio?.rotulos)
       : camposFaltandoDe(secoes, negocio?.rotulos),
     htmlRenderizado: html?.textoRenderizado ?? null,
   };

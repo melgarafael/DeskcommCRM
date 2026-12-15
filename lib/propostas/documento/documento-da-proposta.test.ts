@@ -138,6 +138,18 @@ describe("montarDocumentoDaProposta", () => {
     expect(doc?.camposFaltando.map((c) => c.caminho)).toEqual(["project.objective"]);
   });
   it.each([
+    [false, []],
+    [true, ["investment.total_formatted", "proposta.total"]],
+  ])("HTML que cita o total sem preço: mostrarItens=%s decide se ele é cobrado", async (mostrarItens, esperado) => {
+    resolverModelo.mockResolvedValueOnce({
+      slug: "site_institucional", version: 1, origem: "organizacao", sections: [], sectionOrder: [], mostrarItens,
+      layoutHtml: "<p>{{investment.total_formatted}} {{proposta.total}}</p>",
+    });
+    const doc = await montarDocumentoDaProposta(dbComNegocio({}), ORG, proposta({ pricing_status: "missing", total_cents: 0 }), null);
+    expect(doc?.pendencias).toEqual(esperado);
+    expect(doc?.camposFaltando.map((c) => c.caminho)).toEqual(esperado);
+  });
+  it.each([
     ["America/Sao_Paulo", "2026-12-04T21:30:00-03:00", "2026-12-19"],
     ["Europe/Lisbon", "2026-10-24T18:30:00+01:00", "2026-11-08"],
     ["Europe/Lisbon", "2026-10-24T00:30:00+01:00", "2026-11-08"],
