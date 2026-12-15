@@ -33,13 +33,19 @@ type Previa =
   | { ok: true; reservas: Array<Record<string, unknown>>; avisos: ErroDeCampo[] }
   | { ok: false; erros: ErroDeCampo[] };
 
-/** O que vai para a API: só os campos escolhidos, e o mapa de status sem linha vazia. */
-function montarMapeamento(campos: Campos, status: Record<string, StatusCanonico>, lista: string | null): Mapeamento {
+/** PATCH replaces the mapping, so keep the defaults this editor does not expose. */
+function montarMapeamento(
+  campos: Campos,
+  status: Record<string, StatusCanonico>,
+  lista: string | null,
+  fixos: Mapeamento["fixos"],
+): Mapeamento {
   const escolhidos = Object.fromEntries(Object.entries(campos).filter(([, v]) => v?.caminho)) as Campos;
   return {
     ...(Object.keys(escolhidos).length > 0 ? { campos: escolhidos } : {}),
     ...(Object.keys(status).length > 0 ? { status } : {}),
     ...(lista ? { lista } : {}),
+    ...(fixos ? { fixos } : {}),
   };
 }
 
@@ -99,12 +105,12 @@ export function AbaTradutor({ hotel, aoMudar }: { hotel: HotelDetalhado; aoMudar
     }
   }
 
+  const mapeamento = montarMapeamento(campos, status, lista, hotel.mapeamento.fixos);
+
   async function preVisualizar() {
     setOcupado(true);
     try {
-      const r = await apiClient.post<{ data: Previa }>(`${URL_DOS_HOTEIS}/${hotel.id}/previa`, {
-        mapeamento: montarMapeamento(campos, status, lista),
-      });
+      const r = await apiClient.post<{ data: Previa }>(`${URL_DOS_HOTEIS}/${hotel.id}/previa`, { mapeamento });
       setPrevia(r.data);
     } catch (falha) {
       toast.error(mensagemDoErro(falha, t("Não foi possível pré-visualizar.")));
@@ -116,7 +122,7 @@ export function AbaTradutor({ hotel, aoMudar }: { hotel: HotelDetalhado; aoMudar
   async function salvar() {
     setOcupado(true);
     try {
-      await apiClient.patch(`${URL_DOS_HOTEIS}/${hotel.id}`, { mapeamento: montarMapeamento(campos, status, lista) });
+      await apiClient.patch(`${URL_DOS_HOTEIS}/${hotel.id}`, { mapeamento });
       toast.success(t("Tradutor salvo. A reserva de exemplo foi apagada."));
       setPrevia(null);
       await aoMudar();

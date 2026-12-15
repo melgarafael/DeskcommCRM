@@ -154,6 +154,18 @@ beforeAll(() => {
  * arquivo tem de EXISTIR: exceção que aponta para teste que sumiu não prova nada.
  */
 const PROVA_DE_MODULO: Record<string, { readonly arquivo: string; readonly razao: string }> = {
+  feegow_conexoes: {
+    arquivo: "tests/invariants/feegow-provisionadora.test.ts",
+    razao: "A sessão não tem privilégios na tabela que guarda a configuração cifrada.",
+  },
+  feegow_recibos: {
+    arquivo: "tests/invariants/feegow-provisionadora.test.ts",
+    razao: "A sessão não tem acesso direto aos recibos; o acesso é mediado pela aplicação.",
+  },
+  feegow_cadastros: {
+    arquivo: "tests/invariants/feegow-provisionadora.test.ts",
+    razao: "A sessão não tem acesso direto ao vínculo entre o contato e o paciente externo.",
+  },
   amigo_connections: {
     arquivo: "tests/invariants/amigo-modulo.test.ts",
     razao:

@@ -73,6 +73,22 @@ describe("renderDocumentoPdf", () => {
     expect(texto).toMatch(/Total:\s*\[a definir\]/);
     expect(texto).not.toContain("R$ 0,00");
   });
+  it("caps an excessive discount at the item subtotal without reducing other items", async () => {
+    const text = await extractPdfText(
+      await renderDocumentoPdf({
+        ...BASE,
+        itens: [
+          { descricao: "Setup", quantidade: 1, precoUnitarioCents: 1000, descontoCents: 1500 },
+          { descricao: "Support", quantidade: 2, precoUnitarioCents: 2000, descontoCents: 500 },
+        ],
+        totalCents: 3500,
+      }),
+    );
+    expect(text).toMatch(/Setup \(x1\)\s*R\$\s*0,00/);
+    expect(text).toMatch(/Support \(x2\)\s*R\$\s*35,00/);
+    expect(text).toMatch(/Total:\s*R\$\s*35,00/);
+  });
+
   it("com todos os preços definidos o total sai em reais", async () => {
     const texto = await extractPdfText(await renderDocumentoPdf(BASE));
     expect(texto).not.toContain("[a definir]");
