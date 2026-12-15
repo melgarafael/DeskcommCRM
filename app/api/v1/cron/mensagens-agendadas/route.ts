@@ -240,7 +240,11 @@ async function handle(req: NextRequest): Promise<Response> {
 
     const motivoDaOcorrencia = final.status === "encaminhada" ? null : final.motivo;
     const proximo = serie
-      ? proximoDaSerie(regraDaLinha(ag), agora, { status: final.status, motivo: motivoDaOcorrencia })
+      ? proximoDaSerie(regraDaLinha(ag), agora, {
+          status: final.status,
+          motivo: motivoDaOcorrencia,
+          scheduled_at: ag.scheduled_at,
+        })
       : null;
     const agoraIso = new Date().toISOString();
 

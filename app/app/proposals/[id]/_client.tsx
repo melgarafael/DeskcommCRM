@@ -301,15 +301,15 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
           itens,
         },
       );
-      // A tabela passa a refletir EXATAMENTE o que foi gravado — a linha
-      // descartada some de vez, e `sujo` (que compara com isto) volta a falso.
+      // Track the submitted snapshot. An edit during the request creates a
+      // new item array, which must stay dirty for the next save or send.
       ultimaGravacao.current = assinaturaDoRascunho({ ...proposta, itens });
       setProposta((p) =>
         p && {
           ...p,
           revision: res.data.revision,
           total_cents: res.data.total_cents,
-          itens,
+          itens: p.itens === proposta.itens ? itens : p.itens,
         },
       );
       setVersaoDoDocumento((n) => n + 1);
