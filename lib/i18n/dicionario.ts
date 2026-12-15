@@ -320,6 +320,7 @@ export const DICIONARIO: Traducoes = {
   "Não foi possível ler agora os nomes e resumos deste relatório. Os números e os links continuam valendo.": { es: "No se pudieron leer ahora los nombres y resúmenes de este informe. Los números y los enlaces siguen siendo válidos." },
   "Mensagens com falha": { es: "Mensajes con falla" },
   "Canais fora do ar": { es: "Canales fuera de línea" },
+  "Este é o roteiro padrão da sessão": { es: "Este es el guion predeterminado de la sesión" },
   "Este relatório foi salvo num formato que esta versão não sabe desenhar.": { es: "Este informe se guardó en un formato que esta versión no sabe mostrar." },
   ...TEXTOS_APARENCIA,
   ...TEXTOS_ATALHOS_EXTERNOS,
@@ -569,8 +570,13 @@ export const DICIONARIO: Traducoes = {
   "Resultado Cold Call": { es: "Resultado de Cold Call" },
   "Resumo da Chamada": { es: "Resumen de la llamada" },
   "Roteiro": { es: "Guion" },
+  "Roteiro da ligação": { es: "Guion de la llamada" },
   "Roteiro de cold call": { es: "Guion de cold call" },
+  "Roteiro em edição": { es: "Guion en edición" },
+  "Roteiro principal": { es: "Guion principal" },
   "Roteiro salvo.": { es: "Guion guardado." },
+  "Roteiros de cold call": { es: "Guiones de cold call" },
+  "Roteiros salvos.": { es: "Guiones guardados." },
   "Seguinte": { es: "Siguiente" },
   "Selecionar responsável": { es: "Seleccionar responsable" },
   "Selecionar todos": { es: "Seleccionar todos" },
@@ -623,13 +629,14 @@ export const DICIONARIO: Traducoes = {
   "Só ativas": { es: "Solo activas" },
   "Nenhuma campanha ativa neste período.": { es: "Ninguna campaña activa en este período." },
   "Avisar também nas transferências para atendimento humano": { es: "Avisar también en las transferencias a atención humana" },
-  "Cada transferência manda uma mensagem ao mesmo número e conta no limite diário dele. Desligue para receber só os avisos de casos.": { es: "Cada transferencia envía un mensaje al mismo número y cuenta en su límite diario. Desactívalo para recibir solo los avisos de casos." },
+  "O aviso de transferência exige uma conexão que aceite texto livre. Cada aviso vai para o mesmo número e conta no limite diário dele. Desligue para receber só os avisos de casos.": { es: "Los avisos de transferencia requieren una conexión que admita texto libre. Cada aviso se envía al mismo número y cuenta para su límite diario. Desactiva esta opción para recibir solo avisos de casos." },
   "Incluir o primeiro nome do cliente na mensagem": { es: "Incluir el primer nombre del cliente en el mensaje" },
   "Por padrão a mensagem leva só o link. Com esta opção, ela também mostra o primeiro nome do cliente. O motivo da transferência continua só no CRM, ao abrir a conversa.": { es: "Por defecto el mensaje lleva solo el enlace. Con esta opción, también muestra el primer nombre del cliente. El motivo de la transferencia sigue solo en el CRM, al abrir la conversación." },
   "Também param de sair, até você cadastrar um número de novo: os avisos de transferência para atendimento humano, os avisos da Agenda que usam o mesmo número dos casos e as automações com a ação \"Mensagem para a equipe\".": { es: "También dejan de salir, hasta que registres otro número: los avisos de transferencia a atención humana, los avisos de la Agenda que usan el mismo número que los casos y las automatizaciones con la acción \"Mensaje para el equipo\"." },
-  "Nas transferências para atendimento humano, há uma tentativa de aviso por episódio, sem resumo da conversa. Depois de retomar o atendimento automático, uma nova transferência pode gerar outro aviso. Consulte o resultado na Central de alertas; responda ao cliente pelo CRM.": { es: "En las transferencias a atención humana hay un intento de aviso por episodio, sin resumen de la conversación. Después de reanudar la atención automática, una nueva transferencia puede generar otro aviso. Consulta el resultado en la Central de alertas; responde al cliente desde el CRM." },
+  "O modelo leva os avisos de casos, o teste e as automações com a ação \"Mensagem para a equipe\". Esta conexão não envia avisos de transferência para atendimento humano.": { es: "El modelo lleva los avisos de casos, la prueba y las automatizaciones con la acción \"Mensaje para el equipo\". Esta conexión no envía avisos de transferencia a atención humana." },
+  "Nas transferências para atendimento humano, só as conexões que aceitam texto livre fazem uma tentativa de aviso por episódio, sem resumo da conversa. Depois de retomar o atendimento automático, uma nova transferência pode gerar outro aviso. Consulte o resultado na Central de alertas e responda ao cliente pelo CRM.": { es: "En las transferencias a atención humana, solo las conexiones que admiten texto libre intentan enviar un aviso por episodio, sin resumen de la conversación. Después de reanudar la atención automática, una nueva transferencia puede generar otro aviso. Consulta el resultado en la Central de alertas y responde al cliente desde el CRM." },
   "Os avisos podem sair fora do horário comercial e respeitam a conexão e os limites de envio do número.": { es: "Los avisos pueden enviarse fuera del horario comercial y respetan la conexión y los límites de envío del número." },
-  "Os avisos de casos dependem dessa permissão. As transferências para atendimento humano continuam podendo avisar a equipe, sem habilitar a abertura de casos.": { es: "Los avisos de casos dependen de este permiso. Las transferencias a atención humana pueden seguir avisando al equipo sin habilitar la apertura de casos." },
+  "Os avisos de casos dependem dessa permissão. Os de transferência não dependem dela, mas exigem uma conexão que aceite texto livre.": { es: "Los avisos de casos dependen de este permiso. Los de transferencia no lo necesitan, pero requieren una conexión que admita texto libre." },
   "Um assistente em modo assistido não abre casos sozinho. Os avisos de transferência dependem de a conversa ser efetivamente passada para atendimento humano.": { es: "Un asistente en modo asistido no abre casos por sí solo. Los avisos de transferencia dependen de que la conversación pase efectivamente a atención humana." },
   "Últimos avisos de casos": { es: "Últimos avisos de casos" },
   "Esta lista registra avisos de casos. O resultado dos avisos de transferência para atendimento humano aparece no respectivo item da Central de alertas.": { es: "Esta lista registra avisos de casos. El resultado de los avisos de transferencia a atención humana aparece en el elemento correspondiente de la Central de alertas." },
@@ -1200,6 +1207,7 @@ export const DICIONARIO: Traducoes = {
   "Não foi possível salvar este link. Atualize a página e tente novamente.": { es: "No se pudo guardar este enlace. Actualiza la página y vuelve a intentarlo." },
   "Editar link": { es: "Editar enlace" },
   "Novo link": { es: "Nuevo enlace" },
+  "Novo roteiro": { es: "Nuevo guion" },
   "WhatsApp com código do país": { es: "WhatsApp con código de país" },
   "Mensagem inicial": { es: "Mensaje inicial" },
   "Onde será usado": { es: "Dónde se usará" },
@@ -1315,6 +1323,7 @@ export const DICIONARIO: Traducoes = {
   Plataforma: { es: "Plataforma" },
   "Buscar por negócio": { es: "Buscar por negocio" },
   "Nome do negócio": { es: "Nombre del negocio" },
+  "Nome do roteiro": { es: "Nombre del guion" },
   Filtrar: { es: "Filtrar" },
   envio: { es: "envío" },
   envios: { es: "envíos" },
@@ -11000,6 +11009,17 @@ export const DICIONARIO: Traducoes = {
 
   // ─── Inbox: mídia (áudio, imagem, figurinha, vídeo, documento) ───
   "Mídia indisponível": { es: "Contenido no disponible" },
+  // #6156 — a mensagem de mídia chegou SEM o arquivo (`media_url` e
+  // `media_storage_path` vazios): o registro existe aqui, o conteúdo pode estar
+  // no celular. Antes disso o lugar do player ficava em branco.
+  "O arquivo não está no CRM. Veja no WhatsApp do celular.": {
+    es: "El archivo no está en el CRM. Míralo en el WhatsApp del celular.",
+  },
+  // #6156 — os dois outros motivos do vão do player. `pendente`/`solicitada` é
+  // arquivo A CAMINHO (a importação ainda baixa), e `fora_do_escopo` é o tipo que
+  // a importação não traz: existe no celular de quem mandou.
+  "Trazendo o arquivo do WhatsApp…": { es: "Trayendo el archivo de WhatsApp…" },
+  "Veja no WhatsApp do celular.": { es: "Míralo en el WhatsApp del celular." },
   "Mídia apagada pela política de retenção.": { es: "Multimedia eliminada por la política de retención." },
   "Mídia apagada pela política de retenção ({n} dias)": {
     es: "Multimedia eliminada por la política de retención ({n} días)",
@@ -15641,6 +15661,11 @@ export const DICIONARIO: Traducoes = {
   // a colisão vira TS1117 (chave duplicada) se as duas usarem a mesma string.
   "Chamar": { es: "Llamar" },
   "Em ligação": { es: "En llamada" },
+  // Rótulos da fase da ligação no Cold Call (#6251): chegam ao `t()` por variável.
+  "Pronto para ligar": { es: "Listo para llamar" },
+  "Ligação encerrada": { es: "Llamada finalizada" },
+  "Discando...": { es: "Marcando..." },
+  "Discador aberto": { es: "Marcador abierto" },
   "Chamada de voz recebida": { es: "Llamada de voz recibida" },
   "Recusar chamada": { es: "Rechazar llamada" },
   "Atender chamada": { es: "Atender llamada" },
@@ -15829,6 +15854,58 @@ export const DICIONARIO: Traducoes = {
   },
   "O catálogo acompanha sozinho o feed que o sistema de estoque da revenda publica: a cada 2 horas cria, atualiza e desativa produtos, sem apagar nenhum.": {
     es: "El catálogo sigue solo el feed que publica el sistema de inventario del revendedor: cada 2 horas crea, actualiza y desactiva productos, sin borrar ninguno.",
+  },
+  // O módulo opcional `loja_integrada` (#5315): a linha em /admin/sistema, o
+  // texto em Recursos opcionais e a tela de conexão.
+  "Loja Integrada": { es: "Loja Integrada" },
+  "Conecte a Loja Integrada para os pedidos da loja virarem pedidos no CRM.": {
+    es: "Conecte Loja Integrada para que los pedidos de la tienda se conviertan en pedidos en el CRM.",
+  },
+  "O número da loja vai no header": { es: "El número de la tienda va en el encabezado" },
+  "(ou no campo loja_id do corpo do aviso).": {
+    es: "(o en el campo loja_id del cuerpo del aviso).",
+  },
+  "Os pedidos da Loja Integrada entram no CRM e mudam de status quando a loja avisa que foram pagos, enviados ou cancelados.": {
+    es: "Los pedidos de Loja Integrada entran al CRM y cambian de estado cuando la tienda avisa que fueron pagados, enviados o cancelados.",
+  },
+  "Conectar Loja Integrada": { es: "Conectar Loja Integrada" },
+  "Cole a chave da loja e o segredo que a Loja Integrada mostra no cadastro do webhook.": {
+    es: "Pegue la clave de la tienda y el secreto que Loja Integrada muestra en el registro del webhook.",
+  },
+  "Endereço do webhook": { es: "Dirección del webhook" },
+  "Cadastre este endereço no painel da Loja Integrada e escolha os avisos de pedido criado e pedido atualizado.": {
+    es: "Registre esta dirección en el panel de Loja Integrada y elija los avisos de pedido creado y pedido actualizado.",
+  },
+  "O segredo vai no header": { es: "El secreto va en el encabezado" },
+  "Ligar ou desligar a integração": { es: "Activar o desactivar la integración" },
+  "Chave da loja": { es: "Clave de la tienda" },
+  "O número da loja no painel da Loja Integrada": {
+    es: "El número de la tienda en el panel de Loja Integrada",
+  },
+  "Segredo do webhook": { es: "Secreto del webhook" },
+  "O segredo combinado no painel da loja": { es: "El secreto acordado en el panel de la tienda" },
+  "O segredo é gravado cifrado e não aparece de novo. Para trocar a chave da loja, cole o segredo outra vez.": {
+    es: "El secreto se guarda cifrado y no vuelve a mostrarse. Para cambiar la clave de la tienda, pegue el secreto otra vez.",
+  },
+  "Confira a chave da loja (só números) e o segredo.": {
+    es: "Revise la clave de la tienda (solo números) y el secreto.",
+  },
+  "Escolha uma empresa antes de conectar.": { es: "Elige una empresa antes de conectar." },
+  "Confirme o segundo fator para salvar a conexão.": {
+    es: "Confirma el segundo factor para guardar la conexión.",
+  },
+  "A Loja Integrada está desligada nesta instalação.": {
+    es: "Loja Integrada está desactivada en esta instalación.",
+  },
+  "Não foi possível cifrar o segredo; nada foi gravado.": {
+    es: "No fue posible cifrar el secreto; no se guardó nada.",
+  },
+  "Não foi possível gravar a conexão. Tente de novo.": {
+    es: "No fue posible guardar la conexión. Inténtalo de nuevo.",
+  },
+  "Não foi possível salvar a conexão.": { es: "No fue posible guardar la conexión." },
+  "Esta loja já está conectada a outra empresa desta instalação. Confira o número da loja.": {
+    es: "Esta tienda ya está conectada a otra empresa de esta instalación. Revise el número de la tienda.",
   },
   "Catálogo por feed": { es: "Catálogo por feed" },
   "O sistema de estoque da revenda publica a lista de produtos num endereço, e o catálogo acompanha sozinho a cada 2 horas. Produto que sai do feed é desativado, nunca apagado.": {
@@ -18538,8 +18615,8 @@ export const DICIONARIO: Traducoes = {
     { es: "Enviar aviso de prueba" },
   "Escolha um número conectado":
     { es: "Elige un número conectado" },
-  "Escolha um número da equipe para receber uma mensagem toda vez que o assistente travar e precisar de uma pessoa.":
-    { es: "Elige un número del equipo para recibir un mensaje cada vez que el asistente se trabe y necesite a una persona." },
+  "Escolha a conexão que envia os avisos e o número da equipe que os recebe.":
+    { es: "Elige la conexión que envía los avisos y el número del equipo que los recibe." },
   "Escolher outro número":
     { es: "Elegir otro número" },
   "A pessoa pode ser cliente da própria empresa — a equipe que viaja pela própria agência, por exemplo. Nesse caso o número ainda recebe o aviso e continua entrando no CRM: diferente de um número interno, que deixa de virar atendimento.":
@@ -20216,6 +20293,7 @@ export const DICIONARIO: Traducoes = {
     es: "Texto que reutilizas entre campañas. Cambiarlo aquí no cambia un mensaje ya preparado ni ya enviado.",
   },
   "Excluir das campanhas": { es: "Excluir de las campañas" },
+  "Ex.: primeiro contato, retomada, indicação": { es: "Ej.: primer contacto, retomada, recomendación" },
   "Ex.: Primeiro contato — produtor": { es: "Ej.: Primer contacto — productor" },
   "Lista de exclusão": { es: "Lista de exclusión" },
   "Nenhum número excluído.": { es: "Ningún número excluido." },
@@ -22532,6 +22610,8 @@ export const DICIONARIO: Traducoes = {
   // #3881 — o desfecho da ação na Atividade (`detail.explicacao`) e o 409 da rota.
   "A conversa foi classificada no setor da regra.": { es: "La conversación fue clasificada en el sector de la regla." },
   "A conversa já estava neste setor — nada mudou.": { es: "La conversación ya estaba en este sector — nada cambió." },
+  // #6168 — a espera do `archive_conversation` com turno em curso (aba Atividade).
+  "O agente ainda está atendendo este contato; a conversa é arquivada quando o turno terminar — nada foi tentado ainda.": { es: "El agente todavía está atendiendo a este contacto; la conversación se archiva cuando termine el turno — todavía no se intentó nada." },
   "A conversa está encerrada e não aceita mais setor.": { es: "La conversación está cerrada y ya no acepta sector." },
   // #3006 — "usar como exemplo para a IA": a conversa marcada vira material do
   // agente (opt-in de LGPD). O selo fica curto de propósito: ele divide a faixa
@@ -25210,6 +25290,7 @@ export const DICIONARIO: Traducoes = {
   "desconhecido": { es: "desconocido" },
   "prévia": { es: "vista previa" },
   "ferramentas": { es: "herramientas" },
+  "ferramenta": { es: "herramienta" },
   "bloqueadas": { es: "bloqueadas" },
   "Ocultar o rastro": { es: "Ocultar el rastro" },
   "Ver o rastro": { es: "Ver el rastro" },
@@ -25276,6 +25357,22 @@ export const DICIONARIO: Traducoes = {
   "O WhatsApp restringiu este número para contatos novos: pedir um novo código de pareamento não desfaz a restrição e pode desconectar o aparelho. Aguarde o prazo terminar.": {
     es: "WhatsApp restringió este número para contactos nuevos: pedir un nuevo código de emparejamiento no elimina la restricción y puede desconectar el dispositivo. Espera a que termine el plazo.",
   },
+  // Chat flutuante do funil: responder ao lead sem sair do quadro.
+  "Conversa com": { es: "Conversación con" },
+  "Abrir conversa completa no Inbox": { es: "Abrir la conversación completa en el Inbox" },
+  "Restaurar conversa": { es: "Restaurar conversación" },
+  "Minimizar conversa": { es: "Minimizar conversación" },
+  "Fechar janela da conversa": { es: "Cerrar la ventana de la conversación" },
+  "Não foi possível carregar a conversa.": { es: "No fue posible cargar la conversación." },
+  "Abrir esta conversa aqui, sem sair do funil": { es: "Abrir esta conversación aquí, sin salir del embudo" },
+  "Abrir conversa aqui, sem sair do funil": { es: "Abrir conversación aquí, sin salir del embudo" },
+  "O responsável pelo negócio está sem WhatsApp cadastrado. Se o modelo usar esse número, será necessário preenchê-lo antes do envio.": { es: "La persona responsable del negocio no tiene WhatsApp registrado. Si la plantilla usa ese número, habrá que completarlo antes del envío." },
+  "Cadastrar telefone da equipe": { es: "Registrar teléfono del equipo" },
+  "Peça a uma pessoa administradora para cadastrá-lo.": { es: "Pide a una persona administradora que lo registre." },
+  "Mostrar tabela de itens e total na proposta": { es: "Mostrar tabla de ítems y total en la propuesta" },
+  "Mostrar condições da proposta no PDF": { es: "Mostrar condiciones de la propuesta en el PDF" },
+  "Não foi possível verificar o responsável.": { es: "No fue posible verificar a la persona responsable." },
+  "Não foi possível carregar os itens da proposta.": { es: "No fue posible cargar los ítems de la propuesta." },
 };
 
 /**

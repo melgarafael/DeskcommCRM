@@ -74,9 +74,10 @@ export type MotivoParaNaoRetomar =
   /** A conversa não tem mensagem nenhuma. */
   | "sem_mensagens"
   /**
-   * A última fala é do cliente e o turno dela RODOU (é a que causou a passagem,
-   * ou o turno de resposta normal cuida), ou é da própria IA/automação (já houve
-   * quem falasse depois da equipe).
+   * A última fala é do cliente e não ficou pendente (é a que causou a passagem, ou
+   * o turno de resposta normal cuida), ou é da própria IA/automação (já houve quem
+   * falasse depois da equipe). Pendente é a que tem marcador: o turno dela foi
+   * pulado na pausa, ou cancelado na fila quando alguém assumiu (#6249).
    */
   | "ultima_fala_nao_e_da_equipe"
   /**

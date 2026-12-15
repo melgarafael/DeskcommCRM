@@ -43,6 +43,8 @@ describe("capability do chat no site", () => {
       // O chat no site não tem aviso de entrega por mensagem: o `ack` fica nulo,
       // e por isso o sinal de envio sem ack não roda nele.
       confirmaAckPorMensagem: false,
+      figurinha: false,
+      notaDeVideo: false,
     });
   });
 

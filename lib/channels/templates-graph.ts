@@ -39,7 +39,17 @@ interface RawTemplate {
   components?: unknown[];
   rejected_reason?: string | null;
   parameter_format?: string | null;
-  error?: { message?: string; code?: number | string; type?: string };
+  error?: {
+    message?: string;
+    code?: number | string;
+    type?: string;
+    /**
+     * O PORQUÊ, escrito para quem opera (#6177). `message` costuma ser só
+     * "Invalid parameter"; o campo que a Meta recusou e o que fazer vêm aqui.
+     */
+    error_user_title?: string;
+    error_user_msg?: string;
+  };
 }
 
 /** O que o binding resolve antes de qualquer chamada: a conta e quem assina. */
@@ -83,6 +93,17 @@ export interface FonteDosModelos {
    * `graph_partner_template` / `meta_template`.
    */
   rotulo: string;
+  /**
+   * Ajusta os `components` ANTES de criar ou editar — o lugar do que é dialeto
+   * de UMA ponta. O canal oficial direto troca ali o link da imagem do
+   * cabeçalho pelo handle do Resumable Upload (#6177); o parceiro não define e
+   * os componentes seguem como vieram.
+   */
+  prepararComponentes?: (
+    escopo: Escopo,
+    c: CredencialDosModelos,
+    components: unknown[],
+  ) => Promise<unknown[]>;
 }
 
 const CAMPOS_DA_LISTA =
@@ -106,7 +127,19 @@ async function lerJson(res: Response): Promise<RawTemplate | null> {
   return (await res.json().catch(() => null)) as RawTemplate | null;
 }
 
-function erroDaGraph(
+/**
+ * O texto da recusa: `message` e, quando a plataforma manda, o motivo escrito
+ * para quem opera (`error_user_title` / `error_user_msg`). Sem os dois últimos a
+ * tela só sabia dizer "Invalid parameter" (#6177).
+ */
+function textoDaRecusa(erro: RawTemplate["error"]): string {
+  const partes = [erro?.message, erro?.error_user_title, erro?.error_user_msg]
+    .map((p) => (typeof p === "string" ? p.trim() : ""))
+    .filter(Boolean);
+  return [...new Set(partes)].join(" — ");
+}
+
+export function erroDaGraph(
   rotulo: string,
   res: Response,
   json: RawTemplate | null,
@@ -114,7 +147,7 @@ function erroDaGraph(
 ): ErroDeModelosDaGraph {
   const codigo = json?.error?.code === undefined || json?.error?.code === null ? null : String(json.error.code);
   return new ErroDeModelosDaGraph(
-    `${rotulo}_${acao}: ${res.status} ${json?.error?.message ?? ""}`.trim(),
+    `${rotulo}_${acao}: ${res.status} ${textoDaRecusa(json?.error)}`.trim(),
     res.status,
     codigo,
   );
@@ -126,7 +159,7 @@ function erroDaGraph(
  * partir de outra organização.
  */
 export function operacoesDeModelos(fonte: FonteDosModelos): ChannelTemplateOps {
-  const { base, credencial, rotulo } = fonte;
+  const { base, credencial, rotulo, prepararComponentes } = fonte;
 
   function mesmaOrigem(url: string, baseDaFonte: string): boolean {
     try {
@@ -246,11 +279,14 @@ export function operacoesDeModelos(fonte: FonteDosModelos): ChannelTemplateOps {
 
     async create({ organizationId, sessionRef, draft }): Promise<ChannelTemplate> {
       const c = await credencial({ organizationId, sessionRef });
+      const components = prepararComponentes
+        ? await prepararComponentes({ organizationId, sessionRef }, c, draft.components)
+        : draft.components;
       return postar(c, `/${encodeURIComponent(c.wabaId)}/message_templates`, {
         name: draft.name,
         language: draft.language,
         category: draft.category,
-        components: draft.components,
+        components,
         ...(draft.parameterFormat ? { parameter_format: draft.parameterFormat } : {}),
       });
     },
@@ -266,9 +302,13 @@ export function operacoesDeModelos(fonte: FonteDosModelos): ChannelTemplateOps {
     async update({ organizationId, sessionRef, name, language, patch }): Promise<ChannelTemplate> {
       const c = await credencial({ organizationId, sessionRef });
       const id = await idDaVariante(c, name, language);
+      const components =
+        patch.components && prepararComponentes
+          ? await prepararComponentes({ organizationId, sessionRef }, c, patch.components)
+          : patch.components;
       const editado = await postar(c, `/${encodeURIComponent(id)}`, {
         ...(patch.category ? { category: patch.category } : {}),
-        ...(patch.components ? { components: patch.components } : {}),
+        ...(components ? { components } : {}),
       });
       // O nó devolve `id/name/category` sem o idioma — ele identifica a variante
       // e não muda —, então ele vem de quem chamou e o escolheu na tela.
@@ -334,7 +374,8 @@ export function erroDePermissaoDeGestao(err: unknown): boolean {
  *
  * `motivo` é o texto da plataforma SEM o prefixo de depuração (`rotulo_acao:
  * status`): é o que a tela mostra em `details` para quem precisa corrigir o
- * campo. Nunca contém token — o cliente só põe ali `error.message`.
+ * campo. Nunca contém token — o cliente só põe ali `error.message` e o motivo
+ * escrito para quem opera (`error_user_title`/`error_user_msg`).
  *
  * Fica aqui, e não na rota, pela mesma razão de `erroDePermissaoDeGestao`: é
  * conhecimento do DIALETO da plataforma, e o canal de parceiro não usa.

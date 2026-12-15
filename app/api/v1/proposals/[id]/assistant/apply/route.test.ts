@@ -29,6 +29,7 @@ function pedido(corpo: unknown): NextRequest {
 }
 
 interface MundoOpts {
+  failure?: "read-proposal" | "read-items" | "update" | "delete" | "insert";
   revisionAtual?: number;
   suporteReadOnly?: boolean;
   /** D10: proposta órfã — o negócio foi apagado (lead_id virou null). */
@@ -49,6 +50,8 @@ interface MundoOpts {
 const PRODUCT_ID = "66666666-6666-4666-8666-666666666666";
 
 function montarMundoDeAplicar(opts: MundoOpts = {}) {
+  const failed = { data: null, error: { message: "Database unavailable" } };
+  const writes: string[] = [];
   const revisionAtual = opts.revisionAtual ?? 1;
   let itemAtualizado: Record<string, unknown> | null = null;
   let propostaAtualizada: Record<string, unknown> | null = null;
@@ -120,7 +123,7 @@ function montarMundoDeAplicar(opts: MundoOpts = {}) {
           select: () => ({
             eq: () => ({
               eq: () => ({
-                maybeSingle: async () => ({ data: proposta, error: null }),
+                maybeSingle: async () => opts.failure === "read-proposal" ? failed : { data: proposta, error: null },
               }),
             }),
           }),
@@ -130,6 +133,8 @@ function montarMundoDeAplicar(opts: MundoOpts = {}) {
                 eq: () => ({
                   select: () => ({
                     maybeSingle: async () => {
+                      writes.push("update");
+                      if (opts.failure === "update") return failed;
                       propostaAtualizada = patch;
                       return {
                         data: { id: PROPOSAL_ID, revision: revisionAtual + 1 },
@@ -148,16 +153,21 @@ function montarMundoDeAplicar(opts: MundoOpts = {}) {
           select: () => ({
             eq: () => ({
               eq: () => ({
-                order: async () => ({ data: itens, error: null }),
+                order: async () => opts.failure === "read-items" ? failed : { data: itens, error: null },
               }),
             }),
           }),
           delete: () => ({
             eq: () => ({
-              eq: async () => ({ error: null }),
+              eq: async () => {
+                writes.push("delete");
+                return opts.failure === "delete" ? failed : { error: null };
+              },
             }),
           }),
           insert: async (linhas: Record<string, unknown>[]) => {
+            writes.push("insert");
+            if (opts.failure === "insert") return failed;
             itemAtualizado = linhas.length > 0 ? (linhas[0] as Record<string, unknown>) : null;
             return { error: null };
           },
@@ -188,6 +198,7 @@ function montarMundoDeAplicar(opts: MundoOpts = {}) {
   vi.mocked(audit).mockImplementation(async () => {});
 
   return {
+    writes,
     itemId: "item-1",
     get itemAtualizado() {
       return itemAtualizado;
@@ -210,6 +221,28 @@ function montarMundoDeAplicar(opts: MundoOpts = {}) {
 
 describe("POST /api/v1/proposals/[id]/assistant/apply", () => {
   beforeEach(() => vi.restoreAllMocks());
+
+  it.each([
+    { failure: "read-proposal", expectedWrites: [] },
+    { failure: "read-items", expectedWrites: [] },
+    { failure: "update", expectedWrites: ["update"] },
+    { failure: "delete", expectedWrites: ["update", "delete"] },
+    { failure: "insert", expectedWrites: ["update", "delete", "insert"] },
+  ] as const)("stops on a $failure error without reporting a successful edit", async ({ failure, expectedWrites }) => {
+    const world = montarMundoDeAplicar({ failure });
+    vi.mocked(emitLeadActivity).mockClear();
+    vi.mocked(audit).mockClear();
+    const res = await world.POST({
+      revision: 1,
+      mudancas: [{ tipo: "editar_proposta", campo: "titulo", de: "Proposta Teste", para: "Updated" }],
+    });
+
+    expect(res.status).toBe(500);
+    expect(res.body.error.code).toBe("internal_error");
+    expect(world.writes).toEqual(expectedWrites);
+    expect(emitLeadActivity).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
+  });
 
   it("aplica a lista recebida (não gera de novo) e incrementa revision", async () => {
     const mundo = montarMundoDeAplicar({ revisionAtual: 1 });

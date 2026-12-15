@@ -14863,7 +14863,13 @@ alter table public.webhook_events_log
     -- (migration 9342, #3486) o robô do Telegram. Sem ele aqui, todo update do
     -- robô logava "não consegui abrir a linha" e o corpo cru não era guardado
     -- (medido na prova de tela). O corpo do update não carrega o token.
-    'telegram'
+    'telegram',
+    -- (migration 9714, #5315) a Loja Integrada entra como provedor próprio. O
+    -- aviso recebido grava a trilha com provider = 'loja_integrada'; sem o valor
+    -- aqui o INSERT leva 23514 e o aviso entra sem registro. A fatia da 9714 no
+    -- apêndice NÃO recria esta constraint: o vocabulário final mora neste
+    -- bloco único (regra da #159).
+    'loja_integrada'
   ));
 
 -- ---- a marca da instalação sai do .env e vai para o banco (migration 0155) ----
@@ -89943,6 +89949,182 @@ begin
 end;
 $atualizar$;
 
+-- ---- a Loja Integrada entra como provedor próprio (migration 9714) ----
+-- Espelho de supabase/migrations/20261213225413_9714_loja_integrada_como_provedor.sql
+-- (#5315, PR #5458 de @webtecnica). `orders` fica de fora de propósito (doutrina
+-- da #2442): o pedido grava como 'external', com `payload.platform` e
+-- `external_id` prefixado.
+--
+-- A troca da constraint vai num bloco `do`: o `update.sh` re-aplica este arquivo
+-- SEM ON_ERROR_STOP, e um drop solto seguido de um add que falhasse deixaria a
+-- tabela sem guarda. No bloco, os dois acontecem juntos ou nenhum acontece.
+--
+-- `webhook_events_log_provider_check` NÃO é recriada aqui: ela tem UM bloco só,
+-- o da 0151 ("o arquivo do webhook aceita os canais novos"), que já carrega
+-- 'loja_integrada' (regra da #159).
+do $baseline_9714$
+begin
+  alter table public.tenant_integrations
+    drop constraint if exists tenant_integrations_provider_check;
+  alter table public.tenant_integrations
+    add constraint tenant_integrations_provider_check check (provider in (
+      'nuvemshop', 'vtex', 'shopify', 'loja_integrada'
+    ));
+end
+$baseline_9714$;
+
+-- A chave da loja é única na instalação: o webhook acha a empresa pelo número da
+-- loja (`store_metadata->>'store_id'`), então um número aponta para uma
+-- integração só. As repetidas são desfeitas ANTES do índice (a mais antiga fica;
+-- as outras perdem a chave e ficam 'disconnected'), senão o `update.sh` de um
+-- clone com dados quebraria aqui.
+do $baseline_9714_loja$
+begin
+  with repetidas as (
+    select id,
+           row_number() over (
+             partition by store_metadata->>'store_id'
+             order by created_at, id
+           ) as ordem
+      from public.tenant_integrations
+     where provider = 'loja_integrada'
+       and store_metadata->>'store_id' is not null
+  )
+  update public.tenant_integrations t
+     set store_metadata = t.store_metadata - 'store_id',
+         status = 'disconnected',
+         status_reason = 'loja_ja_conectada_em_outra_empresa',
+         updated_at = now()
+    from repetidas r
+   where r.id = t.id
+     and r.ordem > 1;
+
+  create unique index if not exists tenant_integrations_loja_integrada_store_key
+    on public.tenant_integrations ((store_metadata->>'store_id'))
+    where provider = 'loja_integrada';
+end
+$baseline_9714_loja$;
+
+-- ---- escrita parcial em conversations.metadata, com a chave no lugar do objeto (migration 9716) ----
+--
+-- A #6122: cada módulo regravava o objeto INTEIRO e desfazia a chave do vizinho. Aqui mora a
+-- única função que grava `metadata` pela metade; quem aplica o baseline e quem aplica a cadeia
+-- recebem o mesmo corpo (a sonda `apendice-do-baseline-nao-diverge-da-cadeia` confere).
+create or replace function public.fn_conversation_patch(
+  p_organization_id uuid,
+  p_conversation_id uuid,
+  p_metadata_set jsonb default '{}'::jsonb,
+  p_metadata_remove jsonb default '[]'::jsonb,
+  p_columns jsonb default '{}'::jsonb,
+  p_expect jsonb default null
+) returns jsonb
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_invalidas text;
+  v_colunas text;
+  v_condicao text;
+  v_valores jsonb;
+  v_remover text[];
+  v_linha jsonb;
+begin
+  if p_metadata_set is null or jsonb_typeof(p_metadata_set) <> 'object' then
+    raise exception 'metadata_a_gravar_precisa_ser_objeto' using errcode = 'PT400';
+  end if;
+  if p_metadata_remove is null or jsonb_typeof(p_metadata_remove) <> 'array' then
+    raise exception 'metadata_a_remover_precisa_ser_lista' using errcode = 'PT400';
+  end if;
+  if p_columns is null or jsonb_typeof(p_columns) <> 'object' then
+    raise exception 'colunas_precisam_ser_objeto' using errcode = 'PT400';
+  end if;
+  if p_expect is not null and jsonb_typeof(p_expect) <> 'object' then
+    raise exception 'condicao_precisa_ser_objeto' using errcode = 'PT400';
+  end if;
+
+  -- O nome que vem no jsonb só vale se for COLUNA desta tabela. `metadata` entra
+  -- por `p_metadata_set`, e `id`/`organization_id` dizem QUAL linha é — nunca são
+  -- valor a gravar. Qualquer outro nome é recusado aqui, e não ignorado:
+  -- `jsonb_populate_record` descartaria a chave desconhecida em silêncio, e
+  -- silêncio neste ponto é escrita que não aconteceu.
+  select string_agg(chave, ', ' order by chave)
+    into v_invalidas
+    from jsonb_object_keys(p_columns || coalesce(p_expect, '{}'::jsonb)) as chave
+   where chave in ('id', 'organization_id', 'metadata')
+      or not exists (
+           select 1
+             from pg_catalog.pg_attribute a
+            where a.attrelid = 'public.conversations'::regclass
+              and a.attname = chave
+              and a.attnum > 0
+              and not a.attisdropped
+         );
+  if v_invalidas is not null then
+    raise exception 'coluna_nao_permitida_no_patch_da_conversa'
+      using errcode = 'PT400', detail = v_invalidas;
+  end if;
+
+  -- A coluna pode ser gravada E condicionada na MESMA chamada — é o
+  -- compare-and-set da limpeza do setor ("zera onde ainda está o setor que eu
+  -- li"). Por isso os dois jsonbs ficam em registros SEPARADOS: um valor só para
+  -- os dois lados gravaria o valor da condição no lugar do valor novo.
+  v_valores := p_columns;
+
+  select string_agg(format('%1$I = p.%1$I', chave), ', ' order by chave)
+    into v_colunas
+    from jsonb_object_keys(p_columns) as chave;
+
+  select string_agg(format('and c.%1$I is not distinct from e.%1$I', chave), ' ' order by chave)
+    into v_condicao
+    from jsonb_object_keys(coalesce(p_expect, '{}'::jsonb)) as chave;
+
+  select coalesce(array_agg(chave), '{}'::text[])
+    into v_remover
+    from jsonb_array_elements_text(p_metadata_remove) as chave;
+
+  -- `$1`/`$6` são os dois jsonbs de coluna (gravar e exigir) — cada um lido no
+  -- seu registro, para o cast por tipo morar no banco; `$2` é o merge do
+  -- metadata e `$3` as chaves que saem.
+  execute format(
+    $sql$
+    update public.conversations c
+       set %s
+           metadata = ((case when jsonb_typeof(c.metadata) = 'object' then c.metadata else '{}'::jsonb end)
+                        || $2::jsonb) - $3::text[]
+      from jsonb_populate_record(null::public.conversations, $1::jsonb) p,
+           jsonb_populate_record(null::public.conversations, $6::jsonb) e
+     where c.id = $4
+       and c.organization_id = $5
+       %s
+    returning to_jsonb(c)
+    $sql$,
+    case when v_colunas is null then '' else v_colunas || ',' end,
+    coalesce(v_condicao, '')
+  )
+  into v_linha
+  using v_valores, p_metadata_set, v_remover, p_conversation_id, p_organization_id, coalesce(p_expect, '{}'::jsonb);
+
+  return v_linha;
+end;
+$$;
+
+revoke execute on function public.fn_conversation_patch(uuid, uuid, jsonb, jsonb, jsonb, jsonb)
+  from public, anon;
+-- `authenticated` mantém a chamada: a rota de "IA com o dono" escreve com o
+-- client do REQUEST (é a policy `conversations_select` que aplica o
+-- `visibility_mode`), e a função é `security invoker` — quem não pode atualizar
+-- a linha continua sem poder.
+grant execute on function public.fn_conversation_patch(uuid, uuid, jsonb, jsonb, jsonb, jsonb)
+  to authenticated, service_role;
+
+-- ---- modelo de proposta pode dispensar a tabela de itens e as condições (migration 9720) ----
+-- Espelho de supabase/migrations/20261215020507_9720_modelo_proposta_itens_opcionais.sql.
+-- As duas colunas nascem `true`: os modelos existentes seguem mostrando e exigindo itens.
+alter table public.proposal_templates
+  add column if not exists mostrar_itens boolean not null default true,
+  add column if not exists mostrar_condicoes boolean not null default true;
+
 -- ---- anonimizar alcança as fichas fundidas: a cascata (migration 9243) ----
 -- Espelho de supabase/migrations/20261107120001_9243_anonimizar_alcanca_fichas_fundidas.sql.
 -- O bloco de dados está no fim do arquivo: precisa de todos os gatilhos de anonimização criados.
@@ -92505,9 +92687,10 @@ on conflict (id) do update
       file_size_limit    = excluded.file_size_limit,
       allowed_mime_types = excluded.allowed_mime_types;
 
--- ---- a devolução automática ao agente confere a resposta em voo (migration 9698) ----
--- Espelho de supabase/migrations/20261212160006_9698_devolucao_a_ia_confere_resposta_em_voo.sql.
--- Uma transação só: confere dono, status, relógios e `messages`, solta o dono e devolve o comando.
+-- ---- a devolução por prazo reconfere o "IA com o dono" sob o lock (migration 9715) ----
+-- Espelho de supabase/migrations/20261213230500_9715_devolucao_reconfere_ia_com_dono.sql.
+-- Uma transação só: confere dono, status, relógios, `messages` e o modo "IA com o dono",
+-- solta o dono e devolve o comando. Substitui o bloco da 9698 (mesma assinatura).
 
 create or replace function public.fn_conversation_return_to_ai(
   p_organization_id uuid,
@@ -92521,7 +92704,8 @@ set search_path = public
 as $$
 begin
   -- O que a varredura decidiu tem de valer AGORA: mesmo dono (nulo é uma
-  -- precondição), conversa não encerrada e nenhum sinal humano depois do corte.
+  -- precondição), conversa não encerrada, nenhum sinal humano depois do corte
+  -- e o modo "IA com o dono" ainda desligado.
   perform 1
     from public.conversations
    where id = p_conversation_id
@@ -92531,6 +92715,10 @@ begin
      and coalesce(last_handoff_at, '-infinity') <= p_sem_sinal_humano_desde
      and coalesce(assigned_at, '-infinity') <= p_sem_sinal_humano_desde
      and coalesce(last_outbound_at, '-infinity') <= p_sem_sinal_humano_desde
+     -- #6120: o modo ligado DEPOIS da varredura protege o dono do mesmo jeito.
+     -- Sem dono ele é inerte — mesma régua de `modoProtegeODono`.
+     and (assigned_to_user_id is null
+          or (metadata -> 'ai_com_dono') is distinct from 'true'::jsonb)
    for no key update;
   if not found then
     return false;
@@ -93361,6 +93549,179 @@ grant execute on function public.fn_definir_pausa_de_canal_condicional(uuid, uui
   to service_role;
 
 notify pgrst, 'reload schema';
+
+-- ---- a régua de resposta do rodízio é a mesma da 9698 (migration 9717, #6123) ----
+-- Espelho de supabase/migrations/20261214054849_9717_rodizio_confere_resposta_humana.sql.
+-- Reação, aviso de sistema e histórico importado não seguram a conversa; o envio em nome de uma pessoa segura.
+
+-- 9717 — a régua de "resposta humana" do rodízio é a MESMA da 9698.
+--
+-- Por que as duas camadas e não só a rota: a rota pula a conversa ANTES de
+-- chegar ao banco, então é ela quem decide a maioria dos casos; mas entre a
+-- varredura e o release a resposta pode entrar, e aí quem vê é este `exists`,
+-- sob o lock da linha. Mexer só numa das duas deixa metade do defeito.
+--
+-- Por que `crm`: é o DEFAULT de `messages.sent_via` e a origem das linhas que o
+-- próprio CRM grava em nome da equipe. A 0686 já a conta como fala humana; a
+-- 9698 também. Sem ela aqui, as duas devoluções discordariam sobre a mesma
+-- linha — que é exatamente o defeito desta issue.
+--
+-- `created_at` continua sendo o relógio, e é por isso que o acervo importado
+-- precisa da exclusão explícita: a linha importada nasce com o `now()` do
+-- insert, não com a data da conversa (essa vive em `sent_at`). Sem a marca,
+-- importar o histórico depois da entrega segurava a conversa por semanas.
+--
+-- Devolve `true` quando soltou o dono e `false` quando a conversa mudou.
+
+create or replace function public.fn_conversation_release_if_unanswered(
+  p_organization_id uuid,
+  p_conversation_id uuid,
+  p_expected_assignee uuid,
+  p_entregue_em timestamptz
+) returns boolean
+language plpgsql
+set search_path = public
+as $$
+begin
+  -- A MESMA entrega: o dono lido e nenhuma atribuição depois dela (uma troca e a
+  -- volta à mesma pessoa regravam `assigned_at`).
+  perform 1
+    from public.conversations
+   where id = p_conversation_id
+     and organization_id = p_organization_id
+     and assigned_to_user_id is not distinct from p_expected_assignee
+     and coalesce(assigned_at, '-infinity') <= p_entregue_em
+   for no key update;
+  if not found then
+    return false;
+  end if;
+
+  -- A resposta é lida em `messages`, a mesma régua do cron: a linha nasce antes
+  -- do envio ao provedor, e `last_outbound_at` só muda depois dele. "Humana" é
+  -- a régua de `trg_mensagem_do_vendedor_e_atividade` (0686) mais o envio em nome
+  -- de uma pessoa (9698): reação, aviso de sistema e histórico importado não são
+  -- alguém respondendo ao cliente.
+  if exists (
+    select 1
+      from public.messages
+     where organization_id = p_organization_id
+       and conversation_id = p_conversation_id
+       and direction = 'outbound'
+       and (sent_via in ('user', 'crm', 'external_device') or sent_on_behalf_of_user_id is not null)
+       and type not in ('reaction', 'system')
+       and coalesce(metadata ->> 'historico_importado', '') <> 'true'
+       and created_at > p_entregue_em
+  ) then
+    return false;
+  end if;
+
+  return exists (
+    select 1
+      from public.fn_conversation_assign(
+        p_organization_id, p_conversation_id, null, 'release', p_expected_assignee, true)
+  );
+end;
+$$;
+
+revoke execute on function public.fn_conversation_release_if_unanswered(uuid, uuid, uuid, timestamptz)
+  from public, anon, authenticated;
+grant execute on function public.fn_conversation_release_if_unanswered(uuid, uuid, uuid, timestamptz)
+  to service_role;
+
+notify pgrst, 'reload schema';
+-- ---- o turno cancelado na fila ao assumir deixa pendência (migration 9721, #6249) ----
+-- Espelho de supabase/migrations/20261215053001_9721_turno_cancelado_ao_assumir_deixa_pendencia.sql.
+-- manifest: **A mensagem cujo turno foi cancelado por "Assumir" é respondida quando a conversa volta ao automático (#6249).** `fn_interromper_turnos_ao_assumir` passa a gravar `conversations.metadata.inbound_pendente_na_pausa` quando cancela um `inbound_turn` que ainda estava `pending`, no formato que `marcarPendenciaNaPausa` já usa (#5593). A retomada ao devolver lê o marcador como sempre leu: nada muda com a opção `resume_on_handback` desligada, que é o padrão. Não marca quando houve passagem depois da última mensagem do cliente, nem quando quem transfere é o próprio turno. Mesma assinatura, mesmo gatilho e mesmos grants; nenhum dado é reescrito. Baseline INSTALL/UPDATE idempotente.
+-- 9721 — o turno cancelado na fila ao assumir deixa pendência (#6249).
+--
+-- O cancelamento da 0594/9103 continua igual: o turno fica `failed` e não volta. O
+-- turno que já estava `running` também continua sem marcador: ele pode ter respondido
+-- em parte, e o que fazer com ele é decisão à parte.
+
+create or replace function public.fn_interromper_turnos_ao_assumir()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  v_ultima timestamptz;
+begin
+  -- Distribuir ao responsável não é assumir; handoff é decisão do próprio turno.
+  if new.reason not in ('claim', 'transfer') or new.to_user_id is null then return new; end if;
+  -- O fato de atribuição deve corresponder ao dono real, na MESMA organização.
+  if not exists (select 1 from public.conversations c
+    where c.organization_id = new.organization_id and c.id = new.conversation_id
+      and c.assigned_to_user_id = new.to_user_id) then return new; end if;
+  -- O turno que PEDIU esta atribuição não perde o próprio comando (#3926): é o
+  -- único poupado — os OUTROS turnos da conversa continuam revogados, e uma
+  -- atribuição feita por pessoa (source_job_id nulo) revoga todos, como antes.
+  insert into public.event_log (organization_id, event_type, entity_kind, entity_id, payload, status)
+    select new.organization_id, 'conversation.autonomous_turn_revoked', 'job', j.id,
+      jsonb_build_object('conversation_id', new.conversation_id, 'assignment_event_id', new.id), 'done'
+    from public.job_queue j
+    where j.organization_id = new.organization_id and j.kind = 'followup_turn' and j.status = 'running'
+      and j.payload->'service_boundary'->>'conversation_id' = new.conversation_id::text
+      and j.payload->'service_boundary'->>'organization_id' = new.organization_id::text
+      and j.id is distinct from new.source_job_id
+      and j.contact_id = (select c.contact_id from public.conversations c
+        where c.organization_id = new.organization_id and c.id = new.conversation_id);
+  -- #6249: o turno que ainda esperava na fila morre sem responder. Deixa na conversa
+  -- o MESMO marcador do turno pulado pela pausa (`marcarPendenciaNaPausa`,
+  -- lib/escalacao/pendencia-na-pausa.ts), e a devolução ao automático o responde.
+  -- Tem de vir ANTES do update abaixo, que tira os turnos de `pending`.
+  --
+  -- `clock_timestamp()`, e não `now()`: o marcador só vale se for posterior à última
+  -- mensagem, e a desta transação pode ter entrado depois de ela começar.
+  select max(m.created_at) into v_ultima from public.messages m
+   where m.organization_id = new.organization_id and m.conversation_id = new.conversation_id
+     and m.direction = 'inbound' and m.type <> 'reaction';
+  update public.conversations c
+     set metadata = coalesce(c.metadata, '{}'::jsonb) || jsonb_build_object(
+           'inbound_pendente_na_pausa', jsonb_build_object(
+             'inbound_message_id', p.payload->>'inbound_message_id',
+             'crm_event_id', p.payload->>'crm_event_id',
+             'at', clock_timestamp()))
+    from (select j.payload
+            from public.job_queue j
+            -- A conversa no join deixa o Postgres usar o índice de `messages`; sem ela, o
+            -- cast em `m.id` varria a tabela inteira dentro da transação de quem assume.
+            join public.messages m on m.organization_id = j.organization_id
+             and m.conversation_id = new.conversation_id
+             and m.id::text = j.payload->>'inbound_message_id'
+           where j.organization_id = new.organization_id
+             and j.payload->'service_boundary'->>'conversation_id' = new.conversation_id::text
+             and j.payload->'service_boundary'->>'organization_id' = new.organization_id::text
+             and j.id is distinct from new.source_job_id
+             -- O mesmo recorte do cancelamento abaixo: só marca o que vai cancelar.
+             and j.contact_id = (select c2.contact_id from public.conversations c2
+                                  where c2.organization_id = new.organization_id and c2.id = new.conversation_id)
+             and j.kind = 'inbound_turn' and j.status = 'pending'
+           -- Mais de um na fila: o da mensagem mais nova, que é a que a retomada confere.
+           order by m.created_at desc limit 1) p
+   where c.organization_id = new.organization_id and c.id = new.conversation_id
+     -- A mensagem que CAUSOU a passagem não é pendência: marcada, a IA passaria a
+     -- conversa de novo logo depois da devolução. Na dúvida, nada é marcado, que é o
+     -- comportamento de antes desta migration. Dois sinais:
+     --  · houve passagem depois da última mensagem do cliente, venha ela do turno, do
+     --    sentimento, da ferramenta do MCP ou de automação;
+     --  · quem transfere é um turno (`source_job_id`, `crm_assign_conversation`), e a
+     --    linha da passagem ainda nem existe neste instante.
+     and new.source_job_id is null
+     and not exists (select 1 from public.passagens_de_atendimento pa
+                      where pa.organization_id = new.organization_id
+                        and pa.conversation_id = new.conversation_id and pa.criado_em >= v_ultima);
+  update public.job_queue j
+     set status = 'failed', locked_by = null, locked_at = null,
+         last_error = 'conversation_command_taken'
+   where j.organization_id = new.organization_id
+     and j.payload->'service_boundary'->>'conversation_id' = new.conversation_id::text
+     and j.payload->'service_boundary'->>'organization_id' = new.organization_id::text
+     and j.id is distinct from new.source_job_id
+     and j.contact_id = (select c.contact_id from public.conversations c
+       where c.organization_id = new.organization_id and c.id = new.conversation_id)
+     and j.kind in ('inbound_turn', 'case_reply_turn')
+     and j.status in ('pending', 'running');
+  return new;
+end;
+$$;
+revoke execute on function public.fn_interromper_turnos_ao_assumir() from public, anon, authenticated, service_role;
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --

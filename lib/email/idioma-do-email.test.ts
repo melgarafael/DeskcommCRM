@@ -33,12 +33,15 @@ describe("(b) precedência: destinatário vence organização, organização ven
     expect(idiomaDoEmail({ destinatario: null, organizacao: null, instalacao: null })).toBe("pt-BR");
   });
 
-  it("a etiqueta regional casa pelo primário (`es-MX`, `es-419`, `pt-PT`)", () => {
+  it("a tag inteira casa primeiro, e a regional sem idioma próprio casa pelo primário", () => {
     expect(idiomaDoEmail({ destinatario: "es-MX" })).toBe("es");
     expect(idiomaDoEmail({ organizacao: "es-419" })).toBe("es");
-    expect(idiomaDoEmail({ destinatario: "pt-PT" })).toBe("pt-BR");
-    // E a regional de quem PREFERE português não rouba a vez da organização.
-    expect(idiomaDoEmail({ destinatario: "pt-PT", organizacao: "es" })).toBe("pt-BR");
+    // `pt-PT` é servido desde a #6017: a variante europeia tem catálogo próprio,
+    // e um destinatário de Portugal recebe o texto da língua dele — antes caía
+    // no `pt-BR`, que é o que a issue veio corrigir.
+    expect(idiomaDoEmail({ destinatario: "pt-PT" })).toBe("pt-PT");
+    // E a região de quem PREFERE português não rouba a vez da organização.
+    expect(idiomaDoEmail({ destinatario: "pt-PT", organizacao: "es" })).toBe("pt-PT");
   });
 });
 
