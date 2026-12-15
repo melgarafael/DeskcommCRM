@@ -133,7 +133,11 @@ export function ReassignDialog({
   const [aba, setAba] = useState<AbaDeTransferencia>(abaInicial);
   const [paraSessao, setParaSessao] = useState<string>("");
   const [sectorId, setSectorId] = useState<string>("");
-  const [liberar, setLiberar] = useState(conversaEhMinha);
+  // O diálogo fica montado com o cabeçalho: `conversaEhMinha` muda depois (Assumir,
+  // transferência de outra pessoa). Guardar só a ESCOLHA e derivar o efeito na
+  // renderização mantém o padrão ligado e nunca chama o release de conversa alheia.
+  const [querSoltar, setQuerSoltar] = useState(true);
+  const liberar = conversaEhMinha && querSoltar;
   const [erroDaFila, setErroDaFila] = useState<string | null>(null);
 
   const options = (members.data ?? []).filter((m) => m.user_id !== user.id);
@@ -184,7 +188,7 @@ export function ReassignDialog({
       setParaSessao("");
       setAba(abaInicial);
       setSectorId("");
-      setLiberar(conversaEhMinha);
+      setQuerSoltar(true);
       setErroDaFila(null);
     }
     onOpenChange(v);
@@ -314,7 +318,7 @@ export function ReassignDialog({
                 <Switch
                   id="liberar-responsavel"
                   checked={liberar}
-                  onCheckedChange={setLiberar}
+                  onCheckedChange={setQuerSoltar}
                   data-testid="switch-liberar-responsavel"
                 />
                 <div className="space-y-0.5">

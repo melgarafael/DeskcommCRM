@@ -183,4 +183,34 @@ describe("transferir para fila (#4950)", () => {
     expect(erro.textContent).toContain("não pôde ser liberado");
     expect(moverParaFila).toHaveBeenCalledTimes(1);
   });
+
+  it("assumir depois de o cabeçalho montar não desliga o padrão de soltar o responsável", async () => {
+    // O diálogo nasce junto com o cabeçalho, quando a conversa ainda está sem
+    // dono. O gesto comum é Assumir, conversar, e só então transferir para a
+    // fila: o interruptor tem de abrir LIGADO, como diz o fragmento.
+    const qc = new QueryClient();
+    const dialogo = (open: boolean, minha: boolean) => (
+      <QueryClientProvider client={qc}>
+        <ReassignDialog
+          conversationId="conv-1"
+          open={open}
+          onOpenChange={() => {}}
+          podeTransferirParaFila
+          conversaEhMinha={minha}
+          abaInicial="fila"
+        />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(dialogo(false, false));
+    rerender(dialogo(false, true));
+    rerender(dialogo(true, true));
+
+    const interruptor = await screen.findByTestId("switch-liberar-responsavel");
+    expect(interruptor.getAttribute("aria-checked")).toBe("true");
+    await escolherPedagogia();
+    fireEvent.click(await screen.findByTestId("btn-transferir-para-fila"));
+
+    await waitFor(() => expect(moverParaFila).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(liberar).toHaveBeenCalledTimes(1));
+  });
 });
