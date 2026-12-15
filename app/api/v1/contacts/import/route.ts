@@ -50,7 +50,7 @@ import {
   parseCsv,
 } from "@/lib/contacts/csv";
 import { normalizarTag, normalizarTags } from "@/lib/contacts/tag-normalizada";
-import { acrescentarEtiquetasAoContato } from "./etiquetas-do-existente";
+import { acrescentarEtiquetasAoContato, uniaoDeEtiquetas } from "./etiquetas-do-existente";
 import { contactCreateSchemaDoPais } from "@/lib/schemas";
 import { perfilDaOrganizacao } from "@/lib/legal/perfil-do-pais";
 import { contatosDonosDosExtras } from "@/lib/channels/contato-por-telefone";
@@ -355,9 +355,6 @@ export async function POST(req: NextRequest): Promise<Response> {
   // partida para somar sem apagar, e o teto de URL continua o mesmo dos outros
   // `in.(…)` desta rota. Só acontece com a opção ligada.
   const tagsPorContato = new Map<string, string[]>();
-  // #6288 — a versão (`updated_at`) que veio junto com as etiquetas lidas: é a
-  // condição que o UPDATE repete para não sobrescrever uma gravação concorrente.
-  const versaoPorContato = new Map<string, string | undefined>();
   if (acrescentarEtiquetas) {
     const ids = [
       ...new Set([...idsPorTelefone.values(), ...idsPorEmail.values()]),
@@ -368,7 +365,7 @@ export async function POST(req: NextRequest): Promise<Response> {
         (lote) =>
           supabase
             .from("contacts")
-            .select("id, tags, updated_at")
+            .select("id, tags")
             .eq("organization_id", orgId)
             .is("is_merged_into", null)
             .in("id", lote),
@@ -376,9 +373,8 @@ export async function POST(req: NextRequest): Promise<Response> {
       );
       if (error) return lookupFailure();
       for (const r of data) {
-        const achado = r as { id: string; tags: string[] | null; updated_at?: string | null };
+        const achado = r as { id: string; tags: string[] | null };
         tagsPorContato.set(achado.id, achado.tags ?? []);
-        versaoPorContato.set(achado.id, achado.updated_at ?? undefined);
       }
     }
   }
@@ -428,7 +424,6 @@ export async function POST(req: NextRequest): Promise<Response> {
         organizationId: orgId,
         contatoId: idExistente,
         tagsAtuais,
-        atualizadoEm: versaoPorContato.get(idExistente),
         etiquetas: tags,
         requestId,
       });
@@ -437,11 +432,7 @@ export async function POST(req: NextRequest): Promise<Response> {
         tagsAdded += resultado.adicionadas;
         // A repetição da MESMA linha na planilha (ou outra linha do mesmo
         // contato) não pode recontar a etiqueta que este lote acabou de somar.
-        // O cache recebe o que ficou gravado (inclusive depois de uma
-        // releitura por concorrência) e a versão nova, para a próxima linha
-        // da planilha não sair com a versão antiga.
-        tagsPorContato.set(idExistente, resultado.tags);
-        versaoPorContato.set(idExistente, resultado.atualizadoEm);
+        tagsPorContato.set(idExistente, uniaoDeEtiquetas(tagsAtuais, tags).uniao);
         continue;
       }
       if (resultado.tipo === "falhou") {

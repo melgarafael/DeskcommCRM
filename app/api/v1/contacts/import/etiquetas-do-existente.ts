@@ -60,23 +60,9 @@ export function uniaoDeEtiquetas(
 }
 
 export type ResultadoDeAcrescentar =
-  | {
-      tipo: "acrescentado";
-      adicionadas: number;
-      /** A lista que ficou gravada — também serve de versão para o próximo lote. */
-      tags: string[];
-      atualizadoEm?: string;
-    }
+  | { tipo: "acrescentado"; adicionadas: number }
   | { tipo: "sem_novidade" }
   | { tipo: "falhou"; motivo: string };
-
-/** Quantas vezes a leitura-modificação-escrita pode reconferir a versão antes de desistir. */
-const MAXIMO_DE_TENTATIVAS = 5;
-
-interface LinhaVigente {
-  tags?: string[] | null;
-  updated_at?: string | null;
-}
 
 /**
  * Grava a união no contato existente e anuncia `contact.tag_added` só quando há
@@ -88,16 +74,6 @@ interface LinhaVigente {
  * O UPDATE é filtrado por `organization_id` — a mesma coluna que a sessão usa
  * em todas as leituras da rota. Um id de outra organização não é alcançável
  * nem se chegar aqui por engano; o PostgREST simplesmente não encontra a linha.
- *
- * #6288 — A união não pode ser calculada uma vez sobre uma leitura velha e
- * gravada por cima de outra requisição: duas importações simultâneas faziam a
- * última escrita apagar a etiqueta da primeira, e as duas ainda diziam
- * `tags_added=1`. O UPDATE reconfere `updated_at` (a versão que a leitura viu
- * e que o gatilho `trg_contacts_updated_at` avança a cada gravação); quando o
- * contato mudou no meio do caminho, a linha vigente é relida e a união é
- * refeita antes de tentar de novo. Se a ficha saiu do estado elegível (mesclada
- * ou anonimizada entre a leitura e a gravação), o desfecho continua
- * `sem_novidade` — não se grava em ficha que não aceita mais etiqueta.
  */
 export async function acrescentarEtiquetasAoContato(
   supabase: SupabaseClient,
@@ -105,82 +81,44 @@ export async function acrescentarEtiquetasAoContato(
     organizationId: string;
     contatoId: string;
     tagsAtuais: readonly string[];
-    /** `updated_at` da leitura que entregou `tagsAtuais`; ausente só em chamadas antigas de teste. */
-    atualizadoEm?: string;
     etiquetas: readonly string[];
     requestId: string;
   },
 ): Promise<ResultadoDeAcrescentar> {
-  let tagsAtuais: readonly string[] = args.tagsAtuais;
-  let atualizadoEm = args.atualizadoEm;
+  const { uniao, adicionadas } = uniaoDeEtiquetas(args.tagsAtuais, args.etiquetas);
+  if (adicionadas.length === 0) return { tipo: "sem_novidade" };
 
-  for (let tentativa = 0; tentativa < MAXIMO_DE_TENTATIVAS; tentativa++) {
-    const { uniao, adicionadas } = uniaoDeEtiquetas(tagsAtuais, args.etiquetas);
-    if (adicionadas.length === 0) return { tipo: "sem_novidade" };
+  const { data: gravados, error: erroDoUpdate } = await supabase
+    .from("contacts")
+    .update({ tags: uniao })
+    .eq("organization_id", args.organizationId)
+    .eq("id", args.contatoId)
+    .is("is_merged_into", null)
+    // A gravação repete a condição da leitura: ficha anonimizada não ganha etiqueta.
+    .eq("is_anonymized", false)
+    .select("id");
+  if (erroDoUpdate) return { tipo: "falhou", motivo: erroDoUpdate.message };
+  // Ficha que sumiu (mesclada ou anonimizada entre a leitura e a gravação) não é
+  // gravada: sem linha tocada, não há etiqueta nova para anunciar.
+  if (!gravados || gravados.length === 0) return { tipo: "sem_novidade" };
 
-    let escrita = supabase
-      .from("contacts")
-      .update({ tags: uniao })
-      .eq("organization_id", args.organizationId)
-      .eq("id", args.contatoId)
-      .is("is_merged_into", null)
-      // A gravação repete a condição da leitura: ficha anonimizada não ganha etiqueta.
-      .eq("is_anonymized", false);
-    if (atualizadoEm !== undefined) escrita = escrita.eq("updated_at", atualizadoEm);
-    const { data: gravados, error: erroDoUpdate } = await escrita.select("id, updated_at");
-    if (erroDoUpdate) return { tipo: "falhou", motivo: erroDoUpdate.message };
+  // O evento sai pelo client de SERVIÇO, como no PATCH da ficha
+  // (`contacts/_handler.ts`) e em `marcarEtiquetasDaCampanha`: o `emit_event`
+  // recusa a chave `service_origin` — mesmo nula — de quem tem `auth.uid()`
+  // (`reserved_service_origin`), e pela sessão o evento nunca chegava ao
+  // `event_log` nem às automações. A org é a da sessão (`authz`), nunca do arquivo.
+  await createAdminClient()
+    .rpc("emit_event", {
+      p_event_type: "contact.tag_added",
+      p_entity_kind: "contact",
+      p_entity_id: args.contatoId,
+      p_payload: { added_tags: adicionadas, tags: uniao, service_origin: null },
+      p_metadata: { request_id: args.requestId, caused_by_rule: null },
+      p_organization_id: args.organizationId,
+    })
+    .then(({ error }) => {
+      if (error) console.error("[contacts.import] emit_event tag_added failed", error.message);
+    });
 
-    if (gravados && gravados.length > 0) {
-      const gravado = gravados[0] as LinhaVigente;
-      // O evento sai pelo client de SERVIÇO, como no PATCH da ficha
-      // (`contacts/_handler.ts`) e em `marcarEtiquetasDaCampanha`: o `emit_event`
-      // recusa a chave `service_origin` — mesmo nula — de quem tem `auth.uid()`
-      // (`reserved_service_origin`), e pela sessão o evento nunca chegava ao
-      // `event_log` nem às automações. A org é a da sessão (`authz`), nunca do arquivo.
-      await createAdminClient()
-        .rpc("emit_event", {
-          p_event_type: "contact.tag_added",
-          p_entity_kind: "contact",
-          p_entity_id: args.contatoId,
-          p_payload: { added_tags: adicionadas, tags: uniao, service_origin: null },
-          p_metadata: { request_id: args.requestId, caused_by_rule: null },
-          p_organization_id: args.organizationId,
-        })
-        .then(({ error }) => {
-          if (error) console.error("[contacts.import] emit_event tag_added failed", error.message);
-        });
-
-      return {
-        tipo: "acrescentado",
-        adicionadas: adicionadas.length,
-        tags: uniao,
-        atualizadoEm: gravado.updated_at ?? undefined,
-      };
-    }
-
-    // Nenhuma linha tocada: ou a ficha saiu do estado elegível, ou outra
-    // gravação chegou antes e a versão lida já não é a vigente. Relê a linha
-    // atual para distinguir os dois casos e, no segundo, refaz a união.
-    const { data: vigente, error: erroDaReleitura } = await supabase
-      .from("contacts")
-      .select("id, tags, updated_at")
-      .eq("organization_id", args.organizationId)
-      .eq("id", args.contatoId)
-      .is("is_merged_into", null)
-      .eq("is_anonymized", false)
-      .maybeSingle();
-    if (erroDaReleitura) return { tipo: "falhou", motivo: erroDaReleitura.message };
-    // Ficha que sumiu (mesclada ou anonimizada entre a leitura e a gravação) não é
-    // gravada: não há etiqueta nova para anunciar.
-    if (!vigente) return { tipo: "sem_novidade" };
-
-    const linha = vigente as LinhaVigente;
-    tagsAtuais = linha.tags ?? [];
-    atualizadoEm = linha.updated_at ?? undefined;
-  }
-
-  return {
-    tipo: "falhou",
-    motivo: "Não foi possível acrescentar as etiquetas: o contato foi alterado por outra gravação.",
-  };
+  return { tipo: "acrescentado", adicionadas: adicionadas.length };
 }

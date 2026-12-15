@@ -23,6 +23,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { POST } from "@/app/api/v1/contacts/import/route";
+import { acrescentarEtiquetasAoContato } from "@/app/api/v1/contacts/import/etiquetas-do-existente";
 
 vi.mock("@/lib/audit", () => ({ audit: vi.fn() }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
@@ -306,6 +307,32 @@ describe("#6288 — importações concorrentes não apagam a etiqueta uma da out
       expect(adicionadas.sort()).toEqual(["expo", "return"]);
     },
   );
+
+  it("ficha mesclada entre a leitura e a gravação continua sem_novidade, sem gravar nem anunciar", async () => {
+    const estado = estadoNovo([
+      contato(EXISTENTE, {
+        email_normalized: "ana@example.com",
+        tags: ["old"],
+        is_merged_into: "cccccccc-1111-4111-8111-111111111111",
+      }),
+    ]);
+    instalarAdmin(estado);
+    instalarClientes(banco(estado));
+
+    const resultado = await acrescentarEtiquetasAoContato(await createClient(), {
+      organizationId: ORG,
+      contatoId: EXISTENTE,
+      tagsAtuais: ["old"],
+      atualizadoEm: "versao-1",
+      etiquetas: ["expo"],
+      requestId: "req-1",
+    });
+
+    expect(resultado).toEqual({ tipo: "sem_novidade" });
+    expect(estado.contatos[0]!.tags).toEqual(["old"]);
+    expect(estado.updates).toHaveLength(1);
+    expect(estado.rpcsDoServico).toHaveLength(0);
+  });
 
   it("o mesmo e-mail repetido no lote continua somando a etiqueta uma vez só (regressão)", async () => {
     const estado = estadoNovo([
