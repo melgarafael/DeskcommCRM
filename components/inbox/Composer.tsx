@@ -4,6 +4,7 @@ import {
   forwardRef,
   useImperativeHandle,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ClipboardEvent,
@@ -348,6 +349,11 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
   useEffect(() => {
     onDraftChange?.(text, mode);
   }, [text, mode, onDraftChange]);
+  // Both the Inbox and the floating chat can select a new quote while a send is pending.
+  const currentReply = useRef(respondendo);
+  useLayoutEffect(() => {
+    currentReply.current = respondendo;
+  }, [respondendo]);
   const taRef = useRef<HTMLTextAreaElement | null>(null);
   const send = useSendMessage();
   const upload = useUploadMedia();
@@ -681,6 +687,9 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
       );
       return;
     }
+    const clearSubmittedQuote = () => {
+      if (respondendo && currentReply.current === respondendo) onCancelarResposta?.();
+    };
     send.mutate(
       {
         conversation_id: conversationId,
@@ -694,9 +703,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
           // As menções DESTA mensagem saem da lista; a da próxima, escolhida
           // enquanto esta estava no ar, fica (o mesmo cuidado da nota).
           if (mencaoNaResposta) setMencoes((atual) => atual.filter((m) => !mencoesEnviadas.includes(m)));
-          // A citação vale para UMA mensagem. Mantê-la depois do envio faria a
-          // próxima frase sair citando algo que o atendente já respondeu.
-          onCancelarResposta?.();
+          clearSubmittedQuote();
           consumirRascunhoEnviado();
           // #3732: a trava da conversa que continua cai quando o envio volta a
           // ser aceito (o número mudou, ou alguém mexeu na conversa).
@@ -719,7 +726,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
           // O aviso com o motivo é o toast da rota, que já saiu no onError de
           // `useSendMessage` — aqui não se inventa uma segunda frase.
           if (erro instanceof ApiError && erro.code === "citacao_apagada") {
-            onCancelarResposta?.();
+            clearSubmittedQuote();
           }
           const aviso = erro instanceof ApiError ? avisoDaContinua(erro.code, erro.details) : null;
           if (aviso) setContinua({ conversationId, ...aviso });

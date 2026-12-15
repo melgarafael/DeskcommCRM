@@ -154,6 +154,22 @@ describe("PATCH /api/v1/settings/proposal-templates/[slug]", () => {
     expect(mundo.atualizado()).toMatchObject({ version: 5, nome: "E-commerce nosso" });
   });
 
+  it("grava a escolha de dispensar itens e condições", async () => {
+    const mundo = montarMundo({ copiaAtiva: COPIA });
+    const req = new Request("http://x", { method: "PATCH", body: JSON.stringify({
+      nome: "Modelo", descricao: null, sections: COPIA.sections, section_order: COPIA.section_order,
+      mostrar_itens: false, mostrar_condicoes: false,
+    }) });
+    expect((await PATCH(req as never, ctx("ecommerce"))).status).toBe(200);
+    expect(mundo.atualizado()).toMatchObject({ mostrar_itens: false, mostrar_condicoes: false });
+  });
+
+  it("sem as escolhas no corpo, o modelo continua mostrando itens e condições", async () => {
+    const mundo = montarMundo({ copiaAtiva: COPIA });
+    expect((await PATCH(patchValido() as never, ctx("ecommerce"))).status).toBe(200);
+    expect(mundo.atualizado()).toMatchObject({ mostrar_itens: true, mostrar_condicoes: true });
+  });
+
   it("com {{ sem fechar → 422 e nenhum update", async () => {
     const mundo = montarMundo({ copiaAtiva: COPIA });
     const req = new Request("http://x", {

@@ -45,6 +45,8 @@ export function lerSecoesEditadas(valor: unknown): Record<string, string> {
   return saida;
 }
 
+const CAMINHO_DO_TOTAL = "investment.total_formatted";
+
 function camposFaltandoDe(
   secoes: SecaoDoDocumento[],
   rotulosDoNegocio?: Readonly<Record<string, string>>,
@@ -102,10 +104,13 @@ export async function montarDocumentoDaProposta(
   const renderizado = renderizarDocumento(modelo, dados);
   const html = modelo.layoutHtml ? substituirVariaveisEmHtml(modelo.layoutHtml, dados) : null;
   const editadas = lerSecoesEditadas(proposta.secoes_editadas);
+  // Modelo que dispensa a tabela de itens aceita proposta sem preço: o total
+  // não é campo a preencher, e cobrá-lo travaria o envio que o modelo permite.
+  const exigido = (caminho: string) => modelo.mostrarItens !== false || caminho !== CAMINHO_DO_TOTAL;
   const secoes: SecaoDoDocumento[] = renderizado.secoes.map((s) =>
     editadas[s.id] !== undefined
       ? { ...s, body: editadas[s.id]!, faltantes: [], editada: true }
-      : { ...s, editada: false },
+      : { ...s, faltantes: s.faltantes.filter(exigido), editada: false },
   );
 
   return {

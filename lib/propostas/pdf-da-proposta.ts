@@ -176,9 +176,8 @@ export async function montarPdfDaProposta(
   const itensDoPdf = listaDeItens.map((it) => ({
     descricao: it.descricao,
     quantidade: it.quantidade,
-    // `?? 0` só fecha o tipo: no `@react-pdf` a conta é a mesma com `null`
-    // (a trava de `pricing_status` já recusou o item sem preço antes daqui).
-    precoUnitarioCents: it.preco_unitario_cents ?? 0,
+    // null segue null: a prévia monta com item sem preço, e o PDF escreve "[a definir]".
+    precoUnitarioCents: it.preco_unitario_cents,
     descontoCents: it.desconto_cents,
     imagemUrl: it.product_id ? (imagensPorProduto.get(it.product_id) ?? null) : null,
   }));

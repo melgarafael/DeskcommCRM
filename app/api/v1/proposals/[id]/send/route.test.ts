@@ -84,6 +84,8 @@ const ROLE_RANK: Record<string, number> = { viewer: 1, agent: 2, manager: 3, adm
 interface MundoOpts {
   semItens?: boolean;
   ocultarItens?: boolean;
+  /** Corpo da seção única do modelo — o de catálogo cita o total (`{{investment.total_formatted}}`). */
+  corpoDoModelo?: string;
   papel?: keyof typeof ROLE_RANK;
   foraDaJanela?: boolean;
   limiteDiarioAtingido?: boolean;
@@ -234,7 +236,7 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
     mostrarItens: !opts.ocultarItens,
     sectionOrder: ["resumo"],
     sections: [
-      { id: "resumo", title: "Resumo", titleEs: null, body: "Projeto: {{project.name}}", bodyEs: null, required: true, conditional: false },
+      { id: "resumo", title: "Resumo", titleEs: null, body: opts.corpoDoModelo ?? "Projeto: {{project.name}}", bodyEs: null, required: true, conditional: false },
     ],
     origem: "base",
   }));
@@ -568,6 +570,30 @@ describe("POST /api/v1/proposals/[id]/send", () => {
   it("mantém a exigência de itens nos modelos existentes", async () => {
     const mundo = montarMundoDeEnvio({ semItens: true });
     expect((await mundo.POST()).status).toBe(422);
+    expect(mundo.mensagemEnviada).toBe(false);
+  });
+
+  // Prova de tela do #6277 (caso C): o modelo de catálogo cita o total, e sem
+  // itens o total fica pendente — o envio recusava com "Faltam N campo(s)… Investimento total".
+  const CORPO_QUE_CITA_O_TOTAL = "O investimento total para o escopo é de {{investment.total_formatted}}.";
+  it("modelo que dispensa itens e cita o total: envia sem itens (o total não é campo pendente)", async () => {
+    const mundo = montarMundoDeEnvio({
+      semItens: true, ocultarItens: true, corpoDoModelo: CORPO_QUE_CITA_O_TOTAL,
+      propostaOriginal: { pricing_status: "missing", total_cents: 0 },
+    });
+    const res = await mundo.POST();
+    expect(res.status).toBe(200);
+    expect(mundo.mensagemEnviada).toBe(true);
+  });
+
+  it("controle: modelo COM itens que cita o total, proposta sem itens → 422 'A proposta não tem itens.'", async () => {
+    const mundo = montarMundoDeEnvio({
+      semItens: true, corpoDoModelo: CORPO_QUE_CITA_O_TOTAL,
+      propostaOriginal: { pricing_status: "missing", total_cents: 0 },
+    });
+    const res = await mundo.POST();
+    expect(res.status).toBe(422);
+    expect((await res.json()).error.message).toBe("A proposta não tem itens.");
     expect(mundo.mensagemEnviada).toBe(false);
   });
   it("papel agent: 403, nada é enviado, numero NAO alocado", async () => {

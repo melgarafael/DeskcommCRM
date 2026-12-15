@@ -22,7 +22,7 @@ import { adiamentoPorRitmo } from "@/lib/followup/ritmo-do-texto-fixo";
 import type { EnrollmentRow } from "@/lib/followup/node-handlers";
 import { completeTurnForEnrollment, type TurnBridgeAdminClient } from "@/lib/followup/turn-bridge";
 import { logger } from "@/lib/logger";
-import { type TipoDeMidiaComLegenda } from "@/lib/messaging/media/midia-com-legenda";
+import { aplicarEnviarComo, type TipoDaMidiaEnviada } from "@/lib/messaging/media/enviar-como";
 import { resolverMidiaDoPasso } from "@/lib/followup/midia-do-passo";
 import { recusaDeMidiaForaDaJanela } from "@/lib/messaging/media/recusa-de-midia-fora-da-janela";
 import { OrgNaoOperanteError } from "@/lib/organizacao/operante";
@@ -149,7 +149,7 @@ export async function enviarTextoFixoPendente(
         typeof payload.fixed_media_storage_path === "string" && payload.fixed_media_storage_path.trim()
           ? payload.fixed_media_storage_path.trim()
           : null;
-      let midia: { type: TipoDeMidiaComLegenda; mime: string } | null = null;
+      let midia: { type: TipoDaMidiaEnviada; mime: string; comoNotaDeVideo?: true } | null = null;
       let urlDaMidia: string | null = mediaUrl;
       if (mediaUrl !== null || mediaStoragePath !== null) {
         const resolvida = await resolverMidiaDoPasso(job.organization_id as string, {
@@ -171,7 +171,10 @@ export async function enviarTextoFixoPendente(
           continue;
         }
         if (resolvida.midia !== null) {
-          midia = { type: resolvida.midia.type, mime: resolvida.midia.mime };
+          // Figurinha / nota de vídeo: a mesma régua do caminho do worker
+          // (`aplicarEnviarComo`); o canal decide no handler.
+          const escolha = aplicarEnviarComo(resolvida.midia.type, resolvida.midia.mime, payload.fixed_enviar_como);
+          midia = { mime: resolvida.midia.mime, ...escolha };
           urlDaMidia = resolvida.midia.url;
         }
       }
@@ -416,7 +419,7 @@ export async function enviarTextoFixoPendente(
         // Com mídia: o `body` é a LEGENDA e o `type` diz ao canal o que é o arquivo
         // (imagem × PDF). Sem mídia: `type: "text"`, como sempre saiu daqui.
         (midia
-          ? {conversation_id:conversationId,type:midia.type,body,media_url:urlDaMidia,media_mime:midia.mime,metadata:{idempotency_key:key}}
+          ? {conversation_id:conversationId,type:midia.type,body,media_url:urlDaMidia,media_mime:midia.mime,...(midia.comoNotaDeVideo?{como_nota_de_video:true}:{}),metadata:{idempotency_key:key}}
           : {conversation_id:conversationId,type:"text",body,metadata:{idempotency_key:key}}) as Parameters<typeof sendMessageHandler>[2],
       ));
       if(resultado.kind!=="sent" && resultado.kind!=="already_sent") throw new Error(`message_${resultado.kind}`);

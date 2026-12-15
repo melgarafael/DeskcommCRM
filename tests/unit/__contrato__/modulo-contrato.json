@@ -1138,7 +1138,7 @@
         {
           "nome": "createAutomationRuleSchema",
           "origem": "@/lib/schemas",
-          "hash": "929a4185a9a577b7"
+          "hash": "e0d08ad8eeb2c4e5"
         }
       ],
       "resposta": []
@@ -1783,7 +1783,7 @@
         {
           "nome": "periodoSchema",
           "origem": "local",
-          "hash": "b5415df7c9d81027"
+          "hash": "f4cc2c9fb73d1f3e"
         }
       ],
       "resposta": []
@@ -1883,7 +1883,7 @@
         {
           "nome": "postSchema",
           "origem": "local",
-          "hash": "7f124a60e4b9a8ea"
+          "hash": "7b89ad95fd1d41da"
         }
       ],
       "resposta": []
@@ -1893,7 +1893,7 @@
         {
           "nome": "patchSchema",
           "origem": "local",
-          "hash": "c38d14a95dff6d1e"
+          "hash": "b050b072bd3c602e"
         }
       ],
       "resposta": []
