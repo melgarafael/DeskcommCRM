@@ -12,25 +12,26 @@ const OUTRA = "9f8e7d6c-2222-4b3c-8d4e-5f6071829304";
 
 const relatorio: RelatorioDoIndicador = {
   codigo: codigoDeIndicacao(EMPRESA),
-  indicadora: {
-    id: EMPRESA,
-    nome: "Empresa Indicadora",
-    dono: { id: "dono-1", email: "dono@indicadora.test" },
-  },
-  indicadas: [
+  indicadas: [{ id: OUTRA, nome: "Empresa Indicada" }],
+  linhas: [
     {
-      id: OUTRA,
-      nome: "Empresa Indicada",
-      dono: { id: "dono-2", email: "dono@indicada.test" },
+      organizacaoId: OUTRA,
+      organizacaoNome: "Empresa Indicada",
+      estado: "ativa",
+      periodoPagoDesde: "2026-11-01T00:00:00.000Z",
+      plano: "Mensal",
+      precoCents: 4990,
+      moeda: "BRL",
+      paga: true,
+      comissaoCents: 998,
     },
   ],
-  linhas: [],
-  resumo: [],
+  resumo: [{ moeda: "BRL", assinaturasPagas: 1, baseCents: 4990, comissaoCents: 998 }],
 };
 
 describe("tela de indicação — o link e o relatório da empresa-cliente", () => {
-  it("mostra o link, a indicadora, a indicada e o dono de cada uma", () => {
-    render(
+  it("mostra o link, a indicada, se a assinatura está paga e a comissão — sem o dono de ninguém", () => {
+    const { container } = render(
       <CartaoDeIndicacao
         link={`https://exemplo.test/signup?indica=${codigoDeIndicacao(EMPRESA)}`}
         relatorio={relatorio}
@@ -39,12 +40,11 @@ describe("tela de indicação — o link e o relatório da empresa-cliente", () 
     );
 
     expect(screen.getByDisplayValue(/signup\?indica=IND/)).toBeInTheDocument();
-    expect(screen.getByText("Empresa Indicadora")).toBeInTheDocument();
-    expect(screen.getByText("dono@indicadora.test")).toBeInTheDocument();
     expect(screen.getByText("Empresa Indicada")).toBeInTheDocument();
-    expect(screen.getByText("dono@indicada.test")).toBeInTheDocument();
-    expect(screen.getByText("Dono da indicadora")).toBeInTheDocument();
-    expect(screen.getByText("Dono da indicada")).toBeInTheDocument();
+    expect(screen.getByText("Sim")).toBeInTheDocument();
+    expect(screen.getAllByText(/9,98/)).toHaveLength(2); // a linha e o "a receber"
+    // Decisão 481-B: os donos das empresas aparecem só para quem revende.
+    expect(container.textContent).not.toMatch(/Dono/);
   });
 
   it("a página de plano e cobrança chama linkDeIndicacao e relatorioDoIndicador", () => {

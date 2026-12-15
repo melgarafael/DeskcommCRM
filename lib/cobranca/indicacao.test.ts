@@ -367,14 +367,15 @@ describe("relatorioDoIndicador — o 'a receber' de quem indicou", () => {
     expect(await relatorioDoIndicador(client, EMPRESA)).toBeNull();
   });
 
-  it("traz a indicadora, cada indicada e o dono de cada uma (e-mail do created_by)", async () => {
+  it("⭐ a assinatura chega como OBJETO (embed 1-para-1 do PostgREST) e o dono de ninguém é lido", async () => {
+    let leuDono = false;
     const client = {
       auth: {
         admin: {
-          getUserById: async (id: string) => ({
-            data: { user: { email: `${id}@exemplo.test` } },
-            error: null,
-          }),
+          getUserById: async () => {
+            leuDono = true;
+            return { data: { user: { email: "x@exemplo.test" } }, error: null };
+          },
         },
       },
       from() {
@@ -387,14 +388,14 @@ describe("relatorioDoIndicador — o 'a receber' de quem indicou", () => {
               {
                 id: OUTRA,
                 display_name: "Empresa Indicada",
-                created_by: "dono-da-indicada",
-                cobranca_assinaturas: [],
+                cobranca_assinaturas: {
+                  estado: "ativa",
+                  periodo_pago_desde: "2026-11-01T00:00:00.000Z",
+                  cobranca_planos: { nome: "Mensal", preco_cents: 4990, moeda: "BRL" },
+                },
               },
+              { id: "aaaaaaaa-1111-4111-8111-111111111111", display_name: "Sem assinatura", cobranca_assinaturas: null },
             ],
-            error: null,
-          }),
-          maybeSingle: async () => ({
-            data: { id: EMPRESA, display_name: "Empresa Indicadora", created_by: "dono-da-indicadora" },
             error: null,
           }),
         };
@@ -403,17 +404,12 @@ describe("relatorioDoIndicador — o 'a receber' de quem indicou", () => {
     } as never;
 
     const relatorio = await relatorioDoIndicador(client, EMPRESA);
-    expect(relatorio?.indicadora).toEqual({
-      id: EMPRESA,
-      nome: "Empresa Indicadora",
-      dono: { id: "dono-da-indicadora", email: "dono-da-indicadora@exemplo.test" },
-    });
     expect(relatorio?.indicadas).toEqual([
-      {
-        id: OUTRA,
-        nome: "Empresa Indicada",
-        dono: { id: "dono-da-indicada", email: "dono-da-indicada@exemplo.test" },
-      },
+      { id: OUTRA, nome: "Empresa Indicada" },
+      { id: "aaaaaaaa-1111-4111-8111-111111111111", nome: "Sem assinatura" },
     ]);
+    expect(relatorio?.linhas).toHaveLength(1);
+    expect(relatorio?.linhas[0]).toMatchObject({ organizacaoId: OUTRA, paga: true, comissaoCents: 998 });
+    expect(leuDono).toBe(false);
   });
 });

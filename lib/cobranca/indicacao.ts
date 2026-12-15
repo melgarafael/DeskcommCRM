@@ -244,32 +244,67 @@ export interface DonoDaOrganizacao {
   email: string | null;
 }
 
-export interface IndicadaDoRelatorio {
+export interface EmpresaIndicada {
   id: string;
   nome: string;
+}
+
+/** Só na aba de quem revende: o dono é de OUTRA empresa (decisão 481-B). */
+export interface IndicadaDoRelatorio extends EmpresaIndicada {
   dono: DonoDaOrganizacao;
 }
 
 export interface RelatorioDoIndicador {
   /** O código de quem indica — o mesmo do link que ele repassa. */
   codigo: string | null;
-  /** A empresa que indica, com o dono dela. `null` se o cadastro não foi lido. */
-  indicadora: IndicadaDoRelatorio | null;
-  /** Todas as empresas que nasceram pelo link, com o dono de cada uma. */
-  indicadas: IndicadaDoRelatorio[];
+  /** As empresas que nasceram pelo link — sem o dono: isso é de quem revende. */
+  indicadas: EmpresaIndicada[];
   linhas: LinhaDaComissao[];
   resumo: ResumoDaComissao[];
+}
+
+interface PlanoCru {
+  nome?: string | null;
+  preco_cents?: number | null;
+  moeda?: string | null;
+}
+
+interface AssinaturaCrua {
+  estado?: string;
+  periodo_pago_desde?: string | null;
+  cobranca_planos?: PlanoCru | PlanoCru[] | null;
 }
 
 interface LinhaCrua {
   id?: string;
   display_name?: string | null;
   created_by?: string | null;
-  cobranca_assinaturas?: Array<{
-    estado?: string;
-    periodo_pago_desde?: string | null;
-    cobranca_planos?: { nome?: string | null; preco_cents?: number | null; moeda?: string | null } | Array<{ nome?: string | null; preco_cents?: number | null; moeda?: string | null }> | null;
-  }> | null;
+  cobranca_assinaturas?: AssinaturaCrua | AssinaturaCrua[] | null;
+}
+
+const COLUNAS_DA_ASSINATURA = "cobranca_assinaturas(estado, periodo_pago_desde, cobranca_planos(nome, preco_cents, moeda))";
+
+/**
+ * A assinatura da empresa indicada. `organization_id` é a PK de
+ * `cobranca_assinaturas`, então o PostgREST devolve o embed 1-para-1 como
+ * OBJETO (ou `null`), não lista — iterar o objeto direto lança.
+ */
+function assinaturaDaCrua(crua: LinhaCrua): AssinaturaIndicada | null {
+  const bruto = crua.cobranca_assinaturas;
+  const assinatura = Array.isArray(bruto) ? bruto[0] : bruto;
+  if (!crua.id || !assinatura) return null;
+  const plano = Array.isArray(assinatura.cobranca_planos)
+    ? assinatura.cobranca_planos[0] ?? null
+    : assinatura.cobranca_planos ?? null;
+  return {
+    organizacaoId: crua.id,
+    organizacaoNome: nomeDaOrganizacao(crua),
+    estado: assinatura.estado ?? "isenta",
+    periodoPagoDesde: assinatura.periodo_pago_desde ?? null,
+    plano: plano?.nome ?? null,
+    precoCents: plano?.preco_cents ?? 0,
+    moeda: plano?.moeda ?? "BRL",
+  };
 }
 
 /**
@@ -297,6 +332,8 @@ function nomeDaOrganizacao(crua: LinhaCrua): string {
   return crua.id ?? "";
 }
 
+// ponytail: um getUserById por dono, sem teto de concorrência; roda em toda aba
+// de /admin/cobranca. Lote no GoTrue (listUsers) quando as indicações passarem de centenas.
 async function donosPorId(admin: SupabaseClient, ids: Array<string | null | undefined>): Promise<Map<string, string | null>> {
   const unicos = [...new Set(ids.filter((id): id is string => typeof id === "string" && id !== ""))];
   const pares = await Promise.all(unicos.map(async (id) => [id, await emailDoDono(admin, id)] as const));
@@ -315,64 +352,18 @@ export async function relatorioDoIndicador(
 ): Promise<RelatorioDoIndicador | null> {
   const { data, error } = await admin
     .from("organizations")
-    .select(
-      "id, display_name, created_by, cobranca_assinaturas(estado, periodo_pago_desde, cobranca_planos(nome, preco_cents, moeda))",
-    )
+    .select(`id, display_name, ${COLUNAS_DA_ASSINATURA}`)
     .eq("settings->indicacao->>indicador_organization_id", organizacaoId)
     .order("display_name")
     .limit(500);
   if (error) return null;
 
-  const { data: indicadoraCrua, error: erroIndicadora } = await admin
-    .from("organizations")
-    .select("id, display_name, created_by")
-    .eq("id", organizacaoId)
-    .maybeSingle();
-  if (erroIndicadora) return null;
-
-  const cruas = (data ?? []) as LinhaCrua[];
-  const indicadora = (indicadoraCrua as LinhaCrua | null) ?? null;
-  const donos = await donosPorId(admin, [
-    indicadora?.created_by,
-    ...cruas.map((c) => c.created_by),
-  ]);
-
-  const assinaturas: AssinaturaIndicada[] = [];
-  for (const crua of cruas) {
-    if (!crua.id) continue;
-    for (const assinatura of crua.cobranca_assinaturas ?? []) {
-      const plano = Array.isArray(assinatura.cobranca_planos)
-        ? assinatura.cobranca_planos[0] ?? null
-        : assinatura.cobranca_planos ?? null;
-      assinaturas.push({
-        organizacaoId: crua.id,
-        organizacaoNome: nomeDaOrganizacao(crua),
-        estado: assinatura.estado ?? "isenta",
-        periodoPagoDesde: assinatura.periodo_pago_desde ?? null,
-        plano: plano?.nome ?? null,
-        precoCents: plano?.preco_cents ?? 0,
-        moeda: plano?.moeda ?? "BRL",
-      });
-    }
-  }
-
-  const paraRelatorio = (crua: LinhaCrua): IndicadaDoRelatorio | null =>
-    crua.id
-      ? {
-          id: crua.id,
-          nome: nomeDaOrganizacao(crua),
-          dono: {
-            id: crua.created_by ?? null,
-            email: crua.created_by ? donos.get(crua.created_by) ?? null : null,
-          },
-        }
-      : null;
-
+  const cruas = ((data ?? []) as LinhaCrua[]).filter((c): c is LinhaCrua & { id: string } => Boolean(c.id));
+  const assinaturas = cruas.map(assinaturaDaCrua).filter((a): a is AssinaturaIndicada => a !== null);
   const linhas = linhasDaComissao(assinaturas, opcoes.bps);
   return {
     codigo: codigoDeIndicacao(organizacaoId),
-    indicadora: indicadora ? paraRelatorio(indicadora) : null,
-    indicadas: cruas.map(paraRelatorio).filter((i): i is IndicadaDoRelatorio => i !== null),
+    indicadas: cruas.map((c) => ({ id: c.id, nome: nomeDaOrganizacao(c) })),
     linhas,
     resumo: resumoDaComissao(linhas),
   };

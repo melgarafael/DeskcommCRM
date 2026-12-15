@@ -20,8 +20,9 @@ export function CartaoDeIndicacao({
   idioma: Idioma;
 }) {
   const t = (texto: string) => traduzir(texto, idioma);
-  const indicadora = relatorio?.indicadora ?? null;
   const indicadas = relatorio?.indicadas ?? [];
+  // Uma assinatura por empresa (`organization_id` é a PK de cobranca_assinaturas).
+  const linhaDa = new Map((relatorio?.linhas ?? []).map((l) => [l.organizacaoId, l]));
 
   return (
     <Card className="max-w-3xl space-y-4 p-6">
@@ -56,21 +57,22 @@ export function CartaoDeIndicacao({
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-muted-foreground">
-                <th className="py-2 pr-4 font-medium">{t("Indicadora")}</th>
-                <th className="pr-4 font-medium">{t("Dono da indicadora")}</th>
-                <th className="pr-4 font-medium">{t("Indicada")}</th>
-                <th className="pr-4 font-medium">{t("Dono da indicada")}</th>
+                <th className="py-2 pr-4 font-medium">{t("Indicada")}</th>
+                <th className="pr-4 font-medium">{t("Assinatura paga")}</th>
+                <th className="font-medium">{t("Comissão")}</th>
               </tr>
             </thead>
             <tbody>
-              {indicadas.map((indicada) => (
-                <tr key={indicada.id} className="border-t">
-                  <td className="py-2 pr-4">{indicadora?.nome ?? "—"}</td>
-                  <td className="pr-4">{indicadora?.dono.email ?? "—"}</td>
-                  <td className="pr-4">{indicada.nome}</td>
-                  <td className="pr-4">{indicada.dono.email ?? "—"}</td>
-                </tr>
-              ))}
+              {indicadas.map((indicada) => {
+                const linha = linhaDa.get(indicada.id);
+                return (
+                  <tr key={indicada.id} className="border-t">
+                    <td className="py-2 pr-4">{indicada.nome}</td>
+                    <td className="pr-4">{linha ? (linha.paga ? t("Sim") : t("Não")) : "—"}</td>
+                    <td>{linha ? formatCents(linha.comissaoCents, linha.moeda) : "—"}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
