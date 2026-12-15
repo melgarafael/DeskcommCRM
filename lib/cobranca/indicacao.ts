@@ -282,7 +282,15 @@ interface LinhaCrua {
   cobranca_assinaturas?: AssinaturaCrua | AssinaturaCrua[] | null;
 }
 
-const COLUNAS_DA_ASSINATURA = "cobranca_assinaturas(estado, periodo_pago_desde, cobranca_planos(nome, preco_cents, moeda))";
+/**
+ * `cobranca_assinaturas` tem TRÊS FKs para `cobranca_planos` (`plano_id`,
+ * `plano_agendado_id`, `plano_troca_pendente_id`). Sem dizer qual, o PostgREST
+ * responde 300 PGRST201 e os dois relatórios viram `null` sempre. A comissão é
+ * sobre o plano VIGENTE, então o embed vai pela FK de `plano_id`. A chave na
+ * resposta continua `cobranca_planos`.
+ */
+const COLUNAS_DA_ASSINATURA =
+  "cobranca_assinaturas(estado, periodo_pago_desde, cobranca_planos!cobranca_assinaturas_plano_id_fkey(nome, preco_cents, moeda))";
 
 /**
  * A assinatura da empresa indicada. `organization_id` é a PK de

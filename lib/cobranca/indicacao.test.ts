@@ -10,6 +10,9 @@
  *   - a COMISSÃO só existe para assinatura PAGA (`ativa` com
  *     `periodo_pago_desde`): teste grátis e atraso não geram nada a receber.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -465,5 +468,60 @@ describe("relatorioDasIndicacoes — a aba de quem revende", () => {
     ]);
     expect(lista?.[0]?.indicadora.dono.email).toBe("dono-indicadora@exemplo.test");
     expect(lista?.[0]?.indicada.dono.email).toBe("dono-paga@exemplo.test");
+  });
+});
+
+/**
+ * O embed do plano dentro da assinatura. `cobranca_assinaturas` tem mais de uma
+ * FK para `cobranca_planos`, e o PostgREST recusa o embed sem dica (HTTP 300,
+ * PGRST201) — medido na prova pela tela do #5771: os dois relatórios voltavam
+ * `null` sempre. Os dublês acima aceitam qualquer `select`, então não pegavam.
+ *
+ * Limite: isto NÃO roda PostgREST. As FKs saem do `baseline.sql` e o dublê
+ * imita só a regra do PGRST201 (mais de uma FK entre as duas tabelas e embed
+ * sem `!dica`). O que prova o caminho real é a tela.
+ */
+describe("embed do plano — desambiguado pela FK do plano vigente", () => {
+  const baseline = readFileSync(join(process.cwd(), "supabase", "baseline.sql"), "utf8");
+  const colunasComFk = [
+    ...baseline.matchAll(/(\w+) uuid (?:not null )?references public\.cobranca_planos\(id\)/g),
+  ].map((m) => m[1]);
+
+  function clienteQueImitaOPostgrest(selects: string[]) {
+    return {
+      auth: { admin: { getUserById: async () => ({ data: { user: null }, error: null }) } },
+      from() {
+        let colunas = "";
+        const q = {
+          select: (c: string) => {
+            colunas = c;
+            selects.push(c);
+            return q;
+          },
+          eq: () => q,
+          not: () => q,
+          order: () => q,
+          limit: async () =>
+            colunasComFk.length > 1 && /(^|[^!\w])cobranca_planos\(/.test(colunas)
+              ? { data: null, error: { code: "PGRST201" } }
+              : { data: [], error: null },
+        };
+        return q;
+      },
+    } as never;
+  }
+
+  it("o baseline tem mais de uma FK da assinatura para o plano, e plano_id é uma delas", () => {
+    expect(colunasComFk.length).toBeGreaterThan(1);
+    expect(colunasComFk).toContain("plano_id");
+  });
+
+  it.each([
+    ["relatorioDoIndicador", (c: never) => relatorioDoIndicador(c, EMPRESA)],
+    ["relatorioDasIndicacoes", (c: never) => relatorioDasIndicacoes(c)],
+  ] as const)("⭐ %s lê o plano pela FK de plano_id e não volta null", async (_nome, chamar) => {
+    const selects: string[] = [];
+    expect(await chamar(clienteQueImitaOPostgrest(selects))).not.toBeNull();
+    expect(selects[0]).toContain("cobranca_planos!cobranca_assinaturas_plano_id_fkey(");
   });
 });
