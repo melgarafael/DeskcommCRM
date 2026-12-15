@@ -17,6 +17,7 @@ import { marcaDaSaida } from "@/lib/branding/saida";
 import { conexaoPelaChave } from "@/lib/channels/webchat/conexao-pela-chave";
 import { descreverErro } from "@/lib/channels/webchat/entrada-publica";
 import { montarJanela, PAGINA_INDISPONIVEL } from "@/lib/channels/webchat/janela-html";
+import { idiomaDoAviso } from "@/lib/i18n/idioma-do-aviso";
 import { lerControladorDoChat } from "@/lib/legal/controlador-do-chat";
 import { ipDoCliente } from "@/lib/http/ip-do-cliente";
 import { logger } from "@/lib/logger";
@@ -65,9 +66,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ chave: s
     // Os quatro casos (chave, arquivada, suspensa, módulo) saem como o mesmo 404.
     if (!conexao) return naoEncontrado();
 
-    const [marca, controlador] = await Promise.all([
+    // O idioma da janela é o da organização: o visitante não tem sessão nem escolha.
+    // `idiomaDoAviso` nunca lança; sem leitura, português do Brasil, como antes.
+    const [marca, controlador, idioma] = await Promise.all([
       marcaDaSaida(conexao.organizationId),
       lerControladorDoChat(admin, conexao.organizationId),
+      idiomaDoAviso(admin, conexao.organizationId),
     ]);
 
     const { html, csp } = montarJanela({
@@ -76,6 +80,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ chave: s
       config: conexao.config,
       controlador,
       origens: conexao.allowedOrigins,
+      idioma,
     });
 
     return new Response(html, {
