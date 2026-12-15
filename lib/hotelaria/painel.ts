@@ -292,18 +292,32 @@ async function satisfacaoPorHotel(
   menorHoje: string,
   maiorHoje: string,
 ): Promise<PainelDoDia["satisfacaoPorHotel"]> {
-  const { data, error } = await admin
-    .from("hotelaria_reservas")
-    .select(COLUNAS_DA_RESERVA)
-    .eq("organization_id", orgId)
-    .eq("status", "finalizada")
-    .gte("saida", dataDaAncora(menorHoje, DIAS_DA_SATISFACAO))
-    .lte("saida", maiorHoje)
-    .order("saida", { ascending: false })
-    .limit(TETO_DE_RESERVAS * 4);
-  if (error) falhou("reservas finalizadas", error);
+  // PostgREST can return fewer rows than requested. Keep the dashboard cap
+  // across pages and break ties by ID when stays share a departure date.
+  const teto = TETO_DE_RESERVAS * 4;
+  const reservas: Reserva[] = [];
+  while (reservas.length < teto) {
+    let consulta = admin
+      .from("hotelaria_reservas")
+      .select(COLUNAS_DA_RESERVA)
+      .eq("organization_id", orgId)
+      .eq("status", "finalizada")
+      .gte("saida", dataDaAncora(menorHoje, DIAS_DA_SATISFACAO))
+      .lte("saida", maiorHoje)
+      .order("saida", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(teto - reservas.length);
+    const ultima = reservas.at(-1);
+    if (ultima) {
+      consulta = consulta.or(`saida.lt.${ultima.saida},and(saida.eq.${ultima.saida},id.lt.${ultima.id})`);
+    }
+    const { data, error } = await consulta;
+    if (error) falhou("reservas finalizadas", error);
+    if (!data?.length) break;
+    reservas.push(...(data as Reserva[]));
+  }
 
-  const finalizadas = ((data ?? []) as Reserva[]).filter((r) => {
+  const finalizadas = reservas.filter((r) => {
     const hoje = hojeDo.get(r.propriedade_id);
     if (!hoje || r.contact_id === null) return false;
     const passados = diasEntre(r.saida, hoje);

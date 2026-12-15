@@ -171,12 +171,34 @@ const MARCOS: ReadonlyArray<readonly [string, RegExp]> = [
   ["passa para a equipe", /update contacts set force_human = true/],
 ];
 
+/**
+ * As consultas dos três primeiros portões (pessoa, lista e janela). Diferente
+ * dos MARCOS, não entram em `passos`: servem para disparar algo, falhar ou
+ * devolver vazio numa delas. O número diz QUAL ocorrência (a do handler vem
+ * antes da do turno, e o envio relê a pausa depois).
+ */
+/** A mensagem de toda falha injetada: longa, para os logs mostrarem onde cortam. */
+const FALHA_INJETADA = `falha injetada ${"x".repeat(300)}`;
+
+const GANCHOS: ReadonlyArray<readonly [string, RegExp]> = [
+  ["lê a pausa", /as handoff\s+from contacts c/],
+  ["marca a pendência", /jsonb_build_object\('inbound_message_id'/],
+  ["lê a lista", /cs\.metadata\s+as channel_metadata/],
+  ["renova a autorização", /set ai_authorized_at = now\(\)/],
+  ["lê a janela", /left join channel_knobs k/],
+  ["abre o aviso da janela", /select \$1, 'other', 'warn', \$2, \$3, \$4, \$5/],
+  ["resolve o aviso da janela", /set status = 'resolved', resolved_at = now\(\)\s+where organization_id = \$1 and ref_kind = \$2 and ref_id = \$3/],
+];
+type Gancho = readonly [string, number];
+
 interface Cenario {
   agora?: Date;
-  /** A consulta deste marco lança. */
-  falhar?: string;
-  /** Roda quando o turno chega neste marco, antes da consulta. */
-  quando?: readonly [string, () => Promise<unknown>];
+  /** A consulta deste marco (ou desta ocorrência de um gancho) lança. */
+  falhar?: string | Gancho;
+  /** Roda quando o turno chega neste marco (ou nesta ocorrência de um gancho), antes da consulta. */
+  quando?: readonly [string, () => Promise<unknown>] | readonly [string, () => Promise<unknown>, number];
+  /** Esta ocorrência de um gancho devolve zero linhas, sem ir ao banco. */
+  vazio?: Gancho;
   /** Roda quando o turno vai escrever o aviso da passagem, antes de a cadeia de envio conferir as travas. */
   antesDoAviso?: () => Promise<unknown>;
   /** O canal recusa o envio. */
@@ -187,14 +209,24 @@ interface Cenario {
 const COMECO_DO_AVISO = /^select locale from organizations where id = \$1$/;
 
 function poolGravador(c: Cenario): pg.Pool {
+  const vistos = new Map<string, number>();
   const query = async (sql: unknown, params?: unknown[]) => {
     const s = typeof sql === "string" ? sql : ((sql as { text?: string }).text ?? "");
     if (c.antesDoAviso && COMECO_DO_AVISO.test(s)) await c.antesDoAviso();
+    const gancho = GANCHOS.find(([, re]) => re.test(s))?.[0];
+    if (gancho !== undefined) {
+      const n = (vistos.get(gancho) ?? 0) + 1;
+      vistos.set(gancho, n);
+      const eh = (g: Gancho | undefined) => g !== undefined && g[0] === gancho && g[1] === n;
+      if (c.quando !== undefined && c.quando[0] === gancho && (c.quando[2] ?? 1) === n) await c.quando[1]();
+      if (typeof c.falhar !== "string" && eh(c.falhar)) throw new Error(FALHA_INJETADA);
+      if (eh(c.vazio)) return { rows: [], rowCount: 0 };
+    }
     const marco = MARCOS.find(([, re]) => re.test(s))?.[0];
     if (marco !== undefined) {
       passos.push(marco);
       if (c.quando?.[0] === marco) await c.quando[1]();
-      if (c.falhar === marco) throw new Error(`falha injetada ${"x".repeat(300)}`);
+      if (c.falhar === marco) throw new Error(FALHA_INJETADA);
     }
     return (pool.query as (a: unknown, b?: unknown[]) => Promise<unknown>)(sql, params);
   };
@@ -341,22 +373,26 @@ async function responder(corpo: string, c: Cenario & { inboundId?: string } = {}
   );
 }
 
-async function retomar(corpo = "Vou pensar e te falo"): Promise<Desfecho> {
+async function retomar(
+  corpo = "Vou pensar e te falo",
+  c: Cenario = {},
+  extra: Record<string, unknown> = {},
+): Promise<Desfecho> {
   await mensagem(corpo);
   const fronteira = await m.readCurrentServiceBoundary(pool, ORG, CONV);
   expect(fronteira, "a conversa do teste não tem fronteira de atendimento").not.toBeNull();
-  return rodar("followup_turn", { service_boundary: fronteira, reason: "o cliente parou de responder" }, {});
+  return rodar("followup_turn", { service_boundary: fronteira, reason: "o cliente parou de responder", ...extra }, c);
 }
 
 /** A equipe respondeu o caso que o agente abriu; o agente repassa ao cliente. */
-async function retornarCaso(corpo = "Vocês conseguem entregar na terça?"): Promise<Desfecho> {
+async function retornarCaso(corpo = "Vocês conseguem entregar na terça?", c: Cenario = {}): Promise<Desfecho> {
   await mensagem(corpo);
   await pool.query(
     `insert into agent_cases (id, organization_id, conversation_id, title, summary, blocker, status, closed_at)
      values ($1,$2,$3,'Entrega','cliente quer terça','prazo fora da tabela','resolved',now())`,
     [CASO, ORG, CONV],
   );
-  return rodar("case_reply_turn", { case_id: CASO, action: "resolved", body: "Entregamos na terça sim." }, {});
+  return rodar("case_reply_turn", { case_id: CASO, action: "resolved", body: "Entregamos na terça sim." }, c);
 }
 
 /** Os turnos que não respondem uma mensagem nova. */
@@ -367,13 +403,13 @@ const SEM_MENSAGEM_NOVA = [
 const TODO_TURNO = [["mensagem", () => responder("Oi")], ...SEM_MENSAGEM_NOVA] as const;
 
 /** O teste do agente na tela ("Testar"): a mesma conversa, sem job e sem cliente do outro lado. */
-async function testarNaTela(versao: string, corpo: string): Promise<Preview.PreviewResult> {
+async function testarNaTela(versao: string, corpo: string, c: Cenario = {}): Promise<Preview.PreviewResult> {
   const agent = await m.loadAgentVersionConfig(pool, ORG, AGENT, versao);
   expect(agent).not.toBeNull();
   const result = m.preview.newPreviewResult();
   passos = [];
   registros = [];
-  await m.runAgentPreview(deps({}), poolGravador({}), {
+  await m.runAgentPreview(deps(c), poolGravador(c), {
     kind: "sandbox",
     organizationId: ORG,
     runId: crypto.randomUUID(),
@@ -1099,5 +1135,408 @@ describe("as réguas juntas", () => {
     });
     await esperaAdiado(d, DEZ_MIN, INTERVALO);
     expect(passos).toEqual(["lê se já respondeu", "lê o país", "lê a última resposta", "reagenda"]);
+  });
+});
+
+describe("os três primeiros portões: pessoa na conversa, lista de teste e janela anti-ban", () => {
+  /** Sexta, 23:30 em São Paulo: as duas janelas (resposta e disparo, 7h–22h) estão fechadas. */
+  const NOITE = new Date("2026-09-05T02:30:00Z");
+  /** Sábado, 7h e 8h em São Paulo. */
+  const AS_7 = new Date("2026-09-05T10:00:00Z");
+  const AS_8 = new Date("2026-09-05T11:00:00Z");
+  const PESSOA = "a7e0de00-0636-4000-8000-0000000000aa";
+  const OUTRO_CANAL = "a7e0de00-0636-4000-8000-0000000000ab";
+  const OUTRA_CONVERSA = "a7e0de00-0636-4000-8000-0000000000ac";
+  const ANTI_BAN = {
+    log: "turno adiado — fora da janela anti-ban de envio",
+    erro: "fora da janela anti-ban — job reagendado para a abertura da janela",
+    motivo: "fora da janela anti-ban de envio — turno adiado para a abertura",
+  };
+
+  const sql = (q: string, p: unknown[] = []) => pool.query(q, p);
+  const cala = () => sql("update conversations set bot_silenced_until = 'infinity' where id = $1", [CONV]);
+  const tiraAutorizacao = () => sql("update contacts set ai_authorized_at = null where id = $1", [CONTACT]);
+  /** Só quem foi autorizado fala com a IA neste número (`ai_gate = allowlist`). */
+  const soAutorizados = async (autorizado: boolean) => {
+    await sql(`update channel_sessions set metadata = '{"ai_gate":"allowlist"}' where id = $1`, [SESSION]);
+    if (autorizado) await sql("update contacts set ai_authorized_at = now() - interval '1 day' where id = $1", [CONTACT]);
+  };
+  /** Chat do site com teto de uma resposta, visitante sem telefone e uma resposta da IA já dada. */
+  const noTeto = async () => {
+    await sql(
+      `update channel_sessions set provider = 'webchat', webchat_public_key = 'chave-dos-portoes-0001',
+              metadata = '{"webchat":{"teto_anonimo":1}}' where id = $1`,
+      [SESSION],
+    );
+    await sql("update contacts set phone_number = null where id = $1", [CONTACT]);
+    await mensagem("Olá", { direcao: "outbound", via: "ai" });
+  };
+  const janelas = (resposta: [number, number] | null, disparo: [number, number] | null = null) =>
+    sql(
+      `insert into channel_knobs (organization_id, channel_session_id, resposta_start_hour, resposta_end_hour,
+                                  window_start_hour, window_end_hour)
+       values ($1, $2, $3, $4, $5, $6)`,
+      [ORG, SESSION, resposta?.[0] ?? null, resposta?.[1] ?? null, disparo?.[0] ?? null, disparo?.[1] ?? null],
+    );
+  const avisoDaJanela = (status = "open") =>
+    sql(
+      `insert into agent_inbox_items (organization_id, kind, severity, title, body, ref_kind, ref_id, status)
+       values ($1, 'other', 'warn', 'antigo', 'antigo', 'janela_de_envio_fechada', $2, $3)`,
+      [ORG, SESSION, status],
+    );
+  const avisosDaJanela = async () =>
+    (
+      await sql(
+        `select status, body from agent_inbox_items
+          where organization_id = $1 and ref_kind = 'janela_de_envio_fechada' and ref_id = $2 order by created_at`,
+        [ORG, SESSION],
+      )
+    ).rows as Array<{ status: string; body: string }>;
+  const pendente = async () =>
+    (await sql("select metadata ? 'inbound_pendente_na_pausa' as p from conversations where id = $1", [CONV])).rows[0]
+      .p as boolean;
+  const autorizadaHaPouco = async () =>
+    (await sql("select ai_authorized_at > now() - interval '1 minute' as novo from contacts where id = $1", [CONTACT]))
+      .rows[0].novo as boolean | null;
+  const rastroDo = async (jobId: string) =>
+    (
+      await sql(
+        "select payload->'adiado_por_janela' as rastro, run_after from job_queue where organization_id = $1 and id = $2",
+        [ORG, jobId],
+      )
+    ).rows[0] as { rastro: { tipo: string; janela: string; abertura: string } | null; run_after: Date };
+  const log = (msg: string) => registros.filter((r) => r.msg === msg);
+  /** A renovação da autorização é solta: espera ela chegar ao banco antes de ler. */
+  const respiro = () => new Promise((r) => setTimeout(r, 50));
+
+  /** Devolvido à fila pela janela anti-ban: sem modelo, sem mensagem, com rastro, aviso e traço. */
+  async function esperaAdiadoPelaJanela(d: Desfecho, tipo: "resposta" | "disparo", abertura: Date): Promise<void> {
+    expect(d.erro).toBeInstanceOf(m.JobSettledError);
+    expect(d.erro!.message).toBe(ANTI_BAN.erro);
+    expect(atendimentos).toBe(0);
+    expect(corpos).toEqual([]);
+    expect(passos.filter((p) => p === "reagenda")).toHaveLength(1);
+    expect(await jobDe(d.jobId)).toMatchObject({ status: "pending", attempts: 0, locked_by: null, last_error: ANTI_BAN.motivo });
+    const { rastro, run_after } = await rastroDo(d.jobId);
+    expect(rastro).toMatchObject({ tipo, janela: expect.stringMatching(/^\d+h-\d+h$/) });
+    expect(new Date(rastro!.abertura).getTime() - abertura.getTime()).toBeGreaterThanOrEqual(0);
+    expect(new Date(rastro!.abertura).getTime() - abertura.getTime()).toBeLessThan(60_000);
+    // `run_after` = agora do banco + (abertura − relógio do turno): a mesma abertura, vista do banco.
+    const espera = new Date(rastro!.abertura).getTime() - NOITE.getTime();
+    expect(Math.abs(run_after.getTime() - Date.now() - espera)).toBeLessThan(30_000);
+    expect(log(ANTI_BAN.log)).toEqual([
+      expect.objectContaining({
+        campos: expect.objectContaining({ tipo: tipo === "resposta" ? "resposta" : "retomada", janela: rastro!.janela, abertura: rastro!.abertura }),
+      }),
+    ]);
+    expect(await tracoDo(d.jobId)).toEqual([{ status: "aborted", messages_sent: 0, error_message: ANTI_BAN.erro }]);
+  }
+
+  beforeAll(async () => {
+    await sql("insert into auth.users (id, email) values ($1, 'pessoa-dos-portoes@invariant.test') on conflict (id) do nothing", [PESSOA]);
+    await sql(
+      "insert into user_organizations (user_id, organization_id, role, accepted_at) values ($1, $2, 'agent', now()) on conflict do nothing",
+      [PESSOA, ORG],
+    );
+    await sql(
+      `insert into channel_sessions (id, organization_id, waha_session_name, status, webhook_secret_encrypted)
+       values ($1,$2,'portoes-do-turno-2','WORKING','\\x00'::bytea) on conflict (id) do nothing`,
+      [OUTRO_CANAL, ORG],
+    );
+  });
+
+  beforeEach(async () => {
+    await sql("update channel_sessions set provider = 'waha', webchat_public_key = null, metadata = '{}' where id = $1", [SESSION]);
+    await sql("delete from channel_knobs where organization_id = $1", [ORG]);
+  });
+
+  afterAll(async () => {
+    await sql("update channel_sessions set provider = 'waha', webchat_public_key = null, metadata = '{}' where id = $1", [SESSION]);
+    await sql("delete from channel_knobs where organization_id = $1", [ORG]);
+  });
+
+  // ── portão 1: uma pessoa na conversa ─────────────────────────────────────────
+
+  it("pausa que chega entre a checagem do handler e a do turno: silêncio, e a mensagem fica pendente", async () => {
+    const d = await responder("Oi", { quando: ["lê a pausa", cala, 2] });
+    await esperaSilencio(d);
+    expect(await pendente(), "a mensagem pulada não ficou pendente para a devolução").toBe(true);
+    expect(log("turno pulado — lead em handoff humano (bot silenciado)")).toEqual([
+      expect.objectContaining({ campos: expect.objectContaining({ kind: "inbound_turn" }) }),
+    ]);
+  });
+
+  it.each(SEM_MENSAGEM_NOVA)("%s com a conversa pausada: silêncio, e nada fica pendente", async (_nome, turno) => {
+    await cala();
+    const d = await turno();
+    await esperaSilencio(d);
+    expect(await pendente(), "só a mensagem do cliente deixa pendência").toBe(false);
+    expect(log("turno pulado — lead em handoff humano (bot silenciado)")).toEqual([
+      expect.objectContaining({ campos: expect.objectContaining({ kind: d.kind }) }),
+    ]);
+  });
+
+  it("a pausa em OUTRA conversa do mesmo contato não cala esta", async () => {
+    await sql(
+      `insert into conversations (id, organization_id, contact_id, channel_session_id, status, is_group, bot_silenced_until)
+       values ($1,$2,$3,$4,'open',false,'infinity')`,
+      [OUTRA_CONVERSA, ORG, CONTACT, OUTRO_CANAL],
+    );
+    esperaResposta(await retomar());
+  });
+
+  it("falha ao ler a pausa no turno: o turno cai e a fila tenta de novo, sem o modelo", async () => {
+    const d = await responder("Oi", { falhar: ["lê a pausa", 2] });
+    expect(d.erro).not.toBeNull();
+    expect(d.erro).not.toBeInstanceOf(m.JobSettledError);
+    expect(atendimentos).toBe(0);
+    expect(corpos).toEqual([]);
+    expect(await tracoDo(d.jobId)).toEqual([expect.objectContaining({ status: "failed" })]);
+  });
+
+  it("falha ao gravar a pendência: o turno cai, para a mensagem não ficar sem rastro", async () => {
+    const d = await responder("Oi", { quando: ["lê a pausa", cala, 2], falhar: ["marca a pendência", 1] });
+    expect(d.erro).not.toBeNull();
+    expect(d.erro).not.toBeInstanceOf(m.JobSettledError);
+    expect(atendimentos).toBe(0);
+    expect(await tracoDo(d.jobId)).toEqual([expect.objectContaining({ status: "failed" })]);
+  });
+
+  // ── portão 2: a lista de teste ───────────────────────────────────────────────
+
+  it.each(SEM_MENSAGEM_NOVA)("%s fora da lista: silêncio, com o motivo no log", async (_nome, turno) => {
+    await soAutorizados(false);
+    const d = await turno();
+    await esperaSilencio(d);
+    expect(log("turno pulado — conversa não elegível para IA")).toEqual([
+      expect.objectContaining({ campos: expect.objectContaining({ kind: d.kind, motivo: "sem_autorizacao" }) }),
+    ]);
+  });
+
+  it("autorização retirada entre o handler e o turno: silêncio, com o motivo", async () => {
+    await soAutorizados(true);
+    const d = await responder("Oi", { quando: ["lê a pausa", tiraAutorizacao, 2] });
+    await esperaSilencio(d);
+    expect(log("turno pulado — conversa não elegível para IA")).toEqual([
+      expect.objectContaining({ campos: expect.objectContaining({ kind: "inbound_turn", motivo: "sem_autorizacao" }) }),
+    ]);
+  });
+
+  it("falha ao ler a lista no turno: segue para o modelo, com o aviso no log", async () => {
+    await soAutorizados(false);
+    const d = await retomar("Vou pensar e te falo", { falhar: ["lê a lista", 1] });
+    esperaResposta(d);
+    expect(log("checagem de elegibilidade falhou no turno — seguindo")).toEqual([
+      expect.objectContaining({ campos: expect.objectContaining({ error: FALHA_INJETADA.slice(0, 160) }) }),
+    ]);
+  });
+
+  it("autorização com mais de 21 dias: silêncio, com o motivo", async () => {
+    await soAutorizados(false);
+    // 22 dias antes do relógio do turno, não do banco.
+    await sql("update contacts set ai_authorized_at = $2::timestamptz - interval '22 days' where id = $1", [CONTACT, SEXTA]);
+    const d = await retomar();
+    await esperaSilencio(d);
+    expect(log("turno pulado — conversa não elegível para IA")).toEqual([
+      expect.objectContaining({ campos: expect.objectContaining({ motivo: "autorizacao_expirada" }) }),
+    ]);
+  });
+
+  it("a lista que não acha a conversa segue: não cala ninguém", async () => {
+    await soAutorizados(false);
+    esperaResposta(await retomar("Vou pensar e te falo", { vazio: ["lê a lista", 1] }));
+    expect(log("turno pulado — conversa não elegível para IA")).toEqual([]);
+    expect(log("checagem de elegibilidade falhou no turno — seguindo"), "a lista vazia não é falha").toEqual([]);
+  });
+
+  it("mensagem de quem está autorizado renova a autorização", async () => {
+    await soAutorizados(true);
+    esperaResposta(await responder("Oi"));
+    await respiro();
+    expect(await autorizadaHaPouco()).toBe(true);
+  });
+
+  it.each([
+    ["follow-up de quem está autorizado", async () => { await soAutorizados(true); return retomar(); }],
+    ["mensagem com o número aberto a todos", async () => {
+      await sql("update contacts set ai_authorized_at = now() - interval '1 day' where id = $1", [CONTACT]);
+      return responder("Oi");
+    }],
+  ] as const)("%s não renova a autorização", async (_nome, turno) => {
+    esperaResposta(await turno());
+    await respiro();
+    expect(await autorizadaHaPouco()).toBe(false);
+  });
+
+  it("a renovação não ressuscita a autorização retirada enquanto ela ia ao banco", async () => {
+    await soAutorizados(true);
+    esperaResposta(await responder("Oi", { quando: ["renova a autorização", tiraAutorizacao] }));
+    await respiro();
+    expect(await autorizadaHaPouco()).toBeNull();
+  });
+
+  it("a renovação que falha não muda o turno", async () => {
+    await soAutorizados(true);
+    esperaResposta(await responder("Oi", { falhar: ["renova a autorização", 1] }));
+    await respiro();
+    expect(log("keep-alive da autorização de IA falhou")).toEqual([
+      expect.objectContaining({ campos: expect.objectContaining({ error: FALHA_INJETADA.slice(0, 120) }) }),
+    ]);
+  });
+
+  it("teto do visitante anônimo numa mensagem: a escolta passa a conversa, sem o modelo", async () => {
+    await noTeto();
+    const d = await responder("Oi");
+    expect(d.erro).toBeNull();
+    expect(atendimentos).toBe(0);
+    expect(await passagens()).toEqual(["teto_do_visitante_anonimo"]);
+  });
+
+  it("teto do visitante anônimo num follow-up: silêncio, com o motivo", async () => {
+    await noTeto();
+    const d = await retomar();
+    await esperaSilencio(d);
+    expect(log("turno pulado — conversa não elegível para IA")).toEqual([
+      expect.objectContaining({ campos: expect.objectContaining({ kind: "followup_turn", motivo: "teto_do_visitante_anonimo" }) }),
+    ]);
+  });
+
+  it("teto do visitante anônimo com a janela fechada: a escolta espera a janela", async () => {
+    await noTeto();
+    const d = await responder("Oi", { agora: NOITE });
+    await esperaAdiadoPelaJanela(d, "resposta", AS_7);
+    expect(await passagens()).toEqual([]);
+  });
+
+  // ── portão 3: a janela anti-ban ──────────────────────────────────────────────
+
+  it("mensagem fora da janela: volta para a fila na abertura da janela de resposta, com rastro e aviso na Central", async () => {
+    await esperaAdiadoPelaJanela(await responder("Oi", { agora: NOITE }), "resposta", AS_7);
+    // Sábado à noite, com o envio aos domingos ligado (o padrão): o texto é o da janela, não o do domingo.
+    expect(await avisosDaJanela()).toEqual([
+      expect.objectContaining({ status: "open", body: expect.stringMatching(/7h-22h.*e agora está fechada/) }),
+    ]);
+    expect(log("aviso de janela fechada aberto na Central")).toEqual([
+      expect.objectContaining({ campos: expect.objectContaining({ channel_session_id: SESSION }) }),
+    ]);
+  });
+
+  it("cada tipo de turno volta na abertura da SUA janela", async () => {
+    await janelas([8, 20]);
+    await esperaAdiadoPelaJanela(await responder("Oi", { agora: NOITE }), "resposta", AS_8);
+  });
+
+  it("follow-up fora da janela volta na abertura da janela de disparo", async () => {
+    await janelas([8, 20]);
+    await esperaAdiadoPelaJanela(await retomar("Vou pensar e te falo", { agora: NOITE }), "disparo", AS_7);
+  });
+
+  it("retorno de caso fora da janela usa a janela de resposta", async () => {
+    await janelas([8, 20]);
+    await esperaAdiadoPelaJanela(await retornarCaso("Vocês conseguem entregar na terça?", { agora: NOITE }), "resposta", AS_8);
+  });
+
+  // Dois casos, e não um: o job do primeiro turno fica com o contato, e a fila não entrega o segundo.
+  it("com a janela de resposta aberta e a de disparo fechada, a mensagem é respondida", async () => {
+    await janelas([0, 24]);
+    esperaResposta(await responder("Oi", { agora: NOITE }));
+  });
+
+  it("com a janela de resposta aberta e a de disparo fechada, o follow-up espera a de disparo", async () => {
+    await janelas([0, 24]);
+    await esperaAdiadoPelaJanela(await retomar("Vou pensar e te falo", { agora: NOITE }), "disparo", AS_7);
+  });
+
+  it("turno que não fala com o cliente não espera a janela", async () => {
+    const d = await retomar("Vou pensar e te falo", { agora: NOITE }, { purpose: "classify" });
+    expect(d.erro).not.toBeInstanceOf(m.JobSettledError);
+    expect(passos).not.toContain("reagenda");
+    expect(await avisosDaJanela()).toEqual([]);
+  });
+
+  it("com um aviso já aberto, o segundo adiamento não abre outro", async () => {
+    await avisoDaJanela();
+    await esperaAdiadoPelaJanela(await responder("Oi", { agora: NOITE }), "resposta", AS_7);
+    expect(await avisosDaJanela()).toEqual([expect.objectContaining({ status: "open", body: "antigo" })]);
+    expect(log("aviso de janela fechada aberto na Central")).toEqual([]);
+  });
+
+  it("o aviso que falha não segura o adiamento", async () => {
+    await esperaAdiadoPelaJanela(await responder("Oi", { agora: NOITE, falhar: ["abre o aviso da janela", 1] }), "resposta", AS_7);
+    expect(log("não consegui abrir o aviso de janela fechada")).toEqual([
+      expect.objectContaining({ campos: expect.objectContaining({ error: FALHA_INJETADA.slice(0, 120) }) }),
+    ]);
+  });
+
+  it.each([
+    ["ler a janela", "lê a janela"],
+    ["reagendar", "reagenda"],
+  ] as const)("falha ao %s: o turno cai, sem modelo e sem aviso", async (_nome, onde) => {
+    const d = await responder("Oi", { agora: NOITE, falhar: onde === "reagenda" ? "reagenda" : [onde, 1] });
+    expect(d.erro).not.toBeNull();
+    expect(d.erro).not.toBeInstanceOf(m.JobSettledError);
+    expect(atendimentos).toBe(0);
+    expect(await avisosDaJanela()).toEqual([]);
+  });
+
+  it("janela aberta resolve o aviso que estava aberto", async () => {
+    await avisoDaJanela();
+    esperaResposta(await responder("Oi"));
+    expect(await avisosDaJanela()).toEqual([expect.objectContaining({ status: "resolved" })]);
+  });
+
+  it("falha ao resolver o aviso não muda o turno", async () => {
+    await avisoDaJanela();
+    esperaResposta(await responder("Oi", { falhar: ["resolve o aviso da janela", 1] }));
+    expect(log("não consegui resolver o aviso de janela fechada")).toEqual([
+      expect.objectContaining({ campos: expect.objectContaining({ error: FALHA_INJETADA.slice(0, 120) }) }),
+    ]);
+  });
+
+  it("o turno antigo não devolve à fila o job que o mesmo worker já pegou de novo", async () => {
+    const outroClaim = () =>
+      sql("update job_queue set locked_at = locked_at + interval '11 minutes' where organization_id = $1 and status = 'running'", [ORG]);
+    const { jobId, erro } = await responder("Oi", { agora: NOITE, quando: ["reagenda", outroClaim] });
+    expect(erro).toBeInstanceOf(m.JobSettledError);
+    expect(await jobDe(jobId)).toMatchObject({ status: "running", locked_by: WORKER, last_error: null });
+  });
+
+  it("uma pessoa assume antes de o turno reagendar: o job fica com ela, e nada sai para o cliente", async () => {
+    const assume = () => sql("select public.fn_conversation_assign($1, $2, $3, 'claim', null, false)", [ORG, CONV, PESSOA]);
+    const d = await responder("Oi", { agora: NOITE, quando: ["lê a janela", assume, 1] });
+    expect(d.erro).toBeInstanceOf(m.JobSettledError);
+    expect(corpos).toEqual([]);
+    expect(await jobDe(d.jobId)).toMatchObject({ status: "failed", last_error: "conversation_command_taken" });
+  });
+
+  // ── a ordem e a prévia ───────────────────────────────────────────────────────
+
+  it("pausa, fora da lista e janela fechada: vale a pausa, e a janela nem é lida", async () => {
+    await cala();
+    await soAutorizados(false);
+    const d = await retomar("Vou pensar e te falo", { agora: NOITE });
+    await esperaSilencio(d);
+    expect(log("turno pulado — lead em handoff humano (bot silenciado)")).toHaveLength(1);
+    expect(log("turno pulado — conversa não elegível para IA")).toEqual([]);
+    expect(await avisosDaJanela()).toEqual([]);
+  });
+
+  it("fora da lista e janela fechada: vale a lista, sem adiamento nem aviso", async () => {
+    await soAutorizados(false);
+    const d = await retomar("Vou pensar e te falo", { agora: NOITE });
+    await esperaSilencio(d);
+    expect(await avisosDaJanela()).toEqual([]);
+  });
+
+  it("a prévia não passa pelos três portões: com pausa, fora da lista e janela fechada, ela propõe a resposta", async () => {
+    await cala();
+    await soAutorizados(false);
+    const versao = await publicar({});
+    const r = await testarNaTela(versao, "Oi", { agora: NOITE });
+    expect(atendimentos).toBeGreaterThan(0);
+    expect(r.impediments).toEqual([]);
+    expect(await avisosDaJanela()).toEqual([]);
+    expect(log("turno pulado — lead em handoff humano (bot silenciado)")).toEqual([]);
+    expect(log("checagem de elegibilidade falhou no turno — seguindo"), "a prévia nem lê a lista").toEqual([]);
   });
 });

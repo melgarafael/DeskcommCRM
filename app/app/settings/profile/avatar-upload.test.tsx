@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { updateProfile } from "@/app/actions/settings/updateProfile";
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 import { ProfileForm } from "./_form";
 
@@ -27,13 +28,13 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 const URL_DEVOLVIDA = "/api/v1/profile/avatar/11111111-1111-4111-8111-111111111111.22222222-2222-4222-8222-222222222222";
 
-function renderForm(locale: "pt-BR" | "es" = "pt-BR") {
+function renderForm(locale: "pt-BR" | "es" = "pt-BR", avatar: string | null = null) {
   return render(
     <IdiomaProvider locale={locale}>
       <ProfileForm
         email="dona@empresa.com"
         initialFullName="Dona da Empresa"
-        initialAvatarUrl={null}
+        initialAvatarUrl={avatar}
         initialLocale={locale}
         initialTimezone="America/Sao_Paulo"
       />
@@ -49,8 +50,61 @@ const fetchMock = vi.fn();
 
 beforeEach(() => {
   fetchMock.mockReset();
+  vi.mocked(updateProfile).mockClear();
   vi.stubGlobal("fetch", fetchMock);
   vi.stubGlobal("alert", vi.fn());
+});
+
+describe("Profile saves and immediate photo changes", () => {
+  it("omits an untouched URL so an older tab cannot overwrite a replacement", async () => {
+    renderForm("pt-BR", URL_DEVOLVIDA);
+    fireEvent.change(screen.getByLabelText("Nome completo"), { target: { value: "Alex" } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(updateProfile).toHaveBeenCalledOnce());
+    const patch = vi.mocked(updateProfile).mock.calls[0]![0];
+    expect(patch.full_name).toBe("Alex");
+    expect(patch).not.toHaveProperty("avatar_url");
+  });
+
+  it.each(["https://example.test/avatar.jpg", ""])("persists a manual URL edit to %j once", async (url) => {
+    renderForm("pt-BR", URL_DEVOLVIDA);
+    fireEvent.change(screen.getByLabelText("Avatar URL"), { target: { value: url } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() =>
+      expect(updateProfile).toHaveBeenCalledWith(expect.objectContaining({ avatar_url: url || null })),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(updateProfile).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(updateProfile).mock.calls[1]![0]).not.toHaveProperty("avatar_url");
+  });
+
+  it.each(["POST", "DELETE"])("waits for the photo %s before saving a name", async (method) => {
+    let finish!: () => void;
+    const done = new Promise<void>((resolve) => { finish = resolve; });
+    const url = method === "POST" ? URL_DEVOLVIDA : null;
+    fetchMock.mockImplementationOnce(async () => {
+      await done;
+      return { ok: true, json: async () => ({ data: { avatar_url: url } }) };
+    });
+    renderForm("pt-BR", method === "POST" ? null : URL_DEVOLVIDA);
+    if (method === "POST") {
+      fireEvent.change(screen.getByLabelText("Foto do perfil"), { target: { files: [arquivoPng()] } });
+    } else {
+      fireEvent.click(screen.getByRole("button", { name: "Remover foto" }));
+    }
+    fireEvent.change(screen.getByLabelText("Nome completo"), { target: { value: "Alex" } });
+    const save = screen.getByRole("button", { name: "Salvar" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.submit(save.form!);
+    expect(updateProfile).not.toHaveBeenCalled();
+    finish();
+    await waitFor(() => expect(save.disabled).toBe(false));
+    fireEvent.click(save);
+    await waitFor(() => expect(updateProfile).toHaveBeenCalledOnce());
+    const patch = vi.mocked(updateProfile).mock.calls[0]![0];
+    expect(patch.full_name).toBe("Alex");
+    expect(patch).not.toHaveProperty("avatar_url");
+  });
 });
 
 describe("ProfileForm — foto por upload", () => {
@@ -80,8 +134,7 @@ describe("ProfileForm — foto por upload", () => {
     expect((init as RequestInit).method).toBe("POST");
     expect(((init as RequestInit).body as FormData).get("file")).toBeInstanceOf(File);
 
-    // O campo «Avatar URL» passa a mostrar a URL SAME-ORIGIN devolvida, e é o
-    // valor que o «Salvar» reaproveita.
+    // The upload has already saved this URL. Show it in the field.
     await waitFor(() =>
       expect((screen.getByLabelText("Avatar URL") as HTMLInputElement).value).toBe(URL_DEVOLVIDA),
     );

@@ -60,12 +60,22 @@ export function SeletorDeVariavel({
   onInserir,
   extras = [],
   rotulo,
+  filtrar,
 }: {
   fonte: Resolvedor;
   onInserir: (token: string) => void;
   extras?: readonly AtalhoDeVariavel[];
   /** Texto do botão; o padrão é "Inserir variável". */
   rotulo?: string;
+  /**
+   * Recorte da lista para uma ação que NÃO tem todos os dados da fonte.
+   *
+   * A resposta privada ao comentário (#5932) só tem o CONTATO e o evento: o
+   * negócio não é hidratado. Em vez de oferecer `{{lead.*}}` e deixá-lo vazio
+   * no envio, a ação passa esta régua. Ausente = a lista inteira da fonte, o
+   * comportamento de todas as telas de sempre.
+   */
+  filtrar?: (chave: string) => boolean;
 }) {
   const t = useT();
   const [aberto, setAberto] = React.useState(false);
@@ -82,6 +92,7 @@ export function SeletorDeVariavel({
     // `{{lead.title}}` da automação) vem em `extras`.
     const doCatalogo = entradasDe(fonte)
       .filter((v) => !v.capacidade || capacidades.includes(v.capacidade))
+      .filter((v) => !filtrar || filtrar(v.nome))
       .map((v) => {
         const raiz = raizDoCuringa(v.nome);
         return {
@@ -99,6 +110,7 @@ export function SeletorDeVariavel({
     // variável.
     const chavesDoCatalogo = new Set(doCatalogo.map((v) => v.chave));
     const dosExtras = extras
+      .filter((item) => !filtrar || filtrar(item.chave))
       .filter((item) => !chavesDoCatalogo.has(item.chave.toLowerCase()))
       .map((item) => ({
         ...item,
@@ -124,7 +136,7 @@ export function SeletorDeVariavel({
       grupo,
       itens: filtrados.filter((item) => item.grupo === grupo),
     })).filter((g) => g.itens.length > 0);
-  }, [fonte, extras, busca, t, capacidades]);
+  }, [fonte, extras, busca, t, capacidades, filtrar]);
 
   const inserir = (chave: string) => {
     onInserir(`{{${chave}}}`);

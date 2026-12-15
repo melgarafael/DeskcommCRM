@@ -30422,7 +30422,7 @@ create table if not exists public.passagens_de_atendimento (
   motivo_codigo    text not null check (motivo_codigo in (
                      'requested_human','suspected_optout','orcamento_de_ia','teto_do_visitante_anonimo','low_sentiment',
                      'low_confidence','critical_stage','legal_mention','refund_mention',
-                     'caso_escalado','verificacao_manual','restricao_comercial')),
+                     'caso_escalado','verificacao_manual','restricao_comercial','assinatura_indisponivel')),
 
   -- ─── OS QUATRO NOMES QUE O GATE DE LGPD LÊ (ver o cabeçalho) ─────────────
   --   title   ← "o que o cliente quer", em uma linha (é o título do cartão)
@@ -30506,7 +30506,7 @@ alter table public.passagens_de_atendimento
     'pedido_explicito','opt_out_provavel','ferramenta_do_modelo',
     'teto_de_gasto','teto_do_anonimo','caso_escalado','sentimento','legado_pedido',
     'legado_juridico','legado_etapa','legado_confianca','legado_teto',
-    'mcp_externo','runtime_nativo'));
+    'mcp_externo','runtime_nativo','assinatura_sem_reserva'));
 
 alter table public.passagens_de_atendimento
   drop constraint if exists passagens_de_atendimento_motivo_codigo_check;
@@ -30515,7 +30515,7 @@ alter table public.passagens_de_atendimento
   check (motivo_codigo in (
     'requested_human','suspected_optout','orcamento_de_ia','teto_do_visitante_anonimo','low_sentiment',
     'low_confidence','critical_stage','legal_mention','refund_mention',
-    'caso_escalado','verificacao_manual','restricao_comercial'));
+    'caso_escalado','verificacao_manual','restricao_comercial','assinatura_indisponivel'));
 
 alter table public.passagens_de_atendimento
   drop constraint if exists passagens_de_atendimento_aviso_motivo_codigo_check;
@@ -90118,6 +90118,13 @@ revoke execute on function public.fn_conversation_patch(uuid, uuid, jsonb, jsonb
 grant execute on function public.fn_conversation_patch(uuid, uuid, jsonb, jsonb, jsonb, jsonb)
   to authenticated, service_role;
 
+-- ---- modelo de proposta pode dispensar a tabela de itens e as condições (migration 9720) ----
+-- Espelho de supabase/migrations/20261215020507_9720_modelo_proposta_itens_opcionais.sql.
+-- As duas colunas nascem `true`: os modelos existentes seguem mostrando e exigindo itens.
+alter table public.proposal_templates
+  add column if not exists mostrar_itens boolean not null default true,
+  add column if not exists mostrar_condicoes boolean not null default true;
+
 -- ---- anonimizar alcança as fichas fundidas: a cascata (migration 9243) ----
 -- Espelho de supabase/migrations/20261107120001_9243_anonimizar_alcanca_fichas_fundidas.sql.
 -- O bloco de dados está no fim do arquivo: precisa de todos os gatilhos de anonimização criados.
@@ -93622,6 +93629,289 @@ grant execute on function public.fn_conversation_release_if_unanswered(uuid, uui
   to service_role;
 
 notify pgrst, 'reload schema';
+-- ---- o turno cancelado na fila ao assumir deixa pendência (migration 9721, #6249) ----
+-- Espelho de supabase/migrations/20261215053001_9721_turno_cancelado_ao_assumir_deixa_pendencia.sql.
+-- manifest: **A mensagem cujo turno foi cancelado por "Assumir" é respondida quando a conversa volta ao automático (#6249).** `fn_interromper_turnos_ao_assumir` passa a gravar `conversations.metadata.inbound_pendente_na_pausa` quando cancela um `inbound_turn` que ainda estava `pending`, no formato que `marcarPendenciaNaPausa` já usa (#5593). A retomada ao devolver lê o marcador como sempre leu: nada muda com a opção `resume_on_handback` desligada, que é o padrão. Não marca quando houve passagem depois da última mensagem do cliente, nem quando quem transfere é o próprio turno. Mesma assinatura, mesmo gatilho e mesmos grants; nenhum dado é reescrito. Baseline INSTALL/UPDATE idempotente.
+-- 9721 — o turno cancelado na fila ao assumir deixa pendência (#6249).
+--
+-- O cancelamento da 0594/9103 continua igual: o turno fica `failed` e não volta. O
+-- turno que já estava `running` também continua sem marcador: ele pode ter respondido
+-- em parte, e o que fazer com ele é decisão à parte.
+
+create or replace function public.fn_interromper_turnos_ao_assumir()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  v_ultima timestamptz;
+begin
+  -- Distribuir ao responsável não é assumir; handoff é decisão do próprio turno.
+  if new.reason not in ('claim', 'transfer') or new.to_user_id is null then return new; end if;
+  -- O fato de atribuição deve corresponder ao dono real, na MESMA organização.
+  if not exists (select 1 from public.conversations c
+    where c.organization_id = new.organization_id and c.id = new.conversation_id
+      and c.assigned_to_user_id = new.to_user_id) then return new; end if;
+  -- O turno que PEDIU esta atribuição não perde o próprio comando (#3926): é o
+  -- único poupado — os OUTROS turnos da conversa continuam revogados, e uma
+  -- atribuição feita por pessoa (source_job_id nulo) revoga todos, como antes.
+  insert into public.event_log (organization_id, event_type, entity_kind, entity_id, payload, status)
+    select new.organization_id, 'conversation.autonomous_turn_revoked', 'job', j.id,
+      jsonb_build_object('conversation_id', new.conversation_id, 'assignment_event_id', new.id), 'done'
+    from public.job_queue j
+    where j.organization_id = new.organization_id and j.kind = 'followup_turn' and j.status = 'running'
+      and j.payload->'service_boundary'->>'conversation_id' = new.conversation_id::text
+      and j.payload->'service_boundary'->>'organization_id' = new.organization_id::text
+      and j.id is distinct from new.source_job_id
+      and j.contact_id = (select c.contact_id from public.conversations c
+        where c.organization_id = new.organization_id and c.id = new.conversation_id);
+  -- #6249: o turno que ainda esperava na fila morre sem responder. Deixa na conversa
+  -- o MESMO marcador do turno pulado pela pausa (`marcarPendenciaNaPausa`,
+  -- lib/escalacao/pendencia-na-pausa.ts), e a devolução ao automático o responde.
+  -- Tem de vir ANTES do update abaixo, que tira os turnos de `pending`.
+  --
+  -- `clock_timestamp()`, e não `now()`: o marcador só vale se for posterior à última
+  -- mensagem, e a desta transação pode ter entrado depois de ela começar.
+  select max(m.created_at) into v_ultima from public.messages m
+   where m.organization_id = new.organization_id and m.conversation_id = new.conversation_id
+     and m.direction = 'inbound' and m.type <> 'reaction';
+  update public.conversations c
+     set metadata = coalesce(c.metadata, '{}'::jsonb) || jsonb_build_object(
+           'inbound_pendente_na_pausa', jsonb_build_object(
+             'inbound_message_id', p.payload->>'inbound_message_id',
+             'crm_event_id', p.payload->>'crm_event_id',
+             'at', clock_timestamp()))
+    from (select j.payload
+            from public.job_queue j
+            -- A conversa no join deixa o Postgres usar o índice de `messages`; sem ela, o
+            -- cast em `m.id` varria a tabela inteira dentro da transação de quem assume.
+            join public.messages m on m.organization_id = j.organization_id
+             and m.conversation_id = new.conversation_id
+             and m.id::text = j.payload->>'inbound_message_id'
+           where j.organization_id = new.organization_id
+             and j.payload->'service_boundary'->>'conversation_id' = new.conversation_id::text
+             and j.payload->'service_boundary'->>'organization_id' = new.organization_id::text
+             and j.id is distinct from new.source_job_id
+             -- O mesmo recorte do cancelamento abaixo: só marca o que vai cancelar.
+             and j.contact_id = (select c2.contact_id from public.conversations c2
+                                  where c2.organization_id = new.organization_id and c2.id = new.conversation_id)
+             and j.kind = 'inbound_turn' and j.status = 'pending'
+           -- Mais de um na fila: o da mensagem mais nova, que é a que a retomada confere.
+           order by m.created_at desc limit 1) p
+   where c.organization_id = new.organization_id and c.id = new.conversation_id
+     -- A mensagem que CAUSOU a passagem não é pendência: marcada, a IA passaria a
+     -- conversa de novo logo depois da devolução. Na dúvida, nada é marcado, que é o
+     -- comportamento de antes desta migration. Dois sinais:
+     --  · houve passagem depois da última mensagem do cliente, venha ela do turno, do
+     --    sentimento, da ferramenta do MCP ou de automação;
+     --  · quem transfere é um turno (`source_job_id`, `crm_assign_conversation`), e a
+     --    linha da passagem ainda nem existe neste instante.
+     and new.source_job_id is null
+     and not exists (select 1 from public.passagens_de_atendimento pa
+                      where pa.organization_id = new.organization_id
+                        and pa.conversation_id = new.conversation_id and pa.criado_em >= v_ultima);
+  update public.job_queue j
+     set status = 'failed', locked_by = null, locked_at = null,
+         last_error = 'conversation_command_taken'
+   where j.organization_id = new.organization_id
+     and j.payload->'service_boundary'->>'conversation_id' = new.conversation_id::text
+     and j.payload->'service_boundary'->>'organization_id' = new.organization_id::text
+     and j.id is distinct from new.source_job_id
+     and j.contact_id = (select c.contact_id from public.conversations c
+       where c.organization_id = new.organization_id and c.id = new.conversation_id)
+     and j.kind in ('inbound_turn', 'case_reply_turn')
+     and j.status in ('pending', 'running');
+  return new;
+end;
+$$;
+revoke execute on function public.fn_interromper_turnos_ao_assumir() from public, anon, authenticated, service_role;
+
+-- ---- o gatilho da entrega pega o mutex do contato só quando escreve (migration 9724, #6302) ----
+-- Espelho de supabase/migrations/20261215084800_9724_gatilho_da_entrega_pega_o_mutex_so_quando_escreve.sql.
+-- Recria função: entra ANTES da VARREDURA anon (0116).
+create or replace function public.fn_meet_delivery_enqueue()
+returns trigger language plpgsql security definer set search_path=public as $$
+declare jid uuid; b jsonb;
+begin
+ -- A MESMA ORDEM DE TRAVA das ~20 irmãs: contato PRIMEIRO, job_queue depois.
+ -- Sem o mutex, este gatilho já segurava a linha do compromisso (é BEFORE/
+ -- AFTER na própria calendar_appointments) e ia travar job_queue sem o mutex do
+ -- contato, enquanto fn_meet_redact_contact (0229) pega o mutex do contato e só
+ -- então mexe em job_queue. Duas ordens opostas sobre os mesmos dois recursos =
+ -- deadlock (40P01) sob concorrência, e quem paga é o cliente com anonimização
+ -- LGPD acontecendo enquanto um link de reunião é entregue.
+ --
+ -- O MUTEX SÓ NOS RAMOS QUE ESCREVEM FORA DA LINHA (#6302). Quando o gatilho
+ -- roda, o UPDATE já segura a linha do compromisso, e quem segue a ordem do
+ -- serviço (`fn_appointment_change_core`: mutex, depois `for update` na linha)
+ -- faz o contrário. Pegar o mutex aqui em TODO update fechava ciclo com a
+ -- edição mesmo quando o gatilho não ia escrever nada: o carimbo do lembrete
+ -- ou um título trocado direto na tabela derrubavam uma das duas com 40P01.
+ -- Agora cada ramo pega o mutex logo antes de escrever (job, aviso ou a própria
+ -- linha), na mesma posição relativa de antes; o update que não cai em ramo
+ -- nenhum não o pede. Os ramos que escrevem continuam com a ordem invertida
+ -- contra a linha: isso é dos escritores diretos, não deste gatilho.
+ -- ⚠️ `status` ENTRA AQUI, e a falta dele era um buraco REAL que só apareceu
+ -- ao abrir a entrega para compromisso sem Meet.
+ --
+ -- A guarda olhava só `meeting_state='cancelled'` — o estado do LINK, não do
+ -- compromisso. Enquanto a entrega exigia link pronto isso bastava por
+ -- acidente: cancelar o compromisso cancelava o link junto. Sem Meet não há
+ -- link para cancelar, e um compromisso CANCELADO passava a enfileirar
+ -- entrega. O porteiro do envio recusaria depois (`a.status<>'cancelled'`),
+ -- então o cliente não receberia nada — mas o job nasceria para morrer
+ -- bloqueado, e a tela mostraria uma entrega a caminho que nunca sai.
+ --
+ -- Achado do @paulolimajr77, e foi o teste DELE que o pegou aqui.
+ if new.status='cancelled' or new.meeting_state='cancelled' or new.meeting_delivery->>'state' in ('blocked','stale') then
+  -- Sem job apontado, o update abaixo não alcança linha nenhuma.
+  if new.meeting_delivery_job_id is null then return new;end if;
+  perform public.fn_service_lock(new.organization_id,new.contact_id);
+  update public.job_queue set status='failed',locked_at=null,locked_by=null,payload='{}',last_error='meet_delivery_stale'
+   where organization_id=new.organization_id and id=new.meeting_delivery_job_id and kind='transactional_delivery' and status in ('pending','running');
+  return new;
+ end if;
+ if new.meeting_state='failed' then
+  perform public.fn_service_lock(new.organization_id,new.contact_id);
+  perform public.fn_meet_notice(new.organization_id,new.id,'meeting_failed');
+ end if;
+ -- ⛔ ESPERAR O LINK VALE SÓ ONDE O LOCAL É O MEET.
+ --
+ -- Esta é a exigência mais fácil de esquecer e a pior de esquecer: num
+ -- compromisso PRESENCIAL o `meeting_state` é `not_requested` para sempre,
+ -- então a entrega era autorizada, o gatilho passava por aqui, devolvia sem
+ -- enfileirar nada, e a entrega ficava em `waiting_for_link` PARA SEMPRE — em
+ -- silêncio, sem job, sem aviso e sem erro. Foi o teste do autor que a achou.
+ --
+ -- Onde o local É o Meet, nada muda: sem link pronto não sai job, porque
+ -- mandar uma reunião sem como entrar nela é pior que não mandar.
+ if (new.location_kind='google_meet' and new.meeting_state<>'ready')
+  or new.meeting_delivery->>'state'<>'waiting_for_link' then return new;end if;
+ perform public.fn_service_lock(new.organization_id,new.contact_id);
+ b:=new.meeting_delivery->'service_boundary';
+ if not public.fn_meet_boundary_current(b) then
+  update public.calendar_appointments set meeting_delivery=meeting_delivery||'{"state":"stale","error":"service_boundary_stale"}' where organization_id=new.organization_id and id=new.id;
+  perform public.fn_meet_notice(new.organization_id,new.id,'service_boundary_stale');return new;
+ end if;
+ jid:=gen_random_uuid();
+ insert into public.job_queue(id,organization_id,contact_id,kind,payload,run_after)
+ values(jid,new.organization_id,new.contact_id,'transactional_delivery',jsonb_build_object('appointment_id',new.id,'meeting_request_id',new.meeting_request_id,
+  'delivery_generation',new.meeting_delivery->>'generation','service_boundary',b,
+  -- O MOTIVO decide a FRASE que o cliente lê. Ausente = `primeiro_envio`,
+  -- que é o comportamento de antes desta migration e o certo para toda
+  -- entrega que já estava na fila quando ela foi aplicada.
+  'motivo',coalesce(new.meeting_delivery->>'motivo','primeiro_envio')),
+  -- ANTIRREPETIÇÃO: a correção ESPERA antes de sair, e uma remarcação nova
+  -- dentro da janela substitui esta. Sem a espera, arrastar o compromisso na
+  -- grade viraria uma mensagem por arrasto.
+  coalesce((new.meeting_delivery->>'nao_antes_de')::timestamptz, now()));
+ update public.calendar_appointments set meeting_delivery_job_id=jid,meeting_delivery=meeting_delivery||'{"state":"queued"}'
+  where organization_id=new.organization_id and id=new.id;
+ return new;
+end;$$;
+revoke all on function public.fn_meet_delivery_enqueue() from public,anon,authenticated;
+
+-- ---- módulo opcional Feegow (migration 9725) ----
+-- Espelho de supabase/migrations/20261215153848_9725_modulo_feegow.sql.
+-- manifest: Provisiona configuração cifrada e recibos do módulo opcional Feegow (#4783).
+create or replace function public.fn_feegow_provisionar()
+returns void language plpgsql security definer set search_path = public, pg_temp as $f$
+begin
+  create table if not exists public.feegow_conexoes (
+    organization_id uuid not null references public.organizations(id) on delete cascade,
+    id uuid not null default gen_random_uuid(),
+    ativa boolean not null default true,
+    segredo_cifrado text not null,
+    agenda jsonb not null,
+    agente_pode_agendar boolean not null default false,
+    primary key (organization_id, id)
+  );
+  create unique index if not exists feegow_conexoes_ativa_por_org
+    on public.feegow_conexoes (organization_id) where ativa;
+  create table if not exists public.feegow_recibos (
+    id uuid primary key default gen_random_uuid(),
+    organization_id uuid not null references public.organizations(id) on delete cascade,
+    connection_id uuid not null,
+    contact_id uuid not null,
+    profissional_id bigint not null,
+    dia date not null,
+    horario time not null,
+    protocolo bigint,
+    selecao jsonb,
+    fuso text,
+    estado text not null default 'enviando' check (estado in ('enviando', 'incerto', 'confirmado')),
+    criado_em timestamptz not null default now(),
+    foreign key (organization_id, connection_id) references public.feegow_conexoes(organization_id, id),
+    foreign key (organization_id, contact_id) references public.contacts(organization_id, id) on delete cascade,
+    unique (organization_id, profissional_id, dia, horario)
+  );
+  create unique index if not exists feegow_recibos_em_revisao
+    on public.feegow_recibos (organization_id, connection_id, contact_id)
+    where estado in ('enviando', 'incerto');
+  create table if not exists public.feegow_cadastros (
+    organization_id uuid not null references public.organizations(id) on delete cascade,
+    connection_id uuid not null,
+    contact_id uuid not null,
+    paciente_id bigint,
+    primary key (organization_id, connection_id, contact_id),
+    foreign key (organization_id, connection_id) references public.feegow_conexoes(organization_id, id),
+    foreign key (organization_id, contact_id) references public.contacts(organization_id, id) on delete cascade
+  );
+  alter table public.feegow_cadastros enable row level security;
+  revoke all on public.feegow_cadastros from public, anon, authenticated;
+  grant select, insert, update, delete on public.feegow_cadastros to service_role;
+  alter table public.feegow_conexoes enable row level security;
+  alter table public.feegow_recibos enable row level security;
+  revoke all on public.feegow_conexoes, public.feegow_recibos from public, anon, authenticated;
+  grant select, insert, update, delete on public.feegow_conexoes, public.feegow_recibos to service_role;
+
+  -- Recibos contêm dados de atendimento. A leitura passa pela aplicação.
+  drop policy if exists feegow_recibos_sem_acesso_de_sessao on public.feegow_recibos;
+  create policy feegow_recibos_sem_acesso_de_sessao
+    on public.feegow_recibos as restrictive for all to authenticated using (false) with check (false);
+
+  perform public.fn_proteger_modulo_provisionado();
+end;
+$f$;
+revoke execute on function public.fn_feegow_provisionar() from public, anon, authenticated;
+grant execute on function public.fn_feegow_provisionar() to service_role;
+
+-- A rotação guarda a identidade antiga para os recibos e não conserva a credencial antiga.
+create or replace function public.fn_feegow_rotacionar_conexao(
+  p_organization_id uuid, p_id_atual uuid, p_agenda jsonb,
+  p_segredo_cifrado text, p_agente_pode_agendar boolean
+) returns void language plpgsql security invoker set search_path = public, pg_temp as $f$
+begin
+  if p_id_atual is not null then
+    update public.feegow_conexoes
+      set ativa = false, segredo_cifrado = '', agenda = '{}'::jsonb, agente_pode_agendar = false
+      where organization_id = p_organization_id and id = p_id_atual and ativa;
+    if not found then
+      raise exception 'A conexão mudou durante a edição' using errcode = 'PT409';
+    end if;
+  end if;
+  insert into public.feegow_conexoes (organization_id, agenda, segredo_cifrado, agente_pode_agendar)
+    values (p_organization_id, p_agenda, p_segredo_cifrado, p_agente_pode_agendar);
+end;
+$f$;
+revoke execute on function public.fn_feegow_rotacionar_conexao(uuid, uuid, jsonb, text, boolean) from public, anon, authenticated;
+grant execute on function public.fn_feegow_rotacionar_conexao(uuid, uuid, jsonb, text, boolean) to service_role;
+
+create or replace function public.fn_feegow_redigir()
+returns trigger language plpgsql security definer set search_path = public, pg_temp as $f$
+begin
+  if to_regclass('public.feegow_recibos') is not null then
+    delete from public.feegow_recibos where organization_id = new.organization_id and contact_id = new.id;
+  end if;
+  if to_regclass('public.feegow_cadastros') is not null then
+    delete from public.feegow_cadastros where organization_id = new.organization_id and contact_id = new.id;
+  end if;
+  return new;
+end;
+$f$;
+revoke execute on function public.fn_feegow_redigir() from public, anon, authenticated, service_role;
+drop trigger if exists trg_feegow_redigir on public.contacts;
+create trigger trg_feegow_redigir after update of is_anonymized on public.contacts
+  for each row when (new.is_anonymized and not old.is_anonymized)
+  execute function public.fn_feegow_redigir();
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
@@ -96947,6 +97237,18 @@ notify pgrst, 'reload schema';
 -- table`, e não aqui — reconstruir a constraint num segundo bloco é o que
 -- `tests/unit/baseline-constraint-reconstruida.test.ts` reprova. Par de
 -- `MOTIVOS_DA_PASSAGEM`/`FRASE_DO_MOTIVO` em `lib/escalacao/passagem.ts`.
+
+-- ---- motivo `assinatura_indisponivel` e origem `assinatura_sem_reserva` na passagem (migration 9722, #3371) ----
+-- O provedor `openai-assinatura` recusou a chamada (a cota da janela de uso chega
+-- como HTTP 400) e a empresa não tem chave de reserva: o turno não tem como
+-- responder, e a conversa vai para a fila humana pela escolta do turno. Mesmo
+-- desenho do `teto_do_visitante_anonimo` acima: os valores entraram nos blocos
+-- ÚNICOS de `passagens_de_atendimento_motivo_codigo_check` e
+-- `passagens_de_atendimento_origem_check` e nos CHECKs inline do `create table`,
+-- e não aqui — reconstruir a constraint num segundo bloco é o que
+-- `tests/unit/baseline-constraint-reconstruida.test.ts` reprova. Par de
+-- `MOTIVOS_DA_PASSAGEM`/`FRASE_DO_MOTIVO`/`ORIGENS_DA_PASSAGEM` em
+-- `lib/escalacao/passagem.ts`.
 
 -- ---- motor do banco externo e aviso do teste (migration 0691) ----
 alter table public.external_db_connections
