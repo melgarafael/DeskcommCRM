@@ -20,40 +20,46 @@
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
 
-/** As frases que o script da janela passa por `t("…")`, escritas como estão lá. */
-export const FRASES_DO_SCRIPT_DA_JANELA = [
-  "(obrigatório)",
-  "A mensagem passou de {limite} caracteres. Encurte o texto para enviar.",
-  "Aceitar e continuar",
-  "Ao enviar a primeira mensagem, você concorda com o tratamento dos seus dados por",
-  "Chat indisponível",
-  "Conectando…",
-  "Confira os dados e tente de novo.",
-  "Continuar",
-  "Digite uma mensagem para enviar.",
-  "E-mail em formato inválido.",
-  "Estamos fora do horário de atendimento. Deixe sua mensagem que respondemos assim que voltarmos.",
-  "Estamos fora do horário de atendimento. Voltamos às {hora} de {data} (no horário do seu aparelho).",
-  "Fechar chat",
-  "Informe seu e-mail.",
-  "Informe seu nome.",
-  "Informe seu telefone.",
-  "Muitas mensagens em pouco tempo. Vou tentar de novo em instantes.",
-  "Nome muito longo: máximo de 120 caracteres.",
-  "Não consegui enviar. Tente de novo.",
-  "Política de privacidade",
-  "Recebemos sua mensagem. Nossa equipe responde por aqui.",
-  "Reconectando…",
-  "Sem conexão. Tente de novo.",
-  "Seu e-mail",
-  "Seu nome",
-  "Seu telefone",
-  "Use o telefone com + e o código do país, por exemplo +55 11 99999-9999.",
-  "enviada",
-  "enviando",
-  "não enviada — tentar de novo",
-  "o responsável por este site",
-] as const;
+/**
+ * As frases que o script passa por `t("…")`, escritas como estão lá. Tabela, e não lista, para
+ * `traduzir(FRASES[id])` ser resolvida pela catraca de tradução (`i18n-espanhol-cobre-a-tela`),
+ * que então exige a tradução em espanhol de cada uma.
+ */
+const FRASES = {
+  obrigatorio: "(obrigatório)",
+  mensagemLonga: "A mensagem passou de {limite} caracteres. Encurte o texto para enviar.",
+  aceitar: "Aceitar e continuar",
+  avisoDeDados: "Ao enviar a primeira mensagem, você concorda com o tratamento dos seus dados por",
+  indisponivel: "Chat indisponível",
+  conectando: "Conectando…",
+  confiraOsDados: "Confira os dados e tente de novo.",
+  continuar: "Continuar",
+  mensagemVazia: "Digite uma mensagem para enviar.",
+  emailInvalido: "E-mail em formato inválido.",
+  foraDoHorario: "Estamos fora do horário de atendimento. Deixe sua mensagem que respondemos assim que voltarmos.",
+  foraDoHorarioComVolta: "Estamos fora do horário de atendimento. Voltamos às {hora} de {data} (no horário do seu aparelho).",
+  fechar: "Fechar chat",
+  faltaEmail: "Informe seu e-mail.",
+  faltaNome: "Informe seu nome.",
+  faltaTelefone: "Informe seu telefone.",
+  muitasMensagens: "Muitas mensagens em pouco tempo. Vou tentar de novo em instantes.",
+  nomeLongo: "Nome muito longo: máximo de 120 caracteres.",
+  falhaNoEnvio: "Não consegui enviar. Tente de novo.",
+  politica: "Política de privacidade",
+  semAgente: "Recebemos sua mensagem. Nossa equipe responde por aqui.",
+  reconectando: "Reconectando…",
+  semConexao: "Sem conexão. Tente de novo.",
+  rotuloEmail: "Seu e-mail",
+  rotuloNome: "Seu nome",
+  rotuloTelefone: "Seu telefone",
+  telefoneInvalido: "Use o telefone com + e o código do país, por exemplo +55 11 99999-9999.",
+  enviada: "enviada",
+  enviando: "enviando",
+  naoEnviada: "não enviada — tentar de novo",
+  responsavel: "o responsável por este site",
+} as const;
+
+export const FRASES_DO_SCRIPT_DA_JANELA: readonly string[] = Object.values(FRASES);
 
 /**
  * As traduções que o script recebe: só as frases que mudam no idioma. Em `pt-BR`, e em idioma sem
@@ -61,9 +67,9 @@ export const FRASES_DO_SCRIPT_DA_JANELA = [
  */
 export function textosDoScriptDaJanela(idioma: Idioma): Record<string, string> {
   const textos: Record<string, string> = {};
-  for (const frase of FRASES_DO_SCRIPT_DA_JANELA) {
-    const traduzida = traduzir(frase, idioma);
-    if (traduzida !== frase) textos[frase] = traduzida;
+  for (const id of Object.keys(FRASES) as (keyof typeof FRASES)[]) {
+    const traduzida = traduzir(FRASES[id], idioma);
+    if (traduzida !== FRASES[id]) textos[FRASES[id]] = traduzida;
   }
   return textos;
 }
