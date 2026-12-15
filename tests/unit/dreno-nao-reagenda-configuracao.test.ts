@@ -67,7 +67,9 @@ function criarAdmin() {
               };
             }
             estado.updates.push(patch ?? {});
-            return { data: null, error: null };
+            // O desfecho só grava se a linha ainda é deste claim (#5927) e lê a
+            // linha gravada de volta; aqui ninguém disputa a linha, então ela casa.
+            return { data: [{ id: "ev" }], error: null };
           }
         }
         return { data: null, error: null };

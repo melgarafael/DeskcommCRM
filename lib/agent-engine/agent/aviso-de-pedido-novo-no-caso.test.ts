@@ -72,15 +72,20 @@ const PEDIDO_NOVO = {
  * Dublê do pool do engine: devolve o que o statement atômico devolveria e
  * registra cada consulta, para o teste poder afirmar o que foi escrito.
  */
-function poolDoEngine(linhas: Array<{ case_id: string }>, rowCount = linhas.length) {
+function poolDoEngine(linhas: Array<{ case_id: string }>, rowCount = linhas.length, falhaEm?: string) {
   const consultas: Array<{ sql: string; params: unknown[] }> = [];
+  const solturas: unknown[] = [];
+  const query = (sql: string, params: unknown[]) => {
+    consultas.push({ sql, params });
+    if (falhaEm !== undefined && sql.includes(falhaEm)) return Promise.reject(new Error("Query read timeout"));
+    return Promise.resolve({ rows: linhas, rowCount });
+  };
+  // `openCase` abre a própria transação num cliente do pool.
   const pool = {
-    query: (sql: string, params: unknown[]) => {
-      consultas.push({ sql, params });
-      return Promise.resolve({ rows: linhas, rowCount });
-    },
+    query,
+    connect: () => Promise.resolve({ query, release: (erro?: unknown) => void solturas.push(erro) }),
   } as never;
-  return { pool, consultas };
+  return { pool, consultas, solturas };
 }
 
 /** Uma linha de `entregas_de_aviso_de_caso` como o adapter a devolve. */
@@ -256,16 +261,31 @@ describe("pedido novo num caso já aberto (#3097)", () => {
   });
 
   it("controle — o primeiro pedido continua igual: sem caso aberto, o caso abre, e nada carrega instrução", async () => {
-    const { pool, consultas } = poolDoEngine([{ case_id: CASO_ANTIGO }]);
+    const { pool, consultas, solturas } = poolDoEngine([{ case_id: CASO_ANTIGO }]);
 
     const res = await openCase(pool, ids, PEDIDO_NOVO);
 
     expect(res).toEqual({ ok: true, caseId: CASO_ANTIGO });
-    // O caso e o evento `opened` nascem no MESMO statement atômico — uma ida ao
-    // pool, como antes da mudança (a linha em si é do Postgres; ver o invariante).
-    expect(consultas).toHaveLength(1);
-    expect(consultas[0]!.sql).toContain("insert into agent_cases");
-    expect(consultas[0]!.sql).toContain("'opened'");
+    // O caso e o evento `opened` nascem no MESMO statement, depois da trava da
+    // conversa e na mesma transação (a linha em si é do Postgres; ver o invariante).
+    const [inicio, trava, abertura, fim] = consultas;
+    expect(consultas).toHaveLength(4);
+    expect([inicio!.sql, fim!.sql]).toEqual(["begin", "commit"]);
+    expect(trava!.sql).toContain("pg_advisory_xact_lock");
+    expect(trava!.params).toEqual([`agent_case:${ids.tenantId}:${ids.conversationId}`]);
+    expect(abertura!.sql).toContain("insert into agent_cases");
+    expect(abertura!.sql).toContain("'opened'");
+    expect(solturas).toEqual([undefined]);
+  });
+
+  it("abertura que falha desfaz a transação, destrói o cliente e o erro sobe (#2506)", async () => {
+    const { pool, consultas, solturas } = poolDoEngine([], 0, "insert into agent_cases");
+
+    await expect(openCase(pool, ids, PEDIDO_NOVO)).rejects.toThrow("Query read timeout");
+
+    expect(consultas.at(-1)!.sql).toBe("rollback");
+    expect(solturas).toHaveLength(1);
+    expect(solturas[0]).toBeInstanceOf(Error);
   });
 
   it("o registro do agente no caso aberto grava agent_noted e NUNCA alert_sent — anotar não avisa ninguém", async () => {

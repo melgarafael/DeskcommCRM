@@ -298,10 +298,10 @@ describe("cerca prometer — follow-up agendado como destino (opção a)", () =>
     const fonte = fs.readFileSync(path.join(process.cwd(), "lib/agent-engine/agent/inbound-turn.ts"), "utf8");
     const bloco = fonte.slice(fonte.indexOf("rawTools.schedule_followup = tool("));
     const falha = bloco.indexOf("if (!res.ok)");
-    const marca = bloco.indexOf("followupAgendadoNesteTurno = true");
+    const marca = bloco.indexOf("estadoDoTurno.followupAgendadoNesteTurno = true");
     expect(falha).toBeGreaterThan(-1);
     expect(marca).toBeGreaterThan(falha);
-    expect(fonte).toMatch(/agendadoNesteTurno:\s*followupAgendadoNesteTurno/);
+    expect(fonte).toMatch(/agendadoNesteTurno:\s*estadoDoTurno\.followupAgendadoNesteTurno/);
   });
 });
 

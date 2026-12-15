@@ -58,7 +58,7 @@ export const PALETTES: Record<PaletteId, PaletteDef> = {
       800: "#1d1c17", 900: "#161510", 950: "#0c0b08",
     },
     states: {
-      light: { success: "#5a8a5f", warning: "#b07a2b", error: "#a94a3c", info: "#4a7a93" },
+      light: { success: "#5a8a5f", warning: "#966102", error: "#a94a3c", info: "#4a7a93" },
       dark:  { success: "#82a077", warning: "#d09455", error: "#c87263", info: "#7da9bf" },
     },
     surfaces: {

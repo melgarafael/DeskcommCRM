@@ -1,3 +1,4 @@
+import { MODOS_DE_ENVIAR_COMO } from '@/lib/messaging/media/enviar-como';
 import { z } from 'zod';
 import { variaveisDoModeloSchema } from '@/lib/channels/meta/variaveis-do-fluxo';
 
@@ -357,6 +358,14 @@ export const actionConfigSchema = z.discriminatedUnion('mode', [
      * "tabela-de-precos.pdf" em vez do uuid do bucket. Não vai para o envio.
      */
     media_name: z.string().trim().min(1).max(200).optional(),
+    /**
+     * COMO o anexo aparece no WhatsApp: `figurinha` (imagem WEBP, sem balão) ou
+     * `nota_de_video` (o "vídeo bolinha"). Só vale para o tipo que descreve e só
+     * no canal que declara a capacidade — fora disso o arquivo sai como sairia
+     * sem a escolha (`lib/messaging/media/enviar-como.ts`). Opcional e ADITIVO:
+     * os grafos publicados não têm a chave e seguem byte a byte.
+     */
+    enviar_como: z.enum(MODOS_DE_ENVIAR_COMO).optional(),
   }),
   z.strictObject({
     mode: z.literal('ai_message'),

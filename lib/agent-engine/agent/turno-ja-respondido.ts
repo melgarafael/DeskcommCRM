@@ -129,7 +129,10 @@ export async function ultimaInboundJaRespondida(
      ),
      autorizada as (
        select metadata->'resposta_sem_texto'->>'message_id' as message_id,
-              metadata->'resposta_sem_texto'->>'job_id' as job_id
+              metadata->'resposta_sem_texto'->>'job_id' as job_id,
+              -- #5928: marca que já registrou "o texto foi usado" não autoriza
+              -- mais ninguém — o turno original respondeu COM a transcrição.
+              metadata->'resposta_sem_texto'->>'texto_usado_em' as texto_usado_em
          from conversations
         where organization_id = $1 and id = $2
      )
@@ -150,8 +153,12 @@ export async function ultimaInboundJaRespondida(
           and (j.payload->>'ultima_inbound_vista_em')::timestamptz >= u.em
           -- #5309: o turno que respondeu SEM o texto não cala o turno tardio
           -- que a marca autorizou para ESTA mensagem. Todo o resto conta.
+          -- #5928: a autorização vale enquanto a marca NÃO registra que o texto
+          -- foi usado; depois disso, o envio do turno original conta como
+          -- resposta (e cala o tardio que a reação já tenha enfileirado).
           and (a.message_id is distinct from $5::text
                or a.job_id is null
+               or a.texto_usado_em is not null
                or s.job_id::text <> a.job_id)
      ) as respondida`,
     [

@@ -1,3 +1,7 @@
+import { capacidadesDaOrganizacao, empresaHabilitouAssistente } from "@/lib/organizacao/capacidades";
+import { custoDoAssistente } from "@/lib/assistente-gerencial/custo";
+import { ehPontoDoAssistente } from "@/lib/assistente-gerencial/pontos";
+import { moduloLigado } from "@/lib/instalacao/modulos";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import {
   MENSAGEM_PROVEDOR_DESLIGADO,
@@ -272,7 +276,9 @@ export async function GET(): Promise<Response> {
     },
   });
 
-  const pontos = PONTOS_DE_IA.map((ponto) => {
+  const assistenteLigado = empresaHabilitouAssistente(orgRes.data?.settings)
+    && await moduloLigado(createAdminClient(), "studio", org.orgId);
+  const pontos = PONTOS_DE_IA.filter((ponto) => assistenteLigado || !ehPontoDoAssistente(ponto.id)).map((ponto) => {
     const decisao = decidirBinding({
       pontoId: ponto.id,
       binding: bindings.get(ponto.id) ?? null,
@@ -377,6 +383,7 @@ export async function GET(): Promise<Response> {
   const oferece = await provedorOferecido(createAdminClient());
 
   return ok({
+    ...(assistenteLigado ? { custo_assistente: await custoDoAssistente(org.orgId) } : {}),
     papeis: PAPEIS,
     pontos,
     // O padrão decide o modelo de TODO ponto sem binding explícito — numa
@@ -439,6 +446,10 @@ export async function PUT(req: NextRequest): Promise<Response> {
     return fail("invalid_body", t("corpo inválido"), 422, { details: parsed.error.issues });
   }
   const corpo = parsed.data;
+  if (ehPontoDoAssistente(corpo.purpose) &&
+      !(await capacidadesDaOrganizacao(createAdminClient(), org.orgId)).includes("assistente_do_crm")) {
+    return fail("not_found", t("O assistente está desligado nesta empresa."), 404);
+  }
   const desligado = await provedorDesligado(corpo.provider);
   if (desligado) return desligado;
 

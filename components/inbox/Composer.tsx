@@ -4,6 +4,7 @@ import {
   forwardRef,
   useImperativeHandle,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ClipboardEvent,
@@ -348,6 +349,11 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
   useEffect(() => {
     onDraftChange?.(text, mode);
   }, [text, mode, onDraftChange]);
+  // Both the Inbox and the floating chat can select a new quote while a send is pending.
+  const currentReply = useRef(respondendo);
+  useLayoutEffect(() => {
+    currentReply.current = respondendo;
+  }, [respondendo]);
   const taRef = useRef<HTMLTextAreaElement | null>(null);
   const send = useSendMessage();
   const upload = useUploadMedia();
@@ -681,6 +687,9 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
       );
       return;
     }
+    const clearSubmittedQuote = () => {
+      if (respondendo && currentReply.current === respondendo) onCancelarResposta?.();
+    };
     send.mutate(
       {
         conversation_id: conversationId,
@@ -694,9 +703,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
           // As menções DESTA mensagem saem da lista; a da próxima, escolhida
           // enquanto esta estava no ar, fica (o mesmo cuidado da nota).
           if (mencaoNaResposta) setMencoes((atual) => atual.filter((m) => !mencoesEnviadas.includes(m)));
-          // A citação vale para UMA mensagem. Mantê-la depois do envio faria a
-          // próxima frase sair citando algo que o atendente já respondeu.
-          onCancelarResposta?.();
+          clearSubmittedQuote();
           consumirRascunhoEnviado();
           // #3732: a trava da conversa que continua cai quando o envio volta a
           // ser aceito (o número mudou, ou alguém mexeu na conversa).
@@ -719,7 +726,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
           // O aviso com o motivo é o toast da rota, que já saiu no onError de
           // `useSendMessage` — aqui não se inventa uma segunda frase.
           if (erro instanceof ApiError && erro.code === "citacao_apagada") {
-            onCancelarResposta?.();
+            clearSubmittedQuote();
           }
           const aviso = erro instanceof ApiError ? avisoDaContinua(erro.code, erro.details) : null;
           if (aviso) setContinua({ conversationId, ...aviso });
@@ -1254,7 +1261,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
             className={cn(
               "min-h-11 rounded-full px-3 py-1 text-xs font-medium transition-colors lg:min-h-0 lg:px-2.5",
               mode === "note"
-                ? "bg-warning text-warning-fg"
+                ? "bg-warning text-bg"
                 : "text-muted-foreground hover:bg-muted",
             )}
           >
@@ -1318,7 +1325,24 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
             DESTA linha, não da janela. A 1280px com o painel do contato aberto
             a coluna é tão estreita quanto no celular, e um breakpoint de tela
             não enxerga isso. */}
-        <div className="@container flex items-end gap-2">
+        {/*
+          A LINHA QUEBRA EM VEZ DE EMPURRAR O ENVIAR PARA FORA (#6134).
+
+          Medido a 768px (a barra lateral de 240px + o `p-6` do `<main>` + a
+          lista de 300px deixam 180px para a conversa, e 156px para esta
+          linha): só os quatro botões de 44px — o alvo de toque que vale até o
+          `lg` — mais os vãos já somam 208px, e o campo ainda precisa de
+          espaço. Sem quebra o excedente sai pela direita: o «Enviar» terminava
+          fora da tela e fora do `elementFromPoint` — `right = 802` no relato da
+          issue, `810` no modelo com o CSS do produto (mesma conta, mesma
+          borda).
+
+          Com `flex-wrap`, o mínimo da linha passa a ser o MAIOR item, não a
+          soma deles: o grupo de baixo (campo + ação de envio) desce inteiro
+          para a segunda linha e o botão continua de 44px. O que muda é onde a
+          linha acaba, não o tamanho do alvo.
+        */}
+        <div className="@container flex flex-wrap items-end gap-2">
           {!suspenso && <>
           {/* O "+" existe nos DOIS modos desde a F3 da #1863: em "Nota interna"
               ele abre o mesmo menu, com as DUAS primeiras opções — foto/vídeo e
@@ -1382,6 +1406,25 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
               }}
             />
           )}
+          </>}
+          {/*
+            O CAMPO E A AÇÃO DE ENVIO SÃO UM ITEM SÓ DESTA LINHA (#6134).
+
+            Eles precisam quebrar JUNTOS: soltos, existe uma faixa de largura em
+            que o campo ainda cabe na primeira linha e o «Enviar» não — e aí o
+            botão desce sozinho, embaixo de um campo de 26px. Como grupo, ou
+            cabem os dois na linha dos ícones, ou os dois descem e o campo fica
+            com a linha inteira.
+
+            `basis-[8.25rem]` = 132px = o que o grupo ocupa no aperto (campo de
+            80px + vão de 8 + «Enviar» de 44). É o número que decide a quebra:
+            a linha só fica numa linha só quando cabem os 208px dos ícones MAIS
+            esses 132px. Medido com o CSS do produto: a 1023px cabe (campo de
+            203px, igual a antes do conserto); a 820px e a 768px não cabe, e o
+            grupo desce — o «Enviar» termina em 784 e 732, dentro da janela.
+          */}
+          <div className="flex min-w-0 grow basis-[8.25rem] items-end gap-2">
+          {!suspenso && <>
           <textarea
             ref={taRef}
             value={text}
@@ -1437,7 +1480,11 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
               // 16px abaixo do `md`: o Safari do iPhone AMPLIA a página ao focar
               // campo com fonte menor, e a conversa sai do quadro. 44px de alvo
               // até o `lg`, como o resto dos botões de toque.
-              "max-h-40 min-h-11 flex-1 resize-none rounded-md border border-input bg-background px-3 py-2 text-base md:text-sm lg:min-h-9",
+              //
+              // `min-w-20` (80px) é o piso DENTRO do grupo (#6134): sem ele o
+              // `flex-1` deixaria o campo ir a zero quando o grupo desce para a
+              // segunda linha. É este número que entra no `basis-[8.25rem]`.
+              "max-h-40 min-h-11 min-w-20 flex-1 resize-none rounded-md border border-input bg-background px-3 py-2 text-base md:text-sm lg:min-h-9",
               "placeholder:text-muted-foreground focus:ring-1 focus:ring-ring focus:outline-hidden",
             )}
             disabled={mode === "note" ? isDisabled : respostaBarrada}
@@ -1467,6 +1514,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
           {active && !mostrarEnviar && (
             <AudioRecorder conversationId={conversationId} disabled={respostaBarrada} suspenso={suspenso} />
           )}
+          </div>
         </div>
       </div>
       <AttachmentPreviewDialog

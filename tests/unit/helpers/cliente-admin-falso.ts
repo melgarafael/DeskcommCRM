@@ -21,6 +21,8 @@
  */
 import { randomUUID } from "node:crypto";
 
+import { AppointmentSales } from "../../helpers/appointment-sales";
+
 export type OperacaoDaCadeia = "select" | "insert" | "update" | "upsert" | "delete";
 
 export type CadeiaRegistrada = {
@@ -111,6 +113,7 @@ function comparar(a: unknown, b: unknown): number | null {
 }
 
 class Cadeia {
+  private readonly sales = new AppointmentSales();
   private readonly condicoes: Condicao[] = [];
   private operacao: OperacaoDaCadeia | null = null;
   private payload: unknown = undefined;
@@ -167,18 +170,29 @@ class Cadeia {
   }
 
   eq(coluna: string, valor: unknown): this {
+    if (this.tabela === "calendar_appointments" && coluna.startsWith("sales.")) {
+      this.sales.addFilter(coluna, (value) => igual(value, valor));
+      return this.filtrar(coluna, valor, null);
+    }
     if (coluna === "organization_id" || (this.tabela === "organizations" && coluna === "id")) {
       this.filtraOrganizacao = true;
     }
     return this.filtrar(coluna, valor, (l) => igual(l[coluna], valor));
   }
   neq(coluna: string, valor: unknown): this {
+    if (this.tabela === "calendar_appointments" && coluna.startsWith("sales.")) {
+      this.sales.addFilter(coluna, (value) => !igual(value, valor));
+      return this.filtrar(coluna, valor, null);
+    }
     return this.filtrar(coluna, valor, (l) => !igual(l[coluna], valor));
   }
   in(coluna: string, valores: readonly unknown[]): this {
     return this.filtrar(coluna, valores, (l) => valores.some((v) => igual(l[coluna], v)));
   }
   is(coluna: string, valor: unknown): this {
+    if (this.tabela === "calendar_appointments" && coluna === "sales" && valor === null) {
+      return this.filtrar(coluna, valor, (row) => this.sales.hasNone(row, this.ctx.linhas.sales ?? []));
+    }
     return this.filtrar(coluna, valor, (l) =>
       valor === null ? l[coluna] === null || l[coluna] === undefined : l[coluna] === valor,
     );

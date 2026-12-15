@@ -77,6 +77,8 @@ export const LUGAR_DO_BLOCO: Record<IdModuloDaLateral, LugarDoBloco> = {
   // proposta lista como bloco próprio da aba Negócio.
   leads: { aba: "negocio" },
   compras: { aba: "negocio" },
+  // A estadia do contato (hotelaria, T7): ao lado das compras e dos pedidos.
+  hospedagem: { aba: "negocio" },
   pedidos: { aba: "negocio" },
 
   atividade: { aba: "atividade" },

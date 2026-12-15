@@ -49,7 +49,14 @@
  * se entrega a pedido dele. A diferença nos dois arquivos é só a linha
  * `"lead_attachments": []`; o resto segue byte a byte.
  *
- * Sétima exceção, regravando `data-*.json` (#4058, cobrança avulsa do negócio):
+ * Sétima exceção, regravando `email.json`, `alarmes.json` e
+ * `alarmes-store-redact.json`: o PR #6321 põe os e-mails na moldura comum
+ * (`lib/email/templates/estrutura.ts`). O que mudou é só a casca: o nome da
+ * marca no cabeçalho e no rodapé. Assunto, texto puro, destinatário, links e
+ * o texto do corpo seguem iguais aos da gravação anterior; as comparações
+ * continuam byte a byte contra o fixture regravado.
+ *
+ * Oitava exceção, regravando `data-*.json` (#4058, cobrança avulsa do negócio):
  * a seção `cobrancas_avulsas`. Vale a MESMA regra do Art. 18 II acima — a
  * anonimização redige a `descricao` a pedido do titular, então o acesso entrega
  * a linha (valor, moeda, vencimento, estado e vínculo ficam: registro
@@ -374,10 +381,22 @@ describe("data.json e PDF de acesso", () => {
     const pdf = pdfDe(cheio, { contato: { cpf_informado_na_conversa: true } });
     const i = pdf.indexOf("Informado na conversa (***.***.*47-25)");
     expect(pdf.slice(i - 2, i)).toEqual(["CPF", ":"]);
-    // O que está guardado na coluna, numa organização portuguesa, é o NIF.
+    // O que está guardado vem da coluna `cpf_encrypted`, que não registra o
+    // tipo do documento: numa organização portuguesa o rótulo do país é "NIF",
+    // mas o valor guardado pode ser CPF — por isso "NIF ou CPF" (#2347).
     const guardado = pdfDe(cheio, { contato: { cpf_present: true } });
     const j = guardado.indexOf("Armazenado (criptografado)");
-    expect(guardado.slice(j - 2, j)).toEqual(["NIF", ":"]);
+    expect(guardado.slice(j - 2, j)).toEqual(["NIF ou CPF", ":"]);
+  });
+
+  it("Brasil: o valor guardado continua rotulado só \"CPF\", sem \"ou CPF\" (#2347)", async () => {
+    // No Brasil o rótulo do país já é "CPF"; a regra do valor guardado
+    // (`rotuloDoValorGuardado`) não acrescenta nada. Nenhuma fixture muda.
+    const { cheio } = await dataJson(null, "America/Sao_Paulo");
+    const pdf = pdfDe(cheio, { contato: { cpf_present: true } });
+    const j = pdf.indexOf("Armazenado (criptografado)");
+    expect(pdf.slice(j - 2, j)).toEqual(["CPF", ":"]);
+    expect(pdf.join("")).not.toContain("ou CPF");
   });
 
   it("Portugal: o aviso de assinatura pendente não nomeia a LGPD", async () => {

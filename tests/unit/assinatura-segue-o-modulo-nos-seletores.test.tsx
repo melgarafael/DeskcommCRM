@@ -57,14 +57,17 @@ async function opcoesDoEditor(provedoresOferecidos?: readonly string[]) {
     .map((o) => o.textContent);
 }
 
-function opcoesDoOnboarding() {
+function selectDoOnboarding(provedor = "anthropic") {
   const { container } = render(
     <InteligenciaDele
-      inicial={{ origem: "nenhuma", provedor: "anthropic", rotulo: "Anthropic (Claude)", final: null }}
+      inicial={{ origem: "nenhuma", provedor, rotulo: "Anthropic (Claude)", final: null }}
     />,
   );
-  const select = container.querySelector("#provedor_da_ia") as HTMLSelectElement;
-  return Array.from(select.options).map((o) => o.textContent);
+  return container.querySelector("#provedor_da_ia") as HTMLSelectElement;
+}
+
+function opcoesDoOnboarding(provedor = "anthropic") {
+  return Array.from(selectDoOnboarding(provedor).options).map((o) => o.textContent);
 }
 
 describe("editor do agente", () => {
@@ -96,5 +99,14 @@ describe("onboarding — o cérebro dele", () => {
     const opcoes = opcoesDoOnboarding();
     expect(opcoes).not.toContain(ROTULO);
     expect(opcoes).toContain("Anthropic (Claude)");
+  });
+
+  // #5910: a assinatura não se oferece aqui, mas o valor JÁ GRAVADO não pode
+  // sumir — o `<select>` sem item casando abria em branco, e era o mesmo vazio
+  // que a issue relatou no painel de Provedores.
+  it("com a assinatura já gravada, ela aparece pelo nome e continua selecionada", () => {
+    const select = selectDoOnboarding(PROVEDOR_POR_ASSINATURA);
+    expect(select.value).toBe(PROVEDOR_POR_ASSINATURA);
+    expect(Array.from(select.options).map((o) => o.textContent)).toContain(ROTULO);
   });
 });

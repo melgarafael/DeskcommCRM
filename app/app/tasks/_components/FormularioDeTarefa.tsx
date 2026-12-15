@@ -225,13 +225,15 @@ export function FormularioDeTarefa({
         priority: prioridade,
         status: situacao,
         ...(recurrence !== undefined ? { recurrence } : {}),
-        lead_id: tarefa?.lead_id ?? leadId ?? null,
-        contact_id: tarefa?.contact_id ?? contactId ?? null,
-        // A demanda só viaja em CRIAÇÃO. Ao editar uma tarefa existente,
-        // reenviar o vínculo o sobrescreveria com o do formulário — e o
-        // formulário de edição não é onde se re-vincula (a tela de Tarefas não
-        // ganhou esse campo). Criar de dentro do inbox, sim: nasce presa.
-        ...(editando ? {} : { demanda_id: demandaId ?? null }),
+        // Panel defaults belong to new tasks. This form has no link controls,
+        // so editing a title must never attach the task to the active deal.
+        ...(editando
+          ? {}
+          : {
+              lead_id: leadId ?? null,
+              contact_id: contactId ?? null,
+              demanda_id: demandaId ?? null,
+            }),
         // Só vai quando MUDOU. Uma tarefa antiga pode ter como responsável
         // alguém que saiu da equipe: reenviar o mesmo id faria a rota recusar a
         // edição do título por causa de um campo em que ninguém mexeu.

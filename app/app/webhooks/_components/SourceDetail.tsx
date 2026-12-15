@@ -594,7 +594,7 @@ export function SourceDetail({ source, open, onOpenChange }: Props) {
                     <Copy aria-hidden />
                   </Button>
                 </div>
-                <p className="text-xs text-error">
+                <p className="text-xs text-error-fg">
                   {t("Guarde agora. Ele não será mostrado de novo.")}
                 </p>
               </div>
@@ -693,7 +693,7 @@ export function SourceDetail({ source, open, onOpenChange }: Props) {
                       {relativeReceivedAt(ev.created_at, localeDaData)}
                     </span>
                     {ev.valid_signature === false ? (
-                      <span className="text-xs text-error">{t("assinatura inválida")}</span>
+                      <span className="text-xs text-error-fg">{t("assinatura inválida")}</span>
                     ) : null}
                   </li>
                 ))}

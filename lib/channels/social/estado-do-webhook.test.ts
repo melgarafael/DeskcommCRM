@@ -35,7 +35,7 @@ vi.mock("@/lib/logger", () => ({ logger: { warn: vi.fn(), info: vi.fn(), error: 
 vi.mock("../zernio/credentials", () => ({ zernioBaseUrl: () => "https://zernio.test" }));
 
 import { classificarWebhook, estadoDosWebhooksSociais } from "./estado-do-webhook";
-import { ressincronizarAssinaturaSocial } from "./store";
+import { EVENTOS_DO_WEBHOOK_SOCIAL, ressincronizarAssinaturaSocial } from "./store";
 
 const ORG = "org-1";
 const CONTA = "a".repeat(24);
@@ -46,7 +46,12 @@ const ANTIGA = "https://antigo.exemplo.com";
 
 type Update = { patch: Record<string, unknown>; filters: Record<string, unknown> };
 function fakeDb(
-  canais: { id: string; zernio_account_id: string; webhook_path_token: string | null }[],
+  canais: {
+    id: string;
+    zernio_account_id: string;
+    webhook_path_token: string | null;
+    metadata?: Record<string, unknown>;
+  }[],
 ) {
   const updates: Update[] = [];
   const db = {
@@ -62,7 +67,7 @@ function fakeDb(
         maybeSingle: async () => {
           if (tabela === "channel_integrations")
             return { data: { profile_id: "p", credential_encrypted: "x" }, error: null };
-          if (tabela === "channel_sessions" && campos === "webhook_path_token")
+          if (tabela === "channel_sessions" && campos.startsWith("webhook_path_token"))
             return {
               data: { webhook_path_token: canais[0]?.webhook_path_token ?? null },
               error: null,
@@ -229,8 +234,15 @@ it("provedor fora do ar: não foi possível verificar — e o aviso não afirma 
 it("do estado desalinhado à ressincronização: mesma linha, mesmo caminho, segredo fora do corpo", async () => {
   const assinaturas = [{ _id: "wh-1", url: `${ANTIGA}${CAMINHO}`, isActive: true }];
   provedor(assinaturas);
+  // Assinatura já com a lista atual de eventos: a troca por causa dos eventos
+  // (#6283) é outra fatia, em `assinatura-de-comentario.test.ts`.
   const { db, updates } = fakeDb([
-    { id: "ch-1", zernio_account_id: CONTA, webhook_path_token: TOKEN },
+    {
+      id: "ch-1",
+      zernio_account_id: CONTA,
+      webhook_path_token: TOKEN,
+      metadata: { social_webhook_events: [...EVENTOS_DO_WEBHOOK_SOCIAL] },
+    },
   ]);
 
   expect((await estadoDosWebhooksSociais(db, ORG, ATUAL)).get("ch-1")?.status).toBe(

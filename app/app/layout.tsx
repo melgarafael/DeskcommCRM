@@ -12,6 +12,7 @@ import { DEFAULT_VISIBILITY_MODE, roleAtLeast, type VisibilityMode } from "@/lib
 import { clientePelaAgendaLigado, clientePelaVendaLigado } from "@/lib/schemas/settings";
 import { AuthProvider } from "@/hooks/auth/AuthProvider";
 import { ProvedorDeCoresDasEtiquetas } from "@/components/tags/CoresDasEtiquetas";
+import { AssistenteFlutuante } from "@/components/assistente-gerencial/AssistenteFlutuante";
 import { AppShell } from "./_components/AppShell";
 import { EstiloDaMarcaDaOrganizacao } from "./_components/EstiloDaMarcaDaOrganizacao";
 import { EstiloDoTemaDaExtensao } from "./_components/EstiloDoTemaDaExtensao";
@@ -387,6 +388,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         >
           {children}
         </AppShell>
+        {activeOrg?.capacidades_ligadas?.includes("assistente_do_crm") &&
+          user.support?.access_mode !== "support_readonly" &&
+          roleAtLeast(activeOrg.role, "manager") && (
+            <AssistenteFlutuante
+              key={`${activeOrg.orgId}:${user.id}`}
+              organizacao={activeOrg.orgId}
+              usuario={user.id}
+            />
+          )}
       </VoiceCallProvider>
       </AtalhosDoMenuProvider>
     </ProvedorDaOcupacaoDoRodape>
