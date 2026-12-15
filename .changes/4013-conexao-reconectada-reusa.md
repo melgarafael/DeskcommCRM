@@ -23,6 +23,11 @@ agente de IA publicado que atendia o número, a regra de distribuição (modo,
 destino padrão e responsáveis) e o estado de pré-go-live. E a conversa que
 **nasce** (quando não havia nenhuma para reusar) herda as mesmas três peças.
 
+Essa herança **continua valendo depois que o dono republica o agente na conexão antiga**: a publicação leva para a versão nova os vínculos versão↔número da
+versão anterior quando a nova não declara os seus, e os guards de herança
+passam a considerar só o vínculo da versão publicada vigente — vínculo de
+versão já substituída não faz a conexão nova parecer configurada.
+
 A regra vale só para a **troca de conexão**: a conexão de origem precisa ter
 saído do ar (`STOPPED`/`FAILED`/…, nunca `WORKING`) e, quando as duas declaram
 telefone, tem de ser o mesmo número canônico. Duas conexões de números

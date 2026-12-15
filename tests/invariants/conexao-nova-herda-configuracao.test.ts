@@ -93,6 +93,7 @@ const AG_B = "d4013000-0000-4000-8000-000000002006";
 const AG_X7 = "d4013000-0000-4000-8000-000000002007";
 
 const V_X = "d4013000-0000-4000-8000-000000003002";
+const V_X2 = "d4013000-0000-4000-8000-000000003010";
 const V_OWN = "d4013000-0000-4000-8000-000000003004";
 
 const U1 = "d4013000-0000-4000-8000-000000004001";
@@ -476,5 +477,32 @@ describe("a conexão nova herda a configuração da conversa anterior (#4013)", 
     sql(`update public.conversations set active_ai_agent_id = null where id = '${conv1}';`);
     expect(upsert(ORG, C1, S1_NEW)).toBe(conv1);
     expect(um(`select coalesce(active_ai_agent_id::text, '-') from public.conversations where id = '${conv1}';`)).toBe("-");
+  });
+
+  it("republicar o agente na conexão antiga não cala a conexão nova (caso b)", async () => {
+    // S1_OLD volta ao ar e o dono publica uma versão nova do MESMO agente nela:
+    // o vínculo versão↔número da S1_NEW precisa acompanhar a versão publicada.
+    sql(`update public.channel_sessions set status = 'WORKING' where id = '${S1_OLD}';`);
+    sql(`
+      insert into public.ai_agent_versions
+        (id, organization_id, agent_id, version_number, system_prompt, provider, model, status, channel_session_id)
+      values
+        ('${V_X2}', '${ORG}', '${AG_X}', 2, 'x', 'anthropic', 'claude-sonnet-4-6', 'draft', '${S1_OLD}');
+    `);
+    sql(`select * from public.fn_publish_ai_agent_version('${ORG}', '${AG_X}', '${V_X2}', true);`);
+
+    expect(await haQuemAtendaASessao(pool, ORG, S1_NEW)).toBe(true);
+  });
+
+  it("depois da republicação a herança se refaz: ligou_versao = true (caso c)", async () => {
+    const { rows } = await pool.query<{ r: Record<string, unknown> }>(
+      `select public.fn_conexao_nova_copia_a_sessao($1, $2, $3) as r`,
+      [ORG, conv1, S1_OLD],
+    );
+    expect(rows[0]?.r).toMatchObject({ ligou_versao: true });
+    // e o vínculo que sustenta o portão é o da versão publicada vigente
+    expect(
+      um(`select count(*) from public.ai_agent_version_channels where organization_id = '${ORG}' and channel_session_id = '${S1_NEW}' and agent_version_id = '${V_X2}';`),
+    ).toBe("1");
   });
 });

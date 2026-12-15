@@ -125,7 +125,10 @@ begin
 
   -- ─── 1. a versão que atende o número ──────────────────────────────────────
   -- Só quando a conexão nova NÃO tem agente próprio: versão publicada apontando
-  -- para ela, ou vínculo versão↔número. Conexão já configurada não é tocada.
+  -- para ela, ou vínculo versão↔número DA VERSÃO PUBLICADA VIGENTE. Vínculo de
+  -- versão já substituída (herança anterior à republicação) não conta: a
+  -- conexão não está configurada enquanto a versão que atende o número hoje não
+  -- estiver ligada a ela.
   if not exists (
        select 1
          from public.ai_agents a0
@@ -136,56 +139,70 @@ begin
           and v0.status = 'published'
           and v0.channel_session_id = v_sessao_nova.id
      )
-     and not exists (
-       select 1
-         from public.ai_agent_version_channels ch
-        where ch.organization_id = p_organization_id
-          and ch.channel_session_id = v_sessao_nova.id
-     )
   then
-    -- (a) a versão do agente que a CONVERSA está usando (a stickiness do
-    -- roteador), se ele ainda estiver publicado e não arquivado;
-    if v_conversa.active_ai_agent_id is not null then
-      select v.id into v_versao
-        from public.ai_agents a
-        join public.ai_agent_versions v
-          on v.organization_id = a.organization_id and v.id = a.published_version_id
-       where a.organization_id = p_organization_id
-         and a.id = v_conversa.active_ai_agent_id
-         and a.archived_at is null
-         and v.status = 'published'
-       limit 1;
-    end if;
-
-    -- (b) o caso comum: a conversa não tem agente grudado, e quem atende o
-    -- número de origem é a versão PUBLICADA — mesma ordem de desempate do
-    -- seletor do motor (`escolherAgenteDoNumero`: no ar antes de pausado,
-    -- prioridade desc, mais antigo primeiro).
-    if v_versao is null then
-      select v.id into v_versao
-        from public.ai_agents a
-        join public.ai_agent_versions v
-          on v.organization_id = a.organization_id and v.id = a.published_version_id
-       where a.organization_id = p_organization_id
-         and a.archived_at is null
-         and v.status = 'published'
-         and v.channel_session_id = v_sessao_origem.id
-       order by (a.paused_at is not null) asc, a.priority desc, a.created_at asc, a.id
-       limit 1;
-    end if;
-
-    -- Agente arquivado ou sem versão publicada não é herdado: a conexão fica
-    -- como hoje (sem agente) em vez de apontar para um agente que não executa.
-    if v_versao is not null then
-      -- O vínculo é ADITIVO: a versão passa a atender também a conexão nova e a
-      -- antiga segue com o que tinha. É o que faz o seletor do turno e o portão
-      -- do dreno enxergarem a versão publicada nesta conexão.
-      insert into public.ai_agent_version_channels
-        (organization_id, agent_version_id, channel_session_id)
-      values
-        (p_organization_id, v_versao, v_sessao_nova.id)
-      on conflict (agent_version_id, channel_session_id) do nothing;
+    -- A versão publicada vigente já atende esta conexão pelo vínculo (a
+    -- publicação leva os vínculos da versão anterior): a herança está de pé.
+    if exists (
+         select 1
+           from public.ai_agent_version_channels ch
+           join public.ai_agents a0
+             on a0.organization_id = ch.organization_id
+            and a0.published_version_id = ch.agent_version_id
+           join public.ai_agent_versions v0
+             on v0.organization_id = a0.organization_id
+            and v0.id = a0.published_version_id
+          where ch.organization_id = p_organization_id
+            and ch.channel_session_id = v_sessao_nova.id
+            and a0.archived_at is null
+            and v0.status = 'published'
+       )
+    then
       v_ligou := true;
+    else
+      -- (a) a versão do agente que a CONVERSA está usando (a stickiness do
+      -- roteador), se ele ainda estiver publicado e não arquivado;
+      if v_conversa.active_ai_agent_id is not null then
+        select v.id into v_versao
+          from public.ai_agents a
+          join public.ai_agent_versions v
+            on v.organization_id = a.organization_id and v.id = a.published_version_id
+        where a.organization_id = p_organization_id
+          and a.id = v_conversa.active_ai_agent_id
+          and a.archived_at is null
+          and v.status = 'published'
+        limit 1;
+      end if;
+
+      -- (b) o caso comum: a conversa não tem agente grudado, e quem atende o
+      -- número de origem é a versão PUBLICADA — mesma ordem de desempate do
+      -- seletor do motor (`escolherAgenteDoNumero`: no ar antes de pausado,
+      -- prioridade desc, mais antigo primeiro).
+      if v_versao is null then
+        select v.id into v_versao
+          from public.ai_agents a
+          join public.ai_agent_versions v
+            on v.organization_id = a.organization_id and v.id = a.published_version_id
+        where a.organization_id = p_organization_id
+          and a.archived_at is null
+          and v.status = 'published'
+          and v.channel_session_id = v_sessao_origem.id
+        order by (a.paused_at is not null) asc, a.priority desc, a.created_at asc, a.id
+        limit 1;
+      end if;
+
+      -- Agente arquivado ou sem versão publicada não é herdado: a conexão fica
+      -- como hoje (sem agente) em vez de apontar para um agente que não executa.
+      if v_versao is not null then
+        -- O vínculo é ADITIVO: a versão passa a atender também a conexão nova e a
+        -- antiga segue com o que tinha. É o que faz o seletor do turno e o portão
+        -- do dreno enxergarem a versão publicada nesta conexão.
+        insert into public.ai_agent_version_channels
+          (organization_id, agent_version_id, channel_session_id)
+        values
+          (p_organization_id, v_versao, v_sessao_nova.id)
+        on conflict (agent_version_id, channel_session_id) do nothing;
+        v_ligou := true;
+      end if;
     end if;
   end if;
 
@@ -386,8 +403,16 @@ begin
      and not exists (
        select 1
          from public.ai_agent_version_channels ch
+         join public.ai_agents a0
+           on a0.organization_id = ch.organization_id
+          and a0.published_version_id = ch.agent_version_id
+         join public.ai_agent_versions v0
+           on v0.organization_id = a0.organization_id
+          and v0.id = a0.published_version_id
         where ch.organization_id = v_conversa.organization_id
           and ch.channel_session_id = v_conversa.channel_session_id
+          and a0.archived_at is null
+          and v0.status = 'published'
      )
   then
     -- (a) o agente que a conversa de origem estava usando (a stickiness do
@@ -615,3 +640,201 @@ grant execute on function public.fn_upsert_wa_conversation(uuid, uuid, uuid) to 
 
 comment on function public.fn_upsert_wa_conversation(uuid, uuid, uuid) is
   'Devolve a conversa 1:1 do par (organização, contato, conexão). Se ela ainda não existe nesta conexão mas existe numa conexão que saiu do ar do MESMO telefone canônico, MUDA essa conversa para a conexão nova (#4013); senão cria — e a que nasce herda a configuração da conexão anterior. Leitura primeiro, sem `do update` (#5219).';
+
+
+-- ─── a publicação leva os vínculos da versão anterior ────────────────────────
+-- A conexão nova atende pelo vínculo versão↔número (0665) da versão PUBLICADA.
+-- Quando o dono republica o agente na conexão antiga, a versão anterior vira
+-- `superseded` e o vínculo dela deixa de sustentar o portão: a versão que entra
+-- precisa herdar esses vínculos quando não declara os seus (#4013, item 2).
+create or replace function public.fn_publish_ai_agent_version(
+  p_org_id uuid,
+  p_agent_id uuid,
+  p_version_id uuid,
+  p_platform_credential_verified boolean,
+  p_expected_provenance text
+)
+returns table (
+  agent_id uuid,
+  version_id uuid,
+  previous_version_id uuid,
+  published_at timestamptz
+)
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_agent record;
+  v_version record;
+  v_credential record;
+  v_session record;
+  v_model_count integer;
+  v_previous_version_id uuid;
+  v_published_at timestamptz := now();
+begin
+  select a.id, a.organization_id, a.published_version_id, a.archived_at
+    into v_agent
+  from public.ai_agents a
+  where a.id = p_agent_id
+  for update;
+
+  if not found then
+    raise exception 'agent_not_found' using errcode = 'P0001';
+  end if;
+  if v_agent.organization_id <> p_org_id then
+    raise exception 'agent_not_found' using errcode = 'P0001';
+  end if;
+  if v_agent.archived_at is not null then
+    raise exception 'agent_archived' using errcode = 'P0001';
+  end if;
+
+  select v.id, v.organization_id, v.agent_id, v.status, v.provider, v.model,
+         v.credential_id, v.channel_session_id, v.provisioning_origin
+    into v_version
+  from public.ai_agent_versions v
+  where v.id = p_version_id
+  for update;
+
+  if not found then
+    raise exception 'version_not_found' using errcode = 'P0001';
+  end if;
+  if v_version.agent_id <> p_agent_id or v_version.organization_id <> p_org_id then
+    raise exception 'version_not_found' using errcode = 'P0001';
+  end if;
+  if p_expected_provenance is not null and (
+    p_expected_provenance not in('onboarding','legacy_reconciliation') or
+    v_version.provisioning_origin is distinct from p_expected_provenance or
+    (select count(*) from public.ai_agent_versions own_version where own_version.organization_id=p_org_id and own_version.agent_id=p_agent_id)<>1
+  ) then raise exception 'existing_version_requires_review' using errcode='P0001';end if;
+  if v_version.status not in ('draft', 'superseded') then
+    raise exception 'version_invalid_state' using errcode = 'P0001';
+  end if;
+
+  if v_version.credential_id is null and p_platform_credential_verified is not true then
+    raise exception 'credential_missing' using errcode = 'P0001';
+  end if;
+
+  if v_version.credential_id is not null then
+  select c.id, c.organization_id, c.provider, c.is_active, c.validated_at,
+         c.models_available
+    into v_credential
+  from public.ai_provider_credentials c
+  where c.id = v_version.credential_id;
+
+  if not found or v_credential.organization_id <> p_org_id then
+    raise exception 'credential_not_found' using errcode = 'P0001';
+  end if;
+  if not v_credential.is_active then
+    raise exception 'credential_inactive' using errcode = 'P0001';
+  end if;
+  if v_credential.validated_at is null then
+    raise exception 'credential_not_validated' using errcode = 'P0001';
+  end if;
+  if v_credential.provider <> v_version.provider then
+    raise exception 'credential_provider_mismatch' using errcode = 'P0001';
+  end if;
+
+  end if;
+
+  -- Especialistas de roteador não têm channel_session_id na própria versão:
+  -- o roteador é dono do canal, e o runtime os carrega SOMENTE por agent_id.
+  -- Não requerer roteador ATIVO: os membros precisam ser publicados ANTES de
+  -- ativá-lo, sem competir com o agente publicado diretamente no canal.
+  if v_version.channel_session_id is null then
+    select s.id, s.organization_id, s.status
+      into v_session
+    from public.ai_router_members rm
+    join public.ai_routers r
+      on r.id = rm.router_id and r.organization_id = p_org_id
+    join public.channel_sessions s
+      on s.id = r.channel_session_id and s.organization_id = p_org_id
+    where rm.agent_id = p_agent_id and rm.organization_id = p_org_id
+    order by (s.status = 'WORKING') desc, r.created_at asc, r.id asc
+    limit 1;
+  else
+    select s.id, s.organization_id, s.status
+      into v_session
+    from public.channel_sessions s
+    where s.id = v_version.channel_session_id;
+  end if;
+
+  if not found or v_session.organization_id <> p_org_id then
+    raise exception 'channel_session_not_found' using errcode = 'P0001';
+  end if;
+  if v_session.status <> 'WORKING' then
+    raise exception 'channel_session_offline' using errcode = 'P0001';
+  end if;
+
+  -- `custom` e o login por assinatura consultam um catálogo autenticado ou
+  -- específico da empresa; quem confirma que o modelo existe é a lista
+  -- gravada na credencial já conferida acima. Não usar `ai_models`, que é
+  -- global entre organizações.
+  if v_version.provider in ('custom', 'openai-assinatura') then
+    if v_version.credential_id is null then
+      raise exception 'model_not_found' using errcode = 'P0001';
+    end if;
+    if not (v_version.model = any(coalesce(v_credential.models_available, '{}'::text[]))) then
+      raise exception 'model_not_found' using errcode = 'P0001';
+    end if;
+  else
+    select count(*)
+      into v_model_count
+    from public.ai_models m
+    where m.provider = v_version.provider
+      and m.model_id = v_version.model
+      and m.deprecated_at is null;
+
+    if v_model_count = 0 then
+      raise exception 'model_not_found' using errcode = 'P0001';
+    end if;
+  end if;
+
+  v_previous_version_id := v_agent.published_version_id;
+
+  -- #4013: a publicação leva os vínculos versão↔número da versão anterior
+  -- quando a versão nova não declara os seus. Sem isto a conexão que a versão
+  -- anterior atendia por vínculo (herança da conexão nova) fica órfã depois da
+  -- republicação — a versão nova não atende o número e o vínculo antigo aponta
+  -- para uma versão substituída. Os vínculos da versão anterior ficam onde
+  -- estão, como declaração histórica dela.
+  if v_previous_version_id is not null and v_previous_version_id <> p_version_id then
+    insert into public.ai_agent_version_channels
+      (organization_id, agent_version_id, channel_session_id)
+    select ch.organization_id, p_version_id, ch.channel_session_id
+      from public.ai_agent_version_channels ch
+     where ch.organization_id = p_org_id
+       and ch.agent_version_id = v_previous_version_id
+       and not exists (
+         select 1
+           from public.ai_agent_version_channels nova
+          where nova.organization_id = p_org_id
+            and nova.agent_version_id = p_version_id
+       )
+    on conflict (agent_version_id, channel_session_id) do nothing;
+  end if;
+
+  if v_previous_version_id is not null and v_previous_version_id <> p_version_id then
+    update public.ai_agent_versions
+       set status = 'superseded', superseded_at = v_published_at
+     where id = v_previous_version_id;
+  end if;
+
+  update public.ai_agent_versions
+     set status = 'published',
+         published_at = v_published_at,
+         superseded_at = null
+   where id = p_version_id;
+
+  update public.ai_agents
+     set published_version_id = p_version_id,
+         updated_at = v_published_at
+   where id = p_agent_id;
+
+  return query
+    select p_agent_id, p_version_id, v_previous_version_id, v_published_at;
+end;
+$$;
+
+revoke execute on function public.fn_publish_ai_agent_version(uuid,uuid,uuid,boolean,text) from public,anon,authenticated;
+grant execute on function public.fn_publish_ai_agent_version(uuid,uuid,uuid,boolean,text) to service_role;
