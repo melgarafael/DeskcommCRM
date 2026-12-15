@@ -149,10 +149,10 @@ export function AvatarDoContato({ contactId, nome, origem, versao, podeEditar, o
 
   /**
    * Pede ao cron que busque a foto do WhatsApp agora, em vez de esperar os
-   * 7 dias do `REFRESH_AFTER_DAYS`. O `DELETE` da rota grava
-   * `avatar_updated_at = null` (e devolve `avatar_source` para 'whatsapp'),
-   * que é exatamente a fila da varredura — o mesmo atalho de remover a imagem
-   * manual, sem caminho novo no servidor.
+   * 7 dias do `REFRESH_AFTER_DAYS`. Fora de 'manual', o `DELETE` da rota
+   * PRESERVA o caminho da foto e grava o carimbo mais antigo possível: o
+   * contato entra na varredura seguinte e a foto atual continua na tela até
+   * o cron trocá-la.
    *
    * Só aparece quando a origem NÃO é 'manual': o cron pula quem está em
    * 'manual' e um `DELETE` aqui apagaria a imagem escolhida pela equipe. A
@@ -175,7 +175,8 @@ export function AvatarDoContato({ contactId, nome, origem, versao, podeEditar, o
           corpo === null,
         );
       }
-      setSrcSemArquivo(src);
+      // Sem `setSrcSemArquivo`: a foto atual segue valendo até o cron trocá-la
+      // (o DELETE preserva o caminho e só move a versão).
       toast.success(t("Atualização pedida. A foto do WhatsApp será buscada na próxima varredura."));
       onMudou?.();
     } catch (err) {

@@ -1,8 +1,8 @@
 /**
  * Identidade do contato → o chatId que o adapter espera ao pedir a foto.
  *
- * A ORDEM daqui é a de `resolveWahaChatId` (lib/waha/send.ts) e de `chatIdOf`
- * (session-reconciler) DEPOIS do passo que só eles têm: o número da última
+ * A ORDEM daqui é a do resolvedor de chatId do envio de mensagem e de
+ * `chatIdOf` (session-reconciler) DEPOIS do passo que só eles têm: o número da última
  * mensagem recebida (Spec 31, B4). Aquele passo é do ENVIO — responder pelo
  * número por onde a pessoa escreveu; aqui a foto é a DA FICHA, então este cron
  * segue no principal de propósito. Do `wa_lid` em diante a ordem é a mesma:

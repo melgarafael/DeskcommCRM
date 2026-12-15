@@ -130,9 +130,10 @@ describe("ficha — botão 'Atualizar foto do WhatsApp' respeita a foto manual",
     expect(componente).toMatch(
       /async function atualizarDoWhatsapp\(\)[\s\S]{0,700}method:\s*"DELETE"/,
     );
-    // O DELETE já existente é o que devolve o contato à fila da varredura:
-    // zera `avatar_updated_at` e volta a origem para 'whatsapp'.
-    expect(rotaAvatar).toMatch(/avatar_updated_at:\s*null/);
+    // O DELETE já existente é o que devolve o contato à fila da varredura.
+    // Fora de 'manual' ele preserva o caminho e grava o carimbo mais antigo
+    // (comportamento medido em route-manual.test.ts); aqui só a ligação.
     expect(rotaAvatar).toMatch(/avatar_source:\s*ORIGEM_WHATSAPP/);
+    expect(rotaAvatar).toContain("new Date(0).toISOString()");
   });
 });
