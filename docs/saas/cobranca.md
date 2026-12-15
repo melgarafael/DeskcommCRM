@@ -292,9 +292,12 @@ endereço, e quem se cadastra por ele nasce ligado a quem indicou.
   dela sem o sistema prometer o que não entrou. O padrão é **20% do preço do plano**; o valor
   é calculado em centavos e somado **por moeda** (real, dólar e euro não se misturam).
 - **O pagamento da comissão fica fora do sistema.** O DeskcommCRM calcula o **a receber** de
-  cada indicador (`relatorioDoIndicador`) e o mostra na tela da empresa-cliente e na aba
-  **Indicações** da área de cobrança, com a empresa indicadora, a indicada e o dono de cada
-  uma. Pagar é do revendedor, que confere antes de pagar.
+  cada indicador (`relatorioDoIndicador`) e o mostra na tela da empresa-cliente, com as
+  empresas que ela indicou, se a assinatura de cada uma está paga e a comissão — sem o dono
+  de nenhuma empresa. A relação completa (indicadora, indicada, o dono de cada uma, se a
+  assinatura está paga e a comissão) fica na aba **Indicações** da área de cobrança, só para
+  quem revende. Pagar é do revendedor, que confere ali antes de pagar. Cada indicação gravada
+  também entra no registro de auditoria do cadastro (`tenant.created_by_signup`).
 
 Quem chega pelo link **criando a conta com o Google** não leva a indicação: o código não
 atravessa a ida e volta do provedor de login. Para valer, o cadastro tem de ser o de e-mail.
