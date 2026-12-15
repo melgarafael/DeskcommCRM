@@ -104,6 +104,12 @@ const camposDoEnvio = z.object({
   media_filename: z.string().min(1).max(NOME_DE_ARQUIVO_MAX).optional(),
   media_mime: z.string().optional(),
   media_size_bytes: z.number().int().positive().optional(),
+  /**
+   * Vídeo como NOTA DE VÍDEO (o "vídeo bolinha"). Só vale com `type = 'video'`
+   * e só no canal que declara `notaDeVideo`; fora disso o vídeo sai comum
+   * (`tipoDoEnvioNoCanal`). A figurinha não precisa de campo: é `type = 'sticker'`.
+   */
+  como_nota_de_video: z.boolean().optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
   /** Só em `type: "template"`. Nome exato aprovado na Meta. */
   template_name: z.string().min(1).max(512).optional(),

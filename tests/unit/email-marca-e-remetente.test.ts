@@ -55,7 +55,7 @@ describe("convite de time", () => {
     const { html } = convite();
 
     expect(html).toContain(NEUTROS_DE_SAIDA.texto);
-    expect(html).toContain(NEUTROS_DE_SAIDA.suave);
+    expect(html).toContain(NEUTROS_DE_SAIDA.secundario);
     // Os cinzas de dois design systems diferentes que conviviam no arquivo.
     for (const orfao of ["#1c1917", "#57534e", "#78716c", "#f5f5f4", "#0c0a09"]) {
       expect(html).not.toContain(orfao);

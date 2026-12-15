@@ -24,6 +24,12 @@ interface Props {
  * ações são as MESMAS do seletor "Adicionar ação" do editor em lista, e com a
  * mesma trava: nos gatilhos de encerramento e responsável, mover o lead e
  * atribuir responsável ficam desabilitados (fechariam laço, #1528).
+ *
+ * #5932 — a resposta privada ao comentário fica FORA desta paleta nesta
+ * entrega: o canvas ainda não tem o recorte de posts/palavras do gatilho, e
+ * oferecê-la aqui daria uma regra que não salva. Ela continua na lista e nas
+ * regras já salvas; quando o canvas ganhar a configuração do comentário, esta
+ * chamada passa o evento e a capacidade (o recorte já está em `acaoOferecida`).
  */
 export function PaletaDaAutomacao({ evento, temCondicoes, onAdd, variant = "desktop" }: Props) {
   const t = useT();

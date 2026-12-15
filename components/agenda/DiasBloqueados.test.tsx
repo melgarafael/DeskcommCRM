@@ -56,7 +56,7 @@ function montar() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <DiasBloqueados podeEditar />
+      <DiasBloqueados podeEditar usuarioAtualId="me" pessoas={[{ id: "colleague", nome: "Ana" }]} />
     </QueryClientProvider>,
   );
 }
@@ -167,6 +167,28 @@ describe("Dias fora da rotina — fechar e abrir", () => {
     expect(post.mock.calls.length).toBe(53);
   });
 
+  it("only skips dates already closed on the signed-in person's calendar", async () => {
+    const allDay = { is_unavailable: true, start_minute: 0, end_minute: 1440, reason: null };
+    jaCadastrado = [
+      { ...allDay, id: "a", user_id: "colleague", exception_date: "2027-01-01" },
+      { ...allDay, id: "b", user_id: "me", exception_date: "2027-01-08" },
+    ];
+    const user = userEvent.setup();
+    montar();
+    const rows = await screen.findAllByRole("listitem");
+    await user.type(screen.getByLabelText("Dia"), "2027-01-01");
+    await user.type(screen.getByLabelText("Repetir toda semana até (opcional)"), "2027-01-15");
+    await user.click(screen.getByRole("button", { name: "Fechar este dia" }));
+
+    expect(await screen.findByTestId("resultado-do-lote")).toHaveTextContent("2 dia(s) gravado(s) · 1 já existia(m)");
+    expect(post.mock.calls.map((call) => call[1])).toEqual([
+      { exception_date: "2027-01-01", is_unavailable: true, start_minute: 0, end_minute: 1440 },
+      { exception_date: "2027-01-15", is_unavailable: true, start_minute: 0, end_minute: 1440 },
+    ]);
+    expect(rows[0]).toHaveTextContent("Ana");
+    expect(rows[1]).toHaveTextContent("Você");
+  });
+
   it("pula o que já está cadastrado em vez de duplicar a linha", async () => {
     // A tabela NÃO tem unicidade por data — de propósito, porque um dia pode ter
     // duas faixas (manhã num lugar, tarde noutro). Sem esta conferência, repetir
@@ -174,6 +196,7 @@ describe("Dias fora da rotina — fechar e abrir", () => {
     jaCadastrado = [
       {
         id: "ja-existe",
+        user_id: "me",
         exception_date: "2026-10-08",
         is_unavailable: false,
         start_minute: 840,
@@ -252,9 +275,9 @@ describe("Dias fora da rotina — fechar só algumas horas", () => {
   it("repete toda semana pulando só a MESMA faixa já FECHADA — a aberta igual não conta", async () => {
     jaCadastrado = [
       // A mesma faixa, mas ABERTA: é outra coisa, não é duplicata.
-      { id: "aberta", exception_date: "2026-11-03", is_unavailable: false, start_minute: 720, end_minute: 780, reason: null },
+      { id: "aberta", user_id: "me", exception_date: "2026-11-03", is_unavailable: false, start_minute: 720, end_minute: 780, reason: null },
       // A mesma faixa FECHADA: essa sim já existe.
-      { id: "fechada", exception_date: "2026-11-10", is_unavailable: true, start_minute: 720, end_minute: 780, reason: null },
+      { id: "fechada", user_id: "me", exception_date: "2026-11-10", is_unavailable: true, start_minute: 720, end_minute: 780, reason: null },
     ];
     const u = userEvent.setup();
     montar();

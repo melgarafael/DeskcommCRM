@@ -532,6 +532,14 @@ jobs:
         run: pnpm release:acervo-cabe
 
 
+      # The parallel database harness runs in part 9. Resolve the published
+      # release once, including the parent fallback for forks without releases.
+      - name: Prepare release tags for the parallel database test
+        if: matrix.parte == 9
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/conferir-isolamento-do-kit.sh --prepare-releases >> "$GITHUB_ENV"
+
       # Scripts do kit self-host num repo git descartável (docker/crontab
       # dublados). É o único gate que exercita o update.sh — um erro aqui
       # rebobina a instalação de quem hospeda, e nenhum teste TS o veria.

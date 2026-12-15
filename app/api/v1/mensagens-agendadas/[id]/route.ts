@@ -33,17 +33,27 @@ function semEnvioEmCurso(): string {
   return `claimed_until.is.null,claimed_until.lt.${new Date().toISOString()}`;
 }
 
+type StoredSchedule = {
+  conversation_id: string | null;
+  scheduled_at: string;
+  recorrencia: string;
+  inicio_local: string | null;
+  termino_local: string | null;
+  intervalo_dias: number | null;
+  tz: string | null;
+};
+
 /** O agendamento existe, é desta organização e a sessão enxerga a conversa dele? */
-async function agendamentoVisivel(id: string, orgId: string): Promise<{ conversation_id: string | null } | "erro" | null> {
+async function agendamentoVisivel(id: string, orgId: string): Promise<StoredSchedule | "erro" | null> {
   const sessao = await createClient();
   const { data, error } = await sessao
     .from("mensagens_agendadas")
-    .select("id, conversation_id")
+    .select("conversation_id, scheduled_at, recorrencia, inicio_local, termino_local, intervalo_dias, tz")
     .eq("id", id)
     .eq("organization_id", orgId)
     .maybeSingle();
   if (error) return "erro";
-  return data === null ? null : { conversation_id: data.conversation_id };
+  return data;
 }
 
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }): Promise<Response> {
@@ -72,7 +82,6 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       ? fail("validation_failed", "Esta repetição já terminou. Ajuste a data de término.", 422, { requestId, details: { motivo: proxima.motivo } })
       : fail("validation_failed", "Escolha um horário no futuro.", 422, { requestId, details: { motivo: proxima.motivo } });
   }
-  const scheduledAt = proxima.scheduledAt;
 
   const orgId = auth.org.orgId;
   const visivel = await agendamentoVisivel(id, orgId);
@@ -88,6 +97,20 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       details: { motivo: "invalid_media_path" },
     });
   }
+
+  // Editing the text must not rewind a series that already processed a skipped
+  // local time under the previous daylight saving rules.
+  const sameSeries =
+    v.recorrencia !== "nenhuma" &&
+    v.recorrencia === visivel.recorrencia &&
+    v.inicio_local === visivel.inicio_local &&
+    (v.termino_local ?? null) === visivel.termino_local &&
+    (v.recorrencia !== "a_cada_n_dias" || v.intervalo_dias === visivel.intervalo_dias) &&
+    v.tz === visivel.tz;
+  const scheduledAt =
+    sameSeries && Date.parse(visivel.scheduled_at) > Date.parse(proxima.scheduledAt)
+      ? visivel.scheduled_at
+      : proxima.scheduledAt;
 
   const { data, error } = await createAdminClient()
     .from("mensagens_agendadas")
@@ -110,6 +133,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     .eq("id", id)
     .eq("organization_id", orgId)
     .eq("status", "agendada")
+    .eq("scheduled_at", visivel.scheduled_at)
     .or(semEnvioEmCurso())
     .select("id, scheduled_at, status")
     .maybeSingle();
