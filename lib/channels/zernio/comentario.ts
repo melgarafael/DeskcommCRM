@@ -120,7 +120,7 @@ export function parseZernioComment(payload: unknown): ZernioComment | null {
 
   const texto = str(c.text) ?? str(c.content) ?? str(c.body);
 
-  const proprioId = str(autor?.id);
+  const proprioId = str(autor?.id) ?? str(c.authorId);
   const proprioNome = str(autor?.username);
   const idDaConta = str(conta?.selfId) ?? str(conta?.platformId) ?? str(conta?.instagramId);
   const usuarioDaConta = str(conta?.username);

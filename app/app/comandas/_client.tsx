@@ -357,14 +357,14 @@ function FormularioDeItem({
 }) {
   const t = useT();
   const [descricao, setDescricao] = useState("");
-  const [preco, setPreco] = useState("");
+  const [preco, setPreco] = useState({ valor: "", manual: false });
   const [tipoId, setTipoId] = useState("");
 
   // O preço é digitado na moeda da comanda e convertido AQUI. `parseReaisToCents`
   // lê o separador pela régua dessa moeda (#3367) e devolve null no que não é
   // dinheiro, e o botão fica desabilitado — em vez de mandar `NaN` para uma rota
   // que lança venda.
-  const cents = parseReaisToCents(preco, moeda);
+  const cents = parseReaisToCents(preco.valor, moeda);
   const podeIncluir = descricao.trim().length > 0 && cents !== null && !pendente;
 
   return (
@@ -380,7 +380,7 @@ function FormularioDeItem({
           quantity: 1,
         });
         setDescricao("");
-        setPreco("");
+        setPreco({ valor: "", manual: false });
         setTipoId("");
       }}
     >
@@ -396,11 +396,11 @@ function FormularioDeItem({
             // do serviço muda e a venda de ontem não.
             const escolhido = tipos.find((x) => x.id === e.target.value);
             if (escolhido?.name) setDescricao(escolhido.name);
-            // O preço padrão é SEMENTE, e por isso só preenche quando existe e
-            // não sobrescreve o que alguém já digitou: quem digitou um valor
-            // antes de escolher o serviço tinha um motivo.
-            if (escolhido?.default_price_cents != null && preco.trim() === "") {
-              setPreco((escolhido.default_price_cents / 100).toFixed(2));
+            // The suggested price belongs to the service. Only an amount
+            // entered by the operator should survive a change of service.
+            if (!preco.manual) {
+              const padrao = escolhido?.default_price_cents;
+              setPreco({ valor: padrao == null ? "" : (padrao / 100).toFixed(2), manual: false });
             }
           }}
           className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
@@ -427,11 +427,14 @@ function FormularioDeItem({
       <label className="flex flex-col gap-1 text-xs text-text-muted">
         {t("Valor")}
         <input
-          value={preco}
+          value={preco.valor}
           inputMode="decimal"
           placeholder="0,00"
           data-testid="item-valor"
-          onChange={(e) => setPreco(e.target.value)}
+          onChange={(e) => {
+            const valor = e.target.value;
+            setPreco({ valor, manual: valor.trim() !== "" });
+          }}
           className="w-28 rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
         />
       </label>

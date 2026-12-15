@@ -362,6 +362,37 @@ function recusarLacoDeLead(
 }
 
 /**
+ * A ação `reply_private_comment` só existe no gatilho de comentário (#5932).
+ *
+ * Ela depende de `comment_id`, `post_id` e `channel_session_id` no payload —
+ * ids que só o `instagram.comment` carrega. Oferecê-la em outro gatilho daria
+ * uma regra que salva e falha em TODA execução com `evento_sem_comentario`;
+ * pior, a tela a mostraria como uma opção válida. A recusa é na porta, como o
+ * laço do #1528.
+ *
+ * Vale também para a ação escondida dentro de um `ai_decide`: o `tiposDeAcao`
+ * desce nas opções, então a escolha da IA não vira uma porta dos fundos.
+ */
+export const MENSAGEM_DA_RESPOSTA_PRIVADA_FORA_DO_COMENTARIO =
+  "A ação “Responder no privado a quem comentou” só existe no gatilho de comentário do Instagram: troque o gatilho ou retire a ação.";
+
+export function acoesForaDoGatilhoDaRespostaPrivada(
+  triggerEvent: string | undefined,
+  actions: readonly { type: string; config?: Record<string, unknown> }[] | undefined,
+): string[] {
+  if (!triggerEvent || triggerEvent === GATILHO_COMENTARIO) return [];
+  return tiposDeAcao(actions).filter((tipo) => tipo === "reply_private_comment");
+}
+
+function recusarRespostaPrivadaForaDoComentario(
+  regra: { trigger_event?: string; actions?: readonly { type: string; config?: Record<string, unknown> }[] },
+  ctx: z.RefinementCtx,
+): void {
+  if (!acoesForaDoGatilhoDaRespostaPrivada(regra.trigger_event, regra.actions).length) return;
+  ctx.addIssue({ code: "custom", path: ["actions"], message: MENSAGEM_DA_RESPOSTA_PRIVADA_FORA_DO_COMENTARIO });
+}
+
+/**
  * O gatilho cujo payload é a lista de NOMES de campo que a edição mudou (#1749).
  *
  * A condição `campo_alterado` lê `event.fields`, que SÓ o `lead.updated` carrega.
@@ -711,6 +742,17 @@ const acoesFixas = [
       }
     }),
   }),
+  // #5932 — a resposta privada a quem comentou. Só o TEXTO é configuração: a
+  // conta que responde é a que recebeu o comentário (o executor a resolve pela
+  // linha, nunca por um id escrito na regra). O teto de 1000 é o mesmo de uma
+  // instrução de IA; o Instagram aceita mais, mas uma DM de automação com mais
+  // de 1000 caracteres é quase sempre um modelo colado errado.
+  z.object({
+    type: z.literal("reply_private_comment"),
+    config: z.object({
+      template: z.string().trim().min(1).max(1000),
+    }),
+  }),
   z.object({
     type: z.literal("add_tag"),
     config: z.object({
@@ -926,10 +968,24 @@ export const acaoAlvoSchema = z.discriminatedUnion("type", [...acoesFixas]);
  * executa nada, ação sem id não é escolhível, e nenhum dos dois diz em
  * português o que aquela opção significa.
  */
+export const MENSAGEM_DA_RESPOSTA_PRIVADA_DENTRO_DA_DECISAO =
+  "A ação “Responder no privado a quem comentou” não pode ficar dentro de uma decisão da IA: use-a como ação direta da regra.";
+
 export const opcaoDoAiDecideSchema = z.object({
   id: z.string().min(1).max(60),
   rotulo: z.string().min(1).max(120),
   acao: acaoAlvoSchema,
+}).superRefine((opcao, ctx) => {
+  // O recorte do #5932 só suporta a ação DIRETA: o executor lê a posição do
+  // topo, não a opção escolhida pela IA. Recusar na porta é melhor que salvar
+  // uma regra que sempre para em `regra_sem_acao`.
+  if (opcao.acao.type === "reply_private_comment") {
+    ctx.addIssue({
+      code: "custom",
+      path: ["acao", "type"],
+      message: MENSAGEM_DA_RESPOSTA_PRIVADA_DENTRO_DA_DECISAO,
+    });
+  }
 });
 
 export const aiDecideSchema = z.object({
@@ -1082,6 +1138,7 @@ export const createAutomationRuleSchema = z
   .superRefine(recusarLimitePorContatoTorto)
   .superRefine(recusarAntecedenciaTorta)
   .superRefine(recusarLacoDeLead)
+  .superRefine(recusarRespostaPrivadaForaDoComentario)
   .superRefine(recusarCampoAlteradoForaDoGatilho);
 
 /**
@@ -1274,7 +1331,10 @@ export const updateAutomationRuleSchema = z
   .superRefine(exigirConfigDaEstadia)
   // Só vê o laço quando o PATCH traz gatilho E ações; o PATCH parcial é
   // conferido contra a regra gravada na rota.
-  .superRefine(recusarLacoDeLead);
+  .superRefine(recusarLacoDeLead)
+  // Mesma regra da criação: a ação só serve ao comentário. O PATCH parcial
+  // (só gatilho ou só ações) é conferido com o par MESCLADO na rota.
+  .superRefine(recusarRespostaPrivadaForaDoComentario);
 
 export type CreateWebhookSourceInput = z.infer<typeof createWebhookSourceSchema>;
 export type UpdateWebhookSourceInput = z.infer<typeof updateWebhookSourceSchema>;

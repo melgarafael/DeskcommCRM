@@ -54,6 +54,7 @@ import { resolverAgenteDaConversa, type CandidatoDeAgente } from "@/lib/ai/agent
 import { ehMensagemInstitucional } from "@/lib/messaging/modo-de-envio";
 import { instanteDoBanco } from "@/lib/tempo/agora";
 
+import { TIPOS_QUE_NAO_SAO_FALA_FILTRO } from "./devolucao-ao-rodizio";
 import { ultimaFalaEDaEquipe, type MensagemParaRegua } from "./fala-da-equipe";
 import {
   lerPendenciaNaPausa,
@@ -325,6 +326,11 @@ export function createSupabaseRetomadaAoDevolverDb(admin: SupabaseClient): Retom
         .select("direction, sent_via, metadata, created_at")
         .eq("organization_id", orgId)
         .eq("conversation_id", conversationId)
+        // Reação e aviso de sistema não são fala, de nenhum dos lados (#6303): um 👍
+        // depois do orçamento ou da mensagem pendente a escondia, e a devolução
+        // ficava calada. A régua é a do rodízio (`devolucao-ao-rodizio.ts`); o
+        // turno de retomada confere com a mesma (`runRetomadaAoDevolver`).
+        .not("type", "in", TIPOS_QUE_NAO_SAO_FALA_FILTRO)
         .order("sent_at", { ascending: false })
         .order("created_at", { ascending: false })
         .limit(20);

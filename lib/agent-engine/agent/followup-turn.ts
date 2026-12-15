@@ -3,6 +3,7 @@ import {resultadoDoEnvioDoFollowup} from "../edge/crm/send-ledger";
 import { parseServiceBoundary } from "@/lib/atendimento/fronteira";
 import { requireCurrentServiceBoundary } from "@/lib/atendimento/fronteira-server";
 import { falasDaEquipeNoFim, ultimaFalaEDaEquipe } from "@/lib/escalacao/fala-da-equipe";
+import { TIPOS_QUE_NAO_SAO_FALA } from "@/lib/escalacao/devolucao-ao-rodizio";
 import { OrgNaoOperanteError } from "@/lib/organizacao/operante";
 /**
  * Handler do job `followup_turn` (F3-03; blueprint 1.3) — a peça BUILD da
@@ -879,9 +880,12 @@ async function runRetomadaAoDevolver(
        from messages
       where organization_id = $1 and conversation_id = $2
         and coalesce(metadata->>'dispatch_mode', '') <> 'institutional'
+        -- Reação e aviso de sistema não são fala (#6303): a régua do rodízio, a
+        -- mesma que \`ultimaMensagem\` usa ao enfileirar este turno.
+        and type <> all($4::text[])
       order by coalesce(sent_at, created_at) desc, created_at desc, id desc
       limit $3`,
-    [target.tenantId, target.conversationId, FALAS_DA_EQUIPE_LIDAS],
+    [target.tenantId, target.conversationId, FALAS_DA_EQUIPE_LIDAS, [...TIPOS_QUE_NAO_SAO_FALA]],
   );
   if (!ultimaFalaEDaEquipe(rows[0])) {
     runLog.info('retomada no-op — a última fala já não é da equipe', {
