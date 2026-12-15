@@ -27,7 +27,26 @@ export function canalDaCampanha(c: {
 }
 
 /**
- * UMA CAMPANHA EM ANDAMENTO POR NÚMERO (issue #3896).
+ * O 409 de "este número está ocupado", com o nome de quem ocupa.
+ *
+ * UM construtor porque há DOIS caminhos que recusam pelo mesmo motivo: a
+ * retomada/troca (`assertCanalLivre`, estrito) e o início que negocia janelas
+ * (`decidirEntradaNoCanal`, #4830 saída 2) quando as janelas se cruzam. Duas
+ * cópias da mensagem divergiriam na primeira edição de texto — e é a MESMA
+ * chave de tradução da tela (`prospecting_channel_busy`).
+ */
+export function erroDoCanalOcupado(ocupante: { id: string; name: string }) {
+  return new ProspectingError(
+    `A conexão escolhida já tem uma campanha em andamento ("${ocupante.name}"). Pause essa campanha para usar o mesmo número em outra.`,
+    409,
+    "campanha",
+    "prospecting_channel_busy",
+    { campaign_id: ocupante.id, campaign_name: ocupante.name },
+  );
+}
+
+/**
+ * UMA CAMPANHA EM ANDAMENTO POR NÚMERO (issue #3896) — o caminho ESTRITO.
  *
  * A régua anterior era por ORGANIZAÇÃO: três conexões conectadas dividiam uma
  * campanha só, e o volume diário ficava o de um número. A troca de chave não é
@@ -37,10 +56,16 @@ export function canalDaCampanha(c: {
  * pune com banimento. Por isso a trava continua existindo, agora com o número
  * como sujeito.
  *
- * Quem chama: `start` (`activateCampaign`) e `resume` (rota). As duas pelo
+ * Quem chama: `resume` (rota) e a retomada automática da janela. As duas pelo
  * MESMO caminho, senão a retomada continua travando o que o início liberou —
  * e era exatamente esse o segundo ponto que segurava a prospecção por
  * organização.
+ *
+ * ESTA função NÃO negocia janela (#4830, saída 2): quem chega com outra
+ * campanha no número recebe o 409 e pronto — quem espera a vez é a campanha que
+ * o tick pausou pela janela (`retomarCampanhasNaJanela`), não o clique de quem
+ * opera. Quem negocia janelas é `decidirEntradaNoCanal`
+ * (`janela-da-campanha.ts`), usado só pelo `start`.
  */
 export async function assertCanalLivre(
   db: pg.PoolClient,
@@ -59,11 +84,5 @@ export async function assertCanalLivre(
     )
   ).rows[0];
   if (!ocupada) return;
-  throw new ProspectingError(
-    `A conexão escolhida já tem uma campanha em andamento ("${ocupada.name}"). Pause essa campanha para usar o mesmo número em outra.`,
-    409,
-    "campanha",
-    "prospecting_channel_busy",
-    { campaign_id: ocupada.id, campaign_name: ocupada.name },
-  );
+  throw erroDoCanalOcupado(ocupada);
 }

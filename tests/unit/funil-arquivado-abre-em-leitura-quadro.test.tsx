@@ -115,7 +115,9 @@ describe("a página de um funil arquivado (#1298, item 1)", () => {
     expect(aviso.textContent).toMatch(/leitura/i);
     expect(screen.getByTestId("funil-arquivado-ir-para-funis")).toHaveAttribute(
       "href",
-      "/app/kanban",
+      // ?lista=1: com um funil vivo, /app/kanban desvia para o quadro dele (#5769),
+      // e a gaveta de arquivados mora na lista.
+      "/app/kanban?lista=1",
     );
   });
 

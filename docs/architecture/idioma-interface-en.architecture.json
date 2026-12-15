@@ -1,0 +1,112 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Interface em inglês",
+    "subtitle": "preferência, catálogo, fallback e renderização nas telas principais",
+    "quality_profile": "standard"
+  },
+  "lanes": [
+    { "id": "pessoa", "label": "Pessoa" },
+    { "id": "entrada", "label": "Entrada e resolução" },
+    { "id": "servidor", "label": "Servidor" },
+    { "id": "tela", "label": "Interface" }
+  ],
+  "mainPath": ["preferencia", "registro", "seletor", "trocar", "catalogo", "provider", "telas"],
+  "nodes": [
+    {
+      "id": "preferencia",
+      "lane": "pessoa",
+      "col": 0,
+      "type": "config",
+      "label": "user_metadata.locale / organizations.locale",
+      "sublabel": "preferência da pessoa vence; organização é fallback"
+    },
+    {
+      "id": "navegador",
+      "lane": "entrada",
+      "col": 0,
+      "type": "external",
+      "label": "Accept-Language",
+      "sublabel": "primeira visita pública escolhe idioma servido"
+    },
+    {
+      "id": "registro",
+      "lane": "entrada",
+      "col": 1,
+      "type": "lib",
+      "label": "REGISTRO_DE_IDIOMAS",
+      "sublabel": "en = telas_principais; tr e zh-CN continuam em_construcao"
+    },
+    {
+      "id": "seletor",
+      "lane": "tela",
+      "col": 2,
+      "type": "frontend",
+      "label": "SeletorDeIdioma + Configurações",
+      "sublabel": "PT, ES e EN aparecem pelo registro, sem lista paralela"
+    },
+    {
+      "id": "trocar",
+      "lane": "servidor",
+      "col": 3,
+      "type": "route",
+      "label": "trocarIdioma",
+      "sublabel": "grava preferência, audita profile.updated e revalida layout"
+    },
+    {
+      "id": "catalogo",
+      "lane": "servidor",
+      "col": 4,
+      "type": "lib",
+      "label": "catalogos.ts + en.json",
+      "sublabel": "3.399 de 5.046 frases nas telas principais; ausência cai em português"
+    },
+    {
+      "id": "datas",
+      "lane": "servidor",
+      "col": 4,
+      "type": "lib",
+      "label": "localeDeData / tagDeIdioma",
+      "sublabel": "en-US para datas e Intl; mapas exaustivos protegem novas promoções"
+    },
+    {
+      "id": "provider",
+      "lane": "tela",
+      "col": 5,
+      "type": "frontend",
+      "label": "IdiomaProvider + traduzir",
+      "sublabel": "troca imediata, reconciliação do servidor e fallback legível"
+    },
+    {
+      "id": "telas",
+      "lane": "tela",
+      "col": 6,
+      "type": "frontend",
+      "label": "16 telas principais",
+      "sublabel": "menu lateral, Inbox, CRM, IA e configurações com EN disponível"
+    },
+    {
+      "id": "retorno",
+      "lane": "servidor",
+      "col": 5,
+      "type": "table",
+      "label": "api_audit_log",
+      "sublabel": "profile.updated deixa rastro da troca de idioma"
+    }
+  ],
+  "edges": [
+    { "from": "navegador", "to": "registro", "label": "resolve família servida" },
+    { "from": "preferencia", "to": "registro", "label": "normaliza código persistido" },
+    { "from": "registro", "to": "seletor", "label": "lista de idiomas visíveis" },
+    { "from": "seletor", "to": "trocar", "label": "escolha EN" },
+    { "from": "trocar", "to": "preferencia", "label": "updateUser + revalidação" },
+    { "from": "trocar", "to": "retorno", "label": "audit profile.updated" },
+    { "from": "registro", "to": "catalogo", "label": "EN visível carrega catálogo" },
+    { "from": "catalogo", "to": "provider", "label": "traduz texto; ausente cai em PT" },
+    { "from": "registro", "to": "datas", "label": "mapa Locale exaustivo" },
+    { "from": "datas", "to": "telas", "label": "datas e números seguem EN" },
+    { "from": "provider", "to": "telas", "label": "renderiza idioma atual" },
+    { "from": "telas", "to": "seletor", "label": "próxima troca mantém ciclo vivo" }
+  ]
+}

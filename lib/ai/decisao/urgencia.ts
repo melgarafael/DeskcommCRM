@@ -44,7 +44,7 @@
  */
 import type pg from "pg";
 
-import { costCents } from "@/lib/agent-engine/edge/llm/pricing";
+import { costCentsComDegrau } from "@/lib/agent-engine/edge/llm/pricing";
 import { logger } from "@/lib/logger";
 import { scrubMessage } from "@/lib/sentry/scrub";
 
@@ -253,7 +253,7 @@ export async function registrarUrgenciaDoJev(pool: pg.Pool, r: RegistroDaUrgenci
         r.urgencia.tokensDeEntrada,
         r.urgencia.tokensDeSaida,
         // Fracionário: a centavo por chamada, o Jev custaria ~600x o preço real.
-        costCents(r.urgencia.modelo, {
+        costCentsComDegrau(r.urgencia.modelo, {
           inputTokens: r.urgencia.tokensDeEntrada,
           outputTokens: r.urgencia.tokensDeSaida,
           cacheReadTokens: 0,

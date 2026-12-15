@@ -22,7 +22,7 @@
 import { generateObject, type LanguageModel } from "ai";
 import { z } from "zod";
 
-import { costCents } from "@/lib/agent-engine/edge/llm/pricing";
+import { costCentsComDegrau } from "@/lib/agent-engine/edge/llm/pricing";
 import { resolverAgenteDaConversa } from "@/lib/ai/agents/agente-da-conversa";
 import { agenteElegivelParaConversa } from "@/lib/ai/agents/no-ar";
 import { podeGastarComIa } from "@/lib/ai/budget/pode-gastar";
@@ -411,7 +411,7 @@ export async function processSentiment(event: EventRow): Promise<SentimentResult
           // Fracionário, sem o `Math.ceil` de `computeCost`: a centavo por
           // chamada, o Jev custaria ~600x o preço real (D4). Versão sem preço na
           // tabela sai `null`, nunca o preço de outra.
-          cost_cents: costCents(clima.modelo, {
+          cost_cents: costCentsComDegrau(clima.modelo, {
             inputTokens: clima.tokensDeEntrada,
             outputTokens: clima.tokensDeSaida,
             cacheReadTokens: 0,

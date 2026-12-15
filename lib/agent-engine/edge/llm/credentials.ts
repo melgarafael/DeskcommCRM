@@ -38,6 +38,7 @@ import { ESQUEMA_SEM_PADRAO_PADRAO, type CacheTtl } from './stable-prefix';
 
 /** Config da camada LLM montada do env validado (padrão crmEdgeConfigFromEnv). */
 export interface LlmEdgeConfig {
+  somenteCredencialDaEmpresa?: true;
   /** chave de plataforma (fallback quando a org não tem BYOK). Opcional no boot. */
   anthropicApiKey?: string;
   /**
@@ -138,9 +139,10 @@ export function llmEdgeConfigFromEnv(env: {
 /** Org sem credencial LLM utilizável — erro tipado, mensagem sem valores (credencial fora). */
 export class LlmNotConfiguredError extends Error {
   override readonly name = 'llm_not_configured';
-  constructor() {
-    super(
-      'org sem credencial LLM utilizável — cadastre uma chave BYOK ativa/validada em ai_provider_credentials ou defina ANTHROPIC_API_KEY / OPENAI_API_KEY (fallback de plataforma, conforme o provider do modelo)',
+  constructor(somenteDaEmpresa = false) {
+    super(somenteDaEmpresa
+      ? 'Cadastre uma credencial ativa e validada da empresa para o provedor escolhido.'
+      : 'org sem credencial LLM utilizável — cadastre uma chave BYOK ativa/validada em ai_provider_credentials ou defina ANTHROPIC_API_KEY / OPENAI_API_KEY (fallback de plataforma, conforme o provider do modelo)',
     );
   }
 }
@@ -472,6 +474,8 @@ export async function resolveOrgLlmConfig(
       tag: byteaToBuffer(cred.api_key_tag),
     });
     origemDaChave = 'credencial_da_organizacao';
+  } else if (cfg.somenteCredencialDaEmpresa) {
+    throw new LlmNotConfiguredError(true);
   } else if (provider === 'anthropic' && cfg.anthropicApiKey) {
     apiKey = cfg.anthropicApiKey;
     origemDaChave = 'chave_da_instalacao';

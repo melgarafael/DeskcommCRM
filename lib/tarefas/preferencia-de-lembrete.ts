@@ -199,7 +199,24 @@ export type MotivoDePularWhatsapp =
   | "whatsapp_desligado"
   | "sem_canal"
   | "sem_telefone"
-  | "sem_contato";
+  | "sem_contato"
+  /**
+   * A organização só tem canal SOCIAL e o destino é um TELEFONE (#3358).
+   *
+   * O Instagram/Facebook não disca número: o contato de lá é outro endereço
+   * (handle), e o envio sai para uma conversa que não é a do destinatário — no
+   * relato da issue, recusado pela janela de 24h fechada. Tentar mesmo assim
+   * deixaria uma conversa social vazia aberta e o `whatsapp_falhou` genérico no
+   * lugar do motivo. É o degrau declarado da porta: pediram telefone, não há.
+   */
+  | "canal_social"
+  /**
+   * O canal escolhido é de janela regulatória (API oficial e parceiros) e o
+   * contato NÃO escreveu nas últimas 24 h: texto livre é recusado na entrega
+   * com 131047. Um lembrete é sempre texto livre, e a conversa dele quase sempre
+   * nasce aqui — pular com o motivo é melhor que abrir conversa e falhar depois.
+   */
+  | "fora_da_janela";
 
 export interface DecisaoDeWhatsatsapp {
   enviar: boolean;
@@ -215,13 +232,28 @@ export interface DecisaoDeWhatsatsapp {
  * verdade para quem olha o log, e deixa a dúvida de por que o número do
  * provedor apareceu.
  *
- * A ordem dos motivos é a ordem de barateamento: o que decide sem consulta
- * (`whatsapp_desligado`, `sem_canal`) vem antes dos que dependem de banco.
+ * A ordem dos motivos é a ordem de barateamento e de AÇÃO: o que decide sem
+ * consulta (`whatsapp_desligado`, `sem_canal`) vem antes dos que dependem de
+ * banco; depois vem o que o dono do dado resolve (o número que a pessoa não
+ * deixou, a ficha que não existe na empresa) e, por último, o que é da CONEXÃO
+ * (canal social, janela fechada). Um motivo que não é o primeiro da fila não
+ * fica escondido — ele volta na próxima rodada, quando o anterior for resolvido.
+ *
+ * ─── O CANAL ESCOLHIDO ENTRA NA CONTA (#3358) ────────────────────────────────
+ * `canalAlcancaTelefone` e `canalAceitaTextoLivre` são o que a PORTA
+ * (`escolherSessaoParaEnvio`) respondeu: por qual provider a mensagem sairia e
+ * se ele pode falar agora com este contato (`lib/channels/janela.ts`). Sem eles
+ * a decisão dizia "envia" para um canal que não disca número — e a falha
+ * aparecia longe da causa, como "O canal recusou o envio".
  */
 export function decidirWhatsappDoLembrete(input: {
   pref: PreferenciaDeLembrete;
   /** A organização tem sessão de canal capaz de mandar mensagem? */
   temCanal: boolean;
+  /** O canal escolhido ALCANÇA um telefone (`PROVIDERS_DE_TELEFONE`)? */
+  canalAlcancaTelefone: boolean;
+  /** O canal escolhido aceita TEXTO LIVRE agora, para este contato? */
+  canalAceitaTextoLivre: boolean;
   /** A pessoa deixou número para receber no WhatsApp. */
   temTelefone: boolean;
   /** Esse número existe como contato da própria organização. */
@@ -231,6 +263,8 @@ export function decidirWhatsappDoLembrete(input: {
   if (!input.temCanal) return { enviar: false, motivo: "sem_canal" };
   if (!input.temTelefone) return { enviar: false, motivo: "sem_telefone" };
   if (!input.temContato) return { enviar: false, motivo: "sem_contato" };
+  if (!input.canalAlcancaTelefone) return { enviar: false, motivo: "canal_social" };
+  if (!input.canalAceitaTextoLivre) return { enviar: false, motivo: "fora_da_janela" };
   return { enviar: true, motivo: null };
 }
 

@@ -233,7 +233,9 @@ export async function POST(request: Request): Promise<Response> {
     if (channelSessionId) {
       const { error: updErr } = await supabase
         .from("channel_sessions")
-        .update({ wacalls_session_id: wacallsSessionId, status: "STARTING" })
+        // `status_reason` volta a nulo: o motivo de uma tentativa ANTERIOR não
+        // pode ficar na tela ao lado de um pareamento que está começando.
+        .update({ wacalls_session_id: wacallsSessionId, status: "STARTING", status_reason: null })
         .eq("id", channelSessionId)
         .eq("organization_id", activeOrg.orgId);
       if (updErr) throw new Error(`channel_sessions update: ${updErr.message}`);

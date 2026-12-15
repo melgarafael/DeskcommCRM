@@ -1,8 +1,9 @@
-import {claimOfJob,type JobClaim} from "../queue/claim";
+import {carimboExigido,claimOfJob,type JobClaim} from "../queue/claim";
 import {resultadoDoEnvioDoFollowup} from "../edge/crm/send-ledger";
 import { parseServiceBoundary } from "@/lib/atendimento/fronteira";
 import { requireCurrentServiceBoundary } from "@/lib/atendimento/fronteira-server";
 import { falasDaEquipeNoFim, ultimaFalaEDaEquipe } from "@/lib/escalacao/fala-da-equipe";
+import { TIPOS_QUE_NAO_SAO_FALA } from "@/lib/escalacao/devolucao-ao-rodizio";
 import { OrgNaoOperanteError } from "@/lib/organizacao/operante";
 /**
  * Handler do job `followup_turn` (F3-03; blueprint 1.3) — a peça BUILD da
@@ -47,7 +48,13 @@ import { definicaoNaConexao } from '@/lib/channels/linha-do-espelho';
 import { aJanelaRegulatoriaSeAplica, estadoDaJanela } from '@/lib/channels/janela';
 import { renderTemplateBody } from '@/lib/channels/meta/render-template';
 import { contextoDoContato, renderizarTextoDeFollowup } from '@/lib/automation/texto-do-followup';
-import { classificarMidiaComLegenda, type TipoDeMidiaComLegenda } from '@/lib/messaging/media/midia-com-legenda';
+import {
+  aplicarEnviarComo,
+  midiaAceitaLegenda,
+  MODOS_DE_ENVIAR_COMO,
+  type EnviarComo,
+  type TipoDaMidiaEnviada,
+} from '@/lib/messaging/media/enviar-como';
 import {
   assinadorDoStorage,
   bolhasDoPasso,
@@ -55,6 +62,7 @@ import {
   prepararMidiasDaRespostaRapida,
   type AssinadorDeMidiaDaResposta,
 } from '@/lib/followup/midia-da-resposta-rapida';
+import { resolverMidiaDoPasso } from '@/lib/followup/midia-do-passo';
 import { isStatusSendable } from '@/lib/channels/meta/template-binding';
 import { deriveTemplateContract } from '@/lib/channels/meta/template-contract';
 import {
@@ -173,6 +181,15 @@ export const followupTurnPayloadSchema = z
      * antigos seguem válidos.
      */
     fixed_media_url: z.string().url().max(2000).optional(),
+    /** COMO o anexo aparece no WhatsApp (figurinha / nota de vídeo). Ausente nos jobs antigos. */
+    fixed_enviar_como: z.enum(MODOS_DE_ENVIAR_COMO).optional(),
+    /**
+     * #5277 (item 1) — o arquivo subido PELA TELA do passo, como caminho do
+     * bucket privado. Assinado no ENVIO (`resolverMidiaDoPasso`), nunca no
+     * enfileiramento: a espera de um follow-up é de dias e a URL morreria antes.
+     * Ausente nos jobs já enfileirados — eles seguem byte a byte como antes.
+     */
+    fixed_media_storage_path: z.string().min(1).max(500).optional(),
     /** action mode `template` — `message_templates` (texto) ou `meta_templates` (modelo aprovado do canal). */
     template_id: z.string().uuid().optional(),
     /** action mode `template` — de onde sai cada variável do modelo aprovado (nome do contato, campo do negócio). */
@@ -713,6 +730,8 @@ export function createFollowupTurnHandler(deps: FollowupTurnDeps) {
           fixedBody: payload.fixed_body,
           fixedVariacoes: payload.fixed_variacoes,
           fixedMediaUrl: payload.fixed_media_url,
+          fixedMediaStoragePath: payload.fixed_media_storage_path,
+          fixedEnviarComo: payload.fixed_enviar_como,
           templateId: payload.template_id,
           templateValues: payload.template_values,
           fallbackTemplateId: payload.fallback_template_id,
@@ -861,9 +880,12 @@ async function runRetomadaAoDevolver(
        from messages
       where organization_id = $1 and conversation_id = $2
         and coalesce(metadata->>'dispatch_mode', '') <> 'institutional'
+        -- Reação e aviso de sistema não são fala (#6303): a régua do rodízio, a
+        -- mesma que \`ultimaMensagem\` usa ao enfileirar este turno.
+        and type <> all($4::text[])
       order by coalesce(sent_at, created_at) desc, created_at desc, id desc
       limit $3`,
-    [target.tenantId, target.conversationId, FALAS_DA_EQUIPE_LIDAS],
+    [target.tenantId, target.conversationId, FALAS_DA_EQUIPE_LIDAS, [...TIPOS_QUE_NAO_SAO_FALA]],
   );
   if (!ultimaFalaEDaEquipe(rows[0])) {
     runLog.info('retomada no-op — a última fala já não é da equipe', {
@@ -925,6 +947,10 @@ async function runFlowDrivenTurn(
     fixedVariacoes: string[] | undefined;
     /** #2734 — mídia opcional (imagem, vídeo, áudio ou documento) do passo `action`/`text`. */
     fixedMediaUrl: string | undefined;
+    /** #5277 (item 1) — o arquivo do passo subido pela tela, assinado na hora do envio. */
+    fixedMediaStoragePath: string | undefined;
+    /** Figurinha / nota de vídeo — COMO o anexo do passo aparece no WhatsApp. */
+    fixedEnviarComo?: EnviarComo | undefined;
     templateId: string | undefined;
     templateValues: VariaveisDoModelo | undefined;
     fallbackTemplateId: string | undefined;
@@ -1083,7 +1109,7 @@ async function runFlowDrivenTurn(
         const reenfileirado = await rescheduleJob(pool, job.id, ctx.workerId, {
           delayMs: decisaoDoModelo.esperaMs,
           reason: 'carência antes do modelo pago: esperando o cliente escrever',
-          acquiredAt: claimOfJob(job)?.acquired_at,
+          acquiredAt: carimboExigido(claimOfJob(job)),
           payloadPatch: rastroDaCarencia({
             esperaMs: decisaoDoModelo.esperaMs,
             agora: clock(),
@@ -1507,7 +1533,14 @@ type PassoSemIa =
   | { tipo: 'recusado'; motivo: string };
 
 /** #2734 — mídia do passo: imagem, vídeo, áudio ou documento, por URL, com o `body` como LEGENDA. */
-export type MidiaComLegenda = { url: string; type: TipoDeMidiaComLegenda; mime: string };
+export type MidiaComLegenda = {
+  url: string;
+  /** `sticker` só quando o passo pediu figurinha (`aplicarEnviarComo`). */
+  type: TipoDaMidiaEnviada;
+  mime: string;
+  /** Vídeo como nota de vídeo (o "vídeo bolinha"). */
+  comoNotaDeVideo?: true;
+};
 
 async function resolveFlowSendBody(
   pool: pg.Pool,
@@ -1521,6 +1554,10 @@ async function resolveFlowSendBody(
     fixedVariacoes: string[] | undefined;
     /** #2734 — mídia opcional do passo (`media_url` do nó de ação). */
     fixedMediaUrl: string | undefined;
+    /** #5277 (item 1) — arquivo subido pela tela (`media_storage_path` do nó). */
+    fixedMediaStoragePath: string | undefined;
+    /** Figurinha / nota de vídeo — ver `aplicarEnviarComo`. */
+    fixedEnviarComo?: EnviarComo | undefined;
     templateId: string | undefined;
     templateValues: VariaveisDoModelo | undefined;
     voltaIndex: number | undefined;
@@ -1557,15 +1594,24 @@ async function resolveFlowSendBody(
     // não pode sair) em vez de a fila re-tentar algo que tempo não conserta — e
     // em vez de mandar o texto solto, que era o comportamento equivalente a
     // prometer uma imagem que não vem.
-    if (input.fixedMediaUrl !== undefined) {
-      const url = input.fixedMediaUrl.trim();
-      if (url.length === 0) return { tipo: 'texto', body, ...(variacoes ? { variacoes } : {}) };
-      const classificada = classificarMidiaComLegenda(url);
-      if (!classificada.ok) return { tipo: 'recusado', motivo: classificada.motivo };
+    if (input.fixedMediaUrl !== undefined || input.fixedMediaStoragePath !== undefined) {
+      // #5277 (item 1) — a régua é UMA: `resolverMidiaDoPasso` classifica a URL
+      // colada (como antes) E assina o caminho do arquivo subido pela tela, na
+      // hora do envio. Sem arquivo e sem URL vazia, o passo é de texto puro.
+      const resolvida = await resolverMidiaDoPasso(
+        tenantId,
+        { media_url: input.fixedMediaUrl, media_storage_path: input.fixedMediaStoragePath },
+        assinarMidiaDaResposta,
+      );
+      if (!resolvida.ok) return { tipo: 'recusado', motivo: resolvida.motivo };
+      if (resolvida.midia === null) return { tipo: 'texto', body, ...(variacoes ? { variacoes } : {}) };
+      // Figurinha / nota de vídeo: a escolha do passo sobre o arquivo já
+      // classificado. Fora do tipo que descreve, o arquivo sai como antes.
+      const escolha = aplicarEnviarComo(resolvida.midia.type, resolvida.midia.mime, input.fixedEnviarComo);
       return {
         tipo: 'texto',
         body,
-        midias: [{ url, type: classificada.type, mime: classificada.mime }],
+        midias: [{ ...resolvida.midia, ...escolha }],
         ...(variacoes ? { variacoes } : {}),
       };
     }
@@ -1697,13 +1743,44 @@ async function resolveModeloAprovado(
       name: alvo.name,
       language: alvo.language,
       values,
-      // #4835 — só MARKETING troca de via: a utilidade dentro da janela é cobrada
-      // desde 01/10/2026 e o texto livre só é grátis até 1.000 por mês, então ali
-      // a economia não é certa. Categoria ausente fica como modelo.
-      podeVirarTexto:
-        linha.category?.toUpperCase() === 'MARKETING' && !modeloPerdeAlgoComoTexto(linha.components),
+      // #4835/#5835 — MARKETING e UTILIDADE trocam de via; categoria ausente ou
+      // fora dessas duas fica como modelo. A conta de dinheiro está em
+      // `modeloPodeVirarTexto`, logo abaixo — é UMA regra, e é aqui que ela mora.
+      podeVirarTexto: modeloPodeVirarTexto(linha.category, linha.components),
     },
   };
+}
+
+/**
+ * #4835/#5835 — o modelo pago pode sair como mensagem de SERVIÇO (texto livre)?
+ *
+ * ─── Por que a utilidade entrou (e por que ela tinha ficado de fora) ────────
+ *
+ * O #4935 trocou só MARKETING, porque a conta parecia incerta: desde 01/10/2026
+ * a utilidade enviada DENTRO da janela de 24 h é tarifada, e a mensagem de
+ * serviço (o texto livre) só é grátis até 1.000 por número/mês. A frase que ficou
+ * no código foi "a troca pode custar o mesmo ou mais".
+ *
+ * Medido no rate card de 01/10/2026: a tarifa da mensagem de serviço é a MESMA
+ * da utilidade. Então a troca nunca custa mais —
+ *
+ *   - dentro das 1.000 mensagens de serviço do mês: grátis × tarifa = ganho certo;
+ *   - depois da franquia: serviço = utilidade = empate exato.
+ *
+ * Ou seja, o "mais" não existe; o pior caso é o mesmo dinheiro, gasto por outra
+ * via. E a via nova é a que carrega o MESMO conteúdo: `renderTemplateBody`
+ * (cabeçalho de texto + corpo) já está renderizado, e a guarda estrutural abaixo
+ * recusa a troca quando o texto perderia botão, carrossel, mídia ou rodapé.
+ *
+ * `AUTHENTICATION` continua de fora de propósito: OTP fora de modelo aprovado
+ * não é o mesmo produto (o cliente perde o "copiar código" e o formato que a
+ * plataforma entrega), e a economia é a mesma da utilidade — sem ganho que pague
+ * a diferença de entrega.
+ */
+function modeloPodeVirarTexto(categoria: string | null, components: unknown): boolean {
+  const c = categoria?.toUpperCase();
+  if (c !== 'MARKETING' && c !== 'UTILITY') return false;
+  return !modeloPerdeAlgoComoTexto(components);
 }
 
 /**
@@ -1943,15 +2020,19 @@ async function sendFixedOutbound(
    *    (`chaveDaCopia`): áudios diferentes com o mesmo texto deixam de colidir,
    *    e o MESMO áudio reenviado continua vetado.
    *
-   * Imagem, vídeo e documento saem COM legenda — nesses o `body` chega ao
+   * Figurinha e nota de vídeo também saem SEM legenda (`sendSticker` só leva o
+   * arquivo; o `sendVideo` com `asNote` vai sem `caption`): valem as mesmas
+   * duas consequências, pela mesma régua (`midiaAceitaLegenda`).
+   *
+   * Imagem, vídeo comum e documento saem COM legenda — nesses o `body` chega ao
    * cliente e o caminho segue exatamente o de antes.
    */
   // As bolhas que o passo vai emitir (a mesma régua do envio, abaixo): o texto
-  // chega ao cliente se alguma bolha o leva fora de um áudio. Modelo aprovado
-  // nunca leva mídia.
+  // chega ao cliente se alguma bolha o leva sem mídia ou numa mídia que aceita
+  // legenda. Modelo aprovado nunca leva mídia.
   const midiasDoEnvio = modelo === undefined ? (midias ?? []) : [];
   const textoVaiAoCliente = bolhasDoPasso(body, midiasDoEnvio, textoAntesDoAudio).some(
-    (bolha) => bolha.body.trim() !== '' && bolha.media?.type !== 'audio',
+    (bolha) => bolha.body.trim() !== '' && (bolha.media === undefined || midiaAceitaLegenda(bolha.media)),
   );
   let corpo = body;
   if (variacoes !== undefined && textoVaiAoCliente) {
@@ -1978,7 +2059,8 @@ async function sendFixedOutbound(
     jobId: job.id,
     channelSessionId,
     body: corpo,
-    // #5475 — só o áudio troca a chave; nos demais a cadeia usa o `body` final.
+    // #5475 — quando o texto não sai (áudio, figurinha, nota de vídeo), a chave
+    // é o arquivo; nos demais a cadeia usa o `body` final.
     ...(textoVaiAoCliente ? {} : { chaveDeRepeticao: chaveDaCopia({ body: corpo, midia: midiasDoEnvio[0] }) }),
     optedOutThisTurn,
     crmDailyLimit: null,
@@ -2046,7 +2128,14 @@ async function sendFixedOutbound(
               ...(modelo !== undefined ? { template: modelo } : {}),
               // #2734/#5277 — a mídia da bolha: o `body` dela é a LEGENDA.
               ...(bolha.media !== undefined
-                ? { media: { url: bolha.media.url, mime: bolha.media.mime, type: bolha.media.type } }
+                ? {
+                    media: {
+                      url: bolha.media.url,
+                      mime: bolha.media.mime,
+                      type: bolha.media.type,
+                      ...(bolha.media.comoNotaDeVideo ? { comoNotaDeVideo: true as const } : {}),
+                    },
+                  }
                 : {}),
             });
             // Bolha que não saiu interrompe a sequência: a próxima tentativa do

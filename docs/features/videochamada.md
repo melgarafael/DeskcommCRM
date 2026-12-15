@@ -178,7 +178,7 @@ telas discordarem.
 9. Retorno: falha de envio mostra "Não consegui enviar o link. Copie e cole na
    conversa." — o caminho de volta é copiar, não desistir.
 10. i18n: toda chave nova tem `es` no `lib/i18n/dicionario.ts` (guarda
-    `i18n-espanhol-cobre-a-tela`); `en` degrada para português (decisão 18.2).
+    `i18n-espanhol-cobre-a-tela`); `en` usa o catálogo e cai para português quando uma frase ainda não está traduzida.
 
 ## Mapa
 

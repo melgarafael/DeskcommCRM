@@ -15,6 +15,8 @@ import {
   type SignupComConviteInput,
 } from "@/lib/auth/schemas";
 import { verifyInviteToken } from "@/lib/auth/invite-token";
+import { validarSenhaComContexto } from "@/lib/auth/senha-contextual";
+import { parseAcceptLanguage } from "@/lib/i18n/idiomas";
 import { criarContaDeConvite, lerConfigPublicaDoGoTrue } from "@/lib/auth/convite-no-gotrue";
 import { modoDeCadastro } from "@/lib/auth/politica-de-cadastro";
 import { audit, hashEmail } from "@/lib/audit";
@@ -147,6 +149,7 @@ export async function signUp(
   // aqui não é erro do usuário — é tentativa de entrar em organização alheia
   // colando um token que chegou para outra pessoa.
   let convite: string | null = null;
+  let conviteOrgId: string | null = null;
   if (temConvite && inviteToken) {
     const payload = verifyInviteToken(inviteToken);
     if (!payload) {
@@ -156,6 +159,7 @@ export async function signUp(
       return { ok: false, error: "validation_error", details: { invite: ["email_divergente"] } };
     }
     convite = inviteToken;
+    conviteOrgId = payload.organization_id;
   }
 
   // ── A AUTORIDADE da política de cadastro ──────────────────────────────────
@@ -172,6 +176,16 @@ export async function signUp(
       userAgent,
     });
     return { ok: false, error: "somente_convite" };
+  }
+
+  const erroDeContexto = await validarSenhaComContexto({
+    senha: parsed.data.password,
+    email: parsed.data.email,
+    organizationId: conviteOrgId,
+    idioma: pistas?.idioma ?? parseAcceptLanguage(hdrs.get("accept-language")),
+  });
+  if (erroDeContexto) {
+    return { ok: false, error: "validation_error", details: { password: [erroDeContexto] } };
   }
 
   const planoEscolhido = !convite && "cobranca_plan_id" in parsed.data ? parsed.data.cobranca_plan_id : undefined;

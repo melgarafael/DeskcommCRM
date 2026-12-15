@@ -87,6 +87,11 @@ describe("aparenciaDeSettings — ler o jsonb sem confiar nele", () => {
     expect(lida.raio).toBe("medio");
     expect(lida.cor_secundaria).toBeNull();
   });
+
+  it("densidade espaçosa volta como foi gravada; densidade desconhecida cai em confortável", () => {
+    expect(aparenciaDeSettings({ aparencia: { densidade: "espacosa" } }).densidade).toBe("espacosa");
+    expect(aparenciaDeSettings({ aparencia: { densidade: "gigante" } }).densidade).toBe(AJUSTES_PADRAO.densidade);
+  });
 });
 
 describe("atributosDaAparencia — o que o marcador de /app carrega", () => {
@@ -118,6 +123,15 @@ describe("atributosDaAparencia — o que o marcador de /app carrega", () => {
       atributosDaAparencia({ ...AJUSTES_PADRAO, template: "aurora", densidade: "confortavel", efeitos: "completo" }),
     ).toEqual({ "data-aparencia": "aurora" });
   });
+
+  it("densidade espaçosa emite data-aparencia-densidade=espacosa", () => {
+    expect(
+      atributosDaAparencia({ ...AJUSTES_PADRAO, template: "estudio", densidade: "espacosa" }),
+    ).toEqual({
+      "data-aparencia": "estudio",
+      "data-aparencia-densidade": "espacosa",
+    });
+  });
 });
 
 describe("cssDaCorSecundaria", () => {
@@ -133,11 +147,11 @@ describe("cssDaCorSecundaria", () => {
   });
 });
 
-describe("catálogo — os 11 templates", () => {
-  it("são onze, com id único no formato de atributo", () => {
-    expect(TEMPLATES).toHaveLength(11);
+describe("catálogo — os 12 templates", () => {
+  it("são doze, com id único no formato de atributo", () => {
+    expect(TEMPLATES).toHaveLength(12);
     const ids = TEMPLATES.map((t) => t.id);
-    expect(new Set(ids).size).toBe(11);
+    expect(new Set(ids).size).toBe(12);
     for (const id of ids) expect(id).toMatch(/^[a-z][a-z0-9-]{1,31}$/);
   });
 

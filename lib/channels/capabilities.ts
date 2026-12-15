@@ -35,6 +35,7 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // É a linha que conversa com um APARELHO pareado: a agenda salva no
     // celular está lá dentro, e o `contacts/all` a devolve paginada (#2736).
     phonebook: true,
+    whatsappLabels: true,
     // Status é do WhatsApp com aparelho atrás: só a linha por QR tem o
     // endpoint de publicação. Ver `publishStatus` em `./types`.
     statusUpdates: true,
@@ -43,6 +44,9 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     reportaConversao: false,
     // O visto azul por id de mensagem (#5015): o NOWEB sem store só marca assim.
     marcaLidasPorMensagem: true,
+    confirmaAckPorMensagem: true,
+    figurinha: true,
+    notaDeVideo: true,
   },
   // Hetero-restrição: não me banem, mas a Meta me proíbe e me cobra.
   meta_cloud: {
@@ -62,6 +66,7 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // Nenhuma destas linhas conversa com um aparelho pareado — não existe
     // agenda de celular a ler, e dizer `true` aqui seria um botão que só falha.
     phonebook: false,
+    whatsappLabels: false,
     // A API oficial não tem endpoint de Status: o gesto só existe no app do
     // WhatsApp, atrás de um aparelho pareado. Declarar `true` aqui ofereceria
     // um botão que sempre falha (ver `publishStatus` em `./types`).
@@ -70,6 +75,9 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // (conjunto de dados + token). Declarar `true` ofereceria uma chave que não envia nada.
     reportaConversao: false,
     marcaLidasPorMensagem: false,
+    confirmaAckPorMensagem: false,
+    figurinha: false,
+    notaDeVideo: false,
   },
   // Mesma hetero-restrição do canal oficial, por baixo: é um BSP: a WABA é da
   // Meta, os templates são aprovados pela Meta e a janela de 24h é da Meta. O
@@ -126,6 +134,7 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // Nenhuma destas linhas conversa com um aparelho pareado — não existe
     // agenda de celular a ler, e dizer `true` aqui seria um botão que só falha.
     phonebook: false,
+    whatsappLabels: false,
     // A API oficial não tem endpoint de Status: o gesto só existe no app do
     // WhatsApp, atrás de um aparelho pareado. Declarar `true` aqui ofereceria
     // um botão que sempre falha (ver `publishStatus` em `./types`).
@@ -134,6 +143,9 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // (conjunto de dados + token). Declarar `true` ofereceria uma chave que não envia nada.
     reportaConversao: false,
     marcaLidasPorMensagem: false,
+    confirmaAckPorMensagem: false,
+    figurinha: false,
+    notaDeVideo: false,
   },
   zernio: {
     freeformOutsideWindow: false,
@@ -154,6 +166,7 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // Nenhuma destas linhas conversa com um aparelho pareado — não existe
     // agenda de celular a ler, e dizer `true` aqui seria um botão que só falha.
     phonebook: false,
+    whatsappLabels: false,
     // A API oficial não tem endpoint de Status: o gesto só existe no app do
     // WhatsApp, atrás de um aparelho pareado. Declarar `true` aqui ofereceria
     // um botão que sempre falha (ver `publishStatus` em `./types`).
@@ -162,6 +175,9 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // conversa (`reportConversion` no adapter, `../zernio/conversoes.ts`).
     reportaConversao: true,
     marcaLidasPorMensagem: false,
+    confirmaAckPorMensagem: false,
+    figurinha: false,
+    notaDeVideo: false,
   },
   // Parceiro homologado pela Meta que espelha a Cloud API (recorte do #1130):
   // a WABA, a janela de 24h e o custo são da Meta. O parceiro muda o TRANSPORTE
@@ -187,6 +203,7 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // Nenhuma destas linhas conversa com um aparelho pareado — não existe
     // agenda de celular a ler, e dizer `true` aqui seria um botão que só falha.
     phonebook: false,
+    whatsappLabels: false,
     // A API oficial não tem endpoint de Status: o gesto só existe no app do
     // WhatsApp, atrás de um aparelho pareado. Declarar `true` aqui ofereceria
     // um botão que sempre falha (ver `publishStatus` em `./types`).
@@ -195,6 +212,9 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // (conjunto de dados + token). Declarar `true` ofereceria uma chave que não envia nada.
     reportaConversao: false,
     marcaLidasPorMensagem: false,
+    confirmaAckPorMensagem: false,
+    figurinha: false,
+    notaDeVideo: false,
   },
   /**
    * Bot do Telegram (Bot API, o robô do @BotFather — issue #3440).
@@ -244,12 +264,16 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // Nenhuma destas linhas conversa com um aparelho pareado — não existe
     // agenda de celular a ler, e dizer `true` aqui seria um botão que só falha.
     phonebook: false,
+    whatsappLabels: false,
     // Status é do WhatsApp: não existe neste canal.
     statusUpdates: false,
     // A conversão de venda volta à Meta pela conversa de WhatsApp; o robô do
     // Telegram não tem ponte, e `true` ofereceria uma chave que não envia nada.
     reportaConversao: false,
     marcaLidasPorMensagem: false,
+    confirmaAckPorMensagem: false,
+    figurinha: false,
+    notaDeVideo: false,
   },
   /**
    * Chat no site (Spec 36, F1): o widget no próprio site da empresa.
@@ -273,9 +297,13 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     podeReagir: false,
     transmissao: false,
     phonebook: false,
+    whatsappLabels: false,
     statusUpdates: false,
     reportaConversao: false,
     marcaLidasPorMensagem: false,
+    confirmaAckPorMensagem: false,
+    figurinha: false,
+    notaDeVideo: false,
   },
 };
 
@@ -599,6 +627,22 @@ export function canalMarcaLidasPorMensagem(provider: string | null | undefined):
   }
 }
 
+/**
+ * O canal desta conexão grava o `ack` de entrega POR MENSAGEM? É a pergunta que
+ * o sinal de envio sem ack (`./sinal-do-envio-sem-ack.ts`) faz antes de contar
+ * qualquer coisa. Falso para provider fora da matriz, como
+ * `canalMarcaLidasPorMensagem`: na dúvida, um canal que talvez não preencha o
+ * `ack` não vira alarme — falso alarme em massa ensina o operador a ignorá-lo.
+ */
+export function canalConfirmaAckPorMensagem(provider: string | null | undefined): boolean {
+  if (!transportaMensagem(provider)) return false;
+  try {
+    return capabilitiesOf(provider as ProviderDeMensagem).confirmaAckPorMensagem;
+  } catch {
+    return false;
+  }
+}
+
 export function capabilitiesOf(provider: ChannelProvider): ChannelCapabilities {
   const caps = CHANNEL_CAPABILITIES[provider as ProviderDeMensagem];
   // Fail-closed: provider fora da matriz não herda o default do WAHA. O tipo
@@ -617,4 +661,22 @@ export function capabilitiesOf(provider: ChannelProvider): ChannelCapabilities {
  */
 export function ingestaoLeCitacaoDoAviso(provider: string | null | undefined): boolean {
   return provider === "waha";
+}
+
+/**
+ * Figurinha e nota de vídeo do canal (`lib/messaging/media/enviar-como.ts`).
+ * Fail-closed como as vizinhas: provider fora da matriz, ou que não transporta
+ * mensagem, não entrega nenhuma das duas — e aí o arquivo sai como imagem ou
+ * vídeo comum, nunca como recusa.
+ */
+export function capacidadesDeMidiaDoCanal(
+  provider: string | null | undefined,
+): Pick<ChannelCapabilities, "figurinha" | "notaDeVideo"> {
+  if (!transportaMensagem(provider)) return { figurinha: false, notaDeVideo: false };
+  try {
+    const caps = capabilitiesOf(provider as ProviderDeMensagem);
+    return { figurinha: caps.figurinha, notaDeVideo: caps.notaDeVideo };
+  } catch {
+    return { figurinha: false, notaDeVideo: false };
+  }
 }

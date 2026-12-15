@@ -61,15 +61,23 @@ describe("casePromiseGate — retorno do assistente com os casos DESLIGADOS (#29
     expect(verdict.pass).toBe(true);
   });
 
-  it("passa: promessa de HUMANO segue liberada sem casos (não é o alvo deste gate)", () => {
+  it("veta: promessa de PASSAGEM sem casos e sem passagem no turno (#5525)", () => {
+    // Antes do #5525 este era o controle "promessa de HUMANO segue liberada sem
+    // casos" — o próprio defeito: o aviso saía sem `request_human_handoff`. Agora
+    // a família de PASSAGEM é cobrada; a de RETORNO continua no `followup`. O
+    // campo é informado porque só o turno de inbound arma este freio (#5525, CR).
     const verdict = casePromiseGate.evaluate(
       ctx({
         casesEnabled: false,
+        handoffFeitoNesteTurno: false,
         body: "vou verificar com a equipe e te retorno",
         followup: RETORNO_SEM_FOLLOWUP,
       }),
     );
-    expect(verdict.pass).toBe(true);
+    expect(verdict.pass).toBe(false);
+    if (!verdict.pass) {
+      expect(verdict.code).toBe("handoff_promise_without_handoff");
+    }
   });
 
   it("veta sem ensinar ferramenta inexistente quando o agente não tem schedule_followup", () => {

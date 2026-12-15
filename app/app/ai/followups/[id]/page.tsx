@@ -1,3 +1,4 @@
+import { assistenteHabilitado } from "@/lib/assistente-gerencial/habilitado";
 import { notFound, redirect } from "next/navigation";
 
 import { carregarFluxoParaEdicao } from "@/lib/followup/editar";
@@ -5,6 +6,7 @@ import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { createClient } from "@/lib/supabase/server";
 import { FlowBuilder } from "./_components/FlowBuilder";
+import { CanvasPageFrame } from "@/components/visual/CanvasPageFrame";
 
 export const dynamic = "force-dynamic";
 
@@ -32,9 +34,13 @@ export default async function FollowupFlowBuilderPage({
   // Roteiro de atendimento não abre no editor de follow-up (prova do #1130).
   if (!flow || flow.surface === "atendimento") notFound();
 
+  const sessaoIA = await assistenteHabilitado(activeOrg.orgId)
+    ? { organizacao: activeOrg.orgId, usuario: user.id }
+    : undefined;
+
   return (
-    <div className="flex h-full flex-col">
-      <FlowBuilder flowId={id} initialData={flow} />
-    </div>
+    <CanvasPageFrame>
+      <FlowBuilder sessaoIA={sessaoIA} flowId={id} initialData={flow} />
+    </CanvasPageFrame>
   );
 }

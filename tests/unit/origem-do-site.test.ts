@@ -214,6 +214,174 @@ describe("a estampagem no contato", () => {
     expect(metadataGravado(chamadas)).not.toHaveProperty("fbc");
   });
 
+  it("cookies do Pixel (#5391): fbc do cookie vence o remontado do fbclid e fbp é gravado junto", async () => {
+    const cookieFbc = `fb.2.1700000000123.${FBCLID}`;
+    const cookieFbp = "fb.1.1700000000123.1098115397";
+    const { admin, chamadas } = bancoDeMentira();
+    await estamparOrigemDaPagina(admin, "org-1", "contato-1", {
+      utm: { utm_source: "ig", fbclid: FBCLID },
+      capturadaEm: "2026-11-20T12:07:30.000Z",
+      cliqueEm: "2026-11-20T12:00:00.000Z",
+      cookiesDoPixel: { fbc: cookieFbc, fbp: cookieFbp },
+    });
+    expect(metadataGravado(chamadas)).toMatchObject({
+      fbclid: FBCLID,
+      fbc: cookieFbc,
+      fbp: cookieFbp,
+    });
+  });
+
+  it("cookie fbc de clique velho perde para o fbclid novo do clique atual; fbp permanece (C10)", async () => {
+    const fbclidNovo = "IwZXh0bgCliqueNovo_aem_Sintetico999";
+    const cookieFbcVelho = "fb.1.1690000000000.IwZXh0bgCliqueVelho_aem_Antigo111";
+    const cookieFbp = "fb.1.1700000000123.1098115397";
+    const { admin, chamadas } = bancoDeMentira();
+    await estamparOrigemDaPagina(admin, "org-1", "contato-1", {
+      utm: { utm_source: "ig", fbclid: fbclidNovo },
+      capturadaEm: "2026-11-20T12:07:30.000Z",
+      cliqueEm: "2026-11-20T12:00:00.000Z",
+      cookiesDoPixel: { fbc: cookieFbcVelho, fbp: cookieFbp },
+    });
+    expect(metadataGravado(chamadas)).toMatchObject({
+      fbclid: fbclidNovo,
+      fbc: `fb.1.${Date.parse("2026-11-20T12:00:00.000Z")}.${fbclidNovo}`,
+      fbp: cookieFbp,
+    });
+  });
+
+  it("cookie fbc com o mesmo fbclid (mesmo contendo ponto na cauda) mantém o timestamp do cookie (C10)", async () => {
+    const fbclidComPonto = "IwAR.parte1.parte2_Sintetico";
+    const cookieFbc = `fb.2.1700000000123.${fbclidComPonto}`;
+    const { admin, chamadas } = bancoDeMentira();
+    await estamparOrigemDaPagina(admin, "org-1", "contato-1", {
+      utm: { utm_source: "ig", fbclid: fbclidComPonto },
+      capturadaEm: "2026-11-20T12:07:30.000Z",
+      cliqueEm: "2026-11-20T12:00:00.000Z",
+      cookiesDoPixel: { fbc: cookieFbc },
+    });
+    expect(metadataGravado(chamadas).fbc).toBe(cookieFbc);
+  });
+
+  it("cookie fbc com sufixo da Meta (8 ou 2 legado) e mesmo fbclid vence o remontado e preserva o sufixo (C10/C13)", async () => {
+    for (const sufixo of ["ABcD_9-z", "AB"]) {
+      const cookieFbc = `fb.2.1700000000123.${FBCLID}.${sufixo}`;
+      const cookieFbp = `fb.1.1700000000123.1098115397.${sufixo}`;
+      const { admin, chamadas } = bancoDeMentira();
+      await estamparOrigemDaPagina(admin, "org-1", "contato-1", {
+        utm: { utm_source: "ig", fbclid: FBCLID },
+        capturadaEm: "2026-11-20T12:07:30.000Z",
+        cliqueEm: "2026-11-20T12:00:00.000Z",
+        cookiesDoPixel: { fbc: cookieFbc, fbp: cookieFbp },
+      });
+      expect(metadataGravado(chamadas)).toMatchObject({
+        fbclid: FBCLID,
+        fbc: cookieFbc,
+        fbp: cookieFbp,
+      });
+    }
+
+    const fbclid512 = "A".repeat(512);
+    const cookieFbc512 = `fb.2.1700000000123.${fbclid512}.ABcDEFGh`;
+    const { admin, chamadas } = bancoDeMentira();
+    await estamparOrigemDaPagina(admin, "org-1", "contato-1", {
+      utm: { utm_source: "ig", fbclid: fbclid512 },
+      capturadaEm: "2026-11-20T12:07:30.000Z",
+      cliqueEm: "2026-11-20T12:00:00.000Z",
+      cookiesDoPixel: { fbc: cookieFbc512 },
+    });
+    expect(metadataGravado(chamadas).fbc).toBe(cookieFbc512);
+  });
+
+  it("cookie fbc com sufixo da Meta mas fbclid diferente (ou sufixo inválido) perde para o remontado (C10/C13)", async () => {
+    const fbclidNovo = "IwZXh0bgCliqueNovo_aem_Sintetico999";
+    const cookieFbcOutroClique = "fb.1.1690000000000.IwZXh0bgCliqueVelho_aem_Antigo111.ABcDEFGh";
+    const cookieFbpComSufixo = "fb.1.1700000000123.1098115397.ABcDEFGh";
+    const { admin, chamadas } = bancoDeMentira();
+    await estamparOrigemDaPagina(admin, "org-1", "contato-1", {
+      utm: { utm_source: "ig", fbclid: fbclidNovo },
+      capturadaEm: "2026-11-20T12:07:30.000Z",
+      cliqueEm: "2026-11-20T12:00:00.000Z",
+      cookiesDoPixel: { fbc: cookieFbcOutroClique, fbp: cookieFbpComSufixo },
+    });
+    expect(metadataGravado(chamadas)).toMatchObject({
+      fbclid: fbclidNovo,
+      fbc: `fb.1.${Date.parse("2026-11-20T12:00:00.000Z")}.${fbclidNovo}`,
+      fbp: cookieFbpComSufixo,
+    });
+
+    for (const sufixoInvalido of ["A", "ABcDEFGh9", "ab~cd"]) {
+      const { admin: admin2, chamadas: chamadas2 } = bancoDeMentira();
+      await estamparOrigemDaPagina(admin2, "org-1", "contato-1", {
+        utm: { utm_source: "ig", fbclid: fbclidNovo },
+        capturadaEm: "2026-11-20T12:07:30.000Z",
+        cliqueEm: "2026-11-20T12:00:00.000Z",
+        cookiesDoPixel: { fbc: `fb.2.1700000000123.${fbclidNovo}.${sufixoInvalido}` },
+      });
+      expect(metadataGravado(chamadas2).fbc).toBe(
+        `fb.1.${Date.parse("2026-11-20T12:00:00.000Z")}.${fbclidNovo}`,
+      );
+    }
+  });
+
+  it("sem fbclid no clique, o fbc do cookie entra normalmente (C10)", async () => {
+    const cookieFbc = `fb.1.1700000000123.${FBCLID}`;
+    const { admin, chamadas } = bancoDeMentira();
+    await estamparOrigemDaPagina(admin, "org-1", "contato-1", {
+      utm: { utm_source: "ig" },
+      capturadaEm: "2026-11-20T12:07:30.000Z",
+      cliqueEm: "2026-11-20T12:00:00.000Z",
+      cookiesDoPixel: { fbc: cookieFbc },
+    });
+    expect(metadataGravado(chamadas).fbc).toBe(cookieFbc);
+  });
+
+  it("cookie fbc inválido cai de volta no fbc remontado pelo fbclid e mantém fbp válido", async () => {
+    const cookieFbp = "fb.1.1700000000123.1098115397";
+    const { admin, chamadas } = bancoDeMentira();
+    await estamparOrigemDaPagina(admin, "org-1", "contato-1", {
+      utm: { utm_source: "ig", fbclid: FBCLID },
+      capturadaEm: "2026-11-20T12:07:30.000Z",
+      cliqueEm: "2026-11-20T12:00:00.000Z",
+      cookiesDoPixel: { fbc: "invalido", fbp: cookieFbp },
+    });
+    expect(metadataGravado(chamadas).fbc).toBe(
+      `fb.1.${Date.parse("2026-11-20T12:00:00.000Z")}.${FBCLID}`,
+    );
+    expect(metadataGravado(chamadas).fbp).toBe(cookieFbp);
+  });
+
+  it("origem deduzida pelo horário nunca grava fbc nem fbp, mesmo se chegarem em cookiesDoPixel ou utm (#5391)", async () => {
+    const cookieFbc = `fb.1.1700000000123.${FBCLID}`;
+    const cookieFbp = "fb.1.1700000000123.1098115397";
+    const { admin, chamadas } = bancoDeMentira();
+    await estamparOrigemDaPagina(
+      admin,
+      "org-1",
+      "contato-1",
+      {
+        utm: { utm_source: "ig", fbclid: FBCLID, fbc: cookieFbc, fbp: cookieFbp },
+        capturadaEm: "2026-11-20T12:07:30.000Z",
+        cookiesDoPixel: { fbc: cookieFbc, fbp: cookieFbp },
+      },
+      { inferidaPor: "horario", sourceAnterior: "whatsapp" },
+    );
+    expect(metadataGravado(chamadas)).not.toHaveProperty("fbc");
+    expect(metadataGravado(chamadas)).not.toHaveProperty("fbp");
+    expect(metadataGravado(chamadas).origem_inferida_por).toBe("horario");
+  });
+
+  it("CHAVES_DE_UTM e normalizarUtm continuam só com chaves de campanha (sem fbc nem fbp)", () => {
+    expect(CHAVES_DE_UTM).not.toContain("fbc");
+    expect(CHAVES_DE_UTM).not.toContain("fbp");
+    expect(
+      normalizarUtm({
+        utm_source: "meta",
+        fbc: `fb.1.1700000000123.${FBCLID}`,
+        fbp: "fb.1.1700000000123.1098115397",
+      }),
+    ).toEqual({ utm_source: "meta" });
+  });
+
   it("devolve false e não lança quando o banco recusa", async () => {
     const { admin } = bancoDeMentira({ message: "permission denied" });
     await expect(

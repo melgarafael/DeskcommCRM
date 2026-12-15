@@ -136,23 +136,40 @@ function comoObjeto(rawBody: string): Record<string, unknown> | null {
   }
 }
 
+interface EntregaRecusada {
+  sessao: MetaWebhookSession;
+  token: string;
+  rawBody: string;
+  headers: Headers;
+  requestId: string;
+}
+
 /**
  * Arquiva a recusa e avisa a Central. Nunca lança — ver o cabeçalho.
  */
 export async function registrarRecusaDoWebhookMeta(
   admin: SupabaseClient,
-  entrada: {
-    sessao: MetaWebhookSession;
-    token: string;
-    rawBody: string;
-    headers: Headers;
+  entrada: EntregaRecusada & {
     /** Nomes dos campos recusados — o VALOR recusado é dado de cliente e não vai para o arquivo. */
     campos: readonly string[];
-    requestId: string;
   },
 ): Promise<RecusaRegistradaDoWebhookMeta> {
-  const id = idDaEntrega(entrada.sessao.organizationId, entrada.token, entrada.rawBody);
   const motivo = `${MOTIVO_DO_CONTRATO_VIOLADO}: ${entrada.campos.join(", ")}`;
+  const arquivada = await arquivarEntregaDaMeta(admin, entrada, motivo);
+  const aviso = await abrirAvisoDaRecusa(admin, entrada.sessao.organizationId);
+  return { ...arquivada, aviso };
+}
+
+/**
+ * Guarda o corpo cru de uma entrega que respondeu 200 sem entrar: a Meta não a
+ * manda de novo, então esta linha é a única cópia. Nunca lança.
+ */
+export async function arquivarEntregaDaMeta(
+  admin: SupabaseClient,
+  entrada: EntregaRecusada,
+  motivo: string,
+): Promise<Pick<RecusaRegistradaDoWebhookMeta, "logId" | "arquivo">> {
+  const id = idDaEntrega(entrada.sessao.organizationId, entrada.token, entrada.rawBody);
 
   let arquivo: RecusaRegistradaDoWebhookMeta["arquivo"] = "falhou";
   try {
@@ -172,12 +189,13 @@ export async function registrarRecusaDoWebhookMeta(
         // A assinatura CONFERIU (a rota só chega aqui depois do HMAC): `false`
         // aqui mandaria quem investiga procurar um segredo errado que não existe.
         valid_signature: true,
-        // Sem `event_type` de provedor: o payload não chegou a ser classificado,
-        // e inventar um nome seria mentir sobre o fio.
+        // Sem `event_type` de provedor: a entrega é um lote, e o payload recusado
+        // pelo contrato nem chegou a ser classificado — inventar um nome seria
+        // mentir sobre o fio.
         event_type: null,
         external_id: null,
         status: "error",
-        error_message: motivo,
+        error_message: motivo.slice(0, 500),
         attempts: 0,
       })
       .select("id")
@@ -204,8 +222,7 @@ export async function registrarRecusaDoWebhookMeta(
     });
   }
 
-  const aviso = await abrirAvisoDaRecusa(admin, entrada.sessao.organizationId);
-  return { logId: id, arquivo, aviso };
+  return { logId: id, arquivo };
 }
 
 /**

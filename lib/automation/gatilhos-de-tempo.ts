@@ -33,7 +33,18 @@
  * Este módulo é PURO de propósito — não importa cliente de banco, env nem fuso.
  * O schema da API, o editor de regras (que roda no NAVEGADOR) e a varredura
  * leem a mesma configuração daqui.
+ *
+ * ═══ E QUANDO? (#4595, saída 2) ═══
+ *
+ * A espera diz HÁ QUANTO TEMPO; ela não diz em que dia da semana nem a que hora
+ * o aviso pode sair — até aqui a primeira rodada da varredura depois do prazo
+ * disparava, fosse 3h de domingo ou meio-dia de terça. `agenda` (opcional) é a
+ * janela de relógio da regra, no fuso da organização: "só na sexta às 18h". A
+ * leitura mora em `lib/automation/gatilho-de-agenda.ts` (puro, o mesmo do
+ * editor) e a decisão "é hora agora?" em `eHoraDoDisparoDaAgenda`
+ * (`lib/automation/cron-de-data.ts`). Ausente é o comportamento de sempre.
  */
+import { lerAgendaDoGatilho, type AgendaDoGatilho } from "./gatilho-de-agenda";
 
 /** O nome do gatilho de silêncio no `event_log`, na regra e no rótulo da tela. */
 export const GATILHO_SILENCIO = "lead.silent_for";
@@ -111,6 +122,16 @@ export interface ConfigDoSilencio {
    * de mensagem já aplicam — `lib/agenda/protecao-followup.ts`).
    */
   proteger_pela_agenda: boolean;
+  /**
+   * QUANDO a varredura pode disparar (#4595, saída 2): dia da semana + hora no
+   * fuso da organização.
+   *
+   * AUSENTE é o modo de sempre — a primeira rodada depois de cumprido o prazo
+   * dispara, em qualquer dia e hora. A chave só aparece quando a regra escolhe
+   * um relógio, e é por isso que ela é opcional: regra gravada antes desta
+   * feature não ganha um campo novo, e o comportamento dela não muda.
+   */
+  agenda?: AgendaDoGatilho;
 }
 
 /** O que a regra guarda em `automation_rules.trigger_config` — etapa parada. */
@@ -121,6 +142,8 @@ export interface ConfigDaEtapaParada {
   /** Recorte de etapa. `null` = qualquer etapa. */
   stage_id: string | null;
   proteger_pela_agenda: boolean;
+  /** Mesma janela de relógio do silêncio (#4595) — ver `ConfigDoSilencio.agenda`. */
+  agenda?: AgendaDoGatilho;
 }
 
 function textoOuNulo(v: unknown): string | null {
@@ -147,10 +170,16 @@ export function configDoSilencio(bruto: unknown): ConfigDoSilencio | null {
     direcao,
     pipeline_id: pipelineId,
     proteger_pela_agenda: proteger,
+    agenda: agendaBruta,
   } = bruto as Record<string, unknown>;
   if (typeof direcao !== "string" || !(DIRECOES_DO_SILENCIO as readonly string[]).includes(direcao)) {
     return null;
   }
+  // Agenda torta derruba SÓ esta regra (a varredura roda para todas as
+  // organizações): `null` aqui é a mesma resposta de qualquer outra linha torta.
+  const leituraDaAgenda = lerAgendaDoGatilho(agendaBruta);
+  if (leituraDaAgenda.estado === "invalida") return null;
+  const agenda = leituraDaAgenda.estado === "ok" ? leituraDaAgenda.agenda : null;
   // Dias e horas juntos seriam duas janelas para o mesmo disparo e não há como
   // dizer qual vale; nenhum dos dois é regra sem janela. Os dois casos recusam.
   const temDias = dias !== undefined && dias !== null;
@@ -178,21 +207,30 @@ export function configDoSilencio(bruto: unknown): ConfigDoSilencio | null {
     direcao: direcao as DirecaoDoSilencio,
     pipeline_id: textoOuNulo(pipelineId),
     proteger_pela_agenda: booleano(proteger),
+    ...(agenda ? { agenda } : {}),
   };
 }
 
 export function configDaEtapaParada(bruto: unknown): ConfigDaEtapaParada | null {
   if (!bruto || typeof bruto !== "object" || Array.isArray(bruto)) return null;
-  const { dias, pipeline_id: pipelineId, stage_id: stageId, proteger_pela_agenda: proteger } =
-    bruto as Record<string, unknown>;
+  const {
+    dias,
+    pipeline_id: pipelineId,
+    stage_id: stageId,
+    proteger_pela_agenda: proteger,
+    agenda: agendaBruta,
+  } = bruto as Record<string, unknown>;
   if (!Number.isInteger(dias)) return null;
   const n = dias as number;
   if (n < DIAS_MIN || n > DIAS_MAX) return null;
+  const leituraDaAgenda = lerAgendaDoGatilho(agendaBruta);
+  if (leituraDaAgenda.estado === "invalida") return null;
   return {
     dias: n,
     pipeline_id: textoOuNulo(pipelineId),
     stage_id: textoOuNulo(stageId),
     proteger_pela_agenda: booleano(proteger),
+    ...(leituraDaAgenda.estado === "ok" ? { agenda: leituraDaAgenda.agenda } : {}),
   };
 }
 
