@@ -2,7 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 
 import { logger } from "@/lib/logger";
 
-import { criarIngestDeGrupoDb, gravarMensagemDeGrupo, type EntradaDeGrupo, type IngestDeGrupoDb } from "./ingest";
+import {
+  criarIngestDeGrupoDb,
+  garantirConversaDoGrupo,
+  gravarMensagemDeGrupo,
+  type EntradaDeGrupo,
+  type IngestDeGrupoDb,
+} from "./ingest";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const SESS = "22222222-2222-4222-8222-222222222222";
@@ -814,5 +820,65 @@ describe("criarIngestDeGrupoDb — ligarGrupoNovo (#5849)", () => {
       leitura: { channel_sessions: { data: null, error: { code: "42501", message: "sem permissão" } } },
     });
     await expect(criarIngestDeGrupoDb(admin as never).ligarGrupoNovo!(ORG, SESS, "1@g.us")).resolves.toBeNull();
+  });
+});
+
+/**
+ * #2103 — a conversa do grupo LIGADO nasce no "ligar", não na primeira
+ * mensagem. A régua é a mesma dos testes acima (contato + conversa do grupo +
+ * vínculo na linha); o que muda é QUANDO ela roda.
+ */
+describe("garantirConversaDoGrupo (#2103)", () => {
+  it("grupo ligado sem contato/conversa: cria os dois e vincula na linha", async () => {
+    const d = db(ligado({ subject: "Cliente A", contactId: null, conversationId: null }));
+    await expect(
+      garantirConversaDoGrupo(d, {
+        organizationId: ORG,
+        channelSessionId: SESS,
+        groupChatId: "1@g.us",
+        quando: "2026-12-13T12:00:00.000Z",
+      }),
+    ).resolves.toEqual({ contactId: "contato-g", conversationId: "conversa-g" });
+    expect(d.criarContatoDoGrupo).toHaveBeenCalledWith(ORG, "1@g.us", "Cliente A");
+    // O episódio começa no gesto de ligar — não no `now()` de quem chama.
+    expect(d.criarConversaDoGrupo).toHaveBeenCalledWith(ORG, SESS, "contato-g", "1@g.us", "2026-12-13T12:00:00.000Z");
+    expect(d.vincular).toHaveBeenCalledWith(ORG, "g1", "contato-g", "conversa-g");
+  });
+
+  it("ligar o MESMO grupo de novo (linha já vinculada) não cria segunda linha", async () => {
+    const d = db(ligado());
+    const e = { organizationId: ORG, channelSessionId: SESS, groupChatId: "1@g.us", quando: "2026-12-13T12:00:00.000Z" };
+    await expect(garantirConversaDoGrupo(d, e)).resolves.toEqual({ contactId: "c", conversationId: "v" });
+    await expect(garantirConversaDoGrupo(d, e)).resolves.toEqual({ contactId: "c", conversationId: "v" });
+    expect(d.criarContatoDoGrupo).not.toHaveBeenCalled();
+    expect(d.criarConversaDoGrupo).not.toHaveBeenCalled();
+    expect(d.vincular).not.toHaveBeenCalled();
+  });
+
+  it("grupo DESLIGADO: não cria nada (só os escolhidos entram na inbox)", async () => {
+    const d = db(null);
+    await expect(
+      garantirConversaDoGrupo(d, {
+        organizationId: ORG,
+        channelSessionId: SESS,
+        groupChatId: "1@g.us",
+        quando: "2026-12-13T12:00:00.000Z",
+      }),
+    ).resolves.toBeNull();
+    expect(d.criarContatoDoGrupo).not.toHaveBeenCalled();
+    expect(d.criarConversaDoGrupo).not.toHaveBeenCalled();
+  });
+
+  it("a leitura é da organização e do número de quem chamou (isolamento)", async () => {
+    const d = db(ligado({ contactId: null, conversationId: null }));
+    await garantirConversaDoGrupo(d, {
+      organizationId: ORG,
+      channelSessionId: SESS,
+      groupChatId: "1@g.us",
+      quando: "2026-12-13T12:00:00.000Z",
+    });
+    expect(d.grupoLigado).toHaveBeenCalledWith(ORG, SESS, "1@g.us");
+    expect(d.criarConversaDoGrupo.mock.calls[0]![0]).toBe(ORG);
+    expect(d.criarConversaDoGrupo.mock.calls[0]![1]).toBe(SESS);
   });
 });

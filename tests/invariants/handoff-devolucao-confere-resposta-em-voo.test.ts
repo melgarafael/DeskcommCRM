@@ -69,8 +69,22 @@ const banco = pgComoSupabase(pool);
  * pré-filtro: `estaComHumanoDuravel` confere o mesmo critério em memória.
  */
 let noMeio: (() => Promise<unknown>) | undefined;
+/**
+ * O fato que tem de acontecer DEPOIS da leitura da varredura e ANTES da RPC de
+ * UMA conversa. É onde cabe o modo "IA com o dono" ligado no meio do lote.
+ */
+let antesDaRpc: ((nome: string, args: Record<string, unknown>) => Promise<void>) | undefined;
 const doCron = {
-  rpc: (nome: string, args: Record<string, unknown>) => banco.rpc(nome, args),
+  async rpc(nome: string, args: Record<string, unknown>) {
+    if (antesDaRpc) await antesDaRpc(nome, args);
+    // A escrita por chave em `conversations.metadata` também é escrita da devolução.
+    if (nome === "fn_conversation_patch" && noMeio) {
+      const fato = noMeio;
+      noMeio = undefined;
+      await fato();
+    }
+    return banco.rpc(nome, args);
+  },
   from(tabela: string) {
     const vazio = { data: [], error: null };
     if (tabela === "ai_agents") {
@@ -84,11 +98,13 @@ const doCron = {
     const real = banco.from(tabela);
     return {
       insert: real.insert.bind(real),
-      // A limpeza de `force_human` é a primeira escrita da devolução: vem depois das
-      // leituras e antes de soltar o dono. É onde cabe o fato "do meio".
+      // O fato "do meio" cai na PRIMEIRA escrita da devolução, seja ela qual for:
+      // em `contacts` (`force_human`), em `conversations` ou pela RPC acima (a
+      // marca da retomada, #6117). Preso a uma tabela só, o gancho fica cego
+      // quando a ordem das escritas muda — e não avisa.
       update(valores: never) {
         const escrita = real.update(valores);
-        if (tabela !== "contacts" || !noMeio) return escrita;
+        if ((tabela !== "contacts" && tabela !== "conversations") || !noMeio) return escrita;
         const fato = noMeio;
         noMeio = undefined;
         const maybeSingle = escrita.maybeSingle.bind(escrita);
@@ -119,14 +135,17 @@ type Conversa = {
   metadata: Record<string, unknown>;
   force_human: boolean;
 };
-const conversa = async (): Promise<Conversa> =>
+const conversa = async (): Promise<Conversa> => conversaDe(conversaId);
+
+/** A mesma leitura, para quando o caso tem mais de uma conversa no lote. */
+const conversaDe = async (id: string): Promise<Conversa> =>
   (
     await pool.query(
       `select c.assigned_to_user_id dono, c.assignee_kind kind, c.status, c.bot_silenced_until::text silencio,
               c.metadata, k.force_human
          from conversations c join contacts k on k.id = c.contact_id
         where c.organization_id = $1 and c.id = $2`,
-      [org, conversaId],
+      [org, id],
     )
   ).rows[0];
 
@@ -184,6 +203,15 @@ async function esperaComAIa() {
   const c = await conversa();
   expect(c).toMatchObject({ dono: null, kind: "ai", status: "ai_handling", silencio: null, force_human: false });
   expect(c.metadata).toMatchObject({ outra_chave: "fica", ia_retomada: { por: "automatica" } });
+}
+
+/**
+ * O que a RPC direta deixa: o comando volta ao agente, mas `force_human` é do
+ * `retomada.ts` (o cron passa por lá; o `select fn_conversation_return_to_ai`
+ * não) — por isso esta expectativa não olha o contato.
+ */
+async function esperaComandoDeVolta() {
+  expect(await conversa()).toMatchObject({ dono: null, kind: "ai", status: "ai_handling", silencio: null });
 }
 
 beforeAll(async () => {
@@ -327,6 +355,72 @@ describe.each([
   });
 });
 
+/**
+ * #6120 — o modo "IA com o dono" ligado ENTRE a leitura do lote e a devolução.
+ *
+ * A varredura decide sobre a página lida no começo (`avaliarDevolucao`), e ligar
+ * o modo pela rota `conversations/[id]/ia-com-dono` grava só `metadata` e
+ * `bot_silenced_until`: dono, status e os três relógios seguem iguais, então a
+ * precondição da 9698 passava. Quem fecha a janela é a conferência de dentro da
+ * `fn_conversation_return_to_ai`, sob o lock da linha — e ela é por conversa:
+ * o item seguinte do MESMO lote também é conferido.
+ *
+ * Controle: sem dono o modo é inerte (`modoProtegeODono`), e a conversa é
+ * devolvida como sempre.
+ */
+describe("handoff-devolucao e o modo \"IA com o dono\" ligado no meio da varredura", () => {
+  /** O que a rota `ia-com-dono` grava ao ligar: só a chave, sem mexer em relógio. */
+  const ligarModo = (id: string) =>
+    pool.query(`update conversations set metadata = metadata || '{"ai_com_dono":true}' where id = $1`, [id]);
+
+  it("com dono: a conversa fica com o dono", async () => {
+    await emAtendimento(ana);
+    expect(await rodarCron(() => ligarModo(conversaId))).toMatchObject({ devolvidas: 0, falhas: 0 });
+    const c = await conversa();
+    expect(c).toMatchObject({ dono: ana, kind: "user", silencio: "infinity", force_human: true });
+    expect(c.metadata).toEqual({ outra_chave: "fica", ai_com_dono: true });
+  });
+
+  it("o item seguinte do mesmo lote também confere o modo", async () => {
+    await emAtendimento(ana);
+    const primeira = conversaId;
+    await emAtendimento(ana);
+    const segunda = conversaId;
+    expect(new Set([primeira, segunda]).size).toBe(2);
+    // Os helpers leem o global; a ordem do lote é por `id`, então quem é
+    // devolvido primeiro é medido, não suposto.
+    conversaId = primeira;
+
+    const naOrdem: string[] = [];
+    antesDaRpc = async (nome, args) => {
+      if (nome !== "fn_conversation_return_to_ai") return;
+      const id = args.p_conversation_id as string;
+      naOrdem.push(id);
+      // O lote já foi lido; no SEGUNDO item a pessoa liga o modo antes da RPC.
+      if (naOrdem.length === 2) await ligarModo(id);
+    };
+    let resultado: Awaited<ReturnType<typeof devolverHandoffsVencidos>>;
+    try {
+      resultado = await devolverHandoffsVencidos(doCron, "teste-handoff");
+    } finally {
+      antesDaRpc = undefined;
+    }
+
+    expect(naOrdem).toHaveLength(2);
+    expect(resultado).toMatchObject({ examinadas: 2, devolvidas: 1, falhas: 0 });
+    expect(await conversaDe(naOrdem[0]!)).toMatchObject({ dono: null, kind: "ai", status: "ai_handling" });
+    const barrada = await conversaDe(naOrdem[1]!);
+    expect(barrada).toMatchObject({ dono: ana, kind: "user", silencio: "infinity", force_human: true });
+    expect(barrada.metadata).toEqual({ outra_chave: "fica", ai_com_dono: true });
+  });
+
+  it("sem dono o modo é inerte: a conversa volta à IA", async () => {
+    await emAtendimento(null);
+    expect(await rodarCron(() => ligarModo(conversaId))).toMatchObject({ devolvidas: 1, falhas: 0 });
+    await esperaComAIa();
+  });
+});
+
 describe("fn_conversation_return_to_ai", () => {
   const devolver = async (esperado: string | null): Promise<boolean> =>
     (
@@ -359,6 +453,35 @@ describe("fn_conversation_return_to_ai", () => {
     );
     expect(rows[0].ok).toBe(false);
     await esperaComAPessoa(null);
+  });
+
+  it("modo \"IA com o dono\" ligado com dono: recusa", async () => {
+    await emAtendimento(ana);
+    await pool.query(`update conversations set metadata = metadata || '{"ai_com_dono":true}' where id = $1`, [
+      conversaId,
+    ]);
+    expect(await devolver(ana)).toBe(false);
+    const c = await conversa();
+    expect(c).toMatchObject({ dono: ana, kind: "user", silencio: "infinity" });
+    expect(c.metadata).toEqual({ outra_chave: "fica", ai_com_dono: true });
+  });
+
+  it("modo ligado SEM dono é inerte: devolve, a chave esquecida não prende a conversa", async () => {
+    await emAtendimento(null);
+    await pool.query(`update conversations set metadata = metadata || '{"ai_com_dono":true}' where id = $1`, [
+      conversaId,
+    ]);
+    expect(await devolver(null)).toBe(true);
+    await esperaComandoDeVolta();
+  });
+
+  it("só o booleano `true` liga: a string \"true\" não segura a devolução", async () => {
+    await emAtendimento(ana);
+    await pool.query(`update conversations set metadata = metadata || '{"ai_com_dono":"true"}' where id = $1`, [
+      conversaId,
+    ]);
+    expect(await devolver(ana)).toBe(true);
+    await esperaComandoDeVolta();
   });
 
   it.each([

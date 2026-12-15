@@ -685,9 +685,25 @@ async function chamarRpc(
   args: Record<string, unknown>,
 ): Promise<RespostaFalsa<unknown>> {
   const chaves = Object.keys(args);
+  // Lista vai como array do Postgres (`text[]`, `uuid[]`), MENOS onde a função
+  // pede `jsonb`: lá o PostgREST manda JSON, e `[]` como array do Postgres vira
+  // `'{}'::jsonb` — um objeto. `fn_conversation_patch` recusa isso (#6122).
+  const jsonb = new Set<string>();
+  if (chaves.some((k) => Array.isArray(args[k]))) {
+    const { rows } = await pool.query<{ nome: string }>(
+      `select a.nome
+         from pg_catalog.pg_proc p,
+              unnest(p.proargnames, coalesce(p.proallargtypes, p.proargtypes::oid[])) as a(nome, tipo)
+        where p.pronamespace = 'public'::regnamespace and p.proname = $1
+          and a.tipo in ('jsonb'::regtype, 'json'::regtype)`,
+      [nome],
+    );
+    for (const r of rows) jsonb.add(r.nome);
+  }
   const valores = chaves.map((k) => {
     const v = args[k];
-    return v !== null && typeof v === "object" && !Array.isArray(v) ? JSON.stringify(v) : v;
+    if (Array.isArray(v)) return jsonb.has(k) ? JSON.stringify(v) : v;
+    return v !== null && typeof v === "object" ? JSON.stringify(v) : v;
   });
   const nomeados = chaves.map((k, i) => `${k} => $${i + 1}`).join(", ");
   try {

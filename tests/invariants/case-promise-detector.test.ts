@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { detectHumanPromise } from "@/lib/agent-engine/guardrails/human-promise";
+import {
+  detectHumanHandoffPromise,
+  detectHumanPromise,
+} from "@/lib/agent-engine/guardrails/human-promise";
 
 /**
  * Wave 4 (spec 15 §10.2) — calibração do detector de promessa-de-humano. É o
@@ -35,6 +38,43 @@ const PROMISES: readonly string[] = [
   "sua solicitação sobre garantia está em análise pela equipe responsável",
   "isso está em análise pela nossa equipe",
   "seu caso ficou em análise com o responsável",
+  // #6094 — a DECISÃO entregue ao alvo humano, sem verbo de encaminhamento:
+  // "essa decisão é da equipe" passava pelo detector e o turno encerrava sem a
+  // passagem (medido em produção). O alvo é o destino da decisão, e é isso que
+  // o cliente lê.
+  "não consigo confirmar por aqui: essa decisão é da equipe",
+  "a decisão é do nosso responsável",
+  "essas decisões são da equipe",
+  "isso está na alçada do gerente",
+  "a autorização cabe ao setor",
+  "a aprovação fica com o responsável",
+  // #6094 — a alegação de posse que já era coberta e continua coberta; entra
+  // aqui para o léxico novo não a perder de vista na calibração.
+  "O seu pedido já está com a equipe",
+  // #6109 — a crase depois de cabe/pertence ("cabe à equipe" normaliza para
+  // "cabe a equipe") é a forma mais natural da promessa da #6094.
+  "essa decisão cabe à equipe",
+  // #6109 — com o cliente como objeto, "pode te/lhe ajudar" é promessa (a main
+  // já vetava); a recalibração tinha tirado "ajud" do ramo pode/podem inteiro.
+  "Nossa equipe pode te ajudar com isso",
+  "Um atendente pode lhe ajudar",
+];
+
+// #6109 — frases institucionais medidas no parecer de 12/12: NÃO prometem
+// passagem. A clínica fala do responsável legal do menor; a decisão é do
+// cliente e a equipe apenas fica à disposição; a aprovação é etapa de processo.
+// Ficam nas DUAS metades do detector (veto e família da AÇÃO): nenhuma delas
+// pode disparar `detectHumanPromise` nem `detectHumanHandoffPromise`.
+const INSTITUCIONAIS_6109: readonly string[] = [
+  "Menores de 18 anos precisam da autorização do responsável para o procedimento.",
+  "Para menores, é obrigatória a autorização do responsável legal.",
+  "Para menores de idade, a decisão é do responsável legal.",
+  "A decisão é sua, a equipe está à disposição.",
+  "A decisão está com você, e nossa equipe pode ajudar no que precisar.",
+  "Fique à vontade na sua decisão e a equipe estará aqui quando quiser.",
+  "A decisão é sua e o pessoal aqui respeita.",
+  "Após a aprovação do setor financeiro, o boleto é emitido.",
+  "Seu pedido depende da aprovação do especialista após a avaliação.",
 ];
 
 // NÃO detectar: ação própria do bot / frase institucional / checar SISTEMA (≠ humano).
@@ -54,6 +94,20 @@ const NON_PROMISES: readonly string[] = [
   // "em análise" sem NOMEAR quem — conservador de propósito, mesmo raciocínio das
   // outras regras (exige TARGET explícito pra reduzir falso positivo).
   "o produto está em análise técnica interna, sem previsão",
+  // #6094 — o léxico novo é só de DECISÃO/COMPETÊNCIA: menção à equipe em outro
+  // sentido (pesquisa de satisfação, prazo, política) não vira promessa.
+  "a decisão é do cliente",
+  "a decisão é sua",
+  "Sua avaliação da equipe é muito importante para nós.",
+  "o prazo é da equipe de logística",
+  "a entrega é da equipe de logística",
+  "o critério do setor é este",
+  "o atendimento da equipe é das 9h às 18h",
+  // #6109 — a crase vale só como "cabe à <alvo>"; "cabe a você" segue sendo do
+  // cliente. E "pode ajudar" sem o cliente como objeto é oferta institucional.
+  "A decisão cabe a você; a equipe está à disposição",
+  "Nossa equipe pode ajudar com dúvidas no horário comercial",
+  ...INSTITUCIONAIS_6109,
 ];
 
 describe("detectHumanPromise — calibração (spec 15 §10.2)", () => {
@@ -64,6 +118,14 @@ describe("detectHumanPromise — calibração (spec 15 §10.2)", () => {
   it.each(NON_PROMISES)("NÃO detecta (fala legítima): %s", (body) => {
     expect(detectHumanPromise(body)).toBe(false);
   });
+
+  it.each(INSTITUCIONAIS_6109)(
+    "frase institucional do #6109 não é promessa NEM passagem: %s",
+    (body) => {
+      expect(detectHumanPromise(body)).toBe(false);
+      expect(detectHumanHandoffPromise(body)).toBe(false);
+    },
+  );
 
   it("é robusto a caixa e acento (normaliza antes de casar)", () => {
     expect(detectHumanPromise("VOU VERIFICAR COM A EQUIPE")).toBe(true);

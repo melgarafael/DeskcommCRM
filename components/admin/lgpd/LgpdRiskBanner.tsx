@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { Warning } from "@/lib/ui/icons";
+import { AvisoFechavel } from "@/components/ui/AvisoFechavel";
 import type { AdminLgpdRequest } from "@/hooks/useAdminLGPDRequests";
 import { useT } from "@/hooks/i18n/useT";
 
@@ -20,11 +21,16 @@ export function LgpdRiskBanner({ requests }: LgpdRiskBannerProps) {
   if (critical.length === 0) return null;
 
   const count = critical.length;
+  const expiradas = critical.filter((r) => r.risk_level === "expired").length;
+  const vencendo = count - expiradas;
 
   return (
-    <div
+    <AvisoFechavel
+      chave="lgpd-risco"
+      versao={`expiradas:${expiradas}:vencendo:${vencendo}`}
       role="alert"
-      className="sticky top-0 z-10 flex items-center justify-between gap-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300"
+      className="sticky top-0 z-10 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300"
+      conteudoClassName="justify-between gap-4"
     >
       <div className="flex items-center gap-3">
         <Warning
@@ -48,6 +54,6 @@ export function LgpdRiskBanner({ requests }: LgpdRiskBannerProps) {
       >
         {t("Ver detalhes")}
       </Link>
-    </div>
+    </AvisoFechavel>
   );
 }

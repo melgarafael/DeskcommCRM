@@ -340,6 +340,52 @@ describe("costCents — id com PONTO no lugar do hífen (formato atual do OpenRo
   });
 });
 
+describe("costCents — id do OpenRouter com VARIANTE (`:beta`, `:free`)", () => {
+  // Issue #1931, a ponta que sobrou: o prefixo `provider/` (issue #1880) e o
+  // ponto da versão já casam a tabela; o SUFIXO DE VARIANTE do roteador não.
+  // Medido na `main` antes deste conserto: `anthropic/claude-haiku-4.5:beta`
+  // devolvia null (não 0 — o `return 0` do #1880 caiu no #1963), e a chamada
+  // saía do teto com um preço que a tabela CONHECE para o id sem o sufixo.
+  //
+  // `:beta` é a mesma linha, o mesmo preço: o roteador só anexa a variante.
+  // `:free` NÃO é: no catálogo da OpenRouter é outra linha, de preço 0, e
+  // herdar o preço do `<m>` pago cobraria de quem não pagou (#455e1d7).
+  it.each([
+    // id como o OpenRouter devolve, entrada em ¢/MTok, saída em ¢/MTok
+    ["anthropic/claude-haiku-4.5:beta", 100, 500],
+    ["anthropic/claude-haiku-5-5:beta", 10, 50],
+    ["claude-opus-5:beta", 500, 2500],
+    ["openai/gpt-5.5:beta", 500, 3000],
+  ])("%s custa como o id sem a variante", (model, cIn, cOut) => {
+    expect(entrada(model)).toBeCloseTo(cIn, 6);
+    expect(saida(model)).toBeCloseTo(cOut, 6);
+  });
+
+  it("a variante também pega a promoção datada do id que ela acompanha", () => {
+    // A virada é do MODELO, não da grafia: `:beta` do Argon não pode cair na
+    // tarifa da tabela (pós-promo) enquanto o id sem sufixo está na promo.
+    const antes = new Date("2026-11-30T23:59:59.999Z");
+    const depois = new Date("2026-12-01T00:00:00.000Z");
+    expect(entrada("gemini-4-argon:beta", antes)).toBeCloseTo(200, 6);
+    expect(entrada("gemini-4-argon:beta", depois)).toBeCloseTo(400, 6);
+  });
+
+  it("`:free` NÃO herda o preço do pago — variante gratuita é outra linha", () => {
+    expect(precoDoModelo("anthropic/claude-haiku-4.5:free")).toBeUndefined();
+    expect(entrada("anthropic/claude-haiku-4.5:free")).toBeNull();
+    expect(saida("claude-opus-5:free")).toBeNull();
+  });
+
+  it("id inventado continua null, nunca zero", () => {
+    // A segunda ponta da #1931: custo desconhecido não é grátis. Este `null` é o
+    // que acende `gasto_incompleto` em `getBudgetStatus` (provado em
+    // tests/unit/budget-status-medicao.test.ts, controle positivo).
+    expect(entrada("x-ai/grok-9-ultra")).toBeNull();
+    expect(saida("x-ai/grok-9-ultra:beta")).toBeNull();
+    expect(precoDoModelo("x-ai/grok-9-ultra")).toBeUndefined();
+  });
+});
+
 describe("costCents — sufixo de data do vendor é tolerado", () => {
   it.each([
     ["claude-opus-4-1-20250805", 1500],

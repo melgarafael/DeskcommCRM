@@ -36,6 +36,7 @@ const inicial: AtendimentoConfig = {
   handoff_return_after_minutes: null,
   conversation_stays_with_attendant: false,
   claim_fills_empty_carteira: false,
+  distribuir_contato_fornecedor: false,
   manual_reply_silence_minutes: null,
   destino_do_handoff: null,
 };

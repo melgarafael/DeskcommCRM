@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ETAPAS_INICIAIS,
   nomeOcupadoPorAtivo,
+  reordenarCamposDoFunil,
   podeExcluirDeVez,
   regrasQueApontamPara,
   updatesDeMarcaExclusiva,
@@ -331,5 +332,106 @@ describe('ETAPAS_INICIAIS', () => {
     const slugs = ETAPAS_INICIAIS.map((e) => e.slug);
     expect(new Set(slugs).size).toBe(slugs.length);
     for (const slug of slugs) expect(slug).toMatch(/^[a-z0-9_-]{2,40}$/);
+  });
+});
+
+/**
+ * A ORDEM DOS CAMPOS (#4043) — a regra que a API usa para gravar `settings.fields`
+ * reordenado sem tocar em atributo nenhum.
+ *
+ * O defeito que ela fecha: `PATCH /api/v1/pipelines/{id}` recusava `settings`, e
+ * o único jeito de levar um campo para outra posição era removê-lo e recriá-lo —
+ * refazendo à mão opções (297 e 756 nos campos do relato), `mostrar_quando`,
+ * `obrigatorio_em`, `allow_new` e `multiple`.
+ */
+describe('reordenarCamposDoFunil — permutação exata, atributos intactos', () => {
+  const CLIENTE = { key: 'cliente', label: 'Cliente', type: 'text' };
+  const DESTINO = {
+    key: 'destino',
+    label: 'Destino',
+    type: 'searchable_select',
+    allow_new: true,
+    multiple: true,
+    options: [
+      { value: 'nyc', label: 'Nova York', aliases: ['NY', 'NYC'] },
+      { value: 'lis', label: 'Lisboa' },
+    ],
+    mostrar_quando: { modo: 'qualquer', condicoes: [{ campo: 'tipo', operador: 'igual', valor: 'Pacote' }] },
+    obrigatorio_em: { etapas: ['11111111-1111-4111-8111-111111111111'], ao_ganhar: true },
+  };
+  const HOSPEDAGEM = {
+    key: 'hospedagem',
+    label: 'Hospedagem',
+    type: 'select',
+    options: [{ value: 'hotel-a', label: 'Hotel A' }],
+  };
+  const settings = () => ({ fields: [CLIENTE, DESTINO, HOSPEDAGEM], reabertura: { ativa: true } });
+
+  it('aplica a ordem pedida e devolve os MESMOS objetos, na ordem nova', () => {
+    const r = reordenarCamposDoFunil(settings(), ['hospedagem', 'cliente', 'destino']);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.fields.map((f) => (f as { key: string }).key)).toEqual([
+      'hospedagem',
+      'cliente',
+      'destino',
+    ]);
+    // Mesma referência: reordenar não clona, não normaliza e não reescreve —
+    // é o que garante que opção, condição e obrigatoriedade viajam byte a byte.
+    expect(r.fields[2]).toBe(DESTINO);
+    expect(r.fields[2]).toEqual(DESTINO);
+  });
+
+  it('chave inventada → recusa citando a chave, sem ordem nenhuma', () => {
+    const r = reordenarCamposDoFunil(settings(), ['hospedagem', 'cliente', 'inventada']);
+    expect(r.ok).toBe(false);
+    expect(r.ok === false && r.erro).toContain('inventada');
+  });
+
+  it('campo deixado de fora → recusa citando quem faltou', () => {
+    // Três campos, ordem com dois: gravar assim APAGARIA "destino", e o valor
+    // gravado nos negócios ficaria sem definição.
+    const r = reordenarCamposDoFunil(settings(), ['hospedagem', 'cliente']);
+    expect(r.ok).toBe(false);
+    expect(r.ok === false && r.erro).toContain('destino');
+  });
+
+  it('chave repetida na ordem → recusa (dois campos não ocupam o mesmo lugar)', () => {
+    const r = reordenarCamposDoFunil(settings(), ['destino', 'destino', 'cliente']);
+    expect(r.ok).toBe(false);
+    expect(r.ok === false && r.erro).toContain('destino');
+  });
+
+  it('ordem igual à atual é aceita e devolve a lista como está', () => {
+    const r = reordenarCamposDoFunil(settings(), ['cliente', 'destino', 'hospedagem']);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.fields).toEqual([CLIENTE, DESTINO, HOSPEDAGEM]);
+  });
+
+  it('funil sem campo personalizado → recusa legível, não grava lista vazia', () => {
+    for (const s of [null, {}, { fields: [] }, { fields: 'lixo' }]) {
+      const r = reordenarCamposDoFunil(s as Record<string, unknown> | null, []);
+      expect(r.ok).toBe(false);
+      expect(r.ok === false && r.erro).toMatch(/não tem campos personalizados/i);
+    }
+  });
+
+  it('campo sem chave no settings velho → recusa, em vez de sumir na reordenação', () => {
+    const r = reordenarCamposDoFunil(
+      { fields: [CLIENTE, { label: 'Sem chave', type: 'text' }] },
+      ['cliente'],
+    );
+    expect(r.ok).toBe(false);
+    expect(r.ok === false && r.erro).toMatch(/posição 2/i);
+  });
+
+  it('chave repetida no settings velho → recusa: não há ordem possível', () => {
+    const r = reordenarCamposDoFunil(
+      { fields: [CLIENTE, { ...DESTINO, key: 'cliente' }] },
+      ['cliente', 'cliente'],
+    );
+    expect(r.ok).toBe(false);
+    expect(r.ok === false && r.erro).toContain('cliente');
   });
 });

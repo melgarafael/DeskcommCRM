@@ -10,6 +10,24 @@
  */
 
 /**
+ * O id SEM o sufixo de VARIANTE do roteador (`:beta`, `:online`), ou `null`
+ * quando não há sufixo — ou quando recortá-lo herdaria preço que a chamada não tem.
+ *
+ * `:free` é a exceção, e é deliberada: no catálogo da OpenRouter é OUTRA linha,
+ * com preço 0 (`claude-haiku-4-5:free` não custa o mesmo que `claude-haiku-4-5`).
+ * Recortar o sufixo faria a chamada gratuita herdar a tarifa da paga — e cobrar
+ * de quem não pagou. Sem linha própria, o preço é DESCONHECIDO: nunca o da paga,
+ * nunca um 0 inventado (o `if` de `acharLinha` em `lib/ai/runtime/cost.ts` já
+ * segue esta regra para o catálogo; esta é a mesma régua para a tabela do motor).
+ */
+export function idSemVariante(model: string): string | null {
+  const partes = model.split(":");
+  if (partes.length < 2 || partes.slice(1).includes("free")) return null;
+  const base = (partes[0] ?? "").trim();
+  return base.length > 0 ? base : null;
+}
+
+/**
  * Gera os ids canônicos a tentar contra a tabela, do mais específico para o
  * generalista — o match nunca escolhe um generalista quando o exato existe.
  *
