@@ -80,13 +80,17 @@ RUN pnpm build
 RUN PDFJS_DIR=$(basename node_modules/.pnpm/pdfjs-dist@*) && \
     cp -a node_modules/.pnpm/@napi-rs+canvas* .next/standalone/node_modules/.pnpm/ && \
     cp -a "node_modules/pdfjs-dist" ".next/standalone/node_modules/pdfjs-dist" && \
-    if [ -L ".next/standalone/node_modules/playwright-core" ] && [ ! -e ".next/standalone/node_modules/playwright-core" ]; then rm ".next/standalone/node_modules/playwright-core"; fi && \
-    if [ ! -e ".next/standalone/node_modules/playwright-core" ]; then cp -a "node_modules/playwright-core" ".next/standalone/node_modules/playwright-core"; fi && \
     mkdir -p ".next/standalone/node_modules/.pnpm/$PDFJS_DIR/node_modules/@napi-rs" && \
     cp -a "node_modules/.pnpm/$PDFJS_DIR/node_modules/@napi-rs/canvas" \
           ".next/standalone/node_modules/.pnpm/$PDFJS_DIR/node_modules/@napi-rs/canvas" && \
     cp "node_modules/.pnpm/$PDFJS_DIR/node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs" \
        ".next/standalone/.next/server/chunks/pdf.worker.mjs"
+
+# O `renderer-service.mjs` importa `playwright-core` pelo NOME, fora do bundle do
+# Next: leva o pacote inteiro e o link de topo, sem depender do que o tracer copiou.
+RUN cp -a node_modules/.pnpm/playwright-core@* .next/standalone/node_modules/.pnpm/ && \
+    rm -rf .next/standalone/node_modules/playwright-core && \
+    cp -a node_modules/playwright-core .next/standalone/node_modules/playwright-core
 
 # `.next/static` entra no PRÓPRIO standalone para que servidor e estáticos saiam de
 # UMA cópia só (#4967). O `output: standalone` não leva `.next/static`, e a receita
@@ -139,7 +143,11 @@ ENV NODE_ENV=production \
 # ffmpeg: a derivação de vídeo (Onda 3.1) roda no processo do app — o cron
 # event-log-drain executa o media_derive handler, que chama `ffmpeg` via spawn
 # pra extrair áudio+frames. Sem o binário, todo vídeo recebido falha a derivação.
-RUN apk add --no-cache ffmpeg chromium ttf-dejavu
+RUN apk add --no-cache ffmpeg
+# chromium: só o serviço `proposta_pdf`, que roda esta mesma imagem, o usa (HTML do
+# modelo de proposta → PDF). Linha própria: a do ffmpeg é igual à do worker, que não
+# gera PDF e não deve carregar o navegador.
+RUN apk add --no-cache chromium ttf-dejavu
 # non-root
 RUN addgroup -g 1001 -S nodejs && adduser -S nextjs -u 1001
 RUN mkdir -p /run/proposta-pdf && chown nextjs:nodejs /run/proposta-pdf
