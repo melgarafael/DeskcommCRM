@@ -30422,7 +30422,7 @@ create table if not exists public.passagens_de_atendimento (
   motivo_codigo    text not null check (motivo_codigo in (
                      'requested_human','suspected_optout','orcamento_de_ia','teto_do_visitante_anonimo','low_sentiment',
                      'low_confidence','critical_stage','legal_mention','refund_mention',
-                     'caso_escalado','verificacao_manual','restricao_comercial')),
+                     'caso_escalado','verificacao_manual','restricao_comercial','assinatura_indisponivel')),
 
   -- ─── OS QUATRO NOMES QUE O GATE DE LGPD LÊ (ver o cabeçalho) ─────────────
   --   title   ← "o que o cliente quer", em uma linha (é o título do cartão)
@@ -30506,7 +30506,7 @@ alter table public.passagens_de_atendimento
     'pedido_explicito','opt_out_provavel','ferramenta_do_modelo',
     'teto_de_gasto','teto_do_anonimo','caso_escalado','sentimento','legado_pedido',
     'legado_juridico','legado_etapa','legado_confianca','legado_teto',
-    'mcp_externo','runtime_nativo'));
+    'mcp_externo','runtime_nativo','assinatura_sem_reserva'));
 
 alter table public.passagens_de_atendimento
   drop constraint if exists passagens_de_atendimento_motivo_codigo_check;
@@ -30515,7 +30515,7 @@ alter table public.passagens_de_atendimento
   check (motivo_codigo in (
     'requested_human','suspected_optout','orcamento_de_ia','teto_do_visitante_anonimo','low_sentiment',
     'low_confidence','critical_stage','legal_mention','refund_mention',
-    'caso_escalado','verificacao_manual','restricao_comercial'));
+    'caso_escalado','verificacao_manual','restricao_comercial','assinatura_indisponivel'));
 
 alter table public.passagens_de_atendimento
   drop constraint if exists passagens_de_atendimento_aviso_motivo_codigo_check;
@@ -97048,6 +97048,18 @@ notify pgrst, 'reload schema';
 -- table`, e não aqui — reconstruir a constraint num segundo bloco é o que
 -- `tests/unit/baseline-constraint-reconstruida.test.ts` reprova. Par de
 -- `MOTIVOS_DA_PASSAGEM`/`FRASE_DO_MOTIVO` em `lib/escalacao/passagem.ts`.
+
+-- ---- motivo `assinatura_indisponivel` e origem `assinatura_sem_reserva` na passagem (migration 9722, #3371) ----
+-- O provedor `openai-assinatura` recusou a chamada (a cota da janela de uso chega
+-- como HTTP 400) e a empresa não tem chave de reserva: o turno não tem como
+-- responder, e a conversa vai para a fila humana pela escolta do turno. Mesmo
+-- desenho do `teto_do_visitante_anonimo` acima: os valores entraram nos blocos
+-- ÚNICOS de `passagens_de_atendimento_motivo_codigo_check` e
+-- `passagens_de_atendimento_origem_check` e nos CHECKs inline do `create table`,
+-- e não aqui — reconstruir a constraint num segundo bloco é o que
+-- `tests/unit/baseline-constraint-reconstruida.test.ts` reprova. Par de
+-- `MOTIVOS_DA_PASSAGEM`/`FRASE_DO_MOTIVO`/`ORIGENS_DA_PASSAGEM` em
+-- `lib/escalacao/passagem.ts`.
 
 -- ---- motor do banco externo e aviso do teste (migration 0691) ----
 alter table public.external_db_connections
