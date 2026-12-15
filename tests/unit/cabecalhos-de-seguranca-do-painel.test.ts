@@ -66,6 +66,20 @@ describe("cabeçalhos de segurança do painel", () => {
     expect(relatorio).not.toContain("default-src 'none'");
   });
 
+  it("o painel comercial na TV (/painel/<chave>) fica fora de busca e não manda referrer", async () => {
+    const grupos = (await nextConfig.headers?.()) ?? [];
+    const iGeral = grupos.findIndex((grupo) => grupo.source === "/((?!chat/).*)");
+    const iPainel = grupos.findIndex((grupo) => grupo.source === "/painel/:path*");
+    expect(iPainel, "o grupo de cabeçalhos do painel público desapareceu").toBeGreaterThanOrEqual(0);
+    // Mesma chave de cabeçalho nos dois grupos: vale a ÚLTIMA regra que casa.
+    expect(iPainel).toBeGreaterThan(iGeral);
+    const porNome = new Map((grupos[iPainel]?.headers ?? []).map((h) => [h.key.toLowerCase(), h.value]));
+    expect(porNome.get("x-robots-tag")).toBe("noindex, nofollow");
+    expect(porNome.get("referrer-policy")).toBe("no-referrer");
+    // O enquadramento segue negado pelo grupo geral, que também casa `/painel/…`.
+    expect(new RegExp(`^${grupos[iGeral]!.source}$`).test("/painel/pnl_x")).toBe(true);
+  });
+
   it("o service worker continua fora do cache", async () => {
     const grupos = (await nextConfig.headers?.()) ?? [];
     const doWorker = grupos.find((grupo) => grupo.source === "/notify-sw.js");

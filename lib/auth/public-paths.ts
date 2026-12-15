@@ -284,6 +284,12 @@ export const PUBLIC_PATHS: RegExp[] = [
   // site do cliente. A chave pública é o único dado da URL; a autoridade e a organização mora na rota
   // (`app/chat/[chave]/route.ts`). Âncora `$`: `/chat/` e sub-paths não nascem públicos de carona.
   /^\/chat\/wck_[A-Za-z0-9_-]{1,64}$/,
+  // O PAINEL COMERCIAL NA TV (fork): link só leitura, aberto sem sessão. A chave (`pnl_` + 32 bytes
+  // em base64url, `lib/painel-comercial/link-publico.ts`) é a autoridade; a página
+  // (`app/painel/[chave]/page.tsx`) acha a organização pelo HASH dela e responde o mesmo 404 para
+  // chave errada, revogada ou painel desligado. Forma exata da chave e âncora `$`: `/painel/` e
+  // sub-paths não nascem públicos de carona.
+  /^\/painel\/pnl_[A-Za-z0-9_-]{43}$/,
   /^\/_next\//,
   /^\/favicon\.ico$/,
   // O ícone da aba (`app/icon.tsx`), que o `<head>` de TODA página pede —

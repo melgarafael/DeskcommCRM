@@ -41,6 +41,9 @@ export const AUDIT_ACTIONS = [
   "painel_comercial.config_updated",
   "painel_comercial.roulette_assigned",
   "painel_comercial.cycle_reset",
+  /** Link público do painel (TV, sem login): gerado/trocado e revogado. Nunca leva a chave. */
+  "painel_comercial.public_link_created",
+  "painel_comercial.public_link_revoked",
   "settings.agenda_presentation_updated",
   "ad_tracking_link.saved",
   "auth.login_success",

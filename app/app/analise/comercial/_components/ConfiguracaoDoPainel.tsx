@@ -16,6 +16,8 @@ import { useState } from "react";
 import { useT } from "@/hooks/i18n/useT";
 import type { ConfigDoPainel, FilaDaRoleta, MembroDaFila } from "@/lib/painel-comercial/config";
 
+import { LinkPublicoDoPainel } from "./LinkPublicoDoPainel";
+
 const campo = "rounded-md border bg-background px-2 py-1 text-sm";
 const botao = "rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-50";
 
@@ -42,10 +44,16 @@ export function ConfiguracaoDoPainel({
   config,
   funis,
   pesoLiberado,
+  podeGerarLink,
+  linkPublicoDesde,
 }: {
   config: ConfigDoPainel;
   funis: { id: string; nome: string }[];
   pesoLiberado: boolean;
+  /** Admin da área: só ele vê o bloco "Link para TV" (a rota também recusa os outros). */
+  podeGerarLink: boolean;
+  /** Desde quando há link público (TV) ativo; `null` = nenhum. */
+  linkPublicoDesde: string | null;
 }) {
   const t = useT();
   const router = useRouter();
@@ -96,6 +104,7 @@ export function ConfiguracaoDoPainel({
 
   return (
     <div className="flex flex-col gap-4">
+      {podeGerarLink ? <LinkPublicoDoPainel ativoDesde={linkPublicoDesde} /> : null}
       <section className="grid gap-3 rounded-xl border bg-card p-4 md:grid-cols-2">
         <label className="grid gap-1 text-xs font-medium">
           {t("Campanhas do discador (ids, separados por vírgula)")}

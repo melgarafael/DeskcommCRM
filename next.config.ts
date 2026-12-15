@@ -201,6 +201,18 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      {
+        // O painel comercial na TV (`/painel/<chave>`, sem login): a chave está no caminho. Fora de
+        // busca, e o navegador não manda o endereço (com a chave) a nenhum outro site. Fica DEPOIS
+        // do grupo geral de propósito: com a mesma chave de cabeçalho, vale a última regra que casa.
+        // O resto (HSTS, DENY, CSP) vem do grupo geral. Sem `Cache-Control` aqui: a página é
+        // dinâmica e o Next já responde `private, no-store`.
+        source: "/painel/:path*",
+        headers: [
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+        ],
+      },
     ];
   },
 };
