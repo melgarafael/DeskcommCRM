@@ -4,6 +4,10 @@ import { logger } from "@/lib/logger";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { registraFalhaDeAtividade } from "@/lib/leads/activity-write-failure";
 import { calculaBucketsAtuais, type EstadoCalculado } from "@/lib/leads/risk-seed";
+import { lerPaginado } from "@/lib/supabase/pagina";
+
+/** Teto de páginas de 1.000 estados por organização (50 mil). Passou disso, a leitura falha alto. */
+const LIMITE_DE_PAGINAS_DO_RADAR = 50;
 import { propoeReativacao } from "@/lib/leads/reactivation";
 import type { RiskBucket } from "@/lib/leads/risk-radar";
 import type { ActivityType } from "@/lib/leads/activity-vocabulary";
@@ -86,13 +90,28 @@ export async function observaTravessias(
 ): Promise<ResultadoDaObservacao> {
   const atuais = await calculaBucketsAtuais(admin, organizationId, now);
 
-  const { data: gravados, error } = await admin
-    .from("crm_lead_risk_states")
-    .select("lead_id, bucket")
-    .eq("organization_id", organizationId);
-  if (error) throw new Error(`observador de risco: ${error.message}`);
+  // ⛔ LEITURA PAGINADA: sem `.range()` o PostgREST devolve no máximo `max_rows`
+  // (1000) linhas, caladas. Os estados que ficavam de fora pareciam "novos" e
+  // o worker regravava o esfriamento deles a CADA rodada (medido em produção:
+  // ~1.600 `lead_cooled` por hora nos mesmos leads, rodando a cada 15 min).
+  // Se o fim não for provado, para e grita: comparar contra lista cortada é
+  // exatamente o defeito.
+  const lidos = await lerPaginado<EstadoGravado>(
+    (inicio, fim, contar) =>
+      admin
+        .from("crm_lead_risk_states")
+        .select("lead_id, bucket", contar ? { count: "exact" } : undefined)
+        .eq("organization_id", organizationId)
+        .order("lead_id", { ascending: true })
+        .range(inicio, fim),
+    LIMITE_DE_PAGINAS_DO_RADAR,
+  );
+  if (lidos.erro) throw new Error(`observador de risco: ${lidos.erro}`);
+  if (lidos.truncado) {
+    throw new Error("observador de risco: estados gravados acima do limite de leitura");
+  }
   const anterior = new Map<string, RiskBucket>(
-    ((gravados ?? []) as EstadoGravado[]).map((g) => [g.lead_id, g.bucket]),
+    lidos.linhas.map((g) => [g.lead_id, g.bucket]),
   );
 
   const r: ResultadoDaObservacao = {
