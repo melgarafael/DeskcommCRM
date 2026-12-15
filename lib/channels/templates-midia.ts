@@ -6,8 +6,11 @@
  * Cada FONTE de tela tem a sua rota de modelos (ver
  * `lib/channels/templates-fonte.ts`), e cada uma precisa de subir imagem. O
  * upload, porém, não tem NADA de específico de canal: o arquivo vai para o NOSSO
- * storage, em `{org}/templates/…`, e a rota devolve um link assinado que a
- * plataforma baixa na revisão. Duas cópias deste arquivo seriam duas chances de
+ * storage, em `{org}/templates/…`, e a rota devolve um link assinado. O parceiro
+ * baixa esse link na revisão; o canal oficial direto não aceita link em
+ * `header_handle`, e o binding dele lê o arquivo PELO CAMINHO e o sobe pelo
+ * Resumable Upload da Meta na hora de criar (`lib/channels/meta/midia-do-modelo.ts`,
+ * #6177). Duas cópias deste arquivo seriam duas chances de
  * divergir na validação — que é a parte que protege o bucket.
  *
  * ─── Por que a rota de mídia do inbox não serve ────────────────────────────

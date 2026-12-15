@@ -885,7 +885,21 @@ Este es un proyecto **self-host**: cada persona corre el CRM en su **propia infr
 - **El soporte es comunitario y "as-is".** No hay SLA — es open source mantenido por buena voluntad.
 - **Eres responsable de tu instalación.** Las actualizaciones no son automáticas (haces clic, o corres `update.sh`, cuando quieras), y mantener/respaldar tu servidor es cosa tuya.
 - **Protección de datos:** quien **hospeda** la instancia es el **controlador** de los datos personales tratados ahí (clientes, conversaciones, pedidos), con las obligaciones legales que eso implica. Los mantenedores del proyecto **no son** controladores ni operadores de tu instancia, y no tienen acceso a tu base, a tu WhatsApp ni a tu storage.
-- **Telemetría (Sentry):** `install.sh` **pregunta** durante la instalación y respeta tu respuesta; en modo no interactivo, sin `SENTRY_DSN` definido, la telemetría queda **apagada**. Si aceptas el Sentry de la comunidad, lo que se envía son **reportes de error** (stack trace) con documento, teléfono y correo sustituidos, cabeceras sensibles removidas, y token de webhook/invitación redactado de la URL — **sin** rastreo de performance y **sin** replay de sesión, que quedan en 0 en ese camino. Para apagarlo en cualquier momento: `SENTRY_DSN=off` en el `.env`. Para mandarlo a **tu** Sentry (ahí sí con performance y replay): `SENTRY_DSN=<tu-dsn>`. Qué se redacta, y por qué, está en [`lib/sentry/scrub.ts`](lib/sentry/scrub.ts); la resolución del DSN en [`lib/sentry/dsn.ts`](lib/sentry/dsn.ts).
+- **Telemetría (Sentry)** — `install.sh` pregunta si quieres enviar informes de
+  error. En modo no interactivo, la telemetría queda **desactivada** si no
+  defines `SENTRY_DSN`. Si aceptas usar el Sentry de la comunidad, los informes
+  de error incluyen la traza de la pila. La aplicación sustituye los números de
+  documento y teléfono y las direcciones de correo, elimina las cabeceras
+  sensibles y oculta los tokens de webhooks e invitaciones en las URL.
+  El rastreo de rendimiento y la grabación continua de sesiones están desactivados.
+  Un informe puede incluir una grabación de los instantes antes del error.
+  El texto y el contenido multimedia quedan ocultos y se aplica el mismo filtro
+  a las URL. Las páginas con credenciales en la URL se excluyen de la grabación.
+  Consulta [cómo se graban las sesiones](lib/sentry/replay.ts).
+  Puedes desactivar la telemetría en cualquier momento con `SENTRY_DSN=off`
+  en `.env`. Para usar tu propio Sentry con rastreo de rendimiento y grabación
+  de sesiones, define `SENTRY_DSN=<tu-dsn>`. Consulta [cómo se ocultan los datos](lib/sentry/scrub.ts)
+  y [cómo se determina el DSN](lib/sentry/dsn.ts).
 
 ---
 

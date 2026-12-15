@@ -325,6 +325,57 @@ describe("#5277 — Resposta rápida escolhida no passo (modo Modelo)", () => {
     expect(sleep).not.toHaveBeenCalled();
   });
 
+  it("figurinha: o passo com WEBP e `fixed_enviar_como` sai como `sticker`, numa bolha só", async () => {
+    const { d, send } = deps();
+    await criarHandler(d)(
+      job({
+        fixed_body: "Texto que o editor exige",
+        fixed_media_url: "https://cdn.exemplo.com/oi.webp",
+        fixed_enviar_como: "figurinha",
+      }),
+      fakePool({ resposta: null, ultimoInboundHa: 2 }),
+      { workerId: "w1" },
+    );
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0]![0]).toMatchObject({
+      media: { url: "https://cdn.exemplo.com/oi.webp", type: "sticker", mime: "image/webp" },
+    });
+  });
+
+  it("vídeo bolinha: o passo de vídeo com `nota_de_video` leva a marca até o envio", async () => {
+    const { d, send } = deps();
+    await criarHandler(d)(
+      job({
+        fixed_body: "Texto que o editor exige",
+        fixed_media_url: "https://cdn.exemplo.com/recado.mp4",
+        fixed_enviar_como: "nota_de_video",
+      }),
+      fakePool({ resposta: null, ultimoInboundHa: 2 }),
+      { workerId: "w1" },
+    );
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0]![0]).toMatchObject({
+      media: { url: "https://cdn.exemplo.com/recado.mp4", type: "video", comoNotaDeVideo: true },
+    });
+  });
+
+  it("controle: a mesma imagem PNG com `figurinha` continua imagem (o WhatsApp só aceita figurinha WEBP)", async () => {
+    const { d, send } = deps();
+    await criarHandler(d)(
+      job({
+        fixed_body: "Olha",
+        fixed_media_url: "https://cdn.exemplo.com/oi.png",
+        fixed_enviar_como: "figurinha",
+      }),
+      fakePool({ resposta: null, ultimoInboundHa: 2 }),
+      { workerId: "w1" },
+    );
+
+    expect(send.mock.calls[0]![0]).toMatchObject({ media: { type: "image" } });
+  });
+
   it("o arquivo sumiu do Storage: passo RECUSADO com motivo, sem envio — o texto não sai sozinho", async () => {
     const { d, send, completeFollowupTurn } = deps([]);
     await criarHandler(d)(

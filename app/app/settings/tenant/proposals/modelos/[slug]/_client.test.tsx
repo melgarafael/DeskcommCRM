@@ -39,6 +39,30 @@ describe("EditorDeModelo", () => {
     post.mockResolvedValue({ data: { slug: "empresa_portal" } });
   });
 
+  it("permite dispensar itens no modelo e grava a escolha", async () => {
+    render(<EditorDeModelo slug="ecommerce" />);
+    const opcao = await screen.findByRole("checkbox", { name: "Mostrar tabela de itens e total na proposta" });
+    expect(opcao).toBeChecked();
+    fireEvent.click(opcao);
+    fireEvent.click(screen.getByRole("button", { name: "Salvar modelo" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(
+      "/api/v1/settings/proposal-templates/ecommerce",
+      expect.objectContaining({ mostrar_itens: false }),
+    ));
+  });
+
+  it("permite usar condições escritas no modelo sem repetir as condições da proposta", async () => {
+    render(<EditorDeModelo slug="ecommerce" />);
+    const opcao = await screen.findByRole("checkbox", { name: "Mostrar condições da proposta no PDF" });
+    expect(opcao).toBeChecked();
+    fireEvent.click(opcao);
+    fireEvent.click(screen.getByRole("button", { name: "Salvar modelo" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(
+      "/api/v1/settings/proposal-templates/ecommerce",
+      expect.objectContaining({ mostrar_condicoes: false }),
+    ));
+  });
+
   it("modelo da plataforma abre só leitura (sem botão Salvar modelo)", async () => {
     get.mockResolvedValue({
       data: { ...MODELO_EMPRESA, origem: "plataforma", nome: "E-commerce" },

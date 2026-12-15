@@ -8,11 +8,7 @@ import { useSectors } from "@/hooks/team/useSectors";
 import { roleAtLeast } from "@/lib/auth/types";
 import { useBulkConversations, type AcaoEmLote } from "@/hooks/inbox/useBulkConversations";
 import { useSelecaoEmLote } from "@/hooks/inbox/useSelecaoEmLote";
-import { estadoDaJanela } from "@/lib/channels/janela";
-import { recusaNotaDeVoz } from "@/lib/channels/capabilities";
-import { motivoDaJanelaFechada, motivoDoContato } from "@/lib/inbox/motivo-do-envio-bloqueado";
-import { canalMencionaEmGrupo } from "@/lib/channels/mencao-em-grupo";
-import { composerBloqueadoAteAssumir } from "@/lib/inbox/bloqueio-ate-assumir";
+import { travasDoComposer } from "@/lib/inbox/travas-do-composer";
 import { JanelaFechadaAviso } from "@/components/inbox/JanelaFechadaAviso";
 import { NumeroForaDoAr } from "@/components/inbox/NumeroForaDoAr";
 import { useClaimConversation } from "@/hooks/inbox/useClaimConversation";
@@ -27,6 +23,7 @@ import {
 import { useConversation, isNotFound } from "@/hooks/inbox/useConversation";
 import { useParticipantesDaConversa } from "@/hooks/inbox/useParticipantesDaConversa";
 import { filtrarListaProtegida, useRecuperacaoDaConversa } from "@/hooks/inbox/useRecuperacaoDaConversa";
+import { useTrocaDeOrganizacaoDaConversa } from "@/hooks/inbox/useTrocaDeOrganizacaoDaConversa";
 import { ConversationList } from "./ConversationList";
 import { CoresDosCanaisProvider } from "@/hooks/channels/useCoresDosCanais";
 import { BarraDeAcoesEmLote } from "./BarraDeAcoesEmLote";
@@ -37,6 +34,7 @@ import { ConversationHeader } from "./ConversationHeader";
 import { BotaoIniciarConversa } from "./PainelIniciarConversa";
 import { RetentionNotice } from "./RetentionNotice";
 import { AvisoDeRitmo } from "./AvisoDeRitmo";
+import { VagaDoAssistente } from "@/components/assistente-gerencial/VagaDoAssistente";
 import { CRMSidePanel } from "./CRMSidePanel";
 import { ColunaDaInbox } from "./ColunaDaInbox";
 import { gradeDoDesktop } from "@/lib/inbox/hierarquia-da-inbox";
@@ -768,6 +766,14 @@ function InboxNoEscopo({
   const participaDoAtendimento = participantes.data?.some((p) => p.user_id === user.id) === true;
   const selectionNotFound =
     estado === "sem-acesso" || (needsFetch && !single.isPending && !single.data && isNotFound(single.error));
+  /**
+   * O PUSH DE OUTRA EMPRESA (#5886): antes de acusar "fora do seu acesso", a
+   * tela pergunta se a conversa é de outra organização da qual a pessoa é
+   * membro — e, sendo, a empresa ativa troca (o mesmo caminho do seletor) e a
+   * página recarrega no mesmo link. A mensagem de erro fica só para quem
+   * realmente não é membro.
+   */
+  const trocandoDeOrganizacao = useTrocaDeOrganizacaoDaConversa(selectionNotFound ? selectedId : null);
 
   const colunas = colunasDoCelular(Boolean(selectedId) || estado === "sessao-expirada");
   // O teclado do celular, medido só com conversa aberta (ver `colunasDoCelular`).
@@ -905,20 +911,22 @@ function InboxNoEscopo({
   // Reusa o `blockedReason` que já existe (contato bloqueado/anonimizado) em vez
   // de um segundo mecanismo de bloqueio: dois caminhos para desabilitar o mesmo
   // composer divergem, e o segundo esquece de cobrir o áudio ou o anexo.
-  const janela = estadoDaJanela(
-    selectedConversation?.channel_sessions?.provider ?? null,
-    selectedConversation?.last_inbound_at ?? null,
-    agoraJanela,
-  );
+  //
+  // A conta inteira (janela, contato, suporte, trava até assumir, microfone,
+  // menção) mora em `lib/inbox/travas-do-composer.ts`: o chat flutuante do funil
+  // monta o MESMO compositor e chama a MESMA função — uma cópia aqui e outra lá
+  // seria o funil deixando sair o que o Inbox barra.
+  const travas = travasDoComposer(selectedConversation, {
+    agora: agoraJanela,
+    t,
+    usuarioId: user.id,
+    suporteSomenteLeitura: supportReadonly,
+    bloquearAteAssumir: activeOrg?.interface_settings?.bloquearAteAssumir,
+    participaDoAtendimento,
+  });
   // Os textos moram em lib/inbox/motivo-do-envio-bloqueado.ts: o "Enviar link"
   // da videochamada desabilita na mesma conversa e mostra o MESMO motivo.
-  const motivoDaJanela = motivoDaJanelaFechada(
-    janela,
-    selectedConversation?.channel_sessions?.provider,
-    t,
-  );
-
-  const blockedReason = motivoDoContato(selectedConversation?.contacts, t);
+  const motivoDaJanela = travas.janelaFechada;
 
   /* ─── DIVISÓRIAS ARRASTÁVEIS (#2579) ────────────────────────────────────
    *
@@ -1324,6 +1332,9 @@ function InboxNoEscopo({
               {t("Conversas")}
             </Button>
             <div className="flex-1" />
+            {/* A camada da conversa cobre o botão flutuante do Assistente: a
+                entrada dele no celular é esta vaga (#6111). Vazia sem Assistente. */}
+            <VagaDoAssistente />
             {selectedConversation && (
               <Button
                 variant="ghost"
@@ -1482,7 +1493,9 @@ function InboxNoEscopo({
           </div>
         ) : selectionNotFound ? (
           <div className="flex h-full items-center justify-center px-6 text-center text-sm text-muted-foreground">
-            {t("Conversa não encontrada ou fora do seu acesso.")}
+            {trocandoDeOrganizacao
+              ? t("Verificando o acesso à conversa…")
+              : t("Conversa não encontrada ou fora do seu acesso.")}
           </div>
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
@@ -1498,30 +1511,20 @@ function InboxNoEscopo({
               conversationId={conversaDoComposer}
               // #5879: o `@` da resposta menciona participantes só em grupo de
               // canal que sabe mencionar — pergunta à capacidade, nunca ao nome.
-              mencaoNoGrupo={
-                selectedConversation?.is_group === true &&
-                canalMencionaEmGrupo(selectedConversation?.channel_sessions?.provider)
-              }
+              mencaoNoGrupo={travas.mencaoNoGrupo}
               suspenso={recuperando}
               rascunhoGuardado={editor.id === conversaDoComposer ? editor.rascunho : null}
-              agendamentoLigado={
-                Boolean(selectedConversation?.contacts?.id && selectedConversation?.channel_session_id) && !supportReadonly
-              }
-              blockedReason={supportReadonly ? "Acompanhamento somente leitura" : blockedReason}
+              agendamentoLigado={travas.agendamentoLigado}
+              blockedReason={travas.blockedReason}
               janelaFechada={motivoDaJanela}
-              disabled={selectedConversation?.status === "closed"}
+              disabled={travas.disabled}
               // A CAIXA TRAVADA ATÉ ASSUMIR (#3012) — a opção é da ORGANIZAÇÃO e
               // chega pela mesma preferência que o menu (`interface_settings` em
               // `useAuth`). Desligada (o padrão) ninguém vê diferença: com ela
               // fora, a expressão é `false` em todo estado. Assumir a conversa
               // muda `assigned_to_user_id` e o compositor libera sozinho, porque
               // a decisão é recalculada a cada render sobre a conversa atual.
-              aguardandoAssumir={composerBloqueadoAteAssumir({
-                ligada: activeOrg?.interface_settings?.bloquearAteAssumir === true,
-                donoDaConversa: selectedConversation?.assigned_to_user_id ?? null,
-                atendenteId: user.id,
-                participanteAtivo: participaDoAtendimento,
-              })}
+              aguardandoAssumir={travas.aguardandoAssumir}
               contactName={selectedConversation?.contacts?.name ?? null}
               contactDisplayName={selectedConversation?.contacts?.display_name}
               respondendo={respondendo}
@@ -1537,7 +1540,7 @@ function InboxNoEscopo({
               onAbrirConversa={handleSelect}
               // O microfone some no canal que recusa a nota de voz que ele grava
               // (Instagram/Facebook): a pergunta é à capability, nunca ao provider.
-              recusaNotaDeVoz={recusaNotaDeVoz(selectedConversation?.channel_sessions?.provider)}
+              recusaNotaDeVoz={travas.recusaNotaDeVoz}
               // O aviso é DA conversa da URL: trocar de conversa dentro da inbox
               // não pode deixar um texto sugerido no campo de outra pessoa.
               rascunho={rascunhoVivo}

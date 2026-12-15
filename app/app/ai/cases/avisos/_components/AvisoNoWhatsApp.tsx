@@ -272,7 +272,7 @@ export function AvisoNoWhatsApp() {
       </p>
       <p className="text-xs text-muted-foreground">
         {t(
-          "Nas transferências para atendimento humano, há uma tentativa de aviso por episódio, sem resumo da conversa. Depois de retomar o atendimento automático, uma nova transferência pode gerar outro aviso. Consulte o resultado na Central de alertas; responda ao cliente pelo CRM.",
+          "Nas transferências para atendimento humano, só as conexões que aceitam texto livre fazem uma tentativa de aviso por episódio, sem resumo da conversa. Depois de retomar o atendimento automático, uma nova transferência pode gerar outro aviso. Consulte o resultado na Central de alertas e responda ao cliente pelo CRM.",
         )}
       </p>
 
@@ -510,6 +510,11 @@ function FormularioDoAviso({ estado }: { estado: EstadoDoAviso }) {
 
       {precisaModelo ? (
         <div className="flex flex-col gap-1.5" data-testid="bloco-do-modelo">
+          <p className="text-sm font-medium">
+            {t(
+              "O modelo leva os avisos de casos, o teste e as automações com a ação \"Mensagem para a equipe\". Esta conexão não envia avisos de transferência para atendimento humano.",
+            )}
+          </p>
           <Label htmlFor="modelo">{t("Modelo aprovado que leva o aviso")}</Label>
           <Select
             value={rascunho.modelo}

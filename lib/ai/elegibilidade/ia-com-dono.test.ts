@@ -14,7 +14,7 @@ import {
   CHAVE_DA_IA_COM_DONO,
   donoHumanoVetaIA,
   lerModoIaComDono,
-  metadataComModoIaComDono,
+  chavesDoModoIaComDono,
   modoProtegeODono,
 } from "./ia-com-dono";
 
@@ -39,31 +39,27 @@ describe("lerModoIaComDono", () => {
   });
 });
 
-describe("metadataComModoIaComDono", () => {
-  it("ligar preserva o resto do jsonb", () => {
-    expect(metadataComModoIaComDono({ handoff_tecnico: { chamado: "T-1" } }, true)).toEqual({
-      handoff_tecnico: { chamado: "T-1" },
-      ai_com_dono: true,
+describe("chavesDoModoIaComDono", () => {
+  it("ligar escreve SÓ a chave do modo", () => {
+    expect(chavesDoModoIaComDono(true)).toEqual({
+      gravar: { [CHAVE_DA_IA_COM_DONO]: true },
+      remover: [],
     });
   });
 
   it("desligar REMOVE a chave (não grava `false`)", () => {
-    const depois = metadataComModoIaComDono({ ai_com_dono: true, outra: 1 }, false);
-    expect(depois).toEqual({ outra: 1 });
-    expect(CHAVE_DA_IA_COM_DONO in depois).toBe(false);
+    const depois = chavesDoModoIaComDono(false);
+    expect(depois.gravar).toEqual({});
+    expect(depois.remover).toEqual([CHAVE_DA_IA_COM_DONO]);
   });
 
-  it("desligar sobre lixo devolve objeto vazio, sem lançar", () => {
-    expect(metadataComModoIaComDono(null, false)).toEqual({});
-    expect(metadataComModoIaComDono("lixo", false)).toEqual({});
-    expect(metadataComModoIaComDono([1, 2], false)).toEqual({});
-  });
-
-  it("não MUTA o objeto de entrada", () => {
-    const antes = { ai_com_dono: true, outra: 1 };
-    const copia = { ...antes };
-    metadataComModoIaComDono(antes, false);
-    expect(antes).toEqual(copia);
+  // O que este objeto NÃO carrega é a garantia: não existe cópia do resto do
+  // jsonb para alguém regravar por cima. A preservação do que os outros módulos
+  // gravaram é provada contra o Postgres, em
+  // `tests/invariants/conversa-metadata-escrita-por-chave.test.ts`.
+  it("não devolve nenhuma outra chave do metadata", () => {
+    expect(Object.keys(chavesDoModoIaComDono(true).gravar)).toEqual([CHAVE_DA_IA_COM_DONO]);
+    expect(Object.keys(chavesDoModoIaComDono(false).gravar)).toEqual([]);
   });
 });
 

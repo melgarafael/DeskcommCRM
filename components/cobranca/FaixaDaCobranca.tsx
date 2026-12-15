@@ -3,6 +3,7 @@
 import Link from "next/link";
 
 import { FaixaDoTesteGratis } from "@/components/cobranca/FaixaDoTesteGratis";
+import { AvisoFechavel } from "@/components/ui/AvisoFechavel";
 import { useT } from "@/hooks/i18n/useT";
 import type { FaixaDaCobranca as Faixa } from "@/lib/cobranca/faixa";
 import { formatadorDeData } from "@/lib/cobranca/fuso";
@@ -47,10 +48,38 @@ export function FaixaDaCobranca({ faixa, fuso = null }: { faixa: Exclude<Faixa, 
       </Link>
     );
 
-  return (
-    <div role={urgente ? "alert" : "status"} className={`flex flex-wrap items-center justify-center gap-3 border-b px-4 py-2 text-sm ${estilo}`}>
+  const conteudo = (
+    <>
       <span>{texto}</span>
       {acao}
-    </div>
+    </>
+  );
+
+  // A cobrança urgente (role="alert") NÃO ganha X: esconder "não identificamos
+  // o pagamento" / "o teste acabou" / "há pagamento pendente" tiraria da tela
+  // justamente o caminho para regularizar. Decisão registrada no corpo do PR
+  // #6157 e coberta por `components/ui/AvisoFechavel.test.tsx`.
+  if (urgente) {
+    return (
+      <div role="alert" className={`flex flex-wrap items-center justify-center gap-3 border-b px-4 py-2 text-sm ${estilo}`}>
+        {conteudo}
+      </div>
+    );
+  }
+
+  const versao = `cobranca:${faixa.tipo}:${"desde" in faixa ? (faixa.desde ?? "") : ""}:${
+    "ate" in faixa ? faixa.ate : ""
+  }`;
+
+  return (
+    <AvisoFechavel
+      chave="cobranca"
+      versao={versao}
+      role="status"
+      className={`border-b px-4 py-2 text-sm ${estilo}`}
+      conteudoClassName="flex-wrap justify-center gap-3"
+    >
+      {conteudo}
+    </AvisoFechavel>
   );
 }

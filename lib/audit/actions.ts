@@ -37,6 +37,7 @@ export const AUDIT_ACTIONS = [
   "amigo.synced",
   "cold_call.result",
   "cold_call.script_updated",
+  "cold_call.scripts_updated",
   "settings.agenda_presentation_updated",
   "ad_tracking_link.saved",
   "auth.login_success",
@@ -422,6 +423,10 @@ export const AUDIT_ACTIONS = [
   "channel.historico_import_failed",
   "channel.historico_analysis_started",
   "channel.reconnected",
+  // Restart automático da sessão que dizia `WORKING` e estava muda (#5557):
+  // feito pelo vigia (`cron/channel-health`), com teto por sessão. Aparece no
+  // filtro do painel porque este array É o filtro.
+  "channel.session_restarted",
   // Duas ações distintas de propósito: `deleted` apagou a linha (canal virgem),
   // `archived` só a escondeu porque conversas/mensagens ainda a referenciam.
   // A auditoria precisa distinguir o que sumiu do que continua no banco.
@@ -1859,6 +1864,20 @@ export const AUDIT_ACTIONS = [
   // Metadata com o convite, o canal, o destino MASCARADO e o desfecho — nunca o
   // telefone do convidado, pela mesma razão do aviso de caso.
   "member.invite_whatsapp_sent",
+  /**
+   * #5315 — a Loja Integrada entra no molde da Nuvemshop. O recebedor do
+   * webhook autentica pelo segredo combinado no header e registra na trilha
+   * cada desfecho que NÃO é sucesso (sem segredo, segredo ilegível, assinatura
+   * errada) mais o aviso aceito. Ações próprias, e não `channel.updated`, para
+   * que quem audita filtre pela plataforma sem ler metadata.
+   */
+  "loja_integrada.webhook_sem_segredo",
+  "loja_integrada.webhook_segredo_ilegivel",
+  "loja_integrada.webhook_invalid_signature",
+  "loja_integrada.webhook_received",
+  // #5315: a conexão salva pela tela (chave da loja + segredo cifrado). Metadata:
+  // a chave da loja e se o segredo foi trocado; nunca o segredo.
+  "loja_integrada.connected",
   // #4916 F3: o "Testar proxy" que PASSOU — grava a medição no canal e usou a
   // credencial guardada. Metadata: servidor, esquema e IP medido; nunca a senha.
   "channel.proxy_tested",

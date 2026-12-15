@@ -251,7 +251,7 @@ export function CompaniesListClient() {
       </div>
 
       <div className="relative max-w-sm">
-        <MagnifyingGlass className="absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
+        <MagnifyingGlass className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
         <Input
           className="pl-8"
           placeholder={t("Buscar por nome ou CNPJ")}
@@ -317,16 +317,15 @@ export function CompaniesListClient() {
               rows.map((c) => (
                 <TableRow key={c.id}>
                   <TableCell>
-                    <Link
-                      className="font-medium underline-offset-2 hover:underline"
-                      href={`/app/companies/${c.id}`}
-                    >
+                    <Link className="font-medium underline-offset-2 hover:underline" href={`/app/companies/${c.id}`}>
                       {c.trade_name || c.legal_name || "—"}
                     </Link>
                   </TableCell>
                   <TableCell>{c.legal_name || "—"}</TableCell>
                   <TableCell className="font-mono text-xs">{c.cnpj || "—"}</TableCell>
-                  <TableCell>{[c.city, c.state].filter(Boolean).join("/") || "—"}</TableCell>
+                  <TableCell>
+                    {[c.city, c.state].filter(Boolean).join("/") || "—"}
+                  </TableCell>
                   <TableCell>{c.registration_status || c.enrichment_status}</TableCell>
                   <TableCell className="text-xs text-muted-foreground">
                     {new Date(c.updated_at).toLocaleString()}
@@ -393,135 +392,128 @@ export function CompaniesListClient() {
             </>
           ) : (
             <>
-              <DialogHeader>
-                <DialogTitle>{t("Nova empresa")}</DialogTitle>
-              </DialogHeader>
-              <div className="grid max-h-[60vh] gap-3 overflow-y-auto py-2 pr-1">
-                <div className="grid gap-1.5">
-                  <Label>{t("Razão social")}</Label>
-                  <Input value={legalName} onChange={(e) => setLegalName(e.target.value)} />
-                </div>
-                <div className="grid gap-1.5">
-                  <Label>{t("Nome fantasia")}</Label>
-                  <Input value={tradeName} onChange={(e) => setTradeName(e.target.value)} />
-                </div>
-                <div className="grid gap-1.5">
-                  <Label>CNPJ</Label>
-                  <div className="flex gap-2">
-                    <Input
-                      value={cnpj}
-                      onChange={(e) => setCnpj(e.target.value)}
-                      placeholder="00.000.000/0000-00"
-                      maxLength={32}
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => void consultar()}
-                      disabled={consulting || !cnpj.trim()}
-                    >
-                      {consulting ? t("Consultando…") : t("Consultar CNPJ")}
-                    </Button>
-                  </div>
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="grid gap-1.5">
-                    <Label>{t("E-mail")}</Label>
-                    <Input
-                      type="email"
-                      value={email}
-                      maxLength={254}
-                      onChange={(e) => setEmail(e.target.value)}
-                    />
-                  </div>
-                  <div className="grid gap-1.5">
-                    <Label>{t("Telefone")}</Label>
-                    <Input
-                      value={phone}
-                      maxLength={40}
-                      onChange={(e) => setPhone(e.target.value)}
-                    />
-                  </div>
-                </div>
-                <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
-                  <div className="grid gap-1.5">
-                    <Label>{t("Rua")}</Label>
-                    <Input
-                      value={street}
-                      maxLength={300}
-                      onChange={(e) => setStreet(e.target.value)}
-                    />
-                  </div>
-                  <div className="grid gap-1.5">
-                    <Label>{t("Número")}</Label>
-                    <Input
-                      value={number}
-                      maxLength={40}
-                      onChange={(e) => setNumber(e.target.value)}
-                    />
-                  </div>
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="grid gap-1.5">
-                    <Label>{t("Complemento")}</Label>
-                    <Input
-                      value={complement}
-                      maxLength={120}
-                      onChange={(e) => setComplement(e.target.value)}
-                    />
-                  </div>
-                  <div className="grid gap-1.5">
-                    <Label>{t("Bairro")}</Label>
-                    <Input
-                      value={district}
-                      maxLength={120}
-                      onChange={(e) => setDistrict(e.target.value)}
-                    />
-                  </div>
-                </div>
-                <div className="grid gap-3 sm:grid-cols-[1fr_5rem_9rem]">
-                  <div className="grid gap-1.5">
-                    <Label>{t("Cidade")}</Label>
-                    <Input value={city} maxLength={120} onChange={(e) => setCity(e.target.value)} />
-                  </div>
-                  <div className="grid gap-1.5">
-                    <Label>UF</Label>
-                    <Input value={state} maxLength={2} onChange={(e) => setState(e.target.value)} />
-                  </div>
-                  <div className="grid gap-1.5">
-                    <Label>CEP</Label>
-                    <Input
-                      value={zipCode}
-                      maxLength={16}
-                      onChange={(e) => setZipCode(e.target.value)}
-                    />
-                  </div>
-                </div>
-                {aviso ? (
-                  <p
-                    role="status"
-                    className="rounded-md border border-warning/40 bg-warning-bg p-3 text-sm text-warning-fg"
-                  >
-                    {aviso}
-                  </p>
-                ) : null}
-                {error ? (
-                  <p className="text-sm text-destructive" role="alert">
-                    {error}
-                  </p>
-                ) : null}
-              </div>
-              <DialogFooter>
-                <Button variant="outline" onClick={() => setCreateOpen(false)}>
-                  {t("Cancelar")}
-                </Button>
+          <DialogHeader>
+            <DialogTitle>{t("Nova empresa")}</DialogTitle>
+          </DialogHeader>
+          <div className="grid max-h-[60vh] gap-3 overflow-y-auto py-2 pr-1">
+            <div className="grid gap-1.5">
+              <Label>{t("Razão social")}</Label>
+              <Input value={legalName} onChange={(e) => setLegalName(e.target.value)} />
+            </div>
+            <div className="grid gap-1.5">
+              <Label>{t("Nome fantasia")}</Label>
+              <Input value={tradeName} onChange={(e) => setTradeName(e.target.value)} />
+            </div>
+            <div className="grid gap-1.5">
+              <Label>CNPJ</Label>
+              <div className="flex gap-2">
+                <Input
+                  value={cnpj}
+                  onChange={(e) => setCnpj(e.target.value)}
+                  placeholder="00.000.000/0000-00"
+                  maxLength={32}
+                />
                 <Button
-                  onClick={() => void create()}
-                  disabled={saving || (!legalName && !tradeName && !cnpj)}
+                  type="button"
+                  variant="outline"
+                  onClick={() => void consultar()}
+                  disabled={consulting || !cnpj.trim()}
                 >
-                  {saving ? t("Salvando…") : t("Criar")}
+                  {consulting ? t("Consultando…") : t("Consultar CNPJ")}
                 </Button>
-              </DialogFooter>
+              </div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-1.5">
+                <Label>{t("E-mail")}</Label>
+                <Input
+                  type="email"
+                  value={email}
+                  maxLength={254}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <Label>{t("Telefone")}</Label>
+                <Input value={phone} maxLength={40} onChange={(e) => setPhone(e.target.value)} />
+              </div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
+              <div className="grid gap-1.5">
+                <Label>{t("Rua")}</Label>
+                <Input
+                  value={street}
+                  maxLength={300}
+                  onChange={(e) => setStreet(e.target.value)}
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <Label>{t("Número")}</Label>
+                <Input value={number} maxLength={40} onChange={(e) => setNumber(e.target.value)} />
+              </div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-1.5">
+                <Label>{t("Complemento")}</Label>
+                <Input
+                  value={complement}
+                  maxLength={120}
+                  onChange={(e) => setComplement(e.target.value)}
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <Label>{t("Bairro")}</Label>
+                <Input
+                  value={district}
+                  maxLength={120}
+                  onChange={(e) => setDistrict(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-[1fr_5rem_9rem]">
+              <div className="grid gap-1.5">
+                <Label>{t("Cidade")}</Label>
+                <Input value={city} maxLength={120} onChange={(e) => setCity(e.target.value)} />
+              </div>
+              <div className="grid gap-1.5">
+                <Label>UF</Label>
+                <Input
+                  value={state}
+                  maxLength={2}
+                  onChange={(e) => setState(e.target.value)}
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <Label>CEP</Label>
+                <Input
+                  value={zipCode}
+                  maxLength={16}
+                  onChange={(e) => setZipCode(e.target.value)}
+                />
+              </div>
+            </div>
+            {aviso ? (
+              <p
+                role="status"
+                className="rounded-md border border-warning/40 bg-warning-bg p-3 text-sm text-warning-fg"
+              >
+                {aviso}
+              </p>
+            ) : null}
+            {error ? (
+              <p className="text-sm text-destructive" role="alert">
+                {error}
+              </p>
+            ) : null}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCreateOpen(false)}>
+              {t("Cancelar")}
+            </Button>
+            <Button onClick={() => void create()} disabled={saving || (!legalName && !tradeName && !cnpj)}>
+              {saving ? t("Salvando…") : t("Criar")}
+            </Button>
+          </DialogFooter>
             </>
           )}
         </DialogContent>

@@ -104,10 +104,13 @@
      `success` fica de fora por medição, não por esquecimento: escurecer o verde
      da Sage o aproxima do accent verde o bastante para a reconciliação de
      semânticas (lib/branding/contraste.ts) passar a girar a cor — e girar é
-     justamente o que apaga a cor da marca. Varri matiz de 100° a 175° com croma
-     de 0,7× a 1,8× e NENHUM hex fecha o piso sem mexer nas métricas da régua;
-     o texto de sucesso é `success-fg` (5,85:1 na elevada). Medido em
-     tests/unit/contraste-dos-tokens-de-base.test.ts.
+     justamente o que apaga a cor da marca. Varri 16.740 hexes (matiz 120°–180°,
+     croma 0,6×–1,8×, L 0,40–0,58): os 5.463 que fecham o piso E mantêm a
+     reconciliação intacta só aparecem de `h` 126° para baixo com croma 1,2× ou
+     mais — verde-oliva, outra cor, não um degrau desta. Então a cor cheia aqui
+     é PREENCHIMENTO e ícone (piso 3:1; mede 4,01) e a tinta de texto é
+     `success-fg` (5,85:1 na elevada), sem `text-success` sobrando em texto.
+     Medido em tests/unit/contraste-dos-tokens-de-base.test.ts.
 
      Os `-bg` continuam com o literal antigo de propósito: são a TINTA de fundo
      do selo, e escurecê-la junto mudaria o chip inteiro, não só a legibilidade. */
@@ -473,10 +476,14 @@
   /* States (dark)
      Mesma regra do claro: a cor cheia também vira tinta de texto e mede 4,5:1
      contra as três superfícies. Aqui ela já cabe — `success` 5,23, `warning`
-     5,81 e `info` 6,00 na elevada. A exceção é `error`: 4,37 na elevada, e
-     clarear o bastante move a matiz o suficiente para reordenar a
-     reconciliação de semânticas (branding-contraste.test.ts). Dívida declarada
-     no teste; a tinta de erro no escuro é `error-fg` (6,01). */
+     5,81 e `info` 6,00 na elevada. A exceção é `error`: 4,37 na elevada.
+
+     Ela continua em 4,37 porque o teto é medido, não escolhido: clarear um
+     degrau fecha o piso da Sage (4,59 em L 0,656), mas muda a contagem de
+     movimentos da reconciliação nas 16 sementes de `branding-contraste.test.ts`
+     (23 → 24) e um degrau a mais já deixa `error` sem rotação. Ou seja, o
+     conserto aqui é de PAPEL, não de hex: a tinta de erro no escuro é
+     `error-fg` (6,01 na elevada) e não sobrou `text-error` em texto. */
   --color-success: #82a077;
   --color-success-bg: rgba(130, 160, 119, 0.18);
   --color-success-fg: #a4ba9a;

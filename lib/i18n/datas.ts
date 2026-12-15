@@ -1,4 +1,4 @@
-import { enUS, es, ptBR } from "date-fns/locale";
+import { enUS, es, pt, ptBR } from "date-fns/locale";
 import type { Locale } from "date-fns";
 
 import { IDIOMA_PADRAO, type Idioma } from "./idiomas";
@@ -34,6 +34,10 @@ import { idiomaVisivelPorCodigo } from "./registro";
  */
 const LOCALE_DE_DATA: Record<Idioma, Locale> = {
   "pt-BR": ptBR,
+  // `pt` e não `ptBR`: é o Locale de PORTUGAL (#6017). O mapa é exaustivo pelo
+  // tipo, então promover um idioma no registro obriga a decidir esta dupla —
+  // que é o ponto: a data não pode cair no inglês por esquecimento.
+  "pt-PT": pt,
   es,
   en: enUS,
 };
