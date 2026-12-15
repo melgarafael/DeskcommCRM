@@ -189,9 +189,13 @@ export function TracosDoTurno() {
 
                 <p className="mt-2 text-xs text-muted-foreground">
                   {new Date(traco.created_at).toLocaleString(tagDoIdioma)}
-                  {` · ${resumo.total} ${t("ferramentas")}`}
-                  {resumo.falharam > 0 ? ` · ${resumo.falharam} ${t("falharam")}` : ""}
-                  {resumo.bloqueadas > 0 ? ` · ${resumo.bloqueadas} ${t("bloqueadas")}` : ""}
+                  {` · ${resumo.total} ${resumo.total === 1 ? t("ferramenta") : t("ferramentas")}`}
+                  {resumo.falharam > 0
+                    ? ` · ${resumo.falharam} ${resumo.falharam === 1 ? t("falhou") : t("falharam")}`
+                    : ""}
+                  {resumo.bloqueadas > 0
+                    ? ` · ${resumo.bloqueadas} ${resumo.bloqueadas === 1 ? t("bloqueada") : t("bloqueadas")}`
+                    : ""}
                   {traco.tokens_in !== null || traco.tokens_out !== null
                     ? ` · ${(traco.tokens_in ?? 0) + (traco.tokens_out ?? 0)} ${t("tokens")}`
                     : ""}
