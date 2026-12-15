@@ -288,6 +288,40 @@ describe("ProposalEditorClient — o que realmente sai no PATCH", () => {
     vi.mocked(apiClient.post).mockReset();
   });
 
+  it("keeps edits made during a save and persists them before sending the next revision", async () => {
+    rascunhoComItens([ITEM_DE_REFERENCIA]);
+    const pending = Promise.withResolvers<void>();
+    const patch = vi
+      .mocked(apiClient.patch)
+      .mockImplementationOnce(async () => {
+        await pending.promise;
+        return { data: { id: "p1", revision: 2, total_cents: 500000 } } as never;
+      })
+      .mockResolvedValue({ data: { id: "p1", revision: 3, total_cents: 510000 } } as never);
+    const post = vi.mocked(apiClient.post).mockResolvedValue({ data: {} } as never);
+
+    render(<ProposalEditorClient id="p1" podeEditar />);
+    fireEvent.click(await screen.findByRole("button", { name: "Salvar" }));
+    expect(patch).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getByDisplayValue("Site institucional"), { target: { value: "Website" } });
+    fireEvent.click(screen.getByRole("button", { name: /item à mão/i }));
+    fireEvent.change(screen.getAllByPlaceholderText("Descrição")[1]!, { target: { value: "Hosting" } });
+    fireEvent.change(screen.getAllByPlaceholderText("A definir")[1]!, { target: { value: "100" } });
+    pending.resolve();
+
+    await screen.findByRole("button", { name: "Salvar" });
+    expect(screen.getByDisplayValue("Website")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Hosting")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Enviar ao cliente" }));
+    await waitFor(() => expect(post).toHaveBeenCalledOnce());
+    expect(patch).toHaveBeenCalledTimes(2);
+    expect(patch).toHaveBeenCalledBefore(post);
+    expect(patch.mock.calls[1]?.[1]).toMatchObject({
+      revision: 2,
+      itens: [{ descricao: "Website" }, { descricao: "Hosting", preco_unitario_cents: 10000 }],
+    });
+  });
+
   it("linha em branco (sem descrição e sem preço) é DESCARTADA: o PATCH não a leva", async () => {
     // A linha existe porque alguém clicou "+ Item à mão" e não escreveu nada.
     // Mandá-la é jogar fora a gravação inteira por um resíduo de formulário.
@@ -301,6 +335,7 @@ describe("ProposalEditorClient — o que realmente sai no PATCH", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Salvar$/ }));
 
     await waitFor(() => expect(patch).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getAllByPlaceholderText("Descrição")).toHaveLength(1));
     const gravado = patch.mock.calls[0]![1] as { itens: Array<{ descricao: string }> };
     expect(gravado.itens).toHaveLength(1);
     expect(gravado.itens[0]!.descricao).toBe("Site institucional");
