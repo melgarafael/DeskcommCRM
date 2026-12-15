@@ -19,6 +19,10 @@
  *    velha apagada depois.
  * 4. Se o CRM não consegue gravar o id novo, a nova é apagada e a velha fica:
  *    nenhum id gravado aponta para uma assinatura que não existe.
+ * 5. Se o DELETE da velha falha depois de o id novo ser gravado, o clique
+ *    seguinte apaga a que sobrou no caminho, em vez de responder "ok".
+ * 6. Se o canal mudou entre a leitura e a gravação (uma pausa, 0545), a
+ *    gravação não vale: a nova é apagada, a velha fica, e a pausa não se perde.
  *
  * O provedor é DUBLADO — nada de rede de verdade nesta suíte.
  */
@@ -43,34 +47,57 @@ const URL_DO_CANAL = `${ORIGEM}/api/v1/webhooks/channel/${TOKEN}`;
 const LISTA_ANTIGA = ["message.received", "message.sent", "message.delivered", "message.read", "message.failed"];
 
 type Update = { patch: Record<string, unknown> };
-function fakeDb(canais: Record<string, unknown>[], { falhaNaGravacao = false } = {}) {
+/**
+ * O canal é estado: um UPDATE que vale é aplicado à linha e troca `updated_at`,
+ * como o trigger trg_channel_sessions_updated_at. `mudouNoMeio` simula outra
+ * gravação (a pausa da 0545) entre a leitura e o UPDATE da ressincronização.
+ */
+function fakeDb(
+  canais: Record<string, unknown>[],
+  { falhaNaGravacao = false, mudouNoMeio }: { falhaNaGravacao?: boolean; mudouNoMeio?: string } = {},
+) {
   const updates: Update[] = [];
+  let versao = 0;
+  const aplicar = (patch: Record<string, unknown>) => {
+    if (canais[0]) canais[0] = { ...canais[0], ...patch, updated_at: `2026-01-02T00:00:0${++versao}Z` };
+  };
   const db = {
     from(tabela: string) {
       let patch: Record<string, unknown> | null = null;
       let campos = "";
+      const filtros: Record<string, unknown> = {};
       const q = {
         select: (c?: string) => ((campos = c ?? ""), q),
         update: (p: Record<string, unknown>) => ((patch = p), q),
         insert: () => q,
-        eq: () => q,
+        eq: (k: string, v: unknown) => ((filtros[k] = v), q),
         is: () => q,
         single: async () =>
           campos.startsWith("webhook_path_token")
             ? { data: { webhook_path_token: TOKEN, webhook_secret_encrypted: "enc-segredo" }, error: null }
             : { data: { id: "ch-1" }, error: null },
         maybeSingle: async () => {
-          if (patch) return { data: { id: "ch-1" }, error: null }; // a trava do connect
+          if (patch) {
+            // A trava do connect e a gravação da ressincronização: compare-and-swap.
+            updates.push({ patch });
+            if (falhaNaGravacao) return { data: null, error: { message: "x" } };
+            const agora = mudouNoMeio ?? canais[0]?.updated_at;
+            if ("updated_at" in filtros && filtros.updated_at !== agora) return { data: null, error: null };
+            aplicar(patch);
+            return { data: { id: "ch-1" }, error: null };
+          }
           if (tabela === "channel_integrations")
             return { data: { profile_id: "p", credential_encrypted: "x" }, error: null };
           if (campos.startsWith("webhook_path_token"))
             return { data: { webhook_path_token: TOKEN, webhook_secret_encrypted: "enc-segredo" }, error: null };
-          if (campos === "metadata") return { data: { metadata: canais[0]?.metadata }, error: null };
+          if (campos.startsWith("metadata"))
+            return { data: { metadata: canais[0]?.metadata, updated_at: canais[0]?.updated_at }, error: null };
           return { data: null, error: null };
         },
         then: (resolve: (r: unknown) => void) => {
           if (patch) {
             updates.push({ patch });
+            if (!falhaNaGravacao) aplicar(patch);
             resolve({ data: null, error: falhaNaGravacao ? { message: "x" } : null });
             return;
           }
@@ -100,6 +127,30 @@ function provedor(assinaturas: Assinatura[]) {
     return new Response("{}", { status: 200 });
   });
   return ordem;
+}
+
+/** Provedor com estado: o POST cria, o DELETE apaga, e `falhaUmaVez` devolve 500 no 1º DELETE do id. */
+function provedorComEstado(iniciais: Assinatura[], falhaUmaVez: string[] = []) {
+  const vivas = [...iniciais];
+  const falhas = new Set(falhaUmaVez);
+  let n = 0;
+  h.fetch.mockImplementation(async (url: string, init: RequestInit) => {
+    const key = `${init.method} ${String(url).replace("https://zernio.test/v1/", "")}`;
+    if (key === "GET webhooks/settings") return new Response(JSON.stringify({ webhooks: vivas }));
+    if (key === "POST webhooks/settings") {
+      const _id = `wh-novo-${++n}`;
+      vivas.push({ _id, url: String(JSON.parse(String(init.body)).url), isActive: true });
+      return new Response(JSON.stringify({ webhook: { _id } }));
+    }
+    const id = /^DELETE webhooks\/settings\?webhookId=(.+)$/.exec(key)?.[1];
+    if (id) {
+      if (falhas.delete(id)) return new Response("{}", { status: 500 });
+      const i = vivas.findIndex((w) => w._id === id);
+      if (i >= 0) vivas.splice(i, 1);
+    }
+    return new Response("{}", { status: 200 });
+  });
+  return vivas;
 }
 
 const criadas = () =>
@@ -226,4 +277,29 @@ it("id novo não gravado: apaga a nova, mantém a velha e diz que não confirmou
   );
   expect(ordem).toContain("DELETE webhooks/settings?webhookId=wh-novo");
   expect(ordem).not.toContain("DELETE webhooks/settings?webhookId=wh-velho");
+});
+
+it("DELETE da velha falhou depois de gravar o id novo: o clique seguinte apaga a que sobrou", async () => {
+  const vivas = provedorComEstado([{ _id: "wh-velho", url: URL_DO_CANAL, isActive: true }], ["wh-velho"]);
+  const { db } = fakeDb([{ ...canalAnterior }]);
+
+  await expect(ressincronizarAssinaturaSocial(db, ORG, CONTA, ORIGEM)).rejects.toThrow();
+  expect(vivas.map((w) => w._id)).toEqual(["wh-velho", "wh-novo-1"]);
+
+  const resultado = await ressincronizarAssinaturaSocial(db, ORG, CONTA, ORIGEM);
+
+  expect(resultado).toEqual({ channel_id: "ch-1", resynced: true });
+  expect(vivas.map((w) => w._id)).toEqual(["wh-novo-1"]);
+});
+
+it("canal mudou entre a leitura e a gravação: a nova sai, a velha fica e a pausa não é sobrescrita", async () => {
+  const vivas = provedorComEstado([{ _id: "wh-velho", url: URL_DO_CANAL, isActive: true }]);
+  const canais = [{ ...canalAnterior }];
+  const { db } = fakeDb(canais, { mudouNoMeio: "2026-01-01T00:00:09Z" });
+
+  await expect(ressincronizarAssinaturaSocial(db, ORG, CONTA, ORIGEM)).rejects.toThrow(
+    "Outra alteração no canal aconteceu ao mesmo tempo. Tente de novo.",
+  );
+  expect(vivas.map((w) => w._id)).toEqual(["wh-velho"]);
+  expect(canais[0]?.metadata).toEqual(canalAnterior.metadata);
 });

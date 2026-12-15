@@ -266,7 +266,7 @@ export async function connectSocialInbox(
       );
     channelId = data.id as string;
   }
-  const webhookUrl = `${publicBase}/api/v1/webhooks/channel/${token}`;
+  const webhookUrl = `${publicBase}${caminhoDoWebhook(token)}`;
   try {
     // Reconcile after a timeout: creating a second subscription duplicates every event.
     const list = z
@@ -288,8 +288,10 @@ export async function connectSocialInbox(
       url: webhookUrl,
       secret,
     });
-    if (found)
-      await deleteAtProvider(integration.key, `webhooks/settings?webhookId=${encodeURIComponent(found._id)}`);
+    // Todas as do caminho, não só a achada: uma tentativa anterior que falhou no
+    // DELETE deixa uma a mais, e a desconexão não teria id gravado para ela.
+    for (const w of list.webhooks.filter((w) => w.url.endsWith(caminhoDoWebhook(token))))
+      await deleteAtProvider(integration.key, `webhooks/settings?webhookId=${encodeURIComponent(w._id)}`);
     const { error: updateError } = await db
       .from("channel_sessions")
       .update({
@@ -332,7 +334,7 @@ export async function connectSocialInbox(
  *
  * A assinatura certa é a que aponta para o `webhook_path_token` DESTA linha —
  * o mesmo casamento que `connectSocialInbox` faz contra duplicação e que
- * `apagarAssinaturaSemId` faz para apagar. Casa-se pelo SUFIXO do caminho, e
+ * `apagarAssinaturasDoCaminho` faz para apagar. Casa-se pelo SUFIXO do caminho, e
  * não pela origem completa, justamente porque a origem pode ter mudado desde a
  * conexão. A gravação é `PUT webhooks/settings` com `webhookId`, `url` e
  * `isActive: true`. A documentação do provedor
@@ -379,15 +381,21 @@ export async function ressincronizarAssinaturaSocial(
   const token = data?.webhook_path_token;
   if (typeof token !== "string" || token.length === 0)
     throw new SocialError("Não foi possível recuperar a assinatura da conexão.", 422);
-  const caminho = `/api/v1/webhooks/channel/${token}`;
+  const caminho = caminhoDoWebhook(token);
   const assinaturas = async () =>
     z
       .object({
         webhooks: z.array(z.object({ _id: z.string(), url: z.string(), isActive: z.boolean() })),
       })
       .parse(await socialRequest(integration.key, "webhooks/settings")).webhooks;
-  const achada = (await assinaturas()).find((w) => w.url.endsWith(caminho));
+  // Pode haver mais de uma no caminho: uma troca cujo DELETE falhou deixa a
+  // velha viva. A que vale é a do id gravado; as outras são sobras.
+  const doCaminho = (await assinaturas()).filter((w) => w.url.endsWith(caminho));
+  const idGravado = canal.metadata?.social_webhook_id;
+  const achada = doCaminho.find((w) => w._id === idGravado) ?? doCaminho[0];
   if (!achada) throw new SocialError("Não há assinatura de webhook para ressincronizar.", 422);
+  const apagar = (w: { _id: string }) =>
+    deleteAtProvider(integration.key, `webhooks/settings?webhookId=${encodeURIComponent(w._id)}`);
   const url = `${publicBase}${caminho}`;
   if (achada.url === url && !achada.isActive)
     throw new SocialError(
@@ -408,17 +416,18 @@ export async function ressincronizarAssinaturaSocial(
       url,
       secret,
     });
-    // ponytail: ler-e-regravar o metadata logo antes do UPDATE estreita, mas não
-    // fecha, a corrida com o toggle `disabled` (0545). Se ela aparecer, a saída
-    // é uma RPC com `jsonb_set`, como a 0545 fez para o `disabled`.
+    // Ler-e-regravar o metadata perderia a corrida com o toggle `disabled` (0545)
+    // e o pré-go-live: o UPDATE só vale se `updated_at` (o trigger
+    // trg_channel_sessions_updated_at grava now() em todo UPDATE) não mudou
+    // desde a leitura. Mesma trava de `connectSocialInbox`.
     const { data: atual, error: erroDeLeitura } = await db
       .from("channel_sessions")
-      .select("metadata")
+      .select("metadata, updated_at")
       .eq("organization_id", org)
       .eq("id", canal.id)
       .maybeSingle();
-    const { error: erroDeGravacao } = erroDeLeitura
-      ? { error: erroDeLeitura }
+    const { data: gravada, error: erroDeGravacao } = erroDeLeitura
+      ? { data: null, error: erroDeLeitura }
       : await db
           .from("channel_sessions")
           .update({
@@ -429,15 +438,22 @@ export async function ressincronizarAssinaturaSocial(
             },
           })
           .eq("organization_id", org)
-          .eq("id", canal.id);
-    if (erroDeGravacao) {
-      await deleteAtProvider(integration.key, `webhooks/settings?webhookId=${encodeURIComponent(nova)}`);
-      throw new SocialError("Webhook criado; não foi possível confirmar o estado no CRM.", 500);
+          .eq("id", canal.id)
+          .eq("updated_at", atual?.updated_at)
+          .select("id")
+          .maybeSingle();
+    if (erroDeGravacao || !gravada) {
+      await apagar({ _id: nova });
+      if (erroDeGravacao)
+        throw new SocialError("Webhook criado; não foi possível confirmar o estado no CRM.", 500);
+      throw new SocialError("Outra alteração no canal aconteceu ao mesmo tempo. Tente de novo.", 409);
     }
-    await deleteAtProvider(integration.key, `webhooks/settings?webhookId=${encodeURIComponent(achada._id)}`);
+    for (const w of doCaminho) await apagar(w);
     return { channel_id: canal.id, resynced: true };
   }
-  if (achada.url === url) return { channel_id: canal.id, resynced: false };
+  const sobras = doCaminho.filter((w) => w._id !== achada._id);
+  for (const w of sobras) await apagar(w);
+  if (achada.url === url) return { channel_id: canal.id, resynced: sobras.length > 0 };
   await socialRequest(
     integration.key,
     "webhooks/settings",
@@ -452,6 +468,7 @@ export async function ressincronizarAssinaturaSocial(
     throw new SocialError("O provedor não confirmou o novo endereço do webhook.", 502);
   return { channel_id: canal.id, resynced: true };
 }
+const caminhoDoWebhook = (token: string) => `/api/v1/webhooks/channel/${token}`;
 /** 404 on a provider DELETE means a previous attempt already removed it; retries must converge. */
 async function deleteAtProvider(key: string, path: string) {
   try {
@@ -481,19 +498,21 @@ async function deleteAtProvider(key: string, path: string) {
  * pela origem completa: a instância pode ter mudado de domínio desde a conexão
  * e a assinatura continua apontando para o token certo.
  *
- * Só roda quando o id NÃO existe — quem já tem `social_webhook_id` continua
- * pelo caminho normal de baixo, que não muda.
+ * Roda com ou sem id gravado (#6283): a troca de assinatura cria a nova antes
+ * de apagar a velha, e um DELETE que falha deixa no caminho uma assinatura que
+ * o id gravado não alcança. Apaga TODAS as do caminho.
  *
  * `webhooks/settings` fora do ar ou num formato que não dá para ler LANÇA, como
  * o resto das chamadas de provedor desta função: a linha fica intacta e a
  * desconexão pode ser tentada de novo. Silenciar aqui seria trocar a assinatura
  * viva por uma assinatura viva sem ninguém saber.
  */
-async function apagarAssinaturaSemId(
+async function apagarAssinaturasDoCaminho(
   db: SupabaseClient,
   org: string,
   channelId: string,
   key: string,
+  jaApagada?: string,
 ) {
   const { data, error } = await db
     .from("channel_sessions")
@@ -505,18 +524,19 @@ async function apagarAssinaturaSemId(
     throw new SocialError("Não foi possível ler o canal para reconciliar o webhook.", 500);
   const token = data?.webhook_path_token;
   if (typeof token !== "string" || token.length === 0) return;
-  const caminho = `/api/v1/webhooks/channel/${token}`;
   const lista = z
     .object({ webhooks: z.array(z.object({ _id: z.string(), url: z.string() })) })
     .parse(await socialRequest(key, "webhooks/settings"));
-  const achada = lista.webhooks.find((w) => w.url.endsWith(caminho));
-  if (!achada) return;
-  await deleteAtProvider(key, `webhooks/settings?webhookId=${encodeURIComponent(achada._id)}`);
+  const doCaminho = lista.webhooks.filter(
+    (w) => w.url.endsWith(caminhoDoWebhook(token)) && w._id !== jaApagada,
+  );
+  for (const w of doCaminho)
+    await deleteAtProvider(key, `webhooks/settings?webhookId=${encodeURIComponent(w._id)}`);
 }
 /**
  * A regra ÚNICA de "qual assinatura apagar", usada pelo desconectar e pelo DELETE
- * da Central de Conexões (#2424): id gravado e não vazio → apaga pelo id; senão →
- * reconcilia pela URL. Eram duas cópias e já divergiam: uma aceitava `""` e
+ * da Central de Conexões (#2424): id gravado e não vazio → apaga pelo id; e,
+ * sempre, reconcilia pela URL. Eram duas cópias e já divergiam: uma aceitava `""` e
  * mandava `DELETE webhooks/settings?webhookId=` vazio, sem achar a assinatura.
  * Tem de rodar ANTES do patch que rotaciona o token, ou a URL não casa mais.
  */
@@ -527,16 +547,18 @@ async function apagarAssinaturaDoCanal(
   key: string,
   webhookId: unknown,
 ) {
-  if (typeof webhookId === "string" && webhookId.length > 0)
-    await deleteAtProvider(key, `webhooks/settings?webhookId=${encodeURIComponent(webhookId)}`);
-  else await apagarAssinaturaSemId(db, org, channelId, key);
+  const id = typeof webhookId === "string" && webhookId.length > 0 ? webhookId : undefined;
+  if (id) await deleteAtProvider(key, `webhooks/settings?webhookId=${encodeURIComponent(id)}`);
+  // Também pelo caminho, com ou sem id: uma troca de assinatura cujo DELETE
+  // falhou deixa outra viva no mesmo caminho, sem id gravado (#6283).
+  await apagarAssinaturasDoCaminho(db, org, channelId, key, id);
 }
 /**
  * Apaga no provedor a assinatura de webhook de UM canal social (issue #2419).
  *
  * Cobre os dois estados da referência: com `metadata.social_webhook_id` apaga
- * pelo id; sem ele reconcilia pela URL do token ainda válido — a mesma
- * `apagarAssinaturaSemId` do #2364. Devolve `"sem_integracao"` quando a chave do
+ * pelo id; e reconcilia pela URL do token ainda válido — a mesma
+ * `apagarAssinaturasDoCaminho` do #2364. Devolve `"sem_integracao"` quando a chave do
  * perfil já saiu do banco (perfil desvinculado): sem chave não há como falar com
  * o provedor, e o chamador registra e segue em best-effort, no mesmo contrato do
  * ramo da Meta em `channel-sessions/[id]`.
