@@ -229,4 +229,21 @@ describe("nenhuma rolagem lateral no celular (#6269)", () => {
     const salvar = screen.getByTestId("carteira-salvar");
     expect(classes(salvar)).toContain("h-11");
   });
+
+  it("carteira compacta: a partir de lg (Ficha em coluna) select e 'Salvar carteira' na MESMA linha", () => {
+    // A 1280 a coluna tem ~223 px úteis: `min-w-[10rem]` + gap-2 + botão px-3
+    // passava disso e o `flex-wrap` jogava o botão para baixo. A quebra é só do
+    // celular; em `lg` a linha volta a ser a da main (nowrap, gap-1, min-w-0).
+    render(<CartaoDaCarteira contactId="c1" compacto />);
+
+    const seletor = screen.getByTestId("carteira-seletor");
+    const coluna = seletor.parentElement;
+    const linha = coluna?.parentElement;
+    if (!coluna || !linha) throw new Error("a linha do seletor da carteira não apareceu");
+    expect(classes(linha)).toContain("lg:flex-nowrap");
+    expect(classes(linha)).toContain("lg:gap-1");
+    expect(classes(coluna)).toContain("lg:min-w-0");
+    expect(classes(seletor)).toContain("lg:px-1.5");
+    expect(classes(screen.getByTestId("carteira-salvar"))).toContain("lg:px-2");
+  });
 });

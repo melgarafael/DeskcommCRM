@@ -135,8 +135,11 @@ export function CartaoDaCarteira({ contactId, compacto = false }: Props) {
           )}
 
           {podeMudar && (
-            <div className={compacto ? "mt-1 flex flex-wrap items-end gap-2" : "mt-3 flex flex-wrap items-end gap-2"}>
-              <div className={compacto ? "min-w-[10rem] flex-1 space-y-1" : "space-y-1"}>
+            // Compacto: abaixo de `lg` (gaveta no celular) a linha quebra e o
+            // botão desce; a partir de `lg` (Ficha em coluna, ~223 px úteis) o
+            // select e "Salvar carteira" ficam na MESMA linha, como antes (#6269).
+            <div className={compacto ? "mt-1 flex flex-wrap items-end gap-2 lg:flex-nowrap lg:gap-1" : "mt-3 flex flex-wrap items-end gap-2"}>
+              <div className={compacto ? "min-w-[10rem] flex-1 space-y-1 lg:min-w-0" : "space-y-1"}>
                 <Label htmlFor={idDoSeletor} className={compacto ? "sr-only" : undefined}>
                   {t("Escolha o vendedor dono")}
                 </Label>
@@ -148,7 +151,7 @@ export function CartaoDaCarteira({ contactId, compacto = false }: Props) {
                   id={idDoSeletor}
                   className={
                     compacto
-                      ? "h-11 w-full rounded-md border bg-background px-2 text-base lg:h-8 lg:text-xs"
+                      ? "h-11 w-full rounded-md border bg-background px-2 text-base lg:h-8 lg:px-1.5 lg:text-xs"
                       : "h-11 w-full lg:h-9 max-w-xs rounded-md border bg-background px-2 text-sm"
                   }
                   value={selecionado}
@@ -165,7 +168,7 @@ export function CartaoDaCarteira({ contactId, compacto = false }: Props) {
               </div>
               <Button
                 size="sm"
-                className={compacto ? "h-11 px-3 text-sm lg:h-8 lg:text-xs" : undefined}
+                className={compacto ? "h-11 px-3 text-sm lg:h-8 lg:px-2 lg:text-xs" : undefined}
                 disabled={!mudou || definir.isPending}
                 data-testid="carteira-salvar"
                 onClick={() => definir.mutate(selecionadoLimpo)}

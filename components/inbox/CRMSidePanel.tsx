@@ -1569,7 +1569,11 @@ export function CRMSidePanel({
         </h3>
         <Card className="mt-2 space-y-2 p-3 text-sm">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="font-medium">{displayName}</div>
+            {/* Nome longo sem espaço (#6269): o aside não rola mais para o lado,
+                então o nome trunca com reticências e o `title` guarda o inteiro. */}
+            <div className="min-w-0 truncate font-medium" title={displayName}>
+              {displayName}
+            </div>
             {/*
               O TIPO DO CONTATO (issue 3005, fatia 1): lido da COLUNA
               (`contacts.contact_type`, migration 0763), nunca da etiqueta

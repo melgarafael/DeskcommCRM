@@ -153,6 +153,18 @@ describe("painel do inbox — quem pode apagar venda (#5087)", () => {
 });
 
 describe("painel do inbox — valor do negócio editável", () => {
+  it("nome do contato longo trunca com reticências e guarda o nome inteiro no title (#6269)", async () => {
+    renderPainel();
+    const cartao = await screen.findByTestId("inbox-contato");
+    const nome = within(cartao).getByText("Fulana");
+    const classes = (nome.getAttribute("class") ?? "").split(/\s+/).filter(Boolean);
+    // O aside não rola mais para o lado (`overflow-x-hidden`): sem `truncate` +
+    // `min-w-0` um nome sem espaço é cortado na borda, sem reticências.
+    expect(classes).toContain("truncate");
+    expect(classes).toContain("min-w-0");
+    expect(nome.getAttribute("title")).toBe("Fulana");
+  });
+
   it("o campo de valor usa text-base no celular para não disparar o zoom do iOS (#6269)", async () => {
     renderPainel();
     const campo = await screen.findByTestId("inbox-valor-input");
