@@ -36,47 +36,56 @@ Les enfreindre casse l'écran. L'outil de fusion et les tests refusent ces erreu
 
 ## Termes fixés
 
-| Portugais              | Français                | Remarque                                                               |
-| ---------------------- | ----------------------- | ---------------------------------------------------------------------- |
-| Funil                  | Pipeline                | Comme en anglais. Pas « entonnoir ».                                   |
-| Etapa                  | Étape                   |                                                                        |
-| Lead                   | Lead                    |                                                                        |
-| Negócio                | Affaire                 |                                                                        |
-| Ganho / Perdido        | Gagné / Perdu           |                                                                        |
-| Contato                | Contact                 |                                                                        |
-| Conversa               | Conversation            |                                                                        |
-| Caixa de entrada       | Boîte de réception      |                                                                        |
-| Etiqueta(s)            | Étiquette(s)            |                                                                        |
-| Responsável            | Responsable             |                                                                        |
-| Atendente              | Agent                   | La personne qui répond aux clients.                                    |
-| Agente de IA           | Agent IA                |                                                                        |
-| Assumir (a conversa)   | Prendre en charge       |                                                                        |
-| Transferir             | Transférer              |                                                                        |
-| Encaminhar (mensagem)  | Transférer              | Comme dans WhatsApp en français.                                       |
-| Atendimento automático | Mode automatique        | « Automático pausado » : « Automatique en pause ».                     |
-| Devolver ao automático | Remettre en automatique | Le bouton, et toute phrase qui le cite.                                |
-| Demanda                | Cas                     | Comme l'anglais (« case »). Sauf « demanda alta » : « forte demande ». |
-| Acervo                 | Bibliothèque            |                                                                        |
-| Fluxo                  | Flux                    |                                                                        |
-| Fila                   | File d'attente          |                                                                        |
-| Tarefa(s)              | Tâche(s)                |                                                                        |
-| Atividade(s)           | Activité(s)             |                                                                        |
-| Conexão / Conexões     | Connexion / Connexions  |                                                                        |
-| Roteador               | Routeur                 |                                                                        |
-| Follow-up              | Relance                 |                                                                        |
-| Cadência               | Séquence                |                                                                        |
-| Disparo                | Envoi                   | Envoi de masse : « envoi groupé ».                                     |
-| Campanha               | Campagne                |                                                                        |
-| Modelo de mensagem     | Modèle de message       |                                                                        |
-| Respostas rápidas      | Réponses rapides        |                                                                        |
-| Base de conhecimento   | Base de connaissances   |                                                                        |
-| Desempenho             | Performance             |                                                                        |
-| Casos                  | Cas                     |                                                                        |
-| Organização            | Organisation            |                                                                        |
-| Configurações          | Paramètres              |                                                                        |
-| Painel                 | Tableau de bord         |                                                                        |
-| Orçamento              | Budget                  |                                                                        |
-| Arquivar               | Archiver                |                                                                        |
+| Portugais                       | Français                   | Remarque                                                               |
+| ------------------------------- | -------------------------- | ---------------------------------------------------------------------- |
+| Funil                           | Pipeline                   | Comme en anglais. Pas « entonnoir ».                                   |
+| Etapa                           | Étape                      |                                                                        |
+| Lead                            | Lead                       |                                                                        |
+| Negócio                         | Affaire                    |                                                                        |
+| Ganho / Perdido                 | Gagné / Perdu              |                                                                        |
+| Contato                         | Contact                    |                                                                        |
+| Conversa                        | Conversation               |                                                                        |
+| Caixa de entrada                | Boîte de réception         |                                                                        |
+| Etiqueta(s)                     | Étiquette(s)               |                                                                        |
+| Responsável                     | Responsable                |                                                                        |
+| Atendente                       | Agent                      | La personne qui répond aux clients.                                    |
+| Agente de IA                    | Agent IA                   |                                                                        |
+| Assumir (a conversa)            | Prendre en charge          |                                                                        |
+| Transferir                      | Transférer                 |                                                                        |
+| Encaminhar (mensagem)           | Transférer                 | Comme dans WhatsApp en français.                                       |
+| Atendimento automático          | Mode automatique           | « Automático pausado » : « Automatique en pause ».                     |
+| Devolver ao automático          | Remettre en automatique    | Le bouton, et toute phrase qui le cite.                                |
+| Demanda                         | Cas                        | Comme l'anglais (« case »). Sauf « demanda alta » : « forte demande ». |
+| Acervo                          | Bibliothèque               |                                                                        |
+| Fluxo                           | Flux                       |                                                                        |
+| Handoff                         | Transfert vers un humain   | Court : « Transfert ». Pas « passage de relais ».                      |
+| Central (écran)                 | Centre de notifications    |                                                                        |
+| Setor                           | Secteur                    |                                                                        |
+| Credencial                      | Identifiant                | « IA › Credenciais » : « IA › Identifiants ».                          |
+| Figurinha                       | Sticker                    |                                                                        |
+| Janela de disparo / de resposta | Plage d'envoi / de réponse | « Janela de 24h » : « fenêtre de 24 h ».                               |
+| Parear / Pareamento             | Associer / Association     | Comme WhatsApp : « Associer un appareil ».                             |
+| Card                            | Carte                      |                                                                        |
+| Carteira (de clientes)          | Portefeuille               |                                                                        |
+| Fila                            | File d'attente             |                                                                        |
+| Tarefa(s)                       | Tâche(s)                   |                                                                        |
+| Atividade(s)                    | Activité(s)                |                                                                        |
+| Conexão / Conexões              | Connexion / Connexions     |                                                                        |
+| Roteador                        | Routeur                    |                                                                        |
+| Follow-up                       | Relance                    |                                                                        |
+| Cadência                        | Séquence                   |                                                                        |
+| Disparo                         | Envoi                      | Envoi de masse : « envoi groupé ».                                     |
+| Campanha                        | Campagne                   |                                                                        |
+| Modelo de mensagem              | Modèle de message          |                                                                        |
+| Respostas rápidas               | Réponses rapides           |                                                                        |
+| Base de conhecimento            | Base de connaissances      |                                                                        |
+| Desempenho                      | Performance                |                                                                        |
+| Casos                           | Cas                        |                                                                        |
+| Organização                     | Organisation               |                                                                        |
+| Configurações                   | Paramètres                 |                                                                        |
+| Painel                          | Tableau de bord            |                                                                        |
+| Orçamento                       | Budget                     |                                                                        |
+| Arquivar                        | Archiver                   |                                                                        |
 
 ## Noms qu'on ne traduit pas
 
