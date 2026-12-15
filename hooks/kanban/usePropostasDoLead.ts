@@ -8,6 +8,8 @@ export interface PropostaDoLead {
   titulo: string;
   status: string;
   total_cents: number;
+  /** `missing` = sem itens ou com item sem preço: `total_cents` não é o preço da proposta. */
+  pricing_status: string;
   moeda: string;
   numero: number | null;
   ano: number | null;

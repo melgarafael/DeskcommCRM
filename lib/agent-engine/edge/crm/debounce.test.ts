@@ -207,7 +207,9 @@ function poolComJanela(
     if (sql.includes('update job_queue set run_after')) {
       updates.push(params);
       if (opcoes.updateFalha !== undefined) throw new Error(opcoes.updateFalha);
-      return { rows: [] };
+      // `rowCount: 1` é o contrato do UPDATE que acertou a linha: a extensão só
+      // afirma o horário novo quando alguma linha andou (#6128).
+      return { rows: [], rowCount: 1 };
     }
     throw new Error(`consulta inesperada: ${sql}`);
   });

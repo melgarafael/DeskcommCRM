@@ -6,6 +6,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { midiasDoTurnoNativo } from "@/lib/agent-engine/agent/midias-do-turno";
 import type { LeadContextMessage } from "@/lib/agent-engine/edge/crm/get-lead-context";
 import { modelCapabilities } from "@/lib/agent-engine/edge/llm/capabilities";
 import { visaoEmVigor } from "@/lib/ai/pontos/capacidade-em-vigor";
@@ -40,7 +41,10 @@ export interface BuildNativeMediaPartsArgs {
    */
   organizationId?: string;
   admin: SupabaseClient;
-  /** teto de mídias anexadas (default 1: só a inbound mais recente). */
+  /**
+   * Teto de mídias anexadas. Ausente = `TETO_DE_MIDIAS_NO_TURNO` (2: frente e
+   * verso); acima do teto é cortado lá, porque o custo é por imagem e por turno.
+   */
   maxItems?: number;
 }
 
@@ -113,14 +117,11 @@ export async function buildNativeMediaParts(args: BuildNativeMediaPartsArgs): Pr
   };
   if (!caps.image && !caps.pdf) return [];
 
-  const maxItems = args.maxItems ?? 1;
-  // Gate é "o turno atual tem mídia", não "existe mídia recente no histórico" — senão
-  // uma imagem enviada 3 mensagens atrás seria re-anexada (e re-cobrada da visão) em
-  // todo turno de texto seguinte. Acha a última inbound (qualquer tipo); só vira
-  // candidata se ELA MESMA carrega mídia. WhatsApp = 1 mídia/msg, então isso já é
-  // no máximo 1 item — maxItems fica só como teto declarado na assinatura.
-  const latestInbound = [...args.messages].reverse().find((m) => m.direction === "inbound");
-  const candidates = latestInbound?.media_storage_path ? [latestInbound].slice(0, maxItems) : [];
+  // O LOTE do turno — as mídias recebidas em sequência no fim do histórico, até
+  // o teto — e não mais só a última mensagem (#6163): frente e verso do
+  // documento chegam juntos, e um texto ou a resposta anterior do agente
+  // encerram o lote (a regra e o porquê moram em `midias-do-turno.ts`).
+  const candidates = midiasDoTurnoNativo(args.messages, args.maxItems);
   // A retenção (migration 0557, #1534) anula `media_storage_path` E `media_url`
   // ao expirar, então quem expirou nem entra em `candidates` — o download abaixo
   // é inalcançável para mídia podada. O comentário fica porque a guarda é

@@ -1677,8 +1677,9 @@ if [ -z "${SENTRY_DSN+x}" ]; then
     printf '%s\n' "$(t "Podemos receber os relatórios de ERRO desta instalação (stack trace) para")"
     printf '%s\n' "$(t "corrigir bugs que afetam todo mundo. CPF, telefone e e-mail são substituídos,")"
     printf '%s\n' "$(t "cabeçalhos sensíveis removidos e tokens de webhook/convite redigidos da URL.")"
-    printf '%s\n' "$(t "NÃO enviamos rastreamento de performance nem replay de sessão.")"
-    printf '%s\n' "$(t "Seus dados de clientes, conversas e banco NUNCA saem daqui.")"
+    printf '%s\n' "$(t "Não há rastreamento de desempenho nem gravação contínua da sessão.")"
+    printf '%s\n' "$(t "O relatório pode incluir uma gravação dos instantes antes do erro,")"
+    printf '%s\n' "$(t "com texto e mídia mascarados.")"
     printf '\n%s\n' "$(t "Você pode mudar depois no .env, a qualquer momento.")"
     read -r -p "$(t "  Enviar relatórios de erro anonimizados? (s/N) ")" _tel
     if resposta_sim "${_tel:-}"; then
@@ -1970,7 +1971,9 @@ esac
   printf '# Telemetria de erros (você escolheu isto durante a instalação).\n'
   printf '#   "off"        = não envia nada.\n'
   printf '#   "comunidade" = só ERRO pro Sentry do projeto, com CPF/telefone/e-mail\n'
-  printf '#                  substituídos e token de URL redigido. Sem trace, sem replay.\n'
+  printf '#                  substituídos e token de URL redigido. Sem rastreamento de\n'
+  printf '#                  desempenho nem gravação contínua. O relatório pode incluir\n'
+  printf '#                  os instantes antes do erro, com texto e mídia mascarados.\n'
   printf '#   <dsn>        = manda pro SEU Sentry (aí com performance e replay).\n'
   printf '#   vazio        = DESLIGADA, igual a "off".\n'
   envq SENTRY_DSN "${SENTRY_DSN:-}"

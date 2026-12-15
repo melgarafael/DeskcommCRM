@@ -41,18 +41,21 @@ const URI_TOO_LONG = { data: null, error: { message: "URI too long" } };
 /** Só as fronteiras externas são dubladas; multipart, CSV e schemas são reais. */
 function banco(opcoes: {
   existentes?: Array<{
+    id?: string;
     phone_number?: string;
     email_normalized?: string;
     organization_id?: string;
     is_merged_into?: string | null;
   }>;
   falhas?: Array<{ code: string; message: string } | null>;
+  failLookup?: "phone_number" | "contact_phones" | "email_normalized" | "id";
   /** O país declarado pela organização; ausente/`null` é o Brasil. */
   pais?: string | null;
   /** A RPC `encrypt_cpf` não responde — banco sem a migration 0597 ou sem a chave. */
   cifraIndisponivel?: boolean;
 } = {}) {
   const tentativas: Record<string, unknown>[] = [];
+  const lookupFailure = { data: null, error: { message: "Simulated database error" } };
   // `encrypt_cpf` (migration 0597) devolve o ciphertext; sem ele,
   // `camposCpfParaGravar` grava a linha SEM CPF. `cifraIndisponivel` encena o
   // banco em que a RPC ainda não existe ou a chave não foi semeada (#2522).
@@ -78,8 +81,10 @@ function banco(opcoes: {
       return {
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
-        in: vi.fn(async (_coluna: string, valores: string[]) =>
-          urlLongaDemais(valores) ? URI_TOO_LONG : { data: [], error: null }),
+        in: vi.fn(async (_coluna: string, valores: string[]) => {
+          if (opcoes.failLookup === "contact_phones") return lookupFailure;
+          return urlLongaDemais(valores) ? URI_TOO_LONG : { data: [], error: null };
+        }),
       };
     }
     expect(tabela).toBe("contacts");
@@ -88,8 +93,9 @@ function banco(opcoes: {
       eq: vi.fn().mockReturnThis(),
       is: vi.fn().mockReturnThis(),
       not: vi.fn().mockReturnThis(),
-      in: vi.fn(async (coluna: "phone_number" | "email_normalized", valores: string[]) => {
+      in: vi.fn(async (coluna: "phone_number" | "email_normalized" | "id", valores: string[]) => {
         if (urlLongaDemais(valores)) return URI_TOO_LONG;
+        if (opcoes.failLookup === coluna) return lookupFailure;
         expect(consulta.eq).toHaveBeenCalledWith("organization_id", ORG);
         const filtroDeMescla = consulta.is.mock.calls.find(([campo]) => campo === "is_merged_into");
         return {
@@ -148,6 +154,37 @@ beforeEach(() => {
     },
     org: { orgId: ORG, name: "Org", role: "agent" },
   });
+});
+
+describe("contact lookup failures before import", () => {
+  it.each(["phone_number", "contact_phones", "email_normalized", "id"] as const)(
+    "stops the entire batch before writing when the %s lookup fails",
+    async (failLookup) => {
+      const db = banco({
+        failLookup,
+        existentes: [{ id: "existing", email_normalized: "ana@example.com" }],
+      });
+      const form = new FormData();
+      const csv = [
+        "nome,telefone,email,tags",
+        `New,${PHONE},,vip`,
+        "Ana,,ana@example.com,vip",
+      ].join("\n");
+      form.set("file", new File([csv], "contacts.csv", { type: "text/csv" }));
+      if (failLookup === "id") form.set("acrescentar_etiquetas", "true");
+
+      const response = await POST(await pedidoComTamanho("http://localhost/api/v1/contacts/import", {
+        method: "POST",
+        body: form,
+      }));
+
+      expect(response.status).toBe(500);
+      expect(await response.json()).toMatchObject({ error: { code: "internal_error" } });
+      expect(db.tentativas).toHaveLength(0);
+      expect(db.rpc).not.toHaveBeenCalled();
+      expect(audit).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("POST /api/v1/contacts/import — desfecho por linha", () => {
