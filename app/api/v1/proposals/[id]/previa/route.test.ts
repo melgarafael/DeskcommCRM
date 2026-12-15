@@ -38,6 +38,7 @@ interface MundoOpts {
   ano?: number | null;
   /** Briefing que alimenta `{{project.name}}`: `{}` deixa o campo faltando. */
   briefingJson?: unknown;
+  itemReadFails?: boolean;
 }
 
 function montarMundo(opts: MundoOpts = {}) {
@@ -121,7 +122,7 @@ function montarMundo(opts: MundoOpts = {}) {
           select: () => ({
             eq: () => ({
               eq: () => ({
-                order: async () => ({
+                order: async () => opts.itemReadFails ? { data: null, error: { message: "read failed" } } : ({
                   data: [
                     {
                       id: "item-1",
@@ -198,6 +199,14 @@ describe("GET /api/v1/proposals/[id]/previa", () => {
     expect(res.headers.get("Cache-Control")).toBe("no-store");
     expect(mundo.escritasEmPropostas).toEqual([]);
     expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
+  it("returns a server error instead of a PDF with missing items when their read fails", async () => {
+    const world = montarMundo({ itemReadFails: true });
+    const response = await world.GET();
+    expect(response.status).toBe(500);
+    expect((await response.json()).error.code).toBe("internal_error");
+    expect(mocks.renderDocumentoPdf).not.toHaveBeenCalled();
   });
 
   it("rascunho: o PDF sai marcado como prévia, sem número nenhum", async () => {
