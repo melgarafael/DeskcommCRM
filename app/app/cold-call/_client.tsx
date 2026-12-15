@@ -48,8 +48,7 @@ import {
   type RoteiroDoFunil,
   type RoteirosDoFunil,
 } from "@/lib/cold-call/roteiros";
-import { IDIOMAS } from "@/lib/i18n/idiomas";
-import { traduzir } from "@/lib/i18n/dicionario";
+import { emTodoIdioma } from "@/lib/i18n/em-todo-idioma";
 import { liberarSons, tocarAtendeu, tocarDiscando, tocarEncerrou, tocarRecusada } from "@/lib/cold-call/sons";
 import { GuiaDoColdCall, guiaJaVisto } from "./_guia";
 import {
@@ -83,7 +82,7 @@ import {
 import { cn } from "@/lib/utils";
 
 // Todas as grafias que o nome de fábrica já teve na tela, em qualquer idioma.
-const NOMES_DE_FABRICA: ReadonlySet<string> = new Set(IDIOMAS.map((i) => traduzir(NOME_DO_ROTEIRO_PRINCIPAL, i)));
+const NOMES_DE_FABRICA: ReadonlySet<string> = new Set(emTodoIdioma(NOME_DO_ROTEIRO_PRINCIPAL));
 
 interface Tentativa {
   resultado: ResultadoDaLigacao | null;

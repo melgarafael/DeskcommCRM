@@ -1,6 +1,7 @@
 "use client";
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, use, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
+import { carregarCatalogo, catalogoPronto } from "./catalogos";
 import { traduzir } from "./dicionario";
 import { normalizarIdioma, IDIOMA_PADRAO, type Idioma } from "./idiomas";
 
@@ -36,6 +37,14 @@ import { normalizarIdioma, IDIOMA_PADRAO, type Idioma } from "./idiomas";
  * está na tela (a gravação terminou, ou a pessoa navegou), o de fora vence. Sem
  * essa reconciliação o estado local venceria para sempre e uma gravação que
  * FALHOU continuaria parecendo aplicada.
+ *
+ * ─── O catálogo chega antes do texto ───────────────────────────────────────
+ *
+ * No navegador, o catálogo do idioma é um arquivo à parte (`./catalogos`). O
+ * `use()` segura a hidratação até ele chegar: o HTML do servidor, já traduzido,
+ * continua na tela, e nenhum texto pisca em português. A troca de idioma espera
+ * pelo mesmo motivo. No servidor e nos testes o catálogo já está carregado, e
+ * nada aqui espera.
  */
 const Ctx = createContext<{ idioma: Idioma; aplicar: (i: Idioma) => void }>({
   idioma: IDIOMA_PADRAO,
@@ -67,10 +76,25 @@ export function IdiomaProvider({
 }) {
   const doServidor = normalizarIdioma(locale);
   const [idioma, setIdioma] = useState<Idioma>(doServidor);
+  if (!catalogoPronto(idioma)) use(carregarCatalogo(idioma));
+
+  // O último pedido vence: quem clica em dois idiomas seguidos, ou tem a troca
+  // recusada pelo servidor, não pode ser atropelado por um catálogo que demorou.
+  const pedido = useRef<Idioma>(idioma);
+  const aplicar = useCallback((novo: Idioma) => {
+    pedido.current = novo;
+    if (catalogoPronto(novo)) {
+      setIdioma(novo);
+      return;
+    }
+    void carregarCatalogo(novo).then(() => {
+      if (pedido.current === novo) setIdioma(novo);
+    });
+  }, []);
 
   useEffect(() => {
-    setIdioma(doServidor);
-  }, [doServidor]);
+    aplicar(doServidor);
+  }, [aplicar, doServidor]);
 
   // O espelho de fora da árvore segue o idioma EM VIGOR, não o do servidor:
   // quem troca no seletor vê o toast de erro já no idioma novo, sem esperar o
@@ -84,7 +108,7 @@ export function IdiomaProvider({
     };
   }, [idioma]);
 
-  const valor = useMemo(() => ({ idioma, aplicar: setIdioma }), [idioma]);
+  const valor = useMemo(() => ({ idioma, aplicar }), [idioma, aplicar]);
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>;
 }
 
