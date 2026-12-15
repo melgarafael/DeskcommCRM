@@ -44,7 +44,7 @@
  */
 import { NAV_DESTINATIONS } from "@/lib/navigation/registry";
 
-import type { NivelDeIdioma } from "./registro";
+import { REGISTRO_DE_IDIOMAS, type NivelDeIdioma } from "./registro";
 
 export interface TelaPrincipal {
   /** A rota, como está no registro de navegação (`/app/inbox`). */
@@ -119,6 +119,57 @@ export function avaliarCoberturaDasTelasPrincipais(
     atende: traduzidas >= piso,
     faltam: Math.max(0, piso - traduzidas),
   };
+}
+
+/**
+ * A COBERTURA QUE A RÉGUA MEDE para um idioma.
+ *
+ * ─── Variante NÃO é medida pelo próprio catálogo ───────────────────────────
+ *
+ * O catálogo de uma variante traz só as DIFERENÇAS (`varianteDe`, em
+ * `./registro`), e o que ele não tem cai na base. Medir o arquivo da variante
+ * daria alguns por cento e recusaria um idioma que está inteiro legível: a régua
+ * estaria medindo o tamanho do dicionário de diferenças, não o que a pessoa lê.
+ * Então a variante é medida pela base — que é o texto que ela de fato mostra.
+ *
+ * ─── E por isso a base precisa ser `completo` ─────────────────────────────
+ *
+ * "O que falta cai na base" só é promessa se a base cumpre a dela. Variante de um
+ * idioma pela metade herdaria uma cobertura que a base não tem, e o texto que
+ * faltasse sairia na língua errada — pior que a chave crua, porque parece
+ * tradução. Aqui isso LANÇA: é registro errado, não veredito de cobertura, e o
+ * gate precisa dizer o nome do problema em vez de exibir uma porcentagem frouxa.
+ */
+interface EntradaDaRegua {
+  readonly codigo: string;
+  readonly nivel: NivelDeIdioma;
+  readonly varianteDe?: string;
+}
+
+export function coberturaDoIdioma(
+  codigo: string,
+  medir: (codigo: string) => CoberturaDeTelasPrincipais,
+  registro: readonly EntradaDaRegua[] = REGISTRO_DE_IDIOMAS,
+): CoberturaDeTelasPrincipais {
+  // `registro` é parâmetro para o teste exercitar as DUAS caras desta conta com
+  // idiomas fictícios — a recusa de uma variante de base incompleta não existe
+  // no registro de hoje, e um caminho que só roda no dia do erro é um caminho
+  // não testado.
+  const proprio = registro.find((idioma) => idioma.codigo === codigo);
+  const codigoDaBase = proprio?.varianteDe;
+  if (codigoDaBase === undefined) return medir(codigo);
+
+  const base = registro.find((idioma) => idioma.codigo === codigoDaBase);
+  if (!base) {
+    throw new Error(`"${codigo}" é variante de "${codigoDaBase}", que não está no registro`);
+  }
+  if (base.nivel !== "completo") {
+    throw new Error(
+      `"${codigo}" é variante de "${base.codigo}", que é ${base.nivel}: a variante herda a ` +
+        "promessa da base, e a base não a cumpre",
+    );
+  }
+  return coberturaDoIdioma(base.codigo, medir, registro);
 }
 
 /**

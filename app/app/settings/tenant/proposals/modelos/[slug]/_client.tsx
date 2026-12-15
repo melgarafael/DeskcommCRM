@@ -17,7 +17,7 @@ import {
 import { CHAVE_DO_MODELO_IMPORTADO } from "../_client";
 
 interface Secao { id: string; title: string; body: string; required: boolean; conditional: boolean }
-interface Modelo { nome: string; descricao: string | null; sections: Secao[]; sectionOrder: string[]; origem?: string }
+interface Modelo { nome: string; descricao: string | null; sections: Secao[]; sectionOrder: string[]; origem?: string; mostrarItens?: boolean; mostrarCondicoes?: boolean }
 
 const VARIAVEL = /\{\{([a-zA-Z0-9_.]+)\}\}/g;
 
@@ -135,6 +135,8 @@ export function EditorDeModelo({
       descricao: modelo.descricao,
       sections: modelo.sections,
       section_order: modelo.sections.map((s) => s.id),
+      mostrar_itens: modelo.mostrarItens ?? true,
+      mostrar_condicoes: modelo.mostrarCondicoes ?? true,
     };
     try {
       if (importado) {
@@ -166,6 +168,15 @@ export function EditorDeModelo({
         <label className="block space-y-1">
           <span className="text-sm font-medium">{t("Nome do modelo")}</span>
           <Input value={modelo.nome} disabled={somenteLeitura} onChange={(e) => setModelo({ ...modelo, nome: e.target.value })} />
+        </label>
+
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={modelo.mostrarItens ?? true} disabled={somenteLeitura} onChange={(e) => setModelo({ ...modelo, mostrarItens: e.target.checked })} />
+          {t("Mostrar tabela de itens e total na proposta")}
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={modelo.mostrarCondicoes ?? true} disabled={somenteLeitura} onChange={(e) => setModelo({ ...modelo, mostrarCondicoes: e.target.checked })} />
+          {t("Mostrar condições da proposta no PDF")}
         </label>
         <label className="block space-y-1">
           <span className="text-sm font-medium">{t("Para que serve (opcional)")}</span>

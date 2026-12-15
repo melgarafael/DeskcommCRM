@@ -171,6 +171,9 @@ backups/
 # De qual versão a última atualização para frente saiu: o único alvo de volta
 # que o agente aceita do app.
 .update-de-onde-vim
+# O pedido de atualização que o agente já tentou (#1897): impede que o mesmo
+# pedido rode o update.sh de novo quando o resultado não chegou ao CRM.
+.update-run-tentado
 
 # Dump de banco de QA. A doutrina já estava escrita duas linhas acima e só o
 # PADRÃO faltava: `backups/` não casa com `.qa-backups/`, e um dump de 1,1 MB de

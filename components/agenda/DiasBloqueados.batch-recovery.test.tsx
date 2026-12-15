@@ -12,6 +12,7 @@ import { DiasBloqueados } from "./DiasBloqueados";
 
 type Exception = {
   id: string;
+  user_id: string;
   exception_date: string;
   is_unavailable: boolean;
   start_minute: number;
@@ -28,7 +29,7 @@ beforeEach(() => {
   failSecond = true;
   vi.resetAllMocks();
   api.get.mockImplementation(async () => ({ data: saved.map((row) => ({ ...row })) }));
-  api.post.mockImplementation(async (_url: string, body: Omit<Exception, "id" | "reason">) => {
+  api.post.mockImplementation(async (_url: string, body: Omit<Exception, "id" | "user_id" | "reason">) => {
     if (body.exception_date === "2027-01-08" && failSecond) {
       failSecond = false;
       throw transientError;
@@ -37,7 +38,7 @@ beforeEach(() => {
     if (saved.some((row) => row.exception_date === body.exception_date && row.start_minute === body.start_minute)) {
       throw new Error("An exception already exists for this date and start time");
     }
-    const row = { ...body, id: String(saved.length + 1), reason: null };
+    const row = { ...body, id: String(saved.length + 1), user_id: "me", reason: null };
     saved = [...saved, row];
     return { data: row };
   });
@@ -45,7 +46,7 @@ beforeEach(() => {
 
 async function submitBatch() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={qc}><DiasBloqueados podeEditar /></QueryClientProvider>);
+  render(<QueryClientProvider client={qc}><DiasBloqueados podeEditar usuarioAtualId="me" pessoas={[]} /></QueryClientProvider>);
   const user = userEvent.setup();
   await screen.findByText("Nenhum dia fora da rotina daqui para a frente.");
   await user.type(screen.getByLabelText("Dia"), "2027-01-01");

@@ -59,7 +59,7 @@ async function setoresPorAtendente(
   organizationId: string,
 ): Promise<Map<string, string[]>> {
   const porUsuario = new Map<string, string[]>();
-  for (let inicio = 0; ; inicio += 1000) {
+  for (let inicio = 0; ; ) {
     const { data, error } = await client
       .from("attendant_sector_members")
       .select("user_id, sector_id")
@@ -74,7 +74,10 @@ async function setoresPorAtendente(
       lista.push(m.sector_id);
       porUsuario.set(m.user_id, lista);
     }
-    if (fatia.length < 1000) break;
+    // Para na fatia VAZIA, e avança pelo que veio: com `max_rows` abaixo de mil,
+    // uma fatia curta ainda não é o fim da lista.
+    if (fatia.length === 0) break;
+    inicio += fatia.length;
   }
   return porUsuario;
 }
@@ -100,7 +103,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   if (!isServiceRoleConfigured()) {
     const supabase = authz.supabase;
     const rows: AvailabilityRow[] = [];
-    for (let inicio = 0; ; inicio += 1000) {
+    for (let inicio = 0; ; ) {
       const { data, error } = await supabase
         .from("attendant_availability")
         .select(SELECT_COLS)
@@ -110,7 +113,8 @@ export async function GET(req: NextRequest): Promise<Response> {
       if (error) return fail("internal_error", error.message, 500, { requestId });
       const fatia = (data ?? []) as AvailabilityRow[];
       rows.push(...fatia);
-      if (fatia.length < 1000) break;
+      if (fatia.length === 0) break;
+      inicio += fatia.length;
     }
     let setores: Map<string, string[]>;
     try {

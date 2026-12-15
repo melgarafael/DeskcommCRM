@@ -12,7 +12,7 @@ páginas sem inventar um total.
 
 Membros, convites e atendentes deixam de parar na primeira fatia do banco: uma
 equipe com mais de mil convites ou atendentes aparece inteira. A rota
-`GET /api/v1/financeiro/lancamentos` ganhou o modo página (`page`, `per_page`,
+`GET /api/v1/financeiro/lancamentos` ganhou o modo página (`page`, `limit`,
 com `meta.total`); sem `page`, responde como antes.
 
 Crédito: @rrfj10.

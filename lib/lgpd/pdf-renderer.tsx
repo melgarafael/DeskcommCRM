@@ -35,6 +35,7 @@ import { Document, Page, StyleSheet, Text, View, renderToBuffer } from "@react-p
 import React from "react";
 
 import { env } from "@/lib/env";
+import { rotuloDoValorGuardado } from "@/lib/lgpd/documento";
 import { mascaraCpf } from "@/lib/lgpd/mask";
 import {
   COPIA_DO_NUMERO_3,
@@ -350,11 +351,16 @@ export function LgpdExportPdf({ data, unsignedWarning }: Props): React.ReactElem
             <View style={styles.row}>
               {/* O valor "informado na conversa" vem só da pergunta de roteiro
                   do tipo `cpf`, validada como CPF (`lib/lgpd/campos-personalizados.ts`):
-                  é sempre CPF, mesmo numa organização de fora do Brasil. */}
+                  é sempre CPF, mesmo numa organização de fora do Brasil.
+                  Já o valor GUARDADO vem da coluna `cpf_encrypted`, que não
+                  registra o tipo do documento: em Portugal, onde o país rotula
+                  o documento de "NIF", ele sai como "NIF ou CPF" (#2347). */}
               <Text style={styles.label}>
-                {data.contact.cpf_present || !data.contact.cpf_informado_na_conversa
-                  ? data.documento_rotulo
-                  : "CPF"}:
+                {data.contact.cpf_present
+                  ? rotuloDoValorGuardado(data.documento_rotulo)
+                  : data.contact.cpf_informado_na_conversa
+                    ? "CPF"
+                    : data.documento_rotulo}:
               </Text>
               <Text style={styles.value}>
                 {data.contact.cpf_present

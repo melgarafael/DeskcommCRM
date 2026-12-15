@@ -84,6 +84,17 @@ export type ActivityType =
    * pergunta sem resposta visível que `consent_declined` já documenta aqui.
    */
   | "followup_discarded"
+  /**
+   * A RESPOSTA QUE UMA PESSOA ESCREVEU NO CASO E NÃO SAIU (#5336).
+   *
+   * Mesmo veto da linha acima — a demanda mudou entre a escrita e o envio —,
+   * mas o fato é outro: não era um combinado de follow-up, era o texto que
+   * alguém digitou na tela e viu a tela aceitar. Reusar
+   * `followup_discarded` faria a ficha dizer «retorno combinado», que descreve
+   * o que não aconteceu, e quem escreveu não teria como reconhecer o próprio
+   * caso na timeline.
+   */
+  | "resposta_descartada"
   | "demand_closed"
   /**
    * O NEGÓCIO FOI (OU DEIXOU DE SER) CLASSIFICADO COMO NÃO COMERCIAL (#4191).
@@ -362,6 +373,9 @@ export const ACTIVITY_LABELS: Record<ActivityType, string> = {
   // palavra de fila, e quem lê a linha do tempo precisa saber que uma mensagem
   // combinada não sai.
   followup_discarded: "Retorno combinado não será enviado",
+  // Rótulo que nomeia a AÇÃO de quem lê: o texto que a pessoa escreveu não
+  // chegou ao cliente. "Descartado" sozinho seria palavra de fila.
+  resposta_descartada: "Resposta escrita não foi enviada",
   // PROMESSA SEM RESPONSÁVEL. Entra na timeline pelo mesmo critério do
   // `diffCheckpoint`: só o que muda o que alguém faria a seguir. Turno em que o
   // Operador AGIU não gera linha própria — as ferramentas dele já geram as delas

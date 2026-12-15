@@ -4,6 +4,13 @@ export const createCallSchema = z.object({
   toNumber: z.string().min(8),
   leadId: z.string().uuid().optional(),
   contactId: z.string().uuid().optional(),
+  /**
+   * Número (DID) da ORGANIZAÇÃO por onde a ligação sai — só o ID. O número em
+   * si nunca vem do corpo: a rota lê `phone_numbers` com o escopo da
+   * organização (`lib/voip/numero-de-saida.ts`). Sem ele, o caller ID segue
+   * sendo o da instalação (`VOIP_DEFAULT_CALLER_ID`).
+   */
+  fromNumberId: z.string().uuid().optional(),
   mode: z.enum(["ai", "human"]).default("ai"),
 });
 

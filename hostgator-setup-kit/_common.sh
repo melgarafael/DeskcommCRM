@@ -4001,6 +4001,7 @@ _date_da_janela() { TZ="${SYSTEM_UPDATE_WINDOW_TZ:-$SYSTEM_UPDATE_WINDOW_TZ_PADR
 _item_cron() {
   local item="${1-}" min="$2" max="$3" passo="" n
   case "$item" in
+    */) return 1 ;;
     */*) passo="${item#*/}"; item="${item%%/*}" ;;
   esac
   case "$item" in
@@ -4034,7 +4035,8 @@ _item_cron() {
 _campo_cron_valido() {
   local campo="${1-}" min="$2" max="$3" item
   local -a itens=()
-  [ -n "$campo" ] || return 1
+  # Bash read drops the empty item after a trailing comma.
+  case "$campo" in ''|*,) return 1 ;; esac
   IFS=',' read -r -a itens <<<"$campo" || return 1
   [ "${#itens[@]}" -ge 1 ] || return 1
   for item in "${itens[@]}"; do

@@ -44,7 +44,7 @@ import {
   encaminharAgendamento,
   type AgendamentoParaEnvio,
 } from "@/lib/agendamento-mensagem/envio";
-import { resolverConversaConectada } from "@/lib/agendamento-mensagem/sessao-do-contato";
+import { resolverConversaConectada, avaliarSaudeDoNumero } from "@/lib/agendamento-mensagem/sessao-do-contato";
 import { dentroDaJanelaDoAnexo, prepararAnexoParaConversa } from "@/lib/agendamento-mensagem/anexo-na-troca";
 import { proximoDaSerie } from "@/lib/agendamento-mensagem/serie";
 import type { RegraDeRecorrencia } from "@/lib/agendamento-mensagem/recorrencia";
@@ -112,6 +112,27 @@ async function handle(req: NextRequest): Promise<Response> {
       .from("mensagens_agendadas")
       .update({ claimed_until: null, updated_at: new Date().toISOString() })
       .eq("id", id);
+
+  // Número mudo (#5358): `WORKING` não garante entrega. O aviso na Central sai
+  // UMA vez por episódio (dedup pelo item aberto) e o envio fica retido em vez
+  // de virar mais um `ack 0` que nunca chega. Uma consulta por sessão na rodada:
+  // o lote repete o mesmo número dezenas de vezes.
+  const saudePorSessao = new Map<string, boolean>();
+  const numeroMudo = async (orgId: string, sessaoId: string): Promise<boolean> => {
+    const chave = `${orgId}|${sessaoId}`;
+    const guardado = saudePorSessao.get(chave);
+    if (guardado !== undefined) return guardado;
+    let mudo = false;
+    try {
+      const saude = await avaliarSaudeDoNumero(admin, orgId, sessaoId);
+      mudo = saude.diagnostico.mudo;
+    } catch {
+      // Saúde é aviso, não porteiro do envio: leitura que estourou não segura a fila.
+      mudo = false;
+    }
+    saudePorSessao.set(chave, mudo);
+    return mudo;
+  };
 
   for (const candidata of candidatas ?? []) {
     if (!ehOperante(statusDaOrgEmbutida(candidata.organizations))) continue;
@@ -195,6 +216,13 @@ async function handle(req: NextRequest): Promise<Response> {
               ...(caminhoNovo ? { media_storage_path: caminhoNovo } : {}),
             };
           }
+          // Número mudo: o agendamento volta para a fila em vez de sair por um
+          // número que aceita e não entrega. O aviso único já foi aberto acima.
+          if (await numeroMudo(ag.organization_id, escolha.channel_session_id)) {
+            await soltar(ag.id);
+            resumo.esperando++;
+            continue;
+          }
           const desfecho = await encaminharAgendamento(admin, ag);
           // Org parada no meio do envio: não grava desfecho. O agendamento fica como
           // estava e a rota volta a ele quando a org for operante de novo.
@@ -212,7 +240,11 @@ async function handle(req: NextRequest): Promise<Response> {
 
     const motivoDaOcorrencia = final.status === "encaminhada" ? null : final.motivo;
     const proximo = serie
-      ? proximoDaSerie(regraDaLinha(ag), agora, { status: final.status, motivo: motivoDaOcorrencia })
+      ? proximoDaSerie(regraDaLinha(ag), agora, {
+          status: final.status,
+          motivo: motivoDaOcorrencia,
+          scheduled_at: ag.scheduled_at,
+        })
       : null;
     const agoraIso = new Date().toISOString();
 

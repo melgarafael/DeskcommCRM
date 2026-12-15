@@ -57,7 +57,7 @@ function sessao(papel: Role) {
 }
 
 /** Dublê do admin client: responde por tabela e serve o auth.admin do nome. */
-function fazerAdmin(porTabela: Record<string, unknown[]>) {
+function fazerAdmin(porTabela: Record<string, unknown[]>, maxRows = Infinity) {
   const from = (tabela: string) => {
     let intervalo: [number, number] | null = null;
     const listas: Array<[string, string[]]> = [];
@@ -71,7 +71,7 @@ function fazerAdmin(porTabela: Record<string, unknown[]>) {
       range: (inicio: number, fim: number) => { intervalo = [inicio, fim]; return chain; },
       then: (res: (v: unknown) => unknown) => {
         const linhas = (porTabela[tabela] ?? []).filter((linha) => listas.every(([col, valores]) => !(col in (linha as object)) || valores.includes((linha as Record<string, string>)[col]!)));
-        return Promise.resolve({ data: intervalo ? linhas.slice(intervalo[0], intervalo[1] + 1) : linhas, error: null }).then(res);
+        return Promise.resolve({ data: intervalo ? linhas.slice(intervalo[0], Math.min(intervalo[1] + 1, intervalo[0] + maxRows)) : linhas, error: null }).then(res);
       },
     };
     return chain;
@@ -144,6 +144,19 @@ describe("GET /api/v1/attendants/availability", () => {
     expect(body.data).toHaveLength(1001);
     expect(body.data[0]?.current_load).toBe(1001);
     expect(body.data[1000]?.is_available).toBe(true);
+  });
+
+  it("não corta os setores quando a instalação usa max_rows abaixo de mil", async () => {
+    sessao("agent");
+    const setores = Array.from({ length: 5 }, (_, i) => ({ user_id: ANA, sector_id: `setor-${i}` }));
+    vi.mocked(createAdminClient).mockReturnValue(
+      fazerAdmin({ ...EQUIPE, attendant_sector_members: setores }, 2) as unknown as ReturnType<
+        typeof createAdminClient
+      >,
+    );
+    const res = await chamar();
+    const body = (await res.json()) as { data: Array<{ user_id: string; sector_ids: string[] }> };
+    expect(body.data.find((m) => m.user_id === ANA)?.sector_ids).toHaveLength(5);
   });
 
   it("devolve exatamente os campos que o painel de atendimento consome", async () => {

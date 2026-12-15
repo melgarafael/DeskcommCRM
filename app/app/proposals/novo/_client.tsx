@@ -50,6 +50,7 @@ interface NewProposalClientProps {
   validadePadrao: string;
   /** Descartar rascunho é de gestor, como na rota. */
   podeDescartar: boolean;
+  podeConfigurarTelefones?: boolean;
 }
 
 export function NewProposalClient({
@@ -57,11 +58,13 @@ export function NewProposalClient({
   preselectedLead,
   validadePadrao,
   podeDescartar,
+  podeConfigurarTelefones = false,
 }: NewProposalClientProps) {
   const t = useT();
   const router = useRouter();
 
   const [selecionado, setSelecionado] = useState<NegocioParaProposta | null>(preselectedLead);
+  const [situacaoResponsavel, setSituacaoResponsavel] = useState<string | null>(null);
   const [buscaLead, setBuscaLead] = useState("");
   const [resultado, setResultado] = useState<NegocioParaProposta[] | null>(null);
   const [buscando, setBuscando] = useState(false);
@@ -75,6 +78,15 @@ export function NewProposalClient({
   const leadId = selecionado?.id ?? "";
   const termo = buscaLead.trim();
   const semNegocios = initialLeads.length === 0 && !preselectedLead;
+
+  useEffect(() => {
+    if (!leadId) return;
+    const controller = new AbortController();
+    apiClient.get<ApiSuccess<{ situacao: string }>>(`/api/v1/proposals/negocios/${leadId}/responsavel`, { signal: controller.signal })
+      .then((res) => { if (!controller.signal.aborted) setSituacaoResponsavel(res.data.situacao); })
+      .catch(() => { if (!controller.signal.aborted) setSituacaoResponsavel(null); });
+    return () => { controller.abort(); };
+  }, [leadId]);
 
   function aoDigitarBusca(valor: string) {
     const mudou = valor.trim() !== termo;
@@ -241,7 +253,7 @@ export function NewProposalClient({
 
               <Select
                 value={leadId}
-                onValueChange={(id) => setSelecionado(opcoes.find((l) => l.id === id) ?? null)}
+                onValueChange={(id) => { setSituacaoResponsavel(null); setSelecionado(opcoes.find((l) => l.id === id) ?? null); }}
                 disabled={criando || semNegocios}
               >
                 <SelectTrigger id="lead-select" className="w-full">
@@ -260,6 +272,12 @@ export function NewProposalClient({
                   ) : null}
                 </SelectContent>
               </Select>
+              {situacaoResponsavel === "sem_whatsapp" ? (
+                <p role="status" className="text-sm text-amber-700">
+                  {t("O responsável pelo negócio está sem WhatsApp cadastrado. Se o modelo usar esse número, será necessário preenchê-lo antes do envio.")}{" "}
+                  {podeConfigurarTelefones ? <Link className="underline" href="/app/ai/cases/avisos">{t("Cadastrar telefone da equipe")}</Link> : t("Peça a uma pessoa administradora para cadastrá-lo.")}
+                </p>
+              ) : null}
               {termo !== "" && !buscaFalhou ? (
                 <p role="status" className="text-xs text-muted-foreground">
                   {buscando

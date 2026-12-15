@@ -34,7 +34,17 @@ import { createCallSchema, listCallsQuerySchema } from "@/lib/schemas/calls";
 import { validateRequest } from "@/lib/schemas/_validate";
 import { createClient } from "@/lib/supabase/server";
 import { originateCall } from "@/lib/voip/ariClient";
-import { TRONCO_NAO_CONFIGURADO, troncoDaOrganizacao } from "@/lib/voip/tronco-da-organizacao";
+import {
+  NUMERO_DE_SAIDA_EXIGE_TRONCO_DA_ORGANIZACAO,
+  NUMERO_DE_SAIDA_INVALIDO,
+  numeroElegivel,
+  numerosDaOrganizacao,
+} from "@/lib/voip/numero-de-saida";
+import {
+  TRONCO_NAO_CONFIGURADO,
+  troncoDaOrganizacao,
+  troncoSalvoDaOrganizacao,
+} from "@/lib/voip/tronco-da-organizacao";
 import { idsDeContatosPessoais } from "@/app/api/v1/conversations/_handler";
 import { excluirContatosPessoais } from "@/lib/contacts/excluir-pessoais";
 
@@ -105,10 +115,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   const params = Object.fromEntries(new URL(req.url).searchParams.entries());
   const parsed = listCallsQuerySchema.safeParse(params);
   if (!parsed.success) {
-    return fail("validation_failed", "Query inválida.", 422, {
-      requestId,
-      details: parsed.error.flatten(),
-    });
+    return fail("validation_failed", "Query inválida.", 422, { requestId, details: parsed.error.flatten() });
   }
   const q = parsed.data;
   // O status apresentado é derivado de status + end_reason, após a consulta.
@@ -241,7 +248,8 @@ export async function POST(req: NextRequest): Promise<Response> {
         .eq("id", input.leadId)
         .maybeSingle();
       contatoId = ((negocio as { contact_id?: string | null } | null)?.contact_id ?? null) as
-        string | null;
+        | string
+        | null;
     }
     if (contatoId) {
       const { data: alvo } = await supabase
@@ -260,14 +268,43 @@ export async function POST(req: NextRequest): Promise<Response> {
   // quem ainda não cadastrou nada na tela.
   const trunkEndpoint = await troncoDaOrganizacao(supabase, activeOrg.orgId);
   if (!trunkEndpoint) {
-    return fail(
-      TRONCO_NAO_CONFIGURADO.code,
-      TRONCO_NAO_CONFIGURADO.message,
-      TRONCO_NAO_CONFIGURADO.status,
-      {
-        requestId,
-      },
-    );
+    return fail(TRONCO_NAO_CONFIGURADO.code, TRONCO_NAO_CONFIGURADO.message, TRONCO_NAO_CONFIGURADO.status, {
+      requestId,
+    });
+  }
+
+  // Número de saída (caller ID). Até aqui era sempre o da INSTALAÇÃO, em
+  // `VOIP_DEFAULT_CALLER_ID`, mesmo com a organização cadastrando os próprios
+  // DIDs. Quem liga pode pedir um número da organização (`fromNumberId`); o
+  // número em si nunca vem do corpo — sai de `phone_numbers`, com o escopo da
+  // organização, e número inativo ou de outra organização é recusado ANTES de
+  // criar a linha em `voice_calls` (nenhuma chamada órfã, nenhum originate).
+  // Sem pedido, o env continua valendo: instalação que já configurou o caller
+  // ID por env não muda de comportamento.
+  let callerId = process.env.VOIP_DEFAULT_CALLER_ID;
+  let numeroDeSaidaId: string | null = null;
+  if (input.fromNumberId) {
+    // Só no tronco da própria organização. No da instalação (fallback do env)
+    // o pedido é recusado e o caller ID segue sendo o do operador.
+    if ((await troncoSalvoDaOrganizacao(supabase, activeOrg.orgId)) !== trunkEndpoint) {
+      const r = NUMERO_DE_SAIDA_EXIGE_TRONCO_DA_ORGANIZACAO;
+      return fail(r.code, r.message, r.status, { requestId });
+    }
+    const numeros = await numerosDaOrganizacao(supabase, activeOrg.orgId);
+    if (!numeros) {
+      return fail("internal_error", "Falha ao ler os números da organização.", 500, { requestId });
+    }
+    const escolhido = numeroElegivel(numeros, input.fromNumberId);
+    if (!escolhido) {
+      return fail(
+        NUMERO_DE_SAIDA_INVALIDO.code,
+        NUMERO_DE_SAIDA_INVALIDO.message,
+        NUMERO_DE_SAIDA_INVALIDO.status,
+        { requestId },
+      );
+    }
+    callerId = escolhido.number;
+    numeroDeSaidaId = escolhido.id;
   }
 
   // Gerado ANTES do insert e passado como `channelId` pro ARI (originateCall):
@@ -296,15 +333,13 @@ export async function POST(req: NextRequest): Promise<Response> {
     .single();
 
   if (insertError || !callRow) {
-    return fail("internal_error", insertError?.message ?? "failed_to_create_call", 500, {
-      requestId,
-    });
+    return fail("internal_error", insertError?.message ?? "failed_to_create_call", 500, { requestId });
   }
 
   try {
     const channel = await originateCall({
       toNumber: input.toNumber,
-      fromNumber: process.env.VOIP_DEFAULT_CALLER_ID,
+      fromNumber: callerId,
       trunkEndpoint,
       callerLabel: input.mode,
       channelId,
@@ -317,17 +352,17 @@ export async function POST(req: NextRequest): Promise<Response> {
       resourceType: "voice_calls",
       resourceId: callRow.id,
       requestId,
-      metadata: { direction: "outbound", mode: input.mode, to_number: input.toNumber },
+      metadata: {
+        direction: "outbound",
+        mode: input.mode,
+        to_number: input.toNumber,
+        ...(numeroDeSaidaId ? { from_number_id: numeroDeSaidaId } : {}),
+      },
     });
 
     return ok({ callId: callRow.id, channelId: channel.id }, { status: 201, requestId });
   } catch (err) {
-    await supabase
-      .from("voice_calls")
-      .update({ status: "ended", end_reason: "failed" })
-      .eq("id", callRow.id);
-    return fail("originate_failed", err instanceof Error ? err.message : "originate_failed", 502, {
-      requestId,
-    });
+    await supabase.from("voice_calls").update({ status: "ended", end_reason: "failed" }).eq("id", callRow.id);
+    return fail("originate_failed", err instanceof Error ? err.message : "originate_failed", 502, { requestId });
   }
 }

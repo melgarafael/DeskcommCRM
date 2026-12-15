@@ -2159,6 +2159,24 @@ async function handleAck(admin: Admin, session: Session, p: WahaPayload): Promis
     logger.warn("waha.ingest: aviso de entrega não gravado", { detail: error.message });
   }
 
+  // ACK 1 numa linha que já saiu (`status = sent`, `ack = 0`). O envio normal
+  // grava `sent`/`ack 0`; sem este caminho o aviso do servidor nunca entrava
+  // na linha (o `antes` acima só cobre `sending`) e o número parecia mudo por
+  // 20 min mesmo tendo CHEGADO ao servidor do WhatsApp. Grava só o ack: o
+  // status já é `sent`, e "chegou ao servidor" não é "o aparelho recebeu" —
+  // quem move para `delivered`/`read` continua sendo o ACK 2/3.
+  if (status === "sent") {
+    const { error: erroSoAck } = await admin
+      .from("messages")
+      .update({ ack })
+      .eq("organization_id", session.organization_id)
+      .in("external_id", candidates)
+      .eq("status", "sent");
+    if (erroSoAck) {
+      logger.warn("waha.ingest: ack de servidor não gravado", { detail: erroSoAck.message });
+    }
+  }
+
   // Ordem das horas: entregue antes de lido. "Lido sem entregue antes" carimba
   // as duas com o mesmo `now`, como o Zernio. Cada coluna só recebe a primeira.
   if (ack >= 2) await carimbarUmaVez(admin, session, candidates, "delivered_at", now);

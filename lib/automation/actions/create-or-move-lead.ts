@@ -24,7 +24,7 @@ import {
 } from "@/lib/leads/clonar-para-funil";
 // A cópia dos anexos do card de origem — a MESMA dos outros dois caminhos de
 // troca de funil, e idempotente de propósito (#4544).
-import { criarCloneNoFunil, reporAnexosNaCopiaExistente } from "@/lib/leads/clone-com-anexos";
+import { AnexosNaoCopiaram, criarCloneNoFunil, reporAnexosNaCopiaExistente } from "@/lib/leads/clone-com-anexos";
 import type { ResultadoDaCopiaDeAnexos } from "@/lib/leads/anexos-do-clone";
 // MESMA transferência do roteador de intenção (#2155): duas implementações de
 // "trocar de funil" divergiriam na primeira mudança de uma delas.
@@ -271,9 +271,23 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
           // pós-venda abria o card de Experiência sem eles: a cópia é do passo
           // único dos caminhos de troca de funil, e o `anexos` do retorno conta
           // o que veio (o que falhou não interrompe a continuação).
-          const { clone: criado, anexos, reaproveitada } = await criarCloneNoFunil(ctx.admin, handlerCtx, lead, destino.etapa, {
+          const clonagem = await criarCloneNoFunil(ctx.admin, handlerCtx, lead, destino.etapa, {
             ajustes: { retomado_de_lead_id: null },
+          }).catch((erro: unknown) => {
+            // O card nasce COM os anexos ou não nasce (#4544): se o Storage
+            // recusou um arquivo, a continuação não é criada vazia. A regra
+            // falha com a causa, e a próxima execução tenta o card inteiro.
+            if (erro instanceof AnexosNaoCopiaram) return null;
+            throw erro;
           });
+          if (!clonagem) {
+            return {
+              type: "create_or_move_lead",
+              status: "failed",
+              error: "os anexos do card de origem não puderam ir junto; a continuação só nasce com eles",
+            };
+          }
+          const { clone: criado, anexos, reaproveitada } = clonagem;
           // Outra execução gravou a continuação entre a busca acima e o INSERT, e
           // o índice único recusou a segunda (#5281): a resposta é a da busca.
           if (reaproveitada) {
