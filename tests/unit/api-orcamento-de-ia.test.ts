@@ -124,6 +124,8 @@ function estadoDaTela(over: Partial<BudgetStatus> = {}): BudgetStatus {
     blocked_now: false,
     gasto_incompleto: false,
     current_period_start: "2026-08-01",
+    // O mês de custo vem do banco (#5021); aqui, o de São Paulo.
+    periodo: { inicio: "2026-08-01T03:00:00+00:00", dia: "2026-08-01", fuso: "America/Sao_Paulo" },
     last_alarm_sent_at: null,
     updated_at: "2026-08-15T00:00:00.000Z",
     ...over,

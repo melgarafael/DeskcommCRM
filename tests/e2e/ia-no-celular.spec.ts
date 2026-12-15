@@ -380,8 +380,9 @@ test("[P1] o gestor pausa o agente, abre o aviso e acompanha a IA pelo celular",
   });
 
   await test.step("3. execuções em cartão", async () => {
-    await page.getByRole("tab", { name: "Execuções" }).tap();
-    const painel = page.getByRole("tabpanel", { name: "Execuções" });
+    // Execuções mora dentro da aba Desempenho, numa região própria.
+    await page.getByRole("tab", { name: "Desempenho" }).tap();
+    const painel = page.getByRole("region", { name: "Execuções" });
     const linhas = painel.locator("tbody tr");
     await expect(linhas).toHaveCount(2, { timeout: 30_000 });
     await provaOCartao(painel.locator("table"), "execuções");

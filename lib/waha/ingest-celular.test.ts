@@ -65,6 +65,11 @@ interface EstadoFalso {
   } | null;
   /** `organizations.settings` da organização do teste. */
   settings?: unknown;
+  /**
+   * `channel_sessions.metadata` do canal do teste — onde mora a lista "Mensagens do
+   * aparelho a ignorar". Ausente = canal sem a chave (o estado de toda instalação).
+   */
+  canalMetadata?: Record<string, unknown>;
 }
 
 /** Admin de mentira com um "banco" em memória só de `messages`. */
@@ -189,13 +194,28 @@ function bancoDeMentira(
     return q;
   };
 
+  // `channel_sessions.metadata` — a lista de mensagens do aparelho a ignorar.
+  const consultaDeCanal = () => {
+    const linha = { metadata: estado.canalMetadata ?? {} };
+    const q = {
+      eq: () => q,
+      is: () => q,
+      async maybeSingle() {
+        return { data: linha, error: null };
+      },
+    };
+    return q;
+  };
+
   const tabela = (nome: string) => ({
     select: () =>
       nome === "conversations"
         ? consultaDeConversa()
         : nome === "organizations"
           ? consultaDeOrganizacao()
-          : consulta(),
+          : nome === "channel_sessions"
+            ? consultaDeCanal()
+            : consulta(),
     insert: (linha: Record<string, unknown>) => ({
       select: () => ({
         async maybeSingle() {
@@ -614,5 +634,139 @@ describe("#5179 — pausa da IA na prospecção antes da primeira resposta", () 
 
     expect(pausa, "conversa de atendimento comum foi tratada como prospecção").toHaveBeenCalledTimes(1);
     expect(await eventoSentido()).not.toHaveProperty("pausa_pulada");
+  });
+});
+
+describe("mensagens do aparelho a ignorar — o aviso do sistema antigo no mesmo número", () => {
+  // O texto REAL do cliente (AMS Home Planejados): muitos espaços e linhas em branco.
+  const AVISO =
+    "Olá,  \n\n\nMuito prazer ter você aqui!\n\n  Acabamos de receber seu contato e em breve um de nossos\ncolaboradores iniciará seu atendimento.\n\nObrigado";
+  const LISTA = {
+    mensagens_do_aparelho_ignoradas: [{ texto: "Acabamos de receber seu contato", modo: "contem" }],
+  };
+  const comTexto = (body: string, id = "true_250302204792918@lid_AVISO0000000000000001"): WahaPayload => ({
+    ...CELULAR_NOWEB,
+    id,
+    body,
+  });
+
+  beforeEach(() => {
+    pausa.mockClear();
+    vi.mocked(audit).mockClear();
+  });
+
+  async function eventoSentido(): Promise<Record<string, unknown>> {
+    const chamada = vi
+      .mocked(audit)
+      .mock.calls.find(([evento]) => (evento as { action?: string }).action === "message.sent");
+    expect(chamada, "a ingestão não registrou o message.sent").toBeDefined();
+    return (chamada![0] as { metadata?: Record<string, unknown> }).metadata ?? {};
+  }
+
+  it("o aviso que casa com a lista: NÃO pausa a IA, grava como `automation` e fica no histórico", async () => {
+    const { admin, messages } = bancoDeMentira([], { canalMetadata: LISTA });
+
+    await dispatchWahaEvent(admin as never, SESSION as never, envelope(comTexto(AVISO)), "req-1");
+
+    expect(pausa, "o aviso do sistema antigo calou a IA").not.toHaveBeenCalled();
+    expect(messages, "o aviso sumiu do histórico").toHaveLength(1);
+    expect(messages[0]!.sent_via).toBe("automation");
+    expect(messages[0]!.direction).toBe("outbound");
+    expect(messages[0]!.body).toBe(AVISO);
+    expect(await eventoSentido()).toMatchObject({ pausa_pulada: "mensagem_do_aparelho_ignorada" });
+  });
+
+  it("o aviso ignorado NÃO carimba a conversa como respondida (fila, não lidas, last_outbound_at)", async () => {
+    const { admin, rpcs } = bancoDeMentira([], { canalMetadata: LISTA });
+
+    await dispatchWahaEvent(admin as never, SESSION as never, envelope(comTexto(AVISO)), "req-1");
+
+    expect(
+      rpcs.filter((c) => c.fn === "fn_mark_conversation_message"),
+      "o carimbo de saída tirou o cliente da fila e fez a carência ler 'já houve 1º contato'",
+    ).toHaveLength(0);
+  });
+
+  it("controle: a fala de atendente que NÃO casa continua silenciando a IA, como hoje", async () => {
+    const { admin, messages, rpcs } = bancoDeMentira([], { canalMetadata: LISTA });
+
+    await dispatchWahaEvent(admin as never, SESSION as never, envelope(comTexto("Oi, já te passo o orçamento")), "req-1");
+
+    expect(pausa, "a lista vazou: fala humana comum deixou de pausar a IA").toHaveBeenCalledTimes(1);
+    expect(messages[0]!.sent_via).toBe("external_device");
+    expect(rpcs.filter((c) => c.fn === "fn_mark_conversation_message")).toHaveLength(1);
+    expect(await eventoSentido()).not.toHaveProperty("pausa_pulada");
+  });
+
+  it("sem nenhuma entrada na lista (o padrão de todo canal), o comportamento atual é mantido", async () => {
+    const { admin, messages } = bancoDeMentira([], { canalMetadata: {} });
+
+    await dispatchWahaEvent(admin as never, SESSION as never, envelope(comTexto(AVISO)), "req-1");
+
+    expect(pausa).toHaveBeenCalledTimes(1);
+    expect(messages[0]!.sent_via).toBe("external_device");
+  });
+
+  it("entrada `regex` gravada antes não ignora nada: só `contem` existe, e a fala pausa a IA como sempre", async () => {
+    const { admin, messages } = bancoDeMentira([], {
+      canalMetadata: { mensagens_do_aparelho_ignoradas: [{ texto: "receber seu contato.*colaboradores", modo: "regex" }] },
+    });
+
+    await dispatchWahaEvent(admin as never, SESSION as never, envelope(comTexto(AVISO)), "req-1");
+
+    expect(pausa).toHaveBeenCalledTimes(1);
+    expect(messages[0]!.sent_via).toBe("external_device");
+  });
+
+  it("o comando `#off` não é lido como comando quando a mensagem é ignorada", async () => {
+    // Um aviso de outro sistema não controla a IA. A lista vence antes de o
+    // roteamento olhar o texto como comando.
+    const { admin } = bancoDeMentira([], {
+      canalMetadata: { mensagens_do_aparelho_ignoradas: [{ texto: "#off", modo: "contem" }] },
+    });
+
+    await dispatchWahaEvent(admin as never, SESSION as never, envelope(comTexto("#off")), "req-1");
+
+    expect(pausa).not.toHaveBeenCalled();
+    expect(await eventoSentido()).not.toHaveProperty("control_command");
+  });
+
+  it("o eco de um envio NOSSO nunca é tratado como aviso ignorado", async () => {
+    // Já gravada pelo envio (id bare no banco): é eco, sai por dedup antes de qualquer
+    // decisão — nada é gravado de novo e a lista não é consultada para ele.
+    const { admin, messages } = bancoDeMentira(
+      [{ external_id: "AVISO0000000000000001", direction: "outbound", sent_via: "ai", body: AVISO }],
+      { canalMetadata: LISTA },
+    );
+
+    await dispatchWahaEvent(admin as never, SESSION as never, envelope(comTexto(AVISO)), "req-1");
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]!.sent_via).toBe("ai");
+  });
+
+  it("eco de envio NOSSO em voo, mesmo com o texto da lista, segue o caminho de eco (não vira 'ignorada')", async () => {
+    // O CRM mandou esta frase agora (linha `queued` sem id) e o webhook devolve o eco
+    // antes de o id ser gravado. É envio nosso: não pausa (é eco) e NÃO vira `automation`
+    // por causa da lista — a decisão de eco vem antes e vale como sempre valeu.
+    const { admin, messages } = bancoDeMentira(
+      [
+        {
+          external_id: null,
+          conversation_id: "conversa-1",
+          direction: "outbound",
+          sent_via: "ai",
+          status: "queued",
+          body: AVISO,
+        },
+      ],
+      { canalMetadata: LISTA },
+    );
+
+    await dispatchWahaEvent(admin as never, SESSION as never, envelope(comTexto(AVISO)), "req-1");
+
+    expect(pausa, "eco de envio nosso pausou a IA").not.toHaveBeenCalled();
+    const gravadaDoEco = messages.find((m) => m.external_id?.endsWith("AVISO0000000000000001"));
+    expect(gravadaDoEco?.sent_via, "o eco foi reclassificado pela lista").toBe("external_device");
   });
 });

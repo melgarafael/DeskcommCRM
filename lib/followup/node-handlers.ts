@@ -1,12 +1,15 @@
 import type { ServiceBoundary } from "@/lib/atendimento/fronteira";
+import { chaveDoMotivoDePerda } from "@/lib/leads/motivo-da-perda";
 /**
  * Node handlers for the follow-up flow engine (Task 4.1) — PURE, no DB access.
  * `engine.ts` owns the tick/DB orchestration; this file only decides "given
  * this node + these facts, what happens next" so it's testable without Postgres.
  */
-import { NO_REPLY_BRANCH_ID, REPEAT_BODY_BRANCH_ID, REPEAT_DONE_BRANCH_ID, nodeBranches } from "./graph-schema";
+import { NO_REPLY_BRANCH_ID, REPEAT_BODY_BRANCH_ID, REPEAT_DONE_BRANCH_ID, SEM_DATA_BRANCH_ID, nodeBranches } from "./graph-schema";
 import type { FlowEdge, FlowNode, ReplySaveTo } from "./graph-schema";
-import { avaliarDataRelativa, ehOpDeData, type OpDeData } from "./condicao-por-data";
+import { alvoDaEsperaPorData, avaliarDataRelativa, ehOpDeData, type OpDeData } from "./condicao-por-data";
+import { avaliarNota, ehCampoDeNota, type CampoDaNota } from "./condicao-por-nota";
+import type { FaixaDaNota } from "@/lib/leads/score-writer";
 import { parseReplyCount } from "./parse-count";
 import { janelaDaEspera, primeiroInstanteNoHorario } from "./espera-no-horario";
 import { clampEspera, esperaPlanejadaDe, type EsperaAdaptativa } from "./timing-plan";
@@ -114,8 +117,33 @@ export interface LeadFacts {
    * ainda não classificou nada; e `null` NÃO satisfaz `neq` (ver `evaluateCheck`).
    */
   last_outcome: string | null;
+  /**
+   * A nota de chance de compra (`crm_lead_scores.ai_probability`, 0..100) e a
+   * faixa em que ela cai. Ausentes quando o lead nunca foi pontuado — e, como
+   * `last_outcome` nulo, ausência NÃO satisfaz `neq` (ver `evaluateCheck`).
+   */
+  ai_probability?: number | null;
+  ai_probability_band?: FaixaDaNota | null;
+  /**
+   * O motivo da perda gravado no negócio (`crm_leads.lost_reason`), cru — a
+   * chave canônica (`price`) ou o rótulo do funil. `null` = negócio aberto ou
+   * perdido sem motivo (a CHECK do banco exige motivo na perda, mas o dado é
+   * antigo em alguns funis). Quem compara é `chaveDoMotivoDePerda`, nunca a
+   * string como veio — ver `lib/leads/motivo-da-perda.ts`.
+   */
+  lost_reason?: string | null;
   contact_name?: string | null;
   custom_fields?: Record<string, unknown>;
+  /**
+   * As tarefas que ESTE fluxo criou, por id do nó `internal_task`, com o status
+   * de agora (#5345) — `pending` | `in_progress` | `done` | `cancelled`.
+   *
+   * Ausente/`null` = não medido, e não medido responde FALSO na condição: é a
+   * mesma doutrina de `last_outcome` nulo, e aqui ela decide se uma mensagem
+   * SAI. Tarefa que não existe (nó que nunca rodou, tarefa apagada) também não
+   * está no mapa — "sem tarefa" não autoriza envio.
+   */
+  tarefas_do_fluxo?: Record<string, string> | null;
 }
 
 /** Reference to a `followup_enrollment_events` row — only what `resolveWaitPhase` needs. */
@@ -413,6 +441,64 @@ export function resolveWaitPhase(events: EnrollmentEventRef[], nodeId: string, s
 }
 
 /**
+ * O evento que FECHOU o passo anterior — a prova de COMO a inscrição chegou
+ * ao nó atual. `null` quando a trilha não guarda esse passo (inscrição legada,
+ * trilha sintética, replay de captação).
+ *
+ * Todo passo que move a inscrição grava UM evento com a chave
+ * `${nó}:${passos_taken}` e sobe `steps_taken` em 1 — tanto `engine.applyResult`
+ * quanto `turn-bridge.applyStep`. Logo o passo anterior é o evento cuja chave
+ * termina exatamente em `:${passos-1}`, SEM sufixo (`:wake`, `:adiado:…`,
+ * `:espera:…`, `:falha` não fecham passo) e podendo pertencer a OUTRO nó — é o
+ * caso normal de quem acabou de chegar à espera. Vale o último na ordem do
+ * banco (`created_at` ascendente), que é o que de fato fechou o passo.
+ */
+export function eventoDoPassoAnterior(
+  events: EnrollmentEventRef[],
+  stepsTaken: number,
+): EnrollmentEventRef | null {
+  if (!Number.isInteger(stepsTaken) || stepsTaken <= 0) return null;
+  const chaveDoPasso = new RegExp(`^.+:${stepsTaken - 1}$`);
+  for (let i = events.length - 1; i >= 0; i--) {
+    const evento = events[i]!;
+    if (typeof evento.idempotency_key !== "string") continue;
+    if (!chaveDoPasso.test(evento.idempotency_key)) continue;
+    return evento;
+  }
+  return null;
+}
+
+/**
+ * A mensagem que gravou o `inbound_woke` é CONTINUAÇÃO do que a inscrição
+ * acabou de classificar? (a única razão para NÃO cortar uma espera que ainda
+ * não estacionou)
+ *
+ * #5752 × #5759 — a mesma janela (inscrição já no nó de espera, com
+ * `next_eval_at = now`, antes do 1º tick) tem duas causas opostas:
+ *
+ *  - a classificação aplicada avançou para a espera (#5752): o 2º inbound da
+ *    mesma rajada é continuação da conversa que foi classificada — não corta,
+ *    senão saem duas mensagens em menos de 1 min;
+ *  - um envio anterior avançou para a espera (#5759): a mensagem é resposta ao
+ *    que o lead acabou de receber — TEM de cortar, senão a resposta é engolida
+ *    pela duração inteira da espera.
+ *
+ * O sinal é o evento do passo anterior, que já está na trilha: `ai_classified`
+ * é a classificação que avançou para cá. Envio (`action_sent`), trigger,
+ * condição, repetição ou trilha sem o passo ⇒ NÃO é continuação ⇒ corta, que é
+ * o comportamento de antes da #5752. A escolha de falhar para esse lado é
+ * deliberada: sem a prova do `ai_classified`, segurar a resposta de um lead por
+ * dias custa mais que o risco de rajada que a #5752 fechou — e o fluxo que a
+ * #5752 descreve sempre carrega o `ai_classified` que o trouxe até aqui.
+ */
+export function inboundEContinuacaoDaClassificacao(
+  events: EnrollmentEventRef[],
+  stepsTaken: number,
+): boolean {
+  return eventoDoPassoAnterior(events, stepsTaken)?.event_type === "ai_classified";
+}
+
+/**
  * Piso do inbound que casa neste `match_reply`: o instante em que a espera
  * começou, não o `updated_at` da inscrição.
  *
@@ -492,7 +578,15 @@ export function ultimoDesfechoDe(events: EnrollmentEventRef[]): string | null {
 
 function evaluateCheck(
   check: {
-    field: "lead_stage" | "tag" | "steps_taken" | "last_outcome" | "lead_date";
+    field:
+      | "lead_stage"
+      | "tag"
+      | "steps_taken"
+      | "last_outcome"
+      | "lead_date"
+      | "lost_reason"
+      | CampoDaNota
+      | "task_status";
     op: "eq" | "neq" | "gte" | "lte" | "contains" | OpDeData;
     value: string | number;
     key?: string;
@@ -513,9 +607,67 @@ function evaluateCheck(
       fuso: lead.fuso,
     });
   }
+  // A nota também sai antes do `switch`: ela não vem de `crm_leads` como os
+  // campos acima, e o lead sem nota tem de responder `false` em TODO operador
+  // — inclusive `neq` —, não cair num ramo por acidente.
+  if (ehCampoDeNota(check.field)) {
+    return avaliarNota({
+      campo: check.field,
+      valorAtual: check.field === "ai_probability" ? lead.ai_probability : lead.ai_probability_band,
+      op: check.op,
+      esperado: check.value,
+    });
+  }
   // Operador de data em campo que não é de data: o schema recusa no publish, e
   // aqui responde `false` em vez de cair num `switch` que não o conhece.
   if (ehOpDeData(check.op)) return false;
+
+  // A TAREFA QUE ESTE FLUXO CRIOU (#5345): o status mora em `crm_tasks` e chega
+  // pronto em `tarefas_do_fluxo`, por id do nó `internal_task` (`key`).
+  //
+  // Sem tarefa — o nó nunca rodou, a tarefa foi apagada — ou sem medição, a
+  // resposta é FALSO, inclusive em `neq`: ausência não prova a negativa nem
+  // autoriza envio. É a mesma régua de `last_outcome` nulo, e aqui ela é a
+  // diferença entre mandar a cobrança do dia 6 e ficar quieto.
+  if (check.field === "task_status") {
+    if (check.op !== "eq") return false;
+    const no = (check.key ?? "").trim();
+    if (no === "") return false;
+    const status = lead.tarefas_do_fluxo?.[no];
+    if (status === undefined || status === null) return false;
+    // "sim" = a tarefa foi CONCLUÍDA (`done`). "nao" = ela existe e ainda não
+    // foi concluída — pendente ou cancelada, as duas significam que a ligação
+    // não aconteceu. Valor fora do par não é pergunta que o motor entenda.
+    const resposta = String(check.value).trim().toLowerCase();
+    if (resposta === "sim") return status === "done";
+    if (resposta === "nao") return status !== "done";
+    return false;
+  }
+
+  // ─── MOTIVO DA PERDA (#5350) ──────────────────────────────────────────────
+  //
+  // A comparação é pela CHAVE do motivo, não pelo texto como veio: o banco
+  // aceita a chave canônica (`price`) e o rótulo do funil («Comprou com outro
+  // corretor») no mesmo campo, e texto cru fazia «Preço» não casar com `price`.
+  //
+  // MOTIVO AUSENTE RESPONDE `false` PARA TODO OPERADOR — inclusive `neq`. É a
+  // mesma doutrina de `last_outcome` nulo logo abaixo: ausência não prova a
+  // negativa. Negócio aberto, ou perdido sem motivo gravado, não é um negócio
+  // «que não foi por preço»: é um negócio sobre o qual o fluxo não sabe nada, e
+  // não saber tem de IMPEDIR o envio, nunca autorizá-lo por suposição. Quem
+  // monta a Repescagem com «motivo ≠ comprou com outro corretor» não recebe o
+  // card sem motivo — ele fica quieto até alguém dizer por que perdemos.
+  //
+  // Regra em branco (valor vazio) também responde `false`: o publish já a
+  // recusa (`empty_check_value`), e no rascunho ela não pode valer para todos.
+  if (check.field === "lost_reason") {
+    const motivo = chaveDoMotivoDePerda(lead.lost_reason);
+    const alvo = chaveDoMotivoDePerda(String(check.value));
+    if (motivo === null || alvo === null) return false;
+    if (check.op === "eq" || check.op === "contains") return motivo === alvo;
+    if (check.op === "neq") return motivo !== alvo;
+    return false;
+  }
 
   const actual: string | number | null | string[] =
     check.field === "lead_stage" ? lead.lead_stage
@@ -586,6 +738,13 @@ export function evaluateCondition(
  * disambiguates the two (own marker event, distinct from the
  * `classify_enqueued` event `waitElapsed` checks): `true` re-enqueues a fresh
  * classify turn with the real reply instead of auto-advancing via `no_reply`.
+ *
+ * Para o `wait`, `waitElapsed` significa que a espera JÁ estacionou (`wait_started`
+ * gravado) — e é o ÚNICO estado em que um wake pode cortá-la sem mais perguntas
+ * (#5752). Na PRIMEIRA passada o wake pode ser continuação da conversa que a
+ * classificação acabou de aplicar (`continuacaoDaClassificacao`, lido do evento
+ * do passo anterior) — aí não corta; qualquer outro wake corta, como antes
+ * (#5759).
  */
 export function processNode(input: {
   node: FlowNode;
@@ -595,6 +754,12 @@ export function processNode(input: {
   clock: () => Date;
   waitElapsed?: boolean;
   wokeEarly?: boolean;
+  /** wait: o wake da 1ª passada é continuação do que a inscrição acabou de
+   *  classificar (`ai_classified` no evento do passo anterior) — a mensagem já
+   *  estava sendo processada quando a espera nasceu, então NÃO corta. Resolvido
+   *  pelo engine com `inboundEContinuacaoDaClassificacao`; ausente = não é
+   *  continuação (corta), o comportamento de antes da #5752. */
+  continuacaoDaClassificacao?: boolean;
   /** Last inbound `messages.body` for this contact/conversation — engine loads on `match_reply` + wokeEarly. */
   lastInboundBody?: string;
   /** action occupancy guard: a `turn_enqueued` event for THIS stay on the action node already
@@ -631,6 +796,7 @@ export function processNode(input: {
     lead,
     waitElapsed,
     wokeEarly,
+    continuacaoDaClassificacao,
     lastInboundBody,
     actionEnqueued,
     actionRecheckCount,
@@ -675,7 +841,77 @@ export function processNode(input: {
       // não um atraso obrigatório depois de cada envio. Vale também com horário
       // (`ate_o_horario`): ele segura o toque PROATIVO, não a resposta a quem
       // acabou de escrever.
-      if (wokeEarly) {
+      //
+      // #5752 × #5759 — a PRIMEIRA passada (antes do `wait_started`) tem de
+      // separar os dois wakes que chegam na mesma janela `next_eval_at = now`:
+      //
+      //  - continuação do que a inscrição acabou de CLASSIFICAR
+      //    (`continuacaoDaClassificacao`, provado pelo `ai_classified` do passo
+      //    anterior): a mensagem já estava sendo processada quando a espera
+      //    nasceu — não corta, senão a espera de dias passa em 0 s e o lead
+      //    recebe a 2ª mensagem 45 s depois da 1ª;
+      //  - resposta ao ENVIO que veio antes da espera (`action_sent` no passo
+      //    anterior): o lead falou depois de receber — corta, senão o 1º tick
+      //    estaciona pela duração inteira e a resposta nunca mais é lida.
+      //
+      // Depois de estacionar (`waitElapsed`, o `wait_started` em
+      // `${nó}:${passos-1}`) qualquer wake corta, como sempre cortou.
+      // #5896 — espera imune (`immune_to_reply`, fixa ou por data) também não é
+      // cortada na 1ª passada: a janela entre o advance para o `wait` e o tick
+      // que grava `dormente` deixa a inscrição `active`, e o inbound acordaria a
+      // espera antes de ela existir. Depois de estacionar ela está `dormente`, e
+      // a reatividade não a alcança.
+      const imuneAoContato = node.config.mode !== "smart" && node.config.immune_to_reply === true;
+      if (wokeEarly && !imuneAoContato && (waitElapsed || !continuacaoDaClassificacao)) {
+        const edge = selectEdge(edges, node.id, { type: "always" });
+        if (!edge) return { kind: "fail", error: `wait node "${node.id}" has no outbound edge after elapsing` };
+        return { kind: "advance", next_node_id: edge.target, next_eval_at: clock() };
+      }
+      // #5346 — ESPERA POR DATA DE CAMPO DO NEGÓCIO. O alvo é lido do
+      // `custom_fields` A CADA TICK que passa por este nó, inclusive o tick em
+      // que a espera venceu: é a reavaliação no momento do envio que a issue
+      // pede, e ela vem de graça do relógio do motor — quem remarcou a data
+      // (`retomar_em` mudou de 02/12 para 10/12) é relido antes de qualquer
+      // avanço, e quem teve a data anulada sai pela `sem_data` em vez de
+      // travar. Ausência de data nunca segura inscrição: sem a aresta `sem_data`
+      // ligada, segue pela `always` imediatamente (regra 3 da issue).
+      if (node.config.mode === "until_lead_date") {
+        const alvo = alvoDaEsperaPorData(
+          node.config.key ? lead.custom_fields?.[node.config.key] : undefined,
+          lead.fuso,
+          node.config.offset_dias ?? 0,
+        );
+        if (alvo === null) {
+          const saida =
+            selectEdge(edges, node.id, { type: "branch", branch_id: SEM_DATA_BRANCH_ID }) ??
+            selectEdge(edges, node.id, { type: "always" });
+          if (!saida) {
+            return { kind: "fail", error: `wait node "${node.id}" has no outbound edge for a lead without date` };
+          }
+          return { kind: "advance", next_node_id: saida.target, next_eval_at: clock() };
+        }
+        const janela = janelaDaEspera(node.config.ate_o_horario, lead.fuso);
+        const agora = clock();
+        const imune = node.config.immune_to_reply === true;
+        if (alvo.getTime() > agora.getTime()) {
+          // Ainda falta: dorme até o dia-alvo, e só dentro do horário se houver.
+          return {
+            kind: "wait",
+            next_eval_at: primeiroInstanteNoHorario(alvo, janela),
+            ...(imune ? { wake_status: "dormente" as const } : {}),
+          };
+        }
+        // A data venceu (ou já tinha vencido — "se passou, segue na hora"). O
+        // horário comercial segura a SAÍDA como no `fixed`: "retomar dia 02/12"
+        // meia-noite não é 0h01 de madrugada, é a próxima abertura.
+        const abertura = primeiroInstanteNoHorario(agora, janela);
+        if (abertura.getTime() > agora.getTime()) {
+          return {
+            kind: "wait",
+            next_eval_at: abertura,
+            ...(imune ? { wake_status: "dormente" as const } : {}),
+          };
+        }
         const edge = selectEdge(edges, node.id, { type: "always" });
         if (!edge) return { kind: "fail", error: `wait node "${node.id}" has no outbound edge after elapsing` };
         return { kind: "advance", next_node_id: edge.target, next_eval_at: clock() };
@@ -811,38 +1047,40 @@ export function processNode(input: {
         // inbound_woke sem texto desta pergunta (piso excluiu o "." que
         // enfileirou o menu) NÃO é ALWAYS nem no_reply — senão o fluxo
         // dispara o cardápio inteiro no mesmo request.
-        if (!body) {
-          if (!waitElapsed) {
-            return {
-              kind: "wait",
-              next_eval_at: new Date(clock().getTime() + node.config.grace_timeout_ms),
-              wake_status: "waiting_reply",
-            };
-          }
-        } else {
-          const hit =
-            node.config.save_to !== undefined
-              ? undefined
-              : node.config.branches.find((b) => {
-                  const needle = b.pattern.trim().toLowerCase();
-                  if (needle.length === 0) return false;
-                  return b.op === "eq" ? body === needle : body.includes(needle);
-                });
-          const edge = hit
-            ? selectEdge(edges, node.id, { type: "branch", branch_id: hit.id })
-            : selectEdge(edges, node.id, { type: "always" }) ??
-              (() => {
-                const ramo = node.config.branches.find((b) => b.id !== NO_REPLY_BRANCH_ID);
-                return ramo ? selectEdge(edges, node.id, { type: "branch", branch_id: ramo.id }) : null;
-              })();
-          if (!edge) {
-            return {
-              kind: "fail",
-              error: `match_reply node "${node.id}" has no edge for branch "${hit?.id ?? "else"}" (fallback also missing)`,
-            };
-          }
-          return { kind: "advance", next_node_id: edge.target, next_eval_at: clock() };
+        // #5659 — com a espera vencida, corpo vazio é MÍDIA (áudio, foto,
+        // figurinha): é resposta, e segue a mesma escolha de saída de um texto
+        // que não casa ramo nenhum (always, depois o 1º ramo que não é
+        // no_reply). Nó de captação (`save_to`) segue esperando texto: o
+        // nome/campo não vem na mídia.
+        if (!body && (!waitElapsed || node.config.save_to)) {
+          return {
+            kind: "wait",
+            next_eval_at: new Date(clock().getTime() + node.config.grace_timeout_ms),
+            wake_status: "waiting_reply",
+          };
         }
+        const hit =
+          node.config.save_to !== undefined
+            ? undefined
+            : node.config.branches.find((b) => {
+                const needle = b.pattern.trim().toLowerCase();
+                if (needle.length === 0) return false;
+                return b.op === "eq" ? body === needle : body.includes(needle);
+              });
+        const edge = hit
+          ? selectEdge(edges, node.id, { type: "branch", branch_id: hit.id })
+          : selectEdge(edges, node.id, { type: "always" }) ??
+            (() => {
+              const ramo = node.config.branches.find((b) => b.id !== NO_REPLY_BRANCH_ID);
+              return ramo ? selectEdge(edges, node.id, { type: "branch", branch_id: ramo.id }) : null;
+            })();
+        if (!edge) {
+          return {
+            kind: "fail",
+            error: `match_reply node "${node.id}" has no edge for branch "${hit?.id ?? "else"}" (fallback also missing)`,
+          };
+        }
+        return { kind: "advance", next_node_id: edge.target, next_eval_at: clock() };
       }
       const edge = selectEdge(edges, node.id, classEdgeMatch(node, NO_REPLY_BRANCH_ID));
       if (!edge) {

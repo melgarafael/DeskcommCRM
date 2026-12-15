@@ -6,7 +6,7 @@
  * `sinal-de-urgencia.ts` continua decidindo, e o modelo tipado só OPINA onde
  * ela disse não — só para avisar.
  *
- *  1. a FONTE do turno (`inbound-turn.ts`): o chamador só existe no ramo do
+ *  1. a FONTE do turno (`inbound-turn.ts` e `fim/desfecho-do-job.ts`): o chamador só existe no ramo do
  *     `pacingCapVeto`, depois do "a regex disse não", e o alerta dele não
  *     copia a frase do cliente. Sem o fix, o chamador não existe e este
  *     arquivo não compila.
@@ -269,8 +269,11 @@ describe("as duas perguntas tipadas", () => {
  * em toda mensagem, ou junto com a regex.
  */
 describe("inbound-turn: só no ramo represado, e só depois da regex dizer não", () => {
-  const fonte = readFileSync("lib/agent-engine/agent/inbound-turn.ts", "utf8");
-  const inicio = fonte.indexOf("if (pacingCapVeto !== null && outcomes.length === 0)");
+  // #636, recorte 4: o ramo saiu de `inbound-turn.ts` para uma função própria. O
+  // turno continua decidindo QUANDO, e é isso que o segundo caso cobra dele.
+  const turno = readFileSync("lib/agent-engine/agent/inbound-turn.ts", "utf8");
+  const fonte = readFileSync("lib/agent-engine/agent/fim/desfecho-do-job.ts", "utf8");
+  const inicio = fonte.indexOf("export async function devolverJobPeloTetoDoDia(");
   const fim = fonte.indexOf("throw new JobSettledError(", inicio);
   const bloco = fonte.slice(inicio, fim);
 
@@ -284,6 +287,11 @@ describe("inbound-turn: só no ramo represado, e só depois da regex dizer não"
     expect(entraUmaVez(fonte, /perguntarUrgenciaAoJev\(/g)).toBe(1);
     expect(bloco).toContain("perguntarUrgenciaAoJev(");
     expect(fonte.slice(0, inicio)).not.toContain("perguntarUrgenciaAoJev(");
+    expect(turno).not.toContain("perguntarUrgenciaAoJev(");
+    expect(entraUmaVez(turno, /devolverJobPeloTetoDoDia\(/g)).toBe(1);
+    expect(turno).toMatch(
+      /if \(pacingCapVeto !== null && outcomes\.length === 0\) \{\s*await devolverJobPeloTetoDoDia\(/,
+    );
   });
 
   it("a regex roda primeiro: o modelo só é perguntado no `else` dela", () => {
@@ -292,7 +300,7 @@ describe("inbound-turn: só no ramo represado, e só depois da regex dizer não"
     expect(entraUmaVez(bloco, /detectUrgencySignal\(/g)).toBe(1);
     const regra = bloco.indexOf(PORTAO);
     const chamada = bloco.indexOf("perguntarUrgenciaAoJev(");
-    const senao = bloco.indexOf("} else if (!preview) {");
+    const senao = bloco.indexOf("\n  } else {");
     expect(regra).toBeGreaterThan(-1);
     expect(senao).toBeGreaterThan(regra);
     expect(chamada).toBeGreaterThan(senao);

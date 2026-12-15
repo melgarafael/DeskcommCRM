@@ -17,10 +17,39 @@ export interface SharedContact {
 const VCARD_FN = /^FN:(.+)$/m;
 const VCARD_TEL = /^(?:[\w-]+\.)?TEL[^:]*:(.+)$/mi;
 
+/**
+ * Texto de vCard (RFC 2426 §4) pronto para o arquivo.
+ *
+ * `\`, a quebra de linha, `;` e `,` são os únicos caracteres que o FORMATO
+ * interpreta: `;` separa componentes de `N` e `,` separa listas. Num nome,
+ * os dois valem como texto e precisam sair como `\;` e `\,` — sem isso a
+ * agenda corta `Silva; Filhos` em `Silva` e reordena `Loja, Ltda.` (#5662).
+ * A barra invertida vem primeiro: escapá-la depois dobraria o escape alheio.
+ */
+export function escaparTextoDeVcard(valor: string): string {
+  return valor
+    .replace(/\\/g, "\\\\")
+    .replace(/\r\n|[\r\n]/g, "\\n")
+    .replace(/;/g, "\\;")
+    .replace(/,/g, "\\,");
+}
+
+/**
+ * O caminho de volta, para o que entra — o cartão que escrevemos e o que o
+ * celular manda. `\;` → `;`, `\,` → `,`, `\\` → `\`, `\n` → espaço (nome em
+ * uma linha só é o que a tela mostra).
+ */
+export function desescaparTextoDeVcard(valor: string): string {
+  return valor.replace(/\\([\\;,nN])/g, (_, escapado: string) =>
+    escapado === "n" || escapado === "N" ? " " : escapado,
+  );
+}
+
 /** Extrai nome e telefone de um vCard em texto (mensagem inbound). */
 export function parseVcard(body: string | null | undefined): SharedContact | null {
   if (!body?.includes("BEGIN:VCARD")) return null;
-  const name = body.match(VCARD_FN)?.[1]?.trim() ?? null;
+  const fn = body.match(VCARD_FN)?.[1]?.trim() ?? null;
+  const name = fn === null ? null : desescaparTextoDeVcard(fn);
   const telRaw = body.match(VCARD_TEL)?.[1]?.trim() ?? null;
   if (!name && !telRaw) return null;
   const phone = telRaw ? normalizePhoneForDisplay(telRaw) : "";
@@ -90,7 +119,9 @@ export function buildVcard(name: string, phone: string, whatsappId?: string): st
   return [
     "BEGIN:VCARD",
     "VERSION:3.0",
-    `FN:${safeName}`,
+    // Sem `N`, a agenda do iPhone reparte o `FN` na vírgula (#5662).
+    `N:${escaparTextoDeVcard(safeName)};;;;`,
+    `FN:${escaparTextoDeVcard(safeName)}`,
     `TEL;type=CELL;type=VOICE;waid=${waid}:${telDisplay}`,
     "END:VCARD",
   ].join("\n");

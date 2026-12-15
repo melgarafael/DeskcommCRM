@@ -3,6 +3,12 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  * POST /api/v1/conversations/[id]/media — upload outbound (multipart).
  * Storage-first: sobe pro bucket whatsapp-media; o envio da mensagem
  * referencia o storage_path (o WAHA recebe signed URL, nunca base64).
+ *
+ * A REGRA do upload (posse da conversa, allowlist de mime, transcrição da nota
+ * de voz, caminho no bucket) mora em `lib/messaging/media/upload-da-conversa.ts`
+ * desde a #5836: a ferramenta `crm_upload_conversation_media` do MCP é a segunda
+ * porta para o MESMO objeto, e duas cópias da regra divergiriam. Aqui fica só o
+ * que é HTTP: auth, teto de corpo, multipart e o status de cada recusa.
  */
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
@@ -12,11 +18,12 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { lerCorpoComTeto } from "@/lib/api/corpo-com-teto";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
-import { extFromMime, MAX_MEDIA_BYTES } from "@/lib/messaging/media/types";
-import { nomeDeArquivoLimpo } from "@/lib/messaging/media/nome-de-arquivo";
-import { validateOutboundMedia } from "@/lib/messaging/media/upload-validation";
-import { transcodificarNotaDeVoz } from "@/lib/messaging/media/voice-transcode";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { MAX_MEDIA_BYTES } from "@/lib/messaging/media/types";
+import {
+  conferirConversaDaOrganizacao,
+  gravarMidiaDaConversa,
+  statusHttpDaRecusaDeMidia,
+} from "@/lib/messaging/media/upload-da-conversa";
 import { traduzir } from "@/lib/i18n/dicionario";
 
 export const dynamic = "force-dynamic";
@@ -54,23 +61,26 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   if (teto) return teto;
   // O ramo do token não carrega idioma de usuário: cai no padrão do produto.
   const t = (texto: string) => traduzir(texto, authz.idioma ?? IDIOMA_PADRAO);
-  const activeOrg = { orgId: authz.organizationId };
   // O client vem de `authz`, não de `createClient()`: no ramo do token NÃO HÁ
   // cookie de sessão, então um client de sessão seria anônimo e a RLS devolveria
   // zero linha — a conversa existente viraria 404 e o upload por token, que é a
   // capacidade que este PR entrega, nunca funcionaria. Quem protege aqui é o
-  // filtro explícito de `organization_id` logo abaixo, que vale nos dois ramos.
+  // filtro explícito de `organization_id` da regra compartilhada, que vale nos
+  // dois ramos.
   const supabase = authz.supabase;
 
-  // RLS (no ramo da sessão) + filtro explícito: a conversa precisa ser da org ativa.
-  const { data: conv, error: convErr } = await supabase
-    .from("conversations")
-    .select("id")
-    .eq("id", conversationId)
-    .eq("organization_id", activeOrg.orgId)
-    .maybeSingle();
-  if (convErr) return fail("internal_error", t("Erro ao validar conversa."), 500, { requestId });
-  if (!conv) return fail("not_found", t("Conversa não encontrada."), 404, { requestId });
+  // A posse da conversa vem ANTES do corpo: um pedido sem conversa (ou com a
+  // conversa de outra organização) não deve nem ler a multipart — e a ordem das
+  // recusas é a de sempre (404 antes de 422). A regra é a mesma que a ferramenta
+  // do MCP consome.
+  const posse = await conferirConversaDaOrganizacao(supabase, {
+    organizationId: authz.organizationId,
+    conversationId,
+    traduzir: t,
+  });
+  if (!posse.ok) {
+    return fail(posse.code, posse.message, statusHttpDaRecusaDeMidia(posse.code), { requestId });
+  }
 
   // Guard de DoS: o corpo nunca passa do teto, nem sem Content-Length. 1MB de
   // slack pro overhead de multipart; o check autoritativo continua o file.size.
@@ -86,13 +96,6 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     return fail("validation_failed", t("Campo 'file' (multipart) obrigatório."), 422, { requestId });
   }
 
-  const mime = file.type || "application/octet-stream";
-  const verdict = validateOutboundMedia(mime, file.size);
-  if (!verdict.ok) {
-    const status = verdict.code === "payload_too_large" ? 413 : verdict.code === "unsupported_media_type" ? 415 : 422;
-    return fail(verdict.code, verdict.message, status, { requestId });
-  }
-
   // A marca do gravador do composer (F2): "isto é nota de voz". Só com ela o
   // AAC do iPhone vira opus — sem ela, um m4a enviado por token segue intacto.
   const marca = z.literal("1").nullable().safeParse(form?.get("nota_de_voz") ?? null);
@@ -103,41 +106,43 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
 
   const bruto = Buffer.from(await file.arrayBuffer());
 
-  // Nota de voz gravada no browser sai em `webm` (o Chrome não grava ogg), e o
-  // canal oficial recusa depois de aceitar — `131053 Media upload error`, que
-  // culpa a URL quando o problema é o container. Converter AQUI faz todo canal
-  // receber um arquivo válido, e o mesmo áudio poder ser reenviado depois sem
-  // repetir o trabalho. Falha devolve o original: o canal que converte sozinho
-  // continua funcionando como sempre.
-  const audio = await transcodificarNotaDeVoz({ buffer: bruto, mime, notaDeVoz });
-  const mimeFinal = audio.mime;
-  const buffer = audio.buffer;
-
-  const storagePath = `${activeOrg.orgId}/${conversationId}/out-${randomUUID()}.${extFromMime(mimeFinal)}`;
-  const admin = createAdminClient();
-  const { error: upErr } = await admin.storage
-    .from("whatsapp-media")
-    .upload(storagePath, buffer, { contentType: mimeFinal, upsert: false });
-  if (upErr) {
-    console.error("[conversations.media] upload failed", upErr.message);
-    return fail("internal_error", t("Erro ao subir o arquivo."), 500, { requestId });
+  // Daqui para baixo é a MESMA função que a ferramenta do MCP chama. Nota de
+  // voz gravada no browser sai em `webm` (o Chrome não grava ogg), e o canal
+  // oficial recusa depois de aceitar — `131053 Media upload error`, que culpa a
+  // URL quando o problema é o container. A conversão para um container que todo
+  // canal aceita acontece na função compartilhada, e falha devolve o original.
+  // A posse já foi conferida acima; gravar não consulta o banco de novo.
+  const resultado = await gravarMidiaDaConversa({
+    organizationId: authz.organizationId,
+    conversationId,
+    bytes: bruto,
+    mime: file.type || "application/octet-stream",
+    filename: file.name,
+    notaDeVoz,
+    traduzir: t,
+  });
+  if (!resultado.ok) {
+    return fail(resultado.code, resultado.message, statusHttpDaRecusaDeMidia(resultado.code), {
+      requestId,
+    });
   }
 
+  const { midia } = resultado;
   return ok(
     {
-      storage_path: storagePath,
+      storage_path: midia.storagePath,
       // O nome como a pessoa o escolheu (#4457). O caminho acima é aleatório de
       // propósito; sem devolver o original aqui, o envio só tinha o basename
       // para mandar ao WhatsApp — e o cliente recebia `out-3f9a2b.pdf`. Lido do
       // `File`, que é a última ponta que ainda o conhece, e passado pela mesma
       // guarda da ingestão (`nomeDeArquivoLimpo`: sem invisíveis, com teto).
-      media_filename: nomeDeArquivoLimpo(file.name),
+      media_filename: midia.filename,
       // O mime e o tamanho do arquivo QUE FOI GUARDADO, não os que chegaram.
       // Devolver o original seria mandar o canal buscar um `webm` que já não
       // existe — o mesmo defeito, um passo adiante.
-      media_mime: mimeFinal,
-      media_size_bytes: buffer.length,
-      kind: verdict.kind,
+      media_mime: midia.mime,
+      media_size_bytes: midia.sizeBytes,
+      kind: midia.kind,
     },
     { requestId },
   );

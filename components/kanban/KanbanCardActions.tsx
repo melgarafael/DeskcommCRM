@@ -286,7 +286,13 @@ export function KanbanCardActions({ lead, pipelineId, etapas, onMoverPara }: Kan
       <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <AlertDialogContent onClick={(e) => e.stopPropagation()}>
           <AlertDialogHeader>
-            <AlertDialogTitle>{`${t("Excluir")} "${lead.title}"?`}</AlertDialogTitle>
+            {/*
+              A pergunta inteira mora no dicionário: o "¿" de abertura do
+              espanhol não existe no português, então colar `t("Excluir")` num
+              `"?"` no componente deixava a tela em espanhol só com o
+              fechamento. Mesma forma da confirmação do lote (#5385).
+            */}
+            <AlertDialogTitle>{t('Excluir "{titulo}"?').replace("{titulo}", () => lead.title)}</AlertDialogTitle>
             <AlertDialogDescription>
               {t(
                 "O card sai do funil com o histórico de atividades. O contato e as conversas continuam. Esta ação não pode ser desfeita.",

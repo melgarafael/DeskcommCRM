@@ -74,7 +74,7 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   const lido = resultadoSchema.safeParse(await req.json().catch(() => null));
   if (!lido.success) return fail("unprocessable_entity", t("Escolha o resultado da ligação."), 422, { requestId });
-  const { lead_id: leadId, resultado, nota } = lido.data;
+  const { lead_id: leadId, resultado, nota, roteiro_id: roteiroId } = lido.data;
   const regra = RESULTADOS[resultado];
 
   const supabase = await createClient();
@@ -146,7 +146,9 @@ export async function POST(req: NextRequest): Promise<Response> {
     sourceModule: "cold_call",
     actor,
     reason: nota ? `${regra.rotulo}: ${nota}` : regra.rotulo,
-    payload: { resultado },
+    // `roteiro_id` é o que foi seguido NESTA ligação; não se confere contra a lista atual porque o
+    // gestor pode ter trocado os roteiros no meio da sessão, e o histórico tem de contar o que houve.
+    payload: roteiroId ? { resultado, roteiro_id: roteiroId } : { resultado },
   });
 
   void audit({
@@ -158,5 +160,5 @@ export async function POST(req: NextRequest): Promise<Response> {
     requestId,
     metadata: { resultado, historico_gravado: gravada.ok, motivos_acrescentados_ao_funil: motivosAcrescentados },
   });
-  return ok({ resultado, historico_gravado: gravada.ok }, { requestId });
+  return ok({ resultado, roteiro_id: roteiroId ?? null, historico_gravado: gravada.ok }, { requestId });
 }

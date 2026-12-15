@@ -462,14 +462,17 @@ async function filaDistribuida(
 
   const disponiveis = await (db
     .from("attendant_availability")
-    .select("user_id, schedule")
+    .select("user_id, schedule, online_any_time")
     .eq("organization_id", organizationId)
-    .eq("is_available", true) as Resultado<Array<{ user_id: string; schedule: unknown }>>);
+    .eq("is_available", true) as Resultado<Array<{ user_id: string; schedule: unknown; online_any_time: boolean | null }>>);
   if (disponiveis.error) throw new Error(disponiveis.error.message);
   const dePlantao = (disponiveis.data ?? [])
     .filter((d) => ativos.has(d.user_id) && (permitidos === null || permitidos.has(d.user_id)))
     .filter((d) =>
-      estaDePlantao({ isAvailable: true, schedule: availabilityScheduleSchema.parse(d.schedule ?? {}) }, agora),
+      estaDePlantao(
+        { isAvailable: true, onlineAnyTime: d.online_any_time === true, schedule: availabilityScheduleSchema.parse(d.schedule ?? {}) },
+        agora,
+      ),
     )
     .map((d) => d.user_id);
   return { dePlantao, gestores };
@@ -484,12 +487,14 @@ async function responsaveisDoCanal(
   if (!channelSessionId) return null;
   const policy = await (db
     .from("channel_routing_policies")
-    .select("id")
+    .select("id, has_manager_rule")
     .eq("organization_id", organizationId)
     .eq("channel_session_id", channelSessionId)
-    .maybeSingle() as Resultado<{ id: string }>);
+    .maybeSingle() as Resultado<{ id: string; has_manager_rule?: boolean }>);
   if (policy.error) throw new Error(policy.error.message);
-  if (!policy.data) return null;
+  // (#5381) Linha que sobrou do reset do gestor só guarda a regra de admin: não é
+  // lista de responsáveis, e a mensagem volta a avisar quem a organização escala.
+  if (!policy.data || policy.data.has_manager_rule === false) return null;
   const resp = await (db
     .from("channel_routing_responsibles")
     .select("user_id")

@@ -20,7 +20,16 @@ const mocks = vi.hoisted(() => ({
   credencial: vi.fn(),
 }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: mocks.admin }));
-vi.mock("@/lib/conversoes/leitura-da-atribuicao", () => ({ lerAtribuicao: mocks.atribuicao }));
+vi.mock("@/lib/conversoes/leitura-da-atribuicao", () => ({
+  lerAtribuicao: mocks.atribuicao,
+  lerAtribuicaoDaVenda: mocks.atribuicao,
+  motivoDeContaDaEtapaGoogle: async () => null,
+  haOutraContaGoogle: async () => false,
+}));
+vi.mock("@/lib/conversoes/destinos-venda-google", () => ({
+  listarDestinosVendaGoogle: async () => [],
+  selecionarDestinoVendaGoogle: () => null,
+}));
 vi.mock("@/lib/plataformas-de-anuncio/credenciais", () => ({ lerCredencial: mocks.credencial }));
 vi.mock("@/lib/plataformas-de-anuncio/registry", () => ({
   ehPlataformaConhecida: (p: string) => ["google_ads", "meta_ads"].includes(p),

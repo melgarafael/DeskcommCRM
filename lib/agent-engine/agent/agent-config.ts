@@ -122,6 +122,13 @@ export interface PublishedAgentConfig {
    */
   knowledgeMode?: 'busca' | 'leitura_direta';
   /**
+   * O `ai_agents.config` CRU (#4358). O turno lê dele a chave
+   * `consultar_base_sempre` (`lerConsultaObrigatoria`), do mesmo jeito que
+   * `knowledgeMode` sai de `knowledge_mode`. Opcional porque nasce depois das
+   * fixtures que montam este tipo à mão; ausente = desligado, o lado seguro.
+   */
+  config?: Record<string, unknown> | null;
+  /**
    * LEGADO: a KB ativa do agente (`ai_agents.active_kb_version_id`).
    *
    * Só é usada quando `knowledgeSourceIds` vem vazio — o clone que ainda não
@@ -213,8 +220,8 @@ export interface PublishedAgentConfig {
    * não existe — Fase 7).
    */
   vozEnabled: boolean;
-  /** `'nunca' | 'espelhar' | 'sempre' | 'quando_pede'` — decidido em `voz-do-turno.ts`. */
-  vozQuando: 'nunca' | 'espelhar' | 'sempre' | 'quando_pede';
+  /** `'nunca' | 'espelhar' | 'sempre' | 'quando_pede' | 'agente_decide'` — decidido em `voz-do-turno.ts`. */
+  vozQuando: 'nunca' | 'espelhar' | 'sempre' | 'quando_pede' | 'agente_decide';
   /**
    * O PÚBLICO que a versão declara no `trigger_config` (#3722, fatia 2).
    * `null`/ausente = atende todo mundo.
@@ -394,6 +401,10 @@ function mapAgentConfigRow(r: Row): PublishedAgentConfig {
     // `?? 'busca'` (dentro de `lerModoDeConhecimento`): o modo novo (#4133) não
     // se liga por acidente — config ausente/torta mantém o caminho de sempre.
     knowledgeMode: lerModoDeConhecimento(r.config),
+    // #4358: o turno lê `consultar_base_sempre` daqui. Copiar o jsonb cru
+    // (nunca a referência da linha) mantém a leitura no mesmo lugar das outras
+    // guardas e deixa a decisão em `consulta-obrigatoria.ts`.
+    config: r.config ? { ...r.config } : null,
     skillNames: r.skill_names ?? null,
     activeKbVersionId: r.active_kb_version_id,
     ragTopK,
@@ -433,12 +444,14 @@ function mapAgentConfigRow(r: Row): PublishedAgentConfig {
     // o resto do mapeamento — nunca deveria faltar (coluna NOT NULL), e um
     // valor fora do vocabulário (CHECK do banco impede, mas TS não confia
     // cegamente num texto livre) cai no mesmo default seguro. `quando_pede`
-    // (#4345) entra na lista: sem ele aqui, a versão que pede a leitura do
-    // turno voltaria a espelhar só o canal, em silêncio.
+    // (#4345) e `agente_decide` (#4228) entram na lista: sem eles aqui, a
+    // versão que pede a leitura do turno voltaria a espelhar só o canal, e a
+    // que escolhe por envio voltaria a falar sem pedir — em silêncio.
     vozQuando:
       r.voz_quando === 'nunca' ||
       r.voz_quando === 'sempre' ||
-      r.voz_quando === 'quando_pede'
+      r.voz_quando === 'quando_pede' ||
+      r.voz_quando === 'agente_decide'
         ? r.voz_quando
         : 'espelhar',
     // Mesma leitura defensiva de `janelaDeAtendimento`: lista torta ⇒ `null`

@@ -34,6 +34,21 @@ describe("capacidadesLigadas — só o booleano true liga", () => {
   });
 });
 
+describe("capacidadesLigadas — hotelaria (módulo de tabela + chave da empresa)", () => {
+  it("settings.hotelaria.ativa === true com o módulo instalado liga a hotelaria", () => {
+    expect(capacidadesLigadas({ hotelaria: { ativa: true } }, ["hotelaria"])).toContain("hotelaria");
+  });
+  it("sem o módulo instalado, a chave da empresa não liga nada", () => {
+    expect(capacidadesLigadas({ hotelaria: { ativa: true } }, [])).not.toContain("hotelaria");
+    expect(capacidadesLigadas({ hotelaria: { ativa: true } }, ["amigo"])).not.toContain("hotelaria");
+  });
+  it("false, 'true' em texto, ausente ou lixo: desligado, sem lançar", () => {
+    for (const s of [{ hotelaria: { ativa: false } }, { hotelaria: { ativa: "true" } }, { hotelaria: true }, {}, null, "x"]) {
+      expect(capacidadesLigadas(s, ["hotelaria"]), JSON.stringify(s)).not.toContain("hotelaria");
+    }
+  });
+});
+
 describe("capacidadesLigadas — apresentação do catálogo", () => {
   it("settings.catalogo.apresentacao === true liga, sem depender de módulo da instalação", () => {
     expect(capacidadesLigadas({ catalogo: { apresentacao: true } }, [])).toEqual(["apresentacao_do_catalogo"]);
@@ -166,7 +181,9 @@ describe("capacidadesDaOrganizacao — o tronco entra pela mesma leitura (#1290)
  */
 describe("capacidadesLigadas — nota nas conversas da equipe (#5348)", () => {
   it("só o booleano true liga", () => {
-    expect(capacidadesLigadas({ nota_da_equipe: { enabled: true } }, [])).toEqual(["nota_da_equipe"]);
+    expect(capacidadesLigadas({ nota_da_equipe: { enabled: true } }, [])).toEqual([
+      "nota_da_equipe",
+    ]);
   });
 
   it("nasce desligada: ausência, false, string, número e lixo não ligam", () => {
@@ -188,5 +205,14 @@ describe("capacidadesLigadas — nota nas conversas da equipe (#5348)", () => {
   it("erro ao ler a organização desliga a capacidade (fail-closed)", async () => {
     const { db } = dbQueDevolve({ data: null, error: { message: "banco fora" } });
     expect(await capacidadesDaOrganizacao(db, "org-1")).toEqual([]);
+  });
+});
+
+/** #4075 — a conta social conectada é o sinal; não há chave a ligar. */
+describe("capacidadesLigadas — rede social pelo sinal da conexão (#4075)", () => {
+  it("sem conta social conectada, a capacidade não existe; com ela, entra na lista", () => {
+    expect(capacidadesLigadas({}, [])).toEqual([]);
+    expect(capacidadesLigadas({}, [], false, true)).toEqual(["rede_social"]);
+    expect(capacidadesLigadas({}, [], true, true)).toEqual(["telefonia", "rede_social"]);
   });
 });

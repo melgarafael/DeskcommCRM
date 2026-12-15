@@ -1,8 +1,8 @@
 /**
  * Funil rápido (#4788), a COLUNA e o menu do card. Mede:
  *
- * 1. Colunas de ganho e perda desenham 50 cards e um "Mostrar mais"; o contador
- *    segue o total; as abertas desenham todos.
+ * 1. Colunas de ganho e perda desenham 50 cards e um "Mostrar mais"; as abertas,
+ *    100 (#4321). O contador segue o total.
  * 2. O card do dossiê aberto (`?lead=`) aparece mesmo além do corte, e continua
  *    na tela quando o dossiê fecha.
  * 3. Mudar `isDraggingOver` da coluna não redesenha nenhum card; um pulso
@@ -166,10 +166,30 @@ describe("ganho e perda de 50 em 50", () => {
     expect(screen.getAllByTestId("card")).toHaveLength(50);
   });
 
-  it("coluna aberta desenha todos, sem botão", () => {
-    render(coluna(etapa({ id: "s-aberta", name: "Negociação" }), negocios(120, "s-aberta")));
-    expect(screen.getAllByTestId("card")).toHaveLength(120);
+  it("coluna aberta com até 100 negócios desenha todos, sem botão", () => {
+    render(coluna(etapa({ id: "s-aberta", name: "Negociação" }), negocios(100, "s-aberta")));
+    expect(screen.getAllByTestId("card")).toHaveLength(100);
     expect(screen.queryByTestId("mostrar-mais-da-coluna")).toBeNull();
+  });
+
+  it("coluna aberta com 250 desenha 100, conta 250 e mostra mais 100 por clique (#4321)", async () => {
+    const user = userEvent.setup();
+    const onSelectMany = vi.fn();
+    render(
+      coluna(etapa({ id: "s-aberta", name: "Negociação" }), negocios(250, "s-aberta"), {
+        onSelectMany,
+      }),
+    );
+    expect(screen.getAllByTestId("card")).toHaveLength(100);
+    expect(screen.getByText("250")).toBeTruthy();
+    expect(screen.getByTestId("mostrar-mais-da-coluna").textContent).toBe("Mostrar mais 100");
+
+    await user.click(screen.getByTestId("mostrar-mais-da-coluna"));
+    expect(screen.getAllByTestId("card")).toHaveLength(200);
+    expect(screen.getByTestId("mostrar-mais-da-coluna").textContent).toBe("Mostrar mais 50");
+
+    await user.click(screen.getByRole("checkbox", { name: "Selecionar todos em Negociação" }));
+    expect(onSelectMany.mock.calls[0]![0]).toHaveLength(250); // a etapa inteira
   });
 
   it("o negócio do dossiê aberto aparece além do corte e continua na tela quando o dossiê fecha", () => {

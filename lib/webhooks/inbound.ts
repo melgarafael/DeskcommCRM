@@ -9,6 +9,7 @@ import type {
   AtribuicaoDeAnuncio,
   PlataformaDeAnuncio,
 } from "@/lib/leads/atribuicao-de-anuncio";
+import { fbcAPartirDoFbclid } from "@/lib/plataformas-de-anuncio/meta/fbc";
 
 export interface FieldMap {
   name?: string[];
@@ -159,21 +160,6 @@ export function mapInboundPayload(
   };
 }
 
-/**
- * `fb.1.<instante em ms>.<clique>` — o `fbc` que o pixel da Meta escreve no
- * navegador quando o anúncio levou a uma página.
- *
- * Existe porque um formulário pode mandar SÓ o `fbclid` (página sem pixel, ou
- * pixel que não subiu): sem remontar o `fbc`, esse lead não teria identidade de
- * navegador nenhuma para a venda ser casada. O instante é o da CAPTURA aqui
- * (o envio do formulário), não o do clique original — o `fbclid` não carrega a
- * hora, e inventar uma data antiga não melhoraria a atribuição. O valor cru do
- * `fbclid` segue em `bruto`, que é a prova.
- */
-export function fbcAPartirDoFbclid(fbclid: string, capturadoEmMs: number): string {
-  return `fb.1.${capturadoEmMs}.${fbclid}`;
-}
-
 /** String não-vazia de um valor de payload (string, número) ou null. */
 function chaveDeAnuncio(valor: unknown): string | null {
   if (typeof valor === "string") return valor.trim() || null;
@@ -251,6 +237,11 @@ export function extrairAtribuicaoDoInbound(
     // remontado: sem ele a venda de formulário não tem NENHUMA identidade de
     // navegador para a plataforma casar, e mandar o `fbclid` cru no lugar do
     // `ctwa_clid` é o defeito que este campo existe para não repetir.
+    //
+    // O instante do `fbc` é o da CAPTURA aqui (o envio do formulário): é quando
+    // este servidor vê o `fbclid` pela primeira vez. O `fbclid` não carrega a
+    // hora do clique, e inventar uma data antiga não melhoraria a atribuição.
+    // O valor cru segue em `bruto`, que é a prova.
     ...(plataforma === "meta_ads"
       ? {
           identidadeDoNavegador: {

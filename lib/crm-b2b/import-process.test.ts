@@ -18,13 +18,13 @@ type Consulta = {
   eq(): Consulta;
   is(): Consulta;
   in(): Consulta;
-  maybeSingle(): Promise<{ data: null; error: null }>;
+  maybeSingle(): Promise<{ data: Record<string, unknown> | null; error: null }>;
   single(): Promise<{ data: { id: string }; error: null }>;
   then(resolve: (valor: RespostaDeEscrita) => unknown): Promise<unknown>;
 };
 
 /** Executa o processador público inteiro; só a persistência é dublada, sem rede. */
-function banco(falhasDeVinculo = 0) {
+function banco(falhasDeVinculo = 0, settingsDaOrg: Record<string, unknown> | null = null) {
   const escritas: Escrita[] = [];
   let sequencia = 0;
   const cliente = {
@@ -59,7 +59,10 @@ function banco(falhasDeVinculo = 0) {
         in() {
           return consulta;
         },
-        maybeSingle: async () => ({ data: null, error: null }),
+        maybeSingle: async () => ({
+          data: tabela === "organizations" && settingsDaOrg ? { settings: settingsDaOrg } : null,
+          error: null,
+        }),
         single: async () => ({ data: { id: `${tabela}-${++sequencia}` }, error: null }),
         then(resolve: (valor: RespostaDeEscrita) => unknown) {
           return Promise.resolve({ data: null, error }).then(resolve);
@@ -71,8 +74,8 @@ function banco(falhasDeVinculo = 0) {
   return { cliente, escritas };
 }
 
-async function importar(rows: string[][], falhasDeVinculo = 0) {
-  const db = banco(falhasDeVinculo);
+async function importar(rows: string[][], falhasDeVinculo = 0, settingsDaOrg: Record<string, unknown> | null = null) {
+  const db = banco(falhasDeVinculo, settingsDaOrg);
   const resultado = await processCompaniesPeopleImport(db.cliente, {
     organizationId: "11111111-1111-4111-8111-111111111111",
     userId: "22222222-2222-4222-8222-222222222222",
@@ -308,5 +311,28 @@ describe("importação com a prévia (A23, #4888): só a linha `nova` grava", ()
     const criadas = (tabela: string) => db.escritas.filter((e) => e.tabela === tabela && e.operacao === "insert");
     expect(criadas("people")).toHaveLength(1);
     expect(criadas("contacts")).toHaveLength(1);
+  });
+});
+
+describe("etiqueta de contato novo na importação (A31)", () => {
+  const linhas = [
+    ["Acme", "", "Ana", "85999990001"],
+    ["Acme", "", "Beto", "85999990002"],
+  ];
+  const insercoes = (db: { escritas: Escrita[] }) => db.escritas.filter((e) => e.tabela === "contacts" && e.operacao === "insert");
+
+  it("com a opção ligada, o contato nasce com a etiqueta NO INSERT (aparada e em minúscula), sem UPDATE depois", async () => {
+    const db = await importar(linhas, 0, { crm: { tag_de_contato_novo: "  Novo " } });
+    expect(insercoes(db)).toHaveLength(2);
+    expect(insercoes(db).every((e) => JSON.stringify(e.dados.tags) === JSON.stringify(["novo"]))).toBe(true);
+    expect(db.escritas.some((e) => e.tabela === "contacts" && e.operacao === "update")).toBe(false);
+  });
+
+  it("com a opção desligada ou lixo no settings, o INSERT não leva `tags` (como antes)", async () => {
+    for (const settings of [null, { crm: {} }, { crm: { tag_de_contato_novo: 7 } }, { crm: { tag_de_contato_novo: "  " } }]) {
+      const db = await importar(linhas, 0, settings);
+      expect(insercoes(db)).toHaveLength(2);
+      expect(insercoes(db).some((e) => "tags" in e.dados)).toBe(false);
+    }
   });
 });

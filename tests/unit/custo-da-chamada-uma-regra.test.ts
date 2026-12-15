@@ -246,16 +246,14 @@ describe("#4697 — uma regra só para o custo da chamada", () => {
     ).rejects.toThrow();
 
     // A linha existe — a tabela que explica a falha não pode ficar vazia —, e
-    // ela não carrega preço nenhum: a chamada não consumiu token. O INSERT de
-    // falha é outro statement, com os quatro contadores e `cost_cents` em
-    // LITERAL (`0, 0, 0, 0, null`): é o que impede a coluna de herdar o preço
-    // de uma chamada que não aconteceu.
+    // ela não carrega preço nenhum: a chamada não consumiu token. Os quatro
+    // contadores e `cost_cents` são os parâmetros 14..18 (ver `registrarFalha`),
+    // e nenhum deles pode herdar preço de uma chamada que não aconteceu (#5019
+    // só preenche esses campos quando algum passo do laço TERMINOU).
     expect(falha.inserts).toHaveLength(1);
     const { sql, params } = falha.inserts[0]!;
     expect(sql).toContain("'erro'");
-    // Os contadores e o custo são literais no statement de falha — nenhum
-    // parâmetro pode injetar preço numa chamada que não consumiu token.
-    expect(sql).toContain("0, 0, 0, 0, null, $8");
+    expect(params.slice(14, 19)).toEqual([0, 0, 0, 0, null]);
     // A linha ainda diz de quem era a chamada e por que ela caiu.
     expect(params[4]).toBe("agent_turn");
     expect(params[5]).toBe("openai");

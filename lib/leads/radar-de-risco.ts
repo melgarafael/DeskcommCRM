@@ -150,7 +150,6 @@ export async function carregaRadarDeRisco(
 ): Promise<RadarDeRisco> {
   const organizationId = opts.organizationId;
   const limit = opts.limit ?? 50;
-  const minHours = opts.minHours ?? RADAR_MIN_HOURS_PADRAO;
   const now = opts.now ?? new Date();
   const nowIso = now.toISOString();
 
@@ -323,12 +322,15 @@ export async function carregaRadarDeRisco(
     const lastActivity = l.last_activity_at ?? l.created_at;
     if (!lastActivity) continue;
     const nextFollowupAt = l.contact_id ? (followupByContact.get(l.contact_id) ?? null) : null;
+    const stageWindow = windowByStage.get(l.stage_id) ?? resolveStageWindow(null);
+    // A shorter stage can be critical before 24 hours. Only an explicit filter may hide it.
+    const minHours = opts.minHours ?? Math.min(RADAR_MIN_HOURS_PADRAO, stageWindow.coldHours);
     const { bucket, hoursSinceActivity, onRadar } = classifyRisk({
       lastActivityAt: new Date(lastActivity),
       now,
       inFlight: nextFollowupAt !== null,
       agenda: l.contact_id ? agenda.get(l.contact_id) : undefined,
-      window: windowByStage.get(l.stage_id) ?? resolveStageWindow(null),
+      window: stageWindow,
     });
     const protection = l.contact_id ? agenda.get(l.contact_id) : undefined;
     if (!onRadar || (hoursSinceActivity < minHours && (!protection || protection.motivo === "sem_compromisso"))) continue;

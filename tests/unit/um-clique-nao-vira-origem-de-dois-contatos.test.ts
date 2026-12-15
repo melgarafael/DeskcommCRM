@@ -126,6 +126,8 @@ beforeEach(() => {
       organization_id: ORG,
       source: "whatsapp",
       source_metadata: { waha_chat_id: `${id}@c.us` },
+      // A ingestão acabou de criar os dois, depois do clique.
+      created_at: new Date().toISOString(),
     })),
     crm_leads: [],
   };

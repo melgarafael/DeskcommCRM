@@ -33,7 +33,7 @@ export function ChannelRoutingForm({ initial, setores }: { initial: ChannelRouti
       setChannels((current) => current.map((c) => c.id === id ? { ...c, mode: result.data.mode, user_ids: result.data.user_ids,
         distribution_mode: result.data.distribution_mode ?? null,
         default_assignee_user_id: result.data.default_assignee_user_id ?? null,
-        sector_id: reset ? null : result.data.sector_id === undefined ? c.sector_id : result.data.sector_id,
+        sector_id: result.data.sector_id === undefined ? c.sector_id : result.data.sector_id,
         ai_wait_minutes: result.data.ai_wait_minutes === undefined ? c.ai_wait_minutes : result.data.ai_wait_minutes } : c));
       setFeedback(t("Responsáveis salvos.")); router.refresh();
     } catch { setFeedback(t("Não foi possível salvar. Tente novamente.")); } finally { setBusy(null); }

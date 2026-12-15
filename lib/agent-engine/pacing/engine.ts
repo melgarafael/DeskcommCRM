@@ -145,12 +145,18 @@ export function decidePacing(input: PacingInput): PacingDecision {
   // disparo nas horas e própria nos dias — `resposta` não se aplica a ela.
   const janela = janelaDoPacing(knobs, prospeccao ? false : resposta);
   const diasProspeccao = prospeccao ? knobs.prospeccaoDias : null;
+  // #5716: horário por dia é do DISPARO (prospecção, massa, retomada, lembrete).
+  // A RESPOSTA fica com o par único dela — decisão separada, #0495.
+  const porDia = prospeccao || !resposta;
 
-  if (!insideWindow(wall, knobs, janela, diasProspeccao)) {
+  if (!insideWindow(wall, knobs, janela, diasProspeccao, porDia)) {
     const nextAllowedAt = addMs(
-      nextWindowOpen(now, knobs, janela, diasProspeccao),
+      nextWindowOpen(now, knobs, janela, diasProspeccao, porDia),
       jitterOf(rng, knobs),
     );
+    // A frase mostra o horário que VALIA agora (o do dia), não o par genérico:
+    // dizer "8h-20h" num sábado fechado às 14h é o aviso que não explica nada.
+    const horasDeHoje = porDia ? horasDoDia(knobs, wall.weekday, janela) : janela;
     const nome = prospeccao ? 'prospecção' : resposta ? 'resposta' : 'envio';
     const dias = prospeccao
       ? `, dias ${diasParaTexto(knobs.prospeccaoDias)}`
@@ -162,7 +168,7 @@ export function decidePacing(input: PacingInput): PacingDecision {
       code: 'outside_window',
       nextAllowedAt,
       reason:
-        `fora da janela de ${nome} (${janela.start}h-${janela.end}h` +
+        `fora da janela de ${nome} (${horasDeHoje.start}h-${horasDeHoje.end}h` +
         `${dias}, ${knobs.timezone}); ` +
         `agende para ${formatInTz(nextAllowedAt, knobs.timezone)} (abertura da janela + jitter)`,
     };
@@ -326,7 +332,13 @@ export function janelaDeEnvioAberta(
   knobs: PacingKnobs,
   resposta = false,
 ): boolean {
-  return insideWindow(wallClock(now, knobs.timezone), knobs, janelaDoPacing(knobs, resposta));
+  return insideWindow(
+    wallClock(now, knobs.timezone),
+    knobs,
+    janelaDoPacing(knobs, resposta),
+    null,
+    !resposta,
+  );
 }
 
 /** Próxima abertura da janela + jitter — o instante para o qual se adia. */
@@ -337,7 +349,7 @@ export function proximaAberturaDaJanela(
   rng: () => number = Math.random,
 ): Date {
   return addMs(
-    nextWindowOpen(now, knobs, janelaDoPacing(knobs, resposta)),
+    nextWindowOpen(now, knobs, janelaDoPacing(knobs, resposta), null, !resposta),
     jitterOf(rng, knobs),
   );
 }
@@ -362,6 +374,33 @@ const DIA_POR_NOME: Record<string, number> = {
   Sat: 6,
 };
 
+/**
+ * O par de horas que vale PARA ESTE DIA (#5716): o horário próprio, se houver,
+ * senão o par de sempre. Só a janela de DISPARO passa por aqui — a de resposta
+ * continua com um par único (decisão separada, #0495).
+ *
+ * Defesa em profundidade: entrada fora de 0..24 ou `inicio >= fim` é ignorada e
+ * cai no par de sempre. O parse do banco já recusa (`parseHorarioPorDia`), mas
+ * knob montado à mão (teste, chamador futuro) não pode virar "nunca abre".
+ */
+function horasDoDia(
+  knobs: PacingKnobs,
+  weekday: string,
+  padrao: { start: number; end: number },
+): { start: number; end: number } {
+  const dia = DIA_POR_NOME[weekday];
+  const horas = dia === undefined ? undefined : knobs.horarioPorDia?.[dia];
+  if (!horas) return padrao;
+  const { inicio, fim } = horas;
+  const valido =
+    Number.isInteger(inicio) &&
+    Number.isInteger(fim) &&
+    inicio >= 0 &&
+    fim <= 24 &&
+    inicio < fim;
+  return valido ? { start: inicio, end: fim } : padrao;
+}
+
 const NOME_CURTO_DO_DIA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'] as const;
 
 /** Lista de dias para a `reason` do veto — display apenas, nunca regra. */
@@ -385,16 +424,20 @@ function insideWindow(
   knobs: PacingKnobs,
   janela: { start: number; end: number },
   diasProspeccao?: number[] | null,
+  horarioPorDia = false,
 ): boolean {
+  // #5716: o horário próprio do dia vale no lugar do par — quando este caminho é
+  // o DISPARO (`horarioPorDia`), nunca a resposta.
+  const horas = horarioPorDia ? horasDoDia(knobs, wall.weekday, janela) : janela;
   const dias = diasValidos(diasProspeccao);
   if (dias) {
     // Dias próprios (0642): o domingo compartilhado não entra — é o que permite
     // responder domingo sem prospectar domingo.
     if (!dias.includes(DIA_POR_NOME[wall.weekday] ?? -1)) return false;
-    return wall.h >= janela.start && wall.h < janela.end;
+    return wall.h >= horas.start && wall.h < horas.end;
   }
   if (!knobs.allowSunday && wall.weekday === 'Sun') return false;
-  return wall.h >= janela.start && wall.h < janela.end;
+  return wall.h >= horas.start && wall.h < horas.end;
 }
 
 /** Próxima abertura de janela ESTRITAMENTE depois de `now` (pula domingo se evitado). */
@@ -403,17 +446,23 @@ function nextWindowOpen(
   knobs: PacingKnobs,
   janela: { start: number; end: number } = { start: knobs.windowStartHour, end: knobs.windowEndHour },
   diasProspeccao?: number[] | null,
+  horarioPorDia = false,
 ): Date {
   const dias = diasValidos(diasProspeccao);
   const w = wallClock(now, knobs.timezone);
   for (let add = 0; ; add += 1) {
-    // Date.UTC normaliza overflow de dia/mês em instantFromWall.
-    const candidate = instantFromWall(w.y, w.mo, w.d + add, janela.start, knobs.timezone);
-    if (candidate.getTime() <= now.getTime()) continue;
-    const weekday = wallClock(candidate, knobs.timezone).weekday;
+    // O dia é descoberto ao MEIO-DIA de parede: a hora de início do dia
+    // candidato (#5716) só é conhecida depois de saber que dia é, e a meia-noite
+    // local não existe em fuso que pula a hora zero (DST).
+    const meioDia = instantFromWall(w.y, w.mo, w.d + add, 12, knobs.timezone);
+    const weekday = wallClock(meioDia, knobs.timezone).weekday;
     if (dias) {
       if (!dias.includes(DIA_POR_NOME[weekday] ?? -1)) continue;
     } else if (!knobs.allowSunday && weekday === 'Sun') continue;
+    const horas = horarioPorDia ? horasDoDia(knobs, weekday, janela) : janela;
+    // Date.UTC normaliza overflow de dia/mês em instantFromWall.
+    const candidate = instantFromWall(w.y, w.mo, w.d + add, horas.start, knobs.timezone);
+    if (candidate.getTime() <= now.getTime()) continue;
     return candidate;
   }
 }
@@ -431,12 +480,18 @@ function nextDayOpen(now: Date, knobs: PacingKnobs, diasProspeccao?: number[] | 
   const dias = diasValidos(diasProspeccao);
   const w = wallClock(now, knobs.timezone);
   for (let add = 1; ; add += 1) {
-    const candidate = instantFromWall(w.y, w.mo, w.d + add, knobs.windowStartHour, knobs.timezone);
-    const weekday = wallClock(candidate, knobs.timezone).weekday;
+    // #5716: "amanhã abre às Xh" é o horário DAQUELE dia, não o par fixo. O dia
+    // é descoberto ao meio-dia pela mesma razão de `nextWindowOpen`.
+    const meioDia = instantFromWall(w.y, w.mo, w.d + add, 12, knobs.timezone);
+    const weekday = wallClock(meioDia, knobs.timezone).weekday;
     if (dias) {
       if (!dias.includes(DIA_POR_NOME[weekday] ?? -1)) continue;
     } else if (!knobs.allowSunday && weekday === 'Sun') continue;
-    return candidate;
+    const horas = horasDoDia(knobs, weekday, {
+      start: knobs.windowStartHour,
+      end: knobs.windowEndHour,
+    });
+    return instantFromWall(w.y, w.mo, w.d + add, horas.start, knobs.timezone);
   }
 }
 
@@ -453,6 +508,7 @@ export function janelaDeProspeccaoAberta(now: Date, knobs: PacingKnobs): boolean
     knobs,
     { start: knobs.windowStartHour, end: knobs.windowEndHour },
     knobs.prospeccaoDias,
+    true,
   );
 }
 
@@ -468,6 +524,7 @@ export function proximaAberturaDaProspeccao(
       knobs,
       { start: knobs.windowStartHour, end: knobs.windowEndHour },
       knobs.prospeccaoDias,
+      true,
     ),
     jitterOf(rng, knobs),
   );

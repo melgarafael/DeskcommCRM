@@ -4,8 +4,9 @@ Com a **Stripe**, o **Asaas** ou o **Efi Bank** conectados, o próprio DeskcommC
 avisa quem atrasou, suspende quem não paga e libera quem pagou. A cobrança vem **desligada**
 em toda instalação: quem não revende nunca a vê.
 
-Com outro provedor (Pix direto, link avulso), a cobrança é manual: veja o
-[caminho manual](#caminho-manual) no fim.
+Sem provedor conectado (Pix direto, transferência), ligue a cobrança mesmo assim e confirme cada
+pagamento com **Registrar pagamento** ([abaixo](#dar-prazo-isentar-e-acompanhar)); o
+[caminho manual](#caminho-manual), no fim, é para quem não liga a cobrança.
 
 O desenho e as decisões estão na spec
 [`../superpowers/specs/2026-09-29-cobranca-do-revendedor-design.md`](../superpowers/specs/2026-09-29-cobranca-do-revendedor-design.md)
@@ -252,10 +253,14 @@ está **Em dia**: no teste grátis, em atraso ou cancelada. Empresa isenta não 
 
 Em **Tenants** › empresa › card **Cobrança**:
 
+- **Registrar pagamento** (só sem provedor conectado): valor recebido, dia do pagamento e
+  referência opcional. A assinatura fica ativa até o fim do período do plano (um mês ou um ano);
+  pagar antes do vencimento soma a partir do vencimento atual, e o mesmo pagamento registrado duas
+  vezes não soma de novo. Quando o período acaba, a régua avisa e suspende como num atraso.
 - **Dar prazo até** [data] › **Dar prazo**: até 60 dias.
 - **Tornar isenta**: a empresa não paga e não tem limites.
 
-Os dois reativam na hora uma empresa suspensa por falta de pagamento.
+Os três reativam na hora uma empresa suspensa por falta de pagamento.
 
 Em **Cobrança › Visão geral**, "Situação da cobrança" mostra o último aviso do provedor e a
 última leitura, e "Problemas para resolver" aponta casos como chave que parou de funcionar ou

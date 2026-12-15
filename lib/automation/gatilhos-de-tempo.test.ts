@@ -30,6 +30,8 @@ describe("a configuração dos dois gatilhos", () => {
   it("lê silêncio completo e aplica os padrões", () => {
     expect(configDoSilencio({ dias: 7, direcao: "da_equipe" })).toEqual({
       dias: 7,
+      // Regra em dias não tem janela em horas (#5356): a chave existe e é nula.
+      horas: null,
       direcao: "da_equipe",
       pipeline_id: null,
       proteger_pela_agenda: false,

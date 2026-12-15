@@ -2,6 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api/client";
 import type { PacingKnobs } from "@/lib/agent-engine/pacing/defaults";
+import type { SpinningKnobs } from "@/lib/agent-engine/spinning/defaults";
 import type { ChannelKnobsRow, PacingKnobsUpdate } from "@/lib/ai/pacing-knobs";
 
 export interface PacingSessionLite {
@@ -22,10 +23,27 @@ export interface PacingWarmupView {
   cap_today: number | null;
 }
 
+/**
+ * Gate de repetição do número (#4943): o que o motor aplica hoje e até onde a
+ * ficha pode mexer. `effective` vai no placeholder — campo vazio é ESTE número,
+ * não um "padrão" que a tela não conhece.
+ */
+export interface PacingSpinningView {
+  effective: SpinningKnobs;
+  defaults: SpinningKnobs;
+  bounds: {
+    windowSize: { min: number; max: number };
+    similarityThreshold: { min: number; max: number };
+    repetitionThreshold: { min: number; max: number };
+  };
+}
+
 export interface PacingKnobsItem {
   channel_session: PacingSessionLite;
   effective: PacingKnobs;
   warmup: PacingWarmupView;
+  /** Gate de repetição do número (#4943) — ver `PacingSpinningView`. */
+  spinning: PacingSpinningView;
   overrides: ChannelKnobsRow | null;
   defaults: PacingKnobs;
   bounds: {

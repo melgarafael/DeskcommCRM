@@ -1,6 +1,7 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
-import { moduloLigado } from "@/lib/instalacao/modulos";
+import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
+import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
@@ -12,8 +13,19 @@ import { createAdminClient } from "@/lib/supabase/admin";
  *
  * Quem instala é quem administra a instalação, em `/admin/modulos`, com a linha
  * do catálogo que o #1907 acrescentou (`lib/modulos/catalogo.ts`).
+ *
+ * ─── O SEGUNDO NÍVEL (#5178) ────────────────────────────────────────────────
+ *
+ * Instalar é da INSTALAÇÃO; usar é da EMPRESA. Numa instalação que hospeda uma
+ * agência com vários nichos, o escritório que não tem comanda precisa poder
+ * dizer "aqui não" — e quem responde isso é `moduloDaEmpresaLigado`, que soma o
+ * teto da instalação com `settings.financeiro.ativa` da empresa. A conjunção
+ * mora lá, num lugar só: menu, tela e rota leem a mesma resposta.
  */
 export default async function Layout({ children }: { children: React.ReactNode }) {
-  if (!(await moduloLigado(createAdminClient(), "financeiro"))) notFound();
+  const user = await requireAuth();
+  const org = await resolveActiveOrg(user);
+  if (!org) redirect("/app");
+  if (!(await moduloDaEmpresaLigado(createAdminClient(), org.orgId, "comandas"))) notFound();
   return children;
 }

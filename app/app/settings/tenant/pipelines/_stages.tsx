@@ -27,6 +27,7 @@ import {
   useEditarEtapa,
   type PatchDeEtapa,
 } from "@/hooks/pipelines/useStages";
+import { useAgentsList } from "@/hooks/ai/useAgents";
 import { useTaxasDasEtapas } from "@/hooks/pipelines/useWinRates";
 import { LEAD_STAGES, type LeadStage } from "@/lib/agent-engine/agent/lead-state";
 import { ApiError } from "@/lib/api/types";
@@ -80,6 +81,9 @@ const ROTULO_DO_PAPEL: Readonly<Record<Papel, string>> = {
   won: "Aqui o cliente fecha",
   lost: "Aqui o cliente desiste",
 };
+
+/** O valor do seletor de agente da etapa que quer dizer "nenhum" (o Select não aceita vazio). */
+const SEM_AGENTE = "__roteador__";
 
 export function papelDaEtapa(etapa: EtapaDoFunil): Papel {
   if (etapa.is_won) return "won";
@@ -408,6 +412,11 @@ export function StagesSection({
     if (etapasLidas) aoLerEtapas?.(etapasLidas.map((e) => e.name), lidasEm);
   }, [etapasLidas, lidasEm, aoLerEtapas]);
   const taxas = useTaxasDasEtapas(pipelineId);
+  // A15: os agentes que a etapa pode escolher. A lista da tela de Agentes já
+  // esconde os arquivados; quem passa a conversa conferirá o roteador na hora.
+  // Confere o FORMATO, como as taxas abaixo: um corpo de outra leitura parado no cache não derruba a tela.
+  const agentesLidos = useAgentsList().data;
+  const agentes = Array.isArray(agentesLidos) ? agentesLidos : [];
   // Confere o FORMATO antes de confiar: esta chave pode receber o corpo de
   // outra leitura parada no cache, e corpo errado não pode virar «sem dados» na
   // tela do gestor.
@@ -854,6 +863,39 @@ export function StagesSection({
                 />
                 {t("Avisar a equipe na Central quando um negócio entrar aqui")}
               </label>
+
+              {/* A15: quando um negócio entra aqui, a conversa do contato passa para
+                  este agente, a partir da próxima mensagem do cliente. Sem escolha,
+                  a etapa não troca nada e o roteador decide, como sempre. */}
+              <div className="flex flex-col gap-1">
+                <span className="text-xs text-text-muted">{t("Agente que atende nesta etapa")}</span>
+                <Select
+                  value={etapa.agent_id ?? SEM_AGENTE}
+                  onValueChange={(v) => aplicar(etapa.id, { agent_id: v === SEM_AGENTE ? null : v })}
+                  disabled={ocupado}
+                >
+                  <SelectTrigger
+                    className="max-w-xs"
+                    aria-label={`${t("Agente que atende em")} «${etapa.name}»`}
+                    data-testid={`agente-${etapa.id}`}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={SEM_AGENTE}>{t("O roteador decide")}</SelectItem>
+                    {agentes.map((a) => (
+                      <SelectItem key={a.id} value={a.id}>
+                        {a.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-text-muted">
+                  {t(
+                    "Vale nos números com roteador de agentes que mantém o agente da conversa, para agentes que fazem parte dele.",
+                  )}
+                </p>
+              </div>
 
               {passo && (
                 <p className="text-xs text-text-muted" data-testid={`passo-de-${etapa.id}`}>

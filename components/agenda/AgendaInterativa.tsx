@@ -12,6 +12,7 @@ import { useHorariosLivres } from "@/hooks/agenda/useHorariosLivres";
 import { useHorariosLivresPorPessoa } from "@/hooks/agenda/useHorariosLivresPorPessoa";
 import { useRemarcarAgendamento } from "@/hooks/agenda/useRemarcarAgendamento";
 import type { FechamentoDaGrade } from "@/lib/agenda/fechamentos-na-grade";
+import type { BloqueioDaGrade } from "@/lib/agenda/bloqueios-na-grade";
 import { ApiError } from "@/lib/api/types";
 import type { MotivoDaGradeTravada } from "@/lib/agenda/grade-interativa";
 import { cn } from "@/lib/utils";
@@ -63,8 +64,10 @@ export function AgendaInterativa({
   agora,
   fuso,
   pessoas,
+  pessoasDoQuadro = pessoas,
   agendamentos,
   fechamentos,
+  bloqueios,
   recorte,
   tipos,
   tipo,
@@ -86,9 +89,24 @@ export function AgendaInterativa({
    */
   fuso: string;
   pessoas: Pessoa[];
+  /**
+   * AS LINHAS DO QUADRO (#5291) — com tipo escolhido, só quem está habilitado
+   * nele; sem tipo, a equipe inteira (ou seja, `pessoas`).
+   *
+   * Prop separada porque a grade de Dia/Semana/Mês continua desenhando as
+   * colunas de TODO MUNDO: ela não é uma visão por profissional, e encolhê-la
+   * junto esconderia compromissos de quem atende outros tipos. Ausente = usa
+   * `pessoas`, o comportamento de antes.
+   */
+  pessoasDoQuadro?: Pessoa[];
   agendamentos: Agendamento[];
   /** As faixas de "Dias fora da rotina", repassadas à grade como vieram. */
   fechamentos?: FechamentoDaGrade[];
+  /**
+   * O que trava um serviço sem travar a pessoa (serviço, aparelho, agenda
+   * externa). Repassado como veio — a grade posiciona, não recalcula.
+   */
+  bloqueios?: BloqueioDaGrade[];
   /** A MESMA janela que a grade desenha — vem de quem já a calcula, sem recontá-la. */
   recorte: { de: string; ate: string };
   /**
@@ -157,11 +175,12 @@ export function AgendaInterativa({
   const localeDaData = useLocaleDeData();
   const t = useT();
   const ehQuadro = visao === "quadro";
-  // As linhas do quadro obedecem ao MESMO filtro de pessoas que a grade: com a
-  // Ana isolada, o quadro tem uma linha só — a dela.
+  // As linhas do quadro obedecem ao MESMO filtro de pessoas que a grade — com a
+  // Ana isolada, o quadro tem uma linha só —, POR CIMA do recorte do tipo
+  // escolhido (#5291): `pessoasDoQuadro` já vem sem quem não atende o tipo.
   const linhasDoQuadro = React.useMemo(
-    () => (donoId ? pessoas.filter((p) => p.id === donoId) : pessoas),
-    [pessoas, donoId],
+    () => (donoId ? pessoasDoQuadro.filter((p) => p.id === donoId) : pessoasDoQuadro),
+    [pessoasDoQuadro, donoId],
   );
   const livresDoQuadro = useHorariosLivresPorPessoa(
     ehQuadro && tipo ? tipo.id : null,
@@ -219,12 +238,12 @@ export function AgendaInterativa({
             ? "sem-vaga"
             : null
     : horariosFalharam
-    ? "erro"
-    : horarios && !horarios.publicou_horarios
-      ? "sem-jornada"
-      : horarios && horarios.slots.length === 0
-        ? "sem-vaga"
-        : null;
+      ? "erro"
+      : horarios && !horarios.publicou_horarios
+        ? "sem-jornada"
+        : horarios && horarios.slots.length === 0
+          ? "sem-vaga"
+          : null;
 
   // ─── REMARCAR: proposta → confirmação → otimismo → volta atrás ─────────
   const remarcar = useRemarcarAgendamento();
@@ -315,7 +334,10 @@ export function AgendaInterativa({
     if (!pendente) return;
     const alvo = agendamentos.find((a) => a.id === pendente.id);
     if (!alvo) return;
-    const duracao = Math.max(differenceInMinutes(new Date(alvo.termina), new Date(alvo.comeca)), 15);
+    const duracao = Math.max(
+      differenceInMinutes(new Date(alvo.termina), new Date(alvo.comeca)),
+      15,
+    );
     const comeca = new Date(pendente.instante);
     const antes = { comeca: alvo.comeca, termina: alvo.termina };
     poeOtimismo({
@@ -420,7 +442,12 @@ export function AgendaInterativa({
       alvo.termina !== pedido.termina
     ) {
       setRecusaDaDuracao(null);
-      setAlteradoPorOutro({ id: pedido.id, revision: pedido.revision, comeca: pedido.comeca, termina: pedido.termina });
+      setAlteradoPorOutro({
+        id: pedido.id,
+        revision: pedido.revision,
+        comeca: pedido.comeca,
+        termina: pedido.termina,
+      });
       return;
     }
     const fimNovo = new Date(new Date(pedido.comeca).getTime() + pedido.duracaoMin * 60_000);
@@ -457,7 +484,12 @@ export function AgendaInterativa({
         // vai para a tela como veio.
         if (err instanceof ApiError && err.status === 409 && err.code === "conflict") {
           setRecusaDaDuracao(null);
-          setAlteradoPorOutro({ id: pedido.id, revision: pedido.revision, comeca: pedido.comeca, termina: pedido.termina });
+          setAlteradoPorOutro({
+            id: pedido.id,
+            revision: pedido.revision,
+            comeca: pedido.comeca,
+            termina: pedido.termina,
+          });
           return;
         }
         const motivo =
@@ -489,7 +521,8 @@ export function AgendaInterativa({
     : undefined;
   /** Hora — e a data junto, quando o colega mudou o compromisso de DIA. */
   const quandoDoAlterado = (iso: string) =>
-    alteradoPorOutro && diaLocalISO(new Date(iso), fuso) !== diaLocalISO(new Date(alteradoPorOutro.comeca), fuso)
+    alteradoPorOutro &&
+    diaLocalISO(new Date(iso), fuso) !== diaLocalISO(new Date(alteradoPorOutro.comeca), fuso)
       ? format(dataDeParede(new Date(iso), fuso), "dd/MM HH:mm")
       : horaDe(iso);
   // A lista já mostra OUTRA versão? Só então ela é "o horário de agora".
@@ -504,7 +537,11 @@ export function AgendaInterativa({
 
   return (
     <div className={cn("flex min-h-0 flex-col gap-2", className)}>
-      {horarios?.google_cobertura_parcial && <p role="status" className="text-xs text-warning">{t("Ocupação da agenda externa ainda não verificada neste período.")}</p>}
+      {horarios?.google_cobertura_parcial && (
+        <p role="status" className="text-xs text-warning">
+          {t("Ocupação da agenda externa ainda não verificada neste período.")}
+        </p>
+      )}
       {tipos.length > 1 && (
         <div
           data-testid="tipo-da-grade"
@@ -558,11 +595,19 @@ export function AgendaInterativa({
             </>
           ) : motivo === "erro" ? (
             <>
-              <span className="font-semibold text-text">{t("Não consegui carregar os horários.")}</span> {t("Os blocos ficam bloqueados até eu conseguir — é mais seguro que oferecer um horário que talvez não exista.")}
+              <span className="font-semibold text-text">
+                {t("Não consegui carregar os horários.")}
+              </span>{" "}
+              {t(
+                "Os blocos ficam bloqueados até eu conseguir — é mais seguro que oferecer um horário que talvez não exista.",
+              )}
             </>
           ) : (
             <>
-              <span className="font-semibold text-text">{t("Nenhum horário livre neste período.")}</span> {t("Os blocos vazios continuam aqui, e o que estiver publicado fica clicável.")}
+              <span className="font-semibold text-text">
+                {t("Nenhum horário livre neste período.")}
+              </span>{" "}
+              {t("Os blocos vazios continuam aqui, e o que estiver publicado fica clicável.")}
             </>
           )}
         </div>
@@ -580,9 +625,13 @@ export function AgendaInterativa({
           <p className="text-xs leading-4 text-text">
             {t("Remarcar")} <span className="font-semibold">{nomeDoPendente}</span> {t("para")}{" "}
             <span className="font-semibold">
-              {format(dataDeParede(new Date(pendente.instante), fuso), t("EEEE, d 'de' MMMM 'às' HH:mm"), {
-                locale: localeDaData,
-              })}
+              {format(
+                dataDeParede(new Date(pendente.instante), fuso),
+                t("EEEE, d 'de' MMMM 'às' HH:mm"),
+                {
+                  locale: localeDaData,
+                },
+              )}
             </span>
             {t("? Quem foi atendido recebe o aviso da mudança.")}
           </p>
@@ -604,8 +653,8 @@ export function AgendaInterativa({
           className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-accent/50 bg-accent-soft px-3 py-2"
         >
           <p className="text-xs leading-4 text-text">
-            {t("Mudar a duração de")} <span className="font-semibold">{pendenteDuracaoAlvo.titulo}</span>{" "}
-            {t("para")}{" "}
+            {t("Mudar a duração de")}{" "}
+            <span className="font-semibold">{pendenteDuracaoAlvo.titulo}</span> {t("para")}{" "}
             <span className="font-semibold tabular-nums">
               {horaDe(pendenteDuracao.comeca)}–
               {horaDe(
@@ -655,7 +704,9 @@ export function AgendaInterativa({
                   )
                     .replace("{inicio}", quandoDoAlterado(alteradoAgora.comeca))
                     .replace("{fim}", quandoDoAlterado(alteradoAgora.termina))
-                : t("Este compromisso foi alterado por outra pessoa enquanto você ajustava. Confira o horário atual dele antes de ajustar de novo.")
+                : t(
+                    "Este compromisso foi alterado por outra pessoa enquanto você ajustava. Confira o horário atual dele antes de ajustar de novo.",
+                  )
               : recusaDaDuracao}
           </p>
           <button
@@ -710,72 +761,78 @@ export function AgendaInterativa({
           onAbrirAgendamento={onAbrirAgendamento}
         />
       ) : (
-      <GradeDaAgenda
-        visao={visao}
-        ancora={ancora}
-        agora={agora}
-        fuso={fuso}
-        pessoas={pessoas}
-        agendamentos={desenhados}
-        fechamentos={fechamentos}
-        onAbrirAgendamento={onAbrirAgendamento}
-        className="min-h-0 flex-1"
-        interacao={
-          tipo && onMarcarEm
-            ? {
-                horariosPorDia,
-                motivo,
-                duracaoMin: tipo.duracaoMin,
-                ocupacao: ocupacaoDesenhada,
-                onMarcarEm,
-                onMudarDuracao: ({ id, duracaoMin, razao, base }) => {
-                  setPendente(null);
-                  setRecusa(null);
-                  setAlteradoPorOutro(null);
-                  setPendenteDuracao(null);
-                  const alvo = desenhados.find((a) => a.id === id);
-                  const titulo = alvo?.titulo ?? t("o compromisso");
-                  // A prévia partiu de uma versão que a lista já não tem (um
-                  // colega gravou enquanto ela estava aberta): não há o que
-                  // perguntar — a duração foi pensada para outro compromisso.
-                  if (
-                    !alvo ||
-                    alvo.revision !== base.revision ||
-                    alvo.comeca !== base.comeca ||
-                    alvo.termina !== base.termina
-                  ) {
-                    setRecusaDaDuracao(null);
-                    setAlteradoPorOutro({ id, ...base });
-                    return;
-                  }
-                  if (duracaoMin === null) {
-                    // RECUSA EXPLÍCITA, sem tocar no servidor — a mesma régua do
-                    // arraste: o fim proposto já passou ou cruza outro compromisso.
-                    setRecusaDaDuracao(recusaDe(titulo, t(razao)));
-                    return;
-                  }
-                  setRecusaDaDuracao(null);
-                  setPendenteDuracao({ id, duracaoMin, ...base, titulo });
-                },
-                onArrastarPara: ({ instante, razao, id }) => {
-                  setPendenteDuracao(null);
-                  setRecusaDaDuracao(null);
-                  setAlteradoPorOutro(null);
-                  if (!instante) {
-                    // RECUSA EXPLÍCITA, sem tocar no servidor: o destino não
-                    // está na disponibilidade publicada. Remarcar assim mesmo
-                    // criaria um compromisso que o motor não teria oferecido.
+        <GradeDaAgenda
+          visao={visao}
+          ancora={ancora}
+          agora={agora}
+          fuso={fuso}
+          pessoas={pessoas}
+          agendamentos={desenhados}
+          fechamentos={fechamentos}
+          bloqueios={bloqueios}
+          onAbrirAgendamento={onAbrirAgendamento}
+          className="min-h-0 flex-1"
+          interacao={
+            tipo && onMarcarEm
+              ? {
+                  horariosPorDia,
+                  motivo,
+                  duracaoMin: tipo.duracaoMin,
+                  ocupacao: ocupacaoDesenhada,
+                  onMarcarEm,
+                  onMudarDuracao: ({ id, duracaoMin, razao, base }) => {
                     setPendente(null);
-                    setRecusa(t("Não dá para remarcar para esse horário — {motivo}.").replace("{motivo}", t(razao)));
-                    return;
-                  }
-                  setRecusa(null);
-                  setPendente({ id, instante });
-                },
-              }
-            : undefined
-        }
-      />
+                    setRecusa(null);
+                    setAlteradoPorOutro(null);
+                    setPendenteDuracao(null);
+                    const alvo = desenhados.find((a) => a.id === id);
+                    const titulo = alvo?.titulo ?? t("o compromisso");
+                    // A prévia partiu de uma versão que a lista já não tem (um
+                    // colega gravou enquanto ela estava aberta): não há o que
+                    // perguntar — a duração foi pensada para outro compromisso.
+                    if (
+                      !alvo ||
+                      alvo.revision !== base.revision ||
+                      alvo.comeca !== base.comeca ||
+                      alvo.termina !== base.termina
+                    ) {
+                      setRecusaDaDuracao(null);
+                      setAlteradoPorOutro({ id, ...base });
+                      return;
+                    }
+                    if (duracaoMin === null) {
+                      // RECUSA EXPLÍCITA, sem tocar no servidor — a mesma régua do
+                      // arraste: o fim proposto já passou ou cruza outro compromisso.
+                      setRecusaDaDuracao(recusaDe(titulo, t(razao)));
+                      return;
+                    }
+                    setRecusaDaDuracao(null);
+                    setPendenteDuracao({ id, duracaoMin, ...base, titulo });
+                  },
+                  onArrastarPara: ({ instante, razao, id }) => {
+                    setPendenteDuracao(null);
+                    setRecusaDaDuracao(null);
+                    setAlteradoPorOutro(null);
+                    if (!instante) {
+                      // RECUSA EXPLÍCITA, sem tocar no servidor: o destino não
+                      // está na disponibilidade publicada. Remarcar assim mesmo
+                      // criaria um compromisso que o motor não teria oferecido.
+                      setPendente(null);
+                      setRecusa(
+                        t("Não dá para remarcar para esse horário — {motivo}.").replace(
+                          "{motivo}",
+                          t(razao),
+                        ),
+                      );
+                      return;
+                    }
+                    setRecusa(null);
+                    setPendente({ id, instante });
+                  },
+                }
+              : undefined
+          }
+        />
       )}
     </div>
   );

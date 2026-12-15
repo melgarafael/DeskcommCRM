@@ -1,4 +1,5 @@
 import { FUSO_PADRAO, fusoValido } from "@/lib/tempo/fusos";
+import { instanteDe, partesNoFuso } from "@/lib/agenda/fuso";
 
 /**
  * CONDIÇÃO POR DATA RELATIVA — "o período de teste terminou?".
@@ -24,6 +25,13 @@ import { FUSO_PADRAO, fusoValido } from "@/lib/tempo/fusos";
  *    é o caso que o dono pediu por escrito.
  *  - `falta_para` N: a data ainda está N dias ou mais no futuro (o toque ANTES
  *    do vencimento).
+ *
+ * ─── A ESPERA POR DATA (#5346) USA A MESMA RÉGUA ───────────────────────────
+ *
+ * `alvoDaEsperaPorData` transforma o valor do campo no instante em que a
+ * espera `until_lead_date` termina: o começo do DIA de calendário alvo no
+ * fuso da organização, com o offset assinado aplicado no calendário (nunca em
+ * horas — 24 h de relógio sobre uma virada de DST acordaria no dia errado).
  *
  * ─── Ausência e lixo NÃO autorizam nada ───────────────────────────────────
  *
@@ -124,4 +132,50 @@ export function avaliarDataRelativa(entrada: {
   // `>= 0` com `dias = 0` é o que faz "termina hoje" contar como terminado.
   if (entrada.op === "passou_ha") return -distancia >= dias;
   return distancia >= dias;
+}
+
+/**
+ * O instante em que a espera por data (`wait.until_lead_date`, #5346) termina:
+ * a meia-noite do dia-ALVO no fuso da organização — o dia da data do campo
+ * MENOS `offset_dias`, assinado como o `dias` do gatilho `lead.date_field_due`
+ * (5 = retomar 5 dias ANTES da data; -60 = 60 dias DEPOIS; 0/ausente = no dia).
+ *
+ * `null` quando o valor não é data legível — e é o chamador quem decide o que
+ * fazer da ausência (a aresta `sem_data`), nunca esta função. A data já
+ * passada devolve um instante no passado: quem compara com o relógio decide,
+ * e "passou → segue na hora" é regra do nó, não da régua.
+ *
+ * O offset entra no CALENDÁRIO (soma dias ao dia lido), não ao instante: somar
+ * `N × 24 h` a um instante atravessa a virada de horário de verão com 23 ou 25
+ * horas e o "dia 02/12" acordaria no 01 ou no 03. A meia-noite local vem de
+ * `instanteDe` (`lib/agenda/fuso.ts`), a conversão hora-de-parede→instante
+ * escrita uma vez no repo; fuso inválido cai no padrão do produto, igual a
+ * `diaNoFuso` — a espera e a condição passam a dividir o mesmo relógio.
+ */
+export function alvoDaEsperaPorData(
+  valor: unknown,
+  fuso: string | null | undefined,
+  offsetDias = 0,
+): Date | null {
+  const dia = diaDoValor(valor);
+  if (!dia) return null;
+  if (!Number.isInteger(offsetDias)) return null;
+  const deslocado = new Date(Date.UTC(dia.ano, dia.mes - 1, dia.dia) - offsetDias * 86_400_000);
+  const alvo = {
+    ano: deslocado.getUTCFullYear(),
+    mes: deslocado.getUTCMonth() + 1,
+    dia: deslocado.getUTCDate(),
+  };
+  const emVigor = fuso && fusoValido(fuso) ? fuso : FUSO_PADRAO;
+  const instante = instanteDe(alvo, emVigor);
+  // Cinto de segurança para a meia-noite que não existe (salto de DST à
+  // virada do dia, raro mas real em algumas zonas): `instanteDe` degrada para
+  // o primeiro instante que de fato existiu, e se o dia LIDO não bate com o
+  // dia pedido, o toque vai ao meio-dia local daquele mesmo dia — nem trava,
+  // nem acorda na véspera.
+  const parede = partesNoFuso(instante, emVigor);
+  if (parede.ano !== alvo.ano || parede.mes !== alvo.mes || parede.dia !== alvo.dia) {
+    return new Date(instante.getTime() + 12 * 3_600_000);
+  }
+  return instante;
 }

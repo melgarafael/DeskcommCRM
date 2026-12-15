@@ -15,8 +15,13 @@ vi.mock("@/lib/routing/channel-policies",()=>({loadChannelRoutingSettings:vi.fn(
 const org="20000000-0000-4000-8000-000000000001";
 const channel="20000000-0000-4000-8000-000000000002";
 const rpc=vi.fn();
+// Linha de channel_routing_policies que a rota relê depois do reset (#5381).
+const linha=vi.fn();
+const eqs:unknown[][]=[];
+const consulta={select:vi.fn(()=>consulta),eq:vi.fn((...a:unknown[])=>{eqs.push(a);return consulta;}),maybeSingle:linha};
+const from=vi.fn(()=>consulta);
 const req=(body:unknown={channel_session_id:channel,user_ids:[]})=>new Request("http://localhost/api/v1/settings/routing/channels",{method:"PATCH",body:JSON.stringify(body)});
-beforeEach(()=>{vi.clearAllMocks();vi.mocked(requireRole).mockResolvedValue({ok:true,user:{id:org},org:{orgId:org}} as never);vi.mocked(mfaEmDivida).mockResolvedValue(false);vi.mocked(requireSupportWrite).mockResolvedValue(null);vi.mocked(seSetoresDesligado).mockResolvedValue(null);vi.mocked(createClient).mockResolvedValue({rpc} as never);rpc.mockResolvedValue({data:{mode:"restricted_empty",user_ids:[]},error:null});});
+beforeEach(()=>{vi.clearAllMocks();vi.mocked(requireRole).mockResolvedValue({ok:true,user:{id:org},org:{orgId:org}} as never);vi.mocked(mfaEmDivida).mockResolvedValue(false);vi.mocked(requireSupportWrite).mockResolvedValue(null);vi.mocked(seSetoresDesligado).mockResolvedValue(null);vi.mocked(createClient).mockResolvedValue({rpc,from} as never);rpc.mockResolvedValue({data:{mode:"restricted_empty",user_ids:[]},error:null});linha.mockResolvedValue({data:null,error:null});eqs.length=0;});
 describe("política por canal HTTP",()=>{
  it.each([401,403])("preserva negativa de autorização %s",async(status)=>{vi.mocked(requireRole).mockResolvedValue({ok:false,response:new Response(null,{status})} as never);expect((await PATCH(req())).status).toBe(status);expect(rpc).not.toHaveBeenCalled();});
  it("support readonly não chega à RPC",async()=>{vi.mocked(requireSupportWrite).mockResolvedValue(new Response(null,{status:403}) as never);expect((await PATCH(req())).status).toBe(403);expect(rpc).not.toHaveBeenCalled();});
@@ -60,6 +65,29 @@ describe("política por canal HTTP",()=>{
  it("falha ao gravar a espera não vira sucesso (#3966)",async()=>{
   rpc.mockResolvedValueOnce({data:{mode:"restricted_empty",user_ids:[]},error:null}).mockResolvedValueOnce({data:null,error:{code:"22023"}});
   expect((await PATCH(req({channel_session_id:channel,user_ids:[],ai_wait_minutes:60}))).status).toBe(422);
+ });
+ it("reset de gestor devolve a espera e a fila que ficaram gravadas, relidas da linha (#5381)",async()=>{
+  const fila="20000000-0000-4000-8000-0000000000f1";
+  // A RPC real NÃO devolve ai_wait_minutes nem sector_id: o valor vem da releitura.
+  rpc.mockResolvedValue({data:{mode:"legacy_unconfigured",user_ids:[],distribution_mode:null,has_manager_rule:false},error:null});
+  linha.mockResolvedValue({data:{ai_wait_minutes:60,sector_id:fila},error:null});
+  const r=await PATCH(req({channel_session_id:channel,user_ids:[],reset:true,ai_wait_minutes:30}));
+  expect(r.status).toBe(200);
+  expect(rpc).toHaveBeenCalledTimes(1);
+  expect(rpc).toHaveBeenCalledWith("fn_set_channel_routing",{p_org:org,p_channel:channel,p_users:[],p_reset:true,p_mode:null,p_default_assignee:null});
+  expect(from).toHaveBeenCalledWith("channel_routing_policies");
+  expect(eqs).toEqual([["organization_id",org],["channel_session_id",channel]]);
+  expect((await r.json()).data).toMatchObject({mode:"legacy_unconfigured",has_manager_rule:false,ai_wait_minutes:60,sector_id:fila});
+ });
+ it("reset de admin apaga a linha: a resposta devolve espera e fila nulas (#5381)",async()=>{
+  rpc.mockResolvedValue({data:{mode:"legacy_unconfigured",user_ids:[],distribution_mode:null,has_manager_rule:false},error:null});
+  const r=await PATCH(req({channel_session_id:channel,user_ids:[],reset:true}));
+  expect(r.status).toBe(200);
+  expect((await r.json()).data).toMatchObject({ai_wait_minutes:null,sector_id:null});
+ });
+ it("sem reset a rota não relê a linha (#5381)",async()=>{
+  expect((await PATCH(req())).status).toBe(200);
+  expect(from).not.toHaveBeenCalled();
  });
  it("setor de entrada OMITIDO segue pela RPC de sempre e não consulta o módulo (#5374)",async()=>{
   expect((await PATCH(req())).status).toBe(200);

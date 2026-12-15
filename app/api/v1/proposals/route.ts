@@ -38,7 +38,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   const leadId = req.nextUrl.searchParams.get("lead_id");
   let q = supabase
     .from("crm_proposals")
-    .select("id, lead_id, titulo, status, total_cents, moeda, numero, ano, versao, valid_until, created_at, drafted_by_agent_id")
+    .select("id, lead_id, titulo, status, total_cents, pricing_status, moeda, numero, ano, versao, valid_until, created_at, drafted_by_agent_id")
     .eq("organization_id", authz.organizationId)
     .order("created_at", { ascending: false })
     .limit(500);
@@ -156,7 +156,18 @@ export async function POST(req: NextRequest): Promise<Response> {
     // 23505 = a corrida que a pré-checagem acima não pegou (dois cliques
     // quase simultâneos) — o índice único do banco é quem decide de verdade.
     if ((propErr as { code?: string }).code === "23505") {
-      return fail("validation_failed", t("Este negócio já tem um rascunho de proposta aberto."), 409, { requestId });
+      // O id vai na recusa, como na pré-checagem: é com ele que a tela oferece abrir.
+      const { data: vencedor } = await supabase
+        .from("crm_proposals")
+        .select("id")
+        .eq("organization_id", authz.organizationId)
+        .eq("lead_id", input.lead_id)
+        .eq("status", "rascunho")
+        .maybeSingle();
+      return fail("validation_failed", t("Este negócio já tem um rascunho de proposta aberto."), 409, {
+        requestId,
+        ...(vencedor ? { details: { rascunho_aberto_id: vencedor.id } } : {}),
+      });
     }
     return fail("internal_error", t("Falha ao criar a proposta."), 500, { requestId });
   }

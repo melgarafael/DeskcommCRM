@@ -98,7 +98,7 @@ Entregar Customer 360 funcional: lista e detalhe de contatos com timeline polim�
 
 | Contract ID | Tipo | Wave que expõe | Descrição pra consumidores |
 |---|---|---|---|
-| `api.GET /api/v1/contacts` | api_route | S-05.01 | Query: `search,tag,source,cursor,limit`. Returns `{ data: Contact[], next_cursor }` |
+| `api.GET /api/v1/contacts` | api_route | S-05.01 | Accepts `search,tag,source,cursor,limit`. Repeat `id=<uuid>` to restrict the list to up to 100 contact IDs before pagination. The response includes `data` and pagination metadata (`meta.cursor`, `meta.has_more`). |
 | `api.POST /api/v1/contacts` | api_route | S-05.01 | Body `ContactCreate`, returns `Contact`. Em conflito (E11000-like) chama `resolveContact` e devolve `{ contact, action: 'matched'\|'created'\|'merge_pending' }` |
 | `api.PATCH /api/v1/contacts/[id]` | api_route | S-05.01 | 403 se `is_anonymized=true` |
 | `api.GET /api/v1/contacts/[id]` | api_route | S-05.01 | Inclui `decrypt_cpf` opcional via header `X-Decrypt-Purpose` |

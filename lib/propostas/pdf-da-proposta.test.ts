@@ -106,6 +106,16 @@ beforeEach(() => {
 });
 
 describe("montarPdfDaProposta", () => {
+  it("respeita a escolha do modelo de não repetir as condições da proposta", async () => {
+    mocks.montarDocumentoDaProposta.mockResolvedValue({
+      modelo: { slug: "site", mostrarCondicoes: false },
+      secoes: [], pendencias: [], camposFaltando: [],
+    });
+    await montarPdfDaProposta(montarAdmin() as never, ORG_ID, propostaBase("site"), {
+      numero: 1, ano: 2026, t: (texto: string) => texto,
+    });
+    expect(mocks.renderDocumentoPdf).toHaveBeenCalledWith(expect.objectContaining({ condicoes: null }));
+  });
   it("sem permitirPendencias, campo faltando recusa com o motivo", async () => {
     estado.camposFaltando = [
       { caminho: "project.name", rotulo: "Nome do projeto", onde: "briefing", secoes: ["resumo"] },

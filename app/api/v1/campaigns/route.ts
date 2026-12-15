@@ -24,6 +24,7 @@ import {
   fraseDaRecusa,
   lerModoDoCanal,
 } from "@/lib/campanhas/conteudo-do-canal";
+import { colunasDaMidia } from "@/lib/campanhas/midia";
 import { gravarPool } from "@/lib/campanhas/pool-de-numeros";
 import {
   codificarCursor,
@@ -185,6 +186,9 @@ export async function POST(req: NextRequest): Promise<Response> {
       // A MESMA decisão que validou vira linha: assunto, modo e corpo saem
       // juntos daqui (`camposDeGravacao`), sem a rota reescrever o texto.
       ...camposDeGravacao(conteudo, entrada.message_body),
+      // #5310: a mídia da campanha por QR é REFERÊNCIA (a rota de upload já
+      // conferiu os bytes; `decidirConteudo` conferiu a posse e o tipo).
+      ...colunasDaMidia(conteudo.midia),
       base_legal: entrada.base_legal,
       lia_ref: entrada.lia_ref ?? null,
       audience_filter: entrada.audience_filter ?? FILTRO_VAZIO,
