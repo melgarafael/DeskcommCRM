@@ -7,6 +7,8 @@ import { dataIsoNoFuso } from "../data-no-fuso";
 export interface DadosDaPropostaParaDocumento {
   briefing_json: unknown;
   total_cents: number;
+  /** `missing` inclui propostas sem itens e itens cujo preço ainda falta. */
+  pricing_status?: string;
   moeda: string;
   prazo_dias_uteis: number | null;
   valid_until: string | null;
@@ -84,7 +86,9 @@ export function montarDadosDoDocumento(
       company,
       company_or_name: company ?? nomeApresentavel ?? nomeDoBriefing ?? null,
     },
-    investment: { total_formatted: formatCents(proposta.total_cents, proposta.moeda) },
+    investment: {
+      total_formatted: proposta.pricing_status === "missing" ? null : formatCents(proposta.total_cents, proposta.moeda),
+    },
     schedule: { estimated_days: proposta.prazo_dias_uteis },
     commercial_terms: {
       ...briefingCommercialTerms,

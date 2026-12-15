@@ -1514,6 +1514,7 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                 <CapacidadesDoSeletor.Provider value={capacidadesLigadas}>
                   <ActionConfigForm
                     action={action}
+                    triggerEvent={triggerEvent}
                     onChange={(next) =>
                       setActions((prev) => prev.map((a, i) => (i === idx ? next : a)))
                     }
@@ -1534,7 +1535,9 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                     as ações que regravam o lead: fechariam laço (#1528). */}
                 {(Object.keys(ACTION_LABELS) as ActionType[])
                   .filter((actionType) => !acoesQueFechamLaco(triggerEvent, [{ type: actionType }]).length)
-                  .filter((actionType) => acaoOferecida(actionType, modulosLigados))
+                  .filter((actionType) =>
+                    acaoOferecida(actionType, modulosLigados, triggerEvent, capacidadesLigadas),
+                  )
                   .map((actionType) => (
                     <SelectItem key={actionType} value={actionType}>
                       {t(ACTION_LABELS[actionType])}
