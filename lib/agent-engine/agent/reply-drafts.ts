@@ -8,7 +8,12 @@ import { latestCheckpoint, runAgentPreview, type InboundTurnDeps } from "./inbou
 import { newPreviewResult } from "./preview";
 import { temOfertaAoAtendente } from "./sugestao-de-resposta";
 import type { ServiceBoundary } from "@/lib/atendimento/fronteira";
-import { parseServiceBoundary, assertCurrentServiceBoundary } from "@/lib/atendimento/fronteira";
+import {
+  parseServiceBoundary,
+  assertCurrentServiceBoundary,
+  identidadeDaFronteira,
+  StaleServiceBoundaryError,
+} from "@/lib/atendimento/fronteira";
 import {
   readCurrentServiceBoundary,
   withServiceBoundary,
@@ -53,7 +58,11 @@ export async function generateReplyDraft(
     input.organizationId,
     input.conversationId,
   );
-  const boundary = input.boundary ?? parseServiceBoundary(observed);
+  // `parseServiceBoundary` é a porta: devolve `null` para fronteira inválida, e
+  // é ele que estreita o tipo para o resto da função (o `assert` abaixo não é
+  // type predicate).
+  const boundary = parseServiceBoundary(input.boundary ?? observed);
+  if (!boundary) throw new StaleServiceBoundaryError();
   assertCurrentServiceBoundary(boundary, observed);
   return withServiceBoundary(pool, boundary, async () => {
     const token = randomUUID();
@@ -93,8 +102,12 @@ export async function generateReplyDraft(
         [input.organizationId, input.contactId],
       );
       const { rows: feedback } = await pool.query<{ feedback: unknown }>(
+        // A coluna guarda só a IDENTIDADE (o `fn_reply_begin` subtrai `status` e
+        // `demanda_fechada_em`), e a fronteira em mãos traz o estado junto:
+        // comparar o objeto inteiro nunca casava e o feedback do "Rejeitar"
+        // morria aqui, antes de chegar ao modelo (#6095).
         "select feedback from ai_reply_drafts where organization_id=$1 and conversation_id=$2 and service_boundary=$3 and feedback is not null order by updated_at desc limit 3",
-        [input.organizationId, input.conversationId, boundary],
+        [input.organizationId, input.conversationId, identidadeDaFronteira(boundary)],
       );
       const result = newPreviewResult();
       await runAgentPreview(deps, pool, {

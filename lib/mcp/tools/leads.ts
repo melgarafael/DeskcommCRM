@@ -35,6 +35,7 @@ import { proporCamposDoNegocio } from "@/lib/leads/proposta-de-campos-por-docume
 import {
   TETO_DE_BYTES_DO_ANEXO,
   TETO_DE_CARACTERES_DO_ANEXO,
+  VALIDADE_DA_URL_ASSINADA_DO_ANEXO_S,
   lerAnexoDoNegocio,
   listarAnexosDoNegocio,
   type RecusaDeAnexo,
@@ -994,8 +995,9 @@ export const crmListLeadAttachments: McpToolDefinition<typeof listarAnexosInputS
   description:
     "Lista os DOCUMENTOS ANEXADOS a um negócio: id, nome do arquivo, tipo, tamanho e data. " +
     "É o primeiro passo quando o dado que o cliente pede está num documento (apólice, voucher, " +
-    "bilhete, confirmação de hotel): use o id devolvido em crm_get_lead_attachment para ler o " +
-    "conteúdo e depois registrar os valores com crm_propose_lead_fields_from_document. " +
+    "bilhete, confirmação de hotel, contrato, foto de documento): use o id devolvido em " +
+    "crm_get_lead_attachment para ler o conteúdo e depois registrar os valores com " +
+    "crm_propose_lead_fields_from_document. " +
     "Só enxerga anexos de negócio desta conta; em conversa de atendimento, só do negócio deste cliente.",
   inputSchema: listarAnexosInputShape,
   category: "read",
@@ -1026,13 +1028,19 @@ const lerAnexoInputShape = {
 export const crmGetLeadAttachment: McpToolDefinition<typeof lerAnexoInputShape> = {
   name: "crm_get_lead_attachment",
   description:
-    "Lê o CONTEÚDO de um documento anexado ao negócio (o id vem de crm_list_lead_attachments) e devolve o " +
-    "texto extraído, para você tirar dali os valores do card. Documentos que são PDF com texto são lidos " +
-    `até ${TETO_DE_CARACTERES_DO_ANEXO / 1000}k caracteres por chamada — o que passar volta parcial, com o motivo. ` +
+    "Lê um documento anexado ao negócio (o id vem de crm_list_lead_attachments) e devolve duas coisas: " +
+    "o TEXTO extraído, para você tirar dali os valores do card, e uma `url_assinada` do arquivo, para " +
+    "entregar o documento a alguém. " +
+    "Use quando o pedido envolve o arquivo em si (voucher, contrato, foto de documento de identidade, " +
+    "apólice, comprovante): a url_assinada abre em qualquer navegador e EXPIRA em " +
+    `${VALIDADE_DA_URL_ASSINADA_DO_ANEXO_S / 60} minutos — nunca é link permanente, então não prometa ` +
+    "que ele vale amanhã e não o guarde como se fosse o endereço do arquivo; se expirar, chame de novo. " +
+    "Documentos que são PDF com texto são lidos até " +
+    `${TETO_DE_CARACTERES_DO_ANEXO / 1000}k caracteres por chamada — o que passar volta parcial, com o motivo. ` +
     `Arquivo maior que ${TETO_DE_BYTES_DO_ANEXO / (1024 * 1024)} MB é recusado. IMAGEM e binário NÃO são transcritos nem ` +
-    "viram base64: a resposta traz conteudo vazio, legivel_como_texto=false e o motivo — nesse caso peça o dado a " +
-    "uma pessoa e nunca invente o que o arquivo diria. Depois de ler, registre os valores com " +
-    "crm_propose_lead_fields_from_document (que NÃO grava o card: a equipe confere).",
+    "viram base64: a resposta traz conteudo vazio, legivel_como_texto=false e o motivo — nesse caso mande a " +
+    "url_assinada a uma pessoa e use só o que ela confirmar, nunca invente o que o arquivo diria. Depois de ler, " +
+    "registre os valores com crm_propose_lead_fields_from_document (que NÃO grava o card: a equipe confere).",
   inputSchema: lerAnexoInputShape,
   category: "read",
   requiresRole: "agent",

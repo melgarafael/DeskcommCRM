@@ -1,12 +1,14 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import pg from "pg";
 
 import type * as InboundTurn from "@/lib/agent-engine/agent/inbound-turn";
 import type * as FollowupTurn from "@/lib/agent-engine/agent/followup-turn";
 import type * as StageClassifier from "@/lib/agent-engine/agent/stage-classifier";
+import type * as Jailbreak from "@/lib/agent-engine/guardrails/jailbreak/classifier";
 import type * as Providers from "@/lib/agent-engine/edge/llm/providers";
 import type * as Queue from "@/lib/agent-engine/queue/queue";
 import type { LogFields, Logger } from "@/lib/agent-engine/obs/logger";
+import type * as Modulos from "@/lib/instalacao/modulos";
 import type * as Fronteira from "@/lib/atendimento/fronteira-server";
 import type { ChannelSendResult } from "@/lib/agent-engine/channel-adapter";
 
@@ -28,6 +30,13 @@ import type { ChannelSendResult } from "@/lib/agent-engine/channel-adapter";
  * casos de represamento rodam o handler do follow-up, que usa o mesmo núcleo.
  */
 
+/** O módulo do roteiro é uma chave da instalação, lida pelo cliente do Supabase; aqui o caso a liga. */
+let roteiroLigado = false;
+vi.mock("@/lib/instalacao/modulos", async (original) => ({
+  ...(await original<typeof Modulos>()),
+  moduloLigadoComMemo: async (_db: unknown, modulo: string) => modulo === "fluxos_atendimento" && roteiroLigado,
+}));
+
 const container = process.env.TEST_DB_CONTAINER;
 if (!container) {
   throw new Error("TEST_DB_CONTAINER not set — rode via `pnpm test:db` (scripts/test-db.sh)");
@@ -43,7 +52,7 @@ const pool = new pg.Pool({
   user: "postgres",
   password: "postgres",
   database: "postgres",
-  max: 3,
+  max: 4,
 });
 
 const ORG = "f1a00636-0000-4000-8000-000000000001";
@@ -63,6 +72,22 @@ const PIPELINE = "f1a00636-0000-4000-8000-000000000009";
 const STAGE = "f1a00636-0000-4000-8000-00000000000a";
 const NEGOCIO = "f1a00636-0000-4000-8000-00000000000b";
 const ADMIN = "f1a00636-0000-4000-8000-00000000000c";
+/** Número com casos humanos ligados. */
+const SESSION_COM_CASOS = "f1a00636-0000-4000-8000-00000000000f";
+const CONV_COM_CASOS = "f1a00636-0000-4000-8000-000000000010";
+const AGENT_COM_CASOS = "f1a00636-0000-4000-8000-000000000011";
+/** Número da API oficial: o único que oferece `send_template`. */
+const SESSION_OFICIAL = "f1a00636-0000-4000-8000-000000000012";
+const CONV_OFICIAL = "f1a00636-0000-4000-8000-000000000013";
+const AGENT_OFICIAL = "f1a00636-0000-4000-8000-000000000014";
+/** Casos ligados e a ferramenta de passagem desligada. */
+const SESSION_SEM_PASSAGEM = "f1a00636-0000-4000-8000-000000000016";
+const CONV_SEM_PASSAGEM = "f1a00636-0000-4000-8000-000000000017";
+const AGENT_SEM_PASSAGEM = "f1a00636-0000-4000-8000-000000000018";
+/** Material que o agente com casos consulta. */
+const MATERIAL = "f1a00636-0000-4000-8000-000000000019";
+const TRECHO = "f1a00636-0000-4000-8000-00000000001a";
+const ROTEIRO = "f1a00636-0000-4000-8000-000000000015";
 
 const WORKER = "fim-do-turno";
 /** Sexta, 14:30 em São Paulo: dentro da janela de disparo e da de resposta. */
@@ -73,6 +98,7 @@ type Modules = {
   JobSettledError: typeof InboundTurn.JobSettledError;
   createFollowupTurnHandler: typeof FollowupTurn.createFollowupTurnHandler;
   STAGE_CLASSIFIER_INSTRUCTION: typeof StageClassifier.STAGE_CLASSIFIER_INSTRUCTION;
+  JAILBREAK_INSTRUCTION: typeof Jailbreak.JAILBREAK_INSTRUCTION;
   queue: typeof Queue;
   createFakeRegistry: typeof Providers.createFakeRegistry;
   readCurrentServiceBoundary: typeof Fronteira.readCurrentServiceBoundary;
@@ -99,7 +125,11 @@ const chamar = (toolName: string, input: Record<string, unknown>) => ({
   usage: USO,
   warnings: [],
 });
-type Passo = ReturnType<typeof texto> | ReturnType<typeof chamar>;
+/** Resposta cortada no teto de tokens. */
+const cortado = (t: string) => ({ ...texto(t), finishReason: { unified: "length" as const, raw: undefined } });
+type Resposta = ReturnType<typeof texto> | ReturnType<typeof chamar> | ReturnType<typeof cortado>;
+/** Como função, o passo faz algo acontecer fora do turno antes de o modelo responder. */
+type Passo = Resposta | (() => Promise<Resposta>);
 
 /** Corpo único: o anti-repetição veta a mesma cópia entre turnos. */
 const enviar = () => chamar("send_message", { body: `Tudo certo por aqui (${crypto.randomUUID().slice(0, 8)}).` });
@@ -119,7 +149,20 @@ interface Cenario {
   goldenCandidates?: boolean;
   semOperador?: boolean;
   semAgente?: boolean;
-  canal?: () => ChannelSendResult;
+  /** Número com casos humanos ligados. */
+  comCasos?: boolean;
+  /** Número da API oficial, com template aprovado. */
+  oficial?: boolean;
+  /** Um roteiro com uma pergunta pendente acompanha o contato. */
+  roteiro?: boolean;
+  /** Número com casos ligados em que o modelo não recebe `request_human_handoff`. */
+  semPassagem?: boolean;
+  /** Roda uma vez, quando o modelo começa a pensar. */
+  antesDoModelo?: () => Promise<void>;
+  /** Liga o classificador anti-manipulação, que responde este nível. */
+  manipulacao?: "none" | "low" | "high";
+  knobs?: Partial<InboundTurn.InboundTurnDeps["knobs"]>;
+  canal?: () => ChannelSendResult | Promise<ChannelSendResult>;
   /** Escrita que falha: a primeira consulta que casar lança. */
   falhar?: RegExp[];
   /** O que a escrita que falha lança. */
@@ -129,8 +172,18 @@ interface Cenario {
 
 function modelo(c: Cenario) {
   const passos = [...(c.passos ?? [enviar(), texto("ok")])];
+  let antes = c.antesDoModelo;
   return async (opts: { tools?: unknown[]; prompt?: unknown }) => {
-    if ((opts.tools ?? []).length > 0) return passos.shift() ?? texto("ok");
+    if ((opts.tools ?? []).length > 0) {
+      await antes?.();
+      antes = undefined;
+      ultimaFita = (opts.prompt ?? []) as typeof ultimaFita;
+      const passo = passos.shift() ?? texto("ok");
+      return typeof passo === "function" ? await passo() : passo;
+    }
+    if (JSON.stringify(opts.prompt ?? "").includes(JSON.stringify(m.JAILBREAK_INSTRUCTION).slice(1, -1))) {
+      return texto(JSON.stringify({ level: c.manipulacao ?? "none", reason: null }));
+    }
     if (JSON.stringify(opts.prompt ?? "").includes(JSON.stringify(m.STAGE_CLASSIFIER_INSTRUCTION).slice(1, -1))) {
       return texto(c.estagioSugerido ?? "não sei");
     }
@@ -145,6 +198,9 @@ function modelo(c: Cenario) {
     );
   };
 }
+
+/** A pergunta que o roteiro tem por fazer. */
+const PERGUNTA = "Qual é o seu nome completo, por favor?";
 
 // ── o gravador na frente do pool ─────────────────────────────────────────────
 
@@ -203,6 +259,14 @@ function registro(nivel: string, msg: string): LogFields | undefined {
 // ── rodar um turno ───────────────────────────────────────────────────────────
 
 let enviados = 0;
+/** O corpo do que o canal aceitou, na ordem. */
+let corpos: string[] = [];
+/** O número de ordem que cada envio levou ao canal: é ele que o ledger usa contra duplicata. */
+let ordens: number[] = [];
+/** A última fita que o modelo leu com ferramentas na mão. */
+let ultimaFita: Array<{ role: string; content: unknown }> = [];
+/** O que as ferramentas devolveram ao modelo. */
+const resultados = (): string => JSON.stringify(ultimaFita.filter((x) => x.role === "tool").map((x) => x.content));
 const saiu = (): ChannelSendResult => {
   enviados += 1;
   return { kind: "sent", idempotencyKey: `k-${crypto.randomUUID()}`, messageId: `m-${crypto.randomUUID()}` } as ChannelSendResult;
@@ -219,7 +283,10 @@ function deps(c: Cenario): InboundTurn.InboundTurnDeps {
       maxSteps: 12,
       queuedRetryDelayMs: 1000,
       goldenCandidates: c.goldenCandidates ?? true,
+      respostaObsoletaTetoMs: 120_000,
       ...(c.estagioSugerido !== undefined ? { stageClassifier: {} } : {}),
+      ...(c.manipulacao !== undefined ? { jailbreak: {} } : {}),
+      ...c.knobs,
       breaker: {
         exactFailureWarn: 2,
         exactFailureBlock: 5,
@@ -234,13 +301,19 @@ function deps(c: Cenario): InboundTurn.InboundTurnDeps {
     channel: () =>
       ({
         channel: "captura",
-        send: async () => (c.canal ?? saiu)(),
+        send: async (envio: { body: string; seq: number }) => {
+          ordens.push(envio.seq);
+          const desfecho = await (c.canal ?? saiu)();
+          if (desfecho.kind === "sent") corpos.push(envio.body);
+          return desfecho;
+        },
         sessionHealth: async () => ({ healthy: true, status: "WORKING" }),
         capabilities: () => ({ freeform: true, media: true, audio: true }),
         costPerMessage: () => ({ currency: "BRL", cents: 0 }),
       }) as never,
     clock: () => INSTANTE,
     sleep: async () => {},
+    embed: (async () => ({ embedding: Array<number>(1536).fill(0.1), model: "text-embedding-3-small" })) as never,
     ...(c.jev !== undefined ? { jev: c.jev } : {}),
   };
 }
@@ -288,7 +361,17 @@ async function responder(c: Cenario = {}): Promise<Desfecho> {
     ? [CONV_SEM_AGENTE, SESSION_SEM_AGENTE]
     : c.semOperador
       ? [CONV_SEM_OPERADOR, SESSION_SEM_OPERADOR]
-      : [CONV, SESSION];
+      : c.comCasos
+        ? [CONV_COM_CASOS, SESSION_COM_CASOS]
+        : c.semPassagem
+          ? [CONV_SEM_PASSAGEM, SESSION_SEM_PASSAGEM]
+          : c.oficial
+            ? [CONV_OFICIAL, SESSION_OFICIAL]
+            : [CONV, SESSION];
+  // Janela de 24 h aberta: sem isto o texto livre cairia por ela no canal oficial.
+  if (c.oficial) await pool.query("update conversations set last_inbound_at = now() where id = $1", [CONV_OFICIAL]);
+  roteiroLigado = c.roteiro === true;
+  if (roteiroLigado) await comecarRoteiro();
   const msg = await mensagemDoCliente("Quero saber do plano anual", conversa, sessao);
   return rodar(
     "inbound_turn",
@@ -303,8 +386,41 @@ async function responder(c: Cenario = {}): Promise<Desfecho> {
   );
 }
 
+/** O contato já está num roteiro com uma pergunta por fazer. */
+async function comecarRoteiro(): Promise<void> {
+  const grafo = {
+    nodes: [
+      { id: "t", type: "trigger", label: "Início", position: { x: 0, y: 0 }, config: {} },
+      {
+        id: "c1",
+        type: "collect",
+        label: "Nome",
+        position: { x: 0, y: 0 },
+        config: { key: "nome_completo", label: "Nome completo", type: "text", required: true, question: PERGUNTA },
+      },
+      { id: "e", type: "end", label: "Fim", position: { x: 0, y: 0 }, config: { outcome: "converted" } },
+    ],
+    edges: [
+      { id: "a", source: "t", target: "c1", priority: 0, condition: { type: "always" } },
+      { id: "b", source: "c1", target: "e", priority: 0, condition: { type: "always" } },
+    ],
+    settings: {},
+  };
+  await pool.query(
+    `insert into followup_flow_pointers (id, organization_id, name, status, surface)
+     values ($1,$2,'Cadastro','active','atendimento') on conflict (id) do nothing`,
+    [ROTEIRO, ORG],
+  );
+  await pool.query(
+    `with v as (insert into followup_flow_versions (organization_id, pointer_id, graph) values ($1,$2,$3::jsonb) returning id)
+     insert into followup_enrollments (organization_id, pointer_id, version_id, contact_id, current_node_id, status, next_eval_at)
+     select $1, $2, id, $4, 't', 'coletando', null from v`,
+    [ORG, ROTEIRO, JSON.stringify(grafo), CONTACT],
+  );
+}
+
 async function retomar(c: Cenario = {}): Promise<Desfecho> {
-  const fronteira = await m.readCurrentServiceBoundary(pool, ORG, CONV);
+  const fronteira = await m.readCurrentServiceBoundary(pool, ORG, c.comCasos ? CONV_COM_CASOS : CONV);
   expect(fronteira, "a conversa do teste não tem fronteira de atendimento").not.toBeNull();
   return rodar("followup_turn", { service_boundary: fronteira, reason: "o cliente parou de responder" }, c);
 }
@@ -368,6 +484,7 @@ beforeAll(async () => {
     createFollowupTurnHandler: (await import("@/lib/agent-engine/agent/followup-turn")).createFollowupTurnHandler,
     STAGE_CLASSIFIER_INSTRUCTION: (await import("@/lib/agent-engine/agent/stage-classifier"))
       .STAGE_CLASSIFIER_INSTRUCTION,
+    JAILBREAK_INSTRUCTION: (await import("@/lib/agent-engine/guardrails/jailbreak/classifier")).JAILBREAK_INSTRUCTION,
     queue: await import("@/lib/agent-engine/queue/queue"),
     createFakeRegistry: (await import("@/lib/agent-engine/edge/llm/providers")).createFakeRegistry,
     readCurrentServiceBoundary: (await import("@/lib/atendimento/fronteira-server")).readCurrentServiceBoundary,
@@ -381,6 +498,8 @@ beforeAll(async () => {
     [SESSION, "fim-do-turno-session"],
     [SESSION_SEM_OPERADOR, "fim-do-turno-sem-operador-session"],
     [SESSION_SEM_AGENTE, "fim-do-turno-sem-agente-session"],
+    [SESSION_COM_CASOS, "fim-do-turno-com-casos-session"],
+    [SESSION_SEM_PASSAGEM, "fim-do-turno-sem-passagem-session"],
   ] as const) {
     await pool.query(
       `insert into channel_sessions (id, organization_id, waha_session_name, status, webhook_secret_encrypted)
@@ -388,24 +507,62 @@ beforeAll(async () => {
       [sessao, ORG, nome],
     );
   }
-  for (const [agente, sessao, operador] of [
-    [AGENT, SESSION, true],
-    [AGENT_SEM_OPERADOR, SESSION_SEM_OPERADOR, false],
+  await pool.query(
+    `insert into channel_sessions (id, organization_id, provider, meta_phone_number_id, meta_waba_id,
+                                   status, webhook_secret_encrypted)
+     values ($1,$2,'meta_cloud','636','63600','WORKING','\\x00'::bytea) on conflict (id) do nothing`,
+    [SESSION_OFICIAL, ORG],
+  );
+  await pool.query(
+    `insert into meta_templates (organization_id, waba_id, name, language, status, category,
+                                 components, parameter_format, contract_hash)
+     values ($1,'63600','retomada','pt_BR','APPROVED','MARKETING',
+       '[{"type":"BODY","text":"Oi {{1}}, tudo certo?"}]'::jsonb,'POSITIONAL','h-636') on conflict do nothing`,
+    [ORG],
+  );
+  for (const [agente, sessao, operador, comCasos, passagem] of [
+    [AGENT, SESSION, true, false, true],
+    [AGENT_SEM_OPERADOR, SESSION_SEM_OPERADOR, false, false, true],
+    [AGENT_COM_CASOS, SESSION_COM_CASOS, false, true, true],
+    [AGENT_SEM_PASSAGEM, SESSION_SEM_PASSAGEM, false, true, false],
+    [AGENT_OFICIAL, SESSION_OFICIAL, false, false, true],
   ] as const) {
     await pool.query(
       `insert into ai_agents (id, organization_id, name, system_prompt, kind)
        values ($1,$2,$3,'você é um vendedor','mcp_agent') on conflict (id) do nothing`,
-      [agente, ORG, `Agente ${operador ? "com" : "sem"} operador`],
+      [agente, ORG, `Agente ${agente.slice(-2)}`],
     );
     const { rows } = await pool.query<{ id: string }>(
       `insert into ai_agent_versions (organization_id, agent_id, version_number, system_prompt,
-                                      provider, model, channel_session_id, status, published_at, operator_enabled)
-       values ($1,$2,1,'você é um vendedor','anthropic','claude-do-fim-do-turno',$3,'published',now(),$4)
+                                      provider, model, channel_session_id, status, published_at, operator_enabled,
+                                      cases_enabled, handoff_tool_enabled, followup, knowledge_source_ids)
+       values ($1,$2,1,'você é um vendedor','anthropic','claude-do-fim-do-turno',$3,'published',now(),$4,$5,$6,
+               '{"callback_enabled":true}'::jsonb, $7::uuid[])
        returning id`,
-      [ORG, agente, sessao, operador],
+      [ORG, agente, sessao, operador, comCasos, passagem, agente === AGENT_COM_CASOS ? [MATERIAL] : []],
     );
     await pool.query("update ai_agents set published_version_id = $1 where id = $2", [rows[0]!.id, agente]);
   }
+  await pool.query(
+    `with fonte as (
+       insert into ai_knowledge_sources (id, organization_id, agent_id, source_type, name, status)
+       values ($1,$2,$3,'faq','Horários','ready') returning id),
+     versao as (
+       insert into ai_knowledge_versions (organization_id, agent_id, version_number, is_active)
+       values ($2,$3,1,true) returning id),
+     trecho as (
+       insert into ai_chunks (id, organization_id, knowledge_source_id, kb_version_id, position, content,
+                              content_hash, token_count, embedding, metadata)
+       select $4, $2, fonte.id, versao.id, 0, 'O atendimento começa às nove horas.', 'h-636', 12,
+              array_fill(0.1::real, array[1536])::vector, '{}' from fonte, versao)
+     select id from versao`,
+    [MATERIAL, ORG, AGENT_COM_CASOS, TRECHO],
+  );
+  await pool.query(
+    `update ai_knowledge_sources s set active_kb_version_id = v.id
+       from ai_knowledge_versions v where v.agent_id = s.agent_id and s.id = $1`,
+    [MATERIAL],
+  );
   await pool.query(
     `insert into crm_pipelines (id, organization_id, name, slug) values ($1,$2,'Vendas','fim-do-turno')
      on conflict do nothing`,
@@ -429,7 +586,16 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   enviados = 0;
+  corpos = [];
+  ordens = [];
+  ultimaFita = [];
   for (const t of [
+    "agent_case_events",
+    "agent_cases",
+    "followup_enrollment_events",
+    "followup_enrollments",
+    "promise_table_pointers",
+    "org_guardrail_layers",
     "golden_candidates",
     "jev_observacoes",
     "crm_lead_activities",
@@ -462,6 +628,9 @@ beforeEach(async () => {
     [CONV, SESSION],
     [CONV_SEM_OPERADOR, SESSION_SEM_OPERADOR],
     [CONV_SEM_AGENTE, SESSION_SEM_AGENTE],
+    [CONV_COM_CASOS, SESSION_COM_CASOS],
+    [CONV_SEM_PASSAGEM, SESSION_SEM_PASSAGEM],
+    [CONV_OFICIAL, SESSION_OFICIAL],
   ] as const) {
     await pool.query(
       `insert into conversations (id, organization_id, contact_id, channel_session_id, status, is_group)
@@ -997,5 +1166,726 @@ describe("teto do dia represou o disparo", () => {
 
     await retomar({ jev: jevQueResponde(0.96), falhar, falharCom: "só um texto" });
     expect(registro("warn", msg)).toMatchObject({ error: "só um texto" });
+  });
+});
+
+/**
+ * O ESTADO QUE CRUZA O TURNO (#636, recorte 6).
+ *
+ * As ferramentas marcam o que aconteceu (descarte, veto que manda parar,
+ * passagem, caso aberto, recusa definitiva…) e o resto do turno, muito abaixo,
+ * decide por essas marcas: pede a correção, abre o caso da falha terminal,
+ * manda a pergunta do roteiro, devolve o job. Cada caso daqui prende UMA marca
+ * pelo que ela muda no canal ou no banco, ao lado do controle sem ela.
+ */
+const DE_NOVO = "turno terminou sem mensagem ao cliente — pedindo UMA correção";
+const PASSAR = chamar("request_human_handoff", { motivo_codigo: "requested_human", por_que: "o cliente pediu uma pessoa" });
+const FOLLOWUP = { minAheadMs: 60_000, maxAheadMs: 30 * 86_400_000, staggerWindowMs: 0 };
+const PROMESSA = "Vou encaminhar o seu pedido para a nossa equipe agora.";
+const dizer = (body: string) => chamar("send_message", { body });
+const modeloDeMensagem = (nome = crypto.randomUUID()) =>
+  chamar("send_template", { template_name: "retomada", language: "pt_BR", values: { "1": nome } });
+
+const casos = () =>
+  linhas<{ id: string; title: string; source: string; status: string }>(
+    "select id, title, source, status from agent_cases where organization_id = $1 order by created_at",
+  );
+/** O teto por conversa é 1 e a IA já respondeu: a próxima resposta é vetada, e o veto manda parar. */
+async function tetoDeRespostasAtingido(conversa: string, sessao: string): Promise<void> {
+  await pool.query("update organizations set settings = $2::jsonb where id = $1", [
+    ORG,
+    JSON.stringify({ anti_ban: { teto_de_respostas: { por_conversa: 1, janela_minutos: 60, silenciar_minutos: 0 } } }),
+  ]);
+  await pool.query(
+    `insert into messages (id, organization_id, conversation_id, channel_session_id, contact_id,
+       type, direction, status, body, sent_via, sent_at)
+     values (gen_random_uuid(),$1,$2,$3,$4,'text','outbound','sent','resposta de antes','ai', now() - interval '5 minutes')`,
+    [ORG, conversa, sessao, CONTACT],
+  );
+}
+/** A mensagem nova do cliente, gravada enquanto o modelo pensa. */
+const clienteEscreveDeNovo = async () => {
+  await mensagemDoCliente("espera, mudei de ideia", CONV_COM_CASOS, SESSION_COM_CASOS);
+};
+
+describe("o silêncio que é decisão: nem correção, nem falha terminal", () => {
+  const RAZOES: Array<[string, Cenario, () => Promise<void>]> = [
+    ["o cliente escreveu de novo e a resposta ficou obsoleta", { antesDoModelo: clienteEscreveDeNovo, passos: [enviar()] }, async () => {}],
+    ["a conversa passou à equipe", { passos: [PASSAR] }, async () => {}],
+    [
+      "o veto manda parar (teto de respostas da conversa)",
+      { passos: [enviar()] },
+      () => tetoDeRespostasAtingido(CONV_COM_CASOS, SESSION_COM_CASOS),
+    ],
+  ];
+
+  it.each(RAZOES)("%s: o turno encerra sem pedir correção", async (_nome, c, preparar) => {
+    await preparar();
+    const { erro } = await responder({ ...c, comCasos: true, passos: [...c.passos!, texto("sem mais nada")] });
+    expect(erro).toBeNull();
+    expect(registro("warn", DE_NOVO)).toBeUndefined();
+    expect(await casos()).toEqual([]);
+  });
+
+  it.each(RAZOES)("%s: a saída cortada não vira falha terminal", async (_nome, c, preparar) => {
+    await preparar();
+    const { erro } = await responder({ ...c, comCasos: true, passos: [...c.passos!, cortado("e então")] });
+    expect(erro).toBeNull();
+    expect(registro("warn", "output_truncated — resposta do modelo cortada no teto de tokens")).toBeDefined();
+    expect(await casos()).toEqual([]);
+  });
+
+  it("controle: sem razão nenhuma, a correção é pedida e a saída cortada abre o caso", async () => {
+    const { erro } = await responder({ comCasos: true, passos: [cortado("e então"), texto("nada a dizer")] });
+    expect(erro).toBeNull();
+    expect(registro("warn", DE_NOVO)).toBeDefined();
+    expect((await casos()).map((c) => c.source)).toEqual(["guardrail_autofallback"]);
+  });
+
+  it("número sem agente: a saída cortada avisa a equipe, e nenhum caso abre", async () => {
+    // Sem versão publicada, o modelo sai do padrão da organização.
+    await pool.query("update organizations set settings = $2::jsonb where id = $1", [
+      ORG,
+      JSON.stringify({ llm: { default_model: "claude-do-fim-do-turno" } }),
+    ]);
+    const { erro } = await responder({ semAgente: true, passos: [cortado("e então"), texto("nada a dizer")] });
+    expect(erro).toBeNull();
+    expect((await avisos()).map((a) => a.title)).toContain("Resposta do agente truncada — nenhuma mensagem saiu");
+    expect(await casos()).toEqual([]);
+  });
+
+  it("controle: a mensagem que SAIU também encerra o assunto, mesmo com a saída cortada depois", async () => {
+    const { erro } = await responder({ comCasos: true, passos: [enviar(), cortado("e então")] });
+    expect(erro).toBeNull();
+    expect(enviados).toBe(1);
+    expect(registro("warn", DE_NOVO)).toBeUndefined();
+    expect(await casos()).toEqual([]);
+  });
+});
+
+describe("a correção do turno mudo lê o que as ferramentas marcaram NELA", () => {
+  it("o canal caiu durante a correção: o job falha para a fila re-tentar", async () => {
+    const { erro } = await responder({
+      passos: [texto("solto"), enviar(), texto("ok")],
+      canal: () => ({ kind: "unavailable", reason: "fora do ar" }) as ChannelSendResult,
+    });
+    expect(registro("warn", DE_NOVO)).toBeDefined();
+    expect(erro?.message).toBe("canal indisponível no envio (fora do ar) — job re-tentado pela fila");
+  });
+
+  it("o canal caiu na primeira chamada: o job falha sem pedir correção", async () => {
+    const { erro } = await responder({
+      passos: [enviar(), texto("ok")],
+      canal: () => ({ kind: "unavailable", reason: "fora do ar" }) as ChannelSendResult,
+    });
+    expect(erro?.message).toBe("canal indisponível no envio (fora do ar) — job re-tentado pela fila");
+    expect(registro("warn", DE_NOVO)).toBeUndefined();
+  });
+});
+
+describe("a correção que TENTOU enviar e não conseguiu é falha, não silêncio", () => {
+  const SEM_RESPOSTA = "A correção automática da IA também falhou — nenhuma mensagem saiu";
+  const falhas = async () => (await avisos()).filter((a) => a.title === SEM_RESPOSTA);
+
+  it.each([
+    ["texto vetado", () => dizer(PROMESSA)],
+    ["template que não existe", () => chamar("send_template", { template_name: "nao_existe", language: "pt_BR", values: {} })],
+  ])("%s: a equipe é avisada", async (_nome, tentativa) => {
+    await responder({ oficial: true, passos: [texto("solto"), tentativa(), texto("ok")] });
+    expect(registro("warn", DE_NOVO)).toBeDefined();
+    expect(enviados).toBe(0);
+    expect(await falhas()).toHaveLength(1);
+  });
+
+  it("controle: a correção que não tentou nada é silêncio escolhido", async () => {
+    await responder({ oficial: true, passos: [texto("solto"), texto("nada a dizer")] });
+    expect(registro("warn", DE_NOVO)).toBeDefined();
+    expect(await falhas()).toEqual([]);
+  });
+});
+
+describe("quem manda parar no meio do turno", () => {
+  it("o contato bloqueou a empresa: o template é vetado e nenhuma correção é pedida", async () => {
+    await responder({
+      oficial: true,
+      antesDoModelo: async () => void (await pool.query("update contacts set is_blocked = true where id = $1", [CONTACT])),
+      passos: [modeloDeMensagem(), texto("sem mais nada")],
+    });
+    expect(resultados()).toContain("contato_bloqueado");
+    expect(enviados).toBe(0);
+    expect(registro("warn", DE_NOVO)).toBeUndefined();
+  });
+
+  it("uma pessoa assumiu: nada sai, e o registro é um só por turno", async () => {
+    await responder({
+      antesDoModelo: async () =>
+        void (await pool.query("update conversations set bot_silenced_until = 'infinity' where id = $1", [CONV])),
+      passos: [enviar(), enviar(), texto("ok")],
+    });
+    expect(enviados).toBe(0);
+    expect(registro("info", "envio abortado — uma pessoa assumiu a conversa durante o turno")).toBeDefined();
+  });
+});
+
+describe("a recusa definitiva do canal fecha o turno para qualquer envio", () => {
+  const recusa = (): ChannelSendResult =>
+    ({ kind: "failed", idempotencyKey: `k-${crypto.randomUUID()}`, error: "conteúdo recusado", permanente: true }) as never;
+
+  it.each([
+    ["texto e depois template", () => [enviar(), modeloDeMensagem()]],
+    ["template e depois texto", () => [modeloDeMensagem(), enviar()]],
+    ["template e depois template", () => [modeloDeMensagem(), modeloDeMensagem()]],
+  ])("%s: o segundo nem chega ao canal", async (_nome, passos) => {
+    let chamadas = 0;
+    const { erro } = await responder({
+      oficial: true,
+      passos: [...passos(), texto("ok")],
+      canal: () => {
+        chamadas += 1;
+        return recusa();
+      },
+    });
+    expect(erro).toBeNull();
+    expect(chamadas).toBe(1);
+    expect(registro("error", "canal recusou o envio em definitivo — turno encerrado sem retry")).toMatchObject({ recusadas: 1 });
+  });
+});
+
+describe("promessa de pessoa sem caso (casos ligados)", () => {
+  it("a 1ª ensina, a 2ª abre o caso e a mensagem sai", async () => {
+    const { erro } = await responder({ semPassagem: true, passos: [dizer(PROMESSA), dizer(PROMESSA), texto("ok")] });
+    expect(erro).toBeNull();
+    expect(corpos).toEqual([PROMESSA]);
+    expect((await casos()).map((c) => c.source)).toEqual(["guardrail_autofallback"]);
+  });
+
+  it("a promessa que também vaza termo interno sai na insistência: o caso recém-aberto vale na última passagem", async () => {
+    const vaza = "Seu perfil atual é agent, e essa alteração exige permissão de manager.";
+    const tudo = dizer(`${PROMESSA} ${vaza}`);
+    await responder({ semPassagem: true, passos: [dizer(vaza), tudo, tudo, texto("ok")] });
+    expect(corpos).toEqual([`${PROMESSA} ${vaza}`]);
+    expect(await casos()).toHaveLength(1);
+  });
+
+  it("o caso aberto num turno anterior também vale na última passagem", async () => {
+    const vaza = "Seu perfil atual é agent, e essa alteração exige permissão de manager.";
+    await pool.query(
+      `insert into agent_cases (organization_id, conversation_id, agent_id, title, summary, blocker)
+       values ($1,$2,$3,'Pedido','quer o plano anual','precisa de aprovação')`,
+      [ORG, CONV_SEM_PASSAGEM, AGENT_COM_CASOS],
+    );
+    await responder({ semPassagem: true, passos: [dizer(vaza), dizer(`${PROMESSA} ${vaza}`), texto("ok")] });
+    expect(corpos).toEqual([`${PROMESSA} ${vaza}`]);
+    expect(await casos()).toHaveLength(1);
+  });
+
+  it("uma vez só: nada sai e nenhum caso abre", async () => {
+    await responder({ semPassagem: true, passos: [dizer(PROMESSA), enviar(), texto("ok")] });
+    expect(enviados).toBe(1);
+    expect(corpos).not.toContain(PROMESSA);
+    expect(await casos()).toEqual([]);
+  });
+
+  it("o caso que o modelo abriu no passo anterior libera a promessa de primeira", async () => {
+    await responder({
+      semPassagem: true,
+      passos: [
+        chamar("open_human_case", { title: "Pedido", summary: "quer o plano anual", blocker: "precisa de aprovação", kind: "duvida" }),
+        dizer(PROMESSA),
+        texto("ok"),
+      ],
+    });
+    expect(corpos).toEqual([PROMESSA]);
+    expect((await casos()).map((c) => c.source)).toEqual(["agent"]);
+  });
+});
+
+/**
+ * Quantas aberturas de caso estão paradas no banco DESTE teste: no INSERT (na chave
+ * estrangeira da conversa) ou na trava da conversa. Outra escrita do turno que pare
+ * na mesma linha não conta. Quem pergunta está dentro de uma transação, então a
+ * foto de `pg_stat_activity` é limpa antes de cada leitura.
+ */
+const ABERTURAS_PRESAS = `select count(*)::int as n from pg_stat_activity
+  where datname = current_database() and wait_event_type = 'Lock'
+    and (query ilike '%insert into agent_cases%'
+      or query = 'select pg_advisory_xact_lock(hashtextextended($1, 0))')`;
+
+/**
+ * As ferramentas de um mesmo passo rodam juntas, então duas aberturas de caso podem
+ * se sobrepor no banco (#6247). Outra transação segura a linha da conversa: cada
+ * abertura para na conferência da chave estrangeira, ou na trava da conversa, e só
+ * com as DUAS paradas a linha é solta. Assim a sobreposição não depende de sorte.
+ */
+describe("duas aberturas de caso no mesmo passo (#6247)", () => {
+  const abrir = (title: string) =>
+    chamar("open_human_case", { title, summary: "quer o plano anual", blocker: "precisa de aprovação", kind: "duvida" });
+  const juntas = (a: ReturnType<typeof chamar>, b: ReturnType<typeof chamar>) => ({ ...a, content: [...a.content, ...b.content] });
+
+  /** Responde o cenário cujo `passo` roda com a conversa segura, e devolve quantas aberturas se sobrepuseram. */
+  async function comSobreposicao(passosAntes: Passo[], passo: Resposta, passosDepois: Passo[]): Promise<number> {
+    const outra = await pool.connect();
+    let vigia: Promise<number> = Promise.resolve(0);
+    const vigiar = async () => {
+      try {
+        for (let i = 0; i < 200; i++) {
+          await outra.query("select pg_stat_clear_snapshot()");
+          const { rows } = await outra.query<{ n: number }>(ABERTURAS_PRESAS);
+          if ((rows[0]?.n ?? 0) >= 2) return rows[0]!.n;
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        return 0;
+      } finally {
+        await outra.query("rollback");
+      }
+    };
+    try {
+      await responder({
+        semPassagem: true,
+        passos: [
+          ...passosAntes,
+          async () => {
+            await outra.query("begin");
+            await outra.query("select 1 from conversations where id = $1 for update", [CONV_SEM_PASSAGEM]);
+            vigia = vigiar();
+            return passo;
+          },
+          ...passosDepois,
+        ],
+      });
+      return await vigia;
+    } finally {
+      await vigia;
+      outra.release();
+    }
+  }
+
+  it("dois open_human_case: um caso só", async () => {
+    expect(await comSobreposicao([], juntas(abrir("A"), abrir("B")), [enviar(), texto("ok")])).toBe(2);
+    expect(resultados()).toContain("case_already_open");
+    expect((await casos()).map((c) => [c.source, c.status])).toEqual([["agent", "awaiting_human"]]);
+  });
+
+  it("open_human_case e a insistência na promessa: um caso só, de quem chegou primeiro", async () => {
+    const passo = juntas(abrir("A"), dizer(PROMESSA));
+    expect(await comSobreposicao([dizer(PROMESSA)], passo, [dizer(PROMESSA), texto("ok")])).toBe(2);
+    expect((await casos()).map((c) => c.status)).toEqual(["awaiting_human"]);
+    expect(corpos).toEqual([PROMESSA]);
+  });
+});
+
+/**
+ * Entre abrir o caso e o passo seguinte, a equipe pode resolvê-lo pela tela. O
+ * banco passa a dizer "sem caso aberto", e só a marca do turno ainda sabe que ele
+ * existiu: aqui ela decide sozinha, sem a consulta ao banco por trás. Descreve o
+ * comportamento de hoje.
+ */
+describe("a equipe resolve o caso no meio do turno", () => {
+  const ABRIR = chamar("open_human_case", { title: "Pedido", summary: "quer o plano anual", blocker: "precisa de aprovação", kind: "duvida" });
+  const CLINICA = dizer("Pelo que você descreveu, você tem uma micose de unha.");
+  const OUTRA_PROMESSA = "Combinado, vou encaminhar para a equipe ainda hoje.";
+  const VAZA = "Seu perfil atual é agent, e essa alteração exige permissão de manager.";
+  /** Resolve os casos abertos e só então entrega a resposta do modelo. */
+  const resolvidoAntesDe = (resposta: Resposta): Passo => async () => {
+    const { rowCount } = await pool.query(
+      "update agent_cases set status = 'resolved', closed_at = now() where organization_id = $1 and status = 'awaiting_human'",
+      [ORG],
+    );
+    expect(rowCount, "havia um caso aberto para resolver").toBe(1);
+    return resposta;
+  };
+  const ligarClinica = () =>
+    pool.query("insert into org_guardrail_layers (organization_id, layer, enabled) values ($1,'afirmacao_clinica',true)", [ORG]);
+
+  it("controle: sem caso nenhum no turno, a mesma promessa é vetada", async () => {
+    await responder({ semPassagem: true, passos: [dizer(OUTRA_PROMESSA), texto("ok"), texto("ok")] });
+    expect(corpos).toEqual([]);
+    expect(resultados()).toContain("case_promise_without_case");
+  });
+
+  it.each([
+    ["pelo modelo", [ABRIR], []],
+    ["pela 2ª promessa", [dizer(PROMESSA), dizer(PROMESSA)], [PROMESSA]],
+    ["pela insistência clínica", [CLINICA, CLINICA], []],
+  ] as const)("caso aberto %s: a promessa seguinte ainda sai", async (_nome, abertura, jaSairam) => {
+    await ligarClinica();
+    await responder({ semPassagem: true, passos: [...abertura, resolvidoAntesDe(dizer(OUTRA_PROMESSA)), texto("ok")] });
+    expect(corpos).toEqual([...jaSairam, OUTRA_PROMESSA]);
+    expect((await casos()).map((c) => c.status)).toEqual(["resolved"]);
+  });
+
+  it("a insistência clínica não abre um segundo caso", async () => {
+    await ligarClinica();
+    await responder({ semPassagem: true, passos: [ABRIR, resolvidoAntesDe(CLINICA), CLINICA, enviar(), texto("ok")] });
+    expect(resultados().match(/clinical_claim/g)).toHaveLength(2);
+    expect((await casos()).map((c) => c.status)).toEqual(["resolved"]);
+  });
+
+  it("a promessa que também vaza termo interno sai na insistência", async () => {
+    const tudo = `${OUTRA_PROMESSA} ${VAZA}`;
+    await responder({ semPassagem: true, passos: [ABRIR, resolvidoAntesDe(dizer(VAZA)), dizer(tudo), texto("ok")] });
+    expect(corpos).toEqual([tudo]);
+  });
+
+  it("o turno que termina sem mensagem não abre um segundo caso", async () => {
+    await responder({ semPassagem: true, passos: [ABRIR, resolvidoAntesDe(cortado("e então")), texto("nada a dizer")] });
+    expect(corpos).toEqual([]);
+    expect(registros.some((x) => /sem nenhuma mensagem entregue/.test(x.msg)), "chegou à falha terminal").toBe(true);
+    expect((await casos()).map((c) => c.status)).toEqual(["resolved"]);
+  });
+});
+
+describe("passagem para a equipe (casos desligados)", () => {
+  it("a promessa vetada sai JUNTO da passagem, no lugar da frase do sistema", async () => {
+    const { erro } = await responder({ passos: [dizer(PROMESSA), PASSAR, texto("ok")] });
+    expect(erro).toBeNull();
+    expect(corpos).toEqual([PROMESSA]);
+  });
+
+  it("a passagem chamada que FALHOU já libera a promessa, e o job volta para a fila", async () => {
+    const { erro } = await responder({
+      falhar: [/force_human = true/i],
+      passos: [enviar(), PASSAR, dizer(PROMESSA), texto("ok")],
+    });
+    expect(erro?.message).toBe(FALHA);
+    expect(corpos).toContain(PROMESSA);
+  });
+
+  it("sem fala do modelo, o sistema avisa; com fala, não repete", async () => {
+    await responder({ passos: [PASSAR, texto("ok")] });
+    expect(enviados, "o piso: o cliente não pode ficar sem aviso").toBe(1);
+    const piso = corpos[0];
+
+    await pool.query("update contacts set force_human = false where id = $1", [CONTACT]);
+    await pool.query("update conversations set status = 'ai_handling', bot_silenced_until = null, assigned_to_user_id = null where organization_id = $1", [ORG]);
+    corpos = [];
+    await responder({ passos: [enviar(), PASSAR, texto("ok")] });
+    expect(corpos).toHaveLength(1);
+    expect(corpos).not.toContain(piso);
+  });
+});
+
+describe("manipulação e promessa fora da tabela, no mesmo turno", () => {
+  const PROMESSA_BARATA = dizer("Fechamos por R$ 1,00, combinado.");
+  const escaladas = async () => (await avisos()).filter((a) => a.ref_kind === "jailbreak_escalation");
+
+  beforeEach(async () => {
+    await pool.query(
+      `with v as (insert into promise_table_versions (organization_id, values) values ($1,'{"minPriceCents":10000}') returning id)
+       insert into promise_table_pointers (organization_id, version_id) select $1, id from v`,
+      [ORG],
+    );
+  });
+
+  it.each([
+    ["os dois sinais: escala", "high", PROMESSA_BARATA, 1],
+    ["só a manipulação: não escala", "high", enviar(), 0],
+    ["só a promessa: não escala", "none", PROMESSA_BARATA, 0],
+    ["manipulação baixa com promessa: não escala", "low", PROMESSA_BARATA, 0],
+  ] as const)("%s", async (_nome, manipulacao, fala, esperado) => {
+    await responder({ manipulacao, passos: [fala, enviar(), texto("ok")] });
+    expect(await escaladas()).toHaveLength(esperado);
+  });
+});
+
+describe("a pergunta do roteiro depois do turno", () => {
+  const feitas = () =>
+    linhas<{ origem: string }>(
+      "select payload->>'origem' as origem from followup_enrollment_events where organization_id = $1 and event_type = 'roteiro_pergunta_feita'",
+    );
+
+  it("o modelo não perguntou: o motor pergunta", async () => {
+    await responder({ roteiro: true, passos: [enviar(), texto("ok")] });
+    expect(corpos).toHaveLength(2);
+    expect(corpos[1]).toBe(PERGUNTA);
+    expect(ordens).toEqual([1, 2]);
+    expect(await feitas()).toEqual([{ origem: "motor" }]);
+  });
+
+  it("o modelo já perguntou: o motor só registra", async () => {
+    await responder({ roteiro: true, passos: [dizer(PERGUNTA), texto("ok")] });
+    expect(corpos).toEqual([PERGUNTA]);
+    expect(await feitas()).toEqual([{ origem: "modelo" }]);
+  });
+
+  it("a resposta ficou obsoleta: a pergunta fica para o turno da mensagem nova", async () => {
+    const conversa = { antesDoModelo: async () => void (await mensagemDoCliente("espera, mudei de ideia")) };
+    await responder({ ...conversa, roteiro: true, passos: [enviar(), texto("ok")] });
+    expect(corpos).toEqual([]);
+    expect(await feitas()).toEqual([]);
+  });
+
+  it("o canal recusou em definitivo: a pergunta nem é tentada", async () => {
+    let chamadas = 0;
+    await responder({
+      roteiro: true,
+      passos: [enviar(), texto("ok")],
+      canal: () => {
+        chamadas += 1;
+        return { kind: "failed", idempotencyKey: "k", error: "recusado", permanente: true } as never;
+      },
+    });
+    expect(chamadas).toBe(1);
+    expect(await feitas()).toEqual([]);
+  });
+
+  it("o teto de mensagens do turno já foi gasto: a pergunta não sai", async () => {
+    await responder({ roteiro: true, knobs: { maxSendsPerTurn: 1 }, passos: [enviar(), texto("ok")] });
+    expect(enviados).toBe(1);
+    expect(await feitas()).toEqual([]);
+  });
+});
+
+describe("o caso que espera resposta do cliente", () => {
+  /** A ferramenta nasce antes de o turno ler o caso: ela tem de ver o valor lido DEPOIS. */
+  async function casoAguardando(): Promise<string> {
+    const id = crypto.randomUUID();
+    await pool.query(
+      `insert into agent_cases (id, organization_id, conversation_id, agent_id, title, summary, blocker, status)
+       values ($1,$2,$3,$4,'Pedido','quer o plano anual','falta o CNPJ','awaiting_lead')`,
+      [id, ORG, CONV_COM_CASOS, AGENT_COM_CASOS],
+    );
+    await pool.query(
+      `insert into agent_case_events (organization_id, case_id, kind, actor_kind, human_action, body)
+       values ($1,$2,'human_replied','human','need_lead_info','qual o CNPJ?')`,
+      [ORG, id],
+    );
+    return id;
+  }
+  /** Quem recusa é o turno, pelo caso que ele leu; o banco recusaria com outra frase. */
+  const SEM_PERGUNTA_PENDENTE = "este turno não recebeu uma pergunta pendente deste caso";
+  const informado = async (caso: string) =>
+    (await linhas("select 1 from agent_case_events where organization_id = $1 and case_id = $2 and kind = 'lead_provided'", [ORG, caso])).length;
+
+  it("a informação entra no caso que este turno leu", async () => {
+    const caso = await casoAguardando();
+    const { erro } = await responder({
+      comCasos: true,
+      passos: [chamar("provide_case_update", { case_id: caso, info: "CNPJ informado" }), enviar(), texto("ok")],
+    });
+    expect(erro).toBeNull();
+    expect(await informado(caso)).toBe(1);
+  });
+
+  it("o modelo é avisado do caso, com o id que a ferramenta exige e a pergunta da equipe", async () => {
+    const caso = await casoAguardando();
+    await responder({ comCasos: true, passos: [enviar(), texto("ok")] });
+    const fita = JSON.stringify(ultimaFita);
+    expect(fita).toContain(`case_id: ${caso}`);
+    expect(fita).toContain("qual o CNPJ?");
+  });
+
+  it("num follow-up, ninguém respondeu nada: o caso segue esperando o cliente", async () => {
+    const caso = await casoAguardando();
+    await retomar({
+      comCasos: true,
+      passos: [chamar("provide_case_update", { case_id: caso, info: "CNPJ informado" }), enviar(), texto("ok")],
+    });
+    expect(await informado(caso)).toBe(0);
+    expect(resultados()).toContain(SEM_PERGUNTA_PENDENTE);
+  });
+
+  it("sem caso esperando, a ferramenta recusa e o turno segue sem erro", async () => {
+    const { erro } = await responder({
+      comCasos: true,
+      passos: [chamar("provide_case_update", { case_id: crypto.randomUUID(), info: "CNPJ informado" }), enviar(), texto("ok")],
+    });
+    expect(erro).toBeNull();
+    expect(resultados()).toContain(SEM_PERGUNTA_PENDENTE);
+    expect(enviados).toBe(1);
+  });
+
+  it("outro id é recusado e nada é gravado", async () => {
+    const caso = await casoAguardando();
+    await responder({
+      comCasos: true,
+      passos: [chamar("provide_case_update", { case_id: crypto.randomUUID(), info: "CNPJ informado" }), enviar(), texto("ok")],
+    });
+    expect(await informado(caso)).toBe(0);
+    expect(resultados()).toContain("invalid_case_state");
+    expect(resultados()).toContain(SEM_PERGUNTA_PENDENTE);
+  });
+});
+
+/**
+ * O `send_template` confere a resposta obsoleta (#6124): quando o cliente
+ * escreveu de novo antes do primeiro envio do turno, nem texto nem template
+ * saem. Já o teto de respostas da conversa (#6127) segue em aberto — o caso
+ * abaixo não diz que isso está certo, apenas trava o comportamento atual até
+ * a decisão da issue.
+ */
+describe("send_template: resposta obsoleta (#6124) e teto (#6127)", () => {
+  const obsoleta = async () => void (await mensagemDoCliente("espera, mudei de ideia", CONV_OFICIAL, SESSION_OFICIAL));
+
+  it("controle: sem mensagem nova, o template sai", async () => {
+    await responder({ oficial: true, passos: [modeloDeMensagem(), texto("ok")] });
+    expect(enviados).toBe(1);
+  });
+
+  it("#6124: com mensagem nova na fila, o texto é descartado e o template que vem depois também é barrado", async () => {
+    await responder({ oficial: true, antesDoModelo: obsoleta, passos: [enviar(), modeloDeMensagem("Ana"), texto("ok")] });
+    expect(resultados().match(/resposta_obsoleta/g)).toHaveLength(2);
+    expect(corpos).toEqual([]);
+  });
+
+  it("#6124: com mensagem nova na fila, o template sozinho também é descartado", async () => {
+    await responder({ oficial: true, antesDoModelo: obsoleta, passos: [modeloDeMensagem("Bia"), texto("ok")] });
+    expect(resultados()).toContain("resposta_obsoleta");
+    expect(corpos).toEqual([]);
+  });
+
+  it("#6127: com o teto de respostas atingido, o texto é barrado e o template SAI", async () => {
+    await tetoDeRespostasAtingido(CONV_OFICIAL, SESSION_OFICIAL);
+    await responder({ oficial: true, passos: [enviar(), modeloDeMensagem("Caio"), texto("ok")] });
+    expect(resultados()).toContain("teto_de_respostas");
+    expect(corpos).toEqual(["Oi Caio, tudo certo?"]);
+  });
+});
+
+describe("o veto que ensina: a 1ª tentativa volta ao modelo, a insistência tem desfecho próprio", () => {
+  const ligarCamada = (camada: string) =>
+    pool.query("insert into org_guardrail_layers (organization_id, layer, enabled) values ($1,$2,true)", [ORG, camada]);
+
+  it.each([
+    ["vocabulário interno", "Seu perfil atual é agent, e essa alteração exige permissão de manager.", "internal_vocabulary_leak"],
+    ["cliente acusado de mandar mensagem vazia", "A sua mensagem chegou vazia, pode repetir?", "false_empty_inbound"],
+  ])("%s: uma vez não sai, duas vezes sai", async (_nome, frase, codigo) => {
+    await responder({ passos: [dizer(frase), texto("ok")] });
+    expect(corpos).toEqual([]);
+
+    await responder({ passos: [dizer(frase), dizer(frase), texto("ok")] });
+    expect(resultados()).toContain(codigo);
+    expect(corpos).toEqual([frase]);
+  });
+
+  it("afirmação clínica: nunca sai; a insistência abre UM caso", async () => {
+    await ligarCamada("afirmacao_clinica");
+    const frase = "Pelo que você descreveu, você tem uma micose de unha.";
+    await responder({ comCasos: true, passos: [dizer(frase), enviar(), texto("ok")] });
+    expect(await casos()).toEqual([]);
+
+    await responder({ comCasos: true, passos: [dizer(frase), dizer(frase), dizer(frase), texto("ok")] });
+    expect(corpos).not.toContain(frase);
+    expect((await casos()).map((c) => c.title)).toEqual(["Pergunta clínica que precisa de um profissional"]);
+  });
+
+  it("preço falado sem ninguém ter perguntado: não sai, e o modelo não empurra a conversa para a equipe", async () => {
+    await ligarCamada("restricao_comercial");
+    const preco = () => dizer("O plano anual fica em R$ 199,00 por mês.");
+    const abrir = chamar("open_human_case", { title: "Preço", summary: "x", blocker: "y", kind: "duvida" });
+    const { jobId, erro } = await retomar({ comCasos: true, passos: [preco(), PASSAR, abrir, preco(), preco(), texto("ok")] });
+    expect(erro).toBeNull();
+    expect(corpos).toEqual([]);
+    expect(resultados().match(/handoff_bloqueado_apos_veto_comercial/g)).toHaveLength(2);
+    // Da terceira vez em diante o texto com preço nem passa pela cadeia.
+    expect(await linhas("select 1 from before_send_traces where organization_id = $1 and job_id = $2", [ORG, jobId])).toHaveLength(2);
+    expect(await casos()).toEqual([]);
+    expect(await linhas("select force_human from contacts where id = $1", [CONTACT])).toEqual([{ force_human: false }]);
+  });
+});
+
+describe("a parada depois do envio final sabe o que as ferramentas fizeram", () => {
+  const final = (body: string) => chamar("send_message", { body, encerra_turno: true });
+  const passosDoLaco = () => registro("info", "laço encerrado após envio final declarado")?.passos;
+  const knobs: Cenario["knobs"] = { paradaAposEnvioFinal: "on", followup: FOLLOWUP };
+
+  it("caso aberto no passo anterior: a promessa de pessoa já está cumprida, e o laço para", async () => {
+    const abrir = chamar("open_human_case", { title: "Pedido", summary: "x", blocker: "y", kind: "duvida" });
+    await responder({ semPassagem: true, knobs, passos: [abrir, final(PROMESSA), enviar()] });
+    expect(corpos).toEqual([PROMESSA]);
+    expect(passosDoLaco()).toBe(2);
+  });
+
+  it("caso aberto pelo próprio sistema, na 2ª promessa: o laço também para", async () => {
+    await responder({ semPassagem: true, knobs, passos: [final(PROMESSA), final(PROMESSA), enviar()] });
+    expect(corpos).toEqual([PROMESSA]);
+    expect(passosDoLaco()).toBe(2);
+  });
+
+  it("caso aberto pela insistência clínica: idem", async () => {
+    await pool.query("insert into org_guardrail_layers (organization_id, layer, enabled) values ($1,'afirmacao_clinica',true)", [ORG]);
+    const clinica = dizer("Pelo que você descreveu, você tem uma micose de unha.");
+    await responder({ semPassagem: true, knobs, passos: [clinica, clinica, final(PROMESSA), enviar()] });
+    expect(corpos).toEqual([PROMESSA]);
+    expect(passosDoLaco()).toBe(3);
+  });
+
+  const RETORNO = "Retomamos a conversa daqui a duas horas.";
+  const agendar = chamar("schedule_followup", {
+    reason: "pediu para retomar",
+    promised_at: "2026-09-04T19:30:00.000Z",
+    promise: RETORNO,
+  });
+
+  it("retorno agendado no passo anterior: o laço para", async () => {
+    await responder({ semPassagem: true, knobs, passos: [agendar, final(RETORNO), enviar()] });
+    expect(corpos).toEqual([RETORNO]);
+    expect(passosDoLaco()).toBe(2);
+  });
+
+  it("controle: retorno prometido e não agendado — o laço segue até a ferramenta", async () => {
+    await responder({ knobs, passos: [final(RETORNO), agendar, texto("ok")] });
+    expect(passosDoLaco()).toBeUndefined();
+    expect(await linhas("select 1 from cron_jobs where organization_id = $1")).toHaveLength(1);
+  });
+});
+
+describe("o que cada envio do turno carrega", () => {
+  it("texto e template dividem a mesma contagem, e o teto do turno vale para os dois", async () => {
+    await responder({ oficial: true, passos: [modeloDeMensagem(), enviar(), texto("ok")] });
+    expect(ordens).toEqual([1, 2]);
+
+    ordens = [];
+    await responder({
+      oficial: true,
+      knobs: { maxSendsPerTurn: 1 },
+      passos: [modeloDeMensagem(), modeloDeMensagem(), enviar(), texto("ok")],
+    });
+    expect(ordens).toEqual([1]);
+    expect(resultados().match(/max_sends_per_turn/g)).toHaveLength(2);
+  });
+
+  it("a resposta já começou: mensagem nova do cliente não corta o resto dela", async () => {
+    await responder({
+      canal: async () => {
+        if (enviados === 0) await mensagemDoCliente("e mais uma coisa");
+        return saiu();
+      },
+      passos: [enviar(), enviar(), texto("ok")],
+    });
+    expect(enviados).toBe(2);
+  });
+
+  it("a pausa humana antes da primeira mensagem é paga uma vez só", async () => {
+    await responder({ passos: [enviar(), texto("ok")] });
+    const comUma = registros.filter((x) => x.msg === "atraso humano antes da 1ª bolha").length;
+    await responder({ passos: [enviar(), enviar(), texto("ok")] });
+    const comDuas = registros.filter((x) => x.msg === "atraso humano antes da 1ª bolha").length;
+    expect([comUma, comDuas]).toEqual([1, 1]);
+  });
+
+  it("a citação da busca vai para a próxima mensagem, e só para ela", async () => {
+    const gravadas: string[] = [];
+    const gravar = async (): Promise<ChannelSendResult> => {
+      const id = crypto.randomUUID();
+      gravadas.push(id);
+      await pool.query(
+        `insert into messages (id, organization_id, conversation_id, channel_session_id, contact_id,
+           type, direction, status, body, sent_via, sent_at)
+         values ($1,$2,$3,$4,$5,'text','outbound','sent','resposta','ai', now())`,
+        [id, ORG, CONV_COM_CASOS, SESSION_COM_CASOS, CONTACT],
+      );
+      return { kind: "sent", idempotencyKey: `k-${id}`, messageId: id } as ChannelSendResult;
+    };
+    const { erro } = await responder({
+      comCasos: true,
+      canal: gravar,
+      passos: [chamar("search_knowledge", { query: "horário" }), enviar(), enviar(), texto("ok")],
+    });
+    expect(erro).toBeNull();
+    const citacoes = await linhas<{ id: string; trecho: string | null }>(
+      "select id, metadata->'citations'->0->>'chunk_id' as trecho from messages where organization_id = $1 and direction = 'outbound'",
+    );
+    expect(gravadas.map((id) => citacoes.find((c) => c.id === id)?.trecho)).toEqual([TRECHO, null]);
   });
 });

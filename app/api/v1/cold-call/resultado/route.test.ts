@@ -55,12 +55,12 @@ function banco(contato: Record<string, boolean>) {
   };
 }
 
-async function registrar(resultado: string, contato: Record<string, boolean> = {}) {
+async function registrar(resultado: string, contato: Record<string, boolean> = {}, extra: Record<string, unknown> = {}) {
   vi.mocked(createClient).mockResolvedValue(banco(contato) as never);
   const resposta = await POST(
     new NextRequest("http://localhost/api/v1/cold-call/resultado", {
       method: "POST",
-      body: JSON.stringify({ lead_id: LEAD, resultado }),
+      body: JSON.stringify({ lead_id: LEAD, resultado, ...extra }),
       headers: { "content-type": "application/json" },
     }),
   );
@@ -99,6 +99,29 @@ describe("quem não recebe ligação não ganha resultado de ligação", () => {
     const r = await registrar("nao_atendeu");
     expect(r.status).toBe(200);
     expect(moveLeadHandler).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("o roteiro seguido vai para a timeline", () => {
+  it("com `roteiro_id`, o payload guarda o roteiro que o vendedor escolheu", async () => {
+    const r = await registrar("nao_atendeu", {}, { roteiro_id: "retomada" });
+    expect(r.status).toBe(200);
+    expect(emitLeadActivity).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ payload: { resultado: "nao_atendeu", roteiro_id: "retomada" } }),
+    );
+  });
+
+  it("sem `roteiro_id`, o payload continua exatamente como antes", async () => {
+    await registrar("nao_atendeu");
+    expect(emitLeadActivity).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ payload: { resultado: "nao_atendeu" } }));
+  });
+
+  it("`roteiro_id` malformado é recusado com 422, e nada é gravado", async () => {
+    const r = await registrar("nao_atendeu", {}, { roteiro_id: "Roteiro Antigo" });
+    expect(r.status).toBe(422);
+    expect(moveLeadHandler).not.toHaveBeenCalled();
+    expect(emitLeadActivity).not.toHaveBeenCalled();
   });
 });
 

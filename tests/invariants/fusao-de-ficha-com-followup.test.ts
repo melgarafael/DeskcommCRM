@@ -48,6 +48,9 @@ const VERSAO = "f0110000-5555-4000-8000-000000000001";
 const FLUXO = "f0110000-5555-4000-8000-000000000002";
 const INSCRICAO = "f0110000-5555-4000-8000-000000000003";
 const JOB = "f0110000-6666-4000-8000-000000000001";
+const FUNIL = "f0110000-7777-4000-8000-000000000001";
+const ETAPA = "f0110000-7777-4000-8000-000000000002";
+const NEGOCIO = "f0110000-7777-4000-8000-000000000003";
 const WORKER = "worker-followup";
 const CLAIM = "2026-01-01T00:00:00Z";
 
@@ -90,6 +93,10 @@ const fundirComoGerente = () =>
 
 beforeEach(() => {
   sql(`
+    delete from crm_lead_activities where organization_id = '${ORG}';
+    delete from crm_leads where organization_id = '${ORG}';
+    delete from crm_stages where organization_id = '${ORG}';
+    delete from crm_pipelines where organization_id = '${ORG}';
     delete from agent_inbox_items where organization_id = '${ORG}';
     delete from followup_enrollment_events where organization_id = '${ORG}';
     delete from job_queue where organization_id = '${ORG}';
@@ -253,5 +260,115 @@ describe("passo de follow-up no meio da fusão (#6025)", () => {
     );
     expect(passo.erro).toMatch(/PT409: followup_job_stale/);
     expect(lastLine(sql(`select steps_taken from followup_enrollments where id = '${INSCRICAO}'`))).toBe("1");
+  });
+});
+
+/**
+ * ═══ O DESCARTE DO FOLLOW-UP CONTRA A FUSÃO DA MESMA FICHA (#6126) ═══
+ *
+ * O caminho do descarte NÃO passa por `fn_followup_apply_step`: é o worker que,
+ * ao ver a fronteira do atendimento vencida, encerra o job
+ * (`descartarFollowupObsoleto`) e escreve o rastro — aviso na Central e linha do
+ * tempo na ficha. Até a #6126 ele travava o JOB primeiro (`select … for update`
+ * em `job_queue`) e só depois pedia a FICHA, porque é a linha do tempo
+ * (`crm_lead_activities.contact_id`, FK para `contacts`) que fecha a transação.
+ *
+ * A fusão faz o inverso: `fn_mesclar_contatos` segura os CONTATOS e, no
+ * repontamento das FKs, pede `job_queue.contact_id`. Sobre a mesma ficha as duas
+ * fecham o ciclo AB-BA e o Postgres derruba uma com 40P01. Quem morre escolhe o
+ * estrago: a fusão é desfeita inteira (a rota devolve 500 e o operador repete com
+ * o acervo pela metade); o descarte commita sem aviso e sem linha do tempo (as
+ * duas escritas do rastro rodam em savepoint que engole o erro) e sobra só o
+ * `warn` — o silêncio que a #4696 tinha tirado.
+ *
+ * A sessão da fusão aqui é a SEQUÊNCIA DE TRAVAS dela, não um `select` qualquer:
+ * mutex (`fn_service_lock`), contato (`for update`), e só no fim o repontamento
+ * do job — a ordem que a cerca de fonte
+ * (`tests/unit/fichas-travam-na-mesma-ordem.test.ts`) confere contra o corpo
+ * vigente de `fn_mesclar_contatos` no baseline. O `pg_sleep` é a janela em que a
+ * outra transação tem de entrar para o ciclo se fechar; sem ele as duas passam
+ * uma pela outra e o teste mediria nada.
+ *
+ * VERMELHO com a ordem antiga do descarte (job → ficha): 40P01 no
+ * `update job_queue set contact_id` da fusão, ou no descarte. VERDE com o mutex
+ * na frente: o descarte espera o mutex, encontra o job já repontado e trata como
+ * lease trocado, sem escrever na lápide.
+ */
+describe("descarte do follow-up contra a fusão da mesma ficha (#6126)", () => {
+  /** Ficha absorvida com conversa, negócio aberto e turno do worker na mão. */
+  function semearDescarte() {
+    sql(`
+      insert into channel_sessions (id, organization_id, waha_session_name, webhook_secret_encrypted)
+        select '${SESSAO}', '${ORG}', 'fusao-descarte', '\\x00'::bytea
+         where not exists (select 1 from channel_sessions where id = '${SESSAO}');
+      insert into crm_pipelines (id, organization_id, name, slug)
+        select '${FUNIL}', '${ORG}', 'Funil do descarte', 'funil-descarte'
+         where not exists (select 1 from crm_pipelines where id = '${FUNIL}');
+      insert into crm_stages (id, organization_id, pipeline_id, name, slug, position)
+        select '${ETAPA}', '${ORG}', '${FUNIL}', 'Entrada', 'entrada', 1
+         where not exists (select 1 from crm_stages where id = '${ETAPA}');
+      -- O negócio aberto NÃO é enfeite: sem ele a linha do tempo do descarte cai
+      -- no event_log (polimórfico, sem FK) e a transação do descarte nunca toca
+      -- a linha de contacts — o ciclo AB-BA não teria por onde fechar.
+      insert into crm_leads (id, organization_id, pipeline_id, stage_id, title, contact_id, status)
+        values ('${NEGOCIO}', '${ORG}', '${FUNIL}', '${ETAPA}', 'Retorno combinado', '${SAI}', 'open');
+      insert into conversations (id, organization_id, contact_id, channel_session_id, status)
+        values ('${CONVERSA}', '${ORG}', '${SAI}', '${SESSAO}', 'open');
+      insert into job_queue (id, organization_id, contact_id, kind, status, locked_by, locked_at, payload)
+        values ('${JOB}', '${ORG}', '${SAI}', 'followup_turn', 'running', '${WORKER}', '${CLAIM}',
+                '{"service_boundary":{"conversation_id":"${CONVERSA}"}}');
+    `);
+  }
+
+  it("⭐ o descarte pega o mutex da ficha antes do job: a fusão concorrente não cai em 40P01", async () => {
+    semearDescarte();
+    const { rows } = await pool.query<JobRow>(
+      `select *, locked_at::text as claim_acquired_at from job_queue where id = $1`,
+      [JOB],
+    );
+    const job = rows[0]!;
+    expect(job.contact_id, "o turno começa na ficha que vai ser absorvida").toBe(SAI);
+
+    // A fusão de verdade, com as travas dela já na mão quando a janela abre: o
+    // mutex da ficha e a LINHA do contato (é onde a ordem antiga do descarte a
+    // encontrava). `fn_mesclar_contatos` reaproveita as duas — advisory e row lock
+    // são reentrantes na mesma transação — e o `pg_sleep` segura a sessão antes do
+    // repontamento de `job_queue.contact_id`, que é o passo que fecha o ciclo.
+    const fusao = psql(
+      `begin;\n` +
+        `select public.fn_service_lock('${ORG}', '${SAI}');\n` +
+        `select 1 from public.contacts where id = '${SAI}' for update;\n` +
+        `select pg_sleep(1.5);\n` +
+        `select public.fn_mesclar_contatos('${ORG}', '${FICA}', array['${SAI}']::uuid[]) is not null;\n` +
+        `commit;`,
+    );
+    await dormir(400);
+
+    const log = { warn: vi.fn() };
+    let erroDoDescarte = "";
+    try {
+      await descartarFollowupObsoleto(pool, job, WORKER, log);
+    } catch (erro) {
+      erroDoDescarte = erro instanceof Error ? erro.message : String(erro);
+    }
+    const r = await fusao;
+
+    expect(
+      `${r.erro}${erroDoDescarte}`,
+      `40P01 entre o descarte e a fusão da mesma ficha.\nFusão: ${r.erro}\nDescarte: ${erroDoDescarte}`,
+    ).not.toMatch(/40P01/);
+    expect(r.codigo, r.erro).toBe(0);
+    // A fusão commitou antes de o descarte pegar o mutex: o job já é da ficha que
+    // ficou. O descarte reconhece a divergência (lease trocado) em vez de gravar o
+    // rastro na lápide, e o próximo claim — que relê `job_queue` — conta.
+    expect(contatoDoJob()).toBe(FICA);
+    expect(log.warn).toHaveBeenCalledWith(
+      "followup_stale_discard_ficha_mesclada",
+      expect.objectContaining({ job_id: JOB, contact_id: SAI }),
+    );
+    expect(
+      lastLine(sql(`select count(*) from agent_inbox_items where organization_id = '${ORG}'`)),
+      "nada é escrito na ficha absorvida",
+    ).toBe("0");
   });
 });

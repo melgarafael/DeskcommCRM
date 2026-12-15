@@ -140,7 +140,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   let q = supabase
     .from("crm_proposals")
     .select(
-      "id, lead_id, titulo, status, total_cents, moeda, numero, ano, versao, valid_until, created_at, drafted_by_agent_id",
+      "id, lead_id, titulo, status, total_cents, pricing_status, moeda, numero, ano, versao, valid_until, created_at, drafted_by_agent_id",
     )
     .eq("organization_id", authz.organizationId)
     .order("created_at", { ascending: false })

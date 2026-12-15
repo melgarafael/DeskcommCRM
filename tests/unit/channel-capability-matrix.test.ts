@@ -48,6 +48,9 @@ const CAPABILITIES = [
   "statusUpdates",
   "reportaConversao",
   "marcaLidasPorMensagem",
+  "confirmaAckPorMensagem",
+  "figurinha",
+  "notaDeVideo",
 ] as const;
 
 describe("matriz capability × provider é exaustiva", () => {
