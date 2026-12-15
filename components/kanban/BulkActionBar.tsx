@@ -339,7 +339,11 @@ export function BulkActionBar({
                 do `requireRole("manager")` dela — `podeAtribuir` é ≥manager, e
                 mostrá-la a um `agent` prometeria um 403. */}
             {podeAtribuir && (
-              <InscreverEmFollowupEmLote selectedIds={selectedIds} onConcluir={onClear} />
+              <InscreverEmFollowupEmLote
+                selectedIds={selectedIds}
+                onConcluir={onClear}
+                tituloDe={tituloDe}
+              />
             )}
 
             <DropdownMenu>

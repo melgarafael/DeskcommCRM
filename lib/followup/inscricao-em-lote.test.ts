@@ -17,6 +17,7 @@ type Agendado = { contactId: string; nextEvalAt: Date };
 
 function dbFake(opcoes: {
   numeros: Record<string, string | null>;
+  leads?: Record<string, string | null>;
   recusar?: (contactId: string) => string | null;
 }): DbDaInscricaoEmLote & { agendados: Agendado[] } {
   const agendados: Agendado[] = [];
@@ -24,6 +25,9 @@ function dbFake(opcoes: {
     agendados,
     async numeroDoContato(contactId) {
       return opcoes.numeros[contactId] ?? null;
+    },
+    async contatoDoNegocio(leadId) {
+      return opcoes.leads?.[leadId] ?? null;
     },
     async inscreve(contactId, nextEvalAt) {
       const recusa = opcoes.recusar?.(contactId);
@@ -202,6 +206,48 @@ describe("inscrição em lote com ritmo por número (#5349)", () => {
         fuso: "America/Sao_Paulo",
       },
     ]);
+  });
+
+  it("lead_ids: resolve o contato de cada negócio, junta repetidos e recusa negócio sem contato", async () => {
+    const db = dbFake({
+      numeros: { "contato-0": NUMERO, "contato-1": NUMERO },
+      leads: { "lead-0": "contato-0", "lead-1": "contato-0", "lead-2": "contato-1", "lead-x": null },
+    });
+
+    const resumo = await inscreverEmLote({ db, clock: () => AGORA }, {
+      leadIds: ["lead-0", "lead-1", "lead-2", "lead-x"],
+      ritmo: RITMO_5,
+    });
+
+    // lead-0 e lead-1 apontam para o MESMO contato: uma inscrição só.
+    expect(resumo.aceitos).toBe(2);
+    expect(resumo.recusados).toBe(1);
+    expect(db.agendados.map((a) => a.contactId)).toEqual(["contato-0", "contato-1"]);
+    expect(resumo.itens).toContainEqual({
+      lead_id: "lead-x",
+      contact_id: null,
+      ok: false,
+      motivo: "sem_contato",
+    });
+  });
+
+  it("lead_ids na prévia: junta contatos repetidos e lista as recusas sem inscrever", async () => {
+    const db = dbFake({
+      numeros: { "contato-0": NUMERO },
+      leads: { "lead-0": "contato-0", "lead-1": "contato-0", "lead-x": null },
+    });
+
+    const previa = await preverEmLote({ db, clock: () => AGORA }, {
+      leadIds: ["lead-0", "lead-1", "lead-x"],
+      ritmo: RITMO_5,
+    });
+
+    expect(previa.total).toBe(1);
+    expect(previa.previa[0]).toMatchObject({ numero: NUMERO, aceitos: 1 });
+    expect(previa.recusas).toEqual([
+      { lead_id: "lead-x", contact_id: null, ok: false, motivo: "sem_contato" },
+    ]);
+    expect(db.agendados).toHaveLength(0);
   });
 
   it("o teto de por_dia vale POR LOTE — dois lotes no mesmo número e dia somam 2× (limite declarado em .changes)", async () => {

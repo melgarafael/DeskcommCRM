@@ -25083,6 +25083,12 @@ export const DICIONARIO: Traducoes = {
   "Hora final": { es: "Hora final" },
   "Confirmar inscrição": { es: "Confirmar inscripción" },
   "{n} inscritos, {r} recusados.": { es: "{n} inscritos, {r} rechazados." },
+  "{item}: {motivo}": { es: "{item}: {motivo}" },
+  "Negócio sem contato vinculado.": { es: "Negocio sin contacto vinculado." },
+  "Contato já está em um follow-up ativo.": { es: "El contacto ya está en un seguimiento activo." },
+  "Fluxo de follow-up inativo.": { es: "Flujo de seguimiento inactivo." },
+  "Este fluxo não aceita inscrição em lote.": { es: "Este flujo no acepta inscripción en lote." },
+  "Motivo não informado.": { es: "Motivo no informado." },
   "{n} contatos em {numero}: {porDia} por dia, {dias} dia(s), a partir de {inicio}.": {
     es: "{n} contactos en {numero}: {porDia} por día, {dias} día(s), a partir de {inicio}.",
   },

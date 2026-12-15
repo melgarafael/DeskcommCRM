@@ -21,10 +21,19 @@ import {
   type RitmoDoLote,
 } from "./ritmo-do-lote";
 
+/** Motivo devolvido quando o negócio selecionado não tem contato vinculado (#5411). */
+export const MOTIVO_SEM_CONTATO = "sem_contato";
+
 /** O número de saída do contato — a sessão de canal da conversa dele. */
 export interface DbDaInscricaoEmLote {
   /** `null` = contato sem conversa/número resolvível. */
   numeroDoContato(contactId: string): Promise<string | null>;
+  /**
+   * `crm_leads.contact_id` do negócio DENTRO DA ORGANIZAÇÃO (#5411).
+   * `null` = negócio sem contato vinculado (ou que não existe nesta org).
+   * O lote do quadro recebe ids de NEGÓCIO; quem os traduz em contato é este.
+   */
+  contatoDoNegocio?(leadId: string): Promise<string | null>;
   /**
    * A inscrição de UM contato, com o início agendado. Reusa
    * `enrollFollowupFlow`; o resultado é o mesmo tipo da inscrição individual.
@@ -44,7 +53,10 @@ export interface DepsDaInscricaoEmLote {
 }
 
 export interface ItemDoLote {
-  contact_id: string;
+  /** Negócio de origem quando o lote veio de `lead_ids` (#5411). */
+  lead_id?: string;
+  /** `null` quando o negócio não tem contato vinculado. */
+  contact_id: string | null;
   ok: boolean;
   enrollment_id?: string | null;
   next_eval_at?: string;
@@ -79,6 +91,48 @@ export const NUMERO_DESCONHECIDO = "sem_numero";
 /** Teto de contatos por lote: acima disso a chamada vira uma importação, não um lote. */
 export const MAX_CONTATOS_POR_LOTE = 200;
 
+type EntradaResolvida = { leadId?: string; contactId: string | null };
+
+/**
+ * Traduz os IDs recebidos em contatos ÚNICOS, na ordem:
+ *
+ *   - cada `leadId` vira `crm_leads.contact_id` pelo `db.contatoDoNegocio`;
+ *     negócio sem contato vira uma entrada de RECUSA (não some em silêncio);
+ *   - dois negócios do mesmo contato (ou contato repetido no corpo) contam
+ *     UMA vez — a inscrição é por contato, e duas linhas vivas do mesmo
+ *     contato seriam recusadas pela cerca do banco;
+ *   - `contactIds` diretos continuam aceitos (compatibilidade da rota).
+ */
+async function resolverEntradas(
+  deps: DepsDaInscricaoEmLote,
+  input: { contactIds?: string[]; leadIds?: string[] },
+): Promise<EntradaResolvida[]> {
+  const entradas: EntradaResolvida[] = [];
+  const contatosVistos = new Set<string>();
+  const leadsVistos = new Set<string>();
+
+  for (const leadId of input.leadIds ?? []) {
+    if (leadsVistos.has(leadId)) continue;
+    leadsVistos.add(leadId);
+    const contactId = deps.db.contatoDoNegocio ? await deps.db.contatoDoNegocio(leadId) : null;
+    if (!contactId) {
+      entradas.push({ leadId, contactId: null });
+      continue;
+    }
+    if (contatosVistos.has(contactId)) continue;
+    contatosVistos.add(contactId);
+    entradas.push({ leadId, contactId });
+  }
+
+  for (const contactId of input.contactIds ?? []) {
+    if (contatosVistos.has(contactId)) continue;
+    contatosVistos.add(contactId);
+    entradas.push({ contactId });
+  }
+
+  return entradas;
+}
+
 /**
  * Inscreve os contatos em ordem, distribuindo o início por número.
  *
@@ -89,17 +143,25 @@ export const MAX_CONTATOS_POR_LOTE = 200;
  */
 export async function inscreverEmLote(
   deps: DepsDaInscricaoEmLote,
-  input: { contactIds: string[]; ritmo: RitmoDoLote },
+  input: { contactIds?: string[]; leadIds?: string[]; ritmo: RitmoDoLote },
 ): Promise<ResumoDaInscricaoEmLote> {
   const agora = deps.clock();
-  const vistos = new Set<string>();
   const aceitosPorNumero = new Map<string, number>();
   const itens: ItemDoLote[] = [];
+  const entradas = await resolverEntradas(deps, input);
 
-  for (const contactId of input.contactIds) {
-    // Duplicata no corpo é ruído do cliente, não erro: vale a primeira.
-    if (vistos.has(contactId)) continue;
-    vistos.add(contactId);
+  for (const entrada of entradas) {
+    if (entrada.contactId === null) {
+      itens.push({
+        lead_id: entrada.leadId,
+        contact_id: null,
+        ok: false,
+        motivo: MOTIVO_SEM_CONTATO,
+      });
+      continue;
+    }
+    const contactId = entrada.contactId;
+    const identificacao = entrada.leadId ? { lead_id: entrada.leadId } : {};
 
     const numero = (await deps.db.numeroDoContato(contactId)) ?? NUMERO_DESCONHECIDO;
     const indice = aceitosPorNumero.get(numero) ?? 0;
@@ -107,11 +169,12 @@ export async function inscreverEmLote(
 
     const resultado = await deps.db.inscreve(contactId, vaga.next_eval_at);
     if (!resultado.ok) {
-      itens.push({ contact_id: contactId, ok: false, motivo: resultado.code });
+      itens.push({ ...identificacao, contact_id: contactId, ok: false, motivo: resultado.code });
       continue;
     }
     aceitosPorNumero.set(numero, indice + 1);
     itens.push({
+      ...identificacao,
       contact_id: contactId,
       ok: true,
       enrollment_id: resultado.enrollment_id,
@@ -151,16 +214,24 @@ export async function inscreverEmLote(
  */
 export async function preverEmLote(
   deps: DepsDaInscricaoEmLote,
-  input: { contactIds: string[]; ritmo: RitmoDoLote },
-): Promise<{ total: number; previa: PreviaDoNumero[] }> {
+  input: { contactIds?: string[]; leadIds?: string[]; ritmo: RitmoDoLote },
+): Promise<{ total: number; previa: PreviaDoNumero[]; recusas: ItemDoLote[] }> {
   const agora = deps.clock();
-  const vistos = new Set<string>();
   const porNumero = new Map<string, number>();
+  const recusas: ItemDoLote[] = [];
+  const entradas = await resolverEntradas(deps, input);
 
-  for (const contactId of input.contactIds) {
-    if (vistos.has(contactId)) continue;
-    vistos.add(contactId);
-    const numero = (await deps.db.numeroDoContato(contactId)) ?? NUMERO_DESCONHECIDO;
+  for (const entrada of entradas) {
+    if (entrada.contactId === null) {
+      recusas.push({
+        lead_id: entrada.leadId,
+        contact_id: null,
+        ok: false,
+        motivo: MOTIVO_SEM_CONTATO,
+      });
+      continue;
+    }
+    const numero = (await deps.db.numeroDoContato(entrada.contactId)) ?? NUMERO_DESCONHECIDO;
     porNumero.set(numero, (porNumero.get(numero) ?? 0) + 1);
   }
 
@@ -177,5 +248,6 @@ export async function preverEmLote(
   }
   previa.sort((a, b) => a.numero.localeCompare(b.numero));
 
-  return { total: vistos.size, previa };
+  const total = entradas.filter((e) => e.contactId !== null).length;
+  return { total, previa, recusas };
 }

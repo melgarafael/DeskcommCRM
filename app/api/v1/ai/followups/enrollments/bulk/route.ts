@@ -38,18 +38,42 @@ import { traduzir } from "@/lib/i18n/dicionario";
 
 export const dynamic = "force-dynamic";
 
-const inscricaoEmLoteSchema = z.strictObject({
-  pointer_id: z.string().uuid(),
-  contact_ids: z.array(z.string().uuid()).min(1).max(MAX_CONTATOS_POR_LOTE),
-  ritmo: ritmoDoLoteSchema.optional(),
-  /**
-   * `true` = só a PRÉVIA (#5411): a rota resolve os números e devolve
-   * `previa`/`total` sem chamar `inscreve`. É o que a tela usa para mostrar
-   * "quantos entram por dia, quantos dias e a primeira vaga" antes de
-   * confirmar. Sem o campo, inscreve de verdade (padrão de antes).
-   */
-  simular: z.boolean().optional(),
-});
+const inscricaoEmLoteSchema = z
+  .strictObject({
+    pointer_id: z.string().uuid(),
+    /**
+     * A seleção do quadro é por NEGÓCIO (`lead.id`). A rota resolve
+     * `crm_leads.contact_id` dentro da organização (#5411); negócio sem contato
+     * vira recusa com motivo, não inscrição silenciosa de outra pessoa.
+     */
+    lead_ids: z.array(z.string().uuid()).min(1).max(MAX_CONTATOS_POR_LOTE).optional(),
+    /** Compatibilidade com quem já chama a rota pelo id do contato. */
+    contact_ids: z.array(z.string().uuid()).min(1).max(MAX_CONTATOS_POR_LOTE).optional(),
+    ritmo: ritmoDoLoteSchema.optional(),
+    /**
+     * `true` = só a PRÉVIA (#5411): a rota resolve os números e devolve
+     * `previa`/`total` sem chamar `inscreve`. É o que a tela usa para mostrar
+     * "quantos entram por dia, quantos dias e a primeira vaga" antes de
+     * confirmar. Sem o campo, inscreve de verdade (padrão de antes).
+     */
+    simular: z.boolean().optional(),
+  })
+  .superRefine((valor, ctx) => {
+    if (!valor.lead_ids && !valor.contact_ids) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["lead_ids"],
+        message: "Informe lead_ids ou contact_ids.",
+      });
+    }
+    if (valor.lead_ids && valor.contact_ids) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["lead_ids"],
+        message: "Informe lead_ids OU contact_ids, não os dois.",
+      });
+    }
+  });
 
 export async function POST(req: NextRequest): Promise<Response> {
   const supportDenied = await requireSupportWrite();
@@ -122,6 +146,19 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   const admin = createAdminClient();
   const db: DbDaInscricaoEmLote = {
+    // A seleção do quadro traz NEGÓCIOS, não contatos: resolve o contato DENTRO
+    // da organização (o filtro de tenancy vai na própria consulta; negócio de
+    // outra org não é encontrado e vira recusa `sem_contato`).
+    async contatoDoNegocio(leadId) {
+      const { data, error } = await admin
+        .from("crm_leads")
+        .select("contact_id")
+        .eq("organization_id", organizationId)
+        .eq("id", leadId)
+        .maybeSingle();
+      if (error) throw new Error(error.message);
+      return (data as { contact_id?: string | null } | null)?.contact_id ?? null;
+    },
     // O número é o da conversa mais recente do contato — a mesma sessão que o
     // `fn_service_begin` vai escolher ao abrir a fronteira da inscrição.
     async numeroDoContato(contactId) {
@@ -156,7 +193,11 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (parsed.data.simular) {
     const previa = await preverEmLote(
       { db, clock: () => new Date() },
-      { contactIds: parsed.data.contact_ids, ritmo },
+      {
+        leadIds: parsed.data.lead_ids,
+        contactIds: parsed.data.contact_ids,
+        ritmo,
+      },
     );
     return ok({ simulado: true, ...previa }, { requestId });
   }
@@ -164,6 +205,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   const resumo = await inscreverEmLote(
     { db, clock: () => new Date() },
     {
+      leadIds: parsed.data.lead_ids,
       contactIds: parsed.data.contact_ids,
       ritmo,
     },

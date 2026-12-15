@@ -58,7 +58,18 @@ describe("InscreverEmFollowupEmLote (#5411)", () => {
     post.mockImplementation(async (_url: string, corpo: { simular: boolean }) =>
       corpo.simular
         ? previaFalsa()
-        : { data: { aceitos: 3, recusados: 0, previa: previaFalsa().data.previa } },
+        : {
+            data: {
+              aceitos: 3,
+              recusados: 0,
+              previa: previaFalsa().data.previa,
+              itens: SELECIONADOS.map((id) => ({
+                lead_id: `lead-${id}`,
+                contact_id: id,
+                ok: true,
+              })),
+            },
+          },
     );
     const user = userEvent.setup();
     const onConcluir = vi.fn();
@@ -77,9 +88,10 @@ describe("InscreverEmFollowupEmLote (#5411)", () => {
     const [, corpoPrevia] = post.mock.calls[0]!;
     expect(corpoPrevia).toMatchObject({
       pointer_id: "fluxo-1",
-      contact_ids: SELECIONADOS,
+      lead_ids: SELECIONADOS,
       simular: true,
     });
+    expect(corpoPrevia).not.toHaveProperty("contact_ids");
     // A prévia por número aparece ANTES do envio.
     const linha = screen.getByTestId("followup-previa-5511900000001");
     expect(linha).toHaveTextContent("3 contatos em 5511900000001");
@@ -91,11 +103,59 @@ describe("InscreverEmFollowupEmLote (#5411)", () => {
     expect(confirmar).toBeEnabled();
     await user.click(confirmar);
 
-    await waitFor(() => expect(onConcluir).toHaveBeenCalled());
-    expect(post).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
     const [, corpoConfirmacao] = post.mock.calls[1]!;
-    expect(corpoConfirmacao).toMatchObject({ simular: false });
-    expect(screen.getByTestId("followup-lote-resultado")).toHaveTextContent("3 inscritos");
+    expect(corpoConfirmacao).toMatchObject({ simular: false, lead_ids: SELECIONADOS });
+    // O resumo aparece ANTES de concluir: só fechar o resumo chama `onConcluir`.
+    expect(await screen.findByTestId("followup-lote-resultado")).toHaveTextContent(
+      "3 inscritos, 0 recusados.",
+    );
+    expect(onConcluir).not.toHaveBeenCalled();
+
+    await user.click(screen.getByTestId("followup-fechar"));
+    expect(onConcluir).toHaveBeenCalledTimes(1);
+  });
+
+  it("mostra no resumo o motivo de cada recusa, inclusive negócio sem contato", async () => {
+    post.mockImplementation(async (_url: string, corpo: { simular: boolean }) =>
+      corpo.simular
+        ? previaFalsa()
+        : {
+            data: {
+              aceitos: 2,
+              recusados: 2,
+              previa: previaFalsa().data.previa,
+              itens: [
+                { lead_id: "lead-a", contact_id: "contato-a", ok: true },
+                { lead_id: "lead-b", contact_id: "contato-b", ok: true },
+                { lead_id: "lead-sem-contato", contact_id: null, ok: false, motivo: "sem_contato" },
+                { lead_id: "lead-repetido", contact_id: "contato-a", ok: false, motivo: "conflict" },
+              ],
+            },
+          },
+    );
+    const user = userEvent.setup();
+    const onConcluir = vi.fn();
+
+    render(
+      <InscreverEmFollowupEmLote
+        selectedIds={["lead-a", "lead-b", "lead-sem-contato", "lead-repetido"]}
+        onConcluir={onConcluir}
+        tituloDe={(id) => (id === "lead-sem-contato" ? "Cliente sem ficha" : undefined)}
+      />,
+    );
+
+    await user.click(screen.getByTestId("lote-inscrever-followup"));
+    await waitFor(() => expect(screen.getByTestId("followup-fluxo")).toHaveValue("fluxo-1"));
+    await user.click(screen.getByTestId("followup-previa-botao"));
+    await waitFor(() => expect(screen.getByTestId("followup-confirmar")).toBeEnabled());
+    await user.click(screen.getByTestId("followup-confirmar"));
+
+    const resultado = await screen.findByTestId("followup-lote-resultado");
+    expect(resultado).toHaveTextContent("2 inscritos, 2 recusados.");
+    const recusas = screen.getByTestId("followup-lote-recusas");
+    expect(recusas).toHaveTextContent("Cliente sem ficha: Negócio sem contato vinculado.");
+    expect(recusas).toHaveTextContent("lead-repetido: Contato já está em um follow-up ativo.");
   });
 
   it("não deixa confirmar antes de ver a prévia", async () => {

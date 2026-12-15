@@ -36,6 +36,12 @@ const CONTATOS = [
   "c0000000-0000-4000-8000-000000000001",
   "c0000000-0000-4000-8000-000000000002",
 ];
+const LEADS = [
+  "a0000000-0000-4000-8000-000000000001",
+  "a0000000-0000-4000-8000-000000000002",
+  "a0000000-0000-4000-8000-000000000003",
+];
+const LEAD_SEM_CONTATO = "a0000000-0000-4000-8000-000000000004";
 
 /** `organizations` — a leitura do fuso da organização. */
 function orgComFuso(timezone: string | null) {
@@ -43,6 +49,27 @@ function orgComFuso(timezone: string | null) {
     select: () => chain,
     eq: () => chain,
     maybeSingle: async () => ({ data: { timezone }, error: null }),
+  };
+  return chain;
+}
+
+/**
+ * `crm_leads` — resolve `contact_id` do negócio NA ORGANIZAÇÃO. Registra os
+ * filtros aplicados para a prova de tenancy (`organization_id` = ORG).
+ */
+function leadsDaOrg(mapa: Record<string, string | null>, filtros?: Array<[string, unknown]>) {
+  let id: string | null = null;
+  const chain = {
+    select: () => chain,
+    eq: (campo: string, valor: unknown) => {
+      filtros?.push([campo, valor]);
+      if (campo === "id" && typeof valor === "string") id = valor;
+      return chain;
+    },
+    maybeSingle: async () => ({
+      data: id !== null && mapa[id] !== undefined ? { contact_id: mapa[id] } : null,
+      error: null,
+    }),
   };
   return chain;
 }
@@ -132,5 +159,131 @@ describe("POST .../enrollments/bulk — fuso (#5411)", () => {
 
     expect(res.status).toBe(201);
     expect(mocks.enroll).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("POST .../enrollments/bulk — lead_ids resolvidos na organização (#5411)", () => {
+  it("resolve crm_leads.contact_id dentro da org e junta negócios do mesmo contato", async () => {
+    const filtros: Array<[string, unknown]> = [];
+    mocks.adminFrom.mockImplementation((tabela: string) => {
+      if (tabela === "organizations") return orgComFuso("America/Sao_Paulo");
+      if (tabela === "crm_leads") {
+        return leadsDaOrg(
+          {
+            [LEADS[0]!]: CONTATOS[0]!,
+            [LEADS[1]!]: CONTATOS[0]!, // mesmo contato do primeiro negócio
+            [LEADS[2]!]: CONTATOS[1]!,
+          },
+          filtros,
+        );
+      }
+      return conversaDoContato();
+    });
+
+    const res = await POST(
+      pedido({
+        contact_ids: undefined,
+        lead_ids: LEADS,
+        ritmo: { fuso: "America/Sao_Paulo" },
+      }),
+    );
+    const body = (await res.json()) as {
+      data: {
+        aceitos: number;
+        recusados: number;
+        itens: Array<{ lead_id?: string; contact_id: string | null; ok: boolean }>;
+      };
+    };
+
+    expect(res.status).toBe(201);
+    expect(body.data.aceitos).toBe(2); // contato repetido juntado
+    expect(body.data.recusados).toBe(0);
+    // A consulta do negócio é presa à organização ativa.
+    expect(filtros).toContainEqual(["organization_id", ORG]);
+    // A inscrição recebe o CONTATO resolvido, não o id do negócio.
+    expect(mocks.enroll).toHaveBeenCalledTimes(2);
+    const contatosInscritos = mocks.enroll.mock.calls.map(
+      (chamada: Array<{ contactId: string }>) => chamada[1].contactId,
+    );
+    expect(contatosInscritos).toEqual(CONTATOS);
+    expect(body.data.itens.map((i) => i.contact_id)).toEqual(CONTATOS);
+  });
+
+  it("negócio sem contato vira recusa com motivo, sem derrubar o lote", async () => {
+    mocks.adminFrom.mockImplementation((tabela: string) => {
+      if (tabela === "organizations") return orgComFuso("America/Sao_Paulo");
+      if (tabela === "crm_leads") {
+        return leadsDaOrg({
+          [LEADS[0]!]: CONTATOS[0]!,
+          [LEAD_SEM_CONTATO]: null,
+        });
+      }
+      return conversaDoContato();
+    });
+
+    const res = await POST(
+      pedido({
+        contact_ids: undefined,
+        lead_ids: [LEADS[0], LEAD_SEM_CONTATO],
+        ritmo: { fuso: "America/Sao_Paulo" },
+      }),
+    );
+    const body = (await res.json()) as {
+      data: {
+        aceitos: number;
+        recusados: number;
+        itens: Array<{ lead_id?: string; contact_id: string | null; ok: boolean; motivo?: string }>;
+      };
+    };
+
+    expect(res.status).toBe(201);
+    expect(body.data.aceitos).toBe(1);
+    expect(body.data.recusados).toBe(1);
+    expect(body.data.itens).toContainEqual({
+      lead_id: LEAD_SEM_CONTATO,
+      contact_id: null,
+      ok: false,
+      motivo: "sem_contato",
+    });
+    expect(mocks.enroll).toHaveBeenCalledTimes(1);
+  });
+
+  it("a prévia com lead_ids também resolve contatos, junta repetidos e lista as recusas", async () => {
+    mocks.adminFrom.mockImplementation((tabela: string) => {
+      if (tabela === "organizations") return orgComFuso("America/Sao_Paulo");
+      if (tabela === "crm_leads") {
+        return leadsDaOrg({
+          [LEADS[0]!]: CONTATOS[0]!,
+          [LEADS[1]!]: CONTATOS[0]!,
+          [LEADS[2]!]: CONTATOS[1]!,
+          [LEAD_SEM_CONTATO]: null,
+        });
+      }
+      return conversaDoContato();
+    });
+
+    const res = await POST(
+      pedido({
+        contact_ids: undefined,
+        lead_ids: [...LEADS, LEAD_SEM_CONTATO],
+        simular: true,
+        ritmo: { fuso: "America/Sao_Paulo" },
+      }),
+    );
+    const body = (await res.json()) as {
+      data: {
+        simulado: boolean;
+        total: number;
+        recusas: Array<{ lead_id?: string; ok: boolean; motivo?: string }>;
+      };
+    };
+
+    expect(res.status).toBe(200);
+    expect(body.data.simulado).toBe(true);
+    expect(body.data.total).toBe(2);
+    expect(body.data.recusas).toEqual([
+      { lead_id: LEAD_SEM_CONTATO, contact_id: null, ok: false, motivo: "sem_contato" },
+    ]);
+    expect(mocks.enroll).not.toHaveBeenCalled();
   });
 });

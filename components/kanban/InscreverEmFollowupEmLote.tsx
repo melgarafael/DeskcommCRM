@@ -46,8 +46,20 @@ type PreviaDoNumero = {
 
 type FluxoPublicado = { id: string; name: string; status: string };
 
+type ItemDoLote = {
+  lead_id?: string;
+  contact_id: string | null;
+  ok: boolean;
+  motivo?: string;
+};
+
 type RespostaSimulacao = {
-  data: { simulado: true; total: number; previa: PreviaDoNumero[] };
+  data: {
+    simulado: true;
+    total: number;
+    previa: PreviaDoNumero[];
+    recusas?: ItemDoLote[];
+  };
 };
 
 type RespostaConfirmacao = {
@@ -55,8 +67,31 @@ type RespostaConfirmacao = {
     aceitos: number;
     recusados: number;
     previa: PreviaDoNumero[];
+    itens?: ItemDoLote[];
   };
 };
+
+type ResumoDoLote = { aceitos: number; recusados: number; itens: ItemDoLote[] };
+
+/** Traduz o código de recusa que a rota devolve para a frase que o operador lê. */
+function textoDoMotivo(motivo: string | undefined, t: (texto: string) => string): string {
+  switch (motivo) {
+    case "sem_contato":
+      return t("Negócio sem contato vinculado.");
+    case "conflict":
+      return t("Contato já está em um follow-up ativo.");
+    case "not_found":
+      return t("Contato não encontrado.");
+    case "flow_not_active":
+      return t("Fluxo de follow-up inativo.");
+    case "flow_not_enrollable":
+      return t("Este fluxo não aceita inscrição em lote.");
+    case "service_channel_not_found":
+      return t("Conecte um número de WhatsApp antes de iniciar o follow-up.");
+    default:
+      return motivo ?? t("Motivo não informado.");
+  }
+}
 
 const ROTA = "/api/v1/ai/followups/enrollments/bulk";
 
@@ -76,9 +111,12 @@ function horaDaVaga(iso: string, fuso: string, tagDoIdioma: string): string {
 export function InscreverEmFollowupEmLote({
   selectedIds,
   onConcluir,
+  tituloDe,
 }: {
   selectedIds: string[];
   onConcluir?: () => void;
+  /** Nome do negócio na seleção — o resumo nomeia quem ficou de fora. */
+  tituloDe?: (leadId: string) => string | undefined;
 }) {
   const t = useT();
   const [aberto, setAberto] = useState(false);
@@ -88,7 +126,7 @@ export function InscreverEmFollowupEmLote({
   const [horaInicio, setHoraInicio] = useState(10);
   const [horaFim, setHoraFim] = useState(18);
   const [previa, setPrevia] = useState<PreviaDoNumero[] | null>(null);
-  const [resumo, setResumo] = useState<{ aceitos: number; recusados: number } | null>(null);
+  const [resumo, setResumo] = useState<ResumoDoLote | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(false);
   const tagDoIdioma = useTagDeIdioma();
@@ -117,7 +155,9 @@ export function InscreverEmFollowupEmLote({
   function corpo(simular: boolean) {
     return {
       pointer_id: escolhido,
-      contact_ids: selectedIds,
+      // A seleção do quadro é por NEGÓCIO; a rota resolve o contato dentro da
+      // organização (#5411).
+      lead_ids: selectedIds,
       ritmo: { por_dia: porDia, hora_inicio: horaInicio, hora_fim: horaFim },
       simular,
     };
@@ -142,9 +182,15 @@ export function InscreverEmFollowupEmLote({
     setCarregando(true);
     try {
       const r = await apiClient.post<RespostaConfirmacao>(ROTA, corpo(false));
-      setResumo({ aceitos: r.data.aceitos, recusados: r.data.recusados });
+      // NÃO chama `onConcluir` aqui (#5411): na barra ele é `onClear`, e limpar
+      // a seleção desmontaria este diálogo antes de o resumo ser lido. A
+      // conclusão só acontece quando o operador fecha o resumo.
+      setResumo({
+        aceitos: r.data.aceitos,
+        recusados: r.data.recusados,
+        itens: r.data.itens ?? [],
+      });
       setPrevia(null);
-      onConcluir?.();
     } catch (e) {
       setErro(e instanceof Error ? e.message : t("Não foi possível inscrever o lote."));
     } finally {
@@ -153,12 +199,14 @@ export function InscreverEmFollowupEmLote({
   }
 
   function fechar(abertoAgora: boolean) {
+    const tinhaResumo = resumo !== null;
     setAberto(abertoAgora);
     if (!abertoAgora) {
       setPrevia(null);
       setResumo(null);
       setErro(null);
     }
+    if (!abertoAgora && tinhaResumo) onConcluir?.();
   }
 
   return (
@@ -184,11 +232,39 @@ export function InscreverEmFollowupEmLote({
           </DialogHeader>
 
           {resumo ? (
-            <p className="text-sm leading-relaxed" data-testid="followup-lote-resultado">
-              {t("{n} inscritos, {r} recusados.")
-                .replace("{n}", String(resumo.aceitos))
-                .replace("{r}", String(resumo.recusados))}
-            </p>
+            <div className="flex flex-col gap-2">
+              <p className="text-sm leading-relaxed" data-testid="followup-lote-resultado">
+                {t("{n} inscritos, {r} recusados.")
+                  .replace("{n}", String(resumo.aceitos))
+                  .replace("{r}", String(resumo.recusados))}
+              </p>
+              {resumo.itens.some((item) => !item.ok) && (
+                <ul
+                  className="flex max-h-48 flex-col gap-1 overflow-y-auto text-sm text-muted-foreground"
+                  data-testid="followup-lote-recusas"
+                >
+                  {resumo.itens
+                    .filter((item) => !item.ok)
+                    .map((item, indice) => {
+                      const rotulo =
+                        (item.lead_id ? tituloDe?.(item.lead_id) : undefined) ??
+                        item.lead_id ??
+                        item.contact_id ??
+                        "";
+                      return (
+                        <li
+                          key={`${rotulo}-${indice}`}
+                          data-testid={`followup-lote-recusa-${item.lead_id ?? item.contact_id ?? indice}`}
+                        >
+                          {t("{item}: {motivo}")
+                            .replace("{item}", rotulo)
+                            .replace("{motivo}", textoDoMotivo(item.motivo, t))}
+                        </li>
+                      );
+                    })}
+                </ul>
+              )}
+            </div>
           ) : (
             <div className="flex flex-col gap-3">
               <label className="flex flex-col gap-1 text-sm">
