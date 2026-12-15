@@ -37,6 +37,9 @@ import { POST } from "@/app/api/v1/webhooks/meta/[token]/route";
 import { podarMarcasDosEfeitos, reivindicarEfeitos } from "@/lib/channels/meta/efeitos-da-entrada";
 import { retomarEntregasDaMeta } from "@/lib/channels/meta/retomar-entregas";
 import { MAX_TENTATIVAS } from "@/lib/channels/reprocessar-arquivo-de-webhook";
+import { lerEnvelopeMeta } from "@/lib/channels/meta/envelope";
+import { ingestMetaInbound } from "@/lib/channels/meta/ingest";
+import { parseMetaWebhook, type InboundMessageEvent } from "@/lib/channels/meta/webhook";
 import {
   MENSAGEM_DO_NUMERO_OFICIAL_INTERROMPIDA,
   MENSAGEM_DO_NUMERO_OFICIAL_QUE_NAO_ENTROU,
@@ -61,6 +64,8 @@ const CLIENTE = "5511900006301";
 
 /** `depoisDe`: a próxima escrita que casar "derruba o processo" depois de gravar. */
 const queda: { depoisDe: RegExp | null; caiu: boolean } = { depoisDe: null, caiu: false };
+/** Enquanto ligado, a consulta que contém `trecho` falha com `codigo`. */
+let desvio: { trecho: string | string[]; codigo: string } | null = null;
 const INSERT_DA_MENSAGEM = /insert\s+into\s+("?public"?\.)?"?messages"?/i;
 const INSERT_DA_MARCA = /insert\s+into\s+("?public"?\.)?"?efeitos_da_entrada"?/i;
 
@@ -169,6 +174,10 @@ const bloqueado = async () =>
   (await pool.query("select is_blocked from contacts where organization_id=$1", [ORG])).rows.map(
     (x: { is_blocked: boolean }) => x.is_blocked,
   );
+const corposDosAvisos = async () =>
+  (await pool.query("select body from agent_inbox_items where organization_id=$1 and kind='event_dead'", [ORG])).rows
+    .map((x: { body: string }) => x.body)
+    .join("\n");
 const avisos = async () =>
   (await pool.query("select title from agent_inbox_items where organization_id=$1 and kind='event_dead' order by title", [ORG]))
     .rows.map((x: { title: string }) => x.title);
@@ -177,6 +186,10 @@ beforeAll(async () => {
   const client = {
     query: async (sql: string, valores?: unknown[]) => {
       if (queda.caiu) return new Promise(() => undefined); // o processo morreu: nada mais volta
+      // Leitura que falha (gatilho só recusa escrita): a consulta que contém o trecho lança.
+      if (desvio && [desvio.trecho].flat().every((t) => sql.includes(t))) {
+        throw Object.assign(new Error("recusa do teste"), { code: desvio.codigo });
+      }
       const r = await pool.query(sql, valores);
       if (queda.depoisDe && queda.depoisDe.test(sql)) {
         queda.depoisDe = null;
@@ -199,6 +212,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
+  desvio = null;
   queda.depoisDe = null;
   queda.caiu = false;
   vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -687,5 +701,83 @@ describe("#6301: o replay nos caminhos de erro", () => {
     expect((await entregar(corpoDe("wamid.T15"))).corpo.outcomes).toEqual(["ingested"]);
     expect(await estado("wamid.T15")).toMatchObject({ despachos: 1, marca: "concluida" });
     expect(await arquivo()).toEqual([]);
+  });
+});
+
+describe("#6301: sem retomada, a marca não segura os efeitos; e o que a Central lê", () => {
+  afterEach(semRecusa);
+
+  it("sem retomada (a entrada do Datafy): a marca instável não impede os efeitos", async () => {
+    const leitura = lerEnvelopeMeta(corpoDe("wamid.D1"));
+    if (!leitura.ok) throw new Error("corpo de teste fora do contrato");
+    const [e] = parseMetaWebhook(leitura.envelope).filter((x): x is InboundMessageEvent => x.kind === "inbound_message");
+    await recusarEm("efeitos_da_entrada", "insert", "57014");
+    const r = await ingestMetaInbound(banco.client as never, e!, { organizationId: ORG, channelSessionId: SESSAO });
+    expect(r).toMatchObject({ status: "ingested", efeitos: "concluidos" });
+    expect(await estado("wamid.D1")).toMatchObject({ despachos: 1, carimbada: true, marca: "nenhuma" });
+  });
+
+  it("arquivo e marca recusados na mesma entrega da Meta: os efeitos rodam como antes", async () => {
+    await recusarEm("webhook_events_log", "insert", "P0001", "new.status = 'received'");
+    await pool.query(`create or replace function public.teste_recusa_marca2() returns trigger language plpgsql as $$
+      begin raise exception 'recusa do teste' using errcode = '57014'; end $$`);
+    await pool.query(
+      "create trigger teste_recusa_marca2 before insert on public.efeitos_da_entrada for each row execute function public.teste_recusa_marca2()",
+    );
+    try {
+      expect((await entregar(corpoDe("wamid.D2"))).corpo.outcomes).toEqual(["ingested"]);
+      expect(await estado("wamid.D2")).toMatchObject({ despachos: 1, carimbada: true, marca: "nenhuma" });
+      expect(await arquivo()).toEqual([]);
+    } finally {
+      await pool.query("drop trigger if exists teste_recusa_marca2 on public.efeitos_da_entrada");
+    }
+  });
+
+  it("o cliente volta a uma conversa já carimbada: a retomada da mensagem nova avança a janela", async () => {
+    const antiga = String(Math.floor(Date.now() / 1000) - 3600);
+    expect((await entregar(corpoDe("wamid.V0", "oi", antiga))).corpo.outcomes).toEqual(["ingested"]);
+    const antes = (await pool.query("select last_inbound_at from conversations where organization_id=$1", [ORG])).rows[0];
+    await entregarECair(corpoDe("wamid.V9"), INSERT_DA_MARCA);
+    await rodarOReplay();
+    const depois = (await pool.query("select last_inbound_at from conversations where organization_id=$1", [ORG])).rows[0];
+    expect(new Date(depois.last_inbound_at).getTime()).toBeGreaterThan(new Date(antes.last_inbound_at).getTime());
+  });
+
+  it("a leitura da mensagem falha na vencida: a linha fica para a rodada seguinte, sem aviso falso de que não entrou", async () => {
+    await caiDepoisDoArquivo(corpoDe("wamid.R1"));
+    desvio = { trecho: '"external_id"=', codigo: "57014" };
+    expect(await rodarOReplay("7 hours")).toMatchObject({ processadas: 0, ainda_falhando: 1 });
+    expect(await avisos()).toEqual([]);
+    expect((await linhaDoArquivo())[0]).toMatchObject({ status: "received", error_message: expect.stringContaining("mensagem não lida") });
+  });
+
+  it("a leitura da sessão falha: a linha fica para a rodada seguinte", async () => {
+    await caiDepoisDoArquivo(corpoDe("wamid.R2"));
+    desvio = { trecho: ["channel_sessions", '"provider"='], codigo: "57014" };
+    expect(await rodarOReplay()).toMatchObject({ processadas: 0, ainda_falhando: 1 });
+    expect((await linhaDoArquivo())[0]).toMatchObject({ status: "received", error_message: expect.stringContaining("sessão não lida") });
+  });
+
+  it("falha permanente no replay: a linha fecha e a Central avisa que a mensagem não entrou", async () => {
+    await caiDepoisDoArquivo(corpoDe("wamid.R3"));
+    await recusarEm("messages", "insert", "P0001");
+    expect(await rodarOReplay()).toMatchObject({ processadas: 1 });
+    expect(await avisos()).toEqual([MENSAGEM_DO_NUMERO_OFICIAL_QUE_NAO_ENTROU.titulo]);
+    expect(await corposDosAvisos()).toContain("a mensagem não entrou dentro da janela de reprocessamento");
+  });
+
+  it("o motivo que a Central mostra: interrompida na janela, e vencida com a mensagem gravada", async () => {
+    await entregarECair(corpoDe("wamid.R4"), INSERT_DA_MARCA);
+    await rodarOReplay();
+    expect(await corposDosAvisos()).toContain(
+      "a entrega caiu no meio dos efeitos da mensagem; só o que é seguro repetir foi refeito",
+    );
+    await pool.query("delete from agent_inbox_items where organization_id=$1", [ORG]);
+    await entregarECair(corpoDe("wamid.R5"), INSERT_DA_MARCA);
+    await rodarOReplay("7 hours");
+    expect(await avisos()).toEqual([MENSAGEM_DO_NUMERO_OFICIAL_SEM_ATENDIMENTO.titulo]);
+    expect(await corposDosAvisos()).toContain(
+      "passou da janela de reprocessamento com a mensagem gravada e os efeitos sem fim",
+    );
   });
 });

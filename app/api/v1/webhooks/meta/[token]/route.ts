@@ -244,7 +244,12 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
       // resolvia a sessão só pelo `phone_number_id` do payload — e duas
       // organizações com o mesmo número faziam a mensagem ser descartada para
       // as duas, com 200 na resposta (issue #236).
-      const r = await ingestMetaInbound(admin, e, { organizationId: session.organizationId });
+      const r = await ingestMetaInbound(
+        admin,
+        e,
+        { organizationId: session.organizationId },
+        { retomadaDisponivel: arquivoId !== null },
+      );
       desfechos.push(r.status);
       anotarFalha("mensagem", r);
       // `duplicate` não fecha: pode ser a reentrega de uma entrega que caiu

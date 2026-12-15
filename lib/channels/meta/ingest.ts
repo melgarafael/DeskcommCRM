@@ -251,7 +251,16 @@ export async function ingestMetaInbound(
    * agente horas depois, só o que é seguro repetir. Quem passa `vencida` só
    * chama para mensagem que já está gravada.
    */
-  opcoes: { retomada?: "na_janela" | "vencida" } = {},
+  opcoes: {
+    retomada?: "na_janela" | "vencida";
+    /**
+     * A entrega está no arquivo e o `webhook-replay` a retoma se ela não fechar
+     * (a rota da Meta, com `arquivarEntregaAceita` bem-sucedido). Só com isso a
+     * falha da marca pode pedir a reentrega: sem retomada (Datafy, ou arquivo
+     * recusado), ninguém viria rodar os efeitos depois.
+     */
+    retomadaDisponivel?: boolean;
+  } = {},
 ): Promise<IngestOutcome> {
   let sessao: { id: string; organization_id: string } | null;
   if (dono.channelSessionId) {
@@ -386,21 +395,33 @@ export async function ingestMetaInbound(
   const messageId = (inserida as { id: string } | null)?.id ?? "";
   // A reivindicação dos efeitos vem logo depois do INSERT (#6301).
   //   - sem a tabela (migration 9725 não aplicada): os efeitos rodam como antes;
-  //   - outra falha do banco: `failed` transitória. A rota pede a reentrega, a
-  //     reentrega vira `duplicate`, e o replay acha a mensagem sem marca e roda
-  //     tudo UMA vez, uns minutos depois. Rodar agora sem a marca deixaria a
-  //     retomada repetir os efeitos se o processo caísse no meio deles.
+  //   - outra falha do banco, COM retomada: `failed` transitória. A rota pede a
+  //     reentrega, a reentrega vira `duplicate`, e o replay acha a mensagem sem
+  //     marca e roda tudo UMA vez, uns minutos depois. Rodar agora sem a marca
+  //     deixaria a retomada repetir os efeitos se o processo caísse no meio;
+  //   - outra falha do banco, SEM retomada: os efeitos rodam como antes. Sem
+  //     ninguém para retomar, ninguém repete, e pedir a reentrega só faria a
+  //     reentrega virar `duplicate` e a mensagem ficar sem efeito nenhum.
+  const temRetomada = Boolean(opcoes.retomada) || opcoes.retomadaDisponivel === true;
   let semMarca = !messageId;
   if (messageId) {
     let reivindicacao: Awaited<ReturnType<typeof reivindicarEfeitos>>;
     try {
       reivindicacao = await reivindicarEfeitos(admin, orgId, messageId);
     } catch (err) {
-      return {
-        status: "failed",
-        reason: `marca_dos_efeitos: ${err instanceof Error ? err.message : "sem resposta"}`,
-        transitoria: true,
-      };
+      if (temRetomada) {
+        return {
+          status: "failed",
+          reason: `marca_dos_efeitos: ${err instanceof Error ? err.message : "sem resposta"}`,
+          transitoria: true,
+        };
+      }
+      logger.warn("[meta.ingest] marca dos efeitos não gravada, sem retomada: os efeitos rodam como antes", {
+        organization_id: orgId,
+        message_id: messageId,
+        detail: err instanceof Error ? err.message.slice(0, 160) : "sem resposta",
+      });
+      reivindicacao = "sem_tabela";
     }
     if (reivindicacao === "de_outro") {
       return { status: "ingested", messageId, conversationId: conversationId as string, efeitos: "de_outro" };
