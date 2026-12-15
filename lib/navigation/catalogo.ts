@@ -1297,7 +1297,8 @@ export const NAV_CATALOG = [
     // configuração tem superfície" (docs/doctrine/restricao-de-canal.md).
     href: "/app/settings/automacoes",
     label: "Automações",
-    description: "O freio único do passo em que a IA escolhe entre as opções de uma regra, para a empresa inteira.",
+    description:
+      "As chaves da empresa que decidem quando a IA consulta o modelo: a decisão em regras e a nota das conversas da equipe.",
     icon: "FlowArrow",
     group: "organizacao",
     section: "Sua empresa",

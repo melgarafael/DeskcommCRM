@@ -54,7 +54,10 @@ beforeEach(() => {
   estado.instalado = true;
   estado.ligadas = new Set([ORG]);
   estado.auditou.mockReset();
-  estado.banco = bancoFalsoDaHotelaria();
+  estado.banco = bancoFalsoDaHotelaria({
+    // Simulate a PostgREST row cap after filtering the reminder history.
+    selectPage: (table, rows) => ({ data: table === "event_log" ? rows.slice(0, 1) : rows, error: null }),
+  });
   const banco = estado.banco;
   banco.semear("automation_rules", [
     {
@@ -69,8 +72,7 @@ beforeEach(() => {
     { id: HOTEL_SP, organization_id: ORG, fuso: "America/Sao_Paulo", ativa: true },
     { id: HOTEL_LISBOA, organization_id: ORG, fuso: "Europe/Lisbon", ativa: true },
   ]);
-  // O `emit_event` do dublê grava no `event_log` como o banco grava — com o
-  // `payload->>rule_id` à mão, que é a coluna que a rota filtra.
+  // Expose the JSON fields used by PostgREST filters on previously emitted events.
   banco.responderRpc((nome, args) => {
     if (nome !== "emit_event") return { data: null, error: { message: `rpc inesperada ${nome}` } };
     const payload = args.p_payload as Record<string, unknown>;
@@ -82,6 +84,8 @@ beforeEach(() => {
         entity_id: args.p_entity_id,
         payload,
         "payload->>rule_id": payload.rule_id,
+        "payload->>reserva_id": payload.reserva_id,
+        "payload->>data_alvo": payload.data_alvo,
       },
     ]);
     return { data: "ev", error: null };
@@ -132,6 +136,22 @@ describe("cron hotelaria-data-da-estadia", () => {
     expect(estado.auditou).not.toHaveBeenCalled();
   });
 
+  it("does not repeat a reminder when an earlier booking for the same guest fills the page", async () => {
+    const { banco } = estado;
+    banco.semear("hotelaria_reservas", [reserva("original")]);
+    expect((await rodar()).emitidos).toBe(1);
+    await banco.cliente
+      .from("hotelaria_reservas")
+      .update({ status: "cancelada" })
+      .eq("organization_id", ORG)
+      .eq("id", "original");
+    banco.semear("hotelaria_reservas", [reserva("replacement")]);
+
+    expect((await rodar()).emitidos).toBe(1);
+    expect((await rodar()).emitidos).toBe(0);
+    expect(emissoes()).toHaveLength(2);
+  });
+
   it("mudar a chegada rearma o aviso", async () => {
     estado.banco.semear("hotelaria_reservas", [reserva("amanha")]);
     await rodar();
@@ -150,6 +170,7 @@ describe("cron hotelaria-data-da-estadia", () => {
     expect(r.emitidos).toBe(1);
     expect(emissoes()).toHaveLength(2);
     expect((emissoes()[1]!.args.p_payload as Record<string, unknown>).data_alvo).toBe("2026-12-22");
+    expect((await rodar()).emitidos).toBe(0);
   });
 
   it("reserva cancelada não recebe aviso de estadia", async () => {

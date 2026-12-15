@@ -43,6 +43,7 @@ import { TEXTOS_APARENCIA } from "./aparencia";
 import { TEXTOS_ATALHOS_EXTERNOS } from "./atalhos-externos";
 import { TEXTOS_PROSPECCAO_ARQUIVO_DA_ABORDAGEM } from "./prospeccao-arquivo-da-abordagem";
 import { TEXTOS_CONTRATACAO } from "./contratacao";
+import { TEXTOS_INDICACAO } from "./indicacao";
 import { TEXTOS_MCP_AGENTES } from "./mcp-agentes";
 import { TEXTOS_MCP_OAUTH } from "./mcp-oauth";
 import { TEXTOS_TABELA_DE_VALORES } from "./tabela-de-valores";
@@ -225,6 +226,7 @@ export const DICIONARIO: Traducoes = {
   "A conexão pelo Facebook não está configurada nesta instalação. Quem administra cadastra o App ID, o Configuration ID e a chave secreta em Admin › API Oficial (Meta).": { es: "La conexión por Facebook no está configurada en esta instalación. Quien administra registra el App ID, el Configuration ID y la clave secreta en Admin › API Oficial (Meta)." },
   "A Meta não aceitou a conexão:": { es: "Meta no aceptó la conexión:" },
   ...TEXTOS_CONTRATACAO,
+  ...TEXTOS_INDICACAO,
   ...TEXTOS_MCP_AGENTES,
   ...TEXTOS_MCP_OAUTH,
   ...TEXTOS_TABELA_DE_VALORES,
@@ -3031,6 +3033,9 @@ export const DICIONARIO: Traducoes = {
   Responder: { es: "Responder" },
   "Nota interna": { es: "Nota interna" },
   "Escreva uma mensagem…": { es: "Escribe un mensaje…" },
+  // O rótulo curto das larguras em que o completo não cabe (#6181). Mesma
+  // frase-chave do `aria-label` do campo: encurtar não muda o que ele diz.
+  "Mensagem…": { es: "Mensaje…" },
   "Escreva uma nota interna… (só o time vê)": {
     es: "Escribe una nota interna… (solo la ve el equipo)",
   },
@@ -6535,6 +6540,15 @@ export const DICIONARIO: Traducoes = {
   },
   "Cada retomada de conversa parece a primeira: o agente não sabe o que aconteceu antes.": {
     es: "Cada vez que se retoma una conversación parece la primera: el agente no sabe qué pasó antes.",
+  },
+  "Dar nota às conversas da equipe": {
+    es: "Puntuar las conversaciones del equipo",
+  },
+  "Lê as conversas que a sua equipe conduz sem o agente e anota compromissos, objeções e a chance de compra do negócio.": {
+    es: "Lee las conversaciones que tu equipo lleva sin el agente y anota compromisos, objeciones y la probabilidad de compra del negocio.",
+  },
+  "As conversas que a equipe conduz ficam sem nota de chance de compra, e o Radar não as enxerga.": {
+    es: "Las conversaciones que lleva el equipo quedan sin puntuación de probabilidad de compra, y el Radar no las ve.",
   },
   "Indexar o seu material": {
     es: "Indexar tu material",
@@ -12066,6 +12080,15 @@ export const DICIONARIO: Traducoes = {
   "Imagem removida. O contato volta a usar a foto do WhatsApp.": {
     es: "Imagen quitada. El contacto vuelve a usar la foto de WhatsApp.",
   },
+  // #6287 — o botão que pede a foto do WhatsApp agora e a explicação quando a
+  // foto é manual (o cron não sobrescreve 'manual').
+  "Atualizar foto do WhatsApp": { es: "Actualizar foto de WhatsApp" },
+  "Atualização pedida. A foto do WhatsApp será buscada na próxima varredura.": {
+    es: "Actualización solicitada. La foto de WhatsApp se buscará en el próximo barrido.",
+  },
+  "A foto atual foi enviada pela equipe. O WhatsApp não sobrescreve uma imagem enviada pela equipe; remova a imagem para voltar à foto do WhatsApp.": {
+    es: "La foto actual fue enviada por el equipo. WhatsApp no sobrescribe una imagen enviada por el equipo; quita la imagen para volver a la foto de WhatsApp.",
+  },
   "edição bloqueada.": { es: "edición bloqueada." },
   "Visão geral": { es: "Resumen" },
   "Última atividade": { es: "Última actividad" },
@@ -14459,7 +14482,7 @@ export const DICIONARIO: Traducoes = {
   "Excluindo…": { es: "Eliminando…" },
   "Excluir contato": { es: "Eliminar contacto" },
   "Excluir contato?": { es: "¿Eliminar contacto?" },
-  "Fluxo de follow-up": { es: "Flujo de follow-up" },
+  "Fluxo de follow-up": { es: "Flujo de seguimiento" },
   "Fluxo excluído.": { es: "Flujo eliminado." },
   "Iniciar conversa com": { es: "Iniciar conversación con" },
   "Iniciar conversa no Inbox": { es: "Iniciar conversación en el Inbox" },
@@ -25083,6 +25106,20 @@ export const DICIONARIO: Traducoes = {
   // gatilho do fluxo e com as etapas do funil; a caixa diz isso.
   "Buscar por nome ou gatilho…": { es: "Buscar por nombre o disparador…" },
   "Buscar por nome ou etapa…": { es: "Buscar por nombre o etapa…" },
+  // #5348 — chave por empresa, teto diário e fila da nota nas conversas da equipe.
+  "As chaves da empresa que decidem quando a IA consulta o modelo: a decisão em regras e a nota das conversas da equipe.": {
+    es: "Las claves de la empresa que deciden cuándo la IA consulta al modelo: la decisión en reglas y la nota de las conversaciones del equipo.",
+  },
+  "Não consegui ler agora o estado destas chaves. Enquanto elas não puderem ser lidas, nenhum passo a IA decide consulta o modelo e a nota das conversas da equipe não lê nada. Recarregue a página; se continuar, avise quem cuida da instalação.": {
+    es: "No pude leer ahora el estado de estas claves. Mientras no se puedan leer, ningún paso la IA decide consulta al modelo y la nota de las conversaciones del equipo no lee nada. Recarga la página; si continúa, avisa a quien administra la instalación.",
+  },
+  "Cada leitura gasta IA e manda a conversa da equipe para o provedor. Desligada, a rotina agendada não lê nada. Ligada, a empresa lê até {teto} conversas por dia.": {
+    es: "Cada lectura gasta IA y envía la conversación del equipo al proveedor. Desactivada, la rutina programada no lee nada. Activada, la empresa lee hasta {teto} conversaciones por día.",
+  },
+  "Nota nas conversas da equipe": { es: "Nota en las conversaciones del equipo" },
+  "Lê as conversas que a sua equipe conduz sem o agente e anota compromissos, objeções e a chance de compra do negócio. Cada leitura gasta IA; a empresa liga por conta própria e há teto diário de leituras.": {
+    es: "Lee las conversaciones que tu equipo conduce sin el agente y anota compromisos, objeciones y la probabilidad de compra del negocio. Cada lectura gasta IA; la empresa la activa por su cuenta y hay un tope diario de lecturas.",
+  },
   // Módulo opcional Feegow (#4783).
   "Feegow": { es: "Feegow" },
   "Consulta horários e marca consultas particulares na agenda Feegow.": {
@@ -25167,6 +25204,33 @@ export const DICIONARIO: Traducoes = {
   "Abrir agenda Feegow": { es: "Abrir la agenda de Feegow" },
   "Consulte a equipe responsável pela agenda da clínica.": { es: "Consulta con el equipo responsable de la agenda de la clínica." },
   "Consultar locais de atendimento": { es: "Consultar consultorios" },
+  // #5411 — inscrição em lote pela barra do quadro.
+  "Inscrever em follow-up…": { es: "Inscribir en seguimiento…" },
+  "Inscrever em follow-up": { es: "Inscribir en seguimiento" },
+  "O início de cada inscrição é distribuído por número e por dia, a partir de amanhã, no fuso da organização. Veja a prévia antes de confirmar.": {
+    es: "El inicio de cada inscripción se distribuye por número y por día, a partir de mañana, en la zona horaria de la organización. Consulta la vista previa antes de confirmar.",
+  },
+  "Por dia": { es: "Por día" },
+  "Hora inicial": { es: "Hora inicial" },
+  "Hora final": { es: "Hora final" },
+  "Confirmar inscrição": { es: "Confirmar inscripción" },
+  "{n} inscritos, {r} recusados.": { es: "{n} inscritos, {r} rechazados." },
+  "{item}: {motivo}": { es: "{item}: {motivo}" },
+  "Negócio sem contato vinculado.": { es: "Negocio sin contacto vinculado." },
+  "Contato já está em um follow-up ativo.": { es: "El contacto ya está en un seguimiento activo." },
+  "Fluxo de follow-up inativo.": { es: "Flujo de seguimiento inactivo." },
+  "Este fluxo não aceita inscrição em lote.": { es: "Este flujo no acepta inscripción en lote." },
+  "Motivo não informado.": { es: "Motivo no informado." },
+  "{n} contatos em {numero}: {porDia} por dia, {dias} dia(s), a partir de {inicio}.": {
+    es: "{n} contactos en {numero}: {porDia} por día, {dias} día(s), a partir de {inicio}.",
+  },
+  "Não foi possível calcular a prévia.": { es: "No se pudo calcular la vista previa." },
+  "Não foi possível carregar os fluxos.": { es: "No se pudieron cargar los flujos." },
+  "Não foi possível inscrever o lote.": { es: "No se pudo inscribir el lote." },
+  "Fuso horário inexistente.": { es: "Zona horaria inexistente." },
+  "Não foi possível ler o fuso da organização.": {
+    es: "No se pudo leer la zona horaria de la organización.",
+  },
   // #5355/#5410 — o seletor da faixa da nota: «Faixa» é o nome do campo e
   // «Escolha a faixa» é o vazio do seletor. «Rango» é o termo usado no CRM
   // em espanhol para a faixa de uma nota, não a tradução de palavra isolada.

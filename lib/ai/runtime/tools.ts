@@ -36,6 +36,7 @@ import { catalogEntry, deCapacidadeDesligada, deModuloDesligado } from "@/lib/mc
 import type { CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 import type { ModuloOpcional } from "@/lib/instalacao/modulos";
 import { higienizarUuidsDeAterro } from "@/lib/mcp/uuid-de-aterro";
+import { higienizarEmailsDeAterro } from "@/lib/mcp/email-de-aterro";
 import { recusaDeCapacidadeParaOModelo } from "@/lib/mcp/recusa-para-o-modelo";
 import { tamanhoDoResultado } from "@/lib/mcp/resultado-bytes";
 import { abreAvisoDeBuscaVazia, buscaVaziaAVisar } from "@/lib/ai/agents/aviso-de-busca-vazia";
@@ -310,7 +311,15 @@ function wrapMcpTool(
         def.inputSchema as Record<string, z.ZodTypeAny>,
         (args ?? {}) as Record<string, unknown>,
       );
-      const argsRecord = higiene.limpos;
+      // O irmão do uuid (#6253): um `@example.com` num campo opcional é o "não
+      // sei" do modelo, e a recusa `convidado_fora_da_equipe` que ele compra
+      // antes de reservar fecha o turno sem marcar nada. Ver
+      // `lib/mcp/email-de-aterro.ts`.
+      const higieneEmail = higienizarEmailsDeAterro(
+        def.inputSchema as Record<string, z.ZodTypeAny>,
+        higiene.limpos,
+      );
+      const argsRecord = higieneEmail.limpos;
       if ("lead_id" in argsRecord) {
         const traduzido = await leadIdDoContatoDoTurno(
           input.supabase,
@@ -350,6 +359,12 @@ function wrapMcpTool(
         logger.info("uuid de aterro descartado do payload da tool", {
           tool: def.name,
           campos: higiene.descartados.join(","),
+        });
+      }
+      if (higieneEmail.descartados.length > 0) {
+        logger.info("e-mail de aterro descartado do payload da tool", {
+          tool: def.name,
+          campos: higieneEmail.descartados.join(","),
         });
       }
       // O registro de uma criação de negócio que seguiu sem item conferido

@@ -903,6 +903,18 @@ const DA_EMPRESA: RecursoOpcional[] = [
     ler: peloSettings((s) => capacidadesLigadas(s, []).includes("capacidade_do_produto")),
   },
   {
+    id: "nota_da_equipe",
+    nome: "Nota nas conversas da equipe",
+    oQueFaz:
+      "Lê as conversas que a sua equipe conduz sem o agente e anota compromissos, objeções e a chance de compra do negócio. Cada leitura gasta IA; a empresa liga por conta própria e há teto diário de leituras.",
+    nivel: "organizacao",
+    padrao: "desligado",
+    quemDecide: "manager",
+    href: "/app/settings/automacoes",
+    capacidade: "nota_da_equipe",
+    ler: peloSettings((s) => capacidadesLigadas(s, []).includes("nota_da_equipe")),
+  },
+  {
     id: "propostas_da_empresa",
     nome: "Proposta comercial da empresa",
     oQueFaz: "Com o módulo do servidor ligado, a empresa liga as propostas para si.",

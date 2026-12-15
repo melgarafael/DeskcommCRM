@@ -73,7 +73,7 @@
  */
 // O vocabulário mora em `./provedores.ts` (é dele que a união de provedores
 // com chave deriva); reexportado aqui para quem já importava de onde a política nasceu.
-import { FRASES_DE_SEM_SALDO } from "@/lib/agent-engine/queue/espera-de-saldo";
+import { FRASES_DE_SEM_SALDO } from "@/lib/agent-engine/queue/frases-de-sem-saldo";
 
 import { PROVEDOR_POR_ASSINATURA } from "./provedores";
 

@@ -23,6 +23,7 @@ import { tamanhoDoResultado } from "./resultado-bytes";
 import { allTools } from "./tools";
 import { catalogEntry, deCapacidadeDesligada, deModuloDesligado } from "./tools/catalog";
 import { higienizarUuidsDeAterro } from "./uuid-de-aterro";
+import { higienizarEmailsDeAterro } from "./email-de-aterro";
 import type { McpContext } from "./types";
 
 const SERVER_NAME = "deskcomm-crm";
@@ -100,7 +101,15 @@ export function createMcpServer(
           tool.inputSchema as Record<string, z.ZodTypeAny>,
           (rawArgs ?? {}) as Record<string, unknown>,
         );
-        const args = higiene.limpos;
+        // O irmão do uuid (#6253), pelo mesmo motivo: um `@example.com` em
+        // campo opcional é o "não sei" do modelo e compra a recusa
+        // `convidado_fora_da_equipe` antes de reservar. Ver
+        // `lib/mcp/email-de-aterro.ts`.
+        const higieneEmail = higienizarEmailsDeAterro(
+          tool.inputSchema as Record<string, z.ZodTypeAny>,
+          higiene.limpos,
+        );
+        const args = higieneEmail.limpos;
         const argsAudit = tool.redigirParaAuditoria ? tool.redigirParaAuditoria(args) : args;
         const ctx: McpContext = {
           ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
