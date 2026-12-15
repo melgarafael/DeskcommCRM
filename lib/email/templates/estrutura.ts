@@ -11,7 +11,7 @@ function escaparHtml(valor: string): string {
 }
 
 interface OpcoesDaEstrutura {
-  idioma?: Idioma;
+  idioma?: string;
   preheader?: string;
 }
 
