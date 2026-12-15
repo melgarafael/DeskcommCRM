@@ -4882,6 +4882,17 @@ Prova de 11 de dezembro de 2026, com a versão compilada do app e Supabase local
 - Negócio que já tem rascunho oferece abrir, descartar e criar outro, ou cancelar (`evidence/propostas-nova-proposta/4-rascunho-existente.png`).
 - Descartar pede confirmação na janela do sistema (`evidence/propostas-nova-proposta/5-descartar.png`).
 
+### Modelo de proposta: layout HTML da empresa
+
+Prova de 12 de dezembro de 2026, com a versão compilada do app e Supabase local.
+
+- A lista de modelos leva ao editor, onde fica o layout HTML (`evidence/proposta-html/1-lista-de-modelos.png`).
+- HTML com `<script>` é recusado ao salvar, e a tela diz qual elemento não é permitido (`evidence/proposta-html/2-recusa-script.png`).
+- Com um negócio escolhido, a tela gera a prévia e oferece abrir o PDF (`evidence/proposta-html/3-previa-gerada.png`).
+- O PDF traz os dados do negócio e mostra `[a definir]` no que falta (`evidence/proposta-html/previa-com-negocio-pag1.png`).
+
+**Não provado:** a imagem Docker completa. Nesta prova, o renderizador rodou fora do contêiner.
+
 ## J77 — Hotelaria: instalar, ligar, cadastrar o hotel e a reserva chegar na conversa `[P0]` (2026-12-11)
 
 Módulo opcional `hotelaria` (ADR-0002, migration 9636; PR #5644). Guia de quem conecta um PMS:
