@@ -67,6 +67,7 @@ export type DonoDoCampo =
 export const ESCOPO_DAS_ESCRITAS: Readonly<Record<string, Readonly<Record<string, DonoDoCampo>>>> = {
   // Amigo não usa escritaDelegadaAoContato. A ponte confere vínculos atuais;
   // o handler repete a autorização no domínio antes de acessar o provedor.
+  crm_feegow_marcar_consulta: { contact_id: "contato", connection_id: "configuracao" },
   crm_amigo_patient_create: { connection_id: "configuracao", contact_id: "contato", insurance_id: "recurso_amigo" },
   crm_amigo_patient_update: { connection_id: "configuracao", contact_id: "contato", patientId: "paciente_amigo", insurance_id: "recurso_amigo" },
   crm_amigo_link_patient: { connection_id: "configuracao", contact_id: "contato", patient_id: "selecao_amigo", lead_id: "negocio_do_contato" },

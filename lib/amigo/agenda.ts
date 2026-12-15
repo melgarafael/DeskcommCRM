@@ -7,8 +7,12 @@ import { roleAtLeast } from "@/lib/auth/types";
 import { executeAmigo, type AmigoContext, type AmigoResult } from "./service";
 import { AmigoDomainError } from "./access";
 import type { AmigoOperation } from "./contracts";
-import { moduloLigado } from "@/lib/instalacao/modulos";
+import { modulosLigados } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
+
+export const FEEGOW_AGENDA_PATH = "/app/integrations/feegow?aba=agenda";
+export const FEEGOW_CONTEXT_REQUIRED =
+  "Esta clínica usa o Feegow. Consulte horários e faça novas marcações pelo Feegow.";
 
 export const AMIGO_AGENDA_PATH = "/app/integrations/amigo";
 export const AMIGO_CONTEXT_REQUIRED = `Esta agenda usa o Amigo. Selecione paciente, unidade, atendimento e médico nas ferramentas Amigo ou em ${AMIGO_AGENDA_PATH} e escolha uma vaga retornada pelo provedor.`;
@@ -34,6 +38,7 @@ export interface AgendaConnection {
 }
 export type AgendaAuthority =
   | { provider: "local" }
+  | { provider: "feegow"; connectionId: string }
   | { provider: "amigo"; connectionId: string; connection?: AgendaConnection };
 
 /**
@@ -43,8 +48,7 @@ export type AgendaAuthority =
  * gestão, e um atendente marcando na agenda local de uma clínica que usa o Amigo
  * seria o pior desfecho. Lê só metadados — nunca a credencial.
  *
- * Com o módulo `amigo` desligado na instalação, a resposta é sempre `local` e
- * nenhuma tabela do módulo é consultada.
+ * Com os módulos externos desligados, devolve `local` sem consultar as tabelas deles.
  */
 export async function agendaAuthority(
   _db: SupabaseClient,
@@ -74,7 +78,20 @@ export async function agendaAuthority(
     return { provider: "local" };
   }
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "amigo"))) return { provider: "local" };
+  const modulos = await modulosLigados(admin);
+  if (modulos.includes("feegow")) {
+    const { data, error } = await admin
+      .from("feegow_conexoes")
+      .select("id")
+      .eq("organization_id", org)
+      .eq("ativa", true)
+      .contains("agenda", { agenda_principal: true })
+      .maybeSingle();
+    if (error && error.code !== "42P01" && error.code !== "PGRST205")
+      throw new ApiError(503, "agenda_provider_unavailable", undefined, "agenda");
+    if (data) return { provider: "feegow", connectionId: String(data.id) };
+  }
+  if (!modulos.includes("amigo")) return { provider: "local" };
   const { data, error } = await admin
     .from("amigo_connections")
     .select("id,active,timezone,default_place_id")
@@ -103,6 +120,16 @@ export async function agendaAuthority(
 }
 
 export function providerContext(authority: AgendaAuthority) {
+  if (authority.provider === "feegow")
+    return {
+      provider: "feegow" as const,
+      provider_context: {
+        connection_id: authority.connectionId,
+        path: FEEGOW_AGENDA_PATH,
+        required: [],
+        instruction: FEEGOW_CONTEXT_REQUIRED,
+      },
+    };
   return authority.provider === "amigo"
     ? {
         provider: "amigo" as const,
