@@ -99,11 +99,14 @@ const fetchDoAmbiente = globalThis.fetch;
 globalThis.fetch = async (entrada, init) => {
   const url = entrada instanceof Request ? entrada.url : String(entrada);
   if (URL.canParse(url) && new URL(url).host === HOST_DO_PLACEHOLDER) {
-    throw new TypeError("fetch failed", {
+    // PostgREST retries network errors after 1, 2 and 4 seconds. This host
+    // is deliberately blocked, so mark the failure as a canceled request.
+    const blocked = new TypeError("fetch failed", {
       cause: new Error(
-        `${HOST_DO_PLACEHOLDER} é o placeholder do setup de teste (tests/setup/vitest.setup.ts): nenhum teste unitário fala com um Supabase de verdade`,
+        `${HOST_DO_PLACEHOLDER} is the unit test placeholder (tests/setup/vitest.setup.ts). No request was sent.`,
       ),
     });
+    throw Object.assign(blocked, { code: "ABORT_ERR" });
   }
   return fetchDoAmbiente(entrada, init);
 };
