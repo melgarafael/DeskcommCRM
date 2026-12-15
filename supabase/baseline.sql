@@ -101628,6 +101628,51 @@ $g$;
 comment on table public.crm_lead_activities is
   'Timeline do negócio: apêndice só-inclusão (migration 9718 — TRUNCATE revogado de todo papel que não seja o dono, como a 0258 fez em api_audit_log). Quem move o card acrescenta a linha; o único apagamento legítimo é a cascata de LGPD, security definer do dono.';
 
+-- ---- o gasto de campanha da Meta vira linha: meta_campaign_metrics (migration 9719) ----
+-- Espelho de supabase/migrations/20261215070000_9719_gasto_de_campanha_da_meta_vira_linha.sql.
+-- Snapshot diário do gasto e das métricas de campanha da Graph API (nível de
+-- campanha), um por organização: o cron `campaign-spend` fecha o dia e grava,
+-- e o endpoint de métricas cruza com `crm_leads.source_metadata.campaign_id`
+-- (formulário) — CPL/CPQL/CPA/ROAS saem daqui, não do Gerenciador. Livro
+-- exclusivo do servidor: RLS ligada, zero policies, privilégio nulo para
+-- anon/authenticated (forma de ad_insights_connections, 0214).
+create table if not exists public.meta_campaign_metrics (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  account_id text not null,
+  campaign_id text not null,
+  campaign_name text,
+  dia date not null,
+  spend_cents bigint not null default 0,
+  currency text not null default 'USD',
+  impressions bigint,
+  clicks bigint,
+  results bigint,
+  cost_per_result_cents bigint,
+  metrica_indicador text,
+  lido_em timestamptz not null default now(),
+  constraint meta_campaign_metrics_currency_iso
+    check (currency ~ '^[A-Z]{3}$')
+);
+
+comment on table public.meta_campaign_metrics is
+  'Snapshot diário do gasto e das métricas de campanha da Meta (Graph API insights, nível de campanha). Livro exclusivo do servidor: RLS ligada, zero policies, privilégio nulo para anon/authenticated (migration 9719). É a ponta do gasto no join com o resultado do CRM: os leads guardam `campaign_id` em `crm_leads.source_metadata` (formulário) — CPL/CPQL/CPA/ROAS saem daqui, não do Gerenciador.';
+comment on column public.meta_campaign_metrics.account_id is
+  'act_<id> da conta de anúncios. Sem FK: identificador da plataforma.';
+comment on column public.meta_campaign_metrics.spend_cents is
+  'Gasto do dia inteiro, em centavos, na moeda da conta (`currency`). A plataforma devolve gasto em unidades de moeda fracionável; convertemos para centavos no cron. `null` de métrica é AUSÊNCIA, não zero — por isso `spend_cents` default 0 e as outras métricas nulas quando a campanha não veiculou.';
+comment on column public.meta_campaign_metrics.metrica_indicador is
+  'O `indicator` de `results`/`cost_per_result` que a plataforma contou (ex.: `actions:onsite_conversion.messaging_conversation_started_7d`) — é ele que diz qual ação "resultado" significa nesta campanha (achado 1 do cabeçalho de insights.ts).';
+
+create unique index if not exists meta_campaign_metrics_org_campanha_dia_uk
+  on public.meta_campaign_metrics (organization_id, account_id, campaign_id, dia);
+create index if not exists meta_campaign_metrics_org_dia_idx
+  on public.meta_campaign_metrics (organization_id, dia);
+
+alter table public.meta_campaign_metrics enable row level security;
+revoke all on public.meta_campaign_metrics from anon, authenticated;
+grant select, insert, update, delete on public.meta_campaign_metrics to service_role;
+
 -- ---- posse dos objetos de public converge de novo, no fim do arquivo (migration 9651) ----
 --
 -- A chamada de cima alinhou o que o apêndice já tinha criado até os módulos serem reaplicados.

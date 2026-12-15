@@ -195,6 +195,11 @@ CRONS="
 30 3 * * *|120|api/v1/cron/kb-conversations-batch
 15 4 * * *|60|api/v1/cron/sync-model-catalog
 40 4 * * *|120|api/v1/cron/data-retention
+# O GASTO VIRA LINHA (gap G6): fecha ONTEM por organização com leitura de
+# Meta conectada e grava `meta_campaign_metrics` (migration 9719) — a ponta
+# do gasto que a medição cruza com o resultado do CRM (CPL/CPQL/CPA/ROAS).
+# Diária, fora da data-retention, no mesmo bloco das varreduras de madrugada.
+50 4 * * *|120|api/v1/cron/campaign-spend
 0 8 * * *|60|api/v1/cron/proposal-expiry
 30 8 * * *|60|api/v1/cron/proposal-promised-not-created
 0 6 * * 0|60|api/v1/cron/proposal-acceptance-rate

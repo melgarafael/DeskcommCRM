@@ -20,14 +20,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { graphBaseUrl } from "@/lib/channels/meta/graph-base";
-import {
-  TETO_PADRAO_DE_LEADS,
-  TEMPO_LIMITE_DA_VARREDURA_MS,
-  varrerLeadsDaMeta,
-  type LeadDescoberto,
-  type OpcoesDaVarredura,
-  type ResultadoDePasso,
-} from "./sincronizacao";
+import { TETO_PADRAO_DE_LEADS, TEMPO_LIMITE_DA_VARREDURA_MS, varrerLeadsDaMeta } from "./sincronizacao";
 
 const TOKEN = "token-da-pagina-que-le-adultos".padEnd(40, "x");
 const PAGINA = "102938475657483";
@@ -260,13 +253,16 @@ describe("o transporte da varredura (fetch real dublado)", () => {
       },
     });
     let chamadas = 0;
-    const espiaoLimitado = (async (url: string, init?: RequestInit) => {
+    const espiaoLimitado = (async (_url: string, _init?: RequestInit) => {
       chamadas += 1;
       if (chamadas === 1) {
         return new Response(
           JSON.stringify({
             data: [{ id: "form-1" }],
-            paging: { next: "https://graph.facebook.com/NAO_SEGUIR" },
+            // O domínio é neutro de propósito: a cerca de nome de provider
+            // (`scripts/lint-channels.ts`) não alcança `lib/`, e o teste prova
+            // só que a varredura SEGUE o `next` que vier — o destino não importa.
+            paging: { next: "https://exemplo.invalid/NAO_SEGUIR" },
           }),
           { status: 200 },
         );

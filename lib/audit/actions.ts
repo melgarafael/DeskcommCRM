@@ -1273,6 +1273,11 @@ export const AUDIT_ACTIONS = [
   // Rodada do cron que MEXEU em alguma campanha (enviou, pulou, concluiu,
   // promoveu agendada). Rodada vazia não audita — o critério do `CLAUDE.md`.
   "cron.campaign_worker",
+  // Fechamento diário do gasto de campanha da Meta (gap G6): a linha do dia
+  // vira `meta_campaign_metrics` (migration 9719). Rodada que gravou audita;
+  // rodada sem linha nenhuma (instalação sem leitura, ou dia sem veiculação)
+  // não audita — o critério do `CLAUDE.md`.
+  "cron.campaign_spend",
   // Lista de exclusão da operação (migration 0376). Audita porque é decisão que
   // tira alguém de todo envio futuro — "quem tirou este número, e quando?"
   // precisa de resposta. O telefone NÃO entra no payload: só os últimos dígitos.

@@ -20,6 +20,10 @@ export const MODELOS_DA_LEITURA: readonly ModeloDePorta[] = [
   // de sessão e não entra.
   "/api/v1/ads/meta/accounts",
   "/api/v1/ads/meta/campaigns",
+  // O gasto do anúncio cruza com o resultado do CRM (gap G6): CPL/CPQL/CPA/
+  // ROAS somados no banco, lido de `meta_campaign_metrics` (9719). Leitura,
+  // mesmo piso e mesmo escopo de `campaigns`.
+  "/api/v1/ads/meta/campaign-metrics",
   "/api/v1/audit",
   "/api/v1/imports",
   "/api/v1/imports/[id]",

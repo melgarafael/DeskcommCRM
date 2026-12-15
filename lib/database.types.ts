@@ -11937,6 +11937,66 @@ export type Database = {
           },
         ];
       };
+      meta_campaign_metrics: {
+        Row: {
+          account_id: string;
+          campaign_id: string;
+          campaign_name: string | null;
+          clicks: number | null;
+          cost_per_result_cents: number | null;
+          currency: string;
+          dia: string;
+          id: string;
+          impressions: number | null;
+          lido_em: string;
+          metrica_indicador: string | null;
+          organization_id: string;
+          results: number | null;
+          spend_cents: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          account_id: string;
+          campaign_id: string;
+          campaign_name?: string | null;
+          clicks?: number | null;
+          cost_per_result_cents?: number | null;
+          currency?: string;
+          dia: string;
+          id?: string;
+          impressions?: number | null;
+          lido_em?: string;
+          metrica_indicador?: string | null;
+          organization_id: string;
+          results?: number | null;
+          spend_cents?: number;
+        };
+        Update: {
+          account_id?: string;
+          campaign_id?: string;
+          campaign_name?: string | null;
+          clicks?: number | null;
+          cost_per_result_cents?: number | null;
+          currency?: string;
+          dia?: string;
+          id?: string;
+          impressions?: number | null;
+          lido_em?: string;
+          metrica_indicador?: string | null;
+          organization_id?: string;
+          results?: number | null;
+          spend_cents?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "meta_campaign_metrics_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       meta_templates: {
         Row: {
           category: string | null;

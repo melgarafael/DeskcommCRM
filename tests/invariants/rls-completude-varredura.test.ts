@@ -286,6 +286,14 @@ const PROVA_PROPRIA: readonly Excecao[] = [
       "orçamento, criativo e performance de quem anuncia.",
   },
   {
+    tabela: "meta_campaign_metrics",
+    razao:
+      "tests/invariants/credencial-de-anuncios-e-server-side.test.ts — " +
+      "`describe.each` da migration 9719. O gasto diário das campanhas lido da " +
+      "plataforma, dado comercial que um concorrente pagaria para ler: mesmo " +
+      "deny-all das irmãs do eixo de anúncios, servido só pelo admin client.",
+  },
+  {
     tabela: "ai_agent_mcp_servers",
     razao:
       "tests/invariants/servidores-mcp-por-agente-server-side.test.ts — privilégio " +

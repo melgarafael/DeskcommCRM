@@ -49,7 +49,7 @@ import { join } from "node:path";
 
 import { motivoDoErro, sql } from "./psql-transporte";
 
-/** As tabelas do eixo de anúncios, criadas pelas migrations 0213, 0214 e 0380. */
+/** As tabelas do eixo de anúncios, criadas pelas migrations 0213, 0214, 0380 e 9719. */
 const TABELAS = [
   "ad_platform_connections",
   "ad_conversion_dispatches",
@@ -59,6 +59,11 @@ const TABELAS = [
   // concorrente pagaria para ler, e o motivo de a tabela nascer com o mesmo
   // deny-all das irmãs em vez de uma policy de tenant.
   "ad_hierarchy_cache",
+  // 9719. O gasto e as métricas diárias das campanhas lidos da plataforma —
+  // dado comercial que um concorrente pagaria para ler. Servido SÓ pelo
+  // servidor (admin client filtrando `organization_id` à mão); o PostgREST
+  // nunca o expõe, pela mesma forma deny-all das irmãs.
+  "meta_campaign_metrics",
 ] as const;
 
 function erroSob(papel: string, comando: string): string | null {
