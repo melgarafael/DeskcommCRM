@@ -1401,6 +1401,17 @@ describe("promessa de pessoa sem caso (casos ligados)", () => {
 });
 
 /**
+ * Quantas aberturas de caso estão paradas no banco DESTE teste: no INSERT (na chave
+ * estrangeira da conversa) ou na trava da conversa. Outra escrita do turno que pare
+ * na mesma linha não conta. Quem pergunta está dentro de uma transação, então a
+ * foto de `pg_stat_activity` é limpa antes de cada leitura.
+ */
+const ABERTURAS_PRESAS = `select count(*)::int as n from pg_stat_activity
+  where datname = current_database() and wait_event_type = 'Lock'
+    and (query ilike '%insert into agent_cases%'
+      or query = 'select pg_advisory_xact_lock(hashtextextended($1, 0))')`;
+
+/**
  * As ferramentas de um mesmo passo rodam juntas, então duas aberturas de caso podem
  * se sobrepor no banco (#6247). Outra transação segura a linha da conversa: cada
  * abertura para na conferência da chave estrangeira, ou na trava da conversa, e só
@@ -1418,9 +1429,8 @@ describe("duas aberturas de caso no mesmo passo (#6247)", () => {
     const vigiar = async () => {
       try {
         for (let i = 0; i < 200; i++) {
-          const { rows } = await outra.query<{ n: number }>(
-            "select count(distinct pid)::int as n from pg_locks where not granted",
-          );
+          await outra.query("select pg_stat_clear_snapshot()");
+          const { rows } = await outra.query<{ n: number }>(ABERTURAS_PRESAS);
           if ((rows[0]?.n ?? 0) >= 2) return rows[0]!.n;
           await new Promise((r) => setTimeout(r, 25));
         }

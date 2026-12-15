@@ -94,6 +94,17 @@ async function seedExtraConversation(convId: string, contactId: string, org: str
 }
 
 /**
+ * Quantas aberturas de caso estão paradas no banco DESTE teste: no INSERT (na chave
+ * estrangeira da conversa) ou na trava da conversa. Outra escrita do turno que pare
+ * na mesma linha não conta. Quem pergunta está dentro de uma transação, então a
+ * foto de `pg_stat_activity` é limpa antes de cada leitura.
+ */
+const ABERTURAS_PRESAS = `select count(*)::int as n from pg_stat_activity
+  where datname = current_database() and wait_event_type = 'Lock'
+    and (query ilike '%insert into agent_cases%'
+      or query = 'select pg_advisory_xact_lock(hashtextextended($1, 0))')`;
+
+/**
  * Segura a linha da conversa numa transação à parte. Quem abre um caso tira a foto,
  * insere e só então confere a chave estrangeira da conversa: é ali que ele para, com
  * a linha gravada e o commit por fazer. Assim a sobreposição é certa, sem sorte.
@@ -107,9 +118,8 @@ async function segurarConversa(conv: string) {
   return {
     async esperarPresos(n: number) {
       for (let i = 0; i < 200; i++) {
-        const { rows } = await client.query<{ n: number }>(
-          "select count(distinct pid)::int as n from pg_locks where not granted",
-        );
+        await client.query("select pg_stat_clear_snapshot()");
+        const { rows } = await client.query<{ n: number }>(ABERTURAS_PRESAS);
         if ((rows[0]?.n ?? 0) >= n) return;
         await new Promise((r) => setTimeout(r, 25));
       }
