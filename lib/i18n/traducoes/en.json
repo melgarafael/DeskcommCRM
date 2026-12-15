@@ -15455,5 +15455,12 @@
   "remover a ação {id}": "remove action {id}",
   "adicionar uma mensagem ao canal conectado": "add a message to the connected channel",
   "Loja Integrada": "Loja Integrada",
-  "Os pedidos da Loja Integrada entram no CRM e mudam de status quando a loja avisa que foram pagos, enviados ou cancelados.": "Loja Integrada orders come into the CRM and change status when the store reports that they were paid, shipped or cancelled."
+  "Os pedidos da Loja Integrada entram no CRM e mudam de status quando a loja avisa que foram pagos, enviados ou cancelados.": "Loja Integrada orders come into the CRM and change status when the store reports that they were paid, shipped or cancelled.",
+  "Nada de novo: a página não publicou leads além dos que já estão no funil.": "Nothing new: the page has no leads beyond the ones already in the pipeline.",
+  "Sincronização concluída: os leads novos entraram no funil, e podem faltar mais. Sincronize de novo para trazer o resto.": "Sync complete: new leads entered the pipeline, and some may be left. Sync again to bring the rest.",
+  "Sincronização concluída: os leads novos da página entraram no funil.": "Sync complete: the page's new leads entered the pipeline.",
+  "Ligue a página antes de sincronizar: é por ela que a varredura encontra os formulários.": "Connect the page before syncing: it's through it that the sweep finds the forms.",
+  "Cole o token da página antes de sincronizar: a varredura lê os leads com ele.": "Paste the page token before syncing: the sweep reads leads with it.",
+  "O token da página não pôde ser lido nesta instalação. Rode o update.sh para gerar a chave de cifra e tente de novo.": "The page token could not be read on this installation. Run update.sh to generate the cipher key and try again.",
+  "A Meta não devolveu os leads agora. Confira se o token ainda vale e se tem permissão de leitura de leads, e tente mais tarde.": "Meta did not return the leads just now. Check that the token is still valid and has lead-read permission, then try again."
 }

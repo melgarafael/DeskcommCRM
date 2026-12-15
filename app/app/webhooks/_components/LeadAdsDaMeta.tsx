@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { usePermission } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
-import { useUpdateWebhookSource, type WebhookSourceRow } from "@/hooks/webhooks/useWebhookSources";
+import { useSyncMetaLeads, useUpdateWebhookSource, type WebhookSourceRow } from "@/hooks/webhooks/useWebhookSources";
 import { copyToClipboard } from "@/lib/clipboard";
 import { Copy } from "@/lib/ui/icons";
 
@@ -32,6 +32,7 @@ export function LeadAdsDaMeta({ source }: { source: WebhookSourceRow }) {
   const t = useT();
   const update = useUpdateWebhookSource();
   const podeAdministrar = usePermission("settings.write");
+  const syncLeads = useSyncMetaLeads(source.id);
   const [salvo, setSalvo] = React.useState<EstadoDaMeta | null>(null);
   const estado: EstadoDaMeta =
     salvo?.id === source.id
@@ -170,6 +171,35 @@ export function LeadAdsDaMeta({ source }: { source: WebhookSourceRow }) {
               </Button>
             ) : null}
           </div>
+          {/* O "Sincronizar agora" (gap G4): varre o histórico da página e faz
+              entrar o lead que o aviso de PUSH não alcançou. Só existe com
+              página e token gravados — sem um dos dois a varredura não lê nada. */}
+          {estado.temToken && estado.paginaId ? (
+            <div className="space-y-1">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={syncLeads.isPending}
+                onClick={() =>
+                  syncLeads.mutateAsync().then((r) => {
+                    if (r.data.varridos === 0) {
+                      toast.info(t("Nada de novo: a página não publicou leads além dos que já estão no funil."));
+                      return;
+                    }
+                    if (r.data.cortados > 0) {
+                      toast.success(
+                        t("Sincronização concluída: os leads novos entraram no funil, e podem faltar mais. Sincronize de novo para trazer o resto."),
+                      );
+                      return;
+                    }
+                    toast.success(t("Sincronização concluída: os leads novos da página entraram no funil."));
+                  })
+                }
+              >
+                {syncLeads.isPending ? t("Sincronizando…") : t("Sincronizar agora")}
+              </Button>
+            </div>
+          ) : null}
         </>
       ) : (
         <p className="text-xs text-muted-foreground">

@@ -120,6 +120,29 @@ export function useUpdateWebhookSource() {
   });
 }
 
+/**
+ * O "Sincronizar agora" do formulário da Meta (gap G4): varre a página na Graph
+ * API e faz entrar os leads que o aviso de PUSH não alcançou. Não invalida as
+ * fontes: a resposta diz o que aconteceu, e a tela mostra em toast.
+ */
+export interface SyncMetaLeadsResultado {
+  sincronizado: boolean;
+  varridos: number;
+  cortados: number;
+  leads: Array<{ leadgen_id: string; desfecho: string }>;
+}
+
+export function useSyncMetaLeads(sourceId: string) {
+  return useMutation({
+    mutationFn: async () =>
+      apiClient.post<{ data: SyncMetaLeadsResultado }>(
+        `/api/v1/webhook-sources/${sourceId}/sync-meta-leads`,
+        {},
+      ),
+    onError: showApiError,
+  });
+}
+
 export function useDeleteWebhookSource() {
   const qc = useQueryClient();
   return useMutation({
