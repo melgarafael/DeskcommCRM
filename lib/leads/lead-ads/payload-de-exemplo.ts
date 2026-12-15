@@ -143,6 +143,7 @@ export const ESPERADO_DO_EXEMPLO = {
   formId: "1187654321098765",
   pageId: "102938475657483",
   adId: "52566549792345",
+  adgroupId: "52566549792346",
   campaignId: "52566549792347",
   nome: RESPOSTAS_DO_EXEMPLO.nome,
   /** O mesmo número em E.164 canônico (celular BR com o nono dígito). */

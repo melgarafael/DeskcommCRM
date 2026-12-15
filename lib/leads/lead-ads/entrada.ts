@@ -172,6 +172,7 @@ function metadadosDoLeadAds(lead: LeadDoFormulario): Record<string, unknown> {
     form_id: lead.formId,
     page_id: lead.pageId,
     ad_id: lead.adId,
+    adgroup_id: lead.adgroupId,
     campaign_id: lead.campaignId,
     created_time: lead.criadoEm,
   };

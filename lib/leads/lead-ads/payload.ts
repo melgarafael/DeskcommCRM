@@ -71,6 +71,9 @@ export interface LeadDoFormulario {
   pageId: string | null;
   formId: string | null;
   adId: string | null;
+  /** `value.adgroup_id` — o Ad Set; a Meta documenta o campo, o repositório
+   *  só agora o extrai (o ad_id sozinho não fecha a atribuição de campanha). */
+  adgroupId: string | null;
   campaignId: string | null;
   /** `value.created_time`, em segundos (epoch) — quando a pessoa preencheu. */
   criadoEm: number | null;
@@ -360,6 +363,7 @@ function leadDoValor(
     pageId: texto(valor.page_id) ?? pageIdDoEntry,
     formId: texto(valor.form_id),
     adId: texto(valor.ad_id),
+    adgroupId: texto(valor.adgroup_id),
     campaignId: texto(valor.campaign_id),
     criadoEm: segundos(valor.created_time),
     entradaEm: entryTime,

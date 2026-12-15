@@ -31,6 +31,7 @@ describe("lerLeadsDoFormularioMeta", () => {
     expect(lead.formId).toBe(ESPERADO_DO_EXEMPLO.formId);
     expect(lead.pageId).toBe(ESPERADO_DO_EXEMPLO.pageId);
     expect(lead.adId).toBe(ESPERADO_DO_EXEMPLO.adId);
+    expect(lead.adgroupId).toBe(ESPERADO_DO_EXEMPLO.adgroupId);
     expect(lead.campaignId).toBe(ESPERADO_DO_EXEMPLO.campaignId);
     // `entry[].time` (o sinal) e `value.created_time` (quando a pessoa encheu).
     expect(lead.entradaEm).toBe(1793448000);
