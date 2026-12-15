@@ -782,7 +782,7 @@ function ValorDoNegocio({
         <Input
           id={`valor-${lead.id}`}
           data-testid="inbox-valor-input"
-          className="h-8 text-xs"
+          className="h-8 text-base md:text-xs"
           inputMode="decimal"
           placeholder="0,00"
           value={texto}
@@ -2049,7 +2049,7 @@ export function CRMSidePanel({
   };
 
   return (
-    <aside className="flex h-full flex-col gap-4 overflow-y-auto border-l border-border bg-background p-4">
+    <aside className="flex h-full min-w-0 flex-col gap-4 overflow-x-hidden overflow-y-auto border-l border-border bg-background p-4">
       {/* A FAIXA DO ALTO (#3004/#3008): o recolher do painel, no mesmo lugar do
           recolher do menu da esquerda, e o botão que abre a personalização da
           lateral. `sticky` para não rolar para fora com o conteúdo, e o

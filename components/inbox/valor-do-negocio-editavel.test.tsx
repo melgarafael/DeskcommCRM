@@ -153,6 +153,14 @@ describe("painel do inbox — quem pode apagar venda (#5087)", () => {
 });
 
 describe("painel do inbox — valor do negócio editável", () => {
+  it("o campo de valor usa text-base no celular para não disparar o zoom do iOS (#6269)", async () => {
+    renderPainel();
+    const campo = await screen.findByTestId("inbox-valor-input");
+    const classes = (campo.getAttribute("class") ?? "").split(/\s+/).filter(Boolean);
+    expect(classes).toContain("text-base");
+    expect(classes).toContain("md:text-xs");
+  });
+
   it("1. o campo aparece abaixo de 'Etapa do funil' e grava «1.234,56» como 123456 centavos", async () => {
     renderPainel();
     const user = userEvent.setup();
