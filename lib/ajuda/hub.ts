@@ -46,12 +46,16 @@ export interface ItemDeAjuda {
    * `tests/unit/ajuda-versao-do-artigo` cobra o mesmo em tempo de execução, para
    * o caso que o tipo não alcança (`as ItemDeAjuda[]` num dado montado à mão).
    *
-   * O valor é MEDIDO, não escolhido: é a primeira tag do repositório que contém
-   * o commit que escreveu este texto (`git tag --contains <sha> | sort -V |
-   * head -1`) — conferida para o hub em v1.97.0. A idade da TELA não serve:
-   * `/app/kanban` existe desde antes, mas o artigo que ensina a usá-la nasceu
-   * depois, e prometê-lo para uma instalação de 1.90 seria a mesma afirmação
-   * não conferida que a issue descreve.
+   * O valor é MEDIDO, não digitado por palpite: é a primeira tag do repositório
+   * que contém o commit que escreveu este texto (`git tag --contains <sha> |
+   * sort -V | head -1`) — conferida para os artigos atuais em v1.97.0. O número
+   * de artigo NOVO deve vir do corte da release, não de quem escreve o texto
+   * (doc 517, parte b, num PR seguinte): ninguém digita a versão que ainda não
+   * existe.
+   *
+   * A idade da TELA não serve: `/app/kanban` existe desde antes, mas o artigo
+   * que ensina a usá-la nasceu depois, e prometê-lo para uma instalação de 1.90
+   * seria a mesma afirmação não conferida que a issue descreve.
    */
   desde: string;
 }
@@ -169,70 +173,29 @@ export const ARTIGOS_DE_AJUDA: readonly ItemDeAjuda[] = BLOCOS_DE_AJUDA.flatMap(
 );
 
 /**
- * ─── COMPARAÇÃO DE VERSÃO: TOLERANTE, E SEM DEPENDÊNCIA NOVA ───────────────
+ * ─── LEITURA DE VERSÃO: TOLERANTE, E SEM DEPENDÊNCIA NOVA ──────────────────
  *
- * A comparação é a MESMA pergunta da tela de atualização ("esta instalação já
- * tem o que o artigo ensina?") e por isso NÃO é semver estrito: as versões que
- * chegam aqui vêm de tags (`v1.97.0`) e de uma instalação que pode estar fora
- * de release (SHA). As tolerâncias, uma a uma, com o que cada uma evita:
+ * Serve à catraca (o `desde` é uma versão legível?). Não há comparação com a
+ * versão da instalação aqui, de propósito (#3863, doc 517): o artigo vem na
+ * mesma imagem que o exibe, então dentro do app a instalação nunca está "atrás"
+ * do próprio texto, e o único aviso possível seria o falso, logo depois de uma
+ * atualização. O aviso de atraso é da F3 (/guias), onde o texto vem de fora.
  *
- *  - `v` na frente: a tag do repo é `v1.97.0` e a resposta da rota pode vir com
- *    ou sem ele, dependendo de quem a preencheu. Recusar por isso marcaria
- *    nada ou tudo, dependendo do caminho.
- *  - versão incompleta (`1.90`): dizer "1.90" é dizer 1.90.0. A alternativa é
- *    recusar a comparação e a instalação ficar sem aviso — o defeito silencioso.
- *  - sufixo de pré-release/desenvolvimento (`1.93.0-rc.1`, `1.93.0+jmpo.1`): a
- *    POSIÇÃO de release é a do núcleo numérico; comparar o sufixo pediria uma
- *    régua de semver que o projeto não tem, e o repo carrega tags de fork
- *    (`v1.1.1-jmpo.1` — a mesma armadilha documentada em `lib/system/changelog`).
- *  - o que NÃO é versão (SHA, texto): `null`, nunca `0`. Devolver zero faria
- *    "abc1234" empatar com tudo, e a tela marcaria artigo nenhum (ou todos) com
- *    a autoridade de quem conferiu.
+ *  - `v` na frente: a tag do repo é `v1.97.0`.
+ *  - versão incompleta (`1.90`): é 1.90.0.
+ *  - sufixo de pré-release/construtor (`1.93.0-rc.1`, `1.1.1-jmpo.1`): conta o
+ *    núcleo numérico.
+ *  - o que NÃO é versão (SHA, texto): `null`.
  */
 
 /** Os números de uma versão, ou `null` quando o texto não é versão legível. */
 export function numerosDaVersao(versao: string | null | undefined): readonly number[] | null {
   const limpa = (versao ?? "").trim().replace(/^v/i, "");
   if (!limpa) return null;
-  // `split` no primeiro `-`/`+` e não em regex de semver: o núcleo é o que
-  // posiciona a versão, e é o único pedaço que este produto compara.
   const nucleo = limpa.split(/[-+]/)[0] ?? "";
   const partes = nucleo.split(".");
   if (partes.some((parte) => !/^\d+$/.test(parte))) return null;
   return partes.map(Number);
-}
-
-/** `-1` se `a` < `b`, `0` se iguais, `1` se `a` > `b`; `null` se ilegível. */
-export function compararVersoes(
-  a: string | null | undefined,
-  b: string | null | undefined,
-): number | null {
-  const na = numerosDaVersao(a);
-  const nb = numerosDaVersao(b);
-  if (!na || !nb) return null;
-  const tamanho = Math.max(na.length, nb.length);
-  for (let i = 0; i < tamanho; i++) {
-    // Ausente é zero: `1.90` e `1.90.0` são a MESMA versão, e é isso que a
-    // instalação de quem nunca atualizou devolve.
-    const da = na[i] ?? 0;
-    const db = nb[i] ?? 0;
-    if (da !== db) return da < db ? -1 : 1;
-  }
-  return 0;
-}
-
-/**
- * A instalação é ANTERIOR ao artigo? Só quando as duas versões são legíveis.
- *
- * `false` para versão desconhecida é a decisão que importa: ausência de versão
- * não é prova de atraso. Marcar o artigo nesse caso seria afirmar o que não se
- * conferiu — exatamente o defeito desta fatia, do outro lado da tela.
- */
-export function instalacaoAnteriorAoArtigo(
-  versaoInstalada: string | null | undefined,
-  desde: string,
-): boolean {
-  return compararVersoes(versaoInstalada, desde) === -1;
 }
 
 /** A versão como a tela fala: `v1.97.0` → `1.97.0`. */

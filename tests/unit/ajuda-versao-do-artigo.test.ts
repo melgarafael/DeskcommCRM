@@ -4,15 +4,13 @@ import {
   ARTIGOS_DE_AJUDA,
   BLOCOS_DE_AJUDA,
   artigosSemVersao,
-  compararVersoes,
-  instalacaoAnteriorAoArtigo,
   numerosDaVersao,
   rotuloDaVersao,
   type ItemDeAjuda,
 } from "@/lib/ajuda/hub";
 
 /**
- * A VERSÃO DO ARTIGO DE AJUDA — comparação e CATRACA (#3567, F4).
+ * A VERSÃO DO ARTIGO DE AJUDA — leitura e CATRACA (#3567, F4).
  *
  * ─── O defeito ──────────────────────────────────────────────────────────────
  *
@@ -22,9 +20,9 @@ import {
  *
  * ─── O que este arquivo prova, e o que ele NÃO prova ───────────────────────
  *
- * Prova a RÉGUA (a comparação, com as tolerâncias medidas) e a CATRACA (nenhum
- * artigo existe sem versão legível). Não prova o desenho do aviso na tela: isso
- * é `ajuda-avisa-versao-do-artigo.test.tsx`, que monta o componente.
+ * Prova a LEITURA da versão (com as tolerâncias medidas) e a CATRACA (nenhum
+ * artigo existe sem versão legível). Não prova o rótulo na tela: isso é
+ * `ajuda-avisa-versao-do-artigo.test.tsx`, que monta o componente.
  *
  * ─── Por que a catraca testa a lista REAL, e não uma sintética ─────────────
  *
@@ -34,29 +32,16 @@ import {
  * precisar lembrar deste arquivo.
  */
 
-describe("comparação de versão da instalação com a do artigo", () => {
-  it("ordena por número, não por texto (1.100 é mais novo que 1.99)", () => {
-    expect(compararVersoes("1.100.0", "1.99.0")).toBe(1);
-    expect(compararVersoes("1.9.0", "1.10.0")).toBe(-1);
-  });
-
-  it("tolera o `v` da tag — a versão chega das duas formas", () => {
-    expect(compararVersoes("v1.90.0", "1.97.0")).toBe(-1);
-    expect(compararVersoes("v1.97.0", "v1.97.0")).toBe(0);
+describe("leitura da versão do artigo", () => {
+  it("tolera o `v` da tag e lê o rótulo sem ele", () => {
+    expect(numerosDaVersao("v1.97.0")).toEqual([1, 97, 0]);
     expect(rotuloDaVersao(" v1.97.0 ")).toBe("1.97.0");
   });
 
-  it("versão incompleta é a mesma versão: `1.90` = `1.90.0`", () => {
+  it("versão incompleta e sufixo de pré-release/construtor são legíveis", () => {
     expect(numerosDaVersao("1.90")).toEqual([1, 90]);
-    expect(compararVersoes("1.90", "1.90.0")).toBe(0);
-    expect(compararVersoes("1.90", "1.90.1")).toBe(-1);
-  });
-
-  it("sufixo de pré-release/construtor não muda a posição da versão", () => {
-    // O repo carrega tag de fork (`v1.1.1-jmpo.1`); comparar o sufixo exigiria
-    // uma régua de semver que o projeto não tem.
-    expect(compararVersoes("1.93.0-rc.1", "1.93.0")).toBe(0);
-    expect(compararVersoes("1.97.0+jmpo.1", "1.96.0")).toBe(1);
+    expect(numerosDaVersao("1.93.0-rc.1")).toEqual([1, 93, 0]);
+    expect(numerosDaVersao("1.97.0+jmpo.1")).toEqual([1, 97, 0]);
   });
 
   it.each([
@@ -65,25 +50,8 @@ describe("comparação de versão da instalação com a do artigo", () => {
     ["vazio", ""],
     ["nulo", null],
     ["indefinido", undefined],
-  ])("%s NÃO é versão legível: comparação `null`, nunca zero", (_caso, valor) => {
+  ])("%s NÃO é versão legível", (_caso, valor) => {
     expect(numerosDaVersao(valor)).toBeNull();
-    expect(compararVersoes(valor, "1.97.0")).toBeNull();
-  });
-});
-
-describe("a instalação está atrás do artigo?", () => {
-  it("anterior avisa; igual e posterior não", () => {
-    expect(instalacaoAnteriorAoArtigo("1.90.0", "1.97.0")).toBe(true);
-    expect(instalacaoAnteriorAoArtigo("1.97.0", "1.97.0")).toBe(false);
-    expect(instalacaoAnteriorAoArtigo("1.98.0", "1.97.0")).toBe(false);
-  });
-
-  it("versão desconhecida NÃO marca o artigo como antigo — ausência não é prova", () => {
-    // O caso da rota que falhou. Marcar aqui ensinaria a ignorar a marca.
-    expect(instalacaoAnteriorAoArtigo(null, "1.97.0")).toBe(false);
-    expect(instalacaoAnteriorAoArtigo(undefined, "1.97.0")).toBe(false);
-    expect(instalacaoAnteriorAoArtigo("abc1234", "1.97.0")).toBe(false);
-    expect(instalacaoAnteriorAoArtigo("", "1.97.0")).toBe(false);
   });
 });
 
