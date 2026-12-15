@@ -153,6 +153,25 @@ describe("EditorDeModelo", () => {
     expect(screen.queryByText("Este modelo vai pedir ao cliente:")).toBeNull();
   });
 
+  it("todas as caixas de marcar têm alvo de 44px abaixo de md (as novas e as já existentes)", async () => {
+    // Medido a 375px na prova do #6277: cada caixa ficava com 20px de altura
+    // (a linha de `text-sm`), no mesmo padrão das caixas "Obrigatória". O
+    // conserto vale para todas juntas, não só para as duas novas.
+    render(<EditorDeModelo slug="ecommerce" />);
+    await screen.findByDisplayValue("Resumo");
+    const novas = [
+      screen.getByRole("checkbox", { name: "Mostrar tabela de itens e total na proposta" }),
+      screen.getByRole("checkbox", { name: "Mostrar condições da proposta no PDF" }),
+    ];
+    const obrigatorias = screen.getAllByRole("checkbox", { name: "Obrigatória" });
+    const condicionais = screen.getAllByRole("checkbox", { name: "Só aparece se tiver dado" });
+    expect(obrigatorias).toHaveLength(2);
+    expect(condicionais).toHaveLength(2);
+    for (const caixa of [...novas, ...obrigatorias, ...condicionais]) {
+      expect(caixa.closest("label")).toHaveClass("max-md:min-h-11");
+    }
+  });
+
   it("{{scope.pages_list}} entra no quadro de perguntas com o rótulo legível", async () => {
     // `{{scope.pages_list}}` é o que FAZ a proposta de um site mudar de um
     // cliente para o outro. O quadro é onde a pessoa descobre o que a IA vai
