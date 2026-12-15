@@ -34,7 +34,7 @@ export function CartaoDeIndicacao({
       </div>
 
       <div className="space-y-2">
-        <label className="text-xs font-medium text-muted-foreground" htmlFor="link-de-indicacao">
+        <label className="block text-xs font-medium text-muted-foreground" htmlFor="link-de-indicacao">
           {t("Seu link de indicação")}
         </label>
         <div className="flex flex-wrap items-center gap-2">
