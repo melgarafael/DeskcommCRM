@@ -3,7 +3,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { googleRpc } from "../google/sync-store";
 import { syncCalendar } from "../google/calendar-executor";
 import { candidatosDoServico, horarioDoServicoSchema, MODOS_DE_RESERVA, type CandidatoDoServico } from "./regras";
-import { aplicarTetoDeVagas } from "./teto-de-vagas";
 
 const dadosDoServicoSchema = z.object({
   event_type_id: z.uuid(), name: z.string(), slug: z.string(), is_active: z.boolean(), service_enabled: z.boolean(),
@@ -76,15 +75,11 @@ export async function consultarServico(
   params: { de: Date; ate: Date; agora: Date; ownerUserId?: string | null; spaceId?: string | null; partySize?: number | null },
 ): Promise<{ candidates: CandidatoDoServico[]; availability: DisponibilidadeDoServico[] }> {
   const candidates = candidatosDoServico(service, service.schedule, params.de, params.ate);
+  // O teto de vagas por dia do serviço mora no banco, dentro de
+  // `fn_calendar_service_check` (#5369): a prévia e a gravação leem a mesma
+  // cota, e a linha já volta com `reason = "teto_de_vagas_por_dia"`.
   const linhas = await previasDoServico(db, organizationId, service, candidates, params);
-
-  // O teto do dia entra DEPOIS da prévia: a prévia diz quantas vagas o horário
-  // ainda tem, e o teto diz quantas o DIA aceita. Aplicado aqui, o caminho do
-  // agente de IA e o da tela leem a mesma lista de vagas (#5369).
-  return {
-    candidates,
-    availability: aplicarTetoDeVagas(linhas, service.service_timezone, service.teto_de_vagas_por_dia),
-  };
+  return { candidates, availability: linhas };
 }
 
 /** As prévias cruas do serviço, na ordem de `candidates` (uma linha por horário). */
