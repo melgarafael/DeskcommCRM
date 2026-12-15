@@ -22,7 +22,7 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 
 import { audit } from "@/lib/audit";
-import { loadAuthUser, resolveActiveOrg } from "@/lib/auth/server";
+import { loadAuthUser, mfaEmDivida, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { marcaDaSaida } from "@/lib/branding/saida";
 import type { Tables } from "@/lib/database.types";
@@ -31,6 +31,7 @@ import { moduloLigado } from "@/lib/instalacao/modulos";
 import { listarFerramentasDoServidor } from "@/lib/mcp/servidor-externo/chamada";
 import { apagado, cifrar, ultimos4 } from "@/lib/mcp/servidor-externo/cifra";
 import { urlDoCallbackMcp } from "@/lib/mcp/servidor-externo/do-agente/enderecos";
+import { prazoDoLinkEmMinutos } from "@/lib/mcp/servidor-externo/do-agente/prazo-do-link";
 import {
   ErroDeOauth,
   descobrir,
@@ -59,6 +60,7 @@ export type ErroDaAcao =
   | "unauthenticated"
   | "forbidden_tenant"
   | "forbidden_role"
+  | "mfa_required"
   | "validation_failed"
   | "agente_inexistente"
   | "servidor_inexistente"
@@ -87,6 +89,9 @@ async function exigirAdminDoAgente(agentId: string, escrita: boolean) {
   const org = await resolveActiveOrg(user);
   if (!org) return { ok: false as const, error: "forbidden_tenant" as const };
   if (ROLE_RANK[org.role] < ROLE_RANK.admin) return { ok: false as const, error: "forbidden_role" as const };
+  // Registrar servidor MCP externo é escrita de dono — e o segundo fator
+  // cadastrado vale aqui como vale na chave da IA e nas settings.
+  if (await mfaEmDivida()) return { ok: false as const, error: "mfa_required" as const };
   const admin = createAdminClient();
   if (!(await moduloLigado(admin, "mcp_por_agente"))) return { ok: false as const, error: "modulo_desligado" as const };
   if (!UUID.test(agentId)) return { ok: false as const, error: "validation_failed" as const };
@@ -228,6 +233,13 @@ export async function salvarServidorMcpDoAgente(
   }
 
   if (entrada.modo === "oauth_por_contato") {
+    // #5126: prazo (min) em que o link pode ser ABERTO. Do formulário quando
+    // veio; senão, o que o servidor já tinha; senão, 10. Clampado AQUI para o
+    // jsonb nunca guardar lixo — e preservado quando o endereço muda e a
+    // descoberta refaz os metadados (o prazo não é do endereço).
+    const prazoDoLink = prazoDoLinkEmMinutos(
+      entrada.prazoDoLinkMinutos !== undefined ? entrada.prazoDoLinkMinutos : atual?.oauth?.prazo_do_link_minutos,
+    );
     const mudouEndereco = !atual || atual.endpoint !== entrada.endpoint || !atual.oauth;
     let metadados: MetadadosOauth | null = mudouEndereco ? null : atual!.oauth;
     let clientId = entrada.oauthClientId || (mudouEndereco ? "" : atual?.oauthClientId ?? "");
@@ -256,7 +268,8 @@ export async function salvarServidorMcpDoAgente(
     } catch (err) {
       return { ok: false, error: err instanceof ErroDeOauth ? err.codigo : "descoberta_falhou" };
     }
-    colunas.oauth_metadados = metadados;
+    // `!`: o `catch` acima retorna, então aqui `metadados` já existe.
+    colunas.oauth_metadados = { ...metadados!, prazo_do_link_minutos: prazoDoLink } satisfies MetadadosOauth;
     colunas.oauth_client_id = clientId;
     // Cliente do registro dinâmico é público: segredo NUNCA é gravado (um campo
     // de senha autopreenchido pelo navegador não pode virar credencial).

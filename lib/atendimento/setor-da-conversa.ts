@@ -49,6 +49,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { audit } from "@/lib/audit";
+import { patchDaConversa } from "@/lib/conversations/patch-da-conversa";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
 
@@ -306,25 +307,25 @@ export async function definirSetorDaConversa(entrada: EntradaDoSetor): Promise<R
 
   // A marca anda junto com a coluna: os dois na MESMA escrita, senão a próxima
   // chamada leria um setor novo com a marca velha e a precedência erraria.
-  const metadata =
-    conversa.metadata && typeof conversa.metadata === "object"
-      ? (conversa.metadata as Record<string, unknown>)
-      : {};
-  const { data: atualizada, error: erroUpdate } = await db
-    .from("conversations")
-    .update({ sector_id: sectorId, metadata: { ...metadata, [CHAVE_DA_ORIGEM_DO_SETOR]: origem } })
-    .eq("id", conversationId)
-    .eq("organization_id", organizationId)
-    .select("id, sector_id, assigned_to_user_id, status")
-    .maybeSingle();
-  if (erroUpdate) {
-    return { ok: false, motivo: "falha_ao_gravar", mensagem: erroUpdate.message };
+  //
+  // Só a NOSSA chave é gravada (#6122). Antes, o `metadata` ia inteiro a partir
+  // da cópia lida: quem ligasse "IA com o dono" entre a leitura e esta escrita
+  // tinha a chave apagada — a troca de setor virava o desligamento silencioso do
+  // modo, depois de a rota ter confirmado que ele estava ligado.
+  const patch = await patchDaConversa(db, {
+    organizationId,
+    conversationId,
+    gravar: { [CHAVE_DA_ORIGEM_DO_SETOR]: origem },
+    colunas: { sector_id: sectorId },
+  });
+  if (!patch.ok) {
+    return patch.motivo === "falha"
+      ? { ok: false, motivo: "falha_ao_gravar", mensagem: patch.mensagem }
+      : // Sumiu entre a leitura e a escrita (ou a RLS de UPDATE não deixou): não é
+        // sucesso, e não é 404 de leitura — é a escrita que não alcançou a linha.
+        { ok: false, motivo: "falha_ao_gravar", mensagem: "Nenhuma linha foi atualizada." };
   }
-  if (!atualizada) {
-    // Sumiu entre a leitura e a escrita (ou a RLS de UPDATE não deixou): não é
-    // sucesso, e não é 404 de leitura — é a escrita que não alcançou a linha.
-    return { ok: false, motivo: "falha_ao_gravar", mensagem: "Nenhuma linha foi atualizada." };
-  }
+  const atualizada = patch.conversa;
 
   // Sem dono e em aberto: o vínculo novo pede distribuição. A RPC é a MESMA que
   // o trigger de atribuição usa (`fn_request_channel_routing`) — não inventamos
@@ -353,4 +354,100 @@ export async function definirSetorDaConversa(entrada: EntradaDoSetor): Promise<R
   await auditar(redistribuiu);
 
   return { ok: true, de, para: sectorId, mudou: true, redistribuiu };
+}
+
+/**
+ * A DEVOLUÇÃO AO AUTOMÁTICO ENCERRA A CLASSIFICAÇÃO QUE A PRÓPRIA IA FEZ.
+ *
+ * Medido numa instalação de teste (D6, 2026-11-20): a IA classificou a conversa como
+ * "Departamento Técnico" por causa de um defeito, o técnico atendeu e devolveu, e
+ * no dia seguinte o mesmo cliente pediu um orçamento — a passagem caiu na fila
+ * técnica, porque a fila de ontem continuava gravada. A classificação é da
+ * NECESSIDADE daquele atendimento; quando uma pessoa devolve a conversa ao
+ * automático, aquele atendimento acabou e a próxima passagem precisa ser
+ * classificada pelo assunto novo.
+ *
+ * Só limpa o que a IA ou uma automação gravou (`setor_origem` = `ia`/`automacao`).
+ * Setor escolhido por PESSOA — ou sem marca, que conta como pessoa (regra 4 do
+ * cabeçalho) — fica: uma pessoa decidiu a fila, e só uma pessoa a desfaz.
+ *
+ * Não pede distribuição: a conversa voltou para a IA (ver
+ * `lib/routing/retomada-da-ia.ts`). A escrita é condicional ao setor lido
+ * (`.eq("sector_id", de)`) — se alguém reclassificou entre a leitura e aqui, a
+ * escrita nova ganha e nada é apagado. Falha aqui NUNCA derruba a devolução:
+ * devolve o motivo e o chamador registra.
+ */
+export type ResultadoDaLimpezaNaDevolucao =
+  | { limpou: true; de: string }
+  | {
+      limpou: false;
+      motivo: "sem_setor" | "setor_de_pessoa" | "setores_desligados" | "corrida" | "falha";
+      mensagem?: string;
+    };
+
+export async function limparSetorDaIaNaDevolucao(entrada: {
+  /** Cliente de quem devolveu: lê e escreve a conversa. */
+  db: SupabaseClient;
+  /** Cliente de serviço para a chave do módulo (`platform_config` só ele lê). */
+  admin?: SupabaseClient;
+  organizationId: string;
+  conversationId: string;
+  ator: AtorDoSetor;
+  requestId?: string | null;
+}): Promise<ResultadoDaLimpezaNaDevolucao> {
+  const { db, organizationId, conversationId } = entrada;
+  if (!(await moduloLigado(entrada.admin ?? db, "setores"))) {
+    return { limpou: false, motivo: "setores_desligados" };
+  }
+
+  const { data, error } = await db
+    .from("conversations")
+    .select("sector_id, metadata")
+    .eq("id", conversationId)
+    .eq("organization_id", organizationId)
+    .maybeSingle();
+  if (error) return { limpou: false, motivo: "falha", mensagem: error.message };
+  const conversa = data as { sector_id: string | null; metadata: unknown } | null;
+  if (!conversa?.sector_id) return { limpou: false, motivo: "sem_setor" };
+  const origem = origemGravada(conversa);
+  if (origem !== "ia" && origem !== "automacao") return { limpou: false, motivo: "setor_de_pessoa" };
+
+  const de = conversa.sector_id;
+  // Só a NOSSA chave sai (#6122), e a coluna vai na mesma instrução. A condição
+  // `exigir` é o antigo `.eq("sector_id", de)` — agora dentro da mesma escrita,
+  // onde ninguém pode enfiar outro setor entre a conferência e o UPDATE.
+  const patch = await patchDaConversa(db, {
+    organizationId,
+    conversationId,
+    remover: [CHAVE_DA_ORIGEM_DO_SETOR],
+    colunas: { sector_id: null },
+    exigir: { sector_id: de },
+  });
+  if (!patch.ok) {
+    return patch.motivo === "falha"
+      ? { limpou: false, motivo: "falha", mensagem: patch.mensagem }
+      : { limpou: false, motivo: "corrida" };
+  }
+
+  await audit({
+    action: "conversation.sector_changed",
+    actorUserId: entrada.ator.userId ?? null,
+    actorApiTokenId: entrada.ator.apiTokenId ?? null,
+    organizationId,
+    resourceType: "conversation",
+    resourceId: conversationId,
+    requestId: entrada.requestId ?? null,
+    metadata: {
+      de,
+      para: null,
+      redistribuiu: false,
+      mudou: true,
+      origem: "manual",
+      motivo: "devolucao_ao_automatico",
+      origem_do_setor_limpo: origem,
+      actor_type: entrada.ator.tipo,
+      ...(entrada.ator.id ? { actor_id: entrada.ator.id } : {}),
+    },
+  });
+  return { limpou: true, de };
 }

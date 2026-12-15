@@ -14,6 +14,10 @@ const FONTE_INBOUND = fs.readFileSync(
   path.join(process.cwd(), "lib/agent-engine/agent/inbound-turn.ts"),
   "utf8",
 );
+const FONTE_DO_DESFECHO = fs.readFileSync(
+  path.join(process.cwd(), "lib/agent-engine/agent/fim/desfecho-do-job.ts"),
+  "utf8",
+);
 /**
  * O tamanho da janela é folga, não contrato: ele existe para o `moverParaHandoff…`
  * estar NA MESMA região do `openedCaseThisTurn = true` (ou seja, depois do
@@ -22,8 +26,14 @@ const FONTE_INBOUND = fs.readFileSync(
  * `podeAbrirCasoNoFailsafe` (sem pedido explícito do cliente nem promessa
  * explícita de humano, o caso não abre) e o `summary` da conversa. O que a
  * asserção afirma não mudou: o caso aberto pelo fail-safe move o lead.
+ *
+ * #5191 subiu a janela de 2600 para 4200 pelo MESMO motivo: a guarda
+ * `passagemDispensaCasoHumano` (passagem explícita + ferramenta no turno → não
+ * abrir caso) entrou entre a checagem e o `openCase`, e o par
+ * `openedCaseThisTurn = true` + `moverParaHandoffBestEffort` continua depois do
+ * auto-abre-caso — que é o que a asserção afirma.
  */
-const JANELA_DO_FAILSAFE = 2600;
+const JANELA_DO_FAILSAFE = 4200;
 const FONTE_INGEST = fs.readFileSync(path.join(process.cwd(), "lib/waha/ingest.ts"), "utf8");
 
 describe("fiação — casePromiseGate recebe o nome do gerente do tenant", () => {
@@ -42,14 +52,14 @@ describe("fiação — caso humano aberto move o lead pra etapa de handoff", () 
     const i = FONTE_INBOUND.indexOf("chain.status === 'vetoed' && chain.code === 'case_promise_without_case'");
     expect(i).toBeGreaterThan(-1);
     const janela = FONTE_INBOUND.slice(i, i + JANELA_DO_FAILSAFE);
-    expect(janela).toMatch(/openedCaseThisTurn = true;\s*\n\s*moverParaHandoffBestEffort\(/);
+    expect(janela).toMatch(/estadoDoTurno\.openedCaseThisTurn = true;\s*\n\s*moverParaHandoffBestEffort\(/);
   });
 
   it("a tool open_human_case (caso deliberado do modelo) também chama moverParaHandoffBestEffort", () => {
     const i = FONTE_INBOUND.indexOf("rawTools.open_human_case = tool({");
     expect(i).toBeGreaterThan(-1);
     const janela = FONTE_INBOUND.slice(i, i + 1500);
-    expect(janela).toMatch(/openedCaseThisTurn = true;\s*\n\s*moverParaHandoffBestEffort\(/);
+    expect(janela).toMatch(/estadoDoTurno\.openedCaseThisTurn = true;\s*\n\s*moverParaHandoffBestEffort\(/);
   });
 
   it("moverParaHandoffBestEffort é best-effort — nunca derruba o turno (.catch, não throw)", () => {
@@ -62,9 +72,14 @@ describe("fiação — caso humano aberto move o lead pra etapa de handoff", () 
 
 describe("fiação — lead urgente represado pelo cap de warm-up gera alerta crítico", () => {
   it("o bloco de reagendamento por cap checa detectUrgencySignal e abre agent_inbox_items kind='handoff'", () => {
-    const i = FONTE_INBOUND.indexOf("pacingCapVeto !== null && outcomes.length === 0");
+    // #636, recorte 4: o turno decide que o teto represou tudo; o que se faz então
+    // mora em `fim/desfecho-do-job.ts`. A guarda mede os dois lados da chamada.
+    expect(FONTE_INBOUND).toMatch(
+      /if \(pacingCapVeto !== null && outcomes\.length === 0\) \{\s*await devolverJobPeloTetoDoDia\(pool, \{/,
+    );
+    const i = FONTE_DO_DESFECHO.indexOf("await rescheduleJob(");
     expect(i).toBeGreaterThan(-1);
-    const janela = FONTE_INBOUND.slice(i, i + 2000);
+    const janela = FONTE_DO_DESFECHO.slice(i, i + 2000);
     // A fonte do sinal mudou de "a última inbound do histórico" para "todo inbound
     // ainda não respondido", porque o drain COALESCE rajada: um relato de risco
     // que chega na 2ª mensagem entra de carona no job da 1ª e, lido só pela
@@ -87,7 +102,9 @@ describe("fiação — resposta manual pelo WhatsApp silencia o bot temporariame
     const j = FONTE_INGEST.indexOf("async function handleAck(", i);
     expect(j).toBeGreaterThan(i);
     const corpo = FONTE_INGEST.slice(i, j);
-    expect(corpo).toContain('sent_via: "external_device"');
+    // O DEFAULT continua sendo `external_device`; só a fala que casa com a lista "Mensagens
+    // do celular a ignorar" do canal vira `automation` (lib/channels/mensagens-do-aparelho-ignoradas.ts).
+    expect(corpo).toMatch(/sent_via: aparelhoIgnorado \? "automation" : "external_device"/);
     expect(corpo).toContain("pausarIaPorAtendimentoManual(admin, {");
     expect(corpo).toMatch(/pausarIaPorAtendimentoManual\(admin, \{[\s\S]{0,200}organizationId: session\.organization_id/);
   });
@@ -107,6 +124,12 @@ describe("fiação — resposta manual pelo WhatsApp silencia o bot temporariame
    * guardar os três desfechos (`#off` durável / `#on` devolve / mensagem normal
    * pausa durável). O que a guarda protege continua o mesmo: TODA ação sobre o
    * automático somente acontece se `!ehEco`.
+   *
+   * Janela de 2000 → 2400 (#5179): a chamada da pausa passou a ser condicional —
+   * antes dela, `pularPausaDaProspeccaoSemResposta` decide se a fala do celular
+   * em conversa de campanha, ainda sem resposta do lead, dispensa a pausa. O que
+   * a asserção afirma não mudou: a pausa continua DENTRO da guarda de eco, nunca
+   * ao lado dela.
    */
   it("a ação sobre o automático acontece DENTRO da guarda de eco, nunca ao lado dela", () => {
     const i = FONTE_INGEST.indexOf("async function handleOutboundFromUserPhone(");
@@ -122,7 +145,7 @@ describe("fiação — resposta manual pelo WhatsApp silencia o bot temporariame
     expect(corpo).toMatch(/if \(!ehEco\) \{[\s\S]{0,900}?devolverAtendimentoAoAgente\(/);
     // A pausa da mensagem comum também, e o interruptor do agente (que decide
     // se a pausa é durável) é lido DENTRO da guarda — nunca para o eco.
-    expect(corpo).toMatch(/if \(!ehEco\) \{[\s\S]{0,2000}?pausarIaPorAtendimentoManual\(/);
+    expect(corpo).toMatch(/if \(!ehEco\) \{[\s\S]{0,2400}?pausarIaPorAtendimentoManual\(/);
     expect(corpo).toMatch(/if \(!ehEco\) \{[\s\S]{0,400}?agenteAceitaComandoDeCelular\(/);
   });
 });

@@ -83,4 +83,18 @@ describe("responsáveis por número na tela",()=>{
   await waitFor(()=>expect(fetcher).toHaveBeenCalledTimes(1));
   expect(corpo().ai_wait_minutes).toBeNull();
  });
+ // ─── Issue #5381: depois do reset a tela mostra o que ficou no banco ───
+ it.each([
+  ["gestor: espera e fila preservadas",{ai_wait_minutes:60,sector_id:"s1"},"60","s1"],
+  ["admin: espera e fila apagadas",{ai_wait_minutes:null,sector_id:null},"",""],
+ ])("reset de %s",async(_nome,preservado,espera,fila)=>{
+  fetcher.mockResolvedValue({ok:true,json:async()=>({data:{mode:"legacy_unconfigured",user_ids:[],distribution_mode:null,default_assignee_user_id:null,has_manager_rule:false,...preservado}})});
+  const comRegra={...initial,channels:[{...initial.channels[0]!,ai_wait_minutes:60,sector_id:"s1"}]};
+  render(<ChannelRoutingForm initial={comRegra} setores={[{id:"s1",name:"Vendas"}]}/>);
+  const a=within(screen.getByRole("group",{name:"Número A"}));
+  fireEvent.click(a.getByRole("button",{name:"Voltar ao padrão da organização"}));
+  await waitFor(()=>expect(a.getByTestId("channel-routing-state")).toHaveTextContent("Usa todos os atendentes elegíveis da organização."));
+  expect(a.getByTestId("espera-pela-ia-a")).toHaveValue(espera===""?null:Number(espera));
+  expect(a.getByLabelText("Setor de entrada")).toHaveValue(fila);
+ });
 });

@@ -69,6 +69,10 @@ export async function GET(
     : { data: null };
 
   // Load last 50 messages (desc — client reverses for display)
+  // #6171 — `AdminThread` monta o fio com `semBaloesVazios()` e o balão decide o
+  // aviso de mídia com `estadoDaMidiaAusente()`; as duas leem `metadata`,
+  // `media_storage_path`, `reply_to_message_id` e `revoked_at`. Sem elas, a imagem
+  // guardada no Storage dizia "o arquivo não está no CRM" e a linha citada sumia.
   const { data: messages, error: msgError } = await admin
     .from("messages")
     .select(`
@@ -80,7 +84,11 @@ export async function GET(
       status,
       body,
       media_url,
+      media_storage_path,
       media_mime,
+      metadata,
+      reply_to_message_id,
+      revoked_at,
       sent_via,
       sent_at,
       read_at,

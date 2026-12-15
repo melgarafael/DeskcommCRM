@@ -16,6 +16,13 @@ vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: mocks.require
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: mocks.createAdminClient }));
 vi.mock("@/lib/audit", () => ({ audit: mocks.audit }));
 vi.mock("@/lib/i18n/dicionario", () => ({ traduzir: mocks.traduzir }));
+// `resolveAuthDual` (ramo de sessão) cria o cliente de sessão; o token não é usado aqui.
+vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => ({})) }));
+vi.mock("@/lib/ai/dispatcher/rate-limit", () => ({ checkRateLimit: vi.fn() }));
+vi.mock("@/lib/mcp/auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/mcp/auth")>()),
+  validateBearerToken: vi.fn(),
+}));
 
 import { DELETE, GET, PATCH } from "./route";
 
@@ -124,6 +131,22 @@ describe("PATCH /api/v1/settings/proposal-templates/[slug]", () => {
     const res = await PATCH(patchValido() as never, ctx("ecommerce"));
     expect(res.status).toBe(200);
     expect(mundo.atualizado()).toMatchObject({ version: 5, nome: "E-commerce nosso" });
+  });
+
+  it("grava a escolha de dispensar itens e condições", async () => {
+    const mundo = montarMundo({ copiaAtiva: COPIA });
+    const req = new Request("http://x", { method: "PATCH", body: JSON.stringify({
+      nome: "Modelo", descricao: null, sections: COPIA.sections, section_order: COPIA.section_order,
+      mostrar_itens: false, mostrar_condicoes: false,
+    }) });
+    expect((await PATCH(req as never, ctx("ecommerce"))).status).toBe(200);
+    expect(mundo.atualizado()).toMatchObject({ mostrar_itens: false, mostrar_condicoes: false });
+  });
+
+  it("sem as escolhas no corpo, o modelo continua mostrando itens e condições", async () => {
+    const mundo = montarMundo({ copiaAtiva: COPIA });
+    expect((await PATCH(patchValido() as never, ctx("ecommerce"))).status).toBe(200);
+    expect(mundo.atualizado()).toMatchObject({ mostrar_itens: true, mostrar_condicoes: true });
   });
 
   it("com {{ sem fechar → 422 e nenhum update", async () => {

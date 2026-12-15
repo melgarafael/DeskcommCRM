@@ -1,5 +1,5 @@
 "use client";
-import { useState, type RefObject } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import { useT } from "@/hooks/i18n/useT";
 import Link from "next/link";
 import {
@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { RotuloDoCanal } from "@/components/channels/RotuloDoCanal";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -23,8 +24,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { JanelaSelo } from "@/components/inbox/JanelaSelo";
 import { ChannelLogo } from "@/components/inbox/ChannelLogo";
-import { Phone, MagnifyingGlass, DotsThree, Pause, Archive, EyeSlash, UserCircle, UsersThree, Robot, Check, DownloadSimple } from "@/lib/ui/icons";
+import { Phone, MagnifyingGlass, DotsThree, Pause, Archive, EyeSlash, UserCircle, UsersThree, Robot, Check, DownloadSimple, CalendarCheck, IdentificationCard } from "@/lib/ui/icons";
 import { useAuth } from "@/hooks/auth/AuthProvider";
+import { NovaTarefaDaConversa } from "@/components/inbox/NovaTarefaDaConversa";
 import { useClaimConversation } from "@/hooks/inbox/useClaimConversation";
 import { useReleaseConversation } from "@/hooks/inbox/useReleaseConversation";
 import {
@@ -47,7 +49,7 @@ import { comandoDaConversa, ROTULO_DO_MOTIVO } from "@/lib/inbox/comando-da-conv
 import { ReassignDialog } from "@/components/inbox/ReassignDialog";
 import { SnoozeButton } from "@/components/inbox/SnoozeButton";
 import { DialogoDeConvite, ParticipantesDaConversa } from "@/components/inbox/ParticipantesDaConversa";
-import { DialogoMoverParaFila, ItemMoverParaFila } from "@/components/inbox/MoverParaFila";
+import { DialogoMoverParaFila, ItemMoverParaFila, podeMoverParaFila } from "@/components/inbox/MoverParaFila";
 import { DialButton } from "@/components/voice/DialButton";
 import { VideoCallButton } from "@/components/inbox/VideoCallButton";
 import { ItemReservarServico, ReservarServicoNaConversa } from "@/components/agenda/ReservarServicoNaConversa";
@@ -70,6 +72,17 @@ interface Props {
   botaoBuscaRef?: RefObject<HTMLButtonElement | null>;
   /** Seleciona outra conversa no Inbox — a aba Número do Transferir abre a do outro número. */
   onAbrirConversa?: (id: string) => void;
+  /**
+   * ABRE A FICHA DO CONTATO NA GAVETA (#4822).
+   *
+   * Opcional de propósito: o dono da gaveta é o `InboxLayout` (o estado e o
+   * `CRMSidePanel` moram lá) e este cabeçalho só desenha a porta. Sem a prop o
+   * botão não nasce — é o que mantém intactas as telas e os testes que montam o
+   * cabeçalho sem ficha. Recebe o botão que abriu, para o foco voltar a ele.
+   */
+  onAbrirFicha?: (porta: HTMLElement) => void;
+  /** Se a gaveta está aberta — vira o `aria-expanded` da porta. */
+  fichaAberta?: boolean;
 }
 
 /**
@@ -98,12 +111,43 @@ const STATUS_LABEL: Record<string, string> = {
   archived: "Arquivada",
 };
 
+/**
+ * AS DUAS CERCADAS DO ATALHO DA BUSCA (#5978, item 2).
+ *
+ * `Ctrl+F`/`Cmd+F` é o gesto que a pessoa TENTA para buscar dentro da conversa,
+ * e o que ele abria era o "localizar" do navegador — que só alcança o que está
+ * pintado na tela e ignora as mensagens que o fio ainda não carregou. O atalho
+ * faz o MESMO que o clique na lupa; o que estas duas funções garantem é que ele
+ * não atropele nada que já existia:
+ *
+ *   1. **Campo de texto focado não é sequestrado.** Quem está escrevendo (ou
+ *      corrigindo o termo da busca) pode querer o localizar do navegador, e
+ *      trocar o gesto por um campo que filtra mensagens seria uma armadilha
+ *      muda — o texto digitado iria para outro lugar.
+ *   2. **Diálogo aberto não é atravessado.** Fechar/Arquivar, o convite e a
+ *      reserva são modais: abrir a busca POR BAIXO deles deixaria a pessoa
+ *      digitando num campo que ela não vê. O Radix só monta o conteúdo do
+ *      diálogo com ele aberto, então a pergunta ao documento basta.
+ */
+function focoEstaEmCampoDeTexto(): boolean {
+  const alvo = document.activeElement;
+  if (!(alvo instanceof HTMLElement)) return false;
+  if (alvo.isContentEditable) return true;
+  return alvo.tagName === "INPUT" || alvo.tagName === "TEXTAREA" || alvo.tagName === "SELECT";
+}
+
+function haDialogoAberto(): boolean {
+  return document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
+}
+
 export function ConversationHeader({
   conversation,
   onAbrirConversa,
   onBuscar,
   buscaAberta,
   botaoBuscaRef,
+  onAbrirFicha,
+  fichaAberta,
 }: Props) {
   const t = useT();
   const { user, activeOrg } = useAuth();
@@ -145,8 +189,13 @@ export function ConversationHeader({
   // A FILA (#3876): o item do ⋯ só levanta a bandeira — o diálogo mora fora do
   // menu, pelo mesmo motivo do convite acima.
   const [filaAberta, setFilaAberta] = useState(false);
+  const [tarefaAberta, setTarefaAberta] = useState(false);
 
   const c = conversation.contacts ?? null;
+  const podeCriarTarefa = Boolean(
+    (user?.is_platform_admin && !user?.support) ||
+      (activeOrg != null && ROLE_RANK[activeOrg.role] >= ROLE_RANK.agent),
+  );
   /**
    * A TRAVA DE HUMANO MORA NO CONTATO, não na conversa — e é por isso que
    * fechar a conversa não a solta. Enquanto `force_human` for `true`, os três
@@ -233,6 +282,37 @@ export function ConversationHeader({
   // leitura-só, porque a ordem dos hooks não pode mudar entre renderizações.
   const enderecoDaResposta = useEnderecoDaResposta(conversation.id, conversation.last_inbound_at ?? null);
   const endereco = enderecoDaResposta.data?.data ?? null;
+
+  /**
+   * O ATALHO DA BUSCA (#5978, item 2) — o mesmo `onBuscar` que a lupa chama.
+   *
+   * A lupa existia desde a #1793 e passava despercebida: um membro só a achou
+   * dois meses depois (relato da comunidade). O atalho é a porta que ele tentou
+   * primeiro, e é o que o `title` do botão passa a anunciar.
+   *
+   * Sem `onBuscar` — cabeçalho montado por tela que não tem busca — não existe
+   * atalho. Em leitura-só também não: ali a lupa nem é desenhada, e um atalho
+   * que abre um campo invisível seria pior que nenhum.
+   *
+   * Com a busca JÁ aberta o atalho não a fecha: `Ctrl+F` é gesto de ABRIR, e
+   * quem fecha é a lupa (o X) e o Esc. O `preventDefault` continua, para o
+   * "localizar" do navegador não abrir por cima do campo nenhum.
+   */
+  const leituraSo = user.support?.access_mode === "support_readonly";
+  useEffect(() => {
+    if (!onBuscar || leituraSo) return;
+    const abrir = onBuscar;
+    function aoTeclar(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      if (event.key.toLowerCase() !== "f") return;
+      if (focoEstaEmCampoDeTexto() || haDialogoAberto()) return;
+      event.preventDefault();
+      if (buscaAberta) return;
+      abrir();
+    }
+    window.addEventListener("keydown", aoTeclar);
+    return () => window.removeEventListener("keydown", aoTeclar);
+  }, [onBuscar, buscaAberta, leituraSo]);
 
   /**
    * QUEM MANDA, uma pergunta com uma resposta.
@@ -397,14 +477,13 @@ export function ConversationHeader({
               não-WA) não há rótulo nenhum e esta barra fica exatamente como
               estava — o badge é acréscimo, não substituição. */}
           {rotuloCanal && (
-            <Badge
-              variant="outline"
-              className="h-4 min-w-0 max-w-[9rem] truncate px-1.5 text-[10px]"
+            // #5469: a MESMA cor da linha da Inbox, tirada do id do canal.
+            <RotuloDoCanal
+              canalId={conversation.channel_session_id}
+              nome={rotuloCanal}
               title={`${t("Entrou por")} ${rotuloCanal}`}
-              data-testid="canal-da-conversa"
-            >
-              <span className="truncate">{rotuloCanal}</span>
-            </Badge>
+              testid="canal-da-conversa"
+            />
           )}
         </div>
 
@@ -436,7 +515,15 @@ export function ConversationHeader({
             recebida, a resposta vai para o número por onde ela chegou; nos outros
             segue pelo principal, e a linha não aparece. */}
         {endereco?.has_extras && c?.phone_number && endereco.follows_last_inbound && endereco.phone_number && (
-          <p className="mt-0.5 min-w-0 truncate text-xs text-muted-foreground max-md:hidden" data-testid="resposta-sai-por">
+          // O `truncate` corta o número na largura de 768 px com o menu aberto
+          // (#4242, item 3), e a linha existe justamente para dizer o número
+          // inteiro: o `title` é onde ele continua legível quando o corte
+          // acontece.
+          <p
+            className="mt-0.5 min-w-0 truncate text-xs text-muted-foreground max-md:hidden"
+            data-testid="resposta-sai-por"
+            title={`${t("A resposta sai por:")} ${phoneForDisplay(endereco.phone_number)}`}
+          >
             {t("A resposta sai por:")} {phoneForDisplay(endereco.phone_number)}
           </p>
         )}
@@ -468,7 +555,11 @@ export function ConversationHeader({
             className="w-11 px-0 lg:w-8"
             onClick={onBuscar}
             aria-label={t("Buscar nesta conversa")}
-            title={t("Buscar nesta conversa")}
+            // O ATALHO NO `title` (#5978, item 2): a lupa continua só ícone
+            // pela decisão de espaço comentada acima, e o `title` é onde a
+            // ferramenta se apresenta. O `aria-label` NÃO muda — ele é o nome
+            // acessível que o e2e e a régua do #3003 procuram.
+            title={t("Buscar nesta conversa (Ctrl+F)")}
             data-testid="buscar-na-conversa"
             aria-expanded={buscaAberta}
           >
@@ -613,6 +704,37 @@ export function ConversationHeader({
           onClick={() => reopen.mutate({ conversation_id: conversation.id, expected_revision: conversation.service_revision })}>
           {t("Reabrir")}
         </Button>}
+        {/* ─── A PORTA DA FICHA ENTRE O TABLET E O MONITOR (#4822) ─────────────
+            A terceira coluna do Inbox só nasce no `xl` (1280px), e a decisão está
+            medida em `InboxLayout.tsx` — não se mexe nela aqui. O buraco era a
+            faixa do meio: abaixo de 768px a barra do celular tem a gaveta, e de
+            1280px para cima a coluna aparece sozinha; entre as duas o atendente
+            ficava sem nenhuma porta, e a seção de follow-up só existe dentro da
+            ficha. Este botão é a porta que faltava, e ele NÃO cria painel
+            nenhum: chama a mesma gaveta que o celular já abre.
+
+            `md:` para não aparecer onde a barra do celular já tem o botão (nada
+            muda abaixo de 768px) e `xl:hidden` para não duplicar a ficha onde a
+            coluna está à vista. O invólucro carrega as classes de exibição
+            porque `hidden` e `inline-flex` disputam a mesma propriedade e a
+            ordem no CSS compilado não é a ordem escrita aqui. */}
+        {onAbrirFicha && (
+          <div className="hidden md:block xl:hidden">
+            <Button
+              size="sm"
+              variant="outline"
+              className="gap-1 px-2"
+              data-testid="acao-abrir-ficha"
+              title={t("Ficha do contato")}
+              aria-haspopup="dialog"
+              aria-expanded={fichaAberta ?? false}
+              onClick={(e) => onAbrirFicha(e.currentTarget)}
+            >
+              <IdentificationCard size={16} aria-hidden />
+              {t("Ficha")}
+            </Button>
+          </div>
+        )}
         {/* ─── O MENU ⋯ (#3003): o que NÃO é do dia a dia ──────────────────────
             A issue relata a confusão de quem está começando: a barra oferecia
             doze controles ao mesmo tempo e nenhum deles respondia "o que
@@ -670,6 +792,16 @@ export function ConversationHeader({
                 por outro canal. Grupos não representam uma pessoa para ligar. */}
             {!conversation.is_group && c?.id && (
               <DialButton contactId={c.id} hasPhone={!!c.phone_number} comoItemDeMenu />
+            )}
+            {c?.id && podeCriarTarefa && (
+              <DropdownMenuItem
+                data-testid="acao-criar-tarefa"
+                title={t("Cria uma tarefa para este atendimento com prazo e responsável")}
+                onSelect={() => setTarefaAberta(true)}
+              >
+                <CalendarCheck size={16} aria-hidden className="mr-2" />
+                {t("Criar tarefa")}
+              </DropdownMenuItem>
             )}
             {podeReservar && <ItemReservarServico onSelect={() => setReservaAberta(true)} />}
             {/* Vídeo: sem JITSI_SERVER_URL o componente devolve `null` e o item
@@ -774,8 +906,9 @@ export function ConversationHeader({
                 // GUIA CURTA (#3003): "Arquivar" parece "guardar e pronto", e não é —
                 // numa conversa ainda aberta ele ENCERRA o atendimento (o diálogo de
                 // confirmação diz isso com todas as letras, e a guia diz antes dele).
-                // Ela NÃO some do inbox: sai da Fila e de Minhas, e segue em Todas e
-                // em Arquivadas (`tabToFilter` em InboxLayout).
+                // Ela NÃO some do inbox: sai da Fila, de Minhas e de Todas, e
+                // segue em Arquivadas (`tabToFilter` em InboxLayout) — de onde
+                // o botão Reabrir a devolve ao fluxo vivo (#5619).
                 title={t("Guarda a conversa na aba Arquivadas. Se ainda estiver aberta, o atendimento é encerrado.")}
                 onSelect={() => setConfirmArquivarOpen(true)}
               >
@@ -867,6 +1000,17 @@ export function ConversationHeader({
         conversationId={conversation.id}
         open={reassignOpen}
         onOpenChange={setReassignOpen}
+        podeTransferirParaFila={podeMoverParaFila({
+          papel: activeOrg?.role,
+          modulos: activeOrg?.modulos_ligados ?? [],
+          encerrada,
+          plataformaAdmin: user.is_platform_admin === true && !user.support,
+        })}
+        filaAtual={conversation.sector_id ?? null}
+        // #4950: só o DONO pode soltar — `POST /release` devolve 409 a quem não
+        // é o `assigned_to_user_id` atual. Conversa sem dono já é redistribuída
+        // pelo próprio `PUT /sector`, então ali o interruptor não é oferecido.
+        conversaEhMinha={isMineAssigned}
         numero={
           onAbrirConversa && c?.id
             ? {
@@ -1052,6 +1196,14 @@ export function ConversationHeader({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      {tarefaAberta && c?.id && (
+        <NovaTarefaDaConversa
+          contactId={c.id}
+          demandaId={conversation.current_demanda_id ?? null}
+          responsavelPadrao={user?.id}
+          aoFechar={() => setTarefaAberta(false)}
+        />
+      )}
     </div>
   );
 }

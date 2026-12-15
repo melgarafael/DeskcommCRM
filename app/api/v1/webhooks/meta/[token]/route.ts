@@ -34,6 +34,7 @@ import { appDaMeta } from "@/lib/channels/meta/app";
 import { avisarStatusDoModelo, desfechoDoAviso } from "@/lib/channels/meta/aviso-do-modelo";
 import { lerEnvelopeMeta } from "@/lib/channels/meta/envelope";
 import {
+  arquivarEntregaDaMeta,
   MOTIVO_DO_CONTRATO_VIOLADO,
   registrarRecusaDoWebhookMeta,
 } from "@/lib/channels/meta/recusa-do-webhook";
@@ -44,8 +45,13 @@ import {
   ingestMetaEcho,
   ingestMetaInbound,
   ingestMetaReaction,
+  type IngestOutcome,
 } from "@/lib/channels/meta/ingest";
-import { metaSessionByWebhookToken } from "@/lib/channels/meta/session";
+import {
+  metaSessionByWebhookToken,
+  metaSessaoDoStatus,
+  metaSessaoUnicaDoStatus,
+} from "@/lib/channels/meta/session";
 import {
   MOTIVO_CONTATO_ANONIMIZADO,
   MOTIVO_TITULAR_APAGADO,
@@ -186,6 +192,20 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
    */
   const desfechos: string[] = [];
   /**
+   * O que fazer com a entrega quando um evento dela não entrou. O 200 diz à Meta
+   * "guardei", e ela não manda de novo: responder 200 com o banco fora por um
+   * instante apagava a mensagem do cliente. Decide no FIM do lote, para um evento
+   * que falhou não segurar os outros; a repetição do lote é segura, porque
+   * `unique (organization_id, external_id)` devolve `duplicate` para o que já entrou.
+   */
+  let pedirReentrega = false;
+  const falhasPermanentes: string[] = [];
+  const anotarFalha = (tipo: string, r: IngestOutcome) => {
+    if (r.status !== "failed") return;
+    if (r.transitoria) pedirReentrega = true;
+    else falhasPermanentes.push(`${tipo}: ${r.reason}`);
+  };
+  /**
    * A pergunta do apagado a pedido é feita UMA vez por lote, não por contato
    * (`perguntarTitularesApagadosNoLote`, migration 9321). Estados:
    * `undefined` = ainda não perguntou; `null` = perguntou e FALHOU (cada evento
@@ -212,9 +232,11 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
       // as duas, com 200 na resposta (issue #236).
       const r = await ingestMetaInbound(admin, e, { organizationId: session.organizationId });
       desfechos.push(r.status);
+      anotarFalha("mensagem", r);
       if (r.status === "failed" || r.status === "no_session") {
-        // 2xx continua (a Meta re-entregaria em loop), mas a falha NÃO fica muda:
-        // vai ao log estruturado e ao corpo da resposta.
+        // A falha NÃO fica muda: vai ao log estruturado aqui, e `anotarFalha`
+        // decide entre pedir a reentrega e arquivar. `no_session` segue 2xx: é
+        // número que não administramos, e reentregar não muda isso.
         console.error("[meta.ingest] inbound não ingerido", {
           status: r.status,
           reason: r.status === "failed" ? r.reason : undefined,
@@ -233,6 +255,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
       // descarte de reação sem alvo.
       const r = await ingestMetaReaction(admin, e, { organizationId: session.organizationId });
       desfechos.push(`reacao:${r.status}`);
+      anotarFalha("reacao", r);
       if (r.status === "failed" || r.status === "no_session") {
         logger.error("[meta.ingest] reação não ingerida", {
           request_id: requestId,
@@ -247,9 +270,10 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     if (e.kind === "outbound_echo") {
       // Coexistência: resposta dada pelo app WhatsApp Business. Entra na conversa
       // como saída de humano e pausa a IA — ver `ingestMetaEcho`. Mesma política
-      // de falha da recebida: 2xx sempre, falha no log e no corpo.
+      // de falha da recebida (`anotarFalha`).
       const r = await ingestMetaEcho(admin, e, { organizationId: session.organizationId });
       desfechos.push(`eco:${r.status}`);
+      anotarFalha("eco", r);
       if (r.status === "failed" || r.status === "no_session") {
         logger.error("[meta.ingest] eco do app não ingerido", {
           request_id: requestId,
@@ -266,7 +290,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
       // Coexistência: contato criado/editado no ENDEREÇO do app. Entra no CRM com
       // o nome do celular — sem conversa, sem mensagem e sem tocar na IA, porque
       // nada foi trocado (ver `ingestMetaAppContactSync`). Mesma política de
-      // falha das outras duas: 2xx sempre, falha no log e no corpo.
+      // falha das outras duas (`anotarFalha`).
       // A pergunta do titular apagado a pedido é do LOTE: uma consulta para
       // todos os contatos desta entrega, feita na primeira vez que um deles
       // aparece. Se ela falhar (`null`), cada evento cai na pergunta individual
@@ -293,6 +317,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
         apagadosDaAgenda ?? undefined,
       );
       desfechos.push(`contato:${r.status}`);
+      anotarFalha("contato", r);
       if (r.status === "ignored" && r.reason === MOTIVO_TITULAR_APAGADO) {
         puladosPorTitularApagado += 1;
       }
@@ -347,7 +372,32 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
         );
       }
       desfechos.push(desfecho);
-    } else if (e.status === "failed") {
+      continue;
+    }
+
+    let sessaoDoStatus: string | null = session.id;
+    const wabaDoStatus = session.wabaId ?? e.wabaId;
+    try {
+      if (e.phoneNumberId && e.phoneNumberId !== session.phoneNumberId) {
+        sessaoDoStatus = wabaDoStatus
+          ? await metaSessaoDoStatus(session.organizationId, e.phoneNumberId, wabaDoStatus)
+          : null;
+      } else if (!e.phoneNumberId && wabaDoStatus) {
+        sessaoDoStatus = await metaSessaoUnicaDoStatus(
+          session.organizationId,
+          wabaDoStatus,
+          e.externalId,
+        );
+      }
+    } catch {
+      return fail("internal_error", "status_session_unavailable", 500, { requestId });
+    }
+    if (!sessaoDoStatus) {
+      desfechos.push("status_sem_sessao");
+      continue;
+    }
+
+    if (e.status === "failed") {
       // A recusa da plataforma chega DEPOIS do 200 (131047 fora da janela,
       // 131026 número não registrado, 132015 template pausado). O evento inteiro
       // vira colunas como no ramo de baixo — e a falha emite `message.failed`
@@ -358,16 +408,18 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
       // para o sistema do integrador sobre a MESMA falha. Só a primeira
       // atualiza uma linha, e só a primeira devolve linha — `linha` é o gatilho
       // da emissão, então 0 linhas = 0 eventos.
-      const { data: linha } = await admin
+      const { data: linha, error: erroDoStatus } = await admin
         .from("messages")
         .update(statusUpdate(e, now))
         .eq("organization_id", session.organizationId)
+        .eq("channel_session_id", sessaoDoStatus)
         .eq("external_id", e.externalId)
         .neq("status", "failed")
         .select(
           "id, conversation_id, contact_id, sent_via, error_code, error_message, contacts:contact_id(phone_number)",
         )
         .maybeSingle();
+      if (erroDoStatus) return fail("internal_error", "status_write_unavailable", 500, { requestId });
       if (linha) {
         const falha = linha as {
           id: string;
@@ -402,18 +454,24 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
       // O `delivered_at` como está no banco é lido ANTES: a hora da entrega é
       // de uma vez só e o `read` chega depois do `delivered` — sem olhar a
       // linha, ele reescrevia o instante em que a mensagem tocou o aparelho
-      // (#4316). Mesma guarda do `carimbarUmaVez` do canal não-oficial.
-      const { data: carimbos } = await admin
+      // (#4316). Mesma guarda do `carimbarUmaVez` do canal não-oficial. O
+      // `read_at` vem junto pela mesma razão: webhook reentregue não pode
+      // mover a hora em que o cliente abriu a mensagem.
+      const { data: carimbos, error: erroDosCarimbos } = await admin
         .from("messages")
-        .select("delivered_at")
+        .select("delivered_at, read_at")
         .eq("organization_id", session.organizationId)
+        .eq("channel_session_id", sessaoDoStatus)
         .eq("external_id", e.externalId)
         .maybeSingle();
-      await admin
+      if (erroDosCarimbos) return fail("internal_error", "status_read_unavailable", 500, { requestId });
+      const { error: erroDoStatus } = await admin
         .from("messages")
         .update(statusUpdate(e, now, carimbos ?? {}))
         .eq("organization_id", session.organizationId)
+        .eq("channel_session_id", sessaoDoStatus)
         .eq("external_id", e.externalId);
+      if (erroDoStatus) return fail("internal_error", "status_write_unavailable", 500, { requestId });
     }
   }
 
@@ -429,7 +487,22 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     });
   }
 
-  // 200 SEMPRE que a assinatura confere, inclusive para evento que não nos
+  // Tentar de novo conserta: mesma resposta do canal por QR. A Meta reentrega
+  // tudo que não recebe 2xx, com frequência decrescente, por até 7 dias.
+  if (pedirReentrega) {
+    return fail("upstream_unavailable", "banco indisponível — reentregue o evento", 503, { requestId });
+  }
+
+  // Tentar de novo NÃO conserta: 200, e o corpo cru fica no arquivo com o motivo.
+  if (falhasPermanentes.length > 0) {
+    await arquivarEntregaDaMeta(
+      admin,
+      { sessao: session, token, rawBody, headers: req.headers, requestId },
+      `ingestao: ${falhasPermanentes.join("; ")}`,
+    );
+  }
+
+  // 200 para entregas processadas, inclusive para evento que não nos
   // interessa: a Meta re-entrega tudo que não recebe 2xx, e recusar o que
   // ignoramos vira re-tentativa em backoff por horas.
   // `outcomes` no corpo: quem depura vê o que aconteceu com cada evento em vez de

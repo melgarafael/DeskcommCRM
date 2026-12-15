@@ -122,6 +122,7 @@ interface Props {
  */
 const ICONE_DO_CONTEUDO: Record<Exclude<ConteudoDeRespostaRapida, "texto">, string> = {
   imagem: "🖼",
+  video: "🎬",
   audio: "🎧",
 };
 

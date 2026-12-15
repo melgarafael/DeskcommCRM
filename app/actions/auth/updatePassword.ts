@@ -5,9 +5,21 @@ import { redirect } from "next/navigation";
 
 import { ipDoCliente } from "@/lib/http/ip-do-cliente";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { invalidarUsuario } from "@/lib/auth/cache-curto";
+import { logger } from "@/lib/logger";
 import { resetPasswordSchema, type ResetPasswordInput } from "@/lib/auth/schemas";
+import { validarSenhaComContexto } from "@/lib/auth/senha-contextual";
+import { parseAcceptLanguage } from "@/lib/i18n/idiomas";
 import { audit } from "@/lib/audit";
-import { mfaBloqueadoPorFalhas, registrarFalhaDeMfa } from "@/lib/auth/rate-limit";
+import {
+  bloqueioProgressivoDeConta,
+  liberarBloqueioProgressivo,
+  mfaBloqueadoPorFalhas,
+  registrarFalhaDeMfa,
+} from "@/lib/auth/rate-limit";
+import { loadAuthUser } from "@/lib/auth/server";
+import { permanentAccessError } from "@/lib/impersonate/support";
 
 export type UpdatePasswordResult = {
   ok: false;
@@ -77,6 +89,22 @@ export async function updatePassword(
     }
   }
 
+  let authUser: Awaited<ReturnType<typeof loadAuthUser>> = null;
+  try {
+    authUser = await loadAuthUser();
+  } catch {
+    // Fallback seguro: sem leitura de perfil, vale a marca da instalação e o e-mail da sessão.
+  }
+  const erroDeContexto = await validarSenhaComContexto({
+    senha: parsed.data.password,
+    email: user.email ?? authUser?.email ?? null,
+    organizationId: authUser?.organizations?.[0]?.organization_id ?? null,
+    idioma: authUser?.idioma ?? parseAcceptLanguage(hdrs.get("accept-language")),
+  });
+  if (erroDeContexto) {
+    return { ok: false, error: "validation_error", details: { password: [erroDeContexto] } };
+  }
+
   const { error } = await supabase.auth.updateUser({ password: parsed.data.password });
 
   if (error) {
@@ -100,6 +128,31 @@ export async function updatePassword(
     return { ok: false, error: "update_failed" };
   }
 
+  await limparSenhaProvisoria(supabase, user.id, requestId);
+
+  // O DESBLOQUEIO (issue #4743, item 1). Este é o caminho real medido no
+  // produto: `/login` → "esqueci a senha" → link do e-mail → `/auth/confirm`
+  // (sessão de recuperação) → é aqui que a senha nova é gravada. Sem esta
+  // limpeza, o castigo de 30 minutos seguraria a conta DEPOIS de o dono já ter
+  // provado que controla o e-mail e trocado a senha.
+  const emailDaConta = user.email ?? null;
+  if (emailDaConta) {
+    const antes = await bloqueioProgressivoDeConta(emailDaConta);
+    await liberarBloqueioProgressivo(emailDaConta);
+    if (antes.bloqueado) {
+      await audit({
+        action: "auth.login_bloqueio_removido",
+        actorUserId: user.id,
+        // Sem o e-mail, nem em hash: a linha já tem o `actorUserId`, e o
+        // evento responde "a conta destravou e por quê", não "de quem é".
+        metadata: { degrau: antes.degrau },
+        requestId,
+        ip,
+        userAgent,
+      });
+    }
+  }
+
   await audit({
     action: "auth.password_reset_completed",
     actorUserId: user.id,
@@ -111,4 +164,55 @@ export async function updatePassword(
 
   await supabase.auth.signOut();
   redirect("/login?reset=success");
+}
+
+/**
+ * A pessoa acabou de escolher a própria senha, então a senha provisória
+ * (#3876) deixou de valer: a marca sai, a mesma garantia da troca do primeiro
+ * acesso. Sem isto, quem recuperou a senha ainda passava pela tela de troca.
+ *
+ * A leitura é com a sessão (a RLS mostra à pessoa os próprios vínculos); a
+ * escrita é com o cliente de serviço, porque a sessão não escreve a marca
+ * (gatilho da migration 9381). A senha nova já valeu: uma falha aqui é
+ * registrada e não desfaz a recuperação — o pior caso é uma troca a mais.
+ */
+async function limparSenhaProvisoria(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string,
+  requestId: string | null,
+): Promise<void> {
+  // A marca mora no vínculo, e vínculo não se escreve em acompanhamento (a regra
+  // é uma só, `permanentAccessError`). Quem acompanha não tem vínculo marcado.
+  if (permanentAccessError((await loadAuthUser())?.support)) return;
+  const { data: marcados, error: leErr } = await supabase
+    .from("user_organizations")
+    .select("organization_id")
+    .eq("user_id", userId)
+    .eq("senha_provisoria", true);
+  const orgs = (marcados ?? []).map((v) => v.organization_id as string);
+  if (leErr || orgs.length === 0) {
+    if (leErr) {
+      logger.error("recuperação: marca da senha provisória não pôde ser lida", {
+        user_id: userId,
+        request_id: requestId,
+        code: leErr.code,
+      });
+    }
+    return;
+  }
+  const { error } = await createAdminClient()
+    .from("user_organizations")
+    .update({ senha_provisoria: false })
+    .in("organization_id", orgs)
+    .eq("user_id", userId)
+    .eq("senha_provisoria", true);
+  if (error) {
+    logger.error("recuperação: senha trocada, mas a marca da senha provisória não caiu", {
+      user_id: userId,
+      request_id: requestId,
+      code: error.code,
+    });
+    return;
+  }
+  invalidarUsuario(userId);
 }

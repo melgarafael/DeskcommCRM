@@ -85,6 +85,74 @@ post() {  # post <json> → corpo da resposta em 2xx; VAZIO em qualquer falha
   esac
 }
 
+# ── O run que ESTE host já tentou (Defeito 2 da #1897) ──────────────────────
+#
+# Quando o app está fora do ar durante as 12 tentativas de 10 s do run_result,
+# o run fica `dispatched` do lado do app — e o heartbeat do ciclo seguinte
+# (5 min) devolve o MESMO run, que este agente reexecutava para sempre: a mesma
+# atualização, indefinidamente, com o update.sh rodando de novo a cada volta.
+#
+# A marca em disco quebra o laço. O run_id é anotado ANTES de chamar o
+# update.sh e, ao lado, o desfecho calculado (status + log_tail já escapado)
+# para reenvio. Run com id IGUAL não é reexecutado — só o recado é reenviado;
+# run com id DIFERENTE segue o caminho normal e sobrescreve a marca.
+#
+# O arquivo tem três linhas, no mesmo idioma de escrita atômica da vigília
+# (`vigia_armar`, _common.sh): linha 1 o run_id, linha 2 o status, linha 3 o
+# corpo JSON do run_result. tmp + mv para que um cron que suba no meio nunca
+# leia um arquivo pela metade — e nenhuma das três funções pode derrubar o
+# agente: quem escreve aqui está no caminho de um app fora do ar, em que o
+# disco cheio é uma das causas possíveis.
+RUN_TENTADO_ARQUIVO=".update-run-tentado"
+
+run_tentado_gravar() {  # run_tentado_gravar <run_id> <status> <corpo json>
+  local run="${1:-}" status="${2:-failed}" corpo="${3:-}" arq tmp
+  [ -n "$run" ] || return 0
+  arq="${PROJECT_DIR:?}/${RUN_TENTADO_ARQUIVO}"
+  tmp="${arq}.tmp.$$"
+  printf '%s\n%s\n%s\n' "$run" "$status" "$corpo" > "$tmp" 2>/dev/null || return 0
+  mv "$tmp" "$arq" 2>/dev/null || return 0
+  return 0
+}
+
+# A marca sai quando o desfecho alcançou o app (ou quando um run novo assume).
+run_tentado_apagar() {
+  rm -f "${PROJECT_DIR:?}/${RUN_TENTADO_ARQUIVO}" 2>/dev/null || true
+  return 0
+}
+
+# Ecoa o run_id da marca, ou VAZIO (sem marca / marca ilegível).
+run_tentado_id() {
+  local arq="${PROJECT_DIR:?}/${RUN_TENTADO_ARQUIVO}" id
+  [ -f "$arq" ] || return 0
+  id="$(sed -n '1p' "$arq" 2>/dev/null || true)"
+  printf '%s' "$id"
+  return 0
+}
+
+# Ecoa o corpo do run_result guardado, ou VAZIO.
+run_tentado_corpo() {
+  local arq="${PROJECT_DIR:?}/${RUN_TENTADO_ARQUIVO}"
+  [ -f "$arq" ] || return 0
+  sed -n '3p' "$arq" 2>/dev/null || true
+  return 0
+}
+
+# Reenvia o run_result guardado SEM reexecutar a atualização. Laço CURTO de
+# propósito: o próximo ciclo do cron (5 min) repete com a marca ainda em disco,
+# então insistir aqui os ~2 min do laço original só seguraria o cadeado à toa.
+# Devolve 0 quando o app aceitou (corpo na resposta) e 1 quando não.
+entregar_run_result_guardado() {  # <corpo json>
+  local corpo="${1:-}" out tentativa
+  [ -n "$corpo" ] || return 1
+  for tentativa in 1 2 3; do
+    out="$(post "$corpo")"
+    if [ -n "$out" ]; then return 0; fi
+    [ "$tentativa" = 3 ] || sleep 10
+  done
+  return 1
+}
+
 # A volta sozinha contada ao painel (#2757).
 #
 # O agente já fala com o app por esta rota (heartbeat e run_result); este é o
@@ -264,7 +332,13 @@ if [ -n "$LATEST_TAG" ] && [ "$LATEST_TAG" != "$CURRENT" ]; then
   # Só `ausente` cala. `indisponivel` é "não consegui perguntar ao registro", e
   # nesse caso anunciar é o que preserva o comportamento de sempre — uma VPS com
   # saída de rede ruim não pode ficar sem atualização para sempre, em silêncio.
-  [ "$VEREDITO_IMAGEM" = "ausente" ] && LATEST_TAG=""
+  if [ "$VEREDITO_IMAGEM" = "ausente" ]; then
+    # Calar é transitório, mas calar sem rastro não é diagnóstico: a tela diz
+    # "em dia" e o log não conta por quê. Uma linha aqui custa nada e responde
+    # a pergunta que sempre volta ("por que não apareceu?").
+    log_err "não anunciei a ${LATEST_TAG}: a sonda do app diz 'ausente' (a ${CURRENT_TAG} responde) — imagem do app não publicada"
+    LATEST_TAG=""
+  fi
   # ── E a release tem as QUATRO imagens? (#1955, critério 1) ──────────────
   # O veredito de cima olha SÓ a imagem do app. Um run de publicação que morre
   # no meio deixa a ETIQUETA publicada com o worker (ou o scheduler, ou a voz)
@@ -276,8 +350,19 @@ if [ -n "$LATEST_TAG" ] && [ "$LATEST_TAG" != "$CURRENT" ]; then
   # Só `incompleta` cala, pelo MESMO motivo do `ausente`: `indisponivel` é o
   # registro fora do ar, e uma VPS com rede ruim não pode ficar sem
   # atualização para sempre, em silêncio.
-  if [ -n "$LATEST_TAG" ] && [ "$(veredito_das_imagens_da_release "${LATEST_TAG#v}")" = "incompleta" ]; then
-    LATEST_TAG=""
+  if [ -n "$LATEST_TAG" ]; then
+    # A lista sai do MESMO subshell que o veredito: `$(...)` roda num processo
+    # filho, e IMAGENS_SEM_RESPOSTA preenchida lá dentro some ao voltar.
+    R_IMAGENS="$(veredito_das_imagens_da_release "${LATEST_TAG#v}" "${CURRENT_TAG#v}"; printf '|%s' "${IMAGENS_SEM_RESPOSTA# }")"
+    VEREDITO_IMAGENS="${R_IMAGENS%%|*}"
+    SEM_RESPOSTA="${R_IMAGENS#*|}"
+    if [ "$VEREDITO_IMAGENS" = "incompleta" ]; then
+      # Só cai aqui quando alguma imagem está PROVADAMENTE ausente (a tag
+      # instalada responde e a nova não). Falha de sonda já não chega como
+      # `incompleta` — vira `indisponivel`, que anuncia.
+      log_err "não anunciei a ${LATEST_TAG}: release incompleta — ${SEM_RESPOSTA}"
+      LATEST_TAG=""
+    fi
   fi
 fi
 
@@ -349,6 +434,12 @@ PIN_FALTANDO="$(pin_incompleto .env)" || PIN_FALTANDO=""
 # e o próximo ciclo (5 minutos) pega.
 exec 9>"$LOCK"
 flock -n 9 || exit 0
+# #5052 — o `update.sh` chamado daqui é FILHO e herda este descritor, então a
+# trava já é dele. Esta variável é o contrato explícito disso: o `update.sh` a
+# lê e reaproveita o fd herdado em vez de abrir um novo, que faria o botão
+# travar contra o próprio pai (o cadeado é da descrição de arquivo). Não muda
+# nada do que se observa daqui: sem o cadeado, o agente segue saindo calado.
+export DESKCOMM_UPDATE_LOCK_FD=9
 
 # ── 3. O app caiu logo após uma atualização? (#2757) ───────────────────────
 #
@@ -361,8 +452,9 @@ flock -n 9 || exit 0
 # Esta seção é a resposta, e ela roda ANTES do heartbeat de propósito: com o
 # app fora do ar o POST não tem resposta, e o `|| exit 0` logo abaixo encerraria
 # o agente — o cenário inteiro desta vigília. A marca que a autoriza nasce no
-# `update.sh` (passo 1.6), e quem a desarma é a própria vigília: app
-# respondendo, janela vencida ou volta já disparada.
+# `update.sh` (depois do backup e do checkout), e quem a encerra é a própria
+# vigília: janela vencida ou volta prestes a ser disparada. Uma sonda boa só
+# zera a contagem de falhas — a marca fica até a janela fechar.
 DE_VOLTA="$(vigia_ler)" || DE_VOLTA=""
 if [ -n "$DE_VOLTA" ]; then
   if app_esta_no_ar; then
@@ -417,6 +509,28 @@ RESP="$(post "$BODY")"
 RUN_ID="$(json_field "$RESP" run_id)" || true
 [ -n "$RUN_ID" ] || exit 0
 
+# ── O mesmo run de novo? Então ele JÁ foi tentado por este host. ─────────────
+#
+# O app devolve o run enquanto ele estiver `dispatched`, e um run cujo
+# run_result não chegou (app fora do ar nas 12 tentativas de 10 s) nunca sai
+# desse estado: o próximo ciclo de 5 min receberia o MESMO id e reexecutaria a
+# atualização — o laço do Defeito 2 da #1897. Com a marca do run tentado em
+# disco, o id igual só reenvia o desfecho guardado; NÃO chama o update.sh.
+# Id diferente é pedido novo: segue o caminho normal (e sobrescreve a marca
+# logo antes de executar). Nada aqui decide por banco nem fecha run: o host
+# não fala com o banco, só marca em disco e reporta pelo canal de sempre.
+RUN_TENTADO_ID="$(run_tentado_id)" || RUN_TENTADO_ID=""
+if [ -n "$RUN_TENTADO_ID" ] && [ "$RUN_TENTADO_ID" = "$RUN_ID" ]; then
+  CORPO_GUARDADO="$(run_tentado_corpo)" || CORPO_GUARDADO=""
+  if entregar_run_result_guardado "$CORPO_GUARDADO"; then
+    run_tentado_apagar
+    log_err "run ${RUN_ID}: este host já executou a atualização e o desfecho não tinha chegado ao app — reenviei o resultado guardado e NÃO repeti a atualização"
+  else
+    log_err "run ${RUN_ID}: este host já executou a atualização e o app continua sem responder — NÃO repito a atualização; o recado é tentado de novo no próximo ciclo (5 min)"
+  fi
+  exit 0
+fi
+
 # Revalida também pedidos antigos. Força nunca usa o fallback legado sem
 # observação: o helper pode ter sumido depois de o app aceitar o pedido.
 FORCA_PEDIDA=""
@@ -431,6 +545,44 @@ fi
 # (o cadeado já está na mão desde a seção 2 — a vigência também dispara
 # atualização, e as duas não podem correr ao mesmo tempo.)
 report() { post "{\"kind\":\"run_progress\",\"run_id\":\"${RUN_ID}\",\"step\":\"$1\"}" >/dev/null; }
+
+# ── 4.0 A janela de manutenção (#4334) ──────────────────────────────────────
+#
+# Esta é a ÚNICA coisa que a janela segura, e ela vem DEPOIS de tudo que precisa
+# continuar vivo: o heartbeat já foi (o painel sabe da versão e de que há
+# atualização esperando) e a vigília da volta já rodou na seção 3. O desenho
+# anterior deste PR abria a janela no HORÁRIO DA LINHA do cron — e aí, fora da
+# janela, batimento e vigília paravam junto, que é o que o mantenedor recusou:
+# um app que cai às 6h05 depois de uma atualização das 5h55 ficava sem a volta
+# automática até a madrugada seguinte.
+#
+# Fora da janela: anuncia e NÃO executa. O pedido segue de pé (o run continua em
+# `dispatched`, a fonte de verdade do "há pedido?"), e o próximo ciclo — 5
+# minutos, sempre — reavalia. Nada é perdido, nada precisa ser pedido de novo.
+#
+# A decisão é da `janela_aberta` (_common.sh): 0 = executa, 1 = fora da janela,
+# 2 = valor recusado (avisa e executa, que é o de hoje). `|| JANELA_RC=$?` e não
+# `JANELA_RC=$?` numa linha só: com `set -e`, um retorno != 0 mataria a rodada
+# antes de qualquer decisão.
+#
+# Fora da janela, o agente também CONTA ao painel quando o pedido vai rodar
+# (`run_scheduled`, a cada ciclo): é o que faz a tela dizer "agendada para
+# 02h00" em vez de "perdi contato", e a cerca das extensões continuar de pé
+# enquanto o pedido espera (#4334). Se o recado falhar, nada muda aqui — o
+# pedido segue esperando a janela e o próximo ciclo conta de novo.
+JANELA_RC=0
+janela_aberta "${SYSTEM_UPDATE_WINDOW:-}" || JANELA_RC=$?
+if [ "$JANELA_RC" -eq 1 ]; then
+  log_err "há pedido de atualização aberto (run ${RUN_ID}) e a janela de manutenção (${SYSTEM_UPDATE_WINDOW}, fuso ${SYSTEM_UPDATE_WINDOW_TZ:-$SYSTEM_UPDATE_WINDOW_TZ_PADRAO}) está fechada — não executo agora; o pedido fica de pé e o próximo ciclo (5 min) reavalia"
+  PROXIMA_ABERTURA="$(janela_proxima_abertura "${SYSTEM_UPDATE_WINDOW}")" || PROXIMA_ABERTURA=""
+  if [ -n "$PROXIMA_ABERTURA" ]; then
+    post "{\"kind\":\"run_scheduled\",\"run_id\":\"${RUN_ID}\",\"scheduled_for_epoch\":${PROXIMA_ABERTURA}}" >/dev/null || true
+  fi
+  exit 0
+fi
+if [ "$JANELA_RC" -eq 2 ]; then
+  log_err "SYSTEM_UPDATE_WINDOW recusado ('${SYSTEM_UPDATE_WINDOW}') — executo como antes da janela, assim que o pedido chegar. Use 5 campos (minuto hora dia mês dia-da-semana) com os três últimos em '*' e o minuto cobrindo algum múltiplo de 5, ex.: '*/5 2-5 * * *'"
+fi
 
 # Guarda a imagem em execução ANTES de puxar a nova: é por onde a gente volta
 # se o app novo não subir. `docker compose images -q` pode sair != 0 sempre
@@ -505,6 +657,24 @@ if [ -n "$ALVO" ] && [ "$ALVO" != "$CURRENT_TAG" ]; then
   is_already_in_head "$ALVO" && CONTIDA=0 || CONTIDA=$?
   [ "$CONTIDA" = 0 ] && VOLTA_NO_TEMPO=1
 fi
+# Volta pedida pelo app só para a versão de onde esta instalação veio. O alvo
+# chega pela rota, e quem consegue escrever no canal host-app não pode, com
+# isso, mandar o host reinstalar uma versão antiga qualquer (com o baseline e as
+# funções dela). A última ida para frente gravou a origem (update.sh); sem ela,
+# ou com alvo diferente, o run fecha recusado e o caminho pelo terminal segue
+# inteiro para quem tem acesso ao servidor.
+if [ -n "$VOLTA_NO_TEMPO" ]; then
+  ORIGEM_ARQ="${PROJECT_DIR}/${ORIGEM_DA_ATUALIZACAO_ARQUIVO:-.update-de-onde-vim}"
+  ORIGEM=""
+  [ -f "$ORIGEM_ARQ" ] && ORIGEM="$(head -n1 "$ORIGEM_ARQ" 2>/dev/null || true)"
+  [[ "$ORIGEM" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]] || ORIGEM=""
+  if [ -z "$ORIGEM" ] || [ "${ALVO#v}" != "${ORIGEM#v}" ]; then
+    log_err "pedido de volta recusado: ${ALVO} não é a versão de onde esta instalação veio"
+    MOTIVO="A volta pela tela só vai para a versão de onde esta instalação veio${ORIGEM:+ ($ORIGEM)}. Para outra versão, rode no servidor: bash hostgator-setup-kit/update.sh --to ${ALVO} --force"
+    post "{\"kind\":\"run_result\",\"run_id\":\"${RUN_ID}\",\"status\":\"failed\",\"log_tail\":\"${MOTIVO}\"}" >/dev/null || true
+    exit 0
+  fi
+fi
 if [ -n "$VOLTA_NO_TEMPO" ] || [ -n "$FORCA_PEDIDA" ]; then UPDATE_ARGS+=(--force); fi
 
 # Cada execução do agente começa sem medição nenhuma do banco: o arquivo da
@@ -513,6 +683,19 @@ if [ -n "$VOLTA_NO_TEMPO" ] || [ -n "$FORCA_PEDIDA" ]; then UPDATE_ARGS+=(--forc
 # no _common.sh.
 export RODADA_DO_BANCO_ARQUIVO="${TMPDIR:-/tmp}/deskcomm-rodada-do-banco.$$"
 rm -f "$RODADA_DO_BANCO_ARQUIVO" 2>/dev/null || true
+
+# ── Marca o run como TENTADO antes de mexer no que está no ar (#1897) ───────
+# A partir daqui o desfecho deste run é deste host. Se o update.sh morrer no
+# meio — ou o processo for morto no laço do run_result lá embaixo —, a rodada
+# seguinte encontra o MESMO run_id na marca e NÃO reexecuta a atualização: só
+# reenvia o desfecho. O corpo provisório é o "failed" honesto para esse caso
+# (o agente parou no meio); ele é substituído pelo desfecho real assim que o
+# update.sh termina e o status/tail são calculados. Escrita atômica (tmp+mv),
+# o mesmo idioma da vigília. Fora da janela de manutenção o script já saiu
+# acima: esperar a janela não marca nada.
+CORPO_PROVISORIO="{\"kind\":\"run_result\",\"run_id\":\"${RUN_ID}\",\"status\":\"failed\",\"log_tail\":\"A atualização foi iniciada por este host e terminou sem desfecho (o agente parou no meio). Não repito a atualização sozinho: confira o .update.log e o estado dos serviços.\"}"
+run_tentado_gravar "$RUN_ID" "failed" "$CORPO_PROVISORIO"
+
 set +e
 DESKCOMM_AGENT_REPORT=1 \
 DESKCOMM_AGENT_PREV_IMAGE="$PREV_IMAGE" \
@@ -524,8 +707,10 @@ set -e
 # ── 5. O app voltou? Se não, volta a imagem anterior. ───────────────────────
 STATUS="success"
 if [ $RC -eq "$REFUSED_RC" ]; then
-  # O update.sh recusou ANTES de tocar em qualquer coisa (alvo anterior ao
-  # instalado, ou impossível ter certeza). Não há nada a desfazer: reiniciar o
+  # O update.sh recusou ANTES de parar o CRM (alvo anterior ao instalado,
+  # impossível ter certeza, ou — desde a #5580 — a imagem do app não desceu com
+  # o registro fora, e o código voltou para a versão de antes). O que roda é a
+  # versão anterior, intacta. Não há nada a desfazer: reiniciar o
   # container e reescrever o .env aqui seria inventar um estrago — e reportar
   # "voltei para a versão anterior" seria a mentira que esta feature passou uma
   # onda inteira consertando. O motivo em português já está no log.
@@ -547,7 +732,7 @@ elif [ $RC -ne 0 ]; then
          dc up -d "${ROLLBACK_ARGS[@]}" >>"$LOG" 2>&1; then
       STATUS="failed_rolled_back"
       # Persiste a volta: o update.sh já gravou as imagens NOVAS (quebradas) no
-      # .env antes do pull. Sem reescrever aqui, o próximo `up -d` — o do
+      # .env antes do `up -d`. Sem reescrever aqui, o próximo `up -d` — o do
       # cliente, semanas depois — traria o app quebrado de volta e desfaria o
       # rollback em silêncio. Os IDs guardados são LOCAIS (não tags do
       # registro), então a política de pull precisa ir junto.
@@ -577,9 +762,19 @@ BODY="{\"kind\":\"run_result\",\"run_id\":\"${RUN_ID}\",\"status\":\"${STATUS}\"
 [ -z "$RODADA_DO_BANCO" ] || BODY="${BODY},${RODADA_DO_BANCO}"
 BODY="${BODY}}"
 
+# O desfecho calculado passa a ser o da marca: é ESTE corpo (status + tail
+# encurtado, já escapado) que a rodada seguinte reenvia se o app não responder
+# agora. Gravar ANTES do laço, não depois: morrer no meio dele não pode deixar
+# a marca com o corpo provisório quando o desfecho real já é conhecido.
+run_tentado_gravar "$RUN_ID" "$STATUS" "$BODY"
+
 # O app acabou de reiniciar: insiste por ~2 min antes de desistir.
+ENTREGUE=0
 for _ in $(seq 1 12); do
   OUT="$(post "$BODY")"
-  [ -n "$OUT" ] && break
+  if [ -n "$OUT" ]; then ENTREGUE=1; break; fi
   sleep 10
 done
+# Desfecho entregue = assunto encerrado: a marca sai. Se o app não respondeu,
+# ela FICA, e o próximo ciclo (5 min) reenvia só o recado — nunca o update.sh.
+if [ "$ENTREGUE" = 1 ]; then run_tentado_apagar; fi

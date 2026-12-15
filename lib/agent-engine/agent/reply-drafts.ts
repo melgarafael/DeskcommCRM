@@ -8,7 +8,12 @@ import { latestCheckpoint, runAgentPreview, type InboundTurnDeps } from "./inbou
 import { newPreviewResult } from "./preview";
 import { temOfertaAoAtendente } from "./sugestao-de-resposta";
 import type { ServiceBoundary } from "@/lib/atendimento/fronteira";
-import { parseServiceBoundary, assertCurrentServiceBoundary } from "@/lib/atendimento/fronteira";
+import {
+  parseServiceBoundary,
+  assertCurrentServiceBoundary,
+  identidadeDaFronteira,
+  StaleServiceBoundaryError,
+} from "@/lib/atendimento/fronteira";
 import {
   readCurrentServiceBoundary,
   withServiceBoundary,
@@ -36,6 +41,7 @@ export async function generateReplyDraft(
     channelId: string;
     boundary?: ServiceBoundary;
     agent?: PublishedAgentConfig;
+    followupJobId?: string;
   },
 ) {
   const agent =
@@ -52,7 +58,11 @@ export async function generateReplyDraft(
     input.organizationId,
     input.conversationId,
   );
-  const boundary = input.boundary ?? parseServiceBoundary(observed);
+  // `parseServiceBoundary` é a porta: devolve `null` para fronteira inválida, e
+  // é ele que estreita o tipo para o resto da função (o `assert` abaixo não é
+  // type predicate).
+  const boundary = parseServiceBoundary(input.boundary ?? observed);
+  if (!boundary) throw new StaleServiceBoundaryError();
   assertCurrentServiceBoundary(boundary, observed);
   return withServiceBoundary(pool, boundary, async () => {
     const token = randomUUID();
@@ -92,8 +102,12 @@ export async function generateReplyDraft(
         [input.organizationId, input.contactId],
       );
       const { rows: feedback } = await pool.query<{ feedback: unknown }>(
+        // A coluna guarda só a IDENTIDADE (o `fn_reply_begin` subtrai `status` e
+        // `demanda_fechada_em`), e a fronteira em mãos traz o estado junto:
+        // comparar o objeto inteiro nunca casava e o feedback do "Rejeitar"
+        // morria aqui, antes de chegar ao modelo (#6095).
         "select feedback from ai_reply_drafts where organization_id=$1 and conversation_id=$2 and service_boundary=$3 and feedback is not null order by updated_at desc limit 3",
-        [input.organizationId, input.conversationId, boundary],
+        [input.organizationId, input.conversationId, identidadeDaFronteira(boundary)],
       );
       const result = newPreviewResult();
       await runAgentPreview(deps, pool, {
@@ -118,9 +132,18 @@ export async function generateReplyDraft(
       // Com veto/truncamento/teto, a proposta não basta: o motivo só aparece em `failed`.
       const temOferta = temOfertaAoAtendente(body, result.proposals, result.impediments[0]?.code);
       const { rows: finished } = await pool.query(
-        `update ai_reply_drafts set status=case when not fn_reply_context_current($1,id) then 'stale' when $4::boolean then 'pending' else 'failed' end,
- original_body=$5,edited_body=$5,proposals=$6,trace=$7,error_code=$8,updated_at=now()
- where organization_id=$1 and id=$2 and generation_token=$3 and status='generating' returning *`,
+        `with finalizado as (
+           update ai_reply_drafts
+           set status=case when not fn_reply_context_current($1,id) then 'stale' when $4::boolean then 'pending' else 'failed' end,
+               original_body=$5,edited_body=$5,proposals=$6,trace=$7,error_code=$8,updated_at=now()
+           where organization_id=$1 and id=$2 and generation_token=$3 and status='generating'
+           returning *
+         )
+         select finalizado.*, case
+           when $9::uuid is not null and status = 'pending' and btrim(original_body) <> '' then
+             public.fn_followup_registrar_envio($1,$9,'followup_draft_generated',id::text,jsonb_build_object('draft_id', id))
+         end as historico_do_followup
+         from finalizado`,
         [
           input.organizationId,
           draft.id,
@@ -130,6 +153,7 @@ export async function generateReplyDraft(
           JSON.stringify(result.proposals),
           JSON.stringify(result.candidates.flatMap((c) => c.trace)),
           result.impediments[0]?.code ?? null,
+          input.followupJobId ?? null,
         ],
       );
       return replyDraftSchema.parse(finished[0] ?? draft);

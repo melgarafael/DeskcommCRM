@@ -183,6 +183,15 @@ case "$ACCENT" in
   *) ACCENT="#506d48";;
 esac
 
+# O IDIOMA do assunto (#4302). O corpo do e-mail é o molde que o app serve, e
+# esse já sai em `APP_LOCALE`; o assunto viaja neste PATCH, como texto. Fixo em
+# português, uma instalação em espanhol recebia corpo « Confirma tu correo » na
+# caixa com « Confirme seu e-mail » por cima. A frase literal por idioma mora
+# em `assunto_do_email_de_acesso` (_common.sh), a mesma dos dois lados do kit.
+IDIOMA_EMAIL="$(idioma_da_instalacao "$ENV_FILE")"
+ASSUNTO_CONFIRMACAO="$(assunto_do_email_de_acesso confirmation "$IDIOMA_EMAIL" "$APP_NOME")"
+ASSUNTO_RECOVERY="$(assunto_do_email_de_acesso recovery "$IDIOMA_EMAIL" "$APP_NOME")"
+
 # A frente do botão: preto ou branco, pela luminância relativa da cor de fundo.
 #
 # Isto DUPLICA a decisão de `melhorFrenteSobre` (lib/branding/contraste.ts) —
@@ -421,8 +430,8 @@ fi
 
 # ── 5. Sobe ────────────────────────────────────────────────────────────────
 corpo="{
-  \"mailer_subjects_confirmation\": \"$(json_escape "Confirme seu e-mail — $APP_NOME")\",
-  \"mailer_subjects_recovery\": \"$(json_escape "Redefinir senha — $APP_NOME")\",
+  \"mailer_subjects_confirmation\": \"$(json_escape "$ASSUNTO_CONFIRMACAO")\",
+  \"mailer_subjects_recovery\": \"$(json_escape "$ASSUNTO_RECOVERY")\",
   \"mailer_templates_confirmation_content\": \"$(json_escape "$HTML_CONFIRM")\",
   \"mailer_templates_recovery_content\": \"$(json_escape "$HTML_RECOVERY")\",
   \"site_url\": \"$(json_escape "$SITE_NOVO")\",
@@ -440,7 +449,7 @@ resposta="$(api PATCH "/projects/$REF/config/auth" "$corpo")"
 depois="$(api GET "/projects/$REF/config/auth")"
 if grep -qF "$MARCADOR" <<<"$depois"; then
   c_grn "✓ e-mails de acesso configurados e CONFERIDOS (reli o que gravei)"
-  c_dim "    assunto:  Confirme seu e-mail — $APP_NOME"
+  c_dim "    assunto:  $ASSUNTO_CONFIRMACAO"
   c_dim "    botão:    $ACCENT sobre texto $ACCENT_FG"
   [ "$SITE_NOVO" = "$SITE_ATUAL" ] || c_dim "    site url: $SITE_NOVO"
   [ "$ALLOW_NOVO" = "$ALLOW_ATUAL" ] || c_dim "    redirect: $ALLOW_NOVO"

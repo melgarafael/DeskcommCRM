@@ -10,6 +10,10 @@ vi.mock("sonner", () => ({
   },
 }));
 
+// Idioma do espelho fora da árvore React, trocável por caso (ver o teste do 429).
+const idioma = vi.hoisted(() => ({ atual: "pt-BR" as "pt-BR" | "es" }));
+vi.mock("@/lib/i18n/IdiomaProvider", () => ({ idiomaAtual: () => idioma.atual }));
+
 import { toast } from "sonner";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 
@@ -99,6 +103,39 @@ describe("ApiErrorToast", () => {
     showApiError(new ApiError(409, "empresa_sem_email", undefined, "req-d15", frase));
     expect(toast.error).not.toHaveBeenCalled();
     expect(toast.warning).toHaveBeenCalledWith(frase, expect.objectContaining({ description: "ID: req-d15" }));
+  });
+
+  // #5772: a genérica "alguns segundos" escondia a frase da rota, que sabe a
+  // janela (uma hora, um minuto). A frase da rota vence; a genérica é reserva.
+  it("429 com frase da rota mostra a frase da rota, não a genérica", () => {
+    const frase = "Você já mandou três convites nesta hora. Espere um pouco antes do próximo.";
+    showApiError(new ApiError(429, "rate_limited", undefined, "req-5772", frase));
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast.warning).toHaveBeenCalledWith(frase, expect.objectContaining({ description: "ID: req-5772" }));
+  });
+
+  it("429 com frase da rota passa por t() — chega traduzida em espanhol", () => {
+    idioma.atual = "es";
+    try {
+      showApiError(
+        new ApiError(429, "rate_limited", undefined, "req-es", "Muitas tentativas seguidas. Aguarde um minuto e tente de novo."),
+      );
+    } finally {
+      idioma.atual = "pt-BR";
+    }
+    expect(toast.warning).toHaveBeenCalledWith(
+      "Demasiados intentos seguidos. Espera un minuto e inténtalo de nuevo.",
+      expect.objectContaining({ description: "ID: req-es" }),
+    );
+  });
+
+  it("429 sem frase da rota (sem mensagem ou sem envelope) cai na genérica", () => {
+    const generica = "Calma — muitas tentativas. Espere alguns segundos.";
+    showApiError(new ApiError(429, "rate_limited", undefined, "req-a"));
+    showApiError(new ApiError(429, "rate_limited", undefined, "req-b", ""));
+    showApiError(new ApiError(429, "rate_limited", undefined, "req-c", "<html>429 Too Many Requests</html>", true));
+    expect(toast.warning).toHaveBeenCalledTimes(3);
+    for (const chamada of vi.mocked(toast.warning).mock.calls) expect(chamada[0]).toBe(generica);
   });
 
   it("falls back to toast.error for unknown ApiError code", () => {

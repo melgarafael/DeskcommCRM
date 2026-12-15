@@ -648,7 +648,7 @@ function temTraducao(idioma: Idioma): (chave: string) => boolean {
  * ficam como estão.
  */
 const COMPLETOS_ALEM_DO_ESPANHOL = IDIOMAS_VISIVEIS.filter(
-  // Com só pt-BR/es visíveis, inferir um type guard estreitaria o array a never[].
+  // Com pt-BR/es como únicos `completo` (o inglês é `telas_principais`), inferir um type guard estreitaria o array a never[].
   (idioma): boolean => idioma.nivel === "completo" && idioma.codigo !== "pt-BR" && idioma.codigo !== "es",
 ).map((idioma) => idioma.codigo);
 
@@ -1137,11 +1137,6 @@ const DADO_DO_OPERADOR_CONGELADO: { arquivo: string; expressao: string; motivo: 
     expressao: "kind",
     motivo:
       "prop kind: identificador técnico de mídia exibido no sr-only (linha 18) — valor de wire, não frase",
-  },
-  {
-    arquivo: "components/kanban/ContatoDoNegocio.tsx",
-    expressao: "rotulo",
-    motivo: "par de TIPOS_DE_LINK, tabela fechada do módulo, iterada na linha 181",
   },
   {
     arquivo: "components/shell/NavHub.tsx",

@@ -2,6 +2,9 @@
 import { useMutation, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useRef } from "react";
 import { apiClient } from "@/lib/api/client";
+import { participanteDoJid } from "@/lib/grupos/mencao-no-envio";
+import { CHAVE_DAS_MENCOES } from "@/lib/messaging/mencoes-de-grupo";
+import { CHAVE_DO_RITMO_DE_CONVERSAS_NOVAS } from "@/hooks/inbox/useRitmoDeConversasNovas";
 import { randomId } from "@/lib/random-id";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import type { Message } from "@/lib/types/messaging";
@@ -13,6 +16,11 @@ interface SendArgs {
   media_url?: string;
   media_mime?: string;
   media_storage_path?: string;
+  /**
+   * O nome ORIGINAL do anexo (#4457). Sem ele o servidor só conhece o basename
+   * aleatório do bucket, e é esse nome que o cliente veria no WhatsApp.
+   */
+  media_filename?: string;
   media_size_bytes?: number;
   type?: string;
   /**
@@ -25,6 +33,8 @@ interface SendArgs {
   template_values?: Record<string, string>;
   /** A mensagem citada — id da NOSSA linha; o handler traduz para o do canal. */
   reply_to_message_id?: string;
+  /** Quem a mensagem menciona num grupo (#5879): o JID de cada participante. */
+  mentions?: string[];
   metadata?: Record<string, unknown>;
 }
 
@@ -125,7 +135,15 @@ export function useSendMessage() {
         sent_at: new Date().toISOString(),
         delivered_at: null,
         read_at: null,
-        metadata: { _optimistic: true },
+        metadata: {
+          _optimistic: true,
+          // #5879: a bolha provisória já troca `@<dígitos>` pela palavra do
+          // dicionário, em vez de piscar o número cru até o servidor responder
+          // com os nomes.
+          ...(args.mentions?.length
+            ? { [CHAVE_DAS_MENCOES]: args.mentions.map(participanteDoJid).filter((m) => m !== null) }
+            : {}),
+        },
         // Mensagem que acaba de sair não foi editada nem apagada — mas os
         // campos precisam existir: sem eles o otimista não é do mesmo tipo do
         // que volta do servidor, e a bolha passaria a renderizar dois formatos.
@@ -187,6 +205,12 @@ export function useSendMessage() {
     onSettled: (_data, _err, args) => {
       qc.invalidateQueries({ queryKey: ["messages", args.conversation_id] });
       qc.invalidateQueries({ queryKey: ["conversations"] });
+      // #5893: um envio pode ter aberto conversa nova. Recontar na hora é o que
+      // faz a faixa aparecer no mesmo dia (e no mesmo minuto) em que o número
+      // passa do recomendado, em vez de só no próximo carregamento do inbox.
+      qc.invalidateQueries({
+        queryKey: [CHAVE_DO_RITMO_DE_CONVERSAS_NOVAS, args.conversation_id],
+      });
     },
   });
 }

@@ -1,5 +1,9 @@
+import { AssistenteDaEmpresaForm } from "./_assistente";
+import { moduloLigado } from "@/lib/instalacao/modulos";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 
+import { CabecalhoDaSubTela } from "@/components/settings/CabecalhoDaSubTela";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { normalizarIdioma } from "@/lib/i18n/idiomas";
@@ -13,6 +17,8 @@ import { ZonaDePerigoDaOrganizacao } from "./_danger-zone";
 import { InboxDaEmpresaForm } from "./_inbox";
 import { TenantForm } from "./_form";
 import { InterfaceDaEmpresaForm } from "./_interface";
+import { PerfisDoTextoRetidoForm } from "./_permissoes";
+import { perfisDoTextoRetido } from "@/lib/messaging/texto-retido";
 import { camposDoNegocioDosFunis } from "@/lib/leads/compras-do-contato";
 import { capacidadesLigadas } from "@/lib/organizacao/capacidades";
 
@@ -63,6 +69,7 @@ export default async function TenantSettingsPage() {
   const camposDeCompra = camposDoNegocioDosFunis(funis ?? []);
 
   const row = (data ?? null) as OrgRow | null;
+  const ofereceAssistente = row && (await moduloLigado(createAdminClient(), "studio", activeOrg.orgId));
   const idioma = user.idioma;
   // O bloco lido pela MESMA função que o relatório lê (`art15DoControlador`):
   // o que a tela mostra é o que o PDF vai imprimir, inclusive o `null` de quem
@@ -71,12 +78,11 @@ export default async function TenantSettingsPage() {
 
   return (
     <div className="flex h-full flex-col gap-6 p-6">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{traduzir("Organização", idioma)}</h1>
+      <CabecalhoDaSubTela titulo={traduzir("Organização", idioma)} idioma={idioma}>
         <p className="text-sm text-muted-foreground">
           {traduzir("Dados da empresa, retenção de mídia, DPO. Admin only.", idioma)}
         </p>
-      </header>
+      </CabecalhoDaSubTela>
       {row && (
         <TenantForm
           initial={{
@@ -90,8 +96,8 @@ export default async function TenantSettingsPage() {
             // do default implícito.
             country: row.country ?? "BR",
             timezone: row.timezone,
-            // `en-US` saiu da lista (nunca teve tradução). Uma linha antiga
-            // com ele cai no padrão em vez de quebrar a tela.
+            // Uma etiqueta regional antiga ou desconhecida cai no padrão
+            // servido em vez de quebrar a tela.
             locale: normalizarIdioma(row.locale),
             currency: moedaServidaOu(row.currency),
             media_retention_days: row.media_retention_days,
@@ -118,10 +124,23 @@ export default async function TenantSettingsPage() {
           camposDeCompra={camposDeCompra}
         />
       )}
+      {ofereceAssistente && (
+        <AssistenteDaEmpresaForm
+          key={activeOrg.orgId}
+          organizacao={activeOrg.orgId}
+          habilitado={capacidadesLigadas(row.settings, ["studio"]).includes("assistente_do_crm")}
+        />
+      )}
       {row && <InboxDaEmpresaForm initial={row.interface_settings} />}
+      {/* Permissões (#4500): quem pode revelar o texto de uma mensagem que o
+          contato apagou. Abre VAZIA — o admin marca e salva. */}
+      {row && <PerfisDoTextoRetidoForm inicial={perfisDoTextoRetido(row.settings)} />}
       {row && (
         <CatalogoDaEmpresaForm
-          inicial={capacidadesLigadas(row.settings, []).includes("apresentacao_do_catalogo")}
+          inicial={{
+            apresentacao: capacidadesLigadas(row.settings, []).includes("apresentacao_do_catalogo"),
+            capacidade: capacidadesLigadas(row.settings, []).includes("capacidade_do_produto"),
+          }}
         />
       )}
       {row && <ZonaDePerigoDaOrganizacao displayName={row.display_name} />}

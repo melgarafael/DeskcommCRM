@@ -61,7 +61,8 @@ export function ResetPasswordForm() {
         // erro de campo, para a explicação não depender do caminho.
         setServerError(t(SENHA_LONGA_DEMAIS));
       } else if (res.error === "validation_error") {
-        setServerError(t("Dados inválidos. Confira os campos."));
+        const recusaDaSenha = (res.details?.password as string[] | undefined)?.[0];
+        setServerError(recusaDaSenha ?? t("Dados inválidos. Confira os campos."));
       } else {
         setServerError(t("Não foi possível redefinir a senha. Tente novamente."));
       }

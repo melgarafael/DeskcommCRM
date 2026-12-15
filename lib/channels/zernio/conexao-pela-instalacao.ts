@@ -10,9 +10,10 @@
  *
  * ─── O desenho ──────────────────────────────────────────────────────────────
  *
- *   1. um PERFIL do provedor por organização (`garantirPerfil`). O provedor
- *      aceita um WhatsApp por perfil, e é o perfil que separa uma organização
- *      da outra dentro da mesma conta;
+ *   1. o perfil do provedor é POR CONEXÃO — o provedor aceita um WhatsApp por
+ *      perfil. Reconectar usa o perfil gravado (`garantirPerfil`); adicionar um
+ *      número pede um perfil livre (`garantirPerfilLivre`), porque o da
+ *      organização já tem o número anterior;
  *   2. a página de cadastro da Meta hospedada pelo próprio provedor
  *      (`urlDaPaginaDeConexao`), com o nome e a cor da marca da instalação;
  *   3. na volta, a conta só vale se estiver NAQUELE perfil
@@ -21,7 +22,9 @@
  *   4. os eventos chegam pelo webhook ÚNICO da instalação, filtrado aos perfis
  *      das conexões de um clique (`webhook-da-instalacao.ts`), e a rota de
  *      entrada roteia pela conta. Uma assinatura por número esgotava o teto de
- *      assinaturas do provedor em poucas dezenas de clientes.
+ *      assinaturas do provedor em poucas dezenas de clientes. O filtro é uma
+ *      LISTA de perfis: duas conexões da mesma organização ocupam duas posições
+ *      e continuam separadas.
  *
  * `garantirWebhook` (uma assinatura por número, filtrada à conta) fica para a
  * conexão por CHAVE PRÓPRIA: ali a conta do provedor é da organização.
@@ -77,11 +80,24 @@ export const ID_DO_PROVEDOR = /^[a-f0-9]{24}$/;
  * outros sistemas do mesmo dono, que também criam um perfil por cliente; sem
  * ela, no painel do provedor não dá para saber de qual sistema é cada perfil.
  * Sem marca própria (`marca` nula), fica o formato sem prefixo.
+ *
+ * ─── `indice`: um perfil por NÚMERO, não por organização ────────────────────
+ *
+ * O provedor aceita UM WhatsApp por perfil. Enquanto o cadastro resolvia um
+ * perfil por organização, o segundo número caía no perfil do primeiro e a
+ * plataforma recusava (`one_whatsapp_per_profile`) — ou, pior, a conexão
+ * concluía na sessão que já existia. O segundo perfil da organização nasce com
+ * ` (2)` antes do id; o sufixo continua sendo o id, então a busca por
+ * organização (`endsWith`) segue valendo para todos eles.
  */
-export function nomeDoPerfil(org: { id: string; nome: string; marca?: string | null }): string {
+export function nomeDoPerfil(
+  org: { id: string; nome: string; marca?: string | null },
+  indice = 1,
+): string {
   const nome = org.nome.trim().replace(/\s+/g, " ").slice(0, 40) || "Organização";
   const marca = (org.marca ?? "").trim().replace(/\s+/g, " ").slice(0, 30);
-  return marca ? `${marca} · ${nome} · ${org.id}` : `${nome} · ${org.id}`;
+  const rotulo = indice > 1 ? `${nome} (${indice})` : nome;
+  return marca ? `${marca} · ${rotulo} · ${org.id}` : `${rotulo} · ${org.id}`;
 }
 
 const perfisSchema = z.object({
@@ -89,7 +105,13 @@ const perfisSchema = z.object({
 });
 
 /**
- * O perfil desta organização no provedor: o já gravado, ou um novo.
+ * O perfil DESTA conexão no provedor: o já gravado, ou um novo.
+ *
+ * Com mais de um número na organização, quem manda é o `perfilGravado` — é ele
+ * que diz qual dos perfis da organização pertence a esta conexão. Só quando não
+ * há perfil gravado (primeira conexão, ou conexão anterior sem perfil) a busca
+ * cai no primeiro perfil da organização; um número novo usa
+ * `garantirPerfilLivre`, que não reaproveita perfil ocupado.
  *
  * Idempotente pelo id da organização no fim do nome: uma primeira tentativa
  * que criou o perfil e morreu antes de a tela receber a resposta faz a segunda
@@ -122,6 +144,68 @@ export async function garantirPerfil(
     if (!achado) throw erro;
     return achado._id;
   }
+}
+
+/**
+ * O perfil para um número NOVO da organização: o gravado, se estiver livre; um
+ * perfil da organização que esteja livre; ou um perfil recém-criado.
+ *
+ * ─── Por que não dá para usar `garantirPerfil` aqui ─────────────────────────
+ *
+ * `garantirPerfil` devolve o perfil da organização — o MESMO para todos os
+ * números dela. Serve para reconectar o que já existe (`perfilGravado`) e para
+ * o primeiro número, mas no segundo ela devolve um perfil já ocupado, e o
+ * provedor recusa um segundo WhatsApp no mesmo perfil
+ * (`one_whatsapp_per_profile`). Antes, esse era o caminho do "adicionar
+ * número": o clique voltava concluído na sessão do PRIMEIRO número.
+ *
+ * A escolha é determinística e idempotente: primeiro o `perfilGravado` (se
+ * livre), depois qualquer perfil da organização sem WhatsApp ativo, e só então
+ * um novo — nomeado pelo índice livre, sempre terminando no id da organização.
+ * Uma criação que perde a corrida (409) converge para o perfil do MESMO nome,
+ * e se ele também já estiver ocupado tenta o próximo índice: nunca devolve um
+ * perfil ocupado como se fosse do número novo.
+ */
+export async function garantirPerfilLivre(
+  chave: string,
+  org: { id: string; nome: string; marca?: string | null; perfilGravado?: string | null },
+): Promise<string> {
+  const perfis = perfisSchema.parse(await pedirAoProvedor(chave, "profiles")).profiles;
+  const daOrganizacao = perfis.filter((p) => p.name.endsWith(` · ${org.id}`));
+  const ordenados = org.perfilGravado
+    ? [...daOrganizacao].sort((a, b) =>
+        a._id === org.perfilGravado ? -1 : b._id === org.perfilGravado ? 1 : 0,
+      )
+    : daOrganizacao;
+
+  for (const perfil of ordenados) {
+    if ((await whatsappsDoPerfil(chave, perfil._id)).length === 0) return perfil._id;
+  }
+
+  // Todos ocupados: um perfil NOVO. O índice sai do nome existente, para o
+  // segundo número não tentar criar de novo o nome do primeiro (409 eterno).
+  const nomes = new Set(daOrganizacao.map((p) => p.name));
+  const tentativas = daOrganizacao.length + 5;
+  for (let indice = daOrganizacao.length + 1; indice <= tentativas; indice++) {
+    const nome = nomeDoPerfil(org, indice);
+    if (nomes.has(nome)) continue;
+    try {
+      const criado = z
+        .object({ profile: z.object({ _id: z.string() }) })
+        .parse(await pedirAoProvedor(chave, "profiles", { name: nome }));
+      return criado.profile._id;
+    } catch (erro) {
+      if (!(erro instanceof ErroDoProvedor && erro.upstreamStatus === 409)) throw erro;
+      const achado = perfisSchema
+        .parse(await pedirAoProvedor(chave, "profiles"))
+        .profiles.find((p) => p.name === nome);
+      if (!achado) throw erro;
+      if ((await whatsappsDoPerfil(chave, achado._id)).length === 0) return achado._id;
+    }
+  }
+  throw new ErroDoProvedor(
+    "A conta do provedor não aceitou um novo perfil para este número. Tente de novo.",
+  );
 }
 
 export interface PaginaDeConexao {

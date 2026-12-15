@@ -104,6 +104,9 @@ vi.mock("@/hooks/channels/useTemplates", () => ({
 import { TemplatesClient } from "@/components/connections/TemplatesClient";
 import { ApiError } from "@/lib/api/types";
 
+// Record the editor's scheduled scroll, which jsdom does not implement.
+window.HTMLElement.prototype.scrollIntoView = vi.fn();
+
 // Cada caso mede a PRÓPRIA chamada: sem isto, o `calls[0]` de um caso é a
 // chamada do anterior e a asserção passa (ou falha) pelo motivo errado.
 beforeEach(() => {
@@ -190,6 +193,9 @@ describe("tela do canal oficial direto — gestão de modelo", () => {
     const form = document.querySelector('[data-formulario-do-modelo="editar"]') as HTMLElement;
     const salvar = within(form).getByRole("button", { name: "Salvar e enviar para revisão" });
 
+    await waitFor(() =>
+      expect(form.scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" }),
+    );
     expect(within(form).getByText(/A variável 1 do corpo está sem exemplo/)).toBeTruthy();
     expect((salvar as HTMLButtonElement).disabled).toBe(true);
 
@@ -236,6 +242,31 @@ describe("tela do canal oficial direto — gestão de modelo", () => {
     expect(within(caixa).getByText("Follow-up «Remarketing»")).toBeTruthy();
     // E o botão passa a ser o de confirmar assim mesmo.
     expect(within(caixa).getByRole("button", { name: "Apagar assim mesmo" })).toBeTruthy();
+  });
+
+  it("⭐ recusa da plataforma mostra o MOTIVO dela, não só a frase genérica (#6177)", async () => {
+    h.toasts = [];
+    h.post.mockRejectedValue(
+      new ApiError(
+        422,
+        "validation_failed",
+        { codigo: "100", motivo: "Invalid parameter — Use só letras minúsculas, números e sublinhado." },
+        "req-1",
+        "A plataforma recusou o modelo. Confira nome, categoria, cabeçalho, corpo e exemplos e tente de novo.",
+      ),
+    );
+    montar();
+
+    fireEvent.click(screen.getByTestId("btn-criar-modelo"));
+    const form = document.querySelector('[data-formulario-do-modelo="criar"]') as HTMLElement;
+    fireEvent.change(within(form).getByLabelText("Nome do modelo"), { target: { value: "Pedido Saiu" } });
+    fireEvent.change(within(form).getByLabelText("Conteúdo"), { target: { value: "Seu pedido saiu." } });
+    fireEvent.click(within(form).getByRole("button", { name: "Enviar para revisão" }));
+
+    await waitFor(() => expect(h.toasts.some((m) => m.startsWith("erro:"))).toBe(true));
+    const erro = h.toasts.find((m) => m.startsWith("erro:"))!;
+    expect(erro).toContain("A plataforma recusou o modelo.");
+    expect(erro).toContain("Use só letras minúsculas, números e sublinhado.");
   });
 
   it("⭐ o idioma do modelo novo nasce no idioma da organização", () => {

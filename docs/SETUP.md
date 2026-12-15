@@ -135,6 +135,19 @@ Se você quer rodar o app o mais rápido possível com o mínimo viável:
 
 **O que é:** Backend-as-a-service. Aqui mora seu Postgres, autenticação, storage de mídia e realtime. Sem isso, nada funciona. **Free tier:** 500MB DB + 1GB storage + 50k MAU. Suficiente pra dev e protótipos.
 
+> **Bateu no teto?** O que cada cota faz quando estoura (o que aparece na tela e no log), como medir no painel e as saídas em ordem de custo — limpar, subir de plano, autohospedar — estão no runbook [`runbooks/custo-e-cota-do-supabase.md`](runbooks/custo-e-cota-do-supabase.md), seção 0.
+
+> **Vai instalar em produção na sua própria VPS?** Os passos abaixo criam o projeto no Supabase
+> Cloud. O outro caminho é o Supabase self-hosted na **mesma VPS** do CRM, com o
+> `hostgator-setup-kit/install-single-server.sh`: o instalador gera as chaves locais, sobe o
+> Supabase, aplica o `supabase/baseline.sql` e grava no `.env` do CRM `SINGLE_SERVER=1`,
+> `NEXT_PUBLIC_SUPABASE_URL=https://<domínio>` e a `SUPABASE_DB_URL` do container `supabase-db` —
+> não há projeto no dashboard nem Session pooler para copiar. Pede 4 GB de RAM no mínimo (8
+> recomendados) e uns 40 GB de disco, e é só para instalação nova: o guia está em
+> [`../.agents/skills/deskcomm-instalar/references/supabase-local.md`](../.agents/skills/deskcomm-instalar/references/supabase-local.md),
+> e quem já roda no Supabase Cloud migra com
+> [`runbooks/migrar-para-supabase-local.md`](runbooks/migrar-para-supabase-local.md).
+
 ### Passo a passo
 
 1. Acesse <https://supabase.com> → **Start your project** → faça login com GitHub.
@@ -231,7 +244,7 @@ No menu lateral → **Storage** → **New bucket**:
 
 ## 3. WAHA — WhatsApp
 
-**O que é:** Servidor que se conecta ao WhatsApp e expõe API HTTP. O instalador fixa a imagem NOWEB por arquitetura: `devlikeapro/waha:latest-2026.7.2` em x86 e `devlikeapro/waha:noweb-arm-2026.7.2` em ARM64. A prova local desta versão criou duas sessões CORE simultâneas até `SCAN_QR_CODE`; não houve pairing nem envio real. Versão/engine e pós-condição da operação determinam a compatibilidade; o tier sozinho não bloqueia um segundo número.
+**O que é:** Servidor que se conecta ao WhatsApp e expõe API HTTP. O instalador fixa a imagem NOWEB por arquitetura: `devlikeapro/waha:latest-2026.11.1` em x86 e `devlikeapro/waha:noweb-arm-2026.11.1` em ARM64, e o compose liga `WAHA_NOWEB_WA_VERSION=auto-web` para o WAHA usar a versão atual do WhatsApp Web (quem precisar fixar uma versão põe `WAHA_NOWEB_WA_VERSION=2.3000.x` no `.env`). A prova local no 2026.7.2 criou duas sessões CORE simultâneas até `SCAN_QR_CODE`; não houve pairing nem envio real. Versão/engine e pós-condição da operação determinam a compatibilidade; o tier sozinho não bloqueia um segundo número.
 
 ### Passo 1 — gerar a API key (plaintext + hash)
 
@@ -443,7 +456,7 @@ RESEND_FROM_EMAIL=onboarding@resend.dev
 
 ## 8. Nuvemshop — integração e-commerce
 
-**O que é:** Plataforma de e-commerce brasileira. Nossa integração OAuth importa pedidos, produtos, clientes pro CRM.
+**O que é:** Plataforma de e-commerce brasileira. Nossa integração OAuth importa pedidos e clientes, e indexa os produtos na base de conhecimento do agente, na fonte **"Catálogo de produtos"** (Agente de IA › Conhecimento — `/app/ai/knowledge/sources`). Os produtos **não** aparecem em CRM › Produtos: essa tela lê `catalog_products`, que só recebe cadastro manual ou planilha. A própria tela da integração mostra o estado dessa fonte — trechos preparados, último preparo e o erro, se houver — com o atalho **"Preparar de novo"**.
 
 > ℹ️ **Pode pular em dev.** Se essas vars ficarem vazias, a UI mostra "Integração não configurada" e você toca o resto do app normal.
 

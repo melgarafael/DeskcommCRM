@@ -25,11 +25,13 @@ import { RankingsDeNegociosGanhos } from "@/components/relatorios/rankings-de-ne
 import { useT } from "@/hooks/i18n/useT";
 import { diaDeHojeLocal } from "@/lib/ai/pacing-knobs";
 import { apiClient } from "@/lib/api/client";
-import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
+import { rotuloDoContato, type ContatoNomeavel } from "@/lib/contacts/rotulo-do-contato";
 import { formatCents } from "@/lib/money";
 
 import { ListaDeLancamentos, type Conta, type Lancamento } from "./_lancamentos";
 import { rotuloDoMembro } from "@/lib/users/rotulo-do-atendente";
+
+const CONTATOS_POR_PAGINA = 100;
 
 type Forma = { nome: string; quantidade: number; total_cents: number };
 type Profissional = { attendant_user_id: string | null; itens: number; comissao_cents: number };
@@ -128,23 +130,29 @@ export function Faturamento({
     return p ? rotuloDoMembro(p, t) : t("Sem responsável");
   };
 
-  // Os nomes dos clientes, pelo mesmo motivo dos da equipe: o relatório devolve
-  // id, e resolver aqui evita que a função no banco precise conhecer contatos.
+  const blocos = relatorio.data ? blocosPorMoeda(relatorio.data, moedaDaOrg) : [];
+  const idsDosClientes = [
+    ...new Set(blocos.flatMap(([, totais]) => totais.por_cliente.map((cliente) => cliente.contact_id))),
+  ].sort();
   const contatos = useQuery({
-    queryKey: ["contacts", "para-relatorio"],
-    queryFn: async () =>
-      (
-        await apiClient.get<{ data: Array<{ id: string; display_name: string | null; name: string | null }> }>(
-          "/api/v1/contacts?limit=100",
-        )
-      ).data,
+    queryKey: ["contacts", "para-relatorio", idsDosClientes],
+    enabled: idsDosClientes.length > 0,
+    queryFn: async ({ signal }) => {
+      const porId: Record<string, ContatoNomeavel> = {};
+      for (let i = 0; i < idsDosClientes.length; i += CONTATOS_POR_PAGINA) {
+        const lote = idsDosClientes.slice(i, i + CONTATOS_POR_PAGINA);
+        const params = new URLSearchParams({ limit: String(lote.length) });
+        for (const id of lote) params.append("id", id);
+        const { data } = await apiClient.get<{ data: Array<ContatoNomeavel & { id: string }> }>(
+          `/api/v1/contacts?${params}`,
+          { signal },
+        );
+        for (const contato of data) porId[contato.id] = contato;
+      }
+      return porId;
+    },
   });
-
-  const nomeDoContato = (id: string) =>
-    rotuloDoContato(
-      (contatos.data ?? []).find((x) => x.id === id),
-      t,
-    );
+  const nomeDoContato = (id: string) => rotuloDoContato(contatos.data?.[id], t);
 
   const lancamentos = useQuery({
     queryKey: ["lancamentos", de, ate],
@@ -190,8 +198,6 @@ export function Faturamento({
     onError: showApiError,
   });
 
-  const r = relatorio.data;
-  const blocos = r ? blocosPorMoeda(r, moedaDaOrg) : [];
   const variasMoedas = blocos.length > 1;
 
   return (
@@ -220,7 +226,7 @@ export function Faturamento({
       </form>
 
       {relatorio.isError ? (
-        <p className="text-sm text-danger">{t("Não foi possível carregar o período.")}</p>
+        <p className="text-sm text-destructive">{t("Não foi possível carregar o período.")}</p>
       ) : null}
 
       {variasMoedas ? (

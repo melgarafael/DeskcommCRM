@@ -31,9 +31,13 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { traduzir } from "@/lib/i18n/dicionario";
+import { tagDeIdioma } from "@/lib/i18n/datas";
 import type { Idioma } from "@/lib/i18n/idiomas";
+import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
+import { FUSO_PADRAO } from "@/lib/tempo/fusos";
 
 import { PROVIDERS_DE_MENSAGEM } from "./capabilities";
+import { startingPresoHa, limitesDoStartingPreso } from "./starting-preso";
 import {
   DETALHE_NAO_RECEBE,
   PREFIXO_ENVIO_RESTRITO,
@@ -55,9 +59,12 @@ export const STATUS_SAUDAVEL = "WORKING";
  * propósito e não ser avisado é um incômodo pequeno; não ser avisado de uma
  * parada que ninguém pediu é o defeito que motivou este arquivo.
  *
- * `STARTING` NÃO entra: é o estado normal de todo boot, e avisar nele faria o
- * sistema gritar a cada reinício — o caminho mais curto para o operador aprender
- * a ignorar o aviso.
+ * `STARTING` NÃO entra NESTA LISTA: é o estado normal de todo boot, e avisar
+ * nele faria o sistema gritar a cada reinício — o caminho mais curto para o
+ * operador aprender a ignorar o aviso. Ele tem um caminho próprio, por IDADE:
+ * `STARTING` acima do prazo de `starting-preso.ts` (o mesmo que o vigia usa
+ * para reiniciar) avisa em `avisoDaConexao`. Trinta segundos de boot continuam
+ * em silêncio; três dias, não.
  */
 export const STATUS_QUE_AVISAM = ["SCAN_QR_CODE", "FAILED", "STOPPED"] as const;
 
@@ -125,6 +132,82 @@ export function motivoParaGravar(
   return defeitoDoNumero(motivoAtual) ? null : undefined;
 }
 
+/**
+ * O DEFEITO QUE O ENVIO OBSERVOU, anotado na conexão na hora (#5891).
+ *
+ * ─── Por que o envio também escreve, se a varredura já pergunta ────────────
+ *
+ * Porque há caso medido em que o envio sabe e o campo da sessão não: no WAHA
+ * (`devlikeapro/waha#2219`, GOWS 2026.7.2) um envio volta `463` com
+ * `reachoutTimelock: null`. Sem esta porta, o número restringido seguiria
+ * "conectado, tudo certo" — que é o defeito desta issue —, e a equipe só
+ * descobriria no celular.
+ *
+ * Além disso, é o instante em que alguém está com a tela na frente: gravar o
+ * MOTIVO aqui faz a Conexões dizer o que aconteceu agora, e não no próximo ciclo
+ * da varredura (até 5 minutos).
+ *
+ * ─── O que NÃO muda ────────────────────────────────────────────────────────
+ *
+ * O `status` fica `WORKING`: derrubar a sessão barraria também quem já está na
+ * conversa, e responder quem já está nela continua funcionando durante a
+ * restrição. O aviso da Central é o MESMO da varredura (uma regra só, e ele
+ * fecha quando a sonda medir o número limpo). E motivo de outro dono não se
+ * toca: `connection_repair_required` e o "não recebe" seguem como estão.
+ */
+export async function anotarDefeitoDoEnvio(
+  admin: SupabaseClient,
+  input: {
+    organizationId: string;
+    channelSessionId: string;
+    /** `envio_restrito_463` / `envio_restrito_475` — o que veio no envio. */
+    detalhe: string;
+    idioma?: Idioma;
+  },
+): Promise<void> {
+  if (!defeitoDoNumero(input.detalhe)) return; // não é defeito de número: não é daqui
+  const { data } = await admin
+    .from("channel_sessions")
+    .select("status, status_reason, display_name, phone_number")
+    .eq("organization_id", input.organizationId)
+    .eq("id", input.channelSessionId)
+    .maybeSingle();
+  if (!data) return;
+  const linha = data as {
+    status: string | null;
+    status_reason: string | null;
+    display_name: string | null;
+    phone_number: string | null;
+  };
+  // Só o número DE PÉ: caída tem caminho próprio, e envio por sessão parada já
+  // foi barrado antes daqui.
+  if ((linha.status ?? "").toUpperCase() !== STATUS_SAUDAVEL) return;
+  // O motivo é de um dono só. `null` (ninguém escreveu) e o MESMO defeito
+  // aceitam a escrita; um defeito diferente — o "não recebe", que é mais grave
+  // e some do envio — fica como está, e aí o aviso também não abre.
+  if (linha.status_reason !== null && linha.status_reason !== input.detalhe) return;
+
+  if (linha.status_reason !== input.detalhe) {
+    await admin
+      .from("channel_sessions")
+      .update({ status_reason: input.detalhe })
+      .eq("organization_id", input.organizationId)
+      .eq("id", input.channelSessionId);
+  }
+
+  await sincronizarSaudeDaConexao(
+    admin,
+    { id: input.channelSessionId, organization_id: input.organizationId, status: STATUS_SAUDAVEL },
+    { reachable: true, status: STATUS_SAUDAVEL, detail: input.detalhe },
+    rotuloDoContato(
+      { display_name: linha.display_name, phone_number: linha.phone_number },
+      (texto) => traduzir(texto, input.idioma ?? "pt-BR"),
+    ),
+    "varredura",
+    input.idioma ?? "pt-BR",
+  );
+}
+
 function avisoDoDefeito(defeito: DefeitoDoNumero, apelido: string, idioma: Idioma): AvisoDeConexao {
   const t = (texto: string) => traduzir(texto, idioma);
   if (defeito.tipo === "nao_recebe") {
@@ -138,6 +221,36 @@ function avisoDoDefeito(defeito: DefeitoDoNumero, apelido: string, idioma: Idiom
       episodio: "NAO_RECEBE",
     };
   }
+  // ─── 463 e 475: restrição a CONTATOS NOVOS, não queda (#5891) ─────────────
+  //
+  // O título e o texto genéricos diriam duas coisas erradas: que foi "a Meta"
+  // (aqui é o WhatsApp do número pareado pelo WAHA) e que o envio inteiro
+  // parou. Na restrição a contato novo as conversas em andamento continuam
+  // funcionando — e é exatamente por isso que o status segue `WORKING`. O
+  // terceiro ponto é o que a instalação real não tinha: NÃO reconectar, porque
+  // reiniciar a sessão não desfaz a restrição e ainda é o gesto que piora o
+  // quadro.
+  if (defeito.codigo === "463" || defeito.codigo === "475") {
+    const motivo =
+      defeito.codigo === "463"
+        ? t(
+            "O WhatsApp bloqueou temporariamente o envio deste número para contatos novos (código 463 — Reachout Timelock). A sessão segue conectada e as conversas que já existem continuam funcionando. Não reconecte nem pareie o número de novo: reiniciar não desfaz a restrição, que se desfaz sozinha.",
+          )
+        : t(
+            "A cota de contatos novos deste número acabou (código 475 — Message Capping). A sessão segue conectada e as conversas que já existem continuam funcionando. Não reconecte: reiniciar não devolve a cota, que volta sozinha no próximo ciclo.",
+          );
+    return {
+      kind: "channel_number_alert",
+      severity: "critical",
+      title: t('O WhatsApp restringiu o envio do número "{apelido}" para contatos novos').replace(
+        "{apelido}",
+        apelido,
+      ),
+      body: `${motivo} ${t("Este aviso fecha sozinho quando o WhatsApp liberar o número.")}`,
+      episodio: `ENVIO_RESTRITO_${defeito.codigo}`,
+    };
+  }
+
   // O porquê, pelo código da plataforma. Um literal por ramo, e não um mapa:
   // a cerca de i18n só cobra o espanhol do que consegue ler escrito.
   const motivo =
@@ -245,6 +358,19 @@ export interface SaudeObservada {
   status: string | null;
   detail: string | null;
   defeitosSemMedida?: DefeitoDoNumero["tipo"][];
+  /**
+   * Há quantos SEGUNDOS a sessão está no status observado (`last_status_change_at`
+   * do espelho). Só o `STARTING` usa: os outros status avisam pelo estado, e
+   * `undefined` (quem não leu o carimbo) mantém o comportamento de sempre —
+   * nenhum aviso por idade, para não acusar um boot normal.
+   */
+  segundosNoStatus?: number | null;
+  /**
+   * O vigia do worker já gastou as tentativas de restart deste episódio
+   * (`metadata.vigia_starting.esgotado`). É o que transforma "presa" em "presa e
+   * sem tentativas" — o segundo nível do aviso.
+   */
+  restartsEsgotados?: boolean;
 }
 
 /**
@@ -312,6 +438,41 @@ export function avisoDaConexao(
     return defeito ? avisoDoDefeito(defeito, apelido, idioma) : null;
   }
   if (!status) return null;
+
+  // ─── `STARTING` PRESO (#4870) ─────────────────────────────────────────────
+  //
+  // `STARTING` sai em silêncio enquanto é boot. O defeito é quando ele NÃO
+  // acaba: a sessão fica dias sem receber mensagem e o único sinal é a pausa da
+  // campanha, que só existe para quem tem campanha ativa. A régua é a IDADE —
+  // a mesma do vigia que reinicia (`starting-preso.ts`), para os dois nunca
+  // discordarem sobre o que é "preso".
+  //
+  // Sem idade lida (`undefined`), nada muda: é o boot normal e é o que o
+  // webhook vê quando acabou de receber o evento.
+  if (status === "STARTING") {
+    const limites = limitesDoStartingPreso();
+    const segundos = saude.segundosNoStatus;
+    const msNoStatus = typeof segundos === "number" && Number.isFinite(segundos) ? segundos * 1000 : null;
+    if (!startingPresoHa(msNoStatus, limites.prazoMs)) return null;
+    const minutos = Math.max(1, Math.round(limites.prazoMs / 60_000));
+    if (saude.restartsEsgotados) {
+      return {
+        kind: "channel_number_alert",
+        severity: "critical",
+        title: `WhatsApp "${apelido}" não voltou depois das tentativas automáticas de religar`,
+        body: `A conexão está presa em "Conectando…" e as ${limites.limite} tentativas de religar não a trouxeram de volta. Nenhuma mensagem entra nem sai por este número. Abra Conexões e use Reconectar: no modo padrão ele não pede o QR de novo.`,
+        episodio: "STARTING_PRESO_ESGOTADO",
+      };
+    }
+    return {
+      kind: "channel_number_alert",
+      severity: "warn",
+      title: `WhatsApp "${apelido}" está preso em "Conectando…"`,
+      body: `A conexão está nesse estado há mais de ${minutos} minutos, e nesse estado nenhuma mensagem entra nem sai. O sistema vai tentar religá-la sozinho; se as tentativas acabarem sem volta, este aviso sobe para crítico.`,
+      episodio: "STARTING_PRESO",
+    };
+  }
+
   if (!(STATUS_QUE_AVISAM as readonly string[]).includes(status)) return null;
 
   if (status === "SCAN_QR_CODE") {
@@ -435,11 +596,124 @@ interface SessaoParaVigiar {
 }
 
 /**
- * Escala uma vez por episódio e RESOLVE quando volta.
+ * QUANTO TEMPO em `WORKING`, sem interrupção, encerra um episódio de queda.
  *
- * O "uma vez" mora em `escalated_status`: sem ele, um vigia de 5 em 5 minutos
- * abriria doze avisos por hora do mesmo problema, e a Central viraria uma lista
- * do mesmo aviso — que é a forma mais rápida de tornar a Central inútil.
+ * ─── O defeito que isto fecha (#5895) ──────────────────────────────────────
+ *
+ * Numa instalação real a conexão oscilou por 52 minutos e a Central recebeu 18
+ * avisos do mesmo número: o episódio ERA o status, então cada transição
+ * (`FAILED → WORKING → SCAN_QR_CODE → FAILED`) inseria um item novo, e o
+ * `qr_rescan` do mesmo tropeço contava como um segundo problema. A Central
+ * vira uma lista do mesmo aviso, que é a forma mais rápida de torná-la inútil.
+ *
+ * O episódio passa a ser UM: começa na saída de `WORKING` e só termina quando a
+ * conexão completa esta janela em `WORKING`. Dentro dele, cada nova queda
+ * ATUALIZA o item aberto (estado atual e "N quedas desde HH:MM").
+ *
+ * ─── Por que 10 minutos, e por que a varredura é quem fecha ────────────────
+ *
+ * Porque quem volta não manda evento dizendo "já faz dez minutos": depois do
+ * `WORKING` a sessão emudece, e quem mede o tempo é a varredura de 5 em 5
+ * minutos, pelo `last_status_change_at` (que desde a #5522 só anda quando o
+ * status muda DE FATO — um laço de reconexão não rejuvenesce a idade). Na
+ * prática o item fecha entre 10 e 15 minutos depois da volta, e esse atraso é o
+ * preço de não fechar no primeiro piscar.
+ *
+ * `WORKING` COM DEFEITO não conta como volta: o aviso do número de pé com
+ * defeito (`NAO_RECEBE`, `ENVIO_RESTRITO_*`) fecha na primeira medida limpa,
+ * que é o contrato dele — esperar dez minutos ali só atrasaria a boa notícia.
+ */
+export const MINUTOS_DE_PE_QUE_FECHAM_O_EPISODIO = 10;
+
+const SEGUNDOS_DE_PE_QUE_FECHAM_O_EPISODIO = MINUTOS_DE_PE_QUE_FECHAM_O_EPISODIO * 60;
+
+/**
+ * A assinatura do aviso fala do NÚMERO DE PÉ (defeito), não de uma queda?
+ *
+ * As duas famílias dividem o mesmo `kind` e o mesmo item, mas fecham por réguas
+ * diferentes: a queda espera a janela de `WORKING`; o defeito fecha quando a
+ * sonda mede o número inteiro.
+ */
+function ehAvisoDoNumeroDePe(assinatura: string | null): boolean {
+  if (!assinatura) return false;
+  const semOrigem = (
+    assinatura.startsWith(PREFIXO_EMPURRAO)
+      ? assinatura.slice(PREFIXO_EMPURRAO.length)
+      : assinatura
+  ).toUpperCase();
+  return semOrigem === "NAO_RECEBE" || semOrigem.startsWith("ENVIO_RESTRITO_");
+}
+
+/** A assinatura é de uma QUEDA — o que o episódio conta. */
+function ehQueda(assinatura: string | null): boolean {
+  return assinatura !== null && !ehAvisoDoNumeroDePe(assinatura);
+}
+
+/**
+ * A origem gravada, quando é uma das duas que o código conhece.
+ *
+ * O CHECK da coluna já fecha o vocabulário; isto é para um banco que recebeu a
+ * linha por fora (restore, escrita à mão) não virar um `origem: string` que
+ * atravessa o tipo e mente na comparação.
+ */
+function origemConhecida(valor: string | null): "varredura" | "empurrao" | null {
+  return valor === "varredura" || valor === "empurrao" ? valor : null;
+}
+
+/** A hora do início do episódio, no formato que a Central mostra. */
+function horaDoEpisodio(inicio: string, idioma: Idioma): string {
+  return new Intl.DateTimeFormat(tagDeIdioma(idioma), {
+    hour: "2-digit",
+    minute: "2-digit",
+    // `h23` é o que impede "24:00" na meia-noite — a mesma ressalva de
+    // `partesNoFuso` (lib/agenda/fuso.ts).
+    hourCycle: "h23",
+    timeZone: FUSO_PADRAO,
+  }).format(new Date(inicio));
+}
+
+/**
+ * O corpo do item ABERTO: o estado de agora e quantas quedas desde o começo.
+ *
+ * A contagem anda em português, como o resto dos avisos de queda
+ * (`avisoDaConexao` não traduz este caminho); o corpo do defeito do número, que
+ * é traduzido, é preservado inteiro.
+ */
+function corpoComAsQuedas(
+  aviso: AvisoDeConexao,
+  quedas: number,
+  inicio: string,
+  idioma: Idioma,
+): string {
+  // Início ilegível não vira "Invalid Date" na cara do operador: o aviso sai
+  // sem a contagem, que é o que ele já tinha antes.
+  if (!Number.isFinite(Date.parse(inicio))) return aviso.body ?? "";
+  const contagem = quedas === 1 ? "1 queda" : `${quedas} quedas`;
+  const desde = `${contagem} desde ${horaDoEpisodio(inicio, idioma)}.`;
+  return aviso.body ? `${aviso.body} ${desde}` : desde;
+}
+
+/** O que a linha de saúde guarda de UM episódio. */
+interface EpisodioDaConexao {
+  /** O último aviso que está no item aberto; `null` = a conexão não está caída agora. */
+  assinatura: string | null;
+  /** Quando a conexão saiu de `WORKING`; `null` = nenhum episódio aberto. */
+  inicio: string | null;
+  /** Quedas contadas neste episódio. */
+  quedas: number;
+  /** Quem abriu o episódio — é o que decide quem pode fechá-lo. */
+  origem: "varredura" | "empurrao" | null;
+}
+
+/**
+ * Escala uma vez por episódio e RESOLVE quando a conexão completa a janela.
+ *
+ * O "uma vez" mora em `channel_session_health.escalated_status`: sem ele, um
+ * vigia de 5 em 5 minutos abriria doze avisos por hora do mesmo problema, e a
+ * Central viraria uma lista do mesmo aviso — que é a forma mais rápida de
+ * tornar a Central inútil. As colunas do episódio (`episode_*`) guardam o
+ * começo e a contagem, porque "3 quedas desde 13:19" não cabe numa linha que só
+ * tinha status e carimbo.
  *
  * Resolver na volta é a outra metade, e a menos óbvia: aviso que não fecha
  * sozinho ensina que a Central mostra coisa velha, e aí o operador para de
@@ -478,7 +752,9 @@ export async function sincronizarSaudeDaConexao(
   origem: "varredura" | "empurrao" = "varredura",
   /** O idioma da organização, para os avisos que já saem traduzidos (`avisoDaConexao`). */
   idioma: Idioma = "pt-BR",
-): Promise<"avisado" | "ja_avisado" | "resolvido" | "sem_mudanca"> {
+): Promise<
+  "avisado" | "ja_avisado" | "resolvido" | "sem_mudanca" | "episodio_aberto"
+> {
   // ─── A sessão SEM NÚMERO não é conexão fora do ar (#3416) ─────────────────
   //
   // Abre o QR e não lê: a sessão nasce `SCAN_QR_CODE` e o WAHA a derruba em
@@ -494,24 +770,71 @@ export async function sincronizarSaudeDaConexao(
   // como sempre. E o ramo de `!aviso` abaixo é o que FECHA um episódio já
   // aberto — então esta mesma chamada limpa o aviso que a própria sessão
   // abriu antes de expirar, sem precisar de um segundo caminho.
-  const aviso = sessao.phone_number === null ? null : avisoDaConexao(saude, apelido, idioma);
+  const semNumero = sessao.phone_number === null;
+  const aviso = semNumero ? null : avisoDaConexao(saude, apelido, idioma);
 
   const { data: linha } = await admin
     .from("channel_session_health")
-    .select("escalated_status")
+    .select("escalated_status, episode_started_at, episode_drops, episode_origin")
     .eq("organization_id", sessao.organization_id)
     .eq("channel_session_id", sessao.id)
     .maybeSingle();
   const jaEscalado = (linha?.escalated_status as string | null) ?? null;
+  const quedasGravadas = Number(linha?.episode_drops ?? 0) || 0;
+  const origemGravada = origemConhecida((linha?.episode_origin as string | null) ?? null);
+  const inicioGravado = (linha?.episode_started_at as string | null) ?? null;
+
+  // Aberto é ter o começo do episódio. A linha de ANTES desta migration
+  // (`escalated_status` sem as colunas novas) é adotada com o início de agora:
+  // a migration preenche as existentes, e adotar aqui evita que um aviso aberto
+  // por um caminho antigo fique sem episódio e nunca feche.
+  const episodioAberto = inicioGravado !== null || jaEscalado !== null;
+  const inicio = inicioGravado ?? (episodioAberto ? new Date().toISOString() : null);
+  const abriuPeloProvedor =
+    origemGravada === "empurrao" || (jaEscalado?.startsWith(PREFIXO_EMPURRAO) ?? false);
 
   if (!aviso) {
-    if (!jaEscalado) return "sem_mudanca";
-    // O episódio veio do provedor e quem está observando é a varredura: ela não
-    // tem como saber se o número deixou de estar suspenso. Não fecha.
-    if (origem === "varredura" && jaEscalado.startsWith(PREFIXO_EMPURRAO)) {
-      return "sem_mudanca";
-    }
+    if (!episodioAberto) return "sem_mudanca";
+
+    // A varredura não tem o que dizer sobre o que o provedor abriu — nem para
+    // fechar, nem para dar a conexão por "de volta": a conta seguir listada não
+    // prova que o NÚMERO voltou.
+    if (origem === "varredura" && abriuPeloProvedor) return "sem_mudanca";
+
+    // O defeito GRAVADO que esta observação não mediu segue de pé: fechar aqui
+    // é dizer que o número está inteiro sem ter olhado.
     if (defeitoSegueSemMedida(saude, sessao.status_reason)) return "sem_mudanca";
+
+    // Sessão sem número (o QR que ninguém leu) fecha no primeiro `!aviso`: não
+    // há mensagem a perder, e é o que impede o crítico de ficar eterno (#3416).
+    if (!semNumero) {
+      const dePe = saude.reachable && (saude.status ?? "").toUpperCase() === STATUS_SAUDAVEL;
+      if (!dePe) return "sem_mudanca";
+
+      const idade = saude.segundosNoStatus;
+      const completou =
+        typeof idade === "number" &&
+        Number.isFinite(idade) &&
+        idade >= SEGUNDOS_DE_PE_QUE_FECHAM_O_EPISODIO;
+      // Quem tem a palavra sobre o número, e o defeito que se mediu limpo,
+      // fecham na hora; só a VARREDURA de uma queda espera a janela.
+      const fechaAgora = origem === "empurrao" || ehAvisoDoNumeroDePe(jaEscalado) || completou;
+
+      if (!fechaAgora) {
+        // Voltou, mas o episódio segue aberto. A marca de "não está caída
+        // agora" é o que faz a próxima queda contar NESTE item em vez de
+        // parecer uma transição de estado qualquer.
+        if (jaEscalado === null) return "episodio_aberto";
+        await gravarEpisodio(admin, sessao, {
+          assinatura: null,
+          inicio,
+          quedas: quedasGravadas,
+          origem: origemGravada ?? "varredura",
+        });
+        return "episodio_aberto";
+      }
+    }
+
     await admin
       .from("agent_inbox_items")
       .update({ status: "resolved" })
@@ -519,29 +842,89 @@ export async function sincronizarSaudeDaConexao(
       .eq("ref_kind", REF_KIND_SESSAO)
       .eq("ref_id", sessao.id)
       .eq("status", "open");
-    await gravarEpisodio(admin, sessao, null);
+    await gravarEpisodio(admin, sessao, { assinatura: null, inicio: null, quedas: 0, origem: null });
     return "resolvido";
   }
 
   // O episódio carrega QUEM o observou. Sem isso, a varredura não teria como
   // saber que aquele crítico veio do provedor — e voltaria a fechá-lo.
-  const episodio =
+  const assinatura =
     origem === "empurrao" ? `${PREFIXO_EMPURRAO}${aviso.episodio}` : aviso.episodio;
+  const origemDoEpisodio = origem === "empurrao" ? "empurrao" : (origemGravada ?? "varredura");
 
-  // Mesmo episódio: já foi avisado, e repetir é ruído. Um episódio DIFERENTE
-  // (caiu por QR, agora está FAILED) avisa de novo — mudou o que fazer.
-  if (jaEscalado === episodio) return "ja_avisado";
+  if (!episodioAberto) {
+    await admin.from("agent_inbox_items").insert({
+      organization_id: sessao.organization_id,
+      kind: aviso.kind,
+      severity: aviso.severity,
+      title: aviso.title,
+      body: aviso.body,
+      ref_kind: REF_KIND_SESSAO,
+      ref_id: sessao.id,
+    });
+    await gravarEpisodio(admin, sessao, {
+      assinatura,
+      inicio: new Date().toISOString(),
+      quedas: ehQueda(assinatura) ? 1 : 0,
+      origem: origemDoEpisodio,
+    });
+    return "avisado";
+  }
 
-  await admin.from("agent_inbox_items").insert({
-    organization_id: sessao.organization_id,
-    kind: aviso.kind,
-    severity: aviso.severity,
-    title: aviso.title,
-    body: aviso.body,
-    ref_kind: REF_KIND_SESSAO,
-    ref_id: sessao.id,
+  // O MESMO aviso já está na Central e o episódio não voltou no meio: repetir é
+  // ruído, e um UPDATE por rodada de um canal caído não muda nada na tela.
+  if (jaEscalado === assinatura) return "ja_avisado";
+
+  // Queda nova é a que chega com o item em "de pé" (ou com um aviso de defeito,
+  // que não é queda). Mudar de `FAILED` para `SCAN_QR_CODE` é o MESMO episódio:
+  // atualiza o estado, sem contar outra queda.
+  const quedaNova = ehQueda(assinatura) && !ehQueda(jaEscalado);
+  const quedas = quedaNova ? quedasGravadas + 1 : quedasGravadas;
+
+  const { data: atualizados } = await admin
+    .from("agent_inbox_items")
+    .update({
+      // `kind` junto: um episódio que era FAILED e virou `SCAN_QR_CODE` muda a
+      // AÇÃO que o operador precisa tomar, e a Central rotula pelo kind.
+      kind: aviso.kind,
+      severity: aviso.severity,
+      title: aviso.title,
+      body:
+        quedas >= 1 && inicio !== null
+          ? corpoComAsQuedas(aviso, quedas, inicio, idioma)
+          : aviso.body,
+    })
+    .eq("organization_id", sessao.organization_id)
+    .eq("ref_kind", REF_KIND_SESSAO)
+    .eq("ref_id", sessao.id)
+    .eq("status", "open")
+    // O `.select` não é enfeite: o episódio diz "já avisei", mas o ITEM pode
+    // não estar mais aberto — alguém o resolveu na Central entre uma queda e
+    // outra. Sem saber quantas linhas mudaram, a queda seguinte ficaria muda
+    // para sempre (o dedup está gravado e não há o que atualizar).
+    .select("id");
+
+  if (!atualizados || atualizados.length === 0) {
+    await admin.from("agent_inbox_items").insert({
+      organization_id: sessao.organization_id,
+      kind: aviso.kind,
+      severity: aviso.severity,
+      title: aviso.title,
+      body:
+        quedas >= 1 && inicio !== null
+          ? corpoComAsQuedas(aviso, quedas, inicio, idioma)
+          : aviso.body,
+      ref_kind: REF_KIND_SESSAO,
+      ref_id: sessao.id,
+    });
+  }
+
+  await gravarEpisodio(admin, sessao, {
+    assinatura,
+    inicio,
+    quedas,
+    origem: origemDoEpisodio,
   });
-  await gravarEpisodio(admin, sessao, episodio);
   return "avisado";
 }
 
@@ -614,16 +997,29 @@ export async function resolverSaudeDaConexaoRemovida(
 
   const { data: linha, error: erroSaude } = await admin
     .from("channel_session_health")
-    .select("escalated_status")
+    .select("escalated_status, episode_started_at")
     .eq("organization_id", sessao.organization_id)
     .eq("channel_session_id", sessao.id)
     .maybeSingle();
   if (erroSaude) throw falhaNaEtapa("ler o episódio de saúde", erroSaude);
 
-  if (((linha?.escalated_status as string | null) ?? null) !== null) {
+  const temEpisodio =
+    ((linha?.escalated_status as string | null) ?? null) !== null ||
+    ((linha?.episode_started_at as string | null) ?? null) !== null;
+
+  if (temEpisodio) {
     const { error } = await admin
       .from("channel_session_health")
-      .update({ escalated_status: null, updated_at: new Date().toISOString() })
+      .update({
+        escalated_status: null,
+        // O episódio inteiro vai junto: deixar a contagem e o início de pé
+        // faria a conexão seguinte, com o mesmo par (org, sessão), herdar um
+        // episódio que não é dela.
+        episode_started_at: null,
+        episode_drops: 0,
+        episode_origin: null,
+        updated_at: new Date().toISOString(),
+      })
       .eq("organization_id", sessao.organization_id)
       .eq("channel_session_id", sessao.id);
     if (error) throw falhaNaEtapa("limpar o episódio de saúde", error);
@@ -641,18 +1037,25 @@ function falhaNaEtapa(etapa: string, erro: { code?: string }): Error {
  * A linha de saúde pode não existir ainda — `upsert` pelo par único, e não
  * `update`, porque um `update` que não acha linha não escreve nada e o dedup
  * silenciosamente pararia de funcionar: avisaria de novo a cada rodada.
+ *
+ * O episódio vai INTEIRO em cada escrita (assinatura, início, contagem e quem
+ * abriu): são quatro campos que descrevem o mesmo fato, e gravar um sem os
+ * outros é o que faria "3 quedas desde 13:19" apontar para outra queda.
  */
 async function gravarEpisodio(
   admin: SupabaseClient,
   sessao: SessaoParaVigiar,
-  episodio: string | null,
+  episodio: EpisodioDaConexao,
 ): Promise<void> {
   await admin.from("channel_session_health").upsert(
     {
       organization_id: sessao.organization_id,
       channel_session_id: sessao.id,
       status: sessao.status ?? "UNKNOWN",
-      escalated_status: episodio,
+      escalated_status: episodio.assinatura,
+      episode_started_at: episodio.inicio,
+      episode_drops: episodio.quedas,
+      episode_origin: episodio.origem,
       updated_at: new Date().toISOString(),
     },
     { onConflict: "organization_id,channel_session_id" },

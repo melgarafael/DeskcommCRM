@@ -3,6 +3,8 @@ import { Document, Image, Page, StyleSheet, Text, View, renderToBuffer } from "@
 import React from "react";
 
 import { formatarMoeda } from "../moeda";
+import { calcularSubtotal } from "../total";
+import { linhasDoTexto } from "./markdown-simples";
 import type { SecaoRenderizada } from "./renderer";
 
 const styles = StyleSheet.create({
@@ -12,6 +14,9 @@ const styles = StyleSheet.create({
   titulo: { fontSize: 16, fontWeight: 700 },
   secaoTitulo: { fontSize: 12, fontWeight: 700, marginTop: 12, marginBottom: 4 },
   secaoBody: { fontSize: 10, lineHeight: 1.4 },
+  itemDaLista: { flexDirection: "row", paddingLeft: 8 },
+  marcadorDaLista: { width: 16 },
+  textoDaLista: { flex: 1 },
   linhaItem: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 4, borderBottomWidth: 0.5 },
   itemImagem: { width: 32, height: 32, objectFit: "cover", marginRight: 8 },
   itemTexto: { flexDirection: "row", alignItems: "center" },
@@ -22,7 +27,8 @@ const styles = StyleSheet.create({
 export interface ItemDoPdf {
   descricao: string;
   quantidade: number;
-  precoUnitarioCents: number;
+  /** null = preço "a definir" (§5.2): o PDF escreve a pendência, nunca R$ 0,00. */
+  precoUnitarioCents: number | null;
   descontoCents: number;
   imagemUrl?: string | null;
 }
@@ -35,6 +41,7 @@ export interface DocumentoPdfInput {
   destinatario: { nome: string };
   secoes: SecaoRenderizada[];
   itens: ItemDoPdf[];
+  mostrarItens?: boolean;
   totalCents: number;
   moeda: string;
   validUntil: string | null;
@@ -54,6 +61,9 @@ export type BlocoDoPdf = { tipo: "secao"; secao: SecaoRenderizada } | { tipo: "i
 
 const ID_DA_SECAO_DE_INVESTIMENTO = "investment";
 
+/** O mesmo texto que `substituirVariaveis` põe no lugar de um campo ausente. */
+const PRECO_A_DEFINIR = "[a definir]";
+
 /** A ordem de leitura da §6.2 da spec de 21/09: a tabela de itens mora dentro do investimento. */
 export function blocosDoDocumento(secoes: SecaoRenderizada[]): BlocoDoPdf[] {
   const blocos: BlocoDoPdf[] = [];
@@ -69,7 +79,40 @@ export function blocosDoDocumento(secoes: SecaoRenderizada[]): BlocoDoPdf[] {
   return blocos;
 }
 
-function Itens({ d, accent }: { d: DocumentoPdfInput; accent: string | undefined }): React.ReactElement {
+/** Texto escrito pela organização, com o markdown simples já interpretado. */
+function TextoDoDocumento({ texto }: { texto: string }): React.ReactElement {
+  return (
+    <View style={styles.secaoBody}>
+      {linhasDoTexto(texto).map((linha, i) => {
+        const trechos = linha.trechos.map((trecho, j) => (
+          <Text
+            key={j}
+            style={{
+              ...(trecho.negrito ? { fontWeight: 700 as const } : {}),
+              ...(trecho.italico ? { fontStyle: "italic" as const } : {}),
+            }}
+          >
+            {trecho.texto}
+          </Text>
+        ));
+        if (linha.tipo === "item") {
+          return (
+            <View key={i} style={styles.itemDaLista}>
+              <Text style={styles.marcadorDaLista}>{linha.marcador}</Text>
+              <Text style={styles.textoDaLista}>{trechos}</Text>
+            </View>
+          );
+        }
+        // Linha vazia precisa de conteúdo para ocupar altura.
+        return <Text key={i}>{trechos.length > 0 ? trechos : " "}</Text>;
+      })}
+    </View>
+  );
+}
+
+function Itens({ d, accent }: { d: DocumentoPdfInput; accent: string | undefined }): React.ReactElement | null {
+  // Sem itens não há total a mostrar: "Total: R$ 0,00" se lê como preço.
+  if (d.mostrarItens === false || d.itens.length === 0) return null;
   return (
     <View style={{ marginTop: 8 }}>
       {d.itens.map((it, i) => (
@@ -80,10 +123,17 @@ function Itens({ d, accent }: { d: DocumentoPdfInput; accent: string | undefined
               {it.descricao} (x{it.quantidade})
             </Text>
           </View>
-          <Text>{formatarMoeda(it.quantidade * it.precoUnitarioCents - it.descontoCents, d.moeda)}</Text>
+          <Text>
+            {it.precoUnitarioCents === null
+              ? PRECO_A_DEFINIR
+              : formatarMoeda(calcularSubtotal(it.quantidade, it.precoUnitarioCents, it.descontoCents), d.moeda)}
+          </Text>
         </View>
       ))}
-      <Text style={[styles.total, accent ? { color: accent } : {}]}>Total: {formatarMoeda(d.totalCents, d.moeda)}</Text>
+      {/* Com um item sem preço, `totalCents` soma só os outros: imprimi-lo seria um total falso. */}
+      <Text style={[styles.total, accent ? { color: accent } : {}]}>
+        Total: {d.itens.some((it) => it.precoUnitarioCents === null) ? PRECO_A_DEFINIR : formatarMoeda(d.totalCents, d.moeda)}
+      </Text>
     </View>
   );
 }
@@ -120,13 +170,17 @@ function DocumentoPdfDoc({ d }: { d: DocumentoPdfInput }): React.ReactElement {
           ) : (
             <View key={bloco.secao.id} wrap>
               <Text style={styles.secaoTitulo}>{bloco.secao.title}</Text>
-              <Text style={styles.secaoBody}>{bloco.secao.body}</Text>
+              <TextoDoDocumento texto={bloco.secao.body} />
             </View>
           ),
         )}
 
         {d.validUntil ? <Text style={{ marginTop: 12 }}>Válida até {d.validUntil}</Text> : null}
-        {d.condicoes ? <Text style={{ marginTop: 8 }}>{d.condicoes}</Text> : null}
+        {d.condicoes ? (
+          <View style={{ marginTop: 8 }}>
+            <TextoDoDocumento texto={d.condicoes} />
+          </View>
+        ) : null}
 
         <Text
           style={styles.footer}

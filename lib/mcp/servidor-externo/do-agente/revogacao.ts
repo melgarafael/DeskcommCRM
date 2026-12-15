@@ -17,7 +17,7 @@
  * linha é reclamada antes da rede (`revogarCredencialPorId`), então rodadas
  * sobrepostas não repetem chamada nem auditoria.
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { createAdminClient } from "@/lib/supabase/admin";
 
 import { audit } from "@/lib/audit";
 import { logger } from "@/lib/logger";
@@ -39,7 +39,7 @@ export interface ResultadoDaRodada {
 }
 
 export async function revogarVencidas(
-  supabase: SupabaseClient,
+  supabase: ReturnType<typeof createAdminClient>,
   opcoes?: OpcoesDeRede & { lote?: number; orcamentoMs?: number },
 ): Promise<ResultadoDaRodada> {
   const prazo = Date.now() + (opcoes?.orcamentoMs ?? ORCAMENTO_DA_RODADA_MS);
@@ -110,7 +110,7 @@ export async function revogarVencidas(
  * server não vai para outro host.
  */
 export async function revogarAcessosDoServidor(
-  supabase: SupabaseClient,
+  supabase: ReturnType<typeof createAdminClient>,
   servidor: ServidorDoAgenteComSegredo,
   opcoes?: OpcoesDeRede,
 ): Promise<number> {
@@ -135,7 +135,7 @@ export async function revogarAcessosDoServidor(
  * terceiro não impede a exclusão (a linha sai do mesmo jeito).
  */
 export async function revogarAcessosDoContato(
-  supabase: SupabaseClient,
+  supabase: ReturnType<typeof createAdminClient>,
   organizationId: string,
   contactId: string,
   opcoes?: OpcoesDeRede,

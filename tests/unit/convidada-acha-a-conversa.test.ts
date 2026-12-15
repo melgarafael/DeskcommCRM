@@ -32,6 +32,10 @@ function consulta(nome: string, filtros: Array<(l: Linha) => boolean> = []) {
   const com = (f: (l: Linha) => boolean) => consulta(nome, [...filtros, f]);
   const q = {
     select: () => q,
+    // O builder do supabase-js tem `limit`; o dublê não tinha, e a rota passou a
+    // usá-lo nas pastas de histórico (#4451). Devolve a MESMA consulta, com os
+    // filtros já aplicados — o teto não é o que este teste mede.
+    limit: () => q,
     eq: (c: string, v: unknown) => com((l) => l[c] === v),
     is: (c: string, v: unknown) => com((l) => (v === null ? l[c] == null : l[c] === v)),
     in: (c: string, vs: unknown[]) => com((l) => vs.includes(l[c])),
@@ -65,6 +69,39 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     auth: { getUser: async () => ({ data: { user: { id: CONVIDADA } }, error: null }) },
     from: (nome: string) => consulta(nome),
+    /**
+     * #4325, causa 1 — o badge passou a sair de `fn_inbox_contagens`. O dublê
+     * imita só a regra que ESTE arquivo mede: `mine` conta as atribuídas a mim
+     * MAIS as que chegam em `p_participadas` (o convite de pé que a rota achou).
+     * A régua inteira — pessoal, pré-filtro do comando, teto das pastas — é
+     * provada em Postgres por `tests/invariants/contagens-em-uma-passada.test.ts`.
+     */
+    rpc: async (nome: string, argumentos: Record<string, unknown>) => {
+      if (nome !== "fn_inbox_contagens") throw new Error(`rpc inesperado: ${nome}`);
+      const conversas = tabelas.conversations ?? [];
+      const participadas = (argumentos.p_participadas ?? []) as string[];
+      const terminais = (argumentos.p_terminais ?? []) as string[];
+      return {
+        data: {
+          fila: 0,
+          automatico: 0,
+          mine: conversas.filter(
+            (l) =>
+              (l.assigned_to_user_id === argumentos.p_usuario ||
+                participadas.includes(String(l.id))) &&
+              !terminais.includes(String(l.status)),
+          ).length,
+          all: conversas.filter((l) => l.status !== "archived").length,
+          closed: 0,
+          closed_truncada: false,
+          archived: 0,
+          archived_truncada: false,
+          pessoal: 0,
+          por_fila: {},
+        },
+        error: null,
+      };
+    },
   }),
 }));
 vi.mock("@/lib/auth/server", () => ({ loadAuthUser: async () => ({ id: CONVIDADA }) }));
@@ -73,7 +110,13 @@ vi.mock("@/lib/auth/require-role", () => ({
 }));
 vi.mock("@/lib/channels/desativado", () => ({ idsDosCanaisDesativados: async () => [] }));
 vi.mock("@/lib/ai/agents/org-tem-automatico", () => ({ orgTemAutomatico: async () => false }));
-vi.mock("@/app/api/v1/conversations/_handler", () => ({ idsDeContatosPessoais: async () => [] }));
+// `idsDeContatosPessoaisVisiveis` (#4434) é novo no handler, e a rota de counts
+// o chama em TODA leitura: sem ele no dublê o vitest explode antes do caso.
+// Vazio é o cenário destes arquivos — nenhum contato pessoal marcado.
+vi.mock("@/app/api/v1/conversations/_handler", () => ({
+  idsDeContatosPessoais: async () => [],
+  idsDeContatosPessoaisVisiveis: async () => [],
+}));
 
 const { GET } = await import("@/app/api/v1/conversations/counts/route");
 

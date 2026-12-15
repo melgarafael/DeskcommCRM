@@ -3,7 +3,7 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import { AgentInboxList } from "@/app/app/ai/inbox/_components/AgentInboxList";
 import { useAgentInbox, useResolveAllInboxItems, useUpdateInboxItem, type AgentInboxItem } from "@/hooks/ai/useAgentInbox";
 import { ApiError } from "@/lib/api/types";
-vi.mock("@/hooks/ai/useAgentInbox", () => ({ useAgentInbox: vi.fn(), useUpdateInboxItem: vi.fn(), useResolveAllInboxItems: vi.fn() }));
+vi.mock("@/hooks/ai/useAgentInbox", () => ({ useAgentInbox: vi.fn(), useUpdateInboxItem: vi.fn(), useResolveAllInboxItems: vi.fn(), useDispararAcoesParadas: () => ({ mutate: vi.fn(), isPending: false, isError: false }) }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
 vi.mock("@/hooks/i18n/useLocaleDeData", () => ({ useLocaleDeData: () => undefined }));
 const mutate = vi.fn();
@@ -69,6 +69,31 @@ describe("Central: navegação separada da resolução", () => {
     expect(screen.queryByText(item.title)).toBeNull();
     expect(screen.queryByRole("button", { name: "Marcar resolvido" })).toBeNull();
   });
+  it("aviso agrupado de negócio parado lista cada negócio com nome, etapa e link próprio", () => {
+    const negocios = [
+      { id: "lead-1", nome: "Empresa Alpha", etapa: "Em negociação", href: "/app/pipelines/p1?lead=lead-1" },
+      { id: "lead-2", nome: "Empresa Beta", etapa: "Proposta enviada", href: "/app/pipelines/p1?lead=lead-2" },
+      { id: "lead-3", nome: "Empresa Gama", etapa: null, href: "/app/pipelines/p2?lead=lead-3" },
+    ];
+    dados({
+      ...item,
+      kind: "reactivation_expired",
+      title: "Decida sobre 3 negócios parados — a sugestão de retomar venceu",
+      ref_kind: "organization",
+      ref_id: "org",
+      destination: { estado: "disponivel", href: "/app/radar", rotulo: "Abrir Radar", negocios },
+    });
+    render(<AgentInboxList canResolve />);
+    const lista = screen.getByTestId("aviso-negocios");
+    expect(lista).toHaveTextContent("Em negociação");
+    expect(lista).toHaveTextContent("Proposta enviada");
+    expect(lista.children).toHaveLength(3);
+    expect(screen.getByRole("link", { name: "Empresa Alpha" })).toHaveAttribute("href", "/app/pipelines/p1?lead=lead-1");
+    expect(screen.getByRole("link", { name: "Empresa Beta" })).toHaveAttribute("href", "/app/pipelines/p1?lead=lead-2");
+    expect(screen.getByRole("link", { name: "Empresa Gama" })).toHaveAttribute("href", "/app/pipelines/p2?lead=lead-3");
+    expect(screen.getByRole("link", { name: "Abrir Radar" })).toHaveAttribute("href", "/app/radar");
+  });
+
   it("nova leitura bem-sucedida recupera lista e remove estado de falha", () => {
     vi.mocked(useAgentInbox).mockReturnValue({ data: undefined, isError: true, isLoading: false, refetch: vi.fn(), podeConsultar: true } as unknown as ReturnType<typeof useAgentInbox>);
     const view = render(<AgentInboxList canResolve />);

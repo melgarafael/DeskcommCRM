@@ -2,6 +2,9 @@ import { protecaoAgendaSupabase } from "@/lib/agenda/protecao-followup";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { buscaEmLotes } from "@/lib/supabase/em-lotes";
+import { lerPaginado } from "@/lib/supabase/pagina";
+import { traduzir } from "@/lib/i18n/dicionario";
+import { idiomaDoAviso, preencher } from "@/lib/i18n/idioma-do-aviso";
 
 import { classifyRisk, resolveStageWindow, type RiskBucket } from "@/lib/leads/risk-radar";
 import { sinceDoBucket } from "@/lib/leads/risk-since";
@@ -72,6 +75,9 @@ export interface ResultadoDoSeed {
   itemDeCaixaId: string | null;
 }
 
+/** Teto de páginas do radar: 50 páginas de 1.000 = 50 mil negócios por organização. */
+const LIMITE_DE_PAGINAS_DO_RADAR = 50;
+
 interface LeadRow {
   id: string;
   stage_id: string;
@@ -107,13 +113,32 @@ async function coletaEClassifica(
   organizationId: string,
   now: Date,
 ): Promise<{ estados: EstadoCalculado[]; semRelogio: number }> {
-  const { data: leadRows, error: leadErr } = await admin
-    .from("crm_leads")
-    .select("id, stage_id, contact_id, last_activity_at, created_at")
-    .eq("organization_id", organizationId)
-    .eq("status", "open");
-  if (leadErr) throw new Error(`seed de risco: ${leadErr.message}`);
-  const leads = (leadRows ?? []) as LeadRow[];
+  // ⛔ LEITURA PAGINADA, com o fim provado. O PostgREST corta TODA resposta em
+  // `max_rows` (1000) sem erro: um `.select()` sem `.range()` devolvia um pedaço
+  // arbitrário dos negócios abertos, e o radar avaliava só esse pedaço. Junto
+  // com a mesma leitura em `risk-worker.ts` (`crm_lead_risk_states`), as duas
+  // listas deixavam de coincidir e cada rodada regravava o esfriamento dos que
+  // ficaram de fora. Ordena por `id` para a página seguinte ser determinística.
+  const lidos = await lerPaginado<LeadRow>(
+    (inicio, fim, contar) =>
+      admin
+        .from("crm_leads")
+        .select(
+          "id, stage_id, contact_id, last_activity_at, created_at",
+          contar ? { count: "exact" } : undefined,
+        )
+        .eq("organization_id", organizationId)
+        .eq("status", "open")
+        .order("id", { ascending: true })
+        .range(inicio, fim),
+    LIMITE_DE_PAGINAS_DO_RADAR,
+  );
+  if (lidos.erro) throw new Error(`seed de risco: ${lidos.erro}`);
+  // Lista cortada = radar errado e repetindo. Para e grita, não segue calado.
+  if (lidos.truncado) {
+    throw new Error("seed de risco: negócios abertos acima do limite de leitura");
+  }
+  const leads = lidos.linhas;
 
   const stageIds = [...new Set(leads.map((l) => l.stage_id).filter(Boolean))];
   const janelaPorEstagio = new Map<string, ReturnType<typeof resolveStageWindow>>();
@@ -249,6 +274,8 @@ export async function semeiaEstadosDeRisco(
   if (jaAberto) {
     itemDeCaixaId = (jaAberto as { id: string }).id;
   } else if (emRisco > 0) {
+    // A Central mostra o texto como foi gravado: o aviso nasce no idioma da organização.
+    const idioma = await idiomaDoAviso(admin, organizationId);
     const { data: item } = await admin
       .from("agent_inbox_items")
       .insert({
@@ -257,12 +284,19 @@ export async function semeiaEstadosDeRisco(
         severity: emRisco > 10 ? "warn" : "info",
         // A AÇÃO VAI NO TÍTULO. "48 negócios em risco" é um número e não move
         // ninguém; o item precisa dizer o que fazer com ele.
-        title: `Revise ${emRisco} ${emRisco === 1 ? "negócio parado" : "negócios parados"} e decida quais encerrar`,
-        body:
-          `${porBucket.critico} sem resposta há muito tempo e ${porBucket.em_risco} esfriando. ` +
-          `Eles já estavam assim antes de o sistema passar a acompanhar — por isso ` +
-          `aparecem juntos agora, e não porque algo aconteceu hoje. ` +
-          `Encerrar o que morreu é o que faz o radar voltar a significar alguma coisa.`,
+        title: preencher(
+          emRisco === 1
+            ? traduzir("Revise {n} negócio parado e decida quais encerrar", idioma)
+            : traduzir("Revise {n} negócios parados e decida quais encerrar", idioma),
+          { n: emRisco },
+        ),
+        body: preencher(
+          traduzir(
+            "{criticos} sem resposta há muito tempo e {em_risco} esfriando. Eles já estavam assim antes de o sistema passar a acompanhar — por isso aparecem juntos agora, e não porque algo aconteceu hoje. Encerrar o que morreu é o que faz o radar voltar a significar alguma coisa.",
+            idioma,
+          ),
+          { criticos: porBucket.critico, em_risco: porBucket.em_risco },
+        ),
         ref_kind: "organization",
         ref_id: organizationId,
       })

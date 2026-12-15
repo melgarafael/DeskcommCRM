@@ -333,6 +333,17 @@ describe("a tradução não é o valor cru disfarçado", () => {
     }
   });
 
+  it("os rótulos que o card e o formulário da espera passam por t() têm espanhol", () => {
+    // #5407 — "Até a data de um campo do negócio" e "Sem data" chegam à tela
+    // por t() de tabela (opcoes(), rotuloDoRamo), onde a varredura de literais
+    // do i18n-espanhol-cobre-a-tela não enxerga, e apareciam em português em es.
+    // ponytail: só as duas tabelas da espera; estender a todos os mapas colhidos
+    // acusa 16 rótulos antigos (frases compostas) — dívida para issue própria.
+    const daTela = [...Object.entries(MODOS_DE_ESPERA), ...Object.entries(RAMOS_RESERVADOS)];
+    const semEspanhol = daTela.filter(([, rotulo]) => !DICIONARIO[rotulo]?.es);
+    expect(semEspanhol.map(([valor, rotulo]) => `${valor} → "${rotulo}"`)).toEqual([]);
+  });
+
   /**
    * Coincidências legítimas: palavras que o português usa e que por acaso são
    * iguais ao valor de wire. Cada entrada precisa de razão escrita, senão a

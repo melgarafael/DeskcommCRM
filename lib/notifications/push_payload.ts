@@ -3,6 +3,7 @@ import { z } from "zod";
 import { ROTULO_DO_TIPO } from "@/lib/messaging/previa-da-mensagem";
 
 import { NOTIFY_KINDS } from "./kinds";
+import { NOTIFY_UI_CATEGORIES } from "./prefs";
 
 export const PUSH_PAYLOAD_MAX = 140;
 
@@ -23,26 +24,57 @@ export const pushPayloadSchema = z.object({
   href: z.string().optional(),
   icon: z.string().optional(),
   corpoSemPrevia: z.string().optional(),
+  /**
+   * O tipo do aviso, para o funil não mandar a aparelho que o calou
+   * (`push_subscriptions.tipos_calados`). Ausente = chega sempre. Nunca sai do
+   * servidor.
+   */
+  tipo: z.enum(NOTIFY_UI_CATEGORIES).optional(),
 });
 
 export type PushPayload = z.infer<typeof pushPayloadSchema>;
 
+/**
+ * A marca que um push pode dizer — e a única que ele pode dizer: a DA
+ * ORGANIZAÇÃO.
+ *
+ * `marcaDaSaida` responde sempre um nome. Quando ninguém configurou nada, o que
+ * volta é o nome da instalação, o do `.env` ou o padrão do produto — e anunciar
+ * esse nome no título de quem atende duas empresas não distingue nada, porque as
+ * duas organizações receberiam o MESMO texto. Por isso o push só fala de marca
+ * quando a camada que venceu o nome é a própria organização
+ * (`origens.nome`, de `lib/branding/resolve.ts`): é o dado que
+ * `montarPayloadDeInbound` descartava, e a organização sem marca continua sem
+ * prefixo em vez de ganhar um inventado.
+ */
+export function marcaDaOrganizacaoNoPush(
+  marca: { nome: string; origens: { nome: string } } | null | undefined,
+): string | null {
+  if (!marca || marca.origens.nome !== "organizacao") return null;
+  return marca.nome.trim() || null;
+}
+
 export function montarPayloadDeInbound(input: {
-  brand: string;
+  /** A marca da organização do chamado (`marcaDaOrganizacaoNoPush`), ou `null`. */
+  brand: string | null;
   conversationId: string | null;
   preview: string;
   contactName?: string | null;
   icon?: string | null;
   corpoSemPrevia?: string;
 }): PushPayload {
-  const title = input.contactName?.trim() || "Nova mensagem";
-  void input.brand;
+  const quem = input.contactName?.trim() || "Nova mensagem";
+  // "Empresa X · Maria": a empresa vem PRIMEIRO porque é o que muda entre um
+  // push e o outro de quem atende duas organizações no mesmo aparelho — o nome
+  // do contato é o mesmo dado que já estava lá.
+  const marca = input.brand?.trim() ?? "";
+  const title = marca ? truncar(`${marca} · ${quem}`) : quem;
   const body = truncar(input.preview);
   const prefixo = NOTIFY_KINDS.message_inbound.tagPrefix;
   const tag = input.conversationId ? `${prefixo}:${input.conversationId}` : prefixo;
   const href = input.conversationId ? `/app/inbox?id=${input.conversationId}` : "/app/inbox";
   const icon = input.icon?.trim() || undefined;
-  return { title, body, tag, href, icon, corpoSemPrevia: input.corpoSemPrevia };
+  return { title, body, tag, href, icon, corpoSemPrevia: input.corpoSemPrevia, tipo: "message" };
 }
 
 const NOVA_MENSAGEM = "Nova mensagem";

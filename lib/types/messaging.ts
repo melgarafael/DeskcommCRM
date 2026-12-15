@@ -96,8 +96,31 @@ export interface Conversation {
    * aparece com `true`, porque afirmar o contrário seria pior.
    */
   usable_for_rag?: boolean;
+  /**
+   * O TRECHO QUE CASOU A BUSCA NO TEXTO DE UMA MENSAGEM (issue #1355, fatia 1).
+   *
+   * Só vem quando `?search=` casou o CORPO de alguma mensagem da conversa — e
+   * só nas linhas da página devolvida (a consulta que o produz é limitada ao
+   * teto de conversas). É o que permite a linha dizer *por que* apareceu, em vez
+   * de devolver um nome de cliente e deixar a explicação para quem abrir o fio.
+   *
+   * Ausente = a busca não achou nada no texto das mensagens desta conversa (ou
+   * não havia busca). Nunca confundir com "não tem mensagem".
+   */
+  busca_em_mensagem?: TrechoDeBusca | null;
   created_at: string;
   updated_at: string;
+}
+
+/**
+ * O casamento da busca no corpo de uma mensagem — `message_id` e `sent_at` são a
+ * âncora para abrir o fio no ponto certo; `trecho` é o texto em volta, cortado
+ * para a tela (ver `trechoCasado` em `lib/inbox/busca-em-mensagens`).
+ */
+export interface TrechoDeBusca {
+  message_id: string;
+  sent_at: string;
+  trecho: string;
 }
 
 /**
@@ -175,6 +198,16 @@ export interface Message {
   edited_at: string | null;
   /** Quando o AUTOR apagou para todos. A linha fica; o texto não é mostrado. */
   revoked_at: string | null;
+  /**
+   * A linha apagada pelo CONTATO ainda tem texto guardado (#4500).
+   *
+   * Campo de PAYLOAD, calculado na leitura (`mascararTextoRetido`): o `body`
+   * dessa mensagem não sai mais no histórico — este booleano é o que resta dele,
+   * e é o que faz o botão "Ver texto retido" aparecer. Ausente = não há texto
+   * retido (ou a resposta é de antes desta mudança); nunca significa "o texto
+   * está logo abaixo".
+   */
+  texto_retido?: boolean;
   /** A mensagem que esta responde (citação). `null` = envio solto. */
   reply_to_message_id: string | null;
   created_at: string;

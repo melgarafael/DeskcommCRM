@@ -27,7 +27,7 @@ import {
   parseAgentOwnerFilter,
   type LeadFilters,
 } from "@/lib/kanban/filters";
-import { categoriaDoMotivo } from "@/lib/leads/motivos-de-perda-do-funil";
+import { SEM_CATEGORIA, categoriaDoMotivo, categoriasDoFunil } from "@/lib/leads/motivos-de-perda-do-funil";
 import { rotuloDoMotivoDePerda } from "@/lib/schemas/leads";
 import { cn } from "@/lib/utils";
 import { rotuloDoMembro } from "@/lib/users/rotulo-do-atendente";
@@ -172,11 +172,23 @@ export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps
     return Array.from(set).sort((a, b) => a.localeCompare(b, "pt-BR"));
   }, [leads]);
   const categoriasPerdidas = useMemo(() => {
-    const set = new Set<string>();
+    /**
+     * AS CATEGORIAS DO FUNIL ENTRAM AQUI (#4437). A conta antiga era só o que
+     * está no quadro, e isso tem dois buracos: a categoria que o funil declara
+     * mas nenhum card perdido usa ainda não aparece (ninguém consegue filtrar
+     * por ela depois de cadastrá-la), e o motivo SEM categoria não aparecia de
+     * jeito nenhum — perdido, e inalcançável por qualquer recorte de categoria.
+     * `categoriasDoFunil` é a régua do funil (declaradas + em uso); o sentinela
+     * entra só quando existe card nesse estado, e é o MESMO texto do relatório.
+     */
+    const set = new Set<string>(categoriasDoFunil(settings));
+    let temSemCategoria = false;
     for (const motivo of motivosPerdidos) {
       const categoria = categoriaDoMotivo(motivo, settings);
       if (categoria) set.add(categoria);
+      else temSemCategoria = true;
     }
+    if (temSemCategoria) set.add(SEM_CATEGORIA);
     return Array.from(set).sort((a, b) => a.localeCompare(b, "pt-BR"));
   }, [motivosPerdidos, settings]);
   /** Só com a aba em Perdidos: fora dela os dois filtros esconderiam tudo. */
@@ -187,7 +199,14 @@ export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps
     return rotulo === motivo ? motivo : t(rotulo);
   };
   const motivoLabel = filters.lostReason ? rotuloDoMotivo(filters.lostReason) : t("Todos");
-  const categoriaLabel = filters.lostCategory ?? t("Todas");
+  // O sentinela é texto do PRODUTO (traduzível); categoria de negócio é dado.
+  // O literal vai escrito no ramo de propósito: `t(variável)` traduziria dado do
+  // operador (a régua de `i18n-espanhol-cobre-a-tela`), e categoria de negócio
+  // na tela tem de aparecer exatamente como foi cadastrada.
+  const categoriaLabel =
+    filters.lostCategory === SEM_CATEGORIA
+      ? t("Sem categoria")
+      : (filters.lostCategory ?? t("Todas"));
 
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface p-2">
@@ -201,7 +220,11 @@ export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="sm">
+          <Button
+            variant="outline"
+            size="sm"
+            ativo={!!filters.owner && filters.owner !== "any"}
+          >
             {t("Responsável")}: {ownerLabel}
           </Button>
         </DropdownMenuTrigger>
@@ -246,7 +269,11 @@ export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="sm">
+          <Button
+            variant="outline"
+            size="sm"
+            ativo={!!filters.status && filters.status !== "all"}
+          >
             {t("Status")}: {statusLabel}
           </Button>
         </DropdownMenuTrigger>
@@ -266,7 +293,7 @@ export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps
         <>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm">
+              <Button variant="outline" size="sm" ativo={!!filters.lostReason}>
                 {t("Motivo")}: {motivoLabel}
               </Button>
             </DropdownMenuTrigger>
@@ -289,7 +316,7 @@ export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps
           {categoriasPerdidas.length > 0 ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm">
+                <Button variant="outline" size="sm" ativo={!!filters.lostCategory}>
                   {t("Categoria")}: {categoriaLabel}
                 </Button>
               </DropdownMenuTrigger>
@@ -305,7 +332,7 @@ export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps
                     key={categoria}
                     onClick={() => onChange({ ...filters, lostCategory: categoria })}
                   >
-                    {categoria}
+                    {categoria === SEM_CATEGORIA ? t("Sem categoria") : categoria}
                   </DropdownMenuItem>
                 ))}
               </DropdownMenuContent>
@@ -316,7 +343,12 @@ export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="sm" disabled={tagOptions.length === 0}>
+          <Button
+            variant="outline"
+            size="sm"
+            ativo={marcadoresEscolhidos.length > 0}
+            disabled={tagOptions.length === 0}
+          >
             {marcadoresEscolhidos[0] ? (
               <PontoDaEtiqueta tag={marcadoresEscolhidos[0]} className="mr-2" />
             ) : null}

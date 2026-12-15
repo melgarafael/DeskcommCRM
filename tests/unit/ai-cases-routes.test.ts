@@ -68,9 +68,19 @@ function sessaoComVisibilidade(opts: { casos?: string[]; visiveis: string[] }) {
 
   function cadeia(linhas: unknown[]) {
     const c: Record<string, unknown> = {};
+    let faixa: [number, number] | null = null;
     for (const metodo of ["select", "eq", "in", "order", "limit"]) c[metodo] = () => c;
+    // A leitura do universo dos casos é paginada: a página depois da última
+    // tem de vir vazia, como o PostgREST devolve.
+    c.range = (inicio: number, fim: number) => {
+      faixa = [inicio, fim];
+      return c;
+    };
     c.then = (aceita: (v: unknown) => unknown) =>
-      Promise.resolve({ data: linhas, error: null }).then(aceita);
+      Promise.resolve({
+        data: faixa ? linhas.slice(faixa[0], faixa[1] + 1) : linhas,
+        error: null,
+      }).then(aceita);
     return c;
   }
 
@@ -145,6 +155,8 @@ describe("GET /api/v1/ai/cases", () => {
         return chain;
       },
       order: () => chain,
+      // A lista recortada vai em lotes, cada um com o seu teto (#5255).
+      limit: () => chain,
       then: (onF: (v: unknown) => unknown) =>
         Promise.resolve({ data: linhas(), error: null }).then(onF),
     };
@@ -406,6 +418,50 @@ describe("GET /api/v1/ai/cases/:id", () => {
     expect(corpo).toContain("not_found");
     expect(corpo).not.toContain("Maria");
     expect(corpo).not.toContain("+5511");
+  });
+
+  it("id que não é UUID → 404 not_found sem consultar o banco (#6159)", async () => {
+    session("agent");
+    // Simula o Postgres recusando 22P02 se o id cru chegar à consulta.
+    const sessionFrom = vi.fn(() => {
+      throw new Error('invalid input syntax for type uuid: "lixo"');
+    });
+    vi.mocked(createClient).mockResolvedValue({ from: sessionFrom } as unknown as Awaited<
+      ReturnType<typeof createClient>
+    >);
+    vi.mocked(createAdminClient).mockImplementation(() => {
+      throw new Error('invalid input syntax for type uuid: "lixo"');
+    });
+
+    try {
+      const { GET } = await import("@/app/api/v1/ai/cases/[id]/route");
+      const res = await GET(new NextRequest("http://localhost/api/v1/ai/cases/lixo"), {
+        params: Promise.resolve({ id: "lixo" }),
+      });
+
+      expect(res.status).toBe(404);
+      const body = (await res.json()) as { error: { code: string; message: string } };
+      expect(body.error.code).toBe("not_found");
+      expect(body.error.message).toBe("Caso não encontrado.");
+      expect(sessionFrom).not.toHaveBeenCalled();
+      expect(vi.mocked(createAdminClient)).not.toHaveBeenCalled();
+    } finally {
+      vi.mocked(createClient).mockReset();
+      vi.mocked(createAdminClient).mockReset();
+    }
+  });
+
+  it("viewer com id malformado continua barrado (403 forbidden_role) antes da validação do id", async () => {
+    session("viewer");
+
+    const { GET } = await import("@/app/api/v1/ai/cases/[id]/route");
+    const res = await GET(new NextRequest("http://localhost/api/v1/ai/cases/lixo"), {
+      params: Promise.resolve({ id: "lixo" }),
+    });
+
+    expect(res.status).toBe(403);
+    const body = (await res.json()) as { error: { code: string } };
+    expect(body.error.code).toBe("forbidden_role");
   });
 });
 

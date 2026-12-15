@@ -16,6 +16,8 @@ export interface AgentInboxItem {
   status: "open" | "ack" | "resolved";
   created_at: string;
   destination: DestinoDoAviso;
+  /** Negócio do aviso (tarefa e conversa incluídas), resolvido pela rota — #5351. */
+  negocio_id?: string | null;
   /** Só nos avisos da cobrança, e só para quem administra: o link que paga em um clique. */
   link_de_pagamento?: string | null;
 }
@@ -56,6 +58,19 @@ export function useUpdateInboxItem() {
   return useMutation({
     mutationFn: ({ id, status }: { id: string; status: "open" | "resolved" }) =>
       apiClient.patch(`/api/v1/ai/inbox/${id}`, { status }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["agent-inbox"] }),
+  });
+}
+
+/**
+ * Doc 301 = B: dispara o que a automação segurou porque a IA mexeu no modo
+ * assistido. O servidor fecha o aviso no mesmo ato (é a trava contra disparo em
+ * dobro), e o reabre quando nada saiu.
+ */
+export function useDispararAcoesParadas() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (runId: string) => apiClient.post(`/api/v1/automation-rules/runs/${runId}/disparar`, {}),
     onSettled: () => qc.invalidateQueries({ queryKey: ["agent-inbox"] }),
   });
 }

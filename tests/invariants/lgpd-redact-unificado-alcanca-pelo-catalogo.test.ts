@@ -152,6 +152,16 @@ const DECISOES: Record<string, Decisao> = {
     caminho: "cascata",
     razao: "Passo 1 da própria cascata: nome/rótulo, email, telefone, CPF, data de nascimento, consent, source_metadata e tags; is_anonymized/anonymized_at viram o que responde ao titular.",
   },
+  contact_identities: {
+    decidida: "redigir",
+    caminho: "gatilho",
+    razao:
+      "PR da fatia 1 da #3764 (migration 9419): perfil de rede social não tem versão " +
+      "anonimizada que ainda sirva — o mesmo critério do passo 1b de `contact_phones`. Quem apaga é " +
+      "`trg_identidades_do_contato_anonimizado`, em `contacts` AFTER UPDATE OF is_anonymized: a " +
+      "anonimização continua sendo uma porta só, e a ficha deixa de carregar para onde a pessoa " +
+      "podia ser alcançada.",
+  },
   conversations: {
     decidida: "redigir",
     caminho: "cascata",
@@ -236,7 +246,25 @@ const DECISOES: Record<string, Decisao> = {
     caminho: "cascata",
     razao: "0482 (grupos na inbox, #1647): subject é o NOME do grupo e vira null; contact_id aponta para o placeholder do grupo (contacts.kind = 'whatsapp_group'), e número, conversa e liga/desliga ficam. O que o TITULAR escreveu em grupo é redigido pelo gatilho fn_redigir_conversas_ao_anonimizar, em messages.",
   },
+  channel_comments: {
+    decidida: "redigir",
+    caminho: "gatilho",
+    razao: "9678 (#4075) + 9679: o texto do comentário e quem o escreveu (author_id, author_username, author_name) saem na virada de is_anonymized pelo gatilho fn_reply_redact (a porta da 0391/0494, a mesma de ai_reply_drafts); a LINHA fica porque a chave única (org, provider, external_id) é a trava de reentrega do provedor e o vínculo com o post é o histórico do gatilho.",
+  },
   // ── redigir pela virada de is_anonymized (gatilho) ────────────────────────
+  vendas_registradas: {
+    decidida: "redigir",
+    caminho: "gatilho",
+    razao:
+      "9449 (#5087): `observacao` é texto livre sobre o cliente e as tags podem nomeá-lo — " +
+      "`trg_vendas_do_contato_anonimizado`, em `contacts` AFTER UPDATE OF is_anonymized, zera as duas. " +
+      "Valor, moeda e dia FICAM: são o registro do dinheiro, e o painel de vendas continua somando.",
+  },
+  mensagens_agendadas: {
+    decidida: "redigir",
+    caminho: "gatilho",
+    razao: "9336 (#3118, primeira parte): fn_mensagens_agendadas_contato_anonimizado troca o texto por '[redigido]', apaga o título e cancela o que ainda não saiu, na virada — o texto agendado é escrito PARA a pessoa e costuma nomeá-la. Horário, status e o vínculo com a mensagem enviada ficam: são a trilha do que a empresa mandou. Efeito provado em tests/invariants/lgpd-mensagem-agendada-do-contato-anonimizado.test.ts.",
+  },
   ai_reply_drafts: {
     decidida: "redigir",
     caminho: "gatilho",
@@ -313,6 +341,11 @@ const DECISOES: Record<string, Decisao> = {
     razao: "Doc 199 (pergunta 2 = A): ctwa_clid liga a pessoa ao anúncio em que clicou na Meta; fn_apaga_cliques_ctwa_de_contato_anonimizado (0806) APAGA as linhas do contato na virada de is_anonymized. Custo aceito: clique antigo reenviado pela Meta seria contado de novo.",
   },
   // ── manter: a linha e o conteúdo ficam, por decisão ───────────────────────
+  satisfacao_do_atendimento: {
+    decidida: "manter",
+    razao:
+      "Pesquisa de satisfacao (#4023): a linha guarda a NOTA (1 a 5), o estado e marcas de tempo — nenhum texto e nenhum dado pessoal. A anonimizacao reescreve o CONTATO e a linha passa a apontar para `Cliente Anonimizado #N`, que nao identifica ninguem; o texto da resposta mora em `messages`, que a cascata ja redige (`mensagem_da_resposta_id` e so um ponteiro, sem FK). No expurgo do contato, `contact_id` zera por `on delete set null` e a nota continua servindo a media da empresa. Apagar a linha na anonimizacao destruiria a serie historica de qualidade do atendimento sem proteger ninguem.",
+  },
   automation_rule_contact_claims: {
     decidida: "manter",
     razao:
@@ -356,8 +389,10 @@ const DECISOES: Record<string, Decisao> = {
     razao: "Extrato de pontos (quantidade, reason em vocabulário, idempotency_key): dado do PROGRAMA de fidelidade, e o histórico de saldo precisa fechar. A pessoa por trás já está anônima na cascata.",
   },
   meta_ads_click_refs: {
-    decidida: "manter",
-    razao: "token/utm/query de aterrissagem da Meta, mesmo motivo do gclid: identificador de campanha que só serve enquanto existir — apagar desfaz a atribuição sem proteger texto de ninguém.",
+    decidida: "redigir",
+    caminho: "gatilho",
+    razao:
+      "9681 (#5391, fatia 4b): o clique da Meta guarda o IP e o navegador de quem clicou, e o `query_raw` guarda os cookies `fbc` e `fbp` DO CLIQUE — os quatro identificam a pessoa e seguem ligados ao `contact_id`. A virada de is_anonymized limpa os quatro de TODOS os cliques do contato, os casados e os que a inferência por horário só reservou, pelo gatilho `fn_lgpd_limpar_identidade_do_clique` (a mesma porta da 0391, por onde passam o pedido formal e o botão da ficha); a exclusão do contato passa pela mesma função, num gatilho BEFORE DELETE, porque a FK solta o vínculo e o clique ficaria órfão com a identidade legível. A cópia de `fbc` e `fbp` que mora na ficha (`source_metadata`) sai pela anonimização, como já saía, e é outro dado. Ficam o token, a UTM e o `fbclid`: rótulo de campanha e identificador do anúncio, sem dado digitado pelo contato, e é o que mantém a atribuição histórica. Para quem não foi anonimizado, o prazo de 90 dias é de `fn_expurgar_identidade_do_clique_vencida`.",
   },
   ouvidoria_manifestacoes: {
     decidida: "manter",

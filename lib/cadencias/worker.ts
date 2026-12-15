@@ -46,6 +46,7 @@ import { signCadenciaLink } from "./token";
 import type { Cadencia, Passo } from "./tipos";
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
+import { assuntoDeResposta } from "@/lib/email/assunto-do-fio";
 import { sendEmail } from "@/lib/email/roteador";
 import { env } from "@/lib/env";
 import { cadenciasLigadas } from "@/lib/cadencias/modulo";
@@ -107,12 +108,23 @@ async function carregarCadencia(admin: Admin, cadenceId: string, orgId: string) 
   return data as { id: string; status: string; passos: Passo[]; configuracao: Cadencia["configuracao"] } | null;
 }
 
-/** `Re: <assunto>` — anda pra trás na árvore só até achar um assunto não vazio. Não é threading de verdade (sem In-Reply-To); é o prefixo visível. */
+/**
+ * `Re: <assunto>` — anda pra trás na árvore só até achar um assunto não vazio.
+ *
+ * O prefixo NÃO é empilhado: o passo "mesma conversa" costuma nascer com `Re:`
+ * no assunto (quem escreve copia da mensagem anterior), e `Re: Re:` em cada
+ * passo era o comportamento antigo. Quem decide isso é `assuntoDeResposta`.
+ *
+ * Continua NÃO sendo threading de verdade — não há `In-Reply-To` nem
+ * `References` aqui, só o prefixo visível, porque hoje não existe canal de
+ * e-mail de entrada (#1121) para onde a resposta voltar. Quando existir, o fio
+ * passa a ser reconhecido pelos cabeçalhos e este assunto vira só o título.
+ */
 export function assuntoDaResposta(passos: Passo[], ultimoPassoId: string | null): string {
   if (!ultimoPassoId) return "Re:";
   const alvo = passoParaExecutar(passos, ultimoPassoId);
-  const assunto = alvo && alvo.tipo === "email" ? alvo.assunto.trim() : "";
-  return assunto ? `Re: ${assunto}` : "Re:";
+  const assunto = alvo && alvo.tipo === "email" ? alvo.assunto : "";
+  return assuntoDeResposta(assunto);
 }
 
 function corpoEmHtml(texto: string): string {
@@ -269,12 +281,13 @@ async function processarInscricao(admin: Admin, inscricao: InscricaoRow, agora: 
   }
 
   if (cadencia.configuracao.paradas.ganhoOuPerdido) {
-    const { data: lead } = await admin
+    const { data: lead, error: leadError } = await admin
       .from("crm_leads")
       .select("status")
       .eq("id", inscricao.lead_id)
       .eq("organization_id", inscricao.organization_id)
       .maybeSingle();
+    if (leadError) throw new Error("cadencia_processing_failed");
     if (lead && (lead as { status: string }).status !== "open") {
       await pararInscricao(admin, inscricao, "ganho_ou_perdido");
       return { desfecho: "parada" as const };
@@ -316,12 +329,13 @@ async function processarInscricao(admin: Admin, inscricao: InscricaoRow, agora: 
       return { desfecho: "adiada" as const };
     }
 
-    const { data: contatoRow } = await admin
+    const { data: contatoRow, error: contactError } = await admin
       .from("contacts")
       .select("email, name, display_name, is_anonymized, is_blocked, is_personal, consent")
       .eq("id", inscricao.contact_id)
       .eq("organization_id", inscricao.organization_id)
       .maybeSingle();
+    if (contactError) throw new Error("cadencia_processing_failed");
     const contato = contatoRow as
       | { email: string | null; name: string | null; display_name: string | null; is_anonymized: boolean; is_blocked: boolean; is_personal: boolean; consent: unknown }
       | null;
@@ -393,7 +407,7 @@ async function processarInscricao(admin: Admin, inscricao: InscricaoRow, agora: 
     const proximo = proximoIrmao(cadencia.passos, passo.id);
     await avancar(admin, inscricao, {
       passoAtualId: proximo?.id ?? null,
-      proximoEm: avancarDiasUteis(agora, passo.diasUteis),
+      proximoEm: avancarDiasUteis(agora, passo.diasUteis, cadencia.configuracao.fuso),
       concluirSeSemProximo: proximo === null,
     });
     return { desfecho: "avancou" as const };
@@ -472,7 +486,7 @@ async function criarTarefaDoPasso(
   const { data, error } = await admin.rpc("fn_cadencia_criar_tarefa", {
     p_organization_id: inscricao.organization_id, p_enrollment_id: inscricao.id,
     p_processamento_id: inscricao.processamento_id, p_passo_id: passo.id, p_titulo: titulo,
-    p_due_date: avancarDiasUteis(agora, passo.prazoDias).toISOString(), p_assigned_to: ownerId,
+    p_due_date: avancarDiasUteis(agora, passo.prazoDias, configuracao.fuso).toISOString(), p_assigned_to: ownerId,
   });
   if (error || !data) throw new Error(error?.message === "cadencia_claim_lost" ? "cadencia_claim_lost" : "cadencia_task_create_failed");
   if (!data.criada_agora || !data.tarefa) return;

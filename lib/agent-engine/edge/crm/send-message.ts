@@ -1,13 +1,13 @@
 import { assertAgentOperationPg, type AgentOperationContext } from '@/lib/ai/agents/operation';
 import { assertApprovedReplyPg, type ApprovedReplyContext } from '@/lib/ai/replies/delivery';
 import { assertMeetingDeliveryPg, type MeetingDeliveryContext } from '@/lib/agenda/meet-delivery';
-import type { JobClaim } from '../../queue/claim';
+import { carimboExigido, type JobClaim } from '../../queue/claim';
 import { assertAgendaEffectPg } from '@/lib/agenda/efeito';
 import { AgendaPuladoError } from '@/lib/agenda/escolha-no-envio';
 import { escolhaDoFluxoPg } from '@/lib/agenda/escolha-no-envio-leitura';
 import { AgendaDeferredError } from '@/lib/agenda/protecao-followup';
 import { StaleServiceBoundaryError } from '@/lib/atendimento/fronteira';
-import { requireCurrentAutonomousTurn, requireCurrentServiceBoundary } from '@/lib/atendimento/fronteira-server';
+import { regraDaFronteiraDoJob, requireCurrentAutonomousTurn, requireCurrentServiceBoundary } from '@/lib/atendimento/fronteira-server';
 import { parseServiceBoundary } from '@/lib/atendimento/fronteira';
 /**
  * Borda de saída pós-fusão: envio de mensagem SEMPRE via `sendMessageHandler` do
@@ -42,6 +42,7 @@ import { cancelJob, rescheduleJob, type JobRow } from '../../queue/queue';
 import { cancelPendingCronsForLead } from '../../cron/scheduler';
 import { CrmTransportError, type CrmEdgeConfig } from './mcp-client';
 import type { TipoDeMidiaComLegenda } from '@/lib/messaging/media/midia-com-legenda';
+import type { TipoDaMidiaEnviada } from '@/lib/messaging/media/enviar-como';
 
 /** Erro de negócio não classificado do handler (ex.: conversa inexistente) — ledger fica 'requested'. */
 export class SendToolError extends Error {
@@ -59,6 +60,17 @@ export interface SendMessageInput {
   jobId: string;
   /** Posição da mensagem no turno (1..n) — com jobId forma a identidade da intenção. */
   seq: number;
+  /**
+   * `seq` da PRIMEIRA mensagem física do ENVIO (#4370, migration 9407).
+   *
+   * Vai para `send_ledger.envio_seq` e é o que permite ao reprocesso ler só as
+   * bolhas deste envio. `seq` continua sendo a identidade da intenção
+   * (`unique (job_id, seq)`), intocada; `envioSeq` é a fronteira. `input` desce
+   * inteiro até `sendWithLedger` como `Intent`, então o campo atravessa sem
+   * tradução. Ausente = NULL (follow-up de mensagem única, envio fixo). A nota de
+   * voz do `send_message` leva o mesmo `envioSeq` das bolhas que ela substitui.
+   */
+  envioSeq?: number;
   conversationId: string;
   body: string;
   /**
@@ -109,8 +121,35 @@ export interface SendMessageInput {
    * aponta direto e o handler confere antes de buscar.
    */
   media?:
-    | { kind?: 'audio' | 'image'; storagePath: string; mime: string }
-    | { url: string; mime: string; type: TipoDeMidiaComLegenda };
+    | {
+        storagePath: string;
+        mime: string;
+        /** Áudio × imagem do arquivo já no Storage (catálogo). Ausente = imagem. */
+        kind?: 'audio' | 'image';
+        /** Ausente = imagem (foto do produto). Ver `ChannelSendInput` no contrato do canal. */
+        type?: TipoDeMidiaComLegenda;
+        /** Nome do documento para o cliente; ausente = o basename do arquivo. */
+        filename?: string;
+      }
+    | { url: string; mime: string; type: TipoDaMidiaEnviada; comoNotaDeVideo?: true };
+  /**
+   * O material da empresa que ESTA mensagem carrega (#4129), quando houver.
+   *
+   * Vai para o `metadata` da linha: é por ele que a conversa sabe o que já
+   * recebeu (freio de 7 dias/3 em 24 h) e que a timeline mostra o documento da
+   * IA sem depender de cruzar o caminho do Storage.
+   */
+  materialId?: string;
+  /**
+   * A mensagem desta conversa que ESTA resposta cita (#4880, ponto 2) — o id da
+   * NOSSA linha (`messages.id`), nunca o do provider.
+   *
+   * Atravessa sem tradução até `corpoDoEnvio`, que o entrega ao handler como
+   * `reply_to_message_id`: é lá que a linha citada é conferida (mesma conversa,
+   * não apagada) e o `external_id` dela vira `replyToExternalId` no envelope.
+   * Ausente = envio de hoje, byte a byte.
+   */
+  replyToMessageId?: string;
 }
 
 /**
@@ -144,16 +183,32 @@ export function corpoDoEnvio(
               type: input.media.type,
               media_url: input.media.url,
               media_mime: input.media.mime,
+              // Figurinha já chega como `type: 'sticker'`; a nota de vídeo é a
+              // marca abaixo. Quem decide se o canal honra é o handler.
+              ...(input.media.comoNotaDeVideo ? { como_nota_de_video: true } : {}),
             }
           : {
-              type: input.media.kind ?? 'image',
+              // Material da empresa (#4129) é documento; foto de produto não
+              // declara `type` e continua saindo como imagem. O `type` errado
+              // manda o PDF como foto — e o WhatsApp não entrega. `kind` é a
+              // marca do áudio/imagem do catálogo (apresentação); os dois
+              // convivem e `type` tem precedência por ser o mais específico.
+              type: input.media.type ?? input.media.kind ?? 'image',
               media_storage_path: input.media.storagePath,
               media_mime: input.media.mime,
+              ...(input.media.filename ? { media_filename: input.media.filename } : {}),
             }
         : { type: 'text' as const }),
     // Foto sem legenda vai sem `body`: o schema do envio pede corpo não vazio.
     ...(input.body !== '' || !input.media ? { body: input.body } : {}),
-    metadata: { idempotency_key: idempotencyKey },
+    // #4880 — a citação pedida pelo agente. O handler confere que a linha é
+    // DESTA conversa e não está apagada, e é ele que resolve o `external_id`.
+    // Sem o campo, o corpo do envio é o de hoje byte a byte.
+    ...(input.replyToMessageId ? { reply_to_message_id: input.replyToMessageId } : {}),
+    metadata: {
+      idempotency_key: idempotencyKey,
+      ...(input.materialId ? { material_id: input.materialId } : {}),
+    },
   };
 }
 
@@ -181,6 +236,7 @@ export async function sendTurnMessage(
   await requireCurrentServiceBoundary(
     db,
     parseServiceBoundary(sourceJobs[0]?.payload.service_boundary),
+    regraDaFronteiraDoJob(sourceJobs[0]?.kind ?? ''),
   );
   if (sourceJobs[0]) await requireCurrentAutonomousTurn(db, {
     id: input.jobId,
@@ -279,9 +335,11 @@ export async function sendTurnMessage(
       // A linha já tinha desfecho TERMINAL antes de chegarmos aqui — não há
       // síntese a fazer nem envio a tentar; o resultado É esse desfecho.
       if (err instanceof VozLedgerTerminalError) {
-        return err.kind === 'already_sent'
-          ? { kind: 'already_sent', idempotencyKey: err.key, crmMessageId: err.crmMessageId }
-          : { kind: 'blocked', idempotencyKey: err.key };
+        if (err.kind === 'already_sent')
+          return { kind: 'already_sent', idempotencyKey: err.key, crmMessageId: err.crmMessageId };
+        if (err.kind === 'failed_permanent')
+          return { kind: 'failed', idempotencyKey: err.key, crmMessageId: err.crmMessageId, permanente: true };
+        return { kind: 'blocked', idempotencyKey: err.key };
       }
       // ⚠️ ACHADO NA REVISÃO, ANTES DA FASE 7: isto já foi `throw err` — e
       // derrubava o TURNO INTEIRO (o cliente não recebia resposta nenhuma)
@@ -399,7 +457,7 @@ export async function applySendOutcome(
         job.jobId,
         job.workerId,
         'envio vetado pelo sink: contato bloqueado (is_blocked) — opt-out irrevogável',
-        job.jobClaim?.acquired_at,
+        carimboExigido(job.jobClaim),
       );
       if (job.leadId) {
         await cancelPendingCronsForLead(db, job.tenantId, job.leadId);
@@ -409,7 +467,7 @@ export async function applySendOutcome(
     case 'queued': {
       const requeued = await rescheduleJob(db, job.jobId, job.workerId, {
         delayMs: knobs.queuedRetryDelayMs,
-        acquiredAt: job.jobClaim?.acquired_at,
+        acquiredAt: carimboExigido(job.jobClaim),
         reason: 'sessão do canal fora (resposta queued) — reagendado sem consumir attempts',
       });
       return { action: 'requeued', job: requeued };

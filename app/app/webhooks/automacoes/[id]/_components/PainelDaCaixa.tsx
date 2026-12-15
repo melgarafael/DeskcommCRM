@@ -13,12 +13,18 @@ import { useT } from "@/hooks/i18n/useT";
 import { usePipelineStages, usePipelines, useWebhookSources } from "@/hooks/webhooks/useWebhookSources";
 import { acoesQueFechamLaco, MENSAGEM_DO_LACO_DE_LEAD, TRIGGER_EVENTS } from "@/lib/schemas/webhooks";
 import {
+  CAMPOS_ALTERAVEIS_DO_NEGOCIO,
   CONDICOES_DO_CONTATO,
   contarCondicoes,
   OPERADORES_SEM_VALOR,
+  operadorCabeNoCampo,
+  rotuloDoCampoAlterado,
   valorPadraoDoCampo,
 } from "@/lib/automation/conditions";
 import { DIAS_MAX, DIAS_MIN, GATILHO_DE_DATA_DO_FUNIL } from "@/lib/automation/gatilho-de-data-do-funil";
+import { GATILHO_DA_ESTADIA } from "@/lib/hotelaria/gatilhos";
+import { CamposDaEstadia } from "@/app/app/webhooks/_components/CamposDaEstadia";
+import { CapacidadesDoSeletor } from "@/components/variaveis/SeletorDeVariavel";
 import {
   DIRECOES_DO_SILENCIO,
   GATILHO_ETAPA_PARADA,
@@ -42,6 +48,7 @@ import {
   valorDaCondicaoNaTela,
 } from "@/app/app/webhooks/_components/CondicaoDoContato";
 import { CURATED_FIELDS, OP_LABELS, type CuratedField, type Op } from "@/app/app/webhooks/_components/RuleEditor";
+import { FunilDaCondicao, HotelDaCondicao } from "@/app/app/webhooks/_components/ValoresDeCondicao";
 import {
   ACTION_LABELS,
   TRIGGER_LABELS,
@@ -159,6 +166,14 @@ export function PainelDoGatilho({
             {t("Escolha uma fonte para limitar esta automação a um formulário. Qualquer fonte mantém o comportamento geral.")}
           </p>
         </div>
+      ) : null}
+
+      {evento === GATILHO_DA_ESTADIA ? (
+        <CamposDaEstadia
+          valor={tela.estadia}
+          onChange={(estadia) => onTela({ ...tela, estadia })}
+          idDoCampo="designer-dias-da-estadia"
+        />
       ) : null}
 
       {evento === GATILHO_DE_DATA_DO_FUNIL ? (
@@ -350,7 +365,11 @@ export function PainelDasCondicoes({
             // Condição do contato: o jsonb guarda `sim|7|Manutenção`, e o que a
             // pessoa lê é `Sim · 7 dias · Manutenção`.
             const valor =
-              curado?.kind === "sim_nao" ? valorDaCondicaoNaTela(linha.value, t) : linha.value;
+              curado?.kind === "sim_nao"
+                ? valorDaCondicaoNaTela(linha.value, t)
+                : linha.op === "campo_alterado"
+                  ? t(rotuloDoCampoAlterado(linha.value))
+                  : linha.value;
             return (
               <li key={i} className="rounded-md border border-border px-3 py-2 text-text" data-testid={`condicao-${i}`}>
                 <span className="font-medium">{curado ? t(curado.label) : linha.field}</span>
@@ -439,11 +458,13 @@ export function PainelDasCondicoes({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {(Object.keys(OP_LABELS) as Op[]).map((op) => (
-                    <SelectItem key={op} value={op}>
-                      {t(curado?.lista && op === "contains" ? "tem a tag" : OP_LABELS[op])}
-                    </SelectItem>
-                  ))}
+                  {(Object.keys(OP_LABELS) as Op[])
+                    .filter((op) => operadorCabeNoCampo(op, linha.field))
+                    .map((op) => (
+                      <SelectItem key={op} value={op}>
+                        {t(curado?.lista && op === "contains" ? "tem a tag" : OP_LABELS[op])}
+                      </SelectItem>
+                    ))}
                 </SelectContent>
               </Select>
               {/* `esta vazio`/`esta preenchido` perguntam pelo CAMPO, não por um
@@ -462,12 +483,29 @@ export function PainelDasCondicoes({
                     ))}
                   </SelectContent>
                 </Select>
+              ) : curado?.kind === "pipeline" && !avancado ? (
+                <FunilDaCondicao value={linha.value} onChange={(v) => mudar(i, { value: v })} />
+              ) : curado?.kind === "hotel" && !avancado ? (
+                <HotelDaCondicao value={linha.value} onChange={(v) => mudar(i, { value: v })} />
               ) : curado?.kind === "sim_nao" && !avancado ? (
                 <ValorDaCondicaoDoContato
                   campo={linha.field}
                   valor={linha.value}
                   onChange={(v) => mudar(i, { value: v })}
                 />
+              ) : linha.op === "campo_alterado" ? (
+                <Select value={linha.value} onValueChange={(v) => mudar(i, { value: v })}>
+                  <SelectTrigger className="flex-1" aria-label={t("Campo do negócio")}>
+                    <SelectValue placeholder={t("Escolha o campo")} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {Object.keys(CAMPOS_ALTERAVEIS_DO_NEGOCIO).map((nome) => (
+                      <SelectItem key={nome} value={nome}>
+                        {t(rotuloDoCampoAlterado(nome))}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               ) : (
                 <Input
                   className="flex-1"
@@ -520,6 +558,8 @@ export function PainelDaAcao({
   onAcao: (acao: AcaoDaRegra) => void;
 }) {
   const t = useT();
+  // As variáveis de módulo opcional (`{{reserva.*}}`) só aparecem com a capacidade ligada.
+  const capacidadesLigadas = useCapacidadesLigadas();
   const visual = visualDaAcao(acao.type);
   if (acao.type === "ai_decide") {
     const opcoes = Array.isArray(acao.config.opcoes)
@@ -571,10 +611,12 @@ export function PainelDaAcao({
         </p>
       ) : null}
       {conhecida ? (
-        <ActionConfigForm
-          action={acao as unknown as ActionItem}
-          onChange={(next) => onAcao(next as unknown as AcaoDaRegra)}
-        />
+        <CapacidadesDoSeletor.Provider value={capacidadesLigadas}>
+          <ActionConfigForm
+            action={acao as unknown as ActionItem}
+            onChange={(next) => onAcao(next as unknown as AcaoDaRegra)}
+          />
+        </CapacidadesDoSeletor.Provider>
       ) : (
         <p className="text-sm text-text-muted">
           {t("Esta ação não existe nesta instalação. Exclua a caixa ou escolha outra ação.")}
@@ -602,6 +644,30 @@ export function PainelDaLigacao({ origem, destino, onExcluir }: { origem: string
         {t("Excluir ligação")}
       </Button>
     </div>
+  );
+}
+
+/**
+ * #5995 — o «Excluir caixa» mora no rodapé do PAINEL, não só na barra do editor.
+ *
+ * Abaixo de `lg` o painel vira folha de baixo de `75vh` e cobre a barra (que
+ * fica atrás, no `z-30`); e fechar o painel desfaz a seleção. Com o excluir só
+ * na barra, a 375 px não havia caminho por toque. O rodapé do
+ * `PainelDoCanvas` fica FORA da área rolável, então nunca sai da vista.
+ */
+export function ExcluirDaCaixa({ onExcluir }: { onExcluir: () => void }) {
+  const t = useT();
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      className="w-full text-destructive"
+      onClick={onExcluir}
+      data-testid="designer-painel-excluir"
+    >
+      <Trash size={14} aria-hidden className="mr-1" />
+      {t("Excluir caixa")}
+    </Button>
   );
 }
 

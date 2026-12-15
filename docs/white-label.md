@@ -24,6 +24,8 @@ Na mesma página **Marca da instalação**, o administrador da instalação pode
 
 Por segurança, não é um editor de CSS irrestrito: aceita seletores de classes e propriedades visuais de cor, borda, sombra e tipografia. Recusa seletores globais ou por ID, regras `@`, URLs e carregamento remoto, funções fora de `rgb`/`rgba`/`hsl`/`hsla`/`var`/`calc`/`min`/`max`/`clamp`, comentários, escapes, scripts, `!important` e propriedades de layout e posicionamento. O limite é 16 KB. Se uma folha já salva deixar de passar na validação, ela não é aplicada e a tela Marca mostra o motivo. Como a configuração é da instalação, qualquer ajuste também afeta as organizações atendidas por ela; confira as telas depois de salvar.
 
+O editor tem **dois campos**. O primeiro vale nos dois temas; o segundo, **CSS do tema escuro**, vale só com o tema escuro ativo — ele é aplicado com o escopo do tema, então uma regra escrita ali não aparece no claro. É assim que se escolhe uma cor que funcione no escuro sem estragar o claro. As duas folhas são validadas juntas: se qualquer uma tiver regra inválida, nenhuma é aplicada e a tela Marca mostra qual campo corrigir.
+
 Exemplo:
 
 ```css
@@ -36,7 +38,33 @@ Exemplo:
 }
 ```
 
-**Se o CSS deixar as telas ilegíveis.** Uma folha válida ainda pode esconder texto (cor transparente, fonte de tamanho zero) ou cobrir a tela com uma sombra — inclusive o login e a própria página Marca. Para sair disso, abra a página com `?sem_css=1` no endereço: ela vem sem o CSS personalizado, só para você. Entre por `/login?sem_css=1`, depois abra `/admin/marca?sem_css=1` digitando o endereço, apague o conteúdo do campo e salve. Sem acesso à tela, pelo servidor: `psql "$SUPABASE_DB_URL" -c "delete from public.platform_config where chave = 'APP_CUSTOM_CSS';"` — o CSS deixa de valer em até 30 segundos. Passo a passo em [`runbooks/css-personalizado.md`](runbooks/css-personalizado.md).
+**Cor por seção do menu lateral.** O menu tem classes estáveis, pensadas para este CSS. Todo grupo leva `nav-grupo`, e cada um leva também a sua: `nav-grupo-atendimento`, `nav-grupo-crm`, `nav-grupo-ia`, `nav-grupo-canais`, `nav-grupo-analise` e `nav-grupo-organizacao` (a do rodapé, com Configurações e Ajuda), mais `nav-grupo-modulos` no grupo Módulos, que só aparece quando a organização tem um módulo conectado ativo. Cada destino tem a dele: `nav-item-inbox`, `nav-item-kanban`, `nav-item-crm` (o link "Ver tudo em CRM") e assim por diante. O item da tela aberta — e só ele — leva também `nav-item-ativo`. Essas classes fazem parte do contrato da tela e não mudam entre versões; as classes utilitárias do Tailwind, sim.
+
+`nav-item-ativo` é o que resolve o contraste do item aberto: ele é o único que já tem fundo na cor de destaque, e uma regra que pinta o menu inteiro (`.nav-grupo-crm .rounded-md:hover`) acerta nele também. Como o validador não aceita seletor por atributo nem `:not()`, use a classe: dê ao item aberto uma cor própria, ou repita nele o fundo neutro do menu.
+
+```css
+.nav-grupo .rounded-md { background-color: #f4f1ea; }
+.nav-grupo .rounded-md:hover { background-color: #e9e4d8; }
+.nav-grupo .nav-item-ativo, .nav-grupo .nav-item-ativo:hover { background-color: #2f6f8f; color: #ffffff; }
+```
+
+Comece o seletor do item aberto por `.nav-grupo`, como na regra do grupo: com o mesmo peso, a regra que vem depois vence; só `.nav-item-ativo` perde para `.nav-grupo .rounded-md`, e o item aberto fica com texto branco sobre o fundo neutro.
+
+**Cor por seção do conteúdo.** O contêiner do conteúdo de toda tela leva `tela-secao` e, quando a rota está no registro de navegação, também a da seção: `tela-secao-atendimento`, `tela-secao-crm`, `tela-secao-ia`, `tela-secao-canais`, `tela-secao-analise` e `tela-secao-organizacao` — com ela, `.tela-secao-crm .rounded-lg { border-top-color: #1d4ed8; }` vale só nas telas de CRM. Rota fora do registro fica só com `tela-secao`.
+
+Para pintar o texto do menu, mire `text-muted-foreground` dentro do grupo, não `rounded-md`. O título do grupo e os links têm as duas, mas o item da tela aberta só tem `rounded-md`: ele já tem fundo na cor de destaque, e uma cor de texto escolhida para o fundo do menu pode sumir sobre esse fundo. Como `text-muted-foreground` é do Tailwind, confira o menu depois de atualizar. A cor do exemplo é para o tema claro; no escuro, repita a regra no campo **CSS do tema escuro** com uma cor clara.
+
+```css
+.nav-grupo .text-muted-foreground {
+	color: #3d4f45;
+}
+
+.nav-grupo-crm .text-muted-foreground {
+	color: #2f6f8f;
+}
+```
+
+**Se o CSS deixar as telas ilegíveis.** Uma folha válida ainda pode esconder texto (cor transparente, fonte de tamanho zero) ou cobrir a tela com uma sombra — inclusive o login e a própria página Marca. Para sair disso, abra a página com `?sem_css=1` no endereço: ela vem sem o CSS personalizado, só para você. Entre por `/login?sem_css=1`, depois abra `/admin/marca?sem_css=1` digitando o endereço, apague o conteúdo dos **dois** campos (tema claro e tema escuro) e salve. Sem acesso à tela, pelo servidor: `psql "$SUPABASE_DB_URL" -c "delete from public.platform_config where chave in ('APP_CUSTOM_CSS', 'APP_CUSTOM_CSS_DARK');"` — as duas folhas deixam de valer em até 30 segundos. Apagar só a chave do claro mantém a do escuro valendo quando o tema escuro está ativo. Passo a passo em [`runbooks/css-personalizado.md`](runbooks/css-personalizado.md).
 
 O arquivo é aceito **pelos bytes, não pela extensão**. Renomear um `.svg` para `.png` não engana: o sistema lê o conteúdo, recusa e diz por quê. Isso não é preciosismo — SVG é XML e pode carregar script, que executaria se alguém abrisse a imagem direto pelo endereço dela, num bucket que é público por necessidade.
 
@@ -89,8 +117,11 @@ A fronteira, que é deliberada:
 | Dentro do sistema (`/app/...`), depois de entrar | A da **organização**, se ela tiver; senão, a da instalação |
 | E-mails de acesso (confirmação de conta, recuperação de senha) | A da **instalação** |
 | Convite de time, e-mails de LGPD | A da **organização** que enviou |
+| Tela de consentimento da OpenAI (IA › Credenciais › Conectar a assinatura do ChatGPT) | A da **organização**, se ela tiver; senão, a da instalação |
 
 O motivo de o login ficar de fora não é limitação: **antes de a pessoa entrar, o sistema não sabe de qual organização ela é.** Pintar o login com a cor de alguma delas seria escolher uma no escuro.
+
+**O nome sugerido no login da assinatura do ChatGPT também segue a marca** — e continua sendo só sugestão. O campo “Nome” da tela de consentimento da OpenAI abre com o nome da sua marca (o da organização, se ela tiver um; senão, o da instalação), e quem conecta pode trocá-lo ali mesmo antes de continuar. O painel de conexão mostra o nome que vai aparecer e avisa que ele é editável.
 
 Isso não torna a instalação dedicada obsoleta — ver a comparação abaixo, que continua valendo por infra, isolamento e discurso de venda.
 
@@ -178,6 +209,19 @@ Mesmo assim, os dois modelos servem a propósitos diferentes:
 | **Melhor para** | Revender com a marca do cliente | Sua própria operação atendendo várias contas |
 
 Se o seu cliente pergunta "onde ficam meus dados?", a instalação dedicada tem a resposta mais simples de dar — e de defender.
+
+### Parceiro com carteira própria (o nível entre você e o cliente)
+
+Existe um nível intermediário entre o administrador da instalação e o cliente, e ele **não** é um `platform_admin` com menos poder: é uma **organização habilitada como agência**. Quem administra essa organização cria as organizações dos próprios clientes e entra nelas para administrar, sem enxergar as suas organizações nem as de outra agência.
+
+O módulo `agencias` nasce **desligado** (`lib/instalacao/modulos.ts`, chave `MODULO_AGENCIAS`). Desligado, a tela não existe, as rotas respondem 404 e o banco recusa (`fn_agencias_ligado`). Com ele ligado, você habilita a organização em **Admin Plataforma → Tenants → [organização]** (`app/admin/(protected)/tenants/[id]/page.tsx`), define o **limite de clientes** e escolhe se esses clientes entram no acordo comercial da agência.
+
+- **O que ela vê.** Só a própria carteira: `Configurações → Empresa → Organizações clientes` (`app/app/settings/organizacoes/page.tsx`) lista os vínculos daquela agência, e a policy `agencia_clientes_leitura` não devolve linha de outra.
+- **O que ela cria.** `fn_agencia_criar_cliente` cria a organização, o vínculo com a agência e o recibo da criação na mesma transação, dentro do limite. Com cobrança ativa, só cria se você marcou os clientes como inclusos.
+- **Como ela entra.** Não vira membro: abre uma sessão de até uma hora (`fn_agencia_abrir_cliente`) com o nome da agência na auditoria (`agency.session_started`), e o vínculo não pode virar convite, membership ou token permanente (`fn_agencia_barrar_acesso_permanente`).
+- **A prova.** `tests/invariants/agencias.test.ts` prova, pelo caminho de autenticação que a produção usa, que a agência não lê a organização alheia nem abre cliente de outra agência.
+
+**O que esse nível não faz:** não fatura os clientes do parceiro (a cobrança do revendedor é outra coisa, [ADR-0004](adr/0004-cobranca-do-revendedor.md)); não entrega a organização criada a um responsável — a criação não pede e-mail, então a organização nasce sem ninguém com login, e convidar quem vai usá-la é um passo à parte; não dá domínio próprio por organização; e não é hierarquia de vários níveis (uma agência não cria outra agência, `agencia_cliente_nao_pode_ser_agencia`). Para operar a carteira com saúde, modelo de agente e aceite por cliente, o que existe é a administração da plataforma — o console de agência ainda é [rascunho](specs/19-spec-console-de-agencia.md).
 
 ---
 

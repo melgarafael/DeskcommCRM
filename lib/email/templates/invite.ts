@@ -26,7 +26,7 @@ import { NEUTROS_DE_SAIDA, type MarcaDeSaida } from "@/lib/branding/saida";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO, type Idioma } from "@/lib/i18n/idiomas";
 
-import { estruturaDeEmail } from "./estrutura";
+import { botaoDeEmail, estruturaDeEmail } from "./estrutura";
 import { preencher } from "./texto";
 
 export interface InviteEmailOptions {
@@ -74,19 +74,15 @@ export function buildInviteEmail(opts: InviteEmailOptions): {
       ${escapeHtml(t("{convidador} convidou você como", { convidador: opts.inviterName }))}
       <strong>${escapeHtml(papel)}</strong> ${escapeHtml(t("no {marca}.", { marca }))}
     </p>
-    <p style="margin:24px 0">
-      <a href="${escapeHtml(opts.acceptUrl)}" style="display:inline-block;padding:12px 24px;background:${opts.marca.accent};color:${opts.marca.accentFg};border-radius:6px;text-decoration:none;font-weight:600">
-        ${escapeHtml(t("Aceitar convite"))}
-      </a>
-    </p>
-    <p style="margin:0 0 8px;font-size:13px;color:${NEUTROS_DE_SAIDA.suave}">
+    ${botaoDeEmail(opts.marca, t("Aceitar convite"), escapeHtml(opts.acceptUrl))}
+    <p style="margin:0 0 8px;font-size:13px;color:${NEUTROS_DE_SAIDA.secundario}">
       ${escapeHtml(t("Ou copie e cole este link no navegador:"))}<br>
       <span style="word-break:break-all;color:${opts.marca.accent}">${escapeHtml(opts.acceptUrl)}</span>
     </p>
-    <p style="margin:24px 0 0;font-size:13px;color:${NEUTROS_DE_SAIDA.suave}">
+    <p style="margin:24px 0 0;font-size:13px;color:${NEUTROS_DE_SAIDA.secundario}">
       ${escapeHtml(t("Este link expira em"))} <strong>${expiresStr}</strong>. ${escapeHtml(t("Se você não esperava este convite, pode ignorá-lo."))}
     </p>`,
-    idioma,
+    { idioma, preheader: subject },
   );
 
   const text = [

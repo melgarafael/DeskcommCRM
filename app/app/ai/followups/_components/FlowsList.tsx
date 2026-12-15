@@ -3,7 +3,7 @@
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 
 import { useT } from "@/hooks/i18n/useT";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
@@ -11,9 +11,12 @@ import { Card } from "@/components/ui/card";
 import { FlowArrow, Plus, Sparkle, UploadSimple } from "@/lib/ui/icons";
 import { useFollowupFlows, type FollowupFlowPointerRow } from "@/hooks/followup/useFollowupFlows";
 import type { FollowupFlowSurface } from "@/lib/followup/api-schemas";
+import { filtrarFluxos, type FiltroDeStatusDoFluxo } from "@/lib/followup/filtrar-fluxos";
+import { ROTULO_DO_GATILHO, tipoDoGatilhoNaLista } from "@/lib/followup/rotulo-do-gatilho";
 import { DeleteFollowupFlowButton } from "./DeleteFollowupFlowButton";
 import { DuplicateFollowupFlowButton } from "./DuplicateFollowupFlowButton";
 import { ExportFollowupFlowButton } from "./ExportFollowupFlowButton";
+import { FlowsListFilters } from "./FlowsListFilters";
 import { FlowStatusBadge } from "./FlowStatusBadge";
 import { ImportFlowDialog } from "./ImportFlowDialog";
 import { ModelosDialog } from "./ModelosDialog";
@@ -56,9 +59,37 @@ export function FlowsList({ initialData, canWrite, surface }: Props) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [modelosOpen, setModelosOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [status, setStatus] = useState<FiltroDeStatusDoFluxo>("all");
+  const [query, setQuery] = useState("");
   const deAtendimento = surface === "atendimento";
 
-  const flows = data ?? [];
+  const flows = useMemo(() => data ?? [], [data]);
+  // #4593: o casamento do termo e do status é de `lib/followup/filtrar-fluxos.ts`,
+  // fora do componente e testável sem DOM. Os modelos continuam conferindo os
+  // nomes da lista INTEIRA: um nome escondido pela busca segue ocupado.
+  //
+  // Em Follow-ups o termo casa também com o GATILHO, no rótulo do seletor da
+  // tela de edição — em português e no idioma ativo. Nos fluxos de atendimento
+  // o gatilho não arma nada (é sempre o padrão), e entrar com ele faria
+  // «manual» achar a lista inteira.
+  const filtered = useMemo(
+    () =>
+      filtrarFluxos(flows, {
+        busca: query,
+        status,
+        ...(deAtendimento
+          ? {}
+          : {
+              textosExtras: (flow: FollowupFlowPointerRow) => {
+                const tipo = tipoDoGatilhoNaLista(flow.trigger_kind);
+                // Índice na tabela fechada (e não `t(variavel)`): o guarda de
+                // i18n confere que todo valor dela tem espanhol.
+                return tipo ? [ROTULO_DO_GATILHO[tipo], t(ROTULO_DO_GATILHO[tipo])] : [];
+              },
+            }),
+      }),
+    [flows, query, status, deAtendimento, t],
+  );
   // Cada superfície tem a SUA rota de editor: abrir um fluxo de atendimento não
   // pode jogar o usuário na lista de Follow-ups.
   const baseHref = deAtendimento ? "/app/ai/atendimento" : "/app/ai/followups";
@@ -148,16 +179,31 @@ export function FlowsList({ initialData, canWrite, surface }: Props) {
   return (
     <>
     <div className="flex flex-col gap-4">
-      {canWrite && (
-        <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
-          {!deAtendimento && modelosButton}
-          {newFlowButton}
-          {importButton}
-        </div>
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <FlowsListFilters
+          status={status}
+          onStatusChange={setStatus}
+          query={query}
+          onQueryChange={setQuery}
+          buscaPeloGatilho={!deAtendimento}
+        />
+        {canWrite && (
+          <div className="flex flex-col gap-2 sm:flex-row">
+            {!deAtendimento && modelosButton}
+            {newFlowButton}
+            {importButton}
+          </div>
+        )}
+      </div>
+
+      {filtered.length === 0 && (
+        <Card className="p-8 text-center text-sm text-text-muted">
+          {t("Nenhum fluxo corresponde aos filtros atuais.")}
+        </Card>
       )}
 
       <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {flows.map((flow) => (
+        {filtered.map((flow) => (
           <li key={flow.id}>
             <Card className="flex h-full flex-col gap-3 p-4 transition-colors hover:border-accent-400">
               <Link href={`${baseHref}/${flow.id}`} className="flex flex-1 flex-col gap-3">

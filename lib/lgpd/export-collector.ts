@@ -6,6 +6,7 @@
  * (admin client bypasses RLS). PII is NEVER logged — only ids and counts.
  */
 
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { agenteAtende } from "@/lib/ai/agents/no-ar";
 import {
@@ -24,6 +25,8 @@ import { textoLegivelDeMencao } from "@/lib/notifications/mentions";
 import { camposLegiveis, perguntasDosGrafos, type CampoLegivel } from "@/lib/lgpd/campos-personalizados";
 import { maskPhone } from "@/lib/lgpd/mask";
 import { phoneLookupVariants } from "@/lib/channels/phone-variants";
+import { trechoDaAmostraDoTitular } from "@/lib/hotelaria/amostra-do-titular";
+import { mapeamentoSchema } from "@/lib/hotelaria/mapeamento";
 import type { Json } from "@/lib/database.types";
 
 // ---------------------------------------------------------------------------
@@ -75,6 +78,12 @@ export interface ContactSnapshot {
    */
   additional_phones?: ContactPhoneSnapshot[];
   /**
+   * As identidades de rede social do contato (#3764, fatia 1): o perfil do
+   * Instagram e o do Facebook — cada uma com a rede de onde veio. A anonimização já as apaga pelo gatilho da ficha; sem esta linha o
+   * titular pedia acesso e não recebia o que a ingestão guardou sobre ele.
+   */
+  identities?: ContactIdentitySnapshot[];
+  /**
    * Campos personalizados — onde os roteiros de atendimento gravam o que o
    * cliente respondeu (CPF inclusive). A anonimização já os zera; sem esta
    * linha o titular pedia acesso e não recebia o que o roteiro coletou.
@@ -96,6 +105,13 @@ export interface ContactPhoneSnapshot {
   /** O `lid` do WhatsApp DAQUELE número: é o que casa a mensagem de grupo dele. */
   wa_lid: string | null;
   created_at: string;
+}
+
+/** Uma identidade do contato num canal, como o titular a recebe (#3764). */
+export interface ContactIdentitySnapshot {
+  canal: string;
+  identificador: string;
+  criado_em: string;
 }
 
 export interface ConsentRow {
@@ -147,6 +163,32 @@ export interface LeadRow {
   created_at: string;
 }
 
+/** Reserva do módulo `hotelaria` (migration 9636), como sai na cópia do titular. */
+export interface HotelariaReservaRow {
+  propriedade_id: string;
+  external_id: string;
+  status: string;
+  chegada: string;
+  saida: string;
+  quarto: string | null;
+  tipo_de_quarto: string | null;
+  adultos: number | null;
+  criancas: number | null;
+  valor_total_cents: number | null;
+  valor_em_aberto_cents: number | null;
+  currency: string;
+  canal: string | null;
+  observacoes: string | null;
+}
+
+/** Amostra capturada de uma propriedade `hotelaria` que menciona o titular. */
+export interface HotelariaAmostraRow {
+  propriedade_id: string;
+  nome: string;
+  amostra_em: string | null;
+  amostra: unknown;
+}
+
 export interface OrderRow {
   id: string;
   external_id: string | null;
@@ -163,6 +205,28 @@ export interface ActivityRow {
   type: string;
   source_module: string | null;
   performed_at: string;
+}
+
+/**
+ * O comentário que o titular escreveu num post do canal (`channel_comments`,
+ * migrations 9678/9679). A 9679 o põe no redator da virada — `author_id` vira
+ * `'removido'`, `author_username`/`author_name` viram nulo e `text` vira
+ * `'[comentário anonimizado]'`; a linha fica (é a trava de reentrega do
+ * provedor). O export entrega o que a redação apaga, e só para o `contact_id`
+ * da ficha: mesmo predicado da 9679 (`organization_id` + `contact_id`).
+ */
+export interface ChannelCommentRow {
+  id: string;
+  provider: string;
+  platform: string;
+  external_id: string;
+  post_id: string;
+  author_id: string;
+  author_username: string | null;
+  author_name: string | null;
+  text: string | null;
+  comment_created_at: string | null;
+  created_at: string;
 }
 
 /**
@@ -369,6 +433,36 @@ export interface ProposalRow {
  * saber não só que a empresa escreveu algo sobre ele, mas quando ela combinou
  * agir — que é a informação que dá sentido ao texto.
  */
+/**
+ * Mensagem de texto agendada para o titular (migration 9336, #3118). O texto é
+ * escrito PARA ele e a anonimização o apaga, então o pedido de acesso o entrega,
+ * com o horário e o desfecho (agendada, encaminhada, falhou, cancelada).
+ */
+export interface ScheduledMessageRow {
+  id: string;
+  title: string | null;
+  body: string;
+  scheduled_at: string;
+  status: string;
+  created_at: string;
+}
+
+/**
+ * Venda registrada no negócio do titular (#5087). A anonimização limpa
+ * `observacao` e `tags`; valor, moeda e dia ficam (registro do dinheiro). O
+ * pedido de acesso entrega a linha inteira — mesma régua da comanda (`sales`).
+ */
+export interface VendaRegistradaRow {
+  id: string;
+  lead_id: string | null;
+  valor_cents: number;
+  currency: string;
+  data: string;
+  tags: string[];
+  observacao: string | null;
+  created_at: string;
+}
+
 export interface TaskRow {
   id: string;
   title: string;
@@ -624,6 +718,42 @@ export interface MetaCtwaClickRow {
 }
 
 /**
+ * O clique do titular no link de um anúncio da Meta, com o que o navegador dele
+ * deixou nele (migration 9681): o IP, o navegador e os cookies `fbc` e `fbp` do
+ * clique. O prazo de 90 dias, a anonimização e a exclusão os tiram do banco, então,
+ * enquanto existem, são dado dele — e o acesso os entrega.
+ *
+ * Só entra o clique CASADO (`matched_at` não nulo): o `[ref:]` da mensagem dele
+ * provou que o clique é dele. A reserva da inferência por horário é palpite e pode
+ * ser o clique de outra pessoa; entregá-la daria a ele o IP e o navegador de um
+ * terceiro.
+ *
+ * Ficam de fora, de propósito: o token do clique, o link e os ids internos, e o
+ * resto do `query_raw` (a query da URL como chegou): dele só saem `fbclid`, `fbc`
+ * e `fbp`.
+ */
+export interface MetaAdsClickRow {
+  created_at: string;
+  matched_at: string | null;
+  utm: Json;
+  fbclid: string | null;
+  fbc: string | null;
+  fbp: string | null;
+  client_ip_address: string | null;
+  client_user_agent: string | null;
+}
+
+/** A linha de `meta_ads_click_refs` como o banco a devolve, só com o que o acesso lê. */
+interface MetaAdsClickDbRow {
+  created_at: string;
+  matched_at: string | null;
+  utm: Json;
+  query_raw: Json | null;
+  client_ip_address: string | null;
+  client_user_agent: string | null;
+}
+
+/**
  * Uma campanha que falou com este titular (migration 0374).
  *
  * O texto vai junto porque é o que foi DITO a ele; o telefone não, porque ele já
@@ -774,9 +904,32 @@ export interface ExportPayload {
   /** Módulo opcional; o coletor atual inclui vazio se não instalado. Payloads antigos podem não conter a seção. */
   cadencias_inscricoes?: { id: string; cadence_id: string; lead_id: string; status: string; motivo_parada: string | null; rastreio_consentido: boolean; consentimento_em: string | null; emails_enviados: number; aberturas: number; created_at: string; concluida_em: string | null; parada_em: string | null }[];
   cadencias_eventos?: { id: string; enrollment_id: string; tipo: string; created_at: string }[];
+  /** Módulo `amigo` (#4227): o vínculo do titular com o cadastro de paciente no sistema da clínica. */
+  amigo_vinculos?: { connection_id: string; patient_id: number; lead_id: string | null }[];
+  feegow_cadastros?: { paciente_id: number | null }[];
+  feegow_recibos?: {
+    dia: string;
+    horario: string;
+    fuso: string | null;
+    estado: string;
+    protocolo: number | null;
+    criado_em: string;
+  }[];
+  /** Módulo `hotelaria` (migration 9636): as reservas do titular nos hotéis da empresa. */
+  hotelaria_reservas?: HotelariaReservaRow[];
+  /** Módulo `hotelaria`: a amostra do PMS em captura, só quando o titular aparece nela. */
+  hotelaria_amostras?: HotelariaAmostraRow[];
   lead_field_proposals: LeadFieldProposalRow[];
   orders: OrderRow[];
   activities: ActivityRow[];
+  /**
+   * Os comentários do titular nos posts do canal (9678). A 9679 os põe no
+   * redator da virada, e esta é a outra metade: ausente quando vazio — quem
+   * nunca comentou não ganha uma chave a mais no `data.json` dourado —, e
+   * presente sempre que houver linha, porque é o texto que a anonimização
+   * apaga.
+   */
+  channel_comments?: ChannelCommentRow[];
   checkpoints: CheckpointRow[];
   /** Opcionais: payload gerado antes da 9095 não os tem. */
   mcp_pedidos_de_acesso?: AcessoMcpRow[];
@@ -792,6 +945,14 @@ export interface ExportPayload {
   sales: SaleRow[];
   proposals: ProposalRow[];
   tasks: TaskRow[];
+  /**
+   * Mensagens agendadas (migration 9336). Presente só quando há linha, como
+   * `calendar_waitlist`: o data.json de quem não tem agendamento fica byte a
+   * byte o de antes (fixtures de `lgpd-texto-segue-o-pais.test.tsx`).
+   */
+  scheduled_messages?: ScheduledMessageRow[];
+  /** Presente só quando há linha, como `scheduled_messages`. */
+  vendas_registradas?: VendaRegistradaRow[];
   webhook_captures: CaptureRow[];
   audit_log_extract: AuditRow[];
   meeting_deliveries: MeetingDeliveryRow[];
@@ -813,6 +974,14 @@ export interface ExportPayload {
    * não tem cliques; tokens de claim e detalhes internos não são coletados.
    */
   meta_ctwa_click_dispatches?: MetaCtwaClickRow[];
+  /**
+   * O clique no link de um anúncio da Meta guarda o IP, o navegador e os cookies
+   * do clique (migration 9681). O prazo de 90 dias, a anonimização e a exclusão os
+   * tiram, e o que se tira a pedido do titular se entrega a pedido dele. Ausente
+   * quando vazio, como os cliques acima, para preservar a cópia de quem não tem
+   * clique; o token do clique e os ids internos não são coletados.
+   */
+  meta_ads_click_refs?: MetaAdsClickRow[];
   /**
    * Casos, linha do tempo do caso e demandas (migration 0280).
    *
@@ -1160,6 +1329,32 @@ export function toolCallsParaOTitular(toolCalls: unknown): unknown[] {
   });
 }
 
+const ehObjetoSolto = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Um texto não vazio, ou `null`: o que o clique guardou, sem inventar o que não guardou. */
+const textoOuNulo = (v: unknown): string | null => (typeof v === "string" && v !== "" ? v : null);
+
+/**
+ * O clique como o titular o recebe. Do `query_raw` saem só `fbclid`, `fbc` e `fbp`.
+ * `query_raw` que não é objeto (a 9681 também o trata assim ao limpar) entrega os
+ * dois cookies como `null`, e o `fbclid` cai para a UTM, onde ele também mora.
+ */
+function cliqueDeAnuncioDoTitular(r: MetaAdsClickDbRow): MetaAdsClickRow {
+  const bruto = ehObjetoSolto(r.query_raw) ? r.query_raw : {};
+  const utm = ehObjetoSolto(r.utm) ? r.utm : {};
+  return {
+    created_at: r.created_at,
+    matched_at: r.matched_at,
+    utm: r.utm,
+    fbclid: textoOuNulo(bruto.fbclid) ?? textoOuNulo(utm.fbclid),
+    fbc: textoOuNulo(bruto.fbc),
+    fbp: textoOuNulo(bruto.fbp),
+    client_ip_address: r.client_ip_address,
+    client_user_agent: r.client_user_agent,
+  };
+}
+
 export async function collectExportData(args: CollectArgs): Promise<ExportPayload> {
   const admin = createAdminClient();
   const { organizationId, requestId, externalCustomerId } = args;
@@ -1335,6 +1530,29 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     }));
   }
   if (contact && telefonesExtras.length > 0) contact.additional_phones = telefonesExtras;
+
+  // (#3764) As identidades de rede social do contato. A anonimização as apaga
+  // pelo gatilho da ficha — e o titular que pede ACESSO tem de receber o que a
+  // ingestão guardou sobre ele. Sem esta leitura, o dado existia no banco e não
+  // saía no `data.json`: a mesma assimetria que a cerca de acesso×redação cobra.
+  // A consulta filtra organização e ficha: o cliente aqui é o administrador.
+  let identidades: ContactIdentitySnapshot[] = [];
+  if (contactId) {
+    const { data, error } = await admin
+      .from("contact_identities")
+      .select("canal, identificador, criado_em")
+      .eq("organization_id", organizationId)
+      .eq("contact_id", contactId)
+      .order("criado_em", { ascending: true });
+    if (error) {
+      logger.warn("[lgpd-export-worker] contact identities load failed", {
+        request_id: requestId,
+        error: error.message,
+      });
+    }
+    identidades = (data ?? []) as ContactIdentitySnapshot[];
+  }
+  if (contact && identidades.length > 0) contact.identities = identidades;
 
   // No `consents` table in current schema; legal basis is in contacts.consent JSONB.
   const consents: ConsentRow[] = [];
@@ -1629,6 +1847,101 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     }
   }
 
+  // Módulo `amigo` (#4227), pelo mesmo caminho de cadências: o REGISTRO diz se o
+  // módulo existe; ausente, a chave nem aparece e a tabela nem é consultada.
+  // Suspenso também exporta. Só os ids do vínculo: o cadastro do paciente mora
+  // no Amigo, e a instalação não guarda cópia dele.
+  let amigoInstalado = false;
+  let amigo_vinculos: NonNullable<ExportPayload["amigo_vinculos"]> = [];
+  if (contactId) {
+    const { data: moduloAmigo, error: erroModuloAmigo } = await admin.from("modulos_instalados").select("modulo").eq("modulo", "amigo").maybeSingle();
+    if (erroModuloAmigo) throw new Error("amigo_export_module_read_failed");
+    if (moduloAmigo) {
+      amigoInstalado = true;
+      const { data: vinculos, error: erroVinculos } = await admin.from("amigo_patient_links")
+        .select("connection_id, patient_id, lead_id")
+        .eq("organization_id", organizationId).eq("contact_id", contactId).limit(500);
+      if (erroVinculos) throw new Error("amigo_export_load_failed");
+      if (vinculos) { conferirTeto("amigo_vinculos", vinculos, 500); amigo_vinculos = vinculos; }
+    }
+  }
+
+  // As tabelas opcionais existem após a instalação, inclusive se o módulo for suspenso.
+  let feegow: Pick<ExportPayload, "feegow_cadastros" | "feegow_recibos"> = {};
+  if (contactId) {
+    const { data: modulo, error: erroModulo } = await admin
+      .from("modulos_instalados")
+      .select("modulo")
+      .eq("modulo", "feegow")
+      .maybeSingle();
+    if (erroModulo) throw new Error("feegow_export_module_read_failed");
+    if (modulo) {
+      // O catálogo gerado não inclui tabelas provisionadas sob demanda.
+      const banco = admin as unknown as SupabaseClient;
+      const [cadastros, recibos] = await Promise.all([
+        banco
+          .from("feegow_cadastros")
+          .select("paciente_id")
+          .eq("organization_id", organizationId)
+          .eq("contact_id", contactId)
+          .limit(500),
+        banco
+          .from("feegow_recibos")
+          .select("dia, horario, fuso, estado, protocolo, criado_em")
+          .eq("organization_id", organizationId)
+          .eq("contact_id", contactId)
+          .order("criado_em", { ascending: false })
+          .limit(500),
+      ]);
+      if (cadastros.error || recibos.error) throw new Error("feegow_export_load_failed");
+      conferirTeto("feegow_cadastros", cadastros.data, 500);
+      conferirTeto("feegow_recibos", recibos.data, 500);
+      feegow = { feegow_cadastros: cadastros.data, feegow_recibos: recibos.data };
+    }
+  }
+
+  // Módulo `hotelaria` (migration 9636), pelo mesmo caminho de amigo: o REGISTRO
+  // diz se o módulo existe; ausente, a chave nem aparece e a tabela nem é
+  // consultada. Suspenso também exporta. O hóspede não é copiado na reserva (a
+  // fonte é `contacts`), então a seção é a estadia: datas, quarto, valores e as
+  // observações que o hotel mandou.
+  let hotelariaInstalada = false;
+  let hotelaria_reservas: NonNullable<ExportPayload["hotelaria_reservas"]> = [];
+  let hotelaria_amostras: NonNullable<ExportPayload["hotelaria_amostras"]> = [];
+  if (contactId) {
+    const { data: moduloHotelaria, error: erroModuloHotelaria } = await admin.from("modulos_instalados").select("modulo").eq("modulo", "hotelaria").maybeSingle();
+    if (erroModuloHotelaria) throw new Error("hotelaria_export_module_read_failed");
+    if (moduloHotelaria) {
+      hotelariaInstalada = true;
+      const { data: reservas, error: erroReservas } = await admin.from("hotelaria_reservas")
+        .select("propriedade_id, external_id, status, chegada, saida, quarto, tipo_de_quarto, adultos, criancas, valor_total_cents, valor_em_aberto_cents, currency, canal, observacoes")
+        .eq("organization_id", organizationId).eq("contact_id", contactId).order("chegada", { ascending: false }).limit(500);
+      if (erroReservas) throw new Error("hotelaria_export_load_failed");
+      if (reservas) { conferirTeto("hotelaria_reservas", reservas, 500); hotelaria_reservas = reservas; }
+
+      // A amostra em captura é da organização e é apagada quando o titular pede
+      // anonimização (`fn_hotelaria_redigir_titular`). Entra na cópia só a que
+      // o menciona, e dela só o trecho dele: a entrega pode trazer reservas de
+      // outros hóspedes (o `lista` do tradutor diz onde elas estão).
+      const { data: amostras, error: erroAmostras } = await admin.from("hotelaria_propriedades")
+        .select("id, nome, amostra_em, amostra, mapeamento")
+        .eq("organization_id", organizationId).not("amostra", "is", null).limit(100);
+      if (erroAmostras) throw new Error("hotelaria_export_load_failed");
+      const titular = {
+        emails: contact?.email ? [contact.email] : [],
+        telefones: [
+          ...(contact?.phone_number ? [contact.phone_number] : []),
+          ...telefonesExtras.map((t) => t.phone_number),
+        ],
+      };
+      hotelaria_amostras = (amostras ?? []).flatMap((p) => {
+        const mapa = mapeamentoSchema.safeParse(p.mapeamento);
+        const trecho = trechoDaAmostraDoTitular(p.amostra, titular, mapa.success ? mapa.data.lista : undefined);
+        return trecho === null ? [] : [{ propriedade_id: p.id, nome: p.nome, amostra_em: p.amostra_em, amostra: trecho }];
+      });
+    }
+  }
+
   // Orders (contact_id when available, otherwise external_customer_id).
   let orders: OrderRow[] = [];
   {
@@ -1683,6 +1996,39 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     } else if (data) {
       conferirTeto("activities", data, 500);
       activities = data;
+    }
+  }
+
+  // Comentários nos posts — contact_id direto em channel_comments (9678/9679).
+  //
+  // ⚠️ ESTA É A OUTRA METADE DA 9679, e faltava: a migration põe
+  // `channel_comments` no redator da virada (`fn_reply_redact` — o comentário
+  // fica sem handle e sem texto quando o titular é anonimizado), mas ninguém
+  // acrescentou a tabela ao EXPORT. O titular exercia o Art. 18 II e recebia um
+  // relatório que não mencionava nenhum comentário que ele escreveu. O filtro é
+  // o MESMO predicado do `update` da 9679 (`organization_id` + `contact_id`),
+  // para que a leitura alcance exatamente as linhas que a redação alcança.
+  // `tests/unit/lgpd-exporta-o-que-redige.test.ts:146` é a cerca: vermelho
+  // antes deste bloco, com `channel_comments` como tabela faltando.
+  let channel_comments: ChannelCommentRow[] = [];
+  if (contactId) {
+    const { data, error } = await admin
+      .from("channel_comments")
+      .select(
+        "id, provider, platform, external_id, post_id, author_id, author_username, author_name, text, comment_created_at, created_at",
+      )
+      .eq("organization_id", organizationId)
+      .eq("contact_id", contactId)
+      .order("comment_created_at", { ascending: false, nullsFirst: false })
+      .limit(500);
+    if (error) {
+      logger.warn("[lgpd-export-worker] channel_comments load failed", {
+        request_id: requestId,
+        error: error.message,
+      });
+    } else if (data) {
+      conferirTeto("channel_comments", data, 500);
+      channel_comments = data;
     }
   }
 
@@ -1941,6 +2287,50 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     }
   }
 
+  // Mensagens agendadas — contact_id direto em mensagens_agendadas (migration 9336).
+  let scheduled_messages: ScheduledMessageRow[] = [];
+  if (contactId) {
+    const { data, error } = await admin
+      .from("mensagens_agendadas")
+      .select("id, title, body, scheduled_at, status, created_at")
+      .eq("organization_id", organizationId)
+      .eq("contact_id", contactId)
+      .order("scheduled_at", { ascending: false })
+      .limit(500);
+    if (error) {
+      logger.warn("[lgpd-export-worker] scheduled messages load failed", {
+        request_id: requestId,
+        error: error.message,
+      });
+    } else if (data) {
+      conferirTeto("scheduled_messages", data, 500);
+      scheduled_messages = data;
+    }
+  }
+
+  // Vendas registradas — contact_id direto em vendas_registradas (#5087). A
+  // venda de negócio herda o contato do negócio ao nascer (POST /api/v1/vendas),
+  // e é por esse contact_id que a anonimização a limpa.
+  let vendas_registradas: VendaRegistradaRow[] = [];
+  if (contactId) {
+    const { data, error } = await admin
+      .from("vendas_registradas")
+      .select("id, lead_id, valor_cents, currency, data, tags, observacao, created_at")
+      .eq("organization_id", organizationId)
+      .eq("contact_id", contactId)
+      .order("data", { ascending: false })
+      .limit(500);
+    if (error) {
+      logger.warn("[lgpd-export-worker] vendas registradas load failed", {
+        request_id: requestId,
+        error: error.message,
+      });
+    } else if (data) {
+      conferirTeto("vendas_registradas", data, 500);
+      vendas_registradas = data;
+    }
+  }
+
   // Chamadas de voz — `contact_id` direto em `voice_calls` (migration 0232).
   //
   // O que existe aqui é o REGISTRO da ligação, nunca o áudio: gravação está
@@ -2157,6 +2547,40 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       if (error) throw error;
       meta_ctwa_click_dispatches.push(...(data ?? []));
       if (!data || data.length < 500) break;
+    }
+  }
+
+  // O clique no link do anúncio guarda IP, navegador e os cookies do clique
+  // (migration 9681). O prazo e a anonimização os tiram, então o acesso os entrega,
+  // inclusive além da primeira página. A leitura é pelo contato E pela organização
+  // (a chave de serviço não filtra sozinha), e `created_at` seguido de `id` ordena:
+  // dois cliques no mesmo instante não podem trocar de página entre uma leitura e
+  // outra. A conversão de tipo é deliberada: o tipo gerado do banco só ganha as
+  // colunas da 9681 quando for regenerado, e a leitura tem de compilar antes e depois.
+  //
+  // SÓ os cliques CASADOS (`matched_at` não nulo). A reserva da inferência por horário
+  // é palpite: se A clica e B abre uma conversa na janela, o clique de A pode ficar
+  // reservado para B (`lib/leads/origem-por-horario.ts`), e a cópia de B levaria o IP,
+  // o navegador e os cookies de A. O filtro vai NA CONSULTA, em toda página: filtrar
+  // depois de ler encolheria a página, e o laço, que só para quando a página vem
+  // curta, pararia cedo e deixaria cliques do titular de fora.
+  const meta_ads_click_refs: MetaAdsClickRow[] = [];
+  if (contactId) {
+    for (let offset = 0; ; offset += 500) {
+      const { data, error } = await admin
+        .from("meta_ads_click_refs")
+        .select("created_at, matched_at, utm, query_raw, client_ip_address, client_user_agent")
+        .eq("organization_id", organizationId)
+        .eq("contact_id", contactId)
+        .not("matched_at", "is", null)
+        .order("created_at")
+        .order("id")
+        .range(offset, offset + 499);
+      // Uma falha não pode virar um relatório que diz que não guardamos dados.
+      if (error) throw error;
+      const pagina = (data ?? []) as unknown as MetaAdsClickDbRow[];
+      meta_ads_click_refs.push(...pagina.map(cliqueDeAnuncioDoTitular));
+      if (pagina.length < 500) break;
     }
   }
 
@@ -2633,8 +3057,12 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     // O módulo ausente não altera o contrato do arquivo legado. Instalado
     // (inclusive suspenso), entrega suas seções, mesmo sem linhas do titular.
     ...(cadenciasInstaladas ? { cadencias_inscricoes, cadencias_eventos } : {}),
+    ...(amigoInstalado ? { amigo_vinculos } : {}),
+    ...feegow,
+    ...(hotelariaInstalada ? { hotelaria_reservas, hotelaria_amostras } : {}),
     orders,
     activities,
+    ...(channel_comments.length > 0 ? { channel_comments } : {}),
     checkpoints,
     mcp_pedidos_de_acesso: mcpPedidos,
     mcp_acessos: mcpAcessos,
@@ -2643,6 +3071,8 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     sales,
     proposals,
     tasks,
+    ...(scheduled_messages.length > 0 ? { scheduled_messages } : {}),
+    ...(vendas_registradas.length > 0 ? { vendas_registradas } : {}),
     webhook_captures,
     audit_log_extract,
     reply_drafts,
@@ -2651,6 +3081,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     voice_calls,
     prospecting_candidates,
     ...(meta_ctwa_click_dispatches.length > 0 ? { meta_ctwa_click_dispatches } : {}),
+    ...(meta_ads_click_refs.length > 0 ? { meta_ads_click_refs } : {}),
     cases,
     case_events,
     demandas,

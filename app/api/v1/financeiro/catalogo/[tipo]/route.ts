@@ -1,10 +1,15 @@
 /**
  * O catálogo financeiro: contas, formas de pagamento e plano de contas.
  *
- * ⚠️ USA O CLIENT DE SESSÃO, nunca o admin. A RLS já diz quem lê (a organização)
- * e quem escreve (manager+), e repetir a regra aqui criaria uma segunda fonte da
- * mesma verdade — a que roda em TypeScript seria a pior das duas. `requireRole`
- * é só a borda de autenticação.
+ * ⚠️ COM SESSÃO usa o client de SESSÃO: a RLS já diz quem lê (a organização) e
+ * quem escreve (manager+), e repetir a regra aqui criaria uma segunda fonte da
+ * mesma verdade. `resolveAuthDual` (GET) e `requireRole` (escritas) são só a
+ * borda de autenticação.
+ *
+ * ⚠️ COM TOKEN só a LEITURA (`mcp:read`, Spec 33 R2, doc 376): o client é a
+ * service role e a RLS deixa de proteger, então o GET filtra `organization_id`
+ * da linha do token. POST, PATCH e DELETE seguem só de sessão e recusam o
+ * Bearer com 401 no `requireRole` — abrir a escrita por token é fatia própria.
  *
  * ⚠️ DELETE INATIVA, não apaga. Conta com lançamento é história; apagá-la
  * deixaria o lançamento órfão ou o levaria junto. É a mesma decisão de
@@ -15,6 +20,7 @@ import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 
+import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
@@ -30,7 +36,7 @@ import {
 } from "@/lib/financeiro/catalogo";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { traduzir } from "@/lib/i18n/dicionario";
-import { moduloLigado } from "@/lib/instalacao/modulos";
+import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -39,7 +45,7 @@ export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ tipo: string }> };
 
 /** Resolve a entidade do path, ou devolve a resposta de recusa. */
-async function entidade(ctx: Ctx, requestId: string) {
+async function entidade(ctx: Ctx, requestId: string, organizacaoId: string) {
   const { tipo } = await ctx.params;
   if (!ehEntidadeDoCatalogo(tipo)) {
     return {
@@ -50,7 +56,10 @@ async function entidade(ctx: Ctx, requestId: string) {
   // #1907: `commission_rules` é tabela do módulo `financeiro` (a comanda). Sem ele
   // instalado ela não existe, e este catálogo também não — 404, como as rotas de
   // comandas. As outras entidades são do caixa, que é núcleo.
-  if (tipo === "regras_de_comissao" && !(await moduloLigado(createAdminClient(), "financeiro"))) {
+  if (
+    tipo === "regras_de_comissao" &&
+    !(await moduloDaEmpresaLigado(createAdminClient(), organizacaoId, "comandas"))
+  ) {
     return {
       ok: false as const,
       response: fail("not_found", "Catálogo desconhecido.", 404, { requestId }),
@@ -61,20 +70,29 @@ async function entidade(ctx: Ctx, requestId: string) {
 
 export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
   const requestId = randomUUID();
-  const e = await entidade(ctx, requestId);
-  if (!e.ok) return e.response;
 
-  const authz = await requireRole("viewer", { requestId, resource: "financeiro" });
+  // Leitura do catálogo: sessão OU token `mcp:read`. O papel mínimo é o da sessão.
+  const authz = await resolveAuthDual(req, {
+    requestId,
+    resource: "financeiro",
+    role: "viewer",
+    scope: "mcp:read",
+  });
   if (!authz.ok) return authz.response;
+  // #5178 — o módulo agora responde pela EMPRESA, abaixo do teto da instalação.
+  const e = await entidade(ctx, requestId, authz.organizationId);
+  if (!e.ok) return e.response;
+  const teto = await tetoDeEscritaDoToken(authz, "financeiro_catalogo", requestId);
+  if (teto) return teto;
 
-  const supabase = await createClient();
+  const supabase = authz.supabase;
   // `inativos=1` para quem precisa ver o que saiu de uso — a tela normal não
   // mostra, mas o histórico existe e alguém vai perguntar por ele.
   const incluirInativos = new URL(req.url).searchParams.get("inativos") === "1";
   let q = supabase
     .from(e.tabela)
     .select(COLUNAS_POR_ENTIDADE[e.tipo])
-    .eq("organization_id", authz.org.orgId)
+    .eq("organization_id", authz.organizationId)
     .order("name", { ascending: true })
     .limit(500);
   if (!incluirInativos) q = q.eq("is_active", true);
@@ -89,11 +107,12 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   if (supportDenied) return supportDenied;
 
   const requestId = randomUUID();
-  const e = await entidade(ctx, requestId);
-  if (!e.ok) return e.response;
 
   const authz = await requireRole("manager", { requestId, resource: "financeiro" });
   if (!authz.ok) return authz.response;
+  // #5178 — o módulo agora responde pela EMPRESA, abaixo do teto da instalação.
+  const e = await entidade(ctx, requestId, authz.org.orgId);
+  if (!e.ok) return e.response;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
 
   const lido = SCHEMA_POR_ENTIDADE[e.tipo].safeParse(await req.json().catch(() => ({})));
@@ -167,11 +186,12 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   if (supportDenied) return supportDenied;
 
   const requestId = randomUUID();
-  const e = await entidade(ctx, requestId);
-  if (!e.ok) return e.response;
 
   const authz = await requireRole("manager", { requestId, resource: "financeiro" });
   if (!authz.ok) return authz.response;
+  // #5178 — o módulo agora responde pela EMPRESA, abaixo do teto da instalação.
+  const e = await entidade(ctx, requestId, authz.org.orgId);
+  if (!e.ok) return e.response;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
 
   const corpo = await req.json().catch(() => ({}));
@@ -237,11 +257,12 @@ export async function DELETE(req: NextRequest, ctx: Ctx): Promise<Response> {
   if (supportDenied) return supportDenied;
 
   const requestId = randomUUID();
-  const e = await entidade(ctx, requestId);
-  if (!e.ok) return e.response;
 
   const authz = await requireRole("manager", { requestId, resource: "financeiro" });
   if (!authz.ok) return authz.response;
+  // #5178 — o módulo agora responde pela EMPRESA, abaixo do teto da instalação.
+  const e = await entidade(ctx, requestId, authz.org.orgId);
+  if (!e.ok) return e.response;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
 
   const lido = z
@@ -251,9 +272,12 @@ export async function DELETE(req: NextRequest, ctx: Ctx): Promise<Response> {
 
   // INATIVA. Ver o cabeçalho: o passado não se reescreve.
   const supabase = await createClient();
+  // Na recorrência, desligar pelo catálogo é decisão da equipe: zera a marca de
+  // "desligado pela perda", e o re-ganho do negócio não o religa (#4256).
+  const desliga = e.tipo === "recorrencias" ? { is_active: false, desativada_pela_perda: false } : { is_active: false };
   const { data, error } = await supabase
     .from(e.tabela)
-    .update({ is_active: false })
+    .update(desliga)
     .eq("id", lido.data.id)
     .eq("organization_id", authz.org.orgId)
     .select("id")

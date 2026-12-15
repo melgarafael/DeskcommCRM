@@ -3,17 +3,24 @@
  *
  * Pagar uma parcela NÃO acontece aqui: é `/api/v1/honorarios/parcelas/[id]/pagar`, que cria o
  * `financial_entries` do caixa núcleo (DIRC "integrar" — não há tabela de "pagamento" própria).
+ *
+ * Leitura por SESSÃO OU TOKEN (`mcp:read`, Spec 33 R2, doc 376): com token o client é a
+ * service role, e o GET filtra `organization_id` da linha do token. O POST segue só de
+ * sessão e recusa o Bearer com 401 no `requireRole`.
  */
 import { randomUUID } from "node:crypto";
 
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 
+import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -34,17 +41,51 @@ const criarSchema = z.object({
 
 type Ctx = { params: Promise<{ id: string }> };
 
-export async function GET(_req: NextRequest, ctx: Ctx): Promise<Response> {
+export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
   const requestId = randomUUID();
-  const authz = await requireRole("viewer", { requestId, resource: "honorarios_parcelas" });
+  // Leitura do calendário: sessão OU token `mcp:read`. O papel mínimo é o da sessão.
+  const authz = await resolveAuthDual(req, {
+    requestId,
+    resource: "honorarios_parcelas",
+    role: "viewer",
+    scope: "mcp:read",
+  });
   if (!authz.ok) return authz.response;
+  // #5178 — o módulo de TABELA pergunta pela EMPRESA: instalação ligada E a
+  // empresa não desligou (`settings.honorarios.ativa`). Desligado = 404, a mesma
+  // resposta do módulo não instalado.
+  if (!(await moduloDaEmpresaLigado(createAdminClient(), authz.organizationId, "honorarios"))) {
+    return fail("not_found", "Not found.", 404, { requestId });
+  }
+  const teto = await tetoDeEscritaDoToken(authz, "honorarios_parcelas_listar", requestId);
+  if (teto) return teto;
   const { id: contratoId } = await ctx.params;
 
-  const supabase = await createClient();
+  const supabase = authz.supabase;
+  const org = authz.organizationId;
+
+  // O contrato tem de ser da EMPRESA ATIVA antes de qualquer parcela sair. A RLS
+  // libera toda empresa de que a pessoa é membro, então o filtro é explícito; o
+  // contrato de outra empresa responde o mesmo 404 do inexistente (padrão #4845).
+  const { data: contrato, error: erroContrato } = await supabase
+    .from("honorarios_contratos")
+    .select("id")
+    .eq("id", contratoId)
+    .eq("organization_id", org)
+    .maybeSingle();
+  if (erroContrato) {
+    if (moduloNaoInstalado(erroContrato)) {
+      return fail("module_not_installed", MODULO_NAO_INSTALADO, 409, { requestId });
+    }
+    return fail("internal_error", erroContrato.message, 500, { requestId });
+  }
+  if (!contrato) return fail("not_found", "Contrato não encontrado.", 404, { requestId });
+
   const { data, error } = await supabase
     .from("honorarios_parcelas")
     .select("id, contrato_id, numero, vencimento, valor_cents, currency, financial_entry_id, status")
     .eq("contrato_id", contratoId)
+    .eq("organization_id", org)
     .order("numero", { ascending: true });
 
   if (error) {
@@ -64,6 +105,12 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
 
   const authz = await requireRole("manager", { requestId, resource: "honorarios_parcelas" });
   if (!authz.ok) return authz.response;
+  // #5178 — o módulo de TABELA pergunta pela EMPRESA: instalação ligada E a
+  // empresa não desligou (`settings.honorarios.ativa`). Desligado = 404, a mesma
+  // resposta do módulo não instalado.
+  if (!(await moduloDaEmpresaLigado(createAdminClient(), authz.org.orgId, "honorarios"))) {
+    return fail("not_found", "Not found.", 404, { requestId });
+  }
   const { id: contratoId } = await ctx.params;
 
   const lido = criarSchema.safeParse(await req.json().catch(() => ({})));
@@ -119,6 +166,8 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
 
   await audit({
     action: "honorarios.parcela_criada",
+    actorUserId: authz.user.id,
+    organizationId: authz.org.orgId,
     resourceType: "honorarios_parcela",
     resourceId: data.id,
     requestId,

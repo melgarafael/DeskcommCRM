@@ -15,6 +15,12 @@ export interface ChannelSession {
   waha_session_name: string | null;
   display_name: string | null;
   phone_number: string | null;
+  /**
+   * Cor ESCOLHIDA para este número (`#rrggbb` da paleta das etiquetas), gravada
+   * na tela de Conexões (#5469). `null`/ausente = o número continua com a cor
+   * derivada do id, que é o comportamento de antes da coluna existir.
+   */
+  label_color?: string | null;
   status: string;
   status_reason: string | null;
   last_health_check_at: string | null;

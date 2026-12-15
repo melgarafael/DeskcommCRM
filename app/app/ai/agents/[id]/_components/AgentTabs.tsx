@@ -23,6 +23,14 @@ interface Props {
   /** Funis da org, para a marcação de escopo do agente (spec 17 passo 3). */
   funis?: FunilDaResposta[];
   cobertura?: CoberturaPorFunil;
+  /**
+   * Funil de entrada por número (#4921) — ver `AgentForm`. Obrigatório aqui (a
+   * página é a única que monta as abas): esquecer de passá-lo apagaria em
+   * silêncio o aviso do funil de entrada por número (#4940).
+   */
+  funilDeEntradaPorNumero: Record<string, string | null>;
+  /** Números dos roteadores ativos que levam conversa a este agente (#4940). */
+  numerosDoRoteador: string[];
   /** O acervo da organização, para a seção "o que ele consulta" (0181). */
   materiais?: MaterialDoAcervo[];
   /** As skills da organização, para a seção "quais skills ele usa" (9107). */
@@ -40,6 +48,9 @@ interface Props {
   provedoresDaInstalacao?: string[];
   /** Os provedores que a instalação oferece — ver `AgentForm`. */
   provedoresOferecidos?: readonly string[];
+  /** `settings.llm` da organização: decide o modo em que o editor abre — ver `AgentForm`. */
+  provedorPadrao?: string;
+  modeloPadrao?: string;
   channelSessions: ChannelSessionLite[];
   routerMembership?: { routerId: string; routerName: string; channelSessionId: string; channelStatus: string | null } | null;
   readOnly?: boolean;
@@ -51,7 +62,7 @@ interface Props {
 export function AgentTabs(props: Props) {
   const t = useT();
   const [tab, setTab] = React.useState<
-    "configuration" | "test" | "capacidades" | "runs" | "history" | "proposals"
+    "configuration" | "test" | "capacidades" | "desempenho"
   >("configuration");
   const hasVersion = !!(props.draft || props.published);
 
@@ -67,9 +78,7 @@ export function AgentTabs(props: Props) {
           {t("Teste")}
         </TabsTrigger>
         <TabsTrigger value="capacidades">{t("Capacidades")}</TabsTrigger>
-        <TabsTrigger value="runs">{t("Execuções")}</TabsTrigger>
-        <TabsTrigger value="history">{t("Histórico")}</TabsTrigger>
-        <TabsTrigger value="proposals">{t("Propostas")}</TabsTrigger>
+        <TabsTrigger value="desempenho">{t("Desempenho")}</TabsTrigger>
       </TabsList>
 
       <TabsContent value="configuration" className="m-0">
@@ -83,9 +92,13 @@ export function AgentTabs(props: Props) {
           credentials={props.credentials}
           provedoresDaInstalacao={props.provedoresDaInstalacao}
           provedoresOferecidos={props.provedoresOferecidos}
+          provedorPadrao={props.provedorPadrao}
+          modeloPadrao={props.modeloPadrao}
           channelSessions={props.channelSessions}
           funis={props.funis}
           cobertura={props.cobertura}
+          funilDeEntradaPorNumero={props.funilDeEntradaPorNumero}
+          numerosDoRoteador={props.numerosDoRoteador}
           materiais={props.materiais}
           skills={props.skills}
           routerMembership={props.routerMembership}
@@ -109,24 +122,19 @@ export function AgentTabs(props: Props) {
         <UsoDasCapacidades agentId={props.agent.id} active={tab === "capacidades"} />
       </TabsContent>
 
-      <TabsContent value="runs" className="m-0">
-        <RunsTable agentId={props.agent.id} active={tab === "runs"} />
-      </TabsContent>
-
-      <TabsContent value="proposals" className="m-0">
-        <ProposalsPanel
-          agentId={props.agent.id}
-          active={tab === "proposals"}
-          readOnly={props.readOnly}
-        />
-      </TabsContent>
-
-      <TabsContent value="history" className="m-0">
-        <VersionHistory
-          agentId={props.agent.id}
-          versions={props.versions}
-          readOnly={props.readOnly}
-        />
+      <TabsContent value="desempenho" className="m-0 space-y-4">
+        <section className="space-y-2" aria-label={t("Execuções")}>
+          <h3 className="text-sm font-semibold">{t("Execuções")}</h3>
+          <RunsTable agentId={props.agent.id} active={tab === "desempenho"} />
+        </section>
+        <section className="space-y-2" aria-label={t("Histórico de versões")}>
+          <h3 className="text-sm font-semibold">{t("Histórico de versões")}</h3>
+          <VersionHistory agentId={props.agent.id} versions={props.versions} readOnly={props.readOnly} />
+        </section>
+        <section className="space-y-2" aria-label={t("Propostas")}>
+          <h3 className="text-sm font-semibold">{t("Propostas")}</h3>
+          <ProposalsPanel agentId={props.agent.id} active={tab === "desempenho"} readOnly={props.readOnly} />
+        </section>
       </TabsContent>
     </Tabs>
   );
