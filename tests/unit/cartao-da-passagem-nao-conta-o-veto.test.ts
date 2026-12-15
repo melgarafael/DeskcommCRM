@@ -190,6 +190,33 @@ describe("cartao-da-passagem-nao-conta-o-veto", () => {
     ]);
   });
 
+  /**
+   * O texto vetado não apaga o que CHEGOU por outra ferramenta de envio. Um
+   * template ou o catálogo entregues no mesmo turno contam em `chegaram`; sem
+   * isso o turno lia "chegaram 0" e barrava também a tentativa legítima.
+   */
+  it.each(["send_template", "present_catalog_items"])(
+    "%s entregue no turno conta como chegada e nao barra o turno inteiro",
+    (nome) => {
+      const c = montarCartoesDaPassagem(
+        [
+          passagem({
+            envios_do_turno: [
+              { nome, estado: "ok" },
+              RASTRO_COM_VETO[1],
+              { nome: "request_human_handoff", estado: "ok" },
+            ],
+          }),
+        ],
+        NINGUEM_ATENDE,
+      )[0]!;
+
+      expect(c.enviosDoTurno!.chegaram).toBe(1);
+      expect(c.tentativas.map((t) => t.o_que)).toEqual(["Consultou a política de descontos"]);
+      expect(c.tentativasBarradas.map((t) => t.o_que)).toEqual([FRASE]);
+    },
+  );
+
   it("sem rastro do turno, o cartao e o de antes (nenhuma tentativa some)", () => {
     const c = montarCartoesDaPassagem([passagem()], NINGUEM_ATENDE)[0]!;
 

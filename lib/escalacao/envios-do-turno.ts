@@ -14,6 +14,11 @@
  * `estado` (`ok`/`falhou`), o `erro` de ensino e o `codigo` da recusa. O cartão
  * não olhava para ele.
  *
+ * Conta como envio toda ferramenta que fala com o cliente em `ENVIOS_AO_CLIENTE`
+ * — não só o `send_message`: um turno que entregou um template ou o catálogo e
+ * teve o texto vetado ENTREGOU algo, e contá-lo como "chegaram 0" barraria
+ * também a tentativa que chegou.
+ *
  * ═══ Duas regras ═══
  *
  *   1. **Sem rastro, nada muda.** `null` é "não medido", e o cartão segue byte a
@@ -35,7 +40,7 @@ export interface VetoDoEnvio {
 
 /** O que o rastro do turno prova sobre os envios daquele turno. */
 export interface EnviosDoTurno {
-  /** Quantos `send_message` terminaram em `ok` — chegaram ao canal. */
+  /** Quantos envios (`send_message`, `send_template`, `present_catalog_items`) terminaram em `ok` — chegaram ao canal. */
   chegaram: number;
   /** Os envios barrados, na ordem do rastro. */
   vetos: VetoDoEnvio[];
@@ -51,6 +56,18 @@ export interface EnviosDoTurno {
  * como era — na dúvida, não afirma.
  */
 export const JANELA_DO_TURNO_MS = 10 * 60 * 1000;
+
+/**
+ * As ferramentas do turno que entregam conteúdo ao cliente — a lista de
+ * `FERRAMENTAS_QUE_FALAM_COM_O_CLIENTE` (`lib/agent-engine/agent/fila-de-envio.ts`)
+ * MENOS o `request_human_handoff`, de propósito: o aviso de passagem é justamente
+ * o que o cliente da #6093 recebeu, e contá-lo como "chegou" esconderia o veto.
+ */
+const ENVIOS_AO_CLIENTE: ReadonlySet<unknown> = new Set([
+  "send_message",
+  "send_template",
+  "present_catalog_items",
+]);
 
 /** Teto da frase exibida. O `erro` do traço já vem truncado em 300 chars. */
 const TETO_DA_FRASE = 280;
@@ -105,7 +122,7 @@ export function lerEnviosDoTurno(ferramentas: unknown): EnviosDoTurno | null {
   for (const item of ferramentas) {
     if (typeof item !== "object" || item === null) continue;
     const chamada = item as { nome?: unknown; estado?: unknown; erro?: unknown; codigo?: unknown };
-    if (chamada.nome !== "send_message") continue;
+    if (!ENVIOS_AO_CLIENTE.has(chamada.nome)) continue;
     if (chamada.estado === "ok") {
       chegaram += 1;
       continue;
