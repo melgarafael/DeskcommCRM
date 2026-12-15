@@ -47,7 +47,13 @@ import { definicaoNaConexao } from '@/lib/channels/linha-do-espelho';
 import { aJanelaRegulatoriaSeAplica, estadoDaJanela } from '@/lib/channels/janela';
 import { renderTemplateBody } from '@/lib/channels/meta/render-template';
 import { contextoDoContato, renderizarTextoDeFollowup } from '@/lib/automation/texto-do-followup';
-import type { TipoDeMidiaComLegenda } from '@/lib/messaging/media/midia-com-legenda';
+import {
+  aplicarEnviarComo,
+  midiaAceitaLegenda,
+  MODOS_DE_ENVIAR_COMO,
+  type EnviarComo,
+  type TipoDaMidiaEnviada,
+} from '@/lib/messaging/media/enviar-como';
 import {
   assinadorDoStorage,
   bolhasDoPasso,
@@ -174,6 +180,8 @@ export const followupTurnPayloadSchema = z
      * antigos seguem válidos.
      */
     fixed_media_url: z.string().url().max(2000).optional(),
+    /** COMO o anexo aparece no WhatsApp (figurinha / nota de vídeo). Ausente nos jobs antigos. */
+    fixed_enviar_como: z.enum(MODOS_DE_ENVIAR_COMO).optional(),
     /**
      * #5277 (item 1) — o arquivo subido PELA TELA do passo, como caminho do
      * bucket privado. Assinado no ENVIO (`resolverMidiaDoPasso`), nunca no
@@ -722,6 +730,7 @@ export function createFollowupTurnHandler(deps: FollowupTurnDeps) {
           fixedVariacoes: payload.fixed_variacoes,
           fixedMediaUrl: payload.fixed_media_url,
           fixedMediaStoragePath: payload.fixed_media_storage_path,
+          fixedEnviarComo: payload.fixed_enviar_como,
           templateId: payload.template_id,
           templateValues: payload.template_values,
           fallbackTemplateId: payload.fallback_template_id,
@@ -936,6 +945,8 @@ async function runFlowDrivenTurn(
     fixedMediaUrl: string | undefined;
     /** #5277 (item 1) — o arquivo do passo subido pela tela, assinado na hora do envio. */
     fixedMediaStoragePath: string | undefined;
+    /** Figurinha / nota de vídeo — COMO o anexo do passo aparece no WhatsApp. */
+    fixedEnviarComo?: EnviarComo | undefined;
     templateId: string | undefined;
     templateValues: VariaveisDoModelo | undefined;
     fallbackTemplateId: string | undefined;
@@ -1518,7 +1529,14 @@ type PassoSemIa =
   | { tipo: 'recusado'; motivo: string };
 
 /** #2734 — mídia do passo: imagem, vídeo, áudio ou documento, por URL, com o `body` como LEGENDA. */
-export type MidiaComLegenda = { url: string; type: TipoDeMidiaComLegenda; mime: string };
+export type MidiaComLegenda = {
+  url: string;
+  /** `sticker` só quando o passo pediu figurinha (`aplicarEnviarComo`). */
+  type: TipoDaMidiaEnviada;
+  mime: string;
+  /** Vídeo como nota de vídeo (o "vídeo bolinha"). */
+  comoNotaDeVideo?: true;
+};
 
 async function resolveFlowSendBody(
   pool: pg.Pool,
@@ -1534,6 +1552,8 @@ async function resolveFlowSendBody(
     fixedMediaUrl: string | undefined;
     /** #5277 (item 1) — arquivo subido pela tela (`media_storage_path` do nó). */
     fixedMediaStoragePath: string | undefined;
+    /** Figurinha / nota de vídeo — ver `aplicarEnviarComo`. */
+    fixedEnviarComo?: EnviarComo | undefined;
     templateId: string | undefined;
     templateValues: VariaveisDoModelo | undefined;
     voltaIndex: number | undefined;
@@ -1581,10 +1601,13 @@ async function resolveFlowSendBody(
       );
       if (!resolvida.ok) return { tipo: 'recusado', motivo: resolvida.motivo };
       if (resolvida.midia === null) return { tipo: 'texto', body, ...(variacoes ? { variacoes } : {}) };
+      // Figurinha / nota de vídeo: a escolha do passo sobre o arquivo já
+      // classificado. Fora do tipo que descreve, o arquivo sai como antes.
+      const escolha = aplicarEnviarComo(resolvida.midia.type, resolvida.midia.mime, input.fixedEnviarComo);
       return {
         tipo: 'texto',
         body,
-        midias: [resolvida.midia],
+        midias: [{ ...resolvida.midia, ...escolha }],
         ...(variacoes ? { variacoes } : {}),
       };
     }
@@ -1993,15 +2016,19 @@ async function sendFixedOutbound(
    *    (`chaveDaCopia`): áudios diferentes com o mesmo texto deixam de colidir,
    *    e o MESMO áudio reenviado continua vetado.
    *
-   * Imagem, vídeo e documento saem COM legenda — nesses o `body` chega ao
+   * Figurinha e nota de vídeo também saem SEM legenda (`sendSticker` só leva o
+   * arquivo; o `sendVideo` com `asNote` vai sem `caption`): valem as mesmas
+   * duas consequências, pela mesma régua (`midiaAceitaLegenda`).
+   *
+   * Imagem, vídeo comum e documento saem COM legenda — nesses o `body` chega ao
    * cliente e o caminho segue exatamente o de antes.
    */
   // As bolhas que o passo vai emitir (a mesma régua do envio, abaixo): o texto
-  // chega ao cliente se alguma bolha o leva fora de um áudio. Modelo aprovado
-  // nunca leva mídia.
+  // chega ao cliente se alguma bolha o leva sem mídia ou numa mídia que aceita
+  // legenda. Modelo aprovado nunca leva mídia.
   const midiasDoEnvio = modelo === undefined ? (midias ?? []) : [];
   const textoVaiAoCliente = bolhasDoPasso(body, midiasDoEnvio, textoAntesDoAudio).some(
-    (bolha) => bolha.body.trim() !== '' && bolha.media?.type !== 'audio',
+    (bolha) => bolha.body.trim() !== '' && (bolha.media === undefined || midiaAceitaLegenda(bolha.media)),
   );
   let corpo = body;
   if (variacoes !== undefined && textoVaiAoCliente) {
@@ -2028,7 +2055,8 @@ async function sendFixedOutbound(
     jobId: job.id,
     channelSessionId,
     body: corpo,
-    // #5475 — só o áudio troca a chave; nos demais a cadeia usa o `body` final.
+    // #5475 — quando o texto não sai (áudio, figurinha, nota de vídeo), a chave
+    // é o arquivo; nos demais a cadeia usa o `body` final.
     ...(textoVaiAoCliente ? {} : { chaveDeRepeticao: chaveDaCopia({ body: corpo, midia: midiasDoEnvio[0] }) }),
     optedOutThisTurn,
     crmDailyLimit: null,
@@ -2096,7 +2124,14 @@ async function sendFixedOutbound(
               ...(modelo !== undefined ? { template: modelo } : {}),
               // #2734/#5277 — a mídia da bolha: o `body` dela é a LEGENDA.
               ...(bolha.media !== undefined
-                ? { media: { url: bolha.media.url, mime: bolha.media.mime, type: bolha.media.type } }
+                ? {
+                    media: {
+                      url: bolha.media.url,
+                      mime: bolha.media.mime,
+                      type: bolha.media.type,
+                      ...(bolha.media.comoNotaDeVideo ? { comoNotaDeVideo: true as const } : {}),
+                    },
+                  }
                 : {}),
             });
             // Bolha que não saiu interrompe a sequência: a próxima tentativa do

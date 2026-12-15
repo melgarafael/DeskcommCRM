@@ -650,6 +650,12 @@ describe("os compromissos que o contato já tem", () => {
     expect(envios).toEqual(["saiu"]);
   });
 
+  it("contato sem compromisso nenhum: a leitura deu certo, e o log não diz o contrário", async () => {
+    await responder([[envia("Qual dia fica melhor?")]]);
+    expect(envios).toEqual(["saiu"]);
+    expect(avisos.filter((a) => a.msg.startsWith("compromissos do contato não lidos"))).toEqual([]);
+  });
+
   it("leitura que falha: o turno atende, e o horário dele passa a exigir a agenda", async () => {
     await compromisso(as(9));
     await responder([[envia(oferecer("9h"))], [envia("Qual dia fica melhor?")]], {

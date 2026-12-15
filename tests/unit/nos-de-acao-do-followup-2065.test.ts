@@ -238,6 +238,32 @@ describe("mídia do passo de texto fixo chega ao turno (#2734)", () => {
   });
 });
 
+describe("figurinha / vídeo bolinha: a escolha do passo chega ao turno", () => {
+  it("com anexo, `enviar_como` vira `fixed_enviar_como`; sem anexo, a chave nem aparece", async () => {
+    const comAnexo = cenario(
+      grafo(
+        NO_TRIGGER,
+        {
+          id: "n2",
+          type: "action",
+          config: { mode: "text", body: "oi", media_url: "https://cdn.exemplo.com/oi.webp", enviar_como: "figurinha" },
+        },
+        NO_FIM,
+      ),
+      [enrollment("n2", { steps_taken: 1 })],
+    );
+    await runFollowupTick(comAnexo.deps);
+    expect(comAnexo.jobs[0]?.payload).toMatchObject({ fixed_enviar_como: "figurinha" });
+
+    const semAnexo = cenario(
+      grafo(NO_TRIGGER, { id: "n2", type: "action", config: { mode: "text", body: "oi", enviar_como: "figurinha" } }, NO_FIM),
+      [enrollment("n2", { steps_taken: 1 })],
+    );
+    await runFollowupTick(semAnexo.deps);
+    expect(semAnexo.jobs[0]?.payload).not.toHaveProperty("fixed_enviar_como");
+  });
+});
+
 describe("controle: nó de tipo desconhecido não quebra o fluxo", () => {
   it("cai no comportamento já medido: failed com backoff, sem crash e sem dead", async () => {
     const c = cenario(

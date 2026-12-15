@@ -10,6 +10,20 @@
  * `traduzir()` lê este mesmo dicionário.
  */
 export const TEXTOS_MIDIA_DO_PASSO_DO_FOLLOWUP = {
+  // Figurinha e vídeo bolinha (`lib/messaging/media/enviar-como.ts`).
+  "Como o arquivo aparece no WhatsApp": { es: "Cómo aparece el archivo en WhatsApp" },
+  "Imagem comum": { es: "Imagen común" },
+  "Vídeo comum": { es: "Video común" },
+  Figurinha: { es: "Sticker" },
+  "Vídeo bolinha (nota de vídeo)": { es: "Videonota (video circular)" },
+  "A figurinha sai sem balão e sem legenda. Use uma imagem .webp quadrada (512 × 512). Em canal que não envia figurinha, ela sai como imagem comum.":
+    {
+      es: "El sticker sale sin globo y sin pie de foto. Usa una imagen .webp cuadrada (512 × 512). En un canal que no envía stickers, sale como imagen común.",
+    },
+  "O vídeo sai recortado em círculo, sem legenda. Funciona melhor curto (até 1 minuto), vertical ou quadrado. Em canal que não envia vídeo bolinha, ele sai como vídeo comum.":
+    {
+      es: "El video sale recortado en círculo, sin pie de foto. Funciona mejor corto (hasta 1 minuto), vertical o cuadrado. En un canal que no envía videonotas, sale como video común.",
+    },
   "Prévia do arquivo anexado": { es: "Vista previa del archivo adjunto" },
   "Remover anexo": { es: "Quitar adjunto" },
   "ou cole o link de um arquivo que já está publicado": {

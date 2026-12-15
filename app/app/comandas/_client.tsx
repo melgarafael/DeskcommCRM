@@ -252,7 +252,7 @@ export function Comandas({
         {!comanda ? (
           <p className="text-sm text-text-muted">{t("Escolha uma comanda à esquerda.")}</p>
         ) : (
-          <div className="flex flex-col gap-4">
+          <div key={comanda.id} className="flex flex-col gap-4">
             <header className="flex items-baseline justify-between">
               <h2 className="text-lg font-semibold">
                 {t("Comanda")} #{comanda.number}
