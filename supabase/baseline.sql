@@ -88754,15 +88754,15 @@ grant execute on function public.fn_upsert_wa_contact(uuid, text, text, text, te
 
 notify pgrst, 'reload schema';
 
--- ---- o número reconectado reusa a conversa (migration 9716, #4013) ----
--- Espelho idêntico da 9716 (o porquê está no cabeçalho dela). Fica DEPOIS da última
+-- ---- o número reconectado reusa a conversa (migration 9727, #4013) ----
+-- Espelho idêntico da 9727 (o porquê está no cabeçalho dela). Fica DEPOIS da última
 -- definição de `fn_upsert_wa_conversation` do arquivo e ANTES da VARREDURA anon: a
 -- função recriada é a da 9664 (leitura primeiro) com o reuso e a herança no caminho,
 -- e é a ÚLTIMA do arquivo porque as 9315/9347/9664 também a recriam.
 
--- 9716 — o número reconectado reusa a conversa, e a conexão nova herda a configuração (#4013)
+-- 9727 — o número reconectado reusa a conversa, e a conexão nova herda a configuração (#4013)
 --
--- ⚠️ A ORDEM IMPORTA, e é o motivo de esta migration ser 9716: as 9315, 9347 e
+-- ⚠️ A ORDEM IMPORTA, e é o motivo de esta migration ser 9727: as 9315, 9347 e
 -- 9664 também fazem `create or replace` em `fn_upsert_wa_conversation`. Uma
 -- migration numerada antes delas teria a herança APAGADA pela última — o corpo
 -- abaixo é o da 9664 (leitura primeiro, sem `do update set updated_at`) com a
