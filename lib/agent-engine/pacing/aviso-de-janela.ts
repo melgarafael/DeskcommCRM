@@ -99,6 +99,13 @@ export async function avisarJanelaFechada(
     ? 'Se quiser que o agente responda aos domingos, ligue "Enviar aos domingos" em Conexões › Anti-ban.'
     : 'Não é preciso fazer nada: as respostas saem sozinhas na abertura.';
 
+  // O `where not exists` não basta com dois turnos ao mesmo tempo: no READ
+  // COMMITTED os dois comandos começam sem ver o outro e os dois inserem. Quem
+  // decide é o índice único parcial `agent_inbox_janela_fechada_aberto_unico`
+  // (migration 9723): o segundo recebe 23505, que aqui quer dizer "já havia
+  // aviso aberto", como nos escritores da 0539. Sem `on conflict` de propósito:
+  // numa instalação que ainda não aplicou a 9723, `on conflict` sem índice que
+  // o sustente falharia em TODO aviso, e o chamador engole o erro em silêncio.
   const { rowCount } = await db.query(
     `insert into agent_inbox_items (organization_id, kind, severity, title, body, ref_kind, ref_id)
      -- 'warn', não 'warning': o CHECK de agent_inbox_items.severity só aceita
@@ -118,7 +125,10 @@ export async function avisarJanelaFechada(
       REF_KIND_JANELA,
       input.channelSessionId,
     ],
-  );
+  ).catch((err: unknown) => {
+    if ((err as { code?: unknown } | null)?.code === '23505') return { rowCount: 0 };
+    throw err;
+  });
   return rowCount ?? 0;
 }
 
