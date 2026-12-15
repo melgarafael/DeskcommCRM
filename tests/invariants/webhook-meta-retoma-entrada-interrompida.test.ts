@@ -582,11 +582,44 @@ describe("#6301: o replay nos caminhos de erro", () => {
     const antiga = String(Math.floor(Date.now() / 1000) - 120);
     await entregarECair(corpoDe("wamid.C1", "oi", antiga), INSERT_DA_MARCA);
     expect((await entregar(corpoDe("wamid.C2", "e aí?"))).corpo.outcomes).toEqual(["ingested"]);
-    const antes = (await pool.query("select last_inbound_at from conversations where organization_id=$1", [ORG])).rows[0];
+    // `fn_mark_conversation_message` já não recua `last_inbound_at` (greatest);
+    // o que a guarda evita é somar mais uma não lida e mexer na espera.
+    const conversa = async () =>
+      (
+        await pool.query(
+          "select last_inbound_at, unread_count_for_assignee, awaiting_since from conversations where organization_id=$1",
+          [ORG],
+        )
+      ).rows[0];
+    const antes = await conversa();
     await rodarOReplay();
-    const depois = (await pool.query("select last_inbound_at from conversations where organization_id=$1", [ORG])).rows[0];
-    expect(depois.last_inbound_at).toEqual(antes.last_inbound_at);
+    expect(await conversa()).toEqual(antes);
     expect(await avisos()).toEqual([MENSAGEM_DO_NUMERO_OFICIAL_INTERROMPIDA.titulo]);
+  });
+
+  it("controle do carimbo: sem mensagem mais nova, a retomada carimba e soma a não lida", async () => {
+    await entregarECair(corpoDe("wamid.C3"), INSERT_DA_MARCA);
+    await rodarOReplay();
+    const c = (await pool.query("select last_inbound_at, unread_count_for_assignee from conversations where organization_id=$1", [ORG]))
+      .rows[0];
+    expect(c.last_inbound_at).not.toBeNull();
+    expect(c.unread_count_for_assignee).toBe(1);
+  });
+
+  it("queda depois do fim dos efeitos e antes de fechar o arquivo: o replay só fecha", async () => {
+    await entregarECair(corpoDe("wamid.T16"), /update\s+("?public"?\.)?"?efeitos_da_entrada"?/i);
+    expect(await estado("wamid.T16")).toMatchObject({ despachos: 1, marca: "concluida" });
+    expect(await rodarOReplay()).toMatchObject({ processadas: 1 });
+    expect(await estado("wamid.T16")).toMatchObject({ despachos: 1, marca: "concluida" });
+    expect(await linhaDoArquivo()).toEqual([{ status: "processed", attempts: 1, error_message: null }]);
+    expect(await avisos()).toEqual([]);
+  });
+
+  it("o banco recusa tomar a linha: conta como falha e a linha fica intacta", async () => {
+    await caiDepoisDoArquivo(corpoDe("wamid.T17"));
+    await recusarEm("webhook_events_log", "update", "57014", "new.attempts <> old.attempts");
+    expect(await rodarOReplay()).toMatchObject({ lidas: 1, processadas: 0, ainda_falhando: 1 });
+    expect((await linhaDoArquivo())[0]).toMatchObject({ status: "received", attempts: 0 });
   });
 
   it("o mesmo id gravado como SAÍDA: a retomada não roda efeito de entrada", async () => {
