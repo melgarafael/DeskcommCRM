@@ -777,13 +777,15 @@ export async function sendMessageHandler(
 
   // FIGURINHA E NOTA DE VÍDEO: quem decide é o CANAL desta conversa, antes de a
   // linha existir — a linha grava o que de fato sai. Sem a capacidade, a
-  // figurinha vira imagem e a bolinha vira vídeo comum; nunca recusa
+  // figurinha vira imagem e a bolinha vira vídeo comum; figurinha que não é
+  // WEBP também vira imagem; nunca recusa
   // (`lib/messaging/media/enviar-como.ts`). Os outros tipos passam intactos.
   {
     const efetivo = tipoDoEnvioNoCanal(
       input.type,
       input.como_nota_de_video,
       capacidadesDeMidiaDoCanal(c.channel_sessions?.provider ?? DEFAULT_CHANNEL_PROVIDER),
+      input.media_mime,
     );
     const { como_nota_de_video: _pedido, ...semNota } = input;
     input = {

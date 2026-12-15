@@ -47,14 +47,18 @@ export type MidiaComEscolha = {
 /** A figurinha do WhatsApp é WEBP; é o único formato que vira figurinha. */
 export const MIME_DA_FIGURINHA = "image/webp";
 
+/** O MIME (sem parâmetros, minúsculo) é o da figurinha? Ausente = não é. */
+function ehMimeDaFigurinha(mime: string | null | undefined): boolean {
+  return (mime ?? "").split(";")[0]!.trim().toLowerCase() === MIME_DA_FIGURINHA;
+}
+
 /** Aplica a escolha do passo ao tipo do arquivo. Sem escolha, nada muda. */
 export function aplicarEnviarComo(
   type: TipoDaMidiaEnviada,
   mime: string,
   enviarComo: EnviarComo | null | undefined,
 ): MidiaComEscolha {
-  const mimeBase = mime.split(";")[0]!.trim().toLowerCase();
-  if (enviarComo === "figurinha" && type === "image" && mimeBase === MIME_DA_FIGURINHA) return { type: "sticker" };
+  if (enviarComo === "figurinha" && type === "image" && ehMimeDaFigurinha(mime)) return { type: "sticker" };
   if (enviarComo === "nota_de_video" && type === "video") return { type: "video", comoNotaDeVideo: true };
   return { type };
 }
@@ -62,13 +66,21 @@ export function aplicarEnviarComo(
 /**
  * O que de fato sai pelo canal. Figurinha sem a capacidade vira imagem; nota de
  * vídeo sem a capacidade vira vídeo comum. Os outros tipos passam intactos.
+ *
+ * Figurinha que não é WEBP também vira imagem: `type = 'sticker'` chega pela
+ * API e pelo MCP com qualquer arquivo, e o envio de figurinha não converte — um
+ * PNG mandado como figurinha chega quebrado. É a mesma régua de
+ * `aplicarEnviarComo`, aplicada a quem não passou por ela.
  */
 export function tipoDoEnvioNoCanal<T extends string>(
   type: T,
   comoNotaDeVideo: boolean | null | undefined,
   capacidades: Pick<ChannelCapabilities, "figurinha" | "notaDeVideo">,
+  mime: string | null | undefined,
 ): { type: T | "image"; comoNotaDeVideo: boolean } {
-  if (type === "sticker" && !capacidades.figurinha) return { type: "image", comoNotaDeVideo: false };
+  if (type === "sticker" && (!capacidades.figurinha || !ehMimeDaFigurinha(mime))) {
+    return { type: "image", comoNotaDeVideo: false };
+  }
   return {
     type,
     comoNotaDeVideo: type === "video" && comoNotaDeVideo === true && capacidades.notaDeVideo,

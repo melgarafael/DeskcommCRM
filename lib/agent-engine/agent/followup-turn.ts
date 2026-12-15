@@ -49,6 +49,7 @@ import { renderTemplateBody } from '@/lib/channels/meta/render-template';
 import { contextoDoContato, renderizarTextoDeFollowup } from '@/lib/automation/texto-do-followup';
 import {
   aplicarEnviarComo,
+  midiaAceitaLegenda,
   MODOS_DE_ENVIAR_COMO,
   type EnviarComo,
   type TipoDaMidiaEnviada,
@@ -2015,15 +2016,19 @@ async function sendFixedOutbound(
    *    (`chaveDaCopia`): áudios diferentes com o mesmo texto deixam de colidir,
    *    e o MESMO áudio reenviado continua vetado.
    *
-   * Imagem, vídeo e documento saem COM legenda — nesses o `body` chega ao
+   * Figurinha e nota de vídeo também saem SEM legenda (`sendSticker` só leva o
+   * arquivo; o `sendVideo` com `asNote` vai sem `caption`): valem as mesmas
+   * duas consequências, pela mesma régua (`midiaAceitaLegenda`).
+   *
+   * Imagem, vídeo comum e documento saem COM legenda — nesses o `body` chega ao
    * cliente e o caminho segue exatamente o de antes.
    */
   // As bolhas que o passo vai emitir (a mesma régua do envio, abaixo): o texto
-  // chega ao cliente se alguma bolha o leva fora de um áudio. Modelo aprovado
-  // nunca leva mídia.
+  // chega ao cliente se alguma bolha o leva sem mídia ou numa mídia que aceita
+  // legenda. Modelo aprovado nunca leva mídia.
   const midiasDoEnvio = modelo === undefined ? (midias ?? []) : [];
   const textoVaiAoCliente = bolhasDoPasso(body, midiasDoEnvio, textoAntesDoAudio).some(
-    (bolha) => bolha.body.trim() !== '' && bolha.media?.type !== 'audio',
+    (bolha) => bolha.body.trim() !== '' && (bolha.media === undefined || midiaAceitaLegenda(bolha.media)),
   );
   let corpo = body;
   if (variacoes !== undefined && textoVaiAoCliente) {
@@ -2050,7 +2055,8 @@ async function sendFixedOutbound(
     jobId: job.id,
     channelSessionId,
     body: corpo,
-    // #5475 — só o áudio troca a chave; nos demais a cadeia usa o `body` final.
+    // #5475 — quando o texto não sai (áudio, figurinha, nota de vídeo), a chave
+    // é o arquivo; nos demais a cadeia usa o `body` final.
     ...(textoVaiAoCliente ? {} : { chaveDeRepeticao: chaveDaCopia({ body: corpo, midia: midiasDoEnvio[0] }) }),
     optedOutThisTurn,
     crmDailyLimit: null,

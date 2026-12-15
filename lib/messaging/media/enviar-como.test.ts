@@ -39,18 +39,24 @@ describe("aplicarEnviarComo — a escolha do passo sobre o arquivo", () => {
 
 describe("tipoDoEnvioNoCanal — o canal decide no fim", () => {
   it("canal com as capacidades entrega figurinha e bolinha", () => {
-    expect(tipoDoEnvioNoCanal("sticker", undefined, comAmbas)).toEqual({ type: "sticker", comoNotaDeVideo: false });
-    expect(tipoDoEnvioNoCanal("video", true, comAmbas)).toEqual({ type: "video", comoNotaDeVideo: true });
+    expect(tipoDoEnvioNoCanal("sticker", undefined, comAmbas, "image/webp")).toEqual({ type: "sticker", comoNotaDeVideo: false });
+    expect(tipoDoEnvioNoCanal("video", true, comAmbas, "video/mp4")).toEqual({ type: "video", comoNotaDeVideo: true });
+  });
+
+  it("figurinha que não é WEBP vira imagem mesmo no canal que tem a capacidade (API e MCP mandam qualquer arquivo)", () => {
+    expect(tipoDoEnvioNoCanal("sticker", undefined, comAmbas, "image/png")).toEqual({ type: "image", comoNotaDeVideo: false });
+    expect(tipoDoEnvioNoCanal("sticker", undefined, comAmbas, undefined)).toEqual({ type: "image", comoNotaDeVideo: false });
+    expect(tipoDoEnvioNoCanal("sticker", undefined, comAmbas, "IMAGE/WEBP; q=1")).toEqual({ type: "sticker", comoNotaDeVideo: false });
   });
 
   it("canal sem as capacidades recebe imagem e vídeo comuns, nunca recusa", () => {
-    expect(tipoDoEnvioNoCanal("sticker", undefined, semNenhuma)).toEqual({ type: "image", comoNotaDeVideo: false });
-    expect(tipoDoEnvioNoCanal("video", true, semNenhuma)).toEqual({ type: "video", comoNotaDeVideo: false });
+    expect(tipoDoEnvioNoCanal("sticker", undefined, semNenhuma, "image/webp")).toEqual({ type: "image", comoNotaDeVideo: false });
+    expect(tipoDoEnvioNoCanal("video", true, semNenhuma, "video/mp4")).toEqual({ type: "video", comoNotaDeVideo: false });
   });
 
   it("a marca de nota só vale em vídeo", () => {
-    expect(tipoDoEnvioNoCanal("image", true, comAmbas)).toEqual({ type: "image", comoNotaDeVideo: false });
-    expect(tipoDoEnvioNoCanal("text", true, comAmbas)).toEqual({ type: "text", comoNotaDeVideo: false });
+    expect(tipoDoEnvioNoCanal("image", true, comAmbas, "image/png")).toEqual({ type: "image", comoNotaDeVideo: false });
+    expect(tipoDoEnvioNoCanal("text", true, comAmbas, undefined)).toEqual({ type: "text", comoNotaDeVideo: false });
   });
 
   it("a matriz: o canal padrão entrega as duas; o oficial e o desconhecido, nenhuma", () => {
