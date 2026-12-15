@@ -3031,6 +3031,9 @@ export const DICIONARIO: Traducoes = {
   Responder: { es: "Responder" },
   "Nota interna": { es: "Nota interna" },
   "Escreva uma mensagem…": { es: "Escribe un mensaje…" },
+  // O rótulo curto das larguras em que o completo não cabe (#6181). Mesma
+  // frase-chave do `aria-label` do campo: encurtar não muda o que ele diz.
+  "Mensagem…": { es: "Mensaje…" },
   "Escreva uma nota interna… (só o time vê)": {
     es: "Escribe una nota interna… (solo la ve el equipo)",
   },
