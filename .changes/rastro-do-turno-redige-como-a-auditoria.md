@@ -1,7 +1,7 @@
 ---
 impacto: nada_mudou
 secao: corrigido
-titulo: O rastro do turno do agente redige as ferramentas como a auditoria redige
+titulo: O registro do executor antigo de agentes redige as ferramentas como a auditoria redige
 ---
 
-O rastro de cada turno do agente guarda das ferramentas das integrações de clínica (Feegow e Amigo) só o que a auditoria delas já guarda. Vale como regra para toda ferramenta que declara como redigir a própria auditoria: os argumentos entram no rastro pela mesma redação, e o resultado entra só pela forma — as chaves, quantos itens vieram, se deu certo e o código do erro, sem os valores. As demais ferramentas seguem no rastro como antes. Nenhuma ação para quem opera a VPS.
+O executor antigo de agentes, que grava em `ai_agent_runs` e hoje só é chamado por um script de prova, passa a guardar das ferramentas que declaram como redigir a própria auditoria (entre elas as das integrações Feegow e Amigo) só o que a auditoria guarda: os argumentos pela mesma redação, e o resultado só pela forma — as chaves, quantos itens vieram, se deu certo e o código do erro. O motor que atende no WhatsApp registra em outro lugar e não muda. Nenhuma ação para quem opera a VPS.
