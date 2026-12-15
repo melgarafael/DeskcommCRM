@@ -1,6 +1,7 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { traduzir } from "@/lib/i18n/dicionario";
 import { ActivityTab, runFoiIgnorado } from "@/app/app/webhooks/_components/ActivityTab";
 import type { AutomationRuleRunRow } from "@/hooks/webhooks/useAutomationRules";
 
@@ -14,13 +15,15 @@ import type { AutomationRuleRunRow } from "@/hooks/webhooks/useAutomationRules";
  * CADA ação; o teste prova os três casos que importam: só pulo esperado,
  * resultado incerto e run misto.
  */
-const estado = vi.hoisted(() => ({ runs: [] as AutomationRuleRunRow[] }));
+const estado = vi.hoisted(() => ({ runs: [] as AutomationRuleRunRow[], espanhol: false }));
 
 vi.mock("@/hooks/webhooks/useAutomationRules", () => ({
   useAutomationRuns: () => ({ data: { data: estado.runs }, isLoading: false, refetch: vi.fn() }),
   useResendAutomationRun: () => ({ mutate: vi.fn(), isPending: false }),
 }));
-vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (texto: string) => texto }));
+vi.mock("@/hooks/i18n/useT", () => ({
+  useT: () => (texto: string) => (estado.espanhol ? traduzir(texto, "es") : texto),
+}));
 vi.mock("@/hooks/i18n/useLocaleDeData", () => ({
   useLocaleDeData: () => undefined,
   useTagDeIdioma: () => "pt-BR",
@@ -182,5 +185,28 @@ describe("resposta privada na atividade", () => {
       ),
     ).toBe(false);
     expect(runFoiIgnorado(run([], "success"))).toBe(false);
+  });
+});
+
+describe("conferência final na atividade", () => {
+  it.each([
+    ["followup_indisponivel", "verificar o follow-up", "verificar el seguimiento"],
+    ["agenda_do_contato_indisponivel", "consultar a agenda", "consultar la agenda"],
+    ["historico_da_regra_indisponivel", "verificar o histórico", "verificar el historial"],
+  ])("%s aparece como falha e tem explicação em espanhol", (reason, pt, es) => {
+    const linha = run(
+      [{ type: "reply_private_comment", status: "failed", error: reason, detail: { reason } }],
+      "failed",
+    );
+    const texto = textoDe(linha);
+    expect(texto).toContain("Falhou");
+    expect(texto).not.toContain("Ignorado");
+    expect(texto).toContain(pt);
+    estado.espanhol = true;
+    try {
+      expect(textoDe(linha)).toContain(es);
+    } finally {
+      estado.espanhol = false;
+    }
   });
 });

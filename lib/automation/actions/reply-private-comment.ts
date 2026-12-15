@@ -5,10 +5,16 @@
  */
 import { contatoPodeTestar, preGoLiveAtivo } from "@/lib/ai/elegibilidade/pre-go-live";
 import { registerAction } from "@/lib/automation/actions";
-import { conditionsSchema, evaluateConditions } from "@/lib/automation/conditions";
+import {
+  CAMPOS_DO_CONTATO,
+  condicoesDeCampo,
+  conditionsSchema,
+  evaluateConditions,
+} from "@/lib/automation/conditions";
 import { carregarFatosDoContato } from "@/lib/automation/fatos-do-contato";
 import { GATILHO_COMENTARIO } from "@/lib/automation/gatilho-do-comentario";
 import { checarGuardasDoContatoSemTelefone } from "@/lib/automation/guarda-do-contato";
+import { horasDoIntervaloNaConfig } from "@/lib/automation/limite-por-contato";
 import { opcoesDoRender } from "@/lib/automation/opcoes-do-render";
 import { recorteDoGatilhoCasa } from "@/lib/automation/recorte-do-gatilho";
 import {
@@ -50,6 +56,33 @@ function recusa(resultado: {
   };
 }
 
+// A configuração pode mudar durante o preparo. Lemos as duas medidas junto
+// com a regra, cada consulta limitada a uma linha do mesmo contato e regra.
+async function lerHistorico({ admin, organizationId, ruleId }: ActionCtx, contactId: string) {
+  const execucoes = () =>
+    admin
+      .from("automation_rule_runs")
+      .select("created_at")
+      .eq("organization_id", organizationId)
+      .eq("rule_id", ruleId)
+      .eq("contact_id", contactId);
+  const [qualquer, ultima, reserva] = await Promise.all([
+    execucoes().limit(1),
+    execucoes()
+      .in("status", ["success", "partial"])
+      .order("created_at", { ascending: false })
+      .limit(1),
+    admin
+      .from("automation_rule_contact_claims")
+      .select("event_id")
+      .eq("organization_id", organizationId)
+      .eq("rule_id", ruleId)
+      .eq("contact_id", contactId)
+      .maybeSingle(),
+  ]);
+  return { qualquer, ultima, reserva };
+}
+
 async function execute(ctx: ActionCtx): Promise<ActionResultDetail> {
   const { admin, organizationId, event, actionIndex } = ctx;
   const payload = event.payload;
@@ -88,7 +121,7 @@ async function execute(ctx: ActionCtx): Promise<ActionResultDetail> {
   // Última rodada de leituras. São consultas paralelas, sem transação com o
   // HTTP. Inclui agenda e follow-up porque a edição pode introduzir condições
   // que o motor não precisou avaliar quando selecionou a regra.
-  const [comentario, regra, ficha, org, sessao, fatos] = await Promise.all([
+  const [comentario, regra, ficha, org, sessao, fatos, historico] = await Promise.all([
     admin
       .from("channel_comments")
       .select(
@@ -113,6 +146,7 @@ async function execute(ctx: ActionCtx): Promise<ActionResultDetail> {
     admin.from("organizations").select("status").eq("id", organizationId).maybeSingle(),
     lerSessaoDaResposta(admin, organizationId, channelSessionId),
     carregarFatosDoContato(admin, organizationId, contactId),
+    lerHistorico(ctx, contactId),
   ]);
 
   const linha = comentario.data;
@@ -168,10 +202,44 @@ async function execute(ctx: ActionCtx): Promise<ActionResultDetail> {
   if (
     atual.trigger_event !== GATILHO_COMENTARIO ||
     !recorteDoGatilhoCasa(GATILHO_COMENTARIO, atual.trigger_config, payload, {}) ||
-    !condicoes.success ||
-    !evaluateConditions(condicoes.data, contexto, fatos)
+    !condicoes.success
   ) {
     return recusa({ motivo: "regra_nao_aplicavel" });
+  }
+  // O avaliador trata um fato desconhecido como falso. Confira todos os
+  // campos usados antes que outra condição de um grupo "any" possa aprovar.
+  for (const { field } of condicoesDeCampo(condicoes.data)) {
+    if (field === CAMPOS_DO_CONTATO.followUpVivo && fatos.inscricao_viva === null) {
+      return recusa({ motivo: "followup_indisponivel" });
+    }
+    if (field === CAMPOS_DO_CONTATO.horarioMarcado && fatos.horarios === null) {
+      return recusa({ motivo: "agenda_do_contato_indisponivel" });
+    }
+  }
+  if (!evaluateConditions(condicoes.data, contexto, fatos)) {
+    return recusa({ motivo: "regra_nao_aplicavel" });
+  }
+
+  // Como no motor, o intervalo prevalece e só conta sucesso ou execução
+  // parcial. Para uma vez, qualquer recibo conta, mas a reserva pode ser nossa.
+  const horas = horasDoIntervaloNaConfig(atual.trigger_config);
+  const { qualquer, ultima, reserva } = historico;
+  if (horas !== null) {
+    if (ultima.error) return recusa({ motivo: "historico_da_regra_indisponivel" });
+    if (ultima.data[0]) {
+      const quando = Date.parse(ultima.data[0].created_at);
+      if (!Number.isFinite(quando)) return recusa({ motivo: "historico_da_regra_indisponivel" });
+      if (quando >= Date.now() - horas * 3_600_000) {
+        return recusa({ motivo: "intervalo_por_contato" });
+      }
+    }
+  } else if (atual.trigger_config?.uma_vez_por_contato === true) {
+    if (qualquer.error || reserva.error) {
+      return recusa({ motivo: "historico_da_regra_indisponivel" });
+    }
+    if (qualquer.data.length || (reserva.data && reserva.data.event_id !== event.id)) {
+      return recusa({ motivo: "uma_vez_por_contato" });
+    }
   }
 
   const template = texto(acao.config?.template);

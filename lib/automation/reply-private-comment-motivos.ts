@@ -27,6 +27,11 @@ export const MOTIVO_DA_RESPOSTA_PRIVADA = {
   /** A ação foi removida da regra entre o match e o envio. */
   regra_sem_acao: "regra_sem_acao",
   regra_nao_aplicavel: "regra_nao_aplicavel",
+  followup_indisponivel: "followup_indisponivel",
+  agenda_do_contato_indisponivel: "agenda_do_contato_indisponivel",
+  historico_da_regra_indisponivel: "historico_da_regra_indisponivel",
+  uma_vez_por_contato: "uma_vez_por_contato",
+  intervalo_por_contato: "intervalo_por_contato",
   data_do_comentario_invalida: "data_do_comentario_invalida",
   /** A releitura da regra falhou: falha fechada. */
   regra_indisponivel: "regra_indisponivel",
@@ -126,6 +131,8 @@ const ESPERADOS: ReadonlySet<string> = new Set([
   MOTIVO_DA_RESPOSTA_PRIVADA.regra_parada,
   MOTIVO_DA_RESPOSTA_PRIVADA.regra_sem_acao,
   MOTIVO_DA_RESPOSTA_PRIVADA.regra_nao_aplicavel,
+  MOTIVO_DA_RESPOSTA_PRIVADA.uma_vez_por_contato,
+  MOTIVO_DA_RESPOSTA_PRIVADA.intervalo_por_contato,
 ]);
 
 /** O motivo é um "não enviei de propósito" desta ação? */
@@ -144,6 +151,9 @@ const DE_FALHA: ReadonlySet<string> = new Set([
   MOTIVO_DA_RESPOSTA_PRIVADA.contato_indisponivel,
   MOTIVO_DA_RESPOSTA_PRIVADA.org_indisponivel,
   MOTIVO_DA_RESPOSTA_PRIVADA.regra_indisponivel,
+  MOTIVO_DA_RESPOSTA_PRIVADA.followup_indisponivel,
+  MOTIVO_DA_RESPOSTA_PRIVADA.agenda_do_contato_indisponivel,
+  MOTIVO_DA_RESPOSTA_PRIVADA.historico_da_regra_indisponivel,
 ]);
 
 export interface AcaoDeRunDaRespostaPrivada {

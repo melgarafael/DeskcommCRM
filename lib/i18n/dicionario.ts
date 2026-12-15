@@ -2062,6 +2062,15 @@ export const DICIONARIO: Traducoes = {
   "A ação “Responder no privado a quem comentou” não pode ficar dentro de uma decisão da IA: use-a como ação direta da regra.": {
     es: "La acción «Responder en privado a quien comentó» no puede formar parte de una decisión de la IA. Úsala como acción directa de la regla.",
   },
+  "Não foi possível verificar o follow-up do contato. Esta ação não enviou a resposta.": {
+    es: "No se pudo verificar el seguimiento del contacto. Esta acción no envió la respuesta.",
+  },
+  "Não foi possível consultar a agenda do contato. Esta ação não enviou a resposta.": {
+    es: "No se pudo consultar la agenda del contacto. Esta acción no envió la respuesta.",
+  },
+  "Não foi possível verificar o histórico desta regra para o contato. Esta ação não enviou a resposta.": {
+    es: "No se pudo verificar el historial de esta regla para el contacto. Esta acción no envió la respuesta.",
+  },
   "O comentário deixou de atender ao gatilho ou às condições atuais da regra. Esta ação não enviou a resposta.": {
     es: "El comentario dejó de cumplir el disparador o las condiciones actuales de la regla. Esta acción no envió la respuesta.",
   },

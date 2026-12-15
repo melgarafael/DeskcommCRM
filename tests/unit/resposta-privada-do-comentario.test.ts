@@ -60,7 +60,10 @@ const estado: Record<string, Linha[]> = {};
 const eventos: Linha[] = [];
 const upsertsDoComentario: Array<{ onConflict?: string; ignoreDuplicates?: boolean }> = [];
 
+let falhaFinal: string | null = null;
+
 function zerar() {
+  falhaFinal = null;
   for (const tabela of Object.keys(estado)) delete estado[tabela];
   estado.channel_sessions = [
     {
@@ -109,6 +112,8 @@ function construtor(
   const emListas: Array<[string, unknown[]]> = [];
   const diferentes: Array<[string, unknown]> = [];
   let ordenarPor: string | null = null;
+  let direcao = 1;
+  let limite: number | undefined;
   let resolvido: { data: Linha[]; error: { code?: string; message?: string } | null } | null = null;
 
   const casam = (l: Linha) =>
@@ -118,6 +123,9 @@ function construtor(
 
   const resolver = (): { data: Linha[]; error: { code?: string; message?: string } | null } => {
     if (resolvido) return resolvido;
+    if (op === "select" && nome === falhaFinal) {
+      return { data: [], error: { message: "leitura indisponível" } };
+    }
     const linhas = tabelaDe(nome);
     if (op === "insert" && nome === "automation_rule_runs" &&
         !tabelaDe("automation_rules").some((r) => r.id === corpo?.rule_id)) {
@@ -164,7 +172,11 @@ function construtor(
           return resolvido;
         }
       }
-      const linha = { id: `${nome}-${linhas.length + 1}`, ...entrada };
+      const linha = {
+        id: `${nome}-${linhas.length + 1}`,
+        created_at: new Date().toISOString(),
+        ...entrada,
+      };
       linhas.push(linha);
       resolvido = { data: [linha], error: null };
       return resolvido;
@@ -197,10 +209,10 @@ function construtor(
     const achadas = linhas.filter(casam);
     const ordenadas = ordenarPor
       ? [...achadas].sort((a, b) =>
-          String(a[ordenarPor!] ?? "").localeCompare(String(b[ordenarPor!] ?? "")),
+          direcao * String(a[ordenarPor!] ?? "").localeCompare(String(b[ordenarPor!] ?? "")),
         )
       : achadas;
-    resolvido = { data: ordenadas, error: null };
+    resolvido = { data: ordenadas.slice(0, limite), error: null };
     return resolvido;
   };
 
@@ -227,11 +239,15 @@ function construtor(
     lte: () => q,
     or: () => q,
     not: () => q,
-    order: (coluna: string) => {
+    order: (coluna: string, opcoes?: { ascending?: boolean }) => {
       ordenarPor = coluna;
+      direcao = opcoes?.ascending === false ? -1 : 1;
       return q;
     },
-    limit: () => q,
+    limit: (n: number) => {
+      limite = n;
+      return q;
+    },
     maybeSingle: async () => {
       const { data, error } = resolver();
       // O PostgREST devolve uma LINHA nova, não uma referência viva ao dublê.
@@ -342,8 +358,8 @@ async function entregar(payload: Linha) {
 }
 
 /** Roda o motor para cada evento emitido — é o que o dreno faz na vida real. */
-async function drenar() {
-  for (const evento of eventos) {
+async function drenar(pendentes = eventos) {
+  for (const evento of pendentes) {
     const row: EventRow = {
       id: String(evento.id),
       organization_id: String(evento.organization_id),
@@ -489,6 +505,163 @@ describe("mudanças enquanto a credencial está sendo preparada", () => {
         { detail: { reason } },
       ]);
     }
+  });
+
+  describe("conferência final dos dados das condições", () => {
+    const ativo = { field: "contato.followup_vivo", op: "eq", value: "sim" };
+    const agendado = { field: "contato.horario_marcado", op: "eq", value: "sim" };
+    const palavra = { field: "event.text", op: "contains", value: "QUERO" };
+
+    beforeEach(() => {
+      estado.followup_enrollments = [
+        { organization_id: ORG_A, contact_id: "contacts-1", status: "active" },
+      ];
+    });
+
+    it.each([
+      [
+        "qualquer, follow-up",
+        { any: [palavra, ativo] },
+        "followup_enrollments",
+        "followup_indisponivel",
+      ],
+      [
+        "qualquer, agenda",
+        { any: [palavra, agendado] },
+        "calendar_appointments",
+        "agenda_do_contato_indisponivel",
+      ],
+      ["só follow-up", [ativo], "followup_enrollments", "followup_indisponivel"],
+      ["todas", { all: [palavra, ativo] }, "followup_enrollments", "followup_indisponivel"],
+    ] as const)(
+      "%s: leitura indisponível impede o pedido e registra falha",
+      async (_, condicoes, tabela, reason) => {
+        estado.automation_rules![0]!.conditions = condicoes;
+        mudarAntesDaCredencial(() => {
+          falhaFinal = tabela;
+        });
+        await drenar();
+        expect(credsMock).toHaveBeenCalledOnce();
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(estado.automation_rule_runs![0]).toMatchObject({
+          status: "failed",
+          actions_result: [{ status: "failed", error: reason, detail: { reason } }],
+        });
+      },
+    );
+
+    it("falha na agenda não barra uma regra que só consulta o follow-up", async () => {
+      estado.automation_rules![0]!.conditions = [ativo];
+      mudarAntesDaCredencial(() => {
+        falhaFinal = "calendar_appointments";
+      });
+      await drenar();
+      expect(fetchMock).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe("conferência final do limite por contato", () => {
+    function configurar(limite: Linha) {
+      const regra = estado.automation_rules![0]!;
+      regra.trigger_config = { ...(regra.trigger_config as Linha), ...limite };
+    }
+
+    it.each([
+      ["uma_vez_por_contato", { uma_vez_por_contato: true }],
+      ["intervalo_por_contato", { repetir_apos_horas: 5 }],
+    ] as const)(
+      "ativar %s no preparo barra o segundo comentário da mesma pessoa",
+      async (reason, limite) => {
+        await drenar();
+        expect(fetchMock).toHaveBeenCalledOnce();
+        expect(estado.automation_rule_runs![0]).toMatchObject({
+          contact_id: "contacts-1",
+          status: "success",
+        });
+        await entregar(payloadDoComentario({ id: "evt-comentario-2" }, { id: "comentario-2" }));
+        expect(eventos).toHaveLength(2);
+        mudarAntesDaCredencial(() => configurar(limite));
+        await drenar(eventos.slice(1));
+        expect(credsMock).toHaveBeenCalledTimes(2);
+        expect(fetchMock).toHaveBeenCalledOnce();
+        expect(estado.automation_rule_runs![1]).toMatchObject({
+          contact_id: "contacts-1",
+          actions_result: [{ status: "skipped", detail: { reason } }],
+        });
+      },
+    );
+
+    it("a reserva do próprio evento permite a primeira resposta", async () => {
+      configurar({ uma_vez_por_contato: true });
+      await drenar();
+      expect(estado.automation_rule_contact_claims).toMatchObject([{ event_id: eventos[0]!.id }]);
+      expect(fetchMock).toHaveBeenCalledOnce();
+    });
+
+    const historico = { organization_id: ORG_A, rule_id: REGRA, contact_id: "contacts-1" };
+
+    it("a reserva de outro evento impede a resposta mesmo antes do recibo", async () => {
+      mudarAntesDaCredencial(() => {
+        configurar({ uma_vez_por_contato: true });
+        estado.automation_rule_contact_claims = [{ ...historico, event_id: "outro" }];
+      });
+      await drenar();
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(estado.automation_rule_runs![0]!.actions_result).toMatchObject([
+        { detail: { reason: "uma_vez_por_contato" } },
+      ]);
+    });
+
+    it("o intervalo prevalece e ignora falhas, execuções antigas e outros contatos", async () => {
+      const agora = new Date().toISOString();
+      estado.automation_rule_runs = [
+        { ...historico, status: "failed", created_at: agora },
+        {
+          ...historico,
+          status: "partial",
+          created_at: new Date(Date.now() - 6 * 3600000).toISOString(),
+        },
+        { ...historico, contact_id: "outro", status: "success", created_at: agora },
+      ];
+      mudarAntesDaCredencial(() =>
+        configurar({ uma_vez_por_contato: true, repetir_apos_horas: 5 }),
+      );
+      await drenar();
+      expect(fetchMock).toHaveBeenCalledOnce();
+    });
+
+    it("o intervalo conta o sucesso parcial mais recente", async () => {
+      estado.automation_rule_runs = [
+        {
+          ...historico,
+          status: "success",
+          created_at: new Date(Date.now() - 6 * 3600000).toISOString(),
+        },
+        { ...historico, status: "partial", created_at: new Date().toISOString() },
+      ];
+      mudarAntesDaCredencial(() => configurar({ repetir_apos_horas: 5 }));
+      await drenar();
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(estado.automation_rule_runs![2]!.actions_result).toMatchObject([
+        { detail: { reason: "intervalo_por_contato" } },
+      ]);
+    });
+
+    it.each([
+      ["automation_rule_runs", { uma_vez_por_contato: true }],
+      ["automation_rule_runs", { repetir_apos_horas: 5 }],
+      ["automation_rule_contact_claims", { uma_vez_por_contato: true }],
+    ] as const)("falha em %s com %j não libera o envio", async (tabela, limite) => {
+      mudarAntesDaCredencial(() => {
+        configurar(limite);
+        falhaFinal = tabela;
+      });
+      await drenar();
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(estado.automation_rule_runs![0]!.actions_result).toMatchObject([
+        { status: "failed", detail: { reason: "historico_da_regra_indisponivel" } },
+      ]);
+    });
   });
 
   it("a troca de público e texto durante o preparo não alcança o comentário anterior", async () => {

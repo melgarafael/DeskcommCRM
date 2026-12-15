@@ -250,14 +250,10 @@ const MOTIVO_DA_PARADA: Record<string, string> = {
   missing_url: "Esta ação de webhook não tem endereço configurado. Abra a automação e preencha.",
   unknown_action:
     "A regra usa um tipo de ação que esta instalação não tem (pode ter saído em uma atualização). Abra a automação e escolha outra ação.",
-  /* #2974 — a decisão do MOTOR (não de uma ação): a regra tem "no máximo uma
-     vez por contato" e este contato já a executou. Nasce em
-     lib/automation/engine.ts, no run que registra a decisão de não rodar. */
+  /* #2974 — o motor verifica os dois limites na entrada. A resposta privada
+     também os confere após preparar a credencial (#5932). */
   uma_vez_por_contato:
     "Esta automação está configurada para rodar no máximo uma vez por contato, e este contato já passou por ela. Nada foi enviado agora e nada será.",
-  /* #2974, fatia 2 — a MESMA decisão do motor, pela outra régua: a regra tem um
-     intervalo mínimo por contato e este contato passou por ela há menos tempo
-     que isso. Nasce em lib/automation/engine.ts, no run do bloqueio. */
   intervalo_por_contato:
     "Esta automação não repete para o mesmo contato dentro do intervalo configurado, e este contato passou por ela há menos tempo que isso. Nada foi enviado agora; ela volta a valer quando a janela terminar.",
   /* Doc 301 = B — a IA mexeu no modo assistido. Nasce em
@@ -405,6 +401,12 @@ const MOTIVO_DA_PARADA: Record<string, string> = {
     "A regra foi desativada depois que o comentário chegou. Nada foi enviado; reative a regra para voltar a responder.",
   regra_sem_acao:
     "A ação de resposta privada foi removida desta regra. Nada foi enviado.",
+  followup_indisponivel:
+    "Não foi possível verificar o follow-up do contato. Esta ação não enviou a resposta.",
+  agenda_do_contato_indisponivel:
+    "Não foi possível consultar a agenda do contato. Esta ação não enviou a resposta.",
+  historico_da_regra_indisponivel:
+    "Não foi possível verificar o histórico desta regra para o contato. Esta ação não enviou a resposta.",
   regra_nao_aplicavel:
     "O comentário deixou de atender ao gatilho ou às condições atuais da regra. Esta ação não enviou a resposta.",
   data_do_comentario_invalida:
