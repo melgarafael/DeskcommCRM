@@ -61,11 +61,12 @@ const sheetVariants = cva("ds-gaveta fixed z-50 gap-4 bg-background p-6 shadow-l
     side: {
       top: "inset-x-0 top-0 border-b",
       bottom: "inset-x-0 bottom-0 border-t",
-      // `overflow-x-hidden` + `[touch-action:pan-y]`: gaveta lateral só rola na
-      // vertical; sem isso `overflow-y-auto` do conteúdo transforma o eixo X
-      // em `auto` e o dedo arrasta a Ficha do contato para os lados (#6269).
-      left: "inset-y-0 left-0 h-full w-3/4 border-r sm:max-w-sm overflow-x-hidden overscroll-x-none [touch-action:pan-y] [&>*]:min-w-0",
-      right: "inset-y-0 right-0 h-full w-3/4 border-l sm:max-w-sm overflow-x-hidden overscroll-x-none [touch-action:pan-y] [&>*]:min-w-0",
+      // `overflow-x-hidden` + `[touch-action:pan-y_pinch-zoom]`: na gaveta
+      // lateral o dedo só rola na vertical e amplia com pinça; sem isso
+      // `overflow-y-auto` do conteúdo transforma o eixo X em `auto` e o dedo
+      // arrasta a Ficha do contato para os lados (#6269).
+      left: "inset-y-0 left-0 h-full w-3/4 border-r sm:max-w-sm overflow-x-hidden overscroll-x-none [touch-action:pan-y_pinch-zoom] [&>*]:min-w-0",
+      right: "inset-y-0 right-0 h-full w-3/4 border-l sm:max-w-sm overflow-x-hidden overscroll-x-none [touch-action:pan-y_pinch-zoom] [&>*]:min-w-0",
     },
   },
   defaultVariants: {

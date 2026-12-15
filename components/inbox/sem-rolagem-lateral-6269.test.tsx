@@ -8,8 +8,9 @@
  *
  * 1. `DialogContent` é `grid` com `grid-cols-[minmax(0,1fr)]` (a coluna
  *    implícita `auto` cresce até o `min-content` do filho largo), além de
- *    `overflow-x-hidden` e `[touch-action:pan-y]`. Vale para TODOS os diálogos,
- *    por isso o caso abaixo monta mais de um.
+ *    `overflow-x-hidden` e `[touch-action:pan-y_pinch-zoom]` (rolagem vertical
+ *    e zoom de pinça; sem `pinch-zoom` a pinça no diálogo não amplia a tela).
+ *    Vale para TODOS os diálogos, por isso o caso abaixo monta mais de um.
  * 2. `SheetContent` lateral não aceita arrasto horizontal.
  * 3. A lista de sugeridos trunca o telefone e o seletor de modelo cabe na
  *    largura disponível (sem `w-auto` solto no celular).
@@ -156,7 +157,7 @@ describe("nenhuma rolagem lateral no celular (#6269)", () => {
       expect(cls).toContain("grid-cols-[minmax(0,1fr)]");
       expect(cls).toContain("overflow-x-hidden");
       expect(cls).toContain("overflow-y-auto");
-      expect(cls).toContain("[touch-action:pan-y]");
+      expect(cls).toContain("[touch-action:pan-y_pinch-zoom]");
       expect(cls).toContain("[&>*]:min-w-0");
     }
   });
@@ -174,7 +175,7 @@ describe("nenhuma rolagem lateral no celular (#6269)", () => {
       const cls = classes(gaveta);
       expect(cls, `lado ${side}`).toContain("overflow-x-hidden");
       expect(cls, `lado ${side}`).toContain("overscroll-x-none");
-      expect(cls, `lado ${side}`).toContain("[touch-action:pan-y]");
+      expect(cls, `lado ${side}`).toContain("[touch-action:pan-y_pinch-zoom]");
       unmount();
     }
   });
