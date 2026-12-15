@@ -489,7 +489,7 @@ export async function marcarAgendamentoHandler(
   if (autoridade.provider === "feegow") {
     throw new ApiError(
       422,
-      "agenda_provider_unavailable",
+      "agenda_feegow_context_required",
       { provider: "feegow", path: FEEGOW_AGENDA_PATH },
       ctx.requestId,
       FEEGOW_CONTEXT_REQUIRED,
