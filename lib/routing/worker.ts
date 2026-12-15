@@ -226,6 +226,23 @@ async function processEvent(event: EventRow, now: Date): Promise<RoutingOutcome>
     return "skipped_conv_missing";
   }
 
+  // organizations.settings.routing → Zod (default manual; knobs = config, não hardcode).
+  //
+  // A leitura SUBIU para antes das réguas do contato (#3937, o resto da issue):
+  // o interruptor `distribuir_contato_fornecedor` mora na configuração da
+  // organização e é decidido no MESMO ponto do filtro, que precisa dele na mão.
+  // Antes havia uma leitura só, depois do filtro — e o filtro do fornecedor era
+  // incondicional porque não tinha como perguntar nada.
+  const { data: org, error: orgError } = await admin
+    .from("organizations")
+    .select("settings")
+    .eq("id", orgId)
+    .maybeSingle();
+  if (orgError) throw new Error(orgError.message);
+  if (!org) throw new Error("routing_organization_missing");
+  const settings = (org?.settings ?? {}) as { routing?: unknown };
+  const config = routingConfigSchema.parse(settings.routing ?? {});
+
   // Contato pessoal não distribui (spec 21, caminho 9): depois da leitura da
   // conversa — o pulo precisa do contato, que só ela tem.
   //
@@ -252,30 +269,27 @@ async function processEvent(event: EventRow, now: Date): Promise<RoutingOutcome>
   // Fornecedor: `contact_type` nasce 'cliente' no banco (migration 0763), então
   // quem nunca falou de tipo continua distribuindo. Fornecedor E pessoal já saiu
   // acima — a precedência é a de hoje e não há filtro duplo divergente.
-  if (contatoDaConversa?.contact_type === "fornecedor") {
+  //
+  // A RECUSA NÃO É MAIS INCONDICIONAL (#3937, o resto): quem decide é a
+  // organização, em `settings.routing.distribuir_contato_fornecedor`, DESLIGADO
+  // de fábrica. Chave ausente (toda empresa que nunca abriu a tela) lê `false` e
+  // o fornecedor continua fora do rodízio, exatamente como antes; ligada, ele é
+  // distribuído como qualquer cliente. A régua fica no MESMO ponto do filtro —
+  // não no meio dos candidatos —, e «pessoal» continua saindo antes dela.
+  if (contatoDaConversa?.contact_type === "fornecedor" && !config.distribuir_contato_fornecedor) {
     await markDone(event, "skipped_contato_fornecedor");
     return "skipped_contato_fornecedor";
   }
 
   // O CASO DA CONVERSA (#3717): a pergunta que a fila nunca fazia. Fica AQUI —
   // depois de a conversa existir no pool e de não ser contato pessoal (não
-  // gastar query em quem já saiu) —, e antes de qualquer leitura de config ou
-  // de candidatos: o caso barra a conversa ANTES de o rodízio montar a lista.
+  // gastar query em quem já saiu) —, e antes de qualquer leitura de CANDIDATOS:
+  // o caso barra a conversa ANTES de o rodízio montar a lista. A configuração já
+  // foi lida acima, porque o filtro do fornecedor depende dela.
   const motivoDoCaso = await motivoDoCasoParaRoteamento(admin, orgId, {
     id: conversationId,
     last_inbound_at: (conv as { last_inbound_at?: string | null }).last_inbound_at ?? null,
   });
-
-  // organizations.settings.routing → Zod (default manual; knobs = config, não hardcode).
-  const { data: org, error: orgError } = await admin
-    .from("organizations")
-    .select("settings")
-    .eq("id", orgId)
-    .maybeSingle();
-  if (orgError) throw new Error(orgError.message);
-  if (!org) throw new Error("routing_organization_missing");
-  const settings = (org?.settings ?? {}) as { routing?: unknown };
-  const config = routingConfigSchema.parse(settings.routing ?? {});
 
   // Regra POR NÚMERO (#2331): o canal pode ter modo próprio e um atendente de
   // destino padrão. Número sem regra (policy ausente ou colunas nulas) cai no

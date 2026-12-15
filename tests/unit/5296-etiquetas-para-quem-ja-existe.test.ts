@@ -118,11 +118,10 @@ function banco(estado: Estado) {
     const q = {
       select: () => q,
       insert: (linha: Record<string, unknown>) => {
-        inserido = {
-          ...(linha as unknown as Linha),
-          id: `contato-${estado.contatos.length + 1}`,
-          is_merged_into: null,
-        };
+        inserido = contato(`contato-${estado.contatos.length + 1}`, {
+          ...linha,
+          email_normalized: typeof linha.email === "string" ? linha.email.toLowerCase() : null,
+        });
         estado.contatos.push(inserido);
         return q;
       },
@@ -336,6 +335,59 @@ describe("#5296 — importar CSV acrescentando etiquetas a quem já existe", () 
     });
     expect(estado.contatos).toHaveLength(1);
     expect(estado.contatos[0]!.tags).toEqual(["cliente", "importado"]);
+  });
+
+  it.each([
+    ["telefone", PHONE, PHONE],
+    ["email", "ana@example.com", "ANA@example.com"],
+  ])("merges tags once for a new contact repeated by %s in the same batch", async (field, first, repeat) => {
+    const estado = estadoNovo();
+    banco(estado);
+
+    const { data } = await importar(
+      [`Ana,${first},cliente`, `Ana,${repeat},vip`, `Ana,${repeat},vip`],
+      { cabecalho: `nome,${field},tags`, acrescentar: true },
+    );
+
+    expect(estado.contatos).toHaveLength(1);
+    expect(estado.contatos[0]!.tags).toEqual(["cliente", "vip"]);
+    expect(data).toMatchObject({
+      imported: 1,
+      tagged_existing: 1,
+      tags_added: 1,
+      skipped_duplicates: 1,
+      errors: [],
+    });
+    expect(estado.updates).toHaveLength(1);
+    const events = estado.rpcsDoServico.filter((r) => r.params.p_event_type === "contact.tag_added");
+    expect(events).toHaveLength(1);
+    expect(events[0]!.params).toMatchObject({
+      p_entity_id: estado.contatos[0]!.id,
+      p_payload: { added_tags: ["vip"], tags: ["cliente", "vip"] },
+    });
+  });
+
+  it("prefers the phone inserted earlier in the batch over another contact's email", async () => {
+    const estado = estadoNovo([contato(EXISTENTE, { email_normalized: "bia@example.com" })]);
+    banco(estado);
+
+    await importar([`Ana,${PHONE},,cliente`, `Ana,${PHONE},bia@example.com,vip`], {
+      cabecalho: "nome,telefone,email,tags",
+      acrescentar: true,
+    });
+
+    expect(estado.contatos.map((c) => c.tags)).toEqual([[], ["cliente", "vip"]]);
+  });
+
+  it("still skips repeated rows for new contacts when the option is off", async () => {
+    const estado = estadoNovo();
+    banco(estado);
+
+    const { data } = await importar([`Ana,${PHONE},cliente`, `Ana,${PHONE},vip`]);
+
+    expect(data).toEqual({ total_linhas: 2, imported: 1, skipped_duplicates: 1, errors: [] });
+    expect(estado.contatos.map((c) => c.tags)).toEqual([["cliente"]]);
+    expect(estado.updates).toHaveLength(0);
   });
 
   it("etiqueta repetida na planilha não duplica no contato", async () => {

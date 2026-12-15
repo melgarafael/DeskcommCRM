@@ -73,8 +73,11 @@ export interface ContatoLiberadoParaEnvio {
 
 interface ContatoDoContexto {
   id: string;
+  is_anonymized?: boolean;
+  is_personal?: boolean;
   is_blocked?: boolean;
   phone_number?: string | null;
+  social_identity?: string | null;
   consent?: unknown;
 }
 
@@ -98,4 +101,57 @@ export function checarGuardasDeContato(
   // `granted: false` da ficha: `lib/lgpd/recusa-registrada.ts`.
   if (recusaRegistrada(contact.consent)) return { ok: false, reason: "consent_declined" };
   return { ok: true, contact: { id: contact.id, phone_number: contact.phone_number } };
+}
+
+/**
+ * A MESMA guarda, SEM exigir telefone (#5932).
+ *
+ * A resposta privada do Instagram alcança quem comentou pelo id da conta social,
+ * não por um número — e o comentário nasce sem telefone. Reusar
+ * `checarGuardasDeContato` faria a ação nunca disparar (`no_phone` em 100% dos
+ * casos), que é o oposto do que ela existe para fazer.
+ *
+ * O que NÃO muda: contato inexistente, bloqueado e recusa registrada continuam
+ * barrando. É a régua de conformidade compartilhada, não uma lista nova.
+ */
+export type MotivoDeBloqueioSemTelefone =
+  | "no_contact"
+  | "contato_anonimizado"
+  | "contato_pessoal"
+  | "contact_blocked"
+  | "consent_declined";
+
+export type ResultadoDaGuardaSemTelefone =
+  | {
+      ok: true;
+      contact: { id: string; phone_number: string | null; social_identity: string | null };
+    }
+  | { ok: false; reason: MotivoDeBloqueioSemTelefone };
+
+export function checarGuardasDoContatoSemTelefone(
+  contact: ContatoDoContexto | undefined,
+): ResultadoDaGuardaSemTelefone {
+  if (!contact) return { ok: false, reason: "no_contact" };
+  // LGPD: a ficha anonimizada não é mais a pessoa que comentou. O comentário
+  // continua na tabela (a chave de reentrega precisa dele), mas o direito ao
+  // apagamento vence a automação que estava na fila.
+  if (contact.is_anonymized) return { ok: false, reason: "contato_anonimizado" };
+  if (contact.is_personal) return { ok: false, reason: "contato_pessoal" };
+  if (contact.is_blocked) return { ok: false, reason: "contact_blocked" };
+  if (recusaRegistrada(contact.consent)) return { ok: false, reason: "consent_declined" };
+  return {
+    ok: true,
+    contact: {
+      id: contact.id,
+      phone_number: contact.phone_number ?? null,
+      social_identity: contact.social_identity ?? null,
+    },
+  };
+}
+
+/** A mesma guarda, a partir do contexto do motor (compatibilidade das chamadas antigas). */
+export function checarGuardasDeContatoSemTelefone(
+  ctx: Pick<ActionCtx, "context">,
+): ResultadoDaGuardaSemTelefone {
+  return checarGuardasDoContatoSemTelefone(ctx.context.contact as ContatoDoContexto | undefined);
 }

@@ -9,7 +9,8 @@ vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 
-import { ORG_ID, OUTRA_ORG, PIPE, authOk, funilRow, makeDb, negocio } from "@/tests/helpers/stages-db-double";
+import { camposDoFunil } from "@/lib/leads/campos-do-funil";
+import { ORG_ID, OUTRA_ORG, PIPE, authOk, funilRow, makeDb, negocio, type Registro } from "@/tests/helpers/stages-db-double";
 
 const OUTRO = "55555555-5555-4555-8555-555555555555";
 const TERCEIRO = "66666666-6666-4666-8666-666666666666";
@@ -177,11 +178,15 @@ describe("PATCH /api/v1/pipelines/[id]", () => {
   /**
    * OS ATALHOS DO CARD NÃO ENTRAM POR AQUI (issue #3487) — e a recusa é 422.
    *
-   * A porta de escrita do `settings` do funil é UMA (`updatePipelineConfig`,
-   * validada por `pipelineConfigPatchSchema`, que recusa `javascript:`). Esta
-   * rota é `.strict()` e não conhece a chave: um cliente que tente gravar o
-   * atalho por aqui recebe 422 e **nenhuma escrita** — o que fecha a segunda
-   * porta em vez de abrir uma paralela, que é como dois caminhos divergem.
+   * A porta de escrita do `settings` do funil continua sendo UMA
+   * (`updatePipelineConfig`, validada por `pipelineConfigPatchSchema`, que recusa
+   * `javascript:`). Esta rota é `.strict()` e não conhece a chave: um cliente que
+   * tente gravar o atalho por aqui recebe 422 e **nenhuma escrita**.
+   *
+   * A #4043 abriu uma porta ESTREITA e nomeada (`ordem_dos_campos`), e não uma
+   * paralela: ela só permuta as chaves que já existem, com os objetos que já
+   * estão gravados — não cria, não apaga e não reescreve atributo. `atalhos`
+   * continua fora porque é CONTEÚDO, e conteúdo passa pela régua da action.
    */
   it("tentar gravar `atalhos` por esta rota → 422 e nenhuma escrita", async () => {
     authOk();
@@ -452,6 +457,238 @@ describe("DELETE /api/v1/pipelines/[id]", () => {
     expect(msg).toMatch(/1 negócio/);
     expect(msg).toMatch(/já está no arquivo/i);
     expect(msg).not.toMatch(/Arquive em vez de excluir/);
+    expect(db.escritas).toEqual([]);
+  });
+});
+
+
+/**
+ * A ORDEM DOS CAMPOS PELA API (#4043).
+ *
+ * O defeito que estes testes trancam: o `PATCH` era `.strict()` e não conhecia
+ * `settings`, então reordenar campo por integração (ou por token) só era
+ * possível removendo e recriando o campo — perdendo opções (297 e 756 no
+ * relato), `mostrar_quando`, `obrigatorio_em`, `allow_new` e `multiple`.
+ *
+ * A porta que se abre é ESTREITA de propósito: `ordem_dos_campos` é a lista das
+ * CHAVES na ordem nova, não o objeto do campo. Não há como criar, apagar nem
+ * reescrever atributo por aqui — só permutar o que já existe. Permutação que
+ * não seja EXATA (chave inventada, campo ausente, chave repetida) é recusada
+ * com 400 e sem escrita, e não uma lista truncada gravada em silêncio.
+ */
+describe("PATCH /api/v1/pipelines/[id] — ordem dos campos personalizados (#4043)", () => {
+  /** O caso do relato, reduzido: três campos e o de destino cheio de atributo. */
+  const CLIENTE = { key: "cliente", label: "Cliente", type: "text" };
+  const DESTINO = {
+    key: "destino",
+    label: "Destino",
+    type: "searchable_select",
+    allow_new: true,
+    multiple: true,
+    escopo: "negocio",
+    options: [
+      { value: "nyc", label: "Nova York", aliases: ["NY", "NYC"] },
+      { value: "lis", label: "Lisboa" },
+    ],
+    mostrar_quando: {
+      modo: "qualquer",
+      condicoes: [
+        { campo: "tipo", operador: "igual", valor: "Pacote" },
+        { campo: "tipo", operador: "igual", valor: "Aéreo" },
+      ],
+    },
+    obrigatorio_em: { etapas: [PIPE], ao_ganhar: true },
+  };
+  const HOSPEDAGEM = {
+    key: "hospedagem",
+    label: "Hospedagem",
+    type: "select",
+    options: [{ value: "hotel-a", label: "Hotel A" }],
+  };
+
+  const funilComCampos = () =>
+    funilRow({
+      id: OUTRO,
+      name: "Clínica",
+      slug: "clinica",
+      position: 2000,
+      // `reabertura` fica ao lado de `fields` de propósito: a escrita da ordem
+      // não pode apagar as outras chaves do `settings`.
+      settings: { fields: [CLIENTE, DESTINO, HOSPEDAGEM], reabertura: { ativa: true } },
+    });
+
+  const comCampos = () => [doisFunis()[0]!, funilComCampos()];
+
+  /** O `settings` que a rota mandou gravar. */
+  function settingsGravado(db: Registro): { fields: Array<Record<string, unknown>>; reabertura?: unknown } {
+    const patch = db.escritas[0]?.patch;
+    if (!patch || Array.isArray(patch)) throw new Error("nenhuma escrita de settings saiu");
+    return patch.settings as { fields: Array<Record<string, unknown>>; reabertura?: unknown };
+  }
+
+  it("grava a ordem nova, preserva cada atributo e o card passa a ler nessa ordem", async () => {
+    authOk();
+    const db = makeDb({ pipelines: comCampos() });
+    const { PATCH } = await import("./route");
+
+    const res = await PATCH(reqPatch({ ordem_dos_campos: ["hospedagem", "destino", "cliente"] }), ctx());
+    expect(res.status).toBe(200);
+
+    // UMA escrita, um UPDATE: recriar o campo seria um delete+insert com opção
+    // nova, e é justamente o contorno que a issue pede para acabar.
+    expect(db.escritas).toHaveLength(1);
+    expect(db.escritas[0]).toMatchObject({ tipo: "update", table: "crm_pipelines" });
+    expect(db.escritas[0]?.filtros).toContainEqual(["organization_id", ORG_ID]);
+
+    const gravado = settingsGravado(db);
+    expect(gravado.fields.map((f) => f.key)).toEqual(["hospedagem", "destino", "cliente"]);
+    // Byte a byte: opções com apelido, `mostrar_quando` com duas condições,
+    // `obrigatorio_em`, `allow_new`, `multiple` e `escopo` seguem idênticos.
+    expect(gravado.fields[1]).toEqual(DESTINO);
+    // O resto do `settings` não foi tocado.
+    expect(gravado.reabertura).toEqual({ ativa: true });
+
+    // E o card: ele desenha na ordem do array, lida por `camposDoFunil`.
+    const linha = db.tabelas.crm_pipelines.find((p) => p.id === OUTRO);
+    expect(camposDoFunil(linha?.settings as Record<string, unknown>).map((c) => c.key)).toEqual([
+      "hospedagem",
+      "destino",
+      "cliente",
+    ]);
+  });
+
+  it("ordem em que o card já estava é aceita — reenviar a mesma ordem não é erro", async () => {
+    authOk();
+    makeDb({ pipelines: comCampos() });
+    const { PATCH } = await import("./route");
+    const res = await PATCH(reqPatch({ ordem_dos_campos: ["cliente", "destino", "hospedagem"] }), ctx());
+    expect(res.status).toBe(200);
+  });
+
+  it("chave inventada → 400, citando a chave, e nenhuma escrita", async () => {
+    authOk();
+    const db = makeDb({ pipelines: comCampos() });
+    const { PATCH } = await import("./route");
+    const res = await PATCH(
+      reqPatch({ ordem_dos_campos: ["hospedagem", "cliente", "cruzeiro"] }),
+      ctx(),
+    );
+
+    expect(res.status).toBe(400);
+    const msg = (await res.json()).error.message as string;
+    expect(msg).toContain("cruzeiro");
+    // Gravar assim criaria um lugar para um campo que não existe e o card
+    // passaria a desenhar nada ali.
+    expect(db.escritas).toEqual([]);
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("campo deixado de fora → 400: a ordem não pode APAGAR campo", async () => {
+    authOk();
+    const db = makeDb({ pipelines: comCampos() });
+    const { PATCH } = await import("./route");
+    const res = await PATCH(reqPatch({ ordem_dos_campos: ["hospedagem", "cliente"] }), ctx());
+
+    expect(res.status).toBe(400);
+    const msg = (await res.json()).error.message as string;
+    // Sem esta guarda, "destino" sumiria do `settings.fields` — e o valor já
+    // gravado nos negócios ficaria sem definição no card.
+    expect(msg).toContain("destino");
+    expect(db.escritas).toEqual([]);
+  });
+
+  it("ordem vazia num funil com campos → 400 (não é 'apague todos')", async () => {
+    authOk();
+    const db = makeDb({ pipelines: comCampos() });
+    const { PATCH } = await import("./route");
+    expect((await PATCH(reqPatch({ ordem_dos_campos: [] }), ctx())).status).toBe(400);
+    expect(db.escritas).toEqual([]);
+  });
+
+  it("chave repetida na ordem → 400: dois campos não ocupam a mesma posição", async () => {
+    authOk();
+    const db = makeDb({ pipelines: comCampos() });
+    const { PATCH } = await import("./route");
+    const res = await PATCH(
+      reqPatch({ ordem_dos_campos: ["destino", "destino", "cliente"] }),
+      ctx(),
+    );
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.message).toContain("destino");
+    expect(db.escritas).toEqual([]);
+  });
+
+  it("funil sem campo personalizado → 400 legível, sem escrita", async () => {
+    authOk();
+    // O funil padrão da org nasce SEM `settings.fields` — é o caso de quem nunca
+    // abriu o editor de campos.
+    const db = makeDb({ pipelines: comCampos() });
+    const { PATCH } = await import("./route");
+    const res = await PATCH(reqPatch({ ordem_dos_campos: ["cliente"] }, PIPE), ctx(PIPE));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.message).toMatch(/não tem campos personalizados/i);
+    expect(db.escritas).toEqual([]);
+  });
+
+  it("funil de OUTRA organização → 404 e nenhuma escrita", async () => {
+    authOk();
+    const alheio = { ...funilComCampos(), organization_id: OUTRA_ORG };
+    const db = makeDb({ pipelines: [doisFunis()[0]!, alheio] });
+    const { PATCH } = await import("./route");
+    const res = await PATCH(reqPatch({ ordem_dos_campos: ["cliente", "destino", "hospedagem"] }), ctx());
+
+    // 404, e não 403: dizer "existe, mas não é seu" já vaza a existência.
+    expect(res.status).toBe(404);
+    expect(db.escritas).toEqual([]);
+  });
+
+  it("reordenar junto com renomear sai numa ÚNICA escrita", async () => {
+    authOk();
+    const db = makeDb({ pipelines: comCampos() });
+    const { PATCH } = await import("./route");
+    const res = await PATCH(
+      reqPatch({ name: "Consultório", ordem_dos_campos: ["destino", "cliente", "hospedagem"] }),
+      ctx(),
+    );
+
+    expect(res.status).toBe(200);
+    expect(db.escritas).toHaveLength(1);
+    expect(db.escritas[0]?.patch).toMatchObject({ name: "Consultório" });
+    expect(settingsGravado(db).fields.map((f) => f.key)).toEqual([
+      "destino",
+      "cliente",
+      "hospedagem",
+    ]);
+  });
+
+  it("a auditoria registra a ORDEM, não as opções dos campos", async () => {
+    authOk();
+    makeDb({ pipelines: comCampos() });
+    const { PATCH } = await import("./route");
+    await PATCH(reqPatch({ ordem_dos_campos: ["hospedagem", "cliente", "destino"] }), ctx());
+
+    type MetadataDeAuditoria = {
+      pedido?: unknown;
+      updates?: Array<{ patch: Record<string, unknown> }>;
+    };
+    const chamada = vi.mocked(audit).mock.calls.at(-1)?.[0];
+    const metadata = chamada?.metadata as MetadataDeAuditoria | undefined;
+
+    expect(metadata?.pedido).toMatchObject({
+      ordem_dos_campos: ["hospedagem", "cliente", "destino"],
+    });
+    // A linha de auditoria diz O QUE mudou. Duplicar ali as 756 opções do campo
+    // encheria a tabela para responder a mesma pergunta que a ordem já responde.
+    expect(metadata?.updates?.every((u) => u.patch.settings === undefined)).toBe(true);
+  });
+
+  it("ordem com chave fora da régua de chave de campo → 422 do schema, sem escrita", async () => {
+    authOk();
+    const db = makeDb({ pipelines: comCampos() });
+    const { PATCH } = await import("./route");
+    // A chave é a mesma régua do `customFieldSchema`: não é nome livre.
+    const res = await PATCH(reqPatch({ ordem_dos_campos: ["destino", "com espaço"] }), ctx());
+    expect(res.status).toBe(422);
     expect(db.escritas).toEqual([]);
   });
 });

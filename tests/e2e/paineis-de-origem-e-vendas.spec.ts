@@ -83,7 +83,10 @@ test("gestor encontra a origem registrada, filtra e abre a ficha do contato", as
     await page.getByRole("link", { name: /Conversas e vendas/ }).click();
     await aplicarPeriodo(page, "/app/analise/conversas", dia, "Aplicar");
     await expect(page.getByRole("heading", { name: "Funil da jornada de compra" })).toBeVisible();
-    await expect(page.getByText(/R\$\s*200,00/)).toBeVisible();
+    // Escopado ao <main>: na troca de período, a árvore anterior pode seguir
+    // montada fora dele por um instante, e o getByText solto achava dois
+    // cartões "R$ 200,00" (strict mode não espera, reprova na hora).
+    await expect(page.getByRole("main").getByText(/R\$\s*200,00/)).toBeVisible();
     await expect(page.getByText("50%", { exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: "Baixar CSV" })).toHaveAttribute("download", /^conversas-e-vendas-/);
     await info.attach("conversas-e-vendas", { body: await page.screenshot(), contentType: "image/png" });

@@ -8,6 +8,7 @@ import {
   EnvelopeSimple,
   FlowArrow,
   Funnel,
+  InstagramLogo,
   Kanban,
   ListChecks,
   PaperPlaneTilt,
@@ -83,6 +84,11 @@ export const VISUAL_DA_ACAO: Record<ActionType, VisualDaCaixa> = {
   // gesto tira a conversa da frente (a família do "Tarefa interna", não a das
   // mensagens).
   archive_conversation: { icon: Archive, paleta: "Arquivar conversa", ...AVISO },
+  // #5932 — a caixa que fala no PRIVADO do Instagram. Fica fora da paleta
+  // nesta entrega: `acaoOferecida` exige o gatilho de comentário, e o canvas
+  // ainda não tem o recorte de posts/palavras — a ação entra na lista e na
+  // regra já salva, não como opção nova do desenho.
+  reply_private_comment: { icon: InstagramLogo, paleta: "Responder no privado", ...SUCESSO },
 };
 
 /** A ordem da paleta: a mesma do seletor "Adicionar ação" do editor de hoje. */

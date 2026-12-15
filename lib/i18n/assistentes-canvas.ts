@@ -1,5 +1,18 @@
 export const TEXTOS_ASSISTENTES_CANVAS = {
+  "Reiniciar conversa do assistente": { es: "Reiniciar la conversación del asistente" },
+  "Abrir Assistente do CRM": { es: "Abrir asistente del CRM" },
+  "Fechar Assistente do CRM": { es: "Cerrar asistente del CRM" },
+  "Perguntar ao Assistente sobre esta conversa": {
+    es: "Preguntar al asistente sobre esta conversación",
+  },
+  "Pergunte sobre esta tela...": { es: "Pregunta sobre esta pantalla..." },
+  "Registros da Inbox": { es: "Registros de la bandeja de entrada" },
+  "Manual do produto": { es: "Manual del producto" },
   "Não consegui atender esta solicitação.": { es: "No pude atender esta solicitud." },
+  "Pergunte ou peça alterações no fluxo...": { es: "Pregunta o pide cambios en el flujo..." },
+  "Pergunte ou peça alterações na automação...": {
+    es: "Pregunta o pide cambios en la automatización...",
+  },
   "Sua mensagem": { es: "Tu mensaje" },
   "Muitas solicitações. Tente novamente em instantes.": {
     es: "Demasiadas solicitudes. Inténtalo de nuevo en unos instantes.",
@@ -88,9 +101,6 @@ export const TEXTOS_ASSISTENTES_CANVAS = {
   "Pedido para a IA": { es: "Solicitud para la IA" },
   "O rascunho mudou. Repita o pedido para usar a versão atual.": {
     es: "El borrador cambió. Repite la solicitud para usar la versión actual.",
-  },
-  "Pergunte ou peça alterações no rascunho...": {
-    es: "Pregunta o solicita cambios en el borrador...",
   },
   "Histórico indisponível nesta empresa.": { es: "Historial no disponible en esta empresa." },
   "Recolher conversa": { es: "Contraer conversación" },

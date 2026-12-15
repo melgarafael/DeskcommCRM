@@ -50,6 +50,7 @@ import { canalDesativado } from "@/lib/channels/desativado";
 import { botoesDaDefinicao } from "@/lib/channels/botoes-da-definicao";
 import { conferirDefinicao } from "@/lib/channels/conferir-definicao";
 import { publicarSaida } from "@/lib/channels/webchat/saidas-ao-vivo";
+import { conversaSemMensagemAnterior } from "@/lib/messaging/abre-conversa";
 import { CHAVE_DOS_BOTOES_DO_MODELO } from "@/lib/messaging/botoes-do-modelo";
 import { CHAVE_DO_NOME_DA_INTEGRACAO } from "@/lib/messaging/nome-da-integracao";
 import {
@@ -101,7 +102,8 @@ import {
 import { emitirFalhaDeEntrega } from "@/lib/messaging/falha-de-entrega";
 import { previaDaMensagem } from "@/lib/messaging/previa-da-mensagem";
 import { recebidasQueARespostaLe } from "@/lib/messaging/recebidas-a-ler";
-import { canalMarcaLidasPorMensagem, notaDeVozDoCanal } from "@/lib/channels/capabilities";
+import { canalMarcaLidasPorMensagem, capacidadesDeMidiaDoCanal, notaDeVozDoCanal } from "@/lib/channels/capabilities";
+import { CHAVE_DA_NOTA_DE_VIDEO, tipoDoEnvioNoCanal } from "@/lib/messaging/media/enviar-como";
 import { mascararTextoRetido, perfisDoTextoRetido } from "@/lib/messaging/texto-retido";
 import { pedirReenvioDoDesacelerado, reenvioDesaceleradoAtende } from "@/lib/messaging/reenvio-desacelerado";
 import { esperaPedidaPeloCanal } from "@/lib/channels/erro-da-plataforma";
@@ -773,6 +775,26 @@ export async function sendMessageHandler(
   };
   const c = conv as unknown as Joined;
 
+  // FIGURINHA E NOTA DE VÍDEO: quem decide é o CANAL desta conversa, antes de a
+  // linha existir — a linha grava o que de fato sai. Sem a capacidade, a
+  // figurinha vira imagem e a bolinha vira vídeo comum; figurinha que não é
+  // WEBP também vira imagem; nunca recusa
+  // (`lib/messaging/media/enviar-como.ts`). Os outros tipos passam intactos.
+  {
+    const efetivo = tipoDoEnvioNoCanal(
+      input.type,
+      input.como_nota_de_video,
+      capacidadesDeMidiaDoCanal(c.channel_sessions?.provider ?? DEFAULT_CHANNEL_PROVIDER),
+      input.media_mime,
+    );
+    const { como_nota_de_video: _pedido, ...semNota } = input;
+    input = {
+      ...semNota,
+      type: efetivo.type,
+      ...(efetivo.comoNotaDeVideo ? { como_nota_de_video: true } : {}),
+    };
+  }
+
   if (c.contacts?.is_blocked) {
     throw new ApiError(
       403,
@@ -1407,6 +1429,19 @@ export async function sendMessageHandler(
         })
       : [];
 
+  // ─── #5893: a conversa nasce AQUI? ────────────────────────────────────────
+  //
+  // A marca vai na GRAVAÇÃO porque este é o único ponto por onde passam tela,
+  // token, MCP e IA — e a régua do aviso de ritmo precisa do total inteiro, não
+  // só do que saiu da tela. A conta é uma leitura indexada por conversa e
+  // acontece ANTES do insert (é a própria definição: "sem mensagem anterior").
+  // Falha de leitura grava `false`: nunca marca por omissão. O porquê inteiro
+  // está em `lib/messaging/abre-conversa.ts`.
+  const abreConversa = await conversaSemMensagemAnterior(supabase, {
+    organizationId: c.organization_id,
+    conversationId: c.id,
+  });
+
   const insertRow = {
     ...(ctx.internalMessageId ? { id: ctx.internalMessageId } : {}),
     organization_id: c.organization_id,
@@ -1419,6 +1454,11 @@ export async function sendMessageHandler(
     type: input.type,
     direction: "outbound" as const,
     status: "queued",
+    // #5893 — a primeira mensagem desta conversa. É a régua do aviso de ritmo
+    // por conexão (`ritmo-de-conversas-novas`); nada no envio lê esta coluna
+    // para decidir, e é de propósito: o aviso alerta. Resposta nunca marca
+    // (a mensagem recebida já estava aqui antes).
+    abre_conversa: abreConversa,
     body: input.body ?? null,
     media_url: input.media_url ?? null,
     media_mime: input.media_mime ?? null,
@@ -1458,6 +1498,9 @@ export async function sendMessageHandler(
       // não escolhe como a própria chamada aparece na conversa.
       ...(nomeDaIntegracao ? { [CHAVE_DO_NOME_DA_INTEGRACAO]: nomeDaIntegracao } : {}),
       ...(ehInstitucional ? { [CHAVE_DO_MODO_DE_ENVIO]: MODO_DE_ENVIO_INSTITUCIONAL } : {}),
+      // A nota de vídeo que o canal honrou (`tipoDoEnvioNoCanal`, acima): é o
+      // registro de COMO o vídeo saiu — o `type` continua `video`.
+      ...(input.como_nota_de_video ? { [CHAVE_DA_NOTA_DE_VIDEO]: true } : {}),
       // O MESMO formato da menção recebida (`lib/messaging/mencoes-de-grupo.ts`):
       // a bolha resolve as duas pela mesma função, sem caminho novo (#5879).
       ...(mencoesDoEnvio.length > 0 ? { [CHAVE_DAS_MENCOES]: mencoesDoEnvio } : {}),
@@ -1820,6 +1863,7 @@ export async function sendMessageHandler(
             mime: input.media_mime ?? "application/octet-stream",
             filename,
             caption: corpoDoCanal(input.body ?? null),
+            ...(input.como_nota_de_video ? { comoNotaDeVideo: true } : {}),
           },
           // O id que a PLATAFORMA conhece, lido da linha citada agora — não uma
           // cópia guardada no envio, que poderia divergir da linha.
@@ -1893,6 +1937,7 @@ export async function sendMessageHandler(
             mime: mimeDoEnvio,
             filename: nomeDoDocumento,
             caption: corpoDoCanal(input.body ?? null),
+            ...(input.como_nota_de_video ? { comoNotaDeVideo: true } : {}),
           },
           replyToExternalId: citada?.external_id ?? null,
           ...lidas,
