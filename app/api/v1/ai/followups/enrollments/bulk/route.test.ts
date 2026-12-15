@@ -203,7 +203,7 @@ describe("POST .../enrollments/bulk — lead_ids resolvidos na organização (#5
     // A inscrição recebe o CONTATO resolvido, não o id do negócio.
     expect(mocks.enroll).toHaveBeenCalledTimes(2);
     const contatosInscritos = mocks.enroll.mock.calls.map(
-      (chamada: Array<{ contactId: string }>) => chamada[1].contactId,
+      (chamada: Array<{ contactId: string }>) => chamada[1]!.contactId,
     );
     expect(contatosInscritos).toEqual(CONTATOS);
     expect(body.data.itens.map((i) => i.contact_id)).toEqual(CONTATOS);
