@@ -65,6 +65,47 @@ const DIR_MIGRATIONS = path.join(process.cwd(), "supabase", "migrations");
  * dado existente faz o `update.sh` de um clone quebrar no meio.
  */
 const REMOCOES_DELIBERADAS: Record<string, { valores: string[]; porque: string }> = {
+  "20261213225413_9714_loja_integrada_como_provedor.sql::webhook_events_log_provider_check": {
+    valores: ["olx"],
+    porque:
+      "NÃO é remoção de propósito: a 9714 (Loja Integrada, #5315) copiou a lista da " +
+      "constraint de quem escreveu a migration, e essa lista já não tinha o `olx` que a " +
+      "9422 (#2927) pôs ali. Diferente das três entradas de encontro de branches abaixo, " +
+      "este buraco EXISTE na `main` sozinha: a cadeia aplicada em ordem perde `olx` e o " +
+      "arquivo do corpo cru do aviso da OLX passa a bater 23514, calado — a mesma falha " +
+      "silenciosa que a 9422 descrevia. O `baseline` da `main` perdeu o valor junto, então " +
+      "as duas rotas de schema concordavam no erro e nenhuma cerca acusava. A forward-fix é " +
+      "a 9717 (`olx_no_vocabulario_do_log`), escrita DEPOIS de qualquer 9716 candidata e " +
+      "reafirmando os doze valores com `olx` de volta; na mesma árvore o bloco único do " +
+      "`baseline` volta a listar `olx`. Editar a 9714 é proibido (já aplicada em instalação " +
+      "real), e por isso a perda fica declarada aqui com o estado final do vocabulário " +
+      "restaurado nos dois caminhos.",
+  },
+  "20261124190725_9471_canal_chat_no_site.sql::conversations_channel_check": {
+    valores: ["olx"],
+    porque:
+      "NÃO é remoção de propósito: é o ENCONTRO de duas branches represadas, " +
+      "mecanicamente igual à 0312 acima. A 9471 (chat no site, Spec 36) reconstruiu " +
+      "`conversations_channel_check` a partir do estado que a `main` enxergava, sem o " +
+      "`olx` que a 9422 (#2927) acrescentou no ramo do canal da OLX. Na `main` sozinha " +
+      "a 9471 não remove nada; o buraco só existe na árvore em que as duas se " +
+      "encontram. A forward-fix é a 9531 " +
+      "(`canal_olx_no_vocabulario_da_cadeia`), que reafirma a UNIÃO medida: os " +
+      "canais de hoje na `main` mais o `olx`. O estado FINAL da cadeia tem o valor de " +
+      "volta, então nenhum clone fica sem ele — e editar a 9471 é proibido, porque já " +
+      "foi aplicada. Coberto pelo teste de banco do vocabulário de canal das conversas.",
+  },
+  "20261129170142_9520_canal_tiktok.sql::conversations_channel_check": {
+    valores: ["olx"],
+    porque:
+      "MESMA classe, segunda ocorrência no mesmo ramo: a 9520 (canal do TikTok, A21) " +
+      "reconstruiu `conversations_channel_check` a partir do vocabulário da `main`, que " +
+      "não tem o `olx` da 9422 (#2927). Na `main` sozinha ela não remove nada; o buraco " +
+      "só existe na árvore em que o canal da OLX e o canal do TikTok se encontram. A " +
+      "forward-fix é a 9531 (`canal_olx_no_vocabulario_da_cadeia`), escrita DEPOIS da " +
+      "9520 e repetindo os sete canais, `olx` e `tiktok` inclusive. Editar a 9520 é " +
+      "proibido (já aplicada), e por isso a remoção fica declarada aqui.",
+  },
   "20260918231000_0312_aviso_de_followup_sem_agente.sql::agent_inbox_items_kind_check": {
     valores: ["aviso_de_caso_nao_entregue"],
     porque:
