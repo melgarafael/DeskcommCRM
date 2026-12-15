@@ -90118,6 +90118,13 @@ revoke execute on function public.fn_conversation_patch(uuid, uuid, jsonb, jsonb
 grant execute on function public.fn_conversation_patch(uuid, uuid, jsonb, jsonb, jsonb, jsonb)
   to authenticated, service_role;
 
+-- ---- modelo de proposta pode dispensar a tabela de itens e as condições (migration 9720) ----
+-- Espelho de supabase/migrations/20261215020507_9720_modelo_proposta_itens_opcionais.sql.
+-- As duas colunas nascem `true`: os modelos existentes seguem mostrando e exigindo itens.
+alter table public.proposal_templates
+  add column if not exists mostrar_itens boolean not null default true,
+  add column if not exists mostrar_condicoes boolean not null default true;
+
 -- ---- anonimizar alcança as fichas fundidas: a cascata (migration 9243) ----
 -- Espelho de supabase/migrations/20261107120001_9243_anonimizar_alcanca_fichas_fundidas.sql.
 -- O bloco de dados está no fim do arquivo: precisa de todos os gatilhos de anonimização criados.
@@ -101605,9 +101612,4 @@ create policy tenant_isolation_contacts_read on public.contacts
 -- divergente de novo, e a próxima seria a que quebra.
 do $f$ begin perform public.fn_normalizar_posse_do_public(); end $f$;
 
-notify pgrst, 'reload schema';
--- Modelo de proposta: preserva itens e condições nos modelos existentes.
-alter table public.proposal_templates
-  add column if not exists mostrar_itens boolean not null default true,
-  add column if not exists mostrar_condicoes boolean not null default true;
 notify pgrst, 'reload schema';
