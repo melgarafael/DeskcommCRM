@@ -8,6 +8,180 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.150.0] — 2026-12-14
+
+### Adicionado
+
+- **Responder ao lead sem sair do funil, numa janela de conversa por cima do quadro** No quadro do funil, clicar na prévia da conversa de um card (ou em "Abrir conversa") abre agora uma janela no canto inferior direito, por cima do quadro, com o nome e o número do contato, o histórico da conversa e a mesma caixa de resposta do Inbox: texto, áudio, anexos e respostas rápidas com "/". A janela pode ser minimizada, sem perder o que já foi digitado, e fechada: o quadro continua exatamente como estava, com a mesma rolagem, os mesmos filtros e o mesmo funil. A conversa completa continua a um clique, pelo botão do cabeçalho da janela ou com Ctrl/⌘+clique na prévia, que abre o Inbox em outra aba. Nada muda fora do funil, e nada precisa ser configurado. Crédito: @leonicolodimilennials-glitch.
+
+### Alterado
+
+- **O atendimento de quem pede uma pessoa ou pede para parar passa a morar num módulo próprio** Quando o cliente pede uma pessoa, ou pede para parar de receber mensagens, o agente avisa o cliente e passa a conversa para a equipe, sem chamar a IA. Essas duas regras saíram do arquivo principal do atendimento para a pasta `portoes/`. Elas continuam iguais, na mesma ordem e com os mesmos textos: a mudança é só de organização do código, com testes que conferem cada uma no banco. Não há ação para quem opera a VPS.
+
+  Contribuição de @angelusbr (#636).
+
+- **O que a IA sabe da agenda durante uma resposta passa a morar num lugar só** Enquanto responde, o agente guarda o que consultou na agenda: se alguma ferramenta já rodou, os horários que ela devolveu, o que foi marcado, o fuso, os compromissos que o cliente já tem e quantas vezes um horário sem origem foi barrado. Essas anotações saíram do arquivo principal do turno para um módulo próprio, na pasta `estado/`. O atendimento continua igual, com as mesmas regras e os mesmos avisos: a mudança é só de organização do código. Não há ação para quem opera a VPS.
+
+  Contribuição de @angelusbr (#636).
+
+- **A atualização feita por SSH diz que a versão da tela confirma no próximo heartbeat** Numa atualização rodada à mão no servidor (`bash hostgator-setup-kit/update.sh --to <tag>`), o
+  `current_version` do banco **não** é escrito por este script: quem renova o retrato do host é o
+  `agent.sh`, que é o **pai** da execução quando a atualização vem do painel. Pela linha de comando não
+  há ninguém para gravar até o cron do host (`*/5`) rodar — e nesses minutos o painel oferece a versão
+  que já está no ar, embora a atualização tenha terminado com sucesso.
+
+  A mensagem final passa a nomear isso, **só no caminho de fora**: o `update.sh` já sabe distinguir os
+  dois casos pelo cadeado (`$TRAVA_PROPRIA`), então quem atualiza pelo painel não vê a frase — lá ela
+  não se aplica, porque o próprio painel cobre essa janela: enquanto o heartbeat não chega, ele assume a
+  versão do run que terminou bem (`lib/system/update-run.ts`). Não há mudança de comportamento
+  nem de estado: é uma linha de saída, no mesmo lugar onde o arquivo já avisa sobre o build local e
+  sobre o pin que faltava.
+
+  Medido em duas janelas reais nesta VPS (`1.147.0` e `1.148.0`): depois do update por SSH o
+  `system_version` ficou uma release atrás até `agent.sh` ser chamado, e `bash hostgator-setup-kit/agent.sh`
+  da raiz do projeto (`rc=0`, silencioso) confirmou em ~15 s. Relaciona-se ao #1101 pela superfície (a
+  tela afirmando versão que não corresponde ao que roda), mas não é o mesmo caso: lá o heartbeat **para**
+  por dias, aqui é a janela normal de até 5 minutos.
+
+  Contribuição de @webtecnica.
+
+### Corrigido
+
+- **O radar de risco mostra o negócio assim que uma etapa curta esfria** Numa etapa com janela de quatro horas, o negócio parado passa a aparecer em risco depois de quatro horas sem movimento e como crítico depois de doze. Antes, os dois podiam ficar escondidos até o dia seguinte, porque o radar só mostrava o que estava parado havia 24 horas ou mais. Etapas sem janela própria seguem com 24 horas, e o filtro explícito de horas mínimas (`min_hours`) continua valendo na API e no MCP.
+
+  Contribuição de @samirhvbr (#6218), a partir do relato de @franceschini-lucas (#1532).
+
+- **A conferência de isolamento da atualização volta a ver as regras escritas em duas linhas** A conferência de regras de isolamento do `update.sh` lia o `supabase/baseline.sql` **linha a linha** e só reconhecia `create policy X on public.Y` quando o nome da regra e a tabela estavam na mesma linha. Desde o conserto do falso positivo de honorários (#1906), boa parte do arquivo escreve a regra em **duas linhas** — de propósito, para o `update.sh` antigo que fica no disco de quem atualiza não cobrar regra de módulo não instalado. O efeito colateral passou despercebido: na medição do PR, **49 das 386 regras (12,7%) ficaram invisíveis** à conferência, entre elas regras de `conversations`, `messages`, `conversation_participants` e as 8 do módulo de honorários.
+
+  Numa instalação **com** o módulo de honorários instalado, apagar `honorarios_contratos_delete` do banco passava batido: a atualização imprimia "✓ regras de isolamento conferidas (337 declaradas, todas no lugar)" e seguia. É o desfecho que a conferência existe para impedir — regra de leitura ausente com a tabela de pé faz o banco negar tudo em silêncio, e a tela mostra lista vazia sem erro nenhum.
+
+  Agora a leitura é por **comando** (o arquivo é partido em `;`, e não em linhas), então a forma do texto não muda o resultado: regra em uma linha ou em dez é a mesma regra. O filtro por tabela que existe no banco continua igual — instalação **sem** o módulo segue passando, com as 8 regras de honorários fora da lista porque as tabelas delas não existem ali.
+
+  Também vale para a recriação: a etapa que recria só as regras que faltam passou a reconhecer o comando partido em duas linhas, então ela de fato recria a regra em vez de não fazer nada em silêncio.
+
+  A contagem que a atualização anuncia sobe. O número maior não é regra nova — é regra que já estava no arquivo e não era conferida. Quanto sobe depende dos módulos opcionais instalados: as regras de um módulo só entram na conta quando as tabelas dele existem no banco.
+
+  Crédito: @webtecnica.
+
+- **O Inbox deixa de pedir as contagens das abas duas vezes para o mesmo número** O Inbox e o aviso de conversas esperando uma pessoa passam a compartilhar a
+  mesma consulta de contagem em vez de pedirem a mesma coisa em duas
+  requisições. Quando a resposta de uma consulta antiga chega depois de uma mais
+  nova, ela é descartada, e não volta o número para trás. Os números das abas
+  continuam iguais; o que muda é a carga que a tela gera.
+
+  Contribuição de @webtecnica (#4325).
+
+- **A tela de avisos no WhatsApp explica quais conexões mandam o aviso de transferência para atendimento humano** Quem escolhia uma conexão que só envia modelos aprovados conseguia mandar o aviso de teste e receber os avisos de casos, mas não recebia nada quando uma conversa passava para atendimento humano, e a tela não dizia por quê. Agora, ao escolher essa conexão, o formulário avisa ao lado do modelo que ele leva os avisos de casos, o teste e as automações com a ação "Mensagem para a equipe", e que essa conexão não envia avisos de transferência. A chave das transferências e o alerta de casos desligados também dizem que esse aviso exige uma conexão que aceite texto livre. O envio não mudou. Não há ação para quem opera a VPS.
+
+  Contribuição de @samirhvbr (#6219), a partir do relato de @hebervalverde (#4580).
+
+- **A sessão que diz "Conectado" mas não recebe mensagens volta sozinha** Uma sessão do WhatsApp podia ficar com o status "Conectado" no painel e no servidor de WhatsApp, sem receber nenhuma mensagem e com os envios parados sem confirmação — numa instalação real, por cerca de 12 horas, sem ninguém ser avisado. O conserto não mexe nas sessões caídas por bloqueio da plataforma (`FAILED`/`SCAN_QR_CODE`) nem nas paradas (`STOPPED`), que continuam exigindo a ação de sempre. Só a sessão que AFIRMA estar conectada, tem envio sem confirmação e não recebe entrada há mais de uma hora é reiniciada pelo próprio servidor de WhatsApp, sem deslogar e sem pedir o QR. São no máximo dois reinícios por sessão em uma hora; se não resolver, a Central de avisos mostra "Sessão travada" com o horário da última mensagem recebida e a orientação de ler o QR em Conexões, e o aviso fecha sozinho quando a sessão volta a receber. Quando o envio sem confirmação se concentra num único destinatário, a sessão não é reiniciada: a Central mostra um aviso mais leve, "Aparelho sem confirmação", sem pedir para ler o QR. Nada a fazer na atualização.
+
+  Contribuição de @webtecnica (#5660), a partir da #5557.
+
+- **O follow-up com áudio por URL chega como nota de voz no worker** Um áudio publicado por URL (ação de automação, passo de follow-up, API) enviado por um canal que não converte (`opus-only`) vira nota de voz convertendo o arquivo com `ffmpeg` antes do envelope. O app já tinha o binário na imagem; o **worker**, que é quem executa o passo de follow-up, não — e a conversão falhava em silêncio: o original seguia como anexo de música e o log registrava `messages.send.audio_por_url_sem_conversao`.
+
+  A imagem do worker passou a instalar o `ffmpeg` pela mesma receita da imagem do app (`apk add --no-cache ffmpeg`), então o follow-up converte como o envio feito pela tela. Nada muda para quem já tem a instalação: a correção chega junto com a imagem nova da versão, sem editar `.env` nem compose.
+
+  Contribuição de @webtecnica (#5990).
+
+- **O agente da VPS não repete a mesma atualização a cada 5 minutos quando o resultado não chega ao CRM** Quando o CRM estava fora do ar no momento em que o agente da VPS mandava o resultado de uma atualização, o pedido ficava "em andamento" para sempre, e a cada 5 minutos o agente recebia o mesmo pedido e rodava a atualização inteira de novo. Agora o agente guarda, antes de começar, qual pedido já tentou; quando o mesmo pedido volta, ele só reenvia o resultado guardado, sem atualizar de novo. Um clique novo em "Atualizar" ou "Tentar de novo" cria outro pedido e segue o caminho normal.
+
+  Contribuição de @webtecnica (#6062), a partir da issue #1897.
+
+- **Agente não encerra o turno dizendo que a decisão é da equipe sem passar a conversa** Num pedido que dependia de aprovação da retaguarda, o agente respondia «Não consigo confirmar por aqui se a gente cobre o preço de outra clínica: essa decisão é da equipe» e encerrava o turno ali. O cliente lia que a equipe decidiria, mas ninguém era acionado e a conversa ficava com a automação. A frase não era reconhecida como promessa de passagem: o detector só via o verbo de encaminhar («vou passar para a equipe») ou a equipe como sujeito («a equipe vai te atender»).
+
+  Agora a decisão, o critério, a alçada, a aprovação e a autorização atribuídos a uma pessoa ou equipe contam como promessa de passagem. Com isso, o envio é barrado até a passagem ser feita — com a orientação de chamar a passagem ou reescrever a mensagem — e, quando a parada depois do envio final está ligada, o turno não encerra no próprio envio. A passagem de um atendimento anterior não vale para o turno seguinte: o que conta é a passagem feita na conversa agora. Menções à equipe sem decisão («o prazo é da equipe de logística», «sua avaliação da equipe é importante») continuam passando.
+
+  Contribuição de @webtecnica (#6109), a partir da #6094.
+
+- **O que está escrito na memória da organização passa a valer na conferência de promessas** A conferência de promessa só aceitava como prova de oferta o catálogo, o material de conhecimento ligado ao agente e a leitura do sistema da empresa. A memória da organização — o documento publicado e os aprendizados que uma pessoa escreveu — ficava de fora, mesmo sendo texto da própria empresa. Na prática, um agente sem material ligado tinha "gratuito", "incluso" ou "garantia" barrados em toda mensagem, ainda que a memória dissesse exatamente aquilo, e o agente passava a evitar os diferenciais do negócio.
+
+  Agora a memória entra como evidência do turno: repetir fielmente o que ela registra não é promessa nova. A regra não afrouxou para o resto — promessa que a memória não registra continua barrada, e a anotação que a própria IA gravou na memória não vale como prova; só o que uma pessoa escreveu ou aprovou. Nada muda na tela nem na configuração: quem já escreveu a política na memória não precisa cadastrá-la de novo como material, nem ter chave de embedding.
+
+  Contribuição de @webtecnica (#6096), a partir do relato de @altmidias.
+
+- **Atendimento: o cartão do fornecedor e o modo "Só os seus" em inglês** Com a interface em inglês, em Configurações › Distribuição de atendimento dois cartões continuavam em português: o do contato fornecedor no rodízio (a pergunta, a explicação e a chave de distribuir) e o interruptor "Esconder também os contatos de outros vendedores" do modo "Só os seus", com a explicação dele. Na tela por número, os rótulos "Setor de entrada" e "Sem setor de entrada" também ficavam em português. As oito frases passam a ter linha em `lib/i18n/traducoes/en.json`, com o vocabulário que o catálogo já usa: "rotation" para o rodízio, "vendor" para o fornecedor e "department" para o setor. Nada muda para quem usa o sistema em português ou espanhol.
+
+  Contribuição de @tadatrolai, a partir da issue #6193.
+
+- **Conversões: o bloco "Para quem veio pela página do anúncio" em inglês** Com a interface em inglês, o bloco novo das regras da Meta em Configurações › Conversões continuava em português: o título, a opção "The same event", as duas explicações e o aviso que aparece quando a escolha muda. As cinco frases passam a ter linha em `lib/i18n/traducoes/en.json`, com o mesmo vocabulário que o catálogo já usa para "Submission history" e "click-to-WhatsApp". Nada muda para quem usa o sistema em português ou espanhol.
+
+  Contribuição de @prascli (#6213), a partir da issue #6195.
+
+- **Painel da plataforma › Marca em inglês: o bloco "Atalhos no menu" passa a falar inglês** Com a tela em inglês, o bloco "Atalhos no menu" do Painel da plataforma › Marca continuava em português: o título, a explicação, os campos de nome e endereço, o "Abre em", o aviso de que o endereço fica visível a todas as empresas e as mensagens ao salvar. Agora ele aparece em inglês, com as mesmas palavras do resto da tela. Os avisos de erro de cada campo (como o de endereço inválido) ainda aparecem em português. Em português e espanhol nada muda. Não há ação para quem opera a VPS.
+
+  Contribuição de @pynbox (#6236), a partir da #6204.
+
+- **Cold Call em inglês: o texto dos roteiros passa a morar no catálogo de inglês** Com a tela em inglês, os roteiros do Cold Call já apareciam em inglês, mas esse texto vinha de uma coluna do dicionário, e não do catálogo de inglês, onde mora o resto da tela. Agora vem só do catálogo. Duas frases mudam de redação: o aviso de roteiro padrão passa a "This is the session's default script", e o exemplo do campo de nome passa a "E.g.: first contact, follow-up, referral", como as outras dicas da tela. Em português e espanhol nada muda. Não há ação para quem opera a VPS.
+
+  Contribuição de @pynbox (#6237), a partir da issue #6205.
+
+- **Execuções da IA em inglês: o painel "Traço do turno" passa a falar inglês** Com a tela em inglês, o painel "Traço do turno" das execuções da IA continuava em português: o título e a explicação, os avisos de retenção e de lista cortada, o botão de ver e ocultar o rastro, as contagens de ferramentas bloqueadas e de mensagens enviadas, os rótulos de habilidade e fonte de conhecimento, e os selos de status de cada turno e de estado de cada ferramenta (completo, adiado, deu certo, bloqueada). Agora tudo aparece em inglês, com "turn" para a vez do agente, "tool", "skill" e "knowledge source", como no resto do produto. Em português e espanhol nada muda. Não há ação para quem opera a VPS.
+
+  Contribuição de @pynbox (#6238), a partir da issue #6206.
+
+- **O nome do roteiro de fábrica do Cold Call não fica mais preso no idioma de quem salvou** Quem usava a tela do Cold Call em espanhol ou inglês e salvava os roteiros gravava o nome de fábrica já traduzido («Guion principal», «Main script»). Daí em diante, quem usa português via esse nome em outro idioma e não conseguia voltar ao «Roteiro principal». Agora o nome de fábrica é gravado sempre do mesmo jeito e aparece no idioma de quem abre a tela, e os roteiros que já tinham sido salvos traduzidos voltam a aparecer certos sem nenhuma ação. Um nome que alguém escreveu à mão continua como foi escrito. Não há ação para quem opera a VPS.
+
+  Contribuição de @jay23606 (#6210).
+
+- **Mudar a etapa pela Agenda volta a disparar as automações de mudança de etapa** Ao marcar ou confirmar um agendamento pela tela da Agenda, o negócio ia para a etapa mapeada ("Agendamento solicitado" ou "Agendado"), mas o aviso de mudança de etapa não chegava às automações nem aos follow-ups. O banco recusava o aviso porque ele saía pela sessão de quem usava a tela, e a origem do atendimento só pode ser registrada pelo servidor.
+
+  Agora a origem e o aviso saem pelo servidor, depois de o card ser movido. Assim, as automações com gatilho "mudança de etapa" voltam a reagir, inclusive as que mandam mensagem ao cliente.
+
+  Contribuição de @jay23606 (#6232), a partir da #6211.
+
+- **O painel de vendas conta a venda registrada uma vez só, mesmo em contas com muitas recompras** Um negócio ganho entra no painel pelo próprio valor só quando não tem venda registrada em data nenhuma; quando tem, quem conta é a venda. Para saber quais ganhos tinham venda, o painel fazia uma consulta à parte que trazia **todas** as vendas desses negócios, e o banco devolve no máximo 1.000 linhas por consulta. Numa conta com muitas recompras, as vendas antigas de alguns negócios enchiam essa página, os demais pareciam não ter venda, e o painel somava a venda registrada **e** o valor do negócio: o total vendido e o ticket médio subiam, sem aviso de corte. Agora a mesma leitura dos negócios traz no máximo uma venda por negócio, filtrada pela organização, e a decisão não depende mais do tamanho do histórico. A conversão segue contando todos os ganhos.
+
+  Contribuição de @samirhvbr (#6220).
+
+- **Cada novo tipo de agendamento volta a nascer com você como responsável** Ao criar vários tipos de agendamento em sequência, sem sair da tela, o segundo em diante nascia com o responsável em "Definir depois", e sem responsável o tipo não oferece horário nenhum. E depois de criar um tipo como serviço em rascunho, o próximo tipo também nascia rascunho, ou seja, inativo.
+
+  Agora cada formulário novo começa com quem está criando como responsável e com o rascunho desmarcado. Escolher outra pessoa, deixar "Definir depois" ou criar um rascunho de propósito continua valendo para o tipo que está sendo criado.
+
+  Contribuição de @samirhvbr (#6223).
+
+- **A nova campanha deixa de mostrar a contagem de público antiga** Ao montar uma campanha nova, mudar o público ou a mensagem agora apaga a
+  contagem anterior, os motivos de exclusão e o aviso de limite. Uma resposta
+  que chegue atrasada não traz mais o número antigo de volta. Importar outra
+  planilha com a mesma etiqueta também apaga a contagem, porque ela pode marcar
+  contatos que já existiam. Renomear a campanha mantém a prévia. Basta pedir
+  uma contagem nova quando estiver pronto.
+
+  Contribuição de @samirhvbr (#6228).
+
+- **Distribuição de atendimento: o destino da passagem da IA em inglês** O cartão que decide para quem vai a conversa quando a IA passa para uma pessoa agora aparece em inglês quando o idioma da tela é inglês.
+
+  Contribuição de @GabrielSerpa242 (#6234), a partir da #6194.
+
+- **Editar uma tarefa mantém os vínculos com o contato e o negócio** Ao mudar o título ou o prazo de uma tarefa pela conversa ou pelo card do negócio, ela podia ficar ligada ao negócio ou ao contato que estava aberto na tela, sem ninguém pedir. Agora a edição preserva os vínculos que a tarefa já tinha. Uma tarefa nova continua ligada ao contato, ao negócio e à demanda de onde você a criou.
+
+  Contribuição de @samirhvbr (#6242).
+
+- **Levar até 500 contatos para a agenda do celular funciona em uma só seleção** Ao selecionar muitos contatos de uma vez, o download podia falhar antes de gerar o arquivo. Agora você pode levar até 500 contatos de uma vez, na ordem da seleção. Se uma parte da consulta falhar, o sistema avisa e evita entregar uma agenda incompleta.
+
+  Contribuição de @samirhvbr (#6243).
+
+- **O aviso de vendas em outra moeda acompanha os filtros do painel** Ao filtrar o painel de vendas por funil ou etiqueta, o aviso podia contar vendas que ficaram fora da seleção. Agora ele informa só quantas vendas da seleção estão em outra moeda e some quando não há nenhuma.
+
+  Contribuição de @samirhvbr (#6244).
+
+- **O contorno de foco volta aos campos do novo tipo de agendamento** Em Configurações › Agenda, ao criar um tipo de agendamento, os campos de nome, categoria, duração, local e responsável voltam a mostrar o contorno de foco quando você navega com Tab ou Shift+Tab, nos temas claro e escuro. A borda desses campos também ficou mais visível contra o fundo.
+
+  Contribuição de @samirhvbr (#6224).
+
+- **Os instaladores contam o que o relatório de erro da comunidade pode levar** Antes de você escolher se manda relatórios de erro, os instaladores da VPS e do Ubuntu local passam a avisar que um erro pode levar a gravação dos instantes antes dele, com texto e mídia mascarados. A gravação contínua da sessão e o rastreamento de desempenho continuam desligados na telemetria da comunidade. Sua escolha e suas configurações não mudam.
+
+  Crédito: @samirhvbr.
+
+- **A importação de CSV deixa de perder as etiquetas das linhas repetidas de um contato novo** Com a opção «Acrescentar etiquetas aos contatos que já existem» ligada, um contato criado no começo de uma importação de CSV agora recebe as etiquetas das linhas seguintes que repetem o mesmo telefone ou e-mail, também quando essas linhas chegam ao servidor no mesmo lote. Antes, essas etiquetas eram descartadas e, se a linha repetida trouxesse o e-mail de outro contato, a etiqueta ia para esse outro contato. O telefone continua valendo antes do e-mail, a etiqueta repetida não é somada duas vezes e, com a opção desligada, as linhas repetidas continuam sendo puladas. Não há ação para quem opera a VPS.
+
+  Contribuição de @samirhvbr (#6221).
+
+- **O agente da VPS recusa a janela de manutenção escrita pela metade** Se o campo de minuto ou de hora de `SYSTEM_UPDATE_WINDOW` termina em vírgula ou em barra (ex.: `*/5 15, * * *`), o agente agora avisa no `.update-agent.log` e executa a atualização pedida na próxima rodada, como já fazia com outras janelas inválidas. Antes, ele lia a expressão incompleta em silêncio e podia adiar a atualização.
+
+  Contribuição de @samirhvbr (#6084).
+
 ## [1.149.0] — 2026-12-14
 
 ### Adicionado
@@ -22946,7 +23120,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.149.0...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.150.0...HEAD
+[1.150.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.149.0...v1.150.0
 [1.149.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.148.0...v1.149.0
 [1.148.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.147.0...v1.148.0
 [1.147.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.146.0...v1.147.0

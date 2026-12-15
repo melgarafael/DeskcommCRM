@@ -37,8 +37,11 @@ function reserva(campos: Partial<Linha>): Linha {
   };
 }
 
-function montar(reservas: Linha[], extras: { notas?: Linha[]; propriedades?: Linha[] } = {}) {
-  const banco = bancoFalsoDaHotelaria();
+function montar(
+  reservas: Linha[],
+  extras: { notas?: Linha[]; propriedades?: Linha[] } = {},
+  banco = bancoFalsoDaHotelaria(),
+) {
   banco.semear(
     "hotelaria_propriedades",
     extras.propriedades ?? [
@@ -242,6 +245,56 @@ describe("painelDoDia — o dia de cada hotel", () => {
     });
     const saoPaulo = painel.satisfacaoPorHotel.find((s) => s.propriedade_id === SAO_PAULO)!;
     expect(saoPaulo).toMatchObject({ media: null, respostas: 0 });
+  });
+
+  it.each([
+    { stays: 1001, cap: 1000, score: 3, answers: 2 },
+    { stays: 2000, cap: 350, score: 3, answers: 2 },
+    { stays: 2001, cap: 350, score: 5, answers: 1 },
+  ])("counts satisfaction across $stays stays with a $cap-row server limit", async ({ stays, cap, score, answers }) => {
+    const banco = bancoFalsoDaHotelaria({
+      selectPage: (_, rows) => ({ data: rows.slice(0, cap), error: null }),
+    });
+    // At the dashboard cap all stays share a departure date. The lowest ID
+    // has the low score, so dropping it early or reading row 2,001 changes the mean.
+    const reservas = Array.from({ length: stays }, (_, i) =>
+      reserva({
+        id: String(i).padStart(4, "0"),
+        status: "finalizada",
+        contact_id: `guest-${i}`,
+        chegada: "2026-12-08",
+        saida: stays === 1001 && i === 0 ? "2026-12-10" : "2026-12-11",
+      }),
+    );
+    const notas = [1, 5].map((nota, i) => ({
+      id: `rating-${i}`,
+      contact_id: `guest-${i === 0 ? 0 : stays - 1}`,
+      organization_id: ORG,
+      status: "respondida",
+      nota,
+      perguntado_em: "2026-12-12T14:00:00Z",
+    }));
+    const { db } = montar(reservas, { notas }, banco);
+    const painel = await painelDoDia(db, ORG, AGORA);
+    expect(painel.satisfacaoPorHotel.find((s) => s.propriedade_id === MANAUS))
+      .toMatchObject({ media: score, respostas: answers });
+  });
+
+  it("reports a later page failure instead of showing a partial satisfaction score", async () => {
+    let pages = 0;
+    const banco = bancoFalsoDaHotelaria({
+      selectPage: (table, rows) => {
+        if (table === "hotelaria_reservas" && rows[0]?.status === "finalizada" && ++pages === 2) {
+          return { data: null, error: { message: "page unavailable" } };
+        }
+        return { data: table === "hotelaria_reservas" ? rows.slice(0, 1) : rows, error: null };
+      },
+    });
+    const reservas = ["a", "b"].map((id) =>
+      reserva({ id, status: "finalizada", chegada: "2026-12-08", saida: "2026-12-10" }),
+    );
+    const { db } = montar(reservas, {}, banco);
+    await expect(painelDoDia(db, ORG, AGORA)).rejects.toThrow("page unavailable");
   });
 
   it("sem check-out registrado, a janela conta da saída prevista", async () => {

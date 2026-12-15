@@ -252,10 +252,14 @@ describe("o menu LITERAL da issue continua barrado", () => {
  * (e não apenas existe) são os casos acima, que usam a MESMA expressão do turno.
  */
 describe("fiação — o turno USA a guarda nos DOIS pontos de decisão", () => {
-  const FONTE = readFileSync(join(process.cwd(), "lib/agent-engine/agent/inbound-turn.ts"), "utf8");
+  const ler = (nome: string) => readFileSync(join(process.cwd(), "lib/agent-engine/agent", nome), "utf8");
+  // O assistido detecta no arquivo do turno; o automático, em `portoes/` (#636, recorte 5).
+  const PONTOS = ["inbound-turn.ts", "portoes/pedidos-do-cliente.ts"].map(ler);
 
   it("o pedido explícito só passa acompanhado de `!ehRespostaDeRobo` (caminho automático e assistido)", () => {
-    expect((FONTE.match(/detectHumanHandoffRequest\(texto\)/gu) ?? []).length).toBe(2);
-    expect((FONTE.match(/!ehRespostaDeRobo\(texto, /gu) ?? []).length).toBe(2);
+    for (const fonte of PONTOS) {
+      expect((fonte.match(/detectHumanHandoffRequest\(texto\)/gu) ?? []).length).toBe(1);
+      expect((fonte.match(/!ehRespostaDeRobo\(texto, /gu) ?? []).length).toBe(1);
+    }
   });
 });
