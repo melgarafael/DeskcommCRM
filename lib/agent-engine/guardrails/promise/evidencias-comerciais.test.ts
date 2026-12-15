@@ -93,6 +93,18 @@ describe("evidências comerciais do turno", () => {
     expect(JSON.stringify(e.ler())).not.toContain("SENTINELA");
   });
 
+  it("memória sem texto não vira evidência: o turno continua no caminho sem evidências", () => {
+    const e = criarEvidenciasComerciaisDoTurno([]);
+    e.registrarMemoriaDaOrganizacao({ content: null, entries: [] });
+    e.registrarMemoriaDaOrganizacao({
+      content: "   ",
+      entries: [{ id: "vazio", title: "Sem corpo", body: "  ", valid_until: null, source: "manual" }],
+    });
+    expect(e.ler()).toEqual([]);
+    // E sem evidência nada entra no material da organização por esta porta.
+    expect(e.materialDaOrganizacao()).toBe("[]");
+  });
+
   it("não compartilha evidências entre turnos ou organizações", () => {
     const a = criarEvidenciasComerciaisDoTurno(["fonte-a"]);
     const b = criarEvidenciasComerciaisDoTurno(["fonte-b"]);

@@ -9792,6 +9792,116 @@ alter table public.system_version
 comment on column public.system_version.has_known_release is
   'false quando o agente do host nunca viu nenhuma tag v* no repositório (fork sem releases). Default true preserva o comportamento anterior para agentes antigos que ainda não enviam este campo.';
 
+-- ---- o mês de custo é o mês da ORGANIZAÇÃO (migration 9711) ----
+--
+-- Mora AQUI, antes do gatilho e dos recomputos da 0095 e da 0140, porque os três
+-- precisam da função no INSTALL: `install.sh` aplica o arquivo inteiro e em
+-- ordem, e um `create or replace function` que chama `fn_mes_de_custo` só pode
+-- ser criado depois dela. É a mesma dança de ordem que a 0159 documenta para
+-- entrar antes da VARREDURA anon.
+--
+-- O corte do mês de cobrança de IA era `date_trunc('month', now())` — o fuso da
+-- SESSÃO, UTC em qualquer VPS. No Brasil o mês vira às 21h do último dia: o
+-- gasto das 21h às 24h entrava no mês seguinte e o teto era liberado três horas
+-- antes. A régua passa a ser o fuso DECLARADO da organização, a mesma do
+-- faturamento (#5904) e da agenda, com o padrão do produto quando a coluna está
+-- vazia ou não é um fuso. Racional completo na migration 9711.
+--
+-- O contador `ai_budgets.current_month_consumed_cents` era somado para sempre:
+-- o gatilho não olhava a data e nada reiniciava. Agora é do PERÍODO — a
+-- primeira chamada de um mês novo reinicia o valor, e linha de mês passado
+-- (backfill, chamada atrasada) não entra na conta.
+--
+-- A definição de `fn_gasto_de_ia_do_mes` (parte C da 9711) é editada NO LUGAR
+-- no bloco da 0159, e a do aviso de 80% do plano (parte D) no bloco da cobrança:
+-- são as últimas definições de cada uma, como manda a doutrina do arquivo.
+
+-- ---- A · em que dia começou o mês de custo: a ÚNICA definição (#5021) ----
+create or replace function public.fn_mes_de_custo(
+  p_org uuid,
+  p_agora timestamptz default now()
+)
+returns table (inicio timestamptz, dia date, fuso text)
+language plpgsql
+stable
+security invoker
+set search_path = public, pg_temp
+as $fn$
+declare
+  v_fuso   text;
+  v_inicio timestamptz;
+begin
+  -- O fuso DECLARADO da organização, lido UMA vez. Organização inexistente (ou
+  -- invisível pela RLS, já que a função é INVOKER) e coluna vazia caem no
+  -- padrão do produto.
+  select nullif(btrim(coalesce(o.timezone, '')), '') into v_fuso
+    from public.organizations o
+   where o.id = p_org;
+
+  begin
+    v_inicio := date_trunc('month', p_agora at time zone coalesce(v_fuso, 'America/Sao_Paulo'))
+                  at time zone coalesce(v_fuso, 'America/Sao_Paulo');
+    v_fuso := coalesce(v_fuso, 'America/Sao_Paulo');
+  exception when invalid_parameter_value then
+    -- Fuso que não existe (`organizations.timezone` é texto livre): o mesmo
+    -- padrão do produto, e não um erro que derrubaria o teto inteiro.
+    v_inicio := date_trunc('month', p_agora at time zone 'America/Sao_Paulo')
+                  at time zone 'America/Sao_Paulo';
+    v_fuso := 'America/Sao_Paulo';
+  end;
+
+  return query select v_inicio, (v_inicio at time zone v_fuso)::date, v_fuso;
+end;
+$fn$;
+
+comment on function public.fn_mes_de_custo(uuid, timestamptz) is
+  'O mês de cobrança de IA da organização: (inicio = primeiro instante do mês no fuso da organização, dia = dia 1º civil nesse fuso, fuso = o fuso IANA usado). É a ÚNICA definição do corte do mês de custo — a régua do gasto (fn_gasto_de_ia_do_mes), o aviso de limiar (SQL_ORCAMENTO), o aviso de 80% do plano (fn_cobranca_avisar_teto_de_ia), o gatilho do contador e os recomputos de install/update chamam esta função, e o app a chama por RPC em vez de calcular "dia 1º em UTC". p_agora existe para o invariante poder perguntar "e às 22h de 31/01?"; produção não passa. Fuso vazio ou inválido cai em America/Sao_Paulo, o padrão do produto. security invoker: recebe a organização por argumento e não valida membership.';
+
+revoke execute on function public.fn_mes_de_custo(uuid, timestamptz) from public, anon, authenticated;
+grant  execute on function public.fn_mes_de_custo(uuid, timestamptz) to service_role;
+
+-- ---- B · o contador do orçamento é do PERÍODO (#5021, item 3) ----
+create or replace function public.fn_update_budget_consumption()
+returns trigger
+language plpgsql
+security definer
+set search_path to 'public'
+as $fn$
+declare
+  v_mes record;
+begin
+  select * into v_mes from public.fn_mes_de_custo(NEW.organization_id);
+
+  -- Linha de MÊS PASSADO (o backfill da 0130, uma chamada que chegou atrasada)
+  -- não é gasto DESTE mês: somá-la aqui era o que fazia o contador carregar o
+  -- histórico inteiro para dentro de um teto mensal.
+  if NEW.created_at is null or NEW.created_at < v_mes.inicio then
+    return NEW;
+  end if;
+
+  insert into public.ai_budgets (organization_id, current_month_consumed_cents, current_period_start)
+  values (NEW.organization_id, coalesce(NEW.cost_cents, 0), v_mes.dia)
+  on conflict (organization_id) do update
+  set current_month_consumed_cents =
+        case
+          -- Primeira chamada de um mês novo: o valor do mês anterior NÃO é base.
+          when public.ai_budgets.current_period_start is distinct from excluded.current_period_start
+            then coalesce(NEW.cost_cents, 0)
+          else public.ai_budgets.current_month_consumed_cents + coalesce(NEW.cost_cents, 0)
+        end,
+      current_period_start = excluded.current_period_start,
+      updated_at = now();
+  return NEW;
+end;
+$fn$;
+
+comment on function public.fn_update_budget_consumption() is
+  'Mantém ai_budgets.current_month_consumed_cents e current_period_start. O contador é do PERÍODO (#5021): a primeira chamada de um mês novo reinicia o valor, e linha de mês passado não entra na conta. O corte do mês é fn_mes_de_custo (fuso da organização).';
+
+revoke all     on function public.fn_update_budget_consumption() from public;
+revoke execute on function public.fn_update_budget_consumption() from anon, authenticated;
+grant  all     on function public.fn_update_budget_consumption() to service_role;
+
 -- ---- orçamento de IA conta o runtime real (migration 0095) ----
 -- O gatilho de consumo existia só em ai_invocations (workers legados); o
 -- agent-engine grava em llm_calls, então o contador ficava zerado e o alarme
@@ -9809,15 +9919,23 @@ create trigger trg_llm_calls_budget
 -- not exist` (medido). Quem dá a última palavra é o bloco da migration 0140,
 -- depois do backfill: ele ATRIBUI o gasto real do mês, contando cada linha uma
 -- vez só, e o valor deste bloco é sobrescrito.
-insert into public.ai_budgets (organization_id, current_month_consumed_cents)
+--
+-- O corte do mês aqui já é o da ORGANIZAÇÃO (`fn_mes_de_custo`, migration 9711):
+-- deixá-lo em UTC faria o `update.sh` gravar, entre 21h e 24h do último dia, um
+-- contador com três horas do mês seguinte — e o recomputo seguinte é o único
+-- momento em que alguém olha esse número no banco parado.
+insert into public.ai_budgets (organization_id, current_month_consumed_cents, current_period_start)
 select o.id,
-       coalesce((select sum(cost_cents) from public.llm_calls c
-                 where c.organization_id = o.id and c.created_at >= date_trunc('month', now())), 0)
-     + coalesce((select sum(cost_cents) from public.ai_invocations i
-                 where i.organization_id = o.id and i.created_at >= date_trunc('month', now())), 0)
+       coalesce((select sum(c.cost_cents) from public.llm_calls c
+                 where c.organization_id = o.id and c.created_at >= f.inicio), 0)
+     + coalesce((select sum(i.cost_cents) from public.ai_invocations i
+                 where i.organization_id = o.id and i.created_at >= f.inicio), 0),
+       f.dia
 from public.organizations o
+cross join lateral public.fn_mes_de_custo(o.id) f
 on conflict (organization_id) do update
 set current_month_consumed_cents = excluded.current_month_consumed_cents,
+    current_period_start = excluded.current_period_start,
     updated_at = now();
 
 -- ---- modelo de LLM padrão da organização (migration 0096) ----
@@ -11709,20 +11827,27 @@ comment on table public.ai_invocations is
 -- o gasto real do mês, contando cada linha uma vez só. Vale qualquer que tenha
 -- sido o estado deixado pelo trigger, e a re-aplicação chega no mesmo número.
 -- Racional completo em supabase/migrations/20260808050000_0140_*.sql.
-insert into public.ai_budgets (organization_id, current_month_consumed_cents)
+--
+-- O mês é o da ORGANIZAÇÃO (`fn_mes_de_custo`, migration 9711) desde o #5021, e
+-- a linha passa a carregar TAMBÉM `current_period_start`: é ele que faz a
+-- primeira chamada do mês seguinte REINICIAR o contador em vez de somar ao mês
+-- anterior (gatilho do bloco da 9711). Sem isso, o `update.sh` gravaria um
+-- número certo com um rótulo de período velho, e o gatilho somaria por cima.
+insert into public.ai_budgets (organization_id, current_month_consumed_cents, current_period_start)
 select o.id,
        coalesce((select sum(c.cost_cents) from public.llm_calls c
-                 where c.organization_id = o.id
-                   and c.created_at >= date_trunc('month', now())), 0)
+                 where c.organization_id = o.id and c.created_at >= f.inicio), 0)
      + coalesce((select sum(i.cost_cents) from public.ai_invocations i
-                 where i.organization_id = o.id
-                   and i.created_at >= date_trunc('month', now())
+                 where i.organization_id = o.id and i.created_at >= f.inicio
                    and not exists (
                      select 1 from public.llm_calls c2 where c2.legacy_invocation_id = i.id
-                   )), 0)
+                   )), 0),
+       f.dia
 from public.organizations o
+cross join lateral public.fn_mes_de_custo(o.id) f
 on conflict (organization_id) do update
 set current_month_consumed_cents = excluded.current_month_consumed_cents,
+    current_period_start = excluded.current_period_start,
     updated_at = now();
 -- ---- telefone do contato @lid (migration 0122) ----
 -- O kit self-host aplica SÓ este arquivo — no install (banco novo, ON_ERROR_STOP)
@@ -13390,25 +13515,39 @@ notify pgrst, 'reload schema';
 -- `create function` ancorado em início de linha depois dele, e o regex não
 -- distingue definer de invoker. É a mesma dança em dois blocos que a 0158 teve de
 -- fazer: a função aqui, o resto da migration no fim do arquivo.
-create or replace function public.fn_gasto_de_ia_do_mes(p_org uuid)
+--
+-- O MÊS deixou de ser o do servidor no #5021 (migration 9711): o corte é
+-- `fn_mes_de_custo(p_org)`, no fuso da organização. O segundo argumento
+-- (`p_agora`, default `now()`) existe para o invariante poder perguntar "e às 22h
+-- de 31/01?"; nenhum chamador de produção o passa.
+create or replace function public.fn_gasto_de_ia_do_mes(
+  p_org uuid,
+  p_agora timestamptz default now()
+)
 returns numeric
   language sql
   stable
   security invoker
   set search_path to 'public', 'pg_temp'
-as $$
+as $fn$
   select coalesce(sum(cost_cents), 0)::numeric
     from public.llm_calls
    where organization_id = p_org
-     and created_at >= date_trunc('month', now());
-$$;
+     and created_at >= (select f.inicio from public.fn_mes_de_custo(p_org, p_agora) f);
+$fn$;
 
-comment on function public.fn_gasto_de_ia_do_mes(uuid) is
-  'Gasto de IA da organização no mês corrente, em centavos de DÓLAR (llm_calls.cost_cents vem de pricing.ts, que calcula em USD). É a ÚNICA definição de gasto do produto: o gate a chama dentro de SQL_ORCAMENTO (lib/agent-engine/edge/llm/orcamento.ts), a tela a chama por RPC e o painel de saúde por tenant a chama. O dashboard de plataforma (app/api/v1/admin/dashboard/kpis) AINDA lê ai_budgets.current_month_consumed_cents, um contador acumulado que nada zera, e por isso pode divergir — a divergência está declarada naquele arquivo e o alerta de lá nunca é critical. Query inline de sum(cost_cents) em outro lugar é uma segunda régua, e a segunda régua sempre diverge — vigiado por tests/unit/orcamento-uma-regua-de-gasto.test.ts. security invoker: recebe a organização por argumento e não valida membership, então definer aqui seria leitura cross-tenant.';
+-- A assinatura de UM argumento sai DEPOIS que a de dois existe: durante o
+-- `update.sh` a chamada de um argumento passa a resolver nesta pelo DEFAULT, e
+-- não existe instante em que a régua não exista — o gate a chama a cada
+-- chamada de IA paga.
+drop function if exists public.fn_gasto_de_ia_do_mes(uuid);
 
-revoke execute on function public.fn_gasto_de_ia_do_mes(uuid)
+comment on function public.fn_gasto_de_ia_do_mes(uuid, timestamptz) is
+  'Gasto de IA da organização no mês corrente, em centavos de DÓLAR (llm_calls.cost_cents vem de pricing.ts, que calcula em USD). É a ÚNICA definição de gasto do produto: o gate a chama dentro de SQL_ORCAMENTO (lib/agent-engine/edge/llm/orcamento.ts), a tela a chama por RPC e o painel de saúde por tenant a chama. O mês é o da ORGANIZAÇÃO (#5021): vem de fn_mes_de_custo, nunca de date_trunc em UTC — no Brasil o mês vira às 21h do último dia. p_agora existe para o invariante; produção não passa. security invoker: recebe a organização por argumento e não valida membership, então definer aqui seria leitura cross-tenant.';
+
+revoke execute on function public.fn_gasto_de_ia_do_mes(uuid, timestamptz)
   from public, anon, authenticated;
-grant  execute on function public.fn_gasto_de_ia_do_mes(uuid)
+grant  execute on function public.fn_gasto_de_ia_do_mes(uuid, timestamptz)
   to service_role;
 
 notify pgrst, 'reload schema';
@@ -14724,7 +14863,13 @@ alter table public.webhook_events_log
     -- (migration 9342, #3486) o robô do Telegram. Sem ele aqui, todo update do
     -- robô logava "não consegui abrir a linha" e o corpo cru não era guardado
     -- (medido na prova de tela). O corpo do update não carrega o token.
-    'telegram'
+    'telegram',
+    -- (migration 9714, #5315) a Loja Integrada entra como provedor próprio. O
+    -- aviso recebido grava a trilha com provider = 'loja_integrada'; sem o valor
+    -- aqui o INSERT leva 23514 e o aviso entra sem registro. A fatia da 9714 no
+    -- apêndice NÃO recria esta constraint: o vocabulário final mora neste
+    -- bloco único (regra da #159).
+    'loja_integrada'
   ));
 
 -- ---- a marca da instalação sai do .env e vai para o banco (migration 0155) ----
@@ -49597,27 +49742,31 @@ $$;
 revoke execute on function public.fn_cobranca_registrar_aviso(uuid, text, timestamptz, text, text, text) from public, anon, authenticated;
 grant execute on function public.fn_cobranca_registrar_aviso(uuid, text, timestamptz, text, text, text) to service_role;
 
--- 80% do teto de IA do plano: um aviso por organização por mês (mês em UTC).
--- A trava consultiva por org (chave 2284, vizinha das 2281-2282 do PR 2)
+-- 80% do teto de IA do plano: um aviso por organização por mês. A trava
+-- consultiva por org (chave 2284, vizinha das 2281-2282 do PR 2)
 -- faz do "já avisei este mês?" e do INSERT uma coisa só.
+--
+-- O "mês" é o da ORGANIZAÇÃO desde o #5021 (migration 9711): `fn_mes_de_custo`.
+-- Em UTC, uma organização brasileira podia receber DOIS avisos na mesma noite —
+-- um às 21h contando no mês novo e outro depois da meia-noite.
 create or replace function public.fn_cobranca_avisar_teto_de_ia(p_org uuid, p_titulo text, p_corpo text)
 returns boolean
 language plpgsql
 security invoker
 set search_path = ''
-as $$
+as $fn$
 begin
   perform pg_advisory_xact_lock(hashtextextended(p_org::text, 2284));
   if exists (select 1 from public.agent_inbox_items
               where organization_id = p_org and kind = 'cobranca' and ref_kind = 'plano'
-                and created_at >= date_trunc('month', now())) then
+                and created_at >= (select f.inicio from public.fn_mes_de_custo(p_org) f)) then
     return false;
   end if;
   insert into public.agent_inbox_items (organization_id, kind, severity, title, body, ref_kind, ref_id)
   values (p_org, 'cobranca', 'warn', p_titulo, p_corpo, 'plano', p_org);
   return true;
 end;
-$$;
+$fn$;
 
 revoke execute on function public.fn_cobranca_avisar_teto_de_ia(uuid, text, text) from public, anon, authenticated;
 grant execute on function public.fn_cobranca_avisar_teto_de_ia(uuid, text, text) to service_role;
@@ -89800,6 +89949,175 @@ begin
 end;
 $atualizar$;
 
+-- ---- a Loja Integrada entra como provedor próprio (migration 9714) ----
+-- Espelho de supabase/migrations/20261213225413_9714_loja_integrada_como_provedor.sql
+-- (#5315, PR #5458 de @webtecnica). `orders` fica de fora de propósito (doutrina
+-- da #2442): o pedido grava como 'external', com `payload.platform` e
+-- `external_id` prefixado.
+--
+-- A troca da constraint vai num bloco `do`: o `update.sh` re-aplica este arquivo
+-- SEM ON_ERROR_STOP, e um drop solto seguido de um add que falhasse deixaria a
+-- tabela sem guarda. No bloco, os dois acontecem juntos ou nenhum acontece.
+--
+-- `webhook_events_log_provider_check` NÃO é recriada aqui: ela tem UM bloco só,
+-- o da 0151 ("o arquivo do webhook aceita os canais novos"), que já carrega
+-- 'loja_integrada' (regra da #159).
+do $baseline_9714$
+begin
+  alter table public.tenant_integrations
+    drop constraint if exists tenant_integrations_provider_check;
+  alter table public.tenant_integrations
+    add constraint tenant_integrations_provider_check check (provider in (
+      'nuvemshop', 'vtex', 'shopify', 'loja_integrada'
+    ));
+end
+$baseline_9714$;
+
+-- A chave da loja é única na instalação: o webhook acha a empresa pelo número da
+-- loja (`store_metadata->>'store_id'`), então um número aponta para uma
+-- integração só. As repetidas são desfeitas ANTES do índice (a mais antiga fica;
+-- as outras perdem a chave e ficam 'disconnected'), senão o `update.sh` de um
+-- clone com dados quebraria aqui.
+do $baseline_9714_loja$
+begin
+  with repetidas as (
+    select id,
+           row_number() over (
+             partition by store_metadata->>'store_id'
+             order by created_at, id
+           ) as ordem
+      from public.tenant_integrations
+     where provider = 'loja_integrada'
+       and store_metadata->>'store_id' is not null
+  )
+  update public.tenant_integrations t
+     set store_metadata = t.store_metadata - 'store_id',
+         status = 'disconnected',
+         status_reason = 'loja_ja_conectada_em_outra_empresa',
+         updated_at = now()
+    from repetidas r
+   where r.id = t.id
+     and r.ordem > 1;
+
+  create unique index if not exists tenant_integrations_loja_integrada_store_key
+    on public.tenant_integrations ((store_metadata->>'store_id'))
+    where provider = 'loja_integrada';
+end
+$baseline_9714_loja$;
+
+-- ---- escrita parcial em conversations.metadata, com a chave no lugar do objeto (migration 9716) ----
+--
+-- A #6122: cada módulo regravava o objeto INTEIRO e desfazia a chave do vizinho. Aqui mora a
+-- única função que grava `metadata` pela metade; quem aplica o baseline e quem aplica a cadeia
+-- recebem o mesmo corpo (a sonda `apendice-do-baseline-nao-diverge-da-cadeia` confere).
+create or replace function public.fn_conversation_patch(
+  p_organization_id uuid,
+  p_conversation_id uuid,
+  p_metadata_set jsonb default '{}'::jsonb,
+  p_metadata_remove jsonb default '[]'::jsonb,
+  p_columns jsonb default '{}'::jsonb,
+  p_expect jsonb default null
+) returns jsonb
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_invalidas text;
+  v_colunas text;
+  v_condicao text;
+  v_valores jsonb;
+  v_remover text[];
+  v_linha jsonb;
+begin
+  if p_metadata_set is null or jsonb_typeof(p_metadata_set) <> 'object' then
+    raise exception 'metadata_a_gravar_precisa_ser_objeto' using errcode = 'PT400';
+  end if;
+  if p_metadata_remove is null or jsonb_typeof(p_metadata_remove) <> 'array' then
+    raise exception 'metadata_a_remover_precisa_ser_lista' using errcode = 'PT400';
+  end if;
+  if p_columns is null or jsonb_typeof(p_columns) <> 'object' then
+    raise exception 'colunas_precisam_ser_objeto' using errcode = 'PT400';
+  end if;
+  if p_expect is not null and jsonb_typeof(p_expect) <> 'object' then
+    raise exception 'condicao_precisa_ser_objeto' using errcode = 'PT400';
+  end if;
+
+  -- O nome que vem no jsonb só vale se for COLUNA desta tabela. `metadata` entra
+  -- por `p_metadata_set`, e `id`/`organization_id` dizem QUAL linha é — nunca são
+  -- valor a gravar. Qualquer outro nome é recusado aqui, e não ignorado:
+  -- `jsonb_populate_record` descartaria a chave desconhecida em silêncio, e
+  -- silêncio neste ponto é escrita que não aconteceu.
+  select string_agg(chave, ', ' order by chave)
+    into v_invalidas
+    from jsonb_object_keys(p_columns || coalesce(p_expect, '{}'::jsonb)) as chave
+   where chave in ('id', 'organization_id', 'metadata')
+      or not exists (
+           select 1
+             from pg_catalog.pg_attribute a
+            where a.attrelid = 'public.conversations'::regclass
+              and a.attname = chave
+              and a.attnum > 0
+              and not a.attisdropped
+         );
+  if v_invalidas is not null then
+    raise exception 'coluna_nao_permitida_no_patch_da_conversa'
+      using errcode = 'PT400', detail = v_invalidas;
+  end if;
+
+  -- A coluna pode ser gravada E condicionada na MESMA chamada — é o
+  -- compare-and-set da limpeza do setor ("zera onde ainda está o setor que eu
+  -- li"). Por isso os dois jsonbs ficam em registros SEPARADOS: um valor só para
+  -- os dois lados gravaria o valor da condição no lugar do valor novo.
+  v_valores := p_columns;
+
+  select string_agg(format('%1$I = p.%1$I', chave), ', ' order by chave)
+    into v_colunas
+    from jsonb_object_keys(p_columns) as chave;
+
+  select string_agg(format('and c.%1$I is not distinct from e.%1$I', chave), ' ' order by chave)
+    into v_condicao
+    from jsonb_object_keys(coalesce(p_expect, '{}'::jsonb)) as chave;
+
+  select coalesce(array_agg(chave), '{}'::text[])
+    into v_remover
+    from jsonb_array_elements_text(p_metadata_remove) as chave;
+
+  -- `$1`/`$6` são os dois jsonbs de coluna (gravar e exigir) — cada um lido no
+  -- seu registro, para o cast por tipo morar no banco; `$2` é o merge do
+  -- metadata e `$3` as chaves que saem.
+  execute format(
+    $sql$
+    update public.conversations c
+       set %s
+           metadata = ((case when jsonb_typeof(c.metadata) = 'object' then c.metadata else '{}'::jsonb end)
+                        || $2::jsonb) - $3::text[]
+      from jsonb_populate_record(null::public.conversations, $1::jsonb) p,
+           jsonb_populate_record(null::public.conversations, $6::jsonb) e
+     where c.id = $4
+       and c.organization_id = $5
+       %s
+    returning to_jsonb(c)
+    $sql$,
+    case when v_colunas is null then '' else v_colunas || ',' end,
+    coalesce(v_condicao, '')
+  )
+  into v_linha
+  using v_valores, p_metadata_set, v_remover, p_conversation_id, p_organization_id, coalesce(p_expect, '{}'::jsonb);
+
+  return v_linha;
+end;
+$$;
+
+revoke execute on function public.fn_conversation_patch(uuid, uuid, jsonb, jsonb, jsonb, jsonb)
+  from public, anon;
+-- `authenticated` mantém a chamada: a rota de "IA com o dono" escreve com o
+-- client do REQUEST (é a policy `conversations_select` que aplica o
+-- `visibility_mode`), e a função é `security invoker` — quem não pode atualizar
+-- a linha continua sem poder.
+grant execute on function public.fn_conversation_patch(uuid, uuid, jsonb, jsonb, jsonb, jsonb)
+  to authenticated, service_role;
+
 -- ---- anonimizar alcança as fichas fundidas: a cascata (migration 9243) ----
 -- Espelho de supabase/migrations/20261107120001_9243_anonimizar_alcanca_fichas_fundidas.sql.
 -- O bloco de dados está no fim do arquivo: precisa de todos os gatilhos de anonimização criados.
@@ -92362,9 +92680,10 @@ on conflict (id) do update
       file_size_limit    = excluded.file_size_limit,
       allowed_mime_types = excluded.allowed_mime_types;
 
--- ---- a devolução automática ao agente confere a resposta em voo (migration 9698) ----
--- Espelho de supabase/migrations/20261212160006_9698_devolucao_a_ia_confere_resposta_em_voo.sql.
--- Uma transação só: confere dono, status, relógios e `messages`, solta o dono e devolve o comando.
+-- ---- a devolução por prazo reconfere o "IA com o dono" sob o lock (migration 9715) ----
+-- Espelho de supabase/migrations/20261213230500_9715_devolucao_reconfere_ia_com_dono.sql.
+-- Uma transação só: confere dono, status, relógios, `messages` e o modo "IA com o dono",
+-- solta o dono e devolve o comando. Substitui o bloco da 9698 (mesma assinatura).
 
 create or replace function public.fn_conversation_return_to_ai(
   p_organization_id uuid,
@@ -92378,7 +92697,8 @@ set search_path = public
 as $$
 begin
   -- O que a varredura decidiu tem de valer AGORA: mesmo dono (nulo é uma
-  -- precondição), conversa não encerrada e nenhum sinal humano depois do corte.
+  -- precondição), conversa não encerrada, nenhum sinal humano depois do corte
+  -- e o modo "IA com o dono" ainda desligado.
   perform 1
     from public.conversations
    where id = p_conversation_id
@@ -92388,6 +92708,10 @@ begin
      and coalesce(last_handoff_at, '-infinity') <= p_sem_sinal_humano_desde
      and coalesce(assigned_at, '-infinity') <= p_sem_sinal_humano_desde
      and coalesce(last_outbound_at, '-infinity') <= p_sem_sinal_humano_desde
+     -- #6120: o modo ligado DEPOIS da varredura protege o dono do mesmo jeito.
+     -- Sem dono ele é inerte — mesma régua de `modoProtegeODono`.
+     and (assigned_to_user_id is null
+          or (metadata -> 'ai_com_dono') is distinct from 'true'::jsonb)
    for no key update;
   if not found then
     return false;
@@ -93124,6 +93448,180 @@ comment on index public.idx_contacts_email_trgm is
 comment on index public.idx_conversations_preview_trgm is
   'Trigramas de conversations.last_message_preview para `ilike ''%termo%''` (#4326, item 4). Último braço sem índice do `or` da busca do Inbox pelo token: medido, 19.999 linhas e 9,2 ms contra 0,09 ms com o índice. Mantido a cada mensagem nova da conversa (custo do GIN), e sem efeito sob RLS (ilike não é leakproof).';
 
+-- ---- a escrita da agenda de pausa não toma posse da pausa manual (migration 9712, #6121) ----
+-- Espelho de supabase/migrations/20261213170000_9712_pausa_de_canal_condicional.sql.
+-- A rodada lê o metadata uma vez; a escrita confere o estado de AGORA na linha
+-- do canal e desiste (-1) quando a pausa manual chegou no meio. A peça da 0626
+-- fica intacta; o caminho manual segue sem condição. Antes da VARREDURA anon.
+
+-- manifest: **A escrita da janela de pausa só vale se o canal ainda estiver no estado que a rodada leu.** A rodada lê `id, metadata` de todos os canais uma vez e decide a elegibilidade sobre essa cópia; `fn_definir_pausa_de_canal` grava conferindo só organização, canal e `archived_at`. Se o operador pausa à mão entre a leitura e a escrita, a agenda toma posse da pausa manual (ou a sobrescreve) e o canal é religado no fim da janela. `fn_definir_pausa_de_canal_condicional` trava a linha (`for no key update`), confere o estado de AGORA contra o esperado pela rodada e só então delega para a `fn_definir_pausa_de_canal` (intacta): devolve 1 quando gravou, 0 quando o canal não existe/foi arquivado e -1 quando o estado mudou desde a leitura. A pausa manual (`fn_definir_canal_desativado`) continua sem condição. Só `service_role`. Baseline INSTALL/UPDATE idempotente.
+-- 9712 — a pausa/retomada da agenda confere o estado de AGORA na linha do canal.
+--
+-- Por que um invólucro e não um parâmetro novo na 0626: outra lista de
+-- argumentos criaria uma sobrecarga ao lado da função de 5 argumentos, e o
+-- caminho manual (`fn_definir_canal_desativado`) tem de seguir chamando a peça
+-- de hoje sem condição. O invólucro é chamado SÓ pelo cron.
+--
+-- Contrato de retorno:
+--   1  = gravou (a delegação devolveu 1);
+--   0  = canal não existe ou foi arquivado na corrida;
+--  -1  = o estado mudou desde a leitura — nada foi escrito.
+--
+-- A conferência é a mesma das réguas puras (`canalElegivelParaPausa` /
+-- `canalElegivelParaRetomada`): só o booleano `true` desliga; na retomada e na
+-- passagem de posse, `disabled_by` e `disabled_schedule_id` ainda têm de ser os
+-- da janela que está terminando. Os esperados de origem/agenda só são exigidos
+-- quando vêm preenchidos (a pausa só precisa saber que o canal está ligado).
+
+create or replace function public.fn_definir_pausa_de_canal_condicional(
+  p_org uuid,
+  p_canal uuid,
+  p_desativado boolean,
+  p_origem text,
+  p_agenda uuid,
+  p_disabled_esperado boolean,
+  p_origem_esperada text,
+  p_agenda_esperada uuid
+)
+returns integer
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_metadata jsonb;
+begin
+  if p_disabled_esperado is null then
+    raise exception 'estado esperado do canal inválido' using errcode = '22023';
+  end if;
+
+  -- Trava a linha ANTES de conferir. A leitura da rodada é uma cópia; o que
+  -- vale é a linha de AGORA, e ninguém escreve nela entre a conferência e a
+  -- delegação (as duas rodam na mesma transação).
+  select metadata
+    into v_metadata
+    from public.channel_sessions
+   where organization_id = p_org
+     and id = p_canal
+     and archived_at is null
+   for no key update;
+
+  if not found then
+    return 0;
+  end if;
+
+  -- Leitura estrita, a mesma de `canalDesativado`: ausente/nulo/outro valor =
+  -- ligado. Só o booleano `true` conta como desligado.
+  if (coalesce(v_metadata -> 'disabled', 'false'::jsonb) = 'true'::jsonb) is distinct from p_disabled_esperado then
+    return -1;
+  end if;
+
+  -- Pausado, a origem diz de QUEM é a pausa. Sem ela, a retomada de fim de
+  -- janela não distingue a pausa manual feita no meio (o defeito desta issue).
+  if p_disabled_esperado then
+    if p_origem_esperada is not null
+       and (v_metadata ->> 'disabled_by') is distinct from p_origem_esperada then
+      return -1;
+    end if;
+
+    if p_agenda_esperada is not null
+       and (v_metadata ->> 'disabled_schedule_id') is distinct from p_agenda_esperada::text then
+      return -1;
+    end if;
+  end if;
+
+  -- O corpo e a assinatura da 0626 ficam INTACTOS: o caminho manual continua
+  -- delegando nela sem condição; aqui ela só é chamada quando o estado confere.
+  return public.fn_definir_pausa_de_canal(p_org, p_canal, p_desativado, p_origem, p_agenda);
+end;
+$$;
+
+revoke execute on function public.fn_definir_pausa_de_canal_condicional(uuid, uuid, boolean, text, uuid, boolean, text, uuid)
+  from public, anon, authenticated;
+grant execute on function public.fn_definir_pausa_de_canal_condicional(uuid, uuid, boolean, text, uuid, boolean, text, uuid)
+  to service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- a régua de resposta do rodízio é a mesma da 9698 (migration 9717, #6123) ----
+-- Espelho de supabase/migrations/20261214054849_9717_rodizio_confere_resposta_humana.sql.
+-- Reação, aviso de sistema e histórico importado não seguram a conversa; o envio em nome de uma pessoa segura.
+
+-- 9717 — a régua de "resposta humana" do rodízio é a MESMA da 9698.
+--
+-- Por que as duas camadas e não só a rota: a rota pula a conversa ANTES de
+-- chegar ao banco, então é ela quem decide a maioria dos casos; mas entre a
+-- varredura e o release a resposta pode entrar, e aí quem vê é este `exists`,
+-- sob o lock da linha. Mexer só numa das duas deixa metade do defeito.
+--
+-- Por que `crm`: é o DEFAULT de `messages.sent_via` e a origem das linhas que o
+-- próprio CRM grava em nome da equipe. A 0686 já a conta como fala humana; a
+-- 9698 também. Sem ela aqui, as duas devoluções discordariam sobre a mesma
+-- linha — que é exatamente o defeito desta issue.
+--
+-- `created_at` continua sendo o relógio, e é por isso que o acervo importado
+-- precisa da exclusão explícita: a linha importada nasce com o `now()` do
+-- insert, não com a data da conversa (essa vive em `sent_at`). Sem a marca,
+-- importar o histórico depois da entrega segurava a conversa por semanas.
+--
+-- Devolve `true` quando soltou o dono e `false` quando a conversa mudou.
+
+create or replace function public.fn_conversation_release_if_unanswered(
+  p_organization_id uuid,
+  p_conversation_id uuid,
+  p_expected_assignee uuid,
+  p_entregue_em timestamptz
+) returns boolean
+language plpgsql
+set search_path = public
+as $$
+begin
+  -- A MESMA entrega: o dono lido e nenhuma atribuição depois dela (uma troca e a
+  -- volta à mesma pessoa regravam `assigned_at`).
+  perform 1
+    from public.conversations
+   where id = p_conversation_id
+     and organization_id = p_organization_id
+     and assigned_to_user_id is not distinct from p_expected_assignee
+     and coalesce(assigned_at, '-infinity') <= p_entregue_em
+   for no key update;
+  if not found then
+    return false;
+  end if;
+
+  -- A resposta é lida em `messages`, a mesma régua do cron: a linha nasce antes
+  -- do envio ao provedor, e `last_outbound_at` só muda depois dele. "Humana" é
+  -- a régua de `trg_mensagem_do_vendedor_e_atividade` (0686) mais o envio em nome
+  -- de uma pessoa (9698): reação, aviso de sistema e histórico importado não são
+  -- alguém respondendo ao cliente.
+  if exists (
+    select 1
+      from public.messages
+     where organization_id = p_organization_id
+       and conversation_id = p_conversation_id
+       and direction = 'outbound'
+       and (sent_via in ('user', 'crm', 'external_device') or sent_on_behalf_of_user_id is not null)
+       and type not in ('reaction', 'system')
+       and coalesce(metadata ->> 'historico_importado', '') <> 'true'
+       and created_at > p_entregue_em
+  ) then
+    return false;
+  end if;
+
+  return exists (
+    select 1
+      from public.fn_conversation_assign(
+        p_organization_id, p_conversation_id, null, 'release', p_expected_assignee, true)
+  );
+end;
+$$;
+
+revoke execute on function public.fn_conversation_release_if_unanswered(uuid, uuid, uuid, timestamptz)
+  from public, anon, authenticated;
+grant execute on function public.fn_conversation_release_if_unanswered(uuid, uuid, uuid, timestamptz)
+  to service_role;
+
+notify pgrst, 'reload schema';
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria

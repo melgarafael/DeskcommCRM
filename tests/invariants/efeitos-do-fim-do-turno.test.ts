@@ -127,7 +127,9 @@ const chamar = (toolName: string, input: Record<string, unknown>) => ({
 });
 /** Resposta cortada no teto de tokens. */
 const cortado = (t: string) => ({ ...texto(t), finishReason: { unified: "length" as const, raw: undefined } });
-type Passo = ReturnType<typeof texto> | ReturnType<typeof chamar> | ReturnType<typeof cortado>;
+type Resposta = ReturnType<typeof texto> | ReturnType<typeof chamar> | ReturnType<typeof cortado>;
+/** Como função, o passo faz algo acontecer fora do turno antes de o modelo responder. */
+type Passo = Resposta | (() => Promise<Resposta>);
 
 /** Corpo único: o anti-repetição veta a mesma cópia entre turnos. */
 const enviar = () => chamar("send_message", { body: `Tudo certo por aqui (${crypto.randomUUID().slice(0, 8)}).` });
@@ -176,7 +178,8 @@ function modelo(c: Cenario) {
       await antes?.();
       antes = undefined;
       ultimaFita = (opts.prompt ?? []) as typeof ultimaFita;
-      return passos.shift() ?? texto("ok");
+      const passo = passos.shift() ?? texto("ok");
+      return typeof passo === "function" ? await passo() : passo;
     }
     if (JSON.stringify(opts.prompt ?? "").includes(JSON.stringify(m.JAILBREAK_INSTRUCTION).slice(1, -1))) {
       return texto(JSON.stringify({ level: c.manipulacao ?? "none", reason: null }));
@@ -1239,6 +1242,18 @@ describe("o silêncio que é decisão: nem correção, nem falha terminal", () =
     expect((await casos()).map((c) => c.source)).toEqual(["guardrail_autofallback"]);
   });
 
+  it("número sem agente: a saída cortada avisa a equipe, e nenhum caso abre", async () => {
+    // Sem versão publicada, o modelo sai do padrão da organização.
+    await pool.query("update organizations set settings = $2::jsonb where id = $1", [
+      ORG,
+      JSON.stringify({ llm: { default_model: "claude-do-fim-do-turno" } }),
+    ]);
+    const { erro } = await responder({ semAgente: true, passos: [cortado("e então"), texto("nada a dizer")] });
+    expect(erro).toBeNull();
+    expect((await avisos()).map((a) => a.title)).toContain("Resposta do agente truncada — nenhuma mensagem saiu");
+    expect(await casos()).toEqual([]);
+  });
+
   it("controle: a mensagem que SAIU também encerra o assunto, mesmo com a saída cortada depois", async () => {
     const { erro } = await responder({ comCasos: true, passos: [enviar(), cortado("e então")] });
     expect(erro).toBeNull();
@@ -1352,6 +1367,18 @@ describe("promessa de pessoa sem caso (casos ligados)", () => {
     expect(await casos()).toHaveLength(1);
   });
 
+  it("o caso aberto num turno anterior também vale na última passagem", async () => {
+    const vaza = "Seu perfil atual é agent, e essa alteração exige permissão de manager.";
+    await pool.query(
+      `insert into agent_cases (organization_id, conversation_id, agent_id, title, summary, blocker)
+       values ($1,$2,$3,'Pedido','quer o plano anual','precisa de aprovação')`,
+      [ORG, CONV_SEM_PASSAGEM, AGENT_COM_CASOS],
+    );
+    await responder({ semPassagem: true, passos: [dizer(vaza), dizer(`${PROMESSA} ${vaza}`), texto("ok")] });
+    expect(corpos).toEqual([`${PROMESSA} ${vaza}`]);
+    expect(await casos()).toHaveLength(1);
+  });
+
   it("uma vez só: nada sai e nenhum caso abre", async () => {
     await responder({ semPassagem: true, passos: [dizer(PROMESSA), enviar(), texto("ok")] });
     expect(enviados).toBe(1);
@@ -1370,6 +1397,67 @@ describe("promessa de pessoa sem caso (casos ligados)", () => {
     });
     expect(corpos).toEqual([PROMESSA]);
     expect((await casos()).map((c) => c.source)).toEqual(["agent"]);
+  });
+});
+
+/**
+ * Entre abrir o caso e o passo seguinte, a equipe pode resolvê-lo pela tela. O
+ * banco passa a dizer "sem caso aberto", e só a marca do turno ainda sabe que ele
+ * existiu: aqui ela decide sozinha, sem a consulta ao banco por trás. Descreve o
+ * comportamento de hoje.
+ */
+describe("a equipe resolve o caso no meio do turno", () => {
+  const ABRIR = chamar("open_human_case", { title: "Pedido", summary: "quer o plano anual", blocker: "precisa de aprovação", kind: "duvida" });
+  const CLINICA = dizer("Pelo que você descreveu, você tem uma micose de unha.");
+  const OUTRA_PROMESSA = "Combinado, vou encaminhar para a equipe ainda hoje.";
+  const VAZA = "Seu perfil atual é agent, e essa alteração exige permissão de manager.";
+  /** Resolve os casos abertos e só então entrega a resposta do modelo. */
+  const resolvidoAntesDe = (resposta: Resposta): Passo => async () => {
+    const { rowCount } = await pool.query(
+      "update agent_cases set status = 'resolved', closed_at = now() where organization_id = $1 and status = 'awaiting_human'",
+      [ORG],
+    );
+    expect(rowCount, "havia um caso aberto para resolver").toBe(1);
+    return resposta;
+  };
+  const ligarClinica = () =>
+    pool.query("insert into org_guardrail_layers (organization_id, layer, enabled) values ($1,'afirmacao_clinica',true)", [ORG]);
+
+  it("controle: sem caso nenhum no turno, a mesma promessa é vetada", async () => {
+    await responder({ semPassagem: true, passos: [dizer(OUTRA_PROMESSA), texto("ok"), texto("ok")] });
+    expect(corpos).toEqual([]);
+    expect(resultados()).toContain("case_promise_without_case");
+  });
+
+  it.each([
+    ["pelo modelo", [ABRIR], []],
+    ["pela 2ª promessa", [dizer(PROMESSA), dizer(PROMESSA)], [PROMESSA]],
+    ["pela insistência clínica", [CLINICA, CLINICA], []],
+  ] as const)("caso aberto %s: a promessa seguinte ainda sai", async (_nome, abertura, jaSairam) => {
+    await ligarClinica();
+    await responder({ semPassagem: true, passos: [...abertura, resolvidoAntesDe(dizer(OUTRA_PROMESSA)), texto("ok")] });
+    expect(corpos).toEqual([...jaSairam, OUTRA_PROMESSA]);
+    expect((await casos()).map((c) => c.status)).toEqual(["resolved"]);
+  });
+
+  it("a insistência clínica não abre um segundo caso", async () => {
+    await ligarClinica();
+    await responder({ semPassagem: true, passos: [ABRIR, resolvidoAntesDe(CLINICA), CLINICA, enviar(), texto("ok")] });
+    expect(resultados().match(/clinical_claim/g)).toHaveLength(2);
+    expect((await casos()).map((c) => c.status)).toEqual(["resolved"]);
+  });
+
+  it("a promessa que também vaza termo interno sai na insistência", async () => {
+    const tudo = `${OUTRA_PROMESSA} ${VAZA}`;
+    await responder({ semPassagem: true, passos: [ABRIR, resolvidoAntesDe(dizer(VAZA)), dizer(tudo), texto("ok")] });
+    expect(corpos).toEqual([tudo]);
+  });
+
+  it("o turno que termina sem mensagem não abre um segundo caso", async () => {
+    await responder({ semPassagem: true, passos: [ABRIR, resolvidoAntesDe(cortado("e então")), texto("nada a dizer")] });
+    expect(corpos).toEqual([]);
+    expect(registros.some((x) => /sem nenhuma mensagem entregue/.test(x.msg)), "chegou à falha terminal").toBe(true);
+    expect((await casos()).map((c) => c.status)).toEqual(["resolved"]);
   });
 });
 
@@ -1490,6 +1578,8 @@ describe("o caso que espera resposta do cliente", () => {
     );
     return id;
   }
+  /** Quem recusa é o turno, pelo caso que ele leu; o banco recusaria com outra frase. */
+  const SEM_PERGUNTA_PENDENTE = "este turno não recebeu uma pergunta pendente deste caso";
   const informado = async (caso: string) =>
     (await linhas("select 1 from agent_case_events where organization_id = $1 and case_id = $2 and kind = 'lead_provided'", [ORG, caso])).length;
 
@@ -1503,6 +1593,34 @@ describe("o caso que espera resposta do cliente", () => {
     expect(await informado(caso)).toBe(1);
   });
 
+  it("o modelo é avisado do caso, com o id que a ferramenta exige e a pergunta da equipe", async () => {
+    const caso = await casoAguardando();
+    await responder({ comCasos: true, passos: [enviar(), texto("ok")] });
+    const fita = JSON.stringify(ultimaFita);
+    expect(fita).toContain(`case_id: ${caso}`);
+    expect(fita).toContain("qual o CNPJ?");
+  });
+
+  it("num follow-up, ninguém respondeu nada: o caso segue esperando o cliente", async () => {
+    const caso = await casoAguardando();
+    await retomar({
+      comCasos: true,
+      passos: [chamar("provide_case_update", { case_id: caso, info: "CNPJ informado" }), enviar(), texto("ok")],
+    });
+    expect(await informado(caso)).toBe(0);
+    expect(resultados()).toContain(SEM_PERGUNTA_PENDENTE);
+  });
+
+  it("sem caso esperando, a ferramenta recusa e o turno segue sem erro", async () => {
+    const { erro } = await responder({
+      comCasos: true,
+      passos: [chamar("provide_case_update", { case_id: crypto.randomUUID(), info: "CNPJ informado" }), enviar(), texto("ok")],
+    });
+    expect(erro).toBeNull();
+    expect(resultados()).toContain(SEM_PERGUNTA_PENDENTE);
+    expect(enviados).toBe(1);
+  });
+
   it("outro id é recusado e nada é gravado", async () => {
     const caso = await casoAguardando();
     await responder({
@@ -1511,17 +1629,18 @@ describe("o caso que espera resposta do cliente", () => {
     });
     expect(await informado(caso)).toBe(0);
     expect(resultados()).toContain("invalid_case_state");
+    expect(resultados()).toContain(SEM_PERGUNTA_PENDENTE);
   });
 });
 
 /**
- * ⚠️ COMPORTAMENTO DE HOJE, EM DISCUSSÃO. O `send_template` não confere a
- * resposta obsoleta (#6124) nem o teto de respostas da conversa (#6127). Estes
- * casos não dizem que isso está certo: existem para que mover o estado não o
- * mude sem querer. Se a decisão numa das issues for barrar o template, o número
- * esperado na linha dela se inverte.
+ * O `send_template` confere a resposta obsoleta (#6124): quando o cliente
+ * escreveu de novo antes do primeiro envio do turno, nem texto nem template
+ * saem. Já o teto de respostas da conversa (#6127) segue em aberto — o caso
+ * abaixo não diz que isso está certo, apenas trava o comportamento atual até
+ * a decisão da issue.
  */
-describe("send_template: o que ele confere hoje", () => {
+describe("send_template: resposta obsoleta (#6124) e teto (#6127)", () => {
   const obsoleta = async () => void (await mensagemDoCliente("espera, mudei de ideia", CONV_OFICIAL, SESSION_OFICIAL));
 
   it("controle: sem mensagem nova, o template sai", async () => {
@@ -1529,15 +1648,16 @@ describe("send_template: o que ele confere hoje", () => {
     expect(enviados).toBe(1);
   });
 
-  it("#6124: com mensagem nova na fila, o texto é descartado e o template que vem depois SAI", async () => {
+  it("#6124: com mensagem nova na fila, o texto é descartado e o template que vem depois também é barrado", async () => {
     await responder({ oficial: true, antesDoModelo: obsoleta, passos: [enviar(), modeloDeMensagem("Ana"), texto("ok")] });
-    expect(resultados()).toContain("resposta_obsoleta");
-    expect(corpos).toEqual(["Oi Ana, tudo certo?"]);
+    expect(resultados().match(/resposta_obsoleta/g)).toHaveLength(2);
+    expect(corpos).toEqual([]);
   });
 
-  it("#6124: com mensagem nova na fila, o template sozinho SAI", async () => {
+  it("#6124: com mensagem nova na fila, o template sozinho também é descartado", async () => {
     await responder({ oficial: true, antesDoModelo: obsoleta, passos: [modeloDeMensagem("Bia"), texto("ok")] });
-    expect(corpos).toEqual(["Oi Bia, tudo certo?"]);
+    expect(resultados()).toContain("resposta_obsoleta");
+    expect(corpos).toEqual([]);
   });
 
   it("#6127: com o teto de respostas atingido, o texto é barrado e o template SAI", async () => {

@@ -4147,6 +4147,7 @@
   "Senha deve ter pelo menos 8 caracteres": "密码至少需要 8 个字符",
   "Senha deve ter pelo menos 12 caracteres": "密码至少需要 12 个字符",
   "Essa senha é comum demais; escolha outra": "该密码过于常见，请选择其他密码",
+  "A senha não pode conter o nome da marca ou o seu e-mail": "密码不能包含品牌名称或您的邮箱",
   "As senhas não coincidem": "两次输入的密码不一致",
   "O que está marcado, com quem, e quem atende — seu e da equipe.": "已预约的内容、与谁预约，以及由谁接待——您和团队的日程。",
   "Cadastre um tipo de agendamento para começar": "创建预约类型以开始",

@@ -49,8 +49,6 @@ function relativeCreatedAt(iso: string, locale: Locale): string {
 export function runFoiIgnorado(
   run: Pick<AutomationRuleRunRow, "actions_result">,
 ): boolean {
-  // A régua é a MESMA do MCP (`runSoTemRespostaPrivadaIgnorada`): a tela e a
-  // operação do agente não podem discordar sobre o que é "ignorado".
   return runSoTemRespostaPrivadaIgnorada(run.actions_result ?? []);
 }
 
@@ -64,16 +62,10 @@ function statusBadgeVariant(
 }
 
 function statusBadgeLabel(
-  status: AutomationRuleRunRow["status"],
+  run: AutomationRuleRunRow,
   t: (texto: string) => string,
-  ignorado = false,
 ): string {
-  // #5932 — uma execução em que a ÚNICA ação é a resposta privada e TODOS os
-  // desfechos são pulos esperados (comentário expirado/já respondido, contato
-  // que recusou, canal desligado) não é "Falhou": é a regra dizendo "vi e não
-  // mandei". O status GRAVADO continua `failed` (doutrina do agregador); quem
-  // troca o selo é a tela, que tem o motivo por ação para decidir.
-  if (ignorado) return t("Ignorado");
+  const status = run.status;
   if (status === "success") return t("Sucesso");
   if (status === "failed") return t("Falhou");
   // "Aguardando envio", e não "Aguardando horário": desde que o agregador passou
@@ -81,7 +73,15 @@ function statusBadgeLabel(
   // desconectado, transporte não configurado), o rótulo antigo afirmava uma
   // causa — o relógio — que muitas vezes não é a certa. A causa exata aparece
   // na linha da ação, logo abaixo, onde ela pode ser específica.
-  if (status === "adiado") return t("Aguardando envio");
+  //
+  // #6168 — a espera que NÃO é de envio (o arquivamento que aguarda o turno da
+  // IA terminar) não pode ser anunciada como "Aguardando envio": o selo passou
+  // a olhar o motivo da espera. O genérico é SÓ do turno em curso: a fila do
+  // canal (`aguardando_o_canal`, transporte não configurado) também chega aqui
+  // como `adiado`, e essa é espera de envio de verdade.
+  if (status === "adiado") {
+    return run.actions_result[0]?.detail?.reason === "turno_em_curso" ? t("Aguardando") : t("Aguardando envio");
+  }
   return t("Parcial");
 }
 
@@ -711,7 +711,7 @@ export function ActivityTab() {
                       {run.automation_rules?.name ?? t("Automação removida")}
                     </CardTitle>
                     <Badge variant={ignorado ? "info" : statusBadgeVariant(run.status)}>
-                      {statusBadgeLabel(run.status, t, ignorado)}
+                      {ignorado ? t("Ignorado") : statusBadgeLabel(run, t)}
                     </Badge>
                   </div>
                   <p className="text-xs text-muted-foreground">{relativeCreatedAt(run.created_at, localeDaData)}</p>
