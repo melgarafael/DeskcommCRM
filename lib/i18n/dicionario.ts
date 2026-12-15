@@ -18851,6 +18851,13 @@ export const DICIONARIO: Traducoes = {
     { es: "Otra persona está atendiendo. Si necesitas asumir, usa Transferir en la parte superior de la conversación." },
   "está atendendo. Se precisar assumir, use Transferir no topo da conversa.":
     { es: "está atendiendo. Si necesitas asumir, usa Transferir en la parte superior de la conversación." },
+  // #6093 — o veto da cadeia no cartão: o que foi barrado antes do cliente.
+  "Barrado antes do envio": { es: "Bloqueado antes del envío" },
+  "O cliente NÃO recebeu esta mensagem.": { es: "El cliente NO recibió este mensaje." },
+  "Sem a frase registrada no rastro.": { es: "Sin la frase registrada en el rastro." },
+  "Mensagens que chegaram ao cliente neste turno:":
+    { es: "Mensajes que llegaron al cliente en este turno:" },
+  "Tentativas que não chegaram ao cliente:": { es: "Intentos que no llegaron al cliente:" },
   // A cobrança da passagem esquecida (`app/api/v1/cron/case-stale-watcher`).
   // Traduzida no SERVIDOR, no insert, pela mesma razão do corpo do aviso acima.
   "Alguém pediu atendimento e ninguém assumiu":
