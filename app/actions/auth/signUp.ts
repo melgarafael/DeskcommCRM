@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { cadastroExigeEscolhaDePlano, lerPlanosDoCadastro } from "@/lib/cobranca/cadastro";
+import { normalizarCodigoDeIndicacao } from "@/lib/cobranca/indicacao";
 import { criarIntencaoDeContratacao } from "@/lib/cobranca/intencao-assinada";
 import {
   signupSchema,
@@ -122,6 +123,10 @@ export async function signUp(
   indicacaoCodigo?: string,
 ): Promise<SignUpResult> {
   const temConvite = typeof inviteToken === "string" && inviteToken.trim() !== "";
+  // O código que chega pela URL é entrada externa: só segue para o metadata na
+  // forma canônica de `lib/cobranca/indicacao.ts`; lixo é descartado aqui, não
+  // confiado ao provisionamento.
+  const codigoDeIndicacao = normalizarCodigoDeIndicacao(indicacaoCodigo);
   const parsed = temConvite
     ? signupComConviteSchema.safeParse(input)
     : signupSchema.safeParse(input);
@@ -292,9 +297,7 @@ export async function signUp(
             ...(planoEscolhido ? { cobranca_plan_id: planoEscolhido } : {}),
             // O link de indicação (`?indica=`) segue até o provisionamento, que
             // grava a atribuição no cadastro da empresa nova.
-            ...(typeof indicacaoCodigo === "string" && indicacaoCodigo.trim() !== ""
-              ? { indicacao_codigo: indicacaoCodigo.trim() }
-              : {}),
+            ...(codigoDeIndicacao ? { indicacao_codigo: codigoDeIndicacao } : {}),
             ...metadadosDasPistas(pistas),
           },
     },

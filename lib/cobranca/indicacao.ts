@@ -239,9 +239,24 @@ export function resumoDaComissao(linhas: readonly LinhaDaComissao[]): ResumoDaCo
   return [...porMoeda.values()].sort((a, b) => a.moeda.localeCompare(b.moeda));
 }
 
+export interface DonoDaOrganizacao {
+  id: string | null;
+  email: string | null;
+}
+
+export interface IndicadaDoRelatorio {
+  id: string;
+  nome: string;
+  dono: DonoDaOrganizacao;
+}
+
 export interface RelatorioDoIndicador {
   /** O código de quem indica — o mesmo do link que ele repassa. */
   codigo: string | null;
+  /** A empresa que indica, com o dono dela. `null` se o cadastro não foi lido. */
+  indicadora: IndicadaDoRelatorio | null;
+  /** Todas as empresas que nasceram pelo link, com o dono de cada uma. */
+  indicadas: IndicadaDoRelatorio[];
   linhas: LinhaDaComissao[];
   resumo: ResumoDaComissao[];
 }
@@ -249,11 +264,43 @@ export interface RelatorioDoIndicador {
 interface LinhaCrua {
   id?: string;
   display_name?: string | null;
+  created_by?: string | null;
   cobranca_assinaturas?: Array<{
     estado?: string;
     periodo_pago_desde?: string | null;
     cobranca_planos?: { nome?: string | null; preco_cents?: number | null; moeda?: string | null } | Array<{ nome?: string | null; preco_cents?: number | null; moeda?: string | null }> | null;
   }> | null;
+}
+
+/**
+ * O e-mail do dono de uma organização (`created_by`, o mesmo vínculo que o
+ * painel admin chama de "Dono"). O e-mail mora no GoTrue, não na tabela:
+ * leitura que falha vira `null` e a tela mostra "—" em vez de inventar nome.
+ */
+async function emailDoDono(admin: SupabaseClient, userId: string | null | undefined): Promise<string | null> {
+  if (!userId) return null;
+  const auth = admin.auth as typeof admin.auth | undefined;
+  const adminAuth = auth?.admin;
+  if (!adminAuth || typeof adminAuth.getUserById !== "function") return null;
+  try {
+    const { data } = await adminAuth.getUserById(userId);
+    return data?.user?.email ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Nome de exibição da organização; quando não há, cai no id (nunca vazio). */
+function nomeDaOrganizacao(crua: LinhaCrua): string {
+  const nome = crua.display_name?.trim();
+  if (nome) return nome;
+  return crua.id ?? "";
+}
+
+async function donosPorId(admin: SupabaseClient, ids: Array<string | null | undefined>): Promise<Map<string, string | null>> {
+  const unicos = [...new Set(ids.filter((id): id is string => typeof id === "string" && id !== ""))];
+  const pares = await Promise.all(unicos.map(async (id) => [id, await emailDoDono(admin, id)] as const));
+  return new Map(pares);
 }
 
 /**
@@ -269,15 +316,29 @@ export async function relatorioDoIndicador(
   const { data, error } = await admin
     .from("organizations")
     .select(
-      "id, display_name, cobranca_assinaturas(estado, periodo_pago_desde, cobranca_planos(nome, preco_cents, moeda))",
+      "id, display_name, created_by, cobranca_assinaturas(estado, periodo_pago_desde, cobranca_planos(nome, preco_cents, moeda))",
     )
     .eq("settings->indicacao->>indicador_organization_id", organizacaoId)
     .order("display_name")
     .limit(500);
   if (error) return null;
 
+  const { data: indicadoraCrua, error: erroIndicadora } = await admin
+    .from("organizations")
+    .select("id, display_name, created_by")
+    .eq("id", organizacaoId)
+    .maybeSingle();
+  if (erroIndicadora) return null;
+
+  const cruas = (data ?? []) as LinhaCrua[];
+  const indicadora = (indicadoraCrua as LinhaCrua | null) ?? null;
+  const donos = await donosPorId(admin, [
+    indicadora?.created_by,
+    ...cruas.map((c) => c.created_by),
+  ]);
+
   const assinaturas: AssinaturaIndicada[] = [];
-  for (const crua of (data ?? []) as LinhaCrua[]) {
+  for (const crua of cruas) {
     if (!crua.id) continue;
     for (const assinatura of crua.cobranca_assinaturas ?? []) {
       const plano = Array.isArray(assinatura.cobranca_planos)
@@ -285,7 +346,7 @@ export async function relatorioDoIndicador(
         : assinatura.cobranca_planos ?? null;
       assinaturas.push({
         organizacaoId: crua.id,
-        organizacaoNome: crua.display_name ?? crua.id,
+        organizacaoNome: nomeDaOrganizacao(crua),
         estado: assinatura.estado ?? "isenta",
         periodoPagoDesde: assinatura.periodo_pago_desde ?? null,
         plano: plano?.nome ?? null,
@@ -295,6 +356,91 @@ export async function relatorioDoIndicador(
     }
   }
 
+  const paraRelatorio = (crua: LinhaCrua): IndicadaDoRelatorio | null =>
+    crua.id
+      ? {
+          id: crua.id,
+          nome: nomeDaOrganizacao(crua),
+          dono: {
+            id: crua.created_by ?? null,
+            email: crua.created_by ? donos.get(crua.created_by) ?? null : null,
+          },
+        }
+      : null;
+
   const linhas = linhasDaComissao(assinaturas, opcoes.bps);
-  return { codigo: codigoDeIndicacao(organizacaoId), linhas, resumo: resumoDaComissao(linhas) };
+  return {
+    codigo: codigoDeIndicacao(organizacaoId),
+    indicadora: indicadora ? paraRelatorio(indicadora) : null,
+    indicadas: cruas.map(paraRelatorio).filter((i): i is IndicadaDoRelatorio => i !== null),
+    linhas,
+    resumo: resumoDaComissao(linhas),
+  };
+}
+
+export interface IndicacaoDaLista {
+  codigo: string;
+  em: string;
+  indicadora: IndicadaDoRelatorio;
+  indicada: IndicadaDoRelatorio;
+}
+
+/**
+ * O painel de quem revende: todas as indicações gravadas no nascimento das
+ * empresas, com a indicadora, a indicada e o dono de cada uma. Leitura que
+ * falha devolve `null` — a tela não mostra relação inventada.
+ */
+export async function relatorioDasIndicacoes(
+  admin: SupabaseClient,
+): Promise<IndicacaoDaLista[] | null> {
+  const { data, error } = await admin
+    .from("organizations")
+    .select("id, display_name, created_by, settings")
+    .not("settings->indicacao->>indicador_organization_id", "is", null)
+    .order("display_name")
+    .limit(1000);
+  if (error) return null;
+
+  const linhas = (data ?? []) as Array<{ id?: string; display_name?: string | null; created_by?: string | null; settings?: unknown }>;
+  const indicacoes = linhas
+    .map((linha) => {
+      if (!linha.id) return null;
+      const marcador = lerIndicacao(linha.settings);
+      if (!marcador) return null;
+      return { linha, marcador };
+    })
+    .filter((x): x is { linha: { id: string; display_name?: string | null; created_by?: string | null }; marcador: IndicacaoGravada } => x !== null);
+
+  const idsIndicadoras = [...new Set(indicacoes.map((i) => i.marcador.indicadorOrganizationId))];
+  const indicadoras = idsIndicadoras.length
+    ? await admin
+        .from("organizations")
+        .select("id, display_name, created_by")
+        .in("id", idsIndicadoras)
+    : { data: [] as LinhaCrua[], error: null };
+  if (indicadoras.error) return null;
+  const porId = new Map((indicadoras.data ?? []).map((i) => [(i as LinhaCrua).id, i as LinhaCrua]));
+  const donos = await donosPorId(admin, [
+    ...indicacoes.map((i) => i.linha.created_by),
+    ...(indicadoras.data ?? []).map((i) => (i as LinhaCrua).created_by),
+  ]);
+
+  return indicacoes.map(({ linha, marcador }) => {
+    const cruaIndicadora = porId.get(marcador.indicadorOrganizationId);
+    const doNome = (id: string, nome: string | null | undefined, createdBy: string | null | undefined): IndicadaDoRelatorio => ({
+      id,
+      nome: nome ?? id,
+      dono: { id: createdBy ?? null, email: createdBy ? donos.get(createdBy) ?? null : null },
+    });
+    return {
+      codigo: marcador.codigo,
+      em: marcador.em,
+      indicadora: doNome(
+        marcador.indicadorOrganizationId,
+        cruaIndicadora?.display_name,
+        cruaIndicadora?.created_by,
+      ),
+      indicada: doNome(linha.id, linha.display_name, linha.created_by),
+    };
+  });
 }

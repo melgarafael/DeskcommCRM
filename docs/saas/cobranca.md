@@ -278,20 +278,23 @@ comissão por isso. O link é de cada empresa-cliente, não da instalação: cad
 endereço, e quem se cadastra por ele nasce ligado a quem indicou.
 
 - **O link.** É `SEU-ENDERECO/signup?indica=CODIGO`, onde o código é `IND` mais 10 caracteres
-  derivados da empresa que indica. Não há nada a cadastrar nem tela para gerar: o link sai do
-  próprio cadastro da empresa (`lib/cobranca/indicacao.ts`, `linkDeIndicacao`). Quem indica
-  repassa o link; quem chega por ele cria a conta no caminho de cadastro de sempre.
+  derivados da empresa que indica. Não há nada a cadastrar nem tabela nova: o link sai do
+  próprio cadastro da empresa (`lib/cobranca/indicacao.ts`, `linkDeIndicacao`) e aparece para
+  ela em Configurações › Plano e cobrança, com a cobrança ligada. Quem indica repassa o link;
+  quem chega por ele cria a conta no caminho de cadastro de sempre.
 - **A atribuição.** No cadastro da empresa nova fica gravado `settings.indicacao` (código, a
-  empresa que indicou e a data) no momento em que ela nasce. **O primeiro toque manda**: um
-  segundo link, ou um recadastro, não troca a empresa que indicou. Empresa indicando a si
-  mesma é recusada, e indicação de empresa suspensa não vale.
+  empresa que indicou e a data) no momento em que ela nasce, e só com o módulo **Cobrança**
+  ligado na instalação. **O primeiro toque manda**: um segundo link, ou um recadastro, não
+  troca a empresa que indicou. Indicação de empresa suspensa não vale; quem revende confere
+  as indicações antes de pagar.
 - **A comissão.** Só **assinatura paga** rende: estado ativo **e** com pagamento já recebido.
   Teste grátis, atraso e cancelamento aparecem na lista com zero — a pessoa vê a indicação
   dela sem o sistema prometer o que não entrou. O padrão é **20% do preço do plano**; o valor
   é calculado em centavos e somado **por moeda** (real, dólar e euro não se misturam).
-- **O pagamento da comissão fica fora do sistema.** O DeskcommCRM calcula e mostra o
-  **a receber** de cada indicador (`relatorioDoIndicador`); pagar é do revendedor, como já é
-  hoje fora do sistema.
+- **O pagamento da comissão fica fora do sistema.** O DeskcommCRM calcula o **a receber** de
+  cada indicador (`relatorioDoIndicador`) e o mostra na tela da empresa-cliente e na aba
+  **Indicações** da área de cobrança, com a empresa indicadora, a indicada e o dono de cada
+  uma. Pagar é do revendedor, que confere antes de pagar.
 
 Quem chega pelo link **criando a conta com o Google** não leva a indicação: o código não
 atravessa a ida e volta do provedor de login. Para valer, o cadastro tem de ser o de e-mail.

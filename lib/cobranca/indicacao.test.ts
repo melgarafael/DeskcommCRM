@@ -366,4 +366,54 @@ describe("relatorioDoIndicador — o 'a receber' de quem indicou", () => {
     } as never;
     expect(await relatorioDoIndicador(client, EMPRESA)).toBeNull();
   });
+
+  it("traz a indicadora, cada indicada e o dono de cada uma (e-mail do created_by)", async () => {
+    const client = {
+      auth: {
+        admin: {
+          getUserById: async (id: string) => ({
+            data: { user: { email: `${id}@exemplo.test` } },
+            error: null,
+          }),
+        },
+      },
+      from() {
+        const q = {
+          select: () => q,
+          eq: () => q,
+          order: () => q,
+          limit: async () => ({
+            data: [
+              {
+                id: OUTRA,
+                display_name: "Empresa Indicada",
+                created_by: "dono-da-indicada",
+                cobranca_assinaturas: [],
+              },
+            ],
+            error: null,
+          }),
+          maybeSingle: async () => ({
+            data: { id: EMPRESA, display_name: "Empresa Indicadora", created_by: "dono-da-indicadora" },
+            error: null,
+          }),
+        };
+        return q;
+      },
+    } as never;
+
+    const relatorio = await relatorioDoIndicador(client, EMPRESA);
+    expect(relatorio?.indicadora).toEqual({
+      id: EMPRESA,
+      nome: "Empresa Indicadora",
+      dono: { id: "dono-da-indicadora", email: "dono-da-indicadora@exemplo.test" },
+    });
+    expect(relatorio?.indicadas).toEqual([
+      {
+        id: OUTRA,
+        nome: "Empresa Indicada",
+        dono: { id: "dono-da-indicada", email: "dono-da-indicada@exemplo.test" },
+      },
+    ]);
+  });
 });

@@ -5,6 +5,7 @@ import { audit } from "@/lib/audit";
 import { atribuirIndicacao } from "@/lib/cobranca/indicacao";
 import { lerIntencaoDoCadastro } from "@/lib/cobranca/contratacao";
 import { invalidarUsuario } from "@/lib/auth/cache-curto";
+import { moduloLigado } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
 import {
   CHAVE_FUSO_DO_CADASTRO,
@@ -204,12 +205,17 @@ export async function ensureTenantForUser(
   const codigoDoLink = user.user_metadata?.indicacao_codigo;
   if (typeof codigoDoLink === "string" && codigoDoLink.trim() !== "") {
     try {
-      const atribuicao = await atribuirIndicacao(admin, { codigo: codigoDoLink, organizacaoId: org.id });
-      if (!atribuicao.ok) {
-        logger.warn("signup_provisioning.indicacao_recusada", {
-          organizationId: org.id,
-          motivo: atribuicao.motivo,
-        });
+      // O programa de indicação faz parte da cobrança: com o módulo desligado
+      // a empresa nasce sem atribuição. `moduloLigado` falha FECHADO — leitura
+      // que não responde não inventa comissão.
+      if (await moduloLigado(admin, "cobranca")) {
+        const atribuicao = await atribuirIndicacao(admin, { codigo: codigoDoLink, organizacaoId: org.id });
+        if (!atribuicao.ok) {
+          logger.warn("signup_provisioning.indicacao_recusada", {
+            organizationId: org.id,
+            motivo: atribuicao.motivo,
+          });
+        }
       }
     } catch (e) {
       logger.warn("signup_provisioning.indicacao_indisponivel", {
