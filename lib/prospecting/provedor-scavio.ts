@@ -63,7 +63,6 @@ const CONECTIVO: Record<Idioma, string> = {
   "pt-PT": "em",
   es: "en",
   en: "in",
-  fr: "à",
 };
 
 interface BuscaCodificada {

@@ -112,15 +112,10 @@ describe("a frase do assunto é a do dicionário, no idioma pedido", () => {
     expect(assunto("recovery", "es")).toBe("Restablecer tu contraseña");
   });
 
-  it("francês: literais, também (#6273)", () => {
-    expect(assunto("confirmation", "fr")).toBe("Confirmez votre e-mail");
-    expect(assunto("recovery", "fr")).toBe("Réinitialiser votre mot de passe");
-  });
-
   it("não drifa do dicionário da interface: a mesma frase do corpo, em cada idioma", () => {
     for (const modelo of ["confirmation", "recovery"] as const) {
       const titulo = modelo === "confirmation" ? "Confirme seu e-mail" : "Redefinir sua senha";
-      for (const idioma of ["pt-BR", "es", "fr"] as const) {
+      for (const idioma of ["pt-BR", "es"] as const) {
         expect(assunto(modelo, idioma), `${modelo} em ${idioma}`).toBe(traduzir(titulo, idioma));
       }
     }
@@ -141,14 +136,6 @@ describe("gravar_modelos_do_gotrue: o assunto nasce no idioma da instalação", 
 
     expect(valor(sb, "GOTRUE_MAILER_SUBJECTS_CONFIRMATION")).toBe("Confirma tu correo");
     expect(valor(sb, "GOTRUE_MAILER_SUBJECTS_RECOVERY")).toBe("Restablecer tu contraseña");
-  });
-
-  it("instalação em francês: assunto em francês (#6273)", () => {
-    const { app, sb } = instalacao("fr");
-    gravar(app, sb);
-
-    expect(valor(sb, "GOTRUE_MAILER_SUBJECTS_CONFIRMATION")).toBe("Confirmez votre e-mail");
-    expect(valor(sb, "GOTRUE_MAILER_SUBJECTS_RECOVERY")).toBe("Réinitialiser votre mot de passe");
   });
 
   it("instalação em português: nada muda — é o texto que já saía", () => {

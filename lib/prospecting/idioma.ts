@@ -44,5 +44,4 @@ export const IDIOMA_DA_CONVERSA: Record<Idioma, string> = {
   "pt-PT": "português de Portugal",
   es: "espanhol",
   en: "inglês",
-  fr: "francês",
 };
