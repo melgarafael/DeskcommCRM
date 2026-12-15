@@ -138,14 +138,18 @@ export async function GET(req: NextRequest): Promise<Response> {
     supabase.from("crm_stages").select("id, slug").eq("organization_id", orgId),
   ]);
 
+  // O detalhe de falha é dado da máquina (nome da tabela + mensagem do
+  // erro), não prosa de tela: `app/api` fica fora da varredura de
+  // i18n, então a mensagem é literal — a mesma regra da rota de campanha
+  // (G6), que não traduz o `fail` interno.
   for (const [nome, erro] of [
     ["crm_leads: criados", criados.erro],
     ["crm_leads: encerrados", encerrados.erro],
   ]) {
-    if (erro) return fail("internal_error", t(`${nome}: ${erro}`), 500, { requestId });
+    if (erro) return fail("internal_error", `${nome}: ${erro}`, 500, { requestId });
   }
   if (etapasRes.error) {
-    return fail("internal_error", t(`crm_stages: ${etapasRes.error.message}`), 500, { requestId });
+    return fail("internal_error", `crm_stages: ${etapasRes.error.message}`, 500, { requestId });
   }
 
   const slugDaEtapa = new Map(

@@ -68,6 +68,8 @@ import { lerHistoricoDeCliques } from "@/lib/conversoes/historico-de-cliques";
 import { DiagnosticoGoogle } from "./_diagnostico";
 import { RaioXDeRastreamento } from "./_raioX";
 import { lerRaioXDeRastreamento } from "@/lib/conversoes/raio-x-rastreamento";
+import { CentralDeConversoes } from "./_central";
+import { lerResumoDaCentral } from "@/lib/conversoes/resumo-da-central";
 import {
   lerDiagnosticoGoogle,
   lerFiltros,
@@ -270,6 +272,15 @@ export default async function ConversoesPage({
   const metricas =
     aba === "links" ? await metricasLinks(admin, activeOrg.orgId).catch(() => null) : null;
 
+  // G8: a Central — o resumo numérico do livro-razão (KPI, rollup por canal,
+  // dedup, saúde da credencial de cada canal). Vem ANTES do formulário na aba
+  // de configuração: é a visão de conjunto que o dono de tráfego abre
+  // primeiro. Lê o MESMO livro que o Histórico; falha não derruba a tela.
+  const central =
+    aba === "configuracao"
+      ? await lerResumoDaCentral(admin, activeOrg.orgId).catch(() => null)
+      : null;
+
   // Lista ilegível não é "nenhum canal": a chave continua à mostra, e só some
   // quando a leitura deu certo e nenhum canal tem a ponte da venda.
   const temCanalQueEnvia = canais === null || canais.some((c) => c.reportaConversao);
@@ -418,6 +429,18 @@ export default async function ConversoesPage({
                 "Modo de teste ligado: as vendas vão marcadas como teste e não contam para a otimização. Apague o código de teste quando terminar de conferir.",
               )}
             </div>
+          )}
+
+          {central ? (
+            <CentralDeConversoes
+              resumo={central}
+              truncado={central.truncado}
+              idioma={idioma}
+            />
+          ) : (
+            <p role="alert" className="rounded-md border border-destructive/40 p-4 text-sm">
+              {t("Não consegui ler a Central agora. Atualize a página em instantes.")}
+            </p>
           )}
 
           <FormularioDeConversoes estado={estado} idioma={idioma} />

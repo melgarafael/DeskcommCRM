@@ -25351,6 +25351,22 @@ export const DICIONARIO: Traducoes = {
   "O WhatsApp restringiu este número para contatos novos: pedir um novo código de pareamento não desfaz a restrição e pode desconectar o aparelho. Aguarde o prazo terminar.": {
     es: "WhatsApp restringió este número para contactos nuevos: pedir un nuevo código de emparejamiento no elimina la restricción y puede desconectar el dispositivo. Espera a que termine el plazo.",
   },
+  // ── G8: a Central de conversões (Configurações › Conversões) ───────────────
+  "Central de conversões": { es: "Centro de conversiones" },
+  "Não consegui ler a Central agora. Atualize a página em instantes.": { es: "No pude leer el Centro ahora. Actualiza la página en un momento." },
+  "Quantas vendas foram reportadas, quantas falharam, em qual canal, e se a integração de cada canal está viva. Tudo a partir do mesmo livro-razão do histórico — sem contagem à parte.": { es: "Cuántas ventas se reportaron, cuántas fallaron, en qué canal, y si la integración de cada canal está activa. Todo desde el mismo libro-razón del historial, sin contaje aparte." },
+  "Esta organização tem mais conversões do que a leitura alcança de uma vez: os totais acima refletem as mais recentes 5.000 linhas do livro-razão. O histórico completo está na aba vizinha.": { es: "Esta organización tiene más conversiones de las que la lectura alcanza de una vez: los totales de arriba reflejan las 5.000 líneas más recientes del libro-razón. El historial completo está en la pestaña vecina." },
+  "Canal": { es: "Canal" },
+  "Aguardando plataforma": { es: "Esperando la plataforma" },
+  "Não enviadas": { es: "No enviadas" },
+  "Negócios distintos": { es: "Negocios distintos" },
+  "Último envio": { es: "Último envío" },
+  "Conectado": { es: "Conectado" },
+  "Sem conexão": { es: "Sin conexión" },
+  "Chave mestra ausente": { es: "Clave maestra ausente" },
+  "Nenhuma atividade": { es: "Sin actividad" },
+  "Total de conversões reportadas:": { es: "Total de conversiones reportadas:" },
+  "última atividade em": { es: "última actividad en" },
 };
 
 /**
