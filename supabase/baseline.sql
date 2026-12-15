@@ -101606,3 +101606,8 @@ create policy tenant_isolation_contacts_read on public.contacts
 do $f$ begin perform public.fn_normalizar_posse_do_public(); end $f$;
 
 notify pgrst, 'reload schema';
+-- Modelo de proposta: preserva itens e condições nos modelos existentes.
+alter table public.proposal_templates
+  add column if not exists mostrar_itens boolean not null default true,
+  add column if not exists mostrar_condicoes boolean not null default true;
+notify pgrst, 'reload schema';

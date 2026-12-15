@@ -53,6 +53,11 @@ describe("blocosDoDocumento", () => {
 });
 
 describe("renderDocumentoPdf", () => {
+  it("não imprime itens ou total quando o modelo oculta a tabela", async () => {
+    const texto = await extractPdfText(await renderDocumentoPdf({ ...BASE, mostrarItens: false }));
+    expect(texto).not.toContain("Site (x1)");
+    expect(texto).not.toContain("Total:");
+  });
   it("gera um PDF (buffer não vazio) com cabeçalho, seções e itens", async () => {
     const buf = await renderDocumentoPdf(BASE);
     expect(buf.byteLength).toBeGreaterThan(0);

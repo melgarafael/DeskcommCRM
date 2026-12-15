@@ -82,6 +82,8 @@ const CHANNEL_SESSION_ID = "99999999-9999-4999-8999-999999999999";
 const ROLE_RANK: Record<string, number> = { viewer: 1, agent: 2, manager: 3, admin: 4 };
 
 interface MundoOpts {
+  semItens?: boolean;
+  ocultarItens?: boolean;
   papel?: keyof typeof ROLE_RANK;
   foraDaJanela?: boolean;
   limiteDiarioAtingido?: boolean;
@@ -142,6 +144,7 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
   let mensagemEnviada = false;
   let propostaEnviada: Proposta | null = null;
   let leadValueCentsDepois: number | null = null;
+  let atualizacoesDeValor = 0;
   let propostaDeletadaId: string | null = null;
   const updatesCrmProposals: Array<{ id: string | null; dados: unknown }> = [];
   const atualizacoesDeMensagem: Array<{ id: string; patch: Record<string, unknown> }> = [];
@@ -228,6 +231,7 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
   mocks.resolverModelo.mockImplementation(async (_db: unknown, _org: string, slug: string) => ({
     slug,
     version: 1,
+    mostrarItens: !opts.ocultarItens,
     sectionOrder: ["resumo"],
     sections: [
       { id: "resumo", title: "Resumo", titleEs: null, body: "Projeto: {{project.name}}", bodyEs: null, required: true, conditional: false },
@@ -338,7 +342,7 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
           select: () => ({
             eq: () => ({
               eq: () => ({
-                order: async () => ({ data: [item], error: null }),
+                order: async () => ({ data: opts.semItens ? [] : [item], error: null }),
               }),
             }),
           }),
@@ -388,6 +392,7 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
             }),
           }),
           update: (dados: unknown) => {
+            atualizacoesDeValor++;
             // O envio grava por `gravarValorDaPropostaNoNegocio`: a linha só casa
             // quando o filtro `valor_pelas_vendas` bate com o negócio (#5254).
             const filtros: Record<string, unknown> = {};
@@ -530,6 +535,7 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
     get propostaEnviada() { return propostaEnviada; },
     get conversaUsadaNoEnvio() { return conversaUsadaNoEnvio; },
     get leadValueCentsDepois() { return leadValueCentsDepois; },
+    get atualizacoesDeValor() { return atualizacoesDeValor; },
     get propostaDeletadaId() { return propostaDeletadaId; },
     get updatesCrmProposals() { return updatesCrmProposals; },
     get atualizacoesDeMensagem() { return atualizacoesDeMensagem; },
@@ -551,6 +557,19 @@ beforeEach(() => {
 });
 
 describe("POST /api/v1/proposals/[id]/send", () => {
+  it("envia sem itens quando o modelo dispensa a tabela, sem alterar o valor do negócio", async () => {
+    const mundo = montarMundoDeEnvio({ semItens: true, ocultarItens: true, propostaOriginal: { pricing_status: "missing", total_cents: 0 } });
+    const res = await mundo.POST();
+    expect(res.status).toBe(200);
+    expect(mundo.mensagemEnviada).toBe(true);
+    expect(mundo.atualizacoesDeValor).toBe(0);
+  });
+
+  it("mantém a exigência de itens nos modelos existentes", async () => {
+    const mundo = montarMundoDeEnvio({ semItens: true });
+    expect((await mundo.POST()).status).toBe(422);
+    expect(mundo.mensagemEnviada).toBe(false);
+  });
   it("papel agent: 403, nada é enviado, numero NAO alocado", async () => {
     const mundo = montarMundoDeEnvio({ papel: "agent" });
     const res = await mundo.POST();

@@ -19,6 +19,7 @@ import { assertSafeOutboundUrl } from "@/lib/automation/outbound-url";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
 import {
   montarDocumentoDaProposta,
+  type DocumentoDaProposta,
   type PropostaParaDocumento,
 } from "./documento/documento-da-proposta";
 import { renderDocumentoPdf } from "./documento/pdf-do-documento";
@@ -50,7 +51,7 @@ export interface OpcoesDoPdfDaProposta {
 }
 
 /** `ok: false` traz o motivo JÁ TRADUZIDO: quem chama só o escreve no 422. */
-export type PdfDaProposta = { ok: true; buffer: Buffer } | { ok: false; motivo: string };
+export type PdfDaProposta = { ok: true; buffer: Buffer; documento: DocumentoDaProposta } | { ok: false; motivo: string };
 
 interface ItemDaPropostaParaPdf {
   descricao: string;
@@ -177,12 +178,13 @@ export async function montarPdfDaProposta(
     destinatario: { nome: rotuloDoContato(contato, t) },
     secoes: documento.secoes,
     itens: itensDoPdf,
+    mostrarItens: documento.modelo.mostrarItens ?? true,
     totalCents: proposta.total_cents,
     moeda: proposta.moeda,
     validUntil: proposta.valid_until,
-    condicoes: proposta.condicoes,
+    condicoes: documento.modelo.mostrarCondicoes === false ? null : proposta.condicoes,
     marca: { app_name: marca.appName, accent_hex: marca.accentHex, logoUrl: marca.logoUrl },
     ...(opcoes.previa ? { previa: true } : {}),
   });
-  return { ok: true, buffer };
+  return { ok: true, buffer, documento };
 }
