@@ -1,3 +1,4 @@
+---
 impacto: capacidade_nova
 secao: adicionado
 titulo: Agenda — teto de vagas por dia no serviço (a cota do convênio)
