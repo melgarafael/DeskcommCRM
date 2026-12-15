@@ -97049,7 +97049,7 @@ notify pgrst, 'reload schema';
 -- `tests/unit/baseline-constraint-reconstruida.test.ts` reprova. Par de
 -- `MOTIVOS_DA_PASSAGEM`/`FRASE_DO_MOTIVO` em `lib/escalacao/passagem.ts`.
 
--- ---- motivo `assinatura_indisponivel` e origem `assinatura_sem_reserva` na passagem (migration 9713, #3371) ----
+-- ---- motivo `assinatura_indisponivel` e origem `assinatura_sem_reserva` na passagem (migration 9722, #3371) ----
 -- O provedor `openai-assinatura` recusou a chamada (a cota da janela de uso chega
 -- como HTTP 400) e a empresa não tem chave de reserva: o turno não tem como
 -- responder, e a conversa vai para a fila humana pela escolta do turno. Mesmo

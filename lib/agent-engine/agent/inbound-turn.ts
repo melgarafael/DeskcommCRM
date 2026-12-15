@@ -1363,6 +1363,9 @@ export async function comHandoffSeOrcamentoAcabar<T>(
       motivoCodigo: 'orcamento_de_ia',
       motivoDoAviso: 'orcamento_de_ia',
     });
+    ctx.log.warn('turno interrompido pelo teto de gasto — conversa devolvida à fila humana', {
+      lead_avisado: avisado,
+    });
     throw err;
   }
 }
