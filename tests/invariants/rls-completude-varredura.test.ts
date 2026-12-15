@@ -294,6 +294,14 @@ const PROVA_PROPRIA: readonly Excecao[] = [
       "deny-all das irmãs do eixo de anúncios, servido só pelo admin client.",
   },
   {
+    tabela: "meta_ad_attributions",
+    razao:
+      "tests/invariants/credencial-de-anuncios-e-server-side.test.ts — " +
+      "`describe.each` da migration 9720. O recibo de clique de anúncio de onde " +
+      "o lead nasceu, servido SÓ pelo admin client (o dispatch lê a linha; o " +
+      "jsonb segue como fallback): mesmo deny-all das irmãs do eixo de anúncios.",
+  },
+  {
     tabela: "ai_agent_mcp_servers",
     razao:
       "tests/invariants/servidores-mcp-por-agente-server-side.test.ts — privilégio " +

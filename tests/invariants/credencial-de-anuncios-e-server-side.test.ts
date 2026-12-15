@@ -49,7 +49,7 @@ import { join } from "node:path";
 
 import { motivoDoErro, sql } from "./psql-transporte";
 
-/** As tabelas do eixo de anúncios, criadas pelas migrations 0213, 0214, 0380 e 9719. */
+/** As tabelas do eixo de anúncios, criadas pelas migrations 0213, 0214, 0380, 9719 e 9720. */
 const TABELAS = [
   "ad_platform_connections",
   "ad_conversion_dispatches",
@@ -64,6 +64,10 @@ const TABELAS = [
   // servidor (admin client filtrando `organization_id` à mão); o PostgREST
   // nunca o expõe, pela mesma forma deny-all das irmãs.
   "meta_campaign_metrics",
+  // 9720. O recibo de onde um lead nasceu de um clique de anúncio (clid,
+  // mensagem e conversa da origem) — a mesma dual-write que o jsonb, em linha
+  // consultável. Servida SÓ pelo servidor; deny-all das irmãs.
+  "meta_ad_attributions",
 ] as const;
 
 function erroSob(papel: string, comando: string): string | null {

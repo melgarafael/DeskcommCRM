@@ -11867,6 +11867,71 @@ export type Database = {
           },
         ];
       };
+      meta_ad_attributions: {
+        Row: {
+          captured_at: string | null;
+          contact_id: string;
+          conversation_id: string | null;
+          created_at: string;
+          ctwa_clid: string;
+          id: string;
+          lead_id: string;
+          message_id: string | null;
+          organization_id: string;
+          platform: string;
+          source_type: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          captured_at?: string | null;
+          contact_id: string;
+          conversation_id?: string | null;
+          created_at?: string;
+          ctwa_clid: string;
+          id?: string;
+          lead_id: string;
+          message_id?: string | null;
+          organization_id: string;
+          platform?: string;
+          source_type?: string;
+        };
+        Update: {
+          captured_at?: string | null;
+          contact_id?: string;
+          conversation_id?: string | null;
+          created_at?: string;
+          ctwa_clid?: string;
+          id?: string;
+          lead_id?: string;
+          message_id?: string | null;
+          organization_id?: string;
+          platform?: string;
+          source_type?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "meta_ad_attributions_contact_id_fkey";
+            columns: ["contact_id"];
+            isOneToOne: false;
+            referencedRelation: "contacts";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "meta_ad_attributions_lead_id_fkey";
+            columns: ["lead_id"];
+            isOneToOne: false;
+            referencedRelation: "crm_leads";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "meta_ad_attributions_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       meta_ctwa_click_dispatches: {
         Row: {
           activation_at_capture: string | null;

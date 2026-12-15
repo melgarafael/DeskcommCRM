@@ -1,7 +1,7 @@
 /** Conversão do nascimento causado pela mensagem CTWA atual. */
 import type { EventHandler, EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
 import { ativacaoLeadMeta, leadNasceuAposAtivacao } from "@/lib/conversoes/ativacao-lead-meta";
-import { lerProvaMetaLeadSubmitted } from "@/lib/leads/prova-meta-lead-submitted";
+import { lerProvaDaAtribuicaoMeta } from "@/lib/leads/atribuicao-meta";
 import { lerCredencial } from "@/lib/plataformas-de-anuncio/credenciais";
 import { transporteDe } from "@/lib/plataformas-de-anuncio/registry";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -61,7 +61,16 @@ async function handle(row: EventRow): Promise<HandlerResult> {
       .maybeSingle();
     if (leadError) return retry("leitura_do_lead");
     if (!lead) return resultado("skipped", "lead_inexistente");
-    const prova = lerProvaMetaLeadSubmitted(lead.source_metadata);
+    // TABELA-PRIMEIRA (9720) com fallback no jsonb legado: a prova do
+    // nascimento sai de `meta_ad_attributions`, e só se ela não existe o
+    // jsonb responde (o lead mais antigo que a migration). O despacho não
+    // muda — o que muda é onde a mesma prova mora.
+    const prova = await lerProvaDaAtribuicaoMeta(
+      admin,
+      row.organization_id,
+      lead.id,
+      lead.source_metadata,
+    );
     if (!prova) return resultado("skipped", "sem_prova_causal");
     if (!lead.contact_id) return resultado("skipped", "sem_contato");
 

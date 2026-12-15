@@ -340,6 +340,11 @@ const DECISOES: Record<string, Decisao> = {
     caminho: "gatilho",
     razao: "Doc 199 (pergunta 2 = A): ctwa_clid liga a pessoa ao anúncio em que clicou na Meta; fn_apaga_cliques_ctwa_de_contato_anonimizado (0806) APAGA as linhas do contato na virada de is_anonymized. Custo aceito: clique antigo reenviado pela Meta seria contado de novo.",
   },
+  meta_ad_attributions: {
+    decidida: "redigir",
+    caminho: "gatilho",
+    razao: "Mesma porta do livro por clique (9720 estendeu a fn_apaga_cliques_ctwa_de_contato_anonimizado do 0806): a linha guarda o mesmo ctwa_clid que liga a pessoa ao anúncio em que clicou; a virada de is_anonymized apaga as linhas do contato — a prova de atribuição some com a prova do clique, no mesmo gesto.",
+  },
   // ── manter: a linha e o conteúdo ficam, por decisão ───────────────────────
   satisfacao_do_atendimento: {
     decidida: "manter",

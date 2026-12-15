@@ -74,6 +74,11 @@ function admin(
         if (table === "organizations" && column === "id") orgConsultada = value;
         return query;
       },
+      // A leitura tabela-primeira de G10 (9720) encadeia `order`/`limit`
+      // antes do `maybeSingle`; sem a linha, cai no jsonb — o caso que
+      // esta suíte simula (instalação anterior à 9720).
+      order: () => query,
+      limit: () => query,
       maybeSingle: async () =>
         table === "organizations"
           ? (() => {

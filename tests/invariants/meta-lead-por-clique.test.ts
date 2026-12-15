@@ -320,6 +320,27 @@ describe("LeadSubmitted por clique: anonimização (LGPD)", () => {
     expect(out).toContain("anonimizado=true");
     expect(out).toContain("depois=0:1");
   });
+
+  it("a prova de atribuição (9720) apaga pela MESMA porta da anonimização", () => {
+    const out = sql(`begin; ${setup}
+      select public.fn_definir_meta_lead_birth('${GOV_ORG}',true);
+      ${message(1, anchor("clique-do-titular-1"))}
+      select ${birth(1)};
+      select 'atribuida=' || count(*)
+        from public.meta_ad_attributions
+        where organization_id='${GOV_ORG}' and contact_id='${CONTACT}';
+      select public.fn_lgpd_cascade_redact_contact('${GOV_ORG}','${CONTACT}',gen_random_uuid());
+      select 'anonimizado=' || is_anonymized::text from public.contacts where id='${CONTACT}';
+      select 'atribuida_depois=' || count(*)
+        from public.meta_ad_attributions
+        where organization_id='${GOV_ORG}' and contact_id='${CONTACT}';
+      rollback;`);
+    // 9720 gravou a linha em dupla; a virada de is_anonymized (gatilho do 0806,
+    // estendido) apaga a do titular — a prova do clique some com a do lead.
+    expect(out).toContain("atribuida=1");
+    expect(out).toContain("anonimizado=true");
+    expect(out).toContain("atribuida_depois=0");
+  });
 });
 
 /**
