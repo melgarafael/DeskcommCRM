@@ -246,44 +246,36 @@ export async function arquivarEntregaDaMeta(
  * nasce `received` e aceita (a assinatura já conferiu), e quem a fecha é a
  * entrega que terminou os efeitos; a que ficar aberta, o `webhook-replay`
  * retoma. Devolve o id, ou `null` quando o banco recusou: aí a entrega segue
- * como antes, sem a rede de segurança. Nunca lança.
+ * como antes, sem a rede de segurança.
  */
 export async function arquivarEntregaAceita(
   admin: SupabaseClient,
   entrada: EntregaRecusada,
 ): Promise<string | null> {
   const id = idDaEntrega(entrada.sessao.organizationId, entrada.token, entrada.rawBody);
-  try {
-    const { error } = await admin.from("webhook_events_log").insert({
-      id,
-      organization_id: entrada.sessao.organizationId,
-      channel_session_id: entrada.sessao.id,
-      provider: CHANNEL_PROVIDER_META,
-      webhook_path_token: entrada.token,
-      http_method: "POST",
-      headers: cabecalhosSeguros(entrada.headers),
-      raw_body: entrada.rawBody,
-      payload_parsed: comoObjeto(entrada.rawBody),
-      signature_header: entrada.headers.get("x-hub-signature-256"),
-      valid_signature: true,
-      event_type: null,
-      external_id: null,
-      status: "received",
-      attempts: 0,
-    });
-    if (!error || error.code === "23505") return id;
-    logger.error("[meta.webhook] entrega aceita não arquivada: sem retomada se o processo cair", {
-      request_id: entrada.requestId,
-      log_id: id,
-      detail: error.message.slice(0, 160),
-    });
-  } catch (err) {
-    logger.error("[meta.webhook] entrega aceita não arquivada: sem retomada se o processo cair", {
-      request_id: entrada.requestId,
-      log_id: id,
-      detail: err instanceof Error ? err.message.slice(0, 160) : "desconhecido",
-    });
-  }
+  const { error } = await admin.from("webhook_events_log").insert({
+    id,
+    organization_id: entrada.sessao.organizationId,
+    channel_session_id: entrada.sessao.id,
+    provider: CHANNEL_PROVIDER_META,
+    webhook_path_token: entrada.token,
+    http_method: "POST",
+    headers: cabecalhosSeguros(entrada.headers),
+    raw_body: entrada.rawBody,
+    payload_parsed: comoObjeto(entrada.rawBody),
+    signature_header: entrada.headers.get("x-hub-signature-256"),
+    valid_signature: true,
+    event_type: null,
+    external_id: null,
+    status: "received",
+    attempts: 0,
+  });
+  if (!error || error.code === "23505") return id;
+  logger.error("[meta.webhook] entrega aceita não arquivada: sem retomada se o processo cair", {
+    request_id: entrada.requestId,
+    log_id: id,
+    detail: error.message.slice(0, 160),
+  });
   return null;
 }
 

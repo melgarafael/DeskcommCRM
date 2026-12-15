@@ -67,6 +67,8 @@ let respostaDeleteArquivo: { data: { id: string }[]; error: { message: string } 
 let linhasDoArquivo: { id: string; received_at: string }[] = [];
 /** O que o DELETE da captação devolve — a poda IRMÃ, que roda no mesmo tique. */
 let respostaDeleteCaptacao: { data: { id: string }[]; error: { message: string } | null };
+/** A poda das marcas dos efeitos (#6301): apaga nada e não falha, salvo quando o caso pede. */
+let respostaDeleteMarcas: { data: { message_id: string }[]; error: { message: string } | null } = { data: [], error: null };
 /** A ordem que cada poda mandou ao banco, e com que lote. `apagando` diz de que cadeia veio. */
 let ordensPedidas: { tabela: string; coluna: string; lote: number; apagando: boolean }[] = [];
 
@@ -96,7 +98,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       // este arquivo mede: apaga nada e não falha.
       const marcas = tabela === "efeitos_da_entrada";
       const respostaDelete = () =>
-        marcas ? { data: [], error: null } : arquivo ? respostaDeleteArquivo : respostaDeleteCaptacao;
+        marcas ? respostaDeleteMarcas : arquivo ? respostaDeleteArquivo : respostaDeleteCaptacao;
       const respostaBusca = () => ({ data: linhasDoArquivo, error: null });
 
       // A superfície do DELETE: `.delete().lt().select().order().limit()`.
@@ -169,6 +171,7 @@ async function banco(sobrescreve?: {
 }) {
   respostaDeleteArquivo = { data: [], error: null, ...sobrescreve?.arquivo };
   respostaDeleteCaptacao = { data: [], error: null, ...sobrescreve?.captacao };
+  respostaDeleteMarcas = { data: [], error: null };
   linhasDoArquivo = [];
   ordensPedidas = [];
   const { createAdminClient } = await import("@/lib/supabase/admin");
@@ -413,6 +416,22 @@ describe("o handler do cron — a falha do arquivo sai pelo mesmo canal das irm�
       };
     };
     expect(corpo.error.details.captacao.apagadas).toBe(2);
+  });
+
+  it("a poda das marcas dos efeitos (#6301): apaga e conta; a falha dela é dita e não derruba a rodada", async () => {
+    await banco();
+    respostaDeleteMarcas = { data: [{ message_id: "m1" }, { message_id: "m2" }], error: null };
+    const certa = await chamarCron();
+    expect(certa.status).toBe(200);
+    expect((await certa.json()).data).toMatchObject({ marcas_dos_efeitos_apagadas: 2 });
+    expect(auditou).not.toHaveBeenCalled();
+
+    await banco();
+    respostaDeleteMarcas = { data: [], error: { message: "permission denied for table efeitos_da_entrada" } };
+    const resposta = await chamarCron();
+    expect(resposta.status).toBe(200);
+    expect(auditou).toHaveBeenCalledTimes(1);
+    expect((auditou.mock.calls[0]![0] as { metadata: { poda: string } }).metadata.poda).toBe("efeitos_da_entrada");
   });
 
   it("as DUAS falhas na mesma rodada: DUAS linhas na trilha, cada uma dizendo qual poda", async () => {

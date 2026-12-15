@@ -21,7 +21,7 @@
 import { createHmac, randomUUID as randomUuid } from "node:crypto";
 
 import { Pool } from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { routingPgSupabase } from "../support/routing-pg-supabase";
 
@@ -36,6 +36,7 @@ vi.mock("@/lib/audit", () => ({ audit: vi.fn() }));
 import { POST } from "@/app/api/v1/webhooks/meta/[token]/route";
 import { podarMarcasDosEfeitos, reivindicarEfeitos } from "@/lib/channels/meta/efeitos-da-entrada";
 import { retomarEntregasDaMeta } from "@/lib/channels/meta/retomar-entregas";
+import { MAX_TENTATIVAS } from "@/lib/channels/reprocessar-arquivo-de-webhook";
 import {
   MENSAGEM_DO_NUMERO_OFICIAL_INTERROMPIDA,
   MENSAGEM_DO_NUMERO_OFICIAL_QUE_NAO_ENTROU,
@@ -64,7 +65,9 @@ const INSERT_DA_MENSAGEM = /insert\s+into\s+("?public"?\.)?"?messages"?/i;
 const INSERT_DA_MARCA = /insert\s+into\s+("?public"?\.)?"?efeitos_da_entrada"?/i;
 
 const agora = () => String(Math.floor(Date.now() / 1000));
-const corpoDe = (id: string, body = "oi, vocês entregam?") =>
+/** Um timestamp por mensagem: a Meta reentrega o MESMO corpo, e o id da entrega sai dele. */
+const horaDe = new Map<string, string>();
+const corpoDe = (id: string, body = "oi, vocês entregam?", timestamp = horaDe.get(id) ?? horaDe.set(id, agora()).get(id)!) =>
   JSON.stringify({
     object: "whatsapp_business_account",
     entry: [{
@@ -75,7 +78,7 @@ const corpoDe = (id: string, body = "oi, vocês entregam?") =>
           messaging_product: "whatsapp",
           metadata: { display_phone_number: "5511300000000", phone_number_id: NUMERO },
           contacts: [{ profile: { name: "Cliente" }, wa_id: CLIENTE }],
-          messages: [{ from: CLIENTE, id, timestamp: agora(), type: "text", text: { body } }],
+          messages: [{ from: CLIENTE, id, timestamp, type: "text", text: { body } }],
         },
       }],
     }],
@@ -455,5 +458,201 @@ describe("#6301: a entrega que cai depois de gravar a mensagem", () => {
       reivindicarEfeitos(banco.client as never, ORG, id),
     ]);
     expect(ganhou.sort()).toEqual(["de_outro", "minha"]);
+  });
+});
+
+/** Gatilho de teste que recusa a escrita com `codigo` (o PostgREST repete 40001 sozinho; 57014 não). */
+async function recusarEm(tabela: string, operacao: string, codigo: string, quando = "true") {
+  await pool.query(`create or replace function public.teste_recusa_replay() returns trigger language plpgsql as $$
+    begin raise exception 'recusa do teste' using errcode = '${codigo}'; end $$`);
+  await pool.query(
+    `create trigger teste_recusa_replay before ${operacao} on public.${tabela} for each row when (${quando}) execute function public.teste_recusa_replay()`,
+  );
+}
+async function semRecusa() {
+  for (const t of ["messages", "efeitos_da_entrada", "contacts", "webhook_events_log"]) {
+    await pool.query(`drop trigger if exists teste_recusa_replay on public.${t}`);
+  }
+}
+const linhaDoArquivo = async () =>
+  (await pool.query("select status, attempts, error_message from webhook_events_log where organization_id=$1", [ORG])).rows;
+/** A entrega cai logo depois de arquivar: a mensagem não entrou, e a linha fica para o replay. */
+const caiDepoisDoArquivo = (corpo: string) =>
+  entregarECair(corpo, /insert\s+into\s+("?public"?\.)?"?webhook_events_log"?/i);
+
+describe("#6301: o replay nos caminhos de erro", () => {
+  afterEach(semRecusa);
+
+  it("falha transitória no replay: a linha fica com o motivo e a tentativa; a rodada seguinte grava", async () => {
+    await caiDepoisDoArquivo(corpoDe("wamid.T1"));
+    await recusarEm("messages", "insert", "57014");
+    expect(await rodarOReplay()).toMatchObject({ lidas: 1, processadas: 0, ainda_falhando: 1 });
+    expect(await linhaDoArquivo()).toEqual([
+      { status: "received", attempts: 1, error_message: expect.stringContaining("mensagem: recusa do teste") },
+    ]);
+    await semRecusa();
+    expect(await rodarOReplay()).toMatchObject({ processadas: 1 });
+    expect(await estado("wamid.T1")).toMatchObject({ linhas: 1, despachos: 1, marca: "concluida" });
+  });
+
+  it("na última tentativa a linha morre e a Central avisa que a mensagem não entrou", async () => {
+    await caiDepoisDoArquivo(corpoDe("wamid.T2"));
+    await pool.query("update webhook_events_log set attempts = $2 where organization_id = $1", [ORG, MAX_TENTATIVAS - 1]);
+    await recusarEm("messages", "insert", "57014");
+    expect(await rodarOReplay()).toMatchObject({ desistidas: 1 });
+    expect((await linhaDoArquivo())[0]).toMatchObject({ status: "dead", attempts: MAX_TENTATIVAS });
+    expect(await avisos()).toEqual([MENSAGEM_DO_NUMERO_OFICIAL_QUE_NAO_ENTROU.titulo]);
+  });
+
+  it("três falhas seguidas param a rodada: a quarta linha nem é tomada", async () => {
+    for (const id of ["wamid.F1", "wamid.F2", "wamid.F3", "wamid.F4"]) await caiDepoisDoArquivo(corpoDe(id));
+    await recusarEm("messages", "insert", "57014");
+    expect(await rodarOReplay()).toMatchObject({ lidas: 4, ainda_falhando: 3 });
+    const tentativas = (await linhaDoArquivo()).map((l: { attempts: number }) => l.attempts).sort();
+    expect(tentativas).toEqual([0, 1, 1, 1]);
+  });
+
+  it("linha sem corpo morre com aviso", async () => {
+    await caiDepoisDoArquivo(corpoDe("wamid.T3"));
+    await pool.query("update webhook_events_log set raw_body = null where organization_id = $1", [ORG]);
+    expect(await rodarOReplay()).toMatchObject({ desistidas: 1 });
+    expect(await linhaDoArquivo()).toEqual([{ status: "dead", attempts: 1, error_message: "replay: arquivo sem corpo" }]);
+    expect(await avisos()).toEqual([MENSAGEM_DO_NUMERO_OFICIAL_QUE_NAO_ENTROU.titulo]);
+  });
+
+  it("corpo fora do contrato morre com aviso", async () => {
+    await caiDepoisDoArquivo(corpoDe("wamid.T4"));
+    await pool.query(`update webhook_events_log set raw_body = '{"object":"whatsapp_business_account","entry":5}' where organization_id = $1`, [ORG]);
+    expect(await rodarOReplay()).toMatchObject({ desistidas: 1 });
+    expect((await linhaDoArquivo())[0]).toMatchObject({ status: "dead", error_message: "replay: corpo fora do contrato" });
+    expect(await avisos()).toEqual([MENSAGEM_DO_NUMERO_OFICIAL_QUE_NAO_ENTROU.titulo]);
+  });
+
+  it("canal arquivado depois do arquivo: a linha morre sem aviso (foi decisão de alguém)", async () => {
+    await caiDepoisDoArquivo(corpoDe("wamid.T5"));
+    await pool.query("update channel_sessions set archived_at = now() where id = $1", [SESSAO]);
+    try {
+      expect(await rodarOReplay()).toMatchObject({ desistidas: 1 });
+      expect((await linhaDoArquivo())[0]).toMatchObject({ status: "dead", error_message: "replay: canal inexistente ou arquivado" });
+      expect(await avisos()).toEqual([]);
+    } finally {
+      await pool.query("update channel_sessions set archived_at = null where id = $1", [SESSAO]);
+    }
+  });
+
+  it("outro processo reivindicou os efeitos durante o replay: a linha espera a rodada seguinte", async () => {
+    await caiDepoisDoArquivo(corpoDe("wamid.T6"));
+    await pool.query(`create or replace function public.teste_marca_de_outro() returns trigger language plpgsql as $$
+      begin insert into public.efeitos_da_entrada (message_id, organization_id) values (new.id, new.organization_id); return new; end $$`);
+    await pool.query(
+      "create trigger teste_marca_de_outro after insert on public.messages for each row execute function public.teste_marca_de_outro()",
+    );
+    try {
+      expect(await rodarOReplay()).toMatchObject({ lidas: 1, processadas: 0, desistidas: 0 });
+      expect((await linhaDoArquivo())[0]).toMatchObject({ status: "received", attempts: 1 });
+    } finally {
+      await pool.query("drop trigger if exists teste_marca_de_outro on public.messages");
+    }
+  });
+
+  it("passado o prazo da fase, a rodada não toma linha nova", async () => {
+    await caiDepoisDoArquivo(corpoDe("wamid.T7"));
+    await pool.query("update webhook_events_log set received_at = now() - interval '6 minutes' where organization_id = $1", [ORG]);
+    const tempos = [0, 15_000];
+    const r = await retomarEntregasDaMeta(banco.client as never, new Date(), { relogio: () => tempos.shift() ?? 15_000 });
+    expect(r).toMatchObject({ lidas: 1, processadas: 0 });
+    expect((await linhaDoArquivo())[0]).toMatchObject({ status: "received", attempts: 0 });
+  });
+
+  it("duas rodadas ao mesmo tempo: só uma toma a linha, e os efeitos rodam uma vez", async () => {
+    await entregarECair(corpoDe("wamid.T8"), INSERT_DA_MENSAGEM);
+    await pool.query("update webhook_events_log set received_at = now() - interval '6 minutes' where organization_id = $1", [ORG]);
+    const [a, b] = await Promise.all([
+      retomarEntregasDaMeta(banco.client as never, new Date()),
+      retomarEntregasDaMeta(banco.client as never, new Date()),
+    ]);
+    // O CAS impede as duas de tomarem com a MESMA leitura; quem a lê depois de
+    // tomada pode tomá-la em seguida. Quem garante o efeito único é a marca.
+    expect(a.processadas + b.processadas).toBeGreaterThanOrEqual(1);
+    expect(await estado("wamid.T8")).toMatchObject({ despachos: 1, marca: "concluida" });
+  });
+
+  it("o carimbo da retomada não volta a conversa para trás", async () => {
+    // A mensagem interrompida é de 2 min atrás; outra, mais nova, já carimbou.
+    const antiga = String(Math.floor(Date.now() / 1000) - 120);
+    await entregarECair(corpoDe("wamid.C1", "oi", antiga), INSERT_DA_MARCA);
+    expect((await entregar(corpoDe("wamid.C2", "e aí?"))).corpo.outcomes).toEqual(["ingested"]);
+    const antes = (await pool.query("select last_inbound_at from conversations where organization_id=$1", [ORG])).rows[0];
+    await rodarOReplay();
+    const depois = (await pool.query("select last_inbound_at from conversations where organization_id=$1", [ORG])).rows[0];
+    expect(depois.last_inbound_at).toEqual(antes.last_inbound_at);
+    expect(await avisos()).toEqual([MENSAGEM_DO_NUMERO_OFICIAL_INTERROMPIDA.titulo]);
+  });
+
+  it("o mesmo id gravado como SAÍDA: a retomada não roda efeito de entrada", async () => {
+    await caiDepoisDoArquivo(corpoDe("wamid.T9"));
+    expect((await entregar(corpoDe("wamid.OUTRA"))).corpo.outcomes).toEqual(["ingested"]);
+    await pool.query(
+      `insert into messages (organization_id, conversation_id, channel_session_id, contact_id, type, direction, status, sent_via, external_id, sent_at)
+       select organization_id, conversation_id, channel_session_id, contact_id, 'text', 'outbound', 'sent', 'user', 'wamid.T9', now()
+         from messages where organization_id=$1 and external_id='wamid.OUTRA'`,
+      [ORG],
+    );
+    await pool.query("update webhook_events_log set received_at = now() - interval '6 minutes' where organization_id=$1 and status='received'", [ORG]);
+    expect(await retomarEntregasDaMeta(banco.client as never, new Date())).toMatchObject({ processadas: 1 });
+    expect(await estado("wamid.T9")).toMatchObject({ despachos: 0, marca: "nenhuma" });
+    expect(await avisos()).toEqual([]);
+  });
+
+  it("na retomada, a reivindicação perdida não roda nada", async () => {
+    await entregarECair(corpoDe("wamid.T10"), INSERT_DA_MENSAGEM);
+    await recusarEm("efeitos_da_entrada", "insert", "23505");
+    expect(await rodarOReplay()).toMatchObject({ processadas: 1 });
+    expect(await estado("wamid.T10")).toEqual({ linhas: 1, despachos: 0, carimbada: false, marca: "nenhuma" });
+  });
+
+  it("na retomada, a reivindicação que falha por instabilidade deixa a linha para a rodada seguinte", async () => {
+    await entregarECair(corpoDe("wamid.T11"), INSERT_DA_MENSAGEM);
+    await recusarEm("efeitos_da_entrada", "insert", "57014");
+    expect(await rodarOReplay()).toMatchObject({ processadas: 0, ainda_falhando: 1 });
+    expect((await linhaDoArquivo())[0]).toMatchObject({ status: "received", error_message: expect.stringContaining("retomada:") });
+  });
+
+  it("no ramo seguro, o pedido de sair que não grava deixa a linha para a rodada seguinte", async () => {
+    await entregarECair(corpoDe("wamid.T12", "PARAR"), INSERT_DA_MARCA);
+    await recusarEm("contacts", "update", "57014");
+    expect(await rodarOReplay()).toMatchObject({ processadas: 0, ainda_falhando: 1 });
+    expect((await linhaDoArquivo())[0]).toMatchObject({ status: "received", error_message: expect.stringContaining("retomada:") });
+    await semRecusa();
+    await rodarOReplay();
+    expect(await bloqueado()).toEqual([true]);
+  });
+
+  it("sem a tabela da marca, o replay não sabe até onde foi: só o seguro, e avisa", async () => {
+    await entregarECair(corpoDe("wamid.T13", "PARAR"), INSERT_DA_MENSAGEM);
+    await pool.query("alter table public.efeitos_da_entrada rename to efeitos_da_entrada_fora");
+    try {
+      await rodarOReplay();
+      expect(await bloqueado()).toEqual([true]);
+      expect(await avisos()).toEqual([MENSAGEM_DO_NUMERO_OFICIAL_INTERROMPIDA.titulo]);
+      const { despachos } = await estadoSemMarca("wamid.T13");
+      expect(despachos).toBe(0);
+    } finally {
+      await pool.query("alter table public.efeitos_da_entrada_fora rename to efeitos_da_entrada");
+    }
+  });
+
+  it("o fim dos efeitos que não grava: a entrega fecha o arquivo e a marca fica sem fim", async () => {
+    await recusarEm("efeitos_da_entrada", "update", "57014");
+    expect((await entregar(corpoDe("wamid.T14"))).corpo.outcomes).toEqual(["ingested"]);
+    expect(await estado("wamid.T14")).toMatchObject({ despachos: 1, marca: "iniciada" });
+    expect(await arquivo()).toEqual([{ status: "processed", error_message: null }]);
+  });
+
+  it("o arquivo da entrega aceita recusado pelo banco: a entrega segue como antes, sem linha", async () => {
+    await recusarEm("webhook_events_log", "insert", "P0001", "new.status = 'received'");
+    expect((await entregar(corpoDe("wamid.T15"))).corpo.outcomes).toEqual(["ingested"]);
+    expect(await estado("wamid.T15")).toMatchObject({ despachos: 1, marca: "concluida" });
+    expect(await arquivo()).toEqual([]);
   });
 });

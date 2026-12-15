@@ -67,27 +67,19 @@ export async function concluirEfeitos(
   admin: SupabaseClient,
   organizationId: string,
   messageId: string,
-): Promise<boolean> {
-  try {
-    const { error } = await admin
-      .from("efeitos_da_entrada")
-      .update({ concluido_em: new Date().toISOString() })
-      .eq("organization_id", organizationId)
-      .eq("message_id", messageId);
-    if (!error) return true;
+): Promise<void> {
+  const { error } = await admin
+    .from("efeitos_da_entrada")
+    .update({ concluido_em: new Date().toISOString() })
+    .eq("organization_id", organizationId)
+    .eq("message_id", messageId);
+  if (error) {
     logger.warn("[meta.ingest] fim dos efeitos não gravado", {
       organization_id: organizationId,
       message_id: messageId,
       detail: error.message.slice(0, 160),
     });
-  } catch (err) {
-    logger.warn("[meta.ingest] fim dos efeitos não gravado", {
-      organization_id: organizationId,
-      message_id: messageId,
-      detail: err instanceof Error ? err.message.slice(0, 160) : "desconhecido",
-    });
   }
-  return false;
 }
 
 /** Lança se a leitura falhar: sem saber, o reprocessamento não decide. */
