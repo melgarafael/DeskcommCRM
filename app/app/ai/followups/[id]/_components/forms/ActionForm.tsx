@@ -31,8 +31,12 @@ import { usePipelines } from "@/hooks/webhooks/useWebhookSources";
 import { useMessageTemplates } from "@/hooks/inbox/useMessageTemplates";
 import { useModelosAprovadosDoFluxo } from "@/hooks/followup/useModelosAprovadosDoFluxo";
 import { useT } from "@/hooks/i18n/useT";
+import { MIME_DA_FIGURINHA, type EnviarComo } from "@/lib/messaging/media/enviar-como";
 
 import type { ConfigOf } from "./shared";
+
+/** Valor do Select para "sem escolha" (o Select não aceita string vazia). */
+const SEM_ESCOLHA = "__comum__";
 
 /**
  * O seletor de modelo, no lugar dos dois `<Input>` que pediam um UUID colado à
@@ -331,6 +335,11 @@ export function ActionForm({
     config.mode === "text" ? (config.media_storage_path ?? "") : "",
   );
   const [mediaName, setMediaName] = useState(config.mode === "text" ? (config.media_name ?? "") : "");
+  // COMO o anexo aparece no WhatsApp: "" = como sempre; figurinha (só WEBP) ou
+  // nota de vídeo ("vídeo bolinha"). Ver `lib/messaging/media/enviar-como.ts`.
+  const [enviarComo, setEnviarComo] = useState<EnviarComo | "">(
+    config.mode === "text" ? (config.enviar_como ?? "") : "",
+  );
   const [mediaPreviewUrl, setMediaPreviewUrl] = useState<string | null>(null);
   const [enviandoMidia, setEnviandoMidia] = useState(false);
   const [erroDaMidia, setErroDaMidia] = useState<string | null>(null);
@@ -367,6 +376,7 @@ export function ActionForm({
     mediaUrl: string;
     mediaStoragePath: string;
     mediaName: string;
+    enviarComo: EnviarComo | "";
     promptHint: string;
     fallbackTemplateId: string;
     templateId: string;
@@ -394,6 +404,10 @@ export function ActionForm({
             // que a tela mostra (o arquivo no bucket tem uuid).
             ...(next.mediaStoragePath.trim() ? { media_storage_path: next.mediaStoragePath.trim() } : {}),
             ...(next.mediaName.trim() ? { media_name: next.mediaName.trim() } : {}),
+            // A escolha só vai com anexo: sem arquivo não há o que mostrar diferente.
+            ...(next.enviarComo !== "" && (next.mediaUrl.trim() || next.mediaStoragePath.trim())
+              ? { enviar_como: next.enviarComo }
+              : {}),
           }
         : next.mode === "ai_message"
           ? {
@@ -473,7 +487,8 @@ export function ActionForm({
     setMediaName("");
     setMediaPreviewUrl(null);
     setErroDaMidia(null);
-    commit({ mode, ...fields, mediaUrl: "", mediaStoragePath: "", mediaName: "" });
+    setEnviarComo("");
+    commit({ mode, ...fields, mediaUrl: "", mediaStoragePath: "", mediaName: "", enviarComo: "" });
   }
 
   const fields = {
@@ -482,6 +497,7 @@ export function ActionForm({
     mediaUrl,
     mediaStoragePath,
     mediaName,
+    enviarComo,
     promptHint,
     fallbackTemplateId,
     templateId,
@@ -492,6 +508,15 @@ export function ActionForm({
   const anexoAtual = mediaStoragePath !== "" ? mediaStoragePath : mediaUrl;
   const avaliacaoDoAnexo = anexoAtual === "" ? null : tipoDaMidiaDoPasso(anexoAtual);
   const tipoAnexado = avaliacaoDoAnexo !== null && avaliacaoDoAnexo.ok ? avaliacaoDoAnexo.type : null;
+  // A escolha que ESTE anexo admite: figurinha só para WEBP, bolinha só para vídeo.
+  const escolhaPossivel: EnviarComo | null =
+    avaliacaoDoAnexo !== null && avaliacaoDoAnexo.ok
+      ? avaliacaoDoAnexo.type === "image" && avaliacaoDoAnexo.mime === MIME_DA_FIGURINHA
+        ? "figurinha"
+        : avaliacaoDoAnexo.type === "video"
+          ? "nota_de_video"
+          : null
+      : null;
   const previewDoAnexo = mediaStoragePath !== "" ? mediaPreviewUrl : mediaUrl.trim() !== "" ? mediaUrl.trim() : null;
   const nomeDoAnexo =
     mediaName !== ""
@@ -679,6 +704,36 @@ export function ActionForm({
                 });
               }}
             />
+            {escolhaPossivel !== null && (
+              <div className="space-y-1" data-testid="action-enviar-como">
+                <Label htmlFor="action-enviar-como">{t("Como o arquivo aparece no WhatsApp")}</Label>
+                <Select
+                  value={enviarComo === escolhaPossivel ? escolhaPossivel : SEM_ESCOLHA}
+                  onValueChange={(v) => {
+                    const next = v === SEM_ESCOLHA ? "" : (v as EnviarComo);
+                    setEnviarComo(next);
+                    commit({ mode, ...fields, enviarComo: next });
+                  }}
+                >
+                  <SelectTrigger id="action-enviar-como">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={SEM_ESCOLHA}>
+                      {escolhaPossivel === "figurinha" ? t("Imagem comum") : t("Vídeo comum")}
+                    </SelectItem>
+                    <SelectItem value={escolhaPossivel}>
+                      {escolhaPossivel === "figurinha" ? t("Figurinha") : t("Vídeo bolinha (nota de vídeo)")}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-text-muted">
+                  {escolhaPossivel === "figurinha"
+                    ? t("A figurinha sai sem balão e sem legenda. Use uma imagem .webp quadrada (512 × 512). Em canal que não envia figurinha, ela sai como imagem comum.")
+                    : t("O vídeo sai recortado em círculo, sem legenda. Funciona melhor curto (até 1 minuto), vertical ou quadrado. Em canal que não envia vídeo bolinha, ele sai como vídeo comum.")}
+                </p>
+              </div>
+            )}
             <p className="text-xs text-text-muted">
               {t("Com uma imagem, um vídeo, um áudio ou um documento, o texto acima vira a legenda do arquivo (o áudio sai como mensagem de voz, sem legenda — o texto não vai junto). Depois de 24 horas sem resposta do cliente, a mídia não sai — só um modelo aprovado chega até ele.")}
             </p>

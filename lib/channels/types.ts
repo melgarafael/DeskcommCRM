@@ -187,6 +187,24 @@ export interface ChannelCapabilities {
    * por outro caminho (`delivered_at`), que este sinal não usa.
    */
   confirmaAckPorMensagem: boolean;
+  /**
+   * O adapter deste canal entrega uma imagem como FIGURINHA (`type = 'sticker'`):
+   * solta, sem balão e sem legenda, do jeito que o WhatsApp mostra.
+   *
+   * Medido no transporte com aparelho pareado: o WAHA tem `POST /api/sendSticker`
+   * e o motor NOWEB o implementa (`session.noweb.core.js`, `sendSticker`). Canal
+   * sem a capacidade recebe o mesmo arquivo como IMAGEM comum
+   * (`tipoDoEnvioNoCanal`, `lib/messaging/media/enviar-como.ts`) — nunca uma
+   * recusa: o operador pediu para o arquivo chegar, e ele chega.
+   */
+  figurinha: boolean;
+  /**
+   * O adapter deste canal entrega um vídeo como NOTA DE VÍDEO (o "vídeo
+   * bolinha": recortado em círculo, sem legenda). No WAHA é a flag `asNote` do
+   * `sendVideo` (vira `ptv` no NOWEB). Canal sem a capacidade recebe o vídeo
+   * comum, com a mesma regra de `figurinha`.
+   */
+  notaDeVideo: boolean;
 }
 
 /**
