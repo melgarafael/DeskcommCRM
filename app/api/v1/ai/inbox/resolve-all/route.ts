@@ -64,7 +64,7 @@ export async function POST(): Promise<Response> {
     .update({ status: "resolved" })
     .eq("organization_id", org.orgId)
     // Só o que ESTA pessoa vê: o aviso pessoal do colega (0689) não é dela para resolver.
-    .or(avisoVisivelPara(authUser.id))
+    .or(avisoVisivelPara(authUser.id, org.role))
     .eq("status", "open")
     .select("id");
   if (error) {
