@@ -173,7 +173,7 @@ echo "idioma: a gravação usa a MESMA tabela da validação (o código, não o 
 # primeiro idioma novo, e o sintoma é mudo: o menu aceita `3`, a normalização não
 # conhece `3` e a instalação nasce em português — foi o defeito do modo `--yes`,
 # que não passa por `v_locale` nenhuma e por isso nem recusa nem avisa.
-for par in "1:pt-BR" "2:es" "3:en" "pt-BR:pt-BR" "es:es" "en:en" ":pt-BR"; do
+for par in "1:pt-BR" "2:es" "3:en" "4:fr" "pt-BR:pt-BR" "es:es" "en:en" "fr:fr" ":pt-BR"; do
   entrada="${par%%:*}"; esperado="${par##*:}"; obtido=""
   obtido="$(codigo_do_idioma "$entrada" 2>/dev/null || true)"
   if [ "$obtido" != "$esperado" ]; then
