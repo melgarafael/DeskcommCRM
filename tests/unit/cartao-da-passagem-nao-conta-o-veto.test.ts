@@ -78,6 +78,28 @@ const RASTRO_COM_VETO = [
   { nome: "send_message", estado: "ok", erro: null, duracao_ms: 40 },
 ];
 
+/**
+ * O rastro LITERAL da #6093, como o relato colou na issue (seção "Logs"): um
+ * `send_message` barrado e ZERO mensagens enviadas (`messages_sent: 0`).
+ */
+const RASTRO_LITERAL_DA_6093 = [
+  { nome: "update_lead_state", estado: "ok" },
+  { nome: "save_lead_note", estado: "ok" },
+  {
+    nome: "send_message",
+    estado: "falhou",
+    codigo: "promise_semantic",
+    erro: 'frase suspeita: "o retorno em 15 dias é gratuito, com ajuste incluso se precisar" ...',
+  },
+  { nome: "request_human_handoff", estado: "ok" },
+];
+
+/** As duas frases que o modelo declarou em `o_que_tentei` no relato da #6093. */
+const PRECO_DA_6093 =
+  "Mostrei nossa condição da memória: botox rosto todo R$ 1.200, PIX com 5% de desconto, 10x sem juros no cartão.";
+const PARAFRASE_DA_6093 =
+  "Apontei diferenciais: dose definida na avaliação para resultado natural e retorno gratuito em 15 dias com ajuste incluso.";
+
 describe("cartao-da-passagem-nao-conta-o-veto", () => {
   it("mensagem vetada antes do envio nao aparece como ja tentada", () => {
     const c = montarCartoesDaPassagem(
@@ -93,9 +115,78 @@ describe("cartao-da-passagem-nao-conta-o-veto", () => {
     expect(c.enviosDoTurno).not.toBeNull();
     expect(c.enviosDoTurno!.chegaram).toBe(1);
 
+    // A frase barrada aparece COMO TENTATIVA barrada, nunca como já dita.
+    expect(c.tentativasBarradas.map((t) => t.o_que)).toEqual([FRASE]);
+
     // O veto fica visível, com o código e a frase, em seção separada.
     expect(c.enviosDoTurno!.vetos).toEqual([
       { codigo: "promise_semantic", frase: FRASE },
+    ]);
+  });
+
+  /**
+   * O CASO LITERAL DA #6093 — a régua que o mantenedor mediu.
+   *
+   * O rastro tem UM envio barrado e ZERO mensagens chegadas. O `o_que_tentei`
+   * não copiou a "frase suspeita": uma tentativa é PARÁFRASE da frase barrada
+   * ("retorno gratuito em 15 dias com ajuste incluso") e a outra é o PREÇO, que
+   * estava na mesma mensagem barrada mas o veto não citou. Nenhuma das duas
+   * pode aparecer como "A IA já tentou": o cliente não recebeu nada do turno.
+   */
+  it("rastro literal da #6093: parabola e preco barrados nao contam como ja ditos", () => {
+    const c = montarCartoesDaPassagem(
+      [
+        passagem({
+          tentativas: [
+            { o_que: PRECO_DA_6093, desfecho: "cliente recebeu" },
+            { o_que: PARAFRASE_DA_6093, desfecho: "cliente recebeu" },
+          ],
+          envios_do_turno: RASTRO_LITERAL_DA_6093,
+        }),
+      ],
+      NINGUEM_ATENDE,
+    )[0]!;
+
+    // O rastro diz exatamente o que a issue relatou: 0 chegaram, 1 veto.
+    expect(c.enviosDoTurno).toEqual({
+      chegaram: 0,
+      vetos: [
+        {
+          codigo: "promise_semantic",
+          frase: "o retorno em 15 dias é gratuito, com ajuste incluso se precisar",
+        },
+      ],
+    });
+
+    // Nada do turno chegou ao cliente: "A IA já tentou" não lista a paráfrase
+    // nem o preço — e não sobra nada para dar a entender que o preço foi dito.
+    expect(c.tentativas).toEqual([]);
+
+    // O que foi tentado continua visível COMO TENTATIVA barrada.
+    expect(c.tentativasBarradas.map((t) => t.o_que)).toEqual([
+      PRECO_DA_6093,
+      PARAFRASE_DA_6093,
+    ]);
+  });
+
+  it("turno com veto e nenhuma mensagem chegada barra o o_que_tentei inteiro", () => {
+    const c = montarCartoesDaPassagem(
+      [
+        passagem({
+          tentativas: [
+            { o_que: "Registrou o pedido do cliente no CRM" },
+            { o_que: "Consultou a política de descontos" },
+          ],
+          envios_do_turno: RASTRO_LITERAL_DA_6093,
+        }),
+      ],
+      NINGUEM_ATENDE,
+    )[0]!;
+
+    expect(c.tentativas).toEqual([]);
+    expect(c.tentativasBarradas.map((t) => t.o_que)).toEqual([
+      "Registrou o pedido do cliente no CRM",
+      "Consultou a política de descontos",
     ]);
   });
 
@@ -167,6 +258,9 @@ describe("cartao-da-passagem-nao-conta-o-veto", () => {
     expect(cartao).toContain("envios.vetos");
     expect(cartao).toContain("{veto.codigo}");
     expect(cartao).toContain("Barrado antes do envio");
+    // As tentativas barradas aparecem como tentativa, não como já dito: o
+    // componente tem de desenhar a lista `tentativasBarradas` (#6093).
+    expect(cartao).toContain("cartao.tentativasBarradas");
     // Sem ligação na rota, `envios_do_turno` nunca chega e a seção nunca aparece.
     expect(rota).toContain("ferramentasDoTurnoDaPassagem");
     expect(rota).toContain("agent_turn_traces");

@@ -56,6 +56,7 @@ import {
 import {
   lerEnviosDoTurno,
   tentativaFoiVetada,
+  turnoTeveVetoSemEnvio,
   type EnviosDoTurno,
 } from "./envios-do-turno";
 import { ROTULO_DE_ANONIMIZADO } from "./rotulo-de-anonimizado";
@@ -150,6 +151,13 @@ export interface CartaoDaPassagem {
   /** `content` — o texto livre de quem passou (modelo, MCP, pessoa do caso). */
   textoDeQuemPassou: string | null;
   tentativas: TentativaDaPassagem[];
+  /**
+   * O que o modelo declarou ter tentado no turno e o rastro prova que a cadeia
+   * barrou ANTES do cliente (#6093). Fica fora de `tentativas` de propósito:
+   * "tentei e foi barrado" não é "já foi dito", e mostrar as duas listas juntas
+   * foi o que fez quem assumiu acreditar que o preço já tinha sido passado.
+   */
+  tentativasBarradas: TentativaDaPassagem[];
   /**
    * O que o rastro do turno PROVA sobre os envios (#6093): quantos
    * `send_message` chegaram e quais foram barrados antes do cliente.
@@ -251,12 +259,17 @@ export function montarCartoesDaPassagem(
     // barrado antes do envio. Sem rastro, `tentativaFoiVetada` nem é chamada:
     // o cartão é o de antes (#6093).
     const tentativas = anonimizada ? [] : tentativasLegiveis(p.tentativas);
-    const tentativasNaoVetadas =
-      enviosDoTurno === null || enviosDoTurno.vetos.length === 0
-        ? tentativas
-        : tentativas.filter(
-            (tentativa) => !tentativaFoiVetada(tentativa.o_que, enviosDoTurno.vetos),
-          );
+    // Turno com veto e ZERO mensagens chegadas: nada do `o_que_tentei` saiu.
+    // Marcar o caso inteiro é o que pega a paráfrase da frase barrada e o
+    // trecho da mesma mensagem que o veto não citou — conferir item a item só
+    // pegava a cópia literal (#6093).
+    const barrada = (tentativa: TentativaDaPassagem): boolean =>
+      enviosDoTurno !== null &&
+      enviosDoTurno.vetos.length > 0 &&
+      (turnoTeveVetoSemEnvio(enviosDoTurno) ||
+        tentativaFoiVetada(tentativa.o_que, enviosDoTurno.vetos));
+    const tentativasBarradas = tentativas.filter(barrada);
+    const tentativasNaoVetadas = tentativas.filter((tentativa) => !barrada(tentativa));
 
     return {
       id: p.id,
@@ -277,6 +290,7 @@ export function montarCartoesDaPassagem(
       falaDoCliente: anonimizada ? null : texto(p.notes),
       textoDeQuemPassou: anonimizada ? null : texto(p.content),
       tentativas: tentativasNaoVetadas,
+      tentativasBarradas,
       enviosDoTurno,
       aviso:
         anonimizada || p.cliente_avisado === null

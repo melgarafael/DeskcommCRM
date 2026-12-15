@@ -18853,6 +18853,7 @@ export const DICIONARIO: Traducoes = {
   "Sem a frase registrada no rastro.": { es: "Sin la frase registrada en el rastro." },
   "Mensagens que chegaram ao cliente neste turno:":
     { es: "Mensajes que llegaron al cliente en este turno:" },
+  "Tentativas que não chegaram ao cliente:": { es: "Intentos que no llegaron al cliente:" },
   // A cobrança da passagem esquecida (`app/api/v1/cron/case-stale-watcher`).
   // Traduzida no SERVIDOR, no insert, pela mesma razão do corpo do aviso acima.
   "Alguém pediu atendimento e ninguém assumiu":

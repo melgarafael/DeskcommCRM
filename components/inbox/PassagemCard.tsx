@@ -173,6 +173,28 @@ function Corpo({ cartao, tituloId }: { cartao: CartaoDaPassagem; tituloId: strin
           <p className="text-xs text-muted-foreground" data-testid="passagem-veto-aviso">
             {t("O cliente NÃO recebeu esta mensagem.")}
           </p>
+          {/* #6093 — quando o turno teve veto e nenhuma mensagem chegou, o
+              `o_que_tentei` inteiro é tentativa barrada: paráfrase da frase
+              vetada e trecho da mesma mensagem (o preço) vêm para cá, e não
+              para "A IA já tentou". Lista sem o desfecho declarado, que não
+              aconteceu. */}
+          {cartao.tentativasBarradas.length > 0 && (
+            <>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {t("Tentativas que não chegaram ao cliente:")}
+              </p>
+              <ol
+                className="mt-0.5 list-decimal space-y-0.5 pl-4"
+                data-testid="passagem-tentativas-barradas"
+              >
+                {cartao.tentativasBarradas.map((tentativa, i) => (
+                  <li key={`${tituloId}-b${i}`} className="whitespace-pre-wrap break-words">
+                    {tentativa.o_que}
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
           <ul className="mt-1 space-y-0.5 pl-4" data-testid="passagem-vetos">
             {envios.vetos.map((veto, i) => (
               <li key={`${tituloId}-v${i}`} className="break-words">

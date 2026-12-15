@@ -122,9 +122,12 @@ export function lerEnviosDoTurno(ferramentas: unknown): EnviosDoTurno | null {
 /**
  * A tentativa declarada pelo modelo É o texto que a cadeia barrou?
  *
- * Compara pelo texto do veto — o modelo copiou a frase no `o_que_tentei` (é o
- * caso da issue). Paráfrase não casa, e é de propósito: casar por semelhança
- * apagaria tentativa legítima, e o erro caro aqui é esconder o que a IA fez.
+ * Compara pelo texto do veto, e só pega quando o modelo COPIou a frase no
+ * `o_que_tentei`. Paráfrase não casa — e não é aqui que ela precisa casar: o
+ * rastro da #6093 mostra o modelo reescrevendo a frase barrada no `o_que_tentei`
+ * ("retorno gratuito em 15 dias com ajuste incluso") e citando na mesma tentativa
+ * um trecho que o veto nem mencionava (o preço). Conferir item a item é frágil
+ * por construção; o caso inteiro do turno é barrado por `turnoTeveVetoSemEnvio`.
  */
 export function tentativaFoiVetada(oQue: string, vetos: readonly VetoDoEnvio[]): boolean {
   const alvo = compactar(oQue);
@@ -135,6 +138,18 @@ export function tentativaFoiVetada(oQue: string, vetos: readonly VetoDoEnvio[]):
     if (frase.length < MINIMO_PARA_CASAR) return false;
     return alvo.includes(frase) || frase.includes(alvo);
   });
+}
+
+/**
+ * O turno teve envio barrado e NENHUMA mensagem chegou ao cliente?
+ *
+ * Quando isto é verdade, o `o_que_tentei` daquela passagem é narrativa de um
+ * turno que não entregou nada: nenhuma das tentativas pode ser contada como já
+ * dita, e marcar o item só porque ele copia (ou não) a "frase suspeita" do veto
+ * deixa passar a paráfrase e o trecho da mesma mensagem que o veto não citou.
+ */
+export function turnoTeveVetoSemEnvio(envios: EnviosDoTurno | null): boolean {
+  return envios !== null && envios.chegaram === 0 && envios.vetos.length > 0;
 }
 
 /**
