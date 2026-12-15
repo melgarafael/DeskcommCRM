@@ -94236,8 +94236,8 @@ grant execute on function public.fn_calendar_service_check(uuid,uuid,timestamptz
 -- `entry_date` como o dia CIVIL no fuso declarado da organização no instante
 -- do evento (`fn_dia_civil_da_organizacao`, que resolve o fuso uma vez, usa o
 -- `at time zone` para respeitar horário de verão e cai em `America/Sao_Paulo`
--- quando `organizations.timezone` é vazio ou inválido — mesma degradação de
--- `fn_fuso_valido`). O default da coluna NÃO muda: data escolhida à mão (rota de
+-- quando `organizations.timezone` é vazio ou inválido — pela própria
+-- `fn_fuso_valido`, a régua do relatório). O default da coluna NÃO muda: data escolhida à mão (rota de
 -- lançamentos e recorrência, que já passam `entry_date`) é respeitada.
 -- Histórico não é reescrito.
 --
@@ -94253,32 +94253,24 @@ create or replace function public.fn_dia_civil_da_organizacao(
   p_instante timestamptz default now()
 )
 returns date
-language plpgsql
+language sql
 stable
 security invoker
 set search_path = public, pg_temp
 as $fn$
-declare
-  v_fuso text;
-begin
-  -- O fuso DECLARADO da organização, lido UMA vez. Organização inexistente (ou
-  -- invisível pela RLS, já que a função é INVOKER) e coluna vazia caem no
-  -- padrão do produto, a mesma degradação de `fn_fuso_valido`.
-  select nullif(btrim(coalesce(o.timezone, '')), '') into v_fuso
-    from public.organizations o
-   where o.id = p_org;
-  begin
-    return (p_instante at time zone coalesce(v_fuso, 'America/Sao_Paulo'))::date;
-  exception when invalid_parameter_value then
-    -- Fuso que não existe (`organizations.timezone` é texto livre): o mesmo
-    -- padrão do produto, e não um erro que derrubaria a finalização inteira.
-    return (p_instante at time zone 'America/Sao_Paulo')::date;
-  end;
-end;
+  -- O fuso DECLARADO da organização passa por `fn_fuso_valido`, a MESMA régua
+  -- do bloco de vendas de `fn_relatorio_financeiro` (só nome de
+  -- `pg_timezone_names`; vazio, inválido, abreviação como 'JST' ou organização
+  -- inexistente caem em America/Sao_Paulo). Um `at time zone` direto no texto
+  -- livre aceitaria a abreviação que o relatório recusa, e venda e caixa
+  -- voltariam a cair em dias diferentes.
+  select (p_instante at time zone public.fn_fuso_valido(
+    (select o.timezone from public.organizations o where o.id = p_org)
+  ))::date
 $fn$;
 
 comment on function public.fn_dia_civil_da_organizacao(uuid, timestamptz) is
-  'O dia CIVIL da organização no instante pedido (#6240): (p_instante at time zone organizations.timezone)::date, com fallback America/Sao_Paulo para fuso vazio ou inválido. É a régua do caixa automático (comanda, estorno e baixa de parcela), a mesma do relatório desde #5904. p_instante existe para o invariante poder perguntar "e às 19:46 UTC de 14/12 em Auckland?"; produção não passa. security invoker: recebe a organização por argumento e não valida membership; EXECUTE revogado de public, anon e authenticated (as funções definer a chamam como dona).';
+  'O dia CIVIL da organização no instante pedido (#6240): (p_instante at time zone fn_fuso_valido(organizations.timezone))::date, com fallback America/Sao_Paulo para fuso vazio, inválido ou fora de pg_timezone_names (a mesma régua do bloco de vendas do relatório). É a régua do caixa automático (comanda, estorno e baixa de parcela), a mesma do relatório desde #5904. p_instante existe para o invariante poder perguntar "e às 19:46 UTC de 14/12 em Auckland?"; produção não passa. security invoker: recebe a organização por argumento e não valida membership; EXECUTE revogado de public, anon e authenticated (as funções definer a chamam como dona).';
 
 revoke execute on function public.fn_dia_civil_da_organizacao(uuid, timestamptz) from public, anon, authenticated;
 grant  execute on function public.fn_dia_civil_da_organizacao(uuid, timestamptz) to service_role;

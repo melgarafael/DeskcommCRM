@@ -23,6 +23,7 @@ const ORG_AUCKLAND = "6240a000-0000-4000-8000-000000000001";
 const ORG_DINAMICA = "6240a000-0000-4000-8000-000000000002";
 const ORG_INVALIDA = "6240a000-0000-4000-8000-000000000003";
 const ORG_VAZIA = "6240a000-0000-4000-8000-000000000004";
+const ORG_ABREVIACAO = "6240a000-0000-4000-8000-000000000005";
 const USER = "6240a111-0000-4000-8000-000000000001";
 
 const CONTA_AUCK = "6240a222-0000-4000-8000-000000000001";
@@ -103,7 +104,8 @@ beforeAll(() => {
       ('${ORG_AUCKLAND}', 'caixa-6240-auckland', 'Caixa 6240 Auckland', 'Caixa Auckland', 'Pacific/Auckland'),
       ('${ORG_DINAMICA}', 'caixa-6240-dinamica', 'Caixa 6240 Dinamica', 'Caixa Dinamica', 'America/Sao_Paulo'),
       ('${ORG_INVALIDA}', 'caixa-6240-invalida', 'Caixa 6240 Invalida', 'Caixa Invalida', 'Fuso/QueNaoExiste'),
-      ('${ORG_VAZIA}', 'caixa-6240-vazia', 'Caixa 6240 Vazia', 'Caixa Vazia', '')
+      ('${ORG_VAZIA}', 'caixa-6240-vazia', 'Caixa 6240 Vazia', 'Caixa Vazia', ''),
+      ('${ORG_ABREVIACAO}', 'caixa-6240-abreviacao', 'Caixa 6240 Abreviacao', 'Caixa Abreviacao', 'JST')
       on conflict (id) do nothing;
 
     insert into public.user_organizations (user_id, organization_id, role, accepted_at) values
@@ -189,6 +191,29 @@ describe("#6240 — a régua do dia civil da organização", () => {
         ),
       ).toBe("2026-12-14");
     }
+  });
+
+  it("fuso que o `at time zone` aceita e o relatório não reconhece segue a régua do relatório", () => {
+    // `organizations.timezone` é texto livre (o onboarding valida só min(1)), e
+    // o `at time zone` aceita abreviação ('JST', UTC+9) e deslocamento POSIX que
+    // não estão em `pg_timezone_names`. O bloco de vendas de
+    // `fn_relatorio_financeiro` só reconhece o que está em `pg_timezone_names`
+    // e cai em America/Sao_Paulo no resto. Se o caixa lesse o fuso por outra
+    // régua, venda e caixa voltariam a cair em dias diferentes — o defeito da
+    // #6240 por outra porta. 16:00 UTC de 15/12: 13:00 de 15/12 em São Paulo,
+    // 01:00 de 16/12 em JST.
+    // Premissa do caso: 'JST' NÃO é nome de `pg_timezone_names` (só abreviação).
+    expect(
+      lastLine(sql(`select count(*) from pg_timezone_names where name = 'JST';`)),
+    ).toBe("0");
+    expect(
+      lastLine(
+        sql(`
+          select to_char(public.fn_dia_civil_da_organizacao(
+            '${ORG_ABREVIACAO}'::uuid, '2026-12-15T16:00:00+00:00'::timestamptz), 'YYYY-MM-DD');
+        `),
+      ),
+    ).toBe("2026-12-15");
   });
 
   it("o relatório de 15/12 em Auckland vê a venda das 19:46 UTC de 14/12 E o caixa dela", () => {
