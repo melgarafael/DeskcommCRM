@@ -76,7 +76,8 @@ export function IdiomaProvider({
 }) {
   const doServidor = normalizarIdioma(locale);
   const [idioma, setIdioma] = useState<Idioma>(doServidor);
-  if (!catalogoPronto(idioma)) use(carregarCatalogo(idioma));
+  // Sem condição: o React acusa um `use()` que suspende num render e some no outro.
+  use(carregarCatalogo(idioma));
 
   // O último pedido vence: quem clica em dois idiomas seguidos, ou tem a troca
   // recusada pelo servidor, não pode ser atropelado por um catálogo que demorou.

@@ -30,6 +30,16 @@ const CARREGADORES: Partial<Record<Idioma, () => Promise<{ default: Catalogo }>>
 const carregados: Partial<Record<Idioma, Catalogo>> = { ...CATALOGOS_EMBUTIDOS };
 const pedidos = new Map<Idioma, Promise<void>>();
 
+/**
+ * "Não há o que esperar", já marcada como cumprida no formato que o `use()` do
+ * React lê: com ela, `use()` devolve na hora em vez de suspender. É o que deixa
+ * o `IdiomaProvider` chamar `use()` em TODO render, que é o que o React exige.
+ */
+const NADA_A_ESPERAR: Promise<void> = Object.assign(Promise.resolve(), {
+  status: "fulfilled" as const,
+  value: undefined,
+});
+
 /** Os idiomas cujo texto vem de um catálogo, e não de coluna do dicionário. */
 export const IDIOMAS_COM_CATALOGO = Object.keys(CARREGADORES) as Idioma[];
 
@@ -46,10 +56,10 @@ export function catalogoPronto(idioma: Idioma): boolean {
  * suspende a cada promessa nova, e uma por render prenderia a tela em laço.
  */
 export function carregarCatalogo(idioma: Idioma): Promise<void> {
+  const pedido = pedidos.get(idioma);
+  if (pedido) return pedido;
   const carregar = CARREGADORES[idioma];
-  if (!carregar || carregados[idioma]) return Promise.resolve();
-  const pendente = pedidos.get(idioma);
-  if (pendente) return pendente;
+  if (!carregar || carregados[idioma]) return NADA_A_ESPERAR;
   const promessa = carregar()
     .then((modulo) => {
       carregados[idioma] = modulo.default;
