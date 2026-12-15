@@ -46,12 +46,14 @@ import { applySendOutcome } from '../edge/crm/send-message';
 import { runBeforeSend } from '../guardrails/before-send';
 import { definicaoNaConexao } from '@/lib/channels/linha-do-espelho';
 import { aJanelaRegulatoriaSeAplica, estadoDaJanela } from '@/lib/channels/janela';
+import { capacidadesDeMidiaDoCanal, type ChannelCapabilities } from '@/lib/channels/capabilities';
 import { renderTemplateBody } from '@/lib/channels/meta/render-template';
 import { contextoDoContato, renderizarTextoDeFollowup } from '@/lib/automation/texto-do-followup';
 import {
   aplicarEnviarComo,
   midiaAceitaLegenda,
   MODOS_DE_ENVIAR_COMO,
+  tipoDoEnvioNoCanal,
   type EnviarComo,
   type TipoDaMidiaEnviada,
 } from '@/lib/messaging/media/enviar-como';
@@ -1860,6 +1862,29 @@ async function janelaFechada(pool: pg.Pool, target: ReentrySendTarget, agora: Da
 }
 
 /**
+ * O canal desta sessão entrega figurinha e nota de vídeo? Lido do PROVEDOR
+ * (capability), como `janelaFechada`, e pela mesma razão: `tipoDoEnvioNoCanal`
+ * precisa ser aplicado ANTES de decidir se o texto do passo chega ao cliente
+ * (#6279). Falha de leitura responde as duas `false` — o mesmo fail-closed de
+ * `capacidadesDeMidiaDoCanal`, igual ao rebaixamento do handler de envio.
+ */
+async function capacidadesDeMidiaDoNumero(
+  pool: pg.Pool,
+  tenantId: string,
+  channelSessionId: string,
+): Promise<Pick<ChannelCapabilities, "figurinha" | "notaDeVideo">> {
+  try {
+    const { rows } = await pool.query<{ provider: string | null }>(
+      `select s.provider from channel_sessions s where s.organization_id = $1 and s.id = $2 limit 1`,
+      [tenantId, channelSessionId],
+    );
+    return capacidadesDeMidiaDoCanal(rows[0]?.provider);
+  } catch {
+    return { figurinha: false, notaDeVideo: false };
+  }
+}
+
+/**
  * Envia `body` pela cadeia de guardrails, sem LLM. Distingue aceito, adiado e veto terminal.
  *
  * ─── Por que a camada semântica é PARÂMETRO, e não uma decisão só ───────────
@@ -2022,7 +2047,12 @@ async function sendFixedOutbound(
    *
    * Figurinha e nota de vídeo também saem SEM legenda (`sendSticker` só leva o
    * arquivo; o `sendVideo` com `asNote` vai sem `caption`): valem as mesmas
-   * duas consequências, pela mesma régua (`midiaAceitaLegenda`).
+   * duas consequências, pela mesma régua (`midiaAceitaLegenda`) — MAS SÓ NO
+   * CANAL QUE AS ENTREGA. Num canal sem a capacidade, `tipoDoEnvioNoCanal`
+   * rebaixa a figurinha a imagem e a nota de vídeo a vídeo comum, os dois COM
+   * legenda: aí o texto chega ao cliente e a chave tem de voltar a ser o texto
+   * (#6279). Por isso a escolha do canal é aplicada AQUI, antes de decidir se o
+   * texto vai ao cliente e antes de montar as bolhas/bolha do envio.
    *
    * Imagem, vídeo comum e documento saem COM legenda — nesses o `body` chega ao
    * cliente e o caminho segue exatamente o de antes.
@@ -2030,8 +2060,34 @@ async function sendFixedOutbound(
   // As bolhas que o passo vai emitir (a mesma régua do envio, abaixo): o texto
   // chega ao cliente se alguma bolha o leva sem mídia ou numa mídia que aceita
   // legenda. Modelo aprovado nunca leva mídia.
+  // A escolha do CANAL sobre o arquivo (rebaixa figurinha a imagem e nota de
+  // vídeo a vídeo comum onde ele não entrega as duas) é o que o cliente de fato
+  // recebe — e é só para JULGAR esse recebimento. O envio abaixo segue com as
+  // mídias do passo: o `sendMessageHandler` aplica a mesma régua no fim, e
+  // mexer aqui também alteraria o payload sem necessidade.
   const midiasDoEnvio = modelo === undefined ? (midias ?? []) : [];
-  const textoVaiAoCliente = bolhasDoPasso(body, midiasDoEnvio, textoAntesDoAudio).some(
+  const capacidadesDoCanal =
+    midiasDoEnvio.length > 0
+      ? await capacidadesDeMidiaDoNumero(pool, tenantId, channelSessionId)
+      : null;
+  const midiasQueChegamAoCliente =
+    capacidadesDoCanal === null
+      ? midiasDoEnvio
+      : midiasDoEnvio.map((midia) => {
+          const efetivo = tipoDoEnvioNoCanal(
+            midia.type,
+            midia.comoNotaDeVideo,
+            capacidadesDoCanal,
+            midia.mime,
+          );
+          return {
+            url: midia.url,
+            type: efetivo.type,
+            mime: midia.mime,
+            ...(efetivo.comoNotaDeVideo ? { comoNotaDeVideo: true as const } : {}),
+          };
+        });
+  const textoVaiAoCliente = bolhasDoPasso(body, midiasQueChegamAoCliente, textoAntesDoAudio).some(
     (bolha) => bolha.body.trim() !== '' && (bolha.media === undefined || midiaAceitaLegenda(bolha.media)),
   );
   let corpo = body;
@@ -2061,7 +2117,7 @@ async function sendFixedOutbound(
     body: corpo,
     // #5475 — quando o texto não sai (áudio, figurinha, nota de vídeo), a chave
     // é o arquivo; nos demais a cadeia usa o `body` final.
-    ...(textoVaiAoCliente ? {} : { chaveDeRepeticao: chaveDaCopia({ body: corpo, midia: midiasDoEnvio[0] }) }),
+    ...(textoVaiAoCliente ? {} : { chaveDeRepeticao: chaveDaCopia({ body: corpo, midia: midiasQueChegamAoCliente[0] }) }),
     optedOutThisTurn,
     crmDailyLimit: null,
     now: clock(),
