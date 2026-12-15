@@ -13,6 +13,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { useT } from "@/hooks/i18n/useT";
+import { copyToClipboard } from "@/lib/clipboard";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 
 const botao = "rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-50";
@@ -77,12 +78,9 @@ export function LinkPublicoDoPainel({ ativoDesde }: { ativoDesde: string | null 
 
   async function copiar() {
     if (!linkNovo) return;
-    try {
-      await navigator.clipboard.writeText(linkNovo);
-      setMensagem(t("Link copiado."));
-    } catch {
-      setMensagem(t("Não foi possível copiar. Selecione o link e copie à mão."));
-    }
+    // `copyToClipboard` cobre também o navegador fora de contexto seguro (regra de `lib/clipboard.test.ts`).
+    if (await copyToClipboard(linkNovo)) setMensagem(t("Link copiado."));
+    else setMensagem(t("Não foi possível copiar. Selecione o link e copie à mão."));
   }
 
   return (
