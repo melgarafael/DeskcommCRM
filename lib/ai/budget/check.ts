@@ -34,7 +34,10 @@ import {
   type ChaveDeOrcamento,
   type ModoDeOrcamento,
 } from "@/lib/agent-engine/edge/llm/orcamento";
-import { FILTRO_DE_CHAMADA_SEM_PRECO } from "@/lib/ai/budget/sem-preco";
+import {
+  FILTRO_DE_CHAMADA_SEM_PRECO,
+  FILTRO_DE_ORIGEM_FORA_DO_ALERTA,
+} from "@/lib/ai/budget/sem-preco";
 import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -243,7 +246,7 @@ export async function getBudgetStatus(orgId: string): Promise<BudgetStatus> {
   // excluir o `purpose` inteiro o apagava. Por isso o corte é pela origem
   // gravada na linha, e a régua mora em `lib/ai/budget/sem-preco.ts` — a MESMA
   // que a tela de Uso usa para contar.
-  const semPrecoRes = await admin
+  let semPreco = admin
     .from("llm_calls")
     .select("id", { count: "exact", head: true })
     .eq("organization_id", orgId)
@@ -251,6 +254,12 @@ export async function getBudgetStatus(orgId: string): Promise<BudgetStatus> {
     .eq("status", "ok")
     .or(FILTRO_DE_CHAMADA_SEM_PRECO)
     .gte("created_at", periodo.inicio);
+  // #6304: a reserva da assinatura tem origem própria e, mesmo sem preço, não
+  // é o furo que este alerta procura. Cada origem legítima é um AND a mais.
+  for (const filtro of FILTRO_DE_ORIGEM_FORA_DO_ALERTA) {
+    semPreco = semPreco.or(filtro);
+  }
+  const semPrecoRes = await semPreco;
 
   const data = linhaRes.data;
   const blockedNow = (bloqueioRes.count ?? 0) > 0;

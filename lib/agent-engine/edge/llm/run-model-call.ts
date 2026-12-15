@@ -1611,7 +1611,7 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
   const desfechoDaAssinatura = async (
     falha: unknown,
   ): Promise<
-    | { acao: "tentar_reserva"; config: OrgLlmConfig }
+    | { acao: "tentar_reserva"; config: OrgLlmConfig; motivo: MotivoDaQueda }
     | { acao: "passar_para_humano"; motivo: MotivoDaQueda }
     | null
   > => {
@@ -1641,7 +1641,7 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
         provider: decisaoDaQueda.provedorDeReserva,
         credentialId: null,
       });
-      return { acao: "tentar_reserva", config: configDaReserva };
+      return { acao: "tentar_reserva", config: configDaReserva, motivo: decisaoDaQueda.motivo };
     } catch {
       // A reserva existia na pergunta e sumiu na resolução (revogou no meio da
       // chamada). Errar com o erro ORIGINAL é dizer a verdade ao operador.
@@ -1813,6 +1813,18 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
   const erroDaAssinaturaQueCaiu = (): ReturnType<typeof normalizarErro> | null => erroDaAssinatura;
 
   /**
+   * POR QUE a chamada caiu na reserva da assinatura (#6304).
+   *
+   * A linha de sucesso de `llm_calls` já dizia qual provedor respondeu, mas não
+   * dizia que a chamada tinha caído da assinatura nem por quê — o motivo
+   * (`limite_de_uso`, `token_expirado`…) morria no `warn`. Fica ao lado do
+   * erro da assinatura, atribuído no mesmo `catch` aninhado; por isso também é
+   * lido por função, pelo mesmo motivo de estreitamento de tipo.
+   */
+  let motivoDaQuedaDaAssinatura: MotivoDaQueda | null = null;
+  const motivoDaQuedaQueCaiu = (): MotivoDaQueda | null => motivoDaQuedaDaAssinatura;
+
+  /**
    * Os campos do erro da assinatura para o log — o MESMO trio no aviso da queda
    * e no log da falha final. É função, e não expressão no call site, porque o
    * `catch` do `try` de dentro não estreita o tipo deste `let` lá fora (o TS lê
@@ -1864,18 +1876,24 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
         // #4610: a queda troca `config` pela reserva e a falha que sobe é a DELA;
         // o erro ORIGINAL da assinatura fica guardado para o registro.
         erroDaAssinatura = normalizarErro(falhaDoPrincipal);
+        motivoDaQuedaDaAssinatura = desfecho?.motivo ?? null;
         deps.log?.warn('llm: assinatura indisponível — chamada caiu na reserva', {
           organization_id: input.tenantId,
           purpose,
           provider: reserva.provider,
           model,
-          origem_da_escolha: decisao.origem,
+          origem_da_escolha: 'reserva_da_assinatura',
+          motivo_da_queda: desfecho?.motivo ?? null,
           // Os dois lados do aviso: QUEM caiu, com status e mensagem (redigida),
           // e QUEM assumiu. Só o segundo existia — e é por isso que o aviso
           // apontava para o lugar errado.
           ...camposDaAssinaturaQueCaiu(),
         });
         result = await chamarCom(reserva, fabricaDaReserva);
+        // #6304: só depois que a reserva RESPONDEU a linha de sucesso recebe a
+        // origem própria e o motivo da queda. Se a reserva também falhar, a
+        // linha de erro continua com a origem de antes e carrega o motivo junto.
+        origem = 'reserva_da_assinatura';
       } else {
         // #4600: a assinatura não tem para onde cair, ou não é ela quem falhou.
         // A reserva configurada é o único degrau — e é UMA tentativa.
@@ -1926,6 +1944,7 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
       // A assinatura caiu antes desta falha: a linha conta as DUAS, senão o
       // operador troca a chave que não era a causa (#4610).
       erroDaAssinatura,
+      motivoDaQueda: motivoDaQuedaQueCaiu(),
     }).catch(() => {
       // O log da falha não pode causar uma segunda falha.
     });
@@ -2119,9 +2138,9 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
         input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_cents, latency_ms,
         status, origem_da_escolha, agent_id,
         passos, entrada_do_primeiro_passo, chars_sistema, chars_ferramentas, chars_mensagens,
-        partes_de_midia, prefixo_hash, cache_write_1h_tokens, preview_run_id)
+        partes_de_midia, prefixo_hash, cache_write_1h_tokens, preview_run_id, motivo_da_queda)
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'ok', $14, $15,
-        $16, $17, $18, $19, $20, $21, $22, $23, $24)
+        $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)
      returning id`,
     [
       input.tenantId,
@@ -2153,6 +2172,10 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
       usage.cacheWrite1hTokens ?? null,
       // #4426: na prévia, o run que guarda a pergunta e a resposta do teste.
       input.previewRunId ?? null,
+      // #6304: a linha de sucesso da queda na reserva da assinatura guarda por
+      // que a assinatura saiu (`limite_de_uso`, `token_expirado`…). Nula fora
+      // da queda — inclusive quando a reserva nunca foi acionada.
+      motivoDaQuedaQueCaiu(),
     ],
   );
 
@@ -2166,6 +2189,7 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
     // confirma o que aconteceu e um que explica uma configuração que não
     // pegou. Vira coluna em llm_calls na frente de logs.
     origem_da_escolha: origem,
+    ...(motivoDaQuedaQueCaiu() !== null ? { motivo_da_queda: motivoDaQuedaQueCaiu() } : {}),
     ...usage,
     cost_cents: cost,
     // Só quando o preço NÃO veio da tabela estática do motor: diz de qual caminho
@@ -2328,6 +2352,8 @@ async function registrarFalha(
      * de fato encerrou o turno, com o provedor que a linha carrega).
      */
     erroDaAssinatura?: ReturnType<typeof normalizarErro> | null;
+    /** Por que a assinatura caiu, quando a reserva também falhou (#6304). */
+    motivoDaQueda?: MotivoDaQueda | null;
   },
 ): Promise<void> {
   const { error_code, error_message, http_status } = normalizarErro(d.erro);
@@ -2344,8 +2370,8 @@ async function registrarFalha(
        (organization_id, contact_id, job_id, variant_id, purpose, provider, model,
         input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_cents, latency_ms,
         status, error_code, error_message, http_status, origem_da_escolha, agent_id,
-        preview_run_id)
-     values ($1, $2, $3, $4, $5, $6, $7, $15, $16, $17, $18, $19, $8, 'erro', $9, $10, $11, $12, $13, $14)`,
+        preview_run_id, motivo_da_queda)
+     values ($1, $2, $3, $4, $5, $6, $7, $15, $16, $17, $18, $19, $8, 'erro', $9, $10, $11, $12, $13, $14, $20)`,
     [
       d.input.tenantId,
       d.input.leadId ?? null,
@@ -2369,6 +2395,7 @@ async function registrarFalha(
       uso?.cacheReadTokens ?? 0,
       uso?.cacheWriteTokens ?? 0,
       uso?.costCents ?? null,
+      d.motivoDaQueda ?? null,
     ],
   );
 }

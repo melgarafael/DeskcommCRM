@@ -262,6 +262,13 @@ describe("o furo de medição é medido, não presumido", () => {
       }
     });
 
+    it("chamada na reserva da assinatura não acende: a linha é da queda, não um furo de preço (#6304)", async () => {
+      expect(
+        await avisa(semCusto({ origem_da_escolha: "reserva_da_assinatura" })),
+        "a linha da reserva da assinatura acendeu o aviso de sem preço",
+      ).toBe(false);
+    });
+
     it("transcrição pelo modelo da organização (degrau 4) SEM preço ACENDE: é LLM cobrado por token", async () => {
       // Excluir o `purpose` inteiro apagava o aviso justamente aqui: o gasto
       // desse áudio não entra na soma do teto, e o card dizia que entrava.

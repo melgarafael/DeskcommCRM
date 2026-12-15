@@ -33,6 +33,27 @@
 import { PONTO_TRANSCRICAO_DE_AUDIO } from "@/lib/ai/pontos/registro";
 import { ORIGENS_DA_TRANSCRICAO_POR_SERVICO } from "@/lib/messaging/media/transcription";
 
+/**
+ * Origens de chamada que NÃO são furo de preço mesmo com `cost_cents` nulo.
+ *
+ * `reserva_da_assinatura` (#6304) é a linha de sucesso de quem caiu da
+ * assinatura e foi atendido pela chave de reserva: o que ela registra é a
+ * queda (motivo em `motivo_da_queda`), não uma chamada sem tabela de preço.
+ * Sem esta lista o alerta de "sem preço" acenderia em toda queda de
+ * assinatura — e o alerta existe para outro defeito.
+ */
+export const ORIGENS_LEGITIMAS_SEM_PRECO = ["reserva_da_assinatura"] as const;
+
+/**
+ * Filtro extra (AND com `FILTRO_DE_CHAMADA_SEM_PRECO`) que tira as origens
+ * acima até quando elas têm `origem_da_escolha` preenchido. `is.null` fica na
+ * mesma cláusula porque `neq` em SQL não pega nulo — e chamada sem origem
+ * continua sendo contada como sem preço.
+ */
+export const FILTRO_DE_ORIGEM_FORA_DO_ALERTA = ORIGENS_LEGITIMAS_SEM_PRECO.map(
+  (origem) => `origem_da_escolha.is.null,origem_da_escolha.neq.${origem}`,
+);
+
 /** Uma coluna da linha e a condição que faz a falta de preço CONTAR (não ser legítima). */
 export type TermoDeChamadaSemPreco =
   | { tipo: "neq"; coluna: "purpose"; valor: string }
@@ -93,5 +114,6 @@ function termoCasa(chamada: ChamadaAvaliavel, termo: TermoDeChamadaSemPreco): bo
 export function chamadaSemPrecoConta(chamada: ChamadaAvaliavel): boolean {
   if (chamada.cost_cents != null) return false;
   if (chamada.status !== "ok") return false;
+  if (ORIGENS_LEGITIMAS_SEM_PRECO.some((origem) => origem === chamada.origem_da_escolha)) return false;
   return TERMOS_DE_CHAMADA_SEM_PRECO.some((termo) => termoCasa(chamada, termo));
 }
