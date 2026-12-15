@@ -685,6 +685,8 @@ idioma_da_instalacao() {  # idioma_da_instalacao [.env do app]
   case "$valor" in
     es|es-*) printf 'es' ;;
     2)       printf 'es' ;;
+    fr|fr-*) printf 'fr' ;;
+    4)       printf 'fr' ;;
     *)       printf 'pt-BR' ;;
   esac
 }
@@ -698,8 +700,10 @@ assunto_do_email_de_acesso() {  # assunto_do_email_de_acesso <confirmation|recov
   local modelo="$1" idioma="$2" marca="${3:-}" frase
   case "$modelo:$idioma" in
     confirmation:es) frase="Confirma tu correo" ;;
+    confirmation:fr) frase="Confirmez votre e-mail" ;;
     confirmation:*)  frase="Confirme seu e-mail" ;;
     recovery:es)     frase="Restablecer tu contraseña" ;;
+    recovery:fr)     frase="Réinitialiser votre mot de passe" ;;
     recovery:*)      frase="Redefinir sua senha" ;;
     *) return 1 ;;
   esac
