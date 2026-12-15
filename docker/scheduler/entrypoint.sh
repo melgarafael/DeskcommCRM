@@ -60,6 +60,15 @@ CRONS="
 * * * * *|25|api/v1/cron/routing-worker
 */5 * * * *|25|api/v1/cron/recover-stuck-messages
 */5 * * * *|25|api/v1/cron/recover-stuck-calls
+# REDE DE SEGURANÇA DA CAPI (#gap G1): o emissor de `lead.stage_changed` é
+# fire-and-forget — se o processo cai (ou a rede de PostgREST falha) entre o
+# UPDATE do card e o `emit_event`, o movimento ficou no banco mas o evento não
+# existiu nunca, e a conversão da Meta/Google não sai. De 5 em 5 minutos a
+# varredura reencontra o estado exato — card num estágio de conversão com a
+# mudança de etapa sem linha em `event_log` — e reemite a linha; quem a drena
+# é o `event-log-drain`, e quem envia é o consumidor de etapa. Barata: um
+# anti-join vazio na maioria das instalações.
+*/5 * * * *|25|api/v1/cron/recover-lost-stage-events
 * * * * *|25|api/v1/cron/proposta-travada
 * * * * *|45|api/v1/cron/webhook-replay
 */5 * * * *|25|api/v1/cron/storage-redaction?limit=50
