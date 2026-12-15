@@ -3,7 +3,7 @@
  * não deixar a assinatura de webhook viva no Zernio (issue #2419).
  *
  * Cobre os três casos que a issue pede: canal social COM id gravado (apaga pelo
- * id), SEM id gravado (reconcilia pela URL do token, como o #2364) e provedor
+ * id, e as que sobraram no caminho), SEM id gravado (reconcilia pela URL do token, como o #2364) e provedor
  * fora do ar (lança — o chamador decide entre falhar fechado ou best-effort).
  */
 import { beforeEach, expect, it, vi } from "vitest";
@@ -74,15 +74,20 @@ beforeEach(() => {
   vi.stubGlobal("fetch", h.fetch);
 });
 
-it("apaga pelo id gravado sem listar nada", async () => {
-  provider({});
+it("apaga pelo id gravado e também a que sobrou no caminho (#6283)", async () => {
+  // A troca de assinatura cria antes de apagar: um DELETE que falhou deixa a
+  // velha no mesmo caminho, sem id gravado. Só o id não a alcançaria.
+  provider({}, [
+    { _id: "wh-9", url: `https://app.exemplo/api/v1/webhooks/channel/${TOKEN}` },
+    { _id: "wh-outro", url: "https://app.exemplo/api/v1/webhooks/channel/outro-token" },
+  ]);
   const resultado = await apagarAssinaturaSocial(
     fakeDb({ metadata: { social_webhook_id: "wh-1" } }),
     ORG,
     CANAL,
   );
   expect(resultado).toBe("apagada");
-  expect(deletes()).toEqual(["webhooks/settings?webhookId=wh-1"]);
+  expect(deletes()).toEqual(["webhooks/settings?webhookId=wh-1", "webhooks/settings?webhookId=wh-9"]);
 });
 
 it("sem id gravado, reconcilia pela URL do token ainda válido", async () => {

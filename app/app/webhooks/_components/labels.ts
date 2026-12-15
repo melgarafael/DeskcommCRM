@@ -30,7 +30,10 @@ export type ActionType =
   // fim da consulta): a resposta volta como o gatilho `satisfaction.rated`.
   | "request_satisfaction"
   // #5619 — arquiva a conversa do contato (o funil não é tocado).
-  | "archive_conversation";
+  | "archive_conversation"
+  // #5932 — a DM para quem comentou a palavra-chave no Instagram. Só o texto é
+  // configuração; a conta é a que recebeu o comentário.
+  | "reply_private_comment";
 
 export const TRIGGER_LABELS: Record<TriggerEvent, string> = {
   "lead.created": "Quando entrar um contato novo (webhook)",
@@ -144,7 +147,13 @@ export const ACTION_LABELS: Record<ActionType, string> = {
   request_satisfaction: "Pedir nota de 1 a 5 ao cliente",
   // #5619 — a frase diz o GESTO e o alcance: arquiva a conversa, não o card.
   archive_conversation: "Arquivar a conversa do cliente (o negócio não muda de etapa)",
+  // #5932 — "no privado" é o que separa esta ação da resposta pública no post,
+  // que a issue deixou de fora. A frase diz quem recebe ("quem comentou").
+  reply_private_comment: "Responder no privado a quem comentou",
 };
+
+/** O único gatilho que carrega os ids que a resposta privada precisa (#5932). */
+export const GATILHO_DA_RESPOSTA_PRIVADA: TriggerEvent = "instagram.comment";
 
 /**
  * #3881 — ação que só existe com um módulo opcional ligado. O seletor
@@ -154,9 +163,22 @@ export const ACTION_LABELS: Record<ActionType, string> = {
  */
 const MODULO_DA_ACAO: Partial<Record<ActionType, ModuloOpcional>> = { define_sector: "setores" };
 
-export function acaoOferecida(tipo: ActionType, modulosLigados: readonly string[] | undefined): boolean {
+export function acaoOferecida(
+  tipo: ActionType,
+  modulosLigados: readonly string[] | undefined,
+  gatilho?: TriggerEvent | "",
+  capacidadesLigadas?: readonly string[],
+): boolean {
   const modulo = MODULO_DA_ACAO[tipo];
-  return !modulo || (modulosLigados ?? []).includes(modulo);
+  if (modulo && !(modulosLigados ?? []).includes(modulo)) return false;
+  // #5932 — a resposta privada depende dos ids do comentário E de uma conta
+  // social conectada. Sem o gatilho certo (o canvas desta entrega não o passa,
+  // de propósito) ou sem a capacidade, ela não é oferecida. A regra JÁ salva
+  // continua abrindo: o que some é a opção de ADICIONAR.
+  if (tipo === "reply_private_comment") {
+    return gatilho === GATILHO_DA_RESPOSTA_PRIVADA && (capacidadesLigadas ?? []).includes("rede_social");
+  }
+  return true;
 }
 
 /**

@@ -108,8 +108,14 @@ export const NEUTROS_DE_SAIDA = {
   texto: stop(REGUA_DO_PRODUTO.claro.neutros, 9),
   /** Rodapé, legenda, aviso — o que não é a mensagem principal. */
   suave: stop(REGUA_DO_PRODUTO.claro.neutros, 5),
+  /** Texto pequeno de e-mail sobre papel claro, com contraste de leitura. */
+  secundario: stop(REGUA_DO_PRODUTO.claro.neutros, 6),
   /** Fundo da página do e-mail. */
   fundo: stop(REGUA_DO_PRODUTO.claro.neutros, 0),
+  /** Papel sobre o fundo, com a mesma superfície clara da interface. */
+  superficie:
+    REGUA_DO_PRODUTO.claro.base.find((token) => token.chave === "--color-surface")?.hex ??
+    stop(REGUA_DO_PRODUTO.claro.neutros, 0),
   /** Régua e borda. */
   linha: stop(REGUA_DO_PRODUTO.claro.neutros, 2),
 } as const;
@@ -221,9 +227,13 @@ export async function marcaDaSaida(
       },
     };
   } catch (erro) {
-    avisarUmaVez("resolucao|excecao", "marca de saída: resolução falhou; vale o padrão do produto", {
-      detalhe: erro instanceof Error ? erro.message : String(erro),
-    });
+    avisarUmaVez(
+      "resolucao|excecao",
+      "marca de saída: resolução falhou; vale o padrão do produto",
+      {
+        detalhe: erro instanceof Error ? erro.message : String(erro),
+      },
+    );
     return padraoDoProduto();
   }
 }
