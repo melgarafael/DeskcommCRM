@@ -253,8 +253,10 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
       desfechos.push(r.status);
       anotarFalha("mensagem", r);
       // `duplicate` não fecha: pode ser a reentrega de uma entrega que caiu
-      // depois do INSERT, e fechar apagaria o único rastro dela.
-      if (r.status === "duplicate" || r.status === "failed" || (r.status === "ingested" && r.efeitos !== "concluidos")) {
+      // depois do INSERT, e fechar apagaria o único rastro dela. (`failed` não
+      // precisa de caso: a transitória responde 503 antes do fechamento, e a
+      // permanente fecha como erro pelo arquivamento lá embaixo.)
+      if (r.status === "duplicate" || (r.status === "ingested" && r.efeitos !== "concluidos")) {
         terminouAsMensagens = false;
       }
       if (r.status === "failed" || r.status === "no_session") {
