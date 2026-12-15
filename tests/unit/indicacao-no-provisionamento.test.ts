@@ -20,6 +20,7 @@ import { ensureTenantForUser } from "@/lib/auth/provision";
 
 const U = "44444444-4444-4444-8444-444444444444";
 const NOVA = "55555555-5555-4555-8555-555555555555";
+const INDICADORA = "0b7c1f2e-1111-4a2b-9c3d-4e5f60718293";
 
 const user = () => ({
   id: U,
@@ -33,7 +34,7 @@ const user = () => ({
 beforeEach(() => {
   vi.clearAllMocks();
   h.moduloLigado.mockResolvedValue(false);
-  h.atribuirIndicacao.mockResolvedValue({ ok: true });
+  h.atribuirIndicacao.mockResolvedValue({ ok: true, indicador: { id: INDICADORA, nome: "Quem indica" }, mantida: false });
   h.banco = bancoFalso((c) => {
     if (c.tabela === "user_organizations" && c.passos.some((p) => p.metodo === "select")) return { data: null };
     if (c.tabela === "organizations" && c.passos.some((p) => p.metodo === "insert")) {
@@ -66,5 +67,21 @@ describe("provisionamento — a indicação só vale com o módulo de cobrança 
 
     expect(h.moduloLigado).not.toHaveBeenCalled();
     expect(h.atribuirIndicacao).not.toHaveBeenCalled();
+  });
+
+  it("a indicação gravada entra no audit do cadastro; a desligada e a mantida, não", async () => {
+    const metadataDoAudit = () => h.audit.mock.calls.at(-1)?.[0]?.metadata as Record<string, unknown>;
+
+    h.moduloLigado.mockResolvedValue(true);
+    await ensureTenantForUser(user());
+    expect(metadataDoAudit().indicacao).toEqual({ indicador_organization_id: INDICADORA });
+
+    h.atribuirIndicacao.mockResolvedValue({ ok: true, indicador: { id: INDICADORA, nome: "Quem indica" }, mantida: true });
+    await ensureTenantForUser(user());
+    expect(metadataDoAudit()).not.toHaveProperty("indicacao");
+
+    h.moduloLigado.mockResolvedValue(false);
+    await ensureTenantForUser(user());
+    expect(metadataDoAudit()).not.toHaveProperty("indicacao");
   });
 });

@@ -203,6 +203,8 @@ export async function ensureTenantForUser(
   // NUNCA derruba o cadastro — a empresa já existe e a pessoa já é admin dela;
   // o que se perde é a comissão, não a conta.
   const codigoDoLink = user.user_metadata?.indicacao_codigo;
+  // A atribuição é base de comissão: a que foi GRAVADA agora entra no audit do cadastro.
+  let indicacaoGravada: { indicador_organization_id: string } | null = null;
   if (typeof codigoDoLink === "string" && codigoDoLink.trim() !== "") {
     try {
       // O programa de indicação faz parte da cobrança: com o módulo desligado
@@ -210,7 +212,9 @@ export async function ensureTenantForUser(
       // que não responde não inventa comissão.
       if (await moduloLigado(admin, "cobranca")) {
         const atribuicao = await atribuirIndicacao(admin, { codigo: codigoDoLink, organizacaoId: org.id });
-        if (!atribuicao.ok) {
+        if (atribuicao.ok && !atribuicao.mantida) {
+          indicacaoGravada = { indicador_organization_id: atribuicao.indicador.id };
+        } else if (!atribuicao.ok) {
           logger.warn("signup_provisioning.indicacao_recusada", {
             organizationId: org.id,
             motivo: atribuicao.motivo,
@@ -233,7 +237,7 @@ export async function ensureTenantForUser(
     resourceType: "organization",
     resourceId: org.id,
     bypassedRls: true,
-    metadata: { slug: org.slug, ...perfil },
+    metadata: { slug: org.slug, ...perfil, ...(indicacaoGravada ? { indicacao: indicacaoGravada } : {}) },
   });
 
   return { provisioned: true, organizationId: org.id };
