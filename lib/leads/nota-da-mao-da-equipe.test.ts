@@ -5,6 +5,13 @@ import type pg from "pg";
 import { analisaConversaDaEquipe, varreConversasDaEquipe } from "./nota-da-mao-da-equipe";
 
 /**
+ * O teto diário do contrato (#5348): a rotina lê até 100 conversas por empresa
+ * por dia. O teste usa o número literal para que, no head sem o teto, o arquivo
+ * ainda carregue e falhe pelo COMPORTAMENTO, não por import ausente.
+ */
+const TETO_DIARIO_DE_LEITURAS = 100;
+
+/**
  * O TESTE DA NOTA NA MÃO DA EQUIPE (#5348).
  *
  * Três coisas precisam ser verdade, e cada uma tem teste próprio:
@@ -74,6 +81,8 @@ interface OpcoesDoBanco {
   motivoAntes?: string | null;
   /** O que ela responde DENTRO da transação (o contato pediu para sair no meio). */
   motivoNaEscrita?: string | null;
+  /** Chamadas de IA já registradas em `llm_calls` (a conta do teto diário). */
+  chamadas?: Array<{ created_at: string; purpose?: string }>;
 }
 
 /**
@@ -86,6 +95,7 @@ function banco(opcoes: OpcoesDoBanco = {}) {
     checkpoints: [...(opcoes.checkpoints ?? [])],
     mensagens: opcoes.mensagens ?? CONVERSA_DA_EQUIPE,
     candidatas: opcoes.candidatas ?? [{ contact_id: CONTATO }],
+    chamadas: [...(opcoes.chamadas ?? [])],
     leads: opcoes.leads ?? [
       {
         id: NEGOCIO,
@@ -97,9 +107,22 @@ function banco(opcoes: OpcoesDoBanco = {}) {
       },
     ],
   };
-  const responder = (sql: string, motivo: string | null) => {
+  const responder = (sql: string, motivo: string | null, params?: unknown[]) => {
     if (sql.includes("as motivo")) return { rows: [{ motivo }] };
-    if (sql.includes("from messages m")) return { rows: estado.candidatas };
+    if (sql.includes("from llm_calls")) {
+      const desde =
+        typeof params?.[1] === "string" ? new Date(params[1]).getTime() : Number.NEGATIVE_INFINITY;
+      const leituras = estado.chamadas.filter(
+        (c) =>
+          (c.purpose ?? "nota_da_equipe") === "nota_da_equipe" &&
+          new Date(c.created_at).getTime() >= desde,
+      ).length;
+      return { rows: [{ leituras }] };
+    }
+    if (sql.includes("from messages m")) {
+      const limite = typeof params?.[2] === "number" ? params[2] : estado.candidatas.length;
+      return { rows: estado.candidatas.slice(0, limite) };
+    }
     if (sql.includes("from messages")) return { rows: estado.mensagens };
     if (sql.includes("from lead_checkpoints")) {
       const ultimo = estado.checkpoints.at(-1);
@@ -109,20 +132,20 @@ function banco(opcoes: OpcoesDoBanco = {}) {
     return { rows: [] };
   };
   const client = {
-    query: vi.fn(async (sql: string) => {
+    query: vi.fn(async (sql: string, params?: unknown[]) => {
       if (sql === "begin" || sql === "commit" || sql === "rollback") return { rows: [] };
       if (sql.includes("pg_advisory_xact_lock")) {
         if (opcoes.checkpointNaCorrida) estado.checkpoints.push(opcoes.checkpointNaCorrida);
         return { rows: [] };
       }
-      return responder(sql, opcoes.motivoNaEscrita ?? null);
+      return responder(sql, opcoes.motivoNaEscrita ?? null, params);
     }),
     release: vi.fn(),
   };
   const pool = {
-    query: vi.fn(async (sql: string) => {
+    query: vi.fn(async (sql: string, params?: unknown[]) => {
       if (sql === "begin" || sql === "commit" || sql === "rollback") return { rows: [] };
-      return responder(sql, opcoes.motivoAntes ?? null);
+      return responder(sql, opcoes.motivoAntes ?? null, params);
     }),
     connect: vi.fn(async () => client),
   };
@@ -334,5 +357,82 @@ describe("nota da equipe nas conversas sem turno de IA (#5348)", () => {
     const r = await varreConversasDaEquipe(pool, dependencias() as never, { organizationId: ORG });
 
     expect(r).toMatchObject({ conversas: 2, analisadas: 1, falhas: 1, checkpoints: 1 });
+  });
+
+  it("teto diário: com o teto de leituras já atingido hoje, a rotina não chama o modelo", async () => {
+    const agora = new Date("2026-12-15T15:00:00-03:00");
+    const chamadas = Array.from({ length: TETO_DIARIO_DE_LEITURAS }, (_, i) => ({
+      created_at: new Date(agora.getTime() - i * 1000).toISOString(),
+    }));
+    const { pool, consultas } = banco({ chamadas });
+
+    const r = await varreConversasDaEquipe(pool, dependencias() as never, {
+      organizationId: ORG,
+      agora,
+      fuso: "America/Sao_Paulo",
+    });
+
+    expect(r).toEqual({ conversas: 0, analisadas: 0, checkpoints: 0, notas: 0, puladas: 0, falhas: 0 });
+    expect(mocks.runModelCall).not.toHaveBeenCalled();
+    expect(consultas.mock.calls.some(([sql]) => String(sql).includes("from messages m"))).toBe(false);
+  });
+
+  it("teto diário: no limite, a empresa lê o que cabe e a leitura N+1 não acontece", async () => {
+    const agora = new Date("2026-12-15T15:00:00-03:00");
+    const chamadas = Array.from({ length: TETO_DIARIO_DE_LEITURAS - 1 }, (_, i) => ({
+      created_at: new Date(agora.getTime() - i * 1000).toISOString(),
+    }));
+    const { pool, consultas } = banco({
+      chamadas,
+      candidatas: [{ contact_id: CONTATO }, { contact_id: M1 }],
+    });
+
+    const r = await varreConversasDaEquipe(pool, dependencias() as never, {
+      organizationId: ORG,
+      agora,
+      fuso: "America/Sao_Paulo",
+    });
+
+    expect(r).toMatchObject({ conversas: 1, analisadas: 1, falhas: 0 });
+    expect(mocks.runModelCall).toHaveBeenCalledTimes(1);
+    const chamadaDasCandidatas = consultas.mock.calls.find(([sql]) => String(sql).includes("from messages m"));
+    expect(chamadaDasCandidatas?.[1]?.[2]).toBe(1);
+  });
+
+  it("teto diário: na virada do dia local da empresa, o dia anterior não conta e a rotina recomeça", async () => {
+    const agora = new Date("2026-12-15T15:00:00-03:00");
+    // 22:30 de ontem em São Paulo = 01:30Z de hoje: depois da meia-noite UTC,
+    // antes da meia-noite LOCAL. Só a conta no fuso da empresa enxerga outro dia.
+    const ontemTarde = new Date("2026-12-14T22:30:00-03:00");
+    const chamadas = Array.from({ length: TETO_DIARIO_DE_LEITURAS }, (_, i) => ({
+      created_at: new Date(ontemTarde.getTime() - i * 1000).toISOString(),
+    }));
+    const { pool } = banco({ chamadas });
+
+    const r = await varreConversasDaEquipe(pool, dependencias() as never, {
+      organizationId: ORG,
+      agora,
+      fuso: "America/Sao_Paulo",
+    });
+
+    expect(r).toMatchObject({ conversas: 1, analisadas: 1 });
+    expect(mocks.runModelCall).toHaveBeenCalledTimes(1);
+  });
+
+  it("a fila de candidatas só traz conversa com resposta de texto do cliente depois do checkpoint", async () => {
+    const { pool, consultas } = banco();
+
+    await varreConversasDaEquipe(pool, dependencias() as never, { organizationId: ORG });
+
+    const sqlDasCandidatas = consultas.mock.calls
+      .map(([sql]) => String(sql))
+      .find((sql) => sql.includes("from messages m"));
+    // Sem resposta nova do cliente, a conversa pulada por "sem resposta do
+    // cliente" ficaria ocupando vaga do teto em toda passada (pulo não grava
+    // checkpoint). A subconsulta só a devolve quando existe inbound de texto.
+    expect(sqlDasCandidatas).toMatch(/exists\s*\(\s*select 1\s+from messages r/i);
+    expect(sqlDasCandidatas).toMatch(/r\.direction = 'inbound'/);
+    expect(sqlDasCandidatas).toMatch(/r\.sent_at >/);
+    expect(sqlDasCandidatas).toMatch(/m\.type not in \('reaction', 'system'\)/);
   });
 });

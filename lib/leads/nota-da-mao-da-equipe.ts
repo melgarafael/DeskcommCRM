@@ -56,6 +56,8 @@ import { recalculaScoreDoLead } from "@/lib/leads/score-writer";
 import { insertCheckpoint } from "@/lib/agent-engine/agent/abertura/checkpoint";
 import { applyLeadStateUpdate } from "@/lib/agent-engine/agent/lead-state";
 import { runModelCall } from "@/lib/agent-engine/edge/llm/run-model-call";
+import { dayStartInTz } from "@/lib/agent-engine/pacing/engine";
+import { fusoUtilizavel } from "@/lib/tempo/fusos";
 import type { InboundTurnDeps } from "@/lib/agent-engine/agent/inbound-turn";
 import type { Queryable } from "@/lib/agent-engine/queue/queue";
 
@@ -68,6 +70,17 @@ export const DEBOUNCE_MINUTOS = 30;
 
 /** Teto de conversas por organização e por passada — a próxima pega o resto. */
 export const TETO_DE_CONVERSAS_POR_RODADA = 20;
+
+/**
+ * Teto diário de leituras por organização, no dia local da empresa (#5348).
+ *
+ * A rotina nasce desligada e cada empresa escolhe ligar; mesmo ligada, uma
+ * empresa com conversa demais não pode gastar IA sem limite. A conta vem de
+ * `llm_calls` com o ponto `nota_da_equipe` — a mesma tabela que já registra o
+ * custo de cada chamada e aparece em IA › Provedores. Ao chegar no teto, a
+ * rodada não lê mais nada até a virada do dia local; o dia anterior não conta.
+ */
+export const TETO_DIARIO_DE_LEITURAS = 100;
 
 export type MotivoDePular =
   // A régua do banco (`fn_historico_analise_motivo_para_pular`): quem recusou
@@ -357,6 +370,12 @@ export async function analisaConversaDaEquipe(
 /**
  * As conversas da organização que a equipe conduziu depois do último checkpoint
  * e cuja última mensagem já passou do debounce.
+ *
+ * A conversa só volta à fila quando chega mensagem nova que dá o que ler: além
+ * da fala da equipe, precisa existir resposta de texto do cliente depois do
+ * último checkpoint. Sem isso, a conversa pulada por "sem resposta do cliente"
+ * (ou com saída só de reação/sem texto) ficaria ocupando vaga do teto em toda
+ * passada, porque pulo não grava checkpoint.
  */
 async function conversasCandidatas(
   db: Queryable,
@@ -373,20 +392,54 @@ async function conversasCandidatas(
       where m.organization_id = $1
         and m.direction = 'outbound'
         and m.sent_via in ('user', 'crm', 'external_device')
+        and m.type not in ('reaction', 'system')
+        and nullif(btrim(coalesce(m.body, '')), '') is not null
       group by m.contact_id
-     having max(m.created_at) > coalesce(
+     having max(m.sent_at) > coalesce(
               (select max(c.created_at)
                  from lead_checkpoints c
                 where c.organization_id = $1 and c.contact_id = m.contact_id),
               '-infinity'::timestamptz)
-        and max(m.created_at) <= now() - ($2::int * interval '1 minute')
+        and max(m.sent_at) <= now() - ($2::int * interval '1 minute')
+        and exists (
+              select 1
+                from messages r
+               where r.organization_id = $1
+                 and r.contact_id = m.contact_id
+                 and r.direction = 'inbound'
+                 and r.type not in ('reaction', 'system')
+                 and nullif(btrim(coalesce(r.body, '')), '') is not null
+                 and r.sent_at > coalesce(
+                       (select max(c.created_at)
+                          from lead_checkpoints c
+                         where c.organization_id = $1 and c.contact_id = m.contact_id),
+                       '-infinity'::timestamptz))
         -- Quem recusou IA sai da fila aqui, para não ocupar vaga do teto.
         and public.fn_historico_analise_motivo_para_pular($1, m.contact_id, null::uuid) is null
-      order by max(m.created_at) desc
+      order by max(m.sent_at) desc
       limit $3`,
     [organizationId, DEBOUNCE_MINUTOS, limite],
   );
   return rows;
+}
+
+/** Leituras de nota já feitas hoje (no fuso da empresa) — a conta do teto diário. */
+async function leiturasDeHoje(
+  db: Queryable,
+  organizationId: string,
+  inicioDoDia: Date,
+): Promise<number> {
+  const { rows } = await db.query<{ leituras: string | number }>(
+    `select count(*)::int as leituras
+       from llm_calls
+      where organization_id = $1
+        and purpose = 'nota_da_equipe'
+        and created_at >= $2`,
+    [organizationId, inicioDoDia.toISOString()],
+  );
+  const bruto = rows[0]?.leituras ?? 0;
+  const leituras = typeof bruto === "number" ? bruto : Number.parseInt(String(bruto), 10);
+  return Number.isFinite(leituras) && leituras > 0 ? leituras : 0;
 }
 
 /**
@@ -396,9 +449,23 @@ async function conversasCandidatas(
 export async function varreConversasDaEquipe(
   pool: pg.Pool,
   deps: Dependencias,
-  entrada: { organizationId: string; limite?: number },
+  entrada: { organizationId: string; limite?: number; fuso?: string | null; agora?: Date },
 ): Promise<ResumoDaVarredura> {
-  const limite = entrada.limite ?? TETO_DE_CONVERSAS_POR_RODADA;
+  const agora = entrada.agora ?? new Date();
+  const inicioDoDia = dayStartInTz(agora, fusoUtilizavel(entrada.fuso));
+  const jaLidas = await leiturasDeHoje(pool, entrada.organizationId, inicioDoDia);
+  const restantes = Math.max(0, TETO_DIARIO_DE_LEITURAS - jaLidas);
+  const limite = Math.min(entrada.limite ?? TETO_DE_CONVERSAS_POR_RODADA, restantes);
+
+  if (limite <= 0) {
+    deps.log.info("nota da equipe: teto diário de leituras atingido", {
+      organization_id: entrada.organizationId,
+      lidas_hoje: jaLidas,
+      teto_diario: TETO_DIARIO_DE_LEITURAS,
+    });
+    return { conversas: 0, analisadas: 0, checkpoints: 0, notas: 0, puladas: 0, falhas: 0 };
+  }
+
   const candidatas = await conversasCandidatas(pool, entrada.organizationId, limite);
 
   const resumo: ResumoDaVarredura = {

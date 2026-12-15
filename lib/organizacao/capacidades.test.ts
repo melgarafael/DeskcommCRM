@@ -158,3 +158,35 @@ describe("capacidadesDaOrganizacao — o tronco entra pela mesma leitura (#1290)
     await expect(capacidadesDaOrganizacao(db, "org-1")).resolves.toEqual([]);
   });
 });
+
+/**
+ * #5348 — a leitura das conversas conduzidas pela equipe gasta IA e manda a
+ * conversa ao provedor. A capacidade nasce desligada e só o booleano `true`
+ * liga; ausência, erro de leitura e lixo desligam (fail-closed).
+ */
+describe("capacidadesLigadas — nota nas conversas da equipe (#5348)", () => {
+  it("só o booleano true liga", () => {
+    expect(capacidadesLigadas({ nota_da_equipe: { enabled: true } }, [])).toEqual(["nota_da_equipe"]);
+  });
+
+  it("nasce desligada: ausência, false, string, número e lixo não ligam", () => {
+    const casos: unknown[] = [
+      {},
+      { nota_da_equipe: {} },
+      { nota_da_equipe: { enabled: false } },
+      { nota_da_equipe: { enabled: "true" } },
+      { nota_da_equipe: { enabled: 1 } },
+      { nota_da_equipe: "true" },
+      { nota_da_equipe: true },
+      null,
+    ];
+    for (const s of casos) {
+      expect(capacidadesLigadas(s, []), JSON.stringify(s)).toEqual([]);
+    }
+  });
+
+  it("erro ao ler a organização desliga a capacidade (fail-closed)", async () => {
+    const { db } = dbQueDevolve({ data: null, error: { message: "banco fora" } });
+    expect(await capacidadesDaOrganizacao(db, "org-1")).toEqual([]);
+  });
+});

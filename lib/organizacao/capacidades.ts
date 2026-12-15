@@ -33,6 +33,12 @@ import { telefoniaEmUso } from "@/lib/telefonia/em-uso";
  * tela, a API, a planilha e a busca do agente perguntam aqui antes de mostrá-lo.
  * Desligar não apaga o que foi guardado. A chave mora em
  * `settings.catalogo.capacidade`.
+ *
+ * `nota_da_equipe` (#5348): a rotina que lê as conversas conduzidas pela equipe
+ * e grava checkpoint, BANT e nota consome IA a cada leitura e manda a conversa
+ * para o provedor. Por isso nasce DESLIGADA e cada empresa escolhe ligar. A
+ * chave mora em `settings.nota_da_equipe.enabled`; a ausência, um valor que não
+ * seja o booleano `true` ou erro de leitura deixam a rotina fora da rodada.
  */
 export const CAPACIDADES_DA_ORGANIZACAO = [
   "propostas",
@@ -40,6 +46,7 @@ export const CAPACIDADES_DA_ORGANIZACAO = [
   "cadencias",
   "apresentacao_do_catalogo",
   "capacidade_do_produto",
+  "nota_da_equipe",
 ] as const;
 export type CapacidadeDaOrganizacao = (typeof CAPACIDADES_DA_ORGANIZACAO)[number];
 
@@ -60,6 +67,7 @@ const MODULO_DA_CAPACIDADE: Record<CapacidadeDaOrganizacao, ModuloOpcional | nul
   cadencias: "cadencias",
   apresentacao_do_catalogo: null,
   capacidade_do_produto: null,
+  nota_da_equipe: null,
 };
 
 function objeto(v: unknown): Record<string, unknown> | null {
@@ -100,6 +108,7 @@ export function capacidadesLigadas(
   }
   if (objeto(objeto(settings)?.catalogo)?.apresentacao === true) daEmpresa.push("apresentacao_do_catalogo");
   if (objeto(objeto(settings)?.catalogo)?.capacidade === true) daEmpresa.push("capacidade_do_produto");
+  if (objeto(objeto(settings)?.nota_da_equipe)?.enabled === true) daEmpresa.push("nota_da_equipe");
   return daEmpresa;
 }
 

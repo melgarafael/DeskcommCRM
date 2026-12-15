@@ -23792,6 +23792,20 @@ export const DICIONARIO: Traducoes = {
   // gatilho do fluxo e com as etapas do funil; a caixa diz isso.
   "Buscar por nome ou gatilho…": { es: "Buscar por nombre o disparador…" },
   "Buscar por nome ou etapa…": { es: "Buscar por nombre o etapa…" },
+  // #5348 — chave por empresa, teto diário e fila da nota nas conversas da equipe.
+  "As chaves da empresa que decidem quando a IA consulta o modelo: a decisão em regras e a nota das conversas da equipe.": {
+    es: "Las claves de la empresa que deciden cuándo la IA consulta al modelo: la decisión en reglas y la nota de las conversaciones del equipo.",
+  },
+  "Não consegui ler agora o estado destas chaves. Enquanto elas não puderem ser lidas, nenhum passo a IA decide consulta o modelo e a nota das conversas da equipe não lê nada. Recarregue a página; se continuar, avise quem cuida da instalação.": {
+    es: "No pude leer ahora el estado de estas claves. Mientras no se puedan leer, ningún paso la IA decide consulta al modelo y la nota de las conversaciones del equipo no lee nada. Recarga la página; si continúa, avisa a quien administra la instalación.",
+  },
+  "Cada leitura gasta IA e manda a conversa da equipe para o provedor. Desligada, a rotina agendada não lê nada. Ligada, a empresa lê até {teto} conversas por dia.": {
+    es: "Cada lectura gasta IA y envía la conversación del equipo al proveedor. Desactivada, la rutina programada no lee nada. Activada, la empresa lee hasta {teto} conversaciones por día.",
+  },
+  "Nota nas conversas da equipe": { es: "Nota en las conversaciones del equipo" },
+  "Lê as conversas que a sua equipe conduz sem o agente e anota compromissos, objeções e a chance de compra do negócio. Cada leitura gasta IA; a empresa liga por conta própria e há teto diário de leituras.": {
+    es: "Lee las conversaciones que tu equipo conduce sin el agente y anota compromisos, objeciones y la probabilidad de compra del negocio. Cada lectura gasta IA; la empresa la activa por su cuenta y hay un tope diario de lecturas.",
+  },
 };
 
 /**

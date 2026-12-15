@@ -28,6 +28,7 @@ import { audit } from "@/lib/audit";
 import { logger } from "@/lib/logger";
 import { autorizaCron } from "@/lib/auth/cron-auth";
 import { idsDeOrgsParadas } from "@/lib/organizacao/operante";
+import { capacidadesLigadas } from "@/lib/organizacao/capacidades";
 import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
 import { requestTurnDeps } from "@/lib/agent-engine/agent/request-deps";
 import { varreConversasDaEquipe, type ResumoDaVarredura } from "@/lib/leads/nota-da-mao-da-equipe";
@@ -63,11 +64,42 @@ async function handle(req: NextRequest): Promise<Response> {
   // `tests/unit/cron-respeita-org-operante.test.ts`.
   const paradas = new Set(await idsDeOrgsParadas(admin));
 
-  const orgs = [
+  const candidatas = [
     ...new Set(((rows ?? []) as Array<{ organization_id: string }>).map((r) => r.organization_id)),
-  ]
-    .filter((org) => !paradas.has(org))
-    .slice(0, ORG_LIMIT);
+  ].filter((org) => !paradas.has(org));
+
+  // A rotina nasce DESLIGADA e a leitura gasta IA: só a empresa com a
+  // capacidade `nota_da_equipe` em `true` entra. Ausência, `false`, lixo ou
+  // erro de leitura deixam de fora — fail-closed, como `sePropostasDesligadas`.
+  // O filtro vem ANTES do corte do ORG_LIMIT para a desligada não gastar cota
+  // da passada. Erro de leitura não derruba o cron: ninguém é lido nesta volta.
+  const fusoPorOrg = new Map<string, string | null>();
+  if (candidatas.length > 0) {
+    const { data: orgRows, error: erroOrgs } = await admin
+      .from("organizations")
+      .select("id, settings, timezone");
+    if (erroOrgs) {
+      logger.warn(
+        "[nota-da-equipe] leitura da chave das empresas falhou — nenhuma organização lê nesta passada",
+        {
+          error: erroOrgs.message,
+          requestId,
+        },
+      );
+    } else {
+      for (const o of (orgRows ?? []) as Array<{
+        id: string;
+        settings: unknown;
+        timezone: string | null;
+      }>) {
+        if (capacidadesLigadas(o.settings, []).includes("nota_da_equipe")) {
+          fusoPorOrg.set(o.id, o.timezone ?? null);
+        }
+      }
+    }
+  }
+
+  const orgs = candidatas.filter((org) => fusoPorOrg.has(org)).slice(0, ORG_LIMIT);
 
   const pool = getRequestPool();
   const deps = requestTurnDeps();
@@ -83,7 +115,10 @@ async function handle(req: NextRequest): Promise<Response> {
 
   for (const org of orgs) {
     try {
-      const r = await varreConversasDaEquipe(pool, deps, { organizationId: org });
+      const r = await varreConversasDaEquipe(pool, deps, {
+        organizationId: org,
+        fuso: fusoPorOrg.get(org) ?? null,
+      });
       total.conversas += r.conversas;
       total.analisadas += r.analisadas;
       total.checkpoints += r.checkpoints;
