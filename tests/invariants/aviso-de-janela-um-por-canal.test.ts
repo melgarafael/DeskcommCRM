@@ -51,13 +51,13 @@ const BASE = {
 };
 
 const ROTULO =
-  "-- ---- o aviso de janela fechada é um por canal: índice único parcial (migration 9723) ----";
+  "-- ---- o aviso de janela fechada é um por canal: índice único parcial (migration 9729) ----";
 
 function blocoDoBaseline(): string {
   const baseline = readFileSync(join(process.cwd(), "supabase", "baseline.sql"), "utf8");
   const inicio = baseline.indexOf(ROTULO);
-  if (inicio === -1) throw new Error("rótulo da 9723 não encontrado no baseline");
-  if (baseline.indexOf(ROTULO, inicio + 1) !== -1) throw new Error("rótulo da 9723 repetido no baseline");
+  if (inicio === -1) throw new Error("rótulo da 9729 não encontrado no baseline");
+  if (baseline.indexOf(ROTULO, inicio + 1) !== -1) throw new Error("rótulo da 9729 repetido no baseline");
   const fim = baseline.indexOf("\n-- ---- ", inicio + ROTULO.length);
   return baseline.slice(inicio, fim === -1 ? undefined : fim);
 }

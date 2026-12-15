@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { avisarJanelaFechada } from "@/lib/agent-engine/pacing/aviso-de-janela";
 
 /**
- * Só o 23505 do índice `agent_inbox_janela_fechada_aberto_unico` (migration 9723)
+ * Só o 23505 do índice `agent_inbox_janela_fechada_aberto_unico` (migration 9729)
  * quer dizer "já havia aviso aberto". Qualquer outro erro sobe intacto: é o
  * chamador (o turno) quem decide engolir, e engolir aqui esconderia, por exemplo,
  * uma coluna que não existe (o defeito de `aviso-de-janela-fecha-no-banco.test.ts`).
