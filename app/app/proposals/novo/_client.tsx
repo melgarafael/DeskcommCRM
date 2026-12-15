@@ -272,7 +272,7 @@ export function NewProposalClient({
                   ) : null}
                 </SelectContent>
               </Select>
-              {situacaoResponsavel === "sem_telefone" ? (
+              {situacaoResponsavel === "sem_whatsapp" ? (
                 <p role="status" className="text-sm text-amber-700">
                   {t("O responsável pelo negócio está sem WhatsApp cadastrado. Se o modelo usar esse número, será necessário preenchê-lo antes do envio.")}{" "}
                   {podeConfigurarTelefones ? <Link className="underline" href="/app/ai/cases/avisos">{t("Cadastrar telefone da equipe")}</Link> : t("Peça a uma pessoa administradora para cadastrá-lo.")}

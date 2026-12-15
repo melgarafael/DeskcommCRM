@@ -30,5 +30,5 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
   const { data: membro, error: erroMembro } = await createAdminClient().from("user_organizations")
     .select("whatsapp_e164").eq("organization_id", authz.org.orgId).eq("user_id", lead.owner_user_id).maybeSingle();
   if (erroMembro) return fail("internal_error", t("Não foi possível verificar o responsável."), 500, { requestId });
-  return ok({ situacao: typeof membro?.whatsapp_e164 === "string" && membro.whatsapp_e164.trim() ? "ok" : "sem_telefone" }, { requestId });
+  return ok({ situacao: typeof membro?.whatsapp_e164 === "string" && membro.whatsapp_e164.trim() ? "ok" : "sem_whatsapp" }, { requestId });
 }

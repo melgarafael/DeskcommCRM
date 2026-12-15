@@ -31,7 +31,7 @@ describe("telefone do responsável na criação de proposta", () => {
     mocks.sessao.mockResolvedValue(sessao);
     mocks.admin.mockReturnValue(admin);
     const resposta = await chamar();
-    expect((await resposta.json()).data).toEqual({ situacao: "sem_telefone" });
+    expect((await resposta.json()).data).toEqual({ situacao: "sem_whatsapp" });
     expect(admin.cadeia.eq).toHaveBeenCalledWith("organization_id", "org-1");
     expect(admin.cadeia.eq).toHaveBeenCalledWith("user_id", "usuario-1");
   });
