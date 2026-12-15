@@ -6,7 +6,7 @@ titulo: Responder no privado quem comentou a palavra-chave no Instagram
 
 No editor em lista, você pode escrever uma mensagem privada para quem comenta a palavra-chave no Instagram. A ação usa a conta que recebeu o comentário e aceita variáveis do contato, mesmo sem telefone. O texto é seu. A IA não o escreve e nada é publicado no post.
 
-A ação depende de o comentário já chegar ao CRM. Esta versão não ativa a assinatura de `comment.received` em conexões novas ou existentes. A configuração fica no editor em lista e ainda não está disponível no editor visual.
+A ação depende de o comentário chegar ao CRM. Conexões novas já assinam `comment.received`; nas que já existiam, clique uma vez em "Ressincronizar webhook" em Conexões › Redes sociais. A configuração fica no editor em lista e ainda não está disponível no editor visual.
 
 Depois de preparar o envio, a ação confere de novo se a regra continua valendo para o comentário e usa o texto e a ficha dessa última leitura. Ela verifica a conta, a organização, a lista de teste, os bloqueios, a recusa do contato e o prazo de sete dias. Se não conseguir confirmar a data, não envia. Alterações posteriores à leitura ainda podem coincidir com o pedido.
 
