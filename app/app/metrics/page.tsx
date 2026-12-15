@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { ROLE_RANK } from "@/lib/auth/types";
@@ -39,13 +40,20 @@ export default async function MetricsPage() {
 
   return (
     <div className="flex h-full flex-col gap-6 md:p-6">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{t("Desempenho")}</h1>
-        <p className="text-sm text-muted-foreground">
-          {canCompare
-            ? t("Atrito, funil e desempenho por atendente.")
-            : t("Atrito, seu funil e seu desempenho.")}
-        </p>
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">{t("Desempenho")}</h1>
+          <p className="text-sm text-muted-foreground">
+            {canCompare
+              ? t("Atrito, funil e desempenho por atendente.")
+              : t("Atrito, seu funil e seu desempenho.")}
+          </p>
+        </div>
+        {canCompare && (
+          <Link href="/app/metrics/atendimentos-ia" className="rounded-md border bg-card px-4 py-2 text-sm font-medium hover:bg-muted">
+            {t("Atendimentos da IA")}
+          </Link>
+        )}
       </header>
 
       {canRead ? (
