@@ -8,7 +8,7 @@
  * refeita em SQL, porque o adaptador não traduz aquele embed; quem decide continua
  * sendo `opcaoDoAgenteDaConversa`.
  *
- * Quem deixa a pendência é o gatilho (migration 9720), só para o turno que ainda
+ * Quem deixa a pendência é o gatilho (migration 9721), só para o turno que ainda
  * estava na fila. O que já rodava segue sem resposta, e o último caso fixa isso.
  *
  * O controle é o caso da #5593 (a mensagem chega com a conversa já assumida): sem

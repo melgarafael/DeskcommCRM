@@ -93629,10 +93629,10 @@ grant execute on function public.fn_conversation_release_if_unanswered(uuid, uui
   to service_role;
 
 notify pgrst, 'reload schema';
--- ---- o turno cancelado na fila ao assumir deixa pendência (migration 9720, #6249) ----
--- Espelho de supabase/migrations/20261214211500_9720_turno_cancelado_ao_assumir_deixa_pendencia.sql.
+-- ---- o turno cancelado na fila ao assumir deixa pendência (migration 9721, #6249) ----
+-- Espelho de supabase/migrations/20261215053001_9721_turno_cancelado_ao_assumir_deixa_pendencia.sql.
 -- manifest: **A mensagem cujo turno foi cancelado por "Assumir" é respondida quando a conversa volta ao automático (#6249).** `fn_interromper_turnos_ao_assumir` passa a gravar `conversations.metadata.inbound_pendente_na_pausa` quando cancela um `inbound_turn` que ainda estava `pending`, no formato que `marcarPendenciaNaPausa` já usa (#5593). A retomada ao devolver lê o marcador como sempre leu: nada muda com a opção `resume_on_handback` desligada, que é o padrão. Não marca quando houve passagem depois da última mensagem do cliente, nem quando quem transfere é o próprio turno. Mesma assinatura, mesmo gatilho e mesmos grants; nenhum dado é reescrito. Baseline INSTALL/UPDATE idempotente.
--- 9720 — o turno cancelado na fila ao assumir deixa pendência (#6249).
+-- 9721 — o turno cancelado na fila ao assumir deixa pendência (#6249).
 --
 -- O cancelamento da 0594/9103 continua igual: o turno fica `failed` e não volta. O
 -- turno que já estava `running` também continua sem marcador: ele pode ter respondido
