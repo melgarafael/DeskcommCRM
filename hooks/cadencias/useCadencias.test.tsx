@@ -50,6 +50,56 @@ describe("ações de cadências preservam estado confirmado", () => {
     expect(JSON.parse(String(http.mock.calls[2]![1]!.body))).toEqual({ status: "ativa" });
     expect(h.result.current.cadencia?.nome).toBe("Editado");
   });
+
+  it.each(["name", "passos"] as const)(
+    "checks for unsaved steps when the next %s patch succeeds during activation",
+    async (field) => {
+      const email = { id: "first", tipo: "email" as const, assunto: "Hello", corpo: "Original", mesmaConversa: false };
+      const paused = { ...row, status: "pausada", passos: [email] };
+      const edited = [{ ...email, corpo: "Revised" }];
+      const corrected = [{ ...email, corpo: "Corrected" }];
+      const rename = field === "name";
+      const second = rename ? { name: "Renamed" } : { passos: corrected };
+      const confirmed = { ...paused, ...second, passos: rename ? edited : corrected };
+      let rejectSteps!: (response: Response) => void;
+      http.mockResolvedValueOnce(resposta(paused))
+        .mockImplementationOnce(() => new Promise((resolve) => { rejectSteps = resolve; }))
+        .mockResolvedValueOnce(resposta({ ...paused, ...second }));
+      if (rename) http.mockResolvedValueOnce(resposta(confirmed));
+      http.mockResolvedValueOnce(resposta({ ...confirmed, status: "ativa" }));
+      const h = renderHook(() => useCadencia(row.id));
+      await waitFor(() => expect(h.result.current.carregando).toBe(false));
+      const save = h.result.current.salvar;
+      const activate = () => save({ ...h.result.current.cadencia!, status: "ativa" });
+      const patches = () => http.mock.calls.slice(1).map(([, init]) => JSON.parse(String(init?.body)));
+
+      vi.useFakeTimers();
+      try {
+        await act(async () => { await save({ ...h.result.current.cadencia!, passos: edited }); });
+        await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+        expect(patches()).toEqual([{ passos: edited }]);
+        await act(async () => {
+          await save({ ...h.result.current.cadencia!, ...(rename ? { nome: "Renamed" } : { passos: corrected }) });
+        });
+        await act(async () => {
+          const activation = activate();
+          rejectSteps(resposta(null, 409));
+          expect(await activation).toBe(!rename);
+        });
+        if (rename) {
+          expect(patches()).toEqual([{ passos: edited }, second]);
+          expect(h.result.current.cadencia).toMatchObject({ status: "pausada", passos: edited });
+          await act(async () => { expect(await activate()).toBe(true); });
+          expect(patches()).toEqual([{ passos: edited }, second, { passos: edited }, { status: "ativa" }]);
+        } else {
+          expect(patches()).toEqual([{ passos: edited }, second, { status: "ativa" }]);
+        }
+        expect(h.result.current.cadencia).toMatchObject({ status: "ativa", passos: confirmed.passos });
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 });
 it("lista consome cursor, mantém páginas anteriores no erro e permite nova tentativa", async () => {
   http.mockResolvedValueOnce(new Response(JSON.stringify({ data: [row], meta: { cursor: "pagina-2" } })))
