@@ -135,6 +135,76 @@ function buildPatternsDaAcao(target: string): RegExp[] {
         `(?:atender|atende|atendem|atendam|assumir|assume|assumem|assumam|` +
         `entrar em contato|entra em contato|entram em contato|contatar|contata|contatam)`,
     ),
+    // (2f) A DECISÃO ENTREGUE AO ALVO HUMANO — "essa decisão é da equipe", "a
+    //      aprovação fica com o responsável", "essa autorização cabe ao setor".
+    //      #6094: medido em produção — o agente respondeu "Não consigo confirmar
+    //      por aqui se a gente cobre o preço de outra clínica: essa decisão é da
+    //      equipe" e o turno terminou sem a passagem. As regras acima exigem o
+    //      verbo de ENCAMINHAR (1a/1b/1c) ou o alvo como SUJEITO de um verbo de
+    //      ação (2e); aqui o alvo é o DESTINO da decisão, e o texto não tem verbo
+    //      de passagem nenhum — mas o cliente lê, com razão, que quem decide o
+    //      pedido dele é a equipe. Só substantivos de DECISÃO entram (decisão,
+    //      critério, alçada, aprovação, autorização): "a avaliação da equipe é
+    //      importante" e "a entrega é da equipe de logística" continuam passando,
+    //      porque não prometem que alguém vai decidir este pedido. A atribuição
+    //      exige um verbo de ligação/competência no meio: "o critério do setor é
+    //      X" é afirmação de política, não promessa, e fica de fora.
+    //      #6109 — recalibração medida no parecer de 12/12: a versão anterior
+    //      tinha `gap()` livre entre substantivo, ligação, preposição e alvo,
+    //      aceitava artigo solto (`a|o|as|os`) como terceiro grupo e lia o `e`
+    //      de ligação também como conjunção. Isso casava frase institucional
+    //      que não promete passagem ("A decisão é sua, a equipe está à
+    //      disposição", "A decisão está com você, e nossa equipe pode ajudar",
+    //      "Fique à vontade na sua decisão e a equipe estará aqui", "A decisão é
+    //      sua e o pessoal aqui respeita"). Agora os termos ficam colados (só
+    //      espaço) e depois da ligação só entra PREPOSIÇÃO de verdade — sem
+    //      artigo solto. As seis promessas do invariante continuam casando
+    //      porque todas dizem "é da/do", "são da", "cabe ao" ou "fica com".
+    //      Decisão de léxico sobre "responsável": em clínica, "decisão é do
+    //      responsável legal" é o responsável legal do menor, não a retaguarda.
+    //      Excluímos só "responsável legal"/"responsáveis legais" por lookahead;
+    //      "a decisão é do nosso responsável" e "a aprovação fica com o
+    //      responsável" seguem promessa (alvo humano explícito).
+    //      Decisão de léxico sobre "aprovação": a forma possessiva sem ligação
+    //      ("aprovação do setor/especialista") sai da 2f-bis — é a mesma forma
+    //      de regra institucional ("Após a aprovação do setor financeiro, o
+    //      boleto é emitido"; "Seu pedido depende da aprovação do especialista
+    //      após a avaliação"), que não promete passagem. Com verbo de ligação
+    //      ("a aprovação fica com o responsável", "a aprovação é do setor")
+    //      continua promessa nesta 2f.
+    //      Crase: "essa decisão cabe à equipe" normaliza para "cabe a equipe";
+    //      com crase depois de cabe/pertence é promessa, e só ali o "a" entra.
+    new RegExp(
+      `\\b(?:decis\\w*|criterio|alcada|aprovacao|autorizacao)\\b\\s+` +
+        `(?:\\b(?:e|sao|fica|ficam|esta|estao|sera|serao|cabe|cabem|pertence|pertencem)\\b\\s+` +
+        `\\b(?:d[ao]s?|com|para|pra|pro|ao|aos|pel[ao]s?|n[ao]s?)\\b` +
+        `|\\b(?:cabe|cabem|pertence|pertencem)\\s+as?\\b)\\s+` +
+        `(?:\\b(?:nosso|nossa|nossos|nossas|o|a|os|as)\\b\\s+)?` +
+        `(?:(?!responsave(?:l|is)\\s+lega(?:l|is)\\b)${target})\\b`,
+    ),
+    // (2f-bis) A MESMA entrega sem verbo de ligação: o substantivo de competência
+    //          já vem possessivo — "está na alçada do gerente", "a autorização
+    //          da equipe". "decisão do cliente" e "critério do setor é X"
+    //          (política, não promessa) ficam de fora. "aprovação" também sai
+    //          daqui pela decisão de léxico registrada na 2f (a forma possessiva
+    //          é a das regras institucionais); com ligação, a 2f continua
+    //          pegando "a aprovação fica com o responsável".
+    //          #6109 — termos colados (só espaço), sem `gap()` livre, e decisão
+    //          de léxico sobre "responsável": depois de "autorização", em
+    //          clínica é o responsável legal do menor ("Menores de 18 anos
+    //          precisam da autorização do responsável...", "Para menores, é
+    //          obrigatória a autorização do responsável legal"). Nesse ramo,
+    //          "responsável"/"responsáveis" não é alvo de passagem —
+    //          "autorização da equipe/setor" continua; em "alçada", só o
+    //          composto "responsável legal" fica de fora.
+    new RegExp(
+      `(?:\\balcada\\b\\s+\\b(?:d[ao]s?|com)\\b\\s+` +
+        `(?:\\b(?:nosso|nossa|nossos|nossas|o|a|os|as)\\b\\s+)?` +
+        `(?:(?!responsave(?:l|is)\\s+lega(?:l|is)\\b)${target})` +
+        `|\\bautorizacao\\b\\s+\\b(?:d[ao]s?|com)\\b\\s+` +
+        `(?:\\b(?:nosso|nossa|nossos|nossas|o|a|os|as)\\b\\s+)?` +
+        `(?!responsave(?:l|is)\\b)${target})\\b`,
+    ),
   ];
 }
 
@@ -149,9 +219,21 @@ function buildPatternsDoRetorno(target: string): RegExp[] {
   return [
     // (2) "<alvo humano> vai/pode <resolver/retornar/...>": "nosso time vai resolver", "um responsavel vai te retornar".
     //     "nossa equipe ESTA a disposicao" NÃO casa ("esta" fora do grupo vai/vao/pode).
+    //     #6109 — "e nossa equipe pode ajudar no que precisar" é oferta
+    //     institucional de ajuda, não promessa de retomada: "ajud" só vale
+    //     depois dos modais de futuro (vai/vao/ira/irao/poderao), não de
+    //     "pode/podem". Assim a frase institucional da decisão não casa nem
+    //     aqui, mantendo o resto da família do RETORNO intacto.
+    //     Com o cliente como objeto ("pode te/lhe ajudar", "pode ajudar
+    //     você") é promessa e volta ao comportamento da main; sem objeto
+    //     ("pode ajudar no que precisar") segue institucional.
     new RegExp(
-      `\\b${target}\\b${gap(20)}\\b(?:vai|vao|ira|irao|pode|podem|poderao)\\b${gap(10)}` +
-        `(?:\\b(?:te|lhe|se|nos)\\b\\s*)?(?:resolv|retorn|respond|liber|analis|verific|cuid|assum|atend|entr|aprov|confirm|contat|ajud)\\w*`,
+      `\\b${target}\\b${gap(20)}(?:` +
+        `\\b(?:vai|vao|ira|irao|poderao)\\b${gap(10)}` +
+        `(?:\\b(?:te|lhe|se|nos)\\b\\s*)?(?:resolv|retorn|respond|liber|analis|verific|cuid|assum|atend|entr|aprov|confirm|contat|ajud)\\w*` +
+        `|\\b(?:pode|podem)\\b${gap(10)}(?:` +
+        `(?:\\b(?:te|lhe|se|nos)\\b\\s*)?(?:resolv|retorn|respond|liber|analis|verific|cuid|assum|atend|entr|aprov|confirm|contat)\\w*` +
+        `|\\b(?:te|lhe)\\b\\s*ajud\\w*|\\bajud\\w*\\s+(?:voce|vc)\\b))`,
     ),
     // (3) deferir a TERCEIROS via subjuntivo 3ª pessoa do plural: "assim que liberarem eu te aviso".
     new RegExp(

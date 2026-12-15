@@ -77,6 +77,12 @@ let antesDaRpc: ((nome: string, args: Record<string, unknown>) => Promise<void>)
 const doCron = {
   async rpc(nome: string, args: Record<string, unknown>) {
     if (antesDaRpc) await antesDaRpc(nome, args);
+    // A escrita por chave em `conversations.metadata` também é escrita da devolução.
+    if (nome === "fn_conversation_patch" && noMeio) {
+      const fato = noMeio;
+      noMeio = undefined;
+      await fato();
+    }
     return banco.rpc(nome, args);
   },
   from(tabela: string) {
@@ -92,11 +98,13 @@ const doCron = {
     const real = banco.from(tabela);
     return {
       insert: real.insert.bind(real),
-      // A limpeza de `force_human` é a primeira escrita da devolução: vem depois das
-      // leituras e antes de soltar o dono. É onde cabe o fato "do meio".
+      // O fato "do meio" cai na PRIMEIRA escrita da devolução, seja ela qual for:
+      // em `contacts` (`force_human`), em `conversations` ou pela RPC acima (a
+      // marca da retomada, #6117). Preso a uma tabela só, o gancho fica cego
+      // quando a ordem das escritas muda — e não avisa.
       update(valores: never) {
         const escrita = real.update(valores);
-        if (tabela !== "contacts" || !noMeio) return escrita;
+        if ((tabela !== "contacts" && tabela !== "conversations") || !noMeio) return escrita;
         const fato = noMeio;
         noMeio = undefined;
         const maybeSingle = escrita.maybeSingle.bind(escrita);
