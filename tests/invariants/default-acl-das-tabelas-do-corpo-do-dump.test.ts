@@ -239,6 +239,14 @@ describe("ACL do bootstrap anterior ao baseline, independente dos REVOKEs finais
     }
   });
 
+  it("o histórico do negócio mantém a negação de TRUNCATE nos três papéis (migration 9718)", () => {
+    for (const papel of PAPEIS) {
+      const acesso = aclsFinais("crm_lead_activities", papel, ["TRUNCATE"]);
+      expect(acesso.diretos, papel).toEqual([]);
+      expect(acesso.efetivos, papel).toEqual([]);
+    }
+  });
+
   it("idempotency_keys conserva o contrato específico de TRUNCATE por papel", () => {
     for (const papel of PAPEIS) {
       const esperado = papel === "service_role" ? ["TRUNCATE"] : [];

@@ -101596,6 +101596,38 @@ create policy tenant_isolation_contacts_read on public.contacts
     )
   );
 
+-- ---- o histórico do negócio é só-inclusão: ninguém TRUNCATE (migration 9718) ----
+-- Espelho de supabase/migrations/20261215060000_9718_historico_do_negocio_so_recebe_linha.sql.
+-- A timeline do card (o histórico de etapas, do dono, de origem e de atividades)
+-- é um apêndice: quem move o card acrescenta a linha, nunca apaga. O dump
+-- concedia `TRUNCATE` a `anon` e a `authenticated`, e o default ACL do Supabase
+-- dá os três a `service_role` — `TRUNCATE` esvazia a tabela inteira, sem passar
+-- por RLS nem por policy: o mesmo defeito que a 0258 fechou em `api_audit_log`.
+-- Nenhum caminho do produto faz `TRUNCATE` nesta tabela; a forma é a da 0525:
+-- todo papel com grant DIRETO de `TRUNCATE`, exceto o dono, perde o
+-- privilégio — idempotente e auto-curativa (o `update.sh` re-aplica e alcança
+-- o papel que o operador criou). `INSERT`, `SELECT` e `UPDATE` ficam.
+do $g$
+declare
+  v_papel text;
+begin
+  for v_papel in
+    select distinct case when a.grantee = 0 then 'public' else quote_ident(r.rolname) end
+      from pg_class c
+      cross join lateral aclexplode(c.relacl) a
+      left join pg_roles r on r.oid = a.grantee
+     where c.oid = 'public.crm_lead_activities'::regclass
+       and a.grantee <> c.relowner
+       and a.privilege_type in ('TRUNCATE')
+  loop
+    execute format('revoke truncate on table public.crm_lead_activities from %s', v_papel);
+  end loop;
+end
+$g$;
+
+comment on table public.crm_lead_activities is
+  'Timeline do negócio: apêndice só-inclusão (migration 9718 — TRUNCATE revogado de todo papel que não seja o dono, como a 0258 fez em api_audit_log). Quem move o card acrescenta a linha; o único apagamento legítimo é a cascata de LGPD, security definer do dono.';
+
 -- ---- posse dos objetos de public converge de novo, no fim do arquivo (migration 9651) ----
 --
 -- A chamada de cima alinhou o que o apêndice já tinha criado até os módulos serem reaplicados.
