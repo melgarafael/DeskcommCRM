@@ -2,7 +2,8 @@
  * O LINK PÚBLICO DO PAINEL COMERCIAL (TV, sem login), de ponta a ponta sem banco:
  *
  *  - POST/DELETE de `/api/v1/painel-comercial/link-publico` gravam SÓ o hash, a
- *    troca invalida a chave anterior e a revogação apaga;
+ *    troca invalida a chave anterior e a revogação apaga; só o ADMIN da área
+ *    (`podeAdministrarEmpresa`) mexe: gerente recebe 403 e não vê o bloco na tela;
  *  - a página `/painel/<chave>` responde o MESMO 404 para chave fora do
  *    formato, errada, trocada, revogada, organização que não opera e painel
  *    desligado;
@@ -35,6 +36,7 @@ const estado = vi.hoisted(() => ({
   consultas: [] as { sql: string; params: readonly unknown[] }[],
   auditoria: [] as { action: string; metadata?: unknown }[],
   tetoLiberado: true,
+  papel: "admin" as string,
 }));
 
 const ORG_A = "11111111-1111-4111-8111-111111111111";
@@ -138,8 +140,8 @@ vi.mock("@/lib/painel-comercial/porta", async () => {
     painelLigado: async (org: string) => painelDe(org).enabled === true,
     portaDaRota: async () => ({
       ok: true,
-      user: { id: "00000000-0000-4000-8000-0000000000aa", idioma: "pt-BR" },
-      org: { orgId: estado.sessao, role: "manager" },
+      user: { id: "00000000-0000-4000-8000-0000000000aa", idioma: "pt-BR", is_platform_admin: false, platform_admin_scope: null, support: null },
+      org: { orgId: estado.sessao, role: estado.papel },
       config: configPadrao(),
       t: (texto: string) => texto,
     }),
@@ -210,6 +212,7 @@ beforeEach(() => {
   estado.consultas.length = 0;
   estado.auditoria.length = 0;
   estado.tetoLiberado = true;
+  estado.papel = "admin";
   organizacao(ORG_A);
   organizacao(ORG_B);
 });
@@ -255,6 +258,39 @@ describe("gerar, trocar e revogar o link", () => {
     const tamanho = estado.auditoria.length;
     expect(await (await revogar()).json()).toMatchObject({ data: { havia: false } });
     expect(estado.auditoria).toHaveLength(tamanho);
+  });
+});
+
+describe("só o admin da área mexe no link", () => {
+  it("gerente (que configura o painel) recebe 403 no POST e no DELETE, e nada muda", async () => {
+    const chave = await gerarPara(ORG_A);
+    const antes = JSON.stringify(estado.orgs.get(ORG_A)!.settings);
+    const auditadas = estado.auditoria.length;
+    estado.papel = "manager";
+
+    const post = await gerar();
+    expect(post.status).toBe(403);
+    expect(await post.json()).toMatchObject({ error: { code: "forbidden" } });
+    const del = await revogar();
+    expect(del.status).toBe(403);
+
+    expect(JSON.stringify(estado.orgs.get(ORG_A)!.settings)).toBe(antes);
+    expect(estado.auditoria).toHaveLength(auditadas);
+    expect(await status(chave)).toBe("ok");
+  });
+
+  it("o bloco Link para TV só aparece para o admin", async () => {
+    const { ConfiguracaoDoPainel } = await import("@/app/app/analise/comercial/_components/ConfiguracaoDoPainel");
+    const { configPadrao } = await import("@/lib/painel-comercial/config");
+    const tela = (podeGerarLink: boolean) =>
+      renderToStaticMarkup(
+        <ConfiguracaoDoPainel config={configPadrao()} funis={[]} pesoLiberado={false} podeGerarLink={podeGerarLink} linkPublicoDesde={null} />,
+      );
+    expect(tela(true)).toContain("Link para TV");
+    expect(tela(true)).toContain("Gerar link");
+    expect(tela(false)).not.toContain("Link para TV");
+    expect(tela(false)).not.toContain("Gerar link");
+    expect(tela(false)).toContain("Salvar configuração");
   });
 });
 

@@ -141,6 +141,8 @@ export interface EntradaDoConteudo {
   podeConfigurar?: boolean;
   /** Só na tela logada: `?lead=` da aba Roleta. */
   leadId?: string;
+  /** Só na tela logada (aba Configuração): admin da área, o único que gera o link para TV. */
+  podeGerarLink?: boolean;
   /** Só na tela logada (aba Configuração): desde quando há link público ativo. */
   linkPublicoDesde?: string | null;
 }
@@ -442,6 +444,7 @@ export async function montarConteudoDoPainel(entrada: EntradaDoConteudo): Promis
           config={config}
           funis={await funisDaOrganizacao(db, organizationId)}
           pesoLiberado={PESO_LIBERADO}
+          podeGerarLink={entrada.podeGerarLink === true}
           linkPublicoDesde={entrada.linkPublicoDesde ?? null}
         />
       ) : (

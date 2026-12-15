@@ -6,14 +6,17 @@
  *    (`Cache-Control: no-store`); o banco guarda o hash SHA-256.
  *  - DELETE revoga: apaga a entrada. Revogar sem link é sucesso (`havia: false`).
  *
- * Mesma porta da configuração do painel (`portaDaRota({ configurar: true })`:
- * capacidade ligada, `manager`+), com escrita negada a quem entra pelo suporte.
- * A auditoria registra gerar e revogar, nunca a chave nem o hash.
+ * Porta: a da configuração do painel (`portaDaRota({ configurar: true })`:
+ * capacidade ligada, `manager`+) e, por cima, ADMIN da área pela régua única do
+ * projeto (`podeAdministrarEmpresa`): o link expõe os números sem senha, então
+ * gerente configura o painel mas não abre a porta. Escrita negada a quem entra
+ * pelo suporte. A auditoria registra gerar e revogar, nunca a chave nem o hash.
  */
 import { randomUUID } from "node:crypto";
 
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import { podeAdministrarEmpresa } from "@/lib/auth/pode-administrar-empresa";
 import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { logger } from "@/lib/logger";
@@ -25,12 +28,24 @@ export const dynamic = "force-dynamic";
 
 const SEM_CACHE = { "Cache-Control": "no-store" };
 
+/** A porta da configuração do painel + admin da área. */
+async function portaDoLink(requestId: string) {
+  const porta = await portaDaRota(requestId, { configurar: true });
+  if (porta.ok && !podeAdministrarEmpresa(porta.user, porta.org)) {
+    return {
+      ok: false as const,
+      response: fail("forbidden", porta.t("Só um administrador da área gera ou revoga o link para TV."), 403, { requestId }),
+    };
+  }
+  return porta;
+}
+
 export async function POST(): Promise<Response> {
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
 
   const requestId = randomUUID();
-  const porta = await portaDaRota(requestId, { configurar: true });
+  const porta = await portaDoLink(requestId);
   if (!porta.ok) return porta.response;
   const { t, org, user } = porta;
 
@@ -64,7 +79,7 @@ export async function DELETE(): Promise<Response> {
   if (supportDenied) return supportDenied;
 
   const requestId = randomUUID();
-  const porta = await portaDaRota(requestId, { configurar: true });
+  const porta = await portaDoLink(requestId);
   if (!porta.ok) return porta.response;
   const { t, org, user } = porta;
 

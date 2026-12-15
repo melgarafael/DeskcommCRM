@@ -44,11 +44,14 @@ export function ConfiguracaoDoPainel({
   config,
   funis,
   pesoLiberado,
+  podeGerarLink,
   linkPublicoDesde,
 }: {
   config: ConfigDoPainel;
   funis: { id: string; nome: string }[];
   pesoLiberado: boolean;
+  /** Admin da área: só ele vê o bloco "Link para TV" (a rota também recusa os outros). */
+  podeGerarLink: boolean;
   /** Desde quando há link público (TV) ativo; `null` = nenhum. */
   linkPublicoDesde: string | null;
 }) {
@@ -101,7 +104,7 @@ export function ConfiguracaoDoPainel({
 
   return (
     <div className="flex flex-col gap-4">
-      <LinkPublicoDoPainel ativoDesde={linkPublicoDesde} />
+      {podeGerarLink ? <LinkPublicoDoPainel ativoDesde={linkPublicoDesde} /> : null}
       <section className="grid gap-3 rounded-xl border bg-card p-4 md:grid-cols-2">
         <label className="grid gap-1 text-xs font-medium">
           {t("Campanhas do discador (ids, separados por vírgula)")}

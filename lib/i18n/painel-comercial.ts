@@ -184,4 +184,5 @@ export const TEXTOS_PAINEL_COMERCIAL = {
   "Não foi possível copiar. Selecione o link e copie à mão.": { es: "No se pudo copiar. Seleccione el enlace y cópielo a mano." },
   "Atualizado às": { es: "Actualizado a las" },
   "Muitas aberturas seguidas. Tente de novo em um minuto.": { es: "Demasiadas aperturas seguidas. Inténtelo de nuevo en un minuto." },
+  "Só um administrador da área gera ou revoga o link para TV.": { es: "Solo un administrador del área genera o revoca el enlace para TV." },
 };

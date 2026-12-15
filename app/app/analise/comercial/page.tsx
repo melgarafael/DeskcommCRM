@@ -16,6 +16,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import { podeAdministrarEmpresa } from "@/lib/auth/pode-administrar-empresa";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { portaDaAplicacao } from "@/lib/db";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -52,6 +53,8 @@ export default async function PainelComercial({
   const config = await lerConfigDoPainel(db, org.orgId);
   if (!alcancaPapel(org.role, config.papel_minimo)) redirect("/403");
   const podeConfigurar = alcancaPapel(org.role, PAPEL_DA_CONFIGURACAO);
+  // O link para TV é só do admin da área (mesma régua das outras configurações da área).
+  const podeGerarLink = podeAdministrarEmpresa(user, org);
 
   const params = await searchParams;
   const agora = new Date();
@@ -63,7 +66,7 @@ export default async function PainelComercial({
 
   // O estado do link público só interessa à aba Configuração (e só a quem configura).
   const linkPublicoDesde =
-    aba === "config" && podeConfigurar ? ((await lerLinkPublico(db, org.orgId))?.criado_em ?? null) : null;
+    aba === "config" && podeConfigurar && podeGerarLink ? ((await lerLinkPublico(db, org.orgId))?.criado_em ?? null) : null;
 
   const { conteudo, empreendimentos } = await montarConteudoDoPainel({
     db,
@@ -75,6 +78,7 @@ export default async function PainelComercial({
     publico: false,
     podeConfigurar,
     leadId: um(params.lead),
+    podeGerarLink,
     linkPublicoDesde,
   });
 
