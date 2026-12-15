@@ -96,14 +96,25 @@ export async function lerBase(db: Db, organizationId: string, janela: JanelaDoPa
   return { leads, entradas: [...mudancas, ...nascimentos.filter((n) => n.stage_id)], etapas, funis, atribuicoes };
 }
 
-/** Nomes dos usuários (quem moveu o lead), pela função do baseline. */
-export async function nomesDeUsuarios(db: Db, organizationId: string, ids: string[]): Promise<Map<string, string>> {
+/**
+ * Nomes dos usuários (quem moveu o lead), pela função do baseline. Sem nome
+ * cadastrado, a tela logada mostra o e-mail; o link público (`semEmail`) não
+ * mostra e-mail de ninguém — a pessoa fica sem entrada e a tela põe "—".
+ */
+export async function nomesDeUsuarios(
+  db: Db,
+  organizationId: string,
+  ids: string[],
+  opcoes: { semEmail?: boolean } = {},
+): Promise<Map<string, string>> {
   const nomes = new Map<string, string>();
   if (!ids.length) return nomes;
   const rows = await db.query<{ user_id: string; nome: string | null }>(
-    `select user_id::text as user_id, coalesce(nullif(trim(full_name), ''), email) as nome
+    `select user_id::text as user_id,
+            case when $3::boolean then nullif(trim(full_name), '')
+                 else coalesce(nullif(trim(full_name), ''), email) end as nome
        from public.fn_nomes_dos_membros($1, $2::uuid[])`,
-    [organizationId, ids],
+    [organizationId, ids, opcoes.semEmail === true],
   );
   for (const r of rows) if (r.nome) nomes.set(r.user_id, r.nome);
   return nomes;
