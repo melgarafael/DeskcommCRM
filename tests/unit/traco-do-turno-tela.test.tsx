@@ -170,7 +170,7 @@ describe("a tela do traço do turno lê o leitor que já existia", () => {
     expect(primeiro).toHaveTextContent("9f1c2b7a");
     expect(primeiro).toHaveTextContent("completo");
     expect(primeiro).toHaveTextContent("2 ferramentas");
-    expect(primeiro).toHaveTextContent("1 falharam");
+    expect(primeiro).toHaveTextContent("1 falhou");
     expect(primeiro).toHaveTextContent("anthropic · claude-sonnet-4-6");
 
     const segundo = await screen.findByTestId(`traco-${TURNO_A2}`);
@@ -179,6 +179,38 @@ describe("a tela do traço do turno lê o leitor que já existia", () => {
     // A tela pede ao leitor só a janela — nunca `organization_id` no query:
     // a organização vem do portão, não do cliente.
     expect(pedidos).toEqual(["/api/v1/ai/turn-traces?limite=50"]);
+  });
+
+  it("com uma ferramenta só, o resumo fala no singular (#6251)", async () => {
+    // O resumo era montado por concatenação e escrevia «1 ferramentas» / «1 tools».
+    vi.mocked(createClient).mockResolvedValue(
+      banco([
+        linha({
+          ferramentas: [
+            { nome: "send_message", estado: "falhou", erro: "internal_error", duracao_ms: 12 },
+          ],
+        }),
+        linha({
+          id: TURNO_A2,
+          job_id: "ab12cd34ef5678901234567890abcdef",
+          ferramentas: [
+            { nome: "crm_get_contact", estado: "bloqueada", erro: null, duracao_ms: 0 },
+          ],
+        }),
+      ]).client as never,
+    );
+
+    render(<TracosDoTurno />);
+
+    const primeiro = await screen.findByTestId(`traco-${TURNO_A1}`);
+    expect(primeiro).toHaveTextContent("1 ferramenta ·");
+    expect(primeiro).toHaveTextContent("1 falhou");
+    expect(primeiro).not.toHaveTextContent("1 ferramentas");
+    expect(primeiro).not.toHaveTextContent("1 falharam");
+
+    const segundo = await screen.findByTestId(`traco-${TURNO_A2}`);
+    expect(segundo).toHaveTextContent("1 bloqueada");
+    expect(segundo).not.toHaveTextContent("1 bloqueadas");
   });
 
   it("o detalhe mostra o rastro encadeado, na ordem em que aconteceu", async () => {

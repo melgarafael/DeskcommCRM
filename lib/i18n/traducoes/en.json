@@ -6999,6 +6999,11 @@
   "sem controle de estoque": "no inventory tracking",
   "Chamar": "Call",
   "Em ligação": "On a call",
+  "Pronto para ligar": "Ready to call",
+  "Ligação encerrada": "Call ended",
+  "Discando...": "Dialing...",
+  "Discador aberto": "Dialer opened",
+  "(abre em nova aba)": "(opens in a new tab)",
   "Chamada de voz recebida": "Incoming voice call",
   "Recusar chamada": "Decline call",
   "Atender chamada": "Answer call",
@@ -15520,5 +15525,12 @@
   "remover a ação {id}": "remove action {id}",
   "adicionar uma mensagem ao canal conectado": "add a message to the connected channel",
   "Loja Integrada": "Loja Integrada",
-  "Os pedidos da Loja Integrada entram no CRM e mudam de status quando a loja avisa que foram pagos, enviados ou cancelados.": "Loja Integrada orders come into the CRM and change status when the store reports that they were paid, shipped or cancelled."
+  "Os pedidos da Loja Integrada entram no CRM e mudam de status quando a loja avisa que foram pagos, enviados ou cancelados.": "Loja Integrada orders come into the CRM and change status when the store reports that they were paid, shipped or cancelled.",
+  "O responsável pelo negócio está sem WhatsApp cadastrado. Se o modelo usar esse número, será necessário preenchê-lo antes do envio.": "The person responsible for the deal has no WhatsApp number on file. If the template uses that number, it must be filled in before sending.",
+  "Cadastrar telefone da equipe": "Add team phone number",
+  "Peça a uma pessoa administradora para cadastrá-lo.": "Ask an administrator to add it.",
+  "Mostrar tabela de itens e total na proposta": "Show item table and total in the proposal",
+  "Mostrar condições da proposta no PDF": "Show proposal terms in the PDF",
+  "Não foi possível verificar o responsável.": "Could not check the person responsible.",
+  "Não foi possível carregar os itens da proposta.": "Could not load the proposal items."
 }

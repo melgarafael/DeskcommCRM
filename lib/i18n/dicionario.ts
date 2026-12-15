@@ -15661,6 +15661,11 @@ export const DICIONARIO: Traducoes = {
   // a colisão vira TS1117 (chave duplicada) se as duas usarem a mesma string.
   "Chamar": { es: "Llamar" },
   "Em ligação": { es: "En llamada" },
+  // Rótulos da fase da ligação no Cold Call (#6251): chegam ao `t()` por variável.
+  "Pronto para ligar": { es: "Listo para llamar" },
+  "Ligação encerrada": { es: "Llamada finalizada" },
+  "Discando...": { es: "Marcando..." },
+  "Discador aberto": { es: "Marcador abierto" },
   "Chamada de voz recebida": { es: "Llamada de voz recibida" },
   "Recusar chamada": { es: "Rechazar llamada" },
   "Atender chamada": { es: "Atender llamada" },
@@ -25279,6 +25284,7 @@ export const DICIONARIO: Traducoes = {
   "desconhecido": { es: "desconocido" },
   "prévia": { es: "vista previa" },
   "ferramentas": { es: "herramientas" },
+  "ferramenta": { es: "herramienta" },
   "bloqueadas": { es: "bloqueadas" },
   "Ocultar o rastro": { es: "Ocultar el rastro" },
   "Ver o rastro": { es: "Ver el rastro" },
@@ -25354,6 +25360,13 @@ export const DICIONARIO: Traducoes = {
   "Não foi possível carregar a conversa.": { es: "No fue posible cargar la conversación." },
   "Abrir esta conversa aqui, sem sair do funil": { es: "Abrir esta conversación aquí, sin salir del embudo" },
   "Abrir conversa aqui, sem sair do funil": { es: "Abrir conversación aquí, sin salir del embudo" },
+  "O responsável pelo negócio está sem WhatsApp cadastrado. Se o modelo usar esse número, será necessário preenchê-lo antes do envio.": { es: "La persona responsable del negocio no tiene WhatsApp registrado. Si la plantilla usa ese número, habrá que completarlo antes del envío." },
+  "Cadastrar telefone da equipe": { es: "Registrar teléfono del equipo" },
+  "Peça a uma pessoa administradora para cadastrá-lo.": { es: "Pide a una persona administradora que lo registre." },
+  "Mostrar tabela de itens e total na proposta": { es: "Mostrar tabla de ítems y total en la propuesta" },
+  "Mostrar condições da proposta no PDF": { es: "Mostrar condiciones de la propuesta en el PDF" },
+  "Não foi possível verificar o responsável.": { es: "No fue posible verificar a la persona responsable." },
+  "Não foi possível carregar os itens da proposta.": { es: "No fue posible cargar los ítems de la propuesta." },
 };
 
 /**

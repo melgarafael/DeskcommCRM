@@ -27,6 +27,8 @@ const postSchema = z.union([
     descricao: z.string().max(300).nullable().optional(),
     sections: z.array(secaoSchema).max(40).optional(),
     section_order: z.array(z.string().max(60)).max(40).optional(),
+    mostrar_itens: z.boolean().optional(),
+    mostrar_condicoes: z.boolean().optional(),
   }),
   z.object({ acao: z.union([z.literal("ocultar"), z.literal("mostrar")]), slug: z.string().min(1).max(100) }),
 ]);
@@ -173,6 +175,8 @@ export async function POST(req: NextRequest): Promise<Response> {
       descricao: parsed.data.descricao ?? null,
       sections: secoesParaGravar(sections),
       section_order: sectionOrder,
+      mostrar_itens: parsed.data.mostrar_itens ?? true,
+      mostrar_condicoes: parsed.data.mostrar_condicoes ?? true,
       is_active: true,
     };
   } else {
