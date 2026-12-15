@@ -25285,7 +25285,6 @@ export const DICIONARIO: Traducoes = {
   "prévia": { es: "vista previa" },
   "ferramentas": { es: "herramientas" },
   "ferramenta": { es: "herramienta" },
-  "falhou": { es: "falló" },
   "bloqueadas": { es: "bloqueadas" },
   "Ocultar o rastro": { es: "Ocultar el rastro" },
   "Ver o rastro": { es: "Ver el rastro" },
