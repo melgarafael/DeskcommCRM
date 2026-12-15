@@ -47,6 +47,7 @@ import { logger } from "@/lib/logger";
 import { createClient } from "@/lib/supabase/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
+import { ferramentasDoTurnoDaPassagem } from "@/lib/escalacao/envios-do-turno";
 
 export const dynamic = "force-dynamic";
 
@@ -60,6 +61,17 @@ export const dynamic = "force-dynamic";
  * primeira passagem de um atendimento longo sumir sem ninguém saber que sumiu.
  */
 const TETO_DE_PASSAGENS = 20;
+
+/**
+ * Teto de traços lidos por conversa (#6093).
+ *
+ * A passagem não guarda `job_id`, então o acoplamento é por TEMPO
+ * (`ferramentasDoTurnoDaPassagem`). Ler os últimos turnos da conversa é o
+ * suficiente para os episódios recentes — que são os que a tela mostra —, e o
+ * teto impede que uma conversa patológica carregue o histórico inteiro de
+ * execuções do agente.
+ */
+const TETO_DE_TRACOS = 20;
 
 /** As colunas que a tela lê. Um literal só — o supabase-js infere a linha do TIPO da string. */
 const COLUNAS =
@@ -138,12 +150,65 @@ async function responderPassagens(
 
   const linhas = data ?? [];
   const nomes = await nomesDosAtendentes(organizationId, linhas.map((l) => l.reconhecido_por));
+  const tracos = await lerTracosDaConversa(supabase, conversationId, organizationId);
 
   return ok(
     // `reconhecido_por` continua na linha mesmo sem nome: o dono é a VERDADE, o
     // nome é a cortesia. Cair para `null` aqui faria o cartão ler uma passagem
     // assumida como "devolvida ao automático".
-    linhas.map((l) => ({ ...l, reconhecido_por_nome: nomes.get(l.reconhecido_por ?? "") ?? null })),
+    linhas.map((l) => {
+      // `null` quando não há rastro na janela: a linha sai SEM a chave, e o
+      // cartão fica exatamente como era antes do #6093.
+      const ferramentas = ferramentasDoTurnoDaPassagem(l.criado_em, tracos);
+      return {
+        ...l,
+        ...(ferramentas === null ? {} : { envios_do_turno: ferramentas }),
+        reconhecido_por_nome: nomes.get(l.reconhecido_por ?? "") ?? null,
+      };
+    }),
     { requestId },
   );
 }
+
+/**
+ * O RASTRO DO TURNO QUE PRODUZIU A PASSAGEM (#6093).
+ *
+ * Só `created_at` e `ferramentas`: o cartão precisa de QUANTOS envios saíram e
+ * de QUAIS foram barrados (código + frase do veto). O corpo da mensagem não
+ * está aqui e não é inventado — `send_message` guarda nome, estado, erro e
+ * código, não o texto.
+ *
+ * Melhor-esforço de propósito: se a leitura falhar (coluna, permissão, banco),
+ * o cartão volta ao comportamento anterior em vez de não carregar. Perder o
+ * enriquecimento é ruim; perder o briefing é pior.
+ *
+ * `is_dry_run = false` porque a prévia não envia nada: um veto de prévia não
+ * pode aparecer como veto do atendimento real.
+ */
+async function lerTracosDaConversa(
+  supabase: SupabaseClient,
+  conversationId: string,
+  organizationId: string,
+): Promise<Array<{ created_at: string; ferramentas: unknown }>> {
+  try {
+    const { data, error } = await supabase
+      .from("agent_turn_traces")
+      .select("created_at, ferramentas")
+      .eq("conversation_id", conversationId)
+      .eq("organization_id", organizationId)
+      .eq("is_dry_run", false)
+      .order("created_at", { ascending: false })
+      .limit(TETO_DE_TRACOS);
+    if (error) {
+      logger.warn("[passagens] rastro do turno indisponível", {
+        conversation_id: conversationId,
+        error: error.message,
+      });
+      return [];
+    }
+    return data ?? [];
+  } catch {
+    return [];
+  }
+}
+

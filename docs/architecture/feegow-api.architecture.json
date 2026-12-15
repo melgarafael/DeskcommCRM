@@ -1,0 +1,156 @@
+{
+  "schema_version": 1,
+  "titulo": "Módulo opcional Feegow",
+  "descricao": "Consulta particular, com token por clínica e revisão de agendamentos incertos.",
+  "lanes": [
+    {
+      "id": "crm",
+      "label": "Telas e agente"
+    },
+    {
+      "id": "integracao",
+      "label": "Integração"
+    },
+    {
+      "id": "dados",
+      "label": "Banco"
+    },
+    {
+      "id": "externo",
+      "label": "Feegow"
+    }
+  ],
+  "mainPath": [
+    "agente",
+    "dominio",
+    "recibo",
+    "feegow",
+    "painel"
+  ],
+  "nodes": [
+    {
+      "id": "agente",
+      "lane": "crm",
+      "label": "Agente no WhatsApp",
+      "sublabel": "Consulta vagas e solicita marcação",
+      "type": "ui"
+    },
+    {
+      "id": "painel",
+      "lane": "crm",
+      "label": "CRM → Feegow",
+      "sublabel": "Configuração, protocolos e revisão",
+      "type": "ui"
+    },
+    {
+      "id": "dominio",
+      "lane": "integracao",
+      "label": "Ferramentas Feegow",
+      "sublabel": "Contato autenticado e conexão selecionada",
+      "type": "service"
+    },
+    {
+      "id": "recibo",
+      "lane": "dados",
+      "label": "Recibo durável",
+      "sublabel": "Reserva antes de chamar a API",
+      "type": "database"
+    },
+    {
+      "id": "feegow",
+      "lane": "externo",
+      "label": "API Feegow",
+      "sublabel": "Agenda e cadastro são da clínica",
+      "type": "external"
+    },
+    {
+      "id": "agenda_crm",
+      "lane": "crm",
+      "label": "Agenda do CRM",
+      "sublabel": "Encaminha consultas novas ao Feegow quando ele é a agenda principal",
+      "type": "ui"
+    },
+    {
+      "id": "revisor",
+      "lane": "crm",
+      "label": "Validador da resposta",
+      "sublabel": "Confere o protocolo do contato antes da confirmação",
+      "type": "service"
+    },
+    {
+      "id": "inbox",
+      "lane": "crm",
+      "label": "Recepção no Inbox",
+      "sublabel": "Recebe o atendimento quando o resultado exige revisão",
+      "type": "ui"
+    }
+  ],
+  "edges": [
+    {
+      "id": "e0",
+      "from": "agente",
+      "to": "dominio",
+      "label": "Vagas e pedido confirmado"
+    },
+    {
+      "id": "e1",
+      "from": "painel",
+      "to": "dominio",
+      "label": "Conexão e permissão por clínica"
+    },
+    {
+      "id": "e2",
+      "from": "dominio",
+      "to": "recibo",
+      "label": "Reserva e resultado"
+    },
+    {
+      "id": "e3",
+      "from": "recibo",
+      "to": "feegow",
+      "label": "A reserva libera uma escrita"
+    },
+    {
+      "id": "e4",
+      "from": "feegow",
+      "to": "painel",
+      "label": "Protocolo ou revisão, via recibo"
+    },
+    {
+      "id": "e5",
+      "from": "painel",
+      "to": "agenda_crm",
+      "label": "Define o provedor para novas consultas"
+    },
+    {
+      "id": "e6",
+      "from": "agenda_crm",
+      "to": "painel",
+      "label": "Abre a aba Agenda do Feegow"
+    },
+    {
+      "id": "e7",
+      "from": "recibo",
+      "to": "revisor",
+      "label": "Protocolo confirmado para o contato"
+    },
+    {
+      "id": "e8",
+      "from": "revisor",
+      "to": "agente",
+      "label": "Validação da resposta ao paciente"
+    },
+    {
+      "id": "e9",
+      "from": "dominio",
+      "to": "inbox",
+      "label": "Encaminha resultado incerto"
+    },
+    {
+      "id": "e10",
+      "from": "inbox",
+      "to": "painel",
+      "label": "Confere o protocolo antes de repetir"
+    }
+  ]
+}
