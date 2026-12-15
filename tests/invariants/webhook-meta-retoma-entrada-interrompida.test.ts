@@ -513,7 +513,7 @@ describe("#6301: o replay nos caminhos de erro", () => {
     await caiDepoisDoArquivo(corpoDe("wamid.T2"));
     await pool.query("update webhook_events_log set attempts = $2 where organization_id = $1", [ORG, MAX_TENTATIVAS - 1]);
     await recusarEm("messages", "insert", "57014");
-    expect(await rodarOReplay()).toMatchObject({ desistidas: 1 });
+    expect(await rodarOReplay()).toMatchObject({ desistidas: 1, ainda_falhando: 0 });
     expect((await linhaDoArquivo())[0]).toMatchObject({ status: "dead", attempts: MAX_TENTATIVAS });
     expect(await avisos()).toEqual([MENSAGEM_DO_NUMERO_OFICIAL_QUE_NAO_ENTROU.titulo]);
   });
@@ -629,11 +629,26 @@ describe("#6301: o replay nos caminhos de erro", () => {
     expect(await avisos()).toEqual([]);
   });
 
-  it("o banco recusa tomar a linha: conta como falha e a linha fica intacta", async () => {
-    await caiDepoisDoArquivo(corpoDe("wamid.T17"));
+  it("o banco recusa tomar a linha: conta como falha, a linha fica intacta, e três seguidas param a rodada", async () => {
+    for (const id of ["wamid.T17", "wamid.T18", "wamid.T19", "wamid.T20"]) await caiDepoisDoArquivo(corpoDe(id));
     await recusarEm("webhook_events_log", "update", "57014", "new.attempts <> old.attempts");
-    expect(await rodarOReplay()).toMatchObject({ lidas: 1, processadas: 0, ainda_falhando: 1 });
-    expect((await linhaDoArquivo())[0]).toMatchObject({ status: "received", attempts: 0 });
+    expect(await rodarOReplay()).toMatchObject({ lidas: 4, processadas: 0, ainda_falhando: 3 });
+    for (const l of await linhaDoArquivo()) expect(l).toMatchObject({ status: "received", attempts: 0 });
+  });
+
+  it("na retomada, a leitura da mensagem gravada falha: a linha fica para a rodada seguinte", async () => {
+    await entregarECair(corpoDe("wamid.T21"), INSERT_DA_MENSAGEM);
+    desvio = { trecho: ['from "messages"', '"external_id"='], codigo: "57014" };
+    expect(await rodarOReplay()).toMatchObject({ processadas: 0, ainda_falhando: 1 });
+    expect((await linhaDoArquivo())[0]).toMatchObject({ status: "received", error_message: expect.stringContaining("retomada:") });
+  });
+
+  it("na retomada, a leitura da marca falha: a linha fica para a rodada seguinte", async () => {
+    await entregarECair(corpoDe("wamid.T22"), INSERT_DA_MENSAGEM);
+    desvio = { trecho: ["select * from", "efeitos_da_entrada"], codigo: "57014" };
+    expect(await rodarOReplay()).toMatchObject({ processadas: 0, ainda_falhando: 1 });
+    expect((await linhaDoArquivo())[0]).toMatchObject({ status: "received", error_message: expect.stringContaining("retomada:") });
+    expect((await estado("wamid.T22")).despachos).toBe(0);
   });
 
   it("o mesmo id gravado como SAÍDA: a retomada não roda efeito de entrada", async () => {
