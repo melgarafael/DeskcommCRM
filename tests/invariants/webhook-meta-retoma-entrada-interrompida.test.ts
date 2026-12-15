@@ -18,7 +18,7 @@
  * índices são os reais; só o transporte (PostgREST) é o adaptador de
  * `tests/support`.
  */
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID as randomUuid } from "node:crypto";
 
 import { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -315,6 +315,75 @@ describe("#6301: a entrega que cai depois de gravar a mensagem", () => {
     expect(await estado("wamid.F2")).toEqual({ linhas: 1, despachos: 1, carimbada: true, marca: "concluida" });
   });
 
+  it("entrega só de status não vai para o arquivo", async () => {
+    const status = JSON.stringify({
+      object: "whatsapp_business_account",
+      entry: [{
+        id: WABA,
+        changes: [{
+          field: "messages",
+          value: {
+            messaging_product: "whatsapp",
+            metadata: { display_phone_number: "5511300000000", phone_number_id: NUMERO },
+            statuses: [{ id: "wamid.QUALQUER", status: "delivered", timestamp: agora(), recipient_id: CLIENTE }],
+          },
+        }],
+      }],
+    });
+    expect((await entregar(status)).status).toBe(200);
+    expect(await arquivo()).toEqual([]);
+  });
+
+  it("outro processo reivindicou os efeitos: a entrega não roda nada e não fecha o arquivo", async () => {
+    // O replay que pegou a linha com esta entrega ainda viva: a marca nasce
+    // junto com a mensagem, antes de a entrega reivindicar.
+    await pool.query(`create or replace function public.teste_marca_de_outro() returns trigger language plpgsql as $$
+      begin insert into public.efeitos_da_entrada (message_id, organization_id) values (new.id, new.organization_id); return new; end $$`);
+    await pool.query(
+      "create trigger teste_marca_de_outro after insert on public.messages for each row execute function public.teste_marca_de_outro()",
+    );
+    try {
+      expect((await entregar(corpoDe("wamid.O1"))).corpo.outcomes).toEqual(["ingested"]);
+      expect(await estado("wamid.O1")).toEqual({ linhas: 1, despachos: 0, carimbada: false, marca: "iniciada" });
+      expect(await arquivo()).toEqual([{ status: "received", error_message: null }]);
+    } finally {
+      await pool.query("drop trigger if exists teste_marca_de_outro on public.messages");
+    }
+  });
+
+  it("lote com uma que terminou e uma que falhou de vez: a linha fecha como erro, com o motivo", async () => {
+    const corpo = JSON.stringify({
+      object: "whatsapp_business_account",
+      entry: [{
+        id: WABA,
+        changes: [{
+          field: "messages",
+          value: {
+            messaging_product: "whatsapp",
+            metadata: { display_phone_number: "5511300000000", phone_number_id: NUMERO },
+            contacts: [{ profile: { name: "Cliente" }, wa_id: CLIENTE }],
+            messages: ["wamid.L1", "wamid.L2"].map((id) => ({
+              from: CLIENTE, id, timestamp: agora(), type: "text", text: { body: "oi" },
+            })),
+          },
+        }],
+      }],
+    });
+    await pool.query(`create or replace function public.teste_recusa_l2() returns trigger language plpgsql as $$
+      begin raise exception 'recusa do teste' using errcode = 'P0001'; end $$`);
+    await pool.query(
+      "create trigger teste_recusa_l2 before insert on public.messages for each row when (new.external_id = 'wamid.L2') execute function public.teste_recusa_l2()",
+    );
+    try {
+      expect((await entregar(corpo)).corpo.outcomes).toEqual(["ingested", "failed"]);
+      expect(await arquivo()).toEqual([
+        { status: "error", error_message: "ingestao: mensagem: mensagem: recusa do teste" },
+      ]);
+    } finally {
+      await pool.query("drop trigger if exists teste_recusa_l2 on public.messages");
+    }
+  });
+
   it("a poda apaga só a marca mais velha que o corte", async () => {
     expect((await entregar(corpoDe("wamid.M1"))).corpo.outcomes).toEqual(["ingested"]);
     expect((await entregar(corpoDe("wamid.M2"))).corpo.outcomes).toEqual(["ingested"]);
@@ -327,6 +396,30 @@ describe("#6301: a entrega que cai depois de gravar a mensagem", () => {
     expect(await podarMarcasDosEfeitos(banco.client as never, corte)).toBe(1);
     expect((await estado("wamid.M1")).marca).toBe("nenhuma");
     expect((await estado("wamid.M2")).marca).toBe("concluida");
+  });
+
+  it("a marca é só do servidor: anon e authenticated sem acesso, e a RLS não mostra nada mesmo com o grant de volta", async () => {
+    const privilegios = await pool.query(`select
+        has_table_privilege('anon', 'public.efeitos_da_entrada', 'select') a_s,
+        has_table_privilege('authenticated', 'public.efeitos_da_entrada', 'select') u_s,
+        has_table_privilege('authenticated', 'public.efeitos_da_entrada', 'insert') u_i,
+        has_table_privilege('service_role', 'public.efeitos_da_entrada', 'select') s_s`);
+    expect(privilegios.rows[0]).toEqual({ a_s: false, u_s: false, u_i: false, s_s: true });
+
+    expect((await entregar(corpoDe("wamid.S1"))).corpo.outcomes).toEqual(["ingested"]);
+    const c = await pool.connect();
+    try {
+      await c.query("begin");
+      await c.query("grant select on public.efeitos_da_entrada to authenticated");
+      await c.query("set local role authenticated");
+      await c.query(`select set_config('request.jwt.claims', '{"sub":"${randomUuid()}"}', true)`);
+      const visiveis = await c.query("select count(*)::int n from public.efeitos_da_entrada");
+      expect(visiveis.rows[0].n).toBe(0);
+    } finally {
+      await c.query("rollback");
+      c.release();
+    }
+    expect((await estado("wamid.S1")).marca).toBe("concluida");
   });
 
   it("a reivindicação é de um só: duas ao mesmo tempo, uma ganha", async () => {
