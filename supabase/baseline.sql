@@ -93912,11 +93912,11 @@ create trigger trg_feegow_redigir after update of is_anonymized on public.contac
   for each row when (new.is_anonymized and not old.is_anonymized)
   execute function public.fn_feegow_redigir();
 
--- ---- a marca dos efeitos da entrada (migration 9725, #6301) ----
--- Espelho de supabase/migrations/20261215120000_9725_efeitos_da_entrada.sql.
+-- ---- a marca dos efeitos da entrada (migration 9728, #6301) ----
+-- Espelho de supabase/migrations/20261215160000_9728_efeitos_da_entrada.sql.
 -- Não cria função; fica antes da VARREDURA anon pela ordem do apêndice.
 -- manifest: **A entrada da Meta que caiu no meio é retomada pelo arquivo, sem repetir efeito (#6301).** Tabela nova `efeitos_da_entrada`: uma linha por mensagem recebida cujos efeitos (carimbo, opt-out, negócio, despacho do agente) alguém começou a rodar. O INSERT é a reivindicação (o `23505` diz que outro processo já começou); `concluido_em` é o fim. O `webhook-replay` lê a linha para decidir entre rodar tudo (nenhuma linha), só o que é seguro repetir mais um aviso (começou e não terminou) e nada (terminou). Só `service_role`: RLS ligada SEM policy e `revoke` de `anon`/`authenticated` (o molde de `google_ads_purchase_destinations`). As marcas são podadas pelo cron `webhook-log-retention`, no mesmo prazo do corpo do arquivo (`WEBHOOK_LOG_BODY_RETENTION_DAYS`). Nenhum dado existente muda. Baseline INSTALL/UPDATE idempotente.
--- 9725 — a marca dos efeitos da entrada (#6301).
+-- 9728 — a marca dos efeitos da entrada (#6301).
 
 create table if not exists public.efeitos_da_entrada (
   message_id uuid primary key references public.messages(id) on delete cascade,

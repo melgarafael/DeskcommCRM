@@ -4,7 +4,7 @@
  * Gravar a mensagem e rodar o que vem depois dela (carimbo da conversa, opt-out,
  * negócio, despacho do agente) são passos separados. Se o processo morre entre
  * eles, a reentrega da Meta bate no `23505` da mensagem e nada mais roda. A
- * tabela `efeitos_da_entrada` (migration 9725) guarda, por mensagem, se alguém
+ * tabela `efeitos_da_entrada` (migration 9728) guarda, por mensagem, se alguém
  * COMEÇOU os efeitos e se TERMINOU:
  *
  *   sem linha          → ninguém começou: rodar tudo é seguro;
@@ -30,7 +30,7 @@ import { logger } from "@/lib/logger";
 export type MarcaDosEfeitos = "nenhuma" | "iniciada" | "concluida";
 
 /**
- * A tabela não existe: instalação que atualizou o código sem aplicar a 9725.
+ * A tabela não existe: instalação que atualizou o código sem aplicar a 9728.
  * `42P01` vem do Postgres; `PGRST205` é o PostgREST dizendo o mesmo pelo cache
  * do schema (mesma régua de `lib/amigo/agenda.ts`).
  */

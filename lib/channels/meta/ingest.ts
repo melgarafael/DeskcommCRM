@@ -394,7 +394,7 @@ export async function ingestMetaInbound(
 
   const messageId = (inserida as { id: string } | null)?.id ?? "";
   // A reivindicação dos efeitos vem logo depois do INSERT (#6301).
-  //   - sem a tabela (migration 9725 não aplicada): os efeitos rodam como antes;
+  //   - sem a tabela (migration 9728 não aplicada): os efeitos rodam como antes;
   //   - outra falha do banco, COM retomada: `failed` transitória. A rota pede a
   //     reentrega, a reentrega vira `duplicate`, e o replay acha a mensagem sem
   //     marca e roda tudo UMA vez, uns minutos depois. Rodar agora sem a marca
