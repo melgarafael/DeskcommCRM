@@ -62,6 +62,11 @@ export function ehEmailDeAterro(valor: unknown): boolean {
   return SUFIXOS_RESERVADOS.some((sufixo) => dominio.endsWith(sufixo));
 }
 
+/** O campo é de e-mail? Perguntado ao schema: aceita um endereço, recusa texto sem arroba. */
+function campoEhDeEmail(schema: { safeParse: (v: unknown) => { success: boolean } }): boolean {
+  return schema.safeParse("pessoa@dominio.com.br").success && !schema.safeParse("sem-arroba").success;
+}
+
 /**
  * Apaga do payload as chaves em que o modelo pôs um e-mail de aterro — e SÓ as
  * que o schema permite estarem ausentes, com a mesma pergunta do irmão do uuid
@@ -82,6 +87,11 @@ export function higienizarEmailsDeAterro(
     const schemaDoCampo = shape[campo];
     // Campo que o schema não conhece: o Zod vai recusá-lo de qualquer forma.
     if (schemaDoCampo === undefined) continue;
+    // Só campo de E-MAIL. O predicado também diz sim para `""` e para texto
+    // livre que cita um `@example.com`; sem esta pergunta, `location_details: ""`
+    // ("vazio apaga o que o tipo sugeriu") e `description: ""` do
+    // `crm_update_stage` ("vazio limpa") sumiam do payload.
+    if (!campoEhDeEmail(schemaDoCampo)) continue;
     // A pergunta que decide, e ela é feita ao SCHEMA: este campo pode faltar?
     if (!schemaDoCampo.safeParse(undefined).success) continue;
     delete limpos[campo];

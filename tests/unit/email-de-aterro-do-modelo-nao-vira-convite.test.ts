@@ -168,3 +168,34 @@ describe("ehEmailDeAterro — o predicado", () => {
     expect(email.safeParse("").success).toBe(false);
   });
 });
+
+describe("campo que NÃO é de e-mail não é tocado", () => {
+  // O predicado diz sim para `""` e para texto que cita um `@example.com`. Sem
+  // perguntar ao schema se o campo é de e-mail, o vazio que tem significado
+  // ("vazio apaga o que o tipo sugeriu", "vazio limpa") sumia do payload.
+  function shapeDe(nome: string): Shape {
+    const t = allTools.find((x) => x.name === nome);
+    if (!t) throw new Error(`tool ${nome} sumiu do catálogo`);
+    return t.inputSchema as Shape;
+  }
+
+  it("`location_details: \"\"` do crm_book_appointment segue no payload", () => {
+    const { limpos, descartados } = higienizarEmailsDeAterro(shapeDe("crm_book_appointment"), {
+      location_details: "",
+    });
+    expect(descartados).toEqual([]);
+    expect(limpos.location_details).toBe("");
+  });
+
+  it("`description: \"\"` do crm_update_stage segue no payload", () => {
+    const { descartados } = higienizarEmailsDeAterro(shapeDe("crm_update_stage"), { description: "" });
+    expect(descartados).toEqual([]);
+  });
+
+  it("nota que cita um endereço de exemplo segue no payload", () => {
+    const { descartados } = higienizarEmailsDeAterro(shapeDe("crm_book_appointment"), {
+      notes: "cliente escreveu de joao@example.com",
+    });
+    expect(descartados).toEqual([]);
+  });
+});
