@@ -92,7 +92,11 @@ vi.mock("@/lib/supabase/admin", () => ({
       // `then` — a própria cadeia é um `thenable` — e a da busca idem; a
       // diferença é que a cadeia que passou por `delete` devolve a resposta de
       // apagar, e a que não passou devolve as linhas do arquivo.
-      const respostaDelete = () => (arquivo ? respostaDeleteArquivo : respostaDeleteCaptacao);
+      // A poda das marcas dos efeitos (#6301) roda no mesmo tique e não é o que
+      // este arquivo mede: apaga nada e não falha.
+      const marcas = tabela === "efeitos_da_entrada";
+      const respostaDelete = () =>
+        marcas ? { data: [], error: null } : arquivo ? respostaDeleteArquivo : respostaDeleteCaptacao;
       const respostaBusca = () => ({ data: linhasDoArquivo, error: null });
 
       // A superfície do DELETE: `.delete().lt().select().order().limit()`.

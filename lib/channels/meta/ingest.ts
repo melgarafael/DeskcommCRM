@@ -384,24 +384,28 @@ export async function ingestMetaInbound(
   }
 
   const messageId = (inserida as { id: string } | null)?.id ?? "";
-  // A reivindicação dos efeitos vem logo depois do INSERT (#6301). Se ela não
-  // grava (banco instável, ou a migration 9725 ainda não aplicada), a entrega
-  // roda os efeitos como antes, sem a marca: falhar aqui deixaria TODA mensagem
-  // sem efeito, que é pior do que perder a retomada no caso raro de queda.
+  // A reivindicação dos efeitos vem logo depois do INSERT (#6301).
+  //   - sem a tabela (migration 9725 não aplicada): os efeitos rodam como antes;
+  //   - outra falha do banco: `failed` transitória. A rota pede a reentrega, a
+  //     reentrega vira `duplicate`, e o replay acha a mensagem sem marca e roda
+  //     tudo UMA vez, uns minutos depois. Rodar agora sem a marca deixaria a
+  //     retomada repetir os efeitos se o processo caísse no meio deles.
   let semMarca = !messageId;
   if (messageId) {
+    let reivindicacao: Awaited<ReturnType<typeof reivindicarEfeitos>>;
     try {
-      if (!(await reivindicarEfeitos(admin, orgId, messageId))) {
-        return { status: "ingested", messageId, conversationId: conversationId as string, efeitos: "de_outro" };
-      }
+      reivindicacao = await reivindicarEfeitos(admin, orgId, messageId);
     } catch (err) {
-      semMarca = true;
-      logger.warn("[meta.ingest] marca dos efeitos não gravada: os efeitos rodam sem a retomada", {
-        organization_id: orgId,
-        message_id: messageId,
-        detail: err instanceof Error ? err.message.slice(0, 160) : "desconhecido",
-      });
+      return {
+        status: "failed",
+        reason: `marca_dos_efeitos: ${err instanceof Error ? err.message : "sem resposta"}`,
+        transitoria: true,
+      };
     }
+    if (reivindicacao === "de_outro") {
+      return { status: "ingested", messageId, conversationId: conversationId as string, efeitos: "de_outro" };
+    }
+    if (reivindicacao === "sem_tabela") semMarca = true;
   }
 
   await rodarEfeitosDaEntrada(admin, {
@@ -471,13 +475,13 @@ async function retomarEntrada(
   if (marca === "concluida") return { status: "duplicate" };
 
   if (marca === "nenhuma" && modo === "na_janela") {
-    let minha: boolean;
+    let reivindicacao: Awaited<ReturnType<typeof reivindicarEfeitos>>;
     try {
-      minha = await reivindicarEfeitos(admin, orgId, gravada.id);
+      reivindicacao = await reivindicarEfeitos(admin, orgId, gravada.id);
     } catch (err) {
       return { status: "failed", reason: `retomada: ${(err as Error).message}`, transitoria: true };
     }
-    if (!minha) return { status: "duplicate" };
+    if (reivindicacao !== "minha") return { status: "duplicate" };
     await rodarEfeitosDaEntrada(admin, {
       orgId,
       sessaoId,

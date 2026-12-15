@@ -29,17 +29,32 @@ import { logger } from "@/lib/logger";
 
 export type MarcaDosEfeitos = "nenhuma" | "iniciada" | "concluida";
 
-/** `true` = esta chamada reivindicou; `false` = outro processo já tinha começado. Lança se o banco falhar. */
+/**
+ * A tabela não existe: instalação que atualizou o código sem aplicar a 9725.
+ * `42P01` vem do Postgres; `PGRST205` é o PostgREST dizendo o mesmo pelo cache
+ * do schema (mesma régua de `lib/amigo/agenda.ts`).
+ */
+export function marcaSemTabela(error: { code?: string | null } | null | undefined): boolean {
+  return error?.code === "42P01" || error?.code === "PGRST205";
+}
+
+/**
+ * `minha` = esta chamada reivindicou; `de_outro` = outro processo já tinha
+ * começado; `sem_tabela` = a migration não foi aplicada, e quem chama roda os
+ * efeitos como antes dela. Qualquer outra falha do banco LANÇA: rodar os
+ * efeitos sem a marca deixaria a retomada repetir tudo se o processo caísse.
+ */
 export async function reivindicarEfeitos(
   admin: SupabaseClient,
   organizationId: string,
   messageId: string,
-): Promise<boolean> {
+): Promise<"minha" | "de_outro" | "sem_tabela"> {
   const { error } = await admin
     .from("efeitos_da_entrada")
     .insert({ message_id: messageId, organization_id: organizationId });
-  if (!error) return true;
-  if (error.code === "23505") return false;
+  if (!error) return "minha";
+  if (error.code === "23505") return "de_outro";
+  if (marcaSemTabela(error)) return "sem_tabela";
   throw new Error(`efeitos_da_entrada: ${error.code ?? "sem_codigo"} ${error.message}`, { cause: error });
 }
 
@@ -87,22 +102,22 @@ export async function marcaDosEfeitos(
     .eq("organization_id", organizationId)
     .eq("message_id", messageId)
     .maybeSingle();
+  // Sem a tabela não há como saber até onde foi: o lado seguro é o do "começou".
+  if (marcaSemTabela(error)) return "iniciada";
   if (error) throw new Error(`efeitos_da_entrada: ${error.message}`, { cause: error });
   if (!data) return "nenhuma";
   return (data as { concluido_em: string | null }).concluido_em ? "concluida" : "iniciada";
 }
 
-/** Apaga as marcas mais velhas que `antes`: passada a janela do reprocessamento, ninguém mais as lê. */
-export async function podarMarcasDosEfeitos(admin: SupabaseClient, antes: string): Promise<void> {
-  // A poda nunca derruba a rodada: a marca velha que sobrar só ocupa espaço.
-  try {
-    const { error } = await admin.from("efeitos_da_entrada").delete().lt("iniciado_em", antes);
-    if (error) {
-      logger.warn("[meta.replay] poda das marcas dos efeitos falhou", { detail: error.message.slice(0, 160) });
-    }
-  } catch (err) {
-    logger.warn("[meta.replay] poda das marcas dos efeitos falhou", {
-      detail: err instanceof Error ? err.message.slice(0, 160) : "desconhecido",
-    });
-  }
+/**
+ * Apaga as marcas mais velhas que `antes`. Quem chama é o cron
+ * `webhook-log-retention`, que roda sempre (o `webhook-replay` pula a rodada
+ * quando não há linha aberta). A marca só serve enquanto a linha do arquivo
+ * pode ser retomada; passado o prazo do corpo, a linha nem tem mais o que reler.
+ * LANÇA se o banco recusar: a falha é dita pelo cron, como a das podas irmãs.
+ */
+export async function podarMarcasDosEfeitos(admin: SupabaseClient, antes: string): Promise<number> {
+  const { data, error } = await admin.from("efeitos_da_entrada").delete().lt("iniciado_em", antes).select("message_id");
+  if (error) throw new Error(`efeitos_da_entrada: ${error.message}`, { cause: error });
+  return (data ?? []).length;
 }

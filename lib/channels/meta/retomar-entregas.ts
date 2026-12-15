@@ -23,6 +23,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import {
+  MENSAGEM_DO_NUMERO_OFICIAL_INTERROMPIDA,
   MENSAGEM_DO_NUMERO_OFICIAL_QUE_NAO_ENTROU,
   MENSAGEM_DO_NUMERO_OFICIAL_SEM_ATENDIMENTO,
 } from "@/lib/event-log/aviso-de-evento-morto";
@@ -36,15 +37,19 @@ import {
   avisarMensagemPerdida,
   ESPERA_DA_ENTRADA_MS,
   JANELA_DA_ENTRADA_MS,
-  PRAZO_DA_RODADA_MS,
   type LinhaAceita,
 } from "../reprocessar-entradas-aceitas";
-import { podarMarcasDosEfeitos } from "./efeitos-da-entrada";
 import { lerEnvelopeMeta } from "./envelope";
 import { ingestMetaInbound } from "./ingest";
 import { parseMetaWebhook, type InboundMessageEvent } from "./webhook";
 
 const LOTE = 10;
+/**
+ * Esta fase roda DEPOIS da do outro canal, que pode usar até 20 s
+ * (`PRAZO_DA_RODADA_MS`), e o agendador corta a rodada inteira em 45 s. Com 15 s
+ * aqui, as duas cabem; a linha que ficar é da rodada seguinte.
+ */
+export const PRAZO_DA_FASE_DA_META_MS = 15_000;
 const FALHAS_SEGUIDAS_PARA_PARAR = 3;
 const COLUNAS = "id, organization_id, channel_session_id, raw_body, payload_parsed, attempts, error_message, received_at";
 
@@ -180,7 +185,7 @@ export async function retomarEntregasDaMeta(
 
   for (const linha of linhas) {
     if (falhasSeguidas >= FALHAS_SEGUIDAS_PARA_PARAR) break;
-    if (relogio() - inicio >= PRAZO_DA_RODADA_MS) break;
+    if (relogio() - inicio >= PRAZO_DA_FASE_DA_META_MS) break;
 
     // O UPDATE condicional é a trava: só uma rodada passa de `n` para `n + 1`.
     const tentativas = linha.attempts + 1;
@@ -234,12 +239,17 @@ export async function retomarEntregasDaMeta(
     });
     r.processadas += 1;
     if (desfecho.semAtendimento) {
+      // Dentro da janela: interrompida (o prazo não passou). Vencida: a família
+      // da entrada que passou da janela, como no outro canal.
+      const vencida = linha.received_at < desde;
       await avisarMensagemPerdida(
         admin as never,
         linha,
         tentativas,
-        "a entrega caiu no meio dos efeitos da mensagem; só o que é seguro repetir foi refeito",
-        MENSAGEM_DO_NUMERO_OFICIAL_SEM_ATENDIMENTO,
+        vencida
+          ? "passou da janela de reprocessamento com a mensagem gravada e os efeitos sem fim"
+          : "a entrega caiu no meio dos efeitos da mensagem; só o que é seguro repetir foi refeito",
+        vencida ? MENSAGEM_DO_NUMERO_OFICIAL_SEM_ATENDIMENTO : MENSAGEM_DO_NUMERO_OFICIAL_INTERROMPIDA,
       );
     }
     if (desfecho.naoEntrou) {
@@ -253,9 +263,6 @@ export async function retomarEntregasDaMeta(
     }
   }
 
-  // Passada a janela, ninguém mais lê a marca: a linha vencida vai pelo seguro
-  // com ou sem ela.
-  await podarMarcasDosEfeitos(admin, desde);
   if (r.lidas > 0) logger.info("[meta.replay] rodada", { ...r });
   return r;
 }

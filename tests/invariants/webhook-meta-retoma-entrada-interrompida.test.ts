@@ -34,9 +34,10 @@ vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: 
 vi.mock("@/lib/audit", () => ({ audit: vi.fn() }));
 
 import { POST } from "@/app/api/v1/webhooks/meta/[token]/route";
-import { reivindicarEfeitos } from "@/lib/channels/meta/efeitos-da-entrada";
+import { podarMarcasDosEfeitos, reivindicarEfeitos } from "@/lib/channels/meta/efeitos-da-entrada";
 import { retomarEntregasDaMeta } from "@/lib/channels/meta/retomar-entregas";
 import {
+  MENSAGEM_DO_NUMERO_OFICIAL_INTERROMPIDA,
   MENSAGEM_DO_NUMERO_OFICIAL_QUE_NAO_ENTROU,
   MENSAGEM_DO_NUMERO_OFICIAL_SEM_ATENDIMENTO,
 } from "@/lib/event-log/aviso-de-evento-morto";
@@ -134,6 +135,29 @@ async function estado(externalId: string) {
     carimbada: conversa?.last_inbound_at != null,
     marca: marca === null ? "nenhuma" : marca.concluido_em ? "concluida" : "iniciada",
   };
+}
+
+/** O `estado` sem a marca: para o caso em que a tabela dela foi tirada do lugar. */
+async function estadoSemMarca(externalId: string) {
+  const msg = await pool.query("select id, conversation_id from messages where organization_id=$1 and external_id=$2", [
+    ORG,
+    externalId,
+  ]);
+  const id = msg.rows[0]?.id as string | undefined;
+  const despachos = id
+    ? Number(
+        (
+          await pool.query(
+            "select count(*)::int n from event_log where organization_id=$1 and entity_id=$2 and event_type='ai_agent.dispatch_requested'",
+            [ORG, id],
+          )
+        ).rows[0].n,
+      )
+    : 0;
+  const conversa = msg.rows[0]
+    ? (await pool.query("select last_inbound_at from conversations where id=$1", [msg.rows[0].conversation_id])).rows[0]
+    : null;
+  return { linhas: msg.rowCount, despachos, carimbada: conversa?.last_inbound_at != null };
 }
 
 const arquivo = async () =>
@@ -236,7 +260,7 @@ describe("#6301: a entrega que cai depois de gravar a mensagem", () => {
     // Só o seguro: nada de despacho, e a marca continua sem fim.
     expect(await estado("wamid.P2")).toEqual({ linhas: 1, despachos: 0, carimbada: true, marca: "iniciada" });
     expect(await arquivo()).toEqual([{ status: "processed", error_message: "retomada_so_o_seguro" }]);
-    expect(await avisos()).toEqual([MENSAGEM_DO_NUMERO_OFICIAL_SEM_ATENDIMENTO.titulo]);
+    expect(await avisos()).toEqual([MENSAGEM_DO_NUMERO_OFICIAL_INTERROMPIDA.titulo]);
   });
 
   it("a mensagem que nem entrou: o replay a grava e roda os efeitos, como a entrega faria", async () => {
@@ -260,19 +284,49 @@ describe("#6301: a entrega que cai depois de gravar a mensagem", () => {
     );
   });
 
-  it("a marca não grava (banco instável, migration não aplicada): a entrega roda os efeitos como antes e fecha", async () => {
+  it("sem a tabela da marca (migration não aplicada): a entrega roda os efeitos como antes e fecha", async () => {
+    await pool.query("alter table public.efeitos_da_entrada rename to efeitos_da_entrada_fora");
+    try {
+      expect((await entregar(corpoDe("wamid.F1"))).corpo.outcomes).toEqual(["ingested"]);
+      const { linhas, despachos, carimbada } = await estadoSemMarca("wamid.F1");
+      expect({ linhas, despachos, carimbada }).toEqual({ linhas: 1, despachos: 1, carimbada: true });
+      expect(await arquivo()).toEqual([{ status: "processed", error_message: null }]);
+    } finally {
+      await pool.query("alter table public.efeitos_da_entrada_fora rename to efeitos_da_entrada");
+    }
+  });
+
+  it("a marca falha por instabilidade: 503, nada roda sem ela, e o replay roda os efeitos uma vez", async () => {
     await pool.query(`create or replace function public.teste_recusa_marca() returns trigger language plpgsql as $$
       begin raise exception 'recusa do teste' using errcode = '57014'; end $$`);
     await pool.query(
       "create trigger teste_recusa_marca before insert on public.efeitos_da_entrada for each row execute function public.teste_recusa_marca()",
     );
     try {
-      expect((await entregar(corpoDe("wamid.F1"))).corpo.outcomes).toEqual(["ingested"]);
-      expect(await estado("wamid.F1")).toEqual({ linhas: 1, despachos: 1, carimbada: true, marca: "nenhuma" });
-      expect(await arquivo()).toEqual([{ status: "processed", error_message: null }]);
+      expect((await entregar(corpoDe("wamid.F2"))).status).toBe(503);
+      expect(await estado("wamid.F2")).toEqual({ linhas: 1, despachos: 0, carimbada: false, marca: "nenhuma" });
+      expect(await arquivo()).toEqual([{ status: "received", error_message: null }]);
     } finally {
       await pool.query("drop trigger if exists teste_recusa_marca on public.efeitos_da_entrada");
     }
+    // A reentrega vira `duplicate` e não fecha; o replay acha a mensagem sem marca.
+    expect((await entregar(corpoDe("wamid.F2"))).corpo.outcomes).toEqual(["duplicate"]);
+    await rodarOReplay();
+    expect(await estado("wamid.F2")).toEqual({ linhas: 1, despachos: 1, carimbada: true, marca: "concluida" });
+  });
+
+  it("a poda apaga só a marca mais velha que o corte", async () => {
+    expect((await entregar(corpoDe("wamid.M1"))).corpo.outcomes).toEqual(["ingested"]);
+    expect((await entregar(corpoDe("wamid.M2"))).corpo.outcomes).toEqual(["ingested"]);
+    await pool.query(
+      `update efeitos_da_entrada set iniciado_em = now() - interval '8 days'
+        where message_id = (select id from messages where organization_id = $1 and external_id = 'wamid.M1')`,
+      [ORG],
+    );
+    const corte = new Date(Date.now() - 7 * 86_400_000).toISOString();
+    expect(await podarMarcasDosEfeitos(banco.client as never, corte)).toBe(1);
+    expect((await estado("wamid.M1")).marca).toBe("nenhuma");
+    expect((await estado("wamid.M2")).marca).toBe("concluida");
   });
 
   it("a reivindicação é de um só: duas ao mesmo tempo, uma ganha", async () => {
@@ -283,6 +337,6 @@ describe("#6301: a entrega que cai depois de gravar a mensagem", () => {
       reivindicarEfeitos(banco.client as never, ORG, id),
       reivindicarEfeitos(banco.client as never, ORG, id),
     ]);
-    expect(ganhou.filter(Boolean)).toHaveLength(1);
+    expect(ganhou.sort()).toEqual(["de_outro", "minha"]);
   });
 });
