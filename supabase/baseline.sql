@@ -94220,6 +94220,43 @@ end $$;
 revoke all on function public.fn_calendar_service_check(uuid,uuid,timestamptz,uuid,uuid,timestamptz,uuid,integer) from public,anon,authenticated;
 grant execute on function public.fn_calendar_service_check(uuid,uuid,timestamptz,uuid,uuid,timestamptz,uuid,integer) to service_role;
 
+-- ---- o aviso de janela fechada é um por canal: índice único parcial (migration 9729) ----
+-- Espelho de supabase/migrations/20261215214604_9729_aviso_de_janela_um_por_canal.sql.
+-- O aviso "as respostas da IA estão esperando a janela de envio abrir" é um por
+-- CANAL enquanto estiver aberto (`lib/agent-engine/pacing/aviso-de-janela.ts`),
+-- mas a deduplicação era `insert ... where not exists` sem índice que a
+-- sustentasse. O worker roda turnos em paralelo, e a janela fecha para o número
+-- inteiro: dois turnos de contatos diferentes do mesmo canal chegam juntos ao
+-- portão, e no READ COMMITTED os dois inserem. Medido no Postgres: duas
+-- transações sobrepostas abrem 2 avisos; em série, 1.
+-- Índice único parcial em (organization_id, ref_id) só para este `ref_kind` e só
+-- enquanto `open` (a linha resolvida sai do índice e a próxima janela fechada
+-- abre aviso novo). O escritor trata o `23505` do índice como "já havia aviso
+-- aberto" (sem `on conflict`, que falharia em instalação ainda sem o índice).
+-- Cópias abertas repetidas são RESOLVIDAS antes do índice (fica a mais antiga;
+-- nenhuma é apagada, régua da 0064/0539), senão o `create unique index`
+-- pararia a atualização de quem já passou pela corrida.
+with repetidas as (
+  select id,
+         row_number() over (
+           partition by organization_id, ref_id
+           order by created_at asc, id asc
+         ) as ordem
+    from public.agent_inbox_items
+   where status = 'open'
+     and ref_kind = 'janela_de_envio_fechada'
+)
+update public.agent_inbox_items i
+   set status = 'resolved',
+       resolved_at = now()
+  from repetidas r
+ where i.id = r.id
+   and r.ordem > 1;
+
+create unique index if not exists agent_inbox_janela_fechada_aberto_unico
+  on public.agent_inbox_items (organization_id, ref_id)
+  where status = 'open' and ref_kind = 'janela_de_envio_fechada';
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
