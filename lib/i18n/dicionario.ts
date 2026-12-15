@@ -25360,6 +25360,13 @@ export const DICIONARIO: Traducoes = {
   "Não foi possível carregar a conversa.": { es: "No fue posible cargar la conversación." },
   "Abrir esta conversa aqui, sem sair do funil": { es: "Abrir esta conversación aquí, sin salir del embudo" },
   "Abrir conversa aqui, sem sair do funil": { es: "Abrir conversación aquí, sin salir del embudo" },
+  "O responsável pelo negócio está sem WhatsApp cadastrado. Se o modelo usar esse número, será necessário preenchê-lo antes do envio.": { es: "La persona responsable del negocio no tiene WhatsApp registrado. Si la plantilla usa ese número, habrá que completarlo antes del envío." },
+  "Cadastrar telefone da equipe": { es: "Registrar teléfono del equipo" },
+  "Peça a uma pessoa administradora para cadastrá-lo.": { es: "Pide a una persona administradora que lo registre." },
+  "Mostrar tabela de itens e total na proposta": { es: "Mostrar tabla de ítems y total en la propuesta" },
+  "Mostrar condições da proposta no PDF": { es: "Mostrar condiciones de la propuesta en el PDF" },
+  "Não foi possível verificar o responsável.": { es: "No fue posible verificar a la persona responsable." },
+  "Não foi possível carregar os itens da proposta.": { es: "No fue posible cargar los ítems de la propuesta." },
 };
 
 /**

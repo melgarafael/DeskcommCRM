@@ -53,6 +53,31 @@ describe("blocosDoDocumento", () => {
 });
 
 describe("renderDocumentoPdf", () => {
+  it("não imprime itens ou total quando o modelo oculta a tabela", async () => {
+    const texto = await extractPdfText(await renderDocumentoPdf({ ...BASE, mostrarItens: false }));
+    expect(texto).not.toContain("Site (x1)");
+    expect(texto).not.toContain("Total:");
+  });
+  it("item sem preço imprime [a definir], e o total também — nunca R$ 0,00", async () => {
+    const texto = await extractPdfText(
+      await renderDocumentoPdf({
+        ...BASE,
+        itens: [
+          ...BASE.itens,
+          { descricao: "Item sem preço D", quantidade: 1, precoUnitarioCents: null, descontoCents: 0, imagemUrl: null },
+        ],
+      }),
+    );
+    expect(texto).toContain("Item sem preço D (x1)");
+    expect(texto).toContain("[a definir]");
+    expect(texto).toMatch(/Total:\s*\[a definir\]/);
+    expect(texto).not.toContain("R$ 0,00");
+  });
+  it("com todos os preços definidos o total sai em reais", async () => {
+    const texto = await extractPdfText(await renderDocumentoPdf(BASE));
+    expect(texto).not.toContain("[a definir]");
+    expect(texto).toMatch(/Total:\s*R\$\s*3\.500,00/);
+  });
   it("gera um PDF (buffer não vazio) com cabeçalho, seções e itens", async () => {
     const buf = await renderDocumentoPdf(BASE);
     expect(buf.byteLength).toBeGreaterThan(0);
