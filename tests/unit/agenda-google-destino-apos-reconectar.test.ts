@@ -24,7 +24,7 @@
  * não podem voltar a condicionar o destino padrão a revisão zero nem à
  * contagem de conexões. O destino nasce pela ausência de agenda de destino
  * VIVA do usuário (is_destination, available, access_role gravável e conexão
- * healthy), e os destinos mortos são limpos antes de marcar a primária para não
+ * que não foi desconectada), e os destinos mortos são limpos antes de marcar a primária para não
  * deixar dois destinos para o claim. A migration e o apêndice precisam ter o
  * mesmo corpo de função.
  */
@@ -120,9 +120,10 @@ describe("fn_google_catalog: destino após desconectar e reconectar (#6248)", ()
     expect(condicao, "a condição precisa olhar o dono da conexão").toMatch(
       /x\.user_id\s*=\s*conn\.user_id/i,
     );
-    expect(condicao, "só conexão healthy conta como destino vivo").toMatch(
-      /x\.status\s*=\s*'healthy'/i,
-    );
+    expect(
+      condicao,
+      "conexão em recuo passageiro (rate_limited, token_expired) mantém a escolha; só a desconectada deixa de contar",
+    ).toMatch(/x\.status\s*<>\s*'disconnected'/i);
     expect(condicao, "só agenda disponível conta como destino vivo").toMatch(
       /k\.available/i,
     );

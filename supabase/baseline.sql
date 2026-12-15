@@ -94225,7 +94225,8 @@ grant execute on function public.fn_calendar_service_check(uuid,uuid,timestamptz
 -- O porquê inteiro está no cabeçalho da migration. `fn_google_catalog` deixa de
 -- condicionar o destino padrão a `fresh` (uma única linha de conexão e revisão
 -- zero) e passa a marcá-lo quando não existe agenda de destino viva do usuário
--- (is_destination disponível, gravável e de conexão healthy). Limpa destinos
+-- (is_destination disponível, gravável e de conexão não desconectada: recuo
+-- passageiro, como rate_limited, mantém a escolha). Limpa destinos
 -- mortos antes de marcar a primária, para não deixar dois destinos para o claim.
 -- Cria função: fica antes da VARREDURA anon.
 
@@ -94241,7 +94242,7 @@ begin
  if conn.status<>'healthy' then raise exception 'google_connection_unavailable' using errcode='42501';end if;
  if conn.calendar_selection_revision::text is distinct from p_revision then raise exception 'google_selection_stale' using errcode='PT409';end if;
  sem_destino:=not exists(select 1 from public.calendar_connection_calendars k join public.calendar_connections x on x.organization_id=k.organization_id and x.id=k.connection_id
-  where k.organization_id=p_org and x.user_id=conn.user_id and x.provider='google_calendar' and x.status='healthy' and k.is_destination and k.available and k.access_role in ('owner','writer'));
+  where k.organization_id=p_org and x.user_id=conn.user_id and x.provider='google_calendar' and x.status<>'disconnected' and k.is_destination and k.available and k.access_role in ('owner','writer'));
  for it in select value from jsonb_array_elements(p_items) loop
   insert into public.calendar_connection_calendars(organization_id,connection_id,external_calendar_id,name,time_zone,is_primary,access_role,available,catalog_checked_at,counts_for_conflicts,is_destination,allowed_conference_types)
    values(p_org,p_connection,it->>'id',coalesce(it->>'summaryOverride',it->>'summary',it->>'id'),it->>'timeZone',coalesce((it->>'primary')::boolean,false),it->>'accessRole',not coalesce((it->>'deleted')::boolean,false),now(),
