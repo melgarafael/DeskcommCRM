@@ -61,6 +61,23 @@ describe("EditorDeModelo", () => {
     } finally { vi.unstubAllGlobals(); }
   });
 
+  it("vincula arquivos ao HTML e salva a referência devolvida pelo servidor", async () => {
+    get.mockResolvedValueOnce({ data: { ...MODELO_EMPRESA, layoutHtml: '<img src="logo.png">' } });
+    const enviar = vi.fn(async () => ({ ok: true, json: async () => ({ data: { layout_html: '<img src="cid:privada.png">' } }) }));
+    vi.stubGlobal("fetch", enviar);
+    try {
+      render(<EditorDeModelo slug="ecommerce" />);
+      const campo = await screen.findByLabelText("Imagens do layout");
+      fireEvent.change(campo, { target: { files: [new File(["png"], "logo.png", { type: "image/png" })] } });
+      expect(screen.getByRole("button", { name: "Salvar modelo" })).toBeDisabled();
+      fireEvent.click(screen.getByRole("button", { name: "Vincular imagens ao layout" }));
+      await waitFor(() => expect(screen.getByLabelText("Layout HTML personalizado")).toHaveValue('<img src="cid:privada.png">'));
+      expect(enviar).toHaveBeenCalledWith("/api/v1/settings/proposal-templates/recursos", expect.objectContaining({ method: "POST", body: expect.any(FormData) }));
+      fireEvent.click(screen.getByRole("button", { name: "Salvar modelo" }));
+      await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ layout_html: '<img src="cid:privada.png">' })));
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("permite dispensar itens no modelo e grava a escolha", async () => {
     render(<EditorDeModelo slug="ecommerce" />);
     const opcao = await screen.findByRole("checkbox", { name: "Mostrar tabela de itens e total na proposta" });

@@ -4934,3 +4934,11 @@ A coluna "Prova" inclui o que o agente enxerga, lido do mesmo banco por `listarM
 
 **Sem spec de tela no CI.** **Não provado pela tela:** o agente mandando o arquivo pelo WhatsApp depois da edição (a
 rodada não subiu WAHA nem chave de IA).
+
+
+### [P0] Modelo de proposta com imagens próprias
+
+- Jornada: `tests/e2e/propostas-layout-html.spec.ts`, config `playwright.propostas.config.ts`.
+- Editor pela lista → HTML → seleção de imagem → vínculo no storage privado → escolha do negócio → prévia em PDF → salvar → recusa de script.
+- Requer app e renderizador da imagem completa em Docker; declarada em `FORA_DO_CI` com motivo no workflow.
+- Evidência prevista em `evidence/proposta-html-recursos/`; execução da versão atual ainda pendente.

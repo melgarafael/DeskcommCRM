@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { validarHtmlDoModelo } from "./validar-html";
 
 describe("HTML do modelo", () => {
+  it("recusa aninhamento extremo sem estourar a pilha do servidor", () => {
+    const html = "<div>".repeat(10_000) + "texto" + "</div>".repeat(10_000);
+    expect(validarHtmlDoModelo(html).ok).toBe(false);
+  });
   it("aceita CSS de impressão, imagens embutidas e variáveis", () => {
     const resultado = validarHtmlDoModelo('<style>@page { size: A4 } .capa { color: #123 }</style><img src="data:image/png;base64,YWJj"><p>{{client.name}}</p>');
     expect(resultado.ok).toBe(true);
@@ -25,5 +29,8 @@ describe("HTML do modelo", () => {
 
   it("recusa HTML acima de 2 MB", () => {
     expect(validarHtmlDoModelo("a".repeat(2 * 1024 * 1024 + 1)).ok).toBe(false);
+  });
+  it("aplica o teto também ao HTML normalizado, que pode expandir entidades", () => {
+    expect(validarHtmlDoModelo(`<p>${"&".repeat(500_000)}</p>`).ok).toBe(false);
   });
 });

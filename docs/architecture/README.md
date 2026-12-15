@@ -16,6 +16,8 @@ ser fonte sem ninguém decidir isso.
 
 ## Mapas
 
+- `propostas-html.architecture.json`: modelo HTML → variáveis da organização → renderizador isolado → prévia/envio; falha volta ao operador.
+
 | arquivo | escopo |
 |---|---|
 | `atendimento-alerta-humano-nome-informado.architecture.json` | aviso interno por episódio, reserva sem reenvio incerto, nome selecionado pela ferramenta com escopo inbound e ficha vazia; limites da timeline declarados |

@@ -15,6 +15,7 @@ import { validarModelo } from "@/lib/propostas/modelos/validar-modelo";
 import { proximaVersao, secaoSchema, secoesParaGravar } from "@/lib/propostas/modelos/gravacao";
 import { sePropostasDesligadas } from "@/lib/propostas/porta";
 import { validarHtmlDoModelo } from "@/lib/propostas/html/validar-html";
+import { prepararHtmlDoModelo, RecursoDoLayoutInvalido } from "@/lib/propostas/html/recursos";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -125,6 +126,15 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     return fail("state_conflict", t("Personalize o modelo da plataforma antes de editá-lo."), 409, { requestId });
   }
   const version = await proximaVersao(admin, authz.organizationId, slug);
+  let layoutHtml: string | null = null;
+  if (html?.ok) {
+    try { layoutHtml = await prepararHtmlDoModelo(admin, authz.organizationId, html.html); }
+    catch (erro) {
+      return fail(erro instanceof RecursoDoLayoutInvalido ? "validation_failed" : "internal_error",
+        t(erro instanceof RecursoDoLayoutInvalido ? erro.message : "Não foi possível guardar as imagens do layout."),
+        erro instanceof RecursoDoLayoutInvalido ? 422 : 500, { requestId });
+    }
+  }
   const { error } = await admin
     .from("proposal_templates")
     .update({
@@ -134,7 +144,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
       section_order: parsed.data.section_order,
       mostrar_itens: parsed.data.mostrar_itens ?? copia.mostrar_itens ?? true,
       mostrar_condicoes: parsed.data.mostrar_condicoes ?? copia.mostrar_condicoes ?? true,
-      ...(parsed.data.layout_html !== undefined ? { layout_html: html?.ok ? html.html : null } : {}),
+      ...(parsed.data.layout_html !== undefined ? { layout_html: layoutHtml } : {}),
       version,
       updated_at: new Date().toISOString(),
     })

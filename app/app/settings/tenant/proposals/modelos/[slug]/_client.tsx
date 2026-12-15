@@ -11,6 +11,7 @@ import { apiClient } from "@/lib/api/client";
 import type { ApiSuccess } from "@/lib/api/wrappers";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import type { NegocioParaProposta } from "@/lib/propostas/buscar-negocios";
+import { MAXIMO_HTML_LAYOUT, MAXIMO_RECURSOS_LAYOUT } from "@/lib/propostas/html/recursos-identidade";
 import {
   rotuloDaVariavel,
   rotulosDoNegocio,
@@ -77,6 +78,8 @@ export function EditorDeModelo({
   const [negocioPrevia, setNegocioPrevia] = useState("");
   const [pdfPrevia, setPdfPrevia] = useState<string | null>(null);
   const [gerandoPrevia, setGerandoPrevia] = useState(false);
+  const [imagens, setImagens] = useState<File[]>([]);
+  const [enviandoImagens, setEnviandoImagens] = useState(false);
   const importado = slug === "novo";
 
   const rotulosDoNegocioDoFunil = useMemo(() => rotulosDoNegocio(camposDoFunil), [camposDoFunil]);
@@ -196,6 +199,29 @@ export function EditorDeModelo({
     } finally { setGerandoPrevia(false); }
   }
 
+  async function enviarImagens() {
+    if (!modelo?.layoutHtml || !imagens.length) return;
+    setEnviandoImagens(true);
+    setErros([]);
+    const corpo = new FormData();
+    corpo.set("layout_html", modelo.layoutHtml);
+    for (const imagem of imagens) corpo.append("imagens", imagem);
+    try {
+      const resposta = await fetch("/api/v1/settings/proposal-templates/recursos", { method: "POST", body: corpo });
+      const json = await resposta.json() as { data?: { layout_html: string }; error?: { message: string } };
+      if (!resposta.ok || !json.data) {
+        setErros([{ campo: "layout_html", mensagem: json.error?.message ?? "Não foi possível guardar as imagens do layout." }]);
+        return;
+      }
+      const html = json.data.layout_html;
+      setModelo((atual) => atual && { ...atual, layoutHtml: html });
+      setPdfPrevia(null);
+      setImagens([]);
+    } catch {
+      setErros([{ campo: "layout_html", mensagem: "Não foi possível guardar as imagens do layout." }]);
+    } finally { setEnviandoImagens(false); }
+  }
+
   return (
     <div className="mx-auto grid w-full max-w-5xl gap-6 p-6 lg:grid-cols-[1fr_16rem]">
       <div className="space-y-4">
@@ -220,18 +246,34 @@ export function EditorDeModelo({
         </label>
         <div className="space-y-2 rounded-lg border p-4">
           <label htmlFor="layout-html" className="text-sm font-medium">{t("Layout HTML personalizado")}</label>
-          <p className="text-sm text-muted-foreground">{t("Cole o HTML ou escolha um arquivo. Sem HTML, o PDF usa o layout padrão. Imagens e fontes devem estar incorporadas ao arquivo.")}</p>
+          <p className="text-sm text-muted-foreground">{t("Cole o HTML ou escolha um arquivo de até 2 MB. Sem HTML, o PDF usa o layout padrão. Imagens podem estar incorporadas ou ser enviadas abaixo.")}</p>
           <Input type="file" accept=".html,text/html" disabled={somenteLeitura || gerandoPrevia} aria-label={t("Escolher arquivo HTML")} onChange={(e) => {
             const arquivo = e.target.files?.[0];
             if (!arquivo) return;
-            if (arquivo.size > 2 * 1024 * 1024) {
+            if (arquivo.size > MAXIMO_HTML_LAYOUT) {
               setErros([{ campo: "layout_html", mensagem: "O HTML ultrapassa 2 MB." }]);
               return;
             }
             void arquivo.text().then((texto) => { setPdfPrevia(null); setModelo((atual) => atual && { ...atual, layoutHtml: texto }); })
               .catch(() => setErros([{ campo: "layout_html", mensagem: "Não foi possível ler o arquivo HTML." }]));
           }} />
-          <Textarea id="layout-html" rows={10} disabled={somenteLeitura || gerandoPrevia} value={modelo.layoutHtml ?? ""} onChange={(e) => { setPdfPrevia(null); setModelo({ ...modelo, layoutHtml: e.target.value || null }); }} />
+          <Textarea id="layout-html" rows={10} disabled={somenteLeitura || gerandoPrevia || enviandoImagens} value={modelo.layoutHtml ?? ""} onChange={(e) => { setPdfPrevia(null); setModelo({ ...modelo, layoutHtml: e.target.value || null }); }} />
+          <label className="block space-y-1 text-sm">
+            <span>{t("Imagens do layout")}</span>
+            <Input type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" disabled={somenteLeitura || enviandoImagens || gerandoPrevia} onChange={(e) => {
+              const arquivos = Array.from(e.target.files ?? []);
+              if (arquivos.length > 20 || arquivos.reduce((n, f) => n + f.size, 0) > MAXIMO_RECURSOS_LAYOUT) {
+                setImagens([]);
+                setErros([{ campo: "layout_html", mensagem: "Envie até 20 imagens, com no máximo 5 MB no total." }]);
+                return;
+              }
+              setImagens(arquivos);
+            }} />
+          </label>
+          <p className="text-xs text-muted-foreground">{t("No HTML, use o nome do arquivo, como logo.png. Envie as imagens para vinculá-las ao layout. O total de imagens e fontes pode ter até 5 MB.")}</p>
+          <Button type="button" variant="outline" disabled={somenteLeitura || !modelo.layoutHtml || !imagens.length || enviandoImagens || gerandoPrevia} onClick={() => void enviarImagens()}>
+            {enviandoImagens ? t("Enviando…") : t("Vincular imagens ao layout")}
+          </Button>
           {modelo.layoutHtml ? (
             <div className="space-y-2 border-t pt-3">
               <p className="text-sm font-medium">{t("Prévia com um negócio")}</p>
@@ -241,7 +283,7 @@ export function EditorDeModelo({
                 <option value="">{t("Selecione o negócio")}</option>
                 {negocios.map((n) => <option key={n.id} value={n.id}>{n.title ?? nomeDoContato(n.contact) ?? t("Negócio sem nome")}</option>)}
               </select> : null}
-              <Button type="button" variant="outline" disabled={!negocioPrevia || gerandoPrevia} onClick={() => void gerarPrevia()}>{gerandoPrevia ? t("Gerando…") : t("Gerar prévia em PDF")}</Button>
+              <Button type="button" variant="outline" disabled={!negocioPrevia || gerandoPrevia || enviandoImagens} onClick={() => void gerarPrevia()}>{gerandoPrevia ? t("Gerando…") : t("Gerar prévia em PDF")}</Button>
               {pdfPrevia ? <a className="ml-3 text-sm underline" href={pdfPrevia} target="_blank" rel="noreferrer">{t("Abrir prévia em PDF")}</a> : null}
             </div>
           ) : null}
@@ -303,7 +345,7 @@ export function EditorDeModelo({
             <Button variant="outline" onClick={() => setModelo({ ...modelo, sections: [...modelo.sections, { id: idLivre(modelo.sections), title: "", body: "", required: true, conditional: false }] })}>
               {t("+ Seção")}
             </Button>
-            <Button onClick={salvar} disabled={ocupado}>{ocupado ? t("Salvando…") : t("Salvar modelo")}</Button>
+            <Button onClick={salvar} disabled={ocupado || enviandoImagens || imagens.length > 0}>{ocupado ? t("Salvando…") : t("Salvar modelo")}</Button>
           </div>
         ) : null}
       </div>

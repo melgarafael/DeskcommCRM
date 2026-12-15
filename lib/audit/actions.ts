@@ -1058,6 +1058,7 @@ export const AUDIT_ACTIONS = [
   // Modelos de proposta da empresa — o texto que vai para todo cliente;
   // quem mudou e quando é o que se disputa depois.
   "proposal_template.saved",
+  "proposal_template.resources_uploaded",
   "proposal_template.deactivated",
   "proposal_template.imported",
 

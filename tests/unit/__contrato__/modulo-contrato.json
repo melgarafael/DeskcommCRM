@@ -261,6 +261,7 @@
       "PATCH /api/v1/settings/task-plans",
       "POST /api/v1/settings/proposal-templates",
       "POST /api/v1/settings/proposal-templates/importar",
+      "POST /api/v1/settings/proposal-templates/recursos",
       "POST /api/v1/settings/sons"
     ],
     "contatos": [

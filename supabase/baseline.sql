@@ -90125,10 +90125,16 @@ alter table public.proposal_templates
   add column if not exists mostrar_itens boolean not null default true,
   add column if not exists mostrar_condicoes boolean not null default true;
 
--- ---- modelo de proposta aceita layout HTML próprio (migration 9726) ----
--- Espelho de supabase/migrations/20261215170000_9726_modelo_proposta_layout_html.sql.
--- Opcional: modelos sem HTML seguem o PDF padrão.
+-- ---- modelo de proposta aceita layout HTML próprio (migration 9730) ----
+-- Espelho de supabase/migrations/20261215223736_9730_modelo_proposta_layout_html.sql.
+-- manifest: permite layout HTML por modelo e imagens privadas da organização, sem acesso externo no renderizador
 alter table public.proposal_templates add column if not exists layout_html text;
+-- Só o service_role lê/grava pela aplicação; nenhum acesso direto a objetos.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('proposta-layouts', 'proposta-layouts', false, 5242880,
+  array['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml'])
+on conflict (id) do update set public = excluded.public,
+  file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
 notify pgrst, 'reload schema';
 
 -- ---- anonimizar alcança as fichas fundidas: a cascata (migration 9243) ----

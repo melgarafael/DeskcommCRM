@@ -16,6 +16,7 @@ import { ROTULO_DO_MODELO } from "@/lib/propostas/modelos/rotulos";
 import { slugDaEmpresa, validarModelo } from "@/lib/propostas/modelos/validar-modelo";
 import { sePropostasDesligadas } from "@/lib/propostas/porta";
 import { validarHtmlDoModelo } from "@/lib/propostas/html/validar-html";
+import { prepararHtmlDoModelo, RecursoDoLayoutInvalido } from "@/lib/propostas/html/recursos";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -181,9 +182,17 @@ export async function POST(req: NextRequest): Promise<Response> {
       section_order: sectionOrder,
       mostrar_itens: parsed.data.mostrar_itens ?? true,
       mostrar_condicoes: parsed.data.mostrar_condicoes ?? true,
-      layout_html: html?.ok ? html.html : null,
+      layout_html: null,
       is_active: true,
     };
+    if (html?.ok) {
+      try { linha.layout_html = await prepararHtmlDoModelo(admin, orgId, html.html); }
+      catch (erro) {
+        return fail(erro instanceof RecursoDoLayoutInvalido ? "validation_failed" : "internal_error",
+          t(erro instanceof RecursoDoLayoutInvalido ? erro.message : "Não foi possível guardar as imagens do layout."),
+          erro instanceof RecursoDoLayoutInvalido ? 422 : 500, { requestId });
+      }
+    }
   } else {
     // Inalcançável pelo schema — ocultar/mostrar já retornou acima. O else
     // existe para o TS estreitar o union no ramo "novo".

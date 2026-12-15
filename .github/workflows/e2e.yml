@@ -1708,12 +1708,17 @@ jobs:
       # em `cobranca-revendedor`, contra o dublê que assina os avisos de
       # verdade. Só esta prova que a Stripe real ainda responde o contrato da
       # versão fixada. Sem a chave, ela pula; o cabeçalho tem a receita.
+      # propostas-layout-html exige app + proposta_pdf da mesma imagem Docker,
+      # com socket Unix compartilhado. Este job sobe next start no host e não
+      # provisiona esse serviço. Roda com playwright.propostas.config.ts contra
+      # a instalação local completa; unitários cobrem contrato e isolamento.
       FORA_DO_CI: >-
         cadastro-sem-confirmacao-de-email.spec.ts
         aviso-de-caso-chega-no-whatsapp.spec.ts
         jev-chave-real.spec.ts
         modelos-do-parceiro-editar-apagar.spec.ts
         cobranca-stripe-teste.spec.ts
+        propostas-layout-html.spec.ts
     steps:
       # ── O RELÓGIO DESTA PARTE: ONDE O TETO DE 30 MIN COMEÇA A CONTAR ──────
       #

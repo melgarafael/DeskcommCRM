@@ -12,6 +12,8 @@ import { lerNegocioDoDocumento } from "@/lib/propostas/documento/negocio-do-docu
 import { substituirVariaveisEmHtml } from "@/lib/propostas/documento/variaveis";
 import { gerarPdfDoHtml } from "@/lib/propostas/html/pdf-do-html";
 import { validarHtmlDoModelo } from "@/lib/propostas/html/validar-html";
+import { incorporarRecursosDoHtml } from "@/lib/propostas/html/recursos";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { buscarPadroesDaOrganizacao } from "@/lib/propostas/padroes-da-organizacao";
 import { sePropostasDesligadas } from "@/lib/propostas/porta";
 import { createClient } from "@/lib/supabase/server";
@@ -54,7 +56,8 @@ export async function POST(req: NextRequest): Promise<Response> {
   const dados = montarDadosDoDocumento({ ...proposta, codigo_documento: "Prévia — sem número" }, consultaContato.data, negocio?.dados ?? null, fuso);
   const preenchido = substituirVariaveisEmHtml(html.html, dados);
   try {
-    const buffer = await gerarPdfDoHtml(preenchido.textoRenderizado);
+    const completo = await incorporarRecursosDoHtml(createAdminClient(), orgId, preenchido.textoRenderizado);
+    const buffer = await gerarPdfDoHtml(completo);
     return comIdDaRequisicao(new Response(new Uint8Array(buffer), { headers: { "Content-Type": "application/pdf", "Cache-Control": "no-store" } }), requestId);
   } catch {
     return fail("internal_error", "Não foi possível gerar a prévia do PDF.", 500, { requestId });

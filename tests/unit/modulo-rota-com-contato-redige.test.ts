@@ -56,6 +56,8 @@ const JUSTIFICADAS: Record<string, string> = {
     "a rota só aceita sessão de pessoa (`requireRole`); token de módulo não autentica ali.",
   "POST /api/v1/proposals/previa-html":
     "a rota só aceita sessão de pessoa (`requireRole`, sem entrada em `PUBLIC_PATHS`); token de módulo não autentica ali.",
+  "POST /api/v1/settings/proposal-templates/recursos":
+    "a rota só aceita sessão de pessoa (`requireRole`, sem entrada em `PUBLIC_PATHS`); token de módulo não autentica ali.",
   "GET /api/v1/agenda/lista-de-espera":
     "a rota só aceita sessão de pessoa (`requireRole`, sem entrada em `PUBLIC_PATHS`); token de módulo não autentica ali.",
   "PATCH /api/v1/agenda/lista-de-espera":

@@ -26,6 +26,7 @@ import { renderDocumentoPdf } from "./documento/pdf-do-documento";
 import { marcaDaOrganizacaoParaPdf } from "./marca-da-organizacao-para-pdf";
 import { gerarPdfDoHtml } from "./html/pdf-do-html";
 import { validarHtmlDoModelo } from "./html/validar-html";
+import { incorporarRecursosDoHtml } from "./html/recursos";
 
 /** A proposta como o PDF a lê — as colunas que `crm_proposals` precisa entregar. */
 export interface PropostaParaPdf extends PropostaParaDocumento {
@@ -123,11 +124,12 @@ export async function montarPdfDaProposta(
 
   if (documento.htmlRenderizado) {
     const validacao = validarHtmlDoModelo(documento.modelo.layoutHtml ?? "");
-    if (!validacao.ok) return { ok: false, motivo: t(validacao.motivo) };
+    if (!validacao.ok) return { ok: false, code: "validation_failed", motivo: t(validacao.motivo) };
     try {
-      return { ok: true, buffer: await gerarPdfDoHtml(documento.htmlRenderizado), documento };
+      const html = await incorporarRecursosDoHtml(admin, orgId, documento.htmlRenderizado);
+      return { ok: true, buffer: await gerarPdfDoHtml(html), documento: { ...documento, htmlRenderizado: html } };
     } catch {
-      return { ok: false, motivo: t("Não foi possível gerar o PDF personalizado. Tente novamente.") };
+      return { ok: false, code: "internal_error", motivo: t("Não foi possível gerar o PDF personalizado. Tente novamente.") };
     }
   }
 

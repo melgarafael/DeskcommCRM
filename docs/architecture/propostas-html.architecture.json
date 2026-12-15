@@ -1,0 +1,176 @@
+{
+  "schema_version": 1,
+  "diagram_type": "fluxo",
+  "meta": {
+    "titulo": "PDF de proposta com layout HTML",
+    "pergunta": "Como o HTML da organização vira o documento conferido e enviado?",
+    "resumo": "O modelo guarda HTML validado. Dados da organização entram com escape; em produção, um serviço sem rede gera o PDF pelo socket compartilhado."
+  },
+  "lanes": [
+    {
+      "id": "tela",
+      "label": "Operador"
+    },
+    {
+      "id": "app",
+      "label": "Aplicação"
+    },
+    {
+      "id": "isolado",
+      "label": "Renderizador isolado"
+    }
+  ],
+  "mainPath": [
+    "editor",
+    "modelo",
+    "montagem",
+    "renderer",
+    "saida"
+  ],
+  "nodes": [
+    {
+      "id": "editor",
+      "lane": "tela",
+      "col": 1,
+      "type": "frontend",
+      "label": "EditorDeModelo",
+      "sublabel": "Configurações → Propostas → Modelos: HTML e prévia com negócio"
+    },
+    {
+      "id": "modelo",
+      "lane": "app",
+      "col": 2,
+      "type": "tabela",
+      "label": "proposal_templates.layout_html",
+      "sublabel": "Validação no POST/PATCH; audit proposal_template.saved no PATCH"
+    },
+    {
+      "id": "montagem",
+      "lane": "app",
+      "col": 3,
+      "type": "regra",
+      "label": "montarPdfDaProposta",
+      "sublabel": "montarDocumentoDaProposta resolve organização, modelo e variáveis; faltantes bloqueiam envio"
+    },
+    {
+      "id": "previa",
+      "lane": "app",
+      "col": 2,
+      "type": "api",
+      "label": "POST /proposals/previa-html",
+      "sublabel": "HTML ainda não salvo + negócio acessível; leitura sem gravar proposta"
+    },
+    {
+      "id": "renderer",
+      "lane": "isolado",
+      "col": 4,
+      "type": "regra",
+      "label": "proposta_pdf / renderer-service.mjs",
+      "sublabel": "Socket Unix; Chromium sem JavaScript; contêiner sem rede e sem credenciais"
+    },
+    {
+      "id": "saida",
+      "lane": "tela",
+      "col": 5,
+      "type": "frontend",
+      "label": "Prévia ou envio da proposta",
+      "sublabel": "PDF da mesma montagem; envio guarda snapshot HTML e emite proposal_sent"
+    },
+    {
+      "id": "recursos",
+      "lane": "app",
+      "col": 2,
+      "type": "api",
+      "label": "POST /settings/proposal-templates/recursos",
+      "sublabel": "manager; suporte com escrita; multipart com teto; arquivos por nome; audit resources_uploaded"
+    },
+    {
+      "id": "storage",
+      "lane": "app",
+      "col": 3,
+      "type": "tabela",
+      "label": "Storage privado proposta-layouts",
+      "sublabel": "caminho org da sessão/UUID; sem policy direta; até 5 MB somados; SVG validado"
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "from": "editor",
+      "to": "modelo",
+      "label": "Valida HTML até 2 MB e profundidade até 128"
+    },
+    {
+      "id": "e2",
+      "from": "modelo",
+      "to": "montagem",
+      "label": "resolverModelo com organization_id"
+    },
+    {
+      "id": "e3",
+      "from": "editor",
+      "to": "previa",
+      "label": "Seleciona negócio para experimentar sem salvar"
+    },
+    {
+      "id": "e4",
+      "from": "previa",
+      "to": "renderer",
+      "label": "Substitui dados com escape e chama gerarPdfDoHtml"
+    },
+    {
+      "id": "e5",
+      "from": "montagem",
+      "to": "renderer",
+      "label": "HTML validado; sem HTML permanece react-pdf"
+    },
+    {
+      "id": "e6",
+      "from": "renderer",
+      "to": "saida",
+      "label": "PDF A4; falha devolvida ao operador para corrigir e tentar de novo"
+    },
+    {
+      "id": "e7",
+      "from": "saida",
+      "to": "editor",
+      "label": "Operador corrige o modelo ao conferir a prévia"
+    },
+    {
+      "id": "e8",
+      "from": "editor",
+      "to": "recursos",
+      "label": "Seleciona imagens e vincula ao HTML"
+    },
+    {
+      "id": "e9",
+      "from": "recursos",
+      "to": "storage",
+      "label": "Arquivos válidos; rollback do lote se falhar"
+    },
+    {
+      "id": "e10",
+      "from": "storage",
+      "to": "modelo",
+      "label": "HTML guarda referências cid; base64 também é extraído ao salvar"
+    },
+    {
+      "id": "e11",
+      "from": "storage",
+      "to": "montagem",
+      "label": "Incorpora bytes da organização antes de chamar serviço isolado"
+    },
+    {
+      "id": "e12",
+      "from": "storage",
+      "to": "previa",
+      "label": "Mesma incorporação de imagens e limite agregado"
+    }
+  ],
+  "cards": [
+    {
+      "titulo": "Limites da prova",
+      "texto": "O mapa descreve o código. Não certifica imagem Docker, envio externo, latência ou equivalência visual. Esses gates precisam de execução no ambiente completo."
+    }
+  ]
+}

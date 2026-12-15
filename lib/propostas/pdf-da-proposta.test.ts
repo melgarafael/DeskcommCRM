@@ -131,7 +131,19 @@ describe("montarPdfDaProposta", () => {
       numero: 1, ano: 2026, t: (texto: string) => texto,
     });
     expect(resultado.ok).toBe(false);
+    expect(resultado).toMatchObject({ code: "validation_failed" });
     expect(mocks.gerarPdfDoHtml).not.toHaveBeenCalled();
+  });
+  it("classifica falha do renderizador como erro interno para a rota responder 500", async () => {
+    mocks.montarDocumentoDaProposta.mockResolvedValue({
+      modelo: { slug: "site", layoutHtml: "<p>Maria</p>" },
+      htmlRenderizado: "<p>Maria</p>", secoes: [], pendencias: [], camposFaltando: [],
+    });
+    mocks.gerarPdfDoHtml.mockRejectedValueOnce(new Error("socket indisponível"));
+    const resultado = await montarPdfDaProposta(montarAdmin() as never, ORG_ID, propostaBase("site"), {
+      numero: 1, ano: 2026, t: (texto: string) => texto,
+    });
+    expect(resultado).toMatchObject({ ok: false, code: "internal_error" });
   });
   it("respeita a escolha do modelo de não repetir as condições da proposta", async () => {
     mocks.montarDocumentoDaProposta.mockResolvedValue({
