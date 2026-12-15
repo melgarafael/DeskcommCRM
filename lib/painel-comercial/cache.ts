@@ -190,7 +190,7 @@ export function invalidarCacheDoPainel(organizationId: string): void {
  * embrulhando a porta da outra faria a consulta segurar uma vaga e esperar
  * outra no mesmo semáforo — com o teto cheio assim, tudo para.
  */
-const MARCA_DA_PORTA_COM_VEZ = Symbol.for("deskcomm.painel-comercial.porta-com-vez");
+const MARCA_DA_PORTA_COM_VEZ = Symbol.for("painel-comercial.porta-com-vez");
 
 class PortaComVez implements Db {
   readonly [MARCA_DA_PORTA_COM_VEZ] = true;
