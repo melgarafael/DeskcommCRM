@@ -481,6 +481,7 @@ export function useVoiceCallSession(remoteAudioRef: RefObject<HTMLAudioElement |
     },
     onChange: onRealtimeChange,
     enabled: !!orgId,
+    queryKeys: [],
   });
 
   /** Abre a RTCPeerConnection, conecta o DataChannel "pcm" e troca o áudio via AudioWorklets. */
