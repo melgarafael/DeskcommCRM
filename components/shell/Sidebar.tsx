@@ -405,9 +405,6 @@ export function SidebarContent({
                   {items.map((item) => {
                     const isActive = pathname === item.href || pathname.startsWith(item.href + "/");
                     const Icon = item.icon;
-                    // O nome de uma ferramenta externa é DADO da empresa, não texto
-                    // da interface: não passa por `t()`.
-                    const rotulo = item.externo ? item.label : t(item.label);
                     const classe = cn(
                       // A classe do DESTINO é contrato estável para o CSS da
                       // tela Marca (#4463): `nav-item-inbox`, `nav-item-kanban`…
@@ -424,6 +421,9 @@ export function SidebarContent({
                       collapsed && "justify-center px-2",
                     );
                     if (item.externo) {
+                      // O nome de uma ferramenta externa é DADO da empresa, não texto
+                      // da interface: não passa por `t()`.
+                      const rotulo = item.label;
                       return (
                         <li key={`${item.href}-${item.label}`}>
                           <a
@@ -447,13 +447,13 @@ export function SidebarContent({
                         <Link
                           href={item.href}
                           {...intencao(item.href)}
-                          title={collapsed ? rotulo : undefined}
+                          title={collapsed ? t(item.label) : undefined}
                           aria-current={isActive ? "page" : undefined}
                           onClick={onNavigate}
                           className={classe}
                         >
                           <Icon size={18} weight={isActive ? "fill" : "regular"} aria-hidden />
-                          {!collapsed && <span className="truncate">{rotulo}</span>}
+                          {!collapsed && <span className="truncate">{t(item.label)}</span>}
                           {item.healthDot && (
                             <ConnectionHealthDot
                               className={cn(collapsed ? "absolute top-1.5 right-1.5" : "ml-auto")}
