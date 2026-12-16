@@ -8,4 +8,4 @@ Um passo de follow-up com várias mídias sai como várias mensagens, com o inte
 
 Agora o passo reconfere a mesma régua do começo do turno antes de cada mensagem: com a IA pausada, as restantes não saem. O que já foi entregue fica entregue, e o passo continua pendente para a reconferência — a inscrição não é cancelada, e o passo não é contado como enviado antes da hora. A pausa da política do fluxo que encerra `cancel` continua encerrando; a opção "enviar mesmo com a conversa atribuída" continua valendo, porque a conferência é a mesma função do portão do começo do passo.
 
-Contribuição de @webtecnica (#6130), a partir do relato de @angelusbr.
+Contribuição de @webtecnica (#6207), a partir do relato de @angelusbr (#6130).

@@ -557,7 +557,15 @@ export function createFollowupTurnHandler(deps: FollowupTurnDeps) {
               'passo adiado por pessoa no comando sem completeFollowupTurn — o enrollment não saberia do adiamento',
             );
           }
-          await rescheduleReentry(pool, { tenantId, leadId, jobId: job.id, at: pessoa.ate, payload: job.payload });
+          // #6130 — O ADIAMENTO DO PORTÃO DO COMEÇO MANTÉM O MESMO JOB.
+          //
+          // Antes daqui saía uma reentrada (`rescheduleReentry` → cron `at`), e o
+          // cron enfileirava um job de ID NOVO na reconferência. Quando o passo
+          // já entregou bolhas, a identidade do ledger é `(job_id, seq)`: o job
+          // novo leria a bolha 1 como não enviada e a mandaria de novo ao
+          // cliente. `rescheduleJob` devolve ESTE job à fila para `pessoa.ate`,
+          // sem gastar tentativa — o mesmo contrato do adiamento no meio do
+          // passo (ver o ramo de `pausaDoPasso` em sendFixedOutbound).
           await complete(pool, {
             jobId: job.id,
             jobClaim: claimOfJob(job),
@@ -571,7 +579,23 @@ export function createFollowupTurnHandler(deps: FollowupTurnDeps) {
               janelaRegulatoria: await janelaRegulatoriaDoCanal(pool, tenantId, target.channelSessionId),
             },
           });
-          return;
+          const reenfileirado = await rescheduleJob(pool, job.id, ctx.workerId, {
+            delayMs: Math.max(pessoa.ate.getTime() - agora.getTime(), 1_000),
+            reason: 'pessoa no comando — passo adiado para a reconferência',
+            acquiredAt: carimboExigido(claimOfJob(job)),
+          });
+          withFields(deps.log, {
+            job_id: job.id,
+            tenant_id: tenantId,
+            lead_id: leadId,
+            enrollment_id: payload.followup_enrollment_id,
+          }).info('passo adiado por pessoa no comando — o mesmo job volta na reconferência', {
+            next_run_at: pessoa.ate.toISOString(),
+            reenfileirado: reenfileirado !== null,
+          });
+          // O job já saiu de 'running' pelo `rescheduleJob`: o worker não deve
+          // concluí-lo nem re-tentá-lo (mesmo contrato do meio do passo).
+          throw new JobSettledError('pessoa no comando — passo adiado, sem retentativa');
         }
       }
       const { rows: inscricaoRows } = await pool.query<{ current_node_id: string; status: string }>(

@@ -20,6 +20,9 @@
  *   usaria, com a mesma `reason` (`pessoa_no_comando`);
  * - o job adiado é o MESMO (`rescheduleJob`), sem gastar tentativa: job de id
  *   novo reenviaria a bolha 1, porque a identidade do ledger é `(job_id, seq)`;
+ * - ainda pausado na reconferência (portão do começo): o adiamento também
+ *   mantém o MESMO job (nada de cron com id novo), e a retomada depois da
+ *   pausa não reenvia a bolha já entregue — o ledger reconhece `(job_id, seq)`;
  * - controle: sem pausa nenhuma, todas as bolhas saem e o passo conclui `sent`.
  *
  * ## Sabotagem prevista
@@ -164,6 +167,23 @@ function fakePool() {
     if (/select exists\(select 1 from job_queue j/.test(sql)) return { rows: [{ current: true }] };
     // `rescheduleJob` devolve a MESMA linha do job para 'pending'.
     if (/update job_queue/.test(sql)) return { rows: [{ id: "job-1", status: "pending" }] };
+    // O caminho antigo de reentrada (`rescheduleReentry` → cron `at`) devolve uma
+    // linha: sem o conserto, o cron nasce e as asserções veem o job novo; com o
+    // conserto, nenhum `insert into cron_jobs` é emitido.
+    if (/insert into cron_jobs/.test(sql)) {
+      return {
+        rows: [
+          {
+            id: "cron-1",
+            organization_id: ORG,
+            contact_id: LEAD,
+            kind: "at",
+            payload: params[7],
+            next_run_at: params[8],
+          },
+        ],
+      };
+    }
     if (/from conversations/.test(sql)) return { rows: [{ id: CONVERSA, channel_session_id: CANAL, archived_at: null }] };
     if (/select name, display_name from contacts/.test(sql)) return { rows: [{ name: "Ana", display_name: null }] };
     if (sql.includes("select current_node_id, status from followup_enrollments")) {
@@ -174,17 +194,18 @@ function fakePool() {
   return { pool: { query } as never, query, sqls };
 }
 
-function deps({ pausarAposOPrimeiroEnvio = true }: { pausarAposOPrimeiroEnvio?: boolean } = {}) {
+function deps({ pausarAposOPrimeiroEnvio = true, send: sendInjetado }: { pausarAposOPrimeiroEnvio?: boolean; send?: ReturnType<typeof vi.fn> } = {}) {
   // Contador próprio: `send.mock.calls` só é preenchido DEPOIS que a
   // implementação retorna, então lê-lo aqui dentro sempre daria 0/1 atrasado.
   let entregues = 0;
-  const send = vi.fn(async (_input: Record<string, unknown>) => {
+  const sendPadrao = vi.fn(async (_input: Record<string, unknown>) => {
     entregues += 1;
     // A pausa chega ENTRE as bolhas: depois da primeira entrega, a IA é pausada
     // sem ninguém assumir a conversa.
     if (pausarAposOPrimeiroEnvio && entregues === 1) estado.pausada = true;
     return { kind: "sent" as const, idempotencyKey: "k", messageId: "m" };
   });
+  const send = sendInjetado ?? sendPadrao;
   const completeFollowupTurn = vi.fn(async () => undefined);
   const assinador = vi.fn(async (caminho: string) => `https://storage.exemplo/${caminho}?assinado=1`);
   const sleep = vi.fn(async (_ms: number) => undefined);
@@ -275,6 +296,87 @@ describe("followup-pausa-para-o-passo", () => {
     expect(voltaParaAFila).toHaveLength(1);
     expect(voltaParaAFila[0]!.params[0]).toBe("job-1");
     expect(voltaParaAFila[0]!.sql).toContain("status = 'pending'");
+    expect(sqls.some((q) => /insert into cron_jobs/.test(q.sql))).toBe(false);
+  });
+
+  it("ainda pausado na reconferência mantém o job e a retomada não reenvia a bolha já entregue", async () => {
+    estado.pausada = false;
+    // Ledger mínimo com a MESMA identidade do banco: `(job_id, seq)`.
+    const ledger = new Set<string>();
+    const entregues: Array<{ jobId: string; seq: number }> = [];
+    const chamadas: Array<{ jobId: string; seq: number; repetida: boolean }> = [];
+    let pausarNaProximaEntrega = true;
+    const send = vi.fn(async (input: Record<string, unknown>) => {
+      const jobId = String(input.jobId);
+      const seq = Number(input.seq);
+      const chave = `${jobId}:${seq}`;
+      const repetida = ledger.has(chave);
+      chamadas.push({ jobId, seq, repetida });
+      // A bolha já entregue volta como `already_sent` — não chega ao cliente de novo.
+      if (repetida) return { kind: "already_sent" as const, idempotencyKey: chave, messageId: null };
+      ledger.add(chave);
+      entregues.push({ jobId, seq });
+      if (pausarNaProximaEntrega) {
+        pausarNaProximaEntrega = false;
+        estado.pausada = true;
+      }
+      return { kind: "sent" as const, idempotencyKey: chave, messageId: "m" };
+    });
+    const { d, completeFollowupTurn } = deps({ send });
+    const { pool, sqls } = fakePool();
+
+    // 1º run: entrega a bolha 1 e a pausa entra no meio do passo.
+    const erro1 = await criarHandler(d)(job({ template_id: TEMPLATE }), pool, { workerId: "w1" }).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(erro1).toMatchObject({ name: "job_settled" });
+    expect(entregues).toEqual([{ jobId: "job-1", seq: 1 }]);
+    expect(resultadoDoTurno(completeFollowupTurn)).toMatchObject({
+      kind: "deferred",
+      reason: "pessoa_no_comando",
+    });
+    expect(sqls.filter((q) => /update job_queue/.test(q.sql))).toHaveLength(1);
+    expect(sqls.some((q) => /insert into cron_jobs/.test(q.sql))).toBe(false);
+
+    // 2º run: a reconferência chega AINDA PAUSADA. O portão do começo não pode
+    // trocar o job por um id novo (cron): tem de devolver o MESMO job à fila.
+    completeFollowupTurn.mockClear();
+    send.mockClear();
+    sqls.length = 0;
+    const erro2 = await criarHandler(d)(job({ template_id: TEMPLATE }), pool, { workerId: "w1" }).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(send, "ainda pausado: nenhuma bolha pode sair na reconferência").not.toHaveBeenCalled();
+    expect(erro2).toMatchObject({ name: "job_settled" });
+    const voltaParaAFila = sqls.filter((q) => /update job_queue/.test(q.sql));
+    expect(voltaParaAFila).toHaveLength(1);
+    expect(voltaParaAFila[0]!.params[0]).toBe("job-1");
+    expect(sqls.some((q) => /insert into cron_jobs/.test(q.sql)), "job novo reenviaria a bolha 1").toBe(false);
+    expect(resultadoDoTurno(completeFollowupTurn)).toMatchObject({
+      kind: "deferred",
+      reason: "pessoa_no_comando",
+    });
+
+    // 3º run: a pausa acabou e o MESMO job retoma: a bolha 1 volta como
+    // `already_sent` pelo ledger, e só as restantes (2 e 3) chegam ao cliente.
+    completeFollowupTurn.mockClear();
+    send.mockClear();
+    sqls.length = 0;
+    estado.pausada = false;
+    await criarHandler(d)(job({ template_id: TEMPLATE }), pool, { workerId: "w1" });
+    expect(resultadoDoTurno(completeFollowupTurn)).toMatchObject({ kind: "sent" });
+    expect(entregues).toEqual([
+      { jobId: "job-1", seq: 1 },
+      { jobId: "job-1", seq: 2 },
+      { jobId: "job-1", seq: 3 },
+    ]);
+    expect(chamadas.filter((c) => c.seq === 1)).toEqual([
+      { jobId: "job-1", seq: 1, repetida: false },
+      { jobId: "job-1", seq: 1, repetida: true },
+    ]);
+    expect(chamadas.filter((c) => !c.repetida)).toHaveLength(3);
     expect(sqls.some((q) => /insert into cron_jobs/.test(q.sql))).toBe(false);
   });
 
