@@ -1,5 +1,14 @@
 "use client";
-import { createContext, use, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  use,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { carregarCatalogo, catalogoPronto } from "./catalogos";
 import { traduzir } from "./dicionario";
@@ -41,10 +50,10 @@ import { normalizarIdioma, IDIOMA_PADRAO, type Idioma } from "./idiomas";
  * ─── O catálogo chega antes do texto ───────────────────────────────────────
  *
  * No navegador, o catálogo do idioma é um arquivo à parte (`./catalogos`). O
- * `use()` segura a hidratação até ele chegar: o HTML do servidor, já traduzido,
- * continua na tela, e nenhum texto pisca em português. A troca de idioma espera
- * pelo mesmo motivo. No servidor e nos testes o catálogo já está carregado, e
- * nada aqui espera.
+ * `EsperarCatalogo` segura a hidratação até ele chegar: o HTML do servidor, já
+ * traduzido, continua na tela, e nenhum texto pisca em português. A troca de
+ * idioma espera pelo mesmo motivo, em `aplicar`. No servidor e nos testes o
+ * catálogo já está carregado, e nada aqui espera.
  */
 const Ctx = createContext<{ idioma: Idioma; aplicar: (i: Idioma) => void }>({
   idioma: IDIOMA_PADRAO,
@@ -76,8 +85,8 @@ export function IdiomaProvider({
 }) {
   const doServidor = normalizarIdioma(locale);
   const [idioma, setIdioma] = useState<Idioma>(doServidor);
-  // Sem condição: o React acusa um `use()` que suspende num render e some no outro.
-  use(carregarCatalogo(idioma));
+  // Decidido uma vez, na montagem: se mudasse depois, a tela inteira remontaria.
+  const [esperar] = useState(() => !catalogoPronto(doServidor));
 
   // O último pedido vence: quem clica em dois idiomas seguidos, ou tem a troca
   // recusada pelo servidor, não pode ser atropelado por um catálogo que demorou.
@@ -110,7 +119,23 @@ export function IdiomaProvider({
   }, [idioma]);
 
   const valor = useMemo(() => ({ idioma, aplicar }), [idioma, aplicar]);
-  return <Ctx.Provider value={valor}>{children}</Ctx.Provider>;
+  return (
+    <Ctx.Provider value={valor}>
+      {esperar ? <EsperarCatalogo idioma={doServidor}>{children}</EsperarCatalogo> : children}
+    </Ctx.Provider>
+  );
+}
+
+/**
+ * Segura os filhos até o catálogo chegar. É um componente à parte, e não um
+ * `use()` no provider, por duas regras do React que puxam para lados opostos:
+ * o `use()` não pode ficar sob um `if` (o React acusa erro no console), e um
+ * `use()` em todo render, mesmo sem nada a esperar, faz o `act()` dos testes
+ * largar o trabalho pendente: a tela para de receber atualização de estado.
+ */
+function EsperarCatalogo({ idioma, children }: { idioma: Idioma; children: React.ReactNode }) {
+  use(carregarCatalogo(idioma));
+  return children;
 }
 
 /** `t("Assumir")` → "Asumir" para quem escolheu espanhol. */

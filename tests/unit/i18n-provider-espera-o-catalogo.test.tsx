@@ -55,6 +55,12 @@ describe("a tela espera o catálogo do idioma", () => {
     // console a cada abertura em inglês.
     const fonte = readFileSync(join(process.cwd(), "lib/i18n/IdiomaProvider.tsx"), "utf8");
     expect(fonte).toMatch(/^ {2}use\(carregarCatalogo\(idioma\)\);$/m);
+    // E só no componente que espera: no provider, ele rodaria em todo render e o
+    // `act()` largaria as atualizações de toda tela testada dentro dele.
+    expect(fonte.match(/\buse\(carregarCatalogo/g)).toHaveLength(1);
+    expect(fonte.indexOf("use(carregarCatalogo")).toBeGreaterThan(
+      fonte.indexOf("function EsperarCatalogo"),
+    );
   });
 
   it("a última escolha vence o catálogo que demorou", async () => {

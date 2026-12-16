@@ -41,7 +41,9 @@ describe("no navegador", () => {
       browser: "./lib/i18n/catalogos-embutidos.navegador.ts",
       default: "./lib/i18n/catalogos-embutidos.ts",
     });
-    expect(ler("lib/i18n/catalogos-embutidos.navegador.ts")).toMatch(/CATALOGOS_EMBUTIDOS[^=]*= \{\};/);
+    expect(ler("lib/i18n/catalogos-embutidos.navegador.ts")).toMatch(
+      /CATALOGOS_EMBUTIDOS[^=]*= \{\};/,
+    );
   });
 
   it("o leitor só importa catálogo por import(), um arquivo por idioma", () => {

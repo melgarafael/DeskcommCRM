@@ -10,10 +10,12 @@
  * Importe sempre `#catalogos-embutidos`, nunca este caminho: o caminho direto
  * põe todos os catálogos no pacote de todo usuário.
  */
-import type { Catalogo } from "./catalogos";
 import type { Idioma } from "./idiomas";
 
 import en from "./traducoes/en.json";
 import ptPT from "./traducoes/pt-PT.json";
 
-export const CATALOGOS_EMBUTIDOS: Partial<Record<Idioma, Catalogo>> = { en, "pt-PT": ptPT };
+export const CATALOGOS_EMBUTIDOS: Partial<Record<Idioma, Readonly<Record<string, string>>>> = {
+  en,
+  "pt-PT": ptPT,
+};
