@@ -350,6 +350,9 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // `delivered_at` (`lib/channels/sms/status.ts`), como nos canais oficiais;
     // o `ack` por mensagem fica nulo, e o sinal de envio sem ack não o conta.
     confirmaAckPorMensagem: false,
+    // O adapter de SMS só envia texto (fatia 1): nem figurinha, nem nota de vídeo.
+    figurinha: false,
+    notaDeVideo: false,
   },
 };
 

@@ -1,11 +1,12 @@
 -- manifest: canal de SMS (#4415) — fn_upsert_wa_conversation tira o canal da conexão (sms), colunas do número e da conta do fornecedor de SMS, provider 'twilio' nos CHECKs de channel_sessions e webhook_events_log, canal 'sms' em conversations, e um número de SMS = uma conexão ativa, e uma conexão de SMS ativa por organização
 --
--- 9718 · Canal de SMS (issue #4415). Nasceu como 9364 no PR #4574; virou 9611 ao
+-- 9732 · Canal de SMS (issue #4415). Nasceu como 9364 no PR #4574; virou 9611 ao
 -- juntar com a main de 01/12/2026, 9623 em 02/12, quando a 9611 da main (tag de
 -- contato novo) entrou antes, 9634 em 03/12, porque a 9623 também estava em
--- dois PRs abertos, e 9718 em 08/12: a 9664 da main reescreveu
+-- dois PRs abertos, 9718 em 08/12: a 9664 da main reescreveu
 -- `fn_upsert_wa_conversation` (leitura antes do INSERT) com 'whatsapp' fixo, e
--- roda depois de qualquer número menor. Esta migration precisa vir DEPOIS dela,
+-- roda depois de qualquer número menor; e 9732 em 16/12, acima do teto da main
+-- (9731), na vez do PR na fila do banco. Esta migration precisa vir DEPOIS da 9664,
 -- e o corpo abaixo é o da 9664 com o canal tirado da conexão.
 --
 -- ─── O que entra ────────────────────────────────────────────────────────────

@@ -2,7 +2,7 @@
  * Canal de SMS (#4415) — a linha de `channel_sessions` da conexão.
  *
  * Uma conexão de SMS ATIVA por organização nesta fatia, garantida pelo índice
- * `channel_sessions_twilio_org_ativa_unique` (migration 9718), como no chat do site:
+ * `channel_sessions_twilio_org_ativa_unique` (migration 9732), como no chat do site:
  * conectar de novo (outro número, chave trocada) reaproveita a mesma linha,
  * reativando-a se estava arquivada. A chave da conta vai para
  * `webhook_secret_encrypted` (ver `./credentials.ts`).
@@ -58,7 +58,7 @@ export async function acharSessaoDeSms(admin: SupabaseClient, organizationId: st
   return paraSessao((data as Record<string, unknown>[] | null)?.[0] ?? null);
 }
 
-/** Índice que recusa o mesmo número do fornecedor em duas conexões ativas (migration 9718). */
+/** Índice que recusa o mesmo número do fornecedor em duas conexões ativas (migration 9732). */
 export const RESTRICAO_DO_NUMERO_ATIVO = "channel_sessions_twilio_phone_number_sid_ativo_unique";
 
 /**
