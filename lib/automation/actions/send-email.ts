@@ -78,6 +78,7 @@ import {
   enviarPelaContaDaOrganizacao,
 } from "@/lib/email/resend-da-organizacao";
 import { sendEmail, type EmailDeliveryError } from "@/lib/email/roteador";
+import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { logger } from "@/lib/logger";
 import { recusaRegistrada } from "@/lib/lgpd/recusa-registrada";
 import { checkRateLimit, peekRateLimit } from "@/lib/ai/dispatcher/rate-limit";
@@ -446,6 +447,22 @@ async function execute(
       detail: { ...base, error: resultado.details ?? null },
     };
   }
+  const lead = ctx.context.lead as { id?: string } | undefined;
+  if (lead?.id) {
+    const contact = ctx.context.contact as { id?: string } | undefined;
+    await emitLeadActivity(ctx.admin, {
+      organizationId: ctx.organizationId,
+      leadId: lead.id,
+      contactId: contact?.id ?? null,
+      type: "email_sent",
+      sourceModule: "automation",
+      sourceId: ctx.ruleId,
+      actor: { type: "webhook_source" as const, id: ctx.ruleId },
+      reason: `E-mail enviado para ${para.endereco}`,
+      payload: { destinatario, via: resultado.via ?? null, email_id: resultado.id ?? null },
+    });
+  }
+
   return {
     type: "send_email",
     status: "success",
