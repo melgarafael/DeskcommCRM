@@ -510,7 +510,11 @@ describe("o Jev nunca cala, bloqueia nem responde o cliente", () => {
     );
   });
 
-  it("a cola reprova o que a faria agir (sabotagem sobre o texto dela)", () => {
+  // Cada sabotagem refaz o percurso dos imports a partir de módulos inteiros. No CI de
+  // 16/12 este arquivo levou de 16 a 31 s nas rodadas verdes, e este caso estourou os 15 s
+  // do padrão duas vezes seguidas num PR que não toca o Jev. Prazo próprio, como os demais
+  // testes pesados do repositório.
+  it("a cola reprova o que a faria agir (sabotagem sobre o texto dela)", { timeout: 60_000 }, () => {
     const comImport = (antes: string, depois: string) => {
       expect(textoDaCola, "o import que a sabotagem troca mudou — atualize o caso").toContain(antes);
       return textoDaCola.replace(antes, depois);
