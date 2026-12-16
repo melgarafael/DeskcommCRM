@@ -1,7 +1,7 @@
 import { mesmasFotosDoFeed } from "@/lib/catalogo/foto-do-feed";
 import { lerFeedXml } from "@/lib/catalogo/feed-xml";
 import { MAXIMO_DE_FOTOS } from "@/lib/catalogo/fotos";
-import { parseCsv } from "@/lib/contacts/csv";
+import { parseCsvComEstado } from "@/lib/csv/texto";
 import { precoParaCentavos } from "@/lib/schemas/produtos";
 
 /**
@@ -446,7 +446,11 @@ export function lerFeed(conteudo: string, formato: FormatoDoFeed): LeituraDoFeed
     };
   }
 
-  const linhas = parseCsv(texto).filter((linha) => linha.some((celula) => celula.trim() !== ""));
+  const csv = parseCsvComEstado(texto);
+  if (csv.aspasAbertas) {
+    return { ok: false, motivo: "O CSV do feed terminou sem fechar as aspas de um campo." };
+  }
+  const linhas = csv.linhas.map(({ cells }) => cells).filter((linha) => linha.some((celula) => celula.trim() !== ""));
   if (linhas.length === 0) return { ok: false, motivo: "O feed está vazio." };
   if (linhas.length === 1) return { ok: false, motivo: "O CSV do feed só tem o cabeçalho." };
 
