@@ -95,7 +95,7 @@ function poolComCommitSegurado(): {
     if (typeof cb === "function") {
       return connectOriginal((err, client, release) => {
         if (err || !client) {
-          cb(err, client, release);
+          cb(err ?? null, client, release);
           return;
         }
         cb(null, embrulhar(client), release);
