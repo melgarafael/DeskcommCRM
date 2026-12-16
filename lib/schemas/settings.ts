@@ -615,6 +615,15 @@ export const pipelineConfigPatchSchema = z.object({
    */
   reabrir_perdido_dias: z.number().int().min(0).max(DIAS_MAXIMO_PARA_REABRIR).optional(),
   /**
+   * O CLIENTE QUE VOLTA (A16): quando um negócio nasce por RETOMADA neste funil
+   * (`source = 'retomada'`), a conversa do contato, calada desde uma passagem
+   * para humano, volta ao automático e o agente da etapa assume. Desligado (a
+   * chave ausente, que é todo funil de hoje) nada muda. Bloco e não booleano solto
+   * para a tela e a leitura (`devolverConversaNaRetomada`) terem onde somar
+   * outras decisões da retomada sem mexer no formato.
+   */
+  retomada: z.object({ devolver_conversa: z.boolean() }).strict().optional(),
+  /**
    * OS ATALHOS DO CARD (issue #3487) — os botões que abrem outro sistema com o
    * dado do cliente: `tel:` para o softphone do PABX, `https://…?cliente={{erp_id}}`
    * para o app de pedidos.

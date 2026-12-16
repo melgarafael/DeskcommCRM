@@ -118,3 +118,22 @@ describe("decidirLiberacaoDaConversa", () => {
     ).toEqual({ acao: "devolver" });
   });
 });
+
+import { devolverConversaNaRetomada } from "@/lib/leads/cliente-que-volta";
+
+describe("devolverConversaNaRetomada — a opção por funil", () => {
+  it("só o true explícito liga", () => {
+    expect(devolverConversaNaRetomada({ retomada: { devolver_conversa: true } })).toBe(true);
+  });
+  it.each([
+    ["sem settings", null],
+    ["chave ausente", {}],
+    ["false", { retomada: { devolver_conversa: false } }],
+    ["bloco que não é objeto", { retomada: true }],
+    ["bloco lista", { retomada: [true] }],
+    ["texto 'true'", { retomada: { devolver_conversa: "true" } }],
+    ["número 1", { retomada: { devolver_conversa: 1 } }],
+  ])("%s é desligado", (_nome, settings) => {
+    expect(devolverConversaNaRetomada(settings as Record<string, unknown> | null)).toBe(false);
+  });
+});

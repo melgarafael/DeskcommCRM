@@ -40,6 +40,7 @@ import {
   diasParaReabrirPerdido,
 } from "@/lib/leads/janela-do-perdido";
 import { modoDeReabertura } from "@/lib/leads/reabertura";
+import { devolverConversaNaRetomada } from "@/lib/leads/cliente-que-volta";
 import {
   categoriasEditaveisDoFunil,
   categoriasQueSobrevivemAoTexto,
@@ -1039,6 +1040,10 @@ function PipelineEditor({
   const [retomaComoNovo, setRetomaComoNovo] = useState(
     modoDeReabertura(pipeline.settings) === "novo_negocio",
   );
+  // A16: ao retomar um negócio, a conversa calada volta ao automático. Desligada por padrão.
+  const [devolveNaRetomada, setDevolveNaRetomada] = useState(
+    devolverConversaNaRetomada(pipeline.settings),
+  );
   /**
    * REABRIR O NEGÓCIO PERDIDO RECENTE (#4076) — opção POR FUNIL, desligada por
    * padrão. O número relido é o que está gravado (`null` = desligado) e é ele
@@ -1266,6 +1271,11 @@ function PipelineEditor({
       won_reason_required: wonRequired,
       comanda_no_ganho: comandaNoGanho,
       reabertura: retomaComoNovo ? "novo_negocio" : "mesmo_registro",
+      // A16: o bloco só vai quando há o que dizer (um funil que nunca ligou continua idêntico),
+      // mas quem JÁ tinha ligado e desmarca manda `false`, senão a escolha antiga seguiria valendo.
+      ...(devolveNaRetomada || devolverConversaNaRetomada(pipeline.settings)
+        ? { retomada: { devolver_conversa: devolveNaRetomada } }
+        : {}),
       // A ENTRADA DAS CONVERSAS DO INBOX (#3011) vai no MESMO patch, pela
       // MESMA porta de escrita do settings — a gravação no banco já existe
       // (`updatePipelineConfig`), e a tela só passa a mandar a chave.
@@ -1494,6 +1504,22 @@ function PipelineEditor({
         <p className="text-xs text-muted-foreground">
           {t(
             "Desligado, arrastar um negócio perdido ou ganho para uma etapa aberta reabre o mesmo negócio. Ligado, o encerrado fica como está e o quadro oferece criar uma nova tentativa com o mesmo contato.",
+          )}
+        </p>
+      </div>
+
+      <div className="space-y-1">
+        <label className="flex items-center gap-2 text-xs">
+          <input
+            type="checkbox"
+            checked={devolveNaRetomada}
+            onChange={(e) => setDevolveNaRetomada(e.target.checked)}
+          />
+          {t("Cliente que volta: devolver a conversa à IA e passar ao agente da etapa")}
+        </label>
+        <p className="text-xs text-muted-foreground">
+          {t(
+            "Ligado, quando um negócio é retomado (Retomar como novo negócio) e a conversa do contato está calada sem ninguém no comando, ela volta ao automático e o agente da etapa assume. Contato marcado como sempre humano nunca é devolvido. Desligado, a conversa segue como está até alguém devolver.",
           )}
         </p>
       </div>

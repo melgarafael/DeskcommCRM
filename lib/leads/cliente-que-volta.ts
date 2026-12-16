@@ -76,3 +76,17 @@ export function decidirLiberacaoDaConversa(e: EntradaDaDecisao): DecisaoDaLibera
   if (!silenciada(e.conversa.bot_silenced_until, e.agora)) return pular("ia_ja_ativa");
   return { acao: "devolver" };
 }
+
+/**
+ * A opção POR FUNIL, relida de `crm_pipelines.settings.retomada.devolver_conversa`.
+ * Só o `true` explícito liga: chave ausente (todo funil de hoje), `false`, bloco
+ * que não é objeto ou valor de outro tipo são DESLIGADO — a mesma régua das outras
+ * opções por funil, para a tela nunca mostrar ligado o que o motor ignora.
+ */
+export function devolverConversaNaRetomada(
+  settings: Record<string, unknown> | null | undefined,
+): boolean {
+  const bloco = settings?.retomada;
+  if (typeof bloco !== "object" || bloco === null || Array.isArray(bloco)) return false;
+  return (bloco as Record<string, unknown>).devolver_conversa === true;
+}
