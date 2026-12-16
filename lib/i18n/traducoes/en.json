@@ -15643,5 +15643,12 @@
   "Texto do aviso de risco": "Risk notice text",
   "Este é o texto mostrado na tela de pareamento. A versão aceita fica guardada na auditoria (SHA-256), então mudar o texto depois não altera o que alguém já aceitou.": "This is the text shown on the pairing screen. The accepted version is kept in the audit log (SHA-256), so changing the text later does not alter what someone already accepted.",
   "Aceite do risco salvo.": "Risk acceptance saved.",
-  "Salvar aceite do risco": "Save risk acceptance"
+  "Salvar aceite do risco": "Save risk acceptance",
+  "Lista de fora? Suba a planilha aqui": "A list from somewhere else? Upload the spreadsheet here",
+  "O CSV entra pela mesma importação de Contatos — mesma validação, telefone normalizado, sem repetir quem já existe — e estes contatos passam a ser a lista desta campanha.": "The CSV goes through the same Contacts import — same validation, normalized phone, without duplicating anyone already there — and these contacts become this campaign's list.",
+  "Carregar planilha CSV": "Upload CSV spreadsheet",
+  "Etiqueta desta lista:": "Label for this list:",
+  "contatos desta planilha entraram nesta lista": "contacts from this spreadsheet were added to this list",
+  "já existiam no CRM e não entraram por esta lista": "already existed in the CRM and were not added through this list",
+  "Quando alguém comentar uma palavra-chave num post do Instagram": "When someone comments a keyword on an Instagram post"
 }
