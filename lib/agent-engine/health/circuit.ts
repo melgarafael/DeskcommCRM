@@ -296,6 +296,8 @@ interface HealthRow {
 /**
  * Decide e aplica a transição de UMA sessão sob lock (FOR UPDATE) — dois ticks
  * concorrentes serializam na row do espelho, então nunca duplicam item nem hold.
+ * Tudo o que a decisão lê de OUTRA tabela vem em comando próprio depois da trava
+ * (#6373): só assim o 2º tick enxerga o que o 1º gravou.
  * Devolve o delta {held, released, alerts} desta sessão.
  */
 async function evaluateSession(
@@ -312,28 +314,36 @@ async function evaluateSession(
   let erroNaTransacao: Error | undefined;
   try {
     await client.query('begin');
-    const { rows } = await client.query<HealthRow>(
+    const { rows } = await client.query<Omit<HealthRow, 'has_open_item'>>(
       `select
          h.health_hold_active,
          h.health_released_at,
          (h.health_held_at is not null and now() - h.health_held_at >= ($3 * interval '1 millisecond'))
-           as cooldown_elapsed,
-         exists (
-           select 1 from agent_inbox_items i
-           where i.organization_id = h.organization_id and i.ref_kind = $4 and i.ref_id = h.channel_session_id
-             and i.status = 'open'
-         ) as has_open_item
+           as cooldown_elapsed
        from channel_session_health h
        where h.organization_id = $1 and h.channel_session_id = $2
        for update`,
-      [tenantId, channelSessionId, k.cooldownMs, HEALTH_HOLD_REF_KIND],
+      [tenantId, channelSessionId, k.cooldownMs],
     );
-    const row = rows[0];
-    if (row === undefined) {
+    const locked = rows[0];
+    if (locked === undefined) {
       // sessão sumiu entre o list e o lock — nada a fazer
       await client.query('rollback');
       return delta;
     }
+    // #6373 — o aviso aberto é lido num comando PRÓPRIO, depois da trava. Dentro
+    // do `select ... for update`, em READ COMMITTED, o tick que esperou a trava
+    // relê a linha nova (hold ligado pelo outro tick), mas a subconsulta fica com
+    // a foto do começo do comando (sem o aviso que o outro acabou de criar) — e o
+    // go-live era solto, ou o hold de degradação desfeito, com o aviso aberto.
+    const { rows: abertos } = await client.query<{ has_open_item: boolean }>(
+      `select exists (
+         select 1 from agent_inbox_items
+         where organization_id = $1 and ref_kind = $2 and ref_id = $3 and status = 'open'
+       ) as has_open_item`,
+      [tenantId, HEALTH_HOLD_REF_KIND, channelSessionId],
+    );
+    const row: HealthRow = { ...locked, has_open_item: abertos[0]?.has_open_item ?? false };
 
     const blockUnhealthy =
       rates.totalSends >= k.blockRateMinSends &&
