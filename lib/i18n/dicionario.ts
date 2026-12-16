@@ -3871,6 +3871,10 @@ export const DICIONARIO: Traducoes = {
   "Cadastrar credencial": { es: "Registrar credencial" },
   "na aba Credenciais.": { es: "en la pestaña Credenciales." },
   "Palavras que chamam uma pessoa na hora": { es: "Palabras que llaman a una persona al instante" },
+  "Estas palavras casam por trecho (atendente também casa atendentes, e qualquer palavra casa dentro de outra) e também disparam a passagem quando quem responde é o menu de um robô do outro lado. Evite palavras que aparecem em menus e saudações automáticas, como desconto, atendente, responsável ou dono.":
+    {
+      es: "Estas palabras coinciden por fragmento (agente también coincide con agentes, y cualquier palabra coincide dentro de otra) y también disparan el traspaso cuando quien responde es el menú de un robot del otro lado. Evita palabras que aparecen en menús y saludos automáticos, como descuento, agente, responsable o dueño.",
+    },
   Remover: { es: "Quitar" },
   "Sem palavras-chave.": { es: "Sin palabras clave." },
   "Digite uma expressão e aperte Enter": { es: "Escribe una expresión y presiona Enter" },
@@ -24566,6 +24570,9 @@ export const DICIONARIO: Traducoes = {
   "A trava de repetição (anti-ban) segurou este envio: o mesmo texto já saiu {n} vez(es) por este número. Varie o texto antes de reenviar.": {
     es: "El bloqueo por repetición (anti-ban) detuvo este envío: el mismo texto ya salió {n} vez/veces por este número. Varía el texto antes de reenviar.",
   },
+  "A janela de 24 horas deste canal estava fechada: fora dela só um modelo aprovado pode sair. A mensagem não foi enviada. Use um modelo aprovado neste passo.": {
+    es: "La ventana de 24 horas de este canal estaba cerrada: fuera de ella solo puede salir una plantilla aprobada. El mensaje no se envió. Usa una plantilla aprobada en este paso.",
+  },
 
   // ─── Nuvemshop: o catálogo vai para o acervo, não para CRM › Produtos (#4357) ───
   "Sincroniza pedidos e clientes via OAuth + webhooks. O catálogo de produtos vai para Agente de IA › Conhecimento, na fonte \"Catálogo de produtos\" — não para CRM › Produtos.": { es: "Sincroniza pedidos y clientes por OAuth + webhooks. El catálogo de productos va a Agente de IA › Conocimiento, en la fuente «Catálogo de produtos»: no a CRM › Productos." },
@@ -25746,6 +25753,29 @@ export const DICIONARIO: Traducoes = {
   "Mostrar condições da proposta no PDF": { es: "Mostrar condiciones de la propuesta en el PDF" },
   "Não foi possível verificar o responsável.": { es: "No fue posible verificar a la persona responsable." },
   "Não foi possível carregar os itens da proposta.": { es: "No fue posible cargar los ítems de la propuesta." },
+  // #6286 — aceite opcional do risco antes de parear um número por QR Code.
+  "Não foi possível validar o aceite. Tente novamente.": { es: "No fue posible validar la aceptación. Inténtalo de nuevo." },
+  "Esta instalação não exige aceite de risco no pareamento por QR Code.": { es: "Esta instalación no exige la aceptación del riesgo en el emparejamiento por código QR." },
+  "O aviso de risco mudou. Recarregue a tela para ler a versão atual e aceitar de novo.": { es: "El aviso de riesgo cambió. Recarga la pantalla para leer la versión actual y aceptar de nuevo." },
+  "Não foi possível conferir o canal agora. Tente novamente.": { es: "No fue posible verificar el canal ahora. Inténtalo de nuevo." },
+  "Não foi possível registrar o aceite. Tente novamente.": { es: "No fue posible registrar la aceptación. Inténtalo de nuevo." },
+  "É preciso aceitar o aviso de risco antes de mostrar o QR Code.": { es: "Es necesario aceptar el aviso de riesgo antes de mostrar el código QR." },
+  "É preciso aceitar o aviso de risco antes de gerar o código de pareamento.": { es: "Es necesario aceptar el aviso de riesgo antes de generar el código de emparejamiento." },
+  "Pareamento cancelado. Nenhum QR Code foi mostrado.": { es: "Emparejamiento cancelado. No se mostró ningún código QR." },
+  "Aviso de risco da conexão por QR Code": { es: "Aviso de riesgo de la conexión por código QR" },
+  "Li e aceito o aviso de risco acima": { es: "Leí y acepto el aviso de riesgo anterior" },
+  "Registrando aceite…": { es: "Registrando aceptación…" },
+  "Aceitar e continuar": { es: "Aceptar y continuar" },
+  "O texto do aviso não pode ficar em branco.": { es: "El texto del aviso no puede quedar vacío." },
+  "Não foi possível salvar o aceite do risco. Tente novamente em instantes.": { es: "No fue posible guardar la aceptación del riesgo. Inténtalo de nuevo en unos instantes." },
+  "Aceite do risco antes de ligar um número por QR Code": { es: "Aceptación del riesgo antes de conectar un número por código QR" },
+  "Ligado, a tela de pareamento exige que a pessoa marque “Li e aceito” antes de mostrar o QR Code ou gerar o código. Desligado, o fluxo continua como hoje.": { es: "Activado, la pantalla de emparejamiento exige que la persona marque «Leí y acepto» antes de mostrar el código QR o generar el código. Desactivado, el flujo continúa como hoy." },
+  "Exigir aceite do risco no pareamento por QR Code": { es: "Exigir aceptación del riesgo en el emparejamiento por código QR" },
+  "Desligado por padrão. A API oficial da Meta não passa por este aviso.": { es: "Desactivado por defecto. La API oficial de Meta no pasa por este aviso." },
+  "Texto do aviso de risco": { es: "Texto del aviso de riesgo" },
+  "Este é o texto mostrado na tela de pareamento. A versão aceita fica guardada na auditoria (SHA-256), então mudar o texto depois não altera o que alguém já aceitou.": { es: "Este es el texto que se muestra en la pantalla de emparejamiento. La versión aceptada queda guardada en la auditoría (SHA-256), así que cambiar el texto después no altera lo que alguien ya aceptó." },
+  "Aceite do risco salvo.": { es: "Aceptación del riesgo guardada." },
+  "Salvar aceite do risco": { es: "Guardar aceptación del riesgo" },
 };
 
 /**

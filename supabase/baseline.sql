@@ -94338,6 +94338,38 @@ revoke all on public.efeitos_da_entrada from public, anon, authenticated;
 grant all on public.efeitos_da_entrada to service_role;
 
 
+-- ---- o aviso de cache hit é um por organização: índice único parcial (migration 9733) ----
+-- Espelho de supabase/migrations/20261216040508_9733_cache_hit_um_aviso_aberto_por_org.sql.
+-- O aviso "Cache hit de prompt abaixo do alvo" (`ref_kind = 'cache_hit_ratio'`,
+-- sem `ref_id`) é UM por organização enquanto aberto
+-- (`lib/agent-engine/obs/metrics.ts`, `evaluateCacheHitAlert`). A deduplicação
+-- era `insert ... where not exists` sem índice que a sustentasse, e a 0539
+-- deixou este `ref_kind` fora do índice por título de propósito (grão próprio).
+-- Dois jobs da mesma organização que terminam juntos não se veem no READ
+-- COMMITTED e os dois inserem. O escritor trata o `23505` do índice como "já
+-- havia aviso". Cópias abertas repetidas são RESOLVIDAS antes do índice (fica a
+-- mais antiga; nenhuma é apagada, régua da 0064/0539). Não cria função.
+with repetidas as (
+  select id,
+         row_number() over (
+           partition by organization_id
+           order by created_at asc, id asc
+         ) as ordem
+    from public.agent_inbox_items
+   where status = 'open'
+     and ref_kind = 'cache_hit_ratio'
+)
+update public.agent_inbox_items i
+   set status = 'resolved',
+       resolved_at = now()
+  from repetidas r
+ where i.id = r.id
+   and r.ordem > 1;
+
+create unique index if not exists agent_inbox_cache_hit_um_aberto_por_org_unico
+  on public.agent_inbox_items (organization_id)
+  where status = 'open' and ref_kind = 'cache_hit_ratio';
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria

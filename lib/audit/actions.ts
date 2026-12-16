@@ -1912,6 +1912,10 @@ export const AUDIT_ACTIONS = [
   // do número novo chegou a voltar a zero: é a pergunta "por que este número
   // começou a prospectar no primeiro dia?" respondida sem abrir o histórico.
   "channel.numero_trocado",
+  // #6286 — a pessoa leu e aceitou o aviso de risco antes de mostrar o QR ou o
+  // código de pareamento. Topo: ator, organização e a sessão de canal em
+  // `resource_id`; metadata: o texto aceito e a versão (SHA-256) dele.
+  "channel.qr_risk_accepted",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */
