@@ -1,5 +1,5 @@
 import {carimboExigido,claimOfJob,type JobClaim} from "../queue/claim";
-import {resultadoDoEnvioDoFollowup} from "../edge/crm/send-ledger";
+import {MOTIVO_DA_JANELA_DE_24H_FECHADA,resultadoDoEnvioDoFollowup} from "../edge/crm/send-ledger";
 import { parseServiceBoundary } from "@/lib/atendimento/fronteira";
 import { requireCurrentServiceBoundary } from "@/lib/atendimento/fronteira-server";
 import { falasDaEquipeNoFim, ultimaFalaEDaEquipe } from "@/lib/escalacao/fala-da-equipe";
@@ -800,10 +800,11 @@ export function createFollowupTurnHandler(deps: FollowupTurnDeps) {
  * quem recebe precisa dele: sem a data, "adiado" e "some" são a mesma coisa
  * para o enrollment.
  */
+// `reason` do `skipped` só quando a causa tem frase própria; sem ela, vale o texto genérico.
 type EnvioFixoDesfecho =
   | { kind: "sent" }
   | { kind: "deferred"; until: Date; reason: string; janelaRegulatoria: boolean }
-  | { kind: "skipped" };
+  | { kind: "skipped"; reason?: string };
 
 /** Quantas mensagens do fim da conversa o turno de retomada lê para achar as falas da equipe. */
 const FALAS_DA_EQUIPE_LIDAS = 8;
@@ -1243,7 +1244,7 @@ async function runFlowDrivenTurn(
       if (desfecho.kind === 'sent') {
         await complete(pool, { jobId:job.id,jobClaim:claimOfJob(job), organizationId: target.tenantId, enrollmentId, nodeId, result: { kind: 'sent' } });
       } else if (desfecho.kind === 'skipped') {
-        await complete(pool,{jobId:job.id,jobClaim:claimOfJob(job),organizationId:target.tenantId,enrollmentId,nodeId,result:{kind:'skipped',reason:'O envio foi recusado pelas regras do atendimento.'}});
+        await complete(pool,{jobId:job.id,jobClaim:claimOfJob(job),organizationId:target.tenantId,enrollmentId,nodeId,result:{kind:'skipped',reason:desfecho.reason ?? 'O envio foi recusado pelas regras do atendimento.'}});
       } else {
         await complete(pool,{jobId:job.id,jobClaim:claimOfJob(job),organizationId:target.tenantId,enrollmentId,nodeId,result:{kind:'deferred',until:desfecho.until,reason:desfecho.reason,janelaRegulatoria:desfecho.janelaRegulatoria}});
       }
@@ -2235,6 +2236,11 @@ async function sendFixedOutbound(
       return adiarPorRepeticao(pool, job, target, runLog, clock, chain.code);
     }
     runLog.info('envio fixo vetado pela cadeia — não re-agendado', { code: chain.code });
+    // A janela de 24 h tem conserto do lado de quem opera (um modelo aprovado no
+    // passo), então o dossiê a nomeia, como já faz com o passo que leva mídia.
+    if (chain.code === 'messaging_window_closed') {
+      return { kind: "skipped", reason: MOTIVO_DA_JANELA_DE_24H_FECHADA };
+    }
     return { kind: "skipped" };
   }
 

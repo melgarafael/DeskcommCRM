@@ -24564,6 +24564,9 @@ export const DICIONARIO: Traducoes = {
   "A trava de repetição (anti-ban) segurou este envio: o mesmo texto já saiu {n} vez(es) por este número. Varie o texto antes de reenviar.": {
     es: "El bloqueo por repetición (anti-ban) detuvo este envío: el mismo texto ya salió {n} vez/veces por este número. Varía el texto antes de reenviar.",
   },
+  "A janela de 24 horas deste canal estava fechada: fora dela só um modelo aprovado pode sair. A mensagem não foi enviada. Use um modelo aprovado neste passo.": {
+    es: "La ventana de 24 horas de este canal estaba cerrada: fuera de ella solo puede salir una plantilla aprobada. El mensaje no se envió. Usa una plantilla aprobada en este paso.",
+  },
 
   // ─── Nuvemshop: o catálogo vai para o acervo, não para CRM › Produtos (#4357) ───
   "Sincroniza pedidos e clientes via OAuth + webhooks. O catálogo de produtos vai para Agente de IA › Conhecimento, na fonte \"Catálogo de produtos\" — não para CRM › Produtos.": { es: "Sincroniza pedidos y clientes por OAuth + webhooks. El catálogo de productos va a Agente de IA › Conocimiento, en la fuente «Catálogo de produtos»: no a CRM › Productos." },
