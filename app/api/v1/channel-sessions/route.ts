@@ -20,7 +20,8 @@ import { orgAtivaDaApi, requireRole } from "@/lib/auth/require-role";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { extractBearer } from "@/lib/mcp/auth";
 import { ARCHIVED_AT, isColumnMissing, queryTolerantToMissingArchived } from "@/lib/channels/archived";
-import { PROVIDERS_DE_MENSAGEM } from "@/lib/channels/capabilities";
+import { CHANNEL_PROVIDER_SOCIAL, PROVIDERS_DE_MENSAGEM } from "@/lib/channels/capabilities";
+import { assinaturaTemOsEventos } from "@/lib/channels/social/eventos-do-webhook";
 import { createChannelSchema } from "@/lib/schemas/channels";
 import { createClient } from "@/lib/supabase/server";
 import { getWahaClient } from "@/lib/waha/client";
@@ -131,11 +132,19 @@ async function listarCanais(
  * `metadata` do canal guarda configuração que não é de todo mundo — a lista de
  * números de teste da IA (`ai_test_phone_numbers`), que a própria rota
  * `ai-access` só mostra a quem pode editá-la, e o que mais entrar ali depois.
- * Daqui sai só o que a tela usa: `disabled` (o selo "Pausado", #2318).
+ * Daqui sai só o que a tela usa: `disabled` (o selo "Pausado", #2318) e, no
+ * canal social, a marca derivada de que a assinatura do webhook foi criada
+ * antes de o CRM passar a pedir `comment.received` (#6317). O editor da regra
+ * lê essa marca para avisar que falta ressincronizar; a metadata crua continua
+ * fora da resposta.
  */
-function semConfiguracaoInterna<T extends { metadata?: unknown }>(canal: T): T {
+function semConfiguracaoInterna<T extends { metadata?: unknown; provider?: unknown }>(
+  canal: T,
+): T & { webhook_social_desatualizado?: boolean } {
   const m = canal.metadata as Record<string, unknown> | null | undefined;
-  return { ...canal, metadata: { disabled: m?.disabled === true } };
+  const limpo = { ...canal, metadata: { disabled: m?.disabled === true } };
+  if (canal.provider !== CHANNEL_PROVIDER_SOCIAL) return limpo;
+  return { ...limpo, webhook_social_desatualizado: !assinaturaTemOsEventos(m) };
 }
 
 export async function POST(req: NextRequest): Promise<Response> {

@@ -68,6 +68,7 @@ export function usePassagensDaConversa(conversationId: string | null): PassagemD
       : undefined,
     onChange,
     enabled: !!conversationId && podeConsultar,
+    queryKeys: [queryKey],
   });
 
   return query.data ?? [];
