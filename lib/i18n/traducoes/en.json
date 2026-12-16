@@ -15621,5 +15621,12 @@
   "Mostrar tabela de itens e total na proposta": "Show item table and total in the proposal",
   "Mostrar condições da proposta no PDF": "Show proposal terms in the PDF",
   "Não foi possível verificar o responsável.": "Could not check the person responsible.",
-  "Não foi possível carregar os itens da proposta.": "Could not load the proposal items."
+  "Não foi possível carregar os itens da proposta.": "Could not load the proposal items.",
+  "Lista de fora? Suba a planilha aqui": "A list from somewhere else? Upload the spreadsheet here",
+  "O CSV entra pela mesma importação de Contatos — mesma validação, telefone normalizado, sem repetir quem já existe — e estes contatos passam a ser a lista desta campanha.": "The CSV goes through the same Contacts import — same validation, normalized phone, without duplicating anyone already there — and these contacts become this campaign's list.",
+  "Carregar planilha CSV": "Upload CSV spreadsheet",
+  "Etiqueta desta lista:": "Label for this list:",
+  "contatos desta planilha entraram nesta lista": "contacts from this spreadsheet were added to this list",
+  "já existiam no CRM e não entraram por esta lista": "already existed in the CRM and were not added through this list",
+  "Quando alguém comentar uma palavra-chave num post do Instagram": "When someone comments a keyword on an Instagram post"
 }
