@@ -3,8 +3,9 @@
 /**
  * A CONFIRMAÇÃO ANTES DE PAUSAR UM CANAL (#6217).
  *
- * Pausar um canal esconde as conversas dele da caixa de entrada, para o
- * recebimento e o envio e desliga IA, follow-ups e automações do número. Antes
+ * Pausar um canal esconde as conversas dele da caixa de entrada, para o envio
+ * e desliga IA, follow-ups e automações do canal. O que chega durante a pausa
+ * continua sendo gravado, só fora da tela (lib/channels/desativado.ts). Antes
  * disto o botão agia no primeiro clique, lado a lado com «Reconectar», e um
  * toque acidental no celular fazia o operador achar que o histórico tinha
  * sumido. Este diálogo diz o que muda, avisa que nada é apagado e só deixa a
@@ -53,15 +54,19 @@ export function ConfirmarPausaDoCanal({
               <ul className="list-disc space-y-1 pl-5">
                 <li>
                   {t(
-                    "tirar as conversas deste número da caixa de entrada, que deixam de aparecer na tela;",
+                    "tirar as conversas deste canal da caixa de entrada, que deixam de aparecer na tela;",
                   )}
                 </li>
-                <li>{t("parar o recebimento e o envio de mensagens neste número;")}</li>
-                <li>{t("parar a IA, os follow-ups e as automações deste número.")}</li>
+                <li>
+                  {t(
+                    "parar o envio de mensagens por este canal; as que chegarem continuam sendo guardadas, fora da tela;",
+                  )}
+                </li>
+                <li>{t("parar a IA, os follow-ups e as automações deste canal.")}</li>
               </ul>
               <p>
                 {t(
-                  "As mensagens continuam guardadas e voltam a aparecer quando o canal for retomado.",
+                  "Nada é apagado: as mensagens, inclusive as que chegarem durante a pausa, voltam a aparecer quando o canal for retomado.",
                 )}
               </p>
               <p>{t("Você realmente quer pausar este canal?")}</p>

@@ -2,7 +2,8 @@
  * Confirmação antes de pausar um canal (#6217).
  *
  * Pausar age no canal inteiro: as conversas somem da caixa de entrada, o
- * recebimento e o envio param e IA, follow-ups e automações ficam desligados.
+ * envio para (o que chega segue gravado, fora da tela) e IA, follow-ups e
+ * automações ficam desligados.
  * O teste prova que o clique em «Pausar» só abre o diálogo, que «Cancelar» não
  * manda nenhum PATCH e que «Sim, pausar» chama a mesma rota de antes — nas
  * duas telas que pausam canal: Conexões e Redes sociais.
@@ -83,12 +84,14 @@ function conferirTextoDoDialogo(texto: string, nome: string) {
   expect(texto).toContain(`Pausar o canal ${nome}?`);
   expect(texto).toContain("Ao pausar, o sistema vai:");
   expect(texto).toContain(
-    "tirar as conversas deste número da caixa de entrada, que deixam de aparecer na tela;",
+    "tirar as conversas deste canal da caixa de entrada, que deixam de aparecer na tela;",
   );
-  expect(texto).toContain("parar o recebimento e o envio de mensagens neste número;");
-  expect(texto).toContain("parar a IA, os follow-ups e as automações deste número.");
   expect(texto).toContain(
-    "As mensagens continuam guardadas e voltam a aparecer quando o canal for retomado.",
+    "parar o envio de mensagens por este canal; as que chegarem continuam sendo guardadas, fora da tela;",
+  );
+  expect(texto).toContain("parar a IA, os follow-ups e as automações deste canal.");
+  expect(texto).toContain(
+    "Nada é apagado: as mensagens, inclusive as que chegarem durante a pausa, voltam a aparecer quando o canal for retomado.",
   );
   expect(texto).toContain("Você realmente quer pausar este canal?");
 }
