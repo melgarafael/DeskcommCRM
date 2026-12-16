@@ -75,7 +75,14 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
    */
   const [planilhaAberta, setPlanilhaAberta] = useState(false);
   const [etiquetaDaLeva, setEtiquetaDaLeva] = useState("");
-  const [leva, setLeva] = useState<{ importados: number; jaExistiam: number } | null>(null);
+  // #6227 — o resumo da leva mostra QUEM ENTROU na lista (ganharam a etiqueta
+  // dela: os novos e, com "acrescentar etiquetas", os que já existiam), e não
+  // só os contatos criados.
+  const [leva, setLeva] = useState<{
+    importados: number;
+    jaExistiam: number;
+    entraramNaLista: number;
+  } | null>(null);
   const [semTags, setSemTags] = useState("");
   const [semInteracao, setSemInteracao] = useState("");
   const [limite, setLimite] = useState("100");
@@ -178,9 +185,10 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
   function aoImportarDaLeva(d: {
     importados: number;
     jaExistiam: number;
+    entraramNaLista: number;
     etiqueta: string | null;
   }) {
-    setLeva({ importados: d.importados, jaExistiam: d.jaExistiam });
+    setLeva({ importados: d.importados, jaExistiam: d.jaExistiam, entraramNaLista: d.entraramNaLista });
     const tag = d.etiqueta ?? etiquetaDaLeva;
     // O público passa a ser a leva; o que a pessoa já tinha digitado continua
     // valendo (a lista é a UNIÃO dos critérios, então a etiqueta só acrescenta).
@@ -434,7 +442,7 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
           </div>
           {leva && (
             <p className="text-sm" data-testid="resumo-da-planilha">
-              <strong>{leva.importados}</strong>{" "}
+              <strong>{leva.entraramNaLista}</strong>{" "}
               {t("contatos desta planilha entraram nesta lista")}
               {leva.jaExistiam > 0
                 ? ` · ${leva.jaExistiam} ${t("já existiam no CRM e não entraram por esta lista")}`
