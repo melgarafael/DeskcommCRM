@@ -63,6 +63,12 @@ export type ResultadoDeAcrescentar =
   | {
       tipo: "acrescentado";
       adicionadas: number;
+      /**
+       * #6227 — QUAIS etiquetas entraram nesta gravação. A importação precisa
+       * distinguir "ganhou alguma etiqueta" de "ganhou a etiqueta da lista"
+       * para contar quem realmente entrou na campanha.
+       */
+      etiquetasAdicionadas: string[];
       /** A lista que ficou gravada — também serve de versão para o próximo lote. */
       tags: string[];
       atualizadoEm?: string;
@@ -153,6 +159,7 @@ export async function acrescentarEtiquetasAoContato(
       return {
         tipo: "acrescentado",
         adicionadas: adicionadas.length,
+        etiquetasAdicionadas: adicionadas,
         tags: uniao,
         atualizadoEm: gravado.updated_at ?? undefined,
       };

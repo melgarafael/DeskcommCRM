@@ -34,10 +34,15 @@ interface Props {
    * sempre (Contatos › Importar CSV).
    */
   etiquetaDaLeva?: string;
-  /** #5649 — o desfecho da leva, para quem abriu o diálogo contar quem entrou. */
+  /**
+   * #5649 — o desfecho da leva, para quem abriu o diálogo contar quem entrou.
+   * #6227 — `entraramNaLista` é quem RECEBEU a etiqueta da leva (novos e
+   * existentes), não só quem foi criado agora.
+   */
   aoImportar?: (desfecho: {
     importados: number;
     jaExistiam: number;
+    entraramNaLista: number;
     etiqueta: string | null;
   }) => void;
 }
@@ -50,6 +55,8 @@ interface Resumo {
   tagged_existing?: number;
   /** #5296 — etiquetas somadas nesses contatos. */
   tags_added?: number;
+  /** #6227 — contatos que receberam a etiqueta específica da lista neste lote. */
+  added_to_list?: number;
   errors: Array<{ linha: number; motivo: string }>;
 }
 
@@ -135,6 +142,7 @@ export function ImportContactsDialog({ open, onOpenChange, etiquetaDaLeva, aoImp
             skipped_duplicates: acumulado.skipped_duplicates + r.skipped_duplicates,
             tagged_existing: (acumulado.tagged_existing ?? 0) + (r.tagged_existing ?? 0),
             tags_added: (acumulado.tags_added ?? 0) + (r.tags_added ?? 0),
+            added_to_list: (acumulado.added_to_list ?? 0) + (r.added_to_list ?? 0),
             errors: [
               ...acumulado.errors,
               ...r.errors.map((e) => ({ linha: linhaNaPlanilha(lote, e.linha), motivo: e.motivo })),
@@ -151,6 +159,9 @@ export function ImportContactsDialog({ open, onOpenChange, etiquetaDaLeva, aoImp
     aoImportar?.({
       importados: acumulado.imported,
       jaExistiam: acumulado.skipped_duplicates,
+      // Sem `added_to_list` (servidor antigo ou lote sem etiqueta da leva), o
+      // que entrou foi o que foi criado — nunca se inventa contagem.
+      entraramNaLista: acumulado.added_to_list ?? acumulado.imported,
       etiqueta: etiquetaDaLeva ?? null,
     });
 

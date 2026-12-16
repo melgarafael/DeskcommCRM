@@ -79,6 +79,14 @@ interface ImportSummary {
   tagged_existing?: number;
   /** #5296 — quantas etiquetas foram acrescentadas, somando todos os contatos. */
   tags_added?: number;
+  /**
+   * #6227 — quantos contatos RECEBERAM a etiqueta específica da lista (`tag`
+   * do multipart), incluindo os criados agora. É a régua de "quem entrou nesta
+   * lista": existente que só ganhou outra etiqueta não conta; a repetição do
+   * mesmo contato no lote ou numa reimportação também não. Presente só quando
+   * a planilha pediu uma etiqueta de leva.
+   */
+  added_to_list?: number;
   errors: LinhaErro[];
 }
 
@@ -264,6 +272,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       total_linhas: dataRows.length,
       imported: 0,
       skipped_duplicates: 0,
+      ...(etiquetaDaLeva !== null ? { added_to_list: 0 } : {}),
       ...(acrescentarEtiquetas ? { tagged_existing: 0, tags_added: 0 } : {}),
       errors,
     };
@@ -390,6 +399,9 @@ export async function POST(req: NextRequest): Promise<Response> {
   // "pulado", e o resumo precisa dizer quantos foram e quantas etiquetas.
   let taggedExisting = 0;
   let tagsAdded = 0;
+  // #6227 — quem recebeu a etiqueta DA LISTA (a leva), novo ou existente, uma
+  // vez por pessoa: é o número que a tela Nova campanha mostra como "entraram".
+  let addedToList = 0;
 
   for (const { linha, contato } of candidatos) {
     const phone = contato.phone_number as string | undefined;
@@ -435,6 +447,12 @@ export async function POST(req: NextRequest): Promise<Response> {
       if (resultado.tipo === "acrescentado") {
         taggedExisting += 1;
         tagsAdded += resultado.adicionadas;
+        if (
+          etiquetaDaLeva !== null &&
+          resultado.etiquetasAdicionadas.includes(etiquetaDaLeva)
+        ) {
+          addedToList += 1;
+        }
         // A repetição da MESMA linha na planilha (ou outra linha do mesmo
         // contato) não pode recontar a etiqueta que este lote acabou de somar.
         // O cache recebe o que ficou gravado (inclusive depois de uma
@@ -501,6 +519,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     }
 
     imported += 1;
+    if (etiquetaDaLeva !== null && tags.includes(etiquetaDaLeva)) addedToList += 1;
     const idCriado = (criado as { id: string }).id;
     if (phone) existentes.add(`tel:${phone}`);
     if (email) existentes.add(`email:${email.toLowerCase()}`);
@@ -573,6 +592,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       total_linhas: dataRows.length,
       imported,
       skipped_duplicates: skippedDuplicates,
+      ...(etiquetaDaLeva !== null ? { added_to_list: addedToList } : {}),
       ...(acrescentarEtiquetas
         ? { tagged_existing: taggedExisting, tags_added: tagsAdded }
         : {}),
@@ -584,6 +604,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     total_linhas: dataRows.length,
     imported,
     skipped_duplicates: skippedDuplicates,
+    ...(etiquetaDaLeva !== null ? { added_to_list: addedToList } : {}),
     ...(acrescentarEtiquetas ? { tagged_existing: taggedExisting, tags_added: tagsAdded } : {}),
     errors,
   };

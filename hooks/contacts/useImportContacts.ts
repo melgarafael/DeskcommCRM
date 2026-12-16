@@ -25,6 +25,11 @@ export interface ImportContactsResult {
   tagged_existing?: number;
   /** #5296 — quantas etiquetas foram somadas aos contatos que já existiam. */
   tags_added?: number;
+  /**
+   * #6227 — quem recebeu a etiqueta específica da lista (a leva), somando
+   * contatos novos e existentes. Vem só quando o lote pediu uma etiqueta.
+   */
+  added_to_list?: number;
   errors: Array<{ linha: number; motivo: string }>;
 }
 

@@ -177,6 +177,54 @@ describe("ImportContactsDialog — planilha em lotes", () => {
   });
 
   /**
+   * #6227 — o contador de "quem entrou na lista" vem por lote (`added_to_list`)
+   * e precisa ser somado; entregar só o último lote (ou só `imported`) repetia
+   * o "0 entraram" quando o contato já existia.
+   */
+  it("soma added_to_list de todos os lotes e entrega entraramNaLista ao formulário", async () => {
+    let chamada = 0;
+    fetchMock.mockImplementation(async (_url, init) => {
+      chamada += 1;
+      const dados = (await linhasDoLote(init)).length - 1;
+      return resposta({
+        data: {
+          total_linhas: dados,
+          imported: 0,
+          skipped_duplicates: 0,
+          tagged_existing: dados,
+          tags_added: dados,
+          added_to_list: chamada,
+          errors: [],
+        },
+      });
+    });
+    const aoImportar = vi.fn();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <ImportContactsDialog
+          open
+          onOpenChange={() => {}}
+          etiquetaDaLeva="planilha-20261215-abc123"
+          aoImportar={aoImportar}
+        />
+      </QueryClientProvider>,
+    );
+
+    await userEvent.upload(screen.getByLabelText("Arquivo CSV"), planilha(1001));
+    await userEvent.click(screen.getByRole("button", { name: "Importar" }));
+    await waitFor(() => expect(screen.getByText("Concluir")).toBeInTheDocument());
+
+    expect(chamada).toBe(3);
+    expect(aoImportar).toHaveBeenCalledWith({
+      importados: 0,
+      jaExistiam: 0,
+      entraramNaLista: 6,
+      etiqueta: "planilha-20261215-abc123",
+    });
+  });
+
+  /**
    * Medido pela tela na vps-teste: o Cancelar chamava `onOpenChange(false)`
    * direto, sem o reset que o Esc e o X faziam, e quem reabria o diálogo
    * encontrava a opção ainda marcada — a próxima planilha somaria etiquetas sem
