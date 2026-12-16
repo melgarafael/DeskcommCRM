@@ -286,18 +286,20 @@ export function SdrExecucao() {
       {/* Execute Panel (Sheet) */}
       <Sheet open={panelOpen} onOpenChange={setPanelOpen}>
         <SheetContent className="w-full overflow-y-auto sm:max-w-lg">
-          <SheetHeader>
-            <SheetTitle>Executar atividade</SheetTitle>
-          </SheetHeader>
-          {selectedActivity && (
-            <div className="mt-4">
-              <ExecutePanel
-                activity={selectedActivity}
-                onExecute={(params) => executeMutation.mutate(params)}
-                isLoading={executeMutation.isPending}
-              />
-            </div>
-          )}
+          <>
+            <SheetHeader>
+              <SheetTitle>Executar atividade</SheetTitle>
+            </SheetHeader>
+            {selectedActivity ? (
+              <div className="mt-4">
+                <ExecutePanel
+                  activity={selectedActivity}
+                  onExecute={(params) => executeMutation.mutate(params)}
+                  isLoading={executeMutation.isPending}
+                />
+              </div>
+            ) : null}
+          </>
         </SheetContent>
       </Sheet>
     </div>
