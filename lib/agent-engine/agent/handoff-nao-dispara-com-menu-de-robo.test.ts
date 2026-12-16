@@ -18,7 +18,9 @@
  * automação (menu numerado, mensagem que se declara robô, ou saudação que chega
  * na janela da nossa abertura). O turno usa exatamente a expressão
  * `detectHumanHandoffRequest(texto) && !ehRespostaDeRobo(texto, historico)`, e é
- * ela que os casos abaixo exercitam — a MESMA linha que roda no turno.
+ * ela que os casos abaixo exercitam — a MESMA linha que roda no turno. Desde a
+ * #6390 (doc 520) a palavra configurada na tela entra na mesma guarda:
+ * `(detectHumanHandoffRequest(texto) || matchesHandoffKeyword(…)) && !ehRespostaDeRobo(…)`.
  *
  * As cinco condições do desenho do autor da issue:
  *
@@ -41,6 +43,7 @@ import {
   ehRespostaDeRobo,
   type MensagemDoHistorico,
 } from "@/lib/agent-engine/agent/human-handoff";
+import { matchesHandoffKeyword } from "@/lib/agent-engine/agent/agent-config";
 
 /**
  * A EXPRESSÃO DO TURNO, num lugar só. Se o turno deixar de usar a guarda, este
@@ -48,6 +51,21 @@ import {
  */
 function pedidoDeGente(texto: string, historico: readonly MensagemDoHistorico[]): boolean {
   return detectHumanHandoffRequest(texto) && !ehRespostaDeRobo(texto, historico);
+}
+
+/**
+ * A EXPRESSÃO DO TURNO com a palavra configurada na tela (#6390, doc 520): uma
+ * guarda só sobre as duas regras. `fiacao` (no fim) vigia que o fonte é ESTA.
+ */
+function passaAConversa(
+  texto: string,
+  palavras: readonly string[],
+  historico: readonly MensagemDoHistorico[],
+): boolean {
+  return (
+    (detectHumanHandoffRequest(texto) || matchesHandoffKeyword(texto, palavras)) &&
+    !ehRespostaDeRobo(texto, historico)
+  );
 }
 
 /** O menu que a empresa abordada manda segundos depois da nossa primeira mensagem. */
@@ -247,6 +265,62 @@ describe("o menu LITERAL da issue continua barrado", () => {
 });
 
 /**
+ * A PALAVRA CONFIGURADA NA TELA SOB A MESMA GUARDA (#6390, doc 520; caso da #6233).
+ *
+ * Os casos são as linhas da tabela do doc 520, com as palavras que ele mediu. Em
+ * cada robô, o controle prova que é a PALAVRA que casa (e, nas linhas 1 e 2, que
+ * o padrão do engine não casa): sem a guarda sobre ela, a conversa passava.
+ */
+describe("palavra configurada: o robô que se identifica não passa a conversa (#6390)", () => {
+  const PALAVRAS = ["atendente", "desconto", "dono", "responsável"];
+  const UM_DIA = 24 * 60 * 60;
+
+  it.each([
+    ["robô '1 - Atendente', 8 s depois do nosso disparo", "Olá! Escolha:\n1 - Agendar\n2 - Atendente", 8, true],
+    ["robô da #6233 ('cartão desconto?'), 5 s depois", "Seu atendimento é particular, plano de saúde ou cartão desconto?", 5, true],
+    [
+      "menu com 'Digite o número', respondendo a um lembrete do dia seguinte",
+      "Digite o número da opção:\n1 - Agendar\n2 - Cartão desconto\n3 - Falar com atendente",
+      UM_DIA,
+      false,
+    ],
+    [
+      "robô que se declara assistente virtual, respondendo a um lembrete",
+      "Sou o assistente virtual da clínica. Para falar com um atendente, aguarde.",
+      UM_DIA,
+      false,
+    ],
+  ] as const)("%s", (_caso, texto, segundos, soAPalavraCasa) => {
+    const historico = historicoDeProspeccao(texto, segundos);
+    expect(matchesHandoffKeyword(texto, PALAVRAS), "controle: a palavra casa").toBe(true);
+    if (soAPalavraCasa) expect(detectHumanHandoffRequest(texto), "controle: só a palavra casa").toBe(false);
+    expect(ehRespostaDeRobo(texto, historico)).toBe(true);
+    expect(passaAConversa(texto, PALAVRAS, historico)).toBe(false);
+  });
+
+  it("o cliente que abriu a conversa e pede 'atendente' continua passando", () => {
+    expect(passaAConversa("quero falar com atendente", PALAVRAS, historicoEstabelecido())).toBe(true);
+    expect(passaAConversa("atendente", PALAVRAS, historicoEstabelecido())).toBe(true);
+  });
+
+  it("o cliente que numera as próprias dúvidas com 'desconto' continua passando", () => {
+    const duvidas = "Tenho 2 dúvidas:\n1. tem desconto no pix?\n2. qual o prazo?";
+    expect(detectHumanHandoffRequest(duvidas), "controle: só a palavra casa").toBe(false);
+    expect(passaAConversa(duvidas, PALAVRAS, historicoEstabelecido())).toBe(true);
+  });
+
+  it("o custo aceito (o mesmo da 3106): o cliente que responde ao disparo em 40 s vai para o modelo", () => {
+    const pedido = "quero falar com atendente";
+    expect(passaAConversa(pedido, PALAVRAS, historicoDeProspeccao(pedido, 40))).toBe(false);
+  });
+
+  it("FORA DA COBERTURA, e o aviso da tela diz: robô sem marca depois do 1º minuto ainda passa", () => {
+    const texto = "Seu atendimento é particular, plano de saúde ou cartão desconto?";
+    expect(passaAConversa(texto, PALAVRAS, historicoDeProspeccao(texto, 5 * 60))).toBe(true);
+  });
+});
+
+/**
  * FIAÇÃO — presença antes de comportamento. Uma guarda que existe e ninguém
  * chama é o mesmo defeito de antes com mais linhas; e a prova de que ela decide
  * (e não apenas existe) são os casos acima, que usam a MESMA expressão do turno.
@@ -260,6 +334,21 @@ describe("fiação — o turno USA a guarda nos DOIS pontos de decisão", () => 
     for (const fonte of PONTOS) {
       expect((fonte.match(/detectHumanHandoffRequest\(texto\)/gu) ?? []).length).toBe(1);
       expect((fonte.match(/!ehRespostaDeRobo\(texto, /gu) ?? []).length).toBe(1);
+    }
+  });
+
+  it("a palavra configurada fica DENTRO da guarda, no mesmo `(… || …) &&` do padrão (#6390)", () => {
+    for (const fonte of PONTOS) {
+      // Do padrão até a guarda: a palavra tem de estar no meio, e a guarda tem de
+      // vir depois de `&&` (e não de `||`, que a deixaria fora de novo).
+      const inicio = fonte.indexOf("detectHumanHandoffRequest(texto)");
+      const fim = fonte.indexOf("!ehRespostaDeRobo(texto, ");
+      expect(inicio).toBeGreaterThan(-1);
+      expect(fim).toBeGreaterThan(inicio);
+      const expressao = fonte.slice(inicio, fim);
+      expect(expressao).toContain("matchesHandoffKeyword(texto, ");
+      expect(expressao).toMatch(/\)\s*&&\s*$/u);
+      expect((fonte.match(/matchesHandoffKeyword\(texto, /gu) ?? []).length).toBe(1);
     }
   });
 });
