@@ -755,7 +755,7 @@ gravar_modelos_do_gotrue() {  # gravar_modelos_do_gotrue <.env do Supabase> <htt
   # O IDIOMA segue o `.env` do app (#4302): corpo em espanhol com assunto em
   # português é o meio-e-mail que a issue descreve. A única exceção ao "valor
   # presente manda" é a semente que este próprio kit gravou em português antes
-  # deste conserto: numa instalação hoje em espanhol ou inglês ela é reescrita,
+  # deste conserto: numa instalação hoje em outro idioma ela é reescrita,
   # e o que o operador digitou (qualquer outro texto) continua intocado.
   idioma="$(idioma_da_instalacao "$env_app")"
   for chave in GOTRUE_MAILER_SUBJECTS_CONFIRMATION GOTRUE_MAILER_SUBJECTS_RECOVERY; do
