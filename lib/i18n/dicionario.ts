@@ -21007,6 +21007,11 @@ export const DICIONARIO: Traducoes = {
   "Título da tarefa": { es: "Título de la tarea" },
   "Ligar para {{contact.name}} sobre {{lead.title}}": { es: "Llamar a {{contact.name}} sobre {{lead.title}}" },
   "Vence em (dias)": { es: "Vence en (días)" },
+  // ── #5357 — anexar à tarefa pendente do mesmo negócio ──
+  "Anexar à tarefa pendente do mesmo negócio": { es: "Adjuntar a la tarea pendiente del mismo negocio" },
+  "Padrão: cria uma tarefa nova mesmo que já exista uma pendente para o negócio. Ligue para acrescentar o título e a origem à pendente mais próxima de vencer.": {
+    es: "Predeterminado: crea una tarea nueva aunque ya exista una pendiente para el negocio. Actívalo para añadir el título y el origen a la pendiente más próxima a vencer.",
+  },
   // ── prazo do passo relativo a um campo de data do card (#4717 item 4) ──
   "O prazo conta de": { es: "El plazo cuenta desde" },
   "Do dia em que o plano é aplicado": { es: "Del día en que se aplica el plan" },

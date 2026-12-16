@@ -222,47 +222,55 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
   }
 
   async function salvar() {
-    const criada = await criar.mutateAsync({
-      name: nome.trim(),
-      // Sem número, o canal é e-mail: `channel_session_id` fica de fora (o
-      // esquema recusa número junto com `canal: "email"`), e o conteúdo é
-      // assunto + corpo — a mesma conferência que a prévia usa.
-      ...(canalDeEmail
-        ? {
-            canal: "email" as const,
-            message_mode: "email" as const,
-            email_subject: assunto.trim(),
-            message_body: texto.trim(),
-            channel_session_ids: [],
-          }
-        : {
-            channel_session_id: canal,
-            ...(ehOficial && modelo
-              ? {
-                  message_mode: "template" as const,
-                  provider_template_name: modelo.name,
-                  provider_template_language: modelo.language,
-                  provider_template_variables: modelo.variables,
-                }
-              : { message_body: texto.trim(), ...(midia ? { midia } : {}) }),
-            channel_session_ids: ehOficial ? [] : extras,
-          }),
-      base_legal: baseLegal,
-      lia_ref: liaRef.trim() || null,
-      audience_filter: filtro,
-      // Na rápida o intervalo não vale (a rajada tem o próprio espaçamento); no
-      // broadcast a tela não oferece os máximos da campanha: a lista sai inteira,
-      // e quem freia é o teto diário do número (`tetoDaTransmissao`).
-      intervalo_segundos: intervalo && velocidadeEfetiva === "gradual" ? Number(intervalo) : null,
-      velocidade: velocidadeEfetiva,
-      janela_inicio_hora: janelaInicio ? Number(janelaInicio) : null,
-      janela_fim_hora: janelaFim ? Number(janelaFim) : null,
-      teto_diario: tetoDiario && !emBroadcast ? Number(tetoDiario) : null,
-      teto_horario: tetoHorario && !emBroadcast ? Number(tetoHorario) : null,
-      pipeline_id: funil || null,
-      stage_id: etapa || null,
-      agent_id: agente || null,
-    });
+    let criada: Awaited<ReturnType<typeof criar.mutateAsync>>;
+    try {
+      criada = await criar.mutateAsync({
+        name: nome.trim(),
+        // Sem número, o canal é e-mail: `channel_session_id` fica de fora (o
+        // esquema recusa número junto com `canal: "email"`), e o conteúdo é
+        // assunto + corpo — a mesma conferência que a prévia usa.
+        ...(canalDeEmail
+          ? {
+              canal: "email" as const,
+              message_mode: "email" as const,
+              email_subject: assunto.trim(),
+              message_body: texto.trim(),
+              channel_session_ids: [],
+            }
+          : {
+              channel_session_id: canal,
+              ...(ehOficial && modelo
+                ? {
+                    message_mode: "template" as const,
+                    provider_template_name: modelo.name,
+                    provider_template_language: modelo.language,
+                    provider_template_variables: modelo.variables,
+                  }
+                : { message_body: texto.trim(), ...(midia ? { midia } : {}) }),
+              channel_session_ids: ehOficial ? [] : extras,
+            }),
+        base_legal: baseLegal,
+        lia_ref: liaRef.trim() || null,
+        audience_filter: filtro,
+        // Na rápida o intervalo não vale (a rajada tem o próprio espaçamento); no
+        // broadcast a tela não oferece os máximos da campanha: a lista sai inteira,
+        // e quem freia é o teto diário do número (`tetoDaTransmissao`).
+        intervalo_segundos: intervalo && velocidadeEfetiva === "gradual" ? Number(intervalo) : null,
+        velocidade: velocidadeEfetiva,
+        janela_inicio_hora: janelaInicio ? Number(janelaInicio) : null,
+        janela_fim_hora: janelaFim ? Number(janelaFim) : null,
+        teto_diario: tetoDiario && !emBroadcast ? Number(tetoDiario) : null,
+        teto_horario: tetoHorario && !emBroadcast ? Number(tetoHorario) : null,
+        pipeline_id: funil || null,
+        stage_id: etapa || null,
+        agent_id: agente || null,
+      });
+    } catch {
+      // A recusa (ex.: 409 "Este canal não envia campanhas.") já aparece na
+      // tela pelo onError do hook; aqui ela só não escapa como rejeição não
+      // tratada (#6378).
+      return;
+    }
     router.push(`/app/campaigns/${criada.id}`);
   }
 
