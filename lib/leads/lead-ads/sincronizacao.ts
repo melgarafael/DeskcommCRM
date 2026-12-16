@@ -218,7 +218,7 @@ const PASSOS_PADRAO: PassosDaVarredura = {
     if (!lido.ok) return lido;
     const formularios = lido.itens
       .map((f) => ({ id: typeof f.id === "string" ? f.id : "", nome: typeof f.name === "string" ? f.name : undefined }))
-      .filter((f): f is { id: string; nome?: string } => f.id !== "");
+      .filter((f): f is { id: string; nome: string | undefined } => f.id !== "");
     return { ok: true, itens: formularios };
   },
 

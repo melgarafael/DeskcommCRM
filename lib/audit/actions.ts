@@ -1904,6 +1904,12 @@ export const AUDIT_ACTIONS = [
   // do número novo chegou a voltar a zero: é a pergunta "por que este número
   // começou a prospectar no primeiro dia?" respondida sem abrir o histórico.
   "channel.numero_trocado",
+  // Cron que recupera o evento de estágio perdido quando o movimento do card se
+  // perdeu: só audita quando recuperou linha de verdade (auditoria por efeito).
+  "conversao.stage_event_recuperado",
+  // O "Sincronizar agora" da varredura de leads da página da Meta (gap G4):
+  // uma linha por rodada que varrou, com o total de leads descobertos.
+  "webhook.source_meta_leads_synchronized",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

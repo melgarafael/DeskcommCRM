@@ -215,7 +215,7 @@ export async function GET(req: NextRequest): Promise<Response> {
         moeda: linha.currency,
         impressoes: linha.impressions === null || linha.impressions === undefined
           ? null
-          : Number(linha.impressoes),
+          : Number(linha.impressions),
         cliques: linha.clicks === null || linha.clicks === undefined
           ? null
           : Number(linha.clicks),
