@@ -1467,8 +1467,11 @@ export const AUDIT_ACTIONS = [
   "cadencia.lead_inscrito", "cadencia.lead_retirado", "cadencia.settings_updated", "cron.cadencia_worker",
   "cadencia.step_created", "cadencia.step_updated", "cadencia.step_deleted",
   "cadencia.bulk_enrolled", "cadencia.activity_done", "cadencia.activity_skipped", "cadencia.activity_rescheduled",
-  "cadencia.archived", "cadencia.step_created", "cadencia.step_updated", "cadencia.step_deleted",
-  "cadencia.bulk_enrolled", "cadencia.activity_done", "cadencia.activity_skipped", "cadencia.activity_rescheduled",
+  "cadencia.archived", "cadencia.dashboard_viewed", "cadencia.goal_set",
+  "cadencia.fit_score_rule_created", "cadencia.fit_score_rule_updated", "cadencia.fit_score_rule_deleted",
+  "cadencia.fit_score_calculated",
+  "cadencia.required_fields_updated", "cadencia.sla_config_updated", "cadencia.sla_metrics_viewed",
+  "cadencia.daily_digest_sent", "cadencia.daily_digest_preview",
   "template.created", "template.updated", "template.deleted",
   // Setores de atendimento (migration 0801): cadastro e vínculo atendente →
   // setor, feitos por manager+ na Equipe › Setores. O vínculo não guarda
