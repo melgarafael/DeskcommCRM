@@ -146,6 +146,7 @@ export function RedesSociaisClient() {
   );
   const [excluding, setExcluding] = useState<Orphaned | null>(null);
   const [confirmandoDesvincular, setConfirmandoDesvincular] = useState(false);
+  const [videosDoCanal, setVideosDoCanal] = useState<Record<string, string>>({});
   const load = () => query.refetch();
   async function togglePausado(account: Account) {
     if (!account.channel) return;
@@ -229,6 +230,15 @@ export function RedesSociaisClient() {
               : "O webhook já apontava para este endereço.",
           ),
         );
+        await load();
+      } else if (body.action === "comments") {
+        const total = Number(result.data.total ?? 0);
+        const novas = Number(result.data.novas ?? 0);
+        const duplicadas = Number(result.data.duplicadas ?? 0);
+        toast.success(
+          `${t("Comentários lidos")}: ${total}. ${t("Novas conversas na Inbox")}: ${novas}. ${t("Já existentes")}: ${duplicadas}.`,
+        );
+        setVideosDoCanal((current) => ({ ...current, [id]: "" }));
         await load();
       } else if (body.action === "disconnect") {
         toast.success(
@@ -517,11 +527,47 @@ export function RedesSociaisClient() {
                 )}
                 {account.channel ? (
                   account.channel.canal_de_comentarios ? (
-                    <p className="text-sm">
-                      {t(
-                        "Canal conectado. O CRM lê os comentários dos vídeos deste canal; mensagens diretas desta rede não entram na caixa de entrada.",
-                      )}
-                    </p>
+                    <>
+                      <p className="text-sm">
+                        {t(
+                          "Canal conectado. Leia os comentários de um vídeo abaixo: cada comentário vira uma conversa na Inbox com a IA desligada, e responder em público fica com gerente ou administrador.",
+                        )}
+                      </p>
+                      <div className="flex flex-col gap-2 sm:flex-row">
+                        <Input
+                          value={videosDoCanal[account.channel?.id ?? ""] ?? ""}
+                          onChange={(e) =>
+                            setVideosDoCanal((current) => ({
+                              ...current,
+                              [account.channel?.id ?? ""]: e.target.value,
+                            }))
+                          }
+                          placeholder={t("Cole o link ou o id do vídeo")}
+                          aria-label={t("Link ou id do vídeo do YouTube")}
+                        />
+                        <Button
+                          variant="outline"
+                          disabled={
+                            !!busy ||
+                            !(videosDoCanal[account.channel?.id ?? ""] ?? "").trim().length
+                          }
+                          onClick={() =>
+                            void perform(account.id, {
+                              action: "comments",
+                              account_id: account.id,
+                              video_id: (videosDoCanal[account.channel?.id ?? ""] ?? "").trim(),
+                            })
+                          }
+                        >
+                          {busy === account.id ? t("Lendo…") : t("Ler comentários do vídeo")}
+                        </Button>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {t(
+                          "Cada comentário vira uma conversa na Inbox com a IA desligada. Responder em público fica com gerente ou administrador.",
+                        )}
+                      </p>
+                    </>
                   ) : (
                     <>
                       {account.channel.webhook && account.channel.webhook.status !== "alinhado" ? (

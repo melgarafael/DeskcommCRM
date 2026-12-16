@@ -400,6 +400,10 @@ export const AUDIT_ACTIONS = [
   // Reescreve a URL da assinatura de webhook do canal social pela origem atual
   // (#2863): não arquiva a linha nem cria canal — só reconcilia o endereço.
   "channel.social_webhook_ressincronizado",
+  // Lê os comentários de um vídeo do canal de comentários do YouTube (#5756)
+  // e os grava como conversas na Inbox. A ação é sob demanda e auditada por
+  // conta, vídeo e quantas conversas novas entraram; nada de texto de comentário.
+  "channel.social_comments_read",
   "channel.ai_access_updated",
   // A lista de textos do aparelho que NÃO contam como "uma pessoa assumiu" (por canal).
   "channel.device_messages_ignored_updated",

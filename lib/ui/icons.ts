@@ -113,6 +113,7 @@ export {
   MessengerLogo,
   TelegramLogo,
   TiktokLogo,
+  YoutubeLogo,
   Phone,
   PhoneIncoming,
   PhoneOutgoing,

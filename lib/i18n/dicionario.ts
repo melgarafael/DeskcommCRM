@@ -17655,9 +17655,23 @@ export const DICIONARIO: Traducoes = {
   "Receber no atendimento": { es: "Recibir en atención" },
   "Conectar canal para comentários": { es: "Conectar canal para comentarios" },
   "Remover canal": { es: "Quitar canal" },
-  "Canal conectado. O CRM lê os comentários dos vídeos deste canal; mensagens diretas desta rede não entram na caixa de entrada.": {
-    es: "Canal conectado. El CRM lee los comentarios de los vídeos de este canal; los mensajes directos de esta red no entran en la bandeja de entrada.",
+  "Canal conectado. Leia os comentários de um vídeo abaixo: cada comentário vira uma conversa na Inbox com a IA desligada, e responder em público fica com gerente ou administrador.": {
+    es: "Canal conectado. Lee los comentarios de un vídeo abajo: cada comentario se convierte en una conversación en la bandeja de entrada con la IA desactivada, y responder en público queda con gerente o administrador.",
   },
+  "Cole o link ou o id do vídeo": { es: "Pega el enlace o el id del vídeo" },
+  "Link ou id do vídeo do YouTube": { es: "Enlace o id del vídeo de YouTube" },
+  "Ler comentários do vídeo": { es: "Leer comentarios del vídeo" },
+  "Lendo…": { es: "Leyendo…" },
+  "Comentários lidos": { es: "Comentarios leídos" },
+  "Novas conversas na Inbox": { es: "Nuevas conversaciones en la bandeja de entrada" },
+  "Já existentes": { es: "Ya existentes" },
+  "Cada comentário vira uma conversa na Inbox com a IA desligada. Responder em público fica com gerente ou administrador.": {
+    es: "Cada comentario se convierte en una conversación en la bandeja de entrada con la IA desactivada. Responder en público queda con gerente o administrador.",
+  },
+  "Comentário público do YouTube não recebe mensagem direta. A resposta pública fica com gerente ou administrador.": {
+    es: "El comentario público de YouTube no recibe mensaje directo. La respuesta pública queda con gerente o administrador.",
+  },
+  "Comentário público do YouTube": { es: "Comentario público de YouTube" },
   "Conecte o canal para ler os comentários dos vídeos. Mensagens diretas desta rede não entram na caixa de entrada.": {
     es: "Conecta el canal para leer los comentarios de los vídeos. Los mensajes directos de esta red no entran en la bandeja de entrada.",
   },

@@ -454,6 +454,11 @@ export function ConversationHeader({
           <Badge variant="outline" className="h-4 shrink-0 px-1.5 text-[10px]">
             {t(STATUS_LABEL[status] ?? status)}
           </Badge>
+          {conversation.metadata?.origem_da_conversa === "comentario_do_youtube" && (
+            <Badge variant="outline" className="h-4 shrink-0 px-1.5 text-[10px]">
+              {t("Comentário público do YouTube")}
+            </Badge>
+          )}
           {/* Ao lado do estado, não escondido num painel: a pergunta "dá para
               escrever agora?" se faz ANTES de digitar, não depois de receber um
               `failed` com um código de cinco dígitos. */}

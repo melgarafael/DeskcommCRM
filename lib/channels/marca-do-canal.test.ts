@@ -22,7 +22,15 @@ import { channelBrand } from "@/lib/channels/presentation";
 
 const CSS = fs.readFileSync(path.join(process.cwd(), "app/globals.css"), "utf8");
 
-const CANAIS = ["whatsapp", "instagram", "messenger", "telegram", "tiktok", "webchat"] as const;
+const CANAIS = [
+  "whatsapp",
+  "instagram",
+  "messenger",
+  "telegram",
+  "tiktok",
+  "youtube",
+  "webchat",
+] as const;
 
 /** Lê o bloco cujo seletor está SOZINHO na linha — `includes` pegaria variantes. */
 function blocoDe(seletor: string): Map<string, string> {
@@ -80,6 +88,17 @@ describe("marcaDoCanal", () => {
     // Rede do catálogo que ainda não tem marca cai no neutro, sem lançar.
     expect(channelBrand({ provider: "zernio_social", social_platform: "pinterest" })).toBe(
       "unknown",
+    );
+  });
+
+  it("o YouTube tem marca própria (#5756): logo, nome e o token de cor dele", () => {
+    const marca = marcaDoCanal("youtube");
+    expect(marca.id).toBe("youtube");
+    expect(marca.rotulo).toBe("YouTube");
+    expect(marca.Icone).not.toBeNull();
+    expect(marca.cor).toBe("var(--color-canal-youtube)");
+    expect(channelBrand({ provider: "zernio_social", social_platform: "youtube" })).toBe(
+      "youtube",
     );
   });
 

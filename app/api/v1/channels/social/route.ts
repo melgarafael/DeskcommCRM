@@ -29,6 +29,16 @@ import {
   disconnectSocialAccount,
   ressincronizarAssinaturaSocial,
 } from "@/lib/channels/social/store";
+import {
+  FalhaAoGravarConversaDeComentario,
+  ingerirComentariosDoVideo,
+} from "@/lib/channels/social/ingest";
+import {
+  CanalDoYoutubeAusente,
+  ComentariosForaDoEscopo,
+  FalhaAoLerComentariosDoYoutube,
+  extrairIdDoVideoDoYoutube,
+} from "@/lib/channels/social/youtube/comentarios";
 
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "no-store" };
@@ -48,6 +58,15 @@ const inputSchema = z.discriminatedUnion("action", [
     })
     .strict(),
   z.object({ action: z.literal("inbox"), account_id: z.string().regex(/^[a-f0-9]{24}$/) }).strict(),
+  // Lê os comentários de UM vídeo do canal de comentários do YouTube e grava
+  // cada um como conversa na Inbox (#5756). Aceita o id ou o link copiado.
+  z
+    .object({
+      action: z.literal("comments"),
+      account_id: z.string().regex(/^[a-f0-9]{24}$/),
+      video_id: z.string().trim().min(1).max(500),
+    })
+    .strict(),
   // Ressincroniza a URL da assinatura de webhook pela origem atual, sem arquivar
   // o canal nem criar um novo (#2863). Mesmo account_id das demais ações.
   z.object({ action: z.literal("resync"), account_id: z.string().regex(/^[a-f0-9]{24}$/) }).strict(),
@@ -217,6 +236,40 @@ export async function POST(req: Request) {
       result = { configured: true };
     } else if (body.action === "inbox") {
       result = await connectSocialInbox(db, auth.org.orgId, body.account_id, publicBase());
+    } else if (body.action === "comments") {
+      const videoId = extrairIdDoVideoDoYoutube(body.video_id);
+      if (!videoId)
+        throw new SocialError(
+          "O link ou id do vídeo do YouTube não é válido. Cole o endereço do vídeo ou os 11 caracteres do id.",
+          422,
+        );
+      const canais = await socialChannels(db, auth.org.orgId);
+      const canal = canais.find((c) => c.accountId === body.account_id);
+      if (
+        !canal ||
+        canal.metadata?.social_platform !== "youtube" ||
+        canal.metadata?.canal_de_comentarios !== true
+      )
+        throw new SocialError(
+          "Este canal não é um canal de comentários do YouTube conectado. Conecte o canal para comentários em Redes sociais.",
+          422,
+        );
+      try {
+        result = await ingerirComentariosDoVideo(db, {
+          organizationId: auth.org.orgId,
+          sessaoId: canal.id,
+          videoId,
+        });
+      } catch (error) {
+        if (
+          error instanceof CanalDoYoutubeAusente ||
+          error instanceof FalhaAoLerComentariosDoYoutube ||
+          error instanceof FalhaAoGravarConversaDeComentario ||
+          error instanceof ComentariosForaDoEscopo
+        )
+          throw new SocialError(error.message, 422);
+        throw error;
+      }
     } else if (body.action === "resync") {
       result = await ressincronizarAssinaturaSocial(
         db,
@@ -282,7 +335,9 @@ export async function POST(req: Request) {
             ? "channel.social_desvinculado"
             : body.action === "resync"
               ? "channel.social_webhook_ressincronizado"
-              : "channel.social_configured",
+              : body.action === "comments"
+                ? "channel.social_comments_read"
+                : "channel.social_configured",
       organizationId: auth.org.orgId,
       actorUserId: auth.user.id,
       resourceType: "social_connections",
@@ -291,10 +346,14 @@ export async function POST(req: Request) {
         operation: body.action,
         ...(body.action === "disconnect" ||
         body.action === "unlink" ||
-        body.action === "resync"
+        body.action === "resync" ||
+        body.action === "comments"
           ? { ...(result as object) }
           : {}),
         ...(body.action === "disconnect" ? { account_id: body.account_id } : {}),
+        ...(body.action === "comments"
+          ? { account_id: body.account_id, video_id: body.video_id }
+          : {}),
       },
     });
     return ok(result, { requestId, headers });

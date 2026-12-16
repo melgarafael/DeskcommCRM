@@ -30,6 +30,7 @@ export interface ConversaDasTravas {
   channel_session_id?: string | null;
   assigned_to_user_id?: string | null;
   last_inbound_at?: string | null;
+  metadata?: Record<string, unknown> | null;
   contacts?: {
     id?: string | null;
     name?: string | null;
@@ -69,6 +70,9 @@ export function travasDoComposer(
   ctx: ContextoDasTravas,
 ): TravasDoComposer {
   const provider = conversa?.channel_sessions?.provider ?? null;
+  // O comentário do YouTube não tem mensagem direta: o texto livre fica
+  // bloqueado com o motivo, em vez de sair pelo envio e falhar depois.
+  const comentarioDoYoutube = conversa?.metadata?.origem_da_conversa === "comentario_do_youtube";
   // A janela de 24h fecha o composer, e o motivo DIZ há quanto tempo fechou.
   const janela = estadoDaJanela(provider, conversa?.last_inbound_at ?? null, ctx.agora);
   return {
@@ -76,12 +80,18 @@ export function travasDoComposer(
     // sabe mencionar — pergunta à capacidade, nunca ao nome.
     mencaoNoGrupo: conversa?.is_group === true && canalMencionaEmGrupo(provider),
     agendamentoLigado:
-      Boolean(conversa?.contacts?.id && conversa?.channel_session_id) && !ctx.suporteSomenteLeitura,
+      Boolean(conversa?.contacts?.id && conversa?.channel_session_id) &&
+      !ctx.suporteSomenteLeitura &&
+      !comentarioDoYoutube,
     // O texto do suporte é o que o Inbox sempre mostrou, literal: mudar a frase
     // aqui não é o assunto desta extração.
     blockedReason: ctx.suporteSomenteLeitura
       ? "Acompanhamento somente leitura"
-      : motivoDoContato(conversa?.contacts, ctx.t),
+      : comentarioDoYoutube
+        ? ctx.t(
+            "Comentário público do YouTube não recebe mensagem direta. A resposta pública fica com gerente ou administrador.",
+          )
+        : motivoDoContato(conversa?.contacts, ctx.t),
     janelaFechada: motivoDaJanelaFechada(janela, provider, ctx.t),
     disabled: conversa?.status === "closed",
     aguardandoAssumir: composerBloqueadoAteAssumir({

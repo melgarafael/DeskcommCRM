@@ -5,7 +5,9 @@
  * intermediada, mas até aqui nenhuma rede tinha ingestão de COMENTÁRIO: as redes
  * com `inbox: true` trazem só mensagem direta. Este módulo é a peça que faltava
  * para o pedido da comunidade — ler os comentários de um vídeo e entregá-los no
- * MESMO formato interno de mensagem que o agente já consome.
+ * MESMO formato interno de mensagem que o agente já consome. Quem chama esta
+ * leitura em produção é `ingerirComentariosDoVideo` (`./../ingest.ts`): o
+ * comentário lido vira contato, conversa na Inbox e mensagem de entrada.
  *
  * ─── O que este arquivo faz ────────────────────────────────────────────────
  *
@@ -21,9 +23,11 @@
  *
  * ─── O que NÃO está aqui, de propósito ─────────────────────────────────────
  *
- * - **Publicar resposta.** Este módulo só LÊ. Responder comentário exige a
- *   permissão de escrita do canal (OAuth do dono) e as travas de publicação do
- *   agente (nasce pausado, modo assistido) — issue #5756, item 3.
+ * - **Publicar resposta.** Este módulo só LÊ. Responder comentário em público
+ *   exige a permissão de escrita do canal e a trava do desenho social: a IA
+ *   nasce desligada em conversa de comentário, e publicar em público fica com
+ *   gerente para cima (ver `./../publicacao-publica.ts`). O transporte da
+ *   resposta pública segue fora desta fatia — issue #5756, item 3.
  * - **Webhook/polling de comentário novo.** A leitura é sob demanda: quem chama
  *   decide quando. Nada de cron nem de assinatura do YouTube aqui.
  * - **OAuth novo.** Comentário público se lê com chave de API
@@ -53,6 +57,43 @@ const MAXIMO_POR_PAGINA = 100;
 
 /** Um id de vídeo do YouTube tem 11 caracteres de `[A-Za-z0-9_-]`. */
 const ID_DE_VIDEO = /^[A-Za-z0-9_-]{11}$/;
+
+/**
+ * Aceita o id do vídeo ou o link que a pessoa copiou do YouTube e devolve o id.
+ *
+ * Os três lugares de onde o link costuma vir — `youtube.com/watch?v=`, o
+ * endereço curto `youtu.be/` e os caminhos `/shorts/`, `/embed/` e `/live/` —
+ * são reconhecidos. Qualquer outra coisa devolve `null` em vez de tentar a API:
+ * um id inválido gastaria cota para receber 400 do Google.
+ */
+export function extrairIdDoVideoDoYoutube(entrada: string): string | null {
+  const texto = entrada.trim();
+  if (ID_DE_VIDEO.test(texto)) return texto;
+  let url: URL;
+  try {
+    url = new URL(texto);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  const host = url.hostname.toLowerCase().replace(/^(?:www\.|m\.)/, "");
+  let id: string | null = null;
+  if (host === "youtu.be") {
+    id = url.pathname.split("/").filter(Boolean)[0] ?? null;
+  } else if (
+    host === "youtube.com" ||
+    host === "music.youtube.com" ||
+    host === "youtube-nocookie.com"
+  ) {
+    if (url.pathname === "/watch") {
+      id = url.searchParams.get("v");
+    } else {
+      const caminho = url.pathname.match(/^\/(?:embed|shorts|live|v)\/([^/?#]+)/);
+      id = caminho?.[1] ?? null;
+    }
+  }
+  return id && ID_DE_VIDEO.test(id) ? id : null;
+}
 
 /** A sessão do canal social, com o recorte de organização já aplicado. */
 export interface CanalDoYoutube {
