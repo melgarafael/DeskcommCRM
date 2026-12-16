@@ -27,6 +27,7 @@ import { BotaoEstiloConexao } from "@/components/visual/BotaoEstiloConexao";
 import { useAreaDoDesenho } from "@/components/visual/useAreaDoDesenho";
 import { useEstiloConexao } from "@/components/visual/useEstiloConexao";
 import { visualDaConexao } from "@/lib/visual/estilo-conexao";
+import { CAMADAS_DO_CANVAS } from "@/lib/visual/camadas-do-canvas";
 import { barraCanvasPosicao, paletaCanvasPosicao } from "@/lib/visual/painel-canvas";
 import { toast } from "sonner";
 
@@ -570,6 +571,7 @@ export function CanvasDaAutomacao({ regra, sessaoIA }: Props) {
         >
           <ReactFlow
             className="canvas-conexoes-compartilhadas"
+            {...CAMADAS_DO_CANVAS}
             nodes={nosNaTela}
             edges={ligacoesNaTela}
             nodeTypes={nodeTypes}
