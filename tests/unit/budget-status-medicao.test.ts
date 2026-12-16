@@ -262,11 +262,13 @@ describe("o furo de medição é medido, não presumido", () => {
       }
     });
 
-    it("chamada na reserva da assinatura não acende: a linha é da queda, não um furo de preço (#6304)", async () => {
+    it("chamada na reserva da assinatura SEM preço ACENDE: a reserva é a chave OpenAI paga por token (#6304)", async () => {
+      // Sem preço, o gasto da reserva fica fora do teto — é exatamente o furo
+      // que este aviso existe para mostrar. A origem própria não a isenta.
       expect(
         await avisa(semCusto({ origem_da_escolha: "reserva_da_assinatura" })),
-        "a linha da reserva da assinatura acendeu o aviso de sem preço",
-      ).toBe(false);
+        "a linha da reserva da assinatura sem preço não acendeu o aviso",
+      ).toBe(true);
     });
 
     it("transcrição pelo modelo da organização (degrau 4) SEM preço ACENDE: é LLM cobrado por token", async () => {

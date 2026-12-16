@@ -6,8 +6,8 @@
  * original — só o `provider` mudava, e o motivo classificado (`limite_de_uso`,
  * `token_expirado`…) morria no log. Esta cerca prende as quatro pontas:
  *
- *  1. `sem-preco.ts` conhece `reserva_da_assinatura` e não a trata como furo
- *     de preço (nem no predicado em memória, nem no filtro SQL do orçamento);
+ *  1. `sem-preco.ts` NÃO isenta `reserva_da_assinatura`: a reserva é a chave
+ *     OpenAI paga por token, e sem preço o gasto dela fica fora do teto;
  *  2. o seam grava a origem própria e o motivo na linha de sucesso (o trecho
  *     funcional está coberto também em `reserva-da-assinatura-no-seam.test.ts`);
  *  3. o tipo `OrigemDaEscolha` e a explicação da tela incluem a origem nova;
@@ -18,18 +18,20 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { chamadaSemPrecoConta } from "@/lib/ai/budget/sem-preco";
+
 const fonte = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 
 describe("origem e motivo da reserva da assinatura (#6304)", () => {
-  it("sem-preco conhece a origem nova e não a conta como chamada sem preço", () => {
-    const semPreco = fonte("lib/ai/budget/sem-preco.ts");
-    expect(semPreco).toContain('ORIGENS_LEGITIMAS_SEM_PRECO = ["reserva_da_assinatura"]');
-    expect(semPreco).toMatch(/chamadaSemPrecoConta[\s\S]*ORIGENS_LEGITIMAS_SEM_PRECO\.some/);
-    expect(semPreco).toContain("FILTRO_DE_ORIGEM_FORA_DO_ALERTA");
-
-    const orcamento = fonte("lib/ai/budget/check.ts");
-    expect(orcamento).toContain("FILTRO_DE_ORIGEM_FORA_DO_ALERTA");
-    expect(orcamento).toMatch(/semPreco = semPreco\.or\(filtro\)/);
+  it("sem-preco conta a origem nova sem preço, como qualquer chamada cobrada por token", () => {
+    expect(
+      chamadaSemPrecoConta({
+        cost_cents: null,
+        status: "ok",
+        purpose: "agent_turn",
+        origem_da_escolha: "reserva_da_assinatura",
+      }),
+    ).toBe(true);
   });
 
   it("o seam grava origem própria e motivo na linha de sucesso", () => {
@@ -40,7 +42,10 @@ describe("origem e motivo da reserva da assinatura (#6304)", () => {
     expect(seam).toMatch(/motivoDaQuedaDaAssinatura\s*=\s*desfecho\?\.motivo/);
     expect(seam).toMatch(/origem\s*=\s*['"]reserva_da_assinatura['"]/);
     expect(seam).toContain("motivoDaQuedaQueCaiu()");
-    expect(seam).toMatch(/motivo_da_queda\)[\s\S]{0,300}\$25/);
+    // `preview_run_id` segue a ÚLTIMA coluna (as cercas leem `params.at(-1)`);
+    // o motivo entra logo antes dela, nos dois INSERT.
+    expect(seam).toMatch(/motivo_da_queda, preview_run_id\)[\s\S]{0,300}\$24, \$25\)/);
+    expect(seam).toMatch(/motivo_da_queda, preview_run_id\)\s*values \([^)]*\$20, \$14\)/);
   });
 
   it("o resolver conhece a origem e a explicação, e o dicionário fala espanhol", () => {

@@ -131,7 +131,7 @@ beforeEach(() => {
 });
 
 describe("a linha de sucesso da queda na reserva da assinatura (#6304)", () => {
-  it("sem-preco não trata a origem nova como furo de preço", () => {
+  it("sem-preco CONTA a origem nova sem preço: a reserva é cobrada por token", () => {
     expect(
       chamadaSemPrecoConta({
         cost_cents: null,
@@ -139,7 +139,7 @@ describe("a linha de sucesso da queda na reserva da assinatura (#6304)", () => {
         purpose: "agent_turn",
         origem_da_escolha: "reserva_da_assinatura",
       }),
-    ).toBe(false);
+    ).toBe(true);
     expect(
       chamadaSemPrecoConta({
         cost_cents: null,
