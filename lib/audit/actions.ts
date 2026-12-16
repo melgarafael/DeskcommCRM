@@ -1473,6 +1473,8 @@ export const AUDIT_ACTIONS = [
   "cadencia.required_fields_updated", "cadencia.sla_config_updated", "cadencia.sla_metrics_viewed",
   "cadencia.daily_digest_sent", "cadencia.daily_digest_preview",
   "cadencia.call_summarized", "cadencia.recommendations_generated",
+  "enrichment.provider_created", "enrichment.provider_updated", "enrichment.provider_deleted",
+  "enrichment.lead_enriched", "enrichment.bulk_enriched", "enriquecimento.bulk",
   "cadencia.deal_score_calculated", "cadencia.forecast_generated", "cadencia.adaptive_rule_triggered",
   "voz.ligacao_iniciada", "voz.ligacao_completada", "voz.resumo_gerado",
   "template.created", "template.updated", "template.deleted",
@@ -1583,6 +1585,22 @@ export const AUDIT_ACTIONS = [
   "voz_ia.script_criado",
   "voz_ia.script_atualizado",
   "voz_ia.script_removido",
+
+  // ── Vendas guiadas por IA (SE-012.1/2/3/5) ─────────────────────────────
+  // Acoes guiadas: o vendedor consultou a lista priorizada de proximas acoes
+  // com sugestoes via LLM. Audita a consulta, nao o conteudo das sugestoes.
+  "ia.acoes_guiadas_consultadas",
+  // Deal scoring: o score de um lead foi (re)calculado pela formula multi-fator.
+  // Metadata leva score e fatores; o batch leva a contagem.
+  "cadencia.deal_score_calculado",
+  "cadencia.deal_score_batch",
+  // Forecast: a previsao de receita do pipeline foi gerada para um mes.
+  "cadencia.forecast_gerado",
+  // Regras adaptativas: CRUD e execucao do motor de regras por engajamento.
+  "cadencia.regra_adaptativa_criada",
+  "cadencia.regra_adaptativa_atualizada",
+  "cadencia.regra_adaptativa_removida",
+  "cadencia.regra_adaptativa_executada",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */
