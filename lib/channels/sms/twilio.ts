@@ -204,6 +204,46 @@ export async function consultarNumero(
   return { estado: "inalcancavel", detalhe };
 }
 
+export type RecebimentoDoNumero = "apontado" | "outro_endereco" | "sem_resposta";
+
+/**
+ * Para onde o número entrega o SMS que chega (`sms_url`)? A tela de conexão
+ * pergunta isso ao abrir, porque o resultado do `apontarRecebimentoDoNumero` só
+ * existe na resposta da conexão: depois de recarregar a página, sem esta
+ * leitura, o cartão afirmaria que o número aponta para cá sem saber.
+ *
+ * - `apontado`: o `sms_url` do número é a URL deste CRM.
+ * - `outro_endereco`: a conta respondeu, e o número entrega noutro lugar (ou
+ *   em lugar nenhum).
+ * - `sem_resposta`: não deu para perguntar (rede, chave recusada, número que
+ *   sumiu). A tela não afirma nada nesse caso.
+ *
+ * Limite: número dentro de um Messaging Service recebe pela configuração do
+ * serviço, que esta leitura não vê; a tela segue dizendo isso no texto.
+ */
+export async function recebimentoDoNumero(
+  creds: SmsCredentials,
+  numeroId: string,
+  urlEsperada: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<RecebimentoDoNumero> {
+  if (!ACCOUNT_SID.test(creds.accountSid) || !NUMERO_ID.test(numeroId)) return "sem_resposta";
+  let res: Response;
+  try {
+    res = await fetchImpl(`${API_BASE}/Accounts/${creds.accountSid}/IncomingPhoneNumbers/${numeroId}.json`, {
+      method: "GET",
+      headers: { Authorization: autorizacao(creds) },
+      signal: AbortSignal.timeout(TETO_DE_ESPERA_MS),
+    });
+  } catch {
+    return "sem_resposta";
+  }
+  if (!res.ok) return "sem_resposta";
+  const json = (await res.json().catch(() => null)) as { sms_url?: unknown } | null;
+  if (!json) return "sem_resposta";
+  return typeof json.sms_url === "string" && json.sms_url.trim() === urlEsperada ? "apontado" : "outro_endereco";
+}
+
 export type AchadoDoNumero =
   | { ok: true; numeroId: string; numero: string; nome: string | null }
   | { ok: false; motivo: "credencial" | "numero_fora_da_conta" | "inalcancavel"; detalhe: string };

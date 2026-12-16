@@ -29,6 +29,7 @@
     { "id": "messages", "lane": "fornecedor", "col": 4, "type": "external", "label": "Messages.json From = número da conexão, To = telefone do contato; recusa traduzida em categoria (21610 STOP, 30034 sem registro A2P)" },
     { "id": "saude", "lane": "servidor", "col": 2, "type": "service", "label": "twilioAdapter.checkHealth — o número ainda existe na conta e a chave vale" },
     { "id": "midia", "lane": "servidor", "col": 2, "type": "service", "label": "twilioAdapter.fetchInboundMedia — MMS: a ingestão grava a referência sms-media:<MM>/<ME> (nunca a URL do payload); o worker media-persist baixa pela API na conta da conexão, segue o redirecionamento SEM a chave e só depois das guardas de rede, e guarda no bucket whatsapp-media" },
+    { "id": "recebimento", "lane": "servidor", "col": 2, "type": "route", "label": "GET /api/v1/channels/sms/recebimento — admin, módulo canal_sms; lê o sms_url do número na conta da conexão e compara com a URL desta conexão: true, false ou null (não deu para perguntar); pedido à parte para o estado da conexão não esperar o fornecedor" },
     { "id": "desconectar", "lane": "servidor", "col": 2, "type": "route", "label": "DELETE /api/v1/channel-sessions/[id] — devolve o SmsUrl do número antes de arquivar e gira o token do caminho" }
   ],
   "edges": [
@@ -51,6 +52,8 @@
     { "id": "e17", "from": "desconectar", "to": "sessao", "label": "archived_at, webhook_path_token novo" },
     { "id": "e18", "from": "ingestao", "to": "midia", "label": "media.persist_requested por foto do MMS (uma linha de messages por mídia)" },
     { "id": "e19", "from": "midia", "to": "sessao", "label": "conexaoDeSms: a conta e a chave da conexão, nunca as do webhook" },
+    { "id": "e21", "from": "aba", "to": "recebimento", "label": "ao abrir, sem conexão feita na visita: o cartão Receber as respostas" },
+    { "id": "e22", "from": "recebimento", "to": "apontar", "label": "GET IncomingPhoneNumbers/{PN}: sms_url" },
     { "id": "e20", "from": "midia", "to": "inbox", "label": "media_storage_path na mensagem; a tela e a IA leem a foto" }
   ]
 }

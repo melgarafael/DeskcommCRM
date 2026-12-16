@@ -24595,6 +24595,9 @@ export const DICIONARIO: Traducoes = {
   "O número já foi apontado para cá ao conectar. Se ele estiver num Messaging Service, cole a URL abaixo na integração do serviço, ou escolha “Defer to sender's webhook”.": {
     es: "El número ya se apuntó aquí al conectarlo. Si está en un Messaging Service, pega la URL de abajo en la integración del servicio, o elige “Defer to sender's webhook”.",
   },
+  "Para a resposta do cliente entrar no CRM, o número precisa entregar na URL abaixo (“A message comes in”, no painel da conta de SMS). Se ele estiver num Messaging Service, cole a URL na integração do serviço, ou escolha “Defer to sender's webhook”.": {
+    es: "Para que la respuesta del cliente entre en el CRM, el número debe entregar en la URL de abajo (“A message comes in”, en el panel de la cuenta de SMS). Si está en un Messaging Service, pega la URL en la integración del servicio, o elige “Defer to sender's webhook”.",
+  },
 
   // ─── motivo do cancelamento do follow-up (#4428) ──────────────────────────
   // O motivo da inscrição é gravado como TEXTO e mostrado pelo Dossiê via `t()`
