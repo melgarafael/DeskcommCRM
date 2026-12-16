@@ -51,6 +51,8 @@ describe("capabilities do canal intermediado", () => {
       // A confirmação por mensagem aqui é `delivered_at`, não `ack`: o sinal de
       // envio sem ack não roda neste canal.
       confirmaAckPorMensagem: false,
+      figurinha: false,
+      notaDeVideo: false,
     });
   });
 

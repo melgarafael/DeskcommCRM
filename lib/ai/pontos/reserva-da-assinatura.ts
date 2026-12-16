@@ -73,7 +73,7 @@
  */
 // O vocabulário mora em `./provedores.ts` (é dele que a união de provedores
 // com chave deriva); reexportado aqui para quem já importava de onde a política nasceu.
-import { FRASES_DE_SEM_SALDO } from "@/lib/agent-engine/queue/espera-de-saldo";
+import { FRASES_DE_SEM_SALDO } from "@/lib/agent-engine/queue/frases-de-sem-saldo";
 
 import { PROVEDOR_POR_ASSINATURA } from "./provedores";
 
@@ -135,17 +135,32 @@ const SINAIS_DE_EXPIRACAO: readonly RegExp[] = [
 ];
 
 /**
- * Sinais de janela de uso estourada NO CORPO da recusa. Existe porque o ChatGPT
- * por assinatura devolve a cota esgotada como HTTP 400 (#3371: "The ChatGPT
- * user has reached their Subscription Sharing usage limit") — o mesmo status de
- * um payload malformado —, e só a frase distingue os dois. A frase completa
- * casa por "usage limit"; não se casa "subscription sharing" sozinho, que
- * apareceria igual num 400 de configuração da conta. Comparados em caixa baixa.
+ * Sinais de janela de uso estourada no corpo da recusa (#3371).
+ *
+ * Existe porque o ChatGPT por assinatura devolve a cota esgotada como HTTP 400
+ * ("The ChatGPT user has reached their Subscription Sharing usage limit. Ask the
+ * user to try again after their usage limit resets or use an API key instead.")
+ * — o mesmo status de um payload malformado —, e só a frase distingue os dois.
+ *
+ * O casamento é ANCORADO na frase do produto, não em "usage limit" solto: um
+ * `usage limit` qualquer aparece em provedor OpenRouter-compatível, em aviso de
+ * workspace e em texto de configuração, e tratar esses 400 como cota estouraria
+ * duas coisas de uma vez — gastaria a reserva com o MESMO corpo recusado e
+ * esconderia o defeito do pedido de quem opera. As duas frases abaixo são as da
+ * mensagem inteira, inclusive a cauda que sobra quando o corpo vem cortado.
+ * Comparadas em caixa baixa, com `\s+` no lugar do espaço: o corpo pode chegar
+ * com quebra de linha no meio.
  */
-const SINAIS_DE_LIMITE_DE_USO: readonly RegExp[] = [
-  /usage[\s_-]*limits?/, // usage limit / usage_limit / Usage Limits
-  /limite[s]? de uso/,
+const SINAIS_DE_LIMITE_DE_USO_DA_ASSINATURA: readonly RegExp[] = [
+  /chatgpt user has reached their subscription sharing\s+usage limit/,
+  /ask the user to try again after their usage limit\s+resets/,
 ];
+
+/** O corpo diz que a ASSINATURA estourou a janela de uso? (ancorado, caixa baixa.) */
+function corpoDizLimiteDaAssinatura(detalhe: string | null | undefined): boolean {
+  const texto = (detalhe ?? "").toLowerCase();
+  return SINAIS_DE_LIMITE_DE_USO_DA_ASSINATURA.some((sinal) => sinal.test(texto));
+}
 
 /**
  * Traduz o desfecho de uma chamada da assinatura em motivo de queda.
@@ -179,10 +194,10 @@ export function classificarFalhaDaAssinatura(
   }
   if (status >= 500) return "falha_do_provedor";
   if (status >= 400) {
-    // O 4xx que não é de credencial: o corpo decide entre "cota estourada"
-    // (#3371) e "o pedido está errado". Sem o corpo, vale o defeito nosso.
-    const texto = (detalhe ?? "").toLowerCase();
-    return SINAIS_DE_LIMITE_DE_USO.some((sinal) => sinal.test(texto))
+    // O 4xx que não é de credencial: só o 400 do ChatGPT por assinatura tem
+    // significado próprio no corpo (#3371). Nos demais o status já é o defeito
+    // nosso, e um 422/404 não vira cota por causa de uma palavra.
+    return status === 400 && corpoDizLimiteDaAssinatura(detalhe)
       ? "limite_de_uso"
       : "erro_de_pedido";
   }

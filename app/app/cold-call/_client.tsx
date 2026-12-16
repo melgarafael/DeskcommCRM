@@ -48,6 +48,8 @@ import {
   type RoteiroDoFunil,
   type RoteirosDoFunil,
 } from "@/lib/cold-call/roteiros";
+import { IDIOMAS } from "@/lib/i18n/idiomas";
+import { traduzir } from "@/lib/i18n/dicionario";
 import { liberarSons, tocarAtendeu, tocarDiscando, tocarEncerrou, tocarRecusada } from "@/lib/cold-call/sons";
 import { GuiaDoColdCall, guiaJaVisto } from "./_guia";
 import {
@@ -79,6 +81,9 @@ import {
   XCircle,
 } from "@/lib/ui/icons";
 import { cn } from "@/lib/utils";
+
+// Todas as grafias que o nome de fábrica já teve na tela, em qualquer idioma.
+const NOMES_DE_FABRICA: ReadonlySet<string> = new Set(IDIOMAS.map((i) => traduzir(NOME_DO_ROTEIRO_PRINCIPAL, i)));
 
 interface Tentativa {
   resultado: ResultadoDaLigacao | null;
@@ -251,11 +256,12 @@ export function ColdCall() {
       ? { roteiros: dados.roteiros, padraoId: dados.roteiro_padrao_id ?? dados.roteiros[0]!.id }
       : roteirosDoFunil({ cold_call: { ativo: true, roteiro: dados?.roteiro ?? "" } });
     // O nome do roteiro de funil antigo é uma constante de lib/, que o t() da tela não alcança.
-    // Só o nome de fábrica é traduzido: o que a pessoa escreveu fica como ela escreveu.
+    // Só o nome de fábrica é traduzido: o que a pessoa escreveu fica como ela escreveu. Quem salvou
+    // antes noutro idioma gravou a tradução; ela também é reconhecida como nome de fábrica.
     return {
       ...lidos,
       roteiros: lidos.roteiros.map((r) =>
-        r.id === ID_DO_ROTEIRO_PRINCIPAL && r.nome === NOME_DO_ROTEIRO_PRINCIPAL ? { ...r, nome: t("Roteiro principal") } : r,
+        r.id === ID_DO_ROTEIRO_PRINCIPAL && NOMES_DE_FABRICA.has(r.nome) ? { ...r, nome: t("Roteiro principal") } : r,
       ),
     };
   }, [dados, t]);
@@ -697,7 +703,15 @@ function EditorDoRoteiro({
   const podeSalvar = lista.every((r) => r.nome.trim() && r.texto.trim());
 
   const salvar = useMutation({
-    mutationFn: () => apiClient.put("/api/v1/cold-call/roteiros", { roteiros: lista, roteiro_padrao_id: padraoId }),
+    mutationFn: () =>
+      apiClient.put("/api/v1/cold-call/roteiros", {
+        // O nome de fábrica sai da tela em outro idioma se o editor o mostrou traduzido; grava-se
+        // a constante, para que o nome salvo continue batendo com ela em qualquer idioma.
+        roteiros: lista.map((r) =>
+          r.id === ID_DO_ROTEIRO_PRINCIPAL && r.nome === t("Roteiro principal") ? { ...r, nome: NOME_DO_ROTEIRO_PRINCIPAL } : r,
+        ),
+        roteiro_padrao_id: padraoId,
+      }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: CHAVE });
       toast.success(t("Roteiros salvos."));
@@ -733,7 +747,21 @@ function EditorDoRoteiro({
 
   return (
     <Dialog open onOpenChange={(aberto) => !aberto && aoFechar()}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent
+        className={cn(
+          "max-w-2xl",
+          // No celular a barra de navegação de baixo (`nav[data-barra-inferior]`)
+          // é `fixed z-40` e cobre o rodapé deste diálogo, incluindo o botão
+          // Salvar. A reserva que a casca publica em `--rodape-ocupado`
+          // (`lib/ui/rodape-ocupado.tsx`) já inclui a área segura do iOS: o teto
+          // de altura desconta a faixa e o `top` recua metade dela para o
+          // diálogo continuar centralizado na área livre, o mesmo arranjo que a
+          // janela da conversa faz com `bottom`/`height`. Acima de `md` não há
+          // barra de baixo e nada muda.
+          "max-md:max-h-[calc(100dvh-2rem-var(--rodape-ocupado,0px))]",
+          "max-md:top-[calc(50%_-_var(--rodape-ocupado,0px)/2)]",
+        )}
+      >
         <DialogHeader>
           <DialogTitle>{t("Roteiros de cold call")}</DialogTitle>
         </DialogHeader>

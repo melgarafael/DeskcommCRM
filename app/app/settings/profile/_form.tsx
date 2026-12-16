@@ -65,6 +65,9 @@ export function ProfileForm({
   const [locale, setLocale] = useState<Locale | typeof SEM_PREFERENCIA_DE_IDIOMA>(initialLocale);
   const [timezone, setTimezone] = useState(initialTimezone);
   const [avatarUrl, setAvatarUrl] = useState(initialAvatarUrl ?? "");
+  // Upload and removal already persist the photo. Only an edit to the URL
+  // field should write it again, as another tab may have replaced the file.
+  const savedAvatar = useRef(avatarUrl);
   const [isPending, startTransition] = useTransition();
 
   // Estado PRÓPRIO do envio da foto, separado do "Salvar" do formulário: são duas
@@ -74,6 +77,7 @@ export function ProfileForm({
   const [removendoFoto, setRemovendoFoto] = useState(false);
   const [erroDaFoto, setErroDaFoto] = useState<string | null>(null);
   const arquivoRef = useRef<HTMLInputElement>(null);
+  const busy = isPending || enviandoFoto || removendoFoto;
 
   /** A frase que a pessoa lê para cada recusa NOMEADA da rota. */
   function mensagemDeRecusa(codigo: string | undefined, doServidor: string | undefined): string {
@@ -119,7 +123,8 @@ export function ProfileForm({
         return;
       }
       const json = (await resposta.json()) as { data?: { avatar_url?: string } };
-      setAvatarUrl(json.data?.avatar_url ?? "");
+      savedAvatar.current = json.data?.avatar_url ?? "";
+      setAvatarUrl(savedAvatar.current);
       toast.success(t("A foto foi atualizada."));
       // O menu do topo lê o usuário do layout do servidor: sem o refresh ele
       // continuaria com a foto antiga até a próxima navegação.
@@ -143,6 +148,7 @@ export function ProfileForm({
         setErroDaFoto(json?.error?.message ?? t("Não foi possível remover a foto."));
         return;
       }
+      savedAvatar.current = "";
       setAvatarUrl("");
       toast.success(t("A foto foi removida."));
       router.refresh();
@@ -155,11 +161,12 @@ export function ProfileForm({
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (busy) return;
     const parsed = profileSchema.safeParse({
       full_name: fullName || null,
       locale,
       timezone,
-      avatar_url: avatarUrl || null,
+      ...(avatarUrl !== savedAvatar.current ? { avatar_url: avatarUrl || null } : {}),
     });
     if (!parsed.success) {
       toast.error(t("Dados inválidos."));
@@ -167,12 +174,12 @@ export function ProfileForm({
     }
     startTransition(async () => {
       const r = await updateProfile(parsed.data);
-      if (r.ok) toast.success(t("Perfil atualizado."));
-      else toast.error(`${t("Erro")}: ${r.error}`);
+      if (r.ok) {
+        savedAvatar.current = avatarUrl;
+        toast.success(t("Perfil atualizado."));
+      } else toast.error(`${t("Erro")}: ${r.error}`);
     });
   }
-
-  const enviando = enviandoFoto || removendoFoto;
 
   return (
     <form onSubmit={handleSubmit} className="max-w-xl">
@@ -198,7 +205,7 @@ export function ProfileForm({
                 type="file"
                 accept={ACEITA}
                 className="sr-only"
-                disabled={enviando}
+                disabled={busy}
                 onChange={(e) => {
                   const arquivo = e.target.files?.[0];
                   if (arquivo) void enviarFoto(arquivo);
@@ -207,7 +214,7 @@ export function ProfileForm({
               <Button
                 type="button"
                 variant="outline"
-                disabled={enviando}
+                disabled={busy}
                 onClick={() => arquivoRef.current?.click()}
               >
                 {enviandoFoto ? t("Enviando…") : t("Enviar foto")}
@@ -216,7 +223,7 @@ export function ProfileForm({
                 <Button
                   type="button"
                   variant="ghost"
-                  disabled={enviando}
+                  disabled={busy}
                   onClick={() => void removerFoto()}
                 >
                   {removendoFoto ? t("Removendo…") : t("Remover foto")}
@@ -293,12 +300,11 @@ export function ProfileForm({
           <Label htmlFor="avatar_url">{t("Avatar URL")}</Label>
           <Input
             id="avatar_url"
-            // `text` e não `url`: o valor de uma foto ENVIADA é o caminho
-            // same-origin (`/api/v1/profile/avatar/…`), e a validação nativa de
-            // `type=url` recusaria o formulário inteiro ao salvar. Quem decide o
-            // que é URL válida é o `profileSchema`, que aceita os dois formatos.
+            // Native URL validation would reject the same-origin path of an
+            // uploaded photo. The profile schema validates manual edits.
             type="text"
             inputMode="url"
+            disabled={busy}
             placeholder="https://…"
             value={avatarUrl}
             onChange={(e) => setAvatarUrl(e.target.value)}
@@ -308,7 +314,7 @@ export function ProfileForm({
           </p>
         </div>
         <div className="flex sm:justify-end">
-          <Button type="submit" disabled={isPending} className="w-full sm:w-auto">
+          <Button type="submit" disabled={busy} className="w-full sm:w-auto">
             {isPending ? t("Salvando…") : t("Salvar")}
           </Button>
         </div>

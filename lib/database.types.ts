@@ -3830,6 +3830,7 @@ export type Database = {
           reminder_template_name: string | null;
           requires_confirmation: boolean;
           service_capacity: number | null;
+          teto_de_vagas_por_dia: number | null;
           service_enabled: boolean;
           service_publication_mode: string;
           service_revision: number;
@@ -3876,6 +3877,7 @@ export type Database = {
           reminder_template_name?: string | null;
           requires_confirmation?: boolean;
           service_capacity?: number | null;
+          teto_de_vagas_por_dia?: number | null;
           service_enabled?: boolean;
           service_publication_mode?: string;
           service_revision?: number;
@@ -3921,6 +3923,7 @@ export type Database = {
           reminder_template_name?: string | null;
           requires_confirmation?: boolean;
           service_capacity?: number | null;
+          teto_de_vagas_por_dia?: number | null;
           service_enabled?: boolean;
           service_publication_mode?: string;
           service_revision?: number;
@@ -5763,6 +5766,8 @@ export type Database = {
           provider: string;
           status: string;
           status_reason: string | null;
+          twilio_account_sid: string | null;
+          twilio_phone_number_sid: string | null;
           updated_at: string;
           wacalls_jid: string | null;
           wacalls_paired_at: string | null;
@@ -5811,6 +5816,8 @@ export type Database = {
           provider?: string;
           status?: string;
           status_reason?: string | null;
+          twilio_account_sid?: string | null;
+          twilio_phone_number_sid?: string | null;
           updated_at?: string;
           wacalls_jid?: string | null;
           wacalls_paired_at?: string | null;
@@ -5858,6 +5865,8 @@ export type Database = {
           provider?: string;
           status?: string;
           status_reason?: string | null;
+          twilio_account_sid?: string | null;
+          twilio_phone_number_sid?: string | null;
           updated_at?: string;
           wacalls_jid?: string | null;
           wacalls_paired_at?: string | null;

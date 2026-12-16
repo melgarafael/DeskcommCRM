@@ -7,26 +7,22 @@
  * CSV. A tela mostra quantos entraram e quantos já existiam no CRM, para o
  * operador não confundir "linhas da planilha" com "gente nesta campanha".
  */
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NovaCampanha } from "@/app/app/campaigns/new/_client";
 import { acrescentarEtiqueta, etiquetaDaLeva } from "@/lib/campanhas/leva-da-planilha";
 
-const estado = vi.hoisted(() => ({
-  previa: {
-    isPending: false,
-    mutate: vi.fn((_corpo: Record<string, unknown>) => undefined),
-    data: null as unknown,
-  },
-}));
+const post = vi.hoisted(() => vi.fn());
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (chave: string) => chave }));
-vi.mock("@/hooks/campanhas/useCampanhas", () => ({
+vi.mock("@/lib/api/client", () => ({ apiClient: { post } }));
+vi.mock("@/hooks/campanhas/useCampanhas", async (load) => ({
+  ...(await load<Record<string, unknown>>()),
   useCriarCampanha: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useModelosDaCampanha: () => ({ data: { modo: "text", modelos: [] }, isLoading: false }),
-  usePreviaDaAudiencia: () => estado.previa,
 }));
 vi.mock("@/hooks/channels/useChannelSessions", () => ({
   useChannelSessions: () => ({ data: [], isLoading: false }),
@@ -50,27 +46,70 @@ vi.mock("@/components/contacts/ImportContactsDialog", () => ({
   }: {
     open: boolean;
     etiquetaDaLeva?: string;
-    aoImportar?: (d: { importados: number; jaExistiam: number; etiqueta: string | null }) => void;
+    aoImportar?: (d: {
+      importados: number;
+      jaExistiam: number;
+      entraramNaLista: number;
+      etiqueta: string | null;
+    }) => void;
   }) =>
     open ? (
       <div data-testid="dialogo-da-planilha" data-etiqueta={etiquetaDaLeva ?? ""}>
         <button
           type="button"
           onClick={() =>
-            aoImportar?.({ importados: 7, jaExistiam: 2, etiqueta: etiquetaDaLeva ?? null })
+            // #6227 — 5 criados + 2 que já existiam e ganharam a etiqueta da leva:
+            // a tela conta os 7 que ENTRARAM, não só os 5 criados.
+            aoImportar?.({
+              importados: 5,
+              jaExistiam: 2,
+              entraramNaLista: 7,
+              etiqueta: etiquetaDaLeva ?? null,
+            })
           }
         >
           simular-importacao
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            aoImportar?.({
+              importados: 0,
+              jaExistiam: 0,
+              entraramNaLista: 1,
+              etiqueta: etiquetaDaLeva ?? null,
+            })
+          }
+        >
+          tag-existing
         </button>
       </div>
     ) : null,
 }));
 
 beforeEach(() => {
-  estado.previa.mutate.mockClear();
-  estado.previa.data = null;
+  post.mockReset().mockResolvedValue({
+    data: {
+      elegiveis: 42,
+      excluidos: 9,
+      motivos: { limit: 9 },
+      legenda: { limit: "acima do limite" },
+      truncado: true,
+    },
+  });
 });
 
+function renderCampaign() {
+  const client = new QueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <NovaCampanha />
+    </QueryClientProvider>,
+  );
+  return client;
+}
+
+const preview = () => fireEvent.click(screen.getByRole("button", { name: "Ver quantas pessoas" }));
 const campoDasEtiquetas = () =>
   screen.getByLabelText("Com alguma destas etiquetas") as HTMLInputElement;
 
@@ -100,7 +139,7 @@ describe("#5649 — a etiqueta da leva", () => {
 
 describe("#5649 — planilha direto no público da nova campanha", () => {
   it("o botão abre o diálogo de importação com a etiqueta da leva gerada", async () => {
-    render(<NovaCampanha />);
+    renderCampaign();
 
     expect(screen.queryByTestId("dialogo-da-planilha")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Carregar planilha CSV" }));
@@ -110,7 +149,7 @@ describe("#5649 — planilha direto no público da nova campanha", () => {
   });
 
   it("ao terminar, o recorte vira a etiqueta da leva e a tela conta quem entrou", async () => {
-    render(<NovaCampanha />);
+    renderCampaign();
     fireEvent.click(screen.getByRole("button", { name: "Carregar planilha CSV" }));
     const dialogo = await screen.findByTestId("dialogo-da-planilha");
     const etiqueta = dialogo.dataset.etiqueta!;
@@ -127,7 +166,7 @@ describe("#5649 — planilha direto no público da nova campanha", () => {
   });
 
   it("a prévia passa a consultar a etiqueta da leva, sem perder o que já estava digitado", async () => {
-    render(<NovaCampanha />);
+    renderCampaign();
     fireEvent.change(campoDasEtiquetas(), { target: { value: "vip" } });
 
     fireEvent.click(screen.getByRole("button", { name: "Carregar planilha CSV" }));
@@ -136,10 +175,58 @@ describe("#5649 — planilha direto no público da nova campanha", () => {
     fireEvent.click(screen.getByRole("button", { name: "simular-importacao" }));
     await waitFor(() => expect(campoDasEtiquetas().value).toBe(`vip,${etiqueta}`));
 
-    fireEvent.click(screen.getByRole("button", { name: "Ver quantas pessoas" }));
-    await waitFor(() => expect(estado.previa.mutate).toHaveBeenCalled());
-    expect(estado.previa.mutate.mock.calls[0]![0]).toMatchObject({
-      audience_filter: { com_alguma_tag: ["vip", etiqueta] },
+    preview();
+    await screen.findByText("42");
+    expect(post).toHaveBeenCalledWith(
+      "/api/v1/campaigns/preview",
+      expect.objectContaining({
+        audience_filter: expect.objectContaining({ com_alguma_tag: ["vip", etiqueta] }),
+      }),
+    );
+
+    // A second spreadsheet can tag existing contacts without inserting anyone.
+    fireEvent.click(screen.getByRole("button", { name: "tag-existing" }));
+    expect(campoDasEtiquetas().value).toBe(`vip,${etiqueta}`);
+    expect(screen.queryByText("42")).toBeNull();
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("new campaign audience preview", () => {
+  it("keeps the count when renaming but clears the full preview when the filter is removed", async () => {
+    renderCampaign();
+    fireEvent.change(campoDasEtiquetas(), { target: { value: "vip" } });
+    preview();
+    await screen.findByText("42");
+    fireEvent.change(screen.getByLabelText("Nome da campanha"), { target: { value: "Sale" } });
+    expect(screen.getByText("42")).toBeInTheDocument();
+    expect(screen.getByText("9 — acima do limite")).toBeInTheDocument();
+    expect(screen.getByText(/bateu o teto de 20\.000/)).toBeInTheDocument();
+
+    fireEvent.change(campoDasEtiquetas(), { target: { value: "" } });
+    expect(screen.getByRole("button", { name: "Ver quantas pessoas" })).toBeDisabled();
+    expect(screen.queryByText("42")).toBeNull();
+    expect(screen.queryByText("9 — acima do limite")).toBeNull();
+    expect(screen.queryByText(/bateu o teto de 20\.000/)).toBeNull();
+  });
+
+  it("discards a late response after a message change and allows a fresh preview", async () => {
+    const client = renderCampaign();
+    const pending = Promise.withResolvers<unknown>();
+    post.mockReturnValueOnce(pending.promise);
+    fireEvent.change(campoDasEtiquetas(), { target: { value: "vip" } });
+    preview();
+    await screen.findByText("Contando…");
+    fireEvent.change(screen.getByLabelText("Texto da mensagem"), {
+      target: { value: "Oi {{nome}}" },
     });
+    expect(screen.getByRole("button", { name: "Ver quantas pessoas" })).toBeEnabled();
+
+    pending.resolve({ data: { elegiveis: 15, excluidos: 0 } });
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    expect(screen.queryByText("15")).toBeNull();
+    preview();
+    await screen.findByText("42");
+    expect(post).toHaveBeenCalledTimes(2);
   });
 });

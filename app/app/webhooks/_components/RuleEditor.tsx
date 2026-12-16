@@ -81,6 +81,7 @@ import {
   type AutomationRuleRow,
 } from "@/hooks/webhooks/useAutomationRules";
 import { usePipelines, usePipelineStages, useWebhookSources } from "@/hooks/webhooks/useWebhookSources";
+import { useChannelSessions } from "@/hooks/channels/useChannelSessions";
 import {
   TRIGGER_LABELS,
   ACTION_LABELS,
@@ -625,6 +626,15 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
   const ehGatilhoDeNovoContato = triggerEvent === "lead.created";
   const ehGatilhoDoAniversario = triggerEvent === "contact.birthday";
   const ehGatilhoDoComentario = triggerEvent === GATILHO_COMENTARIO;
+  // #6317 — o gatilho de comentário só dispara se a assinatura do canal social
+  // pedir `comment.received`. A rota `/api/v1/channel-sessions` entrega, só para
+  // o canal social, a marca derivada da metadata (`webhook_social_desatualizado`);
+  // conexão criada antes do #6283 fica marcada até alguém clicar em
+  // "Ressincronizar webhook" em Conexões › Redes sociais. Só consulta nos
+  // gatilhos de comentário: nos outros a lista não é necessária.
+  const { data: sessoesDosCanais } = useChannelSessions({ enabled: ehGatilhoDoComentario });
+  const temConexaoSocialDesatualizada =
+    (sessoesDosCanais ?? []).some((canal) => canal.webhook_social_desatualizado === true);
   const camposDeData = camposDeDataDoNegocio(
     (pipelinesRes?.data ?? []).find((p) => p.id === configDaData.pipeline_id)?.settings ?? null,
   );
@@ -970,6 +980,17 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                 schema — uma regra sem palavra responderia até a reclamação. */}
             {ehGatilhoDoComentario ? (
               <div className="space-y-3 rounded-sm border border-border p-3">
+                {temConexaoSocialDesatualizada ? (
+                  <p
+                    role="note"
+                    className="rounded-md border border-destructive p-3 text-sm text-destructive"
+                  >
+                    <strong>{t("Ressincronize o webhook para receber comentários.")}</strong>{" "}
+                    {t(
+                      "Abra Conexões › Redes sociais e clique em “Ressincronizar webhook”.",
+                    )}
+                  </p>
+                ) : null}
                 <p className="text-sm text-muted-foreground">
                   {t(
                     "A automação roda quando alguém comentar um destes posts com uma destas palavras. Acentos e maiúsculas não importam.",
@@ -1514,6 +1535,7 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                 <CapacidadesDoSeletor.Provider value={capacidadesLigadas}>
                   <ActionConfigForm
                     action={action}
+                    triggerEvent={triggerEvent}
                     onChange={(next) =>
                       setActions((prev) => prev.map((a, i) => (i === idx ? next : a)))
                     }
@@ -1534,7 +1556,9 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                     as ações que regravam o lead: fechariam laço (#1528). */}
                 {(Object.keys(ACTION_LABELS) as ActionType[])
                   .filter((actionType) => !acoesQueFechamLaco(triggerEvent, [{ type: actionType }]).length)
-                  .filter((actionType) => acaoOferecida(actionType, modulosLigados))
+                  .filter((actionType) =>
+                    acaoOferecida(actionType, modulosLigados, triggerEvent, capacidadesLigadas),
+                  )
                   .map((actionType) => (
                     <SelectItem key={actionType} value={actionType}>
                       {t(ACTION_LABELS[actionType])}

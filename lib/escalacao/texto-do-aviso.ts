@@ -67,9 +67,16 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
 
 import { TETOS_DO_TEXTO_DO_LEAD, sanitizarTextoDoLead } from "./sanitizar-texto-do-lead";
+import { ROTULO_DE_ANONIMIZADO } from "./rotulo-de-anonimizado";
 
-/** O rótulo que a cascata de LGPD grava no nome do contato anonimizado. */
-export const ROTULO_DE_ANONIMIZADO = "Cliente Anonimizado";
+/**
+ * O rótulo que a cascata de LGPD grava no nome do contato anonimizado.
+ *
+ * Reexportado daqui porque era aqui que ele morava e os chamadores antigos
+ * importam deste caminho; a FONTE agora é `./rotulo-de-anonimizado`, que também
+ * alimenta o cartão da passagem sem arrastar o texto do aviso de caso (#6093).
+ */
+export { ROTULO_DE_ANONIMIZADO };
 
 export interface AvisoDeCaso {
   /** O nome da marca já resolvido por `marcaDaSaida(orgId)`. */

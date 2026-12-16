@@ -142,6 +142,9 @@ export const ORIGENS_EM_QUE_A_IA_ENTREGA: readonly OrigemDaPassagem[] = [
   "sentimento",
   "mcp_externo",
   "runtime_nativo",
+  // A assinatura caiu e não há reserva: a IA entregou porque não conseguiu
+  // responder, e quem assume é o destino configurado para handoff (#3371).
+  "assinatura_sem_reserva",
   "legado_pedido",
   "legado_juridico",
   "legado_etapa",
@@ -199,8 +202,7 @@ export type ConversaDaEntrega = {
  * "Sem linha não é pausado", no topo deste arquivo).
  */
 export type DisponibilidadeDoDestino =
-  | { disponivel: true }
-  | { disponivel: false; motivo: "pausado" | "fora_do_horario" };
+  { disponivel: true } | { disponivel: false; motivo: "pausado" | "fora_do_horario" };
 
 /**
  * O QUE a decisão precisa do mundo. Cada motor entrega a sua implementação —
@@ -311,7 +313,8 @@ export async function entregarAoDonoDoHandoff(
   // 3. A conversa. Com dono humano, a IA não rouba atendimento de pessoa.
   const conversa = await porta.lerConversa(ids.organizationId, ids.conversationId);
   if (!conversa) return { entregue: false, motivo: "sem_conversa", descartes: [] };
-  if (temDonoHumano(conversa)) return { entregue: false, motivo: "conversa_com_dono", descartes: [] };
+  if (temDonoHumano(conversa))
+    return { entregue: false, motivo: "conversa_com_dono", descartes: [] };
 
   // 4. As linhas que a resolução lê. Conversa órfã não tem nenhuma das duas.
   const [negocio, contato] = conversa.contact_id
@@ -375,7 +378,12 @@ export async function entregarAoDonoDoHandoff(
     if (destino.motivo === "fallback_rodizio") {
       const erro = await porta.enfileirarNoRodizio(ids.organizationId, ids.conversationId);
       if (erro !== null) {
-        return { entregue: false, motivo: "falha_ao_enfileirar", descartes: destino.descartes, erro };
+        return {
+          entregue: false,
+          motivo: "falha_ao_enfileirar",
+          descartes: destino.descartes,
+          erro,
+        };
       }
       return {
         entregue: true,

@@ -112,10 +112,16 @@ const gravadas = async () =>
   (await pool.query("select external_id from messages where organization_id=$1 order by external_id", [ORG])).rows.map(
     (r: { external_id: string }) => r.external_id,
   );
+/**
+ * O arquivo de ERRO, que é o que este arquivo mede. A entrega com mensagem
+ * recebida também nasce arquivada como `received` antes de processar (#6301), e
+ * a que terminou fecha `processed`: essa linha é a rede da retomada, conferida
+ * em `webhook-meta-retoma-entrada-interrompida.test.ts`.
+ */
 const arquivadas = async () =>
   (
     await pool.query(
-      "select status, error_message, raw_body, valid_signature, provider from webhook_events_log where organization_id=$1",
+      "select status, error_message, raw_body, valid_signature, provider from webhook_events_log where organization_id=$1 and status = 'error'",
       [ORG],
     )
   ).rows;
@@ -161,6 +167,10 @@ describe("mensagem do cliente", () => {
     expect((await entregar(corpo)).corpo.outcomes).toEqual(["duplicate"]);
     expect(await gravadas()).toEqual(["wamid.A"]);
     expect(await arquivadas()).toEqual([]);
+    // A linha da entrega aceita (#6301): fechada pela que terminou, e a reentrega
+    // cai na mesma (id derivado do corpo).
+    const aceitas = await pool.query("select status from webhook_events_log where organization_id=$1", [ORG]);
+    expect(aceitas.rows).toEqual([{ status: "processed" }]);
   });
 
   it.each([

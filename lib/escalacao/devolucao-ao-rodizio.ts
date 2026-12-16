@@ -127,9 +127,10 @@ export const SENT_VIA_DA_EQUIPE = ["user", "crm", "external_device"] as const;
  * Tipos que NÃO são fala: reação de emoji e aviso do próprio canal. Reação sai
  * com `sent_via = 'user'` (é o atendente quem reage) e segurava a conversa;
  * aviso de sistema sai com `external_device` e fazia o mesmo. Nenhum dos dois é
- * alguém respondendo ao cliente.
+ * alguém respondendo ao cliente. A devolução ao automático usa a mesma lista
+ * (#6303): `ultimaMensagem` em retomada-ao-devolver.ts e `runRetomadaAoDevolver`.
  */
-const TIPOS_QUE_NAO_SAO_FALA = ["reaction", "system"] as const;
+export const TIPOS_QUE_NAO_SAO_FALA = ["reaction", "system"] as const;
 
 /** Os mesmos tipos no formato do filtro `in` do PostgREST: `(reaction,system)`. */
 export const TIPOS_QUE_NAO_SAO_FALA_FILTRO = `(${TIPOS_QUE_NAO_SAO_FALA.join(",")})`;
