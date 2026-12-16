@@ -26,6 +26,7 @@ import { useT } from "@/hooks/i18n/useT";
 import { ChannelAiAccess } from "./ChannelAiAccess";
 import { FunilDeEntradaDoNumero } from "./FunilDeEntradaDoNumero";
 import { RenomearConexao } from "./RenomearConexao";
+import { ConfirmarPausaDoCanal } from "./ConfirmarPausaDoCanal";
 
 type Webhook = {
   status:
@@ -147,6 +148,8 @@ export function RedesSociaisClient() {
   );
   const [excluding, setExcluding] = useState<Orphaned | null>(null);
   const [confirmandoDesvincular, setConfirmandoDesvincular] = useState(false);
+  /** Conta esperando a confirmação de pausa (#6217). Retomar não passa por aqui. */
+  const [pausaParaConfirmar, setPausaParaConfirmar] = useState<Account | null>(null);
   const load = () => query.refetch();
   async function togglePausado(account: Account) {
     if (!account.channel) return;
@@ -438,7 +441,13 @@ export function RedesSociaisClient() {
                     <Button
                       variant="outline"
                       disabled={!!busy}
-                      onClick={() => void togglePausado(account)}
+                      onClick={() => {
+                        if (canalDesativado(account.channel?.metadata)) {
+                          void togglePausado(account);
+                        } else {
+                          setPausaParaConfirmar(account);
+                        }
+                      }}
                     >
                       {canalDesativado(account.channel.metadata) ? t("Retomar") : t("Pausar")}
                     </Button>
@@ -655,6 +664,21 @@ export function RedesSociaisClient() {
               </AlertDialogFooter>
             </AlertDialogContent>
           </AlertDialog>
+          <ConfirmarPausaDoCanal
+            aberto={!!pausaParaConfirmar}
+            nomeDoCanal={
+              pausaParaConfirmar
+                ? nomeInterno(pausaParaConfirmar) || pausaParaConfirmar.username
+                : ""
+            }
+            ocupado={!!pausaParaConfirmar && busy === pausaParaConfirmar.id}
+            onCancelar={() => setPausaParaConfirmar(null)}
+            onConfirmar={() => {
+              const conta = pausaParaConfirmar;
+              setPausaParaConfirmar(null);
+              if (conta) void togglePausado(conta);
+            }}
+          />
         </>
       )}
     </div>
