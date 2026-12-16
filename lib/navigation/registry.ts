@@ -2,6 +2,7 @@ import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 import { type Role } from "@/lib/auth/types";
 import {
+  ArrowSquareOut,
   Bell,
   BookOpen,
   Brain,
@@ -19,6 +20,7 @@ import {
   FlowArrow,
   Funnel,
   Gauge,
+  Globe,
   Inbox,
   Kanban,
   Key,
@@ -60,10 +62,15 @@ import type { ModuloOpcional } from "@/lib/instalacao/modulos";
 import type { CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 import type { ModuloNaTela } from "@/lib/extensions/modulos-na-tela";
 
+import {
+  ferramentasVisiveis,
+  slugDaFerramenta,
+} from "./ferramentas-externas";
 import { destinosDaInterface, type InterfaceSettings } from "./interface";
 export { NAV_GROUPS, GRUPO_NO_RODAPE } from "./catalogo";
 export type { NavGroup, NavGroupId } from "./catalogo";
 const ICONS = {
+  ArrowSquareOut,
   Bell,
   BookOpen,
   Brain,
@@ -81,6 +88,7 @@ const ICONS = {
   FlowArrow,
   Funnel,
   Gauge,
+  Globe,
   Inbox,
   Kanban,
   Key,
@@ -111,6 +119,8 @@ const ICONS = {
 };
 export interface NavDestination extends Omit<NavMetadata, "icon"> {
   icon: PhosphorIcon;
+  /** Item de outro sistema que abre em nova aba — o Sidebar usa `<a>`, nunca `<Link>`. */
+  externo?: boolean;
 }
 export const NAV_DESTINATIONS: NavDestination[] = NAV_CATALOG.map((d) => ({
   ...d,
@@ -163,6 +173,32 @@ export function destinosDosModulosConectados(
   return destinos;
 }
 
+/**
+ * Ferramentas externas configuradas pela empresa (#6197), no MESMO grupo gerado dos módulos: link
+ * abre o endereço em nova aba; iframe aponta para `/app/ferramenta/<slug>` e a rota desenha a
+ * moldura segura. Filtrado pelo papel mínimo — item sem permissão continua escondido. Sem lista,
+ * devolve `[]`, e as projeções ficam idênticas às de antes.
+ */
+export function destinosDasFerramentasExternas(
+  settings: InterfaceSettings | undefined,
+  isPlatformAdmin: boolean,
+  role: Role | null,
+): NavDestination[] {
+  const ferramentas = ferramentasVisiveis(settings?.ferramentas_externas, isPlatformAdmin, role);
+  return ferramentas.map((f) => {
+    const externo = f.modo === "link";
+    return {
+      href: externo ? f.url : `/app/ferramenta/${slugDaFerramenta(f.nome)}`,
+      label: f.nome,
+      description: "Ferramenta externa",
+      icon: externo ? ICONS.ArrowSquareOut : ICONS.Globe,
+      group: GRUPO_DOS_MODULOS.id,
+      sidebar: true,
+      ...(externo ? { externo: true } : {}),
+    };
+  });
+}
+
 /** Projeção do sidebar: só o uso diário, agrupado, sem grupo vazio. */
 export function sidebarGroups(
   isPlatformAdmin: boolean,
@@ -188,8 +224,12 @@ export function sidebarGroups(
       g.items.length > 0 ||
       (g.group.hub && NAV_DESTINATIONS.some((d) => d.group === g.group.id && visible.has(d.href))),
   );
-  // Grupo gerado, no fim: sem módulo conectado nada é acrescentado e a saída é a de sempre.
-  const itensDosModulos = destinosDosModulosConectados(modulosConectados);
+  // Grupo gerado, no fim: sem módulo conectado nem ferramenta externa nada é acrescentado e a
+  // saída é a de sempre.
+  const itensDosModulos = [
+    ...destinosDosModulosConectados(modulosConectados),
+    ...destinosDasFerramentasExternas(settings, isPlatformAdmin, role),
+  ];
   if (itensDosModulos.length > 0) grupos.push({ group: GRUPO_DOS_MODULOS, items: itensDosModulos });
   return grupos;
 }
@@ -236,6 +276,9 @@ export function searchable(
     destinosDaInterface(settings, isPlatformAdmin, role, modulos, capacidades).map((d) => d.href),
   );
   const base = NAV_DESTINATIONS.filter((d) => visible.has(d.href));
-  const itensDosModulos = destinosDosModulosConectados(modulosConectados);
+  const itensDosModulos = [
+    ...destinosDosModulosConectados(modulosConectados),
+    ...destinosDasFerramentasExternas(settings, isPlatformAdmin, role),
+  ];
   return itensDosModulos.length > 0 ? [...base, ...itensDosModulos] : base;
 }

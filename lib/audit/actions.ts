@@ -653,6 +653,7 @@ export const AUDIT_ACTIONS = [
   "pipeline.negocios_removidos",
   "system.update_requested",
   "system.update_finished",
+  "system.update_window_missed",
   // IA 360 · wave 2 — o retorno agendado deixou de ser exclusividade do motor e
   // virou capacidade configurável. `followup_enrollment.*` é o motor de FLUXOS;
   // estas duas são a PROMESSA avulsa (cron_jobs), que é outra coisa e precisava

@@ -11,8 +11,8 @@ do outro lado. O aviso sugere evitar palavras que aparecem em menus e saudaçõe
 automáticas, como desconto, atendente, responsável ou dono. A doc do agente
 repete a mesma nota.
 
-O casamento por substring e o disparo da palavra configurada diante do menu de
-robô continuam como estavam. Aplicar a guarda de robô também à palavra
-configurada é decisão do mantenedor na issue #6233.
+O casamento por substring continua como estava. A guarda de robô passou a valer
+também para a palavra configurada na #6390, que ajustou a frase do aviso (ver o
+item dela).
 
 Contribuição de @webtecnica, a partir da issue #6233.
