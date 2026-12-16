@@ -334,6 +334,13 @@ export const CHANNEL_PROVIDER_ZERNIO: ChannelProvider = "zernio";
  * pergunta se há entrada aceita a reprocessar SEM escrever o nome do canal.
  */
 export const CANAIS_QUE_RESPONDEM_ANTES: readonly string[] = [CHANNEL_PROVIDER_ZERNIO];
+/**
+ * Os canais cuja linha `received` e aceita no arquivo de webhook o
+ * `webhook-replay` retoma: os que respondem antes, e o oficial da Meta, que
+ * arquiva a entrega com mensagem antes de processar (#6301). O piso ocioso do
+ * cron lê esta lista para saber se há linha a retomar.
+ */
+export const CANAIS_RETOMADOS_PELO_REPLAY: readonly string[] = [...CANAIS_QUE_RESPONDEM_ANTES, CHANNEL_PROVIDER_META];
 /** Parceiro que espelha a Cloud API — canal opcional da instalação, desligado por padrão. */
 export const CHANNEL_PROVIDER_DATAFY: ChannelProvider = "datafy";
 /** Chamada de voz WhatsApp (spec 18). Não transporta mensagem — ver abaixo. */

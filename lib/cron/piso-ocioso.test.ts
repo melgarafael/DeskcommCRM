@@ -14,7 +14,7 @@ import { join } from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { CANAIS_QUE_RESPONDEM_ANTES } from "@/lib/channels/capabilities";
+import { CANAIS_QUE_RESPONDEM_ANTES, CANAIS_RETOMADOS_PELO_REPLAY } from "@/lib/channels/capabilities";
 
 import {
   type BancoDoPortao,
@@ -95,8 +95,10 @@ describe("portão do piso ocioso", () => {
     // O filtro de canal vem por parâmetro (o nome não sai de lib/channels/): sem
     // ele, a captação por webhook, que grava `received` com assinatura válida e
     // nunca fecha a linha, manteria o replay rodando a cada minuto.
-    expect(parametros[1]).toEqual([[...CANAIS_QUE_RESPONDEM_ANTES]]);
+    expect(parametros[1]).toEqual([[...CANAIS_RETOMADOS_PELO_REPLAY]]);
+    // Os que respondem antes continuam na lista; o oficial da Meta entra (#6301).
     expect(CANAIS_QUE_RESPONDEM_ANTES.length).toBeGreaterThan(0);
+    for (const canal of CANAIS_QUE_RESPONDEM_ANTES) expect(CANAIS_RETOMADOS_PELO_REPLAY).toContain(canal);
   });
 
   it("uma consulta responde por todos os recursos", async () => {
