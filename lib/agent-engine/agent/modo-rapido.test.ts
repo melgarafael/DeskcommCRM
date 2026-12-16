@@ -5,7 +5,6 @@ import {
   carregarModoRapidoDoCanal,
   descricaoDoEnvioNoModoRapido,
   modoRapidoNoMetadata,
-  pausaEntreBolhasMs,
   raciocinioDoModoRapido,
   valorLigaOModoRapido,
 } from './modo-rapido';
@@ -70,24 +69,6 @@ describe('raciocinioDoModoRapido', () => {
   });
   it("ligado pede reasoning 'none'", () => {
     expect(raciocinioDoModoRapido(true)).toEqual({ reasoning: 'none' });
-  });
-});
-
-describe('pausaEntreBolhasMs', () => {
-  it('desligado, sem knobs: a fórmula de sempre (1200 + até 800)', () => {
-    expect(pausaEntreBolhasMs(undefined, false, () => 0)).toBe(1200);
-    expect(pausaEntreBolhasMs(null, false, () => 0.5)).toBe(1600);
-  });
-
-  it('desligado, com knobs da conexão: throttle + sorteio até o jitter', () => {
-    expect(pausaEntreBolhasMs({ throttleMs: 2000, jitterMaxMs: 1000 }, false, () => 0.5)).toBe(2500);
-  });
-
-  it('ligado: pausa 0, mesmo com knobs altos, e não sorteia', () => {
-    const aleatorio = vi.fn(() => 0.9);
-    expect(pausaEntreBolhasMs({ throttleMs: 5000, jitterMaxMs: 3000 }, true, aleatorio)).toBe(0);
-    expect(pausaEntreBolhasMs(undefined, true, aleatorio)).toBe(0);
-    expect(aleatorio).not.toHaveBeenCalled();
   });
 });
 

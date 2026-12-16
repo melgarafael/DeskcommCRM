@@ -84,20 +84,6 @@ export function raciocinioDoModoRapido(ligado: boolean): { reasoning?: 'none' } 
   return ligado ? { reasoning: 'none' } : {};
 }
 
-/**
- * Pausa entre duas bolhas do MESMO envio. Desligado = a fórmula de sempre
- * (`throttle_ms` + sorteio até `jitter_max_ms` da conexão, defaults 1200/800).
- * Ligado = 0.
- */
-export function pausaEntreBolhasMs(
-  knobs: { throttleMs?: number; jitterMaxMs?: number } | null | undefined,
-  modoRapido: boolean,
-  aleatorio: () => number = Math.random,
-): number {
-  if (modoRapido) return 0;
-  return (knobs?.throttleMs ?? 1200) + Math.floor(aleatorio() * (knobs?.jitterMaxMs ?? 800));
-}
-
 /** A frase que o modo rápido acrescenta à descrição do `send_message`. */
 export const FRASE_DO_ENVIO_NO_MODO_RAPIDO =
   ' Para responder mais rápido: se neste turno você também vai registrar algo no CRM (atualizar o negócio ou a ' +

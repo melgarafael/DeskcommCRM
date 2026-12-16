@@ -262,6 +262,11 @@ import { adiadoPorJanela } from '../pacing/adiados-da-janela';
 import { loadChannelKnobs } from '../pacing/store';
 import { avisarJanelaFechada, resolverAvisoDeJanela } from '../pacing/aviso-de-janela';
 import { resolveConversationTurn, type TurnAgentResolution } from './resolve-turn-agent';
+import {
+  carregarModoRapidoDoCanal,
+  descricaoDoEnvioNoModoRapido,
+  raciocinioDoModoRapido,
+} from './modo-rapido';
 import { gravarAgenteDoTurno } from './aderencia-da-conversa';
 import {
   SEQ_DA_PASSAGEM_AO_CLIENTE,
@@ -2272,6 +2277,11 @@ export interface AgentTurnInput {
     registrar: (fase: "gerada" | "parcial", candidata: number) => Promise<void>;
   };
   resolvedAgent?: TurnAgentResolution;
+  /**
+   * Modo rápido da conexão (`modo-rapido.ts`), quando quem chama já o leu (o
+   * handler lê antes de rotear). Ausente = o turno lê da conexão, uma vez.
+   */
+  modoRapido?: boolean;
   /** número (channel_sessions.id do CRM) — chave da serialização anti-ban do envio. */
   channelSessionId: string;
   /** conversa do CRM — destino do send_message. */
@@ -3325,6 +3335,13 @@ async function executarTurnoDoAgente(
     return;
   }
 
+  // MODO RÁPIDO da conexão (`modo-rapido.ts`): lido UMA vez por turno, antes do
+  // roteador (que também o usa). A prévia não tem conexão, e o follow-up não tem
+  // ninguém esperando na tela: nos dois, sempre desligado (nem lê).
+  const modoRapido = preview || job?.kind === 'followup_turn'
+    ? false
+    : input.modoRapido ?? await carregarModoRapidoDoCanal(pool, tenantId, input.channelSessionId);
+  if (modoRapido) runLog.info('modo rápido da conexão ligado neste turno');
   const routed = preview
     ? { config: preview.agent, routerId: null, intentName: null, confidence: null, outcome: 'preview' }
     : input.resolvedAgent ?? await resolveConversationTurn(pool, deps.llmCfg, {
@@ -3332,6 +3349,7 @@ async function executarTurnoDoAgente(
         channelSessionId: input.channelSessionId,
         conversationId: input.conversationId,
         inbound: liveJob().kind === 'inbound_turn',
+        ...(modoRapido ? { modoRapido } : {}),
       }, { log: runLog, jev: deps.jev });
   // A21 — rede com limite próprio (TikTok): UMA mensagem de texto por turno, sem dividir em
   // bolhas (cada bolha gastaria uma das 10 respostas da janela) e com as fotos sem legenda.
@@ -4703,6 +4721,8 @@ async function executarTurnoDoAgente(
               (deps.clock?.() ?? new Date()).toISOString(), fusoDaOrg,
             ),
             ...argsAux(deps.knobs.promiseSemantic?.model),
+            // Modo rápido: a conferência roda, sem pensar antes do veredito.
+            ...raciocinioDoModoRapido(modoRapido),
           },
           { ...(deps.registry !== undefined ? { registry: deps.registry } : {}), log: runLog },
         ),
@@ -6077,8 +6097,12 @@ async function executarTurnoDoAgente(
                 // mensagens físicas. Lê os knobs da CONEXÃO (throttle_ms + jitter_max_ms,
                 // 0499) e não o literal: desde a 0010 os dois já são configuração por
                 // número, e o call site estava cravando `1200 + rand*800` ignorando-a.
-                (pacingDoTurno?.knobs.throttleMs ?? 1200) +
-                Math.floor(Math.random() * (pacingDoTurno?.knobs.jitterMaxMs ?? 800));
+                // Modo rápido da conexão (`modo-rapido.ts`): pausa 0 entre bolhas, só
+                // nas conexões com `metadata.modo_rapido === true`.
+                modoRapido
+                  ? 0
+                  : (pacingDoTurno?.knobs.throttleMs ?? 1200) +
+                    Math.floor(Math.random() * (pacingDoTurno?.knobs.jitterMaxMs ?? 800));
               // A FRONTEIRA do envio (#4370, migration 9407): o `seq` da 1ª bolha
               // que este `send_message` vai emitir. `seq` ainda não avançou (quem
               // avança é o `enviar` abaixo, uma vez por mensagem física), então
@@ -7127,6 +7151,11 @@ async function executarTurnoDoAgente(
   if (rawTools.send_message) {
     rawTools.send_message = {
       ...rawTools.send_message,
+      // Modo rápido da conexão: uma frase a mais pedindo o envio no mesmo passo
+      // das ferramentas que só registram no CRM. Desligado, a descrição é a mesma.
+      ...(modoRapido && typeof rawTools.send_message.description === 'string'
+        ? { description: descricaoDoEnvioNoModoRapido(rawTools.send_message.description, true) }
+        : {}),
       inputSchema: AGENT_TOOL_DEFS.send_message.inputSchema.extend({
         ...(vozParaEsteTurno?.agenteDecide === true ? CAMPO_FALAR : {}),
         ...(modoDaParada !== 'off' && paradaElegivel ? CAMPO_ENCERRA_TURNO : {}),
@@ -7967,6 +7996,11 @@ async function executarTurnoDoAgente(
     // `lib/ai/pontos/registro.ts`. `inbound_turn` e `case_reply_turn` seguem em
     // `agent_turn`; a prévia, em `agent_preview`.
     const escreveFollowup = !preview && job !== null && job.kind === 'followup_turn';
+    // Modo rápido da conexão (`modo-rapido.ts`): o turno de RESPOSTA (e a correção
+    // dele) sem raciocínio antes de responder. Follow-up e prévia já chegam aqui com
+    // o modo desligado; o fechamento (checkpoint) segue no padrão do modelo.
+    // Desligado = objeto vazio.
+    const raciocinioDoTurno = raciocinioDoModoRapido(modoRapido);
     // QUEM vai receber a mídia nativa. No follow-up com escolha no painel, é o
     // modelo do painel — montar a parte para o do agente mandaria a foto a um
     // modelo que talvez não a enxergue, e o provedor recusaria o follow-up
@@ -8090,6 +8124,7 @@ async function executarTurnoDoAgente(
         // Literais no próprio `purpose:`, de propósito: é aqui que a cerca de
         // completude do registro procura quem emite cada ponto.
         purpose: preview ? 'agent_preview' : escreveFollowup ? 'followup_turn' : 'agent_turn',
+        ...raciocinioDoTurno,
         system,
         messages: openingMessages,
         tools,
@@ -8289,6 +8324,7 @@ async function executarTurnoDoAgente(
             preview,
           }),
           purpose: preview ? 'agent_preview' : 'agent_turn',
+          ...raciocinioDoTurno,
           system,
           messages: [...openingMessages, ...turn.result.responseMessages, pedidoDeCorrecao],
           tools,
@@ -9228,6 +9264,13 @@ export function createInboundTurnHandler(deps: InboundTurnDeps) {
         apresentacaoVetada = { proximaSeq: resumedPresentation.nextSeq };
       }
     }
+    // Modo rápido da conexão (`modo-rapido.ts`): lido UMA vez aqui, antes do
+    // roteador, e entregue ao turno para ele não ler de novo.
+    const modoRapido = await carregarModoRapidoDoCanal(
+      pool,
+      job.organization_id,
+      payload.channel_session_id,
+    );
     const resolvedAgent = await resolveConversationTurn(pool, deps.llmCfg, {
       tenantId: job.organization_id,
       leadId: job.contact_id,
@@ -9236,6 +9279,7 @@ export function createInboundTurnHandler(deps: InboundTurnDeps) {
       channelSessionId: payload.channel_session_id,
       // No teto do visitante anônimo não há sinal: o roteador escolhe sem classificar (sem gasto).
       inbound: !tetoDoAnonimo,
+      ...(modoRapido ? { modoRapido } : {}),
     }, { log: deps.log, jev: deps.jev });
     const operationAgent = resolvedAgent.config;
     if (operationAgent?.operationMode === 'assisted') {
@@ -9312,6 +9356,7 @@ export function createInboundTurnHandler(deps: InboundTurnDeps) {
     await anotarUltimaInboundVista(pool, alvo);
     await runAgentTurn(deps, job, pool, ctx, {
       resolvedAgent,
+      modoRapido,
       channelSessionId: payload.channel_session_id,
       conversationId: payload.conversation_id,
       inboundMessageId: payload.inbound_message_id,

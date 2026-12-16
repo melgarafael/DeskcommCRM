@@ -201,6 +201,10 @@ describe("fiação — a espera humana é paga UMA vez por turno", () => {
     expect(janela).toMatch(/const jitter = \(\) =>/);
     expect(janela).toMatch(/pacingDoTurno\?\.knobs\.throttleMs \?\? 1200/);
     expect(janela).toMatch(/Math\.floor\(Math\.random\(\) \* \(pacingDoTurno\?\.knobs\.jitterMaxMs \?\? 800\)\)/);
+    // A ÚNICA saída sem pausa é o modo rápido da conexão (`agent/modo-rapido.ts`),
+    // opt-in por `channel_sessions.metadata.modo_rapido === true`. Qualquer outro
+    // atalho para 0 afrouxaria o anti-ban de todos os números.
+    expect(janela).toMatch(/const jitter = \(\) =>[\s\S]*?modoRapido\s*\?\s*0\s*:\s*\(pacingDoTurno\?\.knobs\.throttleMs \?\? 1200\)/);
     expect(janela).toContain("sendInBubbles(texto, {");
     // Issue #654: a pausa humana saiu daqui. Ela era paga no `antesDaPrimeira`, que
     // rodava dentro do callback `send` — isto é, com o `pg_advisory_xact_lock` do
