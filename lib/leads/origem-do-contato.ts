@@ -40,7 +40,88 @@ export const ORIGEM_AGENDA_DO_CELULAR = "whatsapp_agenda";
 /** As chaves que respondem "de onde veio", antes de cair na coluna `source`. */
 const CHAVES_DA_ORIGEM = ["utm_source", "ad_platform"] as const;
 
+/**
+ * A TAXONOMIA DO TIPO DE ORIGEM do contato (gap G12 — "sem a classificação
+ * CTWA/Orgânico/Direto/Desconhecido"). Responde a pergunta que os quatro níveis
+ * abaixo NÃO respondem: eles dizem *qual campanha/conjunto/anúncio*, mas não
+ * *que CANAL trouxe o primeiro toque*. Os níveis ficam vazios num clique-para-
+ * WhatsApp comum (o anúncio não passa por URL nenhuma) — e é justo ali que o
+ * operador mais precisa saber "isto veio de anúncio ou de um post orgânico?".
+ *
+ * É um VOCABULÁRIO FECHADO de quatro tipos, e a regra mora num lugar só,
+ * agnóstica de provider (doutrina de restrição de canal): quem decide é este
+ * arquivo, a partir de dois fatos que a gravação JÁ produz — nenhum campo novo
+ * é inventado aqui, nem no jsonb:
+ *
+ *   - `ctwa`          — clique-para-WhatsApp de ANÚNCIO PAGO: `ad_platform`
+ *     é `meta_ads`/`google_ads` e o clique NÃO foi capturado numa página
+ *     (o `ad_click_source` é ausente, não `"site"`). É o `referral`/
+ *     `externalAdReply` — a pergunta de atribuição que a Meta CAPI responde.
+ *   - `form`          — o toque veio de uma PÁGINA (formulário de landing,
+ *     UTM na URL, ou o `ad_click_source: "site"` que a captura da página
+ *     carimba mesmo quando a plataforma é de anúncio).
+ *   - `direto`       — nenhum sinal de anúncio nem de página: um canal
+ *     NOMEADO na coluna `contacts.source` (WhatsApp direto, Instagram, boca a
+ *     boca). Orgânico por eliminação — é por isso que é "direto".
+ *   - `desconhecido` — nem anúncio, nem página, nem nome de canal: o jsonb
+ *     está vazio e a coluna não diz nada. A ficha mostra, em vez de fingir.
+ */
+export const TIPOS_DE_ORIGEM_DO_CONTATO = ["ctwa", "form", "direto", "desconhecido"] as const;
+export type TipoDeOrigemDoContato = (typeof TIPOS_DE_ORIGEM_DO_CONTATO)[number];
+
+/**
+ * As chaves de UTM que, presentes não-vasias no jsonb, dizem "veio de página".
+ * O mesmo conjunto que `metadadosDaAtribuicao` acha e grava — sem inventar um
+ * segundo vocabulário aqui.
+ */
+const CHAVES_DE_UTM = [
+  "utm_source",
+  "utm_medium",
+  "utm_campaign",
+  "utm_adset",
+  "utm_ad",
+  "utm_term",
+  "utm_content",
+  "utm_placement",
+] as const;
+
+/**
+ * Classifica o TIPO de origem de um contato, a partir do MESMO jsonb que os
+ * quatro níveis leem. Puro e agnóstico de provider — os extratores de cada
+ * transporte só decidem O QUE GRAVAR; a classificação da pergunta "que
+ * canal" é uma só e mora aqui.
+ *
+ * A precedência é por SINAL POSITIVO, do mais específico ao mais vago:
+ * anúncio pago > página > canal nomeado > nada. Um anúncio pago capturado na
+ * página (`ad_click_source: "site"`) é `form`, não `ctwa` — é a MESMA marca
+ * que `metadadosDaAtribuicao` carimba para o caminho de página, então os dois
+ * lados nunca discordam. (Os quatro níveis acima continuam respondendo a
+ * pergunta vizinha — *qual peça* —; esta responde *que canal*.)
+ */
+export function tipoDeOrigemDoContato(
+  metadata: Record<string, unknown> | null | undefined,
+  source: string,
+): TipoDeOrigemDoContato {
+  const meta = metadata && typeof metadata === "object" ? metadata : {};
+  const plataforma = texto(meta.ad_platform);
+  const capturadoNaPagina = meta.ad_click_source === "site";
+  const temUtm = CHAVES_DE_UTM.some((chave) => texto(meta[chave]) !== null);
+
+  if (plataforma === "meta_ads" || plataforma === "google_ads") {
+    return capturadoNaPagina ? "form" : "ctwa";
+  }
+  if (plataforma === "site" || temUtm) return "form";
+  if (texto(source)) return "direto";
+  return "desconhecido";
+}
+
 export interface OrigemDoContato {
+  /**
+   * O TIPO de origem (gap G12): `ctwa`, `form`, `direto` ou `desconhecido`.
+   * `null` — nunca: é um vocabulário fechado, e `tipoDeOrigemDoContato`
+   * sempre responde um dos quatro.
+   */
+  tipo: TipoDeOrigemDoContato;
   /** Nunca vazio: cai na coluna `source` do contato quando o jsonb não diz. */
   origem: string;
   /**
@@ -114,6 +195,7 @@ export function origemDoContato(
   const anuncio = primeiro(meta, ["utm_ad", "ad_name", "ad_title"]);
 
   return {
+    tipo: tipoDeOrigemDoContato(metadata, source),
     origem: googleAds ? "google_ads" : primeiro(meta, CHAVES_DA_ORIGEM) ?? source,
     googleAds,
     contaGoogle: googleAds ? texto(meta.google_customer_id) : null,

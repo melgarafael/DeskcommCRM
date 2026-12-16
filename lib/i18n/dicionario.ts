@@ -25367,6 +25367,14 @@ export const DICIONARIO: Traducoes = {
   "Nenhuma atividade": { es: "Sin actividad" },
   "Total de conversões reportadas:": { es: "Total de conversiones reportadas:" },
   "última atividade em": { es: "última actividad en" },
+  // ── G12: a taxonomia do tipo de origem na ficha do contato ────────────────
+  // A resposta à pergunta "de que CANAL veio o primeiro toque", sempre um dos
+  // quatro — até "desconhecida", que a ficha mostra em vez de fingir.
+  "Tipo de origem": { es: "Tipo de origen" },
+  "Anúncio pago": { es: "Anuncio pagado" },
+  "Formulário / site": { es: "Formulario / sitio" },
+  "Direto": { es: "Directo" },
+  "Desconhecida": { es: "Desconocida" },
 };
 
 /**

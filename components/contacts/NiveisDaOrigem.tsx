@@ -1,5 +1,5 @@
 import { useT } from "@/hooks/i18n/useT";
-import type { OrigemDoContato } from "@/lib/leads/origem-do-contato";
+import type { OrigemDoContato, TipoDeOrigemDoContato } from "@/lib/leads/origem-do-contato";
 
 function NivelDaOrigem({ rotulo, valor }: { rotulo: string; valor: string | null }) {
   if (!valor) return null;
@@ -11,10 +11,29 @@ function NivelDaOrigem({ rotulo, valor }: { rotulo: string; valor: string | null
   );
 }
 
+/**
+ * O tipo de origem em texto. `switch` sobre o vocabulário fechado — nunca
+ * `t(chaveMontada)`, que escaparia do guardião de espanhol. Sempre responde
+ * (inclusive "desconhecida"): a pergunta "de que canal?" nunca fica sem resposta.
+ */
+function tipoDeOrigemEmTexto(tipo: TipoDeOrigemDoContato, t: (s: string) => string): string {
+  switch (tipo) {
+    case "ctwa":
+      return t("Anúncio pago");
+    case "form":
+      return t("Formulário / site");
+    case "direto":
+      return t("Direto");
+    case "desconhecido":
+      return t("Desconhecida");
+  }
+}
+
 export function NiveisDaOrigem({ origem }: { origem: OrigemDoContato }) {
   const t = useT();
   return (
     <>
+      <NivelDaOrigem rotulo={t("Tipo de origem")} valor={tipoDeOrigemEmTexto(origem.tipo, t)} />
       <NivelDaOrigem rotulo={t("Campanha")} valor={origem.campanha} />
       <NivelDaOrigem
         rotulo={origem.googleAds ? t("Grupo de anúncios") : t("Conjunto")}

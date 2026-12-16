@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { origemDoContato } from "@/lib/leads/origem-do-contato";
+import { origemDoContato, tipoDeOrigemDoContato } from "@/lib/leads/origem-do-contato";
 
 /**
  * A regra que este arquivo guarda é de PRECEDÊNCIA, não de leitura: os dois
@@ -118,5 +118,55 @@ describe("a origem deduzida pelo horário do clique", () => {
 
   it("a origem que veio no código não é dedução", () => {
     expect(origemDoContato({ ad_platform: "site", utm_source: "site" }, "site").inferidaPorHorario).toBe(false);
+  });
+});
+
+describe("a taxonomia do tipo de origem (gap G12)", () => {
+  it("clique-para-WhatsApp de anúncio pago é `ctwa`", () => {
+    // O `referral`/`externalAdReply` grava a plataforma e não carimba página.
+    expect(tipoDeOrigemDoContato({ ad_platform: "meta_ads", ad_title: "Fale agora" }, "whatsapp")).toBe(
+      "ctwa",
+    );
+    expect(tipoDeOrigemDoContato({ ad_platform: "google_ads", utm_term: "seguro auto" }, "whatsapp")).toBe(
+      "ctwa",
+    );
+  });
+
+  it("anúncio pago CAPTURADO NA PÁGINA é `form`, não `ctwa`", () => {
+    // A marca que `metadadosDaAtribuicao` carimba para o caminho de página: o
+    // clique veio da landing, então o canal é o formulário — mesmo quando a
+    // plataforma é de anúncio. Os dois lados leem a mesma marca.
+    expect(tipoDeOrigemDoContato({ ad_platform: "meta_ads", ad_click_source: "site", fbc: "fb.1.x" }, "whatsapp")).toBe(
+      "form",
+    );
+  });
+
+  it("origem de site (UTM na URL) é `form`", () => {
+    expect(tipoDeOrigemDoContato({ ad_platform: "site", utm_campaign: "black-friday" }, "whatsapp")).toBe("form");
+    // E sem plataforma nomeada, UTM sozinha já é página.
+    expect(tipoDeOrigemDoContato({ utm_source: "instagram" }, "whatsapp")).toBe("form");
+  });
+
+  it("sem anúncio nem página, um canal nomeado na coluna é `direto`", () => {
+    expect(tipoDeOrigemDoContato({}, "whatsapp")).toBe("direto");
+    expect(tipoDeOrigemDoContato(null, "instagram")).toBe("direto");
+  });
+
+  it("nem anúncio, nem página, nem nome de canal é `desconhecido`", () => {
+    // O jsonb está vazio e a coluna não diz nada — a ficha mostra, em vez de fingir.
+    expect(tipoDeOrigemDoContato({}, "")).toBe("desconhecido");
+    expect(tipoDeOrigemDoContato(null, "")).toBe("desconhecido");
+  });
+
+  it("valor em branco em UTM não conta como sinal de página", () => {
+    // `utm_campaign: "   "` é o mesmo que ausente: cai no `direto` da coluna, não no `form`.
+    expect(tipoDeOrigemDoContato({ utm_campaign: "   " }, "whatsapp")).toBe("direto");
+  });
+
+  it("a origem já montada traz o tipo junto", () => {
+    expect(origemDoContato({ ad_platform: "meta_ads", ad_title: "Fale agora" }, "whatsapp").tipo).toBe("ctwa");
+    expect(origemDoContato({ ad_platform: "site", utm_campaign: "promo" }, "whatsapp").tipo).toBe("form");
+    expect(origemDoContato({}, "whatsapp").tipo).toBe("direto");
+    expect(origemDoContato({}, "").tipo).toBe("desconhecido");
   });
 });
