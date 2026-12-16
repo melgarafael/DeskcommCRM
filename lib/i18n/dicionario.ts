@@ -3871,7 +3871,7 @@ export const DICIONARIO: Traducoes = {
   "Palavras que chamam uma pessoa na hora": { es: "Palabras que llaman a una persona al instante" },
   "Estas palavras casam por trecho (atendente também casa atendentes, e qualquer palavra casa dentro de outra) e também disparam a passagem quando quem responde é o menu de um robô do outro lado. Evite palavras que aparecem em menus e saudações automáticas, como desconto, atendente, responsável ou dono.":
     {
-      es: "Estas palabras coinciden por fragmento (atendente también coincide con atendentes, y cualquier palabra coincide dentro de otra) y también disparan el traspaso cuando quien responde es el menú de un robot del otro lado. Evita palabras que aparecen en menús y saludos automáticos, como desconto, atendente, responsable o dueño.",
+      es: "Estas palabras coinciden por fragmento (agente también coincide con agentes, y cualquier palabra coincide dentro de otra) y también disparan el traspaso cuando quien responde es el menú de un robot del otro lado. Evita palabras que aparecen en menús y saludos automáticos, como descuento, agente, responsable o dueño.",
     },
   Remover: { es: "Quitar" },
   "Sem palavras-chave.": { es: "Sin palabras clave." },
