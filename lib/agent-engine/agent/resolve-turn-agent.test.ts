@@ -1032,3 +1032,37 @@ describe('#3917 — os fatos do CRM são do TURNO, uma leitura para os dois cami
     expect(classifyIntent.mock.calls[0]![2]).toMatchObject({ fatosDoCrm: FATOS });
   });
 });
+
+describe('resolveTurnAgent — modo rápido da conexão', () => {
+  it("ligado: o classificador recebe reasoning 'none' e o desfecho não muda", async () => {
+    const classifyIntent = vi.fn().mockResolvedValue({ intentName: 'vendas', confidence: 0.9 });
+    const out = await resolveTurnAgent({} as never, {} as never,
+      { ...baseInput, signal: 'quanto custa?', stickyAgentId: null, stickyIntent: null, modoRapido: true },
+      makeDeps({
+        loadActiveRouter: vi.fn().mockResolvedValue(router({ sticky: false })),
+        classifyIntent,
+        loadPublishedAgentConfigById: idAwareLoader(),
+      }));
+    expect(classifyIntent.mock.calls[0]![2]).toMatchObject({ reasoning: 'none' });
+    expect(out.outcome).toBe('classified');
+    expect(out.config?.agentId).toBe('agent-vendas');
+  });
+
+  it.each([
+    ['ausente', undefined],
+    ['false', false],
+  ])('%s: o classificador não recebe a chave reasoning', async (_nome, modoRapido) => {
+    const classifyIntent = vi.fn().mockResolvedValue({ intentName: 'vendas', confidence: 0.9 });
+    await resolveTurnAgent({} as never, {} as never,
+      {
+        ...baseInput, signal: 'quanto custa?', stickyAgentId: null, stickyIntent: null,
+        ...(modoRapido !== undefined ? { modoRapido } : {}),
+      },
+      makeDeps({
+        loadActiveRouter: vi.fn().mockResolvedValue(router({ sticky: false })),
+        classifyIntent,
+        loadPublishedAgentConfigById: idAwareLoader(),
+      }));
+    expect('reasoning' in classifyIntent.mock.calls[0]![2]).toBe(false);
+  });
+});

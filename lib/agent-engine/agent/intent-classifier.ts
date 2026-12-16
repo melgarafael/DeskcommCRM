@@ -156,6 +156,11 @@ export async function classifyIntent(
      * pode não ter contato, e quem sabe se vale a consulta é o turno.
      */
     fatosDoCrm?: FatosDoCrm | null;
+    /**
+     * Raciocínio da chamada (`runModelCall`). Ausente = o padrão do modelo, como
+     * sempre foi; `'none'` só vem do modo rápido da conexão (`modo-rapido.ts`).
+     */
+    reasoning?: 'none';
   },
   deps: ClassifyIntentDeps,
 ): Promise<IntentVerdict | null> {
@@ -178,6 +183,7 @@ export async function classifyIntent(
         ...(input.router.classifierProvider
           ? { llmOverride: { provider: input.router.classifierProvider } }
           : {}),
+        ...(input.reasoning !== undefined ? { reasoning: input.reasoning } : {}),
         messages: [
           {
             role: 'user',
