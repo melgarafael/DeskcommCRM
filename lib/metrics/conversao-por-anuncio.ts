@@ -25,6 +25,9 @@
  * - **Valor fechado**: soma de `value_cents` dos negócios ganhos fechados na
  *   janela. Venda sem valor entra na contagem e soma zero. Moeda estrangeira
  *   não se mistura com a da organização: a venda conta, o valor fica de fora.
+ * - **Negócio não comercial** (#4191, `nao_comercial_em` preenchido) não conta
+ *   como proposta nem como venda: é o mesmo `apenasComerciais` do funil, para o
+ *   golpe que a operação tirou do comercial não reaparecer aqui como proposta.
  * - **Taxa de conversão**: vendas ÷ contatos. Sem contato no balde é `null`
  *   (nunca `0%` inventado); anúncio com contatos e sem venda é `0`, não `null`.
  *
@@ -39,6 +42,7 @@
  * em contatos, mas linhas diferentes.
  */
 import { lerAnuncioDoContato } from "@/lib/leads/atribuicao-de-anuncio";
+import { apenasComerciais } from "@/lib/leads/elegibilidade-comercial";
 import { origemDoContato } from "@/lib/leads/origem-do-contato";
 
 /** A janela semiaberta `[from, to)` já resolvida pela rota. */
@@ -64,6 +68,7 @@ export interface NegocioDaCoorte {
   currency?: string | null;
   created_at?: string | null;
   closed_at?: string | null;
+  nao_comercial_em?: string | null;
 }
 
 export interface TotaisDaConversao {
@@ -145,7 +150,7 @@ export function montarConversaoPorAnuncio(entrada: {
   moedaDaOrganizacao?: string | null;
 }): ConversaoPorAnuncio {
   const contatos = Array.isArray(entrada.contatos) ? entrada.contatos : [];
-  const negocios = Array.isArray(entrada.negocios) ? entrada.negocios : [];
+  const negocios = apenasComerciais(Array.isArray(entrada.negocios) ? entrada.negocios : []);
   const moeda = textoNormalizado(entrada.moedaDaOrganizacao)?.toUpperCase() ?? null;
 
   const semAnuncio = { ad_id: null as string | null, titulo: null as string | null, balde: baldeVazio() };

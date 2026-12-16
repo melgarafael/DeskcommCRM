@@ -258,7 +258,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       authz.supabase
         .from("crm_leads")
         .select(
-          "id, contact_id, status, value_cents, currency, created_at, closed_at",
+          "id, contact_id, status, value_cents, currency, created_at, closed_at, nao_comercial_em",
           contar ? { count: "exact" } : undefined,
         )
         .eq("organization_id", authz.organizationId)
@@ -288,7 +288,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       authz.supabase
         .from("crm_leads")
         .select(
-          "id, contact_id, status, value_cents, currency, created_at, closed_at",
+          "id, contact_id, status, value_cents, currency, created_at, closed_at, nao_comercial_em",
           contar ? { count: "exact" } : undefined,
         )
         .eq("organization_id", authz.organizationId)

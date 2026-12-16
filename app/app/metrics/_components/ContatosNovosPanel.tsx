@@ -25,6 +25,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
 import { useContatosNovos } from "@/hooks/metrics/useContatosNovos";
 import type { LinhaDeAnuncio } from "@/lib/metrics/contatos-novos";
@@ -46,20 +47,20 @@ function rotuloDoAnuncio(
   return t("Anúncio");
 }
 
-function formatarTaxa(taxa: number | null): string {
-  if (taxa === null) return "—";
-  const percentual = Math.round(taxa * 1000) / 10;
-  return `${String(percentual).replace(".", ",")}%`;
-}
+/** As colunas da tabela viram cartão no celular, como no ramo da #5627 abaixo. */
+const LINHA_EM_CARTAO = "max-md:grid max-md:grid-cols-2 max-md:gap-x-3 max-md:py-2";
+const CELULA_DO_ROTULO = "font-medium max-md:col-span-2 max-md:p-0";
 
 function CelulasDeConversao({
   linha,
   t,
   moeda,
+  porcentagem,
 }: {
   linha: TotaisDaConversao;
   t: (texto: string) => string;
   moeda: string;
+  porcentagem: Intl.NumberFormat;
 }) {
   return (
     <>
@@ -72,11 +73,11 @@ function CelulasDeConversao({
       <TableCell data-rotulo={t("Vendas")} className={CELULA_DE_NUMERO}>
         {linha.vendas}
       </TableCell>
-      <TableCell data-rotulo={t("Valor fechado")} className={CELULA_DE_NUMERO}>
+      <TableCell data-rotulo={t("Valor vendido")} className={CELULA_DE_NUMERO}>
         {formatValorDoNegocio(linha.valor_fechado_centavos, moeda)}
       </TableCell>
       <TableCell data-rotulo={t("Taxa de conversão")} className={CELULA_DE_NUMERO}>
-        {formatarTaxa(linha.taxa_conversao)}
+        {linha.taxa_conversao === null ? "—" : porcentagem.format(linha.taxa_conversao)}
       </TableCell>
     </>
   );
@@ -88,6 +89,7 @@ interface Props {
 
 export function ContatosNovosPanel({ janela }: Props) {
   const t = useT();
+  const tagDeIdioma = useTagDeIdioma();
   const { data, isLoading, isError, isFetching, refetch } = useContatosNovos(janela);
 
   if (janela === undefined || isLoading) {
@@ -120,6 +122,10 @@ export function ContatosNovosPanel({ janela }: Props) {
   const anuncios = relatorio.anuncios ?? [];
   const conversao = relatorio.conversao;
   const moeda = conversao?.moeda ?? "BRL";
+  const porcentagem = new Intl.NumberFormat(tagDeIdioma, {
+    style: "percent",
+    maximumFractionDigits: 1,
+  });
 
   return (
     <Card>
@@ -141,78 +147,80 @@ export function ContatosNovosPanel({ janela }: Props) {
             <p className="text-xs text-muted-foreground">
               {t(
                 "Propostas: contatos com negócio criado no período. Vendas: contatos com negócio ganho fechado no período. Conversão = vendas ÷ contatos.",
+              )}{" "}
+              {t(
+                "O anúncio é o primeiro toque do contato; a tela do Google Ads conta pela origem de cada negócio, então os números podem diferir.",
               )}
             </p>
 
             <section aria-label={t("Por anúncio")}>
               <h3 className="mb-2 text-sm font-medium">{t("Por anúncio")}</h3>
-              <div className="overflow-x-auto">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{t("Anúncio")}</TableHead>
-                      <TableHead className="text-right">{t("Contatos")}</TableHead>
-                      <TableHead className="text-right">{t("Propostas")}</TableHead>
-                      <TableHead className="text-right">{t("Vendas")}</TableHead>
-                      <TableHead className="text-right">{t("Valor fechado")}</TableHead>
-                      <TableHead className="text-right">{t("Taxa de conversão")}</TableHead>
+              <Table className="max-md:block">
+                <TableHeader className="max-md:hidden">
+                  <TableRow>
+                    <TableHead>{t("Anúncio")}</TableHead>
+                    <TableHead className="text-right">{t("Contatos")}</TableHead>
+                    <TableHead className="text-right">{t("Propostas")}</TableHead>
+                    <TableHead className="text-right">{t("Vendas")}</TableHead>
+                    <TableHead className="text-right">{t("Valor vendido")}</TableHead>
+                    <TableHead className="text-right">{t("Taxa de conversão")}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody className="max-md:block">
+                  {conversao.por_anuncio.map((linha, indice) => (
+                    <TableRow
+                      key={linha.ad_id ?? `${linha.titulo ?? "sem-id"}-${indice}`}
+                      className={LINHA_EM_CARTAO}
+                    >
+                      <TableCell className={CELULA_DO_ROTULO}>
+                        {rotuloDoAnuncio(linha, t)}
+                      </TableCell>
+                      <CelulasDeConversao linha={linha} t={t} moeda={moeda} porcentagem={porcentagem} />
                     </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {conversao.por_anuncio.map((linha, indice) => (
-                      <TableRow key={linha.ad_id ?? `${linha.titulo ?? "sem-id"}-${indice}`}>
-                        <TableCell className="font-medium">
-                          {rotuloDoAnuncio(linha, t)}
-                        </TableCell>
-                        <CelulasDeConversao linha={linha} t={t} moeda={moeda} />
-                      </TableRow>
-                    ))}
-                    {/* A linha que impede o total de engolir quem chegou sem campanha. */}
-                    <TableRow>
-                      <TableCell className="font-medium">{t("Sem anúncio")}</TableCell>
-                      <CelulasDeConversao linha={conversao.sem_anuncio} t={t} moeda={moeda} />
-                    </TableRow>
-                    <TableRow>
-                      <TableCell className="font-medium">{t("Total")}</TableCell>
-                      <CelulasDeConversao linha={conversao.total} t={t} moeda={moeda} />
-                    </TableRow>
-                  </TableBody>
-                </Table>
-              </div>
+                  ))}
+                  {/* A linha que impede o total de engolir quem chegou sem campanha. */}
+                  <TableRow className={LINHA_EM_CARTAO}>
+                    <TableCell className={CELULA_DO_ROTULO}>{t("Sem anúncio")}</TableCell>
+                    <CelulasDeConversao linha={conversao.sem_anuncio} t={t} moeda={moeda} porcentagem={porcentagem} />
+                  </TableRow>
+                  <TableRow className={LINHA_EM_CARTAO}>
+                    <TableCell className={CELULA_DO_ROTULO}>{t("Total")}</TableCell>
+                    <CelulasDeConversao linha={conversao.total} t={t} moeda={moeda} porcentagem={porcentagem} />
+                  </TableRow>
+                </TableBody>
+              </Table>
             </section>
 
             <section aria-label={t("Por campanha")}>
               <h3 className="mb-2 text-sm font-medium">{t("Por campanha")}</h3>
-              <div className="overflow-x-auto">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{t("Campanha")}</TableHead>
-                      <TableHead className="text-right">{t("Contatos")}</TableHead>
-                      <TableHead className="text-right">{t("Propostas")}</TableHead>
-                      <TableHead className="text-right">{t("Vendas")}</TableHead>
-                      <TableHead className="text-right">{t("Valor fechado")}</TableHead>
-                      <TableHead className="text-right">{t("Taxa de conversão")}</TableHead>
+              <Table className="max-md:block">
+                <TableHeader className="max-md:hidden">
+                  <TableRow>
+                    <TableHead>{t("Campanha")}</TableHead>
+                    <TableHead className="text-right">{t("Contatos")}</TableHead>
+                    <TableHead className="text-right">{t("Propostas")}</TableHead>
+                    <TableHead className="text-right">{t("Vendas")}</TableHead>
+                    <TableHead className="text-right">{t("Valor vendido")}</TableHead>
+                    <TableHead className="text-right">{t("Taxa de conversão")}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody className="max-md:block">
+                  {conversao.por_campanha.map((linha, indice) => (
+                    <TableRow key={linha.campanha ?? `sem-campanha-${indice}`} className={LINHA_EM_CARTAO}>
+                      <TableCell className={CELULA_DO_ROTULO}>{linha.campanha}</TableCell>
+                      <CelulasDeConversao linha={linha} t={t} moeda={moeda} porcentagem={porcentagem} />
                     </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {conversao.por_campanha.map((linha, indice) => (
-                      <TableRow key={linha.campanha ?? `sem-campanha-${indice}`}>
-                        <TableCell className="font-medium">{linha.campanha}</TableCell>
-                        <CelulasDeConversao linha={linha} t={t} moeda={moeda} />
-                      </TableRow>
-                    ))}
-                    <TableRow>
-                      <TableCell className="font-medium">{t("Sem campanha")}</TableCell>
-                      <CelulasDeConversao linha={conversao.sem_campanha} t={t} moeda={moeda} />
-                    </TableRow>
-                    <TableRow>
-                      <TableCell className="font-medium">{t("Total")}</TableCell>
-                      <CelulasDeConversao linha={conversao.total} t={t} moeda={moeda} />
-                    </TableRow>
-                  </TableBody>
-                </Table>
-              </div>
+                  ))}
+                  <TableRow className={LINHA_EM_CARTAO}>
+                    <TableCell className={CELULA_DO_ROTULO}>{t("Sem campanha")}</TableCell>
+                    <CelulasDeConversao linha={conversao.sem_campanha} t={t} moeda={moeda} porcentagem={porcentagem} />
+                  </TableRow>
+                  <TableRow className={LINHA_EM_CARTAO}>
+                    <TableCell className={CELULA_DO_ROTULO}>{t("Total")}</TableCell>
+                    <CelulasDeConversao linha={conversao.total} t={t} moeda={moeda} porcentagem={porcentagem} />
+                  </TableRow>
+                </TableBody>
+              </Table>
             </section>
           </div>
         ) : (

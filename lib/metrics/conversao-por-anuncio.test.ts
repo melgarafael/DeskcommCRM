@@ -301,4 +301,30 @@ describe("montarConversaoPorAnuncio", () => {
     });
     expect(r.total.valor_fechado_centavos).toBe(1000);
   });
+
+  it("negócio não comercial (#4191) não conta como proposta nem como venda, como no funil", () => {
+    const r = montarConversaoPorAnuncio({
+      contatos: [contato("contato-1", anuncio("120210000000000001", "Promo"))],
+      negocios: [
+        negocio({
+          id: "golpe",
+          contact_id: "contato-1",
+          status: "won",
+          value_cents: 5000,
+          closed_at: "2026-09-15T12:00:00.000Z",
+          nao_comercial_em: "2026-09-16T12:00:00.000Z",
+        }),
+      ],
+      janela: JANELA,
+      moedaDaOrganizacao: "BRL",
+    });
+
+    expect(r.total).toMatchObject({
+      contatos: 1,
+      propostas: 0,
+      vendas: 0,
+      valor_fechado_centavos: 0,
+      taxa_conversao: 0,
+    });
+  });
 });

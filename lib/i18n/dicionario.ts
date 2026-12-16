@@ -13879,6 +13879,9 @@ export const DICIONARIO: Traducoes = {
   "Propostas: contatos com negócio criado no período. Vendas: contatos com negócio ganho fechado no período. Conversão = vendas ÷ contatos.": {
     es: "Propuestas: contactos con negocio creado en el período. Ventas: contactos con negocio ganado cerrado en el período. Conversión = ventas ÷ contactos.",
   },
+  "O anúncio é o primeiro toque do contato; a tela do Google Ads conta pela origem de cada negócio, então os números podem diferir.": {
+    es: "El anuncio es el primer contacto con la persona; la pantalla de Google Ads cuenta por el origen de cada negocio, así que los números pueden diferir.",
+  },
   "O período tem {total} negócios; este relatório lê no máximo {limite} negócios. Escolha um período menor.": {
     es: "El período tiene {total} negocios; este informe lee como máximo {limite} negocios. Elige un período más corto.",
   },
