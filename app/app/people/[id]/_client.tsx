@@ -255,9 +255,20 @@ export function PersonDetailClient({ id }: { id: string }) {
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-medium">{t("Telefones e e-mails")}</h2>
             {podeLigarContato ? (
-              <Button size="sm" variant="outline" onClick={() => setContatoAberto(true)}>
-                {t("Vincular contato")}
-              </Button>
+              <div className="flex items-center gap-2">
+                {/* A34: criar o contato já ligado à pessoa era só um atalho escondido
+                    dentro de "Vincular contato"; quem chega aqui para cadastrar o
+                    telefone de uma pessoa nova procurava este botão. */}
+                <Button
+                  size="sm"
+                  onClick={() => setNovoContato({ telefone: "", email: emailDaFicha || "" })}
+                >
+                  {t("Adicionar contato")}
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setContatoAberto(true)}>
+                  {t("Vincular contato")}
+                </Button>
+              </div>
             ) : null}
           </div>
           {data.contacts.length === 0 && !emailDaFicha ? (
