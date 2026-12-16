@@ -291,7 +291,7 @@ const SQL_DA_PENDENTE = `select id, assigned_to
   limit 1`;
 
 const SQL_DO_ANEXO = `update crm_tasks
-    set description = concat_ws(E'\n\n', nullif(btrim(description), ''), $3),
+    set description = concat_ws(E'\n\n', nullif(btrim(description), ''), $3::text),
         updated_at = now()
   where id = $1
     and organization_id = $2`;
