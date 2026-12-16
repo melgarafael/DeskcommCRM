@@ -481,7 +481,12 @@ export function useVoiceCallSession(remoteAudioRef: RefObject<HTMLAudioElement |
     },
     onChange: onRealtimeChange,
     enabled: !!orgId,
-    queryKeys: [],
+    // Fica de pé com a aba oculta (#6138). O `IncomingCallBanner` depende só
+    // deste canal: o `useInboundCallAlerts` descarta ligação que não é SIP, e o
+    // `reconciliar()` da volta só avança a ligação que a tela já tinha. Pausado,
+    // uma ligação de WhatsApp que começa a tocar com a aba escondida nunca
+    // chegaria ao banner.
+    pausarOculta: false,
   });
 
   /** Abre a RTCPeerConnection, conecta o DataChannel "pcm" e troca o áudio via AudioWorklets. */

@@ -10,10 +10,13 @@
  *  - oculto por mais de `TEMPO_PARA_PAUSAR_OCULTA_MS` remove o canal de vez;
  *  - oculto por menos que isso (troca rápida de aba) não pisca nem reassina;
  *  - ao voltar, reassina e invalida as chaves afetadas;
- *  - os dois canais de alerta (`useInboundMessageAlerts` e
- *    `useInboundCallAlerts`) continuam de pé, porque existem justamente para
- *    avisar com a aba escondida.
+ *  - os três canais que existem justamente para avisar com a aba escondida
+ *    continuam de pé: `useInboundMessageAlerts`, `useInboundCallAlerts` e o
+ *    `voice-calls` de `useVoiceCallSession` (o banner de ligação recebida só
+ *    escuta este último; pausado, a ligação que toca com a aba oculta se perde).
  */
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import type * as Prefs from "@/lib/notifications/prefs";
@@ -203,5 +206,27 @@ describe("canal de tela para com a aba oculta (#6138)", () => {
     expect(mock.remove, "um canal de alerta caiu com a aba oculta").not.toHaveBeenCalled();
     expect(mock.channel).toHaveBeenCalledTimes(2);
     hook.unmount();
+  });
+
+  /**
+   * Quem fica de pé com a aba oculta é lista FECHADA. Um canal a mais volta a
+   * segurar assinatura de tela na aba esquecida; um a menos cala um aviso que existe justamente
+   * para tocar com a aba escondida (o `voice-calls` já saiu assim uma vez).
+   */
+  it("só os três canais de aviso ficam de pé com a aba oculta", () => {
+    const contagem: Record<string, number> = {};
+    for (const raiz of ["app", "components", "hooks", "lib"]) {
+      for (const arquivo of readdirSync(raiz, { recursive: true }) as string[]) {
+        if (!/\.tsx?$/.test(arquivo) || /\.test\.tsx?$/.test(arquivo)) continue;
+        const caminho = join(raiz, arquivo);
+        const vezes = readFileSync(caminho, "utf8").match(/pausarOculta:\s*false/g)?.length ?? 0;
+        if (vezes > 0) contagem[caminho] = vezes;
+      }
+    }
+    expect(contagem).toEqual({
+      [join("hooks", "notifications", "useInboundMessageAlerts.ts")]: 1,
+      [join("hooks", "calls", "useInboundCallAlerts.ts")]: 1,
+      [join("hooks", "voice", "useVoiceCallSession.ts")]: 1,
+    });
   });
 });

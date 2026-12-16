@@ -10,7 +10,9 @@ import type { RealtimeChannel } from "@supabase/supabase-js";
  * Trocar de aba rápido (menos de um minuto) não pode remover e reassinar o
  * canal: o custo de um join novo e a janela sem entrega seriam piores que o
  * poller desses segundos. Passado o prazo com a aba ainda escondida, a
- * assinatura sai e o poller de `postgres_changes` para junto.
+ * assinatura de tela sai. O poller de `postgres_changes` do servidor segue
+ * enquanto restar qualquer assinatura (os canais de aviso ficam de pé): o que
+ * cai é o número de assinantes por mudança, não a consulta.
  */
 export const TEMPO_PARA_PAUSAR_OCULTA_MS = 60_000;
 
@@ -34,10 +36,11 @@ export interface UseRealtimeChannelOpts {
   enabled?: boolean;
   /**
    * Derruba o canal depois de `TEMPO_PARA_PAUSAR_OCULTA_MS` com a aba oculta
-   * (#6138). O padrão é `true`: a aba esquecida em segundo plano não mantém o
-   * poller de `postgres_changes` lendo WAL. Só os canais de alerta que existem
-   * justamente para tocar com a aba escondida (`useInboundMessageAlerts` e
-   * `useInboundCallAlerts`) passam `false`.
+   * (#6138). O padrão é `true`: a aba esquecida em segundo plano não mantém as
+   * assinaturas de tela. Só os canais que existem
+   * justamente para tocar com a aba escondida (`useInboundMessageAlerts`,
+   * `useInboundCallAlerts` e o `voice-calls` de `useVoiceCallSession`, de que
+   * o banner de ligação recebida depende) passam `false`.
    */
   pausarOculta?: boolean;
   /**
