@@ -216,6 +216,7 @@ export function useCrmAlerts(): void {
       : undefined,
     onChange: onLead,
     enabled: !!orgId,
+    queryKeys: [],
   });
 
   useRealtimeChannel({
@@ -230,5 +231,6 @@ export function useCrmAlerts(): void {
       : undefined,
     onChange: onNote,
     enabled: !!orgId,
+    queryKeys: [],
   });
 }

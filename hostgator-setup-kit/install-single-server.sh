@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Instala CRM + Supabase self-hosted na mesma VPS. A unica resposta humana e o
-# dominio; todo segredo e a conta inicial sao gerados localmente.
+# Instala CRM + Supabase self-hosted na mesma VPS. As respostas humanas sao o
+# dominio e o idioma da instalacao (APP_LOCALE); todo segredo e a conta inicial
+# sao gerados localmente.
 
 set -Eeuo pipefail
 
@@ -45,9 +46,11 @@ Instala na mesma VPS:
   - app, worker, scheduler, WAHA, Redis/SRH e Caddy;
   - HTTPS e roteamento por um unico dominio.
 
-Sem --domain, pergunta somente o dominio. Administrador, senha e todos os
-segredos sao gerados automaticamente. A IA nasce desativada e pode ser
-configurada depois pela interface.
+Sem --domain, pergunta o dominio. O idioma da instalacao sai de APP_LOCALE no
+ambiente ou no .env; se nao houver, pergunta 1) Portugues 2) Espanol
+3) English (Enter = Portugues). Administrador, senha e todos os segredos sao
+gerados automaticamente. A IA nasce desativada e pode ser configurada depois
+pela interface.
 
 Se o .env desta pasta ja aponta para um Supabase da nuvem (*.supabase.co), o
 instalador para: seguir ligaria o CRM a um banco novo e vazio nesta VPS. Para
@@ -60,6 +63,18 @@ EOF
 validar_dominio() {
   local dominio="$1"
   [[ "$dominio" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$ ]]
+}
+
+# A escolha do idioma → o código que o produto reconhece. A tabela é a MESMA do
+# `install.sh` (`codigo_do_idioma` de lá): os três códigos são os do registro
+# (`pt-BR`, `es`, `en`), e quem acrescentar idioma acrescenta nas duas pontas.
+codigo_do_idioma() {  # codigo_do_idioma <''|1|2|3|pt-BR|es|en> → pt-BR|es|en
+  case "$1" in
+    ''|1|pt-BR) printf 'pt-BR' ;;
+    2|es)       printf 'es' ;;
+    3|en)       printf 'en' ;;
+    *) return 1 ;;
+  esac
 }
 
 ler_env() {
@@ -142,6 +157,23 @@ if [[ -z "$domain" ]]; then
 fi
 domain="$(printf '%s' "$domain" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
 validar_dominio "$domain" || die "Dominio invalido. Informe somente o host, sem https:// nem caminho."
+
+# ── O idioma da instalação (#6284) ──────────────────────────────────────────
+# Antes o `.env` recebia `APP_LOCALE pt-BR` fixo: uma instalação single-server
+# não tinha como nascer em espanhol nem em inglês, nem por variável de
+# ambiente. A escolha segue a do install.sh — mesma tabela (`codigo_do_idioma`)
+# e o ambiente/.env já preenchido manda, para a reexecução preservar o idioma.
+# Sem valor, pergunta o menu; sem terminal, o `read` vazio cai em pt-BR.
+idioma_do_ambiente="${APP_LOCALE:-}"
+if [[ -z "$idioma_do_ambiente" && -f "$ROOT_DIR/.env" ]]; then
+  idioma_do_ambiente="$(ler_env "$ROOT_DIR/.env" APP_LOCALE)"
+fi
+if [[ -z "$idioma_do_ambiente" ]]; then
+  printf 'Idioma do sistema — 1) Português  2) Español  3) English (Enter = Português): ' >&2
+  read -r idioma_do_ambiente || true
+fi
+APP_LOCALE="$(codigo_do_idioma "${idioma_do_ambiente:-}")" || APP_LOCALE="pt-BR"
+unset idioma_do_ambiente
 # A porta do gateway do Supabase no host (loopback). O padrão da ref é 8000, que
 # num Coolify é a do painel. Validada aqui, antes de baixar qualquer coisa; é
 # gravada no .env do Supabase mais abaixo, porque o dc_supabase roda com `env -i`
@@ -248,7 +280,13 @@ set_env_var "$supabase_env" ADDITIONAL_REDIRECT_URLS "https://${domain}/auth/con
 # `dc_supabase up -d --wait` de baixo: no primeiro boot o auth já nasce
 # configurado, e numa re-execução o compose recria o contêiner cujo ambiente
 # mudou.
-gravar_modelos_do_gotrue "$supabase_env" "$BASE_INTERNA_DO_APP" "$ROOT_DIR/.env"
+# `gravar_modelos_do_gotrue` lê `APP_LOCALE` do .env do app para escolher o
+# assunto dos e-mails de acesso: o arquivo precisa existir e já estar no idioma
+# escolhido antes desta chamada (#6284).
+[[ -f "$ROOT_DIR/.env" ]] || { umask 077; : > "$ROOT_DIR/.env"; chmod 600 "$ROOT_DIR/.env"; }
+app_env="$ROOT_DIR/.env"
+set_env_var "$app_env" APP_LOCALE "$APP_LOCALE"
+gravar_modelos_do_gotrue "$supabase_env" "$BASE_INTERNA_DO_APP" "$app_env"
 # Confirmacao de e-mail fica LIGADA: sem ela qualquer pessoa cria conta com
 # um e-mail que nao e dela. Fixada aqui, e nao herdada do default do Supabase,
 # para que um bump do SUPABASE_REF nao a desligue calado. Vigiado por
@@ -337,7 +375,6 @@ else
 fi
 
 [[ -f "$ROOT_DIR/.env" ]] || { umask 077; : > "$ROOT_DIR/.env"; chmod 600 "$ROOT_DIR/.env"; }
-app_env="$ROOT_DIR/.env"
 set_env_var "$app_env" DOMAIN "$domain"
 set_env_var "$app_env" ACME_EMAIL "admin@${domain}"
 # #2099: quem ja tem um proxy reverso proprio nas portas 80/443 (a topologia
@@ -359,7 +396,7 @@ set_env_var "$app_env" SUPABASE_DB_URL "postgresql://postgres:${postgres_passwor
 set_env_var "$app_env" OWNER_EMAIL "$owner_email"
 set_env_var "$app_env" OWNER_PASSWORD "$owner_password"
 set_env_var "$app_env" APP_NAME DeskcommCRM
-set_env_var "$app_env" APP_LOCALE pt-BR
+set_env_var "$app_env" APP_LOCALE "$APP_LOCALE"
 # IA: nenhuma chave e gravada, entao ela nasce sem credencial (desligada) e o
 # fim do install.sh aponta o caminho em IA > Credenciais. Chaves NAO sao
 # zeradas: re-rodar este script nao pode apagar uma chave posta depois.

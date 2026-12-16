@@ -44,9 +44,9 @@ export const generateMetadata = () => tituloDaTelaPublica((t) => t("Criar conta"
 export default async function SignupPage({
   searchParams,
 }: {
-  searchParams: Promise<{ invite?: string; plano?: string | string[]; moeda?: string | string[] }>;
+  searchParams: Promise<{ invite?: string; plano?: string | string[]; moeda?: string | string[]; indica?: string }>;
 }) {
-  const { invite, plano, moeda } = await searchParams;
+  const { invite, plano, moeda, indica } = await searchParams;
   const payload = invite ? verifyInviteToken(invite) : null;
   const convite = invite && payload ? { token: invite, email: payload.email } : undefined;
   const conviteExpirado = Boolean(invite) && !payload;
@@ -142,7 +142,7 @@ export default async function SignupPage({
           {t("O plano deste link não está disponível. Confira o plano e o período no seletor antes de continuar.")}
         </p>
       )}
-      <SignupForm convite={convite} planos={planos} planoInicial={selecao.planoInicial} />
+      <SignupForm convite={convite} planos={planos} planoInicial={selecao.planoInicial} indicacao={indica} />
       {/* O convite atravessa o Google na URL de retorno: sem ele, quem foi
           convidado e cria a conta com Google ganharia uma empresa própria.
           Com o provedor desligado no GoTrue (#5504), o botão some e a frase do

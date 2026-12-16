@@ -747,7 +747,21 @@ function EditorDoRoteiro({
 
   return (
     <Dialog open onOpenChange={(aberto) => !aberto && aoFechar()}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent
+        className={cn(
+          "max-w-2xl",
+          // No celular a barra de navegação de baixo (`nav[data-barra-inferior]`)
+          // é `fixed z-40` e cobre o rodapé deste diálogo, incluindo o botão
+          // Salvar. A reserva que a casca publica em `--rodape-ocupado`
+          // (`lib/ui/rodape-ocupado.tsx`) já inclui a área segura do iOS: o teto
+          // de altura desconta a faixa e o `top` recua metade dela para o
+          // diálogo continuar centralizado na área livre, o mesmo arranjo que a
+          // janela da conversa faz com `bottom`/`height`. Acima de `md` não há
+          // barra de baixo e nada muda.
+          "max-md:max-h-[calc(100dvh-2rem-var(--rodape-ocupado,0px))]",
+          "max-md:top-[calc(50%_-_var(--rodape-ocupado,0px)/2)]",
+        )}
+      >
         <DialogHeader>
           <DialogTitle>{t("Roteiros de cold call")}</DialogTitle>
         </DialogHeader>

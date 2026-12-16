@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { cadastroExigeEscolhaDePlano, lerPlanosDoCadastro } from "@/lib/cobranca/cadastro";
+import { normalizarCodigoDeIndicacao } from "@/lib/cobranca/indicacao";
 import { criarIntencaoDeContratacao } from "@/lib/cobranca/intencao-assinada";
 import {
   signupSchema,
@@ -113,8 +114,19 @@ export async function signUp(
    * idioma servido e fuso que o `Intl` reconhece passam do saneamento.
    */
   pistas?: { idioma?: string; fuso?: string },
+  /**
+   * O código do link de indicação (`?indica=`) por onde este cadastro chegou.
+   * Viaja no `user_metadata` até `/auth/confirm`, onde a empresa NASCE ligada a
+   * quem indicou (`lib/cobranca/indicacao.ts`). Não dá acesso a nada: é
+   * derivado do UUID de quem indica e só serve para atribuir a comissão.
+   */
+  indicacaoCodigo?: string,
 ): Promise<SignUpResult> {
   const temConvite = typeof inviteToken === "string" && inviteToken.trim() !== "";
+  // O código que chega pela URL é entrada externa: só segue para o metadata na
+  // forma canônica de `lib/cobranca/indicacao.ts`; lixo é descartado aqui, não
+  // confiado ao provisionamento.
+  const codigoDeIndicacao = normalizarCodigoDeIndicacao(indicacaoCodigo);
   const parsed = temConvite
     ? signupComConviteSchema.safeParse(input)
     : signupSchema.safeParse(input);
@@ -283,6 +295,9 @@ export async function signUp(
         : {
             org_name: (parsed.data as SignupInput).org_name,
             ...(planoEscolhido ? { cobranca_plan_id: planoEscolhido } : {}),
+            // O link de indicação (`?indica=`) segue até o provisionamento, que
+            // grava a atribuição no cadastro da empresa nova.
+            ...(codigoDeIndicacao ? { indicacao_codigo: codigoDeIndicacao } : {}),
             ...metadadosDasPistas(pistas),
           },
     },

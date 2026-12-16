@@ -43,6 +43,7 @@ import { TEXTOS_APARENCIA } from "./aparencia";
 import { TEXTOS_ATALHOS_EXTERNOS } from "./atalhos-externos";
 import { TEXTOS_PROSPECCAO_ARQUIVO_DA_ABORDAGEM } from "./prospeccao-arquivo-da-abordagem";
 import { TEXTOS_CONTRATACAO } from "./contratacao";
+import { TEXTOS_INDICACAO } from "./indicacao";
 import { TEXTOS_MCP_AGENTES } from "./mcp-agentes";
 import { TEXTOS_MCP_OAUTH } from "./mcp-oauth";
 import { TEXTOS_TABELA_DE_VALORES } from "./tabela-de-valores";
@@ -225,6 +226,7 @@ export const DICIONARIO: Traducoes = {
   "A conexão pelo Facebook não está configurada nesta instalação. Quem administra cadastra o App ID, o Configuration ID e a chave secreta em Admin › API Oficial (Meta).": { es: "La conexión por Facebook no está configurada en esta instalación. Quien administra registra el App ID, el Configuration ID y la clave secreta en Admin › API Oficial (Meta)." },
   "A Meta não aceitou a conexão:": { es: "Meta no aceptó la conexión:" },
   ...TEXTOS_CONTRATACAO,
+  ...TEXTOS_INDICACAO,
   ...TEXTOS_MCP_AGENTES,
   ...TEXTOS_MCP_OAUTH,
   ...TEXTOS_TABELA_DE_VALORES,
@@ -2217,6 +2219,10 @@ export const DICIONARIO: Traducoes = {
   // PACOTES (lib/mcp/tools/pacotes.ts) — rótulo/explicação dos pacotes de
   // capacidade na tela de criar/editar agente (ToolPicker.tsx).
   "Atender e responder": { es: "Atender y responder" },
+  "Consultas no Feegow": { es: "Consultas en Feegow" },
+  "O agente consulta horários e informações no Feegow. Autorize a marcação de consultas separadamente.": {
+    es: "El agente consulta horarios e información en Feegow. Autoriza la reserva de citas por separado.",
+  },
 
   // Painel de configuração da instalação (migration 0341) — os motivos pelos
   // quais uma chave NÃO é editável pela tela. São valores de uma tabela de
@@ -3027,6 +3033,9 @@ export const DICIONARIO: Traducoes = {
   Responder: { es: "Responder" },
   "Nota interna": { es: "Nota interna" },
   "Escreva uma mensagem…": { es: "Escribe un mensaje…" },
+  // O rótulo curto das larguras em que o completo não cabe (#6181). Mesma
+  // frase-chave do `aria-label` do campo: encurtar não muda o que ele diz.
+  "Mensagem…": { es: "Mensaje…" },
   "Escreva uma nota interna… (só o time vê)": {
     es: "Escribe una nota interna… (solo la ve el equipo)",
   },
@@ -3860,6 +3869,10 @@ export const DICIONARIO: Traducoes = {
   "Cadastrar credencial": { es: "Registrar credencial" },
   "na aba Credenciais.": { es: "en la pestaña Credenciales." },
   "Palavras que chamam uma pessoa na hora": { es: "Palabras que llaman a una persona al instante" },
+  "Estas palavras casam por trecho (atendente também casa atendentes, e qualquer palavra casa dentro de outra) e também disparam a passagem quando quem responde é o menu de um robô do outro lado. Evite palavras que aparecem em menus e saudações automáticas, como desconto, atendente, responsável ou dono.":
+    {
+      es: "Estas palabras coinciden por fragmento (agente también coincide con agentes, y cualquier palabra coincide dentro de otra) y también disparan el traspaso cuando quien responde es el menú de un robot del otro lado. Evita palabras que aparecen en menús y saludos automáticos, como descuento, agente, responsable o dueño.",
+    },
   Remover: { es: "Quitar" },
   "Sem palavras-chave.": { es: "Sin palabras clave." },
   "Digite uma expressão e aperte Enter": { es: "Escribe una expresión y presiona Enter" },
@@ -6531,6 +6544,15 @@ export const DICIONARIO: Traducoes = {
   },
   "Cada retomada de conversa parece a primeira: o agente não sabe o que aconteceu antes.": {
     es: "Cada vez que se retoma una conversación parece la primera: el agente no sabe qué pasó antes.",
+  },
+  "Dar nota às conversas da equipe": {
+    es: "Puntuar las conversaciones del equipo",
+  },
+  "Lê as conversas que a sua equipe conduz sem o agente e anota compromissos, objeções e a chance de compra do negócio.": {
+    es: "Lee las conversaciones que tu equipo lleva sin el agente y anota compromisos, objeciones y la probabilidad de compra del negocio.",
+  },
+  "As conversas que a equipe conduz ficam sem nota de chance de compra, e o Radar não as enxerga.": {
+    es: "Las conversaciones que lleva el equipo quedan sin puntuación de probabilidad de compra, y el Radar no las ve.",
   },
   "Indexar o seu material": {
     es: "Indexar tu material",
@@ -12062,6 +12084,15 @@ export const DICIONARIO: Traducoes = {
   "Imagem removida. O contato volta a usar a foto do WhatsApp.": {
     es: "Imagen quitada. El contacto vuelve a usar la foto de WhatsApp.",
   },
+  // #6287 — o botão que pede a foto do WhatsApp agora e a explicação quando a
+  // foto é manual (o cron não sobrescreve 'manual').
+  "Atualizar foto do WhatsApp": { es: "Actualizar foto de WhatsApp" },
+  "Atualização pedida. A foto do WhatsApp será buscada na próxima varredura.": {
+    es: "Actualización solicitada. La foto de WhatsApp se buscará en el próximo barrido.",
+  },
+  "A foto atual foi enviada pela equipe. O WhatsApp não sobrescreve uma imagem enviada pela equipe; remova a imagem para voltar à foto do WhatsApp.": {
+    es: "La foto actual fue enviada por el equipo. WhatsApp no sobrescribe una imagen enviada por el equipo; quita la imagen para volver a la foto de WhatsApp.",
+  },
   "edição bloqueada.": { es: "edición bloqueada." },
   "Visão geral": { es: "Resumen" },
   "Última atividade": { es: "Última actividad" },
@@ -14455,7 +14486,7 @@ export const DICIONARIO: Traducoes = {
   "Excluindo…": { es: "Eliminando…" },
   "Excluir contato": { es: "Eliminar contacto" },
   "Excluir contato?": { es: "¿Eliminar contacto?" },
-  "Fluxo de follow-up": { es: "Flujo de follow-up" },
+  "Fluxo de follow-up": { es: "Flujo de seguimiento" },
   "Fluxo excluído.": { es: "Flujo eliminado." },
   "Iniciar conversa com": { es: "Iniciar conversación con" },
   "Iniciar conversa no Inbox": { es: "Iniciar conversación en el Inbox" },
@@ -17642,6 +17673,8 @@ export const DICIONARIO: Traducoes = {
   "O provedor desativou o webhook deste canal. As mensagens novas não chegam até a assinatura ser reativada no painel do provedor.": { es: "El proveedor desactivó el webhook de este canal. Los mensajes nuevos no llegan hasta que la suscripción se reactive en el panel del proveedor." },
   "Não foi possível verificar o endereço do webhook deste canal agora. Confira novamente em instantes.": { es: "No fue posible verificar ahora la dirección del webhook de este canal. Vuelve a comprobarlo en unos instantes." },
   "Webhook ressincronizado com o endereço atual.": { es: "Webhook resincronizado con la dirección actual." },
+  "Ressincronize o webhook para receber comentários.": { es: "Resincroniza el webhook para recibir comentarios." },
+  "Abra Conexões › Redes sociais e clique em “Ressincronizar webhook”.": { es: "Abre Conexiones › Redes sociales y haz clic en «Resincronizar webhook»." },
   "O webhook já apontava para este endereço.": { es: "El webhook ya apuntaba a esta dirección." },
   "O provedor não confirmou o novo endereço do webhook.": { es: "El proveedor no confirmó la nueva dirección del webhook." },
   "O webhook foi desativado pelo provedor. Reative-o após corrigir a falha.": { es: "El proveedor desactivó el webhook. Reactívalo después de corregir la falla." },
@@ -17657,6 +17690,14 @@ export const DICIONARIO: Traducoes = {
   "Desconectar conta": { es: "Desconectar cuenta" },
   "Desconectar esta conta?": { es: "¿Desconectar esta cuenta?" },
   "Remover do atendimento?": { es: "¿Quitar de la atención?" },
+  "Pausar o canal {nome}?": { es: "¿Pausar el canal {nome}?" },
+  "Ao pausar, o sistema vai:": { es: "Al pausar, el sistema va a:" },
+  "tirar as conversas deste canal da caixa de entrada, que deixam de aparecer na tela;": { es: "quitar las conversaciones de este canal de la bandeja de entrada, que dejan de aparecer en la pantalla;" },
+  "parar o envio de mensagens por este canal; as que chegarem continuam sendo guardadas, fora da tela;": { es: "detener el envío de mensajes por este canal; los que lleguen se siguen guardando, fuera de la pantalla;" },
+  "parar a IA, os follow-ups e as automações deste canal.": { es: "detener la IA, los seguimientos y las automatizaciones de este canal." },
+  "Nada é apagado: as mensagens, inclusive as que chegarem durante a pausa, voltam a aparecer quando o canal for retomado.": { es: "No se borra nada: los mensajes, incluso los que lleguen durante la pausa, vuelven a aparecer cuando se reanude el canal." },
+  "Você realmente quer pausar este canal?": { es: "¿De verdad quieres pausar este canal?" },
+  "Sim, pausar": { es: "Sí, pausar" },
   "As mensagens param de chegar e a conta sai do provedor. Para usar de novo, será preciso autorizar a conta outra vez. As conversas já recebidas continuam no CRM.": { es: "Los mensajes dejan de llegar y la cuenta sale del proveedor. Para usarla de nuevo, tendrás que autorizar la cuenta otra vez. Las conversaciones ya recibidas siguen en el CRM." },
   "As mensagens desta conta param de chegar no atendimento. A conta continua vinculada e pode voltar a receber depois. As conversas já recebidas continuam no CRM.": { es: "Los mensajes de esta cuenta dejan de llegar a la atención. La cuenta sigue vinculada y puede volver a recibir después. Las conversaciones ya recibidas siguen en el CRM." },
   "Conta removida do atendimento.": { es: "Cuenta quitada de la atención." },
@@ -18847,6 +18888,13 @@ export const DICIONARIO: Traducoes = {
     { es: "Otra persona está atendiendo. Si necesitas asumir, usa Transferir en la parte superior de la conversación." },
   "está atendendo. Se precisar assumir, use Transferir no topo da conversa.":
     { es: "está atendiendo. Si necesitas asumir, usa Transferir en la parte superior de la conversación." },
+  // #6093 — o veto da cadeia no cartão: o que foi barrado antes do cliente.
+  "Barrado antes do envio": { es: "Bloqueado antes del envío" },
+  "O cliente NÃO recebeu esta mensagem.": { es: "El cliente NO recibió este mensaje." },
+  "Sem a frase registrada no rastro.": { es: "Sin la frase registrada en el rastro." },
+  "Mensagens que chegaram ao cliente neste turno:":
+    { es: "Mensajes que llegaron al cliente en este turno:" },
+  "Tentativas que não chegaram ao cliente:": { es: "Intentos que no llegaron al cliente:" },
   // A cobrança da passagem esquecida (`app/api/v1/cron/case-stale-watcher`).
   // Traduzida no SERVIDOR, no insert, pela mesma razão do corpo do aviso acima.
   "Alguém pediu atendimento e ninguém assumiu":
@@ -23662,6 +23710,13 @@ export const DICIONARIO: Traducoes = {
   "Renomear etapas e criar campos": {
     es: "Renombrar etapas y crear campos",
   },
+  // #3567, fatia F4 — a versão do artigo. A frase leva o número por
+  // `.replace("{versao}", …)`, o mesmo mecanismo da frase de sugestão barrada
+  // (ReplyReviewPanel): a CHAVE continua sendo o português, e o espanhol
+  // repete o marcador na mesma posição.
+  "Vale a partir da versão {versao}": {
+    es: "Válido a partir de la versión {versao}",
+  },
   "Para quem instala e mantém": {
     es: "Para quien instala y mantiene",
   },
@@ -24454,6 +24509,56 @@ export const DICIONARIO: Traducoes = {
   "Sequência esperando aprovação para falar com o cliente": { es: "Secuencia esperando aprobación para hablar con el cliente" },
   "Uma ação da IA no modo assistido levou o negócio a um ponto que inscreve o contato em uma sequência de follow-up, e a inscrição ficou parada. Se quiser que a sequência comece, inscreva o contato pelo painel dele na conversa; marque como resolvido para descartar.": { es: "Una acción de la IA en modo asistido llevó el negocio a un punto que inscribe al contacto en una secuencia de seguimiento, y la inscripción quedó detenida. Si quieres que la secuencia empiece, inscribe al contacto desde su panel en la conversación; márcalo como resuelto para descartarlo." },
   "Uma ação da IA no modo assistido levou o negócio a um ponto que inscreve o contato em {quantas} sequências de follow-up, e a inscrição ficou parada. Se quiser que a sequência comece, inscreva o contato pelo painel dele na conversa; marque como resolvido para descartar.": { es: "Una acción de la IA en modo asistido llevó el negocio a un punto que inscribe al contacto en {quantas} secuencias de seguimiento, y la inscripción quedó detenida. Si quieres que la secuencia empiece, inscribe al contacto desde su panel en la conversación; márcalo como resuelto para descartarlo." },
+  // ─── Canal de SMS (#4415) ───
+  "Confira os três campos: o Account SID (começa com AC), o Auth Token e o número no formato +1…": {
+    es: "Revisa los tres campos: el Account SID (empieza con AC), el Auth Token y el número en formato +1…",
+  },
+  "A conta de SMS recusou o Account SID ou o Auth Token. Copie os dois de novo do painel.": {
+    es: "La cuenta de SMS rechazó el Account SID o el Auth Token. Cópialos de nuevo del panel.",
+  },
+  "Este número não está nesta conta de SMS. Confira o número ou a conta.": {
+    es: "Este número no está en esta cuenta de SMS. Revisa el número o la cuenta.",
+  },
+  "Não foi possível falar com a conta de SMS agora. Tente de novo em instantes.": {
+    es: "No fue posible comunicarse con la cuenta de SMS ahora. Inténtalo de nuevo en unos instantes.",
+  },
+  "Este número já está conectado ao SMS. Atualize a página; se ele estiver em outra conta do CRM, desconecte lá primeiro.": {
+    es: "Este número ya está conectado al SMS. Actualiza la página; si está en otra cuenta del CRM, desconéctalo allí primero.",
+  },
+  "Este número já está conectado em outro canal desta empresa, como o WhatsApp. Desconecte o número lá antes de conectá-lo por SMS.": {
+    es: "Este número ya está conectado en otro canal de esta empresa, como WhatsApp. Desconéctalo allí antes de conectarlo por SMS.",
+  },
+  "Não foi possível gravar a conexão de SMS agora. Tente de novo em instantes.": {
+    es: "No fue posible guardar la conexión de SMS ahora. Inténtalo de nuevo en unos instantes.",
+  },
+  "SMS": { es: "SMS" },
+  "Account SID": { es: "Account SID" },
+  "Auth Token": { es: "Auth Token" },
+  "Número de SMS": { es: "Número de SMS" },
+  "Conectar um número de SMS": { es: "Conectar un número de SMS" },
+  "Para atender por SMS quem não usa WhatsApp. As mensagens entram na Inbox no mesmo contato, e a IA, os follow-ups e as automações respondem por SMS.": {
+    es: "Para atender por SMS a quien no usa WhatsApp. Los mensajes entran en la Inbox en el mismo contacto, y la IA, los seguimientos y las automatizaciones responden por SMS.",
+  },
+  "Nos EUA, o número precisa estar registrado para envio comercial (A2P 10DLC) na conta de SMS antes de conectar — sem isso as operadoras bloqueiam as mensagens. Cada SMS é cobrado pela conta de SMS, por parte de 160 caracteres (70 com emoji ou acento).": {
+    es: "En EE. UU., el número debe estar registrado para envío comercial (A2P 10DLC) en la cuenta de SMS antes de conectarlo; sin eso, los operadores bloquean los mensajes. Cada SMS lo cobra la cuenta de SMS, por cada parte de 160 caracteres (70 con emoji o tilde).",
+  },
+  // O módulo `canal_sms` em /admin/sistema e em Recursos opcionais (PR #4574).
+  "Canal de SMS": { es: "Canal de SMS" },
+  "Ligado, cada empresa ganha em Conexões uma aba para conectar um número de SMS, com a conta e a chave do fornecedor. As mensagens que chegam ao número caem no Inbox, e a resposta sai pelo mesmo número, também pela IA, pelos follow-ups e pelas automações; campanhas não passam por ele. Desligado, a aba some e ninguém conecta um número novo; um número já conectado segue atendendo até a empresa desconectá-lo.": {
+    es: "Activado, cada empresa gana en Conexiones una pestaña para conectar un número de SMS, con la cuenta y la clave del proveedor. Los mensajes que llegan al número caen en el Inbox, y la respuesta sale por el mismo número, también por la IA, los seguimientos y las automatizaciones; las campañas no pasan por él. Desactivado, la pestaña desaparece y nadie conecta un número nuevo; un número ya conectado sigue atendiendo hasta que la empresa lo desconecte.",
+  },
+  "Cada empresa conecta em Conexões um número de SMS, e as mensagens dele chegam ao Inbox e são respondidas pelo mesmo número.": {
+    es: "Cada empresa conecta en Conexiones un número de SMS, y sus mensajes llegan al Inbox y se responden por el mismo número.",
+  },
+  "A conta e o número são conferidos na conta de SMS antes de gravar.": {
+    es: "La cuenta y el número se verifican en la cuenta de SMS antes de guardar.",
+  },
+  "Não foi possível apontar o recebimento do número sozinho. No painel da conta de SMS, cole a URL abaixo em “A message comes in” do número. Sem isso o CRM envia, mas a resposta do cliente não entra.": {
+    es: "No fue posible apuntar automáticamente la recepción del número. En el panel de la cuenta de SMS, pega la URL de abajo en “A message comes in” del número. Sin eso el CRM envía, pero la respuesta del cliente no entra.",
+  },
+  "O número já foi apontado para cá ao conectar. Se ele estiver num Messaging Service, cole a URL abaixo na integração do serviço, ou escolha “Defer to sender's webhook”.": {
+    es: "El número ya se apuntó aquí al conectarlo. Si está en un Messaging Service, pega la URL de abajo en la integración del servicio, o elige “Defer to sender's webhook”.",
+  },
 
   // ─── motivo do cancelamento do follow-up (#4428) ──────────────────────────
   // O motivo da inscrição é gravado como TEXTO e mostrado pelo Dossiê via `t()`
@@ -24462,6 +24567,9 @@ export const DICIONARIO: Traducoes = {
   // "Este contato tem {n} compromissos na Agenda." para texto que leva número.
   "A trava de repetição (anti-ban) segurou este envio: o mesmo texto já saiu {n} vez(es) por este número. Varie o texto antes de reenviar.": {
     es: "El bloqueo por repetición (anti-ban) detuvo este envío: el mismo texto ya salió {n} vez/veces por este número. Varía el texto antes de reenviar.",
+  },
+  "A janela de 24 horas deste canal estava fechada: fora dela só um modelo aprovado pode sair. A mensagem não foi enviada. Use um modelo aprovado neste passo.": {
+    es: "La ventana de 24 horas de este canal estaba cerrada: fuera de ella solo puede salir una plantilla aprobada. El mensaje no se envió. Usa una plantilla aprobada en este paso.",
   },
 
   // ─── Nuvemshop: o catálogo vai para o acervo, não para CRM › Produtos (#4357) ───
@@ -25072,6 +25180,131 @@ export const DICIONARIO: Traducoes = {
   // gatilho do fluxo e com as etapas do funil; a caixa diz isso.
   "Buscar por nome ou gatilho…": { es: "Buscar por nombre o disparador…" },
   "Buscar por nome ou etapa…": { es: "Buscar por nombre o etapa…" },
+  // #5348 — chave por empresa, teto diário e fila da nota nas conversas da equipe.
+  "As chaves da empresa que decidem quando a IA consulta o modelo: a decisão em regras e a nota das conversas da equipe.": {
+    es: "Las claves de la empresa que deciden cuándo la IA consulta al modelo: la decisión en reglas y la nota de las conversaciones del equipo.",
+  },
+  "Não consegui ler agora o estado destas chaves. Enquanto elas não puderem ser lidas, nenhum passo a IA decide consulta o modelo e a nota das conversas da equipe não lê nada. Recarregue a página; se continuar, avise quem cuida da instalação.": {
+    es: "No pude leer ahora el estado de estas claves. Mientras no se puedan leer, ningún paso la IA decide consulta al modelo y la nota de las conversaciones del equipo no lee nada. Recarga la página; si continúa, avisa a quien administra la instalación.",
+  },
+  "Cada leitura gasta IA e manda a conversa da equipe para o provedor. Desligada, a rotina agendada não lê nada. Ligada, a empresa lê até {teto} conversas por dia.": {
+    es: "Cada lectura gasta IA y envía la conversación del equipo al proveedor. Desactivada, la rutina programada no lee nada. Activada, la empresa lee hasta {teto} conversaciones por día.",
+  },
+  "Nota nas conversas da equipe": { es: "Nota en las conversaciones del equipo" },
+  "Lê as conversas que a sua equipe conduz sem o agente e anota compromissos, objeções e a chance de compra do negócio. Cada leitura gasta IA; a empresa liga por conta própria e há teto diário de leituras.": {
+    es: "Lee las conversaciones que tu equipo conduce sin el agente y anota compromisos, objeciones y la probabilidad de compra del negocio. Cada lectura gasta IA; la empresa la activa por su cuenta y hay un tope diario de lecturas.",
+  },
+  // Módulo opcional Feegow (#4783).
+  "Feegow": { es: "Feegow" },
+  "Consulta horários e marca consultas particulares na agenda Feegow.": {
+    es: "Consulta horarios y programa citas privadas en la agenda de Feegow.",
+  },
+  "Configure a agenda da clínica e confira as consultas solicitadas.": {
+    es: "Configura la agenda de la clínica y revisa las citas solicitadas.",
+  },
+  "Pacientes, recursos da clínica e consultas particulares.": { es: "Pacientes, recursos de la clínica y consultas privadas." },
+  "Agenda principal: Feegow": { es: "Agenda principal: Feegow" },
+  "Conecte o Feegow para consultar pacientes e operar a agenda da sua clínica.": { es: "Conecta Feegow para consultar pacientes y gestionar la agenda de tu clínica." },
+  "Use o token da API pública gerado por um administrador no Feegow.": { es: "Usa el token de la API pública generado por un administrador en Feegow." },
+  "Feegow como agenda principal": { es: "Feegow como agenda principal" },
+  "Um administrador da clínica pode alterar a conexão.": { es: "Un administrador de la clínica puede cambiar la conexión." },
+  "Protocolos de agendamento": { es: "Números de confirmación de citas" },
+  "Confira os protocolos e as marcações que precisam de revisão.": { es: "Revisa las confirmaciones y las citas que requieren atención." },
+  "Não foi possível carregar os protocolos.": { es: "No se pudieron cargar las confirmaciones." },
+  "Nenhum protocolo registrado.": { es: "No hay confirmaciones registradas." },
+  "Confira o agendamento no Feegow antes de tentar marcar novamente.": { es: "Revisa la cita en Feegow antes de intentar programarla de nuevo." },
+  "Confirmada no Feegow": { es: "Confirmada en Feegow" },
+  "protocolo": { es: "confirmación" },
+  "Agenda Feegow": { es: "Agenda de Feegow" },
+  "Consulte a agenda padrão ou selecione outra especialidade, profissional e consulta na unidade configurada.": { es: "Consulta la agenda predeterminada o selecciona otra especialidad, profesional y consulta en la sede configurada." },
+  "Salve a conexão na aba Configuração para consultar a agenda.": { es: "Guarda la conexión en la pestaña Configuración para consultar la agenda." },
+  "Usar agenda padrão": { es: "Usar la agenda predeterminada" },
+  "Escolher local, especialidade, profissional e consulta": { es: "Elegir sede, especialidad, profesional y consulta" },
+  "Local": { es: "Consultorio" },
+  "Data da agenda": { es: "Fecha de la agenda" },
+  "Nenhuma opção retornada": { es: "No se encontraron opciones" },
+  "Consultar agenda": { es: "Consultar agenda" },
+  "Consultar agenda geral": { es: "Consultar agenda general" },
+  "Horários disponíveis": { es: "Horarios disponibles" },
+  "Não foi possível carregar as vagas.": { es: "No se pudieron cargar los horarios disponibles." },
+  "Nenhuma vaga nesse dia.": { es: "No hay horarios disponibles ese día." },
+  "Agendamentos": { es: "Citas" },
+  "Não foi possível carregar as marcações.": { es: "No se pudieron cargar las citas." },
+  "Nenhum agendamento retornado para esta unidade.": { es: "No se encontraron citas para esta sede." },
+  "Nenhum agendamento retornado para esse local.": { es: "No se encontraron citas para este consultorio." },
+  "· Situação": { es: "· Estado" },
+  "A API retornou o limite de registros desta consulta.": { es: "La API devolvió el máximo de registros para esta consulta." },
+  "Não foi possível carregar as opções do Feegow.": { es: "No se pudieron cargar las opciones de Feegow." },
+  "Não foi possível consultar a agenda.": { es: "No se pudo consultar la agenda." },
+  "Conexão indisponível. Tente novamente.": { es: "Conexión no disponible. Inténtalo de nuevo." },
+  "Catálogos do Feegow": { es: "Catálogos de Feegow" },
+  "Consulte os cadastros da clínica e confira seus identificadores.": { es: "Consulta los registros de la clínica y revisa sus identificadores." },
+  "Salve a conexão na aba Configuração para consultar os catálogos.": { es: "Guarda la conexión en la pestaña Configuración para consultar los catálogos." },
+  "Nenhum registro encontrado.": { es: "No se encontraron registros." },
+  "Não foi possível carregar o catálogo.": { es: "No se pudo cargar el catálogo." },
+  "Locais": { es: "Consultorios" },
+  "Profissionais": { es: "Profesionales" },
+  "Consultas particulares": { es: "Consultas privadas" },
+  "Convênios e planos": { es: "Aseguradoras y planes" },
+  "Token da API do Feegow": { es: "Token de la API de Feegow" },
+  "Limite geral da clínica para o Feegow": { es: "Permisos de la clínica para Feegow" },
+  "Permita as operações disponíveis para os agentes da clínica. Cada agente tem sua própria seleção de ferramentas.": { es: "Habilita las operaciones disponibles para los agentes de la clínica. Cada agente tiene su propia selección de herramientas." },
+  "Consultar datas e horários disponíveis": { es: "Consultar fechas y horarios disponibles" },
+  "Agendar consulta particular": { es: "Programar una consulta privada" },
+  "Consultar agenda geral (somente equipe)": { es: "Consultar agenda general (solo el equipo)" },
+  "Consultar aniversariantes (somente equipe)": { es: "Consultar cumpleaños (solo el equipo)" },
+  "Selecione após testar a conexão": { es: "Selecciona tras probar la conexión" },
+  "Unidade salva": { es: "Sede guardada" },
+  "Profissional autorizado para marcações automáticas": { es: "Profesional autorizado para citas automáticas" },
+  "Selecione a unidade e teste a conexão": { es: "Selecciona la sede y prueba la conexión" },
+  "Profissional configurado": { es: "Profesional configurado" },
+  "Usar Feegow como agenda principal": { es: "Usar Feegow como agenda principal" },
+  "Salve o token primeiro. Novos horários e consultas serão tratados no Feegow. Os compromissos existentes continuam na agenda de origem.": { es: "Guarda el token primero. Los horarios y las citas nuevos se gestionarán en Feegow. Las citas existentes permanecen en su agenda original." },
+  "Enviar lembretes para consultas Feegow": { es: "Enviar recordatorios de citas de Feegow" },
+  "Envio indisponível no CRM. Para enviar lembretes, é preciso sincronizar a consulta e vincular o paciente, o destinatário e o tipo de atendimento.": { es: "Envío no disponible en el CRM. Para enviar recordatorios, sincroniza la cita y vincula al paciente, al destinatario y al tipo de atención." },
+  "Não foi possível testar a conexão.": { es: "No se pudo probar la conexión." },
+  "Conexão confirmada. Confira a unidade e salve a configuração.": { es: "Conexión confirmada. Revisa la sede y guarda la configuración." },
+  "Confira o token, os dados da agenda e seu acesso.": { es: "Revisa el token, los datos de la agenda y tus permisos." },
+  "Pacientes do Feegow": { es: "Pacientes de Feegow" },
+  "Busque pelo CPF, telefone com DDD ou dia do aniversário.": { es: "Busca por CPF, teléfono con código de área o fecha de cumpleaños." },
+  "Telefone com DDD": { es: "Teléfono con código de área" },
+  "Data do aniversário": { es: "Fecha de cumpleaños" },
+  "Buscar pacientes": { es: "Buscar pacientes" },
+  "Salve a conexão na aba Configuração para buscar pacientes.": { es: "Guarda la conexión en la pestaña Configuración para buscar pacientes." },
+  "Nenhum paciente encontrado.": { es: "No se encontraron pacientes." },
+  "Não foi possível buscar pacientes.": { es: "No se pudo buscar a los pacientes." },
+  "ID no Feegow": { es: "ID en Feegow" },
+  "Novas consultas são feitas no Feegow.": { es: "Las nuevas citas se programan en Feegow." },
+  "Abrir agenda Feegow": { es: "Abrir la agenda de Feegow" },
+  "Consulte a equipe responsável pela agenda da clínica.": { es: "Consulta con el equipo responsable de la agenda de la clínica." },
+  "Consultar locais de atendimento": { es: "Consultar consultorios" },
+  // #5411 — inscrição em lote pela barra do quadro.
+  "Inscrever em follow-up…": { es: "Inscribir en seguimiento…" },
+  "Inscrever em follow-up": { es: "Inscribir en seguimiento" },
+  "O início de cada inscrição é distribuído por número e por dia, a partir de amanhã, no fuso da organização. Veja a prévia antes de confirmar.": {
+    es: "El inicio de cada inscripción se distribuye por número y por día, a partir de mañana, en la zona horaria de la organización. Consulta la vista previa antes de confirmar.",
+  },
+  "Por dia": { es: "Por día" },
+  "Hora inicial": { es: "Hora inicial" },
+  "Hora final": { es: "Hora final" },
+  "Confirmar inscrição": { es: "Confirmar inscripción" },
+  "{n} inscritos, {r} recusados.": { es: "{n} inscritos, {r} rechazados." },
+  "{item}: {motivo}": { es: "{item}: {motivo}" },
+  "Negócio sem contato vinculado.": { es: "Negocio sin contacto vinculado." },
+  "Contato já está em um follow-up ativo.": { es: "El contacto ya está en un seguimiento activo." },
+  "Fluxo de follow-up inativo.": { es: "Flujo de seguimiento inactivo." },
+  "Este fluxo não aceita inscrição em lote.": { es: "Este flujo no acepta inscripción en lote." },
+  "Motivo não informado.": { es: "Motivo no informado." },
+  "{n} contatos em {numero}: {porDia} por dia, {dias} dia(s), a partir de {inicio}.": {
+    es: "{n} contactos en {numero}: {porDia} por día, {dias} día(s), a partir de {inicio}.",
+  },
+  "Não foi possível calcular a prévia.": { es: "No se pudo calcular la vista previa." },
+  "Não foi possível carregar os fluxos.": { es: "No se pudieron cargar los flujos." },
+  "Não foi possível inscrever o lote.": { es: "No se pudo inscribir el lote." },
+  "Fuso horário inexistente.": { es: "Zona horaria inexistente." },
+  "Não foi possível ler o fuso da organização.": {
+    es: "No se pudo leer la zona horaria de la organización.",
+  },
   // #5355/#5410 — o seletor da faixa da nota: «Faixa» é o nome do campo e
   // «Escolha a faixa» é o vazio do seletor. «Rango» é o termo usado no CRM
   // em espanhol para a faixa de uma nota, não a tradução de palavra isolada.
