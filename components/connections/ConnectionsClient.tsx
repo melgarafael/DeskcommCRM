@@ -71,6 +71,7 @@ import { AgendaDePausa } from "@/components/connections/AgendaDePausa";
 import { RenomearConexao } from "./RenomearConexao";
 import { DefeitoDoNumero, numeroComDefeito } from "./DefeitoDoNumero";
 import { DialogoDeNumeroRestrito } from "./DialogoDeNumeroRestrito";
+import { ConfirmarPausaDoCanal } from "./ConfirmarPausaDoCanal";
 import { CODIGO_NUMERO_RESTRITO } from "@/lib/channels/restricao-na-reconexao";
 
 type Variant = "success" | "warning" | "error" | "neutral";
@@ -316,6 +317,8 @@ export function ConnectionsClient({
   const [antiBanId, setAntiBanId] = useState<string | null>(null);
   const [gruposId, setGruposId] = useState<string | null>(null);
   const [toDelete, setToDelete] = useState<ChannelSession | null>(null);
+  /** Canal esperando a confirmação de pausa (#6217). Retomar não passa por aqui. */
+  const [pausaParaConfirmar, setPausaParaConfirmar] = useState<ChannelSession | null>(null);
   /** Recusa por número restrito (#5892): o que a rota disse e o que confirmar refaz. */
   const [restricaoPendente, setRestricaoPendente] = useState<{
     ate: string | null;
@@ -887,7 +890,9 @@ export function ConnectionsClient({
                         ? `${t("Retomar")} ${channelLabel(c, t)}`
                         : `${t("Pausar")} ${channelLabel(c, t)}`
                     }
-                    onClick={() => void handleToggleDisabled(c)}
+                    onClick={() =>
+                      pausado ? void handleToggleDisabled(c) : setPausaParaConfirmar(c)
+                    }
                   >
                     {busyId === c.id ? (
                       <CircleNotch size={14} className="animate-spin" aria-hidden />
@@ -947,6 +952,20 @@ export function ConnectionsClient({
           canal={toDelete}
           onCancel={() => setToDelete(null)}
           onDeleted={handleDeleted}
+        />
+      )}
+
+      {pausaParaConfirmar && (
+        <ConfirmarPausaDoCanal
+          aberto
+          nomeDoCanal={channelLabel(pausaParaConfirmar, t)}
+          ocupado={busyId === pausaParaConfirmar.id}
+          onCancelar={() => setPausaParaConfirmar(null)}
+          onConfirmar={() => {
+            const alvo = pausaParaConfirmar;
+            setPausaParaConfirmar(null);
+            void handleToggleDisabled(alvo);
+          }}
         />
       )}
 
