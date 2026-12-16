@@ -14,6 +14,8 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 - **Módulo piloto Feegow para consultas particulares** A equipe configura a licença e o profissional autorizado por clínica. O agente consulta vagas, cadastra pacientes na primeira visita e confirma consultas particulares com o protocolo Feegow. Pedidos que exigem revisão chegam à recepção e podem ser conferidos em CRM → Feegow → Agenda.
 
+  Contribuição de @LukasWyver (#5564), a partir da issue #4783.
+
 - **Nota de chance de compra também nas conversas que a equipe conduz (desligada de fábrica)** Uma rotina nova do agendador, a cada 10 minutos, lê as conversas que a equipe conduz direto no
   celular, sem o agente, quando o cliente respondeu com texto e a conversa ficou 30 minutos parada.
   Ela registra compromissos, objeções e qualificação pelo mesmo caminho do agente e calcula a nota de
@@ -30,13 +32,15 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   cada rodada que gravou nota deixa uma linha na trilha de auditoria, e a rotina aparece em Recursos
   opcionais, com o acesso à mesma tela.
 
-  Contribuição de @webtecnica (issue #5348, aberta por @niluzz).
+  Contribuição de @webtecnica (#5413), a partir da issue #5348 aberta por @niluzz.
 
 - **Inscrição em lote num follow-up com ritmo por número — "no máximo N por dia"** No Quadro, selecione os cards › **Inscrever em follow-up…** › **Ver prévia** › **Confirmar inscrição** (papel gerente ou acima). Escolha o fluxo e o ritmo ("até 20 por dia por número, a partir de amanhã às 10h") e o servidor distribui o início de cada inscrição nos dias, no fuso da organização. Antes, inscrever 92 negócios de uma vez fazia dezenas de primeiras mensagens saírem do mesmo número na mesma janela — o padrão que já rendeu bloqueio de 12 horas. Quem integra pela API tem o mesmo caminho em `POST /api/v1/ai/followups/enrollments/bulk`.
 
   A prévia mostra, por número (pelo nome do canal), quantos entram por dia, quantos dias e a primeira vaga, sem inscrever ninguém. Ao confirmar, o resumo traz o motivo de cada recusa (negócio sem contato, contato já em follow-up), que não derruba o lote. Cada contato aceito continua sendo uma inscrição normal, visível e cancelável na fila. A inscrição individual não mudou: continua imediata.
 
   O teto de `por_dia` vale **por lote**: dois lotes no mesmo número e no mesmo dia podem somar até o dobro de `por_dia`. Contar o que já está agendado exigiria cruzar `followup_enrollments` com a conversa mais recente de cada contato (o número não é coluna da inscrição) e uma contagem por dia e por número; fica registrado como limite conhecido desta primeira entrega.
+
+  Contribuição de @webtecnica (#5411), a partir da issue #5349 aberta por @niluzz.
 
 - **Agenda — teto de vagas por dia no serviço (a cota do convênio)** O serviço ganhou a cota **`teto_de_vagas_por_dia`**: o máximo de agendamentos que ele aceita por
   dia, contado no dia local do próprio serviço. A conta é feita na checagem de disponibilidade do
@@ -53,11 +57,13 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   o campo (vem na continuação). Coluna nova nullable, aplicada por `update.sh` sem tocar em
   agendamento existente.
 
+  Contribuição de @webtecnica (#5414), a partir da issue #5369 aberta por @GuilhermeFigueiredoPro.
+
 - **Programa de indicação — link por empresa-cliente e comissão por assinatura paga** Quem revende o DeskcommCRM ganhou o programa de indicação que a comunidade pediu (#5618): cada **empresa-cliente** tem o seu link (`SEU-ENDERECO/signup?indica=CODIGO`, código derivado do próprio cadastro, sem tabela nova; o link aparece na tela de plano e cobrança dela) e quem se cadastra por ele nasce **ligado a quem indicou**. A atribuição fica gravada em `organizations.settings.indicacao` no nascimento da empresa nova e vale o **primeiro toque**: um segundo link, ou um recadastro, não rouba a indicação de quem chegou antes. O programa só vale com o módulo **Cobrança** ligado, indicação de empresa suspensa não vale, e falha na atribuição nunca derruba o cadastro — perde-se a comissão, não a conta.
 
   A comissão é calculada sobre **assinatura paga** (estado ativo **e** pagamento já recebido), com **20% do preço do plano** por padrão, em centavos e somada **por moeda** — teste grátis, atraso e cancelamento aparecem na lista com zero, para o sistema não prometer o que não entrou. O **a receber** aparece na tela da empresa-cliente, com as empresas que ela indicou, se cada assinatura está paga e a comissão, sem o dono de nenhuma empresa. A relação completa, com a indicadora, a indicada, o dono de cada uma e a comissão de cada assinatura, fica na aba **Indicações** da área de cobrança, só para quem revende, e cada indicação gravada entra no registro de auditoria do cadastro. O pagamento da comissão continua **fora do sistema**: quem revende confere antes de pagar. Quem cria a conta **pelo Google** não leva a indicação (o código não atravessa a ida e volta do provedor de login) e empresa que já existia não ganha atribuição retroativa; nada muda em quem não usa indicação.
 
-  Contribuição de @webtecnica (#5618).
+  Contribuição de @webtecnica (#5771), a partir da issue #5618.
 
 - **Responder no privado quem comentou a palavra-chave no Instagram** No editor em lista, você pode escrever uma mensagem privada para quem comenta a palavra-chave no Instagram. A ação usa a conta que recebeu o comentário e aceita variáveis do contato, mesmo sem telefone. O texto é seu. A IA não o escreve e nada é publicado no post.
 
@@ -71,7 +77,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   Quando o retorno de uma mensagem de saída nas redes sociais identifica a API como origem, ele não pausa a IA. O registro continua na categoria de envio por dispositivo externo.
 
-  Contribuição de @yunshu0909, a partir da issue #5932.
+  Contribuição de @yunshu0909 (#6281), a partir da issue #5932.
 
 - **O artigo de ajuda diz a partir de que versão vale** Até aqui o hub de ajuda não dizia a que versão cada artigo pertencia: quem lia um artigo não tinha como saber se o caminho descrito valia para a própria tela.
 
@@ -81,9 +87,11 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 - **As checagens de pessoa na conversa, lista de teste e janela de envio passam a morar num módulo próprio** Antes de chamar a IA, o agente confere três coisas: se uma pessoa está cuidando da conversa, se o contato está na lista de teste do número e se a janela de envio está aberta. Essas três checagens saíram do arquivo principal do atendimento para a pasta `portoes/`. Elas continuam iguais, na mesma ordem e com os mesmos textos: a mudança é só de organização do código, com testes que conferem cada uma no banco. Não há ação para quem opera a VPS.
 
-  Contribuição de @angelusbr (#636).
+  Contribuição de @angelusbr (#6323, com a caracterização do #6322), recorte 5 da issue #636.
 
 - **E-mails automáticos com leitura mais clara e apresentação consistente** Confirmação de e-mail, recuperação de senha, convites de equipe, cobrança, avisos de segurança e comunicações de privacidade passam a usar a mesma moldura visual, com a marca configurada, melhor espaçamento e botões mais fáceis de identificar. O layout se adapta à largura da caixa de entrada, inclusive no celular, e mantém estilos inline e tabelas para clientes de e-mail. Textos, links, validade, destinatários e regras de envio são preservados. Não é necessário editar arquivos de configuração na VPS.
+
+  Contribuição de @wervelin (#6321).
 
 ### Corrigido
 
@@ -93,6 +101,8 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   o campo ocupa a linha inteira no computador e os chips descem para a linha de
   baixo; no celular o layout continua com o botão «Filtros» ao lado do campo.
 
+  Contribuição de @webtecnica (#6354), a partir da issue #6051.
+
 - **O cartão da passagem deixa de contar como "já dito" o que a revisão barrou** Quando a IA escrevia uma resposta com preço ou condição e a revisão de envio barrava a mensagem antes de ela sair (por exemplo, uma promessa que a política não permite), o cliente recebia só o aviso de que uma pessoa ia assumir — mas o cartão "Por que a IA passou para você" listava as frases barradas como se já tivessem sido ditas. Quem assumia a conversa acreditava que o cliente já tinha preço e condições.
 
   Agora o cartão confere o rastro do turno: o que foi barrado sai da lista "A IA já tentou" e aparece numa seção própria, com o código da trava e a frase que seria enviada, dizendo que o cliente NÃO a recebeu. Uma linha mostra quantas mensagens daquele turno chegaram de fato ao cliente. Quando nenhuma mensagem do turno chegou, tudo o que a IA declarou ter tentado vai para a seção do que foi barrado — nada daquele turno aparece como já dito. Em conversas sem esse rastro, o cartão continua exatamente como era. Nenhuma ação para quem opera a VPS.
@@ -101,17 +111,23 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 - **O envio por template respeita o teto de respostas por conversa** A ferramenta de template do agente (`send_template`) agora passa pelo mesmo teto de respostas automáticas por conversa que o `send_message`. Com o teto atingido, o template não sai, o modelo recebe a recusa com o motivo (`teto_de_respostas`) sem derrubar o turno, a equipe é avisada na Central e a conversa é pausada, como já acontecia no envio de texto. Sem o teto atingido, o template continua sendo enviado normalmente.
 
+  Contribuição de @webtecnica (#6365), a partir da issue #6127.
+
 - **O placeholder do compositor da Inbox cabe numa linha no celular** Na linha do compositor a área útil do campo fica em 70px a 320, 125px a 375 e 140px a 390 — e não nos 177px que o corte por largura de janela supunha. Por isso o texto completo «Escreva uma mensagem…» quebrava em duas linhas a 390 em português e espanhol, e o curto «Mensagem…» quebrava a 320. Agora o rótulo é escolhido pela área útil REAL do campo, medida e observada com `ResizeObserver`: com 182px ou mais, o texto completo; de 92px a 181px, «Mensagem…»; abaixo de 92px, o curto cortado com reticências para caber numa linha só. O botão de enviar não muda de tamanho em nenhuma das faixas. Nada a fazer na VPS.
+
+  Contribuição de @webtecnica (#6201), a partir da issue #6181.
 
 - **A explicação do modo "Só os seus" aparece em inglês na Distribuição de atendimento** Com a interface em English, Configurações › Distribuição de atendimento mostrava em português a explicação do modo "Só os seus": o texto em português tinha mudado no #4381 e o catálogo inglês continuava só com a versão antiga como chave, que ainda dizia o contrário do comportamento atual (que a lista de Contatos não era recortada por este modo). A frase agora tem tradução em inglês em `lib/i18n/traducoes/en.json` e a chave antiga saiu do catálogo. Nada muda para quem usa o sistema em português.
 
-  Contribuição de @webtecnica, a partir da issue #6246.
+  Contribuição de @webtecnica (#6357), a partir da issue #6246.
 
 - **O texto de uma resposta ou nota que falha não some mais quando dois envios se sobrepõem** Quando a pessoa enviava uma resposta (ou uma nota interna), seguia digitando e enviava outra antes da primeira terminar, a falha da primeira perdia o texto dela: o campo ficava só com o rascunho novo, ou com o texto do segundo envio quando os dois falhavam. Agora cada envio que falha volta ao campo na ordem em que foi enviado, acima do rascunho que está sendo digitado, e o texto de um envio aceito não é restaurado. Vale para resposta e para nota interna, nas duas ordens de resposta.
 
-  Contribuição de @webtecnica (#6262).
+  Contribuição de @webtecnica (#6350), a partir da issue #6262.
 
 - **Diálogo "Nova conversa" e Ficha do contato não andam mais para os lados no celular** Em tela de 390 px, a coluna implícita do `grid` do diálogo crescia com um filho largo (lista de contatos e seletor de modelo), e o `overflow-y-auto` transformava o eixo X em rolagem: o conteúdo esticava até 435 px dentro de 388 px e o dedo arrastava a tela para os lados. O diálogo agora usa `minmax(0,1fr)` e trava o eixo X, o telefone das sugestões trunca, o seletor de modelo cabe na largura disponível e a gaveta lateral (Ficha do contato) também não aceita arrasto horizontal. No modo compacto, a linha da carteira quebra em vez de empurrar "Salvar carteira" para fora, e os campos de valor e o seletor nativo usam `text-base` no celular para não disparar o zoom do iOS. Nada a fazer na VPS.
+
+  Contribuição de @webtecnica (#6356), a partir da issue #6269.
 
 - **Figurinha rebaixada a imagem não escapa mais da trava de repetição** Num canal que não entrega figurinha (como o canal oficial), o passo de follow-up pedido como figurinha sai como imagem e o texto do passo vai como legenda para o cliente. A trava de repetição agora olha esse texto nesse caso: o mesmo texto com figurinhas diferentes passa a ser vetado como mensagem repetida. Nos canais que entregam figurinha, nada muda. Nenhuma ação para quem opera a VPS.
 
@@ -124,9 +140,13 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   «Obrigatória» e «Só aparece se tiver dado») ganham alvo de toque de 44px no
   celular; no computador o tamanho não muda.
 
+  Contribuição de @webtecnica (#6351), a partir da issue #6280.
+
 - **A conexão do Instagram passa a pedir ao provedor os comentários dos posts, de que dependem as automações de comentário** As automações que reagem a um comentário num post só funcionam se o provedor das redes sociais avisar o CRM de que o comentário chegou. Até aqui, a conexão do Instagram pedia ao provedor apenas os avisos de mensagem; o de comentário ficava de fora, e numa conta conectada de verdade o aviso não tinha como chegar. Agora toda conexão nova já pede os comentários. Nas conexões que já existiam, basta abrir Conexões › Redes sociais e clicar em "Ressincronizar webhook" no cartão da conta, uma vez: o CRM troca a assinatura por uma que inclui os comentários, mantendo o mesmo endereço e o mesmo segredo, sem precisar desconectar a conta e sem desligar os agentes publicados.
 
 - **Chaves do catálogo em inglês, assunto de e-mail e idioma do instalador de servidor único** Três defeitos da triagem do francês (#6282) foram corrigidos. Em `lib/i18n/traducoes/en.json`, as quatro chaves corrompidas por uma substituição em massa — que trocou "Google" por "Claude Opus 5.5" ou "Anthropic Agenda" — saem do catálogo, e a quarta passa a ser exatamente o texto em português que o componente usa. O assunto dos e-mails de acesso agora segue o idioma da instalação também em inglês: `idioma_da_instalacao` e `assunto_do_email_de_acesso` reconhecem `en`, e uma instalação com `APP_LOCALE=en` recebe "Confirm your email" e "Reset your password", como o corpo. O `install-single-server.sh` deixou de gravar `APP_LOCALE pt-BR` fixo: lê o ambiente ou o `.env`, pergunta o idioma quando não há valor (1) Português, 2) Español, 3) English) e usa a mesma tabela de códigos do `install.sh`. Nada muda para quem já usa o sistema em português.
+
+  Contribuição de @webtecnica (#6352), a partir da issue #6284.
 
 - **Guia de instalação passa o idioma ao servidor único, e o assunto em inglês ganha teste** O guia de instalação para agentes (`deskcomm-instalar`) dizia que o instalador de servidor único pede "só o domínio" e que, com `--domain`, não faz nenhuma pergunta. Desde o #6352 ele também pede o idioma do sistema: agora o guia manda o agente passar `APP_LOCALE` (`pt-BR`, `es` ou `en`) junto com o domínio, porque numa execução sem terminal a pergunta fica sem resposta e a instalação nasce em português. O teste de shell dos modelos do GoTrue passa a cobrir a troca do assunto em português, gravado por versões antigas do kit, pelo assunto em inglês numa instalação com `APP_LOCALE=en`. Nenhuma ação para quem opera a VPS.
 
@@ -136,27 +156,31 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   Na ficha do contato (e do grupo), a foto do WhatsApp ganhou o botão "Atualizar foto do WhatsApp", que põe o contato na varredura seguinte pelo mesmo `DELETE` já existente. A foto atual não some: ela segue na ficha até a varredura trazer a nova, e, se o WhatsApp não devolver foto nenhuma, continua a mesma. Quando a foto é manual (`avatar_source = 'manual'`), o botão não aparece e a tela explica: o cron não sobrescreve imagem enviada pela equipe; remover a imagem volta o contato à foto do WhatsApp.
 
-  Refs #6287.
+  Contribuição de @webtecnica (#6349), a partir da issue #6287 aberta por @julioptdev.
 
 - **Duas importações simultâneas não apagam mais a etiqueta uma da outra** Quando duas importações CSV acrescentavam etiquetas ao mesmo contato existente ao mesmo tempo, as duas respondiam com sucesso e contavam a etiqueta nova, mas a gravação que terminava por último substituía a lista inteira e fazia a etiqueta da outra importação desaparecer do contato. Agora a gravação confere se o contato mudou desde a leitura e, se outra importação chegou antes, relê a lista atual e refaz a união antes de gravar, preservando as etiquetas das duas. Não há ação para quem opera a VPS nem mudança no formulário de importação.
 
+  Contribuição de @webtecnica (#6331), a partir da issue #6288.
+
 - **O aviso de que as respostas esperam a janela de envio abrir não aparece mais em dobro** Quando dois clientes escreviam no mesmo número ao mesmo tempo com a janela de envio fechada, a Central podia mostrar dois avisos iguais para o mesmo número. Agora fica um só por número, e a atualização resolve as cópias que já existam, mantendo a mais antiga aberta. A atualização faz isso sozinha; não há ação para quem opera a VPS.
 
-  Contribuição de @angelusbr (#6300).
+  Contribuição de @angelusbr (#6328), a partir da issue #6300.
 
 - **No número oficial da Meta, a mensagem gravada pouco antes de o servidor cair não fica mais sem resposta** Se o servidor caísse logo depois de gravar uma mensagem recebida pelo número oficial da Meta, a mensagem aparecia no Inbox, mas o resto do processamento não acontecia: a IA não era acordada, a janela de 24 horas não abria e um "PARAR" não bloqueava o contato. A Meta mandava a mensagem de novo, e o CRM a tratava como repetida. Agora a entrega fica guardada até terminar, e o reprocessamento automático, que roda a cada minuto, retoma o que ficou no meio sem repetir o que já foi feito. Quando não dá para saber até onde a entrega tinha ido, o pedido de sair e a janela de 24 horas são garantidos, e a Central recebe um aviso para a equipe responder essa mensagem.
 
-  Contribuição de @angelusbr (#6301).
+  Contribuição de @angelusbr (#6335), a partir da issue #6301.
 
 - **Lembrete e edição do mesmo compromisso deixam de se derrubar** Quando o lembrete do compromisso era marcado, ou o título era trocado pela API, no mesmo instante em que alguém editava aquele compromisso, o banco podia derrubar uma das duas operações com erro de bloqueio. Agora essas atualizações, que não mexem na entrega da reunião, não esperam mais pela trava do atendimento do contato, e as duas concluem. A entrega da reunião segue protegida como antes. Não há ação para quem opera a VPS.
 
-  Contribuição de @angelusbr (#6302).
+  Contribuição de @angelusbr (#6311), a partir da issue #6302.
 
 - **Uma reação de emoji não impede mais o agente de continuar depois de "Devolver ao automático"** Com "Continuar a conversa assim que a equipe devolver ao automático" ligada, um 👍 do cliente depois da mensagem da equipe, ou depois da mensagem que ele mandou durante a pausa, fazia o agente ficar calado na devolução. Agora a reação não conta como fala. A reação da equipe e o aviso de sistema do aparelho também deixam de contar: a decisão passa a ser pela última mensagem de verdade, como na devolução ao rodízio. Com a opção desligada, que é o padrão, nada muda.
 
-  Contribuição de @angelusbr (#6303).
+  Contribuição de @angelusbr (#6314), a partir da issue #6303.
 
 - **Erro 400 da assinatura passa a mostrar o corpo da recusa** Quando o provedor respondia 400 sem que o SDK reconhecesse o formato do corpo, a tela de Execuções registrava só "Bad Request". Agora, nesse caso, a mensagem inclui o corpo da recusa, já sem segredos e limitada ao tamanho que a tela mostra. Com isso a classificação da queda também enxerga a frase de limite de uso da assinatura quando ela vem só no corpo, e a chamada cai para a chave de reserva em vez de ser tratada como pedido inválido. Nada muda quando a mensagem do provedor já traz o motivo.
+
+  Contribuição de @webtecnica (#6332), a partir da issue #6305.
 
 - **A janela de produto do catálogo no compositor fica em inglês** Com o idioma da tela em English, a janela «Produto do catálogo» do compositor
   do Inbox — a busca, os botões de quantidade, o aviso de lista vazia e as
@@ -164,7 +188,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   campo e enviar no chat — mostrava essas frases em português. Ela agora
   aparece toda em inglês; nada muda para quem usa em português.
 
-  Contribuição de @tadatrolai (#6306).
+  Contribuição de @tadatrolai (#6326), a partir da issue #6306.
 
 - **A janela de levar selecionados para outro funil fica em inglês** Com o idioma da tela em English, a janela do Funil que leva vários negócios
   selecionados para outro funil — o título, a contagem, os avisos do limite de
@@ -172,27 +196,31 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   em português. Ela agora aparece toda em inglês; nada muda para quem usa em
   português.
 
-  Contribuição de @tadatrolai (#6307).
+  Contribuição de @tadatrolai (#6325), a partir da issue #6307.
 
 - **Perfil: o bloco da foto do perfil em inglês** Com a interface em inglês, em Configurações › Perfil o bloco da foto do perfil continuava em português: o título, as ações de enviar e remover a foto, a dica de formato e tamanho, a nota sobre onde a imagem fica guardada, a dica do campo de link e os avisos de erro e de sucesso. As catorze frases passam a ter linha em `lib/i18n/traducoes/en.json`. Nada muda para quem usa o sistema em português ou espanhol.
 
-  Contribuição de @tadatrolai, a partir da issue #6308.
+  Contribuição de @tadatrolai (#6320), a partir da issue #6308.
 
 - **O bloco de imagens e vídeos da janela de resposta rápida fica em inglês** Com o idioma da tela em English, a janela de criar ou editar uma resposta rápida — o bloco de imagens e vídeos (título, formatos e tamanhos aceitos, botão de adicionar, prévia do vídeo), os avisos de mídia recusada e as dicas do topo — mostrava essas frases em português. Ela agora aparece toda em inglês; nada muda para quem usa em português.
 
-  Contribuição de @tadatrolai (#6310).
+  Contribuição de @tadatrolai (#6333), a partir da issue #6310.
 
 - **O simulador de banco dos testes soma dois filtros `.or()` em vez de guardar só o último** O adaptador de teste que imita o Supabase sobre o Postgres agora junta as cláusulas de dois `.or()` seguidos com AND, como o PostgREST faz. Antes, só a última cláusula valia, e uma consulta com dois filtros era medida como se tivesse apenas um. O conserto é só no instrumento de teste: nada muda para quem usa o sistema.
 
+  Contribuição de @webtecnica (#6330), a partir da issue #6318.
+
 - **Mensagens agendadas: a parte do anexo em inglês** Com a interface em inglês, em Inbox › Mensagens agendadas a parte do anexo continuava em português: o rótulo "Anexo (opcional)", o seletor de arquivo, "Enviando o arquivo…", "Remover o anexo", a dica de legenda, o aviso de anexo indisponível e os textos "Arquivo anexado" e "com anexo" da lista. As nove frases passam a ter linha em `lib/i18n/traducoes/en.json`. Nada muda para quem usa o sistema em português.
 
-  Contribuição de @tadatrolai, a partir da issue #6309.
+  Contribuição de @tadatrolai (#6319), a partir da issue #6309.
 
 - **O radar de risco deixa de repetir o esfriamento dos mesmos negócios a cada rodada** Quando a organização passava de mil estados de risco gravados, o radar lia só os primeiros mil e tratava os negócios de fora como novos: o aviso de "esfriou" era regravado a cada rodada de 15 minutos, enchendo a linha do tempo e gastando banco e tráfego à toa. Agora o radar lê, em lotes, o estado gravado de cada negócio aberto que avalia, e, se não conseguir provar que leu tudo, para e registra o erro em vez de comparar contra uma lista cortada. Os estados de negócios já fechados não entram mais nessa leitura.
 
   Contribuição de @Alyandher (#6329).
 
 - **Lead do webhook de entrada com IDs do Google Ads entra em Ganho no Desempenho** O lead que chega pelo webhook de entrada com `google_campaign_id`, `google_adgroup_id`, `google_ad_id` e `google_customer_id` passa a guardar esses identificadores em `source_metadata`, como o formulário do site já faz. Com isso, o negócio ganho aparece em Desempenho no Google › Ganhos no CRM na conta e na campanha certas. Identificador fora do formato continua sendo ignorado sem recusar o envio do formulário.
+
+  Contribuição de @webtecnica (#6364) e de @tadatrolai (#6362, substituído pelo #6364), a partir da issue #6334 aberta por @Todoroski22.
 
 - **Um e-mail de exemplo inventado pelo agente não impede mais a marcação na agenda** Alguns modelos preenchem todo campo opcional, mesmo sem ter o dado, e punham no convidado do compromisso um endereço de exemplo, como `paulo@example.com`. A marcação era recusada antes de reservar, o agente tentava de novo com o mesmo endereço, e o turno acabava sem compromisso e sem erro em lugar nenhum. Agora um endereço de domínio reservado para exemplo (`example.com`, `example.org`, `example.net` e os finais `.test`, `.example` e `.invalid`) num campo de e-mail opcional é tratado como "sem convidado", e o compromisso é marcado. Endereço de domínio real, inclusive `example.com.br`, segue como antes, e o texto vazio em outros campos (como "vazio apaga o local que o tipo sugeriu") também.
 
@@ -204,43 +232,43 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 - **A contagem de negócios com recorrência na API inclui todas as moedas do período** Quem lê as métricas de metas ou do funil pela API recebia, em `recorrente_mensal.negocios`, só os negócios da primeira moeda quando o período tinha vendas em mais de uma. Agora o campo conta os negócios com recorrência de todas as moedas. Os valores continuam separados por moeda, e a tela Desempenho não muda: ela já mostrava a contagem certa em cada moeda.
 
-  Contribuição de @davidcelekli.
+  Contribuição de @davidcelekli (#6360).
 
 - **Editar o título de uma tarefa preserva a conclusão feita por outra pessoa** Ao salvar uma tarefa em Tarefas, no cartão do negócio ou no atendimento, só os campos alterados são enviados. Se um colega concluiu a tarefa enquanto você corrigia o título, ela continua concluída. O prazo também mantém os segundos originais quando você não mexe na data nem na hora, evitando repetir o lembrete.
 
-  Contribuição de @samirhvbr.
+  Contribuição de @samirhvbr (#6338).
 
 - **A parcela de honorários mostra o dia correto do vencimento** A data da parcela permanece igual à que você cadastrou, mesmo em fusos como o de Brasília. Uma parcela que vence em 1º de janeiro aparecia em 31 de dezembro.
 
-  Contribuição de @samirhvbr.
+  Contribuição de @samirhvbr (#6339).
 
 - **O formulário de parcelas acompanha o contrato escolhido** Em Honorários, a próxima parcela recebe o número seguinte ao maior já salvo no contrato. Se o cadastro falhar, você pode corrigir os dados sem digitá-los de novo. Ao trocar de contrato, a parcela em edição e a conta de recebimento do contrato anterior saem do formulário.
 
-  Contribuição de @samirhvbr.
+  Contribuição de @samirhvbr (#6343).
 
 - **A Hotelaria evita repetir avisos de estadia quando há muitas reservas anteriores** Ao repetir a verificação do dia, a Hotelaria podia enviar o mesmo aviso outra vez porque o histórico dos hóspedes escondia o registro do primeiro envio. Agora ela confere a regra, a reserva e a data antes de avisar. Se o hóspede remarcar a estadia, o aviso da nova data continua valendo.
 
-  Contribuição de @samirhvbr.
+  Contribuição de @samirhvbr (#6336).
 
 - **O Tradutor da Hotelaria preserva a moeda padrão do hotel** Ao pré-visualizar ou salvar o Tradutor, a moeda configurada para reservas que chegam sem essa informação era descartada. Agora ela aparece na prévia e continua valendo para as próximas reservas. Quando o sistema do hotel informa a moeda, ela continua tendo prioridade.
 
-  Contribuição de @samirhvbr.
+  Contribuição de @samirhvbr (#6340).
 
 - **Excluir dois planos de tarefa em sequência preserva as duas exclusões** Em Tarefas › Planos, ao excluir um plano e logo depois outro, o primeiro podia voltar à lista. A tela agora aguarda a confirmação de cada gravação e usa a lista confirmada na próxima alteração, mesmo quando a atualização da tela demora.
 
-  Contribuição de @samirhvbr.
+  Contribuição de @samirhvbr (#6342).
 
 - **Desconto maior que o valor do item deixa o subtotal zerado no PDF** A prévia e o PDF enviado ao cliente mostram o mesmo subtotal do editor de propostas. Quando o desconto ultrapassa o valor de um item, esse item aparece com R$ 0,00. O total da proposta e os demais itens continuam iguais.
 
-  Contribuição de @samirhvbr.
+  Contribuição de @samirhvbr (#6337).
 
 - **Falha ao consultar itens interrompe a geração do PDF da proposta** Se a consulta dos itens falhar, a prévia mostra o erro. Durante o envio, a proposta volta para rascunho com o número reservado, e o cliente não recebe um PDF incompleto. Os modelos que dispensam a tabela de itens continuam aceitando propostas sem itens.
 
-  Contribuição de @samirhvbr.
+  Contribuição de @samirhvbr (#6344).
 
 - **Revisão da proposta espera a leitura de todos os itens** Se a consulta dos itens falhar ao clicar em “Revisar esta proposta”, o CRM avisa e permite tentar de novo. Antes, uma falha de leitura podia abrir um rascunho vazio com valor zerado e ocupar a vaga de revisão do negócio.
 
-  Contribuição de @samirhvbr.
+  Contribuição de @samirhvbr (#6341).
 
 - **O registro do executor antigo de agentes redige as ferramentas como a auditoria redige** O executor antigo de agentes, que grava em `ai_agent_runs` e hoje só é chamado por um script de prova, passa a guardar das ferramentas que declaram como redigir a própria auditoria (entre elas as das integrações Feegow e Amigo) só o que a auditoria guarda: os argumentos pela mesma redação, e o resultado só pela forma — as chaves, quantos itens vieram, se deu certo e o código do erro. O motor que atende no WhatsApp registra em outro lugar e não muda. Nenhuma ação para quem opera a VPS.
 
