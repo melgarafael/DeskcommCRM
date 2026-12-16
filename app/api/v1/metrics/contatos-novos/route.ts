@@ -40,6 +40,11 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { contarContatosNovos, type ContatoNovoBruto } from "@/lib/metrics/contatos-novos";
+import {
+  montarConversaoPorAnuncio,
+  type ContatoDaCoorte,
+  type NegocioDaCoorte,
+} from "@/lib/metrics/conversao-por-anuncio";
 import { DIAS_PADRAO_DA_JANELA, vereditoDaJanela } from "@/lib/metrics/janela-da-rota";
 import { MAXIMO_DE_DIAS, MS_POR_DIA } from "@/lib/metrics/periodo-do-desempenho";
 import { fusoUtilizavel } from "@/lib/tempo/fusos";
@@ -54,6 +59,61 @@ const TAMANHO_DA_PAGINA = 1000;
  * período, que é a promessa do cartão.
  */
 const LIMITE_DE_CONTATOS = 50 * TAMANHO_DA_PAGINA;
+/** Mesmo teto para os negócios lidos no período: corte calado mentiria a conversão. */
+const LIMITE_DE_NEGOCIOS = 50 * TAMANHO_DA_PAGINA;
+
+interface PaginaDeLeitura<T> {
+  data: T[] | null;
+  error: { message: string } | null;
+  count: number | null;
+}
+
+/**
+ * Lê por páginas até o `count` exato (ou página vazia) provar o fim; estourar
+ * o teto ou não conseguir provar o fim vira 422 com o motivo, nunca total
+ * cortado com cara de total.
+ */
+async function lerTudoComTeto<T>(
+  lerPagina: (inicio: number, contar: boolean) => PromiseLike<PaginaDeLeitura<T>>,
+  limite: number,
+  mensagemDoTeto: (total: number, limite: number) => string,
+  mensagemSemFim: (limite: number) => string,
+  requestId: string,
+): Promise<{ linhas: T[]; falha: Response | null }> {
+  const linhas: T[] = [];
+  let total: number | null = null;
+  let acabou = false;
+
+  for (let pagina = 0; pagina < limite / TAMANHO_DA_PAGINA && !acabou; pagina++) {
+    const inicio = linhas.length;
+    const { data, error, count } = await lerPagina(inicio, pagina === 0);
+    if (error) {
+      return { linhas, falha: fail("internal_error", error.message, 500, { requestId }) };
+    }
+
+    if (pagina === 0) {
+      total = typeof count === "number" ? count : null;
+      if (total !== null && total > limite) {
+        return {
+          linhas,
+          falha: fail("validation_failed", mensagemDoTeto(total, limite), 422, { requestId }),
+        };
+      }
+    }
+
+    const lote = data ?? [];
+    linhas.push(...lote);
+    acabou = lote.length === 0 || (total !== null && linhas.length >= total);
+  }
+
+  if (!acabou) {
+    return {
+      linhas,
+      falha: fail("validation_failed", mensagemSemFim(limite), 422, { requestId }),
+    };
+  }
+  return { linhas, falha: null };
+}
 
 const querySchema = z.object({
   from: z.string().datetime({ offset: true }).optional(),
@@ -97,15 +157,18 @@ export async function GET(req: NextRequest): Promise<Response> {
     : new Date(to.getTime() - DIAS_PADRAO_DA_JANELA * MS_POR_DIA);
 
   // A exceção do 90º dia civil (recuo do relógio) precisa do fuso da
-  // organização; as janelas dentro do teto não pagam a consulta.
+  // organização; a moeda dela é necessária sempre para não misturar moedas no
+  // valor fechado. As janelas dentro do teto pagam uma consulta só.
   let veredito = vereditoDaJanela(from, to, null);
+  let moedaDaOrganizacao: string | null = null;
   if (!veredito.ok && veredito.motivo === "limite" && veredito.dias === MAXIMO_DE_DIAS + 1) {
     const { data: org, error } = await authz.supabase
       .from("organizations")
-      .select("timezone")
+      .select("timezone, currency")
       .eq("id", authz.organizationId)
       .maybeSingle();
     if (error) return fail("internal_error", error.message, 500, { requestId });
+    moedaDaOrganizacao = typeof org?.currency === "string" ? org.currency : null;
     veredito = vereditoDaJanela(from, to, fusoUtilizavel(org?.timezone));
   }
 
@@ -130,66 +193,139 @@ export async function GET(req: NextRequest): Promise<Response> {
     );
   }
 
+  if (moedaDaOrganizacao === null) {
+    const { data: org, error } = await authz.supabase
+      .from("organizations")
+      .select("currency")
+      .eq("id", authz.organizationId)
+      .maybeSingle();
+    if (error) return fail("internal_error", error.message, 500, { requestId });
+    moedaDaOrganizacao = typeof org?.currency === "string" ? org.currency : null;
+  }
+
   const { from: de, to: ate } = veredito.janela;
-  const contatos: ContatoNovoBruto[] = [];
-  let totalNoPeriodo: number | null = null;
-  let acabou = false;
 
   // Ordem ASCENDENTE por `created_at` + `id`: estável para paginar. O fim é
   // provado pelo `count` exato — nunca por página curta (`max_rows` menor que
   // a página faria uma página curta parecer o fim).
-  for (let pagina = 0; pagina < LIMITE_DE_CONTATOS / TAMANHO_DA_PAGINA && !acabou; pagina++) {
-    const inicio = contatos.length;
-    const { data, error, count } = await authz.supabase
-      .from("contacts")
-      .select("created_at, source_metadata", pagina === 0 ? { count: "exact" } : undefined)
-      .eq("organization_id", authz.organizationId)
-      .is("is_merged_into", null)
-      .gte("created_at", de)
-      .lt("created_at", ate)
-      .order("created_at", { ascending: true })
-      .order("id", { ascending: true })
-      .range(inicio, inicio + TAMANHO_DA_PAGINA - 1);
-    if (error) return fail("internal_error", error.message, 500, { requestId });
-
-    if (pagina === 0) {
-      totalNoPeriodo = typeof count === "number" ? count : null;
-      if (totalNoPeriodo !== null && totalNoPeriodo > LIMITE_DE_CONTATOS) {
-        return fail(
-          "validation_failed",
-          t(
-            "O período tem {total} contatos novos; este relatório lê no máximo {limite} contatos. Escolha um período menor.",
-          )
-            .replace("{total}", String(totalNoPeriodo))
-            .replace("{limite}", String(LIMITE_DE_CONTATOS)),
-          422,
-          { requestId },
-        );
-      }
-    }
-
-    const lote = (data ?? []) as ContatoNovoBruto[];
-    contatos.push(...lote);
-    acabou = lote.length === 0 || (totalNoPeriodo !== null && contatos.length >= totalNoPeriodo);
-  }
-
-  // Sem `count` (ou página cheia até o teto) não há como provar que o período
-  // inteiro foi lido: recusar é melhor do que devolver um total que mente.
-  if (!acabou) {
-    return fail(
-      "validation_failed",
+  const leituraDeContatos = await lerTudoComTeto<ContatoDaCoorte & ContatoNovoBruto>(
+    (inicio, contar) =>
+      authz.supabase
+        .from("contacts")
+        .select(
+          "id, created_at, source_metadata, source",
+          contar ? { count: "exact" } : undefined,
+        )
+        .eq("organization_id", authz.organizationId)
+        .is("is_merged_into", null)
+        .gte("created_at", de)
+        .lt("created_at", ate)
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(inicio, inicio + TAMANHO_DA_PAGINA - 1),
+    LIMITE_DE_CONTATOS,
+    (total, limite) =>
+      t(
+        "O período tem {total} contatos novos; este relatório lê no máximo {limite} contatos. Escolha um período menor.",
+      )
+        .replace("{total}", String(total))
+        .replace("{limite}", String(limite)),
+    (limite) =>
       t(
         "O período tem mais contatos novos do que este relatório consegue medir; leia no máximo {limite} contatos. Escolha um período menor.",
-      ).replace("{limite}", String(LIMITE_DE_CONTATOS)),
-      422,
-      { requestId },
-    );
-  }
+      ).replace("{limite}", String(limite)),
+    requestId,
+  );
+  if (leituraDeContatos.falha) return leituraDeContatos.falha;
+  const contatos = leituraDeContatos.linhas;
+
+  // Dois recortes trazem todo negócio que importa para a conversão da coorte:
+  // os CRIADOS na janela (propostas) e os GANHOS FECHADOS na janela (vendas).
+  // O mapa por id une os dois sem contar o mesmo negócio duas vezes.
+  const negociosPorId = new Map<string, NegocioDaCoorte>();
+  const juntarNegocios = (linhas: NegocioDaCoorte[]) => {
+    for (const [indice, negocio] of linhas.entries()) {
+      const chave =
+        typeof negocio?.id === "string" && negocio.id.trim() !== ""
+          ? negocio.id
+          : `sem-id:${negocio?.contact_id ?? ""}:${negocio?.created_at ?? ""}:${indice}`;
+      negociosPorId.set(chave, negocio);
+    }
+  };
+
+  const leituraDePropostas = await lerTudoComTeto<NegocioDaCoorte>(
+    (inicio, contar) =>
+      authz.supabase
+        .from("crm_leads")
+        .select(
+          "id, contact_id, status, value_cents, currency, created_at, closed_at",
+          contar ? { count: "exact" } : undefined,
+        )
+        .eq("organization_id", authz.organizationId)
+        .gte("created_at", de)
+        .lt("created_at", ate)
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(inicio, inicio + TAMANHO_DA_PAGINA - 1),
+    LIMITE_DE_NEGOCIOS,
+    (total, limite) =>
+      t(
+        "O período tem {total} negócios; este relatório lê no máximo {limite} negócios. Escolha um período menor.",
+      )
+        .replace("{total}", String(total))
+        .replace("{limite}", String(limite)),
+    (limite) =>
+      t(
+        "O período tem mais negócios do que este relatório consegue medir; leia no máximo {limite} negócios. Escolha um período menor.",
+      ).replace("{limite}", String(limite)),
+    requestId,
+  );
+  if (leituraDePropostas.falha) return leituraDePropostas.falha;
+  juntarNegocios(leituraDePropostas.linhas);
+
+  const leituraDeVendas = await lerTudoComTeto<NegocioDaCoorte>(
+    (inicio, contar) =>
+      authz.supabase
+        .from("crm_leads")
+        .select(
+          "id, contact_id, status, value_cents, currency, created_at, closed_at",
+          contar ? { count: "exact" } : undefined,
+        )
+        .eq("organization_id", authz.organizationId)
+        .eq("status", "won")
+        .gte("closed_at", de)
+        .lt("closed_at", ate)
+        .order("closed_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(inicio, inicio + TAMANHO_DA_PAGINA - 1),
+    LIMITE_DE_NEGOCIOS,
+    (total, limite) =>
+      t(
+        "O período tem {total} negócios; este relatório lê no máximo {limite} negócios. Escolha um período menor.",
+      )
+        .replace("{total}", String(total))
+        .replace("{limite}", String(limite)),
+    (limite) =>
+      t(
+        "O período tem mais negócios do que este relatório consegue medir; leia no máximo {limite} negócios. Escolha um período menor.",
+      ).replace("{limite}", String(limite)),
+    requestId,
+  );
+  if (leituraDeVendas.falha) return leituraDeVendas.falha;
+  juntarNegocios(leituraDeVendas.linhas);
+
+  const conversao = montarConversaoPorAnuncio({
+    contatos,
+    negocios: [...negociosPorId.values()],
+    janela: { from: de, to: ate },
+    moedaDaOrganizacao,
+  });
 
   return ok(
     {
       window: veredito.janela,
       ...contarContatosNovos(contatos),
+      conversao,
     },
     { requestId },
   );
