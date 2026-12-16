@@ -47,7 +47,7 @@ describe("(b) precedência: destinatário vence organização, organização ven
 
 describe("(c) locale desconhecido ou lixo não quebra — e sai pt-BR", () => {
   it("um locale que o produto não serve cai no padrão, sem lançar", () => {
-    for (const lixo of ["xx-YY", "klingon", "fr-FR", "es_ES", "??", "  "]) {
+    for (const lixo of ["xx-YY", "klingon", "de-DE", "es_ES", "??", "  "]) {
       expect(() => idiomaDoEmail({ destinatario: lixo }), `lançou com ${lixo}`).not.toThrow();
       expect(idiomaDoEmail({ destinatario: lixo }), `não caiu no padrão com ${lixo}`).toBe("pt-BR");
     }
@@ -91,7 +91,12 @@ describe("APP_LOCALE da instalação", () => {
     expect(idiomaDaInstalacao()).toBe("pt-BR");
     vi.stubEnv("APP_LOCALE", "2");
     expect(idiomaDaInstalacao()).toBe("pt-BR");
-    vi.stubEnv("APP_LOCALE", "fr");
+    vi.stubEnv("APP_LOCALE", "de");
     expect(idiomaDaInstalacao()).toBe("pt-BR");
+  });
+
+  it("`fr` é servido: a instalação em francês manda e-mail em francês", () => {
+    vi.stubEnv("APP_LOCALE", "fr");
+    expect(idiomaDaInstalacao()).toBe("fr");
   });
 });
