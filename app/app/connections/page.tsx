@@ -7,6 +7,7 @@ import { supportWriteError } from "@/lib/impersonate/support";
 import { ConexoesShell } from "@/components/connections/ConexoesShell";
 import { ROTULO_DO_CANAL as ROTULO_DO_ROBO } from "@/lib/channels/bot/connect";
 import { canalGraphParceiroLigado, GRAPH_PARTNER_LABEL } from "@/lib/channels/graph-parceiro/credentials";
+import { lerConfiguracaoDoAceiteDoRiscoNoQr } from "@/lib/instalacao/aceite-do-risco-no-qr-servidor";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { chatNoSiteLigado } from "@/lib/channels/webchat/modulo";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -40,6 +41,7 @@ export default async function ConnectionsPage() {
   // O chat no site (F2) usa a MESMA régua das rotas: instalação + desligamento por organização.
   // Sem o recorte por organização, a aba aparecia numa empresa que a própria API recusa (404).
   const chatLigado = await chatNoSiteLigado(admin, activeOrg.orgId);
+  const aceiteDoRiscoNoQr = await lerConfiguracaoDoAceiteDoRiscoNoQr(admin);
 
   return (
     <div className="flex h-full flex-col gap-6 p-6">
@@ -62,6 +64,7 @@ export default async function ConnectionsPage() {
         bot={roboLigado ? { label: ROTULO_DO_ROBO } : null}
         sms={smsLigado}
         chat={chatLigado ? { label: traduzir("Chat no site", idioma) } : null}
+        aceiteDoRiscoNoQr={aceiteDoRiscoNoQr}
       />
     </div>
   );
