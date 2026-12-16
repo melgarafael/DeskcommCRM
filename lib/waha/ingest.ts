@@ -2519,11 +2519,30 @@ async function handleMessageEdited(
   const corpo = typeof p.body === "string" ? p.body : null;
   if (corpo === null) return;
 
+  const formas = formasDaMensagemOriginal(p.editedMessageId, p.from ?? "", p.fromMe);
+  const editadaEm = new Date().toISOString();
   await admin
     .from("messages")
-    .update({ body: corpo, edited_at: new Date().toISOString() })
+    .update({ body: corpo, edited_at: editadaEm })
     .eq("organization_id", session.organization_id)
-    .in("external_id", formasDaMensagemOriginal(p.editedMessageId, p.from ?? "", p.fromMe));
+    .in("external_id", formas);
+  // O ECO DA EDIÇÃO ASSINADA. A mensagem que o CRM manda com assinatura sai como
+  // `*Nome*\ntexto` e é gravada só como `texto`; a rota de edição reaplica a
+  // assinatura, e o eco devolve o texto COM ela. Sem esta segunda escrita o
+  // balão passava a mostrar `*Nome*` depois de editar. Só nas origens que o
+  // envio assina (humano no CRM e IA) — o que alguém digitou no celular
+  // começando com negrito fica como veio.
+  if (p.fromMe === true) {
+    const semLinha = semAssinatura(corpo);
+    if (semLinha !== corpo) {
+      await admin
+        .from("messages")
+        .update({ body: semLinha, edited_at: editadaEm })
+        .eq("organization_id", session.organization_id)
+        .in("external_id", formas)
+        .in("sent_via", ["user", "ai"]);
+    }
+  }
 }
 
 /**
