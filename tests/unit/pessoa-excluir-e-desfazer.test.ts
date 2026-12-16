@@ -82,7 +82,7 @@ describe("deletePersonHandler", () => {
       ["id", PESSOA],
     ]);
     expect(auditSpy).toHaveBeenCalledTimes(1);
-    expect(auditSpy.mock.calls[0][0]).toMatchObject({
+    expect(auditSpy.mock.calls[0]?.[0]).toMatchObject({
       action: "people.deleted",
       organizationId: ORG,
       resourceType: "people",

@@ -164,7 +164,7 @@ describe("A33 — excluir o último contato apaga a pessoa", () => {
       resourceId: PESSOA,
       requestId: "req-a33",
     });
-    expect(a[0].metadata).toMatchObject({ motivo: "ultimo_contato_excluido", contact_id: CONTATO });
+    expect(a[0]?.metadata).toMatchObject({ motivo: "ultimo_contato_excluido", contact_id: CONTATO });
   });
 
   it("a contagem ignora contatos fundidos em outro e é da organização de quem chama", async () => {

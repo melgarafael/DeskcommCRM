@@ -1,5 +1,5 @@
 ---
-impacto: nada_mudou
+impacto: capacidade_nova
 secao: corrigido
 titulo: Excluir o último contato de uma pessoa agora exclui a pessoa e os vínculos dela com empresas, e gerente e administrador ganham o botão "Excluir pessoa"
 ---
