@@ -9,6 +9,7 @@ import type {
   AtribuicaoDeAnuncio,
   PlataformaDeAnuncio,
 } from "@/lib/leads/atribuicao-de-anuncio";
+import { normalizarMetadadosGoogle } from "@/lib/plataformas-de-anuncio/google/metadados-da-campanha";
 import { fbcAPartirDoFbclid } from "@/lib/plataformas-de-anuncio/meta/fbc";
 
 export interface FieldMap {
@@ -85,6 +86,15 @@ export const CHAVES_DE_ANUNCIO: ReadonlySet<string> = new Set([
   "ad_id",
   "adset_id",
   "campaign_id",
+  // Os ids que o SUFIXO da campanha do Google manda no clique e uma integração
+  // manda junto com o `gclid` (issue #6334): sem eles, a venda registrada pelo
+  // webhook tinha o clique provado mas não a campanha — e ficava fora da coluna
+  // "Ganhos no CRM" de Desempenho no Google. `normalizarMetadadosGoogle` valida
+  // o formato de cada um na hora de estampar a atribuição.
+  "google_campaign_id",
+  "google_adgroup_id",
+  "google_ad_id",
+  "google_customer_id",
 ]);
 
 export interface MappedLead {
@@ -229,6 +239,20 @@ export function extrairAtribuicaoDoInbound(
     titulo: null,
     corpo: null,
     sourceUrl: null,
+    // ─── Os ids da campanha do Google vêm junto com o `gclid` (#6334) ────────
+    //
+    // O sufixo da campanha manda `google_campaign_id`/`google_customer_id` no
+    // clique; uma integração manda os MESMOS ids no webhook de entrada. Sem
+    // validar e carimbar aqui, a venda fechava com o clique provado e sem
+    // campanha: ficava em "Resultados no CRM" e fora de "Ganhos no CRM" em
+    // Desempenho no Google, inflando o custo por ganho. A validação de formato
+    // (id numérico, conta 10 dígitos) é a mesma do clique capturado na página
+    // (`normalizarMetadadosGoogle`); valor que não passa não contamina a
+    // atribuição. Para a Meta os ids do Google não significam nada — ficam só
+    // em `source_metadata`/`bruto`.
+    ...(plataforma === "google_ads"
+      ? { metadadosDaCampanha: normalizarMetadadosGoogle(chaves) }
+      : {}),
     // ─── O clique de FORMULÁRIO não é `ctwa_clid` (#2317) ────────────────────
     //
     // Na Meta, a identidade de quem chegou por PÁGINA é o par `fbc`/`fbp` (o

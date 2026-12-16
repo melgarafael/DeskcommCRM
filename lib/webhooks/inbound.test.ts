@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { mapInboundPayload, normalizePhoneBR, verifyInboundSignature } from "@/lib/webhooks/inbound";
+import {
+  extrairAtribuicaoDoInbound,
+  mapInboundPayload,
+  normalizePhoneBR,
+  verifyInboundSignature,
+} from "@/lib/webhooks/inbound";
 import { createHmac } from "node:crypto";
 
 describe("normalizePhoneBR", () => {
@@ -78,4 +83,62 @@ describe("verifyInboundSignature", () => {
   it("header ausente", () => expect(verifyInboundSignature(body, null, secret)).toBe(false));
   it("header com tamanho diferente não lança (timingSafeEqual exige mesmo length)", () =>
     expect(verifyInboundSignature(body, "abc", secret)).toBe(false));
+});
+
+describe("ids do Google no webhook de entrada (#6334)", () => {
+  // A integração manda os MESMOS ids que o sufixo da campanha põe no clique:
+  // sem aceitá-los, a venda registrada por webhook tinha o `gclid` provado e
+  // não entrava em "Ganhos no CRM" da campanha em Desempenho no Google.
+  const payload = {
+    nome: "Ana",
+    telefone: "11998765432",
+    gclid: "Cj0KCQjw-exemplo",
+    google_campaign_id: "21456870912",
+    google_adgroup_id: "147258369",
+    google_ad_id: "6574839201",
+    google_customer_id: "123-456-7890",
+  };
+
+  it("os ids do Google vão para source_metadata, não para custom_fields", () => {
+    const m = mapInboundPayload(payload);
+    expect(m.source_metadata).toMatchObject({
+      gclid: "Cj0KCQjw-exemplo",
+      google_campaign_id: "21456870912",
+      google_adgroup_id: "147258369",
+      google_ad_id: "6574839201",
+      google_customer_id: "123-456-7890",
+    });
+    expect(m.custom_fields).toEqual({});
+  });
+
+  it("a atribuição google_ads leva os ids validados em metadadosDaCampanha", () => {
+    const m = mapInboundPayload(payload);
+    const atribuicao = extrairAtribuicaoDoInbound(m.source_metadata);
+    expect(atribuicao?.plataforma).toBe("google_ads");
+    expect(atribuicao?.metadadosDaCampanha).toMatchObject({
+      google_campaign_id: "21456870912",
+      google_adgroup_id: "147258369",
+      google_ad_id: "6574839201",
+      google_customer_id: "1234567890",
+    });
+  });
+
+  it("o alias campaign_id do sufixo da campanha vira google_campaign_id", () => {
+    const m = mapInboundPayload({ gclid: "g-do-clique", campaign_id: "999", google_customer_id: "1234567890" });
+    const atribuicao = extrairAtribuicaoDoInbound(m.source_metadata);
+    expect(atribuicao?.plataforma).toBe("google_ads");
+    expect(atribuicao?.metadadosDaCampanha).toMatchObject({ google_campaign_id: "999" });
+  });
+
+  it("id inválido não contamina a atribuição; meta_ads não ganha metadados do Google", () => {
+    const google = extrairAtribuicaoDoInbound(
+      mapInboundPayload({ gclid: "g-do-clique", google_campaign_id: "não-numérico" }).source_metadata,
+    );
+    expect(google?.metadadosDaCampanha).toEqual({});
+    const meta = extrairAtribuicaoDoInbound(
+      mapInboundPayload({ fbclid: "fb-do-clique", google_campaign_id: "21456870912" }).source_metadata,
+    );
+    expect(meta?.plataforma).toBe("meta_ads");
+    expect(meta?.metadadosDaCampanha).toBeUndefined();
+  });
 });
