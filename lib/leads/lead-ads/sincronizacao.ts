@@ -117,9 +117,14 @@ export interface PassosDaVarredura {
     token: string,
     op: OpcoesDaVarredura,
   ) => Promise<ResultadoDePasso<Array<{ leadgenId: string; criadoEm: number | null }>>>;
-  completarLead: (pedido: PedidoDaBusca, op: OpcoesDaVarredura) =>
-    | Promise<{ ok: true; respostas: RespostaDoFormulario[] }>
-    | Promise<{ ok: false }>;
+  // Contrato de UM único passo: a função devolve `Promise<A|B>`. A antiga forma
+  // de promessa-union (`Promise<A> | Promise<B>`) era insatisfazível por um
+  // `async` comum — a implementação e os dublês de teste só cabiam nela por
+  // acidente de inferência, e era o TS2322 do typecheck completo.
+  completarLead: (
+    pedido: PedidoDaBusca,
+    op: OpcoesDaVarredura,
+  ) => Promise<{ ok: true; respostas: RespostaDoFormulario[] } | { ok: false }>;
 }
 
 /** O resultado de um degrau de descoberta — nomeado, nunca uma exceção. */
@@ -236,10 +241,15 @@ const PASSOS_PADRAO: PassosDaVarredura = {
     return { ok: true, itens: leads };
   },
 
-  // O terceiro degrau é a MESMA chamada da porta — nunca diverge.
-  async completarLead(pedido, op) {
+  // O terceiro degrau é a MESMA chamada da porta — nunca diverge. O retorno
+  // anotado é o contrato exato do passo (`Promise<A|B>`), e é o que antes o
+  // `as const` da ramada de falha quebrava (TS2322 no typecheck completo).
+  async completarLead(
+    pedido: PedidoDaBusca,
+    op: OpcoesDaVarredura,
+  ): Promise<{ ok: true; respostas: RespostaDoFormulario[] } | { ok: false }> {
     const r = await buscarRespostasDoLead(pedido, { fetchImpl: op.fetchImpl, tempoLimiteMs: op.tempoLimiteMs });
-    if (!r.ok) return { ok: false } as const;
+    if (!r.ok) return { ok: false };
     return { ok: true, respostas: r.respostas };
   },
 };

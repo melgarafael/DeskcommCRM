@@ -32,7 +32,8 @@
  * ausência) devolve `null` — converter por câmbio seria inventar um
  * número que a plataforma não disse.
  */
-import type { ContaDeAnuncio, LinhaDeInsightCrua } from "./insights";
+import type { LinhaDeInsightCrua } from "./insights";
+import type { ContaDeAnuncio } from "../types";
 import { numeroOuNulo, valorIndicado } from "./tabela-de-campanhas";
 
 /**
