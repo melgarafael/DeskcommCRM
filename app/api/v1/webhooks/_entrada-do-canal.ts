@@ -17,13 +17,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { after } from "next/server";
 
-import { fail, ok } from "@/lib/api/wrappers";
+import { comIdDaRequisicao, fail, ok } from "@/lib/api/wrappers";
 import { abrirArquivoDoWebhook, fecharArquivoDoWebhook } from "@/lib/channels/arquivo-de-webhook";
 import { aceitarEntrada, processarDepoisDaResposta } from "@/lib/channels/entrada-aceita";
 import {
   handleInboundWebhook,
   inboundPayloadBelongsToSession,
   processaDepoisDeResponder,
+  respostaDeRecebimentoDoCanal,
   verifyInboundWebhookSignature,
   type InboundWebhookInput,
 } from "@/lib/channels/inbound";
@@ -61,6 +62,8 @@ export async function processarEntradaDoCanal(
     headers: Headers;
     secret: string | null;
     requestId: string;
+    /** A URL pública em que o canal entregou (o SMS assina por ela, #4415). */
+    urlPublica?: string | null;
   },
 ): Promise<Response> {
   const { sessao, rawBody, secret, requestId } = entrada;
@@ -93,7 +96,7 @@ export async function processarEntradaDoCanal(
     headers: req.headers,
   });
 
-  if (!verifyInboundWebhookSignature(sessao.provider, rawBody, req.headers, secret)) {
+  if (!verifyInboundWebhookSignature(sessao.provider, rawBody, req.headers, secret, entrada.urlPublica ?? null)) {
     await fecharArquivoDoWebhook(admin, arquivo, {
       status: "error",
       validSignature: false,
@@ -176,9 +179,49 @@ export async function processarEntradaDoCanal(
       rawBody,
       headers: req.headers,
       secret,
+      urlPublica: entrada.urlPublica ?? null,
     });
 
     if (r.ok) {
+      // ─── O lote que gravou pela metade ────────────────────────────────────
+      //
+      // `ok` é do SEAM (o payload foi lido e assinado), não do banco: um evento
+      // do lote pode ter falhado na gravação. Fechar `processed` aqui — como se
+      // fazia — entregava ao provedor um 200 que ele lê como "guardei", e o
+      // `error_message` ficava nulo: a mensagem sumia com o arquivo dizendo que
+      // deu certo (#6119).
+      //
+      //   - transitória → 503 com `Retry-After`, e a linha desta entrega fecha
+      //     `error` (a reentrega abre outra): repetir conserta;
+      //   - permanente → 200 com o motivo no arquivo, como na rota direta da
+      //     Meta: repetir não muda nada, e o corpo cru fica para quem investiga.
+      if (r.falhas) {
+        const motivo = `ingestao: ${r.falhas.motivos.join("; ")}`.slice(0, 500);
+        if (r.falhas.transitoria) {
+          await fecharArquivoDoWebhook(admin, arquivo, {
+            status: "error",
+            validSignature: true,
+            erro: motivo,
+          });
+          logger.warn("[webhook-canal] gravação falhou — pedindo a reentrega", {
+            organization_id: sessao.organization_id,
+            channel_session_id: sessao.id,
+            provider: sessao.provider,
+            request_id: requestId,
+          });
+          return fail("upstream_unavailable", "banco indisponível — reentregue o evento", 503, {
+            requestId,
+            headers: { "Retry-After": String(REENTREGA_EM_SEGUNDOS) },
+          });
+        }
+        await fecharArquivoDoWebhook(admin, arquivo, {
+          status: "error",
+          validSignature: true,
+          erro: motivo,
+        });
+        return ok(r.body, { requestId });
+      }
+
       await fecharArquivoDoWebhook(admin, arquivo, {
         status: "processed",
         validSignature: true,
@@ -186,6 +229,15 @@ export async function processarEntradaDoCanal(
         // "ignorado por falta de identidade" quando alguém for contar depois.
         erro: typeof r.body.reason === "string" ? r.body.reason : null,
       });
+      // Canal que lê a resposta do webhook como instrução (o SMS, #4415) recebe
+      // o corpo que espera; o desfecho já ficou no arquivo, logo acima.
+      const propria = respostaDeRecebimentoDoCanal(sessao.provider);
+      if (propria) {
+        return comIdDaRequisicao(
+          new Response(propria.corpo, { status: 200, headers: { "Content-Type": propria.contentType } }),
+          requestId,
+        );
+      }
       return ok(r.body, { requestId });
     }
 

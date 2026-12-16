@@ -84,6 +84,17 @@ export const DEEPSEEK_ENDPOINT = 'https://api.deepseek.com';
 export const REQUESTY_ENDPOINT = 'https://router.requesty.ai/v1';
 
 /**
+ * A AI/ML API é um agregador OpenAI-compatível como a Requesty: uma chave dá
+ * acesso a modelos de vários fabricantes, com ids `fabricante/modelo`
+ * (`openai/gpt-4o-mini`), em Chat Completions. Mesma fábrica, sem SDK novo.
+ *
+ * Diferente da Requesty, o endpoint é FIXO (`aceitaEndpointProprio: false`):
+ * a chave só viaja para `api.aimlapi.com`, e o transporte contido
+ * (`fetchDoProvedor`) recusa redirect para qualquer outro host.
+ */
+export const AIMLAPI_ENDPOINT = 'https://api.aimlapi.com/v1';
+
+/**
  * O endpoint do CODEX — o mesmo login do ChatGPT, falando a API de resposta.
  *
  * A assinatura (`openai-assinatura`) não tem chave: o `access_token` SIWC
@@ -236,16 +247,29 @@ export function modeloOpenAIRaciocina(modelId: string): boolean {
 }
 
 /**
+ * O esforço aceito muda por família, e mandar o knob como está é 400 em toda
+ * resposta que não trouxe `reasoning.effort` (o turno do agente, o rascunho, o
+ * fechamento).
+ *
+ * Linha 5: o `gpt-5` (e `gpt-5-mini`, `gpt-5-nano`) lista `minimal, low,
+ * medium, high` — NÃO lista `none`; do `gpt-5.1` em diante é o contrário,
+ * `none` entra e `minimal` sai (`none, low, medium, high`), com `xhigh` a mais
+ * do 5.2 ao 5.6. Fonte: `getGpt5ReasoningEfforts` do `@ai-sdk/openai` 4.0.108
+ * (`node_modules/@ai-sdk/openai/dist/index.js`, l. 467-495) — a mesma lista
+ * que o SDK publica em `supportedReasoningEfforts` e a que a doc de cada id
+ * repete.
+ *
  * Da linha 6 em diante nenhum modelo lista `minimal`, e só `gpt-6-luna`, `gpt-6-sol` e
  * `gpt-6.1-terra` listam `none` (doc oficial de cada id em 11/10/2026: o gpt-6.1-sol diz
  * "`none` and `minimal` reasoning efforts are not supported", o gpt-6-astra lista
  * low…max, o gpt-6-luna lista none, low…max; o @ai-sdk/openai declara as mesmas listas
  * em `supportedReasoningEfforts`. O gpt-6.1-terra, em 27/10/2026, lista none, low…max).
- * Mandar o knob como está seria 400 em toda resposta.
  *
- * `none`/`minimal` é pedido de velocidade, então vira `none` onde ele existe e `low`
- * onde não existe. `minimal` NÃO vira `low` no Luna: medido acima, lá `low` é mais
- * lento até que o padrão, e `none` é o único que entrega o que o operador pediu.
+ * `none`/`minimal` é pedido de velocidade, então vira o MAIS RÁPIDO que o modelo
+ * aceita: `minimal` no gpt-5, `none` do 5.1 em diante, `none` onde ele existe na
+ * linha 6 e `low` onde não existe. `minimal` NÃO vira `low` no Luna: medido
+ * acima, lá `low` é mais lento até que o padrão, e `none` é o único que entrega
+ * o que o operador pediu.
  */
 function esforcoAceitoPeloModelo(
   modelId: string,
@@ -253,8 +277,13 @@ function esforcoAceitoPeloModelo(
 ): EsforcoDeRaciocinioOpenAI {
   if (esforco !== 'none' && esforco !== 'minimal') return esforco;
   const id = modelId.toLowerCase();
-  const major = /^gpt-(\d+)/.exec(id)?.[1];
-  if (major === undefined || Number(major) < 6) return esforco;
+  const versao = /^gpt-(\d+)(?:\.(\d+))?/.exec(id);
+  if (versao === null) return esforco;
+  const major = Number(versao[1]);
+  // `gpt-5` sem minor é o 5.0: aceita `minimal`, não aceita `none`.
+  const minor = versao[2] === undefined ? 0 : Number(versao[2]);
+  if (major === 5) return minor === 0 ? 'minimal' : 'none';
+  if (major < 6) return esforco;
   const aceitaNone = id === 'gpt-6-luna' || id === 'gpt-6-sol' || id === 'gpt-6.1-terra';
   return aceitaNone ? 'none' : 'low';
 }
@@ -296,6 +325,26 @@ export function fetchDoProvedor(endpoint: string, allowedHosts: readonly string[
 }
 
 /**
+ * Transporte de todo provedor que aceita endereço próprio — o ponto ÚNICO onde
+ * se decide se o endereço passa pela régua de destino de organização.
+ *
+ * `baseUrl` presente é sempre escolha da ORGANIZAÇÃO (`ai_purpose_bindings.base_url`
+ * ou a credencial do personalizado), então cada requisição passa por
+ * `fetchParaDestinoDaOrganizacao` antes de a chave sair: endereço na rede do
+ * servidor não vale (decisão 22-d). Ausente, vale o endpoint canônico — que,
+ * na OpenRouter, pode ser o gateway da INSTALAÇÃO (`OPENROUTER_BASE_URL`), e
+ * esse a régua de organização não julga.
+ */
+export function fetchDoEnderecoDoProvedor(
+  baseUrl: string | null | undefined,
+  canonico: string,
+  allowedHosts: readonly string[] = [],
+): typeof fetch {
+  if (!baseUrl) return fetchDoProvedor(canonico, allowedHosts);
+  return fetchParaDestinoDaOrganizacao(fetchDoProvedor(baseUrl, allowedHosts));
+}
+
+/**
  * Providers reais do lançamento. Sonnet (Anthropic) é o default RECOMENDADO —
  * recomendação vive em .env.example/docs; o id do modelo é sempre config da org.
  *
@@ -331,6 +380,8 @@ export function createDefaultRegistry(opts?: {
   const cacheNaOpenRouter =
     opts?.openrouterPromptCache ?? process.env.OPENROUTER_PROMPT_CACHE?.trim().toLowerCase() !== 'off';
   const contain = (endpoint: string): typeof fetch => fetchDoProvedor(endpoint, extra);
+  const containDoEndereco = (baseUrl: string | undefined, canonico: string): typeof fetch =>
+    fetchDoEnderecoDoProvedor(baseUrl, canonico, extra);
   return {
     anthropic: (apiKey, modelId) =>
       createAnthropic({ apiKey, fetch: contain(ANTHROPIC_ENDPOINT) })(modelId),
@@ -371,13 +422,15 @@ export function createDefaultRegistry(opts?: {
      * a DELE — não a da OpenRouter mais um furo. Apontar para um gateway
      * próprio é escolha legítima do operador; deixar a allowlist fixa no
      * endpoint canônico faria o egress bloquear a própria configuração que a
-     * tela ofereceu, com erro de rede que ninguém liga ao painel.
+     * tela ofereceu, com erro de rede que ninguém liga ao painel. E, como todo
+     * endereço vindo da organização, passa pela régua de destino
+     * (`fetchDoEnderecoDoProvedor`).
      */
     openrouter: (apiKey, modelId, baseUrl, cache) => {
       const endpoint = baseUrl ?? OPENROUTER_ENDPOINT;
       // O embrulho fica POR FORA da contenção: o pedido modificado continua
       // passando pela allowlist. Gateway do operador nunca recebe campo novo.
-      const contido = contain(endpoint);
+      const contido = containDoEndereco(baseUrl, OPENROUTER_ENDPOINT);
       const provider = createOpenAI({
         apiKey,
         baseURL: endpoint,
@@ -395,6 +448,10 @@ export function createDefaultRegistry(opts?: {
       // /responses e recebia a página do chat), enquanto gpt-4o/4.1 passavam
       // por sorte do roteamento. `.chat()` fixa o formato que a OpenRouter
       // realmente serve, para qualquer família de modelo.
+      // O id do exemplo acima foi APOSENTADO pelo Google (404 "no longer
+      // available to new users", medido em 18/11/2026, #4925): a medição do
+      // FORMATO continua valendo para qualquer modelo, o id não. Para Google na
+      // OpenRouter, use um que o provedor sirva (`google/gemini-3.1-flash-lite`).
       return provider.chat(modelId);
     },
     /**
@@ -405,7 +462,7 @@ export function createDefaultRegistry(opts?: {
      */
     deepseek: (apiKey, modelId, baseUrl) => {
       const endpoint = baseUrl ?? DEEPSEEK_ENDPOINT;
-      const contido = contain(endpoint);
+      const contido = containDoEndereco(baseUrl, DEEPSEEK_ENDPOINT);
       const fetchFinal =
         opts?.deepseekThinking === 'disabled' ? comRaciocinioDesligado(contido) : contido;
       return createOpenAI({ apiKey, baseURL: endpoint, fetch: fetchFinal })(modelId);
@@ -418,8 +475,18 @@ export function createDefaultRegistry(opts?: {
      */
     requesty: (apiKey, modelId, baseUrl) => {
       const endpoint = baseUrl ?? REQUESTY_ENDPOINT;
-      return createOpenAI({ apiKey, baseURL: endpoint, fetch: contain(endpoint) }).chat(modelId);
+      return createOpenAI({ apiKey, baseURL: endpoint, fetch: containDoEndereco(baseUrl, REQUESTY_ENDPOINT) }).chat(modelId);
     },
+    /**
+     * AI/ML API: agregador OpenAI-compatível, em `.chat()` como a Requesty.
+     * Sem `baseUrl` de propósito: a lista diz `aceitaEndpointProprio: false`,
+     * então a chave vai sempre para o endpoint canônico, e a allowlist do
+     * egress é só ele (redirect para fora vira `EgressBlockedError`).
+     */
+    aimlapi: (apiKey, modelId) =>
+      createOpenAI({ apiKey, baseURL: AIMLAPI_ENDPOINT, fetch: contain(AIMLAPI_ENDPOINT) }).chat(
+        modelId,
+      ),
     /**
      * Provedor personalizado (#1642): o endpoint É DO OPERADOR e vem na
      * credencial (`ai_provider_credentials.base_url`), através de
@@ -442,7 +509,12 @@ export function createDefaultRegistry(opts?: {
       return createOpenAI({
         apiKey,
         baseURL: baseUrl,
-        fetch: fetchParaDestinoDaOrganizacao(contain(baseUrl)),
+        fetch: containDoEndereco(baseUrl, baseUrl),
+        // Gateway OpenAI-compatível (9Router, LiteLLM...) pode assumir streaming quando o
+        // pedido não traz `stream`; o SDK não manda o campo em generateText, e a resposta
+        // vira SSE que o parse de JSON recusa ("Invalid JSON response" com HTTP 200). Pedir
+        // JSON explicitamente é o que a chamada sem streaming quer de qualquer forma.
+        headers: { Accept: 'application/json' },
       }).chat(modelId);
     },
   };

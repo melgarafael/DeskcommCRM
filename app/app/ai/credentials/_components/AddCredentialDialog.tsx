@@ -38,6 +38,7 @@ import {
   type ProvedorComChave,
 } from "@/lib/ai/pontos/provedores";
 import { IDS_DE_SERVICO, PROVEDORES_DE_SERVICO } from "@/lib/ai/pontos/provedores-de-servico";
+import { assinaturaDoConsumidor } from "@/lib/ai/pontos/assinatura-do-consumidor";
 import { descreverErroDeValidacao } from "@/lib/ai/credenciais/erro-de-validacao";
 import { useT } from "@/hooks/i18n/useT";
 
@@ -106,6 +107,19 @@ export function AddCredentialDialog({ open, onOpenChange, providerInicial = "ant
     PROVEDORES_COM_CHAVE[0];
   /** A conta do ChatGPT se conecta pelo login, não por chave colada (#2952). */
   const ehAssinatura = provider === PROVEDOR_POR_ASSINATURA;
+  /**
+   * O QUE A ASSINATURA DAQUELE FABRICANTE NÃO FAZ.
+   *
+   * O diálogo é onde a confusão custa dinheiro: quem assina o Google AI Pro ou o
+   * Claude Pro chega aqui para "conectar a conta". Os dois casos em que o login
+   * NÃO vale ganham a frase do motivo embaixo do campo da chave — e o caso do
+   * ChatGPT não entra aqui, porque a frase dele já é a de baixo (`ehAssinatura`)
+   * ou o login mora noutra tela. Provedor sem plano de consumidor não mostra
+   * nada: aviso em tudo vira ruído.
+   */
+  const assinatura = assinaturaDoConsumidor(provider);
+  const avisoDeAssinatura =
+    assinatura !== null && assinatura.situacao !== "conecta_pelo_login" ? assinatura : null;
 
   const reset = () => {
     setProvider(providerInicial);
@@ -358,6 +372,11 @@ export function AddCredentialDialog({ open, onOpenChange, providerInicial = "ant
             />
             {ehAssinatura && (
               <p className="text-xs text-muted-foreground">{t(MENSAGEM_DA_ASSINATURA)}</p>
+            )}
+            {!ehAssinatura && avisoDeAssinatura && (
+              <p className="text-xs text-muted-foreground" data-testid="aviso-assinatura">
+                {t(avisoDeAssinatura.texto)}
+              </p>
             )}
             {errors.api_key && (
               <p className="text-xs text-destructive">{errors.api_key}</p>

@@ -11,6 +11,11 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  * FK nenhuma. `?definitivo=1` só passa pelo caso honesto do "criei sem querer":
  * funil sem negócio, sem formulário e sem automação apontando para ele.
  *
+ * Desde a #4043 o PATCH também aceita `ordem_dos_campos`: as CHAVES dos campos
+ * personalizados na ordem nova, que são gravadas em `settings.fields` como
+ * permutação dos objetos já existentes (nada nasce, nada morre, nenhum atributo
+ * é reescrito).
+ *
  * Auth: sessão por cookie, papel manager+. `organization_id` sai do JWT — nunca
  * do body nem da URL. As regras vivem em `lib/pipelines/pipeline-editing.ts`
  * (puras, testadas); aqui só há transporte e a ORDEM das escritas, que é o que o
@@ -21,21 +26,22 @@ import { type NextRequest } from "next/server";
 import { z } from "zod";
 
 import { fail, ok } from "@/lib/api/wrappers";
+import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { audit } from "@/lib/audit";
-import { requireRole } from "@/lib/auth/require-role";
 import {
   nomeOcupadoPorAtivo,
   podeExcluirDeVez,
   posicaoEntre,
+  reordenarCamposDoFunil,
   updatesDeMarcaExclusiva,
   updatesDePadrao,
   validarArquivamento,
   validarNomeDeFunil,
   type FunilEditavel,
 } from "@/lib/pipelines/pipeline-editing";
-import { createClient } from "@/lib/supabase/server";
-
+import { chaveDeCampoDoFunilSchema } from "@/lib/schemas/settings";
 import { conflitoDoBanco, corpo, lerDependencias, lerFunis } from "../_funis";
+import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
 
 export const dynamic = "force-dynamic";
@@ -75,6 +81,21 @@ const bodySchema = z
      */
     is_archived: z.boolean().optional(),
     depois_de: z.string().min(1).nullable().optional(),
+    /**
+     * A ORDEM DOS CAMPOS PERSONALIZADOS (#4043) — as CHAVES, na ordem nova.
+     *
+     * ⚠️ CHAVES, E NÃO OS CAMPOS. O corpo desta rota é `.strict()` e a porta de
+     * escrita do `settings` é a `updatePipelineConfig`, que valida cada campo por
+     * `pipelineConfigPatchSchema`. Aceitar `fields` inteiro aqui abriria uma
+     * segunda porta — a que recria campo e apaga opção sem passar por aquela
+     * régua. Com a lista de chaves só existe PERMUTAÇÃO: o handler reordena os
+     * objetos que já estão gravados, na ordem pedida, e não toca em atributo.
+     *
+     * A chave usa a MESMA régua do `customFieldSchema` (letras, números e
+     * underscore): não é texto livre, e é o formato que qualquer campo do card
+     * já tem.
+     */
+    ordem_dos_campos: z.array(chaveDeCampoDoFunilSchema).optional(),
   })
   .strict()
   .refine((b) => Object.keys(b).length > 0, { message: "Nada para alterar." });
@@ -86,6 +107,11 @@ type PatchDoFunil = {
   is_default?: boolean;
   is_client_pipeline?: boolean;
   is_archived?: boolean;
+  /**
+   * O jsonb do funil, com `fields` na ordem nova (#4043). Só chega aqui pelo
+   * caminho de `ordem_dos_campos`, e sempre com as outras chaves preservadas.
+   */
+  settings?: Record<string, unknown>;
 };
 
 export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> {
@@ -93,10 +119,18 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
   if (supportDenied) return supportDenied;
 
   const requestId = randomUUID();
-  const authz = await requireRole("manager", { requestId, resource: "crm_pipelines" });
+  const authz = await resolveAuthDual(req, {
+    requestId,
+    resource: "crm_pipelines",
+    role: "manager",
+    scope: "config:write",
+    tokenRole: "admin",
+  });
   if (!authz.ok) return authz.response;
-  const t = (texto: string) => traduzir(texto, authz.user.idioma);
-  const orgId = authz.org.orgId;
+  const teto = await tetoDeEscritaDoToken(authz, "pipelines.id", requestId);
+  if (teto) return teto;
+  const t = (texto: string) => traduzir(texto, authz.idioma ?? IDIOMA_PADRAO);
+  const orgId = authz.organizationId;
 
   const { id: pipelineId } = await ctx.params;
 
@@ -116,7 +150,7 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
   }
   const pedido = parsed.data;
 
-  const supabase = await createClient();
+  const supabase = authz.supabase;
 
   let funis: FunilEditavel[];
   try {
@@ -190,6 +224,52 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
   }
 
   const patchDoAlvo: PatchDoFunil = {};
+
+  // ─── A ORDEM DOS CAMPOS PERSONALIZADOS (#4043) ────────────────────────────
+  //
+  // O card, o dossiê e o formulário de novo negócio desenham os campos na ordem
+  // do array `settings.fields`. Até aqui a única escrita dessa ordem era a tela
+  // (`updatePipelineConfig`); por API, levar um campo para outra posição exigia
+  // remover e recriar o campo — refazendo à mão 297 e 756 opções nos campos do
+  // relato, mais `mostrar_quando`, `obrigatorio_em`, `allow_new` e `multiple`.
+  //
+  // O que esta rota aceita é a PERMUTAÇÃO das chaves, e só isso: o `settings` é
+  // lido AGORA (uma linha, pela id e pela organização do JWT) e regravado com os
+  // MESMOS objetos, na ordem pedida. Nenhum campo é criado, apagado ou
+  // normalizado — o valor gravado em `crm_leads.custom_fields` é lido POR CHAVE
+  // e não muda de forma.
+  //
+  // ⚠️ A LEITURA É SEPARADA DE `lerFunis` DE PROPÓSITO: aquele select é a lista
+  // de funis (id, nome, posição) e trazer `settings` de todos eles carregaria as
+  // centenas de opções de cada funil da organização em toda edição de nome.
+  if (pedido.ordem_dos_campos !== undefined) {
+    const { data: configuracao, error: erroDaLeitura } = await supabase
+      .from("crm_pipelines")
+      .select("settings")
+      .eq("id", pipelineId)
+      .eq("organization_id", orgId)
+      .maybeSingle();
+    if (erroDaLeitura) return fail("internal_error", erroDaLeitura.message, 500, { requestId });
+    // Entre `lerFunis` e esta linha o funil pode ter sido excluído de vez.
+    if (!configuracao) return fail("not_found", t("Funil não encontrado."), 404, { requestId });
+
+    const settingsLidos =
+      configuracao.settings && typeof configuracao.settings === "object" && !Array.isArray(configuracao.settings)
+        ? (configuracao.settings as Record<string, unknown>)
+        : null;
+
+    const reordenado = reordenarCamposDoFunil(settingsLidos, pedido.ordem_dos_campos);
+    // 400, e não 422: o corpo está bem formado, o que não fecha é a ordem contra
+    // o que o funil TEM — chave inventada, campo ausente ou chave repetida. A
+    // recusa é a diferença entre "tente de novo com a lista certa" e uma lista
+    // truncada gravada em silêncio, que apagaria campo do card.
+    if (!reordenado.ok) return fail("invalid_request", reordenado.erro, 400, { requestId });
+
+    // As outras chaves do `settings` (motivos de perda, reabertura, atalhos…)
+    // viajam como estão: reordenar campo não é reescrever a configuração.
+    patchDoAlvo.settings = { ...(settingsLidos ?? {}), fields: reordenado.fields };
+  }
+
   if (pedido.name !== undefined) patchDoAlvo.name = pedido.name.trim();
   if (pedido.description !== undefined) {
     patchDoAlvo.description = pedido.description?.trim() || null;
@@ -292,18 +372,30 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
     return fail("internal_error", error.message, 500, { requestId });
   }
 
+  // ⚠️ A AUDITORIA NÃO CARREGA O `settings` INTEIRO. Ele traz as OPÇÕES de todos
+  // os campos (756 num dos campos do relato), e a linha de auditoria existe para
+  // dizer O QUE mudou — a ordem nova já está em `pedido.ordem_dos_campos`.
+  // Duplicar a configuração ali encheria a tabela sem responder pergunta nenhuma.
+  const updatesParaAuditoria = updates.map((u) => {
+    if (u.patch.settings === undefined) return u;
+    const patchSemSettings = { ...u.patch };
+    delete patchSemSettings.settings;
+    return { ...u, patch: patchSemSettings };
+  });
+
   if (updates.length > 0) {
     void audit({
       // Tirar do arquivo tem código PRÓPRIO, espelhando o `pipeline.archived`
       // que o DELETE emite: quem audita quer saber quem trouxe o funil de volta,
       // e `pipeline.updated` esconderia isso entre os renames.
       action: tiraDoArquivo ? "pipeline.unarchived" : "pipeline.updated",
-      actorUserId: authz.user.id,
+      actorUserId: authz.actor.type === "user" ? authz.actor.id : null,
+      actorApiTokenId: authz.apiTokenId ?? null,
       organizationId: orgId,
       resourceType: "crm_pipeline",
       resourceId: pipelineId,
       requestId,
-      metadata: { pedido, updates },
+      metadata: { pedido, updates: updatesParaAuditoria },
     });
   }
 
@@ -319,15 +411,23 @@ export async function DELETE(req: NextRequest, ctx: RouteCtx): Promise<Response>
   if (supportDenied) return supportDenied;
 
   const requestId = randomUUID();
-  const authz = await requireRole("manager", { requestId, resource: "crm_pipelines" });
+  const authz = await resolveAuthDual(req, {
+    requestId,
+    resource: "crm_pipelines",
+    role: "manager",
+    scope: "config:write",
+    tokenRole: "admin",
+  });
   if (!authz.ok) return authz.response;
-  const t = (texto: string) => traduzir(texto, authz.user.idioma);
-  const orgId = authz.org.orgId;
+  const teto = await tetoDeEscritaDoToken(authz, "pipelines.id", requestId);
+  if (teto) return teto;
+  const t = (texto: string) => traduzir(texto, authz.idioma ?? IDIOMA_PADRAO);
+  const orgId = authz.organizationId;
 
   const { id: pipelineId } = await ctx.params;
   const definitivo = req.nextUrl.searchParams.get("definitivo") === "1";
 
-  const supabase = await createClient();
+  const supabase = authz.supabase;
 
   let funis: FunilEditavel[];
   try {
@@ -384,7 +484,8 @@ export async function DELETE(req: NextRequest, ctx: RouteCtx): Promise<Response>
 
   void audit({
     action: definitivo ? "pipeline.deleted" : "pipeline.archived",
-    actorUserId: authz.user.id,
+    actorUserId: authz.actor.type === "user" ? authz.actor.id : null,
+    actorApiTokenId: authz.apiTokenId ?? null,
     organizationId: orgId,
     resourceType: "crm_pipeline",
     resourceId: pipelineId,

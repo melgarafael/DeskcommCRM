@@ -9,9 +9,11 @@
  *                                    membership and redirects to /app/inbox
  */
 import Link from "next/link";
+import { redirect } from "next/navigation";
 
 import { verifyInviteToken } from "@/lib/auth/invite-token";
 import { authRateLimited, AUTH_LIMITS } from "@/lib/auth/rate-limit";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { AcceptInviteForm } from "./AcceptInviteForm";
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
@@ -130,6 +132,22 @@ export default async function AcceptInvitePage({ params }: PageProps) {
     );
   }
 
+  // Convite que ESTA pessoa já aceitou não pede aceite de novo. O link antigo
+  // continua no e-mail e no histórico do navegador (inclusive como
+  // `/login?next=` deste caminho), e reabri-lo depois de o vínculo ter mudado
+  // (revogado nesta org, ativo em outra) mostrava o botão e um erro de "convite
+  // vencido" a quem já está dentro. Org e convite vêm do token assinado;
+  // `accepted_by` amarra ao usuário logado.
+  const { data: jaAceito } = await createAdminClient()
+    .from("team_invites")
+    .select("id")
+    .eq("id", payload.invite_id)
+    .eq("organization_id", payload.organization_id)
+    .eq("accepted_by", user.id)
+    .not("accepted_at", "is", null)
+    .maybeSingle();
+  if (jaAceito) redirect("/app");
+
   return (
     <Shell idioma={idioma}>
       <h1 className="text-xl font-semibold">{t("Aceitar convite")}</h1>
@@ -137,7 +155,7 @@ export default async function AcceptInvitePage({ params }: PageProps) {
         {t("Você foi convidado para entrar como")} <strong>{payload.role}</strong>.{" "}
         {t("Confirme abaixo para ativar seu acesso.")}
       </p>
-      <AcceptInviteForm token={token} label={t("Aceitar convite")} pendingLabel={t("Confirmando…")} failureLabel={t("Não foi possível aceitar este convite. Ele pode ter vencido ou seu acesso foi revogado. Peça um novo link ao administrador.")} planLimitLabel={t("A empresa que te convidou atingiu o limite de pessoas do plano. Avise quem te convidou.")} />
+      <AcceptInviteForm token={token} label={t("Aceitar convite")} pendingLabel={t("Confirmando…")} failureLabel={t("Não foi possível aceitar este convite. Ele pode ter vencido ou seu acesso foi revogado. Peça um novo link ao administrador.")} rateLimitedLabel={t("Muitas tentativas. Aguarde alguns minutos antes de tentar novamente.")} planLimitLabel={t("A empresa que te convidou atingiu o limite de pessoas do plano. Avise quem te convidou.")} />
     </Shell>
   );
 }

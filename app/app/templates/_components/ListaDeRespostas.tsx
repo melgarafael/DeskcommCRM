@@ -88,7 +88,9 @@ function ItemDeResposta({
       ? leitura.texto
       : leitura.audios > 0
         ? t("Resposta rápida de áudio")
-        : t("Resposta rápida de imagem");
+        : leitura.videos > 0
+          ? t("Resposta rápida de vídeo")
+          : t("Resposta rápida de imagem");
   return (
     <li
       ref={innerRef}
@@ -114,6 +116,13 @@ function ItemDeResposta({
               {t(template.owner_user_id ? "Pessoal" : "Compartilhado")}
             </Badge>
             {leitura.ok && leitura.audios > 0 && <Badge variant="neutral">🎧 {t("Áudio")}</Badge>}
+            {/* #5277 — o vídeo tem ícone próprio: 🎬 e não 🖼, para a lista não
+                anunciar como foto um arquivo que o cliente vê em movimento. */}
+            {leitura.ok && leitura.videos > 0 && (
+              <Badge variant="neutral">
+                🎬 {t("Vídeo")} {leitura.videos}
+              </Badge>
+            )}
             {/* A resposta rápida que leva imagem do próprio operador (#2526) se
                 anuncia na lista: sem isto, quem usa o menu "/" do composer não
                 tem como saber qual script não é só texto até escolher. Com a

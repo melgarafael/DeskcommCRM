@@ -30,16 +30,13 @@
  *
  * Mensagem nova sozinha. Conversa aberta. Conversa sem responsável. Conversa
  * aguardando resposta. Histórico. Cliente antigo. `channel_session` existir.
- * Nada disso. No modo de teste, somente a lista de números do canal. No
- * allowlist por origem, `contacts.ai_authorized_at` — carimbado por uma origem
- * elegível (webhook do Respondi, match de campanha, ação de automação, retomada
- * manual pela tela) e dentro da janela de validade.
+ * Nada disso. No modo de teste, somente as listas de testadores do canal — a de
+ * telefones e a de identidades sociais (Instagram/Facebook, que não têm
+ * telefone). No allowlist por origem, `contacts.ai_authorized_at` — carimbado
+ * por uma origem elegível (webhook do Respondi, match de campanha, ação de
+ * automação, retomada manual pela tela) e dentro da janela de validade.
  */
-import {
-  AI_GATE_PRE_GO_LIVE,
-  lerNumerosDeTeste,
-  numeroPodeTestar,
-} from "./pre-go-live";
+import { AI_GATE_PRE_GO_LIVE, contatoPodeTestar } from "./pre-go-live";
 import { ehContatoInterno } from "@/lib/contacts/tags-internas";
 import { ehContatoDaEquipe } from "@/lib/contacts/tags-da-equipe";
 import { ehOperante } from "@/lib/organizacao/operante";
@@ -117,7 +114,18 @@ export interface EstadoDeElegibilidade {
   aiAuthorizedAt: Date | null;
   /** O allowlist representa o período de teste deste canal. */
   preGoLiveAtivo: boolean;
-  /** O telefone da conversa está na lista durável de testadores do canal. */
+  /**
+   * Teto de respostas da IA para visitante anônimo (F4, Task 1). `null` = não se
+   * aplica (canal sem teto ou contato não anônimo). Quando presente, `limite` é o
+   * teto configurado no canal e `respostasDaIa` é a contagem já gravada em
+   * `messages` (ou `null` se a leitura falhou — o gate passa, com registro em log).
+   */
+  tetoDoAnonimo?: { limite: number; respostasDaIa: number | null } | null;
+  /**
+   * O contato da conversa está numa das listas duráveis de testadores do canal:
+   * o telefone em `ai_test_phone_numbers` OU a `contacts.social_identity` em
+   * `ai_test_social_identities`. O nome ficou o de quando só havia telefone.
+   */
   numeroDeTesteAutorizado: boolean;
   /** Agora, injetável para teste. */
   agora: Date;
@@ -134,6 +142,7 @@ export type MotivoDeElegibilidade =
   | "conversa_silenciada"
   | "conversa_de_humano"
   | "contato_interno"
+  | "teto_do_visitante_anonimo"
   | "fora_da_lista_de_teste"
   | "numero_de_teste"
   | "sem_autorizacao"
@@ -205,6 +214,22 @@ export function decidirElegibilidade(e: EstadoDeElegibilidade): DecisaoDeElegibi
     return { permite: false, motivo: "contato_interno", bloqueioPorAllowlist: false };
   }
 
+  // F4, Task 1: teto de respostas da IA para visitante anônimo. Só se aplica a
+  // canais com teto declarado pelo seam de canais e a contatos que não deixaram
+  // telefone nem e-mail — quem deixou um dos dois sai do teto do anônimo. A
+  // contagem vem dos loaders (`respostasDaIa`); leitura falhada (`null`) passa,
+  // com registro em log do lado que leu o banco.
+  if (e.tetoDoAnonimo != null && e.tetoDoAnonimo.respostasDaIa !== null) {
+    const { limite, respostasDaIa } = e.tetoDoAnonimo;
+    if (respostasDaIa >= limite) {
+      return {
+        permite: false,
+        motivo: "teto_do_visitante_anonimo",
+        bloqueioPorAllowlist: false,
+      };
+    }
+  }
+
   if (e.modo === "open") {
     return { permite: true, motivo: "gate_aberto", bloqueioPorAllowlist: false };
   }
@@ -271,6 +296,14 @@ export function montarEstadoDeElegibilidade(raw: {
   aiGateMode?: unknown;
   aiTestPhoneNumbers?: unknown;
   contactPhoneNumber?: string | null;
+  /**
+   * `channel_sessions.metadata.ai_test_social_identities` cru. Ausente = lista
+   * vazia: quem não lê a chave falha FECHADO (o testador social não passa),
+   * nunca aberto.
+   */
+  aiTestSocialIdentities?: unknown;
+  /** `contacts.social_identity` — a identidade de Instagram/Facebook do contato. */
+  contactSocialIdentity?: string | null;
   forceHuman: unknown;
   /** `contacts.tags` cru (array de `text[]`), para a régua de contato interno (#2353). */
   contactTags?: readonly string[] | null | undefined;
@@ -294,11 +327,16 @@ export function montarEstadoDeElegibilidade(raw: {
   aiAuthorizedAt: Date | string | null | undefined;
   agora: Date;
   ttlMs: number;
+  /** Teto do anônimo já lido pelos loaders (F4). Ausente = não se aplica. */
+  tetoDoAnonimo?: EstadoDeElegibilidade["tetoDoAnonimo"];
 }): EstadoDeElegibilidade {
   const autorizadoEm = normalizarInstante(raw.aiAuthorizedAt);
   const modo = lerModoDoGate(raw.aiGate);
   const preGoLive = modo === "allowlist" && raw.aiGateMode === AI_GATE_PRE_GO_LIVE;
-  const numerosDeTeste = lerNumerosDeTeste({ ai_test_phone_numbers: raw.aiTestPhoneNumbers });
+  const listasDeTeste = {
+    ai_test_phone_numbers: raw.aiTestPhoneNumbers,
+    ai_test_social_identities: raw.aiTestSocialIdentities,
+  };
   return {
     orgStatus: raw.orgStatus ?? null,
     canalDesativado: raw.canalDesativado === true,
@@ -313,8 +351,15 @@ export function montarEstadoDeElegibilidade(raw: {
     aiAuthorizedAt: autorizadoEm instanceof Date ? autorizadoEm : null,
     preGoLiveAtivo: preGoLive,
     numeroDeTesteAutorizado:
-      preGoLive && numeroPodeTestar(raw.contactPhoneNumber, numerosDeTeste),
+      preGoLive &&
+      contatoPodeTestar(
+        { telefone: raw.contactPhoneNumber, identidadeSocial: raw.contactSocialIdentity },
+        listasDeTeste,
+      ),
     agora: raw.agora,
     ttlMs: raw.ttlMs,
+    // F4, Task 1: o montador não faz a contagem (ela é dos loaders, sob o lock do
+    // número): o chamador a passa pronta; ausente = não se aplica.
+    tetoDoAnonimo: raw.tetoDoAnonimo ?? null,
   };
 }

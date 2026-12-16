@@ -47,6 +47,14 @@ export interface StageRow {
    */
   win_probability?: number | null;
   avisar_na_central?: boolean;
+  agent_id?: string | null;
+  /**
+   * O CRITÉRIO da etapa (#4836), a coluna que o agente lê por
+   * `crm_list_stages`. Declarada aqui porque os testes do caminho
+   * (PATCH → banco → leitura do agente) conferem a LINHA, e um campo fora do
+   * tipo obrigaria um `as` que esconderia justamente o valor medido.
+   */
+  description?: string | null;
 }
 
 /**
@@ -138,6 +146,14 @@ export interface LeadRow {
   recurring_value_cents?: number | null;
   recurring_period?: string | null;
   tags?: string[];
+  /**
+   * #4191 — a classificação comercial, que o contrato do quadro passou a
+   * entregar para a ficha desenhar o bloco sem uma segunda consulta. Opcionais:
+   * a maioria dos casos do quadro não fala de negócio classificado.
+   */
+  nao_comercial_em?: string | null;
+  nao_comercial_motivo?: string | null;
+  nao_comercial_por?: string | null;
 }
 
 export function negocio(id: string, stageId: string, over: Partial<LeadRow> = {}): LeadRow {
@@ -188,6 +204,8 @@ export interface Escrita {
   /** O corpo como a rota o mandou: linha no update/insert simples, ARRAY no insert multi-linha. */
   patch: Record<string, unknown> | Record<string, unknown>[];
   filtros: Array<[string, unknown]>;
+  /** Cabeçalhos da requisição (`setHeader`) — o gatilho do banco os lê em `request.headers`. */
+  cabecalhos?: Record<string, string>;
 }
 
 export interface DbOpts {
@@ -213,10 +231,23 @@ export interface DbOpts {
    * fonte, o caso do card mediria um quadro em que ninguém nunca escreveu.
    */
   conversations?: Array<Record<string, unknown>>;
+  /** Empresas (B2B) — o nome que o card mostra sob o título quando o módulo Empresas e pessoas está ligado. */
+  companies?: Array<Record<string, unknown>>;
+  /** Vínculos pessoa ↔ empresa (`company_people`) — a empresa do contato que tem `person_id`. */
+  companyPeople?: Array<Record<string, unknown>>;
   /** Erro do banco na n-ésima escrita (1-based), como o PostgREST devolveria. */
   writeError?: (n: number, table: string) => { code: string; message: string } | null;
   /** Erro do banco numa LEITURA, decidido pela tabela e pelos filtros `eq` dela. */
   readError?: (table: string, filtros: Array<[string, unknown]>) => { code: string; message: string } | null;
+  /**
+   * Resposta de uma RPC por nome — o que o PostgREST devolveria de `data`/`error`.
+   *
+   * Sem entrada, a RPC responde `{data: null, error: null}`, que é o caso de uma
+   * função que não devolve linha. Quem precisa do RETORNO de uma RPC (o
+   * `fn_conversation_assign` do menu de atendimento devolve a conversa atribuída,
+   * #4594) declara aqui em vez de injetar um segundo dublê de banco.
+   */
+  rpcResult?: (nome: string, args: unknown) => { data: unknown; error: { message: string } | null } | null;
   /**
    * Fluxos de follow-up da org (issue #3603) — é deles que sai a lista read-only
    * de «quais fluxos disparam ao entrar nesta etapa». O `trigger_config` vai
@@ -254,6 +285,18 @@ export interface DbOpts {
    * mensagem", e não o caso comum.
    */
   conversas?: Linha[];
+  /**
+   * `crm_tasks` — o selo de tarefas do card do quadro (#4321). É a tabela que
+   * cresce COM O FILHO (uma dúzia de tarefas por negócio), então é ela que
+   * mede se a leitura por lote prova o próprio fim em vez de aceitar o corte
+   * de `max_rows`.
+   */
+  tasks?: Linha[];
+  /**
+   * `crm_lead_attachments` — o anexo dos campos `file` do funil (#2829), lido
+   * pelo mesmo caminho das tarefas e pelo mesmo motivo.
+   */
+  attachments?: Linha[];
 }
 
 type Linha = Record<string, unknown>;
@@ -292,6 +335,8 @@ export interface Registro {
   /** As tabelas DEPOIS das escritas — é aqui que se confere que os negócios andaram. */
   tabelas: {
     crm_pipelines: Linha[];
+    crm_tasks: Linha[];
+    crm_lead_attachments: Linha[];
     crm_stages: Linha[];
     crm_leads: Linha[];
     crm_lead_activities: Linha[];
@@ -299,6 +344,8 @@ export interface Registro {
     automation_rules: Linha[];
     contacts: Linha[];
     conversations: Linha[];
+    companies: Linha[];
+    company_people: Linha[];
     followup_flow_pointers: Linha[];
     followup_flow_versions: Linha[];
     ai_agent_versions: Linha[];
@@ -309,12 +356,45 @@ export interface Registro {
 
 /**
  * Uma cláusula de `.or(...)` — o OU do PostgREST (`owner_user_id.is.null,
- * owner_user_id.eq.<uuid>`).
+ * owner_user_id.eq.<uuid>`, `position_in_stage.gt.<n>`).
+ *
+ * `gt`/`lt`/`gte`/`lte` entraram com o keyset do quadro (#4321, passo 2): o
+ * cursor é `position_in_stage.gt.X,and(position_in_stage.eq.X,id.gt.Y)`, e sem
+ * eles o dublê LANÇAVA — o teste mediria o dublê, não a paginação.
  */
 interface Clausula {
   coluna: string;
-  op: "is" | "eq" | "neq";
-  valor: unknown;
+  op: "is" | "eq" | "neq" | "gt" | "lt" | "gte" | "lte";
+  valor: string | null;
+}
+
+/** Um termo do OU: a cláusula, ou um grupo `and(a,b)` (que é E entre as duas). */
+type Termo = Clausula | { todas: Clausula[] };
+
+const OPS_DO_OU = new Set(["is", "eq", "neq", "gt", "lt", "gte", "lte"]);
+
+/**
+ * Quebra a expressão nas VÍRGULAS DE FORA.
+ *
+ * O `split(",")` de antes partia `and(a.eq.1,b.eq.2)` no meio e estourava. A
+ * profundidade de parênteses é o que separa o separador do grupo do separador
+ * do OU.
+ */
+function dividirNoNivel(expressao: string): string[] {
+  const partes: string[] = [];
+  let profundidade = 0;
+  let inicio = 0;
+  for (let i = 0; i < expressao.length; i++) {
+    const c = expressao[i];
+    if (c === "(") profundidade++;
+    else if (c === ")") profundidade--;
+    else if (c === "," && profundidade === 0) {
+      partes.push(expressao.slice(inicio, i));
+      inicio = i + 1;
+    }
+  }
+  partes.push(expressao.slice(inicio));
+  return partes;
 }
 
 /**
@@ -322,30 +402,76 @@ interface Clausula {
  *
  * ⚠️ LANÇAR É O PONTO. Um dublê que engole a cláusula que não entende devolve a
  * linha que o filtro existia para excluir e o teste mede o dublê, não o código:
- * foi assim que um vazamento de tenant passaria verde. Só as três formas que o
- * repo usa estão implementadas (`.is.`, `.eq.`, `.neq.`); qualquer outra coisa
- * para aqui, alto.
+ * foi assim que um vazamento de tenant passaria verde.
  */
-function clausulasDoOu(expressao: string): Clausula[] {
-  return expressao.split(",").map((bruta) => {
-    const [coluna, op, ...resto] = bruta.trim().split(".");
-    if (!coluna || !op || resto.length !== 1 || (op !== "is" && op !== "eq" && op !== "neq")) {
-      throw new Error(`dublê: cláusula de .or() não suportada: "${bruta}"`);
+function clausulasDoOu(expressao: string): Termo[] {
+  return dividirNoNivel(expressao).map(termoDoOu);
+}
+
+function termoDoOu(bruto: string): Termo {
+  const termo = bruto.trim();
+
+  if (termo.startsWith("and(") && termo.endsWith(")")) {
+    const internos = dividirNoNivel(termo.slice(4, -1)).map(termoDoOu);
+    // `and()` dentro de `and()` não existe no repo: recusar alto é melhor do
+    // que achatar em silêncio uma árvore booleana que ninguém mediu.
+    if (internos.some((t) => !("coluna" in t))) {
+      throw new Error(`dublê: grupo aninhado em .or() não suportado: "${bruto}"`);
     }
-    const cru = resto[0]!;
-    if (op === "is" && cru !== "null") {
-      throw new Error(`dublê: .is("${coluna}", ...) só é suportado com null (veio "${cru}")`);
-    }
-    return { coluna, op, valor: op === "is" ? null : cru };
-  });
+    return { todas: internos as Clausula[] };
+  }
+
+  const [coluna, op, ...resto] = termo.split(".");
+  if (!coluna || !op || resto.length !== 1 || !OPS_DO_OU.has(op)) {
+    throw new Error(`dublê: cláusula de .or() não suportada: "${bruto}"`);
+  }
+  const cru = resto[0]!;
+  if (op === "is" && cru !== "null") {
+    throw new Error(`dublê: .is("${coluna}", ...) só é suportado com null (veio "${cru}")`);
+  }
+  return { coluna, op: op as Clausula["op"], valor: op === "is" ? null : cru };
+}
+
+/**
+ * Compara a coluna da linha com o literal do filtro, como o Postgres faria com
+ * a coluna NUMÉRICA: número com número (o literal do PostgREST chega string) e
+ * texto com texto no resto. `null`/ausente não casa com comparação nenhuma —
+ * `col > v` não é verdadeiro para NULL.
+ */
+function comparacao(valor: unknown, alvo: string | null): number | null {
+  if (valor === null || valor === undefined || alvo === null) return null;
+  const a = typeof valor === "number" ? valor : Number(valor);
+  const b = Number(alvo);
+  if (Number.isFinite(a) && Number.isFinite(b)) return a < b ? -1 : a > b ? 1 : 0;
+  const sa = String(valor);
+  return sa < alvo ? -1 : sa > alvo ? 1 : 0;
 }
 
 /** A cláusula casa a linha? `is null` inclui o `undefined` (coluna ausente é nula). */
-function casa(linha: Linha, clausula: Clausula): boolean {
-  const valor = linha[clausula.coluna];
-  if (clausula.op === "is") return valor === null || valor === undefined;
-  if (clausula.op === "eq") return valor === clausula.valor;
-  return valor !== null && valor !== undefined && valor !== clausula.valor;
+function casa(linha: Linha, termo: Termo): boolean {
+  if ("todas" in termo) return termo.todas.every((c) => casa(linha, c));
+
+  const valor = linha[termo.coluna];
+  if (termo.op === "is") return valor === null || valor === undefined;
+  if (termo.op === "neq") {
+    return valor !== null && valor !== undefined && valor !== termo.valor;
+  }
+  const ordem = comparacao(valor, termo.valor);
+  if (ordem === null) return false;
+  switch (termo.op) {
+    case "gt":
+      return ordem > 0;
+    case "lt":
+      return ordem < 0;
+    case "gte":
+      return ordem >= 0;
+    case "lte":
+      return ordem <= 0;
+    default:
+      // `eq`: igualdade NUMÉRICA quando a coluna é número (`position_in_stage`
+      // é `numeric`; o literal chega string e `===` nunca casaria).
+      return ordem === 0 && (typeof valor === "number" ? true : valor === termo.valor);
+  }
 }
 
 export function makeDb(opts: DbOpts = {}): Registro {
@@ -361,6 +487,8 @@ export function makeDb(opts: DbOpts = {}): Registro {
         { id: PIPE, name: "Pedidos", organization_id: opts.pipelineOrg ?? ORG_ID },
       ]) as unknown as Linha[],
       crm_stages: (opts.stages ?? []) as unknown as Linha[],
+      crm_tasks: (opts.tasks ?? []) as unknown as Linha[],
+      crm_lead_attachments: (opts.attachments ?? []) as unknown as Linha[],
       crm_leads: (opts.leads ?? []) as unknown as Linha[],
       crm_lead_activities: [],
       webhook_sources: (opts.webhookSources ?? []) as Linha[],
@@ -371,6 +499,8 @@ export function makeDb(opts: DbOpts = {}): Registro {
       // #3611, fatia 2). Cada PR declarou a sua chave e o merge deixou duas
       // propriedades com o mesmo nome — a segunda apagava a primeira.
       conversations: [...(opts.conversations ?? []), ...(opts.conversas ?? [])] as Linha[],
+      companies: (opts.companies ?? []) as Linha[],
+      company_people: (opts.companyPeople ?? []) as Linha[],
       followup_flow_pointers: (opts.pointers ?? []) as Linha[],
       followup_flow_versions: (opts.flowVersions ?? []) as Linha[],
       ai_agent_versions: (opts.agentVersions ?? []) as Linha[],
@@ -405,7 +535,33 @@ export function makeDb(opts: DbOpts = {}): Registro {
     const exclusoes: Array<{ coluna: string; op: "is" | "eq"; valor: unknown }> = [];
     const pertinencias: Array<[string, unknown[]]> = [];
     const negacoes: Array<[string, unknown]> = [];
-    const disjuncoes: Clausula[][] = [];
+    const disjuncoes: Termo[][] = [];
+    /**
+     * As colunas de `.is(col, null)` — `IS NULL` de verdade, e não igualdade
+     * estrita.
+     *
+     * Até a #5137 o `.is(c, null)` caía no `filtros` e casava por `=== null`:
+     * uma coluna AUSENTE da linha (`undefined`) não casava, embora no banco ela
+     * seja NULL. Isso era invisível enquanto o único uso era uma coluna que
+     * sempre existia na linha; a posse do menu filtra uma chave de jsonb que
+     * NÃO existe na conversa nova, e o dublê recusaria a posse justamente no
+     * caso em que o banco a concede. Aqui a semântica é a do SQL.
+     *
+     * E, ao contrário do `eq`, aceita caminho jsonb (`metadata->chave`), pelo
+     * mesmo `valorDaColuna`.
+     */
+    const nulos: string[] = [];
+    /**
+     * Os `.lt(col, valor)` — `<` de verdade, e aceita caminho jsonb como o `.is`.
+     *
+     * A #5327 precisou dele: a posse do menu casa com o estado VENCIDO pela
+     * comparação do carimbo com o corte da validade. A comparação é de texto,
+     * porque `atualizado_em` é ISO-8601 em UTC e ISO ordena
+     * lexicograficamente — a mesma régua que o `gte`/`lte` da taxa por etapa já
+     * declara acima. Sem este operador a posse estourava no dublê e o caso
+     * media o dublê, não a leitura concordando com a gravação.
+     */
+    const anteriores: Array<{ coluna: string; valor: string }> = [];
     let patch: Record<string, unknown> | null = null;
     let nova: Record<string, unknown> | Record<string, unknown>[] | null = null;
     let colunas: string[] | null = null;
@@ -421,6 +577,7 @@ export function makeDb(opts: DbOpts = {}): Registro {
     let contar = false;
     let head = false;
     let apagar = false;
+    const cabecalhos: Record<string, string> = {};
     let teto: number | null = null;
     let desde = 0;
 
@@ -430,6 +587,14 @@ export function makeDb(opts: DbOpts = {}): Registro {
     const casam = () =>
       (tables[table] ?? [])
         .filter((r) => filtros.every(([c, v]) => valorDaColuna(r, c) === v))
+        .filter((r) => nulos.every((c) => valorDaColuna(r, c) === null || valorDaColuna(r, c) === undefined))
+        // `col < v` em SQL não é verdadeiro para NULL: chave ausente não casa.
+        .filter((r) =>
+          anteriores.every(({ coluna, valor }) => {
+            const v = valorDaColuna(r, coluna);
+            return v !== null && v !== undefined && String(v) < valor;
+          }),
+        )
         .filter((r) => pertinencias.every(([c, vs]) => vs.includes(r[c])))
         // `neq` em SQL exclui NULL (`NULL <> v` nao e verdadeiro) — o duble
         // segue o banco, nao o JavaScript.
@@ -513,7 +678,15 @@ export function makeDb(opts: DbOpts = {}): Registro {
       aplica: () => void,
     ): Promise<{ data: unknown; error: unknown; count: number | null }> {
       const i = nEscrita++;
-      registro.escritas.push({ tipo, table, patch: corpo, filtros: [...filtros] });
+      registro.escritas.push({
+        tipo,
+        table,
+        patch: corpo,
+        // O `.is(col, null)` entra no registro como filtro: a escrita foi pedida
+        // com ele, e um teste que confere a consulta precisa vê-lo.
+        filtros: [...filtros, ...nulos.map((c) => [c, null] as [string, unknown])],
+        ...(Object.keys(cabecalhos).length ? { cabecalhos: { ...cabecalhos } } : {}),
+      });
       registro.eventos.push(`start:${table}:${i}`);
       // Folga real: sem ela, escritas disparadas em paralelo teriam o mesmo
       // intercalamento de um laço sequencial e o teste de ordem não mediria nada.
@@ -532,8 +705,16 @@ export function makeDb(opts: DbOpts = {}): Registro {
       // garantir é NUNCA chegar ao delete com dependente vivo, e é isso que os
       // testes medem: a escrita que não sai.
       if (apagar) {
-        const alvos = casam();
+        // ⚠️ O ALVO É RESOLVIDO NA HORA DE APLICAR, DEPOIS da folga — e não
+        // antes dela. No banco, o filtro e a escrita são a MESMA instrução, sob
+        // o lock da linha: é isso que faz um UPDATE condicional servir de trava
+        // para dois chamadores concorrentes (#5137). Resolvendo o alvo antes do
+        // `await`, os dois liam a linha ANTES de qualquer escrita e os dois
+        // "venciam" — o dublê provava o contrário do banco. Resolvido aqui, o
+        // primeiro que aplica muda a linha e o segundo já não casa o filtro.
+        let alvos: Linha[] = [];
         const r = await escreve("delete", {}, () => {
+          alvos = casam();
           const restantes = (tables[table] ?? []).filter((l) => !alvos.includes(l));
           tables[table] = restantes;
           registro.tabelas[table as keyof Registro["tabelas"]] = restantes;
@@ -541,8 +722,9 @@ export function makeDb(opts: DbOpts = {}): Registro {
         return r.error ? r : { ...r, data: alvos.map((l) => ({ ...l })) };
       }
       if (patch) {
-        const alvos = casam();
+        let alvos: Linha[] = [];
         const r = await escreve("update", patch, () => {
+          alvos = casam();
           for (const linha of alvos) Object.assign(linha, patch);
         });
         return r.error ? r : { ...r, data: alvos.map((l) => ({ ...l })) };
@@ -596,13 +778,26 @@ export function makeDb(opts: DbOpts = {}): Registro {
         apagar = true;
         return b;
       },
+      setHeader: (nome: string, valor: string) => {
+        cabecalhos[nome] = valor;
+        return b;
+      },
       eq: (c: string, v: unknown) => {
         filtros.push([c, v]);
         return b;
       },
-      /** `.is(col, null)` — o único uso real no repo é "convite não revogado". */
+      /**
+       * `.is(col, null)` — `col IS NULL` (inclui coluna/chave AUSENTE, como no
+       * SQL) e aceita caminho jsonb. `.is(col, outro)` continua igualdade.
+       */
       is: (c: string, v: unknown) => {
-        filtros.push([c, v]);
+        if (v === null) nulos.push(c);
+        else filtros.push([c, v]);
+        return b;
+      },
+      /** `.lt(col, v)` — estritamente menor, comparando texto (ver `anteriores`). */
+      lt: (c: string, v: string) => {
+        anteriores.push({ coluna: c, valor: v });
         return b;
       },
       /** `.in(col, [...])` vira um filtro de pertinência, não de igualdade. */
@@ -679,11 +874,106 @@ export function makeDb(opts: DbOpts = {}): Registro {
     return b;
   }
 
-  // `rpc` só existe para o aviso de atividade perdida (`emit_event`): sem ele, a
-  // rota estouraria no caminho de falha e o teste mediria um TypeError em vez do
-  // comportamento ("o arquivamento não é desfeito por causa do rastro").
+  // `rpc` cobre o aviso de atividade perdida (`emit_event`) e, desde a #4802
+  // (item 3), `fn_mover_leads_em_lote`: a transferência em massa de negócios entre
+  // funis passa por ESTA função, e um dublê que devolvesse `null` deixaria a rota
+  // responder "movi 0" justamente no caminho que se quer medir. Ele aplica a
+  // escrita como o banco aplica — `stage_id` E `pipeline_id` da etapa de destino —
+  // para a contagem de depois ser a do "banco", não a do otimismo da rota.
+  //
+  // E APLICA O GATILHO: `fn_crm_lead_close_on_stage` é quem escreve `status` e
+  // `closed_at` no Postgres, e sem espelhá-lo aqui o teste do negócio encerrado
+  // mediria um banco que não existe — o dublê diria "ficou encerrado" qualquer que
+  // fosse o código da rota. A regra espelhada é a P-02, sem exceção: etapa de
+  // ganho/perda encerra; etapa aberta reabre o encerrado (por isso a
+  // transferência só leva negócio em andamento — doc 400, opção B).
   const rpc = async (nome: string, args: unknown) => {
     registro.rpcs.push({ nome, args });
+    const declarada = opts.rpcResult?.(nome, args);
+    // Quem declara a resposta pelo dublê manda: é o gancho genérico da main.
+    if (declarada !== undefined) return declarada;
+    if (nome === "fn_mover_leads_em_lote") {
+      const a = args as { p_organization_id: string; p_lead_ids: string[]; p_stage_id: string };
+      const etapa = registro.tabelas.crm_stages.find((s) => s.id === a.p_stage_id) as
+        | { pipeline_id?: string; is_won?: boolean; is_lost?: boolean }
+        | undefined;
+      const movidos: Array<{ lead_id: string; from_stage_id: string; pipeline_id: string }> = [];
+      for (const linha of registro.tabelas.crm_leads) {
+        if (linha.organization_id !== a.p_organization_id) continue;
+        if (!a.p_lead_ids.includes(linha.id as string)) continue;
+        const funilAntes = linha.pipeline_id as string;
+        const statusAntes = linha.status as string | undefined;
+        movidos.push({
+          lead_id: linha.id as string,
+          from_stage_id: linha.stage_id as string,
+          pipeline_id: funilAntes,
+        });
+        linha.stage_id = a.p_stage_id;
+        if (etapa?.pipeline_id) linha.pipeline_id = etapa.pipeline_id;
+
+        // ── `fn_crm_lead_close_on_stage` (P-02) ──────────────────────────────
+        if (etapa?.is_won) {
+          linha.status = "won";
+          linha.closed_at = linha.closed_at ?? new Date().toISOString();
+        } else if (etapa?.is_lost) {
+          linha.status = "lost";
+          linha.closed_at = linha.closed_at ?? new Date().toISOString();
+        } else if (statusAntes === "won" || statusAntes === "lost") {
+          // Etapa aberta: é a reabertura de sempre.
+          linha.status = "open";
+          linha.closed_at = null;
+        }
+      }
+      return { data: movidos, error: null };
+    }
+    // `fn_criar_lead_com_anexos` (#4544): o card e as linhas dos anexos numa
+    // transação só. O dublê aplica como o banco aplica — as duas escritas, na
+    // mesma chamada —, e é isso que os testes de "falhou, não nasceu card"
+    // medem do lado do código; a atomicidade em si é do Postgres e está em
+    // `tests/invariants/card-e-anexos-na-mesma-transacao.test.ts`.
+    if (nome === "fn_criar_lead_com_anexos") {
+      const a = args as {
+        p_org: string;
+        p_linha: Record<string, unknown>;
+        p_anexos?: Array<Record<string, unknown>>;
+      };
+      const lead: Linha = {
+        status: "open",
+        source_metadata: {},
+        tags: [],
+        custom_fields: {},
+        created_at: new Date().toISOString(),
+        ...a.p_linha,
+        organization_id: a.p_org,
+      };
+      lead.id ??= `lead-clonado-${registro.tabelas.crm_leads.length + 1}`;
+      // A escrita ENTRA no registro antes de a recusa ser perguntada, como no
+      // INSERT direto: é o `writeError` (#5281) que simula o índice único do
+      // banco a partir do que foi pedido, e ele lê `db.escritas.at(-1)`.
+      const i = nEscrita++;
+      registro.escritas.push({
+        tipo: "insert",
+        table: "crm_leads",
+        patch: lead,
+        filtros: [],
+      });
+      await new Promise((r) => setTimeout(r, 0));
+      const recusa = opts.writeError?.(i + 1, "crm_leads") ?? null;
+      if (recusa) return { data: null, error: recusa };
+      registro.tabelas.crm_leads.push(lead as never);
+      for (const [indice, anexo] of (a.p_anexos ?? []).entries()) {
+        registro.tabelas.crm_lead_attachments.push({
+          id: `anexo-clonado-${registro.tabelas.crm_lead_attachments.length + indice + 1}`,
+          organization_id: a.p_org,
+          lead_id: lead.id,
+          file_size: 0,
+          mime_type: "application/octet-stream",
+          created_by: null,
+          ...anexo,
+        } as never);
+      }
+      return { data: lead, error: null };
+    }
     return { data: null, error: null };
   };
 

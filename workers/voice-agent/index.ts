@@ -52,6 +52,7 @@ import {
   type AriEvent,
 } from "@/lib/voip/ariClient";
 import { AudioSocketCallBridge } from "./audioSocketBridge";
+import { montarAgendaDaVoz } from "./agenda-da-voz";
 import { idsDaLinhaDoCanal, uuidDoAudioSocketDeEntrada } from "./canal-de-entrada";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getActiveVoiceAgent } from "@/lib/ai/agents";
@@ -376,6 +377,38 @@ export async function handleAudioSocketConnection(socket: net.Socket, uuid: stri
     return;
   }
 
+  // O idioma ATIVO da organização (#6030) — o mesmo `organizations.locale` que
+  // o agente de texto e os avisos já usam. Lido AQUI, em paralelo com o status
+  // da organização, o agente e o claim do `connected` que já acontecem abaixo:
+  // é uma ida ao banco que corre junto, não uma espera antes de abrir o
+  // WebSocket da OpenAI (o bridge abre o WS no construtor e só usa o locale no
+  // `session.update`). Só é aguardado ao montar o contexto, junto do resto.
+  // Falha de leitura não derruba a ligação: cai em português, como todas as
+  // outras leituras de locale do produto (`idiomaDaOrganizacaoDoTurno`).
+  const localeDaLigacao = (async (): Promise<string | null> => {
+    try {
+      const { data: orgDoIdioma, error: localeErr } = await supabaseAdmin
+        .from("organizations")
+        .select("locale")
+        .eq("id", callRow.organization_id)
+        .maybeSingle();
+      if (localeErr) {
+        console.warn(
+          `[audiosocket] locale da org ${callRow.organization_id} não lido — transcrição sai em português`,
+          localeErr.message,
+        );
+        return null;
+      }
+      return (orgDoIdioma?.locale as string | null | undefined) ?? null;
+    } catch (err) {
+      console.warn(
+        `[audiosocket] locale da org ${callRow.organization_id} não lido — transcrição sai em português`,
+        err instanceof Error ? err.message : String(err),
+      );
+      return null;
+    }
+  })();
+
   // Organização parada (suspensa, redigida, arquivada) não atende por voz: a
   // sessão em tempo real é o gasto mais caro por minuto do produto. Falha de
   // leitura também encerra — sem saber o status, não se abre a sessão paga.
@@ -431,6 +464,10 @@ export async function handleAudioSocketConnection(socket: net.Socket, uuid: stri
     return;
   }
 
+  // Quem está sendo atendido nesta linha. É daqui — e só daqui — que saem o
+  // contato das tools de agenda e o `contact_id` de qualquer marcação.
+  const contactIdDaChamada = (callRow.contact_id as string | null | undefined) ?? null;
+
   const bridge = new AudioSocketCallBridge(socket, {
     callId: callRow.id,
     organizationId: callRow.organization_id,
@@ -438,6 +475,9 @@ export async function handleAudioSocketConnection(socket: net.Socket, uuid: stri
     voice: agent.voice,
     voiceSpeed: agent.voiceSpeed,
     voiceModel: agent.voiceModel,
+    // Idioma da transcrição (#6030): o locale já lido em paralelo lá em cima.
+    // `null` quando a leitura falhou — o bridge cai em `pt`.
+    locale: await localeDaLigacao,
     apiKey: agent.apiKey,
     onTranscriptTurn: (turn) => appendAudioSocketTranscriptTurn(uuid, turn),
     onCallEnded: () => finalizeAudioSocketCall(uuid),
@@ -456,6 +496,26 @@ export async function handleAudioSocketConnection(socket: net.Socket, uuid: stri
       });
       return { trechos: resultado.trechos };
     },
+    // A AGENDA desta ligação (#4221). O bridge não conhece Supabase nem
+    // tabela: ele recebe as cinco operações prontas, ligadas ao handler de
+    // verdade da tool de texto (lib/mcp/tools/agendamento.ts) por
+    // `montarAgendaDaVoz`, com a organização e o contato DESTA linha.
+    //
+    // Duas condições, e as duas fecham: a opção "Agenda na ligação" da aba Voz
+    // (`config.agenda_na_ligacao`, desligada de fábrica) e um contato
+    // identificado — sem ele não há para quem marcar. Faltando qualquer uma,
+    // a agenda nem é oferecida: ferramenta que não existe não é declarada.
+    ...(agent.agendaNaLigacao && contactIdDaChamada
+      ? {
+          agenda: montarAgendaDaVoz({
+            supabase: supabaseAdmin,
+            organizationId: callRow.organization_id,
+            callId: callRow.id,
+            agentId: agent.id,
+            contactId: contactIdDaChamada,
+          }),
+        }
+      : {}),
   });
 
   activeAudioSocketCalls.set(uuid, {
@@ -463,7 +523,7 @@ export async function handleAudioSocketConnection(socket: net.Socket, uuid: stri
     callRowId: callRow.id,
     organizationId: callRow.organization_id,
     agentId: agent.id,
-    contactId: (callRow.contact_id as string | null | undefined) ?? null,
+    contactId: contactIdDaChamada,
     answeredAt,
     transcript: [],
   });

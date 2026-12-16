@@ -31,6 +31,16 @@ import { requireRole } from "@/lib/auth/require-role";
 import { COLUNAS_POR_ENTIDADE, contaSchema, recorrenciaSchema } from "@/lib/financeiro/catalogo";
 import { createClient } from "@/lib/supabase/server";
 
+
+// #5178 — a rota pergunta pela EMPRESA (instalação E empresa) antes de tocar na
+// tabela do módulo. O gate tem teste próprio, com banco de verdade:
+// `tests/unit/modulos-por-empresa-5178.test.ts`. Aqui ele responde "pode", para o
+// caso sob teste continuar sendo o que o nome do arquivo diz.
+vi.mock("@/lib/organizacao/capacidades", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/organizacao/capacidades")>()),
+  moduloDaEmpresaLigado: vi.fn(async () => true),
+}));
+
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
@@ -86,8 +96,16 @@ function montarMundo(moedaDaOrganizacao: string) {
       return elo;
     };
 
-    cadeia.maybeSingle = async () =>
-      tabela === "organizations" ? { data: { currency: moedaDaOrganizacao }, error: null } : { data: null, error: null };
+    cadeia.maybeSingle = async () => {
+      if (tabela === "organizations") return { data: { currency: moedaDaOrganizacao }, error: null };
+      // #4845 — o POST de lançamentos passou a conferir se a conta e o plano de
+      // contas são da empresa ativa antes de gravar. Este arquivo mede a MOEDA,
+      // não o recorte (que tem teste próprio com dublê que aplica filtros), e o
+      // corpo já manda as duas linhas desta organização: o dublê responde.
+      if (tabela === "financial_accounts") return { data: { id: CONTA }, error: null };
+      if (tabela === "account_plans") return { data: { id: PLANO }, error: null };
+      return { data: null, error: null };
+    };
     cadeia.single = async () => ({ data: null, error: null });
     cadeia.then = (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
       Promise.resolve({ data: [], error: null }).then(resolve, reject);

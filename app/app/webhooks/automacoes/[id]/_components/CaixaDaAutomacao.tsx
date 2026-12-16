@@ -5,11 +5,14 @@ import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 
 import { apiClient } from "@/lib/api/client";
 import { GATILHO_DE_DATA_DO_FUNIL } from "@/lib/automation/gatilho-de-data-do-funil";
+import { GATILHO_DA_ESTADIA } from "@/lib/hotelaria/gatilhos";
 import { GATILHO_ETAPA_PARADA, GATILHO_SILENCIO } from "@/lib/automation/gatilhos-de-tempo";
-import { OPERADORES_SEM_VALOR } from "@/lib/automation/conditions";
+import { OPERADORES_SEM_VALOR, rotuloDoCampoAlterado } from "@/lib/automation/conditions";
+import { CAMPOS_DE_ETIQUETA_GOOGLE_ADS, ROTULOS_DE_ETIQUETA_GOOGLE_ADS } from "@/lib/automation/etiquetas-google-ads";
 import type { DadosDaCaixa, ExtrasDaTela, TipoDeCaixa } from "@/lib/automation/desenho-da-regra";
 import { camposDoFunil } from "@/lib/leads/campos-do-funil";
 import { cn } from "@/lib/utils";
+import { iconeNoChip, selecaoNoCanvas } from "@/lib/visual/painel-canvas";
 import { useT } from "@/hooks/i18n/useT";
 import { useAgentsList } from "@/hooks/ai/useAgents";
 import type { FollowupFlowPointerRow } from "@/hooks/followup/useFollowupFlows";
@@ -142,6 +145,18 @@ function DescricaoDoSetor({ config }: { config: Record<string, unknown> }) {
   return <>{setor ? setor.name : t("Escolha o setor")}</>;
 }
 
+/** A configuração automática também fica legível na caixa da ação salva. */
+export function DescricaoDasEtiquetas({ tipo, config }: { tipo: string; config: Record<string, unknown> }) {
+  const t = useT();
+  const tags = Array.isArray(config.tags) ? (config.tags as unknown[]).map(String) : [];
+  const campos = tipo === "add_tag" && Array.isArray(config.google_ads_fields)
+    ? CAMPOS_DE_ETIQUETA_GOOGLE_ADS.filter((campo) => (config.google_ads_fields as unknown[]).includes(campo))
+    : [];
+  const partes = [...tags];
+  if (campos.length) partes.push(`Google Ads: ${campos.map((campo) => t(ROTULOS_DE_ETIQUETA_GOOGLE_ADS[campo])).join(", ")}`);
+  return <>{partes.length ? partes.join(", ") : t("Escreva pelo menos uma tag")}</>;
+}
+
 function DescricaoDaAcao({ tipo, config }: { tipo: string; config: Record<string, unknown> }) {
   const t = useT();
   switch (tipo as ActionType) {
@@ -168,10 +183,8 @@ function DescricaoDaAcao({ tipo, config }: { tipo: string; config: Record<string
     case "notify_team":
       return <>{t("WhatsApp da equipe")}</>;
     case "add_tag":
-    case "remove_tag": {
-      const tags = Array.isArray(config.tags) ? (config.tags as unknown[]).map(String) : [];
-      return <>{tags.length ? tags.join(", ") : t("Escreva pelo menos uma tag")}</>;
-    }
+    case "remove_tag":
+      return <DescricaoDasEtiquetas tipo={tipo} config={config} />;
     case "call_webhook":
       return <>{cfg(config, "url").trim() || t("Informe o endereço")}</>;
     case "create_task": {
@@ -182,9 +195,16 @@ function DescricaoDaAcao({ tipo, config }: { tipo: string; config: Record<string
     // #3727 — sem caso, a caixa cairia no `tipo` cru (« set_lead_date_field »).
     case "set_lead_date_field":
       return <DescricaoDaDataDoAtendimento config={config} />;
+    // #5619 — sem caso, a caixa diria « archive_conversation » cru.
+    case "archive_conversation":
+      return <>{t("Conversa do cliente vai para Arquivadas")}</>;
     // #3881 — mesmo defeito: sem caso, a caixa dizia « define_sector ».
     case "define_sector":
       return <DescricaoDoSetor config={config} />;
+    case "request_satisfaction": {
+      const pergunta = cfg(config, "pergunta").trim();
+      return <>{pergunta ? `“${pergunta}”` : t("Pergunta da empresa")}</>;
+    }
   }
   return <>{tipo}</>;
 }
@@ -206,6 +226,8 @@ function DescricaoDoGatilho({ dados }: { dados: Extract<DadosDaCaixa, { kind: "g
     detalhe = campo ? `${campo.label} · N = ${dados.tela.data.dias}` : t("Escolha o funil e o campo de data");
   } else if (evento === GATILHO_SILENCIO || evento === GATILHO_ETAPA_PARADA) {
     detalhe = `N = ${dados.tela.tempo.dias}`;
+  } else if (evento === GATILHO_DA_ESTADIA) {
+    detalhe = `${t(dados.tela.estadia.ancora === "saida" ? "Saída" : "Chegada")} · N = ${dados.tela.estadia.dias}`;
   }
   return <>{detalhe ? `${rotulo} · ${detalhe}` : rotulo}</>;
 }
@@ -238,7 +260,9 @@ function DescricaoDasCondicoes({ dados, evento }: { dados: Extract<DadosDaCaixa,
       ? (quadro?.data?.stages.find((s) => s.id === primeira.value)?.name ?? primeira.value)
       : campo?.kind === "sim_nao"
         ? valorDaCondicaoNaTela(primeira.value, t)
-        : primeira.value;
+        : primeira.op === "campo_alterado"
+          ? t(rotuloDoCampoAlterado(primeira.value))
+          : primeira.value;
   // `esta vazio`/`esta preenchido` não pedem valor: a frase termina no operador,
   // sem o trecho do valor — montá-lo dizia « Nome do lead está vazio “” » (#2727).
   const alvo = `${campo ? t(campo.label) : primeira.field} ${op}`;
@@ -279,7 +303,7 @@ export function CaixaDaAutomacao({ id, data, selected }: NodeProps<NoDaAutomacao
       className={cn(
         "w-56 rounded-md border border-l-4 border-border bg-surface shadow-sm transition-shadow",
         visual.borderClassName,
-        selected && "ring-2 ring-accent-500 ring-offset-1 ring-offset-bg",
+        selected && selecaoNoCanvas,
         temProblema && "border-error ring-2 ring-error ring-offset-1 ring-offset-bg",
       )}
       data-testid={`caixa-${id}`}
@@ -287,7 +311,7 @@ export function CaixaDaAutomacao({ id, data, selected }: NodeProps<NoDaAutomacao
     >
       {data.kind !== "gatilho" && <Handle type="target" position={Position.Top} />}
       <div className="flex items-start gap-2 px-3 py-2">
-        <span className={cn("mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full", visual.chipClassName)}>
+        <span className={cn("mt-0.5", iconeNoChip, visual.chipClassName)}>
           <Icone size={14} aria-hidden />
         </span>
         <div className="min-w-0 flex-1">

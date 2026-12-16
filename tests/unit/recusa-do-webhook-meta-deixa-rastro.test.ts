@@ -287,7 +287,9 @@ describe("(d) sucesso continua sucesso", () => {
 
     expect(res.status).toBe(200);
     expect(ingeridos).toHaveLength(1);
-    expect(arquivados.size).toBe(0);
+    // Nenhuma linha de ERRO. A entrega com mensagem nasce arquivada `received`
+    // antes de processar (#6301): é a rede da retomada, não uma recusa.
+    expect([...arquivados.values()].map((l) => l.status)).toEqual(["received"]);
     expect(avisos).toHaveLength(0);
   });
 });

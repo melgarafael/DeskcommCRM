@@ -1,12 +1,16 @@
 import { redirect } from "next/navigation";
 
+import { CabecalhoDaSubTela } from "@/components/settings/CabecalhoDaSubTela";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { emailDeSuporte } from "@/lib/branding/saida";
 import { Card } from "@/components/ui/card";
 import { AcoesDaAssinatura } from "@/components/cobranca/AcoesDaAssinatura";
+import { CartaoDeIndicacao } from "@/components/cobranca/CartaoDeIndicacao";
 import { PainelDaAssinatura } from "@/components/cobranca/PainelDaAssinatura";
+import { linkDeIndicacao, relatorioDoIndicador } from "@/lib/cobranca/indicacao";
 import { lerPainelDaAssinatura } from "@/lib/cobranca/painel";
+import { env } from "@/lib/env";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -34,16 +38,17 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   const painel = (await moduloLigado(admin, "cobranca"))
     ? await lerPainelDaAssinatura(admin, activeOrg.orgId)
     : null;
+  const linkIndicacao = painel ? linkDeIndicacao(env.NEXT_PUBLIC_APP_URL ?? "", activeOrg.orgId) : null;
+  const relatorioIndicacao = linkIndicacao ? await relatorioDoIndicador(admin, activeOrg.orgId) : null;
   const suporte = painel ? null : await emailDeSuporte();
   return (
     <div className="flex h-full flex-col gap-6 p-6">
-      <header>
-        {/* Mesmo nome do item de menu (catalogo.ts), ligada ou não. */}
-        <h1 className="text-2xl font-semibold tracking-tight">{traduzir("Plano e cobrança", idioma)}</h1>
+      {/* Mesmo nome do item de menu (catalogo.ts), ligada ou não. */}
+      <CabecalhoDaSubTela titulo={traduzir("Plano e cobrança", idioma)} idioma={idioma}>
         <p className="text-sm text-muted-foreground">
           {traduzir("Planos, faturas e cobrança.", idioma)}
         </p>
-      </header>
+      </CabecalhoDaSubTela>
       {painel ? (
         <>
           <PainelDaAssinatura dados={painel} idioma={idioma} />
@@ -55,7 +60,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
               linkDePagamento={painel.assinatura.link_de_pagamento}
               cancelaNoFim={painel.assinatura.cancela_no_fim}
               planosParaTroca={painel.planosParaTroca}
-              planoAtual={painel.plano ? { id: painel.plano.id, nome: painel.plano.nome, preco_cents: painel.plano.preco_cents, intervalo: painel.plano.intervalo, max_assentos: painel.plano.max_assentos, max_canais: painel.plano.max_canais, teto_ia_usd_cents: painel.plano.teto_ia_usd_cents } : null}
+              planoAtual={painel.plano ? { id: painel.plano.id, nome: painel.plano.nome, preco_cents: painel.plano.preco_cents, moeda: painel.plano.moeda, intervalo: painel.plano.intervalo, max_assentos: painel.plano.max_assentos, max_canais: painel.plano.max_canais, teto_ia_usd_cents: painel.plano.teto_ia_usd_cents } : null}
               periodoPagoDesde={painel.assinatura.periodo_pago_desde}
               proximoVencimento={painel.assinatura.proximo_vencimento}
               trocaPagamentoUrl={painel.assinatura.troca_pagamento_url}
@@ -67,6 +72,9 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
               noHub={false}
               fuso={painel.fuso}
             />
+          )}
+          {linkIndicacao && (
+            <CartaoDeIndicacao link={linkIndicacao} relatorio={relatorioIndicacao} idioma={idioma} />
           )}
         </>
       ) : (

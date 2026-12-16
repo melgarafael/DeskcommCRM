@@ -34,7 +34,12 @@ import {
   janelaDeEnvioAberta,
   proximaAberturaDaJanela,
 } from "@/lib/agent-engine/pacing/engine";
-import { fusoDaJanela, parseDiasDaProspeccao, parseWarmupCaps } from "@/lib/agent-engine/pacing/store";
+import {
+  fusoDaJanela,
+  parseDiasDaProspeccao,
+  parseHorarioPorDia,
+  parseWarmupCaps,
+} from "@/lib/agent-engine/pacing/store";
 import { logger } from "@/lib/logger";
 
 interface LinhaDeKnobs {
@@ -45,6 +50,11 @@ interface LinhaDeKnobs {
   allow_sunday: boolean | null;
   /** Dias da prospecção (0642). Automação não é prospecção: lido por fidelidade, nunca usado. */
   prospeccao_dias: unknown;
+  /**
+   * Horário próprio por dia (#5716). A automação/lembrete é DISPARO: a janela
+   * por dia vale aqui como vale para a prospecção.
+   */
+  horario_por_dia: unknown;
   timezone: string | null;
   warmup_daily_caps: unknown;
 }
@@ -63,7 +73,7 @@ export async function knobsDoCanal(
     admin
       .from("channel_knobs")
       .select(
-        "throttle_ms, jitter_max_ms, window_start_hour, window_end_hour, allow_sunday, prospeccao_dias, timezone, warmup_daily_caps",
+        "throttle_ms, jitter_max_ms, window_start_hour, window_end_hour, allow_sunday, prospeccao_dias, horario_por_dia, timezone, warmup_daily_caps",
       )
       .eq("organization_id", organizationId)
       .eq("channel_session_id", channelSessionId)
@@ -107,8 +117,21 @@ export async function knobsDoCanal(
     // Automação é disparo em massa, nunca prospecção: os dias são lidos por
     // fidelidade do objeto, mas nenhum caminho daqui passa `prospeccao: true`.
     prospeccaoDias: parseDiasDaProspeccao(linha.prospeccao_dias) ?? PACING_DEFAULTS.prospeccaoDias,
+    // Horário próprio por dia (#5716). Ausente/inválido = par único, como antes.
+    horarioPorDia: parseHorarioPorDia(linha.horario_por_dia),
     timezone: fusoDaJanela(linha.timezone, fusoDaOrg),
     warmupDailyCaps: caps ?? PACING_DEFAULTS.warmupDailyCaps,
+    // A opção "teto só na abordagem" (#3851) fica DESLIGADA nesta régua de
+    // propósito: a automação/aviso interno não classifica abordagem x follow-up
+    // (não lê o `send_ledger` por contato), e todo envio dela declararia
+    // `abordagem` omitido — que o motor já trata como "conta no teto". Ler o
+    // knob aqui daria a impressão de que ele vale neste caminho sem valer.
+    tetoSoAbordagem: PACING_DEFAULTS.tetoSoAbordagem,
+    // O teto próprio do follow-up (#4063) NÃO vale neste caminho, pelo mesmo motivo
+    // do knob acima: a automação não classifica abordagem x follow-up, então todo
+    // envio dela declara `abordagem` omitido (= conta no teto de abordagem) e o teto
+    // do follow-up — que é o ramo do `abordagem: false` — nunca é alcançado.
+    followupDailyCap: PACING_DEFAULTS.followupDailyCap,
   };
 }
 

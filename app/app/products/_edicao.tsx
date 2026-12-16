@@ -37,23 +37,28 @@ export function EdicaoDoProduto({
   produto,
   urlsDasFotos,
   apresentacaoLigada = false,
+  capacidadeLigada = false,
   aoFechar,
 }: {
   produto: Produto;
   urlsDasFotos: Record<string, string>;
   apresentacaoLigada?: boolean;
+  capacidadeLigada?: boolean;
   aoFechar: () => void;
 }) {
   const t = useT();
   const router = useRouter();
-  const [rascunho, setRascunho] = React.useState<RascunhoDaEdicao>(() => rascunhoDaEdicao(produto));
+  // A catalog refresh can replace the row while this draft is open. Compare
+  // against its starting values so untouched fields never undo an import.
+  const [initialProduct] = React.useState(produto);
+  const [rascunho, setRascunho] = React.useState<RascunhoDaEdicao>(() => rascunhoDaEdicao(initialProduct));
   const [salvando, setSalvando] = React.useState(false);
 
   const somenteLeitura = sincronizadoDeOrigem(produto.origem);
   const desabilitado = somenteLeitura || salvando;
 
   async function salvar() {
-    const { corpo, erro } = corpoDaEdicao(rascunho, produto, t);
+    const { corpo, erro } = corpoDaEdicao(rascunho, initialProduct, t);
     if (erro) {
       toast.error(erro);
       return;
@@ -139,6 +144,20 @@ export function EdicaoDoProduto({
             data-testid="edicao-categoria"
           />
         </label>
+        {capacidadeLigada ? (
+          <label className="text-sm">
+            {t("Capacidade")}
+            <input
+              value={rascunho.capacidade}
+              onChange={(e) => setRascunho({ ...rascunho, capacidade: e.target.value })}
+              placeholder={t("Ex.: 128GB")}
+              maxLength={60}
+              className="mt-1 h-9 w-full rounded-md border px-3"
+              disabled={desabilitado}
+              data-testid="edicao-capacidade"
+            />
+          </label>
+        ) : null}
         <label className="text-sm">
           {t("Preço de venda")}
           <input

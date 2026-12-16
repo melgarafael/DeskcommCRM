@@ -41,6 +41,11 @@ const { auditado } = vi.hoisted(() => ({ auditado: vi.fn(async () => {}) }));
 vi.mock("@/lib/audit", () => ({ audit: auditado, isServiceRoleConfigured: () => false }));
 const { trocaDeComando } = vi.hoisted(() => ({ trocaDeComando: vi.fn(async () => {}) }));
 vi.mock("@/lib/inbox/atividade-de-comando", () => ({ registrarTrocaDeComando: trocaDeComando }));
+// A carteira do cliente sem dono é outra regra (testada em
+// `lib/carteira/preenche-ao-assumir.test.ts`); aqui só se mede que o claim que
+// venceu a chama, e que o que não venceu não chama.
+const { carteira } = vi.hoisted(() => ({ carteira: vi.fn(async () => {}) }));
+vi.mock("@/lib/carteira/preenche-ao-assumir", () => ({ preencherCarteiraVaziaAoAssumir: carteira }));
 
 import { assumirConversaAposEnvio } from "@/lib/inbox/assumir-conversa-apos-envio";
 import { encaminharMensagem } from "@/lib/inbox/encaminhar-mensagem";
@@ -147,6 +152,13 @@ describe("(a) assumirConversaAposEnvio — quem assume, e quem não assume", () 
         tipo: "conversation_claimed",
       }),
     );
+    // Quem responde e assume a conversa de um cliente sem carteira vira o dono dele.
+    expect(carteira).toHaveBeenCalledExactlyOnceWith({
+      organizationId: ORG,
+      contactId: CONTATO,
+      atorId: USUARIO,
+      requestId: "req-1",
+    });
   });
 
   it.each([
@@ -175,6 +187,7 @@ describe("(a) assumirConversaAposEnvio — quem assume, e quem não assume", () 
 
     expect(pedidosDeClaim(rpcs)).toEqual([]);
     expect(trocaDeComando).not.toHaveBeenCalled();
+    expect(carteira).not.toHaveBeenCalled();
   });
 
   it("regra desligada (padrão): não assume nada", async () => {
@@ -191,6 +204,7 @@ describe("(a) assumirConversaAposEnvio — quem assume, e quem não assume", () 
     });
 
     expect(pedidosDeClaim(rpcs)).toEqual([]);
+    expect(carteira).not.toHaveBeenCalled();
   });
 
   it("claim que não pegou (outro atendente chegou antes): nada de linha do tempo", async () => {
@@ -209,6 +223,8 @@ describe("(a) assumirConversaAposEnvio — quem assume, e quem não assume", () 
     expect(pedidosDeClaim(rpcs)).toHaveLength(1);
     expect(trocaDeComando).not.toHaveBeenCalled();
     expect(auditado).not.toHaveBeenCalled();
+    // Claim que não pegou não dá carteira a ninguém.
+    expect(carteira).not.toHaveBeenCalled();
   });
 });
 

@@ -30,6 +30,15 @@ import {
 
 const viva = { reachable: true, status: "WORKING", detail: null };
 
+/**
+ * A conexão de volta há MAIS de dez minutos (#5895).
+ *
+ * O episódio não fecha no primeiro `WORKING`: ele fecha quando a conexão
+ * completa a janela, e a idade é o que prova a janela (a varredura a lê do
+ * `last_status_change_at`).
+ */
+const voltaHaDezMinutos = { ...viva, segundosNoStatus: 601 };
+
 describe("quando avisar", () => {
   it("WORKING não avisa nada — é o estado normal", () => {
     expect(avisoDaConexao(viva, "Vendas")).toBeNull();
@@ -39,6 +48,47 @@ describe("quando avisar", () => {
     // É o estado normal de todo boot. Avisar aqui é o caminho mais curto para o
     // operador aprender a ignorar a cor do aviso.
     expect(avisoDaConexao({ reachable: true, status: "STARTING", detail: null }, "V")).toBeNull();
+  });
+
+  // ─── `STARTING` PRESO (#4870) ─────────────────────────────────────────────
+  //
+  // `STARTING` recente é boot e cala; `STARTING` que NÃO acaba é o defeito que
+  // deixou um número dias sem receber mensagem. A régua é a idade, e é a MESMA
+  // do vigia que reinicia (`lib/channels/starting-preso.ts`) — duas réguas
+  // divergiriam no dia em que alguém mexesse na configuração.
+  it("STARTING dentro do prazo continua em silêncio", () => {
+    expect(
+      avisoDaConexao(
+        { reachable: true, status: "STARTING", detail: null, segundosNoStatus: 2 * 60 },
+        "Vendas",
+      ),
+    ).toBeNull();
+  });
+
+  it("⭐ STARTING acima do prazo avisa, sem afirmar que está caída", () => {
+    const a = avisoDaConexao(
+      { reachable: true, status: "STARTING", detail: null, segundosNoStatus: 6 * 60 },
+      "Vendas",
+    );
+    expect(a?.kind).toBe("channel_number_alert");
+    expect(a?.severity).toBe("warn");
+    expect(a?.episodio).toBe("STARTING_PRESO");
+    expect(a?.title).toContain("Vendas");
+    expect(a?.title).toContain("Conectando");
+    // Diz o que fazer sem prometer o que não sabe: a sessão pode voltar sozinha.
+    expect(a?.body).toContain("religá-la sozinho");
+  });
+
+  it("⭐ quando as tentativas automáticas acabam, o aviso vira crítico", () => {
+    const a = avisoDaConexao(
+      { reachable: true, status: "STARTING", detail: null, segundosNoStatus: 30 * 60, restartsEsgotados: true },
+      "Vendas",
+    );
+    expect(a?.severity).toBe("critical");
+    expect(a?.episodio).toBe("STARTING_PRESO_ESGOTADO");
+    // A ação é a que resolve sem terminal: Reconectar em Conexões, sem QR.
+    expect(a?.body).toContain("Reconectar");
+    expect(a?.body).toContain("QR");
   });
 
   it("SCAN_QR_CODE pede o QR, e diz QUAL conexão caiu", () => {
@@ -117,11 +167,15 @@ interface Op {
 const ops: Op[] = [];
 let escalado: string | null = null;
 /**
- * Avisos ABERTOS que o dublê enxerga para esta sessão — é este `select` que
- * decide se há o que fechar quando a conexão é removida (#1023). Vazio é o canal
- * virgem, que é o caso mais comum de exclusão e o que exige ZERO escrita.
+ * Avisos ABERTOS que o dublê enxerga para esta sessão.
+ *
+ * Serve a DUAS perguntas: é este `select` que decide se há o que fechar quando
+ * a conexão é removida (#1023) — vazio é o canal virgem, o caso mais comum de
+ * exclusão e o que exige ZERO escrita —, e é o retorno do `update().select()`
+ * que diz se o item aberto do episódio existe de fato (#5895). Padrão com um
+ * item porque o caso comum do episódio é justamente ele estar aberto.
  */
-let abertos: string[] = [];
+let abertos: string[] = ["item-1"];
 
 function chain(tabela: string, op: string, payload?: unknown): Record<string, unknown> {
   const filtros: [string, unknown][] = [];
@@ -160,7 +214,9 @@ const caiu = { reachable: true, status: "FAILED", detail: null };
 beforeEach(() => {
   ops.length = 0;
   escalado = null;
-  abertos = [];
+  // Um item aberto: é o caso comum do episódio (há aviso na tela para
+  // atualizar). O canal virgem, sem item, se declara onde importa (#1023).
+  abertos = ["item-1"];
 });
 
 describe("avisar uma vez, e fechar quando volta", () => {
@@ -182,24 +238,39 @@ describe("avisar uma vez, e fechar quando volta", () => {
     expect(ops.some((o) => o.op === "insert")).toBe(false);
   });
 
-  it("mas avisa de novo se o episódio MUDA — mudou o que fazer", async () => {
-    // Caiu por QR e agora está FAILED: a ação deixou de ser "escanear".
+  it("⭐ e ATUALIZA o item aberto quando o estado muda — mudou o que fazer", async () => {
+    // Antes do #5895 este caso INSERIA um aviso novo ("caiu por QR e agora está
+    // FAILED: a ação deixou de ser escanear"). Era exatamente o defeito: 18
+    // avisos em 52 minutos para a mesma conexão. O que muda agora é o item, que
+    // é UM.
     escalado = "SCAN_QR_CODE";
     expect(await sincronizarSaudeDaConexao(admin, sessao, caiu, "Vendas")).toBe("avisado");
+    expect(ops.some((o) => o.op === "insert"), "abriu um segundo item").toBe(false);
+    const up = ops.find((o) => o.tabela === "agent_inbox_items" && o.op === "update");
+    expect(up?.payload).toMatchObject({ kind: "channel_number_alert", severity: "critical" });
+    expect(Object.fromEntries(up!.filtros)).toMatchObject({ ref_id: "sess-1", status: "open" });
   });
 
-  it("fecha o aviso quando a conexão volta", async () => {
+  it("fecha o aviso quando a conexão volta — e fica de pé", async () => {
     escalado = "FAILED";
-    expect(await sincronizarSaudeDaConexao(admin, sessao, viva, "Vendas")).toBe("resolvido");
+    expect(await sincronizarSaudeDaConexao(admin, sessao, voltaHaDezMinutos, "Vendas")).toBe(
+      "resolvido",
+    );
     const up = ops.find((o) => o.tabela === "agent_inbox_items" && o.op === "update");
     expect(up?.payload).toMatchObject({ status: "resolved" });
+  });
+
+  it("mas NÃO fecha no primeiro piscar — a volta curta é o mesmo episódio", async () => {
+    escalado = "FAILED";
+    expect(await sincronizarSaudeDaConexao(admin, sessao, viva, "Vendas")).toBe("episodio_aberto");
+    expect(ops.some((o) => o.tabela === "agent_inbox_items" && o.op === "update")).toBe(false);
   });
 
   it("fecha SÓ o desta conexão — a outra pode seguir caída", async () => {
     // O erro fácil: filtrar por organização. Com dois números ligados, a volta
     // de um apagaria o alerta do outro, que continua fora do ar.
     escalado = "FAILED";
-    await sincronizarSaudeDaConexao(admin, sessao, viva, "Vendas");
+    await sincronizarSaudeDaConexao(admin, sessao, voltaHaDezMinutos, "Vendas");
     const up = ops.find((o) => o.tabela === "agent_inbox_items" && o.op === "update");
     expect(Object.fromEntries(up!.filtros)).toMatchObject({ ref_id: "sess-1", status: "open" });
   });
@@ -220,9 +291,13 @@ describe("avisar uma vez, e fechar quando volta", () => {
 
   it("e limpa o episódio ao resolver — senão nunca mais avisaria", async () => {
     escalado = "FAILED";
-    await sincronizarSaudeDaConexao(admin, sessao, viva, "Vendas");
+    await sincronizarSaudeDaConexao(admin, sessao, voltaHaDezMinutos, "Vendas");
     const g = ops.find((o) => o.tabela === "channel_session_health" && o.op === "upsert");
-    expect(g?.payload).toMatchObject({ escalated_status: null });
+    expect(g?.payload).toMatchObject({
+      escalated_status: null,
+      episode_started_at: null,
+      episode_drops: 0,
+    });
   });
 });
 

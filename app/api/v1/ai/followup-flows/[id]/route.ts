@@ -9,13 +9,14 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  *   e versões saem no cascade / na ordem abaixo; não dá para desfazer.
  */
 import { rascunhoDoFluxo } from "@/lib/followup/rascunho";
+import { CONFLITO_DO_RASCUNHO, lerVersaoDoRascunho, proximaVersaoDoRascunho } from "@/lib/visual/versao-do-rascunho";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
+import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
-import { requireRole } from "@/lib/auth/require-role";
-import { createClient } from "@/lib/supabase/server";
+import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { patchFollowupFlowSchema } from "@/lib/followup/api-schemas";
 import { traduzir } from "@/lib/i18n/dicionario";
 
@@ -28,24 +29,31 @@ const UUID_RX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 type RouteCtx = { params: Promise<{ id: string }> };
 
-export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
+export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const requestId = randomUUID();
   const { id } = await ctx.params;
   if (!UUID_RX.test(id)) {
     return fail("invalid_request", "id inválido.", 400, { requestId });
   }
 
-  const authz = await requireRole("viewer", { requestId, resource: "followup_flows" });
+  const authz = await resolveAuthDual(req, {
+    requestId,
+    resource: "followup_flows",
+    role: "viewer",
+    scope: "config:read",
+    tokenRole: "admin",
+  });
   if (!authz.ok) return authz.response;
-  const t = (texto: string) => traduzir(texto, authz.user.idioma);
-  const { org: activeOrg } = authz;
+  const teto = await tetoDeEscritaDoToken(authz, "followup_flows", requestId);
+  if (teto) return teto;
+  const t = (texto: string) => traduzir(texto, authz.idioma ?? IDIOMA_PADRAO);
 
-  const supabase = await createClient();
+  const supabase = authz.supabase;
   const { data, error } = await supabase
     .from("followup_flow_pointers")
     .select(DETAIL_COLUMNS)
     .eq("id", id)
-    .eq("organization_id", activeOrg.orgId)
+    .eq("organization_id", authz.organizationId)
     .maybeSingle();
   if (error) return fail("internal_error", error.message, 500, { requestId });
   if (!data) return fail("not_found", t("Fluxo não encontrado."), 404, { requestId });
@@ -58,7 +66,7 @@ export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const { data: versionRows, error: versionsErr } = await supabase
     .from("followup_flow_versions")
     .select("id, created_at")
-    .eq("organization_id", activeOrg.orgId)
+    .eq("organization_id", authz.organizationId)
     .eq("pointer_id", id)
     .order("created_at", { ascending: false });
   if (versionsErr) return fail("internal_error", versionsErr.message, 500, { requestId });
@@ -69,7 +77,7 @@ export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const draft_graph = await rascunhoDoFluxo(
     supabase,
     data as unknown as { draft_graph: unknown; active_version_id: string | null },
-    activeOrg.orgId,
+    authz.organizationId,
   );
 
   return ok(
@@ -93,10 +101,17 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
     return fail("invalid_request", "id inválido.", 400, { requestId });
   }
 
-  const authz = await requireRole("manager", { requestId, resource: "followup_flows" });
+  const authz = await resolveAuthDual(req, {
+    requestId,
+    resource: "followup_flows",
+    role: "manager",
+    scope: "config:write",
+    tokenRole: "admin",
+  });
   if (!authz.ok) return authz.response;
-  const t = (texto: string) => traduzir(texto, authz.user.idioma);
-  const { user, org: activeOrg } = authz;
+  const teto = await tetoDeEscritaDoToken(authz, "followup_flows", requestId);
+  if (teto) return teto;
+  const t = (texto: string) => traduzir(texto, authz.idioma ?? IDIOMA_PADRAO);
 
   let raw: unknown;
   try {
@@ -113,23 +128,25 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
     });
   }
 
-  const supabase = await createClient();
+  const supabase = authz.supabase;
   const { data: existing, error: fetchErr } = await supabase
     .from("followup_flow_pointers")
     .select("id")
     .eq("id", id)
-    .eq("organization_id", activeOrg.orgId)
+    .eq("organization_id", authz.organizationId)
     .maybeSingle();
   if (fetchErr) return fail("internal_error", fetchErr.message, 500, { requestId });
   if (!existing) return fail("not_found", t("Fluxo não encontrado."), 404, { requestId });
 
   const patch = parsed.data;
+  const versao = lerVersaoDoRascunho(req.headers);
+  if (!versao.success) return fail("validation_failed", t("Dados inválidos."), 422, { requestId });
   if (Object.keys(patch).length === 0) {
     const { data: unchanged, error: reloadErr } = await supabase
       .from("followup_flow_pointers")
       .select(DETAIL_COLUMNS)
       .eq("id", id)
-      .eq("organization_id", activeOrg.orgId)
+      .eq("organization_id", authz.organizationId)
       .single();
     if (reloadErr || !unchanged) {
       return fail("internal_error", reloadErr?.message ?? "reload_failed", 500, { requestId });
@@ -137,15 +154,17 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
     return ok(unchanged, { requestId });
   }
 
-  const update: Record<string, unknown> = { ...patch, updated_at: new Date().toISOString() };
+  const update: Record<string, unknown> = { ...patch, updated_at: proximaVersaoDoRascunho(versao.data) };
 
-  const { data: updated, error: updErr } = await supabase
+  let escrita = supabase
     .from("followup_flow_pointers")
     .update(update)
     .eq("id", id)
-    .eq("organization_id", activeOrg.orgId)
-    .select(DETAIL_COLUMNS)
-    .single();
+    .eq("organization_id", authz.organizationId);
+  if (versao.data) escrita = escrita.eq("updated_at", versao.data);
+  const retorno = escrita.select(DETAIL_COLUMNS);
+  const { data: updated, error: updErr } = versao.data ? await retorno.maybeSingle() : await retorno.single();
+  if (versao.data && !updErr && !updated) return fail("conflict", t(CONFLITO_DO_RASCUNHO), 409, { requestId });
 
   if (updErr || !updated) {
     if (updErr?.code === "23505") {
@@ -168,8 +187,9 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
 
   void audit({
     action: "followup_flow.updated",
-    actorUserId: user.id,
-    organizationId: activeOrg.orgId,
+    actorUserId: authz.actor.type === "user" ? authz.actor.id : null,
+    actorApiTokenId: authz.apiTokenId ?? null,
+    organizationId: authz.organizationId,
     resourceType: "followup_flow_pointer",
     resourceId: id,
     requestId,
@@ -179,7 +199,7 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
   return ok(updated, { requestId });
 }
 
-export async function DELETE(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
+export async function DELETE(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
 
@@ -189,17 +209,24 @@ export async function DELETE(_req: NextRequest, ctx: RouteCtx): Promise<Response
     return fail("invalid_request", "id inválido.", 400, { requestId });
   }
 
-  const authz = await requireRole("manager", { requestId, resource: "followup_flows" });
+  const authz = await resolveAuthDual(req, {
+    requestId,
+    resource: "followup_flows",
+    role: "manager",
+    scope: "config:write",
+    tokenRole: "admin",
+  });
   if (!authz.ok) return authz.response;
-  const t = (texto: string) => traduzir(texto, authz.user.idioma);
-  const { user, org: activeOrg } = authz;
+  const teto = await tetoDeEscritaDoToken(authz, "followup_flows", requestId);
+  if (teto) return teto;
+  const t = (texto: string) => traduzir(texto, authz.idioma ?? IDIOMA_PADRAO);
 
-  const supabase = await createClient();
+  const supabase = authz.supabase;
   const { data: existing, error: fetchErr } = await supabase
     .from("followup_flow_pointers")
     .select("id")
     .eq("id", id)
-    .eq("organization_id", activeOrg.orgId)
+    .eq("organization_id", authz.organizationId)
     .maybeSingle();
   if (fetchErr) return fail("internal_error", fetchErr.message, 500, { requestId });
   if (!existing) return fail("not_found", t("Fluxo não encontrado."), 404, { requestId });
@@ -210,34 +237,35 @@ export async function DELETE(_req: NextRequest, ctx: RouteCtx): Promise<Response
     .from("followup_enrollments")
     .delete()
     .eq("pointer_id", id)
-    .eq("organization_id", activeOrg.orgId);
+    .eq("organization_id", authz.organizationId);
   if (enrErr) return fail("internal_error", enrErr.message, 500, { requestId });
 
   const { error: unpinErr } = await supabase
     .from("followup_flow_pointers")
     .update({ active_version_id: null, updated_at: new Date().toISOString() })
     .eq("id", id)
-    .eq("organization_id", activeOrg.orgId);
+    .eq("organization_id", authz.organizationId);
   if (unpinErr) return fail("internal_error", unpinErr.message, 500, { requestId });
 
   const { error: verErr } = await supabase
     .from("followup_flow_versions")
     .delete()
     .eq("pointer_id", id)
-    .eq("organization_id", activeOrg.orgId);
+    .eq("organization_id", authz.organizationId);
   if (verErr) return fail("internal_error", verErr.message, 500, { requestId });
 
   const { error: delErr } = await supabase
     .from("followup_flow_pointers")
     .delete()
     .eq("id", id)
-    .eq("organization_id", activeOrg.orgId);
+    .eq("organization_id", authz.organizationId);
   if (delErr) return fail("internal_error", delErr.message, 500, { requestId });
 
   void audit({
     action: "followup_flow.deleted",
-    actorUserId: user.id,
-    organizationId: activeOrg.orgId,
+    actorUserId: authz.actor.type === "user" ? authz.actor.id : null,
+    actorApiTokenId: authz.apiTokenId ?? null,
+    organizationId: authz.organizationId,
     resourceType: "followup_flow_pointer",
     resourceId: id,
     requestId,

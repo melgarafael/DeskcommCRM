@@ -7,6 +7,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
+import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
@@ -21,6 +22,10 @@ import {
   mensagemDaEtapaDePerdaSemMotivo,
 } from "@/lib/automation/motivo-da-perda-na-acao";
 import { createAutomationRuleSchema } from "@/lib/schemas";
+import {
+  MENSAGEM_DA_RESPOSTA_PRIVADA_FORA_DO_COMENTARIO,
+  acoesForaDoGatilhoDaRespostaPrivada,
+} from "@/lib/schemas/webhooks";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { encryptRuleActionSecrets } from "@/lib/webhooks/secrets";
@@ -28,17 +33,24 @@ import { traduzir } from "@/lib/i18n/dicionario";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(): Promise<Response> {
+export async function GET(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
-  const authz = await requireRole("manager", { requestId, resource: "automation_rules" });
+  const authz = await resolveAuthDual(req, {
+    requestId,
+    resource: "automation_rules",
+    role: "manager",
+    scope: "config:read",
+    tokenRole: "admin",
+  });
   if (!authz.ok) return authz.response;
-  const { org: activeOrg } = authz;
+  const teto = await tetoDeEscritaDoToken(authz, "automation_rules_lista", requestId);
+  if (teto) return teto;
 
-  const supabase = await createClient();
+  const supabase = authz.supabase;
   const { data, error } = await supabase
     .from("automation_rules")
     .select("*")
-    .eq("organization_id", activeOrg.orgId)
+    .eq("organization_id", authz.organizationId)
     .order("created_at", { ascending: false });
   if (error) return fail("internal_error", error.message, 500, { requestId });
   return ok(data ?? [], { requestId });
@@ -64,7 +76,17 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (!parsed.success) {
     return fail("invalid_request", t("Dados inválidos."), 400, {
       requestId,
-      details: parsed.error.flatten(),
+      details: parsed.error.flatten((issue) => t(issue.message)),
+    });
+  }
+
+  // #5932 — a resposta privada só serve ao comentário. O schema também recusa
+  // (é a mesma régua para o editor); aqui a frase sai traduzida para o idioma
+  // de quem chamou a API. O par é o da CRIAÇÃO, então não há merge a fazer.
+  if (acoesForaDoGatilhoDaRespostaPrivada(parsed.data.trigger_event, parsed.data.actions).length) {
+    return fail("invalid_request", t(MENSAGEM_DA_RESPOSTA_PRIVADA_FORA_DO_COMENTARIO), 400, {
+      requestId,
+      details: { campo: "actions" },
     });
   }
 

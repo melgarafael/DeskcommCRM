@@ -44,6 +44,12 @@ import {
 import type { PlanoDeTarefas } from "@/lib/tarefas/plano";
 import { CaretDown, CaretUp, Pause, Play, X } from "@/lib/ui/icons";
 import { rotuloDoMembro } from "@/lib/users/rotulo-do-atendente";
+import { GATILHO_DA_RESPOSTA_PRIVADA } from "./labels";
+import {
+  CAMPOS_DE_ETIQUETA_GOOGLE_ADS,
+  ROTULOS_DE_ETIQUETA_GOOGLE_ADS,
+  type CampoDeEtiquetaGoogleAds,
+} from "@/lib/automation/etiquetas-google-ads";
 
 /**
  * #2041 — uma pessoa fixa (a forma de sempre, sem `modo`) ou um rodízio, em que
@@ -148,7 +154,7 @@ export type ActionItem =
     }
   | {
       type: "add_tag";
-      config: { tags: string[]; destino?: "card" | "contato" };
+      config: { tags: string[]; destino?: "card" | "contato"; google_ads_fields?: CampoDeEtiquetaGoogleAds[] };
     }
   | {
       type: "remove_tag";
@@ -166,8 +172,10 @@ export type ActionItem =
       config: {
         titulo: string;
         vence_em_dias: number;
-        atribuir_a: "dono_do_lead" | { usuario_id: string };
+        atribuir_a: "dono_do_lead" | "dono_da_carteira" | { usuario_id: string };
         prioridade: string;
+        /** #5357 — ligar só com `true`; desligado a chave fica fora da config. */
+        anexar_a_pendente?: boolean;
       };
     }
   // #1752 — a SEQUÊNCIA: o plano mora em `organizations.settings.task_plans`,
@@ -186,7 +194,16 @@ export type ActionItem =
   // #3881 — a conversa vai para um SETOR. Mesmos campos do schema da API: o
   // setor escolhido e a caixa (desligada por padrão) que autoriza a regra a
   // reclassificar o que uma pessoa classificou à mão.
-  | { type: "define_sector"; config: { sector_id: string; sobrescrever_setor_manual?: boolean } };
+  | { type: "define_sector"; config: { sector_id: string; sobrescrever_setor_manual?: boolean } }
+  // A nota de 1 a 5 pedida pela regra. Os dois campos são opcionais no schema
+  // da API: ausentes, vale a pergunta da empresa e a conversa mais recente.
+  | { type: "request_satisfaction"; config: { pergunta?: string; channel_session_id?: string } }
+  // #5619 — arquiva a CONVERSA do contato. Config vazia de propósito: o alvo é
+  // a conversa do próprio evento, e o card do funil não é tocado.
+  | { type: "archive_conversation"; config: Record<string, never> }
+  // #5932 — a DM para quem comentou. Só o texto é configuração: a conta e o
+  // comentário saem do evento/linha, conferidos pelo executor.
+  | { type: "reply_private_comment"; config: { template: string } };
 
 export function defaultActionConfig(type: ActionItem["type"]): ActionItem {
   switch (type) {
@@ -243,6 +260,15 @@ export function defaultActionConfig(type: ActionItem["type"]): ActionItem {
     // disparo (`sector_id_ausente`) em vez de gravar qualquer coisa.
     case "define_sector":
       return { type, config: { sector_id: "" } };
+    // Vazio de propósito: sem pergunta vale a da empresa, sem número vale a
+    // conversa mais recente do contato. Chave vazia não é gravada.
+    case "request_satisfaction":
+    case "archive_conversation":
+      return { type, config: {} };
+    // #5932 — nasce vazio: a mensagem é de quem monta a regra, não um texto
+    // genérico do produto. O schema recusa salvar em branco.
+    case "reply_private_comment":
+      return { type, config: { template: "" } };
   }
 }
 
@@ -800,7 +826,7 @@ function AddTagForm({
   config,
   onChange,
   tirar = false,
-}: FormProps<{ tags: string[]; destino?: "card" | "contato" }> & {
+}: FormProps<{ tags: string[]; destino?: "card" | "contato"; google_ads_fields?: CampoDeEtiquetaGoogleAds[] }> & {
   /** `remove_tag`: a mesma tela, com as frases de quem TIRA a etiqueta. */
   tirar?: boolean;
 }) {
@@ -828,6 +854,39 @@ function AddTagForm({
           placeholder={t("boas-vindas, novo-lead")}
         />
       </div>
+      {!tirar && (
+        <fieldset className="space-y-2 rounded-md border p-3">
+          <legend className="px-1 text-sm font-medium">{t("Etiquetas automáticas do Google Ads (opcional)")}</legend>
+          <p className="text-xs text-muted-foreground">
+            {t("Escolha os dados de origem que viram etiquetas. Só se aplica a negócios identificados como Google Ads; campos ausentes são ignorados.")}
+          </p>
+          <div className="flex flex-wrap gap-x-4 gap-y-2">
+            {CAMPOS_DE_ETIQUETA_GOOGLE_ADS.map((campo) => {
+              const selecionados = config.google_ads_fields ?? [];
+              const marcado = selecionados.includes(campo);
+              return (
+                <label key={campo} className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={marcado}
+                    disabled={!marcado && config.tags.length + selecionados.length >= 10}
+                    onChange={(event) => onChange({
+                      ...config,
+                      google_ads_fields: event.target.checked
+                        ? [...selecionados, campo]
+                        : selecionados.filter((selecionado) => selecionado !== campo),
+                    })}
+                  />
+                  {t(ROTULOS_DE_ETIQUETA_GOOGLE_ADS[campo])}
+                </label>
+              );
+            })}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {t("Até dez etiquetas no total, com até 60 caracteres cada. O nome inclui o ID quando disponível; nomes longos usam só o ID ou são ignorados.")}
+          </p>
+        </fieldset>
+      )}
       <div className="space-y-1">
         <Label>{tirar ? t("De onde tirar") : t("Destino da etiqueta")}</Label>
         <Select
@@ -1300,13 +1359,13 @@ function CreateTaskForm({
 }: FormProps<{
   titulo: string;
   vence_em_dias: number;
-  atribuir_a: "dono_do_lead" | { usuario_id: string };
+  atribuir_a: "dono_do_lead" | "dono_da_carteira" | { usuario_id: string };
   prioridade: string;
+  anexar_a_pendente?: boolean;
 }>) {
   const t = useT();
   const { data: members } = useAssignableMembers(true);
-  const atribuido =
-    typeof config.atribuir_a === "object" ? config.atribuir_a.usuario_id : "dono_do_lead";
+  const atribuido = typeof config.atribuir_a === "object" ? config.atribuir_a.usuario_id : config.atribuir_a;
   return (
     <div className="grid gap-2 sm:grid-cols-2">
       <div className="space-y-1 sm:col-span-2">
@@ -1346,7 +1405,10 @@ function CreateTaskForm({
         <Select
           value={atribuido}
           onValueChange={(v) =>
-            onChange({ ...config, atribuir_a: v === "dono_do_lead" ? "dono_do_lead" : { usuario_id: v } })
+            onChange({
+              ...config,
+              atribuir_a: v === "dono_do_lead" || v === "dono_da_carteira" ? v : { usuario_id: v },
+            })
           }
         >
           <SelectTrigger>
@@ -1354,6 +1416,7 @@ function CreateTaskForm({
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="dono_do_lead">{t("Dono do negócio")}</SelectItem>
+            <SelectItem value="dono_da_carteira">{t("Dono da carteira do contato")}</SelectItem>
             {(members ?? []).map((m) => (
               <SelectItem key={m.user_id} value={m.user_id}>
                 {rotuloDoMembro(m, t)}
@@ -1361,6 +1424,22 @@ function CreateTaskForm({
             ))}
           </SelectContent>
         </Select>
+      </div>
+      {/* #5357 — ligar só com `true`; desligar remove a chave para a regra
+          antiga ficar byte a byte igual à de antes desta opção. */}
+      <div className="flex items-center justify-between gap-3 rounded-md border p-3 sm:col-span-2">
+        <div className="space-y-0.5">
+          <Label>{t("Anexar à tarefa pendente do mesmo negócio")}</Label>
+          <p className="text-xs text-muted-foreground">
+            {t(
+              "Padrão: cria uma tarefa nova mesmo que já exista uma pendente para o negócio. Ligue para acrescentar o título e a origem à pendente mais próxima de vencer.",
+            )}
+          </p>
+        </div>
+        <Switch
+          checked={config.anexar_a_pendente === true}
+          onCheckedChange={(v) => onChange({ ...config, anexar_a_pendente: v ? true : undefined })}
+        />
       </div>
     </div>
   );
@@ -1736,6 +1815,28 @@ function NotifyTeamForm() {
 }
 
 /**
+ * `archive_conversation` (#5619) — o formulário que NÃO tem campo.
+ *
+ * A ação não escolhe destino, motivo nem texto: ela arquiva a conversa do
+ * contato do evento, pelo mesmo caminho do botão Arquivar. O texto existe para
+ * dizer o que muda (a conversa sai da Fila e de Todas) e o que NÃO muda (o
+ * card do funil), que foi o cuidado pedido na proposta original.
+ */
+function ArchiveConversationForm() {
+  const t = useT();
+  return (
+    <div className="space-y-1">
+      <Label>{t("Arquivar a conversa do cliente")}</Label>
+      <p className="text-xs text-muted-foreground">
+        {t(
+          "A conversa do contato vai para Arquivadas e sai da Fila e de Todas. A etapa do negócio não muda. Se o cliente escrever de novo, a conversa volta.",
+        )}
+      </p>
+    </div>
+  );
+}
+
+/**
  * `define_sector` (#3881) — a regra classifica a conversa num SETOR.
  *
  * A lista vem de `/api/v1/attendants/sectors` (o mesmo leitor da aba Equipe:
@@ -1806,12 +1907,195 @@ function DefineSectorForm({
   );
 }
 
+/** Valor do seletor que quer dizer "qualquer número" (o Select não aceita `""`). */
+const QUALQUER_NUMERO = "__qualquer__";
+
+/**
+ * `request_satisfaction` — pede a nota de 1 a 5 na conversa do contato.
+ *
+ * Dois campos, os dois opcionais: a PERGUNTA (vazia = a da empresa, em
+ * Configurações › Atendimento) e o NÚMERO cuja conversa recebe a pergunta
+ * (vazio = a conversa mais recente de qualquer número). Campo vazio sai do
+ * `config` em vez de ir como `""`: o schema da API recusa pergunta vazia.
+ */
+function RequestSatisfactionForm({
+  config,
+  onChange,
+}: FormProps<{ pergunta?: string; channel_session_id?: string }>) {
+  const t = useT();
+  const { data: sessions } = useChannelSessions();
+  const textareaRef = React.useRef<HTMLTextAreaElement>(null);
+  const perguntaId = React.useId();
+  const pipeline = useDefaultPipeline(true);
+  const atalhos = atalhosDaAutomacao(pipeline.data?.pipeline.settings ?? null, t);
+  const pergunta = config.pergunta ?? "";
+
+  const comPergunta = (texto: string) => {
+    const { pergunta: _anterior, ...resto } = config;
+    onChange(texto.trim() ? { ...resto, pergunta: texto } : resto);
+  };
+
+  const insertVar = (token: string) => {
+    const el = textareaRef.current;
+    const start = el?.selectionStart ?? pergunta.length;
+    const end = el?.selectionEnd ?? pergunta.length;
+    comPergunta(pergunta.slice(0, start) + token + pergunta.slice(end));
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(start + token.length, start + token.length);
+    });
+  };
+
+  return (
+    <div className="space-y-2">
+      <div className="space-y-1">
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor={perguntaId}>{t("Pergunta (deixe vazio para usar a da empresa)")}</Label>
+          <SeletorDeVariavel fonte="automacao" onInserir={insertVar} extras={atalhos} />
+        </div>
+        <Textarea
+          id={perguntaId}
+          ref={textareaRef}
+          rows={3}
+          maxLength={500}
+          value={pergunta}
+          onChange={(e) => comPergunta(e.target.value)}
+          placeholder={t("De 1 a 5, como foi o seu atendimento? Responda só com o número.")}
+        />
+        <PreviaComValores texto={pergunta} fonte="automacao" />
+      </div>
+      <div className="space-y-1">
+        <Label>{t("Número de WhatsApp da conversa")}</Label>
+        <Select
+          value={config.channel_session_id || QUALQUER_NUMERO}
+          onValueChange={(v) => {
+            const { channel_session_id: _anterior, ...resto } = config;
+            onChange(v === QUALQUER_NUMERO ? resto : { ...resto, channel_session_id: v });
+          }}
+        >
+          <SelectTrigger>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={QUALQUER_NUMERO}>{t("A conversa mais recente, de qualquer número")}</SelectItem>
+            {(sessions ?? []).map((s) => (
+              <SelectItem key={s.id} value={s.id}>
+                {channelLabel(s)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <p className="text-xs text-muted-foreground">
+          {t(
+            "A pergunta vai para a conversa mais recente do cliente (no número escolhido, quando houver um). A resposta de 1 a 5 vira a nota e dispara as automações do gatilho de nota. Fora da janela de envio do número, a pergunta espera a próxima abertura.",
+          )}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * #5932 — a mensagem privada para quem comentou.
+ *
+ * As variáveis oferecidas são SÓ as que o evento do comentário hidrata: o
+ * contato. O negócio do funil não entra no contexto deste gatilho, e prometer
+ * `{{lead.*}}` aqui mandaria uma DM com a frase pela metade (ou vazia). A
+ * prévia usa o MESMO `renderTemplate` da execução, com o mesmo `quandoVazio`,
+ * e um exemplo sem negócio: o que ela mostra é o que sairia.
+ */
+const EXEMPLO_DA_RESPOSTA_PRIVADA = {
+  nome: "Ana Souza",
+  saudacao: "Boa tarde",
+  telefone: "+5511999998888",
+  email: "ana@exemplo.com",
+  contact: { name: "Ana Souza" },
+};
+
+function ReplyPrivateCommentForm({
+  config,
+  onChange,
+  triggerEvent,
+}: FormProps<{ template: string }> & { triggerEvent?: string }) {
+  const t = useT();
+  const textareaRef = React.useRef<HTMLTextAreaElement>(null);
+
+  const insertVar = (token: string) => {
+    const el = textareaRef.current;
+    const current = config.template;
+    const start = el?.selectionStart ?? current.length;
+    const end = el?.selectionEnd ?? current.length;
+    const next = current.slice(0, start) + token + current.slice(end);
+    onChange({ ...config, template: next });
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(start + token.length, start + token.length);
+    });
+  };
+
+  const soVariaveisDoComentario = (chave: string) =>
+    chave === "nome" ||
+    chave === "primeiro_nome" ||
+    chave === "saudacao" ||
+    chave === "telefone" ||
+    chave === "email" ||
+    // O curinga continua aparecendo como DICA de como escrever `{{contact.x}}`;
+    // ele não é item de inserir (a marcação com `*` iria literal).
+    chave === "contact.*";
+
+  return (
+    <div className="space-y-2">
+      <div className="space-y-1">
+        <div className="flex items-center justify-between gap-2">
+          <Label>{t("Mensagem privada")}</Label>
+          <SeletorDeVariavel
+            fonte="automacao"
+            onInserir={insertVar}
+            filtrar={soVariaveisDoComentario}
+          />
+        </div>
+        <Textarea
+          ref={textareaRef}
+          rows={4}
+          value={config.template}
+          onChange={(e) => onChange({ ...config, template: e.target.value })}
+          placeholder={t("Oi {{primeiro_nome}}, mandei o link no seu direct.")}
+        />
+        <PreviaComValores
+          texto={config.template}
+          fonte="automacao"
+          contexto={EXEMPLO_DA_RESPOSTA_PRIVADA}
+          quandoVazio="vazio"
+        />
+        <p className="text-xs text-muted-foreground">
+          {t(
+            "Vai como mensagem direta para quem comentou, pela conta do Instagram que recebeu o comentário. O Instagram aceita uma resposta privada por comentário, em até 7 dias. Não é resposta pública no post.",
+          )}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          {t(
+            "Aqui só existem as variáveis do contato: o negócio do funil não é carregado no gatilho de comentário.",
+          )}
+        </p>
+      </div>
+      {triggerEvent !== undefined && triggerEvent !== GATILHO_DA_RESPOSTA_PRIVADA ? (
+        <p role="alert" className="text-xs text-destructive">
+          {t("Esta ação só existe no gatilho de comentário do Instagram. Troque o gatilho ou retire a ação.")}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 export function ActionConfigForm({
   action,
   onChange,
+  triggerEvent,
 }: {
   action: ActionItem;
   onChange: (next: ActionItem) => void;
+  /** O gatilho da regra em edição, só para o recorte da resposta privada (#5932). */
+  triggerEvent?: string;
 }) {
   switch (action.type) {
     case "create_or_move_lead":
@@ -1906,6 +2190,23 @@ export function ActionConfigForm({
         <DefineSectorForm
           config={action.config}
           onChange={(config) => onChange({ type: action.type, config })}
+        />
+      );
+    case "request_satisfaction":
+      return (
+        <RequestSatisfactionForm
+          config={action.config}
+          onChange={(config) => onChange({ type: action.type, config })}
+        />
+      );
+    case "archive_conversation":
+      return <ArchiveConversationForm />;
+    case "reply_private_comment":
+      return (
+        <ReplyPrivateCommentForm
+          config={action.config}
+          onChange={(config) => onChange({ type: action.type, config })}
+          triggerEvent={triggerEvent}
         />
       );
   }

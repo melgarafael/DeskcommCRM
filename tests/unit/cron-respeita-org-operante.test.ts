@@ -50,6 +50,8 @@ const SEM_FILTRO: Record<string, string> = {
   "agenda-google-push": "sincronia com o Google Agenda: deliberadamente não gatilhada (spec §4)",
   "agenda-google-refresh": "renova token do Google Agenda: deliberadamente não gatilhado (spec §4)",
   "agenda-google-sync": "sincronia com o Google Agenda: deliberadamente não gatilhada (spec §4)",
+  "agenda-microsoft-sync":
+    "a ida, que manda convite, é filtrada antes do limite pela view calendar_outlook_push_queue (fn_org_operante; provado em tests/invariants/agenda-microsoft-publicacao.test.ts); a leitura da ocupação não é gatilhada, como a do Google (spec §4)",
   "agent-dispatcher": "no-op permanente desde a convergência; não há o que filtrar",
   "canal-mudo-watcher": "só abre aviso na Central da própria org; sem custo nem saída",
   "case-stale-watcher": "só reabre aviso de caso na Central; sem custo nem saída",

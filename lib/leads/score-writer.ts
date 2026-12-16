@@ -1,8 +1,8 @@
+import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { protecaoAgendaPg } from "@/lib/agenda/protecao-followup";
-import type pg from "pg";
-
 import { calculaScore, type SinaisDoLead } from "@/lib/leads/score-formula";
 import { classifyRisk, resolveStageWindow } from "@/lib/leads/risk-radar";
+import type { Queryable } from "@/lib/agent-engine/queue/queue";
 
 /**
  * Lê os sinais de UM lead e grava (ou apaga) o score dele.
@@ -24,7 +24,7 @@ export interface ResultadoDaEscrita {
 }
 
 export async function recalculaScoreDoLead(
-  db: pg.Pool,
+  db: Queryable,
   organizationId: string,
   leadId: string,
   agora = new Date(),
@@ -87,7 +87,13 @@ export async function recalculaScoreDoLead(
     bandAnterior: lead.band_anterior,
   };
 
-  const calculado = calculaScore(sinais);
+  // O idioma da organização: a razão é gravada e mostrada como veio. Falha de
+  // leitura cai no padrão do produto — idioma nunca derruba a nota.
+  const idioma = await db
+    .query<{ locale: string | null }>("select locale from organizations where id = $1", [organizationId])
+    .then((r) => normalizarIdioma(r.rows[0]?.locale ?? null))
+    .catch(() => normalizarIdioma(null));
+  const calculado = calculaScore(sinais, idioma);
 
   if (calculado.score === null || calculado.band === null) {
     // APAGA em vez de deixar o número velho. Score que deixou de ter lastro é
@@ -134,4 +140,37 @@ export async function recalculaScoreDoLead(
     ],
   );
   return { leadId, gravou: true };
+}
+
+/**
+ * As três faixas da nota, na ordem do funil. O banco grava a mesma palavra
+ * (`ai_probability_band`), e a condição de follow-up compara contra ela — por
+ * isso a lista mora ao lado de quem ESCREVE a nota, e não só de quem avalia.
+ */
+export const BANDAS_DA_NOTA = ["frio", "morno", "quente"] as const;
+export type FaixaDaNota = (typeof BANDAS_DA_NOTA)[number];
+
+/** O que o motor de follow-up lê como condição: o número e a faixa, nada mais. */
+export interface NotaDoLead {
+  ai_probability: number | null;
+  ai_probability_band: FaixaDaNota | null;
+}
+
+/**
+ * Normaliza a linha de `crm_lead_scores` para a condição. Lead sem nota, nota
+ * fora de 0..100 e faixa que não é uma das três respondem `null` — quem avalia
+ * transforma isso em `false` (`condicao-por-nota.ts`), nunca em "nota zero".
+ */
+export function normalizarNota(
+  linha: { ai_probability?: unknown; ai_probability_band?: unknown } | null | undefined,
+): NotaDoLead {
+  const numero = linha?.ai_probability;
+  const faixa = linha?.ai_probability_band;
+  const nota =
+    typeof numero === "number" && Number.isFinite(numero) && numero >= 0 && numero <= 100 ? numero : null;
+  const limpa = typeof faixa === "string" ? faixa.trim().toLowerCase() : "";
+  return {
+    ai_probability: nota,
+    ai_probability_band: (BANDAS_DA_NOTA as readonly string[]).includes(limpa) ? (limpa as FaixaDaNota) : null,
+  };
 }

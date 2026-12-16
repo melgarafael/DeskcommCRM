@@ -29,6 +29,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { expect, test, type Page } from "./helpers/test";
+import { abrirAbaDoBloco } from "./helpers/abas-do-contato";
 import { createClient } from "@supabase/supabase-js";
 
 import { carregarEnvLocal } from "../../scripts/lib/env-de-teste";
@@ -219,6 +220,8 @@ test.describe("Inbox — o anúncio que trouxe a pessoa aparece na conversa e no
     await expect(bolha(SEGUNDA).getByTestId("anuncio-card")).toContainText(ANUNCIO_B.titulo);
 
     // No painel: o de origem (primeiro toque) e o mais recente, que é outro.
+    // O bloco do anúncio mora na aba Negócio do painel do contato (#5472).
+    await abrirAbaDoBloco(page, "anuncio");
     const painel = page.getByTestId("inbox-anuncio");
     await expect(painel).toContainText(/Anúncio de origem|Anuncio de origen/);
     const cartoes = painel.getByTestId("anuncio-card");

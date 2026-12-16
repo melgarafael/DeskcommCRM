@@ -71,6 +71,8 @@ export type MotivoDoAviso =
   | "suspeita_de_opt_out"
   /** O teto de gasto com IA parou o atendimento automático. */
   | "orcamento_de_ia"
+  /** O teto de respostas da IA para visitante anônimo parou o atendimento automático. */
+  | "teto_do_visitante_anonimo"
   /** O sistema decidiu escalar (sentimento, baixa confiança, etapa, termo jurídico…). */
   | "outro";
 
@@ -92,7 +94,34 @@ export function motivoDoAviso(reason: string): MotivoDoAviso {
   if (reason === "requested_human") return "pediu_humano";
   if (reason === "suspected_optout") return "suspeita_de_opt_out";
   if (reason === "orcamento_de_ia") return "orcamento_de_ia";
+  if (reason === "teto_do_visitante_anonimo") return "teto_do_visitante_anonimo";
   return "outro";
+}
+
+/**
+ * Quem recebe a conversa quando ela troca de mãos (#5328).
+ *
+ * A distinção é um PARÂMETRO, nunca uma leitura do texto: quem sabe o destino é
+ * quem está passando a conversa, e adivinhar por palavra ("pessoa", "time") é
+ * como o aviso de humano acabou saindo numa troca entre dois agentes de IA.
+ */
+export type DestinoDaTroca = "humano" | "agente_de_ia";
+
+/**
+ * A troca merece aviso ao cliente? SÓ quando ele passa a falar com uma PESSOA.
+ *
+ * Entre dois agentes de IA do mesmo número nada muda para o cliente: ele
+ * continua sendo atendido pelo mesmo WhatsApp, segundos depois. Anunciar
+ * "vou te passar para quem cuida desse assunto" ali promete uma transferência
+ * para gente que não vai acontecer — e o cliente descobre isso na pergunta
+ * seguinte do outro agente (#5328, medido em 26/11/2026).
+ *
+ * A frase de passagem para humano NÃO sai do catálogo por causa disto: ela
+ * continua em `textoDoAviso` e continua sendo enviada quando o destino é
+ * `humano`; o que muda é só a troca IA→IA deixar de pedir o anúncio.
+ */
+export function trocaPedeAvisoAoCliente(destino: DestinoDaTroca): boolean {
+  return destino === "humano";
 }
 
 /**
@@ -137,6 +166,11 @@ const ABERTURAS: Record<MotivoDoAviso, readonly string[]> = {
     "Vou passar seu atendimento para uma pessoa da equipe.",
     "A partir daqui quem continua com você é alguém do time.",
     "Estou transferindo esta conversa para um atendente humano.",
+  ],
+  teto_do_visitante_anonimo: [
+    "Para continuar, deixe aqui seu telefone ou e-mail, e uma pessoa da equipe segue com você.",
+    "Me passa seu telefone ou e-mail? Assim alguém da equipe continua o seu atendimento.",
+    "Daqui em diante quem continua é a equipe. Deixe seu telefone ou e-mail para falarem com você.",
   ],
   outro: [
     "Esse caso é melhor resolvido por uma pessoa. Já acionei o time.",
@@ -193,6 +227,11 @@ const ABERTURAS_ES: Record<MotivoDoAviso, readonly string[]> = {
     "A partir de aquí te atiende alguien del equipo.",
     "Estoy transfiriendo esta conversación a una persona del equipo.",
   ],
+  teto_do_visitante_anonimo: [
+    "Para continuar, déjame aquí tu teléfono o correo, y una persona del equipo sigue contigo.",
+    "¿Me dejas tu teléfono o correo? Así alguien del equipo continúa tu atención.",
+    "Desde aquí sigue el equipo. Deja tu teléfono o correo para que te contacten.",
+  ],
   outro: [
     "Esto lo resuelve mejor una persona del equipo. Ya les avisé.",
     "Ya le pedí a alguien del equipo que lo vea contigo.",
@@ -241,6 +280,11 @@ const ABERTURAS_TR: Record<MotivoDoAviso, readonly string[]> = {
     "Görüşmenizi ekibimizden birine aktarıyorum.",
     "Bundan sonra sizinle ekibimizden biri ilgilenecek.",
     "Bu konuşmayı ekibimizden bir çalışana aktarıyorum.",
+  ],
+  teto_do_visitante_anonimo: [
+    "Devam edebilmemiz için telefonunuzu veya e-postanızı buraya bırakın; ekibimizden biri sizinle ilgilenecek.",
+    "Telefonunuzu veya e-postanızı paylaşır mısınız? Böylece ekibimizden biri görüşmeyi sürdürür.",
+    "Bundan sonra ekibimiz devam edecek. Size ulaşabilmeleri için telefonunuzu veya e-postanızı bırakın.",
   ],
   outro: [
     "Bu konuyu bir çalışanımız daha iyi çözer. Ekibe haber verdim.",

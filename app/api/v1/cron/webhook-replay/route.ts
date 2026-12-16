@@ -9,12 +9,15 @@
  *     fica no arquivo marcado `transitoria:` (`reprocessar-arquivo-de-webhook.ts`);
  *   - a entrada que responde ao provedor ANTES de processar deixa a linha
  *     `received` e aceita quando a ingestão não termina — o contêiner reiniciou
- *     no meio, ou ela falhou (`reprocessar-entradas-aceitas.ts`).
+ *     no meio, ou ela falhou (`reprocessar-entradas-aceitas.ts`);
+ *   - a entrega do canal oficial da Meta com mensagem recebida, arquivada antes
+ *     de processar, que nenhuma entrega fechou: caiu no meio ou só bateu no
+ *     `23505` (`meta/retomar-entregas.ts`, #6301).
  *
- * As duas rodam a cada minuto, uma depois da outra, e a falha de uma não impede
- * a outra: são filas diferentes, e o banco que recusou a primeira leitura pode
- * aceitar a segunda. As duas ficam DEPOIS do portão do piso ocioso, e por isso o
- * sinal `webhook_replay` de `lib/cron/piso-ocioso.ts` cobre as duas filas. Aqui
+ * As três rodam a cada minuto, uma depois da outra, e a falha de uma não impede
+ * as outras: são filas diferentes, e o banco que recusou a primeira leitura pode
+ * aceitar a seguinte. Todas ficam DEPOIS do portão do piso ocioso, e por isso o
+ * sinal `webhook_replay` de `lib/cron/piso-ocioso.ts` cobre as três filas. Aqui
  * ficam só a autenticação e a auditoria.
  *
  * Auth: mesmo contrato dos demais crons (Bearer INTERNAL_CRON_SECRET|
@@ -31,6 +34,7 @@ import {
   reprocessarArquivoDeWebhooks,
   type ResultadoDoReplay,
 } from "@/lib/channels/reprocessar-arquivo-de-webhook";
+import { retomarEntregasDaMeta } from "@/lib/channels/meta/retomar-entregas";
 import { reprocessarEntradasAceitas } from "@/lib/channels/reprocessar-entradas-aceitas";
 import { recursoOcioso } from "@/lib/cron/piso-ocioso";
 import { logger } from "@/lib/logger";
@@ -51,8 +55,10 @@ const PASSOS_DEPOIS_DO_PORTAO = [
   "try",
   "let aceitas",
   "try",
+  "let daMeta",
+  "try",
   "const result",
-  "if (efeito(porQr) + efeito(aceitas) > 0)",
+  "if (efeito(porQr) + efeito(aceitas) + efeito(daMeta) > 0)",
   "if (falhou)",
   "return",
 ] as const;
@@ -99,12 +105,24 @@ async function handle(req: NextRequest): Promise<Response> {
     });
   }
 
-  // O formato de antes continua no topo (é o do canal por QR); a metade nova
-  // vai numa chave própria, para quem lê a auditoria saber de qual fila veio.
-  const result = { ...porQr, entradas_aceitas: aceitas };
+  // A entrega do canal oficial que ficou no meio (#6301).
+  let daMeta: ResultadoDoReplay = VAZIO;
+  try {
+    daMeta = await retomarEntregasDaMeta(admin, agora);
+  } catch (err) {
+    falhou = true;
+    logger.error("[webhook-replay] entregas da Meta falharam", {
+      error: err instanceof Error ? err.message : String(err),
+      requestId,
+    });
+  }
+
+  // O formato de antes continua no topo (é o do canal por QR); as outras filas
+  // vão em chaves próprias, para quem lê a auditoria saber de qual fila veio.
+  const result = { ...porQr, entradas_aceitas: aceitas, entregas_da_meta: daMeta };
 
   // Rodada que não reprocessou nem desistiu de nada não é mutação e não audita.
-  if (efeito(porQr) + efeito(aceitas) > 0) {
+  if (efeito(porQr) + efeito(aceitas) + efeito(daMeta) > 0) {
     void audit({
       action: "webhook.replay_run",
       organizationId: null,

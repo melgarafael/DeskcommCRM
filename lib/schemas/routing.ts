@@ -11,7 +11,13 @@ import { z } from "zod";
 
 import { VISIBILITY_MODES as MODOS_DE_VISIBILIDADE } from "@/lib/auth/types";
 import { PRAZO_MAX_MINUTOS, PRAZO_MAX_MINUTOS_DEVOLUCAO, PRAZO_MIN_MINUTOS } from "@/lib/escalacao/devolucao-automatica";
+import {
+  ARVORE_DO_DESTINO_DO_HANDOFF,
+  CHAVE_DO_DESTINO_DO_HANDOFF,
+} from "@/lib/escalacao/destino-do-handoff";
 import { fusoValido } from "@/lib/tempo/fusos";
+
+import { DESTINOS_DO_ATRIBUTO } from "./webhooks";
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -104,6 +110,34 @@ export const routingConfigSchema = z.object({
    * No TypeScript, quem lê é `conversaFicaComQuemAtendeu()`, com a mesma régua.
    */
   conversation_stays_with_attendant: z.boolean().default(false),
+  /**
+   * "Quem assume a conversa de um cliente sem carteira vira o dono dele"
+   * (#5599). Desligado = o comportamento de sempre: assumir grava o responsável
+   * da conversa e a carteira do cliente continua com quem o gerente definir.
+   * Ligado: o Assumir (e o "assumir ao responder") também dá a carteira ao
+   * cliente que não tinha dono. Vale por empresa porque a carteira nasceu como
+   * escolha de quem gerencia (#2591); quem atende em equipe ou com recepção não
+   * quer que o primeiro Assumir vire dono. No TypeScript, quem lê é
+   * `assumirPreencheCarteira()`; o banco não lê esta chave.
+   */
+  claim_fills_empty_carteira: z.boolean().default(false),
+  /**
+   * "Conversa de fornecedor entra no rodízio?" (#3937, o RESTO da issue).
+   * Desligado = o comportamento de sempre: o contato de `contact_type`
+   * `fornecedor` (promoção de operadora, comunicado de companhia aérea, recado
+   * de grupo comercial — issue #3005) não recebe dono automático e a conversa
+   * fica na fila da Central, com o pedido fechado em
+   * `skipped_contato_fornecedor`.
+   *
+   * Ligado: o fornecedor é distribuído como qualquer cliente. A recusa era
+   * INCONDICIONAL até esta chave existir; o padrão é `false` justamente para
+   * que quem já está em produção não mude de comportamento sem pedir.
+   *
+   * Quem lê é o worker (`lib/routing/worker.ts`), no MESMO ponto do filtro do
+   * contato — depois do pessoal, que continua fora nas duas posições. O banco
+   * não lê esta chave: quem decide a distribuição é o worker.
+   */
+  distribuir_contato_fornecedor: z.boolean().default(false),
 });
 export type RoutingConfig = z.infer<typeof routingConfigSchema>;
 
@@ -119,6 +153,17 @@ export function conversaFicaComQuemAtendeu(settings: unknown): boolean {
   const routing = (settings as Record<string, unknown>).routing;
   if (!routing || typeof routing !== "object") return false;
   return (routing as Record<string, unknown>).conversation_stays_with_attendant === true;
+}
+
+/**
+ * Lê o ajuste "assumir preenche a carteira" sem nunca lançar. Só o booleano
+ * `true` liga; chave ausente, texto ou `routing` inválido é desligado.
+ */
+export function assumirPreencheCarteira(settings: unknown): boolean {
+  if (!settings || typeof settings !== "object") return false;
+  const routing = (settings as Record<string, unknown>).routing;
+  if (!routing || typeof routing !== "object") return false;
+  return (routing as Record<string, unknown>).claim_fills_empty_carteira === true;
 }
 
 /**
@@ -138,6 +183,80 @@ export const VISIBILITY_MODES = MODOS_DE_VISIBILIDADE;
 export type VisibilityModeInput = (typeof VISIBILITY_MODES)[number];
 
 /**
+ * O DESTINO do handoff da IA (#3804, item 3) — a chave que a TELA grava.
+ *
+ * ─── Por que esta chave existe aqui, e não em `settings.routing` ──────────
+ *
+ * Quem lê é `configDoDestinoDoHandoff` (`lib/escalacao/destino-do-handoff`),
+ * que procura `settings.atendimento.destino_do_handoff` — e o nome da árvore
+ * vem da MESMA constante exportada por lá, importada acima. A rota de
+ * atendimento grava, então, no lugar exato que o handoff lê: sem isso a
+ * configuração existia no código e não existia no produto (num self-host,
+ * `UPDATE` à mão no jsonb — o mesmo defeito que a #144 registrou sobre
+ * `visibility_mode`).
+ *
+ * ─── O vocabulário é o do resolvedor, não um novo ────────────────────────
+ *
+ * `destinos` usa `DESTINOS_DO_ATRIBUTO` (`lib/schemas/webhooks`), que é o mesmo
+ * `CandidatoDoDestino` de `lib/automation/destino-do-atribuir`. Uma lista
+ * própria aqui seria a segunda declaração do vocabulário — e divergiria na
+ * primeira vez que alguém acrescentasse um elo.
+ */
+export const destinoDoHandoffSchema = z.object({
+  modo: z.literal("destino"),
+  /** A cadeia, na ordem em que é tentada: responsável do negócio, carteira. */
+  destinos: z
+    .array(z.enum(DESTINOS_DO_ATRIBUTO))
+    .min(1)
+    .max(DESTINOS_DO_ATRIBUTO.length)
+    .superRefine((destinos, ctx) => {
+      if (new Set(destinos).size !== destinos.length) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Cada destino entra uma vez só: a ordem deles é a ordem em que são tentados.",
+        });
+      }
+    }),
+  /**
+   * `null` = sem fallback, e isso é um comportamento DECLARADO: a conversa fica
+   * na fila da Central, como hoje. Nunca uma pessoa escolhida no escuro.
+   *
+   * No handoff não há `fila` de rodízio: quem enfileira é o roteamento do canal
+   * (`fn_request_channel_routing`), que já decide disponibilidade e horário —
+   * carregar uma fila aqui seria uma segunda régua de distribuição.
+   */
+  fallback: z
+    .discriminatedUnion("modo", [
+      z.object({ modo: z.literal("fixo"), user_id: z.string().uuid() }),
+      z.object({ modo: z.literal("rodizio") }),
+    ])
+    .nullable()
+    .default(null),
+});
+export type DestinoDoHandoffConfig = z.infer<typeof destinoDoHandoffSchema>;
+
+/**
+ * A configuração de destino do handoff da organização, ou `null` (desligada).
+ *
+ * Lê PELA MESMA árvore e chave de `configDoDestinoDoHandoff`, e devolve o valor
+ * VALIDADO — é o que a tela e o GET mostram. jsonb torto de outra versão vira
+ * `null` (handoff de hoje) em vez de derrubar a tela que serve para consertá-lo.
+ */
+export function destinoDoHandoffDaOrg(settings: unknown): DestinoDoHandoffConfig | null {
+  const registro =
+    settings !== null && typeof settings === "object" && !Array.isArray(settings)
+      ? (settings as Record<string, unknown>)
+      : null;
+  const arvore = registro?.[ARVORE_DO_DESTINO_DO_HANDOFF];
+  const bruto =
+    arvore !== null && typeof arvore === "object" && !Array.isArray(arvore)
+      ? (arvore as Record<string, unknown>)[CHAVE_DO_DESTINO_DO_HANDOFF]
+      : undefined;
+  const lido = destinoDoHandoffSchema.safeParse(bruto);
+  return lido.success ? lido.data : null;
+}
+
+/**
  * Corpo do PATCH de `/api/v1/settings/routing`.
  *
  * `visibility_mode` é OPCIONAL de propósito: um cliente que só quer mudar o modo
@@ -147,6 +266,13 @@ export type VisibilityModeInput = (typeof VISIBILITY_MODES)[number];
  */
 export const atendimentoConfigPatchSchema = routingConfigSchema.extend({
   visibility_mode: z.enum(VISIBILITY_MODES).optional(),
+  /**
+   * Opcional pela mesma razão de `visibility_mode`: um cliente antigo que só
+   * conhece o modo de roteamento não pode LIGAR (nem desligar) por omissão a
+   * opção que esconde os contatos de outros vendedores (#4381). Omitido
+   * preserva o que já valia.
+   */
+  esconder_contatos_de_outros_vendedores: z.boolean().optional(),
   /**
    * Opcional pela MESMA razão de `visibility_mode`: a rota preserva o prazo em
    * vigor quando a chave não vem — um cliente antigo, que só conhece o modo de
@@ -164,6 +290,15 @@ export const atendimentoConfigPatchSchema = routingConfigSchema.extend({
     .optional(),
   /** Opcional pela mesma razão: cliente antigo não desliga o ajuste por omissão. */
   conversation_stays_with_attendant: z.boolean().optional(),
+  /** Opcional pela mesma razão: cliente antigo não desliga nem liga o ajuste por omissão. */
+  claim_fills_empty_carteira: z.boolean().optional(),
+  /**
+   * Opcional pela mesma razão das outras chaves, e aqui a omissão pesa MAIS:
+   * um cliente antigo da API que só conhece o modo de roteamento não pode
+   * começar a distribuir fornecedor por descuido — nem parar de distribuir, se
+   * a organização ligou o interruptor de propósito.
+   */
+  distribuir_contato_fornecedor: z.boolean().optional(),
   /** Opcional pela mesma razão: cliente antigo não volta o prazo para 60 por omissão. */
   manual_reply_silence_minutes: z
     .number()
@@ -184,6 +319,13 @@ export const atendimentoConfigPatchSchema = routingConfigSchema.extend({
     .max(PRAZO_MAX_MINUTOS)
     .nullable()
     .optional(),
+  /**
+   * Opcional pela mesma razão das outras chaves: cliente antigo, que só conhece
+   * o modo de roteamento, não pode DESLIGAR a entrega ao dono por omissão.
+   * Omitido preserva o que já valia; `null` desliga de propósito (a tela manda
+   * `null` quando a caixa é desmarcada).
+   */
+  destino_do_handoff: destinoDoHandoffSchema.nullable().optional(),
 });
 export type AtendimentoConfigPatch = z.infer<typeof atendimentoConfigPatchSchema>;
 
@@ -194,7 +336,9 @@ export type AtendimentoConfigPatch = z.infer<typeof atendimentoConfigPatchSchema
  *
  * Merge não-destrutivo em DOIS níveis: preserva as demais chaves de `settings`
  * (o provedor de IA mora nele) e, para o que veio OMITIDO do corpo —
- * `visibility_mode`, `handoff_return_after_minutes`, `conversation_stays_with_attendant`,
+ * `visibility_mode`, `esconder_contatos_de_outros_vendedores`,
+ * `handoff_return_after_minutes`, `conversation_stays_with_attendant`,
+ * `claim_fills_empty_carteira`, `distribuir_contato_fornecedor`,
  * `manual_reply_silence_minutes` e `unanswered_return_minutes` —, preserva o que já
  * valia. Um cliente antigo, que só conhece o modo de roteamento, não pode
  * desligar a restrição de visibilidade nem a devolução automática por omissão.
@@ -202,11 +346,15 @@ export type AtendimentoConfigPatch = z.infer<typeof atendimentoConfigPatchSchema
 export function mesclarSettingsDeAtendimento(
   atual: Record<string, unknown>,
   input: AtendimentoConfigPatch,
-): { settings: Record<string, unknown>; routing: RoutingConfig } {
+): { settings: Record<string, unknown>; routing: RoutingConfig; destino_do_handoff: DestinoDoHandoffConfig | null } {
   const {
     visibility_mode,
+    esconder_contatos_de_outros_vendedores,
+    destino_do_handoff,
     handoff_return_after_minutes,
     conversation_stays_with_attendant,
+    claim_fills_empty_carteira,
+    distribuir_contato_fornecedor,
     manual_reply_silence_minutes,
     unanswered_return_minutes,
     ...routingInput
@@ -222,6 +370,10 @@ export function mesclarSettingsDeAtendimento(
         : routingAtual.handoff_return_after_minutes,
     conversation_stays_with_attendant:
       conversation_stays_with_attendant ?? routingAtual.conversation_stays_with_attendant,
+    claim_fills_empty_carteira:
+      claim_fills_empty_carteira ?? routingAtual.claim_fills_empty_carteira,
+    distribuir_contato_fornecedor:
+      distribuir_contato_fornecedor ?? routingAtual.distribuir_contato_fornecedor,
     manual_reply_silence_minutes:
       manual_reply_silence_minutes !== undefined
         ? manual_reply_silence_minutes
@@ -233,7 +385,40 @@ export function mesclarSettingsDeAtendimento(
   };
   const settings: Record<string, unknown> = { ...atual, routing };
   if (visibility_mode !== undefined) settings.visibility_mode = visibility_mode;
-  return { settings, routing };
+  /**
+   * #4381 — a opção de esconder contatos mora em `settings.crm`, o MESMO bolso
+   * das outras regras de contato. A mescla é DENTRO do objeto: as chaves que já
+   * estavam lá (`telefone_de_ficha_vazia`, `cliente_pela_venda`, listas de
+   * etiquetas) ficam intactas. Omitido do corpo = preserva o que valia; o
+   * `false` EXPLÍCITO é uma decisão (desmarcar a caixa) e é gravado como tal.
+   */
+  if (esconder_contatos_de_outros_vendedores !== undefined) {
+    const crmAtual = atual.crm;
+    const crm =
+      crmAtual !== null && typeof crmAtual === "object" && !Array.isArray(crmAtual)
+        ? { ...(crmAtual as Record<string, unknown>) }
+        : {};
+    crm.esconder_contatos_de_outros_vendedores = esconder_contatos_de_outros_vendedores;
+    settings.crm = crm;
+  }
+  /**
+   * O destino do handoff mora em `settings.atendimento` (a árvore que o leitor
+   * do handoff varre), e a mescla é DENTRO dela: outras folhas de `atendimento`
+   * que não são desta tela ficam como estavam. `null` APAGA a chave em vez de
+   * gravar `{ modo: null }` — desligado é a ausência, que é o que
+   * `configDoDestinoDoHandoff` lê como "não configurado".
+   */
+  if (destino_do_handoff !== undefined) {
+    const arvoreAtual = atual[ARVORE_DO_DESTINO_DO_HANDOFF];
+    const arvore =
+      arvoreAtual !== null && typeof arvoreAtual === "object" && !Array.isArray(arvoreAtual)
+        ? { ...(arvoreAtual as Record<string, unknown>) }
+        : {};
+    if (destino_do_handoff === null) delete arvore[CHAVE_DO_DESTINO_DO_HANDOFF];
+    else arvore[CHAVE_DO_DESTINO_DO_HANDOFF] = destino_do_handoff;
+    settings[ARVORE_DO_DESTINO_DO_HANDOFF] = arvore;
+  }
+  return { settings, routing, destino_do_handoff: destinoDoHandoffDaOrg(settings) };
 }
 
 /** Uma janela de disponibilidade: dow 0=domingo … 6=sábado, "HH:MM"–"HH:MM". */
@@ -280,11 +465,15 @@ export const availabilityPatchSchema = z
   .object({
     is_available: z.boolean(),
     capacity: z.number().int().min(1).max(1000),
+    /** true = sem limite de conversas abertas (A29); `capacity` fica guardada e volta a valer ao desligar. */
+    capacity_unlimited: z.boolean(),
+    /** true = recebe conversa online a qualquer hora (A29, parte 2); a `schedule` fica só para a Agenda. */
+    online_any_time: z.boolean(),
     schedule: availabilityScheduleSchema,
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, {
-    message: "Informe ao menos um campo (is_available, capacity ou schedule).",
+    message: "Informe ao menos um campo (is_available, capacity, capacity_unlimited, online_any_time ou schedule).",
   });
 export type AvailabilityPatch = z.infer<typeof availabilityPatchSchema>;
 
@@ -404,6 +593,7 @@ export const ESPERA_PELA_IA_MIN_MINUTOS = 15;
 export const ESPERA_PELA_IA_MAX_MINUTOS = 10_080;
 
 export const channelRoutingPatchSchema = z.object({
+  sector_id: z.string().uuid().nullable().optional(),
   channel_session_id: z.string().uuid(),
   user_ids: z.array(z.string().uuid()).max(1000),
   reset: z.boolean().default(false),

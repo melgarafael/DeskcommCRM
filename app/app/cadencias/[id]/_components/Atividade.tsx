@@ -18,6 +18,8 @@ export function Atividade({ id, ativa }: { id: string; ativa: boolean }) {
   const instante = (valor: string) => new Date(valor).toLocaleString(idioma);
   const [cursor, setCursor] = useState<string | null>(null);
   const [maisOcupado, setMaisOcupado] = useState(false);
+  const [atualizando, setAtualizando] = useState(false);
+  const consultaInscricoes = useRef(0);
   const [erroMais, setErroMais] = useState(false);
   const [historico, setHistorico] = useState<string | null>(null);
   const [eventos, setEventos] = useState<Evento[]>([]);
@@ -32,34 +34,50 @@ export function Atividade({ id, ativa }: { id: string; ativa: boolean }) {
   const [consentido, setConsentido] = useState(false);
   const [erro, setErro] = useState(false);
   const [ocupado, setOcupado] = useState(false);
-  const carregar = useCallback(async () => {
-    try {
-      const res = await fetch(`/api/v1/cadencias/${id}/inscricoes?limit=50`);
-      if (!res.ok) throw new Error();
-      const corpo = await res.json() as Pagina<Inscricao>;
-      setLinhas(corpo.data); setCursor(corpo.meta.cursor); setErro(false); setErroMais(false);
-    } catch { setErro(true); }
+  const consultarInscricoes = useCallback((signal?: AbortSignal) => {
+    const revisao = ++consultaInscricoes.current;
+    const vigente = () => !signal?.aborted && revisao === consultaInscricoes.current;
+    return fetch(`/api/v1/cadencias/${id}/inscricoes?limit=50`, { signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error();
+        const corpo = await res.json() as Pagina<Inscricao>;
+        if (!vigente()) return;
+        setLinhas(corpo.data); setCursor(corpo.meta.cursor); setErro(false); setErroMais(false);
+      })
+      .catch(() => {
+        if (vigente()) setErro(true);
+      })
+      .finally(() => {
+        if (vigente()) {
+          setAtualizando(false); setMaisOcupado(false);
+        }
+      });
   }, [id]);
+  function carregar() {
+    setAtualizando(true);
+    return consultarInscricoes();
+  }
   useEffect(() => {
-    let vivo = true;
-    void fetch(`/api/v1/cadencias/${id}/inscricoes?limit=50`).then(async (res) => {
-      if (!res.ok) throw new Error();
-      const corpo = await res.json() as Pagina<Inscricao>;
-      if (vivo) { setLinhas(corpo.data); setCursor(corpo.meta.cursor); setErro(false); setErroMais(false); }
-    }).catch(() => { if (vivo) setErro(true); });
-    return () => { vivo = false; };
-  }, [id]);
+    const consultaInicial = new AbortController();
+    void consultarInscricoes(consultaInicial.signal);
+    return () => consultaInicial.abort();
+  }, [consultarInscricoes]);
   async function maisInscricoes() {
-    if (!cursor || maisOcupado) return;
+    if (!cursor || maisOcupado || atualizando) return;
+    const revisao = consultaInscricoes.current;
     setMaisOcupado(true);
     try {
       const res = await fetch(`/api/v1/cadencias/${id}/inscricoes?limit=50&cursor=${encodeURIComponent(cursor)}`);
       if (!res.ok) throw new Error();
       const corpo = await res.json() as Pagina<Inscricao>;
+      if (revisao !== consultaInscricoes.current) return;
       setLinhas((atual) => [...atual, ...corpo.data.filter((l) => !atual.some((a) => a.id === l.id))]);
       setCursor(corpo.meta.cursor); setErroMais(false);
-    } catch { setErroMais(true); }
-    finally { setMaisOcupado(false); }
+    } catch {
+      if (revisao === consultaInscricoes.current) setErroMais(true);
+    } finally {
+      if (revisao === consultaInscricoes.current) setMaisOcupado(false);
+    }
   }
   async function carregarEventos(inscricao: string, depois?: string) {
     const revisao = ++consultaHistorico.current;
@@ -117,7 +135,7 @@ export function Atividade({ id, ativa }: { id: string; ativa: boolean }) {
     <div className="flex items-center justify-between"><h2 className="font-semibold">{t("Inscrições e atividade")}</h2><Button variant="outline" disabled={ocupado} onClick={() => void carregar()}>{t("Atualizar")}</Button></div>
     {erro ? <p role="alert">{t("Não foi possível carregar as inscrições.")}</p> : linhas.length === 0 ? <p className="text-sm text-text-muted">{t("Nenhuma inscrição nesta cadência.")}</p> : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{[t("Negócio"), t("Estado"), t("Enviados"), t("Aberturas"), t("Próximo passo"), t("Ações")].map((rotulo) => <th key={rotulo} className="p-2">{rotulo}</th>)}</tr></thead><tbody>{linhas.map((l) => <tr key={l.id} className="border-t border-border"><td className="p-2">{l.crm_leads?.title ?? t("Negócio indisponível")}</td><td className="p-2">{t(l.status)}{l.motivo_parada && <span className="block text-xs text-text-muted">{t(l.motivo_parada)}</span>}{l.ultimo_erro && <span className="block max-w-sm text-xs text-destructive">{t(l.ultimo_erro === "cadencia_delivery_unconfirmed" ? "O provedor pode ter aceitado este e-mail. O envio não foi confirmado e a inscrição parou para evitar duplicação. Confira o provedor antes de iniciar outro envio." : "O passo falhou. Confira a configuração antes de continuar.")}</span>}</td><td className="p-2 tabular-nums">{l.emails_enviados}</td><td className="p-2 tabular-nums">{l.rastreio_consentido ? l.aberturas : t("Sem autorização")}</td><td className="p-2">{l.status === "ativa" ? <time dateTime={l.proximo_em}>{instante(l.proximo_em)}</time> : "—"}</td><td className="space-x-2 p-2"><Button variant="outline" size="sm" onClick={() => void carregarEventos(l.id)}>{t("Ver histórico")}</Button>{l.status === "ativa" && <Button variant="outline" size="sm" disabled={ocupado} onClick={() => void retirar(l.id)}>{t("Retirar")}</Button>}</td></tr>)}</tbody></table></div>}
     {erroMais && <p role="alert">{t("Não foi possível carregar mais inscrições.")}</p>}
-    {cursor && <Button variant="outline" disabled={maisOcupado} onClick={() => void maisInscricoes()}>{t("Carregar mais inscrições")}</Button>}
+    {cursor && <Button variant="outline" disabled={maisOcupado || atualizando} onClick={() => void maisInscricoes()}>{t("Carregar mais inscrições")}</Button>}
     {historico && <Card className="space-y-3 p-4" aria-label={t("Histórico da inscrição")}>
       <div className="flex items-center justify-between"><h3 className="font-semibold">{t("Histórico da inscrição")}</h3><Button variant="ghost" onClick={() => { ++consultaHistorico.current; setHistorico(null); }}>{t("Fechar")}</Button></div>
       {erroEventos && <p role="alert">{t("Não foi possível carregar os eventos.")}</p>}

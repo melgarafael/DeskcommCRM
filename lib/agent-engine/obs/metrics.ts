@@ -22,6 +22,7 @@
  */
 import type pg from 'pg';
 
+import { MIN_TOKENS_DE_ENTRADA_PARA_CACHE } from '../../ai/cache-de-prompt';
 import { sessionHealthMetrics, type SessionHealthMetric } from '../edge/crm/session-watchdog';
 import type { JobRow, Queryable } from '../queue/queue';
 
@@ -33,8 +34,12 @@ export const CACHE_RATIO_METRIC = 'run_cache_read_ratio';
  * cacheia (é o caso dos classificadores), então ela não pode entrar nem no
  * numerador nem no denominador da razão — somá-la afunda o número e faz o aviso
  * disparar sem que exista defeito de prefixo (#4362).
+ *
+ * O número vem de `lib/ai/cache-de-prompt.ts`, a régua única: a tela Uso de IA
+ * corta pelo mesmo valor (`fn_uso_de_ia`). O nome antigo fica porque é o que os
+ * testes e o invariante do Postgres importam.
  */
-export const CACHEABLE_INPUT_TOKENS_MIN = 1024;
+export const CACHEABLE_INPUT_TOKENS_MIN = MIN_TOKENS_DE_ENTRADA_PARA_CACHE;
 
 /** espera do job na fila até o claim (inclui debounce) — ver recordRunMetrics */
 export const QUEUE_WAIT_METRIC = 'run_queue_wait_ms';
@@ -270,31 +275,39 @@ export async function evaluateCacheHitAlert(
   if (runs < knobs.cacheHitAlertMinRuns || avgRatio === null || avgRatio >= knobs.cacheHitAlertThreshold) {
     return { runs, avgRatio, alerted: false };
   }
-  const res = await db.query(
-    `insert into agent_inbox_items (organization_id, kind, severity, title, body, ref_kind)
-     select $1, 'other', 'warn',
-            'Cache hit de prompt abaixo do alvo — custo por run acima do esperado',
-            $2,
-            $3
-     where not exists (
-       select 1 from agent_inbox_items
-       where organization_id = $1 and ref_kind = $3 and status = 'open'
-     )`,
-    [
-      tenantId,
-      `Razão de cache nas chamadas cacheáveis (entrada ≥ ${CACHEABLE_INPUT_TOKENS_MIN} tokens) ` +
-        `dos últimos ${runs} runs da janela = ${(avgRatio * 100).toFixed(1)}% ` +
-        `(alvo ≥ ${(knobs.cacheHitAlertThreshold * 100).toFixed(0)}%). ` +
-        `Recorte por finalidade: ${descreveRecorte(agregaPor(recorte, 'purpose'))}. ` +
-        `Recorte por provedor: ${descreveRecorte(agregaPor(recorte, 'provider'))}. ` +
-        'Chamadas com entrada abaixo desse mínimo ficam fora da conta — nenhum provedor guarda ' +
-        'prefixo desse tamanho em cache, então elas não dizem nada sobre o prefixo do prompt. ' +
-        'O recorte acima mostra onde a razão cai; meça a causa antes de concluir ' +
-        '(prefixo do prompt ou conteúdo volátil antes do último breakpoint — ver CLAUDE.md regra 15).',
-      CACHE_ALERT_REF_KIND,
-    ],
-  );
-  return { runs, avgRatio, alerted: (res.rowCount ?? 0) > 0 };
+  let inseriu = 0;
+  try {
+    const res = await db.query(
+      `insert into agent_inbox_items (organization_id, kind, severity, title, body, ref_kind)
+       select $1, 'other', 'warn',
+              'Cache hit de prompt abaixo do alvo — custo por run acima do esperado',
+              $2,
+              $3
+       where not exists (
+         select 1 from agent_inbox_items
+         where organization_id = $1 and ref_kind = $3 and status = 'open'
+       )`,
+      [
+        tenantId,
+        `Razão de cache nas chamadas cacheáveis (entrada ≥ ${CACHEABLE_INPUT_TOKENS_MIN} tokens) ` +
+          `dos últimos ${runs} runs da janela = ${(avgRatio * 100).toFixed(1)}% ` +
+          `(alvo ≥ ${(knobs.cacheHitAlertThreshold * 100).toFixed(0)}%). ` +
+          `Recorte por finalidade: ${descreveRecorte(agregaPor(recorte, 'purpose'))}. ` +
+          `Recorte por provedor: ${descreveRecorte(agregaPor(recorte, 'provider'))}. ` +
+          'Chamadas com entrada abaixo desse mínimo ficam fora da conta — nenhum provedor guarda ' +
+          'prefixo desse tamanho em cache, então elas não dizem nada sobre o prefixo do prompt. ' +
+          'O recorte acima mostra onde a razão cai; meça a causa antes de concluir ' +
+          '(prefixo do prompt ou conteúdo volátil antes do último breakpoint — ver CLAUDE.md regra 15).',
+        CACHE_ALERT_REF_KIND,
+      ],
+    );
+    inseriu = res.rowCount ?? 0;
+  } catch (err) {
+    // Índice único parcial (migration 9733): outro job da mesma organização abriu
+    // o aviso na mesma janela. Isso é o desfecho esperado, não uma falha.
+    if ((err as { code?: string }).code !== '23505') throw err;
+  }
+  return { runs, avgRatio, alerted: inseriu > 0 };
 }
 
 export interface MetricsSnapshot {

@@ -1,6 +1,6 @@
 import { IDIOMA_PADRAO, type Idioma } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
-import { CANONICAL_LOST_REASONS } from "@/lib/schemas/leads";
+import { CANONICAL_LOST_REASONS, rotuloDoMotivoDePerda } from "@/lib/schemas/leads";
 
 /**
  * O MOTIVO DA PERDA — o ponto de decisão único de quem escreve ETAPA (issue #917).
@@ -125,6 +125,30 @@ export type VereditoDoMotivoDaPerda =
  */
 export function razaoDaPerdaNaTimeline(motivo: string): string {
   return `Perdido — ${motivo}`;
+}
+
+/**
+ * O MOTIVO COMPARADO PELA CHAVE, NUNCA PELO TEXTO COMO VEIO (#5350).
+ *
+ * `crm_leads.lost_reason` guarda DUAS formas da MESMA lista: a chave canônica
+ * (`price`) quando o motivo é de fábrica, e o rótulo do funil (`Comprou com
+ * outro corretor`) quando a organização cadastrou o dela. A tela mostra rótulo,
+ * o `move_lead` grava o que veio e o banco aceita as duas — então comparar as
+ * strings cruas fazia a condição depender de quem digitou o quê: «Preço» nunca
+ * casava com `price`, e o fluxo respondia «não» para o motivo que a pessoa
+ * acabou de escolher no card.
+ *
+ * A chave resolve isso: o canônico vira o rótulo pt-BR (`rotuloDoMotivoDePerda`)
+ * e todo motivo é comparado em caixa baixa, sem espaço sobrando. Duas grafias
+ * do mesmo motivo passam a ser o mesmo motivo.
+ *
+ * `null`/vazio devolve `null`: motivo AUSENTE não é motivo nenhum, e quem
+ * compara trata `null` como «não sei» — nunca como «não é X».
+ */
+export function chaveDoMotivoDePerda(valor: string | null | undefined): string | null {
+  const limpo = valor?.trim();
+  if (!limpo) return null;
+  return rotuloDoMotivoDePerda(limpo).trim().toLowerCase();
 }
 
 /** Esta etapa fecha o negócio como PERDA? (Coluna do banco, nunca o nome da etapa.) */

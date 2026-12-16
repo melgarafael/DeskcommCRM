@@ -13,13 +13,14 @@
  *     O que o cliente precisa: 15% de desconto no plano anual
  *     Por que a IA travou: a política permite até 10%
  *
+ *     Caso: #0B1F
  *     Abrir: https://crm.exemplo.com.br/app/ai/cases?caso=<uuid>
  *
  *     Responder aqui não chega ao cliente — abra o link para responder.
  *
  * Com a opção «Responder casos por este WhatsApp» ligada, a última linha dá
- * lugar às instruções de `RESPONDER <uuid> <resposta ou decisão>` e
- * `PERGUNTAR <uuid> <pergunta ao cliente>` (ver `montarAvisoDeCaso`).
+ * lugar às instruções de resposta — CITAR a mensagem, ou `RESPONDER #0B1F` e
+ * `PERGUNTAR #0B1F` com o código do caso (ver `montarAvisoDeCaso`).
  *
  * ## As decisões, cada uma com o motivo
  *
@@ -52,18 +53,30 @@
  * de propósito. Sem essa linha, a primeira resposta da equipe vai para o vazio
  * e ninguém descobre por quê.
  *
- * **Os comandos levam o id completo.** Com a opção ligada, uma resposta do
- * suporte precisa apontar para o caso exato, e uma pergunta adicional volta ao
- * cliente pelo agente.
+ * **O corpo não leva UUID (#5377).** Ninguém digita 36 caracteres à mão no
+ * celular sem errar — era essa a origem do comando errado. O texto identifica o
+ * caso pelo CÓDIGO CURTO (`codigoCurtoDoCaso`) e a resposta se resolve pela
+ * entrega do aviso que chegou naquele número (`comandoPeloCodigoDoAviso`): o
+ * comando escrito à mão leva o MESMO código que o texto mostra (`RESPONDER
+ * #0B1F …`), e é ele que diz de qual caso é a orientação. Sem o código, dois
+ * avisos abertos no mesmo número faziam a orientação de um encerrar o outro.
  */
 import { tipoDeCasoLabel } from "@/lib/ai/case-copy";
+import { codigoCurtoDoCaso } from "./codigo-curto-do-caso";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
 
 import { TETOS_DO_TEXTO_DO_LEAD, sanitizarTextoDoLead } from "./sanitizar-texto-do-lead";
+import { ROTULO_DE_ANONIMIZADO } from "./rotulo-de-anonimizado";
 
-/** O rótulo que a cascata de LGPD grava no nome do contato anonimizado. */
-export const ROTULO_DE_ANONIMIZADO = "Cliente Anonimizado";
+/**
+ * O rótulo que a cascata de LGPD grava no nome do contato anonimizado.
+ *
+ * Reexportado daqui porque era aqui que ele morava e os chamadores antigos
+ * importam deste caminho; a FONTE agora é `./rotulo-de-anonimizado`, que também
+ * alimenta o cartão da passagem sem arrastar o texto do aviso de caso (#6093).
+ */
+export { ROTULO_DE_ANONIMIZADO };
 
 export interface AvisoDeCaso {
   /** O nome da marca já resolvido por `marcaDaSaida(orgId)`. */
@@ -85,6 +98,8 @@ export interface AvisoDeCaso {
   link: string;
   /** Só ensina comandos quando a organização habilitou o opt-in. */
   respostaWhatsappHabilitada?: boolean;
+  /** Só ensina a citar quando a ingestão da conexão lê a citação (#5257). */
+  citacaoHabilitada?: boolean;
   atualizacao?: { eventId: string; info: string; ask: string };
 }
 
@@ -110,6 +125,11 @@ export function montarAvisoDeCaso(aviso: AvisoDeCaso): string {
   const failSafe = aviso.source === "guardrail_autofallback";
 
   const linhas: string[] = [`🔔 ${aviso.marca}: ${t(aviso.atualizacao ? "atualização do caso esperando você" : "novo caso esperando você")}`, ""];
+
+  // O código curto é a única forma de o texto nomear o caso: o UUID fica de
+  // fora do corpo e continua sendo o que a entrega do aviso guarda.
+  const codigo = codigoCurtoDoCaso(aviso.caseId);
+  if (codigo) linhas.push(`${t("Caso")}: ${codigo}`);
 
   linhas.push(`${t("Tipo")}: ${t(tipoDeCasoLabel(aviso.kind ?? "outro"))}`);
 
@@ -143,12 +163,23 @@ export function montarAvisoDeCaso(aviso: AvisoDeCaso): string {
     if (resposta) linhas.push(`${t("Nova informação do cliente")}: ${resposta}`);
   }
   linhas.push("", `${t("Abrir")}: ${aviso.link}`, "");
-  const ciclo = aviso.atualizacao ? `ATUALIZACAO ${aviso.atualizacao.eventId} ` : "";
   if (aviso.respostaWhatsappHabilitada) {
-    linhas.push(t("Para orientar a IA sem falar diretamente com o cliente, envie:"));
-    linhas.push(`RESPONDER ${aviso.caseId} ${ciclo}<resposta ou decisão>`);
-    linhas.push(t("Para pedir que a IA esclareça algo com o cliente, envie:"));
-    linhas.push(`PERGUNTAR ${aviso.caseId} ${ciclo}<pergunta ao cliente>`);
+    // Citar é o gesto que NÃO tem como errar: o caso vem da mensagem citada.
+    // O comando escrito à mão continua existindo para quem não consegue citar,
+    // e leva o CÓDIGO da linha `Caso:` — é ele que diz de qual caso é a
+    // orientação quando o número tem dois avisos abertos (#5377).
+    if (aviso.citacaoHabilitada) {
+      linhas.push(t("Responda citando esta mensagem, só com a orientação."));
+      linhas.push(t("Para perguntar ao cliente, comece a resposta com ?."));
+    }
+    const instrucao = t(
+      "Sem citação, envie RESPONDER {codigo} e a orientação, ou PERGUNTAR {codigo} e a pergunta ao cliente.",
+    );
+    linhas.push(
+      codigo
+        ? instrucao.split("{codigo}").join(codigo)
+        : t("Sem citação, envie RESPONDER e a orientação, ou PERGUNTAR e a pergunta ao cliente."),
+    );
     linhas.push(t("A IA usa sua orientação e o histórico para continuar o atendimento."));
   } else {
     linhas.push(t("Responder aqui não chega ao cliente — abra o link para responder."));
@@ -197,7 +228,7 @@ export function montarAvisoDeTeste(entrada: {
     "",
     entrada.respostaWhatsappHabilitada
       ? t(
-          "Para orientar a IA, responda ao aviso de um caso com RESPONDER ou PERGUNTAR, o ID do caso e a sua mensagem. Responder a esta mensagem de teste não chega a ninguém.",
+          "Para orientar a IA, responda ao aviso de um caso com RESPONDER ou PERGUNTAR, o código do caso e a sua mensagem. Responder a esta mensagem de teste não chega a ninguém.",
         )
       : t("Responder aqui não chega ao cliente — abra o link para responder."),
   ].join("\n");

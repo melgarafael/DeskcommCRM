@@ -20,9 +20,18 @@ import { CHANNEL_PROVIDER_SOCIAL } from "./capabilities";
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { idiomaDoAviso } from "@/lib/i18n/idioma-do-aviso";
 import { logger } from "@/lib/logger";
 
-import { CANAIS_QUE_RESPONDEM_ANTES, CHANNEL_PROVIDER_DATAFY, CHANNEL_PROVIDER_ZERNIO } from "./capabilities";
+import { ingestTelegramInbound } from "./bot/ingest";
+import { TELEGRAM_SECRET_HEADER, verifyTelegramSecretToken } from "./bot/webhook";
+import {
+  CANAIS_QUE_RESPONDEM_ANTES,
+  CHANNEL_PROVIDER_DATAFY,
+  CHANNEL_PROVIDER_TELEGRAM,
+  CHANNEL_PROVIDER_TWILIO,
+  CHANNEL_PROVIDER_ZERNIO,
+} from "./capabilities";
 import { canalGraphParceiroLigado } from "./graph-parceiro/credentials";
 import { graphPartnerRefsDaSessao } from "./graph-parceiro/session";
 import {
@@ -33,7 +42,12 @@ import {
 import { sincronizarSaudeDaConexao } from "./health";
 import { lerEnvelopeMeta } from "./meta/envelope";
 import { avisarStatusDoModelo, desfechoDoAviso } from "./meta/aviso-do-modelo";
-import { ingestMetaAppContactSync, ingestMetaEcho, ingestMetaInbound } from "./meta/ingest";
+import {
+  ingestMetaAppContactSync,
+  ingestMetaEcho,
+  ingestMetaInbound,
+  type IngestOutcome,
+} from "./meta/ingest";
 import {
   MOTIVO_CONTATO_ANONIMIZADO,
   MOTIVO_TITULAR_APAGADO,
@@ -42,6 +56,15 @@ import {
 } from "./meta/titular-apagado";
 import { parseMetaWebhook } from "./meta/webhook";
 import { samePhone } from "./phone-variants";
+import { ingerirSmsRecebido } from "./sms/ingest";
+import { aplicarAvisoDeStatus } from "./sms/status";
+import {
+  assinaturaDoSmsValida,
+  ehAvisoDeStatus,
+  formularioDoWebhook,
+  lerAvisoDeStatus,
+  lerSmsRecebido,
+} from "./sms/twilio";
 import {
   atualizarEspelhoDoTemplate,
   avisoDoEvento,
@@ -49,6 +72,8 @@ import {
   saudeDoEvento,
 } from "./zernio/avisos";
 import { aplicarEdicaoZernio, ingestZernioInbound } from "./zernio/ingest";
+import { ingestZernioComment } from "./zernio/ingest-comentario";
+import { parseZernioComment } from "./zernio/comentario";
 import { lerEnvelopeZernio } from "./zernio/envelope";
 import {
   parseZernioEdicao,
@@ -76,10 +101,36 @@ export interface InboundWebhookInput {
   headers: Headers;
   /** Segredo já decifrado pela rota, ou null quando não foi possível. */
   secret: string | null;
+  /**
+   * A URL pública EXATA em que o canal entregou este webhook. Só o SMS precisa
+   * dela (#4415): o fornecedor assina a URL junto com o corpo. Quem não tem a
+   * URL (reprocessamento de arquivo) não passa nada, e a conferência do SMS
+   * falha fechado.
+   */
+  urlPublica?: string | null;
+}
+
+/**
+ * Gravações do lote que NÃO entraram.
+ *
+ * Existe porque o desfecho `failed` da ingestão não pode morrer na lista de
+ * `outcomes`: a entrada fechava o arquivo como `processed` e respondia 200, e o
+ * provedor — que leu 200 — não reentregava. A mensagem sumia com o arquivo
+ * dizendo que deu certo (issue #6119).
+ */
+export interface FalhasDeGravacao {
+  /** `etapa: motivo` de cada gravação que não entrou, na ordem do lote. */
+  motivos: string[];
+  /**
+   * Alguma delas é transitória (`lib/waha/falha-transitoria.ts`)? Então repetir
+   * resolve: a entrada pede a reentrega (503). Nenhuma é: repetir não muda nada,
+   * e a entrada arquiva o corpo com o motivo (200).
+   */
+  transitoria: boolean;
 }
 
 export type InboundWebhookOutcome =
-  | { ok: true; body: Record<string, unknown> }
+  | { ok: true; body: Record<string, unknown>; falhas?: FalhasDeGravacao }
   | {
       ok: false;
       /**
@@ -100,15 +151,41 @@ export function acceptsInboundWebhook(provider: string): boolean {
   // O canal Datafy é opcional da instalação: desligado, a entrada dele não
   // existe — nem para quem tem o token de uma sessão gravada antes.
   if (provider === CHANNEL_PROVIDER_DATAFY) return canalGraphParceiroLigado();
-  return provider === CHANNEL_PROVIDER_ZERNIO || provider === CHANNEL_PROVIDER_SOCIAL;
+  return (
+    provider === CHANNEL_PROVIDER_ZERNIO ||
+    provider === CHANNEL_PROVIDER_SOCIAL ||
+    provider === CHANNEL_PROVIDER_TELEGRAM ||
+    provider === CHANNEL_PROVIDER_TWILIO
+  );
 }
 
 /** Authenticate before archiving raw payloads. The handler repeats this guard for non-HTTP callers. */
-export function verifyInboundWebhookSignature(provider: string, raw: string, headers: Headers, secret: string | null): boolean {
+export function verifyInboundWebhookSignature(
+  provider: string,
+  raw: string,
+  headers: Headers,
+  secret: string | null,
+  urlPublica: string | null = null,
+): boolean {
   if (!acceptsInboundWebhook(provider) || !secret || secret.length < MIN_SECRET_LEN) return false;
+  // SMS (#4415): o fornecedor assina a URL + o formulário com a chave da conta,
+  // que é o segredo do webhook desta conexão. Sem a URL não há o que conferir.
+  if (provider === CHANNEL_PROVIDER_TWILIO) {
+    if (!urlPublica) return false;
+    return assinaturaDoSmsValida(secret, urlPublica, formularioDoWebhook(raw), headers.get("x-twilio-signature"));
+  }
   // Cada canal assina do seu jeito; o esquema do Datafy está em `graph-parceiro/webhook`.
   if (provider === CHANNEL_PROVIDER_DATAFY) {
     return verifyGraphPartnerSignature(raw, headers.get(HEADER_ASSINATURA), headers.get(HEADER_TIMESTAMP), secret);
+  }
+  // ─── A EXCEÇÃO DECLARADA: o Telegram não assina o corpo ───────────────────
+  //
+  // Ele manda o `secret_token` que NÓS inventamos no `setWebhook` de volta
+  // no cabeçalho de todo update, comparado em tempo constante
+  // (`verifyTelegramSecretToken`). Autentica a requisição, não o corpo: é
+  // exceção de protocolo deste fornecedor, sem equivalência com um HMAC.
+  if (provider === CHANNEL_PROVIDER_TELEGRAM) {
+    return verifyTelegramSecretToken(headers.get(TELEGRAM_SECRET_HEADER), secret);
   }
   return verifyZernioSignature(raw, headers.get("x-zernio-signature"), secret);
 }
@@ -172,7 +249,14 @@ export async function inboundPayloadBelongsToSession(admin: SupabaseClient, inpu
 }
 
 /** Prefixos de evento que o provedor documenta como SEMPRE trazendo a conta. */
-const EVENTOS_QUE_SEMPRE_TRAZEM_CONTA = ["message.", "whatsapp.template."];
+const EVENTOS_QUE_SEMPRE_TRAZEM_CONTA = [
+  "message.",
+  "whatsapp.template.",
+  // O comentário (#4075): sem `account.id` não há como dizer de QUAL perfil é o
+  // post comentado, e o webhook do provedor é por espaço de trabalho — aceitar
+  // às cegas jogaria o comentário na caixa de outra conta.
+  "comment.",
+];
 
 /** A conta que o provedor diz ter originado o evento — os mesmos três lugares que o parser lê. */
 export function contaDoEventoZernio(rawBody: string): string | null {
@@ -208,6 +292,10 @@ export async function handleInboundWebhook(
       return zernioInbound(admin, input);
     case CHANNEL_PROVIDER_DATAFY:
       return datafyInbound(admin, input);
+    case CHANNEL_PROVIDER_TELEGRAM:
+      return telegramInbound(admin, input);
+    case CHANNEL_PROVIDER_TWILIO:
+      return smsInbound(admin, input);
     default:
       // Token de um canal que não entra por aqui. É configuração trocada, não
       // ataque — mas processar seria ler o payload com o parser errado.
@@ -358,6 +446,24 @@ async function zernioEventoConferido(
     };
   }
   const payload = leitura.envelope;
+
+  // ─── COMENTÁRIO de post (#4075) ──────────────────────────────────────────
+  // Vem ANTES do ramo social porque não é mensagem: o caminho de mensagem
+  // recusaria o payload (`parseSocialMessage` exige `message`), e era assim que
+  // o comentário do cliente sumia com 200 `evento_sem_interesse`.
+  //
+  // A conta já foi conferida por `inboundPayloadBelongsToSession`; aqui só se
+  // grava. `comment.*` entrou em `EVENTOS_QUE_SEMPRE_TRAZEM_CONTA`, então um
+  // comentário sem `account.id` é anomalia e não entra.
+  if (parseZernioComment(payload)) {
+    const resultado = await ingestZernioComment(admin, {
+      organizationId: input.session.organization_id,
+      channelSessionId: input.session.id,
+      payload,
+    });
+    return { ok: true, body: { ...resultado } };
+  }
+
   if (input.session.provider === CHANNEL_PROVIDER_SOCIAL) {
     const result = await ingestSocialInbound(admin, input.session.organization_id, input.session.id, payload);
     return { ok: true, body: { ...result } };
@@ -435,7 +541,14 @@ async function zernioEventoConferido(
       return { ok: true, body: { status: "saude", kind: aviso.kind, desfecho, espelhado } };
     }
 
-    const desfecho = await registrarAviso(admin, input.session.organization_id, aviso);
+    // A Central mostra o texto como foi gravado: o aviso nasce no idioma da
+    // organização (o `aviso` acima, em português, só decidiu o caminho).
+    const idioma = await idiomaDoAviso(admin, input.session.organization_id);
+    const desfecho = await registrarAviso(
+      admin,
+      input.session.organization_id,
+      avisoDoEvento(payload, idioma) ?? aviso,
+    );
     return { ok: true, body: { status: "aviso", kind: aviso.kind, desfecho, espelhado } };
   }
 
@@ -496,6 +609,18 @@ async function datafyInbound(
   const eventos = parseMetaWebhook(leitura.envelope);
   const desfechos: string[] = [];
   const agora = new Date().toISOString();
+  // A política de falha do lote, a MESMA da rota direta da Meta (`anotarFalha`
+  // lá): transitória pede a reentrega, permanente fica arquivada com o motivo.
+  // Antes dela, `failed` só entrava na lista e a entrega fechava como
+  // `processed` com 200 — a mensagem sumia e o arquivo dizia que deu certo
+  // (#6119).
+  let pedirReentrega = false;
+  const falhas: string[] = [];
+  const anotarFalha = (tipo: string, r: IngestOutcome) => {
+    if (r.status !== "failed") return;
+    if (r.transitoria) pedirReentrega = true;
+    falhas.push(`${tipo}: ${r.reason}`);
+  };
   /**
    * A pergunta do apagado a pedido é do LOTE (uma consulta para todos os
    * contatos desta entrega, migration 9321). `undefined` = ainda não perguntou;
@@ -523,6 +648,7 @@ async function datafyInbound(
         channelSessionId: input.session.id,
       });
       desfechos.push(r.status);
+      anotarFalha("mensagem", r);
       continue;
     }
     if (e.kind === "outbound_echo") {
@@ -536,6 +662,7 @@ async function datafyInbound(
         channelSessionId: input.session.id,
       });
       desfechos.push(`eco:${r.status}`);
+      anotarFalha("eco", r);
       continue;
     }
     if (e.kind === "app_contact_sync") {
@@ -567,6 +694,7 @@ async function datafyInbound(
         apagadosDaAgenda ?? undefined,
       );
       desfechos.push(`contato:${r.status}`);
+      anotarFalha("contato", r);
       if (r.status === "ignored" && r.reason === MOTIVO_TITULAR_APAGADO) {
         puladosPorTitularApagado += 1;
       }
@@ -629,5 +757,163 @@ async function datafyInbound(
     });
   }
 
+  // A falha de gravação NÃO se resume a `outcomes`: ela sobe com o desfecho
+  // para a entrada decidir entre pedir a reentrega (transitória) e arquivar o
+  // corpo com o motivo (permanente). Sem isso o lote terminava sempre em
+  // `ok: true` e o arquivo fechava `processed` com a mensagem perdida (#6119).
+  if (falhas.length > 0) {
+    return {
+      ok: true,
+      body: { received: eventos.length, outcomes: desfechos },
+      falhas: { motivos: falhas, transitoria: pedirReentrega },
+    };
+  }
+
   return { ok: true, body: { received: eventos.length, outcomes: desfechos } };
+}
+
+/**
+ * O corpo do 200 que um canal ESPERA no webhook, quando não é o JSON padrão.
+ *
+ * O fornecedor de SMS lê a resposta do webhook como instrução (TwiML): um JSON
+ * ali é entregue, mas vira o aviso 12300 no painel dele a cada mensagem — o
+ * operador abre o painel e vê erro onde não há. A resposta vazia diz "recebido,
+ * não responda nada", e a resposta de verdade sai depois, pelo adapter.
+ *
+ * `null` = o canal aceita o JSON de `ok()`. Mora aqui, e não na rota, porque a
+ * rota não pode perguntar QUAL canal é (invariante 1).
+ */
+export function respostaDeRecebimentoDoCanal(provider: string): { corpo: string; contentType: string } | null {
+  if (provider === CHANNEL_PROVIDER_TWILIO) {
+    return { corpo: '<?xml version="1.0" encoding="UTF-8"?><Response></Response>', contentType: "text/xml; charset=utf-8" };
+  }
+  return null;
+}
+
+/**
+ * SMS recebido (#4415). Confere a assinatura de novo (o handler também serve a
+ * quem não passou pela rota HTTP), lê o formulário pelo Zod, confirma que a
+ * conta e o número são os DESTA conexão, e entrega à ingestão por telefone.
+ */
+async function smsInbound(admin: SupabaseClient, input: InboundWebhookInput): Promise<InboundWebhookOutcome> {
+  if (
+    !verifyInboundWebhookSignature(input.session.provider, input.rawBody, input.headers, input.secret, input.urlPublica ?? null)
+  ) {
+    return { ok: false, code: "unauthorized", message: "bad_signature" };
+  }
+
+  const params = formularioDoWebhook(input.rawBody);
+  if (ehAvisoDeStatus(params)) return smsStatusInbound(admin, input, params);
+
+  const leitura = lerSmsRecebido(params);
+  if (!leitura.ok) {
+    return {
+      ok: false,
+      code: "contrato_violado",
+      message: `payload fora do contrato do canal: ${leitura.campos.join(", ")}`,
+    };
+  }
+  const { sms } = leitura;
+
+  const { data, error } = await admin
+    .from("channel_sessions")
+    .select("twilio_account_sid, phone_number")
+    .eq("organization_id", input.session.organization_id)
+    .eq("id", input.session.id)
+    .maybeSingle();
+  if (error) throw new Error("sms_session_lookup_failed");
+  const sessao = data as { twilio_account_sid: string | null; phone_number: string | null } | null;
+
+  // A chave assina por CONTA: um webhook de outro número da mesma conta,
+  // apontado para esta URL por engano, passaria pela assinatura. Por isso o
+  // número e a conta são conferidos contra a conexão.
+  if (!sessao || sessao.twilio_account_sid !== sms.contaId) {
+    return { ok: true, body: { status: "ignored", reason: "outra_conta" } };
+  }
+  if (!sessao.phone_number || !samePhone(sessao.phone_number, sms.para)) {
+    return { ok: true, body: { status: "ignored", reason: "outro_numero" } };
+  }
+
+  const r = await ingerirSmsRecebido(admin, {
+    organizationId: input.session.organization_id,
+    channelSessionId: input.session.id,
+    sms,
+  });
+  return { ok: true, body: { ...r } };
+}
+
+/**
+ * Aviso de status de um SMS que enviamos (o recibo de entrega). Chega na mesma
+ * URL e com a mesma assinatura do SMS recebido, já conferida por quem chama.
+ * A mesma guarda de conta e número vale aqui, com o número da conexão no
+ * `From`: no aviso, quem enviou fomos nós.
+ */
+async function smsStatusInbound(
+  admin: SupabaseClient,
+  input: InboundWebhookInput,
+  params: Record<string, string>,
+): Promise<InboundWebhookOutcome> {
+  const leitura = lerAvisoDeStatus(params);
+  if (!leitura.ok) {
+    return {
+      ok: false,
+      code: "contrato_violado",
+      message: `aviso de status fora do contrato do canal: ${leitura.campos.join(", ")}`,
+    };
+  }
+  const { aviso } = leitura;
+
+  const { data, error } = await admin
+    .from("channel_sessions")
+    .select("twilio_account_sid, phone_number")
+    .eq("organization_id", input.session.organization_id)
+    .eq("id", input.session.id)
+    .maybeSingle();
+  if (error) throw new Error("sms_session_lookup_failed");
+  const sessao = data as { twilio_account_sid: string | null; phone_number: string | null } | null;
+  if (!sessao || sessao.twilio_account_sid !== aviso.contaId) {
+    return { ok: true, body: { status: "ignored", reason: "outra_conta" } };
+  }
+  if (!sessao.phone_number || !samePhone(sessao.phone_number, aviso.de)) {
+    return { ok: true, body: { status: "ignored", reason: "outro_numero" } };
+  }
+
+  const r = await aplicarAvisoDeStatus(admin, {
+    organizationId: input.session.organization_id,
+    channelSessionId: input.session.id,
+    aviso,
+  });
+  return { ok: true, body: { ...r } };
+}
+
+/**
+ * O bot do Telegram entra por aqui.
+ *
+ * Duas diferenças em relação aos outros canais, e só duas: (1) a prova de
+ * origem é o `secret_token` do cabeçalho, não um HMAC do corpo; (2) o update
+ * pode ser de um chat que não é conversa (canal, grupo de outro robô) — e aí o
+ * desfecho é `ignored`, não erro. O `bot_id` vem da SESSÃO, nunca do corpo.
+ */
+async function telegramInbound(
+  admin: SupabaseClient,
+  input: InboundWebhookInput,
+): Promise<InboundWebhookOutcome> {
+  if (!verifyInboundWebhookSignature(input.session.provider, input.rawBody, input.headers, input.secret)) {
+    return { ok: false, code: "unauthorized", message: "bad_signature" };
+  }
+
+  let payload: unknown;
+  try {
+    payload = JSON.parse(input.rawBody);
+  } catch {
+    return { ok: false, code: "invalid_json", message: "invalid_json" };
+  }
+
+  const resultado = await ingestTelegramInbound(admin, {
+    organizationId: input.session.organization_id,
+    channelSessionId: input.session.id,
+    payload,
+  });
+
+  return { ok: true, body: { ...resultado } };
 }

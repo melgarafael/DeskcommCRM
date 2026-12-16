@@ -127,6 +127,28 @@ describe("aviso de proposta em destaque", () => {
     expect(cartao()).toBeNull();
   });
 
+  it("a lista que chega DEPOIS da montagem é a primeira carga: aviso antigo não vira cartão", async () => {
+    // Na tela de verdade o `useAgentInbox` começa sem resposta (`data`
+    // undefined) e a lista chega um instante depois. Registrar os vistos nessa
+    // hora registrava um conjunto VAZIO, e a lista que chegava em seguida
+    // tinha todo aviso aberto por "novo": o cartão voltava a cada carga de
+    // página enquanto o aviso seguisse aberto (medido na prova de tela do #4510).
+    caixa.data = undefined;
+    const { rerender } = render(<AvisoDePropostaEmDestaque />);
+    expect(cartao()).toBeNull();
+
+    caixa.data = abertos([ANTIGO]);
+    rerender(<AvisoDePropostaEmDestaque />);
+    expect(cartao()).toBeNull();
+
+    // E o aviso que nasce DEPOIS dessa primeira lista continua gritando.
+    caixa.data = abertos([ANTIGO, NOVO]);
+    rerender(<AvisoDePropostaEmDestaque />);
+    expect(await screen.findByTestId("aviso-proposta-destaque")).toHaveTextContent(
+      "Proposta da Ana — Condomínio Alvorada",
+    );
+  });
+
   it("carga seguinte com aviso NOVO mostra o cartão com o título e o destino", async () => {
     caixa.data = abertos([ANTIGO]);
     const { rerender } = render(<AvisoDePropostaEmDestaque />);
@@ -214,18 +236,20 @@ describe("aviso de proposta em destaque", () => {
     expect(cartao()).toBeNull();
   });
 
-  it("no celular o cartão fica ACIMA da barra de abas, pela reserva do rodapé", async () => {
+  it("o cartão fica ACIMA de toda peça do rodapé, pela reserva do rodapé", async () => {
     // `bottom-4` sozinho punha o cartão em cima do "Inbox"/"Mais" da barra de
-    // baixo. A reserva vem da mesma variável que a casca desconta
-    // (`lib/ui/rodape-ocupado.tsx`); acima de md não há barra e fica `bottom-4`.
+    // baixo no celular e, em qualquer largura, em cima do botão do Assistente
+    // do CRM (prova de tela do #6111: o botão ficava inalcançável). A reserva
+    // vem da mesma variável que a casca desconta (`lib/ui/rodape-ocupado.tsx`);
+    // sem peça nenhuma ela vale 0 e o cartão fica a 1rem do fundo, como antes.
     caixa.data = abertos([ANTIGO]);
     const { rerender } = render(<AvisoDePropostaEmDestaque />);
     caixa.data = abertos([ANTIGO, NOVO]);
     rerender(<AvisoDePropostaEmDestaque />);
 
     const c = ((await screen.findByTestId("aviso-proposta-destaque")).getAttribute("class") ?? "").split(/\s+/);
-    expect(c).toContain("max-md:bottom-[calc(var(--rodape-ocupado,0px)+1rem)]");
-    expect(c).toContain("bottom-4");
+    expect(c).toContain("bottom-[calc(var(--rodape-ocupado,0px)+1rem)]");
+    expect(c).not.toContain("bottom-4");
   });
 
   it("o cartão NÃO toca som próprio nem notifica o sistema — quem faz isso é o sino", async () => {

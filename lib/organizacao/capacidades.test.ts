@@ -21,10 +21,31 @@ describe("capacidadesLigadas — só o booleano true liga", () => {
       expect(capacidadesLigadas(s, ["propostas"]), JSON.stringify(s)).toEqual([]);
     }
   });
+  it("a capacidade do produto liga só com settings.catalogo.capacidade === true, sem módulo", () => {
+    expect(capacidadesLigadas({ catalogo: { capacidade: true } }, [])).toEqual(["capacidade_do_produto"]);
+    for (const s of [{ catalogo: { capacidade: false } }, { catalogo: { capacidade: "true" } }, { catalogo: true }, {}, null]) {
+      expect(capacidadesLigadas(s, []), JSON.stringify(s)).toEqual([]);
+    }
+  });
   // Doc 79: com a chave da INSTALAÇÃO desligada, a da empresa não liga nada.
   it("módulo da instalação desligado: a empresa ligada não conta", () => {
     expect(capacidadesLigadas({ proposals: { enabled: true } }, [])).toEqual([]);
     expect(capacidadesLigadas({ proposals: { enabled: true } }, ["banco_externo"])).toEqual([]);
+  });
+});
+
+describe("capacidadesLigadas — hotelaria (módulo de tabela + chave da empresa)", () => {
+  it("settings.hotelaria.ativa === true com o módulo instalado liga a hotelaria", () => {
+    expect(capacidadesLigadas({ hotelaria: { ativa: true } }, ["hotelaria"])).toContain("hotelaria");
+  });
+  it("sem o módulo instalado, a chave da empresa não liga nada", () => {
+    expect(capacidadesLigadas({ hotelaria: { ativa: true } }, [])).not.toContain("hotelaria");
+    expect(capacidadesLigadas({ hotelaria: { ativa: true } }, ["amigo"])).not.toContain("hotelaria");
+  });
+  it("false, 'true' em texto, ausente ou lixo: desligado, sem lançar", () => {
+    for (const s of [{ hotelaria: { ativa: false } }, { hotelaria: { ativa: "true" } }, { hotelaria: true }, {}, null, "x"]) {
+      expect(capacidadesLigadas(s, ["hotelaria"]), JSON.stringify(s)).not.toContain("hotelaria");
+    }
   });
 });
 
@@ -150,5 +171,48 @@ describe("capacidadesDaOrganizacao — o tronco entra pela mesma leitura (#1290)
   it("erro do banco na linha da organização: nenhuma, e a leitura do tronco não relança", async () => {
     const { db } = dbQueDevolve({ data: null, error: { message: "boom" } }, [], true);
     await expect(capacidadesDaOrganizacao(db, "org-1")).resolves.toEqual([]);
+  });
+});
+
+/**
+ * #5348 — a leitura das conversas conduzidas pela equipe gasta IA e manda a
+ * conversa ao provedor. A capacidade nasce desligada e só o booleano `true`
+ * liga; ausência, erro de leitura e lixo desligam (fail-closed).
+ */
+describe("capacidadesLigadas — nota nas conversas da equipe (#5348)", () => {
+  it("só o booleano true liga", () => {
+    expect(capacidadesLigadas({ nota_da_equipe: { enabled: true } }, [])).toEqual([
+      "nota_da_equipe",
+    ]);
+  });
+
+  it("nasce desligada: ausência, false, string, número e lixo não ligam", () => {
+    const casos: unknown[] = [
+      {},
+      { nota_da_equipe: {} },
+      { nota_da_equipe: { enabled: false } },
+      { nota_da_equipe: { enabled: "true" } },
+      { nota_da_equipe: { enabled: 1 } },
+      { nota_da_equipe: "true" },
+      { nota_da_equipe: true },
+      null,
+    ];
+    for (const s of casos) {
+      expect(capacidadesLigadas(s, []), JSON.stringify(s)).toEqual([]);
+    }
+  });
+
+  it("erro ao ler a organização desliga a capacidade (fail-closed)", async () => {
+    const { db } = dbQueDevolve({ data: null, error: { message: "banco fora" } });
+    expect(await capacidadesDaOrganizacao(db, "org-1")).toEqual([]);
+  });
+});
+
+/** #4075 — a conta social conectada é o sinal; não há chave a ligar. */
+describe("capacidadesLigadas — rede social pelo sinal da conexão (#4075)", () => {
+  it("sem conta social conectada, a capacidade não existe; com ela, entra na lista", () => {
+    expect(capacidadesLigadas({}, [])).toEqual([]);
+    expect(capacidadesLigadas({}, [], false, true)).toEqual(["rede_social"]);
+    expect(capacidadesLigadas({}, [], true, true)).toEqual(["telefonia", "rede_social"]);
   });
 });

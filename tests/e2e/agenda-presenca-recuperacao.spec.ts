@@ -165,8 +165,10 @@ async function login(page: Page, email: string) {
   await page.context().clearCookies();
   await page.goto("/login");
   await page.getByLabel(/e-?mail/i).fill(email);
-  await page.getByLabel(/senha/i).fill(password);
-  await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  // O login é anônimo e segue o navegador: no describe em `en-US` ele sai em
+  // inglês desde que o `en` passou a ser servido.
+  await page.getByLabel(/senha|password/i).fill(password);
+  await page.getByRole("button", { name: /^(Entrar|Log in)$/ }).click();
   await page.waitForURL(/\/app(?:\/|$)/, { timeout: 60000 });
 }
 // O radar só pinta as listas depois que a tela busca /api/v1/leads/at-risk, e

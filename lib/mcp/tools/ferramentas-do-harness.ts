@@ -40,6 +40,11 @@ export const FERRAMENTAS_DO_HARNESS: ReadonlyArray<FerramentaDoHarness> = [
       'O agente já envia por conta própria, pelo caminho seguro do sistema — com opt-out e regra anti-ban aplicados. Não há nada a ligar aqui.',
   },
   {
+    id: 'crm_send_material',
+    motivo:
+      'O agente já envia material da empresa pela nativa `send_message` (argumento `material_id`), com os freios de reenvio do turno. Ligar esta tool no atendimento daria ao modelo uma segunda porta de envio para escolher errado.',
+  },
+  {
     id: 'crm_request_human_handoff',
     motivo:
       'O agente já passa a conversa para uma pessoa pelo caminho seguro do sistema, que silencia o automático na hora. Não há nada a ligar aqui.',
@@ -77,8 +82,9 @@ export function motivoDoHarness(id: string): string | null {
  * contexto (`turnoProjeta`). A frase é chave de i18n: mudou aqui, mude as 4 traduções.
  *
  * NÃO é a mesma relação de `EQUIVALENTE_NO_OPERADOR` (entrega-de-capacidade.ts):
- * lá, `update_lead_state` × `crm_update_lead` é troca de dono, não duplicata (a do
- * catálogo faz muito mais), e `search_knowledge` não tem equivalente no Operador.
+ * lá, `crm_move_lead_stage` delega `update_lead_state` à mão nativa do Operador.
+ * `crm_update_lead` edita outros campos e não substitui o estado canônico;
+ * `search_knowledge` não tem equivalente no Operador.
  * A coerência entre as duas é vigiada por
  * tests/unit/duplicata-nativa-some-do-turno-mcp.test.ts.
  */
