@@ -8,12 +8,13 @@
  *    no Inbox) nem em `ConversationTagsEditor.tsx`.
  * 2. As etiquetas renderizadas no editor da conversa saem com `text-xs` (12px),
  *    não com tamanho fixo abaixo do piso.
- * 3. No celular a lista termina ACIMA da faixa do botão flutuante "Nova
- *    conversa": o `InboxLayout` reserva `4.5rem` + área segura no invólucro da
- *    lista. O botão continua `fixed`, com 44px de altura (`h-11` do Button) e
- *    16px do fundo; a reserva de 72px deixa 12px de folga no pior caso de
- *    `--rodape-ocupado`, sem sobreposição com os cartões em 390px. O desktop
- *    não muda: a reserva é `max-md:` e o botão é `md:hidden`.
+ * 3. A folga do botão flutuante "Nova conversa" mora DENTRO da rolagem
+ *    (`ConversationList`, `max-md:pb-[calc(4rem_+_env(...))]`), nunca no
+ *    invólucro da lista no `InboxLayout`. A #5583 (PR #5596) tirou a reserva do
+ *    contêiner porque ali ela vira uma faixa fixa em branco acima da barra de
+ *    baixo; margem ou padding no invólucro traz essa faixa de volta e soma uma
+ *    segunda folga à que já existe. A cerca da #5583 olha a coluna e a raiz da
+ *    lista; esta cobre o terceiro elemento, o invólucro.
  *
  * O jsdom não tem motor de layout; a régua aqui é a classe/estrutura que o
  * Chromium/Safari aplica, do mesmo modo que as cercas de layout do repo.
@@ -94,26 +95,26 @@ describe("piso de 12px nos textos da Ficha do contato e das etiquetas (#6270)", 
   });
 });
 
-describe("o botão Nova conversa não cobre a lista no celular (#6270)", () => {
-  it("o invólucro da lista reserva a faixa do botão só abaixo de md", () => {
+describe("o botão Nova conversa e a folga no fim da lista (#6270, #5583)", () => {
+  it("o invólucro da lista não reserva faixa: a folga fica dentro da rolagem", () => {
     const layout = fonte("components/inbox/InboxLayout.tsx");
-    const reserva = "max-md:mb-[calc(4.5rem_+_env(safe-area-inset-bottom,0px))]";
+    const inicio = layout.indexOf("<ConversationList");
+    expect(inicio, "a ConversationList sumiu do InboxLayout").toBeGreaterThan(-1);
+    const abertura = layout.lastIndexOf("<div", inicio);
+    const involucro = layout.slice(abertura, layout.indexOf(">", abertura) + 1);
 
     expect(
-      layout,
-      "o invólucro da ConversationList não reserva a faixa do botão: a lista volta a passar por baixo dele",
-    ).toContain(`min-h-0 flex-1 overflow-hidden ${reserva}`);
+      involucro,
+      "o invólucro da ConversationList ganhou classe: reserva aqui recria a faixa em branco da #5583",
+    ).toBe('<div className="min-h-0 flex-1 overflow-hidden">');
+    expect(involucro).not.toMatch(/max-md:(?:mb|pb)-/);
 
-    // A reserva é só do celular: em `md` a classe não existe.
-    expect(reserva.startsWith("max-md:")).toBe(true);
-
-    // A conta fecha em 390px: 4.5rem = 72px cobrem os 44px do botão (`h-11`)
-    // + 16px de distância do fundo (`1rem`) e sobram 12px de folga. A área
-    // segura aparece dos dois lados e se cancela; `--rodape-ocupado` já é
-    // descontado da própria grade do Inbox.
-    const reservaEmPx = 4.5 * 16;
-    const ocupadoPeloBotao = 44 + 16;
-    expect(reservaEmPx - ocupadoPeloBotao).toBeGreaterThanOrEqual(12);
+    expect(
+      fonte("components/inbox/ConversationList.tsx"),
+      "a folga do botão saiu da rolagem da lista: o último cartão volta a ficar sob o botão",
+    ).toContain(
+      'className="group/lista flex-1 overflow-y-auto max-md:pb-[calc(4rem_+_env(safe-area-inset-bottom,0px))]"',
+    );
   });
 
   it("o botão continua o mesmo (fixed, 44px, md:hidden) e o desktop não muda", () => {
