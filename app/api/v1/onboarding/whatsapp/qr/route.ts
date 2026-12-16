@@ -1,5 +1,7 @@
 import { loadOnboardingChannel } from "@/lib/channels/onboarding-session";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { aceiteDoRiscoRegistrado, lerConfiguracaoDoAceiteDoRiscoNoQr } from "@/lib/instalacao/aceite-do-risco-no-qr-servidor";
 import { NextResponse } from "next/server";
 import { mfaEmDivida } from "@/lib/auth/server";
 import { requireRole } from "@/lib/auth/require-role";
@@ -39,6 +41,29 @@ export async function GET(req: Request) {
 
   const channel = await loadOnboardingChannel(await createClient(), activeOrg.orgId);
   if (!channel || channel.archived_at) return comIdDaRequisicao(new NextResponse(null, { status: 404 }), req);
+
+  // Aceite do risco (#6286): o onboarding tem porta própria para o QR e usa a
+  // mesma trava das rotas de Conexões. Sem o registro de auditoria desta pessoa
+  // para a sessão do onboarding e a versão atual do texto, a imagem não sai.
+  const admin = createAdminClient();
+  const configuracaoDoAceite = await lerConfiguracaoDoAceiteDoRiscoNoQr(admin);
+  if (configuracaoDoAceite.exigir) {
+    const aceitou = await aceiteDoRiscoRegistrado(admin, {
+      organizationId: activeOrg.orgId,
+      actorUserId: auth.user.id,
+      sessaoId: channel.id,
+      textoHash: configuracaoDoAceite.textoHash,
+    });
+    if (!aceitou)
+      return comIdDaRequisicao(
+        new NextResponse(null, {
+          status: 409,
+          headers: { "x-channel-state": "qr_risk_acceptance_required" },
+        }),
+        req,
+      );
+  }
+
   const sessionName = channel.waha_session_name;
   const upstream = await fetch(
     `${baseUrl}/api/${encodeURIComponent(sessionName)}/auth/qr?format=image`,
