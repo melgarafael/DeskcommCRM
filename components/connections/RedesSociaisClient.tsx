@@ -20,6 +20,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { apiClient } from "@/lib/api/client";
+import { assinaturaTemOsEventos } from "@/lib/channels/social/eventos-do-webhook";
 import { canalDesativado } from "@/lib/channels/desativado";
 import { useT } from "@/hooks/i18n/useT";
 import { ChannelAiAccess } from "./ChannelAiAccess";
@@ -59,6 +60,14 @@ type Account = {
     metadata?: Record<string, unknown> | null;
   } | null;
 };
+/**
+ * Conexão social cuja assinatura de webhook foi criada antes de o CRM passar a
+ * pedir `comment.received`: o provedor não entrega comentário nenhum até o
+ * operador clicar em "Ressincronizar webhook" (#6317).
+ */
+function conexaoSemEventosDeComentario(account: Account): boolean {
+  return account.channel != null && !assinaturaTemOsEventos(account.channel.metadata);
+}
 /**
  * O nome que alguém DIGITOU em Renomear, ou nada. A conexão nasce com
  * `${rede} · ${usuario}` (lib/channels/social/store.ts), e esse nome de nascença
@@ -375,7 +384,7 @@ export function RedesSociaisClient() {
           </Card>
           <div className="grid gap-4 xl:grid-cols-2">
             {state.accounts.map((account) => (
-              <Card key={account.id} className="flex flex-col gap-3 p-4">
+              <Card key={account.id} data-conta={account.id} className="flex flex-col gap-3 p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
@@ -505,6 +514,14 @@ export function RedesSociaisClient() {
                           : t(
                               "O recebimento precisa de atenção. Confira a conexão antes de atender.",
                             )}
+                      </p>
+                    )}
+                    {conexaoSemEventosDeComentario(account) && (
+                      <p
+                        role="note"
+                        className="rounded-md border border-destructive p-3 text-sm text-destructive"
+                      >
+                        {t("Ressincronize o webhook para receber comentários.")}
                       </p>
                     )}
                     <ChannelAiAccess channelId={account.channel.id} phoneTesting={false} socialTesting={account.inbox_supported} />
