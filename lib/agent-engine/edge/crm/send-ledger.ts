@@ -406,7 +406,15 @@ export function supabaseSendLedger(db: SupabaseClient): LedgerStore {
 export const MOTIVO_DO_VETO_DA_TRAVA_DE_REPETICAO =
   "A trava de repetição (anti-ban) segurou este envio: o mesmo texto já saiu {n} vez(es) por este número. Varie o texto antes de reenviar.";
 
-/** O motivo de sempre, para toda causa de não-envio que não é a trava de repetição. */
+/**
+ * Motivo do cancelamento quando o canal exige a janela de 24 h e ela está fechada
+ * (`messaging_window`, código `messaging_window_closed`). Vale para o passo de
+ * texto fixo e para o escrito pela IA; o passo com mídia tem a frase dele.
+ */
+export const MOTIVO_DA_JANELA_DE_24H_FECHADA =
+  "A janela de 24 horas deste canal estava fechada: fora dela só um modelo aprovado pode sair. A mensagem não foi enviada. Use um modelo aprovado neste passo.";
+
+/** O motivo de sempre, para toda causa de não-envio sem motivo próprio. */
 export const MOTIVO_DO_PASSO_SEM_ENVIO =
   "O assistente concluiu este passo sem enviar uma mensagem. Revise o próximo passo.";
 
@@ -435,13 +443,13 @@ function contagemDoVetoDeRepeticao(trace: unknown): number | null {
  * Por que o passo não enviou, quando o `send_ledger` não tem linha para o job.
  *
  * A cadeia `before_send` veta ANTES de gravar no ledger, então o veto da trava
- * de repetição nunca chega ao ramo `status = 'vetoed'` abaixo: o único rastro
+ * de repetição ou da janela de 24 h nunca chega ao ramo `status = 'vetoed'` abaixo: o único rastro
  * dele é a linha em `before_send_traces` (`vetoed_gate`/`vetoed_code`/`trace`),
  * escrita na mesma tentativa. Sem esta leitura, o motivo gravado na inscrição é
  * sempre o genérico — quem abre o follow-up não descobre que houve trava.
  *
- * Devolve `null` para TODA causa que não é a trava de repetição com contagem:
- * o chamador cai no texto de sempre, e nenhuma outra causa muda de motivo.
+ * Devolve `null` para TODA causa que não é a janela de 24 h nem a trava de
+ * repetição com contagem: o chamador cai no texto de sempre, e nenhuma outra causa muda de motivo.
  */
 async function motivoDoVetoDaTrava(db: Queryable, org: string, job: string): Promise<string | null> {
   const { rows } = await db.query<{ vetoed_code: string | null; trace: unknown }>(
@@ -452,6 +460,7 @@ async function motivoDoVetoDaTrava(db: Queryable, org: string, job: string): Pro
     [org, job],
   );
   const linha = rows[0];
+  if (linha?.vetoed_code === "messaging_window_closed") return MOTIVO_DA_JANELA_DE_24H_FECHADA;
   if (linha?.vetoed_code !== "mass_identical") return null;
   const contagem = contagemDoVetoDeRepeticao(linha.trace);
   if (contagem === null) return null;

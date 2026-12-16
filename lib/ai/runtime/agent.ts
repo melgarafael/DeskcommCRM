@@ -65,6 +65,7 @@ import { pickToolsFromMcp, type RuntimeHandoffSignal } from "./tools";
 import { modulosLigados } from "@/lib/instalacao/modulos";
 import { capacidadesDaOrganizacao } from "@/lib/organizacao/capacidades";
 import { serializeSteps } from "./serialize";
+import { getToolByName } from "@/lib/mcp/tools";
 import {
   CHANNEL_SESSION_REF_COLUMNS,
   DEFAULT_CHANNEL_PROVIDER,
@@ -806,7 +807,7 @@ export async function runAgent(input: RunAgentInput): Promise<RunAgentResult> {
       ),
     });
     const latencyMs = Date.now() - startedAt;
-    const trace = serializeSteps(result.steps as never);
+    const trace = serializeSteps(result.steps as never, (nome) => getToolByName(nome)?.redigirParaAuditoria);
 
     // 13) Handoff via tool call?
     if (handoffSignal.triggered) {

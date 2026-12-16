@@ -15,6 +15,13 @@ na raiz do projeto) tiver uma janela de manutenção — `SYSTEM_UPDATE_WINDOW`,
 a tela avisa **"Atualização agendada para 02h00"**, o pedido fica pendente e roda sozinho quando
 a janela abrir. Ele não se perde, e não precisa ser pedido de novo.
 
+Se `SYSTEM_UPDATE_IDLE_MINUTES` estiver definido (por exemplo `30`), a atualização também espera
+até o CRM ficar esse tempo sem uso: mensagens recentes, ações humanas e atendimento em andamento
+(envio na fila ou turno de IA) adiam o início, e o motivo aparece no log do agente e na resposta
+da tela. Se a janela passar sem o pedido iniciar, o agente registra o fato e tenta avisar o
+responsável pelo WhatsApp configurado em `SYSTEM_UPDATE_WHATSAPP_TO` e
+`SYSTEM_UPDATE_WHATSAPP_CHANNEL_ID`, usando o mesmo caminho de envio dos outros avisos do CRM.
+
 ## O que fazer
 
 Entre no seu servidor (o mesmo acesso SSH que você usou pra instalar), vá até a pasta

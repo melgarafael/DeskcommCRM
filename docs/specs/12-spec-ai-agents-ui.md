@@ -209,6 +209,19 @@ Na edição da versão, a seção **Follow-up** expõe controles independentes:
 O PATCH envia somente a propriedade alterada dentro de `followup`; o servidor
 preserva as demais propriedades da versão.
 
+### 3.2.2 Palavras que chamam uma pessoa na hora (`handoff_keywords`)
+
+O campo mostra o aviso: **estas palavras casam por trecho** (`atendente` também
+casa `atendentes`, e qualquer palavra casa dentro de outra) **e também disparam a
+passagem quando quem responde é o menu de um robô do outro lado**. Evite palavras
+que aparecem em menus e saudações automáticas, como `desconto`, `atendente`,
+`responsável` ou `dono`.
+
+O aviso é de tela e de documentação: o casamento por substring e o disparo da
+palavra configurada diante do menu do robô continuam como estão. Aplicar a guarda
+de robô também à palavra configurada é decisão de produto em aberto na issue
+#6233.
+
 ### 3.3 Validações de form (Zod, sincronizadas com Spec 10)
 
 | Campo | Regra | Mensagem |

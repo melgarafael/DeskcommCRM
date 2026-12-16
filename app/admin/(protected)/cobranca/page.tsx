@@ -4,9 +4,11 @@ import { notFound } from "next/navigation";
 import { CopiarLinkDePagamento } from "@/components/admin/cobranca/CopiarLinkDePagamento";
 import { requirePlatformAdmin } from "@/lib/auth/requirePlatformAdmin";
 import { toleranciaDias } from "@/lib/cobranca/configuracao";
+import { relatorioDasIndicacoes } from "@/lib/cobranca/indicacao";
 import { ROTULO_DO_ERRO, ROTULO_DO_ESTADO } from "@/lib/cobranca/rotulos";
 import { leituraAtrasada, lerVisaoGeral, montarChecklist } from "@/lib/cobranca/visao-geral";
 import type { ErroDeLeitura, EstadoDaAssinatura } from "@/lib/cobranca/vocabulario";
+import { env } from "@/lib/env";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { moduloLigado } from "@/lib/instalacao/modulos";
@@ -16,6 +18,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { AbasDaCobranca } from "./_abas";
 import { ABAS_DA_COBRANCA, type AbaDaCobranca } from "./_abas-lista";
 import { ConexaoDaCobranca } from "./_conexao";
+import { IndicacoesDaCobranca } from "./_indicacoes";
 import { PlanosDaInstalacao, type PlanoDaTela } from "./_planos";
 import { ReguaDaCobranca } from "./_regua";
 import { FaixaDoModoDeTeste, VisaoGeral } from "./_visao-geral";
@@ -57,7 +60,7 @@ export default async function CobrancaPage({ searchParams }: { searchParams: Pro
   const { aba } = await searchParams;
   const inicial: AbaDaCobranca = ABAS_DA_COBRANCA.find((a) => a === aba) ?? "visao-geral";
 
-  const [planos, clientes, visao, tolerancia] = await Promise.all([
+  const [planos, clientes, visao, tolerancia, indicacoes] = await Promise.all([
     admin.from("cobranca_planos").select(COLUNAS_DO_PLANO).order("nome"),
     admin
       .from("organizations")
@@ -67,6 +70,7 @@ export default async function CobrancaPage({ searchParams }: { searchParams: Pro
       .order("display_name"),
     lerVisaoGeral(admin),
     toleranciaDias(),
+    relatorioDasIndicacoes(admin),
   ]);
   if (planos.error || clientes.error) {
     throw new Error(`cobrança: leitura falhou (${planos.error?.code ?? clientes.error?.code})`);
@@ -143,6 +147,13 @@ export default async function CobrancaPage({ searchParams }: { searchParams: Pro
           regua: <ReguaDaCobranca tolerancia={tolerancia} />,
           planos: <PlanosDaInstalacao planos={lista} />,
           clientes: clientesDaTela,
+          indicacoes: (
+            <IndicacoesDaCobranca
+              indicacoes={indicacoes}
+              base={env.NEXT_PUBLIC_APP_URL ?? ""}
+              idioma={idioma}
+            />
+          ),
         }}
       />
     </div>
