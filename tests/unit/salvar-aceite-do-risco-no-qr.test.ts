@@ -79,6 +79,7 @@ it("sem linha em platform_config, a opção nasce desligada com o texto padrão"
     exigir: false,
     texto: TEXTO_PADRAO_ACEITE_DO_RISCO_NO_QR,
     textoHash: hashDoTextoDoAceite(TEXTO_PADRAO_ACEITE_DO_RISCO_NO_QR),
+    lida: true,
   });
 });
 

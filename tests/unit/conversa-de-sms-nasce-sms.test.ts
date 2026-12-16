@@ -6,8 +6,10 @@
  * conexão (SMS recebido, automação, lembrete da agenda, envio por telefone,
  * campanha), e gravava 'whatsapp' fixo. Este teste lê o que o banco INSTALA —
  * a ÚLTIMA definição no baseline, como manda a doutrina de migrations — e
- * confere que a migration 9732 traz o mesmo corpo. A prova contra um Postgres
- * de verdade é do `test:db`.
+ * confere que a ÚLTIMA migration que a define (em ordem de nome, a ordem em que
+ * a CLI aplica) traz o mesmo corpo. Fixar a 9732 aqui reprovava toda migration
+ * posterior que recriasse a função mantendo o SMS (#4062). A prova contra um
+ * Postgres de verdade é do `test:db`.
  */
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -25,8 +27,14 @@ function ultimaDefinicao(sql: string): string {
 
 describe("conversa de SMS nasce sms", () => {
   const baseline = readFileSync(join(RAIZ, "supabase", "baseline.sql"), "utf8");
-  const arquivo = readdirSync(join(RAIZ, "supabase", "migrations")).find((n) => /_9732_canal_de_sms\.sql$/.test(n));
-  const migration = readFileSync(join(RAIZ, "supabase", "migrations", arquivo ?? "inexistente"), "utf8");
+  const pasta = join(RAIZ, "supabase", "migrations");
+  const migration =
+    readdirSync(pasta)
+      .filter((n) => n.endsWith(".sql"))
+      .sort()
+      .map((n) => readFileSync(join(pasta, n), "utf8"))
+      .filter((sql) => sql.includes(ASSINATURA))
+      .at(-1) ?? "";
 
   it("a definição que o banco instala tira o canal da conexão, e SMS vira 'sms'", () => {
     const corpo = ultimaDefinicao(baseline);

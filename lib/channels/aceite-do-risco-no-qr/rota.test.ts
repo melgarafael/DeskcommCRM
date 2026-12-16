@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   request: vi.fn(),
   fetch: vi.fn(),
   loadOnboarding: vi.fn(),
+  logError: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: h.role }));
@@ -19,6 +20,9 @@ vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: h.support }))
 vi.mock("@/lib/supabase/server", () => ({ createClient: h.createClient }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: h.createAdmin }));
 vi.mock("@/lib/audit", () => ({ audit: h.audit }));
+vi.mock("@/lib/logger", () => ({
+  logger: { error: h.logError, warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
+}));
 vi.mock("@/lib/channels/pairing-code", async (original) => ({
   ...(await original<typeof PairingModule>()),
   requestChannelPairingCode: h.request,
@@ -50,6 +54,7 @@ type Linha = Record<string, unknown>;
 let configuracao: Array<{ chave: string; valor: string }>;
 let auditorias: Linha[];
 let sessaoExiste: boolean;
+let leituraDaConfiguracaoFalha: boolean;
 
 function definirConfiguracao(exigir: boolean, texto = TEXTO) {
   configuracao = [
@@ -98,6 +103,11 @@ function adminDeMentira() {
           return Promise.resolve({ data: null, error: null });
         },
         then(resolver: (valor: unknown) => unknown, rejeitar?: (erro: unknown) => unknown) {
+          if (tabela === "platform_config" && leituraDaConfiguracaoFalha)
+            return Promise.resolve({ data: null, error: { message: "banco indisponível" } }).then(
+              resolver,
+              rejeitar,
+            );
           const fonte =
             tabela === "platform_config"
               ? configuracao
@@ -186,6 +196,7 @@ beforeEach(() => {
   configuracao = [];
   auditorias = [];
   sessaoExiste = true;
+  leituraDaConfiguracaoFalha = false;
   process.env.WAHA_API_BASE_URL = "https://transporte.invalido";
   process.env.WAHA_API_KEY = "chave-de-teste";
   vi.stubGlobal("fetch", h.fetch);
@@ -347,5 +358,51 @@ describe("aceite do risco do pareamento por QR (#6286)", () => {
 
     expect(resposta.status).toBe(200);
     expect(h.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("configuração que não pôde ser lida fecha: as portas respondem 503 e nada é entregue", async () => {
+    leituraDaConfiguracaoFalha = true;
+
+    const qr = await chamarQr();
+    expect(qr.status).toBe(503);
+    expect(await qr.json()).toMatchObject({ error: { code: "unavailable" } });
+
+    const codigo = await chamarCodigo();
+    expect(codigo.status).toBe(503);
+    expect(await codigo.json()).toMatchObject({ error: { code: "unavailable" } });
+
+    const onboarding = await chamarQrDoOnboarding();
+    expect(onboarding.status).toBe(503);
+    expect(await onboarding.json()).toMatchObject({ error: { code: "unavailable" } });
+
+    // A rota do aceite não afirma "não exige" sobre uma configuração que não leu.
+    const aceite = await chamarAceite();
+    expect(aceite.status).toBe(503);
+    expect(await aceite.json()).toMatchObject({ error: { code: "unavailable" } });
+
+    expect(h.fetch).not.toHaveBeenCalled();
+    expect(h.request).not.toHaveBeenCalled();
+    expect(h.audit).not.toHaveBeenCalled();
+    expect(h.logError).toHaveBeenCalledWith(
+      expect.stringContaining("platform_config"),
+      expect.objectContaining({ erro: "banco indisponível" }),
+    );
+  });
+
+  it("controle: configuração lida, com a exigência ausente, segue o fluxo de hoje nas três portas", async () => {
+    // Um Response por chamada: o corpo só pode ser lido uma vez, e aqui o QR sai duas.
+    h.fetch.mockImplementation(
+      async () => new Response("imagem-falsa", { status: 200, headers: { "content-type": "image/png" } }),
+    );
+    const qr = await chamarQr();
+    expect(qr.status).toBe(200);
+    const codigo = await chamarCodigo();
+    expect(codigo.status).toBe(200);
+    const onboarding = await chamarQrDoOnboarding();
+    expect(onboarding.status).toBe(200);
+
+    expect(h.fetch).toHaveBeenCalledTimes(2);
+    expect(h.request).toHaveBeenCalledTimes(1);
+    expect(h.logError).not.toHaveBeenCalled();
   });
 });

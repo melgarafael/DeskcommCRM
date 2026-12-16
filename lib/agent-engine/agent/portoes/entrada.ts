@@ -21,9 +21,32 @@ import { janelaDeEnvioAberta, proximaAberturaDaJanela } from '../../pacing/engin
 import { loadChannelKnobs } from '../../pacing/store';
 import { carimboExigido, claimOfJob } from '../../queue/claim';
 import { rescheduleJob } from '../../queue/queue';
+import { registrarRetornoNaoEnviado } from '../human-cases';
 import { isLeadInHandoff } from '../human-handoff';
 import { JobSettledError } from '../job-settled-error';
 import type { TurnoNoPortao } from './atendimento';
+
+// A resposta que uma pessoa escreveu na tela do caso (`case_reply_turn`) para nos
+// mesmos portões, mas com o caso já fechado como respondido: sem este rastro, quem
+// respondeu acha que o cliente foi avisado. Vai para a linha do tempo do caso, no
+// registro da #5336. No-op para os outros turnos. Nunca lança: o portão da lista roda
+// dentro de um `try` que segue o turno, e uma nota que falhe não pode liberar o envio.
+async function registrarNoCaso(
+  turno: Pick<TurnoNoPortao, 'pool' | 'job' | 'tenantId' | 'log'>,
+  motivo: string,
+): Promise<void> {
+  const { pool, job, tenantId, log } = turno;
+  const casoId = job.payload?.case_id;
+  if (job.kind !== 'case_reply_turn' || typeof casoId !== 'string') return;
+  try {
+    await registrarRetornoNaoEnviado(pool, tenantId, casoId, motivo);
+  } catch (err) {
+    log.warn('retorno do caso não enviado e sem rastro na linha do tempo', {
+      case_id: casoId,
+      error: (err instanceof Error ? err.message : String(err)).slice(0, 160),
+    });
+  }
+}
 
 // F4-06 (acceptance 2): lead em handoff humano → NO-OP no INÍCIO do turno, antes de
 // qualquer chamada de modelo/CRM. O bot silenciou (bot_silenced_until='infinity', cache
@@ -39,6 +62,10 @@ export async function pessoaNaConversa(
     // #5593: a mensagem do cliente fica pendente; a devolução ao automático a
     // responde (lib/escalacao/retomada-ao-devolver.ts). No-op fora do inbound.
     await marcarPendenciaNaPausa(pool, job);
+    await registrarNoCaso(
+      turno,
+      'a conversa está com uma pessoa da equipe e a IA não escreve nela. Responda ao cliente pela conversa.',
+    );
     return true;
 }
 
@@ -76,6 +103,10 @@ export async function foraDaListaDeTeste(
           kind: job.kind,
           motivo: elegib.motivo,
         });
+        await registrarNoCaso(
+          turno,
+          'a IA não está liberada para atender este contato. Responda ao cliente pela conversa.',
+        );
         return 'sai';
       }
     }
