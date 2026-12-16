@@ -34,8 +34,13 @@ import { requireRole } from "@/lib/auth/require-role";
 import { ARCHIVED_AT, queryTolerantToMissingArchived } from "@/lib/channels/archived";
 import { CODIGO_NUMERO_RESTRITO, restricaoQuePedeConfirmacao } from "@/lib/channels/restricao-na-reconexao";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { comIdDaRequisicao } from "@/lib/api/wrappers";
+import {
+  aceiteDoRiscoRegistrado,
+  lerConfiguracaoDoAceiteDoRiscoNoQr,
+} from "@/lib/instalacao/aceite-do-risco-no-qr-servidor";
 
 export const dynamic = "force-dynamic";
 
@@ -131,6 +136,35 @@ export async function GET(
       ),
       _req,
     );
+  }
+
+  // Aceite do risco (#6286): a trava mora AQUI, não só na caixa da tela. Quem
+  // chamar esta rota direto (ou renderizar o `<img>` sem a caixa) recebe 409
+  // enquanto não existir, para esta pessoa, organização, sessão e versão do
+  // texto, um `channel.qr_risk_accepted` gravado no log de auditoria. A opção
+  // desligada (padrão) não consulta nada e o fluxo é o de antes.
+  const configuracaoDoAceite = await lerConfiguracaoDoAceiteDoRiscoNoQr(createAdminClient());
+  if (configuracaoDoAceite.exigir) {
+    const aceitou = await aceiteDoRiscoRegistrado(createAdminClient(), {
+      organizationId: activeOrg.orgId,
+      actorUserId: auth.user.id,
+      sessaoId: id,
+      textoHash: configuracaoDoAceite.textoHash,
+    });
+    if (!aceitou) {
+      return comIdDaRequisicao(
+        NextResponse.json(
+          {
+            error: {
+              code: "qr_risk_acceptance_required",
+              message: t("É preciso aceitar o aviso de risco antes de mostrar o QR Code."),
+            },
+          },
+          { status: 409, headers: { "x-channel-state": "qr_risk_acceptance_required" } },
+        ),
+        _req,
+      );
+    }
   }
 
   const baseUrl = process.env.WAHA_API_BASE_URL;

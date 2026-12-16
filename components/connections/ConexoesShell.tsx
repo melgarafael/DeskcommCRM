@@ -17,6 +17,7 @@ import { TemplatesParceiroClient } from "./TemplatesParceiroClient";
 import { TelefoniaClient } from "./TelefoniaClient";
 import { useT } from "@/hooks/i18n/useT";
 import { rotaDeTemplates } from "@/lib/channels/templates-fonte";
+import type { AceiteDoRiscoNoQrNaTela } from "@/lib/instalacao/aceite-do-risco-no-qr";
 
 /**
  * Conexões — TODOS os canais em um lugar só.
@@ -54,10 +55,12 @@ export function ConexoesShell({
   bot = null,
   sms = false,
   chat = null,
+  aceiteDoRiscoNoQr,
 }: {
   wahaConfigured: boolean;
   wacallsConfigured: boolean;
   podeCriarAgenteDeVoz: boolean;
+  aceiteDoRiscoNoQr?: AceiteDoRiscoNoQrNaTela;
   /**
    * O canal parceiro que espelha a Cloud API (recorte do #1130) é OPCIONAL DA
    * INSTALAÇÃO e nasce desligado (decisão do dono, doc 54). `null` = a
@@ -163,8 +166,11 @@ export function ConexoesShell({
         {/* `?qr=<id>` abre o pareamento direto: é o destino da faixa de conexão
             caída quando o estado é SCAN_QR_CODE — o clique que diz "Escanear o
             QR" tem que mostrar o QR, não a lista. */}
-        <ConnectionsClient wahaConfigured={wahaConfigured} qrInicial={qrDaUrl(params.get("qr"))}
+        <ConnectionsClient
+          wahaConfigured={wahaConfigured}
+          qrInicial={qrDaUrl(params.get("qr"))}
           aoFecharQrInicial={() => irPara(aba, sub)}
+          aceiteDoRiscoNoQr={aceiteDoRiscoNoQr}
         />
       </TabsContent>
 

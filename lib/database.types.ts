@@ -11235,6 +11235,7 @@ export type Database = {
           latency_ms: number | null;
           legacy_invocation_id: string | null;
           model: string;
+          motivo_da_queda: string | null;
           organization_id: string;
           origem_da_escolha: string | null;
           output_tokens: number;
@@ -11269,6 +11270,7 @@ export type Database = {
           latency_ms?: number | null;
           legacy_invocation_id?: string | null;
           model: string;
+          motivo_da_queda?: string | null;
           organization_id: string;
           origem_da_escolha?: string | null;
           output_tokens?: number;
@@ -11302,6 +11304,7 @@ export type Database = {
           latency_ms?: number | null;
           legacy_invocation_id?: string | null;
           model?: string;
+          motivo_da_queda?: string | null;
           organization_id?: string;
           origem_da_escolha?: string | null;
           output_tokens?: number;
