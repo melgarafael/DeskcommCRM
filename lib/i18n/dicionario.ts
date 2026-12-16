@@ -13885,6 +13885,24 @@ export const DICIONARIO: Traducoes = {
   "Sem anúncio": { es: "Sin anuncio" },
   "Nenhum contato novo no período.": { es: "Ningún contacto nuevo en el período." },
   "Erro ao carregar os contatos novos.": { es: "Error al cargar los contactos nuevos." },
+  // #6316 — conversão por anúncio e campanha no mesmo cartão.
+  "Conversão por anúncio e campanha": { es: "Conversión por anuncio y campaña" },
+  "Por anúncio": { es: "Por anuncio" },
+  "Por campanha": { es: "Por campaña" },
+  "Sem campanha": { es: "Sin campaña" },
+  "Taxa de conversão": { es: "Tasa de conversión" },
+  "Propostas: contatos com negócio criado no período. Vendas: contatos com negócio ganho fechado no período. Conversão = vendas ÷ contatos.": {
+    es: "Propuestas: contactos con negocio creado en el período. Ventas: contactos con negocio ganado cerrado en el período. Conversión = ventas ÷ contactos.",
+  },
+  "O anúncio é o primeiro toque do contato; a tela do Google Ads conta pela origem de cada negócio, então os números podem diferir.": {
+    es: "El anuncio es el primer contacto con la persona; la pantalla de Google Ads cuenta por el origen de cada negocio, así que los números pueden diferir.",
+  },
+  "O período tem {total} negócios; este relatório lê no máximo {limite} negócios. Escolha um período menor.": {
+    es: "El período tiene {total} negocios; este informe lee como máximo {limite} negocios. Elige un período más corto.",
+  },
+  "O período tem mais negócios do que este relatório consegue medir; leia no máximo {limite} negócios. Escolha um período menor.": {
+    es: "El período tiene más negocios de los que este informe puede medir; lee como máximo {limite} negocios. Elige un período más corto.",
+  },
   "Janela de {dias} dias: o relatório de contatos novos cobre no máximo {maximo} dias.": {
     es: "Ventana de {dias} días: el informe de contactos nuevos cubre como máximo {maximo} días.",
   },
