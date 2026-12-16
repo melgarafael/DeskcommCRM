@@ -14,6 +14,7 @@ import { nomeDoCanal } from "@/lib/channels/estado";
 import { useTelefoneExemplo } from "@/hooks/contacts/useTelefoneExemplo";
 import { useT } from "@/hooks/i18n/useT";
 import { ChannelAiAccess } from "./ChannelAiAccess";
+import { UsoDoSmsNoMes } from "./UsoDoSmsNoMes";
 
 /**
  * Conectar um número de SMS (#4415).
@@ -216,6 +217,8 @@ export function CanalSmsClient() {
           <ParaColar rotulo={t("URL do webhook")} valor={estado.webhook_url} />
         </Card>
       )}
+
+      {conectado && <UsoDoSmsNoMes />}
     </div>
   );
 }

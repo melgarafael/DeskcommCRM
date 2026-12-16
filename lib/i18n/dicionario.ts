@@ -24595,6 +24595,16 @@ export const DICIONARIO: Traducoes = {
   "O número já foi apontado para cá ao conectar. Se ele estiver num Messaging Service, cole a URL abaixo na integração do serviço, ou escolha “Defer to sender's webhook”.": {
     es: "El número ya se apuntó aquí al conectarlo. Si está en un Messaging Service, pega la URL de abajo en la integración del servicio, o elige “Defer to sender's webhook”.",
   },
+  "Uso de SMS neste mês": { es: "Uso de SMS este mes" },
+  "O que a conta de SMS cobrou no mês, pelo painel dela. O total é da conta inteira: se ela atende outros números, eles entram na soma.": { es: "Lo que la cuenta de SMS cobró en el mes, según su panel. El total es de toda la cuenta: si atiende otros números, también entran en la suma." },
+  "Consultando a conta de SMS…": { es: "Consultando la cuenta de SMS…" },
+  "Não foi possível ler o uso na conta de SMS agora. Tente de novo mais tarde.": { es: "No fue posible leer el uso en la cuenta de SMS ahora. Inténtalo de nuevo más tarde." },
+  "SMS enviados e recebidos": { es: "SMS enviados y recibidos" },
+  "Fotos (MMS)": { es: "Fotos (MMS)" },
+  "Taxas das operadoras": { es: "Tasas de las operadoras" },
+  "Registro de remetente (A2P)": { es: "Registro de remitente (A2P)" },
+  "Cada SMS longo é cobrado por parte (160 caracteres, ou 70 com emoji ou acento): o valor já inclui as partes, e a contagem é de mensagens.": { es: "Cada SMS largo se cobra por parte (160 caracteres, o 70 con emoji o tilde): el valor ya incluye las partes, y el conteo es de mensajes." },
+  "Atualizado em {data}.": { es: "Actualizado el {data}." },
 
   // ─── motivo do cancelamento do follow-up (#4428) ──────────────────────────
   // O motivo da inscrição é gravado como TEXTO e mostrado pelo Dossiê via `t()`
