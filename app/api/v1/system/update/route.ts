@@ -40,6 +40,7 @@ import {
   supportsForcedUpdate,
 } from "@/lib/system/runtime-identity";
 import { ehVersaoPublicada, isRunStale } from "@/lib/system/update-run";
+import { MOTIVO_FORA_DA_JANELA, textoDoMotivoDeEspera } from "@/lib/system/espera-de-atualizacao";
 
 export const dynamic = "force-dynamic";
 
@@ -56,6 +57,24 @@ const RUN_IN_PROGRESS_MESSAGE = "Já existe uma atualização em andamento.";
  */
 const MENSAGEM_AGUARDANDO_JANELA =
   "A atualização está agendada para a janela de manutenção. O pedido continua de pé e é executado quando a janela abrir — aguardar não o cancela.";
+
+const MENSAGEM_AGUARDANDO_SEM_USO =
+  "A atualização está aguardando o CRM ficar sem uso. O pedido continua de pé — aguardar não o cancela.";
+
+/** O código que o agente registrou em `log_tail` enquanto o pedido espera (#5562). */
+function codigoRegistradoNaEspera(logTail: string | null | undefined): string {
+  const prefixo = "Aguardando: ";
+  if (!logTail || !logTail.startsWith(prefixo)) return "";
+  return logTail.slice(prefixo.length).trim();
+}
+
+/** Espera por uso não fala em janela: a janela pode estar aberta agora. */
+function mensagemDeEspera(logTail: string | null | undefined): string {
+  const codigo = codigoRegistradoNaEspera(logTail);
+  if (!codigo) return MENSAGEM_AGUARDANDO_JANELA;
+  const base = codigo === MOTIVO_FORA_DA_JANELA ? MENSAGEM_AGUARDANDO_JANELA : MENSAGEM_AGUARDANDO_SEM_USO;
+  return `${base} Motivo: ${textoDoMotivoDeEspera(codigo)}.`;
+}
 
 const SEM_FALHA_PARA_DESFAZER = "Não há nenhuma atualização com falha para desfazer agora.";
 const SEM_FALHA_PARA_FORCAR = "Não há nenhuma atualização com falha para forçar agora.";
@@ -271,7 +290,7 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   const { data: running } = await db
     .from("system_update_runs")
-    .select("id, status, dispatched_at, scheduled_for")
+    .select("id, status, dispatched_at, scheduled_for, log_tail")
     .eq("status", "dispatched")
     .order("dispatched_at", { ascending: false })
     .limit(1)
@@ -300,7 +319,11 @@ export async function POST(req: NextRequest): Promise<Response> {
           dispatched_at: running.dispatched_at,
           scheduled_for: running.scheduled_for,
         });
-        return fail("state_conflict", MENSAGEM_AGUARDANDO_JANELA, 409);
+        return fail(
+          "state_conflict",
+          mensagemDeEspera((running as { log_tail?: string | null }).log_tail),
+          409,
+        );
       }
       return fail("state_conflict", RUN_IN_PROGRESS_MESSAGE, 409);
     }

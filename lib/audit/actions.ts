@@ -604,6 +604,12 @@ export const AUDIT_ACTIONS = [
   // Rodada do cron que devolve ao agente o handoff parado além do prazo da
   // organização — só quando devolveu (ou falhou) alguma.
   "conversation.handoff_auto_return_run",
+  // Rodada do cron `nota-da-equipe` (#5348) que gravou nota em conversa
+  // conduzida pela equipe, ou falhou. Metadata só com contagens.
+  "lead.nota_da_equipe_run",
+  // A chave por empresa da mesma rotina (#5348): liga/desliga a leitura que
+  // gasta IA. Nasce desligada.
+  "settings.nota_da_equipe_updated",
   // A devolução AO RODÍZIO (issue #2985, fatia 1): a conversa que o rodízio
   // entregou e ninguém respondeu volta para a fila, e a pessoa fica fora dela
   // por 24 h. O par é o mesmo do handoff acima: uma linha por conversa devolvida
@@ -647,6 +653,7 @@ export const AUDIT_ACTIONS = [
   "pipeline.negocios_removidos",
   "system.update_requested",
   "system.update_finished",
+  "system.update_window_missed",
   // IA 360 · wave 2 — o retorno agendado deixou de ser exclusividade do motor e
   // virou capacidade configurável. `followup_enrollment.*` é o motor de FLUXOS;
   // estas duas são a PROMESSA avulsa (cron_jobs), que é outra coisa e precisava
@@ -1906,6 +1913,10 @@ export const AUDIT_ACTIONS = [
   // do número novo chegou a voltar a zero: é a pergunta "por que este número
   // começou a prospectar no primeiro dia?" respondida sem abrir o histórico.
   "channel.numero_trocado",
+  // #6286 — a pessoa leu e aceitou o aviso de risco antes de mostrar o QR ou o
+  // código de pareamento. Topo: ator, organização e a sessão de canal em
+  // `resource_id`; metadata: o texto aceito e a versão (SHA-256) dele.
+  "channel.qr_risk_accepted",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

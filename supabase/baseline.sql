@@ -9546,6 +9546,12 @@ alter table public.channel_sessions
   add column if not exists telegram_bot_id text,
   add column if not exists telegram_token_encrypted bytea;
 
+-- twilio (migration 9732, canal de SMS — issue #4415) — colunas do fornecedor de
+-- SMS, nullable e antes das constraints que as referenciam.
+alter table public.channel_sessions
+  add column if not exists twilio_phone_number_sid text,
+  add column if not exists twilio_account_sid text;
+
 -- webchat (migration 9471, chat no site — Spec 36 F1): a chave pública e as origens
 -- nascem ANTES das constraints abaixo. A função das origens também, porque o CHECK
 -- de `webchat_allowed_origins` a referencia.
@@ -9581,11 +9587,9 @@ alter table public.channel_sessions
 
 alter table public.channel_sessions
   add constraint channel_sessions_provider_check
-  -- 'wacalls' (0233), 'zernio_social' (0368), 'datafy' (0387) e 'telegram'
-  -- (9342) somados AQUI — UM bloco só por constraint (não duplicar drop+add
-  -- por migration).
-  -- 'webchat' (9471, chat no site) somado aqui também.
-  check (provider = any (array['waha'::text, 'meta_cloud'::text, 'zernio'::text, 'wacalls'::text, 'zernio_social'::text, 'datafy'::text, 'telegram'::text, 'webchat'::text]));
+  -- 'wacalls' (0233), 'zernio_social' (0368), 'datafy' (0387), 'telegram'
+  -- (9342), 'webchat' (9471) e 'twilio' (9732) somados AQUI — UM bloco só.
+  check (provider = any (array['waha'::text, 'meta_cloud'::text, 'zernio'::text, 'wacalls'::text, 'zernio_social'::text, 'datafy'::text, 'telegram'::text, 'twilio'::text, 'webchat'::text]));
 end
 $x$;
 
@@ -9605,6 +9609,8 @@ alter table public.channel_sessions
     (provider = 'datafy'     and datafy_phone_number_id is not null) or
     -- Bot do Telegram (migration 9342): endereça pelo id do robô.
     (provider = 'telegram'   and telegram_bot_id      is not null) or
+    -- SMS (migration 9732): endereça pelo id do número no fornecedor.
+    (provider = 'twilio'     and twilio_phone_number_sid is not null) or
     -- Chat no site (9471): endereça pela chave pública do widget.
     (provider = 'webchat'    and webchat_public_key   is not null)
   );
@@ -14855,6 +14861,9 @@ alter table public.webhook_events_log
 alter table public.webhook_events_log
   add constraint webhook_events_log_provider_check check (provider in (
     'waha', 'nuvemshop', 'generic', 'meta_cloud', 'zernio', 'datafy',
+    -- (migration 9732) o SMS: a rota genérica de canal arquiva o corpo cru
+    -- com o provider da sessão antes de conferir a assinatura.
+    'twilio',
     -- (migration 0601) os provedores de cobrança do revendedor. A linha deles
     -- nasce com organization_id nulo e corpo {id,type}: é ponteiro, nunca o
     -- corpo do provedor, e fica invisível ao tenant pela própria policy.
@@ -35724,7 +35733,7 @@ do $x$
 begin
 alter table public.conversations drop constraint if exists conversations_channel_check;
 alter table public.conversations add constraint conversations_channel_check
-  check (channel in ('whatsapp', 'instagram', 'facebook', 'telegram', 'webchat', 'tiktok'));
+  check (channel in ('whatsapp', 'instagram', 'facebook', 'telegram', 'sms', 'webchat', 'tiktok'));
 end
 $x$;
 
@@ -88754,6 +88763,958 @@ grant execute on function public.fn_upsert_wa_contact(uuid, text, text, text, te
 
 notify pgrst, 'reload schema';
 
+-- ---- canal de SMS: o canal da conversa vem da conexão (migration 9732, #4415) ----
+-- A PRIMEIRA metade do espelho da 9732. Fica DEPOIS do apêndice da 9664 (que
+-- reescreveu esta função com a leitura antes do INSERT e gravava 'whatsapp'
+-- fixo) e ANTES da VARREDURA anon, que proíbe create function depois dela. É a
+-- ÚLTIMA definição de `fn_upsert_wa_conversation` no arquivo: o corpo da 9664
+-- inteiro, mais o canal tirado da conexão. `create or replace` preserva dono e
+-- grants. A outra metade (índice e comentários) fica no fim do arquivo, no
+-- bloco do canal de SMS.
+create or replace function public.fn_upsert_wa_conversation(
+  p_org uuid, p_contact uuid, p_session uuid
+) returns uuid language plpgsql security definer set search_path = public as $$
+declare
+  v_id uuid;
+  v_canal text;
+begin
+  -- Leitura primeiro, e sem trava (migration 9664, #5219): a conversa do par
+  -- já existe em quase toda mensagem, e reescrevê-la custava uma posição de
+  -- fila por entrega sem gravar informação nenhuma.
+  select id into v_id from public.conversations
+   where organization_id = p_org and contact_id = p_contact
+     and channel_session_id = p_session and is_group = false;
+  if v_id is not null then return v_id; end if;
+
+  -- O canal da conversa vem da CONEXÃO (#4415): numa conexão de SMS a conversa
+  -- nasce 'sms', em qualquer caminho que a abra (SMS recebido, automação,
+  -- lembrete da agenda, envio por telefone, campanha). Antes era 'whatsapp' fixo.
+  -- Conexão de outra organização ou inexistente cai no padrão de sempre.
+  select case when s.provider = 'twilio' then 'sms' else 'whatsapp' end
+    into v_canal
+    from public.channel_sessions s
+   where s.id = p_session and s.organization_id = p_org;
+
+  -- Corrida de criação: `do nothing` mantém o MESMO alvo de conflito do
+  -- `on conflict` antigo (o unique parcial 1:1), e a releitura devolve a linha
+  -- que a outra transação gravou. Não captura `unique_violation` alheia.
+  insert into public.conversations (organization_id, contact_id, channel_session_id, channel, status, is_group, unread_count_for_assignee, metadata)
+  values (p_org, p_contact, p_session, coalesce(v_canal, 'whatsapp'), 'open', false, 0, '{}'::jsonb)
+  on conflict (organization_id, contact_id, channel_session_id) where is_group = false
+  do nothing
+  returning id into v_id;
+  if v_id is null then
+    select id into v_id from public.conversations
+     where organization_id = p_org and contact_id = p_contact
+       and channel_session_id = p_session and is_group = false;
+  end if;
+  return v_id;
+end; $$;
+
+-- ---- o número reconectado reusa a conversa (migration 9735, #4013) ----
+-- Espelho idêntico da 9735 (o porquê está no cabeçalho dela). Fica DEPOIS da
+-- ÚLTIMA definição de `fn_upsert_wa_conversation` do arquivo — a da 9732, que
+-- tirou o canal da conversa da conexão (#4415) — e ANTES da VARREDURA anon: a
+-- função recriada é a da 9732 com o reuso e a herança no caminho, e é a ÚLTIMA
+-- do arquivo porque as 9315/9347/9664/9732 também a recriam.
+
+-- 9735 — o número reconectado reusa a conversa, e a conexão nova herda a configuração (#4013)
+--
+-- ⚠️ A ORDEM IMPORTA, e é o motivo de esta migration ser 9735: as 9315, 9347,
+-- 9664 e 9732 também fazem `create or replace` em `fn_upsert_wa_conversation`.
+-- Uma migration numerada antes delas teria o reuso e a herança APAGADOS pela
+-- última — o corpo abaixo é o da 9732 (leitura primeiro, sem `do update set
+-- updated_at`, e o canal da conversa tirado da conexão, #4415) com o reuso e a
+-- herança no ramo de INSERT.
+--
+-- ─── O defeito ──────────────────────────────────────────────────────────────
+--
+-- A troca de VENDEDOR já tinha tratamento (`fn_conversa_que_continua`, 9054). A
+-- troca de CONEXÃO do mesmo telefone não tinha: a conversa nova nascia numa
+-- conexão que nunca foi configurada — sem agente (`ai_agent_versions.
+-- channel_session_id` aponta para a antiga), sem `channel_routing_policies` e em
+-- pré-go-live, que é o estado de FÁBRICA de `channel_sessions.metadata`. O
+-- cliente aparecia três vezes com o mesmo vendedor e a IA se comportava de três
+-- formas conforme a conexão por onde ele escrevia.
+--
+-- ─── As duas metades ────────────────────────────────────────────────────────
+--
+-- 1. REUSAR: a mensagem que chega pela conexão nova não cria conversa nova. A
+--    conversa da conexão antiga MUDA de conexão (um campo) — é o mesmo cliente,
+--    o mesmo número, o mesmo thread. Nada é fundido, nada é migrado entre
+--    sessões, nada é apagado, e o dono/fila não são tocados.
+-- 2. HERDAR: a conexão nova recebe a CONFIGURAÇÃO da conexão de origem — quem
+--    atende o número, para quem ele distribui, a IA está liberada? Só o que
+--    falta nela; conexão já configurada não é sobrescrita.
+--
+-- ─── A régua da troca de conexão ────────────────────────────────────────────
+--
+-- Duas condições, e as duas nasceram de medição do que uma versão anterior
+-- deixava passar:
+--
+--   * a conexão de origem SAIU DO AR (`status <> 'WORKING'`). Quem está no ar é
+--     dono da própria configuração — é assim que duas conexões de números
+--     diferentes, ambas no ar, continuam independentes;
+--   * as DUAS declaram telefone e ele é o MESMO número canônico
+--     (`fn_telefone_canonico`: dígitos + nono dígito do celular BR). Telefone
+--     diferente é outro número; origem sem telefone é um número que não se pode
+--     provar — nos dois casos a conversa nova nasce como hoje.
+--
+-- O índice `channel_sessions_phone_per_org_unique` (0107, parcial em
+-- `archived_at is null`) já garante que dois canais ATIVOS da mesma organização
+-- não dividem um número: na prática a origem arquivada é o caso medido, e é
+-- exatamente ele que o `status`/telefone descrevem.
+--
+-- ─── O que NÃO muda, e é de propósito ───────────────────────────────────────
+--
+-- Mensagem não é evento de configuração: a conversa que JÁ existe (inclusive a
+-- que acabou de ser reusada) não é reconfigurada por mensagem nova — só a que
+-- nasce herda. Nenhuma conversa é apagada ou fundida, nenhum dono ou fila é
+-- criado, nenhuma régua de distribuição é alterada, e o cliente com conversas em
+-- DUAS conexões coexistentes (as duas no ar) continua com uma por conexão: são
+-- dois números da empresa, não uma troca.
+--
+-- Idempotente por construção: a busca da conversa a reusar exige que o par ainda
+-- não exista na conexão nova (o upsert já devolveu cedo se existisse), cada peça
+-- da configuração só é gravada quando falta (`active_ai_agent_id` nulo, sessão
+-- sem policy, sessão no estado de fábrica do pré-go-live) e o vínculo
+-- versão↔número entra com `on conflict do nothing`. Rodar duas vezes não muda o
+-- resultado.
+
+-- ─── a configuração da sessão, numa função só ───────────────────────────────
+-- As três peças que moram na CONEXÃO (não na conversa): a versão que atende o
+-- número, a regra de distribuição e o pré-go-live. Uma função só porque DUAS
+-- peças precisam delas: a herança da conversa que NASCE (que descobre a origem
+-- pela busca do contato) e o reuso (que já sabe qual é a conexão de origem — é
+-- a da conversa que acabou de mudar de conexão). Duas cópias divergiriam.
+create or replace function public.fn_conexao_nova_copia_a_sessao(
+  p_organization_id uuid,
+  p_conversation_id uuid,
+  p_sessao_origem uuid
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $fn$
+declare
+  v_conversa        public.conversations;
+  v_sessao_nova     public.channel_sessions;
+  v_sessao_origem   public.channel_sessions;
+  v_versao          uuid;
+  v_politica        uuid;
+  v_nova_politica   uuid;
+  v_meta_nova       jsonb;
+  v_meta_origem     jsonb;
+  v_heranca         jsonb;
+  v_atual           jsonb;
+  v_ligou           boolean := false;
+  v_herdou_politica boolean := false;
+  v_herdou_pre      boolean := false;
+begin
+  select c.* into v_conversa
+    from public.conversations c
+   where c.id = p_conversation_id
+     and c.organization_id = p_organization_id;
+
+  if not found or v_conversa.is_group then
+    return jsonb_build_object('aplicado', false, 'motivo', 'conversa_inexistente_ou_grupo');
+  end if;
+
+  select cs.* into v_sessao_nova
+    from public.channel_sessions cs
+   where cs.organization_id = v_conversa.organization_id
+     and cs.id = v_conversa.channel_session_id;
+
+  if v_sessao_nova.id is null then
+    return jsonb_build_object('aplicado', false, 'motivo', 'sessao_nova_inexistente');
+  end if;
+
+  select cs.* into v_sessao_origem
+    from public.channel_sessions cs
+   where cs.organization_id = v_conversa.organization_id
+     and cs.id = p_sessao_origem;
+
+  if not found then
+    return jsonb_build_object('aplicado', false, 'motivo', 'sessao_de_origem_inexistente');
+  end if;
+
+  if v_sessao_nova.id = v_sessao_origem.id then
+    return jsonb_build_object('aplicado', false, 'motivo', 'mesma_sessao');
+  end if;
+
+  -- ─── 1. a versão que atende o número ──────────────────────────────────────
+  -- Só quando a conexão nova NÃO tem agente próprio: versão publicada apontando
+  -- para ela, ou vínculo versão↔número DA VERSÃO PUBLICADA VIGENTE. Vínculo de
+  -- versão já substituída (herança anterior à republicação) não conta: a
+  -- conexão não está configurada enquanto a versão que atende o número hoje não
+  -- estiver ligada a ela.
+  if not exists (
+       select 1
+         from public.ai_agents a0
+         join public.ai_agent_versions v0
+           on v0.organization_id = a0.organization_id and v0.id = a0.published_version_id
+        where a0.organization_id = p_organization_id
+          and a0.archived_at is null
+          and v0.status = 'published'
+          and v0.channel_session_id = v_sessao_nova.id
+     )
+  then
+    -- A versão publicada vigente já atende esta conexão pelo vínculo (a
+    -- publicação leva os vínculos da versão anterior): a herança está de pé.
+    if exists (
+         select 1
+           from public.ai_agent_version_channels ch
+           join public.ai_agents a0
+             on a0.organization_id = ch.organization_id
+            and a0.published_version_id = ch.agent_version_id
+           join public.ai_agent_versions v0
+             on v0.organization_id = a0.organization_id
+            and v0.id = a0.published_version_id
+          where ch.organization_id = p_organization_id
+            and ch.channel_session_id = v_sessao_nova.id
+            and a0.archived_at is null
+            and v0.status = 'published'
+       )
+    then
+      v_ligou := true;
+    else
+      -- (a) a versão do agente que a CONVERSA está usando (a stickiness do
+      -- roteador), se ele ATENDE a conexão de origem pelo número — a versão é
+      -- daquele número ou tem vínculo com ele em ai_agent_version_channels —
+      -- e ainda estiver publicado e não arquivado. Especialista de roteador
+      -- tem versão sem número e não atende a conexão pelo número; quando a
+      -- origem tem roteador ativo, ele não é ligado ao número novo (a conexão
+      -- nova fica sem agente até o dono configurar).
+      if v_conversa.active_ai_agent_id is not null then
+        select v.id into v_versao
+          from public.ai_agents a
+          join public.ai_agent_versions v
+            on v.organization_id = a.organization_id and v.id = a.published_version_id
+        where a.organization_id = p_organization_id
+          and a.id = v_conversa.active_ai_agent_id
+          and a.archived_at is null
+          and v.status = 'published'
+          and not exists (
+            select 1
+              from public.ai_routers r
+             where r.organization_id = p_organization_id
+               and r.channel_session_id = v_sessao_origem.id
+               and r.is_active
+          )
+          and (
+            v.channel_session_id = v_sessao_origem.id
+            or exists (
+              select 1
+                from public.ai_agent_version_channels ch
+               where ch.organization_id = p_organization_id
+                 and ch.agent_version_id = v.id
+                 and ch.channel_session_id = v_sessao_origem.id
+            )
+          )
+        limit 1;
+      end if;
+
+      -- (b) o caso comum: a conversa não tem agente grudado, e quem atende o
+      -- número de origem é a versão PUBLICADA — mesma ordem de desempate do
+      -- seletor do motor (`escolherAgenteDoNumero`: no ar antes de pausado,
+      -- prioridade desc, mais antigo primeiro).
+      if v_versao is null then
+        select v.id into v_versao
+          from public.ai_agents a
+          join public.ai_agent_versions v
+            on v.organization_id = a.organization_id and v.id = a.published_version_id
+        where a.organization_id = p_organization_id
+          and a.archived_at is null
+          and v.status = 'published'
+          and v.channel_session_id = v_sessao_origem.id
+        order by (a.paused_at is not null) asc, a.priority desc, a.created_at asc, a.id
+        limit 1;
+      end if;
+
+      -- Agente arquivado ou sem versão publicada não é herdado: a conexão fica
+      -- como hoje (sem agente) em vez de apontar para um agente que não executa.
+      if v_versao is not null then
+        -- O vínculo é ADITIVO: a versão passa a atender também a conexão nova e a
+        -- antiga segue com o que tinha. É o que faz o seletor do turno e o portão
+        -- do dreno enxergarem a versão publicada nesta conexão.
+        insert into public.ai_agent_version_channels
+          (organization_id, agent_version_id, channel_session_id)
+        values
+          (p_organization_id, v_versao, v_sessao_nova.id)
+        on conflict (agent_version_id, channel_session_id) do nothing;
+        v_ligou := true;
+      end if;
+    end if;
+  end if;
+
+  -- ─── 2. a regra de distribuição ───────────────────────────────────────────
+  -- Copia a POLICY (modo de distribuição e destino padrão) e os responsáveis.
+  -- Só a policy: nenhuma conversa é atribuída aqui.
+  select p.id into v_politica
+    from public.channel_routing_policies p
+   where p.organization_id = p_organization_id
+     and p.channel_session_id = v_sessao_origem.id;
+
+  if v_politica is not null
+     and not exists (
+       select 1
+         from public.channel_routing_policies p2
+        where p2.organization_id = p_organization_id
+          and p2.channel_session_id = v_sessao_nova.id
+     )
+  then
+    insert into public.channel_routing_policies
+      (organization_id, channel_session_id, distribution_mode, default_assignee_user_id)
+    select p.organization_id,
+           v_sessao_nova.id,
+           p.distribution_mode,
+           -- o destino padrão só viaja se ainda for membro ativo (FK da tabela)
+           case when exists (
+             select 1 from public.user_organizations u
+              where u.organization_id = p.organization_id
+                and u.user_id = p.default_assignee_user_id
+                and u.revoked_at is null
+           ) then p.default_assignee_user_id end
+      from public.channel_routing_policies p
+     where p.organization_id = p_organization_id
+       and p.id = v_politica
+    on conflict (organization_id, channel_session_id) do nothing
+    returning id into v_nova_politica;
+
+    if v_nova_politica is not null then
+      insert into public.channel_routing_responsibles (organization_id, policy_id, user_id)
+      select r.organization_id, v_nova_politica, r.user_id
+        from public.channel_routing_responsibles r
+        join public.user_organizations u
+          on u.organization_id = r.organization_id
+         and u.user_id = r.user_id
+         and u.revoked_at is null
+       where r.organization_id = p_organization_id
+         and r.policy_id = v_politica
+      on conflict (policy_id, user_id) do nothing;
+      v_herdou_politica := true;
+    end if;
+  end if;
+
+  -- ─── 3. o estado de pré-go-live ───────────────────────────────────────────
+  -- Mora em `channel_sessions.metadata` (`ai_gate` + `ai_gate_mode` +
+  -- `ai_test_phone_numbers`), que é o que `decidirElegibilidadeDaConversa` lê.
+  -- A conexão nova nasce no estado de fábrica; é só nesse estado que ela herda.
+  v_meta_nova := coalesce(v_sessao_nova.metadata, '{}'::jsonb);
+  v_meta_origem := coalesce(v_sessao_origem.metadata, '{}'::jsonb);
+
+  v_heranca := jsonb_strip_nulls(jsonb_build_object(
+    'ai_gate', v_meta_origem -> 'ai_gate',
+    'ai_gate_mode', v_meta_origem -> 'ai_gate_mode',
+    'ai_test_phone_numbers',
+      case when jsonb_typeof(v_meta_origem -> 'ai_test_phone_numbers') = 'array'
+           then v_meta_origem -> 'ai_test_phone_numbers' end
+  ));
+  v_atual := jsonb_strip_nulls(jsonb_build_object(
+    'ai_gate', v_meta_nova -> 'ai_gate',
+    'ai_gate_mode', v_meta_nova -> 'ai_gate_mode',
+    'ai_test_phone_numbers',
+      case when jsonb_typeof(v_meta_nova -> 'ai_test_phone_numbers') = 'array'
+           then v_meta_nova -> 'ai_test_phone_numbers' end
+  ));
+
+  if v_heranca <> '{}'::jsonb
+     and v_heranca is distinct from v_atual
+     -- estado de fábrica da conexão nova: pré-go-live, allowlist, lista vazia
+     and coalesce(v_meta_nova ->> 'ai_gate', 'allowlist') = 'allowlist'
+     and coalesce(v_meta_nova ->> 'ai_gate_mode', 'pre_go_live') = 'pre_go_live'
+     and coalesce(
+           jsonb_array_length(
+             case when jsonb_typeof(v_meta_nova -> 'ai_test_phone_numbers') = 'array'
+                  then v_meta_nova -> 'ai_test_phone_numbers' end),
+           0) = 0
+  then
+    update public.channel_sessions cs
+       set metadata = coalesce(cs.metadata, '{}'::jsonb) || v_heranca
+     where cs.organization_id = p_organization_id
+       and cs.id = v_sessao_nova.id;
+    v_herdou_pre := true;
+  end if;
+
+  return jsonb_build_object(
+    'aplicado', true,
+    'sessao_origem', v_sessao_origem.id,
+    'sessao_nova', v_sessao_nova.id,
+    'versao', v_versao,
+    'ligou_versao', v_ligou,
+    'politica', v_nova_politica,
+    'herdou_politica', v_herdou_politica,
+    'herdou_pre_go_live', v_herdou_pre
+  );
+end;
+$fn$;
+
+revoke all on function public.fn_conexao_nova_copia_a_sessao(uuid, uuid, uuid)
+  from public, anon, authenticated;
+grant execute on function public.fn_conexao_nova_copia_a_sessao(uuid, uuid, uuid)
+  to service_role;
+
+comment on function public.fn_conexao_nova_copia_a_sessao(uuid, uuid, uuid) is
+  'Copia para a conexão da conversa, vinda da conexão de origem, o vínculo versão↔número da versão publicada que atende o número, a regra de distribuição (channel_routing_policies + responsibles) e o estado de pré-go-live (channel_sessions.metadata.ai_gate/ai_gate_mode/ai_test_phone_numbers) — só o que falta na conexão nova, e nada quando ela já tem configuração própria (#4013).';
+
+-- ─── a herança da conversa que NASCE ────────────────────────────────────────
+create or replace function public.fn_conexao_nova_herda_configuracao(
+  p_organization_id uuid,
+  p_conversation_id uuid
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $fn$
+declare
+  v_conversa        public.conversations;
+  v_origem          public.conversations;
+  v_sessao_nova     public.channel_sessions;
+  v_agente          uuid;
+  v_versao          uuid;
+  v_copia           jsonb;
+  v_herdou_agente   boolean := false;
+begin
+  select c.* into v_conversa
+    from public.conversations c
+   where c.id = p_conversation_id
+     and c.organization_id = p_organization_id;
+
+  if not found or v_conversa.is_group then
+    return jsonb_build_object('aplicado', false, 'motivo', 'conversa_inexistente_ou_grupo');
+  end if;
+
+  select cs.* into v_sessao_nova
+    from public.channel_sessions cs
+   where cs.organization_id = v_conversa.organization_id
+     and cs.id = v_conversa.channel_session_id;
+
+  -- "A conversa mais recente do mesmo contato": a MESMA busca de
+  -- `fn_conversa_que_continua` (mesma organização, mesmo contato, 1:1, ordem por
+  -- updated_at desc, id) — trocando "o número do destino" por "outra conexão que
+  -- saiu do ar". A organização entra no WHERE, nunca no JOIN: conversa de outra
+  -- empresa não é fonte.
+  --
+  -- ⚠️ O FILTRO DA SESSÃO DE ORIGEM é o que separa "o mesmo número voltou" de
+  -- "esta empresa tem dois números": quem está `WORKING` está no ar e é dono da
+  -- própria configuração. Só a conexão que saiu do ar (STOPPED/FAILED/STARTING/
+  -- SCAN_QR_CODE) é a antecessora do número que voltou. E, quando as duas
+  -- conexões declaram telefone, eles têm de ser o MESMO número canônico
+  -- (`fn_telefone_canonico`: dígitos, nono dígito do celular BR) — telefone
+  -- diferente é outro número, mesmo com a conexão antiga desligada.
+  select s.* into v_origem
+    from public.conversations s
+    join public.channel_sessions o
+      on o.organization_id = s.organization_id
+     and o.id = s.channel_session_id
+   where s.organization_id = v_conversa.organization_id
+     and s.contact_id = v_conversa.contact_id
+     and s.is_group = false
+     and s.id <> v_conversa.id
+     and s.channel_session_id <> v_conversa.channel_session_id
+     and o.status <> 'WORKING'
+     and (
+       o.phone_number is null
+       or v_sessao_nova.phone_number is null
+       or public.fn_telefone_canonico(o.phone_number)
+          = public.fn_telefone_canonico(v_sessao_nova.phone_number)
+     )
+   order by s.updated_at desc, s.id
+   limit 1;
+
+  if not found then
+    return jsonb_build_object('aplicado', false, 'motivo', 'sem_conversa_anterior_em_outra_conexao');
+  end if;
+
+  -- ─── o agente que a conversa passa a ter ──────────────────────────────────
+  -- Só quando ela NÃO tem agente: a conversa nova nasce sem, e a reusada já
+  -- traz o dela. Conexão que já tem configuração própria não é sobrescrita.
+  if v_conversa.active_ai_agent_id is null
+     and not exists (
+       select 1
+         from public.ai_agents a0
+         join public.ai_agent_versions v0
+           on v0.organization_id = a0.organization_id and v0.id = a0.published_version_id
+        where a0.organization_id = v_conversa.organization_id
+          and a0.archived_at is null
+          and v0.status = 'published'
+          and v0.channel_session_id = v_conversa.channel_session_id
+     )
+     and not exists (
+       select 1
+         from public.ai_agent_version_channels ch
+         join public.ai_agents a0
+           on a0.organization_id = ch.organization_id
+          and a0.published_version_id = ch.agent_version_id
+         join public.ai_agent_versions v0
+           on v0.organization_id = a0.organization_id
+          and v0.id = a0.published_version_id
+        where ch.organization_id = v_conversa.organization_id
+          and ch.channel_session_id = v_conversa.channel_session_id
+          and a0.archived_at is null
+          and v0.status = 'published'
+     )
+  then
+    -- (a) o agente que a conversa de origem estava usando (a stickiness do
+    -- roteador), se ele ATENDE a conexão de origem pelo número — a versão é
+    -- daquele número ou tem vínculo com ele em ai_agent_version_channels —
+    -- e ainda estiver publicado e não arquivado. Especialista de roteador tem
+    -- versão sem número e não atende a conexão pelo número; quando a origem
+    -- tem roteador ativo, ele não é ligado ao número novo (a conexão nova
+    -- fica sem agente até o dono configurar).
+    v_agente := v_origem.active_ai_agent_id;
+    if v_agente is not null then
+      select a.id, a.published_version_id into v_agente, v_versao
+        from public.ai_agents a
+        join public.ai_agent_versions v
+          on v.organization_id = a.organization_id and v.id = a.published_version_id
+       where a.organization_id = v_conversa.organization_id
+         and a.id = v_agente
+         and a.archived_at is null
+         and v.status = 'published'
+         and not exists (
+           select 1
+             from public.ai_routers r
+            where r.organization_id = v_conversa.organization_id
+              and r.channel_session_id = v_origem.channel_session_id
+              and r.is_active
+         )
+         and (
+           v.channel_session_id = v_origem.channel_session_id
+           or exists (
+             select 1
+               from public.ai_agent_version_channels ch
+              where ch.organization_id = v_conversa.organization_id
+                and ch.agent_version_id = v.id
+                and ch.channel_session_id = v_origem.channel_session_id
+           )
+         )
+       limit 1;
+      if not found then
+        v_agente := null;
+        v_versao := null;
+      end if;
+    end if;
+
+    -- (b) o caso comum: a origem não tem agente grudado, e quem atende o número
+    -- dela é a versão PUBLICADA — mesma ordem de desempate do seletor do motor
+    -- (`escolherAgenteDoNumero`: no ar antes de pausado, prioridade desc, mais
+    -- antigo primeiro).
+    if v_agente is null then
+      select a.id, v.id into v_agente, v_versao
+        from public.ai_agents a
+        join public.ai_agent_versions v
+          on v.organization_id = a.organization_id and v.id = a.published_version_id
+       where a.organization_id = v_conversa.organization_id
+         and a.archived_at is null
+         and v.status = 'published'
+         and v.channel_session_id = v_origem.channel_session_id
+       order by (a.paused_at is not null) asc, a.priority desc, a.created_at asc, a.id
+       limit 1;
+    end if;
+
+    if v_agente is not null and v_versao is not null then
+      update public.conversations c
+         set active_ai_agent_id = v_agente
+       where c.id = v_conversa.id
+         and c.organization_id = v_conversa.organization_id
+         and c.active_ai_agent_id is null;
+      v_herdou_agente := true;
+    end if;
+  end if;
+
+  -- A configuração da CONEXÃO (versão↔número, distribuição, pré-go-live) fica
+  -- numa função só, porque o reuso também precisa dela — e lá a origem é
+  -- conhecida (a conexão da conversa que acabou de mudar de endereço).
+  v_copia := public.fn_conexao_nova_copia_a_sessao(
+    p_organization_id, v_conversa.id, v_origem.channel_session_id);
+
+  return jsonb_build_object(
+    'aplicado', true,
+    'origem_conversation_id', v_origem.id,
+    'origem_channel_session_id', v_origem.channel_session_id,
+    'agente', v_agente,
+    'versao', v_versao,
+    'politica', v_copia -> 'politica',
+    'herdou_agente', v_herdou_agente,
+    'herdou_politica', coalesce((v_copia ->> 'herdou_politica')::boolean, false),
+    'herdou_pre_go_live', coalesce((v_copia ->> 'herdou_pre_go_live')::boolean, false)
+  );
+end;
+$fn$;
+
+revoke all on function public.fn_conexao_nova_herda_configuracao(uuid, uuid)
+  from public, anon, authenticated;
+grant execute on function public.fn_conexao_nova_herda_configuracao(uuid, uuid)
+  to service_role;
+
+comment on function public.fn_conexao_nova_herda_configuracao(uuid, uuid) is
+  'A conversa que NASCE numa conexão nova herda da conversa mais recente do mesmo contato, numa conexão que SAIU DO AR do mesmo telefone canônico, o agente de IA publicado (conversations.active_ai_agent_id) e a configuração da conexão (versão↔número, regra de distribuição e pré-go-live) — só o que falta na conexão nova. Conexões de números diferentes, ambas no ar, não se misturam. Não funde conversas, não migra histórico, não atribui a ninguém (#4013).';
+
+-- ─── a conversa da conexão que voltou ───────────────────────────────────────
+-- A metade que faz o cliente NÃO ganhar conversa nova: quando o número volta
+-- por outra conexão, a conversa do par muda de conexão em vez de nascer outra.
+-- Mesma régua da herança (origem fora do ar + mesmo telefone canônico), e as
+-- duas condições são de dados: mudar o `channel_session_id` de uma linha que
+-- pertence a outro número seria endereçar a resposta pelo telefone errado.
+--
+-- O que a mudança NÃO faz: não toca dono, status, fila nem histórico; não move
+-- mensagem nenhuma (elas guardam a conexão por onde passaram, de propósito); e
+-- zera `provider_conversation_id`, que é o id da thread no provider ANTERIOR —
+-- mandá-lo para a conexão nova seria endereçar uma thread que ela nunca viu (o
+-- mesmo cuidado da #3642).
+create or replace function public.fn_conversa_da_conexao_que_voltou(
+  p_organization_id uuid,
+  p_contact_id uuid,
+  p_channel_session_id uuid
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $fn$
+declare
+  v_conversa      public.conversations;
+  v_sessao_origem uuid;
+begin
+  -- A candidata: a conversa 1:1 MAIS RECENTE do contato numa conexão que saiu do
+  -- ar, do MESMO telefone canônico — e só se o par ainda não existe na conexão
+  -- nova (senão é a de lá que vale, e o upsert já a devolveu antes de chegar
+  -- aqui). `for update` porque a linha vai mudar de conexão nesta transação.
+  select c.* into v_conversa
+    from public.conversations c
+    join public.channel_sessions o
+      on o.organization_id = c.organization_id
+     and o.id = c.channel_session_id
+    join public.channel_sessions n
+      on n.organization_id = c.organization_id
+     and n.id = p_channel_session_id
+   where c.organization_id = p_organization_id
+     and c.contact_id = p_contact_id
+     and c.is_group = false
+     and c.channel_session_id <> p_channel_session_id
+     and o.status <> 'WORKING'
+     and o.phone_number is not null
+     and n.phone_number is not null
+     and public.fn_telefone_canonico(o.phone_number)
+        = public.fn_telefone_canonico(n.phone_number)
+     and not exists (
+       select 1
+         from public.conversations x
+        where x.organization_id = p_organization_id
+          and x.contact_id = p_contact_id
+          and x.channel_session_id = p_channel_session_id
+          and x.is_group = false
+     )
+   order by c.updated_at desc, c.id
+   limit 1
+   for update of c;
+
+  if not found then
+    return null;
+  end if;
+
+  v_sessao_origem := v_conversa.channel_session_id;
+
+  -- Corrida com outra entrega do mesmo par: o índice único 1:1 (0027) decide.
+  -- Quem perde volta para o caminho de INSERT, que relê a linha da vencedora —
+  -- a conversa não fica duplicada nem some.
+  begin
+    update public.conversations
+       set channel_session_id = p_channel_session_id,
+           provider_conversation_id = null,
+           updated_at = now()
+     where id = v_conversa.id
+       and organization_id = p_organization_id;
+  exception when unique_violation then
+    return null;
+  end;
+
+  -- A configuração da conexão antiga acompanha o número: sem isto a conversa
+  -- reusada continuaria atendida por uma conexão sem agente e em pré-go-live.
+  perform public.fn_conexao_nova_herda_configuracao(p_organization_id, v_conversa.id);
+  perform public.fn_conexao_nova_copia_a_sessao(
+    p_organization_id, v_conversa.id, v_sessao_origem);
+
+  return v_conversa.id;
+end;
+$fn$;
+
+revoke all on function public.fn_conversa_da_conexao_que_voltou(uuid, uuid, uuid)
+  from public, anon, authenticated;
+grant execute on function public.fn_conversa_da_conexao_que_voltou(uuid, uuid, uuid)
+  to service_role;
+
+comment on function public.fn_conversa_da_conexao_que_voltou(uuid, uuid, uuid) is
+  'Devolve a conversa 1:1 do contato que já existe numa conexão que SAIU DO AR do MESMO telefone canônico e a MUDA para a conexão nova (channel_session_id; provider_conversation_id é zerado, como na #3642), preservando dono, status e histórico — e levando junto a configuração da conexão de origem. Nulo quando não há essa conversa (telefone diferente, origem no ar, outra organização, grupo ou o par já existente na conexão nova): aí a conversa nasce como hoje (#4013).';
+
+-- ─── a entrada: reusa antes de criar; a que nasce herda ─────────────────────
+-- `create or replace` na MESMA aridade: nenhuma chamada muda. O corpo é o
+-- VIGENTE na `main` (9732 — leitura primeiro, sem `do update set updated_at`,
+-- e o canal da conversa tirado da CONEXÃO, #4415; reescrever "de memória" a
+-- partir da versão antiga traria de volta a posição de fila que a #5219 tirou
+-- e o canal fixo 'whatsapp' que a #4415 tirou). O reuso e a herança entram só
+-- quando a conversa do par NÃO existia nesta chamada: a que já existe foi
+-- configurada (ou não) pelo dono, e mensagem nova não é evento de configuração.
+create or replace function public.fn_upsert_wa_conversation(
+  p_org uuid, p_contact uuid, p_session uuid
+) returns uuid language plpgsql security definer set search_path = public as $$
+declare
+  v_id uuid;
+  v_canal text;
+begin
+  -- Leitura primeiro, e sem trava: a conversa do par já existe em quase toda
+  -- mensagem, e é por isso que o `do update` custava uma posição de fila por
+  -- entrega sem gravar informação nenhuma.
+  select id into v_id from public.conversations
+   where organization_id = p_org and contact_id = p_contact
+     and channel_session_id = p_session and is_group = false;
+  if v_id is not null then return v_id; end if;
+
+  -- #4013: o número voltou por OUTRA conexão. A conversa do par numa conexão
+  -- que saiu do ar, do mesmo telefone, muda para esta — em vez de o cliente
+  -- ganhar uma conversa nova numa conexão que nunca foi configurada.
+  v_id := public.fn_conversa_da_conexao_que_voltou(p_org, p_contact, p_session);
+  if v_id is not null then return v_id; end if;
+
+  -- O canal da conversa vem da CONEXÃO (#4415): numa conexão de SMS a conversa
+  -- nasce 'sms', em qualquer caminho que a abra (SMS recebido, automação,
+  -- lembrete da agenda, envio por telefone, campanha). Antes era 'whatsapp' fixo.
+  -- Conexão de outra organização ou inexistente cai no padrão de sempre.
+  select case when s.provider = 'twilio' then 'sms' else 'whatsapp' end
+    into v_canal
+    from public.channel_sessions s
+   where s.id = p_session and s.organization_id = p_org;
+
+  -- Corrida de criação: `do nothing` mantém o MESMO alvo de conflito do
+  -- `on conflict` antigo (o unique parcial 1:1), e a releitura devolve a linha
+  -- que a outra transação gravou. Não captura `unique_violation` alheia.
+  insert into public.conversations (organization_id, contact_id, channel_session_id, channel, status, is_group, unread_count_for_assignee, metadata)
+  values (p_org, p_contact, p_session, coalesce(v_canal, 'whatsapp'), 'open', false, 0, '{}'::jsonb)
+  on conflict (organization_id, contact_id, channel_session_id) where is_group = false
+  do nothing
+  returning id into v_id;
+
+  if v_id is null then
+    select id into v_id from public.conversations
+     where organization_id = p_org and contact_id = p_contact
+       and channel_session_id = p_session and is_group = false;
+    return v_id;
+  end if;
+
+  -- Só a conversa que NASCE herda. A que já existe foi configurada (ou não)
+  -- pelo dono, e mensagem nova não é evento de configuração.
+  perform public.fn_conexao_nova_herda_configuracao(p_org, v_id);
+  return v_id;
+end; $$;
+
+revoke all on function public.fn_upsert_wa_conversation(uuid, uuid, uuid) from public;
+revoke execute on function public.fn_upsert_wa_conversation(uuid, uuid, uuid) from anon, authenticated;
+grant execute on function public.fn_upsert_wa_conversation(uuid, uuid, uuid) to service_role;
+
+comment on function public.fn_upsert_wa_conversation(uuid, uuid, uuid) is
+  'Devolve a conversa 1:1 do par (organização, contato, conexão). Se ela ainda não existe nesta conexão mas existe numa conexão que saiu do ar do MESMO telefone canônico, MUDA essa conversa para a conexão nova (#4013); senão cria — e a que nasce herda a configuração da conexão anterior. Leitura primeiro, sem `do update` (#5219).';
+
+
+-- ─── a publicação leva os vínculos da versão anterior ────────────────────────
+-- A conexão nova atende pelo vínculo versão↔número (0665) da versão PUBLICADA.
+-- Quando o dono republica o agente na conexão antiga, a versão anterior vira
+-- `superseded` e o vínculo dela deixa de sustentar o portão: a versão que entra
+-- precisa herdar esses vínculos quando não declara os seus (#4013, item 2).
+create or replace function public.fn_publish_ai_agent_version(
+  p_org_id uuid,
+  p_agent_id uuid,
+  p_version_id uuid,
+  p_platform_credential_verified boolean,
+  p_expected_provenance text
+)
+returns table (
+  agent_id uuid,
+  version_id uuid,
+  previous_version_id uuid,
+  published_at timestamptz
+)
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_agent record;
+  v_version record;
+  v_credential record;
+  v_session record;
+  v_model_count integer;
+  v_previous_version_id uuid;
+  v_published_at timestamptz := now();
+begin
+  select a.id, a.organization_id, a.published_version_id, a.archived_at
+    into v_agent
+  from public.ai_agents a
+  where a.id = p_agent_id
+  for update;
+
+  if not found then
+    raise exception 'agent_not_found' using errcode = 'P0001';
+  end if;
+  if v_agent.organization_id <> p_org_id then
+    raise exception 'agent_not_found' using errcode = 'P0001';
+  end if;
+  if v_agent.archived_at is not null then
+    raise exception 'agent_archived' using errcode = 'P0001';
+  end if;
+
+  select v.id, v.organization_id, v.agent_id, v.status, v.provider, v.model,
+         v.credential_id, v.channel_session_id, v.provisioning_origin
+    into v_version
+  from public.ai_agent_versions v
+  where v.id = p_version_id
+  for update;
+
+  if not found then
+    raise exception 'version_not_found' using errcode = 'P0001';
+  end if;
+  if v_version.agent_id <> p_agent_id or v_version.organization_id <> p_org_id then
+    raise exception 'version_not_found' using errcode = 'P0001';
+  end if;
+  if p_expected_provenance is not null and (
+    p_expected_provenance not in('onboarding','legacy_reconciliation') or
+    v_version.provisioning_origin is distinct from p_expected_provenance or
+    (select count(*) from public.ai_agent_versions own_version where own_version.organization_id=p_org_id and own_version.agent_id=p_agent_id)<>1
+  ) then raise exception 'existing_version_requires_review' using errcode='P0001';end if;
+  if v_version.status not in ('draft', 'superseded') then
+    raise exception 'version_invalid_state' using errcode = 'P0001';
+  end if;
+
+  if v_version.credential_id is null and p_platform_credential_verified is not true then
+    raise exception 'credential_missing' using errcode = 'P0001';
+  end if;
+
+  if v_version.credential_id is not null then
+  select c.id, c.organization_id, c.provider, c.is_active, c.validated_at,
+         c.models_available
+    into v_credential
+  from public.ai_provider_credentials c
+  where c.id = v_version.credential_id;
+
+  if not found or v_credential.organization_id <> p_org_id then
+    raise exception 'credential_not_found' using errcode = 'P0001';
+  end if;
+  if not v_credential.is_active then
+    raise exception 'credential_inactive' using errcode = 'P0001';
+  end if;
+  if v_credential.validated_at is null then
+    raise exception 'credential_not_validated' using errcode = 'P0001';
+  end if;
+  if v_credential.provider <> v_version.provider then
+    raise exception 'credential_provider_mismatch' using errcode = 'P0001';
+  end if;
+
+  end if;
+
+  -- Especialistas de roteador não têm channel_session_id na própria versão:
+  -- o roteador é dono do canal, e o runtime os carrega SOMENTE por agent_id.
+  -- Não requerer roteador ATIVO: os membros precisam ser publicados ANTES de
+  -- ativá-lo, sem competir com o agente publicado diretamente no canal.
+  if v_version.channel_session_id is null then
+    select s.id, s.organization_id, s.status
+      into v_session
+    from public.ai_router_members rm
+    join public.ai_routers r
+      on r.id = rm.router_id and r.organization_id = p_org_id
+    join public.channel_sessions s
+      on s.id = r.channel_session_id and s.organization_id = p_org_id
+    where rm.agent_id = p_agent_id and rm.organization_id = p_org_id
+    order by (s.status = 'WORKING') desc, r.created_at asc, r.id asc
+    limit 1;
+  else
+    select s.id, s.organization_id, s.status
+      into v_session
+    from public.channel_sessions s
+    where s.id = v_version.channel_session_id;
+  end if;
+
+  if not found or v_session.organization_id <> p_org_id then
+    raise exception 'channel_session_not_found' using errcode = 'P0001';
+  end if;
+  if v_session.status <> 'WORKING' then
+    raise exception 'channel_session_offline' using errcode = 'P0001';
+  end if;
+
+  -- `custom` e o login por assinatura consultam um catálogo autenticado ou
+  -- específico da empresa; quem confirma que o modelo existe é a lista
+  -- gravada na credencial já conferida acima. Não usar `ai_models`, que é
+  -- global entre organizações.
+  if v_version.provider in ('custom', 'openai-assinatura') then
+    if v_version.credential_id is null then
+      raise exception 'model_not_found' using errcode = 'P0001';
+    end if;
+    if not (v_version.model = any(coalesce(v_credential.models_available, '{}'::text[]))) then
+      raise exception 'model_not_found' using errcode = 'P0001';
+    end if;
+  else
+    select count(*)
+      into v_model_count
+    from public.ai_models m
+    where m.provider = v_version.provider
+      and m.model_id = v_version.model
+      and m.deprecated_at is null;
+
+    if v_model_count = 0 then
+      raise exception 'model_not_found' using errcode = 'P0001';
+    end if;
+  end if;
+
+  v_previous_version_id := v_agent.published_version_id;
+
+  -- #4013: a publicação leva os vínculos versão↔número da versão anterior
+  -- quando a versão nova não declara os seus. Sem isto a conexão que a versão
+  -- anterior atendia por vínculo (herança da conexão nova) fica órfã depois da
+  -- republicação — a versão nova não atende o número e o vínculo antigo aponta
+  -- para uma versão substituída. Os vínculos da versão anterior ficam onde
+  -- estão, como declaração histórica dela.
+  if v_previous_version_id is not null and v_previous_version_id <> p_version_id then
+    insert into public.ai_agent_version_channels
+      (organization_id, agent_version_id, channel_session_id)
+    select ch.organization_id, p_version_id, ch.channel_session_id
+      from public.ai_agent_version_channels ch
+     where ch.organization_id = p_org_id
+       and ch.agent_version_id = v_previous_version_id
+       and not exists (
+         select 1
+           from public.ai_agent_version_channels nova
+          where nova.organization_id = p_org_id
+            and nova.agent_version_id = p_version_id
+       )
+    on conflict (agent_version_id, channel_session_id) do nothing;
+  end if;
+
+  if v_previous_version_id is not null and v_previous_version_id <> p_version_id then
+    update public.ai_agent_versions
+       set status = 'superseded', superseded_at = v_published_at
+     where id = v_previous_version_id;
+  end if;
+
+  update public.ai_agent_versions
+     set status = 'published',
+         published_at = v_published_at,
+         superseded_at = null
+   where id = p_version_id;
+
+  update public.ai_agents
+     set published_version_id = p_version_id,
+         updated_at = v_published_at
+   where id = p_agent_id;
+
+  return query
+    select p_agent_id, p_version_id, v_previous_version_id, v_published_at;
+end;
+$$;
+
+revoke execute on function public.fn_publish_ai_agent_version(uuid,uuid,uuid,boolean,text) from public,anon,authenticated;
+grant execute on function public.fn_publish_ai_agent_version(uuid,uuid,uuid,boolean,text) to service_role;
+
 -- ---- cor escolhida do rótulo do número (migration 9665, #5469) ----
 -- Espelho de supabase/migrations/20261206120003_9665_cor_escolhida_do_numero.sql.
 -- O tom que a tela de Conexões gravou para aquele número. Nula = comportamento de
@@ -90124,6 +91085,48 @@ grant execute on function public.fn_conversation_patch(uuid, uuid, jsonb, jsonb,
 alter table public.proposal_templates
   add column if not exists mostrar_itens boolean not null default true,
   add column if not exists mostrar_condicoes boolean not null default true;
+
+-- ---- destino dos compromissos após reconectar a conta Google (migration 9736, #6248) ----
+-- Espelho de supabase/migrations/20261216095509_9736_destino_apos_reconectar.sql.
+-- O porquê inteiro está no cabeçalho da migration. `fn_google_catalog` deixa de
+-- condicionar o destino padrão a `fresh` (uma única linha de conexão e revisão
+-- zero) e passa a marcá-lo quando não existe agenda de destino viva do usuário
+-- (is_destination disponível, gravável e de conexão não desconectada: recuo
+-- passageiro, como rate_limited, mantém a escolha). Limpa destinos
+-- mortos antes de marcar a primária, para não deixar dois destinos para o claim.
+-- Cria função: fica antes da VARREDURA anon.
+
+create or replace function public.fn_google_catalog(p_org uuid,p_connection uuid,p_items jsonb,p_revision text)
+returns void language plpgsql security definer set search_path=public as $$
+declare conn public.calendar_connections; it jsonb; sem_destino boolean;
+begin
+ select * into conn from public.calendar_connections where organization_id=p_org and id=p_connection;
+ if not found then raise exception 'google_connection_unavailable' using errcode='P0002';end if;
+ perform 1 from public.user_organizations where organization_id=p_org and user_id=conn.user_id and revoked_at is null for update;
+ if not found then raise exception 'google_owner_unavailable' using errcode='42501';end if;
+ select * into conn from public.calendar_connections where organization_id=p_org and id=p_connection;
+ if conn.status<>'healthy' then raise exception 'google_connection_unavailable' using errcode='42501';end if;
+ if conn.calendar_selection_revision::text is distinct from p_revision then raise exception 'google_selection_stale' using errcode='PT409';end if;
+ sem_destino:=not exists(select 1 from public.calendar_connection_calendars k join public.calendar_connections x on x.organization_id=k.organization_id and x.id=k.connection_id
+  where k.organization_id=p_org and x.user_id=conn.user_id and x.provider='google_calendar' and x.status<>'disconnected' and k.is_destination and k.available and k.access_role in ('owner','writer'));
+ for it in select value from jsonb_array_elements(p_items) loop
+  insert into public.calendar_connection_calendars(organization_id,connection_id,external_calendar_id,name,time_zone,is_primary,access_role,available,catalog_checked_at,counts_for_conflicts,is_destination,allowed_conference_types)
+   values(p_org,p_connection,it->>'id',coalesce(it->>'summaryOverride',it->>'summary',it->>'id'),it->>'timeZone',coalesce((it->>'primary')::boolean,false),it->>'accessRole',not coalesce((it->>'deleted')::boolean,false),now(),
+    sem_destino and coalesce((it->>'primary')::boolean,false),false,case when jsonb_typeof(it->'conferenceProperties'->'allowedConferenceSolutionTypes')='array' then array(select jsonb_array_elements_text(it->'conferenceProperties'->'allowedConferenceSolutionTypes')) else null end)
+   on conflict(organization_id,connection_id,external_calendar_id) do update set name=excluded.name,time_zone=excluded.time_zone,is_primary=excluded.is_primary,
+    allowed_conference_types=excluded.allowed_conference_types,access_role=excluded.access_role,available=excluded.available,catalog_checked_at=excluded.catalog_checked_at,sync_next_attempt_at=now();
+ end loop;
+ update public.calendar_connection_calendars set available=false,catalog_checked_at=now() where organization_id=p_org and connection_id=p_connection
+  and not exists(select 1 from jsonb_array_elements(p_items) v where v->>'id'=external_calendar_id);
+ if sem_destino then
+  update public.calendar_connection_calendars k set is_destination=false from public.calendar_connections x
+   where k.organization_id=p_org and x.organization_id=k.organization_id and x.id=k.connection_id and x.user_id=conn.user_id and k.is_destination;
+  update public.calendar_connection_calendars set is_destination=true where organization_id=p_org and connection_id=p_connection and is_primary and available and access_role in ('owner','writer');
+ end if;
+ update public.calendar_connections set calendar_selection_revision=calendar_selection_revision+1 where organization_id=p_org and id=p_connection;
+end;$$;
+revoke all on function public.fn_google_catalog(uuid,uuid,jsonb,text) from public,anon,authenticated;
+grant execute on function public.fn_google_catalog(uuid,uuid,jsonb,text) to service_role;
 
 -- ---- anonimizar alcança as fichas fundidas: a cascata (migration 9243) ----
 -- Espelho de supabase/migrations/20261107120001_9243_anonimizar_alcanca_fichas_fundidas.sql.
@@ -94220,47 +95223,107 @@ end $$;
 revoke all on function public.fn_calendar_service_check(uuid,uuid,timestamptz,uuid,uuid,timestamptz,uuid,integer) from public,anon,authenticated;
 grant execute on function public.fn_calendar_service_check(uuid,uuid,timestamptz,uuid,uuid,timestamptz,uuid,integer) to service_role;
 
--- ---- destino dos compromissos após reconectar a conta Google (migration 9727, #6248) ----
--- Espelho de supabase/migrations/20261215170000_9727_destino_apos_reconectar.sql.
--- O porquê inteiro está no cabeçalho da migration. `fn_google_catalog` deixa de
--- condicionar o destino padrão a `fresh` (uma única linha de conexão e revisão
--- zero) e passa a marcá-lo quando não existe agenda de destino viva do usuário
--- (is_destination disponível, gravável e de conexão não desconectada: recuo
--- passageiro, como rate_limited, mantém a escolha). Limpa destinos
--- mortos antes de marcar a primária, para não deixar dois destinos para o claim.
--- Cria função: fica antes da VARREDURA anon.
+-- ---- o aviso de janela fechada é um por canal: índice único parcial (migration 9729) ----
+-- Espelho de supabase/migrations/20261215214604_9729_aviso_de_janela_um_por_canal.sql.
+-- O aviso "as respostas da IA estão esperando a janela de envio abrir" é um por
+-- CANAL enquanto estiver aberto (`lib/agent-engine/pacing/aviso-de-janela.ts`),
+-- mas a deduplicação era `insert ... where not exists` sem índice que a
+-- sustentasse. O worker roda turnos em paralelo, e a janela fecha para o número
+-- inteiro: dois turnos de contatos diferentes do mesmo canal chegam juntos ao
+-- portão, e no READ COMMITTED os dois inserem. Medido no Postgres: duas
+-- transações sobrepostas abrem 2 avisos; em série, 1.
+-- Índice único parcial em (organization_id, ref_id) só para este `ref_kind` e só
+-- enquanto `open` (a linha resolvida sai do índice e a próxima janela fechada
+-- abre aviso novo). O escritor trata o `23505` do índice como "já havia aviso
+-- aberto" (sem `on conflict`, que falharia em instalação ainda sem o índice).
+-- Cópias abertas repetidas são RESOLVIDAS antes do índice (fica a mais antiga;
+-- nenhuma é apagada, régua da 0064/0539), senão o `create unique index`
+-- pararia a atualização de quem já passou pela corrida.
+with repetidas as (
+  select id,
+         row_number() over (
+           partition by organization_id, ref_id
+           order by created_at asc, id asc
+         ) as ordem
+    from public.agent_inbox_items
+   where status = 'open'
+     and ref_kind = 'janela_de_envio_fechada'
+)
+update public.agent_inbox_items i
+   set status = 'resolved',
+       resolved_at = now()
+  from repetidas r
+ where i.id = r.id
+   and r.ordem > 1;
 
-create or replace function public.fn_google_catalog(p_org uuid,p_connection uuid,p_items jsonb,p_revision text)
-returns void language plpgsql security definer set search_path=public as $$
-declare conn public.calendar_connections; it jsonb; sem_destino boolean;
-begin
- select * into conn from public.calendar_connections where organization_id=p_org and id=p_connection;
- if not found then raise exception 'google_connection_unavailable' using errcode='P0002';end if;
- perform 1 from public.user_organizations where organization_id=p_org and user_id=conn.user_id and revoked_at is null for update;
- if not found then raise exception 'google_owner_unavailable' using errcode='42501';end if;
- select * into conn from public.calendar_connections where organization_id=p_org and id=p_connection;
- if conn.status<>'healthy' then raise exception 'google_connection_unavailable' using errcode='42501';end if;
- if conn.calendar_selection_revision::text is distinct from p_revision then raise exception 'google_selection_stale' using errcode='PT409';end if;
- sem_destino:=not exists(select 1 from public.calendar_connection_calendars k join public.calendar_connections x on x.organization_id=k.organization_id and x.id=k.connection_id
-  where k.organization_id=p_org and x.user_id=conn.user_id and x.provider='google_calendar' and x.status<>'disconnected' and k.is_destination and k.available and k.access_role in ('owner','writer'));
- for it in select value from jsonb_array_elements(p_items) loop
-  insert into public.calendar_connection_calendars(organization_id,connection_id,external_calendar_id,name,time_zone,is_primary,access_role,available,catalog_checked_at,counts_for_conflicts,is_destination,allowed_conference_types)
-   values(p_org,p_connection,it->>'id',coalesce(it->>'summaryOverride',it->>'summary',it->>'id'),it->>'timeZone',coalesce((it->>'primary')::boolean,false),it->>'accessRole',not coalesce((it->>'deleted')::boolean,false),now(),
-    sem_destino and coalesce((it->>'primary')::boolean,false),false,case when jsonb_typeof(it->'conferenceProperties'->'allowedConferenceSolutionTypes')='array' then array(select jsonb_array_elements_text(it->'conferenceProperties'->'allowedConferenceSolutionTypes')) else null end)
-   on conflict(organization_id,connection_id,external_calendar_id) do update set name=excluded.name,time_zone=excluded.time_zone,is_primary=excluded.is_primary,
-    allowed_conference_types=excluded.allowed_conference_types,access_role=excluded.access_role,available=excluded.available,catalog_checked_at=excluded.catalog_checked_at,sync_next_attempt_at=now();
- end loop;
- update public.calendar_connection_calendars set available=false,catalog_checked_at=now() where organization_id=p_org and connection_id=p_connection
-  and not exists(select 1 from jsonb_array_elements(p_items) v where v->>'id'=external_calendar_id);
- if sem_destino then
-  update public.calendar_connection_calendars k set is_destination=false from public.calendar_connections x
-   where k.organization_id=p_org and x.organization_id=k.organization_id and x.id=k.connection_id and x.user_id=conn.user_id and k.is_destination;
-  update public.calendar_connection_calendars set is_destination=true where organization_id=p_org and connection_id=p_connection and is_primary and available and access_role in ('owner','writer');
- end if;
- update public.calendar_connections set calendar_selection_revision=calendar_selection_revision+1 where organization_id=p_org and id=p_connection;
-end;$$;
-revoke all on function public.fn_google_catalog(uuid,uuid,jsonb,text) from public,anon,authenticated;
-grant execute on function public.fn_google_catalog(uuid,uuid,jsonb,text) to service_role;
+create unique index if not exists agent_inbox_janela_fechada_aberto_unico
+  on public.agent_inbox_items (organization_id, ref_id)
+  where status = 'open' and ref_kind = 'janela_de_envio_fechada';
+
+-- ---- a marca dos efeitos da entrada (migration 9731, #6301) ----
+-- Espelho de supabase/migrations/20261215235422_9731_efeitos_da_entrada.sql.
+-- Não cria função; fica antes da VARREDURA anon pela ordem do apêndice.
+-- manifest: **A entrada da Meta que caiu no meio é retomada pelo arquivo, sem repetir efeito (#6301).** Tabela nova `efeitos_da_entrada`: uma linha por mensagem recebida cujos efeitos (carimbo, opt-out, negócio, despacho do agente) alguém começou a rodar. O INSERT é a reivindicação (o `23505` diz que outro processo já começou); `concluido_em` é o fim. O `webhook-replay` lê a linha para decidir entre rodar tudo (nenhuma linha), só o que é seguro repetir mais um aviso (começou e não terminou) e nada (terminou). Só `service_role`: RLS ligada SEM policy e `revoke` de `anon`/`authenticated` (o molde de `google_ads_purchase_destinations`). As marcas são podadas pelo cron `webhook-log-retention`, no mesmo prazo do corpo do arquivo (`WEBHOOK_LOG_BODY_RETENTION_DAYS`). Nenhum dado existente muda. Baseline INSTALL/UPDATE idempotente.
+-- 9731 — a marca dos efeitos da entrada (#6301).
+
+create table if not exists public.efeitos_da_entrada (
+  message_id uuid primary key references public.messages(id) on delete cascade,
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  iniciado_em timestamptz not null default now(),
+  concluido_em timestamptz
+);
+
+comment on table public.efeitos_da_entrada is
+  'Marca dos efeitos de uma mensagem recebida: a linha nasce quando alguém começa a rodá-los (o INSERT é a reivindicação), e concluido_em diz que terminaram. Lida pelo webhook-replay para retomar a entrada que caiu no meio sem repetir efeito (#6301).';
+
+create index if not exists efeitos_da_entrada_iniciado_em_idx
+  on public.efeitos_da_entrada (iniciado_em);
+
+alter table public.efeitos_da_entrada enable row level security;
+revoke all on public.efeitos_da_entrada from public, anon, authenticated;
+grant all on public.efeitos_da_entrada to service_role;
+
+
+-- ---- o aviso de cache hit é um por organização: índice único parcial (migration 9733) ----
+-- Espelho de supabase/migrations/20261216040508_9733_cache_hit_um_aviso_aberto_por_org.sql.
+-- O aviso "Cache hit de prompt abaixo do alvo" (`ref_kind = 'cache_hit_ratio'`,
+-- sem `ref_id`) é UM por organização enquanto aberto
+-- (`lib/agent-engine/obs/metrics.ts`, `evaluateCacheHitAlert`). A deduplicação
+-- era `insert ... where not exists` sem índice que a sustentasse, e a 0539
+-- deixou este `ref_kind` fora do índice por título de propósito (grão próprio).
+-- Dois jobs da mesma organização que terminam juntos não se veem no READ
+-- COMMITTED e os dois inserem. O escritor trata o `23505` do índice como "já
+-- havia aviso". Cópias abertas repetidas são RESOLVIDAS antes do índice (fica a
+-- mais antiga; nenhuma é apagada, régua da 0064/0539). Não cria função.
+with repetidas as (
+  select id,
+         row_number() over (
+           partition by organization_id
+           order by created_at asc, id asc
+         ) as ordem
+    from public.agent_inbox_items
+   where status = 'open'
+     and ref_kind = 'cache_hit_ratio'
+)
+update public.agent_inbox_items i
+   set status = 'resolved',
+       resolved_at = now()
+  from repetidas r
+ where i.id = r.id
+   and r.ordem > 1;
+
+create unique index if not exists agent_inbox_cache_hit_um_aberto_por_org_unico
+  on public.agent_inbox_items (organization_id)
+  where status = 'open' and ref_kind = 'cache_hit_ratio';
+
+-- ---- motivo da queda na reserva da assinatura (migration 9734) ----
+-- Espelho de supabase/migrations/20261216064158_9734_motivo_da_queda_na_reserva_da_assinatura.sql.
+-- manifest: Grava em `llm_calls.motivo_da_queda` por que a chamada caiu na reserva da assinatura (#6304). Coluna opcional `text`, aditiva e idempotente, sem backfill.
+alter table public.llm_calls
+  add column if not exists motivo_da_queda text;
+
+comment on column public.llm_calls.motivo_da_queda is
+  'Por que a chamada caiu na reserva da assinatura (limite_de_uso, token_expirado, sem_autorizacao, falha_do_provedor, erro_de_pedido, rede); nulo quando não houve queda.';
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
@@ -102258,3 +103321,40 @@ create policy tenant_isolation_contacts_read on public.contacts
 do $f$ begin perform public.fn_normalizar_posse_do_public(); end $f$;
 
 notify pgrst, 'reload schema';
+
+-- ---- canal de SMS (migration 9732, issue #4415) ----
+-- O vocabulário (`channel_sessions.provider`, `channel_sessions_provider_ref_check`,
+-- `webhook_events_log_provider_check` e `conversations_channel_check`) e as
+-- colunas foram somados nos blocos ÚNICOS de cada constraint, lá em cima, e a
+-- `fn_upsert_wa_conversation` nova está antes da VARREDURA anon; este bloco só
+-- acrescenta os índices e os comentários. Não cria função, então pode ficar
+-- depois da VARREDURA anon. Os `comment on` vão guiados por `to_regclass`:
+-- um clone cujo `channel_sessions` não exista não pode derrubar a atualização
+-- inteira por causa de um comentário.
+create unique index if not exists channel_sessions_twilio_phone_number_sid_ativo_unique
+  on public.channel_sessions (twilio_phone_number_sid)
+  where archived_at is null and twilio_phone_number_sid is not null;
+
+-- Uma conexão de SMS ATIVA por organização, como o chat do site. Sem isto, dois
+-- POST simultâneos passam pela leitura da rota e gravam duas linhas ativas.
+create unique index if not exists channel_sessions_twilio_org_ativa_unique
+  on public.channel_sessions (organization_id)
+  where provider = 'twilio' and archived_at is null;
+
+do $canal_de_sms$
+begin
+  if to_regclass('public.channel_sessions') is not null then
+    comment on column public.channel_sessions.twilio_phone_number_sid is
+      'Id do número de SMS no fornecedor (PN…). É o sessionRef deste canal. Espelhado em lib/channels/session-ref.ts.';
+    comment on column public.channel_sessions.twilio_account_sid is
+      'Id da conta de SMS no fornecedor (AC…). Não é segredo; confere que o webhook é desta conta.';
+    comment on index public.channel_sessions_twilio_phone_number_sid_ativo_unique is
+      'Um número de SMS é UMA conexão ativa (#4415): duas disputariam o webhook do número e misturariam as caixas de entrada.';
+    comment on index public.channel_sessions_twilio_org_ativa_unique is
+      'Uma conexão de SMS ativa por organização (#4415): a tela e a rota tratam a conexão como única.';
+  end if;
+end
+$canal_de_sms$;
+
+notify pgrst, 'reload schema';
+

@@ -41,11 +41,18 @@ export function SignupForm({
   convite,
   planos = [],
   planoInicial,
+  indicacao,
 }: {
   convite?: ConviteDoSignup;
   planos?: readonly PlanoDoCadastro[];
   /** O plano padrão quando ele é oferecido — "sem mexer, vale o padrão" —, senão o primeiro. */
   planoInicial?: string;
+  /**
+   * O código do link de indicação (`?indica=`) que trouxe esta pessoa. Vai até
+   * a action, que o leva no `user_metadata` até o provisionamento — é lá que a
+   * empresa nova nasce ligada a quem indicou (`lib/cobranca/indicacao.ts`).
+   */
+  indicacao?: string;
 }) {
   const t = useT();
   const idioma = useIdioma();
@@ -100,7 +107,7 @@ export function SignupForm({
       : { ...values, continuar_pagamento: planoSelecionado?.trial_dias === 0 };
     // O idioma desta tela e o fuso do navegador: a empresa nasce com eles
     // quando o e-mail for confirmado (`lib/auth/perfil-da-empresa-nova.ts`).
-    void enviar(() => signUp(entrada, convite?.token, { idioma, fuso: fusoDoNavegador() }), (res) => {
+    void enviar(() => signUp(entrada, convite?.token, { idioma, fuso: fusoDoNavegador() }, indicacao), (res) => {
       if (res.ok) {
         /**
          * ⚠️ O PROVEDOR JÁ DEIXOU A PESSOA ENTRAR — não existe e-mail para ela

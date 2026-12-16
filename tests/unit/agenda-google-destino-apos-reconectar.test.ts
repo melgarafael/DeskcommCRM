@@ -20,7 +20,7 @@
  *
  * ─── O que esta cerca cobra ─────────────────────────────────────────────────
  *
- * A última definição de `fn_google_catalog` no baseline e a da migration 9727
+ * A última definição de `fn_google_catalog` no baseline e a da migration 9736
  * não podem voltar a condicionar o destino padrão a revisão zero nem à
  * contagem de conexões. O destino nasce pela ausência de agenda de destino
  * VIVA do usuário (is_destination, available, access_role gravável e conexão
@@ -39,13 +39,13 @@ const DIR_MIGRATIONS = join(RAIZ, "supabase", "migrations");
 
 const ASSINATURA = "create or replace function public.fn_google_catalog(";
 
-function arquivoDaMigration9727(): string {
+function arquivoDaMigration9736(): string {
   const arquivos = readdirSync(DIR_MIGRATIONS).filter(
-    (f) => f.endsWith(".sql") && /^20261215170000_9727_destino_apos_reconectar\.sql$/.test(f),
+    (f) => f.endsWith(".sql") && /^20261216095509_9736_destino_apos_reconectar\.sql$/.test(f),
   );
   expect(
     arquivos.length,
-    "a migration 9727 do #6248 não está em supabase/migrations/",
+    "a migration 9736 do #6248 não está em supabase/migrations/",
   ).toBe(1);
   return join(DIR_MIGRATIONS, arquivos[0]!);
 }
@@ -81,12 +81,12 @@ function expressaoSemDestino(corpo: string): string {
 }
 
 const BASELINE_CATALOGO = ultimaDefinicao(BASELINE, "supabase/baseline.sql");
-const MIGRATION_9727 = arquivoDaMigration9727();
-const MIGRATION_SQL = readFileSync(MIGRATION_9727, "utf8");
-const MIGRATION_CATALOGO = ultimaDefinicao(MIGRATION_SQL, MIGRATION_9727);
+const MIGRATION_9736 = arquivoDaMigration9736();
+const MIGRATION_SQL = readFileSync(MIGRATION_9736, "utf8");
+const MIGRATION_CATALOGO = ultimaDefinicao(MIGRATION_SQL, MIGRATION_9736);
 
 describe("fn_google_catalog: destino após desconectar e reconectar (#6248)", () => {
-  it("controle: a sonda acha a última definição e a migration 9727", () => {
+  it("controle: a sonda acha a última definição e a migration 9736", () => {
     expect(existsSync(join(RAIZ, "supabase", "baseline.sql"))).toBe(true);
     expect(BASELINE_CATALOGO.length, "corpo de fn_google_catalog curto demais").toBeGreaterThan(800);
     expect(MIGRATION_CATALOGO.length, "corpo de fn_google_catalog na migration curto demais").toBeGreaterThan(800);
@@ -145,7 +145,7 @@ describe("fn_google_catalog: destino após desconectar e reconectar (#6248)", ()
     );
   });
 
-  it("a migration 9727 e a última definição do baseline têm o mesmo corpo de função", () => {
+  it("a migration 9736 e a última definição do baseline têm o mesmo corpo de função", () => {
     expect(
       executavel(MIGRATION_CATALOGO),
       "a migration e o apêndice do baseline divergiram no corpo de fn_google_catalog",

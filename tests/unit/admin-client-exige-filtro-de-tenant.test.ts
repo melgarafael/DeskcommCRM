@@ -262,6 +262,39 @@ const CHAVE_SEM_TENANT_LIBERADA: readonly {
       "`revogarVencidas`; outras funções que escrevem/leem `mcp_oauth_pedidos` " +
       "continuam sob a régua.",
   },
+  {
+    arquivo: "app/api/v1/system/agent/route.ts",
+    tabela: "messages",
+    funcao: "indicadoresDeUso",
+    motivo:
+      "Rota de plataforma guardada pelo segredo interno do host (#5562): a " +
+      "pergunta é se a INSTALAÇÃO está em uso antes de atualizar, então a leitura " +
+      "varre todas as organizações de propósito. Só sai um código agregado " +
+      "(`atividade_recente`/`atendimento_em_andamento`), nunca linha nem " +
+      "organization_id. A dispensa é restrita a `indicadoresDeUso`.",
+  },
+  {
+    arquivo: "app/api/v1/system/agent/route.ts",
+    tabela: "crm_lead_activities",
+    funcao: "indicadoresDeUso",
+    motivo:
+      "Rota de plataforma guardada pelo segredo interno do host (#5562): a " +
+      "pergunta é se a INSTALAÇÃO está em uso antes de atualizar, então a leitura " +
+      "varre todas as organizações de propósito. Só sai um código agregado " +
+      "(`atividade_recente`/`atendimento_em_andamento`), nunca linha nem " +
+      "organization_id. A dispensa é restrita a `indicadoresDeUso`.",
+  },
+  {
+    arquivo: "app/api/v1/system/agent/route.ts",
+    tabela: "ai_agent_runs",
+    funcao: "indicadoresDeUso",
+    motivo:
+      "Rota de plataforma guardada pelo segredo interno do host (#5562): a " +
+      "pergunta é se a INSTALAÇÃO está em uso antes de atualizar, então a leitura " +
+      "varre todas as organizações de propósito. Só sai um código agregado " +
+      "(`atividade_recente`/`atendimento_em_andamento`), nunca linha nem " +
+      "organization_id. A dispensa é restrita a `indicadoresDeUso`.",
+  },
 ];
 
 interface Cadeia {

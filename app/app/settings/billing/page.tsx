@@ -6,8 +6,11 @@ import { ROLE_RANK } from "@/lib/auth/types";
 import { emailDeSuporte } from "@/lib/branding/saida";
 import { Card } from "@/components/ui/card";
 import { AcoesDaAssinatura } from "@/components/cobranca/AcoesDaAssinatura";
+import { CartaoDeIndicacao } from "@/components/cobranca/CartaoDeIndicacao";
 import { PainelDaAssinatura } from "@/components/cobranca/PainelDaAssinatura";
+import { linkDeIndicacao, relatorioDoIndicador } from "@/lib/cobranca/indicacao";
 import { lerPainelDaAssinatura } from "@/lib/cobranca/painel";
+import { env } from "@/lib/env";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -35,6 +38,8 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   const painel = (await moduloLigado(admin, "cobranca"))
     ? await lerPainelDaAssinatura(admin, activeOrg.orgId)
     : null;
+  const linkIndicacao = painel ? linkDeIndicacao(env.NEXT_PUBLIC_APP_URL ?? "", activeOrg.orgId) : null;
+  const relatorioIndicacao = linkIndicacao ? await relatorioDoIndicador(admin, activeOrg.orgId) : null;
   const suporte = painel ? null : await emailDeSuporte();
   return (
     <div className="flex h-full flex-col gap-6 p-6">
@@ -67,6 +72,9 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
               noHub={false}
               fuso={painel.fuso}
             />
+          )}
+          {linkIndicacao && (
+            <CartaoDeIndicacao link={linkIndicacao} relatorio={relatorioIndicacao} idioma={idioma} />
           )}
         </>
       ) : (

@@ -21,6 +21,9 @@ LOG="${PROJECT_DIR}/.update.log"
 # botão não aparece" e ninguém sabe por quê); tudo que não for 2xx (ou uma
 # falha de comando que a gente escolheu não deixar matar o script) cai aqui.
 ERRLOG="${PROJECT_DIR}/.update-agent.log"
+# Estado mínimo da espera pela janela (#5562): run|motivo|vista_aberta|proxima_epoch|avisado|alvo.
+# É o que permite saber que a janela passou sem iniciar e avisar UMA vez por pedido.
+ESPERA_ARQ="${PROJECT_DIR}/.update-janela-espera"
 
 # _common.sh liga `set -e -o pipefail`. Com pipefail, QUALQUER substituição de
 # comando/pipe cujo status não seja explicitamente neutralizado mata o script
@@ -184,6 +187,22 @@ avisar_volta_no_painel() {  # avisar_volta_no_painel <para onde voltou> <versão
   corpo="{\"kind\":\"rollback\",\"returned_to\":\"$(esc "$para")\",\"failed_version\":\"$(esc "$falhou")\",\"ok\":$ok,\"reason\":\"$(esc "$motivo")\"}"
   post "$corpo" >/dev/null 2>&1 || true
   return 0
+}
+
+# A janela passou sem o pedido iniciar (#5562): manda o fato ao painel, que
+# tenta o aviso no WhatsApp pelo canal configurado no `.env`. Como todo recado
+# desta fronteira, só viaja informação (motivo agregado, versão e janela).
+avisar_janela_perdida() {  # avisar_janela_perdida <motivo> <alvo> <janela>
+  local motivo="${1:-}" alvo="${2:-}" janela="${3:-}" corpo out
+  corpo="{\"kind\":\"update_window_missed\",\"run_id\":\"${RUN_ID}\",\"motivo\":\"$(esc "$motivo")\",\"to_version\":\"$(esc "$alvo")\",\"janela\":\"$(esc "$janela")\"}"
+  out="$(post "$corpo")"
+  [ -n "$out" ]
+}
+
+espera_gravar() {  # espera_gravar <run> <motivo> <vista> <proxima> <avisado> <alvo>
+  local tmp="${ESPERA_ARQ}.tmp.$$"
+  printf '%s|%s|%s|%s|%s|%s\n' "${1:-}" "${2:-}" "${3:-}" "${4:-}" "${5:-}" "${6:-}" > "$tmp" 2>/dev/null || return 0
+  mv "$tmp" "$ESPERA_ARQ" 2>/dev/null || rm -f "$tmp" 2>/dev/null || true
 }
 
 json_field() {  # json_field <corpo> <campo> — sem jq, que pode não existir no VPS
@@ -505,7 +524,10 @@ if [ -n "$PIN_FALTANDO" ]; then
 fi
 RESP="$(post "$BODY")"
 
-[ "$(json_field "$RESP" update_requested)" = "true" ] || exit 0
+[ "$(json_field "$RESP" update_requested)" = "true" ] || {
+  rm -f "$ESPERA_ARQ" 2>/dev/null || true
+  exit 0
+}
 RUN_ID="$(json_field "$RESP" run_id)" || true
 [ -n "$RUN_ID" ] || exit 0
 
@@ -524,6 +546,7 @@ if [ -n "$RUN_TENTADO_ID" ] && [ "$RUN_TENTADO_ID" = "$RUN_ID" ]; then
   CORPO_GUARDADO="$(run_tentado_corpo)" || CORPO_GUARDADO=""
   if entregar_run_result_guardado "$CORPO_GUARDADO"; then
     run_tentado_apagar
+    rm -f "$ESPERA_ARQ" 2>/dev/null || true
     log_err "run ${RUN_ID}: este host já executou a atualização e o desfecho não tinha chegado ao app — reenviei o resultado guardado e NÃO repeti a atualização"
   else
     log_err "run ${RUN_ID}: este host já executou a atualização e o app continua sem responder — NÃO repito a atualização; o recado é tentado de novo no próximo ciclo (5 min)"
@@ -572,17 +595,81 @@ report() { post "{\"kind\":\"run_progress\",\"run_id\":\"${RUN_ID}\",\"step\":\"
 # pedido segue esperando a janela e o próximo ciclo conta de novo.
 JANELA_RC=0
 janela_aberta "${SYSTEM_UPDATE_WINDOW:-}" || JANELA_RC=$?
-if [ "$JANELA_RC" -eq 1 ]; then
-  log_err "há pedido de atualização aberto (run ${RUN_ID}) e a janela de manutenção (${SYSTEM_UPDATE_WINDOW}, fuso ${SYSTEM_UPDATE_WINDOW_TZ:-$SYSTEM_UPDATE_WINDOW_TZ_PADRAO}) está fechada — não executo agora; o pedido fica de pé e o próximo ciclo (5 min) reavalia"
-  PROXIMA_ABERTURA="$(janela_proxima_abertura "${SYSTEM_UPDATE_WINDOW}")" || PROXIMA_ABERTURA=""
-  if [ -n "$PROXIMA_ABERTURA" ]; then
-    post "{\"kind\":\"run_scheduled\",\"run_id\":\"${RUN_ID}\",\"scheduled_for_epoch\":${PROXIMA_ABERTURA}}" >/dev/null || true
-  fi
-  exit 0
-fi
 if [ "$JANELA_RC" -eq 2 ]; then
   log_err "SYSTEM_UPDATE_WINDOW recusado ('${SYSTEM_UPDATE_WINDOW}') — executo como antes da janela, assim que o pedido chegar. Use 5 campos (minuto hora dia mês dia-da-semana) com os três últimos em '*' e o minuto cobrindo algum múltiplo de 5, ex.: '*/5 2-5 * * *'"
 fi
+
+# ── 4.0.1 Tempo sem uso (#5562) ─────────────────────────────────────────────
+# O app mede atividade e trabalho em andamento e devolve só um código agregado
+# no heartbeat (`update_wait_reason`). O host nunca recebe conteúdo de conversa
+# nem consulta o banco: combina o código com a janela e, se houver motivo,
+# espera como já esperava fora da janela — mesmo estado `dispatched`, mesmo
+# ciclo de 5 min, sem cron novo.
+MOTIVO_APP="$(json_field "$RESP" update_wait_reason)" || MOTIVO_APP=""
+case "$MOTIVO_APP" in null | nenhum) MOTIVO_APP="" ;; esac
+MOTIVO_ESPERA="$(motivo_de_espera_atualizacao "$JANELA_RC" "$MOTIVO_APP" 2>/dev/null || true)"
+if [ -z "$MOTIVO_ESPERA" ]; then
+  if [ "$JANELA_RC" -eq 1 ]; then
+    MOTIVO_ESPERA="fora_da_janela"
+  elif [ -n "$MOTIVO_APP" ]; then
+    MOTIVO_ESPERA="$MOTIVO_APP"
+  fi
+fi
+
+# Estado da espera anterior, só quando é deste mesmo run.
+ANT_RUN=""; ANT_MOTIVO=""; ANT_VISTA=""; ANT_PROXIMA=""; ANT_AVISADO=""; ANT_ALVO=""
+if [ -f "$ESPERA_ARQ" ]; then
+  IFS='|' read -r ANT_RUN ANT_MOTIVO ANT_VISTA ANT_PROXIMA ANT_AVISADO ANT_ALVO < "$ESPERA_ARQ" || true
+  [ "${ANT_RUN:-}" = "$RUN_ID" ] || { ANT_RUN=""; ANT_MOTIVO=""; ANT_VISTA=""; ANT_PROXIMA=""; ANT_AVISADO=""; ANT_ALVO=""; }
+fi
+
+if [ -n "$MOTIVO_ESPERA" ]; then
+  AGORA_EPOCH="$(date +%s)" || AGORA_EPOCH=0
+  AVISADO="${ANT_AVISADO:-0}"
+  # Nova ocorrência da janela (estamos dentro dela) zera o aviso já dado: se
+  # esta janela também fechar sem iniciar, é outro aviso — um por ocorrência.
+  if [ "$JANELA_RC" -ne 1 ]; then AVISADO=0; fi
+  PERDEU=0
+  if [ -n "$ANT_RUN" ] && [ "$AVISADO" != "1" ] && [ "$JANELA_RC" -eq 1 ]; then
+    if [ "${ANT_VISTA:-0}" = "1" ]; then PERDEU=1; fi
+    case "${ANT_PROXIMA:-}" in
+      '' | *[!0-9]*) : ;;
+      *) if [ "$AGORA_EPOCH" -gt "$ANT_PROXIMA" ]; then PERDEU=1; fi ;;
+    esac
+  fi
+  if [ "$PERDEU" = 1 ]; then
+    MOTIVO_AVISO="${ANT_MOTIVO:-}"
+    case "$MOTIVO_AVISO" in '' | fora_da_janela) MOTIVO_AVISO="janela_perdida_sem_inicio" ;; esac
+    ALVO_AVISO="${ANT_ALVO:-}"
+    if [ -z "$ALVO_AVISO" ]; then ALVO_AVISO="$(json_field "$RESP" to_version)" || ALVO_AVISO=""; fi
+    if avisar_janela_perdida "$MOTIVO_AVISO" "$ALVO_AVISO" "${SYSTEM_UPDATE_WINDOW:-}"; then
+      AVISADO=1
+      log_err "a janela de manutenção passou sem iniciar a atualização (run ${RUN_ID}, motivo ${MOTIVO_AVISO}) — aviso enviado ao painel"
+    else
+      log_err "a janela de manutenção passou sem iniciar a atualização (run ${RUN_ID}, motivo ${MOTIVO_AVISO}) — não consegui enviar o aviso agora; tento no próximo ciclo"
+    fi
+  fi
+
+  if [ "$JANELA_RC" -eq 1 ]; then
+    log_err "há pedido de atualização aberto (run ${RUN_ID}) e a janela de manutenção (${SYSTEM_UPDATE_WINDOW}, fuso ${SYSTEM_UPDATE_WINDOW_TZ:-$SYSTEM_UPDATE_WINDOW_TZ_PADRAO}) está fechada — não executo agora; motivo=${MOTIVO_ESPERA}; o pedido fica de pé e o próximo ciclo (5 min) reavalia"
+    PROXIMA_ABERTURA="$(janela_proxima_abertura "${SYSTEM_UPDATE_WINDOW}")" || PROXIMA_ABERTURA=""
+  else
+    log_err "há pedido de atualização aberto (run ${RUN_ID}) e a atividade do CRM impede iniciar agora — motivo=${MOTIVO_ESPERA}; o pedido fica de pé e o próximo ciclo (5 min) reavalia"
+    PROXIMA_ABERTURA=$((AGORA_EPOCH + 300))
+  fi
+  if [ -n "$PROXIMA_ABERTURA" ]; then
+    post "{\"kind\":\"run_scheduled\",\"run_id\":\"${RUN_ID}\",\"scheduled_for_epoch\":${PROXIMA_ABERTURA},\"motivo\":\"$(esc "$MOTIVO_ESPERA")\"}" >/dev/null || true
+  fi
+  VISTA=1
+  if [ "$JANELA_RC" -eq 1 ]; then VISTA="${ANT_VISTA:-0}"; fi
+  ALVO_ESPERA="$(json_field "$RESP" to_version)" || ALVO_ESPERA=""
+  [ -n "$ALVO_ESPERA" ] || ALVO_ESPERA="${ANT_ALVO:-}"
+  espera_gravar "$RUN_ID" "$MOTIVO_ESPERA" "$VISTA" "$PROXIMA_ABERTURA" "$AVISADO" "$ALVO_ESPERA"
+  exit 0
+fi
+
+# Pode executar: o pedido não está mais esperando nada.
+rm -f "$ESPERA_ARQ" 2>/dev/null || true
 
 # Guarda a imagem em execução ANTES de puxar a nova: é por onde a gente volta
 # se o app novo não subir. `docker compose images -q` pode sair != 0 sempre

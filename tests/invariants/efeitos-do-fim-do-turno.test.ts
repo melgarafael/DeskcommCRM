@@ -1710,9 +1710,8 @@ describe("o caso que espera resposta do cliente", () => {
 /**
  * O `send_template` confere a resposta obsoleta (#6124): quando o cliente
  * escreveu de novo antes do primeiro envio do turno, nem texto nem template
- * saem. Já o teto de respostas da conversa (#6127) segue em aberto — o caso
- * abaixo não diz que isso está certo, apenas trava o comportamento atual até
- * a decisão da issue.
+ * saem. E o teto de respostas da conversa (#6127) também barra o template: o
+ * `runBeforeSend` do template recebe o mesmo `tetoDeRespostas` do `send_message`.
  */
 describe("send_template: resposta obsoleta (#6124) e teto (#6127)", () => {
   const obsoleta = async () => void (await mensagemDoCliente("espera, mudei de ideia", CONV_OFICIAL, SESSION_OFICIAL));
@@ -1734,11 +1733,11 @@ describe("send_template: resposta obsoleta (#6124) e teto (#6127)", () => {
     expect(corpos).toEqual([]);
   });
 
-  it("#6127: com o teto de respostas atingido, o texto é barrado e o template SAI", async () => {
+  it("#6127: com o teto de respostas atingido, o texto é barrado e o template TAMBÉM é barrado", async () => {
     await tetoDeRespostasAtingido(CONV_OFICIAL, SESSION_OFICIAL);
     await responder({ oficial: true, passos: [enviar(), modeloDeMensagem("Caio"), texto("ok")] });
-    expect(resultados()).toContain("teto_de_respostas");
-    expect(corpos).toEqual(["Oi Caio, tudo certo?"]);
+    expect(resultados().match(/teto_de_respostas/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
+    expect(corpos).toEqual([]);
   });
 });
 
