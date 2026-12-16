@@ -88811,16 +88811,16 @@ begin
   return v_id;
 end; $$;
 
--- ---- o número reconectado reusa a conversa (migration 9734, #4013) ----
--- Espelho idêntico da 9734 (o porquê está no cabeçalho dela). Fica DEPOIS da
+-- ---- o número reconectado reusa a conversa (migration 9735, #4013) ----
+-- Espelho idêntico da 9735 (o porquê está no cabeçalho dela). Fica DEPOIS da
 -- ÚLTIMA definição de `fn_upsert_wa_conversation` do arquivo — a da 9732, que
 -- tirou o canal da conversa da conexão (#4415) — e ANTES da VARREDURA anon: a
 -- função recriada é a da 9732 com o reuso e a herança no caminho, e é a ÚLTIMA
 -- do arquivo porque as 9315/9347/9664/9732 também a recriam.
 
--- 9734 — o número reconectado reusa a conversa, e a conexão nova herda a configuração (#4013)
+-- 9735 — o número reconectado reusa a conversa, e a conexão nova herda a configuração (#4013)
 --
--- ⚠️ A ORDEM IMPORTA, e é o motivo de esta migration ser 9734: as 9315, 9347,
+-- ⚠️ A ORDEM IMPORTA, e é o motivo de esta migration ser 9735: as 9315, 9347,
 -- 9664 e 9732 também fazem `create or replace` em `fn_upsert_wa_conversation`.
 -- Uma migration numerada antes delas teria o reuso e a herança APAGADOS pela
 -- última — o corpo abaixo é o da 9732 (leitura primeiro, sem `do update set
