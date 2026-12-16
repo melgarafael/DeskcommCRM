@@ -254,7 +254,22 @@ export type ActivityType =
    * própria fila é a memória dela, com trecho e decisão por proposta.
    */
   | "document_attached"
-  | "cold_call_result";
+  /**
+   * E-mail enviado ao contato, ao dono do negocio ou a um membro da equipe pela
+   * acao `send_email` das regras de automacao.
+   *
+   * Fora da lista positiva de `fn_update_last_activity_at`: envio automatico nao
+   * e interacao humana e nao deve resetar o relogio de silencio do negocio.
+   */
+  | "email_sent"
+  | "cold_call_result"
+  | "cadence_enrolled"
+  | "cadence_completed"
+  | "cadence_unenrolled"
+  | "cadence_email_sent"
+  | "cadence_whatsapp_sent"
+  | "cadence_call_scheduled"
+  | "cadence_activity_skipped";
 
 export const ACTIVITY_LABELS: Record<ActivityType, string> = {
   cold_call_result: "Ligação de cold call",
@@ -380,6 +395,14 @@ export const ACTIVITY_LABELS: Record<ActivityType, string> = {
   // quem lê a timeline do negócio precisa saber é que um documento entrou; qual
   // campo e qual arquivo saem do payload (`field_key`/`file_name`).
   document_attached: "Documento anexado ao negócio",
+  email_sent: "E-mail enviado",
+  cadence_enrolled: "Inscrito em cadência de prospecção",
+  cadence_completed: "Cadência de prospecção concluída",
+  cadence_unenrolled: "Removido da cadência de prospecção",
+  cadence_email_sent: "E-mail de cadência enviado",
+  cadence_whatsapp_sent: "WhatsApp de cadência enviado",
+  cadence_call_scheduled: "Ligação de cadência agendada",
+  cadence_activity_skipped: "Atividade de cadência pulada",
 };
 
 /** Quando o tipo é legado/desconhecido, a linha ainda é honesta — sem jargão. */

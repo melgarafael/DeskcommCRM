@@ -1465,6 +1465,11 @@ export const AUDIT_ACTIONS = [
   "ai.lembrete_de_caso_configurado",
   "cadencia.created", "cadencia.updated", "cadencia.deleted", "cadencia.activated", "cadencia.paused",
   "cadencia.lead_inscrito", "cadencia.lead_retirado", "cadencia.settings_updated", "cron.cadencia_worker",
+  "cadencia.step_created", "cadencia.step_updated", "cadencia.step_deleted",
+  "cadencia.bulk_enrolled", "cadencia.activity_done", "cadencia.activity_skipped", "cadencia.activity_rescheduled",
+  "cadencia.archived", "cadencia.step_created", "cadencia.step_updated", "cadencia.step_deleted",
+  "cadencia.bulk_enrolled", "cadencia.activity_done", "cadencia.activity_skipped", "cadencia.activity_rescheduled",
+  "template.created", "template.updated", "template.deleted",
   // Setores de atendimento (migration 0801): cadastro e vínculo atendente →
   // setor, feitos por manager+ na Equipe › Setores. O vínculo não guarda
   // histórico — "quem estava no setor que foi apagado" só a trilha responde.
