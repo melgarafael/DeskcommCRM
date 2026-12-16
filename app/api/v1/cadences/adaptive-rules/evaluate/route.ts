@@ -5,23 +5,61 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { evaluateAdaptiveRules } from "@/lib/cadence/adaptive-rules";
-import type { TriggerEvent } from "@/lib/cadence/adaptive-rules";
 
 export const dynamic = "force-dynamic";
+const headers = { "Cache-Control": "no-store" };
+
+const VALID_EVENTS = [
+  "email_opened", "email_not_opened", "whatsapp_replied",
+  "whatsapp_not_replied", "call_no_answer", "call_connected",
+] as const;
+
+type TriggerEvent = (typeof VALID_EVENTS)[number];
 
 export async function POST(req: NextRequest) {
   const requestId = randomUUID();
-  const auth = await resolveAuthDual(req, { requestId, resource: "cadences", role: "admin", scope: "mcp:write" });
+  const auth = await resolveAuthDual(req, {
+    requestId,
+    resource: "cadences",
+    role: "admin",
+    scope: "mcp:write",
+  });
   if (!auth.ok) return auth.response;
-  try {
-    const body = await req.json();
-    const { enrollment_id, event } = body;
-    if (!enrollment_id || !event) return fail("validation", "enrollment_id e event obrigatorios", 400, requestId);
-    const admin = createAdminClient();
-    const result = await evaluateAdaptiveRules(admin, auth.organizationId, enrollment_id, event as TriggerEvent);
-    await audit({ action: "cadencia.adaptive_rule_triggered", actor_type: "user", actor_id: auth.userId, organization_id: auth.organizationId, metadata: { enrollment_id, event, actions: result.actions_executed } });
-    return ok(result);
-  } catch (err) {
-    return fail("internal", err instanceof Error ? err.message : "Erro ao avaliar regras", 500, requestId);
+  const org = auth.organizationId;
+  const actorUserId = auth.actor.type === "user" ? auth.actor.id : null;
+
+  const body = await req.json().catch(() => null);
+  if (
+    !body ||
+    typeof body.enrollment_id !== "string" ||
+    typeof body.event !== "string" ||
+    !VALID_EVENTS.includes(body.event)
+  ) {
+    return fail(
+      "validation_failed",
+      `Campos obrigatorios: enrollment_id, event (${VALID_EVENTS.join("|")}).`,
+      422,
+      { requestId, headers },
+    );
   }
+
+  const admin = createAdminClient();
+  const result = await evaluateAdaptiveRules(admin, org, body.enrollment_id, body.event as TriggerEvent);
+
+  if (!result.ok) {
+    return fail("internal", result.error, 500, { requestId, headers });
+  }
+
+  await audit({
+    action: "cadencia.regra_adaptativa_executada",
+    organizationId: org,
+    actorUserId,
+    actorApiTokenId: auth.apiTokenId ?? null,
+    resourceType: "cadence_enrollment",
+    resourceId: body.enrollment_id,
+    metadata: { event: body.event, actions_executed: result.actionsExecuted },
+    requestId,
+  });
+
+  return ok(result, { requestId, headers });
 }

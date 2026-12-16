@@ -1,82 +1,102 @@
-import type { createAdminClient } from "@/lib/supabase/admin";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
-export interface DealScore {
-  lead_id: string;
+interface DealScoreResult {
+  leadId: string;
   score: number;
-  level: "hot" | "warm" | "cold";
-  factors: DealScoreFactor[];
-}
-
-interface DealScoreFactor {
-  name: string;
-  weight: number;
-  value: number;
-  contribution: number;
-}
-
-function clamp(val: number, min = 0, max = 100): number {
-  return Math.min(max, Math.max(min, val));
-}
-
-function daysSince(dateStr: string): number {
-  return Math.max(0, (Date.now() - new Date(dateStr).getTime()) / 86_400_000);
+  factors: Record<string, number>;
 }
 
 export async function calculateDealScore(
-  admin: ReturnType<typeof createAdminClient>,
-  orgId: string,
+  admin: SupabaseClient,
+  organizationId: string,
   leadId: string,
-): Promise<DealScore> {
-  const { data: lead } = await admin
-    .from("leads")
-    .select("id, score, email, phone, company_name, created_at, custom_fields")
-    .eq("id", leadId)
-    .eq("organization_id", orgId)
-    .single();
+): Promise<{ ok: true; data: DealScoreResult } | { ok: false; error: string }> {
+  const [activitiesRes, enrollmentRes, fitRes, leadRes] = await Promise.all([
+    admin
+      .from("cadence_activities")
+      .select("id", { count: "exact" })
+      .eq("organization_id", organizationId)
+      .eq("lead_id", leadId)
+      .eq("status", "done"),
+    admin
+      .from("cadence_enrollments")
+      .select("created_at, status")
+      .eq("organization_id", organizationId)
+      .eq("lead_id", leadId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    admin
+      .from("deal_scores")
+      .select("score")
+      .eq("organization_id", organizationId)
+      .eq("lead_id", leadId)
+      .maybeSingle(),
+    admin
+      .from("crm_leads")
+      .select("stage_id, updated_at")
+      .eq("id", leadId)
+      .single(),
+  ]);
 
-  if (!lead) return { lead_id: leadId, score: 0, level: "cold", factors: [] };
+  const touchpoints = activitiesRes.count ?? 0;
+  const touchpointsScore = Math.min(touchpoints * 3, 25);
 
-  const { count: doneCount } = await admin.from("cadence_activities").select("id", { count: "exact", head: true }).eq("organization_id", orgId).eq("status", "done");
-  const { count: totalCount } = await admin.from("cadence_activities").select("id", { count: "exact", head: true }).eq("organization_id", orgId);
-  const responseRate = (totalCount ?? 0) > 0 ? ((doneCount ?? 0) / (totalCount ?? 1)) * 100 : 0;
+  // Engagement: baseado em atividades concluidas vs total
+  const engagementScore = Math.min(touchpoints * 4, 30);
 
-  const { data: enrollments } = await admin.from("cadence_enrollments").select("id").eq("organization_id", orgId).eq("lead_id", leadId).eq("status", "active").limit(1);
-  const isActive = (enrollments?.length ?? 0) > 0;
-  const ageDays = daysSince(lead.created_at);
-  const fitScore = clamp((lead.score as number) ?? 0);
+  // Fit score: buscar de fit_score_rules se existir
+  let fitScore = 0;
+  const { data: fitRules } = await admin
+    .from("fit_score_rules")
+    .select("points")
+    .eq("organization_id", organizationId);
 
-  let profileFilled = 0;
-  if (lead.email) profileFilled++;
-  if (lead.phone) profileFilled++;
-  if (lead.company_name) profileFilled++;
-  const cf = (lead.custom_fields as Record<string, unknown>) ?? {};
-  if (cf.linkedin_url) profileFilled++;
-  if (cf.industry) profileFilled++;
-  const profileCompleteness = Math.round((profileFilled / 5) * 100);
+  if (fitRules?.length) {
+    const totalPoints = fitRules.reduce((sum: number, r: Record<string, unknown>) => sum + ((r.points as number) ?? 0), 0);
+    fitScore = Math.min(Math.round((totalPoints / Math.max(fitRules.length * 10, 1)) * 25), 25);
+  }
 
-  const engagementScore = clamp(responseRate);
-  const recencyScore = clamp(ageDays <= 7 ? 100 : ageDays <= 30 ? 60 : ageDays <= 90 ? 30 : 10);
-  const activityScore = clamp(isActive ? 80 : 20);
+  // Recency: quanto mais recente a ultima atividade, maior o score
+  let recencyScore = 10;
+  if (leadRes.data?.updated_at) {
+    const daysSince = Math.floor((Date.now() - new Date(leadRes.data.updated_at as string).getTime()) / 86400000);
+    recencyScore = Math.max(20 - daysSince * 2, 0);
+  }
 
-  const factors: DealScoreFactor[] = [
-    { name: "Fit Score", weight: 0.25, value: fitScore, contribution: fitScore * 0.25 },
-    { name: "Perfil completo", weight: 0.15, value: profileCompleteness, contribution: profileCompleteness * 0.15 },
-    { name: "Engajamento", weight: 0.25, value: engagementScore, contribution: engagementScore * 0.25 },
-    { name: "Recencia", weight: 0.20, value: recencyScore, contribution: recencyScore * 0.20 },
-    { name: "Atividade ativa", weight: 0.15, value: activityScore, contribution: activityScore * 0.15 },
-  ];
+  const totalScore = Math.min(touchpointsScore + engagementScore + fitScore + recencyScore, 100);
 
-  const score = Math.round(factors.reduce((sum, f) => sum + f.contribution, 0));
-  const level = score >= 70 ? "hot" : score >= 40 ? "warm" : "cold";
-  return { lead_id: leadId, score, level, factors };
+  const factors = {
+    touchpoints: touchpointsScore,
+    engagement: engagementScore,
+    fit: fitScore,
+    recency: recencyScore,
+  };
+
+  // Upsert
+  await admin
+    .from("deal_scores")
+    .upsert({
+      organization_id: organizationId,
+      lead_id: leadId,
+      score: totalScore,
+      factors,
+      calculated_at: new Date().toISOString(),
+      model_version: "v1",
+    }, { onConflict: "organization_id,lead_id" });
+
+  return { ok: true, data: { leadId, score: totalScore, factors } };
 }
 
-export async function calculateBulkDealScores(
-  admin: ReturnType<typeof createAdminClient>,
-  orgId: string,
+export async function batchCalculateScores(
+  admin: SupabaseClient,
+  organizationId: string,
   leadIds: string[],
-): Promise<DealScore[]> {
-  const results: DealScore[] = [];
-  for (const id of leadIds) results.push(await calculateDealScore(admin, orgId, id));
-  return results.sort((a, b) => b.score - a.score);
+): Promise<DealScoreResult[]> {
+  const results: DealScoreResult[] = [];
+  for (const leadId of leadIds) {
+    const r = await calculateDealScore(admin, organizationId, leadId);
+    if (r.ok) results.push(r.data);
+  }
+  return results;
 }

@@ -1,76 +1,91 @@
-import type { createAdminClient } from "@/lib/supabase/admin";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
-export interface ForecastResult {
-  period: string;
-  total_leads: number;
-  predicted_conversions: number;
-  predicted_rate: number;
-  confidence: "high" | "medium" | "low";
-  by_cadence: CadenceForecast[];
-}
-
-interface CadenceForecast {
-  cadence_id: string;
-  cadence_name: string;
-  active_leads: number;
-  predicted_conversions: number;
-  avg_cycle_days: number;
+interface ForecastResult {
+  month: number;
+  year: number;
+  predictedRevenue: number;
+  goalRevenue: number;
+  pctGoal: number;
+  dealsCount: number;
+  avgScore: number;
+  breakdownBySdr: { userId: string; userName: string; predicted: number; deals: number }[];
 }
 
 export async function generateForecast(
-  admin: ReturnType<typeof createAdminClient>,
-  orgId: string,
-  periodDays = 30,
-): Promise<ForecastResult> {
-  const periodStart = new Date(Date.now() - periodDays * 86_400_000);
+  admin: SupabaseClient,
+  organizationId: string,
+  month: number,
+  year: number,
+): Promise<{ ok: true; data: ForecastResult } | { ok: false; error: string }> {
+  // Buscar deals abertos com score
+  const { data: scores } = await admin
+    .from("deal_scores")
+    .select("lead_id, score")
+    .eq("organization_id", organizationId);
 
-  const { data: cadences } = await admin
-    .from("cadences")
-    .select("id, name")
-    .eq("organization_id", orgId)
-    .eq("status", "active");
-
-  if (!cadences || cadences.length === 0) {
-    return { period: `${periodDays}d`, total_leads: 0, predicted_conversions: 0, predicted_rate: 0, confidence: "low", by_cadence: [] };
+  if (!scores?.length) {
+    return { ok: true, data: { month, year, predictedRevenue: 0, goalRevenue: 0, pctGoal: 0, dealsCount: 0, avgScore: 0, breakdownBySdr: [] } };
   }
 
-  const cadenceIds = cadences.map((c) => c.id);
+  const leadIds = scores.map((s: Record<string, unknown>) => s.lead_id as string);
 
-  const { data: enrollments } = await admin
-    .from("cadence_enrollments")
-    .select("id, cadence_id, lead_id, status, enrolled_at, finished_at")
-    .eq("organization_id", orgId)
-    .in("cadence_id", cadenceIds);
+  const { data: leads } = await admin
+    .from("crm_leads")
+    .select("id, assigned_to, custom_fields")
+    .eq("organization_id", organizationId)
+    .eq("status", "open")
+    .in("id", leadIds);
 
-  if (!enrollments || enrollments.length === 0) {
-    return {
-      period: `${periodDays}d`, total_leads: 0, predicted_conversions: 0, predicted_rate: 0, confidence: "low",
-      by_cadence: cadences.map((c) => ({ cadence_id: c.id, cadence_name: c.name, active_leads: 0, predicted_conversions: 0, avg_cycle_days: 0 })),
-    };
+  const scoresMap = new Map(scores.map((s: Record<string, unknown>) => [s.lead_id as string, (s.score as number) ?? 0]));
+
+  let totalPredicted = 0;
+  const sdrMap = new Map<string, { predicted: number; deals: number }>();
+
+  for (const lead of (leads ?? [])) {
+    const score = scoresMap.get(lead.id as string) ?? 0;
+    const value = ((lead.custom_fields as Record<string, unknown>)?.deal_value as number) ?? 0;
+    const predicted = value * score / 100;
+    totalPredicted += predicted;
+
+    const userId = (lead.assigned_to as string) ?? "unassigned";
+    const existing = sdrMap.get(userId) ?? { predicted: 0, deals: 0 };
+    existing.predicted += predicted;
+    existing.deals += 1;
+    sdrMap.set(userId, existing);
   }
 
-  const recentEnrollments = enrollments.filter((e) => e.enrolled_at && new Date(e.enrolled_at) >= periodStart);
-  const recentFinished = enrollments.filter((e) => e.status === "finished" && e.finished_at && new Date(e.finished_at) >= periodStart);
-  const historicalRate = recentEnrollments.length > 0 ? recentFinished.length / recentEnrollments.length : 0.1;
-  const activeEnrollments = enrollments.filter((e) => e.status === "active");
+  // Buscar meta do mes
+  const startOfMonth = `${year}-${String(month).padStart(2, "0")}-01`;
+  const { data: goals } = await admin
+    .from("sdr_goals")
+    .select("opportunity_goal")
+    .eq("organization_id", organizationId)
+    .eq("month", startOfMonth);
 
-  const byCadence: CadenceForecast[] = cadences.map((c) => {
-    const ce = enrollments.filter((e) => e.cadence_id === c.id);
-    const active = ce.filter((e) => e.status === "active").length;
-    const finished = ce.filter((e) => e.status === "finished" && e.finished_at);
-    let avgCycleDays = 14;
-    if (finished.length > 0) {
-      const totalDays = finished.reduce((sum, e) => sum + (new Date(e.finished_at!).getTime() - new Date(e.enrolled_at).getTime()) / 86_400_000, 0);
-      avgCycleDays = Math.round(totalDays / finished.length);
-    }
-    const cadenceRate = ce.length > 0 ? finished.length / ce.length : historicalRate;
-    return { cadence_id: c.id, cadence_name: c.name, active_leads: active, predicted_conversions: Math.round(active * cadenceRate), avg_cycle_days: avgCycleDays };
-  });
+  const goalRevenue = (goals ?? []).reduce((sum: number, g: Record<string, unknown>) => sum + ((g.opportunity_goal as number) ?? 0), 0);
 
-  const predictedConversions = Math.round(activeEnrollments.length * historicalRate);
-  let confidence: "high" | "medium" | "low" = "low";
-  if (recentEnrollments.length >= 50) confidence = "high";
-  else if (recentEnrollments.length >= 15) confidence = "medium";
+  const avgScore = scores.length > 0
+    ? Math.round(scores.reduce((sum: number, s: Record<string, unknown>) => sum + ((s.score as number) ?? 0), 0) / scores.length)
+    : 0;
 
-  return { period: `${periodDays}d`, total_leads: activeEnrollments.length, predicted_conversions: predictedConversions, predicted_rate: Math.round(historicalRate * 10000) / 100, confidence, by_cadence: byCadence };
+  const breakdownBySdr = [...sdrMap.entries()].map(([userId, data]) => ({
+    userId,
+    userName: userId,
+    predicted: Math.round(data.predicted),
+    deals: data.deals,
+  }));
+
+  return {
+    ok: true,
+    data: {
+      month,
+      year,
+      predictedRevenue: Math.round(totalPredicted),
+      goalRevenue,
+      pctGoal: goalRevenue > 0 ? Math.round((totalPredicted / goalRevenue) * 100) : 0,
+      dealsCount: leads?.length ?? 0,
+      avgScore,
+      breakdownBySdr,
+    },
+  };
 }
