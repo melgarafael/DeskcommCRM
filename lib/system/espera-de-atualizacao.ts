@@ -36,7 +36,7 @@ export interface IndicadoresDeUso {
   ultimaAtividadeEm: string | null;
   /** Há envio pendente na fila (`queued`/`sending`). */
   envioEmAndamento: boolean;
-  /** Há atendimento em modo IA em andamento (`ai_handling`). */
+  /** Há turno de IA em andamento (run aberto em `ai_agent_runs`). */
   iaEmAndamento: boolean;
 }
 

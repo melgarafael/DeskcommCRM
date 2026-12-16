@@ -40,7 +40,7 @@ import {
   supportsForcedUpdate,
 } from "@/lib/system/runtime-identity";
 import { ehVersaoPublicada, isRunStale } from "@/lib/system/update-run";
-import { textoDoMotivoDeEspera } from "@/lib/system/espera-de-atualizacao";
+import { MOTIVO_FORA_DA_JANELA, textoDoMotivoDeEspera } from "@/lib/system/espera-de-atualizacao";
 
 export const dynamic = "force-dynamic";
 
@@ -58,12 +58,22 @@ const RUN_IN_PROGRESS_MESSAGE = "Já existe uma atualização em andamento.";
 const MENSAGEM_AGUARDANDO_JANELA =
   "A atualização está agendada para a janela de manutenção. O pedido continua de pé e é executado quando a janela abrir — aguardar não o cancela.";
 
-/** O motivo que o agente registrou em `log_tail` enquanto o pedido espera (#5562). */
-function motivoRegistradoNaEspera(logTail: string | null | undefined): string {
+const MENSAGEM_AGUARDANDO_SEM_USO =
+  "A atualização está aguardando o CRM ficar sem uso. O pedido continua de pé — aguardar não o cancela.";
+
+/** O código que o agente registrou em `log_tail` enquanto o pedido espera (#5562). */
+function codigoRegistradoNaEspera(logTail: string | null | undefined): string {
   const prefixo = "Aguardando: ";
   if (!logTail || !logTail.startsWith(prefixo)) return "";
-  const codigo = logTail.slice(prefixo.length).trim();
-  return codigo ? textoDoMotivoDeEspera(codigo) : "";
+  return logTail.slice(prefixo.length).trim();
+}
+
+/** Espera por uso não fala em janela: a janela pode estar aberta agora. */
+function mensagemDeEspera(logTail: string | null | undefined): string {
+  const codigo = codigoRegistradoNaEspera(logTail);
+  if (!codigo) return MENSAGEM_AGUARDANDO_JANELA;
+  const base = codigo === MOTIVO_FORA_DA_JANELA ? MENSAGEM_AGUARDANDO_JANELA : MENSAGEM_AGUARDANDO_SEM_USO;
+  return `${base} Motivo: ${textoDoMotivoDeEspera(codigo)}.`;
 }
 
 const SEM_FALHA_PARA_DESFAZER = "Não há nenhuma atualização com falha para desfazer agora.";
@@ -309,11 +319,11 @@ export async function POST(req: NextRequest): Promise<Response> {
           dispatched_at: running.dispatched_at,
           scheduled_for: running.scheduled_for,
         });
-        const motivo = motivoRegistradoNaEspera((running as { log_tail?: string | null }).log_tail);
-        const mensagem = motivo
-          ? `${MENSAGEM_AGUARDANDO_JANELA} Motivo: ${motivo}.`
-          : MENSAGEM_AGUARDANDO_JANELA;
-        return fail("state_conflict", mensagem, 409);
+        return fail(
+          "state_conflict",
+          mensagemDeEspera((running as { log_tail?: string | null }).log_tail),
+          409,
+        );
       }
       return fail("state_conflict", RUN_IN_PROGRESS_MESSAGE, 409);
     }

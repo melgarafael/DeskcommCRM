@@ -17,6 +17,7 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { env } from "@/lib/env";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { marcaDaSaida } from "@/lib/branding/saida";
 import { CHANGELOG_MAX_BYTES } from "@/lib/system/changelog";
 import { canTransition, type RunStatus } from "@/lib/system/update-run";
 import { logger } from "@/lib/logger";
@@ -205,7 +206,7 @@ async function indicadoresDeUso(
   minutos: number,
   agora: Date,
 ): Promise<IndicadoresDeUso | null> {
-  // Registro antigo de fila (ou conversa parada em `ai_handling`) não pode
+  // Registro antigo de fila (ou run de IA que ficou aberto) não pode
   // bloquear para sempre: só conta como trabalho em andamento dentro da própria
   // janela de inatividade configurada.
   const corte = new Date(agora.getTime() - Math.max(minutos, 1) * 60_000).toISOString();
@@ -232,11 +233,15 @@ async function indicadoresDeUso(
         .gte("created_at", corte)
         .limit(1)
         .maybeSingle(),
+      // Turno de IA em andamento = run do agente aberto (`ai_agent_runs`,
+      // índice `ai_agent_runs_status_idx`). `conversations.status` não serve:
+      // `ai_handling` quase nunca é gravado (ver fila-tem-uma-definicao-so).
       db
-        .from("conversations")
+        .from("ai_agent_runs")
         .select("id")
-        .eq("status", "ai_handling")
-        .gte("updated_at", corte)
+        .in("status", ["pending", "running"])
+        .eq("is_dry_run", false)
+        .gte("started_at", corte)
         .limit(1)
         .maybeSingle(),
     ]);
@@ -491,6 +496,7 @@ export async function POST(req: NextRequest): Promise<Response> {
 
     const versao = payload.to_version || runMissed.to_version || "";
     const mensagem = montarMensagemDeJanelaPerdida({
+      marca: (await marcaDaSaida(null)).nome,
       versao,
       janela: payload.janela,
       motivo: payload.motivo,
@@ -512,14 +518,15 @@ export async function POST(req: NextRequest): Promise<Response> {
       destino: process.env.SYSTEM_UPDATE_WHATSAPP_TO,
       mensagem,
     });
+    // O fato já está na auditoria: responder 200 mesmo quando o envio falha.
+    // Um 500 faria o agente reenviar a cada heartbeat até a próxima janela,
+    // repetindo a auditoria — e o WhatsApp, se o envio chegou e a resposta caiu.
     if (resultado.status === "falhou") {
       logger.error("[system/agent] aviso de janela perdida não foi enviado", {
         motivo: resultado.motivo,
         runId: payload.run_id,
       });
-      return fail("internal_error", "Não consegui enviar o aviso de janela perdida.", 500);
-    }
-    if (resultado.status !== "enviado") {
+    } else if (resultado.status !== "enviado") {
       logger.warn("[system/agent] aviso de janela perdida não foi enviado", {
         status: resultado.status,
         motivo: resultado.motivo,

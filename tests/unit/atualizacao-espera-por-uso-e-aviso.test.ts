@@ -80,11 +80,16 @@ describe("regra de espera da atualização (#5562)", () => {
   it("traduz o motivo e a janela perdida para o texto do WhatsApp", () => {
     expect(textoDoMotivoDeEspera(MOTIVO_FORA_DA_JANELA)).toContain("janela de manutenção");
     const mensagem = montarMensagemDeJanelaPerdida({
+      marca: "Marca do Revendedor",
       versao: "v1.90.0",
       janela: "*/5 2-5 * * *",
       motivo: MOTIVO_ATIVIDADE_RECENTE,
       proxima: "17/12 às 02h00",
     });
+    // A marca vem da instalação: o aviso nunca fixa o nome do produto.
+    expect(mensagem.split("\n")[0]).toBe(
+      "Marca do Revendedor — atualização não executada na janela de manutenção",
+    );
     expect(mensagem).toContain("v1.90.0");
     expect(mensagem).toContain("atividade recente");
     expect(mensagem).toContain("Configurações → Atualização");

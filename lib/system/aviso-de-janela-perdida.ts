@@ -14,6 +14,8 @@ import type { CanalDoAviso } from "@/lib/escalacao/aviso-ao-suporte";
 import { textoDoMotivoDeEspera } from "@/lib/system/espera-de-atualizacao";
 
 export interface EntradaDoAviso {
+  /** Nome da marca da instalação (`marcaDaSaida(null).nome`): o aviso nunca fixa o produto. */
+  marca: string;
   versao: string;
   janela: string;
   motivo: string;
@@ -22,7 +24,7 @@ export interface EntradaDoAviso {
 
 export function montarMensagemDeJanelaPerdida(entrada: EntradaDoAviso): string {
   const linhas = [
-    "Deskcomm CRM — atualização não executada na janela de manutenção",
+    `${entrada.marca} — atualização não executada na janela de manutenção`,
     entrada.versao ? `Versão pendente: ${entrada.versao}` : "",
     `Motivo: ${textoDoMotivoDeEspera(entrada.motivo)}`,
     entrada.janela ? `Janela configurada: ${entrada.janela}` : "",
