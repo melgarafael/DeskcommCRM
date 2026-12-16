@@ -41972,10 +41972,7 @@ create policy company_people_update on public.company_people
          and public.fn_role_at_least(organization_id, 'agent'))
   with check (organization_id in (select public.fn_user_org_ids())
               and public.fn_role_at_least(organization_id, 'agent'));
-drop policy if exists company_people_delete on public.company_people;
-create policy company_people_delete on public.company_people
-  for delete using (organization_id in (select public.fn_user_org_ids())
-                    and public.fn_role_at_least(organization_id, 'manager'));
+-- company_people_delete: definida no fim do arquivo (migration 9740).
 
 revoke all on table public.company_people from anon;
 grant select, insert, update, delete on table public.company_people to authenticated;
@@ -102412,3 +102409,11 @@ $canal_de_sms$;
 
 notify pgrst, 'reload schema';
 
+
+-- ---- Atendente desfaz o vínculo pessoa↔empresa (migration 9740) ----
+-- O piso do DELETE de company_people desce de `manager` para `agent`. Excluir pessoa e
+-- empresa segue `manager`. Idempotente: drop policy if exists + create policy.
+drop policy if exists company_people_delete on public.company_people;
+create policy company_people_delete on public.company_people
+  for delete using (organization_id in (select public.fn_user_org_ids())
+                    and public.fn_role_at_least(organization_id, 'agent'));
