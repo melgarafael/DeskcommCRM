@@ -927,3 +927,83 @@ describe("PainelDeProvedores — o provedor salvo nunca fica em branco (#5910)",
     expect(patchDoPadrao[0]).toMatchObject({ provider: "deepseek", default_model: "deepseek-chat" });
   });
 });
+
+describe("PainelDeProvedores — provedor escolhido não tem leitura de áudio (#6324)", () => {
+  beforeAll(() => {
+    Element.prototype.hasPointerCapture ??= () => false;
+    Element.prototype.setPointerCapture ??= () => {};
+    Element.prototype.releasePointerCapture ??= () => {};
+    Element.prototype.scrollIntoView ??= () => {};
+  });
+
+  const OFERECIDOS = [
+    {
+      id: "anthropic",
+      rotulo: "Anthropic (Claude)",
+      quandoUsar: "Padrão.",
+      ondePegarAChave: "https://console.anthropic.com/settings/keys",
+      aceitaEndpointProprio: false,
+      pais: "US",
+      fonteDoPais: null,
+    },
+    {
+      id: "google",
+      rotulo: "Google (Gemini)",
+      quandoUsar: "Alternativa.",
+      ondePegarAChave: "https://aistudio.google.com/apikey",
+      aceitaEndpointProprio: false,
+      pais: "US",
+      fonteDoPais: null,
+    },
+  ];
+
+  const MODELOS = [
+    {
+      provider: "anthropic",
+      model_id: "claude-haiku-4-5",
+      display_name: "Claude Haiku 4.5",
+      supports_tools: true,
+      supports_vision: false,
+      input_price_per_million_cents: 100,
+    },
+  ];
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const data =
+          url === "/api/v1/ai/jev"
+            ? jev(false)
+            : url === "/api/v1/ai/voz"
+              ? { voiceId: null, vozesDisponiveis: [], temCredencial: false }
+              : {
+                  ...PROVEDORES,
+                  padrao: { provider: "anthropic", defaultModel: "claude-haiku-4-5" },
+                  provedores: OFERECIDOS,
+                  modelos: MODELOS,
+                  podeEditar: true,
+                };
+        return new Response(JSON.stringify({ data }), { status: 200 });
+      }),
+    );
+  });
+
+  it("mostra aviso no cartão do padrão e continua deixando trocar o provedor", async () => {
+    montar();
+
+    const padrao = await screen.findByTestId("cartao-do-padrao");
+    const aviso = within(padrao).getByTestId("padrao-aviso-sem-audio");
+    expect(aviso).toHaveTextContent(/não tem leitura de áudio/i);
+
+    const usuario = userEvent.setup();
+    const seletor = within(padrao).getByTestId("padrao-provider");
+    expect(seletor).not.toHaveAttribute("disabled");
+    await usuario.click(seletor);
+    await usuario.click(await screen.findByRole("option", { name: "Google (Gemini)" }));
+
+    // Não bloqueia: a escolha vale, e o aviso some quando o novo provedor lê áudio.
+    expect(within(padrao).getByTestId("padrao-provider")).toHaveTextContent("Google (Gemini)");
+    expect(within(padrao).queryByTestId("padrao-aviso-sem-audio")).toBeNull();
+  });
+});
