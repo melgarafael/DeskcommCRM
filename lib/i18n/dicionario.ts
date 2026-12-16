@@ -17669,6 +17669,8 @@ export const DICIONARIO: Traducoes = {
   "O provedor desativou o webhook deste canal. As mensagens novas não chegam até a assinatura ser reativada no painel do provedor.": { es: "El proveedor desactivó el webhook de este canal. Los mensajes nuevos no llegan hasta que la suscripción se reactive en el panel del proveedor." },
   "Não foi possível verificar o endereço do webhook deste canal agora. Confira novamente em instantes.": { es: "No fue posible verificar ahora la dirección del webhook de este canal. Vuelve a comprobarlo en unos instantes." },
   "Webhook ressincronizado com o endereço atual.": { es: "Webhook resincronizado con la dirección actual." },
+  "Ressincronize o webhook para receber comentários.": { es: "Resincroniza el webhook para recibir comentarios." },
+  "Abra Conexões › Redes sociais e clique em “Ressincronizar webhook”.": { es: "Abre Conexiones › Redes sociales y haz clic en «Resincronizar webhook»." },
   "O webhook já apontava para este endereço.": { es: "El webhook ya apuntaba a esta dirección." },
   "O provedor não confirmou o novo endereço do webhook.": { es: "El proveedor no confirmó la nueva dirección del webhook." },
   "O webhook foi desativado pelo provedor. Reative-o após corrigir a falha.": { es: "El proveedor desactivó el webhook. Reactívalo después de corregir la falla." },
