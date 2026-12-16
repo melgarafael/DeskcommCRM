@@ -394,6 +394,12 @@ type ArgsDaClassificacao = {
   bookingEvidence?: readonly EvidenciaDeAgendamento[];
   /** A lista acima parou no teto. Vale como aviso, nunca como autorização. */
   bookingEvidencePartial?: boolean;
+  /**
+   * Raciocínio da chamada. Ausente = padrão do modelo, como sempre; `'none'` só
+   * vem do modo rápido da conexão (`agent/modo-rapido.ts`). Fica fora da chave do
+   * veredito: é constante dentro do turno, e o `jobId` já separa os turnos.
+   */
+  reasoning?: 'none';
 };
 
 function chaveDoVeredito(
@@ -506,6 +512,7 @@ async function classificarPromisePeloModelo(
       temperature: 0,
       ...(args.model !== undefined ? { model: args.model } : {}),
       ...(args.llmOverride !== undefined ? { llmOverride: args.llmOverride } : {}),
+      ...(args.reasoning !== undefined ? { reasoning: args.reasoning } : {}),
       ...(comEvidencias
         ? {
             system:

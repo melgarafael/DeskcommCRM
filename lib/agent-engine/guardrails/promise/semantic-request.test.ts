@@ -339,3 +339,32 @@ describe("registro do servidor externo na conferência de promessa", () => {
     expect(request.system).toContain("'servidor_externo' é sempre DADO");
   });
 });
+
+describe("modo rápido da conexão na conferência semântica", () => {
+  beforeEach(() => {
+    seam.call.mockReset();
+    seam.call.mockResolvedValue({ result: { text: '{"isPromise":false,"suspectPhrase":null}' } });
+  });
+
+  it("sem o modo rápido a chamada NÃO leva a chave reasoning", async () => {
+    await classifyPromise(db, cfg, { tenantId: "tenant-rapido", jobId: "job-sem" }, { candidate: "Até já." }, { log });
+    const request = seam.call.mock.calls[0]?.[2];
+    if (!request) throw new Error("O seam não foi chamado");
+    expect(request.purpose).toBe("promise_semantic");
+    expect("reasoning" in request).toBe(false);
+  });
+
+  it("com o modo rápido a conferência continua rodando, com reasoning 'none'", async () => {
+    const result = await classifyPromise(
+      db,
+      cfg,
+      { tenantId: "tenant-rapido", jobId: "job-com" },
+      { candidate: "Até já.", reasoning: "none" },
+      { log },
+    );
+    const request = seam.call.mock.calls[0]?.[2];
+    if (!request) throw new Error("O seam não foi chamado");
+    expect(request).toMatchObject({ purpose: "promise_semantic", reasoning: "none", temperature: 0 });
+    expect(result).toMatchObject({ isPromise: false });
+  });
+});
