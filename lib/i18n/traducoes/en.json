@@ -15696,6 +15696,17 @@
   "contatos desta planilha entraram nesta lista": "contacts from this spreadsheet were added to this list",
   "já existiam no CRM e não entraram por esta lista": "already existed in the CRM and were not added through this list",
   "Quando alguém comentar uma palavra-chave num post do Instagram": "When someone comments a keyword on an Instagram post",
+  "Serviços": "Services",
+  "Este módulo não está instalado nesta instalação.": "This module is not installed in this installation.",
+  "Módulos desta empresa": "This company's modules",
+  "O que a instalação tem, esta empresa pode desligar. Módulo que a instalação não tem não aparece aqui.": "What the installation has, this company can turn off. A module the installation does not have does not appear here.",
+  "Nenhum módulo desta lista está instalado nesta instalação.": "No module in this list is installed in this installation.",
+  "Desligar esconde a tela e as rotas desta empresa sem apagar nada; religar devolve tudo.": "Turning it off hides this company's screen and routes without deleting anything; turning it back on brings everything back.",
+  "Hotelaria": "Hospitality",
+  "Ligada nesta empresa.": "On for this company.",
+  "Desligada nesta empresa.": "Off for this company.",
+  "Liga e desliga na tela da hotelaria, onde também se cadastra o hotel.": "Turn it on and off on the Hospitality screen, where the hotel is also registered.",
+  "Abrir a configuração da hotelaria": "Open the Hospitality settings",
   "Cliente que volta: devolver a conversa à IA e passar ao agente da etapa": "Returning customer: hand the conversation back to the AI and pass it to the stage agent",
   "Ligado, quando um negócio é retomado (Retomar como novo negócio) e a conversa do contato está calada sem ninguém no comando, ela volta ao automático e o agente da etapa assume. Contato marcado como sempre humano nunca é devolvido. Desligado, a conversa segue como está até alguém devolver.": "On, when a deal is resumed (Resume as new deal) and the contact's conversation is silenced with nobody in charge, it goes back to automatic and the stage agent takes over. A contact marked always-human is never handed back. Off, the conversation stays as it is until someone hands it back."
 }
