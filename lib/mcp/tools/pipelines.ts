@@ -103,8 +103,8 @@ export const crmGetPipelineForecast: McpToolDefinition<typeof forecastInputShape
     "Previsão ponderada de um funil: negócios ABERTOS por moeda e por mês de expected_close_date, " +
     "em DUAS parcelas por balde: unico (value_cents) e recorrente_mensal (mensalidade), cada uma " +
     "com bruto_cents e ponderado_cents. Nunca somadas. Os baldes \"sem data\" e \"sem " +
-    "probabilidade\" vão À PARTE, nunca como zero. vencidos: abertos cuja data prevista já passou, " +
-    "JÁ INCLUÍDOS em meses e totais (não some de novo). Fonte em " +
+    "probabilidade\" vão À PARTE, nunca como zero. vencidos: data prevista já passou, " +
+    "JÁ SOMADOS em meses e totais. Fonte em " +
     "crm_pipelines.settings.previsao.fonte: \"etapa\" ou \"ia_quando_houver\" (ai_probability). " +
     "Moedas diferentes NUNCA somam. truncado: true quando o funil passa do teto de leitura; valores parciais.",
   inputSchema: forecastInputShape,
