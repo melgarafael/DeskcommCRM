@@ -180,8 +180,9 @@ export function lerInterface(raw: unknown): {
     typeof value.inicio === "string" && (ids as readonly string[]).includes(value.inicio)
       ? (value.inicio as NavDestinationId)
       : undefined;
-  // Ferramentas externas (#6197): lidas item a item. Um valor velho/estranho
-  // não pode derrubar o menu inteiro — o que não validar simplesmente some.
+  // Ferramentas externas (#6197): a lista é validada INTEIRA, não item a item.
+  // Um valor velho/estranho não pode derrubar o menu: se qualquer item não
+  // validar, a lista toda some e o resto da interface segue.
   const ferramentas = Array.isArray(value.ferramentas_externas)
     ? esquemaDaListaDeFerramentasExternas.safeParse(value.ferramentas_externas)
     : null;

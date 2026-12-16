@@ -89,8 +89,11 @@ export const esquemaDaFerramentaExterna = z.object({
       }
       return u.href;
     }),
-  modo: z.enum(["link", "iframe"]).default("link"),
-  papelMinimo: z.enum(PAPEIS_DA_FERRAMENTA).default("viewer"),
+  // Sem `.default()`: ele faz o tipo de ENTRADA divergir do de saída e quebra o
+  // resolver do formulário que valida `interfaceSettingsSchema` inteiro. O
+  // editor manda os dois campos sempre.
+  modo: z.enum(["link", "iframe"]),
+  papelMinimo: z.enum(PAPEIS_DA_FERRAMENTA),
 });
 
 /**
@@ -138,14 +141,13 @@ export function ferramentasVisiveis(
   platform: boolean,
   role: Role | null,
 ): FerramentaExterna[] {
-  if (!Array.isArray(ferramentas) || ferramentas.length === 0) return [];
+  // Sem `Array.isArray`: num array `readonly` ele estreita para `any[]` (TS7053).
+  if (!ferramentas || ferramentas.length === 0) return [];
+  // A lista chega validada pelo zod em `lerInterface`; aqui só o papel decide.
   return ferramentas.filter((f) => {
-    if (!f || typeof f !== "object" || typeof f.nome !== "string" || typeof f.url !== "string") {
-      return false;
-    }
     if (platform) return true;
     if (!role) return false;
-    return ROLE_RANK[role] >= ROLE_RANK[f.papelMinimo ?? "viewer"];
+    return ROLE_RANK[role] >= ROLE_RANK[f.papelMinimo];
   });
 }
 
