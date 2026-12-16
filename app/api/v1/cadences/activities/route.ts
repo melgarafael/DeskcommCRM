@@ -34,8 +34,9 @@ export async function GET(req: NextRequest) {
     .select(
       `*,
       cadence_steps!inner(
-        day_number, activity_type, is_automatic,
-        cadences!inner(id, name, type, priority)
+        day_number, activity_type, is_automatic, instructions, notes,
+        cadences!inner(id, name, type, priority),
+        activity_templates(name, body, instructions, subject)
       ),
       cadence_enrollments!inner(
         lead_id, contact_id, status
@@ -57,5 +58,29 @@ export async function GET(req: NextRequest) {
   if (error)
     return fail("internal", "Erro ao listar atividades.", 500, { requestId, headers });
 
-  return ok({ data, total: count ?? 0, labels: LABELS }, { requestId, headers });
+  const leadIds = [...new Set((data ?? []).map((a: Record<string, unknown>) => (a.cadence_enrollments as Record<string, unknown>)?.lead_id).filter(Boolean))] as string[];
+  const contactIds = [...new Set((data ?? []).map((a: Record<string, unknown>) => (a.cadence_enrollments as Record<string, unknown>)?.contact_id).filter(Boolean))] as string[];
+
+  const [leadsRes, contactsRes] = await Promise.all([
+    leadIds.length > 0
+      ? admin.from("crm_leads").select("id, name, company_name").in("id", leadIds)
+      : Promise.resolve({ data: [] as Record<string, unknown>[] }),
+    contactIds.length > 0
+      ? admin.from("contacts").select("id, name, display_name, email, phone_number").in("id", contactIds)
+      : Promise.resolve({ data: [] as Record<string, unknown>[] }),
+  ]);
+
+  const leadsMap = new Map((leadsRes.data ?? []).map((l: Record<string, unknown>) => [l.id as string, l]));
+  const contactsMap = new Map((contactsRes.data ?? []).map((c: Record<string, unknown>) => [c.id as string, c]));
+
+  const enriched = (data ?? []).map((a: Record<string, unknown>) => {
+    const enrollment = a.cadence_enrollments as Record<string, unknown> | null;
+    return {
+      ...a,
+      lead: leadsMap.get(enrollment?.lead_id as string) ?? null,
+      contact: contactsMap.get(enrollment?.contact_id as string) ?? null,
+    };
+  });
+
+  return ok({ data: enriched, total: count ?? 0, labels: LABELS }, { requestId, headers });
 }
