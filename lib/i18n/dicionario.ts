@@ -25795,6 +25795,7 @@ export const DICIONARIO: Traducoes = {
   "Não foi possível registrar o aceite. Tente novamente.": { es: "No fue posible registrar la aceptación. Inténtalo de nuevo." },
   "É preciso aceitar o aviso de risco antes de mostrar o QR Code.": { es: "Es necesario aceptar el aviso de riesgo antes de mostrar el código QR." },
   "É preciso aceitar o aviso de risco antes de gerar o código de pareamento.": { es: "Es necesario aceptar el aviso de riesgo antes de generar el código de emparejamiento." },
+  "Não foi possível conferir se esta instalação exige o aceite do risco. Tente novamente em instantes.": { es: "No fue posible comprobar si esta instalación exige la aceptación del riesgo. Inténtalo de nuevo en unos instantes." },
   "Pareamento cancelado. Nenhum QR Code foi mostrado.": { es: "Emparejamiento cancelado. No se mostró ningún código QR." },
   "Aviso de risco da conexão por QR Code": { es: "Aviso de riesgo de la conexión por código QR" },
   "Li e aceito o aviso de risco acima": { es: "Leí y acepto el aviso de riesgo anterior" },

@@ -63,6 +63,9 @@ export async function POST(
 
   const admin = createAdminClient();
   const configuracao = await lerConfiguracaoDoAceiteDoRiscoNoQr(admin);
+  // Sem leitura, "esta instalação não exige" seria um palpite dito como fato.
+  if (!configuracao.lida)
+    return fail("unavailable", t("Não foi possível conferir se esta instalação exige o aceite do risco. Tente novamente em instantes."), 503, { requestId, headers });
   if (!configuracao.exigir)
     return fail(
       "qr_risk_not_required",

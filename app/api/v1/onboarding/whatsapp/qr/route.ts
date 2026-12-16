@@ -6,7 +6,7 @@ import { NextResponse } from "next/server";
 import { mfaEmDivida } from "@/lib/auth/server";
 import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
-import { comIdDaRequisicao } from "@/lib/api/wrappers";
+import { comIdDaRequisicao, fail } from "@/lib/api/wrappers";
 import { traduzir } from "@/lib/i18n/dicionario";
 
 /**
@@ -46,8 +46,15 @@ export async function GET(req: Request) {
   // Aceite do risco (#6286): o onboarding tem porta própria para o QR e usa a
   // mesma trava das rotas de Conexões. Sem o registro de auditoria desta pessoa
   // para a sessão do onboarding e a versão atual do texto, a imagem não sai.
+  // Configuração que não pôde ser lida fecha (503), nunca libera.
   const admin = createAdminClient();
   const configuracaoDoAceite = await lerConfiguracaoDoAceiteDoRiscoNoQr(admin);
+  if (!configuracaoDoAceite.lida) {
+    return fail("unavailable", traduzir("Não foi possível conferir se esta instalação exige o aceite do risco. Tente novamente em instantes.", auth.user.idioma), 503, {
+      requestId: req.headers.get("x-request-id") ?? undefined,
+      headers: { "cache-control": "no-store, max-age=0" },
+    });
+  }
   if (configuracaoDoAceite.exigir) {
     const aceitou = await aceiteDoRiscoRegistrado(admin, {
       organizationId: activeOrg.orgId,
