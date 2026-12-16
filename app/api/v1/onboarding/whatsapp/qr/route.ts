@@ -7,6 +7,7 @@ import { mfaEmDivida } from "@/lib/auth/server";
 import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { comIdDaRequisicao } from "@/lib/api/wrappers";
+import { traduzir } from "@/lib/i18n/dicionario";
 
 /**
  * Proxy WAHA's QR endpoint so the browser can <img src="..." /> without
@@ -56,10 +57,15 @@ export async function GET(req: Request) {
     });
     if (!aceitou)
       return comIdDaRequisicao(
-        new NextResponse(null, {
-          status: 409,
-          headers: { "x-channel-state": "qr_risk_acceptance_required" },
-        }),
+        NextResponse.json(
+          {
+            error: {
+              code: "qr_risk_acceptance_required",
+              message: traduzir("É preciso aceitar o aviso de risco antes de mostrar o QR Code.", auth.user.idioma),
+            },
+          },
+          { status: 409, headers: { "x-channel-state": "qr_risk_acceptance_required" } },
+        ),
         req,
       );
   }

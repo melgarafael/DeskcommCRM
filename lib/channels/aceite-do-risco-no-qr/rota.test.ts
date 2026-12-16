@@ -336,6 +336,7 @@ describe("aceite do risco do pareamento por QR (#6286)", () => {
 
     expect(resposta.status).toBe(409);
     expect(resposta.headers.get("x-channel-state")).toBe("qr_risk_acceptance_required");
+    expect(await resposta.json()).toMatchObject({ error: { code: "qr_risk_acceptance_required" } });
     expect(h.fetch).not.toHaveBeenCalled();
   });
 
