@@ -1473,8 +1473,6 @@ export const AUDIT_ACTIONS = [
   "cadencia.required_fields_updated", "cadencia.sla_config_updated", "cadencia.sla_metrics_viewed",
   "cadencia.daily_digest_sent", "cadencia.daily_digest_preview",
   "cadencia.call_summarized", "cadencia.recommendations_generated",
-  "enrichment.provider_created", "enrichment.provider_updated", "enrichment.provider_deleted",
-  "enrichment.lead_enriched", "enrichment.bulk_enriched", "enriquecimento.bulk",
   "cadencia.deal_score_calculated", "cadencia.forecast_generated", "cadencia.adaptive_rule_triggered",
   "voz.ligacao_iniciada", "voz.ligacao_completada", "voz.resumo_gerado",
   "template.created", "template.updated", "template.deleted",

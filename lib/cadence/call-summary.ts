@@ -1,79 +1,75 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
-import { emitLeadActivity } from "@/lib/leads/activity-emitter";
+import { createAdminClient } from "@/lib/supabase/admin";
 
-interface CallSummaryResult {
+export interface CallSummary {
   summary: string;
-  topics: string[];
-  objections: string[];
-  nextSteps: string[];
-  sentiment: "positivo" | "neutro" | "negativo";
+  key_points: string[];
+  next_steps: string[];
+  sentiment: "positive" | "neutral" | "negative";
+  duration_seconds: number;
 }
 
 export async function summarizeCall(
-  admin: SupabaseClient,
-  organizationId: string,
-  callId: string,
-): Promise<{ ok: true; data: CallSummaryResult } | { ok: false; error: string }> {
-  const { data: call, error } = await admin
-    .from("voice_calls")
-    .select("id, lead_id, contact_id, transcript, summary")
-    .eq("id", callId)
-    .eq("organization_id", organizationId)
-    .single();
+  admin: ReturnType<typeof createAdminClient>,
+  orgId: string,
+  activityId: string,
+  transcription: string,
+  durationSeconds: number,
+): Promise<CallSummary> {
+  const baseUrl = process.env.LLM_BASE_URL || "http://127.0.0.1:4000";
+  const apiKey = process.env.LLM_API_KEY || "sk-litellm";
 
-  if (error || !call) return { ok: false, error: "Ligacao nao encontrada." };
-  if (!call.transcript) return { ok: false, error: "Ligacao sem transcricao." };
-  if (call.summary) return { ok: false, error: "Resumo ja gerado." };
-
-  const prompt = `Analise esta transcricao de ligacao comercial e retorne um JSON com:
-- summary: resumo em 2-3 frases
-- topics: array de pontos discutidos (max 5)
-- objections: array de objecoes levantadas pelo prospect (max 5)
-- nextSteps: array de proximos passos combinados (max 3)
-- sentiment: "positivo", "neutro" ou "negativo"
+  const prompt = `Voce e um assistente de vendas B2B. Resuma a ligacao abaixo em portugues do Brasil.
+Retorne APENAS um JSON valido: {"summary":"...","key_points":["..."],"next_steps":["..."],"sentiment":"positive"|"neutral"|"negative"}
 
 Transcricao:
-${call.transcript}
-
-Responda APENAS com o JSON, sem markdown.`;
+${transcription}`;
 
   try {
-    const res = await fetch("http://127.0.0.1:4000/v1/chat/completions", {
+    const res = await fetch(`${baseUrl}/v1/chat/completions`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: "gpt-4o-mini",
-        messages: [{ role: "user", content: prompt }],
-        temperature: 0.3,
-        max_tokens: 1000,
-      }),
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({ model: "gpt-4o-mini", messages: [{ role: "user", content: prompt }], temperature: 0.3, max_tokens: 800 }),
+      signal: AbortSignal.timeout(15_000),
     });
 
-    if (!res.ok) return { ok: false, error: "Erro ao chamar LLM." };
+    if (!res.ok) return fallbackSummary(transcription, durationSeconds);
 
     const json = await res.json();
     const content = json.choices?.[0]?.message?.content ?? "";
-    const parsed: CallSummaryResult = JSON.parse(content);
+    const match = content.match(/\{[\s\S]*\}/);
+    if (!match) return fallbackSummary(transcription, durationSeconds);
 
-    await admin
-      .from("voice_calls")
-      .update({ summary: parsed.summary })
-      .eq("id", callId);
+    const parsed = JSON.parse(match[0]);
+    const summary: CallSummary = {
+      summary: parsed.summary ?? "Resumo indisponivel.",
+      key_points: Array.isArray(parsed.key_points) ? parsed.key_points : [],
+      next_steps: Array.isArray(parsed.next_steps) ? parsed.next_steps : [],
+      sentiment: ["positive", "neutral", "negative"].includes(parsed.sentiment) ? parsed.sentiment : "neutral",
+      duration_seconds: durationSeconds,
+    };
 
-    await emitLeadActivity(admin, {
-      organizationId,
-      leadId: call.lead_id,
-      contactId: call.contact_id,
-      type: "cadence_activity_skipped",
-      sourceModule: "voice_calls",
-      sourceId: callId,
-      actor: { type: "ai_agent" as const, id: "call-summary" },
-      reason: "Resumo de ligacao gerado por IA",
-      payload: { callId, summary: parsed.summary, sentiment: parsed.sentiment },
-    });
+    await admin.from("cadence_activities").update({ metadata: { call_summary: summary, transcription_length: transcription.length } }).eq("id", activityId).eq("organization_id", orgId);
 
-    return { ok: true, data: parsed };
+    return summary;
   } catch {
-    return { ok: false, error: "Falha ao processar resumo." };
+    return fallbackSummary(transcription, durationSeconds);
   }
+}
+
+function fallbackSummary(text: string, durationSeconds: number): CallSummary {
+  const words = text.split(/\s+/).length;
+  return {
+    summary: `Ligacao de ${Math.round(durationSeconds / 60)} min com ${words} palavras. ${text.slice(0, 200)}...`,
+    key_points: [], next_steps: [], sentiment: "neutral", duration_seconds: durationSeconds,
+  };
+}
+
+export async function getCallSummary(
+  admin: ReturnType<typeof createAdminClient>,
+  orgId: string,
+  activityId: string,
+): Promise<CallSummary | null> {
+  const { data } = await admin.from("cadence_activities").select("metadata").eq("id", activityId).eq("organization_id", orgId).single();
+  if (!data?.metadata) return null;
+  return ((data.metadata as Record<string, unknown>).call_summary as CallSummary) ?? null;
 }
