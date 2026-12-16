@@ -46,14 +46,26 @@ vi.mock("@/components/contacts/ImportContactsDialog", () => ({
   }: {
     open: boolean;
     etiquetaDaLeva?: string;
-    aoImportar?: (d: { importados: number; jaExistiam: number; etiqueta: string | null }) => void;
+    aoImportar?: (d: {
+      importados: number;
+      jaExistiam: number;
+      entraramNaLista: number;
+      etiqueta: string | null;
+    }) => void;
   }) =>
     open ? (
       <div data-testid="dialogo-da-planilha" data-etiqueta={etiquetaDaLeva ?? ""}>
         <button
           type="button"
           onClick={() =>
-            aoImportar?.({ importados: 7, jaExistiam: 2, etiqueta: etiquetaDaLeva ?? null })
+            // #6227 — 5 criados + 2 que já existiam e ganharam a etiqueta da leva:
+            // a tela conta os 7 que ENTRARAM, não só os 5 criados.
+            aoImportar?.({
+              importados: 5,
+              jaExistiam: 2,
+              entraramNaLista: 7,
+              etiqueta: etiquetaDaLeva ?? null,
+            })
           }
         >
           simular-importacao
@@ -61,7 +73,12 @@ vi.mock("@/components/contacts/ImportContactsDialog", () => ({
         <button
           type="button"
           onClick={() =>
-            aoImportar?.({ importados: 0, jaExistiam: 0, etiqueta: etiquetaDaLeva ?? null })
+            aoImportar?.({
+              importados: 0,
+              jaExistiam: 0,
+              entraramNaLista: 1,
+              etiqueta: etiquetaDaLeva ?? null,
+            })
           }
         >
           tag-existing

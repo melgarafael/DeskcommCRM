@@ -303,7 +303,7 @@ export async function evaluateCacheHitAlert(
     );
     inseriu = res.rowCount ?? 0;
   } catch (err) {
-    // Índice único parcial (migration 9732): outro job da mesma organização abriu
+    // Índice único parcial (migration 9733): outro job da mesma organização abriu
     // o aviso na mesma janela. Isso é o desfecho esperado, não uma falha.
     if ((err as { code?: string }).code !== '23505') throw err;
   }

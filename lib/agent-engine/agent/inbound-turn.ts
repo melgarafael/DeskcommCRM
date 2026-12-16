@@ -5020,6 +5020,11 @@ async function executarTurnoDoAgente(
           parameterFormat: linha.parameter_format,
         });
 
+        // #6127 — o template de um turno de resposta também entra no teto de
+        // respostas por conversa: sem armar o mesmo `tetoDoTurnoDeResposta` do
+        // `send_message`, o template era a porta de fuga do #4590. Prévia e
+        // follow-up continuam sem armar (o helper devolve `null`).
+        const tetoDoTurno = await tetoDoTurnoDeResposta();
         const chain = await runBeforeSend({
           pool,
           log: runLog,
@@ -5034,6 +5039,15 @@ async function executarTurnoDoAgente(
           optedOutThisTurn,
           // Resposta do turno, mesmo sendo template: lê a janela de resposta (0495).
           resposta: eTurnoDeResposta(liveJob()),
+          ...(tetoDoTurno !== null
+            ? {
+                tetoDeRespostas: {
+                  conversationId: input.conversationId,
+                  porConversa: tetoDoTurno.porConversa,
+                  janelaMinutos: tetoDoTurno.janelaMinutos,
+                },
+              }
+            : {}),
           crmDailyLimit: null,
           now: clock(),
           sleep: deps.sleep,
@@ -5068,6 +5082,35 @@ async function executarTurnoDoAgente(
           return passarComercialParaEquipe(chain.code);
         }
         if (chain.status === 'vetoed') {
+          // #6127 — mesmo pós-veto do `send_message`: o teto que barrou o template
+          // avisa a equipe na Central e pausa a conversa. Prévia não avisa (a
+          // decisão pura devolve lista vazia).
+          const avisosDoVetoDoTemplate = avisosDoVeto({
+            status: chain.status,
+            codigo: chain.code,
+            isPreview: Boolean(preview),
+          });
+          if (avisosDoVetoDoTemplate.length > 0) {
+            const tetoQueVale = avisosDoVetoDoTemplate.includes('teto_de_respostas')
+              ? (tetoDoTurno ?? lerTetoDoAntiBan(null, deps.knobs.tetoDeRespostas))
+              : null;
+            await avisarEquipePeloVeto({
+              avisos: avisosDoVetoDoTemplate,
+              organizationId: tenantId,
+              conversationId: input.conversationId,
+              codigo: chain.code,
+              mensagem: chain.message,
+              pool,
+              log: runLog,
+              teto: {
+                porConversa: tetoQueVale?.porConversa ?? 0,
+                janelaMinutos: tetoQueVale?.janelaMinutos ?? 0,
+                silenciarMinutos: tetoQueVale?.silenciarMinutos ?? 0,
+              },
+              pistas: 0,
+              familias: [],
+            });
+          }
           if (VETOS_IRREVOGAVEIS.has(chain.code)) vetoIrrevogavel = true;
           return { ok: false, error: { code: chain.code, message: chain.message } };
         }
