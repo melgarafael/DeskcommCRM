@@ -701,6 +701,13 @@ const acoesFixas = [
         z.object({ usuario_id: z.string().uuid() }),
       ]),
       prioridade: z.enum(["low", "medium", "high", "urgent"]),
+      /**
+       * ANEXAR À TAREFA PENDENTE DO MESMO NEGÓCIO (#5357). Desligado por
+       * padrão: ausente/`false` mantém a criação de uma linha nova; `true`
+       * acrescenta título e origem à pendente do mesmo negócio. Sem a chave
+       * aqui o Zod descarta o valor ao salvar a regra.
+       */
+      anexar_a_pendente: z.boolean().optional(),
     }),
   }),
   // #1752 — a SEQUÊNCIA: aplicar um plano de tarefas (`task_plans[]` em
