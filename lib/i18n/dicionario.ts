@@ -3869,6 +3869,10 @@ export const DICIONARIO: Traducoes = {
   "Cadastrar credencial": { es: "Registrar credencial" },
   "na aba Credenciais.": { es: "en la pestaña Credenciales." },
   "Palavras que chamam uma pessoa na hora": { es: "Palabras que llaman a una persona al instante" },
+  "Estas palavras casam por trecho (atendente também casa atendentes, e qualquer palavra casa dentro de outra) e também disparam a passagem quando quem responde é o menu de um robô do outro lado. Evite palavras que aparecem em menus e saudações automáticas, como desconto, atendente, responsável ou dono.":
+    {
+      es: "Estas palabras coinciden por fragmento (atendente también coincide con atendentes, y cualquier palabra coincide dentro de otra) y también disparan el traspaso cuando quien responde es el menú de un robot del otro lado. Evita palabras que aparecen en menús y saludos automáticos, como desconto, atendente, responsable o dueño.",
+    },
   Remover: { es: "Quitar" },
   "Sem palavras-chave.": { es: "Sin palabras clave." },
   "Digite uma expressão e aperte Enter": { es: "Escribe una expresión y presiona Enter" },
