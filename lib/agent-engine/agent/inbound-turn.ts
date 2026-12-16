@@ -7151,16 +7151,17 @@ async function executarTurnoDoAgente(
   if (rawTools.send_message) {
     rawTools.send_message = {
       ...rawTools.send_message,
-      // Modo rápido da conexão: uma frase a mais pedindo o envio no mesmo passo
-      // das ferramentas que só registram no CRM. Desligado, a descrição é a mesma.
-      ...(modoRapido && typeof rawTools.send_message.description === 'string'
-        ? { description: descricaoDoEnvioNoModoRapido(rawTools.send_message.description, true) }
-        : {}),
       inputSchema: AGENT_TOOL_DEFS.send_message.inputSchema.extend({
         ...(vozParaEsteTurno?.agenteDecide === true ? CAMPO_FALAR : {}),
         ...(modoDaParada !== 'off' && paradaElegivel ? CAMPO_ENCERRA_TURNO : {}),
       }),
     };
+    // Modo rápido da conexão: uma frase a mais pedindo o envio no mesmo passo das
+    // ferramentas que só registram no CRM. O objeto acabou de ser recriado acima
+    // (nada compartilhado é alterado). Desligado, a descrição fica a mesma.
+    if (modoRapido && typeof rawTools.send_message.description === 'string') {
+      rawTools.send_message.description = descricaoDoEnvioNoModoRapido(rawTools.send_message.description, true);
+    }
   }
   // As nativas que saem do Conversador quando o Operador as assumiu (A CURA, mais
   // abaixo). Calculado aqui, antes da ponte MCP, porque a ponte precisa saber quais
