@@ -174,6 +174,8 @@ export type ActionItem =
         vence_em_dias: number;
         atribuir_a: "dono_do_lead" | "dono_da_carteira" | { usuario_id: string };
         prioridade: string;
+        /** #5357 — ligar só com `true`; desligado a chave fica fora da config. */
+        anexar_a_pendente?: boolean;
       };
     }
   // #1752 — a SEQUÊNCIA: o plano mora em `organizations.settings.task_plans`,
@@ -1359,6 +1361,7 @@ function CreateTaskForm({
   vence_em_dias: number;
   atribuir_a: "dono_do_lead" | "dono_da_carteira" | { usuario_id: string };
   prioridade: string;
+  anexar_a_pendente?: boolean;
 }>) {
   const t = useT();
   const { data: members } = useAssignableMembers(true);
@@ -1421,6 +1424,22 @@ function CreateTaskForm({
             ))}
           </SelectContent>
         </Select>
+      </div>
+      {/* #5357 — ligar só com `true`; desligar remove a chave para a regra
+          antiga ficar byte a byte igual à de antes desta opção. */}
+      <div className="flex items-center justify-between gap-3 rounded-md border p-3 sm:col-span-2">
+        <div className="space-y-0.5">
+          <Label>{t("Anexar à tarefa pendente do mesmo negócio")}</Label>
+          <p className="text-xs text-muted-foreground">
+            {t(
+              "Padrão: cria uma tarefa nova mesmo que já exista uma pendente para o negócio. Ligue para acrescentar o título e a origem à pendente mais próxima de vencer.",
+            )}
+          </p>
+        </div>
+        <Switch
+          checked={config.anexar_a_pendente === true}
+          onCheckedChange={(v) => onChange({ ...config, anexar_a_pendente: v ? true : undefined })}
+        />
       </div>
     </div>
   );
