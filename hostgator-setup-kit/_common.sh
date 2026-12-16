@@ -4151,6 +4151,20 @@ janela_aberta() {  # janela_aberta [valor]
   return 1
 }
 
+# Puro: motivo agregado para o pedido NÃO executar agora (#5562). A janela
+# fechada tem precedência; dentro dela, vale o motivo que o app mediu (uso
+# recente, atendimento em andamento, dados indisponíveis). Vazio = pode rodar.
+motivo_de_espera_atualizacao() {  # motivo_de_espera_atualizacao <janela_rc> <motivo_do_app>
+  local janela_rc="${1-}" motivo="${2-}"
+  case "$motivo" in '' | null | nenhum) motivo='' ;; esac
+  if [ "$janela_rc" = 1 ]; then
+    printf 'fora_da_janela\n'
+    return 0
+  fi
+  if [ -n "$motivo" ]; then printf '%s\n' "$motivo"; fi
+  return 0
+}
+
 # Puro: quantos minutos faltam, a partir de <hora>:<minuto>, para a próxima
 # rodada do agente (minuto múltiplo de 5) DENTRO da janela já normalizada.
 # Imprime 1..1440; devolve 1 se não houver nenhuma num dia (não acontece com
