@@ -144,6 +144,10 @@ const TEXTO_DO_MODULO: Record<ModuloOpcional, { nome: string; oQueFaz: string }>
     nome: "Lista de espera da agenda",
     oQueFaz: "Quando um horário abre, a vaga é oferecida a uma pessoa por vez, entre quem aceitou ser avisado.",
   },
+  feegow: {
+    nome: "Feegow",
+    oQueFaz: "Consulta horários e marca consultas particulares na agenda Feegow.",
+  },
   amigo: {
     nome: "Amigo (sistema de clínicas)",
     oQueFaz: "A agenda passa a usar o sistema de clínicas Amigo: pacientes, vagas e consultas vêm de lá, e a IA marca pelo Amigo.",
@@ -897,6 +901,18 @@ const DA_EMPRESA: RecursoOpcional[] = [
     href: "/app/settings/tenant",
     capacidade: "capacidade_do_produto",
     ler: peloSettings((s) => capacidadesLigadas(s, []).includes("capacidade_do_produto")),
+  },
+  {
+    id: "nota_da_equipe",
+    nome: "Nota nas conversas da equipe",
+    oQueFaz:
+      "Lê as conversas que a sua equipe conduz sem o agente e anota compromissos, objeções e a chance de compra do negócio. Cada leitura gasta IA; a empresa liga por conta própria e há teto diário de leituras.",
+    nivel: "organizacao",
+    padrao: "desligado",
+    quemDecide: "manager",
+    href: "/app/settings/automacoes",
+    capacidade: "nota_da_equipe",
+    ler: peloSettings((s) => capacidadesLigadas(s, []).includes("nota_da_equipe")),
   },
   {
     id: "propostas_da_empresa",

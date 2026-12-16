@@ -946,8 +946,15 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
             («Filtros», na linha da busca) e o conteúdo (abaixo) dividirem o
             mesmo estado. Ela não desenha nada no DOM. */}
         <Sheet open={filtrosAbertos} onOpenChange={setFiltrosAbertos}>
-          <div className="flex items-center gap-2">
-            <div className="relative min-w-0 flex-1">
+          {/* A BUSCA GANHA A LINHA INTEIRA NO COMPUTADOR (#6051). Dividindo-a
+              com os chips «Não lidos»/«Grupos», a coluna padrão de 272 px
+              deixava ~92 px de campo (18 px úteis com o X do #6047) e «ana»
+              cortava. Com `flex-wrap`, `md:basis-full` na busca e os chips
+              descendo para a linha de baixo, o campo usa toda a largura da
+              coluna; no celular o botão «Filtros» segue ao lado porque o
+              `basis-full` só vale a partir de `md`. */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-0 flex-1 md:basis-full">
               <MagnifyingGlass
                 size={15}
                 weight="regular"
@@ -1000,9 +1007,10 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                 </button>
               )}
             </div>
-            {/* No computador os dois chips ficam na linha da busca; no celular
-                eles moram na gaveta (abaixo), porque a linha passa a dividir o
-                espaço com o botão "Filtros" (#5465). */}
+            {/* No computador os dois chips descem para a linha de baixo da
+                busca (#6051); no celular eles moram na gaveta (abaixo),
+                porque a linha passa a dividir o espaço com o botão "Filtros"
+                (#5465). */}
             <div className="hidden shrink-0 items-center gap-2 md:flex">
             {/* Botão pressionável em vez de Switch: o filtro vive na mesma linha
                 da busca, e o Switch com rótulo pedia uma linha inteira só para

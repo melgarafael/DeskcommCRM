@@ -170,7 +170,10 @@ export function PlanosDeTarefa() {
           { planos },
         )
       ).data,
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      // Each PATCH replaces the whole list. Start the next edit from the
+      // confirmed response, even if the background refresh stalls or fails.
+      qc.setQueryData(CHAVE_DA_CONSULTA, saved);
       // Fechar aqui e não em `guardar`: a mutação é assíncrona, e ler
       // `isError` logo após `mutate()` mediria o estado do turno ANTERIOR.
       setErro(null);
@@ -190,7 +193,7 @@ export function PlanosDeTarefa() {
   const planos = q.data?.planos ?? [];
 
   function guardar() {
-    if (!rascunho || !listaLida) return;
+    if (!rascunho || !listaLida || salvar.isPending) return;
     const nome = rascunho.nome.trim();
     if (!nome) {
       setErro(t("Dê um nome ao plano."));
@@ -247,7 +250,7 @@ export function PlanosDeTarefa() {
   }
 
   function excluir(plano: PlanoDeTarefas) {
-    if (!listaLida) return;
+    if (!listaLida || salvar.isPending) return;
     salvar.mutate(planos.filter((p) => p.id !== plano.id));
   }
 
@@ -274,7 +277,7 @@ export function PlanosDeTarefa() {
         </div>
         <Button
           type="button"
-          disabled={!listaLida}
+          disabled={!listaLida || salvar.isPending}
           onClick={() => {
             setErro(null);
             setRascunho(novoPlano());
@@ -337,6 +340,7 @@ export function PlanosDeTarefa() {
               <Button
                 type="button"
                 variant="ghost"
+                disabled={salvar.isPending}
                 onClick={() => {
                   setErro(null);
                   setRascunho({
@@ -348,7 +352,12 @@ export function PlanosDeTarefa() {
               >
                 {t("Editar")}
               </Button>
-              <Button type="button" variant="ghost" onClick={() => excluir(plano)}>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={salvar.isPending}
+                onClick={() => excluir(plano)}
+              >
                 {t("Excluir")}
               </Button>
             </div>

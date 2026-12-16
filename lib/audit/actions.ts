@@ -31,6 +31,9 @@
 export const AUDIT_ACTIONS = [
   // Módulo opcional `amigo` (#4227).
   "amigo.configured",
+  "feegow.configured",
+  "feegow.appointment_created",
+  "feegow.patient_created",
   "amigo.disconnected",
   "amigo.operation",
   "amigo.patient_linked",
@@ -423,6 +426,10 @@ export const AUDIT_ACTIONS = [
   "channel.historico_import_failed",
   "channel.historico_analysis_started",
   "channel.reconnected",
+  // Restart automático da sessão que dizia `WORKING` e estava muda (#5557):
+  // feito pelo vigia (`cron/channel-health`), com teto por sessão. Aparece no
+  // filtro do painel porque este array É o filtro.
+  "channel.session_restarted",
   // Duas ações distintas de propósito: `deleted` apagou a linha (canal virgem),
   // `archived` só a escondeu porque conversas/mensagens ainda a referenciam.
   // A auditoria precisa distinguir o que sumiu do que continua no banco.
@@ -597,6 +604,12 @@ export const AUDIT_ACTIONS = [
   // Rodada do cron que devolve ao agente o handoff parado além do prazo da
   // organização — só quando devolveu (ou falhou) alguma.
   "conversation.handoff_auto_return_run",
+  // Rodada do cron `nota-da-equipe` (#5348) que gravou nota em conversa
+  // conduzida pela equipe, ou falhou. Metadata só com contagens.
+  "lead.nota_da_equipe_run",
+  // A chave por empresa da mesma rotina (#5348): liga/desliga a leitura que
+  // gasta IA. Nasce desligada.
+  "settings.nota_da_equipe_updated",
   // A devolução AO RODÍZIO (issue #2985, fatia 1): a conversa que o rodízio
   // entregou e ninguém respondeu volta para a fila, e a pessoa fica fora dela
   // por 24 h. O par é o mesmo do handoff acima: uma linha por conversa devolvida

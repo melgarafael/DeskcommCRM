@@ -149,6 +149,35 @@ describe("montarPainelDeVendas — o recorte por funil e tag", () => {
     expect(painel.perdidos).toBe(1);
   });
 
+  it.each([
+    { pipeline_id: null, tag: null, sales: 3, foreign: 2 },
+    { pipeline_id: FUNIL_A, tag: null, sales: 1, foreign: 0 },
+    { pipeline_id: null, tag: "retail", sales: 1, foreign: 1 },
+    { pipeline_id: FUNIL_B, tag: "repeat", sales: 1, foreign: 1 },
+    { pipeline_id: FUNIL_A, tag: "repeat", sales: 0, foreign: 0 },
+  ])("counts foreign sales within pipeline $pipeline_id and tag $tag", ({ pipeline_id, tag, sales, foreign }) => {
+    const painel = montarPainelDeVendas({
+      janela: NOVEMBRO,
+      moedaDaOrganizacao: "BRL",
+      filtro: { pipeline_id, tag },
+      negocios: [
+        { ...ganho("2026-11-03T15:00:00Z", 10_000), pipeline_id: FUNIL_A },
+        { ...ganho("2026-11-04T15:00:00Z", 5_500, "USD"), pipeline_id: FUNIL_B, tags: ["retail"] },
+      ],
+      vendasRegistradas: [
+        { id: "r1", lead_id: "l1", contact_id: null, valor_cents: 3_000, currency: "EUR", data: "2026-11-05", tags: ["repeat"] },
+      ],
+      negociosDasVendas: new Map([
+        ["l1", { pipeline_id: FUNIL_B, tags: [], title: null, contact_id: null }],
+      ]),
+    });
+
+    expect(painel.vendas).toBe(sales);
+    expect(painel.excluidos.outra_moeda).toBe(foreign);
+    expect(painel.vendas_sem_valor).toBe(0);
+    expect(painel.opcoes.tags).toEqual(["repeat", "retail"]);
+  });
+
   it("sem recorte, conta tudo", () => {
     const painel = montarPainelDeVendas({ negocios, janela: NOVEMBRO, moedaDaOrganizacao: "BRL" });
 

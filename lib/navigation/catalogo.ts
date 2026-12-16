@@ -850,6 +850,16 @@ export const NAV_CATALOG = [
   {
     // Módulo opcional (ADR-0002, #4227): a porta só existe depois que o dono da
     // instalação instala `amigo` em `/admin/modulos`. Mesmo filtro de cadências.
+    href: "/app/integrations/feegow",
+    label: "Feegow",
+    description: "Configure a agenda da clínica e confira as consultas solicitadas.",
+    icon: "CalendarBlank",
+    group: "crm",
+    section: "O dia a dia da venda",
+    minRole: "manager",
+    modulo: "feegow",
+  },
+  {
     href: "/app/integrations/amigo",
     label: "Amigo",
     description: "Ligue a agenda ao sistema de clínicas Amigo: pacientes, convênios e consultas.",
@@ -1287,7 +1297,8 @@ export const NAV_CATALOG = [
     // configuração tem superfície" (docs/doctrine/restricao-de-canal.md).
     href: "/app/settings/automacoes",
     label: "Automações",
-    description: "O freio único do passo em que a IA escolhe entre as opções de uma regra, para a empresa inteira.",
+    description:
+      "As chaves da empresa que decidem quando a IA consulta o modelo: a decisão em regras e a nota das conversas da equipe.",
     icon: "FlowArrow",
     group: "organizacao",
     section: "Sua empresa",

@@ -9,9 +9,9 @@
  * ─── DUAS RÉGUAS DE LEITURA, e elas são declaradas de propósito ─────────────
  *
  * As capacidades que NASCERAM desligadas (`propostas`, `cadencias`,
- * `apresentacao_do_catalogo`, `capacidade_do_produto`) ligam com o booleano
- * `true` e desligam com qualquer outra coisa: ausente, malformado, string ou
- * erro de banco. Falha fechada, como `modulosLigados()`.
+ * `apresentacao_do_catalogo`, `capacidade_do_produto`, `nota_da_equipe`) ligam
+ * com o booleano `true` e desligam com qualquer outra coisa: ausente, malformado,
+ * string ou erro de banco. Falha fechada, como `modulosLigados()`.
  *
  * As três de MÓDULO DE TABELA (`honorarios`, `comandas`, `servicos`, #5178)
  * fogem dessa régua de propósito: AUSENTE = SEGUE A INSTALAÇÃO, e só `false`
@@ -54,6 +54,12 @@ import { telefoniaEmUso } from "@/lib/telefonia/em-uso";
  * Desligar não apaga o que foi guardado. A chave mora em
  * `settings.catalogo.capacidade`.
  *
+ * `nota_da_equipe` (#5348): a rotina que lê as conversas conduzidas pela equipe
+ * e grava checkpoint, BANT e nota consome IA a cada leitura e manda a conversa
+ * para o provedor. Por isso nasce DESLIGADA e cada empresa escolhe ligar. A
+ * chave mora em `settings.nota_da_equipe.enabled`; a ausência, um valor que não
+ * seja o booleano `true` ou erro de leitura deixam a rotina fora da rodada.
+ *
  * `hotelaria` (migration 9636): o módulo de TABELA instalado no servidor mais a
  * chave da empresa `settings.hotelaria.ativa`. Numa instalação de agência, o
  * cliente que não é hotel não vê menu, gatilho nem ferramenta da IA de
@@ -71,6 +77,7 @@ export const CAPACIDADES_DA_ORGANIZACAO = [
   "assistente_do_crm",
   "apresentacao_do_catalogo",
   "capacidade_do_produto",
+  "nota_da_equipe",
   "hotelaria",
   "rede_social",
   // #5178 — módulos de TABELA com interruptor da empresa. Ficam depois das
@@ -114,6 +121,7 @@ const MODULO_DA_CAPACIDADE: Record<CapacidadeDaOrganizacao, ModuloOpcional | nul
   assistente_do_crm: "studio",
   apresentacao_do_catalogo: null,
   capacidade_do_produto: null,
+  nota_da_equipe: null,
   hotelaria: "hotelaria",
   rede_social: null,
   // #5178 — os três módulos de TABELA. `financeiro` e `catalogo_servicos` são
@@ -204,6 +212,7 @@ export function capacidadesLigadas(
   }
   if (objeto(objeto(settings)?.catalogo)?.apresentacao === true) daEmpresa.push("apresentacao_do_catalogo");
   if (objeto(objeto(settings)?.catalogo)?.capacidade === true) daEmpresa.push("capacidade_do_produto");
+  if (objeto(objeto(settings)?.nota_da_equipe)?.enabled === true) daEmpresa.push("nota_da_equipe");
   const moduloDeHotelaria = MODULO_DA_CAPACIDADE.hotelaria;
   if (hotelariaAtivaNaEmpresa(settings) && moduloDeHotelaria && modulos.includes(moduloDeHotelaria)) {
     daEmpresa.push("hotelaria");
