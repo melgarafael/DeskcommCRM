@@ -163,6 +163,11 @@ export function InterfaceDaEmpresaForm({ initial, role, camposDeCompra = [] }: P
             "Adicione até {max} ferramentas de outros sistemas como itens do menu. O link abre em nova aba; o iframe abre dentro do CRM com o mesmo isolamento dos módulos conectados.",
           ).replace("{max}", String(MAX_FERRAMENTAS_EXTERNAS))}
         </p>
+        <p className="text-xs text-muted-foreground">
+          {t(
+            "O papel escolhe quem vê o item no menu; o endereço não é segredo — não cadastre link com senha ou token.",
+          )}
+        </p>
         {ferramentas.length === 0 && (
           <p className="text-xs text-muted-foreground">{t("Nenhuma ferramenta externa.")}</p>
         )}
@@ -173,7 +178,7 @@ export function InterfaceDaEmpresaForm({ initial, role, camposDeCompra = [] }: P
             className="space-y-2 rounded-md border p-3"
           >
             <div className="grid gap-2 sm:grid-cols-2">
-              <label className="space-y-1 text-xs">
+              <label className="block space-y-1 text-xs">
                 <span className="text-muted-foreground">{t("Nome no menu")}</span>
                 <input
                   type="text"
@@ -182,7 +187,7 @@ export function InterfaceDaEmpresaForm({ initial, role, camposDeCompra = [] }: P
                   className="w-full rounded-md border bg-background px-2 py-1 text-sm"
                 />
               </label>
-              <label className="space-y-1 text-xs">
+              <label className="block space-y-1 text-xs">
                 <span className="text-muted-foreground">{t("Endereço (https://)")}</span>
                 <input
                   type="url"
@@ -192,7 +197,7 @@ export function InterfaceDaEmpresaForm({ initial, role, camposDeCompra = [] }: P
                   className="w-full rounded-md border bg-background px-2 py-1 text-sm"
                 />
               </label>
-              <label className="space-y-1 text-xs">
+              <label className="block space-y-1 text-xs">
                 <span className="text-muted-foreground">{t("Abre em")}</span>
                 <select
                   value={ferramenta.modo}
@@ -207,7 +212,7 @@ export function InterfaceDaEmpresaForm({ initial, role, camposDeCompra = [] }: P
                   <option value="iframe">{t("Dentro do CRM (iframe)")}</option>
                 </select>
               </label>
-              <label className="space-y-1 text-xs">
+              <label className="block space-y-1 text-xs">
                 <span className="text-muted-foreground">{t("Quem vê")}</span>
                 <select
                   value={ferramenta.papelMinimo}

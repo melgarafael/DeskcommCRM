@@ -15621,5 +15621,19 @@
   "Mostrar tabela de itens e total na proposta": "Show item table and total in the proposal",
   "Mostrar condições da proposta no PDF": "Show proposal terms in the PDF",
   "Não foi possível verificar o responsável.": "Could not check the person responsible.",
-  "Não foi possível carregar os itens da proposta.": "Could not load the proposal items."
+  "Não foi possível carregar os itens da proposta.": "Could not load the proposal items.",
+  "Ferramentas externas": "External tools",
+  "Ferramenta externa": "External tool",
+  "Adicione até {max} ferramentas de outros sistemas como itens do menu. O link abre em nova aba; o iframe abre dentro do CRM com o mesmo isolamento dos módulos conectados.": "Add up to {max} tools from other systems as menu items. A link opens in a new tab; an iframe opens inside the CRM with the same isolation as connected modules.",
+  "O papel escolhe quem vê o item no menu; o endereço não é segredo — não cadastre link com senha ou token.": "The role chooses who sees the item in the menu; the URL is not a secret — do not add a link that carries a password or token.",
+  "Nenhuma ferramenta externa.": "No external tools.",
+  "Nova aba (link)": "New tab (link)",
+  "Dentro do CRM (iframe)": "Inside the CRM (iframe)",
+  "Quem vê": "Who sees it",
+  "Todos os membros": "All members",
+  "Atendentes ou acima": "Agents or above",
+  "Gerentes ou acima": "Managers or above",
+  "Só administradores": "Admins only",
+  "Abrir em nova aba": "Open in a new tab",
+  "Se a ferramenta não aparecer, o site pode estar bloqueando ser exibido dentro do CRM. Use «Abrir em nova aba».": "If the tool does not show up, the site may be blocking being displayed inside the CRM. Use «Open in a new tab»."
 }
