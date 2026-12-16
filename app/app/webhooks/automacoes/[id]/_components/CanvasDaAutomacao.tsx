@@ -122,7 +122,8 @@ function regraGravadaDe(regra: AutomationRuleRow | null): RegraGravada | null {
   };
 }
 
-const ENQUADRAMENTO = { padding: 0.2, maxZoom: 1 };
+// @xyflow 13 lê número em pixels (0.2 → 0 px); "8%" é a folga que a v12 dava com 0.2.
+const ENQUADRAMENTO = { padding: "8%", maxZoom: 1 } as const;
 
 interface Props {
   sessaoIA?: SessaoDoEditor;
