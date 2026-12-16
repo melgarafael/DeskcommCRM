@@ -1480,6 +1480,7 @@
   "Cadastrar credencial": "Register credential",
   "na aba Credenciais.": "in the Credentials tab.",
   "Palavras que chamam uma pessoa na hora": "Words that call in a person right away",
+  "Estas palavras casam por trecho (atendente também casa atendentes, e qualquer palavra casa dentro de outra) e também disparam a passagem quando quem responde é o menu de um robô do outro lado. Evite palavras que aparecem em menus e saudações automáticas, como desconto, atendente, responsável ou dono.": "These words match by fragment (agent also matches agents, and any word matches inside another) and also trigger the handoff when the reply comes from a bot menu on the other side. Avoid words that show up in menus and automated greetings, such as discount, agent, manager or owner.",
   "Remover": "Remove",
   "Sem palavras-chave.": "No keywords.",
   "Digite uma expressão e aperte Enter": "Type an expression and press Enter",
