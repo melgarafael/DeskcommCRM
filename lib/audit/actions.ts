@@ -1473,7 +1473,8 @@ export const AUDIT_ACTIONS = [
   "cadencia.required_fields_updated", "cadencia.sla_config_updated", "cadencia.sla_metrics_viewed",
   "cadencia.daily_digest_sent", "cadencia.daily_digest_preview",
   "cadencia.call_summarized", "cadencia.recommendations_generated",
-  "cadencia.lead_enriched", "cadencia.enrichment_provider_saved",
+  "enrichment.provider_created", "enrichment.provider_updated", "enrichment.provider_deleted",
+  "enrichment.lead_enriched", "enrichment.bulk_enriched", "enriquecimento.bulk",
   "cadencia.deal_score_calculated", "cadencia.forecast_generated", "cadencia.adaptive_rule_triggered",
   "template.created", "template.updated", "template.deleted",
   // Setores de atendimento (migration 0801): cadastro e vínculo atendente →
