@@ -18,6 +18,8 @@ const schema = z.object({
     conversationId: text,
     platform: text,
     direction: z.enum(["incoming", "outgoing"]),
+    /** `api` = envio pela API; não muda a coluna `sent_via`, só permite ao ingest reconhecer o CRM. */
+    sentVia: z.string().nullish(),
     text: z.string().nullish(),
     sentAt: z.iso.datetime({ offset: true }).nullish(),
     sender: z
@@ -70,6 +72,7 @@ export function parseSocialMessage(
     direction: outbound ? "outbound" : "inbound",
     kind: status && status !== "sent" ? "status" : "message",
     status,
+    sentVia: p.message.sentVia ?? null,
     text: p.message.text ?? null,
     sentAt: p.message.sentAt ?? null,
     attachments: p.message.attachments,

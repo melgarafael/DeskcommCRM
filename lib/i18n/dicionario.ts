@@ -48,6 +48,7 @@ import { TEXTOS_MCP_OAUTH } from "./mcp-oauth";
 import { TEXTOS_TABELA_DE_VALORES } from "./tabela-de-valores";
 import { TEXTOS_DO_MOTOR_GRAVADO } from "./motor-gravado";
 import { TEXTOS_AVISOS_DA_CENTRAL } from "./avisos-da-central";
+import { TEXTOS_JANELA_DO_CHAT } from "./janela-do-chat";
 import { TEXTOS_BUSCA_DE_FERRAMENTAS } from "./busca-de-ferramentas";
 import { TEXTOS_MIDIA_DO_PASSO_DO_FOLLOWUP } from "./midia-do-passo-do-followup";
 import { TEXTOS_VETOS_DA_PREVIA } from "./vetos-da-previa";
@@ -229,6 +230,8 @@ export const DICIONARIO: Traducoes = {
   ...TEXTOS_TABELA_DE_VALORES,
   ...TEXTOS_DO_MOTOR_GRAVADO,
   ...TEXTOS_AVISOS_DA_CENTRAL,
+  // O chat no site fala o idioma da organização (a janela que o visitante abre).
+  ...TEXTOS_JANELA_DO_CHAT,
   // #484, caminho 3: o "procurou e não achou" do agente — aviso da Central e bloco do painel.
   ...TEXTOS_BUSCA_DE_FERRAMENTAS,
   // #2975: os vetos da prévia do modo assistido — família, frase e causa curta.
@@ -2043,6 +2046,46 @@ export const DICIONARIO: Traducoes = {
     es: "El envío usa el correo configurado en Admin › Correo (SMTP o Resend).",
   },
   "Enviar e-mail": { es: "Enviar correo" },
+  // #5932 — a ação "Responder no privado" no editor de automações.
+  "Responder no privado a quem comentou": { es: "Responder en privado a quien comentó" },
+  "Responder no privado": { es: "Responder en privado" },
+  "Mensagem privada": { es: "Mensaje privado" },
+  "Oi {{primeiro_nome}}, mandei o link no seu direct.": {
+    es: "Hola {{primeiro_nome}}, te envié el enlace por privado.",
+  },
+  "Vai como mensagem direta para quem comentou, pela conta do Instagram que recebeu o comentário. O Instagram aceita uma resposta privada por comentário, em até 7 dias. Não é resposta pública no post.": {
+    es: "Va como mensaje directo a quien comentó, por la cuenta de Instagram que recibió el comentario. Instagram acepta una respuesta privada por comentario, en hasta 7 días. No es una respuesta pública en la publicación.",
+  },
+  "Aqui só existem as variáveis do contato: o negócio do funil não é carregado no gatilho de comentário.": {
+    es: "Aquí solo existen las variables del contacto: el negocio del embudo no se carga en el disparador de comentario.",
+  },
+  "Esta ação só existe no gatilho de comentário do Instagram. Troque o gatilho ou retire a ação.": {
+    es: "Esta acción solo existe en el disparador de comentario de Instagram. Cambia el disparador o quita la acción.",
+  },
+  "A ação “Responder no privado a quem comentou” não pode ficar dentro de uma decisão da IA: use-a como ação direta da regra.": {
+    es: "La acción «Responder en privado a quien comentó» no puede formar parte de una decisión de la IA. Úsala como acción directa de la regla.",
+  },
+  "Não foi possível verificar o follow-up do contato. Esta ação não enviou a resposta.": {
+    es: "No se pudo verificar el seguimiento del contacto. Esta acción no envió la respuesta.",
+  },
+  "Não foi possível consultar a agenda do contato. Esta ação não enviou a resposta.": {
+    es: "No se pudo consultar la agenda del contacto. Esta acción no envió la respuesta.",
+  },
+  "Não foi possível verificar o histórico desta regra para o contato. Esta ação não enviou a resposta.": {
+    es: "No se pudo verificar el historial de esta regla para el contacto. Esta acción no envió la respuesta.",
+  },
+  "O comentário deixou de atender ao gatilho ou às condições atuais da regra. Esta ação não enviou a resposta.": {
+    es: "El comentario dejó de cumplir el disparador o las condiciones actuales de la regla. Esta acción no envió la respuesta.",
+  },
+  "Não foi possível confirmar a data do comentário. Esta ação não enviou a resposta.": {
+    es: "No se pudo confirmar la fecha del comentario. Esta acción no envió la respuesta.",
+  },
+  "Esta chamada não tenta de novo, mas outras ações, regras ou execuções retomadas podem fazer outro pedido.": {
+    es: "Esta llamada no se reintenta, pero otras acciones, reglas o ejecuciones reanudadas pueden hacer otra solicitud.",
+  },
+  "A ação “Responder no privado a quem comentou” só existe no gatilho de comentário do Instagram: troque o gatilho ou retire a ação.": {
+    es: "La acción “Responder en privado a quien comentó” solo existe en el disparador de comentario de Instagram: cambia el disparador o quita la acción.",
+  },
   "O contato não tem e-mail cadastrado, então não havia endereço para onde enviar.": {
     es: "El contacto no tiene correo registrado, así que no había dirección a la que enviar.",
   },
@@ -2174,6 +2217,10 @@ export const DICIONARIO: Traducoes = {
   // PACOTES (lib/mcp/tools/pacotes.ts) — rótulo/explicação dos pacotes de
   // capacidade na tela de criar/editar agente (ToolPicker.tsx).
   "Atender e responder": { es: "Atender y responder" },
+  "Consultas no Feegow": { es: "Consultas en Feegow" },
+  "O agente consulta horários e informações no Feegow. Autorize a marcação de consultas separadamente.": {
+    es: "El agente consulta horarios e información en Feegow. Autoriza la reserva de citas por separado.",
+  },
 
   // Painel de configuração da instalação (migration 0341) — os motivos pelos
   // quais uma chave NÃO é editável pela tela. São valores de uma tabela de
@@ -2984,6 +3031,9 @@ export const DICIONARIO: Traducoes = {
   Responder: { es: "Responder" },
   "Nota interna": { es: "Nota interna" },
   "Escreva uma mensagem…": { es: "Escribe un mensaje…" },
+  // O rótulo curto das larguras em que o completo não cabe (#6181). Mesma
+  // frase-chave do `aria-label` do campo: encurtar não muda o que ele diz.
+  "Mensagem…": { es: "Mensaje…" },
   "Escreva uma nota interna… (só o time vê)": {
     es: "Escribe una nota interna… (solo la ve el equipo)",
   },
@@ -4876,6 +4926,8 @@ export const DICIONARIO: Traducoes = {
   Pronto: { es: "Listo" },
   Falhou: { es: "Falló" },
   Parcial: { es: "Parcial" },
+  // #5932 — o selo do run em que a resposta privada só pulou por motivo esperado.
+  Ignorado: { es: "Omitido" },
   "Não indexado": { es: "No indexado" },
   "Citações da resposta IA": { es: "Referencias de la respuesta de la IA" },
   "Resposta sem RAG hits — modelo respondeu sem usar a base de conhecimento.": {
@@ -17603,6 +17655,8 @@ export const DICIONARIO: Traducoes = {
   "Não há assinatura de webhook para ressincronizar.": { es: "No hay suscripción de webhook para resincronizar." },
   "Nenhum canal social para ressincronizar.": { es: "No hay ningún canal social para resincronizar." },
   "Não foi possível ler o canal para ressincronizar o webhook.": { es: "No se pudo leer el canal para resincronizar el webhook." },
+  "Webhook criado; não foi possível confirmar o estado no CRM.": { es: "Webhook creado; no se pudo confirmar el estado en el CRM." },
+  "Outra alteração no canal aconteceu ao mesmo tempo. Tente de novo.": { es: "Otro cambio en el canal ocurrió al mismo tiempo. Inténtalo de nuevo." },
   "Configure a integração primeiro.": { es: "Configura la integración primero." },
   "Não foi possível recuperar a assinatura da conexão.": { es: "No se pudo recuperar la suscripción de la conexión." },
   "Receber no atendimento": { es: "Recibir en atención" },
@@ -18334,6 +18388,12 @@ export const DICIONARIO: Traducoes = {
     { es: "El asistente no estaba lo bastante seguro para responder" },
   "A trava de valores e negociação barrou a resposta":
     { es: "El bloqueo de valores y negociación frenó la respuesta" },
+  // #3371: motivo do handoff quando a assinatura do ChatGPT cai e não há reserva.
+  // O cliente NÃO pediu uma pessoa — a frase diz isso para quem assume a conversa.
+  "A assinatura do ChatGPT parou de responder e não há chave de reserva — o cliente não pediu uma pessoa":
+    {
+      es: "La suscripción de ChatGPT dejó de responder y no hay clave de reserva — el cliente no pidió hablar con una persona",
+    },
   "O negócio chegou a uma etapa que pede uma pessoa":
     { es: "El negocio llegó a una etapa que requiere una persona" },
   "A conversa tocou em assunto jurídico":
@@ -18794,6 +18854,13 @@ export const DICIONARIO: Traducoes = {
     { es: "Otra persona está atendiendo. Si necesitas asumir, usa Transferir en la parte superior de la conversación." },
   "está atendendo. Se precisar assumir, use Transferir no topo da conversa.":
     { es: "está atendiendo. Si necesitas asumir, usa Transferir en la parte superior de la conversación." },
+  // #6093 — o veto da cadeia no cartão: o que foi barrado antes do cliente.
+  "Barrado antes do envio": { es: "Bloqueado antes del envío" },
+  "O cliente NÃO recebeu esta mensagem.": { es: "El cliente NO recibió este mensaje." },
+  "Sem a frase registrada no rastro.": { es: "Sin la frase registrada en el rastro." },
+  "Mensagens que chegaram ao cliente neste turno:":
+    { es: "Mensajes que llegaron al cliente en este turno:" },
+  "Tentativas que não chegaram ao cliente:": { es: "Intentos que no llegaron al cliente:" },
   // A cobrança da passagem esquecida (`app/api/v1/cron/case-stale-watcher`).
   // Traduzida no SERVIDOR, no insert, pela mesma razão do corpo do aviso acima.
   "Alguém pediu atendimento e ninguém assumiu":
@@ -20929,6 +20996,94 @@ export const DICIONARIO: Traducoes = {
   "O contato está marcado como pessoal: ele não recebe mensagens da empresa.": { es: "El contacto está marcado como personal: no recibe mensajes de la empresa." },
   "A organização está suspensa ou arquivada, então nenhuma mensagem sai.": { es: "La organización está suspendida o archivada, así que no sale ningún mensaje." },
   "A pergunta da nota não pôde ser enviada (canal fora do ar ou envio recusado). O pedido foi fechado sem nota.": { es: "La pregunta de la nota no pudo enviarse (canal caído o envío rechazado). El pedido se cerró sin nota." },
+  // #5932 — as frases dos motivos da resposta privada (aba Atividade).
+  "A automação não rodou: o evento que disparou a regra não é um comentário do Instagram, ou veio sem o id do comentário.": {
+    es: "La automatización no se ejecutó: el evento que disparó la regla no es un comentario de Instagram o llegó sin el id del comentario.",
+  },
+  "A regra desta automação não existe mais nesta empresa. Nada foi enviado.": {
+    es: "La regla de esta automatización ya no existe en esta empresa. No se envió nada.",
+  },
+  "A regra foi desativada depois que o comentário chegou. Nada foi enviado; reative a regra para voltar a responder.": {
+    es: "La regla se desactivó después de que llegó el comentario. No se envió nada; reactiva la regla para volver a responder.",
+  },
+  "A ação de resposta privada foi removida desta regra. Nada foi enviado.": {
+    es: "La acción de respuesta privada se eliminó de esta regla. No se envió nada.",
+  },
+  "Não foi possível reler a regra agora. Nada foi enviado.": {
+    es: "No se pudo releer la regla ahora. No se envió nada.",
+  },
+  "O comentário não foi encontrado nesta empresa. Nada foi enviado; confira se ele ainda existe no Instagram.": {
+    es: "No se encontró el comentario en esta empresa. No se envió nada; comprueba si sigue existiendo en Instagram.",
+  },
+  "O comentário do evento não confere com o que está gravado (conversa, post ou contato). Nada foi enviado.": {
+    es: "El comentario del evento no coincide con lo guardado (conversación, publicación o contacto). No se envió nada.",
+  },
+  "A conta do Instagram que recebeu o comentário não está mais conectada nesta empresa. Nada foi enviado.": {
+    es: "La cuenta de Instagram que recibió el comentario ya no está conectada en esta empresa. No se envió nada.",
+  },
+  "A conta do Instagram que recebeu o comentário está arquivada. Desarquive ou reconecte a conta para responder.": {
+    es: "La cuenta de Instagram que recibió el comentario está archivada. Desarchiva o vuelve a conectar la cuenta para responder.",
+  },
+  "O canal desta conta está desativado. Nada foi enviado; reative o canal para a automação voltar a responder.": {
+    es: "El canal de esta cuenta está desactivado. No se envió nada; reactiva el canal para que la automatización vuelva a responder.",
+  },
+  "A conta do Instagram não está conectada agora. Reconecte em Conexões para a automação voltar a responder.": {
+    es: "La cuenta de Instagram no está conectada ahora. Vuelve a conectarla en Conexiones para que la automatización vuelva a responder.",
+  },
+  "A conta do Instagram está sem credencial válida. Reconecte em Conexões.": {
+    es: "La cuenta de Instagram no tiene credencial válida. Vuelve a conectarla en Conexiones.",
+  },
+  "Não foi possível ler a conta do Instagram agora (rede ou banco). Nada foi enviado. Confira a conexão e a conversa antes de responder.": {
+    es: "No se pudo leer la cuenta de Instagram ahora (red o base de datos). No se envió nada. Revisa la conexión y la conversación antes de responder.",
+  },
+  "O autor do comentário foi apagado pela anonimização depois que o comentário entrou na fila. Nada foi enviado.": {
+    es: "El autor del comentario se eliminó por la anonimización después de que el comentario entró en la cola. No se envió nada.",
+  },
+  "O contato foi anonimizado depois que o comentário entrou na fila. Nada foi enviado.": {
+    es: "El contacto se anonimizó después de que el comentario entró en la cola. No se envió nada.",
+  },
+  "Não foi possível ler a ficha atual do contato. Nada foi enviado.": {
+    es: "No se pudo leer la ficha actual del contacto. No se envió nada.",
+  },
+  "Não foi possível verificar se a organização ainda pode operar. Nada foi enviado.": {
+    es: "No se pudo verificar si la organización todavía puede operar. No se envió nada.",
+  },
+  "O canal está em modo de teste e este contato não está na lista de teste. Nada foi enviado.": {
+    es: "El canal está en modo de prueba y este contacto no está en la lista de prueba. No se envió nada.",
+  },
+  "Aguarde {segundos} segundos antes de tentar de novo.": {
+    es: "Espera {segundos} segundos antes de volver a intentarlo.",
+  },
+  "O prazo de 7 dias para responder a este comentário terminou. Esta ação não enviou a resposta.": {
+    es: "El plazo de 7 días para responder a este comentario terminó. Esta acción no envió la respuesta.",
+  },
+  "Este comentário já recebeu a resposta privada. O Instagram só permite uma por comentário; nada foi enviado de novo.": {
+    es: "Este comentario ya recibió la respuesta privada. Instagram solo permite una por comentario; no se envió otra.",
+  },
+  "A resposta privada deste comentário já foi usada (por esta tentativa ou por uma anterior). O Instagram não permite outra, e não dá para confirmar se a anterior chegou. Confira a conversa no Instagram.": {
+    es: "La respuesta privada de este comentario ya se usó (por este intento o por uno anterior). Instagram no permite otra y no se puede confirmar si la anterior llegó. Revisa la conversación en Instagram.",
+  },
+  "O Instagram limitou os envios desta conta. Esta tentativa não enviou a resposta.": {
+    es: "Instagram limitó los envíos de esta cuenta. Este intento no envió la respuesta.",
+  },
+  "Não houve confirmação do envio. Confira a conversa no Instagram antes de tentar de novo.": {
+    es: "No hubo confirmación del envío. Revisa la conversación en Instagram antes de volver a intentarlo.",
+  },
+  "O provedor recusou a resposta privada. Confira a conexão da conta e tente de novo.": {
+    es: "El proveedor rechazó la respuesta privada. Revisa la conexión de la cuenta y vuelve a intentarlo.",
+  },
+  "O Instagram não encontrou mais quem comentou. Nada foi enviado.": {
+    es: "Instagram ya no encuentra a quien comentó. No se envió nada.",
+  },
+  "O Instagram não permite resposta privada para este comentário (por exemplo, o autor restringiu mensagens). Nada foi enviado.": {
+    es: "Instagram no permite una respuesta privada para este comentario (por ejemplo, el autor restringió los mensajes). No se envió nada.",
+  },
+  "O autor do comentário recusou receber mensagem privada. Nada foi enviado.": {
+    es: "El autor del comentario rechazó recibir mensajes privados. No se envió nada.",
+  },
+  "A mensagem ficou vazia depois de preencher as variáveis. Nada foi enviado; escreva um texto que não dependa só de um dado que pode faltar.": {
+    es: "El mensaje quedó vacío después de completar las variables. No se envió nada; escribe un texto que no dependa solo de un dato que puede faltar.",
+  },
   "Quando a Central abrir um caso": { es: "Cuando la Central abra un caso" },
   "Quando a Central encerrar um caso": { es: "Cuando la Central cierre un caso" },
   "Criar tarefa interna (sem mensagem ao cliente)": { es: "Crear tarea interna (sin mensaje al cliente)" },
@@ -24148,6 +24303,16 @@ export const DICIONARIO: Traducoes = {
     es: "Elige la fila a la que va esta conversación. Si está sin dueño, vuelve a la distribución.",
   },
   "Fila atual": { es: "Fila actual" },
+  "Transferir para a fila": { es: "Transferir a la fila" },
+  "A conversa foi para a fila, mas o responsável atual não pôde ser liberado.": {
+    es: "La conversación pasó a la fila, pero no se pudo liberar al responsable actual.",
+  },
+  "Escolha a fila": { es: "Elige la fila" },
+  "{n} atendentes": { es: "{n} agentes" },
+  "Soltar o responsável atual": { es: "Liberar al responsable actual" },
+  "A conversa fica com a fila e qualquer pessoa dela pode assumir. Desligado, quem já está nela continua responsável e o histórico registra a troca de fila.": {
+    es: "La conversación queda con la fila y cualquier persona de ella puede asumirla. Desactivado, quien ya está en ella sigue como responsable y el historial registra el cambio de fila.",
+  },
   "Nenhuma fila cadastrada.": { es: "Ninguna fila registrada." },
   "Movendo…": { es: "Moviendo…" },
   "Conversa movida para a fila.": { es: "Conversación movida a la fila." },
@@ -24921,6 +25086,90 @@ export const DICIONARIO: Traducoes = {
   // gatilho do fluxo e com as etapas do funil; a caixa diz isso.
   "Buscar por nome ou gatilho…": { es: "Buscar por nombre o disparador…" },
   "Buscar por nome ou etapa…": { es: "Buscar por nombre o etapa…" },
+  // Módulo opcional Feegow (#4783).
+  "Feegow": { es: "Feegow" },
+  "Consulta horários e marca consultas particulares na agenda Feegow.": {
+    es: "Consulta horarios y programa citas privadas en la agenda de Feegow.",
+  },
+  "Configure a agenda da clínica e confira as consultas solicitadas.": {
+    es: "Configura la agenda de la clínica y revisa las citas solicitadas.",
+  },
+  "Pacientes, recursos da clínica e consultas particulares.": { es: "Pacientes, recursos de la clínica y consultas privadas." },
+  "Agenda principal: Feegow": { es: "Agenda principal: Feegow" },
+  "Conecte o Feegow para consultar pacientes e operar a agenda da sua clínica.": { es: "Conecta Feegow para consultar pacientes y gestionar la agenda de tu clínica." },
+  "Use o token da API pública gerado por um administrador no Feegow.": { es: "Usa el token de la API pública generado por un administrador en Feegow." },
+  "Feegow como agenda principal": { es: "Feegow como agenda principal" },
+  "Um administrador da clínica pode alterar a conexão.": { es: "Un administrador de la clínica puede cambiar la conexión." },
+  "Protocolos de agendamento": { es: "Números de confirmación de citas" },
+  "Confira os protocolos e as marcações que precisam de revisão.": { es: "Revisa las confirmaciones y las citas que requieren atención." },
+  "Não foi possível carregar os protocolos.": { es: "No se pudieron cargar las confirmaciones." },
+  "Nenhum protocolo registrado.": { es: "No hay confirmaciones registradas." },
+  "Confira o agendamento no Feegow antes de tentar marcar novamente.": { es: "Revisa la cita en Feegow antes de intentar programarla de nuevo." },
+  "Confirmada no Feegow": { es: "Confirmada en Feegow" },
+  "protocolo": { es: "confirmación" },
+  "Agenda Feegow": { es: "Agenda de Feegow" },
+  "Consulte a agenda padrão ou selecione outra especialidade, profissional e consulta na unidade configurada.": { es: "Consulta la agenda predeterminada o selecciona otra especialidad, profesional y consulta en la sede configurada." },
+  "Salve a conexão na aba Configuração para consultar a agenda.": { es: "Guarda la conexión en la pestaña Configuración para consultar la agenda." },
+  "Usar agenda padrão": { es: "Usar la agenda predeterminada" },
+  "Escolher local, especialidade, profissional e consulta": { es: "Elegir sede, especialidad, profesional y consulta" },
+  "Local": { es: "Consultorio" },
+  "Data da agenda": { es: "Fecha de la agenda" },
+  "Nenhuma opção retornada": { es: "No se encontraron opciones" },
+  "Consultar agenda": { es: "Consultar agenda" },
+  "Consultar agenda geral": { es: "Consultar agenda general" },
+  "Horários disponíveis": { es: "Horarios disponibles" },
+  "Não foi possível carregar as vagas.": { es: "No se pudieron cargar los horarios disponibles." },
+  "Nenhuma vaga nesse dia.": { es: "No hay horarios disponibles ese día." },
+  "Agendamentos": { es: "Citas" },
+  "Não foi possível carregar as marcações.": { es: "No se pudieron cargar las citas." },
+  "Nenhum agendamento retornado para esta unidade.": { es: "No se encontraron citas para esta sede." },
+  "Nenhum agendamento retornado para esse local.": { es: "No se encontraron citas para este consultorio." },
+  "· Situação": { es: "· Estado" },
+  "A API retornou o limite de registros desta consulta.": { es: "La API devolvió el máximo de registros para esta consulta." },
+  "Não foi possível carregar as opções do Feegow.": { es: "No se pudieron cargar las opciones de Feegow." },
+  "Não foi possível consultar a agenda.": { es: "No se pudo consultar la agenda." },
+  "Conexão indisponível. Tente novamente.": { es: "Conexión no disponible. Inténtalo de nuevo." },
+  "Catálogos do Feegow": { es: "Catálogos de Feegow" },
+  "Consulte os cadastros da clínica e confira seus identificadores.": { es: "Consulta los registros de la clínica y revisa sus identificadores." },
+  "Salve a conexão na aba Configuração para consultar os catálogos.": { es: "Guarda la conexión en la pestaña Configuración para consultar los catálogos." },
+  "Nenhum registro encontrado.": { es: "No se encontraron registros." },
+  "Não foi possível carregar o catálogo.": { es: "No se pudo cargar el catálogo." },
+  "Locais": { es: "Consultorios" },
+  "Profissionais": { es: "Profesionales" },
+  "Consultas particulares": { es: "Consultas privadas" },
+  "Convênios e planos": { es: "Aseguradoras y planes" },
+  "Token da API do Feegow": { es: "Token de la API de Feegow" },
+  "Limite geral da clínica para o Feegow": { es: "Permisos de la clínica para Feegow" },
+  "Permita as operações disponíveis para os agentes da clínica. Cada agente tem sua própria seleção de ferramentas.": { es: "Habilita las operaciones disponibles para los agentes de la clínica. Cada agente tiene su propia selección de herramientas." },
+  "Consultar datas e horários disponíveis": { es: "Consultar fechas y horarios disponibles" },
+  "Agendar consulta particular": { es: "Programar una consulta privada" },
+  "Consultar agenda geral (somente equipe)": { es: "Consultar agenda general (solo el equipo)" },
+  "Consultar aniversariantes (somente equipe)": { es: "Consultar cumpleaños (solo el equipo)" },
+  "Selecione após testar a conexão": { es: "Selecciona tras probar la conexión" },
+  "Unidade salva": { es: "Sede guardada" },
+  "Profissional autorizado para marcações automáticas": { es: "Profesional autorizado para citas automáticas" },
+  "Selecione a unidade e teste a conexão": { es: "Selecciona la sede y prueba la conexión" },
+  "Profissional configurado": { es: "Profesional configurado" },
+  "Usar Feegow como agenda principal": { es: "Usar Feegow como agenda principal" },
+  "Salve o token primeiro. Novos horários e consultas serão tratados no Feegow. Os compromissos existentes continuam na agenda de origem.": { es: "Guarda el token primero. Los horarios y las citas nuevos se gestionarán en Feegow. Las citas existentes permanecen en su agenda original." },
+  "Enviar lembretes para consultas Feegow": { es: "Enviar recordatorios de citas de Feegow" },
+  "Envio indisponível no CRM. Para enviar lembretes, é preciso sincronizar a consulta e vincular o paciente, o destinatário e o tipo de atendimento.": { es: "Envío no disponible en el CRM. Para enviar recordatorios, sincroniza la cita y vincula al paciente, al destinatario y al tipo de atención." },
+  "Não foi possível testar a conexão.": { es: "No se pudo probar la conexión." },
+  "Conexão confirmada. Confira a unidade e salve a configuração.": { es: "Conexión confirmada. Revisa la sede y guarda la configuración." },
+  "Confira o token, os dados da agenda e seu acesso.": { es: "Revisa el token, los datos de la agenda y tus permisos." },
+  "Pacientes do Feegow": { es: "Pacientes de Feegow" },
+  "Busque pelo CPF, telefone com DDD ou dia do aniversário.": { es: "Busca por CPF, teléfono con código de área o fecha de cumpleaños." },
+  "Telefone com DDD": { es: "Teléfono con código de área" },
+  "Data do aniversário": { es: "Fecha de cumpleaños" },
+  "Buscar pacientes": { es: "Buscar pacientes" },
+  "Salve a conexão na aba Configuração para buscar pacientes.": { es: "Guarda la conexión en la pestaña Configuración para buscar pacientes." },
+  "Nenhum paciente encontrado.": { es: "No se encontraron pacientes." },
+  "Não foi possível buscar pacientes.": { es: "No se pudo buscar a los pacientes." },
+  "ID no Feegow": { es: "ID en Feegow" },
+  "Novas consultas são feitas no Feegow.": { es: "Las nuevas citas se programan en Feegow." },
+  "Abrir agenda Feegow": { es: "Abrir la agenda de Feegow" },
+  "Consulte a equipe responsável pela agenda da clínica.": { es: "Consulta con el equipo responsable de la agenda de la clínica." },
+  "Consultar locais de atendimento": { es: "Consultar consultorios" },
   // #5355/#5410 — o seletor da faixa da nota: «Faixa» é o nome do campo e
   // «Escolha a faixa» é o vazio do seletor. «Rango» é o termo usado no CRM
   // em espanhol para a faixa de uma nota, não a tradução de palavra isolada.

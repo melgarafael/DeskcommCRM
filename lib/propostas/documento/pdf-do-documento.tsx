@@ -3,6 +3,7 @@ import { Document, Image, Page, StyleSheet, Text, View, renderToBuffer } from "@
 import React from "react";
 
 import { formatarMoeda } from "../moeda";
+import { calcularSubtotal } from "../total";
 import { linhasDoTexto } from "./markdown-simples";
 import type { SecaoRenderizada } from "./renderer";
 
@@ -125,7 +126,7 @@ function Itens({ d, accent }: { d: DocumentoPdfInput; accent: string | undefined
           <Text>
             {it.precoUnitarioCents === null
               ? PRECO_A_DEFINIR
-              : formatarMoeda(it.quantidade * it.precoUnitarioCents - it.descontoCents, d.moeda)}
+              : formatarMoeda(calcularSubtotal(it.quantidade, it.precoUnitarioCents, it.descontoCents), d.moeda)}
           </Text>
         </View>
       ))}

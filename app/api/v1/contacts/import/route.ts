@@ -11,7 +11,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  * arquivo — a leva. É o que a tela Nova campanha usa para amarrar a planilha ao
  * público da campanha sem passar antes por Contatos › Importar CSV.
  *
- * Desfecho POR LINHA, nunca do lote inteiro:
+ * Once the duplicate checks succeed, each row has its own outcome.
  *   - linha inválida é pulada com motivo nominal (vem no response);
  *   - contato que já existe (telefone/e-mail/CPF da org) é contado como
  *     duplicado, não como erro;
@@ -50,7 +50,7 @@ import {
   parseCsv,
 } from "@/lib/contacts/csv";
 import { normalizarTag, normalizarTags } from "@/lib/contacts/tag-normalizada";
-import { acrescentarEtiquetasAoContato, uniaoDeEtiquetas } from "./etiquetas-do-existente";
+import { acrescentarEtiquetasAoContato } from "./etiquetas-do-existente";
 import { contactCreateSchemaDoPais } from "@/lib/schemas";
 import { perfilDaOrganizacao } from "@/lib/legal/perfil-do-pais";
 import { contatosDonosDosExtras } from "@/lib/channels/contato-por-telefone";
@@ -286,6 +286,10 @@ export async function POST(req: NextRequest): Promise<Response> {
     .map((c) => c.contato.email as string | undefined)
     .filter((e): e is string => typeof e === "string");
 
+  // Stop on a failed lookup before the first write so the CSV client can
+  // retry the entire batch without a partial import.
+  const lookupFailure = () =>
+    fail("internal_error", t("Erro ao carregar contatos."), 500, { requestId });
   const existentes = new Set<string>();
   // #5296 — o identificador que casou também precisa dizer QUAL contato é: é
   // nele que a etiqueta da planilha vai somar. Os mapas são preenchidos junto
@@ -295,7 +299,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   const idsPorEmail = new Map<string, string>();
   if (phones.length > 0) {
     const lookup = [...new Set(phones.flatMap((p) => phoneLookupVariants(p)))];
-    const { data } = await buscaEmLotes(
+    const { data, error } = await buscaEmLotes(
       lookup,
       (lote) =>
         supabase
@@ -307,6 +311,7 @@ export async function POST(req: NextRequest): Promise<Response> {
           .in("phone_number", lote),
       { bytesPorLote: BYTES_DE_VALORES_POR_LOTE },
     );
+    if (error) return lookupFailure();
     for (const r of data) {
       const achado = r as { id: string; phone_number: string };
       for (const v of phoneLookupVariants(achado.phone_number)) {
@@ -316,7 +321,8 @@ export async function POST(req: NextRequest): Promise<Response> {
     }
     // Número que é EXTRA de uma ficha viva já é contato da org: conta como
     // duplicado aqui, em vez de chegar ao insert e cair no 23505 do banco.
-    const donosDosExtras = await contatosDonosDosExtras(supabase, orgId, lookup);
+    const donosDosExtras = await contatosDonosDosExtras(supabase, orgId, lookup).catch(() => null);
+    if (!donosDosExtras) return lookupFailure();
     for (const [numero, contatoId] of donosDosExtras) {
       for (const v of phoneLookupVariants(numero)) {
         existentes.add(`tel:${v}`);
@@ -325,7 +331,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     }
   }
   if (emails.length > 0) {
-    const { data } = await buscaEmLotes(
+    const { data, error } = await buscaEmLotes(
       [...new Set(emails.map((e) => e.toLowerCase()))],
       (lote) =>
         supabase
@@ -336,6 +342,7 @@ export async function POST(req: NextRequest): Promise<Response> {
           .in("email_normalized", lote),
       { bytesPorLote: BYTES_DE_VALORES_POR_LOTE },
     );
+    if (error) return lookupFailure();
     for (const r of data) {
       const achado = r as { id: string; email_normalized: string };
       existentes.add(`email:${achado.email_normalized}`);
@@ -348,25 +355,30 @@ export async function POST(req: NextRequest): Promise<Response> {
   // partida para somar sem apagar, e o teto de URL continua o mesmo dos outros
   // `in.(…)` desta rota. Só acontece com a opção ligada.
   const tagsPorContato = new Map<string, string[]>();
+  // #6288 — a versão (`updated_at`) que veio junto com as etiquetas lidas: é a
+  // condição que o UPDATE repete para não sobrescrever uma gravação concorrente.
+  const versaoPorContato = new Map<string, string | undefined>();
   if (acrescentarEtiquetas) {
     const ids = [
       ...new Set([...idsPorTelefone.values(), ...idsPorEmail.values()]),
     ].filter((id): id is string => typeof id === "string" && id !== "");
     if (ids.length > 0) {
-      const { data } = await buscaEmLotes(
+      const { data, error } = await buscaEmLotes(
         ids,
         (lote) =>
           supabase
             .from("contacts")
-            .select("id, tags")
+            .select("id, tags, updated_at")
             .eq("organization_id", orgId)
             .is("is_merged_into", null)
             .in("id", lote),
         { bytesPorLote: BYTES_DE_VALORES_POR_LOTE },
       );
+      if (error) return lookupFailure();
       for (const r of data) {
-        const achado = r as { id: string; tags: string[] | null };
+        const achado = r as { id: string; tags: string[] | null; updated_at?: string | null };
         tagsPorContato.set(achado.id, achado.tags ?? []);
+        versaoPorContato.set(achado.id, achado.updated_at ?? undefined);
       }
     }
   }
@@ -416,6 +428,7 @@ export async function POST(req: NextRequest): Promise<Response> {
         organizationId: orgId,
         contatoId: idExistente,
         tagsAtuais,
+        atualizadoEm: versaoPorContato.get(idExistente),
         etiquetas: tags,
         requestId,
       });
@@ -424,7 +437,11 @@ export async function POST(req: NextRequest): Promise<Response> {
         tagsAdded += resultado.adicionadas;
         // A repetição da MESMA linha na planilha (ou outra linha do mesmo
         // contato) não pode recontar a etiqueta que este lote acabou de somar.
-        tagsPorContato.set(idExistente, uniaoDeEtiquetas(tagsAtuais, tags).uniao);
+        // O cache recebe o que ficou gravado (inclusive depois de uma
+        // releitura por concorrência) e a versão nova, para a próxima linha
+        // da planilha não sair com a versão antiga.
+        tagsPorContato.set(idExistente, resultado.tags);
+        versaoPorContato.set(idExistente, resultado.atualizadoEm);
         continue;
       }
       if (resultado.tipo === "falhou") {

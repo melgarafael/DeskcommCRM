@@ -15,7 +15,7 @@ import {
 } from './preview';
 import { etiquetarProdutoAposEnvio } from './etiqueta-apos-envio';
 import { textosDoClienteNoHistorico } from './pedido-de-audio';
-import { carimboExigido, claimOfJob } from '../queue/claim';
+import { claimOfJob } from '../queue/claim';
 import { currentExecutionBoundary, guardServiceEffect } from '@/lib/atendimento/fronteira-server';
 /**
  * Loop do agente v0 — handler do job `inbound_turn` (F2-09; blueprint 8.8).
@@ -94,6 +94,7 @@ import { blocoDaRespostaFalada, CAMPO_FALAR, deveFalarNesteEnvio, resolverVozDoT
 import { textoParaFalar } from '@/lib/ai/voz/texto-falavel';
 import { extensaoDoMime } from '@/lib/ai/voz/formato';
 import {
+  LlmAssinaturaSemReservaError,
   LlmBudgetExceededError,
   runModelCall,
   tool,
@@ -131,7 +132,7 @@ import {
   FERRAMENTAS_QUE_TRAZEM_IMAGEM,
 } from './imagem-por-url';
 import { baixarImagemSegura, guardarImagemNaConversa } from './baixar-imagem-segura';
-import { enqueueJob, rescheduleJob, type JobRow, type Queryable } from '../queue/queue';
+import { enqueueJob, type JobRow, type Queryable } from '../queue/queue';
 import { apresentacaoOferecidaNoTurno } from '@/lib/catalogo/apresentacao-ligada';
 import {
   respostaAoVetoDaApresentacao,
@@ -254,15 +255,18 @@ import {
   type TurnoNoPortao,
 } from './portoes/atendimento';
 import {
+  adiarForaDaJanelaAntiBan,
+  foraDaListaDeTeste,
+  pessoaNaConversa,
+} from './portoes/entrada';
+import {
   passarQuemPediuParaParar,
   passarQuemPediuPessoa,
   type PedidosDoCliente,
 } from './portoes/pedidos-do-cliente';
 import { enviarComSaidaConfiguravel } from "@/lib/prospecting/saida-configuravel";
-import { eTetoDoDia, janelaDeEnvioAberta, proximaAberturaDaJanela } from '../pacing/engine';
-import { adiadoPorJanela } from '../pacing/adiados-da-janela';
+import { eTetoDoDia } from '../pacing/engine';
 import { loadChannelKnobs } from '../pacing/store';
-import { avisarJanelaFechada, resolverAvisoDeJanela } from '../pacing/aviso-de-janela';
 import { resolveConversationTurn, type TurnAgentResolution } from './resolve-turn-agent';
 import { gravarAgenteDoTurno } from './aderencia-da-conversa';
 import {
@@ -335,6 +339,7 @@ import { montarContextoDaRevisao } from '../guardrails/promise/contexto-da-revis
 import { deveAbrirCasoDoFailsafe, passagemDispensaCasoHumano } from '../guardrails/failsafe-do-caso';
 import { expectativaDeAtendimento } from '@/lib/escalacao/disponibilidade';
 import { montarResumoDoCaso } from '@/lib/escalacao/resumo-do-caso';
+import type { MotivoDaPassagem, OrigemDaPassagem } from '@/lib/escalacao/passagem';
 import {
   montarBriefingDaPassagem,
   type BriefingDaPassagem,
@@ -1189,6 +1194,111 @@ export const TITULO_DO_HANDOFF_POR_SUSPEITA_DE_OPT_OUT =
   'Suspeita de opt-out — assumir a conversa e pedir ao cliente a palavra que a regra reconhece';
 
 /**
+ * O CONTEXTO E A CAUSA DE UM HANDOFF ABERTO POR FALHA DA IA (#3371).
+ *
+ * Duas causas, uma escolta: o teto de gasto (`comHandoffSeOrcamentoAcabar`) e a
+ * assinatura do ChatGPT que parou de responder sem chave de reserva
+ * (`comHandoffSeAAssinaturaCair`). O que MUDA entre elas é o motivo, o título, o
+ * texto que quem assume lê e a frase que o cliente ouve — o resto (avisar, ler o
+ * checkpoint, gravar `force_human`, devolver a conversa à fila, cancelar
+ * follow-ups, abrir o item na Central e escrever a linha da passagem) é idêntico,
+ * e por isso mora num lugar só.
+ */
+interface ContextoDaEscoltaDaIa {
+  pool: pg.Pool;
+  tenantId: string;
+  leadId: string;
+  conversationId: string;
+  /**
+   * Resolvido SÓ no caminho de erro: montado do checkpoint durável, zero LLM.
+   *
+   * Devolve o BRIEFING inteiro, e não só o texto, porque a linha da passagem
+   * guarda as quatro colunas que ele carrega. Um campo, um significado: 'o
+   * contexto que vai para quem assume'.
+   */
+  briefingDoCheckpoint: () => Promise<BriefingDaPassagem>;
+  /**
+   * Avisa o lead de que uma pessoa vai assumir, ANTES do handoff.
+   *
+   * Recebe o MOTIVO porque as duas causas mudam a frase: o teto de gasto diz que
+   * o cliente não pediu uma pessoa; a assinatura caída usa a frase genérica e
+   * honesta (`outro`), porque não foi o teto de ninguém que acabou.
+   *
+   * Também resolvido só no caminho de erro, e pela mesma razão do resumo: o
+   * caminho feliz não deve pagar por nada disto. O aviso é texto de CÓDIGO,
+   * então não gasta um token — o que aqui não é detalhe, é o único jeito de
+   * ele existir: o motivo do desvio é justamente a IA que não responde.
+   */
+  avisarLead: (motivo: AvisoDeEscalacaoOpts['motivo']) => Promise<DesfechoDoAviso>;
+  log: Logger;
+}
+
+/** O que distingue uma causa de handoff da outra — os quatro campos variáveis. */
+interface CausaDoHandoffDaIa {
+  /** `conversations.last_handoff_reason` — vocabulário aberto, texto. */
+  reason: string;
+  /** O rótulo do item na Central: é o que a equipe lê primeiro. */
+  titulo: string;
+  /** Primeira linha do resumo, TEXTO FIXO — ver `RESUMO_DO_HANDOFF_POR_ORCAMENTO`. */
+  resumo: string;
+  origem: OrigemDaPassagem;
+  motivoCodigo: MotivoDaPassagem;
+  motivoDoAviso: AvisoDeEscalacaoOpts['motivo'];
+}
+
+/**
+ * ABRE O HANDOFF — a parte comum das duas escoltas.
+ *
+ * Não decide nada e não engole nada: quem chama já sabe que houve falha e
+ * relança o erro depois. Aqui só se escreve o que faz a falha virar gente
+ * atendendo, na ordem que importa (AVISO antes de `performHumanHandoff` armar a
+ * trava que o gate de envio lê).
+ */
+async function abrirHandoffDaIa(
+  ctx: ContextoDaEscoltaDaIa,
+  causa: CausaDoHandoffDaIa,
+): Promise<{ avisado: boolean }> {
+  const doCheckpoint = await ctx.briefingDoCheckpoint();
+  // O try/catch NÃO é defesa contra o emissor de hoje (`avisarLeadLendoOContato`
+  // já promete não lançar) — é contra a dependência que a ordem cria. Sem ele,
+  // um canal fora do ar faria o cliente perder o aviso E o atendente, quando o
+  // pior dos dois já teria acontecido no primeiro. Medido por
+  // `tests/unit/handoff-por-orcamento.test.ts` ('aviso que falha NÃO impede a
+  // passagem'), que reprovava a versão anterior desta linha.
+  let aviso: DesfechoDoAviso;
+  try {
+    aviso = await ctx.avisarLead(causa.motivoDoAviso);
+  } catch (erroDoAviso) {
+    ctx.log.warn('aviso ao lead falhou antes da passagem', {
+      error:
+        erroDoAviso instanceof Error ? erroDoAviso.message.slice(0, 200) : 'erro desconhecido',
+    });
+    aviso = { avisado: false, porque: 'erro_no_envio' };
+  }
+  // O texto fixo fica NA FRENTE do contexto acumulado: ele é o que diz a quem
+  // assume que o cliente NÃO pediu uma pessoa — sem isso o atendente responde a
+  // um pedido que não houve. Nenhum modelo é chamado aqui, e é o ponto: o motivo
+  // do desvio é justamente a IA que não responde.
+  const briefing: BriefingDaPassagem = {
+    ...doCheckpoint,
+    body: `${causa.resumo}\n\n${doCheckpoint.body}`,
+  };
+  await performHumanHandoff(
+    ctx.pool,
+    { tenantId: ctx.tenantId, leadId: ctx.leadId, conversationId: ctx.conversationId },
+    {
+      reason: causa.reason,
+      conversationSummary: briefing.body,
+      inboxTitle: causa.titulo,
+      passagem: { origem: causa.origem, motivoCodigo: causa.motivoCodigo, briefing },
+      avisoAoLead: aviso,
+      log: ctx.log,
+    },
+  );
+  return { avisado: aviso.avisado };
+}
+
+/**
  * ORÇAMENTO ESGOTADO NÃO PODE VIRAR SILÊNCIO PARA O LEAD.
  *
  * `aplicarOrcamento` recusa a chamada ANTES de sair byte para o provedor
@@ -1241,79 +1351,90 @@ export const TITULO_DO_HANDOFF_POR_SUSPEITA_DE_OPT_OUT =
  * turno para um texto que quase nunca é usado.
  */
 export async function comHandoffSeOrcamentoAcabar<T>(
-  ctx: {
-    pool: pg.Pool;
-    tenantId: string;
-    leadId: string;
-    conversationId: string;
-    /**
-     * Resolvido SÓ no caminho de erro: montado do checkpoint durável, zero LLM.
-     *
-     * Devolve o BRIEFING inteiro, e não só o texto, porque a linha da passagem
-     * guarda as quatro colunas que ele carrega. Um campo, um significado: "o
-     * contexto que vai para quem assume".
-     */
-    briefingDoCheckpoint: () => Promise<BriefingDaPassagem>;
-    /**
-     * Avisa o lead de que uma pessoa vai assumir, ANTES do handoff.
-     *
-     * Também resolvido só no caminho de erro, e pela mesma razão do resumo: o
-     * caminho feliz não deve pagar por nada disto. O aviso é texto de CÓDIGO,
-     * então não gasta um token — o que aqui não é detalhe, é o único jeito de
-     * ele existir: o motivo do desvio é justamente não haver mais orçamento.
-     */
-    avisarLead: () => Promise<DesfechoDoAviso>;
-    log: Logger;
-  },
+  ctx: ContextoDaEscoltaDaIa,
   chamada: () => Promise<T>,
 ): Promise<T> {
   try {
     return await chamada();
   } catch (err) {
     if (!(err instanceof LlmBudgetExceededError)) throw err;
-    const doCheckpoint = await ctx.briefingDoCheckpoint();
-    // AVISA antes de silenciar — ver a nota de ORDEM no gatilho determinístico:
-    // `performHumanHandoff` arma a trava que o gate de envio lê, então a única
-    // janela em que o aviso passa é ANTES dela.
-    //
-    // O try/catch NÃO é defesa contra o emissor de hoje (`avisarLeadLendoOContato`
-    // já promete não lançar) — é contra a dependência que a ordem cria. Sem ele,
-    // um canal fora do ar faria o cliente perder o aviso E o atendente, quando o
-    // pior dos dois já teria acontecido no primeiro. Medido por
-    // `tests/unit/handoff-por-orcamento.test.ts` ("aviso que falha NÃO impede a
-    // passagem"), que reprovava a versão anterior desta linha.
-    let aviso: DesfechoDoAviso;
-    try {
-      aviso = await ctx.avisarLead();
-    } catch (erroDoAviso) {
-      ctx.log.warn('aviso ao lead falhou antes da passagem por orçamento', {
-        error:
-          erroDoAviso instanceof Error ? erroDoAviso.message.slice(0, 200) : 'erro desconhecido',
-      });
-      aviso = { avisado: false, porque: 'erro_no_envio' };
-    }
-    // O texto fixo fica NA FRENTE do contexto acumulado, como antes: ele é o que
-    // diz a quem assume que o cliente NÃO pediu uma pessoa — sem isso o
-    // atendente responde a um pedido que não houve. Nenhum modelo é chamado
-    // aqui, e é o ponto: o motivo do desvio é justamente não haver orçamento.
-    const briefing: BriefingDaPassagem = {
-      ...doCheckpoint,
-      body: `${RESUMO_DO_HANDOFF_POR_ORCAMENTO}\n\n${doCheckpoint.body}`,
-    };
-    await performHumanHandoff(
-      ctx.pool,
-      { tenantId: ctx.tenantId, leadId: ctx.leadId, conversationId: ctx.conversationId },
-      {
-        reason: HANDOFF_REASON_ORCAMENTO,
-        conversationSummary: briefing.body,
-        inboxTitle: TITULO_DO_HANDOFF_POR_ORCAMENTO,
-        passagem: { origem: 'teto_de_gasto', motivoCodigo: 'orcamento_de_ia', briefing },
-        avisoAoLead: aviso,
-        log: ctx.log,
-      },
-    );
+    const { avisado } = await abrirHandoffDaIa(ctx, {
+      reason: HANDOFF_REASON_ORCAMENTO,
+      titulo: TITULO_DO_HANDOFF_POR_ORCAMENTO,
+      resumo: RESUMO_DO_HANDOFF_POR_ORCAMENTO,
+      origem: 'teto_de_gasto',
+      motivoCodigo: 'orcamento_de_ia',
+      motivoDoAviso: 'orcamento_de_ia',
+    });
     ctx.log.warn('turno interrompido pelo teto de gasto — conversa devolvida à fila humana', {
-      lead_avisado: aviso.avisado,
+      lead_avisado: avisado,
+    });
+    throw err;
+  }
+}
+
+/** `conversations.last_handoff_reason` da assinatura caída sem reserva. */
+export const HANDOFF_REASON_ASSINATURA = 'assinatura_indisponivel';
+
+/** Título do item da Central quando a assinatura para de responder sem reserva. */
+export const TITULO_DO_HANDOFF_POR_ASSINATURA =
+  'Assinatura do ChatGPT sem resposta e sem reserva — assumir a conversa';
+
+/**
+ * O que quem assume lê primeiro. TEXTO FIXO, como o do orçamento, e pela mesma
+ * razão: não há modelo disponível — é ele que acabou de falhar.
+ *
+ * A primeira frase NÃO pode dizer que o cliente pediu uma pessoa, nem que o teto
+ * de gasto da organização estourou: o que estourou foi a janela de uso da
+ * ASSINATURA, e a diferença muda a primeira frase que o atendente digita.
+ */
+export const RESUMO_DO_HANDOFF_POR_ASSINATURA =
+  'A IA parou de responder porque a assinatura do ChatGPT recusou a chamada e não há ' +
+  'chave de reserva cadastrada — o lead NÃO pediu atendimento humano. Assuma a conversa; ' +
+  'para devolvê-la ao atendimento automático, reconecte a assinatura em Agentes › ' +
+  'Credenciais (ou cadastre uma chave de reserva) e use "Devolver ao automático" no ' +
+  'cabeçalho da conversa.';
+
+/**
+ * ASSINATURA SEM RESERVA NÃO PODE VIRAR SILÊNCIO (#3371).
+ *
+ * Em 23/10/2026 o ChatGPT por assinatura devolveu a janela de uso estourada como
+ * HTTP 400, e o agente ficou ~30 minutos sem responder: o cliente escreveu e não
+ * recebeu nada — nem da IA, nem de gente — até alguém trocar o provedor à mão.
+ *
+ * A DECISÃO (`decidirQuedaDaAssinatura` → `passar_para_humano`) já existia desde
+ * o #3374 e não tinha executor: `run-model-call` só agia em `tentar_reserva` e
+ * relançava o resto. Agora a falha sem reserva sobe como
+ * `LlmAssinaturaSemReservaError`, e é AQUI que ela vira `performHumanHandoff`.
+ *
+ * Cobre TODA falha da assinatura sem reserva — cota, login expirado, 5xx, rede e
+ * o 400 de payload —, e só ela: um erro de outro provedor (ou de um turno sem
+ * assinatura) passa direto e continua com o desfecho de sempre. Relança sempre,
+ * pelo mesmo motivo do orçamento: quem decide o destino do job é a fila, e
+ * engolir aqui trocaria uma falha visível por um turno que segue como se o modelo
+ * tivesse respondido.
+ */
+export async function comHandoffSeAAssinaturaCair<T>(
+  ctx: ContextoDaEscoltaDaIa,
+  chamada: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await chamada();
+  } catch (err) {
+    if (!(err instanceof LlmAssinaturaSemReservaError)) throw err;
+    const { avisado } = await abrirHandoffDaIa(ctx, {
+      reason: HANDOFF_REASON_ASSINATURA,
+      titulo: TITULO_DO_HANDOFF_POR_ASSINATURA,
+      resumo: RESUMO_DO_HANDOFF_POR_ASSINATURA,
+      origem: 'assinatura_sem_reserva',
+      motivoCodigo: 'assinatura_indisponivel',
+      // A frase genérica e honesta: não foi o teto de gasto, e o cliente não
+      // pediu uma pessoa.
+      motivoDoAviso: 'outro',
+    });
+    ctx.log.warn('assinatura sem reserva — conversa devolvida à fila humana', {
+      motivo: err.motivo,
+      lead_avisado: avisado,
     });
     throw err;
   }
@@ -2739,49 +2860,59 @@ export async function runAgentTurn(
   let status: StatusDoTurno = 'completed';
   let erro: unknown = null;
   try {
-    await comHandoffSeOrcamentoAcabar(
-      {
-        pool,
-        tenantId: job.organization_id,
-        leadId: leadIdDoJob,
-        conversationId: input.conversationId,
-        briefingDoCheckpoint: () =>
-          briefingDoCheckpointDuravel(pool, job.organization_id, leadIdDoJob, logDaEscolta),
-        // O canal nasce DENTRO da closure: instanciá-lo aqui faria todo turno feliz
-        // pagar por um adapter que só o caminho de erro usa. Sem `agentActorId` de
-        // propósito — quando o teto estoura antes da primeira chamada, não houve
-        // agente resolvido para creditar.
-        avisarLead: () =>
-          avisarLeadLendoOContato(
-            pool,
-            {
-              tenantId: job.organization_id,
-              leadId: leadIdDoJob,
-              conversationId: input.conversationId,
-              channelSessionId: input.channelSessionId,
-              jobId: job.id,
-            },
-            {
-              motivo: 'orcamento_de_ia',
-              channel: (deps.channel ?? ((p: pg.Pool) => new WahaChannelAdapter(p, deps.crmCfg)))(
-                pool,
-              ),
-              // #2112: a escolta roda no turno INTEIRO, inclusive num follow-up —
-              // o tipo do turno é o que diz qual janela o gate do aviso avalia.
-              origem: tipoDeEnvio(eTurnoDeResposta(job)),
-              // #5938 — mesmo padrão de instalação do teto que o `send_message` usa.
-              tetoDeRespostasBase: deps.knobs.tetoDeRespostas,
-              now: deps.clock?.() ?? new Date(),
-              log: logDaEscolta,
-              ...(deps.knobs.disclosureMode !== undefined
-                ? { disclosureMode: deps.knobs.disclosureMode }
-                : {}),
-              ...(deps.sleep !== undefined ? { sleep: deps.sleep } : {}),
-            },
-          ),
-        log: logDaEscolta,
-      },
-      () => executarTurnoDoAgente(deps, job, pool, ctx, input),
+    // As DUAS escoltas, e uma dentro da outra: o teto de gasto (que recusa a
+    // chamada antes de sair byte) e a assinatura que parou de responder sem
+    // reserva (#3371). Os erros são tipos distintos, então a ordem entre elas não
+    // muda o desfecho — e o turno INTEIRO fica coberto pelas duas, inclusive as
+    // chamadas auxiliares que correm antes do modelo principal.
+    const escoltaDoTurno: ContextoDaEscoltaDaIa = {
+      pool,
+      tenantId: job.organization_id,
+      leadId: leadIdDoJob,
+      conversationId: input.conversationId,
+      briefingDoCheckpoint: () =>
+        briefingDoCheckpointDuravel(pool, job.organization_id, leadIdDoJob, logDaEscolta),
+      // O canal nasce DENTRO da closure: instanciá-lo aqui faria todo turno feliz
+      // pagar por um adapter que só o caminho de erro usa. Sem `agentActorId` de
+      // propósito — quando o teto estoura antes da primeira chamada, não houve
+      // agente resolvido para creditar.
+      avisarLead: (motivo) =>
+        avisarLeadLendoOContato(
+          pool,
+          {
+            tenantId: job.organization_id,
+            leadId: leadIdDoJob,
+            conversationId: input.conversationId,
+            channelSessionId: input.channelSessionId,
+            jobId: job.id,
+          },
+          {
+            // A FRASE muda com a causa: o teto de gasto e a assinatura caída não
+            // são a mesma história, e quem está do outro lado não leu nenhuma das
+            // duas. Quem escolhe é a escolta que pegou o erro.
+            motivo,
+            channel: (deps.channel ?? ((p: pg.Pool) => new WahaChannelAdapter(p, deps.crmCfg)))(
+              pool,
+            ),
+            // #2112: a escolta roda no turno INTEIRO, inclusive num follow-up —
+            // o tipo do turno é o que diz qual janela o gate do aviso avalia.
+            origem: tipoDeEnvio(eTurnoDeResposta(job)),
+            // #5938 — mesmo padrão de instalação do teto que o `send_message` usa.
+            tetoDeRespostasBase: deps.knobs.tetoDeRespostas,
+            now: deps.clock?.() ?? new Date(),
+            log: logDaEscolta,
+            ...(deps.knobs.disclosureMode !== undefined
+              ? { disclosureMode: deps.knobs.disclosureMode }
+              : {}),
+            ...(deps.sleep !== undefined ? { sleep: deps.sleep } : {}),
+          },
+        ),
+      log: logDaEscolta,
+    };
+    await comHandoffSeOrcamentoAcabar(escoltaDoTurno, () =>
+      comHandoffSeAAssinaturaCair(escoltaDoTurno, () =>
+        executarTurnoDoAgente(deps, job, pool, ctx, input),
+      ),
     );
   } catch (e) {
     erro = e;
@@ -3070,162 +3201,31 @@ async function executarTurnoDoAgente(
   // O fuso E o idioma da organização, numa query só (#4260, item 1): o idioma
   // do turno sai daqui e chega à montagem do system sem consulta nova.
   const { fuso: fusoDaOrg, idioma: idiomaDaOrg } = await fatosDaOrganizacao(pool, tenantId, runLog);
-  // F4-06 (acceptance 2): lead em handoff humano → NO-OP no INÍCIO do turno, antes de
-  // qualquer chamada de modelo/CRM. O bot silenciou (bot_silenced_until='infinity', cache
-  // do force_human do CRM) e só o humano/CRM libera — o agente nunca reassume (regra dura 2).
-  if (!preview && (await isLeadInHandoff(pool, tenantId, leadId, { conversationId: input.conversationId }))) {
-    runLog.info('turno pulado — lead em handoff humano (bot silenciado)', { kind: liveJob().kind });
-    // #5593: a mensagem do cliente fica pendente; a devolução ao automático a
-    // responde (lib/escalacao/retomada-ao-devolver.ts). No-op fora do inbound.
-    await marcarPendenciaNaPausa(pool, liveJob());
-    return;
-  }
-
-  // GATE DE ELEGIBILIDADE (opt-in por canal — `metadata.ai_gate = 'allowlist'`).
-  // Segunda checagem, defesa em profundidade: o drain já barra antes de
-  // enfileirar, mas um job pode ter sido enfileirado quando a conversa ainda
-  // estava autorizada e um humano assumiu no meio-tempo, ou o gate do canal
-  // mudou. Canal 'open' (default) → `permite:true`, nada muda. NO-OP no início do
-  // turno, antes de qualquer chamada de modelo — mesmo lugar e mesmo custo do
-  // veto de handoff acima.
+  // Os três primeiros portões (recorte 5 do #636, `portoes/entrada.ts`), antes de
+  // qualquer chamada de modelo. A ORDEM é contrato: pessoa na conversa → lista de
+  // teste → janela de envio. Nenhum roda na prévia.
   let escoltarTetoDoAnonimo = false;
   if (!preview) {
-    try {
-      const elegib = await decidirElegibilidadeDaConversa(pool, {
-        organizationId: tenantId,
-        conversationId: input.conversationId,
-        agora: clock(),
-        ttlMs: deps.knobs.allowlistTtlMs ?? ALLOWLIST_TTL_MS_PADRAO,
-      });
-      if (elegib !== null && !elegib.permite) {
-        // TETO DO VISITANTE ANÔNIMO (Spec 36, F4): em vez de silêncio, o turno
-        // segue até a escolta, depois da janela de envio — fora do `try`, para a
-        // falha dela não seguir o turno até o modelo.
-        if (elegib.motivo === 'teto_do_visitante_anonimo' && liveJob().kind === 'inbound_turn') {
-          escoltarTetoDoAnonimo = true;
-        } else {
-          runLog.info('turno pulado — conversa não elegível para IA', {
-            kind: liveJob().kind,
-            motivo: elegib.motivo,
-          });
-          return;
-        }
-      }
-      // KEEP-ALIVE: enquanto a conversa autorizada está viva, renova o carimbo —
-      // assim uma negociação de semanas não expira pela janela de validade, mas um
-      // contato que veio de uma submissão e sumiu volta a NÃO ser elegível depois
-      // da janela. Só no modo 'allowlist' (motivo 'autorizado'); fire-and-forget.
-      if (elegib !== null && elegib.motivo === 'autorizado' && liveJob().kind === 'inbound_turn') {
-        pool
-          .query(
-            `update contacts set ai_authorized_at = now()
-           where organization_id = $1 and id = $2 and ai_authorized_at is not null`,
-            [tenantId, leadId],
-          )
-          .catch((err: unknown) => {
-            runLog.warn('keep-alive da autorização de IA falhou', {
-              error: (err instanceof Error ? err.message : String(err)).slice(0, 120),
-            });
-          });
-      }
-    } catch (err) {
-      runLog.warn('checagem de elegibilidade falhou no turno — seguindo', {
-        error: (err instanceof Error ? err.message : String(err)).slice(0, 160),
-      });
-    }
-  }
-
-  // JANELA ANTI-BAN (7h–22h por padrão, fuso do tenant): fora dela o turno é
-  // ADIADO, não gasto.
-  //
-  // ⚠️ ISTO CONSERTA UMA MENSAGEM PERDIDA, não um custo. O gate de envio
-  // (`pacingGate` em guardrails/before-send.ts) já vetava o envio fora da
-  // janela — mas, no caminho do agente, esse veto vira ERRO DE ENSINO devolvido
-  // ao modelo dentro do tool `send_message`. O turno terminava `ok`, sem
-  // exceção, sem reagendamento e sem mensagem: o lead escrevia 22h e não recebia
-  // NADA, nem naquele momento nem às 7h. Medido em produção (2026-08-18): run
-  // `agent_turn` com status `ok` às 22:56 e zero outbound na conversa.
-  //
-  // O caminho determinístico de re-entrada já fazia o certo — "veto por JANELA
-  // anti-ban não dropa — re-agenda para a próxima abertura" (followup-turn.ts) —
-  // e é essa regra que passa a valer também para a resposta do agente.
-  //
-  // Só a JANELA adia. Cap diário e warm-up continuam com o gate de envio: eles
-  // dependem de quanto já saiu hoje, e antecipá-los aqui adiaria turno que, na
-  // hora do envio, teria passado.
-  if (!preview && turnoVaiFalarComOLead(liveJob())) {
-    const { knobs } = await loadChannelKnobs(pool, tenantId, input.channelSessionId, runLog);
-    const agora = clock();
-    const resposta = eTurnoDeResposta(liveJob());
-    // `resposta` separa as janelas: reação a quem escreveu lê `resposta*` (0495,
-    // que herda `window*` quando vazia); retomada e disparo leem `window*`.
-    if (!janelaDeEnvioAberta(agora, knobs, resposta)) {
-      const abertura = proximaAberturaDaJanela(agora, knobs, resposta);
-      await rescheduleJob(pool, liveJob().id, ctx.workerId, {
-        acquiredAt: carimboExigido(claimOfJob(liveJob())),
-        delayMs: Math.max(abertura.getTime() - agora.getTime(), 1_000),
-        reason: 'fora da janela anti-ban de envio — turno adiado para a abertura',
-        // O rastro que faz o adiamento ser ALCANÇÁVEL (#3383): sem a chave no
-        // payload do MESMO job, quem vem depois não sabe que ele espera uma
-        // ABERTURA (horas) e não um debounce de rajada (8 s) — o drain dava
-        // carona da mensagem das 22h40 num job com `run_after` às 7h, e o
-        // `PUT /api/v1/ai/pacing` não acordava ninguém que já estava na fila.
-        payloadPatch: adiadoPorJanela({
-          tipo: resposta ? 'resposta' : 'disparo',
-          abertura: abertura.toISOString(),
-          janela: `${resposta ? knobs.respostaStartHour : knobs.windowStartHour}h-${resposta ? knobs.respostaEndHour : knobs.windowEndHour}h`,
-        }),
-      });
-      runLog.info('turno adiado — fora da janela anti-ban de envio', {
-        janela: `${resposta ? knobs.respostaStartHour : knobs.windowStartHour}h-${resposta ? knobs.respostaEndHour : knobs.windowEndHour}h`,
-        tipo: resposta ? 'resposta' : 'retomada',
-        timezone: knobs.timezone,
-        abertura: abertura.toISOString(),
-      });
-      // O adiamento deixa RASTRO VISÍVEL. Sem isto, o único registro de que o
-      // número está calado morre no log do contêiner — e foi assim que uma
-      // instalação passou um domingo inteiro muda, com todos os contêineres
-      // `healthy` e o dono sem nada para olhar. Um aviso por canal, deduplicado
-      // enquanto durar o silêncio; ver o cabeçalho de `aviso-de-janela.ts`.
-      //
-      // Fire-and-forget: telemetria nunca derruba um turno que já decidiu o que
-      // fazer com a mensagem do cliente — e o job JÁ foi reagendado acima.
-      try {
-        const criados = await avisarJanelaFechada(pool, {
-          tenantId,
-          channelSessionId: input.channelSessionId,
-          abertura,
-          janela: `${resposta ? knobs.respostaStartHour : knobs.windowStartHour}h-${resposta ? knobs.respostaEndHour : knobs.windowEndHour}h`,
-          timezone: knobs.timezone,
-          domingoDesligado: !knobs.allowSunday,
-        });
-        if (criados > 0) {
-          runLog.info('aviso de janela fechada aberto na Central', {
-            channel_session_id: input.channelSessionId,
-          });
-        }
-      } catch (err) {
-        runLog.warn('não consegui abrir o aviso de janela fechada', {
-          error: (err instanceof Error ? err.message : String(err)).slice(0, 120),
-        });
-      }
-      throw new JobSettledError(
-        'fora da janela anti-ban — job reagendado para a abertura da janela',
-      );
-    }
-    // A janela está ABERTA: se havia aviso de silêncio pendurado, ele morre
-    // AQUI — no mesmo ponto que o abriu. Um aviso que só o humano fecha vira
-    // dívida: na segunda o número volta a atender e o painel seguiria dizendo
-    // que está calado.
-    try {
-      await resolverAvisoDeJanela(pool, {
-        tenantId,
-        channelSessionId: input.channelSessionId,
-      });
-    } catch (err) {
-      runLog.warn('não consegui resolver o aviso de janela fechada', {
-        error: (err instanceof Error ? err.message : String(err)).slice(0, 120),
-      });
+    const turnoNaEntrada = {
+      pool,
+      job: liveJob(),
+      workerId: ctx.workerId,
+      tenantId,
+      leadId,
+      conversationId: input.conversationId,
+      channelSessionId: input.channelSessionId,
+      clock,
+      log: runLog,
+    };
+    if (await pessoaNaConversa(turnoNaEntrada)) return;
+    const lista = await foraDaListaDeTeste(
+      turnoNaEntrada,
+      deps.knobs.allowlistTtlMs ?? ALLOWLIST_TTL_MS_PADRAO,
+    );
+    if (lista === 'sai') return;
+    escoltarTetoDoAnonimo = lista === 'escolta';
+    if (turnoVaiFalarComOLead(liveJob())) {
+      await adiarForaDaJanelaAntiBan(turnoNaEntrada, eTurnoDeResposta(liveJob()));
     }
   }
 

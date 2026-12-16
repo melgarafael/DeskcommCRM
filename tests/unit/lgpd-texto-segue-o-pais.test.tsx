@@ -48,6 +48,13 @@
  * `lead_notes` (#1957, Art. 18 II): o que a cascata apaga a pedido dele é o que
  * se entrega a pedido dele. A diferença nos dois arquivos é só a linha
  * `"lead_attachments": []`; o resto segue byte a byte.
+ *
+ * Sétima exceção, regravando `email.json`, `alarmes.json` e
+ * `alarmes-store-redact.json`: o PR #6321 põe os e-mails na moldura comum
+ * (`lib/email/templates/estrutura.ts`). O que mudou é só a casca: o nome da
+ * marca no cabeçalho e no rodapé. Assunto, texto puro, destinatário, links e
+ * o texto do corpo seguem iguais aos da gravação anterior; as comparações
+ * continuam byte a byte contra o fixture regravado.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

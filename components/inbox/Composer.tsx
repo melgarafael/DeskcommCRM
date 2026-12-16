@@ -2,6 +2,7 @@
 import { useT } from "@/hooks/i18n/useT";
 import {
   forwardRef,
+  useCallback,
   useImperativeHandle,
   useEffect,
   useLayoutEffect,
@@ -65,6 +66,10 @@ import {
 import { cn } from "@/lib/utils";
 import { resolveSharedContact } from "@/lib/messaging/contact-card";
 import { BarraDeRecursos } from "@/components/inbox/composer/BarraDeRecursos";
+import {
+  rotuloDoPlaceholder,
+  useLarguraUtilDoCampo,
+} from "@/components/inbox/composer/rotulo-do-placeholder";
 import { type Recurso } from "@/lib/inbox/recursos";
 import { lerRespostaRapidaGravada } from "@/lib/inbox/resposta-rapida";
 import type { Message } from "@/lib/types/messaging";
@@ -355,6 +360,13 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
     currentReply.current = respondendo;
   }, [respondendo]);
   const taRef = useRef<HTMLTextAreaElement | null>(null);
+  // O campo entra no estado pelo callback ref para o hook que mede a área útil
+  // voltar a medir quando o textarea (condicional) monta ou remonta (#6181).
+  const [campoDoRotulo, setCampoDoRotulo] = useState<HTMLTextAreaElement | null>(null);
+  const amarrarCampo = useCallback((no: HTMLTextAreaElement | null) => {
+    taRef.current = no;
+    setCampoDoRotulo(no);
+  }, []);
   const send = useSendMessage();
   const upload = useUploadMedia();
   const createNote = useCreateNote();
@@ -1096,6 +1108,10 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
   }
 
   const mostrarEnviar = Boolean(text.trim()) || mode === "note" || recusaNotaDeVoz;
+  // O rótulo sai da área útil REAL do campo, observada com `ResizeObserver`
+  // (#6181): a 320/375/390 a linha do compositor deixa 70/125/140px úteis.
+  // Ver `rotulo-do-placeholder`.
+  const larguraUtilDoCampo = useLarguraUtilDoCampo(campoDoRotulo);
   if (blockedReason && !suspenso) {
     return (
       <div className="border-t border-border bg-muted/40 px-4 py-3 text-center text-xs text-muted-foreground">
@@ -1426,7 +1442,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
           <div className="flex min-w-0 grow basis-[8.25rem] items-end gap-2">
           {!suspenso && <>
           <textarea
-            ref={taRef}
+            ref={amarrarCampo}
             value={text}
             onChange={(e) => {
               setText(e.target.value);
@@ -1469,7 +1485,11 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
             placeholder={
               mode === "note"
                 ? t("Escreva uma nota interna… (só o time vê)")
-                : t("Escreva uma mensagem…")
+                : rotuloDoPlaceholder(
+                    t("Escreva uma mensagem…"),
+                    t("Mensagem…"),
+                    larguraUtilDoCampo,
+                  )
             }
             title={
               mode === "note"

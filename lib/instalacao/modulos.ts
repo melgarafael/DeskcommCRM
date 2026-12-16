@@ -113,6 +113,7 @@ export const MODULOS_OPCIONAIS = [
   // de terceiro em toda instalação, sem ninguém ter pedido.
   "loja_integrada",
   "amigo",
+  "feegow",
   // Migration 9636: hotéis, resorts e pousadas. Módulo de TABELA — as três
   // tabelas nascem só em `fn_hotelaria_provisionar`; a empresa ainda liga o uso
   // dela em `settings.hotelaria.ativa` (capacidade `hotelaria`).
@@ -123,7 +124,7 @@ export type ModuloOpcional = (typeof MODULOS_OPCIONAIS)[number];
 
 /** Os módulos de tabela do ADR-0002 dentro de `MODULOS_OPCIONAIS` — resolvidos por
  * `modulos_instalados.estado = 'ativo'`, nunca por `platform_config`. */
-const MODULOS_DE_TABELA = ["honorarios", "financeiro", "lista_de_espera", "cadencias", "ouvidoria", "amigo", "catalogo_servicos", "hotelaria", "studio"] as const satisfies readonly ModuloOpcional[];
+const MODULOS_DE_TABELA = ["honorarios", "financeiro", "lista_de_espera", "cadencias", "ouvidoria", "amigo", "catalogo_servicos", "hotelaria", "studio", "feegow"] as const satisfies readonly ModuloOpcional[];
 
 /**
  * Só os módulos por FLAG — os que a tela `/admin/sistema` liga e desliga via

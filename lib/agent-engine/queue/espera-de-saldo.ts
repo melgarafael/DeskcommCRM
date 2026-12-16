@@ -39,6 +39,7 @@
  */
 import type pg from 'pg';
 
+import { FRASES_DE_SEM_SALDO } from './frases-de-sem-saldo';
 import { traduzir } from '@/lib/i18n/dicionario';
 import { normalizarIdioma } from '@/lib/i18n/idiomas';
 
@@ -67,13 +68,7 @@ const CORPO_DO_AVISO =
  * lista e passa `padrao.source` ao `~*` do Postgres: escreva só regex que vale
  * igual nos dois (ex.: nada de `\b`, que no Postgres é backspace e não fronteira).
  */
-export const FRASES_DE_SEM_SALDO: ReadonlyArray<{ padrao: RegExp; provedor: 'anthropic' | 'openai' }> = [
-  { padrao: /credit balance is too low/i, provedor: 'anthropic' },
-  // "You have no credits remaining. Add credits to continue using the API…" —
-  // a frase que a OpenAI devolveu numa VPS em set/2026 (5–10/09 e 21/09). Sem
-  // ela a espera não acontecia: ~102 mil chamadas recusadas e 17 mil `job_dead`.
-  { padrao: /insufficient_quota|exceeded your current quota|no credits remaining/i, provedor: 'openai' },
-];
+export { FRASES_DE_SEM_SALDO } from './frases-de-sem-saldo';
 
 /** As mensagens do erro e das causas (o SDK às vezes embrulha o erro do provedor). */
 function mensagens(err: unknown): string[] {
