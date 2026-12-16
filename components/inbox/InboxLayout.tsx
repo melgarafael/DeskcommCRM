@@ -1256,7 +1256,12 @@ function InboxNoEscopo({
             ))}
           </div>
         )}
-        <div className="min-h-0 flex-1 overflow-hidden">
+        {/* #6270: no celular o botão "Nova conversa" continua `fixed`, mas a
+            lista termina ACIMA da faixa dele — 4,5rem cobrem os 44px do botão,
+            os 16px de distância do fundo e ainda deixam 12px de folga no pior
+            caso de `--rodape-ocupado`. Sem isso o botão flutuava sobre os
+            cartões em vez de só ocupar o canto vazio. */}
+        <div className="min-h-0 flex-1 overflow-hidden max-md:mb-[calc(4.5rem_+_env(safe-area-inset-bottom,0px))]">
           <ConversationList
             listQuery={listQ}
             filters={filters}
