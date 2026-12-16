@@ -15,3 +15,5 @@ não mostram o aviso.
 O aviso da regra aparece apenas no gatilho de comentário do Instagram. O CRM
 não ressincroniza sozinho: não há cron que já toque o webhook social, e a
 leitura do estado do webhook continua sem escrever no provedor.
+
+Contribuição de @webtecnica, a partir da issue #6317.
