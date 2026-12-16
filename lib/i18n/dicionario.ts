@@ -21245,6 +21245,9 @@ export const DICIONARIO: Traducoes = {
   "Este funil tem mais negócios abertos do que a previsão consegue ler. Os valores abaixo são parciais.": {
     es: "Este embudo tiene más negocios abiertos de los que la previsión logra leer. Los valores de abajo son parciales.",
   },
+  "Data prevista já passou — estes negócios já estão somados nos meses acima": {
+    es: "La fecha prevista ya pasó: estos negocios ya están sumados en los meses de arriba",
+  },
   "Sem data prevista — entram, mas sem mês no cronograma": {
     es: "Sin fecha prevista — entran, pero sin mes en el cronograma.",
   },
