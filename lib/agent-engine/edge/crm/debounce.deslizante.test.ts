@@ -96,7 +96,9 @@ function bancoDeMentira() {
         job.runAfter = Date.parse(String(params[1]));
         atualizacoes.push({ jobId: job.id, runAfter: job.runAfter });
       }
-      return { rows: [] };
+      // `rowCount: 1`: o dublê obedece ao contrato do UPDATE real — só há
+      // extensão quando alguma linha andou (#6128).
+      return { rows: [], rowCount: 1 };
     }
     throw new Error(`consulta inesperada: ${sql}`);
   });

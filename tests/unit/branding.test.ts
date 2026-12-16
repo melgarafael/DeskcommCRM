@@ -885,6 +885,11 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     motivo:
       "API do sistema de clínicas Amigo, origem FIXA do transporte (`lib/amigo/transport.ts`): só é chamada com o módulo `amigo` instalado e um token cadastrado pela empresa. Não há campo para URL livre — o host fixo é o que impede a credencial de ir a outro destino.",
   },
+  "api.feegow.com": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "API oficial do Feegow, origem fixa em `lib/feegow/cliente.ts`. O CRM usa o token da clínica e recusa redirecionamentos.",
+  },
   // ── Web Push: o serviço de push do navegador, destino do envio ──
   "fcm.googleapis.com": {
     categoria: "FORNECEDOR",

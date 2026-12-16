@@ -73,6 +73,9 @@ export const ORIGENS_DA_PASSAGEM = [
   "legado_teto",
   "mcp_externo",
   "runtime_nativo",
+  // A assinatura do ChatGPT falhou e não há chave de reserva: o turno não tem
+  // como responder, e a conversa vai para a fila humana (#3371).
+  "assinatura_sem_reserva",
 ] as const;
 export type OrigemDaPassagem = (typeof ORIGENS_DA_PASSAGEM)[number];
 
@@ -102,6 +105,11 @@ export const MOTIVOS_DA_PASSAGEM = [
   // `low_confidence` porque o assistente não "teve pouca confiança": foi uma regra
   // da organização que o impediu de falar — e quem assume precisa ler isso.
   "restricao_comercial",
+  // A assinatura do ChatGPT recusou a chamada (cota, login, provedor) e não há
+  // chave de reserva configurada. Distinto de `orcamento_de_ia`, que é o teto
+  // da própria organização: aqui o que acabou foi a janela do provedor, não o
+  // dinheiro de quem opera (#3371).
+  "assinatura_indisponivel",
 ] as const;
 export type MotivoDaPassagem = (typeof MOTIVOS_DA_PASSAGEM)[number];
 
@@ -140,15 +148,19 @@ export const FRASE_DO_MOTIVO = {
   requested_human: "O cliente pediu para falar com uma pessoa",
   suspected_optout: "O cliente parece ter pedido para não receber mais mensagens",
   orcamento_de_ia: "O limite de gasto com IA foi atingido — o cliente não pediu uma pessoa",
-  teto_do_visitante_anonimo: "A IA chegou ao limite de respostas para visitante sem contato — o cliente não pediu uma pessoa",
+  teto_do_visitante_anonimo:
+    "A IA chegou ao limite de respostas para visitante sem contato — o cliente não pediu uma pessoa",
   low_sentiment: "O cliente demonstrou irritação na conversa",
   low_confidence: "O assistente não teve confiança suficiente para responder",
   critical_stage: "O negócio chegou a uma etapa que pede uma pessoa",
   legal_mention: "A conversa tocou em assunto jurídico",
   refund_mention: "A conversa tocou em reembolso",
   caso_escalado: "Uma pessoa da equipe escalou um atendimento",
-  verificacao_manual: "Um fluxo automático coletou dados e passou a conversa para verificação humana",
+  verificacao_manual:
+    "Um fluxo automático coletou dados e passou a conversa para verificação humana",
   restricao_comercial: "A trava de valores e negociação barrou a resposta",
+  assinatura_indisponivel:
+    "A assinatura do ChatGPT parou de responder e não há chave de reserva — o cliente não pediu uma pessoa",
 } satisfies Record<MotivoDaPassagem, string>;
 
 /**
@@ -267,8 +279,7 @@ export interface DesfechoDoAvisoDaPassagem {
  * nem todo veto tem par, e inventar um seria afirmar o que ninguém mediu.
  */
 export type DesfechoDoAvisoAoCliente =
-  | { avisado: true }
-  | { avisado: false; porque: string; motivoCodigo?: MotivoDoAviso };
+  { avisado: true } | { avisado: false; porque: string; motivoCodigo?: MotivoDoAviso };
 
 /** Os fatos de UMA passagem, do jeito que a linha os guarda. */
 export interface PassagemNova {
@@ -356,11 +367,9 @@ export function prepararLinhaDaPassagem(p: PassagemNova): LinhaDaPassagem {
     content: sanitizarTextoDoLead(p.briefing.content, TETOS_DA_PASSAGEM.content),
     tentativas,
     cliente_avisado: p.aviso == null ? null : p.aviso.avisado,
-    aviso_motivo_codigo:
-      p.aviso == null || p.aviso.avisado ? null : (p.aviso.motivoCodigo ?? null),
+    aviso_motivo_codigo: p.aviso == null || p.aviso.avisado ? null : (p.aviso.motivoCodigo ?? null),
   };
 }
-
 
 /** As colunas do INSERT, na ordem dos `$n`. Uma lista, dois motores. */
 const COLUNAS_DA_PASSAGEM = [
@@ -423,7 +432,10 @@ export async function registrarPassagem(
   } catch (err) {
     // Payload que o modelo escreveu fora do schema. Não é erro de banco, e
     // também não pode derrubar a passagem.
-    return { gravada: false, erro: err instanceof Error ? err.message.slice(0, 200) : "payload_invalido" };
+    return {
+      gravada: false,
+      erro: err instanceof Error ? err.message.slice(0, 200) : "payload_invalido",
+    };
   }
 
   try {
@@ -444,7 +456,10 @@ export async function registrarPassagem(
     if (error) return { gravada: false, erro: error.message.slice(0, 200) };
     return { gravada: true };
   } catch (err) {
-    return { gravada: false, erro: err instanceof Error ? err.message.slice(0, 200) : "erro_desconhecido" };
+    return {
+      gravada: false,
+      erro: err instanceof Error ? err.message.slice(0, 200) : "erro_desconhecido",
+    };
   }
 }
 
@@ -476,7 +491,9 @@ export function corpoCurtoDoAviso(
   traduzirTexto: (texto: string) => string,
 ): string {
   const motivo = traduzirTexto(FRASE_DO_MOTIVO[entrada.motivoCodigo]);
-  const partes = [entrada.percebidoPeloJev === true ? `${motivo} ${traduzirTexto(MARCA_DO_JEV)}` : motivo];
+  const partes = [
+    entrada.percebidoPeloJev === true ? `${motivo} ${traduzirTexto(MARCA_DO_JEV)}` : motivo,
+  ];
   const linha = linhaDoAvisoAoCliente(entrada.aviso, traduzirTexto, entrada.porque);
   if (linha !== null) partes.push(linha);
   partes.push(traduzirTexto("Abra a conversa para ver o contexto."));
@@ -499,9 +516,12 @@ export function linhaDoAvisoAoCliente(
   porqueTecnico?: string | null,
 ): string | null {
   if (aviso == null) return null;
-  if (aviso.avisado) return traduzirTexto("O cliente JÁ FOI avisado de que uma pessoa vai assumir.");
+  if (aviso.avisado)
+    return traduzirTexto("O cliente JÁ FOI avisado de que uma pessoa vai assumir.");
   if (aviso.motivoCodigo === "na_fila_canal_fora") {
-    return traduzirTexto("O aviso ficou na fila (o canal está fora do ar) — o cliente ainda não recebeu.");
+    return traduzirTexto(
+      "O aviso ficou na fila (o canal está fora do ar) — o cliente ainda não recebeu.",
+    );
   }
   // O motivo FECHADO manda; quando ele não existe, o `porque` técnico pode ter
   // uma frase própria (o corte de 24 h do #5793). O que não está em nenhum dos

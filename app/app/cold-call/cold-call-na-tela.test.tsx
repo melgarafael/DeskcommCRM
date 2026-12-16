@@ -285,6 +285,47 @@ describe("vários roteiros no funil", () => {
     expect(seletor.options[0]!.textContent).toBe("Guion principal");
     expect((screen.getByTestId("nome-do-roteiro") as HTMLInputElement).value).toBe("Guion principal");
   });
+
+  it("salvar em espanhol grava o nome de fábrica canônico, não o traduzido", async () => {
+    idioma.atual = "es";
+    vi.mocked(apiClient.get).mockResolvedValue({
+      data: {
+        funil: FUNIL,
+        roteiro: "# Abertura\n- Falo da Clínica",
+        roteiros: [{ id: "principal", nome: "Roteiro principal", texto: "# Abertura\n- Falo da Clínica" }],
+        roteiro_padrao_id: "principal",
+        leads: [],
+      },
+    });
+    render(comQuery(<ColdCall />));
+    fireEvent.click(await screen.findByTestId("editar-roteiro"));
+    await screen.findByTestId("roteiro-em-edicao");
+
+    fireEvent.click(screen.getByTestId("salvar-roteiro"));
+    await vi.waitFor(() => expect(apiClient.put).toHaveBeenCalled());
+    const corpo = vi.mocked(apiClient.put).mock.calls[0]![1] as { roteiros: Array<{ id: string; nome: string }> };
+    expect(corpo.roteiros[0]).toMatchObject({ id: "principal", nome: "Roteiro principal" });
+  });
+
+  it("em português, o nome de fábrica já salvo em espanhol volta a aparecer como \"Roteiro principal\"", async () => {
+    idioma.atual = null;
+    // Linha gravada antes da correção, com a tradução: o nome de fábrica não pode ficar preso nela.
+    vi.mocked(apiClient.get).mockResolvedValue({
+      data: {
+        funil: FUNIL,
+        roteiro: "# Abertura\n- Falo da Clínica",
+        roteiros: [{ id: "principal", nome: "Guion principal", texto: "# Abertura\n- Falo da Clínica" }],
+        roteiro_padrao_id: "principal",
+        leads: [],
+      },
+    });
+    render(comQuery(<ColdCall />));
+    fireEvent.click(await screen.findByTestId("editar-roteiro"));
+
+    const seletor = (await screen.findByTestId("roteiro-em-edicao")) as HTMLSelectElement;
+    expect(seletor.options[0]!.textContent).toBe("Roteiro principal");
+    expect((screen.getByTestId("nome-do-roteiro") as HTMLInputElement).value).toBe("Roteiro principal");
+  });
 });
 
 describe('Cold call: "sao joao" acha o lead "São João"', () => {
