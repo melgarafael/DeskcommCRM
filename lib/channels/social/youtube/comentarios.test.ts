@@ -101,7 +101,10 @@ describe("lerComentariosDoVideo", () => {
     expect(alvo.searchParams.get("part")).toBe("snippet");
     expect(alvo.searchParams.get("videoId")).toBe("dQw4w9WgXcQ");
     expect(alvo.searchParams.get("textFormat")).toBe("plainText");
-    expect(alvo.searchParams.get("key")).toBe("chave-de-teste");
+    // A chave vai no cabeçalho: na URL ela vazaria em log de proxy e de erro.
+    expect(alvo.searchParams.has("key")).toBe(false);
+    expect(String(url)).not.toContain("chave-de-teste");
+    expect(new Headers(init.headers).get("x-goog-api-key")).toBe("chave-de-teste");
     expect(init.redirect).toBe("error");
 
     // A thread do OUTRO vídeo é descartada: o pedido é de UM vídeo.
@@ -150,6 +153,37 @@ describe("lerComentariosDoVideo", () => {
     ).rejects.toThrow(ComentariosForaDoEscopo);
 
     expect(buscar).not.toHaveBeenCalled();
+  });
+
+  it("ignora o comentário feito pelo próprio canal: a empresa não vira contato de si mesma", async () => {
+    const threadDoProprioCanal = {
+      ...threadDoVideo,
+      id: "UgxThreadDoDono",
+      snippet: {
+        ...threadDoVideo.snippet,
+        topLevelComment: {
+          id: "UgxDoDono",
+          snippet: {
+            ...threadDoVideo.snippet.topLevelComment.snippet,
+            authorDisplayName: "O próprio canal",
+            authorChannelId: { value: CANAL.canalId },
+          },
+        },
+      },
+    };
+    const buscar = vi
+      .fn()
+      .mockResolvedValue(resposta(listaCom(threadDoVideo, threadDoProprioCanal)));
+
+    const lidos = await lerComentariosDoVideo({
+      organizationId: "org-a",
+      canal: CANAL,
+      videoId: "dQw4w9WgXcQ",
+      chaveDaApi: "chave-de-teste",
+      buscar,
+    });
+
+    expect(lidos.comentarios.map((c) => c.autor.id)).toEqual(["UCautor1"]);
   });
 
   it("recusa um videoId que não é id do YouTube em vez de montar a URL", async () => {

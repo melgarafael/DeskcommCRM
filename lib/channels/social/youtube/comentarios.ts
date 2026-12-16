@@ -179,7 +179,7 @@ export class FalhaAoLerComentariosDoYoutube extends Error {
 /**
  * A chave da API do YouTube, do ambiente.
  *
- * Comentário público não exige OAuth: a Data API v3 aceita `key` para leitura.
+ * Comentário público não exige OAuth: a Data API v3 aceita a chave para leitura.
  * Sem a chave NÃO se tenta a chamada — o 403 genérico do Google ("API key not
  * valid") não diria a quem instala o que configurar.
  */
@@ -294,6 +294,9 @@ function normalizarThread(
   const autorId = comentario.snippet.authorChannelId?.value;
   // Autor apagado não tem canal: não há como virar contato nem responder.
   if (!autorId) return null;
+  // O dono do vídeo comentando no próprio vídeo não é cliente: sem esta guarda
+  // a empresa viraria contato de si mesma (o caminho da DM tem o `fromSelf`).
+  if (autorId === pedido.canalId) return null;
 
   const texto = comentario.snippet.textOriginal ?? comentario.snippet.textDisplay ?? null;
   const nome = comentario.snippet.authorDisplayName ?? null;
@@ -350,7 +353,8 @@ export async function lerComentariosDoVideo(
   // `textOriginal` continua sendo a fonte preferida (é o texto do autor).
   url.searchParams.set("textFormat", "plainText");
   url.searchParams.set("order", "time");
-  url.searchParams.set("key", chave);
+  // A chave vai no cabeçalho, nunca na URL: URL com chave vaza em log de proxy
+  // e de erro (a mesma regra do "API key NUNCA em query string").
 
   let response: Response;
   try {
@@ -359,7 +363,7 @@ export async function lerComentariosDoVideo(
       redirect: "error",
       cache: "no-store",
       signal: AbortSignal.timeout(15_000),
-      headers: { Accept: "application/json" },
+      headers: { Accept: "application/json", "x-goog-api-key": chave },
     });
   } catch (erro) {
     throw new FalhaAoLerComentariosDoYoutube(
