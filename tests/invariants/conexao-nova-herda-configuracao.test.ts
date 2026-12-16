@@ -37,7 +37,9 @@ import { haQuemAtendaASessao } from "@/lib/ai/agents/quem-atende-a-sessao";
  * Os sete lados opostos estão aqui: contato novo; conexão já configurada;
  * conversa de outra organização; três conexões com idempotência; agente
  * arquivado; conversa anterior encerrada; e "não cria dono" (é configuração,
- * não distribuição).
+ * não distribuição). O especialista de roteador ativo sem número não é ligado
+ * ao número novo, nem pela herança nem pelo reuso (as duas conexões
+ * declarando o mesmo telefone).
  */
 
 const container = process.env.TEST_DB_CONTAINER;
@@ -83,6 +85,15 @@ const S8_B = "d4013000-0000-4000-8000-000000001017";
 /** Mesmo cliente, conexão antiga FORA do ar mas de OUTRO telefone: também não é a mesma linha. */
 const S9_OLD = "d4013000-0000-4000-8000-000000001018";
 const S9_NEW = "d4013000-0000-4000-8000-000000001019";
+/** Roteador ativo na origem, especialista sem número: herança (telefones nulos). */
+const S10_OLD = "d4013000-0000-4000-8000-000000001020";
+const S10_NEW = "d4013000-0000-4000-8000-000000001021";
+/** Roteador ativo na origem, especialista sem número: reuso (as duas declaram o mesmo telefone). */
+const S11_OLD = "d4013000-0000-4000-8000-000000001022";
+const S11_NEW = "d4013000-0000-4000-8000-000000001023";
+/** Controle positivo: agente que atende a origem pelo número (sem roteador) segue herdado. */
+const S12_OLD = "d4013000-0000-4000-8000-000000001024";
+const S12_NEW = "d4013000-0000-4000-8000-000000001025";
 
 const AG_X = "d4013000-0000-4000-8000-000000002002";
 const AG_X1 = "d4013000-0000-4000-8000-000000002001";
@@ -91,10 +102,16 @@ const AG_OWN = "d4013000-0000-4000-8000-000000002004";
 const AG_ARCHIVED = "d4013000-0000-4000-8000-000000002005";
 const AG_B = "d4013000-0000-4000-8000-000000002006";
 const AG_X7 = "d4013000-0000-4000-8000-000000002007";
+const AG_ROUTER10 = "d4013000-0000-4000-8000-000000002010";
+const AG_ROUTER11 = "d4013000-0000-4000-8000-000000002011";
+const AG_DIRECT12 = "d4013000-0000-4000-8000-000000002012";
 
 const V_X = "d4013000-0000-4000-8000-000000003002";
 const V_X2 = "d4013000-0000-4000-8000-000000003010";
 const V_OWN = "d4013000-0000-4000-8000-000000003004";
+const V_ROUTER10 = "d4013000-0000-4000-8000-000000003011";
+const V_ROUTER11 = "d4013000-0000-4000-8000-000000003012";
+const V_DIRECT12 = "d4013000-0000-4000-8000-000000003013";
 
 const U1 = "d4013000-0000-4000-8000-000000004001";
 const U2 = "d4013000-0000-4000-8000-000000004002";
@@ -108,9 +125,18 @@ const C6 = "d4013000-0000-4000-8000-000000005006";
 const C7 = "d4013000-0000-4000-8000-000000005007";
 const C8 = "d4013000-0000-4000-8000-000000005008";
 const C9 = "d4013000-0000-4000-8000-000000005009";
+const C10 = "d4013000-0000-4000-8000-000000005010";
+const C11 = "d4013000-0000-4000-8000-000000005011";
+const C12 = "d4013000-0000-4000-8000-000000005012";
 
 const POL1 = "d4013000-0000-4000-8000-000000006001";
 const POL3 = "d4013000-0000-4000-8000-000000006003";
+
+const R10 = "d4013000-0000-4000-8000-000000008010";
+const R11 = "d4013000-0000-4000-8000-000000008011";
+const CONV10_OLD = "d4013000-0000-4000-8000-000000007010";
+const CONV11_OLD = "d4013000-0000-4000-8000-000000007011";
+const CONV12_OLD = "d4013000-0000-4000-8000-000000007012";
 
 const pool = new pg.Pool({
   connectionString: `postgresql://postgres:postgres@127.0.0.1:${PORT}/postgres`,
@@ -126,6 +152,9 @@ let conv6 = "";
 let conv7 = "";
 let conv8 = "";
 let conv9 = "";
+let conv10 = "";
+let conv11 = "";
+let conv12 = "";
 
 /** Estado medido ANTES do primeiro upsert — é o RED literal na conexão nova. */
 let antesS1: { conversas: number; portao: boolean | null; agente: string | null } = {
@@ -140,6 +169,10 @@ function seed(): void {
 delete from public.channel_routing_responsibles
  where organization_id in ('${ORG}', '${ORG_B}');
 delete from public.channel_routing_policies
+ where organization_id in ('${ORG}', '${ORG_B}');
+delete from public.ai_router_members
+ where organization_id in ('${ORG}', '${ORG_B}');
+delete from public.ai_routers
  where organization_id in ('${ORG}', '${ORG_B}');
 delete from public.ai_agent_version_channels
  where organization_id in ('${ORG}', '${ORG_B}');
@@ -195,6 +228,26 @@ insert into public.channel_sessions (id, organization_id, waha_session_name, web
   ('${S9_OLD}', '${ORG}', 'h4013-s9old', '\\x00', 'STOPPED', '+5511900000018', '{"ai_gate":"open","ai_gate_mode":"open"}'),
   ('${S9_NEW}', '${ORG}', 'h4013-s9new', '\\x00', 'WORKING', '+5511900000019', '{"ai_gate":"allowlist","ai_gate_mode":"pre_go_live","ai_test_phone_numbers":[]}');
 
+-- Cenários do roteador (#4013): origem com roteador ATIVO e especialista sem
+-- número. S10/S12 têm telefone nulo (herança); S11 declara o MESMO telefone
+-- nas duas conexões e a origem arquivada (caminho do reuso).
+insert into public.channel_sessions (id, organization_id, waha_session_name, webhook_secret_encrypted, status, phone_number, metadata) values
+  ('${S10_OLD}', '${ORG}', 'h4013-s10old', '\\x00', 'STOPPED', null, '{"ai_gate":"open","ai_gate_mode":"open"}'),
+  ('${S10_NEW}', '${ORG}', 'h4013-s10new', '\\x00', 'WORKING', null, '{"ai_gate":"allowlist","ai_gate_mode":"pre_go_live","ai_test_phone_numbers":[]}'),
+  ('${S11_OLD}', '${ORG}', 'h4013-s11old', '\\x00', 'STOPPED', null, '{"ai_gate":"open","ai_gate_mode":"open"}'),
+  ('${S11_NEW}', '${ORG}', 'h4013-s11new', '\\x00', 'WORKING', null, '{"ai_gate":"allowlist","ai_gate_mode":"pre_go_live","ai_test_phone_numbers":[]}'),
+  ('${S12_OLD}', '${ORG}', 'h4013-s12old', '\\x00', 'STOPPED', null, '{"ai_gate":"open","ai_gate_mode":"open"}'),
+  ('${S12_NEW}', '${ORG}', 'h4013-s12new', '\\x00', 'WORKING', null, '{"ai_gate":"allowlist","ai_gate_mode":"pre_go_live","ai_test_phone_numbers":[]}');
+
+-- As duas conexões da S11 declaram o mesmo telefone canônico (a antiga já
+-- arquivada, como no caminho do reuso medido).
+update public.channel_sessions
+   set phone_number = '+5511999991120', archived_at = now()
+ where id = '${S11_OLD}';
+update public.channel_sessions
+   set phone_number = '+5511999991120'
+ where id = '${S11_NEW}';
+
 -- C4 e o contato da outra empresa têm o MESMO telefone: se a busca ignorasse a
 -- organização, o agente da outra empresa apareceria aqui.
 insert into public.contacts (id, organization_id, phone_number, display_name) values
@@ -209,6 +262,12 @@ insert into public.contacts (id, organization_id, phone_number, display_name) va
   ('${C8}', '${ORG}', '+5511900000008', 'C8'),
   ('${C9}', '${ORG}', '+5511900000009', 'C9');
 
+-- Contatos dos cenários do roteador.
+insert into public.contacts (id, organization_id, phone_number, display_name) values
+  ('${C10}', '${ORG}', '+5511900000010', 'C10'),
+  ('${C11}', '${ORG}', '+5511900000011', 'C11'),
+  ('${C12}', '${ORG}', '+5511900000012', 'C12');
+
 insert into public.ai_agents (id, organization_id, name, system_prompt) values
   ('${AG_X1}', '${ORG}', 'Agente da conexao mais velha', 'x'),
   ('${AG_X}', '${ORG}', 'Agente da conexao antiga', 'x'),
@@ -218,7 +277,10 @@ insert into public.ai_agents (id, organization_id, name, system_prompt) values
   ('${AG_B}', '${ORG_B}', 'Agente da outra empresa', 'x'),
   ('${AG_X7}', '${ORG}', 'Agente da conversa encerrada', 'x'),
   ('d4013000-0000-4000-8000-000000002008', '${ORG}', 'Agente do outro numero, que continua no ar', 'x'),
-  ('d4013000-0000-4000-8000-000000002009', '${ORG}', 'Agente do telefone antigo, que saiu do ar', 'x');
+  ('d4013000-0000-4000-8000-000000002009', '${ORG}', 'Agente do telefone antigo, que saiu do ar', 'x'),
+  ('${AG_ROUTER10}', '${ORG}', 'Especialista do roteador ativo (heranca)', 'x'),
+  ('${AG_ROUTER11}', '${ORG}', 'Especialista do roteador ativo (reuso)', 'x'),
+  ('${AG_DIRECT12}', '${ORG}', 'Agente direto do numero (controle positivo)', 'x');
 
 insert into public.ai_agent_versions
   (id, organization_id, agent_id, version_number, system_prompt, provider, model, status, channel_session_id) values
@@ -230,7 +292,12 @@ insert into public.ai_agent_versions
   ('d4013000-0000-4000-8000-000000003006', '${ORG_B}', '${AG_B}', 1, 'x', 'anthropic', 'claude-sonnet-4-6', 'published', '${S4_B}'),
   ('d4013000-0000-4000-8000-000000003007', '${ORG}', '${AG_X7}', 1, 'x', 'anthropic', 'claude-sonnet-4-6', 'published', '${S7_OLD}'),
   ('d4013000-0000-4000-8000-000000003008', '${ORG}', 'd4013000-0000-4000-8000-000000002008', 1, 'x', 'anthropic', 'claude-sonnet-4-6', 'published', '${S8_A}'),
-  ('d4013000-0000-4000-8000-000000003009', '${ORG}', 'd4013000-0000-4000-8000-000000002009', 1, 'x', 'anthropic', 'claude-sonnet-4-6', 'published', '${S9_OLD}');
+  ('d4013000-0000-4000-8000-000000003009', '${ORG}', 'd4013000-0000-4000-8000-000000002009', 1, 'x', 'anthropic', 'claude-sonnet-4-6', 'published', '${S9_OLD}'),
+  -- Especialistas do roteador: versão publicada SEM número (channel_session_id nulo).
+  ('${V_ROUTER10}', '${ORG}', '${AG_ROUTER10}', 1, 'x', 'anthropic', 'claude-sonnet-4-6', 'published', null),
+  ('${V_ROUTER11}', '${ORG}', '${AG_ROUTER11}', 1, 'x', 'anthropic', 'claude-sonnet-4-6', 'published', null),
+  -- Controle positivo: versão publicada DO número de origem.
+  ('${V_DIRECT12}', '${ORG}', '${AG_DIRECT12}', 1, 'x', 'anthropic', 'claude-sonnet-4-6', 'published', '${S12_OLD}');
 
 update public.ai_agents a set published_version_id = v.id
   from public.ai_agent_versions v
@@ -259,6 +326,16 @@ insert into public.channel_routing_responsibles (organization_id, policy_id, use
   ('${ORG}', 'd4013000-0000-4000-8000-000000006008', '${U2}'),
   ('${ORG}', 'd4013000-0000-4000-8000-000000006009', '${U2}');
 
+-- Roteadores ATIVOS nas conexões de origem dos cenários de especialista sem
+-- número: o especialista é membro do roteador e a conversa está com ele.
+insert into public.ai_routers (id, organization_id, name, channel_session_id, is_active) values
+  ('${R10}', '${ORG}', 'Roteador ativo da origem (heranca)', '${S10_OLD}', true),
+  ('${R11}', '${ORG}', 'Roteador ativo da origem (reuso)', '${S11_OLD}', true);
+
+insert into public.ai_router_members (organization_id, router_id, agent_id, intent_name, intent_description) values
+  ('${ORG}', '${R10}', '${AG_ROUTER10}', 'intencao-4013-10', 'Intencao do especialista 10'),
+  ('${ORG}', '${R11}', '${AG_ROUTER11}', 'intencao-4013-11', 'Intencao do especialista 11');
+
 -- as conversas anteriores: cada contato já falava por OUTRA conexão
 insert into public.conversations
   (id, organization_id, contact_id, channel_session_id, status, updated_at) values
@@ -271,6 +348,14 @@ insert into public.conversations
   ('d4013000-0000-4000-8000-000000007007', '${ORG}', '${C7}', '${S7_OLD}', 'closed', now() - interval '2 hours'),
   ('d4013000-0000-4000-8000-000000007008', '${ORG}', '${C8}', '${S8_A}', 'open', now() - interval '2 hours'),
   ('d4013000-0000-4000-8000-000000007009', '${ORG}', '${C9}', '${S9_OLD}', 'open', now() - interval '2 hours');
+
+-- Conversas de origem dos cenários do roteador: cada uma está com o
+-- especialista (active_ai_agent_id) do roteador ativo da sua conexão antiga.
+insert into public.conversations
+  (id, organization_id, contact_id, channel_session_id, active_ai_agent_id, status, updated_at) values
+  ('${CONV10_OLD}', '${ORG}', '${C10}', '${S10_OLD}', '${AG_ROUTER10}', 'open', now() - interval '2 hours'),
+  ('${CONV11_OLD}', '${ORG}', '${C11}', '${S11_OLD}', '${AG_ROUTER11}', 'open', now() - interval '2 hours'),
+  ('${CONV12_OLD}', '${ORG}', '${C12}', '${S12_OLD}', '${AG_DIRECT12}', 'open', now() - interval '2 hours');
 `);
 }
 
@@ -300,6 +385,9 @@ beforeAll(async () => {
   conv7 = upsert(ORG, C7, S7_NEW);
   conv8 = upsert(ORG, C8, S8_B);
   conv9 = upsert(ORG, C9, S9_NEW);
+  conv10 = upsert(ORG, C10, S10_NEW);
+  conv11 = upsert(ORG, C11, S11_NEW);
+  conv12 = upsert(ORG, C12, S12_NEW);
 });
 
 afterAll(async () => {
@@ -504,5 +592,46 @@ describe("a conexão nova herda a configuração da conversa anterior (#4013)", 
     expect(
       um(`select count(*) from public.ai_agent_version_channels where organization_id = '${ORG}' and channel_session_id = '${S1_NEW}' and agent_version_id = '${V_X2}';`),
     ).toBe("1");
+  });
+
+  it("roteador ativo na origem: o especialista sem número NÃO é ligado à conexão nova", async () => {
+    // S10_OLD saiu do ar com roteador ATIVO, e a conversa estava com um
+    // especialista desse roteador (versão publicada sem número). A conexão
+    // nova nasce sem agente até o dono configurar: nenhum vínculo, seletor
+    // nulo e portão fechado.
+    expect(
+      um(`select count(*) from public.ai_agent_version_channels where organization_id = '${ORG}' and channel_session_id = '${S10_NEW}' and agent_version_id = '${V_ROUTER10}';`),
+    ).toBe("0");
+    expect(um(`select count(*) from public.ai_agent_version_channels where organization_id = '${ORG}' and channel_session_id = '${S10_NEW}';`)).toBe("0");
+    expect((await escolherAgenteDoNumero(pool, ORG, S10_NEW, C10)).config).toBeNull();
+    expect(await haQuemAtendaASessao(pool, ORG, S10_NEW)).toBe(false);
+    expect(um(`select coalesce(active_ai_agent_id::text, '-') from public.conversations where id = '${conv10}';`)).toBe("-");
+    expect(um(`select count(*) from public.ai_routers where organization_id = '${ORG}' and channel_session_id = '${S10_NEW}';`)).toBe("0");
+    // a conversa de origem segue com o especialista dela
+    expect(um(`select active_ai_agent_id from public.conversations where id = '${CONV10_OLD}';`)).toBe(AG_ROUTER10);
+  });
+
+  it("roteador ativo na origem com as duas conexões declarando o telefone (reuso): o especialista não é ligado", async () => {
+    // S11_OLD e S11_NEW declaram o mesmo telefone canônico: o upsert REUSA a
+    // conversa (a linha muda para a conexão nova) e preserva o especialista
+    // como active_ai_agent_id da conversa; mas ele não é ligado ao número novo.
+    expect(conv11).toBe(CONV11_OLD);
+    expect(um(`select channel_session_id from public.conversations where id = '${conv11}';`)).toBe(S11_NEW);
+    expect(um(`select active_ai_agent_id from public.conversations where id = '${conv11}';`)).toBe(AG_ROUTER11);
+    expect(
+      um(`select count(*) from public.ai_agent_version_channels where organization_id = '${ORG}' and channel_session_id = '${S11_NEW}' and agent_version_id = '${V_ROUTER11}';`),
+    ).toBe("0");
+    expect(um(`select count(*) from public.ai_agent_version_channels where organization_id = '${ORG}' and channel_session_id = '${S11_NEW}';`)).toBe("0");
+    expect(await haQuemAtendaASessao(pool, ORG, S11_NEW)).toBe(false);
+    expect((await escolherAgenteDoNumero(pool, ORG, S11_NEW, C11)).config).toBeNull();
+  });
+
+  it("controle positivo: agente que atende a origem pelo número segue herdado (sem roteador)", async () => {
+    expect(um(`select active_ai_agent_id from public.conversations where id = '${conv12}';`)).toBe(AG_DIRECT12);
+    expect(
+      um(`select count(*) from public.ai_agent_version_channels where organization_id = '${ORG}' and channel_session_id = '${S12_NEW}' and agent_version_id = '${V_DIRECT12}';`),
+    ).toBe("1");
+    expect(await haQuemAtendaASessao(pool, ORG, S12_NEW)).toBe(true);
+    expect((await escolherAgenteDoNumero(pool, ORG, S12_NEW, C12)).config?.agentId).toBe(AG_DIRECT12);
   });
 });

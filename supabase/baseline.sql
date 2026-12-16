@@ -88921,7 +88921,12 @@ begin
       v_ligou := true;
     else
       -- (a) a versão do agente que a CONVERSA está usando (a stickiness do
-      -- roteador), se ele ainda estiver publicado e não arquivado;
+      -- roteador), se ele ATENDE a conexão de origem pelo número — a versão é
+      -- daquele número ou tem vínculo com ele em ai_agent_version_channels —
+      -- e ainda estiver publicado e não arquivado. Especialista de roteador
+      -- tem versão sem número e não atende a conexão pelo número; quando a
+      -- origem tem roteador ativo, ele não é ligado ao número novo (a conexão
+      -- nova fica sem agente até o dono configurar).
       if v_conversa.active_ai_agent_id is not null then
         select v.id into v_versao
           from public.ai_agents a
@@ -88931,6 +88936,23 @@ begin
           and a.id = v_conversa.active_ai_agent_id
           and a.archived_at is null
           and v.status = 'published'
+          and not exists (
+            select 1
+              from public.ai_routers r
+             where r.organization_id = p_organization_id
+               and r.channel_session_id = v_sessao_origem.id
+               and r.is_active
+          )
+          and (
+            v.channel_session_id = v_sessao_origem.id
+            or exists (
+              select 1
+                from public.ai_agent_version_channels ch
+               where ch.organization_id = p_organization_id
+                 and ch.agent_version_id = v.id
+                 and ch.channel_session_id = v_sessao_origem.id
+            )
+          )
         limit 1;
       end if;
 
@@ -89177,7 +89199,12 @@ begin
      )
   then
     -- (a) o agente que a conversa de origem estava usando (a stickiness do
-    -- roteador), se ainda estiver publicado e não arquivado;
+    -- roteador), se ele ATENDE a conexão de origem pelo número — a versão é
+    -- daquele número ou tem vínculo com ele em ai_agent_version_channels —
+    -- e ainda estiver publicado e não arquivado. Especialista de roteador tem
+    -- versão sem número e não atende a conexão pelo número; quando a origem
+    -- tem roteador ativo, ele não é ligado ao número novo (a conexão nova
+    -- fica sem agente até o dono configurar).
     v_agente := v_origem.active_ai_agent_id;
     if v_agente is not null then
       select a.id, a.published_version_id into v_agente, v_versao
@@ -89188,6 +89215,23 @@ begin
          and a.id = v_agente
          and a.archived_at is null
          and v.status = 'published'
+         and not exists (
+           select 1
+             from public.ai_routers r
+            where r.organization_id = v_conversa.organization_id
+              and r.channel_session_id = v_origem.channel_session_id
+              and r.is_active
+         )
+         and (
+           v.channel_session_id = v_origem.channel_session_id
+           or exists (
+             select 1
+               from public.ai_agent_version_channels ch
+              where ch.organization_id = v_conversa.organization_id
+                and ch.agent_version_id = v.id
+                and ch.channel_session_id = v_origem.channel_session_id
+           )
+         )
        limit 1;
       if not found then
         v_agente := null;

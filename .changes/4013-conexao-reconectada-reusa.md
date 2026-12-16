@@ -28,6 +28,8 @@ versão anterior quando a nova não declara os seus, e os guards de herança
 passam a considerar só o vínculo da versão publicada vigente — vínculo de
 versão já substituída não faz a conexão nova parecer configurada.
 
+Especialista de **roteador ativo** sem número próprio não é ligado ao número novo: como a versão dele não atende a conexão de origem pelo número, nem a herança nem o reuso (as duas conexões declarando o mesmo telefone) criam vínculo versão↔número na conexão nova. A conexão nova fica sem agente, com o portão fechado e o seletor vazio, até o dono configurar.
+
 A regra vale só para a **troca de conexão**: a conexão de origem precisa ter
 saído do ar (`STOPPED`/`FAILED`/…, nunca `WORKING`) e, quando as duas declaram
 telefone, tem de ser o mesmo número canônico. Duas conexões de números
