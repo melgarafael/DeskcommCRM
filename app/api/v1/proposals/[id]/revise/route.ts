@@ -43,12 +43,13 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   const motivo = parsedBody.success ? (parsedBody.data.motivo ?? null) : null;
   const admin = createAdminClient();
 
-  const { data: proposta } = await admin
+  const { data: proposta, error: proposalError } = await admin
     .from("crm_proposals")
     .select("*")
     .eq("organization_id", authz.organizationId)
     .eq("id", id)
     .maybeSingle();
+  if (proposalError) return fail("internal_error", t("Falha ao carregar a proposta."), 500, { requestId });
   if (!proposta) return fail("not_found", t("Proposta não encontrada."), 404, { requestId });
 
   let decisao;
@@ -58,12 +59,13 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
     return fail("proposal_context_stale", t("Esta proposta não pode ser revisada neste estado."), 409, { requestId });
   }
 
-  const { data: itensDaV1 } = await admin
+  const { data: itensDaV1, error: itemsError } = await admin
     .from("crm_proposal_items")
     .select("*")
     .eq("organization_id", authz.organizationId)
     .eq("proposal_id", id)
     .order("position");
+  if (itemsError) return fail("internal_error", t("Não foi possível carregar os itens da proposta."), 500, { requestId });
 
   // Achado Importante da revisão C4: copiar `preco_unitario_cents` da v1 sem
   // passar pelo resolvedor único (C3, D5) reintroduzia a mesma classe de bug

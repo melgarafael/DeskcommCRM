@@ -507,6 +507,18 @@ export const PONTOS_DE_IA: readonly PontoDeIa[] = [
       "A venda vinda de anúncio fica como pendência 'sem valor' em Configurações › Conversões, e a Meta não recebe a compra até alguém preencher o valor do negócio.",
     registraEm: "llm_calls",
   },
+  {
+    id: "nota_da_equipe",
+    rotulo: "Dar nota às conversas da equipe",
+    oQueFaz:
+      "Lê as conversas que a sua equipe conduz sem o agente e anota compromissos, objeções e a chance de compra do negócio.",
+    papel: "entender",
+    exige: {},
+    emissor: "lib/leads/nota-da-mao-da-equipe.ts",
+    sintomaDeFalha:
+      "As conversas que a equipe conduz ficam sem nota de chance de compra, e o Radar não as enxerga.",
+    registraEm: "llm_calls",
+  },
 
   // ────────────────────────── Proteger a operação ──────────────────────────
   {

@@ -30,10 +30,16 @@ export default async function ConnectionsPage() {
   );
   const wacallsConfigured = Boolean(process.env.WACALLS_API_BASE_URL);
   // Doc 216 (A): o robô de mensagens é módulo opcional, ligado em /admin/sistema.
-  const roboLigado = await moduloLigado(createAdminClient(), "canal_bot");
+  const admin = createAdminClient();
+  // O SMS (#4415, PR #4574) é módulo `canal_sms`, com a mesma régua do chat no site:
+  // instalação + desligamento por organização, igual às rotas de `/api/v1/channels/sms`.
+  const [roboLigado, smsLigado] = await Promise.all([
+    moduloLigado(admin, "canal_bot"),
+    moduloLigado(admin, "canal_sms", activeOrg.orgId),
+  ]);
   // O chat no site (F2) usa a MESMA régua das rotas: instalação + desligamento por organização.
   // Sem o recorte por organização, a aba aparecia numa empresa que a própria API recusa (404).
-  const chatLigado = await chatNoSiteLigado(createAdminClient(), activeOrg.orgId);
+  const chatLigado = await chatNoSiteLigado(admin, activeOrg.orgId);
 
   return (
     <div className="flex h-full flex-col gap-6 p-6">
@@ -54,6 +60,7 @@ export default async function ConnectionsPage() {
         }
         graphParceiro={canalGraphParceiroLigado() ? { label: GRAPH_PARTNER_LABEL } : null}
         bot={roboLigado ? { label: ROTULO_DO_ROBO } : null}
+        sms={smsLigado}
         chat={chatLigado ? { label: traduzir("Chat no site", idioma) } : null}
       />
     </div>

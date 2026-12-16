@@ -113,6 +113,7 @@ export function useLeadTimeline(
       : undefined,
     onChange,
     enabled: !!leadId,
+    queryKeys: [queryKey],
   });
   void contactId; // a rota usa; o canal não consegue (filtro simples).
 

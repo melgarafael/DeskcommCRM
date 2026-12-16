@@ -3,7 +3,21 @@
  *
  * Stores a slim trace renderable by the agent test UI. Args are redacted using
  * the same allowlist as `lib/mcp/audit.ts`; long strings are truncated.
+ *
+ * Regra: o rastro guarda dos argumentos de uma ferramenta, no máximo, o que a
+ * auditoria dela guarda. A ferramenta que declara `redigirParaAuditoria` tem os
+ * args do rastro passados pela MESMA função, e o resultado reduzido à forma
+ * (`resumirForma`): quem redige o que vai ao audit está dizendo que o conteúdo
+ * da chamada não é metadado.
+ *
+ * A definição chega por parâmetro (`redacaoDe`), não por import do catálogo:
+ * `lib/mcp/tools/receitas-externas.ts` importa `redigirArgsReceita` daqui, e o
+ * catálogo importa as receitas — importar o catálogo fecharia o ciclo.
  */
+import type { McpToolDefinition } from "@/lib/mcp/types";
+
+/** Como achar a redação de auditoria de uma ferramenta pelo nome (`getToolByName(nome)?.redigirParaAuditoria`). */
+export type RedacaoDaAuditoriaPorNome = (toolName: string) => McpToolDefinition["redigirParaAuditoria"];
 
 const REDACT_KEYS = new Set([
   "authorization",
@@ -71,6 +85,38 @@ function resumirResultadoReceita(result: unknown): unknown {
   return redactValue(result);
 }
 
+/** Código de erro tem forma de código; prosa não atravessa. */
+const CODIGO_PLAUSIVEL = /^[a-z][a-z0-9_.:-]{0,79}$/;
+
+/** O código de um erro no formato do catálogo (`"codigo"` ou `{ code }`), ou `null`. */
+function codigoDoErro(valor: unknown): string | null {
+  const bruto =
+    valor && typeof valor === "object" ? (valor as { code?: unknown }).code : valor;
+  return typeof bruto === "string" && CODIGO_PLAUSIVEL.test(bruto) ? bruto : null;
+}
+
+function tipoDe(valor: unknown): string {
+  if (valor === null) return "[nulo]";
+  if (Array.isArray(valor)) return `[${valor.length} itens resumidos pelo rastro]`;
+  if (typeof valor === "string") return "[texto]";
+  if (typeof valor === "number") return "[número]";
+  if (typeof valor === "boolean") return "[booleano]";
+  return "[objeto]";
+}
+
+/** Resultado de uma ferramenta que redige a própria auditoria: só a FORMA — chaves de
+ * primeiro nível, contagem dos arrays, `ok` e o código do erro. Nenhum valor. */
+function resumirForma(result: unknown): unknown {
+  if (!result || typeof result !== "object" || Array.isArray(result)) return tipoDe(result);
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(result as Record<string, unknown>)) {
+    if (k === "ok" && typeof v === "boolean") out[k] = v;
+    else if (k === "erro" || k === "error") out[k] = codigoDoErro(v) ?? tipoDe(v);
+    else out[k] = tipoDe(v);
+  }
+  return out;
+}
+
 interface MinimalStep {
   stepNumber?: number;
   text?: string;
@@ -93,7 +139,10 @@ export interface SerializedStep {
   }>;
 }
 
-export function serializeSteps(steps: ReadonlyArray<MinimalStep>): SerializedStep[] {
+export function serializeSteps(
+  steps: ReadonlyArray<MinimalStep>,
+  redacaoDe: RedacaoDaAuditoriaPorNome,
+): SerializedStep[] {
   return steps.map((step, idx) => {
     const calls = step.toolCalls ?? [];
     const results = step.toolResults ?? [];
@@ -101,17 +150,23 @@ export function serializeSteps(steps: ReadonlyArray<MinimalStep>): SerializedSte
       const match = results[i];
       const result = match?.output ?? match?.result;
       const toolName = String(call.toolName ?? "unknown");
-      const resumido = TOOL_RESULTADO_RESUMIDO.has(toolName);
+      const redigir = redacaoDe(toolName);
+      const input = call.input ?? {};
       return {
         tool_name: toolName,
-        args: toolName === "crm_feegow_marcar_consulta"
-          ? {}
-          : resumido
-          ? typeof call.input === "object" && call.input !== null
-            ? redigirArgsReceita(call.input)
-            : "[omitido]"
-          : redactValue(call.input ?? {}),
-        result: result === undefined ? undefined : (resumido ? resumirResultadoReceita(result) : redactValue(result)),
+        args: !redigir
+          ? redactValue(input)
+          : typeof input === "object" && !Array.isArray(input)
+            ? redactValue(redigir(input as Record<string, unknown>))
+            : "[omitido]",
+        result:
+          result === undefined
+            ? undefined
+            : TOOL_RESULTADO_RESUMIDO.has(toolName)
+              ? resumirResultadoReceita(result)
+              : redigir
+                ? resumirForma(result)
+                : redactValue(result),
       };
     });
     return {

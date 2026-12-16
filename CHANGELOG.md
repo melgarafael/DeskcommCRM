@@ -8,6 +8,218 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.152.0] — 2026-12-16
+
+### Adicionado
+
+- **Módulo piloto Feegow para consultas particulares** O agente consulta vagas, cadastra o paciente na primeira visita e confirma a consulta particular no Feegow, com a licença e o profissional autorizado configurados por clínica; o que exige revisão chega à recepção em CRM → Feegow → Agenda.
+
+  Contribuição de @LukasWyver (#5564), a partir da issue #4783.
+
+- **Nota de chance de compra também nas conversas que a equipe conduz (desligada de fábrica)** Uma rotina a cada 10 minutos dá nota às conversas que a equipe conduz sem o agente, e elas passam a aparecer no Radar.
+
+  Vem **desligada**, porque gasta IA e envia a conversa ao provedor: cada empresa liga em Configurações › Automações › **Dar nota às conversas da equipe** (gerente ou administrador). Ligada, lê até 100 conversas por dia por empresa; quem recusou IA ou perfilamento e empresa suspensa ficam de fora, o custo aparece em IA › Provedores com o mesmo nome, cada rodada que gravou nota deixa uma linha na auditoria, e a rotina aparece em Recursos opcionais.
+
+  Contribuição de @webtecnica (#5413), a partir da issue #5348 aberta por @niluzz.
+
+- **Inscrição em lote num follow-up com ritmo por número — "no máximo N por dia"** No Quadro, selecione os cards › **Inscrever em follow-up…** (gerente ou acima), veja a prévia e confirme: o início de cada inscrição é distribuído nos dias para não disparar dezenas de primeiras mensagens do mesmo número, também pela API em `POST /api/v1/ai/followups/enrollments/bulk`.
+
+  Limite conhecido: o teto `por_dia` vale **por lote** — dois lotes no mesmo número e no mesmo dia podem somar até o dobro. A inscrição individual continua imediata.
+
+  Contribuição de @webtecnica (#5411), a partir da issue #5349 aberta por @niluzz.
+
+- **Agenda — teto de vagas por dia no serviço (a cota do convênio)** O serviço ganhou a cota `teto_de_vagas_por_dia` (1..100000), que a tela, o agente e a API respeitam, recusando a vaga além do limite com o motivo **O teto de vagas deste serviço no dia foi atingido.** Remarcar não gasta uma segunda vaga.
+
+  **`NULL` é sem teto**: quem não configurar nada não muda de comportamento. A cota entra pela configuração do serviço; o formulário da tela ainda não tem o campo. A coluna nova é aplicada pelo `update.sh` sem tocar em agendamento existente.
+
+  Contribuição de @webtecnica (#5414), a partir da issue #5369 aberta por @GuilhermeFigueiredoPro.
+
+- **Programa de indicação — link por empresa-cliente e comissão por assinatura paga** Cada empresa-cliente ganha um link de indicação (`SEU-ENDERECO/signup?indica=CODIGO`), e quem revende vê na aba **Indicações** da cobrança a comissão de cada assinatura paga indicada.
+
+  Só vale com o módulo **Cobrança** ligado. A comissão padrão é **20% do preço do plano**, somada por moeda, e o pagamento continua **fora do sistema**. Cadastro pelo Google não leva a indicação, empresa que já existia não ganha atribuição retroativa, indicação de empresa suspensa não vale, e nada muda para quem não usa indicação.
+
+  Contribuição de @webtecnica (#5771), a partir da issue #5618.
+
+- **Responder no privado quem comentou a palavra-chave no Instagram** No editor em lista, uma automação pode mandar uma mensagem privada, com o seu texto, a quem comentou a palavra-chave num post.
+
+  Nas conexões que já existiam, clique uma vez em "Ressincronizar webhook" em Conexões › Redes sociais para o comentário chegar ao CRM. A ação ainda não está no editor visual. Ela confere de novo a regra, os bloqueios, a recusa do contato e o prazo de sete dias antes de enviar, e não repete o pedido sozinha: sem confirmação do envio, confira a conversa no Instagram antes de tentar de novo. Mensagem de saída nas redes sociais enviada pela API não pausa mais a IA.
+
+  Contribuição de @yunshu0909 (#6281), a partir da issue #5932.
+
+- **O artigo de ajuda diz a partir de que versão vale** A tela de Ajuda mostra "Vale a partir da versão X" em cada artigo, em português, inglês e espanhol. Sem migração.
+
+  Contribuição de @webtecnica (#3863).
+
+### Alterado
+
+- **As checagens de pessoa na conversa, lista de teste e janela de envio passam a morar num módulo próprio** Mudança só de organização do código, sem efeito no atendimento. Não há ação para quem opera a VPS.
+
+  Contribuição de @angelusbr (#6323, com a caracterização do #6322), recorte 5 da issue #636.
+
+- **E-mails automáticos com leitura mais clara e apresentação consistente** Os e-mails de acesso, convite, cobrança, segurança e privacidade passam a usar a mesma moldura com a marca configurada, adaptada ao celular; textos, links, validade, destinatários e regras de envio são preservados. Não é necessário editar arquivos de configuração na VPS.
+
+  Contribuição de @wervelin (#6321).
+
+### Corrigido
+
+- **Inbox: a busca da lista ocupa a linha inteira no computador** O campo de busca da lista de conversas não fica mais espremido ao lado dos filtros a 1280 px.
+
+  Contribuição de @webtecnica (#6354), a partir da issue #6051.
+
+- **O cartão da passagem deixa de contar como "já dito" o que a revisão barrou** O cartão "Por que a IA passou para você" separa as mensagens barradas pela revisão, que o cliente não recebeu, do que de fato chegou a ele. Nenhuma ação para quem opera a VPS.
+
+  Contribuição de @webtecnica (#6208), a partir do relato de @altmidias na #6093.
+
+- **O envio por template respeita o teto de respostas por conversa** Com o teto atingido, o template do agente não sai, a equipe é avisada na Central e a conversa é pausada, como já acontecia com o texto.
+
+  Contribuição de @webtecnica (#6365), a partir da issue #6127.
+
+- **O placeholder do compositor da Inbox cabe numa linha no celular** O texto do campo de mensagem é escolhido pela largura real do campo e não quebra mais em duas linhas. Nada a fazer na VPS.
+
+  Contribuição de @webtecnica (#6201), a partir da issue #6181.
+
+- **A explicação do modo "Só os seus" aparece em inglês na Distribuição de atendimento** Com a interface em inglês, a explicação do modo deixa de aparecer em português; nada muda em português.
+
+  Contribuição de @webtecnica (#6357), a partir da issue #6246.
+
+- **O texto de uma resposta ou nota que falha não some mais quando dois envios se sobrepõem** Cada envio que falha volta ao campo, na ordem em que foi enviado, acima do rascunho em andamento.
+
+  Contribuição de @webtecnica (#6350), a partir da issue #6262.
+
+- **Diálogo "Nova conversa" e Ficha do contato não andam mais para os lados no celular** As duas telas não rolam mais na horizontal, e os campos de valor não disparam o zoom do iOS. Nada a fazer na VPS.
+
+  Contribuição de @webtecnica (#6356), a partir da issue #6269.
+
+- **Figurinha rebaixada a imagem não escapa mais da trava de repetição** Num canal sem figurinha, o mesmo texto de follow-up com figurinhas diferentes passa a ser vetado como repetido; nos canais com figurinha nada muda. Nenhuma ação para quem opera a VPS.
+
+  Contribuição de @webtecnica (#6347), a partir da issue #6279.
+
+- **O Total do editor de proposta não vira R$ 0,00 com preço a definir, e as caixas de marcar do modelo cabem no toque do celular** Com item sem preço, o Total mostra «A definir», como o PDF, e as caixas de marcar do modelo ganham alvo de toque de 44 px no celular.
+
+  Contribuição de @webtecnica (#6351), a partir da issue #6280.
+
+- **A conexão do Instagram passa a pedir ao provedor os comentários dos posts, de que dependem as automações de comentário** Conexões novas já recebem os comentários; nas que já existiam, clique uma vez em "Ressincronizar webhook" no cartão da conta em Conexões › Redes sociais, mantendo o mesmo endereço e segredo, sem desconectar a conta nem desligar os agentes.
+
+- **Chaves do catálogo em inglês, assunto de e-mail e idioma do instalador de servidor único** Saem do catálogo inglês as chaves corrompidas, e os e-mails de acesso de uma instalação com `APP_LOCALE=en` passam a ter o assunto em inglês.
+
+  O `install-single-server.sh` deixa de gravar `APP_LOCALE pt-BR` fixo: lê o ambiente ou o `.env` e, sem valor, pergunta o idioma. Nada muda para quem já usa o sistema em português.
+
+  Contribuição de @webtecnica (#6352), a partir da issue #6284.
+
+- **Guia de instalação passa o idioma ao servidor único, e o assunto em inglês ganha teste** O guia `deskcomm-instalar` manda o agente passar `APP_LOCALE` (`pt-BR`, `es` ou `en`) junto com o domínio, porque numa execução sem terminal a pergunta do idioma fica sem resposta e a instalação nasce em português. Nenhuma ação para quem opera a VPS.
+
+  Complemento da contribuição de @webtecnica (#6352), a partir da issue #6284.
+
+- **Foto do grupo de WhatsApp é baixada, e a ficha pede a foto de novo** A foto do grupo passa a ser baixada, e a ficha ganha o botão "Atualizar foto do WhatsApp"; foto enviada pela equipe continua sem ser sobrescrita. A foto atual fica até chegar a nova, e remover a foto manual volta o contato à do WhatsApp.
+
+  Contribuição de @webtecnica (#6349), a partir da issue #6287 aberta por @julioptdev.
+
+- **Duas importações simultâneas não apagam mais a etiqueta uma da outra** Duas importações CSV que etiquetam o mesmo contato ao mesmo tempo preservam as etiquetas das duas. Não há ação para quem opera a VPS.
+
+  Contribuição de @webtecnica (#6331), a partir da issue #6288.
+
+- **O aviso de que as respostas esperam a janela de envio abrir não aparece mais em dobro** A Central mostra um só aviso por número, e a atualização resolve sozinha as cópias que já existam; não há ação para quem opera a VPS.
+
+  Contribuição de @angelusbr (#6328), a partir da issue #6300.
+
+- **No número oficial da Meta, a mensagem gravada pouco antes de o servidor cair não fica mais sem resposta** O reprocessamento automático, a cada minuto, retoma a entrega que ficou no meio; quando não dá para saber até onde ela foi, o pedido de sair e a janela de 24 horas são garantidos e a Central avisa a equipe.
+
+  Contribuição de @angelusbr (#6335), a partir da issue #6301.
+
+- **Lembrete e edição do mesmo compromisso deixam de se derrubar** As duas operações simultâneas no mesmo compromisso concluem, sem erro de bloqueio. Não há ação para quem opera a VPS.
+
+  Contribuição de @angelusbr (#6311), a partir da issue #6302.
+
+- **Uma reação de emoji não impede mais o agente de continuar depois de "Devolver ao automático"** A reação não conta mais como fala do cliente na devolução. Com a opção desligada, que é o padrão, nada muda.
+
+  Contribuição de @angelusbr (#6314), a partir da issue #6303.
+
+- **Erro 400 da assinatura passa a mostrar o corpo da recusa** A tela de Execuções mostra o motivo da recusa em vez de só "Bad Request", e o limite de uso da assinatura informado só no corpo passa a cair para a chave de reserva. O corpo sai sem segredos, e nada muda quando a mensagem do provedor já traz o motivo.
+
+  Contribuição de @webtecnica (#6332), a partir da issue #6305.
+
+- **A janela de produto do catálogo no compositor fica em inglês** Com a interface em inglês, a janela aparece toda em inglês; nada muda em português.
+
+  Contribuição de @tadatrolai (#6326), a partir da issue #6306.
+
+- **A janela de levar selecionados para outro funil fica em inglês** Com a interface em inglês, a janela aparece toda em inglês; nada muda em português.
+
+  Contribuição de @tadatrolai (#6325), a partir da issue #6307.
+
+- **Perfil: o bloco da foto do perfil em inglês** Com a interface em inglês, o bloco da foto em Configurações › Perfil deixa de aparecer em português; nada muda em português ou espanhol.
+
+  Contribuição de @tadatrolai (#6320), a partir da issue #6308.
+
+- **O bloco de imagens e vídeos da janela de resposta rápida fica em inglês** Com a interface em inglês, a janela aparece toda em inglês; nada muda em português.
+
+  Contribuição de @tadatrolai (#6333), a partir da issue #6310.
+
+- **O simulador de banco dos testes soma dois filtros `.or()` em vez de guardar só o último** Conserto só no instrumento de teste: nada muda para quem usa o sistema.
+
+  Contribuição de @webtecnica (#6330), a partir da issue #6318.
+
+- **Mensagens agendadas: a parte do anexo em inglês** Com a interface em inglês, a parte do anexo em Inbox › Mensagens agendadas deixa de aparecer em português; nada muda em português.
+
+  Contribuição de @tadatrolai (#6319), a partir da issue #6309.
+
+- **O radar de risco deixa de repetir o esfriamento dos mesmos negócios a cada rodada** Em organizações com mais de mil estados de risco, o aviso de "esfriou" não é mais regravado a cada 15 minutos; se o radar não conseguir ler tudo, ele para e registra o erro.
+
+  Contribuição de @Alyandher (#6329).
+
+- **Lead do webhook de entrada com IDs do Google Ads entra em Ganho no Desempenho** Os IDs `google_*` enviados pelo webhook de entrada passam a ser guardados, e o negócio ganho aparece na conta e na campanha certas; identificador fora do formato continua ignorado, sem recusar o formulário.
+
+  Contribuição de @webtecnica (#6364) e de @tadatrolai (#6362, substituído pelo #6364), a partir da issue #6334 aberta por @Todoroski22.
+
+- **Um e-mail de exemplo inventado pelo agente não impede mais a marcação na agenda** Um convidado com domínio reservado para exemplo (`example.com`, `.test`, `.invalid` e afins) é tratado como "sem convidado", e o compromisso é marcado; domínio real, inclusive `example.com.br`, segue como antes.
+
+  Contribuição de @tadatrolai (#6345), a partir do relato na #6253.
+
+- **O resumo da planilha na Nova campanha conta quem entrou na lista** O resumo conta os contatos que ganharam a etiqueta da leva, inclusive os que já existiam, e a resposta da importação ganha o campo opcional `entraram_na_lista`; repetir a mesma planilha conta zero. Não há ação para quem opera a VPS.
+
+  Contribuição de @tadatrolai (#6366), a partir da issue #6227 aberta por @samirhvbr.
+
+- **A contagem de negócios com recorrência na API inclui todas as moedas do período** O campo `recorrente_mensal.negocios` das métricas de metas e do funil na API passa a contar os negócios de todas as moedas, não só os da primeira; os valores seguem separados por moeda, e a tela Desempenho não muda.
+
+  Contribuição de @davidcelekli (#6360).
+
+- **Editar o título de uma tarefa preserva a conclusão feita por outra pessoa** Salvar a tarefa envia só os campos alterados, então a conclusão feita por um colega não é desfeita, e o prazo intocado não repete o lembrete.
+
+  Contribuição de @samirhvbr (#6338).
+
+- **A parcela de honorários mostra o dia correto do vencimento** A parcela que vence em 1º de janeiro não aparece mais em 31 de dezembro em fusos como o de Brasília.
+
+  Contribuição de @samirhvbr (#6339).
+
+- **O formulário de parcelas acompanha o contrato escolhido** A próxima parcela recebe o número seguinte ao maior já salvo no contrato, e trocar de contrato limpa os dados do anterior.
+
+  Contribuição de @samirhvbr (#6343).
+
+- **A Hotelaria evita repetir avisos de estadia quando há muitas reservas anteriores** Repetir a verificação do dia não envia o mesmo aviso de estadia outra vez; estadia remarcada recebe o aviso da nova data.
+
+  Contribuição de @samirhvbr (#6336).
+
+- **O Tradutor da Hotelaria preserva a moeda padrão do hotel** A moeda padrão configurada deixa de ser descartada ao pré-visualizar ou salvar o Tradutor; a moeda informada pelo sistema do hotel continua tendo prioridade.
+
+  Contribuição de @samirhvbr (#6340).
+
+- **Excluir dois planos de tarefa em sequência preserva as duas exclusões** O primeiro plano excluído não volta mais à lista.
+
+  Contribuição de @samirhvbr (#6342).
+
+- **Desconto maior que o valor do item deixa o subtotal zerado no PDF** A prévia e o PDF mostram o item com R$ 0,00, como o editor de propostas.
+
+  Contribuição de @samirhvbr (#6337).
+
+- **Falha ao consultar itens interrompe a geração do PDF da proposta** A proposta volta para rascunho com o número reservado, em vez de o cliente receber um PDF incompleto; modelos sem tabela de itens continuam aceitando proposta sem itens.
+
+  Contribuição de @samirhvbr (#6344).
+
+- **Revisão da proposta espera a leitura de todos os itens** Se a leitura dos itens falhar, o CRM avisa e permite tentar de novo, em vez de abrir um rascunho vazio.
+
+  Contribuição de @samirhvbr (#6341).
+
+- **O registro do executor antigo de agentes redige as ferramentas como a auditoria redige** O rastro do executor antigo passa a guardar das ferramentas que declaram redação, como Feegow e Amigo, só o que a auditoria guarda; o motor que atende no WhatsApp não muda. Nenhuma ação para quem opera a VPS.
+
 ## [1.151.0] — 2026-12-15
 
 ### Adicionado
@@ -23233,7 +23445,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.151.0...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.152.0...HEAD
+[1.152.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.151.0...v1.152.0
 [1.151.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.150.0...v1.151.0
 [1.150.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.149.0...v1.150.0
 [1.149.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.148.0...v1.149.0

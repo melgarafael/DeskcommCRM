@@ -70,7 +70,20 @@ export function decidirRemetenteDoLembrete(
   const candidatos = preferir(
     operantes.filter((c) => canalAceitaTextoLivreAgora(c.provider, c.lastInboundAt, agora)),
   );
-  if (candidatos.length > 1) return { canal: null, motivo: "remetente_ambiguo" };
+  if (candidatos.length > 1) {
+    // Dois canais de telefone na mesma empresa (WhatsApp + SMS, #4415) davam
+    // sempre "ambíguo" e o lembrete não saía. Desempata o número por onde o
+    // contato falou por último; sem uma conversa recebida que vença as outras,
+    // continua ambíguo (o lembrete não chuta um número).
+    const ordenados = [...candidatos].sort((a, b) =>
+      (b.lastInboundAt ?? "").localeCompare(a.lastInboundAt ?? ""),
+    );
+    const [primeiro, segundo] = ordenados;
+    if (primeiro?.lastInboundAt && primeiro.lastInboundAt !== segundo?.lastInboundAt) {
+      return { canal: primeiro, motivo: null };
+    }
+    return { canal: null, motivo: "remetente_ambiguo" };
+  }
   const unico = candidatos[0];
   if (candidatos.length === 1 && unico) return { canal: unico, motivo: null };
   if (operantes.length === 0) return { canal: null, motivo: "sem_canal" };
@@ -121,9 +134,16 @@ export async function resolverRemetenteDoLembrete(
     return { canal: null, motivo: "remetente_ambiguo" };
   }
   const canais: CanalDoLembrete[] = (data ?? []).map((c) => ({ ...c, lastInboundAt: null }));
-  const restritos = canais.filter(
-    (c) => transportaMensagem(c.provider) && !canalAceitaTextoLivreAgora(c.provider, null, agora),
-  );
+  // A última conversa recebida serve a duas coisas: a janela dos canais que têm
+  // janela e o desempate entre dois canais que podem mandar (ver
+  // `decidirRemetenteDoLembrete`). Só há desempate sem canal indicado e com mais
+  // de um candidato; fora disso lê só os de janela, como antes, e a empresa com
+  // um WhatsApp só não ganha consulta a mais.
+  const transportam = canais.filter((c) => transportaMensagem(c.provider));
+  const desempata = !indicado && transportam.length > 1;
+  const restritos = desempata
+    ? transportam
+    : transportam.filter((c) => !canalAceitaTextoLivreAgora(c.provider, null, agora));
   if (restritos.length) {
     const { data: conversas, error: erro } = await admin
       .from("conversations")

@@ -179,14 +179,17 @@ async function handle(req: NextRequest): Promise<Response> {
         const jaAvisadas = new Set<string>();
         let travaLegivel = true;
         for (let i = 0; i < comContato.length && travaLegivel; i += TAMANHO_DO_LOTE) {
-          const lote = [...new Set(comContato.slice(i, i + TAMANHO_DO_LOTE).map((r) => r.contact_id))];
+          // Match the full reminder key before PostgREST caps the response.
+          // A guest's other stays can otherwise hide an existing receipt.
+          const lote = comContato.slice(i, i + TAMANHO_DO_LOTE).map((r) => r.id);
           const { data: anteriores, error: erroAnteriores } = await admin
             .from("event_log")
             .select("payload")
             .eq("organization_id", org)
             .eq("event_type", GATILHO_DA_ESTADIA)
             .eq("payload->>rule_id", regra.id)
-            .in("entity_id", lote);
+            .eq("payload->>data_alvo", dataAlvo)
+            .in("payload->>reserva_id", lote);
           if (erroAnteriores) {
             logger.error("[hotelaria.data-da-estadia] trava ilegível, regra pulada nesta rodada", {
               organization_id: org,
