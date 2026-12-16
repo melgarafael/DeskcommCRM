@@ -217,6 +217,15 @@ describe("planejarFeed: o plano da rodada", () => {
     expect(resumoDoPlano(resultado.plano)).toMatchObject({ criar: 1, atualizar: 0, inalterados: 1 });
   });
 
+  it("accepts a multiline CSV field with escaped quotes and no trailing newline", () => {
+    const conteudo = 'id;nome;preco;descricao\r\nA;TV 32";100;"Black; silver\r\nModel ""HD"""';
+    const resultado = planejarFeed({ conteudo, formato: "csv", existentes: [] });
+
+    expect(resultado.ok && resultado.plano.criar).toMatchObject([
+      { nome: 'TV 32"', descricao: 'Black; silver Model "HD"' },
+    ]);
+  });
+
   it("feed ilegível é recusa inteira, não catálogo vazio", () => {
     const resultado = planejarFeed({ conteudo: "{isto não é json", formato: "json", existentes: [] });
 
