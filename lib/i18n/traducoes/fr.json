@@ -14865,6 +14865,7 @@
   "Vai para quem tem menos conversas na mão": "Va à celui qui a le moins de conversations en cours",
   "Vale a escolha do Jev, mas o modelo abaixo continua sendo chamado a cada mensagem: é a reserva quando o Jev não responde, e sem ele o Jev não escolhe sozinho.": "Le choix de Jev prévaut, mais le modèle ci-dessous continue d'être appelé à chaque message : c'est le secours quand Jev ne répond pas, et sans lui Jev ne choisit pas seul.",
   "Vale a origem do primeiro contato do cliente com o anúncio, mesmo que ele volte depois por outro caminho.": "L'origine du premier contact du client avec l'annonce est retenue, même s'il revient plus tard par un autre chemin.",
+  "Vale a partir da versão {versao}": "Valable à partir de la version {versao}",
   "Vale até": "Valable jusqu'au",
   "Vale até (opcional)": "Valable jusqu'au (facultatif)",
   "Vale em todo ponto que você não configurou individualmente — hoje,": "S'applique à tout point que vous n'avez pas configuré individuellement, aujourd'hui,",
