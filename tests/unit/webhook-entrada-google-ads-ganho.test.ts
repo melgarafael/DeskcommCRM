@@ -43,12 +43,14 @@ describe("webhook de entrada com IDs do Google Ads", () => {
       name: "Ana",
       phone: "11 99876-5432",
       gclid: "Cj0KCQjw-gclid-do-clique",
+      utm_campaign: "pesquisa-implante",
       ...IDS_GOOGLE,
     });
 
     expect(mapeado.custom_fields).toEqual({});
     expect(mapeado.source_metadata).toEqual({
       gclid: "Cj0KCQjw-gclid-do-clique",
+      utm_campaign: "pesquisa-implante",
       ...IDS_GOOGLE_NORMALIZADOS,
     });
 
@@ -60,12 +62,16 @@ describe("webhook de entrada com IDs do Google Ads", () => {
     });
 
     // Mesma montagem da rota ao criar o negócio (linhas 1359-1363 da rota).
-    const metadataDoNegocio = {
+    const metadataDoNegocio: Record<string, unknown> = {
       ...mapeado.source_metadata,
       ...metadadosDaAtribuicao(atribuicao!),
       webhook_source_id: "fonte-1",
     };
     expect(metadataDoNegocio.ad_platform).toBe("google_ads");
+    // `metadadosDaAtribuicao` zera TODA chave de campanha antes de aplicar as
+    // que vieram: se as `utm_*` do envio não entrarem em `metadadosDaCampanha`,
+    // o negócio perde o nome da campanha que a própria integração mandou.
+    expect(metadataDoNegocio.utm_campaign).toBe("pesquisa-implante");
     expect(normalizarMetadadosGoogle(metadataDoNegocio)).toMatchObject(IDS_GOOGLE_NORMALIZADOS);
 
     // Linha como `lerPainelGoogle` a entrega ao painel (colunas achatadas).
@@ -78,6 +84,7 @@ describe("webhook de entrada com IDs do Google Ads", () => {
           status: "won",
           currency: "BRL",
           value_cents: 50_000,
+          utm_campaign: metadataDoNegocio.utm_campaign,
           google_customer_id: metadataDoNegocio.google_customer_id,
           google_campaign_id: metadataDoNegocio.google_campaign_id,
           google_adgroup_id: metadataDoNegocio.google_adgroup_id,
@@ -91,6 +98,7 @@ describe("webhook de entrada com IDs do Google Ads", () => {
     expect([...linhas.values()]).toMatchObject([
       {
         conta: "1234567890",
+        campanha: "pesquisa-implante",
         campanhaId: "90071992547409930001",
         grupoId: "456",
         anuncioId: "789",
