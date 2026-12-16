@@ -1473,9 +1473,8 @@ export const AUDIT_ACTIONS = [
   "cadencia.required_fields_updated", "cadencia.sla_config_updated", "cadencia.sla_metrics_viewed",
   "cadencia.daily_digest_sent", "cadencia.daily_digest_preview",
   "cadencia.call_summarized", "cadencia.recommendations_generated",
-  "enrichment.provider_created", "enrichment.provider_updated", "enrichment.provider_deleted",
-  "enrichment.lead_enriched", "enrichment.bulk_enriched", "enriquecimento.bulk",
   "cadencia.deal_score_calculated", "cadencia.forecast_generated", "cadencia.adaptive_rule_triggered",
+  "voz.ligacao_iniciada", "voz.ligacao_completada", "voz.resumo_gerado",
   "template.created", "template.updated", "template.deleted",
   // Setores de atendimento (migration 0801): cadastro e vínculo atendente →
   // setor, feitos por manager+ na Equipe › Setores. O vínculo não guarda
@@ -1570,6 +1569,20 @@ export const AUDIT_ACTIONS = [
   // "quem moveu" no painel. Mover roteador em silêncio não existe: as duas
   // camadas são gravadas na mesma operação.
   "ai.router_channel_moved",
+
+  // ── Enriquecimento waterfall (SE-010) ───────────────────────────────────
+  "enriquecimento.provider_criado",
+  "enriquecimento.provider_atualizado",
+  "enriquecimento.provider_removido",
+  "enriquecimento.executado",
+  "enriquecimento.bulk",
+
+  // ── Agentes de voz IA (SE-011) ──────────────────────────────────────────
+  "voz_ia.ligacao_iniciada",
+  "voz_ia.resultado_recebido",
+  "voz_ia.script_criado",
+  "voz_ia.script_atualizado",
+  "voz_ia.script_removido",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */
