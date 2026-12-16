@@ -41,6 +41,8 @@ describe('carregarModoRapidoDoCanal', () => {
     expect(sql).toMatch(/from channel_sessions/);
     expect(sql).toMatch(/metadata->'modo_rapido'/);
     expect(sql).toMatch(/organization_id = \$1 and id = \$2/);
+    // Só conexão de chat no site: em WhatsApp a pausa 0 afrouxaria o anti-ban.
+    expect(sql).toMatch(/provider = 'webchat'/);
     expect(params).toEqual([ORG, CANAL]);
   });
 

@@ -36,7 +36,10 @@
  *
  * ## Leitura
  *
- * Só o booleano `true` liga. `"true"`, `1`, objeto ou ausência = desligado: a
+ * Só o booleano `true` liga, e só em conexão de chat no site (`provider =
+ * 'webchat'`): a pausa 0 entre bolhas numa conexão de WhatsApp afrouxaria o
+ * anti-ban do número, então a chave escrita por engano num canal de WhatsApp
+ * não tem efeito. `"true"`, `1`, objeto ou ausência = desligado: a
  * chave é escrita à mão no banco, e um valor de forma errada não pode mudar o
  * comportamento de um canal em silêncio. A leitura nunca lança: falhou, o turno
  * segue como sempre foi.
@@ -67,7 +70,8 @@ export async function carregarModoRapidoDoCanal(
     const { rows } = await db.query<{ modo_rapido: unknown }>(
       `select metadata->'modo_rapido' as modo_rapido
          from channel_sessions
-        where organization_id = $1 and id = $2`,
+        where organization_id = $1 and id = $2
+          and provider = 'webchat'`,
       [organizationId, channelSessionId],
     );
     return valorLigaOModoRapido(rows?.[0]?.modo_rapido);
@@ -88,8 +92,9 @@ export function raciocinioDoModoRapido(ligado: boolean): { reasoning?: 'none' } 
 export const FRASE_DO_ENVIO_NO_MODO_RAPIDO =
   ' Para responder mais rápido: se neste turno você também vai registrar algo no CRM (atualizar o negócio ou a ' +
   'etapa, propor um dado do contato) e a mensagem ao lead não depende do resultado desse registro, chame ' +
-  'send_message no MESMO passo dessas ferramentas (chamadas em paralelo). Quando a mensagem depende de um ' +
-  'resultado (consulta, agenda, disponibilidade), espere o resultado antes de enviar.';
+  'send_message no MESMO passo dessas ferramentas (chamadas em paralelo). Nesse caso a mensagem não pode ' +
+  'afirmar que algo foi registrado, criado, anotado ou agendado. Quando a mensagem depende de um ' +
+  'resultado (consulta, criação de registro, agenda, disponibilidade), espere o resultado antes de enviar.';
 
 /** Descrição do `send_message` no turno: igual à de sempre com o modo desligado. */
 export function descricaoDoEnvioNoModoRapido(descricao: string, ligado: boolean): string {
