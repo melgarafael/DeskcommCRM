@@ -91,6 +91,7 @@ import {
   type RastroDoPublico,
 } from './agent-config';
 import { classifyIntent, type ClassifierContextMessage, type IntentVerdict } from './intent-classifier';
+import { raciocinioDoModoRapido } from './modo-rapido';
 import {
   avaliarAgentePeloPublico,
   ErroDeLeituraDoPublico,
@@ -367,6 +368,11 @@ export async function resolveTurnAgent(
     passagemExplicita?: boolean;
     /** Mensagens anteriores ao signal, mais antiga → mais recente. Default []. */
     recentMessages?: ClassifierContextMessage[];
+    /**
+     * Modo rápido da conexão (`modo-rapido.ts`): a classificação do roteador
+     * pede `reasoning: 'none'`. Não muda a decisão nem o sticky. Default `false`.
+     */
+    modoRapido?: boolean;
   },
   deps: ResolveTurnAgentDeps,
 ): Promise<TurnAgentResolution> {
@@ -882,7 +888,10 @@ export async function resolveTurnAgent(
       const leitura = await fatosDoTurno();
       return _classifyIntent(
         db, llmCfg,
-        { tenantId: input.tenantId, leadId: input.leadId, jobId: input.jobId, router, signal: input.signal!, recentMessages, fatosDoCrm: leitura.fatos },
+        {
+          tenantId: input.tenantId, leadId: input.leadId, jobId: input.jobId, router, signal: input.signal!, recentMessages, fatosDoCrm: leitura.fatos,
+          ...raciocinioDoModoRapido(input.modoRapido === true),
+        },
         { log: deps.log },
       );
     };
@@ -1011,6 +1020,8 @@ export async function resolveConversationTurn(
     conversationId: string;
     channelSessionId: string;
     inbound: boolean;
+    /** Modo rápido da conexão, lido uma vez pelo turno (`modo-rapido.ts`). */
+    modoRapido?: boolean;
   },
   deps: ResolveTurnAgentDeps,
 ): Promise<TurnAgentResolution> {

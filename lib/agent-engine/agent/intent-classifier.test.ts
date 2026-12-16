@@ -159,3 +159,24 @@ describe('classifyIntent — provedor do classificador', () => {
     expect(runModelCall.mock.calls[0]![2]).not.toHaveProperty('llmOverride');
   });
 });
+
+describe('classifyIntent — modo rápido da conexão', () => {
+  const log = () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() }) as never;
+
+  it('sem o modo rápido a chamada NÃO leva a chave reasoning (padrão do modelo)', async () => {
+    const runModelCall = vi.fn().mockResolvedValue({ result: { text: '{"intent":"vendas","confidence":0.9}' } });
+    await classifyIntent({} as never, {} as never,
+      { tenantId: 'o1', leadId: 'l1', jobId: 'j1', router, signal: 'oi' },
+      { log: log(), runModelCall } as never);
+    expect('reasoning' in runModelCall.mock.calls[0]![2]).toBe(false);
+  });
+
+  it("com o modo rápido a classificação pede reasoning 'none' e decide igual", async () => {
+    const runModelCall = vi.fn().mockResolvedValue({ result: { text: '{"intent":"vendas","confidence":0.9}' } });
+    const out = await classifyIntent({} as never, {} as never,
+      { tenantId: 'o1', leadId: 'l1', jobId: 'j1', router, signal: 'oi', reasoning: 'none' },
+      { log: log(), runModelCall } as never);
+    expect(runModelCall.mock.calls[0]![2]).toMatchObject({ purpose: 'intent_router', reasoning: 'none' });
+    expect(out).toEqual({ intentName: 'vendas', confidence: 0.9 });
+  });
+});
