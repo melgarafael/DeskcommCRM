@@ -6734,6 +6734,17 @@ export const DICIONARIO: Traducoes = {
   "O modelo principal não estava disponível (cota, servidor ou tempo esgotado); a reserva configurada no agente respondeu esta chamada.": {
     es: "El modelo principal no estaba disponible (cuota, servidor o tiempo agotado); la reserva configurada en el agente respondió esta llamada.",
   },
+  "A assinatura do ChatGPT não respondeu (limite de uso, login ou servidor); a chave de reserva da organização respondeu esta chamada.": {
+    es: "La suscripción de ChatGPT no respondió (límite de uso, inicio de sesión o servidor); la clave de reserva de la organización respondió esta llamada.",
+  },
+  "reserva da assinatura": { es: "reserva de la suscripción" },
+  // Motivo da queda na reserva da assinatura (#6304), de `reserva-da-assinatura.ts`.
+  "A assinatura atingiu o limite de uso": { es: "La suscripción alcanzó el límite de uso" },
+  "O login da assinatura expirou": { es: "El inicio de sesión de la suscripción expiró" },
+  "A assinatura recusou a autorização": { es: "La suscripción rechazó la autorización" },
+  "A assinatura respondeu com erro de servidor": { es: "La suscripción respondió con un error de servidor" },
+  "A assinatura recusou o pedido": { es: "La suscripción rechazó la solicitud" },
+  "A assinatura não respondeu (falha de rede)": { es: "La suscripción no respondió (fallo de red)" },
   "O modelo escolhido para este ponto devolveu o resultado fora do formato duas vezes; a chamada foi repetida no modelo do agente.": {
     es: "El modelo elegido para este punto devolvió el resultado fuera del formato dos veces; la llamada se repitió con el modelo del agente.",
   },
