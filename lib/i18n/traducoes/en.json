@@ -15659,5 +15659,10 @@
   "Etiqueta desta lista:": "Label for this list:",
   "contatos desta planilha entraram nesta lista": "contacts from this spreadsheet were added to this list",
   "já existiam no CRM e não entraram por esta lista": "already existed in the CRM and were not added through this list",
-  "Quando alguém comentar uma palavra-chave num post do Instagram": "When someone comments a keyword on an Instagram post"
+  "Quando alguém comentar uma palavra-chave num post do Instagram": "When someone comments a keyword on an Instagram post",
+  "Este é o último contato da pessoa vinculada a ele: a pessoa e os vínculos dela com empresas também serão excluídos.": "This is the last contact of the person linked to it: the person and their links to companies will also be deleted.",
+  "Excluir pessoa": "Delete person",
+  "Excluir pessoa?": "Delete person?",
+  "Isso remove a pessoa e os vínculos dela com empresas. Os contatos, as conversas e os negócios dela continuam, só deixam de estar ligados a esta pessoa. Esta ação não pode ser desfeita.": "This removes the person and their links to companies. Their contacts, conversations and deals stay, they just stop being linked to this person. This action cannot be undone.",
+  "Não foi possível excluir a pessoa.": "Could not delete the person."
 }

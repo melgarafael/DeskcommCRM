@@ -9,6 +9,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  apagarPessoaSeFicouVazia,
+  pessoaSairiaJunto,
+} from "@/lib/crm-b2b/pessoa-vazia";
 import { revogarAcessosDoContato } from "@/lib/mcp/servidor-externo/do-agente/revogacao";
 import { logger } from "@/lib/logger";
 import { observeServiceOrigin } from "@/lib/atendimento/origem";
@@ -1310,10 +1314,14 @@ const VINCULOS_RESTRICT_NAO_APAGADOS: ReadonlyArray<{
  * por organização, um id alheio responderia "sem vínculos" e a tela diria que é
  * seguro excluir algo que quem chamou nem enxerga.
  */
-async function contatoExistente(supabase: SB, ctx: HandlerCtx, contactId: string): Promise<void> {
+async function contatoExistente(
+  supabase: SB,
+  ctx: HandlerCtx,
+  contactId: string,
+): Promise<{ person_id: string | null }> {
   const { data: existing, error: selErr } = await supabase
     .from("contacts")
-    .select("id, organization_id")
+    .select("id, organization_id, person_id")
     .eq("id", contactId)
     .eq("organization_id", ctx.organization_id)
     .maybeSingle();
@@ -1330,6 +1338,7 @@ async function contatoExistente(supabase: SB, ctx: HandlerCtx, contactId: string
       traduzir("Contato não encontrado.", ctx.idioma ?? "pt-BR"),
     );
   }
+  return { person_id: (existing as { person_id?: string | null }).person_id ?? null };
 }
 
 /**
@@ -1384,9 +1393,13 @@ export async function vinculosDoContatoHandler(
   supabase: SB,
   ctx: HandlerCtx,
   contactId: string,
-): Promise<{ vinculos: string[]; por_tabela: Record<string, number> }> {
-  await contatoExistente(supabase, ctx, contactId);
-  return contarVinculosRestrict(supabase, ctx, contactId);
+): Promise<{ vinculos: string[]; por_tabela: Record<string, number>; pessoa_sai_junto: boolean }> {
+  const { person_id } = await contatoExistente(supabase, ctx, contactId);
+  const contagem = await contarVinculosRestrict(supabase, ctx, contactId);
+  // Aviso do diálogo (A33): este é o último contato da pessoa, e ela sai junto.
+  // É só informação: o que barra a exclusão continua sendo `vinculos`.
+  const pessoa_sai_junto = await pessoaSairiaJunto(supabase, ctx.organization_id, person_id, contactId);
+  return { ...contagem, pessoa_sai_junto };
 }
 
 export async function deleteContactHandler(
@@ -1394,7 +1407,7 @@ export async function deleteContactHandler(
   ctx: HandlerCtx,
   contactId: string,
 ): Promise<{ id: string }> {
-  await contatoExistente(supabase, ctx, contactId);
+  const { person_id: pessoaDoContato } = await contatoExistente(supabase, ctx, contactId);
 
   const a = actorAuditPayload(ctx.actor);
 
@@ -1514,6 +1527,20 @@ export async function deleteContactHandler(
     requestId: ctx.requestId,
     metadata: a.metadataActor,
   });
+
+  // A pessoa que perdeu o ÚLTIMO contato sai junto (A33). Depois da exclusão
+  // confirmada e do evento, e com o cliente de serviço: `people_delete` exige
+  // `manager`, e a exclusão de contato é do `agent`. Ver `pessoa-vazia.ts`.
+  if (pessoaDoContato) {
+    await apagarPessoaSeFicouVazia(createAdminClient(), {
+      organizationId: ctx.organization_id,
+      personId: pessoaDoContato,
+      contactId,
+      actorUserId: a.actorUserId,
+      metadataActor: a.metadataActor,
+      requestId: ctx.requestId,
+    });
+  }
 
   return { id: contactId };
 }
