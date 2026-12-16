@@ -3871,9 +3871,9 @@ export const DICIONARIO: Traducoes = {
   "Cadastrar credencial": { es: "Registrar credencial" },
   "na aba Credenciais.": { es: "en la pestaña Credenciales." },
   "Palavras que chamam uma pessoa na hora": { es: "Palabras que llaman a una persona al instante" },
-  "Estas palavras casam por trecho (atendente também casa atendentes, e qualquer palavra casa dentro de outra) e também disparam a passagem quando quem responde é o menu de um robô do outro lado. Evite palavras que aparecem em menus e saudações automáticas, como desconto, atendente, responsável ou dono.":
+  "Estas palavras casam por trecho (atendente também casa atendentes, e qualquer palavra casa dentro de outra). Se quem responde é o robô de outra empresa e ele se identifica (um menu que pede para escolher uma opção, uma mensagem que se diz automática ou uma resposta no primeiro minuto depois da nossa primeira mensagem), o agente lê a mensagem em vez de passar a conversa. Um robô que não se identifica ainda pode disparar a passagem: evite palavras comuns em menus e saudações automáticas, como desconto, responsável ou dono.":
     {
-      es: "Estas palabras coinciden por fragmento (agente también coincide con agentes, y cualquier palabra coincide dentro de otra) y también disparan el traspaso cuando quien responde es el menú de un robot del otro lado. Evita palabras que aparecen en menús y saludos automáticos, como descuento, agente, responsable o dueño.",
+      es: "Estas palabras coinciden por fragmento (agente también coincide con agentes, y cualquier palabra coincide dentro de otra). Si quien responde es el robot de otra empresa y se identifica (un menú que pide elegir una opción, un mensaje que se presenta como automático o una respuesta en el primer minuto después de nuestro primer mensaje), el agente lee el mensaje en lugar de traspasar la conversación. Un robot que no se identifica todavía puede disparar el traspaso: evita palabras comunes en menús y saludos automáticos, como descuento, responsable o dueño.",
     },
   Remover: { es: "Quitar" },
   "Sem palavras-chave.": { es: "Sin palabras clave." },
@@ -25795,6 +25795,7 @@ export const DICIONARIO: Traducoes = {
   "Não foi possível registrar o aceite. Tente novamente.": { es: "No fue posible registrar la aceptación. Inténtalo de nuevo." },
   "É preciso aceitar o aviso de risco antes de mostrar o QR Code.": { es: "Es necesario aceptar el aviso de riesgo antes de mostrar el código QR." },
   "É preciso aceitar o aviso de risco antes de gerar o código de pareamento.": { es: "Es necesario aceptar el aviso de riesgo antes de generar el código de emparejamiento." },
+  "Não foi possível conferir se esta instalação exige o aceite do risco. Tente novamente em instantes.": { es: "No fue posible comprobar si esta instalación exige la aceptación del riesgo. Inténtalo de nuevo en unos instantes." },
   "Pareamento cancelado. Nenhum QR Code foi mostrado.": { es: "Emparejamiento cancelado. No se mostró ningún código QR." },
   "Aviso de risco da conexão por QR Code": { es: "Aviso de riesgo de la conexión por código QR" },
   "Li e aceito o aviso de risco acima": { es: "Leí y acepto el aviso de riesgo anterior" },
