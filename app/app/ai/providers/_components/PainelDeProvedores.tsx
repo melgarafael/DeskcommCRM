@@ -364,6 +364,26 @@ function ControleDeImagemDoModelo({
   );
 }
 
+/**
+ * Aviso de visão do ponto escolhido (#6296).
+ *
+ * O `supports_vision` chega da rota já reconciliado com o motor
+ * (`enxergaImagem`), então a tela e o turno dizem a mesma coisa. É só aviso:
+ * a escolha continua salvável — o operador precisa ver o sintoma e decidir,
+ * não ficar num beco sem saída.
+ */
+function AvisoDeVisao({ modelo, testId }: { modelo: Modelo | undefined; testId: string }) {
+  const t = useT();
+  if (modelo?.supports_vision !== false) return null;
+  return (
+    <p role="alert" className="mt-1 text-sm text-destructive" data-testid={`aviso-visao-${testId}`}>
+      {t(
+        "Este modelo não enxerga imagens. Fotos e comprovantes que o cliente enviar serão ignorados neste ponto.",
+      )}
+    </p>
+  );
+}
+
 /** O que o grupo usa hoje, sem obrigar a abrir ponto a ponto. */
 function CartaoDoPadrao({ dados, aoSalvar }: { dados: Dados; aoSalvar: () => Promise<void> }) {
   const t = useT();
@@ -399,6 +419,10 @@ function CartaoDoPadrao({ dados, aoSalvar }: { dados: Dados; aoSalvar: () => Pro
   // troca o provedor no seletor precisa ver para onde o texto passa a ir antes
   // de salvar.
   const provedorEscolhido = dados.provedores.find((p) => p.id === provider);
+  const modeloEscolhido = dados.modelos.find(
+    (m) => m.provider === provider && m.model_id === modelId,
+  );
+  const algumPontoLeImagem = dados.pontos.some((p) => p.exige.imagem === true);
 
   async function salvar() {
     setSalvando(true);
@@ -525,6 +549,8 @@ function CartaoDoPadrao({ dados, aoSalvar }: { dados: Dados; aoSalvar: () => Pro
           </Button>
         )}
       </div>
+
+      {algumPontoLeImagem && <AvisoDeVisao modelo={modeloEscolhido} testId="padrao" />}
 
       {provider === "custom" && modelId.trim() !== "" && (
         <div className="mt-3">
@@ -863,6 +889,9 @@ function CartaoDoPonto({
   // registry aplica junto da allowlist do egress.
   const provedorDoPonto = dados.provedores.find((p) => p.id === provider);
   const aceitaEndpointProprio = provedorDoPonto?.aceitaEndpointProprio === true;
+  const modeloEscolhido = dados.modelos.find(
+    (m) => m.provider === provider && m.model_id === modelId,
+  );
 
   const editavel = dados.podeEditar && ponto.fixo === null && !ponto.mandadoPeloAgente;
 
@@ -987,6 +1016,7 @@ function CartaoDoPonto({
         </p>
       )}
 
+      {ponto.exige.imagem === true && <AvisoDeVisao modelo={modeloEscolhido} testId={ponto.id} />}
       {ponto.mandadoPeloAgente && (
         <p className="mt-2 text-xs text-muted-foreground">
           {t("Este ponto usa o modelo definido na versão publicada do agente.")}{" "}

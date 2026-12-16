@@ -1,3 +1,5 @@
+import { PROVEDOR_POR_ASSINATURA } from "@/lib/ai/pontos/provedores";
+
 /**
  * Capability registry model-agnóstico (Onda 3). Decide se a mídia do turno vai
  * como PARTE NATIVA (image/file) além do derivado textual. É metadata, não um
@@ -15,10 +17,15 @@ export interface ModelCapabilities {
 const NATIVE: ModelCapabilities = { image: true, pdf: true };
 const NONE: ModelCapabilities = { image: false, pdf: false };
 
-// Famílias flagship dos 3 providers aceitam imagem+pdf via content parts da AI SDK.
+// Famílias flagship dos provedores diretos aceitam imagem+pdf via content
+// parts da AI SDK. A assinatura do ChatGPT (#6296) roda no mesmo runtime
+// OpenAI (`/v1/responses` com o SDK `@ai-sdk/openai`), então enxerga igual à
+// `openai`; sem esta entrada o registro a tratava como desconhecida e o agente
+// deixava de ler as fotos recebidas.
 const PROVIDER_DEFAULT: Record<string, ModelCapabilities> = {
   anthropic: NATIVE,
   openai: NATIVE,
+  [PROVEDOR_POR_ASSINATURA]: NATIVE,
   google: NATIVE,
 };
 

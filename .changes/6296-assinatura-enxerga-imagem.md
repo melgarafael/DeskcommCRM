@@ -1,0 +1,25 @@
+---
+impacto: nada_mudou
+secao: corrigido
+titulo: A assinatura do ChatGPT enxerga imagem no ponto "Ver a imagem do cliente"
+---
+
+Com o ponto "Ver a imagem do cliente" apontado para `openai-assinatura`, o
+agente passava a receber o marcador de imagem não vista e pedia ao cliente que
+escrevesse o que havia na foto: o registro de capacidades (`capabilities.ts`)
+só conhecia `anthropic`, `openai` e `google`, então a assinatura caía no
+catálogo (`false` para os modelos do provedor direto). A assinatura agora entra
+no registro de visão como a `openai` — ela fala o mesmo `/v1/responses` pelo SDK
+`@ai-sdk/openai` — e o agente volta a ler a imagem.
+
+Na tela de Provedores, quando o modelo escolhido para um ponto que exige imagem
+não enxerga (o `supports_vision` que a rota já reconcilia com o motor), o cartão
+mostra o aviso com o efeito no atendimento e continua deixando salvar: o aviso
+não bloqueia a escolha. O cartão do modelo padrão avisa do mesmo modo quando há
+ponto que lê imagem.
+
+O que fica fora: a conferência numa conta ChatGPT real, que a issue pedia antes
+de decidir pela visão da assinatura; o conserto se apoia no mesmo runtime da
+`openai` e no `supports_vision: true` que a listagem da conta já declara.
+
+Contribuição de @webtecnica, a partir da issue #6296.
