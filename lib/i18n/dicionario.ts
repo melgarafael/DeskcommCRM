@@ -23696,6 +23696,13 @@ export const DICIONARIO: Traducoes = {
   "Renomear etapas e criar campos": {
     es: "Renombrar etapas y crear campos",
   },
+  // #3567, fatia F4 — a versão do artigo. A frase leva o número por
+  // `.replace("{versao}", …)`, o mesmo mecanismo da frase de sugestão barrada
+  // (ReplyReviewPanel): a CHAVE continua sendo o português, e o espanhol
+  // repete o marcador na mesma posição.
+  "Vale a partir da versão {versao}": {
+    es: "Válido a partir de la versión {versao}",
+  },
   "Para quem instala e mantém": {
     es: "Para quien instala y mantiene",
   },

@@ -47,8 +47,12 @@ mkdir -p .runtime && chmod 700 .runtime
 ```bash
 git clone https://github.com/melgarafael/DeskcommCRM.git deskcommcrm   # se ainda não clonou
 cd deskcommcrm
-bash hostgator-setup-kit/install-single-server.sh --domain crm.empresa.com.br
+APP_LOCALE=pt-BR bash hostgator-setup-kit/install-single-server.sh --domain crm.empresa.com.br
 ```
+
+`APP_LOCALE` é o idioma do sistema (`pt-BR`, `es` ou `en`), e decide também o idioma dos e-mails de
+acesso. Passe sempre o que a pessoa escolheu: sem ele (nem no ambiente nem no `.env`), o instalador
+pergunta o idioma mesmo com `--domain`.
 
 O que ele faz, na ordem: confere as imagens; baixa o `setup.sh` oficial do Supabase na ref fixada
 e **confere o SHA-256**; gera todos os segredos em `.runtime/supabase/.env` (a saída completa, com
@@ -60,8 +64,9 @@ instalação do zero ainda não foi cronometrada. Interrompeu?
 Rode de novo: com `.runtime/supabase/.env` presente ele não gera segredos novos.
 
 **Rodando por um agente, sem terminal interativo:** um `nohup … &` comum morre junto com a sessão
-SSH. Use `setsid nohup bash hostgator-setup-kit/install-single-server.sh --domain … </dev/null > install.log 2>&1 &`
-e acompanhe o log. Ao mandar um script para a VPS, use `scp` e compare o `sha256sum` dos dois
+SSH. Use `APP_LOCALE=<pt-BR|es|en> setsid nohup bash hostgator-setup-kit/install-single-server.sh --domain … </dev/null > install.log 2>&1 &`
+e acompanhe o log. O `APP_LOCALE` vem **antes** do `setsid`, para chegar ao instalador pelo ambiente: com
+`</dev/null` a pergunta do idioma recebe resposta vazia, e a instalação nasce em português. Ao mandar um script para a VPS, use `scp` e compare o `sha256sum` dos dois
 lados — `ssh host 'cat > arquivo' < arquivo` já entregou arquivo vazio sem erro.
 
 ## Depois de instalar
