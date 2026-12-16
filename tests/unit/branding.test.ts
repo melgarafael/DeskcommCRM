@@ -1315,6 +1315,11 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     motivo:
       "rede social reconhecida pelo host em `socials` (planilha importada e links do site): vira o rótulo `TikTok` na 1ª mensagem. Nunca chamada, nunca exibida como endereço.",
   },
+  "music.youtube.com": {
+    categoria: "RECONHECIMENTO",
+    motivo:
+      "forma de link de vídeo aceita por `extrairIdDoVideoDoYoutube` (comentários do YouTube, #5756): o host do link colado só é comparado para extrair o id. Nunca chamada, nunca exibida.",
+  },
   "wordpress.com": {
     categoria: "RECONHECIMENTO",
     motivo:
@@ -1324,6 +1329,11 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     categoria: "RECONHECIMENTO",
     motivo:
       "rede social reconhecida pelo host em `socials` (planilha importada e links do site): vira o rótulo `YouTube` na 1ª mensagem. Nunca chamada, nunca exibida como endereço.",
+  },
+  "youtube-nocookie.com": {
+    categoria: "RECONHECIMENTO",
+    motivo:
+      "forma de link de vídeo (embed sem cookie) aceita por `extrairIdDoVideoDoYoutube` (comentários do YouTube, #5756): o host só é comparado para extrair o id. Nunca chamada, nunca exibida.",
   },
 };
 
@@ -1556,6 +1566,8 @@ describe("catraca de host de terceiro no código que embarca", () => {
       "meet.jit.si",
       "meusistema.com",
       "mi-gateway.ejemplo.com",
+      // Ver a decisão escrita em `youtube-nocookie.com` (#5756).
+      "music.youtube.com",
       // Decisão escrita: a política de privacidade (`app/legal/privacy/page.tsx`) manda a
       // pessoa revogar o acesso ao Google em `/permissions`, que é onde o Google exige
       // que o texto aponte. O produto não fala com o host — quem abre o link é a pessoa
@@ -1600,6 +1612,12 @@ describe("catraca de host de terceiro no código que embarca", () => {
       // AUTORIDADE, porque não é painel, amostra nem plataforma: é o endereço
       // a que a lei manda o titular ir. País novo com lei revisada traz a sua.
       "www.cnpd.pt",
+      // Decisão escrita (#5756): o leitor de comentários do YouTube aceita o
+      // link do vídeo como a pessoa o copia, e estas são formas reais desse
+      // link. O código só compara o host para extrair o id do vídeo; quem fala
+      // com o YouTube é `www.googleapis.com`, já FORNECEDOR. Mesma classe de
+      // `youtube.com`: reconhecimento, nunca chamada.
+      "youtube-nocookie.com",
       // Ver a decisão escrita em `fb.com`: mesma classe, mesmo módulo, o rótulo
       // da rede na 1ª mensagem.
       "youtube.com",
