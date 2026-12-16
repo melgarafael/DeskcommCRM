@@ -67,13 +67,20 @@ vi.mock("@/lib/mcp/auth", async () => {
 // arquivo; aqui se prova que a rota passa para a leitura a organização do token.
 vi.mock("@/lib/grupos/servico", async () => {
   const actual = await vi.importActual<typeof import("@/lib/grupos/servico")>("@/lib/grupos/servico");
+  // Desde o #5365 a rota lê por `listarGruposComCausa` (`{ grupos, causa }`);
+  // `listarGruposDoNumero` continua dublado para quem ainda chama o caminho
+  // antigo. Os dois respondem pela MESMA função, para o dublê não divergir.
+  const doNumero = async (_deps: unknown, e: { organizationId: string }) =>
+    e.organizationId === "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+      ? [{ group_chat_id: "111-222@g.us", subject: "Grupo-de-A" }]
+      : [];
   return {
     ...actual,
-    listarGruposDoNumero: vi.fn(async (_deps: unknown, e: { organizationId: string }) =>
-      e.organizationId === "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-        ? [{ group_chat_id: "111-222@g.us", subject: "Grupo-de-A" }]
-        : [],
-    ),
+    listarGruposDoNumero: vi.fn(doNumero),
+    listarGruposComCausa: vi.fn(async (deps: unknown, e: { organizationId: string }) => ({
+      grupos: await doNumero(deps, e),
+      causa: null,
+    })),
   };
 });
 

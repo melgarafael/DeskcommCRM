@@ -41,6 +41,13 @@ export type EnrollFollowupInput = {
   agentId?: string;
   actorUserId: string | null;
   requestId: string;
+  /**
+   * #5349 — início AGENDADO, só para a inscrição em lote (`inscricao-em-lote.ts`).
+   * Ausente, a inscrição individual continua imediata: `default now()` da coluna
+   * (migration 0147) resolve com o relógio do banco. Presente, precisa ser
+   * FUTURO — é o ritmo por número que impede a rajada de primeiras mensagens.
+   */
+  nextEvalAt?: Date;
 };
 
 export type EnrollFollowupOk = { ok: true; enrollment: Record<string, unknown> };
@@ -178,8 +185,11 @@ export async function enrollFollowupFlow(
       lead_id: negocioId,
       current_node_id: triggerNode.id,
       status: "active",
-      // next_eval_at omite: default now() do banco (migration 0147). new Date()
-      // do processo fica 17–34 ms à frente e o claim `<= now()` pula o tick.
+      // Sem `nextEvalAt`, next_eval_at omite: default now() do banco (migration
+      // 0147). new Date() do processo fica 17–34 ms à frente e o claim `<= now()`
+      // pula o tick. Com `nextEvalAt` (lote), o instante é FUTURO por construção,
+      // então o desvio do relógio do processo é irrelevante.
+      ...(input.nextEvalAt ? { next_eval_at: input.nextEvalAt.toISOString() } : {}),
       agent_id: agentId,
       service_boundary: boundary,
       conversation_id: boundary.conversation_id,

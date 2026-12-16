@@ -319,13 +319,14 @@ function proximoPasso(result: TriggerHandoffResult): string {
 /**
  * O `reason` que o agente externo mandou, reduzido ao vocabulário DESTE motor.
  *
- * `motivoCodigoDoTexto` conhece os dez motivos do banco; `triggerHandoff` grava
- * `conversations.last_handoff_reason` e aceita os sete dele. Os três que ficam de
- * fora (`suspected_optout`, `caso_escalado` e `verificacao_manual`) nascem de
- * caminhos internos — um agente externo que os escrevesse estaria declarando um
- * fato que ele não observou (`verificacao_manual` é o motivo com que o runtime
- * grava a passagem quando um fluxo determinístico entrega o turno). O texto
- * inteiro não se perde: ele vai para `content`.
+ * `motivoCodigoDoTexto` conhece os motivos do banco; `triggerHandoff` grava
+ * `conversations.last_handoff_reason` e aceita os dele. O que fica de fora nasce
+ * de caminhos internos — um agente externo que os escrevesse estaria declarando
+ * um fato que ele não observou (`verificacao_manual` é o motivo com que o
+ * runtime grava a passagem quando um fluxo determinístico entrega o turno;
+ * `assinatura_indisponivel` é o provedor recusando a cota, que o agente externo
+ * não vê porque a chamada dele nem chega a acontecer). O texto inteiro não se
+ * perde: ele vai para `content`.
  *
  * ⚠️ **Estes três NÃO viram `requested_human` (#3310).** Viravam, e o efeito era
  * o defeito que a issue mediu: o agente externo escrevia o próprio motivo (ou
@@ -341,6 +342,7 @@ function motivoDoAgenteExterno(texto: string | null | undefined): HandoffReason 
     codigo === "caso_escalado" ||
     codigo === "verificacao_manual" ||
     codigo === "restricao_comercial" ||
+    codigo === "assinatura_indisponivel" ||
     codigo === "teto_do_visitante_anonimo"
     ? "low_confidence"
     : codigo;

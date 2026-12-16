@@ -110,6 +110,21 @@ describe("provedor serper (Google Maps pela API da Serper)", () => {
     expect(itemDaSerper(lugar(0)).url).toBe("https://maps.google.com/?cid=1000");
   });
 
+  it("organização em inglês busca em inglês", async () => {
+    fetch.mockResolvedValueOnce(resposta(pagina(3)));
+    const run = await provedorSerper.startSearch(
+      CHAVE,
+      { ...BUSCA, niche: "dentist", location: "Miami, FL", limit: 3 },
+      { idioma: "en" },
+    );
+    await provedorSerper.readResults(CHAVE, run.id, 3);
+
+    // O conectivo e o `hl` são os do INGLÊS: buscar "dentista en" com `hl: es`
+    // traria lugar errado para a organização, e o erro é silencioso — a Serper
+    // responde 200 com a busca do outro idioma.
+    expect(corpos()[0]).toMatchObject({ q: "dentist in Miami, FL", hl: "en" });
+  });
+
   it("a página 2 leva o ll da página 1, para na página curta e não repete lugar", async () => {
     fetch
       .mockResolvedValueOnce(resposta(pagina(POR_PAGINA, 0)))

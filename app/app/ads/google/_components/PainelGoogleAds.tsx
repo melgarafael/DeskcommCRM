@@ -243,7 +243,7 @@ export function PainelGoogleAds({ linhas, hoje, nomesDasContas }: Props) {
         <div className="flex flex-wrap items-center gap-2.5 [&_label]:grid [&_label]:gap-1 [&_label>span:first-child]:text-[11px] [&_label>span:first-child]:font-semibold [&_label>span:first-child]:text-muted-foreground">
           <label>
             <span>{t("Conta de anúncios")}</span>
-            <span className="relative flex min-h-9 items-center gap-2 rounded-md border border-border-strong bg-surface px-2.5 text-muted-foreground [&_svg]:pointer-events-none [&_svg]:absolute [&_svg:last-child]:right-2.5">
+            <span className="relative flex min-h-9 items-center gap-2 rounded-md border border-border-control bg-surface px-2.5 text-muted-foreground [&_svg]:pointer-events-none [&_svg]:absolute [&_svg:last-child]:right-2.5">
               <Buildings size={17} aria-hidden />
               <select
                 className="-mx-2.5 max-w-[17em] cursor-pointer appearance-none border-0 bg-transparent py-2 pr-6 pl-8 text-[13px] text-text"
@@ -266,7 +266,7 @@ export function PainelGoogleAds({ linhas, hoje, nomesDasContas }: Props) {
           </label>
           <label>
             <span>{t("Período de criação")}</span>
-            <span className="relative flex min-h-9 items-center gap-2 rounded-md border border-border-strong bg-surface px-2.5 text-muted-foreground [&_svg]:pointer-events-none [&_svg]:absolute [&_svg:last-child]:right-2.5">
+            <span className="relative flex min-h-9 items-center gap-2 rounded-md border border-border-control bg-surface px-2.5 text-muted-foreground [&_svg]:pointer-events-none [&_svg]:absolute [&_svg:last-child]:right-2.5">
               <CalendarBlank size={17} aria-hidden />
               <select
                 className="-mx-2.5 max-w-[17em] cursor-pointer appearance-none border-0 bg-transparent py-2 pr-6 pl-8 text-[13px] text-text"
@@ -407,7 +407,7 @@ export function PainelGoogleAds({ linhas, hoje, nomesDasContas }: Props) {
             <h2>{t("Origem dos negócios")}</h2>
             <p>{t("Abra uma linha para conferir de onde vieram os resultados.")}</p>
           </div>
-          <label className="relative flex min-h-[33px] items-center gap-2 rounded-md border border-border-strong bg-surface px-2.5 text-muted-foreground [&_input]:w-[145px] [&_input]:min-w-0 [&_input]:border-0 [&_input]:bg-transparent [&_input]:py-1 [&_input]:text-[13px] [&_input]:text-text [&_input::placeholder]:text-muted-foreground">
+          <label className="relative flex min-h-[33px] items-center gap-2 rounded-md border border-border-control bg-surface px-2.5 text-muted-foreground [&_input]:w-[145px] [&_input]:min-w-0 [&_input]:border-0 [&_input]:bg-transparent [&_input]:py-1 [&_input]:text-[13px] [&_input]:text-text [&_input::placeholder]:text-muted-foreground">
             <MagnifyingGlass size={16} aria-hidden />
             <input
               aria-label={t("Buscar na tabela")}
@@ -480,7 +480,7 @@ export function PainelGoogleAds({ linhas, hoje, nomesDasContas }: Props) {
                             <b>{g.titulo}</b>
                             <small>
                               {contexto.join(" · ")}
-                              {id && g.linha[nivel] ? ` · ID ${id}` : ""}
+                              {id && g.linha[nivel] && !g.titulo.includes(`(${id})`) ? ` · ID ${id}` : ""}
                             </small>
                           </span>
                         </button>

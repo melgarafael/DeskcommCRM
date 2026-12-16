@@ -27,6 +27,19 @@ beforeAll(() => {
 /** Adapter de transporte para Postgres REAL: nenhum dublê de visibilidade.
  * SET ROLE + JWT usam as mesmas policies do PostgREST; a projeção real roda acima.
  */
+/**
+ * O `select` é o texto do PostgREST, não SQL: o embed
+ * `crm_stages!<fk>(name)` precisa virar a subconsulta equivalente. Sem esta
+ * tradução a cerca mediria erro de sintaxe (todo negócio "indisponivel") em vez
+ * de RLS — o falso vermelho que esconde a regra.
+ */
+function projetar(table: string, columns: string): string {
+  if (table !== "crm_leads") return columns;
+  return columns.replace(
+    "crm_stages!crm_leads_stage_id_fkey(name)",
+    "(select jsonb_build_object('name', s.name) from crm_stages s where s.id = crm_leads.stage_id) as crm_stages",
+  );
+}
 function authenticated() {
   return { from(table: string) {
     expect(["conversations", "crm_leads", "crm_pipelines"]).toContain(table);
@@ -40,7 +53,7 @@ function authenticated() {
         const out = sql(`set role authenticated;
           select set_config('request.jwt.claims', '{"sub":"${actor}"}', false);
           select coalesce(json_agg(row_to_json(r)), '[]'::json) from
-          (select ${columns} from ${table} where organization_id = '${orgFilter}' and id in (${ids.map(id => `'${id}'`).join(',')})) r;`);
+          (select ${projetar(table, columns)} from ${table} where organization_id = '${orgFilter}' and id in (${ids.map(id => `'${id}'`).join(',')})) r;`);
         return Promise.resolve({ data: JSON.parse(lastLine(out)), error: null }).then(resolve);
       } }; return chain;
   } } as unknown as SupabaseClient;

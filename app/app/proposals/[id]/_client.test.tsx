@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiClient } from "@/lib/api/client";
@@ -67,7 +67,46 @@ describe("ProposalEditorClient — desfecho do envio (D3)", () => {
       },
     });
     render(<ProposalEditorClient id="p1" podeEditar={true} />);
-    expect(await screen.findByText("A definir")).toBeInTheDocument();
+    // O subtotal é dentro da linha do item; o Total do rodapé tem teste próprio.
+    const linha = (await screen.findByDisplayValue("Item a definir")).closest("tr");
+    expect(linha).not.toBeNull();
+    expect(within(linha!).getByText("A definir")).toBeInTheDocument();
+    expect(within(linha!).queryByText(/R\$/)).not.toBeInTheDocument();
+  });
+
+  it("Total com item sem preço mostra 'A definir', nunca R$ 0,00 (mesma regra do PDF e do painel)", async () => {
+    responderProposta({
+      data: {
+        ...PROPOSTA_BASE,
+        status: "rascunho",
+        ultima_falha_envio: null,
+        itens: [
+          { id: "i1", product_id: null, descricao: "Item a definir", quantidade: 1, preco_unitario_cents: null, desconto_cents: 0, position: 1000 },
+        ],
+      },
+    });
+    render(<ProposalEditorClient id="p1" podeEditar={true} />);
+    const rotuloTotal = await screen.findByText("Total");
+    expect(rotuloTotal.parentElement).toHaveTextContent("A definir");
+    expect(rotuloTotal.parentElement).not.toHaveTextContent(/R\$/);
+  });
+
+  it("Total com um item precificado e outro sem preço também mostra 'A definir', não a soma parcial", async () => {
+    responderProposta({
+      data: {
+        ...PROPOSTA_BASE,
+        status: "rascunho",
+        ultima_falha_envio: null,
+        itens: [
+          { id: "i1", product_id: null, descricao: "Item com preço", quantidade: 1, preco_unitario_cents: 10000, desconto_cents: 0, position: 1000 },
+          { id: "i2", product_id: null, descricao: "Item sem preço", quantidade: 1, preco_unitario_cents: null, desconto_cents: 0, position: 2000 },
+        ],
+      },
+    });
+    render(<ProposalEditorClient id="p1" podeEditar={true} />);
+    const rotuloTotal = await screen.findByText("Total");
+    expect(rotuloTotal.parentElement).toHaveTextContent("A definir");
+    expect(rotuloTotal.parentElement).not.toHaveTextContent(/100,00/);
   });
 
   it("adicionar item manual novo: nasce com preço vazio ('A definir'), não com R$ 0,00", async () => {
@@ -288,6 +327,40 @@ describe("ProposalEditorClient — o que realmente sai no PATCH", () => {
     vi.mocked(apiClient.post).mockReset();
   });
 
+  it("keeps edits made during a save and persists them before sending the next revision", async () => {
+    rascunhoComItens([ITEM_DE_REFERENCIA]);
+    const pending = Promise.withResolvers<void>();
+    const patch = vi
+      .mocked(apiClient.patch)
+      .mockImplementationOnce(async () => {
+        await pending.promise;
+        return { data: { id: "p1", revision: 2, total_cents: 500000 } } as never;
+      })
+      .mockResolvedValue({ data: { id: "p1", revision: 3, total_cents: 510000 } } as never);
+    const post = vi.mocked(apiClient.post).mockResolvedValue({ data: {} } as never);
+
+    render(<ProposalEditorClient id="p1" podeEditar />);
+    fireEvent.click(await screen.findByRole("button", { name: "Salvar" }));
+    expect(patch).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getByDisplayValue("Site institucional"), { target: { value: "Website" } });
+    fireEvent.click(screen.getByRole("button", { name: /item à mão/i }));
+    fireEvent.change(screen.getAllByPlaceholderText("Descrição")[1]!, { target: { value: "Hosting" } });
+    fireEvent.change(screen.getAllByPlaceholderText("A definir")[1]!, { target: { value: "100" } });
+    pending.resolve();
+
+    await screen.findByRole("button", { name: "Salvar" });
+    expect(screen.getByDisplayValue("Website")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Hosting")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Enviar ao cliente" }));
+    await waitFor(() => expect(post).toHaveBeenCalledOnce());
+    expect(patch).toHaveBeenCalledTimes(2);
+    expect(patch).toHaveBeenCalledBefore(post);
+    expect(patch.mock.calls[1]?.[1]).toMatchObject({
+      revision: 2,
+      itens: [{ descricao: "Website" }, { descricao: "Hosting", preco_unitario_cents: 10000 }],
+    });
+  });
+
   it("linha em branco (sem descrição e sem preço) é DESCARTADA: o PATCH não a leva", async () => {
     // A linha existe porque alguém clicou "+ Item à mão" e não escreveu nada.
     // Mandá-la é jogar fora a gravação inteira por um resíduo de formulário.
@@ -301,6 +374,7 @@ describe("ProposalEditorClient — o que realmente sai no PATCH", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Salvar$/ }));
 
     await waitFor(() => expect(patch).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getAllByPlaceholderText("Descrição")).toHaveLength(1));
     const gravado = patch.mock.calls[0]![1] as { itens: Array<{ descricao: string }> };
     expect(gravado.itens).toHaveLength(1);
     expect(gravado.itens[0]!.descricao).toBe("Site institucional");
@@ -411,5 +485,32 @@ describe("ProposalEditorClient — Enviar envia o que está NA TELA", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/recarregue antes de editar/i);
     expect(post).not.toHaveBeenCalled();
+  });
+});
+
+describe("ProposalEditorClient — descartar e total", () => {
+  it("descartar pede confirmação no modal do sistema; cancelar não apaga", async () => {
+    const apagar = vi.fn().mockRejectedValue(new Error("parou aqui"));
+    Object.assign(apiClient, { delete: apagar });
+    const nativo = vi.spyOn(window, "confirm");
+    responderProposta({ data: { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: null } });
+    render(<ProposalEditorClient id="p1" podeEditar={true} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Descartar rascunho" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancelar" }));
+    expect(apagar).not.toHaveBeenCalled();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Descartar rascunho" }));
+    const modal = await screen.findByRole("alertdialog");
+    fireEvent.click(within(modal).getByRole("button", { name: "Descartar rascunho" }));
+    await waitFor(() => expect(apagar).toHaveBeenCalledWith("/api/v1/proposals/p1"));
+    expect(nativo).not.toHaveBeenCalled();
+  });
+
+  it("sem itens, o total zerado não aparece", async () => {
+    responderProposta({ data: { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: null } });
+    render(<ProposalEditorClient id="p1" podeEditar={true} />);
+    await screen.findByDisplayValue("Proposta X");
+    expect(screen.queryByText("Total")).not.toBeInTheDocument();
   });
 });

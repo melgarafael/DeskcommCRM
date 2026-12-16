@@ -56,12 +56,17 @@ type Linha = {
  * devolve a linha; status igual é idempotente. Sem isso o teste mediria uma
  * função inventada em vez do caminho do produto.
  */
-function banco(inicial: Linha[], opcoes: { falhaNaRpc?: boolean } = {}) {
+function banco(
+  inicial: Linha[],
+  opcoes: { falhaNaRpc?: boolean; failReadAt?: number; jobs?: Array<Record<string, unknown>>; falhaNaFila?: boolean } = {},
+) {
   const linhas = inicial.map((l) => ({ ...l }));
   const rpcs: Array<{ fn: string; args: Record<string, unknown> }> = [];
   const eventos: Array<Record<string, unknown>> = [];
   const revisoes = new Map<string, number>(linhas.map((l) => [l.id, 0]));
+  const jobs = opcoes.jobs ?? [];
 
+  let reads = 0;
   function consulta() {
     const filtros: Array<[string, unknown]> = [];
     const api: Record<string, unknown> = {};
@@ -74,6 +79,9 @@ function banco(inicial: Linha[], opcoes: { falhaNaRpc?: boolean } = {}) {
       api[metodo] = encadear(metodo);
     }
     api.then = ((ok: (v: unknown) => unknown) => {
+      if (++reads === opcoes.failReadAt) {
+        return ok({ data: null, error: { code: "57014", message: "query canceled" } });
+      }
       const filtradas = linhas.filter((l) =>
         filtros.every(([nome, args]) => {
           const a = args as unknown[];
@@ -87,7 +95,9 @@ function banco(inicial: Linha[], opcoes: { falhaNaRpc?: boolean } = {}) {
       );
       const limite = filtros.find(([nome]) => nome === "limit");
       const n = limite ? Number((limite[1] as unknown[])[0]) : 100;
-      return ok({ data: ordenadas.slice(0, n), error: null });
+      const rows = ordenadas.slice(0, n);
+      const single = filtros.some(([nome]) => nome === "maybeSingle");
+      return ok({ data: single ? rows[0] ?? null : rows, error: null });
     }) as never;
     return api;
   }
@@ -101,6 +111,27 @@ function banco(inicial: Linha[], opcoes: { falhaNaRpc?: boolean } = {}) {
             return { data: null, error: null };
           },
         };
+      }
+      // A FILA DO CONTATO (#6168): a ação pergunta se há job em curso antes de
+      // arquivar. Só o recorte que ela usa — `eq` e `maybeSingle`.
+      if (tabela === "job_queue") {
+        const filtros: Array<[string, unknown]> = [];
+        const api: Record<string, unknown> = {};
+        const encadear = (nome: string) =>
+          ((...args: unknown[]) => {
+            if (nome === "eq") filtros.push([String(args[0]), args[1]]);
+            return api;
+          }) as never;
+        for (const metodo of ["select", "eq", "limit"]) api[metodo] = encadear(metodo);
+        api.maybeSingle = async () =>
+          opcoes.falhaNaFila
+            ? { data: null, error: { code: "57014", message: "query canceled" } }
+            : {
+                data:
+                  jobs.find((j) => filtros.every(([coluna, valor]) => j[coluna] === valor)) ?? null,
+                error: null,
+              };
+        return api;
       }
       if (tabela === "conversations") return consulta();
       throw new Error(`banco de mentira: tabela inesperada ${tabela}`);
@@ -198,6 +229,65 @@ describe("archive_conversation — arquiva pelo caminho do botão", () => {
       status: "archived",
     });
     expect((rastro!.metadata as Record<string, unknown>).caused_by_rule).toBe(REGRA);
+  });
+
+  it("archives the most recent eligible conversation beyond five archived ones", async () => {
+    const archived = Array.from({ length: 5 }, (_, index) => ({
+      ...CONVERSA_ABERTA,
+      id: `archived-${index}`,
+      status: "archived",
+      last_message_at: "2026-12-04T12:00:00Z",
+    }));
+    const b = banco([
+      ...archived,
+      { ...CONVERSA_ABERTA, id: "older", last_message_at: null },
+      CONVERSA_ABERTA,
+      {
+        ...CONVERSA_ABERTA, id: "another-org", organization_id: "other",
+        last_message_at: "2026-12-05T12:00:00Z",
+      },
+      {
+        ...CONVERSA_ABERTA, id: "another-contact", contact_id: "other",
+        last_message_at: "2026-12-05T12:00:00Z",
+      },
+    ]);
+
+    const result = await getAction("archive_conversation")!.execute(ctx(b.admin, CONTEXTO_DO_LEAD), {});
+
+    expect(result).toMatchObject({ status: "success", detail: { conversation_id: CONVERSA } });
+    expect(b.rpcs.map(({ args }) => args.p_conversation)).toEqual([CONVERSA]);
+    expect(b.eventos.map((event) => event.entity_id)).toEqual([CONVERSA]);
+    expect(b.linhas.find((row) => row.id === "older")?.status).toBe("open");
+  });
+
+  it("keeps an explicitly archived conversation as the target", async () => {
+    const b = banco([CONVERSA_ABERTA, { ...CONVERSA_ABERTA, id: "explicit", status: "archived" }]);
+    const context = ctx(b.admin, { ...CONTEXTO_DO_LEAD, conversation: { id: "explicit" } });
+
+    const result = await getAction("archive_conversation")!.execute(context, {});
+
+    expect(result).toMatchObject({ status: "skipped", detail: { reason: "already_archived" } });
+    expect(b.rpcs).toHaveLength(0);
+  });
+
+  it("ignores archived history belonging to another contact or organization", async () => {
+    const archived = { ...CONVERSA_ABERTA, status: "archived" };
+    const b = banco([
+      { ...archived, organization_id: "other" },
+      { ...archived, contact_id: "other" },
+    ]);
+    const result = await getAction("archive_conversation")!.execute(ctx(b.admin, CONTEXTO_DO_LEAD), {});
+
+    expect(result).toMatchObject({ status: "skipped", detail: { reason: "no_conversation" } });
+    expect(b.rpcs).toHaveLength(0);
+  });
+
+  it.each([1, 2])("reports a failed contact lookup on read %i", async (failReadAt) => {
+    const b = banco([{ ...CONVERSA_ABERTA, status: "archived" }], { failReadAt });
+    await expect(getAction("archive_conversation")!.execute(ctx(b.admin, CONTEXTO_DO_LEAD), {}))
+      .rejects.toMatchObject({ code: "57014" });
+    expect(b.rpcs).toHaveLength(0);
+    expect(b.eventos).toHaveLength(0);
   });
 
   it("não arquiva duas vezes: conversa já arquivada é pulada sem evento novo", async () => {
@@ -301,5 +391,77 @@ describe("a conversa arquivada sai da Fila e da aba Todas (#5619)", () => {
     expect(error).toBeNull();
     expect(b.linhas[0]!.status).toBe("open");
     expect(STATUS_ENCERRADOS.has(b.linhas[0]!.status)).toBe(false);
+  });
+});
+
+/**
+ * #6168 — O ARQUIVAMENTO ESPERA O TURNO EM CURSO.
+ *
+ * Arquivar com um turno rodando é o defeito da issue: a revisão de serviço
+ * sobe, o turno morre de `StaleServiceBoundaryError` no envio e o cliente fica
+ * sem resposta. A pré-checagem do motor (`postponeUntil`) devolve o instante da
+ * rechecagem, e a conversa continua aberta até o atendimento acabar.
+ */
+describe("archive_conversation — a conversa não é arquivada por baixo do turno (#6168)", () => {
+  const JOB_EM_CURSO = {
+    id: "job-1",
+    organization_id: ORG,
+    contact_id: CONTATO,
+    kind: "inbound_turn",
+    status: "running",
+  };
+
+  it("com job em curso do contato, adia a rechecagem em vez de arquivar", async () => {
+    const b = banco([CONVERSA_ABERTA], { jobs: [JOB_EM_CURSO] });
+    const acao = getAction("archive_conversation")!;
+
+    const ate = await acao.postponeUntil!(ctx(b.admin, CONTEXTO_DO_LEAD), {});
+
+    expect(ate, "arquivar com o turno em curso derruba o turno e deixa o cliente sem resposta").not.toBeNull();
+    const espera = new Date(ate!).getTime() - Date.now();
+    expect(espera).toBeGreaterThan(10_000);
+    expect(espera).toBeLessThanOrEqual(20_000);
+  });
+
+  it("a espera DIZ o motivo dela na Atividade — não a janela de envio", () => {
+    // `ActionExecutor.espera`: sem isto o motor gravaria `fora_da_janela_de_envio`
+    // para uma espera que não tem nada a ver com número/janela.
+    expect(getAction("archive_conversation")!.espera).toMatchObject({ reason: "turno_em_curso" });
+  });
+
+  it("sem job em curso, não adia — arquiva na hora", async () => {
+    const b = banco([CONVERSA_ABERTA], {
+      jobs: [{ ...JOB_EM_CURSO, status: "done" }, { ...JOB_EM_CURSO, id: "job-2", status: "failed" }],
+    });
+
+    const ate = await getAction("archive_conversation")!.postponeUntil!(ctx(b.admin, CONTEXTO_DO_LEAD), {});
+
+    expect(ate).toBeNull();
+  });
+
+  it("CONTROLE: job em curso de OUTRO contato não segura o arquivamento", async () => {
+    const b = banco([CONVERSA_ABERTA], {
+      jobs: [{ ...JOB_EM_CURSO, contact_id: "outro-contato" }],
+    });
+
+    const ate = await getAction("archive_conversation")!.postponeUntil!(ctx(b.admin, CONTEXTO_DO_LEAD), {});
+
+    expect(ate).toBeNull();
+  });
+
+  it("CONTROLE: sem conversa, não há espera — o pulo é dito pelo execute", async () => {
+    const b = banco([], { jobs: [JOB_EM_CURSO] });
+
+    expect(await getAction("archive_conversation")!.postponeUntil!(ctx(b.admin, CONTEXTO_DO_LEAD), {})).toBeNull();
+  });
+
+  it("falha ao ler a fila NÃO arquiva às cegas — o evento volta pela escada do dreno", async () => {
+    const b = banco([CONVERSA_ABERTA], { jobs: [JOB_EM_CURSO], falhaNaFila: true });
+
+    await expect(
+      getAction("archive_conversation")!.postponeUntil!(ctx(b.admin, CONTEXTO_DO_LEAD), {}),
+    ).rejects.toMatchObject({ code: "57014" });
+    expect(b.linhas[0]!.status).toBe("open");
+    expect(b.rpcs).toHaveLength(0);
   });
 });

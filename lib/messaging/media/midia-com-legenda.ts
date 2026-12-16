@@ -10,8 +10,10 @@
  *
  * ═══ Por que o tipo sai do MIME e, sem MIME, da EXTENSÃO URL ═══
  *
- * O campo do editor é uma URL (o upload pela tela é fatia seguinte), e a URL
- * raramente carrega o MIME. Sem uma pista do tipo, o envio teria de escolher
+ * O campo do editor aceita uma URL e, desde a #5277, também o ARQUIVO subido
+ * pela tela (que o envio assina em `lib/followup/midia-do-passo.ts`): nos dois
+ * casos o que chega aqui é uma URL, e ela raramente carrega o MIME. Sem uma
+ * pista do tipo, o envio teria de escolher
  * entre dois erros — mandar tudo como `octet-stream` (o que o WhatsApp entrega
  * como arquivo genérico, não como imagem) ou mandar tudo como imagem (o que
  * quebra o PDF). A extensão é a pista que o operador já dá ao colar o link; o
@@ -55,7 +57,11 @@ const MIME_POR_EXTENSAO: Record<string, string> = {
   "3gp": "video/3gpp",
   mov: "video/quicktime",
   // áudio — `ogg`/`opus` é o que o WhatsApp usa como NOTA DE VOZ; os outros
-  // saem pela MESMA rota de nota de voz com conversão (o transporte converte).
+  // saem pela MESMA rota de nota de voz, e quem converte depende do canal: o
+  // transporte de QR converte no envio (`server-convert`), e nos canais que
+  // declaram `opus-only` o envio converte ANTES do envelope
+  // (`lib/messaging/media/nota-de-voz-por-url.ts`). O `wav-only` das redes
+  // sociais só aceita wav e NÃO passa por essa conversão.
   ogg: "audio/ogg",
   opus: "audio/ogg",
   mp3: "audio/mpeg",

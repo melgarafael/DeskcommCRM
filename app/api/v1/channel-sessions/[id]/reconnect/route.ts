@@ -29,6 +29,14 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  * tem sessão no transporte para parar e subir — `waha_session_name` é NULL nele
  * por CHECK. Reiniciar não é a operação dele; trocar a credencial é.
  *
+ * Número RESTRITO pelo WhatsApp (timelock 463 / capping 475) é recusado com 409
+ * `numero_restrito` e sem tocar o transporte (#5892). Reiniciar a sessão não
+ * desfaz a restrição, o número restrito PERDE os dispositivos conectados e o
+ * WAHA recomenda não reiniciar durante o bloqueio: o que a tela oferece como
+ * socorro era o que piorava o quadro (38 reconexões num mês numa instalação
+ * real). Quem reconecta mesmo assim manda `confirmar_restrito: true`, e a
+ * auditoria registra a escolha.
+ *
  * Admin only. organization_id vem da sessão — nunca do path/body.
  */
 import { randomUUID } from "node:crypto";
@@ -37,6 +45,7 @@ import { z } from "zod";
 
 import { assertWahaConnectionIdle, ChannelConnectionError, renomearSessaoParaOTeto } from "@/lib/channels/connect-waha";
 import { lerGuardarHistorico } from "@/lib/channels/acervo-do-historico";
+import { ProxyRecusadoError, resolverProxyDaConexao } from "@/lib/channels/proxy-de-saida";
 import { nomeDaSessaoCabeNoWaha, podeRenomearSessaoDoWaha } from "@/lib/channels/nome-da-sessao";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sincronizarRecebimentoDeGrupos } from "@/lib/grupos/sincronizar-filtro";
@@ -47,6 +56,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import { ARCHIVED_AT, queryTolerantToMissingArchived } from "@/lib/channels/archived";
 import { createClient } from "@/lib/supabase/server";
 import { getWahaClient, wahaFriendlyError } from "@/lib/waha/client";
+import { CODIGO_NUMERO_RESTRITO, restricaoQuePedeConfirmacao } from "@/lib/channels/restricao-na-reconexao";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { traduzirLimiteDoPlano } from "@/lib/cobranca/limites";
 import { logger } from "@/lib/logger";
@@ -54,7 +64,14 @@ import { scrubMessage } from "@/lib/sentry/scrub";
 
 export const dynamic = "force-dynamic";
 
-const reconnectSchema = z.object({ force: z.boolean().optional() });
+const reconnectSchema = z.object({
+  force: z.boolean().optional(),
+  /**
+   * `true` = o operador viu o aviso de número restrito e escolheu reconectar
+   * assim mesmo. Sem ele, número restrito é recusado com 409 (#5892).
+   */
+  confirmar_restrito: z.boolean().optional(),
+});
 
 /**
  * O WAHA já respondeu (stop/start), mas o CRM não conseguiu gravar o estado
@@ -86,6 +103,7 @@ export async function POST(
   }
   const parsedBody = reconnectSchema.safeParse(rawBody ?? {});
   const force = parsedBody.success ? (parsedBody.data.force ?? false) : false;
+  const confirmouRestricao = parsedBody.success ? parsedBody.data.confirmar_restrito === true : false;
 
   const authz = await requireRole("admin", {
     requestId,
@@ -109,13 +127,14 @@ export async function POST(
   // arquivado, e exigir a coluna aqui derrubaria a reconexão inteira — que é o
   // socorro de quem está com o número fora do ar.
   const { data: sessionRaw } = await queryTolerantToMissingArchived(
-    () => buscar(`id, waha_session_name, status, phone_number, metadata, ${ARCHIVED_AT}`),
-    () => buscar("id, waha_session_name, status, phone_number, metadata"),
+    () => buscar(`id, waha_session_name, status, status_reason, phone_number, metadata, ${ARCHIVED_AT}`),
+    () => buscar("id, waha_session_name, status, status_reason, phone_number, metadata"),
   );
   const session = sessionRaw as {
     id: string;
     waha_session_name: string | null;
     status?: string | null;
+    status_reason?: string | null;
     phone_number?: string | null;
     archived_at?: string | null;
     metadata?: Record<string, unknown> | null;
@@ -141,6 +160,24 @@ export async function POST(
       t("Este canal é o oficial (API da plataforma): ele não tem sessão de WhatsApp para reiniciar. Se parou de entregar, atualize a credencial na tela do canal oficial."),
       422,
       { requestId },
+    );
+  }
+
+  // Número RESTRITO (#5892): reiniciar a sessão não desfaz a restrição, e o
+  // número restrito perde os dispositivos conectados — o clique de socorro é o
+  // que piora o quadro. Recusa ANTES de tocar o transporte; quem confirmou na
+  // tela (`confirmar_restrito: true`) segue o caminho de sempre.
+  const restricao = restricaoQuePedeConfirmacao(session.status_reason, {
+    status: session.status,
+    confirmou: confirmouRestricao,
+    metadata: session.metadata,
+  });
+  if (restricao) {
+    return fail(
+      CODIGO_NUMERO_RESTRITO,
+      t("O WhatsApp restringiu este número para contatos novos: reconectar não desfaz a restrição e pode desconectar o aparelho de novo. Aguarde o prazo terminar."),
+      409,
+      { requestId, details: { ate: restricao.ate, codigo: restricao.codigo } },
     );
   }
 
@@ -193,6 +230,10 @@ export async function POST(
       if (limite) return fail(limite.code, limite.message, 409, { requestId, details: limite.details });
       return fail("internal_error", t("Não foi possível concluir a conexão. Tente novamente."), 500, { requestId });
     }
+    // Resolvido ANTES do stop: um proxy recusado na conferência de destino
+    // falha a reconexão com a sessão ainda como estava (ver o comentário do
+    // start, abaixo).
+    const proxy = await resolverProxyDaConexao(createAdminClient(), activeOrg.orgId, session.metadata);
     await waha.stopSession(nomeParaOTransporte);
     // Só no modo forçado: descartar a credencial é irreversível — obriga a
     // reescanear o QR mesmo que ela ainda estivesse boa.
@@ -201,9 +242,20 @@ export async function POST(
     // store (num número já pareado, guarda daqui em diante). Desligada, a
     // chamada é a de sempre, sem segundo argumento — e o store fica como o
     // canal o tem: só o PATCH /acervo desliga.
-    const opcoesAcervo = lerGuardarHistorico(session.metadata) ? { guardarHistorico: true } : undefined;
-    const remote = (await (opcoesAcervo
-      ? waha.startSession(nomeParaOTransporte, opcoesAcervo)
+    //
+    // O proxy de saída (#4916) entra na MESMA convergência: reconectar é ação
+    // explícita do operador, então o proxy resolvido (número, senão empresa)
+    // pode ser aplicado agora. Sem proxy configurado, nada é passado e a
+    // sessão continua exatamente como estava — inclusive um proxy posto à mão
+    // no painel do canal, que o CRM não tem o direito de apagar. A exceção é o
+    // proxy que o próprio CRM gravou e alguém removeu: aí vem `null` e a
+    // sessão volta a sair pelo IP da instalação (ver PROXY_REMOVIDO).
+    const opcoes = {
+      ...(lerGuardarHistorico(session.metadata) ? { guardarHistorico: true } : {}),
+      ...(proxy !== undefined ? { proxy } : {}),
+    };
+    const remote = (await (Object.keys(opcoes).length
+      ? waha.startSession(nomeParaOTransporte, opcoes)
       : waha.startSession(nomeParaOTransporte))) as { status?: string };
     const nextStatus = remote.status ?? "STARTING";
     const patch = { status: nextStatus, status_reason: null, last_status_change_at: new Date().toISOString(), consecutive_health_fails: 0 };
@@ -249,12 +301,20 @@ export async function POST(
       resourceType: "channel_session",
       resourceId: id,
       requestId,
-      metadata: { waha_session_name: nomeParaOTransporte, force },
+      metadata: {
+        waha_session_name: nomeParaOTransporte,
+        force,
+        // A escolha do operador fica registrada: reconectar um número restrito
+        // é uma decisão dele, e a auditoria é onde ela aparece depois (#5892).
+        ...(confirmouRestricao ? { confirmou_restricao: true } : {}),
+      },
     });
 
     return ok({ id, status: nextStatus, force }, { requestId });
   } catch (err) {
     if (err instanceof ChannelConnectionError) return fail(err.code, "Uma conexão está em andamento. Aguarde e tente novamente.", err.status, { requestId });
+    // Recusado antes do stop: a sessão segue como estava, sem marcar FAILED.
+    if (err instanceof ProxyRecusadoError) return fail("validation_failed", err.message, 422, { requestId });
     await supabase.from("channel_sessions").update({ status: "FAILED", status_reason: "connection_repair_required", last_status_change_at: new Date().toISOString() })
       .eq("organization_id", activeOrg.orgId).eq("id", id);
     // Item 3 da issue é decisão de produto e fica de fora: a marcação FAILED

@@ -64,6 +64,8 @@ const duble = vi.hoisted(() => {
     eq(coluna: string, valor: unknown): Cadeia;
     is(coluna: string, valor: unknown): Cadeia;
     in(coluna: string, valores: readonly unknown[]): Cadeia;
+    order(coluna: string, opcoes?: { ascending?: boolean; nullsFirst?: boolean }): Cadeia;
+    range(de: number, ate: number): Cadeia;
     limit(n: number): Cadeia;
     insert(payload?: unknown): Cadeia;
     update(payload?: unknown): Cadeia;
@@ -86,6 +88,11 @@ const duble = vi.hoisted(() => {
         eq: () => cadeia,
         is: () => cadeia,
         in: () => cadeia,
+        // A fila da vez (#5722): a varredura ordena e pagina. O dublê devolve o
+        // mesmo lote em todo recorte, e a rota para quando a página não traz
+        // linha nova — o que mantém o caso valendo para uma rodada só.
+        order: () => cadeia,
+        range: () => cadeia,
         limit: () => cadeia,
         insert(payload?: unknown) {
           estado.ops.push({ tabela, op: "insert", payload });

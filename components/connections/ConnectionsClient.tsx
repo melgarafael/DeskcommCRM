@@ -30,6 +30,8 @@ import { AntiBanSheet } from "./AntiBanSheet";
 import { GruposSheet } from "./GruposSheet";
 import { PairingOptions } from "./PairingOptions";
 import { ChannelAcervo } from "./ChannelAcervo";
+import { ProxyDoNumero } from "./ProxyDoNumero";
+import { ProxyPadraoDaEmpresa } from "./ProxyPadraoDaEmpresa";
 import { ChannelHistorico } from "./ChannelHistorico";
 import { ChannelAiAccess } from "./ChannelAiAccess";
 import { ChannelAparelhoIgnorado } from "./ChannelAparelhoIgnorado";
@@ -64,9 +66,13 @@ import { canalDesativado } from "@/lib/channels/desativado";
 import { lerEstadoDoCanal } from "@/lib/channels/estado";
 import { fonteDeTemplates } from "@/lib/channels/templates-fonte";
 import { useT } from "@/hooks/i18n/useT";
+import type { AceiteDoRiscoNoQrNaTela } from "@/lib/instalacao/aceite-do-risco-no-qr";
 import { AgendaDePausa } from "@/components/connections/AgendaDePausa";
 import { RenomearConexao } from "./RenomearConexao";
 import { DefeitoDoNumero, numeroComDefeito } from "./DefeitoDoNumero";
+import { DialogoDeNumeroRestrito } from "./DialogoDeNumeroRestrito";
+import { ConfirmarPausaDoCanal } from "./ConfirmarPausaDoCanal";
+import { CODIGO_NUMERO_RESTRITO } from "@/lib/channels/restricao-na-reconexao";
 
 type Variant = "success" | "warning" | "error" | "neutral";
 
@@ -105,6 +111,35 @@ function mostrarErroDeConexao(
     return;
   }
   toast.error(errMsg(err, fallback, t));
+}
+
+/**
+ * A chamada de reconexão, com ou sem a confirmação de número restrito (#5892).
+ *
+ * Vive fora do componente porque a confirmação do diálogo precisa dela: um
+ * `useCallback` que chamasse a si mesmo para repetir com `confirmar_restrito`
+ * cai no `react-hooks/immutability`, e a recursão não é necessária — é a mesma
+ * rota, com um campo a mais no corpo.
+ */
+async function reconectarCanal(id: string, confirmouRestricao: boolean): Promise<void> {
+  await apiClient.post(
+    `/api/v1/channel-sessions/${id}/reconnect`,
+    confirmouRestricao ? { confirmar_restrito: true } : {},
+  );
+}
+
+/**
+ * «Este erro é a recusa de reconectar um número restrito?» — e, se for, o prazo
+ * que ela trouxe (#5892).
+ *
+ * A decisão é pelo `code`, nunca pelo texto: a mensagem chega traduzida pelo
+ * idioma do operador. `ate` é o que a rota sabe; `null` é "não medido" e o
+ * diálogo simplesmente não mostra data.
+ */
+function restricaoDoErro(err: unknown): { ate: string | null } | null {
+  if (!(err instanceof ApiError) || err.code !== CODIGO_NUMERO_RESTRITO) return null;
+  const ate = err.details?.ate;
+  return { ate: typeof ate === "string" ? ate : null };
 }
 
 /**
@@ -232,8 +267,10 @@ export function ConnectionsClient({
   wahaConfigured,
   qrInicial,
   aoFecharQrInicial,
+  aceiteDoRiscoNoQr,
 }: {
   wahaConfigured: boolean;
+  aceiteDoRiscoNoQr?: AceiteDoRiscoNoQrNaTela;
   /**
    * Sessão que chega pedindo QR pela URL (`/app/connections?qr=<id>`), vinda da
    * faixa de conexão caída. Abre o diálogo de pareamento direto, sem passar
@@ -280,6 +317,14 @@ export function ConnectionsClient({
   const [antiBanId, setAntiBanId] = useState<string | null>(null);
   const [gruposId, setGruposId] = useState<string | null>(null);
   const [toDelete, setToDelete] = useState<ChannelSession | null>(null);
+  /** Canal esperando a confirmação de pausa (#6217). Retomar não passa por aqui. */
+  const [pausaParaConfirmar, setPausaParaConfirmar] = useState<ChannelSession | null>(null);
+  /** Recusa por número restrito (#5892): o que a rota disse e o que confirmar refaz. */
+  const [restricaoPendente, setRestricaoPendente] = useState<{
+    ate: string | null;
+    confirmar: () => Promise<void>;
+  } | null>(null);
+  const [confirmandoRestricao, setConfirmandoRestricao] = useState(false);
   const pacingItems = usePacingKnobs().data?.items ?? [];
 
   // A mesma lista que a tela desenha é a que a ação em lote comanda: filtrar
@@ -351,14 +396,32 @@ export function ConnectionsClient({
   // ninguém pegar o celular. O modo que DESCARTA a credencial custa um
   // reescaneamento e por isso não é oferecido aqui — ele mora em `forcePair`, na
   // tela do QR, que só aparece depois que o modo suave falhou.
+  //
+  // Número restrito (#5892) muda o desfecho ANTES de tocar o transporte: a rota
+  // responde 409 `numero_restrito`, e a tela abre o diálogo em vez do toast. Só
+  // «Reconectar mesmo assim» repete a chamada com `confirmar_restrito: true`.
   const handleReconnect = useCallback(
-    async (c: ChannelSession) => {
+    async (c: ChannelSession, confirmouRestricao = false) => {
       setBusyId(c.id);
       try {
-        await apiClient.post(`/api/v1/channel-sessions/${c.id}/reconnect`, {});
+        await reconectarCanal(c.id, confirmouRestricao);
         invalidate();
         setQr({ sessionId: c.id, title: `${t("Reconectar")} ${channelLabel(c, t)}` });
       } catch (err) {
+        const restricao = restricaoDoErro(err);
+        // Confirmou e a rota recusou de novo (instalação antiga, corrida com a
+        // sonda): não reabre o diálogo — o toast diz o que houve.
+        if (restricao && !confirmouRestricao) {
+          setRestricaoPendente({
+            ate: restricao.ate,
+            confirmar: async () => {
+              await reconectarCanal(c.id, true);
+              invalidate();
+              setQr({ sessionId: c.id, title: `${t("Reconectar")} ${channelLabel(c, t)}` });
+            },
+          });
+          return;
+        }
         mostrarErroDeConexao(err, "Não foi possível reconectar.", t);
       } finally {
         setBusyId(null);
@@ -366,6 +429,25 @@ export function ConnectionsClient({
     },
     [invalidate, t],
   );
+
+  /**
+   * «Reconectar mesmo assim»: repete a ação recusada com `confirmar_restrito`.
+   * O diálogo fecha em qualquer desfecho — o erro volta pelo toast, não por um
+   * segundo diálogo.
+   */
+  const confirmarRestricao = useCallback(async () => {
+    if (!restricaoPendente) return;
+    setConfirmandoRestricao(true);
+    try {
+      await restricaoPendente.confirmar();
+      setRestricaoPendente(null);
+    } catch (err) {
+      setRestricaoPendente(null);
+      mostrarErroDeConexao(err, "Não foi possível reconectar.", t);
+    } finally {
+      setConfirmandoRestricao(false);
+    }
+  }, [restricaoPendente, t]);
 
   const forcePair = useCallback(
     async (sessionId: string) => {
@@ -618,6 +700,11 @@ export function ConnectionsClient({
         </div>
       )}
 
+      {/* #4916: o padrão da EMPRESA fica no topo da aba por QR, e cada cartão
+          abaixo tem o proxy próprio. A régua é a mesma (`resolverProxyDeSaida`):
+          número, senão empresa, senão nada. */}
+      <ProxyPadraoDaEmpresa />
+
       {isLoading ? (
         <p className="text-sm text-muted-foreground">{t("Carregando conexões…")}</p>
       ) : isError ? (
@@ -734,6 +821,7 @@ export function ConnectionsClient({
                     de prometer que o contato entra no funil (#5142). */}
                 <FunilDeEntradaDoCartao channelId={c.id} />
                 {dependeDoTransporte(c) && <ChannelAcervo channelId={c.id} />}
+                {dependeDoTransporte(c) && <ProxyDoNumero channelId={c.id} status={c.status} />}
                 {dependeDoTransporte(c) && <ChannelHistorico channelId={c.id} />}
                 <p className="text-xs text-muted-foreground">{t(!policy ? "Consulte os responsáveis em Atendimento." : policy.mode === "legacy_unconfigured" ? "Usa todos os atendentes elegíveis da organização." : policy.mode === "restricted_empty" ? "Ninguém configurado — as conversas ficarão na fila." : "Somente as pessoas selecionadas recebem este número.")}</p>
                 <div className="mt-auto flex flex-wrap gap-2">
@@ -802,7 +890,9 @@ export function ConnectionsClient({
                         ? `${t("Retomar")} ${channelLabel(c, t)}`
                         : `${t("Pausar")} ${channelLabel(c, t)}`
                     }
-                    onClick={() => void handleToggleDisabled(c)}
+                    onClick={() =>
+                      pausado ? void handleToggleDisabled(c) : setPausaParaConfirmar(c)
+                    }
                   >
                     {busyId === c.id ? (
                       <CircleNotch size={14} className="animate-spin" aria-hidden />
@@ -865,16 +955,39 @@ export function ConnectionsClient({
         />
       )}
 
+      {pausaParaConfirmar && (
+        <ConfirmarPausaDoCanal
+          aberto
+          nomeDoCanal={channelLabel(pausaParaConfirmar, t)}
+          ocupado={busyId === pausaParaConfirmar.id}
+          onCancelar={() => setPausaParaConfirmar(null)}
+          onConfirmar={() => {
+            const alvo = pausaParaConfirmar;
+            setPausaParaConfirmar(null);
+            void handleToggleDisabled(alvo);
+          }}
+        />
+      )}
+
       {qr && (
         <QrDialog
           sessionId={qr.sessionId}
           title={qr.title}
           wahaConfigured={wahaConfigured}
+          aceiteDoRiscoNoQr={aceiteDoRiscoNoQr}
           onClose={fecharQr}
           onConnected={handleConnected}
           onForcePair={forcePair}
         />
       )}
+
+      <DialogoDeNumeroRestrito
+        aberto={restricaoPendente !== null}
+        ate={restricaoPendente?.ate ?? null}
+        ocupado={confirmandoRestricao}
+        onEsperar={() => setRestricaoPendente(null)}
+        onConfirmar={() => void confirmarRestricao()}
+      />
     </div>
   );
 }
@@ -1052,6 +1165,7 @@ function QrDialog({
   sessionId,
   title,
   wahaConfigured,
+  aceiteDoRiscoNoQr,
   onClose,
   onConnected,
   onForcePair,
@@ -1059,6 +1173,7 @@ function QrDialog({
   sessionId: string;
   title: string;
   wahaConfigured: boolean;
+  aceiteDoRiscoNoQr?: AceiteDoRiscoNoQrNaTela;
   onClose: () => void;
   onConnected: () => void;
   onForcePair: (sessionId: string) => Promise<void>;
@@ -1131,7 +1246,7 @@ function QrDialog({
         </DialogHeader>
         <div className="flex min-h-[16rem] flex-col items-center justify-center gap-3 py-2">
           {status === "SCAN_QR_CODE" ? (
-            <PairingOptions key={sessionId} sessionId={sessionId} qr={
+            <PairingOptions key={sessionId} sessionId={sessionId} aceiteDoRiscoNoQr={aceiteDoRiscoNoQr} onCancelar={onClose} qr={
             // Sem `key={tick}`: trocar só o src reaproveita o mesmo <img>, e o
             // browser segura o frame anterior até decodificar o novo. Remontar o
             // elemento a cada refresh é o que causaria o flash branco.

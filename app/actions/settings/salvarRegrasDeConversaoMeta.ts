@@ -18,7 +18,12 @@ import { audit } from "@/lib/audit";
 import { loadAuthUser, mfaEmDivida, resolveActiveOrg } from "@/lib/auth/server";
 import { podeAdministrarEmpresa } from "@/lib/auth/pode-administrar-empresa";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { eventoDaEtapaMeta, VALORES_DE_EVENTO_DA_META } from "@/lib/conversoes/regras-meta";
+import {
+  ehEventoDaPagina,
+  eventoDaEtapaMeta,
+  VALORES_DE_EVENTO_DA_META,
+  VALORES_DE_EVENTO_DA_PAGINA,
+} from "@/lib/conversoes/regras-meta";
 import {
   ERRO_EXIGIDO_NAO_ENVIADO,
   ERRO_IDENTIFICADOR_DESCONHECIDO,
@@ -51,6 +56,9 @@ const regraSchema = z.object({
   stage_id: z.uuid(),
   enabled: z.boolean(),
   meta_event: z.enum(VALORES_DE_EVENTO_DA_META),
+  // #5190 — evento opcional desta etapa apenas para quem veio pela página do
+  // anúncio. Ausente preserva o valor gravado; `null` limpa.
+  meta_event_da_pagina: z.enum(VALORES_DE_EVENTO_DA_PAGINA).nullable().optional(),
   // #5391 — quais identificadores do contato esta etapa pede. Ausente é o
   // padrão (`["ph"]`), que é exatamente o payload de antes da issue.
   identificadores: z.unknown().optional(),
@@ -160,7 +168,7 @@ export async function salvarRegrasDeConversaoMeta(
 
   const { data: existentes, error: erroLeitura } = await admin
     .from("meta_ads_conversion_rules")
-    .select("stage_id, event_name, identificadores, identificadores_exigidos")
+    .select("stage_id, event_name, meta_event_da_pagina, identificadores, identificadores_exigidos")
     .eq("organization_id", orgId);
   if (erroLeitura) return { ok: false, error: "erro_ao_gravar" };
   const existentePorEtapa = new Map(
@@ -168,6 +176,7 @@ export async function salvarRegrasDeConversaoMeta(
       (existentes ?? []) as Array<{
         stage_id: string;
         event_name: string;
+        meta_event_da_pagina?: unknown;
         identificadores: unknown;
         identificadores_exigidos: unknown;
       }>
@@ -179,6 +188,12 @@ export async function salvarRegrasDeConversaoMeta(
     .filter((r) => r.enabled || existentePorEtapa.has(r.stage_id))
     .map((r) => {
       const antes = existentePorEtapa.get(r.stage_id);
+      const metaEventDaPagina =
+        r.meta_event_da_pagina === undefined
+          ? ehEventoDaPagina(antes?.meta_event_da_pagina)
+            ? antes.meta_event_da_pagina
+            : null
+          : r.meta_event_da_pagina;
       const identificadores =
         r.identificadores === null || r.identificadores === undefined
           ? identificadoresDaColuna("meta", antes?.identificadores)
@@ -188,6 +203,7 @@ export async function salvarRegrasDeConversaoMeta(
         stage_id: r.stage_id,
         event_name: antes?.event_name ?? eventoDaEtapaMeta(r.stage_id),
         meta_event: r.meta_event,
+        meta_event_da_pagina: metaEventDaPagina,
         enabled: r.enabled,
         // Ausente na chamada = o que já estava gravado (regra desligada preserva),
         // senão o padrão de hoje. `identificadoresPorEtapa` já normalizou.
@@ -254,6 +270,9 @@ export async function salvarRegrasDeConversaoMeta(
     metadata: {
       ligadas: ligadas.length,
       desligadas: regras.length - ligadas.length + sumidas.length,
+      meta_event_da_pagina: Object.fromEntries(
+        linhas.map((l) => [l.stage_id, l.meta_event_da_pagina]),
+      ),
     },
   });
 

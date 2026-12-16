@@ -136,23 +136,40 @@ function comoObjeto(rawBody: string): Record<string, unknown> | null {
   }
 }
 
+interface EntregaRecusada {
+  sessao: MetaWebhookSession;
+  token: string;
+  rawBody: string;
+  headers: Headers;
+  requestId: string;
+}
+
 /**
  * Arquiva a recusa e avisa a Central. Nunca lança — ver o cabeçalho.
  */
 export async function registrarRecusaDoWebhookMeta(
   admin: SupabaseClient,
-  entrada: {
-    sessao: MetaWebhookSession;
-    token: string;
-    rawBody: string;
-    headers: Headers;
+  entrada: EntregaRecusada & {
     /** Nomes dos campos recusados — o VALOR recusado é dado de cliente e não vai para o arquivo. */
     campos: readonly string[];
-    requestId: string;
   },
 ): Promise<RecusaRegistradaDoWebhookMeta> {
-  const id = idDaEntrega(entrada.sessao.organizationId, entrada.token, entrada.rawBody);
   const motivo = `${MOTIVO_DO_CONTRATO_VIOLADO}: ${entrada.campos.join(", ")}`;
+  const arquivada = await arquivarEntregaDaMeta(admin, entrada, motivo);
+  const aviso = await abrirAvisoDaRecusa(admin, entrada.sessao.organizationId);
+  return { ...arquivada, aviso };
+}
+
+/**
+ * Guarda o corpo cru de uma entrega que respondeu 200 sem entrar: a Meta não a
+ * manda de novo, então esta linha é a única cópia. Nunca lança.
+ */
+export async function arquivarEntregaDaMeta(
+  admin: SupabaseClient,
+  entrada: EntregaRecusada,
+  motivo: string,
+): Promise<Pick<RecusaRegistradaDoWebhookMeta, "logId" | "arquivo">> {
+  const id = idDaEntrega(entrada.sessao.organizationId, entrada.token, entrada.rawBody);
 
   let arquivo: RecusaRegistradaDoWebhookMeta["arquivo"] = "falhou";
   try {
@@ -172,12 +189,13 @@ export async function registrarRecusaDoWebhookMeta(
         // A assinatura CONFERIU (a rota só chega aqui depois do HMAC): `false`
         // aqui mandaria quem investiga procurar um segredo errado que não existe.
         valid_signature: true,
-        // Sem `event_type` de provedor: o payload não chegou a ser classificado,
-        // e inventar um nome seria mentir sobre o fio.
+        // Sem `event_type` de provedor: a entrega é um lote, e o payload recusado
+        // pelo contrato nem chegou a ser classificado — inventar um nome seria
+        // mentir sobre o fio.
         event_type: null,
         external_id: null,
         status: "error",
-        error_message: motivo,
+        error_message: motivo.slice(0, 500),
         attempts: 0,
       })
       .select("id")
@@ -187,6 +205,21 @@ export async function registrarRecusaDoWebhookMeta(
       arquivo = "novo";
     } else if (error.code === "23505") {
       arquivo = "ja_existia";
+      // A entrega com mensagem recebida já nasce arquivada como `received`
+      // (`arquivarEntregaAceita`, #6301), com este mesmo id. A falha permanente
+      // fecha essa linha como erro, com o motivo: tentar de novo não muda nada.
+      const { error: erroAoFechar } = await admin
+        .from("webhook_events_log")
+        .update({ status: "error", error_message: motivo.slice(0, 500), processed_at: new Date().toISOString() })
+        .eq("id", id)
+        .eq("status", "received");
+      if (erroAoFechar) {
+        logger.error("[meta.webhook] não consegui fechar a entrega aceita como erro", {
+          request_id: entrada.requestId,
+          log_id: id,
+          detail: erroAoFechar.message.slice(0, 160),
+        });
+      }
     } else {
       // Falha que não é dedup: o corpo cru é justamente o que se queria guardar,
       // então isso vai para o log com força (o aviso abaixo ainda é tentado).
@@ -204,8 +237,46 @@ export async function registrarRecusaDoWebhookMeta(
     });
   }
 
-  const aviso = await abrirAvisoDaRecusa(admin, entrada.sessao.organizationId);
-  return { logId: id, arquivo, aviso };
+  return { logId: id, arquivo };
+}
+
+/**
+ * Arquiva ANTES de processar a entrega que traz mensagem recebida (#6301), com o
+ * mesmo id derivado do corpo: a reentrega da Meta cai na MESMA linha. A linha
+ * nasce `received` e aceita (a assinatura já conferiu), e quem a fecha é a
+ * entrega que terminou os efeitos; a que ficar aberta, o `webhook-replay`
+ * retoma. Devolve o id, ou `null` quando o banco recusou: aí a entrega segue
+ * como antes, sem a rede de segurança.
+ */
+export async function arquivarEntregaAceita(
+  admin: SupabaseClient,
+  entrada: EntregaRecusada,
+): Promise<string | null> {
+  const id = idDaEntrega(entrada.sessao.organizationId, entrada.token, entrada.rawBody);
+  const { error } = await admin.from("webhook_events_log").insert({
+    id,
+    organization_id: entrada.sessao.organizationId,
+    channel_session_id: entrada.sessao.id,
+    provider: CHANNEL_PROVIDER_META,
+    webhook_path_token: entrada.token,
+    http_method: "POST",
+    headers: cabecalhosSeguros(entrada.headers),
+    raw_body: entrada.rawBody,
+    payload_parsed: comoObjeto(entrada.rawBody),
+    signature_header: entrada.headers.get("x-hub-signature-256"),
+    valid_signature: true,
+    event_type: null,
+    external_id: null,
+    status: "received",
+    attempts: 0,
+  });
+  if (!error || error.code === "23505") return id;
+  logger.error("[meta.webhook] entrega aceita não arquivada: sem retomada se o processo cair", {
+    request_id: entrada.requestId,
+    log_id: id,
+    detail: error.message.slice(0, 160),
+  });
+  return null;
 }
 
 /**

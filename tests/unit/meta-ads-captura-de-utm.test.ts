@@ -49,13 +49,17 @@ vi.mock("@/lib/supabase/admin", () => ({
 }));
 
 import { GET } from "@/app/api/v1/anuncios/meta/[org]/route";
+import { logger } from "@/lib/logger";
 import { casarClickRef } from "@/lib/plataformas-de-anuncio/meta/captura-de-clique";
 import { textoSemRef } from "@/lib/plataformas-de-anuncio/pagina-de-captura";
 
-const chamar = (query: string) =>
+const chamar = (
+  query: string,
+  headers: Record<string, string> = { "x-forwarded-for": "192.0.2.7" },
+) =>
   GET(
     new NextRequest(`https://crm.example/api/v1/anuncios/meta/acme${query}`, {
-      headers: { "x-forwarded-for": "203.0.113.7" },
+      headers,
     }),
     { params: Promise.resolve({ org: "acme" }) },
   );
@@ -155,6 +159,172 @@ describe("GET /api/v1/anuncios/meta/[org]", () => {
     expect(resposta.headers.get("Retry-After")).toBe("60");
     expect(estado.inserts).toHaveLength(0);
   });
+
+  it("guarda fbc e fbp válidos em query_raw, mantendo utm só com chaves de campanha (#5391)", async () => {
+    const fbc = `fb.1.1700000000123.IwZXh0bgNhZW0_${"A".repeat(220)}`;
+    const fbp = "fb.1.1700000000123.1098115397";
+    const resposta = await chamar(
+      `${UTM_COMPLETA}&fbc=${encodeURIComponent(fbc)}&fbp=${encodeURIComponent(fbp)}&nome=Privado`,
+    );
+
+    expect(resposta.status).toBe(302);
+    expect(estado.inserts).toHaveLength(1);
+    const linha = estado.inserts[0]!;
+    expect(linha.utm).toEqual({
+      utm_source: "meta",
+      utm_campaign: "black-friday",
+      utm_adset: "mulheres-25-34",
+      utm_ad: "video-depoimento-v3",
+    });
+    expect(linha.query_raw).toEqual({
+      utm_source: "meta",
+      utm_campaign: "black-friday",
+      utm_adset: "mulheres-25-34",
+      utm_ad: "video-depoimento-v3",
+      fbc,
+      fbp,
+    });
+  });
+
+  it("descarta fbc/fbp inválidos sem cortar e segue com o clique (#5391)", async () => {
+    const fbcAcimaDoTeto = `fb.1.1700000000123.${"a".repeat(513)}`;
+    const resposta = await chamar(
+      `${UTM_COMPLETA}&fbc=${encodeURIComponent(fbcAcimaDoTeto)}&fbp=${encodeURIComponent("fb.1.1700000000123.abc")}`,
+    );
+
+    expect(resposta.status).toBe(302);
+    expect(estado.inserts).toHaveLength(1);
+    expect(estado.inserts[0]?.utm).not.toHaveProperty("fbc");
+    expect(estado.inserts[0]?.utm).not.toHaveProperty("fbp");
+    expect(estado.inserts[0]?.query_raw).not.toHaveProperty("fbc");
+    expect(estado.inserts[0]?.query_raw).not.toHaveProperty("fbp");
+  });
+
+  it("hit só com fbc/fbp e sem UTM continua sem ref e não grava linha vazia", async () => {
+    const resposta = await chamar(
+      "?fbc=fb.1.1700000000123.IwSintetico&fbp=fb.1.1700000000123.1098115397",
+    );
+
+    expect(resposta.status).toBe(302);
+    expect(decodeURIComponent(resposta.headers.get("location") ?? "")).not.toContain("[ref:");
+    expect(estado.inserts).toHaveLength(0);
+  });
+
+  it("grava IPv4, IPv6 e navegador válidos no INSERT do clique (K5)", async () => {
+    const ua = "NavegadorSintetico/1.0 (Linux; Teste)";
+
+    const rV4 = await chamar(UTM_COMPLETA, {
+      "x-forwarded-for": "192.0.2.15, 198.51.100.1",
+      "user-agent": `  ${ua}  `,
+    });
+    expect(rV4.status).toBe(302);
+    expect(estado.inserts[0]?.client_ip_address).toBe("192.0.2.15");
+    expect(estado.inserts[0]?.client_user_agent).toBe(ua);
+
+    const rV6 = await chamar(UTM_COMPLETA, {
+      "x-forwarded-for": "2001:db8::42",
+      "user-agent": ua,
+    });
+    expect(rV6.status).toBe(302);
+    expect(estado.inserts[1]?.client_ip_address).toBe("2001:db8::42");
+    expect(estado.inserts[1]?.client_user_agent).toBe(ua);
+
+    const rV4Mapeado = await chamar(UTM_COMPLETA, {
+      "x-forwarded-for": "::ffff:192.0.2.5",
+      "user-agent": ua,
+    });
+    expect(rV4Mapeado.status).toBe(302);
+    expect(estado.inserts[2]?.client_ip_address).toBe("::ffff:192.0.2.5");
+  });
+
+  it("erro no INSERT do clique loga só codigo, nunca detalhe/error.message com o valor do inet (K9)", async () => {
+    const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {});
+    estado.erroDoInsert = {
+      code: "22P02",
+      message: 'invalid input syntax for type inet: "192.0.2.77"',
+    };
+
+    const resposta = await chamar(UTM_COMPLETA, {
+      "x-forwarded-for": "192.0.2.77",
+      "user-agent": "NavegadorSintetico/1.0 (K9)",
+    });
+
+    expect(resposta.status).toBe(302);
+    expect(errorSpy).toHaveBeenCalledWith(
+      "[plataformas-de-anuncio.captura-de-clique] insert falhou",
+      {
+        tabela: "meta_ads_click_refs",
+        organizationId: "org-a",
+        codigo: "22P02",
+      },
+    );
+    const tudoLogado = JSON.stringify(errorSpy.mock.calls);
+    expect(tudoLogado).not.toContain("192.0.2.77");
+    expect(tudoLogado).not.toContain("invalid input syntax");
+    expect(tudoLogado).not.toContain("NavegadorSintetico");
+    errorSpy.mockRestore();
+  });
+
+  it("descarta IP com zona (%), CIDR (/), lixo e navegador inválido para null sem quebrar o clique (K5)", async () => {
+    const casosIp = ["fe80::1%eth0", "192.0.2.0/24", "2001:db8::/32", "nao-e-ip"];
+    for (const ipRuim of casosIp) {
+      const resposta = await chamar(UTM_COMPLETA, {
+        "x-forwarded-for": ipRuim,
+        "user-agent": "a".repeat(513),
+      });
+      expect(resposta.status).toBe(302);
+      const linha = estado.inserts.at(-1)!;
+      expect(linha.client_ip_address).toBeNull();
+      expect(linha.client_user_agent).toBeNull();
+    }
+
+    const rUaInvalido = await chamar(UTM_COMPLETA, {
+      "x-forwarded-for": "192.0.2.19",
+      "user-agent": "Nav/1.0\x7F",
+    });
+    expect(rUaInvalido.status).toBe(302);
+    expect(estado.inserts.at(-1)?.client_ip_address).toBe("192.0.2.19");
+    expect(estado.inserts.at(-1)?.client_user_agent).toBeNull();
+  });
+
+  it("U23: caminho feliz da captura nunca loga IP, navegador, fbc ou fbp em nenhum nível de log (K9)", async () => {
+    const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {});
+    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {});
+    const debugSpy = vi.spyOn(logger, "debug").mockImplementation(() => {});
+    try {
+      const ip = "192.0.2.23";
+      const ua = "NavegadorSintetico/1.0 (U23Meta)";
+      const fbc = "fb.1.1700000000123.IwSinteticoU23";
+      const fbp = "fb.1.1700000000123.2323232323";
+
+      const resposta = await chamar(`${UTM_COMPLETA}&fbc=${fbc}&fbp=${fbp}`, {
+        "x-forwarded-for": ip,
+        "user-agent": ua,
+      });
+
+      expect(resposta.status).toBe(302);
+      expect(estado.inserts).toHaveLength(1);
+      expect(estado.inserts[0]?.client_ip_address).toBe(ip);
+      expect(estado.inserts[0]?.client_user_agent).toBe(ua);
+
+      const tudoLogado = JSON.stringify([
+        ...infoSpy.mock.calls,
+        ...warnSpy.mock.calls,
+        ...errorSpy.mock.calls,
+        ...debugSpy.mock.calls,
+      ]);
+      expect(tudoLogado).not.toContain(ip);
+      expect(tudoLogado).not.toContain(ua);
+      expect(tudoLogado).not.toContain(fbc);
+      expect(tudoLogado).not.toContain(fbp);
+    } finally {
+      infoSpy.mockRestore();
+      warnSpy.mockRestore();
+      errorSpy.mockRestore();
+      debugSpy.mockRestore();
+    }
+  });
 });
 
 describe("textoSemRef", () => {
@@ -226,6 +396,91 @@ describe("casarClickRef (Meta)", () => {
   it("linha sem UTM não vira atribuição", async () => {
     const casado = await casarClickRef(adminQueDevolve({ utm: {} }) as never, ORG, "K7M2P9", CONTATO);
     expect(casado).toBeNull();
+  });
+
+  it("lê query_raw e devolve só fbc/fbp válidos em cookiesDoPixel, sem espalhar o resto (#5391)", async () => {
+    const fbc = "fb.1.1700000000123.IwSinteticoCasado";
+    const fbp = "fb.1.1700000000123.1098115397";
+    let colunasSelecionadas = "";
+    const construtor = {
+      update: () => construtor,
+      eq: () => construtor,
+      is: () => construtor,
+      select: (colunas: string) => {
+        colunasSelecionadas = colunas;
+        return construtor;
+      },
+      maybeSingle: async () => ({
+        data: {
+          utm: { utm_campaign: "black-friday" },
+          created_at: "2026-11-20T12:00:00.000Z",
+          query_raw: {
+            fbc,
+            fbp,
+            nome: "NaoPodeVazar",
+            email: "privado@exemplo.invalid",
+          },
+        },
+        error: null,
+      }),
+    };
+    const casado = await casarClickRef({ from: () => construtor } as never, ORG, "K7M2P9", CONTATO);
+
+    expect(colunasSelecionadas).toContain("query_raw");
+    expect(casado).toEqual({
+      utm: { utm_campaign: "black-friday" },
+      criadoEm: "2026-11-20T12:00:00.000Z",
+      cookiesDoPixel: { fbc, fbp },
+    });
+  });
+
+  it("ignora fbc/fbp inválidos presentes em query_raw antigo ou corrompido", async () => {
+    const admin = adminQueDevolve({
+      utm: { utm_campaign: "black-friday" },
+      created_at: "2026-11-20T12:00:00.000Z",
+      query_raw: { fbc: "invalido", fbp: "fb.1.1700000000123.abc", segredo: "nao-passa" },
+    });
+    const casado = await casarClickRef(admin as never, ORG, "K7M2P9", CONTATO);
+    expect(casado).toEqual({
+      utm: { utm_campaign: "black-friday" },
+      criadoEm: "2026-11-20T12:00:00.000Z",
+    });
+  });
+
+  it("não pede nem devolve IP ou navegador do clique (K6)", async () => {
+    let colunasSelecionadas = "";
+    const construtor = {
+      update: () => construtor,
+      eq: () => construtor,
+      is: () => construtor,
+      select: (colunas: string) => {
+        colunasSelecionadas = colunas;
+        return construtor;
+      },
+      maybeSingle: async () => ({
+        data: {
+          utm: { utm_campaign: "black-friday" },
+          created_at: "2026-11-20T12:00:00.000Z",
+          client_ip_address: "192.0.2.55",
+          client_user_agent: "NavegadorSintetico/1.0",
+          query_raw: {
+            client_ip_address: "192.0.2.55",
+            client_user_agent: "NavegadorSintetico/1.0",
+          },
+        },
+        error: null,
+      }),
+    };
+    const casado = await casarClickRef({ from: () => construtor } as never, ORG, "K7M2P9", CONTATO);
+
+    expect(colunasSelecionadas).not.toContain("client_ip_address");
+    expect(colunasSelecionadas).not.toContain("client_user_agent");
+    expect(casado).toEqual({
+      utm: { utm_campaign: "black-friday" },
+      criadoEm: "2026-11-20T12:00:00.000Z",
+    });
+    expect(JSON.stringify(casado)).not.toContain("192.0.2.55");
+    expect(JSON.stringify(casado)).not.toContain("NavegadorSintetico/1.0");
   });
 });
 

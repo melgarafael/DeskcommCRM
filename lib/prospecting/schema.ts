@@ -11,6 +11,7 @@ import {
   TAMANHO_MAXIMO_DO_TEXTO_DA_SAIDA,
 } from "@/lib/prospecting/rodape-de-saida";
 import { normalizarTags, TAMANHO_MAXIMO_DA_TAG } from "@/lib/contacts/tag-normalizada";
+import { areaDaBuscaSchema } from "./area-da-busca";
 import { janelaDaCampanhaSchema } from "./janela-da-campanha";
 
 /**
@@ -289,6 +290,9 @@ export const searchSchema = z
     // NOVA (que grava as duas chaves); campanha antiga, sem a chave, não gera prévia.
     avaliar_site: z.boolean().default(true),
     gerar_previa: z.boolean().default(true),
+    // Ponto no mapa + raio (`area-da-busca.ts`). Opcional: sem ela, a busca é pelo
+    // texto de `location`, como sempre. Provedor que não aceita área recusa a busca.
+    area: areaDaBuscaSchema.optional(),
   })
   .strict();
 export const prospectingInputSchema = z.discriminatedUnion("action", [

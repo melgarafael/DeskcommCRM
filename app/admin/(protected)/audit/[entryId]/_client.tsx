@@ -140,14 +140,13 @@ export function AuditDetailClient({ entryId }: AuditDetailClientProps) {
           {/* Extra entry fields */}
           <div className="rounded-md border p-4 space-y-2 text-sm">
             <Row label={t("ID da requisição")} value={entry.request_id ?? "—"} mono />
-            <Row label="Resource Type" value={entry.resource_type ?? "—"} />
-            <Row label="Resource ID" value={entry.resource_id ?? "—"} mono />
-            <Row label="Bypassed RLS" value={entry.bypassed_rls ? t("Sim") : t("Não")} />
-            <Row label="Actor IP" value={entry.actor_ip ?? "—"} mono />
+            <Row label={t("Tipo de recurso")} value={entry.resource_type ?? "—"} />
+            <Row label={t("ID do recurso")} value={entry.resource_id ?? "—"} mono />
+            <Row label={t("Ignorou o RLS")} value={entry.bypassed_rls ? t("Sim") : t("Não")} />
+            <Row label={t("IP de quem fez")} value={entry.actor_ip ?? "—"} mono />
             <Row
-              label="User Agent"
+              label={t("Navegador")}
               value={entry.actor_user_agent ?? "—"}
-              truncate
             />
           </div>
         </div>
@@ -159,8 +158,8 @@ export function AuditDetailClient({ entryId }: AuditDetailClientProps) {
             <h2 className="text-sm font-medium">{t("Quem fez")}</h2>
             {actor ? (
               <div className="space-y-1 text-sm">
-                <Row label="User ID" value={actor.id} mono />
-                <Row label="Email" value={maskEmail(actor.email)} />
+                <Row label={t("ID do usuário")} value={actor.id} mono />
+                <Row label={t("E-mail")} value={maskEmail(actor.email)} />
               </div>
             ) : (
               <p className="text-sm text-muted-foreground">

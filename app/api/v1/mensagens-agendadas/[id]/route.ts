@@ -21,6 +21,7 @@ import {
   proximoScheduledAtDaEdicao,
   regraDoCorpo,
 } from "@/lib/agendamento-mensagem/schema";
+import { isMediaPathOwnedBy } from "@/lib/messaging/media/upload-validation";
 
 export const dynamic = "force-dynamic";
 
@@ -32,17 +33,27 @@ function semEnvioEmCurso(): string {
   return `claimed_until.is.null,claimed_until.lt.${new Date().toISOString()}`;
 }
 
+type StoredSchedule = {
+  conversation_id: string | null;
+  scheduled_at: string;
+  recorrencia: string;
+  inicio_local: string | null;
+  termino_local: string | null;
+  intervalo_dias: number | null;
+  tz: string | null;
+};
+
 /** O agendamento existe, é desta organização e a sessão enxerga a conversa dele? */
-async function visivelPelaSessao(id: string, orgId: string): Promise<boolean | "erro"> {
+async function agendamentoVisivel(id: string, orgId: string): Promise<StoredSchedule | "erro" | null> {
   const sessao = await createClient();
   const { data, error } = await sessao
     .from("mensagens_agendadas")
-    .select("id")
+    .select("conversation_id, scheduled_at, recorrencia, inicio_local, termino_local, intervalo_dias, tz")
     .eq("id", id)
     .eq("organization_id", orgId)
     .maybeSingle();
   if (error) return "erro";
-  return data !== null;
+  return data;
 }
 
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }): Promise<Response> {
@@ -71,18 +82,45 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       ? fail("validation_failed", "Esta repetição já terminou. Ajuste a data de término.", 422, { requestId, details: { motivo: proxima.motivo } })
       : fail("validation_failed", "Escolha um horário no futuro.", 422, { requestId, details: { motivo: proxima.motivo } });
   }
-  const scheduledAt = proxima.scheduledAt;
 
   const orgId = auth.org.orgId;
-  const visivel = await visivelPelaSessao(id, orgId);
+  const visivel = await agendamentoVisivel(id, orgId);
   if (visivel === "erro") return fail("internal_error", "Erro ao ler o agendamento.", 500, { requestId });
   if (!visivel) return fail("not_found", "Agendamento não encontrado, já terminado ou saindo agora.", 404, { requestId });
+
+  // Mesma régua do envio, conferida aqui: o anexo tem de ser um arquivo da
+  // conversa DESTE agendamento. Sem isto, um caminho de outra conversa entraria
+  // na linha e só falharia no horário, longe de quem editou.
+  if (v.media_storage_path && !isMediaPathOwnedBy(v.media_storage_path, orgId, visivel.conversation_id ?? "")) {
+    return fail("validation_failed", "O anexo não é desta conversa.", 422, {
+      requestId,
+      details: { motivo: "invalid_media_path" },
+    });
+  }
+
+  // Editing the text must not rewind a series that already processed a skipped
+  // local time under the previous daylight saving rules.
+  const sameSeries =
+    v.recorrencia !== "nenhuma" &&
+    v.recorrencia === visivel.recorrencia &&
+    v.inicio_local === visivel.inicio_local &&
+    (v.termino_local ?? null) === visivel.termino_local &&
+    (v.recorrencia !== "a_cada_n_dias" || v.intervalo_dias === visivel.intervalo_dias) &&
+    v.tz === visivel.tz;
+  const scheduledAt =
+    sameSeries && Date.parse(visivel.scheduled_at) > Date.parse(proxima.scheduledAt)
+      ? visivel.scheduled_at
+      : proxima.scheduledAt;
 
   const { data, error } = await createAdminClient()
     .from("mensagens_agendadas")
     .update({
       title: v.title ?? null,
       body: v.body,
+      media_storage_path: v.media_storage_path ?? null,
+      media_filename: v.media_filename ?? null,
+      media_mime: v.media_mime ?? null,
+      media_size_bytes: v.media_size_bytes ?? null,
       scheduled_at: scheduledAt,
       recorrencia: v.recorrencia,
       intervalo_dias: v.recorrencia === "a_cada_n_dias" ? (v.intervalo_dias ?? null) : null,
@@ -95,6 +133,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     .eq("id", id)
     .eq("organization_id", orgId)
     .eq("status", "agendada")
+    .eq("scheduled_at", visivel.scheduled_at)
     .or(semEnvioEmCurso())
     .select("id, scheduled_at, status")
     .maybeSingle();
@@ -123,7 +162,7 @@ export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: str
   if (!z.uuid().safeParse(id).success) return fail("validation_failed", "id inválido.", 422, { requestId });
 
   const orgId = auth.org.orgId;
-  const visivel = await visivelPelaSessao(id, orgId);
+  const visivel = await agendamentoVisivel(id, orgId);
   if (visivel === "erro") return fail("internal_error", "Erro ao ler o agendamento.", 500, { requestId });
   if (!visivel) return fail("not_found", "Agendamento não encontrado, já terminado ou saindo agora.", 404, { requestId });
 

@@ -5,6 +5,7 @@ import type { JobClaim } from './queue/claim';
 // régua única (`lib/messaging/media/midia-com-legenda.ts`) — e é `import type`
 // para este contrato continuar puro, sem dependência de runtime.
 import type { TipoDeMidiaComLegenda } from '@/lib/messaging/media/midia-com-legenda';
+import type { TipoDaMidiaEnviada } from '@/lib/messaging/media/enviar-como';
 /**
  * Contrato agnóstico de canal (F2-25; blueprint risco nº 1 + veredito executivo).
  *
@@ -101,7 +102,14 @@ export interface ChannelSendInput {
         /** Nome do documento para o cliente; ausente = o basename do arquivo. */
         filename?: string;
       }
-    | { url: string; mime: string; type: TipoDeMidiaComLegenda };
+    | {
+        url: string;
+        mime: string;
+        /** `sticker` só quando o passo pediu figurinha (`aplicarEnviarComo`). */
+        type: TipoDaMidiaEnviada;
+        /** Vídeo como nota de vídeo (o "vídeo bolinha"); o canal decide se honra. */
+        comoNotaDeVideo?: true;
+      };
   /**
    * O material da empresa que ESTA mensagem carrega (#4129), quando houver.
    *
@@ -111,6 +119,19 @@ export interface ChannelSendInput {
    * ainda envia a mensagem — degrada, não quebra.
    */
   materialId?: string;
+  /**
+   * A mensagem que ESTA resposta CITA (#4880, ponto 2) — o NOSSO id
+   * (`messages.id`), não o do provider.
+   *
+   * Quem traduz para o id que a plataforma conhece é o handler de mensagens
+   * (`reply_to_message_id` → `citada.external_id` → `replyToExternalId`), pela
+   * mesma divisão do `OutboundEnvelope`: o runtime não conhece vocabulário de
+   * canal e o adapter não lê banco.
+   *
+   * OPCIONAL pela mesma razão de `template`/`voz`/`materialId`: ausente = envio
+   * idêntico ao de hoje, e canal cujo adapter não lê a citação envia solto.
+   */
+  replyToMessageId?: string;
 }
 
 /**

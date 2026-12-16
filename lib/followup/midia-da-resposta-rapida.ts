@@ -36,12 +36,14 @@
  * sendo a régua única do Inbox (`lib/inbox/resposta-rapida.ts`), importada, não
  * recopiada.
  */
+import { midiaAceitaLegenda, type TipoDaMidiaEnviada } from "@/lib/messaging/media/enviar-como";
 import { lerRespostaRapidaGravada } from "@/lib/inbox/resposta-rapida";
 import type { TipoDeMidiaComLegenda } from "@/lib/messaging/media/midia-com-legenda";
 import {
   BUCKET_DAS_MIDIAS,
   MAXIMO_DE_MIDIAS,
   ehMidiaDeAudio,
+  ehMidiaDeVideo,
   mimeDaMidia,
   midiaPertenceAoTemplate,
   type MidiaDeTemplate,
@@ -59,7 +61,14 @@ export const VALIDADE_DA_URL_DA_MIDIA_DA_RESPOSTA_RAPIDA_S = 60 * 60 * 24;
  * tipo é o MESMO vocabulário do passo com mídia (#2734/#2972), para o
  * `ChannelSendInput.media` receber o valor sem conversão.
  */
-export type MidiaDoPasso = { url: string; type: TipoDeMidiaComLegenda; mime: string };
+export type MidiaDoPasso = {
+  url: string;
+  /** `sticker` só no passo que pediu figurinha (`aplicarEnviarComo`). */
+  type: TipoDaMidiaEnviada;
+  mime: string;
+  /** Vídeo como nota de vídeo — sem legenda, como o áudio. */
+  comoNotaDeVideo?: true;
+};
 
 /** Assina um caminho do bucket privado; `null` = o arquivo não está lá. */
 export type AssinadorDeMidiaDaResposta = (caminho: string) => Promise<string | null>;
@@ -75,7 +84,7 @@ export const MOTIVO_MIDIA_DA_RESPOSTA_FORA_DO_MODELO =
   "A mídia da Resposta rápida aponta para um arquivo que não pertence a ela. Abra a Resposta rápida, envie o arquivo de novo e escolha-a no passo outra vez.";
 
 export const MOTIVO_ARQUIVO_DA_RESPOSTA_SUMIU =
-  "O arquivo da Resposta rápida não está mais no Storage desta instalação — a imagem ou o áudio não pôde ser preparado, e o texto não sai sozinho no lugar dela.";
+  "O arquivo da Resposta rápida não está mais no Storage desta instalação — a imagem, o vídeo ou o áudio não pôde ser preparado, e o texto não sai sozinho no lugar dele.";
 
 /**
  * A coluna `midias` é `jsonb` gravável pelo PostgREST: quem LÊ confere, como em
@@ -145,7 +154,9 @@ export async function prepararMidiasDaRespostaRapida(
     midias.push({
       url: assinada.trim(),
       // O tipo sai do CAMINHO, nunca do `media_mime` da linha (regra da #2833).
-      type: ehMidiaDeAudio(entrada) ? "audio" : "image",
+      // O vídeo MP4 (#5277) é o terceiro tipo: sem este ramo ele sairia como
+      // `image` e o canal recusaria — ou pior, tentaria enviá-lo como foto.
+      type: ehMidiaDeAudio(entrada) ? "audio" : ehMidiaDeVideo(entrada) ? "video" : "image",
       mime: mimeDaMidia(entrada.storage_path),
     });
   }
@@ -178,7 +189,8 @@ export function bolhasDoPasso(
   textoAntesDoAudio = false,
 ): BolhaDoPasso[] {
   if (midias.length === 0) return [{ body: texto }];
-  const indiceDaLegenda = midias.findIndex((midia) => midia.type !== "audio");
+  // Áudio, figurinha e nota de vídeo não levam legenda (`midiaAceitaLegenda`).
+  const indiceDaLegenda = midias.findIndex((midia) => midiaAceitaLegenda(midia));
   if (indiceDaLegenda === -1 && !textoAntesDoAudio) {
     return midias.map((media, indice) => ({ body: indice === 0 ? texto : "", media }));
   }

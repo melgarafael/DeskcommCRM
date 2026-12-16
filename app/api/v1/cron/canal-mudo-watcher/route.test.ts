@@ -31,10 +31,34 @@ interface Capturado {
   resolucoes: Array<{ patch: Record<string, unknown>; filtros: Array<[string, unknown]> }>;
 }
 
+/**
+ * O estado de atendimento do canal (#4909, saída 2): as versões publicadas, os
+ * agentes donos delas e os roteadores. Vazio é o mundo de antes desta fatia —
+ * nenhum agente, nenhum roteador.
+ */
+interface Mundo {
+  versoes?: Array<Record<string, unknown>>;
+  agentes?: Array<Record<string, unknown>>;
+  roteadores?: Array<Record<string, unknown>>;
+  /** Simula a leitura que falha (banco fora, coluna ausente). */
+  quebra?: boolean;
+}
+
+/** A consulta de leitura dos dublês: `select().eq().in()` devolve as linhas. */
+function leitura(linhas: Array<Record<string, unknown>>) {
+  const c: Record<string, unknown> = {
+    select: () => c,
+    eq: () => c,
+    in: async () => ({ data: linhas, error: null }),
+  };
+  return c;
+}
+
 function admin(
   canais: Array<Record<string, unknown>>,
   abertos: Array<{ id: string; ref_id: string | null }>,
   cap: Capturado,
+  mundo: Mundo = {},
 ) {
   return {
     from(tabela: string) {
@@ -45,6 +69,16 @@ function admin(
           limit: async () => ({ data: canais, error: null }),
         };
         return c;
+      }
+      if (tabela === "ai_agent_versions" || tabela === "ai_agents" || tabela === "ai_routers") {
+        if (mundo.quebra) throw new Error("leitura do atendimento indisponível");
+        return leitura(
+          tabela === "ai_agent_versions"
+            ? (mundo.versoes ?? [])
+            : tabela === "ai_agents"
+              ? (mundo.agentes ?? [])
+              : (mundo.roteadores ?? []),
+        );
       }
       // agent_inbox_items
       return {
@@ -119,7 +153,8 @@ describe("canal-mudo-watcher", () => {
       ref_id: CANAL,
     });
     // O corpo diz a SAÍDA, não só o diagnóstico: quem lê precisa saber o que fazer.
-    expect(String(cap.avisos[0]!.body)).toMatch(/Conexões/);
+    // Sem agente no canal (o mundo vazio abaixo), a saída é ligar um agente.
+    expect(String(cap.avisos[0]!.body)).toMatch(/IA › Agentes/);
   });
 
   it("não abre um segundo aviso enquanto o primeiro está aberto", async () => {
@@ -261,6 +296,14 @@ describe("canal-mudo-watcher", () => {
         ],
         [],
         cap,
+        // Com agente no ar, a saída é a de sempre — é este o caso em que
+        // "autorize os números de teste" resolve, e a frase não pode mudar.
+        {
+          versoes: [{ id: "v1", agent_id: "a1", channel_session_id: CANAL, status: "published" }],
+          agentes: [
+            { id: "a1", archived_at: null, paused_at: null, published_version_id: "v1" },
+          ],
+        },
       ) as never,
     );
 
@@ -287,7 +330,9 @@ describe("canal-mudo-watcher", () => {
 
     const corpo = String(cap.avisos[0]!.body);
     expect(corpo).toMatch(/nenhuma conta de teste autorizada/);
-    expect(corpo).toMatch(/autorize as contas de teste/);
+    // Sem agente, a saída é a de ligar agente — mas o vocabulário da lista
+    // continua sendo o de CONTA, que é o campo que esta conexão tem.
+    expect(corpo).toMatch(/autorizar contas de teste/);
     expect(corpo).not.toMatch(/número/);
   });
 
@@ -313,6 +358,142 @@ describe("canal-mudo-watcher", () => {
 
     expect(String(cap.resolucoes[0]!.patch.body)).toMatch(/ganhou conta de teste autorizada/);
     expect(String(cap.resolucoes[0]!.patch.body)).not.toMatch(/número/);
+  });
+
+  // #4909, saída 2: quem lê precisa saber QUAL bloqueio existe. "Autorize os
+  // números de teste" é clique errado quando não há agente publicado no canal.
+  it("agente publicado e pausado: o corpo nomeia o agente e manda retomá-lo", async () => {
+    const cap = vazio();
+    vi.mocked(createAdminClient).mockReturnValue(
+      admin([canalMudo({ display_name: "instagram · loja" })], [], cap, {
+        versoes: [{ id: "v1", agent_id: "a1", channel_session_id: CANAL, status: "published" }],
+        agentes: [
+          {
+            id: "a1",
+            archived_at: null,
+            paused_at: "2026-12-01T00:00:00.000Z",
+            published_version_id: "v1",
+          },
+        ],
+      }) as never,
+    );
+
+    await GET(req());
+
+    const corpo = String(cap.avisos[0]!.body);
+    expect(corpo).toMatch(/está pausado/);
+    expect(corpo).toMatch(/IA › Agentes/);
+    // O diagnóstico de antes continua: o aviso não mente sobre o modo de teste.
+    expect(corpo).toContain("O canal «instagram · loja» está em modo de teste");
+  });
+
+  it("nenhum agente nem roteador: o corpo diz que falta agente, não testador", async () => {
+    const cap = vazio();
+    vi.mocked(createAdminClient).mockReturnValue(admin([canalMudo()], [], cap) as never);
+
+    await GET(req());
+
+    const corpo = String(cap.avisos[0]!.body);
+    expect(corpo).toContain("Nenhum agente publicado atende este canal");
+    // A saída de "autorizar testador" NÃO pode aparecer: é o clique errado
+    // quando não há quem responda (#4909).
+    expect(corpo).not.toMatch(/Em Conexões, autorize/);
+  });
+
+  // #4909, o defeito inteiro numa asserção: o aviso tem de dizer QUAL canal e
+  // QUAL clique resolve. Um Instagram em modo de teste, sem agente e ao lado de
+  // um WhatsApp que responde: sem o nome e com "autorize os números", o
+  // operador mexe no canal principal e o aviso continua verdadeiro.
+  it("canal sem agente: o título nomeia o canal e o corpo manda ligar um agente", async () => {
+    const cap = vazio();
+    vi.mocked(createAdminClient).mockReturnValue(
+      admin([canalMudo({ display_name: "instagram · loja" })], [], cap) as never,
+    );
+
+    await GET(req());
+
+    const aviso = cap.avisos[0]!;
+    expect(aviso.title).toBe(
+      "O canal «instagram · loja» está em modo de teste — a IA não responde ninguém nele",
+    );
+    const corpo = String(aviso.body);
+    expect(corpo).toContain("O canal «instagram · loja» está em modo de teste");
+    expect(corpo).toContain("Nenhum agente publicado atende este canal");
+    expect(corpo).toContain("publique a versão");
+    expect(corpo).not.toMatch(/Em Conexões, autorize/);
+  });
+
+  it("roteador existente e inativo: o corpo manda ligar o roteador", async () => {
+    const cap = vazio();
+    vi.mocked(createAdminClient).mockReturnValue(
+      admin([canalMudo()], [], cap, {
+        roteadores: [{ channel_session_id: CANAL, is_active: false }],
+      }) as never,
+    );
+
+    await GET(req());
+
+    const corpo = String(cap.avisos[0]!.body);
+    expect(corpo).toMatch(/roteador deste canal está inativo/);
+    expect(corpo).toMatch(/IA › Roteadores/);
+  });
+
+  it("canal com agente no ar: o corpo é o de antes, sem alarme de agente", async () => {
+    // A régua das saídas 1 e 3 não muda quando está tudo ligado: nada de frase
+    // nova, nada de mandar procurar agente em canal que já responde.
+    const cap = vazio();
+    vi.mocked(createAdminClient).mockReturnValue(
+      admin([canalMudo({ display_name: "WhatsApp loja" })], [], cap, {
+        versoes: [{ id: "v1", agent_id: "a1", channel_session_id: CANAL, status: "published" }],
+        agentes: [
+          { id: "a1", archived_at: null, paused_at: null, published_version_id: "v1" },
+        ],
+      }) as never,
+    );
+
+    await GET(req());
+
+    const corpo = String(cap.avisos[0]!.body);
+    expect(corpo).not.toMatch(/Nenhum agente|pausado|roteador/i);
+    expect(corpo).toContain(
+      "O canal «WhatsApp loja» está em modo de teste e não tem nenhum número autorizado",
+    );
+  });
+
+  it("canal social sem agente fala em CONTAS de teste, não em números", async () => {
+    const cap = vazio();
+    vi.mocked(createAdminClient).mockReturnValue(
+      admin(
+        [
+          canalMudo({
+            metadata: { ai_gate: "allowlist", social_platform: "instagram", ai_test_phone_numbers: [] },
+          }),
+        ],
+        [],
+        cap,
+      ) as never,
+    );
+
+    await GET(req());
+
+    const corpo = String(cap.avisos[0]!.body);
+    expect(corpo).toContain("Nenhum agente publicado atende este canal");
+    expect(corpo).not.toMatch(/número/i);
+  });
+
+  it("leitura do atendimento que falha NÃO derruba a rodada: vale a régua de antes", async () => {
+    // Um deploy com a tabela nova fora, ou o banco recusando a consulta, não
+    // pode calar o aviso que já existia — o motivo novo é aditivo.
+    const cap = vazio();
+    vi.mocked(createAdminClient).mockReturnValue(
+      admin([canalMudo()], [], cap, { quebra: true }) as never,
+    );
+
+    const r = await GET(req());
+
+    expect(r.status).toBe(200);
+    expect(cap.avisos).toHaveLength(1);
+    expect(String(cap.avisos[0]!.body)).not.toMatch(/Nenhum agente|pausado|roteador/i);
   });
 
   it("sem o segredo, 403 e não lê nada", async () => {

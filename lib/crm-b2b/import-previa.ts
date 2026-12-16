@@ -70,8 +70,13 @@ export interface LinhaClassificada {
   status: StatusDaLinha;
   /** A frase para quem lê o CSV; `null` na linha nova. */
   motivo: string | null;
+  /** Só na linha `invalida`: qual das três regras a derrubou. Alimenta o resumo da prévia. */
+  causa?: CausaDeInvalida;
   existente?: ExistenteNaBase;
 }
+
+/** As três regras que tornam uma linha `invalida` (a quarta forma de ficar de fora é `sem_telefone`). */
+export type CausaDeInvalida = "cnpj" | "telefone" | "vazia";
 
 export interface LinhaParaClassificar {
   rowNumber: number;
@@ -140,16 +145,29 @@ export function classificarLinhas(
     const { rowNumber, mapped } = linha;
     const celular = mapped.phone ? normalizePhoneBR(mapped.phone) : null;
     const cnpj = mapped.cnpj ? normalizeCnpj(mapped.cnpj) : null;
-    const descartar = (status: StatusDaLinha, motivo: string, existente?: ExistenteNaBase) => {
+    const descartar = (
+      status: StatusDaLinha,
+      motivo: string,
+      existente?: ExistenteNaBase,
+      causa?: CausaDeInvalida,
+    ) => {
       assinaturas[idx] = "";
-      saida.push({ rowNumber, status, motivo, ...(existente ? { existente } : {}) });
+      saida.push({
+        rowNumber,
+        status,
+        motivo,
+        ...(causa ? { causa } : {}),
+        ...(existente ? { existente } : {}),
+      });
     };
 
     // ── Linhas que nem chegam à comparação ───────────────────────────────────
-    if (mapped.cnpj.trim() && !cnpj) return descartar("invalida", MENSAGEM_DE_CNPJ_INVALIDO);
-    if (mapped.phone.trim() && !celular) return descartar("invalida", "Telefone inválido.");
+    if (mapped.cnpj.trim() && !cnpj) return descartar("invalida", MENSAGEM_DE_CNPJ_INVALIDO, undefined, "cnpj");
+    if (mapped.phone.trim() && !celular) return descartar("invalida", "Telefone inválido.", undefined, "telefone");
     const algumaCoisa = Object.values(mapped).some((v) => v.trim() !== "");
-    if (!algumaCoisa) return descartar("invalida", "Linha vazia — sem empresa, pessoa ou telefone.");
+    if (!algumaCoisa) {
+      return descartar("invalida", "Linha vazia — sem empresa, pessoa ou telefone.", undefined, "vazia");
+    }
     if (!celular) {
       // Só a linha de CONTATO/PESSOA exige telefone (decisão do mantenedor, doc 380, opção B).
       // A linha só de EMPRESA (sem pessoa e sem telefone) entra como sempre entrou: listas B2B de
@@ -254,6 +272,12 @@ export interface TotaisDaPrevia {
   repetidas: number;
   sem_telefone: number;
   invalidas: number;
+  /**
+   * De onde vêm as `invalidas`: 1.975 inválidas numa planilha de 1.999 linhas não diz
+   * se o problema é CNPJ, telefone ou linha em branco (o Excel exporta milhares).
+   * A soma dos três é `invalidas`.
+   */
+  invalidas_por_causa: Record<CausaDeInvalida, number>;
 }
 
 export function totaisDaPrevia(linhas: readonly LinhaClassificada[]): TotaisDaPrevia {
@@ -266,6 +290,7 @@ export function totaisDaPrevia(linhas: readonly LinhaClassificada[]): TotaisDaPr
     repetidas: 0,
     sem_telefone: 0,
     invalidas: 0,
+    invalidas_por_causa: { cnpj: 0, telefone: 0, vazia: 0 },
   };
   for (const l of linhas) {
     if (l.status === "nova") t.novas += 1;
@@ -274,7 +299,10 @@ export function totaisDaPrevia(linhas: readonly LinhaClassificada[]): TotaisDaPr
     else if (l.status === "conflito") t.conflitos += 1;
     else if (l.status === "repetida") t.repetidas += 1;
     else if (l.status === "sem_telefone") t.sem_telefone += 1;
-    else t.invalidas += 1;
+    else {
+      t.invalidas += 1;
+      if (l.causa) t.invalidas_por_causa[l.causa] += 1;
+    }
   }
   return t;
 }

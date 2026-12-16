@@ -51,6 +51,7 @@ vi.mock("@/lib/crypto/aes_gcm", () => ({
 import { generateObject } from "ai";
 
 import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
+import { costCents } from "@/lib/agent-engine/edge/llm/pricing";
 import { NIVEIS_DE_CLIMA } from "@/lib/ai/decisao/clima";
 import { registrarFalha } from "@/lib/ai/decisao/disjuntor";
 import { AVISOS_DOS_PEDIDOS } from "@/lib/ai/decisao/pedidos";
@@ -539,7 +540,11 @@ let chamadasAoJev: ChamadaAoJev[] = [];
  * Resposta no formato real da API (medido em 23/09/2026). `modelo` é a versão
  * que o fornecedor DIZ ter respondido — pode não ser a que pedimos.
  */
-function respostaDoJev(nivel: number, modelo = "jev-1.13.0"): Response {
+function respostaDoJev(
+  nivel: number,
+  modelo = "jev-1.13.0",
+  uso: { entrada?: number; saida?: number } = {},
+): Response {
   return new Response(
     JSON.stringify({
       model: modelo,
@@ -552,7 +557,7 @@ function respostaDoJev(nivel: number, modelo = "jev-1.13.0"): Response {
           probabilities: { "0": 0.91 },
         },
       },
-      usage: { input_tokens: 388, output_tokens: 18 },
+      usage: { input_tokens: uso.entrada ?? 388, output_tokens: uso.saida ?? 18 },
     }),
     { status: 200, headers: { "content-type": "application/json" } },
   );
@@ -657,6 +662,30 @@ describe("o Jev no worker de clima", () => {
     // A passagem para humano sabe que foi o Jev (D11).
     expect(alertas(rpcs)).toHaveLength(1);
     expect(alertas(rpcs)[0]!["p_payload"]).toMatchObject({ sentiment_score: 0, sentiment_engine: "jev" });
+  });
+
+  /**
+   * #5239 (letra b): o decisor escolhido pela instalação pode ser outro modelo
+   * (`./modelo`), e o Haiku 5.5 acima de 100 mil tokens de entrada custa 5× pela
+   * chamada inteira. Antes, este caminho gravava o preço de tabela puro e a
+   * linha de `llm_calls` ficava 5× abaixo da fatura.
+   */
+  it("decisor Haiku 5.5 acima de 100k: a linha de custo leva o degrau", async () => {
+    for (const [tokens, fator] of [
+      [100_000, 1],
+      [100_001, 5],
+    ] as const) {
+      fornecedor(async () => respostaDoJev(0, "claude-haiku-5-5", { entrada: tokens, saida: 1_000 }));
+      const { banco } = await rodar(jevLigado("decide"));
+      const linha = banco.llm_calls[0]!;
+      const base = costCents("claude-haiku-5-5", {
+        inputTokens: tokens,
+        outputTokens: 1_000,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+      })!;
+      expect(linha.cost_cents as number).toBeCloseTo(base * fator, 10);
+    }
   });
 
   /**

@@ -1,5 +1,5 @@
 "use client";
-import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api/client";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
@@ -42,41 +42,65 @@ export interface FollowupQueueRow {
   detail: string | null;
 }
 
+export type FollowupQueueOrderBy = "next_fire_at" | "status" | "flow";
+
 export interface FollowupQueueFilters {
-  status?: FollowupEnrollmentStatus;
+  /** Um status de enrollment, ou `live` — "Em andamento": o que ainda vai disparar, promessas agendadas incluídas. */
+  status?: FollowupEnrollmentStatus | "live";
   pointer_id?: string;
   q?: string;
+  /** Página numerada, a partir de 1. */
+  page?: number;
+  page_size?: number;
+  order_by?: FollowupQueueOrderBy;
+  order_dir?: "asc" | "desc";
 }
 
-interface ListResponse {
+export interface FollowupQueueMeta {
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+  has_more: boolean;
+  /** Ordem por status/fluxo com a fila acima do teto de leitura: cobre o recorte, não a fila inteira. */
+  ordem_parcial?: boolean;
+}
+
+export interface FollowupQueuePage {
   data: FollowupQueueRow[];
-  meta?: { cursor?: string | null; has_more?: boolean };
+  meta?: Partial<FollowupQueueMeta> & { cursor?: string | null };
 }
 
-const QUEUE_LIMIT = 20;
+export const FOLLOWUP_QUEUE_PAGE_SIZE = 20;
 
 export const followupQueueQueryKey = (filters: FollowupQueueFilters) =>
   ["followup", "queue", filters] as const;
 
+/**
+ * Uma página da fila (modo `page` da rota): total, páginas e ordem global. A
+ * página anterior fica na tela enquanto a próxima chega (`keepPreviousData`) —
+ * sem isso a tabela piscaria vazia a cada clique de página ou de ordenação.
+ */
 export function useFollowupQueue(filters: FollowupQueueFilters = {}) {
-  return useInfiniteQuery({
+  return useQuery({
     queryKey: followupQueueQueryKey(filters),
-    initialPageParam: undefined as string | undefined,
-    queryFn: async ({ pageParam }) => {
+    queryFn: async () => {
       const qs = new URLSearchParams();
       if (filters.status) qs.set("status", filters.status);
       if (filters.pointer_id) qs.set("pointer_id", filters.pointer_id);
       if (filters.q) qs.set("q", filters.q);
-      if (pageParam) qs.set("cursor", pageParam);
-      qs.set("limit", String(QUEUE_LIMIT));
+      qs.set("page", String(filters.page ?? 1));
+      qs.set("limit", String(filters.page_size ?? FOLLOWUP_QUEUE_PAGE_SIZE));
+      if (filters.order_by) qs.set("order_by", filters.order_by);
+      if (filters.order_dir) qs.set("order_dir", filters.order_dir);
       try {
-        return await apiClient.get<ListResponse>(`/api/v1/ai/followups/queue?${qs.toString()}`);
+        return await apiClient.get<FollowupQueuePage>(`/api/v1/ai/followups/queue?${qs.toString()}`);
       } catch (err) {
         showApiError(err);
         throw err;
       }
     },
-    getNextPageParam: (last) => (last.meta?.has_more && last.meta.cursor ? last.meta.cursor : undefined),
+    placeholderData: keepPreviousData,
     staleTime: 15_000,
   });
 }
