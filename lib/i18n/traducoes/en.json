@@ -15719,5 +15719,17 @@
   "Proxy padrão da empresa salvo. Vale para conexões novas e na próxima reconexão de cada número.": "Company default proxy saved. It takes effect for new connections and on each number's next reconnect.",
   "Não foi possível salvar o proxy padrão.": "Could not save the default proxy.",
   "Proxy padrão removido. Os números sem proxy próprio voltam a sair pelo IP desta instalação.": "Default proxy removed. Numbers without their own proxy will again exit through this instance's IP.",
-  "Não foi possível remover o proxy padrão.": "Could not remove the default proxy."
+  "Não foi possível remover o proxy padrão.": "Could not remove the default proxy.",
+  "Quem pode mexer na agenda dos colegas": "Who can change colleagues' calendars",
+  "Ninguém: cada atendente mexe só na própria agenda": "No one: each agent only changes their own calendar",
+  "Só os setores escolhidos": "Only the selected sectors",
+  "Setores que mexem na agenda de todos": "Sectors that can change everyone's calendar",
+  "Nenhum setor cadastrado em Equipe → Atendimento.": "No sector registered in Team → Support.",
+  "Escolha pelo menos um setor.": "Choose at least one sector.",
+  "Quem está liberado vê, cancela e remarca o compromisso de qualquer colega, e vê e mexe nas tarefas da equipe. Gerentes e administradores mexem em tudo em qualquer posição.": "Those with access can view, cancel, and reschedule any colleague's appointment, and view and edit the team's tasks. Managers and administrators can change everything in any position.",
+  "Todos: qualquer atendente mexe na agenda e nas tarefas de qualquer colega.": "All: any agent can change any colleague's calendar and tasks.",
+  "Ninguém: cada atendente mexe só na própria agenda, e a agenda e as tarefas seguem o que ele enxerga. Gerentes e administradores continuam mexendo em tudo.": "No one: each agent only changes their own calendar, and the calendar and tasks follow what they can see. Managers and administrators can still change everything.",
+  "Por setor: quem está num dos setores escolhidos mexe na agenda e nas tarefas de todos; quem está fora fica como em “Ninguém”. Gerentes e administradores continuam mexendo em tudo.": "By sector: anyone in one of the selected sectors can change everyone's calendar and tasks; anyone outside is treated as “No one”. Managers and administrators can still change everything.",
+  "Por setor: escolha pelo menos um setor para a regra valer.": "By sector: choose at least one sector for the rule to apply.",
+  "Fora de “Todos”, a agenda e as tarefas também seguem “O que cada atendente enxerga”: em “Só os seus” ou “Os seus, mais os que ainda não têm dono”, a pessoa vê e mexe só nos próprios compromissos e nas próprias tarefas, mais as que ela criou (e, no segundo modo, o que ainda não tem dono). Em “Todos veem tudo”, ela continua vendo tudo.": "Outside “All”, the calendar and tasks also follow “What each agent sees”: under “Only their own” or “Their own, plus the ones that don't have an owner yet”, the person can view and change only their own appointments and tasks, plus the ones they created (and, in the second mode, the ones that don't have an owner yet). Under “Everyone sees everything”, they continue to see everything."
 }
