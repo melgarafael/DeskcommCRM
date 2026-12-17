@@ -95823,7 +95823,7 @@ $$;
 revoke execute on function public.fn_honorarios_parcela_pagar(uuid, uuid, uuid, uuid) from public, anon;
 grant execute on function public.fn_honorarios_parcela_pagar(uuid, uuid, uuid, uuid) to authenticated;
 
--- ---- Índices das entradas por anúncio (migration 9744) ----
+-- ---- Índices das entradas por anúncio (migration 9748) ----
 -- manifest: Índices para a leitura de "Entradas por anúncio" (#6424): cliques por organização e data do clique, sem varrer o acervo inteiro.
 create index if not exists meta_ctwa_click_dispatches_org_captured_idx
   on public.meta_ctwa_click_dispatches (organization_id, captured_at desc);
