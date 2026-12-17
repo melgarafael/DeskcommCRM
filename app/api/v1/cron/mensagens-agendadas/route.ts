@@ -161,6 +161,9 @@ async function handle(req: NextRequest): Promise<Response> {
     let ag = (reservada?.[0] ?? null) as LinhaDevida | null;
     if (!ag) continue;
     resumo.processadas++;
+    // O id do claim não muda: as closures abaixo (batida, envio) capturam o valor,
+    // e o TypeScript não deixa um `let` reatribuído descer estreitado para elas.
+    const idDoClaim = ag.id;
 
     // A batida da trava (#6450): enquanto o envio roda, a trava se renova a si
     // mesma com compare-and-set no valor que este claim gravou. Se outra rodada
@@ -174,7 +177,7 @@ async function handle(req: NextRequest): Promise<Response> {
       const { data: renovada } = await admin
         .from("mensagens_agendadas")
         .update({ claimed_until: proxima })
-        .eq("id", ag.id)
+        .eq("id", idDoClaim)
         .eq("claimed_until", travaAtual)
         .eq("status", "agendada")
         .select("id");
@@ -256,6 +259,9 @@ async function handle(req: NextRequest): Promise<Response> {
             resumo.esperando++;
             continue;
           }
+          // O envio roda dentro da batida: captura a linha já estreitada para a
+          // closure — o envio vê exatamente a linha que este claim preparou.
+          const linhaDoEnvio = ag;
           const desfecho = await comLeaseVivo(
             {
               renovar: renovarTrava,
@@ -264,7 +270,7 @@ async function handle(req: NextRequest): Promise<Response> {
               log: logger,
               jobId: ag.id,
             },
-            () => encaminharAgendamento(admin, ag),
+            () => encaminharAgendamento(admin, linhaDoEnvio),
           );
           // Org parada no meio do envio: não grava desfecho. O agendamento fica como
           // estava e a rota volta a ele quando a org for operante de novo.
