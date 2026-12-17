@@ -169,6 +169,18 @@ interface Props {
    * uma variante — o defeito que o seletor veio evitar. O Inbox já diz a frase.
    */
   erroNoVocabulario?: boolean;
+  /**
+   * O texto mostrado quando ainda não há etiqueta escolhida. O padrão é o da
+   * ficha do contato; telas que reaproveitam o seletor (público de campanha)
+   * passam a própria frase.
+   */
+  textoVazio?: string;
+  /** Rótulo acessível do campo de busca e das sugestões. */
+  rotuloCampo?: string;
+  /** Texto de ajuda do campo de busca. */
+  placeholder?: string;
+  /** Teto de etiquetas da tela que monta o campo (padrão: o dos contatos). */
+  maximo?: number;
 }
 
 /** O teto de etiquetas por contato — o MESMO dos editores do produto. */
@@ -192,8 +204,13 @@ export function EtiquetasDoContato({
   encontradas,
   onDigitar,
   erroNoVocabulario = false,
+  textoVazio,
+  rotuloCampo,
+  placeholder,
+  maximo = MAXIMO_DE_ETIQUETAS,
 }: Props) {
   const t = useT();
+  const rotuloDoCampo = rotuloCampo ?? t("Adicionar etiqueta");
   const [draft, setDraft] = useState("");
   const cores = useCoresDasEtiquetas();
   // `null` = paleta fechada. O tom mostrado fica CONGELADO em `corInicial`:
@@ -225,7 +242,7 @@ export function EtiquetasDoContato({
   // O texto é NOVO quando não casa com nada conhecido nem com o que já está no
   // contato: é o único caso em que "criar" aparece (sem trava de papel neste PR).
   const textoNovo = digitou && !existente && !jaSelecionada;
-  const noTeto = value.length >= MAXIMO_DE_ETIQUETAS;
+  const noTeto = value.length >= maximo;
 
   /** A cor da etiqueta na chave canônica do mapa (`lower(btrim(tag))` no banco). */
   const corDe = (tag: string): string | null => cores[chaveDaEtiqueta(tag)] ?? null;
@@ -314,7 +331,7 @@ export function EtiquetasDoContato({
       <div className="flex flex-wrap gap-1">
         {value.length === 0 ? (
           <span className="text-xs text-muted-foreground">
-            {t("Nenhuma etiqueta neste contato.")}
+            {textoVazio ?? t("Nenhuma etiqueta neste contato.")}
           </span>
         ) : (
           value.map((tag) => (
@@ -357,11 +374,11 @@ export function EtiquetasDoContato({
           }
           if (e.key === "Escape") definirDraft("");
         }}
-        placeholder={t("Digite para buscar etiquetas…")}
+        placeholder={placeholder ?? t("Digite para buscar etiquetas…")}
         maxLength={TAMANHO_MAXIMO_DA_TAG}
         disabled={disabled || noTeto}
         autoComplete="off"
-        aria-label={t("Adicionar etiqueta")}
+        aria-label={rotuloDoCampo}
       />
 
       {/* A MESMA frase do editor do Inbox: falha de leitura não pode passar por
@@ -393,7 +410,7 @@ export function EtiquetasDoContato({
               tag={tag}
               role="button"
               tabIndex={0}
-              aria-label={`${t("Adicionar etiqueta")}: ${tag}`}
+              aria-label={`${rotuloDoCampo}: ${tag}`}
               aria-disabled={disabled || noTeto}
               data-testid={`sugestao-${chaveDeComparacaoDeEtiqueta(tag)}`}
               onClick={() => escolherSugestao(tag)}
