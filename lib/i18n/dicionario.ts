@@ -25863,6 +25863,21 @@ export const DICIONARIO: Traducoes = {
   "Este é o texto mostrado na tela de pareamento. A versão aceita fica guardada na auditoria (SHA-256), então mudar o texto depois não altera o que alguém já aceitou.": { es: "Este es el texto que se muestra en la pantalla de emparejamiento. La versión aceptada queda guardada en la auditoría (SHA-256), así que cambiar el texto después no altera lo que alguien ya aceptó." },
   "Aceite do risco salvo.": { es: "Aceptación del riesgo guardada." },
   "Salvar aceite do risco": { es: "Guardar aceptación del riesgo" },
+  // #6424 (fatia 1) — visão "Entradas por anúncio" em Leads por origem.
+  "Entradas por anúncio": { es: "Entradas por anuncio" },
+  "Cliques de anúncio que viraram conversa no período, pela data do clique. Contato novo e contato que já existia contam igual.": {
+    es: "Clics de anuncio que se convirtieron en conversación en el período, por la fecha del clic. El contacto nuevo y el contacto que ya existía cuentan igual.",
+  },
+  "Não foi possível carregar as entradas por anúncio.": { es: "No fue posible cargar las entradas por anuncio." },
+  "Data do clique": { es: "Fecha del clic" },
+  "já era contato": { es: "ya era contacto" },
+  "Campanha:": { es: "Campaña:" },
+  "Nenhum clique de anúncio virou conversa neste período.": {
+    es: "Ningún clic de anuncio se convirtió en conversación en este período.",
+  },
+  "A anonimização de um contato apaga os cliques dele; por isso um mês fechado pode diminuir.": {
+    es: "La anonimización de un contacto borra sus clics; por eso un mes cerrado puede disminuir.",
+  },
 };
 
 /**

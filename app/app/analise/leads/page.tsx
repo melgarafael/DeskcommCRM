@@ -9,7 +9,17 @@ import { query } from "@/lib/db";
 import { logger } from "@/lib/logger";
 import { periodoDoAtalho } from "@/lib/relatorios/atalhos-de-periodo";
 import { origens as chaves, sqlDeLeadsPorOrigem, type Origem } from "@/lib/relatorios/conversas-e-vendas";
-import { fusoDoRelatorio, inicioDoDia, periodoPassaDoTeto, proximoDia } from "@/lib/relatorios/janela";
+import {
+  consultarCliquesDeAnuncioDoPeriodo,
+  type CliquesDeAnuncioDoPeriodo,
+} from "@/lib/relatorios/cliques-de-anuncio";
+import {
+  fusoDoRelatorio,
+  inicioDoDia,
+  janelaDoRelatorio,
+  periodoPassaDoTeto,
+  proximoDia,
+} from "@/lib/relatorios/janela";
 
 export const metadata = { title: "Leads por origem" };
 export const dynamic = "force-dynamic";
@@ -74,6 +84,12 @@ export default async function LeadsPorOrigem({ searchParams }: {
   } catch (erro) {
     logger.error("leads_por_origem.consulta_falhou", { erro: erro instanceof Error ? erro.message : String(erro) });
   }
+  let cliques: CliquesDeAnuncioDoPeriodo | undefined;
+  try {
+    cliques = await consultarCliquesDeAnuncioDoPeriodo(org.orgId, janelaDoRelatorio(de, ate, fuso));
+  } catch (erro) {
+    logger.error("entradas_por_anuncio.consulta_falhou", { erro: erro instanceof Error ? erro.message : String(erro) });
+  }
   const totalGeral = chaves.reduce((total, chave) => total + (dados?.totais[chave] ?? 0), 0);
   const total = origem === "todas" ? totalGeral : dados?.totais[origem] ?? 0;
   const paginas = Math.max(1, Math.ceil(total / tamanho));
@@ -81,6 +97,12 @@ export default async function LeadsPorOrigem({ searchParams }: {
   const tag = tagDeIdioma(user.idioma);
   const data = new Intl.DateTimeFormat(tag, { dateStyle: "short", timeStyle: "short", timeZone: fuso });
   const numero = new Intl.NumberFormat(tag);
+  const linhasDeClique = cliques
+    ? cliques.linhas.filter((linha) => origem === "todas" || linha.origem === origem)
+    : [];
+  const totalDeCliques =
+    (cliques?.totais.meta ?? 0) + (cliques?.totais.google ?? 0) + (cliques?.totais.outras ?? 0);
+  const origensDeClique = ["meta", "google", "outras"] as const;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-1 pb-6">
@@ -149,6 +171,57 @@ export default async function LeadsPorOrigem({ searchParams }: {
               <span>{t("Página")} {numero.format(pagina)} {t("de")} {numero.format(paginas)}</span>
               {pagina < paginas ? <Link className={campo} href={destino(origem, pagina + 1)}>{t("Próxima")}</Link> : <span />}
             </nav>}
+          </section>
+          <section className="rounded-xl border bg-card">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
+              <div>
+                <h2 className="font-semibold">{t("Entradas por anúncio")}</h2>
+                <p className="text-xs text-muted-foreground">{t("Cliques de anúncio que viraram conversa no período, pela data do clique. Contato novo e contato que já existia contam igual.")}</p>
+              </div>
+              <span className="text-xs text-muted-foreground">{numero.format(totalDeCliques)} {t("no filtro")} · {fuso}</span>
+            </div>
+            {!cliques ? <p role="alert" className="px-4 py-6 text-sm">{t("Não foi possível carregar as entradas por anúncio.")}</p> : (
+              <>
+                <dl className="grid grid-cols-2 gap-3 border-b px-4 py-4 sm:grid-cols-4">
+                  {origensDeClique.map((chave) => (
+                    <div key={chave}>
+                      <dt className="text-xs text-muted-foreground"><span className={`mr-1.5 inline-block size-2 rounded-full ${origens[chave]}`} />{rotulos[chave]}</dt>
+                      <dd className="text-xl font-semibold tabular-nums">{numero.format(cliques.totais[chave])}</dd>
+                    </div>
+                  ))}
+                </dl>
+                {linhasDeClique.length ? (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[640px] text-left text-sm">
+                      <thead className="bg-muted/50 text-xs text-muted-foreground"><tr>
+                        <th className="px-4 py-3" scope="col">{t("Contato")}</th>
+                        <th className="px-4 py-3" scope="col">{t("Origem")}</th>
+                        <th className="px-4 py-3" scope="col">{t("Anúncio")}</th>
+                        <th className="px-4 py-3" scope="col">{t("Data do clique")}</th>
+                      </tr></thead>
+                      <tbody className="divide-y">
+                        {linhasDeClique.map((linha) => <tr key={linha.chave} className="align-top hover:bg-muted/30">
+                          <th scope="row" className="break-words px-4 py-3 font-medium">
+                            <Link className="hover:underline" href={`/app/contacts/${linha.contato_id}`}>{linha.nome ?? t("Contato sem nome")}</Link>
+                            {linha.ja_era_contato && <span className="ml-2 inline-block rounded-full bg-muted px-2 py-0.5 text-xs font-medium">{t("já era contato")}</span>}
+                          </th>
+                          <td className="px-4 py-3">
+                            <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${origens[linha.origem]}`}>{rotulos[linha.origem]}</span>
+                          </td>
+                          <td className="max-w-xs break-words px-4 py-3">
+                            <p>{linha.anuncio ?? linha.campanha ?? "—"}</p>
+                            {linha.campanha && linha.anuncio && <p className="text-xs text-muted-foreground">{t("Campanha:")} {linha.campanha}</p>}
+                            {linha.conjunto && <p className="text-xs text-muted-foreground">{t("Conjunto:")} {linha.conjunto}</p>}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 tabular-nums">{data.format(new Date(linha.clique_em))}</td>
+                        </tr>)}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : <p className="px-4 py-10 text-center text-sm text-muted-foreground">{t("Nenhum clique de anúncio virou conversa neste período.")}</p>}
+                <p className="border-t px-4 py-3 text-xs text-muted-foreground">{t("A anonimização de um contato apaga os cliques dele; por isso um mês fechado pode diminuir.")}</p>
+              </>
+            )}
           </section>
           <p className="text-xs text-muted-foreground">{t("Uma linha por contato novo, mesmo sem negócio aberto. Campanha, conjunto e anúncio aparecem quando foram capturados. Para investigar entradas sem rastreio,")} <Link href="/app/settings/conversoes" className="underline">{t("consulte a configuração de conversões e links rastreáveis")}</Link>.</p>
         </>
