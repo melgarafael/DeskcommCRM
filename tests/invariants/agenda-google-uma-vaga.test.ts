@@ -23,7 +23,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
  *     `occupied`, como uma reserva de uma pessoa; o teto continua sendo o do
  *     serviço.
  *   * sem agenda Google ligada ao serviço, nada muda.
- *   * `busy` continua existindo (derivado da contagem) para quem só olha o
+ *   * `busy` continua existindo (ao lado da contagem) para quem só olha o
  *     booleano.
  *
  * Profissionais são criados POR SERVIÇO: uma reserva de um caso não pode tornar a
@@ -205,5 +205,81 @@ describe("uma reserva externa na agenda Google compartilhada ocupa uma vaga, nã
     // lista de disponíveis e derrubava metade da capacidade).
     const daProfissional = (await pool.query("select fn_calendar_service_google_state($1,$2,$3,$4,$5) r", [org, id, profissionais[0], at, fim])).rows[0].r;
     expect(daProfissional).toMatchObject({ busy: true, busy_count: 1, owner_busy_count: 0 });
+  });
+});
+
+/**
+ * A OPÇÃO CONVIVE COM O QUE A MAIN JÁ TINHA NAS MESMAS FUNÇÕES.
+ *
+ * `fn_calendar_service_check`, `_configure` e `_read` foram redefinidas pela 9706
+ * (ordem de preferência dos profissionais, #5889) e pela 9726 (teto de vagas por
+ * dia, #5369) enquanto esta mudança esperava. A 9746 parte dessas definições; um
+ * corpo copiado de antes delas apagaria as duas regras sem acusar conflito de
+ * texto. Cada caso abaixo fica vermelho se uma delas sumir.
+ */
+describe("a contagem por vaga não apaga o teto por dia nem a ordem de preferência", () => {
+  async function terceiraProfissional(id: string) {
+    const user = await profissional();
+    await pool.query("insert into calendar_service_professionals(organization_id,event_type_id,user_id) values($1,$2,$3)", [org, id, user]);
+    return user;
+  }
+
+  it("com a opção ligada e vaga sobrando, o teto de vagas do dia continua recusando", async () => {
+    const { id } = await servico("individual");
+    await terceiraProfissional(id);
+    await pool.query("update calendar_event_types set teto_de_vagas_por_dia=1 where id=$1", [id]);
+    await reservaExterna(await agendaCompartilhada(id), "teto");
+
+    // 3 profissionais livres, 1 evento externo: sobram 2 vagas. O evento externo não gasta a cota do dia.
+    expect(await check(id)).toMatchObject({ available: true, occupied: 1, remaining_capacity: 2 });
+    await reservar(id);
+
+    // Ainda sobra 1 vaga no horário (3 − 1 reserva − 1 externa), mas a cota do dia acabou.
+    expect(await check(id)).toMatchObject({ available: false, reason: "teto_de_vagas_por_dia", occupied: 1, capacity_limit: 1 });
+
+    // CONTROLE: sem o teto, o mesmo horário é oferecido — quem recusou acima foi a cota, não a contagem.
+    await pool.query("update calendar_event_types set teto_de_vagas_por_dia=null where id=$1", [id]);
+    expect(await check(id)).toMatchObject({ available: true, remaining_capacity: 1 });
+  });
+
+  it("com a opção ligada, quem atende é a primeira da ordem da clínica, não o menor UUID", async () => {
+    const { id, profissionais } = await servico("individual", null, false);
+    const [menor, maior] = [...profissionais].sort();
+    // A preferida é a de MAIOR uuid: a ordem por `user_id` escolheria a outra.
+    await pool.query("update calendar_service_professionals set position=case when user_id=$3 then 0 else 1 end where organization_id=$1 and event_type_id=$2", [org, id, maior]);
+
+    // CONTROLE (opção desligada, sem evento): é a regra da 9706, sem mudança.
+    expect(await check(id)).toMatchObject({ available: true, owner_user_id: maior });
+
+    await pool.query("update calendar_event_types set google_event_uses_slot=true where id=$1", [id]);
+    await reservaExterna(await agendaCompartilhada(id), "ordem");
+    expect(await check(id)).toMatchObject({ available: true, owner_user_id: maior, remaining_capacity: 1 });
+    // O dono explícito segue respeitado, mesmo não sendo o primeiro da ordem.
+    expect(await check(id, at, menor)).toMatchObject({ available: true, owner_user_id: menor });
+  });
+
+  it("configure grava a opção junto do teto e da ordem, e gravar sem as chaves não apaga nenhum dos três", async () => {
+    const { id, profissionais } = await servico("individual", null, null);
+    const [menor, maior] = [...profissionais].sort();
+    const revisao = async () => Number((await pool.query("select service_revision from calendar_event_types where id=$1", [id])).rows[0].service_revision);
+    const config = {
+      event_type_id: id, service_enabled: true, booking_mode: "individual", service_capacity: null,
+      service_timezone: "America/Sao_Paulo", service_publication_mode: "none", professionals: [maior, menor],
+      resources: [], calendar_sources: [],
+      schedule: [{ weekday: 2, timing_kind: "fixed", start_minute: 840, end_minute: null, duration_minutes: null, capacity_rule: "inherit", capacity_limit: null }],
+    };
+    const configurar = async (extra: Record<string, unknown>) =>
+      (await pool.query("select fn_calendar_service_configure($1,$2::jsonb,$3::jsonb) r", [org, { type: "user", id: gerente },
+        JSON.stringify({ ...config, ...extra, expected_revision: await revisao() })])).rows[0].r;
+
+    expect(await configurar({ teto_de_vagas_por_dia: 3, google_event_uses_slot: true }))
+      .toMatchObject({ teto_de_vagas_por_dia: 3, google_event_uses_slot: true, professionals: [maior, menor] });
+
+    // Payload de quem ainda não conhece as duas chaves: o que estava gravado fica.
+    await configurar({});
+    const lido = (await pool.query("select fn_calendar_service_read($1,$2) r", [org, id])).rows[0].r;
+    expect(lido).toMatchObject({ teto_de_vagas_por_dia: 3, google_event_uses_slot: true, professionals: [maior, menor] });
+
+    expect(await configurar({ google_event_uses_slot: false })).toMatchObject({ teto_de_vagas_por_dia: 3, google_event_uses_slot: false });
   });
 });
