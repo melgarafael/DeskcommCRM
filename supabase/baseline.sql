@@ -95823,6 +95823,17 @@ $$;
 revoke execute on function public.fn_honorarios_parcela_pagar(uuid, uuid, uuid, uuid) from public, anon;
 grant execute on function public.fn_honorarios_parcela_pagar(uuid, uuid, uuid, uuid) to authenticated;
 
+-- ---- Índices das entradas por anúncio (migration 9748) ----
+-- manifest: Índices para a leitura de "Entradas por anúncio" (#6424): cliques por organização e data do clique, sem varrer o acervo inteiro.
+create index if not exists meta_ctwa_click_dispatches_org_captured_idx
+  on public.meta_ctwa_click_dispatches (organization_id, captured_at desc);
+
+-- Só o clique consumido entra no relatório; o índice parcial ignora o vestíbulo
+-- de tokens ainda não casados (e cliques que nunca viraram conversa).
+create index if not exists google_ads_click_refs_org_created_consumido_idx
+  on public.google_ads_click_refs (organization_id, created_at desc)
+  where matched_at is not null;
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
