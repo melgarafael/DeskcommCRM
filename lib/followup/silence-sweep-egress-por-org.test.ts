@@ -50,7 +50,10 @@ function fakeAdmin(tabelas: Record<string, unknown[]>) {
       {
         get(_target, prop) {
           if (prop === "then") {
-            return (resolve: (value: unknown) => unknown) => resolve({ data: tabelas[tabela] ?? [], error: null });
+            // `count` prova o fim da página única do fixture, espelhando o
+            // `count: "exact"` da primeira página da leitura paginada (#6458).
+            const data = tabelas[tabela] ?? [];
+            return (resolve: (value: unknown) => unknown) => resolve({ data, error: null, count: data.length });
           }
           if (prop === "single" || prop === "maybeSingle") {
             return async () => ({ data: (tabelas[tabela] ?? [])[0] ?? null, error: null });

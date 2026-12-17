@@ -53,7 +53,10 @@ function fakeAdmin(tabelas: Record<string, Linha[]>) {
       {
         get(_target, prop) {
           if (prop === "then") {
-            return (resolve: (value: unknown) => unknown) => resolve({ data: linhas(tabela, eq), error: null });
+            // `count` espelha o `count: "exact"` da primeira página e prova o fim
+            // da página única do fixture (#6458 item 1).
+            const data = linhas(tabela, eq);
+            return (resolve: (value: unknown) => unknown) => resolve({ data, error: null, count: data.length });
           }
           if (prop === "single" || prop === "maybeSingle") {
             return async () => ({ data: linhas(tabela, eq)[0] ?? null, error: null });
