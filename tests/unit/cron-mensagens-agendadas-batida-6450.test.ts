@@ -74,6 +74,8 @@ const banco = vi.hoisted(() => ({
   pendente: null as null | { desfecho: { desfecho: string; message_id: string } },
   /** Travas de CLAIM carimbadas (update com `or`) — a linha pode encerrar com trava nula. */
   carimbos: [] as Array<{ id: string; trava: string }>,
+  /** Quantas das próximas batidas (update com CAS em `claimed_until`) o banco recusa com erro. */
+  falhasDaBatida: 0,
 }));
 
 vi.mock("@/lib/auth/cron-auth", () => ({ autorizaCron: () => true }));
@@ -114,6 +116,10 @@ vi.mock("@/lib/supabase/admin", () => {
       if (ou) alvo = alvo.filter((linha) => casaOu(linha, ou as string));
 
       if (operacao === "update") {
+        if (banco.falhasDaBatida > 0 && iguais.some(([coluna]) => coluna === "claimed_until")) {
+          banco.falhasDaBatida -= 1;
+          return { data: null, error: { message: "upstream request timeout" } };
+        }
         if (ou) for (const linha of alvo) banco.carimbos.push({ id: String(linha.id), trava: texto(patch.claimed_until) });
         for (const linha of alvo) Object.assign(linha, patch);
         return { data: devolverLinhas ? alvo.map((linha) => ({ ...linha })) : null, error: null };
@@ -268,6 +274,7 @@ beforeEach(async () => {
   banco.prenderEnvio = false;
   banco.pendente = null;
   banco.carimbos.length = 0;
+  banco.falhasDaBatida = 0;
   banco.orgs.set("org-a", "active");
 });
 
@@ -352,6 +359,29 @@ describe("mensagens agendadas — trava do claim e batida do envio (#6450)", () 
     await vi.advanceTimersByTimeAsync(300_000);
     // A batida perdeu o lease no primeiro tique e calou: a trava alheia segue intacta.
     expect(porId("lenta").claimed_until).toBe(travaAlheia);
+
+    soltarEnvio();
+    await rodada;
+  });
+
+  it("falha do banco numa batida não encerra a batida: a seguinte renova a trava", async () => {
+    // O cliente do banco não lança: num 5xx devolve `error` e `data: null`. Se a
+    // batida lesse isso como "trava perdida", calaria de vez e a trava venceria
+    // aos 300 s com o envio a caminho. Ela tem de tentar de novo aos 200 s.
+    banco.prenderEnvio = true;
+    banco.falhasDaBatida = 1;
+    semear([{ id: "lenta" }]);
+
+    const rodada = rodar();
+    await ateEnvioPendente();
+    await vi.advanceTimersByTimeAsync(120_000);
+    // A batida dos 100 s falhou: a trava ainda é a do claim.
+    expect(banco.falhasDaBatida).toBe(0);
+    expect(porId("lenta").claimed_until).toBe(iso(base + TRAVA_MS));
+
+    await vi.advanceTimersByTimeAsync(100_000);
+    // A dos 200 s renovou.
+    expect(porId("lenta").claimed_until).toBe(iso(base + 200_000 + TRAVA_MS));
 
     soltarEnvio();
     await rodada;

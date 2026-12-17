@@ -174,13 +174,17 @@ async function handle(req: NextRequest): Promise<Response> {
     const renovarTrava = async (): Promise<boolean> => {
       const batida = new Date();
       const proxima = new Date(batida.getTime() + TRAVA_S * 1000).toISOString();
-      const { data: renovada } = await admin
+      const { data: renovada, error: erroDaBatida } = await admin
         .from("mensagens_agendadas")
         .update({ claimed_until: proxima })
         .eq("id", idDoClaim)
         .eq("claimed_until", travaAtual)
         .eq("status", "agendada")
         .select("id");
+      // Falha do banco não é trava perdida: o cliente devolve `error` em vez de
+      // lançar, e `false` aqui encerraria a batida de vez. Lançando, a batida
+      // registra a falha e tenta de novo no tique seguinte.
+      if (erroDaBatida) throw erroDaBatida;
       if ((renovada?.length ?? 0) === 0) return false;
       travaAtual = proxima;
       return true;
