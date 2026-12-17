@@ -1,4 +1,12 @@
-{
+{  "Não foi possível liberar a leitura de grupos.": "Could not allow reading groups.",
+  "A leitura foi liberada agora, mas não consegui registrar isso no CRM: a próxima conexão pode voltar a bloquear os grupos.": "Reading is now allowed, but I couldn't save this in the CRM: the next connection may block the groups again.",
+  "A chave não ficou gravada no CRM: os grupos novos voltam a entrar desligados na próxima leitura. Tente de novo.": "The switch was not saved in the CRM: new groups will come in turned off again on the next read. Try again.",
+  "Ligar grupos novos automaticamente": "Turn on new groups automatically",
+  "Ligada, todo grupo novo deste número entra já ligado no chat e o que o WhatsApp já guardou da conversa é trazido junto. A IA continua calada até você ligar a chave dela em cada grupo. Desligada, todo grupo novo nasce fora do chat, como hoje.": "When on, every new group on this number comes into the chat already turned on, along with whatever WhatsApp has already stored from the conversation. The AI stays silent until you turn on its switch in each group. When off, every new group starts outside the chat, as it does today.",
+  "Como consertar (passo a passo)": "How to fix it (step by step)",
+  "Liberar a leitura de grupos": "Allow reading groups",
+  "A liberação fica registrada nesta conexão: reconectar o número não fecha o filtro de novo. Desligar o último grupo ligado desfaz a liberação.": "The permission is saved on this connection: reconnecting the number does not close the filter again. Turning off the last group that is on undoes the permission.",
+  "Liberar mesmo assim": "Allow anyway",
   "A conversa de um fornecedor entra no rodízio?": "Does a vendor's conversation enter the rotation?",
   "Distribuir conversas de fornecedor entre a equipe": "Distribute vendor conversations among the team",
   "Esconder também os contatos de outros vendedores": "Also hide other reps' contacts",
