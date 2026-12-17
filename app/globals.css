@@ -12,6 +12,11 @@
 @source "../lib";
 @source "../hooks";
 
+/* Teste que mora ao lado do componente também fica de fora, pelo mesmo motivo de
+   `tests/`: um exemplo de classe num comentário de teste virou `env(...)`, CSS
+   inválido, e o `pnpm dev` respondia 500 em toda tela. */
+@source not "../**/*.test.{ts,tsx}";
+
 /* Escuro por atributo, não por classe. Equivale ao `darkMode: ["class",
    "[data-theme='dark']"]` do v3: a forma de duas casas do v3 NÃO acumula com
    `.dark` — ela SUBSTITUI o seletor padrão, e o produto inteiro liga o tema
