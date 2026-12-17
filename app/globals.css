@@ -838,6 +838,15 @@
     cursor: default;
   }
 
+  /* Checkbox e radio nativos saem azuis do navegador, fora da paleta. O token
+     `--color-accent` acompanha a marca da instalação e o tema (claro/escuro),
+     então a caixa marcada ganha a cor da marca sem tocar nas ocorrências.
+     Camada base: qualquer `accent-*` de classe continua vencendo. */
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--color-accent);
+  }
+
   html {
     color-scheme: light;
     /* SEM overflow aqui, de propósito (#5215). Com `overflow` no `<html>`, o

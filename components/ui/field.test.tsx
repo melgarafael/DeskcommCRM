@@ -1,0 +1,179 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+
+import { Button } from "./button";
+import { Checkbox, CheckboxField, RadioField } from "./checkbox";
+import { Field, FieldRow, InputAction } from "./field";
+import { Input } from "./input";
+
+describe("Field", () => {
+  it("liga o rótulo ao controle sem o chamador nomear id", () => {
+    render(
+      <Field label="Nome">
+        <Input />
+      </Field>,
+    );
+    const campo = screen.getByLabelText("Nome");
+    expect(campo.tagName).toBe("INPUT");
+    expect(campo.id).not.toBe("");
+  });
+
+  it("respeita o id que o controle já tem", () => {
+    render(
+      <Field label="Nome">
+        <Input id="meu-id" />
+      </Field>,
+    );
+    expect(screen.getByLabelText("Nome").id).toBe("meu-id");
+  });
+
+  it("liga a descrição por aria-describedby", () => {
+    render(
+      <Field label="Chave" description="Fica cifrada no servidor.">
+        <Input />
+      </Field>,
+    );
+    const campo = screen.getByLabelText("Chave");
+    const descricao = screen.getByText("Fica cifrada no servidor.");
+    expect(campo.getAttribute("aria-describedby")).toBe(descricao.id);
+    expect(campo.getAttribute("aria-invalid")).toBeNull();
+  });
+
+  it("marca o controle como inválido e anuncia o erro", () => {
+    render(
+      <Field label="Chave" description="Ajuda" error="Chave curta demais.">
+        <Input />
+      </Field>,
+    );
+    const campo = screen.getByLabelText("Chave");
+    const erro = screen.getByRole("alert");
+    expect(erro.textContent).toBe("Chave curta demais.");
+    expect(campo.getAttribute("aria-invalid")).toBe("true");
+    expect(campo.getAttribute("aria-describedby")).toContain(erro.id);
+    // com erro, a ajuda cede o lugar
+    expect(screen.queryByText("Ajuda")).toBeNull();
+  });
+
+  it("aceita função como filho para controles que repassam o id a um filho", () => {
+    render(
+      <Field label="Moeda">
+        {({ id }) => (
+          <button id={id} type="button">
+            BRL
+          </button>
+        )}
+      </Field>,
+    );
+    expect(screen.getByLabelText("Moeda").textContent).toBe("BRL");
+  });
+});
+
+describe("FieldRow", () => {
+  it("usa subgrid em cada campo para dividir as linhas entre colunas", () => {
+    const { container } = render(
+      <FieldRow cols={3}>
+        <Field label="A">
+          <Input />
+        </Field>
+        <Field label="B">
+          <Input />
+        </Field>
+      </FieldRow>,
+    );
+    const linha = container.firstElementChild as HTMLElement;
+    expect(linha.className).toContain("sm:grid-cols-3");
+    expect(linha.className).toContain("grid-cols-1");
+    for (const campo of Array.from(linha.children)) {
+      expect(campo.className).toContain("sm:row-span-3");
+      expect(campo.className).toContain("sm:grid-rows-subgrid");
+    }
+  });
+});
+
+describe("InputAction", () => {
+  it("põe rótulo, input e botão e liga a descrição ao input", async () => {
+    const aoClicar = vi.fn();
+    render(
+      <InputAction
+        label="Chave da Apify"
+        description="Fica cifrada."
+        action={<Button onClick={aoClicar}>Salvar chave</Button>}
+      >
+        <Input type="password" />
+      </InputAction>,
+    );
+    const campo = screen.getByLabelText("Chave da Apify");
+    expect(campo.getAttribute("aria-describedby")).toBe(screen.getByText("Fica cifrada.").id);
+    await userEvent.click(screen.getByRole("button", { name: "Salvar chave" }));
+    expect(aoClicar).toHaveBeenCalledTimes(1);
+  });
+
+  it("desce o botão abaixo de sm e o põe na coluna auto de sm em diante", () => {
+    const { container } = render(
+      <InputAction label="Arquivo" action={<Button onClick={() => {}}>Conferir</Button>}>
+        <Input />
+      </InputAction>,
+    );
+    const raiz = container.firstElementChild as HTMLElement;
+    expect(raiz.className).toContain("grid-cols-1");
+    expect(raiz.className).toContain("sm:grid-cols-[minmax(0,1fr)_auto]");
+    const acao = screen.getByRole("button", { name: "Conferir" }).parentElement as HTMLElement;
+    expect(acao.className).toContain("sm:self-stretch");
+  });
+
+  it("anuncia o erro e marca o input inválido", () => {
+    render(
+      <InputAction label="Contato" error="Informe o contato." action={<Button onClick={() => {}}>Buscar</Button>}>
+        <Input />
+      </InputAction>,
+    );
+    expect(screen.getByLabelText("Contato").getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByRole("alert").textContent).toBe("Informe o contato.");
+  });
+});
+
+describe("Checkbox, CheckboxField e RadioField", () => {
+  it("Checkbox é um input checkbox com tamanho fixo e foco visível", () => {
+    render(<Checkbox aria-label="Aceito" />);
+    const caixa = screen.getByRole("checkbox", { name: "Aceito" });
+    expect(caixa.className).toContain("size-4");
+    expect(caixa.className).toContain("focus-visible:ring-2");
+  });
+
+  it("CheckboxField liga o rótulo, alterna ao clicar no texto e centraliza na primeira linha", async () => {
+    const aoMudar = vi.fn();
+    const { container } = render(
+      <CheckboxField
+        label="Enriquecer com e-mails"
+        description="Consome crédito."
+        onChange={aoMudar}
+      />,
+    );
+    const caixa = screen.getByRole("checkbox", { name: "Enriquecer com e-mails" });
+    expect(caixa.getAttribute("aria-describedby")).toBe(screen.getByText("Consome crédito.").id);
+    expect(container.querySelector(".h-\\[1lh\\]")).not.toBeNull();
+    await userEvent.click(screen.getByText("Enriquecer com e-mails"));
+    expect(aoMudar).toHaveBeenCalledTimes(1);
+    expect((caixa as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("CheckboxField repassa ref, name e disabled ao input", () => {
+    const ref = { current: null as HTMLInputElement | null };
+    render(<CheckboxField ref={ref} name="x" disabled label="Opção" />);
+    expect(ref.current?.name).toBe("x");
+    expect(screen.getByRole("checkbox", { name: "Opção" }).hasAttribute("disabled")).toBe(true);
+  });
+
+  it("RadioField renderiza radio agrupado por name", async () => {
+    render(
+      <fieldset>
+        <RadioField name="tipo" value="texto" label="Texto" defaultChecked />
+        <RadioField name="tipo" value="audio" label="Áudio" />
+      </fieldset>,
+    );
+    await userEvent.click(screen.getByRole("radio", { name: "Áudio" }));
+    expect((screen.getByRole("radio", { name: "Áudio" }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole("radio", { name: "Texto" }) as HTMLInputElement).checked).toBe(false);
+  });
+});
