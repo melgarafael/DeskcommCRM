@@ -109386,6 +109386,16 @@ begin
 end
 $canal_de_sms$;
 
+-- ---- A ligação feita que ninguém atendeu, uma vez por ligação (migration 9750) ----
+-- Racional no cabeçalho da migration. Só índice e comentário: não cria função,
+-- então pode ficar depois da VARREDURA anon.
+create unique index if not exists event_log_ligacao_feita_nao_atendida_unica
+  on public.event_log (organization_id, (payload ->> 'call_id'))
+  where event_type = 'voice_call.outbound_unanswered';
+
+comment on index public.event_log_ligacao_feita_nao_atendida_unica is
+  'Uma linha de voice_call.outbound_unanswered por ligação (payload.call_id) e organização: o aviso repetido pelo sistema de voz não dispara a automação duas vezes.';
+
 notify pgrst, 'reload schema';
 
 -- ---- custo do produto lido pelo servidor (migration 9764) ----
