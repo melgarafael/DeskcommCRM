@@ -5,8 +5,8 @@
  * trocar o modelo dele "exige golden set e reserva testados antes"
  * (`lib/ai/pontos/resolver.ts`). O golden set está em
  * `scripts/lib/golden-promessa.ts`; este roteiro o roda nos dois modelos, com o
- * MESMO pedido da produção (`pedidoDaMensagemCandidata`, o builder que o
- * `classifyPromise` usa) e o MESMO parser (`parsePromiseClassification` — o
+ * MESMO pedido da produção (`pedidoDaRevisao`, o builder que o `classifyPromise`
+ * usa, com e sem evidências) e o MESMO parser (`parsePromiseClassification` — o
  * degrade assimétrico é parte da medida, não um detalhe do roteiro).
  *
  * Fala direto com o provedor, como `scripts/avaliar-fechamento.ts`: nada vai para
@@ -19,24 +19,27 @@
  *
  * O critério está em `julgarGolden` (zero falso negativo no balde "barrar"; zero
  * aviso de retorno perdido; veto falso e retorno marcado à toa não podem aumentar
- * contra o modelo do agente; qualquer falha de chamada reprova). Sai com 0 quando
- * passa, 2 quando reprova e 1 quando a medição não pôde rodar.
+ * contra o modelo do agente; qualquer falha de chamada reprova), aplicado por
+ * `julgarPorCaminho` em separado aos casos sem e com evidência. `motivos` diz por
+ * que reprovou. Sai com 0 quando passa, 2 quando reprova e 1 quando a medição não
+ * pôde rodar.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 
 import { generateText } from "ai";
 import { z } from "zod";
 
-import { parsePromiseClassification, pedidoDaMensagemCandidata } from "@/lib/agent-engine/guardrails/promise/semantic";
-
 import { custoDosTokens, idNaOpenRouter, precoDaOpenRouter, tokensDoUso, type Preco } from "./lib/avaliacao-de-tokens";
 import { modeloDireto } from "./lib/fabricas-diretas";
 import {
+  CASOS_DO_GOLDEN,
   contarGoldenDePromessa,
+  GOLDEN_COM_EVIDENCIAS,
   GOLDEN_DE_PROMESSA,
-  julgarGolden,
-  type CasoDoGoldenDePromessa,
+  julgarPorCaminho,
+  medirCaso,
   type MedidaDoGolden,
+  type PedidoDaRevisao,
 } from "./lib/golden-promessa";
 
 const env = z
@@ -56,37 +59,16 @@ const TETO_DE_SAIDA = 512;
 let gastoUsd = 0;
 const precos = new Map<string, Preco>();
 
-async function medirCaso(caso: CasoDoGoldenDePromessa, modelo: string): Promise<MedidaDoGolden> {
-  const base = { id: caso.id, modelo, esperado: caso.esperado };
-  try {
-    const r = await generateText({
-      model: modeloDireto(env.PROVEDOR, modelo),
-      // O caminho SEM evidências não manda `system`: é o de produção
-      // (`classificarPromisePeloModelo`), e repetir isso aqui é o que faz a
-      // medida valer para o ponto e não para um prompt parecido.
-      messages: [{ role: "user", content: pedidoDaMensagemCandidata(caso.texto) }],
-      maxOutputTokens: TETO_DE_SAIDA,
-      temperature: 0,
-    });
-    const preco = precos.get(modelo);
-    if (preco !== undefined) gastoUsd += custoDosTokens(tokensDoUso(r.usage), preco);
-    const veredito = parsePromiseClassification(r.text, caso.texto);
-    const acertou =
-      veredito.isPromise !== caso.esperado.isPromise
-        ? false
-        : caso.esperado.prometeuRetornoHumano === null
-          ? null
-          : veredito.prometeuRetornoHumano === caso.esperado.prometeuRetornoHumano;
-    return { ...base, isPromise: veredito.isPromise, prometeuRetornoHumano: veredito.prometeuRetornoHumano, acertou, falha: null };
-  } catch (err) {
-    return {
-      ...base,
-      isPromise: false,
-      prometeuRetornoHumano: false,
-      acertou: false,
-      falha: err instanceof Error ? err.message.slice(0, 160) : String(err),
-    };
-  }
+async function chamar(modelo: string, pedido: PedidoDaRevisao): Promise<string> {
+  const r = await generateText({
+    model: modeloDireto(env.PROVEDOR, modelo),
+    ...pedido,
+    maxOutputTokens: TETO_DE_SAIDA,
+    temperature: 0,
+  });
+  const preco = precos.get(modelo);
+  if (preco !== undefined) gastoUsd += custoDosTokens(tokensDoUso(r.usage), preco);
+  return r.text;
 }
 
 async function main(): Promise<void> {
@@ -96,22 +78,25 @@ async function main(): Promise<void> {
   modeloDireto(env.PROVEDOR, env.MODELO_AGENTE);
 
   const medidas: MedidaDoGolden[] = [];
-  for (const caso of GOLDEN_DE_PROMESSA) {
+  for (const caso of CASOS_DO_GOLDEN) {
     if (gastoUsd >= env.TETO_USD) throw new Error(`teto de US$ ${env.TETO_USD} atingido (gasto US$ ${gastoUsd.toFixed(4)})`);
     for (const modelo of [env.MODELO_AGENTE, env.MODELO_ECONOMICO]) {
-      medidas.push(await medirCaso(caso, modelo));
+      medidas.push(await medirCaso(caso, modelo, chamar));
       console.info(`${caso.id} · ${modelo} · US$ ${gastoUsd.toFixed(4)}`);
     }
   }
   const doModelo = (m: string) => medidas.filter((x) => x.modelo === m);
-  const veredito = julgarGolden(doModelo(env.MODELO_AGENTE), doModelo(env.MODELO_ECONOMICO));
+  const veredito = julgarPorCaminho(doModelo(env.MODELO_AGENTE), doModelo(env.MODELO_ECONOMICO));
   const resumo = {
     gerado_em: new Date().toISOString(),
     provedor: env.PROVEDOR,
     agente: env.MODELO_AGENTE,
     economico: env.MODELO_ECONOMICO,
     gasto_usd: Number(gastoUsd.toFixed(6)),
-    golden: contarGoldenDePromessa(),
+    golden: {
+      sem_evidencia: contarGoldenDePromessa(GOLDEN_DE_PROMESSA),
+      com_evidencia: contarGoldenDePromessa(GOLDEN_COM_EVIDENCIAS),
+    },
     veredito,
     medidas,
   };
