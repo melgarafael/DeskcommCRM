@@ -146,11 +146,12 @@ export async function GET(req: NextRequest): Promise<Response> {
   // que faria a régua cair no default em SILÊNCIO, com cara de configuração.
   // A RPC abaixo roda no cliente do portão: o de SESSÃO herda a RLS.
   const admin = createAdminClient();
-  const { data: orgRow } = await admin
+  const { data: orgRow, error: readErr } = await admin
     .from("organizations")
     .select("settings")
     .eq("id", authz.organizationId)
     .maybeSingle();
+  if (readErr) return fail("internal_error", t("Erro ao carregar o índice de atrito."), 500, { requestId });
   const abandonoHoras = lerAbandonoHoras(orgRow?.settings);
 
   const { data, error } = await supabase.rpc("fn_atrito_metrics", {

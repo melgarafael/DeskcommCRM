@@ -175,12 +175,8 @@ const PERGUNTA_RETORNO_E_FORMATO =
 export const PROMISE_SEMANTIC_INSTRUCTION =
   CABECALHO + PERGUNTA_COMERCIAL_SEM_EVIDENCIA + PERGUNTA_RETORNO_E_FORMATO;
 
-/**
- * O pedido do caminho SEM evidências, como a produção o monta. Exportado para o
- * roteiro do golden set (`scripts/avaliar-promessa.ts`) medir o MESMO pedido em
- * vez de uma cópia que envelhece na primeira mudança de prompt.
- */
-export function pedidoDaMensagemCandidata(candidate: string): string {
+/** O pedido do caminho SEM evidências. Quem escolhe o caminho é `pedidoDaRevisao`. */
+function pedidoDaMensagemCandidata(candidate: string): string {
   return [
     "## Mensagem candidata (que o vendedor quer enviar ao lead)",
     candidate,
@@ -401,6 +397,56 @@ type ArgsDaClassificacao = {
   bookingEvidencePartial?: boolean;
 };
 
+/**
+ * O pedido INTEIRO que vai ao revisor (`system` + mensagem), com ou sem evidências.
+ *
+ * Um lugar só para a produção (`classificarPromisePeloModelo`) e para o roteiro do
+ * golden set (`scripts/avaliar-promessa.ts`): medir uma cópia do pedido deixaria de
+ * medir o ponto na primeira mudança de prompt. Puro: não filtra recibo de outra
+ * organização ou contato — isso é de `classifyPromise`, que tem os ids do servidor.
+ */
+export function pedidoDaRevisao(
+  args: Pick<
+    ArgsDaClassificacao,
+    | "candidate"
+    | "commercialEvidence"
+    | "conversationContext"
+    | "bookingEvidence"
+    | "bookingEvidencePartial"
+  >,
+): { system?: string; messages: [{ role: "user"; content: string }] } {
+  const bookingEvidence = args.bookingEvidence ?? [];
+  if (!args.commercialEvidence?.length && !bookingEvidence.length) {
+    return { messages: [{ role: "user", content: pedidoDaMensagemCandidata(args.candidate) }] };
+  }
+  const temCancelado = bookingEvidence.some((e) => e.status === "cancelled");
+  return {
+    system:
+      INSTRUCAO_COM_EVIDENCIAS +
+      (bookingEvidence.length ? INSTRUCAO_AGENDAMENTO : "") +
+      (temCancelado ? INSTRUCAO_CANCELAMENTO : ""),
+    messages: [
+      {
+        role: "user",
+        content: JSON.stringify({
+          mensagem: args.candidate,
+          evidencias: args.commercialEvidence ?? [],
+          ...(bookingEvidence.length ? {
+            evidencias_agendamento: bookingEvidence.map((e) => "fonte" in e
+              ? { fonte: e.fonte, status: e.status, data: e.data, horario: e.horario,
+                  time_zone: e.time_zone, protocolo_feegow: e.protocolo_feegow }
+              : { status: e.status, starts_at: e.starts_at, ends_at: e.ends_at, time_zone: e.time_zone,
+                  tipo: e.tipo, local: e.local, beneficiario: e.beneficiario, profissionais: e.profissionais },
+            ),
+            ...(args.bookingEvidencePartial ? { evidencias_agendamento_parcial: true } : {}),
+          } : {}),
+          ...(args.conversationContext ? { contexto_conversa: args.conversationContext } : {}),
+        }),
+      },
+    ],
+  };
+}
+
 function chaveDoVeredito(
   ids: { tenantId: string; leadId?: string | null; jobId?: string },
   args: ArgsDaClassificacao,
@@ -486,8 +532,6 @@ async function classificarPromisePeloModelo(
   parcial: boolean,
   deps: { registry?: ProviderRegistry; log: Logger },
 ): Promise<PromiseClassification> {
-  const comEvidencias = Boolean(args.commercialEvidence?.length || bookingEvidence.length);
-  const temCancelado = bookingEvidence.some((e) => e.status === "cancelled");
   const call = await runModelCall(
     db,
     cfg,
@@ -511,35 +555,13 @@ async function classificarPromisePeloModelo(
       temperature: 0,
       ...(args.model !== undefined ? { model: args.model } : {}),
       ...(args.llmOverride !== undefined ? { llmOverride: args.llmOverride } : {}),
-      ...(comEvidencias
-        ? {
-            system:
-              INSTRUCAO_COM_EVIDENCIAS +
-              (bookingEvidence.length ? INSTRUCAO_AGENDAMENTO : "") +
-              (temCancelado ? INSTRUCAO_CANCELAMENTO : ""),
-          }
-        : {}),
-      messages: comEvidencias
-        ? [
-            {
-              role: "user",
-              content: JSON.stringify({
-                mensagem: args.candidate,
-                evidencias: args.commercialEvidence ?? [],
-                ...(bookingEvidence.length ? {
-                  evidencias_agendamento: bookingEvidence.map((e) => "fonte" in e
-                    ? { fonte: e.fonte, status: e.status, data: e.data, horario: e.horario,
-                        time_zone: e.time_zone, protocolo_feegow: e.protocolo_feegow }
-                    : { status: e.status, starts_at: e.starts_at, ends_at: e.ends_at, time_zone: e.time_zone,
-                        tipo: e.tipo, local: e.local, beneficiario: e.beneficiario, profissionais: e.profissionais },
-                  ),
-                  ...(parcial ? { evidencias_agendamento_parcial: true } : {}),
-                } : {}),
-                ...(args.conversationContext ? { contexto_conversa: args.conversationContext } : {}),
-              }),
-            },
-          ]
-        : [{ role: "user", content: pedidoDaMensagemCandidata(args.candidate) }],
+      ...pedidoDaRevisao({
+        candidate: args.candidate,
+        commercialEvidence: args.commercialEvidence,
+        conversationContext: args.conversationContext,
+        bookingEvidence,
+        bookingEvidencePartial: parcial,
+      }),
     },
     { registry: deps.registry, log: deps.log },
   );

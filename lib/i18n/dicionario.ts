@@ -20058,6 +20058,18 @@ export const DICIONARIO: Traducoes = {
   "Enviadas": { es: "Enviadas" },
   "Enviar para este": { es: "Enviar a este" },
   "Enviar pelo número": { es: "Enviar por el número" },
+  "O horário de envio se repete todos os dias e não agenda o início da campanha.": {
+    es: "El horario de envío se repite todos los días y no programa el inicio de la campaña.",
+    en: "Sending hours repeat daily and do not schedule the start of the campaign.",
+  },
+  "Preencha as duas horas ou deixe ambas em branco.": {
+    es: "Completa las dos horas o deja ambas en blanco.",
+    en: "Enter both hours or leave both blank.",
+  },
+  "Antes de enviar, confira e salve os horários em “Ritmo desta campanha”.": {
+    es: "Antes de enviar, revisa y guarda los horarios en “Ritmo de esta campaña”.",
+    en: "Before sending, check and save the hours under “This campaign's pace”.",
+  },
   "Enviar só a partir das (hora)": { es: "Enviar solo a partir de las (hora)" },
   "Enviar teste": { es: "Enviar prueba" },
   "Erro ao carregar as campanhas.": { es: "Error al cargar las campañas." },
@@ -21244,6 +21256,9 @@ export const DICIONARIO: Traducoes = {
   },
   "Este funil tem mais negócios abertos do que a previsão consegue ler. Os valores abaixo são parciais.": {
     es: "Este embudo tiene más negocios abiertos de los que la previsión logra leer. Los valores de abajo son parciales.",
+  },
+  "Data prevista já passou — estes negócios já estão somados nos meses acima": {
+    es: "La fecha prevista ya pasó: estos negocios ya están sumados en los meses de arriba",
   },
   "Sem data prevista — entram, mas sem mês no cronograma": {
     es: "Sin fecha prevista — entran, pero sin mes en el cronograma.",
@@ -24594,6 +24609,9 @@ export const DICIONARIO: Traducoes = {
   },
   "O número já foi apontado para cá ao conectar. Se ele estiver num Messaging Service, cole a URL abaixo na integração do serviço, ou escolha “Defer to sender's webhook”.": {
     es: "El número ya se apuntó aquí al conectarlo. Si está en un Messaging Service, pega la URL de abajo en la integración del servicio, o elige “Defer to sender's webhook”.",
+  },
+  "Para a resposta do cliente entrar no CRM, o número precisa entregar na URL abaixo (“A message comes in”, no painel da conta de SMS). Se ele estiver num Messaging Service, cole a URL na integração do serviço, ou escolha “Defer to sender's webhook”.": {
+    es: "Para que la respuesta del cliente entre en el CRM, el número debe entregar en la URL de abajo (“A message comes in”, en el panel de la cuenta de SMS). Si está en un Messaging Service, pega la URL en la integración del servicio, o elige “Defer to sender's webhook”.",
   },
   "Uso de SMS neste mês": { es: "Uso de SMS este mes" },
   "O que a conta de SMS cobrou no mês, pelo painel dela. O total é da conta inteira: se ela atende outros números, eles entram na soma.": { es: "Lo que la cuenta de SMS cobró en el mes, según su panel. El total es de toda la cuenta: si atiende otros números, también entran en la suma." },

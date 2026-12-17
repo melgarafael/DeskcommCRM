@@ -12,8 +12,10 @@ import { CHANNEL_PROVIDER_TWILIO } from "../capabilities";
 export {
   acharNumeroNaConta,
   apontarRecebimentoDoNumero,
+  recebimentoDoNumero,
   usoDoMes,
   type AchadoDoNumero,
+  type RecebimentoDoNumero,
   type UsoDoMes,
 } from "./twilio";
 export { conexaoDeSms } from "./credentials";

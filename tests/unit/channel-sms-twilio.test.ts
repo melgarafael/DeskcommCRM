@@ -9,6 +9,7 @@ import {
   lerSmsRecebido,
   motivoDaRecusa,
   partesDoSms,
+  recebimentoDoNumero,
   SmsRecusado,
   usoDoMes,
 } from "@/lib/channels/sms/twilio";
@@ -84,6 +85,7 @@ describe("leitura do SMS recebido", () => {
         para: "+14155550199",
         texto: "Need a quote",
         quantidadeDeMidias: 0,
+        midias: [],
       },
     });
   });
@@ -282,6 +284,46 @@ describe("uso de mensagens da conta no mês", () => {
     expect(await usoDoMes(CREDS, vi.fn(async () => { throw new Error("ECONNRESET"); }))).toMatchObject({ ok: false });
     const naoChama = registros([]);
     expect(await usoDoMes({ ...CREDS, accountSid: "AC123" }, naoChama)).toMatchObject({ ok: false });
+    expect(naoChama).not.toHaveBeenCalled();
+  });
+});
+
+describe("para onde o número entrega o SMS que chega", () => {
+  const NUMERO_ID = "PN" + "c".repeat(32);
+  const URL_DO_CRM = "https://crm.exemplo.com/api/v1/webhooks/channel/tok12345";
+  const numeroCom = (corpo: unknown, status = 200) =>
+    vi.fn(async () => new Response(JSON.stringify(corpo), { status }));
+
+  it("apontado quando o sms_url do número é a URL deste CRM, lido por GET na conta da conexão", async () => {
+    const f = numeroCom({ phone_number: "+14155550199", sms_url: URL_DO_CRM });
+    expect(await recebimentoDoNumero(CREDS, NUMERO_ID, URL_DO_CRM, f)).toBe("apontado");
+    const [destino, init] = f.mock.calls[0] as unknown as [string, RequestInit];
+    expect(destino).toBe(`https://api.twilio.com/2010-04-01/Accounts/${CONTA}/IncomingPhoneNumbers/${NUMERO_ID}.json`);
+    expect(init.method).toBe("GET");
+  });
+
+  it("outro_endereco quando o número entrega noutro lugar ou em lugar nenhum", async () => {
+    expect(
+      await recebimentoDoNumero(CREDS, NUMERO_ID, URL_DO_CRM, numeroCom({ sms_url: "https://demo.twilio.com/welcome/sms/reply" })),
+    ).toBe("outro_endereco");
+    expect(await recebimentoDoNumero(CREDS, NUMERO_ID, URL_DO_CRM, numeroCom({ sms_url: "" }))).toBe("outro_endereco");
+    expect(await recebimentoDoNumero(CREDS, NUMERO_ID, URL_DO_CRM, numeroCom({ sms_url: null }))).toBe("outro_endereco");
+    // A URL de outra conexão (token antigo, de antes de reconectar) não conta como apontada.
+    expect(
+      await recebimentoDoNumero(CREDS, NUMERO_ID, URL_DO_CRM, numeroCom({ sms_url: `${URL_DO_CRM}-antigo` })),
+    ).toBe("outro_endereco");
+  });
+
+  it("sem_resposta quando não dá para perguntar: chave recusada, rede, id fora do formato", async () => {
+    expect(await recebimentoDoNumero(CREDS, NUMERO_ID, URL_DO_CRM, numeroCom({ message: "Authenticate" }, 401))).toBe(
+      "sem_resposta",
+    );
+    const semRede = vi.fn(async () => {
+      throw new Error("ECONNRESET");
+    });
+    expect(await recebimentoDoNumero(CREDS, NUMERO_ID, URL_DO_CRM, semRede)).toBe("sem_resposta");
+    const naoChama = vi.fn(async () => new Response("{}", { status: 200 }));
+    expect(await recebimentoDoNumero(CREDS, "PN123", URL_DO_CRM, naoChama)).toBe("sem_resposta");
     expect(naoChama).not.toHaveBeenCalled();
   });
 });

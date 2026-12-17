@@ -6,6 +6,12 @@
   "engines": {
     "node": ">=22"
   },
+  "imports": {
+    "#catalogos-embutidos": {
+      "browser": "./lib/i18n/catalogos-embutidos.navegador.ts",
+      "default": "./lib/i18n/catalogos-embutidos.ts"
+    }
+  },
   "scripts": {
     "dev": "next dev",
     "dev:webpack": "next dev",
