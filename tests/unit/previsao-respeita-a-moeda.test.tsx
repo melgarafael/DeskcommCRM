@@ -167,4 +167,15 @@ describe("painel de previsão em Métricas", () => {
     render(<PrevisaoPanel />);
     expect(screen.queryByTestId("previsao-vencidos")).toBeNull();
   });
+
+  it("vencidos de uma moeda só também aparecem", () => {
+    dados = {
+      ...previsao(baldeDe("BRL", 300_000, 150_000)),
+      vencidos: [baldeDe("BRL", 200_000, 100_000)],
+    };
+    render(<PrevisaoPanel />);
+    expect(semNbsp(screen.getByTestId("previsao-vencidos").textContent ?? "")).toContain(
+      "BRL: R$ 1.000,00 · bruto R$ 2.000,00 · 2 negócios",
+    );
+  });
 });
