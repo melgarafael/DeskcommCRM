@@ -11,6 +11,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 
+import { lerJanelaDeAtendimento } from "@/lib/agent-engine/agent/janela-de-atendimento";
 import {
   TriggerEditor,
   type TriggerValue,
@@ -109,6 +110,57 @@ describe("tela do agente: horário por dia da semana", () => {
       "termina no dia seguinte",
     );
     expect(screen.queryByTestId("bh_termina_no_dia_seguinte_1")).toBeNull();
+  });
+
+  // A tela não pode afirmar o que o motor não faz: o Início/Fim do topo
+  // invertido é DESCARTADO pelo motor (#6313, ponto 2), então nenhuma linha que
+  // herda esse par pode dizer "termina no dia seguinte".
+  it("par do topo 18:00–08:00: nenhuma linha promete a virada, e o par avisa o que acontece", () => {
+    const topoInvertido: TriggerValue = {
+      ...COM_HORARIO,
+      filters: {
+        ...COM_HORARIO.filters,
+        business_hours: { ...COM_HORARIO.filters.business_hours!, start: "18:00", end: "08:00" },
+      },
+    };
+    render(<TriggerEditor value={topoInvertido} onChange={vi.fn()} />);
+
+    expect(screen.getByLabelText("Seg")).toBeChecked();
+    for (const dia of [0, 1, 2, 3, 4, 5, 6]) {
+      expect(screen.queryByTestId(`bh_termina_no_dia_seguinte_${dia}`)).toBeNull();
+    }
+    expect(screen.getByTestId("bh_aviso_par_invertido")).toHaveTextContent(
+      "sem restrição de horário",
+    );
+    // Tela e motor dizem a mesma coisa sobre o mesmo valor.
+    expect(lerJanelaDeAtendimento(topoInvertido)).toBeNull();
+  });
+
+  it("par do topo invertido + dia com horário próprio: só o dia próprio mostra a virada", () => {
+    const misto: TriggerValue = {
+      ...COM_HORARIO,
+      filters: {
+        ...COM_HORARIO.filters,
+        business_hours: {
+          ...COM_HORARIO.filters.business_hours!,
+          start: "22:00",
+          end: "02:00",
+          horario_por_dia: { "1": { start: "18:00", end: "08:00" } },
+        },
+      },
+    };
+    render(<TriggerEditor value={misto} onChange={vi.fn()} />);
+
+    expect(screen.getByTestId("bh_termina_no_dia_seguinte_1")).toBeInTheDocument();
+    expect(screen.queryByTestId("bh_termina_no_dia_seguinte_2")).toBeNull();
+    expect(screen.getByTestId("bh_aviso_par_invertido")).toBeInTheDocument();
+    expect(lerJanelaDeAtendimento(misto)).toBeNull();
+  });
+
+  it("par do topo normal não mostra o aviso do par", () => {
+    render(<TriggerEditor value={COM_HORARIO} onChange={vi.fn()} />);
+
+    expect(screen.queryByTestId("bh_aviso_par_invertido")).toBeNull();
   });
 
   it("atalho 'Mesmo horário em todos os dias' liga os sete e limpa as exceções", () => {

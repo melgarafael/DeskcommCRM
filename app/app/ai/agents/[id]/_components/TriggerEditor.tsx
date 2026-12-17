@@ -633,6 +633,13 @@ export function TriggerEditor({ value, onChange, disabled, organizationTimezone,
             <p className="text-xs text-muted-foreground">
               {t("Início e fim valem para os dias sem horário próprio abaixo.")}
             </p>
+            {bh.end <= bh.start ? (
+              <p className="text-xs text-amber-600" data-testid="bh_aviso_par_invertido">
+                {t(
+                  "Início e fim daqui não podem passar da meia-noite. Enquanto o fim não vier depois do início, o agente fica sem restrição de horário, mesmo com horários por dia definidos abaixo. Corrija este par e configure a virada no dia em que ela começa, na grade abaixo.",
+                )}
+              </p>
+            ) : null}
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Label>{t("Horário por dia da semana")}</Label>
@@ -648,7 +655,11 @@ export function TriggerEditor({ value, onChange, disabled, organizationTimezone,
               <div className="space-y-2">
                 {WEEKDAYS.map((d) => {
                   const horario = horarioDoDiaNaTela(bh, d.id);
-                  const terminaNoDiaSeguinte = horario.end <= horario.start;
+                  // Só horário PRÓPRIO vira a meia-noite. O Início/Fim do topo
+                  // invertido é recusado pelo motor (#6313, ponto 2): dizer
+                  // "termina no dia seguinte" ali seria prometer o que não acontece.
+                  const terminaNoDiaSeguinte =
+                    bh.horario_por_dia?.[String(d.id)] !== undefined && horario.end <= horario.start;
                   return (
                     <div key={d.id} className="space-y-1" data-testid={`bh_dia_${d.id}`}>
                       <div className="grid grid-cols-[auto_2.5rem_1fr_1fr] items-center gap-2">
