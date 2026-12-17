@@ -13,7 +13,7 @@ Em organizações de Portugal o NIF/NIPC é validado pelo perfil do país (a mes
 régua do contato): um número inválido é recusado com mensagem clara, e o campo
 aparece como **NIF/NIPC**, nunca «CNPJ». No Brasil o comportamento de hoje
 continua o mesmo, e o rótulo segue o perfil do país. Os dados fiscais da empresa
-ficam nas colunas `billing_*` de `crm_leads` (migration 9744), editáveis no
+ficam nas colunas `billing_*` de `crm_leads` (migration 9752), editáveis no
 dossiê do negócio e no diálogo de edição do quadro, e lidos de volta pela API.
 
 Esta é a fatia 1 da issue #6420: o perfil do país no módulo Empresas e a ficha
