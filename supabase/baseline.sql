@@ -102012,8 +102012,8 @@ alter table public.channel_sessions
 comment on column public.channel_sessions.conversa_nova_cria_negocio is
   'Issue #4670: a conversa nova que chega por esta conexão abre negócio no funil padrão? true (DEFAULT, e o estado de toda instalação de antes) = sim, como sempre foi. false = a conversa e o contato nascem, o Inbox e a IA seguem, e só o card não nasce; criar à mão (crm_create_lead, painel da conversa, ficha do contato) continua igual.';
 
--- ---- a conexão decide se a conversa iniciada pelo celular cria negócio na hora ou quando o contato responder (migration 9742) ----
--- Espelho da 9742 (issue #6462); o porquê inteiro está no cabeçalho da migration.
+-- ---- a conexão decide se a conversa iniciada pelo celular cria negócio na hora ou quando o contato responder (migration 9747) ----
+-- Espelho da 9747 (issue #6462); o porquê inteiro está no cabeçalho da migration.
 -- Coluna com CHECK ao lado da chave principal (#4670): `na_hora` (DEFAULT, e o
 -- estado de toda instalação de antes) = a primeira fala do operador pelo celular
 -- abre o card, como desde a #2448; `quando_responder` = a fala do operador não

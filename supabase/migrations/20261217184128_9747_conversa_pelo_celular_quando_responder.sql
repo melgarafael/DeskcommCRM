@@ -1,4 +1,4 @@
--- 9742_conversa_pelo_celular_quando_responder — #6462: a conexão decide se a
+-- 9747_conversa_pelo_celular_quando_responder — #6462: a conexão decide se a
 -- conversa iniciada pelo celular cria negócio na hora ou só quando o contato
 -- responder.
 --
