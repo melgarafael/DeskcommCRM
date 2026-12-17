@@ -15790,5 +15790,20 @@
   "card ganho": "won card",
   "Sem vendedor": "No sales rep",
   "outra moeda": "other currency",
-  "Sem contato": "No contact"
+  "Sem contato": "No contact",
+  "Só nesta etapa": "Only this stage",
+  "Qualquer etapa do funil": "Any stage in the pipeline",
+  "Qualquer etapa de qualquer funil": "Any stage in any pipeline",
+  "Nenhum prazo mudou.": "No deadline changed.",
+  "Prazo dos fluxos salvo.": "Flow deadlines saved.",
+  "O prazo de cada fluxo, etapa por etapa": "The deadline of each flow, stage by stage",
+  "Cada linha é um fluxo de “negócio parado na mesma etapa” que alcança a etapa, com o prazo que ele promete. Editar aqui grava no próprio fluxo: é o mesmo valor que a varredura lê, e não existe um segundo lugar guardando prazo.": "Each row is a “stalled deal” flow that reaches the stage, with the deadline it promises. Editing here writes to the flow itself: it's the same value the sweep reads, and there's no second place storing the deadline.",
+  "Nenhum funil aberto com etapa para acompanhar. Crie um funil primeiro.": "No open pipeline with a stage to track. Create a pipeline first.",
+  "Nenhum fluxo de etapa parada existe nesta empresa. Crie um no construtor de fluxos para dar prazo a uma etapa.": "No stalled-stage flow exists in this company. Create one in the flow builder to give a stage a deadline.",
+  "Nenhum fluxo de etapa parada alcança esta etapa.": "No stalled-stage flow reaches this stage.",
+  "Fluxo desligado": "Flow off",
+  "Mensagem definida no fluxo": "Message set in the flow",
+  "Abrir no construtor do fluxo": "Open in the flow builder",
+  "Prazo (dias)": "Deadline (days)",
+  "Quem envia a mensagem é o fluxo, no construtor: é lá que o texto é revisado por uma pessoa antes de sair. Esta tela só ajusta o prazo — o mesmo que o editor de fluxos mostra.": "The flow is what sends the message, in the builder: that's where the text is reviewed by a person before it goes out. This screen only adjusts the deadline — the same one the flow editor shows."
 }
