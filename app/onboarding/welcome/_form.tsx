@@ -106,6 +106,7 @@ export function WelcomeForm({ defaultOrgName, orgId }: { defaultOrgName: string;
 
         <div>
           <Field
+            id="timezone"
             label={t("Onde você atende")}
             description={t("Decide o horário em que seu funcionário pode falar com clientes.")}
           >

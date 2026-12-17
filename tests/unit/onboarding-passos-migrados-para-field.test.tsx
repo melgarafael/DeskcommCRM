@@ -103,12 +103,9 @@ describe("welcome: formulário migrado para Field", () => {
     );
   });
 
-  // REGRESSÃO CONHECIDA (PR 3): antes o gatilho do fuso tinha id="timezone" e o
-  // e2e `vps-fresh-onboarding.spec.ts` (linhas 180, 182, 192) o localiza por
-  // `#timezone`. Com `Field` sem `id`, o gatilho ganhou `campo-<useId>`. Marcado
-  // `it.fails` para a suíte seguir verde: quando `<Field id="timezone">` voltar,
-  // este teste passa a "falhar" e deve virar `it` comum.
-  it.fails("o gatilho do fuso mantém id=timezone (contrato do e2e)", () => {
+  // Contrato do e2e vps-fresh-onboarding.spec.ts, que acha o gatilho do fuso por
+  // `#timezone`: sem `id` no `Field`, o gatilho ganharia `campo-<useId>`.
+  it("o gatilho do fuso mantém id=timezone (contrato do e2e)", () => {
     const { container } = render(<WelcomeForm orgId={ORG} defaultOrgName="Empresa A" />);
     expect(container.querySelector("#timezone")).not.toBeNull();
   });
