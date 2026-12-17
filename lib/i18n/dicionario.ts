@@ -2559,6 +2559,7 @@ export const DICIONARIO: Traducoes = {
   "Atualizar lista e sincronização": { es: "Actualizar lista y sincronización" },
   "Conta como ocupado": { es: "Cuenta como ocupado" },
   "Destino dos novos compromissos": { es: "Destino de las nuevas citas" },
+  "Sua conta Google está conectada, mas nenhuma agenda está marcada como destino dos novos compromissos. Escolha uma agenda de destino e salve.": { es: "Tu cuenta de Google está conectada, pero ningún calendario está marcado como destino de las nuevas citas. Elige un calendario de destino y guarda." },
   "Leitura permitida. Esta agenda não está disponível para publicação.": { es: "Lectura permitida. Este calendario no está disponible para publicar." },
   "Esta permissão não oferece a leitura de eventos necessária. Revise o acesso no Google.": { es: "Este permiso no permite leer los eventos, y es necesario. Revisa el acceso en Google." },
   "Última sincronização": { es: "Última sincronización" },
@@ -10829,6 +10830,13 @@ export const DICIONARIO: Traducoes = {
   },
   "Conversa encerrada. A IA não voltou neste contato: a conversa é de outro atendente, e só um gerente pode devolvê-la ao automático.": {
     es: "Conversación cerrada. La IA no volvió en este contacto: la conversación es de otro atendente, y solo un gerente puede devolverla al automático.",
+  },
+  // O titular recusou o atendimento por IA: a devolução não acontece, pelo botão ou ao encerrar.
+  "Este contato recusou o atendimento por IA. A conversa continua com a equipe.": {
+    es: "Este contacto rechazó la atención por IA. La conversación sigue con el equipo.",
+  },
+  "Conversa encerrada. A IA não voltou neste contato: ele recusou o atendimento por IA, e a próxima mensagem dele espera a equipe.": {
+    es: "Conversación cerrada. La IA no volvió en este contacto: rechazó la atención por IA, y su próximo mensaje espera al equipo.",
   },
   // A recusa do botão "Devolver ao automático" (#3436). Ela é escrita na ROTA,
   // e o guarda de espanhol varre o AST das TELAS — sem esta linha, quem usa a
@@ -19700,6 +19708,7 @@ export const DICIONARIO: Traducoes = {
   "Atualize os dados desta empresa.": { es: "Actualiza los datos de esta empresa." },
   "Empresa atualizada": { es: "Empresa actualizada" },
   "Contatos da empresa": { es: "Contactos de la empresa" },
+  "Adicionar contato": { es: "Añadir contacto" },
   "Vincular contato": { es: "Vincular contacto" },
   // O vínculo do NEGÓCIO feito e desfeito pelo dossiê (#852). Separado do
   // bloco da empresa acima: lá se liga um contato a um cadastro de empresa.
@@ -24613,6 +24622,16 @@ export const DICIONARIO: Traducoes = {
   "Para a resposta do cliente entrar no CRM, o número precisa entregar na URL abaixo (“A message comes in”, no painel da conta de SMS). Se ele estiver num Messaging Service, cole a URL na integração do serviço, ou escolha “Defer to sender's webhook”.": {
     es: "Para que la respuesta del cliente entre en el CRM, el número debe entregar en la URL de abajo (“A message comes in”, en el panel de la cuenta de SMS). Si está en un Messaging Service, pega la URL en la integración del servicio, o elige “Defer to sender's webhook”.",
   },
+  "Uso de SMS neste mês": { es: "Uso de SMS este mes" },
+  "O que a conta de SMS cobrou no mês, pelo painel dela. O total é da conta inteira: se ela atende outros números, eles entram na soma.": { es: "Lo que la cuenta de SMS cobró en el mes, según su panel. El total es de toda la cuenta: si atiende otros números, también entran en la suma." },
+  "Consultando a conta de SMS…": { es: "Consultando la cuenta de SMS…" },
+  "Não foi possível ler o uso na conta de SMS agora. Tente de novo mais tarde.": { es: "No fue posible leer el uso en la cuenta de SMS ahora. Inténtalo de nuevo más tarde." },
+  "SMS enviados e recebidos": { es: "SMS enviados y recibidos" },
+  "Fotos (MMS)": { es: "Fotos (MMS)" },
+  "Taxas das operadoras": { es: "Tasas de las operadoras" },
+  "Registro de remetente (A2P)": { es: "Registro de remitente (A2P)" },
+  "Cada SMS longo é cobrado por parte (160 caracteres, ou 70 com emoji ou acento): o valor já inclui as partes, e a contagem é de mensagens.": { es: "Cada SMS largo se cobra por parte (160 caracteres, o 70 con emoji o tilde): el valor ya incluye las partes, y el conteo es de mensajes." },
+  "Atualizado em {data}.": { es: "Actualizado el {data}." },
 
   // ─── motivo do cancelamento do follow-up (#4428) ──────────────────────────
   // O motivo da inscrição é gravado como TEXTO e mostrado pelo Dossiê via `t()`
@@ -25757,6 +25776,21 @@ export const DICIONARIO: Traducoes = {
   "order_by e order_dir exigem page.": { es: "order_by y order_dir requieren page." },
   "Status — em andamento primeiro": { es: "Estado — en curso primero" },
   "Status — encerrados primeiro": { es: "Estado — finalizados primero" },
+  // Paginação das listas (components/ui/paginacao.tsx e paginacao-por-cursor.tsx).
+  "A paginação considera as campanhas carregadas.": { es: "La paginación considera las campañas cargadas." },
+  "A paginação considera os contatos carregados.": { es: "La paginación considera los contactos cargados." },
+  "Erro ao carregar chamadas.": { es: "Error al cargar llamadas." },
+  "Erro ao carregar importação.": { es: "Error al cargar la importación." },
+  "Não foi possível carregar as empresas.": { es: "No se pudieron cargar las empresas." },
+  "Não foi possível carregar as importações.": { es: "No se pudieron cargar las importaciones." },
+  "Não foi possível carregar as pessoas.": { es: "No se pudieron cargar las personas." },
+  "Primeiro aguardando revisão": { es: "Primero las que esperan revisión" },
+  // Paginação das listas (components/ui/paginacao.tsx e paginacao-por-cursor.tsx).
+  "Erro ao carregar lançamentos.": { es: "Error al cargar movimientos." },
+  // Paginação das listas (components/ui/paginacao.tsx e paginacao-por-cursor.tsx).
+  "Erro ao carregar incidentes.": { es: "Error al cargar incidentes." },
+  "Erro ao carregar tenants.": { es: "Error al cargar empresas." },
+  "Erro ao carregar usuários.": { es: "Error al cargar usuarios." },
   // #5893 — a faixa de ritmo de conversas novas, acima do composer.
   "Muitas conversas novas por este número": { es: "Muchas conversaciones nuevas en este número" },
   "{{usadas}} de {{limite}} conversas novas na última hora.": {
