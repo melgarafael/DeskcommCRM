@@ -181,7 +181,14 @@ function fakeSupabase(respostas: unknown[][]) {
     {
       get(_t, prop) {
         if (prop === "then") {
-          return (ok: (v: unknown) => unknown) => ok({ data: respostas.shift() ?? [], error: null });
+          // `count` espelha o `count: "exact"` que as leituras paginadas pedem na
+          // primeira página: com uma página só de fixture, o fim é provado e o
+          // `lerPaginado` não sondeia uma segunda página (que trocaria a fila de
+          // respostas pelo próximo fixture).
+          return (ok: (v: unknown) => unknown) => {
+            const data = respostas.shift() ?? [];
+            return ok({ data, error: null, count: Array.isArray(data) ? data.length : null });
+          };
         }
         return (...args: unknown[]) => {
           chamadas.push({ tabela, metodo: String(prop), args });

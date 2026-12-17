@@ -155,6 +155,7 @@ import {
   ttlDaAutorizacaoMs,
 } from "@/lib/ai/elegibilidade/gate";
 import { logger } from "@/lib/logger";
+import { lerPaginado, PAGINAS_MAXIMAS, TAMANHO_DA_PAGINA } from "@/lib/supabase/pagina";
 
 import { flowGraphSchema } from "./graph-schema";
 import { triggerConfigSchema } from "./api-schemas";
@@ -1033,25 +1034,49 @@ export function createSupabaseSilenceSweepDb(admin: SupabaseClient): SilenceSwee
  * dois campos que a decisão consome vêm de `consultarFatosDaOrganizacao`, uma
  * leitura por organização por varredura.
  */
-async function consultarConversasDoSilencio(
+export async function consultarConversasDoSilencio(
   admin: SupabaseClient,
   orgId: string,
 ): Promise<LinhaDaConversa[]> {
-  const { data, error } = await admin
-    .from("conversations")
-    .select(
-      "id, service_revision, current_demanda_id, demandas!conversations_current_demanda_id_fkey(revision,fechada_em), status, assignee_kind, bot_silenced_until, last_outbound_at, messages!messages_conversation_id_fkey(organization_id,contact_id,conversation_id,service_revision,demanda_id,demanda_revision,sent_at), contact_id, last_inbound_at, channel_session_id, contacts:contact_id(tags, is_blocked, ai_authorized_at, phone_number, social_identity, force_human, ai_opt_out), sessao:channel_session_id(metadata)",
-    )
-    .eq("organization_id", orgId).eq("demandas.organization_id", orgId)
-    .eq("contacts.organization_id", orgId).eq("sessao.organization_id", orgId)
-    .eq("messages.organization_id", orgId).eq("messages.direction", "inbound")
-    .not("messages.service_revision", "is", null)
-    .order("sent_at", { referencedTable: "messages", ascending: false })
-    .limit(1, { referencedTable: "messages" })
-    .not("last_inbound_at", "is", null)
-    .not("status", "in", `(${CONVERSATION_TERMINAL_STATUSES.join(",")})`);
-  if (error) throw new Error(error.message);
-  return (data ?? []) as unknown as LinhaDaConversa[];
+  // A tabela externa é paginada: sem `.range()`, o PostgREST corta em
+  // `max_rows` (1000) sem erro e conversas além da primeira página nunca entram
+  // na varredura (#6458 item 1). O `limit(1, { referencedTable: "messages" })`
+  // continua limitando SÓ o embed da última inbound de cada conversa — não a
+  // tabela externa. A ordem externa por `id` deixa as páginas determinísticas;
+  // a ordem por `sent_at` do embed segue sendo a da última mensagem.
+  const leitura = await lerPaginado<LinhaDaConversa>(async (inicio, fim, contar) => {
+    const { data, error, count } = await admin
+      .from("conversations")
+      .select(
+        "id, service_revision, current_demanda_id, demandas!conversations_current_demanda_id_fkey(revision,fechada_em), status, assignee_kind, bot_silenced_until, last_outbound_at, messages!messages_conversation_id_fkey(organization_id,contact_id,conversation_id,service_revision,demanda_id,demanda_revision,sent_at), contact_id, last_inbound_at, channel_session_id, contacts:contact_id(tags, is_blocked, ai_authorized_at, phone_number, social_identity, force_human, ai_opt_out), sessao:channel_session_id(metadata)",
+        contar ? { count: "exact" } : undefined,
+      )
+      .eq("organization_id", orgId).eq("demandas.organization_id", orgId)
+      .eq("contacts.organization_id", orgId).eq("sessao.organization_id", orgId)
+      .eq("messages.organization_id", orgId).eq("messages.direction", "inbound")
+      .not("messages.service_revision", "is", null)
+      .order("sent_at", { referencedTable: "messages", ascending: false })
+      .limit(1, { referencedTable: "messages" })
+      .not("last_inbound_at", "is", null)
+      .not("status", "in", `(${CONVERSATION_TERMINAL_STATUSES.join(",")})`)
+      .order("id", { ascending: true })
+      .range(inicio, fim);
+    return {
+      data: (data ?? []) as unknown as LinhaDaConversa[],
+      error,
+      count: count ?? null,
+    };
+  });
+  if (leitura.erro) throw new Error(leitura.erro);
+  if (leitura.truncado) {
+    // Acima de PAGINAS_MAXIMAS páginas a leitura para de provar o fim; não é
+    // silencioso; a varredura segue com o que leu e o limite fica no log.
+    logger.warn("[silence-sweep] leitura de conversas truncada pelo teto de páginas", {
+      orgId,
+      limite: PAGINAS_MAXIMAS * TAMANHO_DA_PAGINA,
+    });
+  }
+  return leitura.linhas;
 }
 
 /**
