@@ -182,7 +182,8 @@ function montaTextoDoAviso(
  *  1. a proposta sai de `pending` (some do card: acaba a simulação de atenção);
  *  2. entra uma linha na timeline (o negócio registra que ninguém decidiu —
  *     isso é acontecimento, não telemetria);
- *  3. nasce UM item de caixa com ação nomeada (a demanda ganha dono e endereço).
+ *  3. nasce UM item de caixa com ação nomeada (a demanda ganha dono e endereço)
+ *     — só para negócio ainda aberto (#6517).
  *
  * Sem a 3, "some do card" recria o problema anterior: negócio parado sem
  * ninguém sabendo. Sem a 2, o dossiê não sabe explicar por que o botão sumiu.
@@ -222,17 +223,16 @@ export async function venceReativacoes(
 
     // ⛔ NEGÓCIO JÁ FECHADO NÃO É NEGÓCIO PARADO. Proposta vencida de negócio
     // que saiu de `open` (ganho, perdido — inclusive pela transferência entre
-    // funis com `moved_to_another_pipeline`) é encerrada em silêncio: sem
-    // `reactivation_expired` e sem item na Central. O aviso só existe para o
-    // negócio que ainda está de pé; alarmar sobre card já fechado ensina o
-    // operador a ignorar o aviso que precisa ser ouvido.
+    // funis com `moved_to_another_pipeline`) não entra no item da Central: o
+    // aviso só existe para o negócio que ainda está de pé; alarmar sobre card
+    // já fechado ensina o operador a ignorar o aviso que precisa ser ouvido.
+    // A linha da timeline continua para TODOS (item 2 do cabeçalho): ela não
+    // alarma ninguém e é o que explica por que o botão de retomar sumiu.
     //
     // O status continua `expired` porque o CHECK da tabela só aceita
     // pending/accepted/dismissed/expired: um status próprio (`cancelled`)
     // exigiria alargar o CHECK numa migration, fora desta fatia.
-    if (p.crm_leads?.status !== "open") continue;
-
-    expiradas.push(p);
+    if (p.crm_leads?.status === "open") expiradas.push(p);
 
     const atividade = await emitLeadActivity(admin, {
       organizationId,

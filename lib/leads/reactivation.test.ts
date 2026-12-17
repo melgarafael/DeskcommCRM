@@ -320,7 +320,7 @@ describe("venceReativacoes", () => {
   });
 
   it.each(["lost", "won"])(
-    "proposta vencida de negócio %s é encerrada sem item de caixa e sem reactivation_expired",
+    "proposta vencida de negócio %s é encerrada sem item de caixa, mas a timeline registra o vencimento",
     async (status) => {
       const emitMock = vi.mocked(emitLeadActivity);
       const { client, insertsInbox, updatesPropostas } = criarAdminMock(
@@ -338,11 +338,15 @@ describe("venceReativacoes", () => {
         },
       ]);
       expect(insertsInbox).toHaveLength(0);
-      expect(emitMock).not.toHaveBeenCalled();
+      expect(emitMock).toHaveBeenCalledTimes(1);
+      expect(emitMock.mock.calls[0]?.[1]).toMatchObject({
+        leadId: LEAD_1,
+        type: "reactivation_expired",
+      });
     },
   );
 
-  it("proposta vencida de negócio transferido entre funis (moved_to_another_pipeline) é encerrada sem item nem atividade", async () => {
+  it("proposta vencida de negócio transferido entre funis (moved_to_another_pipeline) é encerrada sem item, mas com a linha na timeline", async () => {
     const emitMock = vi.mocked(emitLeadActivity);
     const { client, insertsInbox, updatesPropostas } = criarAdminMock(
       [proposta(PROP_1, LEAD_1, "Empresa Alpha", "lost", "moved_to_another_pipeline")],
@@ -359,10 +363,14 @@ describe("venceReativacoes", () => {
       },
     ]);
     expect(insertsInbox).toHaveLength(0);
-    expect(emitMock).not.toHaveBeenCalled();
+    expect(emitMock).toHaveBeenCalledTimes(1);
+    expect(emitMock.mock.calls[0]?.[1]).toMatchObject({
+      leadId: LEAD_1,
+      type: "reactivation_expired",
+    });
   });
 
-  it("lote misto: só o negócio aberto entra no aviso e na atividade; o fechado é encerrado em silêncio", async () => {
+  it("lote misto: só o negócio aberto entra no aviso; a timeline registra o vencimento dos dois", async () => {
     const emitMock = vi.mocked(emitLeadActivity);
     const { client, insertsInbox, updatesPropostas } = criarAdminMock(
       [
@@ -384,10 +392,10 @@ describe("venceReativacoes", () => {
       ref_id: LEAD_1,
       negocios: [{ id: LEAD_1 }],
     });
-    expect(emitMock).toHaveBeenCalledTimes(1);
-    expect(emitMock.mock.calls[0]?.[1]).toMatchObject({
-      leadId: LEAD_1,
-      type: "reactivation_expired",
-    });
+    expect(emitMock).toHaveBeenCalledTimes(2);
+    expect(emitMock.mock.calls.map((c) => c[1])).toEqual([
+      expect.objectContaining({ leadId: LEAD_1, type: "reactivation_expired" }),
+      expect.objectContaining({ leadId: LEAD_2, type: "reactivation_expired" }),
+    ]);
   });
 });
