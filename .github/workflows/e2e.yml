@@ -1928,6 +1928,32 @@ jobs:
           set -euo pipefail
           docker network create vps-fresca
 
+          # ESPELHO PRIMEIRO, DOCKER HUB DE RESERVA. As três imagens vinham do
+          # Docker Hub sem login (PR de fork não recebe segredo). Em 16/12/2026
+          # o Docker Hub recusou o pull anônimo (`authentication required`) e
+          # esta parte morreu em 11 s, no `redis:7-alpine` (run 49898823057, job
+          # 153779834998). `mirror.gcr.io` é o cache público do Google para o
+          # Docker Hub: mesma tag, mesmo digest (conferido em 17/12/2026 para as
+          # três). A função devolve o endereço do espelho quando ele entrega e o
+          # nome original quando não — aí o `docker run` puxa do Docker Hub,
+          # como sempre puxou. O pin continua sendo o do `env:` acima.
+          pelo_espelho() {
+            local imagem="$1" espelho
+            case "$imagem" in
+              */*) espelho="mirror.gcr.io/$imagem" ;;
+              *) espelho="mirror.gcr.io/library/$imagem" ;;
+            esac
+            if docker pull -q "$espelho" >/dev/null 2>&1; then
+              echo "$espelho"
+            else
+              echo "::warning title=espelho indisponível::mirror.gcr.io não entregou $imagem; o pull cai no Docker Hub" >&2
+              echo "$imagem"
+            fi
+          }
+          REDIS_IMAGE="$(pelo_espelho "$REDIS_IMAGE")"
+          SRH_IMAGE="$(pelo_espelho "$SRH_IMAGE")"
+          WAHA_IMAGE="$(pelo_espelho "$WAHA_IMAGE")"
+
           docker run -d --name redis --network vps-fresca --network-alias redis \
             -p 6379:6379 "$REDIS_IMAGE"
           # O serverless-redis-http conecta no boot: ele só sobe com o Redis de pé.
