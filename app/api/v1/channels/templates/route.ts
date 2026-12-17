@@ -346,13 +346,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     // Cabeçalho de mídia: o link do NOSSO storage vira o handle do Resumable
     // Upload da Meta antes de criar/editar — a Graph recusa link em
     // `header_handle` (code 100). Modelo só de texto não chama nada aqui.
-    if (corpo.acao === "criar" || corpo.acao === "editar") {
-      corpo.components = await prepararCabecalhosDeMidia(corpo.components, {
+    const prepararMidia = (components: Record<string, unknown>[]) =>
+      prepararCabecalhosDeMidia(components, {
         organizationId: r.orgId,
         token: creds.token,
         base: graphBaseUrl(),
       });
-    }
 
     if (corpo.acao === "editar" || corpo.acao === "apagar") {
       const escopo: EscopoDaGestao = {
@@ -367,6 +366,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       if ((await linhasDoModeloNaConexao(createAdminClient(), escopo, corpo)).length === 0) {
         return fail("not_found", t("Este modelo não é da conta oficial desta conexão."), 404, { requestId });
       }
+      // Só DEPOIS de saber que o modelo é desta conexão: nada sobe à Meta à toa.
+      if (corpo.acao === "editar") corpo.components = await prepararMidia(corpo.components);
       const gestao = await executarGestao(metaCloudTemplateOps, createAdminClient(), escopo, corpo);
       if (!gestao.ok) {
         // Apagar um modelo em uso faria o passo do follow-up pular e o agente
@@ -390,6 +391,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     }
 
     if (corpo.acao === "criar") {
+      corpo.components = await prepararMidia(corpo.components);
       // A plataforma valida o formato do nome e devolve o motivo com código. Não
       // duplicamos a regra: regra copiada envelhece separado da fonte.
       await metaCloudTemplateOps.create({
@@ -430,9 +432,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     // Recusa NOSSA do cabeçalho de mídia (arquivo de outra org, formato trocado,
     // app da Meta ausente, upload recusado): acionável, 422 com o motivo.
     if (err instanceof ErroDoCabecalhoDeMidia) {
+      // Token vencido (190) na sessão de upload pede reconexão, não "confira o arquivo".
+      const acessoVencido = /\(code 190\)/.test(err.motivo);
       return fail(
         "validation_failed",
-        t("Não foi possível preparar a mídia do cabeçalho. Confira o arquivo e tente de novo."),
+        acessoVencido
+          ? t("O acesso à conta do WhatsApp expirou. Reconecte o número e tente de novo.")
+          : t("Não foi possível preparar a mídia do cabeçalho. Confira o arquivo e tente de novo."),
         422,
         { requestId, details: { campo: "cabecalho", motivo: err.motivo } },
       );
