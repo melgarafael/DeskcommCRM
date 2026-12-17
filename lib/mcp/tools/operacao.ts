@@ -79,6 +79,9 @@ function deps(ctx: McpContext): DepsDaOperacao {
 
 const listStagesShape = {
   pipeline_id: z.string().uuid(),
+  // Desligado por padrão: a ferramenta também é do agente que conversa com o
+  // cliente, que não precisa das leituras a mais nem dos nomes dos fluxos.
+  incluir_fluxos: z.boolean().default(false),
 };
 
 export const crmListStages: McpToolDefinition<typeof listStagesShape> = {
@@ -89,8 +92,8 @@ export const crmListStages: McpToolDefinition<typeof listStagesShape> = {
     "expected_duration_hours (esfriando em HORAS, ou null para 24 h), " +
     "description (o criterio da etapa: quando um card entra nela, ou null), " +
     "agent_stage_hint (passo do funil do agente: new|contacted|qualifying|qualified|negotiating|won|lost, ou null), " +
-    "fluxos (fluxos de follow-up que entrar na etapa arma: [{id, name, sem_agente}]; " +
-    "ausente se a leitura falhou) e last_change_actor_kind (user|ai|system). " +
+    "fluxos (só com incluir_fluxos=true; fluxos de follow-up que entrar na etapa arma: " +
+    "[{id, name, sem_agente}]; ausente se a leitura falhou) e last_change_actor_kind (user|ai|system). " +
     "Use antes de mover um lead ou criar etapa nova, para não duplicar coluna existente.",
   inputSchema: listStagesShape,
   category: "read",
@@ -101,6 +104,8 @@ export const crmListStages: McpToolDefinition<typeof listStagesShape> = {
     if (!etapas) {
       throw new ApiError(404, "not_found", undefined, ctx.requestId, "Funil não encontrado.");
     }
+    const corpo = corpoDoFunil(etapas);
+    if (input.incluir_fluxos !== true) return corpo;
     // #6436 — a mesma leitura do REST (`route.ts`): se falhar, o campo fica
     // AUSENTE em vez de lista vazia, para distinguir "nenhum fluxo" de "não
     // carregou", sem derrubar a listagem que já foi lida.
@@ -110,7 +115,6 @@ export const crmListStages: McpToolDefinition<typeof listStagesShape> = {
     } catch {
       fluxos = null;
     }
-    const corpo = corpoDoFunil(etapas);
     return { ...corpo, etapas: anexaFluxos(corpo.etapas, fluxos) };
   },
 };

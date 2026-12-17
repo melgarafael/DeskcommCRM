@@ -3,7 +3,12 @@
  * etapa arma, na mesma forma do REST (`[{ id, name, sem_agente }]`), calculados
  * pelas MESMAS funções de `lib/followup/fluxos-da-etapa.ts`.
  *
- * Três casos (issue #6436):
+ * Só quando quem chama pede com `incluir_fluxos: true`. Sem o parâmetro a
+ * ferramenta não lê os fluxos nem devolve o campo: ela também é usada pelo
+ * agente que conversa com o cliente, que não precisa deles.
+ *
+ * Casos (issue #6436):
+ *  - sem `incluir_fluxos`, o campo não vem e a tabela de fluxos não é lida;
  *  - fluxo ativo na etapa aparece;
  *  - fluxo em rascunho NÃO aparece (o motor não o arma);
  *  - quando a leitura dos fluxos falha, o campo fica AUSENTE (não vazio), para
@@ -87,15 +92,32 @@ interface EtapaComFluxos {
   fluxos?: Array<{ id: string; name: string; sem_agente: boolean }>;
 }
 
-async function listar(db: Registro): Promise<EtapaComFluxos[]> {
+async function listar(db: Registro, incluirFluxos = true): Promise<EtapaComFluxos[]> {
   const saida = (await crmListStages.handler(
-    { pipeline_id: PIPE },
+    { pipeline_id: PIPE, incluir_fluxos: incluirFluxos },
     ctx(db),
   )) as { etapas: EtapaComFluxos[] };
   return saida.etapas;
 }
 
 describe("#6436 — crm_list_stages devolve os fluxos de follow-up por etapa", () => {
+  it("sem incluir_fluxos, o campo não vem e os fluxos não são lidos", async () => {
+    // Controle: o mesmo banco, com o parâmetro ligado, lê e devolve os fluxos.
+    const ligado = dbComFluxos();
+    expect((await listar(ligado)).find((e) => e.id === ETAPA_COM_FLUXO)?.fluxos).toHaveLength(1);
+    expect(ligado.leituras).toContain("followup_flow_pointers");
+
+    const db = dbComFluxos();
+    const etapas = await listar(db, false);
+
+    expect(etapas.length).toBeGreaterThan(0);
+    for (const etapa of etapas) {
+      expect(Object.prototype.hasOwnProperty.call(etapa, "fluxos")).toBe(false);
+    }
+    expect(db.leituras).not.toContain("followup_flow_pointers");
+    expect(crmListStages.inputSchema.incluir_fluxos.parse(undefined)).toBe(false);
+  });
+
   it("fluxo ativo aparece na etapa e fluxo em rascunho fica de fora", async () => {
     const etapas = await listar(dbComFluxos());
 
@@ -140,6 +162,7 @@ describe("#6436 — crm_list_stages devolve os fluxos de follow-up por etapa", (
     expect(crmListStages.description).toContain("fluxos");
     expect(crmListStages.description).toContain("sem_agente");
     expect(crmListStages.description).toContain("ausente se a leitura falhou");
+    expect(crmListStages.description).toContain("só com incluir_fluxos=true");
 
     const noCatalogo = TOOL_CATALOG.find((t) => t.name === "crm_list_stages");
     expect(noCatalogo?.explicacao).toContain("fluxos de follow-up");
