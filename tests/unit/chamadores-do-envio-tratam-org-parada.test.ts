@@ -48,6 +48,8 @@ const CHAMADORES: Record<string, string> = {
     "o 403 org_suspended vira false em `responder`/`enviaArquivo` (atender.ts): no envio do menu, tratado:false sem estado gravado e o despacho segue para o gate, que nega a org parada; no meio do menu, cai para a fila e grava 'concluído', que vence em 24 h — nada é retentado",
   "lib/ouvidoria/whatsapp.ts":
     "envio best-effort do fluxo: o 403 org_suspended (e qualquer falha de envio) vira log e o fluxo segue — sem fila, sem retentativa e sem desfecho gravado; a manifestação só nasce na confirmação",
+  "lib/pagamentos/cobranca-na-conversa.ts":
+    "o catch do envio devolve {ok:false} e a rota responde `envio_falhou` 502 com o link na mão: nada fica gravado em `pagamento_envios` como enviado, e quem quiser reenviar chama de novo depois de reativar a org",
 };
 
 const PORTA = "app/api/v1/messages/_handler.ts";

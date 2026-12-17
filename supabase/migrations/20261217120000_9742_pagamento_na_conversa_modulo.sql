@@ -105,14 +105,21 @@ end $reaplicar$;
 -- para `modulos_instalados` e recebe as tabelas do módulo.
 do $migra_chave$
 begin
-  if exists (
-    select 1 from public.platform_config
-    where chave = 'MODULO_LINK_DE_PAGAMENTO' and valor = 'ligado'
-  ) then
-    insert into public.modulos_instalados (modulo, estado)
-    values ('link_de_pagamento', 'ativo')
-    on conflict (modulo) do update set estado = 'ativo';
-    perform public.fn_link_de_pagamento_provisionar();
+  -- `platform_config` é mais nova que esta migration na cadeia e pode não
+  -- existir ainda num banco em install do zero: sem a tabela, ninguém podia ter
+  -- ligado a chave por flag, então não há nada a migrar. O `if` é NESTRADO e não
+  -- um `and`: o plpgsql prepara a expressão inteira de uma vez, e um `and`
+  -- parsearia o `exists` contra tabela que ainda não existe.
+  if to_regclass('public.platform_config') is not null then
+    if exists (
+      select 1 from public.platform_config
+      where chave = 'MODULO_LINK_DE_PAGAMENTO' and valor = 'ligado'
+    ) then
+      insert into public.modulos_instalados (modulo, estado)
+      values ('link_de_pagamento', 'ativo')
+      on conflict (modulo) do update set estado = 'ativo';
+      perform public.fn_link_de_pagamento_provisionar();
+    end if;
   end if;
 end
 $migra_chave$;
