@@ -70,7 +70,7 @@ vi.mock("@/lib/supabase/admin", () => ({
         download: async (caminho: string) => {
           h.baixados.push(caminho);
           const b = h.arquivos[caminho];
-          return b ? { data: new Blob([b]), error: null } : { data: null, error: { message: "not found" } };
+          return b ? { data: new Blob([new Uint8Array(b)]), error: null } : { data: null, error: { message: "not found" } };
         },
         upload: async (caminho: string, _b: unknown, o: { contentType: string }) => {
           h.subidos.push({ caminho, tipo: o.contentType });
@@ -380,7 +380,7 @@ describe("rota POST /channels/templates — criar com cabeçalho de mídia", () 
 
 function requisicaoDeArquivo(url: string, bytes: Uint8Array, nome: string, tipo: string) {
   const form = new FormData();
-  form.append("file", new File([bytes], nome, { type: tipo }));
+  form.append("file", new File([new Uint8Array(bytes)], nome, { type: tipo }));
   const req = new NextRequest(url, { method: "POST" });
   req.formData = async () => form;
   return req;
