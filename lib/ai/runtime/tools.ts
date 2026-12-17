@@ -26,6 +26,9 @@ import {
   definirFerramentasRemotas,
   ferramentaDeSolicitarAcesso,
 } from "@/lib/mcp/tools/externo";
+import { definirFerramentasHttp } from "@/lib/external-http-tools/ferramentas";
+import { escolhasHttpExternas } from "@/lib/external-http-tools/ids";
+import type { DefinicaoFerramentaHttp } from "@/lib/external-http-tools/tipos";
 import type { ServidorMcpExternoMontado } from "@/lib/mcp/servidor-externo/carregar";
 import type { ServidorDoAgenteNoTurno } from "@/lib/mcp/servidor-externo/do-agente/carregar";
 import { escolhasDoServidor, escolhasRemotas } from "@/lib/mcp/servidor-externo/ids";
@@ -115,6 +118,16 @@ export interface PickToolsInput {
    * por `carregarServidoresDoAgenteNoTurno`. Ausente/vazio = nenhum.
    */
   servidoresDoAgente?: readonly ServidorDoAgenteNoTurno[];
+  /**
+   * Ferramentas externas HTTP (#2486) já carregadas para a organização por
+   * `carregarFerramentasHttpDoTurno`. Ausente/vazio = nenhuma.
+   */
+  ferramentasHttp?: readonly DefinicaoFerramentaHttp[];
+  /**
+   * Junta de TESTE para o stub HTTP em `127.0.0.1`: em produção ninguém passa
+   * isto e a saída usa a guarda anti-SSRF de `lib/automation/outbound-ip.ts`.
+   */
+  ferramentasHttpFetch?: typeof fetch;
   /**
    * Coletor: recebe o nome de cada remota MONTADA como LEITURA
    * (`category: "read"`) — do `servidorMcpExterno` da organização
@@ -907,6 +920,32 @@ export function pickToolsFromMcp(input: PickToolsInput): Record<string, Tool> {
       const tool = allTools.find((t) => t.name === nome);
       if (tool) {
         result[nome] = wrapMcpTool(tool, input, executarEscrita);
+      }
+    }
+  }
+
+  // ── Ferramentas externas HTTP da ORGANIZAÇÃO (#2486) ─────────────────────
+  //
+  // Mesma porta das remotas acima: passam por `wrapMcpTool`, então auditoria,
+  // papel, escopo e erro em texto valem. A escolha é SEMPRE explícita no
+  // `tool_ids` (`http_externo:<slug>`) — cadastrar não monta nada sozinho.
+  if (input.ferramentasHttp && input.ferramentasHttp.length > 0) {
+    const escolhas = escolhasHttpExternas(input.toolIds);
+    if (escolhas.length > 0) {
+      const ocupados = new Set([...allTools.map((t) => t.name), ...Object.keys(result)]);
+      const definicoes = definirFerramentasHttp(
+        input.ferramentasHttp,
+        ocupados,
+        escolhas,
+        input.ferramentasHttpFetch ? { fetch: input.ferramentasHttpFetch } : undefined,
+      );
+      const entradaDaRemota = input.contatoDoTurno
+        ? { ...input, ctx: { ...input.ctx, contatoDoTurno: input.contatoDoTurno } }
+        : input;
+      for (const def of definicoes) {
+        if (input.remotasSoLeitura && def.category !== "read") continue;
+        result[def.name] = wrapMcpTool(def, entradaDaRemota, executarEscrita);
+        if (def.category === "read") input.leiturasRemotas?.add(def.name);
       }
     }
   }

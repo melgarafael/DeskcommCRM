@@ -550,6 +550,18 @@ beforeAll(() => {
             values (v_org, v_contact, 5, 'RLS invariant ponto', v_sale);
         end if;
 
+        -- migration 9742 (#2486) — a ferramenta externa HTTP da organização. A
+        -- leitura é org-scoped sem gate de papel (qualquer membro vê o cadastro
+        -- pela view _safe); a escrita exige admin, eixo não medido aqui. O seed
+        -- grava auth_type = 'none' para não precisar de envelope de cifra.
+        if not exists (select 1 from public.external_http_tools where organization_id = v_org) then
+          insert into public.external_http_tools
+            (organization_id, slug, description, method, url_template, auth_type,
+             category)
+            values (v_org, 'rls_invariant_http', 'RLS invariant ferramenta externa',
+                    'GET', 'https://api.invariante.example/pedidos', 'none', 'read');
+        end if;
+
         -- migration 0372 — a conexão com o PostgreSQL externo. As três colunas
         -- de senha são bytea not null e a cifra é do APP (AES-GCM), não do
         -- banco: aqui vai um envelope QUALQUER, porque o que se mede é a cerca
@@ -904,6 +916,12 @@ export const TABLES = [
   // provar isso pediria um usuário abaixo de admin escrevendo. Fica declarado
   // em vez de parecer coberto.
   "external_db_connections",
+  // migration 9742 (#2486) — a ferramenta externa HTTP configurável por
+  // organização. A policy de SELECT é org-scoped sem gate de papel (a lista do
+  // cadastro é visível pela view `external_http_tools_safe`, sem o segredo); a
+  // ESCRITA tem o segundo eixo (`for all` com `fn_role_at_least(org,'admin')`,
+  // não medido aqui). O seed acima grava uma linha real nos DOIS tenants.
+  "external_http_tools",
   // 0772 (#3316) — a fila de proposta de campo do card lida num documento. A
   // leitura é org-scoped + vínculo com o negócio (a policy de select cobra a FK
   // coerente com a org); a ESCRITA (policy `for all`) cobra

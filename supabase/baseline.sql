@@ -103767,6 +103767,109 @@ create policy tenant_isolation_contacts_read on public.contacts
     )
   );
 
+-- ---- ferramenta externa HTTP por organização (migration 9742, issue #2486) ----
+-- Cadastro por organização de ferramenta externa HTTP (método, URL com
+-- variáveis, parâmetros, segredo cifrado e categoria leitura/escrita), com view
+-- sem o segredo; a execução passa pela guarda de rede, audita e devolve dado
+-- tratado como não confiável (#2486).
+create table if not exists public.external_http_tools (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  slug text not null,
+  description text not null,
+  method text not null default 'GET',
+  url_template text not null,
+  params jsonb not null default '[]'::jsonb,
+  auth_type text not null default 'none',
+  auth_header text,
+  secret_encrypted bytea,
+  secret_iv bytea,
+  secret_tag bytea,
+  secret_last4 text,
+  category text not null default 'read',
+  enabled boolean not null default true,
+  timeout_ms integer not null default 10000,
+  created_by uuid references auth.users(id),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint external_http_tools_slug_uk unique (organization_id, slug),
+  constraint external_http_tools_slug_formato check (slug ~ '^[a-z][a-z0-9_]{1,47}$'),
+  constraint external_http_tools_method_conhecido
+    check (method in ('GET', 'POST', 'PUT', 'PATCH', 'DELETE')),
+  constraint external_http_tools_auth_conhecido
+    check (auth_type in ('none', 'bearer', 'api_key')),
+  constraint external_http_tools_auth_header_coerente
+    check (
+      (auth_type = 'api_key' and auth_header is not null and auth_header ~ '^[A-Za-z0-9-]{1,64}$')
+      or (auth_type <> 'api_key' and auth_header is null)
+    ),
+  constraint external_http_tools_segredo_coerente
+    check (
+      (auth_type = 'none' and secret_encrypted is null and secret_iv is null and secret_tag is null)
+      or (
+        auth_type <> 'none'
+        and secret_encrypted is not null
+        and secret_iv is not null
+        and secret_tag is not null
+      )
+    ),
+  constraint external_http_tools_category_conhecida
+    check (category in ('read', 'write')),
+  constraint external_http_tools_timeout_valido
+    check (timeout_ms between 1000 and 30000)
+);
+
+comment on table public.external_http_tools is
+  'Ferramenta externa genérica de API HTTP cadastrada pela organização (#2486): URL template, método, parâmetros, segredo cifrado em AES-GCM e categoria leitura/escrita. A tela lê external_http_tools_safe, sem as colunas do segredo.';
+comment on column public.external_http_tools.url_template is
+  'URL com variáveis {nome} somente no caminho/consulta (host fixo). Placeholders são validados contra params na aplicação; o host nunca vem do modelo.';
+comment on column public.external_http_tools.secret_encrypted is
+  'Ciphertext AES-256-GCM do segredo de autenticação (Bearer ou API key). Par de secret_iv/secret_tag. Sem AI_CRED_AES_KEY a leitura falha fechada.';
+comment on column public.external_http_tools.category is
+  'read só consulta; write é capacidade crítica e só monta no turno por escolha explícita em tool_ids (http_externo:<slug>).';
+
+create index if not exists external_http_tools_org_idx
+  on public.external_http_tools (organization_id)
+  where enabled;
+
+alter table public.external_http_tools enable row level security;
+
+drop policy if exists tenant_isolation_external_http_tools_select on public.external_http_tools;
+create policy tenant_isolation_external_http_tools_select on public.external_http_tools
+  for select
+  using (organization_id in (select * from public.fn_user_org_ids()));
+
+drop policy if exists tenant_isolation_external_http_tools_write on public.external_http_tools;
+create policy tenant_isolation_external_http_tools_write on public.external_http_tools
+  for all
+  using (
+    organization_id in (select * from public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin')
+  )
+  with check (
+    organization_id in (select * from public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin')
+  );
+
+revoke all on public.external_http_tools from anon;
+
+drop view if exists public.external_http_tools_safe;
+create view public.external_http_tools_safe
+  with (security_invoker = true)
+  as
+  select id, organization_id, slug, description, method, url_template, params,
+         auth_type, auth_header, secret_last4, category, enabled, timeout_ms,
+         created_by, created_at, updated_at
+  from public.external_http_tools;
+
+revoke all on public.external_http_tools_safe from anon;
+grant select on public.external_http_tools_safe to authenticated;
+
+drop trigger if exists trg_external_http_tools_updated_at on public.external_http_tools;
+create trigger trg_external_http_tools_updated_at
+  before update on public.external_http_tools
+  for each row execute function public.fn_set_updated_at();
+
 -- ---- posse dos objetos de public converge de novo, no fim do arquivo (migration 9651) ----
 --
 -- A chamada de cima alinhou o que o apêndice já tinha criado até os módulos serem reaplicados.

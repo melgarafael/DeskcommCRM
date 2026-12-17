@@ -60,6 +60,7 @@ import { finalizeHandoff } from "./handoff";
 import { loadHistoryWithBudget } from "./history";
 import { mintEphemeralToken, revokeEphemeralToken } from "./mcp_token";
 import { carregarServidorMcpExternoDoTurno } from "@/lib/mcp/servidor-externo/carregar";
+import { carregarFerramentasHttpDoTurno } from "@/lib/external-http-tools/carregar";
 import { carregarServidoresDoAgenteNoTurno } from "@/lib/mcp/servidor-externo/do-agente/carregar";
 import { pickToolsFromMcp, type RuntimeHandoffSignal } from "./tools";
 import { modulosLigados } from "@/lib/instalacao/modulos";
@@ -698,6 +699,13 @@ export async function runAgent(input: RunAgentInput): Promise<RunAgentResult> {
         ...(agent?.config?.mcp_externo_no_atendimento === true ? { noAtendimento: true } : {}),
       },
     );
+    // Ferramentas externas HTTP da organização (#2486): vazio sem banco quando
+    // o agente não escolheu nenhuma em `tool_ids`.
+    const ferramentasHttp = await carregarFerramentasHttpDoTurno(
+      admin,
+      run.organization_id,
+      version.tool_ids ?? [],
+    );
     const tools = pickToolsFromMcp({
       supabase: admin,
       ctx,
@@ -712,6 +720,7 @@ export async function runAgent(input: RunAgentInput): Promise<RunAgentResult> {
       handoffSignal,
       ...(servidorExterno ? { servidorMcpExterno: servidorExterno } : {}),
       ...(servidoresDoAgente.length > 0 ? { servidoresDoAgente } : {}),
+      ...(ferramentasHttp.length > 0 ? { ferramentasHttp } : {}),
       ...(contatoDoTurno ? { contatoDoTurno } : {}),
     });
 
