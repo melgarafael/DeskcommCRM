@@ -171,6 +171,14 @@ export const produtoCreateSchema = z.object({
   quantidade: z.number().int().min(0).default(0),
   ativo: z.boolean().default(true),
   imagem_url: z.string().trim().url().max(2000).optional(),
+  /**
+   * #5149 — item DATADO (show, sessão, programação). `inicio_em` é o instante
+   * do início; `fim_em` é o fim de temporada/exposição, opcional. O item de
+   * loja comum simplesmente não manda os dois. Instante ISO com fuso — o
+   * mesmo formato que `crm_list_dated_items` devolve pronto.
+   */
+  inicio_em: z.string().datetime({ offset: true }).nullable().optional(),
+  fim_em: z.string().datetime({ offset: true }).nullable().optional(),
   /** As URLs das fotos, na ordem da capa (ver `fotos` acima). */
   fotos: fotos.optional(),
 });
@@ -208,6 +216,10 @@ export interface Produto {
   ativo: boolean;
   origem: string;
   imagem_url: string | null;
+  /** #5149 (migration 9736): início do item datado; `null` em item de loja comum. */
+  inicio_em?: string | null;
+  /** #5149 (migration 9736): fim de temporada/exposição, quando houver. */
+  fim_em?: string | null;
   /** Caminhos em `catalog-photos`, na ordem da tela (migration 0390). */
   fotos: string[];
   updated_at: string;
@@ -216,4 +228,4 @@ export interface Produto {
 /** As colunas que a tela e a rota leem — uma lista, não duas. */
 export const COLUNAS_DO_PRODUTO =
   "id, codigo, nome, descricao, marca, categoria, capacidade, preco_cents, moeda, custo_cents, " +
-  "controla_estoque, quantidade, ativo, origem, imagem_url, fotos, updated_at";
+  "controla_estoque, quantidade, ativo, origem, imagem_url, inicio_em, fim_em, fotos, updated_at";

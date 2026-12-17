@@ -13,11 +13,18 @@ import { z } from "zod";
 
 import type { McpToolDefinition } from "../types";
 import { buscarComRelaxamento } from "@/lib/catalogo/busca";
+import {
+  PERIODOS_DO_CATALOGO,
+  resolverPeriodoDoCatalogo,
+  rotuloDeItemDatado,
+} from "@/lib/catalogo/periodo";
 import { INSTRUCOES_DE_SERVICO, vitrineDeServicos } from "@/lib/catalogo/servicos-na-busca";
 import { MODULO_SERVICOS, todosOsDetalhes } from "@/lib/catalogo/servicos-supabase";
 import { moduloLigadoComMemo } from "@/lib/instalacao/modulos";
 import { capacidadesDaOrganizacao } from "@/lib/organizacao/capacidades";
+import { IDIOMA_PADRAO, normalizarIdioma, type Idioma } from "@/lib/i18n/idiomas";
 import { formatCents } from "@/lib/money";
+import { fusoDaOrganizacao } from "@/lib/propostas/data-no-fuso";
 
 // ---------------------------------------------------------------------------
 // pedidos de um cliente
@@ -422,6 +429,192 @@ export const crmSearchProducts: McpToolDefinition<typeof produtosInputShape> = {
       // número que sumiu importava.
       ...(ignorados.length > 0 ? { numeros_ignorados: ignorados } : {}),
       ...(mensagem ? { mensagem } : {}),
+    };
+  },
+};
+
+// ---------------------------------------------------------------------------
+// itens datados do catálogo — a programação por período (#5149)
+// ---------------------------------------------------------------------------
+
+/**
+ * Teto da varredura datada: um mês de programação pode ter 30 itens, e a busca
+ * de loja corta em 20. O teto próprio desta leitura é maior de propósito.
+ */
+const TETO_DE_ITENS_DATADOS = 200;
+
+const itensDatadosInputShape = {
+  periodo: z
+    .enum(PERIODOS_DO_CATALOGO)
+    .describe(
+      "período OBRIGATÓRIO, vocabulário fechado: hoje, amanha, fim_de_semana, esta_semana, " +
+        "proxima_semana, este_mes, proximo_mes, proximos (os próximos `dias`), data (com `dia`) " +
+        "ou intervalo (com `de` e `ate`). A conta é feita no fuso da organização.",
+    ),
+  dia: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "use AAAA-MM-DD")
+    .optional()
+    .describe("data civil no fuso da organização, só com periodo=data"),
+  de: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "use AAAA-MM-DD")
+    .optional()
+    .describe("primeiro dia civil (inclusive), só com periodo=intervalo"),
+  ate: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "use AAAA-MM-DD")
+    .optional()
+    .describe("último dia civil (inclusive), só com periodo=intervalo"),
+  dias: z
+    .number()
+    .int()
+    .min(1)
+    .max(60)
+    .optional()
+    .describe("quantos dias a partir de hoje, só com periodo=proximos (1 a 60)"),
+  termo: z
+    .string()
+    .trim()
+    .min(2)
+    .optional()
+    .describe("filtra DENTRO do período (ex.: 'jazz' no mês), mesma busca do catálogo"),
+  limite: z.number().int().min(1).max(100).optional().default(50),
+};
+
+/** O idioma da organização (organizations.locale), degradando para o padrão. */
+async function idiomaDaOrganizacao(
+  db: { from: (tabela: string) => unknown },
+  organizationId: string,
+): Promise<Idioma> {
+  try {
+    const consulta = db.from("organizations") as {
+      select: (colunas: string) => {
+        eq: (coluna: string, valor: string) => { maybeSingle: () => Promise<{ data: unknown }> };
+      };
+    };
+    const { data } = await consulta.select("locale").eq("id", organizationId).maybeSingle();
+    return normalizarIdioma((data as { locale?: string | null } | null)?.locale ?? null);
+  } catch {
+    return IDIOMA_PADRAO;
+  }
+}
+
+type LinhaDatada = {
+  id: string;
+  codigo: string;
+  nome: string;
+  descricao: string | null;
+  marca: string | null;
+  categoria: string | null;
+  capacidade: string | null;
+  preco_cents: number;
+  moeda: string;
+  controla_estoque: boolean;
+  quantidade: number;
+  fotos: string[] | null;
+  inicio_em: string;
+  fim_em: string | null;
+};
+
+const COLUNAS_DATADAS =
+  "id, codigo, nome, descricao, marca, categoria, capacidade, preco_cents, moeda, " +
+  "controla_estoque, quantidade, fotos, inicio_em, fim_em";
+
+export const crmListDatedItems: McpToolDefinition<typeof itensDatadosInputShape> = {
+  name: "crm_list_dated_items",
+  description:
+    "Lista os itens DATADOS do catálogo (shows, sessões, programação, temporada) que caem no " +
+    "período pedido, ordenados por data, com a data já formatada no fuso da organização " +
+    "(\"sáb 29/11, 21h\"), preço e se está disponível. Use para \"o que tem hoje?\", \"e no fim de " +
+    "semana?\", \"o que tem esta semana?\", \"qual a programação do mês?\". `periodo` é " +
+    "obrigatório e a conta de calendário (qual segunda, qual sábado, quando vira o mês) é feita " +
+    "pelo servidor: não calcule datas você mesmo. Devolve também o intervalo usado (`intervalo`), " +
+    "que você deve repetir ao cliente. Item que já passou não aparece; `termo` filtra dentro do " +
+    "período.",
+  inputSchema: itensDatadosInputShape,
+  category: "read",
+  requiresRole: "agent",
+  requiresScope: "mcp:read",
+  handler: async (input, ctx) => {
+    const fuso = await fusoDaOrganizacao(ctx.supabase, ctx.organizationId);
+    const agora = new Date();
+    const resolvido = resolverPeriodoDoCatalogo(
+      { periodo: input.periodo, dia: input.dia, de: input.de, ate: input.ate, dias: input.dias },
+      agora,
+      fuso,
+    );
+    if (!resolvido.ok) {
+      return {
+        periodo: input.periodo,
+        itens: [],
+        motivo: resolvido.motivo,
+        mensagem: resolvido.mensagem,
+      };
+    }
+
+    // Item que já passou não aparece: o corte é `agora`, ou o início da janela
+    // quando a janela começa no futuro. Item com `fim_em` (temporada/exposição)
+    // vale enquanto o fim não passou; item de data única vale enquanto não
+    // começou — as duas condições vão no filtro do banco.
+    const corte = resolvido.inicio.getTime() > agora.getTime() ? resolvido.inicio : agora;
+    const corteIso = corte.toISOString();
+    const { data, error } = await ctx.supabase
+      .from("catalog_products")
+      .select(COLUNAS_DATADAS)
+      .eq("organization_id", ctx.organizationId)
+      .eq("ativo", true)
+      .not("inicio_em", "is", null)
+      .lt("inicio_em", resolvido.fim.toISOString())
+      .or(`and(fim_em.is.null,inicio_em.gte.${corteIso}),fim_em.gte.${corteIso}`)
+      .order("inicio_em", { ascending: true })
+      .order("id", { ascending: true })
+      .limit(TETO_DE_ITENS_DATADOS);
+
+    if (error) throw new Error(`listar_itens_datados_falhou: ${error.message}`);
+
+    const linhas = (data ?? []) as unknown as LinhaDatada[];
+    const filtradas = input.termo
+      ? (() => {
+          const ids = new Set(
+            buscarComRelaxamento(linhas, input.termo).achados.map(({ produto }) => produto.id),
+          );
+          return linhas.filter((linha) => ids.has(linha.id));
+        })()
+      : linhas;
+    const topo = filtradas.slice(0, input.limite);
+    const idioma = await idiomaDaOrganizacao(ctx.supabase, ctx.organizationId);
+
+    return {
+      periodo: resolvido.periodo,
+      intervalo: {
+        de: resolvido.inicioCivil,
+        ate: resolvido.fimCivil,
+        rotulo: resolvido.rotulo,
+      },
+      fuso,
+      itens: topo.map((produto) => ({
+        codigo: produto.codigo,
+        nome: produto.nome,
+        preco: formatCents(produto.preco_cents, produto.moeda),
+        preco_cents: produto.preco_cents,
+        ...(produto.marca ? { marca: produto.marca } : {}),
+        ...(produto.descricao ? { descricao: produto.descricao } : {}),
+        ...(produto.capacidade ? { capacidade: produto.capacidade } : {}),
+        inicio_em: produto.inicio_em,
+        ...(produto.fim_em ? { fim_em: produto.fim_em } : {}),
+        quando: rotuloDeItemDatado(new Date(produto.inicio_em), fuso, idioma),
+        ...(produto.fim_em
+          ? { quando_fim: rotuloDeItemDatado(new Date(produto.fim_em), fuso, idioma) }
+          : {}),
+        disponivel: !produto.controla_estoque || produto.quantidade > 0,
+      })),
+      ...(topo.length === 0
+        ? { mensagem: `não há itens datados entre ${resolvido.rotulo} no catálogo.` }
+        : {}),
     };
   },
 };

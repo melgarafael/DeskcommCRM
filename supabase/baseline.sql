@@ -103316,3 +103316,30 @@ $canal_de_sms$;
 
 notify pgrst, 'reload schema';
 
+-- ---- catálogo: item datado (migration 9736, #5149) ----
+-- Espelho idêntico da 9736. Só colunas, constraint e índice: sem função, então
+-- pode ficar no fim do arquivo, depois da VARREDURA anon.
+alter table public.catalog_products
+  add column if not exists inicio_em timestamptz,
+  add column if not exists fim_em timestamptz;
+
+do $catalogo_item_datado$
+begin
+  alter table public.catalog_products drop constraint if exists catalog_products_fim_depois_do_inicio;
+  alter table public.catalog_products
+    add constraint catalog_products_fim_depois_do_inicio
+    check (fim_em is null or inicio_em is null or fim_em >= inicio_em);
+end
+$catalogo_item_datado$;
+
+create index if not exists idx_catalog_products_org_inicio_ativo
+  on public.catalog_products (organization_id, inicio_em)
+  where inicio_em is not null and ativo;
+
+comment on column public.catalog_products.inicio_em is
+  'Início do item datado (show, sessão, programação) — #5149. Nulo = item de loja comum.';
+comment on column public.catalog_products.fim_em is
+  'Fim do item datado (temporada/exposição), opcional — #5149.';
+
+notify pgrst, 'reload schema';
+

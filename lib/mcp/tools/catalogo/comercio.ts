@@ -28,6 +28,16 @@ export const TOOLS_COMERCIO = declararTools([
     pacotes: ["vender", "atender"],
   },
   {
+    name: "crm_list_dated_items",
+    category: "read",
+    rotulo: "Ver a programação por data",
+    explicacao:
+      "Lista os shows, sessões e eventos com data que acontecem hoje, no fim de semana, nesta semana ou no mês, já ordenados e com a data escrita, para o assistente responder o que tem para ver sem errar a conta do calendário.",
+    oQueToca: "Programação do catálogo",
+    risco: "seguro",
+    pacotes: ["vender", "atender"],
+  },
+  {
     name: "crm_draft_proposal",
     category: "write",
     rotulo: "Rascunhar proposta comercial",
