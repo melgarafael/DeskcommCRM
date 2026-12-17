@@ -9,8 +9,11 @@ contar como vindo desse anúncio também no relatório do mês em que entrou. O
 número de um mês já fechado mudava sem que ninguém editasse nada.
 
 Agora a origem de uma entrada é a que existia na data dela: um toque de anúncio
-gravado depois da entrada não altera o relatório do período anterior. Contatos
-gravados antes do registro da hora do anúncio seguem lidos como antes.
+gravado depois da entrada não conta mais como Meta Ads ou Google Ads no relatório
+do período anterior. Quando esse clique traz `utm_source` (modelo de rastreamento
+do Google, formulário), a entrada antiga ainda aparece em Outras: isso segue
+aberto na #6421. Contatos gravados antes do registro da hora do anúncio seguem
+lidos como antes.
 
 ## Requer atenção
 

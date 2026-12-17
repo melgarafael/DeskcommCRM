@@ -24,12 +24,6 @@ async function semearNovembro() {
   const legado = randomUUID();
   const anuncioNoCriado = randomUUID();
   const entrada = "2026-11-19T15:00:00Z";
-  // Banco de teste mínimo: Leads por origem lê estas colunas. ADD COLUMN IF NOT EXISTS dentro da
-  // transação do teste; o rollback desfaz.
-  await cliente.query(`alter table public.contacts
-    add column if not exists kind text not null default 'person',
-    add column if not exists contact_type text not null default 'cliente',
-    add column if not exists display_name text`);
   await cliente.query(`insert into public.organizations (id, slug, display_name, legal_name, status, currency)
     values ($1::uuid, $1::uuid::text, 'Origem QA', 'Origem QA', 'active', 'MXN')`, [org]);
   await cliente.query(`insert into public.contacts (id, organization_id, name, kind, contact_type, created_at, source_metadata) values
