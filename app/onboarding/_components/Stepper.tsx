@@ -1,6 +1,6 @@
 "use client";
 
-import { Check } from "@phosphor-icons/react";
+import { Check } from "@/lib/ui/icons";
 import { usePathname } from "next/navigation";
 import { useT } from "@/hooks/i18n/useT";
 
@@ -49,8 +49,8 @@ export function Stepper({ passos }: { passos: PassoVisivel[] }) {
   const pathname = usePathname() ?? "";
   const idx = passos.findIndex((p) => pathname.includes(`/${p.segmento}`));
   const total = passos.length;
-  // Fora de um passo da lista (a tela final), o progresso está cheio.
-  const posicao = idx >= 0 ? idx + 1 : total;
+  // Fora de um passo da lista (a tela final) não há progresso a mostrar.
+  const posicao = idx + 1;
   const atual = idx >= 0 ? passos[idx] : null;
 
   return (

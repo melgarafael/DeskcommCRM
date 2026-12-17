@@ -8,7 +8,10 @@ import { irAoDesafioDeMfa } from "@/lib/auth/ir-ao-desafio-de-mfa";
 import { OnboardingActions } from "../_components/OnboardingActions";
 import { Button } from "@/components/ui/button";
 import { connectNuvemshop } from "@/app/actions/integrations/connectNuvemshop";
-import { skipNuvemshop, markNuvemshopConfigured } from "@/app/actions/onboarding/skipWhatsapp";
+import {
+  skipNuvemshop,
+  markNuvemshopConfigured,
+} from "@/app/actions/onboarding/skipWhatsapp";
 import { useMarcaDaInstalacao } from "@/lib/branding/contexto";
 
 export function ConnectNuvemshopClient() {
@@ -22,24 +25,23 @@ export function ConnectNuvemshopClient() {
 
   return (
     <div className="space-y-6">
-      <div className="space-y-4 rounded-lg border bg-surface p-6">
-        <p className="text-sm">
-          {t("Ao clicar em")} <strong>{t("Conectar")}</strong>{" "}
-          {t("você será redirecionado para autorizar o")} {marca.name}{" "}
-          {t("na sua conta Nuvemshop.")}
-        </p>
-      </div>
+    <div className="space-y-4 rounded-lg border bg-surface p-6">
+      <p className="text-sm">
+        {t("Ao clicar em")} <strong>{t("Conectar")}</strong> {t("você será redirecionado para autorizar o")}{" "}
+        {marca.name} {t("na sua conta Nuvemshop.")}
+      </p>
+    </div>
 
       <OnboardingActions
         secondary={
           <Button
-            type="button"
-            variant="ghost"
-            disabled={pending}
-            onClick={() => startTransition(() => void skipNuvemshop())}
-          >
-            {t("Pular por enquanto")}
-          </Button>
+          type="button"
+          variant="ghost"
+          disabled={pending}
+          onClick={() => startTransition(() => void skipNuvemshop())}
+        >
+          {t("Pular por enquanto")}
+        </Button>
         }
       >
         <Button

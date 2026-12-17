@@ -11,11 +11,7 @@ import { Radio } from "@/components/ui/checkbox";
 import { OnboardingActions } from "../_components/OnboardingActions";
 import { Textarea } from "@/components/ui/textarea";
 import { createDefaultAgent, skipAi } from "@/app/actions/onboarding/createDefaultAgent";
-import type {
-  EstadoDoItem,
-  ItemDaColuna,
-  OndeLigar,
-} from "@/lib/ai/guardrails/lista-de-conferencia";
+import type { EstadoDoItem, ItemDaColuna, OndeLigar } from "@/lib/ai/guardrails/lista-de-conferencia";
 import type { PromptTemplate } from "@/lib/schemas/onboarding";
 import { cn } from "@/lib/utils";
 import { PROVEDOR_POR_ID } from "@/lib/ai/pontos/provedores";
@@ -78,30 +74,25 @@ interface Props {
  * o selo visível existe só onde há o que dizer ("sempre" é o silêncio das que
  * rodam sem escolha de ninguém).
  */
-function SeloDoItem({
-  estado,
-  ondeLigar,
-}: {
-  estado: EstadoDoItem | null;
-  ondeLigar: OndeLigar | null;
-}) {
+function SeloDoItem({ estado, ondeLigar }: { estado: EstadoDoItem | null; ondeLigar: OndeLigar | null }) {
   const t = useT();
   if (estado === null) return null;
   if (estado === "so_anota") {
     return (
-      <span className="ml-1">— {t("ligada, mas só anota: ainda não barra nenhuma mensagem")}</span>
+      <span className="ml-1">
+        — {t("ligada, mas só anota: ainda não barra nenhuma mensagem")}
+      </span>
     );
   }
   if (estado === "ligada") {
     return <span className="ml-1">— {t("ligada nesta organização")}</span>;
   }
   const caminho =
-    ondeLigar === "jev"
-      ? t("IA › Provedores de IA › cartão do Jev")
-      : t("IA › Agentes › Confere antes de enviar");
+    ondeLigar === "jev" ? t("IA › Provedores de IA › cartão do Jev") : t("IA › Agentes › Confere antes de enviar");
   return (
     <span className="ml-1">
-      — {t("desligada nesta organização — ligue em")} <span className="font-medium">{caminho}</span>
+      — {t("desligada nesta organização — ligue em")}{" "}
+      <span className="font-medium">{caminho}</span>
     </span>
   );
 }
@@ -189,9 +180,7 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
                 key={j.id}
                 className={cn(
                   "flex cursor-pointer items-start gap-3 rounded-md border p-3 transition-colors",
-                  jeito === j.id
-                    ? "border-accent bg-accent-soft"
-                    : "border-border hover:bg-surface-elevated",
+                  jeito === j.id ? "border-accent bg-accent-soft" : "border-border hover:bg-surface-elevated",
                 )}
               >
                 <Radio
@@ -213,8 +202,8 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
         <Field
           label={t("As regras da casa (opcional)")}
           description={t(
-            "O que vale para qualquer atendimento aqui. Pode deixar em branco agora e escrever depois — ele aprende com você ao longo do tempo.",
-          )}
+              "O que vale para qualquer atendimento aqui. Pode deixar em branco agora e escrever depois — ele aprende com você ao longo do tempo.",
+            )}
         >
           <Textarea
             id="regras_da_casa"
@@ -258,9 +247,7 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
             ))}
           </ul>
           <p className="mt-2 text-xs text-muted-foreground">
-            {t(
-              "Essas conferências rodam antes de cada mensagem sair. As que dependem de um interruptor aparecem com o estado desta empresa e o caminho para ligar; as demais rodam sempre.",
-            )}
+            {t("Essas conferências rodam antes de cada mensagem sair. As que dependem de um interruptor aparecem com o estado desta empresa e o caminho para ligar; as demais rodam sempre.")}
           </p>
         </section>
       </div>
@@ -301,9 +288,7 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
           ) : (
             <p className="text-sm">
               {t("Não achei chave")} {provedorLegivel(provedor, t)}{" "}
-              {t(
-                "nem cadastrada aqui, nem vinda da instalação. Cole a chave no campo acima («o cérebro dele») e crie o atendente de novo — ou cadastre em",
-              )}{" "}
+              {t("nem cadastrada aqui, nem vinda da instalação. Cole a chave no campo acima («o cérebro dele») e crie o atendente de novo — ou cadastre em")}{" "}
               <strong>{t("IA › Credenciais")}</strong>.
             </p>
           )}
@@ -355,8 +340,8 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
             </p>
           ) : (
             <p className="text-sm">
-              {t("Esta instalação ainda não tem a lista de modelos")} {provedorLegivel(provedor, t)}
-              . {t("Ela é baixada automaticamente uma vez por dia; depois disso, publique em")}{" "}
+              {t("Esta instalação ainda não tem a lista de modelos")} {provedorLegivel(provedor, t)}.{" "}
+              {t("Ela é baixada automaticamente uma vez por dia; depois disso, publique em")}{" "}
               <strong>{t("IA › Agentes")}</strong>.
             </p>
           )}
@@ -390,9 +375,7 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
             {t("Erro do banco de dados:")} <code className="break-all">{naoPublicado}</code>
           </p>
           <p className="text-sm">
-            {t(
-              "Tente de novo no botão abaixo (clicar de novo não cria um segundo agente) ou siga agora e publique depois em",
-            )}{" "}
+            {t("Tente de novo no botão abaixo (clicar de novo não cria um segundo agente) ou siga agora e publique depois em")}{" "}
             <strong>{t("IA › Agentes")}</strong>.
           </p>
           <div className="flex sm:justify-end">
@@ -413,13 +396,13 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
       <OnboardingActions
         secondary={
           <Button
-            type="button"
-            variant="ghost"
-            disabled={pending}
-            onClick={() => startTransition(() => void skipAi())}
-          >
-            {t("Pular")}
-          </Button>
+          type="button"
+          variant="ghost"
+          disabled={pending}
+          onClick={() => startTransition(() => void skipAi())}
+        >
+          {t("Pular")}
+        </Button>
         }
       >
         <Button type="submit" disabled={pending}>

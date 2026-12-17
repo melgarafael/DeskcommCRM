@@ -10,18 +10,13 @@ import { cn } from "@/lib/utils";
  * terceiro. Aqui há uma regra só:
  *
  * - `secondary` (Pular, Voltar): à esquerda, na largura do conteúdo do passo;
- * - `children` (a ação primária): à direita;
- * - abaixo de `sm`, a primária vem em cima, com a largura toda, e a secundária
- *   embaixo — o polegar alcança primeiro o que importa.
- *
- * Mais de uma ação primária (ex.: "Já conectei" e "Conectar") ficam juntas à
- * direita; no celular, a de destaque (a última no DOM) fica em cima.
- *
- * Mais de uma ação primária (ex.: "Já conectei" e "Conectar") ficam juntas à
- * direita; no celular, a de destaque (a última no DOM) fica em cima.
- *
- * A ordem no DOM é secundária → primária (ordem de tab da esquerda para a
- * direita); no celular, `flex-col-reverse` só inverte o desenho.
+ * - `children` (a ação primária): à direita. Mais de uma ação primária (ex.:
+ *   "Já conectei" e "Conectar") ficam juntas à direita, e a de destaque é a
+ *   última no DOM;
+ * - abaixo de `sm`, tudo empilha na ORDEM DO DOM, com a largura toda: secundária
+ *   em cima, primária embaixo, perto do polegar. Não se inverte a ordem visual
+ *   (nada de `flex-col-reverse`), para a ordem de Tab e de leitura coincidir
+ *   com a que a pessoa vê (WCAG 2.4.3 e 1.3.2).
  */
 export function OnboardingActions({
   secondary,
@@ -36,13 +31,13 @@ export function OnboardingActions({
     <div
       data-testid="onboarding-acoes"
       className={cn(
-        "flex flex-col-reverse gap-3 border-t border-border pt-6 sm:flex-row sm:items-center sm:justify-between",
+        "flex flex-col gap-3 border-t border-border pt-6 sm:flex-row sm:items-center sm:justify-between",
         className,
       )}
     >
       {secondary ? <div className="flex max-sm:[&>*]:w-full">{secondary}</div> : null}
       {children ? (
-        <div className="flex gap-3 max-sm:flex-col-reverse sm:ml-auto sm:justify-end max-sm:[&>*]:w-full">
+        <div className="flex gap-3 max-sm:flex-col sm:ml-auto sm:justify-end max-sm:[&>*]:w-full">
           {children}
         </div>
       ) : null}

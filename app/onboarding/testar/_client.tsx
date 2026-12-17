@@ -17,7 +17,9 @@ interface Props {
 }
 
 /** O que o ensaio devolveu — ou por que ele não aconteceu. */
-type Desfecho = { tipo: "resposta"; texto: string } | { tipo: "erro"; mensagem: string };
+type Desfecho =
+  | { tipo: "resposta"; texto: string }
+  | { tipo: "erro"; mensagem: string };
 
 const EXEMPLO = "Oi! Vocês atendem hoje? Queria saber o preço.";
 
@@ -47,12 +49,7 @@ export function TestarClient({ nome, agenteId, versaoId }: Props) {
         body: JSON.stringify({ sample_message: mensagem }),
       });
       const json = (await res.json()) as {
-        data?: {
-          final_text?: string;
-          status?: string;
-          error_code?: string;
-          error_message?: string;
-        };
+        data?: { final_text?: string; status?: string; error_code?: string; error_message?: string };
         error?: { message?: string };
       };
       if (!res.ok) {
@@ -80,8 +77,7 @@ export function TestarClient({ nome, agenteId, versaoId }: Props) {
       if (d?.status && !["completed", "ok"].includes(d.status)) {
         setDesfecho({
           tipo: "erro",
-          mensagem:
-            d.error_message ?? d.error_code ?? `${t("o ensaio terminou como")} "${d.status}"`,
+          mensagem: d.error_message ?? d.error_code ?? `${t("o ensaio terminou como")} "${d.status}"`,
         });
         return;
       }
@@ -114,8 +110,7 @@ export function TestarClient({ nome, agenteId, versaoId }: Props) {
       {rascunho && (
         <div className="rounded-lg border bg-surface p-6" role="status">
           <p className="text-sm font-medium">
-            {funcionario} {t("está como")} <strong>{t("rascunho")}</strong> —{" "}
-            {t("ainda não foi para o ar.")}
+            {funcionario} {t("está como")} <strong>{t("rascunho")}</strong> — {t("ainda não foi para o ar.")}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
             {t(
@@ -149,10 +144,10 @@ export function TestarClient({ nome, agenteId, versaoId }: Props) {
 
           {desfecho?.tipo === "resposta" && (
             <div className="space-y-2 rounded-md border border-border bg-surface-elevated p-4">
-              <p className="text-xs tracking-wider text-muted-foreground uppercase">
+              <p className="text-xs uppercase tracking-wider text-muted-foreground">
                 {funcionario} {t("respondeu")}
               </p>
-              <p className="text-sm whitespace-pre-wrap">{desfecho.texto}</p>
+              <p className="whitespace-pre-wrap text-sm">{desfecho.texto}</p>
               <p className="text-xs text-muted-foreground">
                 {t("Esta conversa não foi enviada a ninguém e não aparece no seu inbox.")}
               </p>

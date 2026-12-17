@@ -71,6 +71,24 @@ describe("OnboardingActions", () => {
     expect(botoes.map((b) => b.textContent)).toEqual(["Pular", "Continuar"]);
   });
 
+  it("empilha no celular na ordem do DOM, sem inverter a ordem visual", () => {
+    render(
+      <OnboardingActions secondary={<button type="button">Pular</button>}>
+        <button type="button">Já conectei</button>
+        <button type="button">Conectar</button>
+      </OnboardingActions>,
+    );
+    const rodape = screen.getByTestId("onboarding-acoes");
+    // Ordem de Tab e de leitura = ordem visual (WCAG 2.4.3 e 1.3.2).
+    expect(rodape.innerHTML).not.toContain("flex-col-reverse");
+    expect(rodape.className).toContain("flex-col");
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "Pular",
+      "Já conectei",
+      "Conectar",
+    ]);
+  });
+
   it("aceita só a primária", () => {
     render(
       <OnboardingActions>

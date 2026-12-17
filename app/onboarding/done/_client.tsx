@@ -57,7 +57,7 @@ export function DoneClient({
   return (
     <div className="space-y-6">
       <header className="space-y-1">
-        <h2 className="text-2xl font-semibold tracking-tight">{titulo}</h2>
+        <h2 className="text-2xl font-bold tracking-tight">{titulo}</h2>
         <p className="text-sm text-muted-foreground">{resumo}</p>
       </header>
 

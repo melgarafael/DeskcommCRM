@@ -8,11 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { OnboardingActions } from "../_components/OnboardingActions";
-import {
-  aplicarQuadro,
-  pularQuadro,
-  type QuadroAtual,
-} from "@/app/actions/onboarding/montarQuadro";
+import { aplicarQuadro, pularQuadro, type QuadroAtual } from "@/app/actions/onboarding/montarQuadro";
 import { explicacaoDoPasso } from "@/lib/leads/agent-mapping";
 import { MAX_ETAPAS, MIN_ETAPAS, type PropostaDeFunil } from "@/lib/onboarding/proposta-de-funil";
 import { PACOTES } from "@/lib/onboarding/pacotes-de-funil";
@@ -101,8 +97,7 @@ export function QuadroClient({
         <div className="space-y-2 rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-sm">
           <p>
             {t("Não consegui pedir uma sugestão para o seu funcionário agora")}
-            {sugestao.porque ? <> — {t(sugestao.porque)}</> : null}.{" "}
-            {t("Comecei por um quadro pronto de")}{" "}
+            {sugestao.porque ? <> — {t(sugestao.porque)}</> : null}. {t("Comecei por um quadro pronto de")}{" "}
             <strong>{t(sugestao.pacote.comoSeApresenta)}</strong>.
           </p>
           <p className="text-xs text-muted-foreground">
@@ -195,11 +190,11 @@ export function QuadroClient({
           <summary className="cursor-pointer text-muted-foreground">
             {t("O que veio na instalação")} ({atual.nome})
           </summary>
-          <p className="mt-2 text-xs text-muted-foreground">{atual.colunas.join(" → ")}</p>
           <p className="mt-2 text-xs text-muted-foreground">
-            {t(
-              "Este é o quadro padrão, feito para loja online. Ao continuar, ele é substituído pelo de cima.",
-            )}
+            {atual.colunas.join(" → ")}
+          </p>
+          <p className="mt-2 text-xs text-muted-foreground">
+            {t("Este é o quadro padrão, feito para loja online. Ao continuar, ele é substituído pelo de cima.")}
           </p>
         </details>
       ) : null}
@@ -232,11 +227,12 @@ export function QuadroClient({
         )}
       </div>
 
-      {semNome ? (
-        <p role="status" className="text-right text-xs text-amber-700 dark:text-amber-500">
-          {t("Dê um nome à coluna em branco.")}
-        </p>
-      ) : null}
+      <p
+        role="status"
+        className="text-right text-xs text-amber-700 empty:hidden dark:text-amber-500"
+      >
+        {semNome ? t("Dê um nome à coluna em branco.") : null}
+      </p>
 
       <OnboardingActions
         secondary={

@@ -7,7 +7,7 @@ import { useT } from "@/hooks/i18n/useT";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, FieldRow } from "@/components/ui/field";
-import { cn } from "@/lib/utils";
+import { NativeSelect } from "@/components/ui/native-select";
 import { salvarChaveDaIa } from "@/app/actions/onboarding/chaveDaIa";
 import { opcoesDeProvedor } from "@/lib/ai/opcoes-de-provedor";
 import { PROVEDOR_POR_ASSINATURA, PROVEDORES } from "@/lib/ai/pontos/provedores";
@@ -35,19 +35,6 @@ import { explicacaoParaQuemInstala } from "@/lib/instalacao/explicacao-da-falha"
  * ficaria em branco esperando por ela, e uma tela lenta é o que se lê como
  * produto quebrado.
  */
-/**
- * O `<select>` nativo com a mesma medida e o mesmo foco do `Input` (40px no
- * desktop, 44px no celular), para provedor e chave ficarem na mesma altura.
- * Continua nativo de propósito: a lista de provedores é curta e o teclado do
- * celular abre o seletor do próprio aparelho.
- */
-const CLASSES_DO_SELECT = cn(
-  "flex h-10 min-h-11 w-full rounded-sm border border-input bg-bg px-4 py-2 lg:min-h-0",
-  "text-base text-text md:text-sm",
-  "transition-[border-color,box-shadow] duration-fast ease-out hover:border-text-muted",
-  "focus-visible:border-accent-500 focus-visible:ring-2 focus-visible:ring-accent-soft focus-visible:outline-hidden",
-);
-
 export interface EstadoDaChave {
   origem: "org" | "instalacao" | "nenhuma";
   provedor: string;
@@ -84,7 +71,8 @@ export function InteligenciaDele({ inicial }: { inicial: EstadoDaChave }) {
         const corpo = r.ok ? await r.json() : null;
         if (!vivo) return;
         const p = corpo?.data?.prova as
-          { feita: boolean; ok?: boolean; codigo?: string; aindaVerificando?: boolean } | undefined;
+          | { feita: boolean; ok?: boolean; codigo?: string; aindaVerificando?: boolean }
+          | undefined;
 
         // A chave recém-colada ainda está sendo validada em segundo plano, e
         // `loadCredential` recusa credencial não validada. Medido percorrendo o
@@ -128,11 +116,10 @@ export function InteligenciaDele({ inicial }: { inicial: EstadoDaChave }) {
 
         <FieldRow className="sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)]">
           <Field label={t("Qual você contratou")}>
-            <select
+            <NativeSelect
               id="provedor_da_ia"
               value={provedor}
               onChange={(e) => setProvedor(e.target.value)}
-              className={CLASSES_DO_SELECT}
             >
               {/* A assinatura do ChatGPT nunca: ela não se cola, conecta-se pelo login em Credenciais. O valor JÁ GRAVADO, porém, não pode sumir da caixa — a mesma régua do painel de Provedores (#5910). */}
               {opcoesDeProvedor(
@@ -143,7 +130,7 @@ export function InteligenciaDele({ inicial }: { inicial: EstadoDaChave }) {
                   {p.rotulo}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </Field>
           <Field label={t("A chave")}>
             <Input

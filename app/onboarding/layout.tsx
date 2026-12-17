@@ -60,17 +60,13 @@ export default async function OnboardingLayout({ children }: { children: React.R
   return (
     <IdiomaProvider locale={user.idioma}>
       {/* Um fundo só em toda a página: os cartões dos passos é que levantam. */}
-      <div className="flex min-h-screen flex-col bg-bg">
+      <div className="flex min-h-dvh flex-col bg-bg">
         <header className="border-b border-border">
           <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3 px-4 py-4 sm:px-6">
             <div className="flex min-w-0 items-center gap-3">
               {/* O nome está escrito logo abaixo — o símbolo é reforço, não legenda. */}
               {simboloDoProduto ? (
-                <SimboloDoProduto
-                  nome={marcaDoIcone.nome}
-                  decorativo
-                  className="h-9 w-9 shrink-0"
-                />
+                <SimboloDoProduto nome={marcaDoIcone.nome} decorativo className="h-9 w-9 shrink-0" />
               ) : (
                 // <img> em vez de next/image de propósito, mesmo motivo de
                 // `components/shell/Sidebar.tsx`: a URL vem de quem hospeda (banco),
@@ -85,9 +81,7 @@ export default async function OnboardingLayout({ children }: { children: React.R
                 />
               )}
               <div className="min-w-0">
-                <p className="truncate text-xs tracking-wider text-text-muted uppercase">
-                  {marcaDoIcone.nome}
-                </p>
+                <p className="truncate text-xs uppercase tracking-wider text-text-muted">{marcaDoIcone.nome}</p>
                 <h1 className="truncate text-lg font-semibold tracking-tight">{activeOrg.name}</h1>
               </div>
             </div>
@@ -114,10 +108,10 @@ export default async function OnboardingLayout({ children }: { children: React.R
           ordem do DOM, então a ordem de tab e a de leitura não mudam).
         */}
         <div className="mx-auto grid w-full max-w-5xl flex-1 grid-cols-1 content-start gap-x-12 gap-y-6 px-4 py-8 sm:px-6 lg:grid-cols-[15rem_minmax(0,1fr)] lg:py-12">
-          <aside className="lg:sticky lg:top-8 lg:self-start">
+          <div className="lg:sticky lg:top-8 lg:self-start">
             <Stepper passos={passos} />
-          </aside>
-          <main className="max-w-2xl min-w-0">{children}</main>
+          </div>
+          <main className="min-w-0 max-w-2xl">{children}</main>
         </div>
       </div>
     </IdiomaProvider>

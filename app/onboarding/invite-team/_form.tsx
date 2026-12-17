@@ -71,85 +71,84 @@ export function InviteTeamForm() {
 
   return (
     <div className="space-y-6">
-      <div className="space-y-5 rounded-lg border bg-surface p-6">
-        <Field label={t("E-mail de quem vai trabalhar com ele")}>
-          <Textarea
-            id="emails"
-            value={emailsRaw}
-            onChange={(e) => setEmailsRaw(e.target.value)}
-            rows={6}
-            placeholder={"alice@empresa.com\nbob@empresa.com"}
-          />
-        </Field>
+    <div className="space-y-5 rounded-lg border bg-surface p-6">
+      <Field label={t("E-mail de quem vai trabalhar com ele")}>
+        <Textarea
+          id="emails"
+          value={emailsRaw}
+          onChange={(e) => setEmailsRaw(e.target.value)}
+          rows={6}
+          placeholder={"alice@empresa.com\nbob@empresa.com"}
+        />
+      </Field>
 
-        <Field id="role" label={t("O que essas pessoas podem fazer")}>
-          {(controle) => (
-            <Select value={role} onValueChange={(v) => setRole(v as Role)}>
-              <SelectTrigger {...controle} className="lg:h-10">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {ROLES.map((r) => (
-                  <SelectItem key={r} value={r}>
-                    {t(ROTULO_DO_PAPEL[r])}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-        </Field>
-
-        {undelivered.length > 0 && (
-          <div className="space-y-3 rounded-md border border-amber-300/60 bg-amber-50 p-4 dark:border-amber-500/30 dark:bg-amber-950/20">
-            <p className="text-sm font-medium">
-              {t(
-                "Esta instalação não envia e-mail. Os convites estão prontos — copie o link de cada pessoa e mande por onde você já fala com ela:",
-              )}
-            </p>
-            <ul className="space-y-2">
-              {undelivered.map((u) => (
-                <li key={u.email} className="flex items-center gap-2">
-                  <span className="min-w-0 flex-1 truncate text-xs">
-                    <span className="font-medium">{u.email}</span>{" "}
-                    <code className="break-all text-muted-foreground">{u.accept_url}</code>
-                  </span>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      void copyToClipboard(u.accept_url).then((ok) => {
-                        if (ok) toast.success(t("Link copiado."));
-                        else
-                          toast.error(
-                            t("Não consegui copiar — selecione e copie o link manualmente."),
-                          );
-                      });
-                    }}
-                  >
-                    {t("Copiar link")}
-                  </Button>
-                </li>
+      <Field id="role" label={t("O que essas pessoas podem fazer")}>
+        {(controle) => (
+          <Select value={role} onValueChange={(v) => setRole(v as Role)}>
+            <SelectTrigger {...controle}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {/*
+                Os valores do banco (viewer, agent, manager, admin) apareciam
+                crus no seletor. O produto já traduz esses papéis em
+                `ROTULO_DO_PAPEL` — a tela do wizard era a única que não usava.
+              */}
+              {ROLES.map((r) => (
+                <SelectItem key={r} value={r}>
+                  {t(ROTULO_DO_PAPEL[r])}
+                </SelectItem>
               ))}
-            </ul>
-            <div className="flex sm:justify-end">
-              <Button
-                type="button"
-                onClick={() => (window.location.href = "/onboarding")}
-                className="w-full sm:w-auto"
-              >
-                {t("Continuar")}
-              </Button>
-            </div>
-          </div>
+            </SelectContent>
+          </Select>
         )}
-      </div>
+      </Field>
+
+      {undelivered.length > 0 && (
+        <div className="space-y-3 rounded-md border border-amber-300/60 bg-amber-50 p-4 dark:border-amber-500/30 dark:bg-amber-950/20">
+          <p className="text-sm font-medium">
+            {t(
+              "Esta instalação não envia e-mail. Os convites estão prontos — copie o link de cada pessoa e mande por onde você já fala com ela:",
+            )}
+          </p>
+          <ul className="space-y-2">
+            {undelivered.map((u) => (
+              <li key={u.email} className="flex items-center gap-2">
+                <span className="min-w-0 flex-1 truncate text-xs">
+                  <span className="font-medium">{u.email}</span>{" "}
+                  <code className="break-all text-muted-foreground">{u.accept_url}</code>
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    void copyToClipboard(u.accept_url).then((ok) => {
+                      if (ok) toast.success(t("Link copiado."));
+                      else toast.error(t("Não consegui copiar — selecione e copie o link manualmente."));
+                    });
+                  }}
+                >
+                  {t("Copiar link")}
+                </Button>
+              </li>
+            ))}
+          </ul>
+          <div className="flex sm:justify-end">
+            <Button type="button" onClick={() => (window.location.href = "/onboarding")} className="w-full sm:w-auto">
+              {t("Continuar")}
+            </Button>
+          </div>
+        </div>
+      )}
+
+    </div>
 
       <OnboardingActions
         secondary={
           <Button type="button" variant="ghost" disabled={pending} onClick={() => submit(true)}>
-            {t("Pular por enquanto")}
-          </Button>
+          {t("Pular por enquanto")}
+        </Button>
         }
       >
         <Button type="button" disabled={pending} onClick={() => submit(false)}>
