@@ -28,10 +28,16 @@ import * as Sentry from "@sentry/nextjs";
 import { NEUTROS_DE_SAIDA, type MarcaDeSaida } from "@/lib/branding/saida";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendEmail } from "@/lib/email/roteador";
+import { botaoDeEmail, estruturaDeEmail } from "@/lib/email/templates/estrutura";
 import { audit } from "@/lib/audit";
 import { env } from "@/lib/env";
 import { valorDaInstalacao } from "@/lib/instalacao/config";
-import { citacaoDaLei, PAIS_PADRAO, perfilDoPais, type PerfilDoPais } from "@/lib/legal/perfil-do-pais";
+import {
+  citacaoDaLei,
+  PAIS_PADRAO,
+  perfilDoPais,
+  type PerfilDoPais,
+} from "@/lib/legal/perfil-do-pais";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { idiomaDoTexto } from "@/lib/i18n/idiomas";
 import { diaDoPrazo, diasAtePrazo, diasDeAtraso, prazoEmBr } from "./sla";
@@ -76,9 +82,7 @@ export interface TriggerSlaAlarmResult {
 
 const DEDUP_MS = 24 * 60 * 60 * 1_000; // 24 h
 
-export async function triggerSlaAlarm(
-  args: TriggerSlaAlarmArgs,
-): Promise<TriggerSlaAlarmResult> {
+export async function triggerSlaAlarm(args: TriggerSlaAlarmArgs): Promise<TriggerSlaAlarmResult> {
   const { request, threshold, organizationDpoEmail, organizationName, marca } = args;
   const perfil = perfilDoPais(args.country);
   const noBrasil = perfil.codigo === PAIS_PADRAO;
@@ -145,8 +149,7 @@ export async function triggerSlaAlarm(
   // ──────────────────────────────────────────────────────────────────────────
   // 4. Email DPO
   // ──────────────────────────────────────────────────────────────────────────
-  const recipientEmail =
-    organizationDpoEmail || (await valorDaInstalacao("LGPD_DPO_EMAIL")).valor;
+  const recipientEmail = organizationDpoEmail || (await valorDaInstalacao("LGPD_DPO_EMAIL")).valor;
   let emailOk = false;
 
   if (!recipientEmail) {
@@ -213,7 +216,8 @@ export async function triggerSlaAlarm(
       // `toLocaleString` com `timeZone: America/Sao_Paulo` devolvia o dia
       // ANTERIOR (a meia-noite UTC do dia 05 é 21:00 do dia 04 em São Paulo).
       // Ver `prazoEmBr` — e, junto, `diaDoPrazo`.
-      const dueFmt = prazoEmBr(request.due_at) ?? new Date(request.due_at).toISOString().slice(0, 10);
+      const dueFmt =
+        prazoEmBr(request.due_at) ?? new Date(request.due_at).toISOString().slice(0, 10);
 
       // A frase do limiar: no Brasil ela nomeia a lei ("A solicitação LGPD") e
       // fica em duro, byte a byte como sempre foi; fora do Brasil sai pelo
@@ -251,22 +255,22 @@ export async function triggerSlaAlarm(
           : `<p>${t("O prazo vence em {data}.").replace("{data}", `<strong>${dueFmt}</strong>`)}</p>`;
       // O texto puro diz o prazo curto ("Prazo: 20/10/2026."), e não "O prazo
       // vence em" — duas frases que sempre foram diferentes.
-      const notaDePrazoTexto = daysOverdue > 0 ? notaDeAtraso : t("Prazo: {data}.").replace("{data}", dueFmt);
+      const notaDePrazoTexto =
+        daysOverdue > 0 ? notaDeAtraso : t("Prazo: {data}.").replace("{data}", dueFmt);
 
-      const html = `<!doctype html>
-<html lang="${idioma}">
-<body style="font-family:-apple-system,Helvetica,Arial,sans-serif;color:${NEUTROS_DE_SAIDA.texto};line-height:1.5;max-width:560px;margin:0 auto;padding:24px;">
+      const html = estruturaDeEmail(
+        marca,
+        `
   <h2 style="margin:0 0 12px;font-size:18px;">${etiqueta} ${t("Alerta de SLA — Solicitação {id}").replace("{id}", `#${shortId}`)}</h2>
   <p>${t("Olá,")}</p>
   <p>${fraseHtml}</p>
   ${overdueNote}
   <p>${t("Status atual:")} <code>${request.request_type}</code> / <code>${request.status}</code></p>
-  <p style="margin:24px 0;">
-    <a href="${requestUrl}" style="background:${marca.accent};color:${marca.accentFg};padding:10px 18px;border-radius:6px;text-decoration:none;display:inline-block;">${t("Ver solicitação no painel")}</a>
-  </p>
-  <p style="font-size:12px;color:${NEUTROS_DE_SAIDA.suave};">${rodapeHtml}</p>
-</body>
-</html>`;
+  ${botaoDeEmail(marca, t("Ver solicitação no painel"), escapeHtml(requestUrl))}
+  <p style="font-size:12px;color:${NEUTROS_DE_SAIDA.secundario};">${rodapeHtml}</p>
+`,
+        { idioma, preheader: subject },
+      );
 
       // Texto puro não escapa: `&amp;` no corpo de um alarme é ruído.
       const text = `${etiqueta} ${t("Alerta de SLA — Solicitação {id}").replace("{id}", `#${shortId}`)}
@@ -376,7 +380,9 @@ function prazoInternoForaDoBrasil(
   const rgpd = perfil.lei?.nome === "RGPD" && citacaoDaLei(perfil) !== null;
   if (!rgpd) return t("Prazo interno do sistema, mais curto que o prazo legal.");
   if (mesLegalVencido) return t("O prazo do art. 12.º, n.º 3 do RGPD (um mês) venceu.");
-  return t("Prazo interno do sistema, mais curto que o prazo legal (RGPD: um mês, art. 12.º, n.º 3).");
+  return t(
+    "Prazo interno do sistema, mais curto que o prazo legal (RGPD: um mês, art. 12.º, n.º 3).",
+  );
 }
 
 /**

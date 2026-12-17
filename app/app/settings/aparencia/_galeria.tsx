@@ -88,6 +88,7 @@ const RAIOS: { valor: Raio | null; rotulo: string }[] = [
   { valor: "arredondado", rotulo: "Arredondado" },
 ];
 const DENSIDADES: { valor: Densidade; rotulo: string }[] = [
+  { valor: "espacosa", rotulo: "Espaçosa" },
   { valor: "confortavel", rotulo: "Confortável" },
   { valor: "compacta", rotulo: "Compacta" },
 ];
@@ -306,7 +307,7 @@ export function GaleriaDeAparencia({
             />
           </Campo>
 
-          <Campo rotulo={t("Densidade")} ajuda={t("Compacta mostra mais informação por tela.")}>
+          <Campo rotulo={t("Densidade")} ajuda={t("Espaçosa dá mais respiro entre blocos; compacta mostra mais informação por tela.")}>
             <Segmentos
               rotulo={t("Densidade")}
               opcoes={DENSIDADES.map((d) => ({ valor: d.valor, rotulo: t(d.rotulo) }))}

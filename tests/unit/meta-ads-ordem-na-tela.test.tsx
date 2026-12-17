@@ -72,14 +72,25 @@ describe("a tabela de campanhas abre na campanha mais recente", () => {
     expect(nomesNaTela()[2]).toContain("Captação: janeiro");
   });
 
-  it("o controle existe, com as três ordens", () => {
+  it("o controle existe, com todas as ordens — as três antigas e as do cabeçalho", () => {
     render(<TabelaDeCampanhas linhas={LINHAS_NA_ORDEM_DA_API} moeda="BRL" />);
 
     const seletor = screen.getByLabelText("Ordenar por") as HTMLSelectElement;
     expect(seletor.value).toBe("mais_recentes");
+    // A lista cresceu no item 2 (#3911, clique no cabeçalho): toda ordem que o
+    // cabeçalho sabe aplicar tem de existir aqui também, senão o seletor fica
+    // sem opção para mostrar a ordem que a tabela está desenhando.
     expect([...seletor.options].map((o) => o.value)).toEqual([
       "mais_recentes",
       "mais_antigas",
+      "inicio_recente",
+      "inicio_antiga",
+      "gasto_maior",
+      "gasto_menor",
+      "resultado_maior",
+      "resultado_menor",
+      "custo_menor",
+      "custo_maior",
       "status",
     ]);
   });

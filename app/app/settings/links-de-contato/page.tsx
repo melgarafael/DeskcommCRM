@@ -44,13 +44,11 @@ export default async function TiposDeLinkPage() {
   const supabase = await createClient();
   // Filtra a org ATIVA explicitamente: a policy de leitura deixa passar as duas
   // organizações de quem é membro de duas.
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("organizations")
     .select("settings")
     .eq("id", activeOrg.orgId)
     .maybeSingle();
-
-  const tipos = tiposDeLinkHabilitados(data?.settings);
 
   return (
     <div className="flex h-full flex-col gap-6 overflow-y-auto p-6">
@@ -66,7 +64,13 @@ export default async function TiposDeLinkPage() {
         </p>
       </CabecalhoDaSubTela>
 
-      <PainelDosTiposDeLink tiposIniciais={tipos} />
+      {error ? (
+        <p role="alert" className="text-sm text-destructive">
+          {traduzir("Não foi possível carregar os tipos de link.", user.idioma)}
+        </p>
+      ) : (
+        <PainelDosTiposDeLink tiposIniciais={tiposDeLinkHabilitados(data?.settings)} />
+      )}
     </div>
   );
 }

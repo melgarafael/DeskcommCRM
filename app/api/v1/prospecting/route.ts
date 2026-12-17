@@ -19,7 +19,10 @@ import {
 import { listarCampanhasDaLista } from "@/lib/prospecting/campanhas-da-lista";
 import { arquivadaEm } from "@/lib/prospecting/arquivamento";
 import { configPadraoDaOrganizacao } from "@/lib/prospecting/config-padrao";
-import { provedorExigeCredencialDaOrganizacao } from "@/lib/prospecting/provedor";
+import {
+  provedorAceitaArea,
+  provedorExigeCredencialDaOrganizacao,
+} from "@/lib/prospecting/provedor";
 import { auditarSite } from "@/lib/prospecting/site-fetch";
 import {
   aprovarPrevia,
@@ -45,12 +48,14 @@ import {
   desarquivarCampanha,
   descartarDesmarcadas,
   editBriefing,
+  enfileirarCandidatos,
   exigirAprovacaoAntesDoPrimeiroContato,
   moverListaParaNovaCampanha,
   selecionarNaFila,
   validateConfig,
   withProspectingLock,
   type Campaign,
+  type Candidate,
 } from "@/lib/prospecting/store";
 
 export const dynamic = "force-dynamic";
@@ -171,12 +176,16 @@ export async function GET(req: NextRequest) {
     const configured =
       !!settings.rows.length ||
       !(await provedorExigeCredencialDaOrganizacao(db, org).catch(() => true));
+    // A tela só oferece o mapa com raio a quem o provedor atende (`area-da-busca.ts`).
+    // Escolha desconhecida não derruba a lista: sem mapa, e a busca falha fechado no POST.
+    const aceitaArea = await provedorAceitaArea(db, org).catch(() => false);
     const personalizacao = lerPersonalizacao(
       (organizacao.rows[0] as { settings?: unknown } | undefined)?.settings,
     );
     return ok(
       {
         configured,
+        aceita_area: aceitaArea,
         campaigns,
         candidates: candidates.rows,
         previa_padrao: previaPadrao,
@@ -598,6 +607,10 @@ export async function POST(req: NextRequest) {
         if (arquivadaEm(c.config))
           throw new ProspectingError("Desarquive a campanha antes de retomar.", 409);
         const config = await validateConfig(db, org, c.config);
+        // A MESMA régua do `start` (#3896): a retomada também é do NÚMERO. Com
+        // a checagem só no início, retomar uma campanha pausada continuava
+        // travada pela organização — o caminho inverso do mesmo defeito.
+        await assertCanalLivre(db, org, body.id, config.channel_session_id);
         // Aprovação da prévia é OPÇÃO da campanha (desligada por padrão): só com
         // ela ligada a retomada confere quem ainda não recebeu o primeiro contato.
         if (config.exigir_aprovacao_da_previa) {
@@ -613,10 +626,23 @@ export async function POST(req: NextRequest) {
           );
           exigirAprovacaoAntesDoPrimeiroContato(candidatos.rows, config);
         }
-        // A MESMA régua do `start` (#3896): a retomada também é do NÚMERO. Com
-        // a checagem só no início, retomar uma campanha pausada continuava
-        // travada pela organização — o caminho inverso do mesmo defeito.
-        await assertCanalLivre(db, org, body.id, config.channel_session_id);
+        // #4359, item 2: a campanha pausada pode ter recebido empresas novas
+        // (`/api/v1/prospecting/adicionar`), que nascem `new`. RETOMAR é o
+        // momento de colocá-las na fila com a MESMA triagem da ativação — sem
+        // isto a planilha adicionada nunca seria abordada, porque o tick só lê
+        // `queued`. Vem DEPOIS de toda recusa (número ocupado, prévia pendente), como
+        // no `activateCampaign`: o `on_start` cria contato, negócio e conversa, e o
+        // lock não abre transação — um 409 depois deixaria isso gravado.
+        const novas = (
+          await db.query<Candidate>(
+            "select * from prospecting_candidates where organization_id=$1 and campaign_id=$2 and status='new' order by created_at,id",
+            [org, body.id],
+          )
+        ).rows;
+        if (novas.length) {
+          exigirAprovacaoAntesDoPrimeiroContato(novas, config);
+          await enfileirarCandidatos(db, admin, org, c, config, novas);
+        }
         try {
           await db.query(
             "update prospecting_campaigns set status='running',pausada_pela_janela=false,channel_session_id=$3,error=null,channel_down_since=null,next_send_at=greatest(next_send_at,now()+interval '1 minute'),updated_at=now() where organization_id=$1 and id=$2",

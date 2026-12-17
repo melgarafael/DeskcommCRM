@@ -1,0 +1,404 @@
+{
+  "schema_version": 1,
+  "titulo": "Módulo opcional Hotelaria: reservas de qualquer PMS conduzindo a estadia",
+  "descricao": "Módulo opcional `hotelaria` (ADR-0002), desligado de fábrica: tabelas só nascem em fn_hotelaria_provisionar ao instalar em Administração › Módulos, e cada empresa liga em Configurações › Hotelaria (settings.hotelaria.ativa). A reserva chega pelo webhook (tradutor ou adaptador), pela API ou pela sincronização; processarEntrega grava contato, reserva, negócio e recibo, e cada transição vira evento que o motor de automações transforma em mensagem. Adaptadores não tocam no banco. Guia: docs/integracao/hotelaria-adaptadores.md.",
+  "lanes": [
+    {
+      "id": "ui",
+      "label": "Telas e atendimento"
+    },
+    {
+      "id": "service",
+      "label": "Serviços"
+    },
+    {
+      "id": "database",
+      "label": "Persistência"
+    },
+    {
+      "id": "external",
+      "label": "Sistema do hotel e WhatsApp"
+    }
+  ],
+  "mainPath": [
+    "pms",
+    "entrada",
+    "adaptadores",
+    "processarEntrega",
+    "reservas",
+    "eventLog",
+    "motor",
+    "whatsapp"
+  ],
+  "nodes": [
+    {
+      "id": "pms",
+      "lane": "external",
+      "label": "PMS, n8n, Make ou Zapier",
+      "sublabel": "manda a reserva por webhook (segredo ou assinatura)",
+      "type": "external"
+    },
+    {
+      "id": "sistemaComToken",
+      "lane": "external",
+      "label": "Sistema com token da API",
+      "sublabel": "POST /api/v1/hotelaria/reservas (Bearer tok_)",
+      "type": "external"
+    },
+    {
+      "id": "whatsapp",
+      "lane": "external",
+      "label": "WhatsApp do hotel",
+      "sublabel": "channel_session_id da propriedade",
+      "type": "external"
+    },
+    {
+      "id": "entrada",
+      "lane": "service",
+      "label": "Webhook do hotel",
+      "sublabel": "app/api/v1/hotelaria/entrada/[token]/route.ts",
+      "type": "service"
+    },
+    {
+      "id": "apiReservas",
+      "lane": "service",
+      "label": "API de reservas",
+      "sublabel": "app/api/v1/hotelaria/reservas/route.ts",
+      "type": "service"
+    },
+    {
+      "id": "cronSinc",
+      "lane": "service",
+      "label": "Cron de sincronização (10 min)",
+      "sublabel": "app/api/v1/cron/hotelaria-sincronizar",
+      "type": "service"
+    },
+    {
+      "id": "adaptadores",
+      "lane": "service",
+      "label": "Adaptadores de PMS e tradutor",
+      "sublabel": "lib/hotelaria/adaptadores/index.ts",
+      "type": "service"
+    },
+    {
+      "id": "processarEntrega",
+      "lane": "service",
+      "label": "processarEntrega",
+      "sublabel": "lib/hotelaria/ingestao.ts",
+      "type": "service"
+    },
+    {
+      "id": "contato",
+      "lane": "service",
+      "label": "Contato compartilhado",
+      "sublabel": "lib/contacts/encontrar-ou-criar.ts",
+      "type": "service"
+    },
+    {
+      "id": "funil",
+      "lane": "service",
+      "label": "Negócio no funil Hospedagem",
+      "sublabel": "lib/hotelaria/funil.ts",
+      "type": "service"
+    },
+    {
+      "id": "avisos",
+      "lane": "service",
+      "label": "Avisos da hotelaria",
+      "sublabel": "lib/hotelaria/avisos.ts",
+      "type": "service"
+    },
+    {
+      "id": "cronEstadia",
+      "lane": "service",
+      "label": "Cron da data da estadia",
+      "sublabel": "app/api/v1/cron/hotelaria-data-da-estadia",
+      "type": "service"
+    },
+    {
+      "id": "motor",
+      "lane": "service",
+      "label": "Motor de automações",
+      "sublabel": "lib/automation/engine.ts",
+      "type": "service"
+    },
+    {
+      "id": "ferramentasIa",
+      "lane": "service",
+      "label": "Ferramentas da IA (reservas, disponibilidade)",
+      "sublabel": "lib/mcp/tools/hotelaria.ts",
+      "type": "service"
+    },
+    {
+      "id": "estadiaNoTurno",
+      "lane": "service",
+      "label": "Estadia no turno do agente",
+      "sublabel": "lib/agent-engine/agent/estadia-do-contato.ts",
+      "type": "service"
+    },
+    {
+      "id": "painelSvc",
+      "lane": "service",
+      "label": "Números do painel do dia",
+      "sublabel": "lib/hotelaria/painel.ts",
+      "type": "service"
+    },
+    {
+      "id": "reservas",
+      "lane": "database",
+      "label": "hotelaria_reservas",
+      "sublabel": "fn_hotelaria_gravar_reserva (CAS + emit_event na mesma transação)",
+      "type": "database"
+    },
+    {
+      "id": "recebimentos",
+      "lane": "database",
+      "label": "hotelaria_recebimentos",
+      "sublabel": "recibo de cada entrega; retenção 90 dias",
+      "type": "database"
+    },
+    {
+      "id": "eventLog",
+      "lane": "database",
+      "label": "event_log",
+      "sublabel": "hotelaria.* e satisfaction.rated",
+      "type": "database"
+    },
+    {
+      "id": "crmLeads",
+      "lane": "database",
+      "label": "crm_leads e linha do tempo",
+      "sublabel": "crm_lead_activities hotelaria_*",
+      "type": "database"
+    },
+    {
+      "id": "hoteis",
+      "lane": "ui",
+      "label": "Hotéis: conexão, tradutor, funil e jornada",
+      "sublabel": "app/app/hotelaria/hoteis",
+      "type": "ui"
+    },
+    {
+      "id": "painel",
+      "lane": "ui",
+      "label": "Painel do dia",
+      "sublabel": "app/app/hotelaria/page.tsx",
+      "type": "ui"
+    },
+    {
+      "id": "lateral",
+      "lane": "ui",
+      "label": "Bloco Hospedagem na conversa",
+      "sublabel": "components/inbox/HospedagemDoContato.tsx",
+      "type": "ui"
+    },
+    {
+      "id": "central",
+      "lane": "ui",
+      "label": "Central de avisos",
+      "sublabel": "falha de recebimento, reserva sem contato",
+      "type": "ui"
+    },
+    {
+      "id": "config",
+      "lane": "ui",
+      "label": "Liga e desliga por empresa",
+      "sublabel": "app/app/settings/hotelaria",
+      "type": "ui"
+    }
+  ],
+  "edges": [
+    {
+      "id": "e0",
+      "from": "pms",
+      "to": "entrada",
+      "label": "entrega autenticada"
+    },
+    {
+      "id": "e1",
+      "from": "sistemaComToken",
+      "to": "apiReservas",
+      "label": "corpo canônico + Idempotency-Key"
+    },
+    {
+      "id": "e2",
+      "from": "entrada",
+      "to": "adaptadores",
+      "label": "receber() ou tradutor da propriedade"
+    },
+    {
+      "id": "e3",
+      "from": "adaptadores",
+      "to": "processarEntrega",
+      "label": "reservas no contrato"
+    },
+    {
+      "id": "e4",
+      "from": "apiReservas",
+      "to": "processarEntrega",
+      "label": "reserva validada, org do token"
+    },
+    {
+      "id": "e5",
+      "from": "cronSinc",
+      "to": "adaptadores",
+      "label": "sincronizar(desde)"
+    },
+    {
+      "id": "e6",
+      "from": "cronSinc",
+      "to": "processarEntrega",
+      "label": "reservas do PMS"
+    },
+    {
+      "id": "e7",
+      "from": "processarEntrega",
+      "to": "contato",
+      "label": "telefone → e-mail → cria"
+    },
+    {
+      "id": "e8",
+      "from": "processarEntrega",
+      "to": "reservas",
+      "label": "upsert com CAS"
+    },
+    {
+      "id": "e9",
+      "from": "processarEntrega",
+      "to": "recebimentos",
+      "label": "recibo processado/repetido/desatualizado/recusado"
+    },
+    {
+      "id": "e10",
+      "from": "processarEntrega",
+      "to": "funil",
+      "label": "negócio da reserva"
+    },
+    {
+      "id": "e11",
+      "from": "processarEntrega",
+      "to": "avisos",
+      "label": "3 falhas seguidas / sem contato"
+    },
+    {
+      "id": "e12",
+      "from": "reservas",
+      "to": "eventLog",
+      "label": "emit_event por transição"
+    },
+    {
+      "id": "e13",
+      "from": "funil",
+      "to": "crmLeads",
+      "label": "etapa por status, ganho e perda"
+    },
+    {
+      "id": "e14",
+      "from": "contato",
+      "to": "crmLeads",
+      "label": "contato do negócio"
+    },
+    {
+      "id": "e15",
+      "from": "cronEstadia",
+      "to": "reservas",
+      "label": "chegada/saída ± N dias"
+    },
+    {
+      "id": "e16",
+      "from": "cronEstadia",
+      "to": "eventLog",
+      "label": "hotelaria.data_da_estadia"
+    },
+    {
+      "id": "e17",
+      "from": "eventLog",
+      "to": "motor",
+      "label": "gatilhos da hotelaria"
+    },
+    {
+      "id": "e18",
+      "from": "motor",
+      "to": "whatsapp",
+      "label": "send_whatsapp_message / request_satisfaction"
+    },
+    {
+      "id": "e19",
+      "from": "whatsapp",
+      "to": "eventLog",
+      "label": "nota do hóspede → satisfaction.rated"
+    },
+    {
+      "id": "e20",
+      "from": "avisos",
+      "to": "central",
+      "label": "aviso aberto e resolvido"
+    },
+    {
+      "id": "e21",
+      "from": "reservas",
+      "to": "painelSvc",
+      "label": "leitura por organização"
+    },
+    {
+      "id": "e22",
+      "from": "painelSvc",
+      "to": "painel",
+      "label": "chegam, estão, saem, satisfação"
+    },
+    {
+      "id": "e23",
+      "from": "reservas",
+      "to": "lateral",
+      "label": "GET /reservas?contato_id"
+    },
+    {
+      "id": "e24",
+      "from": "reservas",
+      "to": "ferramentasIa",
+      "label": "só o contato da conversa"
+    },
+    {
+      "id": "e25",
+      "from": "adaptadores",
+      "to": "ferramentasIa",
+      "label": "disponibilidade() quando o PMS oferece"
+    },
+    {
+      "id": "e26",
+      "from": "reservas",
+      "to": "estadiaNoTurno",
+      "label": "reserva de referência"
+    },
+    {
+      "id": "e27",
+      "from": "recebimentos",
+      "to": "hoteis",
+      "label": "últimos recebimentos"
+    },
+    {
+      "id": "e28",
+      "from": "hoteis",
+      "to": "adaptadores",
+      "label": "tradutor salvo"
+    },
+    {
+      "id": "e29",
+      "from": "hoteis",
+      "to": "motor",
+      "label": "jornada pronta (regras desligadas)"
+    },
+    {
+      "id": "e30",
+      "from": "config",
+      "to": "ferramentasIa",
+      "label": "capacidade hotelaria"
+    },
+    {
+      "id": "e31",
+      "from": "config",
+      "to": "painel",
+      "label": "capacidade hotelaria"
+    }
+  ]
+}

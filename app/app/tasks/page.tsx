@@ -75,14 +75,18 @@ export default async function TarefasPage({
 
   // O recorte que a RLS aplica a esta pessoa, lido das MESMAS opções que a
   // policy consulta. Não autoriza nada: a lista já chega recortada pelo banco.
-  const { data: organizacao } = await supabase
-    .from("organizations")
-    .select("settings")
-    .eq("id", activeOrg.orgId)
-    .maybeSingle();
+  // "Agenda dos colegas" vem da FUNÇÃO da policy, pela sessão: no modo por setor
+  // (#5304) a resposta é de cada pessoa, e `settings` só diz o modo. Falha de
+  // leitura conta como não liberada — a tela oferece menos, nunca promete a
+  // equipe que o banco não entrega.
+  const [{ data: organizacao }, { data: colegasLiberados }] = await Promise.all([
+    supabase.from("organizations").select("settings").eq("id", activeOrg.orgId).maybeSingle(),
+    supabase.rpc("fn_colegas_podem_mexer_na_agenda", { p_org: activeOrg.orgId }),
+  ]);
   const escopoProprio = escopoDaTelaDeTarefas({
     papel: activeOrg.role,
     platformAdmin: user.is_platform_admin,
+    colegasLiberados: colegasLiberados === true,
     settings: organizacao?.settings,
   });
 

@@ -4,7 +4,7 @@ import { CabecalhoDaSubTela } from "@/components/settings/CabecalhoDaSubTela";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
-import { moduloLigado } from "@/lib/instalacao/modulos";
+import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 import { CatalogoFinanceiro } from "./_client";
@@ -46,7 +46,7 @@ export default async function Page() {
       </CabecalhoDaSubTela>
       <CatalogoFinanceiro
         podeEditar={podeEditar}
-        comissaoDisponivel={await moduloLigado(createAdminClient(), "financeiro")}
+        comissaoDisponivel={await moduloDaEmpresaLigado(createAdminClient(), org.orgId, "comandas")}
       />
     </div>
   );

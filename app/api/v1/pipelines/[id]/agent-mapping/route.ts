@@ -95,6 +95,8 @@ type EtapaComAutoria = EtapaDoMapa & {
   /** Chance de fechamento calibrada pelo gestor, 0–100; `null` = sem calibração. */
   win_probability?: number | null;
   avisar_na_central?: boolean | null;
+  /** O agente de IA da etapa (A15, `crm_stages.agent_id`). */
+  agent_id?: string | null;
   /**
    * Janela de "esfriando" da etapa, em horas (`crm_stages.expected_duration_hours`).
    * `null` = a etapa não configurou e o radar usa o padrão de 24 h/72 h.
@@ -132,7 +134,7 @@ async function lerFunil(
     // consulta só para ela seria um round-trip por render numa tela de
     // configuração — e um caminho a mais para a lista e a autoria divergirem.
     .select(
-      "id, name, color, is_won, is_lost, win_probability, agent_stage_hint, avisar_na_central, expected_duration_hours, description, last_change_actor_kind, last_change_at",
+      "id, name, color, is_won, is_lost, win_probability, agent_stage_hint, agent_id, avisar_na_central, expected_duration_hours, description, last_change_actor_kind, last_change_at",
     )
     .eq("organization_id", orgId)
     .eq("pipeline_id", pipelineId)
@@ -179,6 +181,7 @@ function corpo(etapas: EtapaComAutoria[], fluxos: FluxosPorEtapa | null) {
       // cair — a tela de etapas lê DAQUI e mostrava a chance vazia ao recarregar.
       win_probability: e.win_probability ?? null,
       avisar_na_central: e.avisar_na_central === true,
+      agent_id: e.agent_id ?? null,
       // A janela de esfriando viaja na MESMA leitura: a tela de etapas é quem
       // a edita, e sem ela aqui o campo nasceria sempre vazio — uma edição
       // apagaria a configuração gravada sem ninguém perceber.

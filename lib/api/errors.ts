@@ -19,6 +19,12 @@ export const ApiErrorCodes = {
   // oferecer o caminho: publicar agora ou enviar sem data.
   aviso_agendado_nao_suportado: "aviso_agendado_nao_suportado",
 
+  // Push (#3116): o `endpoint` da inscrição é de um serviço que esta instalação
+  // não entrega (`lib/notifications/servicos-de-push.ts`). Código próprio para a
+  // tela distinguir "este navegador não é aceito aqui" — que tem caminho de ação,
+  // refazer a inscrição — de um corpo inválido qualquer, que não tem.
+  push_service_unsupported: "push_service_unsupported",
+
   // Configuração de agentes: validação/estado ou indisponibilidade do provedor.
   prospecting_agent_session_failed: "prospecting_agent_session_failed",
   prospecting_agent_prepare_failed: "prospecting_agent_prepare_failed",
@@ -76,6 +82,7 @@ export const ApiErrorCodes = {
   // paciente/unidade/médico; o resultado lá não foi confirmado; a mudança pedida
   // não existe na API deles; a conexão não pôde ser lida.
   agenda_amigo_context_required: "agenda_amigo_context_required",
+  agenda_feegow_context_required: "agenda_feegow_context_required",
   agenda_amigo_unconfirmed: "agenda_amigo_unconfirmed",
   agenda_amigo_unsupported_change: "agenda_amigo_unsupported_change",
   agenda_provider_unavailable: "agenda_provider_unavailable",
@@ -451,6 +458,15 @@ export const ApiErrorCodes = {
   campanha_email_corpo_vazio: "campanha_email_corpo_vazio", // 422: e-mail sem corpo não sai
   campanha_email_corpo_longo: "campanha_email_corpo_longo", // 422: corpo acima do limite do envio
   campanha_email_desligada: "campanha_email_desligada", // 404: o módulo `campanha_por_email` está desligado na instalação (doc 305)
+
+  // ─── Módulo HOTELARIA (migration 9636) ───
+  // Códigos próprios porque a tela do tradutor e a agência que configura o
+  // webhook fazem coisas diferentes com cada um.
+  hotelaria_translation_failed: "hotelaria_translation_failed", // 422: o payload não traduziu; a resposta lista o campo que faltou
+  hotelaria_property_unknown: "hotelaria_property_unknown", // 404: propriedade inexistente ou de outra organização
+  hotelaria_signature_invalid: "hotelaria_signature_invalid", // 401: assinatura ou segredo do webhook não confere
+  hotelaria_property_needs_channel: "hotelaria_property_needs_channel", // 422: a jornada pronta precisa do número de WhatsApp do hotel
+  hotelaria_funnel_required: "hotelaria_funnel_required", // 422: todo hotel tem funil (decisão 5 do desenho)
 
   // 500 / upstream
   internal_error: "internal_error",

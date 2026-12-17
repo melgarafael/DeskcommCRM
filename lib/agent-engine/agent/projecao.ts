@@ -61,6 +61,16 @@ export interface MensagemProjetada {
   /** marcador legível quando houve mídia ("[imagem]"); nunca o caminho dela. */
   anexo?: string;
   /**
+   * #4880 (ponto 2) — o rótulo curto que o modelo devolve em `send_message` para
+   * responder CITANDO esta mensagem. Prefixo do id (8 caracteres), não o id: um
+   * UUID inteiro por mensagem é endereço interno e custa prompt.
+   *
+   * Entra na allowlist pelo mesmo motivo de `quem`: sem ele, o turno projetado
+   * (o que opera sem ferramenta de catálogo) perde justamente a capacidade de
+   * citar, que não depende de nenhum id de sistema.
+   */
+  ref?: string;
+  /**
    * #2729 — quem escreveu, num GRUPO. Nome e telefone FICAM: são dados da pessoa
    * e é a allowlist que os deixa passar (a linha é "dado da pessoa fica").
    * Sem isto, um turno que projeta volta a ler três participantes como uma voz
@@ -150,6 +160,8 @@ export function projetarContexto(ctx: LeadContext): ContextoProjetado {
         // pelo gate de saída quando foi enviada.
         texto: m.body,
         quando: m.sent_at,
+        // #4880 (ponto 2) — o rótulo da mensagem que o modelo pode citar.
+        ...(m.ref !== undefined ? { ref: m.ref } : {}),
       };
       // O caminho de storage é endereço interno; o TIPO é informação útil ("ela
       // mandou uma imagem"). Fica o segundo, sai o primeiro.

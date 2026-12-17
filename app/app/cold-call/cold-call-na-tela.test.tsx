@@ -17,7 +17,12 @@ import { apiClient } from "@/lib/api/client";
 
 import { ColdCall, SeletorDoResultado } from "./_client";
 
-vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
+// Identidade por padrão; o caso de espanhol liga o dicionário de verdade.
+const idioma = vi.hoisted(() => ({ atual: null as "es" | null }));
+vi.mock("@/hooks/i18n/useT", async () => {
+  const { traduzir } = await import("@/lib/i18n/dicionario");
+  return { useT: () => (s: string) => (idioma.atual ? traduzir(s, idioma.atual) : s) };
+});
 vi.mock("@/hooks/i18n/useLocaleDeData", () => ({ useTagDeIdioma: () => "pt-BR" }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
   useActiveOrg: () => ({ orgId: "org-1", name: "Clínica", role: "admin" }),
@@ -25,7 +30,7 @@ vi.mock("@/hooks/auth/AuthProvider", () => ({
 }));
 vi.mock("@/hooks/team/useTeamMembers", () => ({ useTeamMembers: () => ({ data: { data: [] } }) }));
 vi.mock("./_guia", () => ({ GuiaDoColdCall: () => null, guiaJaVisto: () => true }));
-vi.mock("@/lib/api/client", () => ({ apiClient: { get: vi.fn(), post: vi.fn(), patch: vi.fn() } }));
+vi.mock("@/lib/api/client", () => ({ apiClient: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn() } }));
 // A sessão de ligação lê o canal de voz; aqui ele não está pareado, e a ligação sai pelo discador.
 vi.mock("@/hooks/voice/useVoiceSessionStatus", () => ({ useVoiceSessionStatus: () => ({ data: undefined, refetch: vi.fn() }) }));
 vi.mock("@/components/voice/VoiceCallContext", () => ({
@@ -73,7 +78,10 @@ function comQuery(ui: ReactNode) {
   return <QueryClientProvider client={qc}>{ui}</QueryClientProvider>;
 }
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  idioma.atual = null;
+});
 afterEach(cleanup);
 
 describe("importar na tela do Cold Call atualiza a fila", () => {
@@ -160,6 +168,187 @@ describe("quem não recebe ligação chega sem telefone, e a fila segue funciona
     fireEvent.click(await screen.findByTestId("vamos-comecar"));
     expect((await screen.findAllByText("+55119000002")).length).toBeGreaterThan(0);
     expect(screen.queryByText("Lead 1")).toBeNull();
+  });
+});
+
+describe("vários roteiros no funil", () => {
+  const ROTEIROS = [
+    { id: "abertura", nome: "Primeiro contato", texto: "# Abertura\n- Falo da Clínica" },
+    { id: "retomada", nome: "Retomada", texto: "# Retomada\n- Voltando ao contato" },
+  ];
+  const dados = { data: { funil: FUNIL, roteiro: ROTEIROS[0]!.texto, roteiros: ROTEIROS, roteiro_padrao_id: "abertura", leads: [lead(1)] } };
+
+  it("o seletor começa no padrão, troca o roteiro da tela e o resultado grava qual foi seguido", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue(dados);
+    vi.mocked(apiClient.post).mockResolvedValue({});
+    render(comQuery(<ColdCall />));
+    fireEvent.click(await screen.findByTestId("vamos-comecar"));
+
+    const seletor = (await screen.findByTestId("seletor-de-roteiro")) as HTMLSelectElement;
+    expect(seletor.value).toBe("abertura");
+    expect(screen.getByText("Falo da Clínica")).toBeTruthy();
+
+    fireEvent.change(seletor, { target: { value: "retomada" } });
+    expect(await screen.findByText("Voltando ao contato")).toBeTruthy();
+
+    fireEvent.change(screen.getByTestId("resultado-cold-call"), { target: { value: "nao_atendeu" } });
+    fireEvent.click(screen.getByTestId("seguir-no-topo"));
+    await vi.waitFor(() =>
+      expect(apiClient.post).toHaveBeenCalledWith(
+        "/api/v1/cold-call/resultado",
+        expect.objectContaining({ lead_id: "lead-1", resultado: "nao_atendeu", roteiro_id: "retomada" }),
+      ),
+    );
+  });
+
+  it("funil de um roteiro só não mostra o seletor e não manda `roteiro_id`", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({
+      data: { funil: FUNIL, roteiro: "# Abertura\n- Falo da Clínica", leads: [lead(1)] },
+    });
+    vi.mocked(apiClient.post).mockResolvedValue({});
+    render(comQuery(<ColdCall />));
+    fireEvent.click(await screen.findByTestId("vamos-comecar"));
+    expect(screen.queryByTestId("seletor-de-roteiro")).toBeNull();
+
+    fireEvent.change(screen.getByTestId("resultado-cold-call"), { target: { value: "nao_atendeu" } });
+    fireEvent.click(screen.getByTestId("seguir-no-topo"));
+    await vi.waitFor(() => expect(apiClient.post).toHaveBeenCalled());
+    const corpo = vi.mocked(apiClient.post).mock.calls[0]![1] as Record<string, unknown>;
+    expect(corpo).not.toHaveProperty("roteiro_id");
+  });
+
+  it("o editor salva a lista inteira no PUT, com nome e padrão", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ data: { funil: FUNIL, roteiro: ROTEIROS[0]!.texto, roteiros: ROTEIROS, roteiro_padrao_id: "abertura", leads: [] } });
+    vi.mocked(apiClient.put).mockResolvedValue({});
+    render(comQuery(<ColdCall />));
+    fireEvent.click(await screen.findByTestId("editar-roteiro"));
+
+    fireEvent.change(await screen.findByTestId("texto-do-roteiro"), { target: { value: "# Abertura\n- Texto novo" } });
+    fireEvent.click(screen.getByTestId("salvar-roteiro"));
+
+    await vi.waitFor(() =>
+      expect(apiClient.put).toHaveBeenCalledWith(
+        "/api/v1/cold-call/roteiros",
+        expect.objectContaining({
+          roteiro_padrao_id: "abertura",
+          roteiros: [
+            { id: "abertura", nome: "Primeiro contato", texto: "# Abertura\n- Texto novo" },
+            ROTEIROS[1],
+          ],
+        }),
+      ),
+    );
+  });
+
+  it("criar, excluir e criar de novo não reaproveita o id apagado", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ data: { funil: FUNIL, roteiro: ROTEIROS[0]!.texto, roteiros: ROTEIROS, roteiro_padrao_id: "abertura", leads: [] } });
+    vi.mocked(apiClient.put).mockResolvedValue({});
+    render(comQuery(<ColdCall />));
+    fireEvent.click(await screen.findByTestId("editar-roteiro"));
+    const emEdicao = () => (screen.getByTestId("roteiro-em-edicao") as HTMLSelectElement).value;
+    await screen.findByTestId("novo-roteiro");
+
+    // Relógio que anda só durante os cliques: duas criações no mesmo milissegundo não são o que a
+    // pessoa faz na tela, e o waitFor abaixo precisa do relógio de verdade.
+    let agora = 1_800_000_000_000;
+    const relogio = vi.spyOn(Date, "now").mockImplementation(() => (agora += 1000));
+    fireEvent.click(screen.getByTestId("novo-roteiro"));
+    const apagado = emEdicao();
+    fireEvent.click(screen.getByTestId("excluir-roteiro"));
+    fireEvent.click(screen.getByTestId("novo-roteiro"));
+    const criado = emEdicao();
+    relogio.mockRestore();
+    expect(criado).not.toBe(apagado);
+
+    fireEvent.click(screen.getByTestId("salvar-roteiro"));
+    await vi.waitFor(() => expect(apiClient.put).toHaveBeenCalled());
+    const corpo = vi.mocked(apiClient.put).mock.calls[0]![1] as { roteiros: Array<{ id: string }> };
+    expect(corpo.roteiros.map((r) => r.id)).toEqual(["abertura", "retomada", criado]);
+  });
+
+  it("em espanhol, o roteiro de funil antigo abre como \"Guion principal\", no seletor e no nome", async () => {
+    idioma.atual = "es";
+    // É o que a rota manda para funil antigo: o nome de fábrica, em português, vindo de lib/.
+    vi.mocked(apiClient.get).mockResolvedValue({
+      data: {
+        funil: FUNIL,
+        roteiro: "# Abertura\n- Falo da Clínica",
+        roteiros: [{ id: "principal", nome: "Roteiro principal", texto: "# Abertura\n- Falo da Clínica" }],
+        roteiro_padrao_id: "principal",
+        leads: [],
+      },
+    });
+    render(comQuery(<ColdCall />));
+    fireEvent.click(await screen.findByTestId("editar-roteiro"));
+
+    const seletor = (await screen.findByTestId("roteiro-em-edicao")) as HTMLSelectElement;
+    expect(seletor.options[0]!.textContent).toBe("Guion principal");
+    expect((screen.getByTestId("nome-do-roteiro") as HTMLInputElement).value).toBe("Guion principal");
+  });
+
+  it("salvar em espanhol grava o nome de fábrica canônico, não o traduzido", async () => {
+    idioma.atual = "es";
+    vi.mocked(apiClient.get).mockResolvedValue({
+      data: {
+        funil: FUNIL,
+        roteiro: "# Abertura\n- Falo da Clínica",
+        roteiros: [{ id: "principal", nome: "Roteiro principal", texto: "# Abertura\n- Falo da Clínica" }],
+        roteiro_padrao_id: "principal",
+        leads: [],
+      },
+    });
+    render(comQuery(<ColdCall />));
+    fireEvent.click(await screen.findByTestId("editar-roteiro"));
+    await screen.findByTestId("roteiro-em-edicao");
+
+    fireEvent.click(screen.getByTestId("salvar-roteiro"));
+    await vi.waitFor(() => expect(apiClient.put).toHaveBeenCalled());
+    const corpo = vi.mocked(apiClient.put).mock.calls[0]![1] as { roteiros: Array<{ id: string; nome: string }> };
+    expect(corpo.roteiros[0]).toMatchObject({ id: "principal", nome: "Roteiro principal" });
+  });
+
+  it("em português, o nome de fábrica já salvo em espanhol volta a aparecer como \"Roteiro principal\"", async () => {
+    idioma.atual = null;
+    // Linha gravada antes da correção, com a tradução: o nome de fábrica não pode ficar preso nela.
+    vi.mocked(apiClient.get).mockResolvedValue({
+      data: {
+        funil: FUNIL,
+        roteiro: "# Abertura\n- Falo da Clínica",
+        roteiros: [{ id: "principal", nome: "Guion principal", texto: "# Abertura\n- Falo da Clínica" }],
+        roteiro_padrao_id: "principal",
+        leads: [],
+      },
+    });
+    render(comQuery(<ColdCall />));
+    fireEvent.click(await screen.findByTestId("editar-roteiro"));
+
+    const seletor = (await screen.findByTestId("roteiro-em-edicao")) as HTMLSelectElement;
+    expect(seletor.options[0]!.textContent).toBe("Roteiro principal");
+    expect((screen.getByTestId("nome-do-roteiro") as HTMLInputElement).value).toBe("Roteiro principal");
+  });
+});
+
+describe("editor de roteiros não fica atrás da barra de baixo no celular (#6250)", () => {
+  const ROTEIROS = [{ id: "abertura", nome: "Primeiro contato", texto: "# Abertura\n- Falo da Clínica" }];
+
+  it("o diálogo desconta --rodape-ocupado na altura e no topo, e mantém o desktop igual", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({
+      data: { funil: FUNIL, roteiro: ROTEIROS[0]!.texto, roteiros: ROTEIROS, roteiro_padrao_id: "abertura", leads: [] },
+    });
+    render(comQuery(<ColdCall />));
+    fireEvent.click(await screen.findByTestId("editar-roteiro"));
+
+    const dialogo = await screen.findByRole("dialog");
+    const classes = dialogo.className.split(/\s+/);
+
+    // Abaixo de `md` o teto desconta a reserva (barra de baixo + área segura) e
+    // o centro recua metade dela — o rodapé do editor fica acima da barra.
+    expect(classes).toContain("max-md:max-h-[calc(100dvh-2rem-var(--rodape-ocupado,0px))]");
+    expect(classes).toContain("max-md:top-[calc(50%_-_var(--rodape-ocupado,0px)/2)]");
+    // Acima de `md` a barra não existe: as classes base do DialogContent seguem intactas.
+    expect(classes).toEqual(
+      expect.arrayContaining(["max-h-[calc(100dvh-2rem)]", "top-[50%]", "translate-y-[-50%]", "overflow-y-auto"]),
+    );
   });
 });
 

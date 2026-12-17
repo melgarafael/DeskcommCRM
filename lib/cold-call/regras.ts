@@ -76,6 +76,8 @@ export const resultadoSchema = z.object({
   lead_id: z.string().uuid(),
   resultado: z.enum(Object.keys(RESULTADOS) as [ResultadoDaLigacao, ...ResultadoDaLigacao[]]),
   nota: z.string().trim().max(1000).optional(),
+  /** Qual roteiro da lista o vendedor seguiu. Opcional: funil de um roteiro só não manda. */
+  roteiro_id: z.string().regex(/^[a-z0-9-]{1,64}$/).optional(),
 });
 
 export const roteiroSchema = z.object({ roteiro: z.string().trim().min(1).max(10_000) });
@@ -141,8 +143,7 @@ const ROTEIROS_PADRAO: Record<"pt" | "es" | "en", string> = {
 
 /**
  * O roteiro inicial no idioma de quem cria o funil; o que não for espanhol nem inglês sai em
- * português. `string`, e não `Idioma`: o inglês ainda está em construção e não entra no tipo,
- * mas o roteiro dele já fica pronto para quando entrar.
+ * português. `string` é intencional: esta função também aceita etiquetas de instalações antigas.
  */
 export function roteiroPadrao(idioma: string): string {
   return idioma === "es" ? ROTEIROS_PADRAO.es : idioma === "en" ? ROTEIROS_PADRAO.en : ROTEIROS_PADRAO.pt;

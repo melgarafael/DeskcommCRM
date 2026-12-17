@@ -11,7 +11,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { invalidarOrg } from "@/lib/auth/cache-curto";
 import { logger } from "@/lib/logger";
-import { ehOperante, type TipoDeSuspensao } from "@/lib/organizacao/operante";
+import type { TipoDeSuspensao } from "@/lib/organizacao/operante";
 
 export interface OrgDoTenant {
   id: string;
@@ -48,17 +48,19 @@ export async function lerPlano(db: SupabaseClient, id: string): Promise<PlanoLid
 const KIND_DE_COBRANCA: TipoDeSuspensao = "cobranca";
 
 /**
- * "Dar prazo" e "Tornar isenta" reativam na hora quem a cobrança suspendeu
- * (D-6). Só chama a função se a suspensão é de cobrança. A própria função
- * recusa os outros tipos (`p_kind_exigido`), e a administrativa nunca sai por
- * aqui. `null` = a função falhou.
+ * "Dar prazo", "Tornar isenta" e o pagamento manual reativam na hora quem a
+ * cobrança suspendeu (D-6). Quem decide é a função, sob `for update` na
+ * organização: ela recusa a empresa que não está suspensa e os outros tipos
+ * (`p_kind_exigido`), e a administrativa nunca sai por aqui. Não decidir pelo
+ * `org` recebido: as rotas o leem ANTES de escrever na assinatura, e a régua
+ * pode suspender nesse meio — a leitura velha dizia "ativa" e a empresa ficava
+ * suspensa depois do 200. `null` = a função falhou.
  */
 export async function reativarSeSuspensaPorCobranca(
   db: SupabaseClient,
   org: OrgDoTenant,
   ator: string,
 ): Promise<{ reativada: boolean } | null> {
-  if (ehOperante(org.status) || org.suspended_kind !== KIND_DE_COBRANCA) return { reativada: false };
   const { data, error } = await db.rpc("fn_reativar_organizacao", {
     p_org: org.id,
     p_kind_exigido: KIND_DE_COBRANCA,

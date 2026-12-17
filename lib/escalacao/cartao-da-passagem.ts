@@ -53,7 +53,13 @@ import {
   type OrigemDaPassagem,
   type TentativaDaPassagem,
 } from "./passagem";
-import { ROTULO_DE_ANONIMIZADO } from "./texto-do-aviso";
+import {
+  lerEnviosDoTurno,
+  tentativaFoiVetada,
+  turnoTeveVetoSemEnvio,
+  type EnviosDoTurno,
+} from "./envios-do-turno";
+import { ROTULO_DE_ANONIMIZADO } from "./rotulo-de-anonimizado";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMAS } from "@/lib/i18n/idiomas";
 
@@ -79,6 +85,12 @@ export interface PassagemDaConversa {
   notes: string | null;
   content: string | null;
   tentativas: unknown;
+  /**
+   * As `ferramentas` do rastro do turno que produziu esta passagem (#6093),
+   * como `agent_turn_traces` as guarda. `undefined` = nenhum rastro ligado —
+   * e aí o cartão é o de antes.
+   */
+  envios_do_turno?: unknown;
   cliente_avisado: boolean | null;
   aviso_motivo_codigo: MotivoDoAviso | null;
   caso_id: string | null;
@@ -139,6 +151,21 @@ export interface CartaoDaPassagem {
   /** `content` — o texto livre de quem passou (modelo, MCP, pessoa do caso). */
   textoDeQuemPassou: string | null;
   tentativas: TentativaDaPassagem[];
+  /**
+   * O que o modelo declarou ter tentado no turno e o rastro prova que a cadeia
+   * barrou ANTES do cliente (#6093). Fica fora de `tentativas` de propósito:
+   * "tentei e foi barrado" não é "já foi dito", e mostrar as duas listas juntas
+   * foi o que fez quem assumiu acreditar que o preço já tinha sido passado.
+   */
+  tentativasBarradas: TentativaDaPassagem[];
+  /**
+   * O que o rastro do turno PROVA sobre os envios (#6093): quantos
+   * `send_message` chegaram e quais foram barrados antes do cliente.
+   *
+   * `null` = nenhum rastro ligado a esta passagem. Quem lê a tela não pode
+   * tratar isso como "nada foi barrado": é "não medido", e a seção some.
+   */
+  enviosDoTurno: EnviosDoTurno | null;
   /** `null` = ninguém TENTOU avisar, que é diferente de tentou e não conseguiu. */
   aviso: { avisado: boolean; frase: string | null } | null;
   /** Quem assumiu, quando o servidor resolveu o nome. */
@@ -227,6 +254,22 @@ export function montarCartoesDaPassagem(
     const estado = estadoDe(p);
     const corpo = texto(p.body);
     const semContexto = anonimizada || corpo === null || corpo === PISO_DO_BRIEFING.trim();
+    const enviosDoTurno = anonimizada ? null : lerEnviosDoTurno(p.envios_do_turno);
+    // O que o modelo DECLAROU ter tentado, menos o que o rastro prova que foi
+    // barrado antes do envio. Sem rastro, `tentativaFoiVetada` nem é chamada:
+    // o cartão é o de antes (#6093).
+    const tentativas = anonimizada ? [] : tentativasLegiveis(p.tentativas);
+    // Turno com veto e ZERO mensagens chegadas: nada do `o_que_tentei` saiu.
+    // Marcar o caso inteiro é o que pega a paráfrase da frase barrada e o
+    // trecho da mesma mensagem que o veto não citou — conferir item a item só
+    // pegava a cópia literal (#6093).
+    const barrada = (tentativa: TentativaDaPassagem): boolean =>
+      enviosDoTurno !== null &&
+      enviosDoTurno.vetos.length > 0 &&
+      (turnoTeveVetoSemEnvio(enviosDoTurno) ||
+        tentativaFoiVetada(tentativa.o_que, enviosDoTurno.vetos));
+    const tentativasBarradas = tentativas.filter(barrada);
+    const tentativasNaoVetadas = tentativas.filter((tentativa) => !barrada(tentativa));
 
     return {
       id: p.id,
@@ -246,7 +289,9 @@ export function montarCartoesDaPassagem(
       semContexto,
       falaDoCliente: anonimizada ? null : texto(p.notes),
       textoDeQuemPassou: anonimizada ? null : texto(p.content),
-      tentativas: anonimizada ? [] : tentativasLegiveis(p.tentativas),
+      tentativas: tentativasNaoVetadas,
+      tentativasBarradas,
+      enviosDoTurno,
       aviso:
         anonimizada || p.cliente_avisado === null
           ? null

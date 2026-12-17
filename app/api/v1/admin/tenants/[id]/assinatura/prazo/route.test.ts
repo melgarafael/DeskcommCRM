@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { argumentos, bancoFalso, filtros, operacao, type BancoFalso, type Cadeia, type Resposta } from "@/tests/helpers/banco-falso-da-cobranca";
+import { argumentos, bancoFalso, comoAReativacao, filtros, operacao, type BancoFalso, type Cadeia, type Resposta } from "@/tests/helpers/banco-falso-da-cobranca";
 
 const h = vi.hoisted(() => ({
   ator: "aaaaaaaa-0000-4000-8000-000000000001",
@@ -50,11 +50,11 @@ beforeEach(() => {
   h.ligada = true;
   h.escrita.mockResolvedValue({ user: { id: h.ator }, platformAdmin: { user_id: h.ator, scope: "full", mfa_required: false } });
   m = { org: { id: TENANT, status: "active", suspended_kind: null }, linha: true, rpc: { data: { changed: true } } };
-  h.banco = bancoFalso(responder, () => m.rpc);
+  h.banco = bancoFalso(responder, () => comoAReativacao(m.org, m.rpc));
 });
 
 describe("POST /admin/tenants/[id]/assinatura/prazo — Dar prazo (D-6)", () => {
-  it("grava prazo_extra_ate na linha da org do PATH; org ativa não chama reativação; audita", async () => {
+  it("grava prazo_extra_ate na linha da org do PATH; org ativa: a função decide e nada reativa; audita", async () => {
     const ate = em(10);
     const res = await POST(pedido({ ate }), ctx());
     expect(res.status).toBe(200);
@@ -63,7 +63,7 @@ describe("POST /admin/tenants/[id]/assinatura/prazo — Dar prazo (D-6)", () => 
     expect(update!.tabela).toBe("cobranca_assinaturas");
     expect(Object.keys(argumentos(update!, "update")?.[0] as object).sort()).toEqual(["prazo_extra_ate", "updated_at"]);
     expect(filtros(update!)).toEqual([["eq", "organization_id", TENANT]]);
-    expect(h.banco.rpcs).toEqual([]);
+    expect(h.banco.rpcs).toEqual([{ nome: "fn_reativar_organizacao", args: { p_org: TENANT, p_kind_exigido: "cobranca", p_ator: h.ator } }]);
     expect(h.audit).toHaveBeenCalledWith(expect.objectContaining({
       action: "cobranca.prazo_concedido", organizationId: TENANT, metadata: { ate, reativada: false },
     }));
@@ -78,7 +78,7 @@ describe("POST /admin/tenants/[id]/assinatura/prazo — Dar prazo (D-6)", () => 
   it("suspensa administrativa: prazo gravado, suspensão fica", async () => {
     m.org = { id: TENANT, status: "suspended", suspended_kind: "administrativa" };
     expect((await (await POST(pedido({ ate: em(10) }), ctx())).json()).data.reativada).toBe(false);
-    expect(h.banco.rpcs).toEqual([]);
+    expect(h.banco.rpcs).toEqual([{ nome: "fn_reativar_organizacao", args: { p_org: TENANT, p_kind_exigido: "cobranca", p_ator: h.ator } }]);
   });
 
   it.each([["mais de 60 dias", em(61)], ["no passado", em(-1)]])("%s → 422, nada gravado", async (_caso, ate) => {

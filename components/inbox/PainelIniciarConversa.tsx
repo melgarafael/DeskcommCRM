@@ -186,7 +186,7 @@ function CorpoDoPainel({
           ) : null}
 
           {outros.length > 0 && (
-            <div className="max-h-40 space-y-1 overflow-y-auto pt-1">
+            <div className="max-h-40 min-w-0 space-y-1 overflow-x-hidden overflow-y-auto pt-1">
               {outros.map((c) => (
                 <button
                   key={c.id}
@@ -200,7 +200,7 @@ function CorpoDoPainel({
                   <Users size={16} weight="regular" aria-hidden className="shrink-0" />
                   <span className="min-w-0 flex-1 truncate">{rotuloParaAEquipe(c, t)}</span>
                   {c.phone_number && (
-                    <span className="shrink-0 text-xs text-muted-foreground">
+                    <span className="max-w-[45%] shrink-0 truncate text-xs text-muted-foreground">
                       {phoneForDisplay(c.phone_number)}
                     </span>
                   )}
@@ -241,7 +241,7 @@ function CorpoDoPainel({
                 }}
               >
                 <SelectTrigger
-                  className="h-7 w-auto gap-1 text-xs"
+                  className="h-7 min-w-0 w-full max-w-full gap-1 text-xs sm:w-auto"
                   aria-label={t("Usar modelo de mensagem")}
                 >
                   <SelectValue placeholder={t("Usar modelo de mensagem")} />
@@ -385,24 +385,26 @@ export function BotaoIniciarConversa() {
   return (
     <>
       {/*
-        O MESMO BOTÃO, EM DOIS LUGARES QUE NÃO COEXISTEM (#5465).
+        COMPACTO no computador, FLUTUANTE no celular — as duas metades de
+        #5472 e #5465, que não se sobrepõem.
 
-        No computador ele é a faixa larga no alto da lista, como sempre. No
-        celular ele vira o botão flutuante "Nova conversa", acima da barra
-        inferior: a faixa larga custava 52px de topo para um comando que se usa
-        uma vez por sessão, e era o primeiro dos blocos que empurravam a
-        primeira conversa para fora da tela.
+        #5472: o botão ocupava a linha inteira acima da busca e dos filtros e
+        pesava mais que a própria lista; a ação secundária virava o elemento
+        mais visível da coluna. `flex` + `size="sm"` mantêm o alvo de toque do
+        tamanho do rótulo, sem esticar.
 
-        `fixed` e não `sticky`: ele não pertence à rolagem da lista, e a lista
-        fica `invisible` quando há conversa aberta — junto com o botão, que é o
-        que se quer. `--rodape-ocupado`/safe-area descontam a barra de baixo,
-        pelo mesmo motivo que a camada da conversa desconta.
+        #5465: no celular a faixa larga custava 52px de topo para um comando
+        de uma vez por sessão — ela some (`max-md:hidden`) e o MESMO comando
+        vira o botão flutuante "Nova conversa" abaixo. Os dois não coexistem.
+        `--rodape-ocupado`/safe-area descontam a barra de baixo, pelo mesmo
+        motivo que a camada da conversa desconta.
       */}
-      <div className="px-3 pt-3 max-md:hidden">
+      <div className="flex px-3 pt-2 pb-1 max-md:hidden">
         <Button
           type="button"
           variant="outline"
-          className="w-full justify-center gap-2"
+          size="sm"
+          className="gap-1.5"
           onClick={() => setAberto(true)}
         >
           <ChatCircle size={16} weight="regular" aria-hidden />

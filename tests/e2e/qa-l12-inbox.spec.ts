@@ -13,6 +13,7 @@
 import { randomUUID } from "node:crypto";
 
 import { test } from "./helpers/test";
+import { abrirAbaDoBloco } from "./helpers/abas-do-contato";
 import { randomInt } from "node:crypto";
 
 import {
@@ -210,6 +211,8 @@ test.describe("Lote 12 — painel do contato no Inbox", () => {
     await expect(dialogo).toHaveCount(0);
 
     // ── #944: Funil · Etapa e o desfecho pelas PALAVRAS FIXAS ─────────────
+    // "Negócios recentes" mora na aba Negócio do painel do contato (#5472).
+    await abrirAbaDoBloco(page, "leads");
     const secao = page.locator('[data-testid="inbox-campos-lead"]');
     await expect(secao.getByText("Negócios recentes")).toBeVisible();
     const texto = await secao.innerText();

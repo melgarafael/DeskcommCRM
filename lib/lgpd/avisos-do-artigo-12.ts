@@ -51,6 +51,7 @@
  * OPEROU (`marcaDaSaida`), resolvida por quem chama.
  */
 import { NEUTROS_DE_SAIDA, type MarcaDeSaida } from "@/lib/branding/saida";
+import { estruturaDeEmail } from "@/lib/email/templates/estrutura";
 import { sendEmail } from "@/lib/email/roteador";
 import { citacaoDaLei, type PerfilDoPais } from "@/lib/legal/perfil-do-pais";
 import { EmailNotConfigured, EmailSendFailed } from "@/lib/lgpd/email-delivery";
@@ -132,7 +133,8 @@ function escapeHtml(s: string): string {
 
 /** O prazo escrito no fuso da organização, com o NOME do fuso — mesma borda do e-mail de exportação. */
 function dataComFuso(quando: Date, fuso: string | undefined): string {
-  const formato = (timeZone: string) => quando.toLocaleDateString("pt-PT", { timeZone, timeZoneName: "short" });
+  const formato = (timeZone: string) =>
+    quando.toLocaleDateString("pt-PT", { timeZone, timeZoneName: "short" });
   try {
     return formato(fuso ?? "UTC");
   } catch {
@@ -230,18 +232,22 @@ function mensagem(
 
   const escolhido = linhas[aviso.desfecho];
   const extras: string[] = [];
-  if (base) extras.push(`  <p style="font-size:12px;color:${NEUTROS_DE_SAIDA.suave};">${escapeHtml(base)}</p>`);
-  const corpo = `${escolhido.bloco.join("\n")}\n${extras.join("\n")}\n  <p style="font-size:12px;color:${NEUTROS_DE_SAIDA.suave};">Se não fez este pedido, ignore este e-mail — não é necessária nenhuma ação.</p>\n  <p style="font-size:12px;color:${NEUTROS_DE_SAIDA.suave};">PEDIDO:${shortId}</p>`;
+  if (base)
+    extras.push(
+      `  <p style="font-size:12px;color:${NEUTROS_DE_SAIDA.secundario};">${escapeHtml(base)}</p>`,
+    );
+  const corpo = `${escolhido.bloco.join("\n")}\n${extras.join("\n")}\n  <p style="font-size:12px;color:${NEUTROS_DE_SAIDA.secundario};">Se não fez este pedido, ignore este e-mail — não é necessária nenhuma ação.</p>\n  <p style="font-size:12px;color:${NEUTROS_DE_SAIDA.secundario};">PEDIDO:${shortId}</p>`;
 
   return {
     subject: escolhido.subject,
-    html: `<!doctype html>
-<html lang="pt-PT">
-<body style="font-family:-apple-system,Helvetica,Arial,sans-serif;color:${NEUTROS_DE_SAIDA.texto};line-height:1.5;max-width:560px;margin:0 auto;padding:24px;">
+    html: estruturaDeEmail(
+      aviso.marca,
+      `
   <p>Olá,</p>
 ${corpo}
-</body>
-</html>`,
+`,
+      { idioma: "pt-PT", preheader: escolhido.subject },
+    ),
     text: textoPuro(aviso, shortId, aviso.marca.nome, motivo, dentro),
   };
 }
@@ -281,7 +287,10 @@ function textoPuro(
  * e-mail de exportação). NUNCA grava o endereço do titular no log: só o
  * `request_short` entra nas tags.
  */
-export async function sendAvisoArt12(aviso: AvisoArt12, to: string): Promise<{ messageId: string }> {
+export async function sendAvisoArt12(
+  aviso: AvisoArt12,
+  to: string,
+): Promise<{ messageId: string }> {
   const { subject, html, text } = montarAvisoArt12(aviso);
   const shortId = aviso.requestId.slice(0, 8);
 

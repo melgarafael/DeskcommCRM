@@ -34,7 +34,7 @@
  * próximo contato).
  */
 import type { Logger } from '../obs/logger';
-import type { Queryable } from '../queue/queue';
+import { jobNaoRetidoSql, type Queryable } from '../queue/queue';
 
 import { janelaDeEnvioAberta } from './engine';
 import { loadChannelKnobs } from './store';
@@ -71,13 +71,14 @@ export function adiadoPelaJanelaDeResposta(payload: unknown): boolean {
 }
 
 /**
- * Predicado SQL comum aos DOIS acordamentos, literal para o teste travar:
- * pendente, futuro, não em hold (lição do #830) e com o rastro da janela de
- * resposta. `run_after > now()` é o que torna a chamada idempotente.
+ * Predicado SQL comum aos DOIS acordamentos:
+ * pendente, futuro, não em hold (lição do #830, com a régua única do retido em
+ * `queue.ts` — #6128) e com o rastro da janela de resposta. `run_after > now()`
+ * é o que torna a chamada idempotente.
  */
 const PREDICADO_ADIADO_PELA_JANELA_DE_RESPOSTA = `status = 'pending'
      and run_after > now()
-     and not (payload ? 'held_run_after')
+     and ${jobNaoRetidoSql()}
      and payload -> 'adiado_por_janela' ->> 'tipo' = 'resposta'`;
 
 /**

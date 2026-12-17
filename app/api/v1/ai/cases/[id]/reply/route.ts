@@ -150,6 +150,12 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<R
       conversationId,
       contactId,
       reason: body,
+      // #5793 — a passagem pelo botão do caso NÃO é isenta da guarda 3: como
+      // qualquer origem, só avisa se o cliente estiver esperando resposta E a
+      // última mensagem dele tiver menos de 24 h. Esta origem continua valendo
+      // para a guarda 4 (a hora da organização); a passagem em si acontece
+      // normalmente, com aviso ou sem.
+      origem: "caso_escalado",
       serviceBoundary: boundary!,
     });
 

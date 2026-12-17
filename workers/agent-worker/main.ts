@@ -2,7 +2,7 @@ import { disporJobAposFalha } from "./dispor-job-apos-falha";
 import { createApprovedReplyHandler } from "@/lib/agent-engine/agent/approved-reply";
 import { turnKnobsFromEnv } from "@/lib/agent-engine/agent/turn-knobs";
 import { createMeetDeliveryHandler } from "@/lib/agent-engine/agent/meet-delivery";
-import { claimOfJob } from "@/lib/agent-engine/queue/claim";
+import { carimboExigido, claimOfJob } from "@/lib/agent-engine/queue/claim";
 import { AgendaDeferredError } from "@/lib/agenda/protecao-followup";
 import { withServiceJob } from "@/lib/atendimento/fronteira-server";
 import { StaleServiceBoundaryError } from "@/lib/atendimento/fronteira";
@@ -138,9 +138,11 @@ import {
   completeJob,
   faltaParaOProximoJob,
   reapExpiredJobs,
+  renovarLease,
   type JobKind,
   type JobRow,
 } from "@/lib/agent-engine/queue/queue";
+import { comLeaseVivo } from "@/lib/agent-engine/queue/lease-vivo";
 
 export interface JobHandlerContext {
   workerId: string;
@@ -243,7 +245,7 @@ export async function startWorker(
   const bootReap = await reapExpiredJobs(pool, {
     visibilityTimeoutMs: env.QUEUE_VISIBILITY_TIMEOUT_MS,
   });
-  if (bootReap.revived + bootReap.dead > 0) {
+  if (bootReap.revived + bootReap.dead + bootReap.concluidos > 0) {
     log.warn("órfãos soltos no boot", bootReap);
   }
 
@@ -276,7 +278,9 @@ export async function startWorker(
     );
     reapExpiredJobs(pool, { visibilityTimeoutMs: env.QUEUE_VISIBILITY_TIMEOUT_MS })
       .then((reaped) => {
-        if (reaped.revived + reaped.dead > 0) log.warn("reaper devolveu jobs órfãos", reaped);
+        if (reaped.revived + reaped.dead + reaped.concluidos > 0) {
+          log.warn("reaper devolveu jobs órfãos", reaped);
+        }
       })
       .catch((err: unknown) => log.error("reaper falhou", { error: errMsg(err) }));
     // O AVISO DE LAÇO PARADO (#2505) sai do relógio do reaper, e não do laço:
@@ -444,15 +448,35 @@ export async function startWorker(
       // esperava, alguém do nosso lado já respondeu o cliente, não há o que
       // responder — sair agora seria repetir quem já atendeu.
       if (esperouPorSaldo(job) && (await jaNaoHaOQueResponder(pool, job))) {
-        await completeJob(pool, job.id, workerId, undefined, claimOfJob(job)?.acquired_at);
+        await completeJob(pool, job.id, workerId, undefined, carimboExigido(claimOfJob(job)));
         log.info("job encerrado: a conversa foi respondida enquanto a IA esperava saldo", {
           job_id: job.id,
           kind: job.kind,
         });
         return;
       }
-      await withServiceJob(pool, job, () => handler(job, pool, { workerId }));
-      await completeJob(pool, job.id, workerId, undefined, claimOfJob(job)?.acquired_at);
+      // #5926 — o turno de resposta pode passar do lease (600 s por default):
+      // quem prova que o worker está vivo não é o `locked_at`, é a batida. Ela
+      // vale para o turno do agente; os demais kinds têm o próprio relógio e
+      // ficam de fora para não mudar o contrato deles.
+      const executar = () => handler(job, pool, { workerId });
+      await withServiceJob(pool, job, () =>
+        job.kind === "inbound_turn"
+          ? comLeaseVivo(
+              {
+                renovar: () => renovarLease(pool, { jobId: job.id, workerId }),
+                intervaloMs: Math.max(1, Math.floor(env.QUEUE_VISIBILITY_TIMEOUT_MS / 3)),
+                // Teto: handler travado com o processo vivo não segura o contato
+                // para sempre (o claim pula contato com job `running`).
+                tetoMs: 3 * env.QUEUE_VISIBILITY_TIMEOUT_MS,
+                log,
+                jobId: job.id,
+              },
+              executar,
+            )
+          : executar(),
+      );
+      await completeJob(pool, job.id, workerId, undefined, carimboExigido(claimOfJob(job)));
       log.info("job concluído", { job_id: job.id, kind: job.kind });
       if (esperouPorSaldo(job)) {
         try {
@@ -511,7 +535,7 @@ export async function startWorker(
           log.error("aviso de falta de saldo não entrou na Central", { job_id: job.id, error: errMsg(avisoErr) });
         }
         try {
-          await adiarAteORecarregar(pool, job, workerId, err, claimOfJob(job)?.acquired_at);
+          await adiarAteORecarregar(pool, job, workerId, err, carimboExigido(claimOfJob(job)));
         } catch (adiarErr) {
           log.error("espera de saldo indisponível — lease expira via reaper", {
             job_id: job.id,

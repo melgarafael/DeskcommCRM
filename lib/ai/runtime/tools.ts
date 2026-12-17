@@ -36,8 +36,10 @@ import { catalogEntry, deCapacidadeDesligada, deModuloDesligado } from "@/lib/mc
 import type { CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 import type { ModuloOpcional } from "@/lib/instalacao/modulos";
 import { higienizarUuidsDeAterro } from "@/lib/mcp/uuid-de-aterro";
+import { higienizarEmailsDeAterro } from "@/lib/mcp/email-de-aterro";
 import { recusaDeCapacidadeParaOModelo } from "@/lib/mcp/recusa-para-o-modelo";
 import { tamanhoDoResultado } from "@/lib/mcp/resultado-bytes";
+import { abreAvisoDeBuscaVazia, buscaVaziaAVisar } from "@/lib/ai/agents/aviso-de-busca-vazia";
 import type { McpContext, McpToolDefinition } from "@/lib/mcp/types";
 import { resolveActiveLeadForContact, type LeadCandidate } from "@/lib/leads/active-lead";
 import { completarDestinoDoNegocio } from "@/lib/external-db/receitas/destino-pela-referencia";
@@ -309,7 +311,15 @@ function wrapMcpTool(
         def.inputSchema as Record<string, z.ZodTypeAny>,
         (args ?? {}) as Record<string, unknown>,
       );
-      const argsRecord = higiene.limpos;
+      // O irmão do uuid (#6253): um `@example.com` num campo opcional é o "não
+      // sei" do modelo, e a recusa `convidado_fora_da_equipe` que ele compra
+      // antes de reservar fecha o turno sem marcar nada. Ver
+      // `lib/mcp/email-de-aterro.ts`.
+      const higieneEmail = higienizarEmailsDeAterro(
+        def.inputSchema as Record<string, z.ZodTypeAny>,
+        higiene.limpos,
+      );
+      const argsRecord = higieneEmail.limpos;
       if ("lead_id" in argsRecord) {
         const traduzido = await leadIdDoContatoDoTurno(
           input.supabase,
@@ -349,6 +359,12 @@ function wrapMcpTool(
         logger.info("uuid de aterro descartado do payload da tool", {
           tool: def.name,
           campos: higiene.descartados.join(","),
+        });
+      }
+      if (higieneEmail.descartados.length > 0) {
+        logger.info("e-mail de aterro descartado do payload da tool", {
+          tool: def.name,
+          campos: higieneEmail.descartados.join(","),
         });
       }
       // O registro de uma criação de negócio que seguiu sem item conferido
@@ -724,6 +740,26 @@ function wrapMcpTool(
             ? {}
             : { motivo: motivoDoNegocioAMao }),
         });
+        // O TERCEIRO caminho do #484: o vazio declarado também AVISA na Central.
+        //
+        // O audit (caminhos 1 e 2) guarda a falha e o termo, e nem quem opera o
+        // agente nem o dono da loja leem audit log — o painel só é aberto por
+        // quem já desconfia. Sem este aviso, "procurou e não achou" continuava
+        // indistinguível de "não houve uso" fora do painel. Quem decide é
+        // `buscaVaziaAVisar`: só o vazio DECLARADO (motivo) e COM termo, para
+        // não transformar resposta vazia legítima em alarme. A gravação é
+        // acessória e NUNCA lança — o turno do cliente segue.
+        const vazioAVisar = buscaVaziaAVisar({ motivoDoVazio, termo: termoBuscado });
+        if (vazioAVisar !== null) {
+          void abreAvisoDeBuscaVazia(input.supabase, {
+            organizationId: input.ctx.organizationId,
+            requestId: input.ctx.requestId,
+            toolName: def.name,
+            capacidade: catalogEntry(def.name)?.rotulo ?? null,
+            termo: vazioAVisar.termo,
+          });
+        }
+
         // O MESMO critério do audit: vazio declarado não é efeito (#484).
         anotarEfeito(motivoDoVazio === null ? "produziu_efeito" : "falhou");
         if (geracaoDaAgenda !== undefined && motivoDoVazio === null) {

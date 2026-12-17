@@ -25,6 +25,7 @@ import { describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+vi.mock("@/lib/kanban/empresa-no-card-ligada", () => ({ empresaNoCardLigada: async () => false }));
 vi.mock("@/lib/auth/server", () => ({
   loadAuthUser: vi.fn(async () => ({
     id: "11111111-1111-4111-8111-111111111111",
@@ -288,5 +289,62 @@ describe("GET /board — a leitura dos negócios não corta calado (#4321)", () 
     const ids = (corpo.data?.leads ?? []).map((l) => l.id);
     expect(ids).toEqual(["da-casa-1", "da-casa-2"]);
     expect(ids).not.toContain("de-fora");
+  });
+});
+
+describe("GET /board — conversation pages", () => {
+  const leads = [
+    linhaCompleta("first", 10, { contact_id: "a" }),
+    linhaCompleta("second", 20, { contact_id: "b" }),
+    linhaCompleta("third", 30, { contact_id: "c" }),
+  ];
+  const conversation = (contact: string, channel: number, day: number, tags: string[] = []) => ({
+    id: `${contact}-${channel}`,
+    organization_id: ORG_ID,
+    contact_id: contact,
+    channel_session_id: `channel-${channel}`,
+    last_message_preview: `Message from ${contact} on channel ${channel}`,
+    last_message_at: `2026-01-0${day}T12:00:00Z`,
+    tags,
+  });
+
+  it("keeps the newest preview and tags from older pages for every contact", async () => {
+    // The leads fit in one page. Two equally recent conversations straddle the page boundary.
+    const db = banco({
+      leads,
+      maxRows: 3,
+      conversations: [
+        conversation("a", 1, 5, ["new"]),
+        conversation("a", 3, 4),
+        conversation("b", 2, 3),
+        conversation("b", 1, 3),
+        conversation("c", 1, 2),
+        conversation("a", 2, 1, ["old"]),
+      ],
+    });
+
+    const { status, corpo, headers } = await lerQuadro();
+    expect(status).toBe(200);
+    expect(corpo.data?.leads).toMatchObject([
+      { conversa: { id: "a-1" }, conversation_tags: ["new", "old"] },
+      { conversa: { id: "b-1", preview: "Message from b on channel 1" } },
+      { conversa: { id: "c-1" } },
+    ]);
+    expect(db.leituras.filter((table) => table === "conversations")).toHaveLength(2);
+    expect(corpo.data?.truncado).toBeUndefined();
+    expect(headers.get("X-Quadro-Truncado")).toBeNull();
+  });
+
+  it("flags the board when only the conversation query reaches the page cap", async () => {
+    banco({
+      leads: leads.slice(0, 1),
+      maxRows: 1,
+      conversations: Array.from({ length: 6 }, (_, i) => conversation("a", i, 1)),
+    });
+
+    const { status, corpo, headers } = await lerQuadro();
+    expect(status).toBe(200);
+    expect(corpo.data?.truncado).toBe(true);
+    expect(headers.get("X-Quadro-Truncado")).toBe("1");
   });
 });

@@ -166,6 +166,10 @@ function makeAdmin(
         return Promise.resolve({ data: "conv-1", error: null });
       if (fn === "fn_conversation_assign")
         return Promise.resolve({ data: [{ id: "conv-1" }], error: null });
+      // `patchDaConversa` (#6122): o banco devolve a linha depois da escrita;
+      // `null` seria "a linha mudou desde a leitura" e a devolução abortaria.
+      if (fn === "fn_conversation_patch")
+        return Promise.resolve({ data: { id: "conv-1" }, error: null });
       // `emit_event` (sinal de ai.handoff_resolved) e demais: sucesso.
       return Promise.resolve({ data: null, error: null });
     },

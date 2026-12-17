@@ -1,7 +1,7 @@
 "use client";
 import { useT } from "@/hooks/i18n/useT";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CaretDown, CaretLeft, CaretRight, DotsThree, Funnel, MagnifyingGlass } from "@/lib/ui/icons";
+import { CaretDown, CaretLeft, CaretRight, DotsThree, Funnel, MagnifyingGlass, X } from "@/lib/ui/icons";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ChipDeEtiqueta } from "@/components/tags/ChipDeEtiqueta";
 import { PontoDaEtiqueta } from "@/components/tags/PontoDaEtiqueta";
+import { PontoDoCanal } from "@/components/channels/RotuloDoCanal";
 import { channelLabel, useChannelSessions } from "@/hooks/channels/useChannelSessions";
 import {
   type ModoDeEtiqueta,
@@ -665,6 +666,27 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
     return () => clearTimeout(t);
   }, [searchInput]);
 
+  /**
+   * LIMPAR A BUSCA — o X do campo e o Esc.
+   *
+   * Sem isto, voltar a ver a lista inteira pedia selecionar o termo e apagar:
+   * um gesto que ninguém adivinha, e que no celular vira três toques. O X só
+   * aparece com texto escrito, e o Esc consome o gesto apenas quando há o que
+   * limpar — campo vazio, a tecla segue subindo para quem mais escuta.
+   *
+   * Propaga NA HORA, sem esperar o debounce de 250 ms: limpar é um gesto único,
+   * não digitação. A marca em `propagado` é a mesma do timer — sem ela o efeito
+   * de sincronização veria `value.search` mudar por fora e reinjetaria o termo
+   * que a pessoa acabou de apagar (a corrida descrita acima).
+   */
+  const campoDeBusca = useRef<HTMLInputElement>(null);
+  const limparBusca = useCallback(() => {
+    const atual = valorRef.current;
+    propagado.current = "";
+    setSearchInput("");
+    if (atual.search !== "") onChangeRef.current({ ...atual, search: "" });
+  }, []);
+
   // Número, etiqueta, atendente e fila: um só pedaço de árvore, desenhado no
   // bloco estático do computador OU na gaveta do celular (#5465).
   const temSeletoresDeFiltro =
@@ -696,7 +718,13 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                 )}
                 {channels?.map((c) => (
                   <SelectItem key={c.id} value={c.id}>
-                    {channelLabel(c)}
+                    {/* #5469: o mesmo ponto de cor do rótulo da conversa, para
+                        "Todos os números" dizer qual é qual sem abrir o menu
+                        duas vezes. O nome ao lado é a informação. */}
+                    <span className="flex items-center gap-1.5">
+                      <PontoDoCanal canalId={c.id} />
+                      {channelLabel(c)}
+                    </span>
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -918,31 +946,71 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
             («Filtros», na linha da busca) e o conteúdo (abaixo) dividirem o
             mesmo estado. Ela não desenha nada no DOM. */}
         <Sheet open={filtrosAbertos} onOpenChange={setFiltrosAbertos}>
-          <div className="flex items-center gap-2">
-            <div className="relative min-w-0 flex-1">
+          {/* A BUSCA GANHA A LINHA INTEIRA NO COMPUTADOR (#6051). Dividindo-a
+              com os chips «Não lidos»/«Grupos», a coluna padrão de 272 px
+              deixava ~92 px de campo (18 px úteis com o X do #6047) e «ana»
+              cortava. Com `flex-wrap`, `md:basis-full` na busca e os chips
+              descendo para a linha de baixo, o campo usa toda a largura da
+              coluna; no celular o botão «Filtros» segue ao lado porque o
+              `basis-full` só vale a partir de `md`. */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-0 flex-1 md:basis-full">
               <MagnifyingGlass
                 size={15}
                 weight="regular"
                 className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-subtle"
                 aria-hidden
               />
-              {/* "última mensagem", e não "mensagem": a busca alcança apenas
-                  `conversations.last_message_preview` — a ÚLTIMA mensagem, truncada em 200
-                  caracteres já na ingestão (`grep -rn 'slice(0, 200)' lib/channels/` mostra onde).
-                  Medido numa conversa real de 32 mensagens: buscar o que o cliente pediu na
-                  3ª devolve ZERO. Alcançar o histórico é projeto próprio (índice trigram +
-                  retenção + LGPD); até lá, a tela não promete o que o backend não faz. */}
+              {/* "texto das mensagens", e não "última mensagem": desde a #1355 a
+                  busca alcança o CORPO de qualquer mensagem da conversa (índice
+                  trigram em `messages.body`, migration 9643) e devolve o trecho
+                  casado na linha. O que continua fora: anexo e áudio transcrito —
+                  o placeholder promete o que o backend faz, nem mais nem menos. */}
               <Input
+                ref={campoDeBusca}
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder={t("Buscar por nome, telefone ou última mensagem…")}
-                className="h-9 rounded-full border-transparent bg-surface-elevated pl-9 shadow-none focus-visible:border-border focus-visible:bg-background"
+                onKeyDown={(e) => {
+                  // Esc limpa o campo, como na busca dentro da conversa
+                  // (`InboxLayout.tsx`, "Fechar busca"). Com o campo já vazio a
+                  // tecla NÃO é consumida.
+                  if (e.key === "Escape" && searchInput !== "") {
+                    e.stopPropagation();
+                    limparBusca();
+                  }
+                }}
+                placeholder={t("Buscar por nome, telefone ou texto das mensagens…")}
+                className={cn(
+                  "h-9 rounded-full border-transparent bg-surface-elevated pl-9 shadow-none focus-visible:border-border focus-visible:bg-background",
+                  // Espaço para o X: sem ele o texto passa por baixo do botão.
+                  searchInput !== "" && "pr-9 pointer-coarse:pr-11",
+                )}
                 aria-label={t("Buscar conversas")}
               />
+              {/* O X só existe com texto escrito: com o campo vazio não há o que
+                  limpar, e um botão permanentemente apagado na linha da busca
+                  rouba espaço dos chips "Não lidos"/"Grupos". */}
+              {searchInput !== "" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    limparBusca();
+                    // O X some ao limpar; sem isto o foco cai no <body> e quem
+                    // usa teclado ou leitor de tela perde o lugar.
+                    campoDeBusca.current?.focus();
+                  }}
+                  aria-label={t("Limpar busca")}
+                  title={t("Limpar busca")}
+                  className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 pointer-coarse:right-0 pointer-coarse:size-11 items-center justify-center rounded-full text-text-subtle transition-colors hover:bg-surface-elevated hover:text-text-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <X size={14} aria-hidden />
+                </button>
+              )}
             </div>
-            {/* No computador os dois chips ficam na linha da busca; no celular
-                eles moram na gaveta (abaixo), porque a linha passa a dividir o
-                espaço com o botão "Filtros" (#5465). */}
+            {/* No computador os dois chips descem para a linha de baixo da
+                busca (#6051); no celular eles moram na gaveta (abaixo),
+                porque a linha passa a dividir o espaço com o botão "Filtros"
+                (#5465). */}
             <div className="hidden shrink-0 items-center gap-2 md:flex">
             {/* Botão pressionável em vez de Switch: o filtro vive na mesma linha
                 da busca, e o Switch com rótulo pedia uma linha inteira só para

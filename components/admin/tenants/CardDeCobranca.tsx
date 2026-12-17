@@ -15,6 +15,7 @@ import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
 import { documentoDoPagador } from "@/lib/cobranca/documento";
+import { formatadorDeData } from "@/lib/cobranca/fuso";
 import { ROTULO_DO_ESTADO } from "@/lib/cobranca/rotulos";
 import type { EstadoDaAssinatura } from "@/lib/cobranca/vocabulario";
 import { useIdioma } from "@/lib/i18n/IdiomaProvider";
@@ -33,6 +34,8 @@ export interface AssinaturaDoCard {
   provedor: string | null;
   plano_agendado_id: string | null;
   proximo_vencimento: string | null;
+  /** Dia do último pagamento manual (`YYYY-MM-DD`); a rota o grava junto da trilha. */
+  pagamento_manual_em: string | null;
 }
 
 /** `YYYY-MM-DD` do campo de data → fim daquele dia no fuso de quem clicou, em ISO UTC. */
@@ -108,6 +111,9 @@ export function CardDeCobranca({
   const documentoErrado = documento.trim() !== "" && documentoNormalizado === null;
   const base = `/api/v1/admin/tenants/${orgId}/assinatura`;
   const data = new Intl.DateTimeFormat(idioma, { dateStyle: "short" });
+  // A rota manual grava `pago_em` como meia-noite UTC: o dia do calendário é o
+  // dia UTC, não o que sobra ao cortar o instante no fuso do navegador (#5613).
+  const dataDoPagamentoManual = formatadorDeData(idioma, "UTC", { dateStyle: "short" });
   const nomeDoPlano = (id: string) => planos.find((p) => p.id === id)?.nome ?? "—";
 
   async function agir(acao: () => Promise<unknown>, sucesso: string | ((resultado: unknown) => string)) {
@@ -146,7 +152,7 @@ export function CardDeCobranca({
       (r) => {
         const fim = (r as { data?: { periodo_fim?: string } } | null)?.data?.periodo_fim;
         return fim
-          ? t("Pagamento registrado. A assinatura vale até {data}.").replace("{data}", data.format(new Date(fim)))
+          ? t("Pagamento registrado. A assinatura vale até {data}.").replace("{data}", dataDoPagamentoManual.format(new Date(fim)))
           : t("Pagamento registrado.");
       },
     );
@@ -195,12 +201,21 @@ export function CardDeCobranca({
           )}
           <dt className="text-muted-foreground">{t("Situação")}</dt>
           <dd>{t(ROTULO_DO_ESTADO[assinatura.estado])}</dd>
-          {assinatura.trial_ate && (
+          {assinatura.estado === "trial" && assinatura.trial_ate && (
             <>
               <dt className="text-muted-foreground">{t("Teste grátis até")}</dt>
               <dd>{data.format(new Date(assinatura.trial_ate))}</dd>
             </>
           )}
+          {assinatura.estado !== "trial" &&
+            assinatura.provedor === null &&
+            assinatura.pagamento_manual_em !== null &&
+            assinatura.proximo_vencimento && (
+              <>
+                <dt className="text-muted-foreground">{t("Pago até")}</dt>
+                <dd>{dataDoPagamentoManual.format(new Date(assinatura.proximo_vencimento))}</dd>
+              </>
+            )}
           {assinatura.prazo_extra_ate && (
             <>
               <dt className="text-muted-foreground">{t("Prazo extra até")}</dt>

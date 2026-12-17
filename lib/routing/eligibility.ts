@@ -111,10 +111,15 @@ export function isWithinSchedule(
  * diziam — a tela lia presença e o roteador lia a jornada.
  */
 export function estaDePlantao(
-  input: { isAvailable: boolean; schedule?: Pick<AvailabilitySchedule, "timezone" | "windows"> | null },
+  input: {
+    isAvailable: boolean;
+    schedule?: Pick<AvailabilitySchedule, "timezone" | "windows"> | null;
+    /** `true` = recebe conversa online a qualquer hora (A29, parte 2): a jornada não vale. */
+    onlineAnyTime?: boolean;
+  },
   now: Date,
 ): boolean {
-  return input.isAvailable && isWithinSchedule(input.schedule ?? null, now);
+  return input.isAvailable && (input.onlineAnyTime === true || isWithinSchedule(input.schedule ?? null, now));
 }
 
 /**
@@ -170,14 +175,21 @@ export interface AttendantEligibilityInput {
   capacityUnlimited?: boolean;
   /** Conversas abertas atribuídas ao atendente (carga atual). */
   currentLoad: number;
+  /**
+   * `true` = recebe conversa online a qualquer hora (A29, parte 2): a jornada
+   * publicada serve à Agenda (visitas) e NÃO restringe o roteamento desta pessoa.
+   * Ausente/`false` é o de sempre (a jornada restringe). A chave `isAvailable`
+   * continua mandando.
+   */
+  onlineAnyTime?: boolean;
   schedule?: Pick<AvailabilitySchedule, "timezone" | "windows"> | null;
 }
 
-/** disponível ∧ com folga (carga < capacidade, ou sem limite) ∧ dentro do horário (§5). */
+/** disponível ∧ com folga (carga < capacidade, ou sem limite) ∧ dentro do horário (§5), ou a qualquer hora se a pessoa optou. */
 export function isAttendantEligible(input: AttendantEligibilityInput, now: Date): boolean {
   return (
     input.isAvailable &&
     (input.capacityUnlimited === true || input.currentLoad < input.capacity) &&
-    isWithinSchedule(input.schedule ?? null, now)
+    (input.onlineAnyTime === true || isWithinSchedule(input.schedule ?? null, now))
   );
 }

@@ -57,6 +57,18 @@ export type TabelaOperacional =
   // SEMPRE num reset "total" da organização, e o PDF dela continuaria
   // ocupando o bucket sem nenhuma linha apontando pra ele.
   | "crm_proposals"
+  // A tarefa liga ao contato e ao negócio com SET NULL (não CASCADE). Sem raiz
+  // própria, o reset apagava os dois e a tarefa ficava órfã na organização.
+  | "crm_tasks"
+  // A venda tem um CHECK (`vendas_registradas_dono`: lead_id OU contact_id) e as duas FKs são
+  // SET NULL. Com a venda ainda de pé, apagar o negócio e depois o contato zera as duas colunas
+  // e o banco recusa (23514): o reset parava no meio, com os negócios já apagados.
+  | "vendas_registradas"
+  // Recebimentos, capturas de formulário/webhook e ligações são dado do lead (telefone, e-mail,
+  // transcrição): ligam ao contato/negócio com SET NULL e sobravam depois do reset.
+  | "pagamento_recebimentos"
+  | "webhook_lead_captures"
+  | "voice_calls"
   | "crm_leads"
   | "contacts"
   // A22 (issue #4887): o módulo "Empresas e pessoas" nasceu depois do reset, e a
@@ -75,6 +87,11 @@ export const RAIZES_DO_APAGAMENTO: readonly Raiz[] = [
   { tabela: "calendar_appointments", porque: "FK RESTRICT para contacts" },
   { tabela: "orders", porque: "FK SET NULL para contacts; ninguém a referencia" },
   { tabela: "crm_proposals", porque: "FK SET NULL para contacts e crm_leads (D10) — raiz própria" },
+  { tabela: "crm_tasks", porque: "FK SET NULL para contacts e crm_leads: sem raiz própria a tarefa sobrevive órfã" },
+  { tabela: "vendas_registradas", porque: "CHECK exige lead OU contato: tem de sair ANTES dos dois, senão o SET NULL do segundo é recusado (23514)" },
+  { tabela: "pagamento_recebimentos", porque: "FK SET NULL para crm_leads e conversations: dado do lead, sobrava órfão" },
+  { tabela: "webhook_lead_captures", porque: "FK SET NULL para crm_leads e contacts: guarda nome, telefone e e-mail captados" },
+  { tabela: "voice_calls", porque: "FK SET NULL para crm_leads e contacts: guarda telefone e transcrição" },
   { tabela: "crm_leads", porque: "FK SET NULL para contacts" },
   { tabela: "contacts", porque: "a raiz do grafo do atendimento — vem depois de quem o referencia" },
   // A22. Nenhuma FK RESTRICT aponta para as três abaixo (medido no baseline:
@@ -105,6 +122,11 @@ function contagensZeradas(): ContagensApagadas {
     calendar_appointments: 0,
     orders: 0,
     crm_proposals: 0,
+    crm_tasks: 0,
+    vendas_registradas: 0,
+    pagamento_recebimentos: 0,
+    webhook_lead_captures: 0,
+    voice_calls: 0,
     crm_leads: 0,
     contacts: 0,
     import_batches: 0,

@@ -262,6 +262,13 @@ GOTRUE_MAILER_SUBJECTS_CONFIRMATION="Confirme seu e-mail · SUA MARCA"
 GOTRUE_MAILER_SUBJECTS_RECOVERY="Redefinir sua senha · SUA MARCA"
 ```
 
+O assunto acompanha o idioma da instalação (`APP_LOCALE`): numa instalação em
+espanhol o kit grava `Confirma tu correo` e `Restablecer tu contraseña`, para o
+cabeçalho não destoar do corpo — que o app serve no mesmo idioma. No servidor
+único o assunto sai sem marca (a marca do revendedor mora no banco); na nuvem, o
+`marca-emails.sh` acrescenta ` — <APP_NAME>`. Assunto já escrito à mão no `.env`
+fica como está.
+
 O app serve o modelo já com a marca resolvida **do banco** — então trocar nome,
 cor ou logo em **Configurações › Marca** chega ao e-mail sozinho, em até 10
 minutos (`GOTRUE_MAILER_TEMPLATE_MAX_AGE`), sem reiniciar nada e sem rodar

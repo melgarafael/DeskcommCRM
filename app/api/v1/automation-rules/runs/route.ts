@@ -37,6 +37,10 @@ export async function GET(req: NextRequest): Promise<Response> {
       .from("automation_rule_runs")
       .select("*, automation_rules(name)")
       .eq("organization_id", authz.organizationId)
+      // #5278: a timeline ordena pelo BATIMENTO (ver o comentário da rota
+      // `[id]/runs`); `nullsFirst: false` põe a linha nula no fim e o
+      // `created_at` desempata entre elas.
+      .order("last_seen_at", { ascending: false, nullsFirst: false })
       .order("created_at", { ascending: false })
       .limit(limit);
     if (error) return fail("internal_error", error.message, 500, { requestId });
@@ -50,6 +54,9 @@ export async function GET(req: NextRequest): Promise<Response> {
     .from("automation_rule_runs")
     .select("*")
     .eq("organization_id", authz.organizationId)
+    // #5278: mesmo recorte da sessão — batimento primeiro, `created_at` como
+    // fallback da base antiga.
+    .order("last_seen_at", { ascending: false, nullsFirst: false })
     .order("created_at", { ascending: false })
     .limit(limit);
   if (error) return fail("internal_error", error.message, 500, { requestId });

@@ -22,6 +22,21 @@ describe("edição de série em andamento", () => {
     });
   });
 
+  it("keeps the last send pending when an edit falls just before Santiago skips midnight", () => {
+    const rule = regraDoCorpo(editarAgendamentoSchema.parse({
+      body: "Updated reminder",
+      tz: "America/Santiago",
+      recorrencia: "diaria",
+      inicio_local: "2026-09-05T00:30",
+      termino_local: "2026-09-06T00:30",
+    }));
+    const beforeMidnight = new Date("2026-09-06T03:45:00Z"); // September 5, 23:45 in Santiago
+    expect(proximoScheduledAtDaEdicao(rule, beforeMidnight)).toEqual({
+      ok: true,
+      scheduledAt: "2026-09-06T04:30:00.000Z",
+    });
+  });
+
   it("série com término no passado: recusa, a repetição já terminou", () => {
     expect(
       edicao({ recorrencia: "semanal", inicio_local: "2026-10-01T09:00", termino_local: "2026-11-20T23:59" }),

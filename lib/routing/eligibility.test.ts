@@ -85,6 +85,32 @@ describe("isAttendantEligible (§5: disponível ∧ horário ∧ folga)", () => 
       ).toBe(false);
     });
   });
+
+  // A29 parte 2: a jornada publicada serve à Agenda (visitas presenciais); quem atende
+  // por mensagem fora dela opta por receber conversa online a qualquer hora.
+  describe("atendimento online a qualquer hora (onlineAnyTime)", () => {
+    it("fora da jornada (seg 19h), com a opção ligada ⇒ elegível", () => {
+      expect(isAttendantEligible({ ...base, onlineAnyTime: true }, MON_1900_BRT)).toBe(true);
+    });
+
+    it("a opção NÃO afrouxa o resto: offline e capacidade cheia seguem de fora", () => {
+      const aQualquerHora = { ...base, onlineAnyTime: true };
+      expect(isAttendantEligible({ ...aQualquerHora, isAvailable: false }, MON_1900_BRT)).toBe(false);
+      expect(isAttendantEligible({ ...aQualquerHora, currentLoad: 5 }, MON_1900_BRT)).toBe(false);
+    });
+
+    it("ausente ou false é o comportamento de sempre: fora da jornada ⇒ NÃO elegível", () => {
+      expect(isAttendantEligible(base, MON_1900_BRT)).toBe(false);
+      expect(isAttendantEligible({ ...base, onlineAnyTime: false }, MON_1900_BRT)).toBe(false);
+    });
+
+    it("a mesma conta vale para o selo de plantão, e a chave desligada vence", () => {
+      const s = { schedule: schedule8to18Mon };
+      expect(estaDePlantao({ isAvailable: true, ...s, onlineAnyTime: true }, MON_1900_BRT)).toBe(true);
+      expect(estaDePlantao({ isAvailable: true, ...s }, MON_1900_BRT)).toBe(false);
+      expect(estaDePlantao({ isAvailable: false, ...s, onlineAnyTime: true }, MON_1900_BRT)).toBe(false);
+    });
+  });
 });
 
 /**

@@ -284,7 +284,12 @@ test("configura responsáveis por canal e o cron distribui sem misturar números
     expect(firstDrain.errors).toEqual([]);
     expect(firstDrain.batch_size).toBe(2);
     expect(firstDrain.outcomes.assigned).toBe(1);
-    expect(firstDrain.outcomes.requeued_no_eligible).toBe(1);
+    // A organização desta fixture nasce com `max_retries: 0` — nenhuma
+    // retentativa autorizada. Desde o #3916 o teto é de PARADA: o pedido da
+    // conversa sem vaga termina na primeira rodada (em vez de voltar `pending`
+    // a cada 15 min para sempre), e a conversa segue sem dono na fila.
+    expect(firstDrain.outcomes.exhausted_no_eligible).toBe(1);
+    expect(firstDrain.outcomes.requeued_no_eligible).toBe(0);
 
     const northAssigned = await db
       .from("conversations")

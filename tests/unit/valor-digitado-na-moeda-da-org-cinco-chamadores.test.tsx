@@ -132,7 +132,9 @@ afterEach(() => {
 describe("comandas — o preço do item é lido na moeda da comanda aberta (#3367)", () => {
   it("⭐ dólar: `1,300` inclui o item com mil e trezentos, e não 1,30", async () => {
     api.get.mockImplementation(async (url: string) => {
-      if (url === "/api/v1/financeiro/comandas") return { data: [COMANDA] };
+      // A tela pede a lista paginada (`?page=1&per_page=20`).
+      if (url.startsWith("/api/v1/financeiro/comandas?page="))
+        return { data: [COMANDA], meta: { total: 1, total_pages: 1 } };
       if (url === `/api/v1/financeiro/comandas/${COMANDA_ID}`) return { data: COMANDA };
       return { data: [] };
     });

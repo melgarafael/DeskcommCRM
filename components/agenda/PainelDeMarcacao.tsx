@@ -1134,7 +1134,7 @@ export function PainelDeMarcacao({
                   soEncaixe && !escolhido && "text-text hover:bg-accent-soft",
                   escolhido && "bg-accent font-semibold text-accent-foreground",
                   !clicavel && "cursor-default text-text-subtle",
-                  isSameDay(d, agora) && !escolhido && "ring-1 ring-inset ring-border-strong",
+                  isSameDay(d, agora) && !escolhido && "ring-1 ring-inset ring-border-control",
                 )}
               >
                 {format(d, "d")}

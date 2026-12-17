@@ -293,7 +293,7 @@ describe("um clique, pela conta do provedor da instalação", () => {
     });
   });
 
-  it("conectado pela instalação: sem campo de chave, com reconectar e webhook automático", async () => {
+  it("conectado pela instalação: sem campo de chave, com adicionar e reconectar, e webhook automático", async () => {
     getMock.mockResolvedValue({
       data: {
         ...conectado.data,
@@ -304,9 +304,12 @@ describe("um clique, pela conta do provedor da instalação", () => {
       },
     });
     render(<CanalParceiroClient />);
+    // O botão principal ADICIONA um número (o perfil do que já existe está
+    // ocupado); reconectar ESTE número é ação do cartão dele.
     expect(
-      await screen.findByRole("button", { name: "Reconectar meu WhatsApp" }),
+      await screen.findByRole("button", { name: "Adicionar número" }),
     ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reconectar" })).toBeInTheDocument();
     expect(screen.queryByLabelText(/Chave de API/)).not.toBeInTheDocument();
     expect(screen.getByText(/Configurado automaticamente no provedor/)).toBeInTheDocument();
     // Nada a colar: o webhook não é do operador.

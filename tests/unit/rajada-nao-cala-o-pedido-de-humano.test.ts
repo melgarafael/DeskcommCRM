@@ -101,17 +101,32 @@ const FONTE = readFileSync(
   join(process.cwd(), "lib/agent-engine/agent/inbound-turn.ts"),
   "utf8",
 );
+// #636, recorte 5: as duas detecções do caminho automático. As do assistido seguem no turno.
+const FONTE_DOS_PEDIDOS = readFileSync(
+  join(process.cwd(), "lib/agent-engine/agent/portoes/pedidos-do-cliente.ts"),
+  "utf8",
+);
+const FONTE_DO_TETO = readFileSync(
+  join(process.cwd(), "lib/agent-engine/agent/fim/desfecho-do-job.ts"),
+  "utf8",
+);
 
 describe("fiação — as duas perguntas leem de fontes diferentes", () => {
   it("handoff, opt-out e urgência leem os inbounds pendentes, POR MENSAGEM", () => {
     // Presença antes de qualquer coisa: uma asserção que some junto com o código
     // que ela vigia não vigia nada.
     expect(FONTE).toMatch(/const inboundsPendentes = inboundsNaoRespondidos\(/);
-    expect(FONTE).toMatch(/inboundsPendentes\.some\([\s\S]{0,200}?detectHumanHandoffRequest\(/);
-    expect(FONTE).toMatch(/inboundsPendentes\.some\(\(texto\) => detectAmbiguousOptOut\(texto\)\)/);
-    expect(FONTE).toMatch(/inboundsPendentes\.some\(\(texto\) => detectUrgencySignal\(texto\)\)/);
+    expect(FONTE).toMatch(/const pedidos: PedidosDoCliente = \{\s*inboundsPendentes,/);
+    for (const fonte of [FONTE, FONTE_DOS_PEDIDOS]) {
+      expect(fonte).toMatch(/inboundsPendentes\.some\([\s\S]{0,200}?detectHumanHandoffRequest\(/);
+      expect(fonte).toMatch(/inboundsPendentes\.some\(\(texto\) => detectAmbiguousOptOut\(texto\)\)/);
+    }
+    // #636, recorte 4: a pergunta da urgência mora no desfecho do teto do dia, e é o
+    // turno que entrega a lista inteira a ele.
+    expect(FONTE_DO_TETO).toMatch(/inboundsPendentes\.some\(\(texto\) => detectUrgencySignal\(texto\)\)/);
+    expect(FONTE).toMatch(/await devolverJobPeloTetoDoDia\(pool, \{\s*veto: pacingCapVeto,\s*inboundsPendentes,/);
     // E nenhum deles voltou a olhar só a última linha do histórico.
-    expect(FONTE).not.toMatch(/detectAmbiguousOptOut\(latestInboundSignal\(/);
+    expect(FONTE + FONTE_DOS_PEDIDOS).not.toMatch(/detectAmbiguousOptOut\(latestInboundSignal\(/);
   });
 
   it("o veto do falso-vazio segue na mensagem PINADA — é sobre o que o turno responde", () => {
