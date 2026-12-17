@@ -230,7 +230,7 @@ describe("InputAction dentro de form", () => {
     const onSubmit = vi.fn((e: React.FormEvent) => e.preventDefault());
     render(
       <form onSubmit={onSubmit}>
-        <InputAction label="Chave" action={<Button type="button">Gerar</Button>}>
+        <InputAction label="Chave" action={<Button type="button" onClick={() => {}}>Gerar</Button>}>
           <Input />
         </InputAction>
       </form>,
@@ -254,7 +254,7 @@ describe("InputAction dentro de form", () => {
 
   it("com erro, o input fica inválido e liga ao erro; a ação segue presente", () => {
     render(
-      <InputAction label="Chave" error="Curta demais" action={<Button>Salvar</Button>}>
+      <InputAction label="Chave" error="Curta demais" action={<Button onClick={() => {}}>Salvar</Button>}>
         <Input />
       </InputAction>,
     );

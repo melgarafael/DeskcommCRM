@@ -207,6 +207,25 @@ describe("Checkbox, CheckboxField e RadioField", () => {
     expect((caixa as HTMLInputElement).checked).toBe(true);
   });
 
+  it("CheckboxField deixa links do rótulo acima da camada de toque do celular", () => {
+    render(
+      <CheckboxField
+        label={
+          <>
+            Li e aceito os <a href="/legal/terms">Termos de Uso</a>
+          </>
+        }
+      />,
+    );
+    const link = screen.getByRole("link", { name: "Termos de Uso" });
+    const rotulo = link.closest("label") as HTMLElement;
+    // A camada `::after` cobre o rótulo inteiro no celular (alvo de 44 px); sem
+    // subir os links, tocar em «Termos de Uso» marcaria a caixa em vez de abrir.
+    expect(rotulo.className).toContain("max-md:after:inset-0");
+    expect(rotulo.className).toContain("max-md:[&_:is(a,button)]:relative");
+    expect(rotulo.className).toContain("max-md:[&_:is(a,button)]:z-10");
+  });
+
   it("CheckboxField mescla o aria-describedby do chamador com o da descrição", () => {
     render(<CheckboxField label="Opção" description="Ajuda" aria-describedby="externo" />);
     const ids = screen.getByRole("checkbox", { name: "Opção" }).getAttribute("aria-describedby");

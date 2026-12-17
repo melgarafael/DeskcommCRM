@@ -90,6 +90,9 @@ function EscolhaBase({
           // `className` do campo vale também para o rótulo), não o `text-sm` do Label.
           "cursor-pointer text-[length:inherit] leading-[inherit] font-normal",
           "max-md:after:absolute max-md:after:inset-0 max-md:after:content-['']",
+          // A camada de toque fica por cima do conteúdo do rótulo; links e botões
+          // dentro dele (ex.: «Termos de Uso») sobem acima dela para continuarem clicáveis.
+          "max-md:[&_:is(a,button)]:relative max-md:[&_:is(a,button)]:z-10",
           labelClassName,
         )}
       >
