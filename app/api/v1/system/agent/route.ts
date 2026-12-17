@@ -17,10 +17,20 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { env } from "@/lib/env";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { marcaDaSaida } from "@/lib/branding/saida";
 import { CHANGELOG_MAX_BYTES } from "@/lib/system/changelog";
 import { canTransition, type RunStatus } from "@/lib/system/update-run";
 import { logger } from "@/lib/logger";
 import { runtimeConfirmationSchema, supportsForcedUpdate } from "@/lib/system/runtime-identity";
+import {
+  enviarAvisoDeJanelaPerdidaNoWhatsapp,
+  montarMensagemDeJanelaPerdida,
+} from "@/lib/system/aviso-de-janela-perdida";
+import {
+  motivoDeEsperaPorUso,
+  minutosSemUso,
+  type IndicadoresDeUso,
+} from "@/lib/system/espera-de-atualizacao";
 
 export const dynamic = "force-dynamic";
 
@@ -65,6 +75,10 @@ const runScheduled = z.object({
   kind: z.literal("run_scheduled"),
   run_id: z.string().uuid(),
   scheduled_for_epoch: z.number().int().positive(),
+  // #5562: por que o pedido ainda não rodou. O agente recebe só o código
+  // agregado (nunca o conteúdo de conversas) e devolve para que a tela e o
+  // segundo clique mostrem o motivo em vez de uma espera sem explicação.
+  motivo: z.string().min(1).max(200).optional(),
 });
 
 /**
@@ -118,7 +132,27 @@ const rollback = z.object({
   reason: z.string().max(2_000),
 });
 
-const body = z.discriminatedUnion("kind", [heartbeat, runProgress, runScheduled, runResult, rollback]);
+/**
+ * A janela de manutenção passou sem o pedido iniciar (#5562). O agente manda
+ * uma vez por pedido; o app registra na auditoria e tenta o aviso pelo canal
+ * de WhatsApp configurado no `.env` (mesmo transporte dos outros avisos).
+ */
+const windowMissed = z.object({
+  kind: z.literal("update_window_missed"),
+  run_id: z.string().uuid(),
+  motivo: z.string().min(1).max(200),
+  to_version: z.string().max(64).optional().default(""),
+  janela: z.string().max(120).optional().default(""),
+});
+
+const body = z.discriminatedUnion("kind", [
+  heartbeat,
+  runProgress,
+  runScheduled,
+  runResult,
+  rollback,
+  windowMissed,
+]);
 
 /**
  * As três colunas da rodada do banco, numa escrita própria e best-effort.
@@ -158,6 +192,80 @@ async function gravarRodadaDoBanco(
       error: error.message,
       runId: payload.run_id,
     });
+  }
+}
+
+/**
+ * Os indicadores de uso da instalação inteira (#5562), sem conteúdo de
+ * conversa. Devolve `null` quando alguma leitura falha — o chamador transforma
+ * isso em `atividade_indisponivel` e a atualização espera, em vez de liberar no
+ * escuro. Notificação operacional (`type = 'system'`) não conta como uso.
+ */
+async function indicadoresDeUso(
+  db: ReturnType<typeof createAdminClient>,
+  minutos: number,
+  agora: Date,
+): Promise<IndicadoresDeUso | null> {
+  // Registro antigo de fila (ou run de IA que ficou aberto) não pode
+  // bloquear para sempre: só conta como trabalho em andamento dentro da própria
+  // janela de inatividade configurada.
+  const corte = new Date(agora.getTime() - Math.max(minutos, 1) * 60_000).toISOString();
+  try {
+    const [ultimaMensagem, ultimaAcao, envio, ia] = await Promise.all([
+      db
+        .from("messages")
+        .select("sent_at")
+        .neq("type", "system")
+        .order("sent_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      db
+        .from("crm_lead_activities")
+        .select("performed_at")
+        .not("performed_by_user_id", "is", null)
+        .order("performed_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      db
+        .from("messages")
+        .select("id")
+        .in("status", ["queued", "sending"])
+        .gte("created_at", corte)
+        .limit(1)
+        .maybeSingle(),
+      // Turno de IA em andamento = run do agente aberto (`ai_agent_runs`,
+      // índice `ai_agent_runs_status_idx`). `conversations.status` não serve:
+      // `ai_handling` quase nunca é gravado (ver fila-tem-uma-definicao-so).
+      db
+        .from("ai_agent_runs")
+        .select("id")
+        .in("status", ["pending", "running"])
+        .eq("is_dry_run", false)
+        .gte("started_at", corte)
+        .limit(1)
+        .maybeSingle(),
+    ]);
+    if (ultimaMensagem.error || ultimaAcao.error || envio.error || ia.error) return null;
+
+    const candidatas = [
+      (ultimaMensagem.data as { sent_at?: string | null } | null)?.sent_at ?? null,
+      (ultimaAcao.data as { performed_at?: string | null } | null)?.performed_at ?? null,
+    ].filter((valor): valor is string => Boolean(valor));
+    const ultima = candidatas
+      .map((iso) => ({ iso, ms: Date.parse(iso) }))
+      .filter((item) => Number.isFinite(item.ms))
+      .sort((a, b) => b.ms - a.ms)[0];
+
+    return {
+      ultimaAtividadeEm: ultima?.iso ?? null,
+      envioEmAndamento: Boolean(envio.data),
+      iaEmAndamento: Boolean(ia.data),
+    };
+  } catch (err) {
+    logger.warn("[system/agent] não consegui medir a atividade para a atualização", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return null;
   }
 }
 
@@ -281,6 +389,16 @@ export async function POST(req: NextRequest): Promise<Response> {
       return ok({ update_requested: false, run_id: null, to_version: "", force_requested: false });
     }
 
+    const minutosDeInatividade = minutosSemUso(process.env.SYSTEM_UPDATE_IDLE_MINUTES);
+    let motivoDeEspera: string | null = null;
+    if (run && minutosDeInatividade) {
+      motivoDeEspera = motivoDeEsperaPorUso(
+        new Date(recebidoEm),
+        minutosDeInatividade,
+        await indicadoresDeUso(db, minutosDeInatividade, new Date(recebidoEm)),
+      );
+    }
+
     return ok({
       update_requested: Boolean(run),
       run_id: run?.id ?? null,
@@ -288,6 +406,9 @@ export async function POST(req: NextRequest): Promise<Response> {
       // `to_version`): o agente cai no de sempre, a última release publicada.
       to_version: run?.to_version ?? "",
       force_requested: run?.force_requested === true,
+      // Código agregado (#5562); `null` quando a inatividade não está ligada ou
+      // não há pedido pendente. Nunca carrega conteúdo de conversa.
+      update_wait_reason: motivoDeEspera,
     });
   }
 
@@ -351,6 +472,76 @@ export async function POST(req: NextRequest): Promise<Response> {
     return ok({ update_requested: false });
   }
 
+  // A janela passou sem o pedido iniciar (#5562): registra na auditoria e tenta
+  // o aviso ao responsável pelo canal de WhatsApp configurado no `.env`.
+  // Também antes do lookup genérico: a mensagem só conta um fato e não altera o
+  // run (o pedido continua `dispatched` esperando a próxima janela).
+  if (payload.kind === "update_window_missed") {
+    const { data: runMissed, error: erroMissed } = await db
+      .from("system_update_runs")
+      .select("id, status, to_version")
+      .eq("id", payload.run_id)
+      .maybeSingle();
+    if (erroMissed) {
+      logger.error("[system/agent] leitura do run da janela perdida falhou", {
+        error: erroMissed.message,
+        runId: payload.run_id,
+      });
+      return fail("internal_error", "Não consegui ler a atualização.", 500);
+    }
+    if (!runMissed) return fail("not_found", "Atualização não encontrada.", 404);
+    if (runMissed.status !== "dispatched") {
+      return fail("state_conflict", "Esta atualização já terminou.", 409);
+    }
+
+    const versao = payload.to_version || runMissed.to_version || "";
+    const mensagem = montarMensagemDeJanelaPerdida({
+      marca: (await marcaDaSaida(null)).nome,
+      versao,
+      janela: payload.janela,
+      motivo: payload.motivo,
+    });
+    await audit({
+      action: "system.update_window_missed",
+      resourceType: "system_update_run",
+      resourceId: payload.run_id,
+      metadata: {
+        motivo: payload.motivo,
+        versao,
+        janela: payload.janela,
+      },
+      actingAsPlatformAdmin: true,
+    });
+
+    const resultado = await enviarAvisoDeJanelaPerdidaNoWhatsapp(db, {
+      canalId: process.env.SYSTEM_UPDATE_WHATSAPP_CHANNEL_ID,
+      destino: process.env.SYSTEM_UPDATE_WHATSAPP_TO,
+      mensagem,
+    });
+    // O fato já está na auditoria: responder 200 mesmo quando o envio falha.
+    // Um 500 faria o agente reenviar a cada heartbeat até a próxima janela,
+    // repetindo a auditoria — e o WhatsApp, se o envio chegou e a resposta caiu.
+    if (resultado.status === "falhou") {
+      logger.error("[system/agent] aviso de janela perdida não foi enviado", {
+        motivo: resultado.motivo,
+        runId: payload.run_id,
+      });
+    } else if (resultado.status !== "enviado") {
+      logger.warn("[system/agent] aviso de janela perdida não foi enviado", {
+        status: resultado.status,
+        motivo: resultado.motivo,
+        runId: payload.run_id,
+      });
+    } else {
+      logger.info("[system/agent] aviso de janela perdida enviado", {
+        runId: payload.run_id,
+        versao,
+        motivo: payload.motivo,
+      });
+    }
+    return ok({ update_requested: false, run_id: payload.run_id, aviso: resultado.status });
+  }
+
   // Erro de leitura ≠ "não existe": sem checar, uma falha de banco viraria 404
   // e o agente trataria o run como inexistente — o mesmo defeito que reprovou
   // o lookup do heartbeat acima.
@@ -399,7 +590,10 @@ export async function POST(req: NextRequest): Promise<Response> {
     }
     const { error } = await db
       .from("system_update_runs")
-      .update({ scheduled_for: new Date(agendadoMs).toISOString() })
+      .update({
+        scheduled_for: new Date(agendadoMs).toISOString(),
+        ...(payload.motivo ? { log_tail: `Aguardando: ${payload.motivo}` } : {}),
+      })
       .eq("id", payload.run_id)
       .eq("status", "dispatched");
     if (error) {

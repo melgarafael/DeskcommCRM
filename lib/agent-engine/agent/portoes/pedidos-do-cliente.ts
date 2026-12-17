@@ -75,7 +75,9 @@ type TurnoDoPedido = Pick<
  * Prospecção/campanha (`ehRespostaDeRobo`). Nesses casos o turno segue para o
  * MODELO, que vê a mensagem e já sabe reconhecer robô — o desenho do autor da
  * issue. A guarda roda aqui, no mesmo ponto onde a detecção sempre rodou (antes
- * do modelo e sem gastar token quando ela barra).
+ * do modelo e sem gastar token quando ela barra). Ela vale também para a
+ * palavra-chave CONFIGURADA na tela (#6390, doc 520): é uma guarda só sobre as
+ * duas regras, porque fora dela a palavra reabria o buraco que a 3106 fechou.
  */
 export async function passarQuemPediuPessoa(
   { pool, job, tenantId, leadId, conversationId, agentConfig, log }: TurnoDoPedido,
@@ -84,8 +86,9 @@ export async function passarQuemPediuPessoa(
   if (
     inboundsPendentes.some(
       (texto) =>
-        (detectHumanHandoffRequest(texto) && !ehRespostaDeRobo(texto, historico)) ||
-        (agentConfig !== null && matchesHandoffKeyword(texto, agentConfig.handoffKeywords)),
+        (detectHumanHandoffRequest(texto) ||
+          (agentConfig !== null && matchesHandoffKeyword(texto, agentConfig.handoffKeywords))) &&
+        !ehRespostaDeRobo(texto, historico),
     )
   ) {
     const aviso = await avisarLeadDaEscalacao(pool, avisoDaEscalacao().ids, {

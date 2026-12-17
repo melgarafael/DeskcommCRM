@@ -40,6 +40,7 @@ function linha(over: Record<string, unknown>) {
     error_message: null,
     http_status: null,
     origem_da_escolha: null,
+    motivo_da_queda: null,
     input_tokens: 10,
     output_tokens: 2,
     cost_cents: 0.01,
@@ -88,6 +89,26 @@ async function pedir(query = "") {
 }
 
 describe("GET /api/v1/ai/runs", () => {
+  it("linha na reserva da assinatura traz origem própria e motivo da queda (#6304)", async () => {
+    linhas = [
+      linha({
+        provider: "openai",
+        model: "gpt-5",
+        origem_da_escolha: "reserva_da_assinatura",
+        motivo_da_queda: "limite_de_uso",
+      }),
+    ];
+    const { status, corpo } = await pedir();
+    expect(status).toBe(200);
+    const e = corpo.data.execucoes[0];
+    expect(e.origem_da_escolha).toBe("reserva_da_assinatura");
+    expect(e.porQueEsteModelo).toBe(EXPLICACAO_DA_ORIGEM.reserva_da_assinatura);
+    expect(e.motivoDaQueda).toBe("limite_de_uso");
+    expect(e.motivoDaQuedaRotulo).toBe("A assinatura atingiu o limite de uso");
+    // Foi coberta pela reserva: não houve cliente sem resposta.
+    expect(e.consequencia).toBeNull();
+  });
+
   it("?provider= vira filtro na consulta, e a organização é a da sessão", async () => {
     const { status } = await pedir("?provider=anthropic");
     expect(status).toBe(200);

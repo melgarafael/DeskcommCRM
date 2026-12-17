@@ -73,7 +73,7 @@
  */
 // O vocabulário mora em `./provedores.ts` (é dele que a união de provedores
 // com chave deriva); reexportado aqui para quem já importava de onde a política nasceu.
-import { FRASES_DE_SEM_SALDO } from "@/lib/agent-engine/queue/espera-de-saldo";
+import { FRASES_DE_SEM_SALDO } from "@/lib/agent-engine/queue/frases-de-sem-saldo";
 
 import { PROVEDOR_POR_ASSINATURA } from "./provedores";
 
@@ -126,6 +126,24 @@ export type MotivoDaQueda =
   | "erro_de_pedido"
   /** Não houve resposta (rede, DNS, timeout): a assinatura não chegou a julgar a credencial. */
   | "rede";
+
+/**
+ * A frase de gente de cada motivo da queda (#6304). A chave é o código que
+ * `llm_calls.motivo_da_queda` guarda; a tela de Execuções traduz esta frase.
+ */
+export const FRASE_DO_MOTIVO_DA_QUEDA = {
+  limite_de_uso: "A assinatura atingiu o limite de uso",
+  token_expirado: "O login da assinatura expirou",
+  sem_autorizacao: "A assinatura recusou a autorização",
+  falha_do_provedor: "A assinatura respondeu com erro de servidor",
+  erro_de_pedido: "A assinatura recusou o pedido",
+  rede: "A assinatura não respondeu (falha de rede)",
+} satisfies Record<MotivoDaQueda, string>;
+
+export function fraseDoMotivoDaQueda(motivo: string | null | undefined): string | null {
+  if (!motivo) return null;
+  return FRASE_DO_MOTIVO_DA_QUEDA[motivo as MotivoDaQueda] ?? null;
+}
 
 /** Sinais de expiração no que o provedor devolveu. Comparados em caixa baixa. */
 const SINAIS_DE_EXPIRACAO: readonly RegExp[] = [

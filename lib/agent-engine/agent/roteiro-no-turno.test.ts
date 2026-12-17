@@ -744,14 +744,17 @@ describe('ordem no turno (achado 5 da prova do #1130)', () => {
       'agentConfig.pausedAt',
       'detectHumanHandoffRequest(texto)',
       'detectAmbiguousOptOut(texto)',
-      // O 4º argumento (`conversationId`, #4146) entra depois: o que se pina aqui
-      // é a CHAMADA, não a lista de parâmetros.
-      'isLeadInHandoff(pool, tenantId, leadId,',
+      // #636, recorte 5: a pausa mora em `portoes/entrada.ts`; o turno a chama aqui.
+      'if (await pessoaNaConversa(turnoNaEntrada)) return;',
     ]) {
       const posicao = src.indexOf(trava);
       expect(posicao, trava).toBeGreaterThan(0);
       expect(posicao, trava).toBeLessThan(chamada);
     }
+    // O 4º argumento (`conversationId`, #4146) entra depois: o que se pina aqui
+    // é a CHAMADA, não a lista de parâmetros.
+    const entrada = readFileSync(join(process.cwd(), 'lib/agent-engine/agent/portoes/entrada.ts'), 'utf8');
+    expect(entrada).toContain('isLeadInHandoff(pool, tenantId, leadId,');
   });
 
   it('e nunca para contato bloqueado, nem fora do turno de inbound', () => {

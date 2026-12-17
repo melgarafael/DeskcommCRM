@@ -100,6 +100,7 @@ interface MundoOpts {
   criacaoDaV2Colide23505?: boolean;
   /** Quando true, o item da proposta vem sem preço (null, "a definir"). */
   itemSemPreco?: boolean;
+  pdfItemReadFails?: boolean;
   /** A conversa gravada em conversation_id pertence a OUTRO contato (revisão C3). */
   conversaDeOutroContato?: boolean;
   /** O item da proposta vem de um produto de catálogo (tem imagem). */
@@ -143,6 +144,7 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
   const ordemDeChamadas: string[] = [];
   let numeroFoiAlocado = false;
   let pdfFoiGerado = false;
+  let itemReads = 0;
   let mensagemEnviada = false;
   let propostaEnviada: Proposta | null = null;
   let leadValueCentsDepois: number | null = null;
@@ -344,7 +346,11 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
           select: () => ({
             eq: () => ({
               eq: () => ({
-                order: async () => ({ data: opts.semItens ? [] : [item], error: null }),
+                order: async () => {
+                  itemReads += 1;
+                  if (opts.pdfItemReadFails && itemReads === 2) return { data: null, error: { message: "read failed" } };
+                  return { data: opts.semItens ? [] : [item], error: null };
+                },
               }),
             }),
           }),
@@ -656,6 +662,20 @@ describe("POST /api/v1/proposals/[id]/send", () => {
     expect(mundo.propostaEnviada?.ultima_falha_envio).toBe("canal desconectado");
     expect(mundo.propostaEnviada?.numero).toBe(42); // retido, não devolvido
     expect(mundo.leadValueCentsDepois).toBeNull();
+  });
+
+  it("returns to draft without uploading or sending when the PDF item read fails after validation", async () => {
+    const world = montarMundoDeEnvio({ pdfItemReadFails: true });
+    await world.POST();
+    expect(world.propostaEnviada).toMatchObject({
+      status: "rascunho",
+      numero: 42,
+      ultima_falha_envio: "Não foi possível carregar os itens da proposta.",
+    });
+    expect(mocks.renderDocumentoPdf).not.toHaveBeenCalled();
+    expect(mocks.salvarPdfDaProposta).not.toHaveBeenCalled();
+    expect(world.mensagemEnviada).toBe(false);
+    expect(world.atualizacoesDeValor).toBe(0);
   });
 
   it("erro ao gerar o PDF (excecao, nao desfecho de mensagem): volta a rascunho na hora, sem esperar o cron", async () => {

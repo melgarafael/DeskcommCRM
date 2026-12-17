@@ -1,5 +1,6 @@
 import { ApiErrorCodes } from "@/lib/api/errors";
 import { FRASES_DE_FALHA } from "@/lib/channels/frases-de-falha";
+import { MOTIVO_DA_RESPOSTA_PRIVADA } from "./reply-private-comment-motivos";
 import type { ActionResultDetail } from "./types";
 
 /** Vocabulário que os executores produzem, não texto devolvido pelo provedor.
@@ -124,6 +125,10 @@ const CODIGOS_DAS_ACOES = new Set([
   "user_not_in_org",
   "whatsapp_enviado",
   "whatsapp_falhou",
+  /* #5932 — o vocabulário fechado da resposta privada ao comentário. A lista
+     mora num módulo puro para o executor, o provedor e a tela não divergirem;
+     aqui ela entra inteira, senão o recibo troca o motivo por `internal_error`. */
+  ...Object.values(MOTIVO_DA_RESPOSTA_PRIVADA),
 ]);
 const CODIGOS_DE_INFRA = new Set([
   "23502",

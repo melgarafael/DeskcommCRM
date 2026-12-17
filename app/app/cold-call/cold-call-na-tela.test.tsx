@@ -328,6 +328,30 @@ describe("vários roteiros no funil", () => {
   });
 });
 
+describe("editor de roteiros não fica atrás da barra de baixo no celular (#6250)", () => {
+  const ROTEIROS = [{ id: "abertura", nome: "Primeiro contato", texto: "# Abertura\n- Falo da Clínica" }];
+
+  it("o diálogo desconta --rodape-ocupado na altura e no topo, e mantém o desktop igual", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({
+      data: { funil: FUNIL, roteiro: ROTEIROS[0]!.texto, roteiros: ROTEIROS, roteiro_padrao_id: "abertura", leads: [] },
+    });
+    render(comQuery(<ColdCall />));
+    fireEvent.click(await screen.findByTestId("editar-roteiro"));
+
+    const dialogo = await screen.findByRole("dialog");
+    const classes = dialogo.className.split(/\s+/);
+
+    // Abaixo de `md` o teto desconta a reserva (barra de baixo + área segura) e
+    // o centro recua metade dela — o rodapé do editor fica acima da barra.
+    expect(classes).toContain("max-md:max-h-[calc(100dvh-2rem-var(--rodape-ocupado,0px))]");
+    expect(classes).toContain("max-md:top-[calc(50%_-_var(--rodape-ocupado,0px)/2)]");
+    // Acima de `md` a barra não existe: as classes base do DialogContent seguem intactas.
+    expect(classes).toEqual(
+      expect.arrayContaining(["max-h-[calc(100dvh-2rem)]", "top-[50%]", "translate-y-[-50%]", "overflow-y-auto"]),
+    );
+  });
+});
+
 describe('Cold call: "sao joao" acha o lead "São João"', () => {
   // #4167: a busca fazia `l.titulo.toLowerCase().includes(termo)` nos dois lados
   // crus — ignora caixa e não ignora acento. O telefone já funcionava e continua.

@@ -15,7 +15,7 @@ import {
 } from './preview';
 import { etiquetarProdutoAposEnvio } from './etiqueta-apos-envio';
 import { textosDoClienteNoHistorico } from './pedido-de-audio';
-import { carimboExigido, claimOfJob } from '../queue/claim';
+import { claimOfJob } from '../queue/claim';
 import { currentExecutionBoundary, guardServiceEffect } from '@/lib/atendimento/fronteira-server';
 /**
  * Loop do agente v0 — handler do job `inbound_turn` (F2-09; blueprint 8.8).
@@ -132,7 +132,7 @@ import {
   FERRAMENTAS_QUE_TRAZEM_IMAGEM,
 } from './imagem-por-url';
 import { baixarImagemSegura, guardarImagemNaConversa } from './baixar-imagem-segura';
-import { enqueueJob, rescheduleJob, type JobRow, type Queryable } from '../queue/queue';
+import { enqueueJob, type JobRow, type Queryable } from '../queue/queue';
 import { apresentacaoOferecidaNoTurno } from '@/lib/catalogo/apresentacao-ligada';
 import {
   respostaAoVetoDaApresentacao,
@@ -255,15 +255,18 @@ import {
   type TurnoNoPortao,
 } from './portoes/atendimento';
 import {
+  adiarForaDaJanelaAntiBan,
+  foraDaListaDeTeste,
+  pessoaNaConversa,
+} from './portoes/entrada';
+import {
   passarQuemPediuParaParar,
   passarQuemPediuPessoa,
   type PedidosDoCliente,
 } from './portoes/pedidos-do-cliente';
 import { enviarComSaidaConfiguravel } from "@/lib/prospecting/saida-configuravel";
-import { eTetoDoDia, janelaDeEnvioAberta, proximaAberturaDaJanela } from '../pacing/engine';
-import { adiadoPorJanela } from '../pacing/adiados-da-janela';
+import { eTetoDoDia } from '../pacing/engine';
 import { loadChannelKnobs } from '../pacing/store';
-import { avisarJanelaFechada, resolverAvisoDeJanela } from '../pacing/aviso-de-janela';
 import { resolveConversationTurn, type TurnAgentResolution } from './resolve-turn-agent';
 import { gravarAgenteDoTurno } from './aderencia-da-conversa';
 import {
@@ -2685,13 +2688,14 @@ export async function deteccoesDeterministicasDoAssistido(
   // que se declara robô, ou a saudação que chega segundos depois do nosso disparo
   // (ver `ehRespostaDeRobo`). Aqui o turno segue para o rascunho do assistido, que
   // é o desenho do autor da issue: quem lê a mensagem é o modelo, e ele sabe
-  // reconhecer robô. A palavra-chave CONFIGURADA na tela não passa pela guarda: é
-  // escolha de quem opera o agente, e não a regra que esta issue corrige.
+  // reconhecer robô. A palavra-chave CONFIGURADA na tela passa pela MESMA guarda
+  // (#6390, doc 520): fora dela, "cartão desconto?" no menu do robô calava o
+  // contato que o padrão do engine já deixava passar para o modelo (#6233).
   if (
     inboundsPendentes.some(
       (texto) =>
-        (detectHumanHandoffRequest(texto) && !ehRespostaDeRobo(texto, historicoDoTurno)) ||
-        matchesHandoffKeyword(texto, agent.handoffKeywords),
+        (detectHumanHandoffRequest(texto) || matchesHandoffKeyword(texto, agent.handoffKeywords)) &&
+        !ehRespostaDeRobo(texto, historicoDoTurno),
     )
   ) {
     const briefing = montarBriefingDaPassagem({
@@ -3198,162 +3202,31 @@ async function executarTurnoDoAgente(
   // O fuso E o idioma da organização, numa query só (#4260, item 1): o idioma
   // do turno sai daqui e chega à montagem do system sem consulta nova.
   const { fuso: fusoDaOrg, idioma: idiomaDaOrg } = await fatosDaOrganizacao(pool, tenantId, runLog);
-  // F4-06 (acceptance 2): lead em handoff humano → NO-OP no INÍCIO do turno, antes de
-  // qualquer chamada de modelo/CRM. O bot silenciou (bot_silenced_until='infinity', cache
-  // do force_human do CRM) e só o humano/CRM libera — o agente nunca reassume (regra dura 2).
-  if (!preview && (await isLeadInHandoff(pool, tenantId, leadId, { conversationId: input.conversationId }))) {
-    runLog.info('turno pulado — lead em handoff humano (bot silenciado)', { kind: liveJob().kind });
-    // #5593: a mensagem do cliente fica pendente; a devolução ao automático a
-    // responde (lib/escalacao/retomada-ao-devolver.ts). No-op fora do inbound.
-    await marcarPendenciaNaPausa(pool, liveJob());
-    return;
-  }
-
-  // GATE DE ELEGIBILIDADE (opt-in por canal — `metadata.ai_gate = 'allowlist'`).
-  // Segunda checagem, defesa em profundidade: o drain já barra antes de
-  // enfileirar, mas um job pode ter sido enfileirado quando a conversa ainda
-  // estava autorizada e um humano assumiu no meio-tempo, ou o gate do canal
-  // mudou. Canal 'open' (default) → `permite:true`, nada muda. NO-OP no início do
-  // turno, antes de qualquer chamada de modelo — mesmo lugar e mesmo custo do
-  // veto de handoff acima.
+  // Os três primeiros portões (recorte 5 do #636, `portoes/entrada.ts`), antes de
+  // qualquer chamada de modelo. A ORDEM é contrato: pessoa na conversa → lista de
+  // teste → janela de envio. Nenhum roda na prévia.
   let escoltarTetoDoAnonimo = false;
   if (!preview) {
-    try {
-      const elegib = await decidirElegibilidadeDaConversa(pool, {
-        organizationId: tenantId,
-        conversationId: input.conversationId,
-        agora: clock(),
-        ttlMs: deps.knobs.allowlistTtlMs ?? ALLOWLIST_TTL_MS_PADRAO,
-      });
-      if (elegib !== null && !elegib.permite) {
-        // TETO DO VISITANTE ANÔNIMO (Spec 36, F4): em vez de silêncio, o turno
-        // segue até a escolta, depois da janela de envio — fora do `try`, para a
-        // falha dela não seguir o turno até o modelo.
-        if (elegib.motivo === 'teto_do_visitante_anonimo' && liveJob().kind === 'inbound_turn') {
-          escoltarTetoDoAnonimo = true;
-        } else {
-          runLog.info('turno pulado — conversa não elegível para IA', {
-            kind: liveJob().kind,
-            motivo: elegib.motivo,
-          });
-          return;
-        }
-      }
-      // KEEP-ALIVE: enquanto a conversa autorizada está viva, renova o carimbo —
-      // assim uma negociação de semanas não expira pela janela de validade, mas um
-      // contato que veio de uma submissão e sumiu volta a NÃO ser elegível depois
-      // da janela. Só no modo 'allowlist' (motivo 'autorizado'); fire-and-forget.
-      if (elegib !== null && elegib.motivo === 'autorizado' && liveJob().kind === 'inbound_turn') {
-        pool
-          .query(
-            `update contacts set ai_authorized_at = now()
-           where organization_id = $1 and id = $2 and ai_authorized_at is not null`,
-            [tenantId, leadId],
-          )
-          .catch((err: unknown) => {
-            runLog.warn('keep-alive da autorização de IA falhou', {
-              error: (err instanceof Error ? err.message : String(err)).slice(0, 120),
-            });
-          });
-      }
-    } catch (err) {
-      runLog.warn('checagem de elegibilidade falhou no turno — seguindo', {
-        error: (err instanceof Error ? err.message : String(err)).slice(0, 160),
-      });
-    }
-  }
-
-  // JANELA ANTI-BAN (7h–22h por padrão, fuso do tenant): fora dela o turno é
-  // ADIADO, não gasto.
-  //
-  // ⚠️ ISTO CONSERTA UMA MENSAGEM PERDIDA, não um custo. O gate de envio
-  // (`pacingGate` em guardrails/before-send.ts) já vetava o envio fora da
-  // janela — mas, no caminho do agente, esse veto vira ERRO DE ENSINO devolvido
-  // ao modelo dentro do tool `send_message`. O turno terminava `ok`, sem
-  // exceção, sem reagendamento e sem mensagem: o lead escrevia 22h e não recebia
-  // NADA, nem naquele momento nem às 7h. Medido em produção (2026-08-18): run
-  // `agent_turn` com status `ok` às 22:56 e zero outbound na conversa.
-  //
-  // O caminho determinístico de re-entrada já fazia o certo — "veto por JANELA
-  // anti-ban não dropa — re-agenda para a próxima abertura" (followup-turn.ts) —
-  // e é essa regra que passa a valer também para a resposta do agente.
-  //
-  // Só a JANELA adia. Cap diário e warm-up continuam com o gate de envio: eles
-  // dependem de quanto já saiu hoje, e antecipá-los aqui adiaria turno que, na
-  // hora do envio, teria passado.
-  if (!preview && turnoVaiFalarComOLead(liveJob())) {
-    const { knobs } = await loadChannelKnobs(pool, tenantId, input.channelSessionId, runLog);
-    const agora = clock();
-    const resposta = eTurnoDeResposta(liveJob());
-    // `resposta` separa as janelas: reação a quem escreveu lê `resposta*` (0495,
-    // que herda `window*` quando vazia); retomada e disparo leem `window*`.
-    if (!janelaDeEnvioAberta(agora, knobs, resposta)) {
-      const abertura = proximaAberturaDaJanela(agora, knobs, resposta);
-      await rescheduleJob(pool, liveJob().id, ctx.workerId, {
-        acquiredAt: carimboExigido(claimOfJob(liveJob())),
-        delayMs: Math.max(abertura.getTime() - agora.getTime(), 1_000),
-        reason: 'fora da janela anti-ban de envio — turno adiado para a abertura',
-        // O rastro que faz o adiamento ser ALCANÇÁVEL (#3383): sem a chave no
-        // payload do MESMO job, quem vem depois não sabe que ele espera uma
-        // ABERTURA (horas) e não um debounce de rajada (8 s) — o drain dava
-        // carona da mensagem das 22h40 num job com `run_after` às 7h, e o
-        // `PUT /api/v1/ai/pacing` não acordava ninguém que já estava na fila.
-        payloadPatch: adiadoPorJanela({
-          tipo: resposta ? 'resposta' : 'disparo',
-          abertura: abertura.toISOString(),
-          janela: `${resposta ? knobs.respostaStartHour : knobs.windowStartHour}h-${resposta ? knobs.respostaEndHour : knobs.windowEndHour}h`,
-        }),
-      });
-      runLog.info('turno adiado — fora da janela anti-ban de envio', {
-        janela: `${resposta ? knobs.respostaStartHour : knobs.windowStartHour}h-${resposta ? knobs.respostaEndHour : knobs.windowEndHour}h`,
-        tipo: resposta ? 'resposta' : 'retomada',
-        timezone: knobs.timezone,
-        abertura: abertura.toISOString(),
-      });
-      // O adiamento deixa RASTRO VISÍVEL. Sem isto, o único registro de que o
-      // número está calado morre no log do contêiner — e foi assim que uma
-      // instalação passou um domingo inteiro muda, com todos os contêineres
-      // `healthy` e o dono sem nada para olhar. Um aviso por canal, deduplicado
-      // enquanto durar o silêncio; ver o cabeçalho de `aviso-de-janela.ts`.
-      //
-      // Fire-and-forget: telemetria nunca derruba um turno que já decidiu o que
-      // fazer com a mensagem do cliente — e o job JÁ foi reagendado acima.
-      try {
-        const criados = await avisarJanelaFechada(pool, {
-          tenantId,
-          channelSessionId: input.channelSessionId,
-          abertura,
-          janela: `${resposta ? knobs.respostaStartHour : knobs.windowStartHour}h-${resposta ? knobs.respostaEndHour : knobs.windowEndHour}h`,
-          timezone: knobs.timezone,
-          domingoDesligado: !knobs.allowSunday,
-        });
-        if (criados > 0) {
-          runLog.info('aviso de janela fechada aberto na Central', {
-            channel_session_id: input.channelSessionId,
-          });
-        }
-      } catch (err) {
-        runLog.warn('não consegui abrir o aviso de janela fechada', {
-          error: (err instanceof Error ? err.message : String(err)).slice(0, 120),
-        });
-      }
-      throw new JobSettledError(
-        'fora da janela anti-ban — job reagendado para a abertura da janela',
-      );
-    }
-    // A janela está ABERTA: se havia aviso de silêncio pendurado, ele morre
-    // AQUI — no mesmo ponto que o abriu. Um aviso que só o humano fecha vira
-    // dívida: na segunda o número volta a atender e o painel seguiria dizendo
-    // que está calado.
-    try {
-      await resolverAvisoDeJanela(pool, {
-        tenantId,
-        channelSessionId: input.channelSessionId,
-      });
-    } catch (err) {
-      runLog.warn('não consegui resolver o aviso de janela fechada', {
-        error: (err instanceof Error ? err.message : String(err)).slice(0, 120),
-      });
+    const turnoNaEntrada = {
+      pool,
+      job: liveJob(),
+      workerId: ctx.workerId,
+      tenantId,
+      leadId,
+      conversationId: input.conversationId,
+      channelSessionId: input.channelSessionId,
+      clock,
+      log: runLog,
+    };
+    if (await pessoaNaConversa(turnoNaEntrada)) return;
+    const lista = await foraDaListaDeTeste(
+      turnoNaEntrada,
+      deps.knobs.allowlistTtlMs ?? ALLOWLIST_TTL_MS_PADRAO,
+    );
+    if (lista === 'sai') return;
+    escoltarTetoDoAnonimo = lista === 'escolta';
+    if (turnoVaiFalarComOLead(liveJob())) {
+      await adiarForaDaJanelaAntiBan(turnoNaEntrada, eTurnoDeResposta(liveJob()));
     }
   }
 
@@ -5148,6 +5021,11 @@ async function executarTurnoDoAgente(
           parameterFormat: linha.parameter_format,
         });
 
+        // #6127 — o template de um turno de resposta também entra no teto de
+        // respostas por conversa: sem armar o mesmo `tetoDoTurnoDeResposta` do
+        // `send_message`, o template era a porta de fuga do #4590. Prévia e
+        // follow-up continuam sem armar (o helper devolve `null`).
+        const tetoDoTurno = await tetoDoTurnoDeResposta();
         const chain = await runBeforeSend({
           pool,
           log: runLog,
@@ -5162,6 +5040,15 @@ async function executarTurnoDoAgente(
           optedOutThisTurn,
           // Resposta do turno, mesmo sendo template: lê a janela de resposta (0495).
           resposta: eTurnoDeResposta(liveJob()),
+          ...(tetoDoTurno !== null
+            ? {
+                tetoDeRespostas: {
+                  conversationId: input.conversationId,
+                  porConversa: tetoDoTurno.porConversa,
+                  janelaMinutos: tetoDoTurno.janelaMinutos,
+                },
+              }
+            : {}),
           crmDailyLimit: null,
           now: clock(),
           sleep: deps.sleep,
@@ -5196,6 +5083,35 @@ async function executarTurnoDoAgente(
           return passarComercialParaEquipe(chain.code);
         }
         if (chain.status === 'vetoed') {
+          // #6127 — mesmo pós-veto do `send_message`: o teto que barrou o template
+          // avisa a equipe na Central e pausa a conversa. Prévia não avisa (a
+          // decisão pura devolve lista vazia).
+          const avisosDoVetoDoTemplate = avisosDoVeto({
+            status: chain.status,
+            codigo: chain.code,
+            isPreview: Boolean(preview),
+          });
+          if (avisosDoVetoDoTemplate.length > 0) {
+            const tetoQueVale = avisosDoVetoDoTemplate.includes('teto_de_respostas')
+              ? (tetoDoTurno ?? lerTetoDoAntiBan(null, deps.knobs.tetoDeRespostas))
+              : null;
+            await avisarEquipePeloVeto({
+              avisos: avisosDoVetoDoTemplate,
+              organizationId: tenantId,
+              conversationId: input.conversationId,
+              codigo: chain.code,
+              mensagem: chain.message,
+              pool,
+              log: runLog,
+              teto: {
+                porConversa: tetoQueVale?.porConversa ?? 0,
+                janelaMinutos: tetoQueVale?.janelaMinutos ?? 0,
+                silenciarMinutos: tetoQueVale?.silenciarMinutos ?? 0,
+              },
+              pistas: 0,
+              familias: [],
+            });
+          }
           if (VETOS_IRREVOGAVEIS.has(chain.code)) vetoIrrevogavel = true;
           return { ok: false, error: { code: chain.code, message: chain.message } };
         }

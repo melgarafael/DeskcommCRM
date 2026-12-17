@@ -1370,7 +1370,7 @@ function InboxNoEscopo({
           <Sheet open={fichaAberta} onOpenChange={setFichaAberta}>
             <SheetContent
               side="right"
-              className="w-[min(22rem,90vw)] overflow-y-auto p-0"
+              className="w-[min(22rem,90vw)] overflow-x-hidden overflow-y-auto overscroll-x-none p-0 [touch-action:pan-y_pinch-zoom]"
               onCloseAutoFocus={(e) => {
                 e.preventDefault();
                 portaDaFicha.current?.focus();

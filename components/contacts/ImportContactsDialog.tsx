@@ -38,6 +38,8 @@ interface Props {
   aoImportar?: (desfecho: {
     importados: number;
     jaExistiam: number;
+    /** #6227 — quantos contatos desta leva ENTRARAM na lista (ganharam a etiqueta dela). */
+    entraramNaLista: number;
     etiqueta: string | null;
   }) => void;
 }
@@ -50,6 +52,8 @@ interface Resumo {
   tagged_existing?: number;
   /** #5296 — etiquetas somadas nesses contatos. */
   tags_added?: number;
+  /** #6227 — quem ganhou a etiqueta da leva; só quando o lote vai com etiqueta. */
+  entraram_na_lista?: number;
   errors: Array<{ linha: number; motivo: string }>;
 }
 
@@ -135,6 +139,7 @@ export function ImportContactsDialog({ open, onOpenChange, etiquetaDaLeva, aoImp
             skipped_duplicates: acumulado.skipped_duplicates + r.skipped_duplicates,
             tagged_existing: (acumulado.tagged_existing ?? 0) + (r.tagged_existing ?? 0),
             tags_added: (acumulado.tags_added ?? 0) + (r.tags_added ?? 0),
+            entraram_na_lista: (acumulado.entraram_na_lista ?? 0) + (r.entraram_na_lista ?? 0),
             errors: [
               ...acumulado.errors,
               ...r.errors.map((e) => ({ linha: linhaNaPlanilha(lote, e.linha), motivo: e.motivo })),
@@ -151,6 +156,10 @@ export function ImportContactsDialog({ open, onOpenChange, etiquetaDaLeva, aoImp
     aoImportar?.({
       importados: acumulado.imported,
       jaExistiam: acumulado.skipped_duplicates,
+      // #6227 — a tela mostra QUEM ENTROU na lista, e não só quem nasceu:
+      // com "acrescentar etiquetas", o contato que já existia e ganhou a
+      // etiqueta da leva entrou tanto quanto o novo.
+      entraramNaLista: acumulado.entraram_na_lista ?? 0,
       etiqueta: etiquetaDaLeva ?? null,
     });
 

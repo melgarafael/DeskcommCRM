@@ -38,6 +38,7 @@ import { allTools } from "@/lib/mcp/tools";
 const BASE = "linha de base, medida quando a cerca nasceu (2026-10-31)";
 /** Módulo opcional `amigo` (#4227): só entram no catálogo com o módulo instalado. */
 const AMIGO = "módulo amigo, fora do catálogo de quem não instalou";
+const FEEGOW = "módulo opcional Feegow (#4783), medido no catálogo com o módulo instalado";
 /** Módulo opcional `hotelaria` (T8 do plano da hotelaria): só entram com o módulo instalado E a empresa tendo ligado. */
 const HOTELARIA = "módulo hotelaria, fora do catálogo de quem não instalou ou não ligou (medida na criação, 2026-12-11)";
 /** Editar os assistentes de IA pelo ChatGPT: só admin, nunca montadas no turno do agente. */
@@ -98,7 +99,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
       "#4544: a leitura devolve url_assinada de vida curta (+105) — a descrição precisa dizer QUANDO entregar o arquivo (voucher, contrato, foto de documento) e que o link EXPIRA, senão o agente promete um endereço que morre; e continua dizendo que imagem/binário NÃO é transcrito e que o teto é por chamada",
   },
   "crm_list_pipelines": { tokens: 118, motivo: "#4667: a descrição passou a dizer que a lista traz os CAMPOS do funil (key/label/type/escopo/options[].value) e que em `custom_fields` se usa a key daí; sem isso o agente inventava a chave" },
-  "crm_get_pipeline_forecast": { tokens: 281, motivo: "#4322: a descrição passou a dizer que `truncado: true` marca valores parciais quando o funil passa do teto de leitura; sem isso o agente apresenta um recorte como o total" },
+  "crm_get_pipeline_forecast": { tokens: 299, motivo: "#4322: a descrição passou a dizer que `truncado: true` marca valores parciais quando o funil passa do teto de leitura; sem isso o agente apresenta um recorte como o total. +18 de `vencidos`, que já está somado em meses e totais; sem isso o agente soma de novo" },
   "crm_search_knowledge": { tokens: 250, motivo: BASE },
   "crm_list_knowledge_sources": { tokens: 86, motivo: BASE },
   "crm_list_improvement_proposals": { tokens: 85, motivo: BASE },
@@ -258,6 +259,21 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_amigo_patient_update": { tokens: 648, motivo: AMIGO },
   "crm_amigo_places": { tokens: 158, motivo: AMIGO },
   "crm_amigo_specialties": { tokens: 144, motivo: AMIGO },
+  "crm_feegow_consultar_unidades": { tokens: 96, motivo: FEEGOW },
+  "crm_feegow_consultar_locais": { tokens: 98, motivo: FEEGOW },
+  "crm_feegow_consultar_profissionais": { tokens: 96, motivo: FEEGOW },
+  "crm_feegow_consultar_especialidades": { tokens: 98, motivo: FEEGOW },
+  "crm_feegow_consultar_procedimentos": { tokens: 99, motivo: FEEGOW },
+  "crm_feegow_consultar_convenios": { tokens: 101, motivo: FEEGOW },
+  "crm_feegow_consultar_planos": { tokens: 99, motivo: FEEGOW },
+  "crm_feegow_consultar_buscar_paciente": { tokens: 237, motivo: FEEGOW },
+  "crm_feegow_consultar_cadastro_paciente": { tokens: 232, motivo: FEEGOW },
+  "crm_feegow_consultar_medicos_paciente": { tokens: 532, motivo: FEEGOW },
+  "crm_feegow_consultar_consultas_paciente": { tokens: 531, motivo: FEEGOW },
+  "crm_feegow_consultar_profissionais_disponiveis": { tokens: 374, motivo: FEEGOW },
+  "crm_feegow_consultar_calendario": { tokens: 467, motivo: FEEGOW },
+  "crm_feegow_consultar_vagas": { tokens: 479, motivo: FEEGOW },
+  "crm_feegow_marcar_consulta": { tokens: 829, motivo: FEEGOW },
 };
 
 // 29952 até 2026-11-05; +142 com `ler_documento` (#4133), que só é montada no
@@ -361,7 +377,9 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // +105 em `crm_get_lead_attachment` (o link curto, quando entregar o arquivo e
 // o aviso de que ele expira). MEDIDO pelo próprio teste nesta árvore, não
 // somado à mão: 51404.
-const TETO_TOTAL = 51404;
+// Feegow (#4783): 55772 no catálogo combinado, medidos pelo teste após o merge da main 322bdb10f2.
+// +18 de `vencidos` em `crm_get_pipeline_forecast`. MEDIDO pelo próprio teste nesta árvore: 55790.
+const TETO_TOTAL = 55790;
 
 const VARIANTE = "schedule_followup (com negócio)";
 

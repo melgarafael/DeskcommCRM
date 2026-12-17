@@ -35,7 +35,7 @@
  * O Elementor não manda identificador único do envio, então não há `externalId`.
  */
 import type { MappedLead } from "@/lib/webhooks/inbound";
-import { ehChaveDeAnuncio, normalizePhoneBR } from "@/lib/webhooks/inbound";
+import { ehChaveDeAnuncio, normalizePhoneBR, valorDaChaveDeAnuncio } from "@/lib/webhooks/inbound";
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -169,8 +169,11 @@ export function mapElementorPayload(payload: unknown): ElementorMapped {
     // chega à atribuição em nenhum envio do Elementor — o resto do caminho
     // (extrator, RPC de primeiro toque, conversão da Meta) já está pronto.
     const id = c.id.toLowerCase();
-    if (id.startsWith("utm_") || ehChaveDeAnuncio(id)) source_metadata[id] = c.value;
-    else custom_fields[c.id] = c.value;
+    if (id.startsWith("utm_")) source_metadata[id] = c.value;
+    else if (ehChaveDeAnuncio(id)) {
+      const valorDeAnuncio = valorDaChaveDeAnuncio(id, c.value);
+      if (valorDeAnuncio !== null) source_metadata[id] = valorDeAnuncio;
+    } else custom_fields[c.id] = c.value;
   }
   if (envio.formId) custom_fields.elementor_form_id = envio.formId;
   if (envio.formName) custom_fields.elementor_form_name = envio.formName;

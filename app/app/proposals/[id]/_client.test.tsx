@@ -67,7 +67,46 @@ describe("ProposalEditorClient — desfecho do envio (D3)", () => {
       },
     });
     render(<ProposalEditorClient id="p1" podeEditar={true} />);
-    expect(await screen.findByText("A definir")).toBeInTheDocument();
+    // O subtotal é dentro da linha do item; o Total do rodapé tem teste próprio.
+    const linha = (await screen.findByDisplayValue("Item a definir")).closest("tr");
+    expect(linha).not.toBeNull();
+    expect(within(linha!).getByText("A definir")).toBeInTheDocument();
+    expect(within(linha!).queryByText(/R\$/)).not.toBeInTheDocument();
+  });
+
+  it("Total com item sem preço mostra 'A definir', nunca R$ 0,00 (mesma regra do PDF e do painel)", async () => {
+    responderProposta({
+      data: {
+        ...PROPOSTA_BASE,
+        status: "rascunho",
+        ultima_falha_envio: null,
+        itens: [
+          { id: "i1", product_id: null, descricao: "Item a definir", quantidade: 1, preco_unitario_cents: null, desconto_cents: 0, position: 1000 },
+        ],
+      },
+    });
+    render(<ProposalEditorClient id="p1" podeEditar={true} />);
+    const rotuloTotal = await screen.findByText("Total");
+    expect(rotuloTotal.parentElement).toHaveTextContent("A definir");
+    expect(rotuloTotal.parentElement).not.toHaveTextContent(/R\$/);
+  });
+
+  it("Total com um item precificado e outro sem preço também mostra 'A definir', não a soma parcial", async () => {
+    responderProposta({
+      data: {
+        ...PROPOSTA_BASE,
+        status: "rascunho",
+        ultima_falha_envio: null,
+        itens: [
+          { id: "i1", product_id: null, descricao: "Item com preço", quantidade: 1, preco_unitario_cents: 10000, desconto_cents: 0, position: 1000 },
+          { id: "i2", product_id: null, descricao: "Item sem preço", quantidade: 1, preco_unitario_cents: null, desconto_cents: 0, position: 2000 },
+        ],
+      },
+    });
+    render(<ProposalEditorClient id="p1" podeEditar={true} />);
+    const rotuloTotal = await screen.findByText("Total");
+    expect(rotuloTotal.parentElement).toHaveTextContent("A definir");
+    expect(rotuloTotal.parentElement).not.toHaveTextContent(/100,00/);
   });
 
   it("adicionar item manual novo: nasce com preço vazio ('A definir'), não com R$ 0,00", async () => {

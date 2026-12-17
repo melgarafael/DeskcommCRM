@@ -40,6 +40,8 @@ import { useT } from "@/hooks/i18n/useT";
 import { useTelefoneExemplo } from "@/hooks/contacts/useTelefoneExemplo";
 import { ArrowBendUpLeft } from "@/lib/ui/icons";
 
+import { JanelaDeEnvio, janelaIncompleta } from "../_components/JanelaDeEnvio";
+
 export function ConfiguracaoDeCampanhas() {
   const t = useT();
   return (
@@ -75,8 +77,7 @@ function Padroes() {
   const [intervalo, setIntervalo] = useState("");
   const [tetoDia, setTetoDia] = useState("");
   const [tetoHora, setTetoHora] = useState("");
-  const [inicio, setInicio] = useState("");
-  const [fim, setFim] = useState("");
+  const [janela, setJanela] = useState({ inicio: "", fim: "" });
   const [carregado, setCarregado] = useState(false);
 
   useEffect(() => {
@@ -86,8 +87,7 @@ function Padroes() {
     setIntervalo(txt(c.intervalo_segundos));
     setTetoDia(txt(c.teto_diario));
     setTetoHora(txt(c.teto_horario));
-    setInicio(txt(c.janela_inicio_hora));
-    setFim(txt(c.janela_fim_hora));
+    setJanela({ inicio: txt(c.janela_inicio_hora), fim: txt(c.janela_fim_hora) });
     setCarregado(true);
   }, [q.data, carregado]);
 
@@ -122,8 +122,7 @@ function Padroes() {
         <Campo id="p-dia" rotulo={t("Máximo por dia")} valor={tetoDia} onChange={setTetoDia} />
         <Campo id="p-hora" rotulo={t("Máximo por hora")} valor={tetoHora} onChange={setTetoHora} />
         <div />
-        <Campo id="p-inicio" rotulo={t("Enviar só a partir das (hora)")} valor={inicio} onChange={setInicio} />
-        <Campo id="p-fim" rotulo={t("Parar de enviar às (hora)")} valor={fim} onChange={setFim} />
+        <JanelaDeEnvio prefixo="p" valor={janela} onChange={setJanela} />
       </div>
 
       <p className="text-sm text-muted-foreground">
@@ -137,15 +136,15 @@ function Padroes() {
       <div className="flex items-center gap-3">
         <Button
           size="sm"
-          disabled={salvar.isPending}
+          disabled={salvar.isPending || janelaIncompleta(janela)}
           onClick={() =>
             salvar.mutate({
               atribuicao_horas: Number(atribuicao) || 72,
               intervalo_segundos: num(intervalo),
               teto_diario: num(tetoDia),
               teto_horario: num(tetoHora),
-              janela_inicio_hora: num(inicio),
-              janela_fim_hora: num(fim),
+              janela_inicio_hora: num(janela.inicio),
+              janela_fim_hora: num(janela.fim),
             })
           }
         >
