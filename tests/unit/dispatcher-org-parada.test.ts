@@ -28,6 +28,7 @@ import { pinoReintentoHandler } from "@/lib/channels/zernio/pino-reintento.handl
 import { reenvioDesaceleradoHandler } from "@/lib/messaging/reenvio-desacelerado.handler";
 import { automationRulesHandler } from "@/lib/automation/engine.handler";
 import { agenteDaEtapaHandler } from "@/lib/leads/agente-da-etapa.handler";
+import { clienteQueVoltaHandler } from "@/lib/leads/cliente-que-volta.handler";
 import { campanhaRespostaHandler } from "@/lib/campanhas/resposta.handler";
 import { cobrancaSinalHandler } from "@/lib/cobranca/sinal.handler";
 import { conversaoDeVendaHandler } from "@/lib/conversoes/envio.handler";
@@ -123,6 +124,8 @@ const PULA: EventHandler[] = [
   retomadaAoDevolverHandler,
   // Passar a conversa para o agente da etapa muda quem fala com o cliente.
   agenteDaEtapaHandler,
+  // Devolver a conversa à IA na retomada põe a IA para falar com o cliente.
+  clienteQueVoltaHandler,
 ];
 
 const PREFIXO_DE_TESTE = "teste-org-parada";
