@@ -111,8 +111,8 @@ export async function listarTenants(
       );
     if (status === "onboarding") query = query.eq("status", "active").is("onboarded_at", null);
     else if (status) query = query.eq("status", status);
-    // PostgREST rejeita casts (`::text`) dentro de `or` (PGRST100) — e `slug`
-    // já é text; o cast era tanto um erro de sintaxe quanto redundante (#6521).
+    // PostgREST rejeita cast (`::text`) dentro de `or` (PGRST100). `slug` é
+    // citext, e ILIKE funciona direto nele (#6521).
     if (q) query = query.or(`display_name.ilike.%${q}%,slug.ilike.%${q}%,cnpj.ilike.%${q}%`);
     return query;
   };

@@ -4,7 +4,7 @@
  * (PGRST100: "unexpected text ('::')"), então QUALQUER busca com `q` derrubava
  * a rota com 500 — tanto na listagem quanto no export, que leem daqui.
  *
- * `slug` já é text; o cast era redundante além de sintaxe inválida. O teste
+ * `slug` é citext, e ILIKE funciona direto nele; o cast era sintaxe inválida. O teste
  * prende a string exata do filtro (sem cast) e o filtro de cursor vizinho,
  * que usa `and(...)` aninhado e segue válido.
  */
