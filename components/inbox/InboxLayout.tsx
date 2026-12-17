@@ -38,6 +38,7 @@ import { VagaDoAssistente } from "@/components/assistente-gerencial/VagaDoAssist
 import { CRMSidePanel } from "./CRMSidePanel";
 import { ColunaDaInbox } from "./ColunaDaInbox";
 import { gradeDoDesktop } from "@/lib/inbox/hierarquia-da-inbox";
+import { disposicaoDaTela, type LayoutDeExtensao } from "@/lib/extensions/layout";
 import type { ModuloDaLateral } from "@/lib/inbox/modulos-da-lateral";
 import type { AbaDaPessoa } from "@/lib/inbox/abas-da-inbox";
 import type { Message as ConversationMensagem } from "@/lib/types/messaging";
@@ -302,6 +303,13 @@ interface InboxLayoutProps {
    */
   painelRecolhidoInicial?: boolean;
   /**
+   * A disposição de layout escolhida pela organização numa extensão (#5977).
+   * `null` = nenhuma (o padrão do produto). Vem do SERVIDOR (`app/app/inbox/page.tsx`)
+   * pelo mesmo motivo do recolhido: o primeiro paint já nasce na disposição.
+   * Não troca cor nenhuma — só a forma como as colunas da Inbox se apresentam.
+   */
+  layoutDeExtensao?: LayoutDeExtensao | null;
+  /**
    * Quais módulos da lateral do contato aparecem, e em que ordem (#3008).
    *
    * Vem do SERVIDOR (`app/app/inbox/page.tsx` -> `carregarModulosDaLateral`),
@@ -326,6 +334,7 @@ function InboxNoEscopo({
   initialSelectedId = null,
   rascunho = null,
   painelRecolhidoInicial = false,
+  layoutDeExtensao = null,
   modulosDaLateral,
   abasDaInbox,
 }: InboxLayoutProps = {}) {
@@ -451,7 +460,10 @@ function InboxNoEscopo({
    * esquerda (`toggleSidebar`). O estado local dá o retorno IMEDIATO do clique —
    * sem ele o painel só reagiria depois da volta ao servidor.
    */
-  const [painelRecolhido, setPainelRecolhido] = useState(painelRecolhidoInicial);
+  const [painelRecolhido, setPainelRecolhido] = useState(
+    painelRecolhidoInicial ||
+      disposicaoDaTela(layoutDeExtensao, "inbox") === "inbox-em-trilho",
+  );
   const alternarPainelDoContato = useCallback(() => {
     const proximo = !painelRecolhido;
     setPainelRecolhido(proximo);
@@ -1176,6 +1188,7 @@ function InboxNoEscopo({
        */
       data-realtime-status={listQ.realtimeStatus}
       data-refetch-divergencias={listQ.seguranca?.divergencias ?? 0}
+      data-layout-de-extensao={disposicaoDaTela(layoutDeExtensao, "inbox") ?? undefined}
     >
       {/*
         NO CELULAR, UMA COISA POR VEZ.

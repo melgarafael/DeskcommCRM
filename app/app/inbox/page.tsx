@@ -9,6 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 import { lerRascunho, type AvisoDeRascunho } from "@/lib/inbox/rascunho-sugerido";
 import { carregarModulosDaLateral } from "@/app/actions/inbox/modulosDaLateral";
 import { carregarAbasDaInbox } from "@/app/actions/inbox/abasDaInbox";
+import { lerLayoutDaExtensaoDaOrganizacao } from "@/lib/extensions/layout-da-organizacao";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Inbox" };
@@ -56,9 +57,13 @@ export default async function InboxPage({
   // AS ABAS DESTA PESSOA (#3313): a ordem da faixa e as que ficam no menu
   // "Mais" — a mesma casa e a mesma razão da lateral. As duas leituras correm
   // juntas: são independentes, e em série a Inbox esperaria a soma das duas.
-  const [{ modulos: modulosDaLateral }, { abas: abasDaInbox }] = await Promise.all([
+  const [{ modulos: modulosDaLateral }, { abas: abasDaInbox }, layoutDeExtensao] = await Promise.all([
     carregarModulosDaLateral(),
     carregarAbasDaInbox(),
+    // A disposição de layout escolhida pela organização (#5977) — lida no
+    // SERVIDOR pela mesma razão do recolhido acima: a Inbox não pode nascer no
+    // padrão e pular para a disposição da extensão depois da hidratação.
+    lerLayoutDaExtensaoDaOrganizacao(activeOrg.orgId, "inbox"),
   ]);
   // ?rascunho= é a ponta da caixa de entrada da issue #1611: o texto mora no
   // servidor, e a URL só carrega o ID. Aqui a leitura acontece com a SESSÃO do
@@ -83,6 +88,7 @@ export default async function InboxPage({
       initialSelectedId={id ?? null}
       rascunho={avisoDeRascunho}
       painelRecolhidoInicial={painelRecolhido}
+      layoutDeExtensao={layoutDeExtensao}
       modulosDaLateral={modulosDaLateral}
       abasDaInbox={abasDaInbox}
     />
