@@ -17072,6 +17072,9 @@ export const DICIONARIO: Traducoes = {
   "Mostra as colunas de um funil na ordem em que aparecem no quadro, para o agente saber onde pode colocar cada negócio.": {
     es: "Muestra las columnas de un embudo en el orden en que aparecen en el tablero, para que el agente sepa dónde puede poner cada negocio.",
   },
+  "Mostra as colunas de um funil na ordem em que aparecem no quadro, com a chance de fechamento e a janela de esfriando de cada uma, para o agente saber onde pode colocar cada negócio e quanto tempo sem movimento ainda é normal. Também diz quais fluxos de follow-up cada etapa arma ao receber um negócio, e avisa quando essa leitura falhou.": {
+    es: "Muestra las columnas de un embudo en el orden en que aparecen en el tablero, con la probabilidad de cierre y la ventana de enfriamiento de cada una, para que el agente sepa dónde puede colocar cada negocio y cuánto tiempo sin movimiento sigue siendo normal. También dice qué flujos de seguimiento arma cada etapa al recibir un negocio, y avisa cuando esa lectura falló.",
+  },
   "Mostra as conversas em andamento, quem está cuidando de cada uma e a posição de cada cliente na fila de espera.": {
     es: "Muestra las conversaciones en curso, quién está a cargo de cada una y la posición de cada cliente en la fila de espera.",
   },
