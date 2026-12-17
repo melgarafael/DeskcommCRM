@@ -80,7 +80,7 @@ beforeEach(() => {
   passarAgente.mockReset().mockResolvedValue({ consumer_key: "leads.agente-da-etapa", status: "ok", detail: "conversas_passadas:1" });
   estado.lead = { contact_id: CONTATO, status: "open", source: "retomada", stage_id: ETAPA, pipeline_id: FUNIL };
   estado.funil = { settings: { retomada: { devolver_conversa: true } } };
-  estado.contato = { ai_opt_out: false, force_human: false };
+  estado.contato = { ai_opt_out: false };
   estado.conversas = [conversaCalada()];
   estado.filtros = [];
 });
@@ -127,7 +127,7 @@ describe("cliente que volta — consumidor de lead.created", () => {
   });
 
   it.each([
-    ["contato sempre humano", () => { estado.contato = { ai_opt_out: true, force_human: false }; }],
+    ["contato sempre humano", () => { estado.contato = { ai_opt_out: true }; }],
     ["contato ilegível", () => { estado.contato = null; }],
     ["pessoa no comando", () => { estado.conversas = [conversaCalada({ assignee_kind: "user", assigned_to_user_id: "u-1" })]; }],
     ["sem conversa aberta", () => { estado.conversas = []; }],

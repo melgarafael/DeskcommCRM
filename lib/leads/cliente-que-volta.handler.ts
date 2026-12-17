@@ -94,14 +94,14 @@ async function handle(row: EventRow): Promise<HandlerResult> {
 
     const { data: contatoData, error: erroDoContato } = await admin
       .from("contacts")
-      .select("ai_opt_out, force_human")
+      .select("ai_opt_out")
       .eq("organization_id", row.organization_id)
       .eq("id", negocio.contact_id)
       .maybeSingle();
     // Falha de leitura vira `null`, que a decisão trata como "não devolve".
     const contato = erroDoContato
       ? null
-      : ((contatoData as { ai_opt_out: boolean | null; force_human: boolean | null } | null) ?? null);
+      : ((contatoData as { ai_opt_out: boolean | null } | null) ?? null);
 
     const { data: conversas, error: erroDasConversas } = await admin
       .from("conversations")

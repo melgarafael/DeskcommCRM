@@ -27,7 +27,7 @@ const conversa = (over: Partial<ConversaDoCliente> = {}): ConversaDoCliente => (
 const entrada = (over: Partial<EntradaDaDecisao> = {}): EntradaDaDecisao => ({
   opcaoLigada: true,
   negocio: { source: "retomada", status: "open" },
-  contato: { ai_opt_out: false, force_human: false },
+  contato: { ai_opt_out: false },
   conversa: conversa(),
   agora: AGORA,
   ...over,
@@ -68,10 +68,7 @@ describe("decidirLiberacaoDaConversa", () => {
 
   it("respeita o contato marcado para atendimento humano para sempre", () => {
     expect(
-      decidirLiberacaoDaConversa(entrada({ contato: { ai_opt_out: true, force_human: false } })),
-    ).toEqual({ acao: "pular", motivo: "contato_sempre_humano" });
-    expect(
-      decidirLiberacaoDaConversa(entrada({ contato: { ai_opt_out: false, force_human: true } })),
+      decidirLiberacaoDaConversa(entrada({ contato: { ai_opt_out: true } })),
     ).toEqual({ acao: "pular", motivo: "contato_sempre_humano" });
   });
 

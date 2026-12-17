@@ -9,16 +9,17 @@
  *   - `performHumanHandoff` (lib/agent-engine/agent/human-handoff.ts) cala a
  *     conversa E liga `contacts.force_human`.
  *
- * `decidirLiberacaoDaConversa` trata `force_human = true` como "não devolve".
- * Logo a opção do funil devolve a conversa calada pela primeira porta e não
- * devolve a calada pela segunda. Este arquivo fixa os dois lados, e o estado de
+ * `decidirLiberacaoDaConversa` NÃO olha `force_human` (decisão do William em
+ * 17/12: o cliente que volta é um atendimento encerrado que reabre, e a conversa
+ * que a IA passou a uma pessoa é justamente o caso típico). Logo a opção do funil
+ * devolve a conversa calada pelas DUAS portas. Este arquivo fixa os dois lados, e o estado de
  * cada caso NÃO é digitado à mão: sai do que a porta de verdade escreveu num
  * banco dublê. Se uma das portas mudar o que grava, o caso correspondente muda
  * de resultado aqui, em vez de o limite mudar calado.
  *
  * ─── SABOTAGEM (feita em 17/12, antes do push) ─────────────────────────────
- * - Tirar `|| e.contato.force_human !== false` da decisão: o caso do
- *   `performHumanHandoff` acusa (`devolver` no lugar de `pular`).
+ * - Voltar a pular quando `force_human` está ligado: o caso do
+ *   `performHumanHandoff` acusa (`pular` no lugar de `devolver`).
  * - Tirar `"pending"` de `STATUS_ABERTOS` na decisão: o caso do `triggerHandoff`
  *   acusa (`sem_conversa_aberta` no lugar de `devolver`).
  */
@@ -99,7 +100,7 @@ beforeEach(() => {
 
 const decidir = (
   conversa: typeof ANTES_DA_PASSAGEM | Record<string, unknown>,
-  contato: { ai_opt_out: boolean; force_human: boolean },
+  contato: { ai_opt_out: boolean },
 ) =>
   decidirLiberacaoDaConversa({
     opcaoLigada: true,
@@ -127,10 +128,10 @@ describe("cliente que volta, conforme a porta que calou a conversa", () => {
     const depois = { ...ANTES_DA_PASSAGEM, ...naConversa };
     expect(depois.status).toBe("pending");
     expect(depois.bot_silenced_until).toBe("infinity");
-    expect(decidir(depois, { ai_opt_out: false, force_human: travaLigada })).toEqual({ acao: "devolver" });
+    expect(decidir(depois, { ai_opt_out: false })).toEqual({ acao: "devolver" });
   });
 
-  it("passagem pelo performHumanHandoff: a trava do contato é ligada e a retomada NÃO devolve", async () => {
+  it("passagem pelo performHumanHandoff: a trava do contato é ligada e a retomada DEVOLVE do mesmo jeito", async () => {
     const chamadas: Array<{ sql: string; params: unknown[] }> = [];
     const db = {
       query: vi.fn(async (sql: string, params: unknown[] = []) => {
@@ -156,9 +157,8 @@ describe("cliente que volta, conforme a porta que calou a conversa", () => {
 
     const depois = { ...ANTES_DA_PASSAGEM, status: "pending", bot_silenced_until: naConversa.params[2] };
     expect(depois.bot_silenced_until).toBe("infinity");
-    expect(decidir(depois, { ai_opt_out: false, force_human: travaLigada })).toEqual({
-      acao: "pular",
-      motivo: "contato_sempre_humano",
-    });
+    expect(decidir(depois, { ai_opt_out: false })).toEqual({ acao: "devolver" });
+    // A marca MANUAL "sempre atendimento humano" continua barrando, qualquer que seja a porta.
+    expect(decidir(depois, { ai_opt_out: true })).toEqual({ acao: "pular", motivo: "contato_sempre_humano" });
   });
 });

@@ -28,7 +28,7 @@ export interface EntradaDaDecisao {
   opcaoLigada: boolean;
   negocio: { source: string | null; status: string | null };
   /** null = não foi possível ler (falha fechada). */
-  contato: { ai_opt_out: boolean | null; force_human: boolean | null } | null;
+  contato: { ai_opt_out: boolean | null } | null;
   /** null = o contato não tem conversa aberta. */
   conversa: ConversaDoCliente | null;
   agora: number;
@@ -64,7 +64,11 @@ export function decidirLiberacaoDaConversa(e: EntradaDaDecisao): DecisaoDaLibera
   if (e.negocio.source !== "retomada") return pular("nao_e_retomada");
   if (e.negocio.status !== "open") return pular("negocio_encerrado");
   if (e.contato === null) return pular("contato_ilegivel");
-  if (e.contato.ai_opt_out !== false || e.contato.force_human !== false) {
+  // Só `ai_opt_out` (a marca MANUAL "sempre atendimento humano"). `force_human` NÃO entra: ele é a
+  // marca que a passagem do agente de IA liga no contato, e a conversa que a IA passou a uma pessoa
+  // e ficou parada é justamente a do cliente que volta. A devolução solta essa marca por conta
+  // própria, e conversa com pessoa no comando é pulada mais abaixo.
+  if (e.contato.ai_opt_out !== false) {
     return pular("contato_sempre_humano");
   }
   if (e.conversa === null || !STATUS_ABERTOS.includes(e.conversa.status ?? "")) {
