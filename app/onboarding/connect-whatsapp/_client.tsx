@@ -7,7 +7,9 @@ import { useT } from "@/hooks/i18n/useT";
 
 import { PairingOptions } from "@/components/connections/PairingOptions";
 import type { AceiteDoRiscoNoQrNaTela } from "@/lib/instalacao/aceite-do-risco-no-qr";
+import { OnboardingActions } from "../_components/OnboardingActions";
 import { Button } from "@/components/ui/button";
+import { Radio } from "@/components/ui/checkbox";
 import { skipWhatsapp, markWhatsappConfigured } from "@/app/actions/onboarding/skipWhatsapp";
 import { CanalOficialClient } from "@/components/connections/CanalOficialClient";
 import { CanalParceiroClient } from "@/components/connections/CanalParceiroClient";
@@ -43,14 +45,7 @@ interface Props {
 type Forma = "qr" | "oficial" | "parceiro";
 
 type Status =
-  | "INIT"
-  | "STARTING"
-  | "SCAN_QR_CODE"
-  | "WORKING"
-  | "FAILED"
-  | "STOPPED"
-  | "NOT_STARTED"
-  | "ERROR";
+  "INIT" | "STARTING" | "SCAN_QR_CODE" | "WORKING" | "FAILED" | "STOPPED" | "NOT_STARTED" | "ERROR";
 
 interface SessionInfo {
   status: Status;
@@ -67,10 +62,10 @@ interface SessionInfo {
 function isRedirectError(err: unknown): boolean {
   return Boolean(
     err &&
-      typeof err === "object" &&
-      "digest" in err &&
-      typeof (err as { digest?: unknown }).digest === "string" &&
-      (err as { digest: string }).digest.startsWith("NEXT_REDIRECT"),
+    typeof err === "object" &&
+    "digest" in err &&
+    typeof (err as { digest?: unknown }).digest === "string" &&
+    (err as { digest: string }).digest.startsWith("NEXT_REDIRECT"),
   );
 }
 
@@ -135,16 +130,15 @@ function Escolha({
       data-testid={`forma-${valor}`}
       data-marcada={marcada ? "sim" : "nao"}
       className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors ${
-        marcada ? "border-primary bg-primary/5" : "border-border hover:bg-muted/40"
+        marcada ? "border-accent bg-accent-soft" : "border-border hover:bg-surface-elevated"
       }`}
     >
-      <input
-        type="radio"
+      <Radio
         name="forma-de-conectar"
         value={valor}
         checked={marcada}
         onChange={() => onEscolher(valor)}
-        className="mt-1 h-4 w-4 shrink-0 accent-primary"
+        className="mt-0.5"
         aria-label={titulo}
       />
       <span className="space-y-1">
@@ -182,24 +176,27 @@ function Saidas({ status, sessionName }: { status: Status; sessionName: string }
   const t = useT();
   const [pending, startTransition] = useTransition();
   return (
-    <div className="flex flex-wrap gap-2 pt-2">
-      <Button
-        type="button"
-        variant="outline"
-        disabled={pending}
-        onClick={() =>
-          startTransition(async () => {
-            try {
-              await skipWhatsapp();
-            } catch (err) {
-              if (isRedirectError(err)) throw err;
-              toast.error(`${t("Falha ao pular:")} ${String(err)}`);
-            }
-          })
-        }
-      >
-        {t("Pular por enquanto")}
-      </Button>
+    <OnboardingActions
+      secondary={
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={pending}
+          onClick={() =>
+            startTransition(async () => {
+              try {
+                await skipWhatsapp();
+              } catch (err) {
+                if (isRedirectError(err)) throw err;
+                toast.error(`${t("Falha ao pular:")} ${String(err)}`);
+              }
+            })
+          }
+        >
+          {t("Pular por enquanto")}
+        </Button>
+      }
+    >
       <Button
         type="button"
         disabled={pending || status === "WORKING"}
@@ -219,7 +216,7 @@ function Saidas({ status, sessionName }: { status: Status; sessionName: string }
       >
         {t("Conectei em outro lugar")}
       </Button>
-    </div>
+    </OnboardingActions>
   );
 }
 
@@ -256,7 +253,10 @@ export function ConnectWhatsappClient({
     (async () => {
       setBusy(true);
       try {
-        const res = await fetch("/api/v1/onboarding/whatsapp/session", { method: "POST", headers: { "Idempotency-Key": createKey.current ??= randomId() } });
+        const res = await fetch("/api/v1/onboarding/whatsapp/session", {
+          method: "POST",
+          headers: { "Idempotency-Key": (createKey.current ??= randomId()) },
+        });
         const json = (await res.json()) as { data?: SessionInfo; error?: { message?: string } };
         if (cancelled) return;
         if (json.data) {
@@ -271,7 +271,9 @@ export function ConnectWhatsappClient({
         setInfo({
           status: "ERROR",
           session: sessionName,
-          error: json.error?.message ? t(json.error.message) : `${t("o servidor respondeu")} ${res.status}`,
+          error: json.error?.message
+            ? t(json.error.message)
+            : `${t("o servidor respondeu")} ${res.status}`,
         });
       } catch (err) {
         if (!cancelled) setInfo({ status: "ERROR", session: sessionName, error: String(err) });
@@ -307,7 +309,11 @@ export function ConnectWhatsappClient({
         if (!res.ok) {
           setInfo((antes) =>
             antes.status === "INIT" || antes.status === "STARTING"
-              ? { status: "ERROR", session: sessionName, error: `o servidor respondeu ${res.status}` }
+              ? {
+                  status: "ERROR",
+                  session: sessionName,
+                  error: `o servidor respondeu ${res.status}`,
+                }
               : antes,
           );
         }
@@ -341,10 +347,15 @@ export function ConnectWhatsappClient({
   async function restartSession() {
     setBusy(true);
     try {
-      const res = await fetch("/api/v1/onboarding/whatsapp/session?restart=1", { method: "POST", headers: { "Idempotency-Key": restartKey.current ??= randomId() } });
+      const res = await fetch("/api/v1/onboarding/whatsapp/session?restart=1", {
+        method: "POST",
+        headers: { "Idempotency-Key": (restartKey.current ??= randomId()) },
+      });
       const json = (await res.json()) as { data?: SessionInfo };
-      if (json.data) { setInfo(json.data); restartKey.current = null; }
-      else toast.error(t("Não consegui gerar outro código. Tente de novo em alguns segundos."));
+      if (json.data) {
+        setInfo(json.data);
+        restartKey.current = null;
+      } else toast.error(t("Não consegui gerar outro código. Tente de novo em alguns segundos."));
     } catch {
       toast.error(t("Não consegui falar com o servidor. Confira sua conexão e tente de novo."));
     } finally {
@@ -358,40 +369,46 @@ export function ConnectWhatsappClient({
   // é o único estado em que esta tela não tem efeito colateral nenhum.
   if (forma === null) {
     return (
-      <div className="space-y-4 rounded-lg border bg-background p-6">
-        <fieldset className="space-y-3">
-          <legend className="text-sm font-medium">{t("Como você já usa esse número?")}</legend>
-          <p className="text-xs text-muted-foreground">
-            {t(
-              "Existe mais de um jeito de ter WhatsApp para empresa, e cada um conecta de um jeito. Se você nunca ouviu falar dos outros dois, é o primeiro.",
-            )}
-          </p>
-          <div className="grid gap-2">
-            <Escolha
-              valor="qr"
-              atual={forma}
-              titulo={t("Uso o WhatsApp no celular")}
-              corpo={t(
-                "Conecte com QR Code ou digite um código de pareamento no WhatsApp do celular.",
+      <div className="space-y-6">
+        <div className="space-y-4 rounded-lg border bg-surface p-6">
+          <fieldset className="space-y-3">
+            <legend className="text-sm font-medium">{t("Como você já usa esse número?")}</legend>
+            <p className="text-xs text-muted-foreground">
+              {t(
+                "Existe mais de um jeito de ter WhatsApp para empresa, e cada um conecta de um jeito. Se você nunca ouviu falar dos outros dois, é o primeiro.",
               )}
-              onEscolher={setForma}
-            />
-            <Escolha
-              valor="oficial"
-              atual={forma}
-              titulo={t("Tenho conta oficial na Meta")}
-              corpo={t("Você cadastrou o número na Meta e tem as credenciais em mãos. Não usa o celular para conectar.")}
-              onEscolher={setForma}
-            />
-            <Escolha
-              valor="parceiro"
-              atual={forma}
-              titulo={t("Contrato de um provedor parceiro")}
-              corpo={t("Uma empresa parceira cuida do seu WhatsApp e te deu uma chave de acesso.")}
-              onEscolher={setForma}
-            />
-          </div>
-        </fieldset>
+            </p>
+            <div className="grid gap-2">
+              <Escolha
+                valor="qr"
+                atual={forma}
+                titulo={t("Uso o WhatsApp no celular")}
+                corpo={t(
+                  "Conecte com QR Code ou digite um código de pareamento no WhatsApp do celular.",
+                )}
+                onEscolher={setForma}
+              />
+              <Escolha
+                valor="oficial"
+                atual={forma}
+                titulo={t("Tenho conta oficial na Meta")}
+                corpo={t(
+                  "Você cadastrou o número na Meta e tem as credenciais em mãos. Não usa o celular para conectar.",
+                )}
+                onEscolher={setForma}
+              />
+              <Escolha
+                valor="parceiro"
+                atual={forma}
+                titulo={t("Contrato de um provedor parceiro")}
+                corpo={t(
+                  "Uma empresa parceira cuida do seu WhatsApp e te deu uma chave de acesso.",
+                )}
+                onEscolher={setForma}
+              />
+            </div>
+          </fieldset>
+        </div>
         <Saidas status={status} sessionName={info.session ?? ""} />
       </div>
     );
@@ -399,49 +416,55 @@ export function ConnectWhatsappClient({
 
   if (forma === "oficial" || forma === "parceiro") {
     return (
-      <div className="space-y-4 rounded-lg border bg-background p-6">
-        <VoltarParaEscolha onVoltar={() => setForma(null)} />
+      <div className="space-y-6">
+        <div className="space-y-4 rounded-lg border bg-surface p-6">
+          <VoltarParaEscolha onVoltar={() => setForma(null)} />
 
-        {forma === "oficial" && !oficialPodeReceber && (
-          <div className="rounded-md border border-amber-300/60 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-100">
-            <p className="font-medium">
-              {t("Este servidor ainda não está pronto para RECEBER por este caminho.")}
-            </p>
-            <p className="mt-1">
-              {t(
-                "Dá para conectar e já enviar, mas as respostas do cliente não vão chegar até quem administra a instalação cadastrar o App da Meta, em Admin › API Oficial (Meta). Se você quer atender hoje, o caminho do código com o celular funciona agora — e dá para trocar depois, sem perder nada.",
-              )}
-            </p>
-          </div>
-        )}
+          {forma === "oficial" && !oficialPodeReceber && (
+            <div className="rounded-md border border-amber-300/60 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-100">
+              <p className="font-medium">
+                {t("Este servidor ainda não está pronto para RECEBER por este caminho.")}
+              </p>
+              <p className="mt-1">
+                {t(
+                  "Dá para conectar e já enviar, mas as respostas do cliente não vão chegar até quem administra a instalação cadastrar o App da Meta, em Admin › API Oficial (Meta). Se você quer atender hoje, o caminho do código com o celular funciona agora — e dá para trocar depois, sem perder nada.",
+                )}
+              </p>
+            </div>
+          )}
 
-        {/* Os mesmos componentes da tela de Conexões, inteiros. Reescrevê-los
+          {/* Os mesmos componentes da tela de Conexões, inteiros. Reescrevê-los
             aqui criaria uma segunda cópia de um formulário que valida credencial
             contra o outro lado ANTES de gravar — e duas cópias divergem. */}
-        {forma === "oficial" ? <CanalOficialClient /> : <CanalParceiroClient />}
-
+          {forma === "oficial" ? <CanalOficialClient /> : <CanalParceiroClient />}
+        </div>
         <Saidas status={status} sessionName={info.session ?? ""} />
       </div>
     );
   }
 
   return (
-    <div className="space-y-4 rounded-lg border bg-background p-6">
-      <VoltarParaEscolha onVoltar={() => setForma(null)} />
-      {!wahaConfigured && (
-        <div className="rounded-md border border-amber-300/60 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-100">
-          <p className="font-medium">{t("O WhatsApp desta instalação ainda não subiu.")}</p>
-          <p className="mt-1">
-            {t("Ele roda no seu próprio servidor. Dá para seguir sem ele agora e conectar o número depois, em")}{" "}
-            <strong>{t("Canais › Conexões")}</strong> —{" "}
-            {t("seu funcionário fica pronto de qualquer jeito, só não terá por onde atender ainda.")}
-          </p>
-        </div>
-      )}
+    <div className="space-y-6">
+      <div className="space-y-4 rounded-lg border bg-surface p-6">
+        <VoltarParaEscolha onVoltar={() => setForma(null)} />
+        {!wahaConfigured && (
+          <div className="rounded-md border border-amber-300/60 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-100">
+            <p className="font-medium">{t("O WhatsApp desta instalação ainda não subiu.")}</p>
+            <p className="mt-1">
+              {t(
+                "Ele roda no seu próprio servidor. Dá para seguir sem ele agora e conectar o número depois, em",
+              )}{" "}
+              <strong>{t("Canais › Conexões")}</strong> —{" "}
+              {t(
+                "seu funcionário fica pronto de qualquer jeito, só não terá por onde atender ainda.",
+              )}
+            </p>
+          </div>
+        )}
 
-      {wahaConfigured && (
-        <div className="rounded-md border bg-muted/40 p-4">
-          {/*
+        {wahaConfigured && (
+          <div className="rounded-md border bg-muted/40 p-4">
+            {/*
             O que estava aqui: "Sessão: org_f3d61bc0" e "Status: INIT".
             O primeiro é um identificador que o produto deriva do id interno da
             organização — não há nada que o dono faça com ele. O segundo é o
@@ -450,10 +473,12 @@ export function ConnectWhatsappClient({
             em "INIT", sem código, sem erro e sem próximo passo. A pessoa olha
             uma palavra que não significa nada e não sabe se espera ou desiste.
           */}
-          <p className="text-sm font-medium">{rotuloDoEstado(busy ? "STARTING" : status, t)}</p>
-          <p className="mt-1 text-xs text-muted-foreground">{explicacaoDoEstado(busy ? "STARTING" : status, t)}</p>
+            <p className="text-sm font-medium">{rotuloDoEstado(busy ? "STARTING" : status, t)}</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {explicacaoDoEstado(busy ? "STARTING" : status, t)}
+            </p>
 
-          {/*
+            {/*
             O CÓDIGO EM SI. `showQr` já existia calculado (e o `qrTick` já era
             mantido, incrementado a cada resposta SCAN_QR_CODE do polling,
             especificamente para isto) — só faltava a tag que os usasse. O
@@ -467,71 +492,86 @@ export function ConnectWhatsappClient({
             o cache do navegador a cada novo código — sem ele, a mesma URL não
             recarregaria a imagem quando o WAHA girasse o QR por trás.
           */}
-          {showQr && info.channel_session_id && (
-            <PairingOptions key={info.channel_session_id} sessionId={info.channel_session_id} telefoneExemplo={telefoneExemplo} aceiteDoRiscoNoQr={aceiteDoRiscoNoQr} onCancelar={() => setForma(null)} qr={
-            <div className="mt-3 flex flex-col items-center gap-2">
-              {qrFailed ? (
-                <p className="text-xs text-muted-foreground">
+            {showQr && info.channel_session_id && (
+              <PairingOptions
+                key={info.channel_session_id}
+                sessionId={info.channel_session_id}
+                telefoneExemplo={telefoneExemplo}
+                aceiteDoRiscoNoQr={aceiteDoRiscoNoQr}
+                onCancelar={() => setForma(null)}
+                qr={
+                  <div className="mt-3 flex flex-col items-center gap-2">
+                    {qrFailed ? (
+                      <p className="text-xs text-muted-foreground">
+                        {t(
+                          "Não consegui carregar o código agora. Ele deve reaparecer sozinho em instantes — se não aparecer, gere outro abaixo.",
+                        )}
+                      </p>
+                    ) : (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        key={qrTick}
+                        src={`/api/v1/onboarding/whatsapp/qr?t=${qrTick}`}
+                        alt={t("Código QR para conectar o WhatsApp")}
+                        className="h-48 w-48 rounded-md border bg-white object-contain sm:h-56 sm:w-56"
+                        onError={() => setQrFailed(true)}
+                        onLoad={() => setQrFailed(false)}
+                      />
+                    )}
+                  </div>
+                }
+              />
+            )}
+
+            {status === "WORKING" && (
+              <p className="mt-3 text-sm font-medium text-emerald-700 dark:text-emerald-400">
+                ✓ {t("Conectado! Avançando…")}
+              </p>
+            )}
+
+            {status === "FAILED" && (
+              <div className="mt-3 space-y-2">
+                <p className="text-sm text-destructive">
                   {t(
-                    "Não consegui carregar o código agora. Ele deve reaparecer sozinho em instantes — se não aparecer, gere outro abaixo.",
+                    "O código expirou antes de alguém escanear. É normal — ele vale só alguns minutos.",
                   )}
                 </p>
-              ) : (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  key={qrTick}
-                  src={`/api/v1/onboarding/whatsapp/qr?t=${qrTick}`}
-                  alt={t("Código QR para conectar o WhatsApp")}
-                  className="h-48 w-48 rounded-md border bg-white object-contain sm:h-56 sm:w-56"
-                  onError={() => setQrFailed(true)}
-                  onLoad={() => setQrFailed(false)}
-                />
-              )}
-            </div>
-            } />
-          )}
-
-          {status === "WORKING" && (
-            <p className="mt-3 text-sm font-medium text-emerald-700 dark:text-emerald-400">
-              ✓ {t("Conectado! Avançando…")}
-            </p>
-          )}
-
-          {status === "FAILED" && (
-            <div className="mt-3 space-y-2">
-              <p className="text-sm text-destructive">
-                {t("O código expirou antes de alguém escanear. É normal — ele vale só alguns minutos.")}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {t("Deixe o WhatsApp já aberto em")} <strong>{t("Aparelhos conectados")}</strong>{" "}
-                {t("antes de gerar o próximo, que aí dá tempo de sobra.")}
-              </p>
-              <Button type="button" size="sm" disabled={busy} onClick={restartSession}>
-                {busy ? t("Gerando…") : t("Gerar novo QR Code")}
-              </Button>
-            </div>
-          )}
-
-          {(status === "ERROR" || status === "NOT_STARTED" || status === "STOPPED") && (
-            <div className="mt-3 space-y-2">
-              <p className="text-sm">
-                {t(
-                  "O serviço de WhatsApp desta instalação não respondeu. Ele roda no seu servidor, junto com o resto do sistema — quem instalou consegue religá-lo.",
-                )}
-              </p>
-              {info.error && (
                 <p className="text-xs text-muted-foreground">
-                  {t("Detalhe técnico:")} <code className="break-all">{info.error}</code>
+                  {t("Deixe o WhatsApp já aberto em")} <strong>{t("Aparelhos conectados")}</strong>{" "}
+                  {t("antes de gerar o próximo, que aí dá tempo de sobra.")}
                 </p>
-              )}
-              <Button type="button" size="sm" variant="outline" disabled={busy} onClick={restartSession}>
-                {busy ? t("Tentando…") : t("Tentar de novo")}
-              </Button>
-            </div>
-          )}
-        </div>
-      )}
+                <Button type="button" size="sm" disabled={busy} onClick={restartSession}>
+                  {busy ? t("Gerando…") : t("Gerar novo QR Code")}
+                </Button>
+              </div>
+            )}
 
+            {(status === "ERROR" || status === "NOT_STARTED" || status === "STOPPED") && (
+              <div className="mt-3 space-y-2">
+                <p className="text-sm">
+                  {t(
+                    "O serviço de WhatsApp desta instalação não respondeu. Ele roda no seu servidor, junto com o resto do sistema — quem instalou consegue religá-lo.",
+                  )}
+                </p>
+                {info.error && (
+                  <p className="text-xs text-muted-foreground">
+                    {t("Detalhe técnico:")} <code className="break-all">{info.error}</code>
+                  </p>
+                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={restartSession}
+                >
+                  {busy ? t("Tentando…") : t("Tentar de novo")}
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
       <Saidas status={status} sessionName={info.session ?? ""} />
     </div>
   );

@@ -59,13 +59,18 @@ export default async function OnboardingLayout({ children }: { children: React.R
 
   return (
     <IdiomaProvider locale={user.idioma}>
-      <div className="flex min-h-screen flex-col bg-muted/40">
-        <header className="border-b bg-background">
-          <div className="mx-auto flex w-full max-w-3xl items-center justify-between px-6 py-4">
-            <div className="flex items-center gap-3">
+      {/* Um fundo só em toda a página: os cartões dos passos é que levantam. */}
+      <div className="flex min-h-screen flex-col bg-bg">
+        <header className="border-b border-border">
+          <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3 px-4 py-4 sm:px-6">
+            <div className="flex min-w-0 items-center gap-3">
               {/* O nome está escrito logo abaixo — o símbolo é reforço, não legenda. */}
               {simboloDoProduto ? (
-                <SimboloDoProduto nome={marcaDoIcone.nome} decorativo className="h-9 w-9" />
+                <SimboloDoProduto
+                  nome={marcaDoIcone.nome}
+                  decorativo
+                  className="h-9 w-9 shrink-0"
+                />
               ) : (
                 // <img> em vez de next/image de propósito, mesmo motivo de
                 // `components/shell/Sidebar.tsx`: a URL vem de quem hospeda (banco),
@@ -76,15 +81,17 @@ export default async function OnboardingLayout({ children }: { children: React.R
                   alt=""
                   aria-hidden
                   decoding="async"
-                  className="h-9 w-9 rounded-md object-contain"
+                  className="h-9 w-9 shrink-0 rounded-md object-contain"
                 />
               )}
-              <div>
-                <p className="text-xs uppercase tracking-wider text-muted-foreground">{marcaDoIcone.nome}</p>
-                <h1 className="text-lg font-semibold tracking-tight">{activeOrg.name}</h1>
+              <div className="min-w-0">
+                <p className="truncate text-xs tracking-wider text-text-muted uppercase">
+                  {marcaDoIcone.nome}
+                </p>
+                <h1 className="truncate text-lg font-semibold tracking-tight">{activeOrg.name}</h1>
               </div>
             </div>
-            <div className="flex items-center gap-1">
+            <div className="flex shrink-0 items-center gap-1">
               {/*
                 A SAÍDA, para quem tem outra organização. Ver o cabeçalho de
                 `OutrasOrganizacoes`: sem ela, trocar de organização pelo seletor
@@ -99,11 +106,19 @@ export default async function OnboardingLayout({ children }: { children: React.R
               {isDev ? <SkipToEnd /> : null}
             </div>
           </div>
-          <div className="mx-auto w-full max-w-3xl px-4 pb-2">
-            <Stepper passos={passos} />
-          </div>
         </header>
-        <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-8">{children}</main>
+        {/*
+          Duas colunas a partir de `lg`: o indicador de etapas vertical e fixo
+          à esquerda, o passo à direita. Abaixo de `lg` o indicador vira
+          "Etapa N de M" com a barra de progresso e vem antes do conteúdo (é a
+          ordem do DOM, então a ordem de tab e a de leitura não mudam).
+        */}
+        <div className="mx-auto grid w-full max-w-5xl flex-1 grid-cols-1 content-start gap-x-12 gap-y-6 px-4 py-8 sm:px-6 lg:grid-cols-[15rem_minmax(0,1fr)] lg:py-12">
+          <aside className="lg:sticky lg:top-8 lg:self-start">
+            <Stepper passos={passos} />
+          </aside>
+          <main className="max-w-2xl min-w-0">{children}</main>
+        </div>
       </div>
     </IdiomaProvider>
   );

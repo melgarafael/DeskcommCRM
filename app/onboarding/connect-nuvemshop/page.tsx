@@ -10,7 +10,7 @@ export default async function ConnectNuvemshopPage() {
 
   return (
     <div className="space-y-6">
-      <header>
+      <header className="space-y-1">
         <h2 className="text-2xl font-semibold tracking-tight">{traduzir("Conectar Nuvemshop", idioma)}</h2>
         <p className="text-sm text-muted-foreground">
           {traduzir("Importe pedidos, clientes e produtos da sua loja Nuvemshop.", idioma)}

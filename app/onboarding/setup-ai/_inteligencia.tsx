@@ -6,7 +6,8 @@ import { useT } from "@/hooks/i18n/useT";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Field, FieldRow } from "@/components/ui/field";
+import { cn } from "@/lib/utils";
 import { salvarChaveDaIa } from "@/app/actions/onboarding/chaveDaIa";
 import { opcoesDeProvedor } from "@/lib/ai/opcoes-de-provedor";
 import { PROVEDOR_POR_ASSINATURA, PROVEDORES } from "@/lib/ai/pontos/provedores";
@@ -34,6 +35,19 @@ import { explicacaoParaQuemInstala } from "@/lib/instalacao/explicacao-da-falha"
  * ficaria em branco esperando por ela, e uma tela lenta é o que se lê como
  * produto quebrado.
  */
+/**
+ * O `<select>` nativo com a mesma medida e o mesmo foco do `Input` (40px no
+ * desktop, 44px no celular), para provedor e chave ficarem na mesma altura.
+ * Continua nativo de propósito: a lista de provedores é curta e o teclado do
+ * celular abre o seletor do próprio aparelho.
+ */
+const CLASSES_DO_SELECT = cn(
+  "flex h-10 min-h-11 w-full rounded-sm border border-input bg-bg px-4 py-2 lg:min-h-0",
+  "text-base text-text md:text-sm",
+  "transition-[border-color,box-shadow] duration-fast ease-out hover:border-text-muted",
+  "focus-visible:border-accent-500 focus-visible:ring-2 focus-visible:ring-accent-soft focus-visible:outline-hidden",
+);
+
 export interface EstadoDaChave {
   origem: "org" | "instalacao" | "nenhuma";
   provedor: string;
@@ -70,8 +84,7 @@ export function InteligenciaDele({ inicial }: { inicial: EstadoDaChave }) {
         const corpo = r.ok ? await r.json() : null;
         if (!vivo) return;
         const p = corpo?.data?.prova as
-          | { feita: boolean; ok?: boolean; codigo?: string; aindaVerificando?: boolean }
-          | undefined;
+          { feita: boolean; ok?: boolean; codigo?: string; aindaVerificando?: boolean } | undefined;
 
         // A chave recém-colada ainda está sendo validada em segundo plano, e
         // `loadCredential` recusa credencial não validada. Medido percorrendo o
@@ -103,7 +116,7 @@ export function InteligenciaDele({ inicial }: { inicial: EstadoDaChave }) {
 
   if (!temChave) {
     return (
-      <section className="space-y-3 rounded-lg border border-amber-500/40 bg-amber-500/5 p-5">
+      <section className="space-y-4 rounded-lg border border-amber-500/40 bg-amber-500/5 p-6">
         <div>
           <h3 className="text-sm font-medium">{t("Ele ainda não tem cérebro")}</h3>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -113,14 +126,13 @@ export function InteligenciaDele({ inicial }: { inicial: EstadoDaChave }) {
           </p>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,180px)_1fr]">
-          <div className="space-y-1.5">
-            <Label htmlFor="provedor_da_ia">{t("Qual você contratou")}</Label>
+        <FieldRow className="sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)]">
+          <Field label={t("Qual você contratou")}>
             <select
               id="provedor_da_ia"
               value={provedor}
               onChange={(e) => setProvedor(e.target.value)}
-              className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+              className={CLASSES_DO_SELECT}
             >
               {/* A assinatura do ChatGPT nunca: ela não se cola, conecta-se pelo login em Credenciais. O valor JÁ GRAVADO, porém, não pode sumir da caixa — a mesma régua do painel de Provedores (#5910). */}
               {opcoesDeProvedor(
@@ -132,9 +144,8 @@ export function InteligenciaDele({ inicial }: { inicial: EstadoDaChave }) {
                 </option>
               ))}
             </select>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="api_key_da_ia">{t("A chave")}</Label>
+          </Field>
+          <Field label={t("A chave")}>
             <Input
               id="api_key_da_ia"
               type="password"
@@ -143,8 +154,8 @@ export function InteligenciaDele({ inicial }: { inicial: EstadoDaChave }) {
               placeholder={t("Cole aqui a chave que a empresa de IA te deu")}
               autoComplete="off"
             />
-          </div>
-        </div>
+          </Field>
+        </FieldRow>
 
         {/*
           A escolha vale para a EMPRESA, não só para este atendente — e quem lê
@@ -157,10 +168,9 @@ export function InteligenciaDele({ inicial }: { inicial: EstadoDaChave }) {
           )}
         </p>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <Button
             type="button"
-            size="sm"
             disabled={salvando || apiKey.trim().length < 8}
             onClick={async () => {
               setSalvando(true);
@@ -211,7 +221,7 @@ export function InteligenciaDele({ inicial }: { inicial: EstadoDaChave }) {
   }
 
   return (
-    <section className="space-y-1 rounded-lg border bg-background p-5">
+    <section className="space-y-1 rounded-lg border bg-surface p-6">
       <h3 className="text-sm font-medium">
         {t("O cérebro dele:")} {chave.rotulo}
         {chave.final ? (

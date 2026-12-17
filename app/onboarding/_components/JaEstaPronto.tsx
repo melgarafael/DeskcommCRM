@@ -59,10 +59,7 @@ export function JaEstaPronto({
   const faltando = itens.filter((i) => !i.pronto).length;
 
   return (
-    <section
-      aria-labelledby="ja-pronto"
-      className="rounded-lg border bg-background p-5"
-    >
+    <section aria-labelledby="ja-pronto" className="rounded-lg border border-border bg-surface p-6">
       <h3 id="ja-pronto" className="text-sm font-medium">
         {t("Você já instalou o sistema. Isto aqui já está de pé:")}
       </h3>

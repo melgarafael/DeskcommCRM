@@ -6,10 +6,16 @@ import { useT } from "@/hooks/i18n/useT";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Field, FieldRow } from "@/components/ui/field";
+import { Radio } from "@/components/ui/checkbox";
+import { OnboardingActions } from "../_components/OnboardingActions";
 import { Textarea } from "@/components/ui/textarea";
 import { createDefaultAgent, skipAi } from "@/app/actions/onboarding/createDefaultAgent";
-import type { EstadoDoItem, ItemDaColuna, OndeLigar } from "@/lib/ai/guardrails/lista-de-conferencia";
+import type {
+  EstadoDoItem,
+  ItemDaColuna,
+  OndeLigar,
+} from "@/lib/ai/guardrails/lista-de-conferencia";
 import type { PromptTemplate } from "@/lib/schemas/onboarding";
 import { cn } from "@/lib/utils";
 import { PROVEDOR_POR_ID } from "@/lib/ai/pontos/provedores";
@@ -72,25 +78,30 @@ interface Props {
  * o selo visível existe só onde há o que dizer ("sempre" é o silêncio das que
  * rodam sem escolha de ninguém).
  */
-function SeloDoItem({ estado, ondeLigar }: { estado: EstadoDoItem | null; ondeLigar: OndeLigar | null }) {
+function SeloDoItem({
+  estado,
+  ondeLigar,
+}: {
+  estado: EstadoDoItem | null;
+  ondeLigar: OndeLigar | null;
+}) {
   const t = useT();
   if (estado === null) return null;
   if (estado === "so_anota") {
     return (
-      <span className="ml-1">
-        — {t("ligada, mas só anota: ainda não barra nenhuma mensagem")}
-      </span>
+      <span className="ml-1">— {t("ligada, mas só anota: ainda não barra nenhuma mensagem")}</span>
     );
   }
   if (estado === "ligada") {
     return <span className="ml-1">— {t("ligada nesta organização")}</span>;
   }
   const caminho =
-    ondeLigar === "jev" ? t("IA › Provedores de IA › cartão do Jev") : t("IA › Agentes › Confere antes de enviar");
+    ondeLigar === "jev"
+      ? t("IA › Provedores de IA › cartão do Jev")
+      : t("IA › Agentes › Confere antes de enviar");
   return (
     <span className="ml-1">
-      — {t("desligada nesta organização — ligue em")}{" "}
-      <span className="font-medium">{caminho}</span>
+      — {t("desligada nesta organização — ligue em")} <span className="font-medium">{caminho}</span>
     </span>
   );
 }
@@ -154,22 +165,23 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
         });
       }}
     >
-      <div className="space-y-5 rounded-lg border bg-background p-6">
-        <div className="space-y-2">
-          <Label htmlFor="name">{t("Como ele vai se chamar")}</Label>
-          <Input
-            id="name"
-            name="name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            minLength={2}
-            maxLength={80}
-            required
-          />
-          <p className="text-xs text-muted-foreground">
-            {t("É o nome que aparece para o seu time. O cliente vê só a conversa.")}
-          </p>
-        </div>
+      <div className="space-y-5 rounded-lg border bg-surface p-6">
+        <FieldRow cols={1}>
+          <Field
+            label={t("Como ele vai se chamar")}
+            description={t("É o nome que aparece para o seu time. O cliente vê só a conversa.")}
+          >
+            <Input
+              id="name"
+              name="name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              minLength={2}
+              maxLength={80}
+              required
+            />
+          </Field>
+        </FieldRow>
 
         <fieldset className="space-y-2">
           <legend className="text-sm font-medium">{t("O jeito dele falar")}</legend>
@@ -179,16 +191,17 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
                 key={j.id}
                 className={cn(
                   "flex cursor-pointer items-start gap-3 rounded-md border p-3 transition-colors",
-                  jeito === j.id ? "border-primary bg-primary/5" : "hover:bg-muted/40",
+                  jeito === j.id
+                    ? "border-accent bg-accent-soft"
+                    : "border-border hover:bg-surface-elevated",
                 )}
               >
-                <input
-                  type="radio"
+                <Radio
                   name="prompt_template"
                   value={j.id}
                   checked={jeito === j.id}
                   onChange={() => setJeito(j.id)}
-                  className="mt-1"
+                  className="mt-0.5"
                 />
                 <span>
                   <span className="block text-sm font-medium">{t(j.titulo)}</span>
@@ -199,27 +212,28 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
           </div>
         </fieldset>
 
-        <div className="space-y-2">
-          <Label htmlFor="regras_da_casa">{t("As regras da casa (opcional)")}</Label>
-          <Textarea
-            id="regras_da_casa"
-            name="regras_da_casa"
-            value={regras}
-            onChange={(e) => setRegras(e.target.value)}
-            rows={5}
-            maxLength={20000}
-            placeholder={
-              `${t("Nunca prometa desconto sem confirmar com uma pessoa.")}\n` +
-              `${t("Horário de atendimento: 9h às 18h, de segunda a sexta.")}\n` +
-              t("Sempre chame o cliente pelo primeiro nome.")
-            }
-          />
-          <p className="text-xs text-muted-foreground">
-            {t(
+        <FieldRow cols={1}>
+          <Field
+            label={t("As regras da casa (opcional)")}
+            description={t(
               "O que vale para qualquer atendimento aqui. Pode deixar em branco agora e escrever depois — ele aprende com você ao longo do tempo.",
             )}
-          </p>
-        </div>
+          >
+            <Textarea
+              id="regras_da_casa"
+              name="regras_da_casa"
+              value={regras}
+              onChange={(e) => setRegras(e.target.value)}
+              rows={5}
+              maxLength={20000}
+              placeholder={
+                `${t("Nunca prometa desconto sem confirmar com uma pessoa.")}\n` +
+                `${t("Horário de atendimento: 9h às 18h, de segunda a sexta.")}\n` +
+                t("Sempre chame o cliente pelo primeiro nome.")
+              }
+            />
+          </Field>
+        </FieldRow>
       </div>
 
       {/*
@@ -229,7 +243,7 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
         exatamente essa.
       */}
       <div className="grid gap-3 sm:grid-cols-2">
-        <section className="rounded-lg border bg-background p-4">
+        <section className="rounded-lg border bg-surface p-6">
           <h3 className="text-sm font-medium">{t("O que ele já sabe fazer")}</h3>
           <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
             {capacidades.map((c) => (
@@ -237,7 +251,7 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
             ))}
           </ul>
         </section>
-        <section className="rounded-lg border bg-background p-4">
+        <section className="rounded-lg border bg-surface p-6">
           <h3 className="text-sm font-medium">{t("O que ele nunca faz")}</h3>
           <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
             {conferencias.map((c) => (
@@ -248,7 +262,9 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
             ))}
           </ul>
           <p className="mt-2 text-xs text-muted-foreground">
-            {t("Essas conferências rodam antes de cada mensagem sair. As que dependem de um interruptor aparecem com o estado desta empresa e o caminho para ligar; as demais rodam sempre.")}
+            {t(
+              "Essas conferências rodam antes de cada mensagem sair. As que dependem de um interruptor aparecem com o estado desta empresa e o caminho para ligar; as demais rodam sempre.",
+            )}
           </p>
         </section>
       </div>
@@ -289,7 +305,9 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
           ) : (
             <p className="text-sm">
               {t("Não achei chave")} {provedorLegivel(provedor, t)}{" "}
-              {t("nem cadastrada aqui, nem vinda da instalação. Cole a chave no campo acima («o cérebro dele») e crie o atendente de novo — ou cadastre em")}{" "}
+              {t(
+                "nem cadastrada aqui, nem vinda da instalação. Cole a chave no campo acima («o cérebro dele») e crie o atendente de novo — ou cadastre em",
+              )}{" "}
               <strong>{t("IA › Credenciais")}</strong>.
             </p>
           )}
@@ -341,8 +359,8 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
             </p>
           ) : (
             <p className="text-sm">
-              {t("Esta instalação ainda não tem a lista de modelos")} {provedorLegivel(provedor, t)}.{" "}
-              {t("Ela é baixada automaticamente uma vez por dia; depois disso, publique em")}{" "}
+              {t("Esta instalação ainda não tem a lista de modelos")} {provedorLegivel(provedor, t)}
+              . {t("Ela é baixada automaticamente uma vez por dia; depois disso, publique em")}{" "}
               <strong>{t("IA › Agentes")}</strong>.
             </p>
           )}
@@ -376,7 +394,9 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
             {t("Erro do banco de dados:")} <code className="break-all">{naoPublicado}</code>
           </p>
           <p className="text-sm">
-            {t("Tente de novo no botão abaixo (clicar de novo não cria um segundo agente) ou siga agora e publique depois em")}{" "}
+            {t(
+              "Tente de novo no botão abaixo (clicar de novo não cria um segundo agente) ou siga agora e publique depois em",
+            )}{" "}
             <strong>{t("IA › Agentes")}</strong>.
           </p>
           <div className="flex sm:justify-end">
@@ -394,19 +414,22 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
         </div>
       )}
 
-      <div className="flex flex-wrap justify-between gap-2">
-        <Button
-          type="button"
-          variant="ghost"
-          disabled={pending}
-          onClick={() => startTransition(() => void skipAi())}
-        >
-          {t("Pular")}
-        </Button>
+      <OnboardingActions
+        secondary={
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={pending}
+            onClick={() => startTransition(() => void skipAi())}
+          >
+            {t("Pular")}
+          </Button>
+        }
+      >
         <Button type="submit" disabled={pending}>
           {pending ? t("Criando...") : t("Criar e continuar")}
         </Button>
-      </div>
+      </OnboardingActions>
     </form>
   );
 }

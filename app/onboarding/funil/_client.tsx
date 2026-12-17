@@ -5,8 +5,14 @@ import { toast } from "sonner";
 import { useT } from "@/hooks/i18n/useT";
 
 import { Button } from "@/components/ui/button";
+import { Field, FieldRow } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { aplicarQuadro, pularQuadro, type QuadroAtual } from "@/app/actions/onboarding/montarQuadro";
+import { OnboardingActions } from "../_components/OnboardingActions";
+import {
+  aplicarQuadro,
+  pularQuadro,
+  type QuadroAtual,
+} from "@/app/actions/onboarding/montarQuadro";
 import { explicacaoDoPasso } from "@/lib/leads/agent-mapping";
 import { MAX_ETAPAS, MIN_ETAPAS, type PropostaDeFunil } from "@/lib/onboarding/proposta-de-funil";
 import { PACOTES } from "@/lib/onboarding/pacotes-de-funil";
@@ -95,7 +101,8 @@ export function QuadroClient({
         <div className="space-y-2 rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-sm">
           <p>
             {t("Não consegui pedir uma sugestão para o seu funcionário agora")}
-            {sugestao.porque ? <> — {t(sugestao.porque)}</> : null}. {t("Comecei por um quadro pronto de")}{" "}
+            {sugestao.porque ? <> — {t(sugestao.porque)}</> : null}.{" "}
+            {t("Comecei por um quadro pronto de")}{" "}
             <strong>{t(sugestao.pacote.comoSeApresenta)}</strong>.
           </p>
           <p className="text-xs text-muted-foreground">
@@ -106,62 +113,61 @@ export function QuadroClient({
         </div>
       )}
 
-      <div className="space-y-3 rounded-lg border bg-background p-6">
-        <div className="space-y-2">
-          <label className="block text-sm font-medium" htmlFor="nome_do_quadro">
-            {t("Nome do quadro")}
-          </label>
-          <Input
-            id="nome_do_quadro"
-            value={quadro.nome}
-            onChange={(e) => setQuadro((q) => ({ ...q, nome: e.target.value }))}
-            maxLength={80}
-          />
-        </div>
+      <div className="space-y-4 rounded-lg border bg-surface p-6">
+        <FieldRow cols={1}>
+          <Field label={t("Nome do quadro")}>
+            <Input
+              id="nome_do_quadro"
+              value={quadro.nome}
+              onChange={(e) => setQuadro((q) => ({ ...q, nome: e.target.value }))}
+              maxLength={80}
+            />
+          </Field>
+        </FieldRow>
 
         <ol className="space-y-2">
           {quadro.etapas.map((etapa, i) => {
             const explicacao = etapa.passo ? explicacaoDoPasso(etapa.passo) : null;
             return (
-              <li key={i} className="flex items-start gap-2 rounded-md border p-3">
-                <span
-                  aria-hidden
-                  className="mt-2 w-5 shrink-0 text-center text-xs text-muted-foreground"
-                >
+              <li
+                key={i}
+                className="grid grid-cols-[1.25rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1 rounded-md border border-border p-3 sm:grid-cols-[1.25rem_minmax(0,1fr)_5.5rem]"
+              >
+                <span aria-hidden className="text-center text-xs text-text-muted">
                   {i + 1}
                 </span>
-                <div className="min-w-0 flex-1 space-y-1">
-                  <Input
-                    aria-label={`${t("Nome da coluna")} ${i + 1}`}
-                    value={etapa.nome}
-                    onChange={(e) => renomear(i, e.target.value)}
-                    maxLength={60}
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    {explicacao
-                      ? `${t("Ele move o cliente para cá quando")} ${t(explicacao)}.`
-                      : t("Coluna que só vocês movem — ele não mexe nesta.")}
-                  </p>
-                </div>
+                <Input
+                  aria-label={`${t("Nome da coluna")} ${i + 1}`}
+                  value={etapa.nome}
+                  onChange={(e) => renomear(i, e.target.value)}
+                  maxLength={60}
+                />
                 {/*
                   As colunas de fechou/não fechou não são removíveis: sem elas o
                   banco recusa o quadro inteiro, e descobrir isso no clique de
                   salvar seria pior do que não oferecer o botão.
                 */}
                 {etapa.passo === "won" || etapa.passo === "lost" ? (
-                  <span className="mt-2 shrink-0 text-xs text-muted-foreground">{t("obrigatória")}</span>
+                  <span className="col-start-2 text-xs text-text-muted sm:col-start-3 sm:justify-self-end sm:pr-2">
+                    {t("obrigatória")}
+                  </span>
                 ) : (
                   <Button
                     type="button"
                     variant="ghost"
                     size="sm"
-                    className="mt-1 shrink-0"
+                    className="col-start-2 justify-self-start sm:col-start-3 sm:justify-self-end"
                     onClick={() => remover(i)}
                     disabled={quadro.etapas.length <= MIN_ETAPAS}
                   >
                     {t("Remover")}
                   </Button>
                 )}
+                <p className="col-start-2 text-xs text-text-muted sm:col-end-4">
+                  {explicacao
+                    ? `${t("Ele move o cliente para cá quando")} ${t(explicacao)}.`
+                    : t("Coluna que só vocês movem — ele não mexe nesta.")}
+                </p>
               </li>
             );
           })}
@@ -187,15 +193,15 @@ export function QuadroClient({
 
       {/* O que a instalação trouxe, para a troca não parecer mágica. */}
       {atual && atual.colunas.length > 0 ? (
-        <details className="rounded-md border p-3 text-sm">
+        <details className="rounded-md border border-border bg-surface p-3 text-sm">
           <summary className="cursor-pointer text-muted-foreground">
             {t("O que veio na instalação")} ({atual.nome})
           </summary>
+          <p className="mt-2 text-xs text-muted-foreground">{atual.colunas.join(" → ")}</p>
           <p className="mt-2 text-xs text-muted-foreground">
-            {atual.colunas.join(" → ")}
-          </p>
-          <p className="mt-2 text-xs text-muted-foreground">
-            {t("Este é o quadro padrão, feito para loja online. Ao continuar, ele é substituído pelo de cima.")}
+            {t(
+              "Este é o quadro padrão, feito para loja online. Ao continuar, ele é substituído pelo de cima.",
+            )}
           </p>
         </details>
       ) : null}
@@ -208,7 +214,7 @@ export function QuadroClient({
                 key={p.id}
                 type="button"
                 onClick={() => usarPacote(p.id)}
-                className="rounded-md border p-3 text-left text-sm hover:bg-muted"
+                className="rounded-md border p-3 text-left text-sm hover:bg-surface-elevated"
               >
                 <span className="font-medium">{t(p.comoSeApresenta)}</span>
                 <span className="mt-1 block text-xs text-muted-foreground">
@@ -228,25 +234,24 @@ export function QuadroClient({
         )}
       </div>
 
-      {/* `flex-wrap`: com o aviso "Dê um nome..." mais os dois botões, a linha
-          passava de 320-375px sem margem nenhuma — este é o rodapé de
-          navegação do wizard, o botão que a pessoa mais precisa achar. */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button
-          type="button"
-          variant="ghost"
-          disabled={pending}
-          onClick={() => startTransition(async () => void (await pularQuadro()))}
-        >
-          {t("Pular por enquanto")}
-        </Button>
+      {semNome ? (
+        <p role="status" className="text-right text-xs text-amber-700 dark:text-amber-500">
+          {t("Dê um nome à coluna em branco.")}
+        </p>
+      ) : null}
 
-        <div className="flex flex-wrap items-center gap-3">
-          {semNome ? (
-            <span className="text-xs text-amber-700 dark:text-amber-500">
-              {t("Dê um nome à coluna em branco.")}
-            </span>
-          ) : null}
+      <OnboardingActions
+        secondary={
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={pending}
+            onClick={() => startTransition(async () => void (await pularQuadro()))}
+          >
+            {t("Pular por enquanto")}
+          </Button>
+        }
+      >
         <Button
           type="button"
           disabled={pending || semNome}
@@ -263,8 +268,7 @@ export function QuadroClient({
         >
           {pending ? t("Salvando...") : t("Usar este quadro")}
         </Button>
-        </div>
-      </div>
+      </OnboardingActions>
     </div>
   );
 }

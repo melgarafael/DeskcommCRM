@@ -33,7 +33,7 @@ export default async function ConnectWhatsappPage() {
 
   return (
     <div className="space-y-6">
-      <header>
+      <header className="space-y-1">
         <h2 className="text-2xl font-semibold tracking-tight">{traduzir("Dê um telefone a ele", idioma)}</h2>
         <p className="text-sm text-muted-foreground">
           {traduzir(
