@@ -8142,6 +8142,7 @@ async function executarTurnoDoAgente(
             traduzir('O turno terminou sem mensagem para o cliente e a correção automática da IA gastou todas as etapas em consultas, sem chegar a responder.', idioma),
         }[desfechoTerminal],
       });
+      let aberturaDoCasoLancou = false;
       if (agentConfig?.casesEnabled === true && !estadoDoTurno.openedCaseThisTurn && !haCasoAberto) {
         try {
           const caso = await openCase(
@@ -8173,8 +8174,12 @@ async function executarTurnoDoAgente(
             job_id: job?.id ?? null,
             error: (err instanceof Error ? err.message : String(err)).slice(0, 160),
           });
+          aberturaDoCasoLancou = true;
         }
-      } else if (agentConfig?.casesEnabled !== true) {
+      }
+      // #6470: o caso que LANÇOU (fronteira do atendimento obsoleta, erro de banco)
+      // cai no mesmo aviso dos casos desligados — sem isto a equipe não fica sabendo.
+      if (agentConfig?.casesEnabled !== true || aberturaDoCasoLancou) {
         // #4665: com casos desligados (o padrão) o log de erro acima era o único
         // rastro — o cliente sem resposta e ninguém na Central sabendo. O aviso
         // leva o MESMO texto do caso, no idioma da organização, e aponta para a

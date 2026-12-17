@@ -134,3 +134,39 @@ describe("a recusa da rota ao salvar não escapa como rejeição não tratada", 
     expect(router.push).not.toHaveBeenCalled();
   });
 });
+
+describe("daily sending hours", () => {
+  beforeEach(() => {
+    canais.data = [{ id: "num-1", display_name: "Sales" }];
+    criarCampanha.mutateAsync.mockReset().mockResolvedValue({ id: "draft" });
+    render(<NovaCampanha emailLigado />);
+    fireEvent.change(screen.getByLabelText("Nome da campanha"), { target: { value: "Demo" } });
+    fireEvent.change(screen.getByLabelText("Enviar pelo número"), { target: { value: "num-1" } });
+    fireEvent.change(screen.getByLabelText("Texto da mensagem"), { target: { value: "Hello" } });
+    fireEvent.change(screen.getByLabelText("Com alguma destas etiquetas"), { target: { value: "demo" } });
+  });
+
+  it("requires both hours or neither and preserves midnight", async () => {
+    const save = screen.getByRole("button", { name: "Salvar rascunho" });
+    const start = screen.getByLabelText("Enviar só a partir das (hora)");
+    expect(save).toBeEnabled();
+    fireEvent.change(start, { target: { value: "0" } });
+    expect(save).toBeDisabled();
+    expect(start).toHaveAccessibleDescription(/não agenda o início da campanha/);
+    fireEvent.change(screen.getByLabelText("Parar de enviar às (hora)"), { target: { value: "24" } });
+    await act(async () => { fireEvent.click(save); });
+    expect(criarCampanha.mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ janela_inicio_hora: 0, janela_fim_hora: 24 }),
+    );
+  });
+
+  it("does not submit hidden hours when switching to email", async () => {
+    fireEvent.change(screen.getByLabelText("Parar de enviar às (hora)"), { target: { value: "18" } });
+    fireEvent.click(screen.getByRole("radio", { name: "E-mail" }));
+    fireEvent.change(screen.getByLabelText("Assunto do e-mail"), { target: { value: "Demo" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Salvar rascunho" })); });
+    expect(criarCampanha.mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ janela_inicio_hora: null, janela_fim_hora: null }),
+    );
+  });
+});

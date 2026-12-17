@@ -76,7 +76,7 @@
       "col": 5,
       "type": "frontend",
       "label": "IdiomaProvider + traduzir",
-      "sublabel": "troca imediata, reconciliação do servidor e fallback legível"
+      "sublabel": "baixa só o catálogo do idioma em vigor, reconcilia com o servidor e tem fallback legível"
     },
     {
       "id": "telas",
