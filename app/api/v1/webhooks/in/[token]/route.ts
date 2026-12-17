@@ -328,6 +328,12 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     isHotmartPayload(payload)
       ? mapHotmartPayload(payload)
       : null;
+  // Só a compra paga (`PURCHASE_APPROVED`/`PURCHASE_COMPLETE`) cria ou move
+  // card. Carrinho abandonado, boleto gerado, cancelamento, reembolso e
+  // chargeback chegam pelo mesmo leitor, mas só atualizam os campos `hotmart_*`
+  // de um card que JÁ existe: sem card novo, sem título, sem contato novo e sem
+  // mexer na etapa (`EVENTOS_QUE_MOVEM_O_CARD`, em `lib/webhooks/hotmart.ts`).
+  const hotmartSoAtualiza = hotmartMapped !== null && !hotmartMapped.compraAprovada;
 
   // Idempotência (spec §5): `external_id` é campo reservado do envio — quem
   // integra via sistema (Zapier/n8n/loja) manda o ID único do disparo e o
@@ -774,8 +780,10 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
       fichaDoCard = titular ?? null;
     }
 
+    // Evento do Hotmart que não é compra aprovada (reembolso, chargeback…):
+    // só os campos `hotmart_*` entram — nem contato, nem título, nem etapa.
     const contatoMudou =
-      lead.contactId && fichaDoCard && !respondiMapped
+      lead.contactId && fichaDoCard && !respondiMapped && !hotmartSoAtualiza
         ? (await completarContatoDoCard(lead.contactId, fichaDoCard)).length > 0
         : false;
 
@@ -784,14 +792,17 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     // Station e Elementor também): o Respondi tem formato próprio de título,
     // e compará-lo com o nome de hoje faria TODO retry do Respondi virar
     // "atualizado".
-    const tituloMudou = !respondiMapped && !!mapped.name && mapped.name !== lead.title;
-    const etapaAlvo = await etapaAlvoDoEnvio(
-      admin,
-      source.organization_id as string,
-      lead.pipelineId,
-      lead.stageId,
-      etapaPedida,
-    );
+    const tituloMudou =
+      !respondiMapped && !hotmartSoAtualiza && !!mapped.name && mapped.name !== lead.title;
+    const etapaAlvo = hotmartSoAtualiza
+      ? null
+      : await etapaAlvoDoEnvio(
+          admin,
+          source.organization_id as string,
+          lead.pipelineId,
+          lead.stageId,
+          etapaPedida,
+        );
 
     // Mesmo envio repetido: nada é recriado — a ferramenta que reenviou recebe
     // sucesso e para de tentar.
@@ -964,6 +975,92 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     source_metadata: { ...mapped.source_metadata, webhook_source_id: source.id },
     ...(consentDoEnvio ? { consent: consentDoEnvio } : {}),
   });
+
+  /**
+   * EVENTO DO HOTMART QUE NÃO É COMPRA APROVADA: só atualiza card que já existe.
+   *
+   * O id da transação não apontou para card nenhum (o fast-path acima não
+   * achou), então o único card que este evento pode alcançar é o card aberto do
+   * comprador no funil da fonte — com os MESMOS portões do reuso de baixo
+   * (opção da fonte ligada, card desta fonte ou de nenhuma, card sem outro id).
+   *
+   * Diferente do reuso de baixo, aqui nada nasce e nada anda:
+   * - o contato é só PROCURADO (telefone, depois e-mail), nunca criado nem
+   *   completado — carrinho abandonado não é cadastro;
+   * - o card recebe só os campos `hotmart_*` que mudaram: sem título e sem
+   *   etapa;
+   * - o `external_id` da transação NÃO é carimbado: carimbado por um boleto
+   *   gerado, a compra aprovada da mesma transação cairia no fast-path do
+   *   reenvio, que não move etapa, e o card nunca chegaria à etapa da fonte.
+   *
+   * Sem card para atualizar, a captação é recusada com motivo legível e a
+   * resposta é 200: repetir o aviso não muda nada, e o Hotmart reenvia o que
+   * não recebe 2xx.
+   */
+  if (hotmartSoAtualiza) {
+    const { data: porTelefone } = await selectActiveByPhone();
+    const porEmail = porTelefone ? null : selectActiveByEmail();
+    const { data: porEmailAchado } = porEmail ? await porEmail : { data: null };
+    const contatoDoComprador = (porTelefone?.id ?? porEmailAchado?.id ?? null) as string | null;
+    const cardDoComprador = await cardAbertoQueACaptacaoReusa(admin, {
+      opcaoDaFonteLigada: Boolean(source.reuse_open_lead_on_capture),
+      organizationId: source.organization_id as string,
+      contactId: contatoDoComprador,
+      pipelineId: source.default_pipeline_id as string,
+    });
+    const cardAlcancavel =
+      cardDoComprador &&
+      (!cardDoComprador.webhook_source_id || cardDoComprador.webhook_source_id === source.id) &&
+      (!externalId || !cardDoComprador.external_id || cardDoComprador.external_id === externalId)
+        ? cardDoComprador
+        : null;
+    if (!cardAlcancavel) {
+      await registrarCaptacao(admin, {
+        ...fonteDaCaptacao,
+        ...origemDaCaptacao,
+        ...dadosDaCaptacao,
+        contactId: contatoDoComprador,
+        outcome: "recusado",
+        rejectReason: "hotmart_evento_sem_card",
+      });
+      return ok({ lead_id: null }, { requestId });
+    }
+    const camposDoHotmart = camposQueMudaram(cardAlcancavel.custom_fields, mapped.custom_fields);
+    if (Object.keys(camposDoHotmart).length > 0) {
+      try {
+        await updateLeadHandler(
+          admin,
+          {
+            organization_id: source.organization_id,
+            actor: { type: "webhook_source", id: source.id },
+            requestId,
+          },
+          cardAlcancavel.id,
+          { custom_fields: camposDoHotmart },
+          { manterForaDaLista: true },
+        );
+      } catch (err) {
+        // Mesma régua do reuso de baixo: o card já existe e o Hotmart reenvia;
+        // a recusa do UPDATE fica no log, e a linha de captação sai mesmo assim.
+        logger.error("[webhooks.in] evento do Hotmart não pôde atualizar o card aberto", {
+          organizationId: source.organization_id,
+          webhookSourceId: source.id,
+          leadId: cardAlcancavel.id,
+          requestId,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+    await registrarCaptacao(admin, {
+      ...fonteDaCaptacao,
+      ...origemDaCaptacao,
+      ...dadosDaCaptacao,
+      leadId: cardAlcancavel.id,
+      contactId: contatoDoComprador ?? cardAlcancavel.contact_id,
+      outcome: Object.keys(camposDoHotmart).length > 0 ? "atualizado" : "duplicado",
+    });
+    return respondWithLead(cardAlcancavel.id);
+  }
 
   if (mapped.phone) {
     const { data: existing } = await selectActiveByPhone();

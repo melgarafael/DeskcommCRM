@@ -51,7 +51,9 @@ export type MotivoDaRecusa =
   /** Formulário da Meta: a busca das respostas falhou (token, permissão, tempo). */
   | "lead_ads_busca_falhou"
   /** Formulário da Meta: a fonte dona da página está pausada. */
-  | "lead_ads_fonte_pausada";
+  | "lead_ads_fonte_pausada"
+  /** Hotmart (#4901): evento que não é compra aprovada e nenhum card para atualizar. */
+  | "hotmart_evento_sem_card";
 
 /** O que a tela mostra para cada motivo, em português de gente. */
 export const MOTIVO_DA_RECUSA_LABEL: Record<MotivoDaRecusa, string> = {
@@ -75,6 +77,8 @@ export const MOTIVO_DA_RECUSA_LABEL: Record<MotivoDaRecusa, string> = {
     "A busca das respostas na Meta não deu certo: o token pode ter vencido, estar sem permissão de leads, ou a Meta não respondeu. Confira o token da página nesta fonte.",
   lead_ads_fonte_pausada:
     "A Meta avisou um lead da página desta fonte, mas a fonte está pausada. Reative-a para os próximos entrarem.",
+  hotmart_evento_sem_card:
+    "O Hotmart avisou um evento que não é compra aprovada (carrinho abandonado, boleto gerado, cancelamento, reembolso ou chargeback) e o comprador não tinha card aberto neste funil. Só a compra aprovada cria ou move o card; os outros eventos só atualizam a compra num card que já existe.",
 };
 
 /**

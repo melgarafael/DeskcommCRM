@@ -127,8 +127,29 @@ export function isHotmartPayload(payload: unknown): payload is HotmartPayload {
   return isRecord(data.buyer) || isRecord(data.purchase) || isRecord(data.product);
 }
 
+/**
+ * Os ÚNICOS eventos que criam ou movem card: a compra paga.
+ *
+ * `isHotmartPayload` reconhece a família `PURCHASE_*` inteira de propósito — o
+ * leitor entende o corpo de todos eles —, mas carrinho abandonado
+ * (`PURCHASE_OUT_OF_SHOPPING_CART`), boleto gerado (`PURCHASE_BILLET_PRINTED`),
+ * compra cancelada, reembolso e chargeback não são venda. Nesses, a rota só
+ * atualiza os campos `hotmart_*` de um card que já existe (o status da compra
+ * muda, e quem abre o card precisa ver), sem criar card e sem mexer na etapa.
+ */
+export const EVENTOS_QUE_MOVEM_O_CARD: ReadonlySet<string> = new Set([
+  "PURCHASE_APPROVED",
+  "PURCHASE_COMPLETE",
+]);
+
 export interface HotmartMapped extends MappedLead {
   externalId: string | null;
+  /**
+   * `true` só em `PURCHASE_APPROVED`/`PURCHASE_COMPLETE`
+   * (`EVENTOS_QUE_MOVEM_O_CARD`). `false` = o evento só atualiza os campos
+   * `hotmart_*` de um card que já existe.
+   */
+  compraAprovada: boolean;
 }
 
 /** Nome do comprador: o completo vence; sem ele, as partes declaradas. */
@@ -229,5 +250,8 @@ export function mapHotmartPayload(payload: unknown): HotmartMapped {
     // retry do Hotmart não abre um segundo. Sem transação não há identidade de
     // integração — e aí o reuso do card aberto (#3101) é quem decide.
     externalId: transacao ? `hotmart:${transacao}` : null,
+    compraAprovada: EVENTOS_QUE_MOVEM_O_CARD.has(
+      str(noCaminho(payload, CAMINHOS_DO_HOTMART.evento)) ?? "",
+    ),
   };
 }

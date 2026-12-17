@@ -653,6 +653,109 @@ describe("compra aprovada do Hotmart (#4901)", () => {
     expect(chamadas.at(-1)?.[1]?.rejectReason).toBe("sem_campo_mapeavel");
   });
 
+  /** O mesmo aviso, com outro evento e o status que o Hotmart manda junto. */
+  const eventoDoHotmart = (evento: string, status: string): Record<string, unknown> => {
+    const corpo = JSON.parse(JSON.stringify(COMPRA_DO_HOTMART)) as Record<string, unknown>;
+    corpo.event = evento;
+    ((corpo.data as Record<string, unknown>).purchase as Record<string, unknown>).status = status;
+    return corpo;
+  };
+
+  /** Algum INSERT em `contacts` ou `crm_leads` — o que um evento que não é venda não pode fazer. */
+  const inserts = () =>
+    h.banco.cadeias.filter(
+      (c) => (c.tabela === "contacts" || c.tabela === "crm_leads") && operacao(c) === "insert",
+    );
+
+  it("⭐ PURCHASE_REFUNDED no card aberto: atualiza só os campos hotmart_*, a etapa não muda", async () => {
+    // A fonte aponta para a etapa de ganho: se o reembolso movesse o card, ele
+    // iria para `stage-2`.
+    m.fonte = { ...FONTE, default_stage_id: "stage-2" };
+
+    const res = await enviar(eventoDoHotmart("PURCHASE_REFUNDED", "REFUNDED"));
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: { lead_id: CARD_DA_CONVERSA } });
+    expect(h.moverLead, "o reembolso moveu o card para a etapa da fonte").not.toHaveBeenCalled();
+    expect(h.criarLead).not.toHaveBeenCalled();
+    expect(inserts()).toHaveLength(0);
+    // Nem o `external_id` da transação é carimbado: senão a compra aprovada da
+    // mesma transação cairia no reenvio, que não move etapa.
+    expect(carimbos()).toHaveLength(0);
+    expect(h.atualizarLead).toHaveBeenCalledTimes(1);
+    expect(h.atualizarLead.mock.calls[0]?.[2]).toBe(CARD_DA_CONVERSA);
+    // Sem título: só os campos da compra.
+    expect(h.atualizarLead.mock.calls[0]?.[3]).toEqual({
+      custom_fields: {
+        hotmart_event: "PURCHASE_REFUNDED",
+        hotmart_transaction: "HP00000000000001",
+        hotmart_status: "REFUNDED",
+        hotmart_produto: "Curso de Exemplo",
+        hotmart_oferta: "n82b9jqz",
+        hotmart_preco: "150.6",
+        hotmart_moeda: "BRL",
+      },
+    });
+    expect(desfecho()).toBe("atualizado");
+  });
+
+  it("⭐ PURCHASE_REFUNDED da transação já carimbada (reenvio): só o status muda, a etapa não", async () => {
+    m.fonte = { ...FONTE, update_existing_lead_on_capture: true, default_stage_id: "stage-1" };
+    m.porExternalId = {
+      id: "lead-da-compra",
+      contact_id: "contato-1",
+      title: "Nome Antigo",
+      custom_fields: { hotmart_event: "PURCHASE_APPROVED", hotmart_status: "APPROVED" },
+      pipeline_id: "pipe-1",
+      stage_id: "stage-2",
+      source: "webhook",
+      webhook_source_id: "fonte-1",
+      external_id: "hotmart:HP00000000000001",
+    };
+
+    const res = await enviar(eventoDoHotmart("PURCHASE_REFUNDED", "REFUNDED"));
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: { lead_id: "lead-da-compra" } });
+    expect(h.moverLead).not.toHaveBeenCalled();
+    expect(h.criarLead).not.toHaveBeenCalled();
+    const patch = h.atualizarLead.mock.calls[0]?.[3] as Record<string, unknown>;
+    expect(patch.title, "o reembolso reescreveu o título do card").toBeUndefined();
+    expect(patch.custom_fields).toMatchObject({
+      hotmart_event: "PURCHASE_REFUNDED",
+      hotmart_status: "REFUNDED",
+    });
+  });
+
+  it("⭐ PURCHASE_OUT_OF_SHOPPING_CART sem card aberto: nenhum card, nenhum contato, recusa legível com 200", async () => {
+    m.cardAberto = null;
+    m.contato = null;
+
+    const res = await enviar(eventoDoHotmart("PURCHASE_OUT_OF_SHOPPING_CART", "OUT_OF_SHOPPING_CART"));
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: { lead_id: null } });
+    expect(h.criarLead, "carrinho abandonado criou card").not.toHaveBeenCalled();
+    expect(h.atualizarLead).not.toHaveBeenCalled();
+    expect(h.moverLead).not.toHaveBeenCalled();
+    expect(inserts(), "carrinho abandonado criou contato").toHaveLength(0);
+    const chamadas = h.registrar.mock.calls as unknown as Array<
+      [unknown, { outcome?: string; rejectReason?: string }]
+    >;
+    expect(chamadas.at(-1)?.[1]).toMatchObject({
+      outcome: "recusado",
+      rejectReason: "hotmart_evento_sem_card",
+    });
+  });
+
+  it("PURCHASE_COMPLETE continua movendo o card, como a compra aprovada", async () => {
+    m.fonte = { ...FONTE, default_stage_id: "stage-2" };
+
+    await enviar(eventoDoHotmart("PURCHASE_COMPLETE", "COMPLETE"));
+
+    expect(h.moverLead.mock.calls[0]?.[3]).toEqual({ to_stage_id: "stage-2" });
+  });
+
   it("o leitor do Hotmart não rouba a carga plana do caminho genérico", async () => {
     m.fonte = { ...FONTE, reuse_open_lead_on_capture: false };
     m.cardAberto = null;

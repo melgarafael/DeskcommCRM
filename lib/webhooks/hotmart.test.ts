@@ -39,6 +39,23 @@ describe("isHotmartPayload", () => {
     }
   });
 
+  it("só PURCHASE_APPROVED e PURCHASE_COMPLETE são compra aprovada (os que movem o card)", () => {
+    expect(mapHotmartPayload({ ...corpo(), event: "PURCHASE_APPROVED" }).compraAprovada).toBe(true);
+    expect(mapHotmartPayload({ ...corpo(), event: "PURCHASE_COMPLETE" }).compraAprovada).toBe(true);
+    for (const evento of [
+      "PURCHASE_OUT_OF_SHOPPING_CART",
+      "PURCHASE_BILLET_PRINTED",
+      "PURCHASE_CANCELED",
+      "PURCHASE_REFUNDED",
+      "PURCHASE_CHARGEBACK",
+      "PURCHASE_PROTEST",
+      "PURCHASE_DELAYED",
+      "PURCHASE_EXPIRED",
+    ]) {
+      expect(mapHotmartPayload({ ...corpo(), event: evento }).compraAprovada, evento).toBe(false);
+    }
+  });
+
   it("não captura payload de outra origem", () => {
     // O genérico (formulário plano, Zapier, n8n, o "Enviar lead de teste").
     expect(isHotmartPayload({ nome: "Ana", telefone: "11998765432", email: "ana@example.com" })).toBe(false);
