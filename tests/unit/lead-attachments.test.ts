@@ -237,7 +237,16 @@ describe("GET da mídia do anexo", () => {
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("https://storage.local/assinado");
     expect(res.headers.get("cache-control")).toBe("private, no-store");
-    expect(h.assinar).toHaveBeenCalledWith(CAMINHO, 60);
+    expect(h.assinar).toHaveBeenCalledWith(CAMINHO, 60, undefined);
+  });
+
+  it("tipo fora da lista de exibição em linha: o link sai como download", async () => {
+    h.db.crm_lead_attachments = [{ ...anexo(ANEXO, ORG, LEAD, CAMINHO), mime_type: "image/svg+xml" }];
+    const res = await GET_MIDIA(new NextRequest("http://localhost/x"), {
+      params: Promise.resolve({ id: LEAD, attachmentId: ANEXO }),
+    });
+    expect(res.status).toBe(302);
+    expect(h.assinar).toHaveBeenCalledWith(CAMINHO, 60, { download: true });
   });
 });
 

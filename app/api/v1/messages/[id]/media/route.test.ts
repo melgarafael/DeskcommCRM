@@ -223,29 +223,57 @@ describe("?baixar=1 sem nome original", () => {
 
 describe("sem ?baixar=1", () => {
   it("segue 302 sem `download`: o cartão abre o PDF em vez de baixá-lo", async () => {
-    MENSAGENS = [linha({ metadata: { media_filename: NOME } })];
+    MENSAGENS = [
+      linha({
+        media_mime: "application/pdf",
+        media_storage_path: `${ORG_ID}/conv/${MENSAGEM}.pdf`,
+        metadata: { media_filename: "Orcamento.pdf" },
+      }),
+    ];
 
     const res = await GET(new NextRequest(url()), PARAMS);
 
     expect(res.status).toBe(302);
     expect(ASSINATURAS[0]?.opcoes).toBeUndefined();
   });
+
+  it("a foto PNG também abre na aba", async () => {
+    MENSAGENS = [linha({ media_mime: "image/png", media_storage_path: `${ORG_ID}/conv/${MENSAGEM}.png` })];
+
+    await GET(new NextRequest(url()), PARAMS);
+
+    expect(ASSINATURAS[0]?.opcoes).toBeUndefined();
+  });
+
+  it.each(["image/svg+xml", "application/xml", "text/xml", null])(
+    "[DISCRIMINA] tipo %j fora da lista é baixado mesmo sem ?baixar=1, com o nome do botão",
+    async (mime) => {
+      MENSAGENS = [linha({ media_mime: mime, metadata: { media_filename: "anexo.svg" } })];
+
+      const res = await GET(new NextRequest(url()), PARAMS);
+
+      expect(res.status).toBe(302);
+      expect(ASSINATURAS[0]?.opcoes).toEqual({ download: "anexo.svg" });
+    },
+  );
 });
 
 describe("janela do worker (bytes ainda no canal)", () => {
-  function semBytes(metadata: Record<string, unknown>) {
+  function semBytes(
+    metadata: Record<string, unknown>,
+    mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    mimeDoCanal = mime,
+  ) {
     MENSAGENS = [
       linha({
         media_storage_path: null,
         media_url: "https://canal.test/media/abc",
+        media_mime: mime,
         metadata,
       }),
     ];
     vi.mocked(getAdapter).mockReturnValue({
-      fetchInboundMedia: async () => ({
-        buffer: Buffer.from("bytes-de-teste"),
-        mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      }),
+      fetchInboundMedia: async () => ({ buffer: Buffer.from("bytes-de-teste"), mime: mimeDoCanal }),
     } as never);
   }
 
@@ -271,11 +299,28 @@ describe("janela do worker (bytes ainda no canal)", () => {
   });
 
   it("sem ?baixar=1, o proxy segue sem Content-Disposition (o preview não vira download)", async () => {
-    semBytes({ media_filename: "Relatório Ção.xlsx" });
+    semBytes({ media_filename: "Orçamento.pdf" }, "application/pdf");
 
     const res = await GET(new NextRequest(url()), PARAMS);
 
     expect(res.headers.get("content-disposition")).toBeNull();
+  });
+
+  it("[DISCRIMINA] sem ?baixar=1, tipo fora da lista sai do proxy como anexo", async () => {
+    semBytes({ media_filename: "anexo.svg" }, "image/svg+xml");
+
+    const res = await GET(new NextRequest(url()), PARAMS);
+
+    expect(res.headers.get("content-disposition")).toContain('attachment; filename="anexo.svg"');
+  });
+
+  it("[DISCRIMINA] o tipo que o CANAL devolve também conta: linha diz png, canal entrega svg", async () => {
+    semBytes({}, "image/png", "image/svg+xml");
+
+    const res = await GET(new NextRequest(url()), PARAMS);
+
+    expect(res.headers.get("content-type")).toBe("image/svg+xml");
+    expect(res.headers.get("content-disposition")).toBe("attachment");
   });
 });
 
@@ -294,9 +339,9 @@ describe("o nome atravessa o SDK instalado sem codificação duplicada", () => {
     },
   });
 
-  function usarSdkReal(metadata: Record<string, unknown> | null) {
+  function usarSdkReal(metadata: Record<string, unknown> | null, mime?: string) {
     vi.mocked(createAdminClient).mockReturnValue({ storage: sdk.storage } as never);
-    MENSAGENS = [linha({ media_storage_path: caminho, metadata })];
+    MENSAGENS = [linha({ media_storage_path: caminho, metadata, ...(mime ? { media_mime: mime } : {}) })];
   }
 
   it.each(["arquivo.xlsx", "Relatório sintético.xlsx", "Planilha [100%] + final.xlsx"])(
@@ -313,7 +358,7 @@ describe("o nome atravessa o SDK instalado sem codificação duplicada", () => {
   );
 
   it("preview com nome conhecido continua sem parâmetro download", async () => {
-    usarSdkReal({ media_filename: "Relatório sintético.xlsx" });
+    usarSdkReal({ media_filename: "Relatório sintético.pdf" }, "application/pdf");
     const res = await GET(new NextRequest(url()), PARAMS);
     const destino = new URL(res.headers.get("location")!);
     expect(destino.searchParams.has("download")).toBe(false);
