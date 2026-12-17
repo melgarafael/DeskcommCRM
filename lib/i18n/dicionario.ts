@@ -25811,6 +25811,16 @@ export const DICIONARIO: Traducoes = {
   "Este é o texto mostrado na tela de pareamento. A versão aceita fica guardada na auditoria (SHA-256), então mudar o texto depois não altera o que alguém já aceitou.": { es: "Este es el texto que se muestra en la pantalla de emparejamiento. La versión aceptada queda guardada en la auditoría (SHA-256), así que cambiar el texto después no altera lo que alguien ya aceptó." },
   "Aceite do risco salvo.": { es: "Aceptación del riesgo guardada." },
   "Salvar aceite do risco": { es: "Guardar aceptación del riesgo" },
+  // Horário do agente por dia da semana (#6313).
+  "Início e fim valem para os dias sem horário próprio abaixo.": {
+    es: "Inicio y fin valen para los días sin horario propio aquí abajo.",
+  },
+  "Horário por dia da semana": { es: "Horario por día de la semana" },
+  "Mesmo horário em todos os dias": { es: "Mismo horario todos los días" },
+  "termina no dia seguinte": { es: "termina al día siguiente" },
+  "O agente só responde dentro da janela de resposta do número. Ela herda a janela de disparo (7h às 22h); para atender à noite ou no fim de semana, ajuste Conexões → Janela de resposta (horário local) para 0 e 24.": {
+    es: "El agente solo responde dentro de la ventana de respuesta del número. Esta hereda la ventana de envío (7h a 22h); para atender de noche o el fin de semana, ajusta Conexiones → Ventana de respuesta (horario local) a 0 y 24.",
+  },
 };
 
 /**
