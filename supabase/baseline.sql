@@ -103814,3 +103814,18 @@ $canal_de_sms$;
 
 notify pgrst, 'reload schema';
 
+-- ---- idempotência dos webhooks LGPD do Nuvemshop (migration 9742, issue #6446) ----
+-- Copiada da migration seção a seção. O DELETE que deduplica as linhas
+-- históricas de `webhook_events_log` é a parte de DADOS e fica só na cadeia:
+-- numa instalação nova a tabela nasce vazia, não há o que deduplicar — o
+-- par dedupe-antes-do-índice existe porque as linhas de reentrega já
+-- gravadas são exatamente o bug que o índice passa a rejeitar.
+create unique index if not exists uniq_webhook_events_log_nuvemshop
+  on public.webhook_events_log (organization_id, provider, event_type, external_id)
+  where provider = 'nuvemshop';
+
+comment on index uniq_webhook_events_log_nuvemshop is
+  'Idempotência dos webhooks LGPD do Nuvemshop (#6446): a reentrega é ack se a linha já está `processed`; `received`/`error` refaz o trabalho na mesma linha.';
+
+notify pgrst, 'reload schema';
+
