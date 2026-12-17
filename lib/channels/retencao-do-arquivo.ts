@@ -57,33 +57,20 @@
  * continua idempotente, continua limitado no tempo, e um empate de microssegundo
  * não é uma trava longa.
  *
- * ─── A ordem e o erro, na MESMA régua das podas irmãs (issue #1769) ─────────
+ * ─── O teto precisa ser aplicado à exclusão, não só à resposta ──────────────
  *
- * O segundo passo nasceu no molde antigo e ficou nele em dois pontos, ambos
- * medidos contra a poda irmã (`webhook_lead_captures`, consertada no #1721
- * logo depois de a casa corrigir a décima poda do `data-retention` no #1719):
+ * O conserto anterior (#1769) ordenou o DELETE antes de `.limit(lote)`, mas o
+ * limite do PostgREST limita a representação retornada e não o conjunto de
+ * linhas que o comando SQL apaga. Em produção, a consulta observada era um
+ * `DELETE ... WHERE received_at < $1` sem `LIMIT`, apesar de a rota pedir 500.
+ * Um lote atrasado podia, portanto, remover todas as linhas vencidas numa única
+ * transação e segurar a tabela de entrada de webhooks.
  *
- *   1. o DELETE ia `.limit(lote)` SEM `order`. O PostgREST 12.2 recusa isso
- *      com 400 PGRST109 (medido no v12.2.12 pelo mantenedor; com `order=id`
- *      volta 200) — e, aqui, a recusa virava `apagadas: 0`. Esta é a poda que
- *      segura o ESPAÇO: o arquivo medido é 468 MB de um banco de 545 MB, e
- *      `limit` sem `order` é a diferença entre ele deixar de crescer e ele
- *      continuar crescendo ~23 MB/dia contra o teto de 500 MB do plano
- *      gratuito. Onde o banco aceitasse, sem ordem o lote sai ARBITRÁRIO e
- *      a drenagem deixa de ser reproduzível.
- *   2. o erro do DELETE era ENGOLIDO (`logger.warn` + `apagadas: 0`). Na
- *      resposta do cron, "o banco recusou o DELETE" e "não havia nada
- *      vencido" eram a MESMA linha, e o único sinal vivia num log de
- *      contêiner atrás de um `curl -fsS` que joga tudo para /dev/null. Agora a
- *      falha SOBE, e quem chama (o handler do cron) a reporta pelos três
- *      canais das irmãs: `logger.error`, a linha `retention.sweep_run` com
- *      `falhou: true` e Sentry.
- *
- * O que NÃO mudou, e é deliberado: o PRIMEIRO passo (a busca) continua
- * devolvendo zero em vez de subir. A busca é idempotente e o lote volta a ser
- * escolhido na rodada seguinte de 5 em 5 minutos, enquanto o DELETE é a linha
- * que some para sempre — e é por isso que só a segunda falha é irreversível
- * o bastante para derrubar o 200.
+ * Agora a poda seleciona primeiro no máximo `lote` IDs e apaga só esses IDs,
+ * em grupos de até 100 para manter a URL abaixo do limite do gateway. A falha
+ * de qualquer etapa continua subindo para o handler, que a registra em log,
+ * auditoria e Sentry. O resultado informa quantas linhas foram apagadas mesmo
+ * se um grupo posterior falhar.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -92,6 +79,9 @@ import { RETENCAO_TETO_DIAS } from "@/lib/retencao/politica";
 
 /** Quantas linhas cada rodada esvazia. Ver o cabeçalho: lote pequeno é o ponto. */
 export const LOTE_PADRAO = 500;
+
+/** Limite por URL para excluir UUIDs sem ultrapassar o teto do gateway. */
+const LOTE_MAXIMO_DE_IDS_POR_DELETE = 100;
 
 export interface ResultadoDaPoda {
   /** Linhas que perderam o corpo nesta rodada. */
@@ -103,21 +93,17 @@ export interface ResultadoDaPoda {
 }
 
 /**
- * O DELETE das linhas velhas foi recusado, e o que o passo 1 já esvaziou vem
- * PRESO na exceção (issue #1769).
+ * A poda das linhas velhas falhou, e o que já foi concluído vem PRESO na
+ * exceção para o cron devolver um relatório parcial honesto.
  *
  * Por que uma classe e não um `Error` com uma propriedade ad hoc: quem chama
- * precisa distinguir "o DELETE foi recusado, e aqui está o que o passo 1
- * conseguiu" de "a chamada estourou em outro ponto" — e o `catch` do handler
- * tem de continuar devolvendo um relatório honesto nos dois casos, sem
- * inventar um `esvaziadas: 0` que nunca aconteceu. Um `name` ou uma
- * `instanceof` sobre um objeto ad hoc seria o mesmo contrato com menos régua:
- * o `instanceof` é o que impede uma exceção vinda de baixo (uma falha de
- * rede dentro do próprio `supabase-js`, por exemplo) de ser lida como se fosse
- * o banco recusando o DELETE.
+ * precisa distinguir "a poda falhou, e aqui está o que já conseguiu" de "a
+ * chamada estourou em outro ponto" — e o `catch` do handler tem de devolver
+ * um relatório parcial honesto. O `instanceof` também impede falha de outra
+ * operação de ser lida como erro desta poda.
  */
 export class ErroAoApagarLinhasVelhas extends Error {
-  /** O que a rodada JÁ tinha esvaziado antes de o DELETE ser recusado. */
+  /** O que a rodada já esvaziou e apagou antes da falha. */
   readonly parcial: ResultadoDaPoda;
 
   constructor(mensagem: string, parcial: ResultadoDaPoda) {
@@ -216,64 +202,61 @@ export async function podarArquivoDeWebhooks(
   // então o que se perde é o registro de que um evento existiu — aceitável
   // passados meses, e é o único jeito de a tabela não crescer para sempre em
   // número de linhas.
-  const { data: apagadasRows, error: erroDelete } = await admin
+  const corteDeExclusao = limiteEm(opcoes.diasParaApagar);
+  const { data: alvosParaExcluir, error: erroBuscaExclusao } = await admin
     .from("webhook_events_log")
-    .delete()
-    .lt("received_at", limiteEm(opcoes.diasParaApagar))
     .select("id")
-    // O `order` ANTES do `limit` (issue #1769), na MESMA coluna e na MESMA
-    // direção da poda irmã (`webhook_lead_captures`, #1721) e da décima poda do
-    // `data-retention`: `id` ASCENDENTE. Duas propriedades, e as duas
-    // importam.
-    //
-    // A PRIMEIRA é o que o PostgREST 12.2 exige: `limit` sem `order` num
-    // DELETE volta 400 PGRST109 (medido pelo mantenedor no v12.2.12), e sem
-    // esta linha esta poda nunca apaga nada em nenhum clone novo. Para esta
-    // tabela, cujo arquivo é 468 MB de um banco de 545 MB, isso é a diferença
-    // entre o banco deixar de crescer e ele continuar crescendo ~23 MB/dia sem
-    // teto — em silêncio, porque o erro vivia num `warn`.
-    //
-    // A SEGUNDA é a drenagem: sem ordem o banco devolve um subconjunto
-    // ARBITRÁRIO dentro de `lt(received_at, limite)`, então duas rodadas com o
-    // mesmo backlog não apagam as mesmas linhas e a sequência de lotes deixa
-    // de ser reproduzível. A coluna é `id` e não `received_at` pela mesma razão
-    // das irmãs: é a chave primária, logo a ordem é estável — `received_at`
-    // muda de valor conforme entra linha nova, e a ordem junto.
-    .order("id")
+    .lt("received_at", corteDeExclusao)
+    .order("id", { ascending: true })
     .limit(lote);
 
-  if (erroDelete) {
-    // A falha SOBE — o mesmo caminho de `podarHistoricoDeCaptacao`
-    // (`lib/webhooks/retencao-da-captacao.ts`, #1721) e de `drenar`
-    // (`app/api/v1/cron/data-retention/route.ts`, #1719). O `warn` que vivia
-    // aqui dizia a causa e devolvia `apagadas: 0`, que na resposta do cron é a
-    // MESMA linha de "não havia nada vencido": um banco que parou de aceitar o
-    // DELETE ficava indistinguível de um banco em dia, e o único sinal morava
-    // num log de contêiner atrás de um `curl -fsS` que joga tudo para
-    // /dev/null. O NOME da tabela vai na frente porque a mesma rodada tem uma
-    // poda irmã, e o operador precisa saber qual das duas falhou. E o que o
-    // PASSO 1 já esvaziou vai PRESO na exceção (`ErroAoApagarLinhasVelhas`),
-    // porque essa é a informação que o `catch` do handler não tem e não pode
-    // reconstruir: uma rodada que esvaziou 500 linhas e falhou ao apagar não
-    // é a mesma que uma que não fez nada, e reportar `esvaziadas: 0` na
-    // segunda seria inventar um número.
-    throw new ErroAoApagarLinhasVelhas(`webhook_events_log: ${erroDelete.message}`, {
+  if (erroBuscaExclusao) {
+    throw new ErroAoApagarLinhasVelhas(`webhook_events_log: ${erroBuscaExclusao.message}`, {
       esvaziadas,
       apagadas: 0,
-      // `temMais` olha o que a BUSCA escolheu, e não o que o DELETE apaga: a
-      // fila continua cheia de linhas que o passo 1 ainda tem que esvaziar, e
-      // quem chama usa este sinal para saber que a poda não chegou ao regime
-      // estável — o que, numa falha, é literalmente verdade.
-      temMais: linhas.length >= lote,
+      temMais: true,
     });
+  }
+
+  const idsParaExcluir = ((alvosParaExcluir ?? []) as { id: string }[]).map((row) => row.id);
+  let apagadas = 0;
+  for (let inicio = 0; inicio < idsParaExcluir.length; inicio += LOTE_MAXIMO_DE_IDS_POR_DELETE) {
+    const loteDeIds = idsParaExcluir.slice(inicio, inicio + LOTE_MAXIMO_DE_IDS_POR_DELETE);
+    const { data: apagadasRows, error: erroDelete } = await admin
+      .from("webhook_events_log")
+      .delete()
+      .in("id", loteDeIds)
+      .lt("received_at", corteDeExclusao)
+      .select("id");
+
+    if (erroDelete) {
+      // A falha SOBE — o mesmo caminho de `podarHistoricoDeCaptacao`
+      // (`lib/webhooks/retencao-da-captacao.ts`, #1721) e de `drenar`
+      // (`app/api/v1/cron/data-retention/route.ts`, #1719). O `warn` que vivia
+      // aqui dizia a causa e devolvia `apagadas: 0`, que na resposta do cron é a
+      // MESMA linha de "não havia nada vencido": um banco que parou de aceitar o
+      // DELETE ficava indistinguível de um banco em dia, e o único sinal morava
+      // num log de contêiner atrás de um `curl -fsS` que joga tudo para
+      // /dev/null. O NOME da tabela vai na frente porque a mesma rodada tem uma
+      // poda irmã, e o operador precisa saber qual das duas falhou. E o que o
+      // PASSO 1 já esvaziou vai PRESO na exceção (`ErroAoApagarLinhasVelhas`),
+      // porque essa é a informação que o `catch` do handler não tem e não pode
+      // reconstruir: uma rodada que esvaziou 500 linhas e falhou ao apagar não
+      // é a mesma que uma que não fez nada, e reportar `esvaziadas: 0` na
+      // segunda seria inventar um número.
+      throw new ErroAoApagarLinhasVelhas(`webhook_events_log: ${erroDelete.message}`, {
+        esvaziadas,
+        apagadas,
+        temMais: true,
+      });
+    }
+    apagadas += (apagadasRows ?? []).length;
   }
 
   return {
     esvaziadas,
-    apagadas: (apagadasRows ?? []).length,
-    // Lote cheio = ainda há fila. Quem chama pode usar isto para saber que a
-    // poda ainda não alcançou o estado estável — útil no primeiro dia, quando
-    // há 31 mil linhas atrasadas e a varredura leva várias rodadas.
-    temMais: linhas.length >= lote,
+    apagadas,
+    // A busca da segunda etapa limita a exclusão real desta rodada.
+    temMais: idsParaExcluir.length >= lote,
   };
 }
