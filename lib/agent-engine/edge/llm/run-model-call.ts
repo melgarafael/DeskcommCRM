@@ -275,6 +275,14 @@ const paramsSchema = z
     topP: z.number().optional(),
     topK: z.number().int().optional(),
     maxOutputTokens: z.number().int().positive().optional(),
+    /**
+     * Nível de raciocínio do Gemini — knob `settings.llm.params.thinkingLevel`,
+     * que o seam converte em `providerOptions.google.thinkingConfig.thinkingLevel`.
+     * `'minimal'` corta o "pensar antes de responder" (medição: 288 tokens in /
+     * 1 out custou 4 s — quase todo raciocínio). Vazio = o modelo raciocina no
+     * padrão do provedor, como sempre.
+     */
+    thinkingLevel: z.enum(['minimal', 'low', 'medium', 'high']).optional(),
   })
   .passthrough();
 
@@ -1083,7 +1091,7 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
   if (!parsedParams.success) {
     throw new Error('params inválidos em organizations.settings.llm.params — corrija a config da org');
   }
-  const { temperature, topP, topK, maxOutputTokens } = parsedParams.data;
+  const { temperature, topP, topK, maxOutputTokens, thinkingLevel } = parsedParams.data;
 
   // ═══ A CHAVE DA INSTALAÇÃO NÃO VAI PARA O ENDEREÇO DA EMPRESA ═══
   //
@@ -1438,6 +1446,14 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
       // derrubaria a classificação em todo turno. Entram com a medição deles.
       ...(input.reasoning !== undefined && PROVEDORES_COM_RACIOCINIO_NENHUM_MEDIDO.has(cfgUsada.provider)
         ? { reasoning: input.reasoning }
+        : {}),
+      // `thinkingLevel` da org (`settings.llm.params.thinkingLevel`) → o knob de
+      // raciocínio do Gemini. Só Google lê: `providerOptions.google.thinkingConfig`
+      // é o caminho nativo deste provedor no @ai-sdk/google v4. `cacheDaCauda`
+      // injeta `providerOptions` só na Anthropic, então nunca há colisão num
+      // pedido único — o `'google'` é o gate.
+      ...(cfgUsada.provider === 'google' && thinkingLevel
+        ? { providerOptions: { google: { thinkingConfig: { thinkingLevel } } } }
         : {}),
     });
   };
