@@ -200,12 +200,15 @@ describe("Mover para… no menu do card", () => {
     const janela = await screen.findByRole("dialog", { name: "Marcar como perdido" });
     expect(movesEnviados()).toHaveLength(0);
 
-    const motivo = janela.querySelector<HTMLInputElement>('input[type="radio"]')!;
+    const motivo = janela.querySelector<HTMLButtonElement>("button[data-motivo]")!;
     await user.click(motivo);
     await user.click(screen.getByRole("button", { name: "Confirmar" }));
 
     await waitFor(() => expect(movesEnviados()).toHaveLength(1));
-    expect(movesEnviados()[0]?.corpo).toMatchObject({ stage_id: "s-3", lost_reason: motivo.value });
+    expect(movesEnviados()[0]?.corpo).toMatchObject({
+      stage_id: "s-3",
+      lost_reason: motivo.dataset.motivo,
+    });
   });
 
   it("a recusa de campos obrigatórios que volta do menu abre a janela de campos", async () => {
@@ -299,7 +302,7 @@ describe("Mover para… no menu do card", () => {
     await abrirMenuDoMovido(user);
     await user.click(screen.getByRole("menuitem", { name: "Perdido" }));
     const janela = await screen.findByRole("dialog", { name: "Marcar como perdido" });
-    await user.click(janela.querySelector<HTMLInputElement>('input[type="radio"]')!);
+    await user.click(janela.querySelector<HTMLButtonElement>("button[data-motivo]")!);
     await user.click(screen.getByRole("button", { name: "Cancelar" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Marcar como perdido" })).toBeNull());
     expect(movesEnviados()).toHaveLength(0);
@@ -307,7 +310,11 @@ describe("Mover para… no menu do card", () => {
     await abrirMenuDoMovido(user, VISIVEL_NO_CONTATO);
     await user.click(screen.getByRole("menuitem", { name: "Perdido" }));
     const outra = await screen.findByRole("dialog", { name: "Marcar como perdido" });
-    expect(Array.from(outra.querySelectorAll<HTMLInputElement>('input[type="radio"]')).some((r) => r.checked)).toBe(false);
+    expect(
+      Array.from(outra.querySelectorAll<HTMLButtonElement>("button[data-motivo]")).some(
+        (b) => b.getAttribute("aria-pressed") === "true",
+      ),
+    ).toBe(false);
     expect((screen.getByRole("button", { name: "Confirmar" }) as HTMLButtonElement).disabled).toBe(true);
     expect(movesEnviados()).toHaveLength(0);
   });
@@ -332,7 +339,7 @@ describe("Mover para… no menu do card", () => {
     await abrirMenuDoMovido(user);
     await user.click(screen.getByRole("menuitem", { name: "Perdido" }));
     const janela = await screen.findByRole("dialog", { name: "Marcar como perdido" });
-    const motivo = janela.querySelector<HTMLInputElement>('input[type="radio"]')!;
+    const motivo = janela.querySelector<HTMLButtonElement>("button[data-motivo]")!;
     await user.click(motivo);
     await user.click(screen.getByRole("button", { name: "Confirmar" }));
 
@@ -341,10 +348,10 @@ describe("Mover para… no menu do card", () => {
     await user.click(screen.getByRole("button", { name: "Mover agora" }));
 
     await waitFor(() => expect(movesEnviados()).toHaveLength(2));
-    expect(movesEnviados()[0]?.corpo).toMatchObject({ lost_reason: motivo.value });
+    expect(movesEnviados()[0]?.corpo).toMatchObject({ lost_reason: motivo.dataset.motivo });
     expect(movesEnviados()[1]?.corpo).toMatchObject({
       stage_id: "s-3",
-      lost_reason: motivo.value,
+      lost_reason: motivo.dataset.motivo,
       custom_fields: { cpf: "123" },
     });
   });
