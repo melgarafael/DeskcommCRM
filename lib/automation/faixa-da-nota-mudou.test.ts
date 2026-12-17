@@ -37,6 +37,8 @@ interface EventoGravado {
   entityKind: string;
   entityId: string;
   payload: Record<string, unknown>;
+  metadata: Record<string, unknown>;
+  organizationId: string;
 }
 
 /**
@@ -88,12 +90,17 @@ function bancoComFaixa(inicial: ScoreBand | null) {
       faixa = valores[5] as ScoreBand;
       return { rows: [], rowCount: 1 };
     }
-    if (t.includes("insert into event_log")) {
+    if (t.includes("select public.emit_event")) {
+      // O evento sai pelo RPC do banco — nunca por `insert into event_log`
+      // direto — para o `emit_event` carimbar `service_origin` pelo par
+      // `(lead.score_band_changed, crm_lead)` em `fn_service_event_contact`.
       eventos.push({
-        eventType: valores[1] as string,
-        entityKind: valores[2] as string,
-        entityId: valores[3] as string,
-        payload: JSON.parse(valores[4] as string) as Record<string, unknown>,
+        eventType: valores[0] as string,
+        entityKind: valores[1] as string,
+        entityId: valores[2] as string,
+        payload: JSON.parse(valores[3] as string) as Record<string, unknown>,
+        metadata: JSON.parse(valores[4] as string) as Record<string, unknown>,
+        organizationId: valores[5] as string,
       });
       return { rows: [], rowCount: 1 };
     }
@@ -165,6 +172,10 @@ describe("gatilho da faixa da nota (#5354)", () => {
     expect(nasceu.payload.band_anterior).toBeNull();
     expect(nasceu.payload.band_nova).toBe(banco.faixaGravada());
     expect(typeof nasceu.payload.score).toBe("number");
+    // A emissão carrega a organização e metadata vazia: o carimbo da origem é
+    // do banco, não inventado aqui.
+    expect(nasceu.organizationId).toBe(ORG);
+    expect(nasceu.metadata).toEqual({});
 
     // Recálculo com os MESMOS sinais: a faixa lida agora é a que acabou de ser
     // gravada, então nada mudou — e nada é emitido.

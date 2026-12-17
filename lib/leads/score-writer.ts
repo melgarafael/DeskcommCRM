@@ -166,15 +166,23 @@ export async function recalculaScoreDoLead(
     score: calculado.score,
   });
   if (evento) {
+    // O evento sai pelo RPC do banco — `emit_event` resolve o contato pelo par
+    // `(tipo, entidade)` em `fn_service_event_contact` e carimba a origem do
+    // atendimento (`service_origin`) no instante da emissão. `insert into
+    // event_log` direto pulava esse carimbo, e a regra "virou quente →
+    // mandar WhatsApp" terminava `failed`/`service_boundary_stale` sem enviar
+    // nada. Fica ANTES de qualquer retorno do movimento do card (#5404/#5347):
+    // o evento descreve a mudança da faixa e não pode ser pulado por um
+    // retorno cedo daquela fatia.
     await db.query(
-      `insert into event_log (organization_id, event_type, entity_kind, entity_id, payload)
-       values ($1, $2, $3, $4, $5::jsonb)`,
+      `select public.emit_event($1, $2, $3, $4::jsonb, $5::jsonb, $6)`,
       [
-        organizationId,
         evento.eventType,
         evento.entityKind,
         evento.entityId,
         JSON.stringify(evento.payload),
+        JSON.stringify({}),
+        organizationId,
       ],
     );
   }

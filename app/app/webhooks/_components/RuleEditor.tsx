@@ -277,8 +277,9 @@ export const CURATED_FIELDS: Record<TriggerEvent, CuratedField[]> = {
   // condição seria a regra "só quando vira quente" escrita como
   // `band_nova = quente`, e isso pertence ao `trigger_config` da #5354 (filtro
   // da faixa de destino), não à lista de campos. Como condição valem os campos
-  // do negócio, hidratados no contexto como em qualquer gatilho de lead — a
-  // nota como condição é a #5355.
+  // do negócio, hidratados no contexto como em qualquer gatilho de lead. A
+  // nota como condição (#5355) é dos fluxos de follow-up (#5410), não das
+  // regras de automação: aqui ela ainda não está disponível.
   "lead.score_band_changed": LEAD_FIELDS,
   // #1749 — "negócio alterado". A condição própria do gatilho é "o campo X está
   // entre os nomes que a edição mudou"; os VALORES do negócio nunca viajam no

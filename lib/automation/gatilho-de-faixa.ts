@@ -17,12 +17,18 @@
  * o banco não registrou (ou o contrário). Aqui a decisão é uma função, testável
  * sem banco: faixa igual não é acontecimento; faixa diferente é.
  *
- * ═══ SEM MIGRATION ═══
+ * ═══ A EMISSÃO É DO BANCO (migration 9744) ═══
  *
- * `event_log` não tem CHECK de `event_type`; o tipo novo entra pela lista única
- * de gatilhos (`ENTIDADE_ESPERADA_POR_GATILHO`, em `lib/schemas/webhooks.ts`),
- * que é o que o motor, o dispatcher e a tela leem. Nada muda para quem não
- * criar regra com ele.
+ * `event_log` não tem CHECK de `event_type`, mas o tipo não é só uma linha na
+ * lista única de gatilhos (`ENTIDADE_ESPERADA_POR_GATILHO`, em
+ * `lib/schemas/webhooks.ts`): o escritor emite por `select public.emit_event`,
+ * e o banco resolve `(lead.score_band_changed, crm_lead)` em
+ * `fn_service_event_contact` para carimbar `service_origin`. Sem o par, o
+ * `emit_event` não carimba e `fn_service_event_origin` recusa com `PT409`
+ * (`service_event_origin_unsupported`): a ação de envio termina
+ * `failed`/`service_boundary_stale`. `lead.score_band_changed` também está na
+ * lista de tipos reservados ao servidor do `emit_event`; quem o emite é só o
+ * escritor da nota. `insert into event_log` direto pularia o carimbo.
  */
 import type { ScoreBand } from "@/lib/kanban/score-band";
 
