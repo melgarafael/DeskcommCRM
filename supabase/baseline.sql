@@ -95283,6 +95283,51 @@ alter table public.llm_calls
 comment on column public.llm_calls.motivo_da_queda is
   'Por que a chamada caiu na reserva da assinatura (limite_de_uso, token_expirado, sem_autorizacao, falha_do_provedor, erro_de_pedido, rede); nulo quando não houve queda.';
 
+-- ---- alcance do administrador por área (migration 9736, issue #6239) ----
+-- Espelho de supabase/migrations/20261216214514_9736_alcance_do_administrador_por_area.sql.
+-- `user_organizations.alcance` nulo = administrador completo (padrão, ninguém
+-- muda sozinho); lista = só as áreas de NAV_GROUPS que ele alcança. A recusa
+-- mora em `requireRole("admin", { area })` (`lib/auth/alcance.ts`) e a leitura
+-- fresca do vínculo é `fn_user_alcance_in_org(p_org)`, no molde de
+-- `fn_user_role_in_org`. Aditiva e idempotente; sem backfill.
+alter table public.user_organizations
+  add column if not exists alcance text[];
+
+comment on column public.user_organizations.alcance is
+  'Áreas do catálogo NAV_GROUPS que este administrador alcança. Nulo = administrador completo (padrão). Só vale para o papel admin.';
+
+do $alcance$
+begin
+  if not exists (
+    select 1 from pg_constraint
+     where conrelid = 'public.user_organizations'::regclass
+       and conname = 'user_organizations_alcance_check'
+  ) then
+    alter table public.user_organizations
+      add constraint user_organizations_alcance_check
+      check (
+        alcance is null
+        or (
+          alcance <@ array['atendimento','crm','ia','canais','analise','organizacao']::text[]
+          and array_position(alcance, null) is null
+        )
+      );
+  end if;
+end
+$alcance$;
+
+create or replace function public.fn_user_alcance_in_org(p_org uuid) returns text[]
+    language sql stable security definer
+    set search_path = 'public'
+    as $$
+  select alcance from public.user_organizations
+  where user_id = auth.uid() and organization_id = p_org and revoked_at is null
+  limit 1;
+$$;
+
+revoke execute on function public.fn_user_alcance_in_org(uuid) from public, anon;
+grant execute on function public.fn_user_alcance_in_org(uuid) to authenticated, service_role;
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria

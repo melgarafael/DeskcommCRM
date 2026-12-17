@@ -38,7 +38,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   if (supportDenied) return supportDenied;
 
   const requestId = randomUUID();
-  const authz = await requireRole("admin", { requestId, resource: "channels_official_webhook" });
+  const authz = await requireRole("admin", { area: "canais", requestId, resource: "channels_official_webhook" });
   if (!authz.ok) return authz.response;
   const orgId = authz.org.orgId;
 

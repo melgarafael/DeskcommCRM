@@ -54,7 +54,7 @@ function urlDeRecebimento(req: NextRequest, token: string): string {
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const requestId = randomUUID();
-  const authz = await requireRole("admin", { requestId, resource: "channels_sms" });
+  const authz = await requireRole("admin", { area: "canais", requestId, resource: "channels_sms" });
   if (!authz.ok) return authz.response;
 
   const admin = createAdminClient();
@@ -79,7 +79,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
   const requestId = randomUUID();
-  const authz = await requireRole("admin", { requestId, resource: "channels_sms" });
+  const authz = await requireRole("admin", { area: "canais", requestId, resource: "channels_sms" });
   if (!authz.ok) return authz.response;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const orgId = authz.org.orgId;

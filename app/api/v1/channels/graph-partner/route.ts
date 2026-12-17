@@ -60,7 +60,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   const requestId = randomUUID();
   if (!canalGraphParceiroLigado()) return naoExiste(requestId);
   // Conectar um canal move dinheiro e expõe a conta da empresa: decisão de dono.
-  const authz = await requireRole("admin", { requestId, resource: "channels_graph_partner" });
+  const authz = await requireRole("admin", { area: "canais", requestId, resource: "channels_graph_partner" });
   if (!authz.ok) return authz.response;
 
   const admin = createAdminClient();
@@ -98,7 +98,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   const requestId = randomUUID();
   if (!canalGraphParceiroLigado()) return naoExiste(requestId);
-  const authz = await requireRole("admin", { requestId, resource: "channels_graph_partner" });
+  const authz = await requireRole("admin", { area: "canais", requestId, resource: "channels_graph_partner" });
   if (!authz.ok) return authz.response;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const orgId = authz.org.orgId;
@@ -181,7 +181,7 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
 
   const requestId = randomUUID();
   if (!canalGraphParceiroLigado()) return naoExiste(requestId);
-  const authz = await requireRole("admin", { requestId, resource: "channels_graph_partner" });
+  const authz = await requireRole("admin", { area: "canais", requestId, resource: "channels_graph_partner" });
   if (!authz.ok) return authz.response;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const orgId = authz.org.orgId;
