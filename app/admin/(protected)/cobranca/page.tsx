@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { CopiarLinkDePagamento } from "@/components/admin/cobranca/CopiarLinkDePagamento";
 import { requirePlatformAdmin } from "@/lib/auth/requirePlatformAdmin";
 import { toleranciaDias } from "@/lib/cobranca/configuracao";
-import { relatorioDasIndicacoes } from "@/lib/cobranca/indicacao";
+import { diaNoFuso, relatorioDasIndicacoes, listarRepasses } from "@/lib/cobranca/indicacao";
 import { ROTULO_DO_ERRO, ROTULO_DO_ESTADO } from "@/lib/cobranca/rotulos";
 import { leituraAtrasada, lerVisaoGeral, montarChecklist } from "@/lib/cobranca/visao-geral";
 import type { ErroDeLeitura, EstadoDaAssinatura } from "@/lib/cobranca/vocabulario";
@@ -73,12 +73,13 @@ export default async function CobrancaPage({
   const paginaPedida = Math.max(1, Math.trunc(Number(paginaDaUrl)) || 1);
   const inicial: AbaDaCobranca = ABAS_DA_COBRANCA.find((a) => a === aba) ?? "visao-geral";
 
-  const [planos, clientes, visao, tolerancia, indicacoes] = await Promise.all([
+  const [planos, clientes, visao, tolerancia, indicacoes, repasses] = await Promise.all([
     admin.from("cobranca_planos").select(COLUNAS_DO_PLANO).order("nome"),
     lerClientesDaPagina(admin, paginaPedida, tamanho),
     lerVisaoGeral(admin),
     toleranciaDias(),
     relatorioDasIndicacoes(admin),
+    listarRepasses(admin),
   ]);
   if (planos.error || clientes.error) {
     throw new Error(`cobrança: leitura falhou (${planos.error?.code ?? clientes.error?.code})`);
@@ -90,6 +91,7 @@ export default async function CobrancaPage({
   const data = new Intl.DateTimeFormat(idioma, { dateStyle: "short" });
   const quando = (v: string | null) => (v ? data.format(new Date(v)) : "—");
   const agora = new Date();
+  const hoje = diaNoFuso(agora);
 
   const clientesDaTela =
     totalDeClientes === 0 ? (
@@ -165,6 +167,9 @@ export default async function CobrancaPage({
           indicacoes: (
             <IndicacoesDaCobranca
               indicacoes={indicacoes}
+              repasses={repasses}
+              hoje={hoje}
+              competenciaAtual={hoje.slice(0, 7)}
               base={env.NEXT_PUBLIC_APP_URL ?? ""}
               idioma={idioma}
             />

@@ -22,13 +22,18 @@
  *    0679). Teste grátis, atraso e cancelada aparecem na lista com zero — a
  *    pessoa vê a indicação dela sem o sistema prometer o que não entrou.
  *
- * 4. O PAGAMENTO DA COMISSÃO FICA FORA DO SISTEMA (decisão da issue): aqui se
- *    calcula e se mostra o "a receber", nunca se paga.
+ * 4. O PAGAMENTO DA COMISSÃO FICA FORA DO SISTEMA (decisão da #5618, item 4):
+ *    aqui se calcula e se mostra o "a receber", nunca se paga. A saída 2 da
+ *    #6464 acrescenta só o REGISTRO do repasse que o revendedor já fez
+ *    (`indicacao_repasses`, por indicadora e mês) — o sistema continua sem
+ *    mover dinheiro. Marcar o mês como pago é idempotente pela chave única e
+ *    alimenta o histórico e o total já repassado.
  *
  * Sem efeito colateral em quem não usa: sem código no cadastro, nada acontece.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { formatadorDeData } from "@/lib/cobranca/fuso";
 import { ehOperante, STATUS_OPERANTE } from "@/lib/organizacao/operante";
 import type { createAdminClient } from "@/lib/supabase/admin";
 
@@ -540,6 +545,223 @@ export async function relatorioDasIndicacoes(
       ),
       indicada: doNome(linha.id, linha.display_name, linha.created_by),
       comissao: linhasDaComissao([assinaturaDaCrua(linha)].filter((a): a is AssinaturaIndicada => a !== null))[0] ?? null,
+    };
+  });
+}
+
+/** Competência mensal (`YYYY-MM`) — o grão do repasse da comissão. */
+export const COMPETENCIA_REGEX = /^[0-9]{4}-(0[1-9]|1[0-2])$/;
+
+/** O mês civil (`YYYY-MM`) de um instante, no fuso da empresa (padrão São Paulo). */
+export function competenciaDe(data: Date = new Date(), fuso: string | null = null): string {
+  const partes = formatadorDeData("pt-BR", fuso, { year: "numeric", month: "2-digit" }).formatToParts(data);
+  const ano = partes.find((p) => p.type === "year")?.value ?? "";
+  const mes = partes.find((p) => p.type === "month")?.value ?? "";
+  return `${ano}-${mes}`;
+}
+
+/** O dia civil (`YYYY-MM-DD`) de um instante, no fuso da empresa. */
+export function diaNoFuso(data: Date = new Date(), fuso: string | null = null): string {
+  const partes = formatadorDeData("pt-BR", fuso, {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(data);
+  const ano = partes.find((p) => p.type === "year")?.value ?? "";
+  const mes = partes.find((p) => p.type === "month")?.value ?? "";
+  const dia = partes.find((p) => p.type === "day")?.value ?? "";
+  return `${ano}-${mes}-${dia}`;
+}
+
+/** Um repasse registrado: o revendedor pagou a comissão daquela indicadora naquele mês. */
+export interface RepasseDaIndicacao {
+  id: string;
+  indicadorOrganizationId: string;
+  /** `YYYY-MM`. */
+  competencia: string;
+  valorCents: number;
+  moeda: string;
+  /** `YYYY-MM-DD`, o dia em que o dinheiro saiu. */
+  pagoEm: string;
+  marcadoPor: string;
+  createdAt: string;
+}
+
+interface RepasseCru {
+  id?: string | null;
+  organization_id?: string | null;
+  competencia?: string | null;
+  valor_cents?: number | string | null;
+  moeda?: string | null;
+  pago_em?: string | null;
+  marcado_por?: string | null;
+  created_at?: string | null;
+}
+
+const COLUNAS_DO_REPASSE =
+  "id, organization_id, competencia, valor_cents, moeda, pago_em, marcado_por, created_at";
+
+function repasseDaLinha(cru: RepasseCru): RepasseDaIndicacao | null {
+  if (!cru.id || !cru.organization_id || !cru.competencia || !cru.pago_em || !cru.marcado_por) return null;
+  const valorCents = Number(cru.valor_cents);
+  if (!Number.isFinite(valorCents)) return null;
+  return {
+    id: cru.id,
+    indicadorOrganizationId: cru.organization_id,
+    competencia: cru.competencia,
+    valorCents,
+    moeda: cru.moeda ?? "BRL",
+    pagoEm: cru.pago_em,
+    marcadoPor: cru.marcado_por,
+    createdAt: cru.created_at ?? "",
+  };
+}
+
+/**
+ * Todos os repasses registrados, em ordem de leitura estável (`created_at`, `id`)
+ * por keyset até a página VAZIA — o mesmo corte do PostgREST que os relatórios
+ * acima usam (#6458). Falha de leitura devolve `null`.
+ */
+export async function listarRepasses(admin: SupabaseClient): Promise<RepasseDaIndicacao[] | null> {
+  const repasses: RepasseDaIndicacao[] = [];
+  let cursor: CursorDeLeitura | null = null;
+  for (;;) {
+    let consulta = admin.from("indicacao_repasses").select(COLUNAS_DO_REPASSE);
+    if (cursor) consulta = consulta.or(filtroDepoisDoCursor(cursor));
+    const { data, error } = await consulta
+      .order("created_at")
+      .order("id")
+      .limit(PAGINA_DO_POSTGREST);
+    if (error) return null;
+    const pagina = (data ?? []) as RepasseCru[];
+    if (pagina.length === 0) return repasses;
+    const ultima = pagina[pagina.length - 1]!;
+    const novo = { created_at: ultima.created_at ?? "", id: ultima.id ?? "" };
+    if (cursor && !avancou(cursor, novo)) return null;
+    cursor = novo;
+    for (const cru of pagina) {
+      const repasse = repasseDaLinha(cru);
+      if (repasse) repasses.push(repasse);
+    }
+  }
+}
+
+export type MotivoDaRecusaDeRepasse = "indicador_inexistente" | "falha_de_leitura" | "falha_de_escrita";
+
+export type ResultadoDoRepasse =
+  | { ok: true; repasse: RepasseDaIndicacao; jaExistia: boolean }
+  | { ok: false; motivo: MotivoDaRecusaDeRepasse };
+
+/**
+ * Marca a comissão de uma indicadora num mês como paga. A chave única
+ * `(organization_id, competencia)` decide quem chegou primeiro: se a
+ * linha já existe (inclusive numa corrida, pelo `23505`), devolve a gravada com
+ * `jaExistia: true` e NÃO reescreve valor nem data — o passado não muda.
+ */
+export async function registrarRepasse(
+  admin: SupabaseClient,
+  pedido: {
+    indicadorOrganizationId: string;
+    competencia: string;
+    valorCents: number;
+    moeda: string;
+    pagoEm: string;
+    marcadoPor: string;
+  },
+): Promise<ResultadoDoRepasse> {
+  const { data: indicadora, error: erroDaIndicadora } = await admin
+    .from("organizations")
+    .select("id")
+    .eq("id", pedido.indicadorOrganizationId)
+    .maybeSingle();
+  if (erroDaIndicadora) return { ok: false, motivo: "falha_de_leitura" };
+  if (!indicadora) return { ok: false, motivo: "indicador_inexistente" };
+
+  const { data: criado, error } = await admin
+    .from("indicacao_repasses")
+    .insert({
+      organization_id: pedido.indicadorOrganizationId,
+      competencia: pedido.competencia,
+      valor_cents: pedido.valorCents,
+      moeda: pedido.moeda,
+      pago_em: pedido.pagoEm,
+      marcado_por: pedido.marcadoPor,
+    })
+    .select(COLUNAS_DO_REPASSE)
+    .single();
+
+  if (error?.code === "23505") {
+    const { data: existente, error: erroDeLeitura } = await admin
+      .from("indicacao_repasses")
+      .select(COLUNAS_DO_REPASSE)
+      .eq("organization_id", pedido.indicadorOrganizationId)
+      .eq("competencia", pedido.competencia)
+      .maybeSingle();
+    if (erroDeLeitura) return { ok: false, motivo: "falha_de_leitura" };
+    const repasse = existente ? repasseDaLinha(existente as RepasseCru) : null;
+    if (!repasse) return { ok: false, motivo: "falha_de_leitura" };
+    return { ok: true, repasse, jaExistia: true };
+  }
+  if (error || !criado) return { ok: false, motivo: "falha_de_escrita" };
+  const repasse = repasseDaLinha(criado as RepasseCru);
+  if (!repasse) return { ok: false, motivo: "falha_de_escrita" };
+  return { ok: true, repasse, jaExistia: false };
+}
+
+export interface ResumoDoRepasse {
+  moeda: string;
+  valorCents: number;
+}
+
+/** Total já repassado, POR MOEDA: dólar não se soma com real. */
+export function totalPagoPorMoeda(repasses: readonly RepasseDaIndicacao[]): ResumoDoRepasse[] {
+  const porMoeda = new Map<string, number>();
+  for (const repasse of repasses) {
+    porMoeda.set(repasse.moeda, (porMoeda.get(repasse.moeda) ?? 0) + repasse.valorCents);
+  }
+  return [...porMoeda.entries()]
+    .map(([moeda, valorCents]) => ({ moeda, valorCents }))
+    .sort((a, b) => a.moeda.localeCompare(b.moeda));
+}
+
+export interface RepassesDaIndicadora {
+  indicadora: IndicadaDoRelatorio;
+  linhas: IndicacaoDaLista[];
+  /** A comissão que o retrato de agora diz a pagar neste mês, por moeda. */
+  aPagar: ResumoDaComissao[];
+  /** Os repasses já registrados, do mês mais recente para o mais antigo. */
+  repasses: RepasseDaIndicacao[];
+  totalPago: ResumoDoRepasse[];
+}
+
+/**
+ * Agrupa a lista da aba Indicações por indicadora, com o "a pagar neste mês"
+ * (retrato das assinaturas pagas de agora) e o histórico do que já foi
+ * repassado. A conta é PURA: quem lê o banco é a página.
+ */
+export function agruparPorIndicadora(
+  indicacoes: readonly IndicacaoDaLista[],
+  repasses: readonly RepasseDaIndicacao[],
+): RepassesDaIndicadora[] {
+  const grupos = new Map<string, IndicacaoDaLista[]>();
+  for (const linha of indicacoes) {
+    const atuais = grupos.get(linha.indicadora.id) ?? [];
+    atuais.push(linha);
+    grupos.set(linha.indicadora.id, atuais);
+  }
+  return [...grupos.entries()].map(([id, linhas]) => {
+    const comissoes = linhas
+      .map((linha) => linha.comissao)
+      .filter((comissao): comissao is LinhaDaComissao => comissao !== null);
+    const doIndicador = repasses
+      .filter((repasse) => repasse.indicadorOrganizationId === id)
+      .sort((a, b) => b.competencia.localeCompare(a.competencia) || b.createdAt.localeCompare(a.createdAt));
+    return {
+      indicadora: linhas[0]!.indicadora,
+      linhas,
+      aPagar: resumoDaComissao(comissoes),
+      repasses: doIndicador,
+      totalPago: totalPagoPorMoeda(doIndicador),
     };
   });
 }

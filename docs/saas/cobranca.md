@@ -278,7 +278,7 @@ comissão por isso. O link é de cada empresa-cliente, não da instalação: cad
 endereço, e quem se cadastra por ele nasce ligado a quem indicou.
 
 - **O link.** É `SEU-ENDERECO/signup?indica=CODIGO`, onde o código é `IND` mais 10 caracteres
-  derivados da empresa que indica. Não há nada a cadastrar nem tabela nova: o link sai do
+  derivados da empresa que indica. Não há nada a cadastrar nem tabela de links: o link sai do
   próprio cadastro da empresa (`lib/cobranca/indicacao.ts`, `linkDeIndicacao`) e aparece para
   ela em Configurações › Plano e cobrança, com a cobrança ligada. Quem indica repassa o link;
   quem chega por ele cria a conta no caminho de cadastro de sempre.
@@ -298,6 +298,14 @@ endereço, e quem se cadastra por ele nasce ligado a quem indicou.
   assinatura está paga e a comissão) fica na aba **Indicações** da área de cobrança, só para
   quem revende. Pagar é do revendedor, que confere ali antes de pagar. Cada indicação gravada
   também entra no registro de auditoria do cadastro (`tenant.created_by_signup`).
+- **O repasse feito fica registrado (#6464, saída 2).** Quando o revendedor paga, ele marca na
+  aba **Indicações** a indicadora e o mês como pagos, com valor, moeda e data (`indicacao_repasses`,
+  chave única por indicadora e competência). Repetir o mesmo mês não duplica nem reescreve o
+  valor: a primeira gravação manda. O painel separa o que está **a pagar neste mês** do que
+  já foi **pago neste mês** e mostra o histórico e o total já repassado por indicadora; cada
+  marcação nova entra na auditoria como `cobranca.indicacao_paga`. O sistema continua sem
+  mover dinheiro — a confirmação do indicador e o aviso na tela dele ficam para as saídas
+  seguintes da issue.
 
 Quem chega pelo link **criando a conta com o Google** não leva a indicação: o código não
 atravessa a ida e volta do provedor de login. Para valer, o cadastro tem de ser o de e-mail.

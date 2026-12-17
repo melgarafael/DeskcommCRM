@@ -1917,6 +1917,12 @@ export const AUDIT_ACTIONS = [
   // código de pareamento. Topo: ator, organização e a sessão de canal em
   // `resource_id`; metadata: o texto aceito e a versão (SHA-256) dele.
   "channel.qr_risk_accepted",
+  // #6464, saída 2 — o revendedor marcou a comissão de uma indicadora num mês
+  // como paga. Metadata: indicadora, competência (AAAA-MM), valor em centavos,
+  // moeda e dia do pagamento; o `resource_id` é o id da linha em
+  // `indicacao_repasses`. Só o caminho que CRIA a linha audita — repetir o
+  // mesmo mês devolve a existente sem duplicar.
+  "cobranca.indicacao_paga",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */
