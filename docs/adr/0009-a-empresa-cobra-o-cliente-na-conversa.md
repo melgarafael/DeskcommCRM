@@ -205,9 +205,11 @@ declarada, pelas razões abaixo:
 
 - a decisão de cobrar depende de ler a conversa, e o Operador não a lê; a proposta já fica com quem
   conversa pelo mesmo motivo;
-- o efeito tem volta: a cobrança enviada é cancelável até ser paga, e o pagamento é devolvível no
-  gateway. O que não tem volta é a mensagem, e ela só sai para pedido do próprio cliente, com preço
-  cadastrado, dentro de limites por contato e por dia;
+- o efeito tem volta: a cobrança enviada é cancelável até ser paga — no Asaas, cancelar apaga a
+  cobrança, mas o código já entregue pode continuar pagável (desenho, seção 15); o que entrar depois
+  vira "Pago — conferir" —, e o pagamento é devolvível no gateway. O que não tem volta é a mensagem,
+  e ela só sai para pedido do próprio cliente, com preço cadastrado, dentro de limites por contato e
+  por dia;
 - o que o modelo decide é **se** cobra e **o quê**; valor, pessoa, negócio e texto são do servidor;
 - no modo em que uma pessoa aprova as respostas, nenhuma cobrança nasce sem o clique dela.
 

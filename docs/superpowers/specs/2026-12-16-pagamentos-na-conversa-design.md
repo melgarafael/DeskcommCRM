@@ -2,7 +2,8 @@
 
 *16/12/2026. Pedido do dono no chat, com quatro decisões dele no mesmo dia (doc de decisão 524).
 Decisão estrutural na [ADR-0009](../../adr/0009-a-empresa-cobra-o-cliente-na-conversa.md). Código
-lido na `main` em `92cecc78cf`. Continua a #3509 (degrau 1, já na `main`) e a #4058.*
+lido na `main` em `92cecc78cf`. Continua a #3509 (degrau 1, já na `main`) e a #4058. Prova
+na conta de teste do Asaas em 17/12/2026 (seção 15).*
 
 > **Como ler.** As seções 1 a 5 dizem o que é e por quê. As seções 6 a 12 são o contrato do recurso
 > inteiro. A seção 13 corta a entrega e diz de quem é cada parte; a **13.1 diz exatamente o que
@@ -222,9 +223,12 @@ Regras:
   anterior não é apagada. A cobrança aponta para a conta que a criou (`gateway_id`), e toda
   conferência usa a credencial **daquela** conta, mesmo inativa.
 - **Identidade da conta no gateway.** A conexão guarda o identificador e o nome da conta **lidos na
-  API**, não digitados. A tela mostra "Conectado a: <nome da conta>". De qual leitura do Asaas eles
-  saem é pergunta da prova da seção 15; enquanto não houver resposta, a conexão guarda o que o
-  gateway der e a tela mostra os quatro últimos caracteres da chave.
+  API**, não digitados. A tela mostra "Conectado a: <nome da conta>". No Asaas, o identificador é o
+  `id` de `GET /v3/myAccount/status/` — na conta de teste, o mesmo valor de `account.id` nos avisos —
+  e o nome vem de `GET /v3/myAccount/commercialInfo/` (`companyName`; em conta de pessoa física ou
+  com nome fantasia, o campo certo fica aberto). Se o nome vier vazio, a tela mostra o identificador
+  abreviado e os quatro últimos caracteres da chave. Que outra chave da mesma conta devolve o mesmo
+  `id` ainda não foi medido (seção 15).
 - **Sessão não escreve nem lê segredo.** Toda escrita passa por rota do servidor (papel `admin`,
   suporte somente leitura, prova de segundo fator para quem tem, cifra, auditoria). As colunas
   cifradas não ficam ao alcance da sessão, nem cifradas: a tela lê uma projeção sem elas.
@@ -234,13 +238,21 @@ Regras:
   modo; conta aprovada; **chave Pix ativa** (sem ela o copia e cola da cobrança só vale até o fim do
   dia, e o diálogo oferece só o link); aviso registrado; endereço https público da instalação;
   limite diário de cobranças. A conferência periódica refaz o retrato.
-- **Aviso registrado por API**, com segredo **gerado pelo CRM** (ninguém digita). Se o gateway
+- **Aviso registrado por API**, com segredo **gerado pelo CRM** (ninguém digita). No Asaas, com
+  envio não sequencial: o CRM relê a cobrança e não depende de ordem, e na prova o sequencial ficou
+  atrás da própria fila (seção 15). A resposta do cadastro devolve o segredo: o adaptador não a
+  registra nem a repassa; a leitura posterior do aviso só diz que há segredo. Se o gateway
   recusar, a tela mostra o passo manual uma vez. O aviso é identificado pelo id que o gateway
   devolveu, nunca apagado por nome. Sem endereço https público, a tela avisa **antes do clique** e a
   conta fica "sem aviso": a conferência periódica segue funcionando.
 - **Trocar a chave da mesma conta** (chave vencida, girada): se a conta que responde é a mesma, a
-  credencial é trocada na própria conexão. É o conserto de "parou de funcionar" — o Asaas desabilita
-  chave parada há três meses.
+  credencial é trocada na própria conexão. A igualdade do identificador entre duas chaves da mesma
+  conta é premissa desta regra e ainda não foi medida; se falhar, a troca é tratada como "trocar de
+  conta", com a confirmação reforçada — o lado seguro (seção 15). É o conserto de "parou de
+  funcionar". Pela documentação, o Asaas desabilita a chave parada há três meses e a expira aos
+  seis; na prova, uma chave de outubro já era recusada em dezembro, por causa não apurada, e a
+  resposta não diz se a chave foi desabilitada, expirou ou foi excluída. A tela pede a chave nova
+  sem afirmar o motivo.
 - **Trocar de conta** é a ação que desviaria todo o dinheiro. Conta diferente da ativa: cria
   conexão nova; a antiga fica só para conferir as cobranças que nasceram nela; pede confirmação
   reforçada (segundo fator para quem tem **e** digitar o nome da conta nova, porque o segundo fator é
@@ -297,8 +309,9 @@ muda na Entrega 1.
 
 - `criando` (Entrega 1) — reservada antes de chamar o gateway. Recusa definitiva do gateway encerra
   a reserva na mesma requisição (`cancelada`); nova tentativa é chave nova. Resposta inconclusiva
-  fica `criando` e a conferência periódica resolve: achou no gateway pela referência → adota; não
-  achou depois da carência → `cancelada`.
+  fica `criando` e a conferência periódica resolve: achou uma no gateway pela referência → adota;
+  achou mais de uma (no Asaas a referência não é única — seção 15) → adota a mais antiga, apaga as
+  outras no gateway e avisa a equipe; não achou depois da carência → `cancelada`.
 - `a_conferir` (Entrega 1) — o dinheiro chegou e não bate. Na tela: **"Pago — conferir"**. Cala
   lembrete, fecha fluxo de follow-up, não dispara efeito automático, avisa a equipe.
 - `sugerida` (Entrega 4) — a IA sugeriu e espera uma pessoa. Nunca tocou o gateway; vence sozinha.
@@ -331,7 +344,9 @@ aviso):
 | estorno parcial | `paga` | `paga`, com o valor devolvido | — | "devolvido em parte" |
 
 "Pago" é a **soma** dos pagamentos aprovados cobrir o cobrado, e quem calcula é o adaptador.
-`expirada` só depois de o gateway confirmar que o instrumento morreu — nunca só pelo relógio do CRM.
+`expirada` só depois de o CRM apagar o instrumento no gateway — nunca só pelo relógio do CRM. No
+Asaas, apagar não prova que o código já entregue deixou de ser pagável (seção 15): pagamento que
+chegue depois cai em "Pago — conferir", motivo `fora_do_prazo`.
 O que uma entrega lê e ainda não trata **vira aviso à equipe com a cobrança apontada**; nada é
 descartado em silêncio.
 
@@ -344,8 +359,9 @@ negócio". A ferramenta da IA nunca recebe `lead_id`.
 1. **Pré-voo e reserva.** Antes de reservar: valida valor, mínimo do gateway, limites e canal, e
    pergunta ao adaptador se falta dado do pagador — "falta CPF" volta **sem** gastar reserva. Depois
    grava `criando` com a chave de idempotência e a `referencia`.
-2. **Gateway, fora de transação**, com teto de tempo. O Asaas não aceita chave de idempotência:
-   resposta inconclusiva **não** se repete às cegas; consulta-se pela referência antes.
+2. **Gateway, fora de transação**, com teto de tempo. O Asaas não aceita chave de idempotência
+   (medido: a mesma referência gera duas cobranças): resposta inconclusiva **não** se repete às
+   cegas; consulta-se pela referência antes.
 3. **Gravação** por compare-and-set: `pendente`, com link, código e `provedor_ref`. Daí saem
    atividade, auditoria e a entrega.
 
@@ -365,9 +381,10 @@ diz isso na linha "Quando pagar".
 ### 8.4 Peça 5 — o sinal
 
 **Aviso por conta.** A rota existente ganha um caminho novo, sem mudar o que já faz:
-`POST /api/v1/webhooks/pagamento/[provedor]` com o localizador da conta na query. (No cadastro de
-avisos, o código do outro eixo registra que o Asaas recusa um segundo aviso com a mesma URL e aceita
-a mesma URL com query diferente.) O segredo vai no cabeçalho do gateway; o localizador é um valor
+`POST /api/v1/webhooks/pagamento/[provedor]` com o localizador da conta na query. (Na conta de
+teste, em 17/12, o Asaas recusou um segundo cadastro com a mesma URL, os mesmos eventos e o mesmo
+tipo de envio, e aceitou a mesma URL com query diferente, que chega intacta em toda entrega —
+seção 15.) O segredo vai no cabeçalho do gateway; o localizador é um valor
 próprio da conexão, não é segredo, e continua valendo para a conexão antiga enquanto ela tiver
 cobrança aberta. Na ordem:
 
@@ -379,7 +396,11 @@ cobrança aberta. Na ordem:
 5. **casa antes de qualquer leitura**: procura a cobrança local daquela empresa pela pista. Não
    casou → 200 e nada mais (a conta da empresa tem pagamentos que o CRM não criou);
 6. deduplica por (conta, id do evento), com o mecanismo de idempotência da casa — sem tabela nova e
-   sem `webhook_events_log`;
+   sem `webhook_events_log`. O id é guardado inteiro: no Asaas ele é `evt_<…>&<número>`, e a parte
+   antes do `&` é igual para todo evento do mesmo tipo. Medido com dois avisos da mesma conta: cada
+   um recebeu um id diferente para o mesmo acontecimento, então o id não reconhece o mesmo
+   acontecimento entregue por dois avisos; que ele se repete na reentrega é lido, não medido
+   (seção 15);
 7. **tenta conferir na própria requisição**, com prazo curto; se o gateway demorar, emite um sinal
    interno e o consumidor confere (molde `cobrancaSinalHandler`), com teto de leituras por conta por
    minuto — o excedente fica para a conferência periódica;
@@ -394,12 +415,15 @@ compare-and-set. Só quem vence a escrita dispara efeito.
 
 **Conferência periódica** (cron próprio, que só audita quando há efeito):
 
-- relê cobranças pendentes de instrumento conciliável, com espaçamento que respeita a cota da conta;
+- relê cobranças pendentes de instrumento conciliável e, durante uma carência depois do
+  cancelamento, as canceladas — no Asaas, apagar não prova que o código já entregue morreu
+  (seção 15) —, com espaçamento que respeita a cota da conta;
 - resolve `criando` antiga;
-- refaz a prontidão da conta e lê se a fila de avisos está interrompida; conta que quebrou vira
+- refaz a prontidão da conta e lê se a fila de avisos está interrompida (no Asaas, `interrupted` e
+  `penalizedRequestsCount` da leitura do aviso pelo id); conta que quebrou vira
   aviso à equipe e faixa na tela, com o conserto;
-- a partir da Entrega 2: cancela no gateway o que passou de `valida_ate` e só então marca
-  `expirada`.
+- a partir da Entrega 2: apaga no gateway o que passou de `valida_ate`, só então marca `expirada`,
+  e segue relendo durante a carência das canceladas.
 
 **Níveis de prova.**
 
@@ -448,31 +472,41 @@ Um adaptador declara:
 
 Dado do pagador vai ao gateway e **não é gravado** no CRM.
 
-**Asaas (primeiro adaptador).** Lido na documentação em 16/12/2026 (seção 16).
+**Asaas (primeiro adaptador).** Lido na documentação em 16/12/2026 e, em parte, medido na conta de
+teste em 17/12 (seções 15 e 16).
 
 | Instrumento | Pede do pagador | Devolve | Conciliável | Entra |
 |---|---|---|---|---|
 | cobrança direta, **só Pix** | CPF ou CNPJ, uma vez por contato | link da fatura **e** copia e cola do mesmo título | sim, pela referência | Entrega 1 |
-| Pix avulso (QR estático com valor, validade e referência) | nada | só copia e cola | depois de pago, pela listagem filtrada pelo id do QR | Entrega 3, depois da prova da seção 15 |
-| link de pagamento | nada (o pagador preenche na página) | só link | não documentado | depois da prova |
+| Pix avulso (QR estático com valor, validade e referência) | nada | só copia e cola | depois de pago, pela listagem filtrada pelo id do QR (o filtro seleciona pelo campo; se o pagamento do QR gera a cobrança, aberto — seção 15) | Entrega 3; na conta de teste o Asaas, como instituição de quem paga, recusou valor diferente do QR — o lado recebedor e a conciliação ainda não foram medidos |
+| link de pagamento | nada (o pagador preenche na página) | só link | aberto: o parâmetro `paymentLink=` da listagem é ignorado; falta saber se a referência do link volta na cobrança gerada (seção 15) | depois de alguém preencher a página numa prova |
 
 O que o outro eixo já exercita do Asaas: criar, reler e apagar cobrança avulsa, ler o link da fatura
-e cadastrar o aviso. **Ninguém chamou ainda** o copia e cola da cobrança nem as leituras de
-prontidão; entram na prova da seção 15.
+e cadastrar o aviso. O copia e cola da cobrança e as leituras de prontidão foram exercitados
+na prova de 17/12, com uma chave de acesso completo; a permissão mínima ficou sem medir (seção 15).
 
 Regras do adaptador:
 
 - **Situações.** `RECEIVED`, `CONFIRMED` e `RECEIVED_IN_CASH` → pago; `PENDING` → pendente;
   `OVERDUE` → pendente, em atraso; estorno → aviso à equipe na Entrega 1 e estado próprio na 2;
-  contestação só existe com cartão, que não está na primeira versão; apagada → cancelada. Um pago que volta estornado tem de ser aceito: no Pix de conta pessoa
-  física, `CONFIRMED` pode ser bloqueio cautelar.
+  contestação só existe com cartão, que não está na primeira versão; `deleted: true` → cancelada,
+  lido **antes** da situação (a cobrança apagada continua `PENDING`; restaurada, volta com
+  `deleted: false` e a situação nova). A leitura curta (`/payments/{id}/status`) devolve 404 para
+  apagada e a busca pela referência não a devolve: reler sempre pelo id, na leitura completa. Um
+  pago que volta estornado tem de ser aceito: no Pix de conta pessoa física, `CONFIRMED` pode ser
+  bloqueio cautelar.
 - **Cadastro do pagador.** A cobrança direta exige um cliente no Asaas. O adaptador procura o que
   **o CRM criou** para aquele contato (pela referência externa); se não houver, cria com as
   notificações do Asaas desligadas (senão o cliente recebe tudo em dobro, e a empresa paga por
   envio). Não reaproveita cadastro que a empresa criou por fora: mexer nele mudaria as outras
-  integrações dela. Achado o cadastro, o CPF não é pedido de novo.
+  integrações dela. Achado o cadastro, o CPF não é pedido de novo. O Asaas aceita
+  cadastrar cliente sem documento e só recusa na cobrança: `faltaDoPagador` confere antes.
 - Criação sempre com uso único. Valor vai em reais e volta em centavos pelo adaptador. Link
   devolvido só se for https.
+- O Asaas dá a data do pagamento, sem hora. `pago_em` é a hora em que o CRM conferiu; quando quem
+  marcou foi a conferência periódica, o cartão mostra a data do gateway.
+- Erro do Asaas pode vir sem corpo (404 de cobrança inexistente): o código é opcional, e a tradução
+  de erro decide pelo status quando ele falta.
 
 **Transporte.** Base, autenticação, repetição e tradução de erro do Asaas são um comportamento só
 para os dois eixos; credencial, nome do aviso e tabelas, nunca. Como extrair ou duplicar é de quem
@@ -520,7 +554,7 @@ existe, avisa a tela. O cartão confere que a cobrança é daquela conversa.
 │ Enviada às 14:02 por Ana                     │
 │ [Copiar link]  [Cancelar]                    │
 └──────────────────────────────────────────────┘
-        … depois: Pago às 14:09 · conferido no Asaas
+        … depois: Pago · conferido no Asaas às 14:09
 ```
 
 **Porta da pessoa (Entrega 1).** Sai na hora, pela porta de saída de mensagens, em nome de quem
@@ -684,7 +718,7 @@ e resolver "a conferir", gerente.
 | Que atividade eu emito? | auditoria `pagamento.*`; tipos de atividade para cobrança enviada, paga, a conferir, cancelada, expirada, devolvida; eventos reservados |
 | Onde apareço na tela? | cartão no fio; linha do tempo do negócio; seção Cobranças; Pagamentos de clientes |
 | Por qual porta? | entradas em `lib/navigation/catalogo.ts` com `modulo:`; o módulo deixa de ser "fora do menu" |
-| Mecanismo anti-morte | toda cobrança aberta tem prazo e fim (paga, cancelada, ou expirada no gateway); `criando`, "a conferir" e `sugerida` têm dono, aviso e prazo |
+| Mecanismo anti-morte | toda cobrança aberta tem prazo e fim no CRM (paga, cancelada ou expirada); o pagamento que chega depois do fim tem desfecho próprio (`a_conferir`, `fora_do_prazo`); `criando`, "a conferir" e `sugerida` têm dono, aviso e prazo |
 | Onde se configura? | Receber pagamentos; falta de conta, de chave Pix ou de aviso vira linha na lista de prontidão, faixa na tela e aviso à equipe |
 | Continuidade IA↔humano | IA → humano: cobrança sugerida, com valor e descrição. Humano → IA: bloco "cobranças deste contato" no contexto do turno |
 | Laço de retorno | abaixo |
@@ -723,7 +757,7 @@ conta de teste do gateway (e, onde passa pelo agente, em par: pela tela e pela f
 
 | # | O que a pessoa passa a ver | De quem |
 |---|---|---|
-| 0 | Código Pix sai sem o nome do atendente, de qualquer origem (#6441) · prova do Asaas em conta de teste (seção 15) | nossa |
+| 0 | Código Pix sai sem o nome do atendente, de qualquer origem (#6441) · prova do Asaas em conta de teste: primeira rodada em 17/12 (seção 15); a segunda (outra chave, outro pagador, conta sem chave Pix, página do link) sem data | nossa |
 | **1** | **"Cobrei pela conversa e o sistema marcou pago"**: conectar o Asaas, lista de prontidão, Cobrar por Pix, link e código entregues, cartão no fio, cancelar, "Pago — conferir", aviso à equipe, lista simples | **@webtecnica** — ou nossa, se preferir (13.1) |
 | 2 | **O depois**: baixa manual, resolver "a conferir", expirar sozinha, devolvido, venda registrada, seção Cobranças, reenviar | nossa (ou de quem fizer a 1, se quiser seguir) |
 | 3 | **Pix sem pedir CPF** (Pix avulso do Asaas), assim que a prova fechar · **Pix com a chave da empresa** (confirmação manual) | nossa |
@@ -750,7 +784,7 @@ delas é o esqueleto.
 | Conta (8.2) | conectar, trocar a chave, **trocar de conta com a confirmação reforçada**, desconectar, prontidão, aviso por API, modo de teste, auditoria | — |
 | Colunas e estados (8.3) | as marcadas "1"; estados `criando` e `a_conferir` | `valida_ate`, `venda_registrada_id`; nada de `estornada` e `expirada` escritas |
 | Desfechos (8.3) | pago; a maior; a menor; completou; fora do prazo (em cancelada); em dobro. Estorno lido → **aviso à equipe**, linha intacta | estorno como estado, estorno parcial |
-| Conferência periódica (8.4) | reler pendentes; resolver `criando`; refazer a prontidão | expirar no gateway |
+| Conferência periódica (8.4) | reler pendentes e as canceladas dentro da carência; resolver `criando`; refazer a prontidão | expirar no gateway |
 | Limites (8.3) | mínimo do gateway; cobranças abertas por contato | por dia |
 | Cartão e lista (10, 12.1) | situação ao vivo; Copiar link, Copiar código e **Cancelar**, no cartão e em cada linha da lista | Reenviar, vincular ao negócio |
 | Eventos (8.4) | `pagamento.pago`, `pagamento.a_conferir`, `pagamento.cancelado` | `pagamento.expirado`, `pagamento.estornado` (o `link_enviado` é da Entrega 6) |
@@ -795,13 +829,22 @@ nome no fragmento da versão).
 consumidor, peça só com quem a usa) fazem da Entrega 1 **uma unidade só para mesclar**. Pode ser
 revisada em pilha e entra junta.
 
-**Do que depende.** De duas coisas nossas, e nenhuma tem data ainda:
+**Do que depende.** De duas coisas nossas: a regra do código Pix sem assinatura (Entrega 0), para o
+aceite 2, ainda sem data de entrada; e a prova da seção 15, que rodou em 17/12 com parte aberta. As
+três respostas que podiam ajustar este contrato chegaram, e nenhuma o contradisse:
 
-- a regra do código Pix sem assinatura (Entrega 0), para o aceite 2;
-- três respostas da prova da seção 15, que podem ajustar este contrato: (1) quando o copia e cola da
-  cobrança fica disponível → o instrumento e a entrega do código; (2) de onde sai a identidade da
-  conta → "Conectado a", trocar a chave × trocar de conta, e o aceite 13; (3) se as leituras de
-  prontidão respondem como a documentação diz → a lista de prontidão e o aceite 1.
+- (1) o copia e cola veio na leitura seguinte à criação nas 23 cobranças lidas assim, em conta de
+  teste com chave Pix → o instrumento e a entrega do código ficam como estão. Sem chave Pix (o caso
+  do aceite 1) e em produção, continua só lido;
+- (2) a identidade sai das duas leituras da seção 8.2 → "Conectado a" e o aceite 13. A igualdade do
+  identificador entre chaves diferentes da mesma conta ficou sem medir; se falhar, falha para o
+  lado seguro;
+- (3) as leituras de prontidão respondem como a documentação diz, com chave de acesso completo → a
+  lista de prontidão e o aceite 1. A permissão mínima ficou sem medir.
+
+A prova acrescentou ao contrato duas regras pequenas, que não mexem em tabela, estado, rota nem
+aceite: a conferência periódica relê também as canceladas durante uma carência, e o diálogo de
+Cancelar avisa que o código já enviado ainda pode ser pago (seções 8.4 e 15).
 
 Dá para construir antes disso tudo o que não fala com o gateway: a tabela e a LGPD, o serviço com o
 adaptador atrás de um dublê, o diálogo, o cartão, a lista, a rota de aviso e a conferência periódica.
@@ -818,7 +861,7 @@ Se uma resposta mudar o contrato depois de alguém ter construído por ele, o re
 | 5 | Aviso derrubado de propósito: a conferência periódica marca pago | nós |
 | 6 | Canal que não pode enviar: o diálogo diz por quê **antes** de criar; "criar sem enviar" mostra link e código, e a cobrança aparece na lista, onde dá para copiar e cancelar | teste do PR e nós |
 | 7 | Duplo clique e repetição com a mesma chave: uma cobrança só. Resposta inconclusiva do gateway: fica "criando", a conferência periódica adota ou cancela, e a equipe é avisada | teste do PR |
-| 8 | Valor lido menor que o cobrado: "Pago — conferir", sem fechar negócio. Cancelar: some do gateway e o cartão diz "Cancelada" | teste do PR e nós |
+| 8 | Valor lido menor que o cobrado: "Pago — conferir", sem fechar negócio. Cancelar: a cobrança é apagada no gateway e o cartão diz "Cancelada"; o diálogo avisa que o código já enviado ainda pode ser pago e que, se for, a cobrança volta como "Pago — conferir" | teste do PR e nós |
 | 9 | Segunda empresa na mesma instalação: não vê conta, cobrança nem aviso da primeira | teste de isolamento do PR |
 | 10 | Módulo ligado **sem** conta conectada: o registro manual e o aviso por recebimento funcionam como na 1.106.0 | os casos de teste que já existem continuam valendo (mudam só para acomodar as colunas novas) |
 | 11 | Módulo desligado: nenhuma tela, rota de criação ou item de menu | teste do PR |
@@ -843,42 +886,222 @@ Registrado na ADR-0009. Em resumo:
 | spec 16 (três papéis do agente) | o papel que conversa não tem ferramenta de escrita | exceção declarada: a decisão de cobrar fica com quem lê a conversa, como já é com a proposta |
 | assinatura de mensagens (#2066) | toda mensagem de pessoa e de IA leva o nome | menos a que é um código Pix válido — em toda instalação |
 
-## 15. Prova antes de construir o que depende dela
+## 15. Prova na conta de teste do Asaas (17/12/2026)
 
-Nada foi executado contra o Asaas ainda. Uma prova responde as perguntas abaixo, com data. A conta
-de teste responde a maioria; o que ela não responder (a segunda metade da 4 e a 8, por exemplo) fica
-marcado como aberto:
+A prova rodou em 17/12/2026 na conta de teste (sandbox) do Asaas, por API, com uma chave de acesso
+completo: 27 cobranças criadas, 25 pagamentos simulados e 114 entregas de aviso, recebidas por dois
+avisos cadastrados na mesma conta — um com envio sequencial (o Asaas entrega um evento por vez, em
+ordem) e um com envio não sequencial. **Tudo o que segue é comportamento do ambiente de teste**, em
+que nenhuma instituição é acionada e o pagamento é simulado por uma chamada. O que não se pode levar
+à produção está dito em cada resposta e no fim da seção.
 
-1. **Cobrança direta só Pix**: o copia e cola fica disponível logo depois da criação? O que volta em
-   conta sem chave Pix?
-2. **Identidade da conta**: de qual leitura saem um identificador estável e o nome da conta?
-3. **Prontidão**: as leituras de situação cadastral, chaves Pix e limite diário respondem como a
-   documentação diz, com a permissão mínima de chave?
-4. **Pix avulso**: a listagem filtrada pelo id do QR devolve a cobrança gerada? O pagador consegue
-   alterar o valor de um QR com valor?
-5. **Link de pagamento**: a referência volta no pagamento gerado? (Sem isso não há conferência por
-   consulta.) Uso único conta cobrança gerada ou cobrança paga?
-6. Apagar uma cobrança já paga e ainda não compensada faz o quê?
-7. Dois avisos registrados na mesma conta recebem o mesmo id de evento?
-8. Leitura periódica mantém a chave "em uso"?
-9. Em quantos segundos o aviso chega depois do pagamento simulado?
+**As nove perguntas**
 
-As perguntas 1 a 3 podem ajustar a Entrega 1 (a seção 13.1 diz o que cada uma toca); a 4 decide a
-Entrega 3. A prova é nossa e ainda não tem data; quem tiver conta de teste pode rodar, e o resultado
-entra nesta seção.
+1. **Cobrança direta só Pix: o copia e cola fica disponível logo depois da criação?** Nas 23
+   cobranças lidas imediatamente depois de criar, o código veio na primeira tentativa; a resposta
+   chegou entre 0,4 e 0,8 s depois de a criação responder. (23 em 23 não exclui falha rara, e todas
+   são da mesma conta, com chave Pix: a releitura com espera continua no desenho.) Conferido em uma
+   delas: o código começa por `000201`, o CRC confere, a validação de código Pix do produto
+   (`ehCodigoPix`) o aceita, reler devolve o mesmo código, e o decodificador do Asaas
+   (`POST /v3/pix/qrCodes/decode`, que só lê o código e não paga) o lê como pagável. Com chave Pix
+   na conta, o campo `expirationDate` devolve o vencimento mais 12 meses — acompanha o vencimento,
+   não a criação. É a leitura do campo; a prova não esperou código nenhum vencer. Na criação,
+   `pixTransaction` vem nulo e `pixQrCodeId` não vem; os dois aparecem preenchidos depois do
+   pagamento. Nas duas vezes medidas, a busca pela referência já achou a cobrança na chamada
+   seguinte à criação; o filtro não casa por prefixo (os 24 primeiros caracteres de uma referência
+   de 25 não acham nada).
+   *Aberto:* o que volta em conta **sem** chave Pix — a conta de teste já tinha chave, então isso
+   continua sendo leitura de documentação; e o tempo em produção.
+2. **Identidade da conta.** O identificador sai de `GET /v3/myAccount/status/`, campo `id`. É o
+   mesmo valor que chegou em `account.id` nas 114 entregas (um valor só), e veio igual no começo e
+   no fim de uma sessão de 17 minutos, com uma chave só. O nome sai de
+   `GET /v3/myAccount/commercialInfo/`: na conta de teste, pessoa jurídica, `name` e `companyName`
+   vieram iguais e `tradingName` não veio. `account.ownerId` veio nulo, como a documentação descreve
+   para conta que não é subconta. `GET /v3/wallets/` devolve outro identificador, o da carteira: não
+   serve de identidade da conta.
+   *Aberto:* se **outra chave da mesma conta** devolve o mesmo `id` — é disso que "trocar a chave" ×
+   "trocar de conta" depende (seção 8.2), e não foi medido; estabilidade ao longo do tempo; qual
+   campo de nome usar em conta de pessoa física ou com nome fantasia.
+3. **Prontidão.** As três leituras responderam como a documentação descreve:
+   `GET /v3/myAccount/status/` (quatro situações mais o `id`), `GET /v3/pix/addressKeys` (lista
+   paginada; os filtros `status` e `statusList` têm efeito, conferido com um valor que devolve zero)
+   e `GET /v3/payments/limits` (`creation.daily` com `limit`, `used`, `wasReached`).
+   *Aberto:* **com a permissão mínima** — não houve chave restrita na sessão. A documentação não
+   publica um conjunto mínimo; somando a permissão que ela anota em cada chamada da Entrega 1, ele
+   seria: clientes, cobranças e avisos com leitura e escrita; informações da conta e chaves Pix só
+   leitura. Que o painel aceite exatamente essa combinação também não foi medido. Abertos ainda:
+   conta não aprovada, e o número do limite diário, que no ambiente de teste é configuração do
+   próprio ambiente.
+4. **Pix avulso (QR estático com valor).** *Aberto, com medidas parciais.* Medido na conta de teste,
+   pagando pela API com a própria conta: o Asaas, como instituição de quem paga, recusou pagar um QR
+   de R$ 5,00 com R$ 6,00 e com R$ 4,00 (`400 invalid_action`, "O valor deste QR Code não pode ser
+   alterado"), a mesma regra que o decodificador anuncia em `canBePaidWithDifferentValue: false`. O
+   controle ficou pela metade: o pagamento com o valor exato, feito em outro QR, foi aceito pela API
+   e parou esperando aprovação manual no painel (`AWAITING_CRITICAL_ACTION_AUTHORIZATION`), sem
+   concluir — o saldo da conta pagadora caiu os R$ 5,00 e assim ficou enquanto a transação esteve
+   parada. Lido: o Banco Central obriga o banco de quem paga a não permitir a alteração (Requisitos
+   Mínimos para a Experiência do Usuário, versão 7.3, QR Code estático, item 03). O código do QR
+   traz o valor no campo 54, o identificador da transação (campo 62, subcampo 05) é o próprio id do
+   QR, e a validação do produto o aceita. O código não carrega a validade pedida na criação (o
+   decodificador devolve `expirationDate` nulo), e um QR apagado continuou decodificando como
+   pagável: validade, uso único e remoção são aplicados pelo Asaas no recebimento, e isso não foi
+   medido. O filtro `pixQrCodeId=` de `GET /v3/payments` seleciona pelo campo: devolveu zero com o
+   id do QR antes de qualquer pagamento e com um id inexistente, numa conta com 31 cobranças, e
+   devolveu exatamente uma quando recebeu o `pixQrCodeId` de uma cobrança paga no simulador.
+   *Aberto:* **se o pagamento de um QR avulso gera a cobrança que essa listagem devolve** — nenhum
+   pagamento de QR chegou ao fim; o que o Asaas, como recebedor, faz se chegar um Pix de valor
+   diferente; e o aplicativo de outro banco. A Entrega 3 continua dependendo disso, e o desenho
+   continua conferindo o valor lido no gateway.
+5. **Link de pagamento.** *Aberto.* A página do link tem verificação anti-robô, então o
+   preenchimento como pagador tem de ser feito por uma pessoa, e não foi. O que se mediu sem
+   preencher: criar o link não devolve o campo `limit`; abrir a página não gera cobrança (só soma
+   uma visualização); o parâmetro `paymentLink=` em `GET /v3/payments`, que a documentação não
+   lista, é **ignorado** — devolve todas as cobranças da conta, com o id certo ou com um id
+   inexistente. Continuam sem resposta: se a referência do link volta na cobrança gerada (é o que
+   decide a conferência por consulta), e se uso único conta cobrança gerada ou paga.
+6. **Apagar uma cobrança já paga.** Em `RECEIVED` (recebimento simulado) o Asaas recusa:
+   `400 invalid_action`, "Só é possível remover cobranças pendentes ou vencidas". Nada muda:
+   situação, saldo, e nenhuma entrega de aviso.
+   *Aberto:* o estado da pergunta, paga e ainda não compensada (`CONFIRMED`), não foi alcançado — no
+   ambiente de teste o pagamento simulado de Pix e de boleto vai direto a `RECEIVED`, e o caminho
+   por cartão pede e-mail e telefone do titular, que esta prova não preencheu. A mensagem do erro
+   enuncia a regra, mas para `CONFIRMED` ela não foi medida.
+7. **Dois avisos registrados na mesma conta recebem o mesmo id de evento?** **Não, no par medido**
+   (um aviso sequencial e um não sequencial). Em 57 pares comparados — o mesmo evento da mesma
+   cobrança entregue pelos dois avisos —, o id nunca foi igual. O id tem a forma
+   `evt_<MD5 do nome do evento>&<número>`: a primeira parte é igual para todo evento daquele tipo, e
+   o número é que distingue — e ele foi diferente em cada aviso (diferença de 1 a 4 entre os dois).
+   Consequência: o id identifica a entrega daquele aviso, não o acontecimento. A deduplicação da
+   seção 8.4 continua por (conta, id inteiro): quem guardar só a parte antes do `&` trata todos os
+   eventos do mesmo tipo como um só. Se dois avisos da mesma conta apontarem para o CRM, as duas
+   entregas passam pela deduplicação, e quem impede o efeito em dobro é a escrita por
+   compare-and-set.
+   *Aberto:* que a produção numera igual; dois avisos do mesmo tipo de envio; e o id na reentrega —
+   que ele se repete é da documentação, e nenhuma entrega se repetiu nesta sessão.
+8. **Leitura periódica mantém a chave "em uso"?** *Aberto, e não se fecha numa sessão.* A
+   documentação não define o que conta como uso; o ciclo é de três meses (desabilita) e seis
+   (expira). Medido de passagem, antes da prova: a chave de teste de outubro da mesma conta foi
+   recusada com `401 invalid_access_token`. Não apuramos por quê, e de outubro a dezembro são menos
+   de três meses — não é uma observação do ciclo documentado. A documentação usa o mesmo código para
+   chave desabilitada, expirada ou excluída: pela resposta não dá para saber qual é. Os eventos
+   `ACCESS_TOKEN_*` foram aceitos no cadastro do aviso; nenhum chegou durante a sessão.
+9. **Em quantos segundos o aviso chega depois do pagamento simulado?** Em 15 pagamentos espaçados,
+   cada um feito só depois de as duas entregas de criação terem chegado, a entrega do pagamento
+   chegou entre 1,8 e 5,5 s depois de a chamada do pagamento responder, com mediana de 3,2 s (aviso
+   sequencial), e entre 1,9 e 6,2 s, mediana 3,4 s (não sequencial). Contado do envio da chamada,
+   some 0,5 a 0,8 s. É o melhor caso: nos quatro pagamentos feitos fora da série, cada um logo
+   depois de outro evento da mesma cobrança, a entrega levou de 3,7 a 11,7 s. Esses números incluem
+   o caminho até o receptor de teste: um POST da máquina da prova pelo mesmo endereço público levava
+   de 0,7 a 1,4 s para chegar nas calibragens feitas antes e depois da série, e de 0,7 a 1,9 s na
+   sessão inteira — dá a ordem de grandeza, não é o trecho que o Asaas percorre. Pela hora que o
+   Asaas grava no evento (sem fuso; lida como horário de Brasília, o que as próprias diferenças
+   confirmam), comparada com a hora do cabeçalho da resposta do pagamento, as duas com resolução de
+   1 s, o evento é gerado de 0 a 3 s depois da resposta no aviso sequencial (mediana 2 s) e de 0 a
+   2 s no não sequencial. Em rajada de 5 pagamentos seguidos, a entrega do não sequencial chegou em
+   4 a 10 s e a do sequencial em 11 a 26 s. Quando os pagamentos começaram, o sequencial ainda tinha
+   na fila 2 das 5 entregas de criação; ele entregou um evento a cada 3,6 a 5,6 s. Não separamos
+   quanto desse ritmo é do Asaas e quanto é do receptor de teste.
+   *Aberto:* o tempo em produção, onde há a liquidação do Pix e a fila real.
+
+**Outras medidas da mesma sessão**
+
+- **Cobrança apagada.** `DELETE` numa pendente devolve `deleted: true`. Relida pelo id, ela continua
+  com `status: PENDING` e ganha `deleted: true`: quem lê só o `status` não vê que foi apagada.
+  `GET /v3/payments/{id}/status` passa a devolver 404, a busca pela referência deixa de achá-la, e
+  pedir o código de novo (`GET …/pixQrCode`) devolve `400 invalid_action` ("foi removida e não pode
+  ser paga"). Mas o código que já tinha sido lido continuou decodificando como pagável: o
+  decodificador, chamado menos de um segundo depois de apagar, devolveu `canBePaid: true` (uma
+  amostra).
+- **No simulador, cobrança apagada pode voltar paga.** O pagamento simulado de uma cobrança apagada
+  foi aceito: ela foi restaurada (`PAYMENT_RESTORED`) e recebida (`PAYMENT_RECEIVED`). O simulador
+  não é um banco, e o decodificador (item anterior) só diz que o código continua legível como
+  pagável. *Aberto:* se um banco de verdade paga o código de uma cobrança apagada, e por quanto
+  tempo. É o caso do desfecho "pago fora do prazo" da seção 8.3 (pago em cobrança cancelada ou
+  expirada vira "Pago — conferir"), e é por isso que a conferência periódica relê as canceladas
+  durante uma carência (seção 8.4).
+- **Cobrança em atraso continua pagável** no simulador, e o decodificador também a lê como pagável.
+  O atraso era de um dia, produzido pelo ambiente de teste, que troca o vencimento para a véspera e
+  guarda o original em `originalDueDate`.
+- **O corpo do aviso não é a situação da hora do acontecimento nem a da hora em que ele chega.**
+  Chegou adiantado em relação ao nome do evento (o `PAYMENT_CREATED` de um boleto pago logo depois
+  de criado veio com `RECEIVED`) e chegou atrasado em relação à situação real (no aviso sequencial,
+  um `PAYMENT_CREATED` dizendo `PENDING` foi entregue mais de 3 s depois de a cobrança já estar
+  `RECEIVED`). Confirma a regra do desenho: o aviso é pista, e a situação é sempre relida.
+- **Cliente sem CPF.** O cadastro do cliente sem documento é aceito; a recusa vem na cobrança
+  (`400 invalid_object`, "é necessário preencher o CPF ou CNPJ do cliente").
+- **A referência não é única.** Duas criações com a mesma referência geram duas cobranças, e a busca
+  pela referência devolve as duas: a proteção contra criar em dobro é do CRM.
+- **Cadastro do aviso.** O Asaas não chamou o endereço ao cadastrar (dois minutos de silêncio). Um
+  segundo cadastro com a mesma URL, os mesmos eventos e o mesmo tipo de envio é recusado
+  (`400 invalid_object`, "Já existe uma configuração para os eventos com os mesmos atributos"); a
+  mesma URL com query diferente é aceita, e a query chega intacta em toda entrega. A resposta do
+  cadastro devolve o segredo informado; sem segredo, o Asaas gera um e o devolve ali. Um evento que
+  não está na lista da referência (`PIX_CREDIT_RECEIVED`, que a documentação manda habilitar pela
+  tela) foi aceito no cadastro pela API; nenhum chegou, e o aceite no cadastro não diz se ele seria
+  entregue.
+- **Entrega do aviso no ambiente de teste.** `User-Agent: Asaas_Hmlg/3.0`; corpo com `id`, `event`,
+  `dateCreated`, `account` e `payment`; `dateCreated` em hora local, sem fuso. No Pix simulado
+  chegam `PAYMENT_CREATED` e `PAYMENT_RECEIVED`, sem `PAYMENT_CONFIRMED`. As datas de pagamento da
+  cobrança (`paymentDate`, `clientPaymentDate`, `confirmedDate`) vêm sem hora.
+- **Resposta sem corpo.** Cobrança inexistente devolve 404 sem corpo nenhum: o adaptador não pode
+  esperar `errors[]` em todo erro.
+- **Limites** vistos nos cabeçalhos `RateLimit-*` do ambiente de teste, com a janela que o próprio
+  cabeçalho indica. Por janela de 60 s: ler uma cobrança, 100; listar cobranças, 140; ler só a
+  situação, 250; decodificar um código Pix, 10. Por janela de 10 s: criar cobrança, 100. Servem de
+  ordem de grandeza para o teto de leituras da conferência periódica.
+- **Chave recusada.** No endereço de teste, a mesma chamada devolveu `401` com códigos diferentes:
+  `invalid_access_token_format` para um texto com o prefixo de teste e o resto inventado,
+  `invalid_environment` para o prefixo de produção, e `invalid_access_token` para um texto sem
+  prefixo e para a chave de outubro. (Sondas feitas antes da prova; o resultado foi transcrito para
+  os registros.)
+- **Página do link de pagamento.** Mostra os dados cadastrais da conta que cobra (nome, documento,
+  e-mail e endereço). Vale lembrar a empresa disso quando o link entrar.
+
+**O que esta prova não cobre**
+
+- Tudo é ambiente de teste: nenhuma instituição é acionada, e os tempos e limites são os dele.
+- Valem só enquanto o simulador se comportar como um banco: a cobrança apagada que volta paga, a
+  cobrança em atraso que aceita pagamento, a recusa de apagar uma cobrança recebida, o pagamento ir
+  direto a `RECEIVED`, os eventos que chegam e os tempos da pergunta 9.
+- O que um banco de verdade faz com um código depois de a cobrança ser apagada, vencer ou já ter
+  sido paga, e com um QR avulso apagado, vencido ou já usado.
+- Conta sem chave Pix, conta não aprovada, conta de pessoa física, chave com permissão mínima, e a
+  identidade lida com outra chave da mesma conta.
+- O pagamento de um Pix avulso até o fim, o lado recebedor (valor diferente; contas em que o crédito
+  Pix entra sem cobrança vinculada), e o link de pagamento preenchido por um pagador.
+- O estado `CONFIRMED`, o ciclo de vida da chave, e por que a chave de outubro foi recusada.
+- O id do evento na reentrega e entre dois avisos do mesmo tipo de envio.
+- A validade real dos códigos: só o campo `expirationDate` foi lido.
+- A medida de tempo passou por um endereço público temporário; os números estão dados com essa
+  parcela declarada, não descontada.
+
+A evidência (chamadas, respostas e entregas) ficou com o autor da prova, fora do repositório. Não
+tem chave nem segredo, e o identificador da conta e a chave Pix aparecem trocados por um resumo.
+Os identificadores de cobrança, link e QR da conta de teste aparecem como vieram, e por isso ela
+não é publicada. O texto desta seção passou por quatro revisores automáticos independentes (método,
+números, o que pode ir a público e coerência com o resto do desenho) antes de entrar.
+
+As perguntas abertas pedem uma segunda rodada, ainda sem data, com o que esta não tinha: outra chave
+da mesma conta (de preferência com a permissão mínima), um pagador que não seja a própria conta, uma
+conta sem chave Pix, e uma pessoa para preencher a página do link.
 
 ## 16. Lido, não provado
 
-- **Gateways**: tudo o que este documento afirma sobre Asaas, Mercado Pago, Pagar.me e as plataformas
-  de catálogo vem da documentação pública lida em 16/12/2026. Mercado Pago (link sem dado do pagador
+- **Gateways**: o que este documento afirma sobre Mercado Pago, Pagar.me e as plataformas de
+  catálogo vem da documentação pública lida em 16/12/2026. Do Asaas, uma parte foi medida em 17/12
+  na conta de teste (seção 15); continua só lido: conta sem chave Pix, permissão mínima da chave,
+  link de pagamento, conciliação e lado recebedor do Pix avulso, ciclo de vida da chave e a
+  identidade lida com outra chave. E o que foi medido com pagamento simulado vale só enquanto o
+  simulador se comportar como um banco. Mercado Pago (link sem dado do pagador
   e aviso por cobrança; copia e cola exige e-mail; pagamento de teste não dispara o aviso) e Pagar.me
   (copia e cola exige nome, e-mail, documento e telefone; aviso só por cadastro manual, sem
   assinatura documentada) ficam para depois de prova própria. O Stripe não foi lido para este eixo.
 - **WhatsApp**: na conexão por QR, a versão do WAHA fixada na `main` não envia botões, e as rotas de
   Pix nativo só existem na imagem de desenvolvimento, em outro motor. O caminho é texto. A API
   oficial tem mensagem e modelos de pagamento com botão de copiar: melhoria futura.
-- **Código Pix**: a conferência (prefixo e CRC16) foi validada contra os exemplos do Banco Central;
-  nenhum código emitido por gateway passou por ela ainda.
+- **Código Pix**: a conferência (prefixo e CRC16) foi validada contra os exemplos do Banco Central
+  e, em 17/12, contra dois códigos emitidos pelo Asaas em conta de teste (um de cobrança, um de QR
+  estático).
 - **Código**: lido, não executado. Onde este desenho diz que um teste reprova, é leitura do teste.
 - **Medido**: a tabela da conta de recebimento, vazia, ocupa 32 kB num Postgres 17 descartável (com
   a chave primária, o índice do localizador e o de uma conta ativa por empresa).
@@ -888,8 +1111,8 @@ entra nesta seção.
 ## 17. Escolhas do autor que o dono pode trocar
 
 O dono decidiu as quatro linhas de 16/12 da seção 2. O que segue é escolha de quem escreveu, e a
-ADR-0009 as marca do mesmo jeito. As que a Entrega 1 usa (1, 2, 4, 5, 11, 12, 13, 14 e 15) ficam
-firmes enquanto ela é construída; se o dono trocar alguma depois, o retrabalho é nosso.
+ADR-0009 as marca do mesmo jeito. As que a Entrega 1 usa (1, 2, 4, 5, 11, 12, 13, 14, 15, 16 e 17)
+ficam firmes enquanto ela é construída; se o dono trocar alguma depois, o retrabalho é nosso.
 
 1. Asaas primeiro; Mercado Pago e Pagar.me só depois de prova própria.
 2. A primeira entrega cobra só por Pix e pede CPF ou CNPJ uma vez por contato. **Pix sem pedir CPF**
@@ -913,6 +1136,10 @@ firmes enquanto ela é construída; se o dono trocar alguma depois, o retrabalho
     venda nem número.
 14. A tabela da conta de recebimento entra no núcleo (ADR-0009, relação com a ADR-0002).
 15. Quem entrega link e código é o sistema, nunca o modelo (ADR-0009, D5).
+16. O aviso do Asaas é registrado com envio não sequencial (veio da prova de 17/12).
+17. Cancelar continua na Entrega 1 mesmo sem saber se um banco ainda paga o código já entregue: o
+    diálogo avisa, a conferência periódica relê as canceladas durante uma carência, e o que entrar
+    vira "Pago — conferir" (veio da prova de 17/12).
 
 ## 18. O que fica para quem constrói
 
@@ -925,11 +1152,14 @@ dentro de cada entrega — desde que cada um passe nas cercas e nenhuma peça en
 
 Antes de ser publicado, passou por três rodadas de revisores automáticos independentes, cada um com
 uma lente (quem vai construir, fatos de código, fatos de gateway, o que pode ir a público, quem
-escreveu os PRs abertos, fidelidade ao pedido do dono). **Os revisores leram código e documentação;
-nada foi executado contra gateway nenhum.** A primeira rodada reprovou o rascunho em seis pontos. A
+escreveu os PRs abertos, fidelidade ao pedido do dono). **Naquelas três rodadas os revisores leram
+código e documentação; nada tinha sido executado contra gateway nenhum.** A primeira rodada
+reprovou o rascunho em seis pontos. A
 segunda apontou, entre outros, que o modo de teste contradizia o aceite, que o cartão não podia
 confiar num retrato gravável pela sessão e que o impacto nos PRs abertos era maior do que o texto
 dizia. A terceira conferiu a versão corrigida e ainda achou dependências não ditas (a prova do
 Asaas) e desencontros entre este desenho e a ADR. O que cada rodada apontou foi tratado ou está
 declarado como aberto nas seções 15 a 17; rever o texto continua sendo possível enquanto este PR
-estiver em rascunho.
+estiver em rascunho. Depois disso, em 17/12, a prova da seção 15 rodou na conta de teste do Asaas; o
+texto dela e as edições que ela pediu no resto do documento passaram por quatro revisores
+automáticos (método, números, o que pode ir a público e coerência).
