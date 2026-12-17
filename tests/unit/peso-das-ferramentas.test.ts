@@ -117,6 +117,15 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_rollback_ai_agent": { tokens: 235, motivo: EDITAR_ASSISTENTES },
   "crm_list_contact_orders": { tokens: 234, motivo: BASE },
   "crm_search_products": { tokens: 362, motivo: BASE },
+  "crm_list_dated_items": {
+    tokens: 538,
+    motivo:
+      "#5149: ferramenta própria do catálogo datado (shows, sessões, programação). O peso é o " +
+      "vocabulário fechado de `periodo` mais `dia`/`de`/`ate`/`dias` explicados na descrição do " +
+      "campo — é isso que faz o modelo escolher `esta_semana` em vez de calcular data (#2889) —, " +
+      "`termo` e `limite`; a descrição diz que a conta de calendário é do servidor e que o " +
+      "intervalo usado volta no resultado",
+  },
   "crm_get_honorarios_contrato": { tokens: 253, motivo: BASE },
   "crm_list_honorarios_parcelas": { tokens: 222, motivo: BASE },
   "crm_preparar_proposta": { tokens: 132, motivo: BASE },
@@ -378,7 +387,8 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // o aviso de que ele expira). MEDIDO pelo próprio teste nesta árvore, não
 // somado à mão: 51404.
 // Feegow (#4783): 55772 no catálogo combinado, medidos pelo teste após o merge da main 322bdb10f2.
-const TETO_TOTAL = 55772;
+// Catálogo datado (#5149): +538 de `crm_list_dated_items`, medido pelo teste nesta árvore = 56310.
+const TETO_TOTAL = 56310;
 
 const VARIANTE = "schedule_followup (com negócio)";
 
