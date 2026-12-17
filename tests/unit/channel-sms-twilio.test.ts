@@ -11,6 +11,7 @@ import {
   partesDoSms,
   recebimentoDoNumero,
   SmsRecusado,
+  usoDoMes,
 } from "@/lib/channels/sms/twilio";
 
 // Montado em pedaços de propósito: o literal inteiro tem a forma de um id de
@@ -234,6 +235,56 @@ describe("conexão do número", () => {
     const f = vi.fn(async () => new Response("{}", { status: 200 }));
     expect(await apontarRecebimentoDoNumero(CREDS, NUMERO_ID, "http://localhost:3000/x", f)).toMatchObject({ ok: false });
     expect(f).not.toHaveBeenCalled();
+  });
+});
+
+describe("uso de mensagens da conta no mês", () => {
+  const registros = (linhas: Array<Record<string, unknown>>, status = 200) =>
+    vi.fn(async () => new Response(JSON.stringify({ usage_records: linhas }), { status }));
+  const base = { start_date: "2026-12-01", end_date: "2026-12-16", as_of: "2026-12-16T12:00:00+00:00", price_unit: "usd" };
+
+  it("lê o mês corrente da conta numa chamada só e soma SMS, MMS, taxas das operadoras e do registro", async () => {
+    const f = registros([
+      { ...base, category: "sms", count: "120", price: "1.02" },
+      { ...base, category: "mms", count: "4", price: "0.08" },
+      { ...base, category: "sms-messages-carrierfees", count: "120", price: "0.36" },
+      { ...base, category: "mms-messages-carrierfees", count: "4", price: "0.04" },
+      { ...base, category: "a2p-registration-fees", count: "1", price: "15" },
+      // Outras categorias da conta (voz, por exemplo) ficam fora do uso de SMS.
+      { ...base, category: "calls", count: "30", price: "9.99" },
+      { ...base, category: "sms-outbound", count: "70", price: "0.6" },
+    ]);
+    const r = await usoDoMes(CREDS, f);
+    expect(r).toEqual({
+      ok: true,
+      uso: {
+        inicio: "2026-12-01",
+        fim: "2026-12-16",
+        atualizadoEm: "2026-12-16T12:00:00+00:00",
+        moeda: "USD",
+        sms: { mensagens: 120, preco: 1.02 },
+        mms: { mensagens: 4, preco: 0.08 },
+        taxasDasOperadoras: 0.4,
+        registroA2p: 15,
+        total: 16.5,
+      },
+    });
+    const [destino, init] = f.mock.calls[0] as unknown as [string, RequestInit];
+    expect(destino).toBe(`https://api.twilio.com/2010-04-01/Accounts/${CONTA}/Usage/Records/ThisMonth.json?PageSize=1000`);
+    expect(init.method).toBe("GET");
+  });
+
+  it("preço negativo vale pelo valor cobrado, e categoria ausente é zero", async () => {
+    const r = await usoDoMes(CREDS, registros([{ ...base, category: "sms", count: 3, price: "-0.0249" }]));
+    expect(r).toMatchObject({ ok: true, uso: { sms: { mensagens: 3, preco: 0.0249 }, mms: { mensagens: 0, preco: 0 }, total: 0.0249 } });
+  });
+
+  it("conta que recusa ou não responde volta ok: false, e id fora do formato nem chama", async () => {
+    expect(await usoDoMes(CREDS, vi.fn(async () => new Response(JSON.stringify({ message: "Authenticate" }), { status: 401 })))).toMatchObject({ ok: false });
+    expect(await usoDoMes(CREDS, vi.fn(async () => { throw new Error("ECONNRESET"); }))).toMatchObject({ ok: false });
+    const naoChama = registros([]);
+    expect(await usoDoMes({ ...CREDS, accountSid: "AC123" }, naoChama)).toMatchObject({ ok: false });
+    expect(naoChama).not.toHaveBeenCalled();
   });
 });
 
