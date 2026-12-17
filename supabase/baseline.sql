@@ -91086,8 +91086,8 @@ alter table public.proposal_templates
   add column if not exists mostrar_itens boolean not null default true,
   add column if not exists mostrar_condicoes boolean not null default true;
 
--- ---- destino dos compromissos após reconectar a conta Google (migration 9736, #6248) ----
--- Espelho de supabase/migrations/20261216095509_9736_destino_apos_reconectar.sql.
+-- ---- destino dos compromissos após reconectar a conta Google (migration 9743, #6248) ----
+-- Espelho de supabase/migrations/20261217133709_9743_destino_apos_reconectar.sql.
 -- O porquê inteiro está no cabeçalho da migration. `fn_google_catalog` deixa de
 -- condicionar o destino padrão a `fresh` (uma única linha de conexão e revisão
 -- zero) e passa a marcá-lo quando não existe agenda de destino viva do usuário
