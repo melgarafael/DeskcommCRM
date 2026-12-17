@@ -6227,5 +6227,6 @@
   "A OpenAI pode sugerir “{nome}” no campo “Nome”. Se quiser outro nome, troque no próprio campo antes de continuar.": "OpenAI 可能会在“名称”字段中建议“{nome}”。如果想用其他名称，请在继续之前直接在该字段中修改。",
   "Parar sem responder quando o cliente mandar áudio": "客户发送语音时停止且不回复",
   "Ao chegar um áudio, o agente não envia nenhuma mensagem e a conversa fica para a equipe. Para a IA voltar, clique em Devolver ao automático.": "收到语音时，智能体不发送任何消息，对话交给团队处理。要让 AI 继续，请点击“交还自动处理”。",
-  "O cliente mandou um áudio. A IA parou sem responder.": "客户发送了语音。AI 未回复即已停止。"
+  "O cliente mandou um áudio. A IA parou sem responder.": "客户发送了语音。AI 未回复即已停止。",
+  "O agente está configurado para não responder quando chega áudio": "该智能体已设置为收到语音时不回复"
 }

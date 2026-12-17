@@ -18877,6 +18877,10 @@ export const DICIONARIO: Traducoes = {
   // mesma via do corte de 24 h do #5793 (`FRASE_DO_PORQUE_DO_AVISO`).
   "A conversa já recebeu o máximo de respostas automáticas da janela":
     { es: "La conversación ya recibió el máximo de respuestas automáticas de la ventana" },
+  // #6498 — a opção do agente que cala a passagem quando chega áudio
+  // (`opcao_audio_sem_aviso`), pela mesma via.
+  "O agente está configurado para não responder quando chega áudio":
+    { es: "El agente está configurado para no responder cuando llega un audio" },
   // O TÍTULO do mesmo aviso, gravado pelos dois motores de passagem
   // (`lib/ai/handoff/orchestrator.ts` e `lib/agent-engine/agent/human-handoff.ts`)
   // pelo mesmo caminho do corpo: traduzido no servidor, no idioma da organização.
