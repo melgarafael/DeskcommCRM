@@ -1704,8 +1704,10 @@ async function handleOutboundFromUserPhone(
   // como `fromMe`, e só o dedup por `external_id` a reconhece como nossa.
   const grupo = grupoDoEnvio(p, chatId);
   if (!p.id) return;
-  // O pino não tem `body` nem mídia: sem a terceira condição ele era descartado aqui.
-  if (!p.body && !localizacaoDoPayload(p) && !mediaUrlOf(p) && !p.hasMedia) return;
+  // NOWEB may only include a contact card or location inside _data.message.
+  // The nested contact fields are untyped, so only accept a readable body.
+  const texto = bodyOf(p);
+  if ((typeof texto !== "string" || !texto) && !mediaUrlOf(p) && !p.hasMedia) return;
 
   // ── O CONVITE DE EQUIPE NÃO VIRA ATENDIMENTO ────────────────────────────
   //
@@ -1719,7 +1721,7 @@ async function handleOutboundFromUserPhone(
   // nada no schema guarda o id de um envio direto, e o link só existe num
   // convite. Vale também para o convite colado à mão no celular.
   // Sem telefone e sem corpo no log, pela mesma regra do corte do aviso.
-  if (levaLinkDeConvite(bodyOf(p))) {
+  if (levaLinkDeConvite(texto)) {
     logger.info("[ingest] eco de convite de equipe ignorado", {
       organizationId: session.organization_id,
       sessionId: session.id,
@@ -1849,7 +1851,7 @@ async function handleOutboundFromUserPhone(
   // Comando de controle vindo do celular (`#on`/`#off`). Só a mensagem INTEIRA
   // conta (ver `lib/escalacao/comando-de-canal.ts`). Reconhecer não é aplicar:
   // quem decide se vale é o interruptor do agente, lá embaixo.
-  const comando = lerComandoDeControle(bodyOf(p));
+  const comando = lerComandoDeControle(texto);
 
   // A MENSAGEM AUTOMÁTICA DE OUTRO SISTEMA LIGADO AO MESMO CELULAR. O texto casa com
   // a lista "Mensagens do aparelho a ignorar" deste canal? Então não é uma pessoa
@@ -1869,7 +1871,7 @@ async function handleOutboundFromUserPhone(
     admin,
     session.organization_id,
     session.id,
-    bodyOf(p),
+    texto,
   );
   const aparelhoIgnorado =
     casouComALista &&
@@ -1889,7 +1891,7 @@ async function handleOutboundFromUserPhone(
       direction: "outbound",
       status: "sent",
       ack: p.ack ?? null,
-      body: bodyOf(p),
+      body: texto,
       media_url: mediaUrlOf(p),
       media_mime: mediaMimeOf(p),
       sent_via: aparelhoIgnorado ? "automation" : "external_device",
@@ -2519,11 +2521,30 @@ async function handleMessageEdited(
   const corpo = typeof p.body === "string" ? p.body : null;
   if (corpo === null) return;
 
+  const formas = formasDaMensagemOriginal(p.editedMessageId, p.from ?? "", p.fromMe);
+  const editadaEm = new Date().toISOString();
   await admin
     .from("messages")
-    .update({ body: corpo, edited_at: new Date().toISOString() })
+    .update({ body: corpo, edited_at: editadaEm })
     .eq("organization_id", session.organization_id)
-    .in("external_id", formasDaMensagemOriginal(p.editedMessageId, p.from ?? "", p.fromMe));
+    .in("external_id", formas);
+  // O ECO DA EDIÇÃO ASSINADA. A mensagem que o CRM manda com assinatura sai como
+  // `*Nome*\ntexto` e é gravada só como `texto`; a rota de edição reaplica a
+  // assinatura, e o eco devolve o texto COM ela. Sem esta segunda escrita o
+  // balão passava a mostrar `*Nome*` depois de editar. Só nas origens que o
+  // envio assina (humano no CRM e IA) — o que alguém digitou no celular
+  // começando com negrito fica como veio.
+  if (p.fromMe === true) {
+    const semLinha = semAssinatura(corpo);
+    if (semLinha !== corpo) {
+      await admin
+        .from("messages")
+        .update({ body: semLinha, edited_at: editadaEm })
+        .eq("organization_id", session.organization_id)
+        .in("external_id", formas)
+        .in("sent_via", ["user", "ai"]);
+    }
+  }
 }
 
 /**

@@ -24,6 +24,7 @@ import {
 } from "@/lib/ai/decisao/textos";
 import { rotuloDoProvedor } from "@/lib/ai/pontos/provedores";
 import { PONTO_POR_ID } from "@/lib/ai/pontos/registro";
+import { fraseDoMotivoDaQueda } from "@/lib/ai/pontos/reserva-da-assinatura";
 import { EXPLICACAO_DA_ORIGEM, type OrigemDaEscolha } from "@/lib/ai/pontos/resolver";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
@@ -75,6 +76,7 @@ interface LinhaDeExecucao {
   error_message: string | null;
   http_status: number | null;
   origem_da_escolha: string | null;
+  motivo_da_queda: string | null;
   input_tokens: number;
   output_tokens: number;
   cost_cents: number | null;
@@ -119,7 +121,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   let q = db
     .from("llm_calls")
     .select(
-      "id, purpose, provider, model, status, error_code, error_message, http_status, origem_da_escolha, input_tokens, output_tokens, cost_cents, latency_ms, created_at",
+      "id, purpose, provider, model, status, error_code, error_message, http_status, origem_da_escolha, motivo_da_queda, input_tokens, output_tokens, cost_cents, latency_ms, created_at",
     )
     .eq("organization_id", authz.organizationId)
     .order("created_at", { ascending: false })
@@ -151,6 +153,10 @@ export async function GET(req: NextRequest): Promise<Response> {
       pontoRotulo: ponto?.rotulo ?? rotuloDaChamadaDoJev(l.purpose) ?? l.purpose,
       // "typesafe" na coluna, "Jev (TypeSafe AI)" na tela.
       provedorRotulo: rotuloDoProvedor(l.provider) ?? l.provider,
+      // #6304: o motivo da queda na reserva da assinatura, no código gravado
+      // (`limite_de_uso`, `token_expirado`…) e na frase que a tela mostra.
+      motivoDaQueda: l.motivo_da_queda,
+      motivoDaQuedaRotulo: fraseDoMotivoDaQueda(l.motivo_da_queda),
       // A consequência daquele ponto falhar, que é o que liga uma linha de log
       // a algo que a pessoa já viu acontecer no negócio dela. Só em `erro`, e
       // só quando alguém ficou sem decisão. Não ficou em dois casos:

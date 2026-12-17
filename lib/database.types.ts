@@ -5766,6 +5766,8 @@ export type Database = {
           provider: string;
           status: string;
           status_reason: string | null;
+          twilio_account_sid: string | null;
+          twilio_phone_number_sid: string | null;
           updated_at: string;
           wacalls_jid: string | null;
           wacalls_paired_at: string | null;
@@ -5814,6 +5816,8 @@ export type Database = {
           provider?: string;
           status?: string;
           status_reason?: string | null;
+          twilio_account_sid?: string | null;
+          twilio_phone_number_sid?: string | null;
           updated_at?: string;
           wacalls_jid?: string | null;
           wacalls_paired_at?: string | null;
@@ -5861,6 +5865,8 @@ export type Database = {
           provider?: string;
           status?: string;
           status_reason?: string | null;
+          twilio_account_sid?: string | null;
+          twilio_phone_number_sid?: string | null;
           updated_at?: string;
           wacalls_jid?: string | null;
           wacalls_paired_at?: string | null;
@@ -11229,6 +11235,7 @@ export type Database = {
           latency_ms: number | null;
           legacy_invocation_id: string | null;
           model: string;
+          motivo_da_queda: string | null;
           organization_id: string;
           origem_da_escolha: string | null;
           output_tokens: number;
@@ -11263,6 +11270,7 @@ export type Database = {
           latency_ms?: number | null;
           legacy_invocation_id?: string | null;
           model: string;
+          motivo_da_queda?: string | null;
           organization_id: string;
           origem_da_escolha?: string | null;
           output_tokens?: number;
@@ -11296,6 +11304,7 @@ export type Database = {
           latency_ms?: number | null;
           legacy_invocation_id?: string | null;
           model?: string;
+          motivo_da_queda?: string | null;
           organization_id?: string;
           origem_da_escolha?: string | null;
           output_tokens?: number;

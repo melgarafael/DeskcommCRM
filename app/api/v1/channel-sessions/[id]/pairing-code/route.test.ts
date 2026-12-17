@@ -12,6 +12,13 @@ vi.mock("@/lib/auth/server", () => ({ mfaEmDivida: h.mfa }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: h.support }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 vi.mock("@/lib/audit", () => ({ audit: h.audit }));
+// A rota lê a exigência do aceite do risco antes de pedir o código. Sem banco no teste, a
+// leitura fica "não lida" e a rota fecha com 503 (#6397); aqui a instalação foi lida e não exige.
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
+vi.mock("@/lib/instalacao/aceite-do-risco-no-qr-servidor", () => ({
+  lerConfiguracaoDoAceiteDoRiscoNoQr: async () => ({ exigir: false, lida: true, texto: "", textoHash: "" }),
+  aceiteDoRiscoRegistrado: async () => false,
+}));
 vi.mock("@/lib/channels/pairing-code", async (original) => ({
   ...(await original<typeof PairingModule>()),
   requestChannelPairingCode: h.request,

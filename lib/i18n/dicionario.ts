@@ -41,6 +41,7 @@ import { TEXTOS_AGENDA_SERVICOS } from "./agenda-servicos";
 import { TEXTOS_PAINEL_GOOGLE_ADS } from "./painel-google-ads";
 import { TEXTOS_APARENCIA } from "./aparencia";
 import { TEXTOS_ATALHOS_EXTERNOS } from "./atalhos-externos";
+import { TEXTOS_FERRAMENTAS_EXTERNAS } from "./ferramentas-externas";
 import { TEXTOS_PROSPECCAO_ARQUIVO_DA_ABORDAGEM } from "./prospeccao-arquivo-da-abordagem";
 import { TEXTOS_CONTRATACAO } from "./contratacao";
 import { TEXTOS_INDICACAO } from "./indicacao";
@@ -329,6 +330,7 @@ export const DICIONARIO: Traducoes = {
   "Este relatório foi salvo num formato que esta versão não sabe desenhar.": { es: "Este informe se guardó en un formato que esta versión no sabe mostrar." },
   ...TEXTOS_APARENCIA,
   ...TEXTOS_ATALHOS_EXTERNOS,
+  ...TEXTOS_FERRAMENTAS_EXTERNAS,
   ...TEXTOS_PROSPECCAO_ARQUIVO_DA_ABORDAGEM,
   "Grupo de anúncios": { es: "Grupo de anuncios" },
   "Palavra-chave": { es: "Palabra clave" },
@@ -3869,6 +3871,10 @@ export const DICIONARIO: Traducoes = {
   "Cadastrar credencial": { es: "Registrar credencial" },
   "na aba Credenciais.": { es: "en la pestaña Credenciales." },
   "Palavras que chamam uma pessoa na hora": { es: "Palabras que llaman a una persona al instante" },
+  "Estas palavras casam por trecho (atendente também casa atendentes, e qualquer palavra casa dentro de outra). Se quem responde é o robô de outra empresa e ele se identifica (um menu que pede para escolher uma opção, uma mensagem que se diz automática ou uma resposta no primeiro minuto depois da nossa primeira mensagem), o agente lê a mensagem em vez de passar a conversa. Um robô que não se identifica ainda pode disparar a passagem: evite palavras comuns em menus e saudações automáticas, como desconto, responsável ou dono.":
+    {
+      es: "Estas palabras coinciden por fragmento (agente también coincide con agentes, y cualquier palabra coincide dentro de otra). Si quien responde es el robot de otra empresa y se identifica (un menú que pide elegir una opción, un mensaje que se presenta como automático o una respuesta en el primer minuto después de nuestro primer mensaje), el agente lee el mensaje en lugar de traspasar la conversación. Un robot que no se identifica todavía puede disparar el traspaso: evita palabras comunes en menús y saludos automáticos, como descuento, responsable o dueño.",
+    },
   Remover: { es: "Quitar" },
   "Sem palavras-chave.": { es: "Sin palabras clave." },
   "Digite uma expressão e aperte Enter": { es: "Escribe una expresión y presiona Enter" },
@@ -6730,6 +6736,17 @@ export const DICIONARIO: Traducoes = {
   "O modelo principal não estava disponível (cota, servidor ou tempo esgotado); a reserva configurada no agente respondeu esta chamada.": {
     es: "El modelo principal no estaba disponible (cuota, servidor o tiempo agotado); la reserva configurada en el agente respondió esta llamada.",
   },
+  "A assinatura do ChatGPT não respondeu (limite de uso, login ou servidor); a chave de reserva da organização respondeu esta chamada.": {
+    es: "La suscripción de ChatGPT no respondió (límite de uso, inicio de sesión o servidor); la clave de reserva de la organización respondió esta llamada.",
+  },
+  "reserva da assinatura": { es: "reserva de la suscripción" },
+  // Motivo da queda na reserva da assinatura (#6304), de `reserva-da-assinatura.ts`.
+  "A assinatura atingiu o limite de uso": { es: "La suscripción alcanzó el límite de uso" },
+  "O login da assinatura expirou": { es: "El inicio de sesión de la suscripción expiró" },
+  "A assinatura recusou a autorização": { es: "La suscripción rechazó la autorización" },
+  "A assinatura respondeu com erro de servidor": { es: "La suscripción respondió con un error de servidor" },
+  "A assinatura recusou o pedido": { es: "La suscripción rechazó la solicitud" },
+  "A assinatura não respondeu (falha de rede)": { es: "La suscripción no respondió (fallo de red)" },
   "O modelo escolhido para este ponto devolveu o resultado fora do formato duas vezes; a chamada foi repetida no modelo do agente.": {
     es: "El modelo elegido para este punto devolvió el resultado fuera del formato dos veces; la llamada se repitió con el modelo del agente.",
   },
@@ -12080,6 +12097,15 @@ export const DICIONARIO: Traducoes = {
   "Imagem removida. O contato volta a usar a foto do WhatsApp.": {
     es: "Imagen quitada. El contacto vuelve a usar la foto de WhatsApp.",
   },
+  // #6287 — o botão que pede a foto do WhatsApp agora e a explicação quando a
+  // foto é manual (o cron não sobrescreve 'manual').
+  "Atualizar foto do WhatsApp": { es: "Actualizar foto de WhatsApp" },
+  "Atualização pedida. A foto do WhatsApp será buscada na próxima varredura.": {
+    es: "Actualización solicitada. La foto de WhatsApp se buscará en el próximo barrido.",
+  },
+  "A foto atual foi enviada pela equipe. O WhatsApp não sobrescreve uma imagem enviada pela equipe; remova a imagem para voltar à foto do WhatsApp.": {
+    es: "La foto actual fue enviada por el equipo. WhatsApp no sobrescribe una imagen enviada por el equipo; quita la imagen para volver a la foto de WhatsApp.",
+  },
   "edição bloqueada.": { es: "edición bloqueada." },
   "Visão geral": { es: "Resumen" },
   "Última atividade": { es: "Última actividad" },
@@ -13861,6 +13887,24 @@ export const DICIONARIO: Traducoes = {
   "Sem anúncio": { es: "Sin anuncio" },
   "Nenhum contato novo no período.": { es: "Ningún contacto nuevo en el período." },
   "Erro ao carregar os contatos novos.": { es: "Error al cargar los contactos nuevos." },
+  // #6316 — conversão por anúncio e campanha no mesmo cartão.
+  "Conversão por anúncio e campanha": { es: "Conversión por anuncio y campaña" },
+  "Por anúncio": { es: "Por anuncio" },
+  "Por campanha": { es: "Por campaña" },
+  "Sem campanha": { es: "Sin campaña" },
+  "Taxa de conversão": { es: "Tasa de conversión" },
+  "Propostas: contatos com negócio criado no período. Vendas: contatos com negócio ganho fechado no período. Conversão = vendas ÷ contatos.": {
+    es: "Propuestas: contactos con negocio creado en el período. Ventas: contactos con negocio ganado cerrado en el período. Conversión = ventas ÷ contactos.",
+  },
+  "O anúncio é o primeiro toque do contato; a tela do Google Ads conta pela origem de cada negócio, então os números podem diferir.": {
+    es: "El anuncio es el primer contacto con la persona; la pantalla de Google Ads cuenta por el origen de cada negocio, así que los números pueden diferir.",
+  },
+  "O período tem {total} negócios; este relatório lê no máximo {limite} negócios. Escolha um período menor.": {
+    es: "El período tiene {total} negocios; este informe lee como máximo {limite} negocios. Elige un período más corto.",
+  },
+  "O período tem mais negócios do que este relatório consegue medir; leia no máximo {limite} negócios. Escolha um período menor.": {
+    es: "El período tiene más negocios de los que este informe puede medir; lee como máximo {limite} negocios. Elige un período más corto.",
+  },
   "Janela de {dias} dias: o relatório de contatos novos cobre no máximo {maximo} dias.": {
     es: "Ventana de {dias} días: el informe de contactos nuevos cubre como máximo {maximo} días.",
   },
@@ -17660,6 +17704,8 @@ export const DICIONARIO: Traducoes = {
   "O provedor desativou o webhook deste canal. As mensagens novas não chegam até a assinatura ser reativada no painel do provedor.": { es: "El proveedor desactivó el webhook de este canal. Los mensajes nuevos no llegan hasta que la suscripción se reactive en el panel del proveedor." },
   "Não foi possível verificar o endereço do webhook deste canal agora. Confira novamente em instantes.": { es: "No fue posible verificar ahora la dirección del webhook de este canal. Vuelve a comprobarlo en unos instantes." },
   "Webhook ressincronizado com o endereço atual.": { es: "Webhook resincronizado con la dirección actual." },
+  "Ressincronize o webhook para receber comentários.": { es: "Resincroniza el webhook para recibir comentarios." },
+  "Abra Conexões › Redes sociais e clique em “Ressincronizar webhook”.": { es: "Abre Conexiones › Redes sociales y haz clic en «Resincronizar webhook»." },
   "O webhook já apontava para este endereço.": { es: "El webhook ya apuntaba a esta dirección." },
   "O provedor não confirmou o novo endereço do webhook.": { es: "El proveedor no confirmó la nueva dirección del webhook." },
   "O webhook foi desativado pelo provedor. Reative-o após corrigir a falha.": { es: "El proveedor desactivó el webhook. Reactívalo después de corregir la falla." },
@@ -17675,6 +17721,14 @@ export const DICIONARIO: Traducoes = {
   "Desconectar conta": { es: "Desconectar cuenta" },
   "Desconectar esta conta?": { es: "¿Desconectar esta cuenta?" },
   "Remover do atendimento?": { es: "¿Quitar de la atención?" },
+  "Pausar o canal {nome}?": { es: "¿Pausar el canal {nome}?" },
+  "Ao pausar, o sistema vai:": { es: "Al pausar, el sistema va a:" },
+  "tirar as conversas deste canal da caixa de entrada, que deixam de aparecer na tela;": { es: "quitar las conversaciones de este canal de la bandeja de entrada, que dejan de aparecer en la pantalla;" },
+  "parar o envio de mensagens por este canal; as que chegarem continuam sendo guardadas, fora da tela;": { es: "detener el envío de mensajes por este canal; los que lleguen se siguen guardando, fuera de la pantalla;" },
+  "parar a IA, os follow-ups e as automações deste canal.": { es: "detener la IA, los seguimientos y las automatizaciones de este canal." },
+  "Nada é apagado: as mensagens, inclusive as que chegarem durante a pausa, voltam a aparecer quando o canal for retomado.": { es: "No se borra nada: los mensajes, incluso los que lleguen durante la pausa, vuelven a aparecer cuando se reanude el canal." },
+  "Você realmente quer pausar este canal?": { es: "¿De verdad quieres pausar este canal?" },
+  "Sim, pausar": { es: "Sí, pausar" },
   "As mensagens param de chegar e a conta sai do provedor. Para usar de novo, será preciso autorizar a conta outra vez. As conversas já recebidas continuam no CRM.": { es: "Los mensajes dejan de llegar y la cuenta sale del proveedor. Para usarla de nuevo, tendrás que autorizar la cuenta otra vez. Las conversaciones ya recibidas siguen en el CRM." },
   "As mensagens desta conta param de chegar no atendimento. A conta continua vinculada e pode voltar a receber depois. As conversas já recebidas continuam no CRM.": { es: "Los mensajes de esta cuenta dejan de llegar a la atención. La cuenta sigue vinculada y puede volver a recibir después. Las conversaciones ya recibidas siguen en el CRM." },
   "Conta removida do atendimento.": { es: "Cuenta quitada de la atención." },
@@ -20953,6 +21007,11 @@ export const DICIONARIO: Traducoes = {
   "Título da tarefa": { es: "Título de la tarea" },
   "Ligar para {{contact.name}} sobre {{lead.title}}": { es: "Llamar a {{contact.name}} sobre {{lead.title}}" },
   "Vence em (dias)": { es: "Vence en (días)" },
+  // ── #5357 — anexar à tarefa pendente do mesmo negócio ──
+  "Anexar à tarefa pendente do mesmo negócio": { es: "Adjuntar a la tarea pendiente del mismo negocio" },
+  "Padrão: cria uma tarefa nova mesmo que já exista uma pendente para o negócio. Ligue para acrescentar o título e a origem à pendente mais próxima de vencer.": {
+    es: "Predeterminado: crea una tarea nueva aunque ya exista una pendiente para el negocio. Actívalo para añadir el título y el origen a la pendiente más próxima a vencer.",
+  },
   // ── prazo do passo relativo a um campo de data do card (#4717 item 4) ──
   "O prazo conta de": { es: "El plazo cuenta desde" },
   "Do dia em que o plano é aplicado": { es: "Del día en que se aplica el plan" },
@@ -23687,6 +23746,13 @@ export const DICIONARIO: Traducoes = {
   "Renomear etapas e criar campos": {
     es: "Renombrar etapas y crear campos",
   },
+  // #3567, fatia F4 — a versão do artigo. A frase leva o número por
+  // `.replace("{versao}", …)`, o mesmo mecanismo da frase de sugestão barrada
+  // (ReplyReviewPanel): a CHAVE continua sendo o português, e o espanhol
+  // repete o marcador na mesma posição.
+  "Vale a partir da versão {versao}": {
+    es: "Válido a partir de la versión {versao}",
+  },
   "Para quem instala e mantém": {
     es: "Para quien instala y mantiene",
   },
@@ -24479,6 +24545,56 @@ export const DICIONARIO: Traducoes = {
   "Sequência esperando aprovação para falar com o cliente": { es: "Secuencia esperando aprobación para hablar con el cliente" },
   "Uma ação da IA no modo assistido levou o negócio a um ponto que inscreve o contato em uma sequência de follow-up, e a inscrição ficou parada. Se quiser que a sequência comece, inscreva o contato pelo painel dele na conversa; marque como resolvido para descartar.": { es: "Una acción de la IA en modo asistido llevó el negocio a un punto que inscribe al contacto en una secuencia de seguimiento, y la inscripción quedó detenida. Si quieres que la secuencia empiece, inscribe al contacto desde su panel en la conversación; márcalo como resuelto para descartarlo." },
   "Uma ação da IA no modo assistido levou o negócio a um ponto que inscreve o contato em {quantas} sequências de follow-up, e a inscrição ficou parada. Se quiser que a sequência comece, inscreva o contato pelo painel dele na conversa; marque como resolvido para descartar.": { es: "Una acción de la IA en modo asistido llevó el negocio a un punto que inscribe al contacto en {quantas} secuencias de seguimiento, y la inscripción quedó detenida. Si quieres que la secuencia empiece, inscribe al contacto desde su panel en la conversación; márcalo como resuelto para descartarlo." },
+  // ─── Canal de SMS (#4415) ───
+  "Confira os três campos: o Account SID (começa com AC), o Auth Token e o número no formato +1…": {
+    es: "Revisa los tres campos: el Account SID (empieza con AC), el Auth Token y el número en formato +1…",
+  },
+  "A conta de SMS recusou o Account SID ou o Auth Token. Copie os dois de novo do painel.": {
+    es: "La cuenta de SMS rechazó el Account SID o el Auth Token. Cópialos de nuevo del panel.",
+  },
+  "Este número não está nesta conta de SMS. Confira o número ou a conta.": {
+    es: "Este número no está en esta cuenta de SMS. Revisa el número o la cuenta.",
+  },
+  "Não foi possível falar com a conta de SMS agora. Tente de novo em instantes.": {
+    es: "No fue posible comunicarse con la cuenta de SMS ahora. Inténtalo de nuevo en unos instantes.",
+  },
+  "Este número já está conectado ao SMS. Atualize a página; se ele estiver em outra conta do CRM, desconecte lá primeiro.": {
+    es: "Este número ya está conectado al SMS. Actualiza la página; si está en otra cuenta del CRM, desconéctalo allí primero.",
+  },
+  "Este número já está conectado em outro canal desta empresa, como o WhatsApp. Desconecte o número lá antes de conectá-lo por SMS.": {
+    es: "Este número ya está conectado en otro canal de esta empresa, como WhatsApp. Desconéctalo allí antes de conectarlo por SMS.",
+  },
+  "Não foi possível gravar a conexão de SMS agora. Tente de novo em instantes.": {
+    es: "No fue posible guardar la conexión de SMS ahora. Inténtalo de nuevo en unos instantes.",
+  },
+  "SMS": { es: "SMS" },
+  "Account SID": { es: "Account SID" },
+  "Auth Token": { es: "Auth Token" },
+  "Número de SMS": { es: "Número de SMS" },
+  "Conectar um número de SMS": { es: "Conectar un número de SMS" },
+  "Para atender por SMS quem não usa WhatsApp. As mensagens entram na Inbox no mesmo contato, e a IA, os follow-ups e as automações respondem por SMS.": {
+    es: "Para atender por SMS a quien no usa WhatsApp. Los mensajes entran en la Inbox en el mismo contacto, y la IA, los seguimientos y las automatizaciones responden por SMS.",
+  },
+  "Nos EUA, o número precisa estar registrado para envio comercial (A2P 10DLC) na conta de SMS antes de conectar — sem isso as operadoras bloqueiam as mensagens. Cada SMS é cobrado pela conta de SMS, por parte de 160 caracteres (70 com emoji ou acento).": {
+    es: "En EE. UU., el número debe estar registrado para envío comercial (A2P 10DLC) en la cuenta de SMS antes de conectarlo; sin eso, los operadores bloquean los mensajes. Cada SMS lo cobra la cuenta de SMS, por cada parte de 160 caracteres (70 con emoji o tilde).",
+  },
+  // O módulo `canal_sms` em /admin/sistema e em Recursos opcionais (PR #4574).
+  "Canal de SMS": { es: "Canal de SMS" },
+  "Ligado, cada empresa ganha em Conexões uma aba para conectar um número de SMS, com a conta e a chave do fornecedor. As mensagens que chegam ao número caem no Inbox, e a resposta sai pelo mesmo número, também pela IA, pelos follow-ups e pelas automações; campanhas não passam por ele. Desligado, a aba some e ninguém conecta um número novo; um número já conectado segue atendendo até a empresa desconectá-lo.": {
+    es: "Activado, cada empresa gana en Conexiones una pestaña para conectar un número de SMS, con la cuenta y la clave del proveedor. Los mensajes que llegan al número caen en el Inbox, y la respuesta sale por el mismo número, también por la IA, los seguimientos y las automatizaciones; las campañas no pasan por él. Desactivado, la pestaña desaparece y nadie conecta un número nuevo; un número ya conectado sigue atendiendo hasta que la empresa lo desconecte.",
+  },
+  "Cada empresa conecta em Conexões um número de SMS, e as mensagens dele chegam ao Inbox e são respondidas pelo mesmo número.": {
+    es: "Cada empresa conecta en Conexiones un número de SMS, y sus mensajes llegan al Inbox y se responden por el mismo número.",
+  },
+  "A conta e o número são conferidos na conta de SMS antes de gravar.": {
+    es: "La cuenta y el número se verifican en la cuenta de SMS antes de guardar.",
+  },
+  "Não foi possível apontar o recebimento do número sozinho. No painel da conta de SMS, cole a URL abaixo em “A message comes in” do número. Sem isso o CRM envia, mas a resposta do cliente não entra.": {
+    es: "No fue posible apuntar automáticamente la recepción del número. En el panel de la cuenta de SMS, pega la URL de abajo en “A message comes in” del número. Sin eso el CRM envía, pero la respuesta del cliente no entra.",
+  },
+  "O número já foi apontado para cá ao conectar. Se ele estiver num Messaging Service, cole a URL abaixo na integração do serviço, ou escolha “Defer to sender's webhook”.": {
+    es: "El número ya se apuntó aquí al conectarlo. Si está en un Messaging Service, pega la URL de abajo en la integración del servicio, o elige “Defer to sender's webhook”.",
+  },
 
   // ─── motivo do cancelamento do follow-up (#4428) ──────────────────────────
   // O motivo da inscrição é gravado como TEXTO e mostrado pelo Dossiê via `t()`
@@ -24487,6 +24603,9 @@ export const DICIONARIO: Traducoes = {
   // "Este contato tem {n} compromissos na Agenda." para texto que leva número.
   "A trava de repetição (anti-ban) segurou este envio: o mesmo texto já saiu {n} vez(es) por este número. Varie o texto antes de reenviar.": {
     es: "El bloqueo por repetición (anti-ban) detuvo este envío: el mismo texto ya salió {n} vez/veces por este número. Varía el texto antes de reenviar.",
+  },
+  "A janela de 24 horas deste canal estava fechada: fora dela só um modelo aprovado pode sair. A mensagem não foi enviada. Use um modelo aprovado neste passo.": {
+    es: "La ventana de 24 horas de este canal estaba cerrada: fuera de ella solo puede salir una plantilla aprobada. El mensaje no se envió. Usa una plantilla aprobada en este paso.",
   },
 
   // ─── Nuvemshop: o catálogo vai para o acervo, não para CRM › Produtos (#4357) ───
@@ -25668,6 +25787,30 @@ export const DICIONARIO: Traducoes = {
   "Mostrar condições da proposta no PDF": { es: "Mostrar condiciones de la propuesta en el PDF" },
   "Não foi possível verificar o responsável.": { es: "No fue posible verificar a la persona responsable." },
   "Não foi possível carregar os itens da proposta.": { es: "No fue posible cargar los ítems de la propuesta." },
+  // #6286 — aceite opcional do risco antes de parear um número por QR Code.
+  "Não foi possível validar o aceite. Tente novamente.": { es: "No fue posible validar la aceptación. Inténtalo de nuevo." },
+  "Esta instalação não exige aceite de risco no pareamento por QR Code.": { es: "Esta instalación no exige la aceptación del riesgo en el emparejamiento por código QR." },
+  "O aviso de risco mudou. Recarregue a tela para ler a versão atual e aceitar de novo.": { es: "El aviso de riesgo cambió. Recarga la pantalla para leer la versión actual y aceptar de nuevo." },
+  "Não foi possível conferir o canal agora. Tente novamente.": { es: "No fue posible verificar el canal ahora. Inténtalo de nuevo." },
+  "Não foi possível registrar o aceite. Tente novamente.": { es: "No fue posible registrar la aceptación. Inténtalo de nuevo." },
+  "É preciso aceitar o aviso de risco antes de mostrar o QR Code.": { es: "Es necesario aceptar el aviso de riesgo antes de mostrar el código QR." },
+  "É preciso aceitar o aviso de risco antes de gerar o código de pareamento.": { es: "Es necesario aceptar el aviso de riesgo antes de generar el código de emparejamiento." },
+  "Não foi possível conferir se esta instalação exige o aceite do risco. Tente novamente em instantes.": { es: "No fue posible comprobar si esta instalación exige la aceptación del riesgo. Inténtalo de nuevo en unos instantes." },
+  "Pareamento cancelado. Nenhum QR Code foi mostrado.": { es: "Emparejamiento cancelado. No se mostró ningún código QR." },
+  "Aviso de risco da conexão por QR Code": { es: "Aviso de riesgo de la conexión por código QR" },
+  "Li e aceito o aviso de risco acima": { es: "Leí y acepto el aviso de riesgo anterior" },
+  "Registrando aceite…": { es: "Registrando aceptación…" },
+  "Aceitar e continuar": { es: "Aceptar y continuar" },
+  "O texto do aviso não pode ficar em branco.": { es: "El texto del aviso no puede quedar vacío." },
+  "Não foi possível salvar o aceite do risco. Tente novamente em instantes.": { es: "No fue posible guardar la aceptación del riesgo. Inténtalo de nuevo en unos instantes." },
+  "Aceite do risco antes de ligar um número por QR Code": { es: "Aceptación del riesgo antes de conectar un número por código QR" },
+  "Ligado, a tela de pareamento exige que a pessoa marque “Li e aceito” antes de mostrar o QR Code ou gerar o código. Desligado, o fluxo continua como hoje.": { es: "Activado, la pantalla de emparejamiento exige que la persona marque «Leí y acepto» antes de mostrar el código QR o generar el código. Desactivado, el flujo continúa como hoy." },
+  "Exigir aceite do risco no pareamento por QR Code": { es: "Exigir aceptación del riesgo en el emparejamiento por código QR" },
+  "Desligado por padrão. A API oficial da Meta não passa por este aviso.": { es: "Desactivado por defecto. La API oficial de Meta no pasa por este aviso." },
+  "Texto do aviso de risco": { es: "Texto del aviso de riesgo" },
+  "Este é o texto mostrado na tela de pareamento. A versão aceita fica guardada na auditoria (SHA-256), então mudar o texto depois não altera o que alguém já aceitou.": { es: "Este es el texto que se muestra en la pantalla de emparejamiento. La versión aceptada queda guardada en la auditoría (SHA-256), así que cambiar el texto después no altera lo que alguien ya aceptó." },
+  "Aceite do risco salvo.": { es: "Aceptación del riesgo guardada." },
+  "Salvar aceite do risco": { es: "Guardar aceptación del riesgo" },
 };
 
 /**
