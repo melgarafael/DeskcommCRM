@@ -1,5 +1,5 @@
 ---
-impacto: nada_a_fazer
+impacto: nada_mudou
 secao: corrigido
 titulo: Turno sem resposta avisa a Central quando o caso humano não consegue abrir
 ---
