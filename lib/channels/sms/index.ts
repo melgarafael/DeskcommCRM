@@ -9,7 +9,14 @@
  */
 import { CHANNEL_PROVIDER_TWILIO } from "../capabilities";
 
-export { acharNumeroNaConta, apontarRecebimentoDoNumero, type AchadoDoNumero } from "./twilio";
+export {
+  acharNumeroNaConta,
+  apontarRecebimentoDoNumero,
+  recebimentoDoNumero,
+  type AchadoDoNumero,
+  type RecebimentoDoNumero,
+} from "./twilio";
+export { conexaoDeSms } from "./credentials";
 export { ROTULO_DO_CANAL_SMS } from "./credentials";
 export { acharSessaoDeSms, RESTRICAO_DO_NUMERO_ATIVO, salvarSessaoDeSms, type SessaoDeSms } from "./session";
 export {

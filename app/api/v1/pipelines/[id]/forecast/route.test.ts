@@ -12,7 +12,7 @@
  * respostas com vocabulários diferentes para a mesma conta divergem no primeiro
  * ajuste.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import { fail } from "@/lib/api/wrappers";
@@ -449,5 +449,51 @@ describe("crm_get_pipeline_forecast — a tool MCP entrega as MESMAS duas parcel
       bruto_cents: 0,
       ponderado_cents: 0,
     });
+  });
+});
+
+/**
+ * "Hoje" é o dia da ORGANIZAÇÃO. O servidor roda em UTC: entre 21h e meia-noite em São
+ * Paulo já é amanhã em UTC, e um negócio previsto para hoje sairia como vencido.
+ */
+describe("vencidos — o dia é o do fuso da organização", () => {
+  const negocio = {
+    id: "dia-15",
+    organization_id: ORG,
+    pipeline_id: PIPE,
+    stage_id: "qualificada",
+    status: "open",
+    value_cents: 100_000,
+    currency: "BRL",
+    expected_close_date: "2026-11-15",
+  };
+  const vencidosEm = async (instante: string, timezone: string) => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(instante) });
+    authOk();
+    const sessao = clienteFake({
+      crm_pipelines: [PIPELINE_ROW],
+      crm_stages: [ETAPA_CALIBRADA],
+      crm_leads: [negocio],
+      organizations: [{ id: "outra-org", timezone: "Pacific/Kiritimati" }, { id: ORG, timezone }],
+    });
+    vi.mocked(createClient).mockResolvedValue(sessao.client);
+    const { GET } = await import("./route");
+    const corpo = await (await GET(reqGet(), ctxRota)).json();
+    return corpo.data.vencidos.map((b: { n: number }) => b.n);
+  };
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("22h do dia 15 em São Paulo (dia 16 em UTC): o previsto para o dia 15 ainda não venceu", async () => {
+    expect(await vencidosEm("2026-11-16T01:00:00Z", "America/Sao_Paulo")).toEqual([]);
+  });
+
+  it("1h do dia 16 em São Paulo: venceu", async () => {
+    expect(await vencidosEm("2026-11-16T04:00:00Z", "America/Sao_Paulo")).toEqual([1]);
+  });
+
+  it("dia 15 em UTC, já dia 16 em Tóquio: venceu para quem está em Tóquio", async () => {
+    expect(await vencidosEm("2026-11-15T16:00:00Z", "Asia/Tokyo")).toEqual([1]);
   });
 });
