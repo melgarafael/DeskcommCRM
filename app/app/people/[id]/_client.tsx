@@ -252,10 +252,14 @@ export function PersonDetailClient({ id }: { id: string }) {
         </Card>
 
         <Card className="space-y-2 p-4">
-          <div className="flex items-center justify-between gap-2">
+          {/* Em tela estreita os dois botões não cabem ao lado do título. Sem
+              `flex-wrap` a linha não encolhe abaixo de título + botões, e o cartão
+              (item de grade) passava da coluna — 32 px em 390 px. Com ele, os
+              botões descem para a linha de baixo; onde cabem, nada muda. */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-medium">{t("Telefones e e-mails")}</h2>
             {podeLigarContato ? (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {/* A34: criar o contato já ligado à pessoa era só um atalho escondido
                     dentro de "Vincular contato"; quem chega aqui para cadastrar o
                     telefone de uma pessoa nova procurava este botão. */}
