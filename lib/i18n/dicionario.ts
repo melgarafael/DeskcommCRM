@@ -19708,6 +19708,7 @@ export const DICIONARIO: Traducoes = {
   "Atualize os dados desta empresa.": { es: "Actualiza los datos de esta empresa." },
   "Empresa atualizada": { es: "Empresa actualizada" },
   "Contatos da empresa": { es: "Contactos de la empresa" },
+  "Adicionar contato": { es: "Añadir contacto" },
   "Vincular contato": { es: "Vincular contacto" },
   // O vínculo do NEGÓCIO feito e desfeito pelo dossiê (#852). Separado do
   // bloco da empresa acima: lá se liga um contato a um cadastro de empresa.
