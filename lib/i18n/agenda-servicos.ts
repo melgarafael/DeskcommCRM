@@ -59,6 +59,7 @@ export const TEXTOS_AGENDA_SERVICOS = {
   "Escolha uma agenda": { es: "Elija una agenda" },
   "As reservas já publicadas mantêm seu destino. Reserva CRM não comprova publicação Google.": { es: "Las reservas ya publicadas mantienen su destino. Reservar en el CRM no demuestra la publicación en Google." },
   "Agendas que bloqueiam este serviço": { es: "Agendas que bloquean este servicio" },
+  "Cada evento desta agenda ocupa uma vaga": { es: "Cada evento de esta agenda ocupa una plaza" },
   "Salvar programação": { es: "Guardar programación" },
   "Configuração salva. Reservas futuras preservadas:": { es: "Configuración guardada. Reservas futuras conservadas:" },
   "Conferir horários salvos": { es: "Comprobar horarios guardados" },

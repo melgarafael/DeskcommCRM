@@ -13,11 +13,15 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
  *
  * A régua aqui é a do produto, não uma capacidade inventada:
  *
- *   * modo "Individual por profissional": as vagas livres são os profissionais
- *     livres; cada evento externo simultâneo consome UMA delas. Sobrando vaga, o
- *     horário é oferecido; esgotadas, continua bloqueado.
- *   * modo "Coletivo com capacidade": o evento externo soma em `occupied`, como
- *     uma reserva de uma pessoa; o teto continua sendo o do serviço.
+ *   * a contagem por vaga é uma OPÇÃO POR SERVIÇO (`google_event_uses_slot`),
+ *     desligada por padrão; desligada, o evento opaco bloqueia o serviço como
+ *     antes da #5263;
+ *   * ligada, no modo "Individual por profissional", as vagas livres são os
+ *     profissionais livres — TODOS os elegíveis, inclusive com `p_owner`
+ *     preenchido — e cada evento externo simultâneo consome UMA delas;
+ *   * ligada, no modo "Coletivo com capacidade": o evento externo soma em
+ *     `occupied`, como uma reserva de uma pessoa; o teto continua sendo o do
+ *     serviço.
  *   * sem agenda Google ligada ao serviço, nada muda.
  *   * `busy` continua existindo (derivado da contagem) para quem só olha o
  *     booleano.
@@ -58,10 +62,14 @@ async function profissional() {
 }
 afterAll(() => pool.end());
 
-async function servico(mode: "individual" | "collective_limited", capacity: number | null = null) {
+async function servico(mode: "individual" | "collective_limited", capacity: number | null = null, usesSlot: boolean | null = true) {
   const id = randomUUID();
-  await pool.query("insert into calendar_event_types(id,organization_id,name,slug,duration_minutes,minimum_notice_minutes,service_enabled,booking_mode,service_capacity) values($1::uuid,$2,'Consulta fictícia',$1::text,40,0,true,$3,$4)",
-    [id, org, mode, capacity]);
+  if (usesSlot === null)
+    await pool.query("insert into calendar_event_types(id,organization_id,name,slug,duration_minutes,minimum_notice_minutes,service_enabled,booking_mode,service_capacity) values($1::uuid,$2,'Consulta fictícia',$1::text,40,0,true,$3,$4)",
+      [id, org, mode, capacity]);
+  else
+    await pool.query("insert into calendar_event_types(id,organization_id,name,slug,duration_minutes,minimum_notice_minutes,service_enabled,booking_mode,service_capacity,google_event_uses_slot) values($1::uuid,$2,'Consulta fictícia',$1::text,40,0,true,$3,$4,$5)",
+      [id, org, mode, capacity, usesSlot]);
   await pool.query("insert into calendar_service_schedule(organization_id,event_type_id,weekday,timing_kind,start_minute) values($1,$2,2,'fixed',840)", [org, id]);
   const profissionais = mode === "individual" ? [await profissional(), await profissional()] : [];
   for (const user of profissionais)
@@ -86,8 +94,8 @@ async function reservaExterna(agenda: { connection: string; calendar: string }, 
     [org, agenda.connection, agenda.calendar, `site-${sufixo}`, inicio, termino]);
 }
 
-async function check(id: string, start = at) {
-  const { rows } = await pool.query("select fn_calendar_service_check($1,$2,$3,null,null,$4) result", [org, id, start, now]);
+async function check(id: string, start = at, owner: string | null = null) {
+  const { rows } = await pool.query("select fn_calendar_service_check($1,$2,$3,$4::uuid,null,$5) result", [org, id, start, owner, now]);
   return rows[0].result;
 }
 
@@ -128,6 +136,38 @@ describe("uma reserva externa na agenda Google compartilhada ocupa uma vaga, nã
     await reservaExterna(agenda, "b");
 
     expect(await check(id)).toMatchObject({ available: false, reason: "capacity_reached", occupied: 2, capacity_limit: 2 });
+  });
+
+  it("com o profissional escolhido explicitamente, as vagas continuam contadas sobre todos os profissionais e duas reservas externas esgotam as duas", async () => {
+    const { id, profissionais } = await servico("individual");
+    const agenda = await agendaCompartilhada(id);
+    await reservaExterna(agenda, "dono-a");
+    await reservaExterna(agenda, "dono-b");
+
+    // Vermelho antes do conserto: o dono explícito estreitava o laço e devolvia available: true.
+    expect(await check(id, at, profissionais[0])).toMatchObject({ available: false, reason: "capacity_reached", occupied: 2, capacity_limit: 2 });
+  });
+
+  it("com o profissional escolhido livre e uma reserva externa, o dono é respeitado e a vaga restante é dele", async () => {
+    const { id, profissionais } = await servico("individual");
+    const agenda = await agendaCompartilhada(id);
+    await reservaExterna(agenda, "dono-livre");
+
+    expect(await check(id, at, profissionais[0])).toMatchObject({
+      available: true, owner_user_id: profissionais[0], occupied: 1, remaining_capacity: 1, booking_mode: "individual",
+    });
+  });
+
+  it("a contagem por vaga só vale com a opção do serviço ligada; desligada, bloqueia como hoje", async () => {
+    const { id } = await servico("individual", null, null);
+    const agenda = await agendaCompartilhada(id);
+    await reservaExterna(agenda, "opcao-desligada");
+
+    // Padrão da coluna é falso: uma reserva externa bloqueia o serviço inteiro, como antes da #5263.
+    expect(await check(id)).toMatchObject({ available: false, reason: "blocked" });
+
+    await pool.query("update calendar_event_types set google_event_uses_slot=true where id=$1", [id]);
+    expect(await check(id)).toMatchObject({ available: true, occupied: 1, remaining_capacity: 1 });
   });
 
   it("o modo coletivo desconta a reserva externa do teto de pessoas, sem inventar capacidade", async () => {

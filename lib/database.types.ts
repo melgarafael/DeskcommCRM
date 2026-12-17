@@ -3799,6 +3799,7 @@ export type Database = {
           external_connection_id: string | null;
           external_id: string | null;
           external_provider: string | null;
+          google_event_uses_slot: boolean;
           id: string;
           is_active: boolean;
           location_details: string | null;
@@ -3843,6 +3844,7 @@ export type Database = {
           external_connection_id?: string | null;
           external_id?: string | null;
           external_provider?: string | null;
+          google_event_uses_slot?: boolean;
           id?: string;
           is_active?: boolean;
           location_details?: string | null;
@@ -3886,6 +3888,7 @@ export type Database = {
           external_connection_id?: string | null;
           external_id?: string | null;
           external_provider?: string | null;
+          google_event_uses_slot?: boolean;
           id?: string;
           is_active?: boolean;
           location_details?: string | null;
