@@ -10830,6 +10830,13 @@ export const DICIONARIO: Traducoes = {
   "Conversa encerrada. A IA não voltou neste contato: a conversa é de outro atendente, e só um gerente pode devolvê-la ao automático.": {
     es: "Conversación cerrada. La IA no volvió en este contacto: la conversación es de otro atendente, y solo un gerente puede devolverla al automático.",
   },
+  // O titular recusou o atendimento por IA: a devolução não acontece, pelo botão ou ao encerrar.
+  "Este contato recusou o atendimento por IA. A conversa continua com a equipe.": {
+    es: "Este contacto rechazó la atención por IA. La conversación sigue con el equipo.",
+  },
+  "Conversa encerrada. A IA não voltou neste contato: ele recusou o atendimento por IA, e a próxima mensagem dele espera a equipe.": {
+    es: "Conversación cerrada. La IA no volvió en este contacto: rechazó la atención por IA, y su próximo mensaje espera al equipo.",
+  },
   // A recusa do botão "Devolver ao automático" (#3436). Ela é escrita na ROTA,
   // e o guarda de espanhol varre o AST das TELAS — sem esta linha, quem usa a
   // interface em espanhol lê a recusa em português.

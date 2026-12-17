@@ -10780,6 +10780,8 @@
   "recusada": "rejected",
   "Recusada.": "Rejected.",
   "Conversa encerrada. A IA não voltou neste contato: ele está marcado como sempre atendimento humano, e a marca continua mandando. Para a IA atender, remova a marca na ficha do contato.": "Conversation closed. AI didn't resume for this contact: they're marked as always requiring human support, and that label is still applied. To let AI respond, remove the label from the contact record.",
+  "Este contato recusou o atendimento por IA. A conversa continua com a equipe.": "This contact declined AI service. The conversation stays with the team.",
+  "Conversa encerrada. A IA não voltou neste contato: ele recusou o atendimento por IA, e a próxima mensagem dele espera a equipe.": "Conversation closed. AI didn't resume for this contact: they declined AI service, and their next message waits for the team.",
   "Conversa encerrada. A IA não voltou neste contato: a conversa é de outro atendente, e só um gerente pode devolvê-la ao automático.": "Conversation closed. AI didn't resume for this contact: the conversation belongs to another agent, and only a manager can return it to automation.",
   "Conversa encerrada, mas não consegui devolver o atendimento ao automático — a trava continua. Use Devolver ao automático na conversa para tentar de novo.": "Conversation closed, but I couldn't return it to automation—the hold is still in place. Use Return to automation in the conversation to try again.",
   "Conversa movida para a fila.": "Conversation moved to the queue.",
