@@ -11,7 +11,9 @@
  *  2. Parse JSON and extract store_id.
  *  3. Resolve organization_id from tenant_integrations (NOT from body).
  *  4. Decrypt and verify HMAC SHA256 (timingSafeEqual).
- *  5. Idempotency: insert webhook_events_log; skip if duplicate (23505).
+ *  5. Idempotency: pointer on webhook_events_log (unique index 9742) — a
+ *     `processed` pointer acks 200 without redoing work; `received`/`error`
+ *     redoes it on the SAME row (the previous delivery never completed).
  *  6. Count active (non-anonymized) contacts → expected_contacts_count.
  *  7. Insert lgpd_requests (emergency=true, scope='tenant', SLA=15 BR biz days).
  *  8. Emit lgpd.redact_received with tenant-scope payload.
@@ -29,6 +31,7 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createLgpdRequest } from "@/lib/lgpd/repository";
+import { fecharPonteiroLgpd, gravarPonteiroLgpd } from "../ponteiro-lgpd";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -156,34 +159,39 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     safeHeaders[key] = value;
   });
 
-  const { error: logInsertErr, data: logInserted } = await admin
-    .from("webhook_events_log")
-    .insert({
-      organization_id: orgId,
-      provider: "nuvemshop",
-      http_method: "POST",
-      headers: safeHeaders,
-      raw_body: rawBody,
-      payload_parsed: body as unknown as Record<string, unknown>,
-      signature_header: sigHeader ?? null,
-      valid_signature: true,
-      event_type: "store/redact",
-      external_id: externalEventId,
-      status: "received",
-      attempts: 0,
-    })
-    .select("id")
-    .single();
+  const ponteiro = await gravarPonteiroLgpd(admin, {
+    organization_id: orgId,
+    provider: "nuvemshop",
+    http_method: "POST",
+    headers: safeHeaders,
+    raw_body: rawBody,
+    payload_parsed: body as unknown as Record<string, unknown>,
+    signature_header: sigHeader ?? null,
+    valid_signature: true,
+    event_type: "store/redact",
+    external_id: externalEventId,
+    status: "received",
+    attempts: 0,
+  });
 
-  if (logInsertErr) {
-    if ((logInsertErr as { code?: string }).code === "23505") {
-      return ok({ received: true, idempotent: true });
-    }
-    console.error(`[lgpd-store-redact] webhook_events_log insert error: ${logInsertErr.message}`);
+  // Linha `processed`: a entrega anterior já virou pedido LGPD — ack sem
+  // refazer. `received`/`error`: a anterior não completou; refaz na MESMA
+  // linha (reemitir é inofensivo, o worker é idempotente por request_id).
+  if (ponteiro.tipo === "duplicado" && ponteiro.ponteiro.status === "processed") {
+    return ok({ received: true, idempotent: true });
+  }
+
+  if (ponteiro.tipo === "falha_gravacao") {
+    console.error(`[lgpd-store-redact] webhook_events_log insert error: ${ponteiro.motivo}`);
     // Continue — don't block LGPD receipt on log failure
   }
 
-  const webhookLogId: string | null = logInserted?.id ?? null;
+  const webhookLogId: string | null =
+    ponteiro.tipo === "criado"
+      ? ponteiro.id
+      : ponteiro.tipo === "duplicado"
+        ? ponteiro.ponteiro.id
+        : null;
 
   // 6. Count active (non-anonymized) contacts in the tenant — stored for audit
   //    and forwarded to the worker so it can validate cascade completeness.
@@ -228,6 +236,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     dueAt = result.due_at;
   } catch (err) {
     console.error(`[lgpd-store-redact] createLgpdRequest failed: ${(err as Error).message}`);
+    if (webhookLogId) {
+      // Linha `error`: a próxima reentrega reprocessa em vez de ack falso.
+      await fecharPonteiroLgpd(admin, orgId, webhookLogId, {
+        ok: false,
+        motivo: "lgpd_request_create_failed",
+      });
+    }
     return fail("internal_error", "lgpd_request_create_failed", 500);
   }
 
@@ -266,6 +281,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       webhook_log_id: webhookLogId,
     },
   });
+
+  // Fecha o ponteiro ANTES do ack: o pedido nasceu e o sinal foi emitido —
+  // a reentrega do Nuvemshop passa a reconhecer (`processed`) em vez de
+  // duplicar o pedido do tenant inteiro.
+  if (webhookLogId) {
+    await fecharPonteiroLgpd(admin, orgId, webhookLogId, { ok: true });
+  }
 
   // 10. Return 200 (Nuvemshop requires 200 within 5s or retries)
   return ok({ received: true, request_id: requestId });
