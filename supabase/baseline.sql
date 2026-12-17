@@ -95823,6 +95823,44 @@ $$;
 revoke execute on function public.fn_honorarios_parcela_pagar(uuid, uuid, uuid, uuid) from public, anon;
 grant execute on function public.fn_honorarios_parcela_pagar(uuid, uuid, uuid, uuid) to authenticated;
 
+-- ==== 9744_faturacao_do_negocio ====
+-- A FATURAÇÃO DO NEGÓCIO (#6420, fatia 1): a escolha «Faturar a: pessoa ou
+-- empresa» e os dados fiscais da empresa no próprio negócio, separados da
+-- morada de entrega. Espelha `20261217202721_9744_faturacao_do_negocio.sql`.
+-- Vem antes da VARREDURA anon porque o apêndice do baseline é sempre acima dela.
+
+alter table public.crm_leads
+  add column if not exists billing_to text,
+  add column if not exists billing_company_name text,
+  add column if not exists billing_tax_id text,
+  add column if not exists billing_address text,
+  add column if not exists billing_address_same_as_delivery boolean not null default true;
+
+do $faturacao_do_negocio$
+begin
+  if not exists (
+    select 1 from pg_constraint
+     where conname = 'crm_leads_billing_to_check'
+       and conrelid = 'public.crm_leads'::regclass
+  ) then
+    alter table public.crm_leads
+      add constraint crm_leads_billing_to_check
+      check (billing_to is null or billing_to in ('contact', 'company'));
+  end if;
+end
+$faturacao_do_negocio$;
+
+comment on column public.crm_leads.billing_to is
+  'A quem a venda é faturada: contact (o próprio contato, padrão) ou company (os dados fiscais abaixo). Issue #6420.';
+comment on column public.crm_leads.billing_company_name is
+  'Firma (razão social) da empresa faturada. Issue #6420.';
+comment on column public.crm_leads.billing_tax_id is
+  'NIF/NIPC (ou documento fiscal do país) da empresa faturada. Issue #6420.';
+comment on column public.crm_leads.billing_address is
+  'Morada fiscal da empresa faturada, quando difere da morada de entrega. Issue #6420.';
+comment on column public.crm_leads.billing_address_same_as_delivery is
+  'true = a morada de faturação é a de entrega; false = a de billing_address. Issue #6420.';
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
