@@ -7,14 +7,14 @@ import type { SendMessageInput } from "@/lib/schemas";
 import type { FetchedMedia } from "@/lib/messaging/media/types";
 import type { OutboundMedia } from "@/lib/waha/media-send";
 import type { TemplateContract } from "@/lib/channels/meta/template-contract";
-import type { ContatoDoAparelho } from "@/lib/waha/client";
+import type { ContatoDoAparelho, PedidoDeEntradaDoGrupo } from "@/lib/waha/client";
 import type { DefeitoDoNumero } from "./defeito-do-numero";
 
 // O tipo do contato do aparelho ATRAVESSA o seam como tipo só (o import some na
 // compilação), do mesmo jeito do `OutboundMedia` acima: quem fora daqui precisa
 // tipar a lista que o canal devolve importa DESTE módulo, não de `lib/waha/` —
 // e o lint de canal reprovaria o caminho.
-export type { OutboundMedia, ContatoDoAparelho };
+export type { OutboundMedia, ContatoDoAparelho, PedidoDeEntradaDoGrupo };
 
 export type ChannelProvider =
   | "waha"
@@ -611,6 +611,31 @@ export interface ChannelAdapter {
     sessionRef: string;
     groupChatId: string;
   }): Promise<Array<{ jid: string; lid: string | null; phone: string | null }>>;
+
+  /**
+   * Controle de entrada em grupo (#6346): aprovação de entrada, pedidos
+   * pendentes e remoção de participante. Opcional como os vizinhos — quem não
+   * implementa não recebe o gesto, e quem chama testa a presença em vez de
+   * perguntar QUAL provider é.
+   */
+  lerAprovacaoDeEntrada?(input: { sessionRef: string; groupChatId: string }): Promise<boolean>;
+  definirAprovacaoDeEntrada?(input: { sessionRef: string; groupChatId: string; exigir: boolean }): Promise<boolean>;
+  pedidosDeEntrada?(input: { sessionRef: string; groupChatId: string }): Promise<PedidoDeEntradaDoGrupo[]>;
+  aprovarPedidosDeEntrada?(input: {
+    sessionRef: string;
+    groupChatId: string;
+    requesterIds: string[];
+  }): Promise<Array<{ requesterId: string; success: boolean }>>;
+  recusarPedidosDeEntrada?(input: {
+    sessionRef: string;
+    groupChatId: string;
+    requesterIds: string[];
+  }): Promise<Array<{ requesterId: string; success: boolean }>>;
+  removerParticipantesDoGrupo?(input: {
+    sessionRef: string;
+    groupChatId: string;
+    participantIds: string[];
+  }): Promise<void>;
 
   /**
    * Gestão das definições aprovadas — criar, editar, apagar.

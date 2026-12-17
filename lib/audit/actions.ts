@@ -1917,6 +1917,13 @@ export const AUDIT_ACTIONS = [
   // código de pareamento. Topo: ator, organização e a sessão de canal em
   // `resource_id`; metadata: o texto aceito e a versão (SHA-256) dele.
   "channel.qr_risk_accepted",
+  // #6346 — controle de entrada em grupo: aprovar/recusar pedido pendente,
+  // remover participante e alterar a exigência de aprovação. Topo: sessão de
+  // canal em `resource_id`; metadata: grupo, identidade (`lid`/JID) e o como.
+  "channel.group_join_request_approved",
+  "channel.group_join_request_rejected",
+  "channel.group_participant_removed",
+  "channel.group_membership_approval_changed",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */
