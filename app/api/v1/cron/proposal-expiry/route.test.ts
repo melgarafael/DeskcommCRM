@@ -303,4 +303,42 @@ describe("GET /api/v1/cron/proposal-expiry — a rodada por empresa (#4871)", ()
     // cortada no `max_rows` deixaria as 60 vencidas de fora.
     expect(cena.leiturasDePropostas.some((l) => l.ordemId && l.faixa !== null)).toBe(true);
   });
+
+  it("a proposta que volta na página seguinte vence uma vez só", async () => {
+    h.atividade.mockClear();
+    const propostas = Array.from({ length: 1001 }, (_, i) => proposta(`p-${String(i + 1).padStart(4, "0")}`, A));
+    const cena = adminFalso({ propostas, instalacaoLigada: true, linhas: [] });
+    // Entre a página 1 e a 2, uma proposta passa a caber no filtro com `id`
+    // menor que o último da página 1: o OFFSET anda uma casa e a p-1000, a
+    // última da página 1, volta no começo da página 2.
+    const from = cena.admin.from;
+    let inseriu = false;
+    cena.admin.from = (tabela: string) => {
+      const consulta = from(tabela);
+      if (tabela !== "crm_proposals") return consulta;
+      const executar = consulta.then as (ok: (v: unknown) => unknown, falhou?: (e: unknown) => unknown) => unknown;
+      consulta.then = (ok: (v: unknown) => unknown, falhou?: (e: unknown) => unknown) =>
+        executar((v) => {
+          if (!inseriu && cena.leiturasDePropostas.length === 1) {
+            inseriu = true;
+            propostas.push(proposta("p-0000", A));
+          }
+          return ok(v);
+        }, falhou);
+      return consulta;
+    };
+    h.admin.mockReturnValue(cena.admin);
+
+    const res = await GET({} as never);
+    const atividadesDaP1000 = h.atividade.mock.calls.filter(
+      (c) => (c as unknown as [unknown, { sourceId: string }])[1].sourceId === "p-1000",
+    );
+
+    expect(res.status).toBe(200);
+    // Controle: a cena aconteceu — duas leituras, e a segunda trouxe o repetido.
+    expect(cena.leiturasDePropostas).toHaveLength(2);
+    expect(cena.vencidas.filter((id) => id === "p-1000")).toHaveLength(1);
+    expect(atividadesDaP1000).toHaveLength(1);
+    expect(await res.json()).toMatchObject({ data: { vencidas: 1001 } });
+  });
 });

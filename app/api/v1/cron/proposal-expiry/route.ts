@@ -74,7 +74,11 @@ async function lerPropostasEnviadas(
   );
   if (pagina.erro) throw new Error(`query_failed: ${pagina.erro}`);
   if (pagina.truncado) throw new Error("query_failed: proposals_read_truncated");
-  return pagina.linhas;
+  // A página anda por OFFSET: se uma proposta entra no filtro com `id` menor
+  // entre uma página e a seguinte, a última da página volta no começo da
+  // próxima. Cada id sai uma vez — senão ela vence, vira atividade na timeline
+  // e entra na contagem duas vezes na mesma rodada.
+  return [...new Map(pagina.linhas.map((p) => [p.id, p])).values()];
 }
 
 async function rodarVencimento(
