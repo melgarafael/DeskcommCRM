@@ -81,6 +81,7 @@ import { applyReactivityEvent, createSupabaseReactivityClient } from "@/lib/foll
 import { aplicarRespostaNaCampanha } from "@/lib/campanhas/resposta";
 import { marcarConversaComMensagem } from "@/lib/channels/marcar-conversa";
 import { capturarRespostaDeSatisfacao } from "@/lib/atendimento/satisfacao";
+import { capturarRespostaDePresenca } from "@/lib/agenda/resposta-de-presenca";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -127,6 +128,12 @@ export interface EntradaDeMensagem {
   channelSessionId: string;
   /** O texto que o cliente escreveu — é onde se procura o pedido de saída. */
   texto: string | null;
+  /**
+   * Payload do botão tocado, quando o canal o entrega e ele tem o formato do
+   * lembrete de agendamento (#5147). É o que grava a confirmação de presença
+   * no compromisso certo, sem depender do texto do rótulo.
+   */
+  buttonPayload?: string | null;
   /** Ausente: o canal delega a captura ao pós-entrada. Null: já consultou e não encontrou clique Google. */
   atribuicaoGoogleDaMensagem?: AtribuicaoDeAnuncio | null;
   /** Nome exibido pelo canal, quando houver. Serve para batizar o card novo. */
@@ -185,6 +192,35 @@ export async function aplicarEfeitosPosEntrada(
   // Depois do PARAR (que, quando casa, já cobre tudo) e ANTES do lead: o passo 2
   // recusa recriar o card da prospecção que este passo acabou de encerrar.
   await aplicarSemInteresseDaProspeccao(admin, entrada);
+
+  // ── #5147: A CONFIRMAÇÃO DE PRESENÇA DO LEMBRETE ────────────────────────
+  //
+  // O botão "Confirmo" / "Não vou poder ir" carrega o ID do compromisso no
+  // payload; a resposta vira `calendar_appointments.presence_confirmation` e a
+  // mensagem NÃO acorda o agente — é resposta de lembrete, não conversa nova.
+  // Rótulo de botão de outro fluxo não tem esse formato e segue o caminho normal.
+  if (entrada.buttonPayload) {
+    const desfechoDaPresenca = await capturarRespostaDePresenca(admin, {
+      organizationId: entrada.organizationId,
+      contactId: entrada.contactId,
+      payload: entrada.buttonPayload,
+      respondidoEm: new Date(),
+    });
+    if (desfechoDaPresenca.capturada) {
+      logger.info("[pos-entrada] confirmação de presença gravada", {
+        organizationId: entrada.organizationId,
+        compromissoId: desfechoDaPresenca.compromissoId,
+        estado: desfechoDaPresenca.estado,
+      });
+      return;
+    }
+    if (desfechoDaPresenca.motivo !== "payload_invalido") {
+      logger.info("[pos-entrada] resposta de presença ignorada", {
+        organizationId: entrada.organizationId,
+        motivo: desfechoDaPresenca.motivo,
+      });
+    }
+  }
 
   // ── #4023: A RESPOSTA DA PESQUISA DE SATISFAÇÃO ────────────────────────
   //

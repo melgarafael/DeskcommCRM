@@ -1825,6 +1825,7 @@ export async function sendMessageHandler(
                 language: input.template_language ?? "",
                 values: input.template_values ?? {},
                 contrato,
+                ...(input.buttons?.length ? { buttonPayloads: input.buttons.map((b) => b.id) } : {}),
               })
             ).externalId
           : await sendTemplateForSession(supabase, {
@@ -1842,6 +1843,7 @@ export async function sendMessageHandler(
               name: input.template_name ?? "",
               language: input.template_language ?? "",
               values: input.template_values ?? {},
+              ...(input.buttons?.length ? { buttonPayloads: input.buttons.map((b) => b.id) } : {}),
             });
       } else if (input.media_storage_path) {
         // Storage-first: signed URL curta só pro canal baixar (nunca base64).
@@ -1982,6 +1984,7 @@ export async function sendMessageHandler(
           providerConversationId: c.provider_conversation_id,
           kind: input.type,
           body: corpoDoCanal(input.body ?? "") ?? "",
+          ...(input.buttons?.length ? { buttons: input.buttons } : {}),
           replyToExternalId: citada?.external_id ?? null,
           ...(jidsMencionados.length > 0 ? { mentions: jidsMencionados } : {}),
           ...lidas,
