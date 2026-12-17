@@ -86,6 +86,8 @@ type Linha = {
 const ASSINATURAS: Array<{ bucket: string; path: string; ttl: number; opcoes?: unknown }> = [];
 
 let MENSAGENS: Linha[] = [];
+/** Tipo guardado no objeto do Storage; `null` = o mesmo da linha. */
+let TIPO_DO_OBJETO: string | null = null;
 
 function linha(over: Partial<Linha> = {}): Linha {
   return {
@@ -139,6 +141,11 @@ function adminFake() {
             error: null,
           };
         },
+        // O objeto guardado tem o tipo da linha, salvo quando o teste diz outro.
+        info: async () => ({
+          data: { contentType: TIPO_DO_OBJETO ?? MENSAGENS[0]?.media_mime ?? undefined },
+          error: null,
+        }),
       }),
     },
   };
@@ -153,6 +160,7 @@ const PARAMS = { params: Promise.resolve({ id: MENSAGEM }) };
 beforeEach(() => {
   ASSINATURAS.length = 0;
   MENSAGENS = [];
+  TIPO_DO_OBJETO = null;
   vi.mocked(createAdminClient).mockReturnValue(adminFake() as never);
   vi.mocked(createClient).mockResolvedValue({
     auth: { getUser: async () => ({ data: { user: { id: USER_ID } }, error: null }) },
@@ -245,6 +253,18 @@ describe("sem ?baixar=1", () => {
     expect(ASSINATURAS[0]?.opcoes).toBeUndefined();
   });
 
+  it("[DISCRIMINA] linha diz png, objeto guardado é de outro tipo: baixado mesmo sem ?baixar=1", async () => {
+    MENSAGENS = [linha({ media_mime: "image/png", metadata: { media_filename: "anexo.png" } })];
+    TIPO_DO_OBJETO = "text/html";
+
+    const res = await GET(new NextRequest(url()), PARAMS);
+
+    // A divergência só aparece na consulta ao objeto, depois de a rota decidir
+    // o nome: o Storage nomeia o download pelo caminho.
+    expect(res.status).toBe(302);
+    expect(ASSINATURAS[0]?.opcoes).toEqual({ download: true });
+  });
+
   it.each(["image/svg+xml", "application/xml", "text/xml", null])(
     "[DISCRIMINA] tipo %j fora da lista é baixado mesmo sem ?baixar=1, com o nome do botão",
     async (mime) => {
@@ -333,9 +353,11 @@ describe("o nome atravessa o SDK instalado sem codificação duplicada", () => {
   const sdk = criarClienteDoSdk("https://storage.test", "chave-ficticia", {
     auth: { persistSession: false, autoRefreshToken: false, storageKey: "sdk-rota-media-teste" },
     global: {
-      fetch: async () => Response.json({
-        signedURL: `/object/sign/whatsapp-media/${caminho}?token=${token}`,
-      }),
+      // `object/info` devolve o tipo guardado do objeto; o resto é a assinatura.
+      fetch: async (alvo: string | URL | Request) =>
+        String(alvo instanceof Request ? alvo.url : alvo).includes("/object/info/")
+          ? Response.json({ name: caminho, content_type: "application/pdf" })
+          : Response.json({ signedURL: `/object/sign/whatsapp-media/${caminho}?token=${token}` }),
     },
   });
 

@@ -15,9 +15,12 @@
  * `Content-Disposition`, então baixar nunca quebra uma prévia — só muda o que
  * acontece quando a pessoa abre o endereço numa aba.
  *
- * O tipo decidido aqui é o gravado na linha (`media_mime`, `mime_type`), que é
- * o mesmo `contentType` com que o objeto subiu ao Storage — e o Storage serve
- * pelo tipo gravado no objeto, não pela extensão.
+ * O tipo gravado na linha (`media_mime`, `mime_type`) e o tipo do objeto no
+ * Storage são registros separados, e nada garante que concordem; o Storage
+ * serve pelo tipo do OBJETO, não pelo da linha nem pela extensão. Por isso só
+ * abre na aba o que os DOIS dizem ser exibível — o tipo da linha e o do objeto
+ * guardado (`info()`). Consulta que falha, objeto sem tipo ou divergência →
+ * download. A consulta só acontece quando a linha já abriria na aba.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -38,7 +41,17 @@ export function exibivelEmLinha(mime: string | null | undefined): boolean {
   return EXIBIDOS_EM_LINHA.has(base) || base.startsWith("audio/") || base.startsWith("video/");
 }
 
-type Bucket = Pick<ReturnType<SupabaseClient["storage"]["from"]>, "createSignedUrl">;
+type Bucket = Pick<ReturnType<SupabaseClient["storage"]["from"]>, "createSignedUrl" | "info">;
+
+/** O tipo com que o objeto está guardado no Storage; `null` em qualquer falha (quem chama baixa). */
+async function tipoDoObjeto(bucket: Bucket, caminho: string): Promise<string | null> {
+  try {
+    const { data } = await bucket.info(caminho);
+    return data?.contentType ?? null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Assina `caminho` para o navegador. `baixar` pede o download mesmo de tipo
@@ -51,7 +64,10 @@ export async function assinarMidiaParaONavegador(
   validadeS: number,
   midia: { mime: string | null | undefined; nome?: string | null; baixar?: boolean },
 ): Promise<{ url: string } | { erro: string }> {
-  const baixar = midia.baixar === true || !exibivelEmLinha(midia.mime);
+  const baixar =
+    midia.baixar === true ||
+    !exibivelEmLinha(midia.mime) ||
+    !exibivelEmLinha(await tipoDoObjeto(bucket, caminho));
   const nome = baixar ? midia.nome?.trim() || null : null;
   const { data, error } = await bucket.createSignedUrl(
     caminho,

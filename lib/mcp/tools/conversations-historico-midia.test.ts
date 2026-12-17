@@ -6,7 +6,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const createSignedUrl = vi.fn();
-const from = vi.fn(() => ({ createSignedUrl }));
+const info = vi.fn();
+const from = vi.fn(() => ({ createSignedUrl, info }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: vi.fn(() => ({ storage: { from } })),
 }));
@@ -52,6 +53,8 @@ const msg = (o: Record<string, unknown>) => ({
 
 beforeEach(() => {
   createSignedUrl.mockReset();
+  // O objeto guardado é o áudio que as linhas de teste descrevem.
+  info.mockReset().mockResolvedValue({ data: { contentType: "audio/ogg" }, error: null });
   from.mockClear();
   vi.mocked(createAdminClient).mockClear();
   mockedList.mockReset();

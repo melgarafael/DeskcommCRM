@@ -43,12 +43,14 @@ describe("exibivelEmLinha", () => {
   });
 });
 
-function bucketFalso() {
+/** `tipoDoObjeto` é o `contentType` que o Storage guardou para o objeto. */
+function bucketFalso(tipoDoObjeto: string | null = "image/png") {
   return {
     createSignedUrl: vi.fn(async (caminho: string, _s: number, _o?: { download?: string | boolean }) => ({
       data: { signedUrl: `https://storage.test/signed/${caminho}?token=t` },
       error: null,
     })),
+    info: vi.fn(async (_caminho: string) => ({ data: { contentType: tipoDoObjeto ?? undefined }, error: null })),
   };
 }
 
@@ -60,10 +62,43 @@ describe("assinarMidiaParaONavegador", () => {
     expect(r).toEqual({ url: "https://storage.test/signed/o/c/a.png?token=t" });
   });
 
-  it("svg: assina com `download`, mesmo sem pedido de baixar", async () => {
-    const bucket = bucketFalso();
+  it("svg: assina com `download`, mesmo sem pedido de baixar — e nem consulta o objeto", async () => {
+    const bucket = bucketFalso("image/svg+xml");
     await assinarMidiaParaONavegador(bucket as never, "o/c/a.svg", 60, { mime: "image/svg+xml" });
     expect(bucket.createSignedUrl).toHaveBeenCalledExactlyOnceWith("o/c/a.svg", 60, { download: true });
+    expect(bucket.info).not.toHaveBeenCalled();
+  });
+
+  it("linha e objeto na lista: abre na aba, e o objeto foi consultado pelo caminho", async () => {
+    const bucket = bucketFalso("image/jpeg");
+    const r = await assinarMidiaParaONavegador(bucket as never, "o/c/a.png", 60, { mime: "image/png" });
+    expect(bucket.info).toHaveBeenCalledExactlyOnceWith("o/c/a.png");
+    expect(bucket.createSignedUrl).toHaveBeenCalledExactlyOnceWith("o/c/a.png", 60, undefined);
+    expect(r).toEqual({ url: "https://storage.test/signed/o/c/a.png?token=t" });
+  });
+
+  it.each(["text/html", "image/svg+xml", "application/xhtml+xml"])(
+    "[DISCRIMINA] linha diz png, objeto guardado é %s: download",
+    async (tipo) => {
+      const bucket = bucketFalso(tipo);
+      await assinarMidiaParaONavegador(bucket as never, "o/c/a.png", 60, { mime: "image/png" });
+      expect(bucket.createSignedUrl).toHaveBeenCalledExactlyOnceWith("o/c/a.png", 60, { download: true });
+    },
+  );
+
+  it("[DISCRIMINA] objeto sem tipo guardado: download", async () => {
+    const bucket = bucketFalso(null);
+    await assinarMidiaParaONavegador(bucket as never, "o/c/a.png", 60, { mime: "image/png" });
+    expect(bucket.createSignedUrl).toHaveBeenCalledExactlyOnceWith("o/c/a.png", 60, { download: true });
+  });
+
+  it.each([
+    ["erro do Storage", async () => ({ data: null, error: { message: "not found" } })],
+    ["exceção", async () => Promise.reject(new Error("rede"))],
+  ])("[DISCRIMINA] consulta ao objeto falha (%s): download", async (_rotulo, info) => {
+    const bucket = { ...bucketFalso(), info: vi.fn(info) };
+    await assinarMidiaParaONavegador(bucket as never, "o/c/a.png", 60, { mime: "image/png", nome: "foto.png" });
+    expect(bucket.createSignedUrl).toHaveBeenCalledExactlyOnceWith("o/c/a.png", 60, { download: "foto.png" });
   });
 
   it("xml com nome: o download leva o nome", async () => {
@@ -100,7 +135,11 @@ describe("assinarMidiaParaONavegador", () => {
     const sdk = criarClienteDoSdk("https://storage.test", "chave-ficticia", {
       auth: { persistSession: false, autoRefreshToken: false, storageKey: "sdk-midia-no-navegador" },
       global: {
-        fetch: async () => Response.json({ signedURL: `/object/sign/whatsapp-media/${caminho}?token=tk` }),
+        // `object/info` devolve o tipo guardado do objeto; o resto é a assinatura.
+        fetch: async (url: string | URL | Request) =>
+          String(url instanceof Request ? url.url : url).includes("/object/info/")
+            ? Response.json({ name: caminho, content_type: "image/png" })
+            : Response.json({ signedURL: `/object/sign/whatsapp-media/${caminho}?token=tk` }),
       },
     });
 

@@ -13,6 +13,7 @@ const CAMINHO = `${ORG}/${CONVERSA}/nota.bin`;
 const h = vi.hoisted(() => ({
   nota: {} as Record<string, unknown>,
   assinar: vi.fn(),
+  info: vi.fn(),
 }));
 
 vi.mock("@/lib/api/auth-dual", () => ({
@@ -33,7 +34,7 @@ vi.mock("@/lib/api/auth-dual", () => ({
   tetoDeEscritaDoToken: async () => null,
 }));
 vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({ storage: { from: () => ({ createSignedUrl: h.assinar }) } }),
+  createAdminClient: () => ({ storage: { from: () => ({ createSignedUrl: h.assinar, info: h.info }) } }),
 }));
 
 import { GET } from "./route";
@@ -45,6 +46,8 @@ const pedir = () =>
 
 beforeEach(() => {
   h.assinar.mockReset().mockResolvedValue({ data: { signedUrl: "https://storage.test/assinado" }, error: null });
+  // O objeto guardado tem, por padrão, o tipo gravado na nota.
+  h.info.mockReset().mockImplementation(async () => ({ data: { contentType: h.nota.media_mime }, error: null }));
 });
 
 describe("mídia da nota", () => {
@@ -53,6 +56,15 @@ describe("mídia da nota", () => {
     const res = await pedir();
     expect(res.status).toBe(302);
     expect(h.assinar).toHaveBeenCalledExactlyOnceWith(CAMINHO, 60, undefined);
+  });
+
+  it("[DISCRIMINA] nota diz png, objeto guardado é de outro tipo: o link sai como download", async () => {
+    h.nota = { id: NOTA, conversation_id: CONVERSA, media_storage_path: CAMINHO, media_mime: "image/png" };
+    h.info.mockResolvedValueOnce({ data: { contentType: "text/html" }, error: null });
+    const res = await pedir();
+    expect(res.status).toBe(302);
+    expect(h.info).toHaveBeenCalledExactlyOnceWith(CAMINHO);
+    expect(h.assinar).toHaveBeenCalledExactlyOnceWith(CAMINHO, 60, { download: true });
   });
 
   it.each(["image/svg+xml", "application/xml", null])("tipo %j: o link sai como download", async (mime) => {
