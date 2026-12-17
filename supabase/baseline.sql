@@ -91128,8 +91128,8 @@ end;$$;
 revoke all on function public.fn_google_catalog(uuid,uuid,jsonb,text) from public,anon,authenticated;
 grant execute on function public.fn_google_catalog(uuid,uuid,jsonb,text) to service_role;
 
--- ---- troca de itens da proposta é atômica (migration 9742, issue #6259) ----
--- Espelho de supabase/migrations/20261217011905_9742_troca_de_itens_da_proposta_e_atomica.sql.
+-- ---- troca de itens da proposta é atômica (migration 9748, issue #6259) ----
+-- Espelho de supabase/migrations/20261217190510_9748_troca_de_itens_da_proposta_e_atomica.sql.
 -- ⚠️ ENTRA ANTES DO BLOCO DA VARREDURA anon: cria função.
 -- manifest: Torna atômica a troca de itens da proposta (revisão, total, cabeçalho, remoção e inserção na mesma transação) numa função única usada pelo PATCH manual e pelo assistente (#6259).
 create or replace function public.fn_proposta_substitui_itens(
