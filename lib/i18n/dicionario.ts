@@ -18891,6 +18891,10 @@ export const DICIONARIO: Traducoes = {
   // mesma via do corte de 24 h do #5793 (`FRASE_DO_PORQUE_DO_AVISO`).
   "A conversa já recebeu o máximo de respostas automáticas da janela":
     { es: "La conversación ya recibió el máximo de respuestas automáticas de la ventana" },
+  // #6498 — a opção do agente que cala a passagem quando chega áudio
+  // (`opcao_audio_sem_aviso`), pela mesma via.
+  "O agente está configurado para não responder quando chega áudio":
+    { es: "El agente está configurado para no responder cuando llega un audio" },
   // O TÍTULO do mesmo aviso, gravado pelos dois motores de passagem
   // (`lib/ai/handoff/orchestrator.ts` e `lib/agent-engine/agent/human-handoff.ts`)
   // pelo mesmo caminho do corpo: traduzido no servidor, no idioma da organização.
@@ -25869,6 +25873,8 @@ export const DICIONARIO: Traducoes = {
   "Este é o texto mostrado na tela de pareamento. A versão aceita fica guardada na auditoria (SHA-256), então mudar o texto depois não altera o que alguém já aceitou.": { es: "Este es el texto que se muestra en la pantalla de emparejamiento. La versión aceptada queda guardada en la auditoría (SHA-256), así que cambiar el texto después no altera lo que alguien ya aceptó." },
   "Aceite do risco salvo.": { es: "Aceptación del riesgo guardada." },
   "Salvar aceite do risco": { es: "Guardar aceptación del riesgo" },
+  "Parar sem responder quando o cliente mandar áudio": { es: "Detenerse sin responder cuando el cliente envíe un audio" },
+  "Ao chegar um áudio, o agente não envia nenhuma mensagem e a conversa fica para a equipe. Para a IA voltar, clique em Devolver ao automático.": { es: "Cuando llega un audio, el agente no envía ningún mensaje y la conversación queda para el equipo. Para que la IA vuelva, haz clic en Devolver al automático." },
 };
 
 /**
