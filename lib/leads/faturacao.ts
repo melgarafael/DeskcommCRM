@@ -15,7 +15,7 @@
  * com 2 letras, enriquecimento pela Receita) e pode estar desligado na
  * instalação. A fatia mínima que o autor pediu — «só o 2, com campos simples
  * (firma, NIF, morada fiscal) no negócio» — vive nas colunas
- * `crm_leads.billing_*` (migration 9744), sem depender do módulo.
+ * `crm_leads.billing_*` (migration 9752), sem depender do módulo.
  *
  * ─── O país manda no documento ─────────────────────────────────────────────
  *

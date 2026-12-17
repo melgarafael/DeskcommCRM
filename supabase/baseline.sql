@@ -95823,10 +95823,10 @@ $$;
 revoke execute on function public.fn_honorarios_parcela_pagar(uuid, uuid, uuid, uuid) from public, anon;
 grant execute on function public.fn_honorarios_parcela_pagar(uuid, uuid, uuid, uuid) to authenticated;
 
--- ==== 9744_faturacao_do_negocio ====
+-- ==== 9752_faturacao_do_negocio ====
 -- A FATURAÇÃO DO NEGÓCIO (#6420, fatia 1): a escolha «Faturar a: pessoa ou
 -- empresa» e os dados fiscais da empresa no próprio negócio, separados da
--- morada de entrega. Espelha `20261217202721_9744_faturacao_do_negocio.sql`.
+-- morada de entrega. Espelha `20261217203400_9752_faturacao_do_negocio.sql`.
 -- Vem antes da VARREDURA anon porque o apêndice do baseline é sempre acima dela.
 
 alter table public.crm_leads
