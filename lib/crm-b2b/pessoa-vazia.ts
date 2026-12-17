@@ -12,20 +12,26 @@
  *
  * ─── A regra ────────────────────────────────────────────────────────────────
  *
- * Quando o contato excluído era o ÚLTIMO da pessoa, a pessoa sai junto (os
- * vínculos caem em cascata). Contato já fundido em outro (`is_merged_into`) não
+ * Quando o contato excluído era o ÚLTIMO da pessoa e quem o excluiu PODE excluir
+ * pessoa, a pessoa sai junto (os vínculos caem em cascata). Contato já fundido em outro (`is_merged_into`) não
  * conta como "contato da pessoa". Pessoa que NUNCA teve contato (cadastrada só
  * com o nome) não passa por aqui: a regra só roda a partir da exclusão de um
  * contato que apontava para ela.
  *
  * ─── Quem apaga ─────────────────────────────────────────────────────────────
  *
- * A política `people_delete` exige `manager`, e a exclusão de contato é do
- * `agent`. A limpeza roda com o cliente de serviço, SEMPRE filtrada pela
- * organização, e só neste caso estreito: ela não abre ao atendente a exclusão
- * de pessoa em geral. Melhor esforço: a falha aqui não desfaz a exclusão do
- * contato, que já foi confirmada; ela só deixa um aviso no log (ids, nada de
- * nome ou e-mail) e a pessoa continua onde estava.
+ * Excluir pessoa é do gerente e do administrador (policy `people_delete`); o
+ * atendente cria pessoa e vínculo, mas não apaga. A limpeza segue essa MESMA
+ * regra: pergunta ao banco, pela função que a policy usa
+ * (`fn_role_at_least(org, 'manager')`), se quem está agindo pode excluir pessoa,
+ * e roda com o cliente da SESSÃO de quem age, nunca com o cliente de serviço.
+ * Quando o atendente exclui o último contato, o contato sai e a pessoa fica;
+ * quem a remove é o gerente, pelo botão "Excluir pessoa" da ficha. Sessão sem
+ * identidade (cliente de serviço, token de integração) recebe "não pode".
+ *
+ * Melhor esforço: a falha aqui não desfaz a exclusão do contato, que já foi
+ * confirmada; ela só deixa um aviso no log (ids, nada de nome ou e-mail) e a
+ * pessoa continua onde estava.
  *
  * A anonimização por LGPD (migration 0449) NÃO passa por aqui: ela mantém a
  * pessoa e o vínculo de propósito, porque o telefone pode ser compartilhado.
@@ -61,9 +67,23 @@ export async function contarContatosDaPessoa(
 }
 
 /**
+ * Quem está agindo pode excluir pessoa? A pergunta vai à MESMA função da policy
+ * `people_delete`, com a identidade da sessão de `db`: uma régua só, a do
+ * banco. Erro na consulta responde `false` ("não sei" não apaga nem avisa).
+ */
+export async function podeExcluirPessoa(db: SB, organizationId: string): Promise<boolean> {
+  const { data, error } = await db.rpc("fn_role_at_least", {
+    p_org: organizationId,
+    p_min: "manager",
+  });
+  return !error && data === true;
+}
+
+/**
  * Antes de apagar: a pessoa sairia junto? Alimenta o aviso do diálogo "Excluir
- * contato?". Responde `false` para contato sem pessoa e quando a contagem falha
- * (a tela só avisa do que tem certeza).
+ * contato?". Responde `false` para contato sem pessoa, para quem não pode
+ * excluir pessoa (com ele a pessoa fica) e quando a contagem falha (a tela só
+ * avisa do que tem certeza).
  */
 export async function pessoaSairiaJunto(
   db: SB,
@@ -72,6 +92,7 @@ export async function pessoaSairiaJunto(
   contactId: string,
 ): Promise<boolean> {
   if (!personId) return false;
+  if (!(await podeExcluirPessoa(db, organizationId))) return false;
   const restantes = await contarContatosDaPessoa(db, organizationId, personId, contactId);
   return restantes === 0;
 }
@@ -88,8 +109,9 @@ export interface ApagarPessoaVaziaEntrada {
 }
 
 /**
- * Depois de apagar o contato: se a pessoa ficou sem nenhum, apaga a pessoa.
- * Devolve `true` só quando a pessoa foi de fato removida.
+ * Depois de apagar o contato: se a pessoa ficou sem nenhum e quem agiu pode
+ * excluir pessoa, apaga a pessoa. `db` é o cliente da SESSÃO de quem excluiu o
+ * contato. Devolve `true` só quando a pessoa foi de fato removida.
  */
 export async function apagarPessoaSeFicouVazia(
   db: SB,
@@ -97,6 +119,7 @@ export async function apagarPessoaSeFicouVazia(
 ): Promise<boolean> {
   const { organizationId, personId, contactId } = entrada;
   try {
+    if (!(await podeExcluirPessoa(db, organizationId))) return false;
     const restantes = await contarContatosDaPessoa(db, organizationId, personId);
     if (restantes === null || restantes > 0) return false;
 

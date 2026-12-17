@@ -138,6 +138,29 @@ describe("escrita por papel no banco (RLS por operação)", () => {
     expect(writeCountAs(GOV_MANAGER, apagar("pelo agent"))).toBe(1);
   });
 
+  it("agent não apaga pessoa nem o vínculo dela com a empresa; manager apaga", () => {
+    const pessoa = "b2b00000-3333-4000-8000-0000000000de";
+    sql(`
+      insert into public.people (id, organization_id, full_name) values ('${pessoa}', '${GOV_ORG}', 'Para Apagar');
+      insert into public.company_people (organization_id, company_id, person_id) values ('${GOV_ORG}', '${EMPRESA}', '${pessoa}');
+    `);
+    const apagarVinculo = `delete from public.company_people where person_id = '${pessoa}'`;
+    const apagarPessoa = `delete from public.people where organization_id = '${GOV_ORG}' and id = '${pessoa}'`;
+    // A pergunta que a limpeza da pessoa sem contato faz (`pessoa-vazia.ts`) tem
+    // de ter a MESMA resposta da policy: é a função que a policy usa.
+    const podeExcluir = `select count(*) from (select 1 where public.fn_role_at_least('${GOV_ORG}', 'manager')) q`;
+
+    expect(countAs(GOV_AGENT_A, podeExcluir)).toBe(0);
+    expect(writeCountAs(GOV_AGENT_A, apagarVinculo)).toBe(0);
+    expect(writeCountAs(GOV_AGENT_A, apagarPessoa)).toBe(0);
+    expect(Number(sql(`select count(*) from public.company_people where person_id = '${pessoa}'`))).toBe(1);
+
+    expect(countAs(GOV_MANAGER, podeExcluir)).toBe(1);
+    expect(writeCountAs(GOV_MANAGER, apagarPessoa)).toBe(1);
+    // O vínculo cai em cascata com a pessoa.
+    expect(Number(sql(`select count(*) from public.company_people where person_id = '${pessoa}'`))).toBe(0);
+  });
+
   it("viewer não edita a pessoa; agent edita (o PATCH da rota é agent)", () => {
     const editar = `update public.people set notes = 'editado' where id = '${PESSOA}'`;
     expect(writeCountAs(GOV_VIEWER, editar)).toBe(0);
