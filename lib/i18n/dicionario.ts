@@ -25863,6 +25863,19 @@ export const DICIONARIO: Traducoes = {
   "Este é o texto mostrado na tela de pareamento. A versão aceita fica guardada na auditoria (SHA-256), então mudar o texto depois não altera o que alguém já aceitou.": { es: "Este es el texto que se muestra en la pantalla de emparejamiento. La versión aceptada queda guardada en la auditoría (SHA-256), así que cambiar el texto después no altera lo que alguien ya aceptó." },
   "Aceite do risco salvo.": { es: "Aceptación del riesgo guardada." },
   "Salvar aceite do risco": { es: "Guardar aceptación del riesgo" },
+  "Faturar a": { es: "Facturar a" },
+  "O próprio contato": { es: "El propio contacto" },
+  "Uma empresa": { es: "Una empresa" },
+  "Firma": { es: "Razón social" },
+  "Morada de faturação igual à de entrega": { es: "Domicilio de facturación igual al de entrega" },
+  "Morada fiscal": { es: "Domicilio fiscal" },
+  "Informe a firma da empresa para faturar à empresa.": { es: "Indique la razón social de la empresa para facturar a la empresa." },
+  "Informe o NIF/NIPC da empresa para faturar à empresa.": { es: "Indique el NIF/NIPC de la empresa para facturar a la empresa." },
+  "NIF/NIPC inválido": { es: "NIF/NIPC no válido" },
+  "Informe a morada fiscal da empresa.": { es: "Indique el domicilio fiscal de la empresa." },
+  "Firma da empresa": { es: "Razón social de la empresa" },
+  "NIF/NIPC da empresa": { es: "NIF/NIPC de la empresa" },
+  "Morada fiscal da empresa": { es: "Domicilio fiscal de la empresa" },
 };
 
 /**
