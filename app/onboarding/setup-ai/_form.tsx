@@ -6,7 +6,7 @@ import { useT } from "@/hooks/i18n/useT";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Field, FieldRow } from "@/components/ui/field";
+import { Field } from "@/components/ui/field";
 import { Radio } from "@/components/ui/checkbox";
 import { OnboardingActions } from "../_components/OnboardingActions";
 import { Textarea } from "@/components/ui/textarea";
@@ -166,22 +166,20 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
       }}
     >
       <div className="space-y-5 rounded-lg border bg-surface p-6">
-        <FieldRow cols={1}>
-          <Field
-            label={t("Como ele vai se chamar")}
-            description={t("É o nome que aparece para o seu time. O cliente vê só a conversa.")}
-          >
-            <Input
-              id="name"
-              name="name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              minLength={2}
-              maxLength={80}
-              required
-            />
-          </Field>
-        </FieldRow>
+        <Field
+          label={t("Como ele vai se chamar")}
+          description={t("É o nome que aparece para o seu time. O cliente vê só a conversa.")}
+        >
+          <Input
+            id="name"
+            name="name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            minLength={2}
+            maxLength={80}
+            required
+          />
+        </Field>
 
         <fieldset className="space-y-2">
           <legend className="text-sm font-medium">{t("O jeito dele falar")}</legend>
@@ -212,28 +210,26 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
           </div>
         </fieldset>
 
-        <FieldRow cols={1}>
-          <Field
-            label={t("As regras da casa (opcional)")}
-            description={t(
-              "O que vale para qualquer atendimento aqui. Pode deixar em branco agora e escrever depois — ele aprende com você ao longo do tempo.",
-            )}
-          >
-            <Textarea
-              id="regras_da_casa"
-              name="regras_da_casa"
-              value={regras}
-              onChange={(e) => setRegras(e.target.value)}
-              rows={5}
-              maxLength={20000}
-              placeholder={
-                `${t("Nunca prometa desconto sem confirmar com uma pessoa.")}\n` +
-                `${t("Horário de atendimento: 9h às 18h, de segunda a sexta.")}\n` +
-                t("Sempre chame o cliente pelo primeiro nome.")
-              }
-            />
-          </Field>
-        </FieldRow>
+        <Field
+          label={t("As regras da casa (opcional)")}
+          description={t(
+            "O que vale para qualquer atendimento aqui. Pode deixar em branco agora e escrever depois — ele aprende com você ao longo do tempo.",
+          )}
+        >
+          <Textarea
+            id="regras_da_casa"
+            name="regras_da_casa"
+            value={regras}
+            onChange={(e) => setRegras(e.target.value)}
+            rows={5}
+            maxLength={20000}
+            placeholder={
+              `${t("Nunca prometa desconto sem confirmar com uma pessoa.")}\n` +
+              `${t("Horário de atendimento: 9h às 18h, de segunda a sexta.")}\n` +
+              t("Sempre chame o cliente pelo primeiro nome.")
+            }
+          />
+        </Field>
       </div>
 
       {/*

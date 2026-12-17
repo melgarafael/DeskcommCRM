@@ -7,7 +7,7 @@ import { useT } from "@/hooks/i18n/useT";
 import { acceptWelcome } from "@/app/actions/onboarding/acceptWelcome";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Field, FieldRow } from "@/components/ui/field";
+import { Field } from "@/components/ui/field";
 import { CheckboxField } from "@/components/ui/checkbox";
 import { OnboardingActions } from "../_components/OnboardingActions";
 import {
@@ -64,24 +64,22 @@ export function WelcomeForm({ defaultOrgName, orgId }: { defaultOrgName: string;
       }}
     >
       <div className="space-y-5 rounded-lg border bg-surface p-6">
-        <FieldRow cols={1}>
-          <Field
-            label={t("Como se chama o seu negócio?")}
-            description={t(
-              "É o nome que aparece para o seu time e nos relatórios. Pode ser clínica, loja, escritório — o que for seu.",
-            )}
-          >
-            <Input
-              id="display_name"
-              name="display_name"
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              minLength={2}
-              maxLength={120}
-              required
-            />
-          </Field>
-        </FieldRow>
+        <Field
+          label={t("Como se chama o seu negócio?")}
+          description={t(
+            "É o nome que aparece para o seu time e nos relatórios. Pode ser clínica, loja, escritório — o que for seu.",
+          )}
+        >
+          <Input
+            id="display_name"
+            name="display_name"
+            value={displayName}
+            onChange={(e) => setDisplayName(e.target.value)}
+            minLength={2}
+            maxLength={120}
+            required
+          />
+        </Field>
 
         {/*
         A pergunta que faltava no produto inteiro. Sem ela, o funcionário nasce
@@ -90,46 +88,42 @@ export function WelcomeForm({ defaultOrgName, orgId }: { defaultOrgName: string;
         de e-commerce que o gatilho semeia. Os dois defeitos têm a mesma origem:
         uma instalação que nunca pergunta em que ramo entrou.
       */}
-        <FieldRow cols={1}>
-          <Field
-            label={t("O que vocês fazem?")}
-            description={t(
-              "Uma linha basta. É com isso que seu funcionário aprende com quem ele está falando — e que a gente monta o quadro de clientes do seu jeito.",
-            )}
-          >
-            <Input
-              id="o_que_faz"
-              name="o_que_faz"
-              value={oQueFaz}
-              onChange={(e) => setOQueFaz(e.target.value)}
-              maxLength={280}
-              placeholder={t("Ex.: clínica odontológica, ou venda de roupa fitness pelo WhatsApp")}
-            />
-          </Field>
-        </FieldRow>
+        <Field
+          label={t("O que vocês fazem?")}
+          description={t(
+            "Uma linha basta. É com isso que seu funcionário aprende com quem ele está falando — e que a gente monta o quadro de clientes do seu jeito.",
+          )}
+        >
+          <Input
+            id="o_que_faz"
+            name="o_que_faz"
+            value={oQueFaz}
+            onChange={(e) => setOQueFaz(e.target.value)}
+            maxLength={280}
+            placeholder={t("Ex.: clínica odontológica, ou venda de roupa fitness pelo WhatsApp")}
+          />
+        </Field>
 
         <div>
-          <FieldRow cols={1}>
-            <Field
-              label={t("Onde você atende")}
-              description={t("Decide o horário em que seu funcionário pode falar com clientes.")}
-            >
-              {(controle) => (
-                <Select value={timezone} onValueChange={setTimezone}>
-                  <SelectTrigger {...controle} className="lg:h-10">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {FUSOS_DO_ONBOARDING.map((f) => (
-                      <SelectItem key={f.id} value={f.id}>
-                        {t(f.cidade)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-            </Field>
-          </FieldRow>
+          <Field
+            label={t("Onde você atende")}
+            description={t("Decide o horário em que seu funcionário pode falar com clientes.")}
+          >
+            {(controle) => (
+              <Select value={timezone} onValueChange={setTimezone}>
+                <SelectTrigger {...controle} className="lg:h-10">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {FUSOS_DO_ONBOARDING.map((f) => (
+                    <SelectItem key={f.id} value={f.id}>
+                      {t(f.cidade)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </Field>
           <input type="hidden" name="timezone" value={timezone} />
           {/* A org para a qual ESTA aba foi aberta. No submit, o server action
             resolve por ela (validada como membership), não pela org ativa do

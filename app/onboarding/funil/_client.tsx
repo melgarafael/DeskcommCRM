@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { useT } from "@/hooks/i18n/useT";
 
 import { Button } from "@/components/ui/button";
-import { Field, FieldRow } from "@/components/ui/field";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { OnboardingActions } from "../_components/OnboardingActions";
 import {
@@ -114,16 +114,14 @@ export function QuadroClient({
       )}
 
       <div className="space-y-4 rounded-lg border bg-surface p-6">
-        <FieldRow cols={1}>
-          <Field label={t("Nome do quadro")}>
-            <Input
-              id="nome_do_quadro"
-              value={quadro.nome}
-              onChange={(e) => setQuadro((q) => ({ ...q, nome: e.target.value }))}
-              maxLength={80}
-            />
-          </Field>
-        </FieldRow>
+        <Field label={t("Nome do quadro")}>
+          <Input
+            id="nome_do_quadro"
+            value={quadro.nome}
+            onChange={(e) => setQuadro((q) => ({ ...q, nome: e.target.value }))}
+            maxLength={80}
+          />
+        </Field>
 
         <ol className="space-y-2">
           {quadro.etapas.map((etapa, i) => {

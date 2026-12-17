@@ -6,7 +6,7 @@ import { useT } from "@/hooks/i18n/useT";
 
 import { copyToClipboard } from "@/lib/clipboard";
 import { Button } from "@/components/ui/button";
-import { Field, FieldRow } from "@/components/ui/field";
+import { Field } from "@/components/ui/field";
 import { OnboardingActions } from "../_components/OnboardingActions";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -72,36 +72,32 @@ export function InviteTeamForm() {
   return (
     <div className="space-y-6">
       <div className="space-y-5 rounded-lg border bg-surface p-6">
-        <FieldRow cols={1}>
-          <Field label={t("E-mail de quem vai trabalhar com ele")}>
-            <Textarea
-              id="emails"
-              value={emailsRaw}
-              onChange={(e) => setEmailsRaw(e.target.value)}
-              rows={6}
-              placeholder={"alice@empresa.com\nbob@empresa.com"}
-            />
-          </Field>
-        </FieldRow>
+        <Field label={t("E-mail de quem vai trabalhar com ele")}>
+          <Textarea
+            id="emails"
+            value={emailsRaw}
+            onChange={(e) => setEmailsRaw(e.target.value)}
+            rows={6}
+            placeholder={"alice@empresa.com\nbob@empresa.com"}
+          />
+        </Field>
 
-        <FieldRow cols={1}>
-          <Field label={t("O que essas pessoas podem fazer")}>
-            {(controle) => (
-              <Select value={role} onValueChange={(v) => setRole(v as Role)}>
-                <SelectTrigger {...controle} className="lg:h-10">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {ROLES.map((r) => (
-                    <SelectItem key={r} value={r}>
-                      {t(ROTULO_DO_PAPEL[r])}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          </Field>
-        </FieldRow>
+        <Field label={t("O que essas pessoas podem fazer")}>
+          {(controle) => (
+            <Select value={role} onValueChange={(v) => setRole(v as Role)}>
+              <SelectTrigger {...controle} className="lg:h-10">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {ROLES.map((r) => (
+                  <SelectItem key={r} value={r}>
+                    {t(ROTULO_DO_PAPEL[r])}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        </Field>
 
         {undelivered.length > 0 && (
           <div className="space-y-3 rounded-md border border-amber-300/60 bg-amber-50 p-4 dark:border-amber-500/30 dark:bg-amber-950/20">

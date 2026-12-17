@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { useT } from "@/hooks/i18n/useT";
 
 import { Button } from "@/components/ui/button";
-import { Field, FieldRow } from "@/components/ui/field";
+import { Field } from "@/components/ui/field";
 import { OnboardingActions } from "../_components/OnboardingActions";
 import { Textarea } from "@/components/ui/textarea";
 import { marcarTesteFeito, pularTeste } from "@/app/actions/onboarding/marcarTeste";
@@ -127,17 +127,15 @@ export function TestarClient({ nome, agenteId, versaoId }: Props) {
 
       {!semAgente && !rascunho && (
         <div className="space-y-4 rounded-lg border bg-surface p-6">
-          <FieldRow cols={1}>
-            <Field label={t("Escreva como se fosse um cliente")}>
-              <Textarea
-                id="mensagem"
-                value={mensagem}
-                onChange={(e) => setMensagem(e.target.value)}
-                rows={3}
-                maxLength={4000}
-              />
-            </Field>
-          </FieldRow>
+          <Field label={t("Escreva como se fosse um cliente")}>
+            <Textarea
+              id="mensagem"
+              value={mensagem}
+              onChange={(e) => setMensagem(e.target.value)}
+              rows={3}
+              maxLength={4000}
+            />
+          </Field>
           <div className="flex sm:justify-end">
             <Button
               type="button"
