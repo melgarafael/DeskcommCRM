@@ -222,6 +222,13 @@ const MOTIVO_DA_PARADA: Record<string, string> = {
   live_enrollment_paused:
     "O contato está em outro fluxo pausado por uma pessoa da equipe, e a automação não passa por cima dessa decisão.",
   consent_declined: "O contato não autorizou o recebimento de mensagens de marketing.",
+  /* As duas recusas próprias da mensagem ESCRITA PELA IA
+     (`checarGuardasDeContatoParaIA`, em lib/automation/guarda-do-contato.ts). A
+     primeira chave é o valor de `RECUSA_DO_ATENDIMENTO_AUTOMATIZADO`. */
+  titular_recusou_atendimento_automatizado:
+    "Este contato recusou o atendimento por IA, então a mensagem escrita pela IA não foi enviada. A conversa continua com a equipe.",
+  contato_sempre_humano:
+    "Este contato está marcado como sempre atendimento humano, então a mensagem escrita pela IA não foi enviada.",
   fora_do_pre_go_live:
     "O número deste canal ainda não entrou no pré-go-live, então a mensagem escrita pela IA não sai por ele.",
   numero_de_teste: "Este número está marcado como número de teste do canal.",

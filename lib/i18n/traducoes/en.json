@@ -3688,6 +3688,8 @@
   "O funil escolhido não está ativo, então a inscrição não foi feita. Ative o funil ou escolha outro na automação.": "The chosen pipeline isn't active, so the enrollment wasn't made. Activate the pipeline or choose another one in the automation.",
   "O contato já está em um funil ativo — esta ação não inscreve duas vezes.": "The contact is already in an active pipeline — this action doesn't enroll them twice.",
   "O contato não autorizou o recebimento de mensagens de marketing.": "The contact didn't authorize receiving marketing messages.",
+  "Este contato recusou o atendimento por IA, então a mensagem escrita pela IA não foi enviada. A conversa continua com a equipe.": "This contact declined AI service, so the AI-written message wasn't sent. The conversation stays with the team.",
+  "Este contato está marcado como sempre atendimento humano, então a mensagem escrita pela IA não foi enviada.": "This contact is marked as always human support, so the AI-written message wasn't sent.",
   "O número deste canal ainda não entrou no pré-go-live, então a mensagem escrita pela IA não sai por ele.": "This channel's number hasn't entered pre-go-live yet, so the message written by the AI won't go out through it.",
   "Este número está marcado como número de teste do canal.": "This number is marked as the channel's test number.",
   "Este número está fora da lista de teste do canal, então a mensagem escrita pela IA não sai por ele.": "This number is outside the channel's test list, so the message written by the AI won't go out through it.",
@@ -15830,5 +15832,9 @@
   "A regra recusou o valor. Confira o prazo e tente de novo.": "The rule rejected the value. Check the deadline and try again.",
   "Só um gerente ou administrador pode mudar o prazo de um fluxo.": "Only a manager or administrator can change a flow's deadline.",
   "Um dos fluxos foi apagado enquanto a tela estava aberta. Recarregue.": "One of the flows was deleted while this screen was open. Reload the page.",
-  "Não consegui salvar agora. Tente de novo.": "Couldn't save right now. Try again."
+  "Não consegui salvar agora. Tente de novo.": "Couldn't save right now. Try again.",
+  "Parar sem responder quando o cliente mandar áudio": "Stop without replying when the customer sends audio",
+  "Ao chegar um áudio, o agente não envia nenhuma mensagem e a conversa fica para a equipe. Para a IA voltar, clique em Devolver ao automático.": "When audio arrives, the agent sends no message and the conversation is left to the team. To bring the AI back, click Return to automatic.",
+  "O cliente mandou um áudio. A IA parou sem responder.": "The customer sent audio. The AI stopped without replying.",
+  "O agente está configurado para não responder quando chega áudio": "The agent is set not to reply when audio arrives"
 }

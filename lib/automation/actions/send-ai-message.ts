@@ -30,7 +30,7 @@ import { adiarAteAJanelaAbrir } from "@/lib/automation/janela-do-canal";
 import { checkDailyLimit, espacarEnvio } from "@/lib/automation/throttle";
 import { reportarEnvio, type MensagemEnviada } from "@/lib/automation/desfecho-do-envio";
 import { dadosDoFormularioDoContexto } from "@/lib/automation/dados-do-formulario";
-import { checarGuardasDeContato } from "@/lib/automation/guarda-do-contato";
+import { checarGuardasDeContatoParaIA } from "@/lib/automation/guarda-do-contato";
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import { gerarAbordagemDeFormulario } from "@/lib/agent-engine/agent/abordagem-de-formulario";
 import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
@@ -89,7 +89,7 @@ function puloPorAgenda(err: unknown): ActionResultDetail | null {
 
 async function postponeUntil(ctx: ActionCtx, config: Record<string, unknown>): Promise<string | null> {
   const escolha = lerEscolhaNoEnvio(config);
-  const contato = checarGuardasDeContato(ctx);
+  const contato = checarGuardasDeContatoParaIA(ctx);
   // A GUARDA VEM ANTES DA ESPERA (#4365) — a irmã `send_whatsapp_message` tem o
   // mesmo conserto e o mesmo motivo: contato que a ação recusaria não tem o que
   // esperar, e adiar esconderia o motivo real (`contact_blocked`, `no_phone`)
@@ -122,7 +122,10 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
   // (esta ação nasceu sem o gate de consentimento que a irmã recebeu em
   // 2026-08-25; a promessa do cabeçalho deste arquivo já dizia "mesmas
   // guardas... importadas da irmã", e agora é verdade).
-  const guarda = checarGuardasDeContato(ctx);
+  // Mais as duas que valem só para o texto escrito pela IA: a recusa do
+  // atendimento automatizado registrada pelo titular e a marca de atendimento
+  // sempre humano. Param aqui, antes do modelo e de tornar o contato elegível.
+  const guarda = checarGuardasDeContatoParaIA(ctx);
   if (!guarda.ok) return { type: TIPO, status: "skipped", detail: { reason: guarda.reason } };
   const contact = guarda.contact;
 
