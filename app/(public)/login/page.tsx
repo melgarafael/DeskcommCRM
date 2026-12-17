@@ -20,7 +20,8 @@ export default async function LoginPage({
   searchParams: Promise<{ next?: string; reset?: string; error?: string }>;
 }) {
   const { next, reset, error } = await searchParams;
-  const invite = typeof next === "string" ? next.match(/^\/team\/accept-invite\/([^/?#]+)$/)?.[1] : undefined;
+  const invite =
+    typeof next === "string" ? next.match(/^\/team\/accept-invite\/([^/?#]+)$/)?.[1] : undefined;
   const convite = invite ? verifyInviteToken(invite) : null;
   // Fora da árvore de `app/app/layout.tsx` — sem `IdiomaProvider` do lado do
   // servidor (o cliente já tem o seu, montado em `app/(public)/layout.tsx`).
@@ -38,8 +39,8 @@ export default async function LoginPage({
 
   return (
     <div className="space-y-6">
-      <div className="space-y-1.5 text-center">
-        <h1 className="text-2xl font-semibold tracking-tight">{t("Entrar")}</h1>
+      <div className="space-y-2 text-center lg:text-left">
+        <h1 className="text-2xl font-bold tracking-tight">{t("Entrar")}</h1>
         <p className="text-sm text-muted-foreground">{marca.nome}</p>
       </div>
       {reset === "success" && (
@@ -155,25 +156,15 @@ export default async function LoginPage({
           <EntrarComGoogle next={next} />
         </SeOGoogleNaoEstiverDesligado>
       </Suspense>
-      <div className="space-y-2 text-center text-sm">
-        <p>
-          <Link
-            href="/login/forgot"
-            className="text-muted-foreground underline underline-offset-4 hover:text-foreground"
-          >
-            {t("Esqueci minha senha")}
-          </Link>
-        </p>
-        <p className="text-muted-foreground">
-          {t("Não tem conta?")}{" "}
-          <Link
-            href={convite && invite ? `/signup?invite=${encodeURIComponent(invite)}` : "/signup"}
-            className="font-medium text-foreground underline underline-offset-4"
-          >
-            {t("Criar conta")}
-          </Link>
-        </p>
-      </div>
+      <p className="text-center text-sm text-muted-foreground">
+        {t("Não tem conta?")}{" "}
+        <Link
+          href={convite && invite ? `/signup?invite=${encodeURIComponent(invite)}` : "/signup"}
+          className="font-medium text-foreground underline underline-offset-4"
+        >
+          {t("Criar conta")}
+        </Link>
+      </p>
     </div>
   );
 }

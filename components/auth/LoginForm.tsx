@@ -3,6 +3,7 @@
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { useT } from "@/hooks/i18n/useT";
@@ -34,34 +35,37 @@ export function LoginForm({ next, email }: { next?: string; email?: string }) {
     setServerError(null);
     // Server Action redirects on success — no return value reaches here.
     // On failure, an error discriminator is returned and rendered inline.
-    void enviar(() => signInWithPassword(values, next), (res) => {
-      if (!res) {
-        // Should be unreachable (redirect throws), but guard anyway.
-        router.replace(next || "/app");
-        return;
-      }
-      if (res.error === "mfa_required") {
-        const params = new URLSearchParams();
-        if (next) params.set("next", next);
-        if (res.challengeId) params.set("factor", res.challengeId);
-        router.replace(`/login/mfa${params.toString() ? `?${params}` : ""}`);
-        return;
-      }
-      if (res.error === "invalid_credentials") {
-        setServerError(t("Email ou senha incorretos."));
-      } else if (res.error === "rate_limited") {
-        setServerError(t("Muitas tentativas. Aguarde alguns minutos."));
-      } else if (res.error === "validation_error") {
-        setServerError(t("Dados inválidos. Confira os campos."));
-      } else {
-        setServerError(t("Erro inesperado. Tente novamente."));
-      }
-    });
+    void enviar(
+      () => signInWithPassword(values, next),
+      (res) => {
+        if (!res) {
+          // Should be unreachable (redirect throws), but guard anyway.
+          router.replace(next || "/app");
+          return;
+        }
+        if (res.error === "mfa_required") {
+          const params = new URLSearchParams();
+          if (next) params.set("next", next);
+          if (res.challengeId) params.set("factor", res.challengeId);
+          router.replace(`/login/mfa${params.toString() ? `?${params}` : ""}`);
+          return;
+        }
+        if (res.error === "invalid_credentials") {
+          setServerError(t("Email ou senha incorretos."));
+        } else if (res.error === "rate_limited") {
+          setServerError(t("Muitas tentativas. Aguarde alguns minutos."));
+        } else if (res.error === "validation_error") {
+          setServerError(t("Dados inválidos. Confira os campos."));
+        } else {
+          setServerError(t("Erro inesperado. Tente novamente."));
+        }
+      },
+    );
   };
 
   return (
-    <form method="post" onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
-      <div className="space-y-1.5">
+    <form method="post" onSubmit={handleSubmit(onSubmit)} className="space-y-5" noValidate>
+      <div className="space-y-2">
         <Label htmlFor="email">{t("Email")}</Label>
         <Input
           id="email"
@@ -75,8 +79,16 @@ export function LoginForm({ next, email }: { next?: string; email?: string }) {
           <p className="text-xs text-destructive">{t(errors.email.message ?? "")}</p>
         )}
       </div>
-      <div className="space-y-1.5">
-        <Label htmlFor="password">{t("Senha")}</Label>
+      <div className="space-y-2">
+        <div className="flex items-baseline justify-between gap-3">
+          <Label htmlFor="password">{t("Senha")}</Label>
+          <Link
+            href="/login/forgot"
+            className="rounded-sm text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:outline-hidden"
+          >
+            {t("Esqueci minha senha")}
+          </Link>
+        </div>
         <div className="relative">
           <Input
             id="password"
