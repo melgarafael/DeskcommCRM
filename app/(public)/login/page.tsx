@@ -156,15 +156,25 @@ export default async function LoginPage({
           <EntrarComGoogle next={next} />
         </SeOGoogleNaoEstiverDesligado>
       </Suspense>
-      <p className="text-center text-sm text-muted-foreground">
-        {t("Não tem conta?")}{" "}
-        <Link
-          href={convite && invite ? `/signup?invite=${encodeURIComponent(invite)}` : "/signup"}
-          className="font-medium text-foreground underline underline-offset-4"
-        >
-          {t("Criar conta")}
-        </Link>
-      </p>
+      <div className="space-y-2 text-center text-sm">
+        <p>
+          <Link
+            href="/login/forgot"
+            className="text-muted-foreground underline underline-offset-4 hover:text-foreground"
+          >
+            {t("Esqueci minha senha")}
+          </Link>
+        </p>
+        <p className="text-muted-foreground">
+          {t("Não tem conta?")}{" "}
+          <Link
+            href={convite && invite ? `/signup?invite=${encodeURIComponent(invite)}` : "/signup"}
+            className="font-medium text-foreground underline underline-offset-4"
+          >
+            {t("Criar conta")}
+          </Link>
+        </p>
+      </div>
     </div>
   );
 }

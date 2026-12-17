@@ -121,9 +121,11 @@ describe("a casca em duas colunas", () => {
 
     expect(html.match(/<h1\b/g)).toHaveLength(1);
     expect(html).toContain(">Entrar</h1>");
-    // O link «Esqueci minha senha» saiu da página (mora no formulário) e o
-    // rodapé ficou só com o convite ao cadastro.
-    expect(html).not.toContain("/login/forgot");
+    // O link de recuperação mora na página, depois do formulário (a ordem de Tab
+    // do e2e é Email → Senha → Mostrar senha → Entrar), e é um só.
+    expect(html.match(/href="\/login\/forgot"/g)).toHaveLength(1);
+    expect(html.match(/>Esqueci minha senha</g)).toHaveLength(1);
+    expect(html.indexOf("/login/forgot")).toBeGreaterThan(html.indexOf("</form>"));
     expect(html).toContain('href="/signup"');
   });
 

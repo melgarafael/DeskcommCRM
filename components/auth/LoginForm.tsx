@@ -3,7 +3,6 @@
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { useT } from "@/hooks/i18n/useT";
@@ -80,15 +79,7 @@ export function LoginForm({ next, email }: { next?: string; email?: string }) {
         )}
       </div>
       <div className="space-y-2">
-        <div className="flex items-baseline justify-between gap-3">
-          <Label htmlFor="password">{t("Senha")}</Label>
-          <Link
-            href="/login/forgot"
-            className="rounded-sm text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:outline-hidden"
-          >
-            {t("Esqueci minha senha")}
-          </Link>
-        </div>
+        <Label htmlFor="password">{t("Senha")}</Label>
         <div className="relative">
           <Input
             id="password"
