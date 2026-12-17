@@ -24,6 +24,7 @@ import { createHash, createHmac } from "node:crypto";
 import { z } from "zod";
 import { registerAction } from "@/lib/automation/actions";
 import type { ActionCtx, ActionResultDetail } from "@/lib/automation/types";
+import { fetchNoEnderecoConferido } from "@/lib/automation/outbound-fetch";
 import { assertDestinoResolvidoSeguro } from "@/lib/automation/outbound-ip";
 import { assertSafeOutboundUrl } from "@/lib/automation/outbound-url";
 import { itensDoNegocio } from "@/lib/automation/itens-do-negocio";
@@ -471,13 +472,16 @@ export async function executeCallWebhook(
 ): Promise<ActionResultDetail> {
   const url = typeof config.url === "string" ? config.url : null;
   if (!url) return { type: "call_webhook", status: "failed", error: "missing_url" };
+  // Os endereços que a guarda conferiu: é neles, e só neles, que a entrega
+  // conecta. Sem a conferência (só nos testes) vale apenas IP literal.
+  let enderecos: Awaited<ReturnType<typeof assertDestinoResolvidoSeguro>> = [];
   if (!opts.skipUrlCheck) {
     try {
       assertSafeOutboundUrl(url);
       // Guard textual não resolve nome: um hostname público apontando para
       // 169.254.169.254 (metadata da nuvem) ou para os serviços internos da rede do
       // compose passava por ele. Este segundo resolve e julga o IP.
-      await assertDestinoResolvidoSeguro(new URL(url).hostname);
+      enderecos = await assertDestinoResolvidoSeguro(new URL(url).hostname);
     } catch (err) {
       return { type: "call_webhook", status: "failed", error: (err as Error).message };
     }
@@ -551,17 +555,15 @@ export async function executeCallWebhook(
       headersDaTentativa[CABECALHOS.assinaturaComCarimbo] = assinaturaComCarimbo(secret, carimbo, entrega, body);
     }
     try {
-      // redirect: "manual" — nunca seguir 3xx automaticamente. fetch por padrão
-      // segue redirect, e uma URL de tenant que passou no guard anti-SSRF pode
+      // Nunca seguir 3xx: uma URL de tenant que passou no guard anti-SSRF pode
       // 302 pra um endpoint interno (ex.: http://169.254.169.254/...). Um 3xx
-      // vira falha comum (conta pro retry), nunca é seguido.
-      const res = await fetch(url, {
-        method: "POST",
-        headers: headersDaTentativa,
-        body,
-        redirect: "manual",
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
+      // vira falha comum (conta pro retry), nunca é seguido —
+      // `fetchNoEnderecoConferido` não segue redirecionamento.
+      const res = await fetchNoEnderecoConferido(
+        url,
+        { method: "POST", headers: headersDaTentativa, body, signal: AbortSignal.timeout(TIMEOUT_MS) },
+        enderecos,
+      );
       lastStatus = res.status;
       if (res.ok) {
         return {
