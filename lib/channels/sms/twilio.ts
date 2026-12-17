@@ -237,6 +237,10 @@ export interface UsoDoMes {
   total: number;
 }
 
+// Limite conhecido: a documentação lista `sms` e `sms-messages-carrierfees` como
+// categorias separadas, mas ninguém conferiu numa conta real se o `price` de
+// `sms` já traz as taxas das operadoras. Se trouxer, a fatia das taxas entra
+// duas vezes no total (erro para cima, do tamanho de `taxasDasOperadoras`).
 const CATEGORIAS_DO_USO = ["sms", "mms", "sms-messages-carrierfees", "mms-messages-carrierfees", "a2p-registration-fees"];
 
 function numeroDoUso(valor: unknown): number {
