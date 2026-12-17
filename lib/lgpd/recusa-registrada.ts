@@ -32,3 +32,21 @@ export function recusaRegistrada(consent: unknown, finalidade: FinalidadeDaRecus
   const r = f as Record<string, unknown>;
   return !!r.declined_at || r.granted === false;
 }
+
+/**
+ * REGRAVAR O CONSENTIMENTO NÃO REMOVE A RECUSA DO ATENDIMENTO AUTOMATIZADO.
+ *
+ * A recusa de `automated_service` é registrada pelo titular (o formulário de captação, via
+ * `fn_authorize_ai_form_capture`). Quem regrava `contacts.consent` por outro motivo — o envio seguinte de um formulário,
+ * que só afirma `marketing`, e a edição do contato — devolve por aqui o objeto que vai gravar: havendo recusa registrada
+ * no consentimento ANTERIOR, a finalidade sai como estava, e as demais saem como o chamador mandou.
+ *
+ * Sem recusa registrada no anterior, devolve `novo` intocado: é o contato de toda instalação que nunca fez a pergunta.
+ */
+export function preservarRecusaDoAtendimentoAutomatizado<T extends Record<string, unknown>>(
+  anterior: unknown,
+  novo: T,
+): T {
+  if (!recusaRegistrada(anterior, "automated_service")) return novo;
+  return { ...novo, automated_service: (anterior as Record<string, unknown>).automated_service };
+}
