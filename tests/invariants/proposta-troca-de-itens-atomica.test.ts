@@ -1,6 +1,15 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { GOV_CONTACT_1, GOV_ORG, seedGov, sql } from "./gov-helpers";
+import {
+  countAs,
+  GOV_AGENT_A,
+  GOV_CONTACT_1,
+  GOV_ORG,
+  GOV_VIEWER,
+  lastLine,
+  seedGov,
+  sql,
+} from "./gov-helpers";
 
 /**
  * #6259 — a troca de itens da proposta é atômica.
@@ -192,5 +201,109 @@ describe("fn_proposta_substitui_itens — troca atômica dos itens da proposta",
 
     expect(chamar(1, JSON.stringify([]), 0)).toBe("null");
     expect(estado()).toEqual(depoisDoSucesso);
+  });
+});
+
+/**
+ * A função é `security invoker`: chamada por uma sessão comum, quem decide o
+ * que ela alcança são as policies de `crm_proposals` e `crm_proposal_items`.
+ * Os casos acima rodam como dono do banco, onde a RLS não vale; estes chamam
+ * como `authenticated` com o JWT de cada pessoa — o caminho da sessão de tela.
+ *
+ * O último caso é o caminho SEM RLS (cliente de serviço, usado quando a rota
+ * é chamada por token): ali a única guarda é o filtro de organização de
+ * dentro da função.
+ */
+const ORG_VIZINHA = "cccccccc-9999-4000-8000-000000000902";
+const ADMIN_VIZINHO = "cccccccc-9999-4000-8000-000000000903";
+
+function chamarComo(userId: string, org: string, revision: number): string {
+  return lastLine(
+    sql(`
+      set role authenticated;
+      select set_config('request.jwt.claims', '{"sub":"${userId}"}', false);
+      select coalesce(
+        public.fn_proposta_substitui_itens(
+          '${org}'::uuid,
+          '${PROP}'::uuid,
+          ${revision}::bigint,
+          '${CAMPOS_EDICAO}'::jsonb,
+          7400::bigint,
+          'manual'::text,
+          '${ITENS_VALIDOS}'::jsonb
+        )::text,
+        'null'
+      );
+    `),
+  );
+}
+
+describe("fn_proposta_substitui_itens — chamada por uma sessão comum, sob RLS", () => {
+  beforeEach(() => {
+    sql(`
+      insert into auth.users (id, email)
+        values ('${ADMIN_VIZINHO}', 'gov-vizinho-6259@invariant.test') on conflict do nothing;
+      insert into public.organizations (id, slug, legal_name, display_name)
+        values ('${ORG_VIZINHA}', 'gov-inv-6259', 'Gov 6259', 'Gov 6259')
+        on conflict do nothing;
+      insert into public.user_organizations (user_id, organization_id, role, accepted_at)
+        values ('${ADMIN_VIZINHO}', '${ORG_VIZINHA}', 'admin', now()) on conflict do nothing;
+    `);
+  });
+
+  it("agente da organização troca os itens da própria proposta", () => {
+    expect(chamarComo(GOV_AGENT_A, GOV_ORG, 1)).toBe("2");
+    expect(estado()).toMatchObject({
+      revision: 2,
+      total_cents: 7400,
+      titulo: "Editada",
+      itens: [
+        { descricao: "Item A", quantidade: 2, preco_unitario_cents: 1200 },
+        { descricao: "Item B", quantidade: 1, preco_unitario_cents: 5000 },
+      ],
+    });
+  });
+
+  it("viewer da organização não troca: NULL e nada muda", () => {
+    const antes = estado();
+    expect(chamarComo(GOV_VIEWER, GOV_ORG, 1)).toBe("null");
+    expect(estado()).toEqual(antes);
+  });
+
+  it("admin de OUTRA organização não troca (nem dizendo a organização dona) nem lê", () => {
+    const antes = estado();
+    // Passando a organização DONA da proposta: quem barra é a RLS da sessão.
+    expect(chamarComo(ADMIN_VIZINHO, GOV_ORG, 1)).toBe("null");
+    // Passando a própria: quem barra é o filtro de organização da função.
+    expect(chamarComo(ADMIN_VIZINHO, ORG_VIZINHA, 1)).toBe("null");
+    expect(estado()).toEqual(antes);
+
+    const lerProposta = `select count(*) from public.crm_proposals where id = '${PROP}';`;
+    const lerItens = `select count(*) from public.crm_proposal_items where proposal_id = '${PROP}';`;
+    expect(countAs(ADMIN_VIZINHO, lerProposta)).toBe(0);
+    expect(countAs(ADMIN_VIZINHO, lerItens)).toBe(0);
+    // Controle positivo: a mesma leitura, por quem é da organização, enxerga.
+    expect(countAs(GOV_AGENT_A, lerProposta)).toBe(1);
+    expect(countAs(GOV_AGENT_A, lerItens)).toBe(2);
+  });
+
+  it("sem RLS (cliente de serviço): organização que não é a dona da proposta devolve NULL e nada muda", () => {
+    const antes = estado();
+    const out = sql(`
+      select coalesce(
+        public.fn_proposta_substitui_itens(
+          '${ORG_VIZINHA}'::uuid,
+          '${PROP}'::uuid,
+          1::bigint,
+          '${CAMPOS_EDICAO}'::jsonb,
+          7400::bigint,
+          'manual'::text,
+          '${ITENS_VALIDOS}'::jsonb
+        )::text,
+        'null'
+      );
+    `);
+    expect(lastLine(out)).toBe("null");
+    expect(estado()).toEqual(antes);
   });
 });
