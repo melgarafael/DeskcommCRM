@@ -55,6 +55,13 @@
  * marca no cabeçalho e no rodapé. Assunto, texto puro, destinatário, links e
  * o texto do corpo seguem iguais aos da gravação anterior; as comparações
  * continuam byte a byte contra o fixture regravado.
+ *
+ * Oitava exceção, regravando `data-*.json` (#4058, cobrança avulsa do negócio):
+ * a seção `cobrancas_avulsas`. Vale a MESMA regra do Art. 18 II acima — a
+ * anonimização redige a `descricao` a pedido do titular, então o acesso entrega
+ * a linha (valor, moeda, vencimento, estado e vínculo ficam: registro
+ * financeiro). A diferença nos dois arquivos é só a linha
+ * `"cobrancas_avulsas": []`; o resto segue byte a byte.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
