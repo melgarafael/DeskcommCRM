@@ -4,6 +4,7 @@ import { ApiError } from "@/lib/api/types";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { audit } from "@/lib/audit";
 import { logger } from "@/lib/logger";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { normalizePersonName } from "@/lib/crm-b2b/normalize";
 import {
   companyPersonCreateSchema,
@@ -176,7 +177,12 @@ export async function createPersonHandler(
     if (linkErr && linkErr.code !== "23505") {
       // Desfaz a pessoa recém-criada: sem isso o 422 deixava a pessoa gravada
       // e o "tentar de novo" da tela criava uma segunda (issue #3198).
-      const { error: desfazErr } = await supabase
+      // Com a chave de serviço: o atendente pode CRIAR pessoa e vínculo (migration
+      // 9370), mas a RLS de `people` só deixa o gerente apagar. Pela sessão, o
+      // desfazer afetava 0 linhas, sem erro nem log, e a pessoa ficava órfã em
+      // silêncio. O id é o que ESTA chamada acabou de criar, e o filtro de
+      // organização vem de `ctx` (mesmo molde de `company-contact-handler.ts`).
+      const { error: desfazErr } = await createAdminClient()
         .from("people")
         .delete()
         .eq("organization_id", ctx.organization_id)
@@ -244,6 +250,41 @@ export async function patchPersonHandler(
     requestId: ctx.requestId,
   });
   return data;
+}
+
+/**
+ * Exclui a pessoa. Os vínculos com empresas caem em cascata
+ * (`company_people.person_id` é `ON DELETE CASCADE`) e os contatos dela ficam
+ * sem pessoa (`contacts.person_id` é `ON DELETE SET NULL`): nenhum contato,
+ * conversa ou negócio é apagado. Piso `manager`, o da policy `people_delete`.
+ */
+export async function deletePersonHandler(
+  supabase: SB,
+  ctx: HandlerCtx,
+  actorUserId: string | null,
+  id: string,
+) {
+  const { data, error } = await supabase
+    .from("people")
+    .delete()
+    .eq("organization_id", ctx.organization_id)
+    .eq("id", id)
+    .select("id")
+    .maybeSingle();
+  if (error) err(ctx, 500, "internal_error", error.message);
+  if (!data) err(ctx, 404, "not_found", "Pessoa não encontrada.");
+
+  await audit({
+    organizationId: ctx.organization_id,
+    actorUserId,
+    actorApiTokenId: ctx.apiTokenId ?? null,
+    action: "people.deleted",
+    resourceType: "people",
+    resourceId: id,
+    requestId: ctx.requestId,
+    metadata: { motivo: "manual" },
+  });
+  return { id };
 }
 
 export async function linkCompanyPersonHandler(

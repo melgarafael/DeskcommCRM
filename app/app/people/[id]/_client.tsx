@@ -2,7 +2,17 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { BuscarEEscolher, mensagemDeErro, type Opcao } from "@/components/crm-b2b/BuscarEEscolher";
@@ -39,6 +49,7 @@ function opcaoDeContato(linha: Record<string, unknown>): Opcao {
 
 export function PersonDetailClient({ id }: { id: string }) {
   const t = useT();
+  const router = useRouter();
   const { user, activeOrg } = useAuth();
   const [data, setData] = useState<{
     person: Record<string, unknown>;
@@ -51,6 +62,8 @@ export function PersonDetailClient({ id }: { id: string }) {
   const [erroDaLista, setErroDaLista] = useState<string | null>(null);
   const [emEdicao, setEmEdicao] = useState<VinculoEmEdicao | null>(null);
   const [novoContato, setNovoContato] = useState<ContatoInicial | null>(null);
+  const [excluirAberto, setExcluirAberto] = useState(false);
+  const [excluindo, setExcluindo] = useState(false);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/v1/people/${id}`);
@@ -72,6 +85,25 @@ export function PersonDetailClient({ id }: { id: string }) {
     souAdminDaPlataforma || Boolean(activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.agent);
   const podeDesligarEmpresa =
     souAdminDaPlataforma || Boolean(activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.manager);
+
+  // Excluir a pessoa é `manager`, o piso da rota `DELETE /api/v1/people/:id` e
+  // da policy `people_delete` (A33).
+  const podeExcluirPessoa =
+    souAdminDaPlataforma || Boolean(activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.manager);
+
+  async function excluirPessoa() {
+    setExcluindo(true);
+    setErroDaLista(null);
+    const res = await fetch(`/api/v1/people/${id}`, { method: "DELETE" });
+    const falha = await mensagemDeErro(res, t("Não foi possível excluir a pessoa."));
+    setExcluindo(false);
+    if (falha) {
+      setExcluirAberto(false);
+      setErroDaLista(falha);
+      return;
+    }
+    router.push("/app/people");
+  }
 
   async function ligarEmpresa(empresa: Opcao) {
     const res = await fetch("/api/v1/company-people", {
@@ -167,8 +199,32 @@ export function PersonDetailClient({ id }: { id: string }) {
         <Link href="/app/people" className="text-sm text-muted-foreground hover:underline">
           ← {t("Pessoas")}
         </Link>
-        <h1 className="text-xl font-semibold">{(data.person.full_name as string)}</h1>
+        <div className="flex items-start justify-between gap-2">
+          <h1 className="text-xl font-semibold">{(data.person.full_name as string)}</h1>
+          {podeExcluirPessoa ? (
+            <Button size="sm" variant="outline" onClick={() => setExcluirAberto(true)}>
+              {t("Excluir pessoa")}
+            </Button>
+          ) : null}
+        </div>
       </div>
+
+      <AlertDialog open={excluirAberto} onOpenChange={setExcluirAberto}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("Excluir pessoa?")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("Isso remove a pessoa e os vínculos dela com empresas. Os contatos, as conversas e os negócios dela continuam, só deixam de estar ligados a esta pessoa. Esta ação não pode ser desfeita.")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={excluindo}>{t("Cancelar")}</AlertDialogCancel>
+            <Button variant="destructive" onClick={() => void excluirPessoa()} disabled={excluindo}>
+              {excluindo ? t("Excluindo…") : t("Excluir")}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {erroDaLista ? (
         <p className="text-sm text-destructive" role="alert">

@@ -15750,5 +15750,10 @@
   "card ganho": "won card",
   "Sem vendedor": "No sales rep",
   "outra moeda": "other currency",
-  "Sem contato": "No contact"
+  "Sem contato": "No contact",
+  "Este é o último contato da pessoa vinculada a ele: a pessoa e os vínculos dela com empresas também serão excluídos.": "This is the last contact of the person linked to it: the person and their links to companies will also be deleted.",
+  "Excluir pessoa": "Delete person",
+  "Excluir pessoa?": "Delete person?",
+  "Isso remove a pessoa e os vínculos dela com empresas. Os contatos, as conversas e os negócios dela continuam, só deixam de estar ligados a esta pessoa. Esta ação não pode ser desfeita.": "This removes the person and their links to companies. Their contacts, conversations and deals stay, they just stop being linked to this person. This action cannot be undone.",
+  "Não foi possível excluir a pessoa.": "Could not delete the person."
 }

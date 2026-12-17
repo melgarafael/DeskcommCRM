@@ -19700,6 +19700,11 @@ export const DICIONARIO: Traducoes = {
   "Atualize os dados desta empresa.": { es: "Actualiza los datos de esta empresa." },
   "Empresa atualizada": { es: "Empresa actualizada" },
   "Contatos da empresa": { es: "Contactos de la empresa" },
+  "Este é o último contato da pessoa vinculada a ele: a pessoa e os vínculos dela com empresas também serão excluídos.": { es: "Este es el último contacto de la persona vinculada a él: la persona y sus vínculos con empresas también se eliminarán." },
+  "Excluir pessoa": { es: "Eliminar persona" },
+  "Excluir pessoa?": { es: "¿Eliminar persona?" },
+  "Isso remove a pessoa e os vínculos dela com empresas. Os contatos, as conversas e os negócios dela continuam, só deixam de estar ligados a esta pessoa. Esta ação não pode ser desfeita.": { es: "Esto elimina a la persona y sus vínculos con empresas. Sus contactos, conversaciones y negocios continúan, solo dejan de estar vinculados a esta persona. Esta acción no se puede deshacer." },
+  "Não foi possível excluir a pessoa.": { es: "No se pudo eliminar a la persona." },
   "Vincular contato": { es: "Vincular contacto" },
   // O vínculo do NEGÓCIO feito e desfeito pelo dossiê (#852). Separado do
   // bloco da empresa acima: lá se liga um contato a um cadastro de empresa.
