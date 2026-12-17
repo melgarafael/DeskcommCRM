@@ -38,6 +38,7 @@ import {
 } from '@/lib/materiais/materiais';
 import type { CopiarMaterial } from '@/lib/materiais/copiar-no-storage';
 import { instanteDoBanco } from '@/lib/tempo/agora';
+import { PASTA_DE_TESTE_DE_MIDIA } from './fotos-do-produto';
 
 /** Quantos materiais a descrição da ferramenta lista. Acima disso, o prompt paga. */
 export const MAXIMO_DE_MATERIAIS_NA_DESCRICAO = 20;
@@ -194,6 +195,14 @@ export async function historicoDoMaterial(
   db: Queryable,
   input: { tenantId: string; conversationId: string; materialId: string },
 ): Promise<{ nasUltimas24h: number; ultimo: Date | null }> {
+  // #6422 — a pasta de teste do dry-run não é conversa: `messages.conversation_id`
+  // é uuid e o cast de 'dry-run' falhava com 22P02. Mesma guarda de
+  // `canalDaConversa`: sem conversa não há histórico, e histórico vazio deixa os
+  // freios de reenvio passarem — o contrato do ensaio, que nunca escreve nem lê
+  // o histórico real (declarado no caminho da prévia, #4129).
+  if (input.conversationId === PASTA_DE_TESTE_DE_MIDIA) {
+    return { nasUltimas24h: 0, ultimo: null };
+  }
   const { rows } = await db.query<{ nas_ultimas_24h: string | number; ultimo: Date | string | null }>(
     `select count(*) filter (
               where coalesce(sent_at, created_at) >= now() - interval '24 hours'
