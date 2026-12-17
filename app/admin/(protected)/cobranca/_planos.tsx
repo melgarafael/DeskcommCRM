@@ -244,7 +244,10 @@ export function PlanosDaInstalacao({ planos }: { planos: readonly PlanoDaTela[] 
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <CopiarLinkDeCadastroDePlano planoId={p.id} />
+                  {/* O cadastro só aceita plano oferecido e não arquivado
+                      (`lerPlanosDoCadastro`); o link de outro plano cai no
+                      aviso "O plano deste link não está disponível". */}
+                  {p.oferecido_ao_cliente && !p.arquivado_em && <CopiarLinkDeCadastroDePlano planoId={p.id} />}
                   <Button size="sm" variant="outline" onClick={() => { setEditando(p.id); setCampos(camposDe(p)); }}>
                     {t("Editar")}
                   </Button>

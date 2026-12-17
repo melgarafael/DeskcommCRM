@@ -79,4 +79,13 @@ describe("Cobrança › Planos: copiar link de cadastro", () => {
 
     expect(h.copiar).toHaveBeenCalledWith(`${window.location.origin}/signup?plano=${PLANO_BASICO.id}`);
   });
+
+  it("plano arquivado ou «Só você atribui» não oferece o link, que o cadastro recusaria", () => {
+    const arquivado: PlanoDaTela = { ...PLANO_PRO, id: "33333333-3333-4333-8333-333333333333", arquivado_em: "2026-12-01T00:00:00Z" };
+    const escondido: PlanoDaTela = { ...PLANO_PRO, id: "44444444-4444-4444-8444-444444444444", oferecido_ao_cliente: false };
+    render(<PlanosDaInstalacao planos={[PLANO_BASICO, arquivado, escondido]} />);
+
+    // Só o plano oferecido e não arquivado: é o que `lerPlanosDoCadastro` lê.
+    expect(screen.getAllByRole("button", { name: "Copiar link de cadastro" })).toHaveLength(1);
+  });
 });

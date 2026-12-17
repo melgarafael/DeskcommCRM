@@ -147,7 +147,8 @@ endereço absoluto do CRM: `/signup?plano=ID_DO_PLANO`.
 
 Para pegar esse link sem abrir o banco, use **Copiar link de cadastro**, ao lado de cada plano
 em **Cobrança › Planos**. O botão copia o endereço absoluto do cadastro com o id daquele plano
-(o mesmo que o botão do site usa). Quem abre o link cai em `/signup` com o plano já marcado no
+(o mesmo que o botão do site usa). O botão só aparece em plano oferecido às empresas e não
+arquivado, que são os únicos que o cadastro aceita. Quem abre o link cai em `/signup` com o plano já marcado no
 seletor; o próprio `?plano=` escolhe a moeda do plano, então não é preciso juntar `?moeda=` —
 `/signup?moeda=USD` continua servindo para filtrar pela moeda sem escolher plano.
 
