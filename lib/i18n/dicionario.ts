@@ -2559,6 +2559,7 @@ export const DICIONARIO: Traducoes = {
   "Atualizar lista e sincronização": { es: "Actualizar lista y sincronización" },
   "Conta como ocupado": { es: "Cuenta como ocupado" },
   "Destino dos novos compromissos": { es: "Destino de las nuevas citas" },
+  "Sua conta Google está conectada, mas nenhuma agenda está marcada como destino dos novos compromissos. Escolha uma agenda de destino e salve.": { es: "Tu cuenta de Google está conectada, pero ningún calendario está marcado como destino de las nuevas citas. Elige un calendario de destino y guarda." },
   "Leitura permitida. Esta agenda não está disponível para publicação.": { es: "Lectura permitida. Este calendario no está disponible para publicar." },
   "Esta permissão não oferece a leitura de eventos necessária. Revise o acesso no Google.": { es: "Este permiso no permite leer los eventos, y es necesario. Revisa el acceso en Google." },
   "Última sincronização": { es: "Última sincronización" },
