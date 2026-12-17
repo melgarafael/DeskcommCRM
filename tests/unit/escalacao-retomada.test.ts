@@ -920,8 +920,9 @@ describe("a marca da retomada e a classificação da IA", () => {
 // ─── A RECUSA DO ATENDIMENTO AUTOMATIZADO ───────────────────────────────────
 //
 // A regra: o contato cujo titular recusou o atendimento automatizado
-// (`contacts.consent.automated_service`) não é devolvido ao agente por nenhum
-// caminho; a conversa continua com a equipe. Quem registra a recusa é o
+// (`contacts.consent.automated_service`) não é devolvido ao agente pela
+// devolução (botão, encerramento, comando, ferramenta e devolução por prazo);
+// a conversa continua com a equipe. Quem registra a recusa é o
 // formulário de captação (`fn_authorize_ai_form_capture`), e a devolução a lê
 // onde ela está gravada.
 //
@@ -980,10 +981,19 @@ describe("a devolução respeita a recusa do atendimento automatizado", () => {
     expect(cap.rpc).toEqual([]);
   });
 
-  it("a recusa gravada pela ficha do contato (`granted: false`) vale igual", async () => {
+  // FALHA FECHADA: com o campo presente, só a concessão explícita e bem formada
+  // libera. Um formato que a leitura não reconhece não pode virar devolução.
+  it.each<[string, unknown]>([
+    ["`granted: false`", { granted: false }],
+    ["booleano solto `automated_service: false`", false],
+    ["`granted` em texto: \"false\"", { granted: "false" }],
+    ["`granted` em texto: \"true\"", { granted: "true" }],
+    ["objeto vazio", {}],
+    ["concessão com recusa posterior", { granted: true, declined_at: "2026-12-01T10:00:00Z" }],
+  ])("formato %s: conta como recusa e nada é escrito", async (_nome, valor) => {
     const cap = novaCaptura();
     const res = await devolver(
-      cenarioComAtendimentoHumano({ contato: contatoQueRecusou({ automated_service: { granted: false } }) }),
+      cenarioComAtendimentoHumano({ contato: contatoQueRecusou({ automated_service: valor }) }),
       cap,
       USUARIO,
       {},
@@ -997,6 +1007,7 @@ describe("a devolução respeita a recusa do atendimento automatizado", () => {
     ["consentiu", { automated_service: { granted: true } }],
     ["recusou só marketing", { marketing: { declined_at: "2026-12-01T10:00:00Z" } }],
     ["ninguém perguntou", {}],
+    ["campo nulo", { automated_service: null }],
   ])("controle — %s: continua sendo devolvido", async (_nome, consent) => {
     const cap = novaCaptura();
     const res = await devolver(cenarioComAtendimentoHumano({ contato: contatoQueRecusou(consent) }), cap, USUARIO, {});

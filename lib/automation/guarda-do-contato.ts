@@ -62,7 +62,11 @@
  * recusa, pelo motivo acima.
  */
 import type { ActionCtx } from "@/lib/automation/types";
-import { RECUSA_DO_ATENDIMENTO_AUTOMATIZADO, recusaRegistrada } from "@/lib/lgpd/recusa-registrada";
+import {
+  RECUSA_DO_ATENDIMENTO_AUTOMATIZADO,
+  recusaRegistrada,
+  recusouAtendimentoAutomatizado,
+} from "@/lib/lgpd/recusa-registrada";
 
 export type MotivoDeBloqueio = "no_contact" | "contact_blocked" | "no_phone" | "consent_declined";
 
@@ -108,9 +112,9 @@ export function checarGuardasDeContato(
  * A guarda da mensagem ESCRITA PELA IA (`send_ai_message`): as 4 de cima, mais as duas que valem só quando quem fala
  * é o agente.
  *
- * - O titular recusou o atendimento automatizado (`consent.automated_service`, nos dois formatos de
- *   `lib/lgpd/recusa-registrada.ts`): a mensagem de IA não é enviada. O motivo é a MESMA constante com que a devolução
- *   ao agente recusa (`lib/escalacao/retomada.ts`).
+ * - O titular recusou o atendimento automatizado (`consent.automated_service`): a mensagem de IA não é enviada. A
+ *   régua e o motivo são os MESMOS da devolução ao agente (`recusouAtendimentoAutomatizado` e a constante, em
+ *   `lib/lgpd/recusa-registrada.ts`): com a finalidade presente, só a concessão explícita libera.
  * - O contato está marcado para atendimento sempre humano (`force_human`): idem, com o motivo que a devolução já usa.
  *
  * Fica FORA de `checarGuardasDeContato` de propósito: o texto fixo que a empresa escreveu (`send_whatsapp_message`), o
@@ -133,7 +137,7 @@ export function checarGuardasDeContatoParaIA(
   if (!guarda.ok) return guarda;
   const contact = ctx.context.contact as ContatoDoContexto;
   // A recusa vem antes da marca: quem registra a recusa também liga a marca, e o motivo que explica é o do titular.
-  if (recusaRegistrada(contact.consent, "automated_service")) {
+  if (recusouAtendimentoAutomatizado(contact.consent)) {
     return { ok: false, reason: RECUSA_DO_ATENDIMENTO_AUTOMATIZADO };
   }
   if (contact.force_human === true) return { ok: false, reason: "contato_sempre_humano" };

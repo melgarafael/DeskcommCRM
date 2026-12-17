@@ -76,7 +76,7 @@ import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { resolveActiveLeadForContact, type LeadCandidate } from "@/lib/leads/active-lead";
 import { logger } from "@/lib/logger";
 import { autorizarContatoParaIA } from "@/lib/ai/elegibilidade/autorizacao";
-import { RECUSA_DO_ATENDIMENTO_AUTOMATIZADO, recusaRegistrada } from "@/lib/lgpd/recusa-registrada";
+import { RECUSA_DO_ATENDIMENTO_AUTOMATIZADO, recusouAtendimentoAutomatizado } from "@/lib/lgpd/recusa-registrada";
 import { limparSetorDaIaNaDevolucao } from "@/lib/atendimento/setor-da-conversa";
 import { patchDaConversa } from "@/lib/conversations/patch-da-conversa";
 import {
@@ -138,8 +138,7 @@ export type RetomadaFalha =
   | "contato_sempre_humano"
   /**
    * O titular recusou o atendimento automatizado (`contacts.consent.automated_service`).
-   * Recusa esperada, como a de cima: a conversa continua com a equipe, e quem
-   * muda isso é o titular, consentindo de novo.
+   * Recusa esperada, como a de cima: a conversa continua com a equipe.
    */
   | typeof RECUSA_DO_ATENDIMENTO_AUTOMATIZADO
   /**
@@ -247,7 +246,7 @@ export async function devolverAtendimentoAoAgente(
     // A RECUSA DO TITULAR vale para todo chamador, clicado ou automático: quem
     // disse não ao atendimento automatizado continua com a equipe. Mesmo ponto e
     // mesma razão da marca acima — antes de qualquer escrita.
-    if (recusaRegistrada(contato?.consent, "automated_service")) {
+    if (recusouAtendimentoAutomatizado(contato?.consent)) {
       return recusarPorRecusaDoTitular(input, conv.contact_id);
     }
     travaEstavaLigada = contato?.force_human === true;
@@ -323,7 +322,7 @@ export async function devolverAtendimentoAoAgente(
     // A recusa pode ter sido registrada depois da leitura lá de cima. A linha que
     // a escrita devolve é a de AGORA: havendo recusa, a trava volta (quem registra
     // a recusa também a liga) e nada mais é escrito.
-    if (recusaRegistrada((liberado as { consent?: unknown }).consent, "automated_service")) {
+    if (recusouAtendimentoAutomatizado((liberado as { consent?: unknown }).consent)) {
       await restaurarTrava(deps, conv.contact_id, true);
       await restaurarMarcaDaRetomada(deps, conv, marcaDaRetomada);
       return recusarPorRecusaDoTitular(input, conv.contact_id);
