@@ -82,7 +82,7 @@ export function InviteTeamForm() {
           />
         </Field>
 
-        <Field label={t("O que essas pessoas podem fazer")}>
+        <Field id="role" label={t("O que essas pessoas podem fazer")}>
           {(controle) => (
             <Select value={role} onValueChange={(v) => setRole(v as Role)}>
               <SelectTrigger {...controle} className="lg:h-10">
