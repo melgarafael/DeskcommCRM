@@ -162,6 +162,8 @@ export function corpoDoEnvio(
   idempotencyKey: string,
   /** A nota de voz já sintetizada (`input.voz` resolvido); ausente = texto/template/mídia. */
   voz?: { mediaStoragePath: string; mimeType: string },
+  /** #6433 — a inscrição de follow-up que originou o envio, para a resposta SAIR/PARAR saber se a mensagem era de Marketing ou de Serviço. */
+  followupEnrollmentId?: string,
 ): Parameters<typeof sendMessageHandler>[2] {
   return {
     conversation_id: input.conversationId,
@@ -208,6 +210,9 @@ export function corpoDoEnvio(
     metadata: {
       idempotency_key: idempotencyKey,
       ...(input.materialId ? { material_id: input.materialId } : {}),
+      ...(followupEnrollmentId
+        ? { followup_enrollment_id: followupEnrollmentId }
+        : {}),
     },
   };
 }
@@ -378,7 +383,7 @@ export async function sendTurnMessage(
           // `aiVoiceDerivedText` em `HandlerCtx`) — só este seam a preenche.
           ...(input.voz && vozResolvida ? { aiVoiceDerivedText: input.voz.textoOriginal } : {}),
         },
-        corpoDoEnvio(input, idempotencyKey, vozResolvida),
+        corpoDoEnvio(input, idempotencyKey, vozResolvida, enrollmentDoJob),
       );
     } catch (err) {
       // #3813 — o PULO por compromisso não é falha de transporte: quem chama

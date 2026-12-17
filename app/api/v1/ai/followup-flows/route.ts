@@ -26,7 +26,7 @@ export const dynamic = "force-dynamic";
 // `trigger_kind` (#4593): a busca da lista casa com o gatilho. Sai só o `kind`,
 // não o `trigger_config` inteiro — esta rota também responde a token de API.
 const LIST_COLUMNS =
-  "id, name, status, active_version_id, handoff_policy, updated_at, trigger_kind:trigger_config->>kind";
+  "id, name, status, active_version_id, handoff_policy, updated_at, categoria, trigger_kind:trigger_config->>kind";
 
 /**
  * `?surface=atendimento` lista os roteiros de atendimento (a tela deles chega no
@@ -107,6 +107,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       organization_id: organizationId,
       name: parsed.data.name,
       ...(parsed.data.surface !== undefined ? { surface: parsed.data.surface } : {}),
+      ...(parsed.data.categoria !== undefined ? { categoria: parsed.data.categoria } : {}),
     })
     .select("*")
     .single();

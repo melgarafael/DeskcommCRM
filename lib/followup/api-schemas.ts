@@ -17,11 +17,21 @@ import { BASES_DA_PAUSA, MAX_PAUSA_DE_REENTRADA_MINUTES } from "./pausa-de-reent
 export const FOLLOWUP_FLOW_SURFACES = ["followup", "crm_automation", "atendimento"] as const;
 export type FollowupFlowSurface = (typeof FOLLOWUP_FLOW_SURFACES)[number];
 
+/**
+ * #6433 — categoria do fluxo, espelhando `followup_flow_pointers.categoria`
+ * (migration 9751). `marketing` é o default seguro (fluxo sem marcação): quem
+ * pediu «não quer ofertas» não entra nem permanece nele. `servico` é o fluxo
+ * de confirmações e lembretes que continua chegando para esse contato.
+ */
+export const FOLLOWUP_FLOW_CATEGORIAS = ["marketing", "servico"] as const;
+export type FollowupFlowCategoria = (typeof FOLLOWUP_FLOW_CATEGORIAS)[number];
+
 export const createFollowupFlowSchema = z.strictObject({
   name: z.string().trim().min(1).max(80),
   // Superfície do fluxo (default do banco = 'followup'). A tela de Atendimento
   // cria com 'atendimento'; a de Follow-ups, sem o campo.
   surface: z.enum(FOLLOWUP_FLOW_SURFACES).optional(),
+  categoria: z.enum(FOLLOWUP_FLOW_CATEGORIAS).optional(),
 });
 
 // `cancel_on_reply` (Task 5.2 — reatividade): se true, um enrollment `waiting_reply`
@@ -164,6 +174,7 @@ export const instalarModeloSchema = z.strictObject({
 
 export const patchFollowupFlowSchema = z.strictObject({
   name: z.string().trim().min(1).max(80).optional(),
+  categoria: z.enum(FOLLOWUP_FLOW_CATEGORIAS).optional(),
   draft_graph: flowGraphSchema.optional(),
   handoff_policy: z.enum(["pause", "cancel", "allow"]).optional(),
   /**

@@ -7,7 +7,7 @@ import { HEADER_VERSAO_RASCUNHO } from "@/lib/visual/versao-do-rascunho";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { useT } from "@/hooks/i18n/useT";
 import type { FlowGraph } from "@/lib/followup/graph-schema";
-import type { FollowupFlowSurface } from "@/lib/followup/api-schemas";
+import type { FollowupFlowCategoria, FollowupFlowSurface } from "@/lib/followup/api-schemas";
 import type { FollowupFlowStatus } from "./useFollowupFlows";
 
 export interface FollowupFlowDetailRow {
@@ -26,6 +26,11 @@ export interface FollowupFlowDetailRow {
   trigger_config: Record<string, unknown>;
   /** Superfície do fluxo: decide a paleta, os controles da barra e o Fim. */
   surface: FollowupFlowSurface;
+  /**
+   * #6433 — Marketing ou Serviço. Ausente em fluxo antigo = `marketing`,
+   * o padrão seguro (quem pediu «não quer ofertas» não recebe).
+   */
+  categoria?: FollowupFlowCategoria;
   created_at: string;
   updated_at: string;
   versions_count: number;
@@ -245,6 +250,31 @@ export function useUpdateSendWhenAssigned(id: string) {
         prev ? { ...prev, ...updated } : prev,
       );
       toast.success(t("Opção de envio com a conversa atribuída atualizada."));
+    },
+    onError: (err) => showApiError(err),
+  });
+}
+
+/**
+ * #6433 — a categoria do fluxo: Marketing corta para quem pediu «não quer
+ * ofertas»; Serviço (confirmações e lembretes) continua chegando. PATCH da
+ * coluna do pointer, como a política de handoff.
+ */
+export function useUpdateCategoriaDoFluxo(id: string) {
+  const t = useT();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (categoria: FollowupFlowCategoria) => {
+      const res = await apiClient.patch<SingleResponse>(`/api/v1/ai/followup-flows/${id}`, {
+        categoria,
+      });
+      return res.data;
+    },
+    onSuccess: (updated) => {
+      qc.setQueryData<FollowupFlowDetailRow>(followupFlowQueryKey(id), (prev) =>
+        prev ? { ...prev, ...updated } : prev,
+      );
+      toast.success(t("Categoria do fluxo atualizada."));
     },
     onError: (err) => showApiError(err),
   });

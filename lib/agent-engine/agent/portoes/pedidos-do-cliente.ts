@@ -33,6 +33,8 @@ import {
   type MensagemDoHistorico,
 } from '../human-handoff';
 import type { TurnoNoPortao } from './atendimento';
+import { ehPalavraDeOptOutIsolada } from '@/lib/opt-out/deteccao';
+import { textoDaConfirmacaoDeOfertas } from '@/lib/opt-out/saida-de-marketing';
 
 /** O que o turno já tem em memória quando julga os pedidos. Nada aqui é lido do banco. */
 export interface PedidosDoCliente {
@@ -132,11 +134,53 @@ export async function passarQuemPediuPessoa(
  * is_opted_out) e escala à inbox para o humano confirmar o opt-out real (is_blocked) no
  * CRM. Cancela os follow-ups agendados de tabela. Nada disso reverte (regra dura nº 2).
  */
+/**
+ * #6433 — o contato já está no estado «não quer ofertas»? Leitura que falha
+ * devolve `false` (volta ao caminho conservador de sempre: aviso genérico e
+ * passagem a humano), nunca um estado que não foi lido.
+ */
+async function contatoJaNaoQuerOfertas(
+  pool: TurnoDoPedido['pool'],
+  tenantId: string,
+  leadId: string,
+): Promise<boolean> {
+  try {
+    const { rows } = await pool.query<{ nao_quer_ofertas: boolean }>(
+      'select nao_quer_ofertas from public.contacts where organization_id = $1 and id = $2',
+      [tenantId, leadId],
+    );
+    return rows[0]?.nao_quer_ofertas === true;
+  } catch {
+    return false;
+  }
+}
+
 export async function passarQuemPediuParaParar(
   { pool, job, tenantId, leadId, conversationId, log }: TurnoDoPedido,
   { inboundsPendentes, checkpoint, idioma, tituloDoPedidoDeParar, avisoDaEscalacao }: PedidosDoCliente,
 ): Promise<boolean> {
   if (inboundsPendentes.some((texto) => detectAmbiguousOptOut(texto))) {
+    // #6433 — O contato que respondeu à palavra isolada (STOP/PARAR/SAIR) numa
+    // mensagem de Marketing já recebeu o estado «não quer ofertas» na
+    // ingestão. Aqui só sai a CONFIRMAÇÃO e o turno acaba: sem passagem a
+    // humano e sem silenciar o bot, porque ele continua podendo receber os
+    // fluxos de Serviço. Frase ambígua ("para de me mandar isso") não entra
+    // aqui: segue o caminho de sempre, que escala para uma pessoa.
+    if (
+      inboundsPendentes.some((texto) => ehPalavraDeOptOutIsolada(texto)) &&
+      (await contatoJaNaoQuerOfertas(pool, tenantId, leadId))
+    ) {
+      const aviso = await avisarLeadDaEscalacao(pool, avisoDaEscalacao().ids, {
+        ...avisoDaEscalacao().base,
+        motivo: 'suspeita_de_opt_out',
+        textoProprio: textoDaConfirmacaoDeOfertas(idioma),
+      });
+      log.info("palavra isolada em Marketing — confirmação de 'não quer ofertas' enviada sem escalar", {
+        kind: job.kind,
+        lead_avisado: aviso.avisado,
+      });
+      return true; // a confirmação já saiu; nada mais sai neste turno
+    }
     // O aviso daqui NÃO fala em atendente — quem pediu para parar não quer ouvir
     // sobre atendimento (`textoDoAviso`, motivo `suspeita_de_opt_out`). Ele
     // CONFIRMA a parada, que é o padrão de mensageria para um opt-out, e diz que
