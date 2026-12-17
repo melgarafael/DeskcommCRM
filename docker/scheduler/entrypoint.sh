@@ -206,6 +206,12 @@ CRONS="
 # catalogo_do_feed (lib/cron/piso-ocioso.ts) faz a batida sair antes de
 # qualquer leitura no banco.
 25 */2 * * *|120|api/v1/cron/catalog-feed-sync
+# O CATÁLOGO DA REVENDA VINDO DO BLING (issue #5217). Mesma cadência de 2 em 2
+# horas do feed: estoque de ERP muda no ritmo da loja, e preço errado por duas
+# horas é recuperável. Minuto 55, para não disputar a batida do feed num
+# self-host pequeno. Sem conexão ativa em bling_credentials a rota sai com uma
+# leitura; a rodada só acontece para quem guardou credencial no cofre.
+55 */2 * * *|120|api/v1/cron/catalog-bling-sync
 # A DATA DA ESTADIA (hotelaria, módulo opcional). Transforma a véspera da
 # chegada, o dia seguinte à saída e afins em evento para a automação. De hora
 # em hora, mas só age no hotel cujo relógio marca 9h, uma vez por reserva e
