@@ -359,6 +359,11 @@ Com **Assinar as mensagens dos atendentes** ligada (Configurações › Atendime
 | Ligar a assinatura pela tela e mandar, pela caixa do Inbox, um texto comum, só o código Pix e outro texto comum | o canal recebe `*Nome*` + texto no primeiro e no terceiro envios (controles) e o código idêntico ao digitado no segundo | `tests/e2e/codigo-pix-sem-assinatura.spec.ts` (SPECS_PARTE_8), com receptor HTTP no endereço do WAHA |
 | O reconhecimento do código (começo, fim e CRC) e o caminho do envio até o corpo entregue ao canal | código com caractere trocado, CRC errado ou frase junto continua assinado | `lib/messaging/codigo-pix.test.ts`, `lib/messaging/assinatura.test.ts`, `tests/unit/assinatura-nas-mensagens.test.ts` |
 
+Evidência da primeira execução (CI, run 49985705494, commit `044d9f5524`; `64 passed` na parte 8):
+
+- `evidence/codigo-pix-sem-assinatura/conversa-com-o-codigo-pix.png` — a conversa depois dos três envios: os balões mostram o que foi digitado, sem a linha do nome;
+- `evidence/codigo-pix-sem-assinatura/o-que-o-canal-recebeu.json` — o corpo que o receptor recebeu em cada envio.
+
 **Não coberto:** WhatsApp de verdade (o receptor é HTTP local) e código emitido por gateway; o vetor é o exemplo de Pix estático do manual do Banco Central.
 
 ## J6 — Webhooks: receber, automatizar, provar `[P0]`
