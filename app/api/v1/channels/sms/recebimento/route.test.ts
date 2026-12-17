@@ -12,6 +12,7 @@ const NUMERO_ID = "PN" + "c".repeat(32);
 const h = vi.hoisted(() => ({
   ligado: true,
   lidas: 0,
+  papeis: [] as string[],
   sessao: null as null | Record<string, unknown>,
   conexao: null as null | Record<string, unknown>,
   leitura: "apontado" as "apontado" | "outro_endereco" | "sem_resposta",
@@ -19,11 +20,16 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/auth/require-role", () => ({
-  requireRole: async () => ({
-    ok: true,
-    user: { id: "dddddddd-0000-4000-8000-0000000000ee", idioma: "pt-BR" },
-    org: { orgId: "dddddddd-0000-4000-8000-000000000001", role: "admin" },
-  }),
+  // Registra o papel PEDIDO: um dublê que devolve `ok` sem olhar o argumento
+  // deixa a rota trocar `admin` por `viewer` com todos os casos verdes.
+  requireRole: async (papel: string) => {
+    h.papeis.push(papel);
+    return {
+      ok: true,
+      user: { id: "dddddddd-0000-4000-8000-0000000000ee", idioma: "pt-BR" },
+      org: { orgId: "dddddddd-0000-4000-8000-000000000001", role: "admin" },
+    };
+  },
 }));
 vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: async () => h.ligado }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
@@ -52,6 +58,7 @@ const ler = async () => {
 beforeEach(() => {
   h.ligado = true;
   h.lidas = 0;
+  h.papeis = [];
   h.sessao = { id: "s1", numeroId: NUMERO_ID, webhookPathToken: "tok", archivedAt: null };
   h.conexao = { accountSid: "AC" + "0".repeat(32), authToken: "x".repeat(32), numeroId: NUMERO_ID };
   h.leitura = "apontado";
@@ -59,6 +66,11 @@ beforeEach(() => {
 });
 
 describe("/api/v1/channels/sms/recebimento", () => {
+  it("só admin: é esse o papel que a rota pede à porta da sessão", async () => {
+    await ler();
+    expect(h.papeis).toEqual(["admin"]);
+  });
+
   it("com o módulo desligado responde 404 sem ler a sessão nem perguntar à conta", async () => {
     h.ligado = false;
     expect((await ler()).status).toBe(404);
