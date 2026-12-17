@@ -16,7 +16,7 @@
  * O que NÃO é recusa, de propósito: a ausência (o DEFAULT da coluna, « ninguém perguntou ») e `granted: null`. Bloquear por
  * ausência pararia toda automação de lead que nunca passou por um formulário com a pergunta.
  */
-export type FinalidadeDaRecusa = "marketing" | "transactional" | "profiling" | "automated_service";
+export type FinalidadeDaRecusa = "marketing" | "transactional" | "profiling";
 
 /**
  * O motivo com que a devolução ao agente recusa quando o titular recusou o atendimento automatizado
@@ -31,4 +31,22 @@ export function recusaRegistrada(consent: unknown, finalidade: FinalidadeDaRecus
   if (!f || typeof f !== "object") return false;
   const r = f as Record<string, unknown>;
   return !!r.declined_at || r.granted === false;
+}
+
+/**
+ * O titular recusou o atendimento automatizado (`consent.automated_service`)?
+ *
+ * Régua PRÓPRIA, e mais dura que `recusaRegistrada`, de propósito: aqui a pergunta é se o agente pode voltar a atender, e
+ * na dúvida a resposta é não. Com o campo presente, só a concessão explícita e bem formada (`{ granted: true }`, sem
+ * `declined_at`) libera; qualquer outra forma (booleano solto, `granted` em texto, objeto vazio) conta como recusa.
+ *
+ * Campo ausente ou nulo não é recusa: é « ninguém perguntou », o estado de toda instalação que não usa a pergunta.
+ */
+export function recusouAtendimentoAutomatizado(consent: unknown): boolean {
+  if (!consent || typeof consent !== "object") return false;
+  const f = (consent as Record<string, unknown>).automated_service;
+  if (f === undefined || f === null) return false;
+  if (typeof f !== "object" || Array.isArray(f)) return true;
+  const r = f as Record<string, unknown>;
+  return !!r.declined_at || r.granted !== true;
 }

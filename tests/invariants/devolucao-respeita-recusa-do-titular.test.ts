@@ -2,7 +2,8 @@
  * A DEVOLUÇÃO AO AGENTE RESPEITA A RECUSA DO ATENDIMENTO AUTOMATIZADO.
  *
  * A regra: o contato cujo titular recusou o atendimento automatizado não é
- * devolvido ao agente por nenhum caminho; a conversa continua com a equipe.
+ * devolvido ao agente pela devolução (botão, encerramento, comando, ferramenta
+ * e devolução por prazo); a conversa continua com a equipe.
  *
  * O que este arquivo mede que o unitário (`tests/unit/escalacao-retomada.test.ts`)
  * não mede: a recusa é gravada pela função REAL do formulário de captação
