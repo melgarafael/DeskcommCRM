@@ -24,11 +24,23 @@ export interface ResultadoDaEscrita {
   motivo?: string;
 }
 
+export interface OpcoesDaEscrita {
+  /**
+   * `false` grava a nota SEM emitir `lead.score_band_changed`. Existe para um
+   * chamador só: a análise retroativa do histórico importado
+   * (`history-analysis.ts`), que foi aprovada com a condição de só ler e
+   * anotar. A faixa gravada assim vira a "anterior" da próxima escrita, e a
+   * próxima mudança ao vivo emite normalmente. Padrão: emite.
+   */
+  emitirMudancaDeFaixa?: boolean;
+}
+
 export async function recalculaScoreDoLead(
   db: Queryable,
   organizationId: string,
   leadId: string,
   agora = new Date(),
+  opcoes: OpcoesDaEscrita = {},
 ): Promise<ResultadoDaEscrita> {
   const { rows } = await db.query<{
     status: "open" | "won" | "lost";
@@ -165,7 +177,7 @@ export async function recalculaScoreDoLead(
     bandNova: calculado.band,
     score: calculado.score,
   });
-  if (evento) {
+  if (evento && opcoes.emitirMudancaDeFaixa !== false) {
     // O evento sai pelo RPC do banco — `emit_event` resolve o contato pelo par
     // `(tipo, entidade)` em `fn_service_event_contact` e carimba a origem do
     // atendimento (`service_origin`) no instante da emissão. `insert into
