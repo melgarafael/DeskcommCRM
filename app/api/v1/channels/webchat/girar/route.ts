@@ -27,7 +27,7 @@ export async function POST(_req: NextRequest): Promise<NextResponse> {
   if (supportDenied) return supportDenied;
 
   const requestId = randomUUID();
-  const authz = await requireRole("admin", { requestId, resource: "channels_webchat" });
+  const authz = await requireRole("admin", { area: "canais", requestId, resource: "channels_webchat" });
   if (!authz.ok) return authz.response;
 
   const admin = createAdminClient();

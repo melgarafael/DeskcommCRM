@@ -73,7 +73,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
   const requestId = randomUUID();
-  const authz = await requireRole("admin", { requestId, resource: "channels_partner" });
+  const authz = await requireRole("admin", { area: "canais", requestId, resource: "channels_partner" });
   if (!authz.ok) return authz.response;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   if (await mfaEmDivida()) {

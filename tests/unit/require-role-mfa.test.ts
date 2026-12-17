@@ -44,8 +44,9 @@ interface Cenario {
 
 function montarStub({ role, temFator, aal, confiavel = false }: Cenario) {
   return {
-    rpc: vi.fn(async (nome: string) =>
-      nome === "fn_session_mfa_proven" ? { data: confiavel, error: null } : { data: role, error: null },
+    rpc: vi.fn(
+      async (nome: string): Promise<{ data: unknown; error: null }> =>
+        nome === "fn_session_mfa_proven" ? { data: confiavel, error: null } : { data: role, error: null },
     ),
     auth: {
       // Os fatores vêm do `getUser()` — a mesma ida ao GoTrue que `loadAuthUser`
@@ -205,12 +206,14 @@ describe("requireRole — leituras independentes em paralelo", () => {
     preparar({ role: "admin", temFator: false, aal: "aal1" });
     const stub = montarStub({ role: "admin", temFator: false, aal: "aal1" });
     let liberar!: (value: { data: Role; error: null }) => void;
-    stub.rpc.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          liberar = resolve;
-        }),
-    );
+    stub.rpc.mockImplementation((nome: string): Promise<{ data: unknown; error: null }> => {
+      // A consulta de alcance (#6239) é sequencial ao papel; quem fica pendurada
+      // aqui é só a de papel, que é o que este caso mede.
+      if (nome === "fn_user_alcance_in_org") return Promise.resolve({ data: null, error: null });
+      return new Promise((resolve) => {
+        liberar = resolve;
+      });
+    });
     vi.mocked(createClient).mockResolvedValue(
       stub as unknown as Awaited<ReturnType<typeof createClient>>,
     );

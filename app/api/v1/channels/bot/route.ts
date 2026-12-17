@@ -45,7 +45,7 @@ const conectarSchema = z.object({ token: z.string().trim().min(20).max(200) });
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const requestId = randomUUID();
-  const authz = await requireRole("admin", { requestId, resource: "channels_bot" });
+  const authz = await requireRole("admin", { area: "canais", requestId, resource: "channels_bot" });
   if (!authz.ok) return authz.response;
 
   const admin = createAdminClient();
@@ -76,7 +76,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   const requestId = randomUUID();
   // Conectar um canal expõe a conta da empresa: decisão de dono.
-  const authz = await requireRole("admin", { requestId, resource: "channels_bot" });
+  const authz = await requireRole("admin", { area: "canais", requestId, resource: "channels_bot" });
   if (!authz.ok) return authz.response;
 
   const admin = createAdminClient();
