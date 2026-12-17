@@ -25,6 +25,7 @@ import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { audit } from "@/lib/audit";
+import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
 
@@ -265,7 +266,7 @@ export function dependenciasPadrao(admin: SupabaseClient): DependenciasDaCobranc
           email?: string | null;
           phone_number?: string | null;
         } | null;
-        contatoNome = contato?.display_name ?? contato?.name ?? null;
+        contatoNome = nomeDoContato(contato);
         contatoEmail = contato?.email ?? null;
         contatoTelefone = contato?.phone_number ?? null;
       }
