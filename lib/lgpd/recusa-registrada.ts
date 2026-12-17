@@ -16,7 +16,14 @@
  * O que NÃO é recusa, de propósito: a ausência (o DEFAULT da coluna, « ninguém perguntou ») e `granted: null`. Bloquear por
  * ausência pararia toda automação de lead que nunca passou por um formulário com a pergunta.
  */
-export type FinalidadeDaRecusa = "marketing" | "transactional" | "profiling";
+export type FinalidadeDaRecusa = "marketing" | "transactional" | "profiling" | "automated_service";
+
+/**
+ * O motivo com que a devolução ao agente recusa quando o titular recusou o atendimento automatizado
+ * (`consent.automated_service`). Constante, e não texto solto: quem devolve (`lib/escalacao/retomada.ts`), quem trata a
+ * recusa (rota, cron) e a tela que a explica comparam contra o MESMO valor.
+ */
+export const RECUSA_DO_ATENDIMENTO_AUTOMATIZADO = "titular_recusou_atendimento_automatizado" as const;
 
 export function recusaRegistrada(consent: unknown, finalidade: FinalidadeDaRecusa = "marketing"): boolean {
   if (!consent || typeof consent !== "object") return false;
