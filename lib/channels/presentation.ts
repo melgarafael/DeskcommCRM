@@ -8,6 +8,7 @@ export function channelBrand(
     case "zernio":
     case "datafy":
     case "wacalls":
+    case "uazapi":
       return "whatsapp";
     case "telegram":
       return "telegram";

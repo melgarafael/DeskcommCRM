@@ -354,6 +354,35 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     figurinha: false,
     notaDeVideo: false,
   },
+  /**
+   * WhatsApp por QR Code em provedor hospedado (#4917, fatia F1).
+   *
+   * É o mesmo aparelho pareado do `waha` — por isso texto livre fora da janela
+   * e risco de banimento por volume. O que esta fatia ainda NÃO entrega (mídia,
+   * grupos, etiquetas, status, edição e reação) fica declarado como ausente
+   * para a tela esconder o gesto, em vez de oferecer botão que falha.
+   */
+  uazapi: {
+    freeformOutsideWindow: true,
+    requiresTemplates: false,
+    canManageTemplates: false,
+    banRisk: true,
+    minIntervalMs: null,
+    voiceNote: "none",
+    groups: "none",
+    costPerMessage: false,
+    alteraMensagemEnviada: false,
+    podeReagir: false,
+    transmissao: false,
+    phonebook: false,
+    whatsappLabels: false,
+    statusUpdates: false,
+    reportaConversao: false,
+    marcaLidasPorMensagem: false,
+    confirmaAckPorMensagem: false,
+    figurinha: false,
+    notaDeVideo: false,
+  },
 };
 
 /**
@@ -398,6 +427,8 @@ export const CHANNEL_PROVIDER_WACALLS: ChannelProvider = "wacalls";
 export const CHANNEL_PROVIDER_TELEGRAM: ChannelProvider = "telegram";
 /** SMS (#4415) — o fornecedor; a conversa que ele abre é `channel = 'sms'`. */
 export const CHANNEL_PROVIDER_TWILIO: ChannelProvider = "twilio";
+/** WhatsApp por QR Code em provedor hospedado (#4917). */
+export const CHANNEL_PROVIDER_UAZAPI: ChannelProvider = "uazapi";
 
 /**
  * O provider em que o NÚMERO é a conexão: pareado por QR, a linha só vira
@@ -470,6 +501,9 @@ export const PROVIDERS_DE_MENSAGEM = [
   // Chat no site (Spec 36): texto livre na conversa aberta pelo visitante. Sem
   // telefone, pela mesma razão do Telegram.
   "webchat",
+  // WhatsApp por QR Code em provedor hospedado (#4917). Fala com aparelho
+  // pareado, então entra também em PROVIDERS_DE_TELEFONE.
+  "uazapi",
 ] as const satisfies readonly ProviderDeMensagem[];
 
 /**
@@ -498,6 +532,7 @@ export const PROVIDERS_DE_TELEFONE = [
   "zernio",
   "datafy",
   "twilio",
+  "uazapi",
 ] as const satisfies readonly Exclude<(typeof PROVIDERS_DE_MENSAGEM)[number], "zernio_social" | "telegram" | "webchat">[];
 
 /**
