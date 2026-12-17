@@ -434,13 +434,16 @@ export async function criarCobrancaNaConversa(
     urlDeRetorno: base ? `${base.replace(/\/+$/, "")}/app` : null,
   });
   if (!criada.ok) {
+    // O `motivo` do adaptador é wire interno; o código da recusa é o vocabulário
+    // da rota (`CodigoDaRecusaDaCobranca`). `resposta_invalida` vira
+    // `gateway_resposta_invalida` para não haver dois nomes para o mesmo fato.
     const mapa = {
-      gateway_recusou: ["O gateway recusou a emissão da cobrança.", 502],
-      gateway_fora: ["O gateway não respondeu. Tente de novo em instantes.", 502],
-      resposta_invalida: ["O gateway respondeu sem o link da cobrança.", 502],
+      gateway_recusou: ["gateway_recusou", "O gateway recusou a emissão da cobrança.", 502],
+      gateway_fora: ["gateway_fora", "O gateway não respondeu. Tente de novo em instantes.", 502],
+      resposta_invalida: ["gateway_resposta_invalida", "O gateway respondeu sem o link da cobrança.", 502],
     } as const;
-    const [mensagem, status] = mapa[criada.motivo];
-    return recusa(criada.motivo, status, mensagem);
+    const [codigo, mensagem, status] = mapa[criada.motivo];
+    return recusa(codigo, status, mensagem);
   }
 
   const cobranca: CobrancaGravada = {
