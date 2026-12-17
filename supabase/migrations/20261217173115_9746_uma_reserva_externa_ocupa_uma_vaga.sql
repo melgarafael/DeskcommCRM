@@ -1,11 +1,11 @@
--- manifest: **Uma reserva externa na agenda Google compartilhada consome UMA vaga, não o serviço inteiro (#5263) — como opção por serviço, desligada por padrão.** `calendar_event_types` ganha `google_event_uses_slot` (booleano, padrão falso) lido e gravado por `fn_calendar_service_read`/`fn_calendar_service_configure`; desligado, `fn_calendar_service_check` mantém o comportamento de hoje (evento opaco bloqueia o serviço). Ligado, `fn_calendar_service_google_state` devolve a CONTAGEM de eventos opacos simultâneos no intervalo (`busy_count`, mais `service_busy_count` das fontes do serviço e `owner_busy_count` da agenda pessoal do profissional), mantendo `busy` como derivado de contagem maior que zero; `fn_calendar_service_check` compara a contagem com as vagas do período — no modo 'individual', todas as profissionais livres elegíveis (inclusive com `p_owner` preenchido, respeitando `p_ignore`, e o horário só passa se o dono estiver entre elas e sobrar ao menos uma vaga); no 'coletivo', `occupied` somado ao teto do serviço, que não existe em 'coletivo sem limite'. As fontes do SERVIÇO, quando a opção está ligada, deixam de marcar cada profissional como ocupado: só as agendas pessoais (`counts_for_conflicts` da conexão dele) tiram alguém da lista. Serviço sem agenda Google ligada continua idêntico.
+-- manifest: **Uma reserva externa na agenda Google compartilhada consome UMA vaga, não o serviço inteiro (#5263) — como opção por serviço, desligada por padrão.** `calendar_event_types` ganha `google_event_uses_slot` (booleano, padrão falso) lido e gravado por `fn_calendar_service_read`/`fn_calendar_service_configure`; desligado, `fn_calendar_service_check` mantém o comportamento de hoje (evento opaco bloqueia o serviço). Ligado, `fn_calendar_service_google_state` devolve a CONTAGEM de eventos opacos simultâneos no intervalo (`busy_count`, mais `service_busy_count` das fontes do serviço e `owner_busy_count` da agenda pessoal do profissional), mantendo `busy` como está (a 9704 o lê de `fn_calendar_service_busy_ranges`; os dois veem os mesmos eventos); `fn_calendar_service_check` compara a contagem com as vagas do período — no modo 'individual', todas as profissionais livres elegíveis (inclusive com `p_owner` preenchido, respeitando `p_ignore`, e o horário só passa se o dono estiver entre elas e sobrar ao menos uma vaga); no 'coletivo', `occupied` somado ao teto do serviço, que não existe em 'coletivo sem limite'. As fontes do SERVIÇO, quando a opção está ligada, deixam de marcar cada profissional como ocupado: só as agendas pessoais (`counts_for_conflicts` da conexão dele) tiram alguém da lista. Serviço sem agenda Google ligada continua idêntico. As quatro funções partem das definições atuais (`google_state` da 9704; `read`, `configure` e `check` da 9726): o teto de vagas por dia (#5369) e a ordem de preferência dos profissionais (#5889) seguem como estavam.
 --
--- 9610 — a agenda compartilhada ocupa uma vaga, e o bloqueio só volta quando as vagas acabam.
+-- 9746 — a agenda compartilhada ocupa uma vaga, e o bloqueio só volta quando as vagas acabam.
 --
 -- ─── O que já existia (medido, não suposto) ─────────────────────────────────
 --
--- `fn_calendar_service_google_state` (0716) respondia `busy`: existe evento opaco
--- no intervalo? `fn_calendar_service_check` (última definição na 9224) devolvia
+-- `fn_calendar_service_google_state` (0716; hoje na 9704) responde `busy`: existe evento opaco
+-- no intervalo? `fn_calendar_service_check` (última definição na 9726) devolvia
 -- `blocked` quando `busy` era verdadeiro — para o serviço E, no laço dos
 -- profissionais, para CADA profissional (as fontes do serviço entram na consulta
 -- de todo mundo). Numa clínica com duas profissionais, UMA reserva do site às 16h
@@ -26,8 +26,8 @@
 --     mesmo resultado de antes? não: antes o evento bloqueava o serviço inteiro).
 --   * sem agenda Google ligada ao serviço: `busy_count` zero, resultado idêntico.
 --
--- `busy` fica: é derivado de `busy_count>0`, e chamador que só olha o booleano
--- continua vendo o mesmo fato. O que muda é quem decide — a checagem passou a
+-- `busy` fica como a 9704 o deixou (lido de `fn_calendar_service_busy_ranges`), e chamador
+-- que só olha o booleano continua vendo o mesmo fato: é verdadeiro quando `busy_count>0`. O que muda é quem decide — a checagem passou a
 -- comparar contagem com vagas em vez de bloquear por existência.
 --
 -- ─── A opção por serviço ────────────────────────────────────────────────────
@@ -58,7 +58,7 @@ begin
   select * into t from public.calendar_event_types where organization_id=p_org and id=p_type;
   if not found then return null;end if;
   result:=jsonb_build_object('event_type_id',t.id,'name',t.name,'slug',t.slug,'is_active',t.is_active,
-    'service_enabled',t.service_enabled,'booking_mode',t.booking_mode,'service_capacity',t.service_capacity,'service_timezone',t.service_timezone,
+    'service_enabled',t.service_enabled,'booking_mode',t.booking_mode,'service_capacity',t.service_capacity,'teto_de_vagas_por_dia',t.teto_de_vagas_por_dia,'service_timezone',t.service_timezone,
     'duration_minutes',t.duration_minutes,'slot_interval_minutes',t.slot_interval_minutes,'minimum_notice_minutes',t.minimum_notice_minutes,
     'booking_window_days',t.booking_window_days,'buffer_before_minutes',t.buffer_before_minutes,'buffer_after_minutes',t.buffer_after_minutes,
     'requires_confirmation',t.requires_confirmation,'destination_calendar_id',t.destination_calendar_id,'service_revision',t.service_revision,'service_publication_mode',t.service_publication_mode,
@@ -66,7 +66,7 @@ begin
     'schedule',coalesce((select jsonb_agg(jsonb_build_object('id',s.id,'weekday',s.weekday,'on_date',s.on_date,'timing_kind',s.timing_kind,
       'start_minute',s.start_minute,'end_minute',s.end_minute,'duration_minutes',s.duration_minutes,'capacity_rule',s.capacity_rule,'capacity_limit',s.capacity_limit)
       order by s.on_date,s.weekday,s.start_minute) from public.calendar_service_schedule s where s.organization_id=p_org and s.event_type_id=p_type),'[]'::jsonb),
-    'professionals',coalesce((select jsonb_agg(s.user_id order by s.user_id) from public.calendar_service_professionals s where s.organization_id=p_org and s.event_type_id=p_type),'[]'::jsonb),
+    'professionals',coalesce((select jsonb_agg(s.user_id order by s.position nulls last,s.user_id) from public.calendar_service_professionals s where s.organization_id=p_org and s.event_type_id=p_type),'[]'::jsonb),
     -- O recurso vai com o tipo e a área: é o que a tela precisa para separar exigência de lugar reservável.
     'resources',coalesce((select jsonb_agg(jsonb_build_object('resource_id',s.resource_id,'units',s.units,
       'kind',r.kind,'name',r.name,'capacity',r.capacity,'sector',r.sector) order by s.resource_id)
@@ -99,6 +99,9 @@ begin
     or (p_config->>'service_publication_mode'='service' and p_config->>'destination_calendar_id' is null)
     or (p_config->>'service_publication_mode'='professional' and jsonb_array_length(p_config->'professionals')=0)
     then raise exception 'service_publication_invalid' using errcode='22023';end if;
+  if (p_config->>'teto_de_vagas_por_dia') is not null
+    and not coalesce((p_config->>'teto_de_vagas_por_dia')::integer between 1 and 100000,false)
+    then raise exception 'service_teto_invalid' using errcode='22023';end if;
   for item in select value from jsonb_array_elements(p_config->'professionals') loop
     if not exists(select 1 from public.user_organizations where organization_id=p_org and user_id=(item#>>'{}')::uuid and revoked_at is null)
       then raise exception 'service_professional_unavailable' using errcode='42501';end if;
@@ -125,7 +128,11 @@ begin
       values(p_org,type_id,(item->>'weekday')::integer,(item->>'on_date')::date,item->>'timing_kind',(item->>'start_minute')::integer,
         (item->>'end_minute')::integer,(item->>'duration_minutes')::integer,coalesce(item->>'capacity_rule','inherit'),(item->>'capacity_limit')::integer);
   end loop;
-  insert into public.calendar_service_professionals select p_org,type_id,(value#>>'{}')::uuid from jsonb_array_elements(p_config->'professionals');
+  -- A ordem do array é a preferência: a posição fica GRAVADA (0 = primeiro),
+  -- para o desempate não depender da ordem física nem do UUID (#5889).
+  insert into public.calendar_service_professionals(organization_id,event_type_id,user_id,position)
+    select p_org,type_id,(item.value#>>'{}')::uuid,(item.ordinality-1)::integer
+    from jsonb_array_elements(p_config->'professionals') with ordinality as item(value,ordinality);
   if exists(select 1 from public.calendar_service_schedule a join public.calendar_service_schedule b on b.organization_id=a.organization_id and b.event_type_id=a.event_type_id and a.id<b.id
     where a.organization_id=p_org and a.event_type_id=type_id and ((a.on_date is not null and a.on_date=b.on_date) or (a.on_date is null and b.on_date is null and a.weekday=b.weekday))
       and ((a.timing_kind='fixed' and b.timing_kind='fixed' and a.start_minute=b.start_minute)
@@ -136,7 +143,7 @@ begin
   update public.calendar_event_types set service_enabled=(p_config->>'service_enabled')::boolean,
     is_active=case when (p_config->>'service_enabled')::boolean then coalesce((p_config->>'is_active')::boolean,is_active) else is_active end,booking_mode=p_config->>'booking_mode',
     requires_confirmation=coalesce((p_config->>'requires_confirmation')::boolean,requires_confirmation),
-    service_capacity=(p_config->>'service_capacity')::integer,service_timezone=p_config->>'service_timezone',
+    service_capacity=(p_config->>'service_capacity')::integer,teto_de_vagas_por_dia=case when p_config ? 'teto_de_vagas_por_dia' then (p_config->>'teto_de_vagas_por_dia')::integer else teto_de_vagas_por_dia end,service_timezone=p_config->>'service_timezone',
     google_event_uses_slot=coalesce((p_config->>'google_event_uses_slot')::boolean,google_event_uses_slot),
     destination_calendar_id=case when p_config->>'service_publication_mode'='service' then (p_config->>'destination_calendar_id')::uuid else null end,
     service_publication_mode=coalesce(p_config->>'service_publication_mode','none'),service_revision=service_revision+1,updated_at=now()
@@ -150,7 +157,7 @@ grant execute on function public.fn_calendar_service_configure(uuid,jsonb,jsonb)
 -- ─── a contagem, por escopo ─────────────────────────────────────────────────
 -- Só devolve ocupação/cobertura, nunca títulos, convidados ou tokens das fontes.
 --
--- `busy` continua sendo o booleano que os chamadores antigos leem, agora DERIVADO da contagem. A contagem
+-- `busy` continua sendo o booleano que os chamadores antigos leem, na definição da 9704. A contagem
 -- é o MÁXIMO SIMULTÂNEO de eventos opacos (a mesma régua da capacidade por período da 9224): eventos em
 -- pontas opostas do intervalo não se somam. `service_busy_count` olha só as fontes do serviço e
 -- `owner_busy_count` só as agendas PESSOAIS do profissional consultado — é o que separa "a agenda
@@ -197,7 +204,7 @@ returns jsonb language sql stable security definer set search_path=public as $$
       or not s.available or s.connection_status<>'healthy' or s.access_role not in ('owner','writer','reader','writerWithoutPrivateAccess')
       or s.sync_coverage is null or s.sync_error is not null or s.last_sync_at is null or s.last_sync_at<now()-interval '30 minutes'
       or (s.sync_coverage->>'window_start')::timestamptz>p_start or (s.sync_coverage->>'window_end')::timestamptz<p_end),
-    'busy',coalesce((select pico from picos where escopo='tudo'),0)>0,
+    'busy',exists(select 1 from public.fn_calendar_service_busy_ranges(p_org,p_type,p_owner,p_start,p_end)),
     'busy_count',coalesce((select pico from picos where escopo='tudo'),0),
     'service_busy_count',coalesce((select pico from picos where escopo='servico'),0),
     'owner_busy_count',coalesce((select pico from picos where escopo='profissional'),0),
@@ -207,8 +214,9 @@ revoke all on function public.fn_calendar_service_google_state(uuid,uuid,uuid,ti
 grant execute on function public.fn_calendar_service_google_state(uuid,uuid,uuid,timestamptz,timestamptz) to service_role;
 
 -- ─── a checagem: contagem x vagas do período ─────────────────────────────────
--- O corpo é o da 9224 (última definição), com a ocupação externa entrando onde a
--- capacidade já era comparada. Nenhuma outra regra foi movida.
+-- O corpo é o da 9726 (última definição: teto de vagas por dia, #5369, e ordem de
+-- preferência, #5889), com a ocupação externa entrando onde a capacidade já era
+-- comparada. Nenhuma outra regra foi movida.
 create or replace function public.fn_calendar_service_check(p_org uuid,p_type uuid,p_start timestamptz,p_owner uuid default null,p_ignore uuid default null,p_now timestamptz default now(),p_space uuid default null,p_party integer default null)
 returns jsonb language plpgsql stable security definer set search_path=public as $$
 declare t public.calendar_event_types;s public.calendar_service_schedule;local_start timestamp;minute integer;priority_date boolean;priority_fixed boolean;
@@ -216,6 +224,7 @@ declare t public.calendar_event_types;s public.calendar_service_schedule;local_s
   person record;resource record;google jsonb;google_service jsonb;selected_owner uuid;available_owners uuid[]:='{}';own_occ uuid;held integer;consumed integer;coverage_failed boolean:=false;destination uuid;
   service_busy integer:=0;free_slots integer;uses_slot boolean;
   party integer;chosen_space uuid;row_space uuid;row_party integer;space_count integer;space_name text;space_sector text;space_capacity integer;space_occupied integer:=0;
+  teto_gasto integer;
 begin
   select * into t from public.calendar_event_types where organization_id=p_org and id=p_type;
   if not found then return jsonb_build_object('available',false,'reason','service_not_found');end if;
@@ -268,10 +277,27 @@ begin
     then return jsonb_build_object('available',false,'reason','blocked');end if;
   if p_owner is not null and not exists(select 1 from public.calendar_service_professionals where organization_id=p_org and event_type_id=p_type and user_id=p_owner)
     then return jsonb_build_object('available',false,'reason','professional_not_eligible');end if;
+  -- #5369: o teto de vagas do DIA é do serviço e do dia LOCAL dele (`service_timezone`).
+  -- A conta mora aqui, e não na leitura: a prévia e a gravação (`fn_calendar_service_book`,
+  -- sob `fn_calendar_service_lock`) passam as duas por esta função, então tela, agente e API
+  -- leem a mesma cota e a corrida fica sob a trava da organização. `p_ignore` sai da conta:
+  -- remarcar não gasta uma segunda vaga. O teto nulo é o padrão de quem não usa cota.
+  if t.teto_de_vagas_por_dia is not null then
+    select count(*) into teto_gasto from public.calendar_appointments a
+      where a.organization_id=p_org and a.event_type_id=p_type and a.id is distinct from p_ignore
+        and not a.service_block and a.status in ('pending','confirmed')
+        and a.starts_at>=(local_start::date::timestamp at time zone t.service_timezone)
+        and a.starts_at<((local_start::date+1)::timestamp at time zone t.service_timezone);
+    if teto_gasto>=t.teto_de_vagas_por_dia then
+      return jsonb_build_object('available',false,'reason','teto_de_vagas_por_dia','occupied',teto_gasto,'capacity_limit',t.teto_de_vagas_por_dia);
+    end if;
+  end if;
+  -- #5889: o desempate é a ORDEM DA CLÍNICA (position), não o UUID. Sem posição,
+  -- a linha entra depois e cai na ordem determinística de hoje (user_id).
   -- As vagas são sempre contadas sobre TODOS os profissionais elegíveis (o dono explícito não
   -- estreita a contagem): com p_owner, o horário só passa se o dono estiver entre os livres.
-  for person in select user_id from public.calendar_service_professionals where organization_id=p_org and event_type_id=p_type
-    order by user_id loop
+  for person in select sp.user_id as user_id from public.calendar_service_professionals sp where sp.organization_id=p_org and sp.event_type_id=p_type
+    order by sp.position nulls last,sp.user_id loop
     google:=public.fn_calendar_service_google_state(p_org,p_type,person.user_id,start_inflated,end_inflated);
     if not (google->>'coverage_verified')::boolean then coverage_failed:=true;continue;end if;
     -- Com a opção ligada, as fontes do SERVIÇO não tornam cada profissional ocupado: só a agenda
