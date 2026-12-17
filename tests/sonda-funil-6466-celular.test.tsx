@@ -140,7 +140,7 @@ describe("altura do quadro em 390 px (#6466)", () => {
             }
             etapasIniciais={[
               { id: "e-1", name: "Prospecção", position: 0, is_won: false, is_lost: false },
-            ]}
+            ] as never}
           />
         </QueryClientProvider>,
       );
@@ -149,7 +149,7 @@ describe("altura do quadro em 390 px (#6466)", () => {
       expect(html, "a página do funil não renderizou nada").toContain("data-testid=\"quadro-do-funil\"");
 
       let browser: Browser | null = null;
-      let medida: Record<string, number> = {};
+      let medida = { tela: 0, largura: 0, quadro: 0, cabecalho: 0, filtros: 0, rolagemHorizontal: 0 };
       try {
         browser = await chromium.launch({ executablePath: chromeBinario() });
         const page = await browser.newPage({

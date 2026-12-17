@@ -526,10 +526,13 @@ export function PipelinePageClient({
           )}
           {/* #6466: no celular as ações secundárias (Todos os funis, Compacta,
               Cor na coluna) moram no menu «⋯» — a mesma saída do Inbox #5465.
-              Funil arquivado não ganha menu, como não ganha abas nem "Novo
-              negócio" (#1298). `md:hidden`: no computador os botões de sempre
+              Funil arquivado também ganha o menu: «Compacta» e «Cor na coluna»
+              são preferências de leitura, e na main elas aparecem no quadro
+              arquivado; sem o menu, no celular elas ficariam sem lugar.
+              «Todos os funis» já some ali (`verTodosOsFunis` exige
+              `!arquivado`). `md:hidden`: no computador os botões de sempre
               continuam à vista. */}
-          {!arquivado && (verTodosOsFunis || visao === "quadro") && (
+          {(verTodosOsFunis || visao === "quadro") && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button

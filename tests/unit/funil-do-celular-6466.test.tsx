@@ -123,6 +123,7 @@ const ETAPAS = [
 afterEach(cleanup);
 beforeEach(() => {
   window.localStorage.clear();
+  arquivadoNoQuadro.valor = false;
 });
 
 function comQuery(ui: ReactNode) {
@@ -254,7 +255,8 @@ describe("cabeçalho do funil numa linha no celular (#6466)", () => {
     expect(window.localStorage.getItem("quadro:densidade")).toBe("compacta");
   });
 
-  it("funil arquivado não oferece menu «⋯» nem botão flutuante", () => {
+  it("funil arquivado: sem abas nem flutuante, mas o menu «⋯» guarda as preferências de leitura", async () => {
+    const user = userEvent.setup({ delay: null });
     arquivadoNoQuadro.valor = true;
     comQuery(
       <PipelinePageClient
@@ -266,9 +268,15 @@ describe("cabeçalho do funil numa linha no celular (#6466)", () => {
         etapasIniciais={ETAPAS}
       />,
     );
-    expect(screen.queryByTestId("menu-do-funil")).toBeNull();
+    expect(screen.queryByTestId("abas-da-visao")).toBeNull();
     expect(screen.queryByRole("button", { name: /Novo negócio/ })).toBeNull();
-    arquivadoNoQuadro.valor = false;
+    // Na main «Compacta» e «Cor na coluna» aparecem no quadro arquivado; no
+    // celular os botões ficam `max-md:hidden`, então o menu é a única porta.
+    const menu = screen.getByTestId("menu-do-funil");
+    await user.click(menu);
+    expect(screen.getByRole("menuitemcheckbox", { name: "Compacta" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitemcheckbox", { name: "Cor na coluna" })).toBeInTheDocument();
+    expect(screen.queryByTestId("menu-todos-os-funis")).toBeNull();
   });
 
   it("com cards marcados, o flutuante some no celular para não cobrir a barra de seleção", async () => {
