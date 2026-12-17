@@ -112,12 +112,7 @@ export function Field({
   const temDescricao = Boolean(description);
   const { id, idDescricao, idErro } = useLigacao(idDoCampo, children, temDescricao, temErro);
   return (
-    <div
-      className={cn(
-        "grid min-w-0 gap-2 sm:row-span-3 sm:grid-rows-subgrid sm:gap-y-[normal]",
-        className,
-      )}
-    >
+    <div data-slot="field" className={cn("grid min-w-0 gap-2", className)}>
       {label ? (
         <Label htmlFor={id} className={cn("self-end", labelClassName)}>
           {label}
@@ -149,10 +144,25 @@ export interface FieldRowProps extends React.ComponentProps<"div"> {
   cols?: keyof typeof COLUNAS;
 }
 
-/** Fileira de `Field`s que dividem as mesmas linhas (subgrid) a partir de `sm`. */
+/**
+ * Fileira de `Field`s que dividem as mesmas linhas (subgrid) a partir de `sm`.
+ *
+ * O subgrid é aplicado daqui, só aos `Field` que são filhos DIRETOS da fileira
+ * (`*:data-[slot=field]`). Um `Field` sozinho, fora de uma `FieldRow`, não pode
+ * virar subgrid: sem grade no pai as linhas colapsam e o `gap-y` vira 0, e o
+ * rótulo cola no controle.
+ */
 export function FieldRow({ cols = 2, className, ...props }: FieldRowProps) {
   return (
-    <div className={cn("grid grid-cols-1 gap-x-4 gap-y-2", COLUNAS[cols], className)} {...props} />
+    <div
+      className={cn(
+        "grid grid-cols-1 gap-x-4 gap-y-2",
+        "sm:*:data-[slot=field]:row-span-3 sm:*:data-[slot=field]:grid-rows-subgrid sm:*:data-[slot=field]:gap-y-[normal]",
+        COLUNAS[cols],
+        className,
+      )}
+      {...props}
+    />
   );
 }
 

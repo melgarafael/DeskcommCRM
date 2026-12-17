@@ -84,10 +84,24 @@ describe("FieldRow", () => {
     const linha = container.firstElementChild as HTMLElement;
     expect(linha.className).toContain("sm:grid-cols-3");
     expect(linha.className).toContain("grid-cols-1");
+    // O subgrid vem da fileira e só alcança os Field filhos diretos.
+    expect(linha.className).toContain("sm:*:data-[slot=field]:row-span-3");
+    expect(linha.className).toContain("sm:*:data-[slot=field]:grid-rows-subgrid");
     for (const campo of Array.from(linha.children)) {
-      expect(campo.className).toContain("sm:row-span-3");
-      expect(campo.className).toContain("sm:grid-rows-subgrid");
+      expect(campo.getAttribute("data-slot")).toBe("field");
     }
+  });
+
+  it("Field sozinho, fora de FieldRow, não vira subgrid e mantém o espaço entre rótulo e controle", () => {
+    const { container } = render(
+      <Field label="Sozinho">
+        <Input />
+      </Field>,
+    );
+    const campo = container.firstElementChild as HTMLElement;
+    expect(campo.className).toContain("gap-2");
+    expect(campo.className).not.toContain("subgrid");
+    expect(campo.className).not.toContain("gap-y-[normal]");
   });
 });
 
