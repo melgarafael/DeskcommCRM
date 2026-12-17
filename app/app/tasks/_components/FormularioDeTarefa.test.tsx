@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, expect, it, vi } from "vitest";
 
-import type { NovaTarefa, RegraDeRecorrencia, Tarefa } from "@/lib/tarefas/tipos";
+import type { EdicaoDaTarefa, RegraDeRecorrencia, Tarefa } from "@/lib/tarefas/tipos";
 
 import { FormularioDeTarefa } from "./FormularioDeTarefa";
 
@@ -15,9 +15,9 @@ beforeAll(() => {
   HTMLElement.prototype.scrollIntoView ??= () => {};
 });
 
-function editTask(rule: RegraDeRecorrencia | null) {
+function existingTask(rule: RegraDeRecorrencia | null): Tarefa {
   const localDeadline = new Date(2026, 10, 16, 12).toISOString();
-  const task: Tarefa = {
+  return {
     id: "task",
     organization_id: "org",
     title: "Call back",
@@ -34,8 +34,19 @@ function editTask(rule: RegraDeRecorrencia | null) {
     created_at: localDeadline,
     updated_at: localDeadline,
   };
-  const save = vi.fn<(task: NovaTarefa) => Promise<void>>().mockResolvedValue(undefined);
-  render(<FormularioDeTarefa aberto tarefa={task} aoSalvar={save} aoMudarAbertura={vi.fn()} />);
+}
+
+function editTask(rule: RegraDeRecorrencia | null, overrides: Partial<Tarefa> = {}) {
+  const save = vi.fn<(task: EdicaoDaTarefa) => Promise<void>>().mockResolvedValue(undefined);
+  render(
+    <FormularioDeTarefa
+      aberto
+      tarefa={{ ...existingTask(rule), ...overrides }}
+      aoSalvar={save}
+      aoEditar={(_, patch) => save(patch)}
+      aoMudarAbertura={vi.fn()}
+    />,
+  );
   return save;
 }
 
@@ -49,6 +60,47 @@ const monthly: RegraDeRecorrencia = {
 async function submit() {
   await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
 }
+
+async function saveFromPanel(task: Tarefa | null) {
+  const save = vi.fn<(task: EdicaoDaTarefa) => Promise<void>>().mockResolvedValue(undefined);
+  render(
+    <FormularioDeTarefa
+      aberto
+      tarefa={task}
+      leadId="deal"
+      aoEditar={(_, patch) => save(patch)}
+      contactId="contact"
+      demandaId="request"
+      aoSalvar={save}
+      aoMudarAbertura={vi.fn()}
+    />,
+  );
+  fireEvent.change(screen.getByLabelText("O que precisa ser feito"), {
+    target: { value: "Return call" },
+  });
+  await submit();
+  expect(save).toHaveBeenCalledTimes(1);
+  return save.mock.calls[0]?.[0];
+}
+
+it.each([
+  { lead_id: null, contact_id: "contact" },
+  { lead_id: "deal", contact_id: null },
+])("keeps panel defaults out of the edit payload for %o", async (links) => {
+  const patch = await saveFromPanel({ ...existingTask(null), ...links });
+  expect(patch).toHaveProperty("title", "Return call");
+  expect(patch).not.toHaveProperty("lead_id");
+  expect(patch).not.toHaveProperty("contact_id");
+  expect(patch).not.toHaveProperty("demanda_id");
+});
+
+it("links a new task to the panel's deal, contact, and request", async () => {
+  expect(await saveFromPanel(null)).toMatchObject({
+    lead_id: "deal",
+    contact_id: "contact",
+    demanda_id: "request",
+  });
+});
 
 it.each([true, false])(
   "preserves an untouched series when editing a title (active: %s)",
@@ -103,4 +155,42 @@ it("adds a daily series to a one-off task using its displayed hour", async () =>
     hora: 12,
     ativa: true,
   });
+});
+
+it("does not reopen a task completed elsewhere or round its deadline on a title edit", async () => {
+  const patch = await saveFromPanel({
+    ...existingTask(null),
+    due_date: "2026-12-16T14:35:45.321Z",
+    description: "Call after lunch",
+  });
+  expect(patch).toEqual({ title: "Return call" });
+});
+
+it("allows clearing details and the deadline without overwriting a newer title", async () => {
+  const save = editTask(null, { description: "Call after lunch" });
+  fireEvent.change(screen.getByLabelText("Detalhes"), { target: { value: "" } });
+  fireEvent.change(screen.getByLabelText("Prazo"), { target: { value: "" } });
+  await submit();
+  expect(save).toHaveBeenCalledWith({ description: null, due_date: null });
+});
+
+it("saves deliberate changes to status, priority and the local time", async () => {
+  const save = editTask(null);
+  for (const [field, option] of [["Situação", "Concluída"], ["Prioridade", "Urgente"]] as const) {
+    fireEvent.keyDown(screen.getByRole("combobox", { name: field }), { key: "Enter" });
+    await userEvent.click(await screen.findByRole("option", { name: option }));
+  }
+  fireEvent.change(screen.getByLabelText("Horário"), { target: { value: "16:30" } });
+  await submit();
+  expect(save).toHaveBeenCalledWith({
+    status: "done",
+    priority: "urgent",
+    due_date: new Date(2026, 10, 16, 16, 30).toISOString(),
+  });
+});
+
+it("skips the request when the task has no edits", async () => {
+  const save = editTask(null);
+  await submit();
+  expect(save).not.toHaveBeenCalled();
 });

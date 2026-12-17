@@ -330,7 +330,7 @@ describe("fiação do gate — a EXECUÇÃO da ferramenta de agenda arma o sinal
     expect(corpo).toMatch(
       /ferramentas:\s*agentConfig === null \? \[\] : ferramentasDeAgendaDoAgente\(agentConfig\.toolIds\)/,
     );
-    expect(corpo).toMatch(/toolCalledThisTurn:\s*agendaToolCalledThisTurn/);
+    expect(corpo).toMatch(/toolCalledThisTurn:\s*agendaDoTurno\.foiChamada\(\)/);
   });
 
   it("as três tools de agenda são marcadas na montagem — não só crm_book_appointment", () => {
@@ -339,7 +339,7 @@ describe("fiação do gate — a EXECUÇÃO da ferramenta de agenda arma o sinal
     expect(FONTE_INBOUND).toContain("'crm_book_appointment'");
     expect(FONTE_INBOUND).toContain("'crm_reschedule_appointment'");
     expect(FONTE_INBOUND).toContain("'crm_find_and_book_appointment'");
-    expect(FONTE_INBOUND).toMatch(/agendaToolCalledThisTurn = true/);
+    expect(FONTE_INBOUND).toMatch(/agendaDoTurno\.chamou\(\)/);
   });
 });
 

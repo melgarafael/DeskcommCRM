@@ -3,6 +3,7 @@ import { Document, Image, Page, StyleSheet, Text, View, renderToBuffer } from "@
 import React from "react";
 
 import { formatarMoeda } from "../moeda";
+import { calcularSubtotal } from "../total";
 import { linhasDoTexto } from "./markdown-simples";
 import type { SecaoRenderizada } from "./renderer";
 
@@ -26,7 +27,8 @@ const styles = StyleSheet.create({
 export interface ItemDoPdf {
   descricao: string;
   quantidade: number;
-  precoUnitarioCents: number;
+  /** null = preço "a definir" (§5.2): o PDF escreve a pendência, nunca R$ 0,00. */
+  precoUnitarioCents: number | null;
   descontoCents: number;
   imagemUrl?: string | null;
 }
@@ -39,6 +41,7 @@ export interface DocumentoPdfInput {
   destinatario: { nome: string };
   secoes: SecaoRenderizada[];
   itens: ItemDoPdf[];
+  mostrarItens?: boolean;
   totalCents: number;
   moeda: string;
   validUntil: string | null;
@@ -57,6 +60,9 @@ export interface DocumentoPdfInput {
 export type BlocoDoPdf = { tipo: "secao"; secao: SecaoRenderizada } | { tipo: "itens" };
 
 const ID_DA_SECAO_DE_INVESTIMENTO = "investment";
+
+/** O mesmo texto que `substituirVariaveis` põe no lugar de um campo ausente. */
+const PRECO_A_DEFINIR = "[a definir]";
 
 /** A ordem de leitura da §6.2 da spec de 21/09: a tabela de itens mora dentro do investimento. */
 export function blocosDoDocumento(secoes: SecaoRenderizada[]): BlocoDoPdf[] {
@@ -106,7 +112,7 @@ function TextoDoDocumento({ texto }: { texto: string }): React.ReactElement {
 
 function Itens({ d, accent }: { d: DocumentoPdfInput; accent: string | undefined }): React.ReactElement | null {
   // Sem itens não há total a mostrar: "Total: R$ 0,00" se lê como preço.
-  if (d.itens.length === 0) return null;
+  if (d.mostrarItens === false || d.itens.length === 0) return null;
   return (
     <View style={{ marginTop: 8 }}>
       {d.itens.map((it, i) => (
@@ -117,10 +123,17 @@ function Itens({ d, accent }: { d: DocumentoPdfInput; accent: string | undefined
               {it.descricao} (x{it.quantidade})
             </Text>
           </View>
-          <Text>{formatarMoeda(it.quantidade * it.precoUnitarioCents - it.descontoCents, d.moeda)}</Text>
+          <Text>
+            {it.precoUnitarioCents === null
+              ? PRECO_A_DEFINIR
+              : formatarMoeda(calcularSubtotal(it.quantidade, it.precoUnitarioCents, it.descontoCents), d.moeda)}
+          </Text>
         </View>
       ))}
-      <Text style={[styles.total, accent ? { color: accent } : {}]}>Total: {formatarMoeda(d.totalCents, d.moeda)}</Text>
+      {/* Com um item sem preço, `totalCents` soma só os outros: imprimi-lo seria um total falso. */}
+      <Text style={[styles.total, accent ? { color: accent } : {}]}>
+        Total: {d.itens.some((it) => it.precoUnitarioCents === null) ? PRECO_A_DEFINIR : formatarMoeda(d.totalCents, d.moeda)}
+      </Text>
     </View>
   );
 }

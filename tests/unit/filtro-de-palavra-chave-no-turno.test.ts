@@ -623,8 +623,8 @@ describe("fiação — o portão vem DEPOIS das duas detecções", () => {
     const i = FONTE.indexOf("async function executarTurnoDoAgente(");
     expect(i, "executarTurnoDoAgente sumiu do fonte").toBeGreaterThan(-1);
     const t = FONTE.slice(i);
-    const handoff = t.indexOf("detectHumanHandoffRequest(texto)");
-    const optOut = t.indexOf("detectAmbiguousOptOut(texto)");
+    const handoff = t.indexOf("await passarQuemPediuPessoa(");
+    const optOut = t.indexOf("await passarQuemPediuParaParar(");
     const filtro = t.indexOf("await foraDoFiltroDePalavraChave(");
     const janela = t.indexOf("await adiarForaDoHorario(");
     expect(handoff, "a detecção de pedido de humano não está no turno").toBeGreaterThan(-1);

@@ -301,26 +301,11 @@ async function withConversas(
   supabase: SupabaseClient,
   organizationId: string,
   leads: Lead[],
-): Promise<{ leads: Lead[]; error: string | null }> {
+): Promise<{ leads: Lead[]; error: string | null; truncado: boolean }> {
   const contactIds = [...new Set(leads.map((l) => l.contact_id).filter((c): c is string => !!c))];
-  if (contactIds.length === 0) return { leads, error: null };
+  if (contactIds.length === 0) return { leads, error: null, truncado: false };
 
-  // Em lotes, e a ordem continua valendo para o que importa: as conversas de um
-  // contato caem todas no mesmo lote, e é DENTRO do contato que "a primeira vista
-  // vence" lê a ordem.
-  const { data, error } = await buscaEmLotes(contactIds, (lote) =>
-    supabase
-      .from("conversations")
-      .select("id, contact_id, last_message_preview, last_message_at, unread_count_for_assignee, tags, channel_session_id")
-      .eq("organization_id", organizationId)
-      .in("contact_id", lote)
-      .order("last_message_at", { ascending: false, nullsFirst: false }),
-  );
-  if (error) return { leads, error: error.message };
-
-  const porContato = new Map<string, NonNullable<Lead["conversa"]>>();
-  const marcadoresPorContato = new Map<string, Set<string>>();
-  for (const row of (data ?? []) as Array<{
+  type BoardConversation = {
     id: string;
     contact_id: string;
     last_message_preview: string | null;
@@ -328,7 +313,29 @@ async function withConversas(
     unread_count_for_assignee: number | null;
     tags: string[] | null;
     channel_session_id: string | null;
-  }>) {
+  };
+  // A batch of 100 contacts can exceed the PostgREST row limit across channels.
+  // Read every page for tags and break timestamp ties so the first preview is stable.
+  const { linhas, truncado, erro } = await lerPaginadoEmLotes<BoardConversation>(
+    contactIds,
+    (lote, inicio, fim, contar) =>
+      supabase
+        .from("conversations")
+        .select(
+          "id, contact_id, last_message_preview, last_message_at, unread_count_for_assignee, tags, channel_session_id",
+          contar ? { count: "exact" } : undefined,
+        )
+        .eq("organization_id", organizationId)
+        .in("contact_id", lote)
+        .order("last_message_at", { ascending: false, nullsFirst: false })
+        .order("id")
+        .range(inicio, fim),
+  );
+  if (erro) return { leads, error: erro, truncado: false };
+
+  const porContato = new Map<string, NonNullable<Lead["conversa"]>>();
+  const marcadoresPorContato = new Map<string, Set<string>>();
+  for (const row of linhas) {
     // Os marcadores somam TODAS as conversas; a linha do card é só a mais recente.
     for (const tag of row.tags ?? []) {
       const doContato = marcadoresPorContato.get(row.contact_id) ?? new Set<string>();
@@ -364,6 +371,7 @@ async function withConversas(
       };
     }),
     error: null,
+    truncado,
   };
 }
 
@@ -1036,11 +1044,6 @@ async function responder(
     return fail("internal_error", leadsComAnexos.error, 500, { requestId });
   }
 
-  // O AVISO de recorte (#4321) soma TODAS as leituras do quadro que provam o
-  // próprio fim: os negócios, as tarefas e os anexos. Antes, só a primeira
-  // sabia se tinha sido cortada — e as duas de apoio cortavam caladas.
-  const truncado = leituraDosLeads.truncado || leadsComTarefas.truncado || leadsComAnexos.truncado;
-
   const leadsComConversa = await withConversas(
     supabase,
     (pipeline as Pipeline).organization_id,
@@ -1049,6 +1052,12 @@ async function responder(
   if (leadsComConversa.error) {
     return fail("internal_error", leadsComConversa.error, 500, { requestId });
   }
+
+  const truncado =
+    leituraDosLeads.truncado ||
+    leadsComTarefas.truncado ||
+    leadsComAnexos.truncado ||
+    leadsComConversa.truncado;
 
   const leadsComMarcadores = await withMarcadoresDoContato(
     supabase,

@@ -82,6 +82,8 @@ export function bancoFalsoDaHotelaria(opcoes: {
    * exigindo a organização.
    */
   varreduraSemOrganizacao?: readonly string[];
+  /** Simulate a server row cap or an error after the query filters and limit. */
+  selectPage?: (table: string, rows: Linha[]) => Resultado;
 } = {}) {
   const tabelas = new Map<string, Linha[]>();
   const chamadas: Chamada[] = [];
@@ -148,6 +150,7 @@ export function bancoFalsoDaHotelaria(opcoes: {
       }
       let resultado = ordenar(alvo).map((l) => ({ ...l }));
       if (limite !== null) resultado = resultado.slice(0, limite);
+      if (opcoes.selectPage) return opcoes.selectPage(tabela, resultado);
       return { data: resultado, error: null };
     };
 

@@ -208,6 +208,7 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
 
   if (!proposta) return <div className="p-6">{t("Carregando…")}</div>;
 
+  const temPrecoADefinir = proposta.itens.some((it) => it.preco_unitario_cents === null);
   const total = proposta.itens.reduce((acc, it) => {
     if (it.preco_unitario_cents === null) return acc;
     const subtotal = Math.round(it.quantidade * it.preco_unitario_cents);
@@ -301,15 +302,15 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
           itens,
         },
       );
-      // A tabela passa a refletir EXATAMENTE o que foi gravado — a linha
-      // descartada some de vez, e `sujo` (que compara com isto) volta a falso.
+      // Track the submitted snapshot. An edit during the request creates a
+      // new item array, which must stay dirty for the next save or send.
       ultimaGravacao.current = assinaturaDoRascunho({ ...proposta, itens });
       setProposta((p) =>
         p && {
           ...p,
           revision: res.data.revision,
           total_cents: res.data.total_cents,
-          itens,
+          itens: p.itens === proposta.itens ? itens : p.itens,
         },
       );
       setVersaoDoDocumento((n) => n + 1);
@@ -696,7 +697,12 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
       {proposta.itens.length > 0 && (
         <div className="flex items-center justify-between rounded-lg border bg-muted p-4">
           <div className="text-lg font-semibold">{t("Total")}</div>
-          <div className="text-2xl font-bold tabular-nums">{formatCents(total, proposta.moeda)}</div>
+          {/* Com qualquer item sem preço, `total` soma só os outros: mostrá-lo
+              seria um total falso. Mesma regra do PDF (`[a definir]`) e do
+              painel do negócio (não mostra R$ 0,00). */}
+          <div className="text-2xl font-bold tabular-nums">
+            {temPrecoADefinir ? t("A definir") : formatCents(total, proposta.moeda)}
+          </div>
         </div>
       )}
 

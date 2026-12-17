@@ -64,7 +64,7 @@
 import type pg from "pg";
 
 import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
-import { CANAIS_QUE_RESPONDEM_ANTES } from "@/lib/channels/capabilities";
+import { CANAIS_RETOMADOS_PELO_REPLAY } from "@/lib/channels/capabilities";
 import { logger } from "@/lib/logger";
 
 /** Os recursos cujo cron pode ficar ocioso sem que a organização perca nada. */
@@ -150,8 +150,8 @@ const TETO_DA_LEITURA_MS = 2_000;
  *   filas do replay: a transitória do canal por QR e a entrada aceita que
  *   respondeu antes de processar (`received` com `valid_signature`, na janela de
  *   6 h de `reprocessar-entradas-aceitas.ts`, sem o corte de 5 min). Esta segunda
- *   filtra o provider, pelo parâmetro `$1` (`CANAIS_QUE_RESPONDEM_ANTES`, sem
- *   escrever o nome): a captação por webhook e a loja também gravam `received`
+ *   filtra o provider, pelo parâmetro `$1` (`CANAIS_RETOMADOS_PELO_REPLAY`: os
+ *   que respondem antes e o oficial da Meta, #6301; sem escrever o nome): a captação por webhook e a loja também gravam `received`
  *   com assinatura válida e nunca fecham a linha, e sem o filtro o replay
  *   rodaria a cada minuto por 6 h depois de cada lead; `followup_enrollments` com o
  *   mesmo filtro da CTE de `fn_claim_due_followup_enrollments` (status vivo,
@@ -412,7 +412,7 @@ async function lerRetrato(db?: BancoDoPortao): Promise<Record<RecursoDoCron, boo
   try {
     const banco = db ?? getRequestPool();
     const { rows } = await comTeto(
-      Promise.resolve(banco.query(SQL_DO_RETRATO, [[...CANAIS_QUE_RESPONDEM_ANTES]])) as Promise<{ rows: unknown[] }>,
+      Promise.resolve(banco.query(SQL_DO_RETRATO, [[...CANAIS_RETOMADOS_PELO_REPLAY]])) as Promise<{ rows: unknown[] }>,
       TETO_DA_LEITURA_MS,
     );
     return retratoCompleto(rows[0] as Record<string, unknown> | undefined);

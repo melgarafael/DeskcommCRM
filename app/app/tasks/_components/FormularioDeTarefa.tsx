@@ -25,6 +25,7 @@ import { useT } from "@/hooks/i18n/useT";
 import { useAssignableMembers } from "@/hooks/inbox/useAssignableMembers";
 import {
   periodicidadeDaRegra,
+  type EdicaoDaTarefa,
   type NovaTarefa,
   type PeriodicidadeDaSerie,
   type PrioridadeDaTarefa,
@@ -33,11 +34,9 @@ import {
 } from "@/lib/tarefas/tipos";
 import { rotuloDoMembro } from "@/lib/users/rotulo-do-atendente";
 
-interface Props {
+type Props = {
   aberto: boolean;
   aoMudarAbertura: (aberto: boolean) => void;
-  /** `null` = criar. */
-  tarefa?: Tarefa | null;
   /** `YYYY-MM-DD` vindo do clique numa célula do calendário. */
   prazoSugerido?: string;
   aoSalvar: (entrada: NovaTarefa) => Promise<unknown>;
@@ -55,7 +54,10 @@ interface Props {
    * ligar. Ausente = ninguém, como antes.
    */
   responsavelPadrao?: string | null;
-}
+} & (
+  | { tarefa?: null; aoEditar?: never }
+  | { tarefa: Tarefa | null; aoEditar: (id: string, patch: EdicaoDaTarefa) => Promise<unknown> }
+);
 
 /** O valor do "ninguém" no Select — o Radix não aceita item com valor vazio. */
 const NINGUEM = "__ninguem__";
@@ -123,6 +125,7 @@ export function FormularioDeTarefa({
   tarefa,
   prazoSugerido,
   aoSalvar,
+  aoEditar,
   leadId,
   contactId,
   demandaId,
@@ -218,27 +221,36 @@ export function FormularioDeTarefa({
     setSalvando(true);
     setErro(null);
     try {
-      await aoSalvar({
-        title: titulo.trim(),
-        description: descricao.trim() || null,
-        due_date: prazo,
-        priority: prioridade,
-        status: situacao,
-        ...(recurrence !== undefined ? { recurrence } : {}),
-        lead_id: tarefa?.lead_id ?? leadId ?? null,
-        contact_id: tarefa?.contact_id ?? contactId ?? null,
-        // A demanda só viaja em CRIAÇÃO. Ao editar uma tarefa existente,
-        // reenviar o vínculo o sobrescreveria com o do formulário — e o
-        // formulário de edição não é onde se re-vincula (a tela de Tarefas não
-        // ganhou esse campo). Criar de dentro do inbox, sim: nasce presa.
-        ...(editando ? {} : { demanda_id: demandaId ?? null }),
-        // Só vai quando MUDOU. Uma tarefa antiga pode ter como responsável
-        // alguém que saiu da equipe: reenviar o mesmo id faria a rota recusar a
-        // edição do título por causa de um campo em que ninguém mexeu.
-        ...(responsavel !== responsavelInicial || !editando
-          ? { assigned_to: responsavel === NINGUEM ? null : responsavel }
-          : {}),
-      });
+      const assignedTo = responsavel === NINGUEM ? null : responsavel;
+      if (tarefa) {
+        // Only send edits. Another operator may already have completed the task.
+        // Compare the displayed deadline so a minute-only input never rounds
+        // an untouched instant and rearms its reminder.
+        const patch: EdicaoDaTarefa = {};
+        if (titulo.trim() !== tarefa.title.trim()) patch.title = titulo.trim();
+        if (descricao.trim() !== (tarefa.description ?? "").trim()) {
+          patch.description = descricao.trim() || null;
+        }
+        if (dia !== prazoInicial.dia || (dia && hora !== prazoInicial.hora)) patch.due_date = prazo;
+        if (prioridade !== tarefa.priority) patch.priority = prioridade;
+        if (situacao !== tarefa.status) patch.status = situacao;
+        if (recurrence !== undefined) patch.recurrence = recurrence;
+        if (responsavel !== responsavelInicial) patch.assigned_to = assignedTo;
+        if (Object.keys(patch).length) await aoEditar(tarefa.id, patch);
+      } else {
+        await aoSalvar({
+          title: titulo.trim(),
+          description: descricao.trim() || null,
+          due_date: prazo,
+          priority: prioridade,
+          status: situacao,
+          ...(recurrence !== undefined ? { recurrence } : {}),
+          lead_id: leadId ?? null,
+          contact_id: contactId ?? null,
+          demanda_id: demandaId ?? null,
+          assigned_to: assignedTo,
+        });
+      }
       aoMudarAbertura(false);
     } catch (falha) {
       // A mensagem do servidor quando ela existe: ela nomeia o campo recusado.

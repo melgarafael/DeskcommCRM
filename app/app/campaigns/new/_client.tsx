@@ -59,7 +59,7 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
   const router = useRouter();
   const canais = useChannelSessions();
   const criar = useCriarCampanha();
-  const previa = usePreviaDaAudiencia();
+  const consulta = usePreviaDaAudiencia();
 
   const [nome, setNome] = useState("");
   const [canal, setCanal] = useState("");
@@ -75,7 +75,14 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
    */
   const [planilhaAberta, setPlanilhaAberta] = useState(false);
   const [etiquetaDaLeva, setEtiquetaDaLeva] = useState("");
-  const [leva, setLeva] = useState<{ importados: number; jaExistiam: number } | null>(null);
+  // #6227 — o resumo da leva mostra QUEM ENTROU na lista (ganharam a etiqueta
+  // dela: os novos e, com "acrescentar etiquetas", os que já existiam), e não
+  // só os contatos criados.
+  const [leva, setLeva] = useState<{
+    importados: number;
+    jaExistiam: number;
+    entraramNaLista: number;
+  } | null>(null);
   const [semTags, setSemTags] = useState("");
   const [semInteracao, setSemInteracao] = useState("");
   const [limite, setLimite] = useState("100");
@@ -155,6 +162,30 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
     filtro.etapas.length > 0 ||
     filtro.sem_interacao_ha_dias !== null;
 
+  const pedidoDaPrevia = useMemo(
+    () => ({
+      audience_filter: filtro,
+      message_body: ehOficial ? "" : texto,
+      ...(canalDeEmail ? { canal: "email" as const } : {}),
+      ...(ehOficial && modelo
+        ? {
+            modelo: {
+              channel_session_id: canal,
+              name: modelo.name,
+              language: modelo.language,
+              variables: modelo.variables,
+            },
+          }
+        : {}),
+    }),
+    [filtro, texto, canalDeEmail, canal, ehOficial, modelo],
+  );
+  // A pending or completed preview belongs only to the request that produced it.
+  const previa =
+    consulta.variables && consulta.variables !== pedidoDaPrevia
+      ? { isPending: false, data: undefined }
+      : consulta;
+
   const podeSalvar =
     nome.trim() !== "" &&
     (canalDeEmail ? assunto.trim() !== "" && texto.trim() !== "" : canal !== "") &&
@@ -178,9 +209,12 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
   function aoImportarDaLeva(d: {
     importados: number;
     jaExistiam: number;
+    entraramNaLista: number;
     etiqueta: string | null;
   }) {
-    setLeva({ importados: d.importados, jaExistiam: d.jaExistiam });
+    setLeva({ importados: d.importados, jaExistiam: d.jaExistiam, entraramNaLista: d.entraramNaLista });
+    // Even an import with zero inserts can tag existing contacts under the same filter.
+    consulta.reset();
     const tag = d.etiqueta ?? etiquetaDaLeva;
     // O público passa a ser a leva; o que a pessoa já tinha digitado continua
     // valendo (a lista é a UNIÃO dos critérios, então a etiqueta só acrescenta).
@@ -188,47 +222,55 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
   }
 
   async function salvar() {
-    const criada = await criar.mutateAsync({
-      name: nome.trim(),
-      // Sem número, o canal é e-mail: `channel_session_id` fica de fora (o
-      // esquema recusa número junto com `canal: "email"`), e o conteúdo é
-      // assunto + corpo — a mesma conferência que a prévia usa.
-      ...(canalDeEmail
-        ? {
-            canal: "email" as const,
-            message_mode: "email" as const,
-            email_subject: assunto.trim(),
-            message_body: texto.trim(),
-            channel_session_ids: [],
-          }
-        : {
-            channel_session_id: canal,
-            ...(ehOficial && modelo
-              ? {
-                  message_mode: "template" as const,
-                  provider_template_name: modelo.name,
-                  provider_template_language: modelo.language,
-                  provider_template_variables: modelo.variables,
-                }
-              : { message_body: texto.trim(), ...(midia ? { midia } : {}) }),
-            channel_session_ids: ehOficial ? [] : extras,
-          }),
-      base_legal: baseLegal,
-      lia_ref: liaRef.trim() || null,
-      audience_filter: filtro,
-      // Na rápida o intervalo não vale (a rajada tem o próprio espaçamento); no
-      // broadcast a tela não oferece os máximos da campanha: a lista sai inteira,
-      // e quem freia é o teto diário do número (`tetoDaTransmissao`).
-      intervalo_segundos: intervalo && velocidadeEfetiva === "gradual" ? Number(intervalo) : null,
-      velocidade: velocidadeEfetiva,
-      janela_inicio_hora: janelaInicio ? Number(janelaInicio) : null,
-      janela_fim_hora: janelaFim ? Number(janelaFim) : null,
-      teto_diario: tetoDiario && !emBroadcast ? Number(tetoDiario) : null,
-      teto_horario: tetoHorario && !emBroadcast ? Number(tetoHorario) : null,
-      pipeline_id: funil || null,
-      stage_id: etapa || null,
-      agent_id: agente || null,
-    });
+    let criada: Awaited<ReturnType<typeof criar.mutateAsync>>;
+    try {
+      criada = await criar.mutateAsync({
+        name: nome.trim(),
+        // Sem número, o canal é e-mail: `channel_session_id` fica de fora (o
+        // esquema recusa número junto com `canal: "email"`), e o conteúdo é
+        // assunto + corpo — a mesma conferência que a prévia usa.
+        ...(canalDeEmail
+          ? {
+              canal: "email" as const,
+              message_mode: "email" as const,
+              email_subject: assunto.trim(),
+              message_body: texto.trim(),
+              channel_session_ids: [],
+            }
+          : {
+              channel_session_id: canal,
+              ...(ehOficial && modelo
+                ? {
+                    message_mode: "template" as const,
+                    provider_template_name: modelo.name,
+                    provider_template_language: modelo.language,
+                    provider_template_variables: modelo.variables,
+                  }
+                : { message_body: texto.trim(), ...(midia ? { midia } : {}) }),
+              channel_session_ids: ehOficial ? [] : extras,
+            }),
+        base_legal: baseLegal,
+        lia_ref: liaRef.trim() || null,
+        audience_filter: filtro,
+        // Na rápida o intervalo não vale (a rajada tem o próprio espaçamento); no
+        // broadcast a tela não oferece os máximos da campanha: a lista sai inteira,
+        // e quem freia é o teto diário do número (`tetoDaTransmissao`).
+        intervalo_segundos: intervalo && velocidadeEfetiva === "gradual" ? Number(intervalo) : null,
+        velocidade: velocidadeEfetiva,
+        janela_inicio_hora: janelaInicio ? Number(janelaInicio) : null,
+        janela_fim_hora: janelaFim ? Number(janelaFim) : null,
+        teto_diario: tetoDiario && !emBroadcast ? Number(tetoDiario) : null,
+        teto_horario: tetoHorario && !emBroadcast ? Number(tetoHorario) : null,
+        pipeline_id: funil || null,
+        stage_id: etapa || null,
+        agent_id: agente || null,
+      });
+    } catch {
+      // A recusa (ex.: 409 "Este canal não envia campanhas.") já aparece na
+      // tela pelo onError do hook; aqui ela só não escapa como rejeição não
+      // tratada (#6378).
+      return;
+    }
     router.push(`/app/campaigns/${criada.id}`);
   }
 
@@ -434,7 +476,7 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
           </div>
           {leva && (
             <p className="text-sm" data-testid="resumo-da-planilha">
-              <strong>{leva.importados}</strong>{" "}
+              <strong>{leva.entraramNaLista}</strong>{" "}
               {t("contatos desta planilha entraram nesta lista")}
               {leva.jaExistiam > 0
                 ? ` · ${leva.jaExistiam} ${t("já existiam no CRM e não entraram por esta lista")}`
@@ -524,23 +566,7 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
             type="button"
             variant="outline"
             disabled={!temCriterio || previa.isPending}
-            onClick={() =>
-              previa.mutate({
-                audience_filter: filtro,
-                message_body: ehOficial ? "" : texto,
-                ...(canalDeEmail ? { canal: "email" as const } : {}),
-                ...(ehOficial && modelo
-                  ? {
-                      modelo: {
-                        channel_session_id: canal,
-                        name: modelo.name,
-                        language: modelo.language,
-                        variables: modelo.variables,
-                      },
-                    }
-                  : {}),
-              })
-            }
+            onClick={() => consulta.mutate(pedidoDaPrevia)}
           >
             {previa.isPending ? t("Contando…") : t("Ver quantas pessoas")}
           </Button>

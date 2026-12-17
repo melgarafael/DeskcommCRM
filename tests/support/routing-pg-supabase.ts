@@ -57,6 +57,8 @@ export function routingPgSupabase(pool: pg.Pool) {
       return this;
     }
     lte(k: string, v: unknown) { this.conditions.push([k, "<=", v]); return this; }
+    lt(k: string, v: unknown) { this.conditions.push([k, "<", v]); return this; }
+    gt(k: string, v: unknown) { this.conditions.push([k, ">", v]); return this; }
     not(k: string, op: string, v: unknown) {
       // `not(coluna, "in", [...])` é o `coluna not in (...)` do PostgREST — o
       // filtro de `type not in ('reaction','system')` da régua de resposta. O

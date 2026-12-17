@@ -9,6 +9,8 @@
  * volta ao dia 31 em março, em vez de ir encolhendo para o dia 28.
  */
 
+import { instanteDe } from "@/lib/agenda/fuso";
+
 export const RECORRENCIAS = [
   "nenhuma",
   "diaria",
@@ -65,17 +67,9 @@ export function partesNoFuso(instante: Date, tz: string): PartesLocais {
   };
 }
 
-/** Converte partes de relógio de um fuso para o instante correspondente. */
+/** Use the agenda's rules for skipped and repeated local times. */
 export function instanteDeLocal(p: PartesLocais, tz: string): Date {
-  const alvo = Date.UTC(p.ano, p.mes - 1, p.dia, p.hora, p.minuto);
-  // Duas passadas bastam para fusos com horário de verão: ajusta pelo deslocamento medido.
-  let instante = alvo;
-  for (let i = 0; i < 2; i++) {
-    const medido = partesNoFuso(new Date(instante), tz);
-    const medidoUtc = Date.UTC(medido.ano, medido.mes - 1, medido.dia, medido.hora, medido.minuto);
-    instante += alvo - medidoUtc;
-  }
-  return new Date(instante);
+  return instanteDe(p, tz);
 }
 
 /** Soma meses preservando o dia quando existe, senão cai no último dia do mês. */
