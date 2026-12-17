@@ -106,3 +106,61 @@ describe("lista de empresas preserva a relação direta e as contagens", () => {
     expect(result.page).toEqual([]);
   });
 });
+
+describe("páginas numeradas da lista de empresas", () => {
+  it("conta com os mesmos filtros e ajusta a página além do fim", async () => {
+    const calls: unknown[][] = [];
+    let head = false;
+    const row = { id: "ultimo", created_at: "2026-01-01T00:00:00Z" };
+    const chain = {
+      select: (_value: string, options?: { head?: boolean }) => {
+        head = !!options?.head;
+        return chain;
+      },
+      eq: (...args: unknown[]) => {
+        calls.push(["eq", ...args]);
+        return chain;
+      },
+      is: (...args: unknown[]) => {
+        calls.push(["is", ...args]);
+        return chain;
+      },
+      or: (...args: unknown[]) => {
+        calls.push(["or", ...args]);
+        return chain;
+      },
+      order: (...args: unknown[]) => {
+        calls.push(["order", ...args]);
+        return chain;
+      },
+      range: (...args: unknown[]) => {
+        calls.push(["range", ...args]);
+        return chain;
+      },
+      then: (resolve: (value: unknown) => unknown) =>
+        Promise.resolve({ data: head ? null : [row], count: 41, error: null }).then(resolve),
+    };
+    const client = { from: () => chain } as unknown as ReturnType<typeof createAdminClient>;
+    const result = await listarTenants(client, {
+      limit: 20,
+      page: 99,
+      status: "onboarding",
+      q: "fixture",
+      order_by: "display_name",
+      order_dir: "asc",
+    });
+    expect(result).toMatchObject({
+      pagina: 3,
+      total: 41,
+      total_de_paginas: 3,
+      page: [row],
+      has_more: false,
+    });
+    expect(calls.filter((c) => c[0] === "eq")).toEqual([
+      ["eq", "status", "active"],
+      ["eq", "status", "active"],
+    ]);
+    expect(calls).toContainEqual(["range", 40, 59]);
+    expect(calls).toContainEqual(["order", "display_name", { ascending: true }]);
+  });
+});
