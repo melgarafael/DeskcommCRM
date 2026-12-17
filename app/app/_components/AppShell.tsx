@@ -59,6 +59,17 @@ export function AppShell({ sidebarCollapsed, podeAtender, children }: AppShellPr
    */
   const caminho = usePathname();
   const secao = classeDaSecao(caminho ?? "");
+  // A TELA DE TV (#6429) abre em tela cheia, para ficar numa TV: sem menu
+  // lateral, sem barra do topo e sem barra de abas do celular. Os portões de
+  // sessão/MFA continuam sendo os do layout de `/app`, acima desta casca.
+  if (caminho === "/app/tv" || (caminho ?? "").startsWith("/app/tv/")) {
+    return (
+      <div data-casca="raiz" data-tela-cheia="true" className="min-h-dvh w-full bg-background">
+        <BarraDeProgressoNavegacao />
+        {children}
+      </div>
+    );
+  }
   return (
     /*
       `min-h-dvh`, e não `min-h-screen`: `100vh` no celular é a janela com a
