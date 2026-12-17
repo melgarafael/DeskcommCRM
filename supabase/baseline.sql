@@ -91128,6 +91128,93 @@ end;$$;
 revoke all on function public.fn_google_catalog(uuid,uuid,jsonb,text) from public,anon,authenticated;
 grant execute on function public.fn_google_catalog(uuid,uuid,jsonb,text) to service_role;
 
+-- ---- troca de itens da proposta é atômica (migration 9748, issue #6259) ----
+-- Espelho de supabase/migrations/20261217190510_9748_troca_de_itens_da_proposta_e_atomica.sql.
+-- ⚠️ ENTRA ANTES DO BLOCO DA VARREDURA anon: cria função.
+-- manifest: Torna atômica a troca de itens da proposta (revisão, total, cabeçalho, remoção e inserção na mesma transação) numa função única usada pelo PATCH manual e pelo assistente (#6259).
+create or replace function public.fn_proposta_substitui_itens(
+  p_org uuid,
+  p_proposal uuid,
+  p_revision bigint,
+  p_campos jsonb,
+  p_total_cents bigint,
+  p_pricing_status text,
+  p_itens jsonb
+)
+returns bigint
+language plpgsql
+security invoker
+set search_path = public, pg_temp
+as $$
+declare
+  v_revision bigint;
+  v_campos jsonb := coalesce(p_campos, '{}'::jsonb);
+begin
+  if p_itens is not null and jsonb_typeof(p_itens) <> 'array' then
+    raise exception 'proposta_itens_invalidos' using errcode = '22023';
+  end if;
+
+  update public.crm_proposals p
+     set titulo = case when v_campos ? 'titulo' then v_campos->>'titulo' else p.titulo end,
+         condicoes = case when v_campos ? 'condicoes' then v_campos->>'condicoes' else p.condicoes end,
+         valid_until = case
+           when v_campos ? 'valid_until' then (v_campos->>'valid_until')::date
+           else p.valid_until
+         end,
+         prazo_dias_uteis = case
+           when v_campos ? 'prazo_dias_uteis' then (v_campos->>'prazo_dias_uteis')::int
+           else p.prazo_dias_uteis
+         end,
+         pagamento = case when v_campos ? 'pagamento' then v_campos->>'pagamento' else p.pagamento end,
+         briefing_json = case
+           when v_campos ? 'briefing_json' then v_campos->'briefing_json'
+           else p.briefing_json
+         end,
+         total_cents = p_total_cents,
+         pricing_status = p_pricing_status,
+         revision = p_revision + 1
+   where p.organization_id = p_org
+     and p.id = p_proposal
+     and p.revision = p_revision
+     and p.status = 'rascunho'
+  returning p.revision into v_revision;
+
+  if v_revision is null then
+    return null;
+  end if;
+
+  delete from public.crm_proposal_items i
+   where i.organization_id = p_org
+     and i.proposal_id = p_proposal;
+
+  insert into public.crm_proposal_items (
+    organization_id,
+    proposal_id,
+    product_id,
+    descricao,
+    quantidade,
+    preco_unitario_cents,
+    desconto_cents,
+    position
+  )
+  select
+    p_org,
+    p_proposal,
+    nullif(item->>'product_id', '')::uuid,
+    item->>'descricao',
+    (item->>'quantidade')::numeric,
+    nullif(item->>'preco_unitario_cents', '')::bigint,
+    coalesce(nullif(item->>'desconto_cents', '')::bigint, 0),
+    (item->>'position')::numeric
+  from jsonb_array_elements(coalesce(p_itens, '[]'::jsonb)) as item;
+
+  return v_revision;
+end;
+$$;
+
+revoke execute on function public.fn_proposta_substitui_itens(uuid, uuid, bigint, jsonb, bigint, text, jsonb) from public, anon;
+grant execute on function public.fn_proposta_substitui_itens(uuid, uuid, bigint, jsonb, bigint, text, jsonb) to authenticated, service_role;
+
 -- ---- anonimizar alcança as fichas fundidas: a cascata (migration 9243) ----
 -- Espelho de supabase/migrations/20261107120001_9243_anonimizar_alcanca_fichas_fundidas.sql.
 -- O bloco de dados está no fim do arquivo: precisa de todos os gatilhos de anonimização criados.
