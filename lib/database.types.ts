@@ -5738,6 +5738,7 @@ export type Database = {
           archived_at: string | null;
           consecutive_health_fails: number;
           conversa_nova_cria_negocio: boolean;
+          conversa_pelo_celular_cria_negocio: string;
           created_at: string;
           created_by: string | null;
           daily_message_limit: number;
@@ -5788,6 +5789,7 @@ export type Database = {
           archived_at?: string | null;
           consecutive_health_fails?: number;
           conversa_nova_cria_negocio?: boolean;
+          conversa_pelo_celular_cria_negocio?: string;
           created_at?: string;
           created_by?: string | null;
           daily_message_limit?: number;
@@ -5837,6 +5839,7 @@ export type Database = {
           archived_at?: string | null;
           consecutive_health_fails?: number;
           conversa_nova_cria_negocio?: boolean;
+          conversa_pelo_celular_cria_negocio?: string;
           created_at?: string;
           created_by?: string | null;
           daily_message_limit?: number;

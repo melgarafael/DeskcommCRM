@@ -101970,6 +101970,32 @@ alter table public.channel_sessions
 comment on column public.channel_sessions.conversa_nova_cria_negocio is
   'Issue #4670: a conversa nova que chega por esta conexão abre negócio no funil padrão? true (DEFAULT, e o estado de toda instalação de antes) = sim, como sempre foi. false = a conversa e o contato nascem, o Inbox e a IA seguem, e só o card não nasce; criar à mão (crm_create_lead, painel da conversa, ficha do contato) continua igual.';
 
+-- ---- a conexão decide se a conversa iniciada pelo celular cria negócio na hora ou quando o contato responder (migration 9742) ----
+-- Espelho da 9742 (issue #6462); o porquê inteiro está no cabeçalho da migration.
+-- Coluna com CHECK ao lado da chave principal (#4670): `na_hora` (DEFAULT, e o
+-- estado de toda instalação de antes) = a primeira fala do operador pelo celular
+-- abre o card, como desde a #2448; `quando_responder` = a fala do operador não
+-- cria card, e ele nasce pelo caminho normal na primeira mensagem do contato,
+-- com origem `whatsapp_operador` (marcador em `conversations.metadata`).
+-- A conversa recebida (anúncio, orgânico) não muda por nenhum dos dois valores;
+-- a chave principal continua valendo por cima.
+--
+-- ⚠️ `default 'na_hora'` é o que torna a atualização invisível. Não cria função
+-- e não concede nada a `anon`: pode ficar depois da VARREDURA anon. Reaplicável
+-- por `add column if not exists` e `drop constraint if exists` — o `update.sh`
+-- roda o apêndice inteiro a cada atualização (`tests/unit/baseline-reaplicavel.test.ts`).
+alter table public.channel_sessions
+  add column if not exists conversa_pelo_celular_cria_negocio text not null default 'na_hora';
+
+alter table public.channel_sessions
+  drop constraint if exists channel_sessions_conversa_pelo_celular_modo_valido;
+alter table public.channel_sessions
+  add constraint channel_sessions_conversa_pelo_celular_modo_valido
+  check (conversa_pelo_celular_cria_negocio in ('na_hora', 'quando_responder'));
+
+comment on column public.channel_sessions.conversa_pelo_celular_cria_negocio is
+  'Issue #6462: a conversa iniciada pelo celular desta conexão cria negócio na hora? na_hora (DEFAULT, e o estado de toda instalação de antes) = sim, a primeira fala do operador pelo celular abre o card, como desde a #2448. quando_responder = a fala do operador não faz nascer card; o contato, a conversa e o Inbox seguem, e o card nasce pelo caminho normal na primeira mensagem do contato (origem whatsapp_operador). A conversa recebida (anúncio, orgânico) não é afetada por nenhum dos valores; a chave conversa_nova_cria_negocio continua valendo por cima.';
+
 -- ---- llm_calls: passos e composição da chamada (migration 9105) ----
 alter table public.llm_calls add column if not exists passos smallint;
 alter table public.llm_calls add column if not exists entrada_do_primeiro_passo integer;
