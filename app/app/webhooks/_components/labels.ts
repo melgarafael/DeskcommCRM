@@ -85,7 +85,11 @@ export const TRIGGER_LABELS: Record<TriggerEvent, string> = {
   // é. O filtro da faixa de DESTINO (item 4 da #5354) ainda não existe nas
   // regras de automação; a nota como condição vale para os fluxos de follow-up
   // (#5355, PR #5410), não aqui.
-  "lead.score_band_changed": "Quando a faixa da nota de chance de compra mudar",
+  // O rótulo é curto de propósito: medido em 375 px, a lista do seletor tem a
+  // largura do rótulo mais largo, e a frase inteira ("… da nota de chance de
+  // compra …") empurrava a lista para fora da tela. "Nota de compra" é o nome
+  // que a condição dos fluxos de follow-up já usa ("Faixa da nota de compra").
+  "lead.score_band_changed": "Quando a faixa da nota de compra mudar",
   // #1749 — "negócio alterado". A frase diz o FATO (a edição do negócio) e não
   // "negócio atualizado", que sugeriria qualquer escrita do sistema: o evento
   // nasce só do PATCH de edição do negócio, e o detalhe do que mudou vai na
