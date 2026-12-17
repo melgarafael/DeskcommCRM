@@ -17,5 +17,5 @@ export const dynamic = "force-dynamic";
 export async function POST(req: NextRequest): Promise<Response> {
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
-  return subirImagemDoCabecalho(req);
+  return subirImagemDoCabecalho(req, { aceitaPdf: true });
 }

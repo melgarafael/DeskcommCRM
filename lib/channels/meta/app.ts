@@ -260,3 +260,28 @@ export async function embeddedSignupDaInstalacao(): Promise<EmbeddedSignupDaInst
     return null;
   }
 }
+
+/**
+ * O App ID da instalação (não é segredo), para o Resumable Upload do cabeçalho
+ * de mídia dos modelos quando o token do canal não informa o app dele.
+ *
+ * Banco primeiro (`platform_meta_app.app_id`, 9463), `META_APP_ID` como piso —
+ * a mesma ordem do resto deste arquivo. `null` quando não há. Nunca lança.
+ */
+export async function appIdDaInstalacao(): Promise<string | null> {
+  try {
+    const { data, error } = await createAdminClient()
+      .from("platform_meta_app")
+      .select("app_id")
+      .eq("id", 1)
+      .abortSignal(new AbortController().signal)
+      .maybeSingle();
+    const doBanco = !error && data ? texto((data as { app_id?: unknown }).app_id) : "";
+    if (doBanco) return doBanco;
+  } catch (err) {
+    logger.warn("[meta.app] leitura do app_id falhou; vale o .env", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+  return texto(process.env.META_APP_ID) || null;
+}

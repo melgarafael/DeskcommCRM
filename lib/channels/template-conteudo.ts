@@ -180,6 +180,15 @@ export function contarVariaveis(texto: string): number {
   return numeros.length === 0 ? 0 : numeros[numeros.length - 1]!;
 }
 
+/** O link aponta para um `.pdf`? Olha só o caminho, sem a query da assinatura. */
+function ehLinkDePdf(link: string): boolean {
+  try {
+    return new URL(link).pathname.toLowerCase().endsWith(".pdf");
+  } catch {
+    return link.split("?")[0]!.toLowerCase().endsWith(".pdf");
+  }
+}
+
 /**
  * Monta os `components` de uma definição nova, com os exemplos que a revisão
  * exige.
@@ -205,9 +214,10 @@ export function montarComponents(input: {
   if (midia) {
     // `header_handle` é o campo do contrato para mídia, e pede URL PÚBLICA —
     // a plataforma baixa o arquivo na revisão. Link autenticado é recusado.
+    // PDF é cabeçalho DOCUMENT; o resto (JPG/PNG) segue IMAGE como sempre.
     components.push({
       type: "HEADER",
-      format: "IMAGE",
+      format: ehLinkDePdf(midia) ? "DOCUMENT" : "IMAGE",
       example: { header_handle: [midia] },
     });
   } else if (tituloTexto) {

@@ -14263,6 +14263,9 @@ export const DICIONARIO: Traducoes = {
   "Agent não encontrado nesta organização.": { es: "Agente no encontrado en esta organización." },
   "Agent não tem versão para duplicar.": { es: "El agente no tiene versión para duplicar." },
   "A imagem precisa ter até 5 MB.": { es: "La imagen no debe superar los 5 MB." },
+  "Não foi possível preparar a mídia do cabeçalho. Confira o arquivo e tente de novo.": { es: "No fue posible preparar el archivo del encabezado. Revisa el archivo e inténtalo de nuevo." },
+  "O arquivo não é um PDF válido.": { es: "El archivo no es un PDF válido." },
+  "O PDF precisa ter até 10 MB.": { es: "El PDF no debe superar los 10 MB." },
   // #5277 — o vídeo MP4 nas Respostas rápidas.
   "O vídeo precisa ter até 16 MB.": { es: "El video no debe superar los 16 MB." },
   "A mídia precisa ser uma imagem JPG/PNG ou um vídeo MP4.": {

@@ -67,7 +67,10 @@ const TAMANHO_MAX = 5 * 1024 * 1024;
  * chamar este handler: é lá que `tests/unit/suporte-cobertura-de-efeitos.test.ts`
  * a procura, e uma rota nova que reexportasse o handler sem ela passaria calada.
  */
-export async function subirImagemDoCabecalho(req: NextRequest): Promise<Response> {
+export async function subirImagemDoCabecalho(
+  req: NextRequest,
+  opcoes: { aceitaPdf?: boolean } = {},
+): Promise<Response> {
   const requestId = randomUUID();
 
   const authz = await requireRole("agent", { requestId, resource: "channel_templates" });
@@ -81,11 +84,18 @@ export async function subirImagemDoCabecalho(req: NextRequest): Promise<Response
     return fail("validation_failed", t("Campo 'file' (multipart) obrigatório."), 422, { requestId });
   }
 
+  const mime = file.type || "application/octet-stream";
+
+  // PDF (cabeçalho DOCUMENT) só onde a rota pede — o canal oficial, que sobe o
+  // arquivo à Meta pelo Resumable Upload na criação. O parceiro segue só imagem.
+  if (opcoes.aceitaPdf && mime === "application/pdf") {
+    return subirPdf(file, org.orgId, requestId, t);
+  }
+
   if (file.size > TAMANHO_MAX) {
     return fail("payload_too_large", t("A imagem precisa ter até 5 MB."), 413, { requestId });
   }
 
-  const mime = file.type || "application/octet-stream";
   if (!TIPOS.has(mime)) {
     return fail("unsupported_media_type", t("O cabeçalho aceita imagem JPG ou PNG."), 415, { requestId });
   }
@@ -109,13 +119,43 @@ export async function subirImagemDoCabecalho(req: NextRequest): Promise<Response
     );
   }
 
-  const ext = extensaoDe(tipoReal);
-  const caminho = `${org.orgId}/templates/${randomUUID()}.${ext}`;
+  return guardarEAssinar(bytes, tipoReal, extensaoDe(tipoReal), org.orgId, requestId);
+}
+
+/** PDF até 10 MB, conferido pela assinatura `%PDF-` nos bytes (o rótulo mente). */
+const TAMANHO_MAX_PDF = 10 * 1024 * 1024;
+const ASSINATURA_PDF = [0x25, 0x50, 0x44, 0x46, 0x2d] as const;
+
+async function subirPdf(
+  file: File,
+  orgId: string,
+  requestId: string,
+  t: (texto: string) => string,
+): Promise<Response> {
+  if (file.size > TAMANHO_MAX_PDF) {
+    return fail("payload_too_large", t("O PDF precisa ter até 10 MB."), 413, { requestId });
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const ehPdf = bytes.length >= ASSINATURA_PDF.length && ASSINATURA_PDF.every((b, i) => bytes[i] === b);
+  if (!ehPdf) {
+    return fail("unsupported_media_type", t("O arquivo não é um PDF válido."), 415, { requestId });
+  }
+  return guardarEAssinar(bytes, "application/pdf", "pdf", orgId, requestId);
+}
+
+async function guardarEAssinar(
+  bytes: Uint8Array,
+  tipo: string,
+  ext: string,
+  orgId: string,
+  requestId: string,
+): Promise<Response> {
+  const caminho = `${orgId}/templates/${randomUUID()}.${ext}`;
   const admin = createAdminClient();
 
   const { error: erroUp } = await admin.storage
     .from("whatsapp-media")
-    .upload(caminho, Buffer.from(bytes), { contentType: tipoReal, upsert: false });
+    .upload(caminho, Buffer.from(bytes), { contentType: tipo, upsert: false });
   if (erroUp) {
     logger.error("[templates/media] upload falhou", { detail: erroUp.message, requestId });
     return fail("internal_error", "Erro ao subir a imagem.", 500, { requestId });
