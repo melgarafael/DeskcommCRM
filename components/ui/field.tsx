@@ -44,7 +44,9 @@ function useLigacao(
   const gerado = React.useId();
   const idDoFilho = React.isValidElement<{ id?: string }>(controle) ? controle.props.id : undefined;
   const id = idDoCampo ?? idDoFilho ?? `campo-${gerado}`;
-  const idDescricao = temDescricao ? `${id}-descricao` : undefined;
+  // O erro toma o lugar da descrição na tela; apontar para a descrição ausente
+  // deixaria uma referência pendente no aria-describedby.
+  const idDescricao = temDescricao && !temErro ? `${id}-descricao` : undefined;
   const idErro = temErro ? `${id}-erro` : undefined;
   return { id, idDescricao, idErro };
 }

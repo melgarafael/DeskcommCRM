@@ -51,12 +51,9 @@ describe("Field: ligação rótulo, descrição e erro", () => {
     expect(idsCitadosQueNaoExistem(campo)).toEqual([]);
   });
 
-  // BUG (severidade baixa, acessibilidade): com description E error, o erro substitui
-  // a descrição na tela, mas `aria-describedby` continua citando `<id>-descricao`,
-  // que deixou de existir. Leitor de tela recebe referência pendente.
-  // Corrigir em components/ui/field.tsx (useLigacao: idDescricao só sem erro, ou
-  // renderizar as duas). Quando corrigido, trocar `it.fails` por `it`.
-  it.fails("erro substituindo a descrição não deixa id pendente em aria-describedby", () => {
+  // Regressão: com description E error, o erro toma o lugar da descrição na tela,
+  // e o aria-describedby não pode continuar citando `<id>-descricao`, que some do DOM.
+  it("erro substituindo a descrição não deixa id pendente em aria-describedby", () => {
     render(
       <Field label="Nome" description="Ajuda" error="Obrigatório">
         <Input />
