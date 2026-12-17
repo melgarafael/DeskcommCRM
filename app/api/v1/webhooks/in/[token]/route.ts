@@ -54,6 +54,7 @@ import { cardAbertoQueACaptacaoReusa } from "@/lib/automation/captacao-reusa-car
 import { ApiError } from "@/lib/api/types";
 import { autorizarCaptacaoParaIA, camposDaCaptacao } from "@/lib/ai/elegibilidade/formulario";
 import { autorizarContatoParaIA } from "@/lib/ai/elegibilidade/autorizacao";
+import { preservarRecusaDoAtendimentoAutomatizado } from "@/lib/lgpd/recusa-registrada";
 import { kickLocalPipeline } from "@/lib/dev/kick-local-pipeline";
 import {
   normalizarCamposNumericos,
@@ -1098,11 +1099,28 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
    * no log, como as demais bordas desta rota.
    */
   if (consentDoEnvio && contactId && !contatoNasceuAqui) {
-    const { error: eConsent } = await admin
+    // A RECUSA DO ATENDIMENTO AUTOMATIZADO é registrada pelo titular e não é
+    // assunto deste envio, que só afirma `marketing`: ela sai da regravação como
+    // estava (`preservarRecusaDoAtendimentoAutomatizado`). Por isso o
+    // consentimento atual é lido antes — e, se a leitura falhar, nada é gravado.
+    const { data: contatoAtual, error: eLeitura } = await admin
       .from("contacts")
-      .update({ consent: consentDoEnvio })
+      .select("consent")
       .eq("id", contactId)
-      .eq("organization_id", source.organization_id);
+      .eq("organization_id", source.organization_id)
+      .maybeSingle();
+    const { error: eConsent } = eLeitura
+      ? { error: eLeitura }
+      : await admin
+          .from("contacts")
+          .update({
+            consent: preservarRecusaDoAtendimentoAutomatizado(
+              (contatoAtual as { consent?: unknown } | null)?.consent,
+              consentDoEnvio,
+            ),
+          })
+          .eq("id", contactId)
+          .eq("organization_id", source.organization_id);
     if (eConsent) {
       logger.error("[webhooks.inbound] consent write failed", {
         webhookSourceId: source.id,

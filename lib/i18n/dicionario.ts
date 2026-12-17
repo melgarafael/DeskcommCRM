@@ -8785,6 +8785,12 @@ export const DICIONARIO: Traducoes = {
   "O contato já está em um funil ativo — esta ação não inscreve duas vezes.": {
     es: "El contacto ya está en un embudo activo, así que esta acción no lo inscribe de nuevo.",
   },
+  "Este contato recusou o atendimento por IA, então a mensagem escrita pela IA não foi enviada. A conversa continua com a equipe.": {
+    es: "Este contacto rechazó la atención por IA, por lo que el mensaje escrito por la IA no se envió. La conversación sigue con el equipo.",
+  },
+  "Este contato está marcado como sempre atendimento humano, então a mensagem escrita pela IA não foi enviada.": {
+    es: "Este contacto está marcado como siempre atención humana, por lo que el mensaje escrito por la IA no se envió.",
+  },
   "O contato não autorizou o recebimento de mensagens de marketing.": {
     es: "El contacto no autorizó recibir mensajes de marketing.",
   },

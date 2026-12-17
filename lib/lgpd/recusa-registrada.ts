@@ -50,3 +50,24 @@ export function recusouAtendimentoAutomatizado(consent: unknown): boolean {
   const r = f as Record<string, unknown>;
   return !!r.declined_at || r.granted !== true;
 }
+
+/**
+ * REGRAVAR O CONSENTIMENTO NÃO REMOVE A RECUSA DO ATENDIMENTO AUTOMATIZADO.
+ *
+ * Quem regrava `contacts.consent` por outro motivo — o envio seguinte de um formulário, que só afirma `marketing`, e a
+ * edição do contato — devolve por aqui o objeto que vai gravar: havendo recusa no consentimento ANTERIOR, a finalidade
+ * `automated_service` sai como estava, e as demais saem como o chamador mandou.
+ *
+ * A régua é a MESMA da devolução ao agente (`recusouAtendimentoAutomatizado`, a dura): o que lá conta como recusa é o
+ * que aqui permanece, formato inesperado incluído.
+ *
+ * Sem a finalidade no anterior, ou com a concessão explícita, devolve `novo` intocado: é o contato de toda instalação
+ * que nunca fez a pergunta.
+ */
+export function preservarRecusaDoAtendimentoAutomatizado<T extends Record<string, unknown>>(
+  anterior: unknown,
+  novo: T,
+): T {
+  if (!recusouAtendimentoAutomatizado(anterior)) return novo;
+  return { ...novo, automated_service: (anterior as Record<string, unknown>).automated_service };
+}

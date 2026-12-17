@@ -27,6 +27,7 @@ const CODIGOS_DAS_ACOES = new Set([
   "config_invalida",
   "consent_declined",
   "contact_blocked",
+  "contato_sempre_humano",
   "conta_de_email_indisponivel",
   "continuacao_exige_outro_funil",
   "conversas_nao_passaram",
@@ -107,6 +108,7 @@ const CODIGOS_DAS_ACOES = new Set([
   "setores_desligados",
   "telefone_da_equipe_invalido",
   "texto_vazio",
+  "titular_recusou_atendimento_automatizado",
   "titulo_vazio",
   /* #6168 — o arquivamento que espera o turno da IA terminar (adiamento). */
   "turno_em_curso",
