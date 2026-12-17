@@ -1,5 +1,6 @@
 "use client";
 
+import { Field, FieldRow } from "@/components/ui/field";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import * as React from "react";
 import { toast } from "sonner";
@@ -277,9 +278,8 @@ export function AgentEditor({ agentId, initialData, readOnly = false }: Props) {
               disabled={disabled}
             />
 
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-              <div className="space-y-1">
-                <Label>{t("Temperatura (0–2)")}</Label>
+            <FieldRow cols={3}>
+              <Field label={t("Temperatura (0–2)")}>
                 <Input
                   type="number"
                   step="0.05"
@@ -289,9 +289,8 @@ export function AgentEditor({ agentId, initialData, readOnly = false }: Props) {
                   onChange={(e) => patchConfig({ temperature: Number(e.target.value) })}
                   disabled={disabled}
                 />
-              </div>
-              <div className="space-y-1">
-                <Label>{t("Máximo de tokens (64–4096)")}</Label>
+              </Field>
+              <Field label={t("Máximo de tokens (64–4096)")}>
                 <Input
                   type="number"
                   step="1"
@@ -301,9 +300,8 @@ export function AgentEditor({ agentId, initialData, readOnly = false }: Props) {
                   onChange={(e) => patchConfig({ max_tokens: Number(e.target.value) })}
                   disabled={disabled}
                 />
-              </div>
-              <div className="space-y-1">
-                <Label>{t("Janela de contexto (msgs, 1–50)")}</Label>
+              </Field>
+              <Field label={t("Janela de contexto (msgs, 1–50)")}>
                 <Input
                   type="number"
                   step="1"
@@ -315,8 +313,8 @@ export function AgentEditor({ agentId, initialData, readOnly = false }: Props) {
                   }
                   disabled={disabled}
                 />
-              </div>
-            </div>
+              </Field>
+            </FieldRow>
           </Card>
         </TabsContent>
 

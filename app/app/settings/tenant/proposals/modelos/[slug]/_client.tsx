@@ -1,4 +1,5 @@
 "use client";
+import { CheckboxField } from "@/components/ui/checkbox";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
@@ -170,14 +171,20 @@ export function EditorDeModelo({
           <Input value={modelo.nome} disabled={somenteLeitura} onChange={(e) => setModelo({ ...modelo, nome: e.target.value })} />
         </label>
 
-        <label className="flex items-center gap-2 text-sm max-md:min-h-11">
-          <input type="checkbox" checked={modelo.mostrarItens ?? true} disabled={somenteLeitura} onChange={(e) => setModelo({ ...modelo, mostrarItens: e.target.checked })} />
-          {t("Mostrar tabela de itens e total na proposta")}
-        </label>
-        <label className="flex items-center gap-2 text-sm max-md:min-h-11">
-          <input type="checkbox" checked={modelo.mostrarCondicoes ?? true} disabled={somenteLeitura} onChange={(e) => setModelo({ ...modelo, mostrarCondicoes: e.target.checked })} />
-          {t("Mostrar condições da proposta no PDF")}
-        </label>
+        <CheckboxField
+          className="max-md:min-h-11 max-md:items-center"
+          checked={modelo.mostrarItens ?? true}
+          disabled={somenteLeitura}
+          onChange={(e) => setModelo({ ...modelo, mostrarItens: e.target.checked })}
+          label={t("Mostrar tabela de itens e total na proposta")}
+        />
+        <CheckboxField
+          className="max-md:min-h-11 max-md:items-center"
+          checked={modelo.mostrarCondicoes ?? true}
+          disabled={somenteLeitura}
+          onChange={(e) => setModelo({ ...modelo, mostrarCondicoes: e.target.checked })}
+          label={t("Mostrar condições da proposta no PDF")}
+        />
         <label className="block space-y-1">
           <span className="text-sm font-medium">{t("Para que serve (opcional)")}</span>
           <Input value={modelo.descricao ?? ""} disabled={somenteLeitura} onChange={(e) => setModelo({ ...modelo, descricao: e.target.value || null })} />

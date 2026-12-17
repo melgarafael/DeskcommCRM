@@ -168,7 +168,10 @@ describe("EditorDeModelo", () => {
     expect(obrigatorias).toHaveLength(2);
     expect(condicionais).toHaveLength(2);
     for (const caixa of [...novas, ...obrigatorias, ...condicionais]) {
-      expect(caixa.closest("label")).toHaveClass("max-md:min-h-11");
+      // As caixas migradas para `CheckboxField` levam a altura no contêiner da
+      // grade (rótulo e caixa juntos); as demais seguem com o `<label>` envolvente.
+      const alvo = caixa.closest("label") ?? caixa.parentElement?.parentElement;
+      expect(alvo).toHaveClass("max-md:min-h-11");
     }
   });
 

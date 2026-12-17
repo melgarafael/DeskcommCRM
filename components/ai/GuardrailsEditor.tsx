@@ -10,6 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { InputAction } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
 import { guardrailItemSchema, type GuardrailItem, type GuardrailKind } from "@/lib/ai/guardrails-schema";
 import { useT } from "@/hooks/i18n/useT";
@@ -83,19 +84,25 @@ export function GuardrailsEditor({ value, onChange, disabled }: Props) {
 
   return (
     <div className="space-y-4">
-      {/* `min-w-0` no filho `flex-1` e `shrink-0` no botão: em flex o item tem
-          `min-width: auto` e não encolhe abaixo do próprio conteúdo, então o
-          seletor empurrava «Adicionar guardrail» para fora da tela a 375 px
-          (#5221). O seletor é o que cede; o botão mantém o tamanho. */}
-      <div className="flex items-end gap-2">
-        <div className="min-w-0 flex-1 space-y-1">
-          <Label className="text-xs">{t("Tipo do novo guardrail")}</Label>
+      {/* O botão desce para baixo do seletor abaixo de `sm`, então nada vaza da
+          tela a 375 px (#5221); de `sm` em diante ele fica na linha do seletor,
+          com o mesmo topo e a mesma altura (`InputAction`). */}
+      <InputAction
+        label={t("Tipo do novo guardrail")}
+        labelClassName="text-xs"
+        action={
+          <Button type="button" onClick={add} disabled={disabled} className="shrink-0">
+            {t("Adicionar guardrail")}
+          </Button>
+        }
+      >
+        {({ id }) => (
           <Select
             value={pendingKind}
             onValueChange={(v) => setPendingKind(v as GuardrailKind)}
             disabled={disabled}
           >
-            <SelectTrigger>
+            <SelectTrigger id={id}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -106,11 +113,8 @@ export function GuardrailsEditor({ value, onChange, disabled }: Props) {
               ))}
             </SelectContent>
           </Select>
-        </div>
-        <Button type="button" onClick={add} disabled={disabled} className="shrink-0">
-          {t("Adicionar guardrail")}
-        </Button>
-      </div>
+        )}
+      </InputAction>
 
       {value.length === 0 ? (
         <p className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">

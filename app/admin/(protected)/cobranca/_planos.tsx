@@ -1,5 +1,6 @@
 "use client";
 
+import { Field, FieldRow } from "@/components/ui/field";
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -138,12 +139,11 @@ export function PlanosDaInstalacao({ planos }: { planos: readonly PlanoDaTela[] 
           <Label htmlFor="plano-nome">{t("Nome do plano")}</Label>
           <Input id="plano-nome" maxLength={60} {...campo("nome")} />
         </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1">
-            <Label htmlFor="plano-moeda">{t("Moeda")}</Label>
+        <FieldRow>
+          <Field label={t("Moeda")}>
             <select
               id="plano-moeda"
-              className="h-9 w-full rounded-md border bg-background px-2 text-sm disabled:opacity-60"
+              className="h-10 min-h-11 w-full rounded-md border bg-background px-2 text-sm disabled:opacity-60 lg:min-h-0"
               value={campos.moeda}
               disabled={editando !== null}
               onChange={(e) => setCampos({ ...campos, moeda: e.target.value as Moeda })}
@@ -152,18 +152,17 @@ export function PlanosDaInstalacao({ planos }: { planos: readonly PlanoDaTela[] 
                 <option key={m} value={m}>{m}</option>
               ))}
             </select>
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="plano-preco">{`${t("Preço")} (${campos.moeda})`}</Label>
+          </Field>
+          <Field label={`${t("Preço")} (${campos.moeda})`}>
             <Input id="plano-preco" inputMode="decimal" {...campo("preco")} />
-          </div>
-        </div>
+          </Field>
+        </FieldRow>
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1">
             <Label htmlFor="plano-intervalo">{t("Intervalo de cobrança")}</Label>
             <select
               id="plano-intervalo"
-              className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+              className="h-10 min-h-11 w-full rounded-md border bg-background px-2 text-sm lg:min-h-0"
               value={campos.intervalo}
               onChange={(e) => setCampos({ ...campos, intervalo: e.target.value as Intervalo })}
             >
@@ -179,16 +178,14 @@ export function PlanosDaInstalacao({ planos }: { planos: readonly PlanoDaTela[] 
             {t("0 = entrada paga: a empresa que entra neste plano fica suspensa até o primeiro pagamento.")}
           </p>
         </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1">
-            <Label htmlFor="plano-assentos">{t("Máximo de pessoas")}</Label>
+        <FieldRow>
+          <Field label={t("Máximo de pessoas")}>
             <Input id="plano-assentos" inputMode="numeric" {...campo("max_assentos")} />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="plano-canais">{t("Máximo de números conectados")}</Label>
+          </Field>
+          <Field label={t("Máximo de números conectados")}>
             <Input id="plano-canais" inputMode="numeric" {...campo("max_canais")} />
-          </div>
-        </div>
+          </Field>
+        </FieldRow>
         <div className="space-y-1">
           <Label htmlFor="plano-ia">{t("Teto de uso de IA por mês (US$)")}</Label>
           <Input id="plano-ia" inputMode="decimal" {...campo("teto_ia")} />

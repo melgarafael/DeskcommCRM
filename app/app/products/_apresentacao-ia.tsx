@@ -1,5 +1,6 @@
 "use client";
 
+import { CheckboxField, RadioField } from "@/components/ui/checkbox";
 import * as React from "react";
 import { toast } from "sonner";
 
@@ -237,29 +238,24 @@ export function CatalogProductAiPresentation({
           ) : (
             <>
               <div className="grid gap-3 sm:grid-cols-2">
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={draft.enabled}
-                    onChange={(event) => change({ enabled: event.target.checked })}
-                    data-testid="apresentacao-ativa"
-                  />
-                  {t("Ativa")}
-                </label>
+                <CheckboxField
+                  checked={draft.enabled}
+                  onChange={(event) => change({ enabled: event.target.checked })}
+                  data-testid="apresentacao-ativa"
+                  label={t("Ativa")}
+                />
 
                 <fieldset className="flex items-center gap-4 text-sm">
                   <legend className="sr-only">{t("Tipo")}</legend>
                   {(["text", "audio"] as const).map((kind) => (
-                    <label key={kind} className="flex items-center gap-2">
-                      <input
-                        type="radio"
-                        name={`presentation-kind-${product.id}`}
-                        value={kind}
-                        checked={draft.kind === kind}
-                        onChange={() => change({ kind })}
-                      />
-                      {t(kind === "text" ? "Texto" : "Áudio")}
-                    </label>
+                    <RadioField
+              key={kind}
+              name={`presentation-kind-${product.id}`}
+              value={kind}
+              checked={draft.kind === kind}
+              onChange={() => change({ kind })}
+              label={t(kind === "text" ? "Texto" : "Áudio")}
+            />
                   ))}
                 </fieldset>
 
@@ -338,24 +334,18 @@ export function CatalogProductAiPresentation({
                   </div>
                 )}
 
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={draft.use_catalog_photos}
-                    onChange={(event) => change({ use_catalog_photos: event.target.checked })}
-                    data-testid="apresentacao-usar-fotos"
-                  />
-                  {t("Usar fotos cadastradas")}
-                </label>
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={draft.show_price}
-                    onChange={(event) => change({ show_price: event.target.checked })}
-                    data-testid="apresentacao-exibir-preco"
-                  />
-                  {t("Exibir preço")}
-                </label>
+                <CheckboxField
+                  checked={draft.use_catalog_photos}
+                  onChange={(event) => change({ use_catalog_photos: event.target.checked })}
+                  data-testid="apresentacao-usar-fotos"
+                  label={t("Usar fotos cadastradas")}
+                />
+                <CheckboxField
+                  checked={draft.show_price}
+                  onChange={(event) => change({ show_price: event.target.checked })}
+                  data-testid="apresentacao-exibir-preco"
+                  label={t("Exibir preço")}
+                />
               </div>
 
               <div

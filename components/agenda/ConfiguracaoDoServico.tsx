@@ -1,4 +1,5 @@
 "use client";
+import { CheckboxField } from "@/components/ui/checkbox";
 import * as React from "react";
 import { randomId } from "@/lib/random-id";
 import { useRouter } from "next/navigation";
@@ -120,10 +121,22 @@ export function ConfiguracaoDoServico({ typeId, name, pessoas, onClose, onEditTy
     }); }}>
       <fieldset disabled={busy} className="min-w-0 space-y-4 border-0 p-0">
       <div role="tabpanel" id={`${panelId}-service`} aria-labelledby={`${panelId}-tab-service`} data-service-panel="service" hidden={tab !== "service"} className="space-y-4">
-      <label className="flex items-center gap-2"><input type="checkbox" checked={draft.service_enabled} onChange={(e) => change({ service_enabled: e.target.checked })}/>{t("Usar programação de serviço")}</label>
-      {draft.service_enabled && <label className="flex items-center gap-2"><input type="checkbox" checked={draft.is_active !== false} onChange={(e) => change({ is_active: e.target.checked })}/>{t("Ativar reservas deste serviço")}</label>}
+      <CheckboxField
+        checked={draft.service_enabled} onChange={(e) => change({ service_enabled: e.target.checked })}
+        label={t("Usar programação de serviço")}
+      />
+      {draft.service_enabled && (
+        <CheckboxField
+          checked={draft.is_active !== false}
+          onChange={(e) => change({ is_active: e.target.checked })}
+          label={t("Ativar reservas deste serviço")}
+        />
+      )}
       {draft.service_enabled && draft.is_active === false && <p role="status">{t("Rascunho: novas reservas estão desativadas.")}</p>}
-      <label className="flex items-center gap-2"><input type="checkbox" checked={!!draft.requires_confirmation} onChange={(e) => change({ requires_confirmation: e.target.checked })}/>{t("Exigir confirmação humana para este serviço")}</label>
+      <CheckboxField
+        checked={!!draft.requires_confirmation} onChange={(e) => change({ requires_confirmation: e.target.checked })}
+        label={t("Exigir confirmação humana para este serviço")}
+      />
       <p className="text-sm text-text-muted">{t("A reserva ocupa a vaga enquanto aguarda confirmação. Esta opção não envia mensagens.")}</p>
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="block space-y-1">{t("Como reservar")}<select aria-label={t("Como reservar")} className={field} data-config-field="booking_mode" value={draft.booking_mode} onChange={(e) => change({ booking_mode: e.target.value as Config["booking_mode"], schedule: e.target.value === "individual" ? draft.schedule.map((r) => ({ ...r, capacity_rule: "inherit", capacity_limit: null })) : draft.schedule })}>
