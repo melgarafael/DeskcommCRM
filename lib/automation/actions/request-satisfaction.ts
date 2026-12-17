@@ -34,7 +34,11 @@
  */
 import { pedirSatisfacao, type DesfechoDoPedido } from "@/lib/atendimento/satisfacao";
 import { registerAction } from "@/lib/automation/actions";
-import { checarGuardasDeContato } from "@/lib/automation/guarda-do-contato";
+import {
+  checarGuardasDeContato,
+  checarGuardasDeContatoNaSessao,
+  checarGuardasDeContatoSemTelefone,
+} from "@/lib/automation/guarda-do-contato";
 import { adiarAteAJanelaAbrir } from "@/lib/automation/janela-do-canal";
 import { renderTemplate } from "@/lib/automation/template";
 import { checkDailyLimit, espacarEnvio } from "@/lib/automation/throttle";
@@ -73,10 +77,40 @@ async function conversaDoContato(
   return (data as ConversaDoPedido | null) ?? null;
 }
 
+type PreparoDaGuarda =
+  | { ok: false; resultado: ActionResultDetail }
+  | { ok: true; contactId: string; conversa: ConversaDoPedido | null };
+
+/**
+ * A guarda do contato + a conversa escolhida. Só o contato com
+ * `social_identity` precisa ler a sessão da conversa ANTES de decidir: é nela
+ * que a guarda sem telefone passa a valer (#6508). Sem `social_identity`, a
+ * guarda estrita roda antes e sem leitura, como sempre.
+ */
+async function prepararGuardaEConversa(
+  ctx: ActionCtx,
+  config: Record<string, unknown>,
+): Promise<PreparoDaGuarda> {
+  const ficha = ctx.context.contact as { social_identity?: unknown } | undefined;
+  const social = typeof ficha?.social_identity === "string" && ficha.social_identity.trim() !== "";
+  if (!social) {
+    const guarda = checarGuardasDeContato(ctx);
+    if (!guarda.ok) return { ok: false, resultado: pulou(guarda.reason) };
+    const conversa = await conversaDoContato(ctx, guarda.contact.id, numeroDaConfig(config));
+    return { ok: true, contactId: guarda.contact.id, conversa };
+  }
+  const pre = checarGuardasDeContatoSemTelefone(ctx);
+  if (!pre.ok) return { ok: false, resultado: pulou(pre.reason) };
+  const conversa = await conversaDoContato(ctx, pre.contact.id, numeroDaConfig(config));
+  const guarda = await checarGuardasDeContatoNaSessao(ctx, conversa?.channel_session_id ?? null);
+  if (!guarda.ok) return { ok: false, resultado: pulou(guarda.reason) };
+  return { ok: true, contactId: guarda.contact.id, conversa };
+}
+
 async function postponeUntil(ctx: ActionCtx, config: Record<string, unknown>): Promise<string | null> {
-  const guarda = checarGuardasDeContato(ctx);
-  if (!guarda.ok) return null;
-  const conversa = await conversaDoContato(ctx, guarda.contact.id, numeroDaConfig(config));
+  const preparo = await prepararGuardaEConversa(ctx, config);
+  if (!preparo.ok) return null;
+  const conversa = preparo.conversa;
   if (!conversa?.channel_session_id) return null;
 
   const foraDaJanela = await adiarAteAJanelaAbrir(ctx.admin, ctx.organizationId, conversa.channel_session_id);
@@ -123,15 +157,14 @@ function resultadoDoDesfecho(desfecho: DesfechoDoPedido, conversationId: string)
 }
 
 async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise<ActionResultDetail> {
-  const guarda = checarGuardasDeContato(ctx);
-  if (!guarda.ok) return { type: TIPO, status: "skipped", detail: { reason: guarda.reason } };
-
-  let conversa: ConversaDoPedido | null;
+  let preparo: PreparoDaGuarda;
   try {
-    conversa = await conversaDoContato(ctx, guarda.contact.id, numeroDaConfig(config));
+    preparo = await prepararGuardaEConversa(ctx, config);
   } catch {
     return { type: TIPO, status: "failed", error: "internal_error" };
   }
+  if (!preparo.ok) return preparo.resultado;
+  const conversa = preparo.conversa;
   if (!conversa) return pulou("contato_sem_conversa");
 
   const modelo = typeof config.pergunta === "string" ? config.pergunta.trim() : "";
@@ -144,7 +177,7 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
   const desfecho = await pedirSatisfacao(ctx.admin, {
     organizationId: ctx.organizationId,
     conversationId: conversa.id,
-    contactId: guarda.contact.id,
+    contactId: preparo.contactId,
     channelSessionId: conversa.channel_session_id,
     exigirOpcaoLigada: false,
     pergunta,

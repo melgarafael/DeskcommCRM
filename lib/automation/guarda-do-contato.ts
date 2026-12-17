@@ -62,6 +62,7 @@
  * recusa, pelo motivo acima.
  */
 import type { ActionCtx } from "@/lib/automation/types";
+import { CHANNEL_PROVIDER_SOCIAL } from "@/lib/channels/capabilities";
 import {
   RECUSA_DO_ATENDIMENTO_AUTOMATIZADO,
   recusaRegistrada,
@@ -130,17 +131,23 @@ export type ResultadoDaGuardaDaIA =
   | { ok: true; contact: ContatoLiberadoParaEnvio }
   | { ok: false; reason: MotivoDeBloqueioDaIA };
 
+function motivoDeBloqueioDaIA(
+  contact: ContatoDoContexto,
+): typeof RECUSA_DO_ATENDIMENTO_AUTOMATIZADO | "contato_sempre_humano" | null {
+  // A recusa vem antes da marca: quem registra a recusa também liga a marca, e o motivo que explica é o do titular.
+  if (recusouAtendimentoAutomatizado(contact.consent)) return RECUSA_DO_ATENDIMENTO_AUTOMATIZADO;
+  if (contact.force_human === true) return "contato_sempre_humano";
+  return null;
+}
+
 export function checarGuardasDeContatoParaIA(
   ctx: Pick<ActionCtx, "context"> & Partial<ActionCtx>,
 ): ResultadoDaGuardaDaIA {
   const guarda = checarGuardasDeContato(ctx);
   if (!guarda.ok) return guarda;
   const contact = ctx.context.contact as ContatoDoContexto;
-  // A recusa vem antes da marca: quem registra a recusa também liga a marca, e o motivo que explica é o do titular.
-  if (recusouAtendimentoAutomatizado(contact.consent)) {
-    return { ok: false, reason: RECUSA_DO_ATENDIMENTO_AUTOMATIZADO };
-  }
-  if (contact.force_human === true) return { ok: false, reason: "contato_sempre_humano" };
+  const motivo = motivoDeBloqueioDaIA(contact);
+  if (motivo) return { ok: false, reason: motivo };
   return guarda;
 }
 
@@ -195,4 +202,99 @@ export function checarGuardasDeContatoSemTelefone(
   ctx: Pick<ActionCtx, "context">,
 ): ResultadoDaGuardaSemTelefone {
   return checarGuardasDoContatoSemTelefone(ctx.context.contact as ContatoDoContexto | undefined);
+}
+
+/**
+ * A guarda escolhida PELA SESSÃO do envio (#6508).
+ *
+ * O contato que entra pela DM de rede social nasce só com `social_identity`,
+ * sem telefone. Quando a sessão configurada é a sessão social (provider igual
+ * a `CHANNEL_PROVIDER_SOCIAL`), o envio é alcançável pela própria conversa e
+ * usa a guarda sem telefone do #5932 — que mantém intactos os bloqueios de
+ * contato inexistente, anonimizado, pessoal, bloqueado e recusa registrada.
+ *
+ * Em qualquer outra sessão (WhatsApp e demais providers) vale a guarda
+ * ESTRITA de sempre: contato sem telefone sai `no_phone`. Faltar sessão na
+ * config, não ter `social_identity` ou não conseguir ler o provider também
+ * caem na guarda estrita — o lado fechado.
+ */
+export type MotivoDeBloqueioDaSessao = MotivoDeBloqueio | "contato_anonimizado" | "contato_pessoal";
+
+export type ResultadoDaGuardaDaSessao =
+  | {
+      ok: true;
+      contact: { id: string; phone_number: string | null; social_identity: string | null };
+    }
+  | { ok: false; reason: MotivoDeBloqueioDaSessao };
+
+function temIdentidadeSocial(contact: ContatoDoContexto | undefined): boolean {
+  return typeof contact?.social_identity === "string" && contact.social_identity.trim() !== "";
+}
+
+async function providerDaSessao(
+  ctx: Partial<ActionCtx>,
+  channelSessionId: string | null | undefined,
+): Promise<string | null> {
+  if (!channelSessionId || !ctx.admin || !ctx.organizationId) return null;
+  try {
+    const { data, error } = await ctx.admin
+      .from("channel_sessions")
+      .select("provider")
+      .eq("organization_id", ctx.organizationId)
+      .eq("id", channelSessionId)
+      .maybeSingle();
+    if (error || !data) return null;
+    const provider = (data as { provider?: unknown }).provider;
+    return typeof provider === "string" ? provider : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function checarGuardasDeContatoNaSessao(
+  ctx: Pick<ActionCtx, "context"> & Partial<ActionCtx>,
+  channelSessionId: string | null | undefined,
+): Promise<ResultadoDaGuardaDaSessao> {
+  const contact = ctx.context.contact as ContatoDoContexto | undefined;
+  if (temIdentidadeSocial(contact)) {
+    const provider = await providerDaSessao(ctx, channelSessionId);
+    if (provider === CHANNEL_PROVIDER_SOCIAL) {
+      return checarGuardasDoContatoSemTelefone(contact);
+    }
+  }
+  const guarda = checarGuardasDeContato(ctx);
+  if (!guarda.ok) return guarda;
+  return {
+    ok: true,
+    contact: {
+      id: guarda.contact.id,
+      phone_number: guarda.contact.phone_number,
+      social_identity: contact?.social_identity ?? null,
+    },
+  };
+}
+
+export type MotivoDeBloqueioDaSessaoDaIA =
+  | MotivoDeBloqueioDaSessao
+  | typeof RECUSA_DO_ATENDIMENTO_AUTOMATIZADO
+  | "contato_sempre_humano";
+
+export type ResultadoDaGuardaDaSessaoDaIA =
+  | {
+      ok: true;
+      contact: { id: string; phone_number: string | null; social_identity: string | null };
+    }
+  | { ok: false; reason: MotivoDeBloqueioDaSessaoDaIA };
+
+/** A guarda por sessão + as duas guardas próprias da mensagem escrita pela IA. */
+export async function checarGuardasDeContatoParaIANaSessao(
+  ctx: Pick<ActionCtx, "context"> & Partial<ActionCtx>,
+  channelSessionId: string | null | undefined,
+): Promise<ResultadoDaGuardaDaSessaoDaIA> {
+  const guarda = await checarGuardasDeContatoNaSessao(ctx, channelSessionId);
+  if (!guarda.ok) return guarda;
+  const contact = ctx.context.contact as ContatoDoContexto;
+  const motivo = motivoDeBloqueioDaIA(contact);
+  if (motivo) return { ok: false, reason: motivo };
+  return guarda;
 }
