@@ -6,7 +6,7 @@
  * O rótulo mora no mesmo <svg> da sua ligação, então basta medir o `z-index`
  * dos <svg> (sem `label` aqui: o jsdom não tem `getBBox`, que o rótulo usa).
  */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { render } from "@testing-library/react";
@@ -59,5 +59,21 @@ describe("camadas das ligações no canvas", () => {
   ])("%s passa as camadas ao <ReactFlow>", (arquivo) => {
     const fonte = readFileSync(join(process.cwd(), arquivo), "utf8");
     expect(fonte).toMatch(/<ReactFlow\b[^>]*\{\.\.\.CAMADAS_DO_CANVAS\}/);
+  });
+
+  // No @xyflow 13 a folga NUMÉRICA do enquadramento é lida em pixels: `padding: 0.2`,
+  // que na v12 dava 20% de folga, vira 0 px sem erro de tipo nem de execução
+  // (medido: getViewportForBounds 1000x300 em 768x547 → x=0 com 0.2, x=61 com "8%").
+  // O follow-up tem régua de comportamento (posicao-inicial-do-no.test.ts); o canvas
+  // de automações não tinha nenhuma, e é dele o `ENQUADRAMENTO` local.
+  it("nenhum arquivo que usa o @xyflow passa folga numérica (`padding: 0.2`) ao enquadramento", () => {
+    const comFolgaNumerica = ["app", "components", "lib"]
+      .flatMap((raiz) => readdirSync(raiz, { recursive: true }).map((f) => join(raiz, String(f))))
+      .filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f))
+      .filter((f) => {
+        const fonte = readFileSync(f, "utf8");
+        return fonte.includes("@xyflow/react") && /\bpadding:\s*\d/.test(fonte);
+      });
+    expect(comFolgaNumerica).toEqual([]);
   });
 });
