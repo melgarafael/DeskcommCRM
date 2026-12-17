@@ -10838,6 +10838,9 @@ export const DICIONARIO: Traducoes = {
     es: "Conversación cerrada. La IA no volvió en este contacto: la conversación es de otro atendente, y solo un gerente puede devolverla al automático.",
   },
   // O titular recusou o atendimento por IA: a devolução não acontece, pelo botão ou ao encerrar.
+  "Este contato recusou o atendimento por IA. A edição do contato não altera essa recusa.": {
+    es: "Este contacto rechazó la atención por IA. La edición del contacto no cambia ese rechazo.",
+  },
   "Este contato recusou o atendimento por IA. A conversa continua com a equipe.": {
     es: "Este contacto rechazó la atención por IA. La conversación sigue con el equipo.",
   },

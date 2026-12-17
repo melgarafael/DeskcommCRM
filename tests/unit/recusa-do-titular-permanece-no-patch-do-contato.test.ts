@@ -9,13 +9,23 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * consentimento por finalidade; a finalidade `automated_service`, uma vez
  * recusada, sai do PATCH como entrou.
  *
+ * Duas regras somadas a ela, no mesmo ponto do PATCH:
+ *
+ * - o pedido que marca concessão nessa finalidade para quem a recusou é
+ *   respondido com o motivo (409 `state_conflict`), e nada do pedido é gravado;
+ * - a recusa marcada pela edição do contato tem o efeito da recusa pelo
+ *   formulário: liga a trava de atendimento humano e retira a autorização de IA.
+ *
  * Os controles são a instalação comum: contato sem a recusa segue gravando o
- * que o PATCH mandou, inclusive nessa finalidade.
+ * que o PATCH mandou, inclusive nessa finalidade, e a trava não é tocada.
  *
  * ─── SABOTAGEM ─────────────────────────────────────────────────────────────
- * Tirar `preservarRecusaDoAtendimentoAutomatizado` de `patchContactHandler`
- * (`app/api/v1/contacts/_handler.ts`): os dois primeiros casos ficam vermelhos,
- * e só eles.
+ * Em `patchContactHandler` (`app/api/v1/contacts/_handler.ts`):
+ * - tirar `preservarRecusaDoAtendimentoAutomatizado`: os casos "reenviar a
+ *   recusa em outro formato" ficam vermelhos;
+ * - tirar o `throw` do 409: os casos "responde o motivo" ficam vermelhos;
+ * - tirar `efeitoDaRecusaDoAtendimentoAutomatizado`: os casos "liga a trava"
+ *   ficam vermelhos.
  */
 vi.mock("@/lib/audit", () => ({
   audit: vi.fn(async () => undefined),
@@ -23,6 +33,7 @@ vi.mock("@/lib/audit", () => ({
   hashEmail: (e: string) => e,
 }));
 
+import { ApiError } from "@/lib/api/types";
 import { recusouAtendimentoAutomatizado } from "@/lib/lgpd/recusa-registrada";
 
 const ORG = "c05e7a00-0000-4000-8000-000000000011";
@@ -67,6 +78,19 @@ async function patch(input: Record<string, unknown>): Promise<Record<string, unk
   return (gravado?.consent ?? {}) as Record<string, unknown>;
 }
 
+/** O PATCH recusado: devolve o erro, ou `null` quando o handler aceitou. */
+async function recusaDoPatch(input: Record<string, unknown>): Promise<ApiError | null> {
+  try {
+    await patch(input);
+    return null;
+  } catch (e) {
+    if (e instanceof ApiError) return e;
+    throw e;
+  }
+}
+
+const EFEITO_DA_RECUSA = { force_human: true, ai_authorized_at: null, ai_authorized_reason: null };
+
 beforeEach(() => {
   gravado = null;
   estadoAtual = {
@@ -84,30 +108,48 @@ beforeEach(() => {
 
 describe("PATCH de contato e a recusa do atendimento automatizado", () => {
   it.each([
-    ["objeto vazio", {}],
     ["concessão", { granted: true, granted_at: "2026-12-18T00:00:00.000Z" }],
     ["nulo", null],
-  ])("regravar a finalidade com %s não remove a recusa", async (_nome, valor) => {
-    const consent = await patch({ consent: { automated_service: valor } });
+  ])("marcar %s para quem recusou: responde o motivo e não grava nada", async (_nome, valor) => {
+    const erro = await recusaDoPatch({ name: "Outro Nome", consent: { automated_service: valor } });
 
-    expect(consent.automated_service).toEqual(RECUSA);
-    expect(recusouAtendimentoAutomatizado(consent)).toBe(true);
+    expect(erro, "o PATCH foi aceito").not.toBeNull();
+    expect(erro?.status).toBe(409);
+    expect(erro?.code).toBe("state_conflict");
+    expect(erro?.details).toEqual({ campo: "consent.automated_service" });
+    expect(erro?.message).toBe(
+      "Este contato recusou o atendimento por IA. A edição do contato não altera essa recusa.",
+    );
+    // O padrão do handler (a recusa "sem interesse"): o pedido recusado não grava campo nenhum.
+    expect(gravado).toBeNull();
   });
 
   // A régua é a da devolução ao agente (`recusouAtendimentoAutomatizado`): com a
   // finalidade presente, só a concessão explícita não é recusa. O que lá conta
-  // como recusa é o que aqui permanece, na forma em que estava.
+  // como recusa é o que aqui não se troca por concessão.
   it.each([
     ["booleano solto", false],
     ["objeto vazio", {}],
     ["granted em texto", { granted: "false" }],
     ["granted: false da ficha", { granted: false }],
-  ])("formato %s no registro anterior: a edição não o troca por concessão", async (_nome, anterior) => {
+  ])("formato %s no registro anterior: marcar concessão responde o motivo", async (_nome, anterior) => {
     estadoAtual.consent = { automated_service: anterior };
 
-    const consent = await patch({ consent: { automated_service: { granted: true } } });
+    const erro = await recusaDoPatch({ consent: { automated_service: { granted: true } } });
 
-    expect(consent.automated_service).toEqual(anterior);
+    expect(erro?.status).toBe(409);
+    expect(erro?.details).toEqual({ campo: "consent.automated_service" });
+    expect(gravado).toBeNull();
+  });
+
+  it.each([
+    ["a mesma recusa", RECUSA],
+    ["objeto vazio", {}],
+    ["granted: false", { granted: false }],
+  ])("reenviar a recusa (%s) passa, e o registro fica como estava", async (_nome, valor) => {
+    const consent = await patch({ consent: { automated_service: valor } });
+
+    expect(consent.automated_service).toEqual(RECUSA);
     expect(recusouAtendimentoAutomatizado(consent)).toBe(true);
   });
 
@@ -151,5 +193,56 @@ describe("PATCH de contato e a recusa do atendimento automatizado", () => {
     const consent = await patch({ consent: { automated_service: { granted: false } } });
 
     expect(recusouAtendimentoAutomatizado(consent)).toBe(true);
+  });
+});
+
+describe("a recusa marcada pela edição do contato liga a trava de atendimento humano", () => {
+  it.each([
+    ["granted: false", { granted: false }],
+    ["declined_at", { declined_at: "2026-12-17T12:00:00.000Z" }],
+  ])("registrar a recusa (%s): o PATCH grava a trava e retira a autorização de IA", async (_nome, valor) => {
+    estadoAtual.consent = {};
+
+    await patch({ consent: { automated_service: valor } });
+
+    expect(recusouAtendimentoAutomatizado(gravado?.consent)).toBe(true);
+    expect(gravado).toMatchObject(EFEITO_DA_RECUSA);
+  });
+
+  it("quem concedeu e passa a recusar pela ficha: a trava é ligada", async () => {
+    estadoAtual.consent = { automated_service: { granted: true } };
+
+    await patch({ consent: { automated_service: { granted: false } } });
+
+    expect(gravado).toMatchObject(EFEITO_DA_RECUSA);
+  });
+
+  it("gravar outra finalidade de quem já recusou mantém a trava ligada", async () => {
+    await patch({ consent: { marketing: { granted: true } } });
+
+    expect(gravado).toMatchObject(EFEITO_DA_RECUSA);
+  });
+
+  it.each([
+    ["sem a finalidade", {}, { marketing: { granted: true } }],
+    ["concessão registrada", { automated_service: { granted: true } }, { marketing: { granted: true } }],
+    ["concessão marcada agora", {}, { automated_service: { granted: true } }],
+  ])("CONTROLE — %s: o PATCH não toca a trava nem a autorização de IA", async (_nome, anterior, consent) => {
+    estadoAtual.consent = anterior;
+
+    await patch({ consent });
+
+    expect(gravado).not.toBeNull();
+    expect(gravado).not.toHaveProperty("force_human");
+    expect(gravado).not.toHaveProperty("ai_authorized_at");
+    expect(gravado).not.toHaveProperty("ai_authorized_reason");
+  });
+
+  it("CONTROLE — PATCH sem consentimento, em quem recusou: só o campo pedido é gravado", async () => {
+    await patch({ name: "Maria Outro Nome" });
+
+    expect(gravado).not.toBeNull();
+    expect(gravado).not.toHaveProperty("force_human");
+    expect(gravado).not.toHaveProperty("consent");
   });
 });
