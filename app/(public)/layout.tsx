@@ -63,13 +63,15 @@ export default async function PublicLayout({ children }: { children: React.React
   return (
     <IdiomaProvider locale={locale}>
       <div className="grid min-h-dvh bg-background lg:grid-cols-2">
-        {/* Coluna do formulário: logo no alto (centralizado no celular, à esquerda de `lg`
-            em diante) e formulário centrado na altura que sobra, sem card. */}
-        <div className="flex min-h-dvh flex-col">
-          <header className="px-6 pt-8 empty:hidden lg:p-10 lg:pb-0">
-            {marca.logoUrl || marca.logoDarkUrl ? (
-              <div className="flex justify-center lg:justify-start">
-                {/*
+        {/* Coluna do formulário: logo e formulário formam um bloco só, centrado na altura
+            (logo centralizado, ~40 px acima do título). De `lg` em diante o logo sai do fluxo
+            e vai para o canto, para o formulário e o painel ficarem na mesma linha do meio. */}
+        <div className="relative flex min-h-dvh items-center justify-center px-6 py-8 lg:px-10 lg:py-24">
+          <div className="w-full max-w-[25rem]">
+            <div className="mb-10 empty:hidden lg:absolute lg:top-10 lg:left-10 lg:mb-0">
+              {marca.logoUrl || marca.logoDarkUrl ? (
+                <div className="flex justify-center lg:justify-start">
+                  {/*
             <img> em vez de next/image pelo mesmo motivo da barra lateral: a URL
             é de quem hospeda e o `next/image` exige allowlist de domínios
             fechada em BUILD — a imagem pré-buildada do self-host recusaria o
@@ -85,48 +87,48 @@ export default async function PublicLayout({ children }: { children: React.React
             "primeira <img> da página", e uma asserção de negação com seletor
             largo passa sozinha assim que outra imagem entra na tela.
           */}
-                <div
-                  className={
-                    marca.logoDarkUrl
-                      ? "rounded-md"
-                      : "rounded-md dark:bg-white dark:px-3 dark:py-2 dark:shadow-sm"
-                  }
-                >
-                  {marca.logoUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      data-testid="logo-da-fachada"
-                      src={marca.logoUrl}
-                      alt={marca.nome}
-                      className={
-                        marca.logoDarkUrl
-                          ? "h-auto max-h-14 w-auto max-w-[12rem] object-contain dark:hidden"
-                          : "h-auto max-h-14 w-auto max-w-[12rem] object-contain"
-                      }
-                    />
-                  ) : (
-                    <span className="dark:hidden">{marca.nome}</span>
-                  )}
-                  {marca.logoDarkUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      data-testid="logo-escuro-da-fachada"
-                      src={marca.logoDarkUrl}
-                      alt={marca.nome}
-                      className="hidden h-auto max-h-14 w-auto max-w-[12rem] object-contain dark:block"
-                    />
-                  ) : null}
+                  <div
+                    className={
+                      marca.logoDarkUrl
+                        ? "rounded-md"
+                        : "rounded-md dark:bg-white dark:px-3 dark:py-2 dark:shadow-sm"
+                    }
+                  >
+                    {marca.logoUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        data-testid="logo-da-fachada"
+                        src={marca.logoUrl}
+                        alt={marca.nome}
+                        className={
+                          marca.logoDarkUrl
+                            ? "h-auto max-h-14 w-auto max-w-[12rem] object-contain dark:hidden"
+                            : "h-auto max-h-14 w-auto max-w-[12rem] object-contain"
+                        }
+                      />
+                    ) : (
+                      <span className="dark:hidden">{marca.nome}</span>
+                    )}
+                    {marca.logoDarkUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        data-testid="logo-escuro-da-fachada"
+                        src={marca.logoDarkUrl}
+                        alt={marca.nome}
+                        className="hidden h-auto max-h-14 w-auto max-w-[12rem] object-contain dark:block"
+                      />
+                    ) : null}
+                  </div>
                 </div>
-              </div>
-            ) : marcaEhADoProduto({ name: marca.nome, logoUrl: null }) ? (
-              <div className="flex justify-center lg:justify-start">
-                <LogotipoDoProduto nome={marca.nome} className="h-10 w-auto" />
-              </div>
-            ) : null}
-          </header>
-          <main className="flex flex-1 items-center justify-center px-6 py-8 lg:px-10">
-            <div className="w-full max-w-[25rem]">{children}</div>
-          </main>
+              ) : marcaEhADoProduto({ name: marca.nome, logoUrl: null }) ? (
+                <div className="flex justify-center lg:justify-start">
+                  <LogotipoDoProduto nome={marca.nome} className="h-10 w-auto" />
+                </div>
+              ) : null}
+            </div>
+
+            {children}
+          </div>
         </div>
         <PainelDeApresentacao idioma={locale} />
       </div>
