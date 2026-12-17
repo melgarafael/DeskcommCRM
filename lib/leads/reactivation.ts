@@ -115,8 +115,9 @@ interface PropostaVencida {
   organization_id: string;
   expires_at: string;
   // `title` NÃO entra: o nome do negócio é dado pessoal e este arquivo só
-  // precisa do contato. Quem mostra o nome o resolve na leitura (#5238).
-  crm_leads: { contact_id: string | null } | null;
+  // precisa do contato. O `status` entra para o vencimento saber se o negócio
+  // ainda está aberto. Quem mostra o nome o resolve na leitura (#5238).
+  crm_leads: { contact_id: string | null; status: string | null } | null;
 }
 
 /**
@@ -193,10 +194,10 @@ export async function venceReativacoes(
 ): Promise<ResultadoDoVencimento> {
   const { data, error } = await admin
     .from("crm_lead_reactivations")
-    // `crm_leads` só pelo `contact_id` (vínculo da atividade). O TÍTULO do
-    // negócio não é lido aqui: ele é dado pessoal e quem o mostra o resolve na
-    // leitura (#5238).
-    .select("id, lead_id, organization_id, expires_at, crm_leads(contact_id)")
+    // `crm_leads` pelo `contact_id` (vínculo da atividade) e pelo `status`
+    // (só negócio ainda aberto gera aviso). O TÍTULO do negócio não é lido
+    // aqui: ele é dado pessoal e quem o mostra o resolve na leitura (#5238).
+    .select("id, lead_id, organization_id, expires_at, crm_leads(contact_id, status)")
     .eq("organization_id", organizationId)
     .eq("status", "pending")
     .lt("expires_at", now.toISOString());
@@ -218,6 +219,19 @@ export async function venceReativacoes(
       .eq("status", "pending"); // não atropela quem decidiu no mesmo instante
     if (upErr) continue;
     r.vencidas += 1;
+
+    // ⛔ NEGÓCIO JÁ FECHADO NÃO É NEGÓCIO PARADO. Proposta vencida de negócio
+    // que saiu de `open` (ganho, perdido — inclusive pela transferência entre
+    // funis com `moved_to_another_pipeline`) é encerrada em silêncio: sem
+    // `reactivation_expired` e sem item na Central. O aviso só existe para o
+    // negócio que ainda está de pé; alarmar sobre card já fechado ensina o
+    // operador a ignorar o aviso que precisa ser ouvido.
+    //
+    // O status continua `expired` porque o CHECK da tabela só aceita
+    // pending/accepted/dismissed/expired: um status próprio (`cancelled`)
+    // exigiria alargar o CHECK numa migration, fora desta fatia.
+    if (p.crm_leads?.status !== "open") continue;
+
     expiradas.push(p);
 
     const atividade = await emitLeadActivity(admin, {
@@ -245,7 +259,7 @@ export async function venceReativacoes(
     }
   }
 
-  if (r.vencidas > 0) {
+  if (expiradas.length > 0) {
     // UM item para o lote, não um por proposta: cinquenta avisos idênticos são
     // o mesmo ruído de cinquenta itens do acervo. E reusa o item aberto se já
     // houver — item que se duplica ao reprocessar é a praga que ele evita.
