@@ -122,16 +122,24 @@ function banco(cenario: Cenario = {}) {
   return {
     from(tabela: string) {
       if (tabela === "messages") {
+        // `.in("sent_via", …)` é a leitura da resposta de GENTE (guarda 3, #4797):
+        // ninguém da equipe respondeu, então o cliente está esperando.
+        let soDeGente = false;
         const cadeia = {
           select: () => cadeia,
           eq: (coluna: string, valor: unknown) => {
             if (coluna === "direction") direcao = String(valor);
             return cadeia;
           },
+          in: () => {
+            soDeGente = true;
+            return cadeia;
+          },
           order: () => cadeia,
           limit: () => {
-            const dados =
-              direcao === "outbound"
+            const dados = soDeGente
+              ? []
+              : direcao === "outbound"
                 ? [{ metadata: null, created_at: new Date().toISOString(), status: "sent" }]
                 : null;
             return Object.assign(Promise.resolve({ data: dados, error: null }), {
@@ -152,10 +160,26 @@ function banco(cenario: Cenario = {}) {
       }
 
       if (tabela === "conversations") {
+        // A guarda 3 (#4797) lê `last_inbound_at` antes da frase: aqui ela sempre
+        // vê um cliente esperando, porque este arquivo mede QUAL frase sai, não SE
+        // sai. As falhas do cenário valem só para a leitura da frase.
+        let colunas = "";
         const cadeia = {
-          select: () => cadeia,
+          select: (lista: string) => {
+            colunas = lista;
+            return cadeia;
+          },
           eq: () => cadeia,
           maybeSingle: async () => {
+            if (colunas.includes("last_inbound_at")) {
+              return {
+                data: {
+                  last_inbound_at: new Date(Date.now() - 60_000).toISOString(),
+                  channel_session_id: conversa?.channel_session_id ?? null,
+                },
+                error: null,
+              };
+            }
             if (lancarEm === "conversa") throw new Error("conversa explodiu");
             if (erroEm === "conversa") return { data: conversa, error: falha("conversa") };
             return { data: conversa, error: null };

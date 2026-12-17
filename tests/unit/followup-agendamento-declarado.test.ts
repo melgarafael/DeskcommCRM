@@ -60,7 +60,10 @@ const DIR = join(process.cwd(), "lib", "followup");
 const ESCRITORES: Record<string, { agenda: "agora" | "futuro" | "nenhum"; nota: string }> = {
   "enroll.ts": {
     agenda: "agora",
-    nota: "o enrollment nasce vencido — o insert omite next_eval_at e o default now() do banco decide (0147).",
+    nota:
+      "a inscrição INDIVIDUAL nasce vencida — o insert omite next_eval_at e o default now() do banco decide (0147). " +
+      "O lote (#5349) manda `nextEvalAt` FUTURO calculado por `ritmo-do-lote.ts`: agendamento para dias, onde o desvio " +
+      "de milissegundos do relógio do processo é irrelevante.",
   },
   "gatilho-etapa.ts": {
     agenda: "agora",
@@ -146,6 +149,18 @@ const ESCRITORES: Record<string, { agenda: "agora" | "futuro" | "nenhum"; nota: 
   "intervencao.ts": {
     agenda: "futuro",
     nota: "retomada de pausa manual: agenda o restante do adiamento, sempre no futuro.",
+  },
+  "ritmo-do-lote.ts": {
+    agenda: "futuro",
+    nota:
+      "o lote (#5349) agenda o INÍCIO de cada inscrição em dias, dentro da janela do número de saída — " +
+      "intervalo de horas, onde o desvio de milissegundos do relógio do processo não muda a vaga.",
+  },
+  "inscricao-em-lote.ts": {
+    agenda: "futuro",
+    nota:
+      "não é um escritor novo: orquestra `enrollFollowupFlow` (já declarado) e só TRANSPORTA a vaga de " +
+      "`ritmo-do-lote.ts` para o insert e para a resposta. Toda data que produz é futura, por construção.",
   },
   "eventos-legiveis.ts": {
     agenda: "nenhum",

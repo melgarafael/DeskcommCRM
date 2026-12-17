@@ -131,6 +131,7 @@ export async function GET(req: NextRequest): Promise<Response> {
 
   const url = new URL(req.url);
   const qsParsed = contactListQuerySchema.safeParse({
+    ids: url.searchParams.getAll("id"),
     search: url.searchParams.get("search") ?? undefined,
     // `getAll` (#1274): a repetição na URL soe viva pelo `getAll`. Um `get` leria
     // so a primeira e a tela mostraria uma escolha que a lista ignora.

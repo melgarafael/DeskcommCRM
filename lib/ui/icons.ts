@@ -80,6 +80,8 @@ export {
   SkipForward,
   Copy,
   DownloadSimple,
+  // contato que sai do CRM para a agenda do celular (#5011)
+  AddressBook,
   Archive,
   // origem de uma captação de formulário (página, IP, link para o lead)
   Globe,
@@ -110,6 +112,7 @@ export {
   InstagramLogo,
   MessengerLogo,
   TelegramLogo,
+  ChatText,
   TiktokLogo,
   Phone,
   PhoneIncoming,
@@ -127,6 +130,7 @@ export {
   LockOpen,
   Receipt,
   Tag,
+  ToggleLeft,
   Question,
   Keyboard,
   // followup flow builder (Task 6.2)

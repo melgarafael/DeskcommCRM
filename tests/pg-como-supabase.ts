@@ -18,7 +18,7 @@
  *    organizações é medido pelos invariantes que usam papel restrito — não aqui.
  * 2. **Rede.** Timeout, retry e erro de transporte não existem neste caminho.
  * 3. **A superfície inteira do PostgREST.** Só o que está implementado abaixo:
- *    `select/insert` com `eq`, `order`, `limit`, `maybeSingle`, `single` e
+ *    `select/insert` com `eq`, `or`, `order`, `limit`, `maybeSingle`, `single` e
  *    embed to-one (`alias:coluna_fk(colunas)`, e o reverso 1:1 `tabela(colunas)`,
  *    traduzidos para subquery). Um
  *    método não implementado **estoura** em vez de ser ignorado em silêncio —
@@ -83,11 +83,41 @@ function listaDoPostgrest(bruto: unknown): string[] {
   return fatiarNoTopo(dentro).map((v) => v.trim().replace(/^"(.*)"$/, "$1"));
 }
 
+/**
+ * Coluna do PostgREST: nome simples ou caminho JSON (`metadata->a->>b`).
+ *
+ * Nasceu pelo #5925, que lê e trava a pausa por `metadata->ia_retomada->>em`.
+ * O PostgREST aceita o caminho; aqui ele virava UM identificador entre aspas,
+ * e o Postgres respondia `column ... does not exist`. Chave só de dígitos é
+ * índice de array, como no PostgREST (`->>0`).
+ */
+function colunaSql(coluna: string): string {
+  const [base, ...resto] = coluna.trim().split(/(->>?)/);
+  let sql = `"${base}"`;
+  for (let i = 0; i < resto.length; i += 2) {
+    const chave = resto[i + 1] ?? "";
+    if (!/^[A-Za-z0-9_]+$/.test(chave)) return naoImplementado(`caminho JSON '${coluna}'`);
+    sql += `${resto[i]}${/^\d+$/.test(chave) ? chave : `'${chave}'`}`;
+  }
+  return sql;
+}
+
+/**
+ * Item de projeção — `coluna`, `alias:coluna` ou `alias:metadata->a->>b`.
+ * Sem alias, o caminho JSON se chama pela última chave, como no PostgREST.
+ */
+function itemDeProjecaoSql(pedaco: string): string {
+  const m = /^\s*(?:([A-Za-z0-9_]+)\s*:)?\s*(.+?)\s*$/.exec(pedaco)!;
+  const caminho = m[2]!;
+  const nome = m[1] ?? caminho.split(/->>?/).pop()!;
+  return nome === caminho ? colunaSql(caminho) : `${colunaSql(caminho)} as "${nome}"`;
+}
+
 /** Aspas em cada coluna: `slug`, `position` e afins são palavras vivas no SQL. */
 function colunasSql(colunas: string): string {
   if (colunas.trim() === "*") return "*";
   return fatiarNoTopo(colunas)
-    .map((c) => `"${c.trim()}"`)
+    .map(itemDeProjecaoSql)
     .join(", ");
 }
 
@@ -201,7 +231,7 @@ function projecaoSql(
   const sql = fatiarNoTopo(colunas)
     .map((pedaco) => {
       const embed = lerEmbed(pedaco);
-      if (!embed) return `"${pedaco.trim()}"`;
+      if (!embed) return itemDeProjecaoSql(pedaco);
       temEmbed = true;
       return embedSql(embed, aliasExterno, fkReversa);
     })
@@ -221,7 +251,8 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
   private filtros: Array<[string, string, unknown]> = [];
   private ordem: { coluna: string; asc: boolean } | null = null;
   private teto: number | null = null;
-  private ou: ReturnType<typeof ouTemporal> | null = null;
+  /** Uma cláusula por `.or()` — o PostgREST conjunta chamadas seguidas com AND. */
+  private ous: Array<ReturnType<typeof ouTemporal>> = [];
   private fkReversa: ReadonlyMap<string, string> = new Map();
 
   constructor(
@@ -236,7 +267,7 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
     return this;
   }
 
-  or(expressao: string): this { this.ou = ouTemporal(expressao); return this; }
+  or(expressao: string): this { this.ous.push(ouTemporal(expressao)); return this; }
 
   /**
    * `is` — a coluna contra `null`/`true`/`false`.
@@ -348,18 +379,18 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
     const valores: unknown[] = [];
     const onde = this.filtros.map(([op, c, v]) => {
       // `is` não gasta placeholder: a palavra entra inline.
-      if (op === "is") return `"${c}" is ${literalDeIs(v)}`;
-      if (op === "is not") return `"${c}" is not ${literalDeIs(v)}`;
+      if (op === "is") return `${colunaSql(c)} is ${literalDeIs(v)}`;
+      if (op === "is not") return `${colunaSql(c)} is not ${literalDeIs(v)}`;
       valores.push(v);
       // `= any` recebe o array inteiro num placeholder só; os demais operadores
       // são infixos comuns.
-      if (op === "= any") return `"${c}" = any($${valores.length})`;
-      if (op === "not = any") return `not ("${c}" = any($${valores.length}))`;
-      return `"${c}" ${op} $${valores.length}`;
+      if (op === "= any") return `${colunaSql(c)} = any($${valores.length})`;
+      if (op === "not = any") return `not (${colunaSql(c)} = any($${valores.length}))`;
+      return `${colunaSql(c)} ${op} $${valores.length}`;
     });
-    if (this.ou) {
-      valores.push(this.ou.valor);
-      onde.push(`("${this.ou.coluna}" is null or "${this.ou.coluna}" ${this.ou.operador} $${valores.length})`);
+    for (const ou of this.ous) {
+      valores.push(ou.valor);
+      onde.push(`("${ou.coluna}" is null or "${ou.coluna}" ${ou.operador} $${valores.length})`);
     }
     const projecao = projecaoSql(this.colunas, "linha", this.fkReversa);
     let texto = `select ${contagem ? "count(*)::int as quantidade" : projecao.sql} from public."${this.tabela}"`;
@@ -519,7 +550,8 @@ class AtualizacaoPg<T> implements PromiseLike<RespostaFalsa<unknown>> {
   /** [operador, coluna, valor] — mesmo contrato do `ConsultaPg`. */
   private filtros: Array<[string, string, unknown]> = [];
   private colunasDeVolta: string | null = null;
-  private ou: ReturnType<typeof ouTemporal> | null = null;
+  /** Uma cláusula por `.or()` — o PostgREST conjunta chamadas seguidas com AND. */
+  private ous: Array<ReturnType<typeof ouTemporal>> = [];
 
   constructor(
     private readonly pool: pg.Pool,
@@ -533,7 +565,7 @@ class AtualizacaoPg<T> implements PromiseLike<RespostaFalsa<unknown>> {
   }
 
   lte(coluna: string, valor: unknown): this { this.filtros.push(["<=", coluna, valor]); return this; }
-  or(expressao: string): this { this.ou = ouTemporal(expressao); return this; }
+  or(expressao: string): this { this.ous.push(ouTemporal(expressao)); return this; }
 
   /**
    * `.is()` na ESCRITA — o caminho que motivou a peça.
@@ -578,15 +610,15 @@ class AtualizacaoPg<T> implements PromiseLike<RespostaFalsa<unknown>> {
     const sets = Object.keys(this.patch).map((k, i) => `"${k}" = $${i + 1}`);
     const onde = this.filtros.map(([op, c, v]) => {
       // `is` não gasta placeholder: a palavra entra inline.
-      if (op === "is") return `"${c}" is ${literalDeIs(v)}`;
-      if (op === "is not") return `"${c}" is not ${literalDeIs(v)}`;
+      if (op === "is") return `${colunaSql(c)} is ${literalDeIs(v)}`;
+      if (op === "is not") return `${colunaSql(c)} is not ${literalDeIs(v)}`;
       valores.push(v);
-      if (op === "not = any") return `not ("${c}" = any($${valores.length}))`;
-      return `"${c}" ${op} $${valores.length}`;
+      if (op === "not = any") return `not (${colunaSql(c)} = any($${valores.length}))`;
+      return `${colunaSql(c)} ${op} $${valores.length}`;
     });
-    if (this.ou) {
-      valores.push(this.ou.valor);
-      onde.push(`("${this.ou.coluna}" is null or "${this.ou.coluna}" ${this.ou.operador} $${valores.length})`);
+    for (const ou of this.ous) {
+      valores.push(ou.valor);
+      onde.push(`("${ou.coluna}" is null or "${ou.coluna}" ${ou.operador} $${valores.length})`);
     }
     let texto = `update public."${this.tabela}" set ${sets.join(", ")}`;
     if (onde.length > 0) texto += ` where ${onde.join(" and ")}`;
@@ -655,9 +687,25 @@ async function chamarRpc(
   args: Record<string, unknown>,
 ): Promise<RespostaFalsa<unknown>> {
   const chaves = Object.keys(args);
+  // Lista vai como array do Postgres (`text[]`, `uuid[]`), MENOS onde a função
+  // pede `jsonb`: lá o PostgREST manda JSON, e `[]` como array do Postgres vira
+  // `'{}'::jsonb` — um objeto. `fn_conversation_patch` recusa isso (#6122).
+  const jsonb = new Set<string>();
+  if (chaves.some((k) => Array.isArray(args[k]))) {
+    const { rows } = await pool.query<{ nome: string }>(
+      `select a.nome
+         from pg_catalog.pg_proc p,
+              unnest(p.proargnames, coalesce(p.proallargtypes, p.proargtypes::oid[])) as a(nome, tipo)
+        where p.pronamespace = 'public'::regnamespace and p.proname = $1
+          and a.tipo in ('jsonb'::regtype, 'json'::regtype)`,
+      [nome],
+    );
+    for (const r of rows) jsonb.add(r.nome);
+  }
   const valores = chaves.map((k) => {
     const v = args[k];
-    return v !== null && typeof v === "object" && !Array.isArray(v) ? JSON.stringify(v) : v;
+    if (Array.isArray(v)) return jsonb.has(k) ? JSON.stringify(v) : v;
+    return v !== null && typeof v === "object" ? JSON.stringify(v) : v;
   });
   const nomeados = chaves.map((k, i) => `${k} => $${i + 1}`).join(", ");
   try {

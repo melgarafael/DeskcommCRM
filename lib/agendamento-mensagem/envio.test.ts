@@ -67,6 +67,9 @@ function admin() {
         };
         return query;
       }
+      if (table === "mensagens_agendadas_envios") {
+        return { insert: async () => ({ error: null }) };
+      }
       if (table !== "mensagens_agendadas") throw new Error(`Unexpected table: ${table}`);
       let patch: Record<string, unknown> | null = null;
       const filters: Record<string, unknown> = {};
@@ -141,6 +144,27 @@ beforeEach(() => {
 
 afterEach(() => vi.useRealTimers());
 
+describe("daily messages when Santiago skips midnight", () => {
+  it.each([
+    // The old conversion put September 6 at 23:30 on September 5. Do not send it again at 01:30.
+    ["2026-09-06T03:30:00+00:00", "2026-09-07T03:30:00.000Z"],
+    // A delayed September 5 send processed at the same instant must keep September 6.
+    ["2026-09-05T04:30:00+00:00", "2026-09-06T04:30:00.000Z"],
+  ])("advances from the stored occurrence %s to %s", async (scheduledAt, next) => {
+    vi.setSystemTime(new Date("2026-09-06T03:30:00Z"));
+    Object.assign(appointment, {
+      tz: "America/Santiago",
+      inicio_local: "2026-09-05T00:30",
+      recorrencia: "diaria",
+      scheduled_at: scheduledAt,
+    });
+
+    expect((await tick()).status).toBe(200);
+    expect(sendMessageHandler).toHaveBeenCalledOnce();
+    expect(appointment).toMatchObject({ status: "agendada", scheduled_at: next });
+  });
+});
+
 describe("scheduled messages and connection lookup failures", () => {
   it.each(["cancelar", "esperar"])(
     "keeps %s pending on a failed lookup and dispatches after recovery",
@@ -203,5 +227,62 @@ describe("scheduled messages and connection lookup failures", () => {
     expect((await tick()).status).toBe(403);
     expect(createAdminClient).not.toHaveBeenCalled();
     expect(updates).toEqual([]);
+  });
+});
+
+describe("a mensagem agendada com anexo (#5980)", () => {
+  /** O input que chegou ao handler no último envio. */
+  function entradaDoHandler() {
+    return vi.mocked(sendMessageHandler).mock.calls[0]![2];
+  }
+
+  it("manda o caminho gravado e o tipo que sai do mime, sem segundo caminho de envio", async () => {
+    appointment.media_storage_path = "org-1/conv-1/out-abc.pdf";
+    appointment.media_filename = "orcamento.pdf";
+    appointment.media_mime = "application/pdf";
+    appointment.media_size_bytes = 1200;
+    appointment.body = "Segue o orçamento.";
+
+    expect((await tick()).status).toBe(200);
+
+    expect(entradaDoHandler()).toMatchObject({
+      type: "document",
+      body: "Segue o orçamento.",
+      media_storage_path: "org-1/conv-1/out-abc.pdf",
+      media_filename: "orcamento.pdf",
+      media_mime: "application/pdf",
+      media_size_bytes: 1200,
+    });
+    expect(appointment).toMatchObject({ status: "encaminhada" });
+  });
+
+  it("a imagem sai como imagem, e a legenda vazia NÃO vira corpo vazio", async () => {
+    appointment.media_storage_path = "org-1/conv-1/out-def.png";
+    appointment.media_mime = "image/png";
+    appointment.body = "";
+
+    await tick();
+
+    const entrada = entradaDoHandler();
+    expect(entrada.type).toBe("image");
+    expect(entrada).not.toHaveProperty("body");
+    expect(entrada.media_storage_path).toBe("org-1/conv-1/out-def.png");
+  });
+
+  it("mime fora da allowlist sai como documento em vez de virar texto", async () => {
+    appointment.media_storage_path = "org-1/conv-1/out-ghi.bin";
+    appointment.media_mime = "application/x-inexistente";
+    appointment.body = "";
+
+    await tick();
+
+    expect(entradaDoHandler().type).toBe("document");
+  });
+
+  it("sem anexo continua sendo texto, com o corpo inteiro", async () => {
+    await tick();
+
+    expect(entradaDoHandler()).toMatchObject({ type: "text", body: "Scheduled text" });
+    expect(entradaDoHandler()).not.toHaveProperty("media_storage_path");
   });
 });

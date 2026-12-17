@@ -26,6 +26,7 @@ import { registerAction } from "@/lib/automation/actions";
 import type { ActionCtx, ActionResultDetail } from "@/lib/automation/types";
 import { assertDestinoResolvidoSeguro } from "@/lib/automation/outbound-ip";
 import { assertSafeOutboundUrl } from "@/lib/automation/outbound-url";
+import { itensDoNegocio } from "@/lib/automation/itens-do-negocio";
 import { mensagemDeErro } from "@/lib/automation/actions/erro-legivel";
 import { decryptWebhookSecret } from "@/lib/webhooks/secrets";
 import { nomesDosAtendentesCom } from "@/lib/users/nome-do-atendente";
@@ -331,6 +332,19 @@ function payloadPublico(
   );
 }
 
+/**
+ * O negócio do evento para a leitura dos itens do ganho (#5726): o objeto
+ * hidratado pelo motor é a fonte; o payload e o `entity_id` cobrem a fixture e
+ * o Reenviar.
+ */
+function leadIdDoEvento(ctx: ActionCtx): string | null {
+  const lead = ctx.context.lead as Record<string, unknown> | undefined;
+  if (typeof lead?.id === "string" && lead.id) return lead.id;
+  const doPayload = ctx.event.payload?.lead_id;
+  if (typeof doPayload === "string" && doPayload) return doPayload;
+  return typeof ctx.event.entity_id === "string" && ctx.event.entity_id ? ctx.event.entity_id : null;
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
@@ -473,6 +487,13 @@ export async function executeCallWebhook(
   // O contato público + `attribution` (#5152): a origem sai curada, da própria
   // row, e `source_metadata` cru continua fora do envelope.
   const contactPublic = contatoPublico(ctx.context.contact);
+  // Os itens do pedido só no negócio ganho (#5726): a venda ligada ao negócio
+  // (`sale_items` via `crm_lead_links`) sai em `data.items`, com projeção
+  // pública. Sem venda, sem item ou falha de leitura, a chave nem nasce.
+  const items =
+    ctx.event.event_type === "lead.won"
+      ? await itensDoNegocio(ctx.admin, ctx.organizationId, leadIdDoEvento(ctx))
+      : undefined;
   const ownerPublic = await responsavelPublico(ctx, config);
   const compromissoPublic = localDoCompromisso(ctx.context.appointment);
   const entrega = idDaEntrega(ctx.event.id, ctx.ruleId, ctx.actionIndex ?? 0, ctx.ruleActions ?? []);
@@ -485,6 +506,7 @@ export async function executeCallWebhook(
       ...payloadPublico(ctx.event.event_type, ctx.event.payload ?? {}),
       ...(leadPublic ? { lead: leadPublic } : {}),
       ...(contactPublic ? { contact: contactPublic } : {}),
+      ...(items ? { items } : {}),
       ...(compromissoPublic ?? {}),
       // Só com `include_owner: true` (#1612) — ver `responsavelPublico`.
       ...(ownerPublic ? { owner: ownerPublic } : {}),

@@ -13,11 +13,13 @@
  * do produto (ou de quem abriu o DevTools), então valor desconhecido, JSON
  * quebrado e storage bloqueado caem todos na ordem padrão.
  */
-import { ORDEM_PADRAO, type CriterioDeOrdenacao } from "./tabela-de-campanhas";
+import {
+  ehCriterioDeOrdenacao,
+  ORDEM_PADRAO,
+  type CriterioDeOrdenacao,
+} from "./tabela-de-campanhas";
 
 export const CHAVE_DA_ORDEM = "meta-ads:ordem-das-campanhas:v1";
-
-const CRITERIOS: readonly CriterioDeOrdenacao[] = ["mais_recentes", "mais_antigas", "status"];
 
 type Armazenamento = Pick<Storage, "getItem" | "setItem">;
 
@@ -35,11 +37,9 @@ export function armazenamentoLocal(): Armazenamento | null {
   }
 }
 
-/** Só os três critérios que a tabela sabe ordenar; o resto vira o padrão. */
+/** Só os critérios que a tabela sabe ordenar; o resto vira o padrão. */
 export function criterioLembrado(valor: unknown): CriterioDeOrdenacao {
-  return typeof valor === "string" && (CRITERIOS as readonly string[]).includes(valor)
-    ? (valor as CriterioDeOrdenacao)
-    : ORDEM_PADRAO;
+  return ehCriterioDeOrdenacao(valor) ? valor : ORDEM_PADRAO;
 }
 
 /** O critério lembrado, ou `ORDEM_PADRAO` quando não há memória legível. */

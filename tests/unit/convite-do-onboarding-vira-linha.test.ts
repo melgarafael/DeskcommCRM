@@ -86,7 +86,14 @@ vi.mock("@/lib/branding/saida", () => ({
   // `estruturaDeEmail` (a casca do e-mail) lê os neutros DESTE módulo; sem eles
   // o envio estoura e o caso "com e-mail configurado" mediria o dublê, não a
   // action.
-  NEUTROS_DE_SAIDA: { texto: "#111111", suave: "#666666", fundo: "#f5f5f5", linha: "#dddddd" },
+  NEUTROS_DE_SAIDA: {
+    texto: "#111111",
+    suave: "#666666",
+    secundario: "#666666",
+    fundo: "#f5f5f5",
+    superficie: "#ffffff",
+    linha: "#dddddd",
+  },
   marcaDaSaida: async () => ({
     nome: "Marca",
     logoUrl: null,
@@ -109,6 +116,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => clienteFalso
 vi.mock("@/lib/auth/server", () => ({
   loadAuthUser: async () => USUARIO_DO_DUBLÊ,
   resolveActiveOrg: async () => estado.orgDoOnboarding,
+  mfaEmDivida: async () => false,
 }));
 vi.mock("@/lib/auth/require-role", () => ({
   requireRole: async () => ({ ok: true, user: USUARIO_DO_DUBLÊ, org: estado.orgDaLeitura }),
@@ -333,7 +341,12 @@ describe("convite do onboarding vira linha em team_invites", () => {
     // A aba Membros (leitura) mostra o convite pendente com link copiável.
     const membros = await abaMembros();
     expect(membros).toHaveLength(1);
-    expect(membros[0]).toMatchObject({ id: linha.id, email: EMAIL, role: "agent", status: "pendente" });
+    expect(membros[0]).toMatchObject({
+      id: linha.id,
+      email: EMAIL,
+      role: "agent",
+      status: "pendente",
+    });
     expect(membros[0]?.accept_url).toContain("/team/accept-invite/");
   });
 

@@ -43,7 +43,8 @@ import { Switch } from "@/components/ui/switch";
 import { useT } from "@/hooks/i18n/useT";
 import {
   ROTULO_DO_MODULO,
-  moverModulo,
+  moverModuloOferecido,
+  modulosDisponiveis,
   modulosPadrao,
   type ModuloDaLateral,
 } from "@/lib/inbox/modulos-da-lateral";
@@ -56,7 +57,14 @@ interface Props {
   modulos: ModuloDaLateral[];
   /** Chamado com o que o servidor gravou — o que a lateral deve desenhar. */
   onSalvos: (modulos: ModuloDaLateral[]) => void;
+  /**
+   * As capacidades da organização (`capacidades_ligadas`). Bloco de módulo
+   * opcional sem a sua capacidade não é oferecido; sem a lista, nenhum é.
+   */
+  capacidades?: readonly string[];
 }
+
+const NENHUMA_CAPACIDADE: readonly string[] = [];
 
 const MENSAGEM_DO_ERRO: Record<ErroDosModulosDaLateral, string> = {
   sessao: "Sua sessão expirou. Entre novamente para salvar a lateral.",
@@ -65,9 +73,11 @@ const MENSAGEM_DO_ERRO: Record<ErroDosModulosDaLateral, string> = {
   falha: "Não foi possível salvar a lateral. Tente novamente.",
 };
 
-export function DialogoDosModulos({ modulos, onSalvos }: Props) {
+export function DialogoDosModulos({ modulos, onSalvos, capacidades = NENHUMA_CAPACIDADE }: Props) {
   const t = useT();
   const [aberto, setAberto] = useState(false);
+  // O rascunho é a lista INTEIRA (é ela que se grava); a tela desenha só o que
+  // esta empresa vê — bloco de módulo opcional desligado fica fora, no lugar dele.
   const [rascunho, setRascunho] = useState<ModuloDaLateral[]>(modulos);
   const [salvando, setSalvando] = useState(false);
 
@@ -87,8 +97,8 @@ export function DialogoDosModulos({ modulos, onSalvos }: Props) {
   }, []);
 
   const mover = useCallback((de: number, para: number) => {
-    setRascunho((atual) => moverModulo(atual, de, para));
-  }, []);
+    setRascunho((atual) => moverModuloOferecido(atual, capacidades, de, para));
+  }, [capacidades]);
 
   const aoSoltar = useCallback((resultado: DropResult) => {
     if (!resultado.destination) return;
@@ -114,7 +124,8 @@ export function DialogoDosModulos({ modulos, onSalvos }: Props) {
     }
   }, [onSalvos, rascunho, t]);
 
-  const escondidos = rascunho.filter((m) => !m.visivel).length;
+  const oferecidos = modulosDisponiveis(rascunho, capacidades);
+  const escondidos = oferecidos.filter((m) => !m.visivel).length;
 
   return (
     <Dialog open={aberto} onOpenChange={aoMudarAbertura}>
@@ -142,7 +153,7 @@ export function DialogoDosModulos({ modulos, onSalvos }: Props) {
           <Droppable droppableId="modulos-da-lateral">
             {(provido) => (
               <ul ref={provido.innerRef} {...provido.droppableProps} className="space-y-1.5">
-                {rascunho.map((modulo, indice) => (
+                {oferecidos.map((modulo, indice) => (
                   <Draggable key={modulo.id} draggableId={modulo.id} index={indice}>
                     {(arrastavel) => (
                       <li
@@ -174,7 +185,7 @@ export function DialogoDosModulos({ modulos, onSalvos }: Props) {
                         <button
                           type="button"
                           aria-label={`${t("Mover para baixo")} · ${t(ROTULO_DO_MODULO[modulo.id])}`}
-                          disabled={indice === rascunho.length - 1}
+                          disabled={indice === oferecidos.length - 1}
                           onClick={() => mover(indice, indice + 1)}
                           className="h-6 w-6 rounded-md text-xs text-muted-foreground hover:bg-surface disabled:opacity-40"
                         >

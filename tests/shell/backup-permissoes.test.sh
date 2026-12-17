@@ -153,9 +153,16 @@ echo "scripts/backup-db.sh chamado com umask 022:"
 mkdir -p "$WORK/bin-pg"
 cat > "$WORK/bin-pg/pg_dump" <<'STUB'
 #!/usr/bin/env bash
-for a in "$@"; do case "$a" in --file=*) echo "-- dump" > "${a#--file=}" ;; esac; done
+for a in "$@"; do
+  case "$a" in --file=*) printf '%s\n' "${TEST_DUMP_CONTENT:--- dump}" > "${a#--file=}" ;; esac
+done
+exit "${TEST_DUMP_STATUS:-0}"
 STUB
-chmod +x "$WORK/bin-pg/pg_dump"
+cat > "$WORK/bin-pg/date" <<'STUB'
+#!/usr/bin/env bash
+echo '20261205T010203Z'
+STUB
+chmod +x "$WORK/bin-pg/pg_dump" "$WORK/bin-pg/date"
 ( umask 022; PATH="$WORK/bin-pg:$PATH" SUPABASE_DB_URL="postgresql://postgres:x@localhost:5432/postgres" \
     bash "$ROOT/scripts/backup-db.sh" "$WORK/dumps" ) > "$WORK/saida-db.txt" 2>&1; rc=$?
 check "o backup termina bem" test "$rc" -eq 0
@@ -163,6 +170,14 @@ check "o backup termina bem" test "$rc" -eq 0
 check "a pasta nova é 700" modo_e "$WORK/dumps" 700
 arq="$(ls "$WORK"/dumps/deskcomm-*.dump 2>/dev/null | head -1 || true)"
 if [ -n "$arq" ]; then check "o dump é 600" modo_e "$arq" 600; else check "deskcomm-*.dump existe" false; fi
+
+# Simulate a retry within the same second that fails after writing part of its output.
+PATH="$WORK/bin-pg:$PATH" SUPABASE_DB_URL="postgresql://localhost/example" \
+  TEST_DUMP_CONTENT="incomplete" TEST_DUMP_STATUS=7 \
+  bash "$ROOT/scripts/backup-db.sh" "$WORK/dumps" > "$WORK/retry.log" 2>&1
+check "the backup propagates pg_dump's failure" test "$?" -eq 7
+check "a failed retry preserves the completed archive" grep -Fxq -- "-- dump" "$arq"
+check "no temporary archive remains after failure" test "$(find "$WORK/dumps" -type f | wc -l)" -eq 1
 
 [ "$FAILS" -eq 0 ] || { echo "✖ $FAILS falha(s)" >&2; exit 1; }
 echo 'ok: backup.sh e backup-db.sh guardam banco, sessão do WhatsApp e anexos só para o dono, qualquer que seja o umask'

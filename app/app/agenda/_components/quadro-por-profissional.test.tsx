@@ -186,6 +186,14 @@ vi.mock("@/components/agenda/PainelDeMarcacao", () => ({
 
 const ANA: Pessoa = { id: "ana", nome: "Ana Prado", trilha: 1 };
 const BRUNO: Pessoa = { id: "bruno", nome: "Bruno Lima", trilha: 2 };
+/**
+ * A EQUIPE INTEIRA da organização (#5291): dois consultores técnicos e três
+ * colegas que não atendem serviço nenhum — é a oficina da issue, com vendedor,
+ * gerente e administrador na mesma lista de `/api/v1/agenda/pessoas`.
+ */
+const CARLA: Pessoa = { id: "carla", nome: "Carla Souza", trilha: 3 };
+const DORA: Pessoa = { id: "dora", nome: "Dora Reis", trilha: 4 };
+const EDU: Pessoa = { id: "edu", nome: "Edu Alves", trilha: 5 };
 
 const TIPOS = [
   {
@@ -199,6 +207,15 @@ const TIPOS = [
     localDetalhes: null,
   },
 ];
+
+/**
+ * O tipo como a tela o recebe do servidor. `profissionais` é a lista de
+ * `calendar_service_professionals` — quem está HABILITADO no tipo (#5291).
+ * Opcional aqui de propósito: um tipo sem ninguém configurado (o caso de toda
+ * organização legada) chega sem a chave, e a tela tem de continuar desenhando
+ * todo mundo em vez de um quadro vazio.
+ */
+type TipoDaTela = (typeof TIPOS)[number] & { profissionais?: string[] };
 
 const AGENDAMENTOS: Agendamento[] = [
   {
@@ -225,20 +242,27 @@ function montar({
   pessoas = [ANA, BRUNO],
   agendamentos = AGENDAMENTOS,
   podeMarcar = true,
+  tipos = TIPOS,
 }: {
   pessoas?: Pessoa[];
   agendamentos?: Agendamento[];
   podeMarcar?: boolean;
+  tipos?: TipoDaTela[];
 } = {}) {
   estado.pessoas = pessoas.map((p) => ({ id: p.id, nome: p.nome, trilha: p.trilha }));
   estado.vivos = agendamentos;
   const cliente = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  return render(arvore(cliente, agendamentos, podeMarcar));
+  return render(arvore(cliente, agendamentos, podeMarcar, tipos));
 }
 
-function arvore(cliente: QueryClient, agendamentos: Agendamento[], podeMarcar: boolean) {
+function arvore(
+  cliente: QueryClient,
+  agendamentos: Agendamento[],
+  podeMarcar: boolean,
+  tipos: TipoDaTela[] = TIPOS,
+) {
   return (
     <QueryClientProvider client={cliente}>
       <AgendaClient
@@ -248,7 +272,7 @@ function arvore(cliente: QueryClient, agendamentos: Agendamento[], podeMarcar: b
         usuarioId="u-eu"
         googleConfigurado={false}
         faltaNoGoogle={[]}
-        tiposIniciais={TIPOS}
+        tiposIniciais={tipos}
         agendamentosIniciais={agendamentos}
         podeMarcar={podeMarcar}
       />
@@ -402,5 +426,109 @@ describe("Quadro por profissional — a permissão é a da área", () => {
     const livre = screen.getByTestId("celula-ana-16:00");
     expect(livre.getAttribute("data-livre")).toBe("true");
     expect((livre as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+/**
+ * O QUADRO SÓ COM QUEM ATENDE O TIPO ESCOLHIDO (#5291).
+ *
+ * A lista de pessoas da agenda é a da ORGANIZAÇÃO inteira (`/api/v1/agenda/pessoas`):
+ * numa empresa com vendas e pós-venda juntos no mesmo CNPJ, o quadro da oficina
+ * abria com as linhas do vendedor, do gerente e do administrador — gente que não
+ * tem agenda de serviço. Quem atende cada tipo mora em
+ * `calendar_service_professionals`, e é essa lista que passa a mandar quando há
+ * tipo escolhido em "Horários livres de".
+ *
+ * O que NÃO pode mudar: sem tipo, todas as linhas (o comportamento de antes) e
+ * o filtro de pessoas por cima do recorte (isolar a Ana deixa a linha dela).
+ */
+describe("Quadro por profissional — só quem atende o tipo escolhido", () => {
+  const EQUIPE = [ANA, BRUNO, CARLA, DORA, EDU];
+
+  function linhasDesenhadas(): string[] {
+    return screen
+      .getAllByTestId(/^linha-profissional-/)
+      .map((linha) => linha.getAttribute("data-testid") ?? "");
+  }
+
+  it("tipo com 2 habilitados numa equipe de 5 desenha 2 linhas — e não as 5", async () => {
+    montar({
+      pessoas: EQUIPE,
+      tipos: [{ ...TIPOS[0]!, profissionais: [ANA.id, BRUNO.id] }],
+    });
+    await abrirQuadro();
+
+    expect(linhasDesenhadas()).toEqual(["linha-profissional-ana", "linha-profissional-bruno"]);
+    expect(screen.queryByTestId("linha-profissional-carla")).toBeNull();
+    expect(screen.queryByTestId("linha-profissional-dora")).toBeNull();
+    expect(screen.queryByTestId("linha-profissional-edu")).toBeNull();
+  });
+
+  it("sem tipo selecionado, desenha as 5 linhas — o comportamento de hoje", async () => {
+    montar({ pessoas: EQUIPE, tipos: [] });
+    await abrirQuadro();
+
+    expect(linhasDesenhadas()).toHaveLength(EQUIPE.length);
+    for (const pessoa of EQUIPE) {
+      expect(screen.getByTestId(`linha-profissional-${pessoa.id}`)).toBeTruthy();
+    }
+  });
+
+  it("tipo sem ninguém habilitado não vira quadro vazio: segue desenhando todas", async () => {
+    // Organização legada, anterior ao serviço: `calendar_service_professionals`
+    // não tem linha para o tipo. Lista vazia é AUSÊNCIA DE RESTRIÇÃO, não
+    // "ninguém atende" — ler como o contrário apagaria o quadro de quem nunca
+    // configurou nada.
+    montar({ pessoas: EQUIPE, tipos: [{ ...TIPOS[0]!, profissionais: [] }] });
+    await abrirQuadro();
+
+    expect(linhasDesenhadas()).toHaveLength(EQUIPE.length);
+  });
+
+  it("com o recorte do tipo ativo, isolar a Ana deixa só a linha dela", async () => {
+    montar({
+      pessoas: EQUIPE,
+      tipos: [{ ...TIPOS[0]!, profissionais: [ANA.id, BRUNO.id] }],
+    });
+    await abrirQuadro();
+
+    await userEvent.click(screen.getByTestId("botao-pessoa-ana"));
+
+    expect(linhasDesenhadas()).toEqual(["linha-profissional-ana"]);
+  });
+
+  it("com o recorte do tipo ativo, o bloco livre da linha do Bruno ainda abre o painel DELE", async () => {
+    // O #4219 fez a linha mandar na marcação; o recorte novo não pode
+    // devolver o painel ao dono do tipo (que aqui também é o Bruno, então o
+    // que se prende é o `owner_user_id` da consulta e do POST).
+    const corpos: Array<Record<string, unknown>> = [];
+    estado.marcar = (corpo) => corpos.push(corpo);
+
+    montar({
+      pessoas: EQUIPE,
+      tipos: [{ ...TIPOS[0]!, profissionais: [ANA.id, BRUNO.id] }],
+    });
+    await abrirQuadro();
+    estado.consultas = [];
+
+    await userEvent.click(screen.getByTestId("celula-bruno-16:00"));
+
+    expect(screen.getByTestId("painel-responsavel").textContent).toBe("Bruno Lima");
+    const abertas = estado.consultas.filter((c) => c !== null);
+    expect(abertas.length).toBeGreaterThanOrEqual(1);
+    expect(abertas.every((c) => c!.owner_user_id === BRUNO.id)).toBe(true);
+
+    await userEvent.click(screen.getByTestId("painel-confirmar"));
+    expect(corpos[0]!.owner_user_id).toBe(BRUNO.id);
+  });
+
+  it("se o tipo escolhido deixa menos de dois habilitados, 'Quadro' sai do alternador", async () => {
+    // A conta de "dois ou mais" passou a sair da lista FILTRADA: com um
+    // consultor só habilitado no tipo, o quadro seria a visão Dia deitada — o
+    // que o doc 307 já recusa.
+    montar({ pessoas: EQUIPE, tipos: [{ ...TIPOS[0]!, profissionais: [ANA.id] }] });
+
+    expect(screen.queryByTestId("visao-quadro")).toBeNull();
+    expect(screen.getByTestId("visao-semana")).toBeTruthy();
   });
 });

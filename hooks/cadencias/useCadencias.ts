@@ -183,7 +183,11 @@ export function useCadencia(id: string) {
           if (timer.current) clearTimeout(timer.current);
           await fila.current;
           pendente.current = {};
-        } else if (!(await descarregar())) return false;
+        } else {
+          // The queue reports only its last write. A failed steps edit can
+          // still be pending after a later rename succeeds.
+          if (!(await descarregar()) || Object.keys(pendente.current).length > 0) return false;
+        }
         const confirmada = await gravar({ status: nova.status });
         if (!confirmada) return false;
         atual.current = linhaParaCadencia(confirmada); setCadencia(atual.current);

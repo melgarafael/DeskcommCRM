@@ -6,7 +6,7 @@
  * consentimento, que mostra o nome que o cliente declarou E o host para onde o
  * código vai. O `client_id` só amarra o código ao mesmo cliente que o pediu.
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { createAdminClient } from "@/lib/supabase/admin";
 
 import { CLIENT_ID } from "./esquemas";
 import { segredoConfere } from "./segredos";
@@ -24,7 +24,7 @@ export interface ClienteOAuth {
 
 const COLUNAS = "id, client_id, nome, redirect_uris, metodo_de_autenticacao, client_secret_hash, ultimo_uso_em";
 
-export async function buscarCliente(admin: SupabaseClient, clientId: string): Promise<ClienteOAuth | null> {
+export async function buscarCliente(admin: ReturnType<typeof createAdminClient>, clientId: string): Promise<ClienteOAuth | null> {
   if (!CLIENT_ID.test(clientId)) return null;
   const { data, error } = await admin
     .from("mcp_oauth_clientes")
@@ -65,7 +65,7 @@ export function credenciaisBasic(cabecalho: string | null): { clientId: string; 
  * registrou.
  */
 export async function autenticarCliente(
-  admin: SupabaseClient,
+  admin: ReturnType<typeof createAdminClient>,
   corpo: { client_id?: string; client_secret?: string },
   authorization: string | null,
 ): Promise<ClienteOAuth | null> {

@@ -8,7 +8,15 @@ import { MODELOS_BASE } from "../modelos/catalogo-base";
 import { lerSecoesEditadas, montarDocumentoDaProposta, type PropostaParaDocumento } from "./documento-da-proposta";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
-const db = {} as never;
+function consultaDoFuso(timezone: string | null) {
+  return {
+    select: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    maybeSingle: async () => ({ data: { timezone }, error: null }),
+  };
+}
+
+const db = { from: () => consultaDoFuso(null) } as never;
 
 /**
  * Um `db` de mentira só para a leitura do NEGÓCIO (#4533): as quatro consultas
@@ -21,9 +29,10 @@ function dbComNegocio(opcoes: {
   etapa?: string | null;
   membro?: { full_name: string | null; whatsapp_e164?: string | null } | null;
   falharNoLead?: boolean;
+  timezone?: string;
 }) {
   return {
-    from: (tabela: string) => ({
+    from: (tabela: string) => tabela === "organizations" ? consultaDoFuso(opcoes.timezone ?? null) : ({
       select: () => ({
         eq: () => ({
           eq: () => ({
@@ -118,6 +127,21 @@ beforeEach(() => {
 });
 
 describe("montarDocumentoDaProposta", () => {
+  it.each([
+    ["America/Sao_Paulo", "2026-12-04T21:30:00-03:00", "2026-12-19"],
+    ["Europe/Lisbon", "2026-10-24T18:30:00+01:00", "2026-11-08"],
+    ["Europe/Lisbon", "2026-10-24T00:30:00+01:00", "2026-11-08"],
+  ])("renders the 15-day validity on the %s calendar", async (timezone, created_at, valid_until) => {
+    const doc = await montarDocumentoDaProposta(
+      dbComNegocio({ timezone }),
+      ORG,
+      proposta({ created_at, valid_until }),
+      null,
+    );
+
+    expect(doc?.secoes.map((secao) => secao.body).join("\n")).toContain("validade de 15 dias");
+  });
+
   it("sem modelo confirmado devolve null e nem consulta o modelo", async () => {
     expect(await montarDocumentoDaProposta(db, ORG, proposta({ template_slug: null }), null)).toBeNull();
     expect(resolverModelo).not.toHaveBeenCalled();

@@ -168,7 +168,11 @@ function corpoDoExecute(ancora: string, fim: string): string {
 
 describe("fiação do gate — a escolha da organização chega ao send_message", () => {
   it("send_message arma pela camada da organização, com padrão desligado", () => {
+    // #5525 — as travas do corpo do modelo moram num ponto só, que o send_message espalha.
     expect(corpoDoExecute("send_message: tool({", "update_lead_state: tool({")).toMatch(
+      /\.\.\.\(await travasDoCorpoDoModelo\(\)\)/,
+    );
+    expect(corpoDoExecute("const travasDoCorpoDoModelo = ", "const outcomes")).toMatch(
       /enforceClinicalClaim:\s*camadaLigada\(camadas\.afirmacao_clinica,\s*false\)/,
     );
   });

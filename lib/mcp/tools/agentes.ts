@@ -400,7 +400,7 @@ const saveDraftShape = {
       provedor: z.enum(PROVIDERS).optional().describe("AI provider. Omit to keep the current one."),
       modelo: z.string().trim().min(1).max(120).optional().describe("Model id, e.g. claude-sonnet-5-5. Must belong to the provider."),
       voz_ligada: z.boolean().optional().describe("Voice replies on/off."),
-      voz_quando: z.enum(QUANDO_VOZ).optional().describe('When to reply by voice: "nunca", "espelhar" (when the customer sends audio), "sempre", "quando_pede".'),
+      voz_quando: z.enum(QUANDO_VOZ).optional().describe('When to reply by voice: "nunca", "espelhar" (when the customer sends audio), "sempre", "quando_pede", "agente_decide" (the model chooses per message with send_message falar=true).'),
       ferramentas_adicionar: z.array(z.string().min(1).max(120)).max(27).optional().describe("Tool ids to give the assistant."),
       ferramentas_remover: z.array(z.string().min(1).max(120)).max(27).optional().describe("Tool ids to take away."),
       palavras_para_humano: z.array(z.string().trim().min(1).max(60)).max(20).optional().describe("Words that hand the chat to a person (replaces the list)."),

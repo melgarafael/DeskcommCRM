@@ -164,6 +164,7 @@ describe("GET /api/v1/attendants/availability", () => {
         "is_available",
         "last_heartbeat_at",
         "name",
+        "online_any_time",
         "present",
         "role",
         "schedule",

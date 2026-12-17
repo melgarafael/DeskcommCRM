@@ -20,7 +20,7 @@
  * rede. Aqui ela é testável sem DOM, no padrão que o #4078 fixou para
  * `lib/inbox/filtrar-destinos.ts`.
  */
-import { termoSemAcento } from "@/lib/inbox/termo-de-busca";
+import { casaTodasAsPalavras, palavrasDaBusca, termoSemAcento } from "@/lib/inbox/termo-de-busca";
 
 /** O mínimo que a busca enxerga do agente: o nome do cartão e a descrição (#4593). */
 export interface AgenteBuscavel {
@@ -41,12 +41,27 @@ export interface AgenteBuscavel {
  * O termo casa com o NOME **ou** com a DESCRIÇÃO, pela mesma régua
  * (`termoSemAcento`) dos dois lados — não há segunda régua. Descrição nula vira
  * string vazia, que nunca casa com termo não vazio: não derruba a função.
+ *
+ * Cada PALAVRA digitada precisa aparecer no MESMO texto (nome ou descrição),
+ * em qualquer ordem: «pre vendas» acha «Retomada de pré-vendas» mesmo com o
+ * hífen da descrição no meio — o mesmo casamento por palavra das listas de
+ * fluxos e de funis (#4593), sem somar palavra de um campo com a de outro.
+ *
+ * O termo INTEIRO, quando acha, vence: «PÓS VENDA» continua trazendo só a
+ * variante escrita com espaço, e cada palavra só entra quando o termo inteiro
+ * não achou nada. É o menor passo que conserta «pre vendas» sem mudar o que já
+ * casava antes.
  */
 export function filtrarAgentes<T extends AgenteBuscavel>(agentes: T[], busca: string): T[] {
+  const palavras = palavrasDaBusca(busca);
+  if (palavras.length === 0) return agentes;
   const termo = termoSemAcento(busca.trim());
-  if (!termo) return agentes;
-  return agentes.filter((agente) => {
-    if (termoSemAcento(agente.name).includes(termo)) return true;
-    return termoSemAcento(agente.description ?? "").includes(termo);
-  });
+  const casaTermoInteiro = (agente: T) =>
+    termoSemAcento(agente.name).includes(termo) ||
+    termoSemAcento(agente.description ?? "").includes(termo);
+  const literal = agentes.filter(casaTermoInteiro);
+  if (literal.length > 0) return literal;
+  return agentes.filter((agente) =>
+    [agente.name, agente.description].some((texto) => casaTodasAsPalavras(palavras, [texto])),
+  );
 }

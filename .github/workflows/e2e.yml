@@ -1411,6 +1411,7 @@ jobs:
       # WAHA nem de vizinha. PREVISÃO, não medida: ~1 min de caso.
       SPECS_PARTE_5: >-
         agencias-organizacoes.spec.ts
+        chat-flutuante-no-funil.spec.ts
         extensoes-da-instalacao.spec.ts
         admin-credencial-google.spec.ts
         atalhos-externos-no-menu.spec.ts
@@ -1589,6 +1590,14 @@ jobs:
       # conversa `projeto` pelo service role, gera o relatório pela tela e
       # apaga tudo no fim. Não fala com WAHA nem com o Graph. PREVISÃO, não
       # medida no CI: ~60 s de caso (quatro logins).
+      #
+      # `hotelaria-reserva-chega-na-conversa` entrou em 2026-12-11 (T9 do módulo
+      # Hotelaria, PR #5644). Na 7 porque é a parte comum com menos specs e com
+      # folga no relógio (14m54s na rodada de 1a6262ac43). Como a de honorários,
+      # INSTALA um módulo (da instalação, não se desfaz); a hotelaria só aparece
+      # para a empresa que liga, e o `afterAll` desliga. Semeia a própria
+      # conversa pelo service role e a apaga no fim. Não posta no webhook do
+      # WAHA nem usa o Graph. PREVISÃO, não medida no CI: ~1,5 min de caso.
       SPECS_PARTE_7: >-
         celular-toque-nos-controles.spec.ts
         fotos-skills-e-peso-da-memoria-pela-tela.spec.ts
@@ -1604,6 +1613,7 @@ jobs:
         molde-de-ia-empresas-novas.spec.ts
         blueprint-de-funis.spec.ts
         operacao-do-dia.spec.ts
+        hotelaria-reserva-chega-na-conversa.spec.ts
       # Ambiente isolado: esta spec exige HMAC WAHA e Graph sintético no
       # processo next start. As demais partes preservam a configuração WAHA.
       #
@@ -1644,7 +1654,20 @@ jobs:
       # pelo relógio: a medição e a previsão estão no bloco desta data, no
       # cabeçalho do job. Nenhuma das duas posta no webhook do WAHA nem usa o
       # Graph.
+      #
+      # `codigo-pix-sem-assinatura` entrou em 2026-12-17 (#6441): cria a própria
+      # organização, liga a assinatura dos atendentes pela tela e manda três
+      # mensagens pela caixa do Inbox, lendo o que chega num receptor HTTP no
+      # endereço do WAHA. No fim, apaga a organização e o usuário que criou.
+      # Não posta no webhook do WAHA nem usa o Graph. PREVISÃO, não medida no
+      # CI: ~30 s de caso (um login). Na 8 porque ela já roda specs com esse
+      # arranjo (`encerramento-atendimento`, `respostas-rapidas-conteudos`) e
+      # tem folga medida: nas três rodadas verdes mais recentes, todas de PR, em
+      # 2026-12-17 (runs 49973759270, 49975482356 e 49975327243), preparo de
+      # 311, 337 e 400 s e total do job de 1071, 1104 e 1195 s, contra o
+      # orçamento de 1440 s.
       SPECS_PARTE_8: >-
+        paineis-de-origem-e-vendas.spec.ts
         numero-sem-whatsapp.spec.ts
         sidebar-scroll-lock.spec.ts
         meta-lead-submitted-causal.spec.ts
@@ -1663,6 +1686,7 @@ jobs:
         editar-horario-cabe-na-caixa.spec.ts
         agente-novo-e-uso.spec.ts
         capacidades-do-agente.spec.ts
+        codigo-pix-sem-assinatura.spec.ts
 
       # ─── FORA_DO_CI — as que ficaram fora, e o motivo de cada uma ───
       #
@@ -1856,7 +1880,7 @@ jobs:
           # isso em 01/09/2026 (o digest do `latest` virou 2026.8.2 enquanto o
           # pin seguia em 2026.7.2). Medido no run 35095923107: com `:latest` o
           # contêiner NÃO sobe. Bumpar é junto com o compose.
-          WAHA_IMAGE: devlikeapro/waha:latest-2026.10.1
+          WAHA_IMAGE: devlikeapro/waha:latest-2026.11.1
           REDIS_IMAGE: redis:7-alpine
           # O MESMO digest do compose: `:latest` é tag móvel. Medido em
           # 2026-09-16 com `docker buildx imagetools inspect`: o `:latest` de
@@ -1903,6 +1927,32 @@ jobs:
         run: |
           set -euo pipefail
           docker network create vps-fresca
+
+          # ESPELHO PRIMEIRO, DOCKER HUB DE RESERVA. As três imagens vinham do
+          # Docker Hub sem login (PR de fork não recebe segredo). Em 16/12/2026
+          # o Docker Hub recusou o pull anônimo (`authentication required`) e
+          # esta parte morreu em 11 s, no `redis:7-alpine` (run 49898823057, job
+          # 153779834998). `mirror.gcr.io` é o cache público do Google para o
+          # Docker Hub: mesma tag, mesmo digest (conferido em 17/12/2026 para as
+          # três). A função devolve o endereço do espelho quando ele entrega e o
+          # nome original quando não — aí o `docker run` puxa do Docker Hub,
+          # como sempre puxou. O pin continua sendo o do `env:` acima.
+          pelo_espelho() {
+            local imagem="$1" espelho
+            case "$imagem" in
+              */*) espelho="mirror.gcr.io/$imagem" ;;
+              *) espelho="mirror.gcr.io/library/$imagem" ;;
+            esac
+            if docker pull -q "$espelho" >/dev/null 2>&1; then
+              echo "$espelho"
+            else
+              echo "::warning title=espelho indisponível::mirror.gcr.io não entregou $imagem; o pull cai no Docker Hub" >&2
+              echo "$imagem"
+            fi
+          }
+          REDIS_IMAGE="$(pelo_espelho "$REDIS_IMAGE")"
+          SRH_IMAGE="$(pelo_espelho "$SRH_IMAGE")"
+          WAHA_IMAGE="$(pelo_espelho "$WAHA_IMAGE")"
 
           docker run -d --name redis --network vps-fresca --network-alias redis \
             -p 6379:6379 "$REDIS_IMAGE"

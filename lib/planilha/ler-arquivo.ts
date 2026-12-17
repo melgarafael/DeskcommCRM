@@ -127,6 +127,8 @@ function valorDaCelula(attrs: string, corpo: string, compartilhados: string[]): 
   if (tipo === "s") return compartilhados[Number(v)] ?? "";
   if (tipo === "b") return v === "1" ? "TRUE" : "FALSE";
   if (tipo === "str" || tipo === "e" || tipo === "d") return decodificarXml(v);
+  // A formula can have an empty cached value until its workbook is recalculated.
+  if (v.trim() === "") return "";
   // Número: `String(Number(v))` desfaz o "1.1222333000181E+13" que alguns
   // geradores gravam para um CNPJ ou telefone digitado como número.
   const n = Number(v);

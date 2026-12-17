@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { CRMSidePanel } from "@/components/inbox/CRMSidePanel";
 import { ApiError } from "@/lib/api/types";
+import { SITUACOES_DO_ACOMPANHAMENTO, STATUS_CANCELAVEIS, statusCancelavel } from "@/lib/followup/vocabulario";
 
 /**
  * A PORTA DE FOLLOW-UP no painel da conversa (#3178).
@@ -30,17 +31,23 @@ import { ApiError } from "@/lib/api/types";
  *  5. **Readonly esconde a escrita, não a leitura** — o painel expõe `readonly`
  *     (`support_readonly`); quem não pode escrever ainda enxerga o que roda e
  *     não ganha botão que levaria 403.
+ *  6. **O Parar lê a lista da ROTA** — `statusCancelavel`/`STATUS_CANCELAVEIS`
+ *     (`lib/followup/vocabulario.ts`), a mesma que a rota do cancel, a fila e o
+ *     dossiê leem. A tela não promete estado que o POST recusa com 409, nem
+ *     esconde um que ele aceita: foi a lista escrita em dois lugares que deixou
+ *     o `dormente` sem Parar por meses (#3375).
  */
 
 const CONTACT = "c0000000-0000-4000-8000-000000000001";
+const OTHER_CONTACT = "c0000000-0000-4000-8000-000000000002";
 
-const conversation = {
-  id: "cv-1",
+const conversation = (id: string, contactId: string) => ({
+  id,
   organization_id: "org-1",
-  contact_id: CONTACT,
+  contact_id: contactId,
   tags: [],
-  contacts: { id: CONTACT, display_name: "Fulana", name: null, phone_number: "5511999", tags: [] },
-} as unknown as React.ComponentProps<typeof CRMSidePanel>["conversation"];
+  contacts: { id: contactId, display_name: "Fulana", name: null, phone_number: "5511999", tags: [] },
+}) as unknown as React.ComponentProps<typeof CRMSidePanel>["conversation"];
 
 const RESPOSTA = { leads: [], orders: [], activities: [], demandas: [] };
 
@@ -108,11 +115,13 @@ vi.mock("@/hooks/auth/AuthProvider", () => ({
 
 function renderPainel() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const panel = (id: string, contactId: string) => (
     <QueryClientProvider client={client}>
-      <CRMSidePanel conversation={conversation} />
-    </QueryClientProvider>,
+      <CRMSidePanel conversation={conversation(id, contactId)} />
+    </QueryClientProvider>
   );
+  const { rerender } = render(panel("cv-1", CONTACT));
+  return (id: string, contactId: string) => rerender(panel(id, contactId));
 }
 
 /**
@@ -153,6 +162,48 @@ beforeEach(() => {
 });
 
 describe("painel do inbox — seção de follow-up", () => {
+  it("keeps the selection for the same contact and requires a fresh choice for another", async () => {
+    servirApi({ flows: [FLUXO] });
+    const switchTo = renderPainel();
+    await userEvent.selectOptions(await screen.findByTestId("escolher-fluxo-followup"), FLUXO.id);
+
+    switchTo("cv-1", CONTACT);
+    expect(screen.getByTestId("escolher-fluxo-followup")).toHaveValue(FLUXO.id);
+
+    switchTo("cv-2", OTHER_CONTACT);
+    const picker = await screen.findByTestId("escolher-fluxo-followup");
+    expect(picker).toHaveValue("");
+    expect(screen.getByTestId("iniciar-followup")).toBeDisabled();
+    await userEvent.selectOptions(picker, FLUXO.id);
+    await userEvent.click(screen.getByTestId("iniciar-followup"));
+    expect(post).toHaveBeenCalledWith("/api/v1/ai/followups/enrollments", {
+      pointer_id: FLUXO.id,
+      contact_id: OTHER_CONTACT,
+      conversation_id: "cv-2",
+    });
+  });
+
+  it("removes the previous Stop action while the next contact's enrollment loads", async () => {
+    const next = Promise.withResolvers<{ data: (typeof ENROLLMENT)[] }>();
+    get.mockImplementation((url: string) => {
+      if (url === `/api/v1/ai/followups/enrollments?contact_id=${OTHER_CONTACT}`) return next.promise;
+      if (url.includes("/followups/enrollments")) return Promise.resolve({ data: [ENROLLMENT] });
+      if (url.includes("/followup-flows")) return Promise.resolve({ data: [FLUXO] });
+      return Promise.resolve({ data: RESPOSTA });
+    });
+    const switchTo = renderPainel();
+    await screen.findByTestId("parar-followup");
+
+    switchTo("cv-2", OTHER_CONTACT);
+    expect(screen.queryByTestId("parar-followup")).toBeNull();
+    expect(screen.queryByTestId("cartao-followup")).toBeNull();
+
+    next.resolve({ data: [{ ...ENROLLMENT, id: "next-enrollment", contact_id: OTHER_CONTACT }] });
+    await userEvent.click(await screen.findByTestId("parar-followup"));
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledWith("/api/v1/ai/followups/enrollments/next-enrollment/cancel", {});
+  });
+
   it("com fluxo ativo, oferece iniciar: manda pointer_id e contact_id", async () => {
     servirApi({ flows: [FLUXO] });
     renderPainel();
@@ -375,5 +426,49 @@ describe("painel do inbox — seção de follow-up", () => {
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith("Não foi possível iniciar o follow-up."),
     );
+  });
+
+  /**
+   * CONTRATO com a rota do cancel (#3375) — o caso que originou a issue.
+   *
+   * A seção decidia sozinha quem ganhava Parar, e ficou para trás quando a rota
+   * mudou: o `dormente` passou a ser cancelável no #3263 e o painel só foi
+   * acompanhar no #3407, meses depois, com quem operava tendo de sair da
+   * conversa para desistir da espera. Agora o botão pergunta a
+   * `statusCancelavel` — a MESMA `STATUS_CANCELAVEIS` que a rota, a fila e o
+   * dossiê leem.
+   *
+   * Este caso varre TODOS os estados do vocabulário: para cada um, o Parar
+   * existe se, e só se, o cartão aparece E a rota aceita o cancel. É o que pega
+   * a mudança de um lado só — em vez de descobri-la num 409 em produção.
+   */
+  it.each(Object.keys(SITUACOES_DO_ACOMPANHAMENTO))(
+    "CONTRATO #3375 — %s: o Parar existe se, e só se, a rota aceita o cancel",
+    async (status) => {
+      servirApi({ enrollments: [{ ...ENROLLMENT, status }], flows: [FLUXO] });
+      renderPainel();
+
+      await screen.findByTestId("inbox-followup");
+      const cartao = screen.queryByTestId("cartao-followup") !== null;
+      const parar = screen.queryByTestId("parar-followup") !== null;
+
+      expect(parar).toBe(cartao && statusCancelavel(status));
+    },
+  );
+
+  it("CONTRATO #3375 — a lista que o Parar lê é a da rota: `dormente` dentro, terminais fora", () => {
+    // Catraca deliberada: este caso quebra quando `STATUS_CANCELAVEIS` muda, e é
+    // aí que quem mudou precisa decidir o que o painel faz com o estado novo. A
+    // mudança silenciosa de um lado só é o que deixou o `dormente` sem Parar;
+    // terminal (`completed`/`cancelled`/`dead`) responde 409 `already_terminal`,
+    // então nunca pode aparecer aqui.
+    expect([...STATUS_CANCELAVEIS].sort()).toEqual([
+      "active",
+      "coletando",
+      "dormente",
+      "paused_handoff",
+      "paused_manual",
+      "waiting_reply",
+    ]);
   });
 });

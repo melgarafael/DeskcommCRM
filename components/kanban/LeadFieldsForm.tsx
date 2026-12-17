@@ -1,7 +1,6 @@
 "use client";
 
 import { useActiveOrg } from "@/hooks/auth/AuthProvider";
-import { roleAtLeast } from "@/lib/auth/types";
 import { useT } from "@/hooks/i18n/useT";
 import { useEffect, useImperativeHandle, useState, type Ref } from "react";
 import { useForm } from "react-hook-form";
@@ -14,8 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useEditLead } from "@/hooks/kanban/useUpdateLead";
 import type { Lead } from "@/lib/types/leads";
 import { updateLeadSchema, type UpdateLeadInput } from "@/lib/schemas/leads";
-import { MOEDA_PADRAO, formatCents, parseReaisToCents, simboloDaMoeda } from "@/lib/money";
-import { BotaoRegistrarVenda } from "@/components/vendas/BotaoRegistrarVenda";
+import { MOEDA_PADRAO, parseReaisToCents, simboloDaMoeda } from "@/lib/money";
 import { useVendasDoNegocio } from "@/hooks/vendas/useVendasRegistradas";
 import { soChavesAlteradas } from "@/lib/leads/custom-fields-so-diff";
 import { CustomFieldsEditor, type CustomFieldDef } from "@/components/contacts/CustomFieldsEditor";
@@ -90,17 +88,13 @@ export function LeadFieldsForm({ lead, pipelineId, fieldDefs = [], onSaved, onCa
   // reescreve o que nasceu antes, e o cartão e o dossiê mostram a persistida.
   const moedaDoValor = lead.currency ?? org?.currency ?? MOEDA_PADRAO;
   const edit = useEditLead(pipelineId);
-  // Com venda registrada, o Valor É a soma das vendas na moeda do negócio —
-  // o banco grava isso em `value_cents` (migration 9450). Aqui a soma sai da
-  // mesma lista, para o campo acompanhar a venda recém-registrada sem esperar
-  // o negócio ser relido.
+  // Com venda registrada, o Valor É a soma das vendas (o banco grava em
+  // `value_cents`, migration 9450) e a soma aparece no bloco Vendas do negócio.
+  // Sem venda, o campo daqui é a ESTIMATIVA ("Valor previsto", doc 413 B): ela
+  // alimenta a previsão do funil, as metas e o Faturamento. O critério é o do
+  // `EditLeadDialog`: a lista OU a coluna do negócio.
   const { data: vendas } = useVendasDoNegocio(lead.id);
-  const vendasDoNegocio = Array.isArray(vendas) ? vendas : [];
-  const valorPelasVendas = vendasDoNegocio.length > 0;
-  const somaDasVendas = vendasDoNegocio.reduce(
-    (soma, v) => soma + (v.currency.toUpperCase() === moedaDoValor.toUpperCase() ? v.valor_cents : 0),
-    0,
-  );
+  const valorPelasVendas = (Array.isArray(vendas) && vendas.length > 0) || lead.valor_pelas_vendas === true;
   const [customFields, setCustomFields] = useState<Record<string, unknown>>(lead.custom_fields ?? {});
   // A RÉGUA do diff (issue #2132): o valor carregado ao abrir. Só o que a
   // pessoa mudar daqui vai viajar — devolver o objeto inteiro sobrescrevia o
@@ -249,54 +243,22 @@ export function LeadFieldsForm({ lead, pipelineId, fieldDefs = [], onSaved, onCa
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-2">
-            {/* O rótulo segue a moeda do NEGÓCIO (a organização é a reserva):
-                  `R$` em duro mentia para quem opera em euro. */}
-            <Label htmlFor="valueReais">{t("Valor")} ({simboloDaMoeda(moedaDoValor)})</Label>
-            <div className="flex items-center gap-1">
-              {valorPelasVendas ? (
-                <Input
-                  id="valueReais"
-                  readOnly
-                  aria-readonly
-                  data-testid="valor-pelas-vendas"
-                  value={formatCents(somaDasVendas, moedaDoValor)}
-                  className="bg-surface-elevated"
-                />
-              ) : (
-                <Input
-                  id="valueReais"
-                  inputMode="decimal"
-                  placeholder="0,00"
-                  {...form.register("valueReais")}
-                />
-              )}
-              {/* A ÚNICA porta de "registrar venda" no negócio: o "+" mora no
-                  próprio Valor, e cada venda soma nele. */}
-              {/* Piso do `POST /api/v1/vendas`: abaixo de `agent` o "+" só terminaria em 403. */}
-              {roleAtLeast(org?.role, "agent") && (
-                <BotaoRegistrarVenda
-                  leadId={lead.id}
-                  titulo={lead.title}
-                  moeda={moedaDoValor.toUpperCase()}
-                  className="size-9 border border-border"
-                  testId="valor-registrar-venda"
-                />
+          {/* Com venda, o campo some: o valor é a soma, no bloco Vendas, e o
+              "Registrar venda" de lá é a única porta de "quanto vendeu" (#5124). */}
+          {!valorPelasVendas && (
+            <div className="space-y-2">
+              {/* O rótulo segue a moeda do NEGÓCIO (a organização é a reserva):
+                    `R$` em duro mentia para quem opera em euro. */}
+              <Label htmlFor="valueReais">{t("Valor previsto")} ({simboloDaMoeda(moedaDoValor)})</Label>
+              <Input id="valueReais" inputMode="decimal" placeholder="0,00" {...form.register("valueReais")} />
+              <EcoDoValor control={form.control} moeda={moedaDoValor} />
+              {form.formState.errors.valueReais && (
+                <p className="text-xs text-error-fg">
+                  {t(form.formState.errors.valueReais.message ?? "")}
+                </p>
               )}
             </div>
-            {valorPelasVendas ? (
-              <p className="text-xs text-text-muted" data-testid="valor-pelas-vendas-legenda">
-                {t("Soma de")} {vendasDoNegocio.length} {t("venda(s) registrada(s)")}
-              </p>
-            ) : (
-              <EcoDoValor control={form.control} moeda={moedaDoValor} />
-            )}
-            {form.formState.errors.valueReais && (
-              <p className="text-xs text-error-fg">
-                {t(form.formState.errors.valueReais.message ?? "")}
-              </p>
-            )}
-          </div>
+          )}
           <div className="space-y-2">
             <Label htmlFor="expected_close_date">{t("Fechamento previsto")}</Label>
             <Input

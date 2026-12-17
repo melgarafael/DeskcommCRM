@@ -2,12 +2,16 @@
 import { Draggable } from "@hello-pangea/dnd";
 import { memo, type MouseEvent } from "react";
 import { useT } from "@/hooks/i18n/useT";
+import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { cn } from "@/lib/utils";
 import { formatValorDoNegocio, MOEDA_PADRAO } from "@/lib/money";
+import { diaMesAno } from "@/lib/i18n/datas";
+import { CalendarBlank } from "@/lib/ui/icons";
 import { rotuloDaRecorrencia } from "@/lib/leads/valor-recorrente";
 import type { Lead } from "@/lib/types/leads";
 import type { Stage } from "@/lib/kanban/types";
 import { resolveCardState, stageAgeLabel, type CardInput } from "@/lib/kanban/card-state";
+import { textoDaIdentidade } from "@/lib/kanban/identidade-do-card";
 import { KanbanCardActions } from "./KanbanCardActions";
 import { NextActionSlot } from "./NextActionSlot";
 import { ReactivationSlot } from "./ReactivationSlot";
@@ -95,6 +99,12 @@ function formatValor(cents: number | null, currency: string | null): string | nu
  * legível quando score, próxima ação e alerta chegarem — o card não cresce com
  * dados, ele TROCA de estado.
  *
+ * A ÚNICA exceção declarada é a descrição (#5825): ela existe só quando o
+ * negócio tem descrição, e ocupa no máximo 2 linhas (1 no compacto). O pedido é
+ * ver o assunto sem abrir o card, e o preço é a altura — contido pelo
+ * truncamento, com o texto inteiro no `title`. Negócio sem descrição não paga
+ * nada: o card é bit a bit o de antes.
+ *
  * Cor só aparece na borda esquerda, e só quando o estado pede (Lei C).
  *
  * `memo` (#4788): com props iguais o card não redesenha — marcar, pulsar ou
@@ -135,6 +145,13 @@ export const KanbanCard = memo(function KanbanCard({
   const state = resolveCardState(card, t);
   const age = stageAgeLabel(card.hoursInStage, t);
 
+  // #5825 — o ASSUNTO e o PRAZO na face do card. A formatação da data é a mesma
+  // régua da coluna da Lista (`diaMesAno`): `date` do banco é dia civil, e
+  // `new Date("2026-12-08")` escrito à mão voltaria um dia em UTC-3.
+  const tag = useTagDeIdioma();
+  const fechamento = diaMesAno(card.expectedCloseDate, tag);
+  const rotuloDoPrazo = fechamento ? `${t("Fechamento previsto")}: ${fechamento}` : null;
+
   // Clique ABRE o dossiê; ctrl/cmd+clique SELECIONA; shift+clique estende até a
   // âncora. "Clicar abre" é a convenção mais forte, e seleção múltipla é recurso
   // de poder, que tolera modificador. O arrasto continua funcionando porque o
@@ -169,6 +186,55 @@ export const KanbanCard = memo(function KanbanCard({
   };
   const handleClick = (e: MouseEvent<HTMLDivElement>) => decidirClique(e);
 
+  const identidade = card.identidade ?? null;
+  const textoId = textoDaIdentidade(identidade);
+
+  // O TÍTULO é o elemento ativável, não o card inteiro. `role="group"` no card foi decisão da wave 2 (o dnd
+  // marca o handle como button, e com o menu de ações dentro isso vira nested-interactive no axe). O título
+  // como button atende mouse, teclado e leitor sem desfazer essa decisão. Com identidade (contato/empresa),
+  // o título fica numa linha e a identidade na outra: a faixa ① continua com a mesma altura (h-5 + h-5).
+  const tituloDoCard = (
+    <h3
+      // Compacto: UMA linha, com o texto inteiro no `title` (e no
+      // dossiê). O dado não some — some a segunda linha.
+      title={
+        denso
+          ? textoId
+            ? `${card.title} — ${textoId}`
+            : card.title
+          : identidade
+            ? card.title
+            : undefined
+      }
+      className={cn(
+        "text-sm leading-5 font-medium text-text",
+        denso || identidade ? "line-clamp-1 h-5" : "line-clamp-2 h-10",
+      )}
+    >
+      <button
+        type="button"
+        onClick={(e) => {
+          // `stopPropagation` continua: sem ele o handler do card
+          // rodaria de novo e o gesto seria contado duas vezes (um
+          // ctrl+clique marcaria e desmarcaria no mesmo instante).
+          // Por isso a DECISÃO tem de ser tomada aqui também.
+          e.stopPropagation();
+          decidirClique(e);
+        }}
+        className="text-left hover:underline"
+      >
+        {card.title}
+      </button>
+      {/* Compacto: a identidade vai na MESMA linha do título, em cinza (sem linha nova). */}
+      {identidade && denso && (
+        <span data-testid="identidade-do-card" className="font-normal text-text-muted">
+          {" · "}
+          {textoId}
+        </span>
+      )}
+    </h3>
+  );
+
   return (
     <Draggable draggableId={card.id} index={index} isDragDisabled={somenteLeitura}>
       {(provided, snapshot) => (
@@ -181,7 +247,7 @@ export const KanbanCard = memo(function KanbanCard({
           // teclado do dnd (tabIndex e handlers continuam vindo do spread) sem
           // aninhar dois controles — nada de aria-hidden nem de suprimir regra.
           role="group"
-          aria-label={`${t("Negócio")}: ${card.title}`}
+          aria-label={`${t("Negócio")}: ${card.title}${textoId ? ` — ${textoId}` : ""}`}
           onClick={handleClick}
           // Tags saem do card (Lei A): ficam a um hover, sem ocupar altura.
           title={card.tags.length > 0 ? `Tags: ${card.tags.join(", ")}` : undefined}
@@ -269,38 +335,32 @@ export const KanbanCard = memo(function KanbanCard({
               {lead.contact_id && lead.contact_has_avatar === true ? (
                 <FotoDoContato contactId={lead.contact_id} denso={denso} />
               ) : null}
-              {/* O TÍTULO é o elemento ativável, não o card inteiro.
-                  `role="group"` no card foi decisão da wave 2 (o dnd marca o
-                  handle como button, e com o menu de ações dentro isso vira
-                  nested-interactive no axe). Voltar o card para `button`
-                  reintroduziria aquele defeito com cara de melhoria de
-                  acessibilidade; deixar só onKeyDown daria uma ação que existe
-                  e NÃO É DESCOBERTA por leitor de tela. O título como button
-                  atende mouse, teclado e leitor sem desfazer a decisão antiga. */}
-              <h3
-                // Compacto: UMA linha, com o texto inteiro no `title` (e no
-                // dossiê). O dado não some — some a segunda linha.
-                title={denso ? card.title : undefined}
-                className={cn(
-                  "text-sm leading-5 font-medium text-text",
-                  denso ? "line-clamp-1 h-5" : "line-clamp-2 h-10",
-                )}
-              >
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    // `stopPropagation` continua: sem ele o handler do card
-                    // rodaria de novo e o gesto seria contado duas vezes (um
-                    // ctrl+clique marcaria e desmarcaria no mesmo instante).
-                    // Por isso a DECISÃO tem de ser tomada aqui também.
-                    e.stopPropagation();
-                    decidirClique(e);
-                  }}
-                  className="text-left hover:underline"
-                >
-                  {card.title}
-                </button>
-              </h3>
+              {identidade && !denso ? (
+                <div className="min-w-0 flex-1">
+                  {tituloDoCard}
+                  <p
+                    data-testid="identidade-do-card"
+                    title={textoId}
+                    className="flex h-5 min-w-0 items-center gap-1 text-xs leading-5 text-text-muted"
+                  >
+                    {identidade.empresa && (
+                      <span className="min-w-0 truncate font-medium text-text">
+                        <span className="sr-only">{t("Empresa")}: </span>
+                        {identidade.empresa}
+                      </span>
+                    )}
+                    {identidade.empresa && identidade.contato && <span aria-hidden>·</span>}
+                    {identidade.contato && (
+                      <span className="min-w-0 truncate">
+                        <span className="sr-only">{t("Contato")}: </span>
+                        {identidade.contato}
+                      </span>
+                    )}
+                  </p>
+                </div>
+              ) : (
+                tituloDoCard
+              )}
             </div>
             {!somenteLeitura && (
               <div className="flex shrink-0 items-center">
@@ -339,6 +399,23 @@ export const KanbanCard = memo(function KanbanCard({
             )}
             {!value && !recorrente && "—"}
           </p>
+
+          {/* ②b o ASSUNTO do negócio (#5825) — logo abaixo do valor, onde o
+              gestor já procura o dado do negócio. Cortado em duas linhas (uma no
+              compacto) e com o texto inteiro no `title`; negócio sem descrição
+              não desenha nada, e o card fica exatamente o de antes. */}
+          {card.description && (
+            <p
+              data-testid="card-descricao"
+              title={card.description}
+              className={cn(
+                "mt-0.5 min-w-0 text-[11px] leading-4 break-words whitespace-pre-line text-text-muted",
+                denso ? "line-clamp-1" : "line-clamp-2",
+              )}
+            >
+              {card.description}
+            </p>
+          )}
 
           {/* ③ a linha do agente — um slot, três estados, nunca três blocos. */}
           <div className={cn("flex items-center gap-2 text-xs", denso ? "mt-1 h-5" : "mt-1.5 h-6")}>
@@ -429,6 +506,22 @@ export const KanbanCard = memo(function KanbanCard({
               />
               <TarefasNoCard tarefas={lead.tarefas} />
             </div>
+            {/* #5825 — o PRAZO entre o responsável e o tempo, como o pedido
+                desenha a linha de baixo. Só quando há data legível: negócio sem
+                fechamento previsto mantém o rodapé de antes. `role="img"` porque
+                um span nu não aceita `aria-label` (aria-prohibited-attr). */}
+            {fechamento && rotuloDoPrazo && (
+              <span
+                data-testid="card-fechamento"
+                role="img"
+                aria-label={rotuloDoPrazo}
+                title={rotuloDoPrazo}
+                className="flex shrink-0 items-center gap-0.5 text-[11px] whitespace-nowrap text-text-muted tabular-nums"
+              >
+                <CalendarBlank size={12} aria-hidden />
+                {fechamento}
+              </span>
+            )}
             {naColuna && state.showStageAge && age ? (
               <span className="shrink-0 text-[11px] whitespace-nowrap text-text-muted tabular-nums">
                 {age}
