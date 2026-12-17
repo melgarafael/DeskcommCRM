@@ -306,9 +306,10 @@ describe("send_ai_message — indeterminado é PARAR, nunca seguir", () => {
  * sempre humano.
  *
  * O canal de todos os casos é ABERTO ao público: nenhuma outra guarda deste
- * arquivo decide por eles. A recusa entra nos dois formatos de
- * `lib/lgpd/recusa-registrada.ts`: o que o formulário de captação grava
- * (`declined_at`) e o da ficha (`granted: false`).
+ * arquivo decide por eles. A régua é a da devolução ao agente
+ * (`recusouAtendimentoAutomatizado`): o que o formulário de captação grava
+ * (`declined_at`), o da ficha (`granted: false`) e, com a finalidade presente,
+ * tudo o que não seja a concessão explícita.
  *
  * Os controles são a instalação comum: contato que nasceu pelo default da
  * coluna, contato que consentiu, e contato que recusou só o MARKETING (que já
@@ -336,6 +337,11 @@ describe("send_ai_message — a recusa do atendimento automatizado e o sempre hu
       { ...CONSENT_DE_NASCIMENTO, automated_service: { declined_at: "2026-12-17T12:00:00.000Z", source: "formulario:f1" } },
     ],
     ["recusa gravada pela ficha (granted: false)", { automated_service: { granted: false } }],
+    // A régua é a da devolução ao agente: com a finalidade presente, só a
+    // concessão explícita libera.
+    ["finalidade em booleano solto", { automated_service: false }],
+    ["finalidade em objeto vazio", { automated_service: {} }],
+    ["finalidade com granted em texto", { automated_service: { granted: "false" } }],
   ])("%s: não gasta o modelo, não envia e não torna o contato elegível", async (_nome, consent) => {
     const { cliente, idas, rpc } = aberto();
 

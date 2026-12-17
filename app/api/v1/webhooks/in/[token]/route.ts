@@ -1102,10 +1102,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     // A RECUSA DO ATENDIMENTO AUTOMATIZADO é registrada pelo titular e não é
     // assunto deste envio, que só afirma `marketing`: ela sai da regravação como
     // estava (`preservarRecusaDoAtendimentoAutomatizado`). Por isso o
-    // consentimento atual é lido antes — e, se a leitura falhar, nada é gravado:
-    // escrever sem saber o que havia é o que a regra proíbe. Leitura e escrita
-    // não são atômicas; a janela é a de dois envios da mesma pessoa no mesmo
-    // instante.
+    // consentimento atual é lido antes — e, se a leitura falhar, nada é gravado.
     const { data: contatoAtual, error: eLeitura } = await admin
       .from("contacts")
       .select("consent")

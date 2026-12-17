@@ -23,7 +23,7 @@ vi.mock("@/lib/audit", () => ({
   hashEmail: (e: string) => e,
 }));
 
-import { recusaRegistrada } from "@/lib/lgpd/recusa-registrada";
+import { recusouAtendimentoAutomatizado } from "@/lib/lgpd/recusa-registrada";
 
 const ORG = "c05e7a00-0000-4000-8000-000000000011";
 const CONTATO = "c05e7a00-0000-4000-8000-0000000000d1";
@@ -91,7 +91,32 @@ describe("PATCH de contato e a recusa do atendimento automatizado", () => {
     const consent = await patch({ consent: { automated_service: valor } });
 
     expect(consent.automated_service).toEqual(RECUSA);
-    expect(recusaRegistrada(consent, "automated_service")).toBe(true);
+    expect(recusouAtendimentoAutomatizado(consent)).toBe(true);
+  });
+
+  // A régua é a da devolução ao agente (`recusouAtendimentoAutomatizado`): com a
+  // finalidade presente, só a concessão explícita não é recusa. O que lá conta
+  // como recusa é o que aqui permanece, na forma em que estava.
+  it.each([
+    ["booleano solto", false],
+    ["objeto vazio", {}],
+    ["granted em texto", { granted: "false" }],
+    ["granted: false da ficha", { granted: false }],
+  ])("formato %s no registro anterior: a edição não o troca por concessão", async (_nome, anterior) => {
+    estadoAtual.consent = { automated_service: anterior };
+
+    const consent = await patch({ consent: { automated_service: { granted: true } } });
+
+    expect(consent.automated_service).toEqual(anterior);
+    expect(recusouAtendimentoAutomatizado(consent)).toBe(true);
+  });
+
+  it("CONTROLE — quem concedeu pode registrar a recusa pela ficha", async () => {
+    estadoAtual.consent = { automated_service: { granted: true } };
+
+    const consent = await patch({ consent: { automated_service: { granted: false } } });
+
+    expect(consent.automated_service).toEqual({ granted: false });
   });
 
   it("gravar outra finalidade passa e mantém a recusa", async () => {
@@ -125,6 +150,6 @@ describe("PATCH de contato e a recusa do atendimento automatizado", () => {
 
     const consent = await patch({ consent: { automated_service: { granted: false } } });
 
-    expect(recusaRegistrada(consent, "automated_service")).toBe(true);
+    expect(recusouAtendimentoAutomatizado(consent)).toBe(true);
   });
 });
