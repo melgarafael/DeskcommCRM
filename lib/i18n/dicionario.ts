@@ -25880,6 +25880,19 @@ export const DICIONARIO: Traducoes = {
   "Salvar aceite do risco": { es: "Guardar aceptación del riesgo" },
   "Parar sem responder quando o cliente mandar áudio": { es: "Detenerse sin responder cuando el cliente envíe un audio" },
   "Ao chegar um áudio, o agente não envia nenhuma mensagem e a conversa fica para a equipe. Para a IA voltar, clique em Devolver ao automático.": { es: "Cuando llega un audio, el agente no envía ningún mensaje y la conversación queda para el equipo. Para que la IA vuelva, haz clic en Devolver al automático." },
+  // Horário do agente por dia da semana (#6313).
+  "Início e fim valem para os dias sem horário próprio abaixo.": {
+    es: "Inicio y fin valen para los días sin horario propio aquí abajo.",
+  },
+  "Horário por dia da semana": { es: "Horario por día de la semana" },
+  "Mesmo horário em todos os dias": { es: "Mismo horario todos los días" },
+  "termina no dia seguinte": { es: "termina al día siguiente" },
+  "Início e fim daqui não podem passar da meia-noite. Enquanto o fim não vier depois do início, o agente fica sem restrição de horário, mesmo com horários por dia definidos abaixo. Corrija este par e configure a virada no dia em que ela começa, na grade abaixo.": {
+    es: "El inicio y el fin de aquí no pueden pasar de la medianoche. Mientras el fin no venga después del inicio, el agente queda sin restricción de horario, incluso con horarios por día definidos abajo. Corrige este par y configura el cruce en el día en que empieza, en la cuadrícula de abajo.",
+  },
+  "O agente só responde dentro da janela de resposta do número. Ela herda a janela de disparo (7h às 22h); para atender à noite ou no fim de semana, ajuste Conexões → Janela de resposta (horário local) para 0 e 24.": {
+    es: "El agente solo responde dentro de la ventana de respuesta del número. Esta hereda la ventana de envío (7h a 22h); para atender de noche o el fin de semana, ajusta Conexiones → Ventana de respuesta (horario local) a 0 y 24.",
+  },
 };
 
 /**
