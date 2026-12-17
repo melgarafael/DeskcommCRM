@@ -5,8 +5,8 @@ titulo: Cobrança gerada e enviada dentro da conversa (módulo opcional)
 ---
 
 A segunda fatia da cobrança na conversa (#4058): com o gateway da
-organização já resolvido pela fatia anterior, a empresa agora **gera a
-cobrança no próprio gateway e envia o link como mensagem na conversa**, e
+organização já resolvido pela fatia anterior, a empresa agora gera a
+cobrança **no próprio gateway** e envia o link como mensagem na conversa;
 o pagamento do cliente volta sozinho pelo aviso do provedor.
 
 O recurso é um **módulo opcional desligado de fábrica** (ADR-0002):
@@ -23,9 +23,7 @@ a cobrança nasce presa ao contato e à conversa e é emitida no gateway da
 organização (nunca na conta do dono da instalação) → o link sai como
 mensagem do próprio usuário → o aviso do provedor confere o evento pela
 releitura na API (o corpo de quem avisa nunca é a fonte do pago) e grava
-`paga`, o valor efetivamente recebido e o comprovante. Pagamento com
-cartão recusado ou estornado fica registrado como tentativa/estorno,
-nunca como pago.
+`paga`, o valor efetivamente recebido e o comprovante.
 
 Ficam para a próxima fatia, declaradas no PR: o catálogo de produtos
 como fonte da cobrança (a #3372), botão/ação nativa no composer, e o
