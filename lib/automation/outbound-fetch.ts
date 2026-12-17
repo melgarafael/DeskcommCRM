@@ -9,28 +9,35 @@
  *
  * Não segue redirecionamento: o 3xx volta como resposta, e quem chama decide
  * (e confere o destino novo pela mesma guarda).
+ *
+ * Resposta comprimida (`content-encoding` gzip, deflate ou br) é aberta em
+ * FLUXO: nada é acumulado aqui, então o teto de tamanho de quem lê conta os
+ * bytes já abertos e corta a leitura no ponto em que estoura. Codificação
+ * desconhecida é erro, nunca corpo cru entregue como se fosse o conteúdo.
  */
 import type { LookupAddress } from "node:dns";
 import * as http from "node:http";
 import * as https from "node:https";
 import { isIP } from "node:net";
-import { Readable } from "node:stream";
+import { pipeline, Readable } from "node:stream";
+import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 
 import { lookupFixo } from "@/lib/automation/outbound-ip";
 
 /** Status que o `Response` só aceita sem corpo. */
 const SEM_CORPO = new Set([204, 205, 304]);
 
-function corpoDoPedido(corpo: RequestInit["body"], headers: Headers): string | Uint8Array | undefined {
+const ABRIR: Record<string, (() => NodeJS.ReadWriteStream) | undefined> = {
+  gzip: createGunzip,
+  "x-gzip": createGunzip,
+  deflate: createInflate,
+  br: createBrotliDecompress,
+};
+
+function corpoDoPedido(corpo: RequestInit["body"]): string | Uint8Array | undefined {
   if (corpo === undefined || corpo === null) return undefined;
-  if (typeof corpo === "string") return corpo;
-  if (corpo instanceof URLSearchParams) {
-    if (!headers.has("content-type")) {
-      headers.set("content-type", "application/x-www-form-urlencoded;charset=UTF-8");
-    }
-    return corpo.toString();
-  }
-  if (corpo instanceof Uint8Array) return corpo;
+  if (typeof corpo === "string" || corpo instanceof Uint8Array) return corpo;
+  if (corpo instanceof URLSearchParams) return corpo.toString();
   if (corpo instanceof ArrayBuffer) return new Uint8Array(corpo);
   // ponytail: string, formulário e bytes cobrem webhook, MCP e OAuth. Stream,
   // Blob e FormData entram quando um chamador precisar.
@@ -45,14 +52,23 @@ export async function fetchNoEnderecoConferido(
   const url = new URL(input);
   if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("unsafe_url:scheme");
   const hostname = url.hostname.replace(/^\[|\]$/g, "");
-  const headers = new Headers(init.headers);
+  const dados = new Headers(init.headers);
+  // Quem passa um objeto simples tem os nomes enviados com a caixa que escreveu.
+  const simples = init.headers && !(init.headers instanceof Headers) && !Array.isArray(init.headers);
+  const headers: Record<string, string> = simples
+    ? { ...(init.headers as Record<string, string>) }
+    : Object.fromEntries(dados.entries());
+  const padrao = (nome: string, valor: string) => {
+    if (!dados.has(nome)) headers[nome] = valor;
+  };
   // Os mesmos padrões do `fetch` global, para quem recebe não notar a troca.
-  if (!headers.has("accept")) headers.set("accept", "*/*");
-  if (!headers.has("user-agent")) headers.set("user-agent", "node");
-  // ponytail: sem descompressão aqui; pede o corpo cru. Servidor que comprimir
-  // mesmo assim pede zlib neste ponto.
-  if (!headers.has("accept-encoding")) headers.set("accept-encoding", "identity");
-  const corpo = corpoDoPedido(init.body, headers);
+  padrao("accept", "*/*");
+  padrao("user-agent", "node");
+  padrao("accept-encoding", "identity");
+  if (init.body instanceof URLSearchParams) {
+    padrao("content-type", "application/x-www-form-urlencoded;charset=UTF-8");
+  }
+  const corpo = corpoDoPedido(init.body);
   const signal = init.signal ?? undefined;
   const transporte = url.protocol === "https:" ? https : http;
 
@@ -61,7 +77,7 @@ export async function fetchNoEnderecoConferido(
       url,
       {
         method: init.method ?? "GET",
-        headers: Object.fromEntries(headers.entries()),
+        headers,
         // ponytail: uma conexão por pedido. Agente com keep-alive por destino
         // conferido entra se a latência das chamadas em série pesar.
         agent: false,
@@ -79,8 +95,23 @@ export async function fetchNoEnderecoConferido(
         const status = incoming.statusCode ?? 502;
         const sem = SEM_CORPO.has(status) || init.method === "HEAD";
         if (sem) incoming.resume();
+        let fluxo: Readable = incoming;
+        const codificacao = (incoming.headers["content-encoding"] ?? "identity").trim().toLowerCase();
+        if (!sem && codificacao !== "identity" && codificacao !== "") {
+          const abrir = ABRIR[codificacao];
+          if (!abrir) {
+            incoming.destroy();
+            reject(new Error(`codificação de resposta não suportada: ${codificacao.slice(0, 40)}`));
+            return;
+          }
+          // `pipeline` derruba os dois lados juntos: erro de leitura chega a quem
+          // lê, e quem desiste no meio (teto) encerra também a conexão.
+          fluxo = pipeline(incoming, abrir(), () => undefined) as unknown as Readable;
+          doServidor.delete("content-encoding");
+          doServidor.delete("content-length");
+        }
         resolve(
-          new Response(sem ? null : (Readable.toWeb(incoming) as ReadableStream), {
+          new Response(sem ? null : (Readable.toWeb(fluxo) as ReadableStream), {
             status,
             statusText: incoming.statusMessage,
             headers: doServidor,
