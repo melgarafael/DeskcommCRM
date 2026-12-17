@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { PaginacaoPorCursor } from "@/components/ui/paginacao-por-cursor";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -29,11 +30,33 @@ export function LgpdAdminClient() {
   const t = useT();
   const [filters, setFilters] = useState<AdminLgpdFilters>({});
 
-  const { data, isLoading, hasNextPage, isFetchingNextPage, fetchNextPage } =
+  const { data, isLoading, isError, refetch, hasNextPage, isFetchingNextPage, fetchNextPage } =
     useAdminLGPDRequests(filters);
 
-  const rows = data?.pages.flatMap((p) => p.data ?? []) ?? [];
-  const total = rows.length;
+  const chave = JSON.stringify(filters);
+  const chaveAtual = useRef(chave);
+  useEffect(() => {
+    chaveAtual.current = chave;
+  }, [chave]);
+  const [chaveDaPagina, setChaveDaPagina] = useState(chave);
+  const [pagina, setPagina] = useState(1);
+  if (chaveDaPagina !== chave) {
+    setChaveDaPagina(chave);
+    setPagina(1);
+  }
+  const paginasCarregadas = data?.pages.length ?? 0;
+  const rows = data?.pages[pagina - 1]?.data ?? [];
+  const temProxima = pagina < paginasCarregadas || Boolean(hasNextPage);
+  async function proximaPagina() {
+    if (pagina < paginasCarregadas) {
+      setPagina(pagina + 1);
+      return;
+    }
+    const chaveAntes = chave;
+    const resultado = await fetchNextPage();
+    if (chaveAtual.current === chaveAntes && (resultado.data?.pages.length ?? 0) > pagina)
+      setPagina(pagina + 1);
+  }
 
   // For the risk banner, fetch the first page without filters to count expired/at_risk
   const { data: bannerData } = useAdminLGPDRequests({});
@@ -64,7 +87,12 @@ export function LgpdAdminClient() {
     setFilters({});
   }
 
-  const hasActiveFilters = !!(filters.status || filters.request_type || filters.risk_level || filters.tenant_id);
+  const hasActiveFilters = !!(
+    filters.status ||
+    filters.request_type ||
+    filters.risk_level ||
+    filters.tenant_id
+  );
 
   return (
     <div className="space-y-6">
@@ -74,10 +102,8 @@ export function LgpdAdminClient() {
       {/* Header */}
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">{t("LGPD — Cross-tenant")}</h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          {isLoading
-            ? t("Carregando...")
-            : `${total} ${total !== 1 ? t("solicitações") : t("solicitação")}${hasNextPage ? "+" : ""}`}
+        <p className="mt-1 text-sm text-muted-foreground">
+          {isLoading ? t("Carregando...") : t("página {atual}").replace("{atual}", String(pagina))}
         </p>
       </div>
 
@@ -123,11 +149,7 @@ export function LgpdAdminClient() {
         </Select>
 
         {hasActiveFilters && (
-          <Badge
-            variant="secondary"
-            className="cursor-pointer text-xs"
-            onClick={clearFilters}
-          >
+          <Badge variant="secondary" className="cursor-pointer text-xs" onClick={clearFilters}>
             {t("Limpar filtros")} ×
           </Badge>
         )}
@@ -136,12 +158,23 @@ export function LgpdAdminClient() {
       {/* Table */}
       {isLoading ? (
         <LgpdRequestsTableSkeleton />
+      ) : isError ? (
+        <div role="alert">
+          <p>{t("Erro ao carregar solicitações.")}</p>
+          <Button variant="outline" onClick={() => void refetch()}>
+            {t("Tentar novamente")}
+          </Button>
+        </div>
       ) : (
-        <LgpdRequestsTable
-          data={rows}
-          hasNextPage={hasNextPage}
-          isFetchingNextPage={isFetchingNextPage}
-          onLoadMore={() => void fetchNextPage()}
+        <LgpdRequestsTable data={rows} />
+      )}
+      {!isLoading && !isError && paginasCarregadas > 0 && (
+        <PaginacaoPorCursor
+          pagina={pagina}
+          temProxima={temProxima}
+          carregando={isFetchingNextPage}
+          onPagina={setPagina}
+          onProxima={() => void proximaPagina()}
         />
       )}
     </div>

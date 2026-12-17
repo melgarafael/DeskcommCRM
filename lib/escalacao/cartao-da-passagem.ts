@@ -60,7 +60,7 @@ import {
   type EnviosDoTurno,
 } from "./envios-do-turno";
 import { ROTULO_DE_ANONIMIZADO } from "./rotulo-de-anonimizado";
-import { traduzir } from "@/lib/i18n/dicionario";
+import { fraseNoIdioma } from "@/lib/i18n/em-todo-idioma";
 import { IDIOMAS } from "@/lib/i18n/idiomas";
 
 /**
@@ -71,7 +71,7 @@ import { IDIOMAS } from "@/lib/i18n/idiomas";
 const MARCAS_DO_JEV: readonly string[] = [
   MOTIVO_PERCEBIDO_PELO_JEV,
   ...IDIOMAS.filter((idioma) => idioma !== "pt-BR").map(
-    (idioma) => `${traduzir(FRASE_DO_MOTIVO.low_sentiment, idioma)} ${traduzir(MARCA_DO_JEV, idioma)}`,
+    (idioma) => `${fraseNoIdioma(FRASE_DO_MOTIVO.low_sentiment, idioma)} ${fraseNoIdioma(MARCA_DO_JEV, idioma)}`,
   ),
 ];
 
