@@ -9,9 +9,10 @@ import type { Idioma } from "@/lib/i18n/idiomas";
  *
  * Sem nome de marca no texto: a instalação pode ser revendida (white-label) e a
  * marca dela aparece no logo, não aqui. Sem ilustração, gradiente ou animação
- * (`docs/design-system/09-anti-patterns.md`). Escondido abaixo de `lg` e fora da
- * árvore de acessibilidade (`aria-hidden`): é apresentação, não parte do
- * formulário, e não deve atrapalhar quem navega por leitor de tela.
+ * (`docs/design-system/09-anti-patterns.md`). Região com nome acessível (o `h2`):
+ * o texto é visível e informa, então não se esconde de leitor de tela. Vem depois do
+ * formulário no DOM, para não passar à frente dele na leitura, e some abaixo de `lg`
+ * com `hidden` (`display: none` também o tira da árvore de acessibilidade).
  */
 const itens = (t: (texto: string) => string) =>
   [
@@ -38,11 +39,11 @@ export function PainelDeApresentacao({ idioma }: { idioma: Idioma }) {
   return (
     <aside
       data-testid="painel-da-fachada"
-      aria-hidden="true"
+      aria-labelledby="painel-da-fachada-titulo"
       className="hidden border-l border-border bg-surface-elevated lg:flex lg:items-center lg:justify-center lg:p-10"
     >
       <div className="w-full max-w-[27.5rem] space-y-8">
-        <h2 className="text-2xl font-bold tracking-tight text-foreground">
+        <h2 id="painel-da-fachada-titulo" className="text-2xl font-bold tracking-tight text-foreground">
           {t("Atendimento pelo WhatsApp, organizado")}
         </h2>
         <ul className="space-y-6">

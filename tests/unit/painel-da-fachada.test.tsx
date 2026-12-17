@@ -18,12 +18,16 @@ const FRASES = [
 ] as const;
 
 describe("painel da direita das telas de acesso", () => {
-  it("só aparece de `lg` para cima e fica fora da árvore de acessibilidade", () => {
+  it("só aparece de `lg` para cima e é uma região com nome acessível", () => {
     const html = renderToStaticMarkup(<PainelDeApresentacao idioma="pt-BR" />);
 
     expect(html).toContain('data-testid="painel-da-fachada"');
     expect(html).toMatch(/class="[^"]*\bhidden\b[^"]*\blg:flex\b/);
-    expect(html).toContain('aria-hidden="true"');
+    expect(html.match(/<aside\b[^>]*>/)?.[0]).not.toContain("aria-hidden");
+    // O nome acessível é o título visível do painel.
+    const rotulo = html.match(/<aside\b[^>]*aria-labelledby="([^"]+)"/)?.[1];
+    expect(rotulo).toBeTruthy();
+    expect(html).toMatch(new RegExp(`<h2[^>]*id="${rotulo}"[^>]*>Atendimento pelo WhatsApp, organizado</h2>`));
   });
 
   it("mostra as sete frases em português, três itens com ícone", () => {

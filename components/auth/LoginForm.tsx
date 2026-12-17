@@ -34,32 +34,29 @@ export function LoginForm({ next, email }: { next?: string; email?: string }) {
     setServerError(null);
     // Server Action redirects on success — no return value reaches here.
     // On failure, an error discriminator is returned and rendered inline.
-    void enviar(
-      () => signInWithPassword(values, next),
-      (res) => {
-        if (!res) {
-          // Should be unreachable (redirect throws), but guard anyway.
-          router.replace(next || "/app");
-          return;
-        }
-        if (res.error === "mfa_required") {
-          const params = new URLSearchParams();
-          if (next) params.set("next", next);
-          if (res.challengeId) params.set("factor", res.challengeId);
-          router.replace(`/login/mfa${params.toString() ? `?${params}` : ""}`);
-          return;
-        }
-        if (res.error === "invalid_credentials") {
-          setServerError(t("Email ou senha incorretos."));
-        } else if (res.error === "rate_limited") {
-          setServerError(t("Muitas tentativas. Aguarde alguns minutos."));
-        } else if (res.error === "validation_error") {
-          setServerError(t("Dados inválidos. Confira os campos."));
-        } else {
-          setServerError(t("Erro inesperado. Tente novamente."));
-        }
-      },
-    );
+    void enviar(() => signInWithPassword(values, next), (res) => {
+      if (!res) {
+        // Should be unreachable (redirect throws), but guard anyway.
+        router.replace(next || "/app");
+        return;
+      }
+      if (res.error === "mfa_required") {
+        const params = new URLSearchParams();
+        if (next) params.set("next", next);
+        if (res.challengeId) params.set("factor", res.challengeId);
+        router.replace(`/login/mfa${params.toString() ? `?${params}` : ""}`);
+        return;
+      }
+      if (res.error === "invalid_credentials") {
+        setServerError(t("Email ou senha incorretos."));
+      } else if (res.error === "rate_limited") {
+        setServerError(t("Muitas tentativas. Aguarde alguns minutos."));
+      } else if (res.error === "validation_error") {
+        setServerError(t("Dados inválidos. Confira os campos."));
+      } else {
+        setServerError(t("Erro inesperado. Tente novamente."));
+      }
+    });
   };
 
   return (
@@ -72,10 +69,11 @@ export function LoginForm({ next, email }: { next?: string; email?: string }) {
           autoComplete="email"
           autoFocus
           aria-invalid={errors.email ? true : undefined}
+          aria-describedby={errors.email ? "email-error" : undefined}
           {...register("email")}
         />
         {errors.email && (
-          <p className="text-xs text-destructive">{t(errors.email.message ?? "")}</p>
+          <p id="email-error" className="text-xs text-destructive">{t(errors.email.message ?? "")}</p>
         )}
       </div>
       <div className="space-y-2">
@@ -87,6 +85,7 @@ export function LoginForm({ next, email }: { next?: string; email?: string }) {
             autoComplete="current-password"
             className="pr-12"
             aria-invalid={errors.password ? true : undefined}
+            aria-describedby={errors.password ? "password-error" : undefined}
             {...register("password")}
           />
           <button
@@ -101,7 +100,7 @@ export function LoginForm({ next, email }: { next?: string; email?: string }) {
           </button>
         </div>
         {errors.password && (
-          <p className="text-xs text-destructive">{t(errors.password.message ?? "")}</p>
+          <p id="password-error" className="text-xs text-destructive">{t(errors.password.message ?? "")}</p>
         )}
       </div>
       {serverError && (

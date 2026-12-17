@@ -105,9 +105,10 @@ describe("a casca em duas colunas", () => {
     );
 
     expect(html.match(/<aside\b/g)).toHaveLength(1);
+    expect(html).toMatch(/<aside\b[^>]*aria-labelledby="/);
     expect(html.indexOf("<h1>Entrar</h1>")).toBeGreaterThan(-1);
     expect(html.indexOf("<h1>Entrar</h1>")).toBeLessThan(html.indexOf("painel-da-fachada"));
-    // O painel é decoração: o título dele é <h2>, para a página ter um só <h1>.
+    // O título do painel é <h2> (nome da região), para a página ter um só <h1>.
     expect(html.match(/<h1\b/g)).toHaveLength(1);
     expect(html.match(/<h2\b/g)).toHaveLength(1);
   });

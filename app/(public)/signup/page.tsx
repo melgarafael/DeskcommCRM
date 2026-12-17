@@ -88,8 +88,8 @@ export default async function SignupPage({
 
   if (soPorConvite) {
     return (
-      <div className="space-y-6 text-center">
-        <div className="space-y-1.5">
+      <div className="space-y-6 text-center lg:text-left">
+        <div className="space-y-2">
           <h1 className="text-2xl font-bold tracking-tight">
             {t("Cadastro apenas por convite")}
           </h1>

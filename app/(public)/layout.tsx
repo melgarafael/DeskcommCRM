@@ -56,9 +56,7 @@ export default async function PublicLayout({ children }: { children: React.React
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  const locale = await idiomaDoVisitante(
-    (user?.user_metadata?.locale as string | undefined) ?? null,
-  );
+  const locale = await idiomaDoVisitante((user?.user_metadata?.locale as string | undefined) ?? null);
 
   return (
     <IdiomaProvider locale={locale}>
@@ -66,7 +64,7 @@ export default async function PublicLayout({ children }: { children: React.React
         {/* Coluna do formulário: logo e formulário formam um bloco só, centrado na altura
             (logo centralizado, ~40 px acima do título). De `lg` em diante o logo sai do fluxo
             e vai para o canto, para o formulário e o painel ficarem na mesma linha do meio. */}
-        <div className="relative flex min-h-dvh items-center justify-center px-6 py-8 lg:px-10 lg:py-24">
+        <div className="relative flex min-h-dvh items-center justify-center px-6 py-8 lg:px-10 lg:py-32">
           <div className="w-full max-w-[25rem]">
             <div className="mb-10 empty:hidden lg:absolute lg:top-10 lg:left-10 lg:mb-0">
               {marca.logoUrl || marca.logoDarkUrl ? (
