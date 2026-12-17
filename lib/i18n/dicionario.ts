@@ -10753,6 +10753,7 @@ export const DICIONARIO: Traducoes = {
   "Esta mensagem foi apagada": { es: "Este mensaje fue eliminado" },
   "Esta mensagem foi apagada pelo contato": { es: "Este mensaje fue eliminado por el contacto" },
   "Esta mensagem foi apagada pelo atendente": { es: "Este mensaje fue eliminado por el agente" },
+  "Mensagem apagada · ver": { es: "Mensaje eliminado · ver" },
   "Visível só aqui no CRM": { es: "Visible solo aquí en el CRM" },
   // O TEXTO RETIDO DA APAGADA PELO CONTATO (#4500): o botão, os quatro estados
   // e a tela de permissões. "Retido" aqui é o termo do produto — o corpo que o
