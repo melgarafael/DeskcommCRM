@@ -16,8 +16,11 @@ import {
   type ChannelSessionRef,
 } from "@/lib/channels";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { aplicarAssinatura, configAssinatura, linhaDeAssinatura } from "@/lib/messaging/assinatura";
+import { lerMencoesDeGrupo, textoComMencoesResolvidas } from "@/lib/messaging/mencoes-de-grupo";
 import { previaDaMensagem } from "@/lib/messaging/previa-da-mensagem";
 import { createClient } from "@/lib/supabase/server";
+import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
 import { enderecoDaUltimaRecebida } from "@/lib/channels/endereco-da-ultima-recebida";
 
 export const dynamic = "force-dynamic";
@@ -42,7 +45,7 @@ async function alterar(req: NextRequest, ctx: Ctx, acao: "edit" | "revoke"): Pro
 
   const supabase = await createClient();
   const { data: message, error: messageError } = await supabase.from("messages")
-    .select("id, organization_id, conversation_id, channel_session_id, external_id, direction, type, status, body, sent_via, sent_by_user_id, sent_at, revoked_at")
+    .select("id, organization_id, conversation_id, channel_session_id, external_id, direction, type, status, body, metadata, sent_via, sent_by_user_id, sent_at, revoked_at")
     .eq("id", id).eq("organization_id", authz.org.orgId).maybeSingle();
   if (messageError) return fail("internal_error", t("Erro ao buscar mensagem."), 500, { requestId });
   if (!message) return fail("not_found", t("Mensagem não encontrada."), 404, { requestId });
@@ -63,9 +66,13 @@ async function alterar(req: NextRequest, ctx: Ctx, acao: "edit" | "revoke"): Pro
   }
 
   const { data: conversation, error: conversationError } = await supabase.from("conversations")
-    .select("id, contact_id, is_group, channel_session_id")
+    .select("id, contact_id, is_group, group_chat_id, channel_session_id")
     .eq("id", message.conversation_id).eq("organization_id", authz.org.orgId).maybeSingle();
-  if (conversationError || !conversation || conversation.is_group || conversation.channel_session_id !== message.channel_session_id) {
+  // GRUPO TAMBÉM: o WhatsApp deixa o autor editar e apagar a própria mensagem
+  // num grupo como numa conversa individual. Esta guarda recusava todo grupo
+  // com "Conversa não encontrada.", enquanto a tela oferecia o gesto — o
+  // atendente editava, salvava e lia que a conversa não existia.
+  if (conversationError || !conversation || conversation.channel_session_id !== message.channel_session_id) {
     return fail("not_found", t("Conversa não encontrada."), 404, { requestId });
   }
   const [{ data: session }, { data: contact }] = await Promise.all([
@@ -99,14 +106,34 @@ async function alterar(req: NextRequest, ctx: Ctx, acao: "edit" | "revoke"): Pro
     organizationId: authz.org.orgId,
     sessionRef,
     externalId: message.external_id,
+    // Em grupo o endereço é o do GRUPO, o mesmo que o envio usou: o envio grava
+    // o id curto (sem o chat), e é deste endereço que o canal monta o id
+    // completo que a plataforma pede para editar ou apagar.
     recipient: adapter.resolveRecipient({
-      isGroup: false, groupChatId: null, phoneNumber: contact?.phone_number,
+      isGroup: conversation.is_group, groupChatId: conversation.group_chat_id,
+      phoneNumber: contact?.phone_number,
       waIdentity: contact?.wa_identity, waLid: contact?.wa_lid, ultimoRecebidoChatId,
     }),
   };
+  // A ASSINATURA VOLTA NA EDIÇÃO. O envio põe `*Nome*\n` na frente do texto
+  // que sai ao canal (opt-in da organização, `assinatura_mensagens`) e grava em
+  // `messages.body` só o que o atendente escreveu. A edição troca o texto
+  // INTEIRO no WhatsApp: mandar só o novo apagava o nome de quem escreveu —
+  // em grupo, a única pista de quem da equipe falou. Só a mensagem digitada
+  // por um humano no CRM (`sent_via='user'`) foi assinada como humano; a
+  // configuração lida é a de agora, como no envio.
+  const textoDoCanal = async (texto: string): Promise<string> => {
+    if (message.sent_via !== "user") return texto;
+    const { data: org } = await supabase.from("organizations").select("settings")
+      .eq("id", authz.org.orgId).maybeSingle();
+    const config = configAssinatura(org?.settings);
+    if (!config.humanos) return texto;
+    const nome = (await nomesDosAtendentes(authz.org.orgId, [authz.user.id])).get(authz.user.id) ?? null;
+    return aplicarAssinatura(linhaDeAssinatura(config, "user", nome), texto) ?? texto;
+  };
   try {
     if (acao === "edit" && parsed?.success) {
-      await adapter.editMessage({ ...alvo, text: parsed.data.text });
+      await adapter.editMessage({ ...alvo, text: await textoDoCanal(parsed.data.text) });
     } else {
       await adapter.revokeMessage(alvo);
     }
@@ -132,9 +159,15 @@ async function alterar(req: NextRequest, ctx: Ctx, acao: "edit" | "revoke"): Pro
     .eq("organization_id", authz.org.orgId).eq("conversation_id", message.conversation_id)
     .order("sent_at", { ascending: false }).limit(1).maybeSingle();
   if (latest?.id === id) {
-    const antigoPreview = previaDaMensagem(message.body, message.type);
+    // A régua do filtro é a MESMA que gravou a coluna: em grupo, a prévia é
+    // gravada com a menção já resolvida (`@Maria`, #3566), e o corpo guarda o
+    // identificador cru (`@<lid>`). Mesma regra da rota de ocultar. Sem menção
+    // (conversa individual), `textoComMencoesResolvidas` devolve o corpo como veio.
+    const mencoes = lerMencoesDeGrupo(message.metadata);
+    const antigoPreview = previaDaMensagem(textoComMencoesResolvidas(message.body, mencoes), message.type);
     const novoPreview = acao === "edit" && parsed?.success
-      ? parsed.data.text.slice(0, 280) : "Esta mensagem foi apagada";
+      ? (textoComMencoesResolvidas(parsed.data.text, mencoes) ?? parsed.data.text).slice(0, 280)
+      : "Esta mensagem foi apagada";
     await supabase.from("conversations").update({ last_message_preview: novoPreview })
       .eq("id", message.conversation_id).eq("organization_id", authz.org.orgId)
       .eq("last_message_preview", antigoPreview);
