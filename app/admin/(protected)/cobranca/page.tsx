@@ -14,6 +14,7 @@ import { COLUNAS_DO_PLANO } from "@/lib/schemas/cobranca-plano";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 import { AbasDaCobranca } from "./_abas";
+import { lerClientesDaPagina } from "./_clientes-da-pagina";
 import { PaginacaoDosClientes } from "./_paginacao-clientes";
 import { ABAS_DA_COBRANCA, type AbaDaCobranca } from "./_abas-lista";
 import { ConexaoDaCobranca } from "./_conexao";
@@ -63,8 +64,7 @@ export default async function CobrancaPage({
   const admin = createAdminClient();
   if (!(await moduloLigado(admin, "cobranca"))) notFound();
   const { aba, pagina: paginaDaUrl, tamanho: tamanhoDaUrl } = await searchParams;
-  // A lista de clientes pagina NO BANCO: sem `range`, o PostgREST corta a
-  // resposta em `max_rows` (1000) e a tela perderia empresas sem avisar.
+  // A lista de clientes pagina NO BANCO (ver `lerClientesDaPagina`).
   const tamanho =
     TAMANHOS_DA_LISTA.find((n) => String(n) === tamanhoDaUrl) ?? TAMANHOS_DA_LISTA[0];
   const paginaPedida = Math.max(1, Math.trunc(Number(paginaDaUrl)) || 1);
@@ -72,16 +72,7 @@ export default async function CobrancaPage({
 
   const [planos, clientes, visao, tolerancia] = await Promise.all([
     admin.from("cobranca_planos").select(COLUNAS_DO_PLANO).order("nome"),
-    admin
-      .from("organizations")
-      .select(
-        "id, display_name, cobranca_assinaturas!inner(plano_id, plano_agendado_id, estado, trial_ate, prazo_extra_ate, proximo_vencimento, relida_em, ultimo_erro, provedor, vencida_desde, link_de_pagamento)",
-        { count: "exact" },
-      )
-      .order("display_name")
-      // `id` desempata: duas empresas com o mesmo nome não trocam de página.
-      .order("id")
-      .range((paginaPedida - 1) * tamanho, paginaPedida * tamanho - 1),
+    lerClientesDaPagina(admin, paginaPedida, tamanho),
     lerVisaoGeral(admin),
     toleranciaDias(),
   ]);
@@ -143,7 +134,7 @@ export default async function CobrancaPage({
         </table>
         <PaginacaoDosClientes
           className="mt-3"
-          pagina={paginaPedida}
+          pagina={clientes.pagina}
           total={totalDeClientes}
           tamanho={tamanho}
         />

@@ -12,7 +12,8 @@ só paginam por cursor, avançam e voltam pelas páginas sem inventar um total.
 
 As colunas de usuários e administradores ordenam ao clique, e a ordem vale para
 a lista inteira. A coluna de papel ordena pela hierarquia (`viewer` antes de
-`admin`), não pela ordem alfabética. Os incidentes abrem pelos mais graves e,
-entre iguais, pelos mais recentes.
+`admin`), não pela ordem alfabética. Os incidentes continuam abrindo pelos mais
+recentes; ao clicar na coluna Severidade, a ordem segue a gravidade (`info`,
+`warning`, `critical`, ou o inverso), não o alfabeto.
 
 Crédito: @rrfj10.
