@@ -17,7 +17,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { previewFrom } from "@/app/api/v1/messages/_handler";
 import { POST as ocultar, DELETE as restaurar } from "@/app/api/v1/messages/[id]/hide/route";
-import { DELETE as apagar } from "@/app/api/v1/messages/[id]/route";
+import { DELETE as apagar, PATCH as editar } from "@/app/api/v1/messages/[id]/route";
 import { CHAVE_DAS_MENCOES, textoComMencoesResolvidas } from "@/lib/messaging/mencoes-de-grupo";
 import type { RemetenteDeGrupo } from "@/lib/messaging/remetente-de-grupo";
 import { previaDaMensagem } from "@/lib/messaging/previa-da-mensagem";
@@ -195,17 +195,35 @@ describe("em grupo, ocultar e restaurar casam a prévia gravada com o nome do me
     expect(w?.filtros).toContainEqual(["last_message_preview", "Mensagem ocultada no CRM"]);
   });
 
-  it("editar e apagar não alcançam conversa de grupo: 404 antes de qualquer escrita na prévia", async () => {
-    // Se um dia a rota passar a aceitar grupo, o compare-and-set dela precisa
-    // da mesma régua das menções que a de ocultar usa — este caso é o aviso.
+  it("apagar a própria mensagem no grupo procura a prévia com o nome, nunca o LID cru", async () => {
     mensagem = {
       id: MSG, organization_id: ORG, conversation_id: CONV, channel_session_id: SESSION,
-      external_id: "true_x@g.us_ABC", direction: "outbound", type: "text", status: "sent",
-      body: corpo, sent_via: "user", sent_by_user_id: USER, sent_at: new Date().toISOString(),
-      revoked_at: null,
+      external_id: "3EB0ABC", direction: "outbound", type: "text", status: "sent",
+      body: corpo, metadata: { [CHAVE_DAS_MENCOES]: mencoes }, sent_via: "user", sent_by_user_id: USER,
+      sent_at: new Date().toISOString(), revoked_at: null,
     };
     const r = await apagar(pedido("DELETE"), params);
-    expect(r.status).toBe(404);
-    expect(escritas).toEqual([]);
+    expect(r.status).toBe(200);
+    const w = escritas.at(-1);
+    expect(w?.payload).toEqual({ last_message_preview: "Esta mensagem foi apagada" });
+    expect(w?.filtros).toContainEqual(["last_message_preview", gravada]);
+    // Sabotagem: recalcular a prévia do corpo cru procura `oi @75235009282237…`
+    // e este caso fica vermelho.
+  });
+
+  it("editar a própria mensagem no grupo troca a prévia com o nome do mencionado", async () => {
+    mensagem = {
+      id: MSG, organization_id: ORG, conversation_id: CONV, channel_session_id: SESSION,
+      external_id: "3EB0ABC", direction: "outbound", type: "text", status: "sent",
+      body: corpo, metadata: { [CHAVE_DAS_MENCOES]: mencoes }, sent_via: "user", sent_by_user_id: USER,
+      sent_at: new Date().toISOString(), revoked_at: null,
+    };
+    const r = await editar(new NextRequest(`https://crm.exemplo/api/v1/messages/${MSG}`, {
+      method: "PATCH", body: JSON.stringify({ text: `@${LID}, corrigido` }),
+    }), params);
+    expect(r.status).toBe(200);
+    const w = escritas.at(-1);
+    expect(w?.payload).toEqual({ last_message_preview: "@Maria, corrigido" });
+    expect(w?.filtros).toContainEqual(["last_message_preview", gravada]);
   });
 });

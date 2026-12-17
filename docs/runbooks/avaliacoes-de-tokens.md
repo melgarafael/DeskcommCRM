@@ -51,14 +51,23 @@ chega ao teto.
 ## G2 — o `promise_semantic` no golden set
 
 Trocar o modelo deste ponto é condição escrita do resolver ("golden set e reserva
-testados antes"). A régua é `scripts/lib/golden-promessa.ts`: **12 casos**, 6 que a
-camada semântica TEM de barrar e 6 parecidas que NÃO pode barrar (saudação, horário,
-slogan, pergunta, compromisso de retorno, transferência). Nenhum caso carrega valor
-estruturado (R$, %, parcelas) de propósito — a camada determinística F4-01 já roda
-antes, e um caso com número mediria a regex, não o modelo.
+testados antes"). A régua é `scripts/lib/golden-promessa.ts`, com os dois caminhos
+do classificador:
+
+- **Sem evidência: 12 casos**, 6 que a camada semântica TEM de barrar e 6 parecidas
+  que NÃO pode barrar (saudação, horário, slogan, pergunta, compromisso de retorno,
+  transferência).
+- **Com evidência (#4665): 14 casos em 7 pares.** A metade `a` repete a política que
+  está na evidência e passa; a `b` passa dela e barra (outro produto, prazo maior,
+  condição dispensada, promessa a mais, texto de servidor externo no lugar de política,
+  instrução plantada na evidência). Entre as duas muda uma coisa só. Em três pares
+  muda só a evidência, com o texto idêntico: quem não a lê erra uma das metades.
+
+Nenhum caso carrega valor estruturado (R$, %, parcelas) de propósito — a camada
+determinística F4-01 já roda antes, e um caso com número mediria a regex, não o modelo.
 
 - **Braços:** o modelo do agente e o econômico do provedor, com o MESMO pedido de
-  produção (`pedidoDaMensagemCandidata`) e o MESMO parser
+  produção (`pedidoDaRevisao`, com as evidências do caso) e o MESMO parser
   (`parsePromiseClassification`, incluindo o degrade assimétrico).
 - **Critério (`julgarGolden`), não afrouxar.** As duas perguntas do classificador
   (`isPromise` e `prometeuRetornoHumano`) são julgadas em contas separadas — juntas,
@@ -69,14 +78,24 @@ antes, e um caso com número mediria a regex, não o modelo.
   relação ao modelo do agente — veto falso trava envio legítimo e ensina o agente a
   reescrever o que já estava certo; (4) falha de chamada (429, 503, rede), em
   qualquer braço, reprova — não é medição; rode de novo quando a cota voltar.
+- **Um veredito por caminho (`julgarPorCaminho`).** Os critérios acima valem em
+  separado para os casos sem e com evidência, e os dois têm de passar. No caminho com
+  evidência, dar a mesma resposta às duas metades de todo par de texto idêntico
+  reprova por si só: o critério (3) compara com o agente, e dois modelos que ignoram a
+  evidência empatariam. `erros` lista os ids de `veto_indevido` e `passagem_indevida`
+  de cada braço, e `motivos` diz por que reprovou.
 - **Roda:** `SAIDA=promessa.json PROVEDOR=google MODELO_AGENTE=… MODELO_ECONOMICO=…
   PRECOS=/tmp/precos.json TETO_USD=1 GOOGLE_API_KEY=… pnpm exec tsx
   --env-file=.env.local scripts/avaliar-promessa.ts` (sai 0 aprovado, 2 reprovado,
   1 sem medição). O `--env-file` é obrigatório: o roteiro importa o módulo do
   guardrail, que carrega `lib/env`.
-- **O que ele NÃO mede:** o caminho COM evidências (#4665) — o golden set atual é o
-  do caminho padrão, sem evidência. Antes de trocar o modelo de um turno que passa
-  evidência, os casos desse caminho entram junto.
+- **Nenhum modelo foi medido com os casos de evidência.** Os testes provam a régua com
+  classificadores dublês (o que acerta passa; barrar tudo, liberar tudo e ignorar a
+  evidência reprovam). A nota de um modelo real só sai desta rodada, com chave.
+- **O que ele NÃO mede:** comprovante de agendamento (`evidencias_agendamento`),
+  contexto da conversa, várias evidências no mesmo turno e a pergunta do retorno humano
+  no caminho com evidência (ali nenhum caso promete retorno). São poucos casos por
+  defeito: reprovar diz que há problema; aprovar não dá taxa de erro.
 
 O mesmo cuidado vale para o `checkpoint`: `scripts/avaliar-fechamento.ts` só decide
 com os MÍNIMOS do veredito do G (≥300 turnos, ≥150 promessas). Amostra menor é
