@@ -76,7 +76,7 @@ describe("lista de empresas preserva a relação direta e as contagens", () => {
       expect.arrayContaining([
         ["eq", "status", "active"],
         ["is", "onboarded_at", null],
-        ["or", "display_name.ilike.%fixture%,slug::text.ilike.%fixture%,cnpj.ilike.%fixture%"],
+        ["or", "display_name.ilike.%fixture%,slug.ilike.%fixture%,cnpj.ilike.%fixture%"],
       ]),
     );
   });
