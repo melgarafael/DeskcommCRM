@@ -60,7 +60,7 @@ export const TOOLS_OPERACAO = declararTools([
     category: "read",
     rotulo: "Ver as etapas de um funil",
     explicacao:
-      "Mostra as colunas de um funil na ordem em que aparecem no quadro, com a chance de fechamento e a janela de esfriando de cada uma, para o agente saber onde pode colocar cada negócio e quanto tempo sem movimento ainda é normal.",
+      "Mostra as colunas de um funil na ordem em que aparecem no quadro, com a chance de fechamento e a janela de esfriando de cada uma, para o agente saber onde pode colocar cada negócio e quanto tempo sem movimento ainda é normal. Também diz quais fluxos de follow-up cada etapa arma ao receber um negócio, e avisa quando essa leitura falhou.",
     oQueToca: "Funil de vendas",
     risco: "seguro",
     pacotes: ["organizar", "vender"],
