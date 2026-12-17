@@ -95823,8 +95823,8 @@ $$;
 revoke execute on function public.fn_honorarios_parcela_pagar(uuid, uuid, uuid, uuid) from public, anon;
 grant execute on function public.fn_honorarios_parcela_pagar(uuid, uuid, uuid, uuid) to authenticated;
 
--- ---- fn_followup_patch grava o updated_at do patch (migration 9745, #6507) ----
--- Espelho de supabase/migrations/20261217183017_9745_followup_patch_grava_updated_at.sql.
+-- ---- fn_followup_patch grava o updated_at do patch (migration 9754, #6507) ----
+-- Espelho de supabase/migrations/20261217183017_9754_followup_patch_grava_updated_at.sql.
 -- O porquê inteiro está no cabeçalho da migration. O UPDATE passa a incluir
 -- `updated_at=patched.updated_at`: o motor envia o campo em todo patch e ele era
 -- descartado sem erro, deixando a coluna parada no instante da criação — o que
