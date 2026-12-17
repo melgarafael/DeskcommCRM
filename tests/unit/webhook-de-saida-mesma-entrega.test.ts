@@ -21,7 +21,7 @@
  * Mora em tests/unit (e não ao lado da rota) para não abrir mais uma linha na
  * catraca de marca: os nomes dos cabeçalhos aparecem aqui por extenso.
  */
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { NextRequest } from "next/server";
@@ -82,6 +82,7 @@ function bancoFalso(tabelas: Record<string, Linha[]>): SupabaseClient {
         order: () => consulta,
         // #6184: o desfecho procura a espera do par com o mesmo recorte de data.
         gte: () => consulta,
+        limit: () => consulta,
         update: () => consulta,
         eq: (coluna: string, valor: unknown) => {
           filtros.push([coluna, valor]);
@@ -105,7 +106,14 @@ function bancoFalso(tabelas: Record<string, Linha[]>): SupabaseClient {
 
 type Recebida = Record<string, string | string[] | undefined>;
 const recebidas: Recebida[] = [];
-const corpos: Array<{ occurred_at: string; happened_at: string }> = [];
+const corpos: Array<{
+  event: string;
+  occurred_at: string;
+  happened_at: string;
+  delivery_id: string;
+  data: Record<string, unknown>;
+}> = [];
+const corposCrus: string[] = [];
 let url = "";
 let fecharReceptor: () => Promise<void> = async () => undefined;
 
@@ -115,7 +123,9 @@ beforeAll(async () => {
     req.on("data", (c: Buffer) => pedacos.push(c));
     req.on("end", () => {
       recebidas.push(req.headers);
-      corpos.push(JSON.parse(Buffer.concat(pedacos).toString("utf8")));
+      const cru = Buffer.concat(pedacos).toString("utf8");
+      corposCrus.push(cru);
+      corpos.push(JSON.parse(cru));
       res.writeHead(200);
       res.end("ok");
     });
@@ -135,6 +145,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   recebidas.length = 0;
   corpos.length = 0;
+  corposCrus.length = 0;
   deps.support.mockResolvedValue(null);
   deps.role.mockResolvedValue({ ok: true, user: { id: EU, idioma: "pt-BR" }, org: { orgId: ORG } });
 });
@@ -272,5 +283,191 @@ describe("webhook de saída: o Reenviar é a mesma entrega (#1529)", () => {
     const doReenvio = recebidas[2]?.["x-webhook-delivery"];
     expect(doReenvio).not.toBe(daPrimeira);
     expect(doReenvio).toBe(idDaEntrega(EVENTO, REGRA, 0, [webhook]));
+  });
+});
+
+/**
+ * #5726 — o "pedido de restaurante impresso sozinho na cozinha".
+ *
+ * O evento de saída do negócio ganho (`lead.won`) passa a levar os itens do
+ * pedido em `data.items` quando há venda ligada ao negócio (`sale_items` via
+ * `crm_lead_links`). É o mesmo mecanismo de sempre: ação `call_webhook`, mesma
+ * assinatura, mesmo `X-Deskcomm-Event`. O que um serviço local de impressão
+ * consome está em `docs/integracao/webhooks-de-saida.md`.
+ */
+describe("webhook de saída do negócio ganho com os itens do pedido (#5726)", () => {
+  const LEAD = "55555555-5555-4555-8555-555555555555";
+  const VENDA = "66666666-6666-4666-8666-666666666666";
+  const REGRA_GANHO = "77777777-7777-4777-8777-777777777777";
+  const EVENTO_GANHO = "88888888-8888-4888-8888-888888888888";
+
+  function eventoDeGanho(): EventRow & Linha {
+    return {
+      id: EVENTO_GANHO,
+      organization_id: ORG,
+      event_type: "lead.won",
+      entity_kind: "lead",
+      entity_id: LEAD,
+      payload: { lead_id: LEAD, value_cents: 8400 },
+      metadata: {},
+      consumed_by: [],
+      attempts: 0,
+      created_at: "2026-01-02T12:00:00.000Z",
+    };
+  }
+
+  function webhookDaCozinha() {
+    return { type: "call_webhook", config: { url, secret: "s3cr3t" } };
+  }
+
+  function tabelasDoGanho(itens: Linha[]): Record<string, Linha[]> {
+    return {
+      organizations: [{ id: ORG, locale: "pt-BR", timezone: "America/Sao_Paulo" }],
+      crm_leads: [
+        {
+          id: LEAD,
+          organization_id: ORG,
+          title: "Pedido 128",
+          status: "won",
+          pipeline_id: "funil-1",
+          contact_id: EU,
+          value_cents: 8400,
+          currency: "BRL",
+        },
+      ],
+      contacts: [{ id: EU, organization_id: ORG, name: "Fulano da Silva", phone_number: "+5511999999999" }],
+      crm_lead_links: [
+        {
+          id: "link-1",
+          organization_id: ORG,
+          lead_id: LEAD,
+          target_kind: "order",
+          target_id: VENDA,
+          link_kind: "comanda_no_ganho",
+        },
+      ],
+      sale_items: itens,
+      automation_rules: [
+        {
+          id: REGRA_GANHO,
+          organization_id: ORG,
+          trigger_event: "lead.won",
+          is_active: true,
+          name: "Imprime na cozinha",
+          conditions: [],
+          actions: [webhookDaCozinha()],
+        },
+      ],
+      event_log: [eventoDeGanho()],
+      automation_rule_runs: [],
+    };
+  }
+
+  it("leva data.items da venda ligada ao negócio, com assinatura e X-Deskcomm-Event", async () => {
+    const banco = bancoFalso(
+      tabelasDoGanho([
+        {
+          id: "item-1",
+          organization_id: ORG,
+          sale_id: VENDA,
+          description: "Pizza margherita",
+          quantity: 2,
+          unit_price_cents: 2600,
+          discount_cents: 0,
+          total_cents: 5200,
+          attendant_user_id: EU,
+          commission_percent: 10,
+          created_at: "2026-01-02T12:00:00.000Z",
+        },
+        {
+          id: "item-2",
+          organization_id: ORG,
+          sale_id: VENDA,
+          description: "Refrigerante lata",
+          quantity: 1,
+          unit_price_cents: 800,
+          discount_cents: 0,
+          total_cents: 800,
+          attendant_user_id: EU,
+          commission_percent: 10,
+          created_at: "2026-01-02T12:00:01.000Z",
+        },
+        {
+          id: "item-de-outra-venda",
+          organization_id: ORG,
+          sale_id: "outra-venda",
+          description: "De outro pedido",
+          quantity: 9,
+          unit_price_cents: 999,
+          discount_cents: 0,
+          total_cents: 8991,
+          created_at: "2026-01-02T12:00:02.000Z",
+        },
+      ]),
+    );
+    deps.criarClientDeSessao.mockResolvedValue(banco);
+    deps.criarClientAdmin.mockReturnValue(banco);
+
+    const resultado = await runAutomationForEvent(banco, eventoDeGanho());
+    expect(resultado.status).toBe("ok");
+    expect(recebidas).toHaveLength(1);
+
+    const cabecalhos = recebidas[0]!;
+    expect(cabecalhos["x-deskcomm-event"]).toBe("lead.won");
+    const entrega = cabecalhos["x-webhook-delivery"];
+    expect(entrega).toBe(idDaEntrega(EVENTO_GANHO, REGRA_GANHO, 0, [webhookDaCozinha()]));
+
+    // A assinatura cobre o corpo NOVO, com os itens: sem isso, um item trocado
+    // no meio do caminho passaria pelo HMAC.
+    const assinatura = String(cabecalhos["x-webhook-signature"] ?? "");
+    expect(assinatura).toMatch(/^t=\d+,v1=[0-9a-f]{64}$/);
+    const [, v1] = assinatura.split(",").map((p) => p.split("=")[1]);
+    const [, timestamp] = assinatura.split(",")[0]!.split("=");
+    const esperado = createHmac("sha256", "s3cr3t")
+      .update(`${timestamp}.${String(entrega)}.${corposCrus[0] ?? ""}`)
+      .digest("hex");
+    expect(v1).toBe(esperado);
+
+    const corpo = corpos[0]!;
+    expect(corpo.event).toBe("lead.won");
+    expect(corpo.data.lead).toMatchObject({ id: LEAD, status: "won" });
+    expect(corpo.data.items).toEqual([
+      {
+        id: "item-1",
+        description: "Pizza margherita",
+        quantity: 2,
+        unit_price_cents: 2600,
+        discount_cents: 0,
+        total_cents: 5200,
+      },
+      {
+        id: "item-2",
+        description: "Refrigerante lata",
+        quantity: 1,
+        unit_price_cents: 800,
+        discount_cents: 0,
+        total_cents: 800,
+      },
+    ]);
+    // A projeção é fechada: nada de atendente, comissão, empresa ou venda.
+    const itensComoTexto = JSON.stringify(corpo.data.items);
+    expect(itensComoTexto).not.toContain(EU);
+    expect(itensComoTexto).not.toContain("commission_percent");
+    expect(itensComoTexto).not.toContain("organization_id");
+    expect(itensComoTexto).not.toContain("sale_id");
+  });
+
+  it("sem venda ligada ao negócio, a chave items não nasce no corpo", async () => {
+    const tabelas = tabelasDoGanho([]);
+    tabelas.crm_lead_links = [];
+    const banco = bancoFalso(tabelas);
+    deps.criarClientDeSessao.mockResolvedValue(banco);
+    deps.criarClientAdmin.mockReturnValue(banco);
+
+    const resultado = await runAutomationForEvent(banco, eventoDeGanho());
+    expect(resultado.status).toBe("ok");
+    expect(recebidas).toHaveLength(1);
+    expect(corpos[0]?.data).not.toHaveProperty("items");
+    expect(corpos[0]?.data.lead).toMatchObject({ id: LEAD });
   });
 });
