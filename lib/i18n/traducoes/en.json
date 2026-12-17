@@ -15823,5 +15823,12 @@
   "Mensagem definida no fluxo": "Message set in the flow",
   "Abrir no construtor do fluxo": "Open in the flow builder",
   "Prazo (dias)": "Deadline (days)",
-  "Quem envia a mensagem é o fluxo, no construtor: é lá que o texto é revisado por uma pessoa antes de sair. Esta tela só ajusta o prazo — o mesmo que o editor de fluxos mostra.": "The flow is what sends the message, in the builder: that's where the text is reviewed by a person before it goes out. This screen only adjusts the deadline — the same one the flow editor shows."
+  "Quem envia a mensagem é o fluxo, no construtor: é lá que o texto é revisado por uma pessoa antes de sair. Esta tela só ajusta o prazo — o mesmo que o editor de fluxos mostra.": "The flow is what sends the message, in the builder: that's where the text is reviewed by a person before it goes out. This screen only adjusts the deadline — the same one the flow editor shows.",
+  "Follow-up por etapa": "Follow-up by stage",
+  "O que a operação espera de cada etapa do funil depois que a conversa chega.": "What the team expects from each pipeline stage after the conversation arrives.",
+  "Cada prazo precisa ser um número inteiro de dias, de 1 a 3650.": "Each deadline must be a whole number of days, from 1 to 3650.",
+  "A regra recusou o valor. Confira o prazo e tente de novo.": "The rule rejected the value. Check the deadline and try again.",
+  "Só um gerente ou administrador pode mudar o prazo de um fluxo.": "Only a manager or administrator can change a flow's deadline.",
+  "Um dos fluxos foi apagado enquanto a tela estava aberta. Recarregue.": "One of the flows was deleted while this screen was open. Reload the page.",
+  "Não consegui salvar agora. Tente de novo.": "Couldn't save right now. Try again."
 }
