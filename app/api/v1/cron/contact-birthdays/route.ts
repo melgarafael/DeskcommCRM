@@ -347,6 +347,10 @@ async function handle(req: NextRequest): Promise<Response> {
           continue;
         }
         emitidos += 1;
+        // A leitura é por OFFSET: um contato que entra no filtro entre uma
+        // página e a outra empurra o último da página 1 para a página 2, e ele
+        // seria parabenizado duas vezes na mesma rodada.
+        jaEmitidos.add(id);
       }
     }
   }

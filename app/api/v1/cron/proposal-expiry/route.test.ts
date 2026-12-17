@@ -143,7 +143,8 @@ function adminFalso(cena: Cena) {
         let base = (cena.propostas ?? []).filter(
           (p) => filtros.status === undefined || p.status === filtros.status,
         );
-        if (gtId !== null) base = base.filter((p) => String(p.id) > gtId);
+        const depoisDe = gtId;
+        if (depoisDe !== null) base = base.filter((p) => String(p.id) > depoisDe);
         if (ordenouPorId) {
           base = [...base].sort((a, b) => (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
         }

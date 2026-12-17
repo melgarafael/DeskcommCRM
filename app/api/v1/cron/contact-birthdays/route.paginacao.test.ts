@@ -193,4 +193,43 @@ describe("GET /api/v1/cron/contact-birthdays — além dos tetos de 100 e 200 (#
     expect(leituraDeContatos?.ordens).toContain("id");
     expect(leituraDeContatos?.faixas.length ?? 0).toBeGreaterThan(0);
   });
+
+  it("o contato que volta na página seguinte é parabenizado uma vez só", async () => {
+    const org = orgId(1);
+    const contatos = Array.from({ length: 1001 }, (_, i) => contato(i + 1, org));
+    const cena = adminFalso({
+      automation_rules: [regra(1)],
+      organizations: [{ id: org, timezone: "America/Sao_Paulo" }],
+      contacts: contatos,
+      event_log: [],
+    });
+    // Entre a página 1 e a 2, alguém passa a caber no filtro com `id` menor
+    // que o último da página 1: o OFFSET anda uma casa e o contact-001000, o
+    // último da página 1, volta no começo da página 2.
+    const from = cena.admin.from;
+    let paginasDeContatos = 0;
+    cena.admin.from = (tabela: string) => {
+      const consulta = from(tabela);
+      if (tabela !== "contacts") return consulta;
+      const executar = consulta.then as (ok: (v: unknown) => unknown, falhou?: (e: unknown) => unknown) => unknown;
+      consulta.then = (ok: (v: unknown) => unknown, falhou?: (e: unknown) => unknown) =>
+        executar((v) => {
+          paginasDeContatos += 1;
+          if (paginasDeContatos === 1) contatos.push(contato(0, org));
+          return ok(v);
+        }, falhou);
+      return consulta;
+    };
+    h.admin.mockReturnValue(cena.admin as never);
+
+    const res = await GET({} as never);
+    const corpo = (await res.json()).data as { emitidos: number };
+    const paraOUltimoDaPagina1 = cena.emitidos.filter((e) => e.entity_id === "contact-001000");
+
+    expect(res.status).toBe(200);
+    // Controle: a cena aconteceu — duas páginas, e a segunda trouxe o repetido.
+    expect(paginasDeContatos).toBe(2);
+    expect(paraOUltimoDaPagina1).toHaveLength(1);
+    expect(corpo.emitidos).toBe(1001);
+  });
 });
