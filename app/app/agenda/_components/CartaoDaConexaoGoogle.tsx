@@ -130,6 +130,13 @@ export function CartaoDaConexaoGoogle({
           <span className="font-medium">{contaConectada}</span>
         </p>
         <a href="/app/settings/tenant/agenda" className="text-xs underline">{t("Configurar suas agendas")}</a>
+        <a
+          href="/api/v1/agenda/google/connect?tarefas=1"
+          data-testid="permitir-tarefas-google"
+          className="text-xs underline"
+        >
+          {t("Permitir tarefas no Google Tasks")}
+        </a>
         <Button
           variant="outline"
           size="sm"

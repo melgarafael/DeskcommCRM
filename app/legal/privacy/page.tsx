@@ -220,6 +220,12 @@ export default async function PrivacyPage() {
             )}
           </li>
           <li>
+            <strong>{t("Google Tasks:")}</strong>{" "}
+            {t(
+              "ver no Google Tasks as tarefas do CRM de que a pessoa é responsável e mantê-las atualizadas lá, só de ida: o sistema cria e atualiza a tarefa remota com título, descrição e prazo, e marca-a como concluída quando ela é concluída no CRM; o sistema não lê as tarefas do Google.",
+            )}
+          </li>
+          <li>
             <strong>{t("Google Ads:")}</strong>{" "}
             {t(
               "enviar ao Google Ads as vendas que um anúncio trouxe, para que ele aprenda com elas, criar e listar ações de conversão e ler as métricas das campanhas da própria conta de anúncios.",
