@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 
 import { requireRole } from "@/lib/auth/require-role";
 import { devolverAtendimentoAoAgente } from "@/lib/escalacao/retomada";
+import { RECUSA_DO_ATENDIMENTO_AUTOMATIZADO } from "@/lib/lgpd/recusa-registrada";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createClient } from "@/lib/supabase/server";
 
@@ -67,6 +68,16 @@ describe("reactivate-bot — contato 'sempre atendimento humano' (#2379)", () =>
     expect(res.status).toBe(409);
     expect(corpo.error.code).toBe("state_conflict");
     expect(corpo.error.message).toContain("remova a marca na ficha do contato");
+    expect(corpo.error.message).not.toContain("Atendimento devolvido");
+  });
+
+  it("o titular recusou o atendimento por IA: 409 que diz que a conversa continua com a equipe", async () => {
+    recusa(RECUSA_DO_ATENDIMENTO_AUTOMATIZADO);
+    const res = await chamar();
+    const corpo = await res.json();
+    expect(res.status).toBe(409);
+    expect(corpo.error.code).toBe("state_conflict");
+    expect(corpo.error.message).toContain("recusou o atendimento por IA");
     expect(corpo.error.message).not.toContain("Atendimento devolvido");
   });
 

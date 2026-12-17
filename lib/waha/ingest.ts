@@ -52,7 +52,7 @@ import { ackToStatus } from "@/lib/types/messaging";
 import { fraseDaFalhaDeCanal } from "@/lib/channels/frases-de-falha";
 import { emitirFalhaDeEntrega, telefoneDoEmbed, type EmbedDoContato } from "@/lib/messaging/falha-de-entrega";
 import type { WahaEnvelope, WahaPayload } from "@/lib/waha/envelope";
-import { bareWaMessageId, chatIdFromWaMessageId, wahaEchoExternalIds } from "@/lib/waha/message-id";
+import { bareWaMessageId, chatIdFromWaMessageId, partesDoIdDeMensagem, wahaEchoExternalIds } from "@/lib/waha/message-id";
 import { logger } from "@/lib/logger";
 import { numeroJaAquecido } from "@/lib/ai/pacing-knobs";
 import { nomeDeArquivoLimpo } from "@/lib/messaging/media/nome-de-arquivo";
@@ -2711,16 +2711,27 @@ async function handleReaction(admin: Admin, session: Session, p: WahaPayload): P
   // composto, e o chat pode vir em outro formato (`@lid` × `@c.us`) — o mesmo
   // par de candidatos do `handleAck` e da citação, mais o sufixo `_<cauda>`.
   const chat = p.to ?? chatIdFromWaMessageId(externalId) ?? p.from ?? "";
-  const cauda = bareWaMessageId(alvoId);
+  // Em grupo o alvo traz o participante no 4.º segmento: a mensagem é o 2.º
+  // depois do chat (`partesDoIdDeMensagem`), nunca o JID de quem reagiu.
+  const alvoPartes = partesDoIdDeMensagem(alvoId);
+  const cauda = alvoPartes.mensagem;
+  const chatDoAlvo = alvoPartes.chat ?? chat;
+  // As formas de chat (`@lid` × `@c.us`) saem do mesmo helper do ack e da
+  // citação, com a cauda da MENSAGEM; o `alvoId` cobre o id como veio.
+  const candidatosDoAlvo = [
+    ...new Set([alvoId, ...wahaEchoExternalIds(cauda, chat), ...wahaEchoExternalIds(cauda, chatDoAlvo)]),
+  ];
   const desfecho = await gravarReacaoDeMensagem(admin as unknown as SupabaseClient, {
     organizationId: session.organization_id,
     channelSessionId: session.id,
     externalId,
     alvoExternalId: alvoId,
-    candidatosDoAlvo: wahaEchoExternalIds(alvoId, chat),
+    candidatosDoAlvo,
     // Mesmo teto da resolução da citada: abaixo de 16 caracteres o LIKE
-    // casaria outra mensagem por coincidência em vez de achar esta.
-    sufixoDoAlvo: cauda.length >= 16 ? `_${cauda}` : null,
+    // casaria outra mensagem por coincidência em vez de achar esta. Um JID na
+    // cauda (alvo sem id de mensagem) nunca vira sufixo: casaria o participante
+    // em todas as mensagens dele na sessão.
+    sufixoDoAlvo: cauda.length >= 16 && !cauda.includes("@") ? `_${cauda}` : null,
     // `text` vazio é a REMOÇÃO do gesto — o caso que apaga a linha anterior.
     emoji: typeof miolo?.text === "string" ? miolo.text.trim() : null,
     author: autor,
