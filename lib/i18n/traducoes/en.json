@@ -9328,6 +9328,7 @@
   "Chance de fechamento definida em cada etapa do funil.": "Chance of closing set at each stage of the pipeline.",
   "Chance vinda da inteligência artificial quando existe, e da etapa quando não.": "Chance coming from the AI when available, and from the stage when not.",
   "Nenhum negócio aberto com valor neste funil.": "No open deal with a value in this pipeline.",
+  "Data prevista já passou — estes negócios já estão somados nos meses acima": "Expected date has passed — these deals are already counted in the months above",
   "Sem data prevista — entram, mas sem mês no cronograma": "No expected date — included, but with no month on the timeline",
   "Sem chance definida na etapa — falta calibrar": "No chance set at the stage — needs calibration",
   "Erro ao carregar a previsão.": "Error loading the forecast.",
