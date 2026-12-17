@@ -143,7 +143,7 @@ export function BlueprintClient({ inicial }: { inicial: BlueprintDeConfiguracao 
           </Button>
           {respostas.length >= MAXIMO_DE_RESPOSTAS ? (
             <span className="text-xs text-muted-foreground">
-              {t("respostas é o máximo — mais que isso vira um catálogo, não um começo.")}
+              {MAXIMO_DE_RESPOSTAS} {t("respostas é o máximo — mais que isso vira um catálogo, não um começo.")}
             </span>
           ) : null}
         </div>
