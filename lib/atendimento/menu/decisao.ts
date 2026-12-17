@@ -96,7 +96,9 @@ function objeto(valor: unknown): Record<string, unknown> | null {
  * O estado gravado na conversa, ou `null` (nunca houve, expirou ou é lixo).
  *
  * Não lança: jsonb é escrito por fora e um estado torto não pode derrubar a
- * ingestão — torto é o mesmo que ausente, e o menu é enviado de novo.
+ * ingestão — torto é o mesmo que ausente, e o menu é enviado de novo. Quem paga
+ * a conta dessa equivalência é a POSSE, que precisa casar com a chave morta e
+ * não só com a ausente (#5327): ver `estadoDescartadoDoMenu`, abaixo.
  */
 export function lerEstadoDoMenu(
   metadata: unknown,
@@ -144,6 +146,64 @@ export function comEstadoDoMenu(
     return resto;
   }
   return { ...atual, [CHAVE_NO_METADATA]: estado };
+}
+
+/**
+ * O corte da validade como INSTANTE: carimbo anterior a ele está vencido.
+ *
+ * É o MESMO corte que `lerEstadoDoMenu` aplica (`agora - validadeMs`), exposto
+ * para que a posse o consulte no banco. Sem isso a posse teria de adivinhar a
+ * janela, e as duas voltariam a discordar (#5327).
+ */
+export function limiteDeValidade(
+  agora: Date,
+  validadeMs: number = VALIDADE_DO_ESTADO_MS,
+): string {
+  return new Date(agora.getTime() - validadeMs).toISOString();
+}
+
+/**
+ * O estado que a LEITURA descartou, na forma que a POSSE sabe casar no BANCO.
+ *
+ * `lerEstadoDoMenu` diz "sem estado" para a chave torta e para a chave vencida,
+ * e `decidirPassoDoMenu` então pede `enviar_menu`. A posse, porém, não pode
+ * gravar por cima de uma chave que EXISTE sem uma condição que o banco avalie —
+ * e a condição não pode ser o valor lido (o texto que o PostgREST compara é o
+ * que o Postgres serializa, não o que o JavaScript monta). São duas formas, e
+ * são exatamente as duas que a decisão de cima nomeia:
+ *
+ *   `sem_carimbo` — a chave existe mas não há `atualizado_em` de texto, o que o
+ *                   banco vê como `... ->> atualizado_em IS NULL`. Cobre a
+ *                   chave que não é objeto, o objeto sem carimbo e o carimbo de
+ *                   outro tipo;
+ *   `vencido`     — o carimbo é anterior ao corte (`... < limiteDeValidade`).
+ *
+ * `null` = não há chave morta a casar: ou a chave não existe (a posse já casa
+ * pela ausência) ou existe um estado VIVO (a posse não deve casar). Também é
+ * `null` para o carimbo ILEGÍVEL (texto que não é data), e aí NÃO há conserto
+ * aqui: nenhuma das duas condições do banco o reconhece, a posse continua
+ * recusando e aquela conversa precisa de correção no `metadata` — declarado no
+ * PR como o que ficou de fora.
+ */
+export type EstadoDescartado = "sem_carimbo" | "vencido";
+
+export function estadoDescartadoDoMenu(
+  metadata: unknown,
+  agora: Date = new Date(),
+  validadeMs: number = VALIDADE_DO_ESTADO_MS,
+): EstadoDescartado | null {
+  if (lerEstadoDoMenu(metadata, agora, validadeMs) !== null) return null;
+
+  const chave = objeto(metadata)?.[CHAVE_NO_METADATA];
+  if (chave === null || chave === undefined) return null;
+  const bruto = objeto(chave);
+  if (!bruto) return "sem_carimbo";
+
+  const carimbo = bruto.atualizado_em;
+  if (typeof carimbo !== "string") return "sem_carimbo";
+  const quando = Date.parse(carimbo);
+  if (!Number.isFinite(quando)) return null;
+  return quando < agora.getTime() - validadeMs ? "vencido" : null;
 }
 
 /**

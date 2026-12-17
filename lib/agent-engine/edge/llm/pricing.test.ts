@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, it, expect } from "vitest";
 
-import { costCents, precoDoModelo, type TokenUsage } from "./pricing";
+import { costCents, custoPorPassosComDegrauDoHaiku, precoDoModelo, type TokenUsage } from "./pricing";
 
 /**
  * O defeito de origem, medido numa VPS real: o agente atende em
@@ -340,6 +340,52 @@ describe("costCents — id com PONTO no lugar do hífen (formato atual do OpenRo
   });
 });
 
+describe("costCents — id do OpenRouter com VARIANTE (`:beta`, `:free`)", () => {
+  // Issue #1931, a ponta que sobrou: o prefixo `provider/` (issue #1880) e o
+  // ponto da versão já casam a tabela; o SUFIXO DE VARIANTE do roteador não.
+  // Medido na `main` antes deste conserto: `anthropic/claude-haiku-4.5:beta`
+  // devolvia null (não 0 — o `return 0` do #1880 caiu no #1963), e a chamada
+  // saía do teto com um preço que a tabela CONHECE para o id sem o sufixo.
+  //
+  // `:beta` é a mesma linha, o mesmo preço: o roteador só anexa a variante.
+  // `:free` NÃO é: no catálogo da OpenRouter é outra linha, de preço 0, e
+  // herdar o preço do `<m>` pago cobraria de quem não pagou (#455e1d7).
+  it.each([
+    // id como o OpenRouter devolve, entrada em ¢/MTok, saída em ¢/MTok
+    ["anthropic/claude-haiku-4.5:beta", 100, 500],
+    ["anthropic/claude-haiku-5-5:beta", 10, 50],
+    ["claude-opus-5:beta", 500, 2500],
+    ["openai/gpt-5.5:beta", 500, 3000],
+  ])("%s custa como o id sem a variante", (model, cIn, cOut) => {
+    expect(entrada(model)).toBeCloseTo(cIn, 6);
+    expect(saida(model)).toBeCloseTo(cOut, 6);
+  });
+
+  it("a variante também pega a promoção datada do id que ela acompanha", () => {
+    // A virada é do MODELO, não da grafia: `:beta` do Argon não pode cair na
+    // tarifa da tabela (pós-promo) enquanto o id sem sufixo está na promo.
+    const antes = new Date("2026-11-30T23:59:59.999Z");
+    const depois = new Date("2026-12-01T00:00:00.000Z");
+    expect(entrada("gemini-4-argon:beta", antes)).toBeCloseTo(200, 6);
+    expect(entrada("gemini-4-argon:beta", depois)).toBeCloseTo(400, 6);
+  });
+
+  it("`:free` NÃO herda o preço do pago — variante gratuita é outra linha", () => {
+    expect(precoDoModelo("anthropic/claude-haiku-4.5:free")).toBeUndefined();
+    expect(entrada("anthropic/claude-haiku-4.5:free")).toBeNull();
+    expect(saida("claude-opus-5:free")).toBeNull();
+  });
+
+  it("id inventado continua null, nunca zero", () => {
+    // A segunda ponta da #1931: custo desconhecido não é grátis. Este `null` é o
+    // que acende `gasto_incompleto` em `getBudgetStatus` (provado em
+    // tests/unit/budget-status-medicao.test.ts, controle positivo).
+    expect(entrada("x-ai/grok-9-ultra")).toBeNull();
+    expect(saida("x-ai/grok-9-ultra:beta")).toBeNull();
+    expect(precoDoModelo("x-ai/grok-9-ultra")).toBeUndefined();
+  });
+});
+
 describe("costCents — sufixo de data do vendor é tolerado", () => {
   it.each([
     ["claude-opus-4-1-20250805", 1500],
@@ -455,5 +501,60 @@ describe("catálogo — Gemini 3.6/3.7/3.8 Flash fica em 150/750 nas duas tabela
     expect(conta?.prompt).toBe(400);
     expect(conta?.completion).toBe(2000);
     expect(conta?.notes.startsWith("catálogo"), `notes=${conta?.notes}`).toBe(true);
+  });
+});
+
+/**
+ * #5239 — o caso de borda `usage.iterations` que o #5208 deixou sem teste.
+ *
+ * Quando a compactação de contexto roda NO SERVIDOR, a Anthropic devolve, numa
+ * ÚNICA requisição, `usage.iterations` com a iteração de compactação e a de
+ * mensagem. O `usage.inputTokens` que o SDK entrega já é a SOMA delas
+ * (`convertAnthropicUsage` do `@ai-sdk/anthropic`) — a requisição continua
+ * sendo UMA. O degrau é da requisição: 120 mil somados (60 mil + 60 mil) são
+ * 5×, e não 1× por iteração, que cobraria um quinto do que a Anthropic cobra.
+ */
+describe("custoPorPassosComDegrauDoHaiku — compactação no servidor (#5239)", () => {
+  it("soma as iterações da MESMA requisição antes do degrau: 5×, não 1× por iteração", () => {
+    const iterations = [
+      { type: "compaction", inputTokens: 60_000, outputTokens: 0 },
+      { type: "message", inputTokens: 60_000, outputTokens: 0 },
+    ];
+    // O que o `convertAnthropicUsage` faz com `usage.iterations`: o inputTokens
+    // da requisição é a soma das iterações do tipo compaction/message.
+    const soma = iterations.reduce((t, i) => t + i.inputTokens, 0);
+    const usage = { inputTokens: soma, outputTokens: 0, raw: { iterations } };
+
+    const custo = custoPorPassosComDegrauDoHaiku("claude-haiku-5-5", {
+      usage,
+      steps: [{ usage }],
+    });
+
+    // 120.000 × US$ 0,1/MTok = 1,2¢; × 5 = 6¢. Iteração a iteração daria
+    // 0,6¢ + 0,6¢ = 1,2¢ — o prompt inteiro abaixo do limite que ele furou.
+    expect(custo).toBeCloseTo(6, 9);
+    const porIteracao = iterations.reduce(
+      (t, i) => t + costCents("claude-haiku-5-5", { ...NADA, inputTokens: i.inputTokens })!,
+      0,
+    );
+    expect(custo).toBeCloseTo(5 * porIteracao, 9);
+  });
+
+  it("iterações somadas abaixo do limite seguem 1× — a soma não inventa degrau", () => {
+    const iterations = [
+      { type: "compaction", inputTokens: 30_000, outputTokens: 0 },
+      { type: "message", inputTokens: 30_000, outputTokens: 0 },
+    ];
+    const soma = iterations.reduce((t, i) => t + i.inputTokens, 0);
+    const usage = { inputTokens: soma, outputTokens: 0, raw: { iterations } };
+
+    // Nenhum passo furou o limite: o contrato devolve `undefined` e o chamador
+    // cai no `costCents` do turno, que aqui É a única requisição — 60.000 ×
+    // US$ 0,1/MTok = 0,6¢, sem multiplicador. A soma das iterações não pode
+    // inventar um degrau que a requisição não atingiu.
+    expect(
+      custoPorPassosComDegrauDoHaiku("claude-haiku-5-5", { usage, steps: [{ usage }] }),
+    ).toBeUndefined();
+    expect(costCents("claude-haiku-5-5", { ...NADA, inputTokens: soma })).toBeCloseTo(0.6, 9);
   });
 });

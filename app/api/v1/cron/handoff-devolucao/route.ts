@@ -53,6 +53,137 @@ export const dynamic = "force-dynamic";
 /** Teto de conversas lidas por rodada; o que sobrar entra na próxima. */
 const SCAN_LIMIT = 500;
 
+/**
+ * A FILA DA VARREDURA (#5905) — como a rodada escolhe o que ler, e como ela
+ * avança.
+ *
+ * ─── O defeito ──────────────────────────────────────────────────────────────
+ *
+ * A leitura era UMA consulta com `.limit(SCAN_LIMIT)` e **sem ordenação e sem
+ * cursor**: o Postgres devolvia o mesmo lote em toda rodada. A elegibilidade é
+ * decidida DEPOIS, em TypeScript (`selecionarVencidas`: sessão com agente
+ * publicado ou roteador ativo, modo "IA com o dono", relógio do último sinal),
+ * e linha inelegível não é devolvida nem conta como falha — ela continua
+ * casando o filtro na rodada seguinte. Com 500 conversas inelegíveis de uma
+ * organização na cabeça do lote, a conversa vencida da OUTRA não era examinada
+ * em rodada nenhuma: a rodada respondia `examinadas: 500, devolvidas: 0,
+ * falhas: 0` para sempre. Medido na issue #5905.
+ *
+ * ─── O desenho ──────────────────────────────────────────────────────────────
+ *
+ * A vez mora num CURSOR DURÁVEL por organização, na `watchdog_cursors` (a
+ * tabela de cursor de plataforma que `lib/campanhas/rodada.ts` já usa — o par
+ * `timestamptz`/`uuid` não paga tabela nova). Cada rodada lê, por organização,
+ * a página seguinte da fila ordenada por `id` (`id > último lido`, índice
+ * `idx_conversations_org_id`), com um teto por organização:
+ *
+ * - **Avança sempre.** O cursor anda para o último id lido, elegível ou não —
+ *   é por isso que linha permanentemente inelegível não vira âncora. Página
+ *   CURTA (fim da fila) fecha a volta: o cursor volta ao começo, e quem entrou
+ *   depois (id menor) não espera o ciclo inteiro.
+ * - **Nenhuma organização leva o lote.** O teto é `SCAN_LIMIT / organizações`
+ *   (piso 1), então 500 inelegíveis da A não consomem as vagas da B — a mesma
+ *   decisão de `tetoDaOrganizacao` da varredura de saúde (#5722).
+ * - **O custo não cresce.** O total de linhas lidas por rodada continua ≤
+ *   `SCAN_LIMIT`; o que muda é que a rodada seguinte continua de onde esta
+ *   parou, em vez de reler o mesmo lote.
+ *
+ * A elegibilidade NÃO se muda para o SQL: a régua é a mesma função pura
+ * (`avaliarDevolucao`), com prazo por organização, agente/roteador da sessão e
+ * a proteção do dono no modo "IA com o dono". O conserto é da SELEÇÃO.
+ *
+ * Falha de leitura ou de escrita do cursor é ABERTA: a rodada varre desde o
+ * começo (o comportamento anterior) em vez de cair — memória da vez não é
+ * efeito de produto.
+ */
+const CONSUMIDOR_DO_CURSOR = "handoff-devolucao:";
+
+/** `epoch` + uuid zero = "começa do começo": default da tabela e o que se grava ao fechar a volta. */
+const ID_DO_COMECO = "00000000-0000-0000-0000-000000000000";
+
+function consumidorDoCursor(organizationId: string): string {
+  return `${CONSUMIDOR_DO_CURSOR}${organizationId}`;
+}
+
+/** Quantas linhas cada organização lê por rodada: nenhuma leva o lote inteiro. */
+function tetoDaOrganizacao(organizacoes: number): number {
+  return Math.max(1, Math.floor(SCAN_LIMIT / Math.max(1, organizacoes)));
+}
+
+/**
+ * De onde a fila de cada organização continua. Ausência = começa do começo.
+ * Nunca lança: sem cursor a rodada só perde a rotação, não a devolução.
+ */
+async function lerCursores(admin: SupabaseClient): Promise<Map<string, string>> {
+  const { data, error } = await admin
+    .from("watchdog_cursors")
+    .select("consumer, last_event_id")
+    .like("consumer", `${CONSUMIDOR_DO_CURSOR}%`);
+  if (error) {
+    logger.warn("[handoff-devolucao] cursor da fila não pôde ser lido; varrendo desde o começo", {
+      motivo: error.message,
+    });
+    return new Map();
+  }
+  const out = new Map<string, string>();
+  for (const linha of (data ?? []) as Array<{ consumer: string; last_event_id: string | null }>) {
+    const org = linha.consumer.slice(CONSUMIDOR_DO_CURSOR.length);
+    if (!org || !linha.last_event_id || linha.last_event_id === ID_DO_COMECO) continue;
+    out.set(org, linha.last_event_id);
+  }
+  return out;
+}
+
+/**
+ * Grava a posição nova de cada organização numa requisição só. Nunca lança:
+ * cursor que não gravou faz a próxima rodada recomeçar do começo, e a
+ * varredura continua correta — só menos justa.
+ */
+async function gravarCursores(
+  admin: SupabaseClient,
+  cursores: ReadonlyMap<string, string | null>,
+): Promise<void> {
+  if (cursores.size === 0) return;
+  const agora = new Date().toISOString();
+  const linhas = [...cursores].map(([org, ultimo]) => ({
+    consumer: consumidorDoCursor(org),
+    last_created_at: agora,
+    last_event_id: ultimo ?? ID_DO_COMECO,
+    updated_at: agora,
+  }));
+  const { error } = await admin.from("watchdog_cursors").upsert(linhas, { onConflict: "consumer" });
+  if (error) {
+    logger.warn("[handoff-devolucao] cursor da fila não pôde ser gravado; a próxima rodada recomeça do começo", {
+      motivo: error.message,
+    });
+  }
+}
+
+/** A página da vez de UMA organização: a fila ordenada por `id`, depois do cursor. */
+async function lerPaginaDaFila(
+  admin: SupabaseClient,
+  organizationId: string,
+  depoisDe: string | null,
+  teto: number,
+): Promise<ConversaEmHandoff[]> {
+  let consulta = admin
+    .from("conversations")
+    .select(
+      "id, organization_id, channel_session_id, status, assignee_kind, assigned_to_user_id, assigned_at, bot_silenced_until, last_handoff_at, last_outbound_at, status_changed_at, metadata",
+    )
+    .eq("organization_id", organizationId)
+    .in("status", ["open", "pending", "claimed", "ai_handling"])
+    // Grupo de WhatsApp é sempre de humano: o automático nunca o atende, então
+    // "devolver ao agente" tiraria o grupo da fila humana sem ninguém responder.
+    .eq("is_group", false)
+    .or("bot_silenced_until.eq.infinity,assignee_kind.eq.user,assigned_to_user_id.not.is.null");
+  if (depoisDe) consulta = consulta.gt("id", depoisDe);
+  const { data, error } = await consulta.order("id", { ascending: true }).limit(teto);
+  if (error) throw new Error(`conversations: ${error.message}`);
+  return (data ?? []) as ConversaEmHandoff[];
+}
+
+
 /** Quem age é o produto, não uma pessoa — `emitLeadActivity` grava como sistema. */
 const ATOR_DO_CRON = { type: "webhook_source", id: "cron:handoff-devolucao" } as const;
 
@@ -139,24 +270,30 @@ export async function devolverHandoffsVencidos(
   if (prazoPorOrg.size === 0) return { organizacoes: 0, examinadas: 0, devolvidas: 0, falhas: 0 };
   const orgIds = [...prazoPorOrg.keys()];
 
-  const { data, error } = await admin
-    .from("conversations")
-    .select(
-      "id, organization_id, channel_session_id, status, assignee_kind, assigned_to_user_id, assigned_at, bot_silenced_until, last_handoff_at, last_outbound_at, status_changed_at, metadata",
-    )
-    .in("organization_id", orgIds)
-    .in("status", ["open", "pending", "claimed", "ai_handling"])
-    // Grupo de WhatsApp é sempre de humano: o automático nunca o atende, então
-    // "devolver ao agente" tiraria o grupo da fila humana sem ninguém responder.
-    .eq("is_group", false)
-    .or("bot_silenced_until.eq.infinity,assignee_kind.eq.user,assigned_to_user_id.not.is.null")
-    .limit(SCAN_LIMIT);
-  if (error) throw new Error(`conversations: ${error.message}`);
-  const conversas = (data ?? []) as ConversaEmHandoff[];
+  const sessoes = await sessoesComAgente(admin, orgIds);
 
-  const vencidas = selecionarVencidas(conversas, {
+  // A vez de cada organização (#5905): a página seguinte da fila ordenada por
+  // `id`, com teto por organização. O cursor só é gravado DEPOIS das
+  // devoluções — rodada que morre no meio repete a mesma página em vez de
+  // pular quem ainda não foi atendido.
+  const cursores = await lerCursores(admin);
+  const teto = tetoDaOrganizacao(orgIds.length);
+  const lidas: ConversaEmHandoff[] = [];
+  const cursoresNovos = new Map<string, string | null>();
+  for (const organizationId of orgIds) {
+    const cursor = cursores.get(organizationId) ?? null;
+    const pagina = await lerPaginaDaFila(admin, organizationId, cursor, teto);
+    lidas.push(...pagina);
+    // Página CHEIA = ainda há fila adiante: a próxima rodada continua do último
+    // id lido, elegível ou não. Página CURTA = fim da fila: fecha a volta e a
+    // rodada seguinte recomeça do começo.
+    const proximo = pagina.length === teto ? (pagina[pagina.length - 1]?.id ?? null) : null;
+    if (proximo !== cursor) cursoresNovos.set(organizationId, proximo);
+  }
+
+  const vencidas = selecionarVencidas(lidas, {
     prazoPorOrg,
-    sessoesComAgente: await sessoesComAgente(admin, orgIds),
+    sessoesComAgente: sessoes,
     agoraMs: agora.getTime(),
   });
 
@@ -213,7 +350,11 @@ export async function devolverHandoffsVencidos(
     });
   }
 
-  return { organizacoes: prazoPorOrg.size, examinadas: conversas.length, devolvidas, falhas };
+  // A vez anda DEPOIS do efeito: quem foi devolvido já saiu do filtro, e quem
+  // falhou (ou recusou) fica na página seguinte só depois da volta completa.
+  await gravarCursores(admin, cursoresNovos);
+
+  return { organizacoes: prazoPorOrg.size, examinadas: lidas.length, devolvidas, falhas };
 }
 
 /**

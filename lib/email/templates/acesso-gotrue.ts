@@ -2,7 +2,7 @@ import { NEUTROS_DE_SAIDA, type MarcaDeSaida } from "@/lib/branding/saida";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO, type Idioma } from "@/lib/i18n/idiomas";
 
-import { estruturaDeEmail } from "./estrutura";
+import { botaoDeEmail, estruturaDeEmail } from "./estrutura";
 import { preencher } from "./texto";
 
 /**
@@ -125,19 +125,15 @@ export function montarTemplateDeAcesso(
     <p style="margin:0 0 16px;font-size:15px;line-height:1.5">
       ${escapeHtml(t.corpo)}
     </p>
-    <p style="margin:24px 0">
-      <a href="${destino}" style="display:inline-block;padding:12px 24px;background:${marca.accent};color:${marca.accentFg};border-radius:6px;text-decoration:none;font-weight:600">
-        ${escapeHtml(t.botao)}
-      </a>
-    </p>
-    <p style="margin:0 0 8px;font-size:13px;color:${NEUTROS_DE_SAIDA.suave}">
+    ${botaoDeEmail(marca, t.botao, destino)}
+    <p style="margin:0 0 8px;font-size:13px;color:${NEUTROS_DE_SAIDA.secundario}">
       ${escapeHtml(traduzir("Ou copie e cole este link no navegador:", idioma))}<br>
       <span style="word-break:break-all;color:${marca.accent}">${destino}</span>
     </p>
-    <p style="margin:24px 0 0;font-size:13px;color:${NEUTROS_DE_SAIDA.suave}">
+    <p style="margin:24px 0 0;font-size:13px;color:${NEUTROS_DE_SAIDA.secundario}">
       ${escapeHtml(t.rodape)}
     </p>`,
-    idioma,
+    { idioma, preheader: t.corpo },
   );
 }
 

@@ -158,6 +158,14 @@ function cliente(): SupabaseClient {
           then: (r: (v: unknown) => unknown) => r(resposta),
         };
       },
+      upsert: (linha: Linha) => {
+        (banco.inserido[tabela] ??= []).push(linha);
+        const resposta = { data: banco.agendamento, error: null };
+        return {
+          select: () => ({ single: async () => resposta, maybeSingle: async () => resposta }),
+          then: (r: (v: unknown) => unknown) => r(resposta),
+        };
+      },
       update: (patch: Linha) => {
         const cadeia: Record<string, unknown> = {};
         const resposta = () => ({ data: { ...banco.agendamento, ...patch }, error: null });

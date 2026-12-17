@@ -32,6 +32,7 @@ import {
   type MensagemParaOModulo,
 } from "@/lib/modulo/ponte";
 import { permitidos } from "@/lib/navigation/interface";
+import type { FerramentaExterna } from "@/lib/navigation/ferramentas-externas";
 import { HEADER_ORG_DA_ABA } from "@/lib/auth/org-da-aba";
 import { useTheme } from "@/lib/theme";
 
@@ -75,7 +76,56 @@ function codigoDoErroDaRota(status: number): CodigoDeErro {
   return "jwt_unavailable";
 }
 
-export function QuadroDoModulo({ modulo }: { modulo: ModuloNaTela }) {
+export type PropsDoQuadroDoModulo =
+  | { modulo: ModuloNaTela; ferramenta?: never }
+  | { ferramenta: FerramentaExterna; modulo?: never };
+
+/**
+ * A moldura de módulo conectado e a de ferramenta externa (#6197) — mesma origem
+ * de sandbox, mesma política de `referrer`, mesmo `allow=""`. A diferença é que
+ * a ferramenta externa NÃO tem ponte: sem `postMessage`, sem JWT, sem
+ * `module:ready`; a URL configurada pela empresa vai direto no `src` (já
+ * validada como https, sem credencial nem fragmento em `ferramentas-externas`).
+ */
+export function QuadroDoModulo(props: PropsDoQuadroDoModulo) {
+  if (props.ferramenta) return <QuadroDaFerramentaExterna ferramenta={props.ferramenta} />;
+  if (!props.modulo) return null;
+  return <QuadroDoModuloConectado modulo={props.modulo} />;
+}
+
+function QuadroDaFerramentaExterna({ ferramenta }: { ferramenta: FerramentaExterna }) {
+  const t = useT();
+  return (
+    <div className="flex h-full min-h-[70vh] w-full flex-col gap-3" data-ferramenta-externa="">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+        <span className="font-medium text-foreground">{ferramenta.nome}</span>
+        <a
+          href={ferramenta.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline underline-offset-2 hover:text-foreground"
+        >
+          {t("Abrir em nova aba")}
+        </a>
+      </div>
+      <p role="note" className="text-xs text-muted-foreground">
+        {t(
+          "Se a ferramenta não aparecer, o site pode estar bloqueando ser exibido dentro do CRM. Use «Abrir em nova aba».",
+        )}
+      </p>
+      <iframe
+        title={ferramenta.nome}
+        src={ferramenta.url}
+        sandbox={SANDBOX}
+        referrerPolicy="no-referrer"
+        allow=""
+        className="min-h-[70vh] w-full flex-1 rounded-md border border-border bg-background"
+      />
+    </div>
+  );
+}
+
+function QuadroDoModuloConectado({ modulo }: { modulo: ModuloNaTela }) {
   const t = useT();
   const router = useRouter();
   const pathname = usePathname();

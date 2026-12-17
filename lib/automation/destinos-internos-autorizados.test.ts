@@ -1,6 +1,6 @@
 import { lookup } from "node:dns/promises";
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   destinosInternosAutorizados,
@@ -18,8 +18,9 @@ import {
  * mudou as três coisas, e é isso que estes casos prendem:
  *
  *   - a lista mora no BANCO, e o `.env` é o piso de quem nunca usou a tela;
- *   - ela dispensa SÓ a recusa por endereço interno — esquema e `https` em
- *     produção continuam recusando um endereço listado;
+ *   - ela dispensa a recusa por endereço interno e, desde a decisão 453
+ *     (opção A), o `https` em produção quando TODO IP resolvido é interno e
+ *     listado — esquema e literal IPv6 continuam recusando;
  *   - ela vale SÓ para destino configurado pela INSTALAÇÃO;
  *   - quem decide é o endereço RESOLVIDO, nunca o nome.
  */
@@ -143,30 +144,107 @@ describe("os seis casos da decisão 22-d (#1004, item 7)", () => {
     );
   });
 
-  it("4. listado, mas com esquema ou protocolo que as guardas recusam → recusa", async () => {
+  it("4. listado, mas com esquema que as guardas recusam → recusa", async () => {
     banco.lista = ["10.1.0.0/16", "0.0.0.0/0"];
 
-    // A lista dispensa a recusa por endereço interno, e SÓ ela.
+    // A lista nunca dispensa o esquema — nem a que cobre tudo.
     await expect(motivoDaRecusaDeDestino("file:///etc/passwd", "instalacao")).resolves.toBe(
       "unsafe_url:scheme",
     );
     await expect(motivoDaRecusaDeDestino("gopher://10.1.2.7/v1", "instalacao")).resolves.toBe(
       "unsafe_url:scheme",
     );
-    // `https` em produção: o endereço está na lista e mesmo assim não passa.
-    const antes = process.env.NODE_ENV;
-    vi.stubEnv("NODE_ENV", "production");
-    try {
-      await expect(motivoDaRecusaDeDestino("http://10.1.2.7:8080/v1", "instalacao")).resolves.toBe(
-        "unsafe_url:https_required",
-      );
-    } finally {
-      vi.stubEnv("NODE_ENV", antes ?? "test");
-    }
     // Literal IPv6 também segue recusado — a lista não tem como declará-lo.
     await expect(motivoDaRecusaDeDestino("http://[::1]:8080/v1", "instalacao")).resolves.toBe(
       "unsafe_url:ipv6_literal",
     );
+  });
+
+  describe("4. http em produção: só quando TODO IP resolvido é interno e listado (decisão 453, opção A)", () => {
+    beforeEach(() => {
+      vi.stubEnv("NODE_ENV", "production");
+    });
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it("IP interno listado, em http → passa", async () => {
+      banco.lista = ["10.1.0.0/16"];
+      await expect(motivoDaRecusaDeDestino("http://10.1.2.7:8080/v1", "instalacao")).resolves.toBeNull();
+    });
+
+    it("nome da rede do compose que resolve para dentro da lista, em http → passa", async () => {
+      banco.lista = ["10.1.0.0/16"];
+      dns.resposta = [{ address: "10.1.2.3", family: 4 }];
+      await expect(motivoDaRecusaDeDestino("http://whisper:9000/v1", "instalacao")).resolves.toBeNull();
+    });
+
+    it("nome que resolve para IP público segue exigindo https — mesmo com lista que cobre tudo", async () => {
+      banco.lista = ["10.1.0.0/16", "0.0.0.0/0"];
+      dns.resposta = [{ address: "93.184.216.34", family: 4 }];
+      await expect(
+        motivoDaRecusaDeDestino("http://coletor/v1", "instalacao"),
+      ).resolves.toBe("unsafe_url:https_required");
+
+      // Um IP público entre os internos basta para o https voltar.
+      esquecerDestinosInternos();
+      dns.resposta = [
+        { address: "10.1.2.3", family: 4 },
+        { address: "93.184.216.34", family: 4 },
+      ];
+      await expect(
+        motivoDaRecusaDeDestino("http://coletor/v1", "instalacao"),
+      ).resolves.toBe("unsafe_url:https_required");
+    });
+
+    it("nome COM ponto em http segue exigindo https, mesmo resolvendo só para IP listado", async () => {
+      // A resposta de DNS que decide aqui não é a que o fetch usa depois; sem
+      // https nada cobre essa troca. Só o nome sem ponto (serviço do compose) passa.
+      banco.lista = ["10.1.0.0/16"];
+      dns.resposta = [{ address: "10.1.2.3", family: 4 }];
+      for (const endereco of [
+        "http://whisper.minhaempresa.com:9000/v1",
+        "http://whisper.local:9000/v1",
+        "http://whisper.internal:9000/v1",
+        "http://whisper.:9000/v1",
+      ]) {
+        await expect(motivoDaRecusaDeDestino(endereco, "instalacao"), endereco).resolves.toBe(
+          "unsafe_url:https_required",
+        );
+      }
+      // O mesmo nome em https segue passando: o certificado cobre a troca.
+      await expect(
+        motivoDaRecusaDeDestino("https://whisper.minhaempresa.com:9000/v1", "instalacao"),
+      ).resolves.toBeNull();
+    });
+
+    it("literal IPv6 segue recusado, mesmo em http", async () => {
+      banco.lista = ["10.1.0.0/16", "0.0.0.0/0"];
+      await expect(motivoDaRecusaDeDestino("http://[::1]:8080/v1", "instalacao")).resolves.toBe(
+        "unsafe_url:ipv6_literal",
+      );
+      await expect(
+        motivoDaRecusaDeDestino("http://[::ffff:10.1.2.7]:8080/v1", "instalacao"),
+      ).resolves.toBe("unsafe_url:ipv6_literal");
+    });
+
+    it("endereço da ORGANIZAÇÃO em http segue recusado, mesmo listado", async () => {
+      banco.lista = ["10.1.0.0/16"];
+      await expect(motivoDaRecusaDeDestino("http://10.1.2.7:8080/v1", "organizacao")).resolves.toBe(
+        "unsafe_url:https_required",
+      );
+    });
+
+    it("lista vazia: http continua recusado como antes", async () => {
+      banco.lista = [];
+      dns.resposta = [{ address: "10.1.2.3", family: 4 }];
+      await expect(motivoDaRecusaDeDestino("http://10.1.2.7:8080/v1", "instalacao")).resolves.toBe(
+        "unsafe_url:https_required",
+      );
+      await expect(motivoDaRecusaDeDestino("http://whisper:9000/v1", "instalacao")).resolves.toBe(
+        "unsafe_url:https_required",
+      );
+    });
   });
 
   it("5. NOME listado que resolve para endereço fora da lista → recusa", async () => {

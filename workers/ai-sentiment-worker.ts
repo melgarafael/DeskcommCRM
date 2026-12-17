@@ -22,7 +22,7 @@
 import { generateObject, type LanguageModel } from "ai";
 import { z } from "zod";
 
-import { costCents } from "@/lib/agent-engine/edge/llm/pricing";
+import { costCentsComDegrau } from "@/lib/agent-engine/edge/llm/pricing";
 import { resolverAgenteDaConversa } from "@/lib/ai/agents/agente-da-conversa";
 import { agenteElegivelParaConversa } from "@/lib/ai/agents/no-ar";
 import { podeGastarComIa } from "@/lib/ai/budget/pode-gastar";
@@ -44,7 +44,7 @@ import {
 import { DEFAULT_CLASSIFIER_MODEL } from "@/lib/ai/gateway";
 import { resolverModeloDoPonto } from "@/lib/ai/gateway-binding";
 import { logInvocation, type LogInvocationInput } from "@/lib/ai/log-invocation";
-import { DEFAULT_SENTIMENT_THRESHOLD, SENTIMENT_SYSTEM_PROMPT } from "@/lib/ai/prompts/sentiment";
+import { DEFAULT_SENTIMENT_THRESHOLD, montarPromptDoClima, SENTIMENT_SYSTEM_PROMPT } from "@/lib/ai/prompts/sentiment";
 import type { EventRow } from "@/lib/event-log/dispatcher";
 import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { MENSAGEM_REDIGIDA } from "@/lib/lgpd/cascata";
@@ -411,7 +411,7 @@ export async function processSentiment(event: EventRow): Promise<SentimentResult
           // Fracionário, sem o `Math.ceil` de `computeCost`: a centavo por
           // chamada, o Jev custaria ~600x o preço real (D4). Versão sem preço na
           // tabela sai `null`, nunca o preço de outra.
-          cost_cents: costCents(clima.modelo, {
+          cost_cents: costCentsComDegrau(clima.modelo, {
             inputTokens: clima.tokensDeEntrada,
             outputTokens: clima.tokensDeSaida,
             cacheReadTokens: 0,
@@ -485,12 +485,30 @@ export async function processSentiment(event: EventRow): Promise<SentimentResult
       } else {
         // O Jev ligado, com chave, e sem resposta: quem mede é a reserva.
         const reserva = clima !== null && !clima.ok && clima.motivo !== "sem_credencial";
-        const origem = reserva ? ({ origem_da_escolha: "reserva_do_jev" } as const) : {};
+        const origemResolvida = origemDaResolucao(resolvido.origem);
+        const origem = reserva
+          ? ({ origem_da_escolha: "reserva_do_jev" } as const)
+          : origemResolvida
+            ? ({ origem_da_escolha: origemResolvida } as const)
+            : {};
         const inicio = Date.now();
+        // ── O turno anterior da equipe (issue #5561) ──────────────────────
+        // Uma consulta por mensagem CLASSIFICADA, e só quando a IA de
+        // linguagem vai mesmo rodar: com o Jev decidindo, nada é lido aqui.
+        // Falha de contexto nunca derruba a classificação — vira `null` e o
+        // prompt sai igual ao de antes.
+        const perguntaDoAgente = await lerUltimaFalaDaEquipe(admin, {
+          organizationId: event.organization_id,
+          conversationId: (message.conversation_id as string | null | undefined) ?? null,
+          antesDe: (message.created_at as string | null | undefined) ?? null,
+        });
         let medido: Awaited<ReturnType<typeof classificarComLlm>> | null = null;
         let erroDaIa: unknown = null;
         try {
-          medido = await classificarComLlm(resolvido.model, body);
+          medido = await classificarComLlm(
+            resolvido.model,
+            montarPromptDoClima(body, { perguntaDoAgente }),
+          );
         } catch (err) {
           erroDaIa = err;
           // A FALHA também vira linha em `llm_calls`. A 0128 fez isso para o seam do
@@ -504,9 +522,10 @@ export async function processSentiment(event: EventRow): Promise<SentimentResult
           // sempre mediu no lugar dele", e aqui ela não mediu. Quando o Jev já
           // tinha medido (observação), leva `jev_cobriu` — a tela não mostra a
           // consequência de um clima que foi medido.
+          const origemDoErro = clima?.ok ? ("jev_cobriu" as const) : origemResolvida;
           logInvocation({
             ...comum,
-            ...(clima?.ok ? ({ origem_da_escolha: "jev_cobriu" } as const) : {}),
+            ...(origemDoErro ? { origem_da_escolha: origemDoErro } : {}),
             // O provedor EFETIVO do binding — sem ele, o palpite por barra
             // carimbaria `openrouter` num id de modelo de provedor personalizado
             // (issue #3098).
@@ -664,7 +683,7 @@ export async function processSentiment(event: EventRow): Promise<SentimentResult
 
 async function classificarComLlm(
   model: LanguageModel,
-  body: string,
+  prompt: string,
 ): Promise<{ score: number; promptTokens: number; completionTokens: number }> {
   const abortController = new AbortController();
   const timeout = setTimeout(() => abortController.abort(), CLASSIFY_TIMEOUT_MS);
@@ -673,7 +692,7 @@ async function classificarComLlm(
       model,
       schema: sentimentSchema,
       system: SENTIMENT_SYSTEM_PROMPT,
-      prompt: body,
+      prompt,
       temperature: 0,
       // 80 era pequeno demais e nunca tinha sido exercitado (o worker morria
       // antes, na autenticação). `generateObject` com Anthropic usa modo
@@ -697,6 +716,57 @@ async function classificarComLlm(
   } finally {
     clearTimeout(timeout);
   }
+}
+
+/**
+ * A última fala da EQUIPE (`outbound`) na conversa, anterior à mensagem que
+ * está sendo medida — o turno ao qual esta mensagem pode ser resposta.
+ *
+ * Mora fora de `processSentiment` porque é falha-tolerante por contrato: sem
+ * conversa, sem `created_at` ou com a consulta quebrada devolve `null`, e o
+ * classificador recebe o prompt de sempre. Contexto que falta não pode custar
+ * a classificação (issue #5561); contexto que veio é só uma chance a mais de a
+ * nota refletir a conversa.
+ */
+async function lerUltimaFalaDaEquipe(
+  admin: ReturnType<typeof createAdminClient>,
+  onde: { organizationId: string; conversationId: string | null; antesDe: string | null },
+): Promise<string | null> {
+  if (!onde.conversationId || !onde.antesDe) return null;
+  try {
+    const { data, error } = await admin
+      .from("messages")
+      .select("body")
+      .eq("organization_id", onde.organizationId)
+      .eq("conversation_id", onde.conversationId)
+      .eq("direction", "outbound")
+      .lt("created_at", onde.antesDe)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) return null;
+    const corpo = (data as { body?: string | null } | null)?.body ?? null;
+    return corpo && corpo.trim() ? corpo : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Traduz a origem que `resolverModeloDoPonto` devolve para o vocabulário de
+ * `llm_calls.origem_da_escolha`. Sem ela, a linha do clima saía sem origem e o
+ * aviso de saldo não tinha como saber que o ponto já usava outro provedor (#5572).
+ * `padrao` é "a chave da instalação atendeu", não "o padrão da organização": o
+ * provedor dela pode diferir do ponto mesmo com o binding ligado, e por isso ganha
+ * origem própria, que o aviso de saldo não descarta.
+ */
+function origemDaResolucao(
+  origem: "binding" | "credencial_da_organizacao" | "padrao" | undefined,
+): "binding" | "padrao_da_organizacao" | "chave_da_instalacao" | undefined {
+  if (origem === "binding") return "binding";
+  if (origem === "credencial_da_organizacao") return "padrao_da_organizacao";
+  if (origem === "padrao") return "chave_da_instalacao";
+  return undefined;
 }
 
 /**

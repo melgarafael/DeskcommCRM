@@ -281,6 +281,7 @@ describe("GET /api/v1/pipelines/[id]/agent-mapping", () => {
       // Migration 0440: a tela de etapas lê daqui a chave «avisar na Central».
       // Ausente na fixture = etapa anterior à coluna = desligada.
       avisar_na_central: false,
+      agent_id: null,
       // #4802 (item 2): a cor da etapa acompanha a MESMA leitura — é daqui que
       // a tela de etapas mostra o tom atual. Ausente na fixture = etapa sem cor
       // = o padrão de hoje (`null`, o ponto neutro do quadro).

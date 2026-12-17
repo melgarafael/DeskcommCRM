@@ -262,6 +262,13 @@ GOTRUE_MAILER_SUBJECTS_CONFIRMATION="Confirme seu e-mail · SUA MARCA"
 GOTRUE_MAILER_SUBJECTS_RECOVERY="Redefinir sua senha · SUA MARCA"
 ```
 
+O assunto acompanha o idioma da instalação (`APP_LOCALE`): numa instalação em
+espanhol o kit grava `Confirma tu correo` e `Restablecer tu contraseña`, para o
+cabeçalho não destoar do corpo — que o app serve no mesmo idioma. No servidor
+único o assunto sai sem marca (a marca do revendedor mora no banco); na nuvem, o
+`marca-emails.sh` acrescenta ` — <APP_NAME>`. Assunto já escrito à mão no `.env`
+fica como está.
+
 O app serve o modelo já com a marca resolvida **do banco** — então trocar nome,
 cor ou logo em **Configurações › Marca** chega ao e-mail sozinho, em até 10
 minutos (`GOTRUE_MAILER_TEMPLATE_MAX_AGE`), sem reiniciar nada e sem rodar
@@ -282,6 +289,12 @@ script.
 `bash hostgator-setup-kit/marca-emails.sh --render-em <dir>` continua existindo
 para **inspecionar** o HTML antes, ou para quem prefere servir os moldes por
 conta própria — num caminho HTTP seu, nunca como caminho de arquivo.
+
+**Conta nova entrou sem empresa** (menu lateral vazio, Configurações só com o
+título)? Abra `https://SEU_DOMINIO/get-started`: ali a pessoa informa o nome da
+empresa e segue para o onboarding. A causa costuma ser o template de e-mail: a
+empresa nasce em `/auth/confirm`, e com o template padrão do Supabase o link não
+passa por lá (volte ao passo 3 acima).
 
 ## 4. Conectar o WhatsApp
 

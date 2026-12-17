@@ -214,7 +214,11 @@ Tag imutável → `missing`. Tag móvel → `always`.
   Com tag móvel, `always` é o que faz o canal significar alguma coisa. Com tag imutável, ele
   não protege de nada — só amarra a disponibilidade do CRM de um cliente pago à
   disponibilidade do GHCR, em todo `up -d`. O `update.sh` não depende disso: ele puxa
-  explicitamente com `dc pull` antes de subir.
+  explicitamente com `dc pull`, com as tags novas só no ambiente e **antes de parar o CRM**
+  (#5580) — confira com `grep -n 'baixar_imagens_da_versao\|pausar_o_que_fala_com_o_banco$'
+  hostgator-setup-kit/update.sh`. Vale também para o `waha`: o compose declara `missing`, e o
+  `pull` do `update.sh` aplica a mesma regra pela tag (`politica_de_pull_do_waha` — fixa
+  `missing`, móvel `always`, feita na própria VPS `missing`), sem pedir edição do `.env`.
 - **Verificação:** `tests/shell/update-guard.test.sh` prova que instalação pinada grava
   `APP_PULL_POLICY=missing`.
 

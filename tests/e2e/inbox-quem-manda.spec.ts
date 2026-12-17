@@ -23,6 +23,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { expect, test, type Page } from "./helpers/test";
+import { abrirAbaDoBloco, painelDoBloco } from "./helpers/abas-do-contato";
 import { createClient } from "@supabase/supabase-js";
 
 import { funilDeEntrada } from "../../lib/leads/nascimento-do-lead";
@@ -342,15 +343,21 @@ test.describe("Inbox — quem manda nesta conversa", () => {
     // Sem `if`: com o negócio semeado a linha TEM de aparecer. Uma asserção
     // condicional aqui passaria calada justamente no caso em que a feature não
     // funciona — que é o modo de falha que esta entrega existe para acabar.
-    await expect(page.getByText("Atividade", { exact: true }).first()).toBeVisible({
+    //
+    // A linha do tempo mora na aba Atividade (#5472). Trocamos de aba e lemos
+    // DENTRO do painel dela: procurado na tela inteira, o rótulo "Atividade" da
+    // própria barra satisfaria a primeira asserção com o bloco ainda escondido.
+    await abrirAbaDoBloco(page, "atividade");
+    const linhaDoTempo = painelDoBloco(page, "atividade");
+    await expect(linhaDoTempo.getByText("Atividade", { exact: true }).first()).toBeVisible({
       timeout: 30_000,
     });
-    await expect(page.getByText(/Assumiu a conversa/i).first()).toBeVisible({
+    await expect(linhaDoTempo.getByText(/Assumiu a conversa/i).first()).toBeVisible({
       timeout: 30_000,
     });
     // E com o NOME de quem agiu, não "Você/time" — é a diferença entre saber que
     // uma pessoa mexeu e saber QUAL pessoa.
-    await expect(page.getByText(/Você\/time/).first()).toHaveCount(0);
+    await expect(linhaDoTempo.getByText(/Você\/time/).first()).toHaveCount(0);
 
     // -----------------------------------------------------------------
     // (6) A VOLTA existe e funciona — o interruptor tem os dois lados.

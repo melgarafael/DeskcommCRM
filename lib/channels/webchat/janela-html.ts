@@ -15,8 +15,12 @@
  */
 import { melhorFrenteSobre } from "@/lib/branding/contraste";
 import type { MarcaDeSaida } from "@/lib/branding/saida";
+import { traduzir } from "@/lib/i18n/dicionario";
+import { IDIOMA_PADRAO, type Idioma } from "@/lib/i18n/idiomas";
+import { idiomaVisivelPorCodigo } from "@/lib/i18n/registro";
 
 import { TEXTO_DO_AVISO_VERSAO, type ConfiguracaoDoChat } from "./config";
+import { textosDoScriptDaJanela } from "./textos-da-janela";
 
 export interface EntradaDaJanela {
   chave: string;
@@ -24,6 +28,8 @@ export interface EntradaDaJanela {
   config: ConfiguracaoDoChat;
   controlador: { razaoSocial: string | null; politicaUrl: string | null };
   origens: string[];
+  /** O idioma da organização (`organizations.locale`). Ausente: português do Brasil. */
+  idioma?: Idioma;
 }
 
 export interface JanelaMontada {
@@ -96,13 +102,16 @@ const ESTILO = `
 html, body { margin: 0; height: 100%; background: #fff; color: #1f2937;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
 #webchat-app { display: flex; flex-direction: column; height: 100%; }
-.cabecalho { display: flex; align-items: center; gap: .6rem; padding: .7rem .9rem;
+.cabecalho { display: flex; align-items: center; gap: .6rem; padding: 1rem;
   background: var(--cor); color: var(--cor-texto); }
 .cabecalho .logo { height: 28px; width: auto; }
 .cabecalho .marca { display: flex; flex-direction: column; line-height: 1.2; }
 .cabecalho .marca span { font-size: .85rem; opacity: .9; }
+.cabecalho .marca .so-leitor { position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap; }
+.cabecalho .marca .so-leitor + span { font-size: 1rem; font-weight: 600; opacity: 1; }
 .mensagens { flex: 1; overflow-y: auto; padding: .8rem; display: flex; flex-direction: column; gap: .5rem; }
-.rodape { border-top: 1px solid #e5e7eb; padding: .6rem .8rem; }
+.rodape { border-top: 1px solid #e5e7eb; padding: .8rem 1rem 1rem; }
 .aviso { margin: 0 0 .5rem; font-size: .75rem; color: #4b5563; }
 .aviso a { color: inherit; }
 .entrada { display: flex; gap: .5rem; }
@@ -110,12 +119,23 @@ html, body { margin: 0; height: 100%; background: #fff; color: #1f2937;
   border-radius: 8px; font: inherit; resize: none; }
 .entrada button { padding: .55rem .9rem; border: 0; border-radius: 8px; background: var(--cor);
   color: var(--cor-texto); font: inherit; cursor: pointer; }
+.entrada textarea:focus, .coleta input:focus { outline: 2px solid var(--cor); outline-offset: 1px;
+  border-color: var(--cor); }
+.coleta > div { display: flex; flex-direction: column; gap: .25rem; }
+.coleta label { font-size: .8rem; font-weight: 500; color: #374151; }
+.coleta input { box-sizing: border-box; width: 100%; padding: .55rem .7rem; border: 1px solid #d1d5db;
+  border-radius: 8px; font: inherit; color: inherit; background: #fff; }
+.coleta input[aria-invalid="true"] { border-color: #b91c1c; }
+.coleta span[role="alert"]:empty { display: none; }
 `;
 
 /** Monta a janela. `csp` vai no cabeçalho da resposta; `html` é o corpo. */
 export function montarJanela(entrada: EntradaDaJanela): JanelaMontada {
   const { chave, marca, config, controlador } = entrada;
   const origens = origensValidas(entrada.origens);
+  const idioma = entrada.idioma ?? IDIOMA_PADRAO;
+  const tag = idiomaVisivelPorCodigo(idioma).tagBcp47;
+  const t = (frase: string) => traduzir(frase, idioma);
 
   const titulo = config.titulo ?? marca.nome;
   // A cor da configuração do chat sobrepõe a da marca quando é um hex válido. Sem ela, vale a
@@ -137,12 +157,22 @@ export function montarJanela(entrada: EntradaDaJanela): JanelaMontada {
       ? `<img class="logo" src="${escaparHtml(marca.logoUrl)}" alt="">`
       : "";
 
+  // Com logo, o nome escrito ao lado repetia o que o logo já diz ("[TORRES DOMUS] Torres Domus").
+  // O nome segue no HTML para o leitor de tela (e para o aviso do script, que o lê dali), só não
+  // aparece. O subtítulo só aparece quando a configuração tem um título próprio, diferente do
+  // nome: sem ele, a janela escrevia o nome duas vezes, uma em cima da outra.
+  const classeDoNome = logo !== "" ? ' class="so-leitor"' : "";
+  const subtitulo =
+    config.titulo !== undefined && config.titulo !== marca.nome
+      ? `<span>${escaparHtml(config.titulo)}</span>`
+      : "";
+
   const linkDaPolitica = politica
-    ? ` <a href="${escaparHtml(politica)}" target="_blank" rel="noopener noreferrer">Política de privacidade</a>`
+    ? ` <a href="${escaparHtml(politica)}" target="_blank" rel="noopener noreferrer">${escaparHtml(t("Política de privacidade"))}</a>`
     : "";
   const aviso =
-    `Ao enviar a primeira mensagem, você concorda com o tratamento dos seus dados por ` +
-    `<strong>${escaparHtml(nomeDoControlador)}</strong>.${linkDaPolitica}`;
+    `${escaparHtml(t("Ao enviar a primeira mensagem, você concorda com o tratamento dos seus dados por"))} ` +
+    `<strong>${escaparHtml(nomeDoControlador)}</strong>${nomeDoControlador.endsWith(".") ? "" : "."}${linkDaPolitica}`;
 
   // A configuração que o script da janela lê. Campo de coleta ausente vale `opcional`, como na F1.
   const dados = {
@@ -162,10 +192,13 @@ export function montarJanela(entrada: EntradaDaJanela): JanelaMontada {
     autoAbrirSegundos: config.auto_abrir_segundos ?? 0,
     som: config.som ?? false,
     respostasRapidas: config.respostas_rapidas ?? [],
+    // O idioma da janela: a etiqueta (hora, `lang`) e as frases do script já traduzidas.
+    idioma: tag,
+    textos: textosDoScriptDaJanela(idioma),
   };
 
   const html = `<!doctype html>
-<html lang="pt-BR" style="--cor: ${cor}; --cor-texto: ${corTexto}">
+<html lang="${escaparHtml(tag)}" style="--cor: ${cor}; --cor-texto: ${corTexto}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -177,14 +210,14 @@ export function montarJanela(entrada: EntradaDaJanela): JanelaMontada {
 <div id="webchat-app">
 <header class="cabecalho">
 ${logo}
-<div class="marca"><strong>${escaparHtml(marca.nome)}</strong><span>${escaparHtml(titulo)}</span></div>
+<div class="marca"><strong${classeDoNome}>${escaparHtml(marca.nome)}</strong>${subtitulo}</div>
 </header>
 <main id="webchat-mensagens" class="mensagens" aria-live="polite"></main>
 <footer class="rodape">
 <p class="aviso">${aviso}</p>
 <form id="webchat-form" class="entrada">
-<textarea id="webchat-texto" rows="1" maxlength="2000" autocomplete="off" placeholder="Digite sua mensagem" aria-label="Mensagem"></textarea>
-<button id="webchat-enviar" type="submit">Enviar</button>
+<textarea id="webchat-texto" rows="1" maxlength="2000" autocomplete="off" placeholder="${escaparHtml(t("Digite sua mensagem"))}" aria-label="${escaparHtml(t("Mensagem"))}"></textarea>
+<button id="webchat-enviar" type="submit">${escaparHtml(t("Enviar"))}</button>
 </form>
 </footer>
 </div>

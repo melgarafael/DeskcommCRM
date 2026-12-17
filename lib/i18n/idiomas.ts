@@ -93,7 +93,25 @@ export function parseAcceptLanguage(header: string | null | undefined): Idioma |
     .filter((candidato) => candidato.tag.length > 0)
     .sort((a, b) => b.q - a.q);
 
+  // Cada candidato é resolvido em DOIS passos, na ordem de preferência dele:
+  // primeiro a TAG INTEIRA, depois a subtag primária.
+  //
+  // ─── Por que a tag inteira vem antes, e por que é por candidato ───────────
+  //
+  // `pt-BR` e `pt-PT` partilham a primária `pt`. Olhando só a primária, o
+  // navegador que manda `pt-PT` casaria o primeiro do registro (o `pt-BR`) e a
+  // variante nunca seria servida — a pessoa escolheria português europeu e
+  // continuaria lendo o do Brasil, que é o pedido da issue #6017.
+  //
+  // E o passo é POR CANDIDATO, não uma varredura da tag inteira em todo mundo
+  // antes: em `pt,pt-PT;q=0.9` o visitante prefere o português genérico, e o
+  // primeiro da lista (`pt`) tem de vencer — resolvido pela primária, que é da
+  // base. Uma passada global da tag inteira devolveria `pt-PT` (o `q=0.9`),
+  // contra a ordem que o próprio navegador declarou.
   for (const { tag } of candidatos) {
+    const exato = IDIOMAS_VISIVEIS.find((idioma) => idioma.tagBcp47.toLowerCase() === tag);
+    if (exato) return exato.codigo;
+
     const primario = tag.split("-")[0] ?? "";
     const servido = IDIOMAS_VISIVEIS.find((idioma) =>
       idioma.subtagsDoNavegador.some((subtag) => subtag === primario),
@@ -116,12 +134,16 @@ export function idiomaDelNavegador(languages: readonly string[]): Idioma {
  * O idioma do DICIONÁRIO para a etiqueta BCP-47 de um DESTINATÁRIO — o `pt-PT`
  * do país de Portugal, o `es` de um país que fale espanhol.
  *
- * Não é `normalizarIdioma`: aqui a etiqueta não é uma preferência de interface
- * (que só pode ser um dos códigos servidos) e sim a LÍNGUA de um país, que pode
- * ser uma variante regional que o seletor de idioma não oferece (`pt-PT`,
- * `es-419`). A degradação é a mesma de `idiomaDelNavegador`, pela mesma razão:
- * o primário casa o idioma servido, e uma língua que o produto ainda não traduz
- * cai no padrão em vez de devolver a chave crua na tela (issue #2347, item 2).
+ * Não é `normalizarIdioma`: aqui a etiqueta não é uma preferência de interface,
+ * e sim a LÍNGUA de um destinatário, que pode ser uma variante regional do que o
+ * seletor oferece (`es-419`). A regra é a mesma de `idiomaDelNavegador`: a tag
+ * inteira primeiro, a primária depois, e uma língua que o produto não traduz cai
+ * no padrão em vez de devolver a chave crua na tela (issue #2347, item 2).
+ *
+ * Desde a #6017 o `pt-PT` é servido: o alarme de SLA de uma organização de
+ * Portugal sai do catálogo europeu (`pt-PT`), e não mais do `pt-BR`. O país
+ * continua sendo o que declara a língua (`lib/legal/perfil-do-pais.ts`); o que
+ * mudou foi o produto saber atender o pedido.
  */
 export function idiomaDoTexto(tag: string | null | undefined): Idioma {
   return parseAcceptLanguage(tag) ?? IDIOMA_PADRAO;

@@ -9,6 +9,8 @@ import type {
   AtribuicaoDeAnuncio,
   PlataformaDeAnuncio,
 } from "@/lib/leads/atribuicao-de-anuncio";
+import { fbcAPartirDoFbclid } from "@/lib/plataformas-de-anuncio/meta/fbc";
+import { normalizarMetadadosGoogle } from "@/lib/plataformas-de-anuncio/google/metadados-da-campanha";
 
 export interface FieldMap {
   name?: string[];
@@ -84,7 +86,37 @@ export const CHAVES_DE_ANUNCIO: ReadonlySet<string> = new Set([
   "ad_id",
   "adset_id",
   "campaign_id",
+  // IDs do Google Ads (issue #6334): inequívocos, ao contrário do `campaign_id`
+  // genérico — que a Meta também usa. São os mesmos que o sufixo da campanha
+  // manda para o Desempenho no Google.
+  "google_campaign_id",
+  "google_adgroup_id",
+  "google_ad_id",
+  "google_customer_id",
 ]);
+
+const CHAVES_DE_ANUNCIO_GOOGLE: ReadonlySet<string> = new Set([
+  "google_campaign_id",
+  "google_adgroup_id",
+  "google_ad_id",
+  "google_customer_id",
+]);
+
+/**
+ * Valor que deve seguir para `source_metadata` quando a chave é de anúncio.
+ *
+ * Para os IDs do Google a validação é a MESMA do painel e do clique-pro-WhatsApp
+ * (`normalizarMetadadosGoogle`): ID fora do formato numérico ou conta fora do
+ * formato de dez dígitos não entra como metadado, e o envio continua sem
+ * derrubar a captação. Chave que não é de anúncio devolve `null`.
+ */
+export function valorDaChaveDeAnuncio(chave: string, valor: string): string | null {
+  const k = chave.trim().toLowerCase();
+  if (!CHAVES_DE_ANUNCIO.has(k)) return null;
+  if (!CHAVES_DE_ANUNCIO_GOOGLE.has(k)) return valor;
+  const lido = normalizarMetadadosGoogle({ [k]: valor });
+  return lido[k as keyof typeof lido] ?? null;
+}
 
 export interface MappedLead {
   name: string | null;
@@ -146,8 +178,11 @@ export function mapInboundPayload(
     // a pessoa CHEGOU, não o que ela respondeu: vão para `source_metadata`, onde
     // viram a atribuição do contato, e não aparecem no card como campo
     // preenchido. `CHAVES_DE_ANUNCIO` é a lista da issue #2317.
-    if (chave.startsWith("utm_") || CHAVES_DE_ANUNCIO.has(chave)) source_metadata[chave] = str;
-    else custom_fields[key] = str;
+    if (chave.startsWith("utm_")) source_metadata[chave] = str;
+    else if (CHAVES_DE_ANUNCIO.has(chave)) {
+      const valorDeAnuncio = valorDaChaveDeAnuncio(chave, str);
+      if (valorDeAnuncio !== null) source_metadata[chave] = valorDeAnuncio;
+    } else custom_fields[key] = str;
   }
 
   return {
@@ -157,21 +192,6 @@ export function mapInboundPayload(
     custom_fields,
     source_metadata,
   };
-}
-
-/**
- * `fb.1.<instante em ms>.<clique>` — o `fbc` que o pixel da Meta escreve no
- * navegador quando o anúncio levou a uma página.
- *
- * Existe porque um formulário pode mandar SÓ o `fbclid` (página sem pixel, ou
- * pixel que não subiu): sem remontar o `fbc`, esse lead não teria identidade de
- * navegador nenhuma para a venda ser casada. O instante é o da CAPTURA aqui
- * (o envio do formulário), não o do clique original — o `fbclid` não carrega a
- * hora, e inventar uma data antiga não melhoraria a atribuição. O valor cru do
- * `fbclid` segue em `bruto`, que é a prova.
- */
-export function fbcAPartirDoFbclid(fbclid: string, capturadoEmMs: number): string {
-  return `fb.1.${capturadoEmMs}.${fbclid}`;
 }
 
 /** String não-vazia de um valor de payload (string, número) ou null. */
@@ -223,7 +243,9 @@ export function extrairAtribuicaoDoInbound(
     const k = key.trim().toLowerCase();
     if (!CHAVES_DE_ANUNCIO.has(k)) continue;
     const v = chaveDeAnuncio(value);
-    if (v !== null) chaves[k] = v;
+    if (v === null) continue;
+    const validado = valorDaChaveDeAnuncio(k, v);
+    if (validado !== null) chaves[k] = validado;
   }
 
   const fbclid = chaves.fbclid ?? null;
@@ -236,6 +258,21 @@ export function extrairAtribuicaoDoInbound(
   const sourceId = plataforma === "meta_ads" ? (fbclid ?? fbc) : gclid;
   if (!sourceId) return null;
 
+  // Os mesmos metadados que o clique-pro-WhatsApp carrega (`metadadosDaCampanha`),
+  // montados SÓ com as chaves canônicas: o alias genérico `campaign_id` é
+  // ambíguo entre Meta e Google e não pode virar conta/campanha Google aqui.
+  const metadataCanonico: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(origens)) {
+    const k = key.trim().toLowerCase();
+    if (k.startsWith("utm_")) metadataCanonico[k] = value;
+  }
+  for (const chave of CHAVES_DE_ANUNCIO_GOOGLE) {
+    const valor = chaves[chave];
+    if (valor !== undefined) metadataCanonico[chave] = valor;
+  }
+  const metadadosDaCampanha =
+    plataforma === "google_ads" ? normalizarMetadadosGoogle(metadataCanonico) : undefined;
+
   return {
     plataforma,
     sourceId,
@@ -243,6 +280,9 @@ export function extrairAtribuicaoDoInbound(
     titulo: null,
     corpo: null,
     sourceUrl: null,
+    ...(metadadosDaCampanha && Object.keys(metadadosDaCampanha).length > 0
+      ? { metadadosDaCampanha }
+      : {}),
     // ─── O clique de FORMULÁRIO não é `ctwa_clid` (#2317) ────────────────────
     //
     // Na Meta, a identidade de quem chegou por PÁGINA é o par `fbc`/`fbp` (o
@@ -251,6 +291,11 @@ export function extrairAtribuicaoDoInbound(
     // remontado: sem ele a venda de formulário não tem NENHUMA identidade de
     // navegador para a plataforma casar, e mandar o `fbclid` cru no lugar do
     // `ctwa_clid` é o defeito que este campo existe para não repetir.
+    //
+    // O instante do `fbc` é o da CAPTURA aqui (o envio do formulário): é quando
+    // este servidor vê o `fbclid` pela primeira vez. O `fbclid` não carrega a
+    // hora do clique, e inventar uma data antiga não melhoraria a atribuição.
+    // O valor cru segue em `bruto`, que é a prova.
     ...(plataforma === "meta_ads"
       ? {
           identidadeDoNavegador: {

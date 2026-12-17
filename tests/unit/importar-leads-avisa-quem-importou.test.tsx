@@ -18,7 +18,13 @@ afterEach(() => {
 });
 
 async function importarCom(resposta: { ok: boolean; corpo: unknown }, onImportado?: () => void) {
-  const fetchFalso = vi.fn(async () => ({ ok: resposta.ok, json: async () => resposta.corpo }));
+  // O status vem junto, como num fetch de verdade: a tela distingue a recusa da rota (4xx) da
+  // falha de rede/servidor, em que o lote pode ter sido gravado.
+  const fetchFalso = vi.fn(async () => ({
+    ok: resposta.ok,
+    status: resposta.ok ? 200 : 422,
+    json: async () => resposta.corpo,
+  }));
   vi.stubGlobal("fetch", fetchFalso);
   render(<ImportarLeads funis={[{ id: "funil", name: "Cold Call" } as never]} onImportado={onImportado} />);
   fireEvent.click(screen.getByTestId("abrir-importar-leads"));

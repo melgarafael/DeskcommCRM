@@ -52,6 +52,12 @@ async function enviar(
     ocorridoEm,
     googleActionId,
     evento: evento as NomeDoEvento,
+    // A ESCOLHA e o MÍNIMO da etapa (#5391) vêm da regra de agora, em todos os
+    // ramos (primeiro envio, nova tentativa e reenvio) — o evento e o instante
+    // continuam vindo do retrato gravado. Sem regra (qualificação legada), vale
+    // o padrão e não há mínimo.
+    ...(regra ? { identificadores: regra.identificadores } : {}),
+    identificadoresExigidos: regra?.identificadoresExigidos,
     ...(regra
       ? {
           googleDestinationExplicit: regra.googleCustomerId != null,
@@ -85,7 +91,21 @@ async function handle(row: EventRow): Promise<HandlerResult> {
       if (registro?.status === "sent") return ignorar("ja_enviada");
       if (!registro?.event_occurred_at || !registro.google_action_id)
         return ignorar("sem_qualificacao_registrada");
-      return await enviar(row, evento, registro.event_occurred_at, registro.google_action_id);
+      // O mínimo não é retrato: sem ele o reenvio marcaria como enviado um
+      // evento que a regra de hoje não deixa sair. Só a etapa `<uuid>` da regra
+      // tem mínimo; a qualificação legada (`QualifiedLead`) não tem coluna.
+      const daRegra = evento.startsWith("Etapa:")
+        ? (await lerRegrasDaEtapa(admin, row.organization_id, evento.slice("Etapa:".length))).find(
+            (r) => r.eventName === evento,
+          )
+        : undefined;
+      return await enviar(
+        row,
+        evento,
+        registro.event_occurred_at,
+        registro.google_action_id,
+        daRegra,
+      );
     }
 
     if (row.event_type !== "lead.stage_changed") return ignorar("outro_evento");
@@ -121,7 +141,15 @@ async function handle(row: EventRow): Promise<HandlerResult> {
         )
       )
         return ignorar("etapa_sem_qualificacao");
-      return await enviar(row, evento, registro.event_occurred_at, registro.google_action_id);
+      // A regra da etapa vai junto: o mínimo (#5391) é dela, e o evento que já
+      // tem retrato não pode sair sem cumprir o que a regra exige hoje.
+      return await enviar(
+        row,
+        evento,
+        registro.event_occurred_at,
+        registro.google_action_id,
+        regras.find((regra) => regra.eventName === evento),
+      );
     }
 
     let contaDoClique: string | undefined;

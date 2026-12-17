@@ -128,6 +128,28 @@ export const TOOLS_ATENDIMENTO = declararTools([
     pacotes: ["vender"],
   },
   {
+    name: "crm_create_contact",
+    category: "write",
+    // O rótulo é a promessa: cadastrar, e só isso — sem falar de conector nem
+    // de token. O gate conta os 60 caracteres e reprova jargão.
+    rotulo: "Cadastrar um cliente novo",
+    explicacao:
+      "Cria a ficha de um cliente novo a partir do nome e do telefone ou e-mail, sem enviar " +
+      "mensagem, sem abrir conversa e sem criar negócio. Se o telefone ou o e-mail já existir " +
+      "na empresa, devolve o cadastro que já estava lá em vez de duplicar.",
+    oQueToca: "Cadastro de clientes",
+    // `atencao`: grava dado pessoal de terceiro (telefone/e-mail) num cadastro
+    // novo, sem o titular presente — é o poder que a integração precisa para
+    // copiar clientes de outro sistema. Nada sai para o cliente, e o cadastro é
+    // reversível pela tela; `critico` faria a tela pedir cerimônia para uma
+    // criação que o humano já faz todo dia.
+    risco: "atencao",
+    // "vender", como as vizinhas de cadastro: "atender" está no teto, e
+    // cadastrar cliente não é o atendimento em curso. Alcançável no modo
+    // avançado.
+    pacotes: ["vender"],
+  },
+  {
     name: "crm_list_conversations",
     category: "read",
     rotulo: "Listar conversas",
@@ -230,6 +252,29 @@ export const TOOLS_ATENDIMENTO = declararTools([
     oQueToca: "Atendimento",
     risco: "critico",
     pacotes: ["atender"],
+  },
+  {
+    name: "crm_upload_conversation_media",
+    category: "write",
+    rotulo: "Guardar um arquivo na conversa",
+    explicacao:
+      "Guarda um arquivo (PDF, foto) na conversa para poder ser enviado ao cliente em seguida. " +
+      "Nada sai para o cliente por conta desta ação: o arquivo fica pronto no sistema e o envio " +
+      "é outro passo.",
+    oQueToca: "Atendimento",
+    // `critico` por dois motivos que se somam: o arquivo é gravado no storage
+    // com a credencial de serviço e não há como apagá-lo pela tela (não volta
+    // atrás), e é o PRIMEIRO passo de um envio — marcar à mão é o que impede o
+    // dono de dar ao assistente uma ferramenta que ele não tem como usar
+    // (o assistente não gera arquivo; quem gera é quem integra por fora).
+    risco: "critico",
+    // `vender`, não `atender`: a jornada de "atender" está exatamente no teto
+    // (31 de 31 em `vagasExigidasPeloPacote`, medido em 07/12 com
+    // `TETO_TOOLS_POR_AGENTE = 31`), e uma vaga a mais ali estoura o teto por
+    // agente e o caso de recusa da e2e (`teto-do-atender-bate-com-a-recusa-da-spec`).
+    // `vender` é a jornada do material que se leva ao cliente — a mesma de
+    // `crm_publish_whatsapp_status` e `crm_start_conversation_and_send`.
+    pacotes: ["vender"],
   },
   {
     name: "crm_send_material",

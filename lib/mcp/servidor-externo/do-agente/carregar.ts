@@ -21,7 +21,7 @@
  * `tool_ids` (`mcp_externo:<servidor_id>:...`), a mesma porta do item 7 do
  * servidor compartilhado: agente que não escolheu nada não fala com ninguém.
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { createAdminClient } from "@/lib/supabase/admin";
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 
 import { moduloLigado } from "@/lib/instalacao/modulos";
@@ -104,7 +104,7 @@ function ehRecusaDeAutenticacao(err: unknown): boolean {
  * e `readOnlyHint` — para o editor do agente oferecer a escolha. Fire-and-forget.
  */
 function lembrarFerramentasVistas(
-  supabase: SupabaseClient,
+  supabase: ReturnType<typeof createAdminClient>,
   servidor: ServidorDoAgenteComSegredo,
   ferramentas: readonly FerramentaRemota[],
 ): void {
@@ -127,7 +127,7 @@ function lembrarFerramentasVistas(
 }
 
 async function carregarOauth(
-  supabase: SupabaseClient,
+  supabase: ReturnType<typeof createAdminClient>,
   servidor: ServidorDoAgenteComSegredo,
   contato: string,
   opcoes: OpcoesDaCargaDoAgente,
@@ -207,7 +207,7 @@ async function carregarOauth(
 }
 
 async function carregarComChave(
-  supabase: SupabaseClient,
+  supabase: ReturnType<typeof createAdminClient>,
   servidor: ServidorDoAgenteComSegredo,
   opcoes: OpcoesDaCargaDoAgente,
   escritasLiberadas: readonly string[],
@@ -260,7 +260,7 @@ async function carregarComChave(
  * (`moduloLigadoComMemo`) se isto aparecer medido num perfil.
  */
 export async function carregarServidoresDoAgenteNoTurno(
-  supabase: SupabaseClient,
+  supabase: ReturnType<typeof createAdminClient>,
   organizationId: string,
   agentId: string,
   toolIds: readonly string[],

@@ -1,5 +1,7 @@
 "use client";
 
+import type { SessaoDoEditor } from "@/components/assistente-gerencial/ChatDoEditor";
+
 import Link from "next/link";
 import { ReactFlowProvider } from "@xyflow/react";
 
@@ -16,7 +18,7 @@ import { CanvasDaAutomacao } from "./CanvasDaAutomacao";
  * (`useAutomationRules`), então não há rota nova na API, e grava pelas mesmas
  * mutações do editor em lista.
  */
-export function DesignerDeAutomacao({ id }: { id: string }) {
+export function DesignerDeAutomacao({ id, sessaoIA }: { id: string; sessaoIA?: SessaoDoEditor }) {
   const t = useT();
   const nova = id === "nova";
   const { data, isLoading, isFetching, isError } = useAutomationRules();
@@ -59,7 +61,7 @@ export function DesignerDeAutomacao({ id }: { id: string }) {
   return (
     <ReactFlowProvider>
       {/* A chave remonta o canvas quando a automação nova vira gravada (o id muda). */}
-      <CanvasDaAutomacao key={regra?.id ?? "nova"} regra={regra} />
+      <CanvasDaAutomacao sessaoIA={sessaoIA} key={regra?.id ?? "nova"} regra={regra} />
     </ReactFlowProvider>
   );
 }

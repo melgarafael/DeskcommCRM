@@ -14,6 +14,11 @@ const BASE: PropostaParaProntidao = {
 };
 
 describe("montarEntradaDeProntidao", () => {
+  it("não exige preço nem itens quando o modelo dispensa itens e a proposta está vazia", () => {
+    const prontidao = montarEntradaDeProntidao({ ...BASE, pricing_status: "missing" }, false, true);
+    expect(prontidao.checklist.investimento).toBe(true);
+    expect(prontidao.checklist.conteudo).toBe(true);
+  });
   it("proposta completa fica pronta_para_envio", () => {
     const prontidao = montarEntradaDeProntidao(BASE, true);
     expect(prontidao.status).toBe("pronta_para_envio");

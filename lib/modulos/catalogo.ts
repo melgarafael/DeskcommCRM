@@ -15,6 +15,11 @@ export interface ModuloCatalogo {
 
 export const CATALOGO_DE_MODULOS: readonly ModuloCatalogo[] = [
   {
+    slug: "feegow",
+    nome: "Feegow (agenda de clínicas)",
+    descricao: "Consulta horários e marca consultas particulares na agenda Feegow da clínica.",
+  },
+  {
     slug: "cadencias",
     nome: "Cadências de e-mail",
     descricao: "Sequências de e-mail por negócio, com envio pela instalação, descadastro e abertura somente com consentimento. Contribuição de Marcelo (@lmarceloc), PR #1738.",
@@ -77,6 +82,21 @@ export const CATALOGO_DE_MODULOS: readonly ModuloCatalogo[] = [
       "Liga a agenda ao sistema de clínicas Amigo: pacientes, convênios, vagas e consultas vêm de lá, " +
       "e a IA marca, remarca e cancela pelo Amigo. Cada empresa cadastra o próprio token. " +
       "Contribuição de @jadsonlsouza, PR #4227.",
+  },
+  {
+    // Migration 9636: desligado de fábrica e, depois de instalado, ainda
+    // desligado por empresa (`settings.hotelaria.ativa`).
+    slug: "hotelaria",
+    nome: "Hotelaria (hotéis, resorts e pousadas)",
+    descricao:
+      "Reservas de qualquer sistema de hotel (PMS) chegam por webhook ou API, com tradutor de campos " +
+      "na tela: o hóspede vira contato, a reserva entra no funil e a jornada de mensagens anda pelas " +
+      "automações. Sem instalar, não existe tabela, tela, rota, ferramenta da IA nem robô de hotelaria.",
+  },
+  {
+    slug: "studio",
+    nome: "Assistente do CRM",
+    descricao: "Permite que cada empresa habilite a IA nos editores de follow-up e automação.",
   },
 ];
 

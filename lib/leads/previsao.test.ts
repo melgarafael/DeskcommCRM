@@ -76,6 +76,9 @@ function numeros(valor: unknown, achados: number[] = []): number[] {
   return achados;
 }
 
+/** Antes de toda data dos cenários: só os testes de `vencidos` passam outro dia. */
+const HOJE = "2026-01-01";
+
 /** As etapas do cenário: uma calibrada, uma sem calibração, ganho e perda. */
 const ETAPAS: EtapaDaPrevisao[] = [
   etapaDe("qualificada", { win_probability: 50 }),
@@ -106,7 +109,7 @@ describe("previsao — o critério de aceite de moedas separadas", () => {
       }),
     ];
 
-    const r = previsao(leads, ETAPAS, { fonte: "etapa" });
+    const r = previsao(leads, ETAPAS, { fonte: "etapa", hoje: HOJE });
 
     expect(r.totais).toEqual([
       balde("BRL", 3_000_000, 1_000_000, 2),
@@ -129,7 +132,7 @@ describe("previsao — o critério de aceite de moedas separadas", () => {
         leadDe("b", { value_cents: 100_000, expected_close_date: "2026-12-31" }),
       ],
       ETAPAS,
-      { fonte: "etapa" },
+      { fonte: "etapa", hoje: HOJE },
     );
 
     expect(r.meses.map((m) => m.mes)).toEqual(["2026-11", "2026-12"]);
@@ -142,7 +145,7 @@ describe("previsao — os baldes que nunca viram zero silencioso", () => {
     const r = previsao(
       [leadDe("a", { value_cents: 100_000, expected_close_date: null })],
       ETAPAS,
-      { fonte: "etapa" },
+      { fonte: "etapa", hoje: HOJE },
     );
 
     expect(r.sem_data).toEqual([balde("BRL", 100_000, 50_000, 1)]);
@@ -162,7 +165,7 @@ describe("previsao — os baldes que nunca viram zero silencioso", () => {
         leadDe("b", { value_cents: 900_000, expected_close_date: "2026-10-11" }),
       ],
       ETAPAS,
-      { fonte: "etapa" },
+      { fonte: "etapa", hoje: HOJE },
     );
 
     expect(r.sem_probabilidade).toEqual([balde("BRL", 100_000, 0, 1)]);
@@ -181,7 +184,7 @@ describe("previsao — os baldes que nunca viram zero silencioso", () => {
         }),
       ],
       ETAPAS,
-      { fonte: "etapa" },
+      { fonte: "etapa", hoje: HOJE },
     );
 
     expect(r.sem_probabilidade).toHaveLength(1);
@@ -193,7 +196,7 @@ describe("previsao — os baldes que nunca viram zero silencioso", () => {
     const r = previsao(
       [leadDe("a", { status: "won", value_cents: 100_000, expected_close_date: "2026-10-01" })],
       ETAPAS,
-      { fonte: "etapa" },
+      { fonte: "etapa", hoje: HOJE },
     );
 
     expect(r.totais).toEqual([]);
@@ -221,7 +224,7 @@ describe("previsao — AS DUAS PARCELAS DO CONTRATO (issue #3602)", () => {
         }),
       ],
       ETAPAS,
-      { fonte: "etapa" },
+      { fonte: "etapa", hoje: HOJE },
     );
 
     const mes = r.meses[0];
@@ -255,7 +258,7 @@ describe("previsao — AS DUAS PARCELAS DO CONTRATO (issue #3602)", () => {
         }),
       ],
       ETAPAS,
-      { fonte: "etapa" },
+      { fonte: "etapa", hoje: HOJE },
     );
 
     expect(r.meses[0]?.recorrente_mensal).toEqual({
@@ -275,7 +278,7 @@ describe("previsao — AS DUAS PARCELAS DO CONTRATO (issue #3602)", () => {
         }),
       ],
       ETAPAS,
-      { fonte: "etapa" },
+      { fonte: "etapa", hoje: HOJE },
     );
 
     // Projetar 120.000/ano como se fosse mensal inventaria um número; somá-lo
@@ -299,7 +302,7 @@ describe("previsao — AS DUAS PARCELAS DO CONTRATO (issue #3602)", () => {
         }),
       ],
       ETAPAS,
-      { fonte: "etapa" },
+      { fonte: "etapa", hoje: HOJE },
     );
 
     expect(r.meses).toEqual([]);
@@ -311,7 +314,7 @@ describe("previsao — AS DUAS PARCELAS DO CONTRATO (issue #3602)", () => {
     const r = previsao(
       [leadDe("a", { value_cents: 100_000, expected_close_date: "2026-11-10" })],
       ETAPAS,
-      { fonte: "etapa" },
+      { fonte: "etapa", hoje: HOJE },
     );
 
     expect(r.totais[0]?.recorrente_mensal).toEqual({ bruto_cents: 0, ponderado_cents: 0 });
@@ -331,7 +334,7 @@ describe("previsao — AS DUAS PARCELAS DO CONTRATO (issue #3602)", () => {
         }),
       ],
       ETAPAS,
-      { fonte: "etapa" },
+      { fonte: "etapa", hoje: HOJE },
     );
 
     expect(r.sem_probabilidade).toEqual([baldeComMensalidade("BRL", 0, 0, 1, 60_000, 0)]);
@@ -351,7 +354,7 @@ describe("previsao — AS DUAS PARCELAS DO CONTRATO (issue #3602)", () => {
         }),
       ],
       ETAPAS,
-      { fonte: "etapa" },
+      { fonte: "etapa", hoje: HOJE },
     );
 
     // "Valor do contrato" (único + mensalidade × meses) é outro número, de
@@ -383,7 +386,7 @@ describe("probabilidadeDoLead — a fonte escolhida por funil", () => {
         }),
       ],
       ETAPAS,
-      { fonte: "etapa" },
+      { fonte: "etapa", hoje: HOJE },
     );
 
     // etapa "qualificada" = 50% → 50 mil; os 90 da IA não mandam em nada.
@@ -400,7 +403,7 @@ describe("probabilidadeDoLead — a fonte escolhida por funil", () => {
         }),
       ],
       ETAPAS,
-      { fonte: "ia_quando_houver" },
+      { fonte: "ia_quando_houver", hoje: HOJE },
     );
 
     expect(r.fonte).toBe("ia_quando_houver");
@@ -418,7 +421,7 @@ describe("probabilidadeDoLead — a fonte escolhida por funil", () => {
         }),
       ],
       ETAPAS,
-      { fonte: "ia_quando_houver" },
+      { fonte: "ia_quando_houver", hoje: HOJE },
     );
 
     expect(r.totais[0]?.ponderado_cents).toBe(25_000);
@@ -435,7 +438,7 @@ describe("probabilidadeDoLead — a fonte escolhida por funil", () => {
         }),
       ],
       ETAPAS,
-      { fonte: "ia_quando_houver" },
+      { fonte: "ia_quando_houver", hoje: HOJE },
     );
 
     expect(r.totais).toEqual([]);
@@ -473,5 +476,62 @@ describe("fontePrevisao — o que o funil declarou", () => {
   it("valor torto cai no padrão em vez de derrubar a leitura", () => {
     expect(fontePrevisao({ previsao: { fonte: "qualquer_coisa" } })).toBe("etapa");
     expect(fontePrevisao("lixo")).toBe("etapa");
+  });
+});
+
+describe("previsao — vencidos: aberto com data prevista que já passou", () => {
+  const HOJE_DO_CASO = "2026-11-15";
+  const rodar = (leads: LeadDaPrevisao[]) =>
+    previsao(leads, ETAPAS, { fonte: "etapa", hoje: HOJE_DO_CASO });
+
+  it("ontem está vencido; hoje e amanhã não", () => {
+    const r = rodar([
+      leadDe("ontem", { value_cents: 100_000, expected_close_date: "2026-11-14" }),
+      leadDe("hoje", { value_cents: 20_000, expected_close_date: "2026-11-15" }),
+      leadDe("amanha", { value_cents: 3_000, expected_close_date: "2026-11-16" }),
+    ]);
+    expect(r.vencidos).toEqual([balde("BRL", 100_000, 50_000, 1)]);
+  });
+
+  it("é um recorte do que já está nos meses: nada sai de lá, nem do total", () => {
+    // Novembro: 100.000 vencido + 20.000 por vencer, a 50%. Agosto: 40.000 a 25%, vencido.
+    const r = rodar([
+      leadDe("a", { value_cents: 100_000, expected_close_date: "2026-11-01" }),
+      leadDe("b", { value_cents: 20_000, expected_close_date: "2026-11-30" }),
+      leadDe("c", { value_cents: 40_000, stage_id: "proposta", expected_close_date: "2026-08-31" }),
+    ]);
+    expect(r.meses).toEqual([
+      { ...balde("BRL", 40_000, 10_000, 1), mes: "2026-08" },
+      { ...balde("BRL", 120_000, 60_000, 2), mes: "2026-11" },
+    ]);
+    expect(r.totais).toEqual([balde("BRL", 160_000, 70_000, 3)]);
+    expect(r.vencidos).toEqual([balde("BRL", 140_000, 60_000, 2)]);
+  });
+
+  it("separa as moedas, e o valor único da mensalidade", () => {
+    const r = rodar([
+      leadDe("setup", {
+        value_cents: 300_000,
+        recurring_value_cents: 50_000,
+        recurring_period: "monthly",
+        expected_close_date: "2026-10-10",
+      }),
+      leadDe("euro", { currency: "EUR", value_cents: 70_000, expected_close_date: "2026-10-10" }),
+    ]);
+    expect(r.vencidos).toEqual([
+      baldeComMensalidade("BRL", 300_000, 150_000, 1, 50_000, 25_000),
+      balde("EUR", 70_000, 35_000, 1),
+    ]);
+  });
+
+  it("fica de fora o que não está nos meses: sem data, sem probabilidade e já fechado", () => {
+    const r = rodar([
+      leadDe("sem-data", { value_cents: 100_000 }),
+      leadDe("sem-chance", { value_cents: 100_000, stage_id: "sem_calibracao", expected_close_date: "2026-10-10" }),
+      leadDe("ganho", { value_cents: 100_000, status: "won", expected_close_date: "2026-10-10" }),
+    ]);
+    expect(r.vencidos).toEqual([]);
+    // O sem probabilidade continua visível no balde dele, com o valor.
+    expect(r.sem_probabilidade).toEqual([balde("BRL", 100_000, 0, 1)]);
   });
 });

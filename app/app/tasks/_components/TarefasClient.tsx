@@ -14,17 +14,18 @@ import {
 } from "@/components/ui/select";
 import { useUser } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
-import { ArrowsClockwise, CalendarBlank, Kanban, ListChecks, Plus } from "@/lib/ui/icons";
+import { ArrowsClockwise, CalendarBlank, Kanban, ListChecks, Plus, Stack } from "@/lib/ui/icons";
 import { cn } from "@/lib/utils";
 import { useTasks } from "@/hooks/tasks/useTasks";
 import { useAssignableMembers } from "@/hooks/inbox/useAssignableMembers";
 import { useSectors, type Sector } from "@/hooks/team/useSectors";
 import type { EscopoDaTelaDeTarefas } from "@/lib/tarefas/escopo-do-atendente";
 import { responsavelDoFiltro, type FiltroDeResponsavel } from "@/lib/tarefas/filtro-de-responsavel";
-import type { NovaTarefa, SituacaoDaTarefa, Tarefa } from "@/lib/tarefas/tipos";
+import type { SituacaoDaTarefa, Tarefa } from "@/lib/tarefas/tipos";
 
 import { CalendarioDeTarefas } from "./CalendarioDeTarefas";
 import { FormularioDeTarefa } from "./FormularioDeTarefa";
+import { ChecklistsPorCard } from "./ChecklistsPorCard";
 import { ListaDeTarefas } from "./ListaDeTarefas";
 import { QuadroDeTarefas } from "./QuadroDeTarefas";
 import { rotuloDoMembro } from "@/lib/users/rotulo-do-atendente";
@@ -68,7 +69,12 @@ export function TarefasClient({
 }) {
   const t = useT();
   const usuario = useUser();
-  const [modo, setModo] = useState<"lista" | "calendario" | "quadro">("lista");
+  /**
+   * Os quatro modos da aba. "cards" é a visão POR CARD (#4717, item 3): as
+   * etapas de cada cadência agrupadas pelo negócio, com o ✔ por item — a mesma
+   * lista do painel do Inbox, sem abrir card.
+   */
+  const [modo, setModo] = useState<"lista" | "calendario" | "quadro" | "cards">("lista");
   const [situacao, setSituacao] = useState<FiltroDeSituacao>("aberto");
   const [responsavel, setResponsavel] = useState<FiltroDeResponsavel>(filtroInicial);
   // A gravação da preferência vai numa transição: trocar o filtro não pode
@@ -157,11 +163,6 @@ export function TarefasClient({
     setPrazoSugerido(undefined);
     setAberturas((n) => n + 1);
     setFormAberto(true);
-  }
-
-  async function salvar(entrada: NovaTarefa) {
-    if (emEdicao) await editarTarefa(emEdicao.id, entrada);
-    else await criarTarefa(entrada);
   }
 
   /**
@@ -341,6 +342,21 @@ export function TarefasClient({
               <Kanban size={14} aria-hidden />
               {t("Quadro")}
             </button>
+            <button
+              type="button"
+              onClick={() => setModo("cards")}
+              aria-pressed={modo === "cards"}
+              data-testid="tarefas-modo-cards"
+              className={cn(
+                "flex min-h-11 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors lg:min-h-0",
+                modo === "cards"
+                  ? "bg-background text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <Stack size={14} aria-hidden />
+              {t("Por card")}
+            </button>
           </div>
 
           <Button
@@ -411,6 +427,15 @@ export function TarefasClient({
               />
             </div>
           )}
+          {/* A VISÃO POR CARD (#4717, item 3): cada negócio que recebeu uma
+              cadência vira um grupo com progresso e ✔ por item. Ela faz a
+              própria leitura (`/api/v1/tasks/checklists`), porque a lista de
+              tarefas não sabe a ordem do plano. */}
+          {modo === "cards" && (
+            <div data-testid="tarefas-checklists" className="hidden md:block">
+              <ChecklistsPorCard podeEditar={podeEditar} aoMudarItem={() => void recarregar()} />
+            </div>
+          )}
           <div data-testid="tarefas-lista" className={cn(modo !== "lista" && "md:hidden")}>
             <ListaDeTarefas
               tarefas={tarefas}
@@ -440,7 +465,8 @@ export function TarefasClient({
               ? undefined
               : responsavel
         }
-        aoSalvar={salvar}
+        aoSalvar={criarTarefa}
+        aoEditar={editarTarefa}
       />
     </div>
   );

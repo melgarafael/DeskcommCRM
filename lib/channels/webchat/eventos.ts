@@ -15,13 +15,34 @@
  * `system` tem `type` próprio e fica de fora pelo mesmo filtro.
  *
  * O cliente é de service role: toda consulta filtra `organization_id` e `conversation_id` à mão.
+ *
+ * ─── Push primeiro, banco como rede ───────────────────────────────────────────
+ *
+ * O stream não lê o banco em ciclo: ele assina o canal do visitante (Supabase Realtime,
+ * `saidas-ao-vivo.ts`) e lê só quando um SINAL o acorda. O sinal não traz a mensagem; o que sai
+ * no stream vem sempre da leitura acima, então o banco segue sendo a única fonte do que é
+ * entregue. A leitura periódica continua existindo, mas só como FALLBACK, quando o canal não
+ * conecta — e, mesmo com o canal de pé, uma varredura lenta (`intervaloDeSegurancaMs`, 30 s) relê
+ * o que estiver `sent`, para um sinal perdido não prender resposta nenhuma. Foi de ~30 consultas
+ * por minuto por visitante para ~2 mais uma por resposta.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logger } from "@/lib/logger";
 
+import {
+  canalAoVivo,
+  type AssinaturaAoVivo,
+  type CanalAoVivo,
+} from "./saidas-ao-vivo";
+
 const DURACAO_DO_STREAM_MS = 60_000;
+/** Cadência do FALLBACK: só quando o canal de push não conectou. */
 const INTERVALO_DE_LEITURA_MS = 2_000;
+/** Varredura lenta com o push de pé: rede de segurança para um sinal perdido. */
+const INTERVALO_DE_SEGURANCA_MS = 30_000;
+/** Menor distância entre duas leituras acordadas por sinal: uma rajada vira uma leitura só. */
+const INTERVALO_MINIMO_ENTRE_LEITURAS_MS = 250;
 const LIMITE_POR_LEITURA = 50;
 
 export interface ConversaDoVisitanteParams {
@@ -125,14 +146,28 @@ export interface AbrirFluxoParams {
   esperar?: (ms: number) => Promise<void>;
   duracaoMs?: number;
   intervaloMs?: number;
+  /** Varredura lenta com o push de pé. Padrão: 30 s. Injetável para o teste. */
+  intervaloDeSegurancaMs?: number;
+  /** Menor distância entre leituras acordadas por sinal. Padrão: 250 ms. Injetável para o teste. */
+  intervaloMinimoMs?: number;
+  /**
+   * Canal de push. Padrão: o do Supabase Realtime. `null` força o fallback, como num ambiente
+   * sem realtime — é assim que o teste mede o caminho de queda.
+   */
+  canal?: CanalAoVivo | null;
 }
 
 /**
  * O stream `text/event-stream` da janela do visitante. Abre com um comentário (força o envio dos
- * cabeçalhos), lê o banco a cada `intervaloMs`, emite cada saída `sent` como `event: mensagem` e
- * a marca `delivered` logo depois de escrevê-la. Fecha ao passar de `duracaoMs`; a janela reabre
- * e recebe o que ainda estiver `sent`. Antes de a conversa existir, fica aberto e vazio.
+ * cabeçalhos) e assina o canal de push do visitante. Cada sinal que chega por ele acorda uma
+ * leitura do banco, e cada saída `sent` lida sai como `event: mensagem`, marcada `delivered` logo
+ * depois de escrita. Fora isso, o banco só é lido na conexão (o que ficou `sent` antes do canal
+ * existir) e, de `intervaloDeSegurancaMs` em `intervaloDeSegurancaMs`, como rede de segurança.
  *
+ * Sem canal (não conectou, realtime desligado), o stream cai no fallback de antes: lê o banco a
+ * cada `intervaloMs`. O contrato de resposta é o mesmo nos dois modos.
+ *
+ * Fecha ao passar de `duracaoMs`; a janela reabre e recebe o que ainda estiver `sent`.
  * Desconexão normal (cancelamento ou aborto) não registra erro. Erro de leitura registra sem
  * detalhe do banco.
  */
@@ -140,8 +175,26 @@ export function abrirFluxoDeEventos(p: AbrirFluxoParams): ReadableStream<Uint8Ar
   const relogio = p.relogio ?? (() => Date.now());
   const duracaoMs = p.duracaoMs ?? DURACAO_DO_STREAM_MS;
   const intervaloMs = p.intervaloMs ?? INTERVALO_DE_LEITURA_MS;
+  const intervaloSegurancaMs = p.intervaloDeSegurancaMs ?? INTERVALO_DE_SEGURANCA_MS;
+  const intervaloMinimoMs = p.intervaloMinimoMs ?? INTERVALO_MINIMO_ENTRE_LEITURAS_MS;
+  // Espera cancelável: o stream pode fechar com um `setTimeout` pendente, e a espera pendente
+  // não pode segurar o processo depois que o fluxo acabou.
+  let cancelarEspera: (() => void) | null = null;
   const esperar =
-    p.esperar ?? ((ms: number) => new Promise<void>((resolver) => setTimeout(resolver, ms)));
+    p.esperar ??
+    ((ms: number) =>
+      new Promise<void>((resolver) => {
+        const relogioDaEspera = setTimeout(() => {
+          cancelarEspera = null;
+          resolver();
+        }, ms);
+        cancelarEspera = () => {
+          cancelarEspera = null;
+          clearTimeout(relogioDaEspera);
+          resolver();
+        };
+      }));
+  const canal = p.canal === undefined ? canalAoVivo(p.admin) : p.canal;
   const codificador = new TextEncoder();
   let parado = false;
   p.sinal?.addEventListener("abort", () => {
@@ -163,43 +216,111 @@ export function abrirFluxoDeEventos(p: AbrirFluxoParams): ReadableStream<Uint8Ar
       };
       const inicio = relogio();
       let conversaId: string | null = null;
+      const entregues = new Set<string>();
+      // O sinal do canal só levanta esta bandeira e acorda o laço; quem entrega é a leitura.
+      let sinalizado = false;
+      let acordar: (() => void) | null = null;
+      let assinatura: AssinaturaAoVivo | null = null;
+
+      /** Espera o intervalo, mas acorda na hora quando chega um sinal. */
+      const esperarOuSinal = (ms: number): Promise<void> =>
+        sinalizado
+          ? Promise.resolve()
+          : new Promise<void>((resolver) => {
+              let pronto = false;
+              const terminar = () => {
+                if (pronto) return;
+                pronto = true;
+                acordar = null;
+                resolver();
+              };
+              acordar = () => {
+                terminar();
+                cancelarEspera?.();
+              };
+              void esperar(ms).then(terminar);
+            });
+
+      /** Lê do banco o que está `sent` para o visitante, emite e marca `delivered`. */
+      const lerEEntregar = async () => {
+        if (conversaId === null) {
+          conversaId = await conversaDoVisitante(p.admin, {
+            organizationId: p.organizationId,
+            channelSessionId: p.channelSessionId,
+            visitanteId: p.visitanteId,
+          });
+        }
+        if (conversaId === null) return;
+        const novas = await lerSaidasNovas(p.admin, {
+          organizationId: p.organizationId,
+          conversationId: conversaId,
+          limite: LIMITE_POR_LEITURA,
+        });
+        for (const m of novas) {
+          if (entregues.has(m.id)) continue;
+          entregues.add(m.id);
+          if (!emitir(`event: mensagem\ndata: ${JSON.stringify({ id: m.id, texto: m.texto, em: m.em })}\n\n`)) {
+            break;
+          }
+          await marcarEntregue(p.admin, {
+            organizationId: p.organizationId,
+            conversationId: conversaId,
+            id: m.id,
+            agora: new Date(relogio()),
+          }).catch(() => {
+            logger.error("webchat: não consegui marcar a resposta como entregue", { rota: "eventos" });
+          });
+        }
+      };
 
       // Comentário SSE: o cabeçalho sai já, sem esperar a primeira mensagem.
       emitir(": conectado\n\n");
       try {
-        while (!parado && relogio() - inicio < duracaoMs) {
-          if (conversaId === null) {
-            conversaId = await conversaDoVisitante(p.admin, {
-              organizationId: p.organizationId,
-              channelSessionId: p.channelSessionId,
-              visitanteId: p.visitanteId,
-            });
-          }
-          if (conversaId !== null) {
-            const novas = await lerSaidasNovas(p.admin, {
-              organizationId: p.organizationId,
-              conversationId: conversaId,
-              limite: LIMITE_POR_LEITURA,
-            });
-            for (const m of novas) {
-              if (!emitir(`event: mensagem\ndata: ${JSON.stringify({ id: m.id, texto: m.texto, em: m.em })}\n\n`)) {
-                break;
-              }
-              await marcarEntregue(p.admin, {
+        // O canal entra ANTES da leitura de recuperação: o sinal que chegar depois acorda o laço,
+        // e o que ficou `sent` antes sai na recuperação.
+        assinatura = canal
+          ? await canal
+              .assinar({
                 organizationId: p.organizationId,
-                conversationId: conversaId,
-                id: m.id,
-                agora: new Date(relogio()),
-              }).catch(() => {
-                logger.error("webchat: não consegui marcar a resposta como entregue", { rota: "eventos" });
-              });
-            }
+                channelSessionId: p.channelSessionId,
+                visitanteId: p.visitanteId,
+                aoSinal: () => {
+                  sinalizado = true;
+                  const liberar = acordar;
+                  acordar = null;
+                  liberar?.();
+                },
+              })
+              .catch(() => null)
+          : null;
+        const usaPush = assinatura !== null;
+        emitir(`: modo=${usaPush ? "push" : "fallback"}\n\n`);
+        let proximaLeitura = inicio;
+        let ultimaLeitura = Number.NEGATIVE_INFINITY;
+        const restante = () => Math.max(0, duracaoMs - (relogio() - inicio));
+
+        while (!parado && relogio() - inicio < duracaoMs) {
+          const porSinal = sinalizado;
+          sinalizado = false;
+          if (porSinal || !usaPush || relogio() >= proximaLeitura) {
+            await lerEEntregar();
+            ultimaLeitura = relogio();
+            proximaLeitura = ultimaLeitura + intervaloSegurancaMs;
           }
           if (parado) break;
-          await esperar(intervaloMs);
+          // Nunca dormir além do que falta para a janela fechar: com a varredura de segurança de
+          // 30 s, um `setTimeout` inteiro passaria dos 60 s e o stream ficaria aberto demais.
+          await esperarOuSinal(Math.min(usaPush ? intervaloSegurancaMs : intervaloMs, restante()));
+          // Sinais agrupados: no máximo uma leitura por `intervaloMinimoMs`, para que uma rajada
+          // de sinais — legítima ou não — não vire uma rajada de leituras no banco.
+          const falta = intervaloMinimoMs - (relogio() - ultimaLeitura);
+          if (sinalizado && falta > 0) await esperar(Math.min(falta, restante()));
         }
       } catch {
         if (!parado) logger.error("webchat: falha ao ler as respostas do visitante", { rota: "eventos" });
+      } finally {
+        assinatura?.cancelar();
+        cancelarEspera?.();
       }
       try {
         controller.close();

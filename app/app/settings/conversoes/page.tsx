@@ -56,7 +56,7 @@ import {
   googleAdsEstaConfigurado,
 } from "@/lib/plataformas-de-anuncio/google/config";
 import { lerEstadoDaConexaoGoogle } from "@/lib/plataformas-de-anuncio/google/estado-da-conexao";
-import { listarContasDeRelatorio } from "@/lib/plataformas-de-anuncio/google/contas-de-relatorio";
+import { listarContasDeConversao } from "@/lib/plataformas-de-anuncio/google/contas-de-conversao";
 import { lerEstadoDaCaptura } from "@/lib/plataformas-de-anuncio/landing-config";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -66,6 +66,8 @@ import { HistoricoDeEnvios } from "./_historico";
 import { HistoricoDeCliques } from "./_historicoCliques";
 import { lerHistoricoDeCliques } from "@/lib/conversoes/historico-de-cliques";
 import { DiagnosticoGoogle } from "./_diagnostico";
+import { RaioXDeRastreamento } from "./_raioX";
+import { lerRaioXDeRastreamento } from "@/lib/conversoes/raio-x-rastreamento";
 import {
   lerDiagnosticoGoogle,
   lerFiltros,
@@ -75,6 +77,8 @@ import {
 import { FormularioDeCapturaDeUtm } from "./_formCapturaDeUtm";
 import { FormularioDeConversoes } from "./_form";
 import { FormularioDeConversoesGoogle } from "./_formGoogle";
+import { DestinosVendaGoogle } from "./_destinosVendaGoogle";
+import { listarDestinosVendaGoogle } from "@/lib/conversoes/destinos-venda-google";
 import { IdentidadeDaConversao } from "./_identidadeDaMeta";
 import { VendaPeloCanal } from "./_vendaPeloCanal";
 import { OrigemPorHorario } from "./_origemPorHorario";
@@ -139,6 +143,7 @@ export default async function ConversoesPage({
     regrasGoogle,
     regrasMeta,
     contasGoogleSugeridas,
+    destinosVendaGoogle,
   ] = await Promise.all([
     lerEstadoDaConexao(admin, activeOrg.orgId),
     lerPendencias(admin, activeOrg.orgId),
@@ -165,9 +170,13 @@ export default async function ConversoesPage({
     // Falha na leitura das regras não derruba a tela: o editor some e o resto fica.
     listarRegrasGoogle(admin, activeOrg.orgId).catch(() => null),
     listarRegrasMeta(admin, activeOrg.orgId).catch(() => null),
-    // Só metadados para sugerir nomes/IDs: a autorização de envio é validada separadamente.
+    // A MESMA autorização que o envio usa (#5359): a lista da tela e a
+    // validação da gravação leem daqui, nunca das contas de relatório.
     aba === "configuracao"
-      ? listarContasDeRelatorio(admin, activeOrg.orgId).catch(() => null)
+      ? listarContasDeConversao(admin, activeOrg.orgId).catch(() => null)
+      : null,
+    aba === "configuracao" || aba === "diagnostico"
+      ? listarDestinosVendaGoogle(admin, activeOrg.orgId).catch(() => null)
       : null,
   ]);
   // O nome que a pessoa reconhece para cada evento de etapa, das duas
@@ -237,14 +246,22 @@ export default async function ConversoesPage({
       ? await lerHistoricoDeCliques(admin, activeOrg.orgId).catch(() => null)
       : null;
   const diagnostico =
-    aba === "diagnostico"
+    aba === "diagnostico" && destinosVendaGoogle !== null
       ? await lerDiagnosticoGoogle(admin, activeOrg.orgId, {
           instalacaoConfigurada: googleAdsEstaConfigurado(estadoGoogle.api),
           habilitada: estadoGoogle.habilitada,
           temRefreshToken: estadoGoogle.temRefreshToken,
           customerId: estadoGoogle.customerId,
-          temAcaoDeVenda: Boolean(estadoGoogle.conversionActionId),
+          temAcaoDeVenda:
+            Boolean(estadoGoogle.conversionActionId) ||
+            Boolean(destinosVendaGoogle?.some((d) => d.enabled)),
           etapasAbertas: etapasAbertas.length,
+        }).catch(() => null)
+      : null;
+  const raioX =
+    aba === "diagnostico"
+      ? await lerRaioXDeRastreamento(admin, activeOrg.orgId, {
+          exigirGoogleCustomerId: Boolean(destinosVendaGoogle?.some((d) => d.enabled)),
         }).catch(() => null)
       : null;
 
@@ -353,13 +370,24 @@ export default async function ConversoesPage({
           </p>
         )
       ) : aba === "diagnostico" ? (
-        diagnostico ? (
-          <DiagnosticoGoogle itens={diagnostico} idioma={idioma} />
-        ) : (
-          <p className="rounded-md border p-4 text-sm">
-            {t("Não consegui ler o diagnóstico agora. Atualize a página em instantes.")}
-          </p>
-        )
+        <div className="flex flex-col gap-8">
+          {raioX ? (
+            <RaioXDeRastreamento resumo={raioX} idioma={idioma} />
+          ) : (
+            <p className="rounded-md border p-4 text-sm">
+              {t(
+                "Não consegui ler o raio-x de rastreamento agora. Atualize a página em instantes.",
+              )}
+            </p>
+          )}
+          {diagnostico ? (
+            <DiagnosticoGoogle itens={diagnostico} idioma={idioma} />
+          ) : (
+            <p className="rounded-md border p-4 text-sm">
+              {t("Não consegui ler o diagnóstico agora. Atualize a página em instantes.")}
+            </p>
+          )}
+        </div>
       ) : (
         <>
           {erroDoGoogle && (
@@ -434,6 +462,16 @@ export default async function ConversoesPage({
             falta={faltaParaConectarOGoogleAds(estadoGoogle.api)}
             podeCriarAcao={googleAdsEstaConfigurado("google_ads")}
           />
+          {googleAdsEstaConfigurado(estadoGoogle.api) && estadoGoogle.temRefreshToken && (
+            <DestinosVendaGoogle
+              key={`${activeOrg.orgId}:${destinosVendaGoogle === null ? "erro" : "lido"}`}
+              destinos={destinosVendaGoogle}
+              idioma={idioma}
+              categoria={estadoGoogle.categoriaDaVenda ?? "PURCHASE"}
+              contasSugeridas={contasGoogleSugeridas?.ok ? contasGoogleSugeridas.contas : []}
+              podeCriarAcao={googleAdsEstaConfigurado("google_ads")}
+            />
+          )}
           {googleAdsEstaConfigurado(estadoGoogle.api) && !etapas.error && regrasGoogle && (
             <RegrasDeConversaoGoogle
               etapas={etapasAbertas}
@@ -442,6 +480,15 @@ export default async function ConversoesPage({
               contaPadraoId={estadoGoogle.customerId}
               contaPadraoMcc={estadoGoogle.loginCustomerId}
               contasSugeridas={contasGoogleSugeridas?.ok ? contasGoogleSugeridas.contas : []}
+              autorizacaoDeEnvio={
+                estadoGoogle.temRefreshToken
+                  ? {
+                      customerId: estadoGoogle.customerId,
+                      loginCustomerId: estadoGoogle.loginCustomerId,
+                    }
+                  : null
+              }
+              listaIndisponivel={contasGoogleSugeridas !== null && !contasGoogleSugeridas.ok}
               podeCriarAcao={googleAdsEstaConfigurado("google_ads") && estadoGoogle.temRefreshToken}
             />
           )}

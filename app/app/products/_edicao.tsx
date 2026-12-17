@@ -48,14 +48,17 @@ export function EdicaoDoProduto({
 }) {
   const t = useT();
   const router = useRouter();
-  const [rascunho, setRascunho] = React.useState<RascunhoDaEdicao>(() => rascunhoDaEdicao(produto));
+  // A catalog refresh can replace the row while this draft is open. Compare
+  // against its starting values so untouched fields never undo an import.
+  const [initialProduct] = React.useState(produto);
+  const [rascunho, setRascunho] = React.useState<RascunhoDaEdicao>(() => rascunhoDaEdicao(initialProduct));
   const [salvando, setSalvando] = React.useState(false);
 
   const somenteLeitura = sincronizadoDeOrigem(produto.origem);
   const desabilitado = somenteLeitura || salvando;
 
   async function salvar() {
-    const { corpo, erro } = corpoDaEdicao(rascunho, produto, t);
+    const { corpo, erro } = corpoDaEdicao(rascunho, initialProduct, t);
     if (erro) {
       toast.error(erro);
       return;

@@ -253,7 +253,7 @@ export function FormularioDeConversoesGoogle({
             </div>
             <p className="text-xs text-muted-foreground">
               {t(
-                "Recebe a compra quando o negócio é marcado como ganho. Deixe vazio se você só quer enviar etapas do funil.",
+                "Ação padrão para a conta acima. Um destino de venda específico substitui esta ação para essa conta. Deixe vazio se usar apenas destinos específicos ou etapas do funil.",
               )}
             </p>
           </div>

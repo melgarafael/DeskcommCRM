@@ -32,7 +32,7 @@ import { traduzir } from "@/lib/i18n/dicionario";
 export const dynamic = "force-dynamic";
 
 const SELECT_COLS =
-  "user_id, is_available, capacity, schedule, updated_at";
+  "user_id, is_available, capacity, capacity_unlimited, online_any_time, schedule, updated_at";
 
 export async function PATCH(
   req: NextRequest,
@@ -97,6 +97,8 @@ export async function PATCH(
   };
   if (input.is_available !== undefined) patch.is_available = input.is_available;
   if (input.capacity !== undefined) patch.capacity = input.capacity;
+  if (input.capacity_unlimited !== undefined) patch.capacity_unlimited = input.capacity_unlimited;
+  if (input.online_any_time !== undefined) patch.online_any_time = input.online_any_time;
   if (input.schedule !== undefined) patch.schedule = input.schedule;
   // ⚠️ AQUI ESCREVIA-SE `last_heartbeat_at = now`, e a coluna ficou.
   //
