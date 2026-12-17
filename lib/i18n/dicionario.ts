@@ -1214,9 +1214,13 @@ export const DICIONARIO: Traducoes = {
   "A IA preenche este campo": { es: "La IA rellena este campo" },
   "Quando e como preencher": { es: "Cuándo y cómo rellenar" },
   "Ex.: quando o cliente disser o bairro da obra": { es: "Ej.: cuando el cliente diga el barrio de la obra" },
-  "Ligado, o assistente grava neste campo o que o cliente contar na conversa. Ele vê a chave, o tipo, as opções e o valor atual — inclusive quando o campo está vazio — e não sobrescreve o que uma pessoa da equipe escreveu. Desligado por padrão.":
+  "Ligado, o assistente recebe a instrução de gravar neste campo o que o cliente contar na conversa. Ele vê a chave, o tipo, as opções e o valor atual — inclusive quando o campo está vazio — e é orientado a não sobrescrever o que uma pessoa da equipe escreveu; essa regra é instrução ao modelo, não uma trava no banco. Desligado por padrão.":
     {
-      es: "Activado, el asistente guarda en este campo lo que el cliente cuente en la conversación. Ve la clave, el tipo, las opciones y el valor actual —incluso cuando el campo está vacío— y no sobrescribe lo que haya escrito una persona del equipo. Desactivado por defecto.",
+      es: "Activado, el asistente recibe la instrucción de guardar en este campo lo que el cliente cuente en la conversación. Ve la clave, el tipo, las opciones y el valor actual —incluso cuando el campo está vacío— y recibe la orientación de no sobrescribir lo que haya escrito una persona del equipo; esa regla es una instrucción al modelo, no una traba en la base. Desactivado por defecto.",
+    },
+  "Só tem efeito quando a versão publicada do agente já traz a ferramenta crm_update_lead; esta opção não acrescenta ferramenta ao agente.":
+    {
+      es: "Solo tiene efecto cuando la versión publicada del agente ya incluye la herramienta crm_update_lead; esta opción no agrega herramientas al agente.",
     },
   "Este funil exige alguns dados antes de mover o negócio. Preencha o que falta para continuar.": {
     es: "Este embudo exige algunos datos antes de mover el negocio. Completa lo que falta para continuar.",

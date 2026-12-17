@@ -1,215 +1,118 @@
 /**
- * Os DOIS ESTADOS da opção "A IA preenche este campo" (issue #5317).
+ * CERCAS dos itens 1 a 7 do parecer do mantenedor no PR #5456 (issue #5317).
  *
- * A pergunta da issue é "por que o modelo não chama a ferramenta da ficha?".
- * Este teste não pergunta ao modelo: prova por CONSTRUÇÃO o que entra no
- * conjunto de ferramentas e no `system` com a opção ligada, e que com ela
- * desligada (o padrão) nada muda. Se alguém apagar a fiação, o primeiro bloco
- * reprova antes de qualquer chamada de modelo.
+ * Este arquivo é só leitura de fonte (roda no projeto `cercas`, sem jsdom e
+ * sem importar a cadeia do runtime): prova que cada conserto está no lugar
+ * certo de cada arquivo. O comportamento em si (rodar as funções) mora em
+ * `ficha-comportamento.test.ts` e na ponte `ficha-no-turno-da-ponte.test.ts`.
  */
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { pickToolsFromMcp } from "@/lib/ai/runtime/tools";
-import { campoLiberadoParaIa } from "@/lib/leads/campos-do-funil";
-import type { McpAuthResult } from "@/lib/mcp/auth";
-import type { McpContext } from "@/lib/mcp/types";
-import type { CustomFieldDef } from "@/lib/schemas/settings";
+const ler = (caminho: string): string => readFileSync(caminho, "utf8");
 
-import {
-  blocoDaFichaNoSistema,
-  camposDaFichaQueAIAPreenche,
-  carregarCamposDaFichaDoTurno,
-  conjuntoComAFichaDaIA,
-  descricaoDaFicha,
-  FERRAMENTA_DA_FICHA,
-} from "./ficha-que-a-ia-preenche";
+const FICHA = "lib/agent-engine/agent/ficha-que-a-ia-preenche.ts";
+const TURNO = "lib/agent-engine/agent/inbound-turn.ts";
+const PONTE = "lib/agent-engine/edge/crm/mcp-tools.ts";
+const SETTINGS = "lib/schemas/settings.ts";
+const TELA = "app/app/settings/tenant/pipelines/_client.tsx";
+const DICIONARIO = "lib/i18n/dicionario.ts";
 
-const BAIRRO: CustomFieldDef = {
-  key: "bairro_da_obra",
-  label: "Bairro da obra",
-  type: "text",
-  ia_preenche: true,
-  ia_preenche_quando: "quando o cliente disser onde a obra fica",
-};
-
-const TELHADO: CustomFieldDef = {
-  key: "tipo_de_telhado",
-  label: "Tipo de telhado",
-  type: "select",
-  options: [
-    { value: "ceramica", label: "Cerâmica" },
-    { value: "metalico", label: "Metálico" },
-  ],
-  ia_preenche: true,
-};
-
-/** Um funil como a tela grava: `fields` dentro de `settings`. */
-const funil = (fields: unknown[]) => ({ fields });
-
-describe("#5317 — desligada por padrão: nada muda", () => {
-  it("funil sem a marca não entrega campo nenhum", () => {
-    const settings = funil([
-      { key: "bairro_da_obra", label: "Bairro da obra", type: "text", ia_pode_ler: true },
-      { key: "observacao", label: "Observação", type: "text" },
-    ]);
-    expect(camposDaFichaQueAIAPreenche([settings])).toEqual([]);
+describe("#5456 — item 1: o valor atual do negócio aberto chega ao bloco", () => {
+  it("o turno carrega o custom_fields do negócio aberto e o entrega ao bloco", () => {
+    const turno = ler(TURNO);
+    expect(turno).toContain("carregarValoresAtuaisDaFichaDoTurno(");
+    expect(turno).toMatch(/const valoresAtuaisDaFicha =[\s\S]*?carregarValoresAtuaisDaFichaDoTurno\(/);
+    expect(turno).toMatch(/blocosDoSistemaDoTurno\(\{[\s\S]*?valoresAtuaisDaFicha,/);
+    expect(turno).toMatch(/input\.toolIds\.includes\(FERRAMENTA_DA_FICHA\)[\s\S]*?blocoDaFichaNoSistema\(input\.camposDaFicha \?\? \[\], input\.valoresAtuaisDaFicha\)/);
   });
 
-  it("`ia_preenche: false` é desmarcado — só o `true` explícito liga", () => {
-    expect(
-      camposDaFichaQueAIAPreenche([funil([{ ...BAIRRO, ia_preenche: false }])]),
-    ).toEqual([]);
+  it("a leitura é dos negócios abertos do contato, resolvidos pela régua única", () => {
+    const ficha = ler(FICHA);
+    expect(ficha).toContain("export async function carregarValoresAtuaisDaFichaDoTurno");
+    expect(ficha).toContain("from crm_leads where organization_id = $1 and contact_id = $2 and status = 'open'");
+    expect(ficha).toContain("resolveActiveLeadForContact(candidatos)");
   });
 
-  it("o conjunto de ferramentas volta IDÊNTICO e a descrição não ganha texto", () => {
-    const ids = ["crm_get_lead", "crm_list_leads"];
-    expect(conjuntoComAFichaDaIA(ids, [])).toBe(ids);
-    expect(descricaoDaFicha([])).toBe("");
-    expect(blocoDaFichaNoSistema([])).toBe("");
+  it("sem valores lidos o bloco não afirma VAZIO — diz que não foi lido", () => {
+    const ficha = ler(FICHA);
+    expect(ficha).toContain("const conheceValores = valoresAtuais !== undefined && valoresAtuais !== null;");
+    expect(ficha).toContain('"valor atual não foi lido — confira no card antes de sobrescrever"');
+    expect(ficha).toContain('"Nesta chamada o valor atual não foi lido: não afirme se o campo está vazio ou preenchido;"');
   });
 });
 
-describe("#5317 — ligada: o campo alvo entra no conjunto e no prompt", () => {
-  const campos = camposDaFichaQueAIAPreenche([funil([BAIRRO, TELHADO])]);
-
-  it("lê os campos marcados do funil, na ordem declarada", () => {
-    expect(campos.map((c) => c.key)).toEqual(["bairro_da_obra", "tipo_de_telhado"]);
+describe("#5456 — item 2: desmarcar 'A IA pode ler' apaga preenchimento e orientação", () => {
+  it("o helper de settings apaga ia_pode_ler, ia_preenche e ia_preenche_quando", () => {
+    const settings = ler(SETTINGS);
+    expect(settings).toContain("export function aplicarIaPodeLer");
+    expect(settings).toContain("delete semLeitura.ia_pode_ler;");
+    expect(settings).toContain("delete semLeitura.ia_preenche;");
+    expect(settings).toContain("delete semLeitura.ia_preenche_quando;");
   });
 
-  it("⭐ põe `crm_update_lead` no CONJUNTO mesmo sem estar na versão publicada", () => {
-    const ids = ["crm_get_lead"];
-    expect(conjuntoComAFichaDaIA(ids, campos)).toContain(FERRAMENTA_DA_FICHA);
-    // e não duplica quando já estava lá
-    const comFicha = ["crm_get_lead", FERRAMENTA_DA_FICHA];
-    expect(conjuntoComAFichaDaIA(comFicha, campos)).toEqual([
-      "crm_get_lead",
-      FERRAMENTA_DA_FICHA,
-    ]);
-  });
-
-  it("⭐ a DESCRIÇÃO da ferramenta declara chave, tipo, opções e orientação", () => {
-    const texto = descricaoDaFicha(campos);
-    expect(texto).toContain('custom_fields["bairro_da_obra"]');
-    expect(texto).toContain("Bairro da obra (text)");
-    expect(texto).toContain("quando o cliente disser onde a obra fica");
-    expect(texto).toContain('"ceramica" (Cerâmica)');
-    // o gatilho, e a proibição de pedir id — a falha medida na issue
-    expect(texto).toMatch(/Quando o cliente informar ou confirmar/);
-    expect(texto).toMatch(/NÃO peça nem informe id de negócio/);
-  });
-
-  it("⭐ o bloco do `system` mostra o campo VAZIO como alvo e manda gravar no turno", () => {
-    const bloco = blocoDaFichaNoSistema(campos, { tipo_de_telhado: "ceramica" });
-    expect(bloco).toContain("## A ficha do negócio deste contato");
-    expect(bloco).toContain("`bairro_da_obra`");
-    expect(bloco).toContain("VAZIO — é este que você preenche");
-    expect(bloco).toMatch(/já preenchido: ceramica/);
-    expect(bloco).toContain("crm_update_lead");
-    expect(bloco).toMatch(/não\s+sobrescreva/);
-    expect(bloco).toMatch(/não escreva o dado apenas na anotação do contato/);
-  });
-
-  it("a descrição do turno REAL sai com o alvo: pickToolsFromMcp", () => {
-    const ctx = {
-      organizationId: "11111111-1111-1111-1111-111111111111",
-      actor: { kind: "agent", id: "22222222-2222-2222-2222-222222222222" },
-      requestId: "job-1",
-    } as unknown as McpContext;
-    const auth = {
-      organizationId: ctx.organizationId,
-      role: "agent",
-      actor: ctx.actor,
-      apiTokenId: null,
-      scopes: ["mcp:read", "mcp:write"],
-    } as unknown as McpAuthResult;
-    const montar = (camposQueAIAPreenche: readonly CustomFieldDef[]) =>
-      pickToolsFromMcp({
-        supabase: {} as never,
-        ctx,
-        auth,
-        toolIds: ["crm_get_lead"],
-        handoffToolEnabled: false,
-        handoffSignal: { triggered: false },
-        pipelineIds: [],
-        camposQueAIAPreenche,
-      });
-
-    // DESLIGADA: a ferramenta da ficha nem existe no turno
-    expect(montar([])[FERRAMENTA_DA_FICHA]).toBeUndefined();
-
-    // LIGADA: existe e a descrição que o modelo lê nomeia a chave do funil
-    const comOpcao = montar(campos);
-    const ferramentaDaFicha = comOpcao[FERRAMENTA_DA_FICHA];
-    if (ferramentaDaFicha === undefined) {
-      throw new Error(`${FERRAMENTA_DA_FICHA} não entrou no conjunto com a opção ligada`);
-    }
-    expect(ferramentaDaFicha).toBeDefined();
-    expect(ferramentaDaFicha.description).toContain('custom_fields["bairro_da_obra"]');
+  it("o handler da tela usa aplicarIaPodeLer(f, ev.target.checked)", () => {
+    const tela = ler(TELA);
+    expect(tela).toContain("next[i] = aplicarIaPodeLer(f, ev.target.checked)");
   });
 });
 
-describe("#5317 — as cercas da opção", () => {
-  it("campo do CONTATO e tipos `file`/`currency` ficam fora", () => {
-    const campos = camposDaFichaQueAIAPreenche([
-      funil([
-        { key: "cpf", label: "CPF", type: "text", escopo: "contato", ia_preenche: true },
-        { key: "contrato", label: "Contrato", type: "file", ia_preenche: true },
-        { key: "valor", label: "Valor", type: "currency", ia_preenche: true },
-        BAIRRO,
-      ]),
-    ]);
-    expect(campos.map((c) => c.key)).toEqual(["bairro_da_obra"]);
+describe("#5456 — item 3: a opção não acrescenta ferramenta de escrita", () => {
+  it("conjuntoComAFichaDaIA não appenda crm_update_lead", () => {
+    const ficha = ler(FICHA);
+    expect(ficha).not.toContain("return [...toolIds, FERRAMENTA_DA_FICHA]");
+    expect(ficha).toContain("if (campos.length === 0) return toolIds as string[];");
   });
 
-  it("a mesma chave em dois funis vira UMA linha: a primeira definição vence", () => {
-    const campos = camposDaFichaQueAIAPreenche([
-      funil([BAIRRO]),
-      funil([{ ...BAIRRO, label: "Bairro (outro funil)", ia_preenche_quando: "outra regra" }]),
-    ]);
-    expect(campos).toHaveLength(1);
-    const [primeiraDefinicao] = campos;
-    if (primeiraDefinicao === undefined) {
-      throw new Error("a mesma chave em dois funis sumiu: esperava a primeira definição");
-    }
-    expect(primeiraDefinicao.label).toBe("Bairro da obra");
-  });
-
-  it("`ia_preenche` liga a LEITURA junto (o modelo precisa ver o valor atual)", () => {
-    expect(campoLiberadoParaIa({ ia_pode_ler: undefined, ia_preenche: true })).toBe(true);
-    expect(campoLiberadoParaIa({ ia_pode_ler: false, ia_preenche: undefined })).toBe(false);
-  });
-});
-
-describe("#5317 — a leitura do funil nunca derruba o turno", () => {
-  it("sem funil do agente não consulta nada", async () => {
-    let consultou = false;
-    const campos = await carregarCamposDaFichaDoTurno(
-      {
-        query: async () => {
-          consultou = true;
-          return { rows: [] };
-        },
-      },
-      "org-1",
-      [],
+  it("a tela avisa que a opção só vale se a versão publicada já traz a ferramenta", () => {
+    const tela = ler(TELA);
+    expect(tela).toContain(
+      "Só tem efeito quando a versão publicada do agente já traz a ferramenta crm_update_lead; esta opção não acrescenta ferramenta ao agente.",
     );
-    expect(campos).toEqual([]);
-    expect(consultou).toBe(false);
+    const dicionario = ler(DICIONARIO);
+    expect(dicionario).toContain("Solo tiene efecto cuando la versión publicada del agente");
   });
+});
 
-  it("erro de leitura vira lista vazia (o turno segue como hoje)", async () => {
-    const avisos: string[] = [];
-    const campos = await carregarCamposDaFichaDoTurno(
-      {
-        query: async () => {
-          throw new Error("crm_pipelines fora");
-        },
-      },
-      "org-1",
-      ["33333333-3333-3333-3333-333333333333"],
-      { warn: (msg) => avisos.push(msg) },
-    );
-    expect(campos).toEqual([]);
-    expect(avisos).toHaveLength(1);
+describe("#5456 — item 4: a frase da tela não promete trava que o código não faz", () => {
+  it("a tela diz que a regra é instrução ao modelo, não trava no banco", () => {
+    const tela = ler(TELA);
+    expect(tela).not.toContain("e não sobrescreve o que uma pessoa da equipe escreveu");
+    expect(tela).toContain("essa regra é instrução ao modelo, não uma trava no banco");
+    const dicionario = ler(DICIONARIO);
+    expect(dicionario).toContain("esa regla es una instrucción al modelo, no una traba en la base");
+  });
+});
+
+describe("#5456 — item 5: lead_id obrigatório manda usar o id do contexto", () => {
+  it("a descrição e o bloco trocam 'NÃO peça id de negócio' por 'use o id do contexto; não pergunte ao cliente'", () => {
+    const ficha = ler(FICHA);
+    expect(ficha).not.toMatch(/NÃO peça nem informe id de negócio/);
+    const obrigatorios = ficha.match(/`lead_id` é obrigatório/g) ?? [];
+    expect(obrigatorios.length).toBeGreaterThanOrEqual(2);
+    const perguntar = ficha.match(/pergunte ao cliente/g) ?? [];
+    expect(perguntar.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe("#5456 — item 6: o comentário da ponte diz a verdade", () => {
+  it("não diz que o turno carrega na ponte; diz que ausente é opção desligada", () => {
+    const ponte = ler(PONTE);
+    expect(ponte).not.toContain("Ausente = o turno carrega aqui");
+    expect(ponte).toContain("opção desligada neste turno — esta borda não carrega nada");
+    expect(ponte).toContain("...(options?.camposDaFicha ? { camposQueAIAPreenche: options.camposDaFicha } : {})");
+  });
+});
+
+describe("#5456 — item 7: fragmento em .changes/", () => {
+  it("existe fragmento da #5317 com impacto capacidade_nova", () => {
+    expect(existsSync(".changes")).toBe(true);
+    const arquivos = readdirSync(".changes").filter((f) => f.endsWith(".md"));
+    const meu = arquivos.find((f) => f.includes("5317"));
+    expect(meu, "fragmento da #5317 em .changes/").toBeDefined();
+    const texto = ler(`.changes/${meu}`);
+    expect(texto).toContain("impacto: capacidade_nova");
+    expect(texto).toContain("secao: adicionado");
+    expect(texto).toContain("Contribuição de @webtecnica, a partir da issue #5317.");
   });
 });

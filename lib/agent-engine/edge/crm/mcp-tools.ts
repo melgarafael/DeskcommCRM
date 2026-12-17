@@ -124,8 +124,9 @@ export async function buildMcpTurnTools(
     remotasSoLeitura?: boolean;
     /**
      * Os campos que o dono do funil marcou "A IA preenche este campo" (#5317),
-     * já carregados pelo turno. Ausente = o turno carrega aqui, pelos funis que
-     * o agente opera; vazio = opção desligada e nada muda.
+     * já carregados pelo turno (`carregarCamposDaFichaDoTurno`). Ausente =
+     * opção desligada neste turno — esta borda não carrega nada; vazio também
+     * desliga e nada muda.
      */
     camposDaFicha?: readonly CustomFieldDef[];
   },

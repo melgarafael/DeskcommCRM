@@ -172,7 +172,12 @@ import {
 } from './modo-de-conhecimento';
 import { buildOrigemBlock } from './abertura/origem-do-contato';
 import { agendaNoFechamento } from './abertura/agenda-no-fechamento';
-import { blocoDaFichaNoSistema, carregarCamposDaFichaDoTurno } from './ficha-que-a-ia-preenche';
+import {
+  blocoDaFichaNoSistema,
+  carregarCamposDaFichaDoTurno,
+  carregarValoresAtuaisDaFichaDoTurno,
+  FERRAMENTA_DA_FICHA,
+} from './ficha-que-a-ia-preenche';
 import type { CustomFieldDef } from '@/lib/schemas/settings';
 import { applyScheduleFollowup, type FollowupWindowKnobs } from './schedule-followup';
 import { podeExporScheduleFollowup } from '@/lib/followup/callback-policy';
@@ -1642,6 +1647,12 @@ export interface BlocosDoSistemaDoTurno {
    * desligada, e o `system` sai exatamente como hoje.
    */
   camposDaFicha?: readonly CustomFieldDef[];
+  /**
+   * O `custom_fields` do negócio aberto do contato (#5456, item 1). Ausente ou
+   * `null` = o valor atual não foi lido: o bloco da ficha não afirma se o campo
+   * está vazio ou preenchido.
+   */
+  valoresAtuaisDaFicha?: Record<string, unknown> | null;
 }
 
 /**
@@ -1677,9 +1688,13 @@ export function blocosDoSistemaDoTurno(input: BlocosDoSistemaDoTurno): string[] 
   blocos.push(...blocosDeAgendaResidentes(input.toolIds));
   blocos.push(...blocosDeInteresseExternoResidentes(input.toolIds));
   blocos.push(input.promptDoAgente);
-  // #5317 — o GATILHO da ficha, só com a opção ligada. Faixa 2 (por-agente):
-  // muda quando o dono mexe no funil, e aí só invalida daqui para baixo.
-  const blocoDaFicha = blocoDaFichaNoSistema(input.camposDaFicha ?? []);
+  // #5317 — o GATILHO da ficha, só com a opção ligada E com a ferramenta já na
+  // versão publicada (#5456, item 3): a opção não acrescenta escrita ao agente.
+  // Faixa 2 (por-agente): muda quando o dono mexe no funil, e aí só invalida
+  // daqui para baixo.
+  const blocoDaFicha = input.toolIds.includes(FERRAMENTA_DA_FICHA)
+    ? blocoDaFichaNoSistema(input.camposDaFicha ?? [], input.valoresAtuaisDaFicha)
+    : '';
   if (blocoDaFicha !== '') blocos.push(blocoDaFicha);
   if (input.previewKind !== null) blocos.push(blocoDoModoDePrevia(input.previewKind));
   if (input.blocoDaVoz !== null) blocos.push(input.blocoDaVoz);
@@ -3753,6 +3768,23 @@ async function executarTurnoDoAgente(
     agentConfig?.pipelineIds,
     runLog,
   );
+  // #5456, item 1: o valor atual do negócio aberto para o bloco não afirmar
+  // "VAZIO" no que a equipe já preencheu. Só consulta com a opção ligada e a
+  // ferramenta publicada; falha → `null`, e o bloco deixa de afirmar o estado.
+  const valoresAtuaisDaFicha =
+    camposDaFicha.length > 0 && (agentConfig?.toolIds ?? []).includes(FERRAMENTA_DA_FICHA)
+      ? await carregarValoresAtuaisDaFichaDoTurno(
+          pool as unknown as {
+            query: (
+              sql: string,
+              params?: unknown[],
+            ) => Promise<{ rows: Array<Record<string, unknown>> }>;
+          },
+          tenantId,
+          leadId,
+          runLog,
+        )
+      : null;
   const blocosResidentes = blocosDoSistemaDoTurno({
     promptDoAgente: systemWithMemory,
     casosLigados: agentConfig !== null && agentConfig.casesEnabled,
@@ -3761,6 +3793,7 @@ async function executarTurnoDoAgente(
     idioma: idiomaDaOrg,
     blocoDaVoz,
     camposDaFicha,
+    valoresAtuaisDaFicha,
   });
   // #4260, item 1: a passada de idioma vem DEPOIS da montagem — uma passada só,
   // por dicionário (chave = o texto em português), nunca um `idioma` por `push`.

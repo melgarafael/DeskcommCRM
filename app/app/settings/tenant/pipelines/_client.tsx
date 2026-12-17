@@ -50,6 +50,7 @@ import { EditorDeAtalhos } from "./_atalhos-do-card";
 import { useMoedaDaOrgAtiva } from "@/hooks/auth/AuthProvider";
 import { MOEDA_PADRAO } from "@/lib/money";
 import {
+  aplicarIaPodeLer,
   camposDoFunilPatchSchema,
   customFieldSchema,
   MAX_CAMPOS_DO_NEGOCIO,
@@ -2019,10 +2020,7 @@ function PipelineEditor({
                     checked={f.ia_pode_ler === true}
                     onChange={(ev) => {
                       const next = [...fields];
-                      const { ia_pode_ler: _apagada, ...semOpcao } = f;
-                      next[i] = ev.target.checked
-                        ? { ...f, ia_pode_ler: true }
-                        : (semOpcao as CustomFieldDef);
+                      next[i] = aplicarIaPodeLer(f, ev.target.checked);
                       setFields(next);
                     }}
                   />
@@ -2038,13 +2036,16 @@ function PipelineEditor({
             {/* ── A IA PREENCHE ESTE CAMPO (issue #5317) ─────────────────────
                 A OPÇÃO que a issue pede: por campo do NEGÓCIO, ao lado de
                 "A IA pode ler". Ligada, o campo entra no turno como ALVO — a
-                ferramenta da ficha vai no conjunto, a descrição dela declara a
-                chave e o `system` recebe o gatilho. Mesma disciplina das
-                irmãs: desmarcar APAGA as chaves (`ia_preenche` e a orientação),
-                porque ausência é o desmarcado; funil que ninguém tocou continua
-                idêntico ao de antes. Só campo do NEGÓCIO (é o
-                `crm_leads.custom_fields` que o agente grava) e fora dos tipos
-                que a régua do servidor recusa (`file`, `currency`). */}
+                descrição da ferramenta declara a chave e o `system` recebe o
+                gatilho, MAS SÓ quando a versão publicada já traz
+                `crm_update_lead` (#5456, item 3): a caixa não acrescenta
+                ferramenta de escrita ao agente, e a tela avisa isso. Mesma
+                disciplina das irmãs: desmarcar APAGA as chaves (`ia_preenche`
+                e a orientação), porque ausência é o desmarcado; funil que
+                ninguém tocou continua idêntico ao de antes. Só campo do
+                NEGÓCIO (é o `crm_leads.custom_fields` que o agente grava) e
+                fora dos tipos que a régua do servidor recusa (`file`,
+                `currency`). */}
             {escopoDoCampo(f) === "negocio" && f.type !== "file" && f.type !== "currency" && (
               <div className="space-y-1 lg:col-span-4">
                 <label className="flex items-center gap-1 text-xs">
@@ -2085,7 +2086,12 @@ function PipelineEditor({
                 )}
                 <p className="text-xs text-muted-foreground">
                   {t(
-                    "Ligado, o assistente grava neste campo o que o cliente contar na conversa. Ele vê a chave, o tipo, as opções e o valor atual — inclusive quando o campo está vazio — e não sobrescreve o que uma pessoa da equipe escreveu. Desligado por padrão.",
+                    "Ligado, o assistente recebe a instrução de gravar neste campo o que o cliente contar na conversa. Ele vê a chave, o tipo, as opções e o valor atual — inclusive quando o campo está vazio — e é orientado a não sobrescrever o que uma pessoa da equipe escreveu; essa regra é instrução ao modelo, não uma trava no banco. Desligado por padrão.",
+                  )}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    "Só tem efeito quando a versão publicada do agente já traz a ferramenta crm_update_lead; esta opção não acrescenta ferramenta ao agente.",
                   )}
                 </p>
               </div>

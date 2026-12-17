@@ -387,6 +387,26 @@ export const customFieldSchema = z.object({
 export type CustomFieldDef = z.infer<typeof customFieldSchema>;
 
 /**
+ * Aplica a caixa "A IA pode ler este campo" (#4669 / #5317).
+ *
+ * Desmarcar apaga também `ia_preenche` e `ia_preenche_quando`: a leitura é
+ * pré-requisito da escrita, e deixar a marca de preenchimento para trás faria
+ * `campoLiberadoParaIa` continuar liberando o valor ao modelo com a tela
+ * dizendo "Desligado, o valor fica só no card" (#5456, item 2).
+ */
+export function aplicarIaPodeLer(
+  campo: CustomFieldDef,
+  ligado: boolean,
+): CustomFieldDef {
+  if (ligado) return { ...campo, ia_pode_ler: true };
+  const semLeitura = { ...campo };
+  delete semLeitura.ia_pode_ler;
+  delete semLeitura.ia_preenche;
+  delete semLeitura.ia_preenche_quando;
+  return semLeitura;
+}
+
+/**
  * A COTA DE CAMPOS DO NEGÓCIO por funil (issues #3111 e #4780).
  *
  * O teto de 50 nasceu quando TODO campo do funil era do NEGÓCIO. Desde a #2791

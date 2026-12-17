@@ -29,22 +29,26 @@
  * ── O QUE ESTA OPÇÃO MUDA ───────────────────────────────────────────────────
  *
  * Ligada por campo (`pipeline.settings.fields[].ia_preenche = true`), a opção:
- *   a. põe `crm_update_lead` no CONJUNTO do turno mesmo que a versão publicada
- *      não a tenha marcado (a ferramenta da ficha vem com a opção, não com a
- *      memória de quem publicou o agente);
+ *   a. NÃO acrescenta `crm_update_lead` ao conjunto do turno (decisão do #5456,
+ *      item 3): a caixa só enriquece o que já existe quando a versão publicada
+ *      do agente já traz a ferramenta; sem ela, a tela avisa que a opção não
+ *      tem efeito;
  *   b. DECLARA o campo alvo na descrição da ferramenta — chave, rótulo, tipo,
  *      opções, orientação e valor atual, inclusive os vazios;
  *   c. acrescenta ao `system` o bloco com o GATILHO ("quando o cliente
- *      informar…") e a regra de não sobrescrever o que uma pessoa escreveu.
+ *      informar…") e a regra de não sobrescrever o que uma pessoa escreveu —
+ *      e só quando o agente já tem a ferramenta da ficha.
  *
  * Desligada — e é o padrão, porque a ausência da chave é o desmarcado — as
- * três coisas NÃO ACONTECEM e o turno é byte a byte o de hoje.
+ * coisas NÃO ACONTECEM e o turno é byte a byte o de hoje.
  *
  * Tudo aqui é PURO (menos `carregarCamposDaFichaDoTurno`), para o teste dos dois
  * estados provar por CONSTRUÇÃO o que entra no conjunto e no prompt, sem
  * chamada de modelo.
  */
 import { camposDoFunil, camposPreenchiveisPelaIa } from "@/lib/leads/campos-do-funil";
+import { resolveActiveLeadForContact } from "@/lib/leads/active-lead";
+import type { LeadStatus } from "@/lib/types/leads";
 import type { CustomFieldDef } from "@/lib/schemas/settings";
 
 /** A ferramenta que escreve a ficha do negócio. Uma só, de propósito. */
@@ -86,18 +90,19 @@ export function camposDaFichaQueAIAPreenche(
 /**
  * O conjunto de ferramentas do turno COM a ficha, quando há campo marcado.
  *
- * Sem campo marcado devolve a MESMA lista (identidade, para o teste comparar
- * referência e provar que o desligado não muda nada). Com campo marcado,
- * acrescenta `crm_update_lead` ao fim — a ordem das outras não muda, então o
- * prefixo do pedido continua cacheável.
+ * Decisão do #5456 (item 3): a opção NÃO acrescenta ferramenta de escrita ao
+ * agente. O conjunto devolvido é o mesmo `toolIds` — sem campo marcado, a
+ * MESMA referência (para o teste provar que o desligado não muda nada); com
+ * campo marcado, uma cópia para não deixar ninguém mutar a lista original.
+ * Quem enriquece descrição e bloco é a ponte/turno, e só quando a versão
+ * publicada já traz `crm_update_lead`.
  */
 export function conjuntoComAFichaDaIA(
   toolIds: readonly string[],
   campos: readonly CustomFieldDef[],
 ): string[] {
   if (campos.length === 0) return toolIds as string[];
-  if (toolIds.includes(FERRAMENTA_DA_FICHA)) return [...toolIds];
-  return [...toolIds, FERRAMENTA_DA_FICHA];
+  return [...toolIds];
 }
 
 function opcoesDoCampo(campo: CustomFieldDef): string {
@@ -125,9 +130,10 @@ export function descricaoDaFicha(campos: readonly CustomFieldDef[]): string {
     "\n\nESTA FERRAMENTA É A DA FICHA DESTE FUNIL, e o dono do funil marcou campos para a IA preencher:\n" +
     `${linhas.join("\n")}\n` +
     "Quando o cliente informar ou confirmar um destes dados nesta conversa, chame esta ferramenta com " +
-    '`custom_fields` no formato {"chave": valor}. NÃO peça nem informe id de negócio, de funil ou de ' +
-    "etapa: o sistema usa o negócio aberto deste contato. Preencha o campo VAZIO; num campo que já tem " +
-    "valor, só corrija se o cliente disser outra coisa. O que o cliente não disse, não preencha."
+    '`custom_fields` no formato {"chave": valor}. `lead_id` é obrigatório: use o id do contexto; não ' +
+    "pergunte ao cliente. Também não peça nem informe id de funil ou de etapa: o sistema usa o " +
+    "negócio aberto deste contato. Preencha o campo VAZIO; num campo que já tem valor, só corrija " +
+    "se o cliente disser outra coisa. O que o cliente não disse, não preencha."
   );
 }
 
@@ -136,14 +142,17 @@ export function descricaoDaFicha(campos: readonly CustomFieldDef[]): string {
  * valor atual de cada um (inclusive os vazios).
  *
  * `valoresAtuais` é o `custom_fields` do negócio aberto do contato, quando o
- * chamador já o tem; ausente, o bloco continua verdadeiro (só não mostra o que
- * já está gravado). String vazia quando não há campo marcado.
+ * chamador já o tem. Ausente ou `null` = o valor atual NÃO foi lido: o bloco
+ * deixa de afirmar se o campo está vazio ou preenchido (a leitura que falhou não
+ * vira "VAZIO" e não empurra o modelo a sobrescrever). String vazia quando não
+ * há campo marcado.
  */
 export function blocoDaFichaNoSistema(
   campos: readonly CustomFieldDef[],
   valoresAtuais?: Record<string, unknown> | null,
 ): string {
   if (campos.length === 0) return "";
+  const conheceValores = valoresAtuais !== undefined && valoresAtuais !== null;
   const atuais = valoresAtuais ?? {};
   const linhas = campos.map((campo) => {
     const bruto = atuais[campo.key];
@@ -153,7 +162,11 @@ export function blocoDaFichaNoSistema(
       (typeof bruto === "string" && bruto.trim() === "") ||
       (Array.isArray(bruto) && bruto.length === 0);
     const orientacao = campo.ia_preenche_quando?.trim();
-    const valor = vazio ? "VAZIO — é este que você preenche" : `já preenchido: ${String(bruto)}`;
+    const valor = !conheceValores
+      ? "valor atual não foi lido — confira no card antes de sobrescrever"
+      : vazio
+        ? "VAZIO — é este que você preenche"
+        : `já preenchido: ${String(bruto)}`;
     return (
       `- \`${campo.key}\` — ${campo.label} (${campo.type})${opcoesDoCampo(campo)} · ${valor}` +
       (orientacao ? ` · orientação do funil: ${orientacao}` : "")
@@ -164,9 +177,16 @@ export function blocoDaFichaNoSistema(
     "O dono do funil marcou os campos abaixo como seus. Quando o cliente informar ou confirmar um",
     `deles, grave com a ferramenta \`${FERRAMENTA_DA_FICHA}\` (parâmetro \`custom_fields\`) NO MESMO`,
     "turno — não deixe para o fim da conversa e não escreva o dado apenas na anotação do contato.",
-    "Você não informa id de negócio, de funil nem de etapa: o sistema resolve o cartão aberto deste",
-    "contato. Preencha o que está VAZIO; num campo já preenchido por uma pessoa da equipe, não",
-    "sobrescreva. O que o cliente não disse continua vazio.",
+    "`lead_id` é obrigatório: use o id do contexto; não pergunte ao cliente. Também não peça id de",
+    "funil nem de etapa: o sistema resolve o cartão aberto deste contato. Preencha apenas o que o",
+    "cliente informou; num campo já preenchido por uma pessoa da equipe, não sobrescreva. O que o",
+    "cliente não disse continua vazio.",
+    ...(conheceValores
+      ? []
+      : [
+          "Nesta chamada o valor atual não foi lido: não afirme se o campo está vazio ou preenchido;",
+          "confira no card antes de sobrescrever.",
+        ]),
     ...linhas,
   ].join("\n");
 }
@@ -197,5 +217,62 @@ export async function carregarCamposDaFichaDoTurno(
       error: err instanceof Error ? err.message : String(err),
     });
     return [];
+  }
+}
+
+/**
+ * Lê o `custom_fields` do negócio ABERTO do contato (#5456, item 1) para o
+ * bloco da ficha dizer o valor que já existe em vez de afirmar "VAZIO".
+ *
+ * A escolha de qual negócio é a MESMA régua do turno (`resolveActiveLeadForContact`):
+ * só quando há um único aberto roteável; com nenhum ou ambíguo devolve `null` e
+ * o bloco deixa de afirmar o estado. Nunca derruba o turno: erro de leitura → `null`
+ * com aviso no log.
+ */
+export async function carregarValoresAtuaisDaFichaDoTurno(
+  db: {
+    query: (
+      sql: string,
+      params?: unknown[],
+    ) => Promise<{ rows: Array<Record<string, unknown>> }>;
+  },
+  organizationId: string,
+  contactId: string,
+  log?: { warn: (msg: string, fields?: Record<string, unknown>) => void },
+): Promise<Record<string, unknown> | null> {
+  if (!contactId) return null;
+  try {
+    const { rows } = await db.query(
+      "select id, organization_id, pipeline_id, status, last_activity_at, created_at, custom_fields " +
+        "from crm_leads where organization_id = $1 and contact_id = $2 and status = 'open' " +
+        "order by updated_at desc, id",
+      [organizationId, contactId],
+    );
+    const candidatos = (rows ?? []).map((r) => {
+      const status: LeadStatus =
+        r.status === "won" ? "won" : r.status === "lost" ? "lost" : "open";
+      return {
+        id: String(r.id ?? ""),
+        organization_id: String(r.organization_id ?? ""),
+        pipeline_id: String(r.pipeline_id ?? ""),
+        status,
+        last_activity_at: typeof r.last_activity_at === "string" ? r.last_activity_at : null,
+        created_at: String(r.created_at ?? ""),
+        custom_fields: r.custom_fields,
+      };
+    });
+    const roteamento = resolveActiveLeadForContact(candidatos);
+    if (!roteamento.routed) return null;
+    const escolhido = candidatos.find((r) => r.id === roteamento.leadId);
+    const campos = escolhido?.custom_fields;
+    if (campos === null || campos === undefined) return {};
+    return typeof campos === "object" && !Array.isArray(campos)
+      ? (campos as Record<string, unknown>)
+      : {};
+  } catch (err) {
+    log?.warn("valores atuais da ficha — leitura falhou, bloco fica sem afirmar o estado", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return null;
   }
 }
