@@ -92,7 +92,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   }
 
   const mime = file.type || "application/octet-stream";
-  const verdict = validateOutboundMedia(mime, file.size);
+  const verdict = validateOutboundMedia(mime, file.size, file.name);
   if (!verdict.ok) {
     const status = verdict.code === "payload_too_large" ? 413 : verdict.code === "unsupported_media_type" ? 415 : 422;
     return fail(verdict.code, verdict.message, status, { requestId });

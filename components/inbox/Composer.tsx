@@ -81,6 +81,8 @@ export interface RascunhoDoComposer {
   legenda: string | null;
   modo: "reply" | "note";
   modoDosArquivos: "reply" | "note";
+  /** #6439: a prévia foi aberta pelo menu "Documento" (sai como documento). */
+  comoDocumento?: boolean;
   mencoes: MencaoEscolhida[];
   cursor: number;
   sugestaoUsada: boolean;
@@ -281,6 +283,13 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
    */
   const [pendingFiles, setPendingFiles] = useState<File[]>(rascunhoGuardado?.arquivos ?? []);
   /**
+   * O arquivo veio do menu "+ › Documento" (#6439)? Congelado na ESCOLHA, como
+   * `pendingEm`: uma foto escolhida por ali sai como documento mesmo tendo MIME
+   * de imagem. Fotos e vídeos, colar, arrastar e template deixam falso — esses
+   * continuam decidindo pelo tipo do arquivo.
+   */
+  const [pendingComoDocumento, setPendingComoDocumento] = useState(rascunhoGuardado?.comoDocumento ?? false);
+  /**
    * O ARRASTE DE ARQUIVO POR CIMA DO COMPOSITOR (#3708) — o realce, e o
    * CONTADOR que o sustenta.
    *
@@ -473,6 +482,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
       legenda: enviandoAnexos.current ? null : previewRef.current?.lerLegenda() ?? legendaInicial,
       modo: mode,
       modoDosArquivos: pendingEm,
+      comoDocumento: pendingComoDocumento,
       mencoes,
       cursor: caret,
       sugestaoUsada: rascunhoUsado,
@@ -555,7 +565,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
    * Lista e não arquivo solto porque o `drop` pode trazer vários de uma vez e a
    * fila já sabe enviá-los em sequência com a legenda no primeiro que a aceita.
    */
-  function escolherArquivos(files: File[]) {
+  function escolherArquivos(files: File[], opcoes?: { comoDocumento?: boolean }) {
     if (!files.length) return;
     // O teto é conferido AQUI, antes de a fila existir: recusar depois do
     // upload é a mentira que a #5305 pede para não existir (a barra anda, o
@@ -570,6 +580,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
     setPendingFiles(files);
     setLegendaInicial(null);
     setPendingEm(mode);
+    setPendingComoDocumento(opcoes?.comoDocumento === true);
   }
 
   /** A escolha de UM arquivo — a imagem colada chama por aqui. O menu "+"
@@ -956,6 +967,8 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
       );
       setPendingEm("reply");
       setPendingFiles(arquivos);
+      // Template é mídia da resposta rápida: segue o tipo, não o menu Documento.
+      setPendingComoDocumento(false);
       // Áudio NÃO leva legenda em nenhum adaptador de canal
       // (#3151): sem anexo na fila que a
       // leve, o corpo volta para o CAMPO em vez de virar legenda de um áudio
@@ -1004,9 +1017,16 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
             },
           });
         } else {
+          // #6439: escolhido pelo menu "Documento", sai SEMPRE como documento
+          // — mesmo foto/vídeo, mesmo que o upload tenha classificado pelo
+          // MIME. O servidor grava `type = "document"` e usa `sendFile` sem
+          // converter; `como_documento` diz isso à API em vez de depender só
+          // do tipo inferido.
+          const comoDocumento = pendingComoDocumento;
           await send.mutateAsync({
             conversation_id: conversationId,
-            type: uploaded.kind,
+            type: comoDocumento ? "document" : uploaded.kind,
+            ...(comoDocumento ? { como_documento: true } : {}),
             body: indice === indiceLegenda ? caption || undefined : undefined,
             media_storage_path: uploaded.storage_path,
             media_filename: uploaded.media_filename ?? undefined,
@@ -1613,6 +1633,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
         onCancel={() => {
           const devolver = legendaInicial;
           setPendingFiles([]);
+          setPendingComoDocumento(false);
           setLegendaInicial(null);
           // Cancelar a prévia DEVOLVE o texto ao campo (#2526): ele estava ali
           // como legenda da imagem que não vai sair, e sumir com o que o

@@ -33,6 +33,44 @@ describe("validateOutboundMedia", () => {
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("unsupported_media_type");
   });
+
+  // #6439: o Documento aceita qualquer arquivo, como no WhatsApp. A allowlist
+  // fechada de antes deixava .odt/.rar/.heic/.json de fora; o que sobra é uma
+  // recusa curta de execução/conteúdo ativo, pelo MIME OU pela extensão.
+  it("aceita como documento os tipos que a lista antiga deixava de fora", () => {
+    expect(validateOutboundMedia("application/vnd.oasis.opendocument.text", 1000)).toEqual({
+      ok: true,
+      kind: "document",
+    });
+    expect(validateOutboundMedia("application/vnd.oasis.opendocument.spreadsheet", 1000)).toEqual({
+      ok: true,
+      kind: "document",
+    });
+    expect(validateOutboundMedia("application/vnd.rar", 1000)).toEqual({ ok: true, kind: "document" });
+    expect(validateOutboundMedia("application/x-7z-compressed", 1000)).toEqual({
+      ok: true,
+      kind: "document",
+    });
+    expect(validateOutboundMedia("application/json", 1000)).toEqual({ ok: true, kind: "document" });
+    // Navegador sem MIME para .heic manda octet-stream; aceito como documento.
+    const heic = mimeParaUpload("", "foto.heic");
+    expect(heic).toBe("application/octet-stream");
+    expect(validateOutboundMedia(heic, 1000, "foto.heic")).toEqual({ ok: true, kind: "document" });
+  });
+
+  it("recusa executáveis pelo MIME ou pela extensão, mesmo com octet-stream", () => {
+    for (const nome of ["setup.exe", "script.bat", "roda.sh", "atalho.lnk.exe"]) {
+      const r = validateOutboundMedia("application/octet-stream", 1000, nome);
+      expect(r.ok, nome).toBe(false);
+      if (!r.ok) expect(r.code, nome).toBe("unsupported_media_type");
+    }
+    const porMime = validateOutboundMedia("application/x-msdownload", 1000, "arquivo.txt");
+    expect(porMime.ok).toBe(false);
+    if (!porMime.ok) expect(porMime.code).toBe("unsupported_media_type");
+    const html = validateOutboundMedia("text/html", 1000);
+    expect(html.ok).toBe(false);
+    if (!html.ok) expect(html.code).toBe("unsupported_media_type");
+  });
   // O teto vem da CONSTANTE, não de um literal: `51 * 1024 * 1024` escrito à mão
   // deixa de medir a recusa no dia em que o número mudar (o caso passa a ser
   // ACEITO e o teste inverte o contrato em silêncio).
