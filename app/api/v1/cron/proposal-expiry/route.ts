@@ -18,6 +18,7 @@ import type { Idioma } from "@/lib/i18n/idiomas";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { dataIsoNoFuso } from "@/lib/propostas/data-no-fuso";
+import { lerPaginado } from "@/lib/supabase/pagina";
 import { FUSO_PADRAO, fusoUtilizavel } from "@/lib/tempo/fusos";
 
 export const dynamic = "force-dynamic";
@@ -42,26 +43,56 @@ export function encontrarPropostasVencidas(
 
 export interface VencimentoResult { vencidas: number }
 
+/** Teto de páginas da leitura: 100 × 1.000 propostas enviadas (100 mil). Estourou, falha alto. */
+const PAGINAS_DE_PROPOSTAS = 100;
+
+/** O `in` monta a URL; 100 ids é o mesmo lote que o resto do repo usa. */
+const TAMANHO_DO_LOTE_DE_IDS = 100;
+
+/**
+ * Lê TODAS as propostas `enviada` com validade, em ordem estável (`id`), por
+ * páginas — o PostgREST corta qualquer resposta no `max_rows` (1.000) sem erro,
+ * e a proposta vencida além da milésima ficava sem virar `vencida` (#6458).
+ * Truncar a leitura (teto de páginas) é erro, não rodada parcial silenciosa.
+ */
+async function lerPropostasEnviadas(
+  admin: ReturnType<typeof createAdminClient>,
+): Promise<PropostaParaVerificar[]> {
+  const pagina = await lerPaginado<PropostaParaVerificar>(
+    (inicio, fim, contar) =>
+      admin
+        .from("crm_proposals")
+        .select(
+          "id, organization_id, lead_id, contact_id, status, valid_until",
+          contar ? { count: "exact" } : undefined,
+        )
+        .eq("status", "enviada")
+        .not("valid_until", "is", null)
+        .order("id")
+        .range(inicio, fim),
+    PAGINAS_DE_PROPOSTAS,
+  );
+  if (pagina.erro) throw new Error(`query_failed: ${pagina.erro}`);
+  if (pagina.truncado) throw new Error("query_failed: proposals_read_truncated");
+  return pagina.linhas;
+}
+
 async function rodarVencimento(
   admin: ReturnType<typeof createAdminClient>,
   requestId: string,
 ): Promise<VencimentoResult> {
-  const { data: candidatas, error: selErr } = await admin
-    .from("crm_proposals")
-    .select("id, organization_id, lead_id, contact_id, status, valid_until")
-    .eq("status", "enviada")
-    .not("valid_until", "is", null);
-  if (selErr) throw new Error(`query_failed: ${selErr.message}`);
+  const candidatas = await lerPropostasEnviadas(admin);
 
-  const orgIds = [...new Set((candidatas ?? []).map((p) => p.organization_id))];
+  const orgIds = [...new Set(candidatas.map((p) => p.organization_id))];
   const fusoPorOrganizacao = new Map<string, string>();
-  if (orgIds.length > 0) {
-    const { data: orgs } = await admin.from("organizations").select("id, timezone").in("id", orgIds);
+  for (let i = 0; i < orgIds.length; i += TAMANHO_DO_LOTE_DE_IDS) {
+    const lote = orgIds.slice(i, i + TAMANHO_DO_LOTE_DE_IDS);
+    const { data: orgs } = await admin.from("organizations").select("id, timezone").in("id", lote);
     for (const o of (orgs ?? []) as Array<{ id: string; timezone: string | null }>) {
       fusoPorOrganizacao.set(o.id, fusoUtilizavel(o.timezone));
     }
   }
-  const vencidas = encontrarPropostasVencidas(candidatas ?? [], new Date(), fusoPorOrganizacao);
+  const vencidas = encontrarPropostasVencidas(candidatas, new Date(), fusoPorOrganizacao);
   if (vencidas.length === 0) return { vencidas: 0 };
 
   // A camada POR EMPRESA (#4871): o cron é GLOBAL, então a pergunta é feita por

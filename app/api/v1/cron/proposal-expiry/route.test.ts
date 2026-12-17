@@ -105,46 +105,87 @@ function adminFalso(cena: Cena) {
   const lidas: string[] = [];
   const vencidas: string[] = [];
   const avisos: Array<{ organization_id: string }> = [];
+  const leiturasDePropostas: Array<{ ordemId: boolean; faixa: [number, number] | null; limite: number | null }> = [];
 
   function consulta(tabela: string) {
     lidas.push(tabela);
     const filtros: Record<string, unknown> = {};
     let escrita: Record<string, unknown> | null = null;
+    let ordenouPorId = false;
+    let faixa: [number, number] | null = null;
+    let limite: number | null = null;
+    let gtId: string | null = null;
+    let pediuCount = false;
+    const MAX_ROWS = 1000;
 
-    const resolver = (): { data: unknown; error: unknown } => {
+    const resolver = (): { data: unknown; error: unknown; count?: number | null } => {
       if (tabela === "platform_config") {
         return {
           data: cena.instalacaoLigada ? [{ chave: "MODULO_PROPOSTAS", valor: "ligado" }] : [],
           error: null,
+          count: null,
         };
       }
       if (tabela === "organization_modules") {
         return cena.erroLinhas
-          ? { data: null, error: { message: cena.erroLinhas, code: "XX000" } }
+          ? { data: null, error: { message: cena.erroLinhas, code: "XX000" }, count: null }
           : {
               data: (cena.linhas ?? []).filter((l) => l.organization_id === filtros.organization_id),
               error: null,
+              count: null,
             };
       }
       if (tabela === "crm_proposals") {
         if (escrita !== null) {
           vencidas.push(String(filtros.id));
-          return { data: null, error: null };
+          return { data: null, error: null, count: null };
         }
-        return { data: cena.propostas ?? [], error: null };
+        let base = (cena.propostas ?? []).filter(
+          (p) => filtros.status === undefined || p.status === filtros.status,
+        );
+        if (gtId !== null) base = base.filter((p) => String(p.id) > gtId);
+        if (ordenouPorId) {
+          base = [...base].sort((a, b) => (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
+        }
+        const total = base.length;
+        leiturasDePropostas.push({ ordemId: ordenouPorId, faixa, limite });
+        let fatia: PropostaDaCena[];
+        if (faixa) fatia = base.slice(faixa[0], faixa[1] + 1);
+        else if (limite !== null) fatia = base.slice(0, Math.min(limite, MAX_ROWS));
+        else fatia = base.slice(0, MAX_ROWS);
+        return { data: fatia.slice(0, MAX_ROWS), error: null, count: pediuCount ? total : null };
       }
-      return { data: [], error: null };
+      return { data: [], error: null, count: null };
     };
 
     // Encadeamento do PostgREST: todo verbo devolve a própria consulta.
     const api: Record<string, unknown> = {};
     const devolver = () => api;
-    api.select = devolver;
+    api.select = (_colunas?: unknown, opcoes?: { count?: string }) => {
+      if (opcoes?.count === "exact") pediuCount = true;
+      return api;
+    };
     api.in = devolver;
     api.not = devolver;
     api.lt = devolver;
     api.eq = (coluna: string, valor: unknown) => {
       filtros[coluna] = valor;
+      return api;
+    };
+    api.order = (coluna: string) => {
+      if (coluna === "id") ordenouPorId = true;
+      return api;
+    };
+    api.range = (inicio: number, fim: number) => {
+      faixa = [inicio, fim];
+      return api;
+    };
+    api.limit = (n: number) => {
+      limite = n;
+      return api;
+    };
+    api.gt = (coluna: string, valor: unknown) => {
+      if (coluna === "id") gtId = String(valor);
       return api;
     };
     api.update = (dados: Record<string, unknown>) => {
@@ -161,7 +202,7 @@ function adminFalso(cena: Cena) {
     return api;
   }
 
-  return { admin: { from: (tabela: string) => consulta(tabela) }, lidas, vencidas, avisos };
+  return { admin: { from: (tabela: string) => consulta(tabela) }, lidas, vencidas, avisos, leiturasDePropostas };
 }
 
 const A = "00000000-0000-4000-8000-00000000000a";
@@ -235,5 +276,30 @@ describe("GET /api/v1/cron/proposal-expiry — a rodada por empresa (#4871)", ()
     expect(await res.json()).toMatchObject({ data: { vencidas: 0 } });
     expect(cena.vencidas).toEqual([]);
     expect(cena.avisos).toEqual([]);
+  });
+
+  it("lê TODAS as propostas acima do teto de 1.000, em ordem estável — hoje a vencida além da milésima não vira vencida", async () => {
+    const futuras = Array.from({ length: 1000 }, (_, i) => ({
+      ...proposta(`p-futura-${String(i + 1).padStart(4, "0")}`, A),
+      valid_until: "2099-01-01",
+    }));
+    const vencidasAlemDoTeto = Array.from({ length: 60 }, (_, i) =>
+      proposta(`p-vencida-${String(i + 1).padStart(4, "0")}`, A),
+    );
+    const cena = adminFalso({
+      propostas: [...futuras, ...vencidasAlemDoTeto],
+      instalacaoLigada: true,
+      linhas: [],
+    });
+    h.admin.mockReturnValue(cena.admin);
+
+    const res = await GET({} as never);
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ data: { vencidas: 60 } });
+    expect(cena.vencidas.sort()).toEqual(vencidasAlemDoTeto.map((p) => p.id).sort());
+    // A leitura paginou por `range` com ordem por `id` — sem isso a página
+    // cortada no `max_rows` deixaria as 60 vencidas de fora.
+    expect(cena.leiturasDePropostas.some((l) => l.ordemId && l.faixa !== null)).toBe(true);
   });
 });

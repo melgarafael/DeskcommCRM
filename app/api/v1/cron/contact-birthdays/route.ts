@@ -62,6 +62,7 @@ import {
 import { audit } from "@/lib/audit";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { lerPaginado } from "@/lib/supabase/pagina";
 import { autorizaCron } from "@/lib/auth/cron-auth";
 
 export const dynamic = "force-dynamic";
@@ -72,11 +73,14 @@ export const HORA_DE_PARABENIZAR = 9;
 /** Fuso de quem não declarou o seu — o mesmo padrão do resto do produto. */
 const FUSO_PADRAO = "America/Sao_Paulo";
 
-/** Quantos contatos uma organização pode parabenizar por rodada. */
-const TETO_POR_ORGANIZACAO = 200;
-
 /** O PostgREST monta a lista do `in` dentro da URL, e URL tem fim. */
 const TAMANHO_DO_LOTE = 100;
+
+/**
+ * Teto de páginas de cada leitura paginada (100 × 1.000 linhas). Estourar o
+ * teto falha alto — rodada parcial em silêncio é o defeito que se corrige aqui.
+ */
+const PAGINAS_DE_LEITURA = 100;
 
 /**
  * Quais dias de aniversário esta organização parabeniza AGORA.
@@ -120,21 +124,34 @@ async function handle(req: NextRequest): Promise<Response> {
   const admin = createAdminClient();
   const agora = new Date();
 
-  const { data: regras, error: erroRegras } = await admin
-    .from("automation_rules")
-    .select("id, organization_id, trigger_config")
-    .eq("trigger_event", "contact.birthday")
-    .eq("is_active", true);
+  const regrasLidas = await lerPaginado<{
+    id: string;
+    organization_id: string;
+    trigger_config: unknown;
+  }>(
+    (inicio, fim, contar) =>
+      admin
+        .from("automation_rules")
+        .select(
+          "id, organization_id, trigger_config",
+          contar ? { count: "exact" } : undefined,
+        )
+        .eq("trigger_event", "contact.birthday")
+        .eq("is_active", true)
+        .order("id")
+        .range(inicio, fim),
+    PAGINAS_DE_LEITURA,
+  );
 
-  if (erroRegras) {
+  if (regrasLidas.erro || regrasLidas.truncado) {
     logger.error("[contact-birthdays] consulta de regras falhou", {
-      error: erroRegras.message,
+      error: regrasLidas.erro ?? "leitura truncada",
       requestId,
     });
     return fail("internal_error", "Falha ao buscar regras.", 500, { requestId });
   }
 
-  const todasAsRegras = regras ?? [];
+  const todasAsRegras = regrasLidas.linhas;
   if (todasAsRegras.length === 0) {
     return ok(
       { organizacoes: 0, regras: 0, examinados: 0, emitidos: 0, pulados: {} },
@@ -142,11 +159,29 @@ async function handle(req: NextRequest): Promise<Response> {
     );
   }
 
-  const orgsComRegra = [...new Set(todasAsRegras.map((r) => r.organization_id as string))];
-  const { data: organizacoes } = await admin
-    .from("organizations")
-    .select("id, timezone")
-    .in("id", orgsComRegra.slice(0, TAMANHO_DO_LOTE));
+  const orgsComRegra = [...new Set(todasAsRegras.map((r) => r.organization_id))];
+  const organizacoes: Array<{ id: string; timezone: string | null }> = [];
+  // O `in` vai em lotes de 100 — o slice sozinho lia só o primeiro lote e a
+  // organização 101 em diante nunca era processada (#6458).
+  for (let i = 0; i < orgsComRegra.length; i += TAMANHO_DO_LOTE) {
+    const { data: loteDeOrgs, error: erroOrgs } = await admin
+      .from("organizations")
+      .select("id, timezone")
+      .in("id", orgsComRegra.slice(i, i + TAMANHO_DO_LOTE));
+    if (erroOrgs) {
+      logger.error("[contact-birthdays] consulta de organizações falhou", {
+        error: erroOrgs.message,
+        requestId,
+      });
+      return fail("internal_error", "Falha ao buscar organizações.", 500, { requestId });
+    }
+    for (const org of loteDeOrgs ?? []) {
+      organizacoes.push({
+        id: org.id as string,
+        timezone: (org.timezone as string | null) ?? null,
+      });
+    }
+  }
 
   let emitidos = 0;
   let examinados = 0;
@@ -155,9 +190,9 @@ async function handle(req: NextRequest): Promise<Response> {
     pulados[motivo] = (pulados[motivo] ?? 0) + quantos;
   };
 
-  for (const organizacao of organizacoes ?? []) {
-    const org = organizacao.id as string;
-    const fuso = (organizacao.timezone as string | null) ?? FUSO_PADRAO;
+  for (const organizacao of organizacoes) {
+    const org = organizacao.id;
+    const fuso = organizacao.timezone ?? FUSO_PADRAO;
 
     let parede: ReturnType<typeof partesNoFuso>;
     try {
@@ -199,29 +234,38 @@ async function handle(req: NextRequest): Promise<Response> {
         continue;
       }
 
-      const { data: contatos, error } = await admin
-        .from("contacts")
-        .select("id")
-        .eq("organization_id", org)
-        .in("birthday_md", dias)
-        .eq("is_blocked", false)
-        .not("phone_number", "is", null)
-        .limit(TETO_POR_ORGANIZACAO);
+      // Todos os contatos elegíveis, por páginas em ordem estável (`id`): o
+      // `.limit(200)` antigo cortava a organização que só tem uma rodada por dia
+      // e o excedente nunca recebia o evento (#6458).
+      const contatosLidos = await lerPaginado<{ id: string }>(
+        (inicio, fim, contar) =>
+          admin
+            .from("contacts")
+            .select("id", contar ? { count: "exact" } : undefined)
+            .eq("organization_id", org)
+            .in("birthday_md", dias)
+            .eq("is_blocked", false)
+            .not("phone_number", "is", null)
+            .order("id")
+            .range(inicio, fim),
+        PAGINAS_DE_LEITURA,
+      );
 
-      if (error) {
+      if (contatosLidos.erro || contatosLidos.truncado) {
         logger.error("[contact-birthdays] consulta de contatos falhou", {
           organization_id: org,
           rule_id: regraId,
-          error: error.message,
+          error: contatosLidos.erro ?? "leitura truncada",
           requestId,
         });
         pular("consulta_falhou");
         continue;
       }
-      if (!contatos?.length) continue;
+      const contatos = contatosLidos.linhas;
+      if (!contatos.length) continue;
       examinados += contatos.length;
 
-      const ids = contatos.map((c) => c.id as string);
+      const ids = contatos.map((c) => c.id);
       const jaEmitidos = new Set<string>();
 
       // A trava ANUAL: mesmo contato, MESMA REGRA, MESMO aniversário. O ano é o
@@ -321,7 +365,7 @@ async function handle(req: NextRequest): Promise<Response> {
 
   return ok(
     {
-      organizacoes: (organizacoes ?? []).length,
+      organizacoes: organizacoes.length,
       regras: todasAsRegras.length,
       examinados,
       emitidos,
