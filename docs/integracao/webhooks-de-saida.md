@@ -34,7 +34,7 @@ Um `POST` com `Content-Type: application/json` e este corpo:
 | `occurred_at` | A hora em que o CRM montou esta entrega (o disparo da automação ou o clique em Reenviar), em ISO-8601 UTC com milissegundos. É o que o campo sempre foi. As retentativas automáticas de um mesmo disparo, segundos depois, repetem o corpo e portanto este valor. Para medir a idade da requisição, prefira o `t` de dentro do `X-Webhook-Signature` (seção 3): ele é a hora do envio de **cada tentativa** e também é coberto pela assinatura. |
 | `happened_at` | A hora em que o **fato** aconteceu (o lead foi criado, a etapa mudou…), em ISO-8601 UTC com milissegundos. É a mesma em todas as tentativas e no Reenviar, e pode ter horas ou dias de idade (uma automação adiada pela janela de envio do WhatsApp, um Reenviar clicado dias depois). Use-o para ordenar os fatos no seu sistema; nunca para recusar requisição velha. |
 | `delivery_id` | O id da entrega — o mesmo valor do cabeçalho `X-Webhook-Delivery`. |
-| `data` | Os dados do evento, com a projeção pública do lead, do contato e do compromisso quando existem. O contato pode trazer o bloco `attribution` (seção 1.1). No negócio ganho (`lead.won`), `data.items` traz os itens do pedido quando há venda ligada ao negócio (seção 1.2). |
+| `data` | Os dados do evento, com a projeção pública do lead, do contato e do compromisso quando existem. O contato pode trazer o bloco `attribution` (seção 1.1). No negócio ganho (`lead.won`), `data.items` traz os itens da venda (comanda) ligada ao negócio, quando ela existe (seção 1.2). |
 
 ### 1.1 A origem do anúncio (`contact.attribution`)
 
@@ -139,18 +139,22 @@ De onde vêm e o que pode ser contado:
 - **Sem venda, sem item ou sem a leitura, a chave `items` não nasce.** O `data`
   fica exatamente como antes; o receptor não deve contar com a chave vazia nem
   com `null`. Trate `Array.isArray(data.items) && data.items.length > 0`.
-- **A comanda aberta NO PRÓPRIO ganho não aparece nesta entrega.** O consumidor
-  que abre a comanda (`comanda_no_ganho`) roda depois das automações do mesmo
-  evento: no primeiro disparo do `lead.won` só entram vendas que já existiam
-  quando o negócio foi ganho (por exemplo, um pedido montado antes de marcar
-  ganho no quadro). Clique em **Reenviar** depois que a comanda existir para
-  receber o corpo com os itens — o Reenviar remonta o corpo com os dados de
-  agora (seção 4), com o mesmo `X-Webhook-Delivery`.
-- **Hoje a comanda automática do ganho tem um item só**, com a descrição
-  "Negócio · Funil" e o valor do negócio; a venda com os vários itens da
-  negociação ainda não existe no produto (#4860). O formato de `data.items` é o
-  mesmo e passa a carregar a lista inteira assim que essa venda com itens
-  existir.
+- **Hoje `items` só chega no Reenviar (ou num negócio ganho de novo).** O único
+  caminho que liga uma venda ao negócio é a comanda aberta no próprio ganho, e
+  o consumidor que a abre (`comanda_no_ganho`) roda depois das automações do
+  mesmo evento. Na primeira entrega do `lead.won` a venda ainda não existe e a
+  chave `items` não vem. Clique em **Reenviar** depois que a comanda existir
+  para receber o corpo com os itens — o Reenviar remonta o corpo com os dados
+  de agora (seção 4), com o mesmo `X-Webhook-Delivery`.
+- **Pré-requisito:** a comanda do ganho só nasce com o módulo financeiro
+  instalado e a opção **"Abrir comanda ao ganhar um negócio neste funil"**
+  ligada no funil. Sem os dois não há venda ligada, e `items` não vem nem no
+  Reenviar.
+- **A comanda do ganho traz um item só**, com a descrição "Negócio · Funil"
+  (o nome que o funil dá ao negócio e o nome do funil), quantidade 1 e o valor
+  do negócio. Para o pedido sair sozinho na primeira entrega faltam duas coisas
+  que ainda não existem: a venda com itens (#4860) e ela existir antes de a
+  automação disparar.
 
 ## 2. Os cabeçalhos
 
@@ -361,7 +365,15 @@ Para migrar:
 4. Pare de ler o `X-Deskcomm-Signature`. Quando ele for removido, as notas da
    versão avisam com antecedência.
 
-## 9. Receita: imprimir o negócio ganho na cozinha
+## 9. Receita (ainda não funciona sozinha): imprimir o negócio ganho na cozinha
+
+> **Leia antes de montar.** Hoje o pedido **não** sai sozinho na cozinha. Na
+> primeira entrega do `lead.won` a chave `items` não vem; ela chega quando
+> alguém clica em **Reenviar**, e traz um item só, "Negócio · Funil", com o
+> valor do negócio (seção 1.2). Para o pedido sair sozinho faltam duas coisas
+> que ainda não existem: a venda com itens (#4860) e ela existir antes de a
+> automação disparar. O que segue é o desenho do receptor, que já vale para o
+> formato de `data.items`.
 
 O caso de uso que motivou `data.items` (#5726): um restaurante quer o pedido
 confirmado saindo sozinho na impressora da cozinha. **Nada de impressão mora no
@@ -369,10 +381,12 @@ CRM** — o CRM só avisa; quem fala com a térmica é um programa local do pró
 restaurante, na rede dele.
 
 1. No CRM, crie uma automação com o gatilho **Quando um negócio for ganho**
-   (`lead.won`), ação **Avisar outro sistema (webhook)** apontando para o
-   endereço do programa local (ex.: `http://192.168.0.50:9000/imprimir`) e um
-   segredo longo. A automação é opt-in por funil/regra: quem não liga não
-   recebe nada.
+   (`lead.won`), ação **Avisar outro sistema (webhook)** apontando para um
+   endereço público com `https` que chegue ao programa local (ex.:
+   `https://cozinha.example.com/imprimir`, por um túnel ou proxy até a máquina
+   do restaurante) e um segredo longo. O envio recusa endereço de rede local
+   (como `192.168.x.x`) e `http` sem `s`. A automação é opt-in por funil/regra:
+   quem não liga não recebe nada.
 2. O programa local confere a assinatura como nas seções 3, 5 ou 6 — **antes**
    de olhar o corpo — e recusa o que não veio do CRM.
 3. Deduplica pelo `X-Webhook-Delivery`: retentativa (seções 4) e Reenviar
@@ -385,9 +399,10 @@ restaurante, na rede dele.
    `data.lead.title` ou `data.lead_id` como número/identificação do pedido. A
    via da cozinha não precisa de preço unitário; a do caixa pode usar
    `total_cents`.
-6. Se `items` não vier (seção 1.2), não imprima: é um negócio ganho sem venda
-   ligada, como os de antes deste recurso. Notifique o operador pelo outro
-   canal que você já usa (ou deixe registrado no log local).
+6. Na primeira entrega `items` não vem; ele chega quando alguém clicar em
+   **Reenviar** (seção 1.2). Sem `items`, não imprima e não marque a entrega
+   como impressa: o Reenviar chega com o mesmo `X-Webhook-Delivery`, e quem já
+   tivesse guardado o id descartaria justamente a entrega que traz os itens.
 
 Esboço do programa local com o `verificarWebhook` da seção 5:
 

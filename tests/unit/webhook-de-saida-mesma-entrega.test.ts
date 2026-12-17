@@ -300,6 +300,56 @@ describe("webhook de saída do negócio ganho com os itens do pedido (#5726)", (
   const VENDA = "66666666-6666-4666-8666-666666666666";
   const REGRA_GANHO = "77777777-7777-4777-8777-777777777777";
   const EVENTO_GANHO = "88888888-8888-4888-8888-888888888888";
+  // Isolamento: as duas leituras de `itens-do-negocio.ts` filtram por
+  // organização, e as linhas abaixo são o que reprova a retirada de qualquer
+  // um dos dois filtros.
+  const OUTRA_ORG = "99999999-9999-4999-8999-999999999999";
+  const VENDA_DE_OUTRA_ORG = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+
+  /**
+   * Vínculo de OUTRA organização para o mesmo negócio, apontando para outra
+   * venda. Vem ANTES do vínculo certo: sem o filtro por organização, é ele que
+   * a leitura pega.
+   */
+  function vinculoDeOutraOrganizacao(): Linha {
+    return {
+      id: "link-de-outra-org",
+      organization_id: OUTRA_ORG,
+      lead_id: LEAD,
+      target_kind: "order",
+      target_id: VENDA_DE_OUTRA_ORG,
+      link_kind: "comanda_no_ganho",
+    };
+  }
+
+  function vinculoDaComanda(): Linha {
+    return {
+      id: "link-1",
+      organization_id: ORG,
+      lead_id: LEAD,
+      target_kind: "order",
+      target_id: VENDA,
+      link_kind: "comanda_no_ganho",
+    };
+  }
+
+  /**
+   * Item de OUTRA organização com o MESMO `sale_id`: sem o filtro por
+   * organização na leitura de `sale_items`, ele entra na lista.
+   */
+  function itemDeOutraOrganizacao(): Linha {
+    return {
+      id: "item-de-outra-org",
+      organization_id: OUTRA_ORG,
+      sale_id: VENDA,
+      description: "De outra empresa",
+      quantity: 7,
+      unit_price_cents: 100,
+      discount_cents: 0,
+      total_cents: 700,
+      created_at: "2026-01-02T11:59:59.000Z",
+    };
+  }
 
   function eventoDeGanho(): EventRow & Linha {
     return {
@@ -336,16 +386,7 @@ describe("webhook de saída do negócio ganho com os itens do pedido (#5726)", (
         },
       ],
       contacts: [{ id: EU, organization_id: ORG, name: "Fulano da Silva", phone_number: "+5511999999999" }],
-      crm_lead_links: [
-        {
-          id: "link-1",
-          organization_id: ORG,
-          lead_id: LEAD,
-          target_kind: "order",
-          target_id: VENDA,
-          link_kind: "comanda_no_ganho",
-        },
-      ],
+      crm_lead_links: [vinculoDeOutraOrganizacao(), vinculoDaComanda()],
       sale_items: itens,
       automation_rules: [
         {
@@ -366,6 +407,7 @@ describe("webhook de saída do negócio ganho com os itens do pedido (#5726)", (
   it("leva data.items da venda ligada ao negócio, com assinatura e X-Deskcomm-Event", async () => {
     const banco = bancoFalso(
       tabelasDoGanho([
+        itemDeOutraOrganizacao(),
         {
           id: "item-1",
           organization_id: ORG,
@@ -469,5 +511,57 @@ describe("webhook de saída do negócio ganho com os itens do pedido (#5726)", (
     expect(recebidas).toHaveLength(1);
     expect(corpos[0]?.data).not.toHaveProperty("items");
     expect(corpos[0]?.data.lead).toMatchObject({ id: LEAD });
+  });
+
+  it("o Reenviar traz os itens da comanda que nasceu depois da primeira entrega, no mesmo Delivery", async () => {
+    // O estado de produção: quando a automação dispara, a comanda do ganho
+    // ainda não existe. O vínculo aparece depois, e é o Reenviar que o lê.
+    const tabelas = tabelasDoGanho([
+      itemDeOutraOrganizacao(),
+      {
+        id: "item-1",
+        organization_id: ORG,
+        sale_id: VENDA,
+        description: "Pedido · Vendas",
+        quantity: 1,
+        unit_price_cents: 8400,
+        discount_cents: 0,
+        total_cents: 8400,
+        created_at: "2026-01-02T12:00:05.000Z",
+      },
+    ]);
+    tabelas.crm_lead_links = [vinculoDeOutraOrganizacao()];
+    const banco = bancoFalso(tabelas);
+    deps.criarClientDeSessao.mockResolvedValue(banco);
+    deps.criarClientAdmin.mockReturnValue(banco);
+    const entrega = idDaEntrega(EVENTO_GANHO, REGRA_GANHO, 0, [webhookDaCozinha()]);
+
+    // 1. A primeira entrega sai sem a chave.
+    await runAutomationForEvent(banco, eventoDeGanho());
+    expect(recebidas).toHaveLength(1);
+    expect(recebidas[0]?.["x-webhook-delivery"]).toBe(entrega);
+    expect(corpos[0]?.data).not.toHaveProperty("items");
+    const original = tabelas.automation_rule_runs?.[0];
+    if (!original) throw new Error("o motor não gravou o run");
+
+    // 2. A comanda do ganho nasce e é ligada ao negócio.
+    tabelas.crm_lead_links = [vinculoDeOutraOrganizacao(), vinculoDaComanda()];
+
+    // 3. O Reenviar remonta o corpo com os dados de agora.
+    const resposta = await reenviar(original.id as string);
+    expect(resposta.status).toBe(201);
+    expect(recebidas).toHaveLength(2);
+    expect(recebidas[1]?.["x-webhook-delivery"]).toBe(entrega);
+    expect(recebidas[1]?.["x-webhook-attempt"]).toBe("2");
+    expect(corpos[1]?.data.items).toEqual([
+      {
+        id: "item-1",
+        description: "Pedido · Vendas",
+        quantity: 1,
+        unit_price_cents: 8400,
+        discount_cents: 0,
+        total_cents: 8400,
+      },
+    ]);
   });
 });
