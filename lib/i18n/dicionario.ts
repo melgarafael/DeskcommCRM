@@ -25785,6 +25785,8 @@ export const DICIONARIO: Traducoes = {
   "Não foi possível carregar as importações.": { es: "No se pudieron cargar las importaciones." },
   "Não foi possível carregar as pessoas.": { es: "No se pudieron cargar las personas." },
   "Primeiro aguardando revisão": { es: "Primero las que esperan revisión" },
+  // Paginação das listas (components/ui/paginacao.tsx e paginacao-por-cursor.tsx).
+  "Erro ao carregar lançamentos.": { es: "Error al cargar movimientos." },
   // #5893 — a faixa de ritmo de conversas novas, acima do composer.
   "Muitas conversas novas por este número": { es: "Muchas conversaciones nuevas en este número" },
   "{{usadas}} de {{limite}} conversas novas na última hora.": {
