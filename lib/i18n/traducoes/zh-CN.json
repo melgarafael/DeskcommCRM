@@ -3919,7 +3919,7 @@
   "Enviar convites": "发送邀请",
   "Enviados": "已发送",
   "Email enviado.": "邮件已发送。",
-  "Resend não configurado — link copiável abaixo (DEV).": "未配置 Resend — 下方为可复制链接（DEV）。",
+  "O envio de e-mail ainda não está configurado. Copie o link abaixo e envie por outro canal. Para configurar, acesse Admin › E-mail.": "邮件发送尚未配置。请复制下方链接并通过其他渠道发送。如需配置，请前往 Admin › 邮件。",
   "Falhas": "失败",
   "Resultados aparecerão aqui após o envio.": "发送后结果将显示在此处。",
   "Erro ao carregar membros.": "加载成员时出错。",
