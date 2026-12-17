@@ -95283,8 +95283,8 @@ alter table public.llm_calls
 comment on column public.llm_calls.motivo_da_queda is
   'Por que a chamada caiu na reserva da assinatura (limite_de_uso, token_expirado, sem_autorizacao, falha_do_provedor, erro_de_pedido, rede); nulo quando não houve queda.';
 
--- ---- troca de itens da proposta é atômica (migration 9736, issue #6259) ----
--- Espelho de supabase/migrations/20261217004700_9736_troca_de_itens_da_proposta_e_atomica.sql.
+-- ---- troca de itens da proposta é atômica (migration 9742, issue #6259) ----
+-- Espelho de supabase/migrations/20261217011905_9742_troca_de_itens_da_proposta_e_atomica.sql.
 -- ⚠️ ENTRA ANTES DO BLOCO DA VARREDURA anon: cria função.
 -- manifest: Torna atômica a troca de itens da proposta (revisão, total, cabeçalho, remoção e inserção na mesma transação) numa função única usada pelo PATCH manual e pelo assistente (#6259).
 create or replace function public.fn_proposta_substitui_itens(

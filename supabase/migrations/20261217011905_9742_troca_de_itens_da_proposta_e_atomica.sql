@@ -1,4 +1,4 @@
--- 20261217004700_9736_troca_de_itens_da_proposta_e_atomica.sql
+-- 20261217011905_9742_troca_de_itens_da_proposta_e_atomica.sql
 -- manifest: Torna atômica a troca de itens da proposta (revisão, total, cabeçalho, remoção e inserção na mesma transação) numa função única usada pelo PATCH manual e pelo assistente (#6259).
 --
 -- Antes, as duas rotas gravavam o cabeçalho (nova revision + total), apagavam
