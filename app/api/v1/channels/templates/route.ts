@@ -39,7 +39,9 @@ import {
   linhasDoModeloNaConexao,
   type EscopoDaGestao,
 } from "@/lib/channels/gestao-de-modelos";
+import { ErroDoCabecalhoDeMidia, prepararCabecalhosDeMidia } from "@/lib/channels/meta/cabecalho-de-midia";
 import { resolveMetaCreds } from "@/lib/channels/meta/credentials";
+import { graphBaseUrl } from "@/lib/channels/meta/graph-base";
 import { metaSessionForOrg } from "@/lib/channels/meta/session";
 import { metaCloudTemplateOps } from "@/lib/channels/meta/templates";
 import { normalizeRejectedReason } from "@/lib/channels/meta/webhook";
@@ -341,6 +343,17 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       });
     }
 
+    // Cabeçalho de mídia: o link do NOSSO storage vira o handle do Resumable
+    // Upload da Meta antes de criar/editar — a Graph recusa link em
+    // `header_handle` (code 100). Modelo só de texto não chama nada aqui.
+    if (corpo.acao === "criar" || corpo.acao === "editar") {
+      corpo.components = await prepararCabecalhosDeMidia(corpo.components, {
+        organizationId: r.orgId,
+        token: creds.token,
+        base: graphBaseUrl(),
+      });
+    }
+
     if (corpo.acao === "editar" || corpo.acao === "apagar") {
       const escopo: EscopoDaGestao = {
         orgId: r.orgId,
@@ -414,6 +427,16 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return ok(counts);
   } catch (err) {
     const msg = err instanceof Error ? err.message : "sync_failed";
+    // Recusa NOSSA do cabeçalho de mídia (arquivo de outra org, formato trocado,
+    // app da Meta ausente, upload recusado): acionável, 422 com o motivo.
+    if (err instanceof ErroDoCabecalhoDeMidia) {
+      return fail(
+        "validation_failed",
+        t("Não foi possível preparar a mídia do cabeçalho. Confira o arquivo e tente de novo."),
+        422,
+        { requestId, details: { campo: "cabecalho", motivo: err.motivo } },
+      );
+    }
     // Permissão de gestão de modelo (`whatsapp_business_management`) é problema
     // ACIONÁVEL e não pode sair como "não deu": a conta precisa do escopo, e
     // quem lê isso tem de saber a quem pedir.
