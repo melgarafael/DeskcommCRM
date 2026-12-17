@@ -11,24 +11,26 @@
  *  2. Parse JSON and extract store_id.
  *  3. Resolve organization_id from tenant_integrations (NOT from body).
  *  4. Decrypt and verify HMAC SHA256 (timingSafeEqual).
- *  5. Idempotency: insert webhook_events_log; skip if duplicate (23505).
+ *  5. Idempotência: consulta webhook_events_log pela chave da entrega; se já
+ *     existe, responde idempotent sem criar outro pedido.
  *  6. Count active (non-anonymized) contacts → expected_contacts_count.
  *  7. Insert lgpd_requests (emergency=true, scope='tenant', SLA=15 BR biz days).
- *  8. Emit lgpd.redact_received with tenant-scope payload.
- *  9. Audit log (no PII — store_id + counts only).
- * 10. Return 200 within <5s.
+ *  8. Grava o webhook_events_log DEPOIS do pedido (entrega pelo menos uma vez).
+ *  9. Emit lgpd.redact_received with tenant-scope payload.
+ * 10. Audit log (no PII — store_id + counts only).
+ * 11. Return 200 within <5s.
  *
  * NOTE: organizations.status is NOT touched here — flipped by the redact worker
  * (S-08.05) after full cascade confirmation.
  */
 
 import type { NextRequest, NextResponse } from "next/server";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createLgpdRequest } from "@/lib/lgpd/repository";
+import { createLgpdRequest, webhookNuvemshopJaRecebido } from "@/lib/lgpd/repository";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -141,13 +143,20 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return fail("unauthenticated", "invalid_signature", 401);
   }
 
-  // 5. Idempotency — webhook_events_log unique (org, provider, event_type, external_id)
+  // 5. Idempotency — chave da entrega em webhook_events_log
   const externalEventId =
     body.event_id ??
     (() => {
       const raw = `store/redact:${storeId}`;
       return createHmac("sha256", clientSecret).update(raw).digest("hex").slice(0, 32);
     })();
+
+  // Consulta antes de gravar: a reentrega em série responde idempotent sem
+  // criar outro pedido. O índice único parcial cobre a corrida.
+  const jaRecebido = await webhookNuvemshopJaRecebido(orgId, "store/redact", externalEventId);
+  if (jaRecebido) {
+    return ok({ received: true, idempotent: true });
+  }
 
   const safeHeaders: Record<string, string> = {};
   req.headers.forEach((value, key) => {
@@ -156,34 +165,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     safeHeaders[key] = value;
   });
 
-  const { error: logInsertErr, data: logInserted } = await admin
-    .from("webhook_events_log")
-    .insert({
-      organization_id: orgId,
-      provider: "nuvemshop",
-      http_method: "POST",
-      headers: safeHeaders,
-      raw_body: rawBody,
-      payload_parsed: body as unknown as Record<string, unknown>,
-      signature_header: sigHeader ?? null,
-      valid_signature: true,
-      event_type: "store/redact",
-      external_id: externalEventId,
-      status: "received",
-      attempts: 0,
-    })
-    .select("id")
-    .single();
-
-  if (logInsertErr) {
-    if ((logInsertErr as { code?: string }).code === "23505") {
-      return ok({ received: true, idempotent: true });
-    }
-    console.error(`[lgpd-store-redact] webhook_events_log insert error: ${logInsertErr.message}`);
-    // Continue — don't block LGPD receipt on log failure
-  }
-
-  const webhookLogId: string | null = logInserted?.id ?? null;
+  // O id do log é gerado aqui para o pedido já nascer com a referência; a
+  // linha em webhook_events_log só é gravada DEPOIS do pedido (ver passo 8).
+  const webhookLogId = randomUUID();
 
   // 6. Count active (non-anonymized) contacts in the tenant — stored for audit
   //    and forwarded to the worker so it can validate cascade completeness.
@@ -231,7 +215,52 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return fail("internal_error", "lgpd_request_create_failed", 500);
   }
 
-  // 8. Emit lgpd.redact_received for async worker (S-08.05)
+  // 8. Grava o log DEPOIS do pedido: se createLgpdRequest falhar (500), não
+  //    fica linha órfã no log e a reentrega da Nuvemshop ainda cria o pedido
+  //    (entrega pelo menos uma vez). O índice único cobre a corrida entre
+  //    duas entregas simultâneas.
+  const { error: logInsertErr } = await admin
+    .from("webhook_events_log")
+    .insert({
+      id: webhookLogId,
+      organization_id: orgId,
+      provider: "nuvemshop",
+      http_method: "POST",
+      headers: safeHeaders,
+      raw_body: rawBody,
+      payload_parsed: body as unknown as Record<string, unknown>,
+      signature_header: sigHeader ?? null,
+      valid_signature: true,
+      event_type: "store/redact",
+      external_id: externalEventId,
+      status: "received",
+      attempts: 0,
+    })
+    .select("id")
+    .single();
+
+  if (logInsertErr) {
+    if ((logInsertErr as { code?: string }).code === "23505") {
+      // Corrida: outra entrega gravou o log entre a consulta e este insert.
+      // O pedido que acabamos de criar é duplicado; remove para não deixar
+      // pedido órfão com a entrega vencedora.
+      const { error: undoErr } = await admin
+        .from("lgpd_requests")
+        .delete()
+        .eq("id", requestId)
+        .eq("organization_id", orgId);
+      if (undoErr) {
+        console.error(
+          `[lgpd-store-redact] falha ao desfazer pedido duplicado: ${undoErr.message}`,
+        );
+      }
+      return ok({ received: true, idempotent: true });
+    }
+    console.error(`[lgpd-store-redact] webhook_events_log insert error: ${logInsertErr.message}`);
+    // Não bloqueia a entrega: o pedido já está gravado.
+  }
+
+  // 9. Emit lgpd.redact_received for async worker (S-08.05)
   const { error: emitErr } = await admin.rpc("emit_event", {
     p_event_type: "lgpd.redact_received",
     p_entity_kind: "lgpd_request",
@@ -252,7 +281,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     // Non-blocking — worker can be re-triggered via cron recovery
   }
 
-  // 9. Audit log — no PII; store_id + counts only
+  // 10. Audit log — no PII; store_id + counts only
   await audit({
     action: "lgpd.store_redact_received",
     organizationId: orgId,
@@ -267,6 +296,6 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     },
   });
 
-  // 10. Return 200 (Nuvemshop requires 200 within 5s or retries)
+  // 11. Return 200 (Nuvemshop requires 200 within 5s or retries)
   return ok({ received: true, request_id: requestId });
 }

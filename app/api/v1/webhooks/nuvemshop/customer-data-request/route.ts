@@ -8,11 +8,13 @@
  *  2. Parse JSON and extract store_id.
  *  3. Resolve organization_id from tenant_integrations by store_id (NOT from body).
  *  4. Decrypt and verify HMAC SHA256 (timingSafeEqual).
- *  5. Idempotency: insert webhook_events_log; skip if duplicate (already ack'd).
+ *  5. Idempotência: consulta webhook_events_log pela chave da entrega; se já
+ *     existe, responde idempotent sem criar outro pedido.
  *  6. Resolve internal contact by Nuvemshop customer id (may be null — L-03).
  *  7. Insert lgpd_requests (due_at = now + 7 BR business days, per L-02).
- *  8. Audit log (no raw PII — ids only).
- *  9. Return 200 within <5s.
+ *  8. Grava o webhook_events_log DEPOIS do pedido (entrega pelo menos uma vez).
+ *  9. Audit log (no raw PII — ids only).
+ * 10. Return 200 within <5s.
  *
  * O pedido NÃO dispara a exportação (doc 134, opção A): ele fica `received` até
  * um admin clicar "Aprovar export" na tela do pedido, vendo o nome do titular —
@@ -23,12 +25,16 @@
  */
 
 import type { NextRequest, NextResponse } from "next/server";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createLgpdRequest, findContactByExternalId } from "@/lib/lgpd/repository";
+import {
+  createLgpdRequest,
+  findContactByExternalId,
+  webhookNuvemshopJaRecebido,
+} from "@/lib/lgpd/repository";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -45,6 +51,11 @@ interface NuvemshopCustomerDataRequestPayload {
     id?: number | string;
     email?: string | null;
     phone?: string | null;
+    [k: string]: unknown;
+  };
+  /** Pedido de titular da Nuvemshop; o id distingue pedidos novos do mesmo titular. */
+  data_request?: {
+    id?: number | string | null;
     [k: string]: unknown;
   };
   orders_requested?: Array<number | string>;
@@ -159,14 +170,33 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return fail("unauthenticated", "invalid_signature", 401);
   }
 
-  // 5. Idempotency — use webhook_events_log unique key (org, provider, event_type, external_id)
+  // 5. Idempotency — chave da entrega em webhook_events_log
+  const dataRequestId = body.data_request?.id;
+  const temDataRequestId =
+    dataRequestId !== undefined &&
+    dataRequestId !== null &&
+    String(dataRequestId).trim() !== "";
   const externalEventId =
     body.event_id ??
-    // Stable fallback: hash of store_id + customer_id
+    // Stable fallback: hash of store_id + customer_id (+ data_request.id quando
+    // o corpo traz o id, para outro pedido legítimo do mesmo titular não ser
+    // tratado como repetição da entrega anterior).
     (() => {
-      const raw = `customer/data_request:${storeId}:${String(body.customer?.id ?? "unknown")}`;
+      const sufixo = temDataRequestId ? `:${String(dataRequestId)}` : "";
+      const raw = `customer/data_request:${storeId}:${String(body.customer?.id ?? "unknown")}${sufixo}`;
       return createHmac("sha256", clientSecret).update(raw).digest("hex").slice(0, 32);
     })();
+
+  // Consulta antes de gravar: a reentrega em série responde idempotent sem
+  // criar outro pedido. O índice único parcial cobre a corrida.
+  const jaRecebido = await webhookNuvemshopJaRecebido(
+    orgId,
+    "customer/data_request",
+    externalEventId,
+  );
+  if (jaRecebido) {
+    return ok({ received: true, idempotent: true });
+  }
 
   // Collect safe headers (strip sensitive ones) for the log
   const safeHeaders: Record<string, string> = {};
@@ -176,37 +206,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     safeHeaders[key] = value;
   });
 
-  const { error: logInsertErr, data: logInserted } = await admin
-    .from("webhook_events_log")
-    .insert({
-      organization_id: orgId,
-      provider: "nuvemshop",
-      http_method: "POST",
-      headers: safeHeaders,
-      raw_body: rawBody,
-      payload_parsed: body as unknown as Record<string, unknown>,
-      signature_header: sigHeader ?? null,
-      valid_signature: true,
-      event_type: "customer/data_request",
-      external_id: externalEventId,
-      status: "received",
-      attempts: 0,
-    })
-    .select("id")
-    .single();
-
-  if (logInsertErr) {
-    // Code 23505 = unique_violation → duplicate event, ack silently
-    if ((logInsertErr as { code?: string }).code === "23505") {
-      return ok({ received: true, idempotent: true });
-    }
-    console.error(
-      `[lgpd-customer-data-request] webhook_events_log insert error: ${logInsertErr.message}`,
-    );
-    // Continue — don't block LGPD receipt on log failure
-  }
-
-  const webhookLogId: string | null = logInserted?.id ?? null;
+  // O id do log é gerado aqui para o pedido já nascer com a referência; a
+  // linha em webhook_events_log só é gravada DEPOIS do pedido (ver passo 9).
+  const webhookLogId = randomUUID();
 
   // 6. Resolve internal contact (L-03: null is valid if contact not in CRM)
   const customerId =
@@ -261,7 +263,54 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return fail("internal_error", "lgpd_request_create_failed", 500);
   }
 
-  // 9. Audit log — ids only, no raw PII
+  // 9. Grava o log DEPOIS do pedido: se createLgpdRequest falhar (500), não
+  //    fica linha órfã no log e a reentrega da Nuvemshop ainda cria o pedido
+  //    (entrega pelo menos uma vez). O índice único cobre a corrida entre
+  //    duas entregas simultâneas.
+  const { error: logInsertErr } = await admin
+    .from("webhook_events_log")
+    .insert({
+      id: webhookLogId,
+      organization_id: orgId,
+      provider: "nuvemshop",
+      http_method: "POST",
+      headers: safeHeaders,
+      raw_body: rawBody,
+      payload_parsed: body as unknown as Record<string, unknown>,
+      signature_header: sigHeader ?? null,
+      valid_signature: true,
+      event_type: "customer/data_request",
+      external_id: externalEventId,
+      status: "received",
+      attempts: 0,
+    })
+    .select("id")
+    .single();
+
+  if (logInsertErr) {
+    if ((logInsertErr as { code?: string }).code === "23505") {
+      // Corrida: outra entrega gravou o log entre a consulta e este insert.
+      // O pedido que acabamos de criar é duplicado; remove para não deixar
+      // pedido órfão com a entrega vencedora.
+      const { error: undoErr } = await admin
+        .from("lgpd_requests")
+        .delete()
+        .eq("id", requestId)
+        .eq("organization_id", orgId);
+      if (undoErr) {
+        console.error(
+          `[lgpd-customer-data-request] falha ao desfazer pedido duplicado: ${undoErr.message}`,
+        );
+      }
+      return ok({ received: true, idempotent: true });
+    }
+    console.error(
+      `[lgpd-customer-data-request] webhook_events_log insert error: ${logInsertErr.message}`,
+    );
+    // Não bloqueia a entrega: o pedido já está gravado.
+  }
+
+  // 10. Audit log — ids only, no raw PII
   await audit({
     action: "lgpd.data_request_received",
     organizationId: orgId,
@@ -278,6 +327,6 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     },
   });
 
-  // 10. Return 200 (Nuvemshop requires 200 within 5s or retries)
+  // 11. Return 200 (Nuvemshop requires 200 within 5s or retries)
   return ok({ received: true, request_id: requestId });
 }

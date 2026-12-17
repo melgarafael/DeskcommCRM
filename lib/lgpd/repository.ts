@@ -70,6 +70,40 @@ export async function createLgpdRequest(
 }
 
 // ---------------------------------------------------------------------------
+// webhookNuvemshopJaRecebido
+// ---------------------------------------------------------------------------
+
+/**
+ * Procura a linha já gravada em `webhook_events_log` para a mesma entrega de
+ * webhook da Nuvemshop. A chave é a mesma do índice único parcial
+ * `uniq_webhook_events_log_nuvemshop` (organization_id, provider, event_type,
+ * external_id) e existe para as rotas LGPD responderem `idempotent` ANTES de
+ * criar outro pedido — o índice fecha a corrida; a consulta evita a duplicata
+ * em série.
+ */
+export async function webhookNuvemshopJaRecebido(
+  organizationId: string,
+  eventType: string,
+  externalId: string,
+): Promise<{ id: string } | null> {
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("webhook_events_log")
+    .select("id")
+    .eq("organization_id", organizationId)
+    .eq("provider", "nuvemshop")
+    .eq("event_type", eventType)
+    .eq("external_id", externalId)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`[lgpd-repository] webhookNuvemshopJaRecebido failed: ${error.message}`);
+  }
+
+  return data ? { id: data.id } : null;
+}
+
+// ---------------------------------------------------------------------------
 // findLgpdRequest
 // ---------------------------------------------------------------------------
 
