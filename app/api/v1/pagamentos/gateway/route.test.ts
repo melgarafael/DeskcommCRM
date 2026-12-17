@@ -24,6 +24,7 @@ const deps = vi.hoisted(() => ({
   support: vi.fn(),
   admin: vi.fn(),
   audit: vi.fn(),
+  moduloLigado: vi.fn(),
   provedorDaInstalacao: vi.fn(),
   chaveDoProvedor: vi.fn(),
   segredoDoWebhook: vi.fn(),
@@ -34,6 +35,7 @@ vi.mock("@/lib/auth/require-role", () => ({ requireRole: deps.role }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: deps.support }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: deps.admin }));
 vi.mock("@/lib/audit", () => ({ audit: deps.audit }));
+vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: deps.moduloLigado }));
 vi.mock("@/lib/cobranca/configuracao", () => ({
   provedorDaInstalacao: deps.provedorDaInstalacao,
   chaveDoProvedor: deps.chaveDoProvedor,
@@ -114,6 +116,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   deps.support.mockResolvedValue(null);
   deps.audit.mockResolvedValue(undefined);
+  deps.moduloLigado.mockResolvedValue(true);
   deps.role.mockResolvedValue({
     ok: true,
     user: { id: "u-1", idioma: "pt-BR" },

@@ -1471,6 +1471,9 @@ export const NAV_CATALOG = [
     icon: "PlugsConnected",
     group: "organizacao",
     section: "Sua empresa",
+    // Módulo de TABELA (ADR-0002) instalado em `/admin/modulos`: sem ele a
+    // tela responde 404 e a porta não aparece.
+    modulo: "link_de_pagamento",
     minRole: "admin",
   },
   {

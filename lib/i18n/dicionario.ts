@@ -23484,6 +23484,10 @@ export const DICIONARIO: Traducoes = {
   "Reservas de lugar": { es: "Reserva de lugares" },
   "A agenda reserva um lugar, como sala, mesa, camarote ou quadra, com capacidade em pessoas, e a reserva escolhe qual lugar.": { es: "La agenda reserva un lugar, como sala, mesa, palco o cancha, con capacidad en personas, y la reserva elige cuál lugar." },
   "Link de pagamento na conversa": { es: "Enlace de pago en la conversación" },
+  "Pagamento na conversa": { es: "Pago en la conversación" },
+  "Gera a cobrança no gateway da própria empresa (Stripe ou Asaas), envia o link na conversa e registra o pagamento e o comprovante pelo aviso do provedor. Instalado, cada empresa ainda liga o uso em Configurações › Gateway de pagamento. Sem instalar, não existe tabela, tela nem rota do pagamento na conversa.": {
+    es: "Genera el cobro en la pasarela de la propia empresa (Stripe o Asaas), envía el enlace en la conversación y registra el pago y el comprobante por el aviso del proveedor. Instalado, cada empresa aún activa el uso en Configuración › Pasarela de pago. Sin instalar, no existe tabla, pantalla ni ruta del pago en la conversación.",
+  },
   // O módulo opcional da campanha por e-mail (#4289, doc 305) em /admin/sistema, em Recursos opcionais e na recusa da API.
   "Campanha por e-mail (em construção)": { es: "Campaña por correo electrónico (en construcción)" },
   "A base da campanha por e-mail: assunto, corpo e público. Ainda não pode ser ligada, porque falta o envio com descadastro.": { es: "La base de la campaña por correo electrónico: asunto, cuerpo y público. Todavía no se puede activar, porque falta el envío con baja." },

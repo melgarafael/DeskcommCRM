@@ -104315,3 +104315,63 @@ $canal_de_sms$;
 
 notify pgrst, 'reload schema';
 
+-- ═══════════════════════════════════════════════════════════════════════════
+-- APÊNDICE 20261217120000_9742 — PAGAMENTO NA CONVERSA COMO MÓDULO (issue #4058,
+-- fatia 2). Espelho exato de
+-- `supabase/migrations/20261217120000_9742_pagamento_na_conversa_modulo.sql`.
+-- As tabelas `pagamento_comprovantes` e `pagamento_envios` NÃO nascem aqui:
+-- são criadas por `fn_link_de_pagamento_provisionar()` na instalação do módulo
+-- (ADR-0002).
+-- ═══════════════════════════════════════════════════════════════════════════
+alter table public.cobrancas_avulsas
+  add column if not exists provedor text
+    check (provedor is null or provedor in ('stripe', 'asaas')),
+  add column if not exists provedor_cobranca_id text
+    check (provedor_cobranca_id is null or char_length(provedor_cobranca_id) between 1 and 200),
+  add column if not exists link_url text
+    check (link_url is null or (link_url ~ '^https?://' and char_length(link_url) <= 2048)),
+  add column if not exists valor_pago_cents bigint
+    check (valor_pago_cents is null or valor_pago_cents > 0);
+
+create unique index if not exists cobrancas_avulsas_org_provedor_cobranca_uq
+  on public.cobrancas_avulsas (organization_id, provedor, provedor_cobranca_id)
+  where provedor_cobranca_id is not null;
+
+create or replace function public.fn_link_de_pagamento_provisionar()
+returns void language plpgsql security definer set search_path = public, pg_temp as $f$
+begin
+  create table if not exists public.pagamento_comprovantes (
+    id uuid primary key default gen_random_uuid(),
+    organization_id uuid not null references public.organizations(id) on delete cascade,
+    cobranca_id uuid not null references public.cobrancas_avulsas(id) on delete cascade,
+    url text,
+    origem text not null default 'gateway',
+    created_at timestamptz not null default now(),
+    constraint pagamento_comprovantes_origem_valida
+      check (origem in ('gateway', 'manual')),
+    constraint pagamento_comprovantes_url_valida
+      check (url is null or (url ~ '^https?://' and char_length(url) <= 2048)),
+    unique (cobranca_id)
+  );
+  create index if not exists pagamento_comprovantes_org_idx
+    on public.pagamento_comprovantes (organization_id);
+
+  create table if not exists public.pagamento_envios (
+    id uuid primary key default gen_random_uuid(),
+    organization_id uuid not null references public.organizations(id) on delete cascade,
+    cobranca_id uuid not null references public.cobrancas_avulsas(id) on delete cascade,
+    conversation_id uuid references public.conversations(id) on delete set null,
+    mensagem_id uuid,
+    autor_user_id uuid references auth.users(id) on delete set null,
+    enviado_em timestamptz not null default now()
+  );
+  create index if not exists pagamento_envios_org_cobranca_idx
+    on public.pagamento_envios (organization_id, cobranca_id);
+
+  perform public.fn_proteger_modulo_provisionado();
+end
+$f$;
+
+revoke execute on function public.fn_link_de_pagamento_provisionar() from public, anon, authenticated;
+grant execute on function public.fn_link_de_pagamento_provisionar() to service_role;
+

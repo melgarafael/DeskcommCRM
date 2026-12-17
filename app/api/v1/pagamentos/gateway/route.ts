@@ -34,6 +34,7 @@ import { z } from "zod";
 import { fail, ok } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import { moduloLigado } from "@/lib/instalacao/modulos";
 import {
   desligarGatewayDaOrganizacao,
   estadoParaTela,
@@ -115,7 +116,11 @@ export async function GET(): Promise<Response> {
   const authz = await requireRole("manager", { requestId, resource: "organization_payment_gateways" });
   if (!authz.ok) return authz.response;
 
-  return responderComEstado(createAdminClient(), authz.org.orgId, requestId);
+  const admin = createAdminClient();
+  if (!(await moduloLigado(admin, "link_de_pagamento"))) {
+    return fail("not_found", "Not found", 404, { requestId });
+  }
+  return responderComEstado(admin, authz.org.orgId, requestId);
 }
 
 export async function PUT(req: NextRequest): Promise<Response> {
@@ -128,6 +133,11 @@ export async function PUT(req: NextRequest): Promise<Response> {
   const authz = await requireRole("admin", { requestId, resource: "organization_payment_gateways" });
   if (!authz.ok) return authz.response;
   const { user, org } = authz;
+
+  const admin = createAdminClient();
+  if (!(await moduloLigado(admin, "link_de_pagamento"))) {
+    return fail("not_found", "Not found", 404, { requestId });
+  }
 
   let bruto: unknown;
   try {
@@ -171,8 +181,13 @@ export async function DELETE(): Promise<Response> {
   const authz = await requireRole("admin", { requestId, resource: "organization_payment_gateways" });
   if (!authz.ok) return authz.response;
 
+  const admin = createAdminClient();
+  if (!(await moduloLigado(admin, "link_de_pagamento"))) {
+    return fail("not_found", "Not found", 404, { requestId });
+  }
+
   const resultado = await desligarGatewayDaOrganizacao(
-    createAdminClient(),
+    admin,
     authz.org.orgId,
     authz.user.id,
   );

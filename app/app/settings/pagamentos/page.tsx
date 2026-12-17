@@ -1,9 +1,11 @@
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 import { CabecalhoDaSubTela } from "@/components/settings/CabecalhoDaSubTela";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { moduloLigado } from "@/lib/instalacao/modulos";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { GatewayDaOrganizacaoClient, type GatewaySettingsRow } from "./_client";
 
@@ -38,6 +40,12 @@ export default async function PagamentosSettingsPage() {
     redirect("/403");
   }
   const idioma = user.idioma;
+
+  // Módulo opcional (ADR-0002, #4058 fatia 2): sem a instalação de
+  // `link_de_pagamento` em /admin/modulos esta tela não existe.
+  if (!(await moduloLigado(createAdminClient(), "link_de_pagamento"))) {
+    notFound();
+  }
 
   const supabase = await createClient();
   const { data } = await supabase
