@@ -439,6 +439,7 @@ export function RouterEditorClient({
           </p>
           {canManage && numerosLivres.length > 0 ? (
             <InputAction
+              id="router-novo-numero"
               className="mt-2 sm:max-w-xl"
               label={t("Número novo")}
               action={
