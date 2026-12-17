@@ -2559,6 +2559,7 @@ export const DICIONARIO: Traducoes = {
   "Atualizar lista e sincronização": { es: "Actualizar lista y sincronización" },
   "Conta como ocupado": { es: "Cuenta como ocupado" },
   "Destino dos novos compromissos": { es: "Destino de las nuevas citas" },
+  "Sua conta Google está conectada, mas nenhuma agenda está marcada como destino dos novos compromissos. Escolha uma agenda de destino e salve.": { es: "Tu cuenta de Google está conectada, pero ningún calendario está marcado como destino de las nuevas citas. Elige un calendario de destino y guarda." },
   "Leitura permitida. Esta agenda não está disponível para publicação.": { es: "Lectura permitida. Este calendario no está disponible para publicar." },
   "Esta permissão não oferece a leitura de eventos necessária. Revise o acesso no Google.": { es: "Este permiso no permite leer los eventos, y es necesario. Revisa el acceso en Google." },
   "Última sincronização": { es: "Última sincronización" },
@@ -10829,6 +10830,13 @@ export const DICIONARIO: Traducoes = {
   },
   "Conversa encerrada. A IA não voltou neste contato: a conversa é de outro atendente, e só um gerente pode devolvê-la ao automático.": {
     es: "Conversación cerrada. La IA no volvió en este contacto: la conversación es de otro atendente, y solo un gerente puede devolverla al automático.",
+  },
+  // O titular recusou o atendimento por IA: a devolução não acontece, pelo botão ou ao encerrar.
+  "Este contato recusou o atendimento por IA. A conversa continua com a equipe.": {
+    es: "Este contacto rechazó la atención por IA. La conversación sigue con el equipo.",
+  },
+  "Conversa encerrada. A IA não voltou neste contato: ele recusou o atendimento por IA, e a próxima mensagem dele espera a equipe.": {
+    es: "Conversación cerrada. La IA no volvió en este contacto: rechazó la atención por IA, y su próximo mensaje espera al equipo.",
   },
   // A recusa do botão "Devolver ao automático" (#3436). Ela é escrita na ROTA,
   // e o guarda de espanhol varre o AST das TELAS — sem esta linha, quem usa a
@@ -19700,6 +19708,7 @@ export const DICIONARIO: Traducoes = {
   "Atualize os dados desta empresa.": { es: "Actualiza los datos de esta empresa." },
   "Empresa atualizada": { es: "Empresa actualizada" },
   "Contatos da empresa": { es: "Contactos de la empresa" },
+  "Adicionar contato": { es: "Añadir contacto" },
   "Vincular contato": { es: "Vincular contacto" },
   // O vínculo do NEGÓCIO feito e desfeito pelo dossiê (#852). Separado do
   // bloco da empresa acima: lá se liga um contato a um cadastro de empresa.

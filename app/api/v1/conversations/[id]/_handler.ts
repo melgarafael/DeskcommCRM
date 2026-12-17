@@ -40,6 +40,7 @@ import { audit } from "@/lib/audit";
 import { ApiError } from "@/lib/api/types";
 import { pedirSatisfacaoAoEncerrar } from "@/lib/atendimento/satisfacao";
 import { logger } from "@/lib/logger";
+import { RECUSA_DO_ATENDIMENTO_AUTOMATIZADO } from "@/lib/lgpd/recusa-registrada";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { roleAtLeast } from "@/lib/auth/types";
 import {
@@ -327,6 +328,15 @@ export async function retomarIaHandler(
           "Este contato está marcado como sempre atendimento humano. Para a IA voltar a atendê-lo, remova a marca na ficha do contato.",
         );
       }
+      if (resultado.erro === RECUSA_DO_ATENDIMENTO_AUTOMATIZADO) {
+        throw new ApiError(
+          409,
+          "state_conflict",
+          undefined,
+          ctx.requestId,
+          "Este contato recusou o atendimento por IA. A conversa continua com a equipe.",
+        );
+      }
       if (resultado.erro === "contact_state_unreadable") {
         throw new ApiError(
           500,
@@ -577,8 +587,12 @@ export async function fecharConversaHandler(
         // e o setor que a IA escolheu para ele deixa de valer (`limparClassificacaoDaIa`).
         { conversationId, expectedAssignee: dono, limparClassificacaoDaIa: true },
       );
-      if (!resultado.ok && resultado.erro !== "contato_sempre_humano") {
-        // A recusa esperada (`contato_sempre_humano`) não é notícia; o resto é
+      if (
+        !resultado.ok &&
+        resultado.erro !== "contato_sempre_humano" &&
+        resultado.erro !== RECUSA_DO_ATENDIMENTO_AUTOMATIZADO
+      ) {
+        // A recusa esperada (marca permanente ou recusa do titular) não é notícia; o resto é
         // falha de banco no meio do gesto e precisa de rastro — o fechamento já
         // seguiu, então esta linha é o único lugar em que ela aparece.
         logger.error("[conversations.close] devolução ao automático falhou antes de fechar", {
