@@ -652,7 +652,10 @@ export function TriggerEditor({ value, onChange, disabled, organizationTimezone,
                   {t("Mesmo horário em todos os dias")}
                 </button>
               </div>
-              <div className="space-y-2">
+              {/* `@container`: a linha decide pela largura DESTA caixa, não da janela.
+                  Dois campos de hora lado a lado pedem ~380px; no celular a caixa
+                  tem ~240 e o "Fim" saía do cartão. Abaixo de 24rem, empilha. */}
+              <div className="@container space-y-2">
                 {WEEKDAYS.map((d) => {
                   const horario = horarioDoDiaNaTela(bh, d.id);
                   // Só horário PRÓPRIO vira a meia-noite. O Início/Fim do topo
@@ -662,7 +665,7 @@ export function TriggerEditor({ value, onChange, disabled, organizationTimezone,
                     bh.horario_por_dia?.[String(d.id)] !== undefined && horario.end <= horario.start;
                   return (
                     <div key={d.id} className="space-y-1" data-testid={`bh_dia_${d.id}`}>
-                      <div className="grid grid-cols-[auto_2.5rem_1fr_1fr] items-center gap-2">
+                      <div className="grid grid-cols-[auto_1fr] items-center gap-2 @min-[24rem]:grid-cols-[auto_2.5rem_1fr_1fr]">
                         <Switch
                           id={`bh_dia_${d.id}`}
                           checked={horario.ativo}
@@ -672,6 +675,9 @@ export function TriggerEditor({ value, onChange, disabled, organizationTimezone,
                         <Label htmlFor={`bh_dia_${d.id}`} className="text-xs">
                           {t(d.label)}
                         </Label>
+                        <span aria-hidden className="text-xs text-muted-foreground @min-[24rem]:hidden">
+                          {t("Início")}
+                        </span>
                         <Input
                           id={`bh_inicio_${d.id}`}
                           type="time"
@@ -680,6 +686,9 @@ export function TriggerEditor({ value, onChange, disabled, organizationTimezone,
                           onChange={(e) => setHorarioDoDia(d.id, "start", e.target.value)}
                           disabled={disabled || !horario.ativo}
                         />
+                        <span aria-hidden className="text-xs text-muted-foreground @min-[24rem]:hidden">
+                          {t("Fim")}
+                        </span>
                         <Input
                           id={`bh_fim_${d.id}`}
                           type="time"
