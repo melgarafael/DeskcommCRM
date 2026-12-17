@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   argumentos,
   bancoFalso,
+  filtros,
   operacao,
   type BancoFalso,
   type Cadeia,
@@ -30,10 +31,17 @@ import { POST } from "./route";
 const ORG = "cccccccc-0000-4000-8000-000000000001";
 const SEGUNDO = "segredo-do-webhook-nuvemshop";
 const LOJA = 123;
+/** JANELA_REENTREGA_MS (72h) e GRACA_EM_ANDAMENTO_MS (2min) do ponteiro. */
+const JANELA_MS = 72 * 60 * 60 * 1000;
+const GRACA_MS = 2 * 60 * 1000;
+const atrasei = (ms: number) => new Date(Date.now() - ms).toISOString();
 
 interface Mundo {
   duplicado: boolean;
   statusExistente: string;
+  processadoEm: string | null;
+  recebidoEm: string | null;
+  claimVence: boolean;
 }
 let m: Mundo;
 
@@ -44,7 +52,20 @@ function responder(c: Cadeia): Resposta {
       return m.duplicado
         ? { error: { code: "23505", message: "duplicate key" } }
         : { data: { id: "linha-1" } };
-    if (op === "select") return { data: { id: "linha-1", status: m.statusExistente } };
+    if (op === "select")
+      return {
+        data: {
+          id: "linha-1",
+          status: m.statusExistente,
+          processed_at: m.processadoEm,
+          received_at: m.recebidoEm,
+        },
+      };
+    if (op === "update") {
+      // Só a reivindicação espera `count` — o fechar ponteiro não passa opções.
+      if (argumentos(c, "update")?.[1] !== undefined) return { count: m.claimVence ? 1 : 0 };
+      return { data: null };
+    }
     return { data: null };
   }
   if (c.tabela === "tenant_integrations") {
@@ -53,13 +74,18 @@ function responder(c: Cadeia): Resposta {
   return {};
 }
 
-const corpo = (opcoes: { cliente?: number; pedidoId?: number | null } = {}) =>
+const corpo = (opcoes: {
+  cliente?: number;
+  pedidoId?: number | null;
+  lancamento?: number;
+} = {}) =>
   JSON.stringify({
     store_id: LOJA,
     customer: { id: opcoes.cliente ?? 456, email: "titular@daloja.com.br" },
     ...(opcoes.pedidoId !== undefined && opcoes.pedidoId !== null
       ? { data_request: { id: opcoes.pedidoId } }
       : {}),
+    ...(opcoes.lancamento !== undefined ? { event_launch_ts: opcoes.lancamento } : {}),
   });
 
 const pedido = (corpoTexto = corpo()) =>
@@ -79,10 +105,18 @@ const gravado = () => argumentos(daTabela("webhook_events_log", "insert").at(-1)
   | Record<string, unknown>
   | undefined;
 const updates = () => daTabela("webhook_events_log", "update");
+const reivindicacoes = () =>
+  updates().filter((c) => argumentos(c, "update")?.[1] !== undefined);
 
 beforeEach(() => {
   vi.clearAllMocks();
-  m = { duplicado: false, statusExistente: "received" };
+  m = {
+    duplicado: false,
+    statusExistente: "received",
+    processadoEm: null,
+    recebidoEm: null,
+    claimVence: true,
+  };
   h.criarPedido.mockResolvedValue({ id: "req-1", due_at: "2027-01-15" });
   h.banco = bancoFalso(responder, (nome) => (nome === "fn_decrypt_oauth" ? { data: SEGUNDO } : { data: "ev-1" }));
 });
@@ -110,9 +144,15 @@ describe("webhook LGPD customer/data_request do Nuvemshop", () => {
     expect(gravado()!.external_id).toBe(chavePrimeira);
   });
 
-  it("⭐ reentrega de linha já `processed`: 200 idempotente, sem pedido novo", async () => {
+  it("sem data_request.id, com event_launch_ts: o lançamento entra na chave", async () => {
+    await pedido(corpo({ lancamento: 1730000000 }));
+    expect(gravado()!.external_id).toBe(`customer/data_request:${LOJA}:456:1730000000`);
+  });
+
+  it("⭐ reentrega de linha `processed` dentro da janela: 200 idempotente, sem pedido novo", async () => {
     m.duplicado = true;
     m.statusExistente = "processed";
+    m.processadoEm = atrasei(60 * 60 * 1000); // 1h atrás — janela é de 72h
 
     const res = await pedido(corpo({ pedidoId: 777 }));
 
@@ -120,6 +160,82 @@ describe("webhook LGPD customer/data_request do Nuvemshop", () => {
     await expect(res.json()).resolves.toEqual({ data: { received: true, idempotent: true } });
     expect(h.criarPedido).not.toHaveBeenCalled();
     expect(updates()).toEqual([]);
+  });
+
+  it("⭐ reentrega de linha `processed` FORA da janela: reivindica a MESMA linha e abre ciclo novo — pedido novo é legítimo", async () => {
+    m.duplicado = true;
+    m.statusExistente = "processed";
+    m.processadoEm = atrasei(JANELA_MS + 60 * 60 * 1000); // 73h atrás
+
+    const res = await pedido(corpo({ pedidoId: 777 }));
+
+    expect(res.status).toBe(200);
+    expect(daTabela("webhook_events_log", "insert")).toHaveLength(1);
+    expect(h.criarPedido).toHaveBeenCalledTimes(1);
+    expect(h.criarPedido.mock.calls[0]![0]).toMatchObject({
+      payload: { webhook_log_id: "linha-1" },
+    });
+    expect(filtros(reivindicacoes()[0]!)).toEqual([
+      ["eq", "organization_id", ORG],
+      ["eq", "id", "linha-1"],
+      ["eq", "status", "processed"],
+      ["or", expect.stringMatching(/^processed_at\.is\.null,processed_at\.lt\./)],
+    ]);
+    expect(argumentos(updates().at(-1)!, "update")?.[0]).toMatchObject({ status: "processed" });
+  });
+
+  it("⭐ reentrega de linha `received` fresca (a anterior está EM ANDAMENTO): 200 idempotente — é o que impede o pedido duplicado", async () => {
+    m.duplicado = true;
+    m.statusExistente = "received";
+    m.recebidoEm = atrasei(5_000); // 5s atrás — graça é de 2min
+
+    const res = await pedido(corpo({ pedidoId: 777 }));
+
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toEqual({ data: { received: true, idempotent: true } });
+    expect(h.criarPedido).not.toHaveBeenCalled();
+    // Refresca o carimbo: a graça conta da ÚLTIMA entrega da chave, não da
+    // primeira — e não é reivindicação (sem `count`).
+    expect(argumentos(updates()[0]!, "update")?.[0]).toEqual({
+      received_at: expect.any(String),
+    });
+    expect(filtros(updates()[0]!)).toEqual([
+      ["eq", "organization_id", ORG],
+      ["eq", "id", "linha-1"],
+      ["eq", "status", "received"],
+    ]);
+  });
+
+  it("⭐ reentrega de linha `received` velha (a anterior morreu — crash): reivindica e refaz na MESMA linha", async () => {
+    m.duplicado = true;
+    m.statusExistente = "received";
+    m.recebidoEm = atrasei(GRACA_MS + 60_000); // passou a graça de 2min
+
+    const res = await pedido(corpo({ pedidoId: 777 }));
+
+    expect(res.status).toBe(200);
+    expect(daTabela("webhook_events_log", "insert")).toHaveLength(1);
+    expect(h.criarPedido).toHaveBeenCalledTimes(1);
+    expect(filtros(reivindicacoes()[0]!)).toEqual([
+      ["eq", "organization_id", ORG],
+      ["eq", "id", "linha-1"],
+      ["eq", "status", "received"],
+      ["or", expect.stringMatching(/^received_at\.is\.null,received_at\.lt\./)],
+    ]);
+    expect(argumentos(updates().at(-1)!, "update")?.[0]).toMatchObject({ status: "processed" });
+  });
+
+  it("reivindicação perdida (count 0 — outra entrega venceu o CAS): 200 idempotente", async () => {
+    m.duplicado = true;
+    m.statusExistente = "processed";
+    m.processadoEm = atrasei(JANELA_MS + 60 * 60 * 1000);
+    m.claimVence = false;
+
+    const res = await pedido(corpo({ pedidoId: 777 }));
+
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toEqual({ data: { received: true, idempotent: true } });
+    expect(h.criarPedido).not.toHaveBeenCalled();
   });
 
   it("fluxo válido: pedido criado com webhook_log_id da linha e fechada `processed`", async () => {

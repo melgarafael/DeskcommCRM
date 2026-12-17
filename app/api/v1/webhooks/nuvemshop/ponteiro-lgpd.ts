@@ -7,24 +7,47 @@
  * um ponteiro novo e criava um `lgpd_requests` novo para o mesmo titular, além
  * de reemitir `lgpd.redact_received`.
  *
- * O contrato é o da cobrança (`app/api/v1/webhooks/cobranca/[provedor]`):
- *  - linha `processed` → a entrega anterior já virou pedido; o chamador
- *    responde 200 sem refazer nada;
- *  - linha `received`/`error` → a entrega anterior não completou (o emit ou o
- *    insert do pedido falhou); refaz o trabalho NA MESMA linha — reemitir é
- *    inofensivo porque o worker é idempotente por `request_id`;
- *  - `23505` no insert → corrida entre duas entregas simultâneas: o índice
- *    cravou a primeira, a segunda lê a linha existente e segue o mesmo contrato.
+ * O contrato é o da cobrança (`app/api/v1/webhooks/cobranca/[provedor]`), com
+ * duas arestas que o status sozinho não cobre (revisão do PR #6504):
+ *  - linha `processed` DENTRO da janela de reentrega (48h do Nuvemshop, 72h de
+ *    folga) → a entrega anterior já virou pedido; ack idempotente. FORA da
+ *    janela (ou linha legada sem `processed_at`) a reentrega é um pedido novo
+ *    e legítimo que casou com a mesma chave derivada — reivindica a linha e
+ *    abre ciclo novo em vez de ack eterno;
+ *  - linha `received` FRESCA (menos de 2min, 40× o timeout de 3s) → a entrega
+ *    anterior está EM ANDAMENTO (o Nuvemshop reentrega logo após o timeout) —
+ *    ack sem refazer, que é o que impede o pedido duplicado. Passada a graça,
+ *    a anterior morreu (crash) — reivindica a linha e refaz o trabalho NELA;
+ *  - linha `error` → a gravação anterior falhou; reivindica e refaz na MESMA
+ *    linha. Reemitir é inofensivo porque o worker é idempotente por `request_id`.
+ *
+ * A reivindicação é um UPDATE condicional (compare-and-set): só vence quem
+ * acertar o `status` e o carimbo que leu — no Postgres a reavaliação sob lock
+ * do row devolve 1 linha para o vencedor e 0 para os perdedores, então
+ * reentregas simultâneas convergem: uma abre o ciclo, as demais respondem
+ * idempotente.
+ *
+ * O `23505` no insert (duas entregas simultâneas, o índice cravou a primeira)
+ * segue o mesmo contrato: o perdedor lê a linha existente e obedece ao que ela
+ * diz.
  */
 
 import type { createAdminClient } from "@/lib/supabase/admin";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
+/** O Nuvemshop reentrega por até 48h — a janela do `processed` dá 72h de folga. */
+export const JANELA_REENTREGA_MS = 72 * 60 * 60 * 1000;
+
+/** Graça da entrega em andamento: 40× o timeout de 3s exigido pelo Nuvemshop. */
+export const GRACA_EM_ANDAMENTO_MS = 2 * 60 * 1000;
+
 /** A linha do ponteiro que já existia no banco. */
 export interface PonteiroExistente {
   id: string;
   status: string | null;
+  processed_at: string | null;
+  received_at: string | null;
 }
 
 export type GravacaoDoPonteiro =
@@ -47,13 +70,18 @@ export interface LinhaDoPonteiro {
   attempts: number;
 }
 
+/** O que a rota faz com o ponteiro depois da gravação: ack ou abrir ciclo. */
+export type CicloDoPonteiro =
+  | { tipo: "idempotente" }
+  | { tipo: "ciclo"; id: string | null };
+
 /** 23505 = unique_violation — a reentrega cravada pelo índice parcial. */
 const ERRO_UNICIDADE = "23505";
 
 /**
  * Grava o ponteiro da entrega. Em duplicata lê a linha existente em vez de
- * inserir de novo — quem decide entre ack e reprocessar é o chamador, pelo
- * `status` que voltou.
+ * inserir de novo — quem decide entre ack e reprocessar é `abrirCicloLgpd`,
+ * pelo status e pelos carimbos que voltaram.
  */
 export async function gravarPonteiroLgpd(
   admin: Admin,
@@ -75,7 +103,7 @@ export async function gravarPonteiroLgpd(
   if ((error as { code?: string } | null)?.code === ERRO_UNICIDADE) {
     const { data: existente, error: leituraErr } = await admin
       .from("webhook_events_log")
-      .select("id, status")
+      .select("id, status, processed_at, received_at")
       .eq("organization_id", linha.organization_id)
       .eq("provider", linha.provider)
       .eq("event_type", linha.event_type)
@@ -91,6 +119,121 @@ export async function gravarPonteiroLgpd(
   }
 
   return { tipo: "falha_gravacao", motivo: error?.message ?? "insert_sem_dados" };
+}
+
+interface CondicaoDoPonteiro {
+  status: string;
+  /** Filtro extra no formato PostgREST, ex.: `received_at.is.null,received_at.lt.<corte>`. */
+  ou?: string;
+}
+
+/**
+ * Reivindica a linha com um UPDATE condicional: só muda quem acertar o status
+ * (e o carimbo) que leu. Devolve `true` para quem venceu o CAS — o perdedor da
+ * corrida vê `count` 0. Em erro de banco devolve `true` também: tentar o
+ * trabalho de novo é o caminho que converge (ack falso aqui perderia o evento,
+ * porque o Nuvemshop para de reentregar no 200).
+ */
+async function reivindicarPonteiroLgpd(
+  admin: Admin,
+  organizationId: string,
+  id: string,
+  condicao: CondicaoDoPonteiro,
+): Promise<boolean> {
+  let cadeia = admin
+    .from("webhook_events_log")
+    .update(
+      {
+        status: "received",
+        received_at: new Date().toISOString(),
+        processed_at: null,
+        error_message: null,
+      },
+      { count: "exact" },
+    )
+    .eq("organization_id", organizationId)
+    .eq("id", id)
+    .eq("status", condicao.status);
+  if (condicao.ou) cadeia = cadeia.or(condicao.ou);
+
+  const { count, error } = await cadeia;
+  if (error) {
+    console.error(`[lgpd-ponteiro] reivindicar ponteiro ${id} falhou: ${error.message}`);
+    return true;
+  }
+  return (count ?? 0) > 0;
+}
+
+/**
+ * Decide o que a entrega faz com o ponteiro que acabou de ser gravado/lido:
+ * `idempotente` → a rota responde 200 sem refazer nada; `ciclo` → a rota faz
+ * o trabalho (pedido LGPD, sinal, auditoria) e fecha a linha no fim — `id`
+ * é a linha a fechar, ou `null` quando a gravação falhou e o ciclo segue
+ * sem ponteiro.
+ */
+export async function abrirCicloLgpd(
+  admin: Admin,
+  linha: LinhaDoPonteiro,
+  gravacao: GravacaoDoPonteiro,
+): Promise<CicloDoPonteiro> {
+  if (gravacao.tipo === "criado") return { tipo: "ciclo", id: gravacao.id };
+  if (gravacao.tipo === "falha_gravacao") {
+    // Seguir sem ponteiro é o comportamento que a rota já tinha para falha de
+    // gravação: o pedido LGPD não pode esperar o log.
+    console.error(`[lgpd-ponteiro] gravar ponteiro falhou: ${gravacao.motivo}`);
+    return { tipo: "ciclo", id: null };
+  }
+
+  const { id, status, processed_at, received_at } = gravacao.ponteiro;
+  const agora = Date.now();
+
+  if (status === "processed") {
+    const dentroDaJanela =
+      processed_at !== null && agora - Date.parse(processed_at) < JANELA_REENTREGA_MS;
+    if (dentroDaJanela) return { tipo: "idempotente" };
+
+    // Fora da janela (ou linha legada sem processed_at): pedido novo com a
+    // mesma chave derivada — reivindica e abre ciclo novo na MESMA linha.
+    const corte = new Date(agora - JANELA_REENTREGA_MS).toISOString();
+    const venceu = await reivindicarPonteiroLgpd(admin, linha.organization_id, id, {
+      status,
+      ou: `processed_at.is.null,processed_at.lt.${corte}`,
+    });
+    return venceu ? { tipo: "ciclo", id } : { tipo: "idempotente" };
+  }
+
+  if (status === "received") {
+    const emAndamento =
+      received_at !== null && agora - Date.parse(received_at) < GRACA_EM_ANDAMENTO_MS;
+    if (emAndamento) {
+      // A entrega anterior segue em andamento: refresca o carimbo para a graça
+      // contar da ÚLTIMA entrega da chave (o Nuvemshop reentrega logo após o
+      // timeout de 3s — enquanto a anterior não terminar, ninguém refaz).
+      await admin
+        .from("webhook_events_log")
+        .update({ received_at: new Date().toISOString() })
+        .eq("organization_id", linha.organization_id)
+        .eq("id", id)
+        .eq("status", "received");
+      return { tipo: "idempotente" };
+    }
+
+    // Passou a graça: a entrega anterior morreu no meio — reivindica e refaz
+    // na MESMA linha (recuperação de crash).
+    const corte = new Date(agora - GRACA_EM_ANDAMENTO_MS).toISOString();
+    const venceu = await reivindicarPonteiroLgpd(admin, linha.organization_id, id, {
+      status,
+      ou: `received_at.is.null,received_at.lt.${corte}`,
+    });
+    return venceu ? { tipo: "ciclo", id } : { tipo: "idempotente" };
+  }
+
+  // `error` (ou qualquer outro status): a gravação anterior falhou —
+  // reivindica e refaz na mesma linha.
+  const venceu = await reivindicarPonteiroLgpd(admin, linha.organization_id, id, {
+    status: status ?? "error",
+  });
+  return venceu ? { tipo: "ciclo", id } : { tipo: "idempotente" };
 }
 
 /**
