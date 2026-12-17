@@ -99,7 +99,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
       "#4544: a leitura devolve url_assinada de vida curta (+105) — a descrição precisa dizer QUANDO entregar o arquivo (voucher, contrato, foto de documento) e que o link EXPIRA, senão o agente promete um endereço que morre; e continua dizendo que imagem/binário NÃO é transcrito e que o teto é por chamada",
   },
   "crm_list_pipelines": { tokens: 118, motivo: "#4667: a descrição passou a dizer que a lista traz os CAMPOS do funil (key/label/type/escopo/options[].value) e que em `custom_fields` se usa a key daí; sem isso o agente inventava a chave" },
-  "crm_get_pipeline_forecast": { tokens: 281, motivo: "#4322: a descrição passou a dizer que `truncado: true` marca valores parciais quando o funil passa do teto de leitura; sem isso o agente apresenta um recorte como o total" },
+  "crm_get_pipeline_forecast": { tokens: 299, motivo: "#4322: a descrição passou a dizer que `truncado: true` marca valores parciais quando o funil passa do teto de leitura; sem isso o agente apresenta um recorte como o total. +18 de `vencidos`, que já está somado em meses e totais; sem isso o agente soma de novo" },
   "crm_search_knowledge": { tokens: 250, motivo: BASE },
   "crm_list_knowledge_sources": { tokens: 86, motivo: BASE },
   "crm_list_improvement_proposals": { tokens: 85, motivo: BASE },
@@ -378,7 +378,8 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // o aviso de que ele expira). MEDIDO pelo próprio teste nesta árvore, não
 // somado à mão: 51404.
 // Feegow (#4783): 55772 no catálogo combinado, medidos pelo teste após o merge da main 322bdb10f2.
-const TETO_TOTAL = 55772;
+// +18 de `vencidos` em `crm_get_pipeline_forecast`. MEDIDO pelo próprio teste nesta árvore: 55790.
+const TETO_TOTAL = 55790;
 
 const VARIANTE = "schedule_followup (com negócio)";
 

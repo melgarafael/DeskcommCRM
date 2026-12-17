@@ -73,6 +73,9 @@ vi.mock("@/lib/automation/throttle", () => ({
 }));
 
 import { getAction } from "@/lib/automation/actions";
+import { erroTecnicoConhecido } from "@/lib/automation/resultado-para-recibo";
+import { RECUSA_DO_ATENDIMENTO_AUTOMATIZADO } from "@/lib/lgpd/recusa-registrada";
+import { lerMapaDeMotivos } from "@/tests/unit/helpers/motivos-de-parada";
 // Importa a ação pela porta do efeito colateral, igual `register-all.ts`.
 import "@/lib/automation/actions/send-ai-message";
 
@@ -294,5 +297,150 @@ describe("send_ai_message — indeterminado é PARAR, nunca seguir", () => {
     expect(r.detail?.reason).toBe("elegibilidade_indeterminada");
     expect(gerarAbordagemDeFormulario).not.toHaveBeenCalled();
     expect(sendMessageHandler).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * A MENSAGEM DE IA DISPARADA POR AUTOMAÇÃO NÃO É ENVIADA AO CONTATO CUJO TITULAR
+ * RECUSOU O ATENDIMENTO AUTOMATIZADO — nem ao contato marcado para atendimento
+ * sempre humano.
+ *
+ * O canal de todos os casos é ABERTO ao público: nenhuma outra guarda deste
+ * arquivo decide por eles. A régua é a da devolução ao agente
+ * (`recusouAtendimentoAutomatizado`): o que o formulário de captação grava
+ * (`declined_at`), o da ficha (`granted: false`) e, com a finalidade presente,
+ * tudo o que não seja a concessão explícita.
+ *
+ * Os controles são a instalação comum: contato que nasceu pelo default da
+ * coluna, contato que consentiu, e contato que recusou só o MARKETING (que já
+ * tinha motivo próprio e continua com ele).
+ *
+ * Sabotagem: trocar `checarGuardasDeContatoParaIA` por `checarGuardasDeContato`
+ * em `execute` deixa vermelhos os casos de recusa e o do sempre humano, e
+ * verdes os controles.
+ */
+describe("send_ai_message — a recusa do atendimento automatizado e o sempre humano", () => {
+  const TELEFONE = "+5521988887777";
+  const aberto = () => bancoFalso({ metadata: { ai_gate: "open", ai_test_phone_numbers: [] } });
+  const comContato = (campos: Record<string, unknown>): Partial<ActionCtx> => ({
+    context: { contact: { id: "contato-1", phone_number: TELEFONE, ...campos } },
+  });
+  const CONSENT_DE_NASCIMENTO = {
+    marketing: { granted_at: null, source: null, version: null },
+    transactional: { granted_at: null, source: null, version: null },
+    profiling: { granted_at: null, source: null, version: null },
+  };
+
+  it.each([
+    [
+      "recusa gravada pelo formulário de captação (declined_at)",
+      { ...CONSENT_DE_NASCIMENTO, automated_service: { declined_at: "2026-12-17T12:00:00.000Z", source: "formulario:f1" } },
+    ],
+    ["recusa gravada pela ficha (granted: false)", { automated_service: { granted: false } }],
+    // A régua é a da devolução ao agente: com a finalidade presente, só a
+    // concessão explícita libera.
+    ["finalidade em booleano solto", { automated_service: false }],
+    ["finalidade em objeto vazio", { automated_service: {} }],
+    ["finalidade com granted em texto", { automated_service: { granted: "false" } }],
+  ])("%s: não gasta o modelo, não envia e não torna o contato elegível", async (_nome, consent) => {
+    const { cliente, idas, rpc } = aberto();
+
+    const r = await executar(cliente, TELEFONE, comContato({ force_human: true, consent }));
+
+    expect(r).toEqual({
+      type: "send_ai_message",
+      status: "skipped",
+      detail: { reason: RECUSA_DO_ATENDIMENTO_AUTOMATIZADO },
+    });
+    expect(gerarAbordagemDeFormulario).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+    expect(sendMessageHandler).not.toHaveBeenCalled();
+    expect(idas.filter((i) => i.tabela === "contacts" && i.operacao === "update")).toEqual([]);
+  });
+
+  it("a recusa vale mesmo sem a marca de sempre humano", async () => {
+    const { cliente } = aberto();
+
+    const r = await executar(
+      cliente,
+      TELEFONE,
+      comContato({ force_human: false, consent: { automated_service: { declined_at: "2026-12-17T12:00:00.000Z" } } }),
+    );
+
+    expect(r.detail?.reason).toBe(RECUSA_DO_ATENDIMENTO_AUTOMATIZADO);
+    expect(sendMessageHandler).not.toHaveBeenCalled();
+  });
+
+  it("contato marcado para atendimento sempre humano: não gasta o modelo e não envia", async () => {
+    const { cliente, idas } = aberto();
+
+    const r = await executar(cliente, TELEFONE, comContato({ force_human: true, consent: CONSENT_DE_NASCIMENTO }));
+
+    expect(r).toEqual({
+      type: "send_ai_message",
+      status: "skipped",
+      detail: { reason: "contato_sempre_humano" },
+    });
+    expect(gerarAbordagemDeFormulario).not.toHaveBeenCalled();
+    expect(sendMessageHandler).not.toHaveBeenCalled();
+    expect(idas.filter((i) => i.tabela === "contacts" && i.operacao === "update")).toEqual([]);
+  });
+
+  it("quem recusa não espera janela nem limite: o evento não é adiado", async () => {
+    const acao = getAction("send_ai_message");
+    const { cliente, idas } = aberto();
+    const ctx = {
+      admin: cliente,
+      organizationId: ORG,
+      ruleId: "regra-1",
+      ruleName: "Primeiro contato",
+      event: { id: EVENTO } as ActionCtx["event"],
+      requestId: "req-1",
+      ...comContato({ consent: { automated_service: { granted: false } } }),
+    } as ActionCtx;
+
+    await expect(acao!.postponeUntil!(ctx, { channel_session_id: CANAL })).resolves.toBeNull();
+    expect(idas).toEqual([]);
+  });
+
+  it.each([
+    ["contato que nasceu pelo default da coluna", { force_human: false, consent: CONSENT_DE_NASCIMENTO }],
+    ["contato sem o campo de consentimento", {}],
+    [
+      "contato que consentiu com o atendimento por IA",
+      { force_human: false, consent: { ...CONSENT_DE_NASCIMENTO, automated_service: { granted: true, granted_at: "2026-12-01T00:00:00.000Z" } } },
+    ],
+    [
+      "contato que consentiu com o marketing",
+      { consent: { ...CONSENT_DE_NASCIMENTO, marketing: { granted_at: "2026-12-01T00:00:00.000Z", source: "webhook:respondi", version: null } } },
+    ],
+  ])("CONTROLE — %s: a mensagem sai como sempre", async (_nome, campos) => {
+    const { cliente } = aberto();
+
+    const r = await executar(cliente, TELEFONE, comContato(campos));
+
+    expect(r.status).toBe("success");
+    expect(gerarAbordagemDeFormulario).toHaveBeenCalledTimes(1);
+    expect(sendMessageHandler).toHaveBeenCalledTimes(1);
+  });
+
+  it("CONTROLE — a recusa de MARKETING continua com o motivo dela", async () => {
+    const { cliente } = aberto();
+
+    const r = await executar(
+      cliente,
+      TELEFONE,
+      comContato({ consent: { marketing: { granted_at: null, declined_at: "2026-12-01T00:00:00.000Z" } } }),
+    );
+
+    expect(r.detail?.reason).toBe("consent_declined");
+  });
+
+  it("os dois motivos têm frase na aba Atividade e sobrevivem no recibo", () => {
+    const mapa = lerMapaDeMotivos(process.cwd(), "app/app/webhooks/_components/ActivityTab.tsx");
+    for (const motivo of [RECUSA_DO_ATENDIMENTO_AUTOMATIZADO, "contato_sempre_humano"]) {
+      expect(mapa.get(motivo)?.trim().length ?? 0, motivo).toBeGreaterThan(20);
+      expect(erroTecnicoConhecido(motivo), motivo).toBe(true);
+    }
   });
 });

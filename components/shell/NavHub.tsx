@@ -3,6 +3,7 @@ import type { CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 import type { InterfaceSettings } from "@/lib/navigation/interface";
 import Link from "next/link";
 
+import { AvisoSemOrganizacao } from "@/components/shell/AvisoSemOrganizacao";
 import { Card } from "@/components/ui/card";
 import type { Role } from "@/lib/auth/types";
 import { permissaoDaCapacidade } from "@/lib/extensions/capacidades";
@@ -98,6 +99,15 @@ export function NavHub({
         <h1 className="text-2xl font-semibold tracking-tight">{traduzir(title, locale)}</h1>
         {subtitle && <p className="text-sm text-muted-foreground">{traduzir(subtitle, locale)}</p>}
       </header>
+
+      {/* Sem organização, `role` é null e nenhuma seção sobra: sem isto o hub
+          fica só com o título, sem dizer o que falta nem onde ligar (#6449). */}
+      {role === null && (
+        <AvisoSemOrganizacao
+          idioma={locale}
+          className="flex flex-col items-start gap-3 text-sm text-muted-foreground"
+        />
+      )}
 
       {secoes.map(({ section, items }) => (
         <section

@@ -71,6 +71,8 @@ export interface TriggerValue {
   concurrency: "one_per_conversation" | "one_per_contact";
   /** Retomar ao devolver — ausente = desligado (o padrão). */
   resume_on_handback?: boolean;
+  /** Parar sem responder quando chegar áudio — ausente = desligado. */
+  pausar_em_audio?: boolean;
 }
 
 interface Props {
@@ -566,6 +568,23 @@ export function TriggerEditor({ value, onChange, disabled, organizationTimezone,
         <p className="text-xs text-muted-foreground">
           {t(
             "Quando alguém da equipe atende, manda a última mensagem (um orçamento, por exemplo) e clica em Devolver ao automático, o agente continua dali na hora, sem esperar o cliente escrever. Ele não fala se o cliente já respondeu, se a conversa tem um follow-up em andamento ou se o contato está marcado para atendimento humano.",
+          )}
+        </p>
+      </div>
+
+      <div className="space-y-1 rounded-md border border-border/60 p-3">
+        <div className="flex items-center gap-2">
+          <Switch
+            checked={value.pausar_em_audio === true}
+            onCheckedChange={(v) => onChange({ ...value, pausar_em_audio: v })}
+            disabled={disabled}
+            id="pausar_em_audio"
+          />
+          <Label htmlFor="pausar_em_audio">{t("Parar sem responder quando o cliente mandar áudio")}</Label>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {t(
+            "Ao chegar um áudio, o agente não envia nenhuma mensagem e a conversa fica para a equipe. Para a IA voltar, clique em Devolver ao automático.",
           )}
         </p>
       </div>
