@@ -15750,5 +15750,8 @@
   "card ganho": "won card",
   "Sem vendedor": "No sales rep",
   "outra moeda": "other currency",
-  "Sem contato": "No contact"
+  "Sem contato": "No contact",
+  "Parar sem responder quando o cliente mandar áudio": "Stop without replying when the customer sends audio",
+  "Ao chegar um áudio, o agente não envia nenhuma mensagem e a conversa fica para a equipe. Para a IA voltar, clique em Devolver ao automático.": "When audio arrives, the agent sends no message and the conversation is left to the team. To bring the AI back, click Return to automatic.",
+  "O cliente mandou um áudio. A IA parou sem responder.": "The customer sent audio. The AI stopped without replying."
 }

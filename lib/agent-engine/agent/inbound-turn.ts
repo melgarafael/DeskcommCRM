@@ -432,6 +432,7 @@ import {
   criarParadaAposEnvioFinal,
   type ModoDaParada,
 } from './parada-apos-envio';
+import { passarAudioParaEquipe, temAudioSemResposta } from './pausa-por-audio';
 
 /**
  * A descrição da ferramenta `request_human_handoff` nos DOIS lados da chave por
@@ -4104,6 +4105,23 @@ async function executarTurnoDoAgente(
     if (await foraDoFiltroDePalavraChave(turnoNoPortao, { inboundsPendentes, mensagemDoJob })) return;
     await adiarForaDoHorario(turnoNoPortao, deps);
     await adiarPeloIntervaloMinimo(turnoNoPortao);
+  }
+
+  // ÁUDIO PAUSA A IA (`pausa-por-audio.ts`): opção do agente. Depois dos portões que
+  // decidem se o agente atende e antes de qualquer envio.
+  if (
+    agentConfig?.pausarEmAudio === true &&
+    !preview &&
+    liveJob().kind === 'inbound_turn' &&
+    (await temAudioSemResposta(pool, tenantId, input.conversationId))
+  ) {
+    await passarAudioParaEquipe(
+      pool,
+      { tenantId, leadId, conversationId: input.conversationId },
+      { idioma: idiomaDaOrg, log: runLog },
+    );
+    runLog.info('áudio do cliente — conversa passada para a equipe sem mensagem');
+    return;
   }
 
   // ROTEIRO DE ATENDIMENTO (módulo opcional `fluxos_atendimento`, #1130). Entra
