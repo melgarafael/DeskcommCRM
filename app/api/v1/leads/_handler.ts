@@ -58,6 +58,12 @@ import {
 import { ORIGEM_DA_PLANILHA } from "@/lib/leads/planilha";
 import { registraFalhaDeAtividade } from "@/lib/leads/activity-write-failure";
 import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
+import { perfilDaOrganizacao } from "@/lib/legal/perfil-do-pais";
+import {
+  mencionaFaturacao,
+  validarFaturacaoDoNegocio,
+  type FaturacaoDoNegocio,
+} from "@/lib/leads/faturacao";
 import { moveARecorrenciaNoFecho } from "@/lib/financeiro/recorrencia-do-fecho";
 import { decideMotivoDaPerda, recusaDeMotivoDaPerdaPeloBanco } from "@/lib/leads/motivo-da-perda";
 import { recusaDeCopiaAbertaPeloBanco } from "@/lib/leads/copia-aberta-no-funil";
@@ -910,6 +916,26 @@ export async function createLeadHandler(
 
   if (input.contact_id) await contatoDaOrgOrThrow(supabase, ctx, input.contact_id);
 
+  // ── A FATURAÇÃO DO NEGÓCIO (issue #6420, fatia 1) ─────────────────────────
+  //
+  // A régua é do PERFIL DO PAÍS da organização (PT valida o NIF/NIPC pelo
+  // `valida` do perfil, a mesma função do contato desde a #1033). A leitura do
+  // país só acontece quando o corpo menciona faturação — o caminho comum não
+  // paga uma consulta a mais. Recusa com 422 e a frase do país.
+  if (mencionaFaturacao(input)) {
+    const perfil = await perfilDaOrganizacao(supabase, ctx.organization_id);
+    const recusa = validarFaturacaoDoNegocio(perfil, input as FaturacaoDoNegocio);
+    if (recusa) {
+      throw new ApiError(
+        422,
+        "validation_failed",
+        { campo: recusa.campo },
+        ctx.requestId,
+        traduzir(recusa.mensagem, ctx.idioma ?? "pt-BR"),
+      );
+    }
+  }
+
   // ── ONDE UM CARD NOVO ENTRA NA COLUNA (issue #3461, item 1) ────────────────
   //
   // Era `MAX + 1000`: o card nascia ABAIXO de todos os outros, e a conversa
@@ -998,6 +1024,13 @@ export async function createLeadHandler(
     ...ownerPatch,
     assigned_at: ownerPatch.owner_kind === null ? null : new Date().toISOString(),
     expected_close_date: input.expected_close_date ?? null,
+    // A FATURAÇÃO (issue #6420, fatia 1): destino e dados fiscais da empresa.
+    // `billing_to` nulo = o próprio contato, o comportamento de sempre.
+    billing_to: input.billing_to ?? null,
+    billing_company_name: input.billing_company_name ?? null,
+    billing_tax_id: input.billing_tax_id ?? null,
+    billing_address: input.billing_address ?? null,
+    billing_address_same_as_delivery: input.billing_address_same_as_delivery ?? true,
     tags: input.tags ?? [],
     source: input.source,
     source_metadata: removerProvaMetaLeadSubmitted(input.source_metadata),
@@ -1230,6 +1263,42 @@ export async function updateLeadHandler(
   // zod, que a lista atual é conhecida.
   const etiquetas = etiquetasParaGravar(input, (existing as { tags?: string[] | null }).tags ?? []);
 
+  // ── A FATURAÇÃO DO NEGÓCIO (issue #6420, fatia 1) ─────────────────────────
+  //
+  // O PATCH valida o ESTADO RESULTANTE, não só o recorte enviado: mandar
+  // `billing_to: "company"` sozinho sobre um negócio cuja firma já está
+  // gravada é válido, e mandar só uma morada fiscal nova sobre uma empresa
+  // inválida continua recusado. O país sai da organização (`perfilDaOrganizacao`),
+  // nunca do corpo. O `existing` veio de `select("*")`, então as colunas novas
+  // estão lá.
+  if (mencionaFaturacao(input)) {
+    const perfil = await perfilDaOrganizacao(supabase, ctx.organization_id);
+    const atual = existing as FaturacaoDoNegocio;
+    const recusa = validarFaturacaoDoNegocio(perfil, {
+      billing_to: input.billing_to !== undefined ? input.billing_to : atual.billing_to,
+      billing_company_name:
+        input.billing_company_name !== undefined
+          ? input.billing_company_name
+          : atual.billing_company_name,
+      billing_tax_id: input.billing_tax_id !== undefined ? input.billing_tax_id : atual.billing_tax_id,
+      billing_address:
+        input.billing_address !== undefined ? input.billing_address : atual.billing_address,
+      billing_address_same_as_delivery:
+        input.billing_address_same_as_delivery !== undefined
+          ? input.billing_address_same_as_delivery
+          : (atual.billing_address_same_as_delivery ?? undefined),
+    });
+    if (recusa) {
+      throw new ApiError(
+        422,
+        "validation_failed",
+        { campo: recusa.campo },
+        ctx.requestId,
+        traduzir(recusa.mensagem, ctx.idioma ?? "pt-BR"),
+      );
+    }
+  }
+
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if (input.title !== undefined) patch.title = input.title;
   if (input.description !== undefined) patch.description = input.description;
@@ -1280,6 +1349,15 @@ export async function updateLeadHandler(
   }
   if (input.expected_close_date !== undefined) {
     patch.expected_close_date = input.expected_close_date;
+  }
+  // A FATURAÇÃO (issue #6420, fatia 1): cada campo só é tocado quando o corpo
+  // o menciona — um PATCH de título não pode zerar a faturação gravada.
+  if (input.billing_to !== undefined) patch.billing_to = input.billing_to;
+  if (input.billing_company_name !== undefined) patch.billing_company_name = input.billing_company_name;
+  if (input.billing_tax_id !== undefined) patch.billing_tax_id = input.billing_tax_id;
+  if (input.billing_address !== undefined) patch.billing_address = input.billing_address;
+  if (input.billing_address_same_as_delivery !== undefined) {
+    patch.billing_address_same_as_delivery = input.billing_address_same_as_delivery;
   }
   if (etiquetas !== undefined) patch.tags = etiquetas;
   // ⛔ `custom_fields` NÃO ENTRA NO `patch`, e a ausência é o conserto.

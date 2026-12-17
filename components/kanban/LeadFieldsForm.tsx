@@ -19,6 +19,11 @@ import { soChavesAlteradas } from "@/lib/leads/custom-fields-so-diff";
 import { CustomFieldsEditor, type CustomFieldDef } from "@/components/contacts/CustomFieldsEditor";
 import { ContactTagsEditor } from "@/components/inbox/ContactTagsEditor";
 import { lerRecorrenciaDoFormulario } from "@/lib/leads/valor-recorrente";
+import {
+  faturacaoParaOFormulario,
+  faturacaoParaOPatch,
+} from "@/lib/leads/faturacao";
+import { CamposDeFaturacao } from "./CamposDeFaturacao";
 import { EcoDoValor } from "./EcoDoValor";
 import type { CampoConfirmadoDoDocumento } from "./RevisaoDoDocumento";
 
@@ -102,6 +107,9 @@ export function LeadFieldsForm({ lead, pipelineId, fieldDefs = [], onSaved, onCa
   const [camposCarregados, setCamposCarregados] = useState<Record<string, unknown>>(
     lead.custom_fields ?? {},
   );
+  // A FATURAÇÃO DO NEGÓCIO (issue #6420, fatia 1), em estado próprio porque é
+  // controlada: liga/desliga os campos da empresa sem remontar o formulário.
+  const [faturacao, setFaturacao] = useState(() => faturacaoParaOFormulario(lead));
 
   const form = useForm<FormShape>({
     defaultValues: {
@@ -125,6 +133,7 @@ export function LeadFieldsForm({ lead, pipelineId, fieldDefs = [], onSaved, onCa
     });
     setCustomFields(lead.custom_fields ?? {});
     setCamposCarregados(lead.custom_fields ?? {});
+    setFaturacao(faturacaoParaOFormulario(lead));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lead.id]);
 
@@ -198,6 +207,12 @@ export function LeadFieldsForm({ lead, pipelineId, fieldDefs = [], onSaved, onCa
       ...(valorPelasVendas ? {} : { value_cents: valueCents }),
       ...leitura.trio,
       expected_close_date: values.expected_close_date || null,
+      // A faturação só viaja quando MUDOU: reenviar o estado carregado faria
+      // todo Salvar parecer uma edição da faturação na timeline e no audit.
+      ...(JSON.stringify(faturacaoParaOPatch(faturacao)) !==
+      JSON.stringify(faturacaoParaOPatch(faturacaoParaOFormulario(lead)))
+        ? faturacaoParaOPatch(faturacao)
+        : {}),
       // Só o que a pessoa alterou (issue #2132) — o merge continua do servidor.
       ...(fieldDefs.length > 0
         ? { custom_fields: soChavesAlteradas(camposCarregados, customFields) }
@@ -310,6 +325,8 @@ export function LeadFieldsForm({ lead, pipelineId, fieldDefs = [], onSaved, onCa
             )}
           </div>
         </div>
+
+        <CamposDeFaturacao valores={faturacao} onChange={setFaturacao} />
 
         <div className="space-y-2">
           {/* A etiqueta do NEGÓCIO (#2979): o MESMO editor do Inbox, gravando

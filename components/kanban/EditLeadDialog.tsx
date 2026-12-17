@@ -26,6 +26,11 @@ import { useContact } from "@/hooks/contacts/useContact";
 import { useContactList } from "@/hooks/contacts/useContactList";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { lerRecorrenciaDoFormulario } from "@/lib/leads/valor-recorrente";
+import {
+  faturacaoParaOFormulario,
+  faturacaoParaOPatch,
+} from "@/lib/leads/faturacao";
+import { CamposDeFaturacao } from "./CamposDeFaturacao";
 import { EcoDoValor } from "./EcoDoValor";
 
 /**
@@ -77,6 +82,9 @@ export function EditLeadDialog({ open, onOpenChange, lead, pipelineId }: Props) 
    * fluxo não cria contato, para não duplicar a régua de telefone do cadastro.
    */
   const [contactId, setContactId] = useState<string | null>(lead.contact_id ?? null);
+  // A FATURAÇÃO DO NEGÓCIO (issue #6420, fatia 1): mesmo formulário controlado
+  // do dossiê (`CamposDeFaturacao`), com o estado carregado de `lead`.
+  const [faturacao, setFaturacao] = useState(() => faturacaoParaOFormulario(lead));
   // Com venda registrada, o Valor é derivado da soma das vendas pelo banco
   // (migration 9450); o diálogo mostra a soma em leitura e não reenvia `value_cents`.
   const { data: vendas } = useVendasDoNegocio(lead.id);
@@ -114,6 +122,7 @@ export function EditLeadDialog({ open, onOpenChange, lead, pipelineId }: Props) 
       // A escolha também volta ao que está GRAVADO: abrir outro negócio no
       // mesmo diálogo não pode herdar o contato do anterior.
       setContactId(lead.contact_id ?? null);
+      setFaturacao(faturacaoParaOFormulario(lead));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, lead.id]);
@@ -166,6 +175,11 @@ export function EditLeadDialog({ open, onOpenChange, lead, pipelineId }: Props) 
       ...(valorPelasVendas ? {} : { value_cents: valueCents }),
       ...leitura.trio,
       expected_close_date: values.expected_close_date || null,
+      // A faturação só viaja quando MUDOU (ver `LeadFieldsForm`).
+      ...(JSON.stringify(faturacaoParaOPatch(faturacao)) !==
+      JSON.stringify(faturacaoParaOPatch(faturacaoParaOFormulario(lead)))
+        ? faturacaoParaOPatch(faturacao)
+        : {}),
     };
     // Só quando MUDOU: reenviar o contato de sempre faria o PATCH parecer uma
     // troca a cada salvamento.
@@ -305,6 +319,8 @@ export function EditLeadDialog({ open, onOpenChange, lead, pipelineId }: Props) 
               )}
             </div>
           </div>
+
+          <CamposDeFaturacao valores={faturacao} onChange={setFaturacao} />
 
           <div className="space-y-2">
             {/* A etiqueta do NEGÓCIO (#2979): o MESMO editor do Inbox, gravando
