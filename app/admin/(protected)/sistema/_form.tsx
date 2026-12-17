@@ -384,14 +384,6 @@ export const MODULOS_NA_TELA: ReadonlyArray<{
     foraDoMenu: "Não cria porta no menu do CRM: o lugar é cadastrado na configuração do serviço, na Agenda, e escolhido ao reservar.",
   },
   {
-    modulo: "link_de_pagamento",
-    id: "modulo-link-de-pagamento",
-    rotulo: "Link de pagamento na conversa",
-    descricao:
-      "Ligado, a atendente registra numa conversa o valor a cobrar e recebe um endereço de aviso, que ela cola como URL do Webhook ao criar o link de pagamento na InfinitePay. Quando o cliente paga, o aviso marca o recebimento como pago e leva o negócio para a etapa de ganho, se o valor bater com o registrado. Desligado, ninguém registra recebimento e os avisos são recusados; os recebimentos já registrados ficam guardados.",
-    foraDoMenu: "Não cria porta no menu do CRM: por enquanto o recebimento é registrado pela API, em /api/v1/conversations/[id]/pagamentos.",
-  },
-  {
     modulo: "canal_bot",
     id: "modulo-canal-bot",
     rotulo: "Robô de mensagens (@BotFather)",

@@ -532,6 +532,16 @@ const PARES: Array<{
     simbolo: "ERROS_DE_LEITURA",
   },
   {
+    // #4058 / migration 9345 — o estado da cobrança avulsa do NEGÓCIO (o que a
+    // empresa cobra do cliente dela), que não é o da assinatura da instalação
+    // acima. "vencida" fica de fora dos dois lados de propósito: é derivada de
+    // pendente + vencimento, e gravá-la criaria duas verdades sobre a linha.
+    tabela: "cobrancas_avulsas",
+    coluna: "estado",
+    arquivo: "lib/cobranca/avulsa.ts",
+    simbolo: "ESTADOS_DA_COBRANCA",
+  },
+  {
     tabela: "before_send_traces",
     coluna: "tipo_envio",
     // lib/agent-engine/guardrails/before-send.ts → TipoDeEnvio. Migration 0535
@@ -583,6 +593,28 @@ const PARES: Array<{
     coluna: "db_type",
     arquivo: "lib/external-db/types.ts",
     simbolo: "TipoBanco",
+  },
+  {
+    tabela: "organization_payment_gateways",
+    coluna: "provider",
+    // lib/pagamentos/vocabulario.ts → PROVEDORES_DE_PAGAMENTO.
+    //
+    // Par nascido com a tabela (#4058, fatia 1): a lista é o que a EMPRESA pode
+    // escolher para cobrar o cliente dela, e o CHECK é quem recusa o resto. Um
+    // valor que nascesse só num dos lados daria 23514 no upsert da tela — ou,
+    // pior, um provedor aceito pelo banco e sem adaptador no switch de
+    // lib/cobranca/provedores, que estoura na primeira cobrança.
+    arquivo: "lib/pagamentos/vocabulario.ts",
+    simbolo: "PROVEDORES_DE_PAGAMENTO",
+  },
+  {
+    tabela: "organization_payment_gateways",
+    coluna: "mode",
+    // lib/pagamentos/vocabulario.ts → MODOS_DE_PAGAMENTO. O modo é DERIVADO do
+    // prefixo da chave, e é o CHECK que impede um terceiro estado (nem teste,
+    // nem produção) de existir no banco sem que o resolvedor saiba lê-lo.
+    arquivo: "lib/pagamentos/vocabulario.ts",
+    simbolo: "MODOS_DE_PAGAMENTO",
   },
 ];
 

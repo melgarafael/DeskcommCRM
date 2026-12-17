@@ -398,6 +398,21 @@ beforeAll(() => {
                     (select id from public.crm_leads where organization_id = v_org limit 1));
         end if;
 
+        -- migration 9345 (#4058) — a cobrança avulsa do negócio: quanto a
+        -- empresa cobra do cliente DELA, com vencimento e estado. Vazar a linha
+        -- entrega ao vizinho o que a outra empresa está cobrando, de quem e
+        -- quando vence. Nasce pendente porque o CHECK de âncora e o gatilho de
+        -- "paga é do servidor" recusariam o contrário — o molde aqui é linha
+        -- isolada, não transição de estado (essa vive no arquivo próprio da
+        -- cobrança).
+        if not exists (select 1 from public.cobrancas_avulsas where organization_id = v_org) then
+          insert into public.cobrancas_avulsas
+            (organization_id, lead_id, descricao, valor_cents, vencimento)
+          values (v_org,
+                  (select id from public.crm_leads where organization_id = v_org limit 1),
+                  'RLS invariant cobranca', 1000, '2030-01-10');
+        end if;
+
         -- voice_calls (0232): a chamada pendurada na sessão de canal da org.
         -- O wacalls_call_id varia por organizacao porque a tabela tem
         -- unique (organization_id, wacalls_call_id) — mesmo cuidado do endpoint
@@ -698,6 +713,21 @@ beforeAll(() => {
           values (v_org, 'rls-invariant-' || v_org::text, v_conv, v_contact, true, 'completed', 0);
         end if;
 
+        -- migration 9409 (#4058, fatia 1): o gateway de pagamento PROPRIO da
+        -- organizacao. Vazar a linha entrega ao vizinho qual conta recebe o
+        -- dinheiro da empresa e o last4 da chave. A leitura e org-scoped sem
+        -- gate de papel (a tela de cobranca precisa saber se ha gateway), e a
+        -- escrita exige admin -- esse segundo eixo NAO e medido aqui.
+        if not exists (select 1 from public.organization_payment_gateways where organization_id = v_org) then
+          insert into public.organization_payment_gateways
+            (organization_id, provider, mode, api_key_encrypted, api_key_iv, api_key_tag,
+             api_key_last4, webhook_secret_encrypted, webhook_secret_iv, webhook_secret_tag,
+             webhook_secret_last4)
+          values
+            (v_org, 'stripe', 'teste', '\\x00'::bytea, '\\x00'::bytea, '\\x00'::bytea,
+             '0000', null, null, null, null);
+        end if;
+
         -- migration 9312 (#3509, degrau 1) -- o recebimento do cliente final
         -- registrado na conversa. A semente usa v_conv (a policy de leitura confere
         -- o par conversa/organizacao) e o estado 'pendente', unico que nao exige
@@ -832,6 +862,11 @@ export const TABLES = [
   // existe trunk configurado); a ESCRITA exige admin (mesmo nivel de
   // ai_provider_credentials) e NAO e medida aqui.
   "voip_trunk_settings",
+  // migration 9222 (#4058, fatia 1) — o gateway de pagamento PROPRIO da
+  // organizacao: qual conta recebe o dinheiro dela. A leitura e org-scoped sem
+  // gate de papel (a tela de cobranca precisa saber se ha gateway); a ESCRITA
+  // exige admin e NAO e medida aqui (sessao semeada e `agent`).
+  "organization_payment_gateways",
   // phone_numbers (SIP module, #677): numeros (DID) que recebem ligacao.
   // Leitura/escrita org-scoped (sem segundo eixo medido aqui -- ver a nota
   // de DIVIDA_RBAC_CONHECIDA em rbac-config-ia-canais.test.ts).
@@ -992,6 +1027,15 @@ export const TABLES = [
   // organização; a escrita exige `agent` (mesmo piso da 9043), e o eixo do
   // `viewer` é medido em `identidades-do-contato.test.ts`.
   "contact_identities",
+  // migration 9345 (#4058) — a cobrança avulsa do negócio. Guarda o que a
+  // empresa cobra do cliente DELA (valor, vencimento, estado). A leitura é
+  // org-scoped sem gate de papel (quem atende precisa ver o que foi cobrado),
+  // então o `agent` semeado é controle positivo legítimo. A ESCRITA tem um
+  // segundo eixo que este molde NÃO mede — `agent` em pendente, `manager` para
+  // apagar, e "paga" só pelo servidor; os três vivem em
+  // `tests/invariants/cobranca-avulsa-do-negocio.test.ts`, porque são transição
+  // de estado e âncora de outro tenant, não contagem de linha.
+  "cobrancas_avulsas",
   // ⚠️ `cobranca_assinaturas` (migration 0583) NÃO entra nesta lista, pelo mesmo
   // motivo de `webhook_lead_captures`: a leitura é só do `admin` e o usuário
   // semeado aqui é `agent`, então o controle positivo falharia por ACERTO. A
