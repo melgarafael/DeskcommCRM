@@ -38,6 +38,11 @@ describe("cartão da conexão do Google", () => {
   it("...e o botão de CONECTAR some — senão a segunda conexão é um clique", () => {
     render(<CartaoDaConexaoGoogle configurado falta={[]} contaConectada="ana@clinica.com.br" />);
     expect(screen.queryByTestId("conectar-google")).toBeNull();
+    // A conta já conectada pode RECONECTAR pedindo o escopo opcional de tarefas
+    // (#5951) — sem esta porta, o consentimento antigo nunca ganharia `tasks`.
+    expect(screen.getByTestId("permitir-tarefas-google").getAttribute("href")).toBe(
+      "/api/v1/agenda/google/connect?tarefas=1",
+    );
   });
 
   it("sem conta: oferece conectar e NÃO oferece desconectar", () => {

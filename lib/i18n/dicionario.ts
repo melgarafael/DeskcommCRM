@@ -978,6 +978,11 @@ export const DICIONARIO: Traducoes = {
   "Quando uma pessoa autorizada da organização conecta uma conta Google a este sistema, os dados recebidos do Google são usados somente para a função que ela pediu:": { es: "Cuando una persona autorizada de la organización conecta una cuenta de Google a este sistema, los datos recibidos de Google se usan únicamente para la función que pidió:" },
   "Google Agenda:": { es: "Google Calendar:" },
   "Google Meet:": { es: "Google Meet:" },
+  "Google Tasks:": { es: "Google Tasks:" },
+  "Permitir tarefas no Google Tasks": { es: "Permitir tareas en Google Tasks" },
+  "ver no Google Tasks as tarefas do CRM de que a pessoa é responsável e mantê-las atualizadas lá, só de ida: o sistema cria e atualiza a tarefa remota com título, descrição e prazo, e marca-a como concluída quando ela é concluída no CRM; o sistema não lê as tarefas do Google.": {
+    es: "ver en Google Tasks las tareas del CRM de las que la persona es responsable y mantenerlas actualizadas allí, solo de ida: el sistema crea y actualiza la tarea remota con título, descripción y plazo, y la marca como completada cuando se completa en el CRM; el sistema no lee las tareas de Google.",
+  },
   "criar espaços de reunião do Google Meet quando a organização liga o Meet com acesso aberto; só o link gerado é devolvido pelo Google e guardado no servidor do operador para o convite.": {
     es: "crear espacios de reunión de Google Meet cuando la organización activa Meet con acceso abierto; solo el enlace generado lo devuelve Google y se guarda en el servidor del operador para la invitación.",
   },

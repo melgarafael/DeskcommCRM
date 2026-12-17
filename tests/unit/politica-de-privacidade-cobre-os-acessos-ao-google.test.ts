@@ -28,6 +28,7 @@ const ESCOPOS_DECLARADOS: Record<string, string> = {
   "calendar.events": "Google Agenda:",
   "calendar.readonly": "Google Agenda:",
   "meetings.space.created": "Google Meet:",
+  tasks: "Google Tasks:",
   adwords: "Google Ads:",
   datamanager: "Google Ads:",
 };
