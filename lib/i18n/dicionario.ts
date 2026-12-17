@@ -12750,6 +12750,12 @@ export const DICIONARIO: Traducoes = {
   "Alerta": { es: "Alerta" },
   "solicitação": { es: "solicitud" },
   "solicitações": { es: "solicitudes" },
+  "solicitação no total (sem filtro de SLA)": {
+    es: "solicitud en total (sin filtro de SLA)",
+  },
+  "solicitações no total (sem filtro de SLA)": {
+    es: "solicitudes en total (sin filtro de SLA)",
+  },
   "Sujeito": { es: "Titular" },
   "Vence": { es: "Vence" },
   "Erro ao carregar solicitações.": { es: "Error al cargar solicitudes." },
