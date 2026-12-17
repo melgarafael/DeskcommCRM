@@ -194,6 +194,27 @@ function arvoreDoSingleServer(): string {
     `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> "\${DOCKER_LOG:-/dev/null}"\nexit 0\n`,
   );
   chmodSync(path.join(bin, "docker"), 0o755);
+  // Give the locale fixture a fixed host. macOS lacks /proc/meminfo and
+  // ARM hosts would probe published images in this temporary directory.
+  writeFileSync(
+    path.join(bin, "uname"),
+    `#!/bin/sh
+if [ "$*" = "-m" ]; then echo x86_64; exit 0; fi
+PATH="$TEST_HOST_PATH" exec uname "$@"
+`,
+    { mode: 0o755 },
+  );
+  writeFileSync(path.join(bin, "meminfo"), "MemTotal: 8388608 kB\n");
+  writeFileSync(
+    path.join(bin, "awk"),
+    `#!/bin/sh
+if [ "$#" -eq 2 ] && [ "$2" = /proc/meminfo ]; then
+  set -- "$1" "$(dirname "$0")/meminfo"
+fi
+PATH="$TEST_HOST_PATH" exec awk "$@"
+`,
+    { mode: 0o755 },
+  );
   return raiz;
 }
 
@@ -210,7 +231,7 @@ function rodarInstalador(
         NODE_ENV: "test",
         HOME: process.env.HOME ?? "",
         PATH: `${path.join(raiz, "bin")}:${process.env.PATH ?? ""}`,
-        SINGLE_SERVER_ALLOW_LOW_MEMORY: "1",
+        TEST_HOST_PATH: process.env.PATH ?? "",
         DOCKER_LOG: path.join(raiz, "docker.log"),
         INSTALL_SH_LOG: path.join(raiz, "install-sh.log"),
         ...opcoes.env,

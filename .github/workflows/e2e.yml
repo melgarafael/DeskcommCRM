@@ -1654,6 +1654,18 @@ jobs:
       # pelo relógio: a medição e a previsão estão no bloco desta data, no
       # cabeçalho do job. Nenhuma das duas posta no webhook do WAHA nem usa o
       # Graph.
+      #
+      # `codigo-pix-sem-assinatura` entrou em 2026-12-17 (#6441): cria a própria
+      # organização, liga a assinatura dos atendentes pela tela e manda três
+      # mensagens pela caixa do Inbox, lendo o que chega num receptor HTTP no
+      # endereço do WAHA. No fim, apaga a organização e o usuário que criou.
+      # Não posta no webhook do WAHA nem usa o Graph. PREVISÃO, não medida no
+      # CI: ~30 s de caso (um login). Na 8 porque ela já roda specs com esse
+      # arranjo (`encerramento-atendimento`, `respostas-rapidas-conteudos`) e
+      # tem folga medida: nas três rodadas verdes mais recentes, todas de PR, em
+      # 2026-12-17 (runs 49973759270, 49975482356 e 49975327243), preparo de
+      # 311, 337 e 400 s e total do job de 1071, 1104 e 1195 s, contra o
+      # orçamento de 1440 s.
       SPECS_PARTE_8: >-
         paineis-de-origem-e-vendas.spec.ts
         numero-sem-whatsapp.spec.ts
@@ -1674,6 +1686,7 @@ jobs:
         editar-horario-cabe-na-caixa.spec.ts
         agente-novo-e-uso.spec.ts
         capacidades-do-agente.spec.ts
+        codigo-pix-sem-assinatura.spec.ts
 
       # ─── FORA_DO_CI — as que ficaram fora, e o motivo de cada uma ───
       #

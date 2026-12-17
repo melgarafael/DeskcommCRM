@@ -7,8 +7,9 @@
  * avisava nada disso e o operador só descobria depois de a conversa passar.
  *
  * Saídas 1 e 2 da issue: a tela do campo e a doc do agente repetem a mesma nota.
- * O comportamento de casamento NÃO muda aqui: a guarda de robô sobre a palavra
- * configurada é decisão do mantenedor (saída 3, fora deste conserto).
+ * Saída 3 (#6390, doc 520): a palavra configurada passou a obedecer à guarda de
+ * robô, e o aviso diz o que ela cobre (robô que se identifica) e o que não cobre
+ * (robô que não se identifica ainda pode disparar), sem prometer mais.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -28,13 +29,14 @@ function ler(caminho: string): string {
 afterEach(cleanup);
 
 describe("aviso do campo de palavras de passagem", () => {
-  it("a tela do campo mostra que a palavra casa por trecho e também dispara com menu de robô", () => {
+  it("a tela do campo mostra que a palavra casa por trecho e que só o robô que não se identifica ainda dispara", () => {
     render(<HandoffKeywordsInput value={[]} onChange={vi.fn()} />);
     const aviso = screen.getByTestId("aviso-palavras-de-passagem");
     expect(aviso).toHaveTextContent(/casam por trecho/i);
     expect(aviso).toHaveTextContent(/atendente também casa atendentes/i);
-    expect(aviso).toHaveTextContent(/menu de um robô do outro lado/i);
-    expect(aviso).toHaveTextContent(/desconto, atendente, responsável ou dono/i);
+    expect(aviso).toHaveTextContent(/o agente lê a mensagem em vez de passar a conversa/i);
+    expect(aviso).toHaveTextContent(/robô que não se identifica ainda pode disparar a passagem/i);
+    expect(aviso).toHaveTextContent(/desconto, responsável ou dono/i);
   });
 
   it("o editor do agente monta o campo com o aviso", () => {
@@ -45,7 +47,7 @@ describe("aviso do campo de palavras de passagem", () => {
   it("a doc do agente repete a mesma nota", () => {
     const doc = ler("docs/specs/12-spec-ai-agents-ui.md");
     expect(doc).toContain("casam por trecho");
-    expect(doc).toContain("menu de um robô do outro lado");
+    expect(doc).toContain("robô que não se identifica ainda pode disparar");
     expect(doc).toContain("desconto");
   });
 });

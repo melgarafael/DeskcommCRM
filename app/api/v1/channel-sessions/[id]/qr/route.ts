@@ -36,7 +36,7 @@ import { CODIGO_NUMERO_RESTRITO, restricaoQuePedeConfirmacao } from "@/lib/chann
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { traduzir } from "@/lib/i18n/dicionario";
-import { comIdDaRequisicao } from "@/lib/api/wrappers";
+import { comIdDaRequisicao, fail } from "@/lib/api/wrappers";
 import {
   aceiteDoRiscoRegistrado,
   lerConfiguracaoDoAceiteDoRiscoNoQr,
@@ -142,8 +142,15 @@ export async function GET(
   // chamar esta rota direto (ou renderizar o `<img>` sem a caixa) recebe 409
   // enquanto não existir, para esta pessoa, organização, sessão e versão do
   // texto, um `channel.qr_risk_accepted` gravado no log de auditoria. A opção
-  // desligada (padrão) não consulta nada e o fluxo é o de antes.
+  // desligada (padrão) não consulta nada e o fluxo é o de antes. Configuração
+  // que não pôde ser lida fecha (503): "não sei se exige" não vira "não exige".
   const configuracaoDoAceite = await lerConfiguracaoDoAceiteDoRiscoNoQr(createAdminClient());
+  if (!configuracaoDoAceite.lida) {
+    return fail("unavailable", t("Não foi possível conferir se esta instalação exige o aceite do risco. Tente novamente em instantes."), 503, {
+      requestId: _req.headers.get("x-request-id") ?? undefined,
+      headers: { "cache-control": "no-store, max-age=0" },
+    });
+  }
   if (configuracaoDoAceite.exigir) {
     const aceitou = await aceiteDoRiscoRegistrado(createAdminClient(), {
       organizationId: activeOrg.orgId,
