@@ -10,6 +10,7 @@ import type pg from 'pg';
 import { traduzir } from '@/lib/i18n/dicionario';
 import { montarBriefingDaPassagem } from '@/lib/escalacao/briefing-da-passagem';
 import { lerMarcaDeRetomada } from '@/lib/routing/retomada-da-ia';
+import { instanteDoBanco } from '@/lib/tempo/agora';
 
 import { performHumanHandoff } from './human-handoff';
 
@@ -36,7 +37,7 @@ export async function temAudioSemResposta(
   organizationId: string,
   conversationId: string,
 ): Promise<boolean> {
-  const { rows } = await db.query<{ audio_em: Date | null; metadata: unknown }>(
+  const { rows } = await db.query<{ audio_em: Date | string | null; metadata: unknown }>(
     `select m.created_at as audio_em, c.metadata
        from messages m
        join conversations c on c.organization_id = m.organization_id and c.id = m.conversation_id
@@ -54,8 +55,12 @@ export async function temAudioSemResposta(
   const maisNovo = rows[0];
   if (!maisNovo) return false;
   const devolucao = lerMarcaDeRetomada(maisNovo.metadata);
-  if (!devolucao || !maisNovo.audio_em) return true;
-  return maisNovo.audio_em.getTime() > Date.parse(devolucao.em);
+  // Os dois carimbos passam pela borda canônica: `created_at` chega como `Date`
+  // do driver `pg` (e como string no dublê), a marca é ISO do jsonb.
+  const audio = instanteDoBanco(maisNovo.audio_em);
+  const corte = devolucao ? instanteDoBanco(devolucao.em) : null;
+  if (audio === null || corte === null) return true;
+  return new Date(audio).getTime() > new Date(corte).getTime();
 }
 
 export async function passarAudioParaEquipe(
