@@ -167,6 +167,14 @@ export interface AvisoDeEscalacaoOpts {
    */
   corpo?: { texto: string; travas: TravasDoCorpoDoModelo };
   /**
+   * #6433 — texto PRÓPRIO DO PRODUTO no lugar da frase padrão, sem ser fala do
+   * modelo (e por isso sem as travas de corpo do modelo). Hoje é a confirmação
+   * de «não quer ofertas»: "Pronto: você não vai mais receber ofertas e
+   * promoções por aqui…", traduzida pelo dicionário. Diferente de `corpo`, não
+   * promete passagem a humano e não carrega `travas`.
+   */
+  textoProprio?: string;
+  /**
    * #5938 — o N/W PADRÃO da INSTALAÇÃO para o teto de respostas
    * (`deps.knobs.tetoDeRespostas`), usado quando a organização não configurou
    * `settings.anti_ban.teto_de_respostas`.
@@ -230,10 +238,13 @@ export async function avisarLeadDaEscalacao(
     // não há frase a montar, e ler a disponibilidade seria uma consulta para um texto
     // que não usa o resultado.
     const quem =
-      opts.corpo === undefined
+      opts.corpo === undefined && opts.textoProprio === undefined
         ? (await expectativaDeAtendimento(pool, ids.tenantId, opts.now)).quem
         : null;
-    body = opts.corpo?.texto ?? textoDoAviso(opts.motivo, quem, ids.leadId, idioma, opts.fraseConfigurada ?? null);
+    body =
+      opts.corpo?.texto ??
+      opts.textoProprio ??
+      textoDoAviso(opts.motivo, quem, ids.leadId, idioma, opts.fraseConfigurada ?? null);
   } catch (err) {
     // `expectativaDeAtendimento` já tem rede própria; se ainda assim quebrar,
     // a frase conservadora (sem prazo) é a certa — nunca a ausência de frase.

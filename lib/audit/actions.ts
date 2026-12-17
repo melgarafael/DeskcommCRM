@@ -263,6 +263,10 @@ export const AUDIT_ACTIONS = [
   // descrição (empresa que ganhou leitor, ou knob de volta em `always`).
   "media.deferred_reading_run",
   "contact.blocked",
+  // #6433 — pedido de saída respondido com a palavra isolada numa mensagem de
+  // Marketing: grava `contacts.nao_quer_ofertas` (corta só Marketing) e não o
+  // bloqueio total. O bloqueio total continua em `contact.blocked`.
+  "contact.marketing_opt_out",
   "phone_number.created",
   "phone_number.updated",
   "ai.handoff_triggered",

@@ -6627,6 +6627,7 @@ export type Database = {
           merged_at: string | null;
           name: string | null;
           name_lookup_at: string | null;
+          nao_quer_ofertas: boolean;
           organization_id: string;
           person_id: string | null;
           phone_label: string | null;
@@ -6692,6 +6693,7 @@ export type Database = {
           merged_at?: string | null;
           name?: string | null;
           name_lookup_at?: string | null;
+          nao_quer_ofertas?: boolean;
           organization_id: string;
           person_id?: string | null;
           phone_label?: string | null;
@@ -6756,6 +6758,7 @@ export type Database = {
           merged_at?: string | null;
           name?: string | null;
           name_lookup_at?: string | null;
+          nao_quer_ofertas?: boolean;
           organization_id?: string;
           person_id?: string | null;
           phone_label?: string | null;
@@ -9709,6 +9712,7 @@ export type Database = {
       followup_flow_pointers: {
         Row: {
           active_version_id: string | null;
+          categoria: string;
           created_at: string;
           draft_graph: Json | null;
           handoff_policy: string;
@@ -9724,6 +9728,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           active_version_id?: string | null;
+          categoria?: string;
           created_at?: string;
           draft_graph?: Json | null;
           handoff_policy?: string;
@@ -9738,6 +9743,7 @@ export type Database = {
         };
         Update: {
           active_version_id?: string | null;
+          categoria?: string;
           created_at?: string;
           draft_graph?: Json | null;
           handoff_policy?: string;

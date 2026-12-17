@@ -207,6 +207,16 @@ const admin = {
             if (tabela === "contacts" && _colunas === "is_personal") {
               return { data: { is_personal: caminhoWaha === "pessoal" }, error: null };
             }
+            if (tabela === "contacts" && _colunas.includes("nao_quer_ofertas")) {
+              return {
+                data: {
+                  is_blocked: false,
+                  nao_quer_ofertas: false,
+                  is_personal: caminhoWaha === "pessoal",
+                },
+                error: null,
+              };
+            }
             if (tabela !== "messages") return { data: null, count: null, error: null };
             // A pergunta por UMA mensagem (`external_id`) não é a pergunta pelo
             // histórico do contato: o `historicoDoContato` responde a segunda.
@@ -324,7 +334,7 @@ describe("a ordem dos três efeitos", () => {
       return { criado: true, leadId: "lead-1" } as never;
     });
 
-    await rodar({ texto: "PARAR" });
+    await rodar({ texto: "não me mande mais nada" });
 
     expect(leadViuASequencia, "o lead nasceu antes de o opt-out ser gravado").toContain(
       "update:contacts",
@@ -353,7 +363,7 @@ describe("opt-out", () => {
     expect(ultimoUpdate).toMatchObject({ is_blocked: true, blocked_reason: "stop_keyword" });
   });
 
-  it("a palavra que a abordagem fria PROMETE é a que bloqueia aqui — a volta do laço", async () => {
+  it("a palavra que a abordagem fria PROMETE é a que marca a saída aqui — a volta do laço", async () => {
     // A ida (a mensagem oferece a saída) mora em
     // `prospeccao-oferece-saida-e-a-saida-funciona`. Este é o outro lado, e os
     // dois puxam da MESMA fonte: se alguém trocar a palavra do rodapé por uma
@@ -362,13 +372,16 @@ describe("opt-out", () => {
     // Sem esta ligação, cada metade passava sozinha e a pessoa pedia para sair
     // sem sair — que é pior que nunca ter prometido, porque ela responde, nada
     // acontece, e conclui que foi ignorada.
+    //
+    // #6433: a palavra isolada responde a uma mensagem de Marketing (a
+    // abordagem fria) e grava «não quer ofertas», não o bloqueio total.
     for (const locale of ["pt-BR", "es-AR", "en-US"]) {
       ultimoUpdate = null;
       await rodar({ texto: palavraDeSaida(locale) });
       expect(
         ultimoUpdate,
-        `o rodapé de ${locale} promete "${palavraDeSaida(locale)}" e a ingestão não bloqueou`,
-      ).toMatchObject({ is_blocked: true, blocked_reason: "stop_keyword" });
+        `o rodapé de ${locale} promete "${palavraDeSaida(locale)}" e a ingestão não marcou a saída`,
+      ).toMatchObject({ nao_quer_ofertas: true });
     }
   });
 
@@ -430,11 +443,21 @@ describe("opt-out", () => {
     expect(sequencia).not.toContain("update:contacts");
   });
 
-  it("registra a auditoria do bloqueio", async () => {
+  it("registra a auditoria do bloqueio total no pedido explícito", async () => {
     // É a linha que prova, depois, que o pedido chegou e foi respeitado.
-    await rodar({ texto: "STOP" });
+    await rodar({ texto: "não me mande mais nada" });
     expect(audit).toHaveBeenCalledWith(
       expect.objectContaining({ action: "contact.blocked", organizationId: "org-1" }),
+    );
+  });
+
+  it("registra a auditoria de «não quer ofertas» na palavra isolada de Marketing", async () => {
+    await rodar({ texto: "STOP" });
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "contact.marketing_opt_out", organizationId: "org-1" }),
+    );
+    expect(audit).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: "contact.blocked" }),
     );
   });
 
@@ -442,7 +465,7 @@ describe("opt-out", () => {
     // A mensagem já está gravada. Derrubar aqui devolveria 500 ao provider, que
     // reenviaria tudo — trocaria um efeito faltando por uma tempestade.
     updateErro = { message: "banco indisponível" };
-    await rodar({ texto: "PARAR" });
+    await rodar({ texto: "não me mande mais nada" });
     expect(garantirLeadDaConversa).toHaveBeenCalled();
     expect(sequencia).toContain("rpc:ai_agent.dispatch_requested");
   });
@@ -452,7 +475,7 @@ describe("opt-out fecha o negócio aberto como perdido", () => {
   it("quem pede para sair tem cada negócio aberto encerrado como perda pedida pelo cliente", async () => {
     leadsAbertos = [{ id: "lead-a" }, { id: "lead-b" }];
 
-    await rodar({ texto: "PARAR" });
+    await rodar({ texto: "não me mande mais nada" });
 
     expect(encerraDemanda).toHaveBeenCalledTimes(2);
     for (const [i, leadId] of ["lead-a", "lead-b"].entries()) {
@@ -480,7 +503,7 @@ describe("opt-out fecha o negócio aberto como perdido", () => {
   });
 
   it("lê só os negócios ABERTOS do contato, na organização certa", async () => {
-    await rodar({ texto: "PARAR" });
+    await rodar({ texto: "não me mande mais nada" });
 
     expect(filtrosDeLeads).toEqual(
       expect.arrayContaining([
@@ -502,7 +525,7 @@ describe("opt-out fecha o negócio aberto como perdido", () => {
       return { criado: false, motivo: "contato_bloqueado" } as never;
     });
 
-    await rodar({ texto: "PARAR" });
+    await rodar({ texto: "não me mande mais nada" });
 
     const bloqueio = sequencia.indexOf("update:contacts");
     const encerra = sequencia.indexOf("encerra:lead-a");
@@ -525,7 +548,7 @@ describe("opt-out fecha o negócio aberto como perdido", () => {
     updateErro = { message: "boom" };
     leadsAbertos = [{ id: "lead-a" }];
 
-    await rodar({ texto: "PARAR" });
+    await rodar({ texto: "não me mande mais nada" });
 
     expect(encerraDemanda).not.toHaveBeenCalled();
   });
@@ -534,7 +557,7 @@ describe("opt-out fecha o negócio aberto como perdido", () => {
     leadsAbertos = [{ id: "lead-a" }, { id: "lead-b" }];
     encerraDemanda.mockRejectedValueOnce(new Error("pipeline_no_lost_stage"));
 
-    await rodar({ texto: "PARAR" });
+    await rodar({ texto: "não me mande mais nada" });
 
     expect(encerraDemanda).toHaveBeenCalledTimes(2);
     expect(garantirLeadDaConversa).toHaveBeenCalledTimes(1);
@@ -544,7 +567,7 @@ describe("opt-out fecha o negócio aberto como perdido", () => {
   it("falha na leitura dos negócios não impede o resto da ingestão", async () => {
     leadsErro = { message: "leitura falhou" };
 
-    await rodar({ texto: "PARAR" });
+    await rodar({ texto: "não me mande mais nada" });
 
     expect(encerraDemanda).not.toHaveBeenCalled();
     expect(sequencia).toContain("rpc:ai_agent.dispatch_requested");
@@ -562,7 +585,7 @@ describe("opt-out encerra as demandas abertas do contato (#3288)", () => {
       { id: "dem-2", revision: 7 },
     ];
 
-    await rodar({ texto: "PARAR" });
+    await rodar({ texto: "não me mande mais nada" });
 
     const chamadas = encerramentos();
     expect(chamadas).toHaveLength(2);
@@ -593,7 +616,7 @@ describe("opt-out encerra as demandas abertas do contato (#3288)", () => {
     // O filtro `fechada_em is null` é o que garante que demanda JÁ encerrada não
     // é tocada: sem ele, o rpc devolveria conflito e reencerraria pela porta dos
     // fundos algo que já tinha desfecho. Nenhum rpc a mais.
-    await rodar({ texto: "PARAR" });
+    await rodar({ texto: "não me mande mais nada" });
 
     expect(filtrosDeDemandas).toEqual(
       expect.arrayContaining([
@@ -606,7 +629,7 @@ describe("opt-out encerra as demandas abertas do contato (#3288)", () => {
   });
 
   it("contato sem demanda aberta percorre o caminho sem erro e sem rpc", async () => {
-    await expect(rodar({ texto: "PARAR" })).resolves.toBeUndefined();
+    await expect(rodar({ texto: "não me mande mais nada" })).resolves.toBeUndefined();
     expect(encerramentos()).toHaveLength(0);
     // O resto da ingestão segue: o agente ainda é despachado.
     expect(sequencia).toContain("rpc:ai_agent.dispatch_requested");
@@ -625,7 +648,7 @@ describe("opt-out encerra as demandas abertas do contato (#3288)", () => {
     demandasAbertas = [{ id: "dem-1", revision: 1 }];
     rpcErro = { message: "demanda_stale" };
 
-    await expect(rodar({ texto: "PARAR" })).resolves.toBeUndefined();
+    await expect(rodar({ texto: "não me mande mais nada" })).resolves.toBeUndefined();
 
     // Tentou encerrar; o erro do banco ficou no log e a ingestão seguiu.
     expect(encerramentos()).toHaveLength(1);

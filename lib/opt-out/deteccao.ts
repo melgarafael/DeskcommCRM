@@ -762,6 +762,23 @@ export function ehPedidoDeOptOut(texto: string | null | undefined): boolean {
 }
 
 /**
+ * É a PALAVRA de saída SOZINHA (STOP/PARAR/SAIR, com ou sem a assinatura da
+ * atendente), e não uma frase com objeto ("não me mande mais nada")?
+ *
+ * A distinção é a da #6433: a palavra isolada numa mensagem de Marketing vale
+ * "não quer ofertas"; o pedido explícito de não receber mais nada continua
+ * valendo o bloqueio total. Mesmo par de textos de `ehPedidoDeOptOut` (#3158).
+ */
+export function ehPalavraDeOptOutIsolada(texto: string | null | undefined): boolean {
+  if (!texto) return false;
+  const semAssinatura = semAssinaturaDaAtendente(texto.trim());
+  return (
+    ehPalavraIsolada(normalizarTexto(texto.trim())) ||
+    ehPalavraIsolada(normalizarTexto(semAssinatura.trim()))
+  );
+}
+
+/**
  * É pedido de descadastro INEQUÍVOCO **ou** sinal ambíguo de que a pessoa quer
  * parar? Sinal conservador do runtime: para de responder e escala; o bloqueio
  * real fica com o humano. Mesmo par de textos de `ehPedidoDeOptOut` (#3158).

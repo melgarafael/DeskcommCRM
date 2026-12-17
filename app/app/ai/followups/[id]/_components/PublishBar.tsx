@@ -35,6 +35,7 @@ import {
   useRollbackFollowupFlow,
   useSaveFollowupFlowDraft,
   useRenameFollowupFlow,
+  useUpdateCategoriaDoFluxo,
   useUpdateHandoffPolicy,
   useUpdateSendWhenAssigned,
   type FollowupFlowDetailRow,
@@ -69,6 +70,11 @@ const HANDOFF_LABEL: Record<FollowupFlowDetailRow["handoff_policy"], string> = {
   pause: "Pausar durante handoff",
   cancel: "Cancelar durante handoff",
   allow: "Permitir durante handoff",
+};
+
+const CATEGORIA_LABEL: Record<"marketing" | "servico", string> = {
+  marketing: "Marketing (ofertas e promoções)",
+  servico: "Serviço (confirmações e lembretes)",
 };
 
 function NomeDoFollowup({ flowId, nome, voltarPara }: { flowId: string; nome: string; voltarPara: string }) {
@@ -109,6 +115,7 @@ export function PublishBar({
   const disable = useDisableFollowupFlow(flowId);
   const rollback = useRollbackFollowupFlow(flowId);
   const handoffPolicy = useUpdateHandoffPolicy(flowId);
+  const categoriaDoFluxo = useUpdateCategoriaDoFluxo(flowId);
   const sendWhenAssigned = useUpdateSendWhenAssigned(flowId);
   const desktop = useDesktopDoCanvas();
   const deRoteiro = flow.surface === "atendimento";
@@ -168,6 +175,31 @@ export function PublishBar({
           de relógio e a política de handoff do follow-up não valem para ele —
           na prova do #1130 esta barra aparecia igual e confundia. */}
       {!deRoteiro && <TriggerConfigControl flowId={flowId} triggerConfig={flow.trigger_config} />}
+
+      {/* #6433 — Marketing ou Serviço: o contato que pediu «não quer ofertas»
+          para de receber fluxos de Marketing e continua recebendo os de
+          Serviço. Sem marcação, vale Marketing (o padrão seguro). */}
+      {!deRoteiro && (
+        <Select
+          value={flow.categoria ?? "marketing"}
+          onValueChange={(v) => categoriaDoFluxo.mutate(v as "marketing" | "servico")}
+        >
+          <SelectTrigger
+            className="w-56 bg-surface shadow-xs"
+            aria-label={t("Categoria do fluxo")}
+            data-testid="flow-category"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {(Object.keys(CATEGORIA_LABEL) as Array<keyof typeof CATEGORIA_LABEL>).map((k) => (
+              <SelectItem key={k} value={k}>
+                {t(CATEGORIA_LABEL[k])}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
 
       {!deRoteiro && (
         <Select value={flow.handoff_policy} onValueChange={(v) => handoffPolicy.mutate(v as FollowupFlowDetailRow["handoff_policy"])}>

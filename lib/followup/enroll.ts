@@ -18,6 +18,7 @@ import {
 } from "@/lib/followup/agent-followup-gate";
 import { resolverNegocioDaFronteira } from "@/lib/followup/elegibilidade-do-negocio";
 import { flowGraphSchema } from "@/lib/followup/graph-schema";
+import { categoriaEfetiva } from "@/lib/opt-out/saida-de-marketing";
 
 /**
  * A frase da recusa por falta de canal — a mesma que a tela mostra (#3923).
@@ -67,7 +68,7 @@ export async function enrollFollowupFlow(
 
   const { data: pointer, error: pointerErr } = await supabase
     .from("followup_flow_pointers")
-    .select("id, status, active_version_id, surface")
+    .select("id, status, active_version_id, surface, categoria")
     .eq("organization_id", organizationId)
     .eq("id", pointerId)
     .maybeSingle();
@@ -96,12 +97,23 @@ export async function enrollFollowupFlow(
 
   const { data: contact, error: contactErr } = await supabase
     .from("contacts")
-    .select("id")
+    .select("id, nao_quer_ofertas")
     .eq("organization_id", organizationId)
     .eq("id", contactId)
     .maybeSingle();
   if (contactErr) return { ok: false, code: "internal_error", message: contactErr.message, status: 500 };
   if (!contact) return { ok: false, code: "not_found", message: "Contato não encontrado.", status: 404 };
+
+  // #6433 — «não quer ofertas» corta fluxos de Marketing (e os sem marcação,
+  // que seguem o padrão seguro) sem tocar nos fluxos de Serviço.
+  if (contact.nao_quer_ofertas === true && categoriaEfetiva(pointer.categoria) === "marketing") {
+    return {
+      ok: false,
+      code: "contact_opted_out_of_marketing",
+      message: "O contato pediu para não receber ofertas; este fluxo é de Marketing.",
+      status: 422,
+    };
+  }
 
   const { data: version, error: versionErr } = await supabase
     .from("followup_flow_versions")

@@ -418,9 +418,11 @@ export async function enviarTextoFixoPendente(
         {organization_id:job.organization_id,actor:{type:"webhook_source",id:enrollmentId},serviceBoundary:boundary,proactiveContext,internalMessageId:messageId,requestId:key},
         // Com mídia: o `body` é a LEGENDA e o `type` diz ao canal o que é o arquivo
         // (imagem × PDF). Sem mídia: `type: "text"`, como sempre saiu daqui.
+        // #6433 — o id da inscrição viaja no metadata para a resposta SAIR/PARAR
+        // saber se a mensagem respondida veio de fluxo de Marketing ou de Serviço.
         (midia
-          ? {conversation_id:conversationId,type:midia.type,body,media_url:urlDaMidia,media_mime:midia.mime,...(midia.comoNotaDeVideo?{como_nota_de_video:true}:{}),metadata:{idempotency_key:key}}
-          : {conversation_id:conversationId,type:"text",body,metadata:{idempotency_key:key}}) as Parameters<typeof sendMessageHandler>[2],
+          ? {conversation_id:conversationId,type:midia.type,body,media_url:urlDaMidia,media_mime:midia.mime,...(midia.comoNotaDeVideo?{como_nota_de_video:true}:{}),metadata:{idempotency_key:key,followup_enrollment_id:enrollmentId}}
+          : {conversation_id:conversationId,type:"text",body,metadata:{idempotency_key:key,followup_enrollment_id:enrollmentId}}) as Parameters<typeof sendMessageHandler>[2],
       ));
       if(resultado.kind!=="sent" && resultado.kind!=="already_sent") throw new Error(`message_${resultado.kind}`);
       // CONTABILIZA. Sem esta linha o envio não entrava no `pacing_ledger` e o
