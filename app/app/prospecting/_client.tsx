@@ -1,4 +1,5 @@
 "use client";
+import { NativeSelect } from "@/components/ui/native-select";
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { randomId } from "@/lib/random-id";
@@ -1451,18 +1452,18 @@ export function ProspectingClient() {
                         <Label htmlFor="prospecting-raio" className="text-sm">
                           {t("Raio")}
                         </Label>
-                        <select
+                        <NativeSelect
                           id="prospecting-raio"
+                          className="w-auto min-w-24"
                           value={raioKm}
                           onChange={(e) => setRaioKm(Number(e.target.value))}
-                          className="h-11 rounded-md border bg-background px-2 text-sm lg:h-8"
                         >
                           {RAIOS_DA_TELA.map((r) => (
                             <option key={r} value={r}>
                               {r} km
                             </option>
                           ))}
-                        </select>
+                        </NativeSelect>
                         <Button
                           type="button"
                           variant="outline"

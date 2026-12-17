@@ -249,13 +249,13 @@ export function CatalogProductAiPresentation({
                   <legend className="sr-only">{t("Tipo")}</legend>
                   {(["text", "audio"] as const).map((kind) => (
                     <RadioField
-              key={kind}
-              name={`presentation-kind-${product.id}`}
-              value={kind}
-              checked={draft.kind === kind}
-              onChange={() => change({ kind })}
-              label={t(kind === "text" ? "Texto" : "Áudio")}
-            />
+                      key={kind}
+                      name={`presentation-kind-${product.id}`}
+                      value={kind}
+                      checked={draft.kind === kind}
+                      onChange={() => change({ kind })}
+                      label={t(kind === "text" ? "Texto" : "Áudio")}
+                    />
                   ))}
                 </fieldset>
 

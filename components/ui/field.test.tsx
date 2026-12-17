@@ -57,7 +57,7 @@ describe("Field", () => {
 
   it("aceita função como filho para controles que repassam o id a um filho", () => {
     render(
-      <Field label="Moeda">
+      <Field label="Moeda" id="moeda">
         {({ id }) => (
           <button id={id} type="button">
             BRL
@@ -65,7 +65,29 @@ describe("Field", () => {
         )}
       </Field>,
     );
-    expect(screen.getByLabelText("Moeda").textContent).toBe("BRL");
+    expect(screen.getByLabelText("Moeda").id).toBe("moeda");
+  });
+
+  it("o marcador de posição do campo sem rótulo nasce escondido (sem linha fantasma fora de FieldRow)", () => {
+    const { container } = render(
+      <Field description="Ajuda">
+        <Input />
+      </Field>,
+    );
+    const vazio = container.querySelector('[data-slot="field-vazio"]') as HTMLElement;
+    expect(vazio).not.toBeNull();
+    expect(vazio.className).toContain("hidden");
+    // sem descrição não há marcador nenhum na 3ª linha
+    expect(container.querySelectorAll('[data-slot="field-vazio"]')).toHaveLength(1);
+  });
+
+  it("alinha o topo (content-start) para irmãos com e sem descrição", () => {
+    const { container } = render(
+      <Field label="A">
+        <Input />
+      </Field>,
+    );
+    expect((container.firstElementChild as HTMLElement).className).toContain("content-start");
   });
 });
 
@@ -102,6 +124,14 @@ describe("FieldRow", () => {
     expect(campo.className).toContain("gap-2");
     expect(campo.className).not.toContain("subgrid");
     expect(campo.className).not.toContain("gap-y-[normal]");
+  });
+
+  it("a FieldRow é quem exibe o marcador de posição, a partir do breakpoint", () => {
+    const { container } = render(<FieldRow desde="md" cols={3} />);
+    const linha = container.firstElementChild as HTMLElement;
+    expect(linha.className).toContain("md:grid-cols-3");
+    expect(linha.className).toContain("md:*:data-[slot=field]:*:data-[slot=field-vazio]:block");
+    expect(linha.className).not.toContain("sm:grid-cols");
   });
 });
 
@@ -167,9 +197,21 @@ describe("Checkbox, CheckboxField e RadioField", () => {
     const caixa = screen.getByRole("checkbox", { name: "Enriquecer com e-mails" });
     expect(caixa.getAttribute("aria-describedby")).toBe(screen.getByText("Consome crédito.").id);
     expect(container.querySelector(".h-\\[1lh\\]")).not.toBeNull();
+    // o rótulo herda o tamanho do contêiner e a área clicável cobre a linha
+    const rotulo = screen.getByText("Enriquecer com e-mails");
+    expect(rotulo.className).toContain("text-[length:inherit]");
+    expect(rotulo.className).toContain("max-md:after:inset-0");
+    expect((container.firstElementChild as HTMLElement).className).toContain("max-md:min-h-11");
     await userEvent.click(screen.getByText("Enriquecer com e-mails"));
     expect(aoMudar).toHaveBeenCalledTimes(1);
     expect((caixa as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("CheckboxField mescla o aria-describedby do chamador com o da descrição", () => {
+    render(<CheckboxField label="Opção" description="Ajuda" aria-describedby="externo" />);
+    const ids = screen.getByRole("checkbox", { name: "Opção" }).getAttribute("aria-describedby");
+    expect(ids).toContain(screen.getByText("Ajuda").id);
+    expect(ids).toContain("externo");
   });
 
   it("CheckboxField repassa ref, name e disabled ao input", () => {

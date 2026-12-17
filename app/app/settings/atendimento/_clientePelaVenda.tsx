@@ -128,6 +128,7 @@ export function ClientePelaVenda({
           <Button
             type="button"
             size="sm"
+            className="h-auto lg:h-auto"
             disabled={isPending || !podeMudar || janelaInvalida || Number(janela) === janelaGravada}
             onClick={() => salvar(valor, Number(janela))}
           >

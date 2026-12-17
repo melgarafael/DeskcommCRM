@@ -88,6 +88,7 @@ export function GuardrailsEditor({ value, onChange, disabled }: Props) {
           tela a 375 px (#5221); de `sm` em diante ele fica na linha do seletor,
           com o mesmo topo e a mesma altura (`InputAction`). */}
       <InputAction
+        id="guardrail-tipo-novo"
         label={t("Tipo do novo guardrail")}
         labelClassName="text-xs"
         action={

@@ -172,14 +172,12 @@ export function EditorDeModelo({
         </label>
 
         <CheckboxField
-          className="max-md:min-h-11 max-md:items-center"
           checked={modelo.mostrarItens ?? true}
           disabled={somenteLeitura}
           onChange={(e) => setModelo({ ...modelo, mostrarItens: e.target.checked })}
           label={t("Mostrar tabela de itens e total na proposta")}
         />
         <CheckboxField
-          className="max-md:min-h-11 max-md:items-center"
           checked={modelo.mostrarCondicoes ?? true}
           disabled={somenteLeitura}
           onChange={(e) => setModelo({ ...modelo, mostrarCondicoes: e.target.checked })}

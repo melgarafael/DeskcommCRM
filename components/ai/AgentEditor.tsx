@@ -278,7 +278,7 @@ export function AgentEditor({ agentId, initialData, readOnly = false }: Props) {
               disabled={disabled}
             />
 
-            <FieldRow cols={3}>
+            <FieldRow cols={3} desde="md">
               <Field label={t("Temperatura (0–2)")}>
                 <Input
                   type="number"

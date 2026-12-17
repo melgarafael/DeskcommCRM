@@ -76,24 +76,35 @@ export function FieldError({ className, ...props }: React.ComponentProps<"p">) {
   return <p role="alert" className={cn("text-xs text-error-fg", className)} {...props} />;
 }
 
-export interface FieldProps {
+/**
+ * Com `children` em função o `id` é OBRIGATÓRIO: a função recebe o id do campo e
+ * quem a escreve tem de usá-lo, mas o id estável (o que testes, âncoras e
+ * `htmlFor` de fora conhecem) tem de ser escolhido por quem migra, não gerado
+ * em silêncio — foi assim que `#timezone`, `#role` e o id do roteador se
+ * perderam na primeira migração.
+ */
+type LigacaoDoControle =
+  | { children: React.ReactElement; id?: string }
+  | { children: (props: PropsDoControle) => React.ReactNode; id: string };
+
+interface FieldBaseProps {
   /** Texto do rótulo. Sem ele o campo não renderiza `<label>`. */
   label?: React.ReactNode;
   /** Ajuda abaixo do controle. */
   description?: React.ReactNode;
   /** Mensagem de erro abaixo do controle; marca o controle como inválido. */
   error?: React.ReactNode;
-  /** Id do controle. Se omitido, vale o `id` do elemento filho ou um gerado. */
-  id?: string;
   className?: string;
   labelClassName?: string;
-  /**
-   * O controle: um elemento (`<Input />`, recebe `id`/`aria-*` por clonagem) ou
-   * uma função, para controles que repassam as props a um filho interno
-   * (`SelectTrigger`).
-   */
-  children: Controle;
 }
+
+/**
+ * `children` é o controle: um elemento (`<Input />`, recebe `id`/`aria-*` por
+ * clonagem; sem `id`, vale o do elemento ou um gerado) ou uma função, para
+ * controles que repassam as props a um filho interno (`SelectTrigger`); nesse
+ * caso o `id` do campo é obrigatório.
+ */
+export type FieldProps = FieldBaseProps & LigacaoDoControle;
 
 /**
  * Dentro de `FieldRow`, a partir de `sm`, o campo vira subgrid de 3 linhas
@@ -112,53 +123,75 @@ export function Field({
   const temDescricao = Boolean(description);
   const { id, idDescricao, idErro } = useLigacao(idDoCampo, children, temDescricao, temErro);
   return (
-    <div data-slot="field" className={cn("grid min-w-0 gap-2", className)}>
+    <div data-slot="field" className={cn("grid min-w-0 content-start gap-2", className)}>
       {label ? (
         <Label htmlFor={id} className={cn("self-end", labelClassName)}>
           {label}
         </Label>
       ) : (
-        <span aria-hidden="true" />
+        // Marcador de posição: só existe para o controle cair na 2ª linha do
+        // subgrid. Nasce `hidden` (fora de uma `FieldRow` ele seria uma linha
+        // fantasma, 8px de `gap`); a `FieldRow` o exibe de `sm`/`md` em diante.
+        <span aria-hidden="true" data-slot="field-vazio" className="hidden" />
       )}
       {renderizarControle(children, { id, idDescricao, idErro })}
       {temErro ? (
         <FieldError id={idErro}>{error}</FieldError>
       ) : temDescricao ? (
         <FieldDescription id={idDescricao}>{description}</FieldDescription>
-      ) : (
-        <span aria-hidden="true" />
-      )}
+      ) : null}
     </div>
   );
 }
 
-const COLUNAS = {
-  1: "sm:grid-cols-1",
-  2: "sm:grid-cols-2",
-  3: "sm:grid-cols-3",
-  4: "sm:grid-cols-4",
+// Classes LITERAIS por breakpoint: o Tailwind só gera o que lê escrito inteiro.
+const FIELDROW = {
+  sm: {
+    colunas: {
+      1: "sm:grid-cols-1",
+      2: "sm:grid-cols-2",
+      3: "sm:grid-cols-3",
+      4: "sm:grid-cols-4",
+    },
+    subgrid:
+      "sm:*:data-[slot=field]:row-span-3 sm:*:data-[slot=field]:grid-rows-subgrid sm:*:data-[slot=field]:gap-y-[normal] sm:*:data-[slot=field]:*:data-[slot=field-vazio]:block",
+  },
+  md: {
+    colunas: {
+      1: "md:grid-cols-1",
+      2: "md:grid-cols-2",
+      3: "md:grid-cols-3",
+      4: "md:grid-cols-4",
+    },
+    subgrid:
+      "md:*:data-[slot=field]:row-span-3 md:*:data-[slot=field]:grid-rows-subgrid md:*:data-[slot=field]:gap-y-[normal] md:*:data-[slot=field]:*:data-[slot=field-vazio]:block",
+  },
 } as const;
 
 export interface FieldRowProps extends React.ComponentProps<"div"> {
-  /** Colunas a partir de `sm`. No celular é sempre uma. Padrão: 2. */
-  cols?: keyof typeof COLUNAS;
+  /** Número de colunas a partir do breakpoint `desde`. Abaixo dele é uma só. Padrão: 2. */
+  cols?: keyof (typeof FIELDROW)["sm"]["colunas"];
+  /** Breakpoint em que as colunas (e o subgrid) começam. Padrão: `sm`. */
+  desde?: keyof typeof FIELDROW;
 }
 
 /**
- * Fileira de `Field`s que dividem as mesmas linhas (subgrid) a partir de `sm`.
+ * Fileira de `Field`s que dividem as mesmas linhas (subgrid) a partir de `desde`.
  *
  * O subgrid é aplicado daqui, só aos `Field` que são filhos DIRETOS da fileira
  * (`*:data-[slot=field]`). Um `Field` sozinho, fora de uma `FieldRow`, não pode
  * virar subgrid: sem grade no pai as linhas colapsam e o `gap-y` vira 0, e o
- * rótulo cola no controle.
+ * rótulo cola no controle. Os marcadores de posição do `Field` (campo sem
+ * rótulo) só aparecem aqui, quando precisam ocupar a linha do rótulo.
  */
-export function FieldRow({ cols = 2, className, ...props }: FieldRowProps) {
+export function FieldRow({ cols = 2, desde = "sm", className, ...props }: FieldRowProps) {
+  const estilo = FIELDROW[desde];
   return (
     <div
       className={cn(
         "grid grid-cols-1 gap-x-4 gap-y-2",
-        "sm:*:data-[slot=field]:row-span-3 sm:*:data-[slot=field]:grid-rows-subgrid sm:*:data-[slot=field]:gap-y-[normal]",
-        COLUNAS[cols],
+        estilo.subgrid,
+        estilo.colunas[cols],
         className,
       )}
       {...props}
@@ -166,12 +199,11 @@ export function FieldRow({ cols = 2, className, ...props }: FieldRowProps) {
   );
 }
 
-export interface InputActionProps extends Omit<FieldProps, "children"> {
-  /** O botão (ou link) que acompanha o campo. */
-  action: React.ReactNode;
-  /** O input. */
-  children: Controle;
-}
+export type InputActionProps = FieldBaseProps &
+  LigacaoDoControle & {
+    /** O botão (ou link) que acompanha o campo. */
+    action: React.ReactNode;
+  };
 
 /**
  * Campo com ação ao lado: o botão fica na linha do controle, com o mesmo topo e a
@@ -194,7 +226,7 @@ export function InputAction({
   return (
     <div
       className={cn(
-        "grid min-w-0 grid-cols-1 gap-x-3 gap-y-2 sm:grid-cols-[minmax(0,1fr)_auto]",
+        "grid min-w-0 grid-cols-1 content-start gap-x-3 gap-y-2 sm:grid-cols-[minmax(0,1fr)_auto]",
         className,
       )}
     >

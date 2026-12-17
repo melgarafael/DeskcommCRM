@@ -1,5 +1,6 @@
 "use client";
 
+import { NativeSelect } from "@/components/ui/native-select";
 import { Field, FieldRow } from "@/components/ui/field";
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -141,9 +142,8 @@ export function PlanosDaInstalacao({ planos }: { planos: readonly PlanoDaTela[] 
         </div>
         <FieldRow>
           <Field label={t("Moeda")}>
-            <select
+            <NativeSelect
               id="plano-moeda"
-              className="h-10 min-h-11 w-full rounded-md border bg-background px-2 text-sm disabled:opacity-60 lg:min-h-0"
               value={campos.moeda}
               disabled={editando !== null}
               onChange={(e) => setCampos({ ...campos, moeda: e.target.value as Moeda })}
@@ -151,7 +151,7 @@ export function PlanosDaInstalacao({ planos }: { planos: readonly PlanoDaTela[] 
               {MOEDAS.map((m) => (
                 <option key={m} value={m}>{m}</option>
               ))}
-            </select>
+            </NativeSelect>
           </Field>
           <Field label={`${t("Preço")} (${campos.moeda})`}>
             <Input id="plano-preco" inputMode="decimal" {...campo("preco")} />
@@ -160,15 +160,14 @@ export function PlanosDaInstalacao({ planos }: { planos: readonly PlanoDaTela[] 
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1">
             <Label htmlFor="plano-intervalo">{t("Intervalo de cobrança")}</Label>
-            <select
+            <NativeSelect
               id="plano-intervalo"
-              className="h-10 min-h-11 w-full rounded-md border bg-background px-2 text-sm lg:min-h-0"
               value={campos.intervalo}
               onChange={(e) => setCampos({ ...campos, intervalo: e.target.value as Intervalo })}
             >
               <option value="mes">{t("Mensal")}</option>
               <option value="ano">{t("Anual")}</option>
-            </select>
+            </NativeSelect>
           </div>
         </div>
         <div className="space-y-1">

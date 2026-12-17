@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
  */
 
 const CLASSES_DO_CONTROLE = cn(
-  "size-4 shrink-0 cursor-pointer accent-accent",
+  "size-4 shrink-0 cursor-pointer",
   "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 focus-visible:ring-offset-bg",
   "disabled:cursor-not-allowed disabled:opacity-55",
 );
@@ -55,26 +55,41 @@ function EscolhaBase({
   className,
   labelClassName,
   id: idDado,
+  "aria-describedby": descritoPor,
   ...resto
 }: EscolhaFieldProps & { tipo: "checkbox" | "radio"; inputRef: React.Ref<HTMLInputElement> }) {
   const gerado = React.useId();
   const id = idDado ?? `escolha-${gerado}`;
   const idDescricao = description ? `${id}-descricao` : undefined;
+  const ligados = [idDescricao, descritoPor].filter(Boolean).join(" ") || undefined;
   const Controle = tipo === "checkbox" ? Checkbox : Radio;
   return (
     <div
       className={cn(
-        "grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-1 text-sm leading-snug",
+        // `relative` + o `::after` do rótulo (abaixo): a área clicável cobre a
+        // linha inteira. `max-md:min-h-11`: 44px de alvo de toque no celular;
+        // `content-center` centraliza o bloco de linhas nessa altura.
+        "relative grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-1 text-sm leading-snug max-md:min-h-11 max-md:content-center",
+        "has-disabled:cursor-not-allowed has-disabled:opacity-55",
         className,
       )}
     >
       <span className="flex h-[1lh] items-center">
-        <Controle ref={inputRef} id={id} aria-describedby={idDescricao} {...resto} />
+        <Controle
+          ref={inputRef}
+          id={id}
+          {...resto}
+          aria-describedby={ligados}
+          className="disabled:cursor-not-allowed disabled:opacity-100"
+        />
       </span>
       <Label
         htmlFor={id}
         className={cn(
-          "cursor-pointer leading-[inherit] font-normal peer-disabled:cursor-not-allowed",
+          // `text-[length:inherit]`: o tamanho é o do contêiner (`text-xs` no
+          // `className` do campo vale também para o rótulo), não o `text-sm` do Label.
+          "cursor-pointer text-[length:inherit] leading-[inherit] font-normal",
+          "max-md:after:absolute max-md:after:inset-0 max-md:after:content-['']",
           labelClassName,
         )}
       >
