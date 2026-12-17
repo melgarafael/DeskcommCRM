@@ -10,9 +10,10 @@ dados, campanhas da Meta, inscrições de cadências, captações de webhooks, l
 rastreáveis e etiquetas passam a usar o mesmo rodapé: 20, 50 ou 100 por página,
 "Mostrando x–y de N" e páginas numeradas.
 
-Onde a origem só pagina por cursor (a lista do funil e as inscrições de
-cadências), o rodapé avança e volta pelas páginas sem inventar um total. As
-rotas de empresas, pessoas, propostas, importações e chamadas ganharam o modo
-página (`page`, `per_page`, com `meta.total`); sem `page`, respondem como antes.
+Onde a origem só pagina por cursor (a lista de contatos, a lista do funil e as
+inscrições de cadências), o rodapé avança e volta pelas páginas sem inventar um
+total. As rotas de empresas, pessoas, propostas, importações e chamadas ganharam
+o modo página (`page`, `limit`, com `meta.total`); sem `page`, respondem como
+antes.
 
 Crédito: @rrfj10.
