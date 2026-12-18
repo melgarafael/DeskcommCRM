@@ -42,30 +42,51 @@ const CONVERSA_DA_ORG = { id: CONV, organization_id: ORG_A, contact_id: CONTATO 
 
 type Rpc = { nome: string; params: Record<string, unknown> };
 
-/** O dublê do cliente: registra os RPC e responde o que o caso pedir. */
-function clienteFake(resposta: { data: unknown; error: { message: string } | null }): {
+/**
+ * O dublê do cliente: registra os RPC e responde o que o caso pedir.
+ * `leitura` é o que a RLS devolve à sessão ao ler a conversa aberta: por
+ * padrão nada (o Atendente em "Só os seus" não enxerga a conversa sem dono).
+ */
+function clienteFake(
+  resposta: { data: unknown; error: { message: string } | null },
+  leitura: { data: unknown; error: { message: string } | null } = { data: null, error: null },
+): {
   cliente: SupabaseClient;
   rpcs: Rpc[];
+  leituras: string[];
 } {
   const rpcs: Rpc[] = [];
+  const leituras: string[] = [];
   const cliente = {
+    from: (tabela: string) => {
+      leituras.push(tabela);
+      const consulta = {
+        select: () => consulta,
+        eq: () => consulta,
+        maybeSingle: async () => leitura,
+      };
+      return consulta;
+    },
     rpc: async (nome: string, params: Record<string, unknown>) => {
       rpcs.push({ nome, params });
       if (nome === "emit_event") return { data: null, error: null };
       return resposta;
     },
   } as unknown as SupabaseClient;
-  return { cliente, rpcs };
+  return { cliente, rpcs, leituras };
 }
 
 function authzDeSessao(cliente: SupabaseClient) {
   return {
     ok: true as const,
     organizationId: ORG_A,
-    actor: { type: "user" as const, id: USER, role: "agent" as const },
+    // Como `resolveAuthDual` monta a sessão de verdade: o ator NÃO traz
+    // `role`; o papel vem em `papelDaSessao`.
+    actor: { type: "user" as const, id: USER },
     supabase: cliente,
     idioma: "pt-BR" as const,
     via: "session" as const,
+    papelDaSessao: "agent" as const,
   };
 }
 
@@ -74,6 +95,7 @@ function authzDeToken(cliente: SupabaseClient) {
     ...authzDeSessao(cliente),
     actor: { type: "api_token" as const, id: "aaaaaaaa-7777-4000-8000-000000000001", role: "agent" as const },
     via: "token" as const,
+    papelDaSessao: undefined,
     scopes: ["mcp:write"],
   };
 }
@@ -214,4 +236,54 @@ it("número sem conta volta como 422 com motivo legível, sem assumir conversa",
   expect(response.status).toBe(422);
   expect(await response.json()).toMatchObject({ error: { code: "numero_sem_whatsapp", message: "Este número não tem WhatsApp." } });
   expect(rpcs).toHaveLength(0);
+});
+
+describe("abrir a conversa NÃO assume quem já enxerga (a IA não é calada)", () => {
+  it("⭐ a RLS mostra a conversa à sessão: abre sem assumir", async () => {
+    // Todo modo em que a conversa sem dono já aparece (padrão, "Todas",
+    // setor do Atendente, gestor/admin): a leitura pela sessão devolve a linha.
+    const { cliente, rpcs, leituras } = clienteFake(
+      { data: [CONVERSA_DA_ORG], error: null },
+      { data: { id: CONV }, error: null },
+    );
+    mResolve.mockResolvedValue(authzDeSessao(cliente));
+
+    const res = await POST(requisicao());
+    expect(res.status).toBe(200);
+    expect(leituras).toEqual(["conversations"]);
+    expect(rpcs).toHaveLength(0);
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("sessão real (papel em `papelDaSessao`, ator sem `role`) que não enxerga: assume", async () => {
+    const { cliente, rpcs, leituras } = clienteFake({ data: [CONVERSA_DA_ORG], error: null });
+    mResolve.mockResolvedValue(authzDeSessao(cliente));
+
+    await POST(requisicao());
+    expect(leituras).toEqual(["conversations"]);
+    expect(rpcs[0]?.nome).toBe("fn_conversation_assign");
+    expect(audit).toHaveBeenCalledOnce();
+  });
+
+  it("erro ao ler pela sessão conta como 'não enxerga': assume, como no #3479", async () => {
+    const erro = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { cliente, rpcs } = clienteFake(
+      { data: [CONVERSA_DA_ORG], error: null },
+      { data: null, error: { message: "boom" } },
+    );
+    mResolve.mockResolvedValue(authzDeSessao(cliente));
+
+    const res = await POST(requisicao());
+    expect(res.status).toBe(200);
+    expect(rpcs[0]?.nome).toBe("fn_conversation_assign");
+    erro.mockRestore();
+  });
+
+  it("token de servidor nem lê a conversa", async () => {
+    const { cliente, leituras } = clienteFake({ data: [CONVERSA_DA_ORG], error: null });
+    mResolve.mockResolvedValue(authzDeToken(cliente));
+
+    await POST(requisicao());
+    expect(leituras).toHaveLength(0);
+  });
 });

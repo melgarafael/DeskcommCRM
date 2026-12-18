@@ -24,7 +24,8 @@ import { assumirConversaComEfeitos } from "@/lib/inbox/assumir-conversa";
 export const dynamic = "force-dynamic";
 
 /**
- * #3479 — A CONVERSA QUE "INICIAR CONVERSA" ABRE NASCE DE QUEM CLICOU.
+ * #3479 — A CONVERSA QUE "INICIAR CONVERSA" ABRE NASCE DE QUEM CLICOU, QUANDO
+ * QUEM CLICOU NÃO A ENXERGARIA SEM DONO (ver `quemAbriuEnxerga`).
  *
  * ─── O defeito ─────────────────────────────────────────────────────────────
  *
@@ -88,6 +89,30 @@ async function assumirConversaSeLivre(p: {
   }
 }
 
+/**
+ * A conversa já aparece para quem abriu? Lida com o cliente da SESSÃO, a RLS
+ * responde exatamente o que o Inbox mostraria. Erro de leitura conta como "não
+ * enxerga": cai no comportamento do #3479 (assumir), que ao menos não abre uma
+ * tela vazia.
+ */
+async function quemAbriuEnxerga(supabase: SupabaseClient, conversationId: string): Promise<boolean> {
+  try {
+    const { data, error } = await supabase
+      .from("conversations")
+      .select("id")
+      .eq("id", conversationId)
+      .maybeSingle();
+    if (error) throw error;
+    return data !== null;
+  } catch (err) {
+    console.error(
+      "[conversations.open-with-contact] não foi possível ler a conversa pela sessão",
+      err instanceof Error ? err.message : err,
+    );
+    return false;
+  }
+}
+
 export async function POST(req: NextRequest): Promise<Response> {
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
@@ -127,16 +152,27 @@ export async function POST(req: NextRequest): Promise<Response> {
   try {
     const admin = createAdminClient();
     const result = await openSharedContactConversation(admin, authz.organizationId, input);
-    // #3479: a conversa que o clique abriu nasce de quem clicou. Sem isto, em
-    // "Só os seus" o Atendente abre uma conversa que ele não enxerga (dona:
-    // ninguém) — ver o bloco de `assumirConversaSeLivre`.
-    if (authz.via === "session" && authz.actor.type === "user") {
+    // #3479: em "Só os seus" o Atendente abre uma conversa sem dono que ele não
+    // enxerga — ver o bloco de `assumirConversaSeLivre`.
+    //
+    // SÓ ASSUME QUEM NÃO ENXERGA. Quem decide é a própria RLS do Inbox (a mesma
+    // régua da lista, nos quatro modos e com setores): lê a conversa com o
+    // cliente da sessão; veio a linha, não assume. Assumir sem precisar CALAVA
+    // a IA: `fn_conversation_assign` grava `assignee_kind='user'` e
+    // `bot_silenced_until=infinity`. Medido na Macro (18/12): olhar o card de um
+    // lead pelo funil, minutos antes do disparo da campanha, fez a conversa
+    // nascer assumida e a resposta do lead ao modelo ficou sem ninguém.
+    if (
+      authz.via === "session" &&
+      authz.actor.type === "user" &&
+      !(await quemAbriuEnxerga(authz.supabase, result.conversation_id))
+    ) {
       await assumirConversaSeLivre({
         supabase: authz.supabase,
         organizationId: authz.organizationId,
         conversationId: result.conversation_id,
         userId: authz.actor.id,
-        role: authz.actor.role,
+        role: authz.papelDaSessao,
         requestId,
       });
     }
