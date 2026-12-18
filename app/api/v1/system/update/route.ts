@@ -34,11 +34,14 @@ import {
 import { loadAuthUser } from "@/lib/auth/server";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { supportsForcedUpdate } from "@/lib/system/runtime-identity";
 import {
-  runtimeIdentity,
-  newerOfficialRelease,
-  supportsForcedUpdate,
-} from "@/lib/system/runtime-identity";
+  MOTIVO_DISPENSA_ATUALIZAR_AGORA,
+  avaliarElegibilidade,
+  codigoRegistradoNaEspera,
+  identidadeDoServidor,
+} from "@/lib/system/pedido-de-atualizacao";
+import { invalidarAvisoDaAtualizacao } from "@/lib/system/agendamento";
 import { ehVersaoPublicada, isRunStale } from "@/lib/system/update-run";
 import { MOTIVO_FORA_DA_JANELA, textoDoMotivoDeEspera } from "@/lib/system/espera-de-atualizacao";
 
@@ -60,13 +63,6 @@ const MENSAGEM_AGUARDANDO_JANELA =
 
 const MENSAGEM_AGUARDANDO_SEM_USO =
   "A atualização está aguardando o CRM ficar sem uso. O pedido continua de pé — aguardar não o cancela.";
-
-/** O código que o agente registrou em `log_tail` enquanto o pedido espera (#5562). */
-function codigoRegistradoNaEspera(logTail: string | null | undefined): string {
-  const prefixo = "Aguardando: ";
-  if (!logTail || !logTail.startsWith(prefixo)) return "";
-  return logTail.slice(prefixo.length).trim();
-}
 
 /** Espera por uso não fala em janela: a janela pode estar aberta agora. */
 function mensagemDeEspera(logTail: string | null | undefined): string {
@@ -126,9 +122,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     return fail("internal_error", "Não consegui ler o estado da atualização.", 500);
   }
 
-  const identity = runtimeIdentity(version?.runtime_confirmation, version?.agent_last_seen_at);
-  const current =
-    identity.status === "legacy" ? (version?.current_version ?? "") : (identity.base_version ?? "");
+  const { current } = identidadeDoServidor(version);
   const latest = version?.latest_version ?? "";
 
   const corpo = corpoDoPedido.safeParse(await req.json().catch(() => ({})));
@@ -139,34 +133,17 @@ export async function POST(req: NextRequest): Promise<Response> {
   const querForcar = corpo.success && corpo.data.force === true;
   const querVoltar = corpo.success && corpo.data.rollback === true && !querForcar;
 
-  // A customized image must be reconciled, including on rollback: replacing
-  // it with a public tag would silently remove patches. Old kits remain
-  // compatible; modern incomplete observations cannot authorize deployment.
-  if (identity.customized === true) {
-    return fail(
-      "state_conflict",
-      "Esta instalação é personalizada. Concilie as alterações antes de trocar as imagens.",
-      409,
-    );
-  }
-  if (identity.status !== "legacy" && identity.status !== "confirmed") {
-    return fail(
-      "state_conflict",
-      "A execução dos serviços ainda não foi confirmada. Aguarde a próxima verificação do servidor.",
-      409,
-    );
-  }
-  if (
-    !querVoltar &&
-    !querForcar &&
-    (version?.compare_failed ||
-      (identity.status === "confirmed" && newerOfficialRelease(current, latest) !== true))
-  ) {
-    return fail(
-      "state_conflict",
-      "Não há atualização posterior confirmada para esta instalação.",
-      409,
-    );
+  // As regras de elegibilidade (instalação personalizada, identidade não
+  // confirmada, sem versão nova, versão já instalada) vivem em UM helper, o mesmo
+  // do agendamento da atualização — ver `lib/system/pedido-de-atualizacao.ts`.
+  // A volta e a força atravessam as duas últimas: depois de uma falha o checkout
+  // já tinha dado certo, o host reporta a versão ALVO e `current` coincide com
+  // `latest` — exatamente o estado de que o botão existe para sair.
+  const elegibilidade = avaliarElegibilidade(version, {
+    exigeVersaoNova: !querVoltar && !querForcar,
+  });
+  if (!elegibilidade.elegivel) {
+    return fail("state_conflict", elegibilidade.recusa.mensagem, 409);
   }
 
   if (
@@ -279,13 +256,6 @@ export async function POST(req: NextRequest): Promise<Response> {
       : "bash hostgator-setup-kit/update.sh --force";
     alvoDaForca = publicada ? `v${anterior}` : "";
     runAnteriorDaForca = ultimaTentativa?.id ?? "";
-  }
-
-  // Só a força (e a volta) passa por aqui: `latest === current` é exatamente o
-  // estado de falha que o botão existe para sair — o checkout já deu certo, o
-  // host reporta a versão ALVO e ela é a mais recente.
-  if (!querVoltar && !querForcar && (!latest || latest === current)) {
-    return fail("state_conflict", "Você já está na versão mais recente.", 409);
   }
 
   const { data: running } = await db
@@ -440,5 +410,54 @@ export async function POST(req: NextRequest): Promise<Response> {
     actingAsPlatformAdmin: true,
   });
 
+  // D5 — "Atualizar agora" com agendamento pendente dispensa o agendamento: o
+  // pedido já nasceu e rodar o agendado depois seria atualizar duas vezes. É
+  // best-effort e vem DEPOIS do INSERT: a ordem de atualizar já saiu, e uma falha
+  // aqui deixaria no máximo um agendamento que o despacho adiaria sozinho
+  // (`run_in_progress`) até a versão-alvo virar "já instalada".
+  await dispensarAgendamentoPendente(db, user.id);
+
   return ok({ run_id: run.id, to_version: alvo });
+}
+
+async function dispensarAgendamentoPendente(
+  db: ReturnType<typeof createAdminClient>,
+  actorUserId: string,
+): Promise<void> {
+  try {
+    const { data: dispensado, error } = await db
+      .from("system_update_schedules")
+      .update({
+        status: "dismissed",
+        reason: MOTIVO_DISPENSA_ATUALIZAR_AGORA,
+        resolved_at: new Date().toISOString(),
+      })
+      .eq("status", "scheduled")
+      .select("id, scheduled_at, to_version")
+      .maybeSingle();
+    if (error) {
+      logger.warn("[system/update] não consegui dispensar o agendamento pendente", {
+        error: error.message,
+      });
+      return;
+    }
+    if (!dispensado) return;
+    invalidarAvisoDaAtualizacao();
+    await audit({
+      action: "system.update_schedule_dismissed",
+      actorUserId,
+      resourceType: "system_update_schedule",
+      resourceId: dispensado.id,
+      metadata: {
+        reason: MOTIVO_DISPENSA_ATUALIZAR_AGORA,
+        scheduled_at: dispensado.scheduled_at,
+        to_version: dispensado.to_version,
+      },
+      actingAsPlatformAdmin: true,
+    });
+  } catch (err) {
+    logger.warn("[system/update] dispensar o agendamento pendente falhou", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
 }

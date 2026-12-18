@@ -1,5 +1,5 @@
 import { confirmedRuntime } from "@/tests/helpers/runtime-confirmation";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import { audit } from "@/lib/audit";
@@ -11,6 +11,16 @@ vi.mock("@/lib/env", () => ({
   env: { INTERNAL_SECRET: "segredo-de-teste", INTERNAL_CRON_SECRET: "" },
 }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
+// O despacho do agendamento tem testes próprios (`lib/system/agendamento.test.ts`):
+// aqui ele é controlado por caso, para provar COMO o heartbeat o usa.
+const agendamento = vi.hoisted(() => ({
+  despachar: vi.fn(async (): Promise<unknown> => ({ resultado: "nenhum" })),
+  veioDeAgendamento: vi.fn(async () => false),
+}));
+vi.mock("@/lib/system/agendamento", () => ({
+  despacharAgendamentoVencido: agendamento.despachar,
+  runVeioDeAgendamento: agendamento.veioDeAgendamento,
+}));
 vi.mock("@/lib/branding/saida", () => ({
   marcaDaSaida: vi.fn(async () => ({ nome: "Marca Teste" })),
 }));
@@ -701,5 +711,98 @@ describe("POST /api/v1/system/agent — janela perdida (#5562)", () => {
     await POST(req(MISSED));
     const mensagem = vi.mocked(enviarAvisoDeJanelaPerdidaNoWhatsapp).mock.calls[0]?.[1]?.mensagem ?? "";
     expect(mensagem.startsWith("Marca Teste — ")).toBe(true);
+  });
+});
+
+describe("heartbeat — agendamento vencido", () => {
+  const RUN_DO_AGENDAMENTO = {
+    id: RUN_ID,
+    status: "dispatched",
+    to_version: "v1.1.0",
+    force_requested: false,
+  };
+
+  it("chama o despacho com o que o heartbeat acabou de gravar, depois de gravar o estado", async () => {
+    const { POST } = await import("./route");
+    await POST(req({ ...HEARTBEAT, compare_failed: true }));
+    expect(agendamento.despachar).toHaveBeenCalledTimes(1);
+    const [, versao] = agendamento.despachar.mock.calls[0] as unknown as [
+      unknown,
+      Record<string, unknown>,
+    ];
+    expect(versao).toMatchObject({
+      current_version: "1.0.0",
+      latest_version: "1.1.0",
+      compare_failed: true,
+      runtime_confirmation: null,
+    });
+    // O estado foi gravado ANTES: o despacho já enxerga a versão desta batida.
+    expect(updates.some((u) => u.table === "system_version")).toBe(true);
+  });
+
+  it("⭐ o run nasce no despacho e a MESMA resposta já traz update_requested=true", async () => {
+    agendamento.despachar.mockImplementationOnce(async () => {
+      runRow = RUN_DO_AGENDAMENTO; // o que a função SQL acabou de inserir
+      return { resultado: "despachado", run_id: RUN_ID, schedule_id: "ag-1" };
+    });
+    const { POST } = await import("./route");
+    const res = await POST(req(HEARTBEAT));
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toMatchObject({
+      update_requested: true,
+      run_id: RUN_ID,
+      to_version: "v1.1.0",
+      force_requested: false,
+    });
+  });
+
+  it("⭐ o despacho que lança NUNCA vira 500: o heartbeat responde como sem agendamento", async () => {
+    agendamento.despachar.mockRejectedValueOnce(
+      new Error('relation "system_update_schedules" does not exist'),
+    );
+    const { POST } = await import("./route");
+    const res = await POST(req(HEARTBEAT));
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toMatchObject({ update_requested: false, run_id: null });
+  });
+
+  it("despacho adiado não impede o heartbeat de entregar um pedido manual que já existia", async () => {
+    runRow = RUN_DO_AGENDAMENTO;
+    agendamento.despachar.mockResolvedValueOnce({ resultado: "adiado", motivo: "run_in_progress" });
+    const { POST } = await import("./route");
+    const body = (await (await POST(req(HEARTBEAT))).json()).data;
+    expect(body.update_requested).toBe(true);
+  });
+
+  describe("espera por uso (SYSTEM_UPDATE_IDLE_MINUTES)", () => {
+    beforeEach(() => {
+      vi.stubEnv("SYSTEM_UPDATE_IDLE_MINUTES", "30");
+    });
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it("pedido manual: a espera por uso continua valendo (motivo não nulo)", async () => {
+      runRow = RUN_DO_AGENDAMENTO;
+      const { POST } = await import("./route");
+      const body = (await (await POST(req(HEARTBEAT))).json()).data;
+      expect(body.update_requested).toBe(true);
+      expect(typeof body.update_wait_reason).toBe("string");
+      expect(agendamento.veioDeAgendamento).toHaveBeenCalledWith(expect.anything(), RUN_ID);
+    });
+
+    it("⭐ run de origem agendada: update_wait_reason é nulo (D4) e o formato da resposta não muda", async () => {
+      runRow = RUN_DO_AGENDAMENTO;
+      agendamento.veioDeAgendamento.mockResolvedValueOnce(true);
+      const { POST } = await import("./route");
+      const body = (await (await POST(req(HEARTBEAT))).json()).data;
+      expect(body).toEqual({
+        update_requested: true,
+        run_id: RUN_ID,
+        to_version: "v1.1.0",
+        force_requested: false,
+        update_wait_reason: null,
+      });
+    });
   });
 });

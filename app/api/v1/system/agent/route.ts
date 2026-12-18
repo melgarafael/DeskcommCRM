@@ -21,6 +21,7 @@ import { marcaDaSaida } from "@/lib/branding/saida";
 import { CHANGELOG_MAX_BYTES } from "@/lib/system/changelog";
 import { canTransition, type RunStatus } from "@/lib/system/update-run";
 import { logger } from "@/lib/logger";
+import { despacharAgendamentoVencido, runVeioDeAgendamento } from "@/lib/system/agendamento";
 import { runtimeConfirmationSchema, supportsForcedUpdate } from "@/lib/system/runtime-identity";
 import {
   enviarAvisoDeJanelaPerdidaNoWhatsapp,
@@ -322,6 +323,36 @@ export async function POST(req: NextRequest): Promise<Response> {
       return fail("internal_error", "Não consegui gravar o estado.", 500);
     }
 
+    // O agendamento vencido vira run AGORA, antes de o lookup abaixo perguntar "há
+    // pedido?" — assim a MESMA resposta já traz `update_requested=true` e o agente
+    // não espera mais um ciclo. Roda com o que acabou de ser gravado acima (sem
+    // segunda leitura). O agendamento é um recurso opcional: qualquer falha dele
+    // (tabela ausente num clone sem a migration, banco indisponível) é registrada e
+    // o heartbeat segue — NUNCA vira 500 por causa dele.
+    try {
+      const despacho = await despacharAgendamentoVencido(
+        db,
+        {
+          current_version: payload.current_version,
+          latest_version: payload.latest_version,
+          runtime_confirmation: observacao,
+          agent_last_seen_at: recebidoEm,
+          compare_failed: payload.compare_failed,
+        },
+        new Date(recebidoEm),
+      );
+      if (despacho.resultado === "despachado") {
+        logger.info("[system/agent] agendamento vencido despachado", {
+          runId: despacho.run_id,
+          scheduleId: despacho.schedule_id,
+        });
+      }
+    } catch (err) {
+      logger.warn("[system/agent] não consegui despachar o agendamento vencido", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+
     // "Há pedido?" tem UMA fonte de verdade: o run em `dispatched`. O flag
     // `update_requested_at` respondia a mesma pergunta por outro caminho — e
     // como os dois writes do POST /update não são uma transação, bastava o
@@ -391,7 +422,10 @@ export async function POST(req: NextRequest): Promise<Response> {
 
     const minutosDeInatividade = minutosSemUso(process.env.SYSTEM_UPDATE_IDLE_MINUTES);
     let motivoDeEspera: string | null = null;
-    if (run && minutosDeInatividade) {
+    // D4 — o run que nasceu de um agendamento ignora a espera por uso: o dono
+    // escolheu a hora, e esperar "o CRM ficar ocioso" desfaria a escolha. A janela de
+    // manutenção do `.env` segue valendo (ela é do agente, não deste motivo).
+    if (run && minutosDeInatividade && !(await runVeioDeAgendamento(db, run.id))) {
       motivoDeEspera = motivoDeEsperaPorUso(
         new Date(recebidoEm),
         minutosDeInatividade,
