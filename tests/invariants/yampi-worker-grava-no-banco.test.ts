@@ -350,3 +350,193 @@ it("aviso recebido antes da anonimização não recria a pessoa; pedido feito de
   expect(ligado).toEqual([{ contact_id: depois[0]!.id }]);
   expect(await gatilhosDePedido()).toBe(gatilhosAntes + 1);
 });
+
+async function anonimizar(contato: string): Promise<void> {
+  await pool.query("select public.fn_lgpd_cascade_redact_contact($1, $2, gen_random_uuid())", [ORG, contato]);
+}
+
+async function fichasCom(telefone: string, email: string): Promise<string[]> {
+  const { rows } = await pool.query(
+    "select id from contacts where organization_id = $1 and (phone_number = $2 or email = $3)",
+    [ORG, telefone, email],
+  );
+  return rows.map((r) => r.id as string);
+}
+
+async function pedidoYampi(id: string) {
+  const { rows } = await pool.query(
+    "select contact_id, customer_external_id, tracking_code, is_anonymized from orders where organization_id = $1 and external_provider = 'yampi' and external_id = $2",
+    [ORG, id],
+  );
+  return rows;
+}
+
+/** Pessoa com pedido processado e contato criado; devolve o id do contato. */
+async function pessoaComPedido(id: number, telefone: string, email: string) {
+  const pessoa = { id, name: `Pessoa ${id}`, email, phone: { full_number: telefone.slice(1) } };
+  expect(
+    await processYampiEvent(await aviso("order.created", "yampi.order_created", pedidoDe(id, pessoa))),
+  ).toMatchObject({ status: "ok", detail: "pedido_gravado" });
+  const fichas = await fichasCom(telefone, email);
+  expect(fichas).toHaveLength(1);
+  return { pessoa, contato: fichas[0]! };
+}
+
+type ConsultaDoBanco = { table: string; mode: string; cols: string; execute(): Promise<unknown> };
+
+/**
+ * Roda `fn` com a anonimização de `contato` disparada NO MEIO do processamento:
+ * antes ou depois da primeira consulta que `quando` escolher.
+ */
+async function comAnonimizacaoNoMeio<T>(
+  contato: string,
+  quando: (q: ConsultaDoBanco) => boolean,
+  momento: "antes" | "depois",
+  fn: () => Promise<T>,
+): Promise<T> {
+  let feito = false;
+  const base = db.client as unknown as { from(t: string): ConsultaDoBanco };
+  const cliente = {
+    ...(db.client as object),
+    from(tabela: string) {
+      const q = base.from(tabela);
+      const executar = q.execute.bind(q);
+      q.execute = async () => {
+        if (feito || !quando(q)) return executar();
+        feito = true;
+        if (momento === "antes") await anonimizar(contato);
+        const resultado = await executar();
+        if (momento === "depois") await anonimizar(contato);
+        return resultado;
+      };
+      return q;
+    },
+  };
+  vi.mocked(createAdminClient).mockReturnValue(cliente as never);
+  try {
+    const resultado = await fn();
+    expect(feito).toBe(true);
+    return resultado;
+  } finally {
+    vi.mocked(createAdminClient).mockReturnValue(db.client as never);
+  }
+}
+
+it("pedido suprimido fica marcado: status e pagamento recusado posteriores não recriam a pessoa", async () => {
+  const { pessoa, contato } = await pessoaComPedido(9801, "+5511922221111", "pessoa.9801@exemplo.com");
+  // Recebido antes da anonimização, com o relógio da loja adiantado.
+  const antigo = await aviso(
+    "order.created",
+    "yampi.order_created",
+    pedidoDe(9802, pessoa, { resource: { created_at: { date: "2099-01-01 10:00:00" } } }),
+  );
+  await anonimizar(contato);
+  expect(await processYampiEvent(antigo)).toMatchObject({ status: "ok" });
+  const gatilhosAntes = await gatilhosDePedido();
+
+  const status = await processYampiEvent(
+    await aviso(
+      "order.status.updated",
+      "yampi.order_status_updated",
+      pedidoDe(9802, pessoa, { resource: { status: { data: { alias: "shipped" } }, track_code: "BR9802SP" } }),
+    ),
+  );
+  const recusado = await processYampiEvent(
+    await aviso("transaction.payment.refused", "yampi.transaction_payment_refused", {
+      event: "transaction.payment.refused",
+      resource: { id: 9803, order_id: 9802, amount: 10, error_message: "Recusado", customer: { data: pessoa } },
+    }),
+  );
+  expect([status, recusado]).toMatchObject([{ status: "ok" }, { status: "ok" }]);
+  expect(db.errors).toEqual([]);
+  expect(await fichasCom("+5511922221111", "pessoa.9801@exemplo.com")).toEqual([]);
+  expect(await gatilhosDePedido()).toBe(gatilhosAntes);
+  expect(await pedidoYampi("9802")).toEqual([
+    { contact_id: null, customer_external_id: null, tracking_code: null, is_anonymized: true },
+  ]);
+});
+
+it("aviso de pedido criado antes da anonimização, nunca gravado, não recria a pessoa", async () => {
+  const { pessoa, contato } = await pessoaComPedido(9901, "+5511911110000", "pessoa.9901@exemplo.com");
+  await anonimizar(contato);
+  const gatilhosAntes = await gatilhosDePedido();
+
+  const status = await processYampiEvent(
+    await aviso(
+      "order.status.updated",
+      "yampi.order_status_updated",
+      pedidoDe(9902, pessoa, {
+        resource: { status: { data: { alias: "paid" } }, created_at: { date: "2020-01-01 10:00:00" } },
+      }),
+    ),
+  );
+  const recusado = await processYampiEvent(
+    await aviso("transaction.payment.refused", "yampi.transaction_payment_refused", {
+      event: "transaction.payment.refused",
+      resource: { id: 9904, order_id: 9903, amount: 10, error_message: "Recusado", customer: { data: pessoa } },
+    }),
+  );
+  expect([status, recusado]).toMatchObject([{ status: "ok" }, { status: "ok" }]);
+  expect(db.errors).toEqual([]);
+  expect(await fichasCom("+5511911110000", "pessoa.9901@exemplo.com")).toEqual([]);
+  expect(await gatilhosDePedido()).toBe(gatilhosAntes);
+  expect(await pedidoYampi("9902")).toEqual([
+    { contact_id: null, customer_external_id: null, tracking_code: null, is_anonymized: true },
+  ]);
+});
+
+it("anonimização logo depois da leitura do pedido: não cria contato", async () => {
+  const { pessoa, contato } = await pessoaComPedido(9501, "+5511933332222", "pessoa.9501@exemplo.com");
+  const novo = await aviso("order.created", "yampi.order_created", pedidoDe(9502, pessoa));
+  const gatilhosAntes = await gatilhosDePedido();
+  const res = await comAnonimizacaoNoMeio(
+    contato,
+    (q) => q.table === "orders" && q.mode === "select",
+    "depois",
+    () => processYampiEvent(novo),
+  );
+  expect(res).toMatchObject({ status: "ok" });
+  expect(await fichasCom("+5511933332222", "pessoa.9501@exemplo.com")).toEqual([]);
+  expect(await gatilhosDePedido()).toBe(gatilhosAntes);
+  expect(await pedidoYampi("9502")).toEqual([
+    { contact_id: null, customer_external_id: null, tracking_code: null, is_anonymized: true },
+  ]);
+});
+
+it("anonimização depois de achar o contato e antes de gravar: o pedido nasce sem ele", async () => {
+  const { pessoa, contato } = await pessoaComPedido(9701, "+5511955556666", "pessoa.9701@exemplo.com");
+  const novo = await aviso("order.created", "yampi.order_created", pedidoDe(9702, pessoa));
+  const gatilhosAntes = await gatilhosDePedido();
+  const res = await comAnonimizacaoNoMeio(
+    contato,
+    (q) => q.table === "contacts" && q.mode === "select" && q.cols.includes("is_merged_into"),
+    "depois",
+    () => processYampiEvent(novo),
+  );
+  expect(res).toMatchObject({ status: "ok" });
+  expect(await gatilhosDePedido()).toBe(gatilhosAntes);
+  expect(await pedidoYampi("9702")).toEqual([
+    { contact_id: null, customer_external_id: null, tracking_code: null, is_anonymized: true },
+  ]);
+});
+
+it("anonimização no instante da escrita: a atualização não devolve os campos pessoais", async () => {
+  const { pessoa, contato } = await pessoaComPedido(9601, "+5511977778888", "pessoa.9601@exemplo.com");
+  const status = await aviso(
+    "order.status.updated",
+    "yampi.order_status_updated",
+    pedidoDe(9601, pessoa, { resource: { status: { data: { alias: "shipped" } }, track_code: "BR9601SP" } }),
+  );
+  const gatilhosAntes = await gatilhosDePedido();
+  const res = await comAnonimizacaoNoMeio(
+    contato,
+    (q) => q.table === "orders" && ["update", "upsert"].includes(q.mode),
+    "antes",
+    () => processYampiEvent(status),
+  );
+  expect(res).toMatchObject({ status: "ok" });
+  expect(await gatilhosDePedido()).toBe(gatilhosAntes);
+  expect(await pedidoYampi("9601")).toEqual([
+    { contact_id: null, customer_external_id: null, tracking_code: null, is_anonymized: true },
+  ]);
+});

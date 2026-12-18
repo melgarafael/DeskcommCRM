@@ -9,7 +9,6 @@
  *     recuperar carrinho abandonado e atualizar etapa/rastreio no WhatsApp.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { TablesInsert } from "@/lib/database.types";
 import { encontrarOuCriarContato } from "@/lib/contacts/encontrar-ou-criar";
 import type { EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
 import { moduloLigado } from "@/lib/instalacao/modulos";
@@ -38,8 +37,6 @@ export const EVENTOS_YAMPI = [
   "yampi.transaction_payment_refused",
   "yampi.cart_abandoned",
 ] as const;
-
-const CHAVE_NATURAL = "organization_id,external_provider,external_id";
 
 const POSTO_DO_STATUS: Record<YampiOrderStatus, number> = {
   pending: 0,
@@ -144,6 +141,7 @@ interface PedidoGravado {
   contact_id: string | null;
   status: string;
   tracking_code: string | null;
+  ordered_at: string | null;
   is_anonymized: boolean | null;
 }
 
@@ -155,7 +153,7 @@ async function pedidoGravado(
 ): Promise<{ pedido: PedidoGravado | null; erro?: string }> {
   const { data, error } = await admin
     .from("orders")
-    .select("contact_id, status, tracking_code, is_anonymized")
+    .select("contact_id, status, tracking_code, ordered_at, is_anonymized")
     .eq("organization_id", organizationId)
     .eq("external_provider", YAMPI_PROVIDER)
     .eq("external_id", externalId)
@@ -214,29 +212,39 @@ async function corpoDoAviso(
 }
 
 /**
- * O aviso chegou ANTES de alguma anonimização da organização? A cascata da
- * LGPD apaga o id da Yampi, o telefone e o e-mail do contato, então um aviso
- * antigo (reentrega, replay, fila atrasada) não acha mais a ficha e criaria
- * um contato NOVO com os dados da pessoa. Depois da cascata não há como saber
- * de quem era o aviso: a régua vale para a organização inteira e falha
- * fechada — sem hora de chegada, qualquer anonimização conta.
+ * Houve anonimização na organização DEPOIS de `referencia`? A cascata da LGPD
+ * apaga o id da Yampi, o telefone e o e-mail do contato, então um aviso antigo
+ * (reentrega, replay, fila atrasada) ou o aviso de um pedido feito antes da
+ * anonimização não acha mais a ficha e criaria um contato NOVO com os dados da
+ * pessoa. Depois da cascata não há como saber de quem era o aviso: a régua
+ * vale para a organização inteira e falha fechada — sem referência, qualquer
+ * anonimização conta.
  * ponytail: régua por organização; um aviso antigo de outro cliente também
  * fica sem contato. Afinar exige guardar o que a cascata apaga (supressão).
  */
-async function avisoAnteriorAAnonimizacao(
+async function anonimizacaoDepoisDe(
   admin: SupabaseClient,
   organizationId: string,
-  recebidoEm: string | null,
+  referencia: string | null,
 ): Promise<{ anterior: boolean; erro?: string }> {
   let consulta = admin
     .from("contacts")
     .select("id")
     .eq("organization_id", organizationId)
     .eq("is_anonymized", true);
-  if (recebidoEm) consulta = consulta.gte("anonymized_at", recebidoEm);
+  if (referencia) consulta = consulta.gte("anonymized_at", referencia);
   const { data, error } = await consulta.limit(1).maybeSingle();
   if (error) return { anterior: true, erro: error.message };
   return { anterior: Boolean(data) };
+}
+
+/**
+ * A referência de um aviso de pedido: a MAIS ANTIGA entre a chegada do aviso e
+ * a criação do pedido. `null` (falha fechada) quando uma das duas é desconhecida.
+ */
+function referenciaDoAviso(recebidoEm: string | null, criadoEm: string | null): string | null {
+  if (!recebidoEm || !criadoEm) return null;
+  return Date.parse(criadoEm) < Date.parse(recebidoEm) ? criadoEm : recebidoEm;
 }
 
 export async function processYampiEvent(row: EventRow): Promise<HandlerResult> {
@@ -257,14 +265,7 @@ export async function processYampiEvent(row: EventRow): Promise<HandlerResult> {
     return { consumer_key, status: "skipped", detail: "corpo_do_aviso_indisponivel" };
   }
   const body = aviso.corpo;
-  const anonimizacao = await avisoAnteriorAAnonimizacao(
-    admin,
-    row.organization_id,
-    aviso.recebidoEm ?? null,
-  );
-  if (anonimizacao.erro) {
-    return { consumer_key, status: "error", detail: anonimizacao.erro };
-  }
+  const recebidoEm = aviso.recebidoEm ?? null;
 
   if (row.event_type === "yampi.transaction_payment_refused") {
     const refused = parseYampiPaymentRefused(body);
@@ -273,19 +274,31 @@ export async function processYampiEvent(row: EventRow): Promise<HandlerResult> {
     }
     // Mesma régua do pedido: o titular anonimizado não ganha contato novo nem
     // mensagem de cobrança.
+    let criadoEm: string | null = null;
     if (refused.orderExternalId) {
       const lido = await pedidoGravado(admin, row.organization_id, refused.orderExternalId);
       if (lido.erro) return { consumer_key, status: "error", detail: lido.erro };
       if (lido.pedido?.is_anonymized === true) {
         return { consumer_key, status: "ok", detail: "pagamento_recusado_titular_anonimizado" };
       }
+      criadoEm = lido.pedido?.ordered_at ?? null;
     }
-    if (anonimizacao.anterior) {
+    // Pedido que ainda não está gravado não tem data de criação: falha fechada.
+    const referencia = referenciaDoAviso(recebidoEm, criadoEm);
+    const antes = await anonimizacaoDepoisDe(admin, row.organization_id, referencia);
+    if (antes.erro) return { consumer_key, status: "error", detail: antes.erro };
+    if (antes.anterior) {
       return { consumer_key, status: "ok", detail: "aviso_anterior_a_anonimizacao" };
     }
     const contato = await resolveOrCreateYampiContact(admin, row.organization_id, refused.customer);
     if (contato.anonimizado) {
       return { consumer_key, status: "ok", detail: "pagamento_recusado_titular_anonimizado" };
+    }
+    // De novo, logo antes da cobrança: a anonimização pode ter corrido no meio.
+    const depois = await anonimizacaoDepoisDe(admin, row.organization_id, referencia);
+    if (depois.erro) return { consumer_key, status: "error", detail: depois.erro };
+    if (depois.anterior) {
+      return { consumer_key, status: "ok", detail: "aviso_anterior_a_anonimizacao" };
     }
     const contactId = contato.id;
     await emitCrmTrigger(admin, row.organization_id, "order.payment_refused", contactId, {
@@ -312,7 +325,9 @@ export async function processYampiEvent(row: EventRow): Promise<HandlerResult> {
     if (!cart) {
       return { consumer_key, status: "skipped", detail: "carrinho_sem_id" };
     }
-    if (anonimizacao.anterior) {
+    const antes = await anonimizacaoDepoisDe(admin, row.organization_id, recebidoEm);
+    if (antes.erro) return { consumer_key, status: "error", detail: antes.erro };
+    if (antes.anterior) {
       return { consumer_key, status: "ok", detail: "aviso_anterior_a_anonimizacao" };
     }
     const { id: contactId } = await resolveOrCreateYampiContact(
@@ -320,6 +335,11 @@ export async function processYampiEvent(row: EventRow): Promise<HandlerResult> {
       row.organization_id,
       cart.customer,
     );
+    const depois = await anonimizacaoDepoisDe(admin, row.organization_id, recebidoEm);
+    if (depois.erro) return { consumer_key, status: "error", detail: depois.erro };
+    if (depois.anterior) {
+      return { consumer_key, status: "ok", detail: "aviso_anterior_a_anonimizacao" };
+    }
     await emitCrmTrigger(admin, row.organization_id, "cart.abandoned", contactId, {
       provider: YAMPI_PROVIDER,
       cart_id: cart.cartExternalId,
@@ -349,44 +369,107 @@ export async function processYampiEvent(row: EventRow): Promise<HandlerResult> {
   }
   const previous = lido.pedido;
 
-  const contato: ContatoDoAviso =
-    previous?.is_anonymized === true || anonimizacao.anterior
-      ? { id: null, anonimizado: true }
-      : await resolveOrCreateYampiContact(admin, row.organization_id, order.customer);
-  const semDadosPessoais = contato.anonimizado;
+  // Criação do pedido: a gravada; senão a da Yampi; senão, no `order.created`,
+  // a própria chegada. Evento de pedido que nunca foi visto e sem data de
+  // criação fica sem referência: falha fechada.
+  const criadoEm =
+    previous?.ordered_at ??
+    order.createdAtRemote ??
+    (row.event_type === "yampi.order_created" ? recebidoEm : null);
+  const referencia = referenciaDoAviso(recebidoEm, criadoEm);
+
+  let semDadosPessoais = previous?.is_anonymized === true;
+  let contato: ContatoDoAviso = { id: null, anonimizado: semDadosPessoais };
+  if (!semDadosPessoais) {
+    // Conferida logo antes de resolver (e talvez criar) o contato.
+    const antes = await anonimizacaoDepoisDe(admin, row.organization_id, referencia);
+    if (antes.erro) return { consumer_key, status: "error", detail: antes.erro };
+    semDadosPessoais = antes.anterior;
+  }
+  if (!semDadosPessoais) {
+    contato = await resolveOrCreateYampiContact(admin, row.organization_id, order.customer);
+    semDadosPessoais = contato.anonimizado;
+  }
+  if (!semDadosPessoais) {
+    // E de novo logo antes de gravar: a anonimização pode ter corrido no meio.
+    const depois = await anonimizacaoDepoisDe(admin, row.organization_id, referencia);
+    if (depois.erro) return { consumer_key, status: "error", detail: depois.erro };
+    semDadosPessoais = depois.anterior;
+  }
 
   const finalContactId = contato.id ?? previous?.contact_id ?? null;
   const finalStatus = statusSemVoltar(previous?.status ?? null, order.status);
   const finalTrackingCode = order.trackingCode ?? previous?.tracking_code ?? null;
 
-  // Mesma régua do worker da Loja Integrada: reentrega depois da anonimização
-  // atualiza o operacional (status, total), mas contato, id do cliente,
-  // `payload` e `tracking_code` nem entram no upsert — o que a cascata gravou
-  // fica, e pedido novo nasce com eles nulos.
-  const linha: TablesInsert<"orders"> = {
-    organization_id: row.organization_id,
-    external_id: order.externalId,
-    external_provider: YAMPI_PROVIDER,
+  // Mesma régua do worker da Loja Integrada: depois da anonimização o
+  // operacional (status, total) continua sendo atualizado, mas contato, id do
+  // cliente, `payload` e `tracking_code` não entram na escrita.
+  const operacional = {
     status: finalStatus,
     total_cents: order.totalCents,
     currency: order.currency,
     payment_method: order.paymentMethod,
     fulfillment_status: order.fulfillmentStatus,
-    ordered_at: order.orderedAt,
+    // A criação é a referência da régua acima: não é trocada por "agora" quando
+    // um aviso posterior vem sem `created_at`.
+    ordered_at: order.createdAtRemote ?? criadoEm ?? order.orderedAt,
     updated_at_remote: order.updatedAtRemote,
     updated_at: new Date().toISOString(),
   };
-  if (!semDadosPessoais) {
-    linha.customer_external_id = order.customer.externalId;
-    linha.contact_id = finalContactId;
-    linha.payload = order.payload ?? {};
-    linha.tracking_code = finalTrackingCode;
+  const pessoal = {
+    customer_external_id: order.customer.externalId,
+    contact_id: finalContactId,
+    payload: order.payload ?? {},
+    tracking_code: finalTrackingCode,
+  };
+  // A supressão fica GRAVADA no pedido sem contato vivo: os próximos avisos do
+  // mesmo pedido batem no portão de `is_anonymized` lá em cima. Pedido ligado
+  // a outro contato vivo não é marcado.
+  const suprimir: { is_anonymized?: boolean } =
+    semDadosPessoais && !previous?.contact_id ? { is_anonymized: true } : {};
+
+  let escrita: { error: { message: string } | null };
+  if (!previous) {
+    // Insert, nunca upsert: um pedido gravado (e anonimizado) entre a leitura
+    // e aqui dá 23505, e o dreno reprocessa pelo caminho do update.
+    escrita = await admin.from("orders").insert({
+      organization_id: row.organization_id,
+      external_provider: YAMPI_PROVIDER,
+      external_id: order.externalId,
+      ...operacional,
+      ...(semDadosPessoais ? suprimir : pessoal),
+    });
+  } else if (semDadosPessoais) {
+    escrita = await admin
+      .from("orders")
+      .update({ ...operacional, ...suprimir })
+      .eq("organization_id", row.organization_id)
+      .eq("external_provider", YAMPI_PROVIDER)
+      .eq("external_id", order.externalId);
+  } else {
+    // Colunas pessoais só voltam numa linha que continua NÃO anonimizada.
+    const { data: gravadas, error } = await admin
+      .from("orders")
+      .update({ ...operacional, ...pessoal })
+      .eq("organization_id", row.organization_id)
+      .eq("external_provider", YAMPI_PROVIDER)
+      .eq("external_id", order.externalId)
+      .eq("is_anonymized", false)
+      .select("id");
+    escrita = { error };
+    if (!error && (gravadas ?? []).length === 0) {
+      semDadosPessoais = true;
+      escrita = await admin
+        .from("orders")
+        .update(operacional)
+        .eq("organization_id", row.organization_id)
+        .eq("external_provider", YAMPI_PROVIDER)
+        .eq("external_id", order.externalId);
+    }
   }
 
-  const { error: upsertErr } = await admin.from("orders").upsert(linha, { onConflict: CHAVE_NATURAL });
-
-  if (upsertErr) {
-    return { consumer_key, status: "error", detail: upsertErr.message };
+  if (escrita.error) {
+    return { consumer_key, status: "error", detail: escrita.error.message };
   }
 
   if (semDadosPessoais) {

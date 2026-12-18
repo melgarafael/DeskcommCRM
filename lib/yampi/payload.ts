@@ -43,6 +43,8 @@ export interface YampiParsedOrder {
   currency: string;
   orderedAt: string;
   updatedAtRemote: string | null;
+  /** `created_at` da Yampi; `null` quando não veio (o `orderedAt` cai em "agora"). */
+  createdAtRemote: string | null;
   payload: Json;
 }
 
@@ -337,6 +339,7 @@ export function parseYampiOrder(
     totalCents: toCents(resource.value_total ?? resource.total ?? resource.amount),
     currency: currency && currency.length === 3 ? currency : "BRL",
     orderedAt: parseYampiDate(resource.created_at, nowIso),
+    createdAtRemote: parseYampiDate(resource.created_at, "") || null,
     updatedAtRemote: resource.updated_at ? parseYampiDate(resource.updated_at, nowIso) : null,
     payload: yampiOrderPayloadWithoutPii(resource, {
       orderNumber,
