@@ -51,6 +51,7 @@ import { EditorDeAtalhos } from "./_atalhos-do-card";
 import { useMoedaDaOrgAtiva } from "@/hooks/auth/AuthProvider";
 import { MOEDA_PADRAO } from "@/lib/money";
 import {
+  aplicarIaPodeLer,
   camposDoFunilPatchSchema,
   customFieldSchema,
   MAX_CAMPOS_DO_NEGOCIO,
@@ -2012,10 +2013,7 @@ function PipelineEditor({
                     checked={f.ia_pode_ler === true}
                     onChange={(ev) => {
                       const next = [...fields];
-                      const { ia_pode_ler: _apagada, ...semOpcao } = f;
-                      next[i] = ev.target.checked
-                        ? { ...f, ia_pode_ler: true }
-                        : (semOpcao as CustomFieldDef);
+                      next[i] = aplicarIaPodeLer(f, ev.target.checked);
                       setFields(next);
                     }}
                   />
@@ -2024,6 +2022,69 @@ function PipelineEditor({
                 <p className="text-xs text-muted-foreground">
                   {t(
                     "Ligado, o valor deste campo pode chegar ao assistente de IA: no follow-up escrito por IA e na leitura que o agente faz do negócio. Desligado, o valor fica só no card. Desligado por padrão.",
+                  )}
+                </p>
+              </div>
+            )}
+            {/* ── A IA PREENCHE ESTE CAMPO (issue #5317) ─────────────────────
+                A OPÇÃO que a issue pede: por campo do NEGÓCIO, ao lado de
+                "A IA pode ler". Ligada, o campo entra no turno como ALVO — a
+                descrição da ferramenta declara a chave e o `system` recebe o
+                gatilho, MAS SÓ quando a versão publicada já traz
+                `crm_update_lead` (#5456, item 3): a caixa não acrescenta
+                ferramenta de escrita ao agente, e a tela avisa isso. Mesma
+                disciplina das irmãs: desmarcar APAGA as chaves (`ia_preenche`
+                e a orientação), porque ausência é o desmarcado; funil que
+                ninguém tocou continua idêntico ao de antes. Só campo do
+                NEGÓCIO (é o `crm_leads.custom_fields` que o agente grava) e
+                fora dos tipos que a régua do servidor recusa (`file`,
+                `currency`). */}
+            {escopoDoCampo(f) === "negocio" && f.type !== "file" && f.type !== "currency" && (
+              <div className="space-y-1 lg:col-span-4">
+                <label className="flex items-center gap-1 text-xs">
+                  <input
+                    type="checkbox"
+                    aria-label={`${t("A IA preenche este campo")} — ${f.label || i + 1}`}
+                    checked={f.ia_preenche === true}
+                    onChange={(ev) => {
+                      const next = [...fields];
+                      const {
+                        ia_preenche: _apagada,
+                        ia_preenche_quando: _orientacao,
+                        ...semOpcao
+                      } = f;
+                      next[i] = ev.target.checked
+                        ? { ...f, ia_preenche: true, ia_pode_ler: true }
+                        : (semOpcao as CustomFieldDef);
+                      setFields(next);
+                    }}
+                  />
+                  {t("A IA preenche este campo")}
+                </label>
+                {f.ia_preenche === true && (
+                  <input
+                    className="w-full rounded-md border px-2 py-1 text-xs"
+                    aria-label={`${t("Quando e como preencher")} — ${f.label || i + 1}`}
+                    placeholder={t("Ex.: quando o cliente disser o bairro da obra")}
+                    value={f.ia_preenche_quando ?? ""}
+                    onChange={(ev) => {
+                      const next = [...fields];
+                      const texto = ev.target.value;
+                      next[i] = texto.trim()
+                        ? { ...f, ia_preenche_quando: texto }
+                        : { ...f, ia_preenche_quando: undefined };
+                      setFields(next);
+                    }}
+                  />
+                )}
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    "Ligado, o assistente recebe a instrução de gravar neste campo o que o cliente contar na conversa. Ele vê a chave, o tipo, as opções e o valor atual — inclusive quando o campo está vazio — e é orientado a não sobrescrever o que uma pessoa da equipe escreveu; essa regra é instrução ao modelo, não uma trava no banco. Desligado por padrão.",
+                  )}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    "Só tem efeito quando a versão publicada do agente já traz a ferramenta crm_update_lead; esta opção não acrescenta ferramenta ao agente.",
                   )}
                 </p>
               </div>
