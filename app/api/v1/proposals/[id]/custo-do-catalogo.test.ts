@@ -147,10 +147,20 @@ describe("GET /api/v1/proposals/[id] — custo do catálogo para a margem", () =
     expect(itens[2]?.custo_catalogo_cents).toBeNull();
   });
 
+  it("gestor recebe o MOTIVO da outra moeda, para a margem dizer por que o item ficou fora", async () => {
+    autenticar("session", "manager");
+    const itens = await ler();
+    // Com custo, sem custo, em dólar, à mão: só o terceiro está em outra moeda.
+    expect(itens.map((it) => it.custo_catalogo_outra_moeda)).toEqual([false, false, true, false]);
+    // O custo em dólar não viaja: o motivo é um booleano, nunca o valor.
+    expect(JSON.stringify(itens)).not.toContain("900");
+  });
+
   it.each(["viewer", "agent"])("sessão %s não recebe a chave nem pede a coluna de custo", async (papel) => {
     autenticar("session", papel);
     const itens = await ler();
     for (const it of itens) expect(it).not.toHaveProperty("custo_catalogo_cents");
+    for (const it of itens) expect(it).not.toHaveProperty("custo_catalogo_outra_moeda");
     expect(estado.colunasDoCatalogo.join(" ")).not.toContain("custo");
     expect(estado.colunasDoServico).toEqual([]);
   });
@@ -159,6 +169,7 @@ describe("GET /api/v1/proposals/[id] — custo do catálogo para a margem", () =
     autenticar("token");
     const itens = await ler();
     for (const it of itens) expect(it).not.toHaveProperty("custo_catalogo_cents");
+    for (const it of itens) expect(it).not.toHaveProperty("custo_catalogo_outra_moeda");
     expect(estado.colunasDoCatalogo.join(" ")).not.toContain("custo");
     expect(JSON.stringify(itens)).not.toContain("6113");
   });

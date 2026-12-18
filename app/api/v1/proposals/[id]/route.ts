@@ -75,11 +75,14 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
   // pelo servidor: a sessão não tem SELECT na coluna (migration 9764). Token de
   // servidor não recebe a chave: a rota de produtos exige token admin para
   // devolver custo, e esta aceita qualquer token de leitura. Produto em outra
-  // moeda conta como custo desconhecido (D11 — nunca converte).
+  // moeda conta como custo desconhecido (D11 — nunca converte); o booleano
+  // `custo_catalogo_outra_moeda` diz só o MOTIVO, para a margem não chamar de
+  // "sem custo" o que está em outra moeda. O valor estrangeiro não viaja.
   const podeVerCusto = authz.via === "session" && roleAtLeast(authz.papelDaSessao, "manager");
   const idsDeProduto = [...new Set((itens ?? []).map((it) => it.product_id).filter((pid): pid is string => pid !== null))];
   const precoAtualPorProduto = new Map<string, number>();
   const custoPorProduto = new Map<string, number | null>();
+  const produtosEmOutraMoeda = new Set<string>();
   if (idsDeProduto.length > 0) {
     const { data: produtos } = await supabase
       .from("catalog_products")
@@ -90,14 +93,20 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
     if (podeVerCusto && !custos) return fail("internal_error", t("Falha ao carregar os itens."), 500, { requestId });
     for (const p of (produtos ?? []) as Array<{ id: string; preco_cents: number; moeda: string }>) {
       precoAtualPorProduto.set(p.id, p.preco_cents);
-      if (custos) custoPorProduto.set(p.id, p.moeda === proposta.moeda ? (custos.get(p.id) ?? null) : null);
+      if (custos) {
+        custoPorProduto.set(p.id, p.moeda === proposta.moeda ? (custos.get(p.id) ?? null) : null);
+        if (p.moeda !== proposta.moeda) produtosEmOutraMoeda.add(p.id);
+      }
     }
   }
   const itensComDrift = (itens ?? []).map((it) => ({
     ...it,
     preco_catalogo_atual_cents: it.product_id ? (precoAtualPorProduto.get(it.product_id) ?? null) : null,
     ...(podeVerCusto
-      ? { custo_catalogo_cents: it.product_id ? (custoPorProduto.get(it.product_id) ?? null) : null }
+      ? {
+          custo_catalogo_cents: it.product_id ? (custoPorProduto.get(it.product_id) ?? null) : null,
+          custo_catalogo_outra_moeda: it.product_id !== null && produtosEmOutraMoeda.has(it.product_id),
+        }
       : {}),
   }));
 
