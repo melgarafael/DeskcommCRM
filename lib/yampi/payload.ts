@@ -361,8 +361,9 @@ export function yampiOrderPayloadWithoutPii(
   if (id) out.id = id;
   if (extras.orderNumber) out.number = extras.orderNumber;
   if (extras.statusAlias) out.status_alias = extras.statusAlias;
-  // O rastreio NÃO entra: ele mora só na coluna `tracking_code`, que a supressão
-  // e a cascata da LGPD zeram. No `payload`, sobreviveria às duas.
+  // O rastreio NÃO entra: ele mora só na coluna `tracking_code`, que o pedido
+  // suprimido não recebe e que `trg_lgpd_pedido_anonimizado_sem_rastreio`
+  // (migration 9762) zera em todo pedido anonimizado.
   out.is_pix_pending = extras.isPixPending;
   return out;
 }

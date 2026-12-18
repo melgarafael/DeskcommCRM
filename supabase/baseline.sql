@@ -97546,7 +97546,7 @@ create unique index if not exists uniq_webhook_events_log_yampi
 -- Espelho de supabase/migrations/20261218215800_9762_marca_de_apagamento_email_e_data.sql.
 -- Cria função: fica ANTES da VARREDURA anon. Redefine `fn_lgpd_guardar_marca_de_apagamento`,
 -- que tem de ser a ÚLTIMA definição dela no arquivo.
--- manifest: **A marca de apagamento passa a cobrir o e-mail e a responder "desde quando".** `lgpd_marcas_de_apagamento` ganha `marca_email` (HMAC com sal próprio por linha, do `email_normalized` da ficha), a restrição `alguma_marca` passa a aceitá-la (troca num bloco `do`), e a data de cada marca fica arredondada para o fim do dia em UTC (a coluna, o padrão e as linhas já gravadas). O telefone da marca é gravado e comparado na forma brasileira canônica (`fn_lgpd_telefone_da_marca`: número de 10 ou 11 dígitos sem `+` ganha o 55, celular antigo ganha o nono dígito). Três funções novas, só do servidor: `fn_lgpd_titular_apagado_desde` (houve apagamento, depois da referência, de quem tem este telefone ou este e-mail?), `fn_lgpd_criar_contato_fora_da_marca` (confere e cria o contato numa só transação) e `fn_yampi_gravar_pedido` (confere e grava o pedido da Yampi, na forma pessoal ou na suprimida, sob a trava do contato e a da organização). Todas tomam a trava consultiva da organização em modo compartilhado; a virada de `is_anonymized` a toma em modo exclusivo, num gatilho BEFORE, antes de gravar a marca. Funções novas revogadas de `public`, `anon` e `authenticated`. Idempotente; espelho no apêndice do `supabase/baseline.sql`, antes da VARREDURA anon. Prova em `tests/invariants/lgpd-marca-de-apagamento.test.ts` e `tests/invariants/yampi-worker-grava-no-banco.test.ts`.
+-- manifest: **A marca de apagamento passa a cobrir o e-mail e a responder "desde quando".** `lgpd_marcas_de_apagamento` ganha `marca_email` (HMAC com sal próprio por linha, do `email_normalized` da ficha), a restrição `alguma_marca` passa a aceitá-la (troca num bloco `do`), e a data de cada marca fica arredondada para o fim do dia em UTC (a coluna, o padrão e as linhas já gravadas). O telefone da marca é gravado e comparado na forma brasileira canônica (`fn_lgpd_telefone_da_marca`: número de 10 ou 11 dígitos sem `+` ganha o 55, celular antigo ganha o nono dígito). Três funções novas, só do servidor: `fn_lgpd_titular_apagado_desde` (houve apagamento, depois da referência, de quem tem este telefone ou este e-mail?), `fn_lgpd_criar_contato_fora_da_marca` (confere e cria o contato numa só transação) e `fn_yampi_gravar_pedido` (confere e grava o pedido da Yampi, na forma pessoal ou na suprimida, sob a trava do contato e a da organização). Todas tomam a trava consultiva da organização em modo compartilhado; a virada de `is_anonymized` a toma em modo exclusivo, num gatilho BEFORE, antes de gravar a marca. Funções novas revogadas de `public`, `anon` e `authenticated`. Idempotente; espelho no apêndice do `supabase/baseline.sql`, antes da VARREDURA anon. Pedido anonimizado deixa de guardar rastreio (`tracking_code` e as chaves `tracking_code`/`tracking_url` do `payload`): gatilho no estado em `orders` e uma passada idempotente nos já anonimizados. Prova em `tests/invariants/lgpd-marca-de-apagamento.test.ts` e `tests/invariants/yampi-worker-grava-no-banco.test.ts`.
 --
 -- A data arredondada: comparar a marca com a data de um aviso pede só o dia.
 -- Com a hora exata, a marca era a mesma do `anonymized_at` da ficha. O
@@ -97832,6 +97832,34 @@ begin
 end $$;
 revoke execute on function public.fn_yampi_gravar_pedido(uuid, text, timestamptz, text, text, uuid, jsonb, jsonb) from public, anon, authenticated;
 grant execute on function public.fn_yampi_gravar_pedido(uuid, text, timestamptz, text, text, uuid, jsonb, jsonb) to service_role;
+
+-- Pedido anonimizado não guarda rastreio. A cascata (passo 6) tira do pedido o
+-- contato, o id do cliente e as chaves de pessoa do `payload`, mas deixava o
+-- `tracking_code` e as chaves de rastreio do `payload`, que levam ao endereço
+-- de entrega na transportadora. Gatilho NO ESTADO, e não um passo copiado para
+-- dentro da cascata: alcança a cascata, `fn_yampi_gravar_pedido` e qualquer
+-- caminho que marque o pedido, e vale também para quem regravar a linha depois.
+create or replace function public.fn_lgpd_pedido_anonimizado_sem_rastreio()
+returns trigger language plpgsql
+set search_path = public, pg_temp as $$
+begin
+  new.tracking_code := null;
+  new.payload := coalesce(new.payload, '{}'::jsonb) - 'tracking_code' - 'tracking_url';
+  return new;
+end $$;
+revoke execute on function public.fn_lgpd_pedido_anonimizado_sem_rastreio() from public, anon, authenticated, service_role;
+
+drop trigger if exists trg_lgpd_pedido_anonimizado_sem_rastreio on public.orders;
+create trigger trg_lgpd_pedido_anonimizado_sem_rastreio before insert or update on public.orders
+  for each row when (new.is_anonymized)
+  execute function public.fn_lgpd_pedido_anonimizado_sem_rastreio();
+
+-- Os pedidos já anonimizados: uma passada só, que reaplicar não repete (a
+-- condição só pega linha que ainda tem rastreio).
+update public.orders
+   set tracking_code = null
+ where is_anonymized
+   and (tracking_code is not null or payload ? 'tracking_code' or payload ? 'tracking_url');
 
 notify pgrst, 'reload schema';
 

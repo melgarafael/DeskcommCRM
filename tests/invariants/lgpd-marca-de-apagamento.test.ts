@@ -340,3 +340,38 @@ describe("a marca cobre o e-mail, o telefone sem DDI e responde desde quando (mi
     }
   });
 });
+
+describe("pedido de quem foi anonimizado não guarda rastreio (migration 9762)", () => {
+  const ORG_G = "0741a000-0000-4000-8000-000000000010";
+  const DONO_DO_PEDIDO = "0741a000-2222-4000-8000-000000000010";
+
+  it("a cascata, sozinha, zera a coluna e tira tracking_code e tracking_url do payload", () => {
+    sql(`
+      insert into public.organizations (id, slug, legal_name, display_name)
+        values ('${ORG_G}', 'marca-apagamento-g', 'Marca G', 'Marca G') on conflict (id) do nothing;
+      insert into public.contacts (id, organization_id, name, phone_number)
+        values ('${DONO_DO_PEDIDO}', '${ORG_G}', 'Dono do Pedido', '+5511955000010') on conflict (id) do nothing;
+      insert into public.orders (organization_id, external_id, external_provider, contact_id, status, total_cents, ordered_at, tracking_code, payload)
+        values ('${ORG_G}', 'rastreio-1', 'nuvemshop', '${DONO_DO_PEDIDO}', 'shipped', 1000, now(), 'BR0010SP',
+                '{"number":"10","tracking_code":"BR0010SP","tracking_url":"https://rastreio.exemplo/BR0010SP"}');
+    `);
+    sql(`select public.fn_lgpd_cascade_redact_contact('${ORG_G}', '${DONO_DO_PEDIDO}', gen_random_uuid());`);
+    expect(
+      sql(`
+        select is_anonymized and tracking_code is null
+           and not (payload ? 'tracking_code') and not (payload ? 'tracking_url')
+           and payload->>'number' = '10'
+          from public.orders where organization_id = '${ORG_G}' and external_id = 'rastreio-1';
+      `),
+    ).toBe("t");
+  });
+
+  it("o gatilho do rastreio não é executável por ninguém de fora", () => {
+    expect(
+      sql(`
+        select not has_function_privilege('anon', 'public.fn_lgpd_pedido_anonimizado_sem_rastreio()', 'EXECUTE')
+           and not has_function_privilege('authenticated', 'public.fn_lgpd_pedido_anonimizado_sem_rastreio()', 'EXECUTE');
+      `),
+    ).toBe("t");
+  });
+});
