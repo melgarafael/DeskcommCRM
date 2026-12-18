@@ -3144,6 +3144,8 @@ export const DICIONARIO: Traducoes = {
 
   // ─── Aviso à equipe (mensagem para a equipe na virada para ganho) ───
   "O aviso à equipe não tem número cadastrado. Cadastre-o em Configurações › Avisos.": { es: "El aviso al equipo no tiene número registrado. Regístrelo en Configuración › Avisos." },
+  "O evento não trouxe um negócio, então não havia o que resumir para a equipe.": { es: "El evento no trajo un negocio, así que no había nada que resumir para el equipo." },
+  "O negócio não tinha nada para resumir, então a equipe não foi avisada.": { es: "El negocio no tenía nada que resumir, así que el equipo no fue avisado." },
   "O número cadastrado para avisar a equipe não está mais entre as conexões desta organização.": { es: "El número registrado para avisar al equipo ya no está entre las conexiones de esta organización." },
   "A conexão do número da equipe está sem credencial. Reconecte o número em Conexões.": { es: "La conexión del número del equipo está sin credencial. Reconecte el número en Conexiones." },
   "O telefone cadastrado para avisar a equipe não é válido para este canal. Corrija-o em Configurações › Avisos.": { es: "El teléfono registrado para avisar al equipo no es válido para este canal. Corríjalo en Configuración › Avisos." },
@@ -3248,6 +3250,7 @@ export const DICIONARIO: Traducoes = {
   "Voltar para Configurações": { es: "Volver a Configuración" },
   // ─── Configurações: hub, perfil e tenant ───
   "Dados inválidos.": { es: "Datos inválidos." },
+  "A janela precisa terminar depois de começar.": { es: "La ventana tiene que terminar después de empezar." },
   "Perfil atualizado.": { es: "Perfil actualizado." },
   "Organização atualizada.": { es: "Organización actualizada." },
   "Salvando…": { es: "Guardando…" },
@@ -9773,11 +9776,11 @@ export const DICIONARIO: Traducoes = {
     es: "Activado, el Asesor ve en la lista de Contactos solo las fichas que él creó o que tienen un negocio o una conversación con él como responsable. Los contactos que aún no tienen dueño siguen visibles; el Gerente, el Administrador y quien es Solo lectura siguen viendo toda la empresa. Desactivado, la lista de Contactos sigue visible para toda la empresa.",
   },
   "Os seus e os do seu setor": { es: "Los tuyos y los de tu sector" },
-  "O atendente vê a própria carteira e as conversas que estão no setor dele, inclusive as que estão com um colega do mesmo setor — é o modo para cobrir férias e ausências. As conversas dos outros setores continuam fora do alcance dele.": {
-    es: "El asesor ve su propia cartera y las conversaciones que están en su sector, incluidas las que tiene un colega del mismo sector: es el modo para cubrir vacaciones y ausencias. Las conversaciones de los otros sectores siguen fuera de su alcance.",
+  "O atendente vê a própria carteira, as conversas que estão no setor dele e os negócios cujo responsável está num setor em comum com o dele — é o modo para cobrir férias e ausências. As conversas e os negócios dos outros setores continuam fora do alcance dele.": {
+    es: "El asesor ve su propia cartera, las conversaciones que están en su sector y los negocios cuyo responsable está en un sector en común con el suyo: es el modo para cubrir vacaciones y ausencias. Las conversaciones y los negocios de los otros sectores siguen fuera de su alcance.",
   },
-  "Este modo usa os setores de atendimento: quem não está em nenhum setor vê só as conversas que são dele. No funil, os negócios continuam restritos aos seus.": {
-    es: "Este modo usa los sectores de atención: quien no está en ningún sector ve solo las conversaciones que son suyas. En el embudo, los negocios siguen restringidos a los tuyos.",
+  "Este modo usa os setores de atendimento: quem não está em nenhum setor vê só as conversas e os negócios que são dele. No funil, o negócio acompanha o setor do responsável; negócios sem responsável continuam com a gestão.": {
+    es: "Este modo usa los sectores de atención: quien no está en ningún sector ve solo las conversaciones y los negocios que son suyos. En el embudo, el negocio sigue el sector del responsable; los negocios sin responsable siguen con la dirección.",
   },
   "Quem recebe cada cliente novo, e o que cada atendente enxerga. As duas decisões andam juntas: distribuir sem restringir deixa todo mundo vendo a carteira do colega; restringir sem distribuir deixa o funil de cada um vazio.": {
     es: "Quién recibe a cada cliente nuevo y qué ve cada asesor. Las dos decisiones van juntas: si distribuyes sin restringir, todos ven la cartera de sus colegas; si restringes sin distribuir, el embudo de cada uno queda vacío.",
@@ -11604,8 +11607,8 @@ export const DICIONARIO: Traducoes = {
   },
   "está como": { es: "está como" },
   "ainda não foi para o ar.": { es: "todavía no está en línea." },
-  "Rascunho não responde mensagem, então não há o que ensaiar. O passo anterior explicou o que falta; você pode resolver depois em IA › Agentes.": {
-    es: "Un borrador no responde mensajes, así que no hay nada que ensayar. El paso anterior explicó qué falta. Puedes resolverlo después en IA › Agentes.",
+  "Rascunho não responde mensagem, então não há o que ensaiar. Você pode resolver o que falta depois, em IA › Agentes.": {
+    es: "Un borrador no responde mensajes, así que no hay nada que ensayar. Puedes resolver lo que falta después, en IA › Agentes.",
   },
   "Escreva como se fosse um cliente": { es: "Escribe como si fueras un cliente" },
   "Ele está pensando...": { es: "Está pensando..." },
@@ -12780,6 +12783,12 @@ export const DICIONARIO: Traducoes = {
   "Alerta": { es: "Alerta" },
   "solicitação": { es: "solicitud" },
   "solicitações": { es: "solicitudes" },
+  "solicitação no total (sem filtro de SLA)": {
+    es: "solicitud en total (sin filtro de SLA)",
+  },
+  "solicitações no total (sem filtro de SLA)": {
+    es: "solicitudes en total (sin filtro de SLA)",
+  },
   "Sujeito": { es: "Titular" },
   "Vence": { es: "Vence" },
   "Erro ao carregar solicitações.": { es: "Error al cargar solicitudes." },
@@ -12891,8 +12900,8 @@ export const DICIONARIO: Traducoes = {
   "Enviar convites": { es: "Enviar invitaciones" },
   "Enviados": { es: "Enviados" },
   "Email enviado.": { es: "Correo enviado." },
-  "Resend não configurado — link copiável abaixo (DEV).": {
-    es: "Resend no configurado — enlace copiable abajo (DEV).",
+  "O envio de e-mail ainda não está configurado. Copie o link abaixo e envie por outro canal. Quem administra a instalação configura o envio em Admin › E-mail.": {
+    es: "El envío de correo aún no está configurado. Copia el enlace de abajo y envíalo por otro canal. Quien administra la instalación configura el envío en Admin › Correo.",
   },
   "Falhas": { es: "Fallas" },
   "Resultados aparecerão aqui após o envio.": { es: "Los resultados aparecerán aquí después del envío." },
@@ -15467,8 +15476,11 @@ export const DICIONARIO: Traducoes = {
   // passariam no CI e cairiam no português na tela em espanhol.
   "Moeda": { es: "Moneda" },
   "País": { es: "País" },
-  "De onde saem o documento do contato, a lei citada no documento de acesso e o prazo em dias úteis. Só aparecem países com a lei revisada — a lista é curta de propósito.": {
-    es: "De aquí salen el documento del contacto, la ley citada en el documento de acceso y el plazo en días hábiles. Solo aparecen países con la ley revisada: la lista es corta a propósito.",
+  "De onde saem o documento do contato, a lei citada no documento de acesso e o prazo em dias úteis. Cada país da lista tem a lei revisada, menos “Outro país”, que não cita lei nenhuma.": {
+    es: "De aquí salen el documento del contacto, la ley citada en el documento de acceso y el plazo en días hábiles. Cada país de la lista tiene la ley revisada, menos «Outro país», que no cita ninguna ley.",
+  },
+  "“Outro país” não cita lei nenhuma: os documentos enviados ao titular dos dados saem sem citação de lei. Cumprir a lei de proteção de dados do país onde a empresa atende é responsabilidade de quem opera o sistema.": {
+    es: "«Outro país» no cita ninguna ley: los documentos enviados al titular de los datos salen sin cita de ley. Cumplir la ley de protección de datos del país donde atiende la empresa es responsabilidad de quien opera el sistema.",
   },
   "A citação do RGPD (artigo 15.º do Regulamento (UE) 2016/679) foi conferida contra o texto oficial numa revisão feita por IA, sem advogado em Portugal. Os prazos do sistema (7 e 15 dias úteis) são mais curtos que o prazo legal de um mês, e o relatório de acesso ainda não traz todas as informações do art. 15.º. Trocar o país muda a regra do documento do contato: a partir daí, CPF enviado por API, importação ou integração é recusado como NIF inválido. O sistema não substitui o seu encarregado da proteção de dados: confirme com ele os textos enviados aos titulares, sobretudo nas campanhas de marketing, que em Portugal, em regra, exigem consentimento prévio (Lei 41/2004, art. 13.º-A).": {
     es: "La cita del RGPD (artículo 15 del Reglamento (UE) 2016/679) se comprobó contra el texto oficial en una revisión hecha por IA, sin abogado en Portugal. Los plazos del sistema (7 y 15 días hábiles) son más cortos que el plazo legal de un mes, y el informe de acceso todavía no incluye toda la información del art. 15. Cambiar el país cambia la regla del documento del contacto: a partir de ahí, un CPF enviado por API, importación o integración se rechaza como NIF no válido. El sistema no sustituye a su delegado de protección de datos: confirme con él los textos que se envían a los titulares, sobre todo en las campañas de marketing, que en Portugal, por regla general, exigen consentimiento previo (Ley 41/2004, art. 13.º-A).",

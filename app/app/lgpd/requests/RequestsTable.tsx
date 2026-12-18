@@ -146,6 +146,18 @@ export function RequestsTable({
   // ligado, `meta.total` conta a lista sem o balde e não pode virar
   // "Mostrando x–y de N". Ali só a navegação por página, sem total.
   const totalConfiavel = !slaBucket;
+  // O contador do topo lê `meta.total`, que só conhece os filtros que a rota
+  // aplica antes do corte (situação e tipo). Com o balde de SLA ligado o texto
+  // precisa dizer que NÃO é o total filtrado — senão o topo anuncia 25
+  // enquanto a lista mostra 17 linhas.
+  const rotuloDoContador =
+    meta?.total === 1
+      ? slaBucket
+        ? t("solicitação no total (sem filtro de SLA)")
+        : t("solicitação")
+      : slaBucket
+        ? t("solicitações no total (sem filtro de SLA)")
+        : t("solicitações");
 
   return (
     <div className="flex flex-col gap-4">
@@ -227,8 +239,11 @@ export function RequestsTable({
         )}
 
         {meta && (
-          <span className="ml-auto text-xs text-muted-foreground">
-            {meta.total} {t(meta.total === 1 ? "solicitação" : "solicitações")}
+          <span
+            className="ml-auto text-xs text-muted-foreground"
+            data-testid="contador-de-solicitacoes"
+          >
+            {meta.total} {rotuloDoContador}
           </span>
         )}
       </div>
