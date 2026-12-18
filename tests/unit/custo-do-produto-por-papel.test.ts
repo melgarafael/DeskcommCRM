@@ -7,8 +7,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  *
  * Duas portas leem o catálogo inteiro: a rota `GET /api/v1/products` (o seletor
  * de produtos da proposta e da conversa) e a tela de Produtos (server
- * component). O banco de mentira devolve SÓ as colunas pedidas, então a
- * pergunta "a chave `custo_cents` saiu?" é respondida pelo que a porta pediu.
+ * component). O banco de mentira devolve SÓ as colunas pedidas e imita o
+ * privilégio por coluna da migration 9764: o cliente da SESSÃO que pede
+ * `custo_cents` recebe `permission denied`; só o cliente de serviço lê o custo.
  */
 
 const ORG_ID = "22222222-2222-4222-8222-222222222222";
@@ -38,8 +39,8 @@ vi.mock("@/lib/auth/server", () => ({
   requireAuth: vi.fn(async () => ({ id: "u1", idioma: "pt-BR", is_platform_admin: false, support: null })),
   resolveActiveOrg: vi.fn(async () => ({ orgId: ORG_ID, role: estado.papelDaTela })),
 }));
-vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => bancoDeMentira()) }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => ({})) }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => bancoDeMentira("sessao")) }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => bancoDeMentira("servico")) }));
 vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: vi.fn(async () => false) }));
 vi.mock("@/lib/organizacao/capacidades", () => ({ capacidadesDaOrganizacao: vi.fn(async () => []) }));
 vi.mock("@/lib/catalogo/apresentacao-ligada", () => ({ apresentacaoDoCatalogoLigada: vi.fn(async () => false) }));
@@ -47,26 +48,42 @@ vi.mock("@/app/app/products/_client", () => ({ ProdutosClient: () => null }));
 vi.mock("@/app/app/products/_fonte-do-feed", () => ({ FonteDoFeed: () => null }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 
-function bancoDeMentira() {
+function bancoDeMentira(quem: "sessao" | "servico") {
   let colunas: string[] = [];
-  const projetadas = () => [Object.fromEntries(colunas.filter((c) => c in LINHA).map((c) => [c, LINHA[c as keyof typeof LINHA]]))];
-  const resultado = () => ({ data: projetadas(), error: null, count: 1 });
+  const resultado = () => {
+    if (quem === "sessao" && colunas.includes("custo_cents")) {
+      return { data: null, error: { code: "42501", message: "permission denied for table catalog_products" }, count: null };
+    }
+    const linha = Object.fromEntries(colunas.filter((c) => c in LINHA).map((c) => [c, LINHA[c as keyof typeof LINHA]]));
+    return { data: [linha], error: null, count: 1 };
+  };
   const q = {
     select: (pedidas: string) => {
       colunas = pedidas.split(",").map((c) => c.trim());
       return q;
     },
+    update: () => q,
     eq: () => q,
+    in: () => q,
+    maybeSingle: () => Promise.resolve(resultado()).then((r) => ({ ...r, data: r.data?.[0] ?? null })),
     or: () => q,
     order: () => q,
-    range: async () => resultado(),
-    limit: async () => resultado(),
+    range: () => q,
+    limit: () => q,
+    then: (resolver: (r: ReturnType<typeof resultado>) => unknown) => Promise.resolve(resultado()).then(resolver),
   };
   return { from: () => q };
 }
 
 function sessao(papel: string) {
-  return { ok: true, organizationId: ORG_ID, via: "session", papelDaSessao: papel, supabase: bancoDeMentira() };
+  return {
+    ok: true,
+    organizationId: ORG_ID,
+    via: "session",
+    papelDaSessao: papel,
+    actor: { type: "user", id: "u1" },
+    supabase: bancoDeMentira("sessao"),
+  };
 }
 
 async function listarPelaRota(): Promise<Array<Record<string, unknown>>> {
@@ -104,7 +121,7 @@ describe("GET /api/v1/products — custo só para gestor ou acima", () => {
 
   // A rota já exige token admin (`tokenRole: "admin"`): quem chega aqui por token está acima de gestor.
   it("token (já admin) recebe o custo", async () => {
-    estado.auth = { ok: true, organizationId: ORG_ID, via: "token", supabase: bancoDeMentira() };
+    estado.auth = { ok: true, organizationId: ORG_ID, via: "token", supabase: bancoDeMentira("servico") };
     const [produto] = await listarPelaRota();
     expect(produto).toMatchObject({ custo_cents: 410000 });
   });
@@ -122,5 +139,22 @@ describe("tela de Produtos — custo só vai ao navegador de gestor ou acima", (
     estado.papelDaTela = papel;
     const [produto] = await listarPelaTela();
     expect(produto).toMatchObject({ custo_cents: 410000 });
+  });
+});
+
+describe("PATCH /api/v1/products/:id — o custo volta ao gestor, lido pelo servidor", () => {
+  it("manager por sessão grava e recebe o custo sem a sessão pedir a coluna", async () => {
+    estado.auth = sessao("manager");
+    const { PATCH } = await import("@/app/api/v1/products/[id]/route");
+    const resposta = await PATCH(
+      new NextRequest(`http://localhost/api/v1/products/${LINHA.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ custo_cents: 410000 }),
+        headers: { "content-type": "application/json" },
+      }),
+      { params: Promise.resolve({ id: LINHA.id }) },
+    );
+    expect(resposta.status).toBe(200);
+    expect(((await resposta.json()) as { data: unknown }).data).toMatchObject({ codigo: "IP15", custo_cents: 410000 });
   });
 });

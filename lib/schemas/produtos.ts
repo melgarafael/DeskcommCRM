@@ -202,7 +202,7 @@ export interface Produto {
   capacidade: string | null;
   preco_cents: number;
   moeda: string;
-  /** Ausente para quem lê abaixo de `manager` (`COLUNAS_DO_PRODUTO_SEM_CUSTO`). */
+  /** Só vem para gestor ou acima (`comCustoDoCatalogo`). */
   custo_cents?: number | null;
   controla_estoque: boolean;
   quantidade: number;
@@ -215,11 +215,10 @@ export interface Produto {
 }
 
 /**
- * As colunas que a tela e a rota leem — uma lista, não duas. O custo é dado de
- * gestão: leitura abaixo de `manager` usa `COLUNAS_DO_PRODUTO_SEM_CUSTO`, a
- * mesma régua do custo na proposta (`app/api/v1/proposals/[id]/route.ts`).
+ * As colunas que a tela e a rota leem — uma lista, não duas. SEM `custo_cents`:
+ * a coluna não tem SELECT para a sessão (migration 9764). Gestor ou acima
+ * recebe o custo por `comCustoDoCatalogo` (`lib/catalogo/custo-do-produto.ts`).
  */
-export const COLUNAS_DO_PRODUTO_SEM_CUSTO =
+export const COLUNAS_DO_PRODUTO =
   "id, codigo, nome, descricao, marca, categoria, capacidade, preco_cents, moeda, " +
   "controla_estoque, quantidade, ativo, origem, imagem_url, fotos, updated_at";
-export const COLUNAS_DO_PRODUTO = `${COLUNAS_DO_PRODUTO_SEM_CUSTO}, custo_cents`;

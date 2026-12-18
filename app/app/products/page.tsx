@@ -14,13 +14,14 @@ import {
   ultimaPagina,
 } from "@/lib/catalogo/busca-da-tela";
 import { apresentacaoDoCatalogoLigada } from "@/lib/catalogo/apresentacao-ligada";
+import { comCustoDoCatalogo } from "@/lib/catalogo/custo-do-produto";
 import { BUCKET_DAS_FOTOS, fotoPertenceAoProduto } from "@/lib/catalogo/fotos";
 import { fonteDoFeedNaTela } from "@/lib/catalogo/fonte-do-feed";
 import { tagDeIdioma } from "@/lib/i18n/datas";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { capacidadesDaOrganizacao } from "@/lib/organizacao/capacidades";
-import { COLUNAS_DO_PRODUTO, COLUNAS_DO_PRODUTO_SEM_CUSTO, type Produto } from "@/lib/schemas/produtos";
+import { COLUNAS_DO_PRODUTO, type Produto } from "@/lib/schemas/produtos";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -46,7 +47,8 @@ export const metadata: Metadata = { title: "Produtos" };
  * `viewer` VÊ o catálogo: saber quanto custa é informação de operação, e quem
  * atende precisa dela. Cadastrar e alterar preço é `manager`, e a rota cobra de
  * novo — a tela esconder o botão é cortesia, não autorização. O custo só vai
- * ao navegador de quem edita: abaixo disso a consulta nem pede a coluna.
+ * ao navegador de quem edita, lido pelo servidor: a sessão não tem SELECT na
+ * coluna (migration 9764).
  */
 export default async function ProdutosPage({
   searchParams,
@@ -72,10 +74,7 @@ export default async function ProdutosPage({
   const consultaDoCatalogo = (soContar: boolean) => {
     const q = supabase
       .from("catalog_products")
-      .select(soContar ? "id" : podeEditar ? COLUNAS_DO_PRODUTO : COLUNAS_DO_PRODUTO_SEM_CUSTO, {
-        count: "exact",
-        head: soContar,
-      })
+      .select(soContar ? "id" : COLUNAS_DO_PRODUTO, { count: "exact", head: soContar })
       .eq("organization_id", activeOrg.orgId);
     return filtro ? q.or(filtro) : q;
   };
@@ -105,6 +104,11 @@ export default async function ProdutosPage({
     // diz que algo falhou, em vez de afirmar que o catálogo está vazio.
     if (error) throw new Error(`Não consegui ler o catálogo: ${error.message}`);
     produtos = (data ?? []) as unknown as Produto[];
+    if (podeEditar) {
+      const comCusto = await comCustoDoCatalogo(activeOrg.orgId, produtos);
+      if (!comCusto) throw new Error("Não consegui ler o custo do catálogo.");
+      produtos = comCusto;
+    }
     total = count ?? produtos.length;
   }
 

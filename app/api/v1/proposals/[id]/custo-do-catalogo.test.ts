@@ -19,6 +19,7 @@ const PRODUTO_EM_DOLAR = "99999999-9999-4999-8999-999999999999";
 const estado = vi.hoisted(() => ({
   auth: null as null | Record<string, unknown>,
   colunasDoCatalogo: [] as string[],
+  colunasDoServico: [] as string[],
 }));
 
 vi.mock("@/lib/api/auth-dual", () => ({
@@ -28,6 +29,8 @@ vi.mock("@/lib/api/auth-dual", () => ({
 vi.mock("@/lib/propostas/porta", () => ({ sePropostasDesligadas: vi.fn(async () => null) }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn() }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn(async () => null) }));
+// O custo é lido pelo cliente de serviço (migration 9764: a sessão não tem SELECT na coluna).
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => bancoDeMentira("servico")) }));
 
 const CATALOGO: Record<string, Record<string, unknown>> = {
   [PRODUTO_COM_CUSTO]: { id: PRODUTO_COM_CUSTO, preco_cents: 10000, custo_cents: 6113, moeda: "BRL" },
@@ -49,7 +52,7 @@ function linha(product_id: string | null, position: number) {
   };
 }
 
-function bancoDeMentira() {
+function bancoDeMentira(quem: "sessao" | "servico" = "sessao") {
   return {
     from(tabela: string) {
       if (tabela === "crm_proposals") {
@@ -75,19 +78,22 @@ function bancoDeMentira() {
         let colunas: string[] = [];
         const q = {
           select: (pedidas: string) => {
-            estado.colunasDoCatalogo.push(pedidas);
+            (quem === "sessao" ? estado.colunasDoCatalogo : estado.colunasDoServico).push(pedidas);
             colunas = pedidas.split(",").map((c) => c.trim());
             return q;
           },
           eq: () => q,
           // O banco devolve SÓ as colunas pedidas — é isso que o teste mede.
-          in: async (_campo: string, ids: string[]) => ({
+          in: async (_campo: string, ids: string[]) =>
+            quem === "sessao" && colunas.includes("custo_cents")
+              ? { data: null, error: { code: "42501", message: "permission denied for table catalog_products" } }
+              : {
             data: ids.flatMap((pid) => {
               const produto = CATALOGO[pid];
               return produto ? [Object.fromEntries(colunas.map((c) => [c, produto[c]]))] : [];
             }),
             error: null,
-          }),
+          },
         };
         return q;
       }
@@ -119,6 +125,7 @@ async function ler() {
 
 beforeEach(() => {
   estado.colunasDoCatalogo = [];
+  estado.colunasDoServico = [];
 });
 
 describe("GET /api/v1/proposals/[id] — custo do catálogo para a margem", () => {
@@ -128,6 +135,9 @@ describe("GET /api/v1/proposals/[id] — custo do catálogo para a margem", () =
     expect(itens.map((it) => it.custo_catalogo_cents)).toEqual([6113, null, null, null]);
     // O preço atual (N4) continua vindo, para todos os itens de catálogo.
     expect(itens.map((it) => it.preco_catalogo_atual_cents)).toEqual([10000, 5000, 2000, null]);
+    // O custo veio pelo servidor; a sessão nunca pediu a coluna.
+    expect(estado.colunasDoCatalogo.join(" ")).not.toContain("custo");
+    expect(estado.colunasDoServico.join(" ")).toContain("custo_cents");
   });
 
   it("produto em outra moeda conta como custo desconhecido, nunca convertido (D11)", async () => {
@@ -142,6 +152,7 @@ describe("GET /api/v1/proposals/[id] — custo do catálogo para a margem", () =
     const itens = await ler();
     for (const it of itens) expect(it).not.toHaveProperty("custo_catalogo_cents");
     expect(estado.colunasDoCatalogo.join(" ")).not.toContain("custo");
+    expect(estado.colunasDoServico).toEqual([]);
   });
 
   it("token de servidor não recebe a chave nem pede a coluna de custo", async () => {
