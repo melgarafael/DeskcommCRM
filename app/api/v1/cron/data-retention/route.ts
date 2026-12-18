@@ -125,6 +125,15 @@ export const TAMANHO_DO_LOTE = 1000;
  */
 export const MAX_LOTES = 20;
 
+/**
+ * Lote do conteúdo de evento processado (migration 9761). Maior que o das
+ * irmãs porque o `event_log` é a tabela de maior volume e a função anda por um
+ * índice parcial: medido numa VPS com 1 milhão de eventos (605 MB), o lote de
+ * 10000 custa ~0,2–0,3 s, e 20 × 1000 por dia não alcançaria o volume de uma
+ * instalação grande. 10000 é o teto que o corpo da função aceita.
+ */
+export const TAMANHO_DO_LOTE_DO_CONTEUDO_DE_EVENTOS = 10000;
+
 export interface ResultadoDaRetencao {
   historicos_canvas_apagados?: number;
   jobs_apagados: number;
@@ -401,13 +410,14 @@ async function drenar(
     | "fn_expurgar_identidade_do_clique_vencida"
     | "fn_esvaziar_conteudo_de_eventos_processados",
   dias: number,
+  lote: number = TAMANHO_DO_LOTE,
 ): Promise<{ apagadas: number; lotes: number; temResto: boolean }> {
   let apagadas = 0;
   let lotes = 0;
   for (let i = 0; i < MAX_LOTES; i += 1) {
     const { data, error } = await db.rpc(nome, {
       p_retencao_dias: dias,
-      p_limite: TAMANHO_DO_LOTE,
+      p_limite: lote,
     });
     if (error) {
       throw new DrenoInterrompido(`${nome}: ${error.message}`, { apagadas, lotes, temResto: false });
@@ -417,7 +427,7 @@ async function drenar(
     apagadas += n;
     // Lote incompleto = a ponta velha acabou. Encerra sem gastar mais uma ida
     // ao banco só para ouvir zero.
-    if (n < TAMANHO_DO_LOTE) return { apagadas, lotes, temResto: false };
+    if (n < lote) return { apagadas, lotes, temResto: false };
   }
   return { apagadas, lotes, temResto: true };
 }
@@ -810,7 +820,8 @@ export async function podarHistorico(
   );
   // O conteúdo de evento processado (migration 9761): aos 14 dias as chaves de
   // conteúdo saem do `payload` e a LINHA fica — o `event_log` segue sendo o
-  // livro-razão dos gatilhos de tempo. Prazo fixo, piso no corpo da função.
+  // livro-razão dos gatilhos de tempo. Prazo fixo, piso no corpo da função;
+  // lote próprio (ver TAMANHO_DO_LOTE_DO_CONTEUDO_DE_EVENTOS).
   const conteudoDeEventos = await executarDreno(
     falhas,
     "fn_esvaziar_conteudo_de_eventos_processados",
@@ -819,6 +830,7 @@ export async function podarHistorico(
         db,
         "fn_esvaziar_conteudo_de_eventos_processados",
         RETENCAO_CONTEUDO_DE_EVENTOS_DIAS_PADRAO,
+        TAMANHO_DO_LOTE_DO_CONTEUDO_DE_EVENTOS,
       ),
     zerado,
   );

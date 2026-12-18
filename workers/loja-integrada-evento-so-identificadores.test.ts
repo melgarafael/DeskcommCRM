@@ -14,7 +14,10 @@
  *   2. o worker acha o corpo pela linha do aviso, filtrando a organização, e
  *      grava o pedido como antes;
  *   3. sem a linha do aviso não há evento (500, a loja reenvia);
- *   4. corpo já esvaziado pela retenção = `skipped`, nunca pedido vazio.
+ *   4. corpo já esvaziado pela retenção = erro PERMANENTE (o dreno marca o
+ *      evento `dead` na hora e abre `event_dead` na Central), nunca pedido
+ *      vazio nem silêncio;
+ *   5. a resposta 500 não leva a mensagem do banco; o detalhe vai para o log.
  *
  * SABOTAGEM: voltar `p_payload: pedido` na rota reprova o caso 1; tirar o
  * `.eq("organization_id", …)` da leitura do worker reprova o caso 2b.
@@ -29,6 +32,7 @@ const h = vi.hoisted(() => ({
   pedidos: [] as Array<Record<string, unknown>>,
   emissoes: [] as Array<Record<string, unknown>>,
   falhaDoAviso: null as string | null,
+  logs: [] as Array<{ msg: string; dados: unknown }>,
 }));
 
 function consulta(linhas: () => Linha[], extra: Linha = {}) {
@@ -92,6 +96,16 @@ vi.mock("@/lib/supabase/admin", () => ({
 }));
 
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
+vi.mock("@/lib/logger", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/logger")>();
+  return {
+    ...original,
+    logger: {
+      ...original.logger,
+      error: (msg: string, dados?: unknown) => h.logs.push({ msg, dados }),
+    },
+  };
+});
 vi.mock("@/lib/instalacao/modulos", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/instalacao/modulos")>();
   return { ...original, moduloLigado: vi.fn(async () => true) };
@@ -154,7 +168,10 @@ beforeEach(() => {
   h.pedidos = [];
   h.emissoes = [];
   h.falhaDoAviso = null;
+  h.logs = [];
 });
+
+const SEM_CORPO = { status: "error", permanent: true, detail: "aviso_sem_corpo" };
 
 describe("evento da Loja Integrada leva só identificadores", () => {
   it("1. o payload emitido aponta para a linha do aviso e nada mais", async () => {
@@ -192,26 +209,32 @@ describe("evento da Loja Integrada leva só identificadores", () => {
 
     const r = await processLojaIntegradaOrderCreated(eventoEmitido("org-2"));
 
-    expect(r).toMatchObject({ status: "skipped", detail: "aviso_sem_corpo" });
+    expect(r).toMatchObject(SEM_CORPO);
     expect(h.pedidos).toHaveLength(0);
   });
 
   it("3. sem a linha do aviso não há evento: 500 para a loja reenviar", async () => {
-    h.falhaDoAviso = "connection reset";
+    h.falhaDoAviso = "connection reset by peer at 10.0.0.7";
 
     const resposta = await POST(requisicao(), CTX);
 
     expect(resposta.status).toBe(500);
     expect(h.emissoes).toHaveLength(0);
+    // 5. O corpo da resposta vai para a Loja Integrada: código canônico, sem o
+    // texto do banco. O detalhe fica no log.
+    const corpo = (await resposta.json()) as { error: { code: string; message: string } };
+    expect(corpo.error.code).toBe("internal_error");
+    expect(JSON.stringify(corpo)).not.toContain("10.0.0.7");
+    expect(JSON.stringify(h.logs)).toContain("10.0.0.7");
   });
 
-  it("4. corpo já esvaziado pela retenção vira skipped, nunca pedido vazio", async () => {
+  it("4. corpo já esvaziado pela retenção: erro permanente (vira aviso na Central), nunca pedido vazio", async () => {
     await POST(requisicao(), CTX);
     h.avisos[0]!.payload_parsed = null;
 
     const r = await processLojaIntegradaOrderCreated(eventoEmitido());
 
-    expect(r).toMatchObject({ status: "skipped", detail: "aviso_sem_corpo" });
+    expect(r).toMatchObject(SEM_CORPO);
     expect(h.pedidos).toHaveLength(0);
   });
 });

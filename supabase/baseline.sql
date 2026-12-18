@@ -97530,6 +97530,19 @@ comment on column public.ai_purpose_bindings.languages is
 -- Espelho de supabase/migrations/20261218193623_9761_conteudo_de_eventos_processados.sql
 -- (a narrativa inteira está lá). Chamada em lotes pelo cron `data-retention`. Não apaga
 -- linha: o `event_log` é o livro-razão de idempotência dos gatilhos de tempo.
+-- O índice PARCIAL é o que a varredura usa: ele guarda só o evento que ainda
+-- tem o que esvaziar, então encolhe conforme a rodada avança — no molde do
+-- `webhook_events_log_a_esvaziar_idx`. O predicado da função repete o do
+-- índice com os MESMOS literais (variável de plpgsql vira parâmetro, e o
+-- planejador não prova que um parâmetro implica o predicado do índice).
+create index if not exists event_log_conteudo_a_esvaziar_idx
+  on public.event_log (created_at)
+  where status in ('done','dead')
+    and event_type <> 'channel_session.status_changed'
+    and jsonb_typeof(payload) = 'object'
+    and (payload ?| array['body_preview','phone_number','peer_phone','contact','text','author_id','author_username','title']
+         or (entity_kind = 'loja_integrada_webhook' and payload - array['webhook_event_log_id','pedido_id'] <> '{}'::jsonb));
+
 create or replace function public.fn_esvaziar_conteudo_de_eventos_processados(
   p_retencao_dias int default null,
   p_limite int default null
@@ -97541,19 +97554,17 @@ as $$
 declare
   v_dias int := greatest(coalesce(p_retencao_dias, 14), 14);
   v_limite int := least(greatest(coalesce(p_limite, 1000), 1), 10000);
-  v_chaves text[] := array['body_preview','phone_number','peer_phone','contact','text','author_id','author_username','title'];
-  v_ids text[] := array['webhook_event_log_id','pedido_id'];
   v_esvaziadas int;
 begin
   with vencidos as (
-    select id
+    select e.id
       from public.event_log e
-     where e.status in ('done','dead')
-       and e.created_at < now() - make_interval(days => v_dias)
+     where e.created_at < now() - make_interval(days => v_dias)
+       and e.status in ('done','dead')
        and e.event_type <> 'channel_session.status_changed'
        and jsonb_typeof(e.payload) = 'object'
-       and (e.payload ?| v_chaves
-            or (e.entity_kind = 'loja_integrada_webhook' and e.payload - v_ids <> '{}'::jsonb))
+       and (e.payload ?| array['body_preview','phone_number','peer_phone','contact','text','author_id','author_username','title']
+            or (e.entity_kind = 'loja_integrada_webhook' and e.payload - array['webhook_event_log_id','pedido_id'] <> '{}'::jsonb))
      order by e.created_at
      limit v_limite
   )
@@ -97564,8 +97575,12 @@ begin
                'webhook_event_log_id', e.payload->>'webhook_event_log_id',
                'pedido_id', coalesce(e.payload->>'pedido_id', e.payload->>'id',
                                      e.payload#>>'{data,id}', e.payload#>>'{pedido,id}')))
-           else e.payload - v_chaves
-         end
+           else e.payload - array['body_preview','phone_number','peer_phone','contact','text','author_id','author_username','title']
+         end,
+         -- A marca é o que o Reenviar e o Disparar leem para recusar (409
+         -- `event_content_expired`) em vez de mandar o evento sem o conteúdo.
+         metadata = coalesce(e.metadata, '{}'::jsonb)
+                    || jsonb_build_object('conteudo_esvaziado_em', now())
     from vencidos v
    where e.id = v.id
      and e.status in ('done','dead')

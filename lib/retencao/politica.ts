@@ -379,6 +379,19 @@ export const RETENCAO_CONTEUDO_DE_EVENTOS_DIAS_PADRAO = 14;
 export const RETENCAO_CONTEUDO_DE_EVENTOS_DIAS_PISO = 14;
 
 /**
+ * A marca que `fn_esvaziar_conteudo_de_eventos_processados` grava em
+ * `event_log.metadata` ao esvaziar. Quem refaz uma ação a partir do evento
+ * (Reenviar e Disparar da automação) a lê para recusar, em vez de mandar o
+ * evento sem o conteúdo com o mesmo id de entrega.
+ */
+export const MARCA_DE_CONTEUDO_ESVAZIADO = "conteudo_esvaziado_em";
+
+export function conteudoDoEventoEsvaziado(evento: { metadata?: unknown }): boolean {
+  const metadata = evento.metadata;
+  return typeof metadata === "object" && metadata !== null && MARCA_DE_CONTEUDO_ESVAZIADO in metadata;
+}
+
+/**
  * 90 dias para o RECIBO DE ENTREGA DA HOTELARIA (`hotelaria_recebimentos`,
  * módulo opcional, decisão L8 do plano 2026-12-03-hotelaria). Knob
  * `HOTELARIA_RECEBIMENTOS_RETENCAO_DIAS`.

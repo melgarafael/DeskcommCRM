@@ -14,7 +14,8 @@ import pg from "pg";
  *     o recente, o abaixo do piso mesmo pedindo 1 dia, e o histórico do canal.
  *
  * SABOTAGEM: trocar o piso do corpo por `greatest(..., 1)` reprova "o piso de
- * 14 dias mora no corpo"; tirar `status in ('done','dead')` reprova "pendente".
+ * 14 dias mora no corpo"; tirar `status in ('done','dead')` reprova "pendente";
+ * tirar o `create index` reprova "a varredura anda pelo índice parcial".
  */
 
 const container = process.env.TEST_DB_CONTAINER;
@@ -160,6 +161,46 @@ describe("conteúdo de evento processado sai aos 14 dias; a linha fica", () => {
     await pool.query(`select public.fn_esvaziar_conteudo_de_eventos_processados(1, 10000)`);
     const depois = await pool.query(`select id, updated_at from event_log where organization_id = $1 order by id`, [ORG]);
     expect(depois.rows).toEqual(antes.rows);
+  });
+
+  it("o esvaziado leva a marca que o Reenviar e o Disparar leem; o intocado não", async () => {
+    const marca = async (nome: string) => {
+      const { rows } = await pool.query<{ m: string | null }>(
+        `select metadata->>'conteudo_esvaziado_em' as m from event_log where id = $1`,
+        [ids[nome]],
+      );
+      return rows[0]?.m ?? null;
+    };
+    expect(await marca("mensagem")).not.toBeNull();
+    expect(await marca("pedidoAntigo")).not.toBeNull();
+    expect(await marca("recente")).toBeNull();
+    expect(await marca("pedidoNovo")).toBeNull();
+  });
+
+  it("a varredura anda pelo índice parcial, não pela tabela inteira", async () => {
+    // O índice guarda só o que ainda tem conteúdo: a rodada não relê o que já
+    // esvaziou. Sem ele, cada lote faz seq scan no `event_log` inteiro.
+    const cliente = await pool.connect();
+    try {
+      await cliente.query("begin");
+      await cliente.query("set local enable_seqscan = off");
+      const { rows } = await cliente.query<{ "QUERY PLAN": unknown }>(
+        `explain (format json)
+         select e.id from public.event_log e
+          where e.created_at < now() - make_interval(days => 14)
+            and e.status in ('done','dead')
+            and e.event_type <> 'channel_session.status_changed'
+            and jsonb_typeof(e.payload) = 'object'
+            and (e.payload ?| array['body_preview','phone_number','peer_phone','contact','text','author_id','author_username','title']
+                 or (e.entity_kind = 'loja_integrada_webhook' and e.payload - array['webhook_event_log_id','pedido_id'] <> '{}'::jsonb))
+          order by e.created_at
+          limit 1000`,
+      );
+      await cliente.query("rollback");
+      expect(JSON.stringify(rows[0]?.["QUERY PLAN"])).toContain("event_log_conteudo_a_esvaziar_idx");
+    } finally {
+      cliente.release();
+    }
   });
 
   it("anon e authenticated não executam a função", async () => {

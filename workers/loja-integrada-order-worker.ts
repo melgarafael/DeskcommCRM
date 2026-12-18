@@ -366,8 +366,12 @@ export async function processLojaIntegradaOrderCreated(row: EventRow): Promise<H
     if (erroAviso) return { consumer_key, status: "error", detail: erroAviso.message };
     const guardado = objeto(aviso?.payload_parsed);
     // Corpo esvaziado pela retenção (ou aviso de outra organização): não há o
-    // que gravar, e reentregar não traz o corpo de volta.
-    if (!guardado) return { consumer_key, status: "skipped", detail: "aviso_sem_corpo" };
+    // que gravar, e reentregar não traz o corpo de volta. Erro PERMANENTE e
+    // não `skipped`: o dreno marca o evento `dead` na hora e abre `event_dead`
+    // na Central — um pedido que não entrou não pode sumir calado.
+    if (!guardado) {
+      return { consumer_key, status: "error", permanent: true, detail: "aviso_sem_corpo" };
+    }
     corpo = guardado;
   }
 

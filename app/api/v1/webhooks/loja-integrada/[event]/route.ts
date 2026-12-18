@@ -35,6 +35,7 @@ import {
   segredoConfere,
 } from "@/lib/loja-integrada/config";
 import { moduloLigado } from "@/lib/instalacao/modulos";
+import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -183,8 +184,13 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
 
   if (erroLog || !aviso) {
     // A linha do aviso é a FONTE do corpo que o worker lê: sem ela o evento
-    // apontaria para o nada. 500 para a Loja Integrada reenviar.
-    return fail("internal_error", `webhook_events_log falhou: ${erroLog?.message ?? "sem id"}`, 500);
+    // apontaria para o nada. 500 para a Loja Integrada reenviar; o texto do
+    // banco fica no log, não na resposta a terceiro.
+    logger.error("[loja_integrada.webhook] webhook_events_log insert failed", {
+      organization_id: integracao.organization_id,
+      detalhe: erroLog?.message ?? "insert sem id",
+    });
+    return fail("internal_error", "Não foi possível registrar o aviso.", 500);
   }
 
   const { error: erroEmissao } = await admin.rpc("emit_event", {
@@ -201,7 +207,11 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
   if (erroEmissao) {
     // NÃO vira log silencioso: sem evento o pedido não existe, então a
     // requisição falha e a plataforma reenvia.
-    return fail("internal_error", `emit_event falhou: ${erroEmissao.message}`, 500);
+    logger.error("[loja_integrada.webhook] emit_event failed", {
+      organization_id: integracao.organization_id,
+      detalhe: erroEmissao.message,
+    });
+    return fail("internal_error", "Não foi possível registrar o aviso.", 500);
   }
 
   await audit({

@@ -6747,6 +6747,7 @@
   "Número de WhatsApp não encontrado nesta organização.": "WhatsApp number not found in this organization.",
   "O arquivo enviado é grande demais (máx. 5 MB por skill).": "The uploaded file is too large (max. 5 MB per skill).",
   "O evento original deste run foi removido.": "The original event for this run was removed.",
+  "O conteúdo do evento original deste run já saiu pela retenção de 14 dias. Refazer agora mandaria o evento incompleto.": "The original event content for this run was already removed by the 14-day retention. Redoing it now would send an incomplete event.",
   "O fim do período precisa ser depois do começo.": "The end of the period must be after the start.",
   "O logo precisa ser PNG ou JPG.": "The logo must be PNG or JPG.",
   "Outro atendente assumiu esta conversa agora.": "Another agent just took over this conversation.",

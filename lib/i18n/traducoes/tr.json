@@ -6904,6 +6904,7 @@
   "O estado foi conferido novamente. Revise o guia antes de tentar outra vez.": "Durum yeniden kontrol edildi. Tekrar denemeden önce kılavuzu gözden geçirin.",
   "O evento não trouxe um negócio, então não havia o que resumir para a equipe.": "Olay bir fırsat getirmedi, bu yüzden ekip için özetlenecek bir şey yoktu.",
   "O evento original deste run foi removido.": "Bu çalıştırmanın özgün olayı kaldırıldı.",
+  "O conteúdo do evento original deste run já saiu pela retenção de 14 dias. Refazer agora mandaria o evento incompleto.": "Bu çalıştırmanın özgün olay içeriği 14 günlük saklama süresiyle zaten silindi. Şimdi yeniden yapmak eksik bir olay gönderir.",
   "O evento que disparou a regra não trouxe um lead nem um contato para etiquetar.": "Kuralı tetikleyen olay, etiketlenecek bir potansiyel müşteri veya kişi getirmedi.",
   "O evento que disparou a regra não trouxe um lead para criar ou mover.": "Kuralı tetikleyen olay, oluşturulacak veya taşınacak bir potansiyel müşteri getirmedi.",
   "O faturado soma comandas; o que entrou soma lançamentos pagos. Os dois não precisam bater.": "Faturalanan tutar adisyonların, tahsil edilen tutar ise ödenmiş hareketlerin toplamıdır. İkisinin tutması gerekmez.",

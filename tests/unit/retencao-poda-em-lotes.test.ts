@@ -291,6 +291,17 @@ describe("podarHistorico — o laço de lotes", () => {
     expect(chamadas.filter((c) => c.nome === "fn_podar_fila_de_jobs")).toHaveLength(2);
   });
 
+  it("o conteúdo de evento processado anda em lotes de 10000, não de 1000 (9761)", async () => {
+    // Medido numa VPS (1 milhão de eventos, 120 dias, 605 MB): o lote de 10000
+    // pelo índice parcial custa ~0,2–0,3 s; o teto de 20 × 1000 por dia (20 mil)
+    // não alcança o backlog de uma instalação grande, 20 × 10000 alcança.
+    const { db, chamadas } = bancoQueDevolve({ fila: [0], auditoria: [0] });
+    await podarHistorico(db, {});
+    const doConteudo = chamadas.filter((c) => c.nome === "fn_esvaziar_conteudo_de_eventos_processados");
+    expect(doConteudo).toHaveLength(1);
+    expect(doConteudo[0]?.limite).toBe(10000);
+  });
+
   it("respeita o teto por invocação e DECLARA que sobrou trabalho", async () => {
     // Previsão feita ANTES: com todo lote cheio, são exatamente MAX_LOTES
     // chamadas e `fila_tem_resto` verdadeiro.

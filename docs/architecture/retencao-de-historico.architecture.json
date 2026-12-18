@@ -80,7 +80,7 @@
     { "id": "e28", "from": "recibotraco", "to": "runbook", "label": "contrato de API parcial documentado; sem tela alegada" },
     { "id": "e29", "from": "podar", "to": "fnchaves", "label": "lotes de 1000, 1 dia de folga" },
     { "id": "e30", "from": "fnchaves", "to": "chaves", "label": "DELETE das vencidas há mais de 1 dia" },
-    { "id": "e31", "from": "podar", "to": "fnconteudo", "label": "lotes de 1000, prazo fixo de 14 dias" },
+    { "id": "e31", "from": "podar", "to": "fnconteudo", "label": "lotes de 10000 pelo índice parcial, prazo fixo de 14 dias" },
     { "id": "e32", "from": "fnconteudo", "to": "eventlog", "label": "UPDATE: tira as chaves de conteúdo, mantém rule_id/ancora" }
   ]
 }
