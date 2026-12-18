@@ -462,23 +462,26 @@ export function montarHref(
 /**
  * POR QUE um atalho configurado não abre.
  *
- * `endereco` = o modelo é recusado pela régua (esquema proibido, sem destino,
- * marcador no domínio); `dado` = o modelo é bom, mas algum marcador está sem
- * valor no negócio/contato.
+ * `endereco` = nenhum dado conserta: o modelo é recusado pela régua (esquema
+ * proibido, sem destino, marcador no domínio) ou o host escrito nele não forma
+ * endereço (sem ponto); `dado` = algum marcador está sem valor no
+ * negócio/contato; `numero` = todos os marcadores têm valor, mas o `tel:` fica
+ * com menos de `MINIMO_DE_DIGITOS_NO_TELEFONE` dígitos.
  *
- * A distinção não é cosmética: são dois consertos diferentes. `endereco` se
- * conserta em Configurações › Funis, por quem configura; `dado` se conserta no
- * card, por quem atende — e é a diferença entre "o atalho está errado" e "falta
- * preencher o cadastro".
+ * A distinção não é cosmética: são consertos diferentes. `endereco` se conserta
+ * em Configurações › Funis, por quem configura; `dado` se conserta no card, por
+ * quem atende — e é a diferença entre "o atalho está errado" e "falta preencher
+ * o cadastro". `numero` existe porque dizer "falta o campo" com o campo
+ * preenchido manda quem atende procurar um campo vazio que não existe.
  */
-export type MotivoDaIndisponibilidade = "endereco" | "dado";
+export type MotivoDaIndisponibilidade = "endereco" | "dado" | "numero";
 
 /** Um atalho que NÃO abre — o botão fica, desabilitado, com o motivo. */
 export interface AtalhoIndisponivel {
   rotulo: string;
   icone: IconeDeAtalho;
   motivo: MotivoDaIndisponibilidade;
-  /** Os marcadores do modelo que ficaram sem valor. Vazio quando `endereco`. */
+  /** Os marcadores do modelo que ficaram sem valor. Vazio fora de `dado`. */
   faltando: string[];
 }
 
@@ -545,18 +548,38 @@ export function itensDoAtalho(
       });
       continue;
     }
-    // Endereço recusado não ganha "falta o campo": não há campo que conserte
-    // `javascript:` — quem conserta é quem configura o funil.
-    const endereco = modeloAceito(atalho.url);
     saida.push({
       disponivel: false,
       rotulo: atalho.rotulo,
       icone: atalho.icone,
-      motivo: endereco ? "dado" : "endereco",
-      faltando: endereco ? marcadoresFaltantes(atalho.url, dados, opcoes) : [],
+      ...motivoDeNaoAbrir(atalho.url, dados, opcoes),
     });
   }
   return saida;
+}
+
+/**
+ * Por que `montarHref` devolveu `null`, julgado pelo que de fato falhou.
+ *
+ * `modeloAceito` sozinho não separa "endereço" de "dado": `montarHref` recusa
+ * também o que a régua do modelo deixa passar. O host de um `http(s)` vem
+ * inteiro do MODELO (marcador no domínio é recusado), então host sem ponto é
+ * `endereco` mesmo com marcador vazio — preencher o campo não o conserta. E o
+ * `tel:` com todos os marcadores preenchidos só falha por ficar curto.
+ */
+function motivoDeNaoAbrir(
+  url: string,
+  dados: DadosDoAtalho,
+  opcoes: OpcoesDoAtalho,
+): Pick<AtalhoIndisponivel, "motivo" | "faltando"> {
+  const modelo = texto(url);
+  const esquema = esquemaDoModelo(modelo);
+  if (!esquema || !modeloAceito(modelo) || (esquema !== "tel:" && !hostDoModeloTemPonto(modelo))) {
+    return { motivo: "endereco", faltando: [] };
+  }
+  const faltando = marcadoresFaltantes(modelo, dados, opcoes);
+  if (faltando.length > 0) return { motivo: "dado", faltando };
+  return { motivo: esquema === "tel:" ? "numero" : "endereco", faltando: [] };
 }
 
 /**
@@ -623,4 +646,13 @@ export function atalhosDoFunil(settings: unknown): AtalhoDoCard[] {
     if (atalho) saida.push(atalho);
   }
   return saida;
+}
+
+/** O host escrito no modelo `http(s)` tem ponto? Mesma leitura de `montarHref`. */
+function hostDoModeloTemPonto(modelo: string): boolean {
+  try {
+    return new URL(modelo.replace(MARCADOR, "x")).hostname.includes(".");
+  } catch {
+    return false;
+  }
 }

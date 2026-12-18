@@ -15,8 +15,10 @@ Agora cada atalho configurado aparece na faixa. O que resolve todos os marcadore
 continua abrindo — `https` em aba nova com `noopener noreferrer`, `tel:` direto no
 softphone. O que não resolve fica como botão desabilitado, com o motivo ao lado
 do rótulo: "Falta o campo erp_id" quando é dado do cliente, ou "O endereço deste
-atalho não é aceito" quando o modelo é recusado pela allowlist de esquema. Link
-quebrado continua não existindo: nenhum `<a href>` nasce sem todos os marcadores
-resolvidos, e `tel:` sem número suficiente também não vira link. Funil sem
+atalho não é aceito" quando o modelo é recusado pela allowlist de esquema ou o
+domínio do endereço não tem ponto — casos que nenhum campo preenchido resolve. O
+`tel:` que, com todos os campos preenchidos, fica curto diz "O número fica com
+menos de 8 dígitos.". Link quebrado continua não existindo: nenhum `<a href>`
+nasce sem todos os marcadores resolvidos. Funil sem
 atalho configurado continua sem faixa nenhuma. Contribuição de @webtecnica
 (#3487).

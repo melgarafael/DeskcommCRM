@@ -535,6 +535,30 @@ describe("o atalho que existe e não abre — o motivo, não o silêncio", () =>
     expect(atalhosParaExibir([atalho({ url: "javascript:alert(1)" })], DADOS)).toEqual([]);
   });
 
+  it("só diz `dado` quando preencher o campo resolve — `tel:` curto é `numero`, host sem ponto é `endereco`", () => {
+    const motivoDe = (url: string, dados: DadosDoAtalho) => {
+      const [item] = itensDoAtalho([atalho({ url })], dados);
+      if (!item || item.disponivel) throw new Error(`devia estar desabilitado: ${JSON.stringify(item)}`);
+      return { motivo: item.motivo, faltando: item.faltando };
+    };
+    const ramal12 = { lead: { id: "l", campos: { ramal: "12" } } };
+    const erpA1 = { lead: { id: "l", campos: { erp_id: "A1" } } };
+    const semErp = { lead: { id: "l", campos: {} } };
+
+    // Todos os marcadores têm valor; o número é que fica curto.
+    expect(motivoDe("tel:{{lead.ramal}}", ramal12)).toEqual({ motivo: "numero", faltando: [] });
+    expect(motivoDe("tel:1234", {})).toEqual({ motivo: "numero", faltando: [] });
+    // O host vem do modelo: nenhum dado conserta, com ou sem o campo.
+    expect(motivoDe("https://pedidos/?cliente={{erp_id}}", erpA1)).toEqual({ motivo: "endereco", faltando: [] });
+    expect(motivoDe("https://pedidos/?cliente={{erp_id}}", semErp)).toEqual({ motivo: "endereco", faltando: [] });
+    // Controle: o campo que realmente falta continua `dado`, e preenchê-lo abre.
+    expect(motivoDe("https://pedidos.exemplo.com/?cliente={{erp_id}}", semErp)).toEqual({
+      motivo: "dado",
+      faltando: ["erp_id"],
+    });
+    expect(itensDoAtalho([atalho({ url: "https://pedidos.exemplo.com/?cliente={{erp_id}}" })], erpA1)[0]?.disponivel).toBe(true);
+  });
+
   it("atalho sem forma (rótulo vazio, ícone inventado) não vira botão mudo", () => {
     expect(itensDoAtalho([{ rotulo: "", icone: "link", url: "tel:{{telefone}}" }], DADOS)).toEqual([]);
     expect(itensDoAtalho([{ rotulo: "X", icone: "foguete", url: "tel:{{telefone}}" }], DADOS)).toEqual([]);

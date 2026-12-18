@@ -131,4 +131,37 @@ describe("AtalhosDoNegocio — o atalho que existe mas não abre", () => {
     expect(botao).toBeDisabled();
     expect(botao).toHaveTextContent("Falta o campo telefone");
   });
+
+  it("número curto com o campo preenchido diz o número, nunca \"Falta o campo\" vazio", () => {
+    comContato({});
+    render(
+      <AtalhosDoNegocio
+        atalhos={[{ rotulo: "Ramal", icone: "telefone", url: "tel:{{lead.ramal}}" }]}
+        lead={{ id: "lead-1", custom_fields: { ramal: "12" } }}
+        contactId="contato-1"
+      />,
+    );
+
+    const botao = screen.getByRole("button", { name: /Ramal/ });
+    expect(botao).toBeDisabled();
+    expect(botao).toHaveTextContent("O número fica com menos de 8 dígitos.");
+    expect(botao).not.toHaveTextContent("Falta o campo");
+  });
+
+  it("host sem ponto diz que o endereço não é aceito, mesmo com o campo faltando", () => {
+    comContato({});
+    render(
+      <AtalhosDoNegocio
+        atalhos={[{ rotulo: "Pedido", icone: "carrinho", url: "https://pedidos/?cliente={{erp_id}}" }]}
+        lead={{ id: "lead-1", custom_fields: {} }}
+        contactId="contato-1"
+      />,
+    );
+
+    const botao = screen.getByRole("button", { name: /Pedido/ });
+    expect(botao).toBeDisabled();
+    // Preencher `erp_id` não abriria: o conserto é no funil, não no card.
+    expect(botao).toHaveTextContent("O endereço deste atalho não é aceito.");
+    expect(botao).not.toHaveTextContent("Falta o campo");
+  });
 });

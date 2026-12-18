@@ -124,7 +124,7 @@ function ComContato({ atalhos, lead, contactId }: Props) {
       aria-label={t("Atalhos do negócio")}
       data-testid="atalhos-do-negocio"
     >
-      {visiveis.map((atalho) => {
+      {visiveis.map((atalho, i) => {
         const Icone = ICONE_DO_ATALHO[atalho.icone];
         if (!atalho.disponivel) {
           /**
@@ -139,9 +139,12 @@ function ComContato({ atalhos, lead, contactId }: Props) {
           const motivo =
             atalho.motivo === "endereco"
               ? t("O endereço deste atalho não é aceito.")
-              : t("Falta o campo {campos}").replace("{campos}", atalho.faltando.join(", "));
+              : atalho.motivo === "numero"
+                ? t("O número fica com menos de 8 dígitos.")
+                : t("Falta o campo {campos}").replace("{campos}", atalho.faltando.join(", "));
           return (
-            <li key={`${atalho.rotulo}-indisponivel`}>
+            // Índice na chave: dois atalhos com o mesmo rótulo não colidem.
+            <li key={`${i}-${atalho.rotulo}-indisponivel`}>
               <button
                 type="button"
                 disabled
