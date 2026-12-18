@@ -1,6 +1,6 @@
 ---
-impacto: nada_mudou
-secao: corrigido
+impacto: capacidade_nova
+secao: adicionado
 titulo: Instalações de réplica única podem recuperar mensagens após falha temporária
 ---
 
