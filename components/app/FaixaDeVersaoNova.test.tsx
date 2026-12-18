@@ -157,6 +157,34 @@ describe("faixa de versão nova", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
+  it("a dispensa vale só para a versão dispensada: outra versão nova reaparece", async () => {
+    noServidor("1.2.4");
+    montar("1.2.3");
+    await screen.findByRole("status");
+    fireEvent.click(screen.getByRole("button", { name: "Fechar aviso" }));
+    expect(screen.queryByRole("status")).toBeNull();
+
+    // O servidor passa para uma terceira versão; um erro de pedaço força a consulta.
+    noServidor("1.2.5");
+    const erro = new Error("Loading chunk 3 failed.");
+    erro.name = "ChunkLoadError";
+    const evento = new Event("unhandledrejection") as Event & { reason?: unknown };
+    evento.reason = erro;
+    act(() => {
+      window.dispatchEvent(evento);
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent(FRASE);
+  });
+
+  it("consulta que volta 401 (sessão expirada): sem faixa e sem erro solto", async () => {
+    consulta.mockRejectedValue(Object.assign(new Error("Unauthorized"), { status: 401 }));
+    montar("1.2.3");
+    await waitFor(() => expect(consulta).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(atualizarSw).not.toHaveBeenCalled();
+  });
+
   describe("erro de pedaço (ChunkLoadError)", () => {
     function chunkQueFalhou() {
       const erro = new Error("Loading chunk 7 failed.");

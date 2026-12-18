@@ -18,7 +18,10 @@ const estado = vi.hoisted(() => ({
     async (): Promise<{ error: { code?: string; message: string } | null }> => ({ error: null }),
   ),
   // Linhas que a leitura (PATCH) encontra, por endpoint; ausente = não existe.
-  linhas: {} as Record<string, { organization_id: string; tipos_calados: string[] }>,
+  linhas: {} as Record<
+    string,
+    { organization_id: string; tipos_calados: string[]; user_id?: string }
+  >,
   erroLeitura: null as { code?: string; message: string } | null,
   erroDelete: null as { code?: string; message: string } | null,
   apagadas: 0,
@@ -37,6 +40,7 @@ vi.mock("@/lib/supabase/server", () => ({
     from: () => {
       let apagando = false;
       let endpointLido = "";
+      let usuarioLido: string | null = null;
       const q = {
         delete: () => {
           apagando = true;
@@ -46,6 +50,7 @@ vi.mock("@/lib/supabase/server", () => ({
         eq: (c: string, v: unknown) => {
           estado.filtros.push([c, v]);
           if (c === "endpoint") endpointLido = String(v);
+          if (c === "user_id") usuarioLido = String(v);
           return q;
         },
         // `await` direto numa exclusão sem `select` (o PATCH) devolve só o erro.
@@ -53,10 +58,12 @@ vi.mock("@/lib/supabase/server", () => ({
           resolver({ error: apagando ? estado.erroDelete : null }),
         // Depois de `delete()` o `select` encerra a cadeia; antes dele, a leitura segue.
         select: () => (apagando ? Promise.resolve({ data: estado.removidas, error: null }) : q),
-        maybeSingle: async () => ({
-          data: estado.linhas[endpointLido] ?? null,
-          error: estado.erroLeitura,
-        }),
+        // Como o banco: linha de OUTRO usuário só aparece se a consulta não filtrar por `user_id`.
+        maybeSingle: async () => {
+          const linha = estado.linhas[endpointLido];
+          const visivel = !linha?.user_id || linha.user_id === usuarioLido;
+          return { data: visivel ? (linha ?? null) : null, error: estado.erroLeitura };
+        },
         upsert: estado.upsert,
       };
       return q;
@@ -195,6 +202,27 @@ describe("PATCH — renovação da inscrição pelo navegador", () => {
       ["user_id", "u-ana"],
     ]);
     expect(estado.apagadas).toBe(1);
+  });
+
+  it("endpoint_antigo de OUTRO usuário: não herda empresa nem tipos e não apaga nada dele", async () => {
+    estado.linhas[ANTIGA] = {
+      organization_id: OUTRA_ORG,
+      tipos_calados: ["message"],
+      user_id: "u-bia",
+    };
+    const res = await PATCH(renovacao(corpo));
+    expect(res.status).toBe(200);
+    // Tratada como inexistente: usa a empresa da sessão, tipos vazios.
+    expect(gravado()).toMatchObject({
+      user_id: "u-ana",
+      organization_id: ORG,
+      tipos_calados: [],
+    });
+    // Toda leitura e a exclusão da antiga carregam o usuário da sessão.
+    const apagaPorUsuario = estado.filtros.filter(([c]) => c === "user_id");
+    expect(apagaPorUsuario.length).toBeGreaterThanOrEqual(2);
+    expect(apagaPorUsuario.every(([, v]) => v === "u-ana")).toBe(true);
+    expect(estado.filtros).toContainEqual(["endpoint", ANTIGA]);
   });
 
   it("antiga inexistente e aparelho nunca inscrito: usa a empresa da sessão e tipos vazios", async () => {

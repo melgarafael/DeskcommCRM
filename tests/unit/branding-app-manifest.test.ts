@@ -83,6 +83,17 @@ describe("manifest do ícone configurável", () => {
       expect(atalhos.map((a) => a.name)).toEqual(["Inbox", "Agenda", "Embudos"]);
     });
 
+    it.each([
+      ["en-US,en;q=0.9", ["Inbox", "Calendar", "Pipelines"]],
+      ["fr-FR,fr;q=0.9", ["Boîte de réception", "Agenda", "Pipelines"]],
+    ])("com Accept-Language %s os rótulos saem traduzidos", async (lingua, nomes) => {
+      mocks.lingua.valor = lingua;
+      const atalhos = (await manifest()).shortcuts ?? [];
+      expect(atalhos.map((a) => a.name)).toEqual(nomes);
+      expect(atalhos.map((a) => a.short_name)).toEqual(nomes);
+      expect(atalhos.map((a) => a.url)).toEqual(["/app/inbox", "/app/agenda", "/app/kanban"]);
+    });
+
     it("acompanham a troca do ícone da instalação, como o ícone do app", async () => {
       mocks.linha.mockResolvedValueOnce({ favicon_path: "platform/novo.png" });
       const atalhos = (await manifest()).shortcuts ?? [];
