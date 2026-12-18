@@ -621,6 +621,7 @@ it("cascata real: carrinho, pagamento recusado e pedido nunca gravado, anteriore
     recusado: await gatilhos("order.payment_refused"),
     pedido: await gatilhosDePedido(),
   };
+  const rastreiosAntes = await gatilhos("order.tracking_updated");
   // O `ddd+number` da Yampi vem sem o 55; o e-mail, com outra caixa.
   const semDdi = { name: "Pessoa 9901", phone: { ddd: "11", number: "944009901" } };
   const soEmail = { name: "Pessoa 9901", email: " P9901@Exemplo.com " };
@@ -644,9 +645,16 @@ it("cascata real: carrinho, pagamento recusado e pedido nunca gravado, anteriore
       pedidoDe(9902, semDdi, { resource: { created_at: dataYampi(ONTEM), status: { data: { alias: "shipped" } }, track_code: "BR9902SP" } }),
     ),
   );
-  // Controle: um pedido de quem não deu telefone nem e-mail, também sem contato.
+  // Um pedido sem telefone nem e-mail não tem como ser comparado com a marca:
+  // sem contato vivo, ele também não guarda o id do cliente nem o rastreio.
   const semCanal = await processYampiEvent(
-    await aviso("order.created", "yampi.order_created", pedidoDe(9903, { name: "Sem canal" })),
+    await aviso(
+      "order.status.updated",
+      "yampi.order_status_updated",
+      pedidoDe(9903, { id: 9903, name: "Sem canal" }, {
+        resource: { status: { data: { alias: "shipped" } }, track_code: "BR9903SP", track_url: "https://rastreio.exemplo/BR9903SP" },
+      }),
+    ),
   );
   expect(db.errors).toEqual([]);
 
@@ -655,8 +663,20 @@ it("cascata real: carrinho, pagamento recusado e pedido nunca gravado, anteriore
   expect(recusado).toMatchObject({ status: "ok", detail: "pagamento_recusado_sem_contato" });
   expect(nuncaGravado).toMatchObject({ status: "ok", detail: "pedido_gravado" });
   expect(semCanal).toMatchObject({ status: "ok", detail: "pedido_gravado" });
+  expect(await gatilhos("order.tracking_updated")).toBe(rastreiosAntes);
   expect(await pedidoYampi("9902")).toEqual([SUPRIMIDO]);
   expect(await pedidoYampi("9903")).toEqual([SUPRIMIDO]);
+  // O rastreio não sobra no `payload` do pedido suprimido.
+  const { rows: payloads } = await pool.query(
+    "select external_id, payload from orders where organization_id = $1 and external_provider = 'yampi' and external_id in ('9902', '9903')",
+    [ORG],
+  );
+  expect(payloads).toHaveLength(2);
+  for (const { payload } of payloads) {
+    expect(payload).not.toHaveProperty("tracking_code");
+    expect(payload).not.toHaveProperty("tracking_url");
+    expect(JSON.stringify(payload)).not.toMatch(/BR990[23]SP/);
+  }
 
   expect(await fichasCom("+5511944009901", "p9901@exemplo.com")).toEqual([]);
   expect(await gatilhos("cart.abandoned")).toBe(antes.carrinho);

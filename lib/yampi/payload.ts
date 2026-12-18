@@ -351,8 +351,6 @@ export function yampiOrderPayloadWithoutPii(
   extras: {
     orderNumber: string | null;
     statusAlias: string | null;
-    trackingCode: string | null;
-    trackingUrl: string | null;
     isPixPending: boolean;
   },
 ): Json {
@@ -363,8 +361,8 @@ export function yampiOrderPayloadWithoutPii(
   if (id) out.id = id;
   if (extras.orderNumber) out.number = extras.orderNumber;
   if (extras.statusAlias) out.status_alias = extras.statusAlias;
-  if (extras.trackingCode) out.tracking_code = extras.trackingCode;
-  if (extras.trackingUrl) out.tracking_url = extras.trackingUrl;
+  // O rastreio NÃO entra: ele mora só na coluna `tracking_code`, que a supressão
+  // e a cascata da LGPD zeram. No `payload`, sobreviveria às duas.
   out.is_pix_pending = extras.isPixPending;
   return out;
 }
@@ -424,8 +422,6 @@ export function parseYampiOrder(
     payload: yampiOrderPayloadWithoutPii(resource, {
       orderNumber,
       statusAlias,
-      trackingCode,
-      trackingUrl,
       isPixPending,
     }),
   };

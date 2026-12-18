@@ -638,6 +638,20 @@ describe("data e telefone da Yampi como vieram", () => {
     expect(dataDaYampi({ date: "lixo", timezone: "UTC" })).toBeNull();
   });
 
+  it("o payload do pedido não leva o rastreio (ele mora só na coluna, que a supressão zera)", async () => {
+    const { parseYampiOrder } = await import("@/lib/yampi/payload");
+    const pedido = parseYampiOrder(
+      {
+        event: "order.status.updated",
+        resource: { id: 1, status: { data: { alias: "shipped" } }, track_code: "BR1SP", track_url: "https://r.exemplo/BR1SP" },
+      },
+      "yampi.order_status_updated",
+    );
+    expect(pedido?.trackingCode).toBe("BR1SP");
+    expect(pedido?.payload).not.toHaveProperty("tracking_code");
+    expect(pedido?.payload).not.toHaveProperty("tracking_url");
+  });
+
   it("o telefone sem DDI ganha o 55; com + fica como veio", async () => {
     const { telefoneDoClienteYampi } = await import("@/lib/yampi/payload");
     expect(telefoneDoClienteYampi("11987654321")).toBe("+5511987654321");

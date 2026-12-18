@@ -176,6 +176,11 @@ async function apagadoDesde(
   return data === true;
 }
 
+/** O aviso traz telefone ou e-mail utilizável para comparar com a marca? */
+function temComoComparar(customer: YampiCustomerInfo): boolean {
+  return Boolean(telefoneDoClienteYampi(customer.phone) || customer.email?.trim());
+}
+
 /**
  * A conferência que roda logo antes de gravar e de emitir: a marca, e o
  * contato resolvido, que pode ter sido anonimizado no meio do processamento.
@@ -463,9 +468,12 @@ export async function processYampiEvent(row: EventRow): Promise<HandlerResult> {
       // Já sem dado pessoal (`yampiOrderPayloadWithoutPii`): fica também no suprimido.
       payload: order.payload ?? {},
     },
-    p_pessoal: semDadosPessoais
-      ? null
-      : { customer_external_id: order.customer.externalId, tracking_code: finalTrackingCode },
+    // Sem telefone nem e-mail não há como comparar com a marca de apagamento:
+    // sem contato vivo, o id do cliente e o rastreio também não são gravados.
+    p_pessoal:
+      semDadosPessoais || (finalContactId === null && !temComoComparar(order.customer))
+        ? null
+        : { customer_external_id: order.customer.externalId, tracking_code: finalTrackingCode },
   });
   if (erroDaEscrita) {
     return { consumer_key, status: "error", detail: erroDaEscrita.message };
