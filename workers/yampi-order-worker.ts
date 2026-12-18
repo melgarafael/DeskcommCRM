@@ -428,16 +428,14 @@ export async function processYampiEvent(row: EventRow): Promise<HandlerResult> {
   // pessoais zeradas no MESMO update, como a cascata SQL: os próximos avisos do
   // mesmo pedido batem no portão de `is_anonymized` lá em cima. Pedido ligado
   // a outro contato vivo não é marcado.
-  const suprimir =
-    semDadosPessoais && !previous?.contact_id
-      ? {
-          is_anonymized: true,
-          contact_id: null,
-          customer_external_id: null,
-          tracking_code: null,
-          payload: {},
-        }
-      : {};
+  const zerado = {
+    is_anonymized: true,
+    contact_id: null,
+    customer_external_id: null,
+    tracking_code: null,
+    payload: {},
+  };
+  const suprimir = semDadosPessoais && !previous?.contact_id ? zerado : {};
 
   let escrita: { error: { message: string } | null };
   if (!previous) {
@@ -450,6 +448,22 @@ export async function processYampiEvent(row: EventRow): Promise<HandlerResult> {
       ...operacional,
       ...(semDadosPessoais ? suprimir : pessoal),
     });
+    if (
+      !escrita.error &&
+      !semDadosPessoais &&
+      finalContactId &&
+      (await contatoAnonimizadoAgora(admin, row.organization_id, finalContactId))
+    ) {
+      // Anonimizado entre a conferência e o insert: a cascata pode ter rodado
+      // antes de a linha nova existir e não a alcançou. A linha é suprimida aqui.
+      semDadosPessoais = true;
+      escrita = await admin
+        .from("orders")
+        .update({ ...operacional, ...zerado })
+        .eq("organization_id", row.organization_id)
+        .eq("external_provider", YAMPI_PROVIDER)
+        .eq("external_id", order.externalId);
+    }
   } else if (semDadosPessoais) {
     escrita = await admin
       .from("orders")
