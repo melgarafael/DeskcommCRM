@@ -8,9 +8,10 @@
  *
  * • apagada pelo CONTATO — o texto NÃO aparece: mostrá-lo seria expor
  *   justamente o que o cliente pediu para tirar do ar.
- * • apagada pelo ATENDENTE (mensagem nossa) — o texto continua visível à
- *   equipe, marcado "Visível só aqui no CRM": o gerente segue vendo o que o
- *   atendente mandou e apagou.
+ * • apagada pelo ATENDENTE (mensagem nossa) — o texto continua acessível à
+ *   equipe, a um clique: a bolha entra recolhida («Mensagem apagada · ver») e o
+ *   clique mostra o marcador, "Visível só aqui no CRM" e o texto. O gerente
+ *   segue vendo o que o atendente mandou e apagou (#6413).
  *
  * A inversão dessas pontas foi proposta no #3279, e o mantenedor escolheu
  * manter a regra. A busca da thread, a citação e o PDF da conversa seguem com

@@ -511,6 +511,7 @@
   "A conversa já estava neste setor — nada mudou.": "La conversation était déjà dans ce secteur : rien n'a changé.",
   "A conversa já foi classificada por uma pessoa e a regra não sobrescreve essa escolha. Nada mudou.": "La conversation a déjà été classée par une personne et la règle n'écrase pas ce choix. Rien n'a changé.",
   "A conversa já recebeu o máximo de respostas automáticas da janela": "La conversation a déjà reçu le maximum de réponses automatiques de la fenêtre",
+  "O agente está configurado para não responder quando chega áudio": "L'agent est configuré pour ne pas répondre quand un message audio arrive",
   "A conversa mais recente, de qualquer número": "La conversation la plus récente, de n'importe quel numéro",
   "A conversa neste número está com": "La conversation sur ce numéro est avec",
   "A conversa nova do Inbox vira card nesta etapa. Sem escolha, ela nasce na primeira etapa do funil — o comportamento de sempre.": "La nouvelle conversation de la boîte de réception devient une carte dans cette étape. Sans choix, elle arrive dans la première étape du pipeline, comme d'habitude.",

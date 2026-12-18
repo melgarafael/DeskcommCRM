@@ -120,6 +120,19 @@ export const onboardingStateSchema = z.object({
       skipped: z.boolean().optional(),
     })
     .optional(),
+  /**
+   * O passo OPCIONAL de configuração pronta (issue #1941). Fica fora de
+   * `PASSOS`: quem não usa o wizard segue exatamente igual. `origem` guarda qual
+   * blueprint foi aplicado, para a trilha dizer de onde veio a configuração.
+   */
+  blueprint: z
+    .object({
+      aplicado: z.boolean(),
+      itens: z.number(),
+      origem: z.string().optional(),
+      skipped: z.boolean().optional(),
+    })
+    .optional(),
 });
 export type OnboardingState = z.infer<typeof onboardingStateSchema>;
 
