@@ -6,34 +6,9 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useT } from "@/hooks/i18n/useT";
-import { ensureNotifyServiceWorker } from "@/lib/notifications/service_worker";
-import { estadoDoApp, type AmbienteDoAparelho } from "@/lib/pwa/estado-da-instalacao";
+import { lerAparelho, type Aparelho } from "@/lib/pwa/convite-de-instalacao";
+import { estadoDoApp } from "@/lib/pwa/estado-da-instalacao";
 import { pedirInstalacao, usePedidoDeInstalacao } from "@/lib/pwa/pedido-de-instalacao";
-
-type Aparelho = Omit<AmbienteDoAparelho, "temPedido">;
-
-interface NavegadorComExtras {
-  readonly standalone?: boolean;
-  readonly userAgentData?: { readonly mobile?: boolean };
-}
-
-/** Lido depois de montar: o servidor não conhece aparelho, navegador nem endereço. */
-async function lerAparelho(): Promise<Aparelho> {
-  const seguro = window.isSecureContext;
-  // Registrar é também a prova: https com certificado não reconhecido recusa.
-  const registro = seguro ? await ensureNotifyServiceWorker() : null;
-  const extras = navigator as Navigator & NavegadorComExtras;
-  return {
-    seguro,
-    swOk: registro !== null,
-    standalone: window.matchMedia("(display-mode: standalone)").matches || extras.standalone === true,
-    ua: navigator.userAgent,
-    plataforma: navigator.platform,
-    toques: navigator.maxTouchPoints,
-    celularPelaDica: extras.userAgentData?.mobile === true,
-    dedo: window.matchMedia("(pointer: coarse)").matches,
-  };
-}
 
 function Caixa({ estado, children }: { estado: string; children: ReactNode }) {
   return (
@@ -170,7 +145,7 @@ export function AplicativoNoCelular() {
         <Caixa estado={estado}>
           <p>
             {t(
-              "Abra este endereço no celular. No computador, Chrome e Edge instalam pelo ícone na barra de endereço.",
+              "No computador, o Chrome e o Edge instalam pelo ícone na barra de endereço. No celular, abra este endereço no Chrome (Android) ou no Safari (iPhone).",
             )}
           </p>
         </Caixa>

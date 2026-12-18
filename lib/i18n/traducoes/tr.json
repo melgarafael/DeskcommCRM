@@ -11745,5 +11745,8 @@
   "O agente está configurado para não responder quando chega áudio": "Temsilci, ses geldiğinde yanıt vermeyecek şekilde ayarlanmış",
   "(arquivado em Funis)": "(Huniler'de arşivlendi)",
   "Um funil marcado aqui foi excluído e impede salvar o assistente.": "Burada işaretlenen bir huni silindi ve asistanın kaydedilmesini engelliyor.",
-  "Funis marcados aqui foram excluídos e impedem salvar o assistente.": "Burada işaretlenen huniler silindi ve asistanın kaydedilmesini engelliyor."
+  "Funis marcados aqui foram excluídos e impedem salvar o assistente.": "Burada işaretlenen huniler silindi ve asistanın kaydedilmesini engelliyor.",
+  "Instalar o aplicativo": "Uygulamayı yükle",
+  "Instale o sistema como aplicativo, no celular ou no computador, e receba os avisos.": "Sistemi telefonunuza veya bilgisayarınıza uygulama olarak kurun ve bildirimleri alın.",
+  "No computador, o Chrome e o Edge instalam pelo ícone na barra de endereço. No celular, abra este endereço no Chrome (Android) ou no Safari (iPhone).": "Bilgisayarda Chrome ve Edge, adres çubuğundaki simgeyle kurar. Telefonda bu adresi Chrome (Android) veya Safari (iPhone) ile açın."
 }

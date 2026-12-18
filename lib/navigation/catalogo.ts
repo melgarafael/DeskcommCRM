@@ -1241,8 +1241,9 @@ export const NAV_CATALOG = [
   },
   {
     href: "/app/settings/aplicativo",
-    label: "App no celular",
-    description: "Instale o sistema na tela de início do celular e receba os avisos.",
+    label: "Instalar o aplicativo",
+    description:
+      "Instale o sistema como aplicativo, no celular ou no computador, e receba os avisos.",
     icon: "DeviceMobile",
     group: "organizacao",
     section: "Sua conta",
