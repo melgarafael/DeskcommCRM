@@ -344,7 +344,14 @@ import {
   montarBriefingDaPassagem,
   type BriefingDaPassagem,
 } from '@/lib/escalacao/briefing-da-passagem';
-import { CORRECAO_DO_TURNO_MUDO, PASSOS_DA_CORRECAO, turnoMudoPedeCorrecao } from './turno-mudo';
+import {
+  CORRECAO_DO_TURNO_MUDO,
+  DECISAO_EXPLICITA_DA_CORRECAO,
+  PASSOS_DA_CORRECAO,
+  criarEncerramentoSemResposta,
+  correcaoTerminouSemDecisao,
+  turnoMudoPedeCorrecao,
+} from './turno-mudo';
 // A21 — o limite de resposta que a PRÓPRIA REDE impõe (TikTok): janela, teto e reserva.
 import {
   carregarLimiteDaRede,
@@ -8028,9 +8035,9 @@ async function executarTurnoDoAgente(
     // e o cliente acaba atendido. A prévia tinha `!preview` na condição, então o
     // texto solto morria no `no_candidate` e o painel não podia dizer se houve
     // decisão ou parada. Aqui a prévia do rascunho roda a MESMA correção, UMA
-    // vez, com a mesma conversa e as mesmas ferramentas — e, sem candidato depois
-    // dela, o que resta é a decisão (o CORRECAO_DO_TURNO_MUDO autoriza o modelo a
-    // encerrar sem chamar nada, doutrina do #2938).
+    // vez, com a mesma conversa e as mesmas ferramentas. Sem candidato depois
+    // dela, a decisão de silêncio precisa ter sido declarada explicitamente;
+    // omissão de ferramenta não é uma decisão comprovada.
     //
     // Só o rascunho ASSISTIDO: a prévia de TESTE (sandbox) mostra o que o agente
     // produziu e uma segunda chamada esconderia o defeito que ela existe para
@@ -8043,6 +8050,8 @@ async function executarTurnoDoAgente(
     // A correção chamou send_message/send_template e, mesmo assim, nada saiu (veto de novo,
     // argumento recusado): o modelo QUIS responder — isso é falha, não silêncio escolhido.
     let correcaoTentouEnviar = false;
+    let silencioDeclarado = false;
+    let correcaoSemDesfecho = false;
     // #3281 — só o primeiro silêncio sem oferta nem impedimento recebe o
     // pedido humano. Ele ocupa a MESMA recuperação abaixo: nunca há terceira
     // chamada depois de uma correção que também decidiu ficar em silêncio.
@@ -8089,9 +8098,21 @@ async function executarTurnoDoAgente(
       });
       const pedidoDeCorrecao: ModelMessage = {
         role: 'user',
-        content: pedidoHumano ? INSTRUCAO_DO_PEDIDO_HUMANO : CORRECAO_DO_TURNO_MUDO,
+        content: pedidoHumano
+          ? `${INSTRUCAO_DO_PEDIDO_HUMANO} ${DECISAO_EXPLICITA_DA_CORRECAO}`
+          : CORRECAO_DO_TURNO_MUDO,
       };
       const tentativasAntesDaCorrecao = tentativasDeEnvio;
+      const encerramentoSemResposta = criarEncerramentoSemResposta(
+        () => tentativasDeEnvio - tentativasAntesDaCorrecao,
+      );
+      const ferramentasDaCorrecao = {
+        ...tools,
+        ...envolverFerramentasComTraco(
+          { finish_without_reply: encerramentoSemResposta.ferramenta },
+          input.tracoDoTurno?.coletor,
+        ),
+      };
       const correcao = await runModelCall(
         pool,
         deps.llmCfg,
@@ -8106,11 +8127,14 @@ async function executarTurnoDoAgente(
           purpose: preview ? 'agent_preview' : 'agent_turn',
           system,
           messages: [...openingMessages, ...turn.result.responseMessages, pedidoDeCorrecao],
-          tools,
+          tools: ferramentasDaCorrecao,
           // Teto em `PASSOS_DA_CORRECAO` (turno-mudo.ts) — o MESMO número mede
           // `tetoNaCorrecao` logo abaixo; dois literais já divergiram (6 aqui, 3 lá).
           maxSteps: Math.min(maxSteps, PASSOS_DA_CORRECAO),
           ...paradaDoLaco,
+          // Decisão explícita encerra mesmo com parada após envio desligada/shadow.
+          pararQuando: (estado) => encerramentoSemResposta.declarado() ||
+            (paradaDoLaco.pararQuando?.(estado) ?? false),
           ...(agentConfig !== null
             ? {
                 model: agentConfig.model,
@@ -8123,10 +8147,17 @@ async function executarTurnoDoAgente(
       // A correção tem as mesmas ferramentas: se ela apresentou, o turno acabou
       // aqui, e o desfecho de turno mudo logo abaixo não vale para ele.
       if (apresentacaoEncerrouOTurno()) return;
-      // Sinal de FALHA da correção: terminou no teto de tokens. Silêncio com
-      // finishReason normal (stop/tool-calls) é resposta escolhida, não defeito.
+      // Reavalia depois de todas as ferramentas do passo: uma tentativa paralela
+      // não pode ser abafada pela declaração de silêncio.
+      silencioDeclarado = encerramentoSemResposta.declarado();
+      correcaoSemDesfecho = correcaoTerminouSemDecisao({
+        tentativasAntesDaCorrecao,
+        enviadas: outcomes.length,
+        candidatos: preview?.result.candidates.length ?? 0,
+        silencioDeclarado,
+      });
       correcaoTruncou = correcao.result.finishReason === 'length';
-      tetoNaCorrecao = tetoDePassosAtingido({
+      tetoNaCorrecao = !silencioDeclarado && tetoDePassosAtingido({
         passosUsados: correcao.result.steps?.length ?? 0,
         maxSteps: Math.min(maxSteps, PASSOS_DA_CORRECAO),
         finishReason: correcao.result.finishReason,
@@ -8135,12 +8166,18 @@ async function executarTurnoDoAgente(
       mensagensDoTurno = [...mensagensDoTurno, pedidoDeCorrecao, ...correcao.result.responseMessages];
       if (runError !== null) throw runError;
       await encerrarOuRetentarPelosEnvios();
-      runLog.info('correção do turno mudo concluída', { messages_sent: outcomes.length });
+      runLog.info('correção do turno mudo avaliada', {
+        messages_sent: outcomes.length,
+        silencio_declarado: encerramentoSemResposta.motivo(),
+        sem_desfecho: correcaoSemDesfecho,
+      });
     }
 
     // FALHA TERMINAL VISÍVEL — só com sinal de FALHA, nunca por silêncio
-    // deliberado (#2938): o CORRECAO_DO_TURNO_MUDO autoriza o modelo a responder
-    // "nada a dizer", então a correção que encerra SEM CHAMAR NADA não é defeito.
+    // deliberado (#2938): finish_without_reply declara a decisão sem escrever.
+    // A omissão sem tentativa anterior é falha, mesmo com stop normal. O controle
+    // da main continua válido: veto anterior + silêncio na correção não abre caso
+    // sozinho; só uma falha nova (veto na correção, truncamento ou teto) o faz.
     // As causas, um único bloco (um caso humano por turno, nunca duplicado):
     //  - saída TRUNCADA (finish_reason=length): o modelo cortou no teto de tokens;
     //  - a correção limitada do turno mudo (UMA, `correcaoDoTurnoMudoPedida`
@@ -8148,7 +8185,8 @@ async function executarTurnoDoAgente(
     //  - a correção TENTOU enviar e nada saiu (`correcaoTentouEnviar`) — o modelo
     //    quis responder e a cadeia barrou de novo;
     //  - a correção gastou o teto de passos dela sem responder (`tetoNaCorrecao`),
-    //    o mesmo sinal que a prévia já trata como falha.
+    //    o mesmo sinal que a prévia já trata como falha;
+    //  - a correção encerrou sem resposta nem decisão explícita (`correcaoSemDesfecho`).
     // As condições isentam toda razão LEGÍTIMA de silêncio — turno descartado
     // (obsoleto), passagem para a equipe (handoff do cliente), teto de pacing, e
     // o veto IRREVOGÁVEL (opt-out, contato interno, LGPD: o silêncio é a decisão).
@@ -8162,6 +8200,10 @@ async function executarTurnoDoAgente(
     // O bloco não despacha nada (só registra e abre caso) — logo nunca duplica
     // mensagem; `caso.ok` gateia o move do funil — logo nunca duplica caso
     // humano. O retry continua limitado à UMA correção.
+    // A pessoa pode ter assumido enquanto o modelo devolvia só texto, sem
+    // passar por ferramenta ou envio. Caso e aviso são efeitos do atendimento:
+    // o claim/fronteira original precisa continuar válido. A recusa fica fora
+    // dos catches best-effort, para o worker descartar o trabalho obsoleto.
     const silencioSemRazaoLegitima =
       !preview &&
       // Só turno que RESPONDE ao cliente: retomada (followup) cortada não é "cliente sem resposta".
@@ -8171,15 +8213,24 @@ async function executarTurnoDoAgente(
       !vetoIrrevogavel &&
       !turnoDescartado &&
       !passouParaAEquipe &&
-      !capDeEnvioAtingido();
-    if (silencioSemRazaoLegitima && (saidaTruncada || correcaoTruncou || correcaoTentouEnviar || tetoNaCorrecao)) {
+      !capDeEnvioAtingido() &&
+      // A declaração de silêncio não apaga truncamento já observado.
+      (!silencioDeclarado || saidaTruncada || correcaoTruncou);
+    if (silencioSemRazaoLegitima && (saidaTruncada || correcaoTruncou || correcaoTentouEnviar || tetoNaCorrecao || correcaoSemDesfecho)) {
+      await guardServiceEffect();
       const desfechoTerminal = saidaTruncada
         ? 'output_truncated_recovered_failed'
         : correcaoTruncou
           ? 'correction_truncated_failed'
           : correcaoTentouEnviar
             ? 'correction_send_blocked_failed'
-            : 'correction_step_cap_failed';
+            : tetoNaCorrecao
+              ? 'correction_step_cap_failed'
+              : 'correction_no_decision_failed';
+      // Doc 556 (18/12): a correção que só escreveu texto não abre caso, não move
+      // o lead nem chama a equipe — o "obrigado 👍" do #2938, quando o modelo não
+      // chama `finish_without_reply`. Fica visível só como aviso na Central.
+      const soAvisoNaCentral = desfechoTerminal === 'correction_no_decision_failed';
       runLog.error(`${desfechoTerminal} — sem nenhuma mensagem entregue`, {
         job_id: job?.id ?? null,
         kind: liveJob().kind,
@@ -8188,13 +8239,14 @@ async function executarTurnoDoAgente(
         correcao_truncou: correcaoTruncou,
         correcao_tentou_enviar: correcaoTentouEnviar,
         teto_na_correcao: tetoNaCorrecao,
+        correcao_sem_desfecho: correcaoSemDesfecho,
       });
       // Cases vêm desligados por padrão (`ai_agent_versions.cases_enabled`) — a
       // mesma régua dos fail-safes clínico e de promessa de caso. Com a feature
       // desligada a falha vira aviso na Central (abaixo); o caso para o time (e o
       // move do funil) só acontece com ela ligada e sem caso aberto.
       const haCasoAberto =
-        agentConfig?.casesEnabled === true
+        agentConfig?.casesEnabled === true && !soAvisoNaCentral
           ? await hasOpenCaseForContact(pool, tenantId, input.conversationId)
           : false;
       // O texto do caso é também o do aviso na Central (casos desligados, abaixo):
@@ -8216,10 +8268,12 @@ async function executarTurnoDoAgente(
             traduzir('A IA tentou responder, as regras de segurança barraram a mensagem, e a resposta da correção automática também foi barrada.', idioma),
           correction_step_cap_failed:
             traduzir('O turno terminou sem mensagem para o cliente e a correção automática da IA gastou todas as etapas em consultas, sem chegar a responder.', idioma),
+          correction_no_decision_failed:
+            traduzir('A correção automática terminou sem enviar resposta e sem declarar uma decisão válida de não responder.', idioma),
         }[desfechoTerminal],
       });
       let aberturaDoCasoLancou = false;
-      if (agentConfig?.casesEnabled === true && !estadoDoTurno.openedCaseThisTurn && !haCasoAberto) {
+      if (agentConfig?.casesEnabled === true && !soAvisoNaCentral && !estadoDoTurno.openedCaseThisTurn && !haCasoAberto) {
         try {
           const caso = await openCase(
             pool,
@@ -8255,7 +8309,7 @@ async function executarTurnoDoAgente(
       }
       // #6470: o caso que LANÇOU (fronteira do atendimento obsoleta, erro de banco)
       // cai no mesmo aviso dos casos desligados — sem isto a equipe não fica sabendo.
-      if (agentConfig?.casesEnabled !== true || aberturaDoCasoLancou) {
+      if (agentConfig?.casesEnabled !== true || aberturaDoCasoLancou || soAvisoNaCentral) {
         // #4665: com casos desligados (o padrão) o log de erro acima era o único
         // rastro — o cliente sem resposta e ninguém na Central sabendo. O aviso
         // leva o MESMO texto do caso, no idioma da organização, e aponta para a
@@ -8391,6 +8445,7 @@ async function executarTurnoDoAgente(
         // A correção que termina truncada ou no teto dela é FALHA, não decisão
         // — a produção trata o mesmo sinal como `correction_truncated_failed`.
         saidaTruncada: saidaTruncada || correcaoTruncou,
+        correcaoSemDesfecho,
         tetoDePassosAtingido:
           tetoDePassosAtingido({
             passosUsados: turn.result.steps?.length ?? 0,

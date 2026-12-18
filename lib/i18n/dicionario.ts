@@ -22946,6 +22946,9 @@ export const DICIONARIO: Traducoes = {
   "Lista pesquisável": { es: "Lista con búsqueda" },
   "Sim ou não": { es: "Sí o no" },
   "Link (URL)": { es: "Enlace (URL)" },
+  "A correção automática terminou sem propor resposta e sem declarar uma decisão válida de não responder. Nada foi enviado ao cliente. Gere de novo; se repetir, revise a execução do agente.": {
+    es: "La corrección automática terminó sin proponer una respuesta y sin declarar una decisión válida de no responder. No se envió nada al cliente. Genera de nuevo; si se repite, revisa la ejecución del agente.",
+  },
   "O agente decidiu não responder: terminou sem propor uma resposta e sem nenhum impedimento no caminho. Se você esperava uma, gere de novo; senão, não há nada a enviar.": {
     es: "El agente decidió no responder: terminó sin proponer una respuesta y sin ningún impedimento en el camino. Si esperabas una, genera de nuevo; si no, no hay nada que enviar.",
   },
