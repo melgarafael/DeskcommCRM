@@ -33,6 +33,7 @@ const h = vi.hoisted(() => ({
   emissoes: [] as Array<Record<string, unknown>>,
   falhaDoAviso: null as string | null,
   logs: [] as Array<{ msg: string; dados: unknown }>,
+  falhaDaBusca: null as string | null,
 }));
 
 function consulta(linhas: () => Linha[], extra: Linha = {}) {
@@ -61,7 +62,14 @@ vi.mock("@/lib/supabase/admin", () => ({
           organization_id: "org-1",
           webhook_secret_encrypted: "cifrado",
         };
-        const q = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: integracao, error: null }) };
+        const q = {
+          select: () => q,
+          eq: () => q,
+          maybeSingle: async () =>
+            h.falhaDaBusca
+              ? { data: null, error: { message: h.falhaDaBusca } }
+              : { data: integracao, error: null },
+        };
         return q;
       }
       if (tabela === "webhook_events_log") {
@@ -169,6 +177,7 @@ beforeEach(() => {
   h.emissoes = [];
   h.falhaDoAviso = null;
   h.logs = [];
+  h.falhaDaBusca = null;
 });
 
 const SEM_CORPO = { status: "error", permanent: true, detail: "aviso_sem_corpo" };
@@ -226,6 +235,26 @@ describe("evento da Loja Integrada leva só identificadores", () => {
     expect(corpo.error.code).toBe("internal_error");
     expect(JSON.stringify(corpo)).not.toContain("10.0.0.7");
     expect(JSON.stringify(h.logs)).toContain("10.0.0.7");
+  });
+
+  it("3b. falha ao achar a integração, SEM assinatura válida: 500 sem o texto do banco", async () => {
+    // Esta falha acontece ANTES da conferência do segredo: quem responde aqui
+    // pode ser qualquer um na internet.
+    h.falhaDaBusca = "relation tenant_integrations: permission denied at 10.0.0.9";
+    const semToken = new NextRequest("http://localhost/api/v1/webhooks/loja-integrada/pedido-criado", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-loja-integrada-loja": "12345" },
+      body: JSON.stringify(PEDIDO),
+    });
+
+    const resposta = await POST(semToken, CTX);
+
+    expect(resposta.status).toBe(500);
+    const corpo = (await resposta.json()) as { error: { code: string } };
+    expect(corpo.error.code).toBe("internal_error");
+    expect(JSON.stringify(corpo)).not.toContain("10.0.0.9");
+    expect(JSON.stringify(corpo)).not.toContain("permission denied");
+    expect(JSON.stringify(h.logs)).toContain("10.0.0.9");
   });
 
   it("4. corpo já esvaziado pela retenção: erro permanente (vira aviso na Central), nunca pedido vazio", async () => {

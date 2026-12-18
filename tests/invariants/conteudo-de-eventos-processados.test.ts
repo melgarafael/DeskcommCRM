@@ -184,18 +184,15 @@ describe("conteúdo de evento processado sai aos 14 dias; a linha fica", () => {
     try {
       await cliente.query("begin");
       await cliente.query("set local enable_seqscan = off");
-      const { rows } = await cliente.query<{ "QUERY PLAN": unknown }>(
-        `explain (format json)
-         select e.id from public.event_log e
-          where e.created_at < now() - make_interval(days => 14)
-            and e.status in ('done','dead')
-            and e.event_type <> 'channel_session.status_changed'
-            and jsonb_typeof(e.payload) = 'object'
-            and (e.payload ?| array['body_preview','phone_number','peer_phone','contact','text','author_id','author_username','title']
-                 or (e.entity_kind = 'loja_integrada_webhook' and e.payload - array['webhook_event_log_id','pedido_id'] <> '{}'::jsonb))
-          order by e.created_at
-          limit 1000`,
+      // A consulta vem do CORPO instalado da função, não de uma cópia: se o
+      // predicado da função se afastar do índice, o plano deixa de usá-lo.
+      const def = await cliente.query<{ d: string }>(
+        `select pg_get_functiondef('public.fn_esvaziar_conteudo_de_eventos_processados(int,int)'::regprocedure) as d`,
       );
+      const selecao = /with vencidos as \(\s*([\s\S]*?)\)\s*update public\.event_log/.exec(def.rows[0]!.d)?.[1];
+      expect(selecao, "não achei a seleção da função").toBeTruthy();
+      const consulta = selecao!.replaceAll("v_dias", "14").replaceAll("v_limite", "1000");
+      const { rows } = await cliente.query<{ "QUERY PLAN": unknown }>(`explain (format json) ${consulta}`);
       await cliente.query("rollback");
       expect(JSON.stringify(rows[0]?.["QUERY PLAN"])).toContain("event_log_conteudo_a_esvaziar_idx");
     } finally {

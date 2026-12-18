@@ -112,7 +112,13 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     .maybeSingle();
 
   if (erroBusca) {
-    return fail("internal_error", erroBusca.message, 500);
+    // Ainda ANTES da conferência do segredo: quem lê esta resposta pode ser
+    // qualquer um. O texto do banco fica no log.
+    logger.error("[loja_integrada.webhook] tenant_integrations lookup failed", {
+      loja,
+      detalhe: erroBusca.message,
+    });
+    return fail("internal_error", "Não foi possível registrar o aviso.", 500);
   }
   if (!integracao) {
     // Loja sem integração (aviso órfão ou teste de configuração): 200 para a
