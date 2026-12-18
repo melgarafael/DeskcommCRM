@@ -16,9 +16,10 @@
  * só; a conversa volta ao agente pela devolução de sempre (botão, encerramento, prazo), que agora deixa
  * passar. Por isso o caso principal termina com uma pessoa devolvendo.
  *
- * Controles: o envio que RECUSOU não desfaz a própria recusa (a resposta mais nova vence); envio sem
- * aceitar, sem identidade estável (`external_id`) ou de outra organização não desfaz; contato sem recusa
- * não é escrito.
+ * Controles: o envio que RECUSOU não desfaz a própria recusa (vale a hora do aceite ASSINADA no corpo,
+ * `ai_service_consent_at`, e não a hora de chegada); envio sem aceitar, sem identidade estável (`external_id`), com outro telefone, sem
+ * telefone (casado só por e-mail) ou de outra organização não desfaz; recusa sem hora utilizável falha
+ * fechada; contato sem recusa não é escrito.
  *
  * Comando:
  *     pnpm test:db tests/invariants/titular-reconsente-pelo-formulario.test.ts
@@ -59,10 +60,23 @@ const pool = new pg.Pool({
 });
 afterAll(() => pool.end());
 
-/** O que o titular respondeu num envio; `received_at` é a hora em que o envio chegou. */
-async function envio(request: string, consente: boolean | null, recebidoEm = "now()") {
+const TELEFONE = "+5511999999759";
+
+/**
+ * Um envio do titular. `recebidoEm` é a hora em que chegou; `aceiteEm` é a hora do aceite que o
+ * formulário ASSINA no corpo (`ai_service_consent_at`); `telefone` é o que o envio trouxe
+ * (`captured_phone`). Por padrão: aceite agora, com o telefone cadastrado do contato.
+ */
+async function envio(
+  request: string,
+  consente: boolean | null,
+  { recebidoEm = "now()", aceiteEm = "now()" as string | null, telefone = TELEFONE as string | null } = {},
+) {
   await pool.query(
-    `update public.webhook_lead_captures set received_at = ${recebidoEm}, fields = $2::jsonb where request_id = $1`,
+    `update public.webhook_lead_captures
+        set received_at = ${recebidoEm}, captured_phone = $3,
+            fields = $2::jsonb || case when $4::boolean then jsonb_build_object('ai_service_consent_at', ${aceiteEm ?? "null"}) else '{}'::jsonb end
+      where request_id = $1`,
     [
       request,
       JSON.stringify({
@@ -70,12 +84,14 @@ async function envio(request: string, consente: boolean | null, recebidoEm = "no
         submission_status: "completed",
         ai_service_consent_version: "sintetico-v1",
       }),
+      telefone,
+      aceiteEm !== null,
     ],
   );
 }
 
 async function recusaPeloFormulario() {
-  await envio(REQUEST_1, false, "now() - interval '1 minute'");
+  await envio(REQUEST_1, false, { recebidoEm: "now() - interval '1 minute'", aceiteEm: null });
   await pool.query(`select public.fn_authorize_ai_form_capture($1, $2, $3, $4, $5, 0)`, [
     ORG,
     SOURCE,
@@ -128,8 +144,8 @@ beforeAll(async () => {
   );
   await pool.query(
     `insert into public.contacts (id, organization_id, name, phone_number)
-       values ($1, $2, 'Cliente fictício', '+5511999999759') on conflict do nothing`,
-    [CONTACT, ORG],
+       values ($1, $2, 'Cliente fictício', $3) on conflict do nothing`,
+    [CONTACT, ORG, TELEFONE],
   );
   await pool.query(
     `insert into public.webhook_sources (id, organization_id, name, path_token, default_pipeline_id, default_stage_id,
@@ -174,6 +190,7 @@ beforeEach(async () => {
     [ORG, CONTACT],
   );
   await pool.query(`update public.crm_leads set external_id = 'envio-sintetico-2' where id = $1`, [LEAD_2]);
+  await pool.query(`update public.crm_leads set external_id = 'envio-sintetico-1' where id = $1`, [LEAD_1]);
   await pool.query(
     `update public.conversations
         set status = 'pending', assigned_to_user_id = null, assignee_kind = null,
@@ -210,21 +227,29 @@ describe("só o titular desfaz a recusa do atendimento automatizado, por um envi
     expect(await contato()).toMatchObject({ force_human: false, autorizado: true });
   });
 
-  it("a recusa registrada pela ficha ({ granted: false }) também é desfeita pelo envio do titular", async () => {
+  it.each([
+    ["sem data ({ granted: false }, a da edição do contato)", { granted: false }],
+    ["com data ilegível", { declined_at: "ontem", source: "sintetico" }],
+    ["com data que não é texto", { declined_at: true }],
+  ])("recusa %s: falha fechada, o envio não a desfaz", async (_nome, recusa) => {
     await pool.query(
-      `update public.contacts set force_human = true, consent = '{"automated_service":{"granted":false}}'::jsonb where id = $1`,
-      [CONTACT],
+      `update public.contacts set force_human = true, consent = jsonb_build_object('automated_service', $2::jsonb) where id = $1`,
+      [CONTACT, JSON.stringify(recusa)],
     );
+    const antes = await contato();
     await envio(REQUEST_2, true);
-    expect(await reconsente(REQUEST_2, LEAD_2)).toBe(true);
-    expect(recusouAtendimentoAutomatizado((await contato()).consent)).toBe(false);
+    expect(await reconsente(REQUEST_2, LEAD_2)).toBe(false);
+    expect(await contato()).toEqual(antes);
   });
 
   it("o envio que RECUSOU não desfaz a própria recusa: a resposta mais nova vence", async () => {
     await recusaPeloFormulario();
     const antes = await contato();
     // O mesmo envio, agora dizendo sim, mas chegado ANTES da recusa (a ordem de processamento trocada).
-    await envio(REQUEST_1, true, "now() - interval '1 minute'");
+    await envio(REQUEST_1, true, {
+      recebidoEm: "now() - interval '1 minute'",
+      aceiteEm: "now() - interval '1 minute'",
+    });
     expect(await reconsente(REQUEST_1, LEAD_1)).toBe(false);
     expect(await contato()).toEqual(antes);
   });
@@ -254,6 +279,41 @@ describe("só o titular desfaz a recusa do atendimento automatizado, por um envi
     const antes = await contato();
     await envio(REQUEST_2, true);
     expect(await reconsente(REQUEST_2, LEAD_2, OUTRA_ORG)).toBe(false);
+    expect(await contato()).toEqual(antes);
+  });
+
+  it.each([
+    ["traz outro telefone", { telefone: "+5511988887777" }],
+    ["casou o contato só pelo e-mail (sem telefone)", { telefone: null }],
+  ])("envio novo que %s não desfaz", async (_nome, opcoes) => {
+    await recusaPeloFormulario();
+    const antes = await contato();
+    await envio(REQUEST_2, true, opcoes);
+    expect(await reconsente(REQUEST_2, LEAD_2)).toBe(false);
+    expect(await contato()).toEqual(antes);
+  });
+
+  it.each([
+    ["sem a hora do aceite no corpo assinado", { aceiteEm: null }],
+    ["com a hora do aceite ilegível", { aceiteEm: "'ontem'" }],
+    ["com o aceite assinado ANTES da recusa", { aceiteEm: "now() - interval '2 minutes'" }],
+    ["com o aceite assinado fora da janela", { aceiteEm: "now() - interval '1 day'" }],
+    ["com o aceite assinado no futuro", { aceiteEm: "now() + interval '1 day'" }],
+  ])("envio novo %s não desfaz", async (_nome, opcoes) => {
+    await recusaPeloFormulario();
+    const antes = await contato();
+    await envio(REQUEST_2, true, opcoes);
+    expect(await reconsente(REQUEST_2, LEAD_2)).toBe(false);
+    expect(await contato()).toEqual(antes);
+  });
+
+  it("envio com external_id que já foi usado, e aceite assinado antes da recusa, não desfaz", async () => {
+    await recusaPeloFormulario();
+    const antes = await contato();
+    await pool.query(`update public.crm_leads set external_id = 'envio-sintetico-1-anterior' where id = $1`, [LEAD_1]);
+    await pool.query(`update public.crm_leads set external_id = 'envio-sintetico-1' where id = $1`, [LEAD_2]);
+    await envio(REQUEST_2, true, { aceiteEm: "now() - interval '3 minutes'" });
+    expect(await reconsente(REQUEST_2, LEAD_2)).toBe(false);
     expect(await contato()).toEqual(antes);
   });
 

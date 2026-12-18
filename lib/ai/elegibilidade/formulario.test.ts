@@ -52,6 +52,15 @@ describe("form authorization adapter", () => {
     expect(guardado.submission_status).toBe("completed");
     expect(guardado.ai_service_consent_version).toBe("v1");
   });
+  // A hora do aceite ASSINADA no corpo é o que ordena o reconsentimento contra a recusa (doc 539).
+  it("keeps the signed acceptance time when it is text", () => {
+    expect(
+      camposDeAutorizacaoDoFormulario({ ai_service_consent: true, ai_service_consent_at: "2026-12-18T12:00:00-03:00" }),
+    ).toMatchObject({ ai_service_consent_at: "2026-12-18T12:00:00-03:00" });
+  });
+  it.each([1734530400, "x".repeat(41), null])("drops an acceptance time that is not short text: %j", (valor) => {
+    expect(camposDeAutorizacaoDoFormulario({ ai_service_consent_at: valor })).not.toHaveProperty("ai_service_consent_at");
+  });
   it("adds no authorization evidence when the source option is off", () => {
     expect(camposDaCaptacao({ a: 1 }, { ai_service_consent: true }, false)).toEqual({ a: 1 });
   });
