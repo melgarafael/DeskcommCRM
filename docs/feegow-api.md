@@ -12,6 +12,8 @@ A página usa os mesmos componentes de cabeçalho, painéis, campos e seletores 
 
 Em **CRM → Feegow → Agenda**, selecione a data e clique em **Consultar agenda**. A tela lê as vagas e as consultas já registradas para o profissional, a unidade e o local configurados. Se uma consulta à API falhar, a tela identifica a seção indisponível e mantém a outra disponível. O resultado é uma consulta ao Feegow, sem importar pacientes ou criar compromissos no CRM.
 
+Quando o Feegow é a agenda principal, a grade de horários e o Quadro na Agenda do CRM não consultam vagas locais. A faixa da Agenda indica onde consultar os horários: a gestão recebe o link para a aba Agenda do Feegow e o atendimento é orientado a procurar a equipe responsável.
+
 Na aba **Agenda**, use **Escolher local, especialidade, profissional e consulta** para filtrar as vagas na unidade padrão. Use **Consultar agenda geral** para ver as consultas da unidade na data, por protocolo, horário e situação.
 
 Após salvar a primeira conexão, marque **Usar Feegow como agenda principal** em **Configuração** e salve. A Agenda do CRM aponta a equipe de gestão para a aba Agenda do Feegow, e as ferramentas de agenda local deixam de ofertar vagas novas. A equipe marca consultas no Feegow Clinic e o agente usa a ferramenta de marcação do Feegow quando habilitada. Os compromissos existentes continuam na agenda de origem. Com os dois provedores ativos para a mesma organização, o Feegow assume a prioridade para consultas novas. Se trocar o token, salve-o e reative a agenda em seguida.
