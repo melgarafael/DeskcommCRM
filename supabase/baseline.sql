@@ -41972,10 +41972,7 @@ create policy company_people_update on public.company_people
          and public.fn_role_at_least(organization_id, 'agent'))
   with check (organization_id in (select public.fn_user_org_ids())
               and public.fn_role_at_least(organization_id, 'agent'));
-drop policy if exists company_people_delete on public.company_people;
-create policy company_people_delete on public.company_people
-  for delete using (organization_id in (select public.fn_user_org_ids())
-                    and public.fn_role_at_least(organization_id, 'manager'));
+-- company_people_delete: definida adiante, no bloco da migration 9740 (piso agent).
 
 revoke all on table public.company_people from anon;
 grant select, insert, update, delete on table public.company_people to authenticated;
