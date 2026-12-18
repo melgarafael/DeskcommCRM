@@ -841,6 +841,25 @@ jobs:
         # aceita `timeout-minutes`. Razão e medições: o cabeçalho da action.
         timeout-minutes: 5
 
+      # ESPELHO PRIMEIRO, DOCKER HUB DE RESERVA. O `docker run` do test-db.sh
+      # puxava `pgvector/pgvector` do Docker Hub sem login, e é o único caminho:
+      # PR de fork não recebe segredo. Em 16/12/2026 o auth.docker.io respondeu
+      # `429 Too Many Requests` e esta perna morreu em 49 s, sem rodar um teste
+      # (run 49898823004, job 153779751533). `mirror.gcr.io` é o cache público do
+      # Google para o Docker Hub: mesma imagem, mesmo digest (conferido em
+      # 17/12/2026 para pg15 e pg17). O passo NUNCA falha: sem o espelho, o
+      # `docker run` adiante puxa do Docker Hub, como sempre puxou. O `docker
+      # tag` mantém o nome que os dois scripts leem em `TEST_DB_IMAGE`.
+      - name: Trazer a imagem do banco pelo espelho (Docker Hub fica de reserva)
+        run: |
+          if docker image inspect "$TEST_DB_IMAGE" >/dev/null 2>&1; then
+            echo "$TEST_DB_IMAGE já está no daemon"
+          elif docker pull -q "mirror.gcr.io/$TEST_DB_IMAGE" && docker tag "mirror.gcr.io/$TEST_DB_IMAGE" "$TEST_DB_IMAGE"; then
+            echo "$TEST_DB_IMAGE veio de mirror.gcr.io"
+          else
+            echo "::warning title=espelho indisponível::mirror.gcr.io não entregou $TEST_DB_IMAGE; o test:db vai puxar do Docker Hub"
+          fi
+
       - name: RLS isolation + governance invariants (pg${{ matrix.pg }})
         # O token é só para `gh release view`: o test:db confere o update.sh da
         # última release publicada (issue #1909), e a API anônima tem teto de 60

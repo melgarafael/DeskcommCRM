@@ -313,6 +313,10 @@ describe("comissão — só assinatura paga gera valor a receber", () => {
 describe("relatorioDoIndicador — o 'a receber' de quem indicou", () => {
   it("⭐ lê as empresas atribuídas com a assinatura e o plano, e devolve linhas + resumo", async () => {
     const registros: { tabela: string; filtros: Array<[string, unknown]> }[] = [];
+    // #6458: a leitura PAGINA por keyset — a 1ª chamada serve a lista, as
+    // seguintes (cursor `.or`) voltam vazias. O contador de páginas mora fora
+    // de `from()` porque cada página abre a consulta de novo.
+    let pagina = 0;
     const client = {
       from(tabela: string) {
         const registro = { tabela, filtros: [] as Array<[string, unknown]> };
@@ -323,24 +327,28 @@ describe("relatorioDoIndicador — o 'a receber' de quem indicou", () => {
             registro.filtros.push([coluna, valor]);
             return q;
           },
+          or: () => q,
           order: () => q,
-          limit: async () => ({
-            data: [
-              {
-                id: OUTRA,
-                display_name: "Empresa Indicada",
-                cobranca_assinaturas: [
-                  {
-                    estado: "ativa",
-                    periodo_pago_desde: "2026-11-01T00:00:00.000Z",
-                    cobranca_planos: { nome: "Mensal", preco_cents: 4990, moeda: "BRL" },
-                  },
-                ],
-              },
-              { id: "aaaaaaaa-1111-4111-8111-111111111111", display_name: "Sem assinatura", cobranca_assinaturas: [] },
-            ],
-            error: null,
-          }),
+          limit: async () =>
+            pagina++ === 0
+              ? {
+                  data: [
+                    {
+                      id: OUTRA,
+                      display_name: "Empresa Indicada",
+                      cobranca_assinaturas: [
+                        {
+                          estado: "ativa",
+                          periodo_pago_desde: "2026-11-01T00:00:00.000Z",
+                          cobranca_planos: { nome: "Mensal", preco_cents: 4990, moeda: "BRL" },
+                        },
+                      ],
+                    },
+                    { id: "aaaaaaaa-1111-4111-8111-111111111111", display_name: "Sem assinatura", cobranca_assinaturas: [] },
+                  ],
+                  error: null,
+                }
+              : { data: [], error: null },
           maybeSingle: async () => ({ data: { id: EMPRESA }, error: null }),
         };
         return q;
@@ -373,6 +381,8 @@ describe("relatorioDoIndicador — o 'a receber' de quem indicou", () => {
 
   it("⭐ a assinatura chega como OBJETO (embed 1-para-1 do PostgREST) e o dono de ninguém é lido", async () => {
     let leuDono = false;
+    // #6458: página única — as chamadas seguintes (cursor) voltam vazias.
+    let pagina = 0;
     const client = {
       auth: {
         admin: {
@@ -386,22 +396,26 @@ describe("relatorioDoIndicador — o 'a receber' de quem indicou", () => {
         const q = {
           select: () => q,
           eq: () => q,
+          or: () => q,
           order: () => q,
-          limit: async () => ({
-            data: [
-              {
-                id: OUTRA,
-                display_name: "Empresa Indicada",
-                cobranca_assinaturas: {
-                  estado: "ativa",
-                  periodo_pago_desde: "2026-11-01T00:00:00.000Z",
-                  cobranca_planos: { nome: "Mensal", preco_cents: 4990, moeda: "BRL" },
-                },
-              },
-              { id: "aaaaaaaa-1111-4111-8111-111111111111", display_name: "Sem assinatura", cobranca_assinaturas: null },
-            ],
-            error: null,
-          }),
+          limit: async () =>
+            pagina++ === 0
+              ? {
+                  data: [
+                    {
+                      id: OUTRA,
+                      display_name: "Empresa Indicada",
+                      cobranca_assinaturas: {
+                        estado: "ativa",
+                        periodo_pago_desde: "2026-11-01T00:00:00.000Z",
+                        cobranca_planos: { nome: "Mensal", preco_cents: 4990, moeda: "BRL" },
+                      },
+                    },
+                    { id: "aaaaaaaa-1111-4111-8111-111111111111", display_name: "Sem assinatura", cobranca_assinaturas: null },
+                  ],
+                  error: null,
+                }
+              : { data: [], error: null },
         };
         return q;
       },
@@ -423,37 +437,43 @@ describe("relatorioDasIndicacoes — a aba de quem revende", () => {
     const PAGA = "bbbbbbbb-2222-4222-8222-222222222222";
     const EM_TESTE = "cccccccc-3333-4333-8333-333333333333";
     const marcador = { indicacao: { codigo: "IND0B7C1F2E11", indicador_organization_id: EMPRESA, em: "2026-12-01T00:00:00.000Z" } };
+    // #6458: página única — as chamadas seguintes (cursor) voltam vazias.
+    let pagina = 0;
     const client = {
       auth: { admin: { getUserById: async (id: string) => ({ data: { user: { email: `${id}@exemplo.test` } }, error: null }) } },
       from() {
         const q = {
           select: () => q,
           not: () => q,
+          or: () => q,
           order: () => q,
-          limit: async () => ({
-            data: [
-              {
-                id: PAGA,
-                display_name: "Paga",
-                created_by: "dono-paga",
-                settings: marcador,
-                cobranca_assinaturas: {
-                  estado: "ativa",
-                  periodo_pago_desde: "2026-12-02T00:00:00.000Z",
-                  cobranca_planos: { nome: "Mensal", preco_cents: 4990, moeda: "BRL" },
-                },
-              },
-              {
-                id: EM_TESTE,
-                display_name: "Em teste",
-                created_by: "dono-teste",
-                settings: marcador,
-                cobranca_assinaturas: { estado: "trial", periodo_pago_desde: null, cobranca_planos: { nome: "Mensal", preco_cents: 4990, moeda: "BRL" } },
-              },
-              { id: "dddddddd-4444-4444-8444-444444444444", display_name: "Sem assinatura", created_by: null, settings: marcador, cobranca_assinaturas: null },
-            ],
-            error: null,
-          }),
+          limit: async () =>
+            pagina++ === 0
+              ? {
+                  data: [
+                    {
+                      id: PAGA,
+                      display_name: "Paga",
+                      created_by: "dono-paga",
+                      settings: marcador,
+                      cobranca_assinaturas: {
+                        estado: "ativa",
+                        periodo_pago_desde: "2026-12-02T00:00:00.000Z",
+                        cobranca_planos: { nome: "Mensal", preco_cents: 4990, moeda: "BRL" },
+                      },
+                    },
+                    {
+                      id: EM_TESTE,
+                      display_name: "Em teste",
+                      created_by: "dono-teste",
+                      settings: marcador,
+                      cobranca_assinaturas: { estado: "trial", periodo_pago_desde: null, cobranca_planos: { nome: "Mensal", preco_cents: 4990, moeda: "BRL" } },
+                    },
+                    { id: "dddddddd-4444-4444-8444-444444444444", display_name: "Sem assinatura", created_by: null, settings: marcador, cobranca_assinaturas: null },
+                  ],
+                  error: null,
+                }
+              : { data: [], error: null },
           in: async () => ({ data: [{ id: EMPRESA, display_name: "Empresa Indicadora", created_by: "dono-indicadora" }], error: null }),
         };
         return q;
@@ -461,13 +481,100 @@ describe("relatorioDasIndicacoes — a aba de quem revende", () => {
     } as never;
 
     const lista = await relatorioDasIndicacoes(client);
+    // A ordem de apresentação (`display_name`) é recomposta em memória — a
+    // leitura por keyset ordena por (`created_at`, `id`), não por nome.
     expect(lista?.map((l) => [l.indicada.nome, l.comissao?.paga ?? null, l.comissao?.comissaoCents ?? null])).toEqual([
-      ["Paga", true, 998],
       ["Em teste", false, 0],
+      ["Paga", true, 998],
       ["Sem assinatura", null, null],
     ]);
     expect(lista?.[0]?.indicadora.dono.email).toBe("dono-indicadora@exemplo.test");
-    expect(lista?.[0]?.indicada.dono.email).toBe("dono-paga@exemplo.test");
+    expect(lista?.[0]?.indicada.dono.email).toBe("dono-teste@exemplo.test");
+  });
+});
+
+/**
+ * A leitura de `organizations` dos dois relatórios não tem outro corte por
+ * onde fatiar: pagina por keyset em (`created_at`, `id`) até a página VAZIA
+ * (#6458) — o `max_rows` do kit Supabase corta QUALQUER resposta, então um
+ * `.limit` fixo do client servia a lista pela metade em silêncio. O que se
+ * prova aqui é a mecânica (páginas, cursor, laço); os filtros de negócio são
+ * trabalho do Postgres.
+ */
+describe("paginação por keyset — a leitura não corta no teto da resposta (#6458)", () => {
+  function clientePaginado(paginas: Array<Array<Record<string, unknown>>>) {
+    const cursores: string[] = [];
+    let leituras = 0;
+    const client = {
+      from() {
+        const q = {
+          select: () => q,
+          eq: () => q,
+          not: () => q,
+          order: () => q,
+          or: (filtro: string) => {
+            cursores.push(filtro);
+            return q;
+          },
+          limit: async () => {
+            leituras += 1;
+            return { data: paginas.shift() ?? [], error: null };
+          },
+        };
+        return q;
+      },
+    } as never;
+    return { client, leiturasLidas: () => leituras, cursores };
+  }
+
+  it("lê página após página até a VAZIA — a página curta não prova o fim", async () => {
+    const linha = (id: string, created_at: string, display_name: string) => ({
+      id,
+      created_at,
+      display_name,
+    });
+    const { client, leiturasLidas } = clientePaginado([
+      [
+        linha("b-2", "2026-12-02T00:00:00.000Z", "Zeta"),
+        linha("a-1", "2026-12-01T00:00:00.000Z", "Alfa"),
+      ],
+      [linha("c-3", "2026-12-03T00:00:00.000Z", "Média")],
+      [],
+    ]);
+
+    const relatorio = await relatorioDoIndicador(client, EMPRESA);
+
+    expect(leiturasLidas()).toBe(3);
+    // A ordem de apresentação (`display_name`) é recomposta em memória, não é
+    // a ordem das páginas.
+    expect(relatorio?.indicadas).toEqual([
+      { id: "a-1", nome: "Alfa" },
+      { id: "c-3", nome: "Média" },
+      { id: "b-2", nome: "Zeta" },
+    ]);
+  });
+
+  it("emite o cursor do keyset (`created_at`, `id`) da última linha LIDA", async () => {
+    const { client, cursores } = clientePaginado([
+      [{ id: "b-2", created_at: "2026-12-02T00:00:00.000Z", display_name: "Zeta" }],
+      [],
+    ]);
+
+    await relatorioDoIndicador(client, EMPRESA);
+
+    expect(cursores).toEqual([
+      "created_at.gt.2026-12-02T00:00:00.000Z,and(created_at.eq.2026-12-02T00:00:00.000Z,id.gt.b-2)",
+    ]);
+  });
+
+  it("página que não avança devolve null: lista em laço é pior que lista vazia", async () => {
+    const repetida = { id: "b-2", created_at: "2026-12-02T00:00:00.000Z", display_name: "Zeta" };
+    const indicador = clientePaginado([[repetida], [{ ...repetida }], []]);
+    expect(await relatorioDoIndicador(indicador.client, EMPRESA)).toBeNull();
+
+    // A aba de quem revende lê SEM indicador (`not`) — mesma falha fechada.
+    const revenda = clientePaginado([[repetida], [{ ...repetida }], []]);
+    expect(await relatorioDasIndicacoes(revenda.client)).toBeNull();
   });
 });
 

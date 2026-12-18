@@ -3,7 +3,9 @@
  *
  * O endereço é o TELEFONE, como no WhatsApp: o contato é o mesmo, e a conversa
  * de SMS é outra linha de `conversations` (`channel = 'sms'`) ao lado da do
- * WhatsApp. Fatia 1 é só texto; mídia (MMS) recusa com código próprio.
+ * WhatsApp. O ENVIO é só texto; mídia de saída recusa com código próprio. A
+ * mídia que CHEGA (MMS: a foto do estrago, por exemplo) é baixada por
+ * `fetchInboundMedia`, que o worker de persistência chama.
  *
  * As recusas do fornecedor chegam já em categoria (`lib/channels/sms/twilio.ts`)
  * e saem daqui com o prefixo do código que o chamador sabe ler:
@@ -24,7 +26,7 @@ import { basePublicaConfiguradaDaInstalacao } from "@/lib/webhooks/url-publica";
 
 import { encontrarContatoPorTelefone } from "../contato-por-telefone";
 import { conexaoDeSms } from "../sms/credentials";
-import { consultarNumero, enviarSms, SmsRecusado } from "../sms/twilio";
+import { baixarMidiaDoSms, consultarNumero, enviarSms, SmsRecusado } from "../sms/twilio";
 import type { ChannelAdapter, ChannelHealth, ChannelTenantScope, OutboundEnvelope, RecipientInput } from "../types";
 import { toE164Digits } from "./meta-cloud";
 
@@ -109,6 +111,17 @@ export const twilioAdapter: ChannelAdapter = {
     if (r.estado === "ok") return { reachable: true, status: "WORKING", detail: null };
     if (r.estado === "recusado") return { reachable: true, status: "FAILED", detail: r.detalhe };
     return { reachable: false, status: null, detail: r.detalhe };
+  },
+
+  // A `url` aqui é a referência gravada na ingestão (`sms-media:<mensagem>/<mídia>`),
+  // nunca um endereço: o download remonta a URL sobre a conta da conexão.
+  async fetchInboundMedia(input) {
+    const conexao = await conexaoDeSms(createAdminClient(), {
+      organizationId: input.organizationId,
+      numeroId: input.sessionRef,
+    });
+    if (!conexao) throw new Error(`${CODES.notConfigured}: sem credencial para baixar a mídia.`);
+    return baixarMidiaDoSms(conexao, input.url, input.hintMime ?? null);
   },
 
   codes: CODES,

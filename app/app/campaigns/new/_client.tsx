@@ -41,6 +41,7 @@ import {
 } from "@/lib/campanhas/leva-da-planilha";
 import type { MidiaDaAbordagem } from "@/lib/prospecting/midia-da-abordagem";
 
+import { JanelaDeEnvio, janelaIncompleta } from "../_components/JanelaDeEnvio";
 import { ConteudoDoEmail } from "../_components/ConteudoDoEmail";
 import {
   ModeloDaCampanha,
@@ -90,8 +91,7 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
   /** #5310: a mídia do número por QR — referência devolvida pela rota de upload. */
   const [midia, setMidia] = useState<MidiaDaAbordagem | undefined>(undefined);
   const [intervalo, setIntervalo] = useState("");
-  const [janelaInicio, setJanelaInicio] = useState("");
-  const [janelaFim, setJanelaFim] = useState("");
+  const [janela, setJanela] = useState({ inicio: "", fim: "" });
   const [tetoDiario, setTetoDiario] = useState("");
   const [tetoHorario, setTetoHorario] = useState("");
   const [extras, setExtras] = useState<string[]>([]);
@@ -187,6 +187,7 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
       : consulta;
 
   const podeSalvar =
+    (canalDeEmail || !janelaIncompleta(janela)) &&
     nome.trim() !== "" &&
     (canalDeEmail ? assunto.trim() !== "" && texto.trim() !== "" : canal !== "") &&
     // Com mídia, o texto vira legenda: a campanha pode sair sem legenda nenhuma.
@@ -257,8 +258,8 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
         // e quem freia é o teto diário do número (`tetoDaTransmissao`).
         intervalo_segundos: intervalo && velocidadeEfetiva === "gradual" ? Number(intervalo) : null,
         velocidade: velocidadeEfetiva,
-        janela_inicio_hora: janelaInicio ? Number(janelaInicio) : null,
-        janela_fim_hora: janelaFim ? Number(janelaFim) : null,
+        janela_inicio_hora: !canalDeEmail && janela.inicio ? Number(janela.inicio) : null,
+        janela_fim_hora: !canalDeEmail && janela.fim ? Number(janela.fim) : null,
         teto_diario: tetoDiario && !emBroadcast ? Number(tetoDiario) : null,
         teto_horario: tetoHorario && !emBroadcast ? Number(tetoHorario) : null,
         pipeline_id: funil || null,
@@ -770,28 +771,7 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
               />
             </div>
           )}
-          <div className="space-y-2">
-            <Label htmlFor="janela-inicio">{t("Enviar só a partir das (hora)")}</Label>
-            <Input
-              id="janela-inicio"
-              type="number"
-              min={0}
-              max={23}
-              value={janelaInicio}
-              onChange={(e) => setJanelaInicio(e.target.value)}
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="janela-fim">{t("Parar de enviar às (hora)")}</Label>
-            <Input
-              id="janela-fim"
-              type="number"
-              min={1}
-              max={24}
-              value={janelaFim}
-              onChange={(e) => setJanelaFim(e.target.value)}
-            />
-          </div>
+          <JanelaDeEnvio prefixo="janela" valor={janela} onChange={setJanela} />
         </div>
       </Card>
       )}
