@@ -11704,6 +11704,15 @@ export const DICIONARIO: Traducoes = {
   "Esta empresa já tem respostas rápidas compartilhadas. A configuração pronta só é aplicada quando não há nenhuma, para não substituir o que já existe.": {
     es: "Esta empresa ya tiene respuestas rápidas compartidas. La configuración lista solo se aplica cuando no hay ninguna, para no reemplazar lo que ya existe.",
   },
+  "Não consegui ler a configuração. Recarregue a página e tente de novo.": {
+    es: "No pude leer la configuración. Recarga la página e inténtalo de nuevo.",
+  },
+  "Nada foi aplicado — confira se as respostas têm texto e tente de novo.": {
+    es: "No se aplicó nada: revisa que las respuestas tengan texto e inténtalo de nuevo.",
+  },
+  "Apliquei a configuração, mas não consegui registrar o passo. Tente continuar de novo.": {
+    es: "Apliqué la configuración, pero no pude registrar el paso. Intenta continuar de nuevo.",
+  },
 
   // ─── Onboarding: "O que mais tem aqui" (lib/onboarding/o-que-mais-existe.ts) ───
   "As conversas": { es: "Las conversaciones" },
@@ -14971,6 +14980,8 @@ export const DICIONARIO: Traducoes = {
   },
   "O rascunho foi salvo; o nome do agente não mudou.": { es: "El borrador se guardó; el nombre del agente no cambió." },
   "Já existe um contato com este CPF.": { es: "Ya existe un contacto con este CPF." },
+  "Já existe um contato com este NIF.": { es: "Ya existe un contacto con este NIF." },
+  "Já existe um contato com este documento.": { es: "Ya existe un contacto con este documento." },
   "Já existe um contato com este e-mail.": { es: "Ya existe un contacto con este correo electrónico." },
   "Já existe um contato com este telefone.": { es: "Ya existe un contacto con este teléfono." },
   "Janela inválida.": { es: "Ventana inválida." },
@@ -15476,11 +15487,12 @@ export const DICIONARIO: Traducoes = {
   // passariam no CI e cairiam no português na tela em espanhol.
   "Moeda": { es: "Moneda" },
   "País": { es: "País" },
+  "Outro país": { es: "Otro país" },
   "De onde saem o documento do contato, a lei citada no documento de acesso e o prazo em dias úteis. Cada país da lista tem a lei revisada, menos “Outro país”, que não cita lei nenhuma.": {
-    es: "De aquí salen el documento del contacto, la ley citada en el documento de acceso y el plazo en días hábiles. Cada país de la lista tiene la ley revisada, menos «Outro país», que no cita ninguna ley.",
+    es: "De aquí salen el documento del contacto, la ley citada en el documento de acceso y el plazo en días hábiles. Cada país de la lista tiene la ley revisada, menos «Otro país», que no cita ninguna ley.",
   },
   "“Outro país” não cita lei nenhuma: os documentos enviados ao titular dos dados saem sem citação de lei. Cumprir a lei de proteção de dados do país onde a empresa atende é responsabilidade de quem opera o sistema.": {
-    es: "«Outro país» no cita ninguna ley: los documentos enviados al titular de los datos salen sin cita de ley. Cumplir la ley de protección de datos del país donde atiende la empresa es responsabilidad de quien opera el sistema.",
+    es: "«Otro país» no cita ninguna ley: los documentos enviados al titular de los datos salen sin cita de ley. Cumplir la ley de protección de datos del país donde atiende la empresa es responsabilidad de quien opera el sistema.",
   },
   "A citação do RGPD (artigo 15.º do Regulamento (UE) 2016/679) foi conferida contra o texto oficial numa revisão feita por IA, sem advogado em Portugal. Os prazos do sistema (7 e 15 dias úteis) são mais curtos que o prazo legal de um mês, e o relatório de acesso ainda não traz todas as informações do art. 15.º. Trocar o país muda a regra do documento do contato: a partir daí, CPF enviado por API, importação ou integração é recusado como NIF inválido. O sistema não substitui o seu encarregado da proteção de dados: confirme com ele os textos enviados aos titulares, sobretudo nas campanhas de marketing, que em Portugal, em regra, exigem consentimento prévio (Lei 41/2004, art. 13.º-A).": {
     es: "La cita del RGPD (artículo 15 del Reglamento (UE) 2016/679) se comprobó contra el texto oficial en una revisión hecha por IA, sin abogado en Portugal. Los plazos del sistema (7 y 15 días hábiles) son más cortos que el plazo legal de un mes, y el informe de acceso todavía no incluye toda la información del art. 15. Cambiar el país cambia la regla del documento del contacto: a partir de ahí, un CPF enviado por API, importación o integración se rechaza como NIF no válido. El sistema no sustituye a su delegado de protección de datos: confirme con él los textos que se envían a los titulares, sobre todo en las campañas de marketing, que en Portugal, por regla general, exigen consentimiento previo (Ley 41/2004, art. 13.º-A).",

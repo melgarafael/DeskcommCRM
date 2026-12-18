@@ -113,6 +113,12 @@ export interface DocumentoDoTitular {
    * sempre, para não mexer no que quem já usa conhece.
    */
   mensagemInvalido: string;
+  /**
+   * O aviso do 409 de documento repetido, pronto, como `mensagemInvalido`.
+   * Ausente = "Já existe um contato com este documento." (o perfil genérico
+   * não tem CPF, e o aviso não pode dizer que tem).
+   */
+  mensagemRepetido?: string;
   /** `true` quando o validador confere dígito verificador, e não só a forma. */
   confereDigito: boolean;
   /**
@@ -366,6 +372,7 @@ const DOCUMENTO_BR: DocumentoDoTitular = {
   exemplo: "000.000.000-00",
   regra: "dígito verificador (mod-11 da Receita Federal)",
   mensagemInvalido: "CPF inválido",
+  mensagemRepetido: "Já existe um contato com este CPF.",
   confereDigito: true,
   apelidosDoCabecalho: ["cpf"],
   valida: isValidCpf,
@@ -428,6 +435,7 @@ const DOCUMENTO_PT: DocumentoDoTitular = {
   exemplo: "123 456 789",
   regra: "dígito de controlo (mod-11 da Autoridade Tributária)",
   mensagemInvalido: "NIF inválido",
+  mensagemRepetido: "Já existe um contato com este NIF.",
   confereDigito: true,
   apelidosDoCabecalho: ["nif", "contribuinte"],
   valida: isValidNif,

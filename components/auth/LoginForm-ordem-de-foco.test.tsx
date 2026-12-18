@@ -4,7 +4,7 @@
  * `tests/e2e/auth.spec.ts` fixa o Tab: #email → #password → «Mostrar senha» →
  * botão de envio. Por isso «Esqueci minha senha» NÃO mora no formulário: ele
  * fica no rodapé da página (`app/(public)/login/page.tsx`), depois do «Entrar»,
- * e a presença dele lá é provada em `tests/unit/fachada-em-duas-colunas.test.tsx`.
+ * e a presença dele lá é provada em `tests/unit/fachada-da-entrada.test.tsx`.
  */
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
