@@ -200,6 +200,22 @@ de release é automático e uma seção à mão já quase publicou uma versão p
 `exige_acao` só se o operador precisa fazer algo na VPS (variável nova obrigatória, por exemplo) —
 e aí o instalador precisa perguntar por ela.
 
+**A novidade para quem usa (opcional).** A mudança é visível a quem usa o sistema, não só a quem
+o opera? Acrescente ao frontmatter a frase curta e a tela onde ela está. Depois da atualização,
+cada pessoa vê uma vez um modal com essas frases e um link para a tela:
+
+```markdown
+novidade: Agora dá para filtrar as conversas por etiqueta   # pt-BR, 15 a 140 caracteres
+novidade_es: Ahora puedes filtrar las conversaciones por etiqueta   # opcional
+novidade_en: You can now filter conversations by tag               # opcional
+tela: /app/inbox                # rota que existe em lib/navigation/catalogo.ts
+```
+
+`novidade` e `tela` andam juntos. A frase é uma linha de texto puro: sem markdown e sem o nome do
+produto (a instalação pode ter outra marca). Chave que comece com `novidade` ou `tela` e não seja
+uma destas reprova, para um erro de digitação não sumir em silêncio. `capacidade_nova` sem `novidade`
+só gera um aviso no `pnpm release:conferir`: nem toda capacidade nova é visível a quem usa.
+
 O texto do fragmento vira a nota pública da versão: a LP publica o `CHANGELOG.md` em
 [deskcomm.com.br/changelog](https://www.deskcomm.com.br/changelog), nos três idiomas. Escreva
 para quem nunca viu o código.

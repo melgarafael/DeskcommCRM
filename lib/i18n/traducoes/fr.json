@@ -17453,5 +17453,8 @@
   "⚠️ Atenção: o produto ainda não sabe o preço do modelo em uso, então o gasto medido é menor que o real e esta parada pode não disparar.": "⚠️ Attention : le produit ne connaît pas encore le prix du modèle utilisé, donc la dépense mesurée est inférieure à la réelle et cet arrêt peut ne pas se déclencher.",
   "(arquivado em Funis)": "(archivé dans Pipelines)",
   "Um funil marcado aqui foi excluído e impede salvar o assistente.": "Un pipeline coché ici a été supprimé et empêche d'enregistrer l'assistant.",
-  "Funis marcados aqui foram excluídos e impedem salvar o assistente.": "Des pipelines cochés ici ont été supprimés et empêchent d'enregistrer l'assistant."
+  "Funis marcados aqui foram excluídos e impedem salvar o assistente.": "Des pipelines cochés ici ont été supprimés et empêchent d'enregistrer l'assistant.",
+  "Novidades": "Nouveautés",
+  "O que mudou na versão que acabou de ser instalada.": "Ce qui a changé dans la version qui vient d'être installée.",
+  "Abrir {tela}": "Ouvrir {tela}"
 }

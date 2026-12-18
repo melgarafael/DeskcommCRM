@@ -51,6 +51,9 @@ import { listarConexoesCaidas, type ConexaoCaida } from "@/lib/channels/health";
 import { VoiceCallProvider } from "@/components/voice/VoiceCallContext";
 import { ProvedorDaOcupacaoDoRodape } from "@/lib/ui/rodape-ocupado";
 import { acessoFoiRevogado } from "@/lib/auth/vinculo-revogado";
+import { NovidadesModal } from "@/components/shell/NovidadesModal";
+import { lerArquivoDeNovidadesOuVazio } from "@/lib/novidades/tipos";
+import novidadesDaVersao from "@/lib/novidades/novidades.json";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await loadAuthUser();
@@ -455,6 +458,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <MfaEnrollGate enrolled={enrolled}>{shell}</MfaEnrollGate>
         ) : (
           shell
+        )}
+        {/* Fora do gate: o "cadastro de MFA pendente" é travado na primeira renderização.
+            Impersonação e sessão de suporte não montam (ver o componente). */}
+        {!user.support && (
+          <NovidadesModal
+            arquivo={lerArquivoDeNovidadesOuVazio(novidadesDaVersao)}
+            versaoInstalada={process.env.APP_VERSION}
+            cadastroDeMfaPendente={needsMfaGate && !enrolled}
+          />
         )}
       </div>
       </ProvedorDeCoresDasEtiquetas>

@@ -171,6 +171,38 @@ que o operador precisa fazer; sem ele o fragmento é recusado, e o contrário ta
 (aviso com impacto mais brando). Quem emite o `### ⚠️ Requer atenção` que a tela procura é
 o montador, uma vez só.
 
+### A novidade para quem usa
+
+O CHANGELOG fala com quem instala e opera. Quem USA o sistema (atendente, gestor) não lê
+CHANGELOG, e a mudança que o afeta chega sem aviso. O fragmento pode carregar, além do texto
+do operador, uma frase para ele e a tela onde a mudança está:
+
+```markdown
+novidade: Agora dá para filtrar as conversas por etiqueta    # 15 a 140 caracteres
+novidade_es: Ahora puedes filtrar las conversaciones por etiqueta   # opcional
+novidade_en: You can now filter conversations by tag               # opcional
+tela: /app/inbox                                              # rota do catálogo de navegação
+```
+
+- **`novidade` e `tela` andam juntos**; um sem o outro reprova. `novidade_es` e `novidade_en`
+  são opcionais e só existem com `novidade`.
+- **Texto puro, uma linha, sem o nome do produto.** Markdown chegaria cru ao modal, e a marca
+  da instalação pode ser outra.
+- **A `tela` existe**: tem de ser uma rota `/app/...` de `NAV_CATALOG` (`lib/navigation/catalogo.ts`).
+- **Chave desconhecida que comece com `novidade` ou `tela` reprova.** Sem isso, `novidade_pt` ou
+  `telas` seriam ignorados em silêncio e a novidade não chegaria a ninguém.
+- **`capacidade_nova` sem `novidade` não reprova**: `pnpm release:conferir` só avisa. Uma
+  integração ou uma opção de instalação é capacidade nova que quem usa nunca vê.
+- Fragmento sem os campos continua válido, como sempre foi.
+
+No corte, `scripts/cortar-release.ts` grava as frases em `lib/novidades/novidades.json`
+(formato 1: mais recente primeiro, no máximo 20 releases, sem versão repetida), no MESMO commit
+do CHANGELOG, e o `release.yml` o inclui no `git add`. O app lê a versão em execução de
+`APP_VERSION` e mostra, uma vez a cada pessoa, o modal "Novidades" com as releases entre a última
+que ela viu e a instalada (`lib/novidades/selecionar.ts`). Quem nunca viu o modal recebe só a
+release mais nova, e só se tiver até 14 dias. Cada item aparece só se a tela está no menu da
+pessoa, o mesmo filtro da Ajuda.
+
 Para conferir o que os fragmentos de agora produziriam, sem escrever nada:
 
 ```bash
