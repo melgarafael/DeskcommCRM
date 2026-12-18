@@ -68,11 +68,17 @@ const ORG_REDACT = "0644c600-0000-4000-8000-000000000001";
 const ORG_DATA = "0644c600-0000-4000-8000-000000000002";
 const ORG_STORE = "0644c600-0000-4000-8000-000000000003";
 const ORG_FALHA = "0644c600-0000-4000-8000-000000000004";
+const ORG_CURSO = "0644c600-0000-4000-8000-000000000005";
+const ORG_JANELA = "0644c600-0000-4000-8000-000000000006";
+const ORG_QUEDA = "0644c600-0000-4000-8000-000000000007";
 
 const STORE_REDACT = "64461";
 const STORE_DATA = "64462";
 const STORE_STORE = "64463";
 const STORE_FALHA = "64464";
+const STORE_CURSO = "64465";
+const STORE_JANELA = "64466";
+const STORE_QUEDA = "64467";
 
 const CHAVE_MESTRA = "chave-de-teste-6446-com-pelo-menos-32-caracteres";
 const SEGREDO_WEBHOOK = "segredo-webhook-nuvemshop-6446";
@@ -159,6 +165,9 @@ beforeAll(async () => {
     [ORG_DATA, STORE_DATA],
     [ORG_STORE, STORE_STORE],
     [ORG_FALHA, STORE_FALHA],
+    [ORG_CURSO, STORE_CURSO],
+    [ORG_JANELA, STORE_JANELA],
+    [ORG_QUEDA, STORE_QUEDA],
   ] as const) {
     await pool.query(
       `insert into public.organizations (id, slug, legal_name, display_name)
@@ -177,6 +186,8 @@ beforeAll(async () => {
 afterAll(async () => {
   await pool.query("drop trigger if exists trg_falha_6446 on public.lgpd_requests");
   await pool.query("drop function if exists public.fn_falha_6446()");
+  await pool.query("drop trigger if exists trg_demora_e_falha_6504 on public.lgpd_requests");
+  await pool.query("drop function if exists public.fn_demora_e_falha_6504()");
   await pool.end();
 });
 
@@ -288,5 +299,150 @@ describe("webhooks LGPD da Nuvemshop — a reentrega não duplica o pedido", () 
     expect(await contarPedidos(ORG_FALHA)).toBe(1);
     expect(await contarLog(ORG_FALHA, "customer/redact")).toBe(1);
     expect(await contarEventos(ORG_FALHA)).toBe(1);
+  });
+
+  it("a reentrega que chega com a primeira em curso recebe 503; se a primeira falha, a tentativa seguinte cria o pedido (#6504)", async () => {
+    // A primeira entrega demora (passa dos 3 s do Nuvemshop) e DEPOIS falha.
+    // Com 200 na reentrega em curso, o Nuvemshop pararia de tentar e o pedido
+    // LGPD nunca nasceria: a linha ficaria `error` sem ninguém para refazê-la.
+    await pool.query(
+      `create or replace function public.fn_demora_e_falha_6504() returns trigger
+       language plpgsql as $$
+       begin
+         if new.organization_id = '${ORG_CURSO}'::uuid then
+           perform pg_sleep(1.5);
+           raise exception 'falha forcada 6504';
+         end if;
+         return new;
+       end $$`,
+    );
+    await pool.query(
+      `create trigger trg_demora_e_falha_6504 before insert on public.lgpd_requests
+       for each row execute function public.fn_demora_e_falha_6504()`,
+    );
+    const corpo = {
+      store_id: STORE_CURSO,
+      customer: { id: 7005, email: "titular.curso@exemplo.test" },
+    };
+
+    let primeira: { status: number; body: CorpoResposta };
+    let segunda: { status: number; body: CorpoResposta };
+    try {
+      const emCurso = entregar("customer-redact", postCustomerRedact, corpo);
+      await vi.waitFor(async () => expect(await contarLog(ORG_CURSO, "customer/redact")).toBe(1), {
+        timeout: 5_000,
+        interval: 50,
+      });
+      segunda = await entregar("customer-redact", postCustomerRedact, corpo);
+      primeira = await emCurso;
+    } finally {
+      await pool.query("drop trigger if exists trg_demora_e_falha_6504 on public.lgpd_requests");
+      await pool.query("drop function if exists public.fn_demora_e_falha_6504()");
+    }
+
+    expect(segunda.status).toBe(503);
+    expect(segunda.body.error).toEqual({ code: "unavailable", message: "lgpd_delivery_in_progress" });
+    expect(primeira.status).toBe(500);
+    expect(await contarPedidos(ORG_CURSO)).toBe(0);
+
+    const terceira = await entregar("customer-redact", postCustomerRedact, corpo);
+    expect(terceira.status).toBe(200);
+    expect(terceira.body.data?.request_id).toEqual(expect.any(String));
+    expect([
+      await contarLog(ORG_CURSO, "customer/redact"),
+      await contarPedidos(ORG_CURSO),
+      await contarEventos(ORG_CURSO),
+    ]).toEqual([1, 1, 1]);
+  });
+
+  it("store/redact fora da janela de reentrega (72 h) é pedido novo, na MESMA linha", async () => {
+    const corpo = { store_id: STORE_JANELA, store_name: "Loja 6504" };
+    const primeira = await entregar("store-redact", postStoreRedact, corpo);
+    expect(primeira.status).toBe(200);
+
+    // Dentro da janela, a mesma chave é reentrega.
+    const reentrega = await entregar("store-redact", postStoreRedact, corpo);
+    expect(reentrega.body.data).toEqual({ received: true, idempotent: true });
+
+    // A loja reinstala e desinstala dias depois: a chave derivada é a mesma.
+    await pool.query(
+      `update public.webhook_events_log
+          set processed_at = now() - interval '73 hours'
+        where organization_id = $1 and provider = 'nuvemshop'`,
+      [ORG_JANELA],
+    );
+    const novo = await entregar("store-redact", postStoreRedact, corpo);
+    expect(novo.status).toBe(200);
+    expect(novo.body.data?.request_id).toEqual(expect.any(String));
+    expect(novo.body.data?.request_id).not.toBe(primeira.body.data?.request_id);
+    expect([await contarLog(ORG_JANELA, "store/redact"), await contarPedidos(ORG_JANELA)]).toEqual([1, 2]);
+  });
+
+  it("entrega que caiu no meio é retomada passados 2 min, mesmo com reentregas em sequência (a graça não é refrescada)", async () => {
+    const corpo = {
+      store_id: STORE_QUEDA,
+      customer: { id: 7007, email: "titular.queda@exemplo.test" },
+    };
+    await pool.query(
+      `create or replace function public.fn_falha_6446() returns trigger
+       language plpgsql as $$
+       begin
+         if new.organization_id = '${ORG_QUEDA}'::uuid then
+           raise exception 'falha forcada 6504';
+         end if;
+         return new;
+       end $$`,
+    );
+    await pool.query(
+      `create trigger trg_falha_6446 before insert on public.lgpd_requests
+       for each row execute function public.fn_falha_6446()`,
+    );
+    try {
+      expect((await entregar("customer-redact", postCustomerRedact, corpo)).status).toBe(500);
+    } finally {
+      await pool.query("drop trigger if exists trg_falha_6446 on public.lgpd_requests");
+      await pool.query("drop function if exists public.fn_falha_6446()");
+    }
+
+    // A tentativa seguinte reivindicou a linha e o processo caiu no meio,
+    // há 90 s: a linha ficou `received`, sem ninguém trabalhando nela.
+    await pool.query(
+      `update public.webhook_events_log
+          set status = 'received', processed_at = null, error_message = null,
+              received_at = now() - interval '90 seconds'
+        where organization_id = $1 and provider = 'nuvemshop'`,
+      [ORG_QUEDA],
+    );
+    const { rows: antes } = await pool.query<{ r: string }>(
+      `select received_at::text as r from public.webhook_events_log
+        where organization_id = $1 and provider = 'nuvemshop'`,
+      [ORG_QUEDA],
+    );
+
+    const dentroDaGraca = await entregar("customer-redact", postCustomerRedact, corpo);
+    expect(dentroDaGraca.status).toBe(503);
+    const { rows: depois } = await pool.query<{ r: string }>(
+      `select received_at::text as r from public.webhook_events_log
+        where organization_id = $1 and provider = 'nuvemshop'`,
+      [ORG_QUEDA],
+    );
+    // Sem refresco: se a reentrega empurrasse o carimbo, tentativas a cada
+    // menos de 2 min manteriam a linha "em curso" para sempre.
+    expect(depois[0]?.r).toBe(antes[0]?.r);
+
+    await pool.query(
+      `update public.webhook_events_log
+          set received_at = received_at - interval '60 seconds'
+        where organization_id = $1 and provider = 'nuvemshop'`,
+      [ORG_QUEDA],
+    );
+    const passadaAGraca = await entregar("customer-redact", postCustomerRedact, corpo);
+    expect(passadaAGraca.status).toBe(200);
+    expect(passadaAGraca.body.data?.request_id).toEqual(expect.any(String));
+    expect([
+      await contarLog(ORG_QUEDA, "customer/redact"),
+      await contarPedidos(ORG_QUEDA),
+      await contarEventos(ORG_QUEDA),
+    ]).toEqual([1, 1, 1]);
   });
 });
