@@ -167,9 +167,8 @@ export function FormularioDeAgendamento({
         {t("Escolha um horário entre 30 minutos e 30 dias a partir de agora.")}
       </p>
       <p id={idDaAjudaDoInicio} className="mt-3 text-sm text-muted-foreground">
-        {t(
-          "A atualização começa em até 5 minutos depois do horário escolhido, e todos os usuários serão avisados.",
-        )}{" "}
+        {t("Todos os usuários são avisados assim que você agendar.")}{" "}
+        {t("A atualização começa em até 5 minutos depois do horário escolhido.")}{" "}
         {t(
           "Se o servidor tiver uma janela de manutenção configurada, a atualização só começa quando essa janela abrir.",
         )}

@@ -451,11 +451,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <AtualizacaoAgendadaBanner />
           {faixa !== null && <FaixaDaCobranca faixa={faixa} fuso={orgFuso} />}
         </FaixasDeCima>
-        {/* Não abre por cima do cadastro obrigatório de MFA AINDA NÃO FEITO: a faixa
-            já avisa, e o modal ficaria entre a pessoa e a tela que ela precisa
-            concluir. `needsMfaGate` vale para todo papel que exige MFA, inclusive
-            quem já cadastrou; por isso a condição olha também `enrolled`. */}
-        {(!needsMfaGate || enrolled) && <AtualizacaoAgendadaModal suporte={!!user.support} />}
+        {/* Sempre montado: quem tem o cadastro obrigatório de MFA por fazer não
+            recebe o modal (a faixa já avisa), e o modal TRAVA essa decisão no
+            primeiro render — a revalidação da Server Action de cadastro vira
+            `enrolled` e abriria o modal por cima dos códigos de recuperação. */}
+        <AtualizacaoAgendadaModal
+          suporte={!!user.support}
+          mfaPendente={needsMfaGate && !enrolled}
+        />
         {needsMfaGate ? (
           // Gate always mounted for MFA-required roles; it latches the blocking
           // decision client-side so the enroll Server Action's revalidation

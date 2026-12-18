@@ -51,12 +51,27 @@ function gravarVisto(inicio: string) {
  * começando, a faixa basta. Sessão de suporte e impersonação ficam de fora: quem
  * está ali atende o cliente de outra pessoa e não é o público do aviso.
  *
+ * Se o cadastro de MFA estava pendente na primeira renderização (`mfaPendente`),
+ * o modal não abre durante toda a vida da página.
+ *
  * Erro de refetch ou rede parada não fecham o modal: `data` guarda a última
  * resposta boa. Marca como visto ao FECHAR, não ao abrir: recarregar a página com
  * o modal aberto o mostra de novo, que é o erro tolerável (o oposto perderia o aviso).
  */
-export function AtualizacaoAgendadaModal({ suporte }: { suporte: boolean }) {
+export function AtualizacaoAgendadaModal({
+  suporte,
+  mfaPendente = false,
+}: {
+  suporte: boolean;
+  mfaPendente?: boolean;
+}) {
   const t = useT();
+  // Quem entrou com o cadastro obrigatório de MFA por fazer não recebe o modal
+  // nesta página: a decisão trava no primeiro render. Ao confirmar o cadastro, a
+  // Server Action revalida o layout e `mfaPendente` vira `false`; sem a trava, o
+  // modal abriria por cima dos códigos de recuperação. A faixa segue avisando e o
+  // modal pode vir na próxima carga de página.
+  const [travadoPeloMfa] = useState(() => mfaPendente);
   const horario = useHorarioLocal();
   const { data } = useAtualizacaoAgendada();
   // O componente só desenha depois que a consulta chega (no navegador), então a
@@ -70,7 +85,7 @@ export function AtualizacaoAgendadaModal({ suporte }: { suporte: boolean }) {
   const aviso = data?.aviso ?? null;
   const quando = horario(aviso?.inicio_previsto);
 
-  if (!aviso || suporte) return null;
+  if (!aviso || suporte || travadoPeloMfa) return null;
   if (aviso.fase !== "agendada" || !quando) return null;
   if (daEntrada !== aviso.inicio_previsto) return null;
   const aberto = visto !== aviso.inicio_previsto;

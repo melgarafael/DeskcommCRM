@@ -57,7 +57,9 @@ describe("formulário de agendamento", () => {
   it("explica o prazo de até 5 minutos, o aviso a todos e a janela de manutenção", () => {
     renderComClient(<FormularioDeAgendamento />);
     expect(
-      screen.getByText(/começa em até 5 minutos depois do horário escolhido.*todos os usuários/),
+      screen.getByText(
+        /Todos os usuários são avisados assim que você agendar\..*começa em até 5 minutos depois do horário escolhido\./,
+      ),
     ).toBeInTheDocument();
     expect(screen.getByText(/janela de manutenção configurada/)).toBeInTheDocument();
   });

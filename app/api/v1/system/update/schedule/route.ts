@@ -39,7 +39,8 @@ import {
   MENSAGEM_AGENDAMENTO_SEM_DATA,
   MENSAGEM_ATUALIZACAO_EM_ANDAMENTO,
 } from "@/lib/system/agendamento-mensagens";
-import { avaliarElegibilidade } from "@/lib/system/pedido-de-atualizacao";
+import { avaliarElegibilidade, MENSAGEM_SEM_VERSAO_NOVA } from "@/lib/system/pedido-de-atualizacao";
+import { newerOfficialRelease } from "@/lib/system/runtime-identity";
 import { isRunStale } from "@/lib/system/update-run";
 
 export const dynamic = "force-dynamic";
@@ -138,6 +139,13 @@ export async function PUT(req: NextRequest): Promise<Response> {
   if (!elegibilidade.elegivel) {
     return fail("state_conflict", elegibilidade.recusa.mensagem, 409);
   }
+  // A MESMA regra do despacho (`despacharAgendamentoVencido`): a versão travada
+  // precisa ser mais nova que a instalada em qualquer status de identidade — a
+  // `legacy` não é comparada pela elegibilidade, e o PUT aceitaria o que o
+  // heartbeat vai descartar.
+  if (newerOfficialRelease(elegibilidade.current, travada) !== true) {
+    return fail("state_conflict", MENSAGEM_SEM_VERSAO_NOVA, 409);
+  }
 
   const run = await haRunEmCurso(db, agora);
   if ("erro" in run) {
@@ -152,7 +160,14 @@ export async function PUT(req: NextRequest): Promise<Response> {
   const atualizar = async () =>
     db
       .from("system_update_schedules")
-      .update({ scheduled_at: horarioIso, deferred_reason: null, deferred_at: null })
+      // Remarcar transfere a autoria: o despacho confere o escopo de QUEM remarcou
+      // por último (a auditoria registra o ator de cada troca).
+      .update({
+        scheduled_at: horarioIso,
+        created_by: guarda.userId,
+        deferred_reason: null,
+        deferred_at: null,
+      })
       .eq("status", "scheduled")
       .select("id, scheduled_at, to_version")
       .maybeSingle();

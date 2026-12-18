@@ -33,8 +33,12 @@ import {
   type IndicadoresDeUso,
 } from "@/lib/system/espera-de-atualizacao";
 
-/** Código do Postgres para "tabela não existe" (a migration 9755 ainda não rodou). */
-const CODIGO_TABELA_AUSENTE = "42P01";
+/**
+ * Os códigos de "tabela não existe" (a migration 9755 ainda não rodou): `42P01` do
+ * Postgres e `PGRST205` do PostgREST, que o cliente do Supabase devolve quando o
+ * cache de esquema ainda não conhece a tabela.
+ */
+const CODIGOS_TABELA_AUSENTE = new Set(["42P01", "PGRST205"]);
 
 export const dynamic = "force-dynamic";
 
@@ -351,10 +355,11 @@ export async function POST(req: NextRequest): Promise<Response> {
         });
       }
     } catch (err) {
-      // Tabela ausente (42P01) = migration 9755 ainda não rodou: esperado, `warn`.
+      // Tabela ausente (42P01 ou PGRST205) = migration 9755 ainda não rodou: esperado, `warn`.
       // Qualquer outra falha deixa um agendamento vencido sem despacho: `error`.
       const detalhes = { error: err instanceof Error ? err.message : String(err) };
-      if ((err as { code?: unknown } | null)?.code === CODIGO_TABELA_AUSENTE) {
+      const codigo = (err as { code?: unknown } | null)?.code;
+      if (typeof codigo === "string" && CODIGOS_TABELA_AUSENTE.has(codigo)) {
         logger.warn("[system/agent] não consegui despachar o agendamento vencido", detalhes);
       } else {
         logger.error("[system/agent] não consegui despachar o agendamento vencido", detalhes);

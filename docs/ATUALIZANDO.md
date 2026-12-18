@@ -36,7 +36,7 @@ e informa qual é; o horário precisa estar entre **30 minutos e 30 dias** a par
 - **Prazo de 30 minutos.** Se a atualização não começar em até 30 minutos depois do horário escolhido
   (por exemplo, porque o servidor estava desligado), ela não começa mais sozinha: a tela avisa que o
   horário passou, e você escolhe um novo horário ou cancela o agendamento. Assim, a atualização nunca
-  acontece num horário diferente do que os usuários viram no aviso.
+  começa muito depois do horário que os usuários viram no aviso.
 - **Qual versão.** A versão disponível no momento do agendamento é a que será instalada. Se sair uma
   versão mais nova, a tela avisa; para instalá-la, cancele o agendamento e agende de novo. Se, na hora
   marcada, essa versão já estiver instalada (ou houver outra mais nova instalada), o agendamento é

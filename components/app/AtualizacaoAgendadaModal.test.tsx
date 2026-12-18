@@ -135,4 +135,22 @@ describe("modal da atualização agendada", () => {
     render(<AtualizacaoAgendadaModal suporte={false} />);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
+
+  it("⭐ MFA pendente na primeira renderização: o modal não abre nem depois que `mfaPendente` vira falso", async () => {
+    avisar(INICIO);
+    const tela = render(<AtualizacaoAgendadaModal suporte={false} mfaPendente />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    // O cadastro do MFA termina e a Server Action revalida o layout: a prop cai
+    // para `false`, mas o modal não pode abrir por cima dos códigos de recuperação.
+    tela.rerender(<AtualizacaoAgendadaModal suporte={false} mfaPendente={false} />);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("MFA não pendente na primeira renderização: abre normalmente", async () => {
+    avisar(INICIO);
+    render(<AtualizacaoAgendadaModal suporte={false} mfaPendente={false} />);
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
 });

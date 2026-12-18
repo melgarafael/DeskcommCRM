@@ -227,6 +227,27 @@ describe("PUT — estado do servidor (409)", () => {
     expect(mudancasNaTabela("insert")).toHaveLength(0);
   });
 
+  it("⭐ identidade legacy com a versão instalada em SHA: 409, a mesma regra do despacho", async () => {
+    // Sem `runtime_confirmation` a identidade é `legacy`, que a elegibilidade não
+    // compara: o PUT aceitaria o que o heartbeat descartaria como `alvo_nao_mais_novo`.
+    mocks.respostas["system_version.select"] = [
+      {
+        data: {
+          current_version: "3f2a9c1d8b7e",
+          latest_version: "1.1.0",
+          compare_failed: false,
+        },
+      },
+    ];
+    const res = await put(corpo());
+    expect(res.status).toBe(409);
+    const erro = (await res.json()).error;
+    expect(erro.code).toBe("state_conflict");
+    expect(erro.message).toBe("Não há atualização posterior confirmada para esta instalação.");
+    expect(mudancasNaTabela("insert")).toHaveLength(0);
+    expect(mudancasNaTabela("update")).toHaveLength(0);
+  });
+
   it("instalação personalizada: 409", async () => {
     mocks.respostas["system_version.select"] = [
       {
@@ -336,6 +357,8 @@ describe("PUT — agendar, reagendar e disputar", () => {
     expect(mudancasNaTabela("insert")).toHaveLength(0);
     expect(mudancasNaTabela("update")[0]?.payload).toEqual({
       scheduled_at: alvo.toISOString(),
+      // Remarcar transfere a autoria a quem remarcou (a auditoria guarda o ator).
+      created_by: "dono",
       deferred_reason: null,
       deferred_at: null,
     });
@@ -368,7 +391,7 @@ describe("PUT — agendar, reagendar e disputar", () => {
     const corpoDaResposta = await res.json();
     expect(corpoDaResposta.error.code).toBe("state_conflict");
     expect(corpoDaResposta.error.message).toBe(
-      "O agendamento mudou enquanto você o editava. Atualize a tela e tente de novo.",
+      "O agendamento mudou enquanto você o editava. Recarregue a página e tente de novo.",
     );
     expect(mudancasNaTabela("insert")).toHaveLength(0);
     expect(mocks.audit).not.toHaveBeenCalled();

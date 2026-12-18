@@ -249,7 +249,7 @@
       "id": "e18",
       "from": "noticeroute",
       "to": "aviso",
-      "label": "poll de 60 s — aviso some até 30 s depois do cancelamento"
+      "label": "poll de 60 s — aviso some em cerca de 1 minuto depois do cancelamento"
     },
     {
       "id": "e19",
@@ -261,7 +261,7 @@
       "id": "e20",
       "from": "updateroute",
       "to": "schedules",
-      "label": "'Atualizar agora' dispensa o agendamento pendente (update_now)"
+      "label": "'Atualizar agora', 'Voltar para a versão anterior' e 'Forçar atualização' dispensam o agendamento pendente (update_now)"
     }
   ],
   "cards": [
@@ -298,6 +298,8 @@
         "o PUT só grava a intenção (horário + versão travada); quem cria o run é fn_system_update_dispatch_schedule, no heartbeat do agent.sh, quando scheduled_at <= now() (e13-e16)",
         "o agent.sh não muda: o run criado ali é igual ao da rota manual, e um agente antigo funciona",
         "instalação personalizada, identidade não confirmada, sem versão nova e run em curso adiam ou recusam, e o motivo (deferred_reason) aparece ao admin",
+        "prazo de 30 minutos: depois dele o agendamento não despacha mais e fica atrasado para o administrador, que escolhe novo horário ou cancela",
+        "agendamento de autor revogado, rebaixado a somente leitura ou apagado é descartado no despacho (author_revoked): quem remarca passa a ser o autor",
         "o run de origem agendada ignora a espera por uso; a janela de manutenção do .env continua valendo e corrige o início previsto do aviso",
         "o aviso público (GET notice) nunca leva versão, autor nem o motivo do adiamento: é lido por todo usuário de toda organização"
       ]

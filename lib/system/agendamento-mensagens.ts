@@ -25,7 +25,7 @@ export const MENSAGEM_ANTECEDENCIA_MAXIMA = "Agende com no máximo 30 dias de an
 
 /** 409: o agendamento foi despachado ou cancelado entre a leitura e a escrita do PUT. */
 export const MENSAGEM_AGENDAMENTO_MUDOU =
-  "O agendamento mudou enquanto você o editava. Atualize a tela e tente de novo.";
+  "O agendamento mudou enquanto você o editava. Recarregue a página e tente de novo.";
 /** 409: o DELETE chegou depois de o run nascer. */
 export const MENSAGEM_AGENDAMENTO_JA_COMECOU =
   "A atualização agendada já começou e não pode mais ser cancelada.";

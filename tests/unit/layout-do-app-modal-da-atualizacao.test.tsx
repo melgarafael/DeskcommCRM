@@ -1,12 +1,14 @@
 /**
  * O MODAL DA ATUALIZAÇÃO AGENDADA E O PORTÃO DE MFA.
  *
- * O `AppLayout` monta `<AtualizacaoAgendadaModal />` para todo usuário do `/app`,
- * MENOS para quem está diante do cadastro obrigatório de MFA ainda não feito
- * (`needsMfaGate` sem `enrolled`): o modal ficaria entre a pessoa e a tela que ela
- * precisa concluir. Quem exige MFA e JÁ cadastrou vê o modal normalmente. A faixa
- * (`AtualizacaoAgendadaBanner`) continua montada nos dois casos, e o modal recebe
- * `suporte` verdadeiro em sessão de suporte.
+ * O `AppLayout` SEMPRE monta `<AtualizacaoAgendadaModal />` para o `/app` e passa
+ * `mfaPendente` verdadeiro a quem está diante do cadastro obrigatório de MFA ainda
+ * não feito (`needsMfaGate` sem `enrolled`): o modal trava essa decisão no primeiro
+ * render e não abre por cima da tela (e dos códigos de recuperação) que a pessoa
+ * precisa concluir. Quem exige MFA e JÁ cadastrou recebe `mfaPendente` falso. A
+ * faixa (`AtualizacaoAgendadaBanner`) continua montada nos dois casos, e o modal
+ * recebe `suporte` verdadeiro em sessão de suporte. O comportamento da trava está em
+ * `components/app/AtualizacaoAgendadaModal.test.tsx`.
  *
  * A medida é feita sobre a ÁRVORE que o layout devolve, sem renderizar nada:
  * procura-se o elemento pelo tipo. Mesma técnica e mesmas costuras (mocks) de
@@ -107,22 +109,25 @@ describe("AppLayout — o modal da atualização agendada", () => {
     const arvore = await montar();
     const modal = arvore.find((e) => e.type === AtualizacaoAgendadaModal);
     expect(modal, "o modal não foi montado").toBeDefined();
-    expect(modal?.props).toMatchObject({ suporte: false });
+    expect(modal?.props).toMatchObject({ suporte: false, mfaPendente: false });
     expect(arvore.some((e) => e.type === AtualizacaoAgendadaBanner)).toBe(true);
   });
 
-  it("com o cadastro obrigatório de MFA na frente: SEM modal, mas a faixa continua", async () => {
+  it("com o cadastro obrigatório de MFA na frente: modal montado com `mfaPendente`, e a faixa continua", async () => {
     estado.exigeMfa = true;
     const arvore = await montar();
-    expect(arvore.some((e) => e.type === AtualizacaoAgendadaModal)).toBe(false);
+    const modal = arvore.find((e) => e.type === AtualizacaoAgendadaModal);
+    expect(modal, "o modal tem de ficar sempre montado").toBeDefined();
+    expect(modal?.props).toMatchObject({ mfaPendente: true });
     expect(arvore.some((e) => e.type === AtualizacaoAgendadaBanner)).toBe(true);
   });
 
-  it("papel que exige MFA e JÁ cadastrou (o admin da plataforma): o modal aparece", async () => {
+  it("papel que exige MFA e JÁ cadastrou (o admin da plataforma): `mfaPendente` falso", async () => {
     estado.exigeMfa = true;
     estado.mfaCadastrado = true;
     const arvore = await montar();
-    expect(arvore.some((e) => e.type === AtualizacaoAgendadaModal)).toBe(true);
+    const modal = arvore.find((e) => e.type === AtualizacaoAgendadaModal);
+    expect(modal?.props).toMatchObject({ mfaPendente: false });
     expect(arvore.some((e) => e.type === AtualizacaoAgendadaBanner)).toBe(true);
   });
 

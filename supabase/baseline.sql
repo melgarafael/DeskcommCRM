@@ -97522,6 +97522,8 @@ create table if not exists public.system_update_schedules (
   -- Versão-alvo travada no momento de agendar (de `system_version.latest_version`).
   to_version text not null default '',
   status text not null default 'scheduled',
+  -- Quem agendou ou, se remarcou, quem remarcou por último: é o autor que o
+  -- despacho confere (sem escopo pleno, o agendamento é dispensado).
   created_by uuid references auth.users (id) on delete set null,
   cancelled_by uuid references auth.users (id) on delete set null,
   -- O run que nasceu deste agendamento (preenchido no despacho).

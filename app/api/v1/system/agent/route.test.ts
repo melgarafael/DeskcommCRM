@@ -806,6 +806,24 @@ describe("heartbeat — agendamento vencido", () => {
     aviso.mockRestore();
   });
 
+  it("⭐ PGRST205 (tabela ausente pelo PostgREST) também segue `warn`, não `error`", async () => {
+    const erro = vi.spyOn(logger, "error").mockImplementation(() => undefined);
+    const aviso = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+    const alvo = "[system/agent] não consegui despachar o agendamento vencido";
+    const { POST } = await import("./route");
+
+    agendamento.despachar.mockRejectedValueOnce(
+      Object.assign(new Error("Could not find the table 'public.system_update_schedules'"), {
+        code: "PGRST205",
+      }),
+    );
+    expect((await POST(req(HEARTBEAT))).status).toBe(200);
+    expect(aviso.mock.calls.some((c) => c[0] === alvo)).toBe(true);
+    expect(erro.mock.calls.some((c) => c[0] === alvo)).toBe(false);
+    erro.mockRestore();
+    aviso.mockRestore();
+  });
+
   it("despacho adiado não impede o heartbeat de entregar um pedido manual que já existia", async () => {
     runRow = RUN_DO_AGENDAMENTO;
     agendamento.despachar.mockResolvedValueOnce({ resultado: "adiado", motivo: "run_in_progress" });
