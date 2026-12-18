@@ -14881,7 +14881,10 @@ alter table public.webhook_events_log
     -- aqui o INSERT leva 23514 e o aviso entra sem registro. A fatia da 9714 no
     -- apêndice NÃO recria esta constraint: o vocabulário final mora neste
     -- bloco único (regra da #159).
-    'loja_integrada'
+    'loja_integrada',
+    -- (migration 9760, #5853) o conector nativo da Yampi: o receptor grava a
+    -- trilha do aviso com provider = 'yampi'.
+    'yampi'
   ));
 
 -- ---- a marca da instalação sai do .env e vai para o banco (migration 0155) ----
@@ -90811,7 +90814,9 @@ begin
     drop constraint if exists tenant_integrations_provider_check;
   alter table public.tenant_integrations
     add constraint tenant_integrations_provider_check check (provider in (
-      'nuvemshop', 'vtex', 'shopify', 'loja_integrada'
+      'nuvemshop', 'vtex', 'shopify', 'loja_integrada',
+      -- (migration 9760, #5853) o conector nativo da Yampi.
+      'yampi'
     ));
 end
 $baseline_9714$;
@@ -97526,6 +97531,17 @@ alter table public.ai_purpose_bindings
 comment on column public.ai_purpose_bindings.languages is
   'Idiomas esperados no áudio (ISO-639-1) quando a organização escolhe o serviço compatível com OpenAI deste ponto. Nulo/vazio = detecção automática do serviço. Entra em /v1/audio/transcriptions como language (ou languages[] nos modelos gpt-transcribe).';
 
+-- ---- conector nativo da Yampi (migration 9760, #5853) ----
+-- Espelho de supabase/migrations/*_9760_yampi_conector_nativo.sql. As três listas
+-- de provedor que a Yampi alarga (`tenant_integrations`, `webhook_events_log` e
+-- `orders`) moram nos blocos únicos delas (9714, 0151 e 0623), que já carregam
+-- 'yampi': este bloco não recria constraint nenhuma (regra da #159). Fica só o
+-- índice que dá idempotência ao receptor: o mesmo aviso reenviado pela Yampi
+-- cai no 23505 em vez de gravar a trilha duas vezes.
+create unique index if not exists uniq_webhook_events_log_yampi
+  on public.webhook_events_log (organization_id, external_id)
+  where provider = 'yampi' and external_id is not null;
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
@@ -100342,12 +100358,12 @@ begin
      set payload = jsonb_build_object('platform', external_provider) || payload,
          external_id = external_provider || ':' || external_id,
          external_provider = 'external'
-   where external_provider not in ('nuvemshop', 'vtex', 'shopify', 'external');
+   where external_provider not in ('nuvemshop', 'vtex', 'shopify', 'yampi', 'external');
 
   alter table public.orders
     drop constraint if exists orders_external_provider_check,
     add constraint orders_external_provider_check check (external_provider in (
-      'nuvemshop', 'vtex', 'shopify', 'external'
+      'nuvemshop', 'vtex', 'shopify', 'yampi', 'external'
     ));
 end
 $pedido_sem_conector$;

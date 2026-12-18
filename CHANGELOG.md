@@ -8,6 +8,38 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.158.0] — 2026-12-18
+
+### Adicionado
+
+- **Cada empresa escolhe o próprio serviço de transcrição de áudio, com o próprio idioma** Numa instalação com mais de uma empresa, quem ouvia o áudio de todas era o serviço de transcrição configurado no servidor: uma empresa que apontasse outro serviço, ou recebesse áudio em espanhol, não tinha como pedir isso pela tela. Agora o ponto "Ouvir o áudio do cliente" tem uma terceira opção, "Serviço compatível com OpenAI", com o endereço do serviço, o modelo, a chave da própria empresa (a mesma credencial de provedor personalizado que ela já cadastra) e, se quiser, o idioma dos áudios. A escolha da empresa passa a valer antes do serviço do servidor, e o idioma dela não é mais o idioma da instalação. Quem não mexe em nada continua exatamente como estava: "Automático" usa o serviço do servidor, e o ElevenLabs (Scribe) segue como a primeira escolha de quem o selecionou. Se a opção for salva sem endereço, a tela explica o que falta e o áudio continua sendo transcrito pelo serviço do servidor, em vez de a chamada sair incompleta.
+
+  Contribuição de @webtecnica (#4727), a partir do pedido de @renatomprado na issue #4713.
+
+- **Funil › cada campo do card pode ser preenchido pela IA a partir da conversa** O funil ganhou, por campo do negócio, a caixa "A IA preenche este campo" ao lado de "A IA pode ler". Marcada, ela declara o campo alvo para o assistente: o `system` recebe o gatilho, a orientação do funil e o valor atual de cada campo, e a descrição de `crm_update_lead` lista a chave, o tipo e as opções. Desmarcada (o padrão), o turno fica igual ao de antes.
+
+  A caixa **não acrescenta ferramenta de escrita ao agente**: a descrição e o bloco só são enriquecidos quando a versão publicada do agente já traz `crm_update_lead`, e a tela avisa isso. Desmarcar "A IA pode ler" apaga também `ia_preenche` e a orientação, porque a leitura é pré-requisito da escrita. O bloco do `system` lê o `custom_fields` do negócio aberto do contato, quando ele tem um só, para não afirmar "vazio" no que a equipe já preencheu.
+
+  Contribuição de @webtecnica (#5456), a partir da issue #5317.
+
+### Alterado
+
+- **A agenda do Feegow mostra o nome da situação de cada agendamento** Em Integrações > Feegow > Agenda, cada agendamento passou a mostrar a situação pelo nome que a clínica usa no Feegow, como "Marcado, confirmado" ou "Desmarcado pelo paciente", no lugar do código. Quando o Feegow não informa o nome, a tela continua mostrando o código.
+
+  Contribuição de @LukasWyver (#6615).
+
+### Corrigido
+
+- **Os filtros "Ações" e "Ator (ID do usuário)" da auditoria da plataforma agora acompanham o idioma da tela** Em Painel da plataforma → Auditoria, o multi-select de ações ("Actions") e o campo de ator ("Actor (user ID)") apareciam em inglês mesmo com o sistema em português ou espanhol. Os dois textos passaram a usar o dicionário de idiomas, exibindo "Ações" e "Ator (ID do usuário)" em português, "Acciones" e "Actor (ID de usuario)" em espanhol, e "Actions" e "Actor (user ID)" em inglês. O comportamento do filtro não mudou: os mesmos valores continuam indo para `actions` e `actor_user_id`.
+
+  Contribuição de @webtecnica (#5854), com o trabalho anterior de @NginxL no #5657, a partir da issue #5640.
+
+- **A aba Configuração do Feegow aparece em inglês quando o idioma da tela é English** As frases da aba Configuração do Feegow que continuavam em português com a tela em English agora estão traduzidas no catálogo em inglês, incluindo as operações que a clínica libera para os agentes e os nomes dos fusos horários. As mensagens de erro do botão Testar conexão, que vêm do servidor, ainda aparecem em português. Com a tela em português, nada muda.
+
+  Nenhuma ação necessária na VPS.
+
+  Contribuição de @sapeyasapeya-create (#6608), a partir da issue #6603.
+
 ## [1.157.0] — 2026-12-18
 
 ### Adicionado
@@ -24261,7 +24293,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.157.0...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.158.0...HEAD
+[1.158.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.157.0...v1.158.0
 [1.157.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.156.0...v1.157.0
 [1.156.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.155.0...v1.156.0
 [1.155.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.154.0...v1.155.0
