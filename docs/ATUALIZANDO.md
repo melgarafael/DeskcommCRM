@@ -22,6 +22,34 @@ da tela. Se a janela passar sem o pedido iniciar, o agente registra o fato e ten
 responsável pelo WhatsApp configurado em `SYSTEM_UPDATE_WHATSAPP_TO` e
 `SYSTEM_UPDATE_WHATSAPP_CHANNEL_ID`, usando o mesmo caminho de envio dos outros avisos do CRM.
 
+## Agendando a atualização para um dia e uma hora
+
+Prefere atualizar fora do horário de trabalho? Em **Configurações › Atualização**, quando há
+versão nova, o bloco **"Agendar atualização"** (só para o dono do servidor, com a verificação em
+duas etapas em dia) permite escolher a data e a hora de início. A tela usa o fuso do seu navegador
+e informa qual é; o horário precisa estar entre **30 minutos e 30 dias** a partir de agora.
+
+- **Quando começa.** A atualização começa em até 5 minutos depois do horário escolhido, porque o
+  agente do servidor confere os pedidos a cada 5 minutos. Se o `.env` tiver uma janela de manutenção
+  (`SYSTEM_UPDATE_WINDOW`), a atualização só começa quando essa janela abrir, e o aviso aos usuários
+  passa a mostrar o horário previsto pela janela.
+- **Qual versão.** A versão disponível no momento do agendamento é a que será instalada. Se sair uma
+  versão mais nova, a tela avisa; para instalá-la, cancele o agendamento e agende de novo.
+- **Trocar ou cancelar.** Enquanto a atualização não começa, **"Trocar horário"** muda só o horário e
+  mantém a versão, e **"Cancelar agendamento da atualização"** desfaz o agendamento. Depois que a
+  atualização começa, o painel segue o acompanhamento de sempre, e não é mais possível cancelar.
+  **"Atualizar agora"** continua disponível e, se for usado, dispensa o agendamento.
+- **Quando algo atrasa.** A tela mostra o motivo quando o início é adiado (o servidor ainda não
+  confirmou a execução dos serviços, não conseguiu comparar as versões, há outra atualização em
+  andamento ou uma extensão está sendo preparada) e avisa quando o horário passa sem que a
+  atualização comece. Uma instalação personalizada não pode agendar: antes, ela precisa conciliar as
+  alterações.
+- **O que os usuários veem.** Todos os usuários de todas as organizações veem, uma vez por sessão, o
+  aviso "Atualização do sistema agendada para …, com previsão de 15 a 30 minutos para retorno.", e
+  uma faixa no topo da tela, que cada pessoa pode fechar, permanece até a atualização terminar.
+  Nenhum dos dois mostra a versão nem quem agendou, e ambos somem em cerca de um minuto depois de um
+  cancelamento. Quem está numa sessão de suporte vê só a faixa.
+
 ## O que fazer
 
 Entre no seu servidor (o mesmo acesso SSH que você usou pra instalar), vá até a pasta

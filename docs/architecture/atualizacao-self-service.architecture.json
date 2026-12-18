@@ -98,6 +98,46 @@
       "type": "frontend",
       "label": "/app/settings/atualizacao",
       "sublabel": "retrato antigo informa a última conferência · avisos antes do botão"
+    },
+    {
+      "id": "noticeroute",
+      "lane": "app",
+      "col": 1,
+      "type": "api",
+      "label": "GET /api/v1/system/update/notice",
+      "sublabel": "qualquer usuário logado · nunca expõe versão nem autor · memo de 30 s"
+    },
+    {
+      "id": "scheduleroute",
+      "lane": "app",
+      "col": 4,
+      "type": "api",
+      "label": "PUT/DELETE /api/v1/system/update/schedule",
+      "sublabel": "is_platform_admin + MFA · 30 min a 30 dias · versão travada no agendamento"
+    },
+    {
+      "id": "dispatchfn",
+      "lane": "banco",
+      "col": 2,
+      "type": "database",
+      "label": "fn_system_update_dispatch_schedule",
+      "sublabel": "for update skip locked · cria o run quando scheduled_at <= now() · atômica"
+    },
+    {
+      "id": "schedules",
+      "lane": "banco",
+      "col": 4,
+      "type": "database",
+      "label": "system_update_schedules",
+      "sublabel": "no máx. 1 scheduled (índice único parcial) · to_version travada · deferred_reason"
+    },
+    {
+      "id": "aviso",
+      "lane": "humano",
+      "col": 1,
+      "type": "frontend",
+      "label": "Modal + faixa para todos os usuários",
+      "sublabel": "modal 1x por sessão (fase agendada) · faixa dispensável por sessão"
     }
   ],
   "edges": [
@@ -174,6 +214,54 @@
       "from": "runs",
       "to": "painel",
       "label": "polling 5s — progresso e desfecho"
+    },
+    {
+      "id": "e13",
+      "from": "painel",
+      "to": "scheduleroute",
+      "label": "'Agendar', 'Trocar horário' e 'Cancelar agendamento'"
+    },
+    {
+      "id": "e14",
+      "from": "scheduleroute",
+      "to": "schedules",
+      "label": "PUT grava horário e versão travada; DELETE cancela"
+    },
+    {
+      "id": "e15",
+      "from": "agentroute",
+      "to": "dispatchfn",
+      "label": "heartbeat chama a função quando há agendamento vencido"
+    },
+    {
+      "id": "e16",
+      "from": "dispatchfn",
+      "to": "runs",
+      "label": "insere o run dispatched e marca o agendamento despachado, na mesma transação"
+    },
+    {
+      "id": "e17",
+      "from": "schedules",
+      "to": "noticeroute",
+      "label": "agendamento pendente ou run dele em curso"
+    },
+    {
+      "id": "e18",
+      "from": "noticeroute",
+      "to": "aviso",
+      "label": "poll de 60 s — aviso some até 30 s depois do cancelamento"
+    },
+    {
+      "id": "e19",
+      "from": "schedules",
+      "to": "versionroute",
+      "label": "campo schedule no ramo do admin: status, adiamento e atraso"
+    },
+    {
+      "id": "e20",
+      "from": "updateroute",
+      "to": "schedules",
+      "label": "'Atualizar agora' dispensa o agendamento pendente (update_now)"
     }
   ],
   "cards": [
@@ -201,6 +289,17 @@
         "o run em 'dispatched' é a ÚNICA fonte de 'há pedido?' — não existe flag paralelo em system_version",
         "num rollback, a versão exibida vem do run (from_version), não do git describe do host — esse aponta para a versão que quebrou",
         "mais de 30min sem heartbeat torna o retrato antigo: a tela informa a última conferência e orienta verificar a conexão, sem antecipar o comando manual do agente offline (24h); uma release já anunciada continua disponível"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Agendamento: o run nasce no heartbeat, não no clique",
+      "items": [
+        "o PUT só grava a intenção (horário + versão travada); quem cria o run é fn_system_update_dispatch_schedule, no heartbeat do agent.sh, quando scheduled_at <= now() (e13-e16)",
+        "o agent.sh não muda: o run criado ali é igual ao da rota manual, e um agente antigo funciona",
+        "instalação personalizada, identidade não confirmada, sem versão nova e run em curso adiam ou recusam, e o motivo (deferred_reason) aparece ao admin",
+        "o run de origem agendada ignora a espera por uso; a janela de manutenção do .env continua valendo e corrige o início previsto do aviso",
+        "o aviso público (GET notice) nunca leva versão, autor nem o motivo do adiamento: é lido por todo usuário de toda organização"
       ]
     },
     {
