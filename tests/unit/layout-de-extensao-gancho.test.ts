@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { configuracaoAoSalvar } from "@/lib/extensions/configuracao-da-tela";
@@ -181,5 +184,34 @@ describe("layout de extensão — gravar e remover a escolha sem tocar no tema",
     );
     expect(salva.layout).toBe("inbox-em-trilho");
     expect(salva.density).toBe("compact");
+  });
+});
+
+/**
+ * O CONSUMIDOR REAL do gancho (ADR-0005 D10; doc de decisão 535, opção A): o
+ * pacote de exemplo do repositório passa pelo schema do HOST, não por uma
+ * cópia das regras. Se o contrato mudar e o exemplo parar de instalar, é aqui
+ * que quebra — e não na prova pela tela de alguém.
+ */
+describe("pacote de exemplo deskcomm/inbox-em-trilho", () => {
+  const caminho = join(
+    __dirname,
+    "..",
+    "..",
+    "extensoes",
+    "exemplos",
+    "deskcomm",
+    "inbox-em-trilho-1.0.0.json",
+  );
+  const manifesto = parseManifest(new Uint8Array(readFileSync(caminho)));
+
+  it("é válido e compatível com este host, e declara a disposição com a permissão", () => {
+    expect(checkCompatibility(manifesto)).toEqual({ compatible: true, reason: null });
+    expect(manifesto.contributions.layout).toEqual({ id: "inbox-em-trilho" });
+    expect(manifesto.permissions).toContain("layout.apply");
+  });
+
+  it("nasce desligado: a configuração padrão do pacote não escolhe disposição", () => {
+    expect("layout" in manifesto.configuration).toBe(false);
   });
 });

@@ -60,10 +60,13 @@ a da organização. Quem abriu ou recolheu a ficha pelo botão tem o cookie
 disposição da extensão decidir quando esse cookie está ausente (doc de decisão
 535, opção A).
 
-A extensão oficial que usa o gancho é `deskcomm/inbox-em-trilho`
-(`extensoes/pacotes/deskcomm/inbox-em-trilho-1.0.0.json`): um card que explica
-o arranjo e a disposição `inbox-em-trilho`. Ela é o consumidor real que a
-ADR-0005 (D10) exige e o pacote usado na prova pela tela.
+O pacote de exemplo que usa o gancho é
+`extensoes/exemplos/deskcomm/inbox-em-trilho-1.0.0.json`: um card que explica o
+arranjo e a disposição `inbox-em-trilho`, desligada de fábrica. Ele é o
+consumidor real que a ADR-0005 (D10) exige, é validado pelo schema do host em
+`tests/unit/layout-de-extensao-gancho.test.ts` e é o pacote da prova pela tela.
+Fica fora de `extensoes/pacotes/` (o catálogo oficial) porque um host anterior a
+este contrato recusa o catálogo inteiro ao ver a permissão `layout.apply`.
 
 ## Limites desta fatia
 

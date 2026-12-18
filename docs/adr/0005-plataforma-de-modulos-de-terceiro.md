@@ -241,7 +241,11 @@ nomeia uma delas e pede a permissão `layout.apply`, a organização liga ou des
 extensão, e o pacote não envia CSS, HTML nem código. Três condições valem junto: quem não instala
 nada não vê diferença; a escolha da **pessoa** vence a da organização (a disposição é só o ponto de
 partida de quem ainda não mexeu no arranjo da tela); e cada disposição nova entra com consumidor real
-no catálogo oficial (D10) — a primeira é `deskcomm/inbox-em-trilho`. A permissão `layout.apply` fica
+(D10) — a primeira é o pacote de exemplo `extensoes/exemplos/deskcomm/inbox-em-trilho-1.0.0.json`. Ele
+fica **fora** do catálogo oficial de propósito: o host recusa o catálogo INTEIRO quando uma entrada
+pede permissão que ele não conhece (`permissionsSchema` em `lib/extensions/manifest.ts`), então
+publicar `layout.apply` no catálogo derrubaria a loja de toda instalação anterior a este contrato.
+Entrar no catálogo oficial pede antes uma leitura tolerante a permissão desconhecida. A permissão `layout.apply` fica
 no vocabulário para sempre: retirá-la quebraria pacote publicado (versão maior). Ponto substituível
 aberto de tela do núcleo continua recusado. Contrato em
 [`docs/layouts-de-extensao.md`](../layouts-de-extensao.md).
