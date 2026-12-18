@@ -233,6 +233,19 @@ fixação de sessão no mesmo domínio da sessão real. A renderização nativa 
 componentes (o padrão de Shopify, HubSpot e Twenty) entra se e quando o iframe se mostrar pobre para
 o white-label.
 
+*Emenda de 18/12/2026 (doc de decisão 535 = A, aplicado pela autorização do dono de 17/12; PR #6488,
+issue #5977):* além da tela própria, uma extensão pode pedir **uma disposição de uma tela do produto**,
+nunca a tela em si. É o mesmo molde do tema: o host define a lista fechada de disposições que sabe
+desenhar (`LAYOUTS_DE_EXTENSAO` em `lib/extensions/layout.ts`, hoje só `inbox-em-trilho`), o pacote só
+nomeia uma delas e pede a permissão `layout.apply`, a organização liga ou desliga no cartão da
+extensão, e o pacote não envia CSS, HTML nem código. Três condições valem junto: quem não instala
+nada não vê diferença; a escolha da **pessoa** vence a da organização (a disposição é só o ponto de
+partida de quem ainda não mexeu no arranjo da tela); e cada disposição nova entra com consumidor real
+no catálogo oficial (D10) — a primeira é `deskcomm/inbox-em-trilho`. A permissão `layout.apply` fica
+no vocabulário para sempre: retirá-la quebraria pacote publicado (versão maior). Ponto substituível
+aberto de tela do núcleo continua recusado. Contrato em
+[`docs/layouts-de-extensao.md`](../layouts-de-extensao.md).
+
 ### D8 — Distribuição: catálogo revisado, artefato pinado, atualização nunca automática
 
 O artefato é pinado por `sha256`; o endereço do serviço de um módulo `connected` é pinado **no
