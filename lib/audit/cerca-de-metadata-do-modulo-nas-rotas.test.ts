@@ -360,8 +360,12 @@ const AUDIT_QUE_NAO_E_DA_ESCRITA: Record<string, string> = {
     "revogação de credencial de terceiro, efeito sem ator (cron mcp-oauth-revogacao e exclusão do contato)",
 };
 
-/** Módulos com `audit(...)` alcançados pelas rotas cobertas, MEDIDO e declarado aqui. */
-const MODULOS_DECLARADOS = 14;
+/**
+ * Módulos com `audit(...)` alcançados pelas rotas cobertas, MEDIDO e declarado aqui.
+ * 15 desde o #6064 (#1506 F3): `lib/leads/contatos-relacionados.ts` passou a auditar o vínculo
+ * de pessoa no lugar da rota `leads/[id]/contatos-relacionados`, com o `requestId` dela.
+ */
+const MODULOS_DECLARADOS = 15;
 
 const MODULOS_QUE_AUDITAM: string[] = (() => {
   const cobertas = new Set(ROTAS_COBERTAS.map((rota) => rota.arquivo));

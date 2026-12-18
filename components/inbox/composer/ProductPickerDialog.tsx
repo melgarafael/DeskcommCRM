@@ -177,9 +177,9 @@ export function ProductPickerDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
-        <DialogHeader>
+        <DialogHeader className="min-w-0">
           <DialogTitle className="flex items-center gap-2">
-            <Storefront size={20} weight="duotone" className="text-primary" aria-hidden />
+            <Storefront size={20} weight="duotone" className="shrink-0 text-primary" aria-hidden />
             {t("Produto do catálogo")}
           </DialogTitle>
           <DialogDescription>
@@ -187,7 +187,7 @@ export function ProductPickerDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-3">
+        <div className="min-w-0 space-y-3">
           <div className="relative">
             <MagnifyingGlass
               size={16}
@@ -204,7 +204,7 @@ export function ProductPickerDialog({
             />
           </div>
 
-          <div className="max-h-56 divide-y overflow-y-auto rounded-md border">
+          <div className="max-h-56 min-w-0 divide-y overflow-x-hidden overflow-y-auto rounded-md border">
             {carregando ? (
               <p className="text-muted-foreground p-4 text-center text-sm">
                 {t("Carregando produtos...")}
@@ -226,12 +226,12 @@ export function ProductPickerDialog({
                       setQuantidade(1);
                     }}
                     className={cn(
-                      "flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition-colors hover:bg-muted/60",
+                      "flex w-full min-w-0 items-center justify-between gap-3 px-3 py-2.5 text-left transition-colors hover:bg-muted/60",
                       ativo && "bg-primary/10",
                     )}
                   >
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium">{produto.nome}</p>
+                      <p className="line-clamp-2 text-sm font-medium break-words">{produto.nome}</p>
                       <p className="text-muted-foreground truncate text-xs">
                         {produto.codigo}
                         {produto.marca ? ` · ${produto.marca}` : ""}

@@ -33,18 +33,21 @@ describe("(b) precedência: destinatário vence organização, organização ven
     expect(idiomaDoEmail({ destinatario: null, organizacao: null, instalacao: null })).toBe("pt-BR");
   });
 
-  it("a etiqueta regional casa pelo primário (`es-MX`, `es-419`, `pt-PT`)", () => {
+  it("a tag inteira casa primeiro, e a regional sem idioma próprio casa pelo primário", () => {
     expect(idiomaDoEmail({ destinatario: "es-MX" })).toBe("es");
     expect(idiomaDoEmail({ organizacao: "es-419" })).toBe("es");
-    expect(idiomaDoEmail({ destinatario: "pt-PT" })).toBe("pt-BR");
-    // E a regional de quem PREFERE português não rouba a vez da organização.
-    expect(idiomaDoEmail({ destinatario: "pt-PT", organizacao: "es" })).toBe("pt-BR");
+    // `pt-PT` é servido desde a #6017: a variante europeia tem catálogo próprio,
+    // e um destinatário de Portugal recebe o texto da língua dele — antes caía
+    // no `pt-BR`, que é o que a issue veio corrigir.
+    expect(idiomaDoEmail({ destinatario: "pt-PT" })).toBe("pt-PT");
+    // E a região de quem PREFERE português não rouba a vez da organização.
+    expect(idiomaDoEmail({ destinatario: "pt-PT", organizacao: "es" })).toBe("pt-PT");
   });
 });
 
 describe("(c) locale desconhecido ou lixo não quebra — e sai pt-BR", () => {
   it("um locale que o produto não serve cai no padrão, sem lançar", () => {
-    for (const lixo of ["xx-YY", "klingon", "fr-FR", "es_ES", "??", "  "]) {
+    for (const lixo of ["xx-YY", "klingon", "de-DE", "es_ES", "??", "  "]) {
       expect(() => idiomaDoEmail({ destinatario: lixo }), `lançou com ${lixo}`).not.toThrow();
       expect(idiomaDoEmail({ destinatario: lixo }), `não caiu no padrão com ${lixo}`).toBe("pt-BR");
     }
@@ -88,7 +91,12 @@ describe("APP_LOCALE da instalação", () => {
     expect(idiomaDaInstalacao()).toBe("pt-BR");
     vi.stubEnv("APP_LOCALE", "2");
     expect(idiomaDaInstalacao()).toBe("pt-BR");
-    vi.stubEnv("APP_LOCALE", "fr");
+    vi.stubEnv("APP_LOCALE", "de");
     expect(idiomaDaInstalacao()).toBe("pt-BR");
+  });
+
+  it("`fr` é servido: a instalação em francês manda e-mail em francês", () => {
+    vi.stubEnv("APP_LOCALE", "fr");
+    expect(idiomaDaInstalacao()).toBe("fr");
   });
 });

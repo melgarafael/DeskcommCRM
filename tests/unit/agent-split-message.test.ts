@@ -123,6 +123,40 @@ describe("splitIntoBubbles — abreviação não termina a frase", () => {
   });
 });
 
+// Pontuação dentro de URL não é fim de frase (#5908): o "?" da query string
+// partia a frase e as partes voltavam rejuntadas com espaço, e o link chegava
+// quebrado ("/pagina/? campo=1") ou partido entre duas bolhas.
+describe("splitIntoBubbles — link com ? ou ! sai inteiro", () => {
+  const link = "https://exemplo.com/pagina/?campo=1";
+
+  it("o link com query string não ganha espaço nem é partido no parágrafo que estoura", () => {
+    const texto =
+      "x".repeat(560) +
+      ". Cadastro: " +
+      link +
+      "\nSe quiser, me pergunte: Como funciona? | Quero assinar: " +
+      link;
+    const out = splitIntoBubbles(texto, 600);
+    expect(out.length).toBeGreaterThan(1); // continua partindo: o parágrafo passa do teto
+    for (const bolha of out) {
+      expect(bolha).not.toContain("? campo=1");
+      expect(bolha).not.toMatch(/\/\?$/); // nenhuma bolha termina no meio do link
+    }
+    expect(out.join(" ").split(link)).toHaveLength(3); // os dois links, inteiros
+  });
+
+  it("o ! dentro de uma URL também não fecha a frase", () => {
+    const rota = "https://exemplo.com/#!/cadastro";
+    const out = splitIntoBubbles(`Abra ${rota} para começar. Depois me conte como foi o cadastro.`, 40);
+    expect(out.join(" ")).toContain(rota);
+  });
+
+  it("o fim de frase de verdade, seguido de espaço, continua partindo", () => {
+    const out = splitIntoBubbles(`Veja ${link} agora. Qualquer dúvida, me chame aqui!`, 50);
+    expect(out).toEqual([`Veja ${link} agora.`, "Qualquer dúvida, me chame aqui!"]);
+  });
+});
+
 // O parágrafo é a fronteira da bolha (medido em produção, 26/09/2026: com os
 // parágrafos juntados até o teto, a opção não tinha ajuste — teto alto virava
 // uma bolha só, teto baixo picotava o resumo do pedido no meio da linha).

@@ -24,6 +24,7 @@ import { resolverModeloDoPonto } from "@/lib/ai/gateway-binding";
 import { lerAmbiente } from "@/lib/instalacao/ambiente";
 import { logger } from "@/lib/logger";
 import { criarSessaoPkce, gerarNonceSiwc, CLIENTE_DINAMICO_SIWC } from "@/lib/ai/pontos/pkce-da-assinatura";
+import { marcaDaSaida } from "@/lib/branding/saida";
 import { lerLoginCodex } from "@/lib/ai/credenciais/login-codex";
 import { lerOuCriarHostIdSiwc } from "@/lib/ai/credenciais/host-siwc";
 import { emitirEstado } from "@/lib/agenda/google/estado";
@@ -34,6 +35,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { tagDeIdioma } from "@/lib/i18n/datas";
 import { CredentialsList } from "./_components/CredentialsList";
 import { PainelDeLoginCodex } from "./_components/PainelDeLoginCodex";
+import { QuadroDeAssinaturaDoConsumidor } from "./_components/QuadroDeAssinaturaDoConsumidor";
 
 export const dynamic = "force-dynamic";
 
@@ -100,6 +102,15 @@ export default async function CredentialsPage() {
       if (!hostId) throw new Error("host_siwc_nao_persistido");
       const clientId = tokens?.client_id;
       const nonce = gerarNonceSiwc();
+      // O nome que o consentimento da OpenAI vai SUGERIR no campo "Nome"
+      // (#5343): a marca desta empresa/instalação, resolvida pelo mesmo caminho
+      // que o resto do produto usa (banco → `.env` → padrão). Quem conecta é a
+      // empresa, com a própria conta, e quem lê a tela da OpenAI é o cliente
+      // dela — com o nome fixo do produto, uma instalação renomeada em
+      // `/admin/marca` entregava a marca de outra empresa ali. `marcaDaSaida`
+      // nunca lança: banco fora do ar cai no padrão, e o campo continua
+      // editável na tela da OpenAI.
+      const marca = await marcaDaSaida(activeOrg.orgId);
       sessaoPkce = criarSessaoPkce(
         emitirEstado(
           {
@@ -109,7 +120,12 @@ export default async function CredentialsPage() {
           },
           { segredo: env.INTERNAL_SECRET, agora: new Date(), nonce },
         ),
-        { nonce, ...(clientId ? { clientId } : {}), extAgentHostId: hostId },
+        {
+          nonce,
+          ...(clientId ? { clientId } : {}),
+          extAgentHostId: hostId,
+          nomeDoAgente: marca.nome,
+        },
       );
     } catch (err) {
       logger.warn("[ai/credentials] login SIWC indisponível (state/host do servidor)", {
@@ -235,6 +251,12 @@ export default async function CredentialsPage() {
           )}
         </p>
       </header>
+      {/* A ASSINATURA QUE NÃO É CHAVE. O operador compra o Google AI
+          Pro ou o Claude Pro esperando conectá-los como conecta o ChatGPT, e o
+          prejuízo só aparece depois. O quadro fica ACIMA do painel de login de
+          propósito: é a primeira coisa a responder "então eu não tenho o que
+          já pago?" — antes de a pessoa procurar um botão que não existe. */}
+      <QuadroDeAssinaturaDoConsumidor idioma={idioma} />
       {/* O AVISO DE QUEM NÃO VÊ O PAINEL (#4438). O #1672 decidiu que,
           desligado, o login por assinatura não aparece — e a tela ficava muda:
           quem procurava a assinatura do ChatGPT concluía que o produto não tem

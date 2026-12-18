@@ -30,9 +30,11 @@
  * transporte. Ela NUNCA volta para a tela, para o log nem para resposta de API:
  * `proxyParaTela()` monta o payload de leitura sem a chave, e só diz `tem_senha`.
  */
+import type { LookupAddress } from "node:dns";
+
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { assertDestinoResolvidoSeguro } from "@/lib/automation/outbound-ip";
+import { resolverDestinosPublicos } from "@/lib/automation/outbound-ip";
 import { cifrarSegredo, decifrarSegredo } from "@/lib/extensions/segredo-do-modulo";
 import { logger } from "@/lib/logger";
 
@@ -88,11 +90,17 @@ export const PROXY_INVALIDO =
 export const PROXY_USUARIO_INVALIDO =
   "Usuário do proxy inválido. Use até 200 caracteres, sem espaços nem dois-pontos.";
 
+export const PROXY_SENHA_DE_NOVO =
+  "O servidor ou o usuário do proxy mudou. Informe a senha de novo.";
+
 const ENDERECO = /^(?:(http|https|socks5):\/\/)?(\[[0-9a-fA-F:.]+\]|[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?):(\d{1,5})$/i;
 const USUARIO = /^[^\s:]{1,200}$/;
 const SENHA_MAXIMA = 200;
 
-/** O corpo que a tela envia. `senha` ausente = manter a que já está gravada. */
+/**
+ * O corpo que a tela envia. `senha` ausente = manter a que já está gravada,
+ * desde que servidor e usuário sejam os mesmos (ver `normalizarProxyDeSaida`).
+ */
 export interface ProxyInformado {
   endereco: string;
   usuario?: string | null;
@@ -114,7 +122,7 @@ export type ResultadoDoProxy =
  */
 export function normalizarProxyDeSaida(
   entrada: ProxyInformado,
-  senhaAnterior: string | null = null,
+  anterior: ProxyDeSaida | null = null,
 ): ResultadoDoProxy {
   const endereco = typeof entrada.endereco === "string" ? entrada.endereco.trim() : "";
   if (!endereco || /\s/.test(endereco) || endereco.includes("@")) {
@@ -134,15 +142,23 @@ export function normalizarProxyDeSaida(
   const usuario = typeof usuarioBruto === "string" && usuarioBruto.trim() ? usuarioBruto.trim() : null;
   if (usuario && !USUARIO.test(usuario)) return { ok: false, motivo: PROXY_USUARIO_INVALIDO };
 
+  const servidor = `${host}:${porta}`;
+
   // `senha` AUSENTE não é senha vazia: significa "mantenha a que já está
-  // gravada". Sem isso, trocar só o endereço apagaria a credencial em silêncio.
+  // gravada". A senha guardada só é reaproveitada quando o servidor (esquema,
+  // host e porta) e o usuário não mudaram; mudou algum deles, a tela precisa
+  // mandar a senha de novo, e a recusa diz isso em vez de gravar sem senha.
   let senha: string | null;
-  if (entrada.senha === undefined) senha = usuario ? senhaAnterior : null;
-  else if (entrada.senha === null || entrada.senha === "") senha = null;
+  if (entrada.senha === undefined) {
+    const mesmoServidor = anterior !== null && anterior.scheme === scheme
+      && anterior.servidor.toLowerCase() === servidor.toLowerCase() && anterior.usuario === usuario;
+    if (usuario && anterior?.senha && !mesmoServidor) return { ok: false, motivo: PROXY_SENHA_DE_NOVO };
+    senha = usuario && mesmoServidor ? (anterior?.senha ?? null) : null;
+  } else if (entrada.senha === null || entrada.senha === "") senha = null;
   else if (typeof entrada.senha === "string" && entrada.senha.length <= SENHA_MAXIMA && !/[\u0000-\u001f]/.test(entrada.senha)) senha = entrada.senha;
   else return { ok: false, motivo: PROXY_INVALIDO };
 
-  return { ok: true, proxy: { scheme, servidor: `${host}:${porta}`, usuario, senha } };
+  return { ok: true, proxy: { scheme, servidor, usuario, senha } };
 }
 
 /**
@@ -336,13 +352,26 @@ export type RecusaDoDestino = "rede_interna" | "nao_resolve" | "ipv6_literal";
  * o caractere e não exige normalizar IPv6.
  */
 export async function recusaDoDestinoDoProxy(proxy: ProxyDeSaida): Promise<RecusaDoDestino | null> {
+  const destino = await destinoConferidoDoProxy(proxy);
+  return "recusa" in destino ? destino.recusa : null;
+}
+
+/**
+ * A mesma conferência, devolvendo os endereços aprovados. Quem abre a conexão
+ * no próprio app passa esses endereços ao socket (`lookupFixo`), e a conexão
+ * vai ao mesmo endereço que a conferência aprovou.
+ */
+export async function destinoConferidoDoProxy(
+  proxy: ProxyDeSaida,
+): Promise<{ recusa: RecusaDoDestino } | { enderecos: LookupAddress[] }> {
   const host = proxy.servidor.slice(0, proxy.servidor.lastIndexOf(":"));
-  if (host.includes(":")) return "ipv6_literal";
+  if (host.includes(":")) return { recusa: "ipv6_literal" };
   try {
-    await assertDestinoResolvidoSeguro(host);
-    return null;
+    return { enderecos: await resolverDestinosPublicos(host) };
   } catch (erro) {
-    return erro instanceof Error && erro.message === "unsafe_url:private_ip" ? "rede_interna" : "nao_resolve";
+    return {
+      recusa: erro instanceof Error && erro.message === "unsafe_url:private_ip" ? "rede_interna" : "nao_resolve",
+    };
   }
 }
 

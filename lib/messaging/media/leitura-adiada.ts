@@ -123,6 +123,10 @@ export const LEITORES_DA_DESCRICAO: Record<string, string> = {
   "lib/agent-engine/agent/followup-turn.ts": "agente que vê imagens",
   "lib/agent-engine/agent/conversa-do-caso/leitura.ts": "agente que vê imagens | caso aberto sem agente no ar",
   "lib/agent-engine/agent/inbound-turn.ts": "agente que vê imagens",
+  // A evidência do Operador usa texto derivado só de áudio pronto. Para imagem,
+  // projectOperatorEvidenceMessage usa apenas a legenda real ou unavailable:
+  // não lê a descrição da visão, portanto não pede novo componente do predicado.
+  "lib/agent-engine/agent/operator-evidence.ts": "Operador: só áudio; imagem usa legenda",
   "lib/agent-engine/agent/palavra-chave-do-gatilho.ts": "agente que vê imagens",
   "lib/agent-engine/agent/resolve-turn-agent.ts": "agente que vê imagens",
   "lib/agent-engine/edge/crm/get-lead-context.ts": "agente que vê imagens | inscrição sem agente",

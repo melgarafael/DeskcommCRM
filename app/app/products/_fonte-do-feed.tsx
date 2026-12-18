@@ -42,12 +42,25 @@ export function FonteDoFeed({ fonte, podeEditar }: { fonte: FonteDoFeedNaTela | 
   async function enviar(dryRun: boolean) {
     setOcupado(true);
     try {
-      const corpo = await apiClient.post<{ data: { resumo: Omit<PlanoConferido, "recusa">; recusa?: string | null } }>(
+      const corpo = await apiClient.post<{
+        data: {
+          em_andamento?: boolean;
+          resumo: Omit<PlanoConferido, "recusa">;
+          recusa?: string | null;
+        };
+      }>(
         "/api/v1/products/feed",
         { url: url.trim(), formato, dry_run: dryRun },
+        { timeoutMs: dryRun ? 60_000 : 120_000 },
       );
       if (dryRun) {
         setConferido({ ...corpo.data.resumo, recusa: corpo.data.recusa ?? null });
+      } else if (corpo.data.em_andamento) {
+        setConferido(null);
+        toast.success(
+          t("Sincronização iniciada em segundo plano. Os produtos aparecerão aos poucos."),
+        );
+        router.refresh();
       } else {
         setConferido(null);
         toast.success(t("Catálogo sincronizado com o feed."));

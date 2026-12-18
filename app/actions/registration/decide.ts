@@ -8,8 +8,35 @@ import { audit } from "@/lib/audit";
 import { escritaDeAdminOuRecusa } from "@/lib/auth/escritaDeAdminOuRecusa";
 import type { RecusaDeEscritaDeAdmin } from "@/lib/auth/recusa-de-escrita-de-admin";
 import { ensureTenantForUser } from "@/lib/auth/provision";
+import { CHAVE_FUSO_DO_CADASTRO, CHAVE_IDIOMA_DO_CADASTRO } from "@/lib/auth/perfil-da-empresa-nova";
 import { ipDoCliente } from "@/lib/http/ip-do-cliente";
 import { createAdminClient } from "@/lib/supabase/admin";
+
+/**
+ * O que o cadastro (`app/actions/auth/signUp.ts`) guarda no `user_metadata` e
+ * o provisionamento lê. Sem estas chaves a empresa aprovada nasceria diferente
+ * da do cadastro aberto:
+ * - `cobranca_plan_id` (#2846): sem ele, a empresa nasceria no plano padrão —
+ *   ou, sem padrão, o gatilho recusaria toda aprovação;
+ * - `indicacao_codigo` (#6414): sem ele, quem indicou perde a atribuição;
+ * - idioma e fuso do cadastro: sem eles, a empresa nasceria em pt-BR.
+ * O resto da metadata (convite, nome digitado) fica de fora.
+ */
+const CHAVES_DO_CADASTRO = [
+  "cobranca_plan_id",
+  "indicacao_codigo",
+  CHAVE_IDIOMA_DO_CADASTRO,
+  CHAVE_FUSO_DO_CADASTRO,
+] as const;
+
+function chavesDoCadastro(metadata: Record<string, unknown> | undefined): Record<string, string> {
+  const repassadas: Record<string, string> = {};
+  for (const chave of CHAVES_DO_CADASTRO) {
+    const valor = metadata?.[chave];
+    if (typeof valor === "string") repassadas[chave] = valor;
+  }
+  return repassadas;
+}
 
 const entradaSchema = z.object({
   requestId: z.string().uuid(),
@@ -69,13 +96,11 @@ export async function decideRegistrationRequest(
         {
           id: conta.user.id,
           email: conta.user.email,
-          // O plano escolhido no cadastro (#2846) viaja junto: sem ele, a empresa
-          // nasceria no padrão — ou, sem padrão, o gatilho recusaria toda aprovação.
+          // O nome vem do PEDIDO; do cadastro viaja só o que o provisionamento
+          // lê no modo aberto (ver CHAVES_DO_CADASTRO).
           user_metadata: {
             org_name: pedido.requested_organization_name,
-            ...(typeof conta.user.user_metadata?.cobranca_plan_id === "string"
-              ? { cobranca_plan_id: conta.user.user_metadata.cobranca_plan_id }
-              : {}),
+            ...chavesDoCadastro(conta.user.user_metadata),
           },
         },
         { source: "signup" },

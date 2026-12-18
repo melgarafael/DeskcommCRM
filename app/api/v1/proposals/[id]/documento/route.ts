@@ -123,11 +123,12 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
   const documento = await montarDocumentoDaProposta(admin, authz.organizationId, proposta, contato);
   if (!documento) return ok(base, { requestId });
 
-  const { data: itens } = await admin
+  const { data: itens, error: erroItens } = await admin
     .from("crm_proposal_items")
     .select("preco_unitario_cents")
     .eq("organization_id", authz.organizationId)
     .eq("proposal_id", id);
+  if (erroItens) return fail("internal_error", t("Não foi possível carregar os itens da proposta."), 500, { requestId });
   const temItensComPreco = (itens ?? []).length > 0 && (itens ?? []).every((it) => it.preco_unitario_cents !== null);
 
   const prontidao = montarEntradaDeProntidao(
@@ -141,6 +142,7 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
       briefing_json: proposta.briefing_json,
     },
     temItensComPreco,
+    documento.modelo.mostrarItens === false && (itens ?? []).length === 0,
   );
 
   return ok(

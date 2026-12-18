@@ -6,6 +6,7 @@
  * (quando o payload entra na pipeline pós-verificação HMAC).
  */
 import { z } from "zod";
+import { JID_DE_MENCAO, MAXIMO_DE_MENCOES } from "@/lib/grupos/mencao-no-envio";
 import { COMANDOS_DO_BANCO, type ComandoDoBanco } from "@/lib/inbox/comando-da-conversa";
 import {
   MAXIMO_DE_ETIQUETAS_NO_FILTRO,
@@ -103,6 +104,12 @@ const camposDoEnvio = z.object({
   media_filename: z.string().min(1).max(NOME_DE_ARQUIVO_MAX).optional(),
   media_mime: z.string().optional(),
   media_size_bytes: z.number().int().positive().optional(),
+  /**
+   * Vídeo como NOTA DE VÍDEO (o "vídeo bolinha"). Só vale com `type = 'video'`
+   * e só no canal que declara `notaDeVideo`; fora disso o vídeo sai comum
+   * (`tipoDoEnvioNoCanal`). A figurinha não precisa de campo: é `type = 'sticker'`.
+   */
+  como_nota_de_video: z.boolean().optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
   /** Só em `type: "template"`. Nome exato aprovado na Meta. */
   template_name: z.string().min(1).max(512).optional(),
@@ -123,6 +130,18 @@ const camposDoEnvio = z.object({
    * o vocabulário do canal, que é justamente o que o seam existe para evitar.
    */
   reply_to_message_id: z.string().uuid().optional(),
+  /**
+   * Quem esta mensagem MENCIONA, em conversa de GRUPO (#5879): o JID de cada
+   * participante (`<dígitos>@lid` ou `<dígitos>@c.us`), com o `@<dígitos>`
+   * correspondente já no `body` — ou `@todos` com a lista inteira.
+   *
+   * Opcional e sem default: quem não manda não ganha chave nova no corpo
+   * validado, e o hash da idempotência de quem já integra não muda. Fora de
+   * grupo, ou em mensagem que não é texto, o campo é ignorado — a menção nunca
+   * é motivo de recusa. Quem grava `metadata.mentions` é o servidor, a partir
+   * desta lista: a mesma chave vinda no `metadata` do cliente é descartada.
+   */
+  mentions: z.array(z.string().regex(JID_DE_MENCAO)).max(MAXIMO_DE_MENCOES).optional(),
   /**
    * Quem DECIDIU este envio, quando quem aperta é um token (#1613).
    *
@@ -326,6 +345,10 @@ export const bulkConversationActionSchema = z.discriminatedUnion("action", [
   }),
   z.object({
     action: z.literal("mark-read"),
+    ids: z.array(z.string().uuid()).min(1),
+  }),
+  z.object({
+    action: z.literal("mark-unread"),
     ids: z.array(z.string().uuid()).min(1),
   }),
   z.object({
@@ -626,6 +649,21 @@ export const listConversationsQuerySchema = z.object({
       message: `A busca precisa de pelo menos ${PISO_DA_BUSCA} caracteres.`,
     })
     .optional(),
+  /**
+   * ONDE a busca casa (#6569). Só vale junto com `search`.
+   *
+   *   `contato`  — só as conversas cujo CONTATO casou (nome, nome da agenda,
+   *                telefone principal ou extra), pela `fn_contatos_da_busca`.
+   *   `mensagem` — só as que casaram pelo TEXTO (última mensagem ou corpo de
+   *                qualquer mensagem) e cujo contato NÃO casou: as duas
+   *                respostas não se repetem.
+   *
+   * Ausente = as três de uma vez, numa lista só — o comportamento de antes,
+   * para quem chama a API. A Inbox pede as duas separadas para mostrar o
+   * contato primeiro: misturadas, a conversa em que alguém CITOU o nome vinha
+   * acima da conversa da própria pessoa.
+   */
+  busca_em: z.enum(["contato", "mensagem"]).optional(),
   /**
    * Só as conversas DESTE contato — e o filtro é do BANCO, não da página (#2184).
    *

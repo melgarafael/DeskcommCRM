@@ -23,19 +23,21 @@
  * O prefixo `[audio]` separa o espaço das chaves de mídia do espaço dos textos:
  * um corpo que por acaso fosse igual à URL não colide com o passo de áudio.
  *
- * ═══ Por que SÓ áudio ═══
+ * ═══ Por que áudio, figurinha e nota de vídeo ═══
  *
  * Imagem, vídeo e documento saem COM legenda (`sendImage`/`sendVideo`/
  * `sendFile` levam `caption`), então nesses o `body` de fato chega ao cliente e
  * continua sendo a chave — mudar isso seria liberar template repetido de
  * legenda, que é exatamente o blast que a trava barra.
  */
-import type { TipoDeMidiaComLegenda } from '@/lib/messaging/media/midia-com-legenda';
+import { midiaAceitaLegenda, type TipoDaMidiaEnviada } from '@/lib/messaging/media/enviar-como';
 
 /** O mínimo da mídia do passo que a chave precisa — só o tipo e o arquivo. */
 export interface MidiaDaChaveDeCopia {
-  type: TipoDeMidiaComLegenda;
+  type: TipoDaMidiaEnviada;
   url: string;
+  /** Vídeo como nota de vídeo: sem legenda, então a chave é o arquivo (como no áudio). */
+  comoNotaDeVideo?: boolean;
 }
 
 /**
@@ -55,6 +57,13 @@ export function chaveDaCopia(input: {
     // `https://`: a isenção de link de pagamento da trava casa `https?://...pag|pix|...`
     // e isentaria para sempre um áudio chamado `como-pagar.ogg`.
     return `[audio] ${midia.url.trim().replace(/^https?:\/\//i, '')}`;
+  }
+  // Figurinha e nota de vídeo também saem SEM legenda (`midiaAceitaLegenda`): o
+  // texto do passo não chega ao cliente, então a chave é o arquivo, pela mesma
+  // razão do áudio. Prefixo próprio para não colidir com o espaço do áudio.
+  if (midia != null && !midiaAceitaLegenda(midia)) {
+    const espaco = midia.type === 'sticker' ? 'figurinha' : 'nota_de_video';
+    return `[${espaco}] ${midia.url.trim().replace(/^https?:\/\//i, '')}`;
   }
   return body;
 }

@@ -44,6 +44,57 @@ const DATA_DM = /\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/g;
 // "9h", "9h15", "09:15", "11:00" — não casa "1/2", "R$ 10,00" nem o "15" de "15/11".
 const HORA = /\b(\d{1,2})(?:h(\d{2})?|:(\d{2}))(?![\d/])/g;
 
+// —— DURAÇÃO NÃO É HORA DO DIA (issue #5875) ——
+// "1h30", "1h", "8h" também são duração; "9h30", "14:00" são hora do dia. Quem
+// decide é o contexto, e a regra é conservadora: na dúvida, conta como hora.
+//   antes: "de", "com", "por", "durante"  (ex.: "Consulta de 1h30");
+//   depois: "de antecedência", "de espera", "de jejum" etc.;
+//   depois: "antes", "depois", "após" — só se também houver "de/com/por" antes.
+// Continua hora do dia: "às 9h30", "9h", "14:00", "de 9h a 10h", "horário de 9h",
+// "por volta de 9h", "cerca de 9h", "antes de 9h".
+const DURACAO_ANTES = /(?:^|[^a-z0-9])(?:de|com|por|durante)\s*$/;
+const DURACAO_DEPOIS = /^\s*(?:de\s+)?(?:antecedencia|duracao|intervalo|espera|jejum|tolerancia)\b/;
+const DURACAO_FRACA = /^\s*(?:antes|depois|apos)\b(?!\s+(?:de|do|da|dos|das)\b)/;
+const NAO_E_DURACAO_ANTES = /(?:antes|depois|apos|a partir|por volta|cerca|horarios?|hora|vagas?)\s+de\s*$/;
+const FAIXA_DEPOIS = /^\s*(?:(?:a|as|ate|para)\s+|[-–]\s*)(?:as\s+)?\d{1,2}(?:h|:)/;
+// "às 7h de jejum", "até as 4h30", "2h30 da tarde": a preposição de hora ou o período do dia vencem qualquer pista.
+const HORA_DO_DIA_ANTES = /(?:^|[^a-z0-9])(?:a|as|ate|das|para)\s*$/;
+const PERIODO_DEPOIS = /^\s*(?:da|de)\s+(?:manha|tarde|noite|madrugada)\b/;
+
+/**
+ * O número casado por `HORA` é duração, não hora do dia? Puro: só o texto e a posição.
+ * Fora do escopo deste gate: `NH` sem pista de duração continua hora do dia.
+ */
+function eDuracao(h: RegExpMatchArray, corpo: string): boolean {
+  // 14:00, 09:15 — hora do dia. Duração quase não usa dois-pontos.
+  if (h[3] !== undefined) return false;
+  const pos = h.index ?? 0;
+  const fim = pos + h[0].length;
+  // A pista de duração tem de estar NA MESMA LINHA: "às 9h30" seguido de uma
+  // linha "Duração: 1h" não faz do 9h30 uma duração.
+  const antes = semAcento(corpo.slice(Math.max(0, pos - 40), pos)).split("\n").pop() ?? "";
+  const depois = semAcento(corpo.slice(fim, fim + 40)).split("\n")[0] ?? "";
+  if (HORA_DO_DIA_ANTES.test(antes) || PERIODO_DEPOIS.test(depois)) return false;
+  // "1h de antecedência", "2h de espera", "8h de jejum": o depois já diz duração.
+  if (DURACAO_DEPOIS.test(depois)) return true;
+  // "8h antes", "2h depois": o antes precisa dizer duração ("jejum de 8h antes").
+  if (DURACAO_FRACA.test(depois) && DURACAO_ANTES.test(antes) && !NAO_E_DURACAO_ANTES.test(antes)) {
+    return true;
+  }
+  // "Consulta de 1h30": "de/com/por/durante" antes. Só com minutos e hora <= 4 conta como duração; "9h" sem minutos é hora.
+  // ponytail: hora <= 4 com minutos = duração; teto: agenda 24h que marca de madrugada perde a trava em 'por 3h30'/'com 4h30'; upgrade: comparar com a duração do serviço devolvida pela agenda
+  if (
+    Number(h[1]) <= 4 &&
+    h[2] !== undefined &&
+    DURACAO_ANTES.test(antes) &&
+    !NAO_E_DURACAO_ANTES.test(antes) &&
+    !FAIXA_DEPOIS.test(depois)
+  ) {
+    return true;
+  }
+  return false;
+}
+
 const CONFIRMACAO = [
   /\b(esta|ficou|foi|fica|segue|estao|ficaram)\s+(confirmad|agendad|marcad|reservad|garantid)[oa]s?\b/,
   /\b(confirmad|agendad|marcad|reservad)[oa]s?\s*(com sucesso|para voce|pra voce)\b/,
@@ -118,6 +169,7 @@ export function horariosCitados(corpo: string, agora: Date, fuso: string): Horar
   for (const h of corpo.matchAll(HORA)) {
     const pos = h.index ?? 0;
     if (datas.some((d) => pos >= d.pos && pos < d.fim)) continue;
+    if (eDuracao(h, corpo)) continue;
     const hora = Number(h[1]);
     const minuto = Number(h[2] ?? h[3] ?? 0);
     if (hora > 23 || minuto > 59) continue;

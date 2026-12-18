@@ -27,6 +27,7 @@ import { roleAtLeast } from "@/lib/auth/types";
 import { estadoDaJanela } from "@/lib/channels/janela";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import { mencoesDoReenvio } from "@/lib/grupos/mencao-no-envio";
 import { nomeOriginalDaMensagem } from "@/lib/messaging/media/nome-de-arquivo";
 import { reenvioDaMensagem } from "@/lib/messaging/reenvio";
 import type { SendMessageInput } from "@/lib/schemas";
@@ -134,6 +135,9 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
     // o nome do objeto no bucket (`out-<uuid>.pdf`).
     media_filename: nomeOriginalDaMensagem(lida.metadata) ?? undefined,
     reply_to_message_id: lida.reply_to_message_id ?? undefined,
+    // As pessoas marcadas no grupo (#5879), lidas da própria linha: sem isto o
+    // reenvio sairia com `@<número>` solto no texto e ninguém seria notificado.
+    ...mencoesDoReenvio(lida.metadata),
   };
 
   let message;

@@ -81,6 +81,7 @@ import {
 } from "@/lib/ai/agents/agente-da-conversa";
 import { logger } from "@/lib/logger";
 import { adiarAteAJanelaAbrir } from "@/lib/automation/janela-do-canal";
+import { windowRemainingMs } from "@/lib/agent-engine/guardrails/messaging-window";
 
 /** Ator do envio — é o automático falando, não uma pessoa. */
 const ATOR_DO_AVISO = "handoff-orchestrator";
@@ -297,6 +298,33 @@ export async function avisarLeadDoCrm(
     }
     if (!esperandoResposta(conversa.entrada, [conversa.respostaHumana, ultimoAvisoEntregue])) {
       return { avisado: false, porque: "sem_mensagem_nova_do_cliente" };
+    }
+
+    // ═══ GUARDA 3 (24 H) — O AVISO TEM PRAZO ═══
+    //
+    // A pergunta do Step 0 acima ("a pessoa falou e ninguém respondeu") deixa
+    // passar um caso que o mantenedor fechou no #5793: só a automação respondeu,
+    // o cliente está calado há dias, e uma passagem disparada por MCP externo,
+    // automação por relógio ou execução retomada manda o aviso "deixei isso com
+    // uma pessoa" do nada. No WhatsApp oficial o corte já existia como falha de
+    // envio (`janela_fechada`, lida como `ApiError`); no QR, no Telegram e no
+    // webchat não havia corte nenhum.
+    //
+    // A régua nova é a MESMA da janela de atendimento (`messaging-window.ts`),
+    // não um segundo número: a última mensagem do cliente tem de ser mais nova
+    // que `agora - WINDOW_MS` — ou, na leitura que não trata sinal, sobra janela
+    // (`windowRemainingMs > 0`). Em 24 h exatas ela já fechou.
+    //
+    // Isto NÃO bloqueia a passagem: só o aviso. O orquestrador trata `avisado:
+    // false` como desfecho e segue silenciando a IA, abrindo o caso na Central e
+    // registrando a linha da passagem.
+    if (conversa.entrada === null) {
+      // Inalcançável depois de `esperandoResposta`, mas o compilador não sabe:
+      // a resposta honesta continua sendo "sem mensagem nova", não o corte.
+      return { avisado: false, porque: "sem_mensagem_nova_do_cliente" };
+    }
+    if (!dentroDaJanelaDeAviso(conversa.entrada, new Date())) {
+      return { avisado: false, porque: "cliente_sem_mensagem_recente" };
     }
 
     // ═══ GUARDA 4 — FORA DE TURNO, A HORA É A DA ORGANIZAÇÃO ═══
@@ -626,6 +654,19 @@ function esperandoResposta(entrada: string | null, respostas: (string | null)[])
     return maior === null || quando > maior ? quando : maior;
   }, null);
   return ultimaResposta === null || entradaEm > ultimaResposta;
+}
+
+/**
+ * A última mensagem do cliente ainda está dentro da janela de 24 h?
+ *
+ * `windowRemainingMs` é a MESMA conta da janela do canal oficial (24 h, borda
+ * exclusiva, carimbo no futuro não estende). Devolver `false` aqui é o que o
+ * #5793 chama de "o cliente não escreve há mais de um dia".
+ */
+function dentroDaJanelaDeAviso(entrada: string, agora: Date): boolean {
+  const quando = Date.parse(entrada);
+  if (Number.isNaN(quando)) return false;
+  return windowRemainingMs(agora, new Date(quando)) > 0;
 }
 
 /**

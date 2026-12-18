@@ -1,4 +1,4 @@
-import { enUS, es, ptBR } from "date-fns/locale";
+import { enUS, es, fr, pt, ptBR } from "date-fns/locale";
 import type { Locale } from "date-fns";
 
 import { IDIOMA_PADRAO, type Idioma } from "./idiomas";
@@ -34,8 +34,13 @@ import { idiomaVisivelPorCodigo } from "./registro";
  */
 const LOCALE_DE_DATA: Record<Idioma, Locale> = {
   "pt-BR": ptBR,
+  // `pt` e não `ptBR`: é o Locale de PORTUGAL (#6017). O mapa é exaustivo pelo
+  // tipo, então promover um idioma no registro obriga a decidir esta dupla —
+  // que é o ponto: a data não pode cair no inglês por esquecimento.
+  "pt-PT": pt,
   es,
   en: enUS,
+  fr,
 };
 
 /** O `Locale` do date-fns para quem está lendo. */
@@ -57,4 +62,45 @@ export function localeDeData(idioma: Idioma): Locale {
  */
 export function tagDeIdioma(idioma: Idioma): string {
   return idiomaVisivelPorCodigo(idioma).tagBcp47;
+}
+
+/**
+ * O DIA de uma coluna `date` (`2026-12-08`) no idioma de quem lê — `08/12/2026`.
+ *
+ * ─── Por que não é `new Date("2026-12-08")` ───────────────────────────────
+ *
+ * A coluna `crm_leads.expected_close_date` é `date`, sem hora e sem fuso: o
+ * PostgREST entrega `"2026-12-08"`, e o `Date` do JavaScript lê isso como
+ * MEIA-NOITE UTC. Num fuso a oeste (o do produto, UTC-3) o mesmo instante é
+ * 21h do dia 7 — a tela escreveria o prazo um dia ANTES do que o operador
+ * digitou. Aqui os três campos são lidos do texto e a data é montada ao meio-dia
+ * LOCAL: nenhum fuso a desloca dentro do dia civil.
+ *
+ * `null` para vazio, para texto que não é data e para data impossível (mês 13):
+ * quem chama simplesmente não desenha nada — inventar "Invalid Date" na tela é
+ * pior que a ausência do dado, que é o estado de hoje.
+ */
+export function diaMesAno(valor: string | null | undefined, tag: string): string | null {
+  if (!valor) return null;
+  const casado = /^(\d{4})-(\d{2})-(\d{2})/.exec(valor);
+  if (!casado) return null;
+
+  const ano = Number(casado[1]);
+  const mes = Number(casado[2]);
+  const dia = Number(casado[3]);
+  if (mes < 1 || mes > 12 || dia < 1 || dia > 31) return null;
+
+  const data = new Date(ano, mes - 1, dia, 12);
+  if (Number.isNaN(data.getTime())) return null;
+  // `getDate()` depois da montagem pega o rollover (31/02 viraria 03/03): o
+  // dado é do banco e não deveria acontecer, mas a tela não inventa um dia.
+  if (data.getFullYear() !== ano || data.getMonth() !== mes - 1 || data.getDate() !== dia) {
+    return null;
+  }
+
+  return new Intl.DateTimeFormat(tag, {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(data);
 }

@@ -9,6 +9,13 @@ import { createDefaultRegistry, OPENROUTER_ENDPOINT } from "./providers";
 import { cacheDaCauda } from "./run-model-call";
 import { buildStablePrefix } from "./stable-prefix";
 
+// Endereço próprio do ponto passa pela régua de destino, que resolve o nome
+// antes de a chamada sair: o gateway fictício do T4 resolve para um IP público.
+vi.mock("node:dns/promises", () => {
+  const lookup = vi.fn(async () => [{ address: "93.184.216.34", family: 4 }]);
+  return { lookup, default: { lookup } };
+});
+
 /**
  * O cache da Anthropic é o maior desconto da conta (leitura a 0,1× — 0,05× no
  * Sonnet 5.5 e no Opus 5.5), e quem transforma o `cacheControl` do projeto em

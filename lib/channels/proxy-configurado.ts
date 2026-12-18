@@ -71,9 +71,9 @@ const FRASE_DA_RECUSA: Record<RecusaDoDestino, string> = {
  */
 async function prepararParaGravar(
   entrada: ProxyInformado,
-  senhaAnterior: string | null,
+  anterior: ProxyDeSaida | null,
 ): Promise<{ gravado: ProxyGravado; proxy: ProxyDeSaida } | { erro: string }> {
-  const resultado = normalizarProxyDeSaida(entrada, senhaAnterior);
+  const resultado = normalizarProxyDeSaida(entrada, anterior);
   if (!resultado.ok) return { erro: resultado.motivo };
   const recusa = await recusaDoDestinoDoProxy(resultado.proxy);
   if (recusa) return { erro: FRASE_DA_RECUSA[recusa] };
@@ -160,7 +160,7 @@ export async function salvarProxyDoCanal(
 
   let proprio: ProxyDeSaida | null = null;
   if (entrada) {
-    const preparado = await prepararParaGravar(entrada, lerProxyDoCanal(metadata)?.senha ?? null);
+    const preparado = await prepararParaGravar(entrada, lerProxyDoCanal(metadata));
     if ("erro" in preparado) return preparado;
     proprio = preparado.proxy;
     metadata[METADATA_PROXY] = preparado.gravado;
@@ -222,7 +222,7 @@ export async function salvarProxyPadraoDaEmpresa(
   if (error || !data) return null;
   const settings = { ...(((data as { settings?: Record<string, unknown> | null }).settings ?? {}) as Record<string, unknown>) };
   if (entrada) {
-    const preparado = await prepararParaGravar(entrada, lerProxyDaEmpresa(settings)?.senha ?? null);
+    const preparado = await prepararParaGravar(entrada, lerProxyDaEmpresa(settings));
     if ("erro" in preparado) return preparado;
     settings[SETTINGS_PROXY] = preparado.gravado;
   } else if (SETTINGS_PROXY in settings) {

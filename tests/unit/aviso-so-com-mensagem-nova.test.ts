@@ -36,12 +36,17 @@
  *       `aviso-nao-impede-a-passagem-interna.test.ts`.
  *   (f) o caso `b934ba2d`: a passagem LOGO DEPOIS de uma fala do automático
  *       continua avisando — venha do sentimento ou do MCP.
+ *   (g) o corte de 24 h (#5793): a última mensagem do cliente tem de ser mais
+ *       nova que `agora - WINDOW_MS`, em QUALQUER canal e por QUALQUER origem;
+ *       a passagem em si continua acontecendo.
  *
  * ─── SABOTAGEM ──────────────────────────────────────────────────────────────
  *
  * - Devolver o envio sem a guarda 3 (trocar `if (!conversa.esperando) {` por
  *   `if (false) {`) → (a) acusa: a frase volta a sair para quem já foi
  *   respondido por uma pessoa.
+ * - Tirar o corte de 24 h do guarda 3 → (g) acusa: o cliente calado há três
+ *   dias volta a receber o aviso pelo MCP externo.
  * - Fazer o conserto silenciar TAMBÉM o aviso legítimo (trocar
  *   `if (!conversa.esperando)` por `if (true)`) → (b) acusa.
  * - Contar a fala do AUTOMÁTICO como resposta (tirar `direction`/`sent_via` da
@@ -467,5 +472,77 @@ describe("(f) a passagem logo depois da fala do automático continua avisando", 
     // A janela nem chega a ser consultada: a guarda 3 vem antes, e é ela que
     // decide — não a hora do dia.
     expect(janela).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * (g) O CORTE DE 24 H (#5793) — a última mensagem do cliente manda.
+ *
+ * O incidente foi o inverso do #4797: um cliente calado há dias, já respondido
+ * só pela automação, recebia o aviso de passagem porque a régua do Step 0 diz
+ * que "ninguém respondeu" — e a automação não conta como gente. Quando a
+ * passagem vinha por MCP externo, automação por relógio ou retomada, o aviso
+ * saía do nada. O mantenedor decidiu: além de alguém estar esperando, a última
+ * mensagem do cliente precisa ter menos de 24 h, em todos os canais.
+ *
+ * O corte reusa `WINDOW_MS`/`windowRemainingMs` da janela do canal oficial. A
+ * passagem em si não muda: o desfecho `avisado: false` não interrompe o
+ * orquestrador (ver `aviso-nao-impede-a-passagem-interna.test.ts`).
+ */
+describe("(g) o aviso só sai dentro de 24 h da última mensagem do cliente", () => {
+  it("cliente calado há 3 dias, só a IA respondeu, passagem pelo MCP externo: NÃO avisa", async () => {
+    const r = await avisarLeadDoCrm(
+      banco({
+        mensagens: [falaDaIa(diasAtras(3.1))],
+        lastInboundAt: diasAtras(3),
+        lastOutboundAt: diasAtras(3.1),
+      }),
+      { ...ENTRADA, origem: "mcp_externo" },
+    );
+
+    expect(r).toEqual({ avisado: false, porque: "cliente_sem_mensagem_recente" });
+    expect(enviar).not.toHaveBeenCalled();
+  });
+
+  it("23 h ainda avisa — o cliente está dentro da janela de 24 h", async () => {
+    const r = await avisarLeadDoCrm(
+      banco({
+        mensagens: [falaDaIa(horasAtras(26))],
+        lastInboundAt: horasAtras(23),
+        lastOutboundAt: null,
+      }),
+      ENTRADA,
+    );
+
+    expect(r).toEqual({ avisado: true });
+    expect(enviar).toHaveBeenCalledTimes(1);
+  });
+
+  it("24 h exatas já fechou a janela: NÃO avisa", async () => {
+    const r = await avisarLeadDoCrm(
+      banco({
+        mensagens: [falaDaIa(horasAtras(26))],
+        lastInboundAt: horasAtras(24),
+        lastOutboundAt: null,
+      }),
+      ENTRADA,
+    );
+
+    expect(r).toEqual({ avisado: false, porque: "cliente_sem_mensagem_recente" });
+    expect(enviar).not.toHaveBeenCalled();
+  });
+
+  it("25 h: NÃO avisa", async () => {
+    const r = await avisarLeadDoCrm(
+      banco({
+        mensagens: [falaDaIa(horasAtras(26))],
+        lastInboundAt: horasAtras(25),
+        lastOutboundAt: null,
+      }),
+      ENTRADA,
+    );
+
+    expect(r).toEqual({ avisado: false, porque: "cliente_sem_mensagem_recente" });
+    expect(enviar).not.toHaveBeenCalled();
   });
 });

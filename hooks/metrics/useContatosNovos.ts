@@ -2,11 +2,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api/client";
 import { parametrosDaJanela, type JanelaDeMetricas } from "@/lib/metrics/periodo-do-desempenho";
+import type { ConversaoPorAnuncio } from "@/lib/metrics/conversao-por-anuncio";
 import type { ContatosNovos } from "@/lib/metrics/contatos-novos";
 
-/** O corpo de `GET /api/v1/metrics/contatos-novos` (#5627). */
+/** O corpo de `GET /api/v1/metrics/contatos-novos` (#5627, conversão na #6316). */
 export interface ContatosNovosDoPeriodo extends ContatosNovos {
   window: { from: string; to: string };
+  /** Opcional para leitura antiga em cache; a rota atual sempre devolve. */
+  conversao?: ConversaoPorAnuncio;
 }
 
 /**

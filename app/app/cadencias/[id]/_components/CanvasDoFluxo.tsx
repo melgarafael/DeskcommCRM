@@ -196,7 +196,7 @@ function Conector({
               data-testid={`inserir-${ponto.lista}-${ponto.indice}`}
               className="group flex h-11 w-11 items-center justify-center rounded-full focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-500 sm:h-6 sm:w-6"
             >
-              <span className="flex h-6 w-6 items-center justify-center rounded-full border border-border-strong bg-surface text-text-muted shadow-xs transition group-hover:scale-110 group-hover:border-accent group-hover:text-accent">
+              <span className="flex h-6 w-6 items-center justify-center rounded-full border border-border-control bg-surface text-text-muted shadow-xs transition group-hover:scale-110 group-hover:border-accent group-hover:text-accent">
                 <Plus size={12} weight="bold" aria-hidden />
               </span>
             </button>

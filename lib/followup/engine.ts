@@ -1,4 +1,5 @@
 import type { VariaveisDoModelo } from "@/lib/channels/meta/variaveis-do-fluxo";
+import type { EnviarComo } from "@/lib/messaging/media/enviar-como";
 import { normalizarNota, type FaixaDaNota } from "@/lib/leads/score-writer";
 import type { JobClaim } from "@/lib/agent-engine/queue/claim";
 import { assertAgendaEffectSupabase } from "@/lib/agenda/efeito";
@@ -50,6 +51,7 @@ import {
   repeatTakenFromEvents,
   repeatTotalFromEvents,
   resolveWaitPhase,
+  inboundEContinuacaoDaClassificacao,
   selectEdge,
   ultimoDesfechoDe,
   type EnrollmentEventRef,
@@ -148,6 +150,12 @@ export interface FollowupJobRequest {
      * com `media_url` — os dois seguem como antes.
      */
     fixed_media_storage_path?: string;
+    /**
+     * COMO o anexo do passo aparece no WhatsApp (figurinha ou nota de vídeo). Vai
+     * só quando o passo tem anexo E a escolha; quem aplica é o envio
+     * (`aplicarEnviarComo`), que conhece o tipo do arquivo resolvido.
+     */
+    fixed_enviar_como?: EnviarComo;
     /**
      * action (mode 'template') — id em `message_templates` (texto pronto) OU em
      * `meta_templates` (modelo aprovado do canal, o único que sai com a janela de 24 h
@@ -523,6 +531,9 @@ function turnPayloadExtras(
       // #5277 — o arquivo subido na tela vai como CAMINHO: quem assina é o envio.
       ...(node.config.media_storage_path
         ? { fixed_media_storage_path: node.config.media_storage_path }
+        : {}),
+      ...(node.config.enviar_como && (node.config.media_url || node.config.media_storage_path)
+        ? { fixed_enviar_como: node.config.enviar_como }
         : {}),
     };
   }
@@ -1245,6 +1256,7 @@ async function processEnrollment(
 
   let waitElapsed: boolean | undefined;
   let wokeEarly: boolean | undefined;
+  let continuacaoDaClassificacao: boolean | undefined;
   let actionEnqueued: boolean | undefined;
   let actionRecheckCount: number | undefined;
   let actionCompleted: boolean | undefined;
@@ -1296,6 +1308,15 @@ async function processEnrollment(
     if (node.type === "ai_classify" || node.type === "match_reply" || node.type === "wait") {
       const wakeKey = `${node.id}:${enrollment.steps_taken}:wake`;
       wokeEarly = events.some((e) => e.node_id === node.id && e.idempotency_key === wakeKey);
+    }
+    // #5752 × #5759 — na PRIMEIRA passada do `wait` o wake pode ser a mensagem
+    // que a classificação ainda estava aplicando (não corta) ou a resposta ao
+    // envio que veio antes da espera (corta). Quem separa é o evento do passo
+    // anterior, que já está na trilha. Vale para qualquer wake do `wait` (o
+    // tick do cron e o de `aplicarTextoNosFollowups`), inclusive o derivado do
+    // texto inline logo abaixo.
+    if (node.type === "wait") {
+      continuacaoDaClassificacao = inboundEContinuacaoDaClassificacao(events, enrollment.steps_taken);
     }
     if (node.type === "action") {
       // Turno descartado pela suspensão: a estadia RETOMA com um turno novo.
@@ -1351,6 +1372,7 @@ async function processEnrollment(
     clock,
     waitElapsed,
     wokeEarly,
+    continuacaoDaClassificacao,
     lastInboundBody,
     actionEnqueued,
     actionRecheckCount,

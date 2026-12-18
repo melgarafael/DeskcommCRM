@@ -17,6 +17,7 @@
  * duplicado neste arquivo concordaria com ele só até a primeira mudança.
  */
 import { partesNoFuso } from "@/lib/agenda/fuso";
+import { eDiaEHoraDaAgenda, type AgendaDoGatilho } from "@/lib/automation/gatilho-de-agenda";
 
 /** Fuso de quem não declarou o seu — o mesmo padrão do resto do produto. */
 export const FUSO_PADRAO = "America/Sao_Paulo";
@@ -49,6 +50,29 @@ export function fusoDaOrganizacao(timezone: string | null | undefined): string {
 /** É a hora marcada no relógio da organização? */
 export function eHoraDaVarredura(agora: Date, fuso: string, hora = HORA_DA_VARREDURA): boolean {
   return partesNoFuso(agora, fuso).hora === hora;
+}
+
+/**
+ * A pergunta do gatilho de AGENDA (#4595, saída 2): **é hora de disparar agora?**
+ *
+ * É a ÚNICA função do produto que responde isso, e responde com o relógio da
+ * ORGANIZAÇÃO — nunca com `new Date().getHours()`, que num contêiner Docker é
+ * UTC e marcaria a sexta das 18h de Brasília como sexta das 21h (ou sábado, no
+ * fuso adiantado). Sem agenda a resposta é sempre "sim", que é como toda regra
+ * gravada antes desta feature se comporta.
+ *
+ * ⚠️ `partesNoFuso` LANÇA em fuso inexistente, de propósito (ver o cabeçalho
+ * deste arquivo): quem chama trata e pula a organização, como as outras rotas.
+ * Devolver "sim" no erro faria a restrição sumir justamente na instalação cujo
+ * fuso está digitado errado.
+ */
+export function eHoraDoDisparoDaAgenda(
+  agenda: AgendaDoGatilho | null | undefined,
+  agora: Date,
+  fuso: string,
+): boolean {
+  if (!agenda) return true;
+  return eDiaEHoraDaAgenda(agenda, partesNoFuso(agora, fuso));
 }
 
 /** O dia do relógio de parede (`YYYY-MM-DD`) — o "hoje" que a organização vê. */

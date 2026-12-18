@@ -97,3 +97,46 @@ describe("Tarefas › Planos não grava uma lista que a tela não leu", () => {
     expect((corpo as { planos: Array<{ id: string }> }).planos.map((p) => p.id)).toEqual(["b"]);
   });
 });
+
+it("prevents a competing replacement while deleting and unlocks after rejection", async () => {
+  const plans = [plano("a", "Plano A"), plano("b", "Plano B")];
+  vi.mocked(apiClient.get).mockResolvedValue({ data: { planos: plans } } as never);
+  let reject!: (error: Error) => void;
+  vi.mocked(apiClient.patch).mockReturnValueOnce(
+    new Promise<never>((_, fail) => {
+      reject = fail;
+    }),
+  );
+  montar();
+  await screen.findByText("Plano A");
+  const [first, second] = screen.getAllByRole("button", { name: "Excluir" });
+  fireEvent.click(first!);
+  await waitFor(() => expect(second).toBeDisabled());
+  expect(screen.getByRole("button", { name: "Novo plano" })).toBeDisabled();
+  expect(screen.getAllByRole("button", { name: "Editar" })[0]).toBeDisabled();
+  fireEvent.click(second!);
+  expect(apiClient.patch).toHaveBeenCalledTimes(1);
+
+  reject(new Error("Save failed"));
+  await screen.findByRole("alert");
+  await waitFor(() => expect(second).toBeEnabled());
+  expect(screen.getByText("Plano A")).toBeInTheDocument();
+});
+
+it("uses the confirmed list for the next deletion even while the refresh is pending", async () => {
+  const a = plano("a", "Plano A");
+  const b = plano("b", "Plano B");
+  const c = plano("c", "Plano C");
+  vi.mocked(apiClient.get)
+    .mockResolvedValueOnce({ data: { planos: [a, b, c] } } as never)
+    .mockReturnValue(new Promise(() => undefined) as never);
+  vi.mocked(apiClient.patch).mockResolvedValueOnce({ data: { planos: [b, c] } } as never);
+  montar();
+  await screen.findByText("Plano A");
+  fireEvent.click(screen.getAllByRole("button", { name: "Excluir" })[0]!);
+  await waitFor(() => expect(screen.queryByText("Plano A")).toBeNull());
+  await waitFor(() => expect(screen.getAllByRole("button", { name: "Excluir" })[0]).toBeEnabled());
+  fireEvent.click(screen.getAllByRole("button", { name: "Excluir" })[0]!);
+  await waitFor(() => expect(apiClient.patch).toHaveBeenCalledTimes(2));
+  expect(vi.mocked(apiClient.patch).mock.calls[1]?.[1]).toEqual({ planos: [c] });
+});

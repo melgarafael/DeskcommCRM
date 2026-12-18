@@ -85,3 +85,17 @@ describe("parcelas de honorários na tela", () => {
     expect(linha).toContain("R$ 500,00");
   });
 });
+
+it.each(["America/Sao_Paulo", "UTC", "Pacific/Auckland"])(
+  "keeps the installment due on January 1 in %s",
+  async (zone) => {
+    vi.stubEnv("TZ", zone);
+    try {
+      montar([parcela("new-year", "BRL", 50000, "2027-01-01")]);
+
+      expect(await screen.findByTestId("parcela-new-year")).toHaveTextContent("01/01/2027");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);

@@ -190,6 +190,12 @@ export interface ChaveDeEmbedding {
   apiKey: string | null;
   /** `null` = falar direto com a OpenAI, quando não houver gateway. */
   baseUrl: string | null;
+  /**
+   * `true` quando `baseUrl` é o endereço próprio do ponto, escolhido pela
+   * ORGANIZAÇÃO (`ai_purpose_bindings.base_url`) — e aí a chamada passa pela
+   * régua de destino de organização. Ausente nos endereços da instalação.
+   */
+  enderecoDaOrganizacao?: boolean;
   provedor: "openai" | "openrouter" | "gateway" | "google";
   /** Quando true, a chamada vai pelo gateway (o SDK lê a chave do process.env). */
   viaGateway: boolean;
@@ -250,6 +256,7 @@ export async function resolverChaveDeEmbedding(
             ? null
             : (binding.base_url ??
               (credencial.provedor === "openrouter" ? OPENROUTER_BASE_URL : null)),
+        enderecoDaOrganizacao: credencial.provedor !== "google" && Boolean(binding.base_url),
         provedor: credencial.provedor,
         viaGateway: false,
         origem: "binding_do_ponto",

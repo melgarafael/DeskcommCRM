@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { LinhaDoRecurso } from "@/components/recursos-opcionais/LinhaDoRecurso";
 import { loadAuthUser } from "@/lib/auth/server";
 import { lerAssinaturaDasEntregas } from "@/lib/channels/assinatura-das-entregas";
+import { lerConfiguracaoDoAceiteDoRiscoNoQr } from "@/lib/instalacao/aceite-do-risco-no-qr-servidor";
 import { tagDeIdioma } from "@/lib/i18n/datas";
 import { carregarComportamentoDaInstalacao } from "@/lib/instalacao/comportamento-servidor";
 import { empresasParaMolde, lerMoldeDeIa, resumoDoMoldeNoBanco } from "@/lib/instalacao/molde-de-ia-servidor";
@@ -21,6 +22,7 @@ import {
 import { detectarServidor } from "@/lib/recursos-opcionais/estado";
 
 import { FormularioDeComportamento, FormularioDeModulos } from "./_form";
+import { FormularioDoAceiteDoRiscoNoQr } from "./_aceite-do-risco";
 import { FormularioDeModulosPorEmpresa } from "./_modulos-por-empresa";
 import { FormularioDoMoldeDeIa } from "./_molde-de-ia";
 
@@ -96,8 +98,9 @@ export default async function Page({
   // O valor EFETIVO (linha acima, `.env` como piso): a tela mostra o que está
   // valendo de verdade, e não o que a linha diria se ela existisse.
   const admin = createAdminClient();
-  const [comportamento, ligados, servidor, assinatura, molde] = await Promise.all([
+  const [comportamento, aceiteDoRiscoNoQr, ligados, servidor, assinatura, molde] = await Promise.all([
     carregarComportamentoDaInstalacao(),
+    lerConfiguracaoDoAceiteDoRiscoNoQr(admin),
     modulosLigados(admin),
     detectarServidor(),
     lerAssinaturaDasEntregas(admin),
@@ -204,6 +207,7 @@ export default async function Page({
             }
           }
         />
+        <FormularioDoAceiteDoRiscoNoQr inicial={aceiteDoRiscoNoQr} />
         <FormularioDoMoldeDeIa inicial={moldeAtual} empresas={empresasDoMolde} resumoInicial={resumoDoMolde} />
         <ul className="space-y-3">
           {outrasChaves.map((r) => (

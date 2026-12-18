@@ -78,6 +78,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   const desfecho = await registrarWebhookDaSessao({
     admin,
+    organizationId: orgId,
     channelSessionId: sessao.id,
     phoneNumberId: sessao.meta_phone_number_id,
     wabaId: sessao.meta_waba_id,

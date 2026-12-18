@@ -395,9 +395,11 @@ describe("Ciclo de vida institucional (PR 02)", () => {
           select: () => ({
             eq: () => ({
               eq: () => ({
-                order: () => ({
+                not: () => ({
                   order: () => ({
-                    limit: async () => ({ data: rows, error: null }),
+                    order: () => ({
+                      limit: async () => ({ data: rows, error: null }),
+                    }),
                   }),
                 }),
               }),

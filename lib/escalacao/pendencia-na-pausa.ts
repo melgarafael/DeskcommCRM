@@ -22,6 +22,10 @@
  *   - cliente por último, turno PULADO pela pausa: o marcador é posterior à
  *     mensagem. É pendência, e o turno dela volta para a fila.
  *
+ * O mesmo marcador nasce também no banco: quem assume cancela o turno que ainda
+ * estava na fila, e `fn_interromper_turnos_ao_assumir` (migration 9721, #6249) grava
+ * a mensagem dele neste formato. Mudou a chave ou o formato aqui, muda lá.
+ *
  * O marcador nunca precisa ser limpo: ele só vale quando é mais novo que a
  * última mensagem do cliente E essa mensagem ainda é a última da conversa.
  * Qualquer fala depois dela (da equipe, da IA, ou um turno que rodou) o

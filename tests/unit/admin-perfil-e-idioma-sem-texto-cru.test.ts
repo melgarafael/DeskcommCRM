@@ -106,6 +106,13 @@ describe("updateProfile", () => {
 
     expect(r).toEqual({ ok: true });
     expect(h.metadata[0]).toMatchObject({ full_name: "Marcos", locale: "es" });
+    expect(h.metadata[0]).not.toHaveProperty("avatar_url");
+  });
+
+  it("distinguishes an explicit avatar removal from an omitted photo", async () => {
+    const { updateProfile } = await import("@/app/actions/settings/updateProfile");
+    await updateProfile({ ...ENTRADA, avatar_url: null });
+    expect(h.metadata[0]).toHaveProperty("avatar_url", null);
   });
 });
 

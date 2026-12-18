@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MessageBubble } from "./MessageBubble";
 import { separarReacoes } from "@/lib/inbox/reacoes-no-fio";
+import { semBaloesVazios } from "@/lib/inbox/baloes-vazios";
 import { termoSemAcento } from "@/lib/inbox/termo-de-busca";
 import { NoteCard } from "./NoteCard";
 import { PassagemCard } from "./PassagemCard";
@@ -200,7 +201,13 @@ export function ChatThread({
     [passagens, currentUser.id, dono?.userId, dono?.nome],
   );
 
-  const { falas, reacoesPorAlvo } = useMemo(() => separarReacoes(messages), [messages]);
+  // #6156 — a linha de `text` sem corpo (nem mídia, nem citação, nem reação) não
+  // vira balão. O balão sozinho não decide isso: escondê-la tiraria do DOM o
+  // `data-message-id` que o "ir até a citada" e a âncora procuram.
+  const { falas, reacoesPorAlvo } = useMemo(
+    () => separarReacoes(semBaloesVazios(messages, { preservar: ancoraDaRecuperacao?.id ?? null })),
+    [messages, ancoraDaRecuperacao?.id],
+  );
 
   const items: ThreadItem[] = useMemo(
     () => mergeThreadItems(falas, notes, cartoes),

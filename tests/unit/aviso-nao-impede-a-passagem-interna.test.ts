@@ -30,7 +30,7 @@ type Escrita = { tabela: string; tipo: "insert" | "update"; payload: Record<stri
 let escritas: Escrita[] = [];
 let linha: Record<string, unknown> = {};
 
-const avisar = vi.fn(async () => ({ avisado: false, porque: "sem_mensagem_nova_do_cliente" }));
+const avisar = vi.fn(async () => ({ avisado: false, porque: "cliente_sem_mensagem_recente" }));
 
 vi.mock("@/lib/ai/handoff/aviso-ao-lead", () => ({ avisarLeadDoCrm: (...a: unknown[]) => avisar(...(a as [])) }));
 vi.mock("@/lib/ai/elegibilidade/consulta-supabase", () => ({
@@ -101,10 +101,10 @@ beforeEach(() => {
     contact_id: CONTACT,
     last_handoff_at: null,
     last_handoff_reason: null,
-    // O caso do #4797: a última coisa na conversa é a NOSSA mensagem, não uma
-    // do cliente. É daqui que o aviso é recusado — e é isso que o teste mede:
-    // a recusa não pode calar a passagem.
-    last_inbound_at: null,
+    // O caso do #5793: o cliente escreveu há 3 dias e ninguém de gente
+    // respondeu. O aviso é recusado pelo corte de 24 h — e é isso que o teste
+    // mede: a recusa não pode calar a passagem.
+    last_inbound_at: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(),
     last_outbound_at: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
     channel_session_id: null,
     assigned_to_user_id: null,
@@ -118,13 +118,13 @@ describe("(e) passagem interna sem aviso ao cliente", () => {
       conversationId: CONV,
       organizationId: ORG,
       reason: "low_confidence",
-      origem: "legado_confianca",
+      origem: "mcp_externo",
     });
 
     // A passagem ACONTECEU — e o desfecho do aviso vai junto, para quem lê o
     // registro saber que o cliente não foi avisado (e por quê).
     expect(r.triggered).toBe(true);
-    expect(r.aviso).toEqual({ avisado: false, porque: "sem_mensagem_nova_do_cliente" });
+    expect(r.aviso).toEqual({ avisado: false, porque: "cliente_sem_mensagem_recente" });
     expect(avisar).toHaveBeenCalledTimes(1);
 
     // Step 1 — a IA cala e a conversa vai para a fila.
@@ -150,5 +150,9 @@ describe("(e) passagem interna sem aviso ao cliente", () => {
       ref_kind: "conversation",
       ref_id: CONV,
     });
+    // O corpo da Central explica o corte em linguagem de gente — e não deixa
+    // "motivo desconhecido" no lugar do motivo que o emissor devolveu.
+    expect(String(caso?.payload.body)).toContain("O cliente não escreve há mais de um dia");
+    expect(String(caso?.payload.body)).not.toContain("motivo desconhecido");
   });
 });

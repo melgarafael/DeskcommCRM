@@ -9,17 +9,17 @@
  * reinseria as linhas nem copiava o objeto do Storage.
  *
  * Estes casos rodam o caminho REAL da automação: `getAction("create_or_move_lead")`
- * → `createLeadHandler` (o mesmo da rota) → cópia dos anexos. O cliente do
- * Storage é o de serviço (`createAdminClient`), como em produção — a cópia não
- * é injetada pelo teste, justamente para prender o caminho que roda de verdade.
+ * → `createLeadHandler` → `fn_criar_lead_com_anexos` (o dublê da transação
+ * aplica as duas escritas de uma vez, como o banco). O cliente do Storage é o
+ * de serviço (`createAdminClient`), como em produção — a cópia não é injetada
+ * pelo teste, justamente para prender o caminho que roda de verdade.
  *
  * Sabotagem verificada ao escrever: trocando a chamada de `criarCloneNoFunil` de
  * volta por `createLeadHandler(...montaPayloadDoClone(...))` em
- * `create-or-move-lead.ts` (a linha de base da `main`), os três casos reprovam —
- * os dois primeiros porque nenhuma linha nasce em `crm_lead_attachments`, e o
- * controle porque o recibo não traz `anexos`; e desligando só a cópia dentro de
- * `criarCloneNoFunil`, reprovam os casos 1 e 3 e o controle segue verde.
- * Sabotagens revertidas antes do commit.
+ * `create-or-move-lead.ts` (a linha de base da `main`), os casos reprovam —
+ * nenhuma linha nasce em `crm_lead_attachments`, e o recibo não traz `anexos`;
+ * e desligando só a preparação dentro de `criarCloneNoFunil`, os casos 1 e 3
+ * reprovam e o controle segue verde. Sabotagens revertidas antes do commit.
  */
 import { describe, expect, it, vi } from "vitest";
 
@@ -106,6 +106,18 @@ const APOLICE = {
   created_by: null,
 };
 
+const BILHETE = {
+  id: "anexo-bilhete",
+  organization_id: ORG_ID,
+  lead_id: NEGOCIO_GANHO.id,
+  field_key: "voucher",
+  file_name: "bilhete.pdf",
+  file_size: 92160,
+  mime_type: "application/pdf",
+  storage_path: `${ORG_ID}/leads/${NEGOCIO_GANHO.id}/voucher/anexo-bilhete.pdf`,
+  created_by: null,
+};
+
 type Linha = Record<string, unknown>;
 
 function dbDoGanho(anexos: Linha[] = [APOLICE], extrasDeEtapa: StageRow[] = []) {
@@ -180,6 +192,7 @@ describe("create_or_move_lead — lead.won leva os anexos do card de Vendas (#45
       file_name: "apolice.pdf",
       file_size: 184320,
       mime_type: "application/pdf",
+      clonado_do_attachment_id: APOLICE.id,
     });
     // O `storage_path` é preso ao negócio pelo check do banco: o caminho do
     // destino tem de carregar o id do card novo, não o da origem.
@@ -196,6 +209,27 @@ describe("create_or_move_lead — lead.won leva os anexos do card de Vendas (#45
     expect(daOrigem).toMatchObject({ id: APOLICE.id, storage_path: APOLICE.storage_path });
   });
 
+  it("DOIS anexos na origem: o card novo nasce com os DOIS", async () => {
+    storage.copias = [];
+    storage.falhar = false;
+    const db = dbDoGanho([APOLICE, BILHETE]);
+
+    const resultado = await getAction("create_or_move_lead")!.execute(ctxDoGanho(db), CONFIG_POS_VENDA);
+
+    expect(resultado).toMatchObject({ status: "success", detail: { anexos: 2 } });
+    const criado = db.tabelas.crm_leads.find((l) => l.id !== NEGOCIO_GANHO.id);
+    const doDestino = anexosDoDb(db).filter((linha) => linha.lead_id === criado?.id);
+    expect(doDestino.map((linha) => linha.file_name).sort()).toEqual(["apolice.pdf", "bilhete.pdf"]);
+    expect(doDestino.map((linha) => linha.clonado_do_attachment_id).sort()).toEqual(
+      [APOLICE.id, BILHETE.id].sort(),
+    );
+    // Duas linhas no card novo, dois caminhos dele — nunca o caminho da origem.
+    for (const linha of doDestino) {
+      expect(String(linha.storage_path)).toContain(`/leads/${criado?.id}/`);
+    }
+    expect(storage.copias).toHaveLength(2);
+  });
+
   it("CONTROLE: card de origem sem anexo continua nascendo, sem cópia nenhuma", async () => {
     storage.copias = [];
     storage.falhar = false;
@@ -209,7 +243,7 @@ describe("create_or_move_lead — lead.won leva os anexos do card de Vendas (#45
     expect(db.tabelas.crm_leads.filter((l) => l.pipeline_id === FUNIL_DE_POS_VENDA)).toHaveLength(1);
   });
 
-  it("falha ao copiar o arquivo NÃO derruba a troca de funil — e o recibo conta a falha", async () => {
+  it("falha ao copiar o arquivo: NÃO nasce card sem os anexos — a regra falha", async () => {
     storage.copias = [];
     storage.falhar = true;
     const db = dbDoGanho();
@@ -217,10 +251,12 @@ describe("create_or_move_lead — lead.won leva os anexos do card de Vendas (#45
     const resultado = await getAction("create_or_move_lead")!.execute(ctxDoGanho(db), CONFIG_POS_VENDA);
 
     expect(resultado).toMatchObject({
-      status: "success",
-      detail: { anexos: 0, anexos_com_falha: 1 },
+      status: "failed",
+      error: expect.stringContaining("anexos do card de origem"),
     });
-    // Nenhuma linha órfã: sem o arquivo copiado, o INSERT não sai.
+    // O defeito da issue era este card: ele existia e o documento não.
+    expect(db.tabelas.crm_leads.filter((l) => l.pipeline_id === FUNIL_DE_POS_VENDA)).toHaveLength(0);
+    // Nenhuma linha órfã: sem o arquivo copiado, nenhum INSERT sai.
     expect(anexosDoDb(db)).toHaveLength(1);
     expect(anexosDoDb(db)[0]).toMatchObject({ lead_id: NEGOCIO_GANHO.id });
     storage.falhar = false;
@@ -228,46 +264,42 @@ describe("create_or_move_lead — lead.won leva os anexos do card de Vendas (#45
 });
 
 /**
- * ── A CÓPIA QUE FALHOU É REPETIDA NA PRÓXIMA EXECUÇÃO (#4544) ────────────────
+ * ── A FALHA DE ONTEM É REPETIDA NA PRÓXIMA EXECUÇÃO (#4544) ─────────────────
  *
- * O anexo vai junto na criação do card. Se o Storage falhar nessa hora, o card
- * nasce sem ele — e a automação, rodando de novo, caía no ramo de "a
- * continuação já existe", que respondia `ja_existia` e NUNCA voltava a tentar:
- * o voucher ficava fora do card de pós-venda para sempre.
- *
- * A cópia é idempotente (`clonado_do_attachment_id` + índice único parcial), e o
- * ramo da continuação passou a chamá-la. Este caso roda as três execuções: a que
- * falha, a que REPÕE e a que não duplica.
+ * Quando o Storage recusa um arquivo, o card NÃO nasce. A próxima execução da
+ * mesma regra não acha continuação nenhuma e tenta de novo — desta vez com o
+ * card inteiro. O caminho de REPOSIÇÃO (`reporAnexosNaCopiaExistente`) continua
+ * valendo para a continuação que já existia por outra via.
  */
-describe("create_or_move_lead — a continuação já existente repõe o anexo que faltou (#4544)", () => {
-  it("1ª falha no Storage, 2ª repõe, 3ª não duplica", async () => {
+describe("create_or_move_lead — a execução seguinte cria o card inteiro (#4544)", () => {
+  it("1ª falha no Storage: card nenhum; 2ª: card com o anexo; 3ª: nada duplica", async () => {
     storage.copias = [];
     storage.falhar = true;
     const db = dbDoGanho();
     const executar = () => getAction("create_or_move_lead")!.execute(ctxDoGanho(db), CONFIG_POS_VENDA);
 
-    // 1 — o bucket recusa: o card nasce, o anexo não.
+    // 1 — o bucket recusa: nem card, nem anexo.
     const primeira = await executar();
-    expect(primeira).toMatchObject({ status: "success", detail: { anexos: 0, anexos_com_falha: 1 } });
-    expect(anexosDoDb(db)).toHaveLength(1);
-    expect(anexosDoDb(db)[0]).toMatchObject({ lead_id: NEGOCIO_GANHO.id });
+    expect(primeira).toMatchObject({ status: "failed" });
+    expect(db.tabelas.crm_leads.filter((l) => l.pipeline_id === FUNIL_DE_POS_VENDA)).toHaveLength(0);
 
-    // 2 — o bucket volta: a MESMA regra, no card que já existe, repõe o anexo.
+    // 2 — o bucket volta: o card nasce COM o anexo, na mesma transação.
     storage.falhar = false;
     const segunda = await executar();
     expect(segunda).toMatchObject({
       status: "success",
-      detail: { anexos: 1, anexos_que_ja_estavam: 0 },
+      detail: { anexos: 1 },
     });
+    expect(db.tabelas.crm_leads.filter((l) => l.pipeline_id === FUNIL_DE_POS_VENDA)).toHaveLength(1);
     expect(anexosDoDb(db)).toHaveLength(2);
-    const reposto = anexosDoDb(db).find((linha) => linha.lead_id !== NEGOCIO_GANHO.id);
-    expect(reposto).toMatchObject({
+    const doDestino = anexosDoDb(db).find((linha) => linha.lead_id !== NEGOCIO_GANHO.id);
+    expect(doDestino).toMatchObject({
       field_key: "voucher",
       file_name: "apolice.pdf",
       clonado_do_attachment_id: APOLICE.id,
     });
 
-    // 3 — rodar de novo não duplica: nada é copiado e nada é gravado.
+    // 3 — rodar de novo não duplica: a continuação já existe, com o anexo dela.
     const terceira = await executar();
     expect(terceira).toMatchObject({
       status: "success",

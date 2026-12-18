@@ -331,12 +331,12 @@ describe("o teto de orçamento nasce desarmado, e o gate faz o que promete", () 
       // revokes próprios, o PostgREST a serve como RPC para a anon key.
       for (const papel of ["anon", "authenticated"]) {
         expect(
-          sql(`select has_function_privilege('${papel}', 'public.fn_gasto_de_ia_do_mes(uuid)', 'EXECUTE');`),
+          sql(`select has_function_privilege('${papel}', 'public.fn_gasto_de_ia_do_mes(uuid, timestamptz)', 'EXECUTE');`),
           `${papel} pode ler o gasto de QUALQUER organização passando o uuid`,
         ).toBe("f");
       }
       expect(
-        sql(`select has_function_privilege('service_role', 'public.fn_gasto_de_ia_do_mes(uuid)', 'EXECUTE');`),
+        sql(`select has_function_privilege('service_role', 'public.fn_gasto_de_ia_do_mes(uuid, timestamptz)', 'EXECUTE');`),
         "revogar de quem PRECISA derruba o card, a tela de saúde e o gate — controle positivo",
       ).toBe("t");
     });
@@ -434,7 +434,7 @@ describe("o teto de orçamento nasce desarmado, e o gate faz o que promete", () 
     });
 
     it("(k2) fechar o aviso à mão NÃO vira bypass permanente do bloqueio", () => {
-      // A CTE lê `created_at >= date_trunc('month', now())`, e não
+      // A CTE lê `created_at >= <início do mês de custo>` (`fn_mes_de_custo`), e não
       // `status = 'open'`. Trocar por `status` daria a quem clica "resolver" um
       // jeito de nunca mais ser bloqueado.
       sql(

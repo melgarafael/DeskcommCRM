@@ -18,6 +18,16 @@
  * — o caso de toda pasta recém-criada — e "99+" quando o teto é atingido, que é
  * honesto em vez de prometer um total que ninguém contou.
  *
+ * ─── Desde #4325 (causa 1) ─────────────────────────────────────────────────
+ *
+ * As pastas saem da MESMA passada que as seis abas (`fn_inbox_contagens`), e o
+ * teto vai como `p_teto`. O dublê passou a responder essa chamada imitando a
+ * regra da função; a regra em si — `least(n, teto - 1)` com `n >= teto` virando
+ * `truncada` — é provada em banco de verdade, com 120 linhas fechadas, por
+ * `tests/invariants/contagens-em-uma-passada.test.ts`. O que este arquivo mede
+ * continua sendo o que só ele mede: a TELA não desenha número onde a resposta
+ * diz zero.
+ *
  * ─── Por que o dublê devolve LINHAS ────────────────────────────────────────
  *
  * O dublê antigo respondia o número pronto, e por isso NUNCA chegava no caso do
@@ -58,6 +68,8 @@ const h = vi.hoisted(() => ({
   linhas: { closed: 0, archived: 0 } as { closed: number; archived: number },
   /** Uma fila na organização: é ela que faz o seletor (e a contagem por fila) existir. */
   setor: "11111111-1111-4111-8111-111111111111",
+  /** As chamadas à passada única (#4325, causa 1), com os argumentos. */
+  rpc: [] as Array<{ nome: string; argumentos: Record<string, unknown> }>,
 }));
 
 /**
@@ -142,6 +154,33 @@ vi.mock("@/lib/supabase/server", () => ({
       };
       return consulta;
     },
+    /**
+     * #4325, causa 1 — as pastas de histórico passaram a vir da passada única.
+     *
+     * O dublê imita a REGRA da função (`least(n, teto - 1)` e `n >= teto`), que é
+     * a mesma de `placarDasLinhas` e está provada em banco de verdade, com 120
+     * linhas, por `tests/invariants/contagens-em-uma-passada.test.ts`. O que este
+     * arquivo continua medindo é o caminho resposta → tela.
+     */
+    rpc(nome: string, argumentos: Record<string, unknown>) {
+      h.rpc.push({ nome, argumentos });
+      const teto = Number(argumentos.p_teto ?? 100);
+      return Promise.resolve({
+        data: {
+          fila: 0,
+          automatico: 0,
+          mine: 0,
+          all: 0,
+          closed: Math.min(h.linhas.closed, teto - 1),
+          closed_truncada: h.linhas.closed >= teto,
+          archived: Math.min(h.linhas.archived, teto - 1),
+          archived_truncada: h.linhas.archived >= teto,
+          pessoal: 0,
+          por_fila: { [h.setor]: 0 },
+        },
+        error: null,
+      });
+    },
   }),
 }));
 
@@ -187,27 +226,6 @@ async function contar() {
   return corpo.data;
 }
 
-/** As consultas de CONTAGEM (as que pediram `count`), na ordem em que saíram. */
-const contagens = () =>
-  h.consultas.filter((c) => c.tabela === "conversations" && c.count != null);
-
-/** As contagens DO SELETOR de filas — uma por setor, e não são abas. */
-const contagensPorFila = () =>
-  contagens().filter((c) =>
-    c.filtros.some(([tipo, coluna]) => tipo === "eq" && coluna === "sector_id"),
-  );
-
-/** As SEIS contagens das abas — as que o badge do menu desenha. */
-const contagensDasAbas = () => contagens().filter((c) => !contagensPorFila().includes(c));
-
-/** A consulta (de LINHAS ou de contagem) cujo filtro de igualdade é `status = <status>`. */
-const consultaDoStatus = (status: string) =>
-  h.consultas.find(
-    (c) =>
-      c.tabela === "conversations" &&
-      c.filtros.some(([tipo, coluna, valor]) => tipo === "eq" && coluna === "status" && valor === status),
-  );
-
 const VALUE: InboxFiltersValue = { tab: "all", search: "", onlyUnread: false };
 
 /** O texto do gatilho da aba, como o operador lê. */
@@ -221,6 +239,7 @@ function montarCom(contagens: Record<string, unknown>) {
 
 beforeEach(() => {
   h.consultas.length = 0;
+  h.rpc.length = 0;
   h.linhas = { closed: 0, archived: 0 };
   contagensDaTela = undefined;
 });
@@ -296,37 +315,30 @@ describe("#4451 — a rota conta LINHAS, não estima", () => {
   });
 });
 
-describe("#4451 — nenhuma consulta das pastas pede `count`", () => {
-  it("Fechadas e Arquivadas trazem LINHAS até o teto, com `count` desligado", async () => {
+describe("#4451 — o teto das pastas e a passada única (#4325)", () => {
+  it("as duas pastas saem de UMA chamada, com o teto de cem", async () => {
     await contar();
-    for (const status of ["closed", "archived"]) {
-      const consulta = consultaDoStatus(status);
-      expect(consulta, `nenhuma consulta de status=${status} saiu`).toBeTruthy();
-      // O coração do conserto: sem `count`, e sem `head` (a resposta traz as
-      // linhas). Um `count: 'planned'` voltaria a estimar — 1 na pasta vazia.
-      expect(consulta?.count, `${status} voltou a pedir contagem`).toBeUndefined();
-      expect(consulta?.head).toBeFalsy();
-      // O teto é o que mantém o custo limitado: cem ids, não o histórico.
-      expect(consulta?.limite).toBe(100);
-    }
+    expect(h.rpc).toHaveLength(1);
+    expect(h.rpc[0]?.argumentos.p_teto).toBe(100);
+    // Nenhuma leitura de `conversations`: as seis abas e as duas pastas vêm da
+    // mesma varredura, e o teto vai como parâmetro.
+    expect(h.consultas.filter((c) => c.tabela === "conversations")).toEqual([]);
   });
 
-  it("MEDIÇÃO: quatro contagens exatas nas abas acionáveis, nenhuma estimativa", async () => {
+  it("MEDIÇÃO: nenhuma consulta pede `count` — nem `exact`, nem `planned`", async () => {
     await contar();
-    const modos = contagensDasAbas().map((c) => c.count);
-    expect(modos.filter((m) => m === "exact")).toHaveLength(4);
-    // Nenhuma chamada deste arquivo pede `planned` — era ele que mentia "1".
-    expect(modos.filter((m) => m === "planned")).toHaveLength(0);
-    expect(modos).toHaveLength(4);
+    const modos = h.consultas.map((c) => c.count).filter((m) => m != null);
+    // `planned` era o defeito (#4451): o planejador nunca estima menos de uma
+    // linha e a pasta vazia mostrava "1 (aprox.)". `exact` era o custo do #4325:
+    // seis varreduras por requisição. Não sobrou nenhum dos dois.
+    expect(modos).toEqual([]);
   });
 
-  it("a aba Pessoal e a contagem por FILA continuam exatas", async () => {
-    await contar();
-    // A aba Pessoal recebe o `pessoalVisivel` pela fábrica (repasse conferido);
-    // aqui se mede o que NÃO pode mudar: ela é `exact` e não é a lista do teto.
-    const porFila = contagensPorFila();
-    expect(porFila).toHaveLength(1);
-    expect(porFila[0]?.count).toBe("exact");
+  it("a contagem por FILA vem na mesma resposta, e o seletor não paga consulta", async () => {
+    const corpo = await contar();
+    expect(corpo.por_fila).toEqual({ [h.setor]: 0 });
+    expect(h.consultas.filter((c) => c.tabela === "attendant_sectors")).toHaveLength(1);
+    expect(h.consultas.filter((c) => c.tabela === "conversations")).toEqual([]);
   });
 
   it("a resposta DIZ quais pastas pararam no teto — a tela não adivinha", async () => {

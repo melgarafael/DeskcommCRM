@@ -1,14 +1,18 @@
 "use client";
+import { NativeSelect } from "@/components/ui/native-select";
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { randomId } from "@/lib/random-id";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import { Paginacao } from "@/components/ui/paginacao";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Card } from "@/components/ui/card";
+import { Field, FieldRow, InputAction } from "@/components/ui/field";
+import { CheckboxField } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
@@ -37,6 +41,14 @@ import { normalizarTags } from "@/lib/contacts/tag-normalizada";
 import { ProspectingAgentBuilder, type CreatedProspectingAgent } from "./_create-agent";
 import { AuditoriaDoCandidato, type PreviaDaAbordagem } from "./_auditoria-site";
 import { BaixarLista } from "./_baixar-lista";
+import { MapaDaBusca, geocodificar, nomeDoPonto, type PontoDoMapa } from "./_mapa-da-busca";
+import { RAIOS_DA_TELA } from "@/lib/prospecting/area-da-busca";
+import {
+  FILTROS_DA_LISTA,
+  contagemPorFiltro,
+  filtrarCandidatos,
+  type FiltroDaLista,
+} from "@/lib/prospecting/filtros-da-lista";
 import { ArquivoDaAbordagem } from "@/components/prospecting/ArquivoDaAbordagem";
 import type { ProspectingAgentSetupInput } from "@/lib/prospecting/agent-setup-schema";
 import { TETO_DIARIO_DE_MIDIA_POR_NUMERO } from "@/lib/prospecting/midia-da-abordagem";
@@ -107,6 +119,8 @@ type Candidate = {
 };
 type State = {
   configured: boolean;
+  /** O provedor da organização busca por ponto e raio (`area-da-busca.ts`). Ausente = não. */
+  aceita_area?: boolean;
   campaigns: Campaign[];
   candidates: Candidate[];
   agents: { id: string; name: string }[];
@@ -357,6 +371,11 @@ export function ProspectingClient() {
   const [selected, setSelected] = useState<string | null>(null);
   const [niche, setNiche] = useState("");
   const [location, setLocation] = useState("");
+  // Busca por ponto e raio no mapa (`area-da-busca.ts`). Desligada: a busca é pelo texto.
+  const [usarMapa, setUsarMapa] = useState(false);
+  const [centro, setCentro] = useState<PontoDoMapa | null>(null);
+  const [raioKm, setRaioKm] = useState<number>(5);
+  const [achandoNoMapa, setAchandoNoMapa] = useState(false);
   const [limit, setLimit] = useState(20);
   const [budget, setBudget] = useState(1);
   const [enrich, setEnrich] = useState(true);
@@ -390,6 +409,12 @@ export function ProspectingClient() {
   const [createdAgents, setCreatedAgents] = useState<{ id: string; name: string }[]>([]);
   // As desmarcadas ficam escondidas por padrão; este botão só decide se aparecem.
   const [mostrarDesmarcadas, setMostrarDesmarcadas] = useState(false);
+  // A lista de empresas da campanha vem inteira; a página é um recorte na tela.
+  // A seleção do cabeçalho continua valendo para TODAS as empresas, não só a página.
+  const [paginaDaLista, setPaginaDaLista] = useState(1);
+  const [tamanhoDaLista, setTamanhoDaLista] = useState(20);
+  // Filtros da lista (`filtros-da-lista.ts`): só escondem da vista, não mudam a fila.
+  const [filtros, setFiltros] = useState<ReadonlySet<FiltroDaLista>>(new Set());
   // #4359: a lista principal esconde as arquivadas; este interruptor as traz de
   // volta — sem ele, "arquivar" viraria "perder de vista".
   const [verArquivadas, setVerArquivadas] = useState(false);
@@ -1014,8 +1039,36 @@ export function ProspectingClient() {
       !c.lead_id &&
       (c.status === "new" || (c.status === "skipped" && c.error === RAZAO_NAO_SELECIONADA)),
   );
-  const visiveis =
+  const antesDosFiltros =
     canSelect && !mostrarDesmarcadas ? candidates.filter((c) => c.selected !== false) : candidates;
+  const visiveis = filtrarCandidatos(antesDosFiltros, filtros);
+  const contagemDosFiltros = contagemPorFiltro(antesDosFiltros);
+  // Com filtro ligado, "marcar todas" age sobre o que está NA VISTA: quem filtra
+  // "tem WhatsApp" e marca todas quer abordar essas, não as escondidas.
+  const elegiveisNaVista = canSelect ? visiveis.filter(marcavel) : [];
+  const todasNaVistaMarcadas =
+    elegiveisNaVista.length > 0 && elegiveisNaVista.every((c) => c.selected !== false);
+  const ROTULOS_DOS_FILTROS: Record<FiltroDaLista, string> = {
+    whatsapp: t("Tem WhatsApp"),
+    sem_site: t("Sem site"),
+    so_rede_social: t("Só rede social"),
+    com_email: t("Com e-mail"),
+  };
+
+  // Trocar de campanha ou de recorte volta à página 1; a lista que encolhe
+  // (uma desmarcada sumiu) cai na última página que ainda existe.
+  const chaveDaLista = `${campaign?.id ?? ""}|${mostrarDesmarcadas}|${tamanhoDaLista}|${[...filtros].sort().join(",")}`;
+  const [chaveDaListaVista, setChaveDaListaVista] = useState(chaveDaLista);
+  if (chaveDaListaVista !== chaveDaLista) {
+    setChaveDaListaVista(chaveDaLista);
+    setPaginaDaLista(1);
+  }
+  const paginasDaLista = Math.max(1, Math.ceil(visiveis.length / tamanhoDaLista));
+  const paginaVistaDaLista = Math.min(paginaDaLista, paginasDaLista);
+  const visiveisDaPagina = visiveis.slice(
+    (paginaVistaDaLista - 1) * tamanhoDaLista,
+    paginaVistaDaLista * tamanhoDaLista,
+  );
   async function setSelection(candidateIds: string[], selected: boolean) {
     if (!campaign) return;
     await perform(
@@ -1088,7 +1141,6 @@ export function ProspectingClient() {
       {(settings || data?.configured === false) && (
         <Card className="p-5">
           <form
-            className="flex flex-col gap-3 sm:flex-row sm:items-end"
             onSubmit={async (e) => {
               e.preventDefault();
               if (
@@ -1099,8 +1151,15 @@ export function ProspectingClient() {
               }
             }}
           >
-            <div className="flex-1">
-              <Label htmlFor="prospecting-key">{t("Chave da Apify")}</Label>
+            <InputAction
+              label={t("Chave da Apify")}
+              description={t("A chave fica cifrada no servidor. Cada busca tem seu próprio limite de gasto.")}
+              action={
+                <Button disabled={busy || !key} type="submit">
+                  {t("Salvar chave")}
+                </Button>
+              }
+            >
               <Input
                 id="prospecting-key"
                 type="password"
@@ -1109,15 +1168,8 @@ export function ProspectingClient() {
                 onChange={(e) => setKey(e.target.value)}
                 required
                 minLength={10}
-                className="mt-2"
               />
-              <p className="mt-2 text-xs text-muted-foreground">
-                {t("A chave fica cifrada no servidor. Cada busca tem seu próprio limite de gasto.")}
-              </p>
-            </div>
-            <Button disabled={busy || !key} type="submit">
-              {t("Salvar chave")}
-            </Button>
+            </InputAction>
           </form>
         </Card>
       )}
@@ -1308,7 +1360,7 @@ export function ProspectingClient() {
             <div
               role="tablist"
               aria-label={t("Como trazer as empresas")}
-              className="mt-3 flex gap-1 rounded-lg bg-muted p-1 text-sm"
+              className="mt-3 grid grid-cols-2 gap-1 rounded-lg bg-muted p-1 text-sm"
             >
               {(
                 [
@@ -1324,7 +1376,7 @@ export function ProspectingClient() {
                   aria-selected={aba === id}
                   aria-controls={`prospecting-painel-${id}`}
                   onClick={() => setAba(id)}
-                  className={`flex-1 rounded-md px-2 py-1.5 ${aba === id ? "bg-background font-medium shadow-sm" : "text-muted-foreground"}`}
+                  className={`flex min-h-11 items-center justify-center rounded-md px-2 py-1.5 text-center leading-tight lg:min-h-0 ${aba === id ? "bg-background font-medium shadow-sm" : "text-muted-foreground"}`}
                 >
                   {rotulo}
                 </button>
@@ -1338,7 +1390,11 @@ export function ProspectingClient() {
               className="mt-4 space-y-4"
               onSubmit={async (e) => {
                 e.preventDefault();
-                const fingerprint = JSON.stringify([niche, location, limit, budget, enrich, avaliarSite, gerarPrevia]);
+                const area =
+                  usarMapa && centro && data?.aceita_area
+                    ? { lat: centro.lat, lon: centro.lon, raio_km: raioKm }
+                    : undefined;
+                const fingerprint = JSON.stringify([niche, location, area, limit, budget, enrich, avaliarSite, gerarPrevia]);
                 if (searchAttempt.current?.fingerprint !== fingerprint)
                   searchAttempt.current = { fingerprint, id: randomId() };
                 const success = await perform(
@@ -1354,6 +1410,7 @@ export function ProspectingClient() {
                       enrich,
                       avaliar_site: avaliarSite,
                       gerar_previa: avaliarSite && gerarPrevia,
+                      ...(area ? { area } : {}),
                     },
                   },
                   t("Solicitação registrada. Acompanhe o estado da busca nesta tela."),
@@ -1390,9 +1447,73 @@ export function ProspectingClient() {
                   className="mt-1"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <Label htmlFor="prospecting-limit">{t("Até quantas empresas")}</Label>
+              {data?.aceita_area ? (
+                <div className="space-y-2">
+                  <CheckboxField
+                    checked={usarMapa}
+                    onChange={(e) => setUsarMapa(e.target.checked)}
+                    label={t("Buscar num raio em volta de um ponto do mapa")}
+                  />
+                  {usarMapa ? (
+                    <>
+                      <MapaDaBusca
+                        centro={centro}
+                        raioKm={raioKm}
+                        aoEscolherPonto={async (ponto) => {
+                          setCentro(ponto);
+                          const nome = await nomeDoPonto(
+                            ponto,
+                            data?.organization_locale ?? "pt-BR",
+                          ).catch(() => null);
+                          if (nome) setLocation(nome.slice(0, 160));
+                        }}
+                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Label htmlFor="prospecting-raio" className="text-sm">
+                          {t("Raio")}
+                        </Label>
+                        <NativeSelect
+                          id="prospecting-raio"
+                          className="w-auto min-w-24"
+                          value={raioKm}
+                          onChange={(e) => setRaioKm(Number(e.target.value))}
+                        >
+                          {RAIOS_DA_TELA.map((r) => (
+                            <option key={r} value={r}>
+                              {r} km
+                            </option>
+                          ))}
+                        </NativeSelect>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={achandoNoMapa || location.trim().length < 2}
+                          onClick={async () => {
+                            setAchandoNoMapa(true);
+                            const ponto = await geocodificar(
+                              location.trim(),
+                              data?.organization_locale ?? "pt-BR",
+                            ).catch(() => null);
+                            setAchandoNoMapa(false);
+                            if (ponto) setCentro(ponto);
+                            else setError(t("Não achei esse local no mapa. Clique no mapa para marcar o ponto."));
+                          }}
+                        >
+                          {achandoNoMapa ? t("Aguarde…") : t("Achar a cidade no mapa")}
+                        </Button>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {centro
+                          ? t("A busca fica no círculo marcado. O nome do lugar vira o nome da campanha.")
+                          : t("Clique no mapa para marcar o centro da busca.")}
+                      </p>
+                    </>
+                  ) : null}
+                </div>
+              ) : null}
+              <FieldRow>
+                <Field label={t("Até quantas empresas")}>
                   <Input
                     id="prospecting-limit"
                     type="number"
@@ -1401,11 +1522,9 @@ export function ProspectingClient() {
                     value={limit}
                     onChange={(e) => setLimit(Number(e.target.value))}
                     required
-                    className="mt-1"
                   />
-                </div>
-                <div>
-                  <Label htmlFor="prospecting-budget">{t("Teto da busca (US$)")}</Label>
+                </Field>
+                <Field label={t("Teto da busca (US$)")}>
                   <Input
                     id="prospecting-budget"
                     type="number"
@@ -1415,44 +1534,35 @@ export function ProspectingClient() {
                     value={budget}
                     onChange={(e) => setBudget(Number(e.target.value))}
                     required
-                    className="mt-1"
                   />
-                </div>
-              </div>
-              <label className="flex items-start gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={enrich}
-                  onChange={(e) => setEnrich(e.target.checked)}
-                  className="mt-1"
-                />
-                {t("Enriquecer com e-mails comerciais e redes encontradas no site")}
-              </label>
-              <label className="flex items-start gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={avaliarSite}
-                  onChange={(e) => setAvaliarSite(e.target.checked)}
-                  className="mt-1"
-                />
-                {t("Avaliar o site de cada empresa automaticamente")}
-              </label>
-              <label className="flex items-start gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={avaliarSite && gerarPrevia}
-                  disabled={!avaliarSite}
-                  onChange={(e) => setGerarPrevia(e.target.checked)}
-                  className="mt-1"
-                />
-                {t("Gerar a prévia da mensagem automaticamente (consome crédito de IA)")}
-              </label>
+                </Field>
+              </FieldRow>
+              <CheckboxField
+                checked={enrich}
+                onChange={(e) => setEnrich(e.target.checked)}
+                label={t("Enriquecer com e-mails comerciais e redes encontradas no site")}
+              />
+              <CheckboxField
+                checked={avaliarSite}
+                onChange={(e) => setAvaliarSite(e.target.checked)}
+                label={t("Avaliar o site de cada empresa automaticamente")}
+              />
+              <CheckboxField
+                checked={avaliarSite && gerarPrevia}
+                disabled={!avaliarSite}
+                onChange={(e) => setGerarPrevia(e.target.checked)}
+                label={t("Gerar a prévia da mensagem automaticamente (consome crédito de IA)")}
+              />
               <p className="text-xs text-muted-foreground">
                 {t(
                   "A pesquisa usa seu saldo da Apify. A quantidade encontrada pode ser menor que o limite. Nenhuma abordagem começa nesta etapa.",
                 )}
               </p>
-              <Button className="w-full" type="submit" disabled={busy || !data?.configured}>
+              <Button
+                className="w-full"
+                type="submit"
+                disabled={busy || !data?.configured || (usarMapa && !!data?.aceita_area && !centro)}
+              >
                 {busy ? t("Aguarde…") : t("Buscar empresas")}
               </Button>
             </form>
@@ -1518,25 +1628,17 @@ export function ProspectingClient() {
                   className="mt-1"
                 />
               </div>
-              <label className="flex items-start gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={avaliarSiteLista}
-                  onChange={(e) => setAvaliarSiteLista(e.target.checked)}
-                  className="mt-1"
-                />
-                {t("Avaliar o site de cada empresa automaticamente")}
-              </label>
-              <label className="flex items-start gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={avaliarSiteLista && gerarPreviaLista}
-                  disabled={!avaliarSiteLista}
-                  onChange={(e) => setGerarPreviaLista(e.target.checked)}
-                  className="mt-1"
-                />
-                {t("Gerar a prévia da mensagem automaticamente (consome crédito de IA)")}
-              </label>
+              <CheckboxField
+                checked={avaliarSiteLista}
+                onChange={(e) => setAvaliarSiteLista(e.target.checked)}
+                label={t("Avaliar o site de cada empresa automaticamente")}
+              />
+              <CheckboxField
+                checked={avaliarSiteLista && gerarPreviaLista}
+                disabled={!avaliarSiteLista}
+                onChange={(e) => setGerarPreviaLista(e.target.checked)}
+                label={t("Gerar a prévia da mensagem automaticamente (consome crédito de IA)")}
+              />
               <p className="text-xs text-muted-foreground">
                 {t(
                   "Aceita .csv ou .xlsx (primeira aba), até 500 empresas. Colunas obrigatórias: nome da empresa e telefone. Quem já é contato do CRM não é abordado. Nenhuma abordagem começa nesta etapa.",
@@ -2340,12 +2442,36 @@ export function ProspectingClient() {
                         className="mt-5 space-y-4"
                         onSubmit={(e) => {
                           e.preventDefault();
-                          void perform(
-                            { action: "start", id: campaign.id, config },
-                            t(
-                              "Campanha iniciada. A primeira abordagem será preparada após um minuto.",
-                            ),
-                          );
+                          void perform({ action: "start", id: campaign.id, config }, (resposta) => {
+                            // Entrou pausada esperando a janela (#4830, saída 2):
+                            // o aviso é o mesmo motivo do cartão, não a promessa
+                            // de abordagem em um minuto.
+                            const motivo = (resposta as { data?: { motivo?: unknown } }).data
+                              ?.motivo;
+                            // Uma chave literal por ramo: `t(motivo)` não teria espanhol
+                            // conferido (cerca i18n-espanhol-cobre-a-tela). As frases são
+                            // MOTIVO_DA_PAUSA_PELA_JANELA e MOTIVO_DA_ESPERA_PELO_NUMERO de
+                            // lib/prospecting/janela-da-campanha.ts, que não pode vir para o
+                            // navegador (puxa o código do canal).
+                            if (motivo === "Fora do horário da campanha. Ela volta sozinha na próxima abertura.") {
+                              return t("Fora do horário da campanha. Ela volta sozinha na próxima abertura.");
+                            }
+                            if (
+                              motivo ===
+                              "O horário da campanha abriu, mas o número está com outra campanha em andamento. Ela retoma sozinha quando o número ficar livre."
+                            ) {
+                              return t(
+                                "O horário da campanha abriu, mas o número está com outra campanha em andamento. Ela retoma sozinha quando o número ficar livre.",
+                              );
+                            }
+                            // Motivo que esta tela não conhece: mostra o texto do servidor,
+                            // nunca a promessa de abordagem em um minuto.
+                            return typeof motivo === "string"
+                              ? motivo
+                              : t(
+                                  "Campanha iniciada. A primeira abordagem será preparada após um minuto.",
+                                );
+                          });
                         }}
                       >
                         {configCompleta && (
@@ -3165,6 +3291,57 @@ export function ProspectingClient() {
                       )}
                     </div>
                   </div>
+                  {candidates.length > 0 && (
+                    <div
+                      className="flex flex-wrap items-center gap-2 border-b px-4 py-3"
+                      role="group"
+                      aria-label={t("Filtrar a lista")}
+                    >
+                      <span className="text-xs text-muted-foreground">{t("Filtrar:")}</span>
+                      {FILTROS_DA_LISTA.map((f) => {
+                        const ligado = filtros.has(f);
+                        return (
+                          <button
+                            key={f}
+                            type="button"
+                            aria-pressed={ligado}
+                            onClick={() =>
+                              setFiltros((atual) => {
+                                const proximo = new Set(atual);
+                                if (proximo.has(f)) proximo.delete(f);
+                                else proximo.add(f);
+                                return proximo;
+                              })
+                            }
+                            className={`rounded-full border px-3 py-1 text-xs ${ligado ? "border-primary bg-primary text-primary-foreground" : "bg-background text-foreground"}`}
+                          >
+                            {ROTULOS_DOS_FILTROS[f]} ({contagemDosFiltros[f]})
+                          </button>
+                        );
+                      })}
+                      {filtros.size > 0 && (
+                        <>
+                          <span className="text-xs text-muted-foreground">
+                            {`${visiveis.length}/${antesDosFiltros.length}`}
+                          </span>
+                          <button
+                            type="button"
+                            className="text-xs underline"
+                            onClick={() => setFiltros(new Set())}
+                          >
+                            {t("Limpar filtros")}
+                          </button>
+                        </>
+                      )}
+                      {filtros.has("whatsapp") && whatsappVerificados === 0 && (
+                        <span className="basis-full text-xs text-muted-foreground">
+                          {t(
+                            "Nenhum telefone desta lista foi conferido no WhatsApp ainda. A conferência roda com o módulo de conferir WhatsApp ligado.",
+                          )}
+                        </span>
+                      )}
+                    </div>
+                  )}
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm">
                       <thead className="border-b bg-muted/30 text-xs text-muted-foreground">
@@ -3174,13 +3351,21 @@ export function ProspectingClient() {
                               <label className="flex items-center gap-2">
                                 <input
                                   type="checkbox"
-                                  checked={allSelected}
-                                  disabled={busy || elegiveis.length === 0}
+                                  checked={filtros.size ? todasNaVistaMarcadas : allSelected}
+                                  disabled={
+                                    busy ||
+                                    (filtros.size ? elegiveisNaVista : elegiveis).length === 0
+                                  }
                                   onChange={() =>
-                                    setSelection(
-                                      elegiveis.map((c) => c.id),
-                                      !allSelected,
-                                    )
+                                    filtros.size
+                                      ? setSelection(
+                                          elegiveisNaVista.map((c) => c.id),
+                                          !todasNaVistaMarcadas,
+                                        )
+                                      : setSelection(
+                                          elegiveis.map((c) => c.id),
+                                          !allSelected,
+                                        )
                                   }
                                   aria-label={t("Alternar seleção de todas as empresas")}
                                 />
@@ -3196,7 +3381,7 @@ export function ProspectingClient() {
                         </tr>
                       </thead>
                       <tbody>
-                        {visiveis.map((c) => (
+                        {visiveisDaPagina.map((c) => (
                           <tr key={c.id} className="border-b last:border-0">
                             {canSelect && (
                               <td className="p-4 align-top">
@@ -3314,6 +3499,17 @@ export function ProspectingClient() {
                       </tbody>
                     </table>
                   </div>
+                  {visiveis.length > 0 && (
+                    <Paginacao
+                      className="border-t p-4"
+                      pagina={paginaVistaDaLista}
+                      totalDePaginas={paginasDaLista}
+                      total={visiveis.length}
+                      tamanho={tamanhoDaLista}
+                      onPagina={setPaginaDaLista}
+                      onTamanho={setTamanhoDaLista}
+                    />
+                  )}
                 </Card>
               )}
             </>
