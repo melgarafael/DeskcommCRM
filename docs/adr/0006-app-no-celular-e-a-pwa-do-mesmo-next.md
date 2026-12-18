@@ -138,26 +138,39 @@ dono manteve a decisão D4 (sem offline de dados). As decisões abaixo não muda
 
 ### D7 — Aviso de versão nova por endpoint, sem recarregar sozinho
 
-`GET /api/v1/system/build` devolve `{ data: { version } }` com a `APP_VERSION` da imagem. Exige
-sessão (não é público), não abre o banco e responde `private, no-store`. O layout do app passa a
-versão ao cliente, que a **trava na primeira renderização**: o que se compara é o código que a
-aba de fato carregou, não o que o servidor entregaria agora. A faixa
+`GET /api/v1/system/versao-em-execucao` devolve `{ data: { version } }` com a `APP_VERSION` da
+imagem. Exige sessão (não é público) e responde `private, no-store`, inclusive no 401. Confere só
+a sessão com `auth.getUser()` (uma ida ao serviço de autenticação, sem perfil, empresa nem papel
+e sem tocar no banco do produto): é um custo real, de uma chamada por aba a cada 5 minutos. O
+layout do app passa a versão ao cliente, que a **trava na primeira renderização**: o que se
+compara é o código que a aba de fato carregou, não o que o servidor entregaria agora. A faixa
 `components/app/FaixaDeVersaoNova.tsx` consulta a cada 5 minutos (com a aba à vista), ao voltar
 o foco e depois de um erro de pedaço do aplicativo (`ChunkLoadError`, com espera de 30 s entre
 consultas). Só avisa quando as duas versões são de release (`X.Y.Z`) e **diferentes**, para
-cobrir também a volta de versão. Erro, 401 e 5xx significam "sem notícia". O botão "Recarregar"
-é a única coisa que recarrega: a pessoa pode estar no meio de uma resposta, e a faixa nunca
+cobrir também a volta de versão. Versões que não são de release (o SHA da imagem `latest`, `dev`)
+nunca avisam. Com réplicas em atualização gradual, a consulta pode cair ora numa réplica nova,
+ora numa velha, e a faixa pode piscar durante a janela da troca. Erro, 401 e 5xx significam "sem
+notícia". O botão "Recarregar" é a única coisa que recarrega: a pessoa pode estar no meio de uma resposta, e a faixa nunca
 rouba o foco.
 
 ### D8 — O service worker pode chamar a API do mesmo domínio para renovar o push
 
 O evento `pushsubscriptionchange` em `public/notify-sw.js` confere `GET /api/v1/notifications/push`
 (sem sessão ou com push desligado, para aí), obtém a inscrição nova e a envia por
-`PATCH /api/v1/notifications/push`. O servidor lê a inscrição antiga **do mesmo usuário**, herda
-a empresa e os tipos calados dela, apaga a antiga e audita `notification_prefs.changed` com
-`metadata.motivo: "renovacao"`, sem registrar endpoint nem chaves. Isso não contradiz D4: o SW
-continua sem guardar nenhum dado; só repassa ao servidor uma inscrição que o próprio navegador
-acabou de criar.
+`PATCH /api/v1/notifications/push`. O servidor lê a inscrição antiga **do mesmo usuário** e herda
+a empresa e os tipos calados dela; se o navegador não informou a antiga ou ela não existe mais,
+herda da linha do endpoint novo, quando o aparelho já estava inscrito, e só então cai na empresa
+da sessão com nenhum tipo calado. Os tipos herdados são conferidos contra o vocabulário de
+categorias (o que não consta é descartado). Depois grava a nova, apaga a antiga e audita
+`notification_prefs.changed` com `metadata.motivo: "renovacao"`, sem registrar endpoint nem
+chaves. Isso não contradiz D4: o SW continua sem guardar nenhum dado; só repassa ao servidor uma
+inscrição que o próprio navegador acabou de criar.
+
+A renovação é de **melhor esforço**: sem sessão, com push desligado, com a rede fora ou com o
+servidor recusando, o SW desiste sem nova tentativa e a inscrição fica como estava. A preferência de tipos calados é mantida quando o navegador
+informa a inscrição antiga ou quando o aparelho já estava inscrito. Se A sai e B entra no mesmo
+navegador, a linha de A não é tocada (o PATCH só mexe em linhas do usuário da sessão) e morre no
+primeiro envio que o serviço de push recusar com 404 ou 410.
 
 ### D9 — Atalhos do ícone estáticos e sem marca
 

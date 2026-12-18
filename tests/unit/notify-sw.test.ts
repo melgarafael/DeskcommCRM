@@ -87,7 +87,12 @@ async function disparar(fn: ((event: unknown) => void) | undefined, extra: Recor
   expect(fn).toBeTypeOf("function");
   fn?.(event);
   await Promise.all(esperas);
-  return { resposta: resposta ? await resposta : undefined, respondeu: resposta !== undefined };
+  return {
+    resposta: resposta ? await resposta : undefined,
+    respondeu: resposta !== undefined,
+    // O que o evento entregou a `waitUntil`: o navegador só mantém o SW vivo pelo que está aqui.
+    esperas,
+  };
 }
 
 const pushDe = (payload: unknown) => ({
@@ -304,10 +309,14 @@ describe("clique na notificação", () => {
 describe("pushsubscriptionchange: renova a inscrição no servidor", () => {
   const ANTIGA = "https://fcm.googleapis.com/fcm/send/antiga";
   const NOVA = "https://fcm.googleapis.com/fcm/send/nova";
-  const inscricao = (endpoint: string) => ({
+  const inscricao = (endpoint: string, chave?: number[]) => ({
     endpoint,
     toJSON: () => ({ endpoint, keys: { p256dh: "k", auth: "a" } }),
+    unsubscribe: vi.fn(async () => true),
+    ...(chave ? { options: { applicationServerKey: new Uint8Array(chave).buffer } } : {}),
   });
+  // "BAUDa_-" em base64url (a chave pública do `config()` abaixo).
+  const CHAVE_ATUAL = [4, 5, 3, 107, 255];
   const config = (extra: Record<string, unknown> = {}) =>
     new Response(JSON.stringify({ data: { enabled: true, public_key: "BAUDa_-", ...extra } }), {
       status: 200,
@@ -339,12 +348,13 @@ describe("pushsubscriptionchange: renova a inscrição no servidor", () => {
 
   it("com a nova inscrição já entregue pelo navegador, manda PATCH com a antiga", async () => {
     const { sw, subscribe, patches } = cenario({});
-    await disparar(sw.handlers.pushsubscriptionchange, {
+    const { esperas } = await disparar(sw.handlers.pushsubscriptionchange, {
       newSubscription: inscricao(NOVA),
       oldSubscription: inscricao(ANTIGA),
     });
     expect(subscribe).not.toHaveBeenCalled();
     expect(patches()).toHaveLength(1);
+    expect(esperas).toHaveLength(1);
     const [url, init] = patches()[0] as [string, { body: string }];
     expect(url).toBe("/api/v1/notifications/push");
     expect(JSON.parse(init.body)).toEqual({
@@ -402,14 +412,75 @@ describe("pushsubscriptionchange: renova a inscrição no servidor", () => {
     expect(patches()).toHaveLength(0);
   });
 
-  it("PATCH com 5xx: termina sem erro (nada a fazer no SW)", async () => {
+  it("PATCH com 5xx: termina sem erro e sem tentar de novo", async () => {
     const { sw, patches } = cenario({ patch: () => new Response("{}", { status: 503 }) });
-    await expect(
-      disparar(sw.handlers.pushsubscriptionchange, {
+    const { esperas } = await disparar(sw.handlers.pushsubscriptionchange, {
+      newSubscription: inscricao(NOVA),
+      oldSubscription: inscricao(ANTIGA),
+    });
+    expect(esperas).toHaveLength(1);
+    expect(patches()).toHaveLength(1);
+    // GET da configuração + um único PATCH: nenhuma nova tentativa.
+    expect(sw.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("PATCH com 401 ou 422: também termina sem tentar de novo", async () => {
+    for (const status of [401, 422]) {
+      const { sw, patches } = cenario({ patch: () => new Response("{}", { status }) });
+      await disparar(sw.handlers.pushsubscriptionchange, {
         newSubscription: inscricao(NOVA),
         oldSubscription: inscricao(ANTIGA),
-      }),
-    ).resolves.toBeDefined();
+      });
+      expect(patches()).toHaveLength(1);
+      expect(sw.fetch).toHaveBeenCalledTimes(2);
+    }
+  });
+
+  it("fetch que rejeita (sem rede): termina sem erro, sem inscrever e sem PATCH", async () => {
+    const { sw, subscribe, patches } = cenario({
+      leitura: () => Promise.reject(new TypeError("Failed to fetch")),
+    });
+    const { esperas } = await disparar(sw.handlers.pushsubscriptionchange, {
+      oldSubscription: inscricao(ANTIGA),
+    });
+    expect(esperas).toHaveLength(1);
+    expect(subscribe).not.toHaveBeenCalled();
+    expect(patches()).toHaveLength(0);
+  });
+
+  it("GET que devolve HTML (a tela de login, com status 200): não inscreve nada e não manda PATCH", async () => {
+    const { sw, subscribe, getSubscription, patches } = cenario({
+      leitura: () =>
+        new Response("<!doctype html><title>Entrar</title>", {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        }),
+    });
+    const { esperas } = await disparar(sw.handlers.pushsubscriptionchange, {
+      oldSubscription: inscricao(ANTIGA),
+    });
+    expect(esperas).toHaveLength(1);
+    expect(subscribe).not.toHaveBeenCalled();
+    expect(getSubscription).not.toHaveBeenCalled();
+    expect(patches()).toHaveLength(0);
+  });
+
+  it("fallback com a inscrição do navegador feita com OUTRA chave: cancela e inscreve de novo com a atual", async () => {
+    const velha = inscricao(ANTIGA, [9, 9, 9, 9, 9]);
+    const { sw, subscribe, patches } = cenario({ getSubscription: async () => velha });
+    await disparar(sw.handlers.pushsubscriptionchange, { newSubscription: null });
+    expect(velha.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(subscribe).toHaveBeenCalledTimes(1);
+    const init = patches()[0]?.[1] as { body: string };
+    expect(JSON.parse(init.body).endpoint).toBe(NOVA);
+  });
+
+  it("fallback com a inscrição do navegador feita com a chave atual: reaproveita, sem cancelar", async () => {
+    const boa = inscricao(NOVA, CHAVE_ATUAL);
+    const { sw, subscribe, patches } = cenario({ getSubscription: async () => boa });
+    await disparar(sw.handlers.pushsubscriptionchange, { newSubscription: null });
+    expect(boa.unsubscribe).not.toHaveBeenCalled();
+    expect(subscribe).not.toHaveBeenCalled();
     expect(patches()).toHaveLength(1);
   });
 

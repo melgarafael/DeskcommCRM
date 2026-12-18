@@ -12,8 +12,6 @@ node_modules
 out/
 dist/
 build/
-# A rota GET /api/v1/system/build (versão do código) é código-fonte, não artefato.
-!/app/api/v1/system/build/
 .turbo/
 .vercel/
 

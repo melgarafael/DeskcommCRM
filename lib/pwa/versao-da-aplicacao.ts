@@ -25,6 +25,10 @@ const MENSAGENS_DE_PEDACO = [
   /Loading (CSS )?chunk [^\s]+ failed/i,
   /Failed to fetch dynamically imported module/i,
   /Importing a module script failed/i,
+  // Firefox: "error loading dynamically imported module".
+  /error loading dynamically imported module/i,
+  // Turbopack: "Failed to load chunk /_next/static/chunks/...".
+  /Failed to load chunk/i,
 ];
 
 /**

@@ -11,9 +11,11 @@ import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 
+import { lerCorpoComTeto } from "@/lib/api/corpo-com-teto";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
+import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { lerTelaBloqueada } from "@/lib/notifications/tela-bloqueada";
@@ -24,11 +26,24 @@ import { NOTIFY_UI_CATEGORIES } from "@/lib/notifications/prefs";
 
 export const dynamic = "force-dynamic";
 
+// Tetos de tamanho: a rota grava o que o navegador manda, e nenhum campo legítimo
+// chega perto destes valores (p256dh = 65 bytes em base64url, auth = 16 bytes,
+// endpoints dos serviços de push ficam abaixo de 1 KB).
+const MAX_ENDPOINT = 2048;
+const MAX_P256DH = 128;
+const MAX_AUTH = 64;
+// O corpo inteiro de um PUT/PATCH cabe folgado em 8 KB.
+const MAX_CORPO_BYTES = 8 * 1024;
+
 const subSchema = z.object({
-  endpoint: z.string().url().refine(ehServicoDePushConhecido, "Serviço de push não reconhecido."),
+  endpoint: z
+    .string()
+    .max(MAX_ENDPOINT)
+    .url()
+    .refine(ehServicoDePushConhecido, "Serviço de push não reconhecido."),
   keys: z.object({
-    p256dh: z.string().min(1),
-    auth: z.string().min(1),
+    p256dh: z.string().min(1).max(MAX_P256DH),
+    auth: z.string().min(1).max(MAX_AUTH),
   }),
   // Ausente = navegador de antes desta versão: grava vazio, que é "recebe todos".
   tipos_calados: z.array(z.enum(NOTIFY_UI_CATEGORIES)).max(NOTIFY_UI_CATEGORIES.length).optional(),
@@ -64,13 +79,33 @@ function recusaDoCorpo(
   });
 }
 
+// Lê o corpo com teto de bytes (o corpo é lido ANTES do schema, e o schema não
+// limita o que já foi para a memória) e interpreta o JSON.
+async function lerJson(
+  req: NextRequest,
+  t: (texto: string) => string,
+  requestId: string,
+): Promise<{ ok: true; valor: unknown } | { ok: false; response: Response }> {
+  const corpo = await lerCorpoComTeto(req, MAX_CORPO_BYTES, {
+    requestId,
+    acimaDoTeto: t("O envio passa do tamanho máximo aceito."),
+  });
+  if (!corpo.ok) return { ok: false, response: corpo.response };
+  try {
+    return { ok: true, valor: await corpo.corpo.json() };
+  } catch {
+    return { ok: false, response: fail("invalid_request", t("Body JSON inválido."), 400, { requestId }) };
+  }
+}
+
 type InscricaoAntiga = { organization_id: string; tipos_calados: string[] | null };
 
 const renovacaoSchema = z.object({
   endpoint: subSchema.shape.endpoint,
   keys: subSchema.shape.keys,
-  // Ausente = o navegador não informou a antiga: grava com a empresa da sessão.
-  endpoint_antigo: z.string().url().optional(),
+  // Ausente = o navegador não informou a antiga: vale a linha do endpoint novo,
+  // se o aparelho já estava inscrito, e só depois a empresa da sessão.
+  endpoint_antigo: z.string().max(MAX_ENDPOINT).url().optional(),
 });
 
 export async function GET(): Promise<Response> {
@@ -93,13 +128,9 @@ export async function PUT(req: NextRequest): Promise<Response> {
     return fail("unavailable", t("Web Push não configurado nesta instalação."), 503, { requestId });
   }
 
-  let raw: unknown;
-  try {
-    raw = await req.json();
-  } catch {
-    return fail("invalid_request", t("Body JSON inválido."), 400, { requestId });
-  }
-  const parsed = subSchema.safeParse(raw);
+  const lido = await lerJson(req, t, requestId);
+  if (!lido.ok) return lido.response;
+  const parsed = subSchema.safeParse(lido.valor);
   if (!parsed.success) return recusaDoCorpo(parsed.error, t, requestId);
 
   const { user, org } = authz;
@@ -148,42 +179,62 @@ export async function PATCH(req: NextRequest): Promise<Response> {
     return fail("unavailable", t("Web Push não configurado nesta instalação."), 503, { requestId });
   }
 
-  let raw: unknown;
-  try {
-    raw = await req.json();
-  } catch {
-    return fail("invalid_request", t("Body JSON inválido."), 400, { requestId });
-  }
-  const parsed = renovacaoSchema.safeParse(raw);
+  const lido = await lerJson(req, t, requestId);
+  if (!lido.ok) return lido.response;
+  const parsed = renovacaoSchema.safeParse(lido.valor);
   if (!parsed.success) return recusaDoCorpo(parsed.error, t, requestId);
 
   const { user, org } = authz;
   const { endpoint, keys, endpoint_antigo: antigo } = parsed.data;
   const supabase = await createClient();
 
-  // A antiga só vale se for DESTE usuário: o filtro por `user_id` impede herdar
-  // a empresa e os tipos calados de uma inscrição alheia.
-  let herdada: InscricaoAntiga | null = null;
-  if (antigo) {
-    const lida = await supabase
+  // Lê a linha de um endpoint DO USUÁRIO da sessão: o filtro por `user_id`
+  // impede herdar a empresa e os tipos calados de uma inscrição alheia.
+  const lerLinha = (alvo: string) =>
+    supabase
       .from("push_subscriptions" as never)
       .select("organization_id, tipos_calados")
       .eq("user_id" as never, user.id)
-      .eq("endpoint" as never, antigo)
+      .eq("endpoint" as never, alvo)
       .maybeSingle();
-    if (lida.error) {
-      if (lida.error.code === "PGRST205") {
-        return fail("unavailable", t("Web Push ainda não está no banco desta instalação."), 503, {
-          requestId,
-        });
-      }
-      return fail("internal_error", lida.error.message, 500, { requestId });
+  const recusaDoBanco = (erro: { code?: string; message: string }): Response => {
+    if (erro.code === "PGRST205") {
+      return fail("unavailable", t("Web Push ainda não está no banco desta instalação."), 503, {
+        requestId,
+      });
     }
+    // O detalhe do banco fica no log; ao cliente, só o requestId (no cabeçalho).
+    logger.error("notifications.push: consulta ao banco falhou na renovação", {
+      requestId,
+      code: erro.code,
+      error: erro.message,
+    });
+    return fail("internal_error", t("Não foi possível renovar a inscrição."), 500, { requestId });
+  };
+
+  // 1) A antiga, quando o navegador a informou e é outra.
+  let herdada: InscricaoAntiga | null = null;
+  if (antigo && antigo !== endpoint) {
+    const lida = await lerLinha(antigo);
+    if (lida.error) return recusaDoBanco(lida.error);
+    herdada = lida.data as InscricaoAntiga | null;
+  }
+  // 2) Sem antiga (ou ela não existe mais): o aparelho já pode estar inscrito
+  //    com o endpoint NOVO (a RLS e o filtro restringem ao próprio usuário), e
+  //    regravar não pode zerar a preferência dele.
+  if (!herdada) {
+    const lida = await lerLinha(endpoint);
+    if (lida.error) return recusaDoBanco(lida.error);
     herdada = lida.data as InscricaoAntiga | null;
   }
 
   const organizationId = herdada?.organization_id ?? org.orgId;
-  const tiposCalados = [...new Set(herdada?.tipos_calados ?? [])];
+  // O que vem do banco é conferido contra o vocabulário atual: valor que já
+  // saiu do enum não é regravado.
+  const vocabulario: readonly string[] = NOTIFY_UI_CATEGORIES;
+  const tiposCalados = [
+    ...new Set((herdada?.tipos_calados ?? []).filter((tipo) => vocabulario.includes(tipo))),
+  ];
   const { error } = await supabase.from("push_subscriptions" as never).upsert(
     {
       organization_id: organizationId,
@@ -196,23 +247,23 @@ export async function PATCH(req: NextRequest): Promise<Response> {
     } as never,
     { onConflict: "endpoint" },
   );
-  if (error) {
-    if (error.code === "PGRST205") {
-      return fail("unavailable", t("Web Push ainda não está no banco desta instalação."), 503, {
-        requestId,
-      });
-    }
-    return fail("internal_error", error.message, 500, { requestId });
-  }
+  if (error) return recusaDoBanco(error);
 
   if (antigo && antigo !== endpoint) {
     // A nova já está gravada: se a antiga sobrar, morre no primeiro envio que
     // o serviço de push recusar (404/410). Não derruba a renovação.
-    await supabase
+    const apagada = await supabase
       .from("push_subscriptions" as never)
       .delete()
       .eq("endpoint" as never, antigo)
       .eq("user_id" as never, user.id);
+    if (apagada.error) {
+      logger.warn("notifications.push: não apagou a inscrição antiga", {
+        requestId,
+        code: apagada.error.code,
+        error: apagada.error.message,
+      });
+    }
   }
 
   void audit({

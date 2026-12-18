@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
 import { AvisoFechavel } from "@/components/ui/AvisoFechavel";
+import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
 import { ehErroDeChunk, ehVersaoDeRelease, haVersaoNova } from "@/lib/pwa/versao-da-aplicacao";
@@ -43,7 +44,8 @@ export function FaixaDeVersaoNova({ versaoCarregada }: { versaoCarregada: string
     // Erro, 401 e 5xx são "sem notícia": a próxima rodada tenta de novo.
     retry: false,
     queryFn: async () =>
-      (await apiClient.get<{ data: { version: string } }>("/api/v1/system/build")).data.version,
+      (await apiClient.get<{ data: { version: string } }>("/api/v1/system/versao-em-execucao")).data
+        .version,
   });
 
   // Erro de pedaço = o código carregado ficou para trás. Só força uma consulta
@@ -95,13 +97,16 @@ export function FaixaDeVersaoNova({ versaoCarregada }: { versaoCarregada: string
           "Nova versão do sistema disponível. Recarregue a página quando terminar o que está fazendo.",
         )}
       </span>
-      <button
+      <Button
         type="button"
+        variant="outline"
+        size="sm"
         onClick={() => window.location.reload()}
-        className="rounded-md border border-current px-3 py-1 font-medium hover:bg-black/5 dark:hover:bg-white/10"
+        // 44px de alvo no celular (`min-h-11 lg:min-h-0`); as cores seguem a faixa, não o tema do botão.
+        className="min-h-11 border-current text-inherit hover:border-current hover:bg-black/5 hover:text-inherit lg:min-h-0 dark:hover:bg-white/10"
       >
         {t("Recarregar")}
-      </button>
+      </Button>
     </AvisoFechavel>
   );
 }

@@ -1,0 +1,43 @@
+/**
+ * GET /api/v1/system/versao-em-execucao — a versão do código que o servidor roda AGORA.
+ *
+ * A aba aberta compara com a versão com que carregou e avisa quando mudou
+ * (`components/app/FaixaDeVersaoNova.tsx`, ADR-0006 D7). Por isso é uma rota à
+ * parte de `/system/version`: aquela abre o banco e entrega o estado da
+ * atualização só ao dono do servidor; esta responde a qualquer sessão, com o
+ * dado que já está dentro da imagem.
+ *
+ * Exige sessão (não é pública), mas só a sessão: confere o JWT com
+ * `auth.getUser()` (uma ida ao serviço de autenticação) e não carrega perfil,
+ * empresa nem papel, como `loadAuthUser` faria. Roda a cada 5 minutos por aba
+ * aberta, então o custo por chamada importa. Nunca fica em cache: uma resposta
+ * guardada seria justamente a versão velha que a pergunta quer descobrir, e o
+ * 401 também não é guardado para não sobrar recusa velha depois do login.
+ */
+import { randomUUID } from "node:crypto";
+
+import { fail, ok } from "@/lib/api/wrappers";
+import { createClient } from "@/lib/supabase/server";
+
+export const dynamic = "force-dynamic";
+
+const SEM_CACHE = { "Cache-Control": "private, no-store" } as const;
+
+export async function GET(): Promise<Response> {
+  const requestId = randomUUID();
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error,
+  } = await supabase.auth.getUser();
+  if (error || !user) {
+    return fail("unauthenticated", "Faça login para continuar.", 401, {
+      requestId,
+      headers: SEM_CACHE,
+    });
+  }
+  return ok(
+    { version: process.env.APP_VERSION || "desconhecido" },
+    { requestId, headers: SEM_CACHE },
+  );
+}

@@ -48,6 +48,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -64,9 +65,13 @@ describe("faixa de versão nova", () => {
     noServidor("1.2.4");
     montar("1.2.3");
     expect(await screen.findByRole("status")).toHaveTextContent(FRASE);
-    expect(screen.getByRole("button", { name: "Recarregar" })).toBeInTheDocument();
+    const botao = screen.getByRole("button", { name: "Recarregar" });
+    // Botão do projeto: alvo de 44 px no celular e anel de foco visível.
+    expect(botao.className).toContain("min-h-11");
+    expect(botao.className).toContain("lg:min-h-0");
+    expect(botao.className).toContain("focus-visible:ring-2");
     await waitFor(() => expect(atualizarSw).toHaveBeenCalledTimes(1));
-    expect(consulta).toHaveBeenCalledWith("/api/v1/system/build");
+    expect(consulta).toHaveBeenCalledWith("/api/v1/system/versao-em-execucao");
   });
 
   it("volta de versão (rollback) também avisa", async () => {
@@ -90,13 +95,38 @@ describe("faixa de versão nova", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
-  it("erro na consulta (401, 5xx, rede): sem notícia, sem faixa e sem tentar de novo na hora", async () => {
+  it("erro na consulta (401, 5xx, rede): sem notícia, sem faixa e sem tentar de novo", async () => {
+    // Timers falsos: o `retry` padrão do React Query esperaria 1 s, 2 s... antes
+    // de repetir. Com `retry: false`, 5 s depois ainda há UMA consulta só.
+    vi.useFakeTimers();
     consulta.mockRejectedValue(new Error("503"));
     montar("1.2.3");
-    await waitFor(() => expect(consulta).toHaveBeenCalledTimes(1));
-    await act(async () => {});
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
     expect(screen.queryByRole("status")).toBeNull();
     expect(consulta).toHaveBeenCalledTimes(1);
+  });
+
+  it("ao voltar o foco da janela com a consulta já velha (mais de 60 s), consulta de novo", async () => {
+    vi.useFakeTimers();
+    noServidor("1.2.3");
+    montar("1.2.3");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(consulta).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(61_000);
+    });
+    // Ainda dentro do intervalo de 5 min: nada consultou por conta própria.
+    expect(consulta).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      window.dispatchEvent(new Event("visibilitychange"));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(consulta).toHaveBeenCalledTimes(2);
   });
 
   it("a versão carregada trava na primeira renderização: a prop nova NÃO cancela o aviso", async () => {
@@ -156,6 +186,59 @@ describe("faixa de versão nova", () => {
       agora += 31_000;
       chunkQueFalhou();
       await waitFor(() => expect(consulta).toHaveBeenCalledTimes(3));
+    });
+
+    it("o evento `error` (script que falhou ao carregar) também força a consulta", async () => {
+      noServidor("1.2.3");
+      montar("1.2.3");
+      await waitFor(() => expect(consulta).toHaveBeenCalledTimes(1));
+      const erro = new Error("Failed to load chunk /_next/static/chunks/a.js");
+      act(() => {
+        window.dispatchEvent(new ErrorEvent("error", { error: erro, message: erro.message }));
+      });
+      await waitFor(() => expect(consulta).toHaveBeenCalledTimes(2));
+    });
+
+    it("o evento `error` sem objeto de erro usa a mensagem", async () => {
+      noServidor("1.2.3");
+      montar("1.2.3");
+      await waitFor(() => expect(consulta).toHaveBeenCalledTimes(1));
+      act(() => {
+        window.dispatchEvent(new ErrorEvent("error", { message: "Loading chunk 9 failed." }));
+      });
+      await waitFor(() => expect(consulta).toHaveBeenCalledTimes(2));
+    });
+
+    it("ao desmontar, tira os dois ouvintes (nada consulta depois)", async () => {
+      const adicionados: string[] = [];
+      const removidos: string[] = [];
+      const adicionar = window.addEventListener.bind(window);
+      const remover = window.removeEventListener.bind(window);
+      vi.spyOn(window, "addEventListener").mockImplementation(((
+        tipo: string,
+        ...resto: never[]
+      ) => {
+        adicionados.push(tipo);
+        return (adicionar as (t: string, ...r: never[]) => void)(tipo, ...resto);
+      }) as never);
+      vi.spyOn(window, "removeEventListener").mockImplementation(((
+        tipo: string,
+        ...resto: never[]
+      ) => {
+        removidos.push(tipo);
+        return (remover as (t: string, ...r: never[]) => void)(tipo, ...resto);
+      }) as never);
+      noServidor("1.2.3");
+      const { unmount } = montar("1.2.3");
+      await waitFor(() => expect(consulta).toHaveBeenCalledTimes(1));
+      expect(adicionados).toEqual(expect.arrayContaining(["unhandledrejection", "error"]));
+
+      unmount();
+      expect(removidos).toEqual(expect.arrayContaining(["unhandledrejection", "error"]));
+      chunkQueFalhou();
+      window.dispatchEvent(new ErrorEvent("error", { message: "Loading chunk 9 failed." }));
+      await act(async () => {});
+      expect(consulta).toHaveBeenCalledTimes(1);
     });
 
     it("não deixa de propagar o erro (sem preventDefault)", async () => {

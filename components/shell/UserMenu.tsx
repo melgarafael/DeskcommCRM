@@ -159,7 +159,7 @@ export function UserMenu() {
             <DropdownMenuItem
               data-testid="instalar-aplicativo-no-menu"
               onClick={() => {
-                if (convite === "pedido") void pedirInstalacao();
+                if (convite === "pedido") void pedirInstalacao().catch(() => undefined);
                 else router.push("/app/settings/aplicativo");
               }}
             >

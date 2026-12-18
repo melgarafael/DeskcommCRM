@@ -59,6 +59,12 @@ describe("ehErroDeChunk", () => {
       ehErroDeChunk(new TypeError("Failed to fetch dynamically imported module: https://x/a.js")),
     ).toBe(true);
     expect(ehErroDeChunk(new TypeError("Importing a module script failed."))).toBe(true);
+    // Firefox
+    expect(
+      ehErroDeChunk(new TypeError("error loading dynamically imported module: https://x/a.js")),
+    ).toBe(true);
+    // Turbopack
+    expect(ehErroDeChunk(new Error("Failed to load chunk /_next/static/chunks/a.js"))).toBe(true);
   });
 
   it("não confunde com outros erros nem com valores que não são erro", () => {

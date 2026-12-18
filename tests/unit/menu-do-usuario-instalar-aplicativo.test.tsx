@@ -66,6 +66,15 @@ describe("item Instalar o aplicativo no menu do usuário", () => {
     expect(estado.push).not.toHaveBeenCalled();
   });
 
+  it("pedido que o navegador recusa (prompt rejeitado): sem erro solto e sem navegar", async () => {
+    estado.convite = "pedido";
+    estado.pedirInstalacao.mockRejectedValueOnce(new Error("InvalidStateError"));
+    const user = await abrirOMenu();
+    await user.click(await screen.findByTestId("instalar-aplicativo-no-menu"));
+    expect(estado.pedirInstalacao).toHaveBeenCalledTimes(1);
+    expect(estado.push).not.toHaveBeenCalled();
+  });
+
   it("no iPhone, o clique leva à tela do passo a passo", async () => {
     estado.convite = "passos";
     const user = await abrirOMenu();

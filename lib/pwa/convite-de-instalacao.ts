@@ -2,35 +2,9 @@
 
 import { useEffect, useState } from "react";
 
-import { ensureNotifyServiceWorker } from "@/lib/notifications/service_worker";
-import { estadoDoApp, type AmbienteDoAparelho, type EstadoDoApp } from "./estado-da-instalacao";
+import { lerAparelho, type Aparelho } from "./aparelho";
+import { estadoDoApp, type EstadoDoApp } from "./estado-da-instalacao";
 import { usePedidoDeInstalacao } from "./pedido-de-instalacao";
-
-export type Aparelho = Omit<AmbienteDoAparelho, "temPedido">;
-
-interface NavegadorComExtras {
-  readonly standalone?: boolean;
-  readonly userAgentData?: { readonly mobile?: boolean };
-}
-
-/** Lido depois de montar: o servidor não conhece aparelho, navegador nem endereço. */
-export async function lerAparelho(): Promise<Aparelho> {
-  const seguro = window.isSecureContext;
-  // Registrar é também a prova: https com certificado não reconhecido recusa.
-  const registro = seguro ? await ensureNotifyServiceWorker() : null;
-  const extras = navigator as Navigator & NavegadorComExtras;
-  return {
-    seguro,
-    swOk: registro !== null,
-    standalone:
-      window.matchMedia("(display-mode: standalone)").matches || extras.standalone === true,
-    ua: navigator.userAgent,
-    plataforma: navigator.platform,
-    toques: navigator.maxTouchPoints,
-    celularPelaDica: extras.userAgentData?.mobile === true,
-    dedo: window.matchMedia("(pointer: coarse)").matches,
-  };
-}
 
 /**
  * O que o item "Instalar o aplicativo" do menu do usuário faz (ADR-0006, F5):
@@ -44,8 +18,7 @@ export async function lerAparelho(): Promise<Aparelho> {
  */
 export type ModoDoConvite = "pedido" | "passos" | null;
 
-export function modoDoConvite(estado: EstadoDoApp | null, instaladoAgora: boolean): ModoDoConvite {
-  if (instaladoAgora) return null;
+export function modoDoConvite(estado: EstadoDoApp | null): ModoDoConvite {
   switch (estado) {
     case "android-botao":
       return "pedido";
@@ -61,7 +34,6 @@ export function modoDoConvite(estado: EstadoDoApp | null, instaladoAgora: boolea
 export function useConviteDeInstalacao(): ModoDoConvite {
   const temPedido = usePedidoDeInstalacao();
   const [aparelho, setAparelho] = useState<Aparelho | null>(null);
-  const [instaladoAgora, setInstaladoAgora] = useState(false);
 
   useEffect(() => {
     let vivo = true;
@@ -71,14 +43,12 @@ export function useConviteDeInstalacao(): ModoDoConvite {
         if (vivo) setAparelho(lido);
       })
       .catch(() => undefined);
-    // Instalou por aqui ou pelo menu do navegador: o item some na hora.
-    const aoInstalar = () => setInstaladoAgora(true);
-    window.addEventListener("appinstalled", aoInstalar);
+    // Instalou por aqui ou pelo menu do navegador: `pedido-de-instalacao.ts` zera
+    // o pedido no `appinstalled`, o estado deixa de ser `android-botao` e o item some.
     return () => {
       vivo = false;
-      window.removeEventListener("appinstalled", aoInstalar);
     };
   }, []);
 
-  return modoDoConvite(aparelho ? estadoDoApp({ ...aparelho, temPedido }) : null, instaladoAgora);
+  return modoDoConvite(aparelho ? estadoDoApp({ ...aparelho, temPedido }) : null);
 }

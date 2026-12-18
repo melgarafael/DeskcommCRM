@@ -6,7 +6,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useT } from "@/hooks/i18n/useT";
-import { lerAparelho, type Aparelho } from "@/lib/pwa/convite-de-instalacao";
+import { lerAparelho, type Aparelho } from "@/lib/pwa/aparelho";
 import { estadoDoApp } from "@/lib/pwa/estado-da-instalacao";
 import { pedirInstalacao, usePedidoDeInstalacao } from "@/lib/pwa/pedido-de-instalacao";
 
@@ -25,9 +25,12 @@ export function AplicativoNoCelular() {
 
   useEffect(() => {
     let vivo = true;
-    void lerAparelho().then((lido) => {
-      if (vivo) setAparelho(lido);
-    });
+    // Aparelho ilegível (sem matchMedia, por exemplo): a tela fica em branco, sem erro solto.
+    void lerAparelho()
+      .then((lido) => {
+        if (vivo) setAparelho(lido);
+      })
+      .catch(() => undefined);
     return () => {
       vivo = false;
     };

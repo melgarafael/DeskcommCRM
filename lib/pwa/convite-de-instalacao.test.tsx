@@ -25,16 +25,11 @@ describe("modoDoConvite", () => {
   };
 
   it.each(Object.entries(todos))("%s -> %s", (estado, esperado) => {
-    expect(modoDoConvite(estado as EstadoDoApp, false)).toBe(esperado);
+    expect(modoDoConvite(estado as EstadoDoApp)).toBe(esperado);
   });
 
   it("sem aparelho lido ainda: sem convite", () => {
-    expect(modoDoConvite(null, false)).toBeNull();
-  });
-
-  it("depois de appinstalled some, mesmo num estado que convidaria", () => {
-    expect(modoDoConvite("android-botao", true)).toBeNull();
-    expect(modoDoConvite("iphone", true)).toBeNull();
+    expect(modoDoConvite(null)).toBeNull();
   });
 });
 
