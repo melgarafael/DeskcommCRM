@@ -23157,8 +23157,6 @@ export const DICIONARIO: Traducoes = {
     es: "El navegador rechazó crear la inscripción de Push de este dispositivo, así que los avisos no van a llegar: el interruptor volvió a quedar desactivado.",
   },
   // ─── app no celular (ADR-0006, F1; app/app/settings/aplicativo/_client.tsx) ───
-  "App no celular": { es: "App en el celular" },
-  "Instale o sistema na tela de início do celular e receba os avisos.": { es: "Instala el sistema en la pantalla de inicio del celular y recibe los avisos." },
   "Receber no celular: instalar o app": { es: "Recibir en el celular: instalar la app" },
   "Ligar os avisos em Notificações": { es: "Activar los avisos en Notificaciones" },
   "Esta instalação não tem app no celular.": { es: "Esta instalación no tiene app en el celular." },
@@ -23181,7 +23179,6 @@ export const DICIONARIO: Traducoes = {
   "Depois, abra pelo ícone novo e ligue os avisos em Notificações.": { es: "Después, abre desde el ícono nuevo y activa los avisos en Notificaciones." },
   "Não achou a opção? Se o link foi aberto por outro aplicativo (como o WhatsApp), toque em Abrir no Safari e repita.": { es: "¿No encontraste la opción? Si el enlace se abrió desde otra aplicación (como WhatsApp), toca Abrir en Safari y repite." },
   "Não achou a opção? Se o link foi aberto por outro aplicativo (como o WhatsApp), toque no menu (⋮), escolha Abrir no Chrome e repita.": { es: "¿No encontraste la opción? Si el enlace se abrió desde otra aplicación (como WhatsApp), toca el menú (⋮), elige Abrir en Chrome y repite." },
-  "Abra este endereço no celular. No computador, Chrome e Edge instalam pelo ícone na barra de endereço.": { es: "Abre esta dirección en el celular. En la computadora, Chrome y Edge instalan desde el ícono en la barra de direcciones." },
   // Prospecção: estratégia, problemas e motivo do score na tela (#2711).
   "o site responde com erro ({codigo})": { es: "el sitio responde con error ({codigo})" },
   "feito em construtor pronto ({nome}) — mesma cara de milhares de outros": { es: "hecho con un constructor de sitios ({nome}) — la misma cara que miles de otros" },
@@ -26075,6 +26072,11 @@ export const DICIONARIO: Traducoes = {
   "O agente só responde dentro da janela de resposta do número. Ela herda a janela de disparo (7h às 22h); para atender à noite ou no fim de semana, ajuste Conexões → Janela de resposta (horário local) para 0 e 24.": {
     es: "El agente solo responde dentro de la ventana de respuesta del número. Esta hereda la ventana de envío (7h a 22h); para atender de noche o el fin de semana, ajusta Conexiones → Ventana de respuesta (horario local) a 0 y 24.",
   },
+  "Nova versão do sistema disponível. Recarregue a página quando terminar o que está fazendo.": { es: "Nueva versión del sistema disponible. Recarga la página cuando termines lo que estás haciendo." },
+  "Instalar o aplicativo": { es: "Instalar la aplicación" },
+  "Não foi possível renovar a inscrição.": { es: "No se pudo renovar la suscripción." },
+  "Instale o sistema como aplicativo, no celular ou no computador, e receba os avisos.": { es: "Instala el sistema como aplicación, en el celular o en la computadora, y recibe los avisos." },
+  "No computador, o Chrome e o Edge instalam pelo ícone na barra de endereço. No celular, abra este endereço no Chrome (Android) ou no Safari (iPhone).": { es: "En la computadora, Chrome y Edge instalan desde el ícono en la barra de direcciones. En el celular, abre esta dirección en Chrome (Android) o en Safari (iPhone)." },
 };
 
 /**

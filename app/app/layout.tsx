@@ -39,6 +39,7 @@ import {
 } from "@/components/app/ImpersonateBanner";
 import { ConexaoCaidaBanner } from "@/components/app/ConexaoCaidaBanner";
 import { SaldoDaIaBanner } from "@/components/app/SaldoDaIaBanner";
+import { FaixaDeVersaoNova } from "@/components/app/FaixaDeVersaoNova";
 import { FaixaDaCobranca } from "@/components/cobranca/FaixaDaCobranca";
 import { FaixasDeCima } from "@/components/shell/FaixasDeCima";
 import { faixaDaCobranca, type FaixaDaCobranca as Faixa } from "@/lib/cobranca/faixa";
@@ -447,6 +448,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <ConexaoCaidaBanner caidas={conexoesCaidas} />
           <SaldoDaIaBanner />
           {faixa !== null && <FaixaDaCobranca faixa={faixa} fuso={orgFuso} />}
+          {/* Sempre a ÚLTIMA: não disputa o topo com os avisos de cobrança e de conexão. */}
+          <FaixaDeVersaoNova versaoCarregada={process.env.APP_VERSION ?? ""} />
         </FaixasDeCima>
         {needsMfaGate ? (
           // Gate always mounted for MFA-required roles; it latches the blocking
