@@ -131,7 +131,7 @@ manda, e tocar no aviso para cair na conversa.
 
 ## Adendo F5 — o app instalado se mantém em dia (2026-12-18)
 
-Status do adendo: proposto no PR da #6612; vale quando o mantenedor aceitar.
+Status do adendo: aceito — decisão do mantenedor, doc 560 (18/12/2026).
 
 Contexto: com a PWA no ar (F0 a F4), a issue #6612 apontou quatro lacunas: quem deixa o
 aplicativo instalado por dias não sabe que o servidor mudou de versão, perde os avisos quando
