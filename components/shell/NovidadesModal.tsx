@@ -150,9 +150,10 @@ export function NovidadesModal({
               <Link
                 href={item.tela}
                 onClick={() => setAberto(false)}
-                className="w-fit text-sm font-medium text-primary underline-offset-4 hover:underline"
+                // `min-h-11 lg:min-h-0`: 44 px de alvo de toque no celular, como os campos.
+                className="inline-flex min-h-11 w-fit items-center text-sm font-medium text-primary underline-offset-4 hover:underline lg:min-h-0"
               >
-                {t("Abrir {tela}").replace("{tela}", t(item.rotulo))}
+                {t("Abrir {tela}").replace("{tela}", () => t(item.rotulo))}
               </Link>
             </li>
           ))}
