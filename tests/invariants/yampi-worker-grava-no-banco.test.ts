@@ -528,3 +528,28 @@ it("anonimização durante o update que liga o contato: conferência depois da e
   expect(await gatilhosDePedido()).toBe(gatilhosAntes);
   expect(await pedidoYampi("9552")).toEqual([SUPRIMIDO]);
 });
+
+it("pagamento recusado sem id de cliente, de pedido ligado a contato anonimizado: nada renasce", async () => {
+  const { contato } = await pessoaComPedido(9651, "+5511922223333", "pessoa.9651@exemplo.com");
+  await anonimizar(contato);
+  await pool.query(
+    "update orders set contact_id = $2, is_anonymized = false where organization_id = $1 and external_provider = 'yampi' and external_id = '9651'",
+    [ORG, contato],
+  );
+  const recusadosAntes = await gatilhos("order.payment_refused");
+  const res = await processYampiEvent(
+    await aviso("transaction.payment.refused", "yampi.transaction_payment_refused", {
+      event: "transaction.payment.refused",
+      resource: {
+        id: 9652,
+        order_id: 9651,
+        amount: 10,
+        error_message: "Recusado",
+        customer: { data: { name: "Pessoa 9651", email: "pessoa.9651@exemplo.com", phone: { full_number: "5511922223333" } } },
+      },
+    }),
+  );
+  expect(res).toMatchObject({ status: "ok", detail: "pagamento_recusado_titular_anonimizado" });
+  expect(await fichasCom("+5511922223333", "pessoa.9651@exemplo.com")).toEqual([]);
+  expect(await gatilhos("order.payment_refused")).toBe(recusadosAntes);
+});
