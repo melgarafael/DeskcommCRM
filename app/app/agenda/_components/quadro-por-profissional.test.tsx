@@ -299,7 +299,7 @@ it("o painel aberto pelo histórico orienta para o Feegow sem consultar vagas lo
   };
   montar({ agendamentos: [consultaFicticia], podeMarcar: false, agendaExterna: "feegow" });
 
-  await userEvent.click(screen.getByRole("button", { name: "Remarcar", exact: true }));
+  await userEvent.click(screen.getByRole("button", { name: "Remarcar" }));
 
   const painel = screen.getByRole("dialog");
   expect(painel).toHaveTextContent("Os horários desta clínica ficam no Feegow.");
