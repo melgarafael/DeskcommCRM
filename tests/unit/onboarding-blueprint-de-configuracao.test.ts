@@ -92,6 +92,8 @@ import {
   validarBlueprint,
 } from "@/lib/onboarding/blueprint-de-configuracao";
 import { PASSOS, resumoDoOnboarding } from "@/lib/onboarding/passos";
+import { traduzir } from "@/lib/i18n/dicionario";
+import { readFileSync } from "node:fs";
 
 /** Construtor de consulta no formato do PostgREST, só para `organizations`. */
 function adminFalso() {
@@ -343,11 +345,22 @@ describe("aplicar o blueprint aprovado", () => {
     mundo.rpcResposta = { data: { aplicado: false, importadas: 0 }, error: null };
     const resposta = await chamarSemRedirect(formulario(blueprintAprovado()));
     expect(resposta).toMatchObject({ ok: false });
-    if (resposta && !resposta.ok) expect(resposta.erro).toContain("já tem respostas rápidas");
+    if (resposta && !resposta.ok) {
+      expect(resposta.erro).toContain("já tem respostas rápidas");
+      // A recusa é o aviso que a pessoa lê. Sem a frase no catálogo, a tela em
+      // inglês ou espanhol mostra esse aviso em português.
+      expect(traduzir(resposta.erro, "en")).not.toBe(resposta.erro);
+      expect(traduzir(resposta.erro, "es")).not.toBe(resposta.erro);
+    }
     expect(mundo.rpcChamadas).toHaveLength(1);
     expect(audit).not.toHaveBeenCalled();
     expect(mundo.escritas).toHaveLength(0);
     expect(mundo.redirects).toHaveLength(0);
+  });
+
+  it("a tela passa o aviso da action pelo tradutor antes de mostrar", () => {
+    const tela = readFileSync("app/onboarding/configuracao/_client.tsx", "utf-8");
+    expect(tela).toContain("toast.error(t(res.erro))");
   });
 
   it("devolve o erro da RPC sem gravar estado nem auditoria de aplicação", async () => {

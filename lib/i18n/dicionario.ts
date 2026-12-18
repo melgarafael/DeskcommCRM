@@ -11680,6 +11680,9 @@ export const DICIONARIO: Traducoes = {
     es: "Dale un título y un texto a cada respuesta.",
   },
   "Aplicar estas respostas": { es: "Aplicar estas respuestas" },
+  "Esta empresa já tem respostas rápidas compartilhadas. A configuração pronta só é aplicada quando não há nenhuma, para não substituir o que já existe.": {
+    es: "Esta empresa ya tiene respuestas rápidas compartidas. La configuración lista solo se aplica cuando no hay ninguna, para no reemplazar lo que ya existe.",
+  },
 
   // ─── Onboarding: "O que mais tem aqui" (lib/onboarding/o-que-mais-existe.ts) ───
   "As conversas": { es: "Las conversaciones" },

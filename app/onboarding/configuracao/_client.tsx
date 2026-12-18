@@ -202,7 +202,7 @@ export function BlueprintClient({ inicial }: { inicial: BlueprintDeConfiguracao 
                 fd.set("blueprint", JSON.stringify({ id: escolhido, respostas }));
                 const res = await aplicarBlueprintDeConfiguracao(fd);
                 // Sucesso redireciona no servidor; só o desfecho ruim volta.
-                if (res && !res.ok) toast.error(res.erro);
+                if (res && !res.ok) toast.error(t(res.erro));
               })
             }
           >
