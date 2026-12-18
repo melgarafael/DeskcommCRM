@@ -6,6 +6,7 @@ import type { Json } from "@/lib/database.types";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
+import { roleAtLeast } from "@/lib/auth/types";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { requireSupportWrite } from "@/lib/impersonate/support";
@@ -66,21 +67,39 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
   // N4 — preço ATUAL do catálogo junto do item, para o editor detectar drift.
   // Uma consulta em lote (não N): item manual (product_id nulo) nunca participa;
   // produto apagado desde então contribui com null, sem quebrar.
+  //
+  // Custo do catálogo vem na MESMA consulta, para a margem do editor — mas só
+  // para quem já vê custo na tela de Produtos: o campo de custo mora no
+  // formulário de gestor+ (`podeEditar` em app/app/products/page.tsx). Token de
+  // servidor não recebe a chave: a rota de produtos exige token admin para
+  // devolver custo, e esta aceita qualquer token de leitura. Produto em outra
+  // moeda conta como custo desconhecido (D11 — nunca converte).
+  const podeVerCusto = authz.via === "session" && roleAtLeast(authz.papelDaSessao, "manager");
   const idsDeProduto = [...new Set((itens ?? []).map((it) => it.product_id).filter((pid): pid is string => pid !== null))];
   const precoAtualPorProduto = new Map<string, number>();
+  const custoPorProduto = new Map<string, number | null>();
   if (idsDeProduto.length > 0) {
     const { data: produtos } = await supabase
       .from("catalog_products")
-      .select("id, preco_cents")
+      .select(podeVerCusto ? "id, preco_cents, custo_cents, moeda" : "id, preco_cents")
       .eq("organization_id", authz.organizationId)
       .in("id", idsDeProduto);
-    for (const p of (produtos ?? []) as Array<{ id: string; preco_cents: number }>) {
+    for (const p of (produtos ?? []) as unknown as Array<{
+      id: string;
+      preco_cents: number;
+      custo_cents?: number | null;
+      moeda?: string;
+    }>) {
       precoAtualPorProduto.set(p.id, p.preco_cents);
+      if (podeVerCusto) custoPorProduto.set(p.id, p.moeda === proposta.moeda ? (p.custo_cents ?? null) : null);
     }
   }
   const itensComDrift = (itens ?? []).map((it) => ({
     ...it,
     preco_catalogo_atual_cents: it.product_id ? (precoAtualPorProduto.get(it.product_id) ?? null) : null,
+    ...(podeVerCusto
+      ? { custo_catalogo_cents: it.product_id ? (custoPorProduto.get(it.product_id) ?? null) : null }
+      : {}),
   }));
 
   return ok({ ...proposta, itens: itensComDrift }, { requestId });
