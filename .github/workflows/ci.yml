@@ -864,8 +864,20 @@ jobs:
         # O token é só para `gh release view`: o test:db confere o update.sh da
         # última release publicada (issue #1909), e a API anônima tem teto de 60
         # consultas/hora por IP — o executor próprio é um IP só.
+        #
+        # UM CONTAINER POR WORKER (`TEST_DB_WORKERS`, #6010/#6014). Em série este
+        # passo levava 45–48 min no runner próprio (8 runs da main) e 33–51 min
+        # no ubuntu-latest (12 pernas de PR), medidos em 10–18/12/2026.
+        # ubuntu-latest, 4: a VM é só do job (4 vCPU, 16 GB); MEDIDO fora do CI
+        #   numa máquina de 4 núcleos, 2.736 s → 972 s (a issue).
+        # runner próprio, 2: a vps-devops tem 4 vCPU e 12 GB sem swap para DOIS
+        #   jobs ao mesmo tempo, mais os agentes. MEDIDO em 18/12 com as duas
+        #   majors em série: ~47% de CPU ociosa e 8,5 GB disponíveis; cada worker
+        #   custa ~450 MB (node ~270 + Postgres ~180). 2 × 2 workers = 4 vCPU.
+        #   O tempo com 2 é PREVISÃO; o deste número é o do PR que o ligou.
         env:
           GH_TOKEN: ${{ github.token }}
+          TEST_DB_WORKERS: ${{ runner.environment == 'self-hosted' && '2' || '4' }}
         run: pnpm test:db
 
       # O `update.sh` do cliente roda sobre um banco COM DADOS, e nenhum gate
@@ -880,7 +892,8 @@ jobs:
       # No runner próprio o que sobra fica no disco e na RAM para o próximo job.
       # O trap dos scripts cobre a saída normal; job cancelado ou cortado por
       # relógio pode matar o shell antes dele. Os dois scripts rotulam o
-      # contêiner com `deskcomm.worktree=<checkout>`, e o checkout é deste
+      # contêiner com `deskcomm.worktree=<checkout>` (com `TEST_DB_WORKERS`,
+      # os N contêineres levam o mesmo label), e o checkout é deste
       # runner (cada runner roda um job por vez): o filtro não alcança o
       # contêiner vivo do outro runner.
       - name: Remover contêineres de banco deste job (só no runner próprio)
