@@ -1,14 +1,18 @@
 "use client";
+import { NativeSelect } from "@/components/ui/native-select";
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { randomId } from "@/lib/random-id";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import { Paginacao } from "@/components/ui/paginacao";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Card } from "@/components/ui/card";
+import { Field, FieldRow, InputAction } from "@/components/ui/field";
+import { CheckboxField } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
@@ -405,6 +409,10 @@ export function ProspectingClient() {
   const [createdAgents, setCreatedAgents] = useState<{ id: string; name: string }[]>([]);
   // As desmarcadas ficam escondidas por padrão; este botão só decide se aparecem.
   const [mostrarDesmarcadas, setMostrarDesmarcadas] = useState(false);
+  // A lista de empresas da campanha vem inteira; a página é um recorte na tela.
+  // A seleção do cabeçalho continua valendo para TODAS as empresas, não só a página.
+  const [paginaDaLista, setPaginaDaLista] = useState(1);
+  const [tamanhoDaLista, setTamanhoDaLista] = useState(20);
   // Filtros da lista (`filtros-da-lista.ts`): só escondem da vista, não mudam a fila.
   const [filtros, setFiltros] = useState<ReadonlySet<FiltroDaLista>>(new Set());
   // #4359: a lista principal esconde as arquivadas; este interruptor as traz de
@@ -1046,6 +1054,21 @@ export function ProspectingClient() {
     so_rede_social: t("Só rede social"),
     com_email: t("Com e-mail"),
   };
+
+  // Trocar de campanha ou de recorte volta à página 1; a lista que encolhe
+  // (uma desmarcada sumiu) cai na última página que ainda existe.
+  const chaveDaLista = `${campaign?.id ?? ""}|${mostrarDesmarcadas}|${tamanhoDaLista}|${[...filtros].sort().join(",")}`;
+  const [chaveDaListaVista, setChaveDaListaVista] = useState(chaveDaLista);
+  if (chaveDaListaVista !== chaveDaLista) {
+    setChaveDaListaVista(chaveDaLista);
+    setPaginaDaLista(1);
+  }
+  const paginasDaLista = Math.max(1, Math.ceil(visiveis.length / tamanhoDaLista));
+  const paginaVistaDaLista = Math.min(paginaDaLista, paginasDaLista);
+  const visiveisDaPagina = visiveis.slice(
+    (paginaVistaDaLista - 1) * tamanhoDaLista,
+    paginaVistaDaLista * tamanhoDaLista,
+  );
   async function setSelection(candidateIds: string[], selected: boolean) {
     if (!campaign) return;
     await perform(
@@ -1118,7 +1141,6 @@ export function ProspectingClient() {
       {(settings || data?.configured === false) && (
         <Card className="p-5">
           <form
-            className="flex flex-col gap-3 sm:flex-row sm:items-end"
             onSubmit={async (e) => {
               e.preventDefault();
               if (
@@ -1129,8 +1151,15 @@ export function ProspectingClient() {
               }
             }}
           >
-            <div className="flex-1">
-              <Label htmlFor="prospecting-key">{t("Chave da Apify")}</Label>
+            <InputAction
+              label={t("Chave da Apify")}
+              description={t("A chave fica cifrada no servidor. Cada busca tem seu próprio limite de gasto.")}
+              action={
+                <Button disabled={busy || !key} type="submit">
+                  {t("Salvar chave")}
+                </Button>
+              }
+            >
               <Input
                 id="prospecting-key"
                 type="password"
@@ -1139,15 +1168,8 @@ export function ProspectingClient() {
                 onChange={(e) => setKey(e.target.value)}
                 required
                 minLength={10}
-                className="mt-2"
               />
-              <p className="mt-2 text-xs text-muted-foreground">
-                {t("A chave fica cifrada no servidor. Cada busca tem seu próprio limite de gasto.")}
-              </p>
-            </div>
-            <Button disabled={busy || !key} type="submit">
-              {t("Salvar chave")}
-            </Button>
+            </InputAction>
           </form>
         </Card>
       )}
@@ -1338,7 +1360,7 @@ export function ProspectingClient() {
             <div
               role="tablist"
               aria-label={t("Como trazer as empresas")}
-              className="mt-3 flex gap-1 rounded-lg bg-muted p-1 text-sm"
+              className="mt-3 grid grid-cols-2 gap-1 rounded-lg bg-muted p-1 text-sm"
             >
               {(
                 [
@@ -1354,7 +1376,7 @@ export function ProspectingClient() {
                   aria-selected={aba === id}
                   aria-controls={`prospecting-painel-${id}`}
                   onClick={() => setAba(id)}
-                  className={`flex-1 rounded-md px-2 py-1.5 ${aba === id ? "bg-background font-medium shadow-sm" : "text-muted-foreground"}`}
+                  className={`flex min-h-11 items-center justify-center rounded-md px-2 py-1.5 text-center leading-tight lg:min-h-0 ${aba === id ? "bg-background font-medium shadow-sm" : "text-muted-foreground"}`}
                 >
                   {rotulo}
                 </button>
@@ -1427,15 +1449,11 @@ export function ProspectingClient() {
               </div>
               {data?.aceita_area ? (
                 <div className="space-y-2">
-                  <label className="flex items-start gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={usarMapa}
-                      onChange={(e) => setUsarMapa(e.target.checked)}
-                      className="mt-1"
-                    />
-                    {t("Buscar num raio em volta de um ponto do mapa")}
-                  </label>
+                  <CheckboxField
+                    checked={usarMapa}
+                    onChange={(e) => setUsarMapa(e.target.checked)}
+                    label={t("Buscar num raio em volta de um ponto do mapa")}
+                  />
                   {usarMapa ? (
                     <>
                       <MapaDaBusca
@@ -1454,18 +1472,18 @@ export function ProspectingClient() {
                         <Label htmlFor="prospecting-raio" className="text-sm">
                           {t("Raio")}
                         </Label>
-                        <select
+                        <NativeSelect
                           id="prospecting-raio"
+                          className="w-auto min-w-24"
                           value={raioKm}
                           onChange={(e) => setRaioKm(Number(e.target.value))}
-                          className="h-9 rounded-md border bg-background px-2 text-sm"
                         >
                           {RAIOS_DA_TELA.map((r) => (
                             <option key={r} value={r}>
                               {r} km
                             </option>
                           ))}
-                        </select>
+                        </NativeSelect>
                         <Button
                           type="button"
                           variant="outline"
@@ -1494,9 +1512,8 @@ export function ProspectingClient() {
                   ) : null}
                 </div>
               ) : null}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <Label htmlFor="prospecting-limit">{t("Até quantas empresas")}</Label>
+              <FieldRow>
+                <Field label={t("Até quantas empresas")}>
                   <Input
                     id="prospecting-limit"
                     type="number"
@@ -1505,11 +1522,9 @@ export function ProspectingClient() {
                     value={limit}
                     onChange={(e) => setLimit(Number(e.target.value))}
                     required
-                    className="mt-1"
                   />
-                </div>
-                <div>
-                  <Label htmlFor="prospecting-budget">{t("Teto da busca (US$)")}</Label>
+                </Field>
+                <Field label={t("Teto da busca (US$)")}>
                   <Input
                     id="prospecting-budget"
                     type="number"
@@ -1519,38 +1534,25 @@ export function ProspectingClient() {
                     value={budget}
                     onChange={(e) => setBudget(Number(e.target.value))}
                     required
-                    className="mt-1"
                   />
-                </div>
-              </div>
-              <label className="flex items-start gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={enrich}
-                  onChange={(e) => setEnrich(e.target.checked)}
-                  className="mt-1"
-                />
-                {t("Enriquecer com e-mails comerciais e redes encontradas no site")}
-              </label>
-              <label className="flex items-start gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={avaliarSite}
-                  onChange={(e) => setAvaliarSite(e.target.checked)}
-                  className="mt-1"
-                />
-                {t("Avaliar o site de cada empresa automaticamente")}
-              </label>
-              <label className="flex items-start gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={avaliarSite && gerarPrevia}
-                  disabled={!avaliarSite}
-                  onChange={(e) => setGerarPrevia(e.target.checked)}
-                  className="mt-1"
-                />
-                {t("Gerar a prévia da mensagem automaticamente (consome crédito de IA)")}
-              </label>
+                </Field>
+              </FieldRow>
+              <CheckboxField
+                checked={enrich}
+                onChange={(e) => setEnrich(e.target.checked)}
+                label={t("Enriquecer com e-mails comerciais e redes encontradas no site")}
+              />
+              <CheckboxField
+                checked={avaliarSite}
+                onChange={(e) => setAvaliarSite(e.target.checked)}
+                label={t("Avaliar o site de cada empresa automaticamente")}
+              />
+              <CheckboxField
+                checked={avaliarSite && gerarPrevia}
+                disabled={!avaliarSite}
+                onChange={(e) => setGerarPrevia(e.target.checked)}
+                label={t("Gerar a prévia da mensagem automaticamente (consome crédito de IA)")}
+              />
               <p className="text-xs text-muted-foreground">
                 {t(
                   "A pesquisa usa seu saldo da Apify. A quantidade encontrada pode ser menor que o limite. Nenhuma abordagem começa nesta etapa.",
@@ -1626,25 +1628,17 @@ export function ProspectingClient() {
                   className="mt-1"
                 />
               </div>
-              <label className="flex items-start gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={avaliarSiteLista}
-                  onChange={(e) => setAvaliarSiteLista(e.target.checked)}
-                  className="mt-1"
-                />
-                {t("Avaliar o site de cada empresa automaticamente")}
-              </label>
-              <label className="flex items-start gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={avaliarSiteLista && gerarPreviaLista}
-                  disabled={!avaliarSiteLista}
-                  onChange={(e) => setGerarPreviaLista(e.target.checked)}
-                  className="mt-1"
-                />
-                {t("Gerar a prévia da mensagem automaticamente (consome crédito de IA)")}
-              </label>
+              <CheckboxField
+                checked={avaliarSiteLista}
+                onChange={(e) => setAvaliarSiteLista(e.target.checked)}
+                label={t("Avaliar o site de cada empresa automaticamente")}
+              />
+              <CheckboxField
+                checked={avaliarSiteLista && gerarPreviaLista}
+                disabled={!avaliarSiteLista}
+                onChange={(e) => setGerarPreviaLista(e.target.checked)}
+                label={t("Gerar a prévia da mensagem automaticamente (consome crédito de IA)")}
+              />
               <p className="text-xs text-muted-foreground">
                 {t(
                   "Aceita .csv ou .xlsx (primeira aba), até 500 empresas. Colunas obrigatórias: nome da empresa e telefone. Quem já é contato do CRM não é abordado. Nenhuma abordagem começa nesta etapa.",
@@ -3387,7 +3381,7 @@ export function ProspectingClient() {
                         </tr>
                       </thead>
                       <tbody>
-                        {visiveis.map((c) => (
+                        {visiveisDaPagina.map((c) => (
                           <tr key={c.id} className="border-b last:border-0">
                             {canSelect && (
                               <td className="p-4 align-top">
@@ -3505,6 +3499,17 @@ export function ProspectingClient() {
                       </tbody>
                     </table>
                   </div>
+                  {visiveis.length > 0 && (
+                    <Paginacao
+                      className="border-t p-4"
+                      pagina={paginaVistaDaLista}
+                      totalDePaginas={paginasDaLista}
+                      total={visiveis.length}
+                      tamanho={tamanhoDaLista}
+                      onPagina={setPaginaDaLista}
+                      onTamanho={setTamanhoDaLista}
+                    />
+                  )}
                 </Card>
               )}
             </>

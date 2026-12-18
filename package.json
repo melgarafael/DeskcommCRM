@@ -6,6 +6,12 @@
   "engines": {
     "node": ">=22"
   },
+  "imports": {
+    "#catalogos-embutidos": {
+      "browser": "./lib/i18n/catalogos-embutidos.navegador.ts",
+      "default": "./lib/i18n/catalogos-embutidos.ts"
+    }
+  },
   "scripts": {
     "dev": "next dev",
     "dev:webpack": "next dev",
@@ -83,7 +89,7 @@
     "@tanstack/react-query-devtools": "^5.108.7",
     "@tanstack/react-virtual": "^3.14.33",
     "@upstash/redis": "^1.41.1",
-    "@xyflow/react": "^12.12.1",
+    "@xyflow/react": "^13.1.0",
     "ai": "^7.1.4",
     "class-variance-authority": "^0.7.0",
     "clsx": "^2.1.1",

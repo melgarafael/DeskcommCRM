@@ -2,6 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { chatIdDaUltimaRecebida } from "@/lib/waha/ultima-recebida";
 
+export { telefoneDoDestino } from "@/lib/waha/ultima-recebida";
+
 /**
  * O canal responde pelo número da última mensagem recebida? Hoje só o WAHA; os
  * outros respondem pelo principal da ficha.

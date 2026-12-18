@@ -59,6 +59,7 @@ import { LinhaConexaoCanvas } from "@/components/visual/LinhaConexaoCanvas";
 import { useAreaDoDesenho } from "@/components/visual/useAreaDoDesenho";
 import { useEstiloConexao } from "@/components/visual/useEstiloConexao";
 import { visualDaConexao } from "@/lib/visual/estilo-conexao";
+import { CAMADAS_DO_CANVAS } from "@/lib/visual/camadas-do-canvas";
 import { NODE_VISUALS, configPadraoDaAcao } from "./nodes/nodeVisuals";
 import { barraCanvasPosicao, paletaCanvasPosicao } from "@/lib/visual/painel-canvas";
 import { TriggerNode } from "./nodes/TriggerNode";
@@ -410,6 +411,7 @@ function FlowCanvasInner({ flowId, initialData, sessaoIA }: Props) {
         <div ref={canvasRef} className={`absolute inset-0 lg:left-60 xl:left-64 ${selectedNode || selectedEdge ? "lg:right-[clamp(19rem,30vw,26rem)]" : ""}`} data-testid="flow-canvas" onDragOver={onDragOver} onDrop={onDrop}>
           <ReactFlow
             className="canvas-conexoes-compartilhadas"
+            {...CAMADAS_DO_CANVAS}
             nodes={nodes}
             edges={edgesForRender}
             nodeTypes={nodeTypes}

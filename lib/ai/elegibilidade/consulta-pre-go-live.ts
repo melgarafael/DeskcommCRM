@@ -17,7 +17,7 @@ export async function decidirPreGoLiveDoCanalViaSupabase(
   input: {
     organizationId: string;
     channelSessionId: string;
-    contactPhoneNumber: string;
+    contactPhoneNumber: string | null;
     /**
      * `contacts.social_identity` do destinatário. Opcional: quem não tem (o
      * primeiro contato por telefone) falha fechado na lista social.
