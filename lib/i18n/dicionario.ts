@@ -25115,6 +25115,13 @@ export const DICIONARIO: Traducoes = {
   "é o destinatário responsável por este atendimento.": { es: "es el destinatario responsable de esta atención." },
   "é o paciente correto e que": { es: "es el paciente correcto y que" },
   "Chegou": { es: "Llegó" },
+  "Consultar um contato cadastrado (opcional)": { es: "Consultar un contacto registrado (opcional)" },
+  "Ao selecionar, este teste pode ler os dados desse contato. Nenhuma mensagem é enviada. Nome e telefone de amostra não autorizam essa consulta.": { es: "Al seleccionarlo, esta prueba puede leer los datos de ese contacto. No se envía ningún mensaje. El nombre y teléfono de ejemplo no autorizan esta consulta." },
+  "Remover contato do teste": { es: "Quitar contacto de la prueba" },
+  "Digite pelo menos três caracteres para buscar": { es: "Escribe al menos tres caracteres para buscar" },
+  "Buscando contatos…": { es: "Buscando contactos…" },
+  "Não foi possível buscar os contatos. Tente novamente.": { es: "No se pudieron buscar los contactos. Inténtalo de nuevo." },
+  "Contato não disponível para este teste.": { es: "Contacto no disponible para esta prueba." },
   // #4864 — tela inicial (Configurações › Empresa › Menu lateral, e a interface
   // do membro em Equipe). O nome da porta NÃO entra aqui: vem do catálogo e é
   // traduzido por `entradaDoCatalogo`, que já tem espanhol para toda porta.
