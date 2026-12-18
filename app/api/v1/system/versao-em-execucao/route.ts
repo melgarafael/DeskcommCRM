@@ -11,8 +11,10 @@
  * `auth.getUser()` (uma ida ao serviço de autenticação) e não carrega perfil,
  * empresa nem papel, como `loadAuthUser` faria. Roda a cada 5 minutos por aba
  * aberta, então o custo por chamada importa. Nunca fica em cache: uma resposta
- * guardada seria justamente a versão velha que a pergunta quer descobrir, e o
- * 401 também não é guardado para não sobrar recusa velha depois do login.
+ * guardada seria justamente a versão velha que a pergunta quer descobrir. Sem
+ * cookie de sessão, quem responde 401 é o `proxy.ts`, antes desta rota; o 401
+ * daqui cobre o JWT recusado e também sai sem cache, para não sobrar recusa
+ * velha depois do login.
  */
 import { randomUUID } from "node:crypto";
 
