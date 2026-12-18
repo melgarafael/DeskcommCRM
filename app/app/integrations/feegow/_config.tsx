@@ -202,7 +202,7 @@ export function ConfiguracaoFeegow({
             ...(agenda?.fuso && !FUSOS_OFERECIDOS.some((item) => item.codigo === agenda.fuso)
               ? [{ value: agenda.fuso, label: agenda.fuso }]
               : []),
-            ...FUSOS_OFERECIDOS.map(({ codigo, rotulo }) => ({ value: codigo, label: rotulo })),
+            ...FUSOS_OFERECIDOS.map(({ codigo, rotulo }) => ({ value: codigo, label: t(rotulo) })),
           ]}
         />
         <Pick

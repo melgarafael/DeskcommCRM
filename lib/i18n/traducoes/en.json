@@ -15927,5 +15927,18 @@
   "Usar Feegow como agenda principal": "Use Feegow as the main calendar",
   "Salve o token primeiro. Novos horários e consultas serão tratados no Feegow. Os compromissos existentes continuam na agenda de origem.": "Save the token first. New time slots and appointments will be handled in Feegow. Existing commitments stay on the original calendar.",
   "Enviar lembretes para consultas Feegow": "Send reminders for Feegow appointments",
-  "Envio indisponível no CRM. Para enviar lembretes, é preciso sincronizar a consulta e vincular o paciente, o destinatário e o tipo de atendimento.": "Sending is unavailable in the CRM. To send reminders, you need to sync the appointment and link the patient, the recipient and the appointment type."
+  "Envio indisponível no CRM. Para enviar lembretes, é preciso sincronizar a consulta e vincular o paciente, o destinatário e o tipo de atendimento.": "Sending is unavailable in the CRM. To send reminders, you need to sync the appointment and link the patient, the recipient and the appointment type.",
+  "Consultar unidades": "View units",
+  "Consultar locais de atendimento": "View service locations",
+  "Consultar profissionais": "View professionals",
+  "Consultar especialidades": "View specialties",
+  "Consultar tipos de atendimento": "View appointment types",
+  "Consultar grupos de convênios": "View insurance groups",
+  "Consultar planos de convênio": "View insurance plans",
+  "Buscar paciente por CPF ou telefone": "Search patient by CPF or phone",
+  "Consultar cadastro do paciente": "View the patient's record",
+  "Consultar médicos do paciente": "View the patient's doctors",
+  "Consultar consultas do paciente": "View the patient's appointments",
+  "Consultar profissionais disponíveis": "View available professionals",
+  "Consultar calendário": "View calendar"
 }
