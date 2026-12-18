@@ -264,6 +264,42 @@ describe("#5456 — comportamento dos itens 1, 2 e 5", () => {
     expect(avisos).toHaveLength(1);
   });
 
+  it("item 1: dois negócios abertos com datas de verdade (Date, como o pg entrega) → null, a mesma régua da escrita", async () => {
+    // O driver `pg` entrega `timestamptz` como `Date`, não string. Com dois
+    // abertos e atividades DIFERENTES, a leitura antiga escolhia o mais recente
+    // e mostrava o valor dele, enquanto a gravação pelo id do contexto é recusada
+    // (`leadIdDoContatoDoTurno` exige um aberto só). A leitura segue a escrita.
+    const valores = await carregarValoresAtuaisDaFichaDoTurno(
+      {
+        query: async () => ({
+          rows: [
+            {
+              id: "recente",
+              organization_id: "org-1",
+              pipeline_id: "f",
+              status: "open",
+              last_activity_at: new Date("2026-12-10T12:00:00Z"),
+              created_at: new Date("2026-12-01T00:00:00Z"),
+              custom_fields: { bairro_da_obra: "Centro" },
+            },
+            {
+              id: "antigo",
+              organization_id: "org-1",
+              pipeline_id: "f",
+              status: "open",
+              last_activity_at: new Date("2026-11-02T12:00:00Z"),
+              created_at: new Date("2026-11-01T00:00:00Z"),
+              custom_fields: { bairro_da_obra: "Moema" },
+            },
+          ],
+        }),
+      },
+      "org-1",
+      "contato-1",
+    );
+    expect(valores).toBeNull();
+  });
+
   it("item 2: desmarcar 'A IA pode ler' apaga ia_preenche e ia_preenche_quando", () => {
     const campo: CustomFieldDef = {
       key: "bairro_da_obra",

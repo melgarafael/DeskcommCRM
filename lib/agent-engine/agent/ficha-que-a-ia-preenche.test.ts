@@ -27,11 +27,11 @@ describe("#5456 — item 1: o valor atual do negócio aberto chega ao bloco", ()
     expect(turno).toMatch(/input\.toolIds\.includes\(FERRAMENTA_DA_FICHA\)[\s\S]*?blocoDaFichaNoSistema\(input\.camposDaFicha \?\? \[\], input\.valoresAtuaisDaFicha\)/);
   });
 
-  it("a leitura é dos negócios abertos do contato, resolvidos pela régua única", () => {
+  it("a leitura é do negócio aberto do contato, só quando ele é um só (a régua da escrita)", () => {
     const ficha = ler(FICHA);
     expect(ficha).toContain("export async function carregarValoresAtuaisDaFichaDoTurno");
-    expect(ficha).toContain("from crm_leads where organization_id = $1 and contact_id = $2 and status = 'open'");
-    expect(ficha).toContain("resolveActiveLeadForContact(candidatos)");
+    expect(ficha).toContain("from crm_leads where organization_id = $1 and contact_id = $2 and status = 'open' limit 2");
+    expect(ficha).toContain("if ((rows ?? []).length !== 1) return null;");
   });
 
   it("sem valores lidos o bloco não afirma VAZIO — diz que não foi lido", () => {

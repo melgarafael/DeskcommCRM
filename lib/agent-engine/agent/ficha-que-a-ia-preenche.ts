@@ -34,7 +34,7 @@
  *      do agente já traz a ferramenta; sem ela, a tela avisa que a opção não
  *      tem efeito;
  *   b. DECLARA o campo alvo na descrição da ferramenta — chave, rótulo, tipo,
- *      opções, orientação e valor atual, inclusive os vazios;
+ *      opções e orientação (o valor atual vai no bloco do `system`, item c);
  *   c. acrescenta ao `system` o bloco com o GATILHO ("quando o cliente
  *      informar…") e a regra de não sobrescrever o que uma pessoa escreveu —
  *      e só quando o agente já tem a ferramenta da ficha.
@@ -42,13 +42,12 @@
  * Desligada — e é o padrão, porque a ausência da chave é o desmarcado — as
  * coisas NÃO ACONTECEM e o turno é byte a byte o de hoje.
  *
- * Tudo aqui é PURO (menos `carregarCamposDaFichaDoTurno`), para o teste dos dois
+ * Tudo aqui é PURO (menos `carregarCamposDaFichaDoTurno` e
+ * `carregarValoresAtuaisDaFichaDoTurno`, que consultam o banco), para o teste dos dois
  * estados provar por CONSTRUÇÃO o que entra no conjunto e no prompt, sem
  * chamada de modelo.
  */
 import { camposDoFunil, camposPreenchiveisPelaIa } from "@/lib/leads/campos-do-funil";
-import { resolveActiveLeadForContact } from "@/lib/leads/active-lead";
-import type { LeadStatus } from "@/lib/types/leads";
 import type { CustomFieldDef } from "@/lib/schemas/settings";
 
 /** A ferramenta que escreve a ficha do negócio. Uma só, de propósito. */
@@ -224,10 +223,12 @@ export async function carregarCamposDaFichaDoTurno(
  * Lê o `custom_fields` do negócio ABERTO do contato (#5456, item 1) para o
  * bloco da ficha dizer o valor que já existe em vez de afirmar "VAZIO".
  *
- * A escolha de qual negócio é a MESMA régua do turno (`resolveActiveLeadForContact`):
- * só quando há um único aberto roteável; com nenhum ou ambíguo devolve `null` e
- * o bloco deixa de afirmar o estado. Nunca derruba o turno: erro de leitura → `null`
- * com aviso no log.
+ * A escolha de qual negócio é a MESMA régua da escrita (`leadIdDoContatoDoTurno`
+ * em `lib/ai/runtime/tools.ts`): só quando o contato tem EXATAMENTE um negócio
+ * aberto. Com nenhum ou com vários devolve `null` e o bloco deixa de afirmar o
+ * estado — com dois abertos a gravação pelo id do contexto é recusada, e o bloco
+ * não pode mostrar o valor de um deles como se fosse o do cartão. Nunca derruba
+ * o turno: erro de leitura → `null` com aviso no log.
  */
 export async function carregarValoresAtuaisDaFichaDoTurno(
   db: {
@@ -243,28 +244,11 @@ export async function carregarValoresAtuaisDaFichaDoTurno(
   if (!contactId) return null;
   try {
     const { rows } = await db.query(
-      "select id, organization_id, pipeline_id, status, last_activity_at, created_at, custom_fields " +
-        "from crm_leads where organization_id = $1 and contact_id = $2 and status = 'open' " +
-        "order by updated_at desc, id",
+      "select custom_fields from crm_leads where organization_id = $1 and contact_id = $2 and status = 'open' limit 2",
       [organizationId, contactId],
     );
-    const candidatos = (rows ?? []).map((r) => {
-      const status: LeadStatus =
-        r.status === "won" ? "won" : r.status === "lost" ? "lost" : "open";
-      return {
-        id: String(r.id ?? ""),
-        organization_id: String(r.organization_id ?? ""),
-        pipeline_id: String(r.pipeline_id ?? ""),
-        status,
-        last_activity_at: typeof r.last_activity_at === "string" ? r.last_activity_at : null,
-        created_at: String(r.created_at ?? ""),
-        custom_fields: r.custom_fields,
-      };
-    });
-    const roteamento = resolveActiveLeadForContact(candidatos);
-    if (!roteamento.routed) return null;
-    const escolhido = candidatos.find((r) => r.id === roteamento.leadId);
-    const campos = escolhido?.custom_fields;
+    if ((rows ?? []).length !== 1) return null;
+    const campos = rows[0]?.custom_fields;
     if (campos === null || campos === undefined) return {};
     return typeof campos === "object" && !Array.isArray(campos)
       ? (campos as Record<string, unknown>)

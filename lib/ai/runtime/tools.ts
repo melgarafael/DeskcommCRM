@@ -833,8 +833,8 @@ export function pickToolsFromMcp(input: PickToolsInput): Record<string, Tool> {
   const result: Record<string, Tool> = {};
   const executarEscrita = criarFilaDeEscritasDoNegocio();
 
-  // #5317: a opção traz a ferramenta da ficha para o conjunto; sem campo
-  // marcado a lista é a mesma (ver `conjuntoComAFichaDaIA`).
+  // #5317: a opção não acrescenta ferramenta (#5456, item 3); o conjunto é o
+  // mesmo, com ou sem campo marcado (ver `conjuntoComAFichaDaIA`).
   for (const id of conjuntoComAFichaDaIA(input.toolIds, input.camposQueAIAPreenche ?? [])) {
     const def = getToolByName(id);
     if (!def) continue;
