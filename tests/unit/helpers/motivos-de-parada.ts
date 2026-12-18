@@ -167,18 +167,81 @@ function analisarResultado(
   }
 }
 
+/**
+ * Construtores do arquivo: função que devolve resultado de ação com
+ * `detail.reason` vindo de um parâmetro (`pulou(reason)`, `resumoVazio(motivo)`).
+ * Devolve nome → posição do parâmetro. Sem isto o literal passado na CHAMADA
+ * (`pulou("contato_sem_conversa")`) não aparece em objeto nenhum e escapa (#6579).
+ */
+function construtoresDoArquivo(sf: ts.SourceFile): Map<string, number> {
+  const construtores = new Map<string, number>();
+  const registrar = (
+    nome: string,
+    funcao: ts.FunctionDeclaration | ts.ArrowFunction | ts.FunctionExpression,
+  ): void => {
+    if (!funcao.body) return;
+    const parametros = funcao.parameters.map((p) => (ts.isIdentifier(p.name) ? p.name.text : null));
+    const procurar = (no: ts.Node): void => {
+      if (ts.isObjectLiteralExpression(no)) {
+        const props = propriedades(no);
+        const detalhe = props.get("detail");
+        if (props.has("status") && detalhe && ts.isObjectLiteralExpression(detalhe)) {
+          // Quem monta `explicacao` já escreveu a frase (mesma isenção de `analisarResultado`).
+          const isento = detalhe.properties.some(
+            (m) => !ts.isSpreadAssignment(m) && ts.isIdentifier(m.name) && m.name.text === "explicacao",
+          );
+          if (isento) return;
+          for (const membro of detalhe.properties) {
+            let origem: string | null = null;
+            if (ts.isShorthandPropertyAssignment(membro) && membro.name.text === "reason") origem = "reason";
+            if (
+              ts.isPropertyAssignment(membro) &&
+              ts.isIdentifier(membro.name) &&
+              membro.name.text === "reason" &&
+              ts.isIdentifier(membro.initializer)
+            ) {
+              origem = membro.initializer.text;
+            }
+            const posicao = origem === null ? -1 : parametros.indexOf(origem);
+            if (posicao >= 0) construtores.set(nome, posicao);
+          }
+        }
+      }
+      ts.forEachChild(no, procurar);
+    };
+    procurar(funcao.body);
+  };
+  const visitar = (no: ts.Node): void => {
+    if (ts.isFunctionDeclaration(no) && no.name) registrar(no.name.text, no);
+    if (
+      ts.isVariableDeclaration(no) &&
+      ts.isIdentifier(no.name) &&
+      no.initializer &&
+      (ts.isArrowFunction(no.initializer) || ts.isFunctionExpression(no.initializer))
+    ) {
+      registrar(no.name.text, no.initializer);
+    }
+    ts.forEachChild(no, visitar);
+  };
+  visitar(sf);
+  return construtores;
+}
+
 function varrerArquivo(caminho: string, raizDoProjeto: string, saida: Varredura): void {
   const conteudo = fs.readFileSync(caminho, "utf8");
   const tipo = caminho.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const sf = ts.createSourceFile(caminho, conteudo, ts.ScriptTarget.Latest, true, tipo);
   const arquivo = path.relative(raizDoProjeto, caminho).split(path.sep).join("/");
+  const construtores = construtoresDoArquivo(sf);
   const visitar = (no: ts.Node): void => {
     if (ts.isObjectLiteralExpression(no)) analisarResultado(no, arquivo, sf, saida);
-    if (ts.isCallExpression(no) && ts.isIdentifier(no.expression) && no.expression.text === "pulou") {
-      const argumento = no.arguments[0];
-      const texto = argumento && textoLiteral(argumento);
+    if (ts.isCallExpression(no) && ts.isIdentifier(no.expression)) {
+      const posicao = construtores.get(no.expression.text);
+      const argumento = posicao === undefined ? undefined : no.arguments[posicao];
+      const texto = argumento ? textoLiteral(argumento) : null;
       if (argumento && texto !== null && CODIGO.test(texto)) {
-        saida.literais.push({ motivo: texto, arquivo, linha: sf.getLineAndCharacterOfPosition(argumento.getStart(sf)).line + 1 });
+        const linha = sf.getLineAndCharacterOfPosition(argumento.getStart(sf)).line + 1;
+        saida.literais.push({ motivo: texto, arquivo, linha });
       }
     }
     ts.forEachChild(no, visitar);
