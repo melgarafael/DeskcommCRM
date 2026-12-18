@@ -517,7 +517,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
   /** O que o formulário trouxe, do jeito que a tela de histórico mostra. */
   // O aceite é evidência de captação, não resposta comercial no card.
   if (source.authorize_ai_on_capture) {
-    for (const key of ["ai_service_consent", "submission_status", "ai_service_consent_version"]) {
+    for (const key of ["ai_service_consent", "submission_status", "ai_service_consent_version", "ai_service_consent_at"]) {
       delete mapped.custom_fields[key];
     }
   }

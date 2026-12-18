@@ -13,6 +13,11 @@ export function camposDeAutorizacaoDoFormulario(payload: Record<string, unknown>
       payload.ai_service_consent_version.length <= 120
         ? payload.ai_service_consent_version
         : "",
+    // A hora do aceite que o formulário assina no corpo. Só o reconsentimento a usa (doc 539): a assinatura
+    // cobre o corpo e não a chegada, então é ela que ordena o aceite contra a recusa.
+    ...(typeof payload.ai_service_consent_at === "string" && payload.ai_service_consent_at.length <= 40
+      ? { ai_service_consent_at: payload.ai_service_consent_at }
+      : {}),
   };
 }
 

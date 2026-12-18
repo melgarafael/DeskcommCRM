@@ -1,4 +1,4 @@
--- manifest: **Só o titular desfaz a recusa do atendimento automatizado, por um envio novo do formulário (doc 539, opção A).** Função nova `fn_reconsentir_atendimento_automatizado` (security invoker, só `service_role`), chamada pela rota de captação depois de conferir a assinatura: um envio NOVO da fonte com autorização de IA ligada, completo, com versão do texto, `external_id` e `ai_service_consent: true`, chegado DEPOIS da recusa, troca `consent.automated_service` pela concessão e guarda a recusa desfeita em `recusa_anterior`. Não toca `force_human` nem a autorização de IA: a conversa volta ao agente pela devolução de sempre, que deixa de encontrar a recusa. Sem dado reescrito, sem constraint. Idempotente (`create or replace`); espelho no apêndice do `supabase/baseline.sql`, antes da VARREDURA anon.
+-- manifest: **Só o titular desfaz a recusa do atendimento automatizado, por um envio novo do formulário (doc 539, opção A).** Função nova `fn_reconsentir_atendimento_automatizado` (security invoker, só `service_role`), chamada pela rota de captação depois de conferir a assinatura: um envio NOVO da fonte com autorização de IA ligada, completo, com versão do texto, `external_id`, `ai_service_consent: true`, o MESMO telefone cadastrado do contato e a hora do aceite assinada no corpo (`ai_service_consent_at`, recente e POSTERIOR à `declined_at` da recusa), troca `consent.automated_service` pela concessão e guarda a recusa desfeita em `recusa_anterior`. Recusa sem hora utilizável (`{ granted: false }`, data ilegível) não é desfeita: falha fechada. Não toca `force_human` nem a autorização de IA: a conversa volta ao agente pela devolução de sempre, que deixa de encontrar a recusa. Sem dado reescrito, sem constraint. Idempotente (`create or replace`); espelho no apêndice do `supabase/baseline.sql`, antes da VARREDURA anon.
 --
 -- Doc de decisão 539, opção A: a recusa do atendimento automatizado é um ato do
 -- titular, e quem a desfaz é ele, respondendo SIM à mesma pergunta num envio NOVO
@@ -7,10 +7,18 @@
 --
 -- A régua do envio é a da CONCESSÃO de `fn_authorize_ai_form_capture` (fonte
 -- ativa com a opção ligada e segredo, captação `criado` deste pedido há menos de
--- 5 minutos, envio completo com versão do texto, `external_id` não vazio), mais
--- uma: o envio chegou DEPOIS da recusa. A resposta mais nova vence; o envio que
--- recusou não desfaz a própria recusa, nem se for processado fora de ordem.
--- `declined_at` que não é data legível derruba a chamada inteira: a recusa fica.
+-- 5 minutos, envio completo com versão do texto, `external_id` não vazio), mais:
+--
+-- 1. O TELEFONE do envio (`captured_phone`) é o telefone cadastrado do contato.
+--    Envio sem telefone ou com outro número não desfaz. Isto garante que o envio
+--    fala do MESMO número, não que quem preencheu é o dono do número.
+-- 2. A HORA DO ACEITE vem no corpo assinado (`ai_service_consent_at`, data e
+--    hora com fuso): recente (5 minutos para trás, 1 para a frente, folga de
+--    relógio) e POSTERIOR à recusa. A ordem entre aceite e recusa é a das horas
+--    que o formulário assinou, nunca a da chegada.
+-- 3. A recusa precisa ter hora utilizável (`declined_at` em texto de data e hora
+--    com fuso). Sem ela — `{ granted: false }` da edição do contato, data
+--    ilegível — falha fechado: a recusa fica.
 --
 -- A régua da recusa é a de `recusouAtendimentoAutomatizado`
 -- (lib/lgpd/recusa-registrada.ts): com a finalidade presente, só a concessão
@@ -27,8 +35,11 @@ create or replace function public.fn_reconsentir_atendimento_automatizado(
 ) returns boolean
 language sql security invoker set search_path = ''
 as $function$
-  with capture as (
-        select w.received_at from public.webhook_sources s
+  -- MATERIALIZED: a conversão da hora do aceite roda só na linha que passou
+  -- pelo filtro (formato conferido), nunca numa captação qualquer da organização.
+  with capture as materialized (
+        select w.captured_phone, (w.fields ->> 'ai_service_consent_at')::timestamptz as aceite_em
+        from public.webhook_sources s
         join public.crm_leads l on l.organization_id = s.organization_id
           and l.id = p_lead_id and l.contact_id = p_contact_id
           and l.pipeline_id = s.default_pipeline_id and l.source = 'webhook'
@@ -47,6 +58,9 @@ as $function$
           and jsonb_typeof(w.fields -> 'ai_service_consent_version') = 'string'
           and length(trim(w.fields ->> 'ai_service_consent_version')) between 1 and 120
           and w.fields -> 'ai_service_consent' = 'true'::jsonb
+          and jsonb_typeof(w.fields -> 'ai_service_consent_at') = 'string'
+          and w.fields ->> 'ai_service_consent_at'
+                ~ '^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}(:?\d{2})?)$'
   ), reconsented as (
     update public.contacts c
     set consent = jsonb_set(c.consent, '{automated_service}', jsonb_build_object(
@@ -65,10 +79,14 @@ as $function$
         and coalesce(c.consent -> 'automated_service' -> 'declined_at', 'null'::jsonb)
               in ('null'::jsonb, 'false'::jsonb, '0'::jsonb, '""'::jsonb)
       )
-      and capture.received_at > case
+      and capture.captured_phone = c.phone_number
+      and capture.aceite_em between now() - interval '5 minutes' and now() + interval '1 minute'
+      and capture.aceite_em > case
         when jsonb_typeof(c.consent #> '{automated_service,declined_at}') = 'string'
+         and c.consent #>> '{automated_service,declined_at}'
+               ~ '^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}(:?\d{2})?)$'
           then (c.consent #>> '{automated_service,declined_at}')::timestamptz
-        else '-infinity'::timestamptz end
+        end
     returning c.id
   ) select exists(select 1 from reconsented);
 $function$;
