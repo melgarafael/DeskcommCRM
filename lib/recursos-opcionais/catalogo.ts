@@ -35,6 +35,7 @@ import { moduloDoCatalogo } from "@/lib/modulos/catalogo";
 import { NAV_CATALOG, type NavMetadata } from "@/lib/navigation/catalogo";
 import { vendaPeloCanalLigada } from "@/lib/conversoes/venda-pelo-canal";
 import { bloqueioDeChamadasLigado } from "@/lib/organizacao/bloqueio-de-chamadas";
+import { agenteAtendeChamadasLigado } from "@/lib/organizacao/agente-atende-chamadas";
 import { lerConfigDoJev } from "@/lib/ai/decisao/config";
 import { capacidadesLigadas, type CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 import { assumirPreencheCarteira, conversaFicaComQuemAtendeu } from "@/lib/schemas/routing";
@@ -777,6 +778,17 @@ const DA_EMPRESA: RecursoOpcional[] = [
     quemDecide: "admin",
     href: "/app/settings/security",
     ler: peloSettings(bloqueioDeChamadasLigado),
+  },
+  {
+    id: "agente_atende_chamadas",
+    nome: "Agente de voz atende ligações do WhatsApp",
+    oQueFaz:
+      "O agente de voz ativo atende as ligações recebidas pelo WhatsApp, sem um atendente. Só vale para ligações recebidas.",
+    nivel: "organizacao",
+    padrao: "desligado",
+    quemDecide: "admin",
+    href: "/app/settings/security",
+    ler: peloSettings(agenteAtendeChamadasLigado),
   },
   {
     id: "tronco_sip",
