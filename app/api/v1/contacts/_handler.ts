@@ -19,6 +19,7 @@ import { metadataDoModulo } from "@/lib/audit/ator-modulo";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
 import { roleAtLeast } from "@/lib/auth/types";
+import { preservarRecusaDoAtendimentoAutomatizado } from "@/lib/lgpd/recusa-registrada";
 import { ehRecusaSemInteresse } from "@/lib/lgpd/sem-interesse";
 import { canonicalPhoneBR, phoneLookupVariants } from "@/lib/channels/phone-variants";
 import { encontrarContatoPorTelefone } from "@/lib/channels/contato-por-telefone";
@@ -1041,7 +1042,9 @@ export async function patchContactHandler(
         ),
       );
     }
-    patch.consent = { ...anterior, ...input.consent };
+    // A recusa do atendimento automatizado é do titular: a edição do contato regrava as
+    // outras finalidades e esta sai como estava (`lib/lgpd/recusa-registrada.ts`).
+    patch.consent = preservarRecusaDoAtendimentoAutomatizado(anterior, { ...anterior, ...input.consent });
   }
   if (input.cpf !== undefined) {
     // Mesma regra do create (#2522): os DOIS campos ou NENHUM. Quando a cifra

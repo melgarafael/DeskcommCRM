@@ -62,7 +62,11 @@
  * recusa, pelo motivo acima.
  */
 import type { ActionCtx } from "@/lib/automation/types";
-import { recusaRegistrada } from "@/lib/lgpd/recusa-registrada";
+import {
+  RECUSA_DO_ATENDIMENTO_AUTOMATIZADO,
+  recusaRegistrada,
+  recusouAtendimentoAutomatizado,
+} from "@/lib/lgpd/recusa-registrada";
 
 export type MotivoDeBloqueio = "no_contact" | "contact_blocked" | "no_phone" | "consent_declined";
 
@@ -79,6 +83,7 @@ interface ContatoDoContexto {
   phone_number?: string | null;
   social_identity?: string | null;
   consent?: unknown;
+  force_human?: boolean;
 }
 
 export type ResultadoDaGuarda =
@@ -101,6 +106,42 @@ export function checarGuardasDeContato(
   // `granted: false` da ficha: `lib/lgpd/recusa-registrada.ts`.
   if (recusaRegistrada(contact.consent)) return { ok: false, reason: "consent_declined" };
   return { ok: true, contact: { id: contact.id, phone_number: contact.phone_number } };
+}
+
+/**
+ * A guarda da mensagem ESCRITA PELA IA (`send_ai_message`): as 4 de cima, mais as duas que valem só quando quem fala
+ * é o agente.
+ *
+ * - O titular recusou o atendimento automatizado (`consent.automated_service`): a mensagem de IA não é enviada. A
+ *   régua e o motivo são os MESMOS da devolução ao agente (`recusouAtendimentoAutomatizado` e a constante, em
+ *   `lib/lgpd/recusa-registrada.ts`): com a finalidade presente, só a concessão explícita libera.
+ * - O contato está marcado para atendimento sempre humano (`force_human`): idem, com o motivo que a devolução já usa.
+ *
+ * Fica FORA de `checarGuardasDeContato` de propósito: o texto fixo que a empresa escreveu (`send_whatsapp_message`), o
+ * pedido de nota e o encaixe da agenda não são atendimento por IA, e a recusa de receber mensagens tem finalidade
+ * própria (`marketing`, o gate de cima). A ausência continua não sendo recusa.
+ */
+export type MotivoDeBloqueioDaIA =
+  | MotivoDeBloqueio
+  | typeof RECUSA_DO_ATENDIMENTO_AUTOMATIZADO
+  | "contato_sempre_humano";
+
+export type ResultadoDaGuardaDaIA =
+  | { ok: true; contact: ContatoLiberadoParaEnvio }
+  | { ok: false; reason: MotivoDeBloqueioDaIA };
+
+export function checarGuardasDeContatoParaIA(
+  ctx: Pick<ActionCtx, "context"> & Partial<ActionCtx>,
+): ResultadoDaGuardaDaIA {
+  const guarda = checarGuardasDeContato(ctx);
+  if (!guarda.ok) return guarda;
+  const contact = ctx.context.contact as ContatoDoContexto;
+  // A recusa vem antes da marca: quem registra a recusa também liga a marca, e o motivo que explica é o do titular.
+  if (recusouAtendimentoAutomatizado(contact.consent)) {
+    return { ok: false, reason: RECUSA_DO_ATENDIMENTO_AUTOMATIZADO };
+  }
+  if (contact.force_human === true) return { ok: false, reason: "contato_sempre_humano" };
+  return guarda;
 }
 
 /**

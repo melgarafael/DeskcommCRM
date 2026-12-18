@@ -4,7 +4,8 @@ import { apiClient } from "@/lib/api/client";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 
 export type CallDirection = "outbound" | "inbound";
-export type CallStatus = "ringing" | "in_progress" | "completed" | "no_answer" | "busy" | "failed" | "canceled";
+export type CallStatus =
+  "ringing" | "in_progress" | "completed" | "no_answer" | "busy" | "failed" | "canceled";
 
 export interface CallTranscriptTurn {
   speaker: "agent" | "customer";
@@ -52,6 +53,24 @@ export function useCallsQuery(filters: CallsFilters = {}) {
       if (filters.status) qs.set("status", filters.status);
       const res = await apiClient.get<ListResponse>(`/api/v1/calls?${qs.toString()}`);
       return res.data;
+    },
+  });
+}
+
+/** Uma página do histórico, com ordenação global por data e total filtrado. */
+export function useCallsPage(page: number, limit: number, orderDir: "asc" | "desc") {
+  return useQuery({
+    queryKey: ["calls", "page", page, limit, orderDir],
+    queryFn: () => {
+      const qs = new URLSearchParams({
+        page: String(page),
+        limit: String(limit),
+        order_dir: orderDir,
+      });
+      return apiClient.get<{
+        data: CallRow[];
+        meta: { total: number; page: number; page_size: number };
+      }>(`/api/v1/calls?${qs}`);
     },
   });
 }

@@ -1,5 +1,8 @@
 "use client";
 
+import { useMemo, useState } from "react";
+import { Paginacao } from "@/components/ui/paginacao";
+
 import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
 
 import type { Locale } from "date-fns";
@@ -14,12 +17,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import type { PlatformAdminEntry } from "@/hooks/useAdminPlatformAdmins";
 import { useT } from "@/hooks/i18n/useT";
 
@@ -54,11 +52,17 @@ export function PlatformAdminsTableSkeleton() {
       <Table>
         <TableHeader>
           <TableRow>
-            {[t("Usuário"), t("Concedido em"), t("Concedido por"), t("Escopo"), "MFA", t("Status"), t("Motivo")].map(
-              (h) => (
-                <TableHead key={h}>{h}</TableHead>
-              ),
-            )}
+            {[
+              t("Usuário"),
+              t("Concedido em"),
+              t("Concedido por"),
+              t("Escopo"),
+              "MFA",
+              t("Status"),
+              t("Motivo"),
+            ].map((h) => (
+              <TableHead key={h}>{h}</TableHead>
+            ))}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -130,98 +134,169 @@ interface PlatformAdminsTableProps {
 export function PlatformAdminsTable({ data }: PlatformAdminsTableProps) {
   const localeDaData = useLocaleDeData();
   const t = useT();
+  const [pagina, setPagina] = useState(1);
+  const [tamanho, setTamanho] = useState(20);
+  const [ordem, setOrdem] = useState<"user" | "granted_at" | "status" | null>(null);
+  const [direcao, setDirecao] = useState<"asc" | "desc">("asc");
+  const linhas = useMemo(() => {
+    if (!ordem) return data;
+    return [...data].sort((a, b) => {
+      const chave = (r: PlatformAdminEntry) =>
+        ordem === "user"
+          ? (r.user_email ?? r.user_id)
+          : ordem === "status"
+            ? r.revoked_at
+              ? "revogado"
+              : "ativo"
+            : r.granted_at;
+      const resultado = chave(a).localeCompare(chave(b), undefined, {
+        sensitivity: "base",
+        numeric: true,
+      });
+      return (direcao === "asc" ? resultado : -resultado) || a.user_id.localeCompare(b.user_id);
+    });
+  }, [data, ordem, direcao]);
+  const totalDePaginas = Math.max(1, Math.ceil(linhas.length / tamanho));
+  const paginaAtual = Math.min(pagina, totalDePaginas);
+  const visiveis = linhas.slice((paginaAtual - 1) * tamanho, paginaAtual * tamanho);
+  const ordenar = (campo: "user" | "granted_at" | "status") => {
+    setDirecao(ordem === campo && direcao === "asc" ? "desc" : "asc");
+    setOrdem(campo);
+    setPagina(1);
+  };
   if (data.length === 0) return <EmptyState />;
 
   return (
-    <div className="rounded-md border">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead className="min-w-[200px]">{t("Usuário")}</TableHead>
-            <TableHead className="w-[140px]">{t("Concedido em")}</TableHead>
-            <TableHead className="w-[160px]">{t("Concedido por")}</TableHead>
-            <TableHead className="w-[120px]">{t("Escopo")}</TableHead>
-            <TableHead className="w-[60px]">MFA</TableHead>
-            <TableHead className="w-[90px]">{t("Status")}</TableHead>
-            <TableHead>{t("Motivo")}</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {data.map((row) => {
-            const isRevoked = !!row.revoked_at;
-            return (
-              <TableRow key={row.id} className={isRevoked ? "opacity-60" : undefined}>
-                {/* User */}
-                <TableCell>
-                  <div className="flex flex-col gap-0.5">
-                    <span className="text-sm font-medium">
-                      {row.user_email ?? (
-                        <span className="font-mono text-xs text-muted-foreground">
-                          {row.user_id.slice(0, 8)}
-                        </span>
+    <div className="space-y-3">
+      <div className="rounded-md border">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead
+                className="min-w-[200px]"
+                aria-sort={
+                  ordem === "user" ? (direcao === "asc" ? "ascending" : "descending") : "none"
+                }
+              >
+                <button type="button" onClick={() => ordenar("user")}>
+                  {t("Usuário")} {ordem === "user" ? (direcao === "asc" ? "↑" : "↓") : "↕"}
+                </button>
+              </TableHead>
+              <TableHead
+                className="w-[140px]"
+                aria-sort={
+                  ordem === "granted_at" ? (direcao === "asc" ? "ascending" : "descending") : "none"
+                }
+              >
+                <button type="button" onClick={() => ordenar("granted_at")}>
+                  {t("Concedido em")}{" "}
+                  {ordem === "granted_at" ? (direcao === "asc" ? "↑" : "↓") : "↕"}
+                </button>
+              </TableHead>
+              <TableHead className="w-[160px]">{t("Concedido por")}</TableHead>
+              <TableHead className="w-[120px]">{t("Escopo")}</TableHead>
+              <TableHead className="w-[60px]">MFA</TableHead>
+              <TableHead
+                className="w-[90px]"
+                aria-sort={
+                  ordem === "status" ? (direcao === "asc" ? "ascending" : "descending") : "none"
+                }
+              >
+                <button type="button" onClick={() => ordenar("status")}>
+                  {t("Status")} {ordem === "status" ? (direcao === "asc" ? "↑" : "↓") : "↕"}
+                </button>
+              </TableHead>
+              <TableHead>{t("Motivo")}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {visiveis.map((row) => {
+              const isRevoked = !!row.revoked_at;
+              return (
+                <TableRow key={row.id} className={isRevoked ? "opacity-60" : undefined}>
+                  {/* User */}
+                  <TableCell>
+                    <div className="flex flex-col gap-0.5">
+                      <span className="text-sm font-medium">
+                        {row.user_email ?? (
+                          <span className="font-mono text-xs text-muted-foreground">
+                            {row.user_id.slice(0, 8)}
+                          </span>
+                        )}
+                      </span>
+                      {row.user_name && (
+                        <span className="text-xs text-muted-foreground">{row.user_name}</span>
                       )}
-                    </span>
-                    {row.user_name && (
-                      <span className="text-xs text-muted-foreground">{row.user_name}</span>
+                    </div>
+                  </TableCell>
+
+                  {/* Granted At */}
+                  <TableCell className="text-xs whitespace-nowrap text-muted-foreground">
+                    {relativeDate(row.granted_at, localeDaData)}
+                  </TableCell>
+
+                  {/* Granted By */}
+                  <TableCell className="text-xs text-muted-foreground">
+                    {shortEmail(row.granted_by_email)}
+                  </TableCell>
+
+                  {/* Scope */}
+                  <TableCell>
+                    <Badge variant="outline" className="font-mono text-[10px]">
+                      {row.scope ?? "platform"}
+                    </Badge>
+                  </TableCell>
+
+                  {/* MFA Required */}
+                  <TableCell>
+                    {row.mfa_required ? (
+                      <Badge variant="default" className="text-[10px]">
+                        {t("Sim")}
+                      </Badge>
+                    ) : (
+                      <Badge variant="secondary" className="text-[10px]">
+                        {t("Não")}
+                      </Badge>
                     )}
-                  </div>
-                </TableCell>
+                  </TableCell>
 
-                {/* Granted At */}
-                <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
-                  {relativeDate(row.granted_at, localeDaData)}
-                </TableCell>
+                  {/* Status */}
+                  <TableCell>
+                    {isRevoked ? (
+                      <Badge variant="destructive" className="text-[10px]">
+                        {t("Revogado")}
+                      </Badge>
+                    ) : (
+                      <Badge
+                        variant="outline"
+                        className="border-green-500 text-[10px] text-green-700"
+                      >
+                        {t("Ativo")}
+                      </Badge>
+                    )}
+                  </TableCell>
 
-                {/* Granted By */}
-                <TableCell className="text-xs text-muted-foreground">
-                  {shortEmail(row.granted_by_email)}
-                </TableCell>
-
-                {/* Scope */}
-                <TableCell>
-                  <Badge variant="outline" className="text-[10px] font-mono">
-                    {row.scope ?? "platform"}
-                  </Badge>
-                </TableCell>
-
-                {/* MFA Required */}
-                <TableCell>
-                  {row.mfa_required ? (
-                    <Badge variant="default" className="text-[10px]">
-                      {t("Sim")}
-                    </Badge>
-                  ) : (
-                    <Badge variant="secondary" className="text-[10px]">
-                      {t("Não")}
-                    </Badge>
-                  )}
-                </TableCell>
-
-                {/* Status */}
-                <TableCell>
-                  {isRevoked ? (
-                    <Badge variant="destructive" className="text-[10px]">
-                      {t("Revogado")}
-                    </Badge>
-                  ) : (
-                    <Badge
-                      variant="outline"
-                      className="border-green-500 text-[10px] text-green-700"
-                    >
-                      {t("Ativo")}
-                    </Badge>
-                  )}
-                </TableCell>
-
-                {/* Reason */}
-                <TableCell className="max-w-[200px]">
-                  <ReasonCell reason={row.reason} />
-                </TableCell>
-              </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
+                  {/* Reason */}
+                  <TableCell className="max-w-[200px]">
+                    <ReasonCell reason={row.reason} />
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </div>
+      <Paginacao
+        pagina={paginaAtual}
+        totalDePaginas={totalDePaginas}
+        total={linhas.length}
+        tamanho={tamanho}
+        onPagina={setPagina}
+        onTamanho={(n) => {
+          setTamanho(n);
+          setPagina(1);
+        }}
+      />
     </div>
   );
 }
