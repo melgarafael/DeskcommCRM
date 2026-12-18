@@ -486,7 +486,7 @@ describe("PATCH /api/v1/campaigns/:id — janela diária (#6510)", () => {
     expect(corpo).not.toContain("campaigns_janela_check");
     expect(corpo).not.toContain("violates check constraint");
     expect(escritas).toHaveLength(0);
-    expect(campanha.janela_fim_hora).toBeUndefined();
+    expect((campanha as Linha).janela_fim_hora).toBeUndefined();
   });
 
   it("fim igual ao início: 422 com a mesma mensagem e nada é gravado", async () => {
