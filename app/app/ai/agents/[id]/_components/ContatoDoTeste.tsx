@@ -37,8 +37,13 @@ export function ContatoDoTeste({
             kind?: string;
           }
         >;
-      }>(`/api/v1/contacts?${new URLSearchParams({ search: termo, limit: "10" })}`),
+      }>(`/api/v1/contacts?${new URLSearchParams({ search: termo, blocked: "no", limit: "10" })}`),
   });
+  // O servidor já tira grupo (só `kind=person`) e bloqueado (`blocked=no`); o filtro
+  // aqui repete a regra de `resolverContatoDoTeste`, que é quem decide de verdade.
+  const opcoes = query.data?.data.filter(
+    (c) => !c.is_anonymized && !c.is_blocked && c.kind !== "whatsapp_group",
+  );
   return (
     <div className="space-y-2 rounded-md border border-border p-3">
       <Label htmlFor="test-contact-search">{t("Consultar um contato cadastrado (opcional)")}</Label>
@@ -75,25 +80,23 @@ export function ContatoDoTeste({
           {query.isError ? (
             <p role="alert">{t("Não foi possível buscar os contatos. Tente novamente.")}</p>
           ) : null}
-          {query.data ? (
+          {opcoes && opcoes.length > 0 ? (
             <ul className="space-y-1">
-              {query.data.data
-                .filter((c) => !c.is_anonymized && !c.is_blocked && c.kind !== "whatsapp_group")
-                .map((c) => (
-                  <li key={c.id}>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={disabled}
-                      onClick={() => onChange(c)}
-                    >
-                      {c.name ?? c.phone_number}
-                    </Button>
-                  </li>
-                ))}
+              {opcoes.map((c) => (
+                <li key={c.id}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={disabled}
+                    onClick={() => onChange(c)}
+                  >
+                    {c.name ?? c.phone_number}
+                  </Button>
+                </li>
+              ))}
             </ul>
           ) : null}
-          {query.data?.data.length === 0 ? <p>{t("Nenhum contato encontrado.")}</p> : null}
+          {opcoes?.length === 0 ? <p>{t("Nenhum contato encontrado.")}</p> : null}
         </>
       )}
     </div>

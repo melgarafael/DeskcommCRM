@@ -32,3 +32,19 @@ it("não busca sem intenção e oferece somente contatos não bloqueados ou anon
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ id: "permitido" })),
   );
 });
+it("pede só não bloqueados ao servidor e diz quando nenhum contato serve", async () => {
+  m.get.mockReset().mockResolvedValue({
+    data: [{ id: "anonimizado", name: "Cliente Anonimizado #1", is_anonymized: true }],
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <ContatoDoTeste value={null} onChange={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  fireEvent.change(screen.getByLabelText("Consultar um contato cadastrado (opcional)"), {
+    target: { value: "Cliente" },
+  });
+  expect(await screen.findByText("Nenhum contato encontrado.")).toBeInTheDocument();
+  expect(String(m.get.mock.calls[0]![0])).toContain("blocked=no");
+});

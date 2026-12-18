@@ -148,6 +148,22 @@ describe("POST de teste do agente: isolamento e efeitos explícitos", () => {
         authorizedContact: { id: CONTATO, name: "Contato do banco", phone_number: "5511999990000" },
       }),
     );
+    expect(mocks.audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "ai_agent.tested",
+        metadata: expect.objectContaining({ dry_run: true, contact_id: CONTATO }),
+      }),
+    );
+  });
+  it.each([
+    ["contato inexistente", { contact_id: "12345678-1234-4234-8234-123456789012" }, 404],
+    ["contato e amostra juntos", { contact_id: CONTATO, sample_contact: { name: "Maria" } }, 422],
+  ])("recusa %s sem criar run nem chamar o modelo", async (_caso, extra, status) => {
+    const db = bancoDaRota(ORG);
+    mocks.admin.mockReturnValue(db.admin);
+    expect((await POST(requisicao(extra), ctx)).status).toBe(status);
+    expect(db.inserts).toHaveLength(0);
+    expect(mocks.preview).not.toHaveBeenCalled();
   });
   it("recusa versão de outra organização antes de criar run ou chamar modelo", async () => {
     const db = bancoDaRota(OUTRA_ORG);
