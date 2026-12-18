@@ -31,6 +31,7 @@ import { toast } from "sonner";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
 import { modeloAposentadoNoProvedor } from "@/lib/agent-engine/edge/llm/modelos-aposentados";
+import { provedorTemLeituraDeAudio } from "@/lib/agent-engine/edge/llm/capabilities";
 import { opcoesDeProvedor } from "@/lib/ai/opcoes-de-provedor";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Badge } from "@/components/ui/badge";
@@ -399,6 +400,11 @@ function CartaoDoPadrao({ dados, aoSalvar }: { dados: Dados; aoSalvar: () => Pro
   // troca o provedor no seletor precisa ver para onde o texto passa a ir antes
   // de salvar.
   const provedorEscolhido = dados.provedores.find((p) => p.id === provider);
+  // #6324: o provedor escolhido para o padrão não tem leitura de áudio. Avisa
+  // aqui — no ponto de configuração — sem bloquear a escolha: trocar por um
+  // provedor com áudio remove o aviso, e quem já tem chave OpenAI/ElevenLabs
+  // pode manter a escolha.
+  const semLeituraDeAudio = !provedorTemLeituraDeAudio(provider, modelId);
 
   async function salvar() {
     setSalvando(true);
@@ -538,6 +544,18 @@ function CartaoDoPadrao({ dados, aoSalvar }: { dados: Dados; aoSalvar: () => Pro
       )}
 
       {provedorEscolhido && <OndeOTextoEProcessado provedor={provedorEscolhido} className="mt-3" />}
+
+      {semLeituraDeAudio && (
+        <p
+          role="status"
+          className="mt-3 rounded-md bg-amber-500/10 p-2 text-xs text-amber-700 dark:text-amber-500"
+          data-testid="padrao-aviso-sem-audio"
+        >
+          {t(
+            "O provedor escolhido não tem leitura de áudio. Sem uma chave da OpenAI ou do ElevenLabs para transcrever, notas de voz do cliente não viram texto.",
+          )}
+        </p>
+      )}
 
       {especialistas.length > 0 && (
         <p className="mt-3 text-xs text-muted-foreground" data-testid="padrao-especialistas">

@@ -45,6 +45,7 @@
  */
 import { PROVEDORES } from "./provedores";
 import type { DecisaoDeTranscricao } from "@/lib/messaging/media/escada-de-transcricao";
+import { transcreveAudio } from "@/lib/agent-engine/edge/llm/capabilities";
 import { PONTO_POR_ID, type PontoDeIa } from "./registro";
 
 /** De onde a escolha efetiva veio — vai para a tela e para o log. */
@@ -532,6 +533,21 @@ export function decidirBinding(entrada: EntradaDaDecisao): DecisaoDeBinding {
         motivo: "a escada de transcrição não foi resolvida nesta chamada — não há o que anunciar",
         avisos,
       };
+    }
+    if (escada.origem === "nada") {
+      // #6324: a escada terminou em "nada" e o provedor escolhido não tem
+      // leitura de áudio — o operador precisa ver no ponto que as notas de voz
+      // não serão transcritas, e não só um "—" silencioso.
+      if (
+        !transcreveAudio(
+          entrada.padraoDaOrganizacao.provider,
+          entrada.padraoDaOrganizacao.defaultModel ?? "",
+        )
+      ) {
+        avisos.push(
+          "O provedor escolhido não tem leitura de áudio e não há chave de transcrição utilizável: notas de voz do cliente não serão transcritas. Cadastre uma chave da OpenAI ou do ElevenLabs para o agente ouvir áudios.",
+        );
+      }
     }
     return {
       provider: escada.anuncio.provider,

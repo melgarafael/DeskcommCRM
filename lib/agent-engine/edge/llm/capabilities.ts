@@ -103,6 +103,11 @@ export function capacidadeEhConhecida(provider: string, modelId: string): boolea
  *    (parte `file` com mediaType `audio/*`), que é como a chamada sai aqui.
  *  - **OpenAI (direto)** — só os modelos de áudio (`*-audio-*`); os modelos de
  *    chat textuais não aceitam `input_audio`.
+ *  - **Assinatura do ChatGPT (`openai-assinatura`)** — o degrau da organização
+ *    reconhece o provedor do login por assinatura (#6324): o áudio segue pela
+ *    conta conectada, sem exigir uma chave de API separada. Sem este ramo o
+ *    provedor caía no default desconhecido, o degrau 4 devolvia `false` e toda
+ *    nota de voz terminava em `nada`.
  *  - **Anthropic e provedores desconhecidos** — `false`: o registro não tem
  *    medida, e o degrau seguinte da escada (o padrão OpenAI-compatível) é o
  *    desfecho de sempre para quem não declara.
@@ -121,5 +126,22 @@ export function transcreveAudio(provider: string, modelId: string): boolean {
   }
   if (p === "google") return true;
   if (p === "openai") return id.includes("audio");
+  if (p === "openai-assinatura") return true;
   return false;
+}
+
+/**
+ * O provedor escolhido no painel tem leitura de áudio? (aviso de tela, #6324)
+ *
+ * Pergunta de PROVEDOR, não de modelo: OpenAI e OpenRouter transcrevem pelo
+ * serviço próprio com a chave da conta; Google lê nativamente; a assinatura
+ * do ChatGPT é reconhecida na escada. Nos roteadores e no provedor
+ * personalizado a resposta sai do modelo escolhido (`transcreveAudio`), que é
+ * a mesma régua do motor. Usada pela tela de Provedores para avisar — sem
+ * bloquear a escolha — quando o provedor atual não tem leitura de áudio.
+ */
+export function provedorTemLeituraDeAudio(provider: string, modelId: string): boolean {
+  const p = provider?.toLowerCase() ?? "";
+  if (p === "openai" || p === "openrouter" || p === "openai-assinatura") return true;
+  return transcreveAudio(provider, modelId);
 }
