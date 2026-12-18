@@ -15975,6 +15975,10 @@ export type Database = {
         Args: { p_importacao: string; p_limite: number; p_org: string };
         Returns: number;
       };
+      fn_esvaziar_conteudo_de_eventos_processados: {
+        Args: { p_limite?: number; p_retencao_dias?: number };
+        Returns: number;
+      };
       fn_historico_analise_candidatos: {
         Args: { p_importacao: string; p_org: string };
         Returns: {

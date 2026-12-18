@@ -58,10 +58,9 @@ interface FichaDoContato {
   id: string;
   is_merged_into: string | null;
   is_anonymized: boolean | null;
-  anonymized_at: string | null;
 }
 
-const COLUNAS_DA_FICHA = "id, is_merged_into, is_anonymized, anonymized_at";
+const COLUNAS_DA_FICHA = "id, is_merged_into, is_anonymized";
 /** Quantas vezes seguir `is_merged_into`: a cadeia real é curta (mesmo teto de `lib/contacts/dispensar-par.ts`). */
 const SALTOS_DE_FUSAO = 5;
 
@@ -105,19 +104,8 @@ async function contatoPeloIdDaYampi(
 
 interface ContatoDoAviso {
   id: string | null;
-  /** O titular foi anonimizado (LGPD) DEPOIS da referência: nada pessoal volta. */
+  /** O titular já foi anonimizado (LGPD): nada pessoal volta para ele. */
   anonimizado: boolean;
-}
-
-/**
- * O titular foi anonimizado depois da referência do aviso? Sem referência,
- * falha fechada. Anonimização ANTERIOR à referência (pedido ou carrinho feito
- * depois) é base nova: a ficha anonimizada é ignorada e a busca segue.
- */
-function anonimizadoDepoisDe(ficha: FichaDoContato, referencia: string | null): boolean {
-  if (ficha.is_anonymized !== true) return false;
-  if (!referencia || !ficha.anonymized_at) return true;
-  return Date.parse(referencia) <= Date.parse(ficha.anonymized_at);
 }
 
 async function resolveOrCreateYampiContact(
@@ -128,8 +116,11 @@ async function resolveOrCreateYampiContact(
 ): Promise<ContatoDoAviso> {
   if (customer.externalId) {
     const ficha = await contatoPeloIdDaYampi(admin, organizationId, customer.externalId);
-    if (ficha && anonimizadoDepoisDe(ficha, referencia)) return { id: null, anonimizado: true };
-    if (ficha && ficha.is_anonymized !== true) return { id: ficha.id, anonimizado: false };
+    if (ficha) {
+      return ficha.is_anonymized === true
+        ? { id: null, anonimizado: true }
+        : { id: ficha.id, anonimizado: false };
+    }
   }
 
   // O resto é a régua da casa (`encontrarOuCriarContato`, a mesma da captação e
@@ -333,7 +324,14 @@ export async function processYampiEvent(row: EventRow): Promise<HandlerResult> {
     if (refused.orderExternalId) {
       const lido = await pedidoGravado(admin, row.organization_id, refused.orderExternalId);
       if (lido.erro) return { consumer_key, status: "error", detail: lido.erro };
-      if (lido.pedido?.is_anonymized === true) return semContato;
+      // Pedido anonimizado, ou ainda ligado a um contato que a cascata anonimizou.
+      if (
+        lido.pedido?.is_anonymized === true ||
+        (lido.pedido?.contact_id != null &&
+          (await contatoAnonimizadoAgora(admin, row.organization_id, lido.pedido.contact_id)))
+      ) {
+        return semContato;
+      }
     }
     // A data é a do pedido como a Yampi a mandou; sem ela, falha fechada.
     const referencia = referenciaDoAviso(recebidoEm, refused.createdAtRemote);

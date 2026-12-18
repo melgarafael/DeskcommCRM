@@ -254,13 +254,7 @@ function avisoNoArquivo(
   org = "org-1",
 ): EventRow {
   const id = `wel-${webhookLogs.length + 1}`;
-  webhookLogs.push({
-    id,
-    organization_id: org,
-    provider: "yampi",
-    payload_parsed: corpo,
-    received_at: new Date().toISOString(),
-  });
+  webhookLogs.push({ id, organization_id: org, provider: "yampi", payload_parsed: corpo });
   return makeEventRow(eventType, { webhook_event_id: id });
 }
 
