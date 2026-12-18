@@ -43,6 +43,7 @@ const mundo = vi.hoisted(() => ({
   estado: {} as Record<string, unknown>,
   role: "admin",
   mfaEmDivida: false,
+  falhaAoGravarEstado: false,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -108,6 +109,9 @@ function adminFalso() {
           error: null,
         });
       }
+      if (mundo.falhaAoGravarEstado) {
+        return Promise.resolve({ data: null, error: { message: "banco fora" } });
+      }
       mundo.escritas.push({ ...(payload ?? {}) });
       mundo.estado = (payload?.onboarding_state as Record<string, unknown>) ?? mundo.estado;
       return Promise.resolve({ data: [{ id: ORG }], error: null });
@@ -153,6 +157,12 @@ function blueprintAprovado() {
   };
 }
 
+/** O aviso que a tela mostra passa por `t()`: sem a frase no catálogo, en e es leem português. */
+function esperarTraduzido(erro: string) {
+  expect(traduzir(erro, "en")).not.toBe(erro);
+  expect(traduzir(erro, "es")).not.toBe(erro);
+}
+
 function formulario(blueprint: unknown): FormData {
   const fd = new FormData();
   fd.set("blueprint", typeof blueprint === "string" ? blueprint : JSON.stringify(blueprint));
@@ -185,6 +195,7 @@ beforeEach(() => {
   mundo.estado = {};
   mundo.role = "admin";
   mundo.mfaEmDivida = false;
+  mundo.falhaAoGravarEstado = false;
   vi.mocked(audit).mockClear();
 });
 
@@ -311,7 +322,10 @@ describe("aplicar o blueprint aprovado", () => {
   it("recusa payload ilegível antes de qualquer escrita", async () => {
     const resposta = await chamarSemRedirect(formulario("{"));
     expect(resposta).toMatchObject({ ok: false });
-    if (resposta && !resposta.ok) expect(resposta.erro).toContain("Não consegui ler");
+    if (resposta && !resposta.ok) {
+      expect(resposta.erro).toContain("Não consegui ler");
+      esperarTraduzido(resposta.erro);
+    }
     expect(mundo.rpcChamadas).toHaveLength(0);
     expect(audit).not.toHaveBeenCalled();
     expect(mundo.escritas).toHaveLength(0);
@@ -349,12 +363,36 @@ describe("aplicar o blueprint aprovado", () => {
       expect(resposta.erro).toContain("já tem respostas rápidas");
       // A recusa é o aviso que a pessoa lê. Sem a frase no catálogo, a tela em
       // inglês ou espanhol mostra esse aviso em português.
-      expect(traduzir(resposta.erro, "en")).not.toBe(resposta.erro);
-      expect(traduzir(resposta.erro, "es")).not.toBe(resposta.erro);
+      esperarTraduzido(resposta.erro);
     }
     expect(mundo.rpcChamadas).toHaveLength(1);
     expect(audit).not.toHaveBeenCalled();
     expect(mundo.escritas).toHaveLength(0);
+    expect(mundo.redirects).toHaveLength(0);
+  });
+
+  it("recusa quando a RPC não importou nenhuma resposta, com o aviso traduzido", async () => {
+    mundo.rpcResposta = { data: { aplicado: true, importadas: 0 }, error: null };
+    const resposta = await chamarSemRedirect(formulario(blueprintAprovado()));
+    expect(resposta).toMatchObject({ ok: false });
+    if (resposta && !resposta.ok) {
+      expect(resposta.erro).toContain("Nada foi aplicado");
+      esperarTraduzido(resposta.erro);
+    }
+    expect(audit).not.toHaveBeenCalled();
+    expect(mundo.redirects).toHaveLength(0);
+  });
+
+  it("avisa, traduzido, quando aplicou mas não conseguiu registrar o passo", async () => {
+    mundo.falhaAoGravarEstado = true;
+    const resposta = await chamarSemRedirect(formulario(blueprintAprovado()));
+    expect(resposta).toMatchObject({ ok: false });
+    if (resposta && !resposta.ok) {
+      expect(resposta.erro).toContain("não consegui registrar o passo");
+      esperarTraduzido(resposta.erro);
+    }
+    expect(mundo.rpcChamadas).toHaveLength(1);
+    expect(audit).not.toHaveBeenCalled();
     expect(mundo.redirects).toHaveLength(0);
   });
 

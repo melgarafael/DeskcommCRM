@@ -83,8 +83,9 @@ type PreparoDaGuarda =
 
 /**
  * O bloqueio da guarda, nas palavras do recibo. Um ponto só, escrito como
- * resultado de ação, para a catraca de `tests/unit/motivo-de-parada-tem-frase.test.ts`
- * ver `guarda.reason` (ela não enxerga o que passa por `pulou(...)`).
+ * resultado de ação: `guarda.reason` é motivo dinâmico, e a catraca de
+ * `tests/unit/motivo-de-parada-tem-frase.test.ts` o confere pela origem
+ * declarada em `ORIGENS` (os códigos vêm de `guarda-do-contato.ts`).
  */
 function recusaDaGuarda(guarda: { reason: string }): PreparoDaGuarda {
   return { ok: false, resultado: { type: TIPO, status: "skipped", detail: { reason: guarda.reason } } };

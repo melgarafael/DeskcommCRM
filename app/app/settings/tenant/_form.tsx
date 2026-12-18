@@ -183,7 +183,7 @@ export function TenantForm({ initial, onSave, onSaved }: Props) {
               <SelectContent>
                 {paisesOferecidos().map((pais) => (
                   <SelectItem key={pais.codigo} value={pais.codigo}>
-                    {pais.nome}
+                    {t(pais.nome)}
                   </SelectItem>
                 ))}
               </SelectContent>
