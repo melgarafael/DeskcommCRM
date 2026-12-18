@@ -405,6 +405,43 @@ export function SidebarContent({
                   {items.map((item) => {
                     const isActive = pathname === item.href || pathname.startsWith(item.href + "/");
                     const Icon = item.icon;
+                    const classe = cn(
+                      // A classe do DESTINO é contrato estável para o CSS da
+                      // tela Marca (#4463): `nav-item-inbox`, `nav-item-kanban`…
+                      classeDoItem(item.href),
+                      // O item da tela aberta é o único com fundo na cor de
+                      // destaque; a classe estável é o que deixa o dono
+                      // pintá-lo — ou tirá-lo da regra do grupo — sem
+                      // atributo e sem `:not()` (#4463).
+                      isActive && CLASSE_DO_ITEM_ATIVO,
+                      "relative flex items-center gap-3 rounded-md px-3 py-1 text-sm transition-colors",
+                      isActive
+                        ? "bg-accent text-accent-foreground"
+                        : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+                      collapsed && "justify-center px-2",
+                    );
+                    if (item.externo) {
+                      // O nome de uma ferramenta externa é DADO da empresa, não texto
+                      // da interface: não passa por `t()`.
+                      const rotulo = item.label;
+                      return (
+                        <li key={`${item.href}-${item.label}`}>
+                          <a
+                            href={item.href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            data-ferramenta-externa-link=""
+                            title={collapsed ? rotulo : hostDoAtalho(item.href)}
+                            aria-label={`${rotulo} ${t("(abre em nova aba)")}`}
+                            onClick={onNavigate}
+                            className={classe}
+                          >
+                            <Icon size={18} weight="regular" aria-hidden />
+                            {!collapsed && <span className="truncate">{rotulo}</span>}
+                          </a>
+                        </li>
+                      );
+                    }
                     return (
                       <li key={item.href}>
                         <Link
@@ -413,21 +450,7 @@ export function SidebarContent({
                           title={collapsed ? t(item.label) : undefined}
                           aria-current={isActive ? "page" : undefined}
                           onClick={onNavigate}
-                          className={cn(
-                            // A classe do DESTINO é contrato estável para o CSS da
-                            // tela Marca (#4463): `nav-item-inbox`, `nav-item-kanban`…
-                            classeDoItem(item.href),
-                            // O item da tela aberta é o único com fundo na cor de
-                            // destaque; a classe estável é o que deixa o dono
-                            // pintá-lo — ou tirá-lo da regra do grupo — sem
-                            // atributo e sem `:not()` (#4463).
-                            isActive && CLASSE_DO_ITEM_ATIVO,
-                            "relative flex items-center gap-3 rounded-md px-3 py-1 text-sm transition-colors",
-                            isActive
-                              ? "bg-accent text-accent-foreground"
-                              : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
-                            collapsed && "justify-center px-2",
-                          )}
+                          className={classe}
                         >
                           <Icon size={18} weight={isActive ? "fill" : "regular"} aria-hidden />
                           {!collapsed && <span className="truncate">{t(item.label)}</span>}

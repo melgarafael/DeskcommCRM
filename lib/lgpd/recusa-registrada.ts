@@ -18,10 +18,71 @@
  */
 export type FinalidadeDaRecusa = "marketing" | "transactional" | "profiling";
 
+/**
+ * O motivo com que a devolução ao agente recusa quando o titular recusou o atendimento automatizado
+ * (`consent.automated_service`). Constante, e não texto solto: quem devolve (`lib/escalacao/retomada.ts`), quem trata a
+ * recusa (rota, cron) e a tela que a explica comparam contra o MESMO valor.
+ */
+export const RECUSA_DO_ATENDIMENTO_AUTOMATIZADO = "titular_recusou_atendimento_automatizado" as const;
+
 export function recusaRegistrada(consent: unknown, finalidade: FinalidadeDaRecusa = "marketing"): boolean {
   if (!consent || typeof consent !== "object") return false;
   const f = (consent as Record<string, unknown>)[finalidade];
   if (!f || typeof f !== "object") return false;
   const r = f as Record<string, unknown>;
   return !!r.declined_at || r.granted === false;
+}
+
+/**
+ * O titular recusou o atendimento automatizado (`consent.automated_service`)?
+ *
+ * Régua PRÓPRIA, e mais dura que `recusaRegistrada`, de propósito: aqui a pergunta é se o agente pode voltar a atender, e
+ * na dúvida a resposta é não. Com o campo presente, só a concessão explícita e bem formada (`{ granted: true }`, sem
+ * `declined_at`) libera; qualquer outra forma (booleano solto, `granted` em texto, objeto vazio) conta como recusa.
+ *
+ * Campo ausente ou nulo não é recusa: é « ninguém perguntou », o estado de toda instalação que não usa a pergunta.
+ */
+export function recusouAtendimentoAutomatizado(consent: unknown): boolean {
+  if (!consent || typeof consent !== "object") return false;
+  const f = (consent as Record<string, unknown>).automated_service;
+  if (f === undefined || f === null) return false;
+  if (typeof f !== "object" || Array.isArray(f)) return true;
+  const r = f as Record<string, unknown>;
+  return !!r.declined_at || r.granted !== true;
+}
+
+/**
+ * REGRAVAR O CONSENTIMENTO NÃO REMOVE A RECUSA DO ATENDIMENTO AUTOMATIZADO.
+ *
+ * Quem regrava `contacts.consent` por outro motivo — o envio seguinte de um formulário, que só afirma `marketing`, e a
+ * edição do contato — devolve por aqui o objeto que vai gravar: havendo recusa no consentimento ANTERIOR, a finalidade
+ * `automated_service` sai como estava, e as demais saem como o chamador mandou.
+ *
+ * A régua é a MESMA da devolução ao agente (`recusouAtendimentoAutomatizado`, a dura): o que lá conta como recusa é o
+ * que aqui permanece, formato inesperado incluído.
+ *
+ * Sem a finalidade no anterior, ou com a concessão explícita, devolve `novo` intocado: é o contato de toda instalação
+ * que nunca fez a pergunta.
+ */
+export function preservarRecusaDoAtendimentoAutomatizado<T extends Record<string, unknown>>(
+  anterior: unknown,
+  novo: T,
+): T {
+  if (!recusouAtendimentoAutomatizado(anterior)) return novo;
+  return { ...novo, automated_service: (anterior as Record<string, unknown>).automated_service };
+}
+
+/**
+ * O EFEITO DA RECUSA DO ATENDIMENTO AUTOMATIZADO É O MESMO POR ONDE ELA FOR REGISTRADA.
+ *
+ * O formulário de captação (`fn_authorize_ai_form_capture`) registra a recusa e, no mesmo ato, liga a trava de
+ * atendimento humano e retira a autorização de IA do contato. Quem grava `contacts.consent` por outro caminho — a edição
+ * do contato — soma ao que vai gravar o que esta função devolve: os mesmos três campos quando o consentimento a gravar
+ * tem a recusa (a régua é `recusouAtendimentoAutomatizado`), e nada quando não tem.
+ */
+export function efeitoDaRecusaDoAtendimentoAutomatizado(
+  consent: unknown,
+): { force_human: true; ai_authorized_at: null; ai_authorized_reason: null } | Record<string, never> {
+  if (!recusouAtendimentoAutomatizado(consent)) return {};
+  return { force_human: true, ai_authorized_at: null, ai_authorized_reason: null };
 }

@@ -56,6 +56,8 @@ const LATERAL_DE_HOJE = [
   "roteiros",
   "leads",
   "compras",
+  // A estadia do contato (hotelaria, T7): só desenha com a capacidade ligada.
+  "hospedagem",
   "pedidos",
   "atividade",
   "acervo",
@@ -69,6 +71,9 @@ const LATERAL_DE_HOJE = [
  * do catálogo, porque as quatro abas cortam essa ordem em pedaços contíguos
  * (é o contrato de `lib/inbox/abas-do-contato.ts`): agrupar não reordena.
  */
+/** O que o diálogo oferece a uma empresa SEM a capacidade `hotelaria`. */
+const OFERECIDOS_SEM_HOTELARIA = LATERAL_DE_HOJE.filter((id) => id !== "hospedagem");
+
 const DESENHO_NO_DOM = ["carteira", ...LATERAL_DE_HOJE.filter((id) => id !== "carteira")];
 
 /** Os módulos desenhados DENTRO de uma aba, na ordem do DOM. */
@@ -89,6 +94,8 @@ const h = vi.hoisted(() => ({
   salvar: vi.fn(),
   capturado: { onDragEnd: null as ((r: unknown) => void) | null },
   gravado: null as null | ModuloDaLateral[],
+  /** As capacidades da organização: vazio = empresa sem módulo opcional ligado. */
+  capacidades: [] as string[],
 }));
 
 // A seção de tarefas do painel (#4630) aparece em toda conversa com contato e tem
@@ -97,9 +104,10 @@ vi.mock("@/components/inbox/TarefasDaDemanda", () => ({ TarefasDaDemanda: () => 
 vi.mock("@/hooks/auth/AuthProvider", () => ({
   useAuth: () => ({
     user: { id: "u-eu", role: "manager", support: null, is_platform_admin: false },
-    activeOrg: { orgId: ORG, name: "Org", role: "manager" },
+    activeOrg: { orgId: ORG, name: "Org", role: "manager", capacidades_ligadas: h.capacidades },
   }),
   usePermission: () => true,
+  useCapacidadesLigadas: () => h.capacidades,
 }));
 vi.mock("@/lib/api/client", () => ({
   apiClient: {
@@ -200,6 +208,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.capturado.onDragEnd = null;
   h.gravado = null;
+  h.capacidades = [];
 });
 
 /**
@@ -356,7 +365,9 @@ describe("#3008 — reordenar persiste", () => {
     await act(async () => {
       h.capturado.onDragEnd?.({
         draggableId: "pedidos",
-        source: { droppableId: "modulos-da-lateral", index: LATERAL_DE_HOJE.indexOf("pedidos") },
+        // O índice é o da lista que o diálogo DESENHA: esta empresa não tem a
+        // hotelaria, então "Hospedagem" não é oferecido (e não conta no índice).
+        source: { droppableId: "modulos-da-lateral", index: OFERECIDOS_SEM_HOTELARIA.indexOf("pedidos") },
         destination: { droppableId: "modulos-da-lateral", index: 0 },
         reason: "DROP",
         type: "DEFAULT",
@@ -467,3 +478,32 @@ describe("#3008 — no celular, a faixa da engrenagem não cobre o X do Sheet", 
     expect(zIndex(fechar)).toBeGreaterThan(zIndex(faixa));
   });
 });
+
+describe("Hotelaria T7 — o bloco \"Hospedagem\" só existe para quem tem a hotelaria", () => {
+  it("CONTROLE — sem a capacidade, o bloco não desenha, não lê reservas e o diálogo não o oferece; salvar mantém a lista inteira", async () => {
+    montar();
+    await screen.findByTestId("inbox-bloco-acervo");
+    expect(screen.queryByTestId("hospedagem-do-contato")).toBeNull();
+    expect(h.get.mock.calls.some(([url]) => String(url).includes("/hotelaria/"))).toBe(false);
+
+    const { u, dialogo } = await abrirDialogo();
+    expect(within(dialogo).queryByTestId("modulo-hospedagem")).toBeNull();
+    await u.click(within(dialogo).getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(h.salvar).toHaveBeenCalledTimes(1));
+    const enviado = h.salvar.mock.calls[0]![0] as ModuloDaLateral[];
+    // Não oferecido não é apagado: a posição e a escolha da pessoa continuam gravadas.
+    expect(enviado.map((m) => m.id)).toEqual(LATERAL_DE_HOJE);
+  });
+
+  it("com a capacidade `hotelaria`, o bloco aparece na aba Negócio e o diálogo o oferece", async () => {
+    h.capacidades = ["hotelaria"];
+    montar();
+    const bloco = await screen.findByTestId("hospedagem-do-contato");
+    expect(bloco.closest("[data-aba]")?.getAttribute("data-aba")).toBe("negocio");
+    expect(h.get.mock.calls.some(([url]) => String(url).startsWith("/api/v1/hotelaria/reservas?contato_id="))).toBe(true);
+
+    const { dialogo } = await abrirDialogo();
+    expect(within(dialogo).getByTestId("modulo-hospedagem")).toBeInTheDocument();
+  });
+});
+

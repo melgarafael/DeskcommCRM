@@ -29,10 +29,10 @@ import type { LanguageModel } from "ai";
 import {
   AIMLAPI_ENDPOINT,
   DEEPSEEK_ENDPOINT,
+  fetchDoEnderecoDoProvedor,
   fetchDoProvedor,
   REQUESTY_ENDPOINT,
 } from "@/lib/agent-engine/edge/llm/providers";
-import { fetchParaDestinoDaOrganizacao } from "@/lib/automation/destinos-internos-autorizados";
 import { decryptKey, byteaToBuffer } from "@/lib/crypto/aes_gcm";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -869,14 +869,27 @@ function instanciar(
     case "google":
       return createGoogleGenerativeAI({ apiKey })(modelId);
     case "openrouter":
-      return createOpenAI({ apiKey, baseURL: baseUrl ?? OPENROUTER_BASE_URL }).chat(modelId); // ver providers.ts
+      // Endereço da organização passa pela régua de destino, como em providers.ts.
+      return createOpenAI({
+        apiKey,
+        baseURL: baseUrl ?? OPENROUTER_BASE_URL,
+        fetch: fetchDoEnderecoDoProvedor(baseUrl, OPENROUTER_BASE_URL),
+      }).chat(modelId); // ver providers.ts
     // A DeepSeek fala a API da OpenAI. Sem este caso, uma organização em
     // DeepSeek cairia no `default` (null) e a pilha antiga seguiria para o
     // padrão com aviso — a tela ofereceria um provedor que estes workers ignoram.
     case "deepseek":
-      return createOpenAI({ apiKey, baseURL: baseUrl ?? DEEPSEEK_ENDPOINT })(modelId);
+      return createOpenAI({
+        apiKey,
+        baseURL: baseUrl ?? DEEPSEEK_ENDPOINT,
+        fetch: fetchDoEnderecoDoProvedor(baseUrl, DEEPSEEK_ENDPOINT),
+      })(modelId);
     case "requesty":
-      return createOpenAI({ apiKey, baseURL: baseUrl ?? REQUESTY_ENDPOINT }).chat(modelId); // ver providers.ts
+      return createOpenAI({
+        apiKey,
+        baseURL: baseUrl ?? REQUESTY_ENDPOINT,
+        fetch: fetchDoEnderecoDoProvedor(baseUrl, REQUESTY_ENDPOINT),
+      }).chat(modelId); // ver providers.ts
     // AI/ML API: endpoint fixo (sem `baseUrl`), e a chave só sai para
     // `api.aimlapi.com`, inclusive em redirect. Ver providers.ts.
     case "aimlapi":
@@ -894,7 +907,7 @@ function instanciar(
         ? createOpenAI({
             apiKey,
             baseURL: baseUrl,
-            fetch: fetchParaDestinoDaOrganizacao(),
+            fetch: fetchDoEnderecoDoProvedor(baseUrl, baseUrl),
             headers: { Accept: "application/json" }, // ver o provedor `custom` de providers.ts
           }).chat(modelId)
         : null;

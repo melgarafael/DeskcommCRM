@@ -70,7 +70,9 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
   // Sem modelo confirmado é a MESMA recusa do envio (C1) — a prévia não cai no
   // PDF legado, que é o defeito que o C1 existe para acabar. Pendência de campo
   // não recusa aqui: o PDF sai com "[a definir]" no lugar do que falta.
-  if (!resultado.ok) return fail("validation_failed", resultado.motivo, 422, { requestId });
+  if (!resultado.ok) {
+    return fail(resultado.code, resultado.motivo, resultado.code === "internal_error" ? 500 : 422, { requestId });
+  }
 
   return comIdDaRequisicao(new Response(new Uint8Array(resultado.buffer), {
     status: 200,

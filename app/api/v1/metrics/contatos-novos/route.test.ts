@@ -63,7 +63,7 @@ function fakeBanco(paginas: Pagina[], fuso = "America/Sao_Paulo") {
         return {
           select: () => ({
             eq: () => ({
-              maybeSingle: async () => ({ data: { timezone: fuso }, error: null }),
+              maybeSingle: async () => ({ data: { timezone: fuso, currency: "BRL" }, error: null }),
             }),
           }),
         };
@@ -183,7 +183,7 @@ describe("GET /api/v1/metrics/contatos-novos", () => {
     // mesmo da lista de contatos (cadastro absorvido por outro não conta duas vezes).
     const [leitura] = consultas;
     expect(leitura?.tabela).toBe("contacts");
-    expect(leitura?.colunas).toBe("created_at, source_metadata");
+    expect(leitura?.colunas).toBe("id, created_at, source_metadata, source");
     expect(leitura?.filtros).toMatchObject({
       "eq:organization_id": ORG_ID,
       "is:is_merged_into": null,
@@ -232,11 +232,11 @@ describe("GET /api/v1/metrics/contatos-novos", () => {
     const rota = "http://localhost/api/v1/metrics/contatos-novos";
     const valido = await chamar(`${rota}?from=2026-09-01T04:00:00Z&to=2026-11-30T05:00:00Z`);
     expect(valido.status).toBe(200);
-    expect(consultas).toHaveLength(1);
+    expect(consultas).toHaveLength(3);
 
     const avulso = await chamar(`${rota}?from=2026-09-01T04:00:00Z&to=2026-11-30T05:01:00Z`);
     expect(avulso.status).toBe(422);
-    expect(consultas).toHaveLength(1);
+    expect(consultas).toHaveLength(3);
   });
 
   it("`from` depois de `to` é 422, e a leitura não acontece", async () => {
@@ -266,7 +266,8 @@ describe("GET /api/v1/metrics/contatos-novos", () => {
       data: { total: number; sem_anuncio: number; anuncios: unknown[] };
     };
 
-    expect(consultas).toHaveLength(2);
+    expect(consultas.filter((c) => c.tabela === "contacts")).toHaveLength(2);
+    expect(consultas).toHaveLength(4);
     expect(consultas[1]?.range).toEqual([1000, 1999]);
     expect(consultas[1]?.opcoes).toBeUndefined();
     expect(corpo.data.total).toBe(1001);
@@ -310,6 +311,136 @@ describe("GET /api/v1/metrics/contatos-novos", () => {
     const res = await chamar();
     expect(res.status).toBe(403);
     expect(createClient).not.toHaveBeenCalled();
+  });
+
+  it("calcula propostas, vendas, valor fechado e conversão por anúncio e campanha", async () => {
+    permitido();
+    const base = contato("120210000000000001", "Promo de verão", {
+      utm_campaign: "Campanha A",
+    });
+    const { consultas, client } = fakeBanco([
+      {
+        data: [
+          { ...base, id: "contato-1" },
+          { ...base, id: "contato-2" },
+        ],
+        count: 2,
+        error: null,
+      },
+      {
+        data: [
+          {
+            id: "negocio-1",
+            contact_id: "contato-2",
+            status: "open",
+            value_cents: null,
+            currency: "BRL",
+            created_at: "2026-09-12T12:00:00.000Z",
+            closed_at: null,
+          },
+        ],
+        count: 1,
+        error: null,
+      },
+      {
+        data: [
+          {
+            id: "negocio-2",
+            contact_id: "contato-1",
+            status: "won",
+            value_cents: 5000,
+            currency: "BRL",
+            created_at: "2026-09-10T12:00:00.000Z",
+            closed_at: "2026-09-15T12:00:00.000Z",
+          },
+        ],
+        count: 1,
+        error: null,
+      },
+    ]);
+    vi.mocked(createClient).mockResolvedValue(client as never);
+
+    const res = await chamar();
+    expect(res.status).toBe(200);
+    const corpo = (await res.json()) as {
+      data: {
+        total: number;
+        conversao: {
+          moeda: string;
+          total: Record<string, number>;
+          por_anuncio: Array<Record<string, unknown>>;
+          por_campanha: Array<Record<string, unknown>>;
+        };
+      };
+    };
+
+    expect(corpo.data.total).toBe(2);
+    expect(corpo.data.conversao.moeda).toBe("BRL");
+    expect(corpo.data.conversao.total).toMatchObject({
+      contatos: 2,
+      propostas: 2,
+      vendas: 1,
+      valor_fechado_centavos: 5000,
+      taxa_conversao: 0.5,
+    });
+    expect(corpo.data.conversao.por_anuncio).toEqual([
+      {
+        ad_id: "120210000000000001",
+        titulo: "Promo de verão",
+        contatos: 2,
+        propostas: 2,
+        vendas: 1,
+        valor_fechado_centavos: 5000,
+        taxa_conversao: 0.5,
+      },
+    ]);
+    expect(corpo.data.conversao.por_campanha).toEqual([
+      {
+        campanha: "Campanha A",
+        contatos: 2,
+        propostas: 2,
+        vendas: 1,
+        valor_fechado_centavos: 5000,
+        taxa_conversao: 0.5,
+      },
+    ]);
+
+    const leiturasDeNegocios = consultas.filter((c) => c.tabela === "crm_leads");
+    expect(leiturasDeNegocios).toHaveLength(2);
+    expect(leiturasDeNegocios[0]?.filtros).toMatchObject({
+      "eq:organization_id": ORG_ID,
+      "gte:created_at": "2026-09-01T00:00:00.000Z",
+      "lt:created_at": "2026-10-01T00:00:00.000Z",
+    });
+    expect(leiturasDeNegocios[1]?.filtros).toMatchObject({
+      "eq:organization_id": ORG_ID,
+      "eq:status": "won",
+      "gte:closed_at": "2026-09-01T00:00:00.000Z",
+      "lt:closed_at": "2026-10-01T00:00:00.000Z",
+    });
+  });
+
+  it("acima do teto de leitura de negócios recusa com o motivo em vez de cortar a conversão", async () => {
+    permitido();
+    const primeira = Array.from({ length: 1000 }, (_, i) => ({
+      id: `negocio-${i}`,
+      contact_id: "contato-1",
+      status: "open",
+      value_cents: null,
+      currency: "BRL",
+      created_at: "2026-09-12T12:00:00.000Z",
+      closed_at: null,
+    }));
+    const { client } = fakeBanco([
+      { data: [], count: 0, error: null },
+      { data: primeira, count: 60_000, error: null },
+    ]);
+    vi.mocked(createClient).mockResolvedValue(client as never);
+
+    const res = await chamar();
+    expect(res.status).toBe(422);
+    const corpo = (await res.json()) as { error: { message: string } };
+    expect(corpo.error.message).toContain("no máximo 50000 negócios");
   });
 
   it("read-only: o handler não emite NENHUM evento de audit e não usa o client admin", async () => {

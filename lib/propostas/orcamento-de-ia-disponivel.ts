@@ -14,6 +14,32 @@ export interface OrcamentoDeIaDisponivel {
 }
 
 /**
+ * O início do mês de custo da organização, como o banco o define
+ * (`fn_mes_de_custo`, no fuso da ORGANIZAÇÃO) — a mesma régua do gate
+ * (`SQL_ORCAMENTO`). Recalcular "dia 1º" aqui, no relógio do processo (UTC no
+ * contêiner), abria por três horas, no Brasil, a janela em que o aviso do mês
+ * que acaba de virar em UTC ainda não aparece e a checagem diz "disponível"
+ * enquanto o gate bloqueia. Sem resposta da função (clone cujo `update.sh`
+ * engoliu o apêndice), cai no dia 1º em UTC, como `periodoDeCustoDegradado`.
+ */
+async function inicioDoMesDeCusto(
+  db: SupabaseClient,
+  organizationId: string,
+  agora: Date,
+): Promise<string> {
+  try {
+    const { data, error } = await db.rpc("fn_mes_de_custo", { p_org: organizationId });
+    const linha = (Array.isArray(data) ? data[0] : data) as { inicio?: unknown } | null | undefined;
+    if (!error && typeof linha?.inicio === "string" && Number.isFinite(Date.parse(linha.inicio))) {
+      return linha.inicio;
+    }
+  } catch {
+    // cai no dia 1º em UTC, abaixo
+  }
+  return new Date(Date.UTC(agora.getUTCFullYear(), agora.getUTCMonth(), 1)).toISOString();
+}
+
+/**
  * N5 — checagem SÓ DE LEITURA do orçamento de IA (nunca abre aviso na
  * Central; isso só acontece no caminho real de chamada de modelo,
  * `aplicarOrcamento`, lib/agent-engine/edge/llm/run-model-call.ts). Reusa a
@@ -30,8 +56,8 @@ export interface OrcamentoDeIaDisponivel {
  * "disponível", igual a `aplicarOrcamento` (toda condição ambígua resolve
  * para não bloqueia).
  *
- * ⚠️ Quem chama passa client com EXECUTE na `fn_gasto_de_ia_do_mes` (só
- * service_role tem — revogado de public/anon/authenticated no baseline).
+ * ⚠️ Quem chama passa client com EXECUTE na `fn_gasto_de_ia_do_mes` e na
+ * `fn_mes_de_custo` (só service_role tem — revogado de public/anon/authenticated no baseline).
  * A rota usa `createAdminClient()` com filtro explícito de organization_id.
  */
 export async function orcamentoDeIaDisponivel(
@@ -57,7 +83,7 @@ export async function orcamentoDeIaDisponivel(
     const { data: gasto } = await db.rpc("fn_gasto_de_ia_do_mes", { p_org: organizationId });
 
     const agora = new Date();
-    const inicioDoMes = new Date(agora.getFullYear(), agora.getMonth(), 1).toISOString();
+    const inicioDoMes = await inicioDoMesDeCusto(db, organizationId, agora);
     const { data: avisos } = await db
       .from("agent_inbox_items")
       .select("id")

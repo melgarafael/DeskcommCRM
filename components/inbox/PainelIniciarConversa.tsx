@@ -186,7 +186,7 @@ function CorpoDoPainel({
           ) : null}
 
           {outros.length > 0 && (
-            <div className="max-h-40 space-y-1 overflow-y-auto pt-1">
+            <div className="max-h-40 min-w-0 space-y-1 overflow-x-hidden overflow-y-auto pt-1">
               {outros.map((c) => (
                 <button
                   key={c.id}
@@ -200,7 +200,7 @@ function CorpoDoPainel({
                   <Users size={16} weight="regular" aria-hidden className="shrink-0" />
                   <span className="min-w-0 flex-1 truncate">{rotuloParaAEquipe(c, t)}</span>
                   {c.phone_number && (
-                    <span className="shrink-0 text-xs text-muted-foreground">
+                    <span className="max-w-[45%] shrink-0 truncate text-xs text-muted-foreground">
                       {phoneForDisplay(c.phone_number)}
                     </span>
                   )}
@@ -241,7 +241,7 @@ function CorpoDoPainel({
                 }}
               >
                 <SelectTrigger
-                  className="h-7 w-auto gap-1 text-xs"
+                  className="h-7 min-w-0 w-full max-w-full gap-1 text-xs sm:w-auto"
                   aria-label={t("Usar modelo de mensagem")}
                 >
                   <SelectValue placeholder={t("Usar modelo de mensagem")} />

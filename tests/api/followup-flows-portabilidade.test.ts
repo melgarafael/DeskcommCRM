@@ -519,4 +519,66 @@ describe("POST /api/v1/ai/followup-flows/import", () => {
       draft_graph: grafoQueMove(ETAPA_AQUI),
     });
   });
+
+  // #5790 — o rascunho gravado é o que o motor lê depois: o funil de outra conta
+  // não pode sobrar no `trigger_config` (o fluxo nasceria morto e calado).
+  it("importar «Lead criado» com funil de outra conta grava manual, nunca o id de fora", async () => {
+    const id = randomUUID();
+    // Grafo sem id de etapa: o que está sob prova aqui é SÓ o funil do gatilho.
+    const simples: FlowGraph = {
+      nodes: [
+        { id: "t1", type: "trigger", label: "Início", position: pos, config: {} },
+        { id: "e1", type: "end", label: "Fim", position: pos, config: { outcome: "exhausted" } },
+      ],
+      edges: [{ id: "x1", source: "t1", target: "e1", priority: 0, condition: { type: "always" } }],
+    };
+    const source = makeDb({
+      followup_flow_pointers: [
+        {
+          id,
+          organization_id: ORG_ID,
+          name: "VIP",
+          surface: "followup",
+          draft_graph: simples,
+          trigger_config: {
+            kind: "lead_created",
+            params: { pipeline_id: PIPE_OUTRA, tag: "vip" },
+            cancel_on_reply: true,
+          },
+          handoff_policy: "pause",
+        },
+      ],
+      crm_pipelines: [{ id: PIPE_OUTRA, organization_id: ORG_ID, name: "Sales" }],
+    });
+    session("manager", source);
+    const { GET } = await import("@/app/api/v1/ai/followup-flows/[id]/export/route");
+    const { data: { file } } = await (await GET(getReq(), ctx(id))).json();
+    const { POST } = await import("@/app/api/v1/ai/followup-flows/import/route");
+    for (const destino of ["outra conta", "mesma conta"]) {
+      const target = makeDb({
+        crm_stages: [{ id: ETAPA_AQUI, organization_id: ORG_ID, name: "Novo", pipeline_id: PIPE, is_archived: false }],
+        // «outra conta»: o funil de origem não existe aqui. «mesma conta»: existe.
+        crm_pipelines:
+          destino === "mesma conta" ? [{ id: PIPE_OUTRA, organization_id: ORG_ID, name: "Sales" }] : [],
+      });
+      session("manager", target);
+      const res = await POST(await postReq({ file }));
+      expect(res.status).toBe(201);
+      const body = (await res.json()) as { data: { flow: Row; pendencias: Row[] } };
+      if (destino === "outra conta") {
+        expect(JSON.stringify(body.data.flow.trigger_config)).not.toContain(PIPE_OUTRA);
+        expect(body.data.flow.trigger_config).toEqual({ kind: "manual", cancel_on_reply: true });
+        expect(body.data.pendencias).toEqual([
+          { codigo: "gatilho_trocado_para_manual", bloqueia: true },
+        ]);
+      } else {
+        expect(body.data.flow.trigger_config).toEqual({
+          kind: "lead_created",
+          params: { pipeline_id: PIPE_OUTRA, tag: "vip" },
+          cancel_on_reply: true,
+        });
+        expect(body.data.pendencias).toEqual([]);
+      }
+    }
+  });
 });

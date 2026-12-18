@@ -51,6 +51,29 @@ export interface IdiomaRegistrado {
   readonly nivel: NivelDeIdioma;
   /** Quem responde pela tradução. `null` enquanto ninguém assumiu. */
   readonly mantenedor: string | null;
+  /**
+   * O idioma do qual este é VARIANTE — o que só difere no vocabulário.
+   *
+   * ─── Por que isto existe, e o que ele NÃO é ──────────────────────────────
+   *
+   * Duas línguas podem partilhar quase todo o texto: `pt-PT` e `pt-BR` são a
+   * mesma língua com vocabulário e forma de tratamento diferentes ("contacto" e
+   * "contato", "utilizador" e "usuário"). Sem esta ideia, a única forma de
+   * servir a segunda era um catálogo completo — que cobra a variante em TODA
+   * frase nova em português, exatamente o custo que a decisão do dono (doc 18,
+   * 2 b) mandou evitar a partir do terceiro idioma.
+   *
+   * Declarada a base, o catálogo da variante traz SÓ as diferenças, e o que ele
+   * não tiver cai na base — que é legível para quem lê a variante. É o que
+   * `traduzir` já fazia com o texto português; a coluna diz de QUEM é o texto
+   * que falta, e é ela que a régua de `telas_principais` mede
+   * (`lib/i18n/telas-principais.ts`).
+   *
+   * A base tem de ser `completo`: uma variante de idioma pela metade herdaria
+   * uma promessa que a base não cumpre. Quem cobra isso é
+   * `tests/unit/i18n-pt-pt-e-variante.test.ts`.
+   */
+  readonly varianteDe?: string;
 }
 
 export const REGISTRO_DE_IDIOMAS = [
@@ -62,6 +85,29 @@ export const REGISTRO_DE_IDIOMAS = [
     subtagsDoNavegador: ["pt"],
     nivel: "completo",
     mantenedor: "mantenedores do projeto",
+  },
+  {
+    codigo: "pt-PT",
+    nomeNativo: "Português (PT)",
+    // "PT-PT" e não "PT": no seletor do topo o `pt-BR` já ocupa "PT", e dois
+    // botões iguais não dizem qual está em vigor (issue #6017).
+    rotuloCurto: "PT-PT",
+    tagBcp47: "pt-PT",
+    // `[]`: a variante não reivindica a subtag primária `pt`, que é da base —
+    // quem chega com `pt` puro é servido pelo `pt-BR`, e o navegador que manda
+    // `pt-PT` casa pela TAG INTEIRA (`parseAcceptLanguage`, em `./idiomas`).
+    // Duas línguas na mesma subtag fariam a escolha depender da ordem do
+    // arquivo, em silêncio (`tests/unit/idioma-aparece-pelo-nivel-do-registro`).
+    subtagsDoNavegador: [],
+    // Aparece com o catálogo de DIFERENÇAS: vocabulário e forma de tratamento.
+    // A régua de telas principais mede a base (`varianteDe`), porque o que falta
+    // no catálogo cai nela — e não em chave crua (issue #6017).
+    nivel: "telas_principais",
+    // `null`: ninguém ASSUMIU a manutenção do vocabulário europeu. Quem abriu a
+    // issue (#6017) se ofereceu para contribuir, e nomeá-lo mantenedor sem que
+    // ele tenha dito sim seria pôr o nome de outra pessoa numa promessa.
+    mantenedor: null,
+    varianteDe: "pt-BR",
   },
   {
     codigo: "es",
@@ -81,8 +127,8 @@ export const REGISTRO_DE_IDIOMAS = [
     tagBcp47: "tr",
     subtagsDoNavegador: ["tr"],
     // O primeiro idioma com catálogo completo (`lib/i18n/traducoes/tr.json`).
-    // Entra em construção, como o chinês (doc de decisão 198): aparece quando
-    // houver a carga por idioma e a régua de telas principais (fatia 5).
+    // Entra em construção, como o chinês (doc de decisão 198). A carga por
+    // idioma e a régua de telas principais já existem; falta a promoção.
     nivel: "em_construcao",
     mantenedor: "Agenterix (@nusretbayindir-stack)",
   },
@@ -95,6 +141,20 @@ export const REGISTRO_DE_IDIOMAS = [
     // A tradução chega pelo PR #773, de @xxjjjj. Registrar o idioma antes do
     // catálogo é o que deixa o catálogo entrar sem aparecer para ninguém.
     nivel: "em_construcao",
+    mantenedor: null,
+  },
+  {
+    codigo: "fr",
+    nomeNativo: "Français",
+    rotuloCurto: "FR",
+    // `fr` e não `fr-FR`, pela mesma razão do `es`: o público é a francofonia
+    // inteira (África, Europa, Canadá), não só a França (issue #6273).
+    tagBcp47: "fr",
+    subtagsDoNavegador: ["fr"],
+    // Catálogo em `lib/i18n/traducoes/fr.json`, traduzido na ordem das telas
+    // do menu lateral; glossário em `docs/i18n/fr-glossaire.md`. Aparece com a
+    // régua de telas principais medida; o que falta cai no português.
+    nivel: "telas_principais",
     mantenedor: null,
   },
   {
@@ -141,4 +201,30 @@ export const IDIOMAS_EM_CONSTRUCAO: readonly IdiomaDoRegistro[] = REGISTRO_DE_ID
  */
 export function idiomaVisivelPorCodigo(codigo: IdiomaVisivel["codigo"]): IdiomaVisivel {
   return IDIOMAS_VISIVEIS.find((idioma) => idioma.codigo === codigo) ?? REGISTRO_DE_IDIOMAS[0];
+}
+
+/** A entrada do registro com este código — visível ou em construção. */
+export function idiomaRegistrado(codigo: string): IdiomaDoRegistro | undefined {
+  return REGISTRO_DE_IDIOMAS.find((idioma) => idioma.codigo === codigo);
+}
+
+/**
+ * A BASE de uma variante — o idioma de que ela só carrega diferenças.
+ *
+ * `null` para quem não é variante. Os dois casos em que o registro não responde
+ * com uma entrada (base citada que não existe) devolvem `null` em vez de lançar:
+ * quem chama está no caminho de render e uma tela não pode morrer por causa
+ * disso. Quem cobra o registro correto é o teste da fatia
+ * (`tests/unit/i18n-pt-pt-e-variante.test.ts`), não o render.
+ */
+export function idiomaBaseDe(codigo: string): IdiomaDoRegistro | null {
+  const proprio = idiomaRegistrado(codigo);
+  if (!proprio || !("varianteDe" in proprio)) return null;
+  const base = proprio.varianteDe;
+  return base === undefined ? null : (idiomaRegistrado(base) ?? null);
+}
+
+/** Este idioma é variante de outro? — a pergunta que a régua faz. */
+export function ehVariante(codigo: string): boolean {
+  return idiomaRegistrado(codigo) !== undefined && idiomaBaseDe(codigo) !== null;
 }

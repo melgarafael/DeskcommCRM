@@ -4,6 +4,7 @@ import * as Sentry from "@sentry/nextjs";
 import { useEffect, useState } from "react";
 
 import { copyToClipboard } from "@/lib/clipboard";
+import { carregarCatalogo } from "@/lib/i18n/catalogos";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO, idiomaDelNavegador, type Idioma } from "@/lib/i18n/idiomas";
 import { IDIOMAS_VISIVEIS } from "@/lib/i18n/registro";
@@ -22,7 +23,12 @@ export default function GlobalError({
   const [idioma, setIdioma] = useState<Idioma>(IDIOMA_PADRAO);
 
   useEffect(() => {
-    setIdioma(idiomaDelNavegador(navigator.languages ?? [navigator.language]));
+    const doNavegador = idiomaDelNavegador(navigator.languages ?? [navigator.language]);
+    // Sem `IdiomaProvider` aqui: a própria tela traz o catálogo (nunca rejeita).
+    void carregarCatalogo(doNavegador).then(() =>
+      // Quem já clicou num idioma enquanto o catálogo vinha fica com o que escolheu.
+      setIdioma((atual) => (atual === IDIOMA_PADRAO ? doNavegador : atual)),
+    );
   }, []);
 
   useEffect(() => {
@@ -73,7 +79,7 @@ export default function GlobalError({
                 <button
                   key={codigo}
                   type="button"
-                  onClick={() => setIdioma(codigo)}
+                  onClick={() => void carregarCatalogo(codigo).then(() => setIdioma(codigo))}
                   aria-pressed={ativo}
                   style={{
                     padding: "0.2rem 0.5rem",

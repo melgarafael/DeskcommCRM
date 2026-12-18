@@ -44,7 +44,7 @@ import {
   hoje as hojeDoPeriodo,
   primeiroDoMes,
 } from "@/app/app/faturamento/_client";
-import { validadePadrao } from "@/app/app/proposals/novo/_client";
+import { somarDiasNoFuso } from "@/lib/propostas/data-no-fuso";
 import { diaDeHojeLocal } from "@/lib/ai/pacing-knobs";
 import { applyFilters } from "@/lib/kanban/filters";
 import type { Lead } from "@/lib/types/leads";
@@ -140,8 +140,8 @@ describe("às 23:30 em Brasília, o 'hoje' das 4 telas é o dia de quem usa a te
     relogio(FUSO_DO_OPERADOR, INSTANTE_23H30_BRT);
     // 2026-09-30 + 15 dias = 2026-10-15. O defeito (soma local + formato UTC)
     // devolvia 2026-10-16.
-    expect(validadePadrao()).toBe("2026-10-15");
-    expect(validadePadrao()).not.toBe("2026-10-16");
+    expect(somarDiasNoFuso(new Date(), 15, FUSO_DO_OPERADOR)).toBe("2026-10-15");
+    expect(somarDiasNoFuso(new Date(), 15, FUSO_DO_OPERADOR)).not.toBe("2026-10-16");
   });
 });
 
@@ -152,7 +152,7 @@ describe("com o navegador em UTC, nada muda — o dia local É o dia UTC", () =>
     expect(hojeDoLancamento()).toBe(DIA_UTC);
     expect(hojeDoPeriodo()).toBe(DIA_UTC);
     expect(primeiroDoMes()).toBe("2026-10-01");
-    expect(validadePadrao()).toBe("2026-10-16");
+    expect(somarDiasNoFuso(new Date(), 15, "UTC")).toBe("2026-10-16");
   });
 
   it("o funil em UTC trata hoje como hoje (nenhum atraso inventado)", () => {

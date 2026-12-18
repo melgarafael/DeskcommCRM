@@ -21,7 +21,7 @@ import { useAssignableMembers } from "@/hooks/inbox/useAssignableMembers";
 import { useSectors, type Sector } from "@/hooks/team/useSectors";
 import type { EscopoDaTelaDeTarefas } from "@/lib/tarefas/escopo-do-atendente";
 import { responsavelDoFiltro, type FiltroDeResponsavel } from "@/lib/tarefas/filtro-de-responsavel";
-import type { NovaTarefa, SituacaoDaTarefa, Tarefa } from "@/lib/tarefas/tipos";
+import type { SituacaoDaTarefa, Tarefa } from "@/lib/tarefas/tipos";
 
 import { CalendarioDeTarefas } from "./CalendarioDeTarefas";
 import { FormularioDeTarefa } from "./FormularioDeTarefa";
@@ -163,11 +163,6 @@ export function TarefasClient({
     setPrazoSugerido(undefined);
     setAberturas((n) => n + 1);
     setFormAberto(true);
-  }
-
-  async function salvar(entrada: NovaTarefa) {
-    if (emEdicao) await editarTarefa(emEdicao.id, entrada);
-    else await criarTarefa(entrada);
   }
 
   /**
@@ -470,7 +465,8 @@ export function TarefasClient({
               ? undefined
               : responsavel
         }
-        aoSalvar={salvar}
+        aoSalvar={criarTarefa}
+        aoEditar={editarTarefa}
       />
     </div>
   );

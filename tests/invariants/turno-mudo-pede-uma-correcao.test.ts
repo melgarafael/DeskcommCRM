@@ -627,6 +627,33 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
     expect(await contarCasos(conversa), "correção truncada não virou caso").toBe(1);
   });
 
+  it("⭐ #6470 casos LIGADOS e a abertura do caso lança: a Central é avisada", async () => {
+    // O gatilho faz o INSERT do caso falhar, que é o que o `catch` do bloco
+    // terminal recebe; o motivo real varia (fronteira obsoleta, erro de banco).
+    const conversa = crypto.randomUUID();
+    await pool.query(
+      `create or replace function public.teste_6470_recusa_caso() returns trigger language plpgsql as
+         $$ begin raise exception 'service_boundary_stale'; end $$`,
+    );
+    await pool.query(
+      `create trigger teste_6470_recusa_caso before insert on agent_cases
+         for each row execute function public.teste_6470_recusa_caso()`,
+    );
+    try {
+      const { fake } = modelo([texto("(nada a dizer)"), cortado("(tentei corrigir mas a resposta cortou")]);
+      await turno(fake, { sessao: SESSION_CASOS, conversa });
+    } finally {
+      await pool.query("drop trigger teste_6470_recusa_caso on agent_cases");
+      await pool.query("drop function public.teste_6470_recusa_caso()");
+    }
+
+    expect(await contarCasos(conversa)).toBe(0);
+    const avisos = await avisosDaConversa(conversa);
+    expect(avisos, "o caso não abriu e nada apareceu na Central").toHaveLength(1);
+    expect(avisos[0]).toMatchObject({ kind: "other", severity: "critical" });
+    expect(avisos[0]!.body).toContain("O cliente ficou sem resposta neste turno");
+  });
+
   it("⭐ #4665 veto que se repete na correção, casos DESLIGADOS: abre aviso na Central", async () => {
     // O mesmo turno do cenário acima, numa sessão cujo agente tem a agenda armada
     // e `cases_enabled` no padrão (false). Antes, o único rastro era o log de erro

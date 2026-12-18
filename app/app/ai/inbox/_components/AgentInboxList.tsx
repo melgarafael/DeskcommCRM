@@ -198,6 +198,11 @@ function InboxRow({
     addSuffix: true,
     locale: localeDaData,
   });
+  // O aviso agrupado (#5238) cita N negócios. Um só já está NOMEADO no título e
+  // no botão "Abrir negócio"; a partir de dois, a lista é o que responde "quais
+  // esfriaram" — cada nome é o próprio link para o negócio, com a etapa ao lado.
+  const negociosCitados =
+    item.destination.estado === "disponivel" ? item.destination.negocios ?? [] : [];
   return (
     <li className="flex flex-wrap items-start gap-3 px-4 py-3" data-testid="inbox-item">
       <Badge variant={SEVERITY_VARIANT[item.severity]} className="mt-0.5 shrink-0">
@@ -219,6 +224,23 @@ function InboxRow({
           {kindLabel(item.kind, t)} · {when}
         </p>
         {item.body ? <p className="mt-1 text-xs text-muted-foreground">{item.body}</p> : null}
+        {negociosCitados.length > 1 ? (
+          <ul className="mt-2 space-y-0.5" data-testid="aviso-negocios">
+            {negociosCitados.map((negocio) => (
+              <li key={negocio.id} className="text-xs text-muted-foreground">
+                {/* Nome e etapa são DADO (o que a empresa cadastrou), não texto
+                    nosso: saem como vieram, nunca por t(). */}
+                <Link
+                  href={negocio.href}
+                  className="font-medium text-foreground underline-offset-2 hover:underline"
+                >
+                  {negocio.nome}
+                </Link>
+                {negocio.etapa ? <span> · {negocio.etapa}</span> : null}
+              </li>
+            ))}
+          </ul>
+        ) : null}
         {item.destination.orientacao ? <p className="mt-2 text-xs text-muted-foreground">{t(item.destination.orientacao)}</p> : null}
         {item.destination.estado === "disponivel" ? (
           <Button asChild size="sm" variant="link" className="mt-1 h-auto whitespace-normal px-0 text-left max-md:min-h-11">

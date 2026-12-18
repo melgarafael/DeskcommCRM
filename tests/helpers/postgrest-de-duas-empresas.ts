@@ -17,6 +17,8 @@
  * banco (`pnpm test:db`), e o defeito desta issue é anterior a ela — a rota não
  * pedia o recorte.
  */
+import { AppointmentSales } from "./appointment-sales";
+
 export type Linha = Record<string, unknown>;
 
 export type Chamada = {
@@ -30,9 +32,10 @@ const EMBUTIDAS = ["sale_items(", "calendar_event_types(", "calendar_appointment
 
 /** O construtor do supabase-js, reduzido ao que as rotas citadas usam. */
 export interface ConstrutorDoPostgrest {
-  select(cols?: string): ConstrutorDoPostgrest;
+  select(cols?: string, opcoes?: { count?: "exact" }): ConstrutorDoPostgrest;
   eq(coluna: string, valor: unknown): ConstrutorDoPostgrest;
   neq(coluna: string, valor: unknown): ConstrutorDoPostgrest;
+  is(coluna: string, valor: null): ConstrutorDoPostgrest;
   in(coluna: string, valores: readonly unknown[]): ConstrutorDoPostgrest;
   gte(coluna: string, valor: unknown): ConstrutorDoPostgrest;
   lt(coluna: string, valor: unknown): ConstrutorDoPostgrest;
@@ -95,8 +98,11 @@ export function bancoDeDuasEmpresas(inicial: Record<string, Linha[]> = {}) {
   function consulta(tabela: string, operacao: Chamada["operacao"]) {
     const filtros: Array<[string, unknown]> = [];
     const predicados: Array<(l: Linha) => boolean> = [];
+    const sales = new AppointmentSales();
     let colunas = "";
-    let ordem: { coluna: string; ascendente: boolean } | null = null;
+    // Várias `.order()` desempatam na ordem em que foram chamadas, como no PostgREST.
+    const ordens: Array<{ coluna: string; ascendente: boolean }> = [];
+    let contar = false;
     let limite: number | null = null;
     let intervalo: [number, number] | null = null;
     let alteracao: Linha | null = null;
@@ -134,35 +140,56 @@ export function bancoDeDuasEmpresas(inicial: Record<string, Linha[]> = {}) {
       }
 
       let resultado = alvo.map((l) => embutir(l, colunas));
-      if (ordem) {
-        const { coluna, ascendente } = ordem;
-        resultado = [...resultado].sort((a, b) => {
-          const va = a[coluna];
-          const vb = b[coluna];
+      if (ordens.length > 0) {
+        const comparar = (va: unknown, vb: unknown, ascendente: boolean): number => {
           if (typeof va === "number" && typeof vb === "number") {
             return ascendente ? va - vb : vb - va;
           }
           return ascendente
             ? String(va ?? "").localeCompare(String(vb ?? ""))
             : String(vb ?? "").localeCompare(String(va ?? ""));
+        };
+        resultado = [...resultado].sort((a, b) => {
+          for (const { coluna, ascendente } of ordens) {
+            const r = comparar(a[coluna], b[coluna], ascendente);
+            if (r !== 0) return r;
+          }
+          return 0;
         });
       }
+      const total = resultado.length;
       if (limite !== null) resultado = resultado.slice(0, limite);
       if (intervalo !== null) resultado = resultado.slice(intervalo[0], intervalo[1] + 1);
-      return { data: resultado, error: null };
+      return contar ? { data: resultado, error: null, count: total } : { data: resultado, error: null };
     };
 
     const construtor: ConstrutorDoPostgrest = {
-      select(cols?: string) {
+      select(cols?: string, opcoes?: { count?: "exact" }) {
         if (cols) colunas = cols;
+        if (opcoes?.count === "exact") contar = true;
         return construtor;
       },
       eq(coluna: string, valor: unknown) {
-        filtros.push([coluna, valor]);
+        if (tabela === "calendar_appointments" && coluna.startsWith("sales.")) {
+          sales.addFilter(coluna, (value) => value === valor);
+        } else {
+          filtros.push([coluna, valor]);
+        }
         return construtor;
       },
       neq(coluna: string, valor: unknown) {
-        predicados.push((l) => l[coluna] !== valor);
+        if (tabela === "calendar_appointments" && coluna.startsWith("sales.")) {
+          sales.addFilter(coluna, (value) => value !== valor);
+        } else {
+          predicados.push((l) => l[coluna] !== valor);
+        }
+        return construtor;
+      },
+      is(coluna: string, valor: null) {
+        if (tabela !== "calendar_appointments" || coluna !== "sales" || valor !== null || !colunas.includes("sales()")) {
+          throw new Error(`Unsupported is filter on ${tabela}.${coluna}`);
+        }
+        predicados.push((row) => sales.hasNone(row, linhasDe("sales")));
         return construtor;
       },
       in(coluna: string, valores: readonly unknown[]) {
@@ -182,7 +209,7 @@ export function bancoDeDuasEmpresas(inicial: Record<string, Linha[]> = {}) {
         return construtor;
       },
       order(coluna: string, opcoes?: { ascending?: boolean }) {
-        ordem = { coluna, ascendente: opcoes?.ascending !== false };
+        ordens.push({ coluna, ascendente: opcoes?.ascending !== false });
         return construtor;
       },
       limit(n: number) {
@@ -229,7 +256,8 @@ export function bancoDeDuasEmpresas(inicial: Record<string, Linha[]> = {}) {
   const cliente = {
     from(tabela: string) {
       return {
-        select: (cols?: string) => consulta(tabela, "select").select(cols),
+        select: (cols?: string, opcoes?: { count?: "exact" }) =>
+          consulta(tabela, "select").select(cols, opcoes),
         insert: (linhas: Linha | Linha[]) => consulta(tabela, "insert").insert(linhas),
         update: (alteracao: Linha) => consulta(tabela, "update").update(alteracao),
         delete: () => consulta(tabela, "delete"),

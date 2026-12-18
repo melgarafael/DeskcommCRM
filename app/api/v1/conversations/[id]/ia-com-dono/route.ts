@@ -55,8 +55,9 @@ import { requireRole } from "@/lib/auth/require-role";
 import { roleAtLeast } from "@/lib/auth/types";
 import {
   CHAVE_DA_IA_COM_DONO,
-  metadataComModoIaComDono,
+  chavesDoModoIaComDono,
 } from "@/lib/ai/elegibilidade/ia-com-dono";
+import { patchDaConversa } from "@/lib/conversations/patch-da-conversa";
 import { createClient } from "@/lib/supabase/server";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Conversation } from "@/lib/types/messaging";
@@ -173,27 +174,42 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     }
   }
 
-  const metadata = metadataComModoIaComDono(conv.metadata, ligado);
+  const chaves = chavesDoModoIaComDono(ligado);
 
-  // O UPDATE é a lista COMPLETA do que o modo escreve. Nada de dono, fila,
+  // A escrita passa por `patchDaConversa` (#6122): só `metadata.ai_com_dono` (e
+  // `bot_silenced_until`, no mesmo UPDATE) é gravada. Antes, o metadata inteiro
+  // era regravado a partir desta leitura — quem ligasse o setor no meio tinha a
+  // troca desfeita por aqui, e quem trocasse o setor no meio apagava o modo.
+  //
+  // O UPDATE segue a lista COMPLETA do que o modo escreve. Nada de dono, fila,
   // contadores: se um dia alguém acrescentar um campo aqui, este é o lugar em
   // que a issue #3967 diz "não".
-  const { data: atualizada, error: updErr } = await supabase
-    .from("conversations")
-    .update({
-      metadata,
-      bot_silenced_until: ligado ? null : SILENCIO_DURAVEL,
-    })
-    .eq("id", id)
-    .eq("organization_id", org.orgId)
-    .select(
-      "id, contact_id, organization_id, status, assigned_to_user_id, assignee_kind, bot_silenced_until, metadata",
-    )
-    .maybeSingle();
-  if (updErr) return fail("internal_error", updErr.message, 500, { requestId });
-  if (!atualizada) return fail("not_found", t("Conversa não encontrada."), 404, { requestId });
+  const patch = await patchDaConversa(supabase, {
+    organizationId: org.orgId,
+    conversationId: id,
+    gravar: chaves.gravar,
+    remover: chaves.remover,
+    colunas: { bot_silenced_until: ligado ? null : SILENCIO_DURAVEL },
+  });
+  if (!patch.ok) {
+    return patch.motivo === "falha"
+      ? fail("internal_error", patch.mensagem, 500, { requestId })
+      : fail("not_found", t("Conversa não encontrada."), 404, { requestId });
+  }
 
-  const final = atualizada as unknown as Conversation;
+  // A função devolve a linha inteira; a resposta continua com os MESMOS oito
+  // campos que o antigo `.select(...)` pedia — o resto da linha não sai daqui.
+  const linha = patch.conversa;
+  const final = {
+    id: linha.id,
+    contact_id: linha.contact_id,
+    organization_id: linha.organization_id,
+    status: linha.status,
+    assigned_to_user_id: linha.assigned_to_user_id,
+    assignee_kind: linha.assignee_kind,
+    bot_silenced_until: linha.bot_silenced_until,
+    metadata: linha.metadata,
+  } as unknown as Conversation;
 
   await audit({
     action: ligado ? "conversation.ai_with_owner_enabled" : "conversation.ai_with_owner_disabled",

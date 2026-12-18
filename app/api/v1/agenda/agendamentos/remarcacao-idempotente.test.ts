@@ -30,7 +30,10 @@ vi.mock("@/lib/atendimento/fronteira-server", () => ({
   currentExecutionJob: vi.fn(() => null),
   currentExecutionAgentOperation: vi.fn(() => null),
 }));
-vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: vi.fn(async () => deps.amigoLigado) }));
+vi.mock("@/lib/instalacao/modulos", () => ({
+  moduloLigado: vi.fn(async () => deps.amigoLigado),
+  modulosLigados: vi.fn(async () => (deps.amigoLigado ? ["amigo"] : [])),
+}));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => deps.admin.current ?? {}) }));
 vi.mock("@/lib/amigo/service", () => ({ executeAmigo: deps.executeAmigo }));
 vi.mock("@/lib/agenda/consulta", async (importOriginal) => {

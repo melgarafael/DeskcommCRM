@@ -117,8 +117,11 @@ A fronteira, que é deliberada:
 | Dentro do sistema (`/app/...`), depois de entrar | A da **organização**, se ela tiver; senão, a da instalação |
 | E-mails de acesso (confirmação de conta, recuperação de senha) | A da **instalação** |
 | Convite de time, e-mails de LGPD | A da **organização** que enviou |
+| Tela de consentimento da OpenAI (IA › Credenciais › Conectar a assinatura do ChatGPT) | A da **organização**, se ela tiver; senão, a da instalação |
 
 O motivo de o login ficar de fora não é limitação: **antes de a pessoa entrar, o sistema não sabe de qual organização ela é.** Pintar o login com a cor de alguma delas seria escolher uma no escuro.
+
+**O nome sugerido no login da assinatura do ChatGPT também segue a marca** — e continua sendo só sugestão. O campo “Nome” da tela de consentimento da OpenAI abre com o nome da sua marca (o da organização, se ela tiver um; senão, o da instalação), e quem conecta pode trocá-lo ali mesmo antes de continuar. O painel de conexão mostra o nome que vai aparecer e avisa que ele é editável.
 
 Isso não torna a instalação dedicada obsoleta — ver a comparação abaixo, que continua valendo por infra, isolamento e discurso de venda.
 
@@ -132,7 +135,6 @@ Sendo direto, para você não descobrir na frente do cliente. Cada linha traz a 
 - **O relatório de LGPD do titular não leva a sua marca — e isso é de propósito.** Ver a seção própria abaixo.
 - **O alarme de orçamento de IA** ainda sai com a nossa marca. É o único vazamento conhecido, e ele fica: hoje esse alarme não tem agendamento nenhum ligado, então consertar a marca dele não mudaria nada que alguém veja. Sai quando o alarme ganhar cron de verdade.
 - **Dois nomes técnicos não mudam**: o cabeçalho `X-Deskcomm-Signature` dos webhooks de saída e o cookie de sessão. O primeiro é contrato com sistemas de terceiros que já conferem esse nome; renomear derrubaria integração de cliente **em silêncio** — o receptor não dá erro, apenas deixa de reconhecer.
-- **O nome sugerido no login da assinatura do ChatGPT.** Em IA › Credenciais › Conectar a assinatura do ChatGPT, a tela de consentimento da OpenAI vem com o campo “Nome” preenchido com “DeskcommCRM”. É só uma sugestão: quem conecta pode trocar pelo nome da sua marca no próprio campo, antes de continuar. O painel de conexão avisa isso logo abaixo do link.
 
 ---
 

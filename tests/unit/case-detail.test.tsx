@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import type * as UseCasesModule from "@/hooks/ai/useCases";
+import { ApiError } from "@/lib/api/types";
 
 const useCaseMock = vi.fn();
 vi.mock("@/hooks/ai/useCases", async () => {
@@ -193,5 +194,45 @@ describe("CaseDetail", () => {
     expect(campos[1]).toHaveAttribute("placeholder", "Pergunte à IA sobre este caso…");
 
     expect(screen.getAllByRole("button", { name: "Enviar" })).toHaveLength(1);
+  });
+
+  it("mostra 'Caso não encontrado.' quando a API devolve 404 em vez de ficar no esqueleto (#6159)", () => {
+    useCaseMock.mockReturnValue({
+      isLoading: false,
+      isError: true,
+      error: new ApiError(404, "not_found", undefined, "req-404", "Caso não encontrado."),
+      data: undefined,
+    });
+    const { container } = render(wrap(<CaseDetail caseId="lixo" />));
+
+    expect(screen.getByText("Caso não encontrado.")).toBeInTheDocument();
+    expect(screen.getByText("Selecione um caso à esquerda")).toBeInTheDocument();
+    expect(container.querySelector("[data-esqueleto]")).toBeNull();
+  });
+
+  it("mostra erro ao carregar quando a API devolve 500 em vez de ficar no esqueleto", () => {
+    useCaseMock.mockReturnValue({
+      isLoading: false,
+      isError: true,
+      error: new ApiError(500, "internal_error", undefined, "req-500", "Falha ao carregar o caso."),
+      data: undefined,
+    });
+    const { container } = render(wrap(<CaseDetail caseId="case-1" />));
+
+    expect(screen.getByText("Falha ao carregar o caso.")).toBeInTheDocument();
+    expect(container.querySelector("[data-esqueleto]")).toBeNull();
+  });
+
+  it("poll que falha com o caso já carregado mantém o caso na tela (não troca pelo erro)", () => {
+    useCaseMock.mockReturnValue({
+      isLoading: false,
+      isError: true,
+      error: new ApiError(503, "service_unavailable", undefined, "req-503", "Indisponível"),
+      data: BASE_CASE,
+    });
+    render(wrap(<CaseDetail caseId="case-1" />));
+
+    expect(screen.getByText("Maria Silva")).toBeInTheDocument();
+    expect(screen.queryByText("Falha ao carregar o caso.")).toBeNull();
   });
 });

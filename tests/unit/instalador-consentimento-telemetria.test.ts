@@ -68,6 +68,20 @@ describe("consentimento de telemetria no primeiro install", () => {
     expect(template).toContain("# SENTRY_DSN=");
   });
 
+  it.each([
+    ["VPS", install],
+    ["Ubuntu", local],
+  ])("%s explains masked error replay before asking for consent", (_, script) => {
+    const start = script.indexOf("Telemetria de erros (opcional)");
+    const question = script.indexOf("Enviar relatórios de erro anonimizados?", start);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(question).toBeGreaterThan(start);
+    const prompt = script.slice(start, question);
+    expect(prompt).toContain("Não há rastreamento de desempenho nem gravação contínua");
+    expect(prompt).toContain("O relatório pode incluir uma gravação dos instantes antes do erro");
+    expect(prompt).toContain("texto e mídia mascarados");
+  });
+
   it("o instalador grava o token do 'sim' e nunca a chave vazia", () => {
     expect(install).toContain('if [ -z "${SENTRY_DSN+x}" ]; then');
     expect(install).toContain('SENTRY_DSN="off"');
