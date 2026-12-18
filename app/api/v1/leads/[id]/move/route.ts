@@ -1,4 +1,5 @@
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import { recusarVendedorNaRetomadaDoCard } from "@/lib/atendimento/trava-do-vendedor-na-retomada";
 /**
  * POST /api/v1/leads/[id]/move
  *
@@ -91,6 +92,34 @@ export async function POST(
   }
   if (!lead) {
     return fail("not_found", t("Lead não encontrado."), 404, { requestId });
+  }
+
+  // ── TRAVA DO VENDEDOR NA RETOMADA (#6430, fatia 1) ─────────────────────────
+  //
+  // Enquanto a IA conduz a conversa (inscrição de follow-up ativa ou conversa
+  // devolvida ao automático), o vendedor responsável só lê o card: não move.
+  // Gerente e administrador continuam podendo assumir; a passagem da IA
+  // (`last_handoff_at`) devolve a escrita ao vendedor. O envio tem a mesma
+  // trava em `sendMessageHandler`.
+  try {
+    await recusarVendedorNaRetomadaDoCard(
+      supabase,
+      {
+        organizationId,
+        actor:
+          authz.papelDaSessao && actor.type === "user"
+            ? { ...actor, role: authz.papelDaSessao }
+            : actor,
+        requestId,
+        idioma,
+      },
+      (lead as { contact_id?: string | null }).contact_id ?? null,
+    );
+  } catch (err) {
+    if (err instanceof ApiError) {
+      return fail(err.code, err.message, err.status, { requestId });
+    }
+    throw err;
   }
 
   // Fetch target stage to validate same pipeline (P-01) — e `is_lost`/`is_won`,

@@ -13,6 +13,7 @@ import { assertAgendaEffectSupabase, guardAgendaEffect } from "@/lib/agenda/efei
 import { CHAVE_DO_PULO, retratoDoPulo } from "@/lib/inbox/pulo-da-agenda";
 import { mesmaFronteira, StaleServiceBoundaryError } from "@/lib/atendimento/fronteira";
 import { assertServiceBoundarySupabase } from "@/lib/atendimento/origem";
+import { recusarVendedorNaRetomadaDaConversa } from "@/lib/atendimento/trava-do-vendedor-na-retomada";
 import {
   currentExecutionAgentOperation,
   currentExecutionBoundary,
@@ -694,7 +695,7 @@ export async function sendMessageHandler(
   // envio com 42703. Sem a coluna, nada está arquivado — e a consulta sem ela é a
   // consulta certa (ver lib/channels/archived).
   const convSelect = (comArchived: boolean) =>
-    `id, organization_id, status, contact_id, channel_session_id, is_group, group_chat_id, bot_silenced_until, assigned_to_user_id, assignee_kind, metadata, provider_conversation_id, last_inbound_at, contacts:contact_id(phone_number, wa_identity, wa_lid, social_identity, is_blocked, is_personal, personal_owner_user_id), channel_sessions:channel_session_id(${CHANNEL_SESSION_REF_COLUMNS}, status, metadata${comArchived ? `, ${ARCHIVED_AT}` : ""})`;
+    `id, organization_id, status, contact_id, channel_session_id, is_group, group_chat_id, bot_silenced_until, assigned_to_user_id, assignee_kind, metadata, last_handoff_at, provider_conversation_id, last_inbound_at, contacts:contact_id(phone_number, wa_identity, wa_lid, social_identity, is_blocked, is_personal, personal_owner_user_id), channel_sessions:channel_session_id(${CHANNEL_SESSION_REF_COLUMNS}, status, metadata${comArchived ? `, ${ARCHIVED_AT}` : ""})`;
   //
   // O filtro por `organization_id` NÃO é redundância com a RLS — é a única
   // proteção que existe na metade dos chamadores. Este handler é a porta de
@@ -748,6 +749,8 @@ export async function sendMessageHandler(
     assignee_kind?: string | null;
     /** `conversations.metadata` — de onde sai o modo "IA com o dono" (#3967). */
     metadata?: unknown;
+    /** Gravado quando a IA faz a passagem para humano — desfaz a marca da retomada. */
+    last_handoff_at?: string | null;
     /** Thread do provider, quando ele endereça por thread própria (migration 0132). */
     provider_conversation_id: string | null;
     /**
@@ -774,6 +777,30 @@ export async function sendMessageHandler(
     channel_sessions: (ChannelSessionRef & { status: string; metadata?: Record<string, unknown> | null; archived_at?: string | null }) | null;
   };
   const c = conv as unknown as Joined;
+
+  // ── TRAVA DO VENDEDOR NA RETOMADA (#6430, fatia 1) ─────────────────────────
+  //
+  // Enquanto a IA conduz a conversa (inscrição de follow-up ativa ou conversa
+  // devolvida ao automático), o vendedor responsável só lê: não envia. Gerente
+  // e administrador continuam podendo assumir; a passagem da IA ao vendedor
+  // (`last_handoff_at`) desfaz a trava. A mesma régua vale para o card.
+  await recusarVendedorNaRetomadaDaConversa(
+    supabase,
+    {
+      organizationId: ctx.organization_id,
+      actor: ctx.actor,
+      requestId: ctx.requestId,
+      idioma: ctx.idioma,
+    },
+    {
+      contactId: c.contact_id,
+      status: c.status,
+      metadata: c.metadata,
+      last_handoff_at: c.last_handoff_at,
+      assignee_kind: c.assignee_kind,
+      assigned_to_user_id: c.assigned_to_user_id,
+    },
+  );
 
   // FIGURINHA E NOTA DE VÍDEO: quem decide é o CANAL desta conversa, antes de a
   // linha existir — a linha grava o que de fato sai. Sem a capacidade, a

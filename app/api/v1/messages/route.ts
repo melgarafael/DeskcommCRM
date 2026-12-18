@@ -467,7 +467,12 @@ export async function POST(req: NextRequest): Promise<Response> {
       supabase,
       {
         organization_id: organizationId,
-        actor,
+        // O papel da sessão vai no ator: o handler precisa dele para a trava do
+        // vendedor na retomada (#6430) — mesma regra do #3436 (`close`).
+        actor:
+          authz.papelDaSessao && actor.type === "user"
+            ? { ...actor, role: authz.papelDaSessao }
+            : actor,
         requestId,
         idioma,
         // Só chega aqui com o escopo e o membership já validados acima; o

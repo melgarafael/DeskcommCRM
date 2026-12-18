@@ -111,7 +111,11 @@ export async function POST(req: NextRequest): Promise<Response> {
     }
   }
 
-  const ctx = { organization_id: orgId, actor: { type: "user" as const, id: authz.user.id }, requestId };
+  const ctx = {
+    organization_id: orgId,
+    actor: { type: "user" as const, id: authz.user.id, role: authz.org.role },
+    requestId,
+  };
   const actor = ctx.actor;
   let motivosAcrescentados = false;
 

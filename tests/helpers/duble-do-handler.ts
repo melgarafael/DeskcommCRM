@@ -82,6 +82,11 @@ export interface OpcoesDoDubleDoHandler {
    * revogado, leitura caída): o rótulo cai para "Integração".
    */
   tokenName?: string | null;
+  /**
+   * Inscrições de follow-up que a trava do vendedor (#6430) lê para saber se
+   * a IA está conduzindo o contato. Padrão VAZIO = nenhuma cadência ativa.
+   */
+  enrollments?: LinhaDoDuble[];
 }
 
 export interface RetornoDoDubleDoHandler {
@@ -281,6 +286,42 @@ export function criarDubleDoHandler(
             },
             error: null,
           }),
+        };
+        return cadeia;
+      }
+
+      if (tabela === "followup_enrollments") {
+        const equacoes: Array<[string, unknown]> = [];
+        const listas: Array<[string, unknown[]]> = [];
+        const cadeia: {
+          select: (colunas?: string) => typeof cadeia;
+          eq: (coluna: string, valor: unknown) => typeof cadeia;
+          in: (coluna: string, valores: unknown[]) => typeof cadeia;
+          limit: (n: number) => typeof cadeia;
+          then: (
+            resolve: (v: { data: LinhaDoDuble[]; error: null }) => unknown,
+            reject?: (e: unknown) => unknown,
+          ) => PromiseLike<unknown>;
+        } = {
+          select: () => cadeia,
+          eq: (coluna, valor) => {
+            equacoes.push([coluna, valor]);
+            return cadeia;
+          },
+          in: (coluna, valores) => {
+            listas.push([coluna, valores]);
+            return cadeia;
+          },
+          limit: () => cadeia,
+          then: (resolve, reject) =>
+            Promise.resolve({
+              data: (opcoes.enrollments ?? []).filter(
+                (linha) =>
+                  equacoes.every(([c, v]) => linha[c] === v) &&
+                  listas.every(([c, vs]) => vs.includes(linha[c])),
+              ),
+              error: null,
+            }).then(resolve, reject),
         };
         return cadeia;
       }
