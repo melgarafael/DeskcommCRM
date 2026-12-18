@@ -11581,6 +11581,9 @@ create table if not exists public.ai_purpose_bindings (
   credential_id uuid references public.ai_provider_credentials(id) on delete cascade,
   model_id text not null,
   base_url text,
+  -- Idioma da ESCUTA deste ponto (#4713): só o serviço compatível com OpenAI
+  -- escolhido pela organização o lê. Nulo/vazio = o serviço detecta sozinho.
+  languages text[],
   is_enabled boolean not null default true,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -97510,6 +97513,18 @@ revoke execute on function public.emit_event(text, text, uuid, jsonb, jsonb, uui
 grant  execute on function public.emit_event(text, text, uuid, jsonb, jsonb, uuid) to authenticated, service_role;
 
 notify pgrst, 'reload schema';
+
+-- ---- o idioma da transcrição por organização chega a quem atualiza (migration 9758, #4727) ----
+-- A coluna também está no `create table if not exists` do bloco 0126, mas lá
+-- ela só nasce em instalação NOVA: em quem atualiza a tabela já existe e o
+-- `create` é pulado. Sem este `add column`, a leitura do ponto (`select ...,
+-- languages`) falharia, e com ela as escolhas de visão e de transcrição que a
+-- organização já tinha.
+alter table public.ai_purpose_bindings
+  add column if not exists languages text[];
+
+comment on column public.ai_purpose_bindings.languages is
+  'Idiomas esperados no áudio (ISO-639-1) quando a organização escolhe o serviço compatível com OpenAI deste ponto. Nulo/vazio = detecção automática do serviço. Entra em /v1/audio/transcriptions como language (ou languages[] nos modelos gpt-transcribe).';
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
