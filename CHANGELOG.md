@@ -8,6 +8,101 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.157.0] — 2026-12-18
+
+### Adicionado
+
+- **A tela de automações ganha o gatilho "quando a faixa da nota de compra mudar"** Em Automações, a regra agora pode disparar quando a faixa da nota de chance de compra de um negócio muda — por exemplo, quando o cliente vira "quente" e a equipe quer mandar uma mensagem de WhatsApp. O evento é emitido pelo próprio cálculo da nota, uma vez por mudança de faixa (recálculo que devolve a mesma faixa não dispara), e a ação de envio resolve a origem do atendimento como nos outros gatilhos de negócio. A análise de histórico importado só anota: ela grava a nota sem disparar regra deste gatilho. A condição pela nota em regras de automação ainda não está disponível: a nota como condição vale para os fluxos de follow-up (#5355, PR #5410).
+
+  Contribuição de @webtecnica (#5412), a partir do pedido de @niluzz na issue #5354.
+
+- **A compra aprovada do Hotmart move o card aberto do comprador no funil, quando o envio chega assinado** O aviso de compra do **Hotmart** (webhook 2.0.0) passa a ser lido de verdade pela captação. Antes, ele chegava e era recusado com "Nenhum campo mapeável": nome, telefone e e-mail do comprador vêm dentro de blocos (`data.buyer`), e a captação só olhava as chaves do primeiro nível do corpo.
+
+  Agora a captação reconhece o formato do Hotmart pelos caminhos que a própria plataforma declara — `data.buyer.name`, `data.buyer.email`, `data.buyer.checkout_phone` com o DDD em `checkout_phone_code` — e casa o contato por telefone ou e-mail. Comprador de fora do Brasil tem o telefone internacional reconhecido.
+
+  **Levar a compra ao card que a conversa já tinha aberto depende de um envio assinado.** Na fonte que tem *Reaproveitar o card aberto do contato* ligada, a compra aprovada atualiza esse card e o leva para a etapa da fonte, e o card mantém o título que a equipe deu a ele. Essa opção só liga com a assinatura da fonte configurada, e a fonte assinada só aceita envio com `x-deskcomm-signature`. O Hotmart não assina: ele manda um token fixo (`X-HOTMART-HOTTOK`). Então o reaproveitamento hoje funciona quando um intermediário que assina (n8n, Zapier ou um relay) fica entre o Hotmart e o DeskcommCRM. **Ligado direto, o Hotmart ainda não usa esse recurso**: a compra aprovada abre um card novo na etapa da fonte, com o nome do comprador. Os outros avisos não mexem em card nenhum: o de um comprador que ainda não tem card aparece em "Leads recebidos" como recusado, com o motivo; o de uma compra que já virou card aparece lá como repetido. Aceitar o token do Hotmart está em #6595.
+
+  Só a compra paga (`PURCHASE_APPROVED` e `PURCHASE_COMPLETE`) cria ou move o card. Os outros avisos — carrinho abandonado, boleto gerado, cancelamento, reembolso e chargeback — só atualizam a transação e o status num card que já existe e que a fonte alcança, sem mudar a etapa e sem criar card ou contato. Sem card para atualizar, o aviso aparece em "Leads recebidos" como recusado, com o motivo.
+
+  A transação, o status, o produto, a oferta e o preço da compra são gravados no card como campos `hotmart_*`. **Para vê-los no card, cadastre esses campos no funil**: o detalhe do aviso em "Leads recebidos" oferece "Cadastrar como campo do lead" para cada um. Sem o campo cadastrado, o card não os mostra.
+
+  O que ficou de fora: o produto não passa a falar com a API do Hotmart, não cria assinatura e não lê o endereço completo do comprador — só o país, para entender o telefone. Nenhuma fonte de webhook que já existia muda de comportamento: os formatos antigos (formulário plano, Elementor, RD Station e Respondi) continuam sendo lidos como antes, e há caso de regressão para cada um.
+
+  Contribuição de @webtecnica (#4906), a partir do pedido de @hebervalverde na issue #4901.
+
+- **Propostas: o editor mostra a margem bruta pelo custo do catálogo** No editor de proposta, abaixo do total, quem é gestor ou administrador passa a ver a margem bruta do rascunho: receita depois dos descontos de cada item, menos quantidade × custo atual do produto no catálogo, em valor e em percentual. A conta acompanha a edição na tela, antes de salvar. Item à mão e produto sem custo cadastrado ficam fora da conta e a margem aparece como parcial, dizendo quantos itens entraram; sem nenhum custo cadastrado, a tela diz isso em vez de mostrar um percentual. Sem receita depois dos descontos não há percentual. A margem não entra no documento, na prévia, no PDF nem no envio ao cliente, e quem tem papel abaixo de gestor não a vê. Quem não cadastra custo nos produtos não vê mudança além desse aviso.
+
+  Contribuição de @davidcelekli (#6597).
+
+### Alterado
+
+- **Modo "os seus e os do seu setor" vale também para os negócios** No modo de visibilidade `own_and_sector` ("Os seus e os do seu setor"), o atendente passa a ver no funil os negócios dele e os negócios cujo responsável está num setor em comum com o dele — inclusive o de um colega da mesma loja/setor. Antes o modo só valia para conversas e, no funil, os negócios continuavam restritos ao próprio responsável.
+
+  Com setores por loja (por exemplo, "Vendas — Loja A" e "Vendas — Loja B"), o vendedor da Loja A vê os negócios dos vendedores da Loja A e nenhum da Loja B; a mesma régua vale para leitura e escrita (alterar, mover, excluir) e para as atividades, vínculos e inscrições de cadência ligados ao negócio. Negócios sem responsável continuam visíveis apenas para gestor e administrador, como antes.
+
+  Os modos "Tudo", "Os seus e os sem responsável" e "Só os seus" não mudam, e a tela de configuração de atendimento foi atualizada para descrever o novo comportamento. Nenhuma ação é necessária na VPS.
+
+  Contribuição de @webtecnica (#6553), a partir do pedido de @rglucchini-ai na issue #6431.
+
+- **O onboarding passa a ter etapas à esquerda e o passo à direita, com o mesmo rodapé de ações em todos os passos** O indicador de etapas do onboarding era uma linha horizontal de círculos em que o rótulo «Quem trabalha com ele» quebrava em duas linhas e empurrava o círculo 6 para fora do alinhamento; no celular ele virava só números, sem dizer em que etapa a pessoa estava. Agora, a partir de `lg`, as etapas ficam numa coluna à esquerda (círculo com número ou marca de concluída, rótulo ao lado, linha fina ligando os círculos) e o passo numa coluna de até 42 rem à direita; abaixo de `lg` aparece «Etapa N de M · rótulo» com uma barra de progresso e os círculos numa linha só. A navegação continua sendo uma única lista com `aria-label` «Etapas da configuração» e `aria-current="step"` na etapa da rota.
+
+  A página inteira usa um fundo só (some o retângulo mais claro do meio) e os passos ganham um rodapé de ações comum (`OnboardingActions`): Pular ou Voltar à esquerda, a ação principal à direita; no celular os botões empilham com a largura toda, Pular ou Voltar em cima e a ação principal embaixo, perto do polegar (a ordem da tela é a mesma da tecla Tab). Os formulários usam `Field`, `FieldRow`, `CheckboxField` e `Radio`, então rótulo, campo e ajuda ficam alinhados e as caixas de marcar saem na cor da marca. No passo de treinar, provedor e chave ficam na mesma altura e «Guardar a chave» tem o tamanho dos outros botões. Nenhuma ação do servidor, redirecionamento ou regra de passo mudou.
+
+  Contribuição de @strnchn (#6552).
+
+- **A tela de entrada ganha títulos em negrito, mais respiro entre os campos e erros anunciados junto do campo** Login, cadastro, recuperação de senha, troca de senha e verificação em duas etapas (a fachada `app/(public)`) continuam com o logo da instalação no centro, no mesmo tamanho de antes (até 80 px de altura e 192 px de largura), e nenhum texto novo: a primeira tela de uma instalação revendida segue mostrando só a marca dela e o formulário. O que muda é o acabamento: o bloco de logo e formulário fica centrado na altura também no celular (a altura acompanha a barra do navegador), o logo fica 40 px acima do título, os títulos passam a ter peso 700, e o espaço entre os campos aumentou (`space-y-5`, rótulo e campo em `space-y-2`). No login, as mensagens de erro do e-mail e da senha passam a ser anunciadas pelo leitor de tela junto do campo (`aria-describedby`), e a ordem de Tab (e-mail, senha, mostrar senha, entrar) não mudou.
+
+  Contribuição de @strnchn (#6551).
+
+### Corrigido
+
+- **A correção do atendimento identifica quando a IA continua sem responder** Quando um atendimento termina sem resposta, a correção automática pede uma ação explícita: responder pelas ferramentas de envio ou declarar que não há uma pergunta ou solicitação pendente. Se a IA omite ambas sem ter tentado responder antes, a falha fica visível para a equipe, mesmo quando o provedor retorna só texto. Uma resposta truncada ou uma nova tentativa barrada na correção continua sendo falha. O silêncio escolhido depois de um veto anterior preserva a regra existente e não abre caso por si só. Se alguém assume durante a correção, o turno perde a autoridade para abrir caso ou aviso.
+
+  Contribuição de @Sillybilly08 (#5762).
+
+- **A cópia dos dados que o cliente pede passa a trazer os campos personalizados dos negócios dele** Quando um cliente pede a cópia dos dados dele (LGPD art. 18 / RGPD art. 15.º), os negócios dele vinham só com título, estado e valor. Os campos personalizados do funil ficavam de fora, e é ali que muitas equipes guardam dado da pessoa, como NIF e endereço de faturação. A anonimização já apagava esses campos; agora o arquivo de dados também os entrega, no Brasil e em Portugal. A descrição do negócio continua fora do arquivo em todo país, Portugal incluso: é texto livre que pode ter sido escrito pela IA, e o sistema não registra quem o escreveu. O relatório em PDF não mostra nenhum dos dois. Nada muda para quem opera a instalação.
+
+- **Dois testes automáticos deixam de reprovar por causa da hora do dia** Este conserto não muda o sistema instalado. Dois testes da verificação automática dependiam da hora em que rodavam: o das cadências de e-mail reprovava quando começava entre 23h55 e meia-noite (UTC), e o do selo de plantão da Agenda reprovava às 23h59 de Brasília. No selo, a reprovação apontava um defeito de verdade: quem atende o dia inteiro saía do plantão às 23h59. Esse defeito tem conserto próprio, no #6585. Agora cada teste usa um horário próprio, fixo, e passa em qualquer minuto do dia.
+
+- **Quem atende o dia inteiro não sai mais do plantão às 23h59** Quem publicou a jornada 00:00–23:59 (o dia inteiro, do jeito que a tela permite escrever) saía do plantão e do roteamento entre 23:59 e a meia-noite, todo dia: o selo da tela Equipe deixava de dizer "de plantão" e a conversa que chegava nesse minuto voltava para a fila. O turno noturno dividido (22:00–23:59 + 00:00–06:00) perdia esse minuto toda noite. Agora o fim 23:59 cobre o dia até a meia-noite, no selo, no roteamento, no horário das filas e na Agenda, e a API aceita também 24:00 como fim de janela. Os outros horários de fim continuam iguais: uma jornada até as 18:00 termina às 18:00.
+
+  Nenhuma ação necessária na VPS: quem já salvou 23:59 passa a valer até a meia-noite sem editar nada.
+
+- **Onboarding não diz mais que o passo anterior explicou o rascunho quando ele não explicou** Quem pulava o WhatsApp no onboarding chegava a "Veja ele atender" com o funcionário em rascunho, e o quadro dizia "O passo anterior explicou o que falta". Sem número conectado, o passo anterior não mostra aviso nenhum, então a frase era falsa. Agora o quadro diz que dá para resolver o que falta depois, em IA › Agentes, o que vale com ou sem número. Nada mais muda no fluxo (#6590).
+
+  Nenhuma ação necessária na VPS.
+
+- **A aba Atividade explica quando o aviso à equipe não sai porque o gatilho não traz um negócio** Quando uma automação com a ação "Mensagem para a equipe" dispara num gatilho que não traz um negócio (etiqueta no contato, caso, ou negócio apagado antes da execução), a linha da aba Atividade dizia "Não foi possível concluir a ação. Confira o código técnico nos detalhes.", com o detalhe técnico `internal_error`, como se fosse uma falha do sistema. Agora diz "O evento não trouxe um negócio, então não havia o que resumir para a equipe.", também nos outros idiomas da tela. A conferência automática que exige frase para todo motivo de parada passou a enxergar os motivos que passam por funções auxiliares, que era onde esse ficava escondido. Nada muda para quem opera a instalação. A ideia de contar o argumento da chamada como motivo emitido é de @jay23606 (#6591); a cegueira foi achada na #6579.
+
+- **Agente com funil excluído no escopo volta a salvar** Quando um funil marcado em "Em que negócios ele pode mexer" era excluído, o agente não salvava mais ("Um dos funis marcados não existe mais nesta organização") e a tela não mostrava o funil para desmarcar. Agora a aba "Organiza o sistema" avisa que um funil marcado foi excluído e traz o atalho "Desmarque para voltar a salvar.". Um funil **arquivado** que segue marcado também volta a aparecer na lista, com a indicação "(arquivado em Funis)", para poder ser desmarcado. Nenhuma ação é necessária na VPS.
+
+- **Avisos da configuração pronta e do país traduzidos, e o aviso de documento repetido nomeia o documento do país** Três avisos do passo "Configuração pronta" do onboarding (configuração que não pôde ser lida, nada aplicado, e configuração aplicada sem o passo registrado) apareciam em português com a tela em espanhol ou inglês; agora saem traduzidos. Em Configurações › Empresa, o nome do país no seletor passa a ser traduzido ("Otro país", "Other country", "Autre pays"), e a ajuda e o aviso de "Outro país" citam esse mesmo nome em vez de "esta opção". Ao cadastrar um contato com um documento que já pertence a outro contato, o aviso nomeia o documento do país da empresa: "documento" em "Outro país" e "NIF" em Portugal, em vez de "CPF" para todos. No Brasil o aviso não muda.
+
+  Construído sobre a configuração pronta do onboarding (#6492) e o país da empresa (#6476), de @webtecnica.
+
+- **O atalho do card sem o dado aparece desabilitado e diz qual campo falta** O atalho do card (issue #3487) só aparecia quando todos os marcadores do modelo
+  de link tinham valor no negócio ou no contato. Faltando um — o `{{erp_id}}` de um
+  cliente cadastrado pela metade, o telefone ainda não preenchido — o botão
+  simplesmente não existia na lateral do negócio, e quem atende concluía que o
+  atalho nunca tinha sido configurado. A issue pede o contrário: o botão fica,
+  desabilitado, dizendo o que falta.
+
+  Agora cada atalho configurado aparece na faixa. O que resolve todos os marcadores
+  continua abrindo — `https` em aba nova com `noopener noreferrer`, `tel:` direto no
+  softphone. O que não resolve fica como botão desabilitado, com o motivo ao lado
+  do rótulo: "Falta o campo erp_id" quando é dado do cliente, ou "O endereço deste
+  atalho não é aceito" quando o modelo é recusado pela allowlist de esquema ou o
+  domínio do endereço não tem ponto — casos que nenhum campo preenchido resolve.
+  Quando o dado está cadastrado mas não serve, o botão diz isso, e não que o campo
+  falta: "O telefone cadastrado tem menos de 8 dígitos." (no `tel:{{telefone}}` ou
+  no `https://wa.me/{{telefone}}`) e "O e-mail cadastrado não é válido." (e-mail
+  sem `@`). O `tel:` com um campo próprio que, preenchido, fica curto diz "O número
+  fica com menos de 8 dígitos.". Link quebrado continua não existindo: nenhum `<a href>`
+  nasce sem todos os marcadores resolvidos. Funil sem
+  atalho configurado continua sem faixa nenhuma.
+
+  Contribuição de @webtecnica (#4738), a partir do pedido de @flaviosiq na issue #3487.
+
 ## [1.156.0] — 2026-12-18
 
 ### Adicionado
@@ -24166,7 +24261,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.156.0...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.157.0...HEAD
+[1.157.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.156.0...v1.157.0
 [1.156.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.155.0...v1.156.0
 [1.155.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.154.0...v1.155.0
 [1.154.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.153.0...v1.154.0
