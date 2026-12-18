@@ -47,6 +47,8 @@ export function AgendasConectadas() {
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const data = query.data;
+  const temConexaoSaudavel = data?.connections.some((c) => c.status === "healthy") ?? false;
+  const temDestinoVivo = data?.calendars.some((c) => c.is_destination && c.can_write) ?? false;
   const sources =
     draft?.sources ?? data?.calendars.filter((c) => c.counts_for_conflicts).map((c) => c.id) ?? [];
   const destination = draft?.destination ?? (data?.calendars.filter((c) => c.is_destination).length === 1 ? data.calendars.find((c) => c.is_destination)?.id : "") ?? "";
@@ -80,6 +82,13 @@ export function AgendasConectadas() {
           "Escolha quais agendas ocupam seus horários e onde publicar novos compromissos. Os já publicados permanecem na agenda original.",
         )}
       </p>
+      {temConexaoSaudavel && !temDestinoVivo && (
+        <p role="alert" className="text-sm text-destructive">
+          {t(
+            "Sua conta Google está conectada, mas nenhuma agenda está marcada como destino dos novos compromissos. Escolha uma agenda de destino e salve.",
+          )}
+        </p>
+      )}
       {query.isLoading && <p>{t("Carregando agendas…")}</p>}
       {query.isError && (
         <div role="alert">

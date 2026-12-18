@@ -122,7 +122,7 @@
       "col": 3,
       "type": "backend",
       "label": "Turno IA",
-      "sublabel": "contexto + RAG · 2 chamadas: resposta + fechamento · kinds: inbound_turn, followup_turn, case_reply_turn",
+      "sublabel": "contexto + RAG · resposta + fechamento · turno mudo: 1 correção, até 6 passos; omissão avaliada sem forçar provedor; veto/silêncio preservado · inbound_turn, followup_turn, case_reply_turn",
       "tag": "runAgentTurn"
     },
     {

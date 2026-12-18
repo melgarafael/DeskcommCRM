@@ -36,5 +36,14 @@ export default async function DonePage() {
     .limit(1);
   const noAr = (publicados ?? []).length > 0;
 
-  return <DoneClient itens={itens} pecas={oQueMaisExiste()} noAr={noAr} />;
+  const mostrarBlueprint = !state.blueprint?.aplicado && !state.blueprint?.skipped;
+
+  return (
+    <DoneClient
+      itens={itens}
+      pecas={oQueMaisExiste()}
+      noAr={noAr}
+      mostrarBlueprint={mostrarBlueprint}
+    />
+  );
 }

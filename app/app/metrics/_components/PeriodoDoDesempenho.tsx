@@ -84,8 +84,10 @@ export function PeriodoDoDesempenho({ fuso, aplicado, onApply, onClear }: Props)
             onChange={(evento) => editar("ate", evento.target.value)}
           />
         </label>
-        <Button type="submit">{t("Aplicar")}</Button>
-        <Button type="button" variant="outline" onClick={limpar}>
+        <Button type="submit" className="lg:h-10">
+          {t("Aplicar")}
+        </Button>
+        <Button type="button" variant="outline" className="lg:h-10" onClick={limpar}>
           {t("Limpar")}
         </Button>
       </form>

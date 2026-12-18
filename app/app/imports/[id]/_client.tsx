@@ -1,8 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Paginacao } from "@/components/ui/paginacao";
 import {
   Table,
   TableBody,
@@ -18,21 +20,66 @@ export function ImportDetailClient({ id }: { id: string }) {
   const [batch, setBatch] = useState<Record<string, unknown> | null>(null);
   const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
   const [onlyConflicts, setOnlyConflicts] = useState(false);
-
-  const load = useCallback(async () => {
-    const qs = onlyConflicts ? "?status=conflict" : "";
-    const res = await fetch(`/api/v1/imports/${id}${qs}`);
-    const json = await res.json();
-    if (res.ok) {
-      setBatch(json.data.batch);
-      setRows(json.data.rows ?? []);
-    }
-  }, [id, onlyConflicts]);
+  const [pagina, setPagina] = useState(1);
+  const [tamanho, setTamanho] = useState(20);
+  const [total, setTotal] = useState(0);
+  const [ordem, setOrdem] = useState<"row_number" | "status">("row_number");
+  const [direcao, setDirecao] = useState<"asc" | "desc">("asc");
+  const [erro, setErro] = useState(false);
+  const [tentativa, setTentativa] = useState(0);
+  const [chaveConcluida, setChaveConcluida] = useState("");
+  const chaveAtual = JSON.stringify([id, onlyConflicts, pagina, tamanho, ordem, direcao]);
+  const atualizando = chaveConcluida !== chaveAtual;
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    const controller = new AbortController();
+    const qs = new URLSearchParams({
+      page: String(pagina),
+      limit: String(tamanho),
+      order_by: ordem,
+      order_dir: direcao,
+    });
+    if (onlyConflicts) qs.set("status", "conflict");
+    fetch(`/api/v1/imports/${id}?${qs.toString()}`, { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error("fetch failed");
+        return res.json();
+      })
+      .then((json) => {
+        if (controller.signal.aborted) return;
+        const novoTotal = json.meta?.total ?? 0;
+        const ultimaPagina = Math.max(1, Math.ceil(novoTotal / tamanho));
+        setBatch(json.data.batch);
+        setTotal(novoTotal);
+        if (pagina > ultimaPagina) {
+          setPagina(ultimaPagina);
+          return;
+        }
+        setRows(json.data.rows ?? []);
+        setChaveConcluida(chaveAtual);
+        setErro(false);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setErro(true);
+      });
+    return () => controller.abort();
+  }, [id, onlyConflicts, pagina, tamanho, ordem, direcao, chaveAtual, tentativa]);
 
+  const ordenar = (campo: "row_number" | "status") => {
+    setDirecao(ordem === campo && direcao === "asc" ? "desc" : "asc");
+    setOrdem(campo);
+    setPagina(1);
+  };
+
+  if (erro && !batch)
+    return (
+      <div role="alert" className="p-6 text-destructive">
+        {t("Erro ao carregar importação.")}
+        <Button variant="outline" onClick={() => setTentativa((n) => n + 1)}>
+          {t("Tentar novamente")}
+        </Button>
+      </div>
+    );
   if (!batch) return <div className="p-6 text-muted-foreground">{t("Carregando…")}</div>;
 
   return (
@@ -44,7 +91,8 @@ export function ImportDetailClient({ id }: { id: string }) {
         <h1 className="text-xl font-semibold">{batch.filename as string}</h1>
         <p className="text-sm text-muted-foreground">
           {batch.status as string} · {batch.successful_rows as number} {t("certas")} ·{" "}
-          {batch.conflict_rows as number} {t("conflitos")} · {batch.failed_rows as number} {t("falhas")}
+          {batch.conflict_rows as number} {t("conflitos")} · {batch.failed_rows as number}{" "}
+          {t("falhas")}
         </p>
       </div>
 
@@ -52,17 +100,49 @@ export function ImportDetailClient({ id }: { id: string }) {
         <input
           type="checkbox"
           checked={onlyConflicts}
-          onChange={(e) => setOnlyConflicts(e.target.checked)}
+          onChange={(e) => {
+            setOnlyConflicts(e.target.checked);
+            setPagina(1);
+          }}
         />
         {t("Só conflitos")}
       </label>
 
+      {erro && (
+        <div role="alert" className="text-sm text-destructive">
+          {t("Erro ao carregar importação.")}
+          {pagina > 1 && (
+            <Button variant="outline" onClick={() => setPagina((p) => p - 1)}>
+              {t("Página anterior")}
+            </Button>
+          )}
+          <Button variant="outline" onClick={() => setTentativa((n) => n + 1)}>
+            {t("Tentar novamente")}
+          </Button>
+        </div>
+      )}
       <Card className="overflow-hidden">
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>#</TableHead>
-              <TableHead>{t("Status")}</TableHead>
+              <TableHead
+                aria-sort={
+                  ordem === "row_number" ? (direcao === "asc" ? "ascending" : "descending") : "none"
+                }
+              >
+                <button type="button" onClick={() => ordenar("row_number")}>
+                  # {ordem === "row_number" ? (direcao === "asc" ? "↑" : "↓") : "↕"}
+                </button>
+              </TableHead>
+              <TableHead
+                aria-sort={
+                  ordem === "status" ? (direcao === "asc" ? "ascending" : "descending") : "none"
+                }
+              >
+                <button type="button" onClick={() => ordenar("status")}>
+                  {t("Status")} {ordem === "status" ? (direcao === "asc" ? "↑" : "↓") : "↕"}
+                </button>
+              </TableHead>
               <TableHead>{t("Erro")}</TableHead>
               <TableHead>{t("Empresa")}</TableHead>
               <TableHead>{t("Pessoa")}</TableHead>
@@ -70,19 +150,40 @@ export function ImportDetailClient({ id }: { id: string }) {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {rows.map((r) => (
-              <TableRow key={r.id as string}>
-                <TableCell>{r.row_number as number}</TableCell>
-                <TableCell>{r.status as string}</TableCell>
-                <TableCell className="max-w-xs truncate text-xs">{(r.error as string) || "—"}</TableCell>
-                <TableCell className="font-mono text-xs">{(r.company_id as string)?.slice(0, 8) || "—"}</TableCell>
-                <TableCell className="font-mono text-xs">{(r.person_id as string)?.slice(0, 8) || "—"}</TableCell>
-                <TableCell className="font-mono text-xs">{(r.contact_id as string)?.slice(0, 8) || "—"}</TableCell>
-              </TableRow>
-            ))}
+            {!atualizando &&
+              rows.map((r) => (
+                <TableRow key={r.id as string}>
+                  <TableCell>{r.row_number as number}</TableCell>
+                  <TableCell>{r.status as string}</TableCell>
+                  <TableCell className="max-w-xs truncate text-xs">
+                    {(r.error as string) || "—"}
+                  </TableCell>
+                  <TableCell className="font-mono text-xs">
+                    {(r.company_id as string)?.slice(0, 8) || "—"}
+                  </TableCell>
+                  <TableCell className="font-mono text-xs">
+                    {(r.person_id as string)?.slice(0, 8) || "—"}
+                  </TableCell>
+                  <TableCell className="font-mono text-xs">
+                    {(r.contact_id as string)?.slice(0, 8) || "—"}
+                  </TableCell>
+                </TableRow>
+              ))}
           </TableBody>
         </Table>
       </Card>
+      <Paginacao
+        pagina={pagina}
+        totalDePaginas={Math.max(1, Math.ceil(total / tamanho))}
+        total={total}
+        tamanho={tamanho}
+        carregando={atualizando}
+        onPagina={setPagina}
+        onTamanho={(n) => {
+          setTamanho(n);
+          setPagina(1);
+        }}
+      />
     </div>
   );
 }

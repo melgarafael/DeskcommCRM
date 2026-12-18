@@ -1045,13 +1045,6 @@ const DADO_DO_OPERADOR_CONGELADO: { arquivo: string; expressao: string; motivo: 
     motivo: "par do array as const literal declarado nas linhas 636-639",
   },
   {
-    arquivo: "app/app/settings/conversoes/_linksRastreaveis.tsx",
-    expressao: "h",
-    motivo:
-      "cabeçalho de tabela: o array já sai traduzido na linha 138 e o t(h) é a segunda passagem pelo " +
-      "dicionário sobre o mesmo valor",
-  },
-  {
     arquivo: "app/app/settings/tenant/financeiro/_client.tsx",
     expressao: "r",
     motivo: "valor de Object.entries(TIPO_DE_CONTA), tabela fechada do módulo iterada na linha 115",

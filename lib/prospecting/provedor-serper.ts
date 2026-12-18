@@ -56,6 +56,7 @@ const CONECTIVO: Record<Idioma, string> = {
   "pt-PT": "em",
   es: "en",
   en: "in",
+  fr: "à",
 };
 
 /** O `hl` que a Serper entende para cada idioma da casa. */
@@ -66,6 +67,7 @@ const HL: Record<Idioma, string> = {
   "pt-PT": "pt-pt",
   es: "es",
   en: "en",
+  fr: "fr",
 };
 
 interface BuscaCodificada {

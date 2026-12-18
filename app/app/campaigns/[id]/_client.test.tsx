@@ -71,8 +71,8 @@ const campanha = vi.hoisted(() => ({
     paused_at: null,
     failure_code: null,
     intervalo_segundos: null,
-    janela_inicio_hora: null,
-    janela_fim_hora: null,
+    janela_inicio_hora: null as number | null,
+    janela_fim_hora: null as number | null,
     teto_diario: null,
     teto_horario: null,
     modo_de_teste: null,
@@ -142,6 +142,8 @@ const PARADA: Metricas = {
 
 afterEach(() => {
   estado.status = "ready";
+  campanha.data.janela_inicio_hora = null;
+  campanha.data.janela_fim_hora = null;
   estado.metricas = undefined;
   estado.erroDeMetricas = false;
   estado.tentarMetricas.mockClear();
@@ -305,4 +307,44 @@ describe("campaign delivery metrics", () => {
     expect(within(sent).getByText("4")).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Não foi possível atualizar as métricas da campanha.");
   });
+});
+
+it.each([
+  ["ready", "Iniciar envio"],
+  ["paused", "Retomar"],
+])("waits for a saved repair of a one-sided window when %s", (status, label) => {
+  estado.status = status;
+  campanha.data.janela_inicio_hora = 15;
+  const { rerender } = render(<DetalheDaCampanha id="c1" />);
+  const start = screen.getByRole("button", { name: label });
+  const save = screen.getByRole("button", { name: "Salvar ritmo" });
+  expect(start).toBeDisabled();
+  expect(save).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Cancelar campanha" })).toBeEnabled();
+
+  fireEvent.change(screen.getByLabelText("Parar de enviar às (hora)"), { target: { value: "18" } });
+  expect(save).toBeEnabled();
+  fireEvent.click(save);
+  expect(start).toBeDisabled();
+  campanha.data.janela_fim_hora = 18;
+  rerender(<DetalheDaCampanha id="c1" />);
+  expect(start).toBeEnabled();
+});
+
+it("blocks an open confirmation when the operator enters only an end hour", () => {
+  render(<DetalheDaCampanha id="c1" />);
+  fireEvent.click(screen.getByRole("button", { name: "Iniciar envio" }));
+  const confirm = screen.getByRole("button", { name: "Confirmar" });
+  const end = screen.getByLabelText("Parar de enviar às (hora)");
+  fireEvent.change(end, { target: { value: "18" } });
+  expect(confirm).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Salvar ritmo" })).toBeDisabled();
+  const start = screen.getByLabelText("Enviar só a partir das (hora)");
+  expect(start).toHaveAttribute("aria-invalid", "true");
+  fireEvent.change(start, { target: { value: "15" } });
+  expect(screen.getByRole("button", { name: "Salvar ritmo" })).toBeEnabled();
+  expect(confirm).toBeDisabled();
+  fireEvent.change(start, { target: { value: "" } });
+  fireEvent.change(end, { target: { value: "" } });
+  expect(confirm).toBeEnabled();
 });

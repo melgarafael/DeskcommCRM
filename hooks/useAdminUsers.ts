@@ -1,5 +1,5 @@
 "use client";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api/client";
 
 // ---------------------------------------------------------------------------
@@ -28,30 +28,46 @@ export interface AdminUsersFilters {
 
 interface ListResponse {
   data: AdminUserRow[];
-  meta?: { cursor?: string | null; has_more?: boolean };
+  meta?: {
+    cursor?: string | null;
+    has_more?: boolean;
+    page: number;
+    page_size: number;
+    total: number;
+    total_pages: number;
+  };
 }
 
 // ---------------------------------------------------------------------------
 // Hook
 // ---------------------------------------------------------------------------
 
-export function useAdminUsers(filters: AdminUsersFilters = {}) {
-  return useInfiniteQuery({
-    queryKey: ["admin", "users", filters] as const,
-    initialPageParam: undefined as string | undefined,
-    queryFn: async ({ pageParam }) => {
+export type AdminUsersOrder =
+  "email" | "full_name" | "tenant_name" | "role" | "last_sign_in_at" | "status";
+
+export function useAdminUsers(
+  filters: AdminUsersFilters = {},
+  pagina = 1,
+  tamanho = 20,
+  ordem?: AdminUsersOrder,
+  direcao: "asc" | "desc" = "asc",
+) {
+  return useQuery({
+    queryKey: ["admin", "users", filters, pagina, tamanho, ordem, direcao] as const,
+    queryFn: async () => {
       const qs = new URLSearchParams();
       if (filters.q) qs.set("q", filters.q);
       if (filters.tenant_id) qs.set("tenant_id", filters.tenant_id);
       if (filters.role) qs.set("role", filters.role);
-      if (pageParam) qs.set("cursor", pageParam);
-      qs.set("limit", "30");
-      return apiClient.get<ListResponse>(
-        `/api/v1/admin/users?${qs.toString()}`,
-      );
+      qs.set("page", String(pagina));
+      qs.set("limit", String(tamanho));
+      if (ordem) {
+        qs.set("order_by", ordem);
+        qs.set("order_dir", direcao);
+      }
+      return apiClient.get<ListResponse>(`/api/v1/admin/users?${qs.toString()}`);
     },
-    getNextPageParam: (last) =>
-      last.meta?.has_more && last.meta.cursor ? last.meta.cursor : undefined,
+    placeholderData: keepPreviousData,
     staleTime: 60_000,
   });
 }

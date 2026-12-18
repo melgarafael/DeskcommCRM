@@ -426,8 +426,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Espelho primeiro, Docker Hub de reserva: razão e medição no cabeçalho
+      # da action. Só nos jobs que gateiam PR; a publicação não muda.
       - name: Set up Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: ./.github/actions/buildx-pelo-espelho
 
       - name: Build local da imagem do app (sem push)
         uses: docker/build-push-action@v7
@@ -679,8 +681,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Espelho primeiro, Docker Hub de reserva: razão e medição no cabeçalho
+      # da action. Só nos jobs que gateiam PR; a publicação não muda.
       - name: Set up Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: ./.github/actions/buildx-pelo-espelho
 
       - name: Build local da imagem do worker (sem push)
         uses: docker/build-push-action@v7

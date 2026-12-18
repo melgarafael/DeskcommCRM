@@ -22,7 +22,7 @@ import { traduzir } from '@/lib/i18n/dicionario';
 import { preencher } from '@/lib/i18n/idioma-do-aviso';
 import { fatosDaOrganizacao } from '../../agent/fatos-da-organizacao';
 import type { ProviderRegistry } from '../../edge/llm/providers';
-import { LlmBudgetExceededError, runModelCall, type LlmEdgeConfig } from '../../edge/llm/run-model-call';
+import { LlmBudgetExceededError, runModelCall, type LlmEdgeConfig, type RunModelCallInput } from '../../edge/llm/run-model-call';
 import type { LlmResolveOverride } from '../../edge/llm/credentials';
 import { extrairObjetoJsonDoTexto } from '@/lib/agent-engine/texto/extrair-json-do-texto';
 
@@ -77,6 +77,21 @@ export const JAILBREAK_INSTRUCTION =
 
 function buildJailbreakMessage(message: string): string {
   return ['## Mensagem recebida do lead (a classificar)', message, '', JAILBREAK_INSTRUCTION].join('\n');
+}
+
+/**
+ * O que o classificador pede ao modelo, num lugar só: a produção e o golden set
+ * (`scripts/avaliar-manipulacao.ts`) usam esta função, para a avaliação medir o
+ * pedido que o turno manda.
+ */
+export function pedidoDaManipulacao(message: string) {
+  return {
+    // Roda junto do classificador de estágio, ANTES da resposta, e devolve um
+    // JSON de uma linha: o mesmo motivo de `reasoning: 'none'` que lá
+    // (`stage-classifier.ts`, com a medição).
+    reasoning: 'none' as const,
+    messages: [{ role: 'user' as const, content: buildJailbreakMessage(message) }],
+  } satisfies Pick<RunModelCallInput, 'reasoning' | 'messages'>;
 }
 
 /**
@@ -153,13 +168,9 @@ export async function classifyJailbreak(
         agentId: ids.agentId ?? null,
         previewRunId: ids.previewRunId ?? null,
         purpose: 'jailbreak_detect',
-        // Roda junto do classificador de estágio, ANTES da resposta, e devolve um
-        // JSON de uma linha: o mesmo motivo de `reasoning: 'none'` que lá
-        // (`stage-classifier.ts`, com a medição).
-        reasoning: 'none',
         ...(args.model !== undefined ? { model: args.model } : {}),
         ...(args.llmOverride !== undefined ? { llmOverride: args.llmOverride } : {}),
-        messages: [{ role: 'user', content: buildJailbreakMessage(args.message) }],
+        ...pedidoDaManipulacao(args.message),
       },
       { registry: deps.registry, log: deps.log },
     );

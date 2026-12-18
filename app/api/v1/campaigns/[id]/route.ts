@@ -25,7 +25,7 @@ import {
 import { colunasDaMidia, lerMidiaDaCampanha } from "@/lib/campanhas/midia";
 import { variaveisDaCampanhaSchema } from "@/lib/campanhas/modelo";
 import { avisoDoModoDeTesteDoCanal } from "@/lib/campanhas/modo-de-teste-do-canal";
-import { editarCampanhaSchema } from "@/lib/campanhas/schemas";
+import { editarCampanhaSchema, MENSAGEM_DA_JANELA_INVALIDA } from "@/lib/campanhas/schemas";
 import { ehVelocidadeDaCampanha } from "@/lib/campanhas/tipos";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -114,10 +114,21 @@ export async function PATCH(
 
   const parsed = editarCampanhaSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
-    return fail("validation_failed", t("Dados inválidos."), 422, {
-      requestId,
-      details: parsed.error.flatten().fieldErrors as Record<string, unknown>,
-    });
+    // A regra da janela já traz a frase que a tela mostra; os demais erros de
+    // forma seguem no texto genérico (as mensagens do Zod são em inglês).
+    const janelaInvalida = parsed.error.issues.some(
+      (issue) =>
+        issue.path[0] === "janela_fim_hora" && issue.message === MENSAGEM_DA_JANELA_INVALIDA,
+    );
+    return fail(
+      "validation_failed",
+      t(janelaInvalida ? MENSAGEM_DA_JANELA_INVALIDA : "Dados inválidos."),
+      422,
+      {
+        requestId,
+        details: parsed.error.flatten().fieldErrors as Record<string, unknown>,
+      },
+    );
   }
   const entrada = parsed.data;
 
@@ -420,7 +431,22 @@ export async function PATCH(
     .eq("status", campanha.status)
     .select(COLUNAS)
     .maybeSingle();
-  if (error) return fail("internal_error", error.message, 500, { requestId });
+  if (error) {
+    const codigo = (error as { code?: string }).code;
+    // Um PATCH parcial (só uma ponta da janela) pode encostar no CHECK da
+    // 0375; o texto cru da restrição (`campaigns_janela_check`) nunca vai para
+    // a resposta.
+    if (codigo === "23514") {
+      const violouJanela = error.message.includes("campaigns_janela_check");
+      return fail(
+        "validation_failed",
+        t(violouJanela ? MENSAGEM_DA_JANELA_INVALIDA : "Dados inválidos."),
+        422,
+        { requestId },
+      );
+    }
+    return fail("internal_error", error.message, 500, { requestId });
+  }
   if (!data) {
     return fail(
       "campanha_nao_editavel",

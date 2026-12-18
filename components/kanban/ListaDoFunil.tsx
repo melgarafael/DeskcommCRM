@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 
-import { Button } from "@/components/ui/button";
+import { PaginacaoPorCursor } from "@/components/ui/paginacao-por-cursor";
 import { useAssignableMembers } from "@/hooks/inbox/useAssignableMembers";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
@@ -93,6 +93,7 @@ export function ListaDoFunil({ pipelineId, pipeline: funil, stages, filtros = SE
   const fora = filtrosForaDaLista(filtros);
 
   const [pagina, setPagina] = useState(1);
+  const [tamanho, setTamanho] = useState(50);
   // FILTRO NOVO É PÁGINA 1. Na página 4 de "todos", trocar para "Responsável:
   // Ana" pediria a página 4 DELA — que pode nem existir, e a tela diria
   // "nenhum negócio" para quem tem negócio. Ajuste no render, o mesmo padrão
@@ -103,7 +104,7 @@ export function ListaDoFunil({ pipelineId, pipeline: funil, stages, filtros = SE
     setPagina(1);
   }
   const [dossieId, setDossieId] = useState<string | null>(null);
-  const { data, isLoading, error } = useLeadsPaginados(pipelineId, pagina, daLista);
+  const { data, isLoading, error } = useLeadsPaginados(pipelineId, pagina, daLista, tamanho);
 
   /** O nome do filtro como a BARRA o chama — quem leu "Tag" lá reconhece aqui. */
   const nomeDoFiltro = (f: FiltroForaDaLista): string =>
@@ -272,33 +273,19 @@ export function ListaDoFunil({ pipelineId, pipeline: funil, stages, filtros = SE
         </div>
       )}
 
-      {!error && (pagina > 1 || (data?.hasMore ?? false)) && (
-        <div className="flex items-center justify-between text-sm">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={pagina <= 1 || isLoading}
-            onClick={() => setPagina((p) => Math.max(1, p - 1))}
-          >
-            {t("Anterior")}
-          </Button>
-          {/* A página ATUAL, e só ela: o "de {total}" prometia um total exato,
-              que a rota parou de contar (a contagem varria o funil inteiro —
-              ver o cabeçalho da rota). Chave de dicionário com placeholder,
-              literal, nunca template: chave montada em runtime não existe em
-              dicionário nenhum e sairia em português para quem lê espanhol. */}
-          <span className="text-xs text-muted-foreground">
-            {t("página {atual}").replace("{atual}", String(pagina))}
-          </span>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!(data?.hasMore ?? false) || isLoading}
-            onClick={() => setPagina((p) => p + 1)}
-          >
-            {t("Próxima")}
-          </Button>
-        </div>
+      {!error && (
+        <PaginacaoPorCursor
+          pagina={pagina}
+          temProxima={data?.hasMore ?? false}
+          carregando={isLoading}
+          onPagina={setPagina}
+          onProxima={() => setPagina((p) => p + 1)}
+          tamanho={tamanho}
+          onTamanho={(n) => {
+            setTamanho(n);
+            setPagina(1);
+          }}
+        />
       )}
 
       {leadDoDossie && (

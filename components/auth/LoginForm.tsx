@@ -60,8 +60,8 @@ export function LoginForm({ next, email }: { next?: string; email?: string }) {
   };
 
   return (
-    <form method="post" onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
-      <div className="space-y-1.5">
+    <form method="post" onSubmit={handleSubmit(onSubmit)} className="space-y-5" noValidate>
+      <div className="space-y-2">
         <Label htmlFor="email">{t("Email")}</Label>
         <Input
           id="email"
@@ -69,13 +69,14 @@ export function LoginForm({ next, email }: { next?: string; email?: string }) {
           autoComplete="email"
           autoFocus
           aria-invalid={errors.email ? true : undefined}
+          aria-describedby={errors.email ? "email-error" : undefined}
           {...register("email")}
         />
         {errors.email && (
-          <p className="text-xs text-destructive">{t(errors.email.message ?? "")}</p>
+          <p id="email-error" className="text-xs text-destructive">{t(errors.email.message ?? "")}</p>
         )}
       </div>
-      <div className="space-y-1.5">
+      <div className="space-y-2">
         <Label htmlFor="password">{t("Senha")}</Label>
         <div className="relative">
           <Input
@@ -84,6 +85,7 @@ export function LoginForm({ next, email }: { next?: string; email?: string }) {
             autoComplete="current-password"
             className="pr-12"
             aria-invalid={errors.password ? true : undefined}
+            aria-describedby={errors.password ? "password-error" : undefined}
             {...register("password")}
           />
           <button
@@ -98,7 +100,7 @@ export function LoginForm({ next, email }: { next?: string; email?: string }) {
           </button>
         </div>
         {errors.password && (
-          <p className="text-xs text-destructive">{t(errors.password.message ?? "")}</p>
+          <p id="password-error" className="text-xs text-destructive">{t(errors.password.message ?? "")}</p>
         )}
       </div>
       {serverError && (

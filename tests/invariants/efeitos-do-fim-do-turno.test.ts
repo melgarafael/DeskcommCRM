@@ -1297,10 +1297,19 @@ describe("a correção que TENTOU enviar e não conseguiu é falha, não silênc
     expect(await falhas()).toHaveLength(1);
   });
 
-  it("controle: a correção que não tentou nada é silêncio escolhido", async () => {
-    await responder({ oficial: true, passos: [texto("solto"), texto("nada a dizer")] });
+  it("controle: a correção que declara o silêncio é silêncio escolhido", async () => {
+    await responder({ oficial: true, passos: [texto("solto"), chamar("finish_without_reply", { reason: "acknowledgement_only" })] });
     expect(registro("warn", DE_NOVO)).toBeDefined();
     expect(await falhas()).toEqual([]);
+  });
+
+  it("#5762 a correção que só escreve texto, sem enviar nem declarar, é falha", async () => {
+    await responder({ oficial: true, passos: [texto("solto"), texto("nada a dizer")] });
+    expect(registro("warn", DE_NOVO)).toBeDefined();
+    expect(enviados).toBe(0);
+    const avisos = await falhas();
+    expect(avisos).toHaveLength(1);
+    expect(avisos[0]!.body).toContain("sem declarar uma decisão válida");
   });
 });
 

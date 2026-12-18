@@ -616,12 +616,16 @@ export async function listConversationsHandler(
     // pessoal, canal desativado, status, fila, dono, etiqueta — segue valendo
     // inteiro para eles. É o que faz a busca herdar a MESMA régua de
     // visibilidade em vez de reimplementá-la (ver `lib/inbox/busca-em-mensagens`).
-    trechos = await buscarConversasPorTextoDeMensagem(
-      supabase,
-      ctx.organization_id,
-      s,
-      TETO_DE_CONVERSAS_NA_BUSCA_DE_MENSAGENS,
-    );
+    // `busca_em=contato` (#6569) não lê o texto das mensagens: a resposta é só
+    // o ramo do contato, e a busca no corpo é a parte cara da consulta.
+    if (q.busca_em !== "contato") {
+      trechos = await buscarConversasPorTextoDeMensagem(
+        supabase,
+        ctx.organization_id,
+        s,
+        TETO_DE_CONVERSAS_NA_BUSCA_DE_MENSAGENS,
+      );
+    }
     // O ramo de MENSAGEM reserva o próprio teto (40 × 37 B ≈ 1,5 kB) e o
     // contato paga o que sobrar. Sem casamento em mensagem (o caso de hoje, em
     // toda busca por nome), os contatos ficam com o orçamento inteiro — nenhum
@@ -638,18 +642,44 @@ export async function listConversationsHandler(
       ORCAMENTO_DE_IDS_NA_URL - bytesDaListaDeIds(idsDeMensagem),
     );
 
-    const ramos = [`last_message_preview.ilike.*${s}*`];
-    if (idsDeContatoNaURL.length > 0) ramos.push(`contact_id.in.(${idsDeContatoNaURL.join(",")})`);
-    // Ramo de CONTEÚDO: `id.in.(…)`, e não `contact_id` — o casamento é da
-    // conversa, que pode ter qualquer contato (ou nenhum).
-    if (idsDeMensagem.length > 0) ramos.push(`id.in.(${idsDeMensagem.join(",")})`);
-
-    if (ramos.length > 1) {
-      query = query.or(ramos.join(","));
+    // ─── CONTATO E MENSAGEM SEPARADOS (#6569) ─────────────────────────────
+    //
+    // Numa lista só, a conversa em que alguém CITOU "Mariana" (um grupo, outro
+    // cliente) vinha acima da conversa da própria Mariana, porque a ordem é a da
+    // última mensagem. A Inbox pede as duas respostas separadas e mostra o
+    // contato primeiro. Os dois ramos usam os MESMOS ids calculados acima e o
+    // MESMO `WHERE` da lista, então a régua de visibilidade não muda.
+    if (q.busca_em === "contato") {
+      // Nenhum contato casou: a resposta é vazia, e `contact_id.in.()` vazio é
+      // SQL inválido no PostgREST.
+      if (idsDeContatoNaURL.length === 0) return { conversations: [], cursor: null, has_more: false };
+      query = query.in("contact_id", idsDeContatoNaURL);
+    } else if (q.busca_em === "mensagem") {
+      const ramosDeTexto = [`last_message_preview.ilike.*${s}*`];
+      if (idsDeMensagem.length > 0) ramosDeTexto.push(`id.in.(${idsDeMensagem.join(",")})`);
+      // O contato que casou fica de fora: ele já está na resposta de `contato`.
+      // `contact_id.is.null` mantém a conversa sem contato, que o `not.in`
+      // sozinho descartaria (NULL nunca passa num `not in`).
+      const foraDosContatos = `or(contact_id.is.null,contact_id.not.in.(${idsDeContatoNaURL.join(",")}))`;
+      query = query.or(
+        idsDeContatoNaURL.length > 0
+          ? `and(or(${ramosDeTexto.join(",")}),${foraDosContatos})`
+          : ramosDeTexto.join(","),
+      );
     } else {
-      // Sem ids casados, um `contact_id.in.()` vazio é SQL inválido no
-      // PostgREST — a busca por conteúdo segue sozinha, como antes.
-      query = query.ilike("last_message_preview", `%${s}%`);
+      const ramos = [`last_message_preview.ilike.*${s}*`];
+      if (idsDeContatoNaURL.length > 0) ramos.push(`contact_id.in.(${idsDeContatoNaURL.join(",")})`);
+      // Ramo de CONTEÚDO: `id.in.(…)`, e não `contact_id` — o casamento é da
+      // conversa, que pode ter qualquer contato (ou nenhum).
+      if (idsDeMensagem.length > 0) ramos.push(`id.in.(${idsDeMensagem.join(",")})`);
+
+      if (ramos.length > 1) {
+        query = query.or(ramos.join(","));
+      } else {
+        // Sem ids casados, um `contact_id.in.()` vazio é SQL inválido no
+        // PostgREST — a busca por conteúdo segue sozinha, como antes.
+        query = query.ilike("last_message_preview", `%${s}%`);
+      }
     }
   }
 

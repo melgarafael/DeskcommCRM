@@ -1,3 +1,4 @@
+import { parametrosDaPagina } from "@/lib/crm-b2b/paginacao-lista";
 import { type NextRequest } from "next/server";
 
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
@@ -6,10 +7,7 @@ import { extractBearer } from "@/lib/mcp/auth";
 
 import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
-import {
-  createCompanyHandler,
-  listCompaniesHandler,
-} from "@/lib/crm-b2b/companies-handler";
+import { createCompanyHandler, listCompaniesHandler } from "@/lib/crm-b2b/companies-handler";
 import {
   ctxFromAuthz,
   handleRouteError,
@@ -39,11 +37,24 @@ async function listarPeloToken(req: NextRequest, requestId: string): Promise<Res
   try {
     const search = req.nextUrl.searchParams.get("search") ?? undefined;
     const limit = Number(req.nextUrl.searchParams.get("limit") ?? "50");
+    const pagina = parametrosDaPagina(
+      req.nextUrl.searchParams,
+      ["updated_at", "trade_name", "legal_name", "cnpj", "city", "registration_status"],
+      "updated_at",
+      "desc",
+    );
     const result = await listCompaniesHandler(authz.supabase, ctxDeToken(authz, requestId), {
       search,
-      limit,
+      limit: pagina?.limit ?? limit,
+      pagina,
     });
-    return ok(result.companies, { requestId, meta: { has_more: result.has_more } });
+    return ok(result.companies, {
+      requestId,
+      meta: {
+        has_more: result.has_more,
+        ...(pagina ? { total: result.total, page: pagina.page, page_size: pagina.limit } : {}),
+      },
+    });
   } catch (e) {
     return handleRouteError(e, requestId);
   }
@@ -88,8 +99,24 @@ export async function GET(req: NextRequest): Promise<Response> {
     const search = req.nextUrl.searchParams.get("search") ?? undefined;
     const limit = Number(req.nextUrl.searchParams.get("limit") ?? "50");
     const ctx = ctxFromAuthz(authz, requestId);
-    const result = await listCompaniesHandler(supabase, ctx, { search, limit });
-    return ok(result.companies, { requestId, meta: { has_more: result.has_more } });
+    const pagina = parametrosDaPagina(
+      req.nextUrl.searchParams,
+      ["updated_at", "trade_name", "legal_name", "cnpj", "city", "registration_status"],
+      "updated_at",
+      "desc",
+    );
+    const result = await listCompaniesHandler(supabase, ctx, {
+      search,
+      limit: pagina?.limit ?? limit,
+      pagina,
+    });
+    return ok(result.companies, {
+      requestId,
+      meta: {
+        has_more: result.has_more,
+        ...(pagina ? { total: result.total, page: pagina.page, page_size: pagina.limit } : {}),
+      },
+    });
   } catch (e) {
     return handleRouteError(e, requestId);
   }

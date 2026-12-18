@@ -36,6 +36,7 @@ import { afterEach, describe, expect, it } from "vitest";
 const RAIZ = path.join(__dirname, "..", "..");
 const KIT = path.join(RAIZ, "hostgator-setup-kit");
 const EN_JSON = path.join(RAIZ, "lib", "i18n", "traducoes", "en.json");
+const FR_JSON = path.join(RAIZ, "lib", "i18n", "traducoes", "fr.json");
 const BASE_INTERNA_DO_APP = "http://app:3000";
 
 const temporarios: string[] = [];
@@ -113,10 +114,13 @@ describe("en.json: as 4 chaves corrompidas não sobram", () => {
 });
 
 describe("assunto do e-mail de acesso: inglês e português", () => {
-  it("idioma_da_instalacao reconhece en, en-US e a opção 3, além de es e pt-BR", () => {
+  it("idioma_da_instalacao reconhece en, fr, as variantes e as opções 3 e 4, além de es e pt-BR", () => {
     expect(idiomaDaInstalacao("en")).toBe("en");
     expect(idiomaDaInstalacao("en-US")).toBe("en");
     expect(idiomaDaInstalacao("3")).toBe("en");
+    expect(idiomaDaInstalacao("fr")).toBe("fr");
+    expect(idiomaDaInstalacao("fr-CA")).toBe("fr");
+    expect(idiomaDaInstalacao("4")).toBe("fr");
     expect(idiomaDaInstalacao("es")).toBe("es");
     expect(idiomaDaInstalacao("es-MX")).toBe("es");
     expect(idiomaDaInstalacao("pt-BR")).toBe("pt-BR");
@@ -132,6 +136,14 @@ describe("assunto do e-mail de acesso: inglês e português", () => {
     expect(assunto("confirmation", "en")).toBe("Confirm your email");
     expect(assunto("recovery", "en")).toBe("Reset your password");
     expect(assunto("confirmation", "en", "Acme")).toBe("Confirm your email — Acme");
+  });
+
+  it("francês: o assunto é a frase do catálogo, como o corpo", () => {
+    const catalogo = JSON.parse(readFileSync(FR_JSON, "utf8")) as Record<string, string>;
+    expect(assunto("confirmation", "fr")).toBe("Confirmez votre e-mail");
+    expect(assunto("recovery", "fr")).toBe("Réinitialiser votre mot de passe");
+    expect(assunto("confirmation", "fr")).toBe(catalogo["Confirme seu e-mail"]);
+    expect(assunto("recovery", "fr")).toBe(catalogo["Redefinir sua senha"]);
   });
 
   it("assunto e corpo compartilham a mesma frase do dicionário em pt-BR e en", () => {
@@ -262,6 +274,17 @@ describe("install-single-server.sh: o idioma da instalação não é fixo", () =
     expect(valor(path.join(raiz, ".env"), "APP_LOCALE")).toBe("en");
     expect(valor(path.join(raiz, ".runtime", "supabase", ".env"), "GOTRUE_MAILER_SUBJECTS_RECOVERY")).toBe(
       "Reset your password",
+    );
+  });
+
+  it("a opção 4 (Français) grava fr no .env e o assunto em francês no GoTrue", () => {
+    const raiz = arvoreDoSingleServer();
+    const r = rodarInstalador(raiz, { entrada: "4\n" });
+    expect(r.codigo, r.saida.slice(-800)).toBe(0);
+    expect(r.saida).toContain("4) Français");
+    expect(valor(path.join(raiz, ".env"), "APP_LOCALE")).toBe("fr");
+    expect(valor(path.join(raiz, ".runtime", "supabase", ".env"), "GOTRUE_MAILER_SUBJECTS_RECOVERY")).toBe(
+      "Réinitialiser votre mot de passe",
     );
   });
 

@@ -8,7 +8,7 @@ import { ROLE_RANK } from "@/lib/auth/types";
 import { query } from "@/lib/db";
 import { logger } from "@/lib/logger";
 import { periodoDoAtalho } from "@/lib/relatorios/atalhos-de-periodo";
-import { origemDoContatoSql, origens as chaves, type Origem } from "@/lib/relatorios/conversas-e-vendas";
+import { origens as chaves, sqlDeLeadsPorOrigem, type Origem } from "@/lib/relatorios/conversas-e-vendas";
 import { fusoDoRelatorio, inicioDoDia, periodoPassaDoTeto, proximoDia } from "@/lib/relatorios/janela";
 
 export const metadata = { title: "Leads por origem" };
@@ -68,26 +68,7 @@ export default async function LeadsPorOrigem({ searchParams }: {
   let dados: Resposta | undefined;
   try {
     [dados] = await query<Resposta>(
-      `with contatos as (
-        select id, created_at as criado_em,
-          coalesce(nullif(display_name, ''), nullif(name, '')) as nome,
-          ${origemDoContatoSql} as origem,
-          nullif(trim(source_metadata->>'utm_source'), '') as fonte,
-          nullif(trim(source_metadata->>'utm_campaign'), '') as campanha,
-          coalesce(nullif(source_metadata->>'ad_title', ''), nullif(source_metadata->>'utm_ad', ''),
-            nullif(source_metadata->>'ad_id', '')) as anuncio,
-          nullif(trim(source_metadata->>'utm_adset'), '') as conjunto
-        from public.contacts
-        where organization_id = $1 and created_at >= $2 and created_at < $3
-          and kind = 'person' and contact_type = 'cliente' and not is_anonymized and is_merged_into is null
-      ), totais as (
-        select origem, count(*)::int as total from contatos group by origem
-      ), pagina as (
-        select * from contatos where $4 = 'todas' or origem = $4
-        order by criado_em desc, id desc limit $5 offset $6
-      )
-      select coalesce((select jsonb_object_agg(origem, total) from totais), '{}') as totais,
-        coalesce((select jsonb_agg(p order by criado_em desc, id desc) from pagina p), '[]') as leads`,
+      sqlDeLeadsPorOrigem,
       [org.orgId, inicioDoDia(de, fuso), inicioDoDia(proximoDia(ate), fuso), origem, tamanho, (pagina - 1) * tamanho],
     );
   } catch (erro) {

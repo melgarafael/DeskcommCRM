@@ -297,7 +297,7 @@ export function tetoDeSaidaDaOrganizacao(params: Record<string, unknown>): numbe
 }
 
 /** Provedores em que `reasoning: 'none'` foi conferido contra a API real (#2904). */
-const PROVEDORES_COM_RACIOCINIO_NENHUM_MEDIDO: ReadonlySet<string> = new Set(['anthropic', 'openai']);
+export const PROVEDORES_COM_RACIOCINIO_NENHUM_MEDIDO: ReadonlySet<string> = new Set(['anthropic', 'openai']);
 
 export interface RunModelCallInput {
   tenantId: string;

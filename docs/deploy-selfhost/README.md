@@ -290,6 +290,12 @@ script.
 para **inspecionar** o HTML antes, ou para quem prefere servir os moldes por
 conta própria — num caminho HTTP seu, nunca como caminho de arquivo.
 
+**Conta nova entrou sem empresa** (menu lateral vazio, Configurações só com o
+título)? Abra `https://SEU_DOMINIO/get-started`: ali a pessoa informa o nome da
+empresa e segue para o onboarding. A causa costuma ser o template de e-mail: a
+empresa nasce em `/auth/confirm`, e com o template padrão do Supabase o link não
+passa por lá (volte ao passo 3 acima).
+
 ## 4. Conectar o WhatsApp
 
 1. Acesse `https://SEU_DOMINIO/app` e crie sua conta/organização.

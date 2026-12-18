@@ -56,6 +56,7 @@
  * que não — e está escrita aqui para ser encontrada antes que alguém venda
  * atendimento noturno, e não depois. Medido pelo QAVivo.
  */
+import { minutoDoFimDaJanela } from "@/lib/routing/eligibility";
 import type { ScheduleWindow } from "@/lib/schemas/routing";
 
 import { diaDaSemanaLocal, diaLocalISO, instanteDe, type HoraDeParede } from "./fuso";
@@ -273,7 +274,7 @@ function janelasDoDia(
       ? disponiveis.map((e) => ({ inicio: e.inicioMinuto, fim: e.fimMinuto }))
       : jornada.windows
           .filter((w) => w.dow === dow)
-          .map((w) => ({ inicio: hhmmParaMinutos(w.start), fim: hhmmParaMinutos(w.end) }));
+          .map((w) => ({ inicio: hhmmParaMinutos(w.start), fim: minutoDoFimDaJanela(w.end) }));
 
   return unirFaixas(base);
 }

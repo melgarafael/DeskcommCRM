@@ -137,6 +137,7 @@ interface Consulta {
 function clienteFalso() {
   const abrir = (table: string) => {
     const q: Consulta = { table, op: null, filtros: [], payload: null };
+    let intervalo: [number, number] | null = null;
     const linhasDa = (): Linha[] => {
       if (table === "team_invites") return estado.team_invites;
       if (table === "organizations") return estado.organizations;
@@ -194,7 +195,11 @@ function clienteFalso() {
         }
         return { data: alvo, error: null };
       }
-      return { data: linhas.filter(casa), error: null };
+      const resultado = linhas.filter(casa);
+      return {
+        data: intervalo ? resultado.slice(intervalo[0], intervalo[1] + 1) : resultado,
+        error: null,
+      };
     };
 
     const b: Record<string, unknown> = {
@@ -225,6 +230,10 @@ function clienteFalso() {
         return b;
       },
       order: () => b,
+      range: (inicio: number, fim: number) => {
+        intervalo = [inicio, fim];
+        return b;
+      },
       limit: () => b,
       maybeSingle: async () => {
         const r = executar();
@@ -304,6 +313,13 @@ beforeEach(() => {
 });
 
 describe("convite do onboarding vira linha em team_invites", () => {
+  it("lista todos os convites quando o total ultrapassa uma fatia", async () => {
+    await convidarNoOnboarding({ invitations: [{ email: EMAIL, role: "agent" }] });
+    const primeiro = estado.team_invites[0]!;
+    estado.team_invites = Array.from({ length: 1001 }, (_, i) => ({ ...primeiro, id: `id-${i}` }));
+    expect(await abaMembros()).toHaveLength(1001);
+  });
+
   it("⭐ convite do passo 6 grava a linha e aparece na aba Membros (o defeito da #4055)", async () => {
     // Instalação sem e-mail: é o caso da issue (v1.101.0 em VPS sem SMTP).
     const r = await convidarNoOnboarding({ invitations: [{ email: EMAIL, role: "agent" }] });

@@ -212,6 +212,9 @@ vi.mock("@/lib/legal/perfil-do-pais", () => ({
   // `telefoneDoPais` compara o país do perfil com o padrão (#3301): sem a
   // constante no dublê, o PATCH que o lote chama morre antes de gravar.
   PAIS_PADRAO: "BR",
+  // O schema do PATCH pergunta ao perfil quais campos fixos o formulário usa
+  // (#5285): sem a função no dublê, o PATCH morre antes de gravar.
+  camposDoFormularioDeContato: () => ({ usaCep: true, usaUf: true }),
 }));
 vi.mock("@/lib/atendimento/origem", () => ({ observeServiceOrigin: vi.fn(async () => null) }));
 

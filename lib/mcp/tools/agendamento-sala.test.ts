@@ -85,7 +85,7 @@ const servicoComLugar: DadosDoServico = {
   event_type_id: "tipo-1", name: "Consulta", slug: "consulta", is_active: true, service_enabled: true,
   booking_mode: "individual", service_capacity: null, service_timezone: "America/Sao_Paulo",
   duration_minutes: 60, slot_interval_minutes: 60, service_revision: 1, requires_confirmation: false,
-  destination_calendar_id: null, service_publication_mode: "none",
+  destination_calendar_id: null, service_publication_mode: "none", google_event_uses_slot: false,
   schedule: [], professionals: [], resources: [], calendar_sources: [],
 };
 

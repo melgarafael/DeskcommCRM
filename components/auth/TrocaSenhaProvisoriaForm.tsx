@@ -69,11 +69,11 @@ export function TrocaSenhaProvisoriaForm() {
     <form
       method="post"
       onSubmit={handleSubmit(onSubmit)}
-      className="space-y-4"
+      className="space-y-5"
       autoComplete="on"
       noValidate
     >
-      <div className="space-y-1.5">
+      <div className="space-y-2">
         <Label htmlFor="password">{t("Nova senha")}</Label>
         <div className="relative">
           <Input
@@ -100,7 +100,7 @@ export function TrocaSenhaProvisoriaForm() {
         )}
         <PasswordStrength password={password} />
       </div>
-      <div className="space-y-1.5">
+      <div className="space-y-2">
         <Label htmlFor="password_confirm">{t("Confirmar nova senha")}</Label>
         <div className="relative">
           <Input

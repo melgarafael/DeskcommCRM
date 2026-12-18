@@ -74,6 +74,7 @@ const FONTES = [
   "lib/agent-engine/agent/inbound-turn.ts",
   "lib/agent-engine/agent/portoes/pedidos-do-cliente.ts",
   "lib/agent-engine/agent/human-handoff.ts",
+  "lib/agent-engine/agent/pausa-por-audio.ts",
   "lib/ai/handoff/orchestrator.ts",
   "app/api/v1/ai/cases/[id]/reply/route.ts",
 ] as const;

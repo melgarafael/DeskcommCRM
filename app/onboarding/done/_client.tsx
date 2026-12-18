@@ -4,6 +4,7 @@ import { useTransition } from "react";
 import { toast } from "sonner";
 import { useT } from "@/hooks/i18n/useT";
 
+import { OnboardingActions } from "../_components/OnboardingActions";
 import { Button } from "@/components/ui/button";
 import { finishOnboarding } from "@/app/actions/onboarding/finishOnboarding";
 import type { ItemDoResumo } from "@/lib/onboarding/passos";
@@ -13,6 +14,7 @@ export function DoneClient({
   itens,
   pecas,
   noAr,
+  mostrarBlueprint = false,
 }: {
   itens: ItemDoResumo[];
   pecas: PecaDoSistema[];
@@ -22,6 +24,11 @@ export function DoneClient({
    * é cliente e não tem como perguntar sem um fetch que faria a tela piscar.
    */
   noAr: boolean;
+  /**
+   * O passo OPCIONAL de configuração pronta (#1941) ainda está disponível?
+   * Ausente/false não muda nada para quem não usa: o wizard termina igual.
+   */
+  mostrarBlueprint?: boolean;
 }) {
   const t = useT();
   const [pending, startTransition] = useTransition();
@@ -54,37 +61,38 @@ export function DoneClient({
       : t("Seu funcionário já está de pé. O que ficou para depois continua te esperando.");
 
   return (
-    <div className="space-y-6 rounded-lg border bg-background p-6">
-      <div className="space-y-1 text-center">
-        <h2 className="text-2xl font-semibold tracking-tight">{titulo}</h2>
+    <div className="space-y-6">
+      <header className="space-y-1">
+        <h2 className="text-2xl font-bold tracking-tight">{titulo}</h2>
         <p className="text-sm text-muted-foreground">{resumo}</p>
-      </div>
+      </header>
 
-      <ul className="mx-auto max-w-sm space-y-2 text-left text-sm">
-        {itens.map((it) => (
-          <li key={it.segmento} className="flex items-center gap-2">
-            <span
-              aria-hidden
-              className={
-                "inline-block h-2 w-2 rounded-full " +
-                (it.feito ? "bg-emerald-500" : "bg-muted-foreground/30")
-              }
-            />
-            <span className={it.feito ? "" : "text-muted-foreground"}>
-              {t(it.rotulo)}
-              {/*
+      <div className="space-y-6 rounded-lg border bg-surface p-6">
+        <ul className="space-y-2 text-sm">
+          {itens.map((it) => (
+            <li key={it.segmento} className="flex items-center gap-2">
+              <span
+                aria-hidden
+                className={
+                  "inline-block h-2 w-2 rounded-full " +
+                  (it.feito ? "bg-success" : "bg-muted-foreground/30")
+                }
+              />
+              <span className={it.feito ? "" : "text-muted-foreground"}>
+                {t(it.rotulo)}
+                {/*
                 "Pulado" é escolha da pessoa; "ainda não" é o que ela não
                 chegou a fazer. Antes tudo que não estivesse feito virava
                 "(pulado)", inclusive passo que a instalação nunca ofereceu —
                 o wizard cobrando o que ninguém pediu.
               */}
-              {it.pulado ? ` (${t("você pulou")})` : it.feito ? "" : ` (${t("ainda não")})`}
-            </span>
-          </li>
-        ))}
-      </ul>
+                {it.pulado ? ` (${t("você pulou")})` : it.feito ? "" : ` (${t("ainda não")})`}
+              </span>
+            </li>
+          ))}
+        </ul>
 
-      {/*
+        {/*
         O wizard acabava aqui, com um botão que entregava a pessoa numa caixa de
         conversas vazia. Ela tinha acabado de montar um funcionário e não fazia
         ideia de que existe um lugar onde ele pede ajuda, outro que mostra quem
@@ -92,14 +100,14 @@ export function DoneClient({
         ficava por conta da curiosidade — e quase ninguém volta para explorar
         menu.
       */}
-      <section className="space-y-3 border-t pt-6">
-        <div>
-          <h3 className="text-sm font-medium">{t("O que mais tem aqui")}</h3>
-          <p className="text-xs text-muted-foreground">
-            {t("Você não precisa mexer em nada disso agora. É só para saber que existe.")}
-          </p>
-        </div>
-        {/*
+        <section className="space-y-3 border-t pt-6">
+          <div>
+            <h3 className="text-sm font-medium">{t("O que mais tem aqui")}</h3>
+            <p className="text-xs text-muted-foreground">
+              {t("Você não precisa mexer em nada disso agora. É só para saber que existe.")}
+            </p>
+          </div>
+          {/*
           Cada peça abre e mostra COMO funciona, em passos. Uma frase basta para
           dizer que a peça existe; não basta para o follow-up, que é a peça mais
           técnica do produto e a que mais assusta pelo nome — quem lê "volta a
@@ -111,39 +119,56 @@ export function DoneClient({
           seis tutoriais agora. O que ele precisa é saber que a explicação existe
           e está a um clique.
         */}
-        <ul className="grid gap-2 sm:grid-cols-2">
-          {pecas.map((p) => (
-            <li key={p.href} className="rounded-md border p-3">
-              <a href={p.href} className="text-sm font-medium underline-offset-2 hover:underline">
-                {t(p.comoChamar)}
-              </a>
-              <span className="ml-1 text-xs text-muted-foreground">({t(p.label)})</span>
-              <p className="mt-1 text-xs text-muted-foreground">{t(p.porQue)}</p>
+          <ul className="grid gap-2 sm:grid-cols-2">
+            {pecas.map((p) => (
+              <li key={p.href} className="rounded-md border border-border p-3">
+                <a href={p.href} className="text-sm font-medium underline-offset-2 hover:underline">
+                  {t(p.comoChamar)}
+                </a>
+                <span className="ml-1 text-xs text-muted-foreground">({t(p.label)})</span>
+                <p className="mt-1 text-xs text-muted-foreground">{t(p.porQue)}</p>
 
-              <details className="group mt-2">
-                <summary className="cursor-pointer list-none text-xs text-muted-foreground underline underline-offset-2">
-                  {t("Como funciona")}
-                </summary>
-                <ol className="mt-2 space-y-1.5">
-                  {p.comoFunciona.map((passo, i) => (
-                    <li key={passo} className="flex gap-2 text-xs text-muted-foreground">
-                      <span
-                        aria-hidden
-                        className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-[10px]"
-                      >
-                        {i + 1}
-                      </span>
-                      <span>{t(passo)}</span>
-                    </li>
-                  ))}
-                </ol>
-              </details>
-            </li>
-          ))}
-        </ul>
-      </section>
+                <details className="group mt-2">
+                  <summary className="cursor-pointer list-none text-xs text-muted-foreground underline underline-offset-2">
+                    {t("Como funciona")}
+                  </summary>
+                  <ol className="mt-2 space-y-1.5">
+                    {p.comoFunciona.map((passo, i) => (
+                      <li key={passo} className="flex gap-2 text-xs text-muted-foreground">
+                        <span
+                          aria-hidden
+                          className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-[10px]"
+                        >
+                          {i + 1}
+                        </span>
+                        <span>{t(passo)}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </details>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
 
-      <div className="flex justify-center">
+      {/* O passo OPCIONAL de configuração pronta (#1941): não entra no
+          indicador nem no resumo; quem não quiser simplesmente ignora. */}
+      {mostrarBlueprint ? (
+        <section className="space-y-2 rounded-md border border-dashed p-4 text-center">
+          <h3 className="text-sm font-medium">{t("Uma configuração pronta para o seu negócio")}</h3>
+          <p className="text-xs text-muted-foreground">
+            {t(
+              "Respostas rápidas para o WhatsApp, já ajustadas ao que você contou. Você revisa antes de aplicar.",
+            )}
+          </p>
+          <Button variant="outline" size="sm" asChild>
+            <a href="/onboarding/configuracao">{t("Montar uma configuração pronta")}</a>
+          </Button>
+        </section>
+      ) : null}
+
+      <OnboardingActions>
         <Button
           type="button"
           disabled={pending}
@@ -156,7 +181,7 @@ export function DoneClient({
         >
           {pending ? t("Finalizando...") : t("Começar a usar")}
         </Button>
-      </div>
+      </OnboardingActions>
     </div>
   );
 }

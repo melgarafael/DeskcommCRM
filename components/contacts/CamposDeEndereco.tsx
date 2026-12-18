@@ -10,6 +10,11 @@ import {
   type CampoDoEndereco,
   type EnderecoDoContato,
 } from "@/lib/contacts/endereco-por-cep";
+import {
+  camposDoFormularioDeContato,
+  perfilDoPais,
+  type PerfilDoPais,
+} from "@/lib/legal/perfil-do-pais";
 
 interface Props {
   /**
@@ -28,6 +33,12 @@ interface Props {
    * texto livre.
    */
   consultarCep: boolean;
+  /**
+   * O perfil do país da organização. Decide se CEP e UF aparecem: país fora de
+   * Brasil e Portugal não tem esses campos fixos (issue #5285). Omitido =
+   * perfil brasileiro, para quem renderiza sem ele.
+   */
+  perfil?: PerfilDoPais;
   disabled?: boolean;
 }
 
@@ -67,14 +78,16 @@ export function CamposDeEndereco({
   valores,
   onCampo,
   consultarCep,
+  perfil,
   disabled = false,
 }: Props) {
   const t = useT();
   const { estado, buscar, cancelar } = usePreenchimentoPorCep();
   const cepAoEntrar = useRef("");
+  const { usaCep, usaUf } = camposDoFormularioDeContato(perfil ?? perfilDoPais(null));
 
   async function aoSairDoCep(): Promise<void> {
-    if (!consultarCep || valores.zip_code === cepAoEntrar.current) return;
+    if (!usaCep || !consultarCep || valores.zip_code === cepAoEntrar.current) return;
     // Sem nada digitado não há o que consultar nem o que avisar: só quem digitou
     // um CEP incompleto recebe a dica.
     if (!valores.zip_code.trim()) return;
@@ -102,33 +115,37 @@ export function CamposDeEndereco({
   return (
     <div className="space-y-2">
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <div className="space-y-2">
-          <Label htmlFor={`${idPrefix}-zip`}>{t("CEP")}</Label>
-          <Input
-            id={`${idPrefix}-zip`}
-            inputMode="numeric"
-            autoComplete="postal-code"
-            disabled={disabled}
-            value={valores.zip_code}
-            onChange={(e) => {
-              cancelar();
-              onCampo("zip_code", e.target.value);
-            }}
-            onFocus={() => {
-              cepAoEntrar.current = valores.zip_code;
-            }}
-            onBlur={() => void aoSairDoCep()}
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor={`${idPrefix}-state`}>{t("UF")}</Label>
-          <Input
-            id={`${idPrefix}-state`}
-            disabled={disabled}
-            value={valores.state}
-            onChange={(e) => onCampo("state", e.target.value)}
-          />
-        </div>
+        {usaCep && (
+          <div className="space-y-2">
+            <Label htmlFor={`${idPrefix}-zip`}>{t("CEP")}</Label>
+            <Input
+              id={`${idPrefix}-zip`}
+              inputMode="numeric"
+              autoComplete="postal-code"
+              disabled={disabled}
+              value={valores.zip_code}
+              onChange={(e) => {
+                cancelar();
+                onCampo("zip_code", e.target.value);
+              }}
+              onFocus={() => {
+                cepAoEntrar.current = valores.zip_code;
+              }}
+              onBlur={() => void aoSairDoCep()}
+            />
+          </div>
+        )}
+        {usaUf && (
+          <div className="space-y-2">
+            <Label htmlFor={`${idPrefix}-state`}>{t("UF")}</Label>
+            <Input
+              id={`${idPrefix}-state`}
+              disabled={disabled}
+              value={valores.state}
+              onChange={(e) => onCampo("state", e.target.value)}
+            />
+          </div>
+        )}
         <div className="space-y-2 sm:col-span-2">
           <Label htmlFor={`${idPrefix}-street`}>{t("Logradouro")}</Label>
           <Input
@@ -178,7 +195,7 @@ export function CamposDeEndereco({
           />
         </div>
       </div>
-      {aviso && (
+      {usaCep && aviso && (
         <p
           role={avisoEhErro ? "alert" : "status"}
           className={avisoEhErro ? "text-sm text-error-fg" : "text-sm text-text-muted"}

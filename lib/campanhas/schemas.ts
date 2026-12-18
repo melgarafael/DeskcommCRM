@@ -130,6 +130,30 @@ function corpoDoWhatsappCabe(c: {
   return (c.message_body ?? "").length <= LIMITE_DO_TEXTO_DO_WHATSAPP;
 }
 
+/**
+ * O texto da regra da janela diária: é o mesmo que a rota devolve quando o
+ * banco recusa pela `campaigns_janela_check` (0375), para a tela mostrar o
+ * motivo em vez do texto cru da restrição.
+ */
+export const MENSAGEM_DA_JANELA_INVALIDA = "A janela precisa terminar depois de começar.";
+
+/** A janela só vale quando as duas pontas estão preenchidas e o fim é depois do início. */
+function janelaTerminaDepoisDeComecar(c: {
+  janela_inicio_hora?: number | null;
+  janela_fim_hora?: number | null;
+}): boolean {
+  return (
+    c.janela_inicio_hora == null ||
+    c.janela_fim_hora == null ||
+    c.janela_fim_hora > c.janela_inicio_hora
+  );
+}
+
+const regraDaJanela = {
+  message: MENSAGEM_DA_JANELA_INVALIDA,
+  path: ["janela_fim_hora"],
+};
+
 export const criarCampanhaSchema = z
   .object({ ...baseDaCampanha })
   .merge(ritmoSchema)
@@ -162,13 +186,7 @@ export const criarCampanhaSchema = z
     message: "Escolha o funil antes da etapa — etapa sem funil seria um card sem coluna.",
     path: ["stage_id"],
   })
-  .refine(
-    (c) =>
-      c.janela_inicio_hora == null ||
-      c.janela_fim_hora == null ||
-      c.janela_fim_hora > c.janela_inicio_hora,
-    { message: "A janela precisa terminar depois de começar.", path: ["janela_fim_hora"] },
-  );
+  .refine(janelaTerminaDepoisDeComecar, regraDaJanela);
 
 /** Edição de rascunho: tudo opcional, e a mesma checagem de base legal na rota. */
 export const editarCampanhaSchema = z
@@ -192,7 +210,8 @@ export const editarCampanhaSchema = z
     stage_id: baseDaCampanha.stage_id,
     agent_id: baseDaCampanha.agent_id,
   })
-  .merge(ritmoSchema);
+  .merge(ritmoSchema)
+  .refine(janelaTerminaDepoisDeComecar, regraDaJanela);
 
 export const previaSchema = z.object({
   audience_filter: filtroDeAudienciaSchema,

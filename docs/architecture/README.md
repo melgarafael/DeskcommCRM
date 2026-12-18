@@ -134,3 +134,10 @@ implementação, com a peça já meio pronta.
 ### Módulo opcional Hotelaria
 
 `hotelaria.architecture.json` liga o sistema do hotel (PMS, n8n) e a API ao webhook, aos adaptadores e ao tradutor, à `processarEntrega` (contato, reserva, negócio, recibo, avisos), ao `event_log` e ao motor de automações que fala com o hóspede pelo WhatsApp; e as leituras: painel do dia, bloco Hospedagem, ferramentas da IA e estadia no turno. Tudo atrás do módulo `hotelaria` (ADR-0002) e da chave da empresa. Guia em [Hotelaria — adaptadores](../integracao/hotelaria-adaptadores.md).
+
+## Regra de fronteira de imports de `lib/`
+
+[fronteira-de-imports-de-lib.md](fronteira-de-imports-de-lib.md) escreve a direção de dependência
+entre as pastas de primeiro nível de `lib/`: o núcleo não importa de pasta de módulo opcional
+(`MODULOS_OPCIONAIS`), salvo as exceções declaradas com motivo. A regra é vigiada por
+`tests/unit/fronteira-de-imports-de-lib.test.ts`, cujo baseline só encolhe.

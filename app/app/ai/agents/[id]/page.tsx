@@ -237,6 +237,24 @@ export default async function AgentEditorPage({ params }: { params: Promise<{ id
     []) as unknown as MaterialDoAcervo[];
   const materiais = [...materiaisVivos, ...materiaisArquivadosMarcados];
 
+  // Funil marcado que saiu da lista viva (issue #6594, o irmão do #774). A lista
+  // vem filtrada por `is_archived = false`: o ARQUIVADO marcado sumia da tela e o
+  // EXCLUÍDO marcado fazia o salvar recusar sem caixinha para desmarcar. Aqui só
+  // se busca o arquivado (o excluído não tem linha; quem o mostra é
+  // `FunisDoAgente`, pelo id que sobra), e só quando FALTA algum marcado.
+  const funisMarcadosForaDaLista = (base?.pipeline_ids ?? []).filter(
+    (pid) => !funis.some((f) => f.id === pid),
+  );
+  const funisArquivadosMarcadosRes = funisMarcadosForaDaLista.length
+    ? await supabase
+        .from("crm_pipelines")
+        .select("id, name, slug, description, position, is_default")
+        .eq("organization_id", activeOrg.orgId)
+        .in("id", funisMarcadosForaDaLista)
+    : null;
+  const funisArquivadosMarcados = (funisArquivadosMarcadosRes?.data ??
+    []) as unknown as FunilDaResposta[];
+
   return (
     <div className="flex h-full flex-col gap-6 p-6">
       <AgentOperation agent={agent} readOnly={readOnly} />
@@ -263,6 +281,7 @@ export default async function AgentEditorPage({ params }: { params: Promise<{ id
         modeloPadrao={llmDaOrg?.default_model}
         channelSessions={channelSessions}
         funis={funis}
+        funisArquivadosMarcados={funisArquivadosMarcados}
         cobertura={cobertura}
         funilDeEntradaPorNumero={funilDeEntradaPorNumero}
         numerosDoRoteador={numerosDoRoteador}

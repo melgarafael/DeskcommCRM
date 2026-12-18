@@ -16,7 +16,12 @@ import {
   MAXIMO_DE_ETIQUETAS_NO_FILTRO,
   MODOS_DE_ETIQUETA,
 } from "@/lib/inbox/marcador-da-conversa";
-import { isValidCpf, PAIS_PADRAO, type PerfilDoPais } from "@/lib/legal/perfil-do-pais";
+import {
+  camposDoFormularioDeContato,
+  isValidCpf,
+  PAIS_PADRAO,
+  type PerfilDoPais,
+} from "@/lib/legal/perfil-do-pais";
 
 export const PHONE_REGEX = /^\+\d{8,15}$/;
 
@@ -162,12 +167,21 @@ export type TelefoneExtraPatch = z.infer<typeof telefoneExtraPatchSchema>;
  * moeda em `lib/catalogo/moeda-da-org.ts`).
  */
 export function contactCreateSchemaDoPais(perfil: PerfilDoPais) {
+  const { usaUf } = camposDoFormularioDeContato(perfil);
   return contactCreateSchema.extend({
     cpf: z
       .string()
       .refine(perfil.documento.valida, perfil.documento.mensagemInvalido)
       .optional(),
     phone_number: telefoneDoPais(perfil),
+    // O `state` só é UF de duas letras onde o formulário usa UF. Nos demais
+    // perfis o campo é texto livre (província, distrito, região) ou nem
+    // aparece — duas letras deixariam de fora "Luanda" e "Benguela".
+    state: z
+      .string()
+      .max(usaUf ? 2 : 120, usaUf ? "UF com 2 letras (ex.: SP)" : undefined)
+      .optional()
+      .nullable(),
   });
 }
 
@@ -286,12 +300,18 @@ export function mensagemDoTelefone(perfil: PerfilDoPais, idioma: Idioma = "pt-BR
  * tem extra. A string vazia continua recusada, como sempre.
  */
 export function contactPatchSchemaDoPais(perfil: PerfilDoPais) {
+  const { usaUf } = camposDoFormularioDeContato(perfil);
   return contactPatchSchema.extend({
     cpf: z
       .string()
       .refine(perfil.documento.valida, perfil.documento.mensagemInvalido)
       .optional(),
     phone_number: telefoneDoPais(perfil).or(z.null()),
+    state: z
+      .string()
+      .max(usaUf ? 2 : 120, usaUf ? "UF com 2 letras (ex.: SP)" : undefined)
+      .optional()
+      .nullable(),
   });
 }
 

@@ -10,6 +10,7 @@ import type {
   PlataformaDeAnuncio,
 } from "@/lib/leads/atribuicao-de-anuncio";
 import { fbcAPartirDoFbclid } from "@/lib/plataformas-de-anuncio/meta/fbc";
+import { lerIdentificadoresGoogle } from "@/lib/plataformas-de-anuncio/google/identificadores";
 import { normalizarMetadadosGoogle } from "@/lib/plataformas-de-anuncio/google/metadados-da-campanha";
 
 export interface FieldMap {
@@ -67,8 +68,8 @@ export const CHAVES_DE_PLATAFORMA = new Set([
  * Lista NOMEADA e FECHADA, como `CHAVES_DE_PLATAFORMA`: um formulário próprio
  * pode ter um campo legítimo chamado `campaign` ou `origem`, e não é trabalho
  * deste módulo adivinhar. Só o que é conhecidamente identificador de anúncio cai
- * aqui. Os identificadores só-iOS (`gbraid`/`wbraid`) ficam de fora enquanto um
- * formulário real não os mandar.
+ * aqui. Os identificadores só-iOS (`gbraid`/`wbraid`, issue #6417) entram
+ * também: é o que o Google manda no clique de iOS, sem `gclid`.
  *
  * ─── Uma lista só, três mapeadores (issue #3149) ───────────────────────────
  *
@@ -83,6 +84,8 @@ export const CHAVES_DE_ANUNCIO: ReadonlySet<string> = new Set([
   "fbc",
   "fbp",
   "gclid",
+  "gbraid",
+  "wbraid",
   "ad_id",
   "adset_id",
   "campaign_id",
@@ -102,17 +105,27 @@ const CHAVES_DE_ANUNCIO_GOOGLE: ReadonlySet<string> = new Set([
   "google_customer_id",
 ]);
 
+const CHAVES_DE_CLIQUE_GOOGLE: ReadonlySet<string> = new Set(["gclid", "gbraid", "wbraid"]);
+
 /**
  * Valor que deve seguir para `source_metadata` quando a chave é de anúncio.
  *
  * Para os IDs do Google a validação é a MESMA do painel e do clique-pro-WhatsApp
  * (`normalizarMetadadosGoogle`): ID fora do formato numérico ou conta fora do
  * formato de dez dígitos não entra como metadado, e o envio continua sem
- * derrubar a captação. Chave que não é de anúncio devolve `null`.
+ * derrubar a captação. Os identificadores de CLIQUE (`gclid`/`gbraid`/`wbraid`)
+ * passam por `lerIdentificadoresGoogle`: macro não resolvida (`{gbraid}`) é
+ * recusada e o valor vai como veio (o `gbraid` diferencia maiúsculas de
+ * minúsculas). Chave que não é de anúncio devolve `null`.
  */
 export function valorDaChaveDeAnuncio(chave: string, valor: string): string | null {
   const k = chave.trim().toLowerCase();
   if (!CHAVES_DE_ANUNCIO.has(k)) return null;
+  if (CHAVES_DE_CLIQUE_GOOGLE.has(k)) {
+    if (k === "gclid") return lerIdentificadoresGoogle({ gclid: valor })?.gclid ?? null;
+    if (k === "gbraid") return lerIdentificadoresGoogle({ gbraid: valor })?.gbraid ?? null;
+    return lerIdentificadoresGoogle({ wbraid: valor })?.wbraid ?? null;
+  }
   if (!CHAVES_DE_ANUNCIO_GOOGLE.has(k)) return valor;
   const lido = normalizarMetadadosGoogle({ [k]: valor });
   return lido[k as keyof typeof lido] ?? null;
@@ -217,14 +230,18 @@ function chaveDeAnuncio(valor: unknown): string | null {
  * de um mapeador, é justamente o que não se faz aqui: divergiria da regra de
  * `fbclid`/`fbc`/`gclid` na primeira mudança.
  *
- * O payload traz o CLIQUE (`fbclid`/`fbc` da Meta, `gclid` do Google) e, quando
+ * O payload traz o CLIQUE (`fbclid`/`fbc` da Meta, `gclid`/`gbraid`/`wbraid` do
+ * Google) e, quando
  * o formulário é montado para isso, os ids da peça (`ad_id`, `adset_id`,
  * `campaign_id`). Devolve o formato AGNÓSTICO que `estamparAtribuicaoDoContato`
  * grava — a guarda de primeiro toque fica no banco, e NÃO há uma segunda cópia
  * dela aqui.
  *
- * A plataforma é decidida pelo clique presente: `fbclid`/`fbc` → Meta, `gclid` →
- * Google. Um payload com os dois é ambíguo — uma landing page que recebe as duas
+ * A plataforma é decidida pelo clique presente: `fbclid`/`fbc` → Meta,
+ * `gclid`/`gbraid`/`wbraid` → Google. Os três identificadores do Google são
+ * validados juntos por `lerIdentificadoresGoogle` (issue #6417): o clique de
+ * iOS (`gbraid`/`wbraid`) NÃO vira `gclid`, e macro não resolvida é recusada.
+ * Um payload com Meta e Google é ambíguo — uma landing page que recebe as duas
  * redes — e a precedência é a do título da issue: Meta antes de Google.
  * Declarada, e não deixada à ordem das chaves no objeto.
  *
@@ -250,12 +267,25 @@ export function extrairAtribuicaoDoInbound(
 
   const fbclid = chaves.fbclid ?? null;
   const fbc = chaves.fbc ?? null;
-  const gclid = chaves.gclid ?? null;
+  // O conjunto de clique do Google vai inteiro para o Data Manager e o
+  // `identificadorParaUpload` escolhe o do caminho antigo (gclid > gbraid >
+  // wbraid). Sem `click_identifiers` no bruto, a leitura do envio cairia em
+  // `{ gclid: ad_source_id }` e converteria um clique só-iOS em gclid.
+  const idsGoogle = lerIdentificadoresGoogle(
+    Object.fromEntries(
+      (["gclid", "gbraid", "wbraid"] as const)
+        .map((chave) => [chave, chaves[chave]] as const)
+        .filter(([, valor]) => valor !== undefined),
+    ),
+  );
   const plataforma: PlataformaDeAnuncio | null =
-    fbclid || fbc ? "meta_ads" : gclid ? "google_ads" : null;
+    fbclid || fbc ? "meta_ads" : idsGoogle ? "google_ads" : null;
   if (!plataforma) return null;
 
-  const sourceId = plataforma === "meta_ads" ? (fbclid ?? fbc) : gclid;
+  const sourceId =
+    plataforma === "meta_ads"
+      ? (fbclid ?? fbc)
+      : (idsGoogle?.gclid ?? idsGoogle?.gbraid ?? idsGoogle?.wbraid ?? null);
   if (!sourceId) return null;
 
   // Os mesmos metadados que o clique-pro-WhatsApp carrega (`metadadosDaCampanha`),
@@ -272,6 +302,14 @@ export function extrairAtribuicaoDoInbound(
   }
   const metadadosDaCampanha =
     plataforma === "google_ads" ? normalizarMetadadosGoogle(metadataCanonico) : undefined;
+  const bruto: Record<string, unknown> = { ...chaves };
+  // `click_identifiers` só é necessário quando há identificador só-iOS: sem o
+  // conjunto explícito a leitura do envio cairia em `{ gclid: ad_source_id }` e
+  // converteria `gbraid`/`wbraid` em `gclid`. Para só `gclid` o fallback antigo
+  // já é o próprio clique, e o bruto mantém a forma que os testes vizinhos cobram.
+  if (plataforma === "google_ads" && idsGoogle && (idsGoogle.gbraid || idsGoogle.wbraid)) {
+    bruto.click_identifiers = idsGoogle;
+  }
 
   return {
     plataforma,
@@ -304,7 +342,7 @@ export function extrairAtribuicaoDoInbound(
           },
         }
       : {}),
-    bruto: chaves,
+    bruto,
   };
 }
 

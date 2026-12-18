@@ -69,6 +69,14 @@ describe("AcoesDaAssinatura", () => {
     expect(screen.queryByRole("button", { name: "Trocar de plano" })).toBeNull();
   });
 
+  it("⭐ teste grátis sem assinatura viva (cancelou no teste): a troca não é oferecida; sem provedor, é", () => {
+    const { unmount } = render(<AcoesDaAssinatura {...acoes({ estado: "trial", temProvedor: true, assinaturasVivas: 0 })} />);
+    expect(screen.queryByRole("button", { name: "Trocar de plano" })).toBeNull();
+    unmount();
+    render(<AcoesDaAssinatura {...acoes({ estado: "trial", temProvedor: false, assinaturasVivas: 0 })} />);
+    expect(screen.getByRole("button", { name: "Trocar de plano" })).toBeTruthy();
+  });
+
   it("ajuste abaixo do mínimo do provedor: a tela diz 'na próxima renovação', como o servidor faz", async () => {
     // A 6 h do fim do período, R$ 50,00 de diferença dá ~R$ 0,40 — abaixo de R$ 5,00.
     render(<AcoesDaAssinatura {...acoes({ instanteCalculo: "2026-11-01T06:00:00Z" })} />);

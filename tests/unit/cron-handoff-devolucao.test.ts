@@ -178,6 +178,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 
 import { GET } from "@/app/api/v1/cron/handoff-devolucao/route";
 import { lerPrazoDeDevolucaoMinutos } from "@/lib/escalacao/devolucao-automatica";
+import { RECUSA_DO_ATENDIMENTO_AUTOMATIZADO } from "@/lib/lgpd/recusa-registrada";
 
 function chamar(segredo = SEGREDO): Promise<Response> {
   return GET(
@@ -411,6 +412,15 @@ describe("GET /api/v1/cron/handoff-devolucao", () => {
   // #2379: o contato "sempre atendimento humano" recusa a devolução a cada tick,
   // de propósito. Contá-lo como falha faria o cron reclamar para sempre de um
   // estado que a operação pediu.
+  it("titular que recusou o atendimento por IA é recusa esperada: não é falha, não loga erro, não audita", async () => {
+    devolver.mockResolvedValue({ ok: false, erro: RECUSA_DO_ATENDIMENTO_AUTOMATIZADO });
+    const corpo = (await (await chamar()).json()) as { data: Record<string, number> };
+    expect(devolver).toHaveBeenCalledTimes(1);
+    expect(corpo.data).toMatchObject({ devolvidas: 0, falhas: 0 });
+    expect(auditar).not.toHaveBeenCalled();
+    expect(erroDeLog).not.toHaveBeenCalled();
+  });
+
   it("contato 'sempre atendimento humano' é recusa esperada: não é falha, não loga erro, não audita", async () => {
     devolver.mockResolvedValue({ ok: false, erro: "contato_sempre_humano" });
     const corpo = (await (await chamar()).json()) as { data: Record<string, number> };

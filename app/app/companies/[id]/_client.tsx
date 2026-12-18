@@ -170,6 +170,12 @@ export function CompanyDetailClient({ id }: Props) {
     Boolean(user.is_platform_admin && !user.support) ||
     Boolean(activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.manager);
 
+  // Desfazer o vínculo é o DELETE company-people/:id, piso `agent` desde a
+  // migration 9740. Excluir a EMPRESA segue `manager` (podeExcluir).
+  const podeDesligarPessoa =
+    Boolean(user.is_platform_admin && !user.support) ||
+    Boolean(activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.agent);
+
   // Corrigir cargo/decisor é o PATCH company-people/:id, piso `agent`.
   const podeEditarVinculo =
     Boolean(user.is_platform_admin && !user.support) ||
@@ -353,7 +359,7 @@ export function CompanyDetailClient({ id }: Props) {
                           {t("Editar")}
                         </Button>
                       ) : null}
-                      {podeExcluir ? (
+                      {podeDesligarPessoa ? (
                         <Button
                           size="sm"
                           variant="ghost"

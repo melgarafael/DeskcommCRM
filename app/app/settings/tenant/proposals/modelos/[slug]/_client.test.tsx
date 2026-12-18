@@ -168,7 +168,17 @@ describe("EditorDeModelo", () => {
     expect(obrigatorias).toHaveLength(2);
     expect(condicionais).toHaveLength(2);
     for (const caixa of [...novas, ...obrigatorias, ...condicionais]) {
-      expect(caixa.closest("label")).toHaveClass("max-md:min-h-11");
+      // O ELEMENTO CLICÁVEL é o `<label>`: nas caixas antigas ele próprio tem a
+      // altura; nas migradas para `CheckboxField` o `::after` do rótulo cobre o
+      // contêiner de 44px (`after:inset-0` + `min-h-11` no contêiner).
+      const rotulo = caixa.closest("label") ?? (caixa as HTMLInputElement).labels?.[0];
+      expect(rotulo).toBeTruthy();
+      if (rotulo!.className.includes("after:")) {
+        expect(rotulo).toHaveClass("max-md:after:absolute", "max-md:after:inset-0");
+        expect(rotulo!.parentElement).toHaveClass("relative", "max-md:min-h-11");
+      } else {
+        expect(rotulo).toHaveClass("max-md:min-h-11");
+      }
     }
   });
 

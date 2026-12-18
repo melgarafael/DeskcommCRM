@@ -182,6 +182,7 @@ describe("o código do veto vira a causa em linguagem de quem opera", () => {
       // resposta nem chegou a sair sem elas; dizer "esta versão foi barrada"
       // seria mentira, como já é para a parada da geração.
       "capabilities_unavailable",
+      "correction_no_decision",
       "generation_failed",
       "max_steps_exhausted",
       "no_candidate",

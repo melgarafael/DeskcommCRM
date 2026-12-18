@@ -27,6 +27,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { comIdDaRequisicao, fail } from "@/lib/api/wrappers";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { assinarMidiaParaONavegador } from "@/lib/messaging/media/midia-no-navegador";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -76,7 +77,7 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
 
   const { data: nota, error } = await supabase
     .from("conversation_notes")
-    .select("id, conversation_id, media_storage_path")
+    .select("id, conversation_id, media_storage_path, media_mime")
     .eq("id", noteId)
     .eq("conversation_id", conversationId)
     .eq("organization_id", org.orgId)
@@ -87,16 +88,18 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     return fail("not_found", t("Nota sem anexo."), 404, { requestId });
   }
 
-  const admin = createAdminClient();
-  const { data: signed, error: signErr } = await admin.storage
-    .from("internal-media")
-    .createSignedUrl(nota.media_storage_path, SIGNED_URL_TTL_S);
-  if (signErr || !signed?.signedUrl) {
-    console.error("[conversations.notes.media] createSignedUrl failed", signErr?.message);
+  const assinada = await assinarMidiaParaONavegador(
+    createAdminClient().storage.from("internal-media"),
+    nota.media_storage_path,
+    SIGNED_URL_TTL_S,
+    { mime: nota.media_mime },
+  );
+  if ("erro" in assinada) {
+    console.error("[conversations.notes.media] createSignedUrl failed", assinada.erro);
     return fail("internal_error", t("Erro ao abrir o arquivo."), 500, { requestId });
   }
 
-  const response = comIdDaRequisicao(NextResponse.redirect(signed.signedUrl, 302), requestId);
+  const response = comIdDaRequisicao(NextResponse.redirect(assinada.url, 302), requestId);
   response.headers.set("X-Request-Id", requestId);
   // `private` porque o redirect é para um link assinado de 60 s: guardá-lo na
   // memória do browser além do TTL transformaria a curta em longa na prática.

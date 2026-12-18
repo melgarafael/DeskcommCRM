@@ -54,6 +54,22 @@ Search input usa o mesmo Input com `type="search"` + leading `MagnifyingGlass`. 
 
 ---
 
+## Campos de formulário (Field, FieldRow, InputAction, CheckboxField, NativeSelect)
+
+Não monte rótulo + controle + ajuda à mão (`Label` com `mt-2`, `<p>` solto): o rótulo que quebra em duas linhas ou o botão ao lado de uma ajuda desalinham os controles. Use as peças de `components/ui/field.tsx`, `checkbox.tsx` e `native-select.tsx`.
+
+| Peça | Quando usar | Visual |
+|------|-------------|--------|
+| `Field` | Um campo: `label`, `description`, `error`, controle em `children`. Liga `htmlFor`, `aria-describedby` e `aria-invalid` sozinho | Coluna com `gap-2`; ajuda `text-xs text-text-muted`; erro `text-xs` com `role="alert"` |
+| `FieldRow` | 2 a 4 campos na mesma fileira (`cols`, `desde="sm" \| "md"`) | Subgrid: rótulos de alturas diferentes deixam os controles na mesma linha; uma coluna abaixo do breakpoint |
+| `InputAction` | Campo com botão ao lado (salvar chave, buscar, conectar), com ou sem ajuda | Botão na linha do input, mesma altura e mesmo topo; abaixo de `sm` o botão desce, largura total |
+| `CheckboxField` / `RadioField` | Caixa de marcar ou de escolher com rótulo (de uma ou várias linhas) e ajuda opcional | Caixa `size-4` centrada na 1ª linha do rótulo, na cor da marca; área clicável cobre a linha, 44px abaixo de `md` |
+| `NativeSelect` | `<select>` nativo (ao lado de `Input`, ou onde o `Select` do Radix não cabe) | Mesma altura, borda e foco do `Input`; o `SelectTrigger` tem a mesma altura |
+
+Regras: com `children` em função (`SelectTrigger`) passe o `id` do campo; dentro de `FieldRow` os `Field` precisam ser filhos diretos; `checkbox` e `radio` nativos já saem na cor do accent (regra global), então só o alinhamento e o alvo de toque pedem o `CheckboxField`.
+
+---
+
 ## Card
 
 3 variants. Sempre sobre `surface` (white em light, `#1d1c17` em dark).

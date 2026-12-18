@@ -30,8 +30,17 @@ export default async function ModuloPage({ params }: { params: Promise<{ modulo:
   return (
     <>
       <title>{modulo.titulo}</title>
-      <div className="h-full p-4">
-        <QuadroDoModulo modulo={modulo} />
+      {/*
+        A rota de página inteira não soma padding ao `<main>` (que já aplica
+        `p-4 sm:p-6` e desconta `--faixas-de-cima` + o rodapé reservado) e
+        fecha a altura na viewport: o `h-full` anterior não esticava até o
+        rodapé da janela e deixava faixa morta embaixo do quadro (#6509).
+      */}
+      <div
+        data-pagina-do-modulo=""
+        className="flex h-[calc(100dvh-var(--faixas-de-cima,0px)-3.5rem-1rem-max(var(--space-6),env(safe-area-inset-bottom,0px),var(--rodape-ocupado,0px)))] min-h-0 flex-col sm:h-[calc(100dvh-var(--faixas-de-cima,0px)-3.5rem-var(--space-6)-max(var(--space-6),env(safe-area-inset-bottom,0px),var(--rodape-ocupado,0px)))]"
+      >
+        <QuadroDoModulo modulo={modulo} emPaginaInteira />
       </div>
     </>
   );

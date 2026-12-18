@@ -21,6 +21,7 @@ import {
   escolherCandidato,
   ordenarFila,
   configDaListaDeEsperaSchema,
+  janelasDaEsperaSchema,
   prazoDaOferta,
   textoDaOferta,
   type InscricaoNaEspera,
@@ -346,5 +347,43 @@ describe("o texto da oferta", () => {
     expect(texto).toContain("60 min");
     expect(texto).toContain("08:45");
     expect(texto.toLowerCase()).toContain("sim");
+  });
+});
+
+describe("a janela que vai até a meia-noite (#6584)", () => {
+  // A MESMA regra do plantão e da agenda (`minutoDoFimDaJanela`): o fim `24:00`
+  // e o `23:59` que a tela grava valem 1440. Antes, a lista de espera fazia a
+  // própria conta: `24:00` virava `null` e a janela nunca casava (a inscrição
+  // entrava calada e nunca recebia oferta), e `23:59` virava 1439.
+  /** Terça 03/11/2026, 23:30 em São Paulo. */
+  const TERCA_23H30 = new Date("2026-11-04T02:30:00.000Z");
+  /** Terça 03/11/2026, 23:59 em São Paulo: o último minuto do dia. */
+  const TERCA_23H59 = new Date("2026-11-04T02:59:00.000Z");
+  const meiaHora = servico({ duracaoMinutos: 30 });
+  const ateAMeiaNoite = vaga({ startsAt: TERCA_23H30, endsAt: new Date("2026-11-04T03:00:00.000Z") });
+
+  it.each(["24:00", "23:59"])("janela até %s recebe a vaga que termina à meia-noite", (fim) => {
+    const janelas: ScheduleWindow[] = [{ dow: 2, start: "22:00", end: fim }];
+    expect(decideEncaixe(ateAMeiaNoite, meiaHora, inscricao({ janelas }), AGORA)).toEqual({ cabe: true });
+  });
+
+  it.each(["24:00", "23:59"])("o dia inteiro (00:00–%s) cobre o último minuto, 23:59", (fim) => {
+    expect(cabeNaJanela([{ dow: 2, start: "00:00", end: fim }], TERCA_23H59, 1, FUSO)).toBe(true);
+  });
+
+  it("qualquer outro fim continua exclusivo: até 23:58 não recebe", () => {
+    const janelas: ScheduleWindow[] = [{ dow: 2, start: "22:00", end: "23:58" }];
+    expect(decideEncaixe(ateAMeiaNoite, meiaHora, inscricao({ janelas }), AGORA)).toEqual({
+      cabe: false,
+      motivo: "fora_da_janela",
+    });
+  });
+
+  it("a escrita aceita 24:00 só como fim", () => {
+    expect(janelasDaEsperaSchema.safeParse([{ dow: 2, start: "22:00", end: "24:00" }]).success).toBe(true);
+    expect(janelasDaEsperaSchema.safeParse([{ dow: 2, start: "24:00", end: "24:00" }]).success).toBe(false);
+    // E o que a escrita recusa a régua não aceita, nem chamada direto.
+    const comecaAMeiaNoite = [{ dow: 2, start: "24:00", end: "24:00" }] as ScheduleWindow[];
+    expect(cabeNaJanela(comecaAMeiaNoite, TERCA_23H59, 1, FUSO)).toBe(false);
   });
 });

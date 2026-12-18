@@ -144,7 +144,7 @@ const VISIBILIDADE_COPY: Record<VisibilityMode, { titulo: string; corpo: string 
   own_and_sector: {
     titulo: "Os seus e os do seu setor",
     corpo:
-      "O atendente vê a própria carteira e as conversas que estão no setor dele, inclusive as que estão com um colega do mesmo setor — é o modo para cobrir férias e ausências. As conversas dos outros setores continuam fora do alcance dele.",
+      "O atendente vê a própria carteira, as conversas que estão no setor dele e os negócios cujo responsável está num setor em comum com o dele — é o modo para cobrir férias e ausências. As conversas e os negócios dos outros setores continuam fora do alcance dele.",
   },
 };
 
@@ -362,7 +362,7 @@ export function AtendimentoForm({
             className="rounded-md border border-border bg-muted/40 p-3 text-xs"
           >
             {t(
-              "Este modo usa os setores de atendimento: quem não está em nenhum setor vê só as conversas que são dele. No funil, os negócios continuam restritos aos seus.",
+              "Este modo usa os setores de atendimento: quem não está em nenhum setor vê só as conversas e os negócios que são dele. No funil, o negócio acompanha o setor do responsável; negócios sem responsável continuam com a gestão.",
             )}
           </p>
         ) : null}

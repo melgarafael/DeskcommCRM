@@ -49,6 +49,7 @@ describe("motivoDaRecusaDaCriacao (#2297, caminho 4)", () => {
         "campo_numerico_invalido",
         "erro_ao_criar_lead",
         "erro_inesperado",
+        "hotmart_evento_sem_card",
         "lead_ads_busca_falhou",
         "lead_ads_fonte_pausada",
         "lead_ads_sem_respostas",

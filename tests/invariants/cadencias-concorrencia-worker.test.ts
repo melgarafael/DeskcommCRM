@@ -34,7 +34,10 @@ const assuntos: string[] = [];
 const receiver = createServer(async (req, res) => { let corpo = ""; for await (const chunk of req) corpo += chunk; assuntos.push((JSON.parse(corpo) as { assunto: string }).assunto); res.end("aceito-sintetico"); });
 const config = { ...configuracaoPadrao(), janela: { inicio: "00:00", fim: "23:59", dias: ["seg", "ter", "qua", "qui", "sex", "sab", "dom"] }, fuso: "UTC" };
 const passos = [1, 2].map((n) => ({ id: `email-${n}`, tipo: "email", assunto: `Assunto ${n}`, corpo: "Texto sintético", mesmaConversa: false }));
-const agora = () => new Date();
+// O "agora" do teste é FIXO, nunca o relógio de parede: a janela da cadência termina em "23:59"
+// (exclusivo) e o worker B roda 4 min depois do A. Com `new Date()`, o teste reprovava sempre que
+// começava entre 23:55 e 00:00 UTC — o B caía fora da janela e não enviava (issue #6582).
+const agora = () => new Date("2026-10-21T12:00:00Z");
 async function inserir(origem = INS, cadencia = CAD) { await a.query(`insert into public.email_cadence_enrollments(id,organization_id,cadence_id,lead_id,contact_id,proximo_em,inscrito_por) values($1,$2,$3,$4,$5,'2020-01-01',$6)`, [origem, GOV_ORG, cadencia, GOV_LEAD, GOV_CONTACT_1, GOV_MANAGER]); }
 function pedido(corpo: unknown, method = "PATCH") { return new Request("http://synthetic.test/api", { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) }) as NextRequest; }
 const params = () => ({ params: Promise.resolve({ id: CAD }) });

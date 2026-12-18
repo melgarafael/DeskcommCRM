@@ -104,7 +104,11 @@ function adminDeTeste(estado: Estado): SupabaseClient {
                 lt: async () => ({
                   data: estado.propostas.map((p) => ({
                     ...p,
-                    crm_leads: { contact_id: null, title: estado.negocios.find((n) => n.id === p.lead_id)?.title ?? null },
+                    crm_leads: {
+                      contact_id: null,
+                      status: "open",
+                      title: estado.negocios.find((n) => n.id === p.lead_id)?.title ?? null,
+                    },
                   })),
                   error: null,
                 }),

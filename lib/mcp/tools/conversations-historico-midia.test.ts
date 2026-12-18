@@ -6,7 +6,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const createSignedUrl = vi.fn();
-const from = vi.fn(() => ({ createSignedUrl }));
+const info = vi.fn();
+const from = vi.fn(() => ({ createSignedUrl, info }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: vi.fn(() => ({ storage: { from } })),
 }));
@@ -52,6 +53,8 @@ const msg = (o: Record<string, unknown>) => ({
 
 beforeEach(() => {
   createSignedUrl.mockReset();
+  // O objeto guardado é o áudio que as linhas de teste descrevem.
+  info.mockReset().mockResolvedValue({ data: { contentType: "audio/ogg" }, error: null });
   from.mockClear();
   vi.mocked(createAdminClient).mockClear();
   mockedList.mockReset();
@@ -70,6 +73,7 @@ describe("resolverMidiasDoHistorico", () => {
       msg({
         id: "audio",
         media_storage_path: "org/conv/a.ogg",
+        media_mime: "audio/ogg",
         media_url: "https://gateway.exemplo/a",
       }),
       msg({ id: "novo", media_url: "https://gateway.exemplo/b" }),
@@ -80,7 +84,15 @@ describe("resolverMidiasDoHistorico", () => {
     expect(r.has("texto")).toBe(false);
     expect(from).toHaveBeenCalledWith("whatsapp-media");
     expect(createSignedUrl).toHaveBeenCalledTimes(1);
-    expect(createSignedUrl).toHaveBeenCalledWith("org/conv/a.ogg", VALIDADE_DO_LINK_DE_MIDIA_S);
+    expect(createSignedUrl).toHaveBeenCalledWith("org/conv/a.ogg", VALIDADE_DO_LINK_DE_MIDIA_S, undefined);
+  });
+
+  it("tipo fora da lista de exibição em linha: o link sai como download", async () => {
+    createSignedUrl.mockResolvedValue({ data: { signedUrl: "https://s/x?token=1&download=" }, error: null });
+    await resolverMidiasDoHistorico([
+      msg({ id: "svg", type: "document", media_storage_path: "org/conv/a.svg", media_mime: "image/svg+xml" }),
+    ]);
+    expect(createSignedUrl).toHaveBeenCalledWith("org/conv/a.svg", VALIDADE_DO_LINK_DE_MIDIA_S, { download: true });
   });
 
   it("falha ao assinar nunca derruba o histórico: vira pending", async () => {

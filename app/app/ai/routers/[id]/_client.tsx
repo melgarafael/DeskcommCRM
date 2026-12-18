@@ -19,6 +19,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { InputAction } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -437,11 +438,24 @@ export function RouterEditorClient({
             )}
           </p>
           {canManage && numerosLivres.length > 0 ? (
-            <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-end">
-              <div className="w-full space-y-1 sm:max-w-xs">
-                <Label htmlFor="router-novo-numero">{t("Número novo")}</Label>
+            <InputAction
+              id="router-novo-numero"
+              className="mt-2 sm:max-w-xl"
+              label={t("Número novo")}
+              action={
+                <Button
+                  type="button"
+                  onClick={handleMoverParaNumero}
+                  disabled={!novoNumero || movendoNumero || updateRouter.isPending}
+                  data-testid="mover-roteador-de-numero"
+                >
+                  <ArrowRight /> {t("Mover roteador para este número")}
+                </Button>
+              }
+            >
+              {({ id }) => (
                 <Select value={novoNumero || undefined} onValueChange={setNovoNumero}>
-                  <SelectTrigger id="router-novo-numero">
+                  <SelectTrigger id={id}>
                     <SelectValue placeholder={t("Selecione um número")} />
                   </SelectTrigger>
                   <SelectContent>
@@ -452,16 +466,8 @@ export function RouterEditorClient({
                     ))}
                   </SelectContent>
                 </Select>
-              </div>
-              <Button
-                type="button"
-                onClick={handleMoverParaNumero}
-                disabled={!novoNumero || movendoNumero || updateRouter.isPending}
-                data-testid="mover-roteador-de-numero"
-              >
-                <ArrowRight /> {t("Mover roteador para este número")}
-              </Button>
-            </div>
+              )}
+            </InputAction>
           ) : null}
           {canManage && numerosLivres.length === 0 ? (
             <p className="text-xs text-muted-foreground">

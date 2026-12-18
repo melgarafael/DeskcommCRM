@@ -18,7 +18,13 @@ version: "3.9"
 
 services:
   waha:
-    image: devlikeapro/waha:noweb
+    # Tag PINADA, na MESMA versão do `docker-compose.prod.yml` (#5524). `:noweb`
+    # sem versão é tag MÓVEL: quem subia a stack local recebia a versão que o
+    # upstream tivesse publicado no dia — foi assim que a 2026.7.2 (WhatsApp Web
+    # recusado, `Connection Failure` antes do QR) chegou sem nenhum PR. A versão
+    # canônica fica guardada por `tests/unit/waha-versao-canonica.test.ts`, que
+    # compara todos os pontos onde a imagem é declarada.
+    image: devlikeapro/waha:noweb-2026.11.1
     platform: linux/amd64
     container_name: deskcomm-waha
     restart: unless-stopped

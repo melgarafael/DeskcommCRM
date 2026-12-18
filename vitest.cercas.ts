@@ -64,9 +64,23 @@ export function ehCerca(
     );
 }
 
+// `#nome` é o `imports` do package.json. O vitest roda em Node, então vale a
+// condição `default`, nunca a `browser`.
+function importInterno(raiz: string, especificador: string): string | null {
+  const { imports } = JSON.parse(readFileSync(join(raiz, "package.json"), "utf-8")) as {
+    imports?: Record<string, string | { default?: string }>;
+  };
+  const alvo = imports?.[especificador];
+  return (typeof alvo === "string" ? alvo : alvo?.default) ?? null;
+}
+
 function resolver(raiz: string, arquivo: string, especificador: string): string | null {
   let base: string;
-  if (especificador.startsWith("@/")) base = join(raiz, especificador.slice(2));
+  if (especificador.startsWith("#")) {
+    const alvo = importInterno(raiz, especificador);
+    if (!alvo) return null;
+    base = join(raiz, alvo);
+  } else if (especificador.startsWith("@/")) base = join(raiz, especificador.slice(2));
   else if (especificador.startsWith(".")) base = join(dirname(arquivo), especificador);
   else return null;
   const candidato = EXTENSOES.map((ext) => base + ext).find(

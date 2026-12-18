@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { requireRole } from "@/lib/auth/require-role";
 import { devolverAtendimentoAoAgente } from "@/lib/escalacao/retomada";
+import { RECUSA_DO_ATENDIMENTO_AUTOMATIZADO } from "@/lib/lgpd/recusa-registrada";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -150,6 +151,20 @@ describe("close — 'Devolver ao automático ao fechar' (o padrão marcado)", ()
     expect(input).toEqual({ conversationId: CONVERSA, expectedAssignee: null, limparClassificacaoDaIa: true });
     // Nenhuma origem automática: quem devolveu foi a pessoa, no gesto de fechar.
     expect(input.origem).toBeUndefined();
+  });
+
+  it("o titular recusou o atendimento por IA: a conversa fecha, o motivo viaja e não há log de erro", async () => {
+    vi.mocked(devolverAtendimentoAoAgente).mockResolvedValue({
+      ok: false,
+      erro: RECUSA_DO_ATENDIMENTO_AUTOMATIZADO,
+    } as Awaited<ReturnType<typeof devolverAtendimentoAoAgente>>);
+
+    const res = await chamar({ expected_revision: 7, devolver_ao_automatico: true });
+    const corpo = (await res.json()) as Resposta;
+
+    expect(res.status).toBe(200);
+    expect(corpo.data.devolucao).toEqual({ ok: false, motivo: RECUSA_DO_ATENDIMENTO_AUTOMATIZADO });
+    expect(logger.error, "recusa esperada não é defeito de banco").not.toHaveBeenCalled();
   });
 
   it("contato 'sempre atendimento humano': a conversa fecha, a trava CONTINUA e não há log de erro", async () => {

@@ -45,13 +45,15 @@ const MIN_ZOOM_DO_XYFLOW = 0.5;
 /**
  * Um só enquadramento para abrir o fluxo, «Organizar» e o botão de encaixar do
  * painel de zoom. Os lados de cima, de baixo e da direita seguem a folga de
- * sempre (0,2); a esquerda é a coluna do painel. No desktop isso é quase o
- * mesmo número (0,2 de um canvas de 768 px = 64 px por lado); a 320 px o cartão
+ * sempre (8% do canvas: no @xyflow 13 um número é lido em pixels, e o `0.2` da
+ * v12 virava 0 px; "8%" é a folga que a v12 dava com 0,2); a esquerda é a
+ * coluna do painel. No desktop isso é quase o mesmo número (8% de um canvas de
+ * 768 px = 61 px por lado); a 320 px o cartão
  * não cabe inteiro à direita da coluna em 1:1, e o XYFlow reduz o zoom em vez de
  * pô-lo embaixo do painel.
  */
 export const ENQUADRAMENTO = {
-  padding: { top: 0.2, right: 0.2, bottom: 0.2, left: `${INICIO_LIVRE_DO_CANVAS}px` as const },
+  padding: { top: "8%", right: "8%", bottom: "8%", left: `${INICIO_LIVRE_DO_CANVAS}px` as const },
   maxZoom: MAX_ZOOM_DO_ENQUADRAMENTO,
 } satisfies FitViewOptions;
 

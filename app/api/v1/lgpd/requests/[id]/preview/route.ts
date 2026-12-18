@@ -113,7 +113,18 @@ export async function GET(
       // mascara pela mesma régua do `body`, senão o spread acima a entrega crua.
       media_derived_text: m.media_derived_text ? "[masked]" : null,
     })),
-    leads: payload.leads.slice(0, SAMPLE_LIMIT),
+    // Lista do que sai, como a do contato acima: os campos personalizados do
+    // negócio ficam fora, porque é ali que a equipe guarda CPF e NIF (#6578).
+    leads: payload.leads.slice(0, SAMPLE_LIMIT).map((l) => ({
+      id: l.id,
+      pipeline_id: l.pipeline_id,
+      stage_id: l.stage_id,
+      title: l.title,
+      status: l.status,
+      value_cents: l.value_cents,
+      currency: l.currency,
+      created_at: l.created_at,
+    })),
     orders: payload.orders.slice(0, SAMPLE_LIMIT),
     activities: payload.activities.slice(0, SAMPLE_LIMIT),
     audit_entries: payload.audit_log_extract.slice(0, SAMPLE_LIMIT),

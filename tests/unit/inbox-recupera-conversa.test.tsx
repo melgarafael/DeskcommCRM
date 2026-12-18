@@ -62,7 +62,11 @@ vi.mock("@/hooks/auth/AuthProvider", () => ({
   useAuth: () => ({ user: { id: "atendente", role: "admin" }, activeOrg: { orgId } }),
   usePermission: () => true,
 }));
-vi.mock("@/hooks/inbox/useConversationsRealtime", () => ({ useConversationsRealtime: () => lista }));
+vi.mock("@/hooks/inbox/useConversationsRealtime", () => ({
+  useConversationsRealtime: () => lista,
+  // O bloco CONTATOS da busca (#6569): sem busca na tela, não há bloco.
+  useContatosDaBusca: () => ({ data: undefined, isPending: false, hasNextPage: false }),
+}));
 vi.mock("@/hooks/inbox/useMarkAsRead", () => ({ useMarkAsRead: lida }));
 vi.mock("@/components/inbox/ConversationList", () => ({
   ConversationList: ({ listQuery, onSelect, onVisibleChange }: {

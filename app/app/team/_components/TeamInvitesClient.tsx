@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { Paginacao } from "@/components/ui/paginacao";
 import { toast } from "sonner";
 
 import { useT } from "@/hooks/i18n/useT";
@@ -80,6 +81,19 @@ export function TeamInvitesClient({ canManage }: Props) {
   const [canalEscolhido, setCanalEscolhido] = useState("");
   const [telefone, setTelefone] = useState("");
 
+  const [pagina, setPagina] = useState(1);
+  const [tamanho, setTamanho] = useState(20);
+  const [ordemEmail, setOrdemEmail] = useState<"original" | "asc" | "desc">("original");
+  const invites = useMemo(() => {
+    const lista = data?.data ?? [];
+    if (ordemEmail === "original") return lista;
+    return [...lista].sort((a, b) => {
+      const comparacao = a.email.localeCompare(b.email, undefined, { sensitivity: "base" });
+      return ordemEmail === "asc" ? comparacao : -comparacao;
+    });
+  }, [data, ordemEmail]);
+  const paginaAtual = Math.min(pagina, Math.max(1, Math.ceil(invites.length / tamanho)));
+  const convitesVisiveis = invites.slice((paginaAtual - 1) * tamanho, paginaAtual * tamanho);
   const [revokeDialog, setRevokeDialog] = useState<TeamInvite | null>(null);
 
   const STATUS_LABEL: Record<StatusConvite, string> = {
@@ -101,7 +115,6 @@ export function TeamInvitesClient({ canManage }: Props) {
   if (isError) {
     return <p className="text-sm text-destructive">{t("Erro ao carregar convites.")}</p>;
   }
-  const invites = data?.data ?? [];
 
   return (
     <section className="flex flex-col gap-3">
@@ -112,6 +125,24 @@ export function TeamInvitesClient({ canManage }: Props) {
         </p>
       </div>
 
+      {invites.length > 0 && (
+        <label className="flex items-center gap-2 text-sm md:hidden">
+          {t("Ordenar por")}
+          <select
+            className="rounded-md border bg-background px-2 py-1"
+            value={ordemEmail}
+            onChange={(event) => {
+              setOrdemEmail(event.target.value as "original" | "asc" | "desc");
+              setPagina(1);
+            }}
+          >
+            <option value="original">{t("Enviado em")}</option>
+            <option value="asc">{t("E-mail")} ↑</option>
+            <option value="desc">{t("E-mail")} ↓</option>
+          </select>
+        </label>
+      )}
+
       {invites.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("Nenhum convite enviado.")}</p>
       ) : (
@@ -119,7 +150,25 @@ export function TeamInvitesClient({ canManage }: Props) {
           <Table className="max-md:block">
             <TableHeader className="max-md:hidden">
               <TableRow>
-                <TableHead>{t("E-mail")}</TableHead>
+                <TableHead
+                  aria-sort={
+                    ordemEmail === "original"
+                      ? "none"
+                      : ordemEmail === "asc"
+                        ? "ascending"
+                        : "descending"
+                  }
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOrdemEmail(ordemEmail === "asc" ? "desc" : "asc");
+                      setPagina(1);
+                    }}
+                  >
+                    {t("E-mail")} {ordemEmail === "asc" ? "↑" : ordemEmail === "desc" ? "↓" : "↕"}
+                  </button>
+                </TableHead>
                 <TableHead>{t("Papel")}</TableHead>
                 <TableHead>{t("Interface")}</TableHead>
                 <TableHead>{t("Status")}</TableHead>
@@ -131,7 +180,7 @@ export function TeamInvitesClient({ canManage }: Props) {
               </TableRow>
             </TableHeader>
             <TableBody className="max-md:block">
-              {invites.map((inv) => {
+              {convitesVisiveis.map((inv) => {
                 const emAberto = inv.status === "pendente" || inv.status === "expirado";
                 return (
                   <TableRow
@@ -262,15 +311,27 @@ export function TeamInvitesClient({ canManage }: Props) {
         </div>
       )}
 
+      {invites.length > 20 && (
+        <Paginacao
+          pagina={paginaAtual}
+          totalDePaginas={Math.max(1, Math.ceil(invites.length / tamanho))}
+          total={invites.length}
+          tamanho={tamanho}
+          onPagina={setPagina}
+          onTamanho={(n) => {
+            setTamanho(n);
+            setPagina(1);
+          }}
+        />
+      )}
+
       <Dialog open={!!revokeDialog} onOpenChange={(o) => !o && setRevokeDialog(null)}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t("Revogar convite")}</DialogTitle>
             <DialogDescription>
               {revokeDialog?.email}{" "}
-              {t(
-                "não poderá mais usar este convite para entrar. Você pode enviar um novo depois.",
-              )}
+              {t("não poderá mais usar este convite para entrar. Você pode enviar um novo depois.")}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

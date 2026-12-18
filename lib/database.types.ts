@@ -3808,6 +3808,7 @@ export type Database = {
           external_connection_id: string | null;
           external_id: string | null;
           external_provider: string | null;
+          google_event_uses_slot: boolean;
           id: string;
           is_active: boolean;
           location_details: string | null;
@@ -3855,6 +3856,7 @@ export type Database = {
           external_connection_id?: string | null;
           external_id?: string | null;
           external_provider?: string | null;
+          google_event_uses_slot?: boolean;
           id?: string;
           is_active?: boolean;
           location_details?: string | null;
@@ -3901,6 +3903,7 @@ export type Database = {
           external_connection_id?: string | null;
           external_id?: string | null;
           external_provider?: string | null;
+          google_event_uses_slot?: boolean;
           id?: string;
           is_active?: boolean;
           location_details?: string | null;
@@ -17228,6 +17231,18 @@ export type Database = {
         Returns: number;
       };
       fn_proposta_aloca_numero: { Args: { p_ano: number; p_org: string }; Returns: number };
+      fn_proposta_substitui_itens: {
+        Args: {
+          p_campos: Json;
+          p_itens: Json;
+          p_org: string;
+          p_pricing_status: string;
+          p_proposal: string;
+          p_revision: number;
+          p_total_cents: number;
+        };
+        Returns: number;
+      };
       fn_proteger_modulo_provisionado: { Args: Record<PropertyKey, never>; Returns: undefined };
       fn_proteger_tabelas_de_organizacao: { Args: Record<PropertyKey, never>; Returns: undefined };
       fn_proximo_numero_de_comanda: { Args: { p_org: string }; Returns: number };

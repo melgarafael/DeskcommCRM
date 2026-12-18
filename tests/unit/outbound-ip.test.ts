@@ -94,7 +94,7 @@ describe("assertDestinoResolvidoSeguro — resolve antes de julgar", () => {
   });
 
   it("literal público passa", async () => {
-    await expect(assertDestinoResolvidoSeguro("8.8.8.8")).resolves.toBeUndefined();
+    await expect(assertDestinoResolvidoSeguro("8.8.8.8")).resolves.toEqual([{ address: "8.8.8.8", family: 4 }]);
   });
 
   it("hostname que resolve para IP privado é recusado (o rebinding)", async () => {
@@ -117,7 +117,10 @@ describe("assertDestinoResolvidoSeguro — resolve antes de julgar", () => {
 
   it("CONTROLE POSITIVO: hostname que resolve só para público passa", async () => {
     dns.resposta = [{ address: "93.184.216.34", family: 4 }];
-    await expect(assertDestinoResolvidoSeguro("legitimo.example")).resolves.toBeUndefined();
+    // Devolve o que conferiu: é nesses endereços que a chamada conecta.
+    await expect(assertDestinoResolvidoSeguro("legitimo.example")).resolves.toEqual([
+      { address: "93.184.216.34", family: 4 },
+    ]);
   });
 
   it("DNS que falha recusa (falhar fechado custa uma entrega; aberto custa a rede interna)", async () => {

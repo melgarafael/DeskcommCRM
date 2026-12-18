@@ -227,4 +227,5 @@ export const TEXTOS_AVISOS_DA_CENTRAL = {
   "Os agendamentos deste número ficam retidos até ele voltar a entregar — nada foi perdido nem cancelado.": { es: "Los mensajes programados de este número quedan retenidos hasta que vuelva a entregar — no se perdió ni se canceló nada." },
   "Reconecte uma vez em Conexões. Se voltar a ficar mudo depois disso, o aparelho provavelmente foi desvinculado: reconecte pelo QR.": { es: "Reconecta una vez en Conexiones. Si vuelve a quedarse mudo después de eso, probablemente el dispositivo se desvinculó: reconecta con el QR." },
   "Verificado em {hora}.": { es: "Verificado a las {hora}." },
+  "A correção automática terminou sem enviar resposta e sem declarar uma decisão válida de não responder.": { es: "La corrección automática terminó sin enviar una respuesta y sin declarar una decisión válida de no responder." },
 } as const;

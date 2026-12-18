@@ -14,6 +14,7 @@ import { nomeDoCanal } from "@/lib/channels/estado";
 import { useTelefoneExemplo } from "@/hooks/contacts/useTelefoneExemplo";
 import { useT } from "@/hooks/i18n/useT";
 import { ChannelAiAccess } from "./ChannelAiAccess";
+import { UsoDoSmsNoMes } from "./UsoDoSmsNoMes";
 
 /**
  * Conectar um número de SMS (#4415).
@@ -32,6 +33,7 @@ import { ChannelAiAccess } from "./ChannelAiAccess";
  */
 
 const ROTA = "/api/v1/channels/sms";
+const ROTA_DO_RECEBIMENTO = "/api/v1/channels/sms/recebimento";
 
 interface Estado {
   label: string;
@@ -76,7 +78,7 @@ export function CanalSmsClient() {
   // O exemplo do campo segue o país da organização, como em toda tela.
   const telefoneExemplo = useTelefoneExemplo();
   const qc = useQueryClient();
-  const { data: estado = null } = useQuery({
+  const { data: estado = null, isPending: carregando } = useQuery({
     queryKey: ["canal-sms"],
     queryFn: async () => (await apiClient.get<{ data: Estado }>(ROTA)).data,
   });
@@ -86,7 +88,7 @@ export function CanalSmsClient() {
   const [salvando, setSalvando] = useState(false);
   // Resultado da última conexão desta tela: se o recebimento não foi apontado
   // sozinho, o aviso fica até o operador sair da página.
-  const [recebimentoApontado, setRecebimentoApontado] = useState<boolean | null>(null);
+  const [recebimentoDaConexao, setRecebimentoDaConexao] = useState<boolean | null>(null);
 
   const conectar = async () => {
     setSalvando(true);
@@ -97,7 +99,7 @@ export function CanalSmsClient() {
         phone_number: numero.trim(),
       });
       setChave("");
-      setRecebimentoApontado(r.data.receiving_configured);
+      setRecebimentoDaConexao(r.data.receiving_configured);
       toast.success(t("Canal conectado."));
       await qc.invalidateQueries({ queryKey: ["canal-sms"] });
     } catch (e) {
@@ -108,6 +110,18 @@ export function CanalSmsClient() {
   };
 
   const conectado = estado?.connected ?? false;
+  // Ao abrir a página (sem conexão feita nesta visita), a tela pergunta à conta
+  // de SMS para onde o número entrega. Fica num pedido à parte porque espera o
+  // fornecedor, e o estado da conexão não deve esperar junto.
+  const { data: recebimentoLido = null } = useQuery({
+    queryKey: ["canal-sms", "recebimento"],
+    queryFn: async () =>
+      (await apiClient.get<{ data: { receiving_configured: boolean | null } }>(ROTA_DO_RECEBIMENTO)).data
+        .receiving_configured,
+    enabled: conectado && Boolean(estado?.webhook_url) && recebimentoDaConexao === null,
+  });
+  // `true` aponta para cá, `false` não aponta, `null` ainda não se sabe.
+  const recebimentoApontado = recebimentoDaConexao ?? recebimentoLido;
   const prontoParaConectar =
     /^AC[0-9a-f]{32}$/i.test(conta.trim()) && chave.trim().length >= 16 && /^\+[1-9]\d{7,14}$/.test(numero.trim());
 
@@ -123,7 +137,8 @@ export function CanalSmsClient() {
               )}
             </p>
           </div>
-          {conectado ? (
+          {/* Sem selo enquanto o estado não chega: "Não conectado" piscava antes da resposta. */}
+          {carregando ? null : conectado ? (
             <Badge variant="secondary">{t("Conectado")}</Badge>
           ) : (
             <Badge variant="outline">{t("Não conectado")}</Badge>
@@ -208,14 +223,20 @@ export function CanalSmsClient() {
                 ? t(
                     "Não foi possível apontar o recebimento do número sozinho. No painel da conta de SMS, cole a URL abaixo em “A message comes in” do número. Sem isso o CRM envia, mas a resposta do cliente não entra.",
                   )
-                : t(
-                    "O número já foi apontado para cá ao conectar. Se ele estiver num Messaging Service, cole a URL abaixo na integração do serviço, ou escolha “Defer to sender's webhook”.",
-                  )}
+                : recebimentoApontado === true
+                  ? t(
+                      "O número já foi apontado para cá ao conectar. Se ele estiver num Messaging Service, cole a URL abaixo na integração do serviço, ou escolha “Defer to sender's webhook”.",
+                    )
+                  : t(
+                      "Para a resposta do cliente entrar no CRM, o número precisa entregar na URL abaixo (“A message comes in”, no painel da conta de SMS). Se ele estiver num Messaging Service, cole a URL na integração do serviço, ou escolha “Defer to sender's webhook”.",
+                    )}
             </p>
           </div>
           <ParaColar rotulo={t("URL do webhook")} valor={estado.webhook_url} />
         </Card>
       )}
+
+      {conectado && <UsoDoSmsNoMes />}
     </div>
   );
 }

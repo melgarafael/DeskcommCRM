@@ -95,7 +95,7 @@ describe("o registro de idiomas", () => {
     const declarantes = REGISTRO_DE_IDIOMAS.filter(
       (idioma: IdiomaRegistrado) => idioma.nivel === nivelDeTelasPrincipais,
     );
-    expect(declarantes.map((idioma) => idioma.codigo)).toEqual(["pt-PT", "en"]);
+    expect(declarantes.map((idioma) => idioma.codigo)).toEqual(["pt-PT", "fr", "en"]);
   });
 });
 

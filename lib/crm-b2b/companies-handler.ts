@@ -33,16 +33,32 @@ function err(
 export async function listCompaniesHandler(
   supabase: SB,
   ctx: HandlerCtx,
-  opts: { search?: string; limit?: number } = {},
+  opts: {
+    search?: string;
+    limit?: number;
+    pagina?: { page: number; order_by: string; order_dir: "asc" | "desc" };
+  } = {},
 ) {
   const limit = Math.min(opts.limit ?? 50, 100);
   let q = supabase
     .from("companies")
-    .select(SELECT)
-    .eq("organization_id", ctx.organization_id)
-    .order("updated_at", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(limit + 1);
+    .select(SELECT, opts.pagina ? { count: "exact" } : undefined)
+    .eq("organization_id", ctx.organization_id);
+  if (opts.pagina) {
+    const inicio = (opts.pagina.page - 1) * limit;
+    q = q
+      .order(opts.pagina.order_by, {
+        ascending: opts.pagina.order_dir === "asc",
+        nullsFirst: false,
+      })
+      .order("id", { ascending: true })
+      .range(inicio, inicio + limit - 1);
+  } else {
+    q = q
+      .order("updated_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(limit + 1);
+  }
 
   if (opts.search?.trim()) {
     const s = `%${opts.search.trim()}%`;
@@ -51,13 +67,33 @@ export async function listCompaniesHandler(
     );
   }
 
-  const { data, error } = await q;
+  const { data, error, count } = await q;
+  if (opts.pagina && error?.code === "PGRST103") {
+    let contagem = supabase
+      .from("companies")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", ctx.organization_id);
+    if (opts.search?.trim()) {
+      const s = `%${opts.search.trim()}%`;
+      contagem = contagem.or(
+        `trade_name.ilike.${s},legal_name.ilike.${s},cnpj.ilike.${s},normalized_cnpj.ilike.${s}`,
+      );
+    }
+    const { count: total, error: falha } = await contagem;
+    if (falha || total === null)
+      err(ctx, 500, "internal_error", falha?.message ?? "Falha ao contar registros.");
+    return { companies: [], total, has_more: false };
+  }
   if (error) err(ctx, 500, "internal_error", error.message);
 
   const rows = data ?? [];
+  if (opts.pagina) {
+    const total = count ?? 0;
+    return { companies: rows, has_more: opts.pagina.page * limit < total, total };
+  }
   const hasMore = rows.length > limit;
   const page = hasMore ? rows.slice(0, limit) : rows;
-  return { companies: page, has_more: hasMore };
+  return { companies: page, has_more: hasMore, total: undefined };
 }
 
 /**

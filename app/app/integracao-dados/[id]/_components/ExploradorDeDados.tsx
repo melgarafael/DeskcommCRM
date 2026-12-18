@@ -4,8 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
 
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { PaginacaoPorCursor } from "@/components/ui/paginacao-por-cursor";
 import {
   Table,
   TableBody,
@@ -18,7 +17,7 @@ import { useCatalogoExterno, type TabelaExterna } from "@/hooks/external-db/useC
 import { useDadosExternos } from "@/hooks/external-db/useDadosExternos";
 import { useT } from "@/hooks/i18n/useT";
 import { cn } from "@/lib/utils";
-import { CaretDown, CaretLeft, CaretRight, CaretUp, CircleNotch } from "@/lib/ui/icons";
+import { CaretDown, CaretUp, CircleNotch } from "@/lib/ui/icons";
 
 const TAMANHOS = [25, 50, 100, 200];
 const LIMITE_PADRAO = 50;
@@ -350,46 +349,22 @@ export function ExploradorDeDados({ connectionId, soLiberadas = false }: Props) 
                   ~{selecionada.estimativaLinhas.toLocaleString()} {t("linhas (estimativa)")}
                 </span>
               </div>
-              <div className="flex items-center gap-2">
-                <Select
-                  value={String(limite)}
-                  onValueChange={(v) => {
-                    setLimite(Number(v));
-                    setOffset(0);
-                  }}
-                >
-                  <SelectTrigger className="h-8 w-[110px]" aria-label={t("Linhas por página")}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {TAMANHOS.map((tam) => (
-                      <SelectItem key={tam} value={String(tam)}>
-                        {tam} / {t("pág.")}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="h-8 w-8"
-                  disabled={offset === 0}
-                  onClick={() => setOffset(Math.max(0, offset - limite))}
-                  aria-label={t("Página anterior")}
-                >
-                  <CaretLeft size={14} aria-hidden />
-                </Button>
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="h-8 w-8"
-                  disabled={linhas.length < limite}
-                  onClick={() => setOffset(offset + limite)}
-                  aria-label={t("Próxima página")}
-                >
-                  <CaretRight size={14} aria-hidden />
-                </Button>
-              </div>
+              <PaginacaoPorCursor
+                pagina={Math.floor(offset / limite) + 1}
+                // Sem total: a origem é um banco externo, e a contagem exata
+                // de uma tabela grande dele custaria uma varredura. Página
+                // cheia = pode haver mais.
+                temProxima={linhas.length >= limite}
+                carregando={dados.isFetching}
+                onPagina={(n) => setOffset((n - 1) * limite)}
+                onProxima={() => setOffset(offset + limite)}
+                tamanho={limite}
+                onTamanho={(n) => {
+                  setLimite(n);
+                  setOffset(0);
+                }}
+                tamanhos={TAMANHOS}
+              />
             </div>
 
             <div className="min-h-0 flex-1 overflow-auto">

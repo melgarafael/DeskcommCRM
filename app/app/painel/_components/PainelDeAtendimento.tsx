@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 
@@ -85,6 +85,12 @@ export function PainelDeAtendimento() {
 
   const { data: automaticoDaOrg } = useAutomaticoAtivo();
   const fuso = activeOrg?.timezone;
+  // Identical poll responses keep their reference, but elapsed time and the local day still change.
+  const [agora, setAgora] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setAgora(new Date()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
   const consultas = consultasDoPainel({ numero, automaticoDaOrg, fuso });
 
   const abertas = useQuery({
@@ -100,8 +106,9 @@ export function PainelDeAtendimento() {
     enabled: !!orgId,
   });
   const encerradas = useQuery({
-    queryKey: ["painel-de-atendimento", consultas.encerradas],
-    queryFn: () => apiClient.get<RespostaDaLista>(consultas.encerradas),
+    // Recompute midnight on each poll without fetching both yesterday and today at rollover.
+    queryKey: ["painel-de-atendimento", "encerradas", orgId, numero, fuso],
+    queryFn: () => apiClient.get<RespostaDaLista>(consultasDoPainel({ numero, automaticoDaOrg, fuso }).encerradas),
     refetchInterval: 60_000,
     enabled: !!orgId,
   });
@@ -113,13 +120,13 @@ export function PainelDeAtendimento() {
   });
 
   const colunas = useMemo(
-    () => montarColunas([...(abertas.data?.data ?? []), ...(fila.data?.data ?? []), ...(encerradas.data?.data ?? [])], fuso),
-    [abertas.data, fila.data, encerradas.data, fuso],
+    () => montarColunas([...(abertas.data?.data ?? []), ...(fila.data?.data ?? []), ...(encerradas.data?.data ?? [])], fuso, agora),
+    [abertas.data, fila.data, encerradas.data, fuso, agora],
   );
   const casosAbertos = casos.data?.data?.open_count ?? 0;
   const rotulo = (c: Conversa) => rotuloDoContato(c.contacts, t);
   const rotuloIA = t("Automático atendendo");
-  const haTempo = (iso: string) => t("há {tempo}").replace("{tempo}", haQuantoTempo(iso));
+  const haTempo = (iso: string) => t("há {tempo}").replace("{tempo}", haQuantoTempo(iso, agora));
   // Cada consulta devolve no máximo 100: se há mais, a coluna não é a lista inteira.
   const truncado = [abertas, fila, encerradas].some((lista) => lista.data?.meta?.has_more === true);
 
@@ -169,7 +176,7 @@ export function PainelDeAtendimento() {
           rotulo={rotulo}
           automaticoDaOrg={automaticoDaOrg}
           rotuloIA={rotuloIA}
-          tempo={(c) => t("esperando há {tempo}").replace("{tempo}", haQuantoTempo(c.esperandoDesde))}
+          tempo={(c) => t("esperando há {tempo}").replace("{tempo}", haQuantoTempo(c.esperandoDesde, agora))}
         />
         <Coluna
           titulo={t("Em atendimento")}

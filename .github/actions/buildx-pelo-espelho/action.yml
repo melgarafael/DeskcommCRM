@@ -1,0 +1,46 @@
+name: Buildx pelo espelho
+description: >-
+  docker/setup-buildx-action com o BuildKit e as imagens-base vindo de
+  mirror.gcr.io; o Docker Hub fica de reserva.
+
+# POR QUE ISTO EXISTE: o gate de imagem morria no Docker Hub, e não no build.
+#
+# O `docker/setup-buildx-action` faz `docker pull moby/buildkit:buildx-stable-1`
+# sem login, e os Dockerfiles abrem com `FROM node:22-alpine` / `alpine:3.20`.
+# PR de fork não recebe segredo, então login não é saída. Em 16/12/2026 o Docker
+# Hub recusou o pull anônimo por ~30 min:
+#
+#   Error response from daemon: Head "https://registry-1.docker.io/v2/moby/buildkit/manifests/buildx-stable-1": unauthorized: incorrect username or password
+#
+# e os jobs `imagem-do-app-sobe` e `imagens-de-fundo-sobem` morreram em 9–18 s no
+# passo "Set up Buildx", sem construir nada (run 49898822971, job 153779739518).
+#
+# `mirror.gcr.io` é o cache público do Google para o Docker Hub: mesma tag,
+# mesmo digest (conferido em 17/12/2026 para moby/buildkit:buildx-stable-1,
+# node:22-alpine e alpine:3.20). Nos dois pontos o Docker Hub continua de
+# reserva: o passo abaixo só aponta o BuildKit para o espelho se o pull de lá
+# funcionar, e `mirrors` do BuildKit cai no registro de origem quando o espelho
+# não responde.
+#
+# FICA DE FORA, de propósito: `build-and-push` e `juntar-manifestos`. Imagem que
+# vai para o cliente segue saindo direto do Docker Hub, sem cache no meio.
+
+runs:
+  using: composite
+  steps:
+    - id: buildkit
+      shell: bash
+      run: |
+        if docker pull -q mirror.gcr.io/moby/buildkit:buildx-stable-1 >/dev/null 2>&1; then
+          echo "imagem=mirror.gcr.io/moby/buildkit:buildx-stable-1" >> "$GITHUB_OUTPUT"
+        else
+          echo "::warning title=espelho indisponível::mirror.gcr.io não entregou o BuildKit; o pull cai no Docker Hub"
+          echo "imagem=moby/buildkit:buildx-stable-1" >> "$GITHUB_OUTPUT"
+        fi
+
+    - uses: docker/setup-buildx-action@v4
+      with:
+        driver-opts: image=${{ steps.buildkit.outputs.imagem }}
+        buildkitd-config-inline: |
+          [registry."docker.io"]
+            mirrors = ["mirror.gcr.io"]

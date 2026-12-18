@@ -769,8 +769,8 @@ test.describe("documentos recebidos: rótulo e arquivo salvo (#2613)", () => {
     };
     const xlsx = Buffer.from(zipSync(Object.fromEntries(Object.entries(partes).map(([k, v]) => [k, strToU8(v)]))));
     const arquivos = [
-      { nome: "Relatório sintético.xlsx", ext: "xlsx", mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", bytes: xlsx },
-      { nome: "Orçamento sintético.pdf", ext: "pdf", mime: "application/pdf", bytes: fs.readFileSync(path.join(process.cwd(), "tests/fixtures/sample-text.pdf")) },
+      { nome: "Relatório sintético.xlsx", ext: "xlsx", mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", bytes: xlsx, abreNaAba: false },
+      { nome: "Orçamento sintético.pdf", ext: "pdf", mime: "application/pdf", bytes: fs.readFileSync(path.join(process.cwd(), "tests/fixtures/sample-text.pdf")), abreNaAba: true },
     ];
     const mensagens: string[] = [];
     const caminhos: string[] = [];
@@ -821,10 +821,13 @@ test.describe("documentos recebidos: rótulo e arquivo salvo (#2613)", () => {
         await expect(page.getByText(arquivo.nome, { exact: true })).toHaveAttribute("title", arquivo.nome);
         const baixar = page.getByRole("link", { name: new RegExp(`^Baixar ${arquivo.nome.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`) });
         await expect(baixar).toHaveAttribute("href", `/api/v1/messages/${mensagens[i]}/media?baixar=1`);
-        // Controle do preview pela rota real: não pede o Content-Disposition de download.
+        // Controle do preview pela rota real. Só o tipo que a tela mostra em
+        // linha (o PDF) abre na aba sem `download`; desde o #6560 o tipo fora
+        // da lista de exibição (o XLSX) sai como download já no preview — é a
+        // regra de lib/messaging/media/midia-no-navegador.ts, não regressão.
         const preview = await page.request.get(`/api/v1/messages/${mensagens[i]}/media`, { maxRedirects: 0 });
         expect(preview.status()).toBe(302);
-        expect(new URL(preview.headers()["location"]!).searchParams.has("download")).toBe(false);
+        expect(new URL(preview.headers()["location"]!).searchParams.has("download")).toBe(!arquivo.abreNaAba);
         const contexto = page.context();
         const medirAlvo = () => baixar.evaluate((link) => {
           const r = link.getBoundingClientRect();

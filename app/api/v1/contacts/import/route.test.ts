@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pedidoComTamanho } from "@/tests/helpers/pedido-com-tamanho";
 
@@ -424,9 +425,14 @@ describe("POST /api/v1/contacts/import — a planilha segue o PAÍS da organiza�
     expect(status).toBe(200);
     expect(corpo.data).toEqual({ total_linhas: 1, imported: 1, skipped_duplicates: 0, errors: [] });
     // O documento não é gravado em claro: o que prova o valor (e a normalização
-    // do país) é o hash — `hashCpf("123456789XI000")`, com o valor já em
-    // maiúsculas e sem o que não é dígito nem letra.
-    expect(db.tentativas[0]).toMatchObject({ cpf_hash: hashCpf("123456789XI000") });
+    // do país) é o texto que vai à cifra e o hash dele, com o valor já em
+    // maiúsculas e sem o que não é dígito nem letra. Este teste afirmava
+    // `hashCpf("123456789XI000")`, que é o hash de `123456789000`: as letras
+    // sumiam e o teste não via (#5285).
+    expect(db.rpc).toHaveBeenCalledWith("encrypt_cpf", { p_plaintext: "123456789XI000" });
+    expect(db.tentativas[0]).toMatchObject({
+      cpf_hash: createHash("sha256").update("123456789XI000").digest("hex"),
+    });
     expect(db.rpc).toHaveBeenCalledWith("emit_event", expect.objectContaining({
       p_payload: expect.objectContaining({ has_cpf: true }),
     }));

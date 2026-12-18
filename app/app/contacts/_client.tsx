@@ -1,10 +1,19 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { useT } from "@/hooks/i18n/useT";
-import { Plus, DownloadSimple, MagnifyingGlass, UploadSimple, UsersThree, ArrowsClockwise, Tag } from "@/lib/ui/icons";
+import {
+  Plus,
+  DownloadSimple,
+  MagnifyingGlass,
+  UploadSimple,
+  UsersThree,
+  ArrowsClockwise,
+  Tag,
+} from "@/lib/ui/icons";
 import { Input } from "@/components/ui/input";
+import { PaginacaoPorCursor } from "@/components/ui/paginacao-por-cursor";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -57,7 +66,7 @@ const SOURCE_OPTIONS = [
   { value: "google_ads", label: "Anúncio do Google" },
 ];
 
-const PAGE_SIZE_OPTIONS = [25, 50, 100] as const;
+const PAGE_SIZE_OPTIONS = [20, 50, 100] as const;
 
 export function ContactsListClient() {
   const t = useT();
@@ -77,7 +86,7 @@ export function ContactsListClient() {
   const [soPessoais, setSoPessoais] = useState(false);
   const [orderBy, setOrderBy] = useState<ContactOrderBy>("last_activity_at");
   const [orderDir, setOrderDir] = useState<"asc" | "desc">("desc");
-  const [limit, setLimit] = useState<number>(25);
+  const [limit, setLimit] = useState<number>(20);
   const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
@@ -102,6 +111,17 @@ export function ContactsListClient() {
     }),
     [search, tags, tagMode, source, soPessoais, orderBy, orderDir, limit],
   );
+  const chaveDoFiltro = JSON.stringify(filters);
+  const [chaveDaPagina, setChaveDaPagina] = useState(chaveDoFiltro);
+  const [pagina, setPagina] = useState(1);
+  const chaveAtual = useRef(chaveDoFiltro);
+  useEffect(() => {
+    chaveAtual.current = chaveDoFiltro;
+  }, [chaveDoFiltro]);
+  if (chaveDaPagina !== chaveDoFiltro) {
+    setChaveDaPagina(chaveDoFiltro);
+    setPagina(1);
+  }
   const q = useContactList(filters);
 
   // LOTE (#2484, fatia F3): a seleção múltipla e a barra de ações dos contatos.
@@ -130,10 +150,24 @@ export function ContactsListClient() {
     [lote, selecao],
   );
 
-  const allContacts = useMemo(
-    () => q.data?.pages.flatMap((p) => p.data) ?? [],
-    [q.data],
-  );
+  const allContacts = useMemo(() => q.data?.pages.flatMap((p) => p.data) ?? [], [q.data]);
+
+  // Cada página é a resposta de um cursor. As páginas já visitadas ficam no
+  // cache; o número total não é conhecido e não deve ser inventado.
+  const contatosVisiveis = q.data?.pages[pagina - 1]?.data ?? [];
+  const paginasCarregadas = q.data?.pages.length ?? 0;
+  const temProxima = pagina < paginasCarregadas || Boolean(q.hasNextPage);
+  const irParaProxima = async () => {
+    if (pagina < paginasCarregadas) {
+      setPagina(pagina + 1);
+      return;
+    }
+    const chaveAntes = chaveDoFiltro;
+    const resultado = await q.fetchNextPage();
+    if (chaveAtual.current === chaveAntes && (resultado.data?.pages.length ?? 0) > pagina) {
+      setPagina(pagina + 1);
+    }
+  };
 
   const tagsDosContatos = useMemo(() => {
     // The first tag can hide every contact carrying the second tag in an OR filter.
@@ -326,7 +360,7 @@ export function ContactsListClient() {
         <div className="relative w-full sm:w-72">
           <MagnifyingGlass
             size={16}
-            className="absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground"
+            className="absolute top-1/2 left-2 -translate-y-1/2 text-muted-foreground"
             aria-hidden
           />
           <Input
@@ -500,12 +534,7 @@ export function ContactsListClient() {
       ) : q.isError ? (
         <Card className="p-6 text-center">
           <p className="text-sm text-error-fg">{t("Erro ao carregar contatos.")}</p>
-          <Button
-            size="sm"
-            variant="outline"
-            className="mt-2"
-            onClick={() => q.refetch()}
-          >
+          <Button size="sm" variant="outline" className="mt-2" onClick={() => q.refetch()}>
             {t("Tentar novamente")}
           </Button>
         </Card>
@@ -522,14 +551,14 @@ export function ContactsListClient() {
               size="sm"
               variant="outline"
               className="md:hidden"
-              onClick={() => selecao.selecionarTodos(allContacts.map((c) => c.id))}
+              onClick={() => selecao.selecionarTodos(contatosVisiveis.map((c) => c.id))}
             >
               {t("Selecionar todos os contatos visíveis")}
             </Button>
           )}
           <Card className="overflow-hidden">
             <ContactsTable
-              contacts={allContacts}
+              contacts={contatosVisiveis}
               orderBy={orderBy}
               orderDir={orderDir}
               onSort={handleSort}
@@ -540,27 +569,18 @@ export function ContactsListClient() {
               onAlternarSelecao={podeAgirEmLote ? selecao.alternar : undefined}
               onSelecionarTodosVisiveis={
                 podeAgirEmLote
-                  ? () => selecao.selecionarTodos(allContacts.map((c) => c.id))
+                  ? () => selecao.selecionarTodos(contatosVisiveis.map((c) => c.id))
                   : undefined
               }
             />
           </Card>
-          <div className="flex flex-col items-center gap-2 sm:flex-row sm:justify-between">
-            <p className="text-sm text-muted-foreground">
-              {allContacts.length} {allContacts.length === 1 ? t("contato") : t("contatos")}
-              {q.hasNextPage ? ` ${t("carregados — há mais resultados")}` : ""}
-            </p>
-            {q.hasNextPage && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => q.fetchNextPage()}
-                disabled={q.isFetchingNextPage}
-              >
-                {q.isFetchingNextPage ? t("Carregando…") : t("Carregar mais")}
-              </Button>
-            )}
-          </div>
+          <PaginacaoPorCursor
+            pagina={pagina}
+            temProxima={temProxima}
+            carregando={q.isFetchingNextPage}
+            onPagina={setPagina}
+            onProxima={() => void irParaProxima()}
+          />
         </>
       )}
 

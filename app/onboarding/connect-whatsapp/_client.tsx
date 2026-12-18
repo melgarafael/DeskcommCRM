@@ -8,6 +8,8 @@ import { useT } from "@/hooks/i18n/useT";
 import { PairingOptions } from "@/components/connections/PairingOptions";
 import type { AceiteDoRiscoNoQrNaTela } from "@/lib/instalacao/aceite-do-risco-no-qr";
 import { Button } from "@/components/ui/button";
+import { Radio } from "@/components/ui/checkbox";
+import { OnboardingActions } from "../_components/OnboardingActions";
 import { skipWhatsapp, markWhatsappConfigured } from "@/app/actions/onboarding/skipWhatsapp";
 import { CanalOficialClient } from "@/components/connections/CanalOficialClient";
 import { CanalParceiroClient } from "@/components/connections/CanalParceiroClient";
@@ -135,16 +137,15 @@ function Escolha({
       data-testid={`forma-${valor}`}
       data-marcada={marcada ? "sim" : "nao"}
       className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors ${
-        marcada ? "border-primary bg-primary/5" : "border-border hover:bg-muted/40"
+        marcada ? "border-accent bg-accent-soft" : "border-border hover:bg-surface-elevated"
       }`}
     >
-      <input
-        type="radio"
+      <Radio
         name="forma-de-conectar"
         value={valor}
         checked={marcada}
         onChange={() => onEscolher(valor)}
-        className="mt-1 h-4 w-4 shrink-0 accent-primary"
+        className="mt-0.5"
         aria-label={titulo}
       />
       <span className="space-y-1">
@@ -182,10 +183,11 @@ function Saidas({ status, sessionName }: { status: Status; sessionName: string }
   const t = useT();
   const [pending, startTransition] = useTransition();
   return (
-    <div className="flex flex-wrap gap-2 pt-2">
-      <Button
+    <OnboardingActions
+      secondary={
+        <Button
         type="button"
-        variant="outline"
+        variant="ghost"
         disabled={pending}
         onClick={() =>
           startTransition(async () => {
@@ -200,6 +202,8 @@ function Saidas({ status, sessionName }: { status: Status; sessionName: string }
       >
         {t("Pular por enquanto")}
       </Button>
+      }
+    >
       <Button
         type="button"
         disabled={pending || status === "WORKING"}
@@ -219,7 +223,7 @@ function Saidas({ status, sessionName }: { status: Status; sessionName: string }
       >
         {t("Conectei em outro lugar")}
       </Button>
-    </div>
+    </OnboardingActions>
   );
 }
 
@@ -358,7 +362,8 @@ export function ConnectWhatsappClient({
   // é o único estado em que esta tela não tem efeito colateral nenhum.
   if (forma === null) {
     return (
-      <div className="space-y-4 rounded-lg border bg-background p-6">
+      <div className="space-y-6">
+      <div className="space-y-4 rounded-lg border bg-surface p-6">
         <fieldset className="space-y-3">
           <legend className="text-sm font-medium">{t("Como você já usa esse número?")}</legend>
           <p className="text-xs text-muted-foreground">
@@ -392,14 +397,16 @@ export function ConnectWhatsappClient({
             />
           </div>
         </fieldset>
-        <Saidas status={status} sessionName={info.session ?? ""} />
       </div>
+      <Saidas status={status} sessionName={info.session ?? ""} />
+    </div>
     );
   }
 
   if (forma === "oficial" || forma === "parceiro") {
     return (
-      <div className="space-y-4 rounded-lg border bg-background p-6">
+      <div className="space-y-6">
+      <div className="space-y-4 rounded-lg border bg-surface p-6">
         <VoltarParaEscolha onVoltar={() => setForma(null)} />
 
         {forma === "oficial" && !oficialPodeReceber && (
@@ -419,14 +426,15 @@ export function ConnectWhatsappClient({
             aqui criaria uma segunda cópia de um formulário que valida credencial
             contra o outro lado ANTES de gravar — e duas cópias divergem. */}
         {forma === "oficial" ? <CanalOficialClient /> : <CanalParceiroClient />}
-
-        <Saidas status={status} sessionName={info.session ?? ""} />
       </div>
+      <Saidas status={status} sessionName={info.session ?? ""} />
+    </div>
     );
   }
 
   return (
-    <div className="space-y-4 rounded-lg border bg-background p-6">
+    <div className="space-y-6">
+      <div className="space-y-4 rounded-lg border bg-surface p-6">
       <VoltarParaEscolha onVoltar={() => setForma(null)} />
       {!wahaConfigured && (
         <div className="rounded-md border border-amber-300/60 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-100">
@@ -531,7 +539,7 @@ export function ConnectWhatsappClient({
           )}
         </div>
       )}
-
+      </div>
       <Saidas status={status} sessionName={info.session ?? ""} />
     </div>
   );

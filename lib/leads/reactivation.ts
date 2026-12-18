@@ -115,8 +115,9 @@ interface PropostaVencida {
   organization_id: string;
   expires_at: string;
   // `title` NÃO entra: o nome do negócio é dado pessoal e este arquivo só
-  // precisa do contato. Quem mostra o nome o resolve na leitura (#5238).
-  crm_leads: { contact_id: string | null } | null;
+  // precisa do contato. O `status` entra para o vencimento saber se o negócio
+  // ainda está aberto. Quem mostra o nome o resolve na leitura (#5238).
+  crm_leads: { contact_id: string | null; status: string | null } | null;
 }
 
 /**
@@ -181,7 +182,8 @@ function montaTextoDoAviso(
  *  1. a proposta sai de `pending` (some do card: acaba a simulação de atenção);
  *  2. entra uma linha na timeline (o negócio registra que ninguém decidiu —
  *     isso é acontecimento, não telemetria);
- *  3. nasce UM item de caixa com ação nomeada (a demanda ganha dono e endereço).
+ *  3. nasce UM item de caixa com ação nomeada (a demanda ganha dono e endereço)
+ *     — só para negócio ainda aberto (#6517).
  *
  * Sem a 3, "some do card" recria o problema anterior: negócio parado sem
  * ninguém sabendo. Sem a 2, o dossiê não sabe explicar por que o botão sumiu.
@@ -193,10 +195,10 @@ export async function venceReativacoes(
 ): Promise<ResultadoDoVencimento> {
   const { data, error } = await admin
     .from("crm_lead_reactivations")
-    // `crm_leads` só pelo `contact_id` (vínculo da atividade). O TÍTULO do
-    // negócio não é lido aqui: ele é dado pessoal e quem o mostra o resolve na
-    // leitura (#5238).
-    .select("id, lead_id, organization_id, expires_at, crm_leads(contact_id)")
+    // `crm_leads` pelo `contact_id` (vínculo da atividade) e pelo `status`
+    // (só negócio ainda aberto gera aviso). O TÍTULO do negócio não é lido
+    // aqui: ele é dado pessoal e quem o mostra o resolve na leitura (#5238).
+    .select("id, lead_id, organization_id, expires_at, crm_leads(contact_id, status)")
     .eq("organization_id", organizationId)
     .eq("status", "pending")
     .lt("expires_at", now.toISOString());
@@ -218,7 +220,19 @@ export async function venceReativacoes(
       .eq("status", "pending"); // não atropela quem decidiu no mesmo instante
     if (upErr) continue;
     r.vencidas += 1;
-    expiradas.push(p);
+
+    // ⛔ NEGÓCIO JÁ FECHADO NÃO É NEGÓCIO PARADO. Proposta vencida de negócio
+    // que saiu de `open` (ganho, perdido — inclusive pela transferência entre
+    // funis com `moved_to_another_pipeline`) não entra no item da Central: o
+    // aviso só existe para o negócio que ainda está de pé; alarmar sobre card
+    // já fechado ensina o operador a ignorar o aviso que precisa ser ouvido.
+    // A linha da timeline continua para TODOS (item 2 do cabeçalho): ela não
+    // alarma ninguém e é o que explica por que o botão de retomar sumiu.
+    //
+    // O status continua `expired` porque o CHECK da tabela só aceita
+    // pending/accepted/dismissed/expired: um status próprio (`cancelled`)
+    // exigiria alargar o CHECK numa migration, fora desta fatia.
+    if (p.crm_leads?.status === "open") expiradas.push(p);
 
     const atividade = await emitLeadActivity(admin, {
       organizationId,
@@ -245,7 +259,7 @@ export async function venceReativacoes(
     }
   }
 
-  if (r.vencidas > 0) {
+  if (expiradas.length > 0) {
     // UM item para o lote, não um por proposta: cinquenta avisos idênticos são
     // o mesmo ruído de cinquenta itens do acervo. E reusa o item aberto se já
     // houver — item que se duplica ao reprocessar é a praga que ele evita.

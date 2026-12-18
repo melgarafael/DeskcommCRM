@@ -234,6 +234,8 @@ export interface PublishedAgentConfig {
    * coluna nova, nenhuma migration.
    */
   publico?: PublicoDoAgente | null;
+  /** Áudio do cliente passa a conversa para a equipe sem mensagem — `pausa-por-audio.ts`. */
+  pausarEmAudio?: boolean;
   /**
    * A voz PRÓPRIA deste agente (`ai_agents.config.voz_voice_id`, #4228), em
    * `voice_id` do ElevenLabs. `null` = herda a voz da organização — mesma
@@ -457,6 +459,7 @@ function mapAgentConfigRow(r: Row): PublishedAgentConfig {
     // Mesma leitura defensiva de `janelaDeAtendimento`: lista torta ⇒ `null`
     // (atende todo mundo), nunca uma mordaça acidental.
     publico: lerPublicoDoGatilho(r.trigger_config),
+    pausarEmAudio: (r.trigger_config as { pausar_em_audio?: unknown } | null)?.pausar_em_audio === true,
     // Leitura defensiva: jsonb livre. Texto vazio/espaço, número ou objeto ⇒
     // `null` (herda a voz da organização), nunca um id torto indo à ElevenLabs.
     vozVoiceId: lerVozDoAgente(cfg.voz_voice_id),

@@ -178,11 +178,16 @@ export function RegrasDeConversaoMeta({
             )}
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
           <span className="text-sm text-muted-foreground" data-testid="etapas-meta-enviando">
             {ligadas} {t("de")} {etapas.length} {t("etapas enviando")}
           </span>
-          <Button type="button" variant="outline" onClick={usarRecomendado}>
+          <Button
+            type="button"
+            variant="outline"
+            className="h-auto min-h-11 max-w-full whitespace-normal lg:min-h-9"
+            onClick={usarRecomendado}
+          >
             {t("Usar o recomendado")}
           </Button>
         </div>

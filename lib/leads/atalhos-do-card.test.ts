@@ -16,7 +16,8 @@
  *      parte dos softphones, e um marcador sem valor que virasse string vazia
  *      abriria o app de pedidos do cliente errado. Por isso o telefone é
  *      reduzido a `+` e dígitos, cada valor interpolado passa por
- *      `encodeURIComponent`, e marcador sem dado faz o botão NÃO aparecer.
+ *      `encodeURIComponent`, e marcador sem dado faz o botão NÃO ABRIR — ele
+ *      fica na faixa, desabilitado, dizendo qual campo falta.
  *
  * Os três exemplos do fim (`Ligar`, `Tirar pedido`, `Segunda via`) são o que a
  * issue pede como prova: o mesmo cenário que o vendedor descreveu, com o href
@@ -30,6 +31,8 @@ import {
   atalhosDoFunil,
   atalhosParaExibir,
   esquemaDoModelo,
+  itensDoAtalho,
+  marcadoresFaltantes,
   marcadoresDoModelo,
   motivoDaRecusaDoModelo,
   modeloAceito,
@@ -473,5 +476,135 @@ describe("discagem sem o código do país (#3487, 2ª fatia)", () => {
     // leitura — senão o jsonb antigo mudaria de forma ao ser lido e regravado.
     expect(atalhosDoFunil({ atalhos: [LIGAR] })[0]).toEqual(LIGAR);
     expect(atalhosDoFunil({ atalhos: [{ ...LIGAR, discagem: "xx" }] })[0]).toEqual(LIGAR);
+  });
+});
+
+describe("o atalho que existe e não abre — o motivo, não o silêncio", () => {
+  it("`marcadoresFaltantes` diz QUAIS campos faltam, e só eles", () => {
+    // O negócio tem `erp_id`; o contato do dublê não tem telefone.
+    expect(marcadoresFaltantes("tel:{{telefone}}", { lead: { campos: { erp_id: "X" } } })).toEqual([
+      "telefone",
+    ]);
+    expect(
+      marcadoresFaltantes("https://x.exemplo.com/?c={{erp_id}}&t={{telefone}}", DADOS),
+    ).toEqual([]);
+    // Modelo com o mesmo marcador duas vezes não repete a queixa.
+    expect(marcadoresFaltantes("https://x.exemplo.com/?a={{nome}}&b={{ nome }}", {})).toEqual([
+      "nome",
+    ]);
+  });
+
+  it("`itensDoAtalho` separa os que abrem dos que explicam, na ordem gravada", () => {
+    const itens = itensDoAtalho(
+      [
+        atalho({ rotulo: "Ligar", icone: "telefone", url: "tel:{{telefone}}" }),
+        atalho({ rotulo: "Pedido", icone: "carrinho", url: "https://p.exemplo.com/?c={{erp_id}}" }),
+        atalho({ rotulo: "Sem dado", icone: "link", url: "https://p.exemplo.com/?c={{nao_existe}}" }),
+      ],
+      { telefone: "+55 11 98888-7777", lead: { campos: { erp_id: "ERP-1" } } },
+    );
+
+    expect(itens.map((i) => [i.rotulo, i.disponivel])).toEqual([
+      ["Ligar", true],
+      ["Pedido", true],
+      ["Sem dado", false],
+    ]);
+    const semDado = itens[2];
+    // `itens[2]` é `ItemDoAtalho | undefined` (`noUncheckedIndexedAccess`): a
+    // guarda tem de ser do OBJETO antes de julgar a união. Sem ela, checar
+    // `disponivel` não tira o `undefined` nem separa os dois braços, e o teste
+    // deixa de provar o que diz provar — é o que o typecheck cobrava aqui.
+    if (!semDado || semDado.disponivel) {
+      throw new Error(`o atalho sem dado tinha de estar na faixa, desabilitado: ${JSON.stringify(semDado)}`);
+    }
+    expect(semDado.motivo).toBe("dado");
+    expect(semDado.faltando).toEqual(["nao_existe"]);
+  });
+
+  it("modelo recusado é `endereco`, nunca `dado` — não há campo que conserte `javascript:`", () => {
+    const [item] = itensDoAtalho(
+      [atalho({ url: "javascript:alert({{erp_id}})" })],
+      { lead: { campos: { erp_id: "ERP-1" } } },
+    );
+    expect(item?.disponivel).toBe(false);
+    if (item && !item.disponivel) {
+      expect(item.motivo).toBe("endereco");
+      expect(item.faltando).toEqual([]);
+    }
+    // E continua fora do recorte que só devolve o que abre.
+    expect(atalhosParaExibir([atalho({ url: "javascript:alert(1)" })], DADOS)).toEqual([]);
+  });
+
+  it("só diz `dado` quando preencher o campo resolve — `tel:` curto é `numero`, host sem ponto é `endereco`", () => {
+    const motivoDe = (url: string, dados: DadosDoAtalho) => {
+      const [item] = itensDoAtalho([atalho({ url })], dados);
+      if (!item || item.disponivel) throw new Error(`devia estar desabilitado: ${JSON.stringify(item)}`);
+      return { motivo: item.motivo, faltando: item.faltando };
+    };
+    const ramal12 = { lead: { id: "l", campos: { ramal: "12" } } };
+    const erpA1 = { lead: { id: "l", campos: { erp_id: "A1" } } };
+    const semErp = { lead: { id: "l", campos: {} } };
+
+    // Todos os marcadores têm valor; o número é que fica curto.
+    expect(motivoDe("tel:{{lead.ramal}}", ramal12)).toEqual({ motivo: "numero", faltando: [] });
+    expect(motivoDe("tel:1234", {})).toEqual({ motivo: "numero", faltando: [] });
+    // O host vem do modelo: nenhum dado conserta, com ou sem o campo.
+    expect(motivoDe("https://pedidos/?cliente={{erp_id}}", erpA1)).toEqual({ motivo: "endereco", faltando: [] });
+    expect(motivoDe("https://pedidos/?cliente={{erp_id}}", semErp)).toEqual({ motivo: "endereco", faltando: [] });
+    // Controle: o campo que realmente falta continua `dado`, e preenchê-lo abre.
+    expect(motivoDe("https://pedidos.exemplo.com/?cliente={{erp_id}}", semErp)).toEqual({
+      motivo: "dado",
+      faltando: ["erp_id"],
+    });
+    expect(itensDoAtalho([atalho({ url: "https://pedidos.exemplo.com/?cliente={{erp_id}}" })], erpA1)[0]?.disponivel).toBe(true);
+  });
+
+  it("dado PRESENTE mas inválido diz o que está errado; dado AUSENTE continua \"falta o campo\"", () => {
+    const itemDe = (url: string, dados: DadosDoAtalho) => {
+      const [item] = itensDoAtalho([atalho({ url })], dados);
+      if (!item || item.disponivel) throw new Error(`devia estar desabilitado: ${JSON.stringify(item)}`);
+      return { motivo: item.motivo, faltando: item.faltando, invalidos: item.invalidos };
+    };
+    const foneCurto = { telefone: "1234-567" };
+    const emailSemArroba = { email: "maria.exemplo.com" };
+
+    // O telefone EXISTE e tem 7 dígitos: o conserto é corrigi-lo, não preenchê-lo.
+    expect(itemDe("tel:{{telefone}}", foneCurto)).toEqual({ motivo: "invalido", faltando: [], invalidos: ["telefone"] });
+    expect(itemDe("https://wa.me/{{telefone}}", foneCurto)).toEqual({
+      motivo: "invalido",
+      faltando: [],
+      invalidos: ["telefone"],
+    });
+    expect(itemDe("https://crm.exemplo.com/?email={{email}}", emailSemArroba)).toEqual({
+      motivo: "invalido",
+      faltando: [],
+      invalidos: ["email"],
+    });
+    // `mailto:` está fora da allowlist de esquema: nenhum e-mail conserta.
+    expect(itemDe("mailto:{{email}}", emailSemArroba)).toEqual({ motivo: "endereco", faltando: [], invalidos: [] });
+
+    // Os mesmos modelos com o campo AUSENTE continuam "falta o campo X".
+    expect(itemDe("tel:{{telefone}}", {})).toEqual({ motivo: "dado", faltando: ["telefone"], invalidos: [] });
+    expect(itemDe("https://wa.me/{{telefone}}", { telefone: "  " })).toEqual({
+      motivo: "dado",
+      faltando: ["telefone"],
+      invalidos: [],
+    });
+    expect(itemDe("https://crm.exemplo.com/?email={{email}}", {})).toEqual({
+      motivo: "dado",
+      faltando: ["email"],
+      invalidos: [],
+    });
+    // Campo vazio vem antes do inválido: é o primeiro conserto a fazer.
+    expect(itemDe("https://crm.exemplo.com/?t={{telefone}}&c={{erp_id}}", foneCurto)).toEqual({
+      motivo: "dado",
+      faltando: ["erp_id"],
+      invalidos: [],
+    });
+  });
+
+  it("atalho sem forma (rótulo vazio, ícone inventado) não vira botão mudo", () => {
+    expect(itensDoAtalho([{ rotulo: "", icone: "link", url: "tel:{{telefone}}" }], DADOS)).toEqual([]);
+    expect(itensDoAtalho([{ rotulo: "X", icone: "foguete", url: "tel:{{telefone}}" }], DADOS)).toEqual([]);
   });
 });

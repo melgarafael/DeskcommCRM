@@ -46,7 +46,11 @@ vi.mock("@/lib/ai/runtime/mcp_token", () => ({
 // parâmetro (é o turno de produção, não o teste). Desliga-se só a CONFERÊNCIA do
 // endereço; a allowlist do host cadastrado e o `redirect: "manual"` seguem no fio.
 vi.mock("@/lib/automation/outbound-url", () => ({ assertSafeOutboundUrl: () => {} }));
-vi.mock("@/lib/automation/outbound-ip", () => ({ assertDestinoResolvidoSeguro: async () => {} }));
+// O resto do módulo segue real: a conexão usa o `lookupFixo` dele.
+vi.mock("@/lib/automation/outbound-ip", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  assertDestinoResolvidoSeguro: async () => {},
+}));
 
 vi.hoisted(() => {
   process.env.AI_CRED_AES_KEY = "iBc1Z2gYaAH4rEHs1dHQ2dvNQ6t4OfrdE1/Y6OSvtZY=";

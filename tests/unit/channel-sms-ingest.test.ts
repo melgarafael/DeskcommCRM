@@ -22,6 +22,7 @@ const SMS = {
   para: "+14155550199",
   texto: "STOP",
   quantidadeDeMidias: 0,
+  midias: [] as Array<{ mensagemId: string; midiaId: string; mime: string | null }>,
 };
 
 /** Admin falso que registra o que foi gravado em cada tabela. */
@@ -112,5 +113,62 @@ describe("ingestão do SMS", () => {
     const r = await ingerirSmsRecebido(admin, ENTRADA);
     expect(r).toEqual({ status: "duplicate", conversationId: "conv-1" });
     expect(aplicarEfeitosPosEntrada).not.toHaveBeenCalled();
+  });
+
+  describe("MMS: a foto que chega", () => {
+    const MM = "MM" + "c".repeat(32);
+    const FOTO_1 = { mensagemId: MM, midiaId: "ME" + "1".repeat(32), mime: "image/jpeg" };
+    const FOTO_2 = { mensagemId: MM, midiaId: "ME" + "2".repeat(32), mime: "image/png" };
+    const MMS = { ...SMS, externalId: MM, texto: "Water damage on the ceiling", quantidadeDeMidias: 2, midias: [FOTO_1, FOTO_2] };
+
+    it("cada foto vira uma linha com a referência (não a URL), e a primeira leva o texto como legenda", async () => {
+      encontrarContatoPorTelefone.mockResolvedValue({ id: "c1", phone_number: "+14155550100" });
+      const { admin, gravado } = adminFalso();
+      const r = await ingerirSmsRecebido(admin, { ...ENTRADA, sms: MMS });
+      expect(r).toEqual({ status: "ingested", conversationId: "conv-1", messageId: "msg-1" });
+      expect(gravado.messages[0]).toMatchObject({
+        external_id: MM,
+        type: "image",
+        body: "Water damage on the ceiling",
+        media_url: `sms-media:${MM}/${FOTO_1.midiaId}`,
+        media_mime: "image/jpeg",
+        metadata: {},
+      });
+      expect(gravado.messages[1]).toMatchObject({
+        external_id: `${MM}#2`,
+        type: "image",
+        body: null,
+        media_url: `sms-media:${MM}/${FOTO_2.midiaId}`,
+        media_mime: "image/png",
+      });
+      expect(JSON.stringify(gravado.messages)).not.toContain("https://");
+    });
+
+    it("pede o download de cada foto ao worker de mídia, e o funil comum roda uma vez só", async () => {
+      encontrarContatoPorTelefone.mockResolvedValue({ id: "c1", phone_number: "+14155550100" });
+      const { admin, rpc } = adminFalso();
+      await ingerirSmsRecebido(admin, { ...ENTRADA, sms: MMS });
+      const pedidos = (rpc.mock.calls as unknown as Array<[string, Record<string, unknown>]>).filter(([nome]) => nome === "emit_event");
+      expect(pedidos).toHaveLength(2);
+      expect(pedidos[0]?.[1]).toMatchObject({ p_event_type: "media.persist_requested", p_entity_kind: "message", p_organization_id: "org-1" });
+      expect(aplicarEfeitosPosEntrada).toHaveBeenCalledTimes(1);
+      expect(aplicarEfeitosPosEntrada).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ texto: "Water damage on the ceiling", messageId: "msg-1" }));
+    });
+
+    it("mídia anunciada que não passou na conferência fica contada, sem linha", async () => {
+      encontrarContatoPorTelefone.mockResolvedValue({ id: "c1", phone_number: "+14155550100" });
+      const { admin, gravado } = adminFalso();
+      await ingerirSmsRecebido(admin, { ...ENTRADA, sms: { ...MMS, texto: "", quantidadeDeMidias: 3, midias: [FOTO_1] } });
+      expect(gravado.messages).toHaveLength(1);
+      expect(gravado.messages[0]).toMatchObject({ type: "image", body: null, metadata: { sms_midias_nao_lidas: 2 } });
+    });
+
+    it("SMS só de texto continua igual: sem mídia e sem pedido de download", async () => {
+      encontrarContatoPorTelefone.mockResolvedValue({ id: "c1", phone_number: "+14155550100" });
+      const { admin, gravado, rpc } = adminFalso();
+      await ingerirSmsRecebido(admin, ENTRADA);
+      expect(gravado.messages[0]).not.toHaveProperty("media_url");
+      expect((rpc.mock.calls as unknown as Array<[string]>).some(([nome]) => nome === "emit_event")).toBe(false);
+    });
   });
 });

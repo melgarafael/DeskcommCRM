@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { venceReativacoes } from "./reactivation";
 
 vi.mock("@/lib/leads/activity-emitter", () => ({
@@ -26,6 +27,8 @@ interface PropostaMock {
   crm_leads: {
     title: string;
     contact_id: string | null;
+    status: string | null;
+    lost_reason?: string | null;
   } | null;
 }
 
@@ -39,13 +42,19 @@ interface AvisoAbertoMock {
 /** O que a consulta de `crm_leads` devolve: nome e etapa de cada negócio. */
 type LojaMock = { nome: string; etapa: string | null };
 
-function proposta(id: string, leadId: string, titulo: string): PropostaMock {
+function proposta(
+  id: string,
+  leadId: string,
+  titulo: string,
+  status: string | null = "open",
+  lostReason: string | null = null,
+): PropostaMock {
   return {
     id,
     lead_id: leadId,
     organization_id: ORG,
     expires_at: "2026-01-01T00:00:00Z",
-    crm_leads: { title: titulo, contact_id: null },
+    crm_leads: { title: titulo, contact_id: null, status, lost_reason: lostReason },
   };
 }
 
@@ -56,22 +65,32 @@ function criarAdminMock(
 ) {
   const insertsInbox: Array<Record<string, unknown>> = [];
   const updatesInbox: Array<{ id: string; payload: Record<string, unknown> }> = [];
+  /** Toda atualização sobre a própria proposta: status e data da decisão. */
+  const updatesPropostas: Array<{ id: string; payload: Record<string, unknown> }> = [];
+  /** Colunas pedidas na leitura das propostas vencidas. */
+  const selectsPropostas: string[] = [];
   /** Toda vez que o código pediu `crm_leads`: o produtor não deve pedir. */
   const consultasCrmLeads: string[] = [];
   const client = {
     from(tabela: string) {
       if (tabela === "crm_lead_reactivations") {
         return {
-          select: () => ({
-            eq: () => ({
+          select: (colunas?: string) => {
+            selectsPropostas.push(String(colunas ?? ""));
+            return {
               eq: () => ({
-                lt: async () => ({ data: propostas, error: null }),
+                eq: () => ({
+                  lt: async () => ({ data: propostas, error: null }),
+                }),
               }),
-            }),
-          }),
-          update: () => ({
-            eq: () => ({
-              eq: async () => ({ error: null }),
+            };
+          },
+          update: (payload: Record<string, unknown>) => ({
+            eq: (_col: string, id: string) => ({
+              eq: async () => {
+                updatesPropostas.push({ id, payload });
+                return { error: null };
+              },
             }),
           }),
         };
@@ -136,7 +155,7 @@ function criarAdminMock(
     },
   } as unknown as SupabaseClient;
 
-  return { client, insertsInbox, updatesInbox, consultasCrmLeads };
+  return { client, insertsInbox, updatesInbox, updatesPropostas, selectsPropostas, consultasCrmLeads };
 }
 
 const LOJAS: Record<string, LojaMock> = {
@@ -146,6 +165,10 @@ const LOJAS: Record<string, LojaMock> = {
 };
 
 describe("venceReativacoes", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
   it("para 1 negócio parado, o aviso guarda SÓ o id — o nome é resolvido na leitura", async () => {
     const { client, insertsInbox, consultasCrmLeads } = criarAdminMock(
       [proposta(PROP_1, LEAD_1, "Empresa Alpha")],
@@ -264,5 +287,115 @@ describe("venceReativacoes", () => {
     const aviso = insertsInbox[0]!;
     expect(String(aviso.title)).toBe("Decida sobre um negócio parado — a sugestão de retomar venceu");
     expect(aviso.negocios).toEqual([{ id: LEAD_1 }]);
+  });
+
+  it("proposta vencida de negócio aberto: emite reactivation_expired e abre o item na Central", async () => {
+    const emitMock = vi.mocked(emitLeadActivity);
+    const { client, insertsInbox, updatesPropostas, selectsPropostas } = criarAdminMock(
+      [proposta(PROP_1, LEAD_1, "Empresa Alpha", "open")],
+      null,
+      LOJAS,
+    );
+
+    const res = await venceReativacoes(client, ORG, new Date("2026-01-02T00:00:00Z"));
+    expect(res).toEqual({ vencidas: 1, itensDeCaixa: 1, falhasDeAtividade: 0 });
+    // O select traz o `status` do negócio: é dele que sai a cerca de "só aberto".
+    expect(selectsPropostas[0]).toContain("crm_leads(contact_id, status)");
+    expect(updatesPropostas).toEqual([
+      {
+        id: PROP_1,
+        payload: { status: "expired", decided_at: "2026-01-02T00:00:00.000Z" },
+      },
+    ]);
+    expect(insertsInbox).toHaveLength(1);
+    expect(insertsInbox[0]).toMatchObject({
+      kind: "reactivation_expired",
+      negocios: [{ id: LEAD_1 }],
+    });
+    expect(emitMock).toHaveBeenCalledTimes(1);
+    expect(emitMock.mock.calls[0]?.[1]).toMatchObject({
+      leadId: LEAD_1,
+      type: "reactivation_expired",
+    });
+  });
+
+  it.each(["lost", "won"])(
+    "proposta vencida de negócio %s é encerrada sem item de caixa, mas a timeline registra o vencimento",
+    async (status) => {
+      const emitMock = vi.mocked(emitLeadActivity);
+      const { client, insertsInbox, updatesPropostas } = criarAdminMock(
+        [proposta(PROP_1, LEAD_1, "Empresa Alpha", status)],
+        null,
+        LOJAS,
+      );
+
+      const res = await venceReativacoes(client, ORG, new Date("2026-01-02T00:00:00Z"));
+      expect(res).toEqual({ vencidas: 1, itensDeCaixa: 0, falhasDeAtividade: 0 });
+      expect(updatesPropostas).toEqual([
+        {
+          id: PROP_1,
+          payload: { status: "expired", decided_at: "2026-01-02T00:00:00.000Z" },
+        },
+      ]);
+      expect(insertsInbox).toHaveLength(0);
+      expect(emitMock).toHaveBeenCalledTimes(1);
+      expect(emitMock.mock.calls[0]?.[1]).toMatchObject({
+        leadId: LEAD_1,
+        type: "reactivation_expired",
+      });
+    },
+  );
+
+  it("proposta vencida de negócio transferido entre funis (moved_to_another_pipeline) é encerrada sem item, mas com a linha na timeline", async () => {
+    const emitMock = vi.mocked(emitLeadActivity);
+    const { client, insertsInbox, updatesPropostas } = criarAdminMock(
+      [proposta(PROP_1, LEAD_1, "Empresa Alpha", "lost", "moved_to_another_pipeline")],
+      null,
+      LOJAS,
+    );
+
+    const res = await venceReativacoes(client, ORG, new Date("2026-01-02T00:00:00Z"));
+    expect(res).toEqual({ vencidas: 1, itensDeCaixa: 0, falhasDeAtividade: 0 });
+    expect(updatesPropostas).toEqual([
+      {
+        id: PROP_1,
+        payload: { status: "expired", decided_at: "2026-01-02T00:00:00.000Z" },
+      },
+    ]);
+    expect(insertsInbox).toHaveLength(0);
+    expect(emitMock).toHaveBeenCalledTimes(1);
+    expect(emitMock.mock.calls[0]?.[1]).toMatchObject({
+      leadId: LEAD_1,
+      type: "reactivation_expired",
+    });
+  });
+
+  it("lote misto: só o negócio aberto entra no aviso; a timeline registra o vencimento dos dois", async () => {
+    const emitMock = vi.mocked(emitLeadActivity);
+    const { client, insertsInbox, updatesPropostas } = criarAdminMock(
+      [
+        proposta(PROP_1, LEAD_1, "Empresa Alpha", "open"),
+        proposta(PROP_2, LEAD_2, "Empresa Beta", "lost", "moved_to_another_pipeline"),
+      ],
+      null,
+      LOJAS,
+    );
+
+    const res = await venceReativacoes(client, ORG, new Date("2026-01-02T00:00:00Z"));
+    expect(res).toEqual({ vencidas: 2, itensDeCaixa: 1, falhasDeAtividade: 0 });
+    expect(updatesPropostas).toHaveLength(2);
+    expect(updatesPropostas.map((u) => u.id)).toEqual([PROP_1, PROP_2]);
+    expect(insertsInbox).toHaveLength(1);
+    expect(insertsInbox[0]).toMatchObject({
+      kind: "reactivation_expired",
+      ref_kind: "lead",
+      ref_id: LEAD_1,
+      negocios: [{ id: LEAD_1 }],
+    });
+    expect(emitMock).toHaveBeenCalledTimes(2);
+    expect(emitMock.mock.calls.map((c) => c[1])).toEqual([
+      expect.objectContaining({ leadId: LEAD_1, type: "reactivation_expired" }),
+      expect.objectContaining({ leadId: LEAD_2, type: "reactivation_expired" }),
+    ]);
   });
 });

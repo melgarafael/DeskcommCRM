@@ -68,7 +68,12 @@ function linha(extra: Record<string, unknown> = {}) {
 /** Bancada: aplica os filtros `eq.`/`in.` e projeta as colunas do `select`. */
 function bancada(
   linhas: Linha[],
-  extras: { channel_sessions?: Linha[]; crm_stages?: Linha[] } = {},
+  extras: {
+    channel_sessions?: Linha[];
+    crm_stages?: Linha[];
+    /** Simula o PostgREST recusando o UPDATE (ex.: CHECK `campaigns_janela_check`). */
+    erroNoPatch?: { code: string; message: string };
+  } = {},
 ) {
   const consultas: URL[] = [];
   const escritas: Array<{ url: URL; corpo: Linha | null }> = [];
@@ -85,6 +90,12 @@ function bancada(
     const corpo = init?.body ? (JSON.parse(String(init.body)) as Linha) : null;
     consultas.push(url);
     if (metodo === "PATCH" && tabela === "campaigns") escritas.push({ url, corpo });
+    if (metodo === "PATCH" && tabela === "campaigns" && extras.erroNoPatch) {
+      return Response.json(
+        { code: extras.erroNoPatch.code, message: extras.erroNoPatch.message, details: null, hint: null },
+        { status: 400 },
+      );
+    }
 
     let dados = [...(tabelas[tabela] ?? [])];
     for (const [coluna, filtro] of url.searchParams) {
@@ -450,5 +461,77 @@ describe("PATCH /api/v1/campaigns/:id — legenda da campanha com mídia (#5310)
     expect(res.status, JSON.stringify(await res.clone().json())).toBe(200);
     expect(escritas[0]!.corpo).not.toHaveProperty("midia_storage_path");
     expect(campanha).toMatchObject({ message_body: "Legenda nova", ...MIDIA });
+  });
+});
+
+describe("PATCH /api/v1/campaigns/:id — janela diária (#6510)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  async function textoDaResposta(res: Response): Promise<string> {
+    return JSON.stringify(await res.clone().json());
+  }
+
+  it("fim menor que o início: 422 com a mensagem da regra, sem vazar constraint do banco", async () => {
+    const campanha = linha();
+    const { escritas } = bancada([campanha]);
+    const res = await editar({ janela_inicio_hora: 15, janela_fim_hora: 10 });
+    const corpo = await textoDaResposta(res);
+
+    expect(res.status, corpo).toBe(422);
+    const json = (await res.json()) as { error: { code: string; message: string } };
+    expect(json.error.code).toBe("validation_failed");
+    expect(json.error.message).toBe("A janela precisa terminar depois de começar.");
+    expect(corpo).not.toContain("campaigns_janela_check");
+    expect(corpo).not.toContain("violates check constraint");
+    expect(escritas).toHaveLength(0);
+    expect((campanha as Linha).janela_fim_hora).toBeUndefined();
+  });
+
+  it("fim igual ao início: 422 com a mesma mensagem e nada é gravado", async () => {
+    const campanha = linha();
+    const { escritas } = bancada([campanha]);
+    const res = await editar({ janela_inicio_hora: 15, janela_fim_hora: 15 });
+    const corpo = await textoDaResposta(res);
+
+    expect(res.status, corpo).toBe(422);
+    const json = (await res.json()) as { error: { message: string } };
+    expect(json.error.message).toBe("A janela precisa terminar depois de começar.");
+    expect(escritas).toHaveLength(0);
+  });
+
+  it("fim maior que o início grava a janela (controle)", async () => {
+    const campanha = linha({ janela_inicio_hora: 7, janela_fim_hora: 22 });
+    const { escritas } = bancada([campanha]);
+    const res = await editar({ janela_inicio_hora: 10, janela_fim_hora: 15 });
+
+    expect(res.status, await textoDaResposta(res)).toBe(200);
+    expect(escritas).toHaveLength(1);
+    expect(escritas[0]!.corpo).toMatchObject({
+      janela_inicio_hora: 10,
+      janela_fim_hora: 15,
+    });
+    expect(campanha).toMatchObject({ janela_inicio_hora: 10, janela_fim_hora: 15 });
+  });
+
+  it("CHECK campaigns_janela_check do banco (PATCH parcial) vira 422 seguro, sem texto da restrição", async () => {
+    const campanha = linha({ janela_inicio_hora: 15, janela_fim_hora: 10 });
+    bancada([campanha], {
+      erroNoPatch: {
+        code: "23514",
+        message: 'new row for relation "campaigns" violates check constraint "campaigns_janela_check"',
+      },
+    });
+    const res = await editar({ janela_fim_hora: 10 });
+    const corpo = await textoDaResposta(res);
+
+    expect(res.status, corpo).toBe(422);
+    const json = (await res.json()) as { error: { code: string; message: string } };
+    expect(json.error.code).toBe("validation_failed");
+    expect(json.error.message).toBe("A janela precisa terminar depois de começar.");
+    expect(corpo).not.toContain("campaigns_janela_check");
+    expect(corpo).not.toContain("violates check constraint");
+    expect(campanha).toMatchObject({ janela_inicio_hora: 15, janela_fim_hora: 10 });
   });
 });

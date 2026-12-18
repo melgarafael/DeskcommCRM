@@ -27,6 +27,7 @@ const ATENDE_EM: Record<string, RegExp> = {
   // (#6017). Sem esta linha, o `pt-PT` cairia no português brasileiro — que é
   // legível, mas diz ao modelo a norma errada.
   "pt-PT": /atende em português \(Portugal\)/,
+  fr: /sert ses clients en français/,
 };
 
 describe("a diretiva de idioma nomeia a língua da própria organização", () => {

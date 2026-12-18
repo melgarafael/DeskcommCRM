@@ -25,6 +25,8 @@ export function textoDoAssistente(
 export function instrucaoDeIdioma(idioma?: string | null): string {
   if (normalizarIdioma(idioma) === "en")
     return "Responda em inglês, inclusive nos títulos e nas explicações das edições.";
+  if (normalizarIdioma(idioma) === "fr")
+    return "Responda em francês, inclusive nos títulos e nas explicações das edições.";
   return normalizarIdioma(idioma) === "es"
     ? "Responda em espanhol, inclusive nos títulos e nas explicações das edições."
     : "Responda em português brasileiro, inclusive nos títulos e nas explicações das edições.";
