@@ -337,45 +337,86 @@ function documentoDoContato(dados: DadosDoAtalho): string | null {
 }
 
 /**
- * O valor de UM marcador, ou `null` quando o dado não existe.
+ * Os marcadores que, além de existir, precisam ter FORMA para entrar no link.
+ * São os únicos que `resolverMarcador` pode devolver como `invalido`.
+ */
+export const MARCADORES_COM_VALIDACAO = ["telefone", "email"] as const;
+export type MarcadorComValidacao = (typeof MARCADORES_COM_VALIDACAO)[number];
+
+/**
+ * O que a resolução de UM marcador achou: o valor, ou POR QUE não há valor.
  *
- * `null` é a resposta que importa: é ela que faz o botão sumir em vez de abrir
- * um link com `{{telefone}}` cru ou vazio — o defeito que a issue proíbe.
+ * `ausente` e `invalido` pedem consertos diferentes a quem atende: o primeiro
+ * se resolve preenchendo o campo; o segundo, CORRIGINDO um campo que já está
+ * preenchido. Dizer "Falta o campo telefone" com o telefone na tela manda a
+ * pessoa procurar um campo vazio que não existe.
+ */
+export type ResolucaoDoMarcador =
+  | { valor: string }
+  | { valor: null; falha: "ausente" }
+  | { valor: null; falha: "invalido"; marcador: MarcadorComValidacao };
+
+const AUSENTE = { valor: null, falha: "ausente" } as const;
+
+function resolvido(valor: string | null): ResolucaoDoMarcador {
+  return valor === null ? AUSENTE : { valor };
+}
+
+/**
+ * A resolução de UM marcador — o ponto por onde TODOS os marcadores passam
+ * (`montarHref` e o motivo do botão desabilitado leem a mesma resposta).
+ *
+ * Sem valor, o botão não abre: é o que impede um link com `{{telefone}}` cru ou
+ * vazio — o defeito que a issue proíbe.
  *
  * Campo personalizado sem prefixo procura no NEGÓCIO primeiro e no contato
  * depois. A ordem não é arbitrária: o atalho mora no card do negócio, e é o
  * `custom_fields` do negócio que o funil manda preencher (`settings.fields`).
  * Quem quiser o do contato escreve `contact.<campo>` e não depende de sorte.
  */
+export function resolverMarcador(
+  chave: string,
+  dados: DadosDoAtalho,
+  opcoes: OpcoesDoAtalho = {},
+): ResolucaoDoMarcador {
+  const k = chave.trim().toLowerCase();
+
+  if (k === "telefone") {
+    if (!texto(dados.telefone)) return AUSENTE;
+    const telefone = normalizarTelefoneParaTel(dados.telefone, opcoes.discagem);
+    return telefone ? { valor: telefone } : { valor: null, falha: "invalido", marcador: "telefone" };
+  }
+  if (k === "nome") return resolvido(texto(dados.nome) || null);
+  if (k === "primeiro_nome") {
+    const nome = texto(dados.nome);
+    return resolvido(nome ? (nome.split(/\s+/)[0] ?? null) : null);
+  }
+  if (k === "email") {
+    const email = texto(dados.email);
+    if (!email) return AUSENTE;
+    // Sem `@` não é e-mail: jogar o lixo na URL só produz um link que falha do
+    // lado de lá, e o botão existiria para não funcionar.
+    return email.includes("@") ? { valor: email } : { valor: null, falha: "invalido", marcador: "email" };
+  }
+  if (k === "documento") return resolvido(documentoDoContato(dados));
+
+  if (k === "lead.id") return resolvido(texto(dados.lead?.id) || null);
+  if (k === "contact.id" || k === "contato.id") return resolvido(texto(dados.contato?.id) || null);
+
+  if (k.startsWith("lead.")) return resolvido(campoDe(dados.lead?.campos, k.slice("lead.".length)));
+  if (k.startsWith("contact.")) return resolvido(campoDe(dados.contato?.campos, k.slice("contact.".length)));
+  if (k.startsWith("contato.")) return resolvido(campoDe(dados.contato?.campos, k.slice("contato.".length)));
+
+  return resolvido(campoDe(dados.lead?.campos, k) ?? campoDe(dados.contato?.campos, k));
+}
+
+/** O valor de UM marcador, ou `null` quando não há valor que entre no link. */
 export function valorDoMarcador(
   chave: string,
   dados: DadosDoAtalho,
   opcoes: OpcoesDoAtalho = {},
 ): string | null {
-  const k = chave.trim().toLowerCase();
-
-  if (k === "telefone") return normalizarTelefoneParaTel(dados.telefone, opcoes.discagem);
-  if (k === "nome") return texto(dados.nome) || null;
-  if (k === "primeiro_nome") {
-    const nome = texto(dados.nome);
-    return nome ? (nome.split(/\s+/)[0] ?? null) : null;
-  }
-  if (k === "email") {
-    const email = texto(dados.email);
-    // Sem `@` não é e-mail: jogar o lixo na URL só produz um link que falha do
-    // lado de lá, e o botão existiria para não funcionar.
-    return email.includes("@") ? email : null;
-  }
-  if (k === "documento") return documentoDoContato(dados);
-
-  if (k === "lead.id") return texto(dados.lead?.id) || null;
-  if (k === "contact.id" || k === "contato.id") return texto(dados.contato?.id) || null;
-
-  if (k.startsWith("lead.")) return campoDe(dados.lead?.campos, k.slice("lead.".length));
-  if (k.startsWith("contact.")) return campoDe(dados.contato?.campos, k.slice("contact.".length));
-  if (k.startsWith("contato.")) return campoDe(dados.contato?.campos, k.slice("contato.".length));
-
-  return campoDe(dados.lead?.campos, k) ?? campoDe(dados.contato?.campos, k);
+  return resolverMarcador(chave, dados, opcoes).valor;
 }
 
 /**
@@ -465,16 +506,18 @@ export function montarHref(
  * `endereco` = nenhum dado conserta: o modelo é recusado pela régua (esquema
  * proibido, sem destino, marcador no domínio) ou o host escrito nele não forma
  * endereço (sem ponto); `dado` = algum marcador está sem valor no
- * negócio/contato; `numero` = todos os marcadores têm valor, mas o `tel:` fica
- * com menos de `MINIMO_DE_DIGITOS_NO_TELEFONE` dígitos.
+ * negócio/contato; `invalido` = nenhum marcador está vazio, mas algum dado
+ * cadastrado não tem forma (telefone com menos de 8 dígitos, e-mail sem `@`);
+ * `numero` = todos os marcadores têm valor, mas o `tel:` fica com menos de
+ * `MINIMO_DE_DIGITOS_NO_TELEFONE` dígitos.
  *
  * A distinção não é cosmética: são consertos diferentes. `endereco` se conserta
  * em Configurações › Funis, por quem configura; `dado` se conserta no card, por
  * quem atende — e é a diferença entre "o atalho está errado" e "falta preencher
- * o cadastro". `numero` existe porque dizer "falta o campo" com o campo
- * preenchido manda quem atende procurar um campo vazio que não existe.
+ * o cadastro". `invalido` e `numero` existem porque dizer "falta o campo" com
+ * o campo preenchido manda quem atende procurar um campo vazio que não existe.
  */
-export type MotivoDaIndisponibilidade = "endereco" | "dado" | "numero";
+export type MotivoDaIndisponibilidade = "endereco" | "dado" | "invalido" | "numero";
 
 /** Um atalho que NÃO abre — o botão fica, desabilitado, com o motivo. */
 export interface AtalhoIndisponivel {
@@ -483,6 +526,8 @@ export interface AtalhoIndisponivel {
   motivo: MotivoDaIndisponibilidade;
   /** Os marcadores do modelo que ficaram sem valor. Vazio fora de `dado`. */
   faltando: string[];
+  /** Os marcadores com dado cadastrado mas sem forma. Vazio fora de `invalido`. */
+  invalidos: MarcadorComValidacao[];
 }
 
 /**
@@ -501,9 +546,9 @@ export type ItemDoAtalho =
   | ({ disponivel: false } & AtalhoIndisponivel);
 
 /**
- * Os marcadores do modelo que o dado NÃO resolve, em minúsculas e na ordem do
- * modelo. Lista vazia = todos resolvem (o que não quer dizer que o endereço
- * passa na régua — isso é `modeloAceito`).
+ * Os marcadores do modelo cujo dado NÃO EXISTE, em minúsculas e na ordem do
+ * modelo. Dado presente mas inválido não entra aqui (ver `resolverMarcador`).
+ * Lista vazia não quer dizer que o link abre — isso é `montarHref`.
  *
  * Existe separada de `montarHref` para a faixa poder DIZER o que falta: o href
  * `null` responde "não abre", não responde "falta o campo erp_id".
@@ -513,9 +558,10 @@ export function marcadoresFaltantes(
   dados: DadosDoAtalho,
   opcoes: OpcoesDoAtalho = {},
 ): string[] {
-  return marcadoresDoModelo(modelo).filter(
-    (chave) => valorDoMarcador(chave, dados, opcoes) === null,
-  );
+  return marcadoresDoModelo(modelo).filter((chave) => {
+    const r = resolverMarcador(chave, dados, opcoes);
+    return r.valor === null && r.falha === "ausente";
+  });
 }
 
 /**
@@ -564,22 +610,31 @@ export function itensDoAtalho(
  * `modeloAceito` sozinho não separa "endereço" de "dado": `montarHref` recusa
  * também o que a régua do modelo deixa passar. O host de um `http(s)` vem
  * inteiro do MODELO (marcador no domínio é recusado), então host sem ponto é
- * `endereco` mesmo com marcador vazio — preencher o campo não o conserta. E o
- * `tel:` com todos os marcadores preenchidos só falha por ficar curto.
+ * `endereco` mesmo com marcador vazio — preencher o campo não o conserta.
+ * Campo vazio vem antes de campo inválido: é o primeiro conserto a fazer. E o
+ * `tel:` com todos os marcadores válidos só falha por ficar curto.
  */
 function motivoDeNaoAbrir(
   url: string,
   dados: DadosDoAtalho,
   opcoes: OpcoesDoAtalho,
-): Pick<AtalhoIndisponivel, "motivo" | "faltando"> {
+): Pick<AtalhoIndisponivel, "motivo" | "faltando" | "invalidos"> {
   const modelo = texto(url);
   const esquema = esquemaDoModelo(modelo);
   if (!esquema || !modeloAceito(modelo) || (esquema !== "tel:" && !hostDoModeloTemPonto(modelo))) {
-    return { motivo: "endereco", faltando: [] };
+    return { motivo: "endereco", faltando: [], invalidos: [] };
   }
-  const faltando = marcadoresFaltantes(modelo, dados, opcoes);
-  if (faltando.length > 0) return { motivo: "dado", faltando };
-  return { motivo: esquema === "tel:" ? "numero" : "endereco", faltando: [] };
+  const faltando: string[] = [];
+  const invalidos: MarcadorComValidacao[] = [];
+  for (const chave of marcadoresDoModelo(modelo)) {
+    const r = resolverMarcador(chave, dados, opcoes);
+    if (r.valor !== null) continue;
+    if (r.falha === "ausente") faltando.push(chave);
+    else if (!invalidos.includes(r.marcador)) invalidos.push(r.marcador);
+  }
+  if (faltando.length > 0) return { motivo: "dado", faltando, invalidos: [] };
+  if (invalidos.length > 0) return { motivo: "invalido", faltando: [], invalidos };
+  return { motivo: esquema === "tel:" ? "numero" : "endereco", faltando: [], invalidos: [] };
 }
 
 /**

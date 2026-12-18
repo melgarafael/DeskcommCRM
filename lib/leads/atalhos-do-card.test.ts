@@ -559,6 +559,50 @@ describe("o atalho que existe e não abre — o motivo, não o silêncio", () =>
     expect(itensDoAtalho([atalho({ url: "https://pedidos.exemplo.com/?cliente={{erp_id}}" })], erpA1)[0]?.disponivel).toBe(true);
   });
 
+  it("dado PRESENTE mas inválido diz o que está errado; dado AUSENTE continua \"falta o campo\"", () => {
+    const itemDe = (url: string, dados: DadosDoAtalho) => {
+      const [item] = itensDoAtalho([atalho({ url })], dados);
+      if (!item || item.disponivel) throw new Error(`devia estar desabilitado: ${JSON.stringify(item)}`);
+      return { motivo: item.motivo, faltando: item.faltando, invalidos: item.invalidos };
+    };
+    const foneCurto = { telefone: "1234-567" };
+    const emailSemArroba = { email: "maria.exemplo.com" };
+
+    // O telefone EXISTE e tem 7 dígitos: o conserto é corrigi-lo, não preenchê-lo.
+    expect(itemDe("tel:{{telefone}}", foneCurto)).toEqual({ motivo: "invalido", faltando: [], invalidos: ["telefone"] });
+    expect(itemDe("https://wa.me/{{telefone}}", foneCurto)).toEqual({
+      motivo: "invalido",
+      faltando: [],
+      invalidos: ["telefone"],
+    });
+    expect(itemDe("https://crm.exemplo.com/?email={{email}}", emailSemArroba)).toEqual({
+      motivo: "invalido",
+      faltando: [],
+      invalidos: ["email"],
+    });
+    // `mailto:` está fora da allowlist de esquema: nenhum e-mail conserta.
+    expect(itemDe("mailto:{{email}}", emailSemArroba)).toEqual({ motivo: "endereco", faltando: [], invalidos: [] });
+
+    // Os mesmos modelos com o campo AUSENTE continuam "falta o campo X".
+    expect(itemDe("tel:{{telefone}}", {})).toEqual({ motivo: "dado", faltando: ["telefone"], invalidos: [] });
+    expect(itemDe("https://wa.me/{{telefone}}", { telefone: "  " })).toEqual({
+      motivo: "dado",
+      faltando: ["telefone"],
+      invalidos: [],
+    });
+    expect(itemDe("https://crm.exemplo.com/?email={{email}}", {})).toEqual({
+      motivo: "dado",
+      faltando: ["email"],
+      invalidos: [],
+    });
+    // Campo vazio vem antes do inválido: é o primeiro conserto a fazer.
+    expect(itemDe("https://crm.exemplo.com/?t={{telefone}}&c={{erp_id}}", foneCurto)).toEqual({
+      motivo: "dado",
+      faltando: ["erp_id"],
+      invalidos: [],
+    });
+  });
+
   it("atalho sem forma (rótulo vazio, ícone inventado) não vira botão mudo", () => {
     expect(itensDoAtalho([{ rotulo: "", icone: "link", url: "tel:{{telefone}}" }], DADOS)).toEqual([]);
     expect(itensDoAtalho([{ rotulo: "X", icone: "foguete", url: "tel:{{telefone}}" }], DADOS)).toEqual([]);

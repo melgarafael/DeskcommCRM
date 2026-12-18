@@ -110,12 +110,12 @@ describe("AtalhosDoNegocio — o atalho que existe mas não abre", () => {
     expect(container.querySelectorAll("a")).toHaveLength(1);
   });
 
-  it("`tel:` sem número suficiente desabilita em vez de discar um dígito", () => {
+  it("telefone cadastrado curto desabilita e diz que o telefone é curto, não que falta", () => {
     contato.atual = {
       id: "contato-1",
       name: "Maria Silva",
       display_name: null,
-      phone_number: "1234",
+      phone_number: "1234-567",
       email: null,
       custom_fields: {},
     };
@@ -129,7 +129,28 @@ describe("AtalhosDoNegocio — o atalho que existe mas não abre", () => {
 
     const botao = screen.getByRole("button", { name: /Ligar/ });
     expect(botao).toBeDisabled();
-    expect(botao).toHaveTextContent("Falta o campo telefone");
+    expect(botao).toHaveTextContent("O telefone cadastrado tem menos de 8 dígitos.");
+    expect(botao).not.toHaveTextContent("Falta o campo");
+  });
+
+  it("sem telefone cadastrado, continua dizendo que falta o campo", () => {
+    contato.atual = {
+      id: "contato-1",
+      name: "Maria Silva",
+      display_name: null,
+      phone_number: null,
+      email: null,
+      custom_fields: {},
+    };
+    render(
+      <AtalhosDoNegocio
+        atalhos={[{ rotulo: "Ligar", icone: "telefone", url: "tel:{{telefone}}" }]}
+        lead={{ id: "lead-1", custom_fields: {} }}
+        contactId="contato-1"
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: /Ligar/ })).toHaveTextContent("Falta o campo telefone");
   });
 
   it("número curto com o campo preenchido diz o número, nunca \"Falta o campo\" vazio", () => {

@@ -139,9 +139,17 @@ function ComContato({ atalhos, lead, contactId }: Props) {
           const motivo =
             atalho.motivo === "endereco"
               ? t("O endereço deste atalho não é aceito.")
-              : atalho.motivo === "numero"
-                ? t("O número fica com menos de 8 dígitos.")
-                : t("Falta o campo {campos}").replace("{campos}", atalho.faltando.join(", "));
+              : atalho.motivo === "invalido"
+                ? atalho.invalidos
+                    .map((m) =>
+                      m === "telefone"
+                        ? t("O telefone cadastrado tem menos de 8 dígitos.")
+                        : t("O e-mail cadastrado não é válido."),
+                    )
+                    .join(" ")
+                : atalho.motivo === "numero"
+                  ? t("O número fica com menos de 8 dígitos.")
+                  : t("Falta o campo {campos}").replace("{campos}", atalho.faltando.join(", "));
           return (
             // Índice na chave: dois atalhos com o mesmo rótulo não colidem.
             <li key={`${i}-${atalho.rotulo}-indisponivel`}>
