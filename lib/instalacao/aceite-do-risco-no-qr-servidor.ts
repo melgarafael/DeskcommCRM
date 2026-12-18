@@ -2,12 +2,17 @@
  * Leitura do aceite do risco por QR Code e prova de que ele foi dado.
  *
  * Fala com `platform_config` por um cliente Supabase recebido de fora (o admin
- * client de quem chama). A leitura NUNCA lança: banco fora ou chave ausente
- * responde "desligado", que é o padrão da instalação e mantém o fluxo antigo.
+ * client de quem chama). A leitura NUNCA lança: chave ausente responde
+ * "desligado", que é o padrão da instalação e mantém o fluxo antigo. Banco fora
+ * responde `lida: false` e vai para o log: as rotas que portam o pareamento
+ * fecham (503), porque a política registra consentimento e "não sei se exige"
+ * não pode virar "não exige". Quem só renderiza a tela segue com o desligado.
  */
 import { createHash } from "node:crypto";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { logger } from "@/lib/logger";
 
 import {
   CHAVE_EXIGIR_ACEITE_DO_RISCO_NO_QR,
@@ -18,33 +23,46 @@ import {
 
 export type { AceiteDoRiscoNoQrNaTela };
 
+/** O que a tela recebe, mais se `platform_config` respondeu de fato. */
+export interface ConfiguracaoDoAceiteDoRiscoNoQr extends AceiteDoRiscoNoQrNaTela {
+  /** `false`: a leitura falhou e a exigência é desconhecida — quem porta o pareamento fecha. */
+  readonly lida: boolean;
+}
+
 /** Versão do texto aceito: o hash entra no metadata da auditoria e na conferência da trava. */
 export function hashDoTextoDoAceite(texto: string): string {
   return createHash("sha256").update(texto).digest("hex");
 }
 
-function configuracaoDesligada(): AceiteDoRiscoNoQrNaTela {
+function configuracaoNaoLida(causa: unknown): ConfiguracaoDoAceiteDoRiscoNoQr {
+  logger.error("aceite do risco no QR: platform_config não pôde ser lida", {
+    erro:
+      causa && typeof causa === "object" && "message" in causa
+        ? String(causa.message)
+        : String(causa),
+  });
   return {
     exigir: false,
     texto: TEXTO_PADRAO_ACEITE_DO_RISCO_NO_QR,
     textoHash: hashDoTextoDoAceite(TEXTO_PADRAO_ACEITE_DO_RISCO_NO_QR),
+    lida: false,
   };
 }
 
 /**
  * Lê as duas chaves da instalação. Só `ligado` (sem diferenciar caixa) exige o
- * aceite; qualquer outro valor, linha ausente ou erro de banco mantém desligado,
- * como as demais flags opcionais.
+ * aceite; qualquer outro valor ou linha ausente mantém desligado, como as demais
+ * flags opcionais. Erro de banco devolve `lida: false` (ver o cabeçalho).
  */
 export async function lerConfiguracaoDoAceiteDoRiscoNoQr(
   db: SupabaseClient,
-): Promise<AceiteDoRiscoNoQrNaTela> {
+): Promise<ConfiguracaoDoAceiteDoRiscoNoQr> {
   try {
     const { data, error } = await db
       .from("platform_config")
       .select("chave, valor")
       .in("chave", [CHAVE_EXIGIR_ACEITE_DO_RISCO_NO_QR, CHAVE_TEXTO_ACEITE_DO_RISCO_NO_QR]);
-    if (error || !Array.isArray(data)) return configuracaoDesligada();
+    if (error || !Array.isArray(data)) return configuracaoNaoLida(error ?? "resposta sem linhas");
 
     const linhas = data as Array<{ chave?: string | null; valor?: string | null }>;
     const valorDaExigencia =
@@ -57,9 +75,10 @@ export async function lerConfiguracaoDoAceiteDoRiscoNoQr(
       exigir: valorDaExigencia.trim().toLowerCase() === "ligado",
       texto,
       textoHash: hashDoTextoDoAceite(texto),
+      lida: true,
     };
-  } catch {
-    return configuracaoDesligada();
+  } catch (erro) {
+    return configuracaoNaoLida(erro);
   }
 }
 

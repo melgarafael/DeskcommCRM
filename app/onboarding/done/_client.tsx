@@ -13,6 +13,7 @@ export function DoneClient({
   itens,
   pecas,
   noAr,
+  mostrarBlueprint = false,
 }: {
   itens: ItemDoResumo[];
   pecas: PecaDoSistema[];
@@ -22,6 +23,11 @@ export function DoneClient({
    * é cliente e não tem como perguntar sem um fetch que faria a tela piscar.
    */
   noAr: boolean;
+  /**
+   * O passo OPCIONAL de configuração pronta (#1941) ainda está disponível?
+   * Ausente/false não muda nada para quem não usa: o wizard termina igual.
+   */
+  mostrarBlueprint?: boolean;
 }) {
   const t = useT();
   const [pending, startTransition] = useTransition();
@@ -142,6 +148,22 @@ export function DoneClient({
           ))}
         </ul>
       </section>
+
+      {/* O passo OPCIONAL de configuração pronta (#1941): não entra no
+          indicador nem no resumo; quem não quiser simplesmente ignora. */}
+      {mostrarBlueprint ? (
+        <section className="space-y-2 rounded-md border border-dashed p-4 text-center">
+          <h3 className="text-sm font-medium">{t("Uma configuração pronta para o seu negócio")}</h3>
+          <p className="text-xs text-muted-foreground">
+            {t(
+              "Respostas rápidas para o WhatsApp, já ajustadas ao que você contou. Você revisa antes de aplicar.",
+            )}
+          </p>
+          <Button variant="outline" size="sm" asChild>
+            <a href="/onboarding/configuracao">{t("Montar uma configuração pronta")}</a>
+          </Button>
+        </section>
+      ) : null}
 
       <div className="flex justify-center">
         <Button

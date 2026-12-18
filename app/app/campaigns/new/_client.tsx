@@ -41,6 +41,7 @@ import {
 } from "@/lib/campanhas/leva-da-planilha";
 import type { MidiaDaAbordagem } from "@/lib/prospecting/midia-da-abordagem";
 
+import { JanelaDeEnvio, janelaIncompleta } from "../_components/JanelaDeEnvio";
 import { ConteudoDoEmail } from "../_components/ConteudoDoEmail";
 import {
   ModeloDaCampanha,
@@ -90,8 +91,7 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
   /** #5310: a mídia do número por QR — referência devolvida pela rota de upload. */
   const [midia, setMidia] = useState<MidiaDaAbordagem | undefined>(undefined);
   const [intervalo, setIntervalo] = useState("");
-  const [janelaInicio, setJanelaInicio] = useState("");
-  const [janelaFim, setJanelaFim] = useState("");
+  const [janela, setJanela] = useState({ inicio: "", fim: "" });
   const [tetoDiario, setTetoDiario] = useState("");
   const [tetoHorario, setTetoHorario] = useState("");
   const [extras, setExtras] = useState<string[]>([]);
@@ -187,6 +187,7 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
       : consulta;
 
   const podeSalvar =
+    (canalDeEmail || !janelaIncompleta(janela)) &&
     nome.trim() !== "" &&
     (canalDeEmail ? assunto.trim() !== "" && texto.trim() !== "" : canal !== "") &&
     // Com mídia, o texto vira legenda: a campanha pode sair sem legenda nenhuma.
@@ -222,47 +223,55 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
   }
 
   async function salvar() {
-    const criada = await criar.mutateAsync({
-      name: nome.trim(),
-      // Sem número, o canal é e-mail: `channel_session_id` fica de fora (o
-      // esquema recusa número junto com `canal: "email"`), e o conteúdo é
-      // assunto + corpo — a mesma conferência que a prévia usa.
-      ...(canalDeEmail
-        ? {
-            canal: "email" as const,
-            message_mode: "email" as const,
-            email_subject: assunto.trim(),
-            message_body: texto.trim(),
-            channel_session_ids: [],
-          }
-        : {
-            channel_session_id: canal,
-            ...(ehOficial && modelo
-              ? {
-                  message_mode: "template" as const,
-                  provider_template_name: modelo.name,
-                  provider_template_language: modelo.language,
-                  provider_template_variables: modelo.variables,
-                }
-              : { message_body: texto.trim(), ...(midia ? { midia } : {}) }),
-            channel_session_ids: ehOficial ? [] : extras,
-          }),
-      base_legal: baseLegal,
-      lia_ref: liaRef.trim() || null,
-      audience_filter: filtro,
-      // Na rápida o intervalo não vale (a rajada tem o próprio espaçamento); no
-      // broadcast a tela não oferece os máximos da campanha: a lista sai inteira,
-      // e quem freia é o teto diário do número (`tetoDaTransmissao`).
-      intervalo_segundos: intervalo && velocidadeEfetiva === "gradual" ? Number(intervalo) : null,
-      velocidade: velocidadeEfetiva,
-      janela_inicio_hora: janelaInicio ? Number(janelaInicio) : null,
-      janela_fim_hora: janelaFim ? Number(janelaFim) : null,
-      teto_diario: tetoDiario && !emBroadcast ? Number(tetoDiario) : null,
-      teto_horario: tetoHorario && !emBroadcast ? Number(tetoHorario) : null,
-      pipeline_id: funil || null,
-      stage_id: etapa || null,
-      agent_id: agente || null,
-    });
+    let criada: Awaited<ReturnType<typeof criar.mutateAsync>>;
+    try {
+      criada = await criar.mutateAsync({
+        name: nome.trim(),
+        // Sem número, o canal é e-mail: `channel_session_id` fica de fora (o
+        // esquema recusa número junto com `canal: "email"`), e o conteúdo é
+        // assunto + corpo — a mesma conferência que a prévia usa.
+        ...(canalDeEmail
+          ? {
+              canal: "email" as const,
+              message_mode: "email" as const,
+              email_subject: assunto.trim(),
+              message_body: texto.trim(),
+              channel_session_ids: [],
+            }
+          : {
+              channel_session_id: canal,
+              ...(ehOficial && modelo
+                ? {
+                    message_mode: "template" as const,
+                    provider_template_name: modelo.name,
+                    provider_template_language: modelo.language,
+                    provider_template_variables: modelo.variables,
+                  }
+                : { message_body: texto.trim(), ...(midia ? { midia } : {}) }),
+              channel_session_ids: ehOficial ? [] : extras,
+            }),
+        base_legal: baseLegal,
+        lia_ref: liaRef.trim() || null,
+        audience_filter: filtro,
+        // Na rápida o intervalo não vale (a rajada tem o próprio espaçamento); no
+        // broadcast a tela não oferece os máximos da campanha: a lista sai inteira,
+        // e quem freia é o teto diário do número (`tetoDaTransmissao`).
+        intervalo_segundos: intervalo && velocidadeEfetiva === "gradual" ? Number(intervalo) : null,
+        velocidade: velocidadeEfetiva,
+        janela_inicio_hora: !canalDeEmail && janela.inicio ? Number(janela.inicio) : null,
+        janela_fim_hora: !canalDeEmail && janela.fim ? Number(janela.fim) : null,
+        teto_diario: tetoDiario && !emBroadcast ? Number(tetoDiario) : null,
+        teto_horario: tetoHorario && !emBroadcast ? Number(tetoHorario) : null,
+        pipeline_id: funil || null,
+        stage_id: etapa || null,
+        agent_id: agente || null,
+      });
+    } catch {
+      // A recusa (ex.: 409 "Este canal não envia campanhas.") já aparece na
+      // tela pelo onError do hook; aqui ela só não escapa como rejeição não
+      // tratada (#6378).
+      return;
+    }
     router.push(`/app/campaigns/${criada.id}`);
   }
 
@@ -762,28 +771,7 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
               />
             </div>
           )}
-          <div className="space-y-2">
-            <Label htmlFor="janela-inicio">{t("Enviar só a partir das (hora)")}</Label>
-            <Input
-              id="janela-inicio"
-              type="number"
-              min={0}
-              max={23}
-              value={janelaInicio}
-              onChange={(e) => setJanelaInicio(e.target.value)}
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="janela-fim">{t("Parar de enviar às (hora)")}</Label>
-            <Input
-              id="janela-fim"
-              type="number"
-              min={1}
-              max={24}
-              value={janelaFim}
-              onChange={(e) => setJanelaFim(e.target.value)}
-            />
-          </div>
+          <JanelaDeEnvio prefixo="janela" valor={janela} onChange={setJanela} />
         </div>
       </Card>
       )}

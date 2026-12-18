@@ -25,7 +25,9 @@
  * as regras dos agentes. Mesmo gate do roteamento de filas — configuração, não
  * atendimento.
  */
-import Link from "next/link";
+import { z } from "zod";
+import { PaginacaoDeTags } from "./_paginacao";
+import { janelaDeTags } from "./_janela";
 import { CabecalhoDaSubTela } from "@/components/settings/CabecalhoDaSubTela";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -46,8 +48,19 @@ import { TagsInternasForm } from "./_tags-internas-form";
 export const metadata = { title: "Tags" };
 export const dynamic = "force-dynamic";
 
-export default async function TagsPage({ searchParams }: { searchParams: Promise<{ page?: string; busca?: string }> }) {
-  const query = tagsPageQuerySchema.safeParse(await searchParams);
+const queryDaTela = tagsPageQuerySchema.extend({
+  tamanho: z.coerce
+    .number()
+    .refine((v) => [20, 50, 100].includes(v))
+    .default(20),
+  ordem: z.enum(["asc", "desc"]).default("asc"),
+});
+export default async function TagsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string; busca?: string; tamanho?: string; ordem?: string }>;
+}) {
+  const query = queryDaTela.safeParse(await searchParams);
   const user = await requireAuth();
   const activeOrg = await resolveActiveOrg(user);
   if (!activeOrg) redirect("/app");
@@ -70,16 +83,40 @@ export default async function TagsPage({ searchParams }: { searchParams: Promise
   // organização vem da RLS e do `p_org` da sessão. Ler com o admin client aqui
   // mostraria o vocabulário de qualquer tenant se alguém trocasse o id.
   const supabase = await createClient();
-  const { data, error } = query.success ? await supabase.rpc("fn_vocabulario_de_tags_pagina", {
-    p_org: activeOrg.orgId, p_busca: query.data.busca,
-    p_offset: (query.data.page - 1) * 100, p_limit: 100,
-  }) : { data: null, error: { message: "invalid_query" } };
-  const result = tagsPageResultSchema.safeParse(data);
-  const pageNumber = query.success ? query.data.page : 1;
+  // A função retorna a ordenação ascendente. Para Z→A, calculamos o corte do
+  // fim da lista e invertemos apenas a fatia, sem ordenar só a página atual.
+  const contagem = query.success
+    ? await supabase.rpc("fn_vocabulario_de_tags_pagina", {
+        p_org: activeOrg.orgId,
+        p_busca: query.data.busca,
+        p_offset: 0,
+        p_limit: 1,
+      })
+    : { data: null, error: { message: "invalid_query" } };
+  const primeira = tagsPageResultSchema.safeParse(contagem.data);
+  const total = primeira.success ? primeira.data.total : 0;
+  const tamanho = query.success ? query.data.tamanho : 20;
+  const ordem = query.success ? query.data.ordem : "asc";
+  const janela = janelaDeTags(total, query.success ? query.data.page : 1, tamanho, ordem);
+  const consulta =
+    query.success && !contagem.error && primeira.success && janela.quantidade > 0
+      ? await supabase.rpc("fn_vocabulario_de_tags_pagina", {
+          p_org: activeOrg.orgId,
+          p_busca: query.data.busca,
+          p_offset: janela.offset,
+          p_limit: janela.quantidade,
+        })
+      : { data: primeira.success ? { ...primeira.data, items: [] } : null, error: contagem.error };
+  const result = tagsPageResultSchema.safeParse(consulta.data);
+  const error = contagem.error ?? consulta.error;
+  const pageNumber = janela.pagina;
   const search = query.success ? query.data.busca : "";
-  const total = result.success ? result.data.total : 0;
-  const pageCount = Math.max(1, Math.ceil(total / 100));
-  const pageUrl = (page: number) => "/app/settings/tags?" + new URLSearchParams({ page: String(page), busca: search });
+  const linhas =
+    result.success && ordem === "desc"
+      ? [...result.data.items].reverse()
+      : result.success
+        ? result.data.items
+        : [];
 
   // A lista de contato interno (#2353) lê o `settings` da própria organização
   // pela SESSÃO: a policy `orgs_select` isola a linha, e o admin client aqui
@@ -116,8 +153,15 @@ export default async function TagsPage({ searchParams }: { searchParams: Promise
       </CabecalhoDaSubTela>
 
       <form method="get" className="flex max-w-xl items-center gap-2">
-        <Input name="busca" aria-label={t("Buscar etiquetas")} placeholder={t("Buscar etiquetas")}
-          defaultValue={search} maxLength={60}/>
+        <Input
+          name="busca"
+          aria-label={t("Buscar etiquetas")}
+          placeholder={t("Buscar etiquetas")}
+          defaultValue={search}
+          maxLength={60}
+        />
+        <input type="hidden" name="tamanho" value={tamanho} />
+        <input type="hidden" name="ordem" value={ordem} />
         <Button type="submit">{t("Buscar")}</Button>
       </form>
       {error || !result.success ? (
@@ -128,13 +172,25 @@ export default async function TagsPage({ searchParams }: { searchParams: Promise
         </div>
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-3 text-sm">
-            <span>{total} {total === 1 ? t("Etiqueta") : t("etiquetas")} · {t("Página")} {pageNumber} / {pageCount}</span>
-            {pageNumber > 1 && <Link className="underline" href={pageUrl(pageNumber-1)}>{t("Anterior")}</Link>}
-            {pageNumber < pageCount && <Link className="underline" href={pageUrl(pageNumber+1)}>{t("Próxima")}</Link>}
-          </div>
-          {total === 0 ? <p>{t("Nenhuma etiqueta encontrada.")}</p> :
-            <PainelDeTags key={pageNumber+":"+search} tags={result.data.items as LinhaDeVocabulario[]} idioma={idioma} paginado />}
+          {total === 0 ? (
+            <p>{t("Nenhuma etiqueta encontrada.")}</p>
+          ) : (
+            <PainelDeTags
+              key={pageNumber + ":" + search + ":" + ordem + ":" + tamanho}
+              tags={linhas as LinhaDeVocabulario[]}
+              idioma={idioma}
+              paginado
+            />
+          )}
+          {total > 0 && (
+            <PaginacaoDeTags
+              pagina={pageNumber}
+              total={total}
+              tamanho={tamanho}
+              busca={search}
+              ordem={ordem}
+            />
+          )}
         </>
       )}
 

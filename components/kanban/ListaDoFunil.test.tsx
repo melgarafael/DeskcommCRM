@@ -52,25 +52,25 @@ describe("a Lista e a barra de filtros", () => {
   it("⭐ Responsável e Status da barra vão para o pedido da página", () => {
     montar({ owner: ANA, status: "open" });
 
-    expect(useLeadsPaginados).toHaveBeenLastCalledWith("p-1", 1, { owner: ANA, status: "open" });
+    expect(useLeadsPaginados).toHaveBeenLastCalledWith("p-1", 1, { owner: ANA, status: "open" }, 50);
   });
 
   it("\"Todos\" da barra (`any`/`all`) não vira filtro: o funil inteiro", () => {
     montar({ owner: "any", status: "all" });
 
-    expect(useLeadsPaginados).toHaveBeenLastCalledWith("p-1", 1, {});
+    expect(useLeadsPaginados).toHaveBeenLastCalledWith("p-1", 1, {}, 50);
   });
 
   it("filtro NOVO volta para a página 1 — a página 2 de antes não é a 2 de agora", async () => {
     const { rerender } = montar({});
-    await userEvent.click(screen.getByRole("button", { name: "Próxima" }));
-    expect(useLeadsPaginados).toHaveBeenLastCalledWith("p-1", 2, {});
+    await userEvent.click(screen.getByRole("button", { name: "Próxima página" }));
+    expect(useLeadsPaginados).toHaveBeenLastCalledWith("p-1", 2, {}, 50);
 
     rerender(
       <ListaDoFunil pipelineId="p-1" pipeline={FUNIL} stages={ETAPAS} filtros={{ owner: ANA }} />,
     );
 
-    expect(useLeadsPaginados).toHaveBeenLastCalledWith("p-1", 1, { owner: ANA });
+    expect(useLeadsPaginados).toHaveBeenLastCalledWith("p-1", 1, { owner: ANA }, 50);
   });
 
   it("filtro que a Lista ainda NÃO aplica é dito na tela, com o nome da barra", () => {

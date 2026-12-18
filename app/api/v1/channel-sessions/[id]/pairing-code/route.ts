@@ -57,8 +57,11 @@ export async function POST(
   // Aceite do risco (#6286): com a exigência ligada, gerar o código também só
   // acontece depois do `channel.qr_risk_accepted` gravado para esta pessoa,
   // organização, sessão e versão do texto. Desligado (padrão), nada muda.
+  // Configuração que não pôde ser lida fecha (503), nunca libera.
   const admin = createAdminClient();
   const configuracaoDoAceite = await lerConfiguracaoDoAceiteDoRiscoNoQr(admin);
+  if (!configuracaoDoAceite.lida)
+    return fail("unavailable", t("Não foi possível conferir se esta instalação exige o aceite do risco. Tente novamente em instantes."), 503, { requestId, headers });
   if (configuracaoDoAceite.exigir) {
     const aceitou = await aceiteDoRiscoRegistrado(admin, {
       organizationId: authz.org.orgId,
