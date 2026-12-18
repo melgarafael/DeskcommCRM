@@ -206,7 +206,7 @@ export function ConfiguracaoFeegow({
           ]}
         />
         <Pick
-          label={t("Profissional autorizado para marcações automáticas")}
+          label={t("Profissional que o agente pode consultar e marcar")}
           value={profissional}
           onChange={(event) => setProfissional(event.target.value)}
           placeholder={t("Selecione a unidade e teste a conexão")}
@@ -223,6 +223,9 @@ export function ConfiguracaoFeegow({
             ...profissionais.map(({ id, nome }) => ({ value: String(id), label: nome })),
           ]}
         />
+        <p className="text-sm text-muted-foreground lg:col-span-2">
+          {t("A IA só vê a agenda deste profissional. A equipe continua vendo todos.")}
+        </p>
       </div>
       <label className="flex items-start gap-3 rounded-md border p-4 text-sm">
         <input
