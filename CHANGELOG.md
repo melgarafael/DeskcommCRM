@@ -26,13 +26,19 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   SMS sabe quanto o canal custa sem abrir o painel do fornecedor. O total é da
   conta inteira, então outros números ligados à mesma conta entram na soma, e o
   cartão avisa isso. O valor já conta as partes de cada SMS longo; a contagem é
-  de mensagens. Contribuição de @edgariamaguti (#4415).
+  de mensagens. Contribuição de @edgariamaguti (#6426, a partir da #4415).
 
 - **Cobrança › Planos ganha o botão «Copiar link de cadastro» de cada plano** Ao lado de cada plano em Cobrança › Planos agora há o botão «Copiar link de cadastro»: ele copia o endereço absoluto de `/signup?plano=ID_DO_PLANO` com o id daquele plano, o mesmo link que os botões da página de vendas usam para o visitante já cair no cadastro com o plano marcado. O guia de cobrança em `docs/saas/cobranca.md` ensina o caminho com a página de vendas no domínio principal e o CRM no subdomínio.
 
+  Contribuição de @webtecnica (#6547, a partir da #6425).
+
 - **A leitura de etapas pelo MCP mostra, quando pedido, os fluxos de follow-up que cada etapa arma** A ferramenta `crm_list_stages` ganha o parâmetro opcional `incluir_fluxos`, desligado por padrão. Quando ele vem ligado, ela anexa a cada etapa o campo `fluxos`, com os fluxos de follow-up que entrar na etapa arma (id, nome e se dependem de um agente publicado), usando a mesma regra da API REST. Fluxos em rascunho ou desativados não aparecem, e quando a leitura dos fluxos falha o campo fica ausente em vez de vir vazio, para a integração distinguir "nenhum fluxo" de "não carregou". Sem o parâmetro a resposta é a de antes, e o agente que conversa com o cliente não lê os fluxos. A ferramenta continua sendo de leitura, com escopo `mcp:read`.
 
-- **O agente pode parar, sem responder, quando o cliente manda áudio** Nas configurações do agente, ligue "Parar sem responder quando o cliente mandar áudio". Ao chegar um áudio, a IA não envia mensagem nenhuma e a conversa fica para a equipe ouvir e responder. Desligada, nada muda. Crédito: @tec7alex.
+  Contribuição de @webtecnica (#6528), a partir do pedido de @TOSTES-LAB na issue #6436.
+
+- **O agente pode parar, sem responder, quando o cliente manda áudio** Nas configurações do agente, ligue "Parar sem responder quando o cliente mandar áudio". Ao chegar um áudio, a IA não envia mensagem nenhuma e a conversa fica para a equipe ouvir e responder. Desligada, nada muda.
+
+  Contribuição de @tec7alex (#6498).
 
 - **Horário do agente com janela que passa da meia-noite e horário próprio por dia da semana** O horário de funcionamento do agente agora aceita um horário próprio por dia da semana, além do par de sempre. Assim dá para atender só à noite (por exemplo, das 18h às 8h) e o fim de semana inteiro, sem gravar um horário trocado que o motor recusava.
 
@@ -40,9 +46,13 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   Na tela do agente, a aba Gatilho mostra a grade de sete dias com liga/desliga, início e fim, o aviso "termina no dia seguinte" e o atalho "Mesmo horário em todos os dias". Um aviso lembra que a janela de resposta do número (Conexões › Janela de resposta (horário local)) precisa ir de 0 a 24 para o agente responder de madrugada. Nenhuma ação é necessária na VPS.
 
+  Contribuição de @webtecnica (#6496), a partir do pedido de @mindflowai1 na issue #6313.
+
 ### Alterado
 
 - **Os editores de fluxo (follow-ups e automações) usam a versão 13 da biblioteca de canvas** Os canvas de follow-ups e de automações passam para o `@xyflow/react` 13.1. O enquadramento automático mantém a mesma folga de antes, e o fundo e os pontos do canvas seguem o tema claro ou escuro do painel. Clicar no rótulo de uma ligação continua selecionando essa ligação, mesmo com uma vizinha selecionada passando pelo mesmo trecho.
+
+  Construído sobre o #5121 (Dependabot), com a medição de @webtecnica que mostrou que nenhuma API removida estava em uso.
 
 - **Funil no celular — mais espaço para os cartões** No celular, o funil agora deixa o quadro começar mais alto: os filtros foram
   para uma gaveta aberta pelo botão «Filtros», que mostra quantos filtros estão
@@ -50,7 +60,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   as abas Quadro, Lista e Calendário ficam numa linha só, junto do nome do funil;
   e «Novo negócio» virou um botão flutuante. Em 390 px de largura o quadro ocupa
   cerca de três quartos da altura da tela. No computador, a barra de filtros e os
-  botões continuam exatamente como estavam. Contribuição de @webtecnica (#6466).
+  botões continuam exatamente como estavam. Contribuição de @webtecnica (#6542), a partir do pedido de @renatomprado na issue #6466.
 
 - **Equipe, convites, atendentes, tokens, lançamentos, LGPD e auditoria com rodapé paginado** As listas de **Equipe** (membros, convites e atendentes), **Tokens de API**,
   **Lançamentos financeiros**, **Pedidos LGPD** e **Auditoria** passam a usar o
@@ -63,7 +73,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   `GET /api/v1/financeiro/lancamentos` ganhou o modo página (`page`, `limit`,
   com `meta.total`); sem `page`, responde como antes.
 
-  Crédito: @rrfj10.
+  Contribuição de @rrfj10 (#5919).
 
 - **As listas do CRM ganham o mesmo rodapé paginado da fila de follow-ups** Contatos, empresas, pessoas, propostas, importações (e o detalhe de cada uma),
   chamadas, ouvidoria, a lista do funil, prospecção, cold call, explorador de
@@ -77,7 +87,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   o modo página (`page`, `limit`, com `meta.total`); sem `page`, respondem como
   antes.
 
-  Crédito: @rrfj10.
+  Contribuição de @rrfj10 (#5918).
 
 - **O painel da plataforma ganha o mesmo rodapé paginado das demais tabelas** No painel de quem administra a instalação, **Usuários**, **Organizações**,
   **Incidentes**, **Administradores**, **Auditoria**, **LGPD**, **Uso por empresa**
@@ -91,11 +101,11 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   recentes; ao clicar na coluna Severidade, a ordem segue a gravidade (`info`,
   `warning`, `critical`, ou o inverso), não o alfabeto.
 
-  Crédito: @rrfj10.
+  Contribuição de @rrfj10 (#5920).
 
 - **Na ficha da pessoa, o botão "Adicionar contato" aparece à vista, ao lado de "Vincular contato"** Para cadastrar o telefone ou o e-mail de uma pessoa nova, era preciso abrir "Vincular contato", buscar, e só então escolher "Criar contato". Agora a ficha da pessoa tem o botão "Adicionar contato" ao lado de "Vincular contato", para quem é atendente ou acima: ele abre direto o cadastro com telefone e e-mail, já ligado à pessoa. Nada muda nas permissões.
 
-  Contribuição de @xofrd.
+  Contribuição de @xofrd (#6400).
 
 ### Corrigido
 
@@ -105,17 +115,23 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   Na atualização, a coluna da opção nasce desligada: nada muda até alguém ligar o interruptor por serviço. Quem quiser a contagem por vaga liga a opção na aba Google de cada serviço com agenda compartilhada.
 
-  Contribuição de @webtecnica, a partir da issue #5263.
+  Contribuição de @webtecnica (#5544), a partir do relato de @sgr01011974-bit na issue #5263.
 
 - **Reconectar a conta Google volta a definir a agenda principal como destino** Depois de desconectar e reconectar a mesma conta Google, a agenda principal volta a aparecer marcada como destino dos novos compromissos — e conectar outra conta enquanto a antiga segue desconectada também volta a definir um destino. Quem já tinha a conexão saudável sem nenhuma agenda de destino passa a ver um aviso na tela de agendas Google pedindo para escolher o destino e salvar.
 
+  Contribuição de @webtecnica (#6355), a partir do relato de @ThompsonFerrari na issue #6248.
+
 - **A edição de itens da proposta não fica pela metade quando a gravação falha** Ao editar os itens de um rascunho de proposta, seja pela tela ou pelo assistente, o cabeçalho e os itens agora são gravados juntos. Se a gravação falhar no meio, a proposta continua com a revisão, o total e os itens que já tinha, e a mesma edição pode ser repetida sem precisar recarregar a página. Antes, uma falha deixava a proposta com o total novo e sem itens, e repetir a edição era recusada como se outra pessoa tivesse alterado o rascunho.
+
+  Contribuição de @webtecnica (#6475), a partir do relato de @samirhvbr na issue #6259.
 
 - **Formulário de entrada aceita clique de iOS do Google Ads (gbraid e wbraid)** O webhook de entrada de formulário passa a reconhecer os identificadores `gbraid` e `wbraid`, que o Google Ads manda nos cliques de iOS sem `gclid`. Antes, só o `gclid` era reconhecido: esses leads entravam sem atribuição ao Google e a venda não voltava para o Google Ads.
 
   Agora o clique de iOS é gravado na atribuição do contato como veio (o `gbraid` diferencia maiúsculas de minúsculas), sem converter o identificador em `gclid`; quando o formulário traz `gclid` e `gbraid`, o `gclid` continua sendo o identificador de envio e o `gbraid` também é guardado. Macro não resolvida (como `{gbraid}`) é recusada.
 
   Nenhuma ação necessária na VPS.
+
+  Contribuição de @webtecnica (#6530), a partir do pedido de @isidoropetro-ui na issue #6417.
 
 - **Leads por origem e Conversas e vendas mostram a origem que a entrada tinha na data dela** Um contato que entrou sem anúncio e, meses depois, clicou num anúncio passava a
   contar como vindo desse anúncio também no relatório do mês em que entrou. O
@@ -128,9 +144,11 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   aberto na #6421. Contatos gravados antes do registro da hora do anúncio seguem
   lidos como antes.
 
+  Contribuição de @jay23606 (#6427), a partir do relato de @LukasWyver na issue #6421.
+
 - **Follow-ups: o anexo da mensagem em inglês** Com a interface em inglês, no construtor de Follow-ups o passo de mensagem com anexo mostrava em português a prévia do arquivo, «Remover anexo», «Como o arquivo aparece no WhatsApp», as explicações de figurinha e de vídeo bolinha, os rótulos «Imagem comum» e «Vídeo comum» e o aviso de falha no envio. As dez frases passam a ter linha em `lib/i18n/traducoes/en.json` (nove de `ActionForm.tsx` e a opção «Vídeo bolinha (nota de vídeo)» de `lib/followup/vocabulario.ts`). Nada muda para quem usa o sistema em português ou espanhol.
 
-  Contribuição de @tadatrolai, a partir da issue #6501.
+  Contribuição de @tadatrolai (#6533, a partir da #6501).
 
 - **A tela de prazos do follow-up por etapa aparece em inglês** Com a interface em English, a tela **Configurações › Follow-up por etapa** seguia em português — o
   título e o subtítulo, a explicação, as mensagens de lista vazia, o rótulo de prazo, os avisos de
@@ -139,21 +157,21 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   caíam no texto em português por padrão. Agora elas têm entrada e a tela fica em inglês de ponta a
   ponta. Nada muda para quem usa o sistema em português.
 
-  Contribuição de @EnnilavanSV.
+  Contribuição de @EnnilavanSV (#6557, a partir da #6503).
 
 - **Sugestão de retomar vencida não alarma mais na Central quando o negócio já foi fechado** Quando a sugestão de retomar contato vencia, o vencimento abria um aviso na Central sem conferir se o negócio ainda estava aberto. Agora o vencimento lê o status do negócio: proposta vencida de negócio que já saiu de aberto (ganho, perdido ou transferido entre funis) é encerrada sem aviso na Central; a timeline do negócio continua registrando que a sugestão venceu. Para negócio ainda aberto, nada muda: a proposta sai do card, entra na timeline e vira item de caixa com ação nomeada.
 
-  Contribuição de @webtecnica (#6517).
+  Contribuição de @webtecnica (#6564), a partir do relato de @marcelovolei15 na issue #6517.
 
 - **Painel da plataforma: a busca de Organizações volta a filtrar** Em **Organizações**, no painel de quem administra a instalação, digitar um termo na busca fazia a lista sumir com "Erro ao carregar tenants." — e a exportação com termo também falhava. A busca volta a filtrar por nome, slug ou CNPJ, na listagem e na exportação.
 
-  Contribuição de @tadatrolai, a partir da issue #6521.
+  Contribuição de @tadatrolai (#6549, a partir da #6521).
 
 - **Turno sem resposta avisa a Central quando o caso humano não consegue abrir** Quando o agente termina o atendimento sem enviar mensagem, o sistema abre um caso para a equipe. Se essa abertura falhava, nada aparecia na tela: o cliente ficava sem resposta e ninguém era avisado.
 
   Agora, nessa situação, a Central recebe o mesmo aviso crítico que já aparecia para agentes com os casos desligados. Nenhuma ação necessária na VPS.
 
-  Relato da comunidade (#6470).
+  Contribuição de @renatomprado (#6511, a partir da #6470).
 
 - **Quem recusou o atendimento por IA continua com a equipe** O contato que respondeu "não" à pergunta do atendimento por IA no formulário de captação continua com a equipe: a conversa dele não é devolvida à IA pelo botão Devolver ao automático, ao encerrar a conversa, pelo comando do celular, pela ferramenta de integração nem pela devolução por prazo. Ao tentar devolver, a tela avisa que o contato recusou o atendimento por IA. Não é preciso fazer nada.
 
@@ -163,7 +181,11 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 - **Página da clínica Feegow em inglês** A página da clínica do Feegow e os protocolos de agendamento agora aparecem em inglês quando o idioma da interface é inglês.
 
-- **A tela de Grupos do WhatsApp aparece toda em inglês** Com a interface em English, a tela Conexões › Grupos ainda mostrava em português a chave de grupos novos, o passo a passo de conserto e o botão que libera a leitura de grupos, com seus avisos. Agora esses textos aparecem em inglês. Nada muda para quem usa o sistema em português. Contribuição de @lucaspy2215.
+  Contribuição de @sapeyasapeya-create (#6538, a partir da #6500).
+
+- **A tela de Grupos do WhatsApp aparece toda em inglês** Com a interface em English, a tela Conexões › Grupos ainda mostrava em português a chave de grupos novos, o passo a passo de conserto e o botão que libera a leitura de grupos, com seus avisos. Agora esses textos aparecem em inglês. Nada muda para quem usa o sistema em português.
+
+  Contribuição de @lucaspy2215 (#6531, a partir da #6499).
 
 - **A recusa do atendimento por IA acompanha o contato ao juntar fichas e vale quando registrada pela API** Ao juntar duas fichas de contato, se uma delas recusou o atendimento por IA ou estava em atendimento humano, a ficha que fica passa a ter a recusa e o atendimento humano. A recusa registrada pela API ou pelo MCP ao editar o contato liga o atendimento humano e retira a autorização de IA do contato. A campanha e a prospecção deixam de gravar a autorização de IA para o contato que recusou. E a integração que tenta marcar a concessão para um contato que recusou recebe a resposta com o motivo (409), em vez de um sucesso sem efeito. Não é preciso fazer nada.
 
@@ -175,7 +197,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   empresas, o resto não aparecia para filtrar — e a busca por usuários delas vinha
   vazia. Agora o seletor percorre a lista inteira antes de montar as opções.
 
-  Crédito: @rrfj10.
+  Contribuição de @rrfj10 (#5920).
 
 ## [1.154.0] — 2026-12-17
 
