@@ -937,8 +937,7 @@ function CartaoDoPonto({
       else {
         // No ponto com menu, quem escolheu "Automático" lê "Automático", e não o
         // par técnico por trás da opção (openai/whisper-1 mesmo sem chave OpenAI).
-        const escolhida = opcoesFixas?.find((o) => o.provider === provider && o.modelId === modelId);
-        toast.success(`"${t(ponto.rotulo)}" ${t("agora usa")} ${escolhida ? t(escolhida.rotulo) : modelId}`);
+        toast.success(`"${t(ponto.rotulo)}" ${t("agora usa")} ${opcaoNaTela ? t(opcaoNaTela.rotulo) : modelId}`);
       }
       await aoSalvar();
     } finally {
@@ -1048,7 +1047,10 @@ function CartaoDoPonto({
           <div>
             <Label className="text-xs">{t("Serviço")}</Label>
             <Select
-              value={`${provider}|${modelId}`}
+              // A opção de modelo livre (#4713) tem um valor só no menu, com o
+              // modelo inicial dela; o modelo gravado ou digitado mora no campo
+              // "Modelo do serviço". Sem isto, o seletor ficava vazio.
+              value={opcaoNaTela ? `${opcaoNaTela.provider}|${opcaoNaTela.modelId}` : `${provider}|${modelId}`}
               onValueChange={(v) => {
                 const [p, m] = v.split("|");
                 setProvider(p ?? "");
@@ -1062,7 +1064,7 @@ function CartaoDoPonto({
               <SelectContent>
                 {opcoesFixas.map((o) => (
                   <SelectItem key={`${o.provider}|${o.modelId}`} value={`${o.provider}|${o.modelId}`}>
-                    {o.rotulo}
+                    {t(o.rotulo)}
                   </SelectItem>
                 ))}
               </SelectContent>
