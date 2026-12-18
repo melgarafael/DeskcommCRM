@@ -62,6 +62,8 @@ export interface YampiParsedPaymentRefused {
 
 export interface YampiParsedAbandonedCart {
   cartExternalId: string;
+  /** `created_at` da Yampi; `null` quando não veio. */
+  createdAtRemote: string | null;
   customer: YampiCustomerInfo;
   checkoutUrl: string | null;
   totalCents: number;
@@ -398,6 +400,7 @@ export function parseYampiAbandonedCart(
 
   return {
     cartExternalId,
+    createdAtRemote: parseYampiDate(resource.created_at, "") || null,
     customer: extractCustomer(resource),
     checkoutUrl:
       asText(resource.checkout_url) ??

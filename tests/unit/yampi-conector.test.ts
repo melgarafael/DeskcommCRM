@@ -80,10 +80,6 @@ function makeFakeAdmin() {
           listFilters.push((r) => (r[col] ?? null) === val);
           return q;
         },
-        gte(col: string, val: unknown) {
-          listFilters.push((r) => r[col] != null && String(r[col]) >= String(val));
-          return q;
-        },
         limit: () => q,
         order: () => q,
         update(row: Row) {
