@@ -1,12 +1,14 @@
 /**
- * CERCAS dos itens 1 a 7 do parecer do mantenedor no PR #5456 (issue #5317).
+ * CERCAS dos itens 1 a 6 do parecer do mantenedor no PR #5456 (issue #5317).
+ * (O item 7, o fragmento em `.changes/`, saiu no corte da 1.158.0: o corte
+ * consome os fragmentos, e um teste que exige um deles reprova a release.)
  *
  * Este arquivo é só leitura de fonte (roda no projeto `cercas`, sem jsdom e
  * sem importar a cadeia do runtime): prova que cada conserto está no lugar
  * certo de cada arquivo. O comportamento em si (rodar as funções) mora em
  * `ficha-comportamento.test.ts` e na ponte `ficha-no-turno-da-ponte.test.ts`.
  */
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const ler = (caminho: string): string => readFileSync(caminho, "utf8");
@@ -101,18 +103,5 @@ describe("#5456 — item 6: o comentário da ponte diz a verdade", () => {
     expect(ponte).not.toContain("Ausente = o turno carrega aqui");
     expect(ponte).toContain("opção desligada neste turno — esta borda não carrega nada");
     expect(ponte).toContain("...(options?.camposDaFicha ? { camposQueAIAPreenche: options.camposDaFicha } : {})");
-  });
-});
-
-describe("#5456 — item 7: fragmento em .changes/", () => {
-  it("existe fragmento da #5317 com impacto capacidade_nova", () => {
-    expect(existsSync(".changes")).toBe(true);
-    const arquivos = readdirSync(".changes").filter((f) => f.endsWith(".md"));
-    const meu = arquivos.find((f) => f.includes("5317"));
-    expect(meu, "fragmento da #5317 em .changes/").toBeDefined();
-    const texto = ler(`.changes/${meu}`);
-    expect(texto).toContain("impacto: capacidade_nova");
-    expect(texto).toContain("secao: adicionado");
-    expect(texto).toContain("Contribuição de @webtecnica, a partir da issue #5317.");
   });
 });
