@@ -56,7 +56,7 @@ const LEAD_2 = id(12);
 const REQUEST_2 = id(13);
 
 const PESSOA: Actor = { type: "user", id: ATENDENTE, role: "manager" };
-const ASSINATURA = "public.fn_reconsentir_atendimento_automatizado(uuid,uuid,uuid,uuid,uuid,boolean)";
+const ASSINATURA = "public.fn_reconsentir_atendimento_automatizado(uuid,uuid,uuid,uuid,uuid)";
 
 const pool = new pg.Pool({
   connectionString: `postgresql://postgres:postgres@127.0.0.1:${process.env.TEST_DB_PORT ?? 54329}/postgres`,
@@ -105,10 +105,10 @@ async function recusaPeloFormulario() {
   ]);
 }
 
-async function reconsente(request: string, lead: string, org = ORG, casouPeloTelefone = true): Promise<boolean> {
+async function reconsente(request: string, lead: string, org = ORG): Promise<boolean> {
   const { rows } = await pool.query<{ ok: boolean }>(
-    `select public.fn_reconsentir_atendimento_automatizado($1, $2, $3, $4, $5, $6) as ok`,
-    [org, SOURCE, lead, CONTACT, request, casouPeloTelefone],
+    `select public.fn_reconsentir_atendimento_automatizado($1, $2, $3, $4, $5) as ok`,
+    [org, SOURCE, lead, CONTACT, request],
   );
   return rows[0]!.ok;
 }
@@ -189,9 +189,10 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await pool.query(
-    `update public.contacts set force_human = false, ai_authorized_at = null, ai_authorized_reason = null, consent = '{}'::jsonb
+    `update public.contacts set force_human = false, ai_authorized_at = null, ai_authorized_reason = null, consent = '{}'::jsonb,
+            phone_number = $3
       where organization_id = $1 and id = $2`,
-    [ORG, CONTACT],
+    [ORG, CONTACT, TELEFONE],
   );
   await pool.query(`update public.crm_leads set external_id = 'envio-sintetico-2' where id = $1`, [LEAD_2]);
   await pool.query(`update public.crm_leads set external_id = 'envio-sintetico-1' where id = $1`, [LEAD_1]);
@@ -321,11 +322,27 @@ describe("só o titular desfaz a recusa do atendimento automatizado, por um envi
     expect(await contato()).toEqual(antes);
   });
 
-  it("contato que a rota casou pelo e-mail (telefone gravado agora, igual ao do envio) não desfaz", async () => {
+  it("a recusa guarda o telefone que o contato tinha ao recusar", async () => {
     await recusaPeloFormulario();
+    expect((await contato()).consent).toMatchObject({ automated_service: { declined_phone: TELEFONE } });
+  });
+
+  it("recusou SEM telefone na ficha; o telefone entrou depois: o envio com esse telefone não desfaz", async () => {
+    await pool.query(`update public.contacts set phone_number = null where id = $1`, [CONTACT]);
+    await recusaPeloFormulario();
+    await pool.query(`update public.contacts set phone_number = $2 where id = $1`, [CONTACT, TELEFONE]);
     const antes = await contato();
     await envio(REQUEST_2, true);
-    expect(await reconsente(REQUEST_2, LEAD_2, ORG, false)).toBe(false);
+    expect(await reconsente(REQUEST_2, LEAD_2)).toBe(false);
+    expect(await contato()).toEqual(antes);
+  });
+
+  it("recusa sem o telefone gravado (as anteriores a esta versão): falha fechada", async () => {
+    await recusaPeloFormulario();
+    await pool.query(`update public.contacts set consent = consent #- '{automated_service,declined_phone}' where id = $1`, [CONTACT]);
+    const antes = await contato();
+    await envio(REQUEST_2, true);
+    expect(await reconsente(REQUEST_2, LEAD_2)).toBe(false);
     expect(await contato()).toEqual(antes);
   });
 
@@ -339,7 +356,11 @@ describe("só o titular desfaz a recusa do atendimento automatizado, por um envi
     );
     // A recusa nova pela edição do contato passa pelo merge REAL do PATCH.
     const anterior = (await contato()).consent as Record<string, unknown>;
-    const gravar = preservarRecusaDoAtendimentoAutomatizado(anterior, { ...anterior, automated_service: { granted: false } });
+    const gravar = preservarRecusaDoAtendimentoAutomatizado(
+      anterior,
+      { ...anterior, automated_service: { granted: false } },
+      TELEFONE,
+    );
     await pool.query(`update public.contacts set consent = $2::jsonb where id = $1`, [CONTACT, JSON.stringify(gravar)]);
     const antes = await contato();
     // O aceite foi assinado ANTES da recusa nova e entregue depois dela.

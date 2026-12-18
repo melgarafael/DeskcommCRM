@@ -1606,7 +1606,7 @@ describe("POST /api/v1/webhooks/in/[token] — reaceite do titular (doc 539)", (
     `);
   });
 
-  it("recusou só com e-mail; envio com o mesmo e-mail e telefone NOVO: a recusa permanece", async () => {
+  it("recusou só com e-mail; envio com o mesmo e-mail e telefone NOVO, duas vezes: a recusa permanece", async () => {
     const email = "titular.so.email+9759@example.com";
     const r1 = await POST(assinado({ nome: "Titular Só Email", email, external_id: "reaceite-9759-a", ai_service_consent: false, ...aceite }), reqCtx(TOKEN_IA));
     expect(r1.status).toBe(200);
@@ -1622,6 +1622,14 @@ describe("POST /api/v1/webhooks/in/[token] — reaceite do titular (doc 539)", (
     const depois = rows(`select phone_number, consent -> 'automated_service' as a from public.contacts where id = '${contato}'`)[0]!;
     expect(depois.phone_number, "o envio gravou o telefone novo na ficha (o caminho que a régua do telefone não vê)").toBe("+5511955559759");
     expect(depois.a).toEqual(antes.a);
+
+    // A 2ª rodada: o telefone agora É o da ficha, e o envio casa por ele. A recusa foi registrada sem telefone.
+    const r3 = await POST(
+      assinado({ nome: "Titular Só Email", email, telefone: "11955559759", external_id: "reaceite-9759-b2", ai_service_consent: true, ai_service_consent_at: new Date().toISOString(), ...aceite }),
+      reqCtx(TOKEN_IA),
+    );
+    expect(r3.status).toBe(200);
+    expect(recusaDoContato(contato).a).toEqual(antes.a);
   });
 
   it("CONTROLE — recusou com o telefone; envio novo com o MESMO telefone e o aceite: a recusa sai", async () => {

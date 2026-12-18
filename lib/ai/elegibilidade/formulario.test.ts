@@ -107,7 +107,7 @@ describe("form authorization adapter", () => {
 // Doc 539, opção A: só o titular desfaz a recusa, por um envio novo do formulário. Quem decide é o banco
 // (`fn_reconsentir_atendimento_automatizado`); aqui, que a identidade vem do servidor e que falha não retira.
 describe("o titular desfaz a própria recusa pelo formulário", () => {
-  const envio = { ...input, casouPeloTelefone: true };
+  const envio = input;
   it("manda ao banco as identidades resolvidas no servidor", async () => {
     const rpc = vi.fn().mockResolvedValue({ data: true, error: null });
     expect(await reconsentirPorFormulario({ rpc } as unknown as SupabaseClient, envio)).toBe(true);
@@ -117,13 +117,7 @@ describe("o titular desfaz a própria recusa pelo formulário", () => {
       p_lead_id: "lead",
       p_contact_id: "contact",
       p_request_id: "request",
-      p_casou_pelo_telefone: true,
     });
-  });
-  it("contato casado pelo e-mail: nem chama o banco, a recusa fica", async () => {
-    const rpc = vi.fn().mockResolvedValue({ data: true, error: null });
-    expect(await reconsentirPorFormulario({ rpc } as unknown as SupabaseClient, { ...input, casouPeloTelefone: false })).toBe(false);
-    expect(rpc).not.toHaveBeenCalled();
   });
   it.each([
     ["o banco não retirou", { data: false, error: null }],

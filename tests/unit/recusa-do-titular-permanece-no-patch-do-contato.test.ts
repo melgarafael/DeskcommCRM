@@ -161,6 +161,17 @@ describe("PATCH de contato e a recusa do atendimento automatizado", () => {
     const gravada = consent.automated_service as Record<string, unknown>;
     expect(recusouAtendimentoAutomatizado(consent)).toBe(true);
     expect(Date.parse(String(gravada.declined_at))).toBeGreaterThanOrEqual(antes);
+    // O telefone da ficha no momento da recusa: é com ele que o reaceite pelo formulário é conferido.
+    expect(gravada.declined_phone).toBe("+5585999999999");
+  });
+
+  it("recusa nova em contato SEM telefone: guarda o telefone nulo (o formulário não a desfaz)", async () => {
+    estadoAtual.consent = {};
+    estadoAtual.phone_number = null;
+
+    const consent = await patch({ consent: { automated_service: { granted: false } } });
+
+    expect(consent.automated_service).toMatchObject({ granted: false, declined_phone: null });
   });
 
   it("recusa anterior SEM hora utilizável vence a recusa nova (falha fechada)", async () => {
