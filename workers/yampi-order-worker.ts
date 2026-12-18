@@ -379,6 +379,13 @@ export async function processYampiEvent(row: EventRow): Promise<HandlerResult> {
   const referencia = referenciaDoAviso(recebidoEm, criadoEm);
 
   let semDadosPessoais = previous?.is_anonymized === true;
+  // Pedido ligado a um contato que já foi anonimizado (a cascata não chegou a
+  // esta linha): suprimido antes de procurar ou criar contato.
+  const vinculoAnonimizado =
+    !semDadosPessoais && previous?.contact_id
+      ? await contatoAnonimizadoAgora(admin, row.organization_id, previous.contact_id)
+      : false;
+  semDadosPessoais ||= vinculoAnonimizado;
   let contato: ContatoDoAviso = { id: null, anonimizado: semDadosPessoais };
   if (!semDadosPessoais) {
     contato = await resolveOrCreateYampiContact(
@@ -435,7 +442,7 @@ export async function processYampiEvent(row: EventRow): Promise<HandlerResult> {
     tracking_code: null,
     payload: {},
   };
-  const suprimir = semDadosPessoais && !previous?.contact_id ? zerado : {};
+  const suprimir = semDadosPessoais && (!previous?.contact_id || vinculoAnonimizado) ? zerado : {};
 
   let escrita: { error: { message: string } | null };
   if (!previous) {
@@ -482,7 +489,21 @@ export async function processYampiEvent(row: EventRow): Promise<HandlerResult> {
       .eq("is_anonymized", false)
       .select("id");
     escrita = { error };
-    if (!error && (gravadas ?? []).length === 0) {
+    if (
+      !error &&
+      (gravadas ?? []).length > 0 &&
+      finalContactId &&
+      (await contatoAnonimizadoAgora(admin, row.organization_id, finalContactId))
+    ) {
+      // Mesma conferência do insert: anonimizado enquanto o update gravava.
+      semDadosPessoais = true;
+      escrita = await admin
+        .from("orders")
+        .update({ ...operacional, ...zerado })
+        .eq("organization_id", row.organization_id)
+        .eq("external_provider", YAMPI_PROVIDER)
+        .eq("external_id", order.externalId);
+    } else if (!error && (gravadas ?? []).length === 0) {
       semDadosPessoais = true;
       escrita = await admin
         .from("orders")

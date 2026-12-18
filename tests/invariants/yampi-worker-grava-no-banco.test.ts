@@ -482,3 +482,49 @@ it("anonimização no instante da escrita: a atualização não devolve os campo
     { contact_id: null, customer_external_id: null, tracking_code: null, is_anonymized: true },
   ]);
 });
+
+it("pedido ainda ligado a um contato já anonimizado é suprimido antes de procurar contato", async () => {
+  const { pessoa, contato } = await pessoaComPedido(9451, "+5511944445555", "pessoa.9451@exemplo.com");
+  await anonimizar(contato);
+  // O estado que uma escrita concorrente com a cascata deixa: a linha voltou a
+  // apontar para o contato anonimizado, sem a marca.
+  await pool.query(
+    "update orders set contact_id = $2, customer_external_id = '9451', tracking_code = 'BR9451SP', is_anonymized = false where organization_id = $1 and external_provider = 'yampi' and external_id = '9451'",
+    [ORG, contato],
+  );
+  const gatilhosAntes = await gatilhosDePedido();
+  const res = await processYampiEvent(
+    await aviso(
+      "order.status.updated",
+      "yampi.order_status_updated",
+      pedidoDe(9451, pessoa, { resource: { status: { data: { alias: "shipped" } }, track_code: "BR9451SP" } }),
+    ),
+  );
+  expect(res).toMatchObject({ status: "ok", detail: "pedido_de_titular_anonimizado" });
+  expect(await fichasCom("+5511944445555", "pessoa.9451@exemplo.com")).toEqual([]);
+  expect(await gatilhosDePedido()).toBe(gatilhosAntes);
+  expect(await pedidoYampi("9451")).toEqual([SUPRIMIDO]);
+});
+
+it("anonimização durante o update que liga o contato: conferência depois da escrita suprime a linha", async () => {
+  const { pessoa, contato } = await pessoaComPedido(9551, "+5511933334444", "pessoa.9551@exemplo.com");
+  await pool.query(
+    "insert into orders (organization_id, external_id, external_provider, status, total_cents, ordered_at) values ($1, '9552', 'yampi', 'paid', 1000, now())",
+    [ORG],
+  );
+  const status = await aviso(
+    "order.status.updated",
+    "yampi.order_status_updated",
+    pedidoDe(9552, pessoa, { resource: { status: { data: { alias: "shipped" } }, track_code: "BR9552SP" } }),
+  );
+  const gatilhosAntes = await gatilhosDePedido();
+  const res = await comAnonimizacaoNoMeio(
+    contato,
+    (q) => q.table === "orders" && q.mode === "update",
+    "antes",
+    () => processYampiEvent(status),
+  );
+  expect(res).toMatchObject({ status: "ok", detail: "pedido_de_titular_anonimizado" });
+  expect(await gatilhosDePedido()).toBe(gatilhosAntes);
+  expect(await pedidoYampi("9552")).toEqual([SUPRIMIDO]);
+});
