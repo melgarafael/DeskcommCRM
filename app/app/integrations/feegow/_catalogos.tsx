@@ -20,7 +20,7 @@ export function CatalogosFeegow({ configurado }: { configurado: boolean }) {
     ["locais", t("Locais")],
     ["profissionais", t("Profissionais")],
     ["especialidades", t("Especialidades")],
-    ["procedimentos", t("Consultas particulares")],
+    ["procedimentos", t("Procedimentos (consultas particulares)")],
     ["convenios", t("Convênios e planos")],
   ] as const;
   const [categoria, setCategoria] = useState<string>("unidades");
