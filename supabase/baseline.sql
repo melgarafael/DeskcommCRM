@@ -97515,8 +97515,9 @@ notify pgrst, 'reload schema';
 -- Espelho de supabase/migrations/20261218155448_9759_titular_reconsente_pelo_formulario.sql.
 -- Recria fn_authorize_ai_form_capture (depois da 0577) e cria a função do reaceite: fica acima da VARREDURA anon.
 -- A RECUSA GUARDA O TELEFONE QUE O CONTATO TINHA AO RECUSAR (`declined_phone`).
--- Corpo da 0577 com um campo a mais no registro da recusa. É contra esse
--- telefone que o reaceite do titular pelo formulário é conferido
+-- Corpo da 0577 com o registro da recusa refeito: o telefone é o da PRIMEIRA
+-- recusa e não muda depois. É contra esse telefone que o reaceite do titular
+-- pelo formulário é conferido
 -- (`fn_reconsentir_atendimento_automatizado`, logo abaixo): recusa sem ele não
 -- é desfeita pelo formulário.
 create or replace function public.fn_authorize_ai_form_capture(
@@ -97548,10 +97549,30 @@ as $function$
     -- lado seguro, e vale mesmo num envio sem identidade estável.
     update public.contacts c
     set ai_authorized_at = null, ai_authorized_reason = null, force_human = true,
-        consent = jsonb_set(coalesce(c.consent, '{}'::jsonb), '{automated_service}',
-          coalesce(c.consent -> 'automated_service', '{}'::jsonb) ||
-            jsonb_build_object('declined_at', now(), 'source', 'formulario:' || p_source_id::text,
-            'declined_phone', c.phone_number))
+        -- (9759) `declined_phone` é da PRIMEIRA recusa e não muda depois (nem quando
+        -- era nulo ou ausente); `declined_at` só avança se a recusa anterior tinha
+        -- hora utilizável. A régua da recusa anterior é a de
+        -- `recusouAtendimentoAutomatizado` (lib/lgpd/recusa-registrada.ts).
+        consent = jsonb_set(
+          case when jsonb_typeof(c.consent) = 'object' then c.consent else '{}'::jsonb end,
+          '{automated_service}',
+          case when jsonb_typeof(c.consent -> 'automated_service') = 'object'
+               then c.consent -> 'automated_service' else '{}'::jsonb end
+          || jsonb_build_object('source', 'formulario:' || p_source_id::text)
+          || case
+               when jsonb_typeof(c.consent) is distinct from 'object'
+                 or coalesce(jsonb_typeof(c.consent -> 'automated_service'), 'null') = 'null'
+                 or (jsonb_typeof(c.consent -> 'automated_service') = 'object'
+                     and c.consent -> 'automated_service' -> 'granted' is not distinct from 'true'::jsonb
+                     and coalesce(c.consent -> 'automated_service' -> 'declined_at', 'null'::jsonb)
+                           in ('null'::jsonb, 'false'::jsonb, '0'::jsonb, '""'::jsonb))
+                 then jsonb_build_object('declined_at', now(), 'declined_phone', c.phone_number)
+               when jsonb_typeof(c.consent #> '{automated_service,declined_at}') = 'string'
+                and c.consent #>> '{automated_service,declined_at}'
+                      ~ '^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}(:?\d{2})?)$'
+                 then jsonb_build_object('declined_at', now())
+               else '{}'::jsonb
+             end)
     where c.id = p_contact_id and c.organization_id = p_organization_id
       and exists (select 1 from capture where fields -> 'ai_service_consent' = 'false'::jsonb)
     returning c.id
