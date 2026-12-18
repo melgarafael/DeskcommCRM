@@ -59,6 +59,7 @@ function makeFakeAdmin() {
       };
 
       const listFilters: Array<(r: Row) => boolean> = [];
+      let patch: Row | null = null;
       const filtradas = () =>
         tableRows().filter(
           (r) =>
@@ -80,8 +81,16 @@ function makeFakeAdmin() {
           return q;
         },
         limit: () => q,
-        then: (resolve: (v: { data: Row[]; error: null }) => void) =>
-          resolve({ data: filtradas(), error: null }),
+        order: () => q,
+        update(row: Row) {
+          patch = row;
+          return q;
+        },
+        then: (resolve: (v: { data: Row[]; error: null }) => void) => {
+          const linhas = filtradas();
+          if (patch) for (const linha of linhas) Object.assign(linha, patch);
+          resolve({ data: linhas, error: null });
+        },
         maybeSingle: async () => {
           const found = filtradas()[0] ?? null;
           return { data: found, error: null };
@@ -138,7 +147,7 @@ function makeFakeAdmin() {
             }
           }
           const id = `${table}-${tableRows().length + 1}`;
-          const saved = { id, ...row };
+          const saved = { id, ...(table === "orders" ? { is_anonymized: false } : {}), ...row };
           tableRows().push(saved);
           const result = {
             select: () => ({
