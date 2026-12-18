@@ -11,7 +11,7 @@
  *  2. Parse JSON and extract store_id.
  *  3. Resolve organization_id from tenant_integrations (NOT from body).
  *  4. Decrypt and verify HMAC SHA256 (timingSafeEqual).
- *  5. Idempotency: pointer on webhook_events_log (unique index 9742) —
+ *  5. Idempotency: pointer on webhook_events_log (unique index 9763) —
  *     `processed` inside the re-delivery window (72h) and `received` fresh
  *     (< 2min, previous delivery still in flight) ack 200 without redoing
  *     work; outside the window / stale / `error` re-opens a cycle on the SAME

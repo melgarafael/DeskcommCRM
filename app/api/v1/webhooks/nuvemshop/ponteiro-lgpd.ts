@@ -3,7 +3,7 @@
  *
  * O Nuvemshop exige 200 em até 3s e reentrega a mesma notificação por até 48h
  * — e os corpos LGPD não trazem `event_id`. Antes da
- * `uniq_webhook_events_log_nuvemshop` (migration 9742) cada reentrega inseria
+ * `uniq_webhook_events_log_nuvemshop` (migration 9763) cada reentrega inseria
  * um ponteiro novo e criava um `lgpd_requests` novo para o mesmo titular, além
  * de reemitir `lgpd.redact_received`.
  *

@@ -109,7 +109,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
 
   // Idempotent log insert. The manual pre-check avoids relying on the insert
   // failing; the partial unique index `uniq_webhook_events_log_nuvemshop`
-  // (migration 9742) is what guards the race between simultaneous deliveries.
+  // (migration 9763) is what guards the race between simultaneous deliveries.
   const { data: existing } = await admin
     .from("webhook_events_log")
     .select("id")

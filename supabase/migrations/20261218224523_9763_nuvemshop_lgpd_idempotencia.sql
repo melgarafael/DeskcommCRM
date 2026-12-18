@@ -1,5 +1,5 @@
--- 9742 — A REENTREGA DO WEBHOOK LGPD DO NUVEMSHOP CRIA PEDIDO LGPD DUPLICADO
--- manifest: **Idempotência dos webhooks LGPD do Nuvemshop (issue #6446).** Dedupe das linhas históricas de `webhook_events_log` do provedor (fica a mais antiga por `(organization_id, provider, event_type, external_id)`) e índice único parcial `uniq_webhook_events_log_nuvemshop` nessas mesmas colunas, `where provider = 'nuvemshop'` — as três rotas LGPD passam a tratar o `23505` com o contrato da cobrança (linha `processed` responde 200 sem refazer; `received`/`error` refaz o trabalho na MESMA linha). Gate: `app/api/v1/webhooks/nuvemshop/customer-redact/route.test.ts`.
+-- 9763 — A REENTREGA DO WEBHOOK LGPD DO NUVEMSHOP CRIA PEDIDO LGPD DUPLICADO
+-- manifest: **Idempotência dos webhooks LGPD do Nuvemshop (issue #6446).** Dedupe das linhas históricas de `webhook_events_log` do provedor (fica a mais antiga por `(organization_id, provider, event_type, external_id)`) e índice único parcial `uniq_webhook_events_log_nuvemshop` nessas mesmas colunas, `where provider = 'nuvemshop'` — as três rotas LGPD passam a tratar o `23505` (linha `processed` na janela de reentrega responde 200 sem refazer; linha `received` com a entrega anterior em curso responde 503; fora disso, refaz o trabalho na MESMA linha). Renumerada de 9742 (colidia com outro PR aberto). Gates: `app/api/v1/webhooks/nuvemshop/*/route.test.ts` e `tests/invariants/lgpd-webhook-nuvemshop-idempotente.test.ts`.
 --
 -- ── A causa ───────────────────────────────────────────────────────────────────
 -- O Nuvemshop exige 200 em até 3s e reentrega por até 48h — e os corpos LGPD
@@ -45,4 +45,4 @@ create unique index if not exists uniq_webhook_events_log_nuvemshop
   where provider = 'nuvemshop';
 
 comment on index uniq_webhook_events_log_nuvemshop is
-  'Idempotência dos webhooks LGPD do Nuvemshop (#6446): a reentrega é ack se a linha já está `processed`; `received`/`error` refaz o trabalho na mesma linha.';
+  'Idempotência dos webhooks LGPD do Nuvemshop (#6446): a reentrega de linha `processed` na janela é ack (200); com a entrega anterior em curso, 503; fora disso refaz o trabalho na mesma linha.';
