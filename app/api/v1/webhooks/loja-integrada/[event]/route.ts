@@ -10,9 +10,9 @@
  *     (`tenant_integrations.store_metadata->>store_id`).
  *  3. Confere o segredo do webhook em TEMPO CONSTANTE; assinatura errada é
  *     recusada com 401 e NADA é gravado.
- *  4. Registra o aviso em `webhook_events_log` (trilha) e emite o evento no
- *     `event_log` — o pedido vira linha em `orders` pelo worker, fora do
- *     ciclo da requisição.
+ *  4. Registra o aviso em `webhook_events_log` e emite no `event_log` um
+ *     evento que só aponta para essa linha — o worker lê o corpo de lá e o
+ *     pedido vira linha em `orders`, fora do ciclo da requisição.
  *
  * A Loja Integrada NÃO assina o corpo (não há HMAC como o da Nuvemshop): o
  * segredo combinado no header `x-loja-integrada-token` é o que autentica o
@@ -165,7 +165,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     headersJson[chave] = valor;
   });
 
-  const { error: erroLog } = await admin.from("webhook_events_log").insert({
+  const { data: aviso, error: erroLog } = await admin.from("webhook_events_log").insert({
     organization_id: integracao.organization_id,
     provider: PROVEDOR,
     http_method: "POST",
@@ -179,18 +179,21 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     external_id: externalId,
     status: "received",
     attempts: 0,
-  });
+  }).select("id").single();
 
-  if (erroLog) {
-    // A trilha é registro, não produto: não impede o pedido de entrar.
-    console.error("[loja_integrada.webhook] webhook_events_log insert failed", erroLog.message);
+  if (erroLog || !aviso) {
+    // A linha do aviso é a FONTE do corpo que o worker lê: sem ela o evento
+    // apontaria para o nada. 500 para a Loja Integrada reenviar.
+    return fail("internal_error", `webhook_events_log falhou: ${erroLog?.message ?? "sem id"}`, 500);
   }
 
   const { error: erroEmissao } = await admin.rpc("emit_event", {
     p_event_type: evento,
     p_entity_kind: "loja_integrada_webhook",
     p_entity_id: null,
-    p_payload: pedido,
+    // Só identificadores: o corpo fica em `webhook_events_log`, que tem
+    // retenção (lib/channels/retencao-do-arquivo.ts); o `event_log` não tem.
+    p_payload: { webhook_event_log_id: aviso.id, pedido_id: idDoRecurso },
     p_metadata: { external_id: externalId, store_id: loja },
     p_organization_id: integracao.organization_id,
   });
