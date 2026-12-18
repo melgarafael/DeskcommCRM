@@ -14,7 +14,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 - **A tela de automações ganha o gatilho "quando a faixa da nota de compra mudar"** Em Automações, a regra agora pode disparar quando a faixa da nota de chance de compra de um negócio muda — por exemplo, quando o cliente vira "quente" e a equipe quer mandar uma mensagem de WhatsApp. O evento é emitido pelo próprio cálculo da nota, uma vez por mudança de faixa (recálculo que devolve a mesma faixa não dispara), e a ação de envio resolve a origem do atendimento como nos outros gatilhos de negócio. A análise de histórico importado só anota: ela grava a nota sem disparar regra deste gatilho. A condição pela nota em regras de automação ainda não está disponível: a nota como condição vale para os fluxos de follow-up (#5355, PR #5410).
 
-  Contribuição de @webtecnica.
+  Contribuição de @webtecnica (#5412), a partir do pedido de @niluzz na issue #5354.
 
 - **A compra aprovada do Hotmart move o card aberto do comprador no funil, quando o envio chega assinado** O aviso de compra do **Hotmart** (webhook 2.0.0) passa a ser lido de verdade pela captação. Antes, ele chegava e era recusado com "Nenhum campo mapeável": nome, telefone e e-mail do comprador vêm dentro de blocos (`data.buyer`), e a captação só olhava as chaves do primeiro nível do corpo.
 
@@ -28,7 +28,11 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   O que ficou de fora: o produto não passa a falar com a API do Hotmart, não cria assinatura e não lê o endereço completo do comprador — só o país, para entender o telefone. Nenhuma fonte de webhook que já existia muda de comportamento: os formatos antigos (formulário plano, Elementor, RD Station e Respondi) continuam sendo lidos como antes, e há caso de regressão para cada um.
 
+  Contribuição de @webtecnica (#4906), a partir do pedido de @hebervalverde na issue #4901.
+
 - **Propostas: o editor mostra a margem bruta pelo custo do catálogo** No editor de proposta, abaixo do total, quem é gestor ou administrador passa a ver a margem bruta do rascunho: receita depois dos descontos de cada item, menos quantidade × custo atual do produto no catálogo, em valor e em percentual. A conta acompanha a edição na tela, antes de salvar. Item à mão e produto sem custo cadastrado ficam fora da conta e a margem aparece como parcial, dizendo quantos itens entraram; sem nenhum custo cadastrado, a tela diz isso em vez de mostrar um percentual. Sem receita depois dos descontos não há percentual. A margem não entra no documento, na prévia, no PDF nem no envio ao cliente, e quem tem papel abaixo de gestor não a vê. Quem não cadastra custo nos produtos não vê mudança além desse aviso.
+
+  Contribuição de @davidcelekli (#6597).
 
 ### Alterado
 
@@ -38,19 +42,23 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   Os modos "Tudo", "Os seus e os sem responsável" e "Só os seus" não mudam, e a tela de configuração de atendimento foi atualizada para descrever o novo comportamento. Nenhuma ação é necessária na VPS.
 
+  Contribuição de @webtecnica (#6553), a partir do pedido de @rglucchini-ai na issue #6431.
+
 - **O onboarding passa a ter etapas à esquerda e o passo à direita, com o mesmo rodapé de ações em todos os passos** O indicador de etapas do onboarding era uma linha horizontal de círculos em que o rótulo «Quem trabalha com ele» quebrava em duas linhas e empurrava o círculo 6 para fora do alinhamento; no celular ele virava só números, sem dizer em que etapa a pessoa estava. Agora, a partir de `lg`, as etapas ficam numa coluna à esquerda (círculo com número ou marca de concluída, rótulo ao lado, linha fina ligando os círculos) e o passo numa coluna de até 42 rem à direita; abaixo de `lg` aparece «Etapa N de M · rótulo» com uma barra de progresso e os círculos numa linha só. A navegação continua sendo uma única lista com `aria-label` «Etapas da configuração» e `aria-current="step"` na etapa da rota.
 
   A página inteira usa um fundo só (some o retângulo mais claro do meio) e os passos ganham um rodapé de ações comum (`OnboardingActions`): Pular ou Voltar à esquerda, a ação principal à direita; no celular os botões empilham com a largura toda, Pular ou Voltar em cima e a ação principal embaixo, perto do polegar (a ordem da tela é a mesma da tecla Tab). Os formulários usam `Field`, `FieldRow`, `CheckboxField` e `Radio`, então rótulo, campo e ajuda ficam alinhados e as caixas de marcar saem na cor da marca. No passo de treinar, provedor e chave ficam na mesma altura e «Guardar a chave» tem o tamanho dos outros botões. Nenhuma ação do servidor, redirecionamento ou regra de passo mudou.
 
-  Contribuição de @strnchn.
+  Contribuição de @strnchn (#6552).
 
 - **A tela de entrada ganha títulos em negrito, mais respiro entre os campos e erros anunciados junto do campo** Login, cadastro, recuperação de senha, troca de senha e verificação em duas etapas (a fachada `app/(public)`) continuam com o logo da instalação no centro, no mesmo tamanho de antes (até 80 px de altura e 192 px de largura), e nenhum texto novo: a primeira tela de uma instalação revendida segue mostrando só a marca dela e o formulário. O que muda é o acabamento: o bloco de logo e formulário fica centrado na altura também no celular (a altura acompanha a barra do navegador), o logo fica 40 px acima do título, os títulos passam a ter peso 700, e o espaço entre os campos aumentou (`space-y-5`, rótulo e campo em `space-y-2`). No login, as mensagens de erro do e-mail e da senha passam a ser anunciadas pelo leitor de tela junto do campo (`aria-describedby`), e a ordem de Tab (e-mail, senha, mostrar senha, entrar) não mudou.
 
-  Contribuição de @strnchn.
+  Contribuição de @strnchn (#6551).
 
 ### Corrigido
 
 - **A correção do atendimento identifica quando a IA continua sem responder** Quando um atendimento termina sem resposta, a correção automática pede uma ação explícita: responder pelas ferramentas de envio ou declarar que não há uma pergunta ou solicitação pendente. Se a IA omite ambas sem ter tentado responder antes, a falha fica visível para a equipe, mesmo quando o provedor retorna só texto. Uma resposta truncada ou uma nova tentativa barrada na correção continua sendo falha. O silêncio escolhido depois de um veto anterior preserva a regra existente e não abre caso por si só. Se alguém assume durante a correção, o turno perde a autoridade para abrir caso ou aviso.
+
+  Contribuição de @Sillybilly08 (#5762).
 
 - **A cópia dos dados que o cliente pede passa a trazer os campos personalizados dos negócios dele** Quando um cliente pede a cópia dos dados dele (LGPD art. 18 / RGPD art. 15.º), os negócios dele vinham só com título, estado e valor. Os campos personalizados do funil ficavam de fora, e é ali que muitas equipes guardam dado da pessoa, como NIF e endereço de faturação. A anonimização já apagava esses campos; agora o arquivo de dados também os entrega, no Brasil e em Portugal. A descrição do negócio continua fora do arquivo em todo país, Portugal incluso: é texto livre que pode ter sido escrito pela IA, e o sistema não registra quem o escreveu. O relatório em PDF não mostra nenhum dos dois. Nada muda para quem opera a instalação.
 
@@ -69,6 +77,8 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 - **Agente com funil excluído no escopo volta a salvar** Quando um funil marcado em "Em que negócios ele pode mexer" era excluído, o agente não salvava mais ("Um dos funis marcados não existe mais nesta organização") e a tela não mostrava o funil para desmarcar. Agora a aba "Organiza o sistema" avisa que um funil marcado foi excluído e traz o atalho "Desmarque para voltar a salvar.". Um funil **arquivado** que segue marcado também volta a aparecer na lista, com a indicação "(arquivado em Funis)", para poder ser desmarcado. Nenhuma ação é necessária na VPS.
 
 - **Avisos da configuração pronta e do país traduzidos, e o aviso de documento repetido nomeia o documento do país** Três avisos do passo "Configuração pronta" do onboarding (configuração que não pôde ser lida, nada aplicado, e configuração aplicada sem o passo registrado) apareciam em português com a tela em espanhol ou inglês; agora saem traduzidos. Em Configurações › Empresa, o nome do país no seletor passa a ser traduzido ("Otro país", "Other country", "Autre pays"), e a ajuda e o aviso de "Outro país" citam esse mesmo nome em vez de "esta opção". Ao cadastrar um contato com um documento que já pertence a outro contato, o aviso nomeia o documento do país da empresa: "documento" em "Outro país" e "NIF" em Portugal, em vez de "CPF" para todos. No Brasil o aviso não muda.
+
+  Construído sobre a configuração pronta do onboarding (#6492) e o país da empresa (#6476), de @webtecnica.
 
 - **O atalho do card sem o dado aparece desabilitado e diz qual campo falta** O atalho do card (issue #3487) só aparecia quando todos os marcadores do modelo
   de link tinham valor no negócio ou no contato. Faltando um — o `{{erp_id}}` de um
@@ -89,8 +99,9 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   sem `@`). O `tel:` com um campo próprio que, preenchido, fica curto diz "O número
   fica com menos de 8 dígitos.". Link quebrado continua não existindo: nenhum `<a href>`
   nasce sem todos os marcadores resolvidos. Funil sem
-  atalho configurado continua sem faixa nenhuma. Contribuição de @webtecnica
-  (#3487).
+  atalho configurado continua sem faixa nenhuma.
+
+  Contribuição de @webtecnica (#4738), a partir do pedido de @flaviosiq na issue #3487.
 
 ## [1.156.0] — 2026-12-18
 
