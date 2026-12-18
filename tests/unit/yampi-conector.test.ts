@@ -80,6 +80,7 @@ function makeFakeAdmin() {
           return q;
         },
         limit: () => q,
+        order: () => q,
         then: (resolve: (v: { data: Row[]; error: null }) => void) =>
           resolve({ data: filtradas(), error: null }),
         maybeSingle: async () => {

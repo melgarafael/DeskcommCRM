@@ -9,6 +9,7 @@
  *     recuperar carrinho abandonado e atualizar etapa/rastreio no WhatsApp.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { TablesInsert } from "@/lib/database.types";
 import { encontrarOuCriarContato } from "@/lib/contacts/encontrar-ou-criar";
 import type { EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
 import { moduloLigado } from "@/lib/instalacao/modulos";
@@ -56,20 +57,72 @@ function statusSemVoltar(existente: string | null, novo: YampiOrderStatus): Yamp
   return POSTO_DO_STATUS[novo] >= POSTO_DO_STATUS[atual] ? novo : atual;
 }
 
+interface FichaDoContato {
+  id: string;
+  is_merged_into: string | null;
+  is_anonymized: boolean | null;
+}
+
+const COLUNAS_DA_FICHA = "id, is_merged_into, is_anonymized";
+/** Quantas vezes seguir `is_merged_into`: a cadeia real é curta (mesmo teto de `lib/contacts/dispensar-par.ts`). */
+const SALTOS_DE_FUSAO = 5;
+
+/**
+ * A ficha VIVA do cliente da Yampi na organização. Uma ficha fundida em outra
+ * guarda o id da Yampi, mas o atendimento mora na sobrevivente: o ponteiro
+ * `is_merged_into` é seguido, sempre dentro da mesma organização. Cadeia
+ * quebrada ou longa demais devolve `null`, e a busca segue por telefone/e-mail.
+ * Falha de leitura LANÇA: o dreno reagenda o aviso em vez de criar um contato
+ * duplicado por engano.
+ */
+async function contatoPeloIdDaYampi(
+  admin: SupabaseClient,
+  organizationId: string,
+  yampiCustomerId: string,
+): Promise<FichaDoContato | null> {
+  const { data, error } = await admin
+    .from("contacts")
+    .select(COLUNAS_DA_FICHA)
+    .eq("organization_id", organizationId)
+    .eq("source", YAMPI_PROVIDER)
+    .eq("source_metadata->>yampi_customer_id", yampiCustomerId)
+    .order("is_merged_into", { ascending: true, nullsFirst: true })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw new Error(`yampi_contato_por_id: ${error.message}`);
+
+  let ficha = (data ?? null) as FichaDoContato | null;
+  for (let salto = 0; ficha?.is_merged_into && salto < SALTOS_DE_FUSAO; salto++) {
+    const { data: destino, error: erroDestino } = await admin
+      .from("contacts")
+      .select(COLUNAS_DA_FICHA)
+      .eq("organization_id", organizationId)
+      .eq("id", ficha.is_merged_into)
+      .maybeSingle();
+    if (erroDestino) throw new Error(`yampi_contato_por_id: ${erroDestino.message}`);
+    ficha = (destino ?? null) as FichaDoContato | null;
+  }
+  return ficha && !ficha.is_merged_into ? ficha : null;
+}
+
+interface ContatoDoAviso {
+  id: string | null;
+  /** O titular já foi anonimizado (LGPD): nada pessoal volta para ele. */
+  anonimizado: boolean;
+}
+
 async function resolveOrCreateYampiContact(
   admin: SupabaseClient,
   organizationId: string,
   customer: YampiCustomerInfo,
-): Promise<string | null> {
+): Promise<ContatoDoAviso> {
   if (customer.externalId) {
-    const { data: byExt } = await admin
-      .from("contacts")
-      .select("id")
-      .eq("organization_id", organizationId)
-      .eq("source", YAMPI_PROVIDER)
-      .eq("source_metadata->>yampi_customer_id", customer.externalId)
-      .maybeSingle();
-    if (byExt?.id) return byExt.id as string;
+    const ficha = await contatoPeloIdDaYampi(admin, organizationId, customer.externalId);
+    if (ficha) {
+      return ficha.is_anonymized === true
+        ? { id: null, anonimizado: true }
+        : { id: ficha.id, anonimizado: false };
+    }
   }
 
   // O resto é a régua da casa (`encontrarOuCriarContato`, a mesma da captação e
@@ -84,7 +137,31 @@ async function resolveOrCreateYampiContact(
     source: YAMPI_PROVIDER,
     sourceMetadata: customer.externalId ? { yampi_customer_id: customer.externalId } : {},
   });
-  return id;
+  return { id, anonimizado: false };
+}
+
+interface PedidoGravado {
+  contact_id: string | null;
+  status: string;
+  tracking_code: string | null;
+  is_anonymized: boolean | null;
+}
+
+/** A linha que já existe para o pedido, lida ANTES de resolver o contato. */
+async function pedidoGravado(
+  admin: SupabaseClient,
+  organizationId: string,
+  externalId: string,
+): Promise<{ pedido: PedidoGravado | null; erro?: string }> {
+  const { data, error } = await admin
+    .from("orders")
+    .select("contact_id, status, tracking_code, is_anonymized")
+    .eq("organization_id", organizationId)
+    .eq("external_provider", YAMPI_PROVIDER)
+    .eq("external_id", externalId)
+    .maybeSingle();
+  if (error) return { pedido: null, erro: error.message };
+  return { pedido: (data ?? null) as PedidoGravado | null };
 }
 
 async function emitCrmTrigger(
@@ -156,11 +233,20 @@ export async function processYampiEvent(row: EventRow): Promise<HandlerResult> {
     if (!refused) {
       return { consumer_key, status: "skipped", detail: "transacao_sem_id" };
     }
-    const contactId = await resolveOrCreateYampiContact(
-      admin,
-      row.organization_id,
-      refused.customer,
-    );
+    // Mesma régua do pedido: o titular anonimizado não ganha contato novo nem
+    // mensagem de cobrança.
+    if (refused.orderExternalId) {
+      const lido = await pedidoGravado(admin, row.organization_id, refused.orderExternalId);
+      if (lido.erro) return { consumer_key, status: "error", detail: lido.erro };
+      if (lido.pedido?.is_anonymized === true) {
+        return { consumer_key, status: "ok", detail: "pagamento_recusado_titular_anonimizado" };
+      }
+    }
+    const contato = await resolveOrCreateYampiContact(admin, row.organization_id, refused.customer);
+    if (contato.anonimizado) {
+      return { consumer_key, status: "ok", detail: "pagamento_recusado_titular_anonimizado" };
+    }
+    const contactId = contato.id;
     await emitCrmTrigger(admin, row.organization_id, "order.payment_refused", contactId, {
       provider: YAMPI_PROVIDER,
       order_id: refused.orderExternalId,
@@ -185,7 +271,11 @@ export async function processYampiEvent(row: EventRow): Promise<HandlerResult> {
     if (!cart) {
       return { consumer_key, status: "skipped", detail: "carrinho_sem_id" };
     }
-    const contactId = await resolveOrCreateYampiContact(admin, row.organization_id, cart.customer);
+    const { id: contactId } = await resolveOrCreateYampiContact(
+      admin,
+      row.organization_id,
+      cart.customer,
+    );
     await emitCrmTrigger(admin, row.organization_id, "cart.abandoned", contactId, {
       provider: YAMPI_PROVIDER,
       cart_id: cart.cartExternalId,
@@ -207,53 +297,55 @@ export async function processYampiEvent(row: EventRow): Promise<HandlerResult> {
     return { consumer_key, status: "skipped", detail: "pedido_sem_id_externo" };
   }
 
-  const contactId = await resolveOrCreateYampiContact(admin, row.organization_id, order.customer);
-
-  const { data: existing, error: readErr } = await admin
-    .from("orders")
-    .select("id, contact_id, status, tracking_code")
-    .eq("organization_id", row.organization_id)
-    .eq("external_provider", YAMPI_PROVIDER)
-    .eq("external_id", order.externalId)
-    .maybeSingle();
-
-  if (readErr) {
-    return { consumer_key, status: "error", detail: readErr.message };
+  // A linha existente é lida ANTES de resolver o contato: o pedido já
+  // anonimizado (LGPD) não pode ganhar contato novo numa reentrega.
+  const lido = await pedidoGravado(admin, row.organization_id, order.externalId);
+  if (lido.erro) {
+    return { consumer_key, status: "error", detail: lido.erro };
   }
+  const previous = lido.pedido;
 
-  const previous = (existing ?? null) as {
-    contact_id: string | null;
-    status: string;
-    tracking_code: string | null;
-  } | null;
+  const contato: ContatoDoAviso =
+    previous?.is_anonymized === true
+      ? { id: null, anonimizado: true }
+      : await resolveOrCreateYampiContact(admin, row.organization_id, order.customer);
+  const semDadosPessoais = previous?.is_anonymized === true || contato.anonimizado;
 
-  const finalContactId = contactId ?? previous?.contact_id ?? null;
+  const finalContactId = semDadosPessoais ? null : (contato.id ?? previous?.contact_id ?? null);
   const finalStatus = statusSemVoltar(previous?.status ?? null, order.status);
   const finalTrackingCode = order.trackingCode ?? previous?.tracking_code ?? null;
 
-  const { error: upsertErr } = await admin.from("orders").upsert(
-    {
-      organization_id: row.organization_id,
-      external_id: order.externalId,
-      external_provider: YAMPI_PROVIDER,
-      customer_external_id: order.customer.externalId,
-      contact_id: finalContactId,
-      status: finalStatus,
-      total_cents: order.totalCents,
-      currency: order.currency,
-      payment_method: order.paymentMethod,
-      fulfillment_status: order.fulfillmentStatus,
-      tracking_code: finalTrackingCode,
-      payload: order.payload,
-      ordered_at: order.orderedAt,
-      updated_at_remote: order.updatedAtRemote,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: CHAVE_NATURAL },
-  );
+  // Mesma régua do worker da Loja Integrada: reentrega depois da anonimização
+  // atualiza o operacional (status, total), mas sem contato, sem id do cliente
+  // e sem `payload`/`tracking_code` — o que a cascata gravou fica.
+  const linha: TablesInsert<"orders"> = {
+    organization_id: row.organization_id,
+    external_id: order.externalId,
+    external_provider: YAMPI_PROVIDER,
+    customer_external_id: semDadosPessoais ? null : order.customer.externalId,
+    contact_id: finalContactId,
+    status: finalStatus,
+    total_cents: order.totalCents,
+    currency: order.currency,
+    payment_method: order.paymentMethod,
+    fulfillment_status: order.fulfillmentStatus,
+    ordered_at: order.orderedAt,
+    updated_at_remote: order.updatedAtRemote,
+    updated_at: new Date().toISOString(),
+  };
+  if (!semDadosPessoais) {
+    linha.payload = order.payload ?? {};
+    linha.tracking_code = finalTrackingCode;
+  }
+
+  const { error: upsertErr } = await admin.from("orders").upsert(linha, { onConflict: CHAVE_NATURAL });
 
   if (upsertErr) {
     return { consumer_key, status: "error", detail: upsertErr.message };
+  }
+
+  if (semDadosPessoais) {
+    return { consumer_key, status: "ok", detail: "pedido_de_titular_anonimizado" };
   }
 
   const commonPayload: Record<string, unknown> = {

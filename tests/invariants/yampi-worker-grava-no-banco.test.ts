@@ -164,3 +164,126 @@ it("o mesmo cliente de novo não cria segundo contato; carrinho abandonado cria 
   );
   expect(ev[0].n).toBe(1);
 });
+
+/** Pedido da Yampi com outro id e outro cliente, sem mexer no `PEDIDO_PIX` dos casos acima. */
+function pedidoDe(id: number, customer: Record<string, unknown>, resto: Record<string, unknown> = {}) {
+  return {
+    ...PEDIDO_PIX,
+    ...resto,
+    resource: { ...PEDIDO_PIX.resource, id, number: String(id), customer: { data: customer }, ...(resto.resource as object) },
+  };
+}
+
+async function gatilhosDePedido(): Promise<number> {
+  const { rows } = await pool.query(
+    "select count(*)::int n from event_log where organization_id = $1 and event_type in ('order.created','order.paid','order.tracking_updated','order.payment_refused')",
+    [ORG],
+  );
+  return rows[0].n;
+}
+
+it("cliente cuja ficha foi fundida em outra: o pedido vai para a ficha sobrevivente", async () => {
+  const sobrevivente = randomUUID();
+  const fundida = randomUUID();
+  await pool.query(
+    "insert into contacts (id, organization_id, name, source) values ($1, $2, 'Sobrevivente', 'manual')",
+    [sobrevivente, ORG],
+  );
+  await pool.query(
+    "insert into contacts (id, organization_id, name, source, source_metadata, is_merged_into) values ($1, $2, 'Fundida', 'yampi', $3, $4)",
+    [fundida, ORG, { yampi_customer_id: "9001" }, sobrevivente],
+  );
+
+  const res = await processYampiEvent(
+    await aviso("order.created", "yampi.order_created", pedidoDe(9001, { id: 9001, name: "Fundida" })),
+  );
+  expect(res).toMatchObject({ status: "ok", detail: "pedido_gravado" });
+  expect(db.errors).toEqual([]);
+
+  const { rows } = await pool.query(
+    "select contact_id from orders where organization_id = $1 and external_provider = 'yampi' and external_id = '9001'",
+    [ORG],
+  );
+  expect(rows).toEqual([{ contact_id: sobrevivente }]);
+  const { rows: ev } = await pool.query(
+    "select entity_id from event_log where organization_id = $1 and event_type = 'order.created' and payload->>'order_id' = '9001'",
+    [ORG],
+  );
+  expect(ev).toEqual([{ entity_id: sobrevivente }]);
+});
+
+it("pedido anonimizado: a reentrega e o pagamento recusado não trazem contato, cliente nem rastreio de volta", async () => {
+  const titular = { id: 9101, name: "Titular", email: "titular.9101@exemplo.com", phone: { full_number: "5511955554444" } };
+  expect(
+    await processYampiEvent(await aviso("order.created", "yampi.order_created", pedidoDe(9101, titular))),
+  ).toMatchObject({ status: "ok", detail: "pedido_gravado" });
+  const { rows: fichas } = await pool.query(
+    "select id from contacts where organization_id = $1 and phone_number = '+5511955554444'",
+    [ORG],
+  );
+  expect(fichas).toHaveLength(1);
+  await pool.query("select public.fn_lgpd_cascade_redact_contact($1, $2, gen_random_uuid())", [
+    ORG,
+    fichas[0].id,
+  ]);
+  const gatilhosAntes = await gatilhosDePedido();
+
+  const reentrega = await processYampiEvent(
+    await aviso(
+      "order.status.updated",
+      "yampi.order_status_updated",
+      pedidoDe(9101, titular, {
+        event: "order.status.updated",
+        resource: { status: { data: { alias: "shipped" } }, track_code: "BR9101SP" },
+      }),
+    ),
+  );
+  expect(reentrega).toMatchObject({ status: "ok" });
+  const recusado = await processYampiEvent(
+    await aviso("transaction.payment.refused", "yampi.transaction_payment_refused", {
+      event: "transaction.payment.refused",
+      resource: {
+        id: 9102,
+        order_id: 9101,
+        amount: 197.5,
+        error_message: "Saldo insuficiente",
+        payment: { data: { alias: "credit_card" } },
+        customer: { data: titular },
+      },
+    }),
+  );
+  expect(recusado).toMatchObject({ status: "ok" });
+  expect(db.errors).toEqual([]);
+
+  const { rows: pedido } = await pool.query(
+    "select contact_id, customer_external_id, tracking_code, is_anonymized, status from orders where organization_id = $1 and external_provider = 'yampi' and external_id = '9101'",
+    [ORG],
+  );
+  expect(pedido).toEqual([
+    { contact_id: null, customer_external_id: null, tracking_code: null, is_anonymized: true, status: "shipped" },
+  ]);
+  const { rows: recriado } = await pool.query(
+    "select count(*)::int n from contacts where organization_id = $1 and (phone_number = '+5511955554444' or email = 'titular.9101@exemplo.com')",
+    [ORG],
+  );
+  expect(recriado[0].n).toBe(0);
+  expect(await gatilhosDePedido()).toBe(gatilhosAntes);
+});
+
+it("contato anonimizado achado pelo id da Yampi não é religado a pedido novo", async () => {
+  await pool.query(
+    "insert into contacts (organization_id, name, source, source_metadata, is_anonymized, anonymized_at) values ($1, 'Cliente Anonimizado', 'yampi', $2, true, now())",
+    [ORG, { yampi_customer_id: "9201" }],
+  );
+  const gatilhosAntes = await gatilhosDePedido();
+  const res = await processYampiEvent(
+    await aviso("order.created", "yampi.order_created", pedidoDe(9201, { id: 9201, name: "Titular 9201" })),
+  );
+  expect(res).toMatchObject({ status: "ok" });
+  const { rows } = await pool.query(
+    "select contact_id, customer_external_id from orders where organization_id = $1 and external_provider = 'yampi' and external_id = '9201'",
+    [ORG],
+  );
+  expect(rows).toEqual([{ contact_id: null, customer_external_id: null }]);
+  expect(await gatilhosDePedido()).toBe(gatilhosAntes);
+});
