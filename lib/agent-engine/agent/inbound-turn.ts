@@ -8227,6 +8227,10 @@ async function executarTurnoDoAgente(
             : tetoNaCorrecao
               ? 'correction_step_cap_failed'
               : 'correction_no_decision_failed';
+      // Doc 556 (18/12): a correção que só escreveu texto não abre caso, não move
+      // o lead nem chama a equipe — o "obrigado 👍" do #2938, quando o modelo não
+      // chama `finish_without_reply`. Fica visível só como aviso na Central.
+      const soAvisoNaCentral = desfechoTerminal === 'correction_no_decision_failed';
       runLog.error(`${desfechoTerminal} — sem nenhuma mensagem entregue`, {
         job_id: job?.id ?? null,
         kind: liveJob().kind,
@@ -8242,7 +8246,7 @@ async function executarTurnoDoAgente(
       // desligada a falha vira aviso na Central (abaixo); o caso para o time (e o
       // move do funil) só acontece com ela ligada e sem caso aberto.
       const haCasoAberto =
-        agentConfig?.casesEnabled === true
+        agentConfig?.casesEnabled === true && !soAvisoNaCentral
           ? await hasOpenCaseForContact(pool, tenantId, input.conversationId)
           : false;
       // O texto do caso é também o do aviso na Central (casos desligados, abaixo):
@@ -8269,7 +8273,7 @@ async function executarTurnoDoAgente(
         }[desfechoTerminal],
       });
       let aberturaDoCasoLancou = false;
-      if (agentConfig?.casesEnabled === true && !estadoDoTurno.openedCaseThisTurn && !haCasoAberto) {
+      if (agentConfig?.casesEnabled === true && !soAvisoNaCentral && !estadoDoTurno.openedCaseThisTurn && !haCasoAberto) {
         try {
           const caso = await openCase(
             pool,
@@ -8305,7 +8309,7 @@ async function executarTurnoDoAgente(
       }
       // #6470: o caso que LANÇOU (fronteira do atendimento obsoleta, erro de banco)
       // cai no mesmo aviso dos casos desligados — sem isto a equipe não fica sabendo.
-      if (agentConfig?.casesEnabled !== true || aberturaDoCasoLancou) {
+      if (agentConfig?.casesEnabled !== true || aberturaDoCasoLancou || soAvisoNaCentral) {
         // #4665: com casos desligados (o padrão) o log de erro acima era o único
         // rastro — o cliente sem resposta e ninguém na Central sabendo. O aviso
         // leva o MESMO texto do caso, no idioma da organização, e aponta para a

@@ -425,12 +425,12 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
       expect(prompts).toHaveLength(3);
       expect(prompts[1]).toContain(MARCA_DA_CORRECAO);
       expect(escolhas[1]).toEqual({ type: "auto" });
-      expect(await contarCasos(conversa)).toBe(casosLigados ? 1 : 0);
+      // Doc 556: nem com casos ligados o texto solto abre caso (o "obrigado 👍"
+      // do #2938 não move o lead nem chama a equipe); vira só aviso na Central.
+      expect(await contarCasos(conversa), "texto solto na correção abriu caso humano").toBe(0);
       const avisos = await avisosDaConversa(conversa);
-      expect(avisos).toHaveLength(casosLigados ? 0 : 1);
-      if (!casosLigados) {
-        expect(avisos[0]?.body).toContain("sem declarar uma decisão válida");
-      }
+      expect(avisos).toHaveLength(1);
+      expect(avisos[0]?.body).toContain("sem declarar uma decisão válida");
     },
   );
 
