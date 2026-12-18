@@ -143,7 +143,7 @@ export async function gravarMidiaDaConversa(
   const t = pedido.traduzir ?? ((texto: string) => texto);
   const mime = mimeParaUpload(pedido.mime, pedido.filename ?? "");
 
-  const verdict = validateOutboundMedia(mime, pedido.bytes.length);
+  const verdict = validateOutboundMedia(mime, pedido.bytes.length, pedido.filename);
   if (!verdict.ok) {
     return { ok: false, code: verdict.code, message: verdict.message };
   }

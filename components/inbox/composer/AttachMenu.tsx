@@ -16,8 +16,12 @@ interface Props {
    * entregava lista à prévia desde a v1.95.0. Receber `File[]` aqui é o que faz
    * o botão cair na MESMA `escolherArquivos` do `onDrop`, sem caminho de envio
    * paralelo: prévia, limite de tamanho e retry continuam um só.
+   *
+   * O segundo argumento carrega o pedido do menu "Documento" (#6439): o que
+   * foi escolhido por ali sai SEMPRE como documento, mesmo sendo foto ou
+   * vídeo. Fotos e vídeos, colar e arrastar continuam decidindo pelo tipo.
    */
-  onPick: (files: File[]) => void;
+  onPick: (files: File[], opcoes?: { comoDocumento?: boolean }) => void;
   onPickContact?: () => void;
   onPickProduct?: () => void;
   /**
@@ -36,11 +40,11 @@ export function AttachMenu({ disabled, onPick, onPickContact, onPickProduct, onA
   const mediaRef = useRef<HTMLInputElement | null>(null);
   const docRef = useRef<HTMLInputElement | null>(null);
 
-  const handle = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handle = (e: React.ChangeEvent<HTMLInputElement>, comoDocumento: boolean) => {
     // `Array.from` antes de esvaziar o input: `e.target.files` é uma lista VIVA,
     // e zerar o `value` logo abaixo a esvazia — a fila leria zero arquivo.
     const files = Array.from(e.target.files ?? []);
-    if (files.length) onPick(files);
+    if (files.length) onPick(files, comoDocumento ? { comoDocumento: true } : undefined);
     e.target.value = ""; // permite re-selecionar o mesmo arquivo
   };
 
@@ -134,15 +138,18 @@ export function AttachMenu({ disabled, onPick, onPickContact, onPickProduct, onA
         multiple
         accept="image/*,video/*"
         className="hidden"
-        onChange={handle}
+        onChange={(e) => handle(e, false)}
       />
+      {/* Sem `accept`: o Documento aceita QUALQUER arquivo, como no WhatsApp
+          (#6439) — fotos e vídeos inclusive, que saem por `sendFile` como
+          documento. A única recusa que sobra (executáveis/conteúdo ativo) é a
+          lista curta do servidor, em `validateOutboundMedia`. */}
       <input
         ref={docRef}
         type="file"
         multiple
-        accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.xml"
         className="hidden"
-        onChange={handle}
+        onChange={(e) => handle(e, true)}
       />
     </>
   );

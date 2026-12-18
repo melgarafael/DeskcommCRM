@@ -106,12 +106,21 @@ import { Composer, type ComposerHandle } from "./Composer";
 
 const arquivo = (nome: string) => new File(["conteudo"], nome, { type: "application/pdf" });
 
-/** Escolhe os arquivos pelo menu "+" REAL — popover, opção e input. */
-async function escolherPeloMenu(container: HTMLElement, arquivos: File[]) {
+/**
+ * Escolhe os arquivos pelo menu "+" REAL — popover, opção e input.
+ *
+ * O input de Documento não tem `accept` desde a #6439; a posição no DOM é o que
+ * separa os dois seletores (fotos/vídeos primeiro, documento depois).
+ */
+async function escolherPeloMenu(
+  container: HTMLElement,
+  arquivos: File[],
+  opcao: "Documento" | "Fotos e vídeos" = "Documento",
+) {
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: /anexar/i }));
-  await user.click(await screen.findByRole("button", { name: "Documento" }));
-  const input = container.querySelector<HTMLInputElement>('input[type="file"][accept*=".pdf"]')!;
+  await user.click(await screen.findByRole("button", { name: opcao }));
+  const input = container.querySelectorAll<HTMLInputElement>('input[type="file"]')[opcao === "Documento" ? 1 : 0]!;
   fireEvent.change(input, { target: { files: arquivos } });
 }
 
@@ -198,6 +207,82 @@ describe("o botão + entrega vários anexos na fila do compositor (#4364)", () =
     await userEvent.click(screen.getByRole("button", { name: "Enviar anexos" }));
     await waitFor(() => expect(deps.noteMutate).toHaveBeenCalledOnce());
     expect(deps.sendMutate).not.toHaveBeenCalled();
+  });
+
+  it("⭐ foto escolhida pelo Documento sai como documento, mesmo o MIME sendo de imagem", async () => {
+    deps.uploadMutateAsync.mockResolvedValue({
+      storage_path: "conv-1/out-foto.jpg",
+      media_filename: "foto.jpg",
+      media_mime: "image/jpeg",
+      media_size_bytes: 3,
+      kind: "image",
+    });
+    const { container } = renderComposer();
+    const foto = new File(["abc"], "foto.jpg", { type: "image/jpeg" });
+
+    await escolherPeloMenu(container, [foto]);
+    await userEvent.click(screen.getByRole("button", { name: "Enviar anexos" }));
+    await waitFor(() => expect(deps.sendMutate).toHaveBeenCalledTimes(1));
+
+    const enviado = deps.sendMutate.mock.calls[0]![0] as Record<string, unknown>;
+    expect(enviado).toMatchObject({
+      type: "document",
+      como_documento: true,
+      media_storage_path: "conv-1/out-foto.jpg",
+      media_filename: "foto.jpg",
+      media_mime: "image/jpeg",
+    });
+    // O arquivo original sobe byte a byte — o caminho de documento não converte.
+    const subido = deps.uploadMutateAsync.mock.calls[0]![0] as { file: File };
+    expect(subido.file.name).toBe("foto.jpg");
+    expect(subido.file.type).toBe("image/jpeg");
+  });
+
+  it.each([
+    ["contrato.odt", "application/vnd.oasis.opendocument.text"],
+    ["pacote.rar", "application/vnd.rar"],
+    ["foto.heic", "application/octet-stream"],
+    ["dados.json", "application/json"],
+  ])("arquivo fora da lista antiga (%s) pelo Documento sai como documento", async (nome, mime) => {
+    deps.uploadMutateAsync.mockResolvedValue({
+      storage_path: `conv-1/out-${nome}`,
+      media_filename: nome,
+      media_mime: mime,
+      media_size_bytes: 9,
+      kind: "document",
+    });
+    const { container } = renderComposer();
+    const arquivoFora = new File(["conteudo"], nome, { type: mime });
+
+    await escolherPeloMenu(container, [arquivoFora]);
+    expect(screen.getByTestId("previa-arquivo")).toHaveTextContent(nome);
+    await userEvent.click(screen.getByRole("button", { name: "Enviar anexos" }));
+    await waitFor(() => expect(deps.sendMutate).toHaveBeenCalledTimes(1));
+
+    expect(deps.sendMutate.mock.calls[0]![0]).toMatchObject({
+      type: "document",
+      como_documento: true,
+      media_filename: nome,
+    });
+  });
+
+  it("CONTROLE: Fotos e vídeos continua decidindo pelo tipo do MIME (foto sai como imagem)", async () => {
+    deps.uploadMutateAsync.mockResolvedValue({
+      storage_path: "conv-1/out-foto.jpg",
+      media_filename: "foto.jpg",
+      media_mime: "image/jpeg",
+      media_size_bytes: 3,
+      kind: "image",
+    });
+    const { container } = renderComposer();
+
+    await escolherPeloMenu(container, [new File(["abc"], "foto.jpg", { type: "image/jpeg" })], "Fotos e vídeos");
+    await userEvent.click(screen.getByRole("button", { name: "Enviar anexos" }));
+    await waitFor(() => expect(deps.sendMutate).toHaveBeenCalledTimes(1));
+
+    const enviado = deps.sendMutate.mock.calls[0]![0] as Record<string, unknown>;
+    expect(enviado).toMatchObject({ type: "image" });
+    expect(enviado).not.toHaveProperty("como_documento");
   });
 
 });
