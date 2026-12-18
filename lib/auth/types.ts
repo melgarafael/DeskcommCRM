@@ -110,11 +110,14 @@ export function rotuloDoPapel(papel: string): string {
  * array com array. Um modo a mais aqui passa a valer nos dois lugares sem
  * ninguém sincronizar nada.
  *
- * `own_and_sector` (#4022) é o único que olha para o SETOR: o atendente vê as
- * conversas cujo `sector_id` é de um setor em que ele está vinculado, inclusive
- * as que estão com um colega do setor. Quem o aplica é `conversations_select`
- * (via `fn_conversation_sector_scope`, migration 9214); nos LEADS o mesmo valor
- * cai no `else` de `fn_can_view_lead`, isto é, negócio continua só os seus.
+ * `own_and_sector` (#4022, #6431) é o único que olha para o SETOR: o atendente
+ * vê as conversas cujo `sector_id` é de um setor em que ele está vinculado,
+ * inclusive as que estão com um colega do setor — e os negócios cujo DONO está
+ * num setor em comum com o dele. Quem o aplica às conversas é
+ * `conversations_select` (via `fn_conversation_sector_scope`, migration 9214);
+ * nos negócios, `crm_leads_select` e as filhas usam `fn_lead_sector_scope`
+ * (migration 9750), e a escrita (`fn_can_view_lead`) segue a mesma régua.
+ * Negócio sem dono continua só para gestor/admin.
  */
 export const VISIBILITY_MODES = ["all", "own_and_unassigned", "own", "own_and_sector"] as const;
 export type VisibilityMode = (typeof VISIBILITY_MODES)[number];
