@@ -1069,7 +1069,13 @@ export async function patchContactHandler(
         ),
       );
     }
-    patch.consent = preservarRecusaDoAtendimentoAutomatizado(anterior, { ...anterior, ...input.consent });
+    // A recusa nova guarda o telefone da ficha (o que fica depois deste PATCH): é com ele que o reaceite é conferido.
+    const telefoneDaFicha = "phone_number" in patch ? patch.phone_number : (existing as { phone_number?: unknown }).phone_number;
+    patch.consent = preservarRecusaDoAtendimentoAutomatizado(
+      anterior,
+      { ...anterior, ...input.consent },
+      typeof telefoneDaFicha === "string" ? telefoneDaFicha : null,
+    );
     // A recusa marcada pela edição do contato tem o efeito da recusa pelo formulário: liga a trava
     // de atendimento humano e retira a autorização de IA. Sem recusa no que vai ser gravado, nada entra.
     Object.assign(patch, efeitoDaRecusaDoAtendimentoAutomatizado(patch.consent));

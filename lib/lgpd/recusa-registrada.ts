@@ -59,9 +59,9 @@ export function recusouAtendimentoAutomatizado(consent: unknown): boolean {
  *
  * - havendo recusa no consentimento ANTERIOR e nenhuma recusa NOVA no que veio, `automated_service` sai como estava;
  * - a recusa NOVA (o que veio é recusa e difere do registro anterior) é gravada com `declined_at` = agora, a hora do
- *   SERVIDOR, nunca a de quem mandou: é contra essa hora que o reaceite do titular pelo formulário
- *   (`fn_reconsentir_atendimento_automatizado`) é comparado, e uma recusa nova com a data velha perderia para um
- *   aceite assinado antes dela;
+ *   SERVIDOR, nunca a de quem mandou, e com `declined_phone` = o telefone da ficha nesse momento: são esses dois que
+ *   o reaceite do titular pelo formulário (`fn_reconsentir_atendimento_automatizado`) confere. Uma recusa nova com a
+ *   data velha perderia para um aceite assinado antes dela; sem o telefone, o formulário não a desfaz;
  * - com as duas, vence a de `declined_at` mais nova, e a anterior sem hora utilizável vence sempre (falha fechada: o
  *   formulário não desfaz recusa sem hora).
  *
@@ -83,6 +83,7 @@ function horaDaRecusa(finalidade: unknown): number | null {
 export function preservarRecusaDoAtendimentoAutomatizado<T extends Record<string, unknown>>(
   anterior: unknown,
   novo: T,
+  telefoneDaFicha: string | null = null,
   agora: Date = new Date(),
 ): T {
   const recusaAnterior = recusouAtendimentoAutomatizado(anterior)
@@ -94,6 +95,7 @@ export function preservarRecusaDoAtendimentoAutomatizado<T extends Record<string
       ? {
           ...(veio && typeof veio === "object" && !Array.isArray(veio) ? veio : { granted: false }),
           declined_at: agora.toISOString(),
+          declined_phone: telefoneDaFicha,
         }
       : undefined;
   if (recusaAnterior === undefined && recusaNova === undefined) return novo;

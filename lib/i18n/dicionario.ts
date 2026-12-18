@@ -1079,8 +1079,8 @@ export const DICIONARIO: Traducoes = {
   "Enviar LeadSubmitted por clique CTWA à Meta": {
     es: "Enviar LeadSubmitted a Meta por clic CTWA",
   },
-  "Depois de uma recusa, só o próprio cliente a desfaz: um envio novo com ai_service_consent: true, o mesmo telefone do contato e ai_service_consent_at (data e hora do aceite, com fuso, posterior à recusa). Isso garante que o envio fala do mesmo número; não garante que quem preencheu o formulário é o dono do número.": {
-    es: "Después de un rechazo, solo el propio cliente lo deshace: un envío nuevo con ai_service_consent: true, el mismo teléfono del contacto y ai_service_consent_at (fecha y hora de la aceptación, con zona horaria, posterior al rechazo). Esto garantiza que el envío habla del mismo número; no garantiza que quien llenó el formulario sea el dueño del número.",
+  "O reaceite pelo formulário só vale para quem recusou já tendo este telefone cadastrado. Depois de uma recusa, só o próprio cliente a desfaz: um envio novo com ai_service_consent: true, o mesmo telefone que o contato tinha ao recusar e ai_service_consent_at (data e hora do aceite, com fuso, posterior à recusa). Isso garante que o envio fala do mesmo número; não garante que quem preencheu o formulário é o dono do número.": {
+    es: "La nueva aceptación por el formulario solo vale para quien rechazó teniendo ya este teléfono registrado. Después de un rechazo, solo el propio cliente lo deshace: un envío nuevo con ai_service_consent: true, el mismo teléfono que el contacto tenía al rechazar y ai_service_consent_at (fecha y hora de la aceptación, con zona horaria, posterior al rechazo). Esto garantiza que el envío habla del mismo número; no garantiza que quien llenó el formulario sea el dueño del número.",
   },
   "Quando alguém clicar em um anúncio Click-to-WhatsApp e efetivamente enviar uma mensagem, o sistema poderá registrar um LeadSubmitted na Meta. Apenas abrir a conversa não gera conversão.":
     {

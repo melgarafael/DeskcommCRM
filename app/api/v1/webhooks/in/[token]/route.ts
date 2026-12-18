@@ -922,9 +922,6 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
   // Nasceu neste request? O INSERT já grava o consentimento com a forma certa;
   // a reconciliação abaixo existe só para quem JÁ era contato.
   let contatoNasceuAqui = false;
-  // Casou pelo telefone que o contato JÁ tinha? Só nesse caso o envio pode desfazer a recusa do atendimento
-  // automatizado (doc 539): casado pelo e-mail, o telefone do envio é gravado agora e não prova nada.
-  let casouPeloTelefone = false;
 
   /** O que os dois caminhos (telefone e e-mail) devolvem — um tipo só. */
   type ContatoAchado = { data: { id: string; name: string | null } | null };
@@ -1073,7 +1070,6 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     if (existing) {
       contactId = existing.id as string;
       existingContactName = existing.name as string | null;
-      casouPeloTelefone = true;
       // Achado pelo TELEFONE: ele é o identificador e manda. O e-mail do envio
       // só completa a ficha se ela não tiver nenhum — e nunca troca o que já
       // existe.
@@ -1101,7 +1097,6 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
           if (winnerByPhone) {
             contactId = winnerByPhone.id as string;
             existingContactName = winnerByPhone.name as string | null;
-            casouPeloTelefone = true;
             if (mapped.email) await completarDoEnvio(contactId, "email", mapped.email);
           } else {
             const byEmail = selectActiveByEmail();
@@ -1658,7 +1653,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     };
     // Só o titular desfaz a recusa do atendimento automatizado (doc 539, opção A): um envio novo em que
     // ele aceita retira a recusa. Vem ANTES da autorização, que não concede a quem tem recusa registrada.
-    const reconsentiu = sourceSecret !== null && await reconsentirPorFormulario(admin, { ...envio, casouPeloTelefone });
+    const reconsentiu = sourceSecret !== null && await reconsentirPorFormulario(admin, envio);
     if (reconsentiu) {
       await audit({
         action: "lgpd.consent_changed",

@@ -17310,7 +17310,6 @@ export type Database = {
       };
       fn_reconsentir_atendimento_automatizado: {
         Args: {
-          p_casou_pelo_telefone: boolean;
           p_contact_id: string;
           p_lead_id: string;
           p_organization_id: string;
