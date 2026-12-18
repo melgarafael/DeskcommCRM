@@ -489,7 +489,6 @@ export function LgpdExportPdf({ data, unsignedWarning }: Props): React.ReactElem
                   {l.title ?? "(sem título)"} · {l.status} ·{" "}
                   {fmtMoney(l.value_cents, l.currency)}
                 </Text>
-                {l.description ? <Text>{l.description.slice(0, 280)}</Text> : null}
                 <Text style={styles.small}>Criado em {fmtDate(l.created_at)}</Text>
               </View>
             ))}

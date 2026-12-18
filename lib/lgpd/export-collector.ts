@@ -158,11 +158,13 @@ export interface LeadRow {
   stage_id: string;
   title: string | null;
   /**
-   * A descrição e os campos personalizados do negócio (#6578): a anonimização
-   * os apaga (`fn_lgpd_cascade_redact_contact`, passo 5) — é onde o operador
-   * guarda NIF, morada de faturação e observação sobre a pessoa —, então saem
-   * na cópia dele. `lost_reason` não entra: é a avaliação da equipe sobre a
-   * venda, e a cascata não a trata como dado dele.
+   * Os campos personalizados do negócio (#6578): a anonimização os apaga
+   * (`fn_lgpd_cascade_redact_contact`, passo 5) e é ali que o operador guarda
+   * NIF e morada de faturação, então saem na cópia dele (só no `data.json`). A
+   * descrição é texto livre da equipe ou da IA e pode citar outra pessoa: segue
+   * `NOTAS_SOBRE_O_TITULAR` (`lib/lgpd/copia-do-titular.ts`), e o PDF não a
+   * imprime. `lost_reason` não entra: é a avaliação da equipe sobre a venda, e
+   * a cascata não a trata como dado dele.
    */
   description: string | null;
   custom_fields: Record<string, unknown>;

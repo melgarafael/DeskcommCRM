@@ -5,14 +5,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 
 /**
- * A DESCRIÇÃO E OS CAMPOS PERSONALIZADOS DO NEGÓCIO SAEM NA CÓPIA DO TITULAR (issue #6578).
+ * OS CAMPOS PERSONALIZADOS DO NEGÓCIO SAEM NA CÓPIA DO TITULAR; A DESCRIÇÃO
+ * SEGUE A RÉGUA DAS NOTAS (issue #6578).
  *
  * O passo 5 de `fn_lgpd_cascade_redact_contact` apaga `crm_leads.description` e
- * `crm_leads.custom_fields` ao anonimizar — trata os dois como dado pessoal, e é
- * ali que operadores guardam NIF, morada de faturação e observações sobre a
- * pessoa. O coletor pedia ao banco só `title, status, valor`, e a cópia do
- * titular não os trazia. Pela regra de `lgpd-exporta-o-que-redige.test.ts`, o
- * que se apaga a pedido do titular é o que se entrega a pedido dele.
+ * `crm_leads.custom_fields` ao anonimizar. Os campos personalizados são onde
+ * operadores guardam NIF e morada de faturação: saem no `data.json`, nos dois
+ * países. A descrição é TEXTO LIVRE da equipe ou da IA (`crm_create_lead`) e
+ * pode citar outra pessoa; "a cascata apaga, então sai" não vale para ela, como
+ * não vale para as notas. Ela segue `NOTAS_SOBRE_O_TITULAR` (doc 110, 3A):
+ * Portugal recebe, o Brasil não. E o PDF não a imprime em país nenhum — campo
+ * que o PDF imprime não pode ser tirado do arquivo (`copia-do-titular.ts`).
  *
  * O banco falso devolve só as colunas pedidas no `select` (#5962): sem as duas
  * no `select`, a linha chega sem elas e este teste reprova.
@@ -79,8 +82,8 @@ async function textoDoPdf(bytes: Uint8Array | Buffer): Promise<string> {
   }
 }
 
-describe("LGPD: o negócio do titular sai com a descrição e os campos personalizados (#6578)", () => {
-  it("o coletor pede as duas colunas e o data.json do titular as leva", async () => {
+describe("LGPD: o negócio do titular — campos personalizados no arquivo, descrição pela régua das notas (#6578)", () => {
+  it("o coletor pede as duas colunas e o data.json leva os campos personalizados nos dois países", async () => {
     const payload = await collectExportData(request);
     expect(payload.leads).toEqual([
       expect.objectContaining({ id: "negocio-a", description: DESCRICAO, custom_fields: CAMPOS }),
@@ -89,17 +92,28 @@ describe("LGPD: o negócio do titular sai com a descrição e os campos personal
     expect(payload.leads[0]).not.toHaveProperty("lost_reason");
 
     for (const pais of ["BR", "PT"]) {
-      expect(copiaDoTitular(payload, pais).leads).toEqual([
-        expect.objectContaining({ description: DESCRICAO, custom_fields: CAMPOS }),
+      expect(copiaDoTitular(payload, pais).leads, pais).toEqual([
+        expect.objectContaining({ title: "Compra do João", custom_fields: CAMPOS }),
       ]);
     }
   });
 
-  it("o PDF imprime a descrição do negócio e continua nomeando o controlador", async () => {
+  it("a descrição segue a régua das notas: Portugal recebe, o Brasil (e país sem decisão) não", async () => {
+    const payload = await collectExportData(request);
+    expect(copiaDoTitular(payload, "PT").leads).toEqual([expect.objectContaining({ description: DESCRICAO })]);
+    for (const pais of ["BR", "XI"]) {
+      const [negocio] = copiaDoTitular(payload, pais).leads as Array<Record<string, unknown>>;
+      expect(negocio, pais).not.toHaveProperty("description");
+      expect(JSON.stringify(copiaDoTitular(payload, pais)), pais).not.toContain(DESCRICAO);
+    }
+  });
+
+  it("o PDF não imprime a descrição e continua nomeando o controlador", async () => {
     const payload = await collectExportData(request);
     const texto = await textoDoPdf(await renderLgpdPdf(payload));
     expect(texto).toContain("Compra do João");
-    expect(texto).toContain(DESCRICAO);
+    // Controle de sonda: um trecho curto da descrição, que o corte de linha do PDF não parte.
+    expect(texto).not.toContain("Rua das Flores");
     expect(texto).toContain("Controladora Real LDA");
   }, 30_000);
 });
