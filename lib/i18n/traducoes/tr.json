@@ -11735,5 +11735,8 @@
   "Parar sem responder quando o cliente mandar áudio": "Müşteri ses gönderdiğinde yanıt vermeden dur",
   "Ao chegar um áudio, o agente não envia nenhuma mensagem e a conversa fica para a equipe. Para a IA voltar, clique em Devolver ao automático.": "Ses geldiğinde temsilci hiçbir mesaj göndermez ve görüşme ekibe kalır. Yapay zekayı geri getirmek için Otomatiğe geri ver’e tıklayın.",
   "O cliente mandou um áudio. A IA parou sem responder.": "Müşteri ses gönderdi. Yapay zeka yanıt vermeden durdu.",
-  "O agente está configurado para não responder quando chega áudio": "Temsilci, ses geldiğinde yanıt vermeyecek şekilde ayarlanmış"
+  "O agente está configurado para não responder quando chega áudio": "Temsilci, ses geldiğinde yanıt vermeyecek şekilde ayarlanmış",
+  "(arquivado em Funis)": "(Huniler'de arşivlendi)",
+  "Um funil marcado aqui foi excluído e impede salvar o assistente.": "Burada işaretlenen bir huni silindi ve asistanın kaydedilmesini engelliyor.",
+  "Funis marcados aqui foram excluídos e impedem salvar o assistente.": "Burada işaretlenen huniler silindi ve asistanın kaydedilmesini engelliyor."
 }

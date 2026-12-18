@@ -196,6 +196,8 @@ type Props = (EditProps | CreateProps) & {
    * para dizer algo importante.
    */
   funis?: FunilDaResposta[];
+  /** Funis ARQUIVADOS que seguem marcados no agente (#6594) — ver `FunisDoAgente`. */
+  funisArquivadosMarcados?: FunilDaResposta[];
   /** Quanto de cada funil o assistente sabe percorrer (spec 17 passo 4). */
   cobertura?: CoberturaPorFunil;
   /**
@@ -1358,6 +1360,7 @@ export function AgentForm(props: Props) {
           ) : null}
           <FunisDoAgente
             funis={funis}
+            arquivados={props.funisArquivadosMarcados}
             cobertura={props.cobertura}
             numeros={numerosDoAgente(
               [form.channel_session_id, ...(props.numerosDoRoteador ?? [])],

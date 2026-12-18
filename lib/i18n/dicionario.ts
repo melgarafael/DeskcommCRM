@@ -18287,6 +18287,10 @@ export const DICIONARIO: Traducoes = {
   "Um material marcado aqui foi arquivado no acervo — o agente não lê mais ele.": { es: "Un material marcado aquí fue archivado en el acervo — el agente ya no lo lee." },
   "Materiais marcados aqui foram arquivados no acervo — o agente não lê mais eles.": { es: "Materiales marcados aquí fueron archivados en el acervo — el agente ya no los lee." },
   "Desmarque para voltar a salvar.": { es: "Desmárcalo para volver a guardar." },
+  // Funil marcado no agente que saiu da lista (#6594).
+  "(arquivado em Funis)": { es: "(archivado en Embudos)" },
+  "Um funil marcado aqui foi excluído e impede salvar o assistente.": { es: "Un embudo marcado aquí fue eliminado e impide guardar el asistente." },
+  "Funis marcados aqui foram excluídos e impedem salvar o assistente.": { es: "Embudos marcados aquí fueron eliminados e impiden guardar el asistente." },
   // ── Erros do acervo de conhecimento que CHEGAM À TELA ──────────────────────
   // Eles saem de `lib/ai/rag/extractors/csv.ts` e de `lib/ai/rag/ingest/documento.ts`
   // e são renderizados por `t(err.message)` na rota de upload. O gate de espanhol
