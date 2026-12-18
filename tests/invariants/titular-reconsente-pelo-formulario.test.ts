@@ -32,7 +32,11 @@ import { pgComoSupabase } from "../pg-como-supabase";
 vi.mock("@/lib/audit", () => ({ audit: vi.fn().mockResolvedValue(undefined) }));
 
 import { devolverAtendimentoAoAgente } from "@/lib/escalacao/retomada";
-import { RECUSA_DO_ATENDIMENTO_AUTOMATIZADO, recusouAtendimentoAutomatizado } from "@/lib/lgpd/recusa-registrada";
+import {
+  RECUSA_DO_ATENDIMENTO_AUTOMATIZADO,
+  preservarRecusaDoAtendimentoAutomatizado,
+  recusouAtendimentoAutomatizado,
+} from "@/lib/lgpd/recusa-registrada";
 import type { Actor } from "@/lib/api/handlers/types";
 
 const id = (n: number) => `97590001-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -52,7 +56,7 @@ const LEAD_2 = id(12);
 const REQUEST_2 = id(13);
 
 const PESSOA: Actor = { type: "user", id: ATENDENTE, role: "manager" };
-const ASSINATURA = "public.fn_reconsentir_atendimento_automatizado(uuid,uuid,uuid,uuid,uuid)";
+const ASSINATURA = "public.fn_reconsentir_atendimento_automatizado(uuid,uuid,uuid,uuid,uuid,boolean)";
 
 const pool = new pg.Pool({
   connectionString: `postgresql://postgres:postgres@127.0.0.1:${process.env.TEST_DB_PORT ?? 54329}/postgres`,
@@ -101,10 +105,10 @@ async function recusaPeloFormulario() {
   ]);
 }
 
-async function reconsente(request: string, lead: string, org = ORG): Promise<boolean> {
+async function reconsente(request: string, lead: string, org = ORG, casouPeloTelefone = true): Promise<boolean> {
   const { rows } = await pool.query<{ ok: boolean }>(
-    `select public.fn_reconsentir_atendimento_automatizado($1, $2, $3, $4, $5) as ok`,
-    [org, SOURCE, lead, CONTACT, request],
+    `select public.fn_reconsentir_atendimento_automatizado($1, $2, $3, $4, $5, $6) as ok`,
+    [org, SOURCE, lead, CONTACT, request, casouPeloTelefone],
   );
   return rows[0]!.ok;
 }
@@ -315,6 +319,45 @@ describe("só o titular desfaz a recusa do atendimento automatizado, por um envi
     await envio(REQUEST_2, true, { aceiteEm: "now() - interval '3 minutes'" });
     expect(await reconsente(REQUEST_2, LEAD_2)).toBe(false);
     expect(await contato()).toEqual(antes);
+  });
+
+  it("contato que a rota casou pelo e-mail (telefone gravado agora, igual ao do envio) não desfaz", async () => {
+    await recusaPeloFormulario();
+    const antes = await contato();
+    await envio(REQUEST_2, true);
+    expect(await reconsente(REQUEST_2, LEAD_2, ORG, false)).toBe(false);
+    expect(await contato()).toEqual(antes);
+  });
+
+  it("recusa antiga → aceite assinado → recusa NOVA pela ficha → entrega do envio: a recusa permanece", async () => {
+    await recusaPeloFormulario();
+    await pool.query(
+      `update public.contacts
+          set consent = jsonb_set(consent, '{automated_service,declined_at}', to_jsonb(now() - interval '4 minutes'))
+        where id = $1`,
+      [CONTACT],
+    );
+    // A recusa nova pela edição do contato passa pelo merge REAL do PATCH.
+    const anterior = (await contato()).consent as Record<string, unknown>;
+    const gravar = preservarRecusaDoAtendimentoAutomatizado(anterior, { ...anterior, automated_service: { granted: false } });
+    await pool.query(`update public.contacts set consent = $2::jsonb where id = $1`, [CONTACT, JSON.stringify(gravar)]);
+    const antes = await contato();
+    // O aceite foi assinado ANTES da recusa nova e entregue depois dela.
+    await envio(REQUEST_2, true, { aceiteEm: "now() - interval '2 minutes'" });
+    expect(await reconsente(REQUEST_2, LEAD_2)).toBe(false);
+    expect(await contato()).toEqual(antes);
+  });
+
+  it("controle do anterior — sem a recusa nova, o mesmo aceite assinado desfaz a recusa antiga", async () => {
+    await recusaPeloFormulario();
+    await pool.query(
+      `update public.contacts
+          set consent = jsonb_set(consent, '{automated_service,declined_at}', to_jsonb(now() - interval '4 minutes'))
+        where id = $1`,
+      [CONTACT],
+    );
+    await envio(REQUEST_2, true, { aceiteEm: "now() - interval '2 minutes'" });
+    expect(await reconsente(REQUEST_2, LEAD_2)).toBe(true);
   });
 
   it("controle — sem recusa, o envio que aceita não escreve nada aqui", async () => {

@@ -142,23 +142,43 @@ describe("PATCH de contato e a recusa do atendimento automatizado", () => {
     expect(gravado).toBeNull();
   });
 
-  it.each([
-    ["a mesma recusa", RECUSA],
-    ["objeto vazio", {}],
-    ["granted: false", { granted: false }],
-  ])("reenviar a recusa (%s) passa, e o registro fica como estava", async (_nome, valor) => {
-    const consent = await patch({ consent: { automated_service: valor } });
+  it("reenviar a MESMA recusa passa, e o registro fica como estava", async () => {
+    const consent = await patch({ consent: { automated_service: RECUSA } });
 
     expect(consent.automated_service).toEqual(RECUSA);
+  });
+
+  // Doc 539: o reaceite do titular pelo formulário é comparado com `declined_at`. A recusa NOVA que devolvesse o
+  // registro anterior ficaria com a data velha, e um aceite assinado antes dela venceria.
+  it.each([
+    ["objeto vazio", {}],
+    ["granted: false", { granted: false }],
+    ["com data mandada pelo cliente", { granted: false, declined_at: "2020-01-01T00:00:00.000Z" }],
+  ])("recusa NOVA (%s) em quem já recusou: grava a hora do servidor, a mais nova", async (_nome, valor) => {
+    const antes = Date.now();
+    const consent = await patch({ consent: { automated_service: valor } });
+
+    const gravada = consent.automated_service as Record<string, unknown>;
     expect(recusouAtendimentoAutomatizado(consent)).toBe(true);
+    expect(Date.parse(String(gravada.declined_at))).toBeGreaterThanOrEqual(antes);
+  });
+
+  it("recusa anterior SEM hora utilizável vence a recusa nova (falha fechada)", async () => {
+    estadoAtual.consent = { automated_service: { granted: false } };
+
+    const consent = await patch({ consent: { automated_service: { declined_at: "agora", source: "ficha" } } });
+
+    expect(consent.automated_service).toEqual({ granted: false });
   });
 
   it("CONTROLE — quem concedeu pode registrar a recusa pela ficha", async () => {
     estadoAtual.consent = { automated_service: { granted: true } };
 
+    const antes = Date.now();
     const consent = await patch({ consent: { automated_service: { granted: false } } });
 
-    expect(consent.automated_service).toEqual({ granted: false });
+    expect(consent.automated_service).toMatchObject({ granted: false });
+    expect(Date.parse(String((consent.automated_service as Record<string, unknown>).declined_at))).toBeGreaterThanOrEqual(antes);
   });
 
   it("gravar outra finalidade passa e mantém a recusa", async () => {
