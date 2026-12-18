@@ -29,6 +29,8 @@
  * qualquer jeito não funcionaria.
  */
 
+import { ehToolIdHttpExterno } from "@/lib/external-http-tools/ids";
+
 /** Prefixo estável: é por ele que o editor e a validação reconhecem a remota. */
 export const PREFIXO_TOOL_ID_MCP_EXTERNO = "mcp_externo:";
 
@@ -109,7 +111,7 @@ export function ehToolIdRemoto(id: string): boolean {
  * a publicação recusar, com o mesmo dado na mesma tela.
  */
 export function toolIdAceito(id: string, catalogo: ReadonlySet<string>): boolean {
-  return catalogo.has(id) || ehToolIdRemoto(id);
+  return catalogo.has(id) || ehToolIdRemoto(id) || ehToolIdHttpExterno(id);
 }
 
 /**
