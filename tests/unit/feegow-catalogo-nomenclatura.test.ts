@@ -6,8 +6,9 @@ const catalogo = readFileSync("app/app/integrations/feegow/_catalogos.tsx", "utf
 describe("nomenclatura do catálogo Feegow", () => {
   it("explica que consultas particulares são procedimentos", () => {
     expect(catalogo).toContain(
-      "[" + '"procedimentos", t("Procedimentos (consultas particulares)")' + "]",
+      "[" + '"procedimentos", t("Procedimentos")' + "]",
     );
+    expect(catalogo).not.toContain('t("Procedimentos (consultas particulares)")');
     expect(catalogo).not.toContain('t("Consultas particulares")');
   });
 });
