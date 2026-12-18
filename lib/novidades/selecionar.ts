@@ -112,7 +112,7 @@ export function selecionarNovidades(entrada: EntradaDaSelecao): NovidadesParaMos
     )
     .sort((a, b) => compararVersoes(b.versao, a.versao));
 
-  // Sem registro: só a release da versão instalada (o filtro acima já a limita a ela).
+  // Sem registro: das releases até a instalada (filtro acima), fica só a da versão instalada.
   if (!vista) candidatas = candidatas.filter((r) => compararVersoes(r.versao, instalada) === 0);
 
   const rotulos = new Map(entrada.destinos.map((d) => [d.href, d.label]));
