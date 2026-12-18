@@ -5,7 +5,7 @@ import { format } from "date-fns";
 import { useT } from "@/hooks/i18n/useT";
 import { ArrowBendUpLeft, ArrowBendUpRight, CalendarX, CaretDown, Check, Checks, Clock, DownloadSimple, FileText, PencilSimple, Robot, Trash, WarningOctagon } from "@/lib/ui/icons";
 import { mediaDownloadSrc } from "@/components/inbox/media/media-utils";
-import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -19,17 +19,25 @@ import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import type { Message } from "@/lib/types/messaging";
 import type { ReacaoNoBalao } from "@/lib/inbox/reacoes-no-fio";
-import { lerMencoesDeGrupo, textoComMencoesResolvidas } from "@/lib/messaging/mencoes-de-grupo";
+import {
+  lerMencoesDeGrupo,
+  PALAVRA_DE_MENCAO_DESCONHECIDA,
+  textoComMencoesResolvidas,
+} from "@/lib/messaging/mencoes-de-grupo";
 import { lerRemetenteDeGrupo, rotuloDoRemetente } from "@/lib/messaging/remetente-de-grupo";
+import { corDoParticipante } from "@/lib/messaging/cor-do-participante";
 import { motivoDaFalhaDaMensagem } from "@/lib/inbox/motivo-da-falha";
 import { primeiroNomeDeQuemEnviou } from "@/lib/inbox/nome-no-balao";
+import { nomeDaIntegracaoDaMensagem } from "@/lib/messaging/nome-da-integracao";
+import { ehMensagemInstitucional } from "@/lib/messaging/modo-de-envio";
 import { hrefDoCompromisso, puloDaAgendaDaMensagem } from "@/lib/inbox/pulo-da-agenda";
 import { CitationButton } from "@/components/ai/CitationButton";
-import { MediaRenderer } from "@/components/inbox/media/MediaRenderer";
+import { MediaRenderer, transcricaoDoAudio } from "@/components/inbox/media/MediaRenderer";
 import { MediaUnavailable } from "@/components/inbox/media/MediaUnavailable";
 import { ContactCard } from "@/components/inbox/media/ContactCard";
 import { LocationCard } from "@/components/inbox/media/LocationCard";
 import { localizacaoDaMensagem } from "@/lib/messaging/localizacao";
+import { estadoDaMidiaAusente } from "@/lib/inbox/midia-ausente";
 import { lerBotoesDoModelo } from "@/lib/messaging/botoes-do-modelo";
 import { reenvioDaMensagem } from "@/lib/messaging/reenvio";
 import { ApiError } from "@/lib/api/types";
@@ -243,6 +251,10 @@ export function MessageBubble({
   podeReenviarDeOutros = false,
 }: Props) {
   const [editando, setEditando] = useState(false);
+  // #6413: a apagada pelo atendente entra recolhida na conversa — o corpo só
+  // aparece depois do clique em "ver", para a equipe não confundir a bolha
+  // riscada com a mensagem corrigida que veio em seguida.
+  const [verApagada, setVerApagada] = useState(false);
   const [texto, setTexto] = useState(message.body ?? "");
   const [apagando, setApagando] = useState(false);
   const [ocultando, setOcultando] = useState(false);
@@ -298,7 +310,18 @@ export function MessageBubble({
     diasDaRetencao !== null
       ? t("Mídia apagada pela política de retenção ({n} dias)").replace("{n}", String(diasDaRetencao))
       : t("Mídia apagada pela política de retenção.");
+  // #6156 — MÍDIA QUE CHEGOU SEM ARQUIVO. O canal diz que a mensagem é áudio,
+  // foto, vídeo, documento ou figurinha, mas a linha não trouxe nem `media_url`
+  // nem `media_storage_path` (importação de histórico, arquivo que a plataforma
+  // não entregou). Até aqui a bolha caía no caso "sem player e sem expiração" e
+  // desenhava SÓ A HORA. O registro existe e o motivo do vão muda o texto: o
+  // estado vem de `lib/inbox/midia-ausente.ts`, que também respeita a expiração
+  // (essa tem o aviso próprio, com os dias da retenção).
+  const estadoSemArquivo = estadoDaMidiaAusente(message);
   const isContact = message.type === "contact";
+  // #5302 — A nota de voz da IA sai com `body` = o texto falado e com o mesmo
+  // texto como transcrição. Com a transcrição na tela, o corpo seria repetido.
+  const corpoRepeteATranscricao = hasMedia && transcricaoDoAudio(message) !== null;
   // Pino com coordenadas: o cartão substitui o corpo, que é só o mesmo link em texto.
   const localizacao = localizacaoDaMensagem(message);
   // Saiu por MODELO aprovado: o balão diz qual e mostra as opções que o cliente
@@ -325,12 +348,19 @@ export function MessageBubble({
   // Encaminhar vale para qualquer mensagem com conteúdo — recebida ou enviada.
   // Só não se encaminha o que foi apagado: o conteúdo saiu do ar de propósito.
   const podeEncaminhar = Boolean(onEncaminhar) && !apagada;
+  // RESPONDER CITANDO (#4787): a citação é o CONTEÚDO da mensagem num segundo
+  // lugar da tela — e, no envio, uma referência que sai para a plataforma. Se a
+  // linha foi apagada, citá-la é (a) mostrar de volta o que saiu do ar e (b)
+  // mandar ao canal um id que não existe mais lá. A régua é a MESMA régua de
+  // Encaminhar/Reagir/Baixar: o que foi apagado não ganha atalho de volta.
+  // O servidor recusa de novo (`citacao_apagada`) — aqui é a tela que não oferece.
+  const podeResponder = Boolean(onResponder) && !apagada;
   const podeReagir = Boolean(onReagir) && !apagada && !ocultaNoCrm;
   // Baixar vale para toda mídia que a tela mostra (foto, vídeo, áudio, documento,
   // figurinha). Não para a apagada nem para a oculta: o conteúdo saiu de cena de
   // propósito, e o menu não deve ser o atalho de volta a ele.
   const podeBaixar = hasMedia && !apagada && !ocultaNoCrm;
-  const temMenu = Boolean(onResponder || podeEncaminhar || podeBaixar || (podeEditar && onEditar) || podeApagar || podeOcultar || podeReagir);
+  const temMenu = Boolean(podeResponder || podeEncaminhar || podeBaixar || (podeEditar && onEditar) || podeApagar || podeOcultar || podeReagir);
   const cartaoDeDocumentoVisivel = hasMedia && message.type === "document"
     && !editando && !apagada && !ocultaNoCrm;
   const reenvio = onReenviar
@@ -375,6 +405,7 @@ export function MessageBubble({
   // controle decorativo — a tela oferecendo uma distinção que o motor não fazia.
   // O carimbo vive em `origemDaMensagem` (`app/api/v1/messages/_handler.ts`) e o
   // par é vigiado nas duas direções por tests/unit/rotulo-de-origem-tem-emissor.
+  const mensagemInstitucional = ehMensagemInstitucional(message.metadata);
   const senderLabel = (() => {
     if (!isOutbound) return null;
     // #1613: a autoria "em nome de" sobe a MESA. Quem apertou foi o token, mas
@@ -411,7 +442,19 @@ export function MessageBubble({
     // A integração falou, a IA não. Sem este ramo a bolha omite a autoria e o
     // dono lê a conversa como se tudo tivesse saído do CRM — que é o defeito do
     // #866 visto de dentro da tela.
-    if (message.sent_via === "system") return "Sistema";
+    //
+    // #5160: o NOME do token viaja GRAVADO na linha (`metadata.integration_actor_name`,
+    // escrito pelo handler com a linha de `api_tokens`, nunca com o `metadata`
+    // do cliente), porque o balão não faz join. Módulo conectado não grava nome
+    // — a identidade dele é o `slug`, não o nome da linha do token — e cai no
+    // rótulo genérico. Sem nome (linha antiga, token revogado) também: o
+    // rótulo diz o que o `sent_via` garante, sem inventar identificação.
+    // "Integração" passa por `t()`; o nome do token sai como cadastrado (#1046).
+    if (message.sent_via === "system") {
+      const nome = nomeDaIntegracaoDaMensagem(message.metadata);
+      const prefixo = mensagemInstitucional ? t("Aviso institucional") : t("Integração");
+      return nome ? `${prefixo} · ${nome}` : prefixo;
+    }
     if (message.sent_via === "external_device") return "Celular";
     if (message.sent_via === "user" || message.sent_via === "crm") {
       // "Você" exige as DUAS pontas: saber quem lê e saber quem enviou. Falta
@@ -438,14 +481,21 @@ export function MessageBubble({
   // `lerRemetenteDeGrupo` (Task 2): este componente não conhece o formato de
   // `metadata.group_sender`, só o resultado já validado.
   const remetente = !isOutbound ? lerRemetenteDeGrupo(message.metadata) : null;
+  // Cada pessoa do grupo tem uma cor fixa no NOME, como no WhatsApp do celular.
+  // A apagada fica de fora: ela já foi para o cinza de propósito (ver abaixo).
+  const corDoRemetente = remetente && !apagada ? corDoParticipante(remetente) : null;
   // #3566 — AS MENÇÕES do grupo. Em grupo o WhatsApp escreve `@<lid>` no texto,
   // e `metadata.mentions` guarda quem é cada identificador. O corpo GRAVADO
   // continua cru (é o dado do provedor, auditável); a troca acontece aqui, por
   // ocorrência e pelo PRÓPRIO lid — menção repetida resolve cada uma pelo seu, e
-  // dois contatos chamados "João" não trocam de lugar. Sem menção conhecida, o
-  // texto sai idêntico (o número que já estava lá é a informação disponível).
+  // dois contatos chamados "João" não trocam de lugar. Quem não está no CRM sai
+  // com a palavra do dicionário — o LID cru não aparece. O `remetente` acima é o
+  // AUTOR da mensagem e nunca vira rótulo de menção (#3566).
   const mencoes = lerMencoesDeGrupo(message.metadata);
-  const corpo = textoComMencoesResolvidas(message.body, mencoes) ?? "";
+  const corpo =
+    textoComMencoesResolvidas(message.body, mencoes, {
+      palavraDesconhecida: t(PALAVRA_DE_MENCAO_DESCONHECIDA),
+    }) ?? "";
   // O anúncio que gerou ESTA mensagem (a ingestão grava em `metadata.anuncio`
   // a mensagem nascida de um clique). Só na recebida: é o cliente que chega
   // pelo anúncio, como o WhatsApp mostra no celular.
@@ -486,6 +536,15 @@ export function MessageBubble({
     finally { salvandoEdicao.current = false; setOcupado(false); }
   }
 
+  // #6156 — TEXTO SEM CORPO NÃO VIRA BALÃO, mas quem decide isso é a MONTAGEM do
+  // fio (`lib/inbox/baloes-vazios` → `semBaloesVazios`), não o balão.
+  //
+  // Esconder a bolha aqui tirava do DOM o `data-message-id` que o "ir até a
+  // citada" e a âncora de recuperação procuram: quem citou uma linha vazia
+  // clicava e caía em "A mensagem original não está mais na conversa", e a
+  // reação ficava sem alvo. O módulo da montagem preserva justamente a linha que
+  // tem citação ou reação apontando para ela.
+
   return (
     <div
       data-search-match={searchMatch || undefined}
@@ -505,6 +564,7 @@ export function MessageBubble({
         // classe utilitária entrava na conta — foi assim que o painel flutuante
         // fez a spec achar que havia mensagem onde não havia (issue #1318).
         data-testid="message-bubble"
+        data-dispatch-mode={mensagemInstitucional ? "institutional" : undefined}
         className={cn(
           "relative max-w-[75%] min-w-0 text-sm",
           isBareSticker
@@ -565,8 +625,8 @@ export function MessageBubble({
                 editorRef.current?.querySelector("textarea")?.focus({ preventScroll: true });
                 editorRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest", inline: "nearest" });
               }}>
-              {onResponder && (
-                <DropdownMenuItem onSelect={() => onResponder(message)}>
+              {podeResponder && (
+                <DropdownMenuItem onSelect={() => onResponder?.(message)}>
                   <ArrowBendUpLeft size={16} aria-hidden />{t("Responder a esta mensagem")}
                 </DropdownMenuItem>
               )}
@@ -686,7 +746,21 @@ export function MessageBubble({
           </CitacaoDaBolha>
         )}
         {remetente && (
-          <p className="mb-0.5 text-[11px] font-medium text-muted-foreground">
+          <p
+            className={cn(
+              "mb-0.5 text-[11px] font-medium text-muted-foreground",
+              corDoRemetente &&
+                "font-semibold text-[color:var(--cor-participante)] dark:text-[color:var(--cor-participante-escuro)]",
+            )}
+            style={
+              corDoRemetente
+                ? ({
+                    "--cor-participante": corDoRemetente.claro,
+                    "--cor-participante-escuro": corDoRemetente.escuro,
+                  } as CSSProperties)
+                : undefined
+            }
+          >
             {rotuloDoRemetente(remetente)}
           </p>
         )}
@@ -731,23 +805,43 @@ export function MessageBubble({
           </div>
         ) : apagada ? (
           <div className="space-y-1">
-            <p className="italic leading-snug opacity-80">{t(marcadorDaApagada(message.direction))}</p>
-            {/* O WhatsApp revoga o envio; o CRM conserva o corpo para auditoria
-                interna. Não revelamos texto de uma mensagem apagada pelo cliente
-                (`textoDaApagadaApareceNaInbox`). */}
-            {textoApagadoVisivel && message.body && (
-              <div className="border-t border-current/20 pt-1">
-                <p className="text-[10px] opacity-70">{t("Visível só aqui no CRM")}</p>
-                <p className="whitespace-pre-wrap wrap-anywhere leading-snug"><TextoComLinks texto={message.body} /></p>
-              </div>
-            )}
-            {/* Apagada pelo CONTATO: o corpo não vem no payload (#4500). Quem
-                decide se ele aparece é o servidor, ao clique — e o aviso de
-                exclusão CONTINUA acima, porque a mensagem segue apagada. O
-                botão só existe com `texto_retido`: o servidor só manda o sinal
-                quando há corpo guardado E a empresa autorizou algum perfil. */}
-            {!textoApagadoVisivel && message.texto_retido === true && (
-              <TextoRetidoDaMensagem mensagemId={message.id} />
+            {/* Apagada pelo ATENDENTE (#6413): a linha continua no histórico,
+                mas a conversa a mostra recolhida — só o convite "ver", em cinza
+                e pequeno. O conteúdo escondido por padrão é o que impede a
+                equipe de confundir a bolha apagada com a mensagem corrigida
+                que a substituiu. Auditoria e exportação seguem como antes. */}
+            {textoApagadoVisivel ? (
+              verApagada ? (
+                <>
+                  <p className="italic leading-snug opacity-80">{t(marcadorDaApagada(message.direction))}</p>
+                  {message.body && (
+                    <div className="border-t border-current/20 pt-1">
+                      <p className="text-[10px] opacity-70">{t("Visível só aqui no CRM")}</p>
+                      <p className="whitespace-pre-wrap wrap-anywhere leading-snug"><TextoComLinks texto={message.body} /></p>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setVerApagada(true)}
+                  className="text-left text-[11px] italic leading-snug text-muted-foreground underline-offset-2 hover:underline"
+                >
+                  {t("Mensagem apagada · ver")}
+                </button>
+              )
+            ) : (
+              <>
+                <p className="italic leading-snug opacity-80">{t(marcadorDaApagada(message.direction))}</p>
+                {/* Apagada pelo CONTATO: o corpo não vem no payload (#4500). Quem
+                    decide se ele aparece é o servidor, ao clique — e o aviso de
+                    exclusão CONTINUA acima, porque a mensagem segue apagada. O
+                    botão só existe com `texto_retido`: o servidor só manda o sinal
+                    quando há corpo guardado E a empresa autorizou algum perfil. */}
+                {message.texto_retido === true && (
+                  <TextoRetidoDaMensagem mensagemId={message.id} />
+                )}
+              </>
             )}
           </div>
         ) : ocultaNoCrm ? (
@@ -761,6 +855,24 @@ export function MessageBubble({
             {hasMedia && (
               <div className={cn(message.body && "mb-1")}>
                 <MediaRenderer message={message} agora={agora} />
+              </div>
+            )}
+
+            {estadoSemArquivo && (
+              // #6156 — o vão do player não fica em branco: o aviso ocupa o
+              // mesmo lugar (e o mesmo tamanho) do aviso de expiração, e o
+              // texto muda com o MOTIVO da ausência. Literal por ramo de
+              // propósito: `t(variável)` é chave de runtime e a catraca proíbe.
+              <div className={cn(message.body && "mb-1")}>
+                <MediaUnavailable
+                  detalhe={
+                    estadoSemArquivo === "trazendo"
+                      ? t("Trazendo o arquivo do WhatsApp…")
+                      : estadoSemArquivo === "fora_do_crm"
+                        ? t("Veja no WhatsApp do celular.")
+                        : t("O arquivo não está no CRM. Veja no WhatsApp do celular.")
+                  }
+                />
               </div>
             )}
 
@@ -791,7 +903,7 @@ export function MessageBubble({
               </div>
             )}
 
-            {message.body && !isContact && !localizacao && (
+            {message.body && !isContact && !localizacao && !corpoRepeteATranscricao && (
               <p className="whitespace-pre-wrap wrap-anywhere leading-snug"><TextoComLinks texto={corpo} /></p>
             )}
 

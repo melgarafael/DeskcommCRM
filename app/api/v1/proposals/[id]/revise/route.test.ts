@@ -14,6 +14,7 @@ const mocks: Record<string, any> = vi.hoisted(() => ({
 
 vi.mock("@/lib/propostas/porta", () => ({ sePropostasDesligadas: vi.fn(async () => null) }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: mocks.requireRole }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: mocks.requireSupportWrite }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: mocks.createAdminClient }));
 vi.mock("@/lib/audit", () => ({ audit: mocks.audit }));
@@ -41,6 +42,8 @@ interface MundoOpts {
   itensDaV2Falham?: boolean;
   /** A v1 não tem itens (a v2 nasce sem itens, sem erro). */
   semItens?: boolean;
+  readFailure?: "proposal" | "items";
+  missingProposal?: boolean;
   /** O item da v1 tem product_id (veio do catálogo). */
   itemDeCatalogo?: boolean;
   /** Preço ATUAL do catálogo, devolvido pelo resolvedor — pode divergir do
@@ -148,7 +151,9 @@ function montarMundoDeRevisao(opts: MundoOpts = {}) {
           select: () => ({
             eq: () => ({
               eq: () => ({
-                maybeSingle: async () => ({ data: proposta, error: null }),
+                maybeSingle: async () => opts.readFailure === "proposal"
+                  ? { data: null, error: { message: "read failed" } }
+                  : { data: opts.missingProposal ? null : proposta, error: null },
               }),
             }),
           }),
@@ -195,7 +200,9 @@ function montarMundoDeRevisao(opts: MundoOpts = {}) {
           select: () => ({
             eq: () => ({
               eq: () => ({
-                order: async () => ({ data: opts.semItens ? [] : [item], error: null }),
+                order: async () => opts.readFailure === "items"
+                  ? { data: null, error: { message: "read failed" } }
+                  : { data: opts.semItens ? [] : [item], error: null },
               }),
             }),
           }),
@@ -319,6 +326,28 @@ describe("POST /api/v1/proposals/[id]/revise", () => {
     const res = await mundo.POST();
     expect(res.status).toBe(409);
     expect(mundo.propostaCriada).toBeNull();
+  });
+
+  it.each(["proposal", "items"] as const)("stops before creating a revision when the %s read fails", async (readFailure) => {
+    const world = montarMundoDeRevisao({ readFailure });
+    const response = await world.POST();
+    expect(response.status).toBe(500);
+    expect((await response.json()).error.code).toBe("internal_error");
+    expect(world.propostaCriada).toBeNull();
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
+  it("keeps a missing proposal distinct from a failed read", async () => {
+    const world = montarMundoDeRevisao({ missingProposal: true });
+    expect((await world.POST()).status).toBe(404);
+    expect(world.propostaCriada).toBeNull();
+  });
+
+  it("allows a revision when the original proposal really has no items", async () => {
+    const world = montarMundoDeRevisao({ semItens: true });
+    expect((await world.POST()).status).toBe(201);
+    expect(world.propostaCriada).toMatchObject({ versao: 2, total_cents: 0 });
+    expect(world.itensCopiados).toBeNull();
   });
 
   it("falha ao copiar os itens: a v2 recém-criada é APAGADA, v1 continua intacta", async () => {

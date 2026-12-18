@@ -10,18 +10,25 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ContactsListClient } from "@/app/app/contacts/_client";
+import type { ContactListFilters } from "@/hooks/contacts/useContactList";
 import type { Contact } from "@/lib/types/contacts";
 
 let podeEditar = true;
+let clientePelaAgenda = false;
+let duasPaginas = false;
 
 vi.mock("@/hooks/auth/AuthProvider", () => ({
-  useActiveOrg: () => ({ orgId: "org-1", role: "viewer", cliente_pela_agenda: false }),
+  useActiveOrg: () => ({ orgId: "org-1", role: "viewer", cliente_pela_agenda: clientePelaAgenda }),
   usePermission: () => podeEditar,
 }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("@/components/channels/SeletorDeCanalParaConversa", () => ({
-  useConversaNovaComEscolhaDeCanal: () => ({ iniciarConversa: vi.fn(), abrindo: false, seletor: null }),
+  useConversaNovaComEscolhaDeCanal: () => ({
+    iniciarConversa: vi.fn(),
+    abrindo: false,
+    seletor: null,
+  }),
 }));
 vi.mock("@/components/contacts/EditContactDialog", () => ({ EditContactDialog: () => null }));
 vi.mock("@/components/contacts/NewContactDialog", () => ({ NewContactDialog: () => null }));
@@ -58,12 +65,31 @@ const CONTATO = {
 } satisfies Contact;
 
 vi.mock("@/hooks/contacts/useContactList", () => ({
-  useContactList: () => ({
-    isLoading: false,
-    isError: false,
-    data: { pages: [{ data: [CONTATO, { ...CONTATO, id: "c-2", name: "Rui Lima" }] }] },
-    hasNextPage: false,
-  }),
+  useContactList: ({ tag, tagMode, source }: ContactListFilters) => {
+    const selected = typeof tag === "string" ? [tag] : (tag ?? []);
+    const contacts = [
+      { ...CONTATO, tags: ["blue"] },
+      { ...CONTATO, id: "c-2", name: "Rui Lima", source: "whatsapp", tags: ["green"] },
+    ].filter((contact) =>
+      (!source || contact.source === source) &&
+      (tagMode === "ou"
+        ? selected.some((name) => contact.tags.includes(name))
+        : selected.every((name) => contact.tags.includes(name))),
+    );
+    return {
+      isLoading: false,
+      isError: false,
+      data: {
+        pages: [
+          { data: contacts },
+          ...(duasPaginas
+            ? [{ data: [{ ...CONTATO, id: "c-3", name: "Ana Silva", tags: [] as string[] }] }]
+            : []),
+        ],
+      },
+      hasNextPage: false,
+    };
+  },
 }));
 
 function renderLista() {
@@ -79,6 +105,8 @@ const caixas = () => screen.queryAllByRole("checkbox", { name: /^Selecionar/ });
 
 beforeEach(() => {
   podeEditar = true;
+  clientePelaAgenda = false;
+  duasPaginas = false;
 });
 
 describe("caixas de seleção da lista de contatos", () => {
@@ -94,7 +122,9 @@ describe("caixas de seleção da lista de contatos", () => {
     renderLista();
     expect(screen.getByText("Joana Prado")).toBeInTheDocument();
     expect(caixas()).toHaveLength(0);
-    expect(screen.queryByRole("button", { name: "Selecionar todos os contatos visíveis" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Selecionar todos os contatos visíveis" }),
+    ).toBeNull();
   });
 
   // Abaixo de `md` o cabeçalho da tabela some (lista em cartão), e com ele a
@@ -106,4 +136,52 @@ describe("caixas de seleção da lista de contatos", () => {
     expect(caixas()).toHaveLength(3);
     for (const caixa of caixas()) expect(caixa).toHaveAttribute("aria-checked", "true");
   });
+  it("mantém os contatos selecionados ao navegar e seleciona só os visíveis", async () => {
+    duasPaginas = true;
+    const user = userEvent.setup();
+    renderLista();
+    await user.click(screen.getByRole("button", { name: "Selecionar todos os contatos visíveis" }));
+    expect(screen.getByText("2 contatos selecionados")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Próxima página" }));
+    expect(screen.queryByText("Joana Prado")).toBeNull();
+    expect(screen.getByText("Ana Silva")).toBeInTheDocument();
+    expect(screen.getByText("2 contatos selecionados")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Selecionar todos os contatos visíveis" }));
+    expect(screen.getByText("3 contatos selecionados")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Página anterior" }));
+    expect(screen.getByText("Joana Prado")).toBeInTheDocument();
+    expect(screen.getByText("3 contatos selecionados")).toBeInTheDocument();
+  });
+});
+
+it("can combine mutually exclusive contact tags and switch from AND to OR", async () => {
+  const user = userEvent.setup();
+  renderLista();
+  await user.click(screen.getByRole("button", { name: "Tag: todas" }));
+  expect(screen.getByRole("menuitemcheckbox", { name: "green" })).toBeInTheDocument();
+  await user.click(screen.getByRole("menuitemcheckbox", { name: "blue" }));
+  expect(screen.queryByText("Rui Lima")).toBeNull();
+  await user.click(screen.getByRole("menuitemcheckbox", { name: "green" }));
+  expect(screen.queryByText("Joana Prado")).toBeNull();
+  await user.click(screen.getByRole("menuitemradio", { name: "Qualquer uma (OU)" }));
+  expect(screen.getByText("Joana Prado")).toBeInTheDocument();
+  expect(screen.getByText("Rui Lima")).toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: "Limpar filtros" }));
+  await user.click(screen.getByRole("button", { name: "Todas as origens" }));
+  await user.click(screen.getByRole("menuitem", { name: "Manual" }));
+  await user.click(screen.getByRole("button", { name: "Tag: todas" }));
+  expect(screen.queryByRole("menuitemcheckbox", { name: "green" })).toBeNull();
+});
+
+it("keeps the automatic customer suggestion tied to its setting while editing tags", async () => {
+  const user = userEvent.setup();
+  clientePelaAgenda = true;
+  renderLista();
+  await user.click(screen.getByRole("button", { name: "Tag: todas" }));
+  expect(screen.getByRole("menuitemcheckbox", { name: "cliente" })).toBeInTheDocument();
+  await user.click(screen.getByRole("menuitemcheckbox", { name: "blue" }));
+  clientePelaAgenda = false;
+  await user.click(screen.getByRole("menuitemcheckbox", { name: "green" }));
+  expect(screen.queryByRole("menuitemcheckbox", { name: "cliente" })).toBeNull();
 });

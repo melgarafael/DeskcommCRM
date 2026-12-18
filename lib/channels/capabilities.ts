@@ -6,9 +6,9 @@
  * nasce de uma diferença real e medida entre WAHA e Meta Cloud; capability que
  * ninguém consome é código morto, e o teste de matriz reprova.
  */
-import type { ChannelCapabilities, ChannelProvider, ProviderDeMensagem } from "./types";
+import type { ChannelCapabilities, ChannelProvider, NotaDeVoz, ProviderDeMensagem } from "./types";
 
-export type { ChannelProvider, ChannelCapabilities, ProviderDeMensagem };
+export type { ChannelProvider, ChannelCapabilities, NotaDeVoz, ProviderDeMensagem };
 
 /**
  * A matriz descreve o que um canal de MENSAGEM permite — por isso a chave é
@@ -35,12 +35,18 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // É a linha que conversa com um APARELHO pareado: a agenda salva no
     // celular está lá dentro, e o `contacts/all` a devolve paginada (#2736).
     phonebook: true,
+    whatsappLabels: true,
     // Status é do WhatsApp com aparelho atrás: só a linha por QR tem o
     // endpoint de publicação. Ver `publishStatus` em `./types`.
     statusUpdates: true,
     // Sem ponte de conversão: a venda desta linha sai pela conexão direta com a Meta
     // (conjunto de dados + token). Declarar `true` ofereceria uma chave que não envia nada.
     reportaConversao: false,
+    // O visto azul por id de mensagem (#5015): o NOWEB sem store só marca assim.
+    marcaLidasPorMensagem: true,
+    confirmaAckPorMensagem: true,
+    figurinha: true,
+    notaDeVideo: true,
   },
   // Hetero-restrição: não me banem, mas a Meta me proíbe e me cobra.
   meta_cloud: {
@@ -60,6 +66,7 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // Nenhuma destas linhas conversa com um aparelho pareado — não existe
     // agenda de celular a ler, e dizer `true` aqui seria um botão que só falha.
     phonebook: false,
+    whatsappLabels: false,
     // A API oficial não tem endpoint de Status: o gesto só existe no app do
     // WhatsApp, atrás de um aparelho pareado. Declarar `true` aqui ofereceria
     // um botão que sempre falha (ver `publishStatus` em `./types`).
@@ -67,6 +74,10 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // Sem ponte de conversão: a venda desta linha sai pela conexão direta com a Meta
     // (conjunto de dados + token). Declarar `true` ofereceria uma chave que não envia nada.
     reportaConversao: false,
+    marcaLidasPorMensagem: false,
+    confirmaAckPorMensagem: false,
+    figurinha: false,
+    notaDeVideo: false,
   },
   // Mesma hetero-restrição do canal oficial, por baixo: é um BSP: a WABA é da
   // Meta, os templates são aprovados pela Meta e a janela de 24h é da Meta. O
@@ -110,8 +121,10 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     //  - o provedor documenta `voiceNote` (bolha de voz) SÓ para WhatsApp, e não
     //    lista formato de áudio nenhum para Instagram/Facebook
     //    (https://docs.zernio.com/messages/send-inbox-message).
-    // Converter para um formato aceito fica para quando houver medição de ponta
-    // a ponta; até lá, prometer voz aqui é prometer uma bolha que falha.
+    //
+    // `none` é o valor da rede NÃO medida, o Facebook: a doc do Messenger não
+    // lista formato de áudio nenhum, e prometer voz lá é prometer uma bolha que
+    // falha. O Instagram, medido, sobrepõe em `NOTA_DE_VOZ_POR_REDE_SOCIAL`.
     voiceNote: "none",
     groups: "none",
     costPerMessage: true,
@@ -121,6 +134,7 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // Nenhuma destas linhas conversa com um aparelho pareado — não existe
     // agenda de celular a ler, e dizer `true` aqui seria um botão que só falha.
     phonebook: false,
+    whatsappLabels: false,
     // A API oficial não tem endpoint de Status: o gesto só existe no app do
     // WhatsApp, atrás de um aparelho pareado. Declarar `true` aqui ofereceria
     // um botão que sempre falha (ver `publishStatus` em `./types`).
@@ -128,6 +142,10 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // Sem ponte de conversão: a venda desta linha sai pela conexão direta com a Meta
     // (conjunto de dados + token). Declarar `true` ofereceria uma chave que não envia nada.
     reportaConversao: false,
+    marcaLidasPorMensagem: false,
+    confirmaAckPorMensagem: false,
+    figurinha: false,
+    notaDeVideo: false,
   },
   zernio: {
     freeformOutsideWindow: false,
@@ -148,6 +166,7 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // Nenhuma destas linhas conversa com um aparelho pareado — não existe
     // agenda de celular a ler, e dizer `true` aqui seria um botão que só falha.
     phonebook: false,
+    whatsappLabels: false,
     // A API oficial não tem endpoint de Status: o gesto só existe no app do
     // WhatsApp, atrás de um aparelho pareado. Declarar `true` aqui ofereceria
     // um botão que sempre falha (ver `publishStatus` em `./types`).
@@ -155,6 +174,10 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // O provedor tem a ponte: reporta a venda ao conjunto de dados da Meta pela
     // conversa (`reportConversion` no adapter, `../zernio/conversoes.ts`).
     reportaConversao: true,
+    marcaLidasPorMensagem: false,
+    confirmaAckPorMensagem: false,
+    figurinha: false,
+    notaDeVideo: false,
   },
   // Parceiro homologado pela Meta que espelha a Cloud API (recorte do #1130):
   // a WABA, a janela de 24h e o custo são da Meta. O parceiro muda o TRANSPORTE
@@ -180,6 +203,7 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // Nenhuma destas linhas conversa com um aparelho pareado — não existe
     // agenda de celular a ler, e dizer `true` aqui seria um botão que só falha.
     phonebook: false,
+    whatsappLabels: false,
     // A API oficial não tem endpoint de Status: o gesto só existe no app do
     // WhatsApp, atrás de um aparelho pareado. Declarar `true` aqui ofereceria
     // um botão que sempre falha (ver `publishStatus` em `./types`).
@@ -187,6 +211,10 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // Sem ponte de conversão: a venda desta linha sai pela conexão direta com a Meta
     // (conjunto de dados + token). Declarar `true` ofereceria uma chave que não envia nada.
     reportaConversao: false,
+    marcaLidasPorMensagem: false,
+    confirmaAckPorMensagem: false,
+    figurinha: false,
+    notaDeVideo: false,
   },
   /**
    * Bot do Telegram (Bot API, o robô do @BotFather — issue #3440).
@@ -236,11 +264,95 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // Nenhuma destas linhas conversa com um aparelho pareado — não existe
     // agenda de celular a ler, e dizer `true` aqui seria um botão que só falha.
     phonebook: false,
+    whatsappLabels: false,
     // Status é do WhatsApp: não existe neste canal.
     statusUpdates: false,
     // A conversão de venda volta à Meta pela conversa de WhatsApp; o robô do
     // Telegram não tem ponte, e `true` ofereceria uma chave que não envia nada.
     reportaConversao: false,
+    marcaLidasPorMensagem: false,
+    confirmaAckPorMensagem: false,
+    figurinha: false,
+    notaDeVideo: false,
+  },
+  /**
+   * Chat no site (Spec 36, F1): o widget no próprio site da empresa.
+   *
+   * Texto livre a qualquer hora, porque o visitante é quem abriu a conversa e a
+   * janela é a da própria sessão de chat. Sem custo por mensagem, sem limite de
+   * ritmo imposto por plataforma (`minIntervalMs: 0`), sem nota de voz e sem
+   * grupos. Tudo o que não se aplica fica `false`, medido na matriz, não
+   * deduzido.
+   */
+  webchat: {
+    freeformOutsideWindow: true,
+    requiresTemplates: false,
+    canManageTemplates: false,
+    banRisk: false,
+    minIntervalMs: 0,
+    voiceNote: "none",
+    groups: "none",
+    costPerMessage: false,
+    alteraMensagemEnviada: false,
+    podeReagir: false,
+    transmissao: false,
+    phonebook: false,
+    whatsappLabels: false,
+    statusUpdates: false,
+    reportaConversao: false,
+    marcaLidasPorMensagem: false,
+    confirmaAckPorMensagem: false,
+    figurinha: false,
+    notaDeVideo: false,
+  },
+  // SMS (#4415). Não há janela de 24h nem modelo aprovado: texto livre a
+  // qualquer hora, e o que a regra dos EUA exige (registro do remetente, A2P
+  // 10DLC) é feito no fornecedor ANTES de conectar — o número chega pronto.
+  //
+  // `banRisk: false`: o risco aqui não é ban por padrão de uso de um aparelho,
+  // é filtro de operadora por conteúdo e volume, que o fornecedor enfileira e
+  // reporta como recusa (`remetente_nao_registrado`, `desacelerar` em
+  // `lib/channels/sms/twilio.ts`). Throttle/warm-up/cap do WhatsApp por QR não
+  // protegeriam nada. Horário comercial e fuso continuam armados (invariante 3:
+  // cortesia não é anti-ban).
+  //
+  // `costPerMessage: false` até existir medição. O fornecedor cobra cada parte
+  // de 160 caracteres (70 com emoji), nas duas direções, mas nesta fatia o CRM
+  // não grava em quantas partes uma mensagem saiu nem quanto custou, e a matriz
+  // não promete o que ninguém mede. A conta de partes já existe e tem teste
+  // (`partesDoSms`, `lib/channels/sms/twilio.ts`); a fatia que gravar o custo
+  // passa a chamá-la no envio e liga a flag.
+  twilio: {
+    freeformOutsideWindow: true,
+    requiresTemplates: false,
+    canManageTemplates: false,
+    banRisk: false,
+    minIntervalMs: null,
+    // Sem nota de voz no SMS: o adapter recusa tudo que não é texto (fatia 1).
+    // "none" faz o agente com voz ligada responder em texto, em vez de
+    // sintetizar um áudio que o adapter recusaria (o mesmo caso do Telegram).
+    voiceNote: "none",
+    groups: "none",
+    costPerMessage: false,
+    alteraMensagemEnviada: false,
+    podeReagir: false,
+    transmissao: false,
+    phonebook: false,
+    // Etiqueta é recurso do WhatsApp; SMS não tem nada parecido.
+    whatsappLabels: false,
+    statusUpdates: false,
+    // Sem ponte de conversão no fornecedor de SMS: a venda de um lead que veio
+    // por SMS sai pela conexão direta (conjunto de dados e token), como no QR.
+    reportaConversao: false,
+    // SMS não tem confirmação de leitura: não há o que marcar como lido.
+    marcaLidasPorMensagem: false,
+    // A entrega do SMS chega pelo aviso de status do fornecedor e carimba
+    // `delivered_at` (`lib/channels/sms/status.ts`), como nos canais oficiais;
+    // o `ack` por mensagem fica nulo, e o sinal de envio sem ack não o conta.
+    confirmaAckPorMensagem: false,
+    // O adapter de SMS só envia texto (fatia 1): nem figurinha, nem nota de vídeo.
+    figurinha: false,
+    notaDeVideo: false,
   },
 };
 
@@ -271,12 +383,21 @@ export const CHANNEL_PROVIDER_ZERNIO: ChannelProvider = "zernio";
  * pergunta se há entrada aceita a reprocessar SEM escrever o nome do canal.
  */
 export const CANAIS_QUE_RESPONDEM_ANTES: readonly string[] = [CHANNEL_PROVIDER_ZERNIO];
+/**
+ * Os canais cuja linha `received` e aceita no arquivo de webhook o
+ * `webhook-replay` retoma: os que respondem antes, e o oficial da Meta, que
+ * arquiva a entrega com mensagem antes de processar (#6301). O piso ocioso do
+ * cron lê esta lista para saber se há linha a retomar.
+ */
+export const CANAIS_RETOMADOS_PELO_REPLAY: readonly string[] = [...CANAIS_QUE_RESPONDEM_ANTES, CHANNEL_PROVIDER_META];
 /** Parceiro que espelha a Cloud API — canal opcional da instalação, desligado por padrão. */
 export const CHANNEL_PROVIDER_DATAFY: ChannelProvider = "datafy";
 /** Chamada de voz WhatsApp (spec 18). Não transporta mensagem — ver abaixo. */
 export const CHANNEL_PROVIDER_WACALLS: ChannelProvider = "wacalls";
 /** Bot do Telegram (Bot API, #3440) — canal de mensagem sem telefone. */
 export const CHANNEL_PROVIDER_TELEGRAM: ChannelProvider = "telegram";
+/** SMS (#4415) — o fornecedor; a conversa que ele abre é `channel = 'sms'`. */
+export const CHANNEL_PROVIDER_TWILIO: ChannelProvider = "twilio";
 
 /**
  * O provider em que o NÚMERO é a conexão: pareado por QR, a linha só vira
@@ -286,6 +407,39 @@ export const CHANNEL_PROVIDER_TELEGRAM: ChannelProvider = "telegram";
  * gatilhos `fn_trava_canais_do_plano` e `fn_vaga_ao_reviver_canal`.
  */
 export const PROVIDER_EM_QUE_O_NUMERO_E_A_CONEXAO: ChannelProvider = CHANNEL_PROVIDER_WAHA;
+
+/**
+ * A nota de voz por REDE, no provedor que serve várias (`zernio_social`): a
+ * capability é do provedor, mas o formato aceito é da rede de cada conta. A rede
+ * mora na sessão (`channel_sessions.metadata.social_platform`, gravada ao ligar
+ * a caixa de entrada) — cada sessão social é UMA conta de UMA rede.
+ *
+ * Só entra aqui rede MEDIDA. Instagram, 15/11/2026, instalação real: um WAV
+ * (PCM 16 bits, mono, 24 kHz, 405.860 bytes — o mesmo cabeçalho de
+ * `embrulharPcmEmWav`) mandado como `attachmentType: "audio"` voltou 200 com o
+ * id de mensagem do Instagram, e tocou no aplicativo. Na mesma conversa, os
+ * quatro mp3 da véspera tinham voltado 400.
+ */
+export const NOTA_DE_VOZ_POR_REDE_SOCIAL: Readonly<Record<string, NotaDeVoz>> = {
+  instagram: "wav-only",
+};
+
+/**
+ * A nota de voz que ESTE canal entrega: a da rede da sessão, quando o provedor
+ * serve várias e a rede foi medida; senão, a do provedor.
+ *
+ * Provedor desconhecido deste build responde `none` (não promete voz) — a mesma
+ * régua de `enviaNotaDeVoz` na lista de canais.
+ */
+export function notaDeVozDoCanal(provider: string | null, redeSocial: string | null): NotaDeVoz {
+  // `Object.hasOwn`, nunca `in` nem índice cru: `constructor` e `toString`
+  // existem em todo objeto, e uma rede ou provedor com esse nome viraria função.
+  if (provider === CHANNEL_PROVIDER_SOCIAL && redeSocial && Object.hasOwn(NOTA_DE_VOZ_POR_REDE_SOCIAL, redeSocial)) {
+    return NOTA_DE_VOZ_POR_REDE_SOCIAL[redeSocial]!;
+  }
+  if (!provider || !Object.hasOwn(CHANNEL_CAPABILITIES, provider)) return "none";
+  return CHANNEL_CAPABILITIES[provider as ProviderDeMensagem].voiceNote;
+}
 
 /**
  * Os providers por onde MENSAGEM entra e sai — a única lista que responde
@@ -312,6 +466,10 @@ export const PROVIDERS_DE_MENSAGEM = [
   // fala com quem o iniciou. `PROVIDERS_DE_TELEFONE` fica de fora de propósito,
   // e o motivo está lá embaixo.
   "telegram",
+  "twilio",
+  // Chat no site (Spec 36): texto livre na conversa aberta pelo visitante. Sem
+  // telefone, pela mesma razão do Telegram.
+  "webchat",
 ] as const satisfies readonly ProviderDeMensagem[];
 
 /**
@@ -339,7 +497,8 @@ export const PROVIDERS_DE_TELEFONE = [
   "meta_cloud",
   "zernio",
   "datafy",
-] as const satisfies readonly Exclude<(typeof PROVIDERS_DE_MENSAGEM)[number], "zernio_social" | "telegram">[];
+  "twilio",
+] as const satisfies readonly Exclude<(typeof PROVIDERS_DE_MENSAGEM)[number], "zernio_social" | "telegram" | "webchat">[];
 
 /**
  * `true` quando a linha de `channel_sessions` é um canal de mensagem.
@@ -371,7 +530,18 @@ export function transportaMensagem(provider: string | null | undefined): boolean
  */
 export function recusaNotaDeVoz(provider: string | null | undefined): boolean {
   if (!transportaMensagem(provider)) return false;
-  return CHANNEL_CAPABILITIES[provider as ProviderDeMensagem].voiceNote === "none";
+  return recusaOGravadorDoInbox(CHANNEL_CAPABILITIES[provider as ProviderDeMensagem].voiceNote);
+}
+
+/**
+ * A nota de voz do canal recusa o ogg/opus que o gravador do Inbox produz?
+ *
+ * `none` recusa tudo; `wav-only` (a DM do Instagram, que aceita o WAV do
+ * agente) recusa o ogg/opus — o agente fala lá porque sintetiza em WAV, o
+ * gravador não. Os outros dois aceitam: um converte, o outro exige opus.
+ */
+export function recusaOGravadorDoInbox(nota: NotaDeVoz): boolean {
+  return nota === "none" || nota === "wav-only";
 }
 
 /**
@@ -417,8 +587,18 @@ export function canalConhecidoSemMensagem(provider: string | null | undefined): 
  * para quem o iniciou, e a v1 da proposta exclui campanha. A regra mora aqui, e
  * não num `false` falso na capability de janela: mentir na janela mudaria o
  * que o atendimento pode fazer só para esconder a campanha.
+ *
+ * O SMS (#4415) entra pelo mesmo motivo de produto: o dono decidiu que a
+ * campanha por SMS não entra na primeira fatia do canal (doc 366, PR #4574),
+ * como fez com o Telegram. O SMS manda texto a qualquer hora, e a conversa, a
+ * IA, os follow-ups e as automações continuam usando isso; só a campanha fica
+ * de fora. Criar uma campanha por uma conexão de SMS é recusado por
+ * `decidirConteudo` ("Este canal não envia campanhas.", 409).
+ *
+ * O chat no site (Spec 36) pelo mesmo motivo: só responde a quem está na página
+ * e abriu a conversa; não há a quem disparar em massa.
  */
-const PROVIDERS_SEM_CAMPANHA = ["telegram"] as const satisfies readonly ProviderDeMensagem[];
+const PROVIDERS_SEM_CAMPANHA = ["telegram", "twilio", "webchat"] as const satisfies readonly ProviderDeMensagem[];
 
 /**
  * O canal de campanha por E-MAIL (#3441, fatia E2a).
@@ -500,10 +680,70 @@ export function canalTemTransmissao(provider: string | null | undefined): boolea
   }
 }
 
+/**
+ * O canal desta sessão marca como lidas mensagens específicas (#5015)? Falso para
+ * provider fora da matriz, como `canalTemTransmissao`: na dúvida, o envio não lê
+ * o histórico atrás de ids que ninguém vai usar.
+ */
+export function canalMarcaLidasPorMensagem(provider: string | null | undefined): boolean {
+  if (!transportaMensagem(provider)) return false;
+  try {
+    return capabilitiesOf(provider as ProviderDeMensagem).marcaLidasPorMensagem;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * O canal desta conexão grava o `ack` de entrega POR MENSAGEM? É a pergunta que
+ * o sinal de envio sem ack (`./sinal-do-envio-sem-ack.ts`) faz antes de contar
+ * qualquer coisa. Falso para provider fora da matriz, como
+ * `canalMarcaLidasPorMensagem`: na dúvida, um canal que talvez não preencha o
+ * `ack` não vira alarme — falso alarme em massa ensina o operador a ignorá-lo.
+ */
+export function canalConfirmaAckPorMensagem(provider: string | null | undefined): boolean {
+  if (!transportaMensagem(provider)) return false;
+  try {
+    return capabilitiesOf(provider as ProviderDeMensagem).confirmaAckPorMensagem;
+  } catch {
+    return false;
+  }
+}
+
 export function capabilitiesOf(provider: ChannelProvider): ChannelCapabilities {
   const caps = CHANNEL_CAPABILITIES[provider as ProviderDeMensagem];
   // Fail-closed: provider fora da matriz não herda o default do WAHA. O tipo
   // barra em compilação; isto barra o que vem do banco em runtime.
   if (!caps) throw new Error(`unknown_channel_provider: ${provider}`);
   return caps;
+}
+
+/**
+ * A INGESTÃO desta conexão repassa a citação ("Responder" no WhatsApp) à
+ * resposta do aviso de caso (#5257)? Não é capability do canal — a API oficial
+ * também manda o contexto da resposta. Quem ainda não o lê é o NOSSO ingestor:
+ * só `lib/waha/ingest.ts` passa `citacao` a `consumirRespostaDoSuporteNoWhatsApp`.
+ * Ensinar a citar onde ela é ignorada deixaria a equipe sem resposta nenhuma.
+ * Quando outro ingestor passar a citação, ele entra aqui.
+ */
+export function ingestaoLeCitacaoDoAviso(provider: string | null | undefined): boolean {
+  return provider === "waha";
+}
+
+/**
+ * Figurinha e nota de vídeo do canal (`lib/messaging/media/enviar-como.ts`).
+ * Fail-closed como as vizinhas: provider fora da matriz, ou que não transporta
+ * mensagem, não entrega nenhuma das duas — e aí o arquivo sai como imagem ou
+ * vídeo comum, nunca como recusa.
+ */
+export function capacidadesDeMidiaDoCanal(
+  provider: string | null | undefined,
+): Pick<ChannelCapabilities, "figurinha" | "notaDeVideo"> {
+  if (!transportaMensagem(provider)) return { figurinha: false, notaDeVideo: false };
+  try {
+    const caps = capabilitiesOf(provider as ProviderDeMensagem);
+    return { figurinha: caps.figurinha, notaDeVideo: caps.notaDeVideo };
+  } catch {
+    return { figurinha: false, notaDeVideo: false };
+  }
 }

@@ -136,7 +136,7 @@ async function lerCobrancaDoTenant(orgId: string) {
     admin
       .from("cobranca_assinaturas")
       .select(
-        "plano_id, estado, trial_ate, prazo_extra_ate, provedor, plano_agendado_id, proximo_vencimento, provedor_cliente_id",
+        "plano_id, estado, trial_ate, prazo_extra_ate, provedor, plano_agendado_id, proximo_vencimento, provedor_cliente_id, pagamento_manual_em",
       )
       .eq("organization_id", orgId)
       .maybeSingle(),

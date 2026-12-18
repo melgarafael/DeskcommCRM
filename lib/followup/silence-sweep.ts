@@ -108,7 +108,9 @@ import { StaleServiceBoundaryError, parseServiceBoundary, assertCurrentServiceBo
  * `exige_resposta_da_equipe` fecha isso: só entra quem já tem resposta nossa
  * DEPOIS da última mensagem dele, medido por conversa (`last_outbound_at >` o
  * inbound vencedor), na MESMA consulta que já decide o silêncio — nenhuma ida
- * a mais ao banco. Fica **desligado por default**: ligá-lo para todos calaria
+ * a mais ao banco. A resposta só conta depois de envelhecer o limiar inteiro:
+ * com o knob ligado, o silêncio que vale é o do cliente DEPOIS da nossa
+ * resposta, não desde a última mensagem dele. Fica **desligado por default**: ligá-lo para todos calaria
  * fluxos de silêncio já publicados em outras instalações, que é dado alheio.
  * Quem quer a proteção liga no painel do gatilho.
  *
@@ -569,6 +571,8 @@ type ContactEmbed =
       is_blocked: boolean | null;
       ai_authorized_at: string | null;
       phone_number: string | null;
+      /** O testador de Instagram/Facebook do pré-go-live casa por aqui. */
+      social_identity?: string | null;
       force_human: boolean | null;
       /** A marca permanente "sempre atendimento humano" (issue 2379). */
       ai_opt_out: boolean | null;
@@ -581,7 +585,10 @@ type ContactEmbed =
  * decisão de silêncio consome.
  */
 type LinhaDaConversa = {
-  id: string; service_revision: number; current_demanda_id: string | null; demandas: { revision: number; fechada_em: string | null } | null;
+  id: string;
+  /** Carimbado porque a ordem GLOBAL da leitura por keyset é (`created_at`, `id`) — #6458. */
+  created_at: string;
+  service_revision: number; current_demanda_id: string | null; demandas: { revision: number; fechada_em: string | null } | null;
   status: string; messages: Array<ServiceBoundary & { sent_at: string }>;
   assignee_kind?: string | null; bot_silenced_until?: string | null;
   contact_id: string;
@@ -590,8 +597,15 @@ type LinhaDaConversa = {
   last_outbound_at?: string | null;
   contacts: ContactEmbed;
   sessao: { metadata: Record<string, unknown> | null } | null;
-  organizations: { status: string | null; settings?: unknown } | null;
 };
+
+/**
+ * Os campos da ORGANIZAÇÃO que a decisão de silêncio consome (#4311, resíduo):
+ * `status` pela régua de org operante e `settings` pelas listas de tags
+ * interna/da equipe. Lidos UMA vez por organização por varredura — antes vinham
+ * embutidos em cada linha de conversa.
+ */
+type FatosDaOrganizacao = { status: string | null; settings: unknown };
 
 /** Estados em que a inscrição ACABOU — os que contam para a pausa de reentrada. */
 const STATUS_ENCERRADOS = ["completed", "cancelled", "dead"] as const;
@@ -614,9 +628,8 @@ export function createSupabaseSilenceSweepDb(admin: SupabaseClient): SilenceSwee
   const canalDoContato = new Map<string, string>();
   // #4311 — as conversas da organização, UMA leitura por VARREDURA.
   //
-  // Esta é a consulta mais pesada do tick (embeds de `messages`, `contacts`,
-  // `sessao` e `organizations(settings)` — o `settings` da org vem repetido em
-  // CADA linha) e ela NÃO depende do ponteiro: só de `orgId`. O corte de
+  // Esta é a consulta mais pesada do tick (embeds de `messages`, `contacts` e
+  // `sessao`) e ela NÃO depende do ponteiro: só de `orgId`. O corte de
   // silêncio, o teto e os segmentos são aplicados em memória, logo abaixo.
   // Antes, cada um dos ponteiros da mesma org repetia a leitura inteira: 29
   // ponteiros × ~110 conversas, um tick por minuto → ~1.700 requisições/hora,
@@ -635,25 +648,54 @@ export function createSupabaseSilenceSweepDb(admin: SupabaseClient): SilenceSwee
   // continua contando `pointers_failed` por ponteiro.
   let varreduraDaLeituraAberta = false;
   let conversasPorOrg = new Map<string, Promise<LinhaDaConversa[]>>();
-  const carregarConversas = (orgId: string): Promise<LinhaDaConversa[]> => {
-    if (!varreduraDaLeituraAberta) return consultarConversasDoSilencio(admin, orgId);
-    const emCache = conversasPorOrg.get(orgId);
+  // #4311 (resíduo) — os fatos da ORGANIZAÇÃO e o grafo da versão, uma leitura
+  // por chave por VARREDURA.
+  //
+  // Os dois ficavam fora do cache acima: `organizations(status, settings)` vinha
+  // EMBUTIDO em cada linha de conversa (~7,7 KB × ~110 conversas ≈ 850 KB por
+  // resposta, o mesmo objeto repetido 110 vezes) e o grafo era relido uma vez por
+  // ponteiro (29 ponteiros da mesma versão = 29 leituras do mesmo grafo).
+  //
+  // Mesmo contrato de janela do cache de conversas: nada de cache global — o
+  // processo atende várias organizações e um retrato que atravessasse ticks
+  // serviria `settings` de um tick para o outro.
+  let organizacaoPorId = new Map<string, Promise<FatosDaOrganizacao>>();
+  let gatilhoPorVersao = new Map<string, Promise<NoDeGatilho | null>>();
+
+  const memoizar = <T>(
+    mapa: Map<string, Promise<T>>,
+    chave: string,
+    ler: () => Promise<T>,
+  ): Promise<T> => {
+    if (!varreduraDaLeituraAberta) return ler();
+    const emCache = mapa.get(chave);
     if (emCache) return emCache;
-    const leitura = consultarConversasDoSilencio(admin, orgId);
-    conversasPorOrg.set(orgId, leitura);
+    const leitura = ler();
+    mapa.set(chave, leitura);
     void leitura.catch(() => {
-      if (conversasPorOrg.get(orgId) === leitura) conversasPorOrg.delete(orgId);
+      if (mapa.get(chave) === leitura) mapa.delete(chave);
     });
     return leitura;
   };
+
+  const carregarConversas = (orgId: string): Promise<LinhaDaConversa[]> =>
+    memoizar(conversasPorOrg, orgId, () => consultarConversasDoSilencio(admin, orgId));
+  const carregarOrganizacao = (orgId: string): Promise<FatosDaOrganizacao> =>
+    memoizar(organizacaoPorId, orgId, () => consultarFatosDaOrganizacao(admin, orgId));
+  const carregarGatilho = (orgId: string, versionId: string): Promise<NoDeGatilho | null> =>
+    memoizar(gatilhoPorVersao, `${orgId}:${versionId}`, () => consultarGatilhoDaVersao(admin, orgId, versionId));
   return {
     iniciarVarreduraDaLeitura() {
       varreduraDaLeituraAberta = true;
       conversasPorOrg = new Map();
+      organizacaoPorId = new Map();
+      gatilhoPorVersao = new Map();
     },
     encerrarVarreduraDaLeitura() {
       varreduraDaLeituraAberta = false;
       conversasPorOrg = new Map();
+      organizacaoPorId = new Map();
+      gatilhoPorVersao = new Map();
     },
     async loadActiveSilencePointers() {
       const { data, error } = await admin
@@ -713,6 +755,11 @@ export function createSupabaseSilenceSweepDb(admin: SupabaseClient): SilenceSwee
       // #4311: a leitura em si mora em `consultarConversasDoSilencio` e sai UMA
       // vez por organização por varredura; aqui só ficam os cortes por ponteiro.
       const data = await carregarConversas(orgId);
+      // #4311 (resíduo): `status`/`settings` da organização saem da leitura
+      // única da org, não do embed por linha. `null` aqui reproduz exatamente o
+      // que o embed nulo reproduzia (org inexistente → `orgStatus: null` →
+      // `ehOperante(null)` = falso, falha fechada).
+      const organizacao = data.length > 0 ? await carregarOrganizacao(orgId) : null;
       const cutoff = new Date(cutoffIso).getTime();
       const desde = desdeIso ? new Date(desdeIso).getTime() : null;
       const agora = new Date();
@@ -746,12 +793,14 @@ export function createSupabaseSilenceSweepDb(admin: SupabaseClient): SilenceSwee
           const metadata = row.sessao?.metadata ?? {};
           const acesso = decidirElegibilidade(
             montarEstadoDeElegibilidade({
-              orgStatus: row.organizations?.status ?? null,
+              orgStatus: organizacao?.status ?? null,
               canalDesativado: metadata.disabled,
               aiGate: metadata.ai_gate,
               aiGateMode: metadata.ai_gate_mode,
               aiTestPhoneNumbers: metadata.ai_test_phone_numbers,
               contactPhoneNumber: row.contacts?.phone_number ?? null,
+              aiTestSocialIdentities: metadata.ai_test_social_identities,
+              contactSocialIdentity: row.contacts?.social_identity ?? null,
               forceHuman: false,
               // A marca PERMANENTE (issue 2379) entra na MESMA decisão: este sweep
               // retoma follow-up de contato em silêncio, e retomar um contato que
@@ -765,7 +814,7 @@ export function createSupabaseSilenceSweepDb(admin: SupabaseClient): SilenceSwee
               botSilencedUntil: null,
               aiAuthorizedAt: row.contacts?.ai_authorized_at ?? null,
               contactTags: row.contacts?.tags ?? null,
-              orgSettings: row.organizations?.settings,
+              orgSettings: organizacao?.settings,
               agora,
               ttlMs,
             }),
@@ -781,8 +830,17 @@ export function createSupabaseSilenceSweepDb(admin: SupabaseClient): SilenceSwee
             // OUTRA conversa do mesmo contato não quita a última mensagem dele.
             // `Date.parse` de valor inválido é NaN, e `NaN > at` é falso — data
             // estragada lê como "não respondido", nunca como respondido.
+            //
+            // E a resposta tem de ter o SEU silêncio também: o limiar passa a
+            // contar dela. Sem isto, quem a equipe respondeu agora há pouco
+            // (depois de dias sem responder) virava "silencioso há dias e
+            // respondido" no tick seguinte, e o fluxo falava por cima da
+            // pessoa — medido numa instalação em 07/12/2026: vendedora escreveu
+            // 11:59, inscrição 12:00, a IA repetiu o recado às 12:03.
             respondido:
-              row.last_outbound_at != null && Date.parse(row.last_outbound_at) > at,
+              row.last_outbound_at != null &&
+              Date.parse(row.last_outbound_at) > at &&
+              Date.parse(row.last_outbound_at) <= cutoff,
             pessoaNoComando:
               row.assignee_kind === "user" ||
               row.contacts?.force_human === true ||
@@ -919,16 +977,12 @@ export function createSupabaseSilenceSweepDb(admin: SupabaseClient): SilenceSwee
       return contatosQueORetornoSegura(admin, orgId, folgaMs);
     },
 
-    async loadTriggerNode(orgId, versionId) {
-      const { data, error } = await admin
-        .from("followup_flow_versions")
-        .select("graph")
-        .eq("organization_id", orgId)
-        .eq("id", versionId)
-        .maybeSingle();
-      if (error) throw new Error(error.message);
-      if (!data) return null;
-      return noDeGatilhoDoGrafo(flowGraphSchema.parse(data.graph));
+    // #4311 (resíduo): o grafo é o MESMO para todo ponteiro que aponta para a
+    // mesma versão. Dentro da varredura, lê-se uma vez por (org, versão); fora
+    // dela, cada chamada lê o banco de agora — o mesmo contrato de
+    // `carregarConversas`.
+    loadTriggerNode(orgId, versionId) {
+      return carregarGatilho(orgId, versionId);
     },
 
     async loadContactIdsEmCooldown(orgId, pointerId, contactIds, cutoffIso) {
@@ -968,6 +1022,42 @@ export function createSupabaseSilenceSweepDb(admin: SupabaseClient): SilenceSwee
 }
 
 /**
+ * O teto de linhas por resposta do PostgREST (`max-rows` em `supabase/config.toml`).
+ * Uma página maior que isso volta CORTADA em silêncio — por isso o fim só é
+ * provado por CONTAS, nunca por uma página curta (#6458).
+ */
+const PAGINA_DAS_CONVERSAS = 1000;
+
+/** Cursor de keyset: a última conversa LIDA da página anterior. */
+interface CursorDaLeitura {
+  created_at: string;
+  id: string;
+}
+
+/**
+ * O filtro `.or()` do PostgREST para "depois deste cursor", na ordem
+ * (`created_at`, `id`) — o mesmo desenho de `lib/campanhas/consulta-de-audiencia.ts`
+ * e de `lib/agenda/protecao-followup.ts`.
+ */
+function filtroDepoisDoCursor(cursor: CursorDaLeitura): string {
+  return `created_at.gt.${cursor.created_at},and(created_at.eq.${cursor.created_at},id.gt.${cursor.id})`;
+}
+
+/**
+ * Comparação ORDINAL, não `localeCompare`: o cursor tem de casar com a ordem de
+ * bytes do `ORDER BY` do Postgres — com timestamp em UTC no formato do PostgREST
+ * e uuid em hex minúsculo, a ordem de bytes é a do banco.
+ */
+function ordinal(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** O cursor AVANÇOU? Página que repete linhas põe a leitura em laço. */
+function avancou(anterior: CursorDaLeitura, novo: CursorDaLeitura): boolean {
+  return (ordinal(novo.created_at, anterior.created_at) || ordinal(novo.id, anterior.id)) > 0;
+}
+
+/**
  * A leitura de conversas da varredura de silêncio — a MESMA consulta de sempre
  * (filtros, janela e embeds intactos), agora servida uma vez por organização
  * por varredura (`carregarConversas`, #4311).
@@ -976,24 +1066,98 @@ export function createSupabaseSilenceSweepDb(admin: SupabaseClient): SilenceSwee
  * (`desdeIso`) e os `segments` são aplicados em memória por ponteiro, logo
  * depois — por isso a leitura pode ser compartilhada entre ponteiros da mesma
  * org sem mudar o conjunto de conversas considerado.
+ *
+ * #4311 (resíduo): o embed de `organizations` (`status` + `settings`) saiu
+ * daqui. Ele repetia o mesmo objeto de ~7,7 KB em CADA linha da resposta; os
+ * dois campos que a decisão consome vêm de `consultarFatosDaOrganizacao`, uma
+ * leitura por organização por varredura.
+ *
+ * #6458: a leitura pagina por keyset em (`created_at`, `id`) — uma org grande
+ * tinha as conversas cortadas em silêncio no teto da resposta (o `max_rows` do
+ * kit Supabase corta QUALQUER resposta, vencendo o `.limit` do client). Cada
+ * página pede o total EXATO (`count: 'exact'`) e o fim é provado POR CONTAS:
+ * o que resta depois da página é `count - página`, então uma org inteira
+ * dentro de UMA página custa UMA chamada por varredura, e uma resposta CORTADA
+ * pelo `max-rows` ainda declara o total que falta — o cursor obrigatório
+ * continua. Sem o total na resposta (dublês de teste), só a página VAZIA prova
+ * o fim, e página que repete linhas falha alto
+ * (`conversations_page_did_not_advance`) em vez de varrer em laço.
  */
 async function consultarConversasDoSilencio(
   admin: SupabaseClient,
   orgId: string,
 ): Promise<LinhaDaConversa[]> {
+  const conversas: LinhaDaConversa[] = [];
+  let cursor: CursorDaLeitura | null = null;
+  for (;;) {
+    let consulta = admin
+      .from("conversations")
+      .select(
+        "id, created_at, service_revision, current_demanda_id, demandas!conversations_current_demanda_id_fkey(revision,fechada_em), status, assignee_kind, bot_silenced_until, last_outbound_at, messages!messages_conversation_id_fkey(organization_id,contact_id,conversation_id,service_revision,demanda_id,demanda_revision,sent_at), contact_id, last_inbound_at, channel_session_id, contacts:contact_id(tags, is_blocked, ai_authorized_at, phone_number, social_identity, force_human, ai_opt_out), sessao:channel_session_id(metadata)",
+        { count: "exact" },
+      )
+      .eq("organization_id", orgId).eq("demandas.organization_id", orgId)
+      .eq("contacts.organization_id", orgId).eq("sessao.organization_id", orgId)
+      .eq("messages.organization_id", orgId).eq("messages.direction", "inbound")
+      .not("messages.service_revision", "is", null)
+      .order("sent_at", { referencedTable: "messages", ascending: false })
+      .limit(1, { referencedTable: "messages" })
+      .not("last_inbound_at", "is", null)
+      .not("status", "in", `(${CONVERSATION_TERMINAL_STATUSES.join(",")})`)
+      .order("created_at")
+      .order("id")
+      .limit(PAGINA_DAS_CONVERSAS);
+    if (cursor) consulta = consulta.or(filtroDepoisDoCursor(cursor));
+    const { data, error, count } = await consulta;
+    if (error) throw new Error(error.message);
+    const pagina = (data ?? []) as unknown as LinhaDaConversa[];
+    if (pagina.length === 0) return conversas;
+    const ultima = pagina[pagina.length - 1]!;
+    const novo = { created_at: ultima.created_at, id: ultima.id };
+    if (cursor && !avancou(cursor, novo)) throw new Error("conversations_page_did_not_advance");
+    cursor = novo;
+    conversas.push(...pagina);
+    if (count != null && count - pagina.length <= 0) return conversas;
+  }
+}
+
+/**
+ * Os fatos da organização que a decisão de silêncio consome — `status` (régua de
+ * org operante) e `settings` (tags interna/da equipe). #4311 (resíduo): uma
+ * leitura por organização por varredura, no lugar do embed por linha.
+ *
+ * Org que não volta (`null`) dá `status: null`, exatamente como o embed nulo de
+ * antes: `ehOperante(null)` é falso, logo org ausente não atende — falha
+ * fechada. Erro de leitura LANÇA: calar o erro aqui inscreveria contato de uma
+ * organização que não se sabe operante.
+ */
+async function consultarFatosDaOrganizacao(
+  admin: SupabaseClient,
+  orgId: string,
+): Promise<FatosDaOrganizacao> {
   const { data, error } = await admin
-    .from("conversations")
-    .select(
-      "id, service_revision, current_demanda_id, demandas!conversations_current_demanda_id_fkey(revision,fechada_em), status, assignee_kind, bot_silenced_until, last_outbound_at, messages!messages_conversation_id_fkey(organization_id,contact_id,conversation_id,service_revision,demanda_id,demanda_revision,sent_at), contact_id, last_inbound_at, channel_session_id, contacts:contact_id(tags, is_blocked, ai_authorized_at, phone_number, force_human, ai_opt_out), sessao:channel_session_id(metadata), organizations:organization_id(status, settings)",
-    )
-    .eq("organization_id", orgId).eq("demandas.organization_id", orgId)
-    .eq("contacts.organization_id", orgId).eq("sessao.organization_id", orgId)
-    .eq("messages.organization_id", orgId).eq("messages.direction", "inbound")
-    .not("messages.service_revision", "is", null)
-    .order("sent_at", { referencedTable: "messages", ascending: false })
-    .limit(1, { referencedTable: "messages" })
-    .not("last_inbound_at", "is", null)
-    .not("status", "in", `(${CONVERSATION_TERMINAL_STATUSES.join(",")})`);
+    .from("organizations")
+    .select("status, settings")
+    .eq("id", orgId)
+    .maybeSingle();
   if (error) throw new Error(error.message);
-  return (data ?? []) as unknown as LinhaDaConversa[];
+  const linha = data as { status?: string | null; settings?: unknown } | null;
+  return { status: linha?.status ?? null, settings: linha?.settings };
+}
+
+/** O nó `trigger` de uma versão publicada (#4311 resíduo: uma leitura por versão por varredura). */
+async function consultarGatilhoDaVersao(
+  admin: SupabaseClient,
+  orgId: string,
+  versionId: string,
+): Promise<NoDeGatilho | null> {
+  const { data, error } = await admin
+    .from("followup_flow_versions")
+    .select("graph")
+    .eq("organization_id", orgId)
+    .eq("id", versionId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) return null;
+  return noDeGatilhoDoGrafo(flowGraphSchema.parse((data as { graph: unknown }).graph));
 }

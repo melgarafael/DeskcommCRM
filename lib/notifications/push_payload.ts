@@ -34,16 +34,41 @@ export const pushPayloadSchema = z.object({
 
 export type PushPayload = z.infer<typeof pushPayloadSchema>;
 
+/**
+ * A marca que um push pode dizer — e a única que ele pode dizer: a DA
+ * ORGANIZAÇÃO.
+ *
+ * `marcaDaSaida` responde sempre um nome. Quando ninguém configurou nada, o que
+ * volta é o nome da instalação, o do `.env` ou o padrão do produto — e anunciar
+ * esse nome no título de quem atende duas empresas não distingue nada, porque as
+ * duas organizações receberiam o MESMO texto. Por isso o push só fala de marca
+ * quando a camada que venceu o nome é a própria organização
+ * (`origens.nome`, de `lib/branding/resolve.ts`): é o dado que
+ * `montarPayloadDeInbound` descartava, e a organização sem marca continua sem
+ * prefixo em vez de ganhar um inventado.
+ */
+export function marcaDaOrganizacaoNoPush(
+  marca: { nome: string; origens: { nome: string } } | null | undefined,
+): string | null {
+  if (!marca || marca.origens.nome !== "organizacao") return null;
+  return marca.nome.trim() || null;
+}
+
 export function montarPayloadDeInbound(input: {
-  brand: string;
+  /** A marca da organização do chamado (`marcaDaOrganizacaoNoPush`), ou `null`. */
+  brand: string | null;
   conversationId: string | null;
   preview: string;
   contactName?: string | null;
   icon?: string | null;
   corpoSemPrevia?: string;
 }): PushPayload {
-  const title = input.contactName?.trim() || "Nova mensagem";
-  void input.brand;
+  const quem = input.contactName?.trim() || "Nova mensagem";
+  // "Empresa X · Maria": a empresa vem PRIMEIRO porque é o que muda entre um
+  // push e o outro de quem atende duas organizações no mesmo aparelho — o nome
+  // do contato é o mesmo dado que já estava lá.
+  const marca = input.brand?.trim() ?? "";
+  const title = marca ? truncar(`${marca} · ${quem}`) : quem;
   const body = truncar(input.preview);
   const prefixo = NOTIFY_KINDS.message_inbound.tagPrefix;
   const tag = input.conversationId ? `${prefixo}:${input.conversationId}` : prefixo;

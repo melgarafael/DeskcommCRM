@@ -1,4 +1,6 @@
+import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { protecaoAgendaPg } from "@/lib/agenda/protecao-followup";
+import { eventoDeMudancaDeFaixa } from "@/lib/automation/gatilho-de-faixa";
 import { calculaScore, type SinaisDoLead } from "@/lib/leads/score-formula";
 import { classifyRisk, resolveStageWindow } from "@/lib/leads/risk-radar";
 import type { Queryable } from "@/lib/agent-engine/queue/queue";
@@ -22,11 +24,23 @@ export interface ResultadoDaEscrita {
   motivo?: string;
 }
 
+export interface OpcoesDaEscrita {
+  /**
+   * `false` grava a nota SEM emitir `lead.score_band_changed`. Existe para um
+   * chamador só: a análise retroativa do histórico importado
+   * (`history-analysis.ts`), que foi aprovada com a condição de só ler e
+   * anotar. A faixa gravada assim vira a "anterior" da próxima escrita, e a
+   * próxima mudança ao vivo emite normalmente. Padrão: emite.
+   */
+  emitirMudancaDeFaixa?: boolean;
+}
+
 export async function recalculaScoreDoLead(
   db: Queryable,
   organizationId: string,
   leadId: string,
   agora = new Date(),
+  opcoes: OpcoesDaEscrita = {},
 ): Promise<ResultadoDaEscrita> {
   const { rows } = await db.query<{
     status: "open" | "won" | "lost";
@@ -86,7 +100,13 @@ export async function recalculaScoreDoLead(
     bandAnterior: lead.band_anterior,
   };
 
-  const calculado = calculaScore(sinais);
+  // O idioma da organização: a razão é gravada e mostrada como veio. Falha de
+  // leitura cai no padrão do produto — idioma nunca derruba a nota.
+  const idioma = await db
+    .query<{ locale: string | null }>("select locale from organizations where id = $1", [organizationId])
+    .then((r) => normalizarIdioma(r.rows[0]?.locale ?? null))
+    .catch(() => normalizarIdioma(null));
+  const calculado = calculaScore(sinais, idioma);
 
   if (calculado.score === null || calculado.band === null) {
     // APAGA em vez de deixar o número velho. Score que deixou de ter lastro é
@@ -132,5 +152,85 @@ export async function recalculaScoreDoLead(
       calculado.band,
     ],
   );
+
+  // ── O ACONTECIMENTO: A FAIXA MUDOU (#5354) ────────────────────────────────
+  //
+  // O evento nasce AQUI, depois do upsert, por dois motivos que se completam:
+  // (1) a faixa anterior e a nova são as mesmas que o upsert acabou de
+  // comparar para mover `band_since` — uma fonte, não duas; (2) só se emite o
+  // que foi GRAVADO: se a escrita falhou, não houve mudança de faixa de
+  // verdade, e a regra não pode disparar sobre um fato que o banco não tem.
+  //
+  // Recálculo sem mudança NÃO emite — é o caso comum, e é o que separa "a
+  // faixa mudou" de "a nota foi recalculada". Na próxima chamada a faixa lida
+  // já é a nova, então a mesma faixa nunca é reemitida.
+  //
+  // Falha na emissão estoura, de propósito: o chamador (o turno, em
+  // `inbound-turn.ts`) já trata "nota é derivado, não derruba o turno" — e um
+  // `catch` mudo aqui viraria evento perdido sem rastro. Não há transação
+  // envolvendo as duas escritas porque o score já está coerente sozinho; o
+  // evento é consequência dele.
+  const evento = eventoDeMudancaDeFaixa({
+    leadId,
+    contactId: lead.contact_id,
+    bandAnterior: lead.band_anterior,
+    bandNova: calculado.band,
+    score: calculado.score,
+  });
+  if (evento && opcoes.emitirMudancaDeFaixa !== false) {
+    // O evento sai pelo RPC do banco — `emit_event` resolve o contato pelo par
+    // `(tipo, entidade)` em `fn_service_event_contact` e carimba a origem do
+    // atendimento (`service_origin`) no instante da emissão. `insert into
+    // event_log` direto pulava esse carimbo, e a regra "virou quente →
+    // mandar WhatsApp" terminava `failed`/`service_boundary_stale` sem enviar
+    // nada. Fica ANTES de qualquer retorno do movimento do card (#5404/#5347):
+    // o evento descreve a mudança da faixa e não pode ser pulado por um
+    // retorno cedo daquela fatia.
+    await db.query(
+      `select public.emit_event($1, $2, $3, $4::jsonb, $5::jsonb, $6)`,
+      [
+        evento.eventType,
+        evento.entityKind,
+        evento.entityId,
+        JSON.stringify(evento.payload),
+        JSON.stringify({}),
+        organizationId,
+      ],
+    );
+  }
+
   return { leadId, gravou: true };
+}
+
+/**
+ * As três faixas da nota, na ordem do funil. O banco grava a mesma palavra
+ * (`ai_probability_band`), e a condição de follow-up compara contra ela — por
+ * isso a lista mora ao lado de quem ESCREVE a nota, e não só de quem avalia.
+ */
+export const BANDAS_DA_NOTA = ["frio", "morno", "quente"] as const;
+export type FaixaDaNota = (typeof BANDAS_DA_NOTA)[number];
+
+/** O que o motor de follow-up lê como condição: o número e a faixa, nada mais. */
+export interface NotaDoLead {
+  ai_probability: number | null;
+  ai_probability_band: FaixaDaNota | null;
+}
+
+/**
+ * Normaliza a linha de `crm_lead_scores` para a condição. Lead sem nota, nota
+ * fora de 0..100 e faixa que não é uma das três respondem `null` — quem avalia
+ * transforma isso em `false` (`condicao-por-nota.ts`), nunca em "nota zero".
+ */
+export function normalizarNota(
+  linha: { ai_probability?: unknown; ai_probability_band?: unknown } | null | undefined,
+): NotaDoLead {
+  const numero = linha?.ai_probability;
+  const faixa = linha?.ai_probability_band;
+  const nota =
+    typeof numero === "number" && Number.isFinite(numero) && numero >= 0 && numero <= 100 ? numero : null;
+  const limpa = typeof faixa === "string" ? faixa.trim().toLowerCase() : "";
+  return {
+    ai_probability: nota,
+    ai_probability_band: (BANDAS_DA_NOTA as readonly string[]).includes(limpa) ? (limpa as FaixaDaNota) : null,
+  };
 }

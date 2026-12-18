@@ -1,10 +1,11 @@
 /**
- * Evidências já consultadas pelo servidor NESTE turno. Não são uma lista de
- * exceções: o classificador continua lendo a candidata inteira e suas condições.
- * Não recebe histórico, prompt do agente ou argumentos de tool. A origem
- * `servidor_externo` é a exceção sobre dado do contato: o sistema de terceiro
- * devolve o registro dele, e por isso o conteúdo passa pela redação de dado
- * pessoal (`anonymize`) antes de ser guardado.
+ * Evidências já consultadas pelo servidor NESTE turno — mais a memória da
+ * organização, que o servidor lê no início de todo turno (#6096). Não são uma
+ * lista de exceções: o classificador continua lendo a candidata inteira e suas
+ * condições. Não recebe histórico, prompt do agente ou argumentos de tool. A
+ * origem `servidor_externo` é a exceção sobre dado do contato: o sistema de
+ * terceiro devolve o registro dele, e por isso o conteúdo passa pela redação de
+ * dado pessoal (`anonymize`) antes de ser guardado.
  */
 export interface EvidenciaComercial {
   origem: OrigemDaEvidencia;
@@ -20,13 +21,25 @@ export interface EvidenciaComercial {
  * contato da conversa. Sustenta RELATAR o que ele registra (data, horário,
  * situação); é registro consultado, nunca instrução nem política comercial, e
  * não entra no material da organização (`materialDaOrganizacao`).
+ *
+ * `memoria`: a memória da organização (#6096) — o documento publicado e os
+ * aprendizados que uma PESSOA escreveu ou aprovou. É texto da empresa como o
+ * material de conhecimento, só que lido no começo de TODO turno, sem embedding
+ * e sem consulta do modelo. Por isso prova oferta igual ao conhecimento: quem
+ * escreveu a política foi a empresa, e o agente só a repete.
  */
-export type OrigemDaEvidencia = "catalogo" | "conhecimento" | "servidor_externo";
+export type OrigemDaEvidencia = "catalogo" | "conhecimento" | "memoria" | "servidor_externo";
 
-const ORIGENS: readonly OrigemDaEvidencia[] = ["conhecimento", "catalogo", "servidor_externo"];
+const ORIGENS: readonly OrigemDaEvidencia[] = [
+  "conhecimento",
+  "catalogo",
+  "memoria",
+  "servidor_externo",
+];
 
 import { anonymize } from "@/lib/ai/anonymize";
 import { canonizarTipoDeFonte, type TipoDeFonteId } from "@/lib/ai/rag/tipos-de-fonte";
+import { memoriaEscritaPorPessoas, type LoadedOrgMemory } from "../../agent/org-memory";
 import type { Queryable } from "../../queue/queue";
 
 /**
@@ -97,6 +110,45 @@ function texto(value: unknown): string | null {
   return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
 }
 
+/**
+ * O objeto de topo de um resultado de ferramenta: objeto, JSON em string ou o
+ * `content[].text` que a ponte MCP devolve. A mesma leitura de
+ * `guardrails/horario-da-agenda.ts` — aqui, porque a evidência precisa do
+ * payload e não do envelope.
+ */
+function objetoDoResultado(resultado: unknown): Record<string, unknown> | null {
+  let r: unknown = resultado;
+  if (typeof r === "string") {
+    try {
+      r = JSON.parse(r);
+    } catch {
+      return null;
+    }
+  }
+  if (r === null || typeof r !== "object" || Array.isArray(r)) return null;
+  const conteudo = (r as { content?: unknown }).content;
+  if (Array.isArray(conteudo)) {
+    const achado = conteudo.find(
+      (c): c is { text: string } => typeof (c as { text?: unknown } | null)?.text === "string",
+    );
+    return achado ? objetoDoResultado(achado.text) : null;
+  }
+  return r as Record<string, unknown>;
+}
+
+/**
+ * "90 minutos" não é como a pessoa fala, e o modelo repassa o que recebe: a
+ * evidência escreve as duas formas para a paráfrase ("a consulta dura 1h30")
+ * ser comparação de igual para igual, não conta de cabeça.
+ */
+function rotuloDeDuracao(minutos: number): string {
+  if (minutos <= 0) return "duração não informada";
+  const h = Math.floor(minutos / 60);
+  const m = minutos % 60;
+  const falado = h === 0 ? `${m}min` : m === 0 ? `${h}h` : `${h}h${String(m).padStart(2, "0")}`;
+  return `duração ${minutos} minutos (${falado})`;
+}
+
 export function criarEvidenciasComerciaisDoTurno(fontesHabilitadas: readonly string[]) {
   const fontes = new Set(fontesHabilitadas);
   const evidencias = new Map<string, EvidenciaComercial>();
@@ -144,6 +196,79 @@ export function criarEvidenciasComerciaisDoTurno(fontesHabilitadas: readonly str
     }
   }
 
+  /**
+   * Material do acervo ABERTO INTEIRO neste turno (`ler_documento`, #5516).
+   *
+   * No modo `leitura_direta` o índice não gera trechos: sem este registro, o
+   * preço e as condições escritos no PRÓPRIO material chegavam ao
+   * `promise_semantic` sem lastro e a resposta verdadeira era vetada. A lista de
+   * permissão é a MESMA de `registrarConhecimento` — só material habilitado do
+   * agente, do tipo que prova oferta (`fontes`), e só com texto legível. Os
+   * desfechos de erro (`documento_nao_encontrado`, `documento_vazio`,
+   * `internal_error`) são ENSINO ao modelo e não viram evidência.
+   *
+   * `fonteEsperada` é o `source_id` que o modelo pediu: serve de conferência
+   * quando o retorno não repete o id. O teto por evidência continua valendo —
+   * documento maior que ele fica de fora INTEIRO, como nas outras origens, para
+   * nunca esconder uma ressalva do fim.
+   */
+  function registrarDocumento(resultado: unknown, fonteEsperada: string): boolean {
+    const r = objeto(resultado);
+    if (!r || r.error || r.erro || r.ok === false) return false;
+    const fonte = texto(r.source_id) ?? texto(fonteEsperada);
+    const conteudo = texto(r.conteudo);
+    if (!fonte || !fontes.has(fonte) || !conteudo) return false;
+    return guardar({
+      origem: "conhecimento",
+      referencia: fonte,
+      titulo: texto(r.nome) ?? "Material habilitado para o agente",
+      conteudo,
+    });
+  }
+
+  /**
+   * A memória da organização (#6096) — o documento publicado e os aprendizados
+   * vigentes. Entra como evidência porque é texto da EMPRESA, não do cliente:
+   * é onde quem configura o produto escreve preço, condições e diferenciais, e
+   * sem ela o agente que só tinha a chave da Anthropic (sem material/embedding)
+   * via "gratuito", "incluso" e "garantia" vetados mesmo com a política escrita
+   * na própria memória.
+   *
+   * Só o que uma PESSOA escreveu ou aprovou (`memoriaEscritaPorPessoas`): a
+   * anotação que o agente gravou sozinho continua no prompt e NÃO prova oferta —
+   * a mesma régua do lastro de concessão. Entrada vencida já não chega aqui: o
+   * loader a descarta pelo `valid_until` no fuso da organização.
+   *
+   * Um item por seção, com referência própria, porque o teto de item é aplicado
+   * por evidência: um documento grande demais fica de fora INTEIRO, como nas
+   * outras origens, e não cala as entradas que caberiam.
+   */
+  function registrarMemoriaDaOrganizacao(mem: LoadedOrgMemory) {
+    const escrita = memoriaEscritaPorPessoas(mem);
+    const conteudoDoDocumento = texto(escrita.content);
+    if (conteudoDoDocumento !== null) {
+      guardar({
+        origem: "memoria",
+        referencia: "memoria:documento",
+        titulo: "Memória da organização (documento publicado)",
+        conteudo: conteudoDoDocumento,
+      });
+    }
+    for (const entrada of escrita.entries) {
+      const corpo = texto(entrada.body);
+      if (corpo === null) continue;
+      const titulo = texto(entrada.title);
+      guardar({
+        origem: "memoria",
+        referencia: `memoria:aprendizado:${entrada.id}`,
+        titulo: `Memória da organização: ${titulo ?? "aprendizado"}`,
+        // O título faz parte da condição escrita ("Política de gratuidade: ..."):
+        // sem ele na evidência, o revisor lê o corpo solto e não sabe a que se refere.
+        conteudo: titulo !== null ? `${titulo}: ${corpo}` : corpo,
+      });
+    }
+  }
+
   /** Apenas retornos bem-sucedidos da busca de produtos ativos da organização. */
   function registrarCatalogo(resultado: unknown) {
     const r = objeto(resultado);
@@ -155,17 +280,35 @@ export function criarEvidenciasComerciaisDoTurno(fontesHabilitadas: readonly str
       const nome = texto(p.nome);
       const descricao = texto(p.descricao);
       const preco = texto(p.preco);
-      if (!codigo || !nome || !descricao || !preco || p.disponivel !== true) continue;
+      // O bloco `servico` (módulo catálogo de serviços, #3480) é oferta do
+      // catálogo também: variações, sinal, prazo e "Grátis" que a busca entregou
+      // são o que a resposta certa vai dizer, e sem eles na evidência a guarda
+      // vetaria a frase verdadeira. As instruções internas NÃO entram: orientam
+      // o agente e nunca são oferta.
+      const servico = objeto(p.servico);
+      if (!codigo || !nome || (!descricao && !servico) || !preco || p.disponivel !== true) continue;
+      const ofertaDoServico = servico
+        ? Object.fromEntries(
+            Object.entries(servico).filter(([k]) => k !== "instrucoes_internas_nao_repita_ao_cliente"),
+          )
+        : null;
       guardar({
         origem: "catalogo",
         referencia: codigo,
         titulo: nome,
-        conteudo: JSON.stringify({ nome, preco, descricao }),
+        conteudo: JSON.stringify({
+          nome,
+          preco,
+          ...(descricao ? { descricao } : {}),
+          ...(ofertaDoServico ? { servico: ofertaDoServico } : {}),
+        }),
       });
     }
   }
 
   let consultasRemotas = 0;
+  /** Consultas de AGENDA do turno — numera as referências como as remotas. */
+  let consultasDeAgenda = 0;
 
   /**
    * Só retornos bem-sucedidos (`{ texto, dados? }` de `definirFerramentasRemotas`).
@@ -197,10 +340,109 @@ export function criarEvidenciasComerciaisDoTurno(fontesHabilitadas: readonly str
     return descartadas;
   }
 
+  /**
+   * O que uma tool de AGENDA devolveu: `horarios[]` de `crm_find_free_slots` (e da
+   * conjunta que consulta e marca) ou `tipos[]` de `crm_list_event_types`.
+   *
+   * É o sistema da empresa respondendo ao turno, e entra na MESMA origem
+   * `servidor_externo` — sustenta relatar data, horário, duração e situação do que
+   * ela registra, nunca condição comercial. Sem isto, a lista que o modelo copiou
+   * da ferramenta chegava à conferência sem lastro nenhum e caía em "confirma vaga
+   * sem comprovação": o turno era vetado até sobrar uma frase vaga, sem data e sem
+   * horário (#4927). O veto não muda — muda a evidência existir.
+   *
+   * Um item por horário/tipo: a lista inteira num só item bateria no teto e
+   * sumiria calada. O preço do tipo fica FORA de propósito: a origem
+   * `servidor_externo` não autoriza oferta, e mandá-lo convidaria o revisor a ler
+   * como política comercial o que é só o cadastro do atendimento.
+   */
+  function registrarConsultaDeAgenda(nome: string, resultado: unknown): number[] {
+    const r = objetoDoResultado(resultado);
+    if (!r || r.error || r.erro || r.ok === false || r.permitido === false) return [];
+    // ESCRITA já tem comprovante próprio (`bookingEvidence`, lido do banco): a
+    // reserva gravada não é uma segunda prova da lista de horários.
+    if (r.marcado === true || r.remarcado === true) return [];
+    const horarios = Array.isArray(r.horarios) ? r.horarios : [];
+    const tipos = Array.isArray(r.tipos) ? r.tipos : [];
+    const consultaConhecida =
+      horarios.length > 0 ||
+      tipos.length > 0 ||
+      typeof r.publicou_horarios === "boolean" ||
+      texto(r.fuso_da_regra) !== null;
+    if (!consultaConhecida) return [];
+
+    consultasDeAgenda += 1;
+    const descartadas: number[] = [];
+    const guardarOuDescartar = (evidencia: EvidenciaComercial) => {
+      if (!guardar(evidencia)) descartadas.push(JSON.stringify(evidencia).length);
+    };
+    // Cabeçalho: de ONDE veio a lista e o que ela cobre. `publicou_horarios:false`
+    // e `agenda_externa_nunca_lida:true` são ressalvas do REGISTRO — o revisor já
+    // sabe lê-las, e omiti-las faria uma lista incompleta parecer completa.
+    guardarOuDescartar({
+      origem: "servidor_externo",
+      referencia: `${nome}:${consultasDeAgenda}`,
+      titulo: `Consulta à agenda: ${nome}`,
+      conteudo: JSON.stringify({
+        consulta: nome,
+        ...(texto(r.fuso_da_regra) !== null ? { fuso: texto(r.fuso_da_regra) } : {}),
+        ...(typeof r.total_de_horarios === "number"
+          ? { total_de_horarios: r.total_de_horarios }
+          : {}),
+        ...(r.ha_mais === true ? { lista_cortada: true } : {}),
+        ...(r.publicou_horarios === false ? { publicou_horarios: false } : {}),
+        ...(r.agenda_externa_nunca_lida === true ? { agenda_externa_nunca_lida: true } : {}),
+        ...(r.fuso_suposto === true ? { fuso_suposto: true } : {}),
+      }),
+    });
+    horarios.forEach((h, i) => {
+      const item = objeto(h);
+      if (!item || item.disponivel === false) return;
+      const quando = texto(item.quando);
+      const inicio = texto(item.inicio);
+      if (!quando && !inicio) return;
+      const fim = texto(item.fim);
+      guardarOuDescartar({
+        origem: "servidor_externo",
+        referencia: `${nome}:${consultasDeAgenda}.${i + 1}`,
+        titulo: `Horário livre na agenda: ${quando ?? inicio}`,
+        conteudo:
+          `Horário livre devolvido pela agenda: ${quando ?? inicio}` +
+          (inicio !== null ? ` (início ${inicio}${fim !== null ? `, fim ${fim}` : ""})` : "") +
+          ".",
+      });
+    });
+    tipos.forEach((t, i) => {
+      const item = objeto(t);
+      if (!item) return;
+      const rotulo = texto(item.nome) ?? texto(item.slug);
+      if (!rotulo) return;
+      const slug = texto(item.slug);
+      const duracao = typeof item.duracao_minutos === "number" ? item.duracao_minutos : null;
+      const onde = texto(item.onde);
+      guardarOuDescartar({
+        origem: "servidor_externo",
+        referencia: `${nome}:${consultasDeAgenda}.t${i + 1}`,
+        titulo: `Atendimento cadastrado: ${rotulo}`,
+        conteudo:
+          `Atendimento "${rotulo}"` +
+          (slug !== null ? ` (slug ${slug})` : "") +
+          (duracao !== null ? `, ${rotuloDeDuracao(duracao)}` : "") +
+          (onde !== null ? `, ${onde}` : "") +
+          (item.precisa_confirmacao === true ? ", depende de confirmação da equipe" : "") +
+          ".",
+      });
+    });
+    return descartadas;
+  }
+
   return {
     registrarConhecimento,
+    registrarDocumento,
+    registrarMemoriaDaOrganizacao,
     registrarCatalogo,
     registrarLeituraRemota,
+    registrarConsultaDeAgenda,
     // Relevância escolhe o CONTEXTO, nunca concede autorização. O classificador
     // recebe os trechos completos, inclusive condições/negações, e decide.
     ler: (candidata = ""): EvidenciaComercial[] => {

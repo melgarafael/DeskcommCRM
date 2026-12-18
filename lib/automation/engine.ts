@@ -23,7 +23,8 @@ import type { ServiceBoundary } from "@/lib/atendimento/fronteira";
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
-import { evaluateConditions, usaFatosDoContato, type Conditions } from "@/lib/automation/conditions";
+import { evaluateConditions, usaFatosDoChecklist, usaFatosDoContato, type Conditions } from "@/lib/automation/conditions";
+import { carregarFatosDoChecklist } from "@/lib/automation/fatos-do-checklist";
 import { carregarFatosDoContato } from "@/lib/automation/fatos-do-contato";
 import { hidratarCamposDoFunil } from "@/lib/automation/campos-do-render";
 import { anexarOpcoesDoRender } from "@/lib/automation/opcoes-do-render";
@@ -34,16 +35,31 @@ import { horasDoIntervaloNaConfig } from "@/lib/automation/limite-por-contato";
 import type { ActionResultDetail } from "@/lib/automation/types";
 import { audit } from "@/lib/audit";
 import { regraDoEvento } from "@/lib/automation/gatilho-de-data-do-funil";
+import { reservaDoContexto } from "@/lib/hotelaria/contexto-do-motor";
+import { recorteDoGatilhoCasa } from "@/lib/automation/recorte-do-gatilho";
 import {
   acoesQueFechamLaco,
+  campoFaltandoNoPayload,
   ENTIDADE_ESPERADA_POR_GATILHO,
   GATILHOS_DO_TRIGGER_DE_LEAD,
 } from "@/lib/schemas/webhooks";
 import { logger } from "@/lib/logger";
+import { portaDaAplicacao } from "@/lib/db";
 import { lerEscolhaNoEnvio } from "@/lib/agenda/escolha-no-envio";
 import { ocultarProvaMetaNaResposta } from "@/lib/leads/prova-meta-lead-submitted";
 
 export const AUTOMATION_CONSUMER_KEY = "automation-rules";
+
+/**
+ * A espera de quem não declara motivo próprio (`ActionExecutor.espera`): a
+ * janela de envio do número. Era o único adiamento que existia, e por isso o
+ * motor escrevia este motivo em qualquer espera (#6168).
+ */
+const ESPERA_DA_JANELA = {
+  reason: "fora_da_janela_de_envio",
+  explicacao:
+    "A regra casou e está esperando a janela de envio do número reabrir — nada foi tentado ainda.",
+} as const;
 
 const EXPECTED_ENTITY_KIND: Record<string, string> = ENTIDADE_ESPERADA_POR_GATILHO;
 
@@ -143,6 +159,38 @@ export async function buildContext(admin: SupabaseClient, row: EventRow): Promis
       .eq("organization_id", org)
       .maybeSingle();
     if (contact) context.contact = contact;
+  } else if (row.entity_kind === "agent_case") {
+    // ── O CASO (#4900) ─────────────────────────────────────────────────────
+    //
+    // O gatilho de caso existe para o card do funil de ATENDIMENTO acompanhar o
+    // chamado, e quem move o card é a ação `create_or_move_lead` — que precisa
+    // de um CONTATO. O caso sempre tem um (`agent_cases.conversation_id` é not
+    // null e `conversations.contact_id` também), e o emissor já o manda no
+    // payload; a leitura aqui é a versão de AGORA da ficha, como no compromisso.
+    //
+    // O NEGÓCIO NÃO É HIDRATADO de propósito: `payload.lead_id` é o card que a
+    // conversa já tinha — no funil de VENDAS, tipicamente. Hidratá-lo faria a
+    // ação tentar mover ESSE card para a etapa do atendimento, e o
+    // `moveLeadHandler` recusa mover entre funis. Sem `lead` no contexto, a ação
+    // procura o card do contato NO FUNIL DA REGRA e o cria se ainda não existir,
+    // que é exatamente o desenho do funil de atendimento.
+    const caixa = row.payload as Record<string, unknown>;
+    context.case = {
+      id: row.entity_id ?? (typeof caixa.case_id === "string" ? caixa.case_id : null),
+      status: typeof caixa.status === "string" ? caixa.status : null,
+      conversation_id: typeof caixa.conversation_id === "string" ? caixa.conversation_id : null,
+      source: typeof caixa.source === "string" ? caixa.source : null,
+    };
+    const contactId = typeof caixa.contact_id === "string" ? caixa.contact_id : null;
+    if (contactId) {
+      const { data: contact } = await admin
+        .from("contacts")
+        .select("*")
+        .eq("id", contactId)
+        .eq("organization_id", org)
+        .maybeSingle();
+      if (contact) context.contact = contact;
+    }
   } else if (row.entity_kind === "calendar_appointment" && row.entity_id) {
     const { data: appointment } = await admin
       .from("calendar_appointments")
@@ -202,17 +250,37 @@ export async function buildContext(admin: SupabaseClient, row: EventRow): Promis
       if (lead) context.lead = ocultarProvaMetaNaResposta(lead as Record<string, unknown>);
     }
   }
+  // ── A RESERVA DO HÓSPEDE (`{{reserva.*}}`, módulo Hotelaria, T5) ────────────
+  //
+  // Nos gatilhos `hotelaria.*` o payload traz o `reserva_id` da linha gravada; na
+  // nota da pesquisa (`satisfaction.rated`) só há o contato, e vale a reserva de
+  // referência dele (`lib/hotelaria/contexto-do-motor.ts`). Com a hotelaria
+  // desligada a leitura devolve `null` sem tocar nas tabelas do módulo, e a
+  // chave `reserva` simplesmente não existe no contexto.
+  if (row.event_type.startsWith("hotelaria.") || row.event_type === "satisfaction.rated") {
+    const reservaId = typeof row.payload?.reserva_id === "string" ? row.payload.reserva_id : null;
+    const contato = context.contact as { id?: unknown } | undefined;
+    const contactId =
+      typeof contato?.id === "string" ? contato.id : row.entity_kind === "contact" ? row.entity_id : null;
+    const reserva = await reservaDoContexto(admin, org, { reservaId, contactId }, new Date());
+    if (reserva) context.reserva = reserva;
+  }
   return context;
 }
 
 /**
- * Grava a linha do adiamento — a única evidência de que a regra casou e está
- * esperando.
+ * Registra uma espera por regra e evento. O `created_at` da primeira linha
+ * mostra desde quando a regra espera, e o `retry_at` acompanha a próxima volta.
  *
- * Um run por adiamento, e não um por tique do drain: o evento só volta na hora
- * marcada por `retry_at`, então não há repetição a cada minuto. Se a janela
- * seguir fechada quando ele voltar, sai outra linha — e aí a repetição É a
- * informação (a automação está presa há três dias).
+ * O claim do event_log serializa as passagens do motor pelo mesmo evento.
+ * Ao reencontrar esperas gravadas antes da atualização, reaproveita a mais
+ * antiga. Um envio já posto na fila do canal também pode ter status `adiado`,
+ * por isso o motivo da ação faz parte da busca.
+ *
+ * O MOTIVO vem de quem adiou (`ActionExecutor.espera`), não do motor: até a
+ * #6168 esta função escrevia a janela de envio em toda espera, e uma regra que
+ * esperava por outro motivo — o turno em curso, no `archive_conversation` —
+ * contava ao operador uma causa que não era a dela.
  *
  * Fire-and-forget quanto a erro: perder o registro não pode impedir o
  * adiamento, que é o que protege o número.
@@ -224,26 +292,66 @@ async function registrarAdiamento(
   actionType: string,
   retryAt: string,
   puladasPelaAgenda: Map<string, string | null>,
+  motivoDaEspera: { reason: string; explicacao: string },
 ): Promise<void> {
-  const { error } = await admin.from("automation_rule_runs").insert({
-    organization_id: row.organization_id,
-    rule_id: rule.id,
-    event_id: row.id,
-    status: "adiado",
-    actions_result: [
-      {
-        type: actionType,
-        status: "postponed",
-        detail: {
-          reason: "fora_da_janela_de_envio",
-          retry_at: retryAt,
-          explicacao:
-            "A regra casou e está esperando a janela de envio do número reabrir — nada foi tentado ainda.",
-          ...(puladasPelaAgenda.size ? { pular_por_agenda: Object.fromEntries(puladasPelaAgenda) } : {}),
-        },
+  const motivo = motivoDaEspera.reason;
+  let busca = admin
+    .from("automation_rule_runs")
+    .select("id, actions_result")
+    .eq("organization_id", row.organization_id)
+    .eq("rule_id", rule.id)
+    .eq("event_id", row.id)
+    .eq("status", "adiado")
+    .eq("actions_result->0->detail->>reason", motivo);
+  if (row.created_at) busca = busca.gte("created_at", row.created_at);
+  const { data: espera, error: erroDaBusca } = await busca
+    .order("created_at", { ascending: true })
+    .limit(1)
+    .maybeSingle<{
+      id: string;
+      actions_result: Array<{ detail?: { pular_por_agenda?: Record<string, string | null> } }>;
+    }>();
+  // Uma volta pode não ver mais o compromisso que decidiu um pulo. A primeira
+  // decisão de cada regra segue valendo, junto com os pulos recém-observados.
+  const pulos = {
+    ...Object.fromEntries(puladasPelaAgenda),
+    ...espera?.actions_result[0]?.detail?.pular_por_agenda,
+  };
+  const actionsResult = [
+    {
+      type: actionType,
+      status: "postponed",
+      detail: {
+        reason: motivo,
+        retry_at: retryAt,
+        explicacao: motivoDaEspera.explicacao,
+        ...(Object.keys(pulos).length ? { pular_por_agenda: pulos } : {}),
       },
-    ],
-  });
+    },
+  ];
+  // Um instante só para as duas escritas possíveis (insert e update): `retry_at`
+  // é a próxima volta, `last_seen_at` é agora, e o par tem de contar a mesma
+  // história na linha.
+  const agora = new Date().toISOString();
+  const error = erroDaBusca ?? (espera
+    // A MESMA escrita do adiamento carrega o BATIMENTO (#5278): `last_seen_at`
+    // diz "esta espera foi rechecada agora", e é por ele que a lista ordena.
+    // Sem isso, a espera longa e ainda viva afundaria atrás das execuções
+    // novas, porque o `created_at` dela é de quando começou a esperar (#5099).
+    // A rechecagem é UPDATE na linha que já existe — nunca INSERT: a espera
+    // continua sendo UMA linha por regra e evento.
+    ? await admin.from("automation_rule_runs")
+      .update({ actions_result: actionsResult, last_seen_at: agora })
+      .eq("organization_id", row.organization_id)
+      .eq("id", espera.id)
+    : await admin.from("automation_rule_runs").insert({
+      organization_id: row.organization_id,
+      rule_id: rule.id,
+      event_id: row.id,
+      status: "adiado",
+      actions_result: actionsResult,
+      last_seen_at: agora,
+    })).error;
   if (error) {
     logger.error("[automation.engine] não foi possível registrar o adiamento", {
       rule_id: rule.id,
@@ -251,6 +359,141 @@ async function registrarAdiamento(
       error: error.message,
     });
   }
+}
+
+/**
+ * O DESFECHO SUBSTITUI A ESPERA NA MESMA LINHA (#6184).
+ *
+ * `registrarAdiamento` mantém UMA linha `adiado` por regra e evento (#5099), e
+ * é essa linha que a aba Atividade mostra como "Aguardando — nova tentativa em
+ * ...". Só que o desfecho — a volta que executou de verdade — sempre nascia em
+ * OUTRA linha: a espera ficava para sempre na lista, ao lado do run que já
+ * tinha respondido pelo evento. O operador via dois cartões para o mesmo fato,
+ * um deles prometendo uma nova tentativa que nunca mais vem.
+ *
+ * Aqui o desfecho procura a espera pendente do MESMO par (regra, evento) e,
+ * achando, CONVERTE a linha mais antiga: `status` do desfecho, recibo final,
+ * contato quando o evento deixa resolvê-lo e batimento de agora. O `created_at`
+ * fica como está — é desde quando a regra espera —, e o `retry_at` da espera
+ * (que mora em `actions_result[0].detail`) morre junto com o recibo dela: quem
+ * passa a contar a história é o recibo final.
+ *
+ * A busca NÃO exige o motivo gravado em `actions_result[0].detail.reason`, ao
+ * contrário da de `registrarAdiamento`: existem duas origens de espera — a
+ * janela de envio (`fora_da_janela_de_envio`) e o turno da IA
+ * (`turno_em_curso`, no arquivamento) — e, quando o desfecho chega, as duas são
+ * a mesma espera do mesmo evento.
+ *
+ * ═══ Mais de uma espera do mesmo par ═══
+ *
+ * Como a busca de `registrarAdiamento` filtra pelo MOTIVO, uma regra com duas
+ * ações adiáveis pode acumular duas linhas `adiado` do mesmo par quando a
+ * primeira ação deixa de adiar e a segunda adia por outro motivo (a janela
+ * abre, o turno continua). São duas linhas da MESMA espera, e nenhuma delas
+ * pode sobreviver ao desfecho como cartão fantasma: a mais antiga é convertida
+ * (preserva o `created_at`, que é desde quando a regra espera) e as demais são
+ * descartadas — não carregam nada que a linha convertida não diga, e deixá-las
+ * é a dupla de cartões que esta entrega veio matar.
+ *
+ * Sem espera pendente, o caminho é exatamente o de antes: INSERT simples. Quem
+ * AINDA está esperando (retry no futuro, sem desfecho) não passa por aqui e
+ * continua vivo na lista, com o batimento do #5278.
+ *
+ * Falha de LEITURA não pode calar o desfecho (a linha do run é o registro que
+ * sobra para a tela): cai no INSERT de sempre e o log diz o que faltou — a
+ * mesma doutrina fail-open de `registrarAdiamento`.
+ */
+async function gravarDesfechoNoEvento(
+  admin: SupabaseClient,
+  row: EventRow,
+  rule: RuleRow,
+  desfecho: {
+    status: ReturnType<typeof statusDoRun>;
+    actions_result: ActionResultDetail[];
+    contact_id: string | null;
+  },
+): Promise<{ id: string | null; convertida: boolean; error: string | null }> {
+  let busca = admin
+    .from("automation_rule_runs")
+    .select("id")
+    .eq("organization_id", row.organization_id)
+    .eq("rule_id", rule.id)
+    .eq("event_id", row.id)
+    .eq("status", "adiado");
+  // Mesmo recorte de `registrarAdiamento`: nenhum run é mais velho que o evento.
+  if (row.created_at) busca = busca.gte("created_at", row.created_at);
+  const { data: esperas, error: erroDaBusca } = await busca.order("created_at", {
+    ascending: true,
+  });
+  if (erroDaBusca) {
+    logger.warn(
+      "[automation.engine] não foi possível procurar a espera pendente — o desfecho é gravado em linha nova (fail-open)",
+      { rule_id: rule.id, organization_id: row.organization_id, error: erroDaBusca.message },
+    );
+  }
+
+  // Um instante só para a linha inteira: `last_seen_at` é agora, na mesma
+  // escrita em que o `status` deixa de ser `adiado`.
+  const campos = {
+    status: desfecho.status,
+    actions_result: desfecho.actions_result,
+    last_seen_at: new Date().toISOString(),
+  };
+
+  const pendentes = (erroDaBusca ? [] : (esperas ?? [])) as Array<{ id: string }>;
+  if (pendentes.length) {
+    const [convertida, ...sobras] = pendentes;
+    const { error } = await admin
+      .from("automation_rule_runs")
+      // O contato entra quando o evento deixa resolvê-lo. Nulo não SOBRESCREVE
+      // o que a linha já tinha (a espera nasce sem contato —
+      // `registrarAdiamento` não o grava), e é por isso que ele não está em
+      // `campos`: no INSERT de baixo ele entra explícito, como em `origin/main`.
+      .update({ ...campos, ...(desfecho.contact_id ? { contact_id: desfecho.contact_id } : {}) })
+      .eq("organization_id", row.organization_id)
+      .eq("id", convertida!.id);
+    if (error) {
+      return {
+        id: convertida!.id,
+        convertida: false,
+        error: `não foi possível converter a espera no desfecho: ${error.message}`,
+      };
+    }
+    if (sobras.length) {
+      const { error: erroDasSobras } = await admin
+        .from("automation_rule_runs")
+        .delete()
+        .eq("organization_id", row.organization_id)
+        .in("id", sobras.map((s) => s.id));
+      if (erroDasSobras) {
+        logger.error("[automation.engine] não foi possível descartar a espera duplicada", {
+          rule_id: rule.id,
+          organization_id: row.organization_id,
+          error: erroDasSobras.message,
+        });
+      }
+    }
+    return { id: convertida!.id, convertida: true, error: null };
+  }
+
+  const { data, error } = await admin
+    .from("automation_rule_runs")
+    .insert({
+      organization_id: row.organization_id,
+      rule_id: rule.id,
+      event_id: row.id,
+      // O contato da execução (#2974): é esta linha que barra a segunda
+      // passagem do MESMO contato por esta regra. Nulo quando o evento não
+      // deixa resolvê-lo — e nulo não casa com nada, que é o fail-open. Escrito
+      // explícito, como em `origin/main`: a linha SEM contato também precisa
+      // dizer isso.
+      contact_id: desfecho.contact_id,
+      ...campos,
+    })
+    .select("id")
+    .maybeSingle();
+  if (error) return { id: null, convertida: false, error: error.message };
+  return { id: (data as { id?: string } | null)?.id ?? null, convertida: false, error: null };
 }
 
 /**
@@ -262,8 +505,8 @@ async function registrarAdiamento(
  * pré-checagem e gravada na linha de espera (`pular_por_agenda`); na volta ela
  * vale sem reler a agenda. Regra → `appointment_id` do compromisso que decidiu.
  *
- * Se a gravação da espera falhou (`registrarAdiamento` não lança), a marca não
- * existe e a regra reavalia a agenda na volta — o comportamento de antes.
+ * Se uma gravação falhou, as decisões já registradas ainda valem. Para uma
+ * regra que ficou sem marca, a agenda é reavaliada na volta.
  */
 async function pulosCongeladosNoEvento(
   admin: SupabaseClient,
@@ -562,19 +805,22 @@ async function registrarBloqueioPorLimite(
     status: "skipped" as const,
     error: motivo,
   }));
-  const { error } = await admin.from("automation_rule_runs").insert({
-    organization_id: row.organization_id,
-    rule_id: rule.id,
-    event_id: row.id,
-    contact_id: contactId,
+  // #6184: o bloqueio também FECHA a espera pendente do par (regra, evento).
+  // As duas linhas podem coexistir: a leitura de "uma vez por contato" conta
+  // QUALQUER linha da regra com aquele `contact_id`, inclusive a de um evento
+  // anterior, e a espera nasce sem contato (`registrarAdiamento`) — então uma
+  // regra que esperava ESTE evento e perdeu a chave para um evento vizinho
+  // ficaria com a espera órfã ao lado do bloqueio, os dois cartões de novo.
+  const gravado = await gravarDesfechoNoEvento(admin, row, rule, {
     status: statusDoRun(results),
     actions_result: resultadosParaRecibo(results),
+    contact_id: contactId,
   });
-  if (error) {
+  if (gravado.error) {
     logger.error("[automation.engine] não foi possível registrar o bloqueio por contato", {
       rule_id: rule.id,
       organization_id: row.organization_id,
-      error: error.message,
+      error: gravado.error,
     });
   }
 }
@@ -652,10 +898,34 @@ export async function runAutomationForEvent(
     return { consumer_key: AUTOMATION_CONSUMER_KEY, status: "skipped", detail: "caused_by_rule" };
   }
 
-  const expectedKind = EXPECTED_ENTITY_KIND[row.event_type];
+  // ── O GATILHO que este evento representa (#4900) ─────────────────────────
+  //
+  // `event_type` E o nome do gatilho: a regra grava `ai.case_opened`, que é o
+  // nome que o barramento publica desde a 0148. Não há tradução — o banco
+  // recusa o nome sem ponto no CHECK de `automation_rules.trigger_event`, então
+  // a regra e o evento têm de falar a mesma língua.
+  const gatilho = row.event_type;
+
+  const expectedKind = EXPECTED_ENTITY_KIND[gatilho];
   if (expectedKind && entidadeDoEvento(row) !== expectedKind) {
 
     return { consumer_key: AUTOMATION_CONSUMER_KEY, status: "skipped", detail: "entity_kind_mismatch" };
+  }
+
+  // ── O PAYLOAD QUE A AÇÃO PRECISA (#4900) ─────────────────────────────────
+  //
+  // Gatilho de caso carrega `contact_id` (o dono do card) e `status` (o
+  // desfecho). Sem o contato não há card a mover, e criar um card SEM contato
+  // seria pior que não agir: o motor pula e DIZ o campo que faltou, como faz
+  // com a entidade errada. Gatilho que não declara payload exigido não passa
+  // por aqui (devolve `null`).
+  const faltandoNoPayload = campoFaltandoNoPayload(gatilho, row.payload);
+  if (faltandoNoPayload) {
+    return {
+      consumer_key: AUTOMATION_CONSUMER_KEY,
+      status: "skipped",
+      detail: `payload_incompleto:${faltandoNoPayload}`,
+    };
   }
 
   // Contato pessoal (spec 21, caminho 8): evento de pessoal não casa com regra
@@ -668,7 +938,9 @@ export async function runAutomationForEvent(
     .from("automation_rules")
     .select("id, name, conditions, actions, trigger_config")
     .eq("organization_id", row.organization_id)
-    .eq("trigger_event", row.event_type)
+    // Pelo gatilho, que é o `event_type` — a regra grava exatamente o nome do
+    // evento (`ai.case_opened`).
+    .eq("trigger_event", gatilho)
     .eq("is_active", true)
     .order("created_at", { ascending: true });
   if (error) {
@@ -738,6 +1010,24 @@ export async function runAutomationForEvent(
       ? await carregarFatosDoContato(admin, row.organization_id, contatoIdDoEvento)
       : null;
 
+  // ═══ OS FATOS DO CHECKLIST, UMA LEITURA POR AVALIAÇÃO (#4717 item 5) ═══
+  //
+  // "O checklist deste card está concluído?" é estado de `crm_lead_activities`
+  // (a aplicação e as marcações) e de `crm_tasks` — nada disso mora no evento.
+  // A leitura é UMA por avaliação, e só quando alguma regra casada usa a
+  // condição: instalação sem regra assim não ganha leitura nenhuma por evento.
+  // O negócio vem do CONTEXTO hidratado (`context.lead`), que é quem o
+  // `lead.updated`, o gatilho de data e o de silêncio enchem.
+  const leadIdDoEvento = (context.lead as { id?: unknown } | undefined)?.id;
+  const fatosDoChecklist =
+    typeof leadIdDoEvento === "string" &&
+    matched.some((rule) => usaFatosDoChecklist(rule.conditions ?? []))
+      ? await carregarFatosDoChecklist(portaDaAplicacao(), {
+          organizationId: row.organization_id,
+          leadId: leadIdDoEvento,
+        })
+      : null;
+
   // A pergunta ao banco é feita UMA vez por regra, antes do filtro (o filtro é
   // síncrono e não pode esperar): quem já rodou para este contato está aqui.
   //
@@ -766,15 +1056,15 @@ export async function runAutomationForEvent(
 
   const barradasPeloLimite: Array<{ rule: RuleRow; motivo: MotivoDoBloqueio }> = [];
   const applicable = matched.filter((rule) => {
-    const configuredSourceId = rule.trigger_config?.webhook_source_id;
+    // O recorte do GATILHO (fonte do negócio, post + palavra do comentário)
+    // mora num registro por tipo de evento — `recorte-do-gatilho.ts`. Aqui só se
+    // pergunta; um `if` por gatilho dentro desta seleção envelheceria em cadeia.
     if (
-      row.event_type === "lead.created" &&
-      typeof configuredSourceId === "string" &&
-      configuredSourceId !== webhookSourceId
+      !recorteDoGatilhoCasa(row.event_type, rule.trigger_config, row.payload, { webhookSourceId })
     ) {
       return false;
     }
-    if (!evaluateConditions(rule.conditions ?? [], context, fatosDoContato)) return false;
+    if (!evaluateConditions(rule.conditions ?? [], context, fatosDoContato, fatosDoChecklist)) return false;
     const temLimite =
       regraRodaUmaVezPorContato(rule) || intervaloPorContatoHoras(rule) !== null;
     if (temLimite && !contatoIdDoEvento) {
@@ -802,11 +1092,21 @@ export async function runAutomationForEvent(
 
   // A decisão fica REGISTRADA, ainda que nada tenha rodado: quem montou a regra
   // precisa ver na aba Atividade que ela pulou este contato de propósito.
-  for (const { rule, motivo } of barradasPeloLimite) {
-    if (contatoIdDoEvento) await registrarBloqueioPorLimite(admin, row, rule, contatoIdDoEvento, motivo);
-  }
+  //
+  // Registrar o bloqueio FECHA a espera do par (#6184), e é na linha da espera
+  // que mora a decisão `nao_enviar` congelada para a vizinha (#3813). Por isso,
+  // quando alguma regra ainda vai rodar, o registro espera a passagem chegar à
+  // execução: uma passagem que volta a esperar, ou que falha, não fecha nada —
+  // senão a passagem seguinte do mesmo evento perderia o pulo. Sem regra para
+  // rodar, nenhuma vizinha lê pulo, e o registro sai aqui mesmo.
+  const registrarBarradasPeloLimite = async () => {
+    for (const { rule, motivo } of barradasPeloLimite) {
+      if (contatoIdDoEvento) await registrarBloqueioPorLimite(admin, row, rule, contatoIdDoEvento, motivo);
+    }
+  };
 
   if (!applicable.length) {
+    await registrarBarradasPeloLimite();
     return {
       consumer_key: AUTOMATION_CONSUMER_KEY,
       status: "ok",
@@ -822,7 +1122,12 @@ export async function runAutomationForEvent(
   // primeiro adiamento, só ela ainda é consultada — as demais seguem como
   // sempre, sem pergunta nenhuma. A regra adiada por conta própria não congela
   // nada: sozinha, ela também reavaliaria na volta.
-  let adiamento: { rule: RuleRow; actionType: string; until: string } | null = null;
+  let adiamento: {
+    rule: RuleRow;
+    actionType: string;
+    until: string;
+    espera: { reason: string; explicacao: string };
+  } | null = null;
   const puladasPelaAgenda = new Map<string, string | null>();
   for (const rule of applicable) {
     if (adiamento && !regraPulaPelaAgenda(rule)) continue;
@@ -841,7 +1146,7 @@ export async function runAutomationForEvent(
       );
       if (until) {
         adiouAPropria = true;
-        adiamento ??= { rule, actionType: action.type, until };
+        adiamento ??= { rule, actionType: action.type, until, espera: executor.espera ?? ESPERA_DA_JANELA };
         break;
       }
     }
@@ -852,7 +1157,15 @@ export async function runAutomationForEvent(
     // morte. Sem esta linha o evento sumia até a janela reabrir e a aba
     // Atividade não mostrava NADA — para quem montou a regra, "não apareceu
     // nada" e "não rodou" são a mesma tela (migration 0175).
-    await registrarAdiamento(admin, row, adiamento.rule, adiamento.actionType, adiamento.until, puladasPelaAgenda);
+    await registrarAdiamento(
+      admin,
+      row,
+      adiamento.rule,
+      adiamento.actionType,
+      adiamento.until,
+      puladasPelaAgenda,
+      adiamento.espera,
+    );
     return { consumer_key: AUTOMATION_CONSUMER_KEY, status: "retry", retry_at: adiamento.until };
   }
 
@@ -866,6 +1179,10 @@ export async function runAutomationForEvent(
     if ("error" in lidos) return { consumer_key: AUTOMATION_CONSUMER_KEY, status: "error", detail: lidos.error };
     pulosCongelados = lidos.pulos;
   }
+
+  // Só agora, com o adiamento descartado e os pulos já lidos, o bloqueio pode
+  // fechar a espera do par (ver `registrarBarradasPeloLimite`).
+  await registrarBarradasPeloLimite();
 
   // ═══ A RESERVA ANTES DE EXECUTAR (#2974) ═══
   //
@@ -998,22 +1315,21 @@ export async function runAutomationForEvent(
     // bloqueio por contato — #2974 — também precisa dela: duas cópias da mesma
     // régua divergem no primeiro conserto que só um lado recebe.)
     const status = statusDoRun(results);
-    const { data: runRow, error: runErr } = await admin
-      .from("automation_rule_runs")
-      .insert({
-        organization_id: row.organization_id,
-        rule_id: rule.id,
-        event_id: row.id,
-        // O contato da execução (#2974): é esta linha que barra a segunda
-        // passagem do MESMO contato por esta regra. Nulo quando o evento não
-        // deixa resolvê-lo — e nulo não casa com nada, que é o fail-open.
-        contact_id: contatoIdDoEvento,
-        status,
-        actions_result: resultadosParaRecibo(results),
-      })
-      .select("id")
-      .maybeSingle();
-    if (runErr) logger.error("[automation.engine] run insert failed", { error: runErr.message });
+    // #6184 — O DESFECHO TOMA O LUGAR DA ESPERA.
+    //
+    // Se esta regra estava esperando ESTE mesmo evento, a linha `adiado` já
+    // existe e é a que a Atividade mostra como "Aguardando — nova tentativa em
+    // ...". Abrir uma segunda linha deixava esse cartão na lista para sempre,
+    // ao lado do run que já tinha respondido pelo evento. `gravarDesfechoNoEvento`
+    // converte a espera (status, recibo final, contato, batimento) e preserva o
+    // `created_at` dela; sem espera pendente, insere como sempre.
+    const gravado = await gravarDesfechoNoEvento(admin, row, rule, {
+      status,
+      actions_result: resultadosParaRecibo(results),
+      contact_id: contatoIdDoEvento,
+    });
+    if (gravado.error) logger.error("[automation.engine] run insert failed", { error: gravado.error });
+    const runRow = gravado.id ? { id: gravado.id } : null;
 
     const paradas = results.filter((r) => r.error === MOTIVO_PARADA_NO_ASSISTIDO).map((r) => r.type);
     if (paradas.length && runRow?.id) {

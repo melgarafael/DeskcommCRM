@@ -7,12 +7,15 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { createClient } from "@/lib/supabase/server";
 import { clientePelaAgendaLigado, colegasPodemMexerNaAgendaLigado, meetAbertoLigado } from "@/lib/schemas/settings";
+import { regraDaOrganizacao } from "@/lib/agenda/colegas-na-agenda";
 import { listSelectableChannels } from "@/lib/channels/selectable";
 import { rotuloDoEstadoDoCanal } from "@/lib/channels/estado";
 import { rotulosDosResponsaveisDaAgenda } from "@/lib/agenda/rotulos-dos-responsaveis";
 import { rotuloDoResponsavel } from "@/lib/agenda/identidade-do-responsavel";
 import { modelosQueOLembreteEnvia } from "@/lib/agenda/lembrete-por-modelo";
 import { COLUNAS_DO_TIPO_DE_AGENDAMENTO } from "@/lib/agenda/consulta";
+import { microsoftEstaConfigurada } from "@/lib/agenda/microsoft/config";
+import { PROVEDOR_MICROSOFT } from "@/lib/agenda/tipos";
 
 import { TiposDeAgendamentoClient, type TipoRow } from "./_client";
 
@@ -51,6 +54,15 @@ export default async function TiposDeAgendamentoPage() {
     (user.is_platform_admin && !user.support) || ROLE_RANK[activeOrg.role] >= ROLE_RANK.manager;
 
   const supabase = await createClient();
+  const outlookConfigurado = await microsoftEstaConfigurada();
+  const { data: contasDoOutlook } = await supabase
+    .from("calendar_connections")
+    .select("id")
+    .eq("organization_id", activeOrg.orgId)
+    .eq("user_id", user.id)
+    .eq("provider", PROVEDOR_MICROSOFT)
+    .neq("status", "disconnected")
+    .limit(1);
   // ⚠️ O `error` NÃO é descartável, e descartá-lo já mentiu para quem opera.
   //
   // Medido em 2026-09-16: esta consulta pedia `reminder_extra_offsets_minutes`,
@@ -69,6 +81,7 @@ export default async function TiposDeAgendamentoPage() {
     { data: pessoas },
     { data: org },
     { data: canais, error: erroCanais },
+    { data: setores },
     { data: modelos, error: erroModelos },
   ] = await Promise.all([
     supabase
@@ -95,6 +108,14 @@ export default async function TiposDeAgendamentoPage() {
     // Os modelos aprovados que o lembrete consegue mandar fora da janela de 24 h.
     // Falha de leitura é dita como falha (e o seletor fica travado, preservando a
     // escolha guardada), nunca como "nenhum modelo".
+    // Os setores de Equipe → Atendimento (#5304): a terceira posição da agenda
+    // dos colegas escolhe entre eles. Leitura pela sessão; a policy é de membro.
+    supabase
+      .from("attendant_sectors")
+      .select("id, name")
+      .eq("organization_id", activeOrg.orgId)
+      .order("name")
+      .then(({ data }) => ({ data: data ?? [] })),
     modelosQueOLembreteEnvia(supabase, activeOrg.orgId)
       .then((data) => ({ data, error: null }))
       .catch((error: unknown) => ({
@@ -141,12 +162,19 @@ export default async function TiposDeAgendamentoPage() {
         }))}
         usuarioAtualId={user.id}
         podeConfigurarGoogle={ROLE_RANK[activeOrg.role] >= ROLE_RANK.agent}
+        outlook={
+          outlookConfigurado || contasDoOutlook?.length ? { configurado: outlookConfigurado } : undefined
+        }
         podeEditar={podeEditar}
         clientePelaAgendaLigado={clientePelaAgendaLigado(org?.settings)}
         // A OPÇÃO DA AGENDA (migration 0343, issue #978): LIGADA por padrão, e a
         // régua de "ligado" é a ausência da chave — quem já instalou está no
         // padrão sem ter nada gravado. Mesma leitura do banco.
         colegasPodemMexerNaAgendaLigado={colegasPodemMexerNaAgendaLigado(org?.settings)}
+        // A regra inteira (#5304): o booleano ao lado é só o piso das duas
+        // posições antigas; o modo e os setores vêm daqui.
+        regraDosColegas={regraDaOrganizacao(org?.settings)}
+        setoresDaOrg={(setores ?? []).map((s) => ({ id: String(s.id), nome: String(s.name) }))}
         // `manager` aqui, e não o `admin` de clientes: esta é regra da AGENDA, a
         // mesma tela dos prazos, e não reescreve dado nenhum. A RPC cobra de novo.
         podeMudarAgendaDosColegas={ROLE_RANK[activeOrg.role] >= ROLE_RANK.manager}

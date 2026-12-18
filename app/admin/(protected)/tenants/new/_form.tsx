@@ -1,4 +1,5 @@
 "use client";
+import { CheckboxField } from "@/components/ui/checkbox";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useForm, useWatch } from "react-hook-form";
@@ -271,7 +272,7 @@ export function NewTenantForm({
               </Label>
               <Input
                 id="slug"
-                placeholder="tienda-de-maria"
+                placeholder={t("loja-da-maria")}
                 {...register("slug")}
                 onChange={(e) => handleSlugChange(e.target.value)}
                 aria-invalid={!!errors.slug}
@@ -372,10 +373,10 @@ export function NewTenantForm({
 
             {agenciasLigado && (
             <div className="space-y-3 rounded-lg border p-4">
-              <label className="flex items-center gap-2">
-                <input type="checkbox" {...register("agencia.habilitada")} />
-                {t("Permitir que esta agência administre organizações clientes")}
-              </label>
+              <CheckboxField
+                {...register("agencia.habilitada")}
+                label={t("Permitir que esta agência administre organizações clientes")}
+              />
               <Label htmlFor="limite_clientes">{t("Limite de organizações clientes")}</Label>
               <Input
                 id="limite_clientes"
@@ -385,15 +386,13 @@ export function NewTenantForm({
                 step={1}
                 {...register("agencia.limite_clientes", { valueAsNumber: true })}
               />
-              <label className="flex items-center gap-2">
-                <input type="checkbox" {...register("agencia.clientes_inclusos")} />
-                {t("Incluir clientes no acordo comercial da agência")}
-              </label>
-              <p className="text-sm text-muted-foreground">
-                {t(
+              <CheckboxField
+                {...register("agencia.clientes_inclusos")}
+                label={t("Incluir clientes no acordo comercial da agência")}
+                description={t(
                   "Autoriza criar clientes sem assinatura individual, mesmo com cobrança ativa. Valores e porcentagens são negociados separadamente; não há cobrança automática por cliente.",
                 )}
-              </p>
+              />
             </div>
             )}
             {/* owner_email */}
@@ -404,7 +403,7 @@ export function NewTenantForm({
               <Input
                 id="owner_email"
                 type="email"
-                placeholder="responsable@empresa.com"
+                placeholder={t("responsavel@empresa.com")}
                 {...register("owner_email")}
                 aria-invalid={!!errors.owner_email}
               />

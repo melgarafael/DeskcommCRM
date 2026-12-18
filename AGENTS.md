@@ -23,7 +23,7 @@ Stack canônica (major; a versão exata é o `package.json`):
 
 Next.js 16 (App Router, Turbopack) · React 19 · TypeScript 6 estrito · Tailwind 4 (config em CSS) ·
 shadcn/ui (`new-york`) · Supabase (Postgres + Auth + Realtime + Storage) · Zod 4 · Vitest 4 ·
-Playwright 1 · Sentry 11 · WAHA 2026.7.2 (engine NOWEB) · Upstash Redis · Vercel AI Gateway
+Playwright 1 · Sentry 11 · WAHA 2026.11.1 (engine NOWEB) · Upstash Redis · Vercel AI Gateway
 (`@ai-sdk/anthropic|openai|google`).
 
 > As majors acima são verificadas contra o `package.json` por
@@ -94,7 +94,7 @@ disparar. Entrada do turno em `lib/agent-engine/agent/inbound-turn.ts`; diagrama
 | `workers/` | workers de `event_log` + crons |
 | `supabase/migrations/` | schema versionado · `supabase/baseline.sql` = o que o self-host aplica |
 | `proxy.ts` | middleware do Next 16 (auth de borda, `X-Request-Id`) |
-Idempotência de worker: `unique (organization_id, external_id)` + captura de `code === '23505'`.
+Idempotência de worker: `unique (organization_id, channel_session_id, external_id)` + captura de `code === '23505'`.
 Contrato completo em [`docs/specs/07-spec-events-workers.md`](docs/specs/07-spec-events-workers.md).
 
 ## Key Directories

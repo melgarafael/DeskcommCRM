@@ -9,6 +9,10 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { instanteDe, partesNoFuso } from "@/lib/agenda/fuso";
+import { fusoDaOrganizacao } from "@/lib/propostas/data-no-fuso";
+import { FUSO_PADRAO } from "@/lib/tempo/fusos";
+
 import { listarRegrasGoogle, type RegraDeConversaoGoogle } from "./regras-google";
 
 export const PERIODOS = ["hoje", "24h", "7d", "30d", "tudo"] as const;
@@ -52,6 +56,7 @@ export interface LinhaDoHistorico {
   eventoId: string | null;
   protocolo: string | null;
   acaoGoogle: string | null;
+  googleCustomerId?: string | null;
   valorCentavos: number | null;
   moeda: string | null;
   ocorridoEm: string | null;
@@ -66,14 +71,24 @@ export function situacaoDaLinha(status: string, motivo: string | null): Situacao
   return "nao_enviado";
 }
 
-/** O início do período, ou null para "tudo". */
-export function inicioDoPeriodo(periodo: Periodo, agora: Date = new Date()): string | null {
+/**
+ * O início do período, ou null para "tudo".
+ *
+ * "Hoje" começa na meia-noite do dia da ORGANIZAÇÃO (`fuso`), não na do
+ * relógio do processo: o contêiner roda em UTC, e a "meia-noite" dele cai às
+ * 21h do dia anterior em Brasília — o filtro «Hoje» trazia as três últimas
+ * horas de ontem.
+ */
+export function inicioDoPeriodo(
+  periodo: Periodo,
+  agora: Date = new Date(),
+  fuso: string = FUSO_PADRAO,
+): string | null {
   const h = 60 * 60 * 1000;
   switch (periodo) {
     case "hoje": {
-      const d = new Date(agora);
-      d.setHours(0, 0, 0, 0);
-      return d.toISOString();
+      const { ano, mes, dia } = partesNoFuso(agora, fuso);
+      return instanteDe({ ano, mes, dia }, fuso).toISOString();
     }
     case "24h":
       return new Date(agora.getTime() - 24 * h).toISOString();
@@ -116,14 +131,15 @@ export async function lerHistorico(
   let q = admin
     .from("ad_conversion_dispatches")
     .select(
-      "id, lead_id, platform, event_name, status, reason, detail, event_id, remote_request_id, google_action_id, value_cents, currency, event_occurred_at, attempted_at, crm_leads!inner(title)",
+      "id, lead_id, platform, event_name, status, reason, detail, event_id, remote_request_id, google_action_id, google_customer_id, value_cents, currency, event_occurred_at, attempted_at, crm_leads!inner(title)",
       { count: "exact" },
     )
     .eq("organization_id", organizationId);
 
   q = q.eq("crm_leads.organization_id", organizationId);
 
-  const inicio = inicioDoPeriodo(filtros.periodo, agora);
+  const fuso = filtros.periodo === "hoje" ? await fusoDaOrganizacao(admin, organizationId) : undefined;
+  const inicio = inicioDoPeriodo(filtros.periodo, agora, fuso);
   if (inicio) q = q.gte("attempted_at", inicio);
   if (filtros.evento) q = q.eq("event_name", filtros.evento);
   if (filtros.plataforma) q = q.eq("platform", filtros.plataforma);
@@ -163,6 +179,7 @@ export async function lerHistorico(
       event_id: string | null;
       remote_request_id: string | null;
       google_action_id: string | null;
+      google_customer_id?: string | null;
       value_cents: number | null;
       currency: string | null;
       event_occurred_at: string | null;
@@ -182,6 +199,7 @@ export async function lerHistorico(
       eventoId: l.event_id,
       protocolo: l.remote_request_id,
       acaoGoogle: l.google_action_id,
+      googleCustomerId: l.google_customer_id ?? null,
       valorCentavos: l.value_cents,
       moeda: l.currency,
       ocorridoEm: l.event_occurred_at,
@@ -344,7 +362,7 @@ export async function lerDiagnosticoGoogle(
         : "Todos os envios já têm resposta.",
   });
 
-  const ligadas = (regras ?? []).filter((r) => r.enabled).length;
+  const ligadas = new Set((regras ?? []).filter((r) => r.enabled).map((r) => r.stageId)).size;
   const cobertas = ligadas + (entrada.temAcaoDeVenda ? 1 : 0);
   const totalDeMomentos = entrada.etapasAbertas + 1;
   itens.push({

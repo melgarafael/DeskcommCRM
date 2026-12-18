@@ -2,6 +2,7 @@
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import { InputAction } from "@/components/ui/field";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { useT } from "@/hooks/i18n/useT";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
@@ -44,13 +45,17 @@ export function ReservasColetivas({ today, zone, canWrite }: { today: string; zo
         <h3 className="font-medium">{first.tipo?.nome ?? first.titulo} · {new Date(first.iniciaEm).toLocaleString(locale, { timeZone: first.fuso })}</h3>
         <p className="text-sm">{rows.filter((r) => r.situacao === "pending" || r.situacao === "confirmed").length} {t("pessoas nesta consulta")} · {t("Regra guardada na reserva:")} {first.servico!.capacity_limit == null ? t("Sem limite automático") : first.servico!.capacity_limit}</p>
         <ul>{rows.map((r) => <li className="space-y-2 border-t py-2" key={r.id}>
-          <div className="flex flex-wrap items-center justify-between gap-2"><span>{r.servico!.participant_name ?? r.contatoNome} · {t(r.situacao === "pending" ? "Reservado, aguardando confirmação" : r.situacao === "confirmed" ? "Confirmada" : "Encerrada")} · {t(PUBLICATION[r.servico!.google_publication] ?? "Publicação pendente")}</span>
+          <div className="flex flex-wrap items-center justify-between gap-2"><span>{r.servico!.participant_name ?? r.contatoNome} · {t(r.situacao === "pending" ? "Reservado, aguardando confirmação" : r.situacao === "confirmed" ? "Confirmada" : "Encerrada")}{r.servico!.lugar ? ` · ${t("Lugar")}: ${r.servico!.lugar}` : ""} · {t(PUBLICATION[r.servico!.google_publication] ?? "Publicação pendente")}</span>
             <Button variant="outline" size="sm" onClick={() => setDetailId(r.id)}>{t("Ver reserva e publicação")}</Button>
             {canWrite && <Button variant="outline" size="sm" onClick={() => setEditing(editing === r.id ? null : r.id)}>{t("Gerenciar esta reserva")}</Button>}</div>
-          {editing === r.id && canWrite && <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); const values = new FormData(e.currentTarget); void execute(() => apiClient.patch("/api/v1/agenda/agendamentos", { id: r.id, revision: r.revision, starts_at: instanteCivil(String(values.get("starts_at")), r.fuso).toISOString() })); }}>
-            <label className="block space-y-1">{t("Novo horário")}<input className={field} name="starts_at" required type="datetime-local"/></label><span className="text-xs">{r.fuso}</span><Button type="submit" disabled={busy}>{t("Remarcar esta pessoa")}</Button>
-            {r.situacao === "pending" && <Button type="button" variant="outline" disabled={busy} onClick={() => void execute(() => apiClient.patch("/api/v1/agenda/agendamentos", { id: r.id, revision: r.revision, status: "confirmed" }))}>{t("Confirmar pela equipe")}</Button>}
-            <label className="block space-y-1">{t("Motivo do cancelamento")}<input className={field} name="reason" minLength={3}/></label><Button type="button" variant="outline" disabled={busy} onClick={(e) => { const form = e.currentTarget.closest("form"); const reason = String(new FormData(form!).get("reason") ?? "").trim(); if (reason.length < 3) { showApiError(new Error(t("Informe o motivo do cancelamento."))); return; } void execute(() => apiClient.delete("/api/v1/agenda/agendamentos", { id: r.id, revision: r.revision, reason })); }}>{t("Cancelar esta pessoa")}</Button>
+          {editing === r.id && canWrite && <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); const values = new FormData(e.currentTarget); void execute(() => apiClient.patch("/api/v1/agenda/agendamentos", { id: r.id, revision: r.revision, starts_at: instanteCivil(String(values.get("starts_at")), r.fuso).toISOString() })); }}>
+            <InputAction label={t("Novo horário")} description={r.fuso} action={<Button type="submit" disabled={busy}>{t("Remarcar esta pessoa")}</Button>}>
+              <input className={`${field} w-full`} name="starts_at" required type="datetime-local"/>
+            </InputAction>
+            <InputAction label={t("Motivo do cancelamento")} action={<Button type="button" variant="outline" disabled={busy} onClick={(e) => { const form = e.currentTarget.closest("form"); const reason = String(new FormData(form!).get("reason") ?? "").trim(); if (reason.length < 3) { showApiError(new Error(t("Informe o motivo do cancelamento."))); return; } void execute(() => apiClient.delete("/api/v1/agenda/agendamentos", { id: r.id, revision: r.revision, reason })); }}>{t("Cancelar esta pessoa")}</Button>}>
+              <input className={`${field} w-full`} name="reason" minLength={3}/>
+            </InputAction>
+            {r.situacao === "pending" && <div className="sm:col-span-2"><Button type="button" variant="outline" disabled={busy} onClick={() => void execute(() => apiClient.patch("/api/v1/agenda/agendamentos", { id: r.id, revision: r.revision, status: "confirmed" }))}>{t("Confirmar pela equipe")}</Button></div>}
           </form>}
         </li>)}</ul>
       </section>; })}

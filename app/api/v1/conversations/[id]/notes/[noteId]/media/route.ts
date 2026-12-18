@@ -24,11 +24,11 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 
+import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { comIdDaRequisicao, fail } from "@/lib/api/wrappers";
-import { requireRole } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { assinarMidiaParaONavegador } from "@/lib/messaging/media/midia-no-navegador";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
@@ -43,15 +43,25 @@ interface RouteCtx {
   params: Promise<{ id: string; noteId: string }>;
 }
 
-export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
+export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const requestId = randomUUID();
-  const authz = await requireRole("agent", { requestId, resource: "conversation_notes" });
+  // Sessão OU token de integração (Spec 33, R2). Com o token, `authz.supabase` é
+  // o cliente de serviço, e é o filtro de `organization_id` abaixo (da linha do
+  // token) que mantém a leitura dentro da organização. O resto é igual.
+  const authz = await resolveAuthDual(req, {
+    requestId,
+    resource: "conversation_notes",
+    role: "agent",
+    scope: "mcp:read",
+  });
   if (!authz.ok) return authz.response;
-  const t = (texto: string) => traduzir(texto, authz.user.idioma);
-  const { org } = authz;
+  const teto = await tetoDeEscritaDoToken(authz, "conversation_notes", requestId);
+  if (teto) return teto;
+  const t = (texto: string) => traduzir(texto, authz.idioma ?? "pt-BR");
+  const org = { orgId: authz.organizationId };
   const { id: conversationId, noteId } = await ctx.params;
 
-  const supabase = await createClient();
+  const supabase = authz.supabase;
 
   // A conversa precisa existir e ser da org — antes de qualquer leitura de
   // nota, para não devolver 404 de nota em conversa de outro tenant como se a
@@ -67,7 +77,7 @@ export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
 
   const { data: nota, error } = await supabase
     .from("conversation_notes")
-    .select("id, conversation_id, media_storage_path")
+    .select("id, conversation_id, media_storage_path, media_mime")
     .eq("id", noteId)
     .eq("conversation_id", conversationId)
     .eq("organization_id", org.orgId)
@@ -78,16 +88,18 @@ export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
     return fail("not_found", t("Nota sem anexo."), 404, { requestId });
   }
 
-  const admin = createAdminClient();
-  const { data: signed, error: signErr } = await admin.storage
-    .from("internal-media")
-    .createSignedUrl(nota.media_storage_path, SIGNED_URL_TTL_S);
-  if (signErr || !signed?.signedUrl) {
-    console.error("[conversations.notes.media] createSignedUrl failed", signErr?.message);
+  const assinada = await assinarMidiaParaONavegador(
+    createAdminClient().storage.from("internal-media"),
+    nota.media_storage_path,
+    SIGNED_URL_TTL_S,
+    { mime: nota.media_mime },
+  );
+  if ("erro" in assinada) {
+    console.error("[conversations.notes.media] createSignedUrl failed", assinada.erro);
     return fail("internal_error", t("Erro ao abrir o arquivo."), 500, { requestId });
   }
 
-  const response = comIdDaRequisicao(NextResponse.redirect(signed.signedUrl, 302), requestId);
+  const response = comIdDaRequisicao(NextResponse.redirect(assinada.url, 302), requestId);
   response.headers.set("X-Request-Id", requestId);
   // `private` porque o redirect é para um link assinado de 60 s: guardá-lo na
   // memória do browser além do TTL transformaria a curta em longa na prática.

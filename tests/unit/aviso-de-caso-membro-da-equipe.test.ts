@@ -89,6 +89,8 @@ function dbDeAviso(opcoes: {
   whatsapps?: Array<string | null>;
   membrosAtivos?: boolean;
   enabled?: boolean;
+  /** Caso da entrega que a citação acha em `entregas_de_aviso_de_caso` (#5257). */
+  casoCitado?: string;
 }) {
   const destino = opcoes.destino ?? NUMERO_DA_MEMBRO;
   const leituras: string[] = [];
@@ -101,7 +103,10 @@ function dbDeAviso(opcoes: {
 
   const from = vi.fn((tabela: string) => {
     leituras.push(tabela);
-    const resposta = () => {
+    // `lista` distingue as duas formas que o PostgREST devolve: `maybeSingle`
+    // traz uma linha, e o builder aguardável traz a lista (é dela que o comando
+    // escrito à mão lê as entregas do número, #5377).
+    const resposta = (lista = false) => {
       if (tabela === "config_aviso_de_caso") {
         return {
           data: {
@@ -122,6 +127,10 @@ function dbDeAviso(opcoes: {
         // O cinto de segurança pergunta pela ficha do contato.
         return { data: { phone_number: destino, wa_lid: null }, error: null };
       }
+      if (tabela === "entregas_de_aviso_de_caso" && opcoes.casoCitado) {
+        const linha = { case_id: opcoes.casoCitado, update_event_id: null };
+        return { data: lista ? [linha] : linha, error: null };
+      }
       return { data: null, error: null };
     };
     const builder: Record<string, unknown> = {};
@@ -131,12 +140,14 @@ function dbDeAviso(opcoes: {
       return builder;
     };
     builder.is = () => builder;
+    builder.in = () => builder;
+    builder.limit = () => builder;
     builder.not = () => builder;
     builder.update = () => builder;
     builder.maybeSingle = async () => resposta();
     // O builder do PostgREST é aguardável: `await select()` devolve a lista.
     builder.then = (resolver: (x: unknown) => unknown, rejeitar?: (e: unknown) => unknown) =>
-      Promise.resolve(resposta()).then(resolver, rejeitar);
+      Promise.resolve(resposta(true)).then(resolver, rejeitar);
     return builder;
   });
 
@@ -342,10 +353,54 @@ describe("consumirComResultado — o que a ingestão faz com a mensagem", () => 
     expect(mocks.send).toHaveBeenCalledTimes(1);
   });
 
+  it("conversa que COMEÇA com o verbo não é comando: segue como mensagem de cliente (#5377, #3900)", async () => {
+    // Os dois textos abaixo eram lidos como comando porque o verbo abria a
+    // frase: a orientação "responder depois, estou no trânsito" ia para o
+    // último caso do número, e a pergunta de cliente "Perguntar uma coisa: …"
+    // deixava de seguir como conversa (#3900). Com o código do aviso no
+    // comando, nenhum dos dois é comando — e a exceção do membro da equipe
+    // volta a valer para os dois.
+    for (const texto of [
+      "responder depois, estou no trânsito",
+      "Perguntar uma coisa: dá para remarcar a volta?",
+    ]) {
+      vi.clearAllMocks();
+      limparCacheDoNumeroInterno();
+      const { db, rpc } = dbDeAviso({
+        modo: "responsavel",
+        whatsapps: [NUMERO_DA_MEMBRO],
+        casoCitado: CASE,
+      });
+      const resultado = await consumirComResultado(db, entrada(texto));
+      expect(resultado, texto).toEqual({ consumed: false, result: null });
+      expect((rpc as ReturnType<typeof vi.fn>).mock.calls.map((c: unknown[]) => c[0]), texto)
+        .not.toContain("fn_responder_caso_por_whatsapp");
+      expect(mocks.send, texto).not.toHaveBeenCalled();
+    }
+  });
+
   it("o ECO do envio continua cortado — o aviso não cria conversa consigo mesmo", async () => {
     const { db } = dbDeAviso({ modo: "responsavel", whatsapps: [NUMERO_DA_MEMBRO] });
     const resultado = await consumirComResultado(db, entrada("aviso de caso", "outbound"));
     expect(resultado).toEqual({ consumed: true, result: null });
+  });
+
+  it("com a resposta pelo WhatsApp DESLIGADA, citar o aviso não corta o membro que é cliente", async () => {
+    // A citação só é comando quando a organização ligou a resposta pelo
+    // WhatsApp. Sem essa guarda, a mensagem do membro que responde ao aviso
+    // citando-o virava "comando", pulava a exceção acima e era descartada.
+    const { db, leituras } = dbDeAviso({
+      modo: "responsavel",
+      whatsapps: [NUMERO_DA_MEMBRO],
+      enabled: false,
+      casoCitado: CASE,
+    });
+    const resultado = await consumirComResultado(db, {
+      ...entrada("chego às 15h"),
+      citacao: { idsDoAviso: ["3EB0AVISOCITADO0001"] },
+    });
+    expect(resultado).toEqual({ consumed: false, result: null });
+    expect(leituras).not.toContain("entregas_de_aviso_de_caso");
   });
 
   it("a equipe sem número não abre exceção nenhuma", async () => {

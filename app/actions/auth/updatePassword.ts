@@ -9,8 +9,15 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { invalidarUsuario } from "@/lib/auth/cache-curto";
 import { logger } from "@/lib/logger";
 import { resetPasswordSchema, type ResetPasswordInput } from "@/lib/auth/schemas";
+import { validarSenhaComContexto } from "@/lib/auth/senha-contextual";
+import { parseAcceptLanguage } from "@/lib/i18n/idiomas";
 import { audit } from "@/lib/audit";
-import { mfaBloqueadoPorFalhas, registrarFalhaDeMfa } from "@/lib/auth/rate-limit";
+import {
+  bloqueioProgressivoDeConta,
+  liberarBloqueioProgressivo,
+  mfaBloqueadoPorFalhas,
+  registrarFalhaDeMfa,
+} from "@/lib/auth/rate-limit";
 import { loadAuthUser } from "@/lib/auth/server";
 import { permanentAccessError } from "@/lib/impersonate/support";
 
@@ -82,6 +89,22 @@ export async function updatePassword(
     }
   }
 
+  let authUser: Awaited<ReturnType<typeof loadAuthUser>> = null;
+  try {
+    authUser = await loadAuthUser();
+  } catch {
+    // Fallback seguro: sem leitura de perfil, vale a marca da instalação e o e-mail da sessão.
+  }
+  const erroDeContexto = await validarSenhaComContexto({
+    senha: parsed.data.password,
+    email: user.email ?? authUser?.email ?? null,
+    organizationId: authUser?.organizations?.[0]?.organization_id ?? null,
+    idioma: authUser?.idioma ?? parseAcceptLanguage(hdrs.get("accept-language")),
+  });
+  if (erroDeContexto) {
+    return { ok: false, error: "validation_error", details: { password: [erroDeContexto] } };
+  }
+
   const { error } = await supabase.auth.updateUser({ password: parsed.data.password });
 
   if (error) {
@@ -106,6 +129,29 @@ export async function updatePassword(
   }
 
   await limparSenhaProvisoria(supabase, user.id, requestId);
+
+  // O DESBLOQUEIO (issue #4743, item 1). Este é o caminho real medido no
+  // produto: `/login` → "esqueci a senha" → link do e-mail → `/auth/confirm`
+  // (sessão de recuperação) → é aqui que a senha nova é gravada. Sem esta
+  // limpeza, o castigo de 30 minutos seguraria a conta DEPOIS de o dono já ter
+  // provado que controla o e-mail e trocado a senha.
+  const emailDaConta = user.email ?? null;
+  if (emailDaConta) {
+    const antes = await bloqueioProgressivoDeConta(emailDaConta);
+    await liberarBloqueioProgressivo(emailDaConta);
+    if (antes.bloqueado) {
+      await audit({
+        action: "auth.login_bloqueio_removido",
+        actorUserId: user.id,
+        // Sem o e-mail, nem em hash: a linha já tem o `actorUserId`, e o
+        // evento responde "a conta destravou e por quê", não "de quem é".
+        metadata: { degrau: antes.degrau },
+        requestId,
+        ip,
+        userAgent,
+      });
+    }
+  }
 
   await audit({
     action: "auth.password_reset_completed",

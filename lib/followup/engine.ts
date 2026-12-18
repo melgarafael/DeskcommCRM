@@ -1,4 +1,6 @@
 import type { VariaveisDoModelo } from "@/lib/channels/meta/variaveis-do-fluxo";
+import type { EnviarComo } from "@/lib/messaging/media/enviar-como";
+import { normalizarNota, type FaixaDaNota } from "@/lib/leads/score-writer";
 import type { JobClaim } from "@/lib/agent-engine/queue/claim";
 import { assertAgendaEffectSupabase } from "@/lib/agenda/efeito";
 import { AgendaPuladoError } from "@/lib/agenda/escolha-no-envio";
@@ -7,6 +9,11 @@ import { AgendaDeferredError } from "@/lib/agenda/protecao-followup";
 import type { ServiceBoundary } from "@/lib/atendimento/fronteira";
 import { isFollowupCasRecusado, StaleServiceBoundaryError } from "@/lib/atendimento/fronteira";
 import { assertServiceBoundarySupabase } from "@/lib/atendimento/origem";
+import {
+  FollowupNaoComercialError,
+  MOTIVO_DO_CANCELAMENTO_POR_CLASSIFICACAO,
+  exigirFollowupComercial,
+} from "@/lib/followup/elegibilidade-do-negocio";
 /**
  * Follow-up flow engine — worker tick (Task 4.1). Orchestrates DB access
  * around the pure decisions in `node-handlers.ts`: claim due enrollments,
@@ -23,6 +30,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { idsDoContatoEGemeos } from "@/lib/channels/contato-por-telefone";
 import { portaDaAplicacao } from "@/lib/db";
 import { logger } from "@/lib/logger";
+import { traduzir } from "@/lib/i18n/dicionario";
+import { idiomaDoAviso, preencher } from "@/lib/i18n/idioma-do-aviso";
+import { IDIOMA_PADRAO, normalizarIdioma, type Idioma } from "@/lib/i18n/idiomas";
 
 import { flowGraphSchema, type FlowGraph, type FlowNode, type ReplySaveTo } from "./graph-schema";
 import { TETO_DE_PASSOS_DO_MOTOR } from "./custo-no-motor";
@@ -41,6 +51,7 @@ import {
   repeatTakenFromEvents,
   repeatTotalFromEvents,
   resolveWaitPhase,
+  inboundEContinuacaoDaClassificacao,
   selectEdge,
   ultimoDesfechoDe,
   type EnrollmentEventRef,
@@ -60,6 +71,7 @@ import { funilUnicoDasEtapas, idsDeEtapaCitados } from "./etapas-citadas";
 import { desvioAntesDoEnvio } from "./condicao-antes-do-envio";
 import { etiquetasDoLead } from "./etiquetas-do-lead";
 import { criarTarefaInterna as criarTarefaNoCrm } from "@/lib/tarefas/criar-tarefa";
+import { ORIGEM_FLUXO_DE_FOLLOWUP } from "@/lib/tarefas/vocabulario-de-origem";
 import { moveLeadHandler } from "@/app/api/v1/leads/_handler";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { ApiError } from "@/lib/api/types";
@@ -130,6 +142,21 @@ export interface FollowupJobRequest {
      */
     fixed_media_url?: string;
     /**
+     * #5277 (item 1) — o arquivo subido PELA TELA do passo, como caminho do
+     * bucket privado (`{org}/followups/<uuid>.<ext>`). Vai no job como
+     * REFERÊNCIA, nunca como URL assinada: a espera de um follow-up é de dias, e
+     * a assinatura morreria antes do disparo. Quem assina é o envio
+     * (`resolverMidiaDoPasso`). Ausente nos jobs já enfileirados e no passo só
+     * com `media_url` — os dois seguem como antes.
+     */
+    fixed_media_storage_path?: string;
+    /**
+     * COMO o anexo do passo aparece no WhatsApp (figurinha ou nota de vídeo). Vai
+     * só quando o passo tem anexo E a escolha; quem aplica é o envio
+     * (`aplicarEnviarComo`), que conhece o tipo do arquivo resolvido.
+     */
+    fixed_enviar_como?: EnviarComo;
+    /**
      * action (mode 'template') — id em `message_templates` (texto pronto) OU em
      * `meta_templates` (modelo aprovado do canal, o único que sai com a janela de 24 h
      * fechada). O turno resolve qual dos dois é e envia sem modelo de IA.
@@ -174,6 +201,20 @@ export interface AdminClient {
      * CONTATO, porque a campanha de prospecção só grava a do contato.
      */
     tags: string[];
+    /**
+     * A nota de chance de compra e a faixa (`crm_lead_scores`, pelo `lead_id`).
+     * Opcionais no adaptador para não quebrar quem já implementa: ausente é
+     * "lead sem nota", e a condição responde `false` (`condicao-por-nota.ts`).
+     */
+    ai_probability?: number | null;
+    ai_probability_band?: FaixaDaNota | null;
+    /**
+     * #5350 — o motivo da perda do negócio (`crm_leads.lost_reason`), para a
+     * condição «Motivo da perda». `null` = aberto ou perdido sem motivo.
+     * Opcional no adaptador de teste: ausente é ausência, e o motor responde
+     * `false` em vez de inventar motivo.
+     */
+    lost_reason?: string | null;
     contact_name?: string | null;
     custom_fields?: Record<string, unknown>;
   }>;
@@ -219,6 +260,12 @@ export interface AdminClient {
   applyEnrollmentStep?(id:string,orgId:string,patch:EnrollmentPatch,event:{job_claim?:JobClaim;job_id?:string;node_id:string;event_type:string;payload:Record<string,unknown>;idempotency_key:string}):Promise<void>;
   updateEnrollment(id: string, orgId: string, patch: EnrollmentPatch): Promise<void>;
   loadFlowPointerName(orgId: string, pointerId: string): Promise<string | null>;
+  /**
+   * O `organizations.locale` cru, para o aviso da Central nascer no idioma da
+   * organização (a Central mostra o texto como foi gravado). Opcional: sem ele,
+   * ou se falhar, o aviso sai em português — exatamente o texto de antes.
+   */
+  loadOrgLocale?(orgId: string): Promise<string | null>;
   insertDeadInboxItem(item: { organization_id: string; title: string; body: string; ref_id: string }): Promise<void>;
   /**
    * Nó `internal_task` (#1540): grava a tarefa no CRM para o contato da
@@ -231,9 +278,22 @@ export interface AdminClient {
     organization_id: string;
     contact_id: string;
     enrollment_id: string;
+    /**
+     * O nó `internal_task` que criou a tarefa (#5345). Vai para
+     * `crm_tasks.followup_node_id`, ao lado da inscrição: é a chave que a
+     * condição `task_status` consulta para saber se A TAREFA DESTE NÓ foi concluída.
+     */
+    node_id: string;
     /** O config do nó, já validado pelo `flowGraphSchema.parse`. */
     config: Extract<FlowNode, { type: "internal_task" }>["config"];
   }): Promise<void>;
+  /**
+   * Os status das tarefas que ESTE fluxo criou, por id do nó `internal_task`
+   * (#5345). Opcional, como os demais avisos deste adaptador: sem ele a
+   * condição `task_status` responde FALSO (não medido não autoriza envio), e o
+   * tick roda igual. Só é chamado quando o grafo pergunta.
+   */
+  loadTarefasDoFluxo?(orgId: string, enrollmentId: string): Promise<Record<string, string>>;
   /**
    * Nó `move_lead` (#2065): move o card para outra etapa. Mesma razão de
    * `criarTarefaInterna` — opcional, o tick nunca trava; omitida, o nó AVANÇA
@@ -468,6 +528,13 @@ function turnPayloadExtras(
         ? { fixed_variacoes: ordem.map((redacao) => interpolarVolta(redacao, events, contexto)) }
         : {}),
       ...(node.config.media_url ? { fixed_media_url: node.config.media_url } : {}),
+      // #5277 — o arquivo subido na tela vai como CAMINHO: quem assina é o envio.
+      ...(node.config.media_storage_path
+        ? { fixed_media_storage_path: node.config.media_storage_path }
+        : {}),
+      ...(node.config.enviar_como && (node.config.media_url || node.config.media_storage_path)
+        ? { fixed_enviar_como: node.config.enviar_como }
+        : {}),
     };
   }
   if (node.type === "action" && node.config.mode === "template") {
@@ -489,6 +556,16 @@ function turnPayloadExtras(
   return {};
 }
 
+/** O idioma do aviso da Central. Nunca lança: aviso em português é melhor que aviso nenhum. */
+async function idiomaDoAvisoDoFluxo(db: AdminClient, orgId: string): Promise<Idioma> {
+  if (!db.loadOrgLocale) return IDIOMA_PADRAO;
+  try {
+    return normalizarIdioma(await db.loadOrgLocale(orgId));
+  } catch {
+    return IDIOMA_PADRAO;
+  }
+}
+
 async function markDead(
   db: AdminClient,
   clock: () => Date,
@@ -506,10 +583,15 @@ async function markDead(
   // status='dead' gravado e o aviso NUNCA sair — enrollment morto em
   // silêncio. Duplicata visível > perda silenciosa.
   const flowName = (await db.loadFlowPointerName(enrollment.organization_id, enrollment.pointer_id)) ?? enrollment.pointer_id;
+  const idioma = await idiomaDoAvisoDoFluxo(db, enrollment.organization_id);
   await db.insertDeadInboxItem({
     organization_id: enrollment.organization_id,
-    title: "Um fluxo de follow-up parou de tentar",
-    body: `O fluxo "${flowName}" (enrollment ${enrollment.id}) foi marcado como "dead": ${sanitized}`,
+    title: traduzir("Um fluxo de follow-up parou de tentar", idioma),
+    body: preencher(traduzir('O fluxo "{fluxo}" (enrollment {enrollment}) foi marcado como "dead": {motivo}', idioma), {
+      fluxo: flowName,
+      enrollment: enrollment.id,
+      motivo: sanitized,
+    }),
     ref_id: enrollment.id,
   });
 
@@ -609,13 +691,17 @@ async function adiarPelaVagaOcupada(
     const nome =
       (await db.loadFlowPointerName(enrollment.organization_id, enrollment.pointer_id)) ??
       enrollment.pointer_id;
+    const idioma = await idiomaDoAvisoDoFluxo(db, enrollment.organization_id);
     await db.insertDeadInboxItem({
       organization_id: enrollment.organization_id,
-      title: "Um retorno programado não pôde ser enviado",
-      body:
-        `O fluxo "${nome}" esperou 7 dias o outro acompanhamento deste contato terminar, ` +
-        `e o envio foi cancelado (enrollment ${enrollment.id}). ` +
-        `Fale com o contato por outro caminho se ainda fizer sentido.`,
+      title: traduzir("Um retorno programado não pôde ser enviado", idioma),
+      body: preencher(
+        traduzir(
+          'O fluxo "{fluxo}" esperou 7 dias o outro acompanhamento deste contato terminar, e o envio foi cancelado (enrollment {enrollment}). Fale com o contato por outro caminho se ainda fizer sentido.',
+          idioma,
+        ),
+        { fluxo: nome, enrollment: enrollment.id },
+      ),
       ref_id: enrollment.id,
     });
     await db.insertEnrollmentEvent({
@@ -713,6 +799,7 @@ async function applyResult(
         organization_id: enrollment.organization_id,
         contact_id: enrollment.contact_id,
         enrollment_id: enrollment.id,
+        node_id: node.id,
         config: node.config,
       });
     } catch (err) {
@@ -1019,27 +1106,44 @@ async function processEnrollment(
     // retorno: o atendimento que o originou ACABOU. Quem espera dias volta e
     // encontra a inscrição cancelada com um motivo que parece rotina.
     //
-    // Reancorar aqui não é opção: `beginServiceAtOrigin` é explícito em
-    // "nunca usado por job/tick/retry", e fronteira nula é recusada de
-    // propósito (`assertCurrentServiceBoundary`, e o teste que a vigia). Enquanto
-    // a decisão de arquitetura não vem, o dever é tornar a perda VISÍVEL — um
-    // acompanhamento que some sem aviso é a ilha que a doutrina proíbe.
+    // Reancorar aqui não é opção: `beginServiceAtOrigin` abre atendimento no
+    // momento da INSCRIÇÃO (à mão ou pelo gatilho de evento — doc 478), nunca
+    // para renovar a fronteira de uma inscrição que já existe; e fronteira nula
+    // é recusada de propósito (`assertCurrentServiceBoundary`, e o teste que a
+    // vigia). Reancorar no tick seria outra decisão; até lá, o dever é tornar a
+    // perda VISÍVEL — um acompanhamento que some sem aviso é a ilha que a
+    // doutrina proíbe.
     // O MOTIVO NOMEIA A CAUSA (as duas guardas lançam o MESMO erro). Para o
     // `dormente` o ramo abaixo só alcança a FRONTEIRA — a guarda de agenda é
     // pulada para ele, acima — mas a frase sai da mesma tabela, para que
     // reaproximar as duas guardas não faça o texto voltar a mentir.
-    const causa = guarda === "agenda" ? MOTIVO_DA_AGENDA_VENCIDA : MOTIVO_DA_FRONTEIRA_VENCIDA;
+    // #4191: a classificação do negócio cancela com o motivo DELA. Chamar de
+    // "atendimento encerrado" uma cobrança barrada porque o card foi marcado
+    // como não comercial é a mentira que a Central não pode ter.
+    const causa =
+      error instanceof FollowupNaoComercialError
+        ? {
+            curto: MOTIVO_DO_CANCELAMENTO_POR_CLASSIFICACAO,
+            explica: "o negócio foi classificado como não comercial",
+          }
+        : guarda === "agenda"
+          ? MOTIVO_DA_AGENDA_VENCIDA
+          : MOTIVO_DA_FRONTEIRA_VENCIDA;
     if (enrollment.status === "dormente") {
       const nome =
         (await db.loadFlowPointerName(enrollment.organization_id, enrollment.pointer_id)) ??
         enrollment.pointer_id;
+      const idioma = await idiomaDoAvisoDoFluxo(db, enrollment.organization_id);
       await db.insertDeadInboxItem({
         organization_id: enrollment.organization_id,
-        title: "Um retorno programado não pôde ser enviado",
-        body:
-          `O fluxo "${nome}" esperava a data do retorno, mas ${causa.explica} ` +
-          `no meio da espera, e o envio foi cancelado ` +
-          `(enrollment ${enrollment.id}). Fale com o contato por outro caminho se ainda fizer sentido.`,
+        title: traduzir("Um retorno programado não pôde ser enviado", idioma),
+        body: preencher(
+          traduzir(
+            'O fluxo "{fluxo}" esperava a data do retorno, mas {causa} no meio da espera, e o envio foi cancelado (enrollment {enrollment}). Fale com o contato por outro caminho se ainda fizer sentido.',
+            idioma,
+          ),
+          { fluxo: nome, causa: traduzir(causa.explica, idioma), enrollment: enrollment.id },
+        ),
         ref_id: enrollment.id,
       });
     }
@@ -1110,25 +1214,49 @@ async function processEnrollment(
   const temEsperaComHorario = graph.nodes.some(
     (n) => n.type === "wait" && n.config.mode === "fixed" && n.config.ate_o_horario !== undefined,
   );
+  // #5346 — a espera por data também pergunta pelo relógio da organização: o
+  // alvo é o dia de calendário do campo, e meia-noite em UTC acordaria o
+  // "retomar dia 02/12" três horas antes no fuso de Brasília.
+  const temEsperaPorData = graph.nodes.some(
+    (n) => n.type === "wait" && n.config.mode === "until_lead_date",
+  );
   const fusoDaOrg =
-    (temRegraDeData || temEsperaComHorario) && db.loadFusoDaOrganizacao
+    (temRegraDeData || temEsperaComHorario || temEsperaPorData) && db.loadFusoDaOrganizacao
       ? await db.loadFusoDaOrganizacao(enrollment.organization_id)
+      : null;
+
+  // A condição «a tarefa deste fluxo foi concluída?» (#5345) pergunta ao BANCO,
+  // não ao evento: o status muda por FORA do fluxo (alguém conclui a tarefa na
+  // tela) e é justamente durante a espera que isso acontece. Lido só quando o
+  // grafo pergunta, como o funil e o fuso.
+  const temRegraDeTarefa = graph.nodes.some(
+    (n) => n.type === "condition" && n.config.checks.some((c) => c.field === "task_status"),
+  );
+  const tarefasDoFluxo =
+    temRegraDeTarefa && db.loadTarefasDoFluxo
+      ? await db.loadTarefasDoFluxo(enrollment.organization_id, enrollment.id)
       : null;
 
   const lead: LeadFacts = {
     fuso: fusoDaOrg,
     lead_stage: leadRow.lead_stage,
+    // #5350 — só a LINHA do negócio, nunca o histórico: motivo é dado do card.
+    lost_reason: leadRow.lost_reason ?? null,
     tags: leadRow.tags,
     steps_taken: enrollment.steps_taken,
     // Preenchido LOGO ABAIXO, depois que os eventos forem lidos: o desfecho do
     // passo anterior é dado que mora nos eventos, não na linha do lead.
     last_outcome: null,
+    ai_probability: leadRow.ai_probability ?? null,
+    ai_probability_band: leadRow.ai_probability_band ?? null,
     contact_name: leadRow.contact_name ?? null,
     custom_fields: leadRow.custom_fields,
+    tarefas_do_fluxo: tarefasDoFluxo,
   };
 
   let waitElapsed: boolean | undefined;
   let wokeEarly: boolean | undefined;
+  let continuacaoDaClassificacao: boolean | undefined;
   let actionEnqueued: boolean | undefined;
   let actionRecheckCount: number | undefined;
   let actionCompleted: boolean | undefined;
@@ -1180,6 +1308,15 @@ async function processEnrollment(
     if (node.type === "ai_classify" || node.type === "match_reply" || node.type === "wait") {
       const wakeKey = `${node.id}:${enrollment.steps_taken}:wake`;
       wokeEarly = events.some((e) => e.node_id === node.id && e.idempotency_key === wakeKey);
+    }
+    // #5752 × #5759 — na PRIMEIRA passada do `wait` o wake pode ser a mensagem
+    // que a classificação ainda estava aplicando (não corta) ou a resposta ao
+    // envio que veio antes da espera (corta). Quem separa é o evento do passo
+    // anterior, que já está na trilha. Vale para qualquer wake do `wait` (o
+    // tick do cron e o de `aplicarTextoNosFollowups`), inclusive o derivado do
+    // texto inline logo abaixo.
+    if (node.type === "wait") {
+      continuacaoDaClassificacao = inboundEContinuacaoDaClassificacao(events, enrollment.steps_taken);
     }
     if (node.type === "action") {
       // Turno descartado pela suspensão: a estadia RETOMA com um turno novo.
@@ -1235,6 +1372,7 @@ async function processEnrollment(
     clock,
     waitElapsed,
     wokeEarly,
+    continuacaoDaClassificacao,
     lastInboundBody,
     actionEnqueued,
     actionRecheckCount,
@@ -1347,11 +1485,50 @@ export async function runFollowupTick(deps: TickDeps, opts?: { limit?: number })
   return summary;
 }
 
+export interface TarefaDoFluxoLida {
+  followup_node_id: string | null;
+  status: string;
+  created_at: Date | string;
+}
+
+/**
+ * O status de cada nó `internal_task` desta execução (#5345). Com ciclo no
+ * grafo, o MESMO nó pode ter criado mais de uma tarefa: vale a mais RECENTE —
+ * é ela que diz se a ligação desta volta aconteceu. A escolha é por
+ * `created_at`, não pela ordem em que o banco devolveu as linhas.
+ */
+export function statusDasTarefasPorNo(linhas: readonly TarefaDoFluxoLida[]): Record<string, string> {
+  const maisRecente = new Map<string, { status: string; em: number }>();
+  for (const linha of linhas) {
+    if (!linha.followup_node_id) continue;
+    const em = new Date(linha.created_at).getTime();
+    const atual = maisRecente.get(linha.followup_node_id);
+    if (!atual || em >= atual.em) maisRecente.set(linha.followup_node_id, { status: linha.status, em });
+  }
+  return Object.fromEntries([...maisRecente].map(([no, { status }]) => [no, status]));
+}
+
 /** Production adapter: `AdminClient` backed by the real Supabase service-role client. */
 export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
   const revisions=new Map<string,number>();
   return {
-    async assertServiceBoundary(enrollment) { if(!revisions.has(enrollment.id) && enrollment.revision!==undefined) revisions.set(enrollment.id,enrollment.revision); await assertServiceBoundarySupabase(admin, enrollment.service_boundary ?? null); },
+    async assertServiceBoundary(enrollment) {
+      if (!revisions.has(enrollment.id) && enrollment.revision !== undefined) revisions.set(enrollment.id, enrollment.revision);
+      await assertServiceBoundarySupabase(admin, enrollment.service_boundary ?? null);
+      // #4191, item 2: o negócio classificado como não comercial não é cobrado.
+      // A guarda vive AQUI, ao lado de `assertServiceBoundarySupabase`, porque
+      // precisa valer no disparo — o card pode ter sido classificado dias depois
+      // da inscrição. Vale no tick do motor; o passo já enfileirado (turn-bridge,
+      // enviar-texto-fixo) não passa por aqui.
+      // A unidade é o NEGÓCIO da inscrição (`lead_id`), nunca o contato: o outro
+      // negócio aberto da mesma pessoa continua sendo cobrado.
+      await exigirFollowupComercial(admin, {
+        organizationId: enrollment.organization_id,
+        enrollmentId: enrollment.id,
+        leadId: enrollment.lead_id ?? null,
+        boundary: enrollment.service_boundary ?? null,
+      });
+    },
     async retornoQueSeguraOFluxo(enrollment) {
       const quando = await quandoDoRetornoVivo(admin, enrollment.organization_id, enrollment.contact_id);
       if (quando === null) return null;
@@ -1429,7 +1606,9 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
       // contato, quem decide não pode ser quem mudou por último.
       const doContato = admin
         .from("crm_leads")
-        .select("stage_id, tags, custom_fields")
+        // A nota vem embutida no MESMO select: `crm_lead_scores` é 1:1 com o
+        // negócio (PK = `lead_id`), e o PostgREST devolve `numeric` como número.
+        .select("stage_id, tags, custom_fields, lost_reason, crm_lead_scores(ai_probability, ai_probability_band)")
         .eq("organization_id", orgId)
         .eq("contact_id", contactId);
       const [{ data: lead, error: leadErr }, { data: contact, error: contactErr }] = await Promise.all([
@@ -1447,6 +1626,9 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
           : {};
       return {
         lead_stage: lead?.stage_id ?? null,
+        // #5350 — o motivo da perda vem da MESMA linha do negócio que a etapa:
+        // duas leituras do card poderiam devolver dois cards diferentes.
+        lost_reason: lead?.lost_reason ?? null,
         // #4586 — as duas caixas. A campanha de prospecção grava a etiqueta do
         // nicho no CONTATO; o #4606 passou a copiá-la para o card, mas só no
         // nascimento (card antigo, e etiqueta posta no Inbox/ficha, ficam sem).
@@ -1454,6 +1636,8 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
         tags: etiquetasDoLead(lead?.tags, contact?.tags),
         contact_name: contact?.name ?? null,
         custom_fields: custom,
+        // Um PostgREST antigo devolve o embed 1:1 como lista; o atual, como objeto.
+        ...normalizarNota(Array.isArray(lead?.crm_lead_scores) ? lead.crm_lead_scores[0] : lead?.crm_lead_scores),
       };
     },
     /**
@@ -1547,6 +1731,10 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
       if (error) throw new Error(error.message);
       return data?.name ?? null;
     },
+    async loadOrgLocale(orgId) {
+      const { data } = await admin.from("organizations").select("locale").eq("id", orgId).maybeSingle();
+      return (data as { locale?: string | null } | null)?.locale ?? null;
+    },
     async insertDeadInboxItem(item) {
       const { error } = await admin.from("agent_inbox_items").insert({
         organization_id: item.organization_id,
@@ -1558,6 +1746,18 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
         ref_id: item.ref_id,
       });
       if (error) throw new Error(error.message);
+    },
+    async loadTarefasDoFluxo(orgId, enrollmentId) {
+      // SQL pela porta, como `criarTarefaInterna` logo abaixo: as colunas
+      // nasceram agora (#5345) e o tipo gerado do Supabase ainda não as conhece.
+      const linhas = await portaDaAplicacao().query<TarefaDoFluxoLida>(
+        `select followup_node_id, status, created_at
+           from crm_tasks
+          where organization_id = $1
+            and followup_enrollment_id = $2`,
+        [orgId, enrollmentId],
+      );
+      return statusDasTarefasPorNo(linhas);
     },
     async criarTarefaInterna(item) {
       // O negócio NÃO vem na inscrição (migration 0054 guarda o contato), então
@@ -1585,6 +1785,10 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
         contactId: item.contact_id,
         descricao: null,
         origem: `followup:${item.enrollment_id}`,
+        // O vínculo que a condição `task_status` consulta (#5345).
+        sourceKind: ORIGEM_FLUXO_DE_FOLLOWUP,
+        followupEnrollmentId: item.enrollment_id,
+        followupNodeId: item.node_id,
       });
       if (!resultado.ok) {
         logger.warn("followup_internal_task_skipped", {
@@ -1766,6 +1970,8 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
         if ((contato as { is_anonymized: boolean | null } | null)?.is_anonymized === true) return;
       }
 
+      // A Central mostra o texto como foi gravado: nasce no idioma da organização.
+      const idioma = await idiomaDoAviso(admin, item.organization_id);
       const { error } = await admin.from("agent_inbox_items").insert({
         organization_id: item.organization_id,
         // Reusa o kind da 0224 (mesma família: "a recuperação desta falta
@@ -1773,10 +1979,11 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
         // Central já sabe renderizar `ref_kind='appointment'`.
         kind: "appointment_recovery_review",
         severity: "warn",
-        title: "Cliente faltou e não respondeu à recuperação",
-        body:
-          "As mensagens de reengajamento pós-falta foram enviadas e o cliente não respondeu. " +
-          "Decida o próximo passo e mova o card no funil.",
+        title: traduzir("Cliente faltou e não respondeu à recuperação", idioma),
+        body: traduzir(
+          "As mensagens de reengajamento pós-falta foram enviadas e o cliente não respondeu. Decida o próximo passo e mova o card no funil.",
+          idioma,
+        ),
         ref_kind: "appointment",
         ref_id: item.appointment_id,
         appointment_revision: item.appointment_revision,

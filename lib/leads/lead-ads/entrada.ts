@@ -58,8 +58,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { ApiError } from "@/lib/api/types";
-import { encontrarContatoPorTelefoneComNome } from "@/lib/channels/contato-por-telefone";
-import { canonicalPhoneBR } from "@/lib/channels/phone-variants";
+import { encontrarOuCriarContato } from "@/lib/contacts/encontrar-ou-criar";
 import { logger } from "@/lib/logger";
 import { motivoDaRecusaDaCriacao, registrarCaptacao } from "@/lib/webhooks/captacao";
 import { createLeadHandler } from "@/app/api/v1/leads/_handler";
@@ -132,103 +131,38 @@ async function cardPeloLeadgenId(
 }
 
 /**
- * O contato desta pessoa: o que já existe, ou um novo.
+ * O contato desta pessoa: o que já existe, ou um novo — pela régua
+ * compartilhada `encontrarOuCriarContato` (telefone em qualquer grafia, depois
+ * e-mail normalizado, e a corrida relida pelo vencedor). A captação da Meta
+ * cria mesmo só com o nome (`criarSemCanal`): o `leadgen_id` já a protege de
+ * duplicar, e um card sem contato é pior para quem pagou o clique.
  *
- * ─── Telefone primeiro, e-mail depois ──────────────────────────────────────
- *
- * Duas buscas e não uma porque são dois índices únicos diferentes
- * (`uniq_contacts_org_phone` e `uniq_contacts_org_email`), e um envio pode colidir
- * no segundo mesmo com telefone inédito. `encontrarContatoPorTelefoneComNome` é a
- * busca da casa: ela cobre as duas grafias do nono dígito e os números extras de
- * `contact_phones`, e devolve sempre a MESMA ficha — uma segunda régua de
- * telefone aqui divergiria da ingestão de canal na primeira correção.
- *
- * ─── O que este caminho NÃO faz (declarado) ────────────────────────────────
- *
- * Não completa a ficha do contato reaproveitado com o telefone/e-mail que faltava
- * (o #3719 faz isso na captação pública, com quatro guardas). Aqui o contato
- * reaproveitado é usado como está: completar ficha é escrita em cadastro alheio
- * ao evento, e esta fatia não a faz sem a mesma decisão de produto escrita.
+ * Falha de CADASTRO não pode engolir o lead: o card nasce sem contato, que é
+ * um estado que a tela mostra e alguém conserta.
  */
 async function contatoDoLead(
   admin: SupabaseClient,
   organizationId: string,
   lead: LeadDoFormulario,
 ): Promise<{ id: string | null; criado: boolean }> {
-  if (lead.telefone) {
-    const achado = await encontrarContatoPorTelefoneComNome(admin, organizationId, lead.telefone);
-    if (achado) return { id: achado.id, criado: false };
-  }
-
-  if (lead.email) {
-    const { data } = await admin
-      .from("contacts")
-      .select("id")
-      .eq("organization_id", organizationId)
-      // `email_normalized` é coluna GERADA (`lower(trim(email))`) — comparar pelo
-      // `email` cru erraria por caixa/espaço, que é o defeito que a coluna veio
-      // evitar.
-      .eq("email_normalized", lead.email.trim().toLowerCase())
-      .is("is_merged_into", null)
-      .maybeSingle();
-    if (data) return { id: (data as { id: string }).id, criado: false };
-  }
-
-  const { data: criado, error } = await admin
-    .from("contacts")
-    .insert({
-      // O tenant DECLARADO ONDE A LINHA NASCE (R1 da régua de service role): a
-      // rota é pública, então o `organization_id` vem do `path_token` resolvido
-      // pela fonte, nunca do corpo.
-      organization_id: organizationId,
-      name: lead.nome ?? lead.telefone ?? lead.email,
-      // A forma canônica, e não o texto do formulário: `contacts_phone_e164_format`
-      // recusa qualquer coisa fora de `+\d{8,15}`, e um INSERT recusado aqui
-      // viraria um card sem contato.
-      phone_number: lead.telefone ? canonicalPhoneBR(lead.telefone) : null,
-      email: lead.email,
-      source: ORIGEM_DO_LEAD_ADS,
-      source_metadata: {
-        ad_platform: ORIGEM_DO_LEAD_ADS,
-        meta_lead_ads: metadadosDoLeadAds(lead),
-      },
-    })
-    .select("id")
-    .maybeSingle();
-
-  if (!error && criado) return { id: (criado as { id: string }).id, criado: true };
-
-  if (error && error.code === "23505") {
-    // Corrida (dois POSTs do mesmo lead na mesma janela) ou o e-mail já era de
-    // outro contato ativo. O vencedor é relido e a captação segue com ELE — quem
-    // já existe não é sobrescrito, e um card órfão é pior que um card no
-    // cadastro que acabou de ganhar a corrida.
-    if (lead.telefone) {
-      const achado = await encontrarContatoPorTelefoneComNome(admin, organizationId, lead.telefone);
-      if (achado) return { id: achado.id, criado: false };
-    }
-    if (lead.email) {
-      const { data: porEmail } = await admin
-        .from("contacts")
-        .select("id")
-        .eq("organization_id", organizationId)
-        .eq("email_normalized", lead.email.trim().toLowerCase())
-        .is("is_merged_into", null)
-        .maybeSingle();
-      if (porEmail) return { id: (porEmail as { id: string }).id, criado: false };
-    }
-  }
-
-  // Falha de CADASTRO não pode engolir o lead: o card nasce sem contato, que é
-  // um estado que a tela mostra e alguém conserta — melhor que perder a pessoa
-  // que preencheu o formulário e pagou o clique.
-  logger.error("[lead-ads] contato do formulário não pôde ser criado", {
-    organization_id: organizationId,
-    leadgen_id: lead.leadgenId,
-    error_code: error?.code ?? null,
-    error_message: error?.message ?? "insert sem linha devolvida",
+  const contato = await encontrarOuCriarContato(admin, organizationId, {
+    nome: lead.nome,
+    telefone: lead.telefone,
+    email: lead.email,
+    source: ORIGEM_DO_LEAD_ADS,
+    sourceMetadata: {
+      ad_platform: ORIGEM_DO_LEAD_ADS,
+      meta_lead_ads: metadadosDoLeadAds(lead),
+    },
+    criarSemCanal: true,
   });
-  return { id: null, criado: false };
+  if (!contato.id) {
+    logger.error("[lead-ads] contato do formulário não pôde ser criado", {
+      organization_id: organizationId,
+      leadgen_id: lead.leadgenId,
+    });
+  }
+  return contato;
 }
 
 /** O que identifica o FORMULÁRIO, e não a pessoa — vai em `source_metadata`. */

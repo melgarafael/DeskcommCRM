@@ -23,13 +23,20 @@ import { audit } from "@/lib/audit";
 import { ok, fail } from "@/lib/api/wrappers";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { criarAgendamentoSchema, horarioNoFuturo } from "@/lib/agendamento-mensagem/schema";
+import {
+  criarAgendamentoSchema,
+  horarioNoFuturo,
+  motivoRegraInvalida,
+  primeiraOcorrenciaIso,
+  regraDoCorpo,
+} from "@/lib/agendamento-mensagem/schema";
 import { listarAgendamentosVisiveis, paginaDaConsulta, temMaisPagina } from "@/lib/agendamento-mensagem/lista";
+import { isMediaPathOwnedBy } from "@/lib/messaging/media/upload-validation";
 
 export const dynamic = "force-dynamic";
 
 const COLUNAS =
-  "id, conversation_id, title, body, scheduled_at, status, se_desconectado, motivo, created_at, mensagem:messages(status)";
+  "id, conversation_id, title, body, media_storage_path, media_filename, media_mime, media_size_bytes, scheduled_at, status, se_desconectado, motivo, created_at, recorrencia, intervalo_dias, inicio_local, termino_local, tz, mensagem:messages(status)";
 
 export async function GET(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
@@ -89,7 +96,11 @@ export async function POST(req: NextRequest): Promise<Response> {
     });
   }
   const v = parsed.data;
-  if (!horarioNoFuturo(v.scheduled_at)) {
+  const regra = regraDoCorpo(v);
+  const motivo = motivoRegraInvalida(regra);
+  if (motivo) return fail("validation_failed", "Confira a recorrência e as datas.", 422, { requestId, details: { motivo } });
+  const scheduledAt = primeiraOcorrenciaIso(regra);
+  if (!horarioNoFuturo(scheduledAt)) {
     return fail("validation_failed", "Escolha um horário no futuro.", 422, { requestId, details: { motivo: "horario_no_passado" } });
   }
   const orgId = auth.org.orgId;
@@ -108,6 +119,17 @@ export async function POST(req: NextRequest): Promise<Response> {
     return fail("not_found", "Conversa não encontrada.", 404, { requestId });
   }
 
+  // O anexo só pode ser um arquivo DESTA conversa: é a mesma régua que o envio
+  // aplica (`isMediaPathOwnedBy`), conferida aqui para o agendamento não nascer
+  // com um caminho que o envio vai recusar no horário — quando ninguém está
+  // olhando a tela.
+  if (v.media_storage_path && !isMediaPathOwnedBy(v.media_storage_path, orgId, conversa.id)) {
+    return fail("validation_failed", "O anexo não é desta conversa.", 422, {
+      requestId,
+      details: { motivo: "invalid_media_path" },
+    });
+  }
+
   const { data: criado, error } = await createAdminClient()
     .from("mensagens_agendadas")
     .insert({
@@ -117,7 +139,16 @@ export async function POST(req: NextRequest): Promise<Response> {
       channel_session_id: conversa.channel_session_id,
       title: v.title ?? null,
       body: v.body,
-      scheduled_at: v.scheduled_at,
+      media_storage_path: v.media_storage_path ?? null,
+      media_filename: v.media_filename ?? null,
+      media_mime: v.media_mime ?? null,
+      media_size_bytes: v.media_size_bytes ?? null,
+      scheduled_at: scheduledAt,
+      recorrencia: v.recorrencia,
+      intervalo_dias: v.recorrencia === "a_cada_n_dias" ? (v.intervalo_dias ?? null) : null,
+      inicio_local: v.inicio_local,
+      termino_local: v.termino_local ?? null,
+      tz: v.tz,
       se_desconectado: v.se_desconectado,
       created_by_user_id: auth.user.id,
     })
@@ -132,7 +163,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     resourceType: "mensagens_agendadas",
     resourceId: criado.id,
     requestId,
-    metadata: { conversation_id: conversa.id, scheduled_at: v.scheduled_at },
+    metadata: { conversation_id: conversa.id, scheduled_at: scheduledAt, recorrencia: v.recorrencia },
   });
   return ok(criado, { requestId });
 }

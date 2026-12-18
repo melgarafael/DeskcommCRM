@@ -16,6 +16,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { filtrarCandidatosExcluidos } from "@/lib/escalacao/devolucao-ao-rodizio";
+import { traduzir } from "@/lib/i18n/dicionario";
+import { idiomaDoAviso, preencher } from "@/lib/i18n/idioma-do-aviso";
 import { logger } from "@/lib/logger";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import {
@@ -25,6 +27,7 @@ import {
 } from "@/lib/routing/decide";
 import { motivoParaNaoRotear, type MotivoDoCaso } from "@/lib/routing/caso-da-conversa";
 import { lerEsperaPelaIA, lerQualificacaoDaIA, prazoDaEspera } from "@/lib/routing/qualificacao-da-ia";
+import { esperaPelaRetomada, lerMarcaDeRetomada } from "@/lib/routing/retomada-da-ia";
 import { loadEligibleAttendants, InvalidRoutingChannel, InvalidRoutingSector } from "@/lib/routing/eligibles";
 import { routingConfigSchema } from "@/lib/schemas/routing";
 
@@ -39,6 +42,11 @@ export type RoutingOutcome =
   | "skipped_already_assigned"
   | "skipped_unsupported_mode"
   | "requeued_no_eligible"
+  /**
+   * #3916: as tentativas autorizadas acabaram e o pedido TERMINOU. A conversa
+   * continua sem dono na fila — o aviso `routing_unassigned` sai uma vez, aqui.
+   */
+  | "exhausted_no_eligible"
   | "skipped_invalid_channel"
   | "skipped_invalid_sector"
   | "skipped_conv_missing"
@@ -80,6 +88,8 @@ interface EventRow extends EventoDaFila {
   payload: Record<string, unknown>;
   metadata: Record<string, unknown> | null;
   claimed_at?: string;
+  /** `next_attempt_at` gravado pelo claim: o carimbo deste processamento (ver `fecharProcessamento`). */
+  ficha_do_claim?: string;
 }
 
 const EMPTY_OUTCOMES = (): Record<RoutingOutcome, number> => ({
@@ -88,6 +98,7 @@ const EMPTY_OUTCOMES = (): Record<RoutingOutcome, number> => ({
   skipped_already_assigned: 0,
   skipped_unsupported_mode: 0,
   requeued_no_eligible: 0,
+  exhausted_no_eligible: 0,
   skipped_invalid_channel: 0,
   skipped_invalid_sector: 0,
   skipped_conv_missing: 0,
@@ -215,6 +226,23 @@ async function processEvent(event: EventRow, now: Date): Promise<RoutingOutcome>
     return "skipped_conv_missing";
   }
 
+  // organizations.settings.routing → Zod (default manual; knobs = config, não hardcode).
+  //
+  // A leitura SUBIU para antes das réguas do contato (#3937, o resto da issue):
+  // o interruptor `distribuir_contato_fornecedor` mora na configuração da
+  // organização e é decidido no MESMO ponto do filtro, que precisa dele na mão.
+  // Antes havia uma leitura só, depois do filtro — e o filtro do fornecedor era
+  // incondicional porque não tinha como perguntar nada.
+  const { data: org, error: orgError } = await admin
+    .from("organizations")
+    .select("settings")
+    .eq("id", orgId)
+    .maybeSingle();
+  if (orgError) throw new Error(orgError.message);
+  if (!org) throw new Error("routing_organization_missing");
+  const settings = (org?.settings ?? {}) as { routing?: unknown };
+  const config = routingConfigSchema.parse(settings.routing ?? {});
+
   // Contato pessoal não distribui (spec 21, caminho 9): depois da leitura da
   // conversa — o pulo precisa do contato, que só ela tem.
   //
@@ -241,30 +269,27 @@ async function processEvent(event: EventRow, now: Date): Promise<RoutingOutcome>
   // Fornecedor: `contact_type` nasce 'cliente' no banco (migration 0763), então
   // quem nunca falou de tipo continua distribuindo. Fornecedor E pessoal já saiu
   // acima — a precedência é a de hoje e não há filtro duplo divergente.
-  if (contatoDaConversa?.contact_type === "fornecedor") {
+  //
+  // A RECUSA NÃO É MAIS INCONDICIONAL (#3937, o resto): quem decide é a
+  // organização, em `settings.routing.distribuir_contato_fornecedor`, DESLIGADO
+  // de fábrica. Chave ausente (toda empresa que nunca abriu a tela) lê `false` e
+  // o fornecedor continua fora do rodízio, exatamente como antes; ligada, ele é
+  // distribuído como qualquer cliente. A régua fica no MESMO ponto do filtro —
+  // não no meio dos candidatos —, e «pessoal» continua saindo antes dela.
+  if (contatoDaConversa?.contact_type === "fornecedor" && !config.distribuir_contato_fornecedor) {
     await markDone(event, "skipped_contato_fornecedor");
     return "skipped_contato_fornecedor";
   }
 
   // O CASO DA CONVERSA (#3717): a pergunta que a fila nunca fazia. Fica AQUI —
   // depois de a conversa existir no pool e de não ser contato pessoal (não
-  // gastar query em quem já saiu) —, e antes de qualquer leitura de config ou
-  // de candidatos: o caso barra a conversa ANTES de o rodízio montar a lista.
+  // gastar query em quem já saiu) —, e antes de qualquer leitura de CANDIDATOS:
+  // o caso barra a conversa ANTES de o rodízio montar a lista. A configuração já
+  // foi lida acima, porque o filtro do fornecedor depende dela.
   const motivoDoCaso = await motivoDoCasoParaRoteamento(admin, orgId, {
     id: conversationId,
     last_inbound_at: (conv as { last_inbound_at?: string | null }).last_inbound_at ?? null,
   });
-
-  // organizations.settings.routing → Zod (default manual; knobs = config, não hardcode).
-  const { data: org, error: orgError } = await admin
-    .from("organizations")
-    .select("settings")
-    .eq("id", orgId)
-    .maybeSingle();
-  if (orgError) throw new Error(orgError.message);
-  if (!org) throw new Error("routing_organization_missing");
-  const settings = (org?.settings ?? {}) as { routing?: unknown };
-  const config = routingConfigSchema.parse(settings.routing ?? {});
 
   // Regra POR NÚMERO (#2331): o canal pode ter modo próprio e um atendente de
   // destino padrão. Número sem regra (policy ausente ou colunas nulas) cai no
@@ -343,6 +368,43 @@ async function processEvent(event: EventRow, now: Date): Promise<RoutingOutcome>
       // acabou. Sem limpar, um episódio novo de qualificação neste MESMO pedido
       // herdaria o relógio antigo e nasceria vencido.
       event.metadata = { ...(event.metadata ?? {}), espera_pela_ia: null };
+    }
+  }
+
+  // A CONVERSA QUE ALGUÉM JÁ DEVOLVEU AO AUTOMÁTICO (`lib/routing/retomada-da-ia.ts`).
+  // Sem prazo e sem opção do número: a marca `ia_retomada` que a devolução grava
+  // guarda o pedido enquanto a IA atende e a conversa não passou para humano de
+  // novo. Vem DEPOIS da espera da #3966 e só age quando ela não segurou o pedido
+  // (desligada ou vencida) — a devolução explícita vale mais que o prazo do número.
+  // Mesmas portas: só rodízio/carga, nunca o destino padrão do número nem caso
+  // que barra a fila; conversa com dono já saiu acima.
+  let motivoDaEspera: "ia_qualificando" | "ia_retomada" = "ia_qualificando";
+  if (
+    esperaPelaIAAte === null &&
+    !alreadyAssigned &&
+    !motivoDoCaso &&
+    !viaDestinoPadrao &&
+    (efetivo.mode === "round_robin" || efetivo.mode === "load") &&
+    lerMarcaDeRetomada((conv as { metadata?: unknown }).metadata) !== null
+  ) {
+    const iaAtendendo = await lerQualificacaoDaIA(admin, orgId, {
+      channel_session_id: conv.channel_session_id,
+      active_ai_agent_id:
+        (conv as { active_ai_agent_id?: string | null }).active_ai_agent_id ?? null,
+      bot_silenced_until:
+        (conv as { bot_silenced_until?: string | null }).bot_silenced_until ?? null,
+      last_handoff_at: (conv as { last_handoff_at?: string | null }).last_handoff_at ?? null,
+      assigned_to_user_id: conv.assigned_to_user_id ?? null,
+    }, now);
+    const ate = esperaPelaRetomada({
+      metadata: (conv as { metadata?: unknown }).metadata,
+      lastHandoffAt: (conv as { last_handoff_at?: string | null }).last_handoff_at ?? null,
+      iaAtendendo,
+      agora: now,
+    });
+    if (ate !== null) {
+      esperaPelaIAAte = ate;
+      motivoDaEspera = "ia_retomada";
     }
   }
 
@@ -433,9 +495,17 @@ async function processEvent(event: EventRow, now: Date): Promise<RoutingOutcome>
         ) {
           throw new Error("routing_claim_invalid_result");
         }
-        await requeueEvent(event, now, Math.min(event.attempts + 1, config.max_retries), {
-          reason: result,
-        });
+        // O MESMO TETO DE PARADA vale para o claim recusado (#3916). Antes, o
+        // `Math.min` daqui prendia `attempts` no teto e o evento voltava para a
+        // fila para sempre — a conversa girava a cada minuto sem que ninguém
+        // pudesse recebê-la. Agora `attempts` só cresce enquanto há tentativa
+        // autorizada; na última, o pedido termina como o de "sem elegível".
+        if (event.attempts >= config.max_retries) {
+          return await esgotarTentativas(event, orgId, conversationId, String(result), now);
+        }
+        const tentativa = event.attempts + 1;
+        const proxima = new Date(now.getTime() + config.backoff_seconds * 1000).toISOString();
+        await requeueEvent(event, now, tentativa, { reason: result }, proxima);
         return "requeued_no_eligible";
       }
       const leads = await adotarLeadsDoContato(
@@ -477,7 +547,6 @@ async function processEvent(event: EventRow, now: Date): Promise<RoutingOutcome>
       return outcome;
     }
     case "requeue": {
-      if (action.attempts >= config.max_retries) await notice(orgId, conversationId, "no_eligible");
       await requeueEvent(
         event,
         now,
@@ -486,6 +555,17 @@ async function processEvent(event: EventRow, now: Date): Promise<RoutingOutcome>
         action.nextAttemptAt,
       );
       return "requeued_no_eligible";
+    }
+    case "exhausted": {
+      // O TETO DE VERDADE (#3916). O pedido TERMINA aqui: `markDone` fecha o
+      // evento (a linha deixa de ser `pending`) e a conversa NÃO é tocada —
+      // continua `open`, sem dono, no Inbox e na fila. O aviso sai UMA vez, na
+      // transição; antes ele saía a cada rodada porque o evento voltava sempre.
+      // Quem trouxer a conversa de volta é um dos gatilhos de distribuição
+      // (mensagem nova do cliente — migration 9347 —, disponibilidade,
+      // reabertura, regra do número, abertura da jornada): todos reemitem um
+      // pedido NOVO, que nasce com `attempts = 0`.
+      return await esgotarTentativas(event, orgId, conversationId, action.reason, now);
     }
     case "wait_ai": {
       // Um reagendamento só, para o PRAZO — não a cada minuto. O pedido some da
@@ -496,16 +576,13 @@ async function processEvent(event: EventRow, now: Date): Promise<RoutingOutcome>
         event,
         now,
         event.attempts,
-        { reason: "ia_qualificando" },
+        { reason: motivoDaEspera },
         action.nextAttemptAt,
       );
       return "waiting_ia_qualificando";
     }
   }
 }
-
-/** Título fixo: é por ele que quem lê a Central reconhece o aviso. */
-const TITULO_DA_ESPERA_VENCIDA = "A IA não passou a conversa no prazo";
 
 /**
  * O aviso do prazo vencido (#3966). Insere direto, sem `on conflict`: quem
@@ -518,15 +595,23 @@ async function avisarEsperaVencida(
   conversationId: string,
   minutos: number,
 ): Promise<boolean> {
-  const { error } = await createAdminClient().from("agent_inbox_items").insert({
+  const admin = createAdminClient();
+  // A Central mostra o texto como foi gravado: o aviso nasce no idioma da
+  // organização. O título é fixo (por organização): é por ele que quem lê a
+  // Central reconhece o aviso.
+  const idioma = await idiomaDoAviso(admin, orgId);
+  const { error } = await admin.from("agent_inbox_items").insert({
     organization_id: orgId,
     kind: "routing_ia_wait_expired",
     severity: "warn",
-    title: TITULO_DA_ESPERA_VENCIDA,
-    body:
-      `A IA atendeu esta conversa por ${minutos} minutos, o prazo definido para este número, ` +
-      `e não a passou para a equipe. A conversa entrou na distribuição. ` +
-      `Se isso se repetir, confira o agente de IA deste número e o prazo em Configurações → Atendimento.`,
+    title: traduzir("A IA não passou a conversa no prazo", idioma),
+    body: preencher(
+      traduzir(
+        "A IA atendeu esta conversa por {minutos} minutos, o prazo definido para este número, e não a passou para a equipe. A conversa entrou na distribuição. Se isso se repetir, confira o agente de IA deste número e o prazo em Configurações → Atendimento.",
+        idioma,
+      ),
+      { minutos },
+    ),
     ref_kind: "conversation",
     ref_id: conversationId,
   });
@@ -553,11 +638,11 @@ async function claimEvent(naFila: EventoDaFila): Promise<EventRow | null> {
   // round-trip; nenhum evento que perde o claim paga o JSONB.
   const { data, error } = await admin
     .from("event_log")
-    .update({ status: "processing", updated_at: claimedAt })
+    .update({ status: "processing", updated_at: claimedAt, next_attempt_at: claimedAt })
     .eq("id", naFila.id)
     .eq("organization_id", naFila.organization_id)
     .eq("status", "pending")
-    .select("id, updated_at, payload, metadata")
+    .select("id, updated_at, next_attempt_at, payload, metadata")
     .maybeSingle();
   if (error) {
     logger.warn("[routing-worker] claim failed", { event_id: naFila.id, error: error.message });
@@ -569,6 +654,7 @@ async function claimEvent(naFila: EventoDaFila): Promise<EventRow | null> {
     payload: (data.payload ?? {}) as Record<string, unknown>,
     metadata: (data.metadata ?? null) as Record<string, unknown> | null,
     claimed_at: data.updated_at,
+    ficha_do_claim: data.next_attempt_at,
   };
 }
 
@@ -577,23 +663,13 @@ async function markDone(
   outcome: RoutingOutcome,
   extra: Record<string, unknown> = {},
 ): Promise<void> {
-  const admin = createAdminClient();
   const consumed = Array.isArray(event.consumed_by) ? event.consumed_by.slice() : [];
   if (!consumed.includes(ROUTING_WORKER_KEY)) consumed.push(ROUTING_WORKER_KEY);
-  const { error } = await admin
-    .from("event_log")
-    .update({
-      status: "done",
-      consumed_by: consumed,
-      metadata: { ...(event.metadata ?? {}), outcome, handled_by: ROUTING_WORKER_KEY, ...extra },
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", event.id)
-    .eq("organization_id", event.organization_id)
-    .eq("status", "processing")
-    .eq("updated_at", event.claimed_at!);
-  if (error)
-    logger.warn("[routing-worker] markDone failed", { event_id: event.id, error: error.message });
+  await fecharProcessamento(event, "markDone", {
+    status: "done",
+    consumed_by: consumed,
+    metadata: { ...(event.metadata ?? {}), outcome, handled_by: ROUTING_WORKER_KEY, ...extra },
+  });
 }
 
 async function requeueEvent(
@@ -603,23 +679,94 @@ async function requeueEvent(
   extra: Record<string, unknown>,
   nextAttemptAt?: string,
 ): Promise<void> {
-  const admin = createAdminClient();
   const next = nextAttemptAt ?? new Date(now.getTime() + 60_000).toISOString();
-  const { error } = await admin
+  await fecharProcessamento(event, "requeue", {
+    status: "pending",
+    attempts,
+    next_attempt_at: next,
+    metadata: { ...(event.metadata ?? {}), last_requeue: { ...extra, at: now.toISOString() } },
+  });
+}
+
+/**
+ * O FECHAMENTO DE UM PROCESSAMENTO, COM UM PEDIDO NOVO QUE PODE TER CHEGADO NO MEIO.
+ *
+ * Uma mensagem do cliente que chega enquanto o evento está em `processing` chama
+ * `fn_request_channel_routing`. O `on conflict ... do update` alcança a linha em
+ * `processing`: o `set` não muda nada nela, mas o `trg_event_log_touch` reescreve
+ * o `updated_at`. Cercar o fechamento só pelo `updated_at` do claim fazia o
+ * fechamento não achar a linha, sem erro (o supabase-js não acusa zero linhas):
+ * o evento ficava `processing` até o reaper (300 s depois do último toque, e cada
+ * mensagem adiava), e o `metadata` deste processamento se perdia — o aviso de
+ * espera vencida, cuja marca mora ali, saía de novo.
+ *
+ * Por isso o carimbo do processamento é o `next_attempt_at` que o claim gravou: o
+ * pedido novo não o muda numa linha em `processing` (o `case` do `on conflict`
+ * devolve o valor dela), e o reaper muda (devolve a linha com `now`).
+ *
+ *   1. Ninguém tocou na linha (mesmo `updated_at` do claim): grava o desfecho.
+ *   2. Um pedido tocou (o carimbo bate, o `updated_at` não): o desfecho decidido
+ *      sobre o estado de ANTES da mensagem não vale mais. A linha volta para a
+ *      fila, vencida, com o `metadata` deste processamento (a marca do aviso fica)
+ *      — o próximo tique reavalia com a mensagem já vista. Concluir ali, em vez de
+ *      devolver, sumiria com o pedido que a mensagem fez. A tentativa decidida
+ *      sobre o estado velho não conta (`attempts` fica como o claim deixou).
+ *   3. Nem o carimbo bate: o reaper devolveu a linha ou outro tique a pegou. Este
+ *      fechamento não grava nada.
+ */
+async function fecharProcessamento(
+  event: EventRow,
+  rotulo: "markDone" | "requeue",
+  desfecho: Record<string, unknown>,
+): Promise<void> {
+  const admin = createAdminClient();
+  const agora = new Date().toISOString();
+
+  const intacta = await admin
+    .from("event_log")
+    .update({ ...desfecho, updated_at: agora })
+    .eq("id", event.id)
+    .eq("organization_id", event.organization_id)
+    .eq("status", "processing")
+    .eq("next_attempt_at", event.ficha_do_claim!)
+    .eq("updated_at", event.claimed_at!)
+    .select("id");
+  if (intacta.error) {
+    logger.warn(`[routing-worker] ${rotulo} failed`, { event_id: event.id, error: intacta.error.message });
+    return;
+  }
+  if ((intacta.data ?? []).length > 0) return;
+
+  const devolvida = await admin
     .from("event_log")
     .update({
       status: "pending",
-      attempts,
-      next_attempt_at: next,
-      metadata: { ...(event.metadata ?? {}), last_requeue: { ...extra, at: now.toISOString() } },
-      updated_at: new Date().toISOString(),
+      next_attempt_at: agora,
+      metadata: desfecho.metadata,
+      updated_at: agora,
     })
     .eq("id", event.id)
     .eq("organization_id", event.organization_id)
     .eq("status", "processing")
-    .eq("updated_at", event.claimed_at!);
-  if (error)
-    logger.warn("[routing-worker] requeue failed", { event_id: event.id, error: error.message });
+    .eq("next_attempt_at", event.ficha_do_claim!)
+    .select("id");
+  if (devolvida.error) {
+    logger.warn(`[routing-worker] ${rotulo} failed`, { event_id: event.id, error: devolvida.error.message });
+    return;
+  }
+  if ((devolvida.data ?? []).length > 0) {
+    logger.warn("[routing-worker] pedido novo durante o processamento: evento volta à fila", {
+      event_id: event.id,
+      organization_id: event.organization_id,
+      desfecho: rotulo,
+    });
+    return;
+  }
+  logger.warn("[routing-worker] fechamento sem efeito: o evento já não é deste processamento", {
+    event_id: event.id,
+    organization_id: event.organization_id,
+    desfecho: rotulo,
+  });
 }
 
 async function notice(orgId: string, conversationId: string, reason: string): Promise<void> {
@@ -629,6 +776,45 @@ async function notice(orgId: string, conversationId: string, reason: string): Pr
     p_reason: reason,
   });
   if (error) throw new Error(error.message);
+}
+
+/**
+ * O aviso "uma conversa aguarda um responsável" da TRANSIÇÃO para o teto
+ * (#3916). Não lança de propósito: se o aviso falhar, o pedido ainda tem de
+ * terminar. Deixar a exceção subir devolveria o evento para a fila genérica
+ * (`attempts + 1`, no catch da rodada) e o laço eterno voltaria pela porta dos
+ * fundos — o defeito que este PR fecha. A função do banco já deduplica por
+ * conversa (`agent_inbox_routing_unique`), então chamá-la uma vez basta.
+ */
+async function avisarSemElegivel(orgId: string, conversationId: string): Promise<void> {
+  try {
+    await notice(orgId, conversationId, "no_eligible");
+  } catch (error) {
+    logger.warn("[routing-worker] não consegui avisar o teto de tentativas", {
+      organization_id: orgId,
+      conversation_id: conversationId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/**
+ * Fecha o pedido por teto de tentativas (#3916): avisa uma vez, grava o
+ * desfecho auditável em `metadata.outcome` e deixa o evento `done`. A conversa
+ * não muda de estado — continua sem dono, esperando alguém ou um gatilho novo.
+ */
+async function esgotarTentativas(
+  event: EventRow,
+  orgId: string,
+  conversationId: string,
+  motivo: string,
+  now: Date,
+): Promise<RoutingOutcome> {
+  await avisarSemElegivel(orgId, conversationId);
+  await markDone(event, "exhausted_no_eligible", {
+    exhausted: { reason: motivo, attempts: event.attempts, at: now.toISOString() },
+  });
+  return "exhausted_no_eligible";
 }
 
 function strOrNull(v: unknown): string | null {

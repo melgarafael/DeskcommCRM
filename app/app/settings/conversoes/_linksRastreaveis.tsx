@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { Paginacao } from "@/components/ui/paginacao";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { salvarLinkRastreavel } from "@/app/actions/settings/linksRastreaveis";
@@ -15,6 +16,7 @@ import type { Idioma } from "@/lib/i18n/idiomas";
 import {
   mensagemComRef,
   SUFIXO_GOOGLE,
+  SUFIXO_META,
   type LinkInput,
   type LinkRastreavel,
   type MetricasLink,
@@ -44,7 +46,23 @@ export function LinksRastreaveis({
   const t = (v: string) => traduzir(v, idioma);
   const telefoneExemplo = useTelefoneExemplo();
   const router = useRouter();
+  const [pagina, setPagina] = useState(1);
+  const [tamanho, setTamanho] = useState(20);
+  const [ordemNome, setOrdemNome] = useState<"original" | "asc" | "desc">("original");
+  const ordenados = useMemo(
+    () =>
+      ordemNome === "original"
+        ? links
+        : [...links].sort((a, b) => {
+            const c = a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+            return ordemNome === "asc" ? c : -c;
+          }),
+    [links, ordemNome],
+  );
+  const paginaAtual = Math.min(pagina, Math.max(1, Math.ceil(links.length / tamanho)));
+  const visiveis = ordenados.slice((paginaAtual - 1) * tamanho, paginaAtual * tamanho);
   const [form, setForm] = useState<LinkInput>(initial);
+  const draftVersion = useRef(0);
   const [pending, start] = useTransition();
   const [site, setSite] = useState("");
   const [verification, setVerification] = useState("");
@@ -61,6 +79,12 @@ export function LinksRastreaveis({
     saved && origin
       ? `<script defer src="${escapeAttr(origin)}/rastreio/v1.js" data-link-id="${saved.id}" data-whatsapp="${saved.whatsapp_e164.replace(/\D/g, "")}" referrerpolicy="no-referrer"></script>`
       : "";
+  function openDraft(link: LinkInput) {
+    draftVersion.current += 1;
+    setForm(link);
+    setVerification("");
+    cleanup.current?.();
+  }
   async function copy(value: string) {
     if (await copyToClipboard(value)) toast.success(t("Copiado."));
     else toast.error(t("Não foi possível copiar — selecione e copie manualmente."));
@@ -115,6 +139,7 @@ export function LinksRastreaveis({
     cleanup.current = () => {
       window.removeEventListener("message", listener);
       clearTimeout(timer);
+      cleanup.current = null;
     };
     setVerification(t("Verificando na aba aberta. Aguarde até 20 segundos."));
   }
@@ -137,17 +162,35 @@ export function LinksRastreaveis({
         <table className="w-full text-sm">
           <thead>
             <tr>
-              {[t("Nome"), t("Cliques"), t("Contatos"), t("Negócios"), t("Estado"), t("Ação")].map(
-                (h) => (
-                  <th key={h} className="p-2 text-left">
-                    {t(h)}
-                  </th>
-                ),
-              )}
+              <th
+                className="p-2 text-left"
+                aria-sort={
+                  ordemNome === "original"
+                    ? "none"
+                    : ordemNome === "asc"
+                      ? "ascending"
+                      : "descending"
+                }
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOrdemNome(ordemNome === "asc" ? "desc" : "asc");
+                    setPagina(1);
+                  }}
+                >
+                  {t("Nome")} {ordemNome === "asc" ? "↑" : ordemNome === "desc" ? "↓" : "↕"}
+                </button>
+              </th>
+              {[t("Cliques"), t("Contatos"), t("Negócios"), t("Estado"), t("Ação")].map((h) => (
+                <th key={h} className="p-2 text-left">
+                  {h}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>
-            {links.map((l) => {
+            {visiveis.map((l) => {
               const m = metricas?.find((v) => v.link_id === l.id);
               return (
                 <tr key={l.id} className="border-t">
@@ -160,11 +203,7 @@ export function LinksRastreaveis({
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => {
-                        setForm(l);
-                        setVerification("");
-                        cleanup.current?.();
-                      }}
+                      onClick={() => openDraft(l)}
                     >
                       {t("Editar")}
                     </Button>
@@ -175,6 +214,19 @@ export function LinksRastreaveis({
           </tbody>
         </table>
       </div>
+      {links.length > 0 && (
+        <Paginacao
+          pagina={paginaAtual}
+          totalDePaginas={Math.max(1, Math.ceil(links.length / tamanho))}
+          total={links.length}
+          tamanho={tamanho}
+          onPagina={setPagina}
+          onTamanho={(n) => {
+            setTamanho(n);
+            setPagina(1);
+          }}
+        />
+      )}
       <p className="text-xs text-muted-foreground">
         {t(
           "As contagens usam os registros ainda retidos no CRM. Cliques incluem acessos repetidos; contatos e negócios são distintos por link. Não representam pessoas únicas nem o total histórico após o expurgo.",
@@ -184,6 +236,7 @@ export function LinksRastreaveis({
         className="max-w-2xl space-y-4 rounded-md border p-4"
         onSubmit={(e) => {
           e.preventDefault();
+          const submittedDraft = draftVersion.current;
           start(async () => {
             try {
               const result = await salvarLinkRastreavel(form);
@@ -191,7 +244,11 @@ export function LinksRastreaveis({
                 toast.error(t(result.error));
                 return;
               }
-              setForm({ ...form, id: result.id });
+              // A new link needs its ID on the next save, but the user may
+              // have switched drafts or typed more while the request was pending.
+              if (!form.id && submittedDraft === draftVersion.current) {
+                setForm((current) => ({ ...current, id: result.id }));
+              }
               toast.success(t("Link salvo."));
               router.refresh();
             } catch {
@@ -285,11 +342,7 @@ export function LinksRastreaveis({
           <Button
             type="button"
             variant="outline"
-            onClick={() => {
-              setForm(initial);
-              setVerification("");
-              cleanup.current?.();
-            }}
+            onClick={() => openDraft(initial)}
           >
             {t("Novo link")}
           </Button>
@@ -322,7 +375,11 @@ export function LinksRastreaveis({
             id="tracking-site"
             type="url"
             value={site}
-            onChange={(e) => setSite(e.target.value)}
+            onChange={(e) => {
+              cleanup.current?.();
+              setVerification("");
+              setSite(e.target.value);
+            }}
           />
           <Button variant="outline" onClick={verify}>
             {t("Verificar instalação")}
@@ -341,7 +398,20 @@ export function LinksRastreaveis({
             )}
           </p>
           <p className="text-sm text-muted-foreground">
-            {t("Para distinguir contas, acrescente google_customer_id ao sufixo de cada conta e use o ID de cliente de dez dígitos. Exemplo: &google_customer_id=1234567890.")}
+            {t(
+              "Para distinguir contas, acrescente google_customer_id ao sufixo de cada conta e use o ID de cliente de dez dígitos. Exemplo: &google_customer_id=1234567890.",
+            )}
+          </p>
+          <h3 className="font-medium">{t("Parâmetros de URL da Meta Ads")}</h3>
+          <code className="block text-xs break-all">{SUFIXO_META}</code>
+          <Button variant="outline" onClick={() => copy(SUFIXO_META)}>
+            {t("Copiar parâmetros")}
+          </Button>
+          <p className="text-sm">
+            {t("Cole no anúncio, em Rastreamento › Parâmetros de URL.")}
+          </p>
+          <p className="text-sm text-muted-foreground">
+            {t("O anúncio que abre o WhatsApp direto não precisa disso: a origem chega pelo próprio WhatsApp.")}
           </p>
         </div>
       )}

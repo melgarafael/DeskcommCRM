@@ -145,6 +145,10 @@ const JOB_DO_TURNO = {
   attempts: 1,
   claimed_by: "w",
   claimed_at: TERCA_19H,
+  // O dono que o claim grava (#5999): sem `locked_by` e `claim_acquired_at`, o
+  // reagendamento do turno é recusado, como na produção.
+  locked_by: "w",
+  claim_acquired_at: "2026-10-20 14:59:40.123456+00",
   /** Enfileirado às 19h — a guarda só procura decisão a partir daqui. */
   created_at: TERCA_19H,
 };

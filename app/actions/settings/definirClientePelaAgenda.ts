@@ -52,7 +52,7 @@ const resultadoSchema = z.object({
 export type ResultadoClientePelaAgenda = z.infer<typeof resultadoSchema>;
 
 /**
- * Códigos, e não frases: a tela traduz (pt-BR/es). Uma frase pronta aqui
+ * Códigos, e não frases: a tela traduz (pt-BR/es/en). Uma frase pronta aqui
  * chegaria em português a quem usa o produto em espanhol.
  */
 export type ErroClientePelaAgenda =

@@ -33,16 +33,32 @@ function err(
 export async function listCompaniesHandler(
   supabase: SB,
   ctx: HandlerCtx,
-  opts: { search?: string; limit?: number } = {},
+  opts: {
+    search?: string;
+    limit?: number;
+    pagina?: { page: number; order_by: string; order_dir: "asc" | "desc" };
+  } = {},
 ) {
   const limit = Math.min(opts.limit ?? 50, 100);
   let q = supabase
     .from("companies")
-    .select(SELECT)
-    .eq("organization_id", ctx.organization_id)
-    .order("updated_at", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(limit + 1);
+    .select(SELECT, opts.pagina ? { count: "exact" } : undefined)
+    .eq("organization_id", ctx.organization_id);
+  if (opts.pagina) {
+    const inicio = (opts.pagina.page - 1) * limit;
+    q = q
+      .order(opts.pagina.order_by, {
+        ascending: opts.pagina.order_dir === "asc",
+        nullsFirst: false,
+      })
+      .order("id", { ascending: true })
+      .range(inicio, inicio + limit - 1);
+  } else {
+    q = q
+      .order("updated_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(limit + 1);
+  }
 
   if (opts.search?.trim()) {
     const s = `%${opts.search.trim()}%`;
@@ -51,13 +67,73 @@ export async function listCompaniesHandler(
     );
   }
 
-  const { data, error } = await q;
+  const { data, error, count } = await q;
+  if (opts.pagina && error?.code === "PGRST103") {
+    let contagem = supabase
+      .from("companies")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", ctx.organization_id);
+    if (opts.search?.trim()) {
+      const s = `%${opts.search.trim()}%`;
+      contagem = contagem.or(
+        `trade_name.ilike.${s},legal_name.ilike.${s},cnpj.ilike.${s},normalized_cnpj.ilike.${s}`,
+      );
+    }
+    const { count: total, error: falha } = await contagem;
+    if (falha || total === null)
+      err(ctx, 500, "internal_error", falha?.message ?? "Falha ao contar registros.");
+    return { companies: [], total, has_more: false };
+  }
   if (error) err(ctx, 500, "internal_error", error.message);
 
   const rows = data ?? [];
+  if (opts.pagina) {
+    const total = count ?? 0;
+    return { companies: rows, has_more: opts.pagina.page * limit < total, total };
+  }
   const hasMore = rows.length > limit;
   const page = hasMore ? rows.slice(0, limit) : rows;
-  return { companies: page, has_more: hasMore };
+  return { companies: page, has_more: hasMore, total: undefined };
+}
+
+/**
+ * Vínculos da empresa com a pessoa de cada um. SESSÃO: o embed `people:person_id`
+ * de sempre. TOKEN: sem embed (a service role não passa pela RLS e a chave
+ * estrangeira não confere organização); a pessoa vem de consulta própria,
+ * filtrada pela organização do token.
+ */
+async function vinculosDaEmpresa(
+  supabase: SB,
+  ctx: HandlerCtx,
+  id: string,
+): Promise<Array<Record<string, unknown>>> {
+  if (ctx.actor.type === "user") {
+    const { data } = await supabase
+      .from("company_people")
+      .select(
+        "id, person_id, job_title, department, is_decision_maker, is_primary, notes, people:person_id(id, full_name, email, normalized_name)",
+      )
+      .eq("organization_id", ctx.organization_id)
+      .eq("company_id", id);
+    return data ?? [];
+  }
+  const { data: vinculos } = await supabase
+    .from("company_people")
+    .select("id, person_id, job_title, department, is_decision_maker, is_primary, notes")
+    .eq("organization_id", ctx.organization_id)
+    .eq("company_id", id);
+  const linhas = vinculos ?? [];
+  const ids = linhas.map((l) => l.person_id as string).filter(Boolean);
+  const pessoas = new Map<string, unknown>();
+  if (ids.length > 0) {
+    const { data: gente } = await supabase
+      .from("people")
+      .select("id, full_name, email, normalized_name")
+      .eq("organization_id", ctx.organization_id)
+      .in("id", ids);
+    for (const p of gente ?? []) pessoas.set(p.id as string, p);
+  }
+  return linhas.map((l) => ({ ...l, people: pessoas.get(l.person_id as string) ?? null }));
 }
 
 export async function getCompanyHandler(supabase: SB, ctx: HandlerCtx, id: string) {
@@ -70,15 +146,9 @@ export async function getCompanyHandler(supabase: SB, ctx: HandlerCtx, id: strin
   if (error) err(ctx, 500, "internal_error", error.message);
   if (!data) err(ctx, 404, "not_found", "Empresa não encontrada.");
 
-  const { data: links } = await supabase
-    .from("company_people")
-    .select(
-      "id, person_id, job_title, department, is_decision_maker, is_primary, notes, people:person_id(id, full_name, email, normalized_name)",
-    )
-    .eq("organization_id", ctx.organization_id)
-    .eq("company_id", id);
+  const links = await vinculosDaEmpresa(supabase, ctx, id);
 
-  const personIds = (links ?? []).map((l) => l.person_id as string).filter(Boolean);
+  const personIds = links.map((l) => l.person_id as string).filter(Boolean);
   let contacts: unknown[] = [];
   if (personIds.length > 0) {
     const { data: cts } = await supabase
@@ -90,13 +160,13 @@ export async function getCompanyHandler(supabase: SB, ctx: HandlerCtx, id: strin
     contacts = cts ?? [];
   }
 
-  return { company: data, people: links ?? [], contacts };
+  return { company: data, people: links, contacts };
 }
 
 export async function createCompanyHandler(
   supabase: SB,
   ctx: HandlerCtx,
-  actorUserId: string,
+  actorUserId: string | null,
   raw: unknown,
 ) {
   const body: CompanyCreate = companyCreateSchema.parse(raw);
@@ -141,6 +211,7 @@ export async function createCompanyHandler(
   await audit({
     organizationId: ctx.organization_id,
     actorUserId,
+    actorApiTokenId: ctx.apiTokenId ?? null,
     action: "companies.created",
     resourceType: "companies",
     resourceId: data.id,
@@ -161,7 +232,7 @@ export async function createCompanyHandler(
 export async function patchCompanyHandler(
   supabase: SB,
   ctx: HandlerCtx,
-  actorUserId: string,
+  actorUserId: string | null,
   id: string,
   raw: unknown,
 ) {
@@ -191,6 +262,7 @@ export async function patchCompanyHandler(
   await audit({
     organizationId: ctx.organization_id,
     actorUserId,
+    actorApiTokenId: ctx.apiTokenId ?? null,
     action: "companies.updated",
     resourceType: "companies",
     resourceId: id,
@@ -211,7 +283,7 @@ export async function patchCompanyHandler(
 export async function enrichCompanyHandler(
   supabase: SB,
   ctx: HandlerCtx,
-  actorUserId: string,
+  actorUserId: string | null,
   id: string,
 ) {
   const result = await enrichCompanyFromBrasilApi(supabase, {
@@ -221,6 +293,7 @@ export async function enrichCompanyHandler(
   await audit({
     organizationId: ctx.organization_id,
     actorUserId,
+    actorApiTokenId: ctx.apiTokenId ?? null,
     action: "companies.enriched",
     resourceType: "companies",
     resourceId: id,
@@ -276,7 +349,7 @@ export async function lookupCompanyCnpjHandler(
 export async function deleteCompanyHandler(
   supabase: SB,
   ctx: HandlerCtx,
-  actorUserId: string,
+  actorUserId: string | null,
   id: string,
 ) {
   const { data: existing, error: loadErr } = await supabase
@@ -321,6 +394,7 @@ export async function deleteCompanyHandler(
   await audit({
     organizationId: ctx.organization_id,
     actorUserId,
+    actorApiTokenId: ctx.apiTokenId ?? null,
     action: "companies.deleted",
     resourceType: "companies",
     resourceId: id,

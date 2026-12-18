@@ -21,8 +21,9 @@ import { recusaDaChamada, rotuloDaRecusa } from "./desfecho-da-chamada";
 import { verificarTetoMcp } from "./rate-limit";
 import { tamanhoDoResultado } from "./resultado-bytes";
 import { allTools } from "./tools";
-import { deCapacidadeDesligada, deModuloDesligado } from "./tools/catalog";
+import { catalogEntry, deCapacidadeDesligada, deModuloDesligado } from "./tools/catalog";
 import { higienizarUuidsDeAterro } from "./uuid-de-aterro";
+import { higienizarEmailsDeAterro } from "./email-de-aterro";
 import type { McpContext } from "./types";
 
 const SERVER_NAME = "deskcomm-crm";
@@ -43,6 +44,27 @@ function summarizeResult(result: unknown): string | undefined {
  * módulo desligado nem é registrada — o cliente externo não a vê na lista.
  * Ausente vale como nenhum, pela mesma razão de `pickToolsFromMcp`.
  */
+/**
+ * As DICAS de risco que o protocolo MCP leva ao cliente (`annotations`). É por
+ * elas que um cliente como o ChatGPT decide pedir confirmação antes de chamar:
+ * `readOnlyHint` para o que só consulta, `destructiveHint` para o que o
+ * catálogo marca `critico` (publicar ou reverter um assistente, desligar uma
+ * entrada de contatos…). A fonte é o MESMO risco que a tela mostra a quem
+ * configura (`lib/mcp/tools/catalogo`), não uma segunda lista.
+ */
+export function dicasDaFerramenta(
+  nome: string,
+  categoria: string,
+): { readOnlyHint: boolean; destructiveHint: boolean; openWorldHint: boolean } {
+  const entrada = catalogEntry(nome);
+  const somenteLeitura = categoria === "read";
+  return {
+    readOnlyHint: somenteLeitura,
+    destructiveHint: !somenteLeitura && entrada?.risco === "critico",
+    openWorldHint: false,
+  };
+}
+
 export function createMcpServer(
   auth: McpAuthResult,
   requestId: string,
@@ -65,6 +87,7 @@ export function createMcpServer(
       {
         description: tool.description,
         inputSchema: tool.inputSchema,
+        annotations: dicasDaFerramenta(tool.name, tool.category),
       },
       async (rawArgs) => {
         const startedAt = Date.now();
@@ -78,7 +101,15 @@ export function createMcpServer(
           tool.inputSchema as Record<string, z.ZodTypeAny>,
           (rawArgs ?? {}) as Record<string, unknown>,
         );
-        const args = higiene.limpos;
+        // O irmão do uuid (#6253), pelo mesmo motivo: um `@example.com` em
+        // campo opcional é o "não sei" do modelo e compra a recusa
+        // `convidado_fora_da_equipe` antes de reservar. Ver
+        // `lib/mcp/email-de-aterro.ts`.
+        const higieneEmail = higienizarEmailsDeAterro(
+          tool.inputSchema as Record<string, z.ZodTypeAny>,
+          higiene.limpos,
+        );
+        const args = higieneEmail.limpos;
         const argsAudit = tool.redigirParaAuditoria ? tool.redigirParaAuditoria(args) : args;
         const ctx: McpContext = {
           ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),

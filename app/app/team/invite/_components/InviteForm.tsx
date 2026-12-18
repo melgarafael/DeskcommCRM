@@ -77,7 +77,7 @@ export function InviteForm() {
     <div className="grid gap-6 md:grid-cols-[1fr,2fr]">
       <form onSubmit={onSubmit} className="space-y-4">
         <div className="space-y-2">
-          <Label htmlFor="emails">Emails</Label>
+          <Label htmlFor="emails">{t("E-mails")}</Label>
           <Textarea
             id="emails"
             value={emailsRaw}
@@ -139,7 +139,7 @@ export function InviteForm() {
                       <div className="text-xs text-muted-foreground">
                         {s.email_dispatched
                           ? t("Email enviado.")
-                          : t("Resend não configurado — link copiável abaixo (DEV).")}
+                          : t("O envio de e-mail ainda não está configurado. Copie o link abaixo e envie por outro canal. Quem administra a instalação configura o envio em Admin › E-mail.")}
                       </div>
                       {!s.email_dispatched ? (
                         <code className="mt-1 block text-xs break-all">{s.accept_url}</code>

@@ -1,9 +1,13 @@
 /** Data Manager: aceite da requisição e conclusão assíncrona são estados distintos. */
 import { z } from "zod";
+import {
+  IDENTIFICADORES_DO_GOOGLE,
+  normalizarEscolhidos,
+} from "@/lib/conversoes/identificadores-do-envio";
 import type { ConversaoOffline, CredencialDeConversao, ResultadoDeEnvio } from "../types";
 import { configuracaoDoGoogleAds } from "./config";
 import { renovarToken } from "./token";
-import { telefoneCriptografado } from "./telefone";
+import { telefoneDoEvento } from "./telefone";
 
 const BASE = "https://datamanager.googleapis.com/v1";
 const texto = z.string().min(1);
@@ -24,13 +28,31 @@ const diagnostico = z.object({
   ),
 });
 
+/**
+ * O telefone que a Data Manager leva — a ÚNICA resposta para o payload e para
+ * a conferência do mínimo da etapa (#5391). Este caminho só manda telefone:
+ * ele sai quando a etapa o escolheu (sem escolha, o padrão é `ph`) e a conexão
+ * tem o opt-in. E-mail ou nome escolhidos não saem por aqui, e a etapa que os
+ * exigir pula com motivo em vez de marcar enviado um evento sem eles.
+ */
+export function telefoneDaDataManager(
+  credencial: CredencialDeConversao,
+  conversao: ConversaoOffline,
+): string | null {
+  const escolhidos = normalizarEscolhidos(conversao.identificadores, IDENTIFICADORES_DO_GOOGLE, [
+    "ph",
+  ]);
+  if (!escolhidos.includes("ph")) return null;
+  return telefoneDoEvento(credencial.google?.enviarTelefone, conversao.telefone);
+}
+
 export function montarEvento(credencial: CredencialDeConversao, conversao: ConversaoOffline) {
   const google = credencial.google!;
   const conta = (id: string) => ({ accountType: "GOOGLE_ADS", accountId: id.replace(/\D/g, "") });
   const clique =
     conversao.identificadoresGoogle ??
     (conversao.cliqueDeOrigem ? { gclid: conversao.cliqueDeOrigem } : null);
-  const telefone = google.enviarTelefone ? telefoneCriptografado(conversao.telefone) : null;
+  const telefone = telefoneDaDataManager(credencial, conversao);
   return {
     destinations: [
       {

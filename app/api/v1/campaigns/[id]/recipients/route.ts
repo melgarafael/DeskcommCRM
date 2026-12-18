@@ -10,32 +10,54 @@ import { randomUUID } from "node:crypto";
 
 import type { NextRequest } from "next/server";
 
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { fail, ok } from "@/lib/api/wrappers";
-import { requireRole } from "@/lib/auth/require-role";
 import {
   codificarCursor,
   decodificarCursor,
   listarDestinatariosSchema,
 } from "@/lib/campanhas/schemas";
-import { codigoDaPlataforma, fraseDaFalha } from "@/lib/channels/erro-da-plataforma";
-import { TEXTO_DA_EXCLUSAO } from "@/lib/campanhas/tipos";
+import {
+  codigoDaFalhaDoDestinatario,
+  codigoDaPlataforma,
+  fraseDaFalha,
+} from "@/lib/channels/erro-da-plataforma";
+import { campanhasQuePrendem } from "@/lib/campanhas/consulta-de-audiencia";
+import {
+  legendaDaCampanhaQuePrende,
+  TEXTO_DA_EXCLUSAO,
+  type CampanhaQuePrende,
+} from "@/lib/campanhas/tipos";
+import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
-import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
-const COLUNAS =
+// Sem o embed de `contacts`: o ramo do token junta o nome em consulta própria
+// (ver `juntarContatos`). A sessão segue com o embed, como sempre foi.
+const COLUNAS_SEM_CONTATO =
   "id, contact_id, channel_session_id, status, eligibility_status, exclusion_reason, sent_at, delivered_at, " +
-  "read_at, replied_at, opted_out_at, last_error_code, last_error_detail, created_at, contacts(name, display_name)";
+  "read_at, replied_at, opted_out_at, last_error_code, last_error_detail, created_at";
+const COLUNAS = `${COLUNAS_SEM_CONTATO}, contacts(name, display_name)`;
 
 export async function GET(
   req: NextRequest,
   ctx: { params: Promise<{ id: string }> },
 ): Promise<Response> {
   const requestId = randomUUID();
-  const authz = await requireRole("manager", { requestId, resource: "campaigns" });
+  const authz = await resolveAuthDual(req, {
+    requestId,
+    resource: "campaigns",
+    role: "manager",
+    scope: "mcp:read",
+  });
   if (!authz.ok) return authz.response;
-  const t = (texto: string) => traduzir(texto, authz.user.idioma);
+  const teto = await tetoDeEscritaDoToken(authz, "campaigns_destinatarios", requestId);
+  if (teto) return teto;
+  const t = (texto: string) => traduzir(texto, authz.idioma ?? IDIOMA_PADRAO);
+  const org = { orgId: authz.organizationId };
   const { id } = await ctx.params;
 
   const params = Object.fromEntries(new URL(req.url).searchParams.entries());
@@ -45,11 +67,11 @@ export async function GET(
   }
   const q = parsed.data;
 
-  const supabase = await createClient();
+  const supabase = authz.supabase;
   let query = supabase
     .from("campaign_recipients")
-    .select(COLUNAS)
-    .eq("organization_id", authz.org.orgId)
+    .select(authz.via === "token" ? COLUNAS_SEM_CONTATO : COLUNAS)
+    .eq("organization_id", org.orgId)
     .eq("campaign_id", id)
     .order("created_at", { ascending: true })
     .order("id", { ascending: true })
@@ -67,15 +89,34 @@ export async function GET(
   const { data, error } = await query;
   if (error) return fail("internal_error", error.message, 500, { requestId });
 
-  const linhas = (data ?? []) as unknown as Array<Record<string, unknown>>;
+  const brutas = (data ?? []) as unknown as Array<Record<string, unknown>>;
+  let linhas = brutas;
+  if (authz.via === "token") {
+    const juntadas = await juntarContatos(supabase, org.orgId, brutas);
+    if (!juntadas.ok) return fail("internal_error", juntadas.erro, 500, { requestId });
+    linhas = juntadas.linhas;
+  }
   const temMais = linhas.length > q.limit;
   const pagina = temMais ? linhas.slice(0, q.limit) : linhas;
   const ultima = pagina[pagina.length - 1] as { created_at: string; id: string } | undefined;
 
+  // "Já está em outra campanha" mandava o operador adivinhar QUAL campanha
+  // prende o contato — e a saída dele era duplicar de novo. A conta é a mesma da
+  // preparação (`campanhasQuePrendem`), aqui limitada aos contatos desta página e
+  // feita só quando alguma linha saiu por esse motivo.
+  const presos = pagina.some((l) => l.exclusion_reason === "ja_em_campanha")
+    ? await campanhasQuePrendem(supabase, org.orgId, {
+        exceto: id,
+        contactIds: pagina
+          .filter((l) => l.exclusion_reason === "ja_em_campanha")
+          .map((l) => String(l.contact_id)),
+      })
+    : new Map<string, CampanhaQuePrende>();
+
   return ok(
     pagina.map((l) => ({
       ...l,
-      legenda_da_exclusao: rotulo(l.exclusion_reason),
+      legenda_da_exclusao: legenda(l.exclusion_reason, l.contact_id, presos, t),
       // A falha em frase, quando a plataforma disse por quê (131050, 131049…):
       // "falhou" sozinho não diz se tentar de novo adianta.
       motivo_da_falha:
@@ -88,6 +129,17 @@ export async function GET(
               l.last_error_detail as string | null,
             )
           : null,
+      // O código AO LADO da frase (aditivo, #5386): a tela da campanha decide o
+      // que oferecer — no modo de teste do canal, o caminho para liberar — sem
+      // reinterpretar o texto. `motivo_da_falha` segue com a mesma frase de
+      // antes para os outros consumidores do payload.
+      codigo_da_falha:
+        l.status === "failed"
+          ? codigoDaFalhaDoDestinatario(
+              l.last_error_code as string | null,
+              l.last_error_detail as string | null,
+            )
+          : null,
     })),
     {
       requestId,
@@ -96,7 +148,49 @@ export async function GET(
   );
 }
 
-function rotulo(motivo: unknown): string | null {
+/**
+ * O nome do contato para o ramo do token, sem embed: uma consulta à própria
+ * `contacts`, filtrada pela organização, e o mesmo formato que o embed devolvia
+ * (`{ name, display_name }` ou `null`).
+ */
+async function juntarContatos(
+  db: SupabaseClient,
+  organizationId: string,
+  linhas: Array<Record<string, unknown>>,
+): Promise<{ ok: true; linhas: Array<Record<string, unknown>> } | { ok: false; erro: string }> {
+  const ids = [
+    ...new Set(linhas.map((l) => l.contact_id).filter((v): v is string => typeof v === "string")),
+  ];
+  const porId = new Map<string, { name: string | null; display_name: string | null }>();
+  if (ids.length > 0) {
+    const { data, error } = await db
+      .from("contacts")
+      .select("id, name, display_name")
+      .eq("organization_id", organizationId)
+      .in("id", ids);
+    if (error) return { ok: false, erro: error.message };
+    for (const c of (data ?? []) as Array<{ id: string; name: string | null; display_name: string | null }>) {
+      porId.set(c.id, { name: c.name, display_name: c.display_name });
+    }
+  }
+  return {
+    ok: true,
+    linhas: linhas.map((l) => ({ ...l, contacts: porId.get(String(l.contact_id)) ?? null })),
+  };
+}
+
+function legenda(
+  motivo: unknown,
+  contactId: unknown,
+  presos: ReadonlyMap<string, CampanhaQuePrende>,
+  t: (texto: string) => string,
+): string | null {
   if (typeof motivo !== "string") return null;
+  if (motivo === "ja_em_campanha") {
+    const prende = presos.get(String(contactId));
+    // Sem a campanha nomeada (linha antiga de outra organização, leitura que
+    // falhou), a frase genérica sai — e ela já diz que pausada também conta.
+    if (prende) return legendaDaCampanhaQuePrende(prende, t);
+  }
   return (TEXTO_DA_EXCLUSAO as Record<string, string>)[motivo] ?? motivo;
 }

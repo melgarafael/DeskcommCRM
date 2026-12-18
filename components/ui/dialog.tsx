@@ -36,8 +36,10 @@ DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, ...props }, ref) => {
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
+    disableCloseButton?: boolean;
+  }
+>(({ className, children, disableCloseButton, ...props }, ref) => {
   const t = useT();
   return (
     <DialogPortal>
@@ -60,7 +62,15 @@ const DialogContent = React.forwardRef<
           // `ds-modal` animam a mesma propriedade `translate` e terminam no
           // mesmo `-50% -50%`, então o modal nunca sai do centro — o porquê
           // inteiro está no bloco do modal em `app/globals.css`.
-          "ds-modal fixed top-[50%] left-[50%] z-50 grid max-h-[calc(100dvh-2rem)] w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto border bg-background p-6 shadow-lg sm:rounded-lg",
+          // `grid-cols-[minmax(0,1fr)]` e `[&>*]:min-w-0`: sem isso a coluna
+          // implícita do grid é `auto` e cresce até o `min-content` de um filho
+          // largo (lista de contatos, seletor de modelo), e o diálogo passa a
+          // rolar para o lado no celular (#6269). `overflow-x-hidden` e
+          // `[touch-action:pan-y_pinch-zoom]` deixam ao dedo só a rolagem
+          // vertical e o zoom de pinça (o app permite zoom; sem `pinch-zoom`
+          // a pinça que começa no diálogo não amplia a tela); o
+          // `translate-x/y-[-50%]` continua sendo a centralização.
+          "ds-modal fixed top-[50%] left-[50%] z-50 grid max-h-[calc(100dvh-2rem)] w-full max-w-lg translate-x-[-50%] translate-y-[-50%] grid-cols-[minmax(0,1fr)] gap-4 overflow-x-hidden overflow-y-auto overscroll-contain border bg-background p-6 shadow-lg [touch-action:pan-y_pinch-zoom] sm:rounded-lg [&>*]:min-w-0",
           className,
         )}
         {...props}
@@ -73,7 +83,10 @@ const DialogContent = React.forwardRef<
           `docs/design-system/screen-flow/07-responsive-strategy.md`, sem
           redesenhar os ~27 diálogos. `lg:m-0 lg:p-0` devolve o desktop idêntico.
         */}
-        <DialogPrimitive.Close className="absolute top-4 right-4 -m-3.5 rounded-sm p-3.5 opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground lg:m-0 lg:p-0">
+        <DialogPrimitive.Close
+          disabled={disableCloseButton}
+          className="absolute top-4 right-4 -m-3.5 rounded-sm p-3.5 opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none disabled:opacity-50 data-[state=open]:bg-accent data-[state=open]:text-muted-foreground lg:m-0 lg:p-0"
+        >
           <X className="h-4 w-4" />
           <span className="sr-only">{t("Fechar")}</span>
         </DialogPrimitive.Close>

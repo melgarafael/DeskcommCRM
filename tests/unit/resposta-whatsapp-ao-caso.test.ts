@@ -53,6 +53,13 @@ function db(options: { enabled?: boolean; result?: string; error?: boolean; jid?
     const builder: Record<string, unknown> = {};
     builder.select = () => builder;
     builder.eq = () => builder;
+    // A resolução do comando SEM id (#5377) consulta a entrega do aviso com
+    // filtro de destino e ordem por data: o duplo precisa da cadeia inteira,
+    // e devolve `null` fora da tabela de configuração — sem entrega não há
+    // caso a resolver, que é o comportamento real.
+    builder.in = () => builder;
+    builder.order = () => builder;
+    builder.limit = () => builder;
     builder.maybeSingle = async () => ({
       data: resolvedCfg,
       error: null,
@@ -250,6 +257,300 @@ describe("confirmações de comando pelo WhatsApp", () => {
       expect(chamadas).toEqual(["fn_contar_mensagem_ignorada"]);
       expect(mocks.send).not.toHaveBeenCalled();
       expect(mocks.register).not.toHaveBeenCalled();
+    }
+  });
+});
+
+describe("resposta citando o aviso de caso (#5257)", () => {
+  const AVISO_ID = "3EB0AVISOCITADO0001";
+
+  // Banco com UMA entrega: o aviso `AVISO_ID` foi enviado pela conexão SESSION
+  // para o caso CASE. O `in` do filtro é guardado para provar que a busca usa o
+  // id citado e as variantes de id do WAHA, e que vem junto com a org e a sessão.
+  function dbComAviso(options: { result?: string; updateEventId?: string } = {}) {
+    const base = db(options);
+    const filtros: Array<{ coluna: string; valores: unknown }> = [];
+    const entregas: Array<Record<string, unknown>> = [];
+    const from = vi.fn((table: string) => {
+      const builder: Record<string, unknown> = {};
+      let citadoNoFiltro = false;
+      builder.select = () => builder;
+      builder.eq = (coluna: string, valor: unknown) => {
+        if (table === "entregas_de_aviso_de_caso") filtros.push({ coluna, valores: valor });
+        return builder;
+      };
+      builder.in = (coluna: string, valores: unknown[]) => {
+        if (table === "entregas_de_aviso_de_caso") {
+          filtros.push({ coluna, valores });
+          citadoNoFiltro = valores.includes(AVISO_ID);
+        }
+        return builder;
+      };
+      builder.limit = () => builder;
+      builder.maybeSingle = async () => {
+        if (table === "config_aviso_de_caso") {
+          return {
+            data: {
+              telefone_destino: PHONE,
+              destino_jid: null,
+              resposta_whatsapp_habilitada: true,
+              channel_session_id: SESSION,
+            },
+            error: null,
+          };
+        }
+        if (table === "entregas_de_aviso_de_caso") {
+          const linha = citadoNoFiltro
+            ? { case_id: CASE, update_event_id: options.updateEventId ?? null }
+            : null;
+          if (linha) entregas.push(linha);
+          return { data: linha, error: null };
+        }
+        return { data: null, error: null };
+      };
+      builder.update = () => builder;
+      builder.then = (resolve: (x: unknown) => unknown) => resolve({ error: null });
+      return builder;
+    });
+    (base.db as unknown as { from: typeof from }).from = from;
+    return { ...base, from, filtros };
+  }
+
+  const citado = (texto: string | null, externalId = "msg-resposta") => ({
+    ...entry(texto, externalId),
+    citacao: { idsDoAviso: [AVISO_ID] },
+  });
+
+  function parametrosDaRpc(rpc: ReturnType<typeof vi.fn>) {
+    return rpc.mock.calls.map((call: unknown[]) => call[1] as Record<string, unknown>)[0];
+  }
+
+  // O `rpc` também recebe o contador de ignoradas: só a função de resposta conta aqui.
+  function chamouRespostaDoCaso(rpc: ReturnType<typeof vi.fn>) {
+    return rpc.mock.calls.some((call: unknown[]) => call[0] === "fn_responder_caso_por_whatsapp");
+  }
+
+  beforeEach(() => {
+    mocks.decide.mockResolvedValue({ liberado: true });
+  });
+
+  it("uma resposta citando o aviso vira RESPONDER no caso do aviso", async () => {
+    const { db: client, rpc, filtros } = dbComAviso();
+    const result = await consumirComResultado(client, citado("Pode vir amanhã às 15h"));
+    expect(result).toEqual({ consumed: true, result: "accepted" });
+    const params = parametrosDaRpc(rpc);
+    expect(params).toMatchObject({
+      p_case: CASE,
+      p_action: "resolved",
+      p_body: "Pode vir amanhã às 15h",
+      p_session: SESSION,
+    });
+    expect(filtros).toEqual(expect.arrayContaining([
+      { coluna: "organization_id", valores: ORG },
+      { coluna: "channel_session_id", valores: SESSION },
+      expect.objectContaining({ coluna: "external_id" }),
+    ]));
+    expect(mocks.send).toHaveBeenCalledWith(ORG, expect.objectContaining({ id: SESSION }), { to: PHONE }, "Recebido. A IA vai seguir com o cliente.");
+  });
+
+  it("citar o aviso de ATUALIZAÇÃO leva o id da atualização até a RPC (#5288)", async () => {
+    // A entrega do aviso de atualização grava `update_event_id`, e a RPC só
+    // aceita a resposta com ele — é o `ATUALIZACAO <id>` do comando à mão. Sem
+    // o id, quem cita esse aviso, como ele mesmo manda, ouvia "caso indisponível".
+    const EVENTO = "02920000-5555-4000-8000-0000000000e1";
+    const { db: client, rpc } = dbComAviso({ updateEventId: EVENTO });
+    await consumirComResultado(client, citado("Pode remarcar para sexta"));
+    expect(parametrosDaRpc(rpc)).toMatchObject({ p_case: CASE, p_update_event: EVENTO });
+  });
+
+  it("citar o aviso do caso NOVO segue sem id de atualização", async () => {
+    const { db: client, rpc } = dbComAviso();
+    await consumirComResultado(client, citado("Pode vir amanhã"));
+    expect(parametrosDaRpc(rpc)).toMatchObject({ p_case: CASE, p_update_event: null });
+  });
+
+  it("começar com ? vira pergunta ao cliente, sem o ? no texto", async () => {
+    const { db: client, rpc } = dbComAviso();
+    await consumirComResultado(client, citado("? O paciente prefere manhã ou tarde?"));
+    expect(parametrosDaRpc(rpc)).toMatchObject({
+      p_case: CASE,
+      p_action: "need_lead_info",
+      p_body: "O paciente prefere manhã ou tarde?",
+    });
+  });
+
+  it("PERGUNTAR sem UUID também pergunta ao cliente", async () => {
+    const { db: client, rpc } = dbComAviso();
+    await consumirComResultado(client, citado("PERGUNTAR qual escola ele frequenta"));
+    expect(parametrosDaRpc(rpc)).toMatchObject({ p_action: "need_lead_info", p_body: "qual escola ele frequenta" });
+  });
+
+  it("o comando com UUID continua valendo, mesmo citando outro aviso", async () => {
+    const { db: client, rpc } = dbComAviso();
+    await consumirComResultado(client, citado(`RESPONDER ${CASE} Autorizado`));
+    expect(parametrosDaRpc(rpc)).toMatchObject({ p_case: CASE, p_action: "resolved", p_body: "Autorizado" });
+  });
+
+  it("citação que não casa com nenhum aviso segue ignorada, sem RPC", async () => {
+    const { db: client, rpc } = dbComAviso();
+    const citadoOutro = { ...entry("Pode vir amanhã", "msg-x"), citacao: { idsDoAviso: ["3EB0OUTRA"] } };
+    const result = await consumirComResultado(client, citadoOutro);
+    expect(result).toEqual({ consumed: true, result: null });
+    expect(chamouRespostaDoCaso(rpc)).toBe(false);
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it("citação com texto vazio não vira resposta", async () => {
+    const { db: client, rpc } = dbComAviso();
+    await consumirComResultado(client, citado("?   "));
+    expect(chamouRespostaDoCaso(rpc)).toBe(false);
+  });
+
+  it("citação de aviso numa conexão que não envia avisos não resolve caso", async () => {
+    const { db: client, rpc } = dbComAviso();
+    const deVendas = { ...citado("Pode vir amanhã"), channelSessionId: SESSAO_DE_VENDAS };
+    await consumirComResultado(client, deVendas);
+    expect(chamouRespostaDoCaso(rpc)).toBe(false);
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+});
+
+describe("comando escrito à mão com o código do aviso (#5377)", () => {
+  const CASO_A = "0b1f7a2e-0000-4000-8000-00000000000a";
+  const CASO_B = "7777c0de-0000-4000-8000-00000000000b";
+  const CASO_COLIDENTE = "0b1f9999-0000-4000-8000-00000000000c";
+  const EVENTO = "88888888-8888-4888-8888-888888888888";
+
+  type Entrega = { case_id: string; update_event_id?: string | null };
+
+  /**
+   * O banco com as entregas do número, da mais recente para a mais antiga —
+   * como a consulta pede (`created_at desc`). `maybeSingle` devolve a primeira
+   * linha e o builder aguardável devolve a lista inteira, então o dublê serve
+   * tanto à leitura de uma linha quanto à janela que o código novo percorre.
+   */
+  function dbComEntregas(entregas: Entrega[], result = "accepted") {
+    const base = db({ result });
+    const filtros: Array<{ coluna: string; valores: unknown }> = [];
+    const from = vi.fn((table: string) => {
+      if (table !== "entregas_de_aviso_de_caso") return base.from(table);
+      const builder: Record<string, unknown> = {};
+      builder.select = () => builder;
+      builder.eq = (coluna: string, valor: unknown) => {
+        filtros.push({ coluna, valores: valor });
+        return builder;
+      };
+      builder.in = (coluna: string, valores: unknown) => {
+        filtros.push({ coluna, valores });
+        return builder;
+      };
+      builder.order = () => builder;
+      builder.limit = () => builder;
+      builder.maybeSingle = async () => ({ data: entregas[0] ?? null, error: null });
+      builder.then = (resolver: (x: unknown) => unknown) =>
+        Promise.resolve({ data: entregas, error: null }).then(resolver);
+      return builder;
+    });
+    return { client: { rpc: base.rpc, from } as never, rpc: base.rpc, filtros };
+  }
+
+  function chamouRespostaDoCaso(rpc: ReturnType<typeof vi.fn>) {
+    return rpc.mock.calls.some((call: unknown[]) => call[0] === "fn_responder_caso_por_whatsapp");
+  }
+
+  function parametrosDaRpc(rpc: ReturnType<typeof vi.fn>) {
+    const chamada = rpc.mock.calls.find((call: unknown[]) => call[0] === "fn_responder_caso_por_whatsapp");
+    return chamada?.[1] as Record<string, unknown>;
+  }
+
+  it("GUARDA: com dois casos abertos no número, a orientação do A NÃO vai para o B", async () => {
+    // O aviso do caso B é o mais recente (é o que a tela do celular mostra
+    // embaixo). Sem o código no comando, a orientação escrita para o caso A
+    // entrava no B — o defeito (a) do parecer.
+    const { client, rpc } = dbComEntregas([
+      { case_id: CASO_B, update_event_id: null },
+      { case_id: CASO_A, update_event_id: null },
+    ]);
+    const result = await consumirComResultado(
+      client,
+      entry("RESPONDER #0B1F A escola confirmou o tamanho G."),
+    );
+    expect(result).toEqual({ consumed: true, result: "accepted" });
+    expect(parametrosDaRpc(rpc)).toMatchObject({
+      p_case: CASO_A,
+      p_action: "resolved",
+      p_body: "A escola confirmou o tamanho G.",
+      p_update_event: null,
+    });
+  });
+
+  it("GUARDA: abertura + atualização do MESMO caso é aceita, com o evento da entrega mais recente", async () => {
+    // Um caso com aviso de atualização tem MAIS DE UMA entrega, e isso é
+    // normal: a do evento de abertura (`update_event_id` nulo) e a do ciclo
+    // atual. Vale a mais recente, e é dela que vem o `update_event_id` que a
+    // RPC exige — pegar a de abertura devolveria "caso indisponível".
+    const { client, rpc } = dbComEntregas([
+      { case_id: CASO_A, update_event_id: EVENTO },
+      { case_id: CASO_A, update_event_id: null },
+    ]);
+    const result = await consumirComResultado(
+      client,
+      entry("PERGUNTAR #0B1F Qual escola ele frequenta?"),
+    );
+    expect(result).toEqual({ consumed: true, result: "accepted" });
+    expect(parametrosDaRpc(rpc)).toMatchObject({
+      p_case: CASO_A,
+      p_action: "need_lead_info",
+      p_body: "Qual escola ele frequenta?",
+      p_update_event: EVENTO,
+    });
+  });
+
+  it("código que não casa com nenhum caso: frase de formato, e nada acontece", async () => {
+    const { client, rpc } = dbComEntregas([{ case_id: CASO_B, update_event_id: null }]);
+    const result = await consumirComResultado(client, entry("RESPONDER #0B1F Resolvido"));
+    expect(result).toEqual({ consumed: true, result: "malformed" });
+    expect(chamouRespostaDoCaso(rpc)).toBe(false);
+    expect(mocks.send).toHaveBeenCalledWith(
+      ORG,
+      expect.objectContaining({ id: SESSION }),
+      { to: PHONE },
+      expect.stringContaining("Formato:"),
+    );
+  });
+
+  it("código que casa com DOIS casos (colisão dos quatro caracteres) recusa igual", async () => {
+    // Quatro caracteres colidem: sem saber QUAL dos dois a pessoa leu, resolver
+    // um deles é escolher no escuro. A resposta é o formato, e o comando não é
+    // aplicado a caso nenhum.
+    const { client, rpc } = dbComEntregas([
+      { case_id: CASO_A, update_event_id: null },
+      { case_id: CASO_COLIDENTE, update_event_id: null },
+    ]);
+    const result = await consumirComResultado(client, entry("RESPONDER #0B1F Resolvido"));
+    expect(result).toEqual({ consumed: true, result: "malformed" });
+    expect(chamouRespostaDoCaso(rpc)).toBe(false);
+    expect(mocks.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("a busca do código é da organização, da conexão e do número que recebeu o aviso", async () => {
+    const { client, filtros } = dbComEntregas([{ case_id: CASO_A, update_event_id: null }]);
+    await consumirComResultado(client, entry("RESPONDER #0B1F Resolvido"));
+    expect(filtros).toEqual(expect.arrayContaining([
+      { coluna: "organization_id", valores: ORG },
+      { coluna: "channel_session_id", valores: SESSION },
+      expect.objectContaining({ coluna: "destino" }),
+    ]));
+  });
+
+  it("conversa que começa com o verbo não vira comando nem recebe frase de formato", async () => {
+    const { client, rpc } = dbComEntregas([{ case_id: CASO_A, update_event_id: null }]);
+    for (const texto of ["responder depois, estou no trânsito", "Perguntar uma coisa: dá para remarcar?"]) {
+      vi.clearAllMocks();
+      const result = await consumirComResultado(client, entry(texto));
+      expect(result, texto).toEqual({ consumed: true, result: null });
+      expect(chamouRespostaDoCaso(rpc), texto).toBe(false);
+      expect(mocks.send, texto).not.toHaveBeenCalled();
     }
   });
 });

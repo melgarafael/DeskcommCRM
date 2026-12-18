@@ -277,3 +277,82 @@ por si só. Não avance o recibo em captura parcial, preview não publicado ou t
 Na entrega, diferencie fonte revisada, imagens recapturadas, imagens reutilizadas com prova e
 publicação observada. Informe links dos PRs/site e qualquer impedimento concreto. Não declare
 um número de aulas/fotos memorizado: conte os manifestos e arquivos desta rodada.
+
+## 6. Publicar uma variante white-label
+
+Revendedor que entrega o curso ao cliente final precisa de uma versão sem a marca do produto.
+A montagem aceita uma configuração explícita de marca em `CURSO_MARCA`; sem ela, o documento
+sai byte a byte igual ao curso padrão.
+
+`marca.json` (todos os campos são obrigatórios, exceto `logo` e `base`):
+
+```json
+{
+  "nome": "Acme Academy",
+  "logo": "marca/logo.svg",
+  "cor": "#0a5c36",
+  "titulo": "Curso Acme Academy",
+  "descricao": "Curso em imagens da Acme Academy: cada tela com fotos reais.",
+  "base": "/curso/"
+}
+```
+
+- `logo` é caminho **relativo** em `marca/` com `.svg`, `.png` ou `.webp`. O arquivo precisa
+  existir em `curso/site/marca/` (pasta ignorada pelo git: a logo do revendedor não entra no
+  repositório); ele é copiado para o pacote. URL, caminho absoluto e `..` são
+  recusados — a montagem não busca asset externo.
+- `cor` é hexadecimal `#rrggbb` e entra depois do CSS do curso, vencendo a cascata (inclusive o
+  bloco de modo escuro).
+- `base` segue a regra de `CURSO_BASE`: vazio (raiz do domínio) ou caminho que começa e termina
+  com `/`. `CURSO_BASE` continua tendo precedência quando as duas variáveis existem.
+- Campo desconhecido, texto com `<`, `>`, `&`, aspas, `\` ou quebra de linha e formato inválido
+  abortam a montagem antes de qualquer escrita.
+
+Gere o pacote estático num diretório próprio e publique-o onde o revendedor hospeda:
+
+```bash
+CURSO_MARCA=./marca.json CURSO_SAIDA=./saida-acme pnpm exec tsx curso/montar.ts
+```
+
+O `index.html` gerado troca título, nome no cabeçalho, descrição pública, cor principal e o
+título dinâmico das páginas internas; nenhuma ocorrência de "DeskComm"/"Deskcomm" sobrevive no
+HTML. A logo é copiada para `saida-acme/marca/`, e as fotos continuam em `capturas/`, com o
+prefixo de `base` quando configurado. Confira o pacote em desktop e celular antes de publicar.
+
+### A marca também DENTRO das fotos
+
+O `CURSO_MARCA` é o MESMO arquivo nas duas pontas: o site e as fotos não podem ostentar marcas
+diferentes. Para que a marca apareça dentro das imagens, a bancada precisa estar personalizada
+ANTES das capturas — e a semente faz isso:
+
+```bash
+CURSO_MARCA=./marca.json pnpm exec tsx --env-file=.env.e2e curso/semear-demonstracao.ts
+```
+
+A marca é aplicada nas DUAS camadas do produto, com os mesmos escritores que a tela de marca usa:
+`platform_branding` (nome, cor e logo — pintam o login, o e-mail e a casca) e
+`organizations.settings.branding` (nome, cor e logo — pintam o menu lateral e as telas internas de
+`/app`). Aplicar só uma deixa metade da foto com a marca do produto.
+
+A logo sobe ao bucket `brand-logos` pelo mesmo farejador de bytes da tela de marca: **PNG**, lido
+pela assinatura do arquivo. **SVG é recusado** — é XML com `<script>` executável, e o produto
+recusa. E `.webp`, que o site aceita, não entra nas fotos: o bucket do produto aceita
+`image/png` e `image/jpeg`, e o PNG é o único formato aceito pelos três — site, bucket e
+farejador. Quem publica com SVG precisa de um PNG para ter as fotos com a marca.
+
+A marca entra DEPOIS do estado de fábrica. O snapshot (`curso/saida/.fabrica.json`) guarda sempre a
+marca do produto, que cada rodada restaura, e a do revendedor é reaplicada só quando `CURSO_MARCA`
+está definido. Como o capturador roda a semente antes de cada lição (`CURSO_ANTES_DA_LICAO`),
+exporte a variável para a sessão inteira de captura, e não só no comando da semente:
+
+```bash
+export CURSO_MARCA=./marca.json
+```
+
+Sem `CURSO_MARCA`, a rodada seguinte volta à marca do produto. Reaplicar a cada lição não deixa
+arquivo órfão no bucket: o caminho do logo é derivado do conteúdo e o envio grava o mesmo objeto.
+
+**O que esta variante ainda não faz:** a foto continua sendo a tela do produto fotografada — o
+conteúdo ensinado é o do CRM, e a marca é a do revendedor por cima. As lições que citam "Clínica
+Bem Viver" pelo nome continuam citando o nome da demonstração; quem quiser o nome do cliente
+também dentro do texto das aulas precisa reescrever o texto da lição, não a marca.

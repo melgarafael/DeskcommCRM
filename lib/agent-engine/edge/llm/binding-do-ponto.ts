@@ -27,6 +27,7 @@ import {
   type LinhaDeBinding,
   type ModeloDoCatalogoEconomico,
 } from '../../../ai/pontos/resolver';
+import { modeloAposentadoNoProvedor } from './modelos-aposentados';
 import { temPrecoNoMotor } from './pricing';
 
 /**
@@ -151,6 +152,8 @@ export interface EntradaDoSeam {
   padraoDaOrganizacao: { provider: string; defaultModel: string | null };
   /** `organizations.settings.llm.enabled_models` — vazio = todos. */
   modelosHabilitados?: readonly string[];
+  /** Quando a credencial depende deste vínculo, decide sobre a mesma leitura. */
+  bindingLido?: LinhaDeBinding | null;
 }
 
 /**
@@ -163,7 +166,9 @@ export async function decidirParaOSeam(
   entrada: EntradaDoSeam,
   deps: { log?: { warn: (msg: string, meta?: Record<string, unknown>) => void } } = {},
 ): Promise<DecisaoDeBinding> {
-  const binding = await bindingOuNulo(db, entrada.organizationId, entrada.purpose, deps.log);
+  const binding = entrada.bindingLido === undefined
+    ? await bindingOuNulo(db, entrada.organizationId, entrada.purpose, deps.log)
+    : entrada.bindingLido;
 
   // Só os classificadores consultam o catálogo; os demais pontos não pagam a leitura.
   let catalogo: ModeloDoCatalogoEconomico[] | null = null;
@@ -199,7 +204,11 @@ export async function decidirParaOSeam(
               provider,
               modeloAtual,
               entrada.modelosHabilitados ?? [],
+              // Dois eixos, dois parâmetros: o motor tem de saber COBRAR (#3013)
+              // e o provedor tem de ainda SERVIR o id (#4925) — preço sozinho
+              // deixava o tier econômico cair num Gemini aposentado.
               temPrecoNoMotor,
+              modeloAposentadoNoProvedor,
             );
             return escolhido !== null &&
               economicoEstaDeCastigo(entrada.organizationId, provider, escolhido, Date.now())

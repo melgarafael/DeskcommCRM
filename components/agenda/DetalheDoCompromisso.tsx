@@ -1,6 +1,8 @@
 "use client";
 import { MeetDoCompromisso, type MeetingDetail } from "./MeetDoCompromisso";
 import { SincronizacaoDoCompromisso, type SyncDetail } from "./SincronizacaoDoCompromisso";
+import { SincronizacaoDoOutlook } from "./SincronizacaoDoOutlook";
+import type { SincronizacaoNoOutlook } from "@/lib/agenda/microsoft/cartao";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
@@ -10,11 +12,16 @@ import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks/i18n/useT";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
+import { erroComNomeDoResponsavel } from "@/lib/agenda/erro-de-responsavel";
 import { rotuloDoLocal } from "@/lib/agenda/locais";
+import { ResponsaveisDoCompromisso } from "./ResponsaveisDoCompromisso";
+import type { Pessoa } from "./tipos";
 
 type Detalhe = {
   meeting?: MeetingDetail | null;
   google_sync?: SyncDetail;
+  /** Presente quando a agenda do compromisso é a do Outlook: o cartão deixa de falar do Google. */
+  outlook_sync?: SincronizacaoNoOutlook | null;
   id: string;
   title: string;
   description: string | null;
@@ -27,6 +34,8 @@ type Detalhe = {
   notes: string | null;
   location_kind: string | null;
   location_details: string | null;
+  service_space_id: string | null;
+  calendar_resources: { name: string } | { name: string }[] | null;
   starts_at: string;
   ends_at: string;
   time_zone: string;
@@ -34,6 +43,11 @@ type Detalhe = {
   revision: number;
   contact_id: string | null;
   conversation_id: string | null;
+  /** Quem conduz (#3067): o principal e os adicionais, por id. */
+  principal_user_id?: string | null;
+  responsaveis?: string[];
+  /** Sessão coletiva: a equipe é travada por quem abre a sessão (#3067). */
+  equipe_travada?: boolean;
   outcome_source_kind: string | null;
   outcome_recorded_at: string | null;
   recovery: {
@@ -69,6 +83,7 @@ export function DetalheDoCompromisso({
   const [reason, setReason] = useState("");
   const [draftRevision, setDraftRevision] = useState<number | null>(null);
   const [conflict, setConflict] = useState(false);
+  const [equipe, setEquipe] = useState<string[] | null>(null);
   const query = useQuery({
     queryKey: ["agenda", "detalhe", id],
     enabled: !!id,
@@ -94,9 +109,16 @@ export function DetalheDoCompromisso({
     setReason("");
     setDraftRevision(null);
     setConflict(false);
+    setEquipe(null);
   }
   function mutationFailed(error: unknown) {
-    showApiError(error);
+    showApiError(
+      erroComNomeDoResponsavel(
+        error,
+        qc.getQueryData<Pessoa[]>(["agenda", "pessoas"]) ?? [],
+        t("{nome} não está disponível neste horário. Escolha outro horário ou retire essa pessoa de Quem conduz."),
+      ),
+    );
     setConflict(true);
     void query.refetch();
   }
@@ -137,13 +159,17 @@ export function DetalheDoCompromisso({
         <SheetHeader>
           <SheetTitle>{a?.title ?? t("Compromisso")}</SheetTitle>
         </SheetHeader>
-        {a?.google_sync && (
+        {a?.outlook_sync ? (
+          <SincronizacaoDoOutlook key={a.id} sync={a.outlook_sync} />
+        ) : (
+          a?.google_sync && (
           <SincronizacaoDoCompromisso
             key={a.id}
             id={a.id}
             sync={a.google_sync}
             onSaved={() => void query.refetch()}
           />
+          )
         )}
         {a?.meeting && (
           <MeetDoCompromisso
@@ -170,6 +196,14 @@ export function DetalheDoCompromisso({
                 {rotuloDoLocal(a.location_kind, a.location_details)}
               </p>
             ) : null}
+            {(() => {
+              const spaceName = Array.isArray(a.calendar_resources)
+                ? (a.calendar_resources[0]?.name ?? null)
+                : a.calendar_resources?.name ?? null;
+              return spaceName && a.service_space_id ? (
+                <p data-testid="compromisso-lugar">{t("Lugar")}: {spaceName}</p>
+              ) : null;
+            })()}
             {a.description?.trim() ? (
               <p data-testid="compromisso-observacao" className="whitespace-pre-wrap">
                 {a.description}
@@ -201,6 +235,21 @@ export function DetalheDoCompromisso({
                 )[a.status] ?? a.status,
               )}
             </p>
+            {a.principal_user_id ? (
+              <ResponsaveisDoCompromisso
+                principalId={a.principal_user_id}
+                gravados={a.responsaveis ?? []}
+                rascunho={equipe}
+                podeEditar={podeEditar && ["pending", "confirmed"].includes(a.status)}
+                desabilitado={mutation.isPending || staleDraft}
+                travada={a.equipe_travada === true}
+                onChange={(ids) => {
+                  beginDraft();
+                  setEquipe(ids);
+                }}
+                onSalvar={(ids) => decide({ responsible_user_ids: ids })}
+              />
+            ) : null}
             {a.contact_id ? (
               <Link href={`/app/contacts/${a.contact_id}`} className="underline">
                 {t("Ver contato")}
@@ -209,8 +258,14 @@ export function DetalheDoCompromisso({
               <p>{t("Compromisso pessoal, sem cliente vinculado.")}</p>
             )}
             {a.outcome_recorded_at ? (
-              <p>
-                {t("Presença registrada pela equipe")}:{" "}
+              <p data-testid="compromisso-autoria-da-presenca">
+                {/* #4515: `api_token` é o carimbo do RPC de comparecimento por
+                    token. Dizer "pela equipe" ali atribuiria a uma pessoa o que
+                    uma integração declarou. */}
+                {a.outcome_source_kind === "api_token"
+                  ? t("Presença registrada por uma integração (token de API)")
+                  : t("Presença registrada pela equipe")}
+                :{" "}
                 {formatoDeData.format(new Date(a.outcome_recorded_at))}
               </p>
             ) : (

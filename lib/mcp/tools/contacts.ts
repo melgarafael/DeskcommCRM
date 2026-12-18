@@ -8,14 +8,19 @@
  * de cookie).
  */
 import { z } from "zod";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { createAdminClient } from "@/lib/supabase/admin";
 
 import {
   listContactsHandler,
   getContactHandler,
+  patchContactHandler,
+  createContactHandler,
 } from "@/app/api/v1/contacts/_handler";
+import type { ContactCreate } from "@/lib/schemas";
 import type { McpToolDefinition } from "../types";
 import { CAMPOS_PROPONIVEIS, proporDadoDoContato } from "@/lib/contacts/proposta-de-dado";
+import { ESCOPO_CONTATOS_ESCRITA, tokenTemEscopo } from "@/lib/api/escopos-do-token";
+import { ApiError } from "@/lib/api/types";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { audit } from "@/lib/audit";
 import { origemConfiavelDoNome, registrarNomeInformado } from "@/lib/contacts/nome-informado";
@@ -30,7 +35,7 @@ import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
  * organização é explícito nas duas leituras, e `wa_lid` fica de fora.
  */
 async function telefonesDaFichaParaIa(
-  supabase: SupabaseClient,
+  supabase: ReturnType<typeof createAdminClient>,
   organizationId: string,
   contactId: string,
 ) {
@@ -414,5 +419,413 @@ export const crmProposeContactField: McpToolDefinition<typeof propostaShape> = {
       campo: input.campo,
       aguardando: "confirmação de uma pessoa",
     };
+  },
+};
+
+
+// ---------------------------------------------------------------------------
+// crm_update_contact — a ficha editada de verdade, quando o token PODE (#4517)
+// ---------------------------------------------------------------------------
+
+/**
+ * OS CAMPOS QUE ESTA FERRAMENTA EDITA.
+ *
+ * É um recorte da ficha, e não o `contactPatchSchema` inteiro, de propósito: o
+ * resto (CPF, consentimento, campos personalizados) tem regra própria de
+ * validação por país e por funil, e uma integração que erre ali não tem como
+ * desfazer. Quem precisa desses campos usa a tela.
+ */
+const CAMPOS_DA_FICHA = [
+  "name",
+  "display_name",
+  "email",
+  "phone_number",
+  "birthdate",
+  "contact_type",
+  "city",
+  "state",
+  "district",
+  "street",
+  "number",
+  "complement",
+  "zip_code",
+] as const;
+
+const atualizacaoShape = {
+  contact_id: z.string().uuid().describe("UUID do contato."),
+  name: z.string().min(1).max(200).optional(),
+  display_name: z.string().min(1).max(200).optional().describe("como o cliente quer ser chamado"),
+  email: z.string().email().optional(),
+  phone_number: z
+    .string()
+    .regex(/^\+\d{8,15}$/)
+    .optional()
+    .describe("telefone principal em formato internacional (+5511999998888)"),
+  birthdate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("AAAA-MM-DD"),
+  contact_type: z.enum(["cliente", "fornecedor"]).optional(),
+  city: z.string().max(120).nullable().optional(),
+  state: z.string().max(2).nullable().optional().describe("UF com 2 letras"),
+  district: z.string().max(120).nullable().optional(),
+  street: z.string().max(300).nullable().optional(),
+  number: z.string().max(40).nullable().optional(),
+  complement: z.string().max(120).nullable().optional(),
+  zip_code: z.string().max(16).nullable().optional(),
+};
+
+/** O ator que assina o audit — a linha do token quando não há pessoa. */
+function autorDoAudit(ctx: { actor: { type: string; id: string }; apiTokenId?: string }) {
+  if (ctx.actor.type === "user") {
+    return { actorUserId: ctx.actor.id as string | null, metadataActor: { actor_type: "user" } };
+  }
+  const tokenId = ctx.apiTokenId ?? ctx.actor.id;
+  return {
+    actorUserId: null,
+    metadataActor: { actor_type: ctx.actor.type, actor_id: ctx.actor.id, actor_api_token_id: tokenId },
+  };
+}
+
+/** O que a recusa por escopo ensina — em texto, para o modelo decidir o próximo passo. */
+const ENSINO_SEM_ESCRITA =
+  "o token desta integração não tem a permissão de editar cadastro; a mudança foi registrada como " +
+  "PROPOSTA e uma pessoa precisa confirmar no CRM. Peça ao responsável pelo token para incluir " +
+  "a permissão de editar contatos se a intenção é gravar direto.";
+
+export const crmUpdateContact: McpToolDefinition<typeof atualizacaoShape> = {
+  name: "crm_update_contact",
+  description:
+    "Edita a ficha do cliente: nome, como quer ser chamado, e-mail, telefone principal, data de " +
+    "nascimento, tipo (cliente ou fornecedor) e endereço. COM a permissão de editar cadastro no " +
+    "token, a mudança é gravada na hora, igual à tela. SEM essa permissão, a mudança vira PROPOSTA " +
+    "para uma pessoa confirmar, e só os campos nome, e-mail, telefone e nascimento podem entrar " +
+    "assim — os outros ficam de fora e o retorno diz quais. O valor substitui o que estava gravado: " +
+    "confira antes de chamar. Contato de outra organização não é encontrado.",
+  inputSchema: atualizacaoShape,
+  category: "write",
+  /**
+   * `agent`, e a paridade é com a ROTA: `PATCH /api/v1/contacts/{id}` exige
+   * `agent` (spec 13 §4). O poder de ESCREVER sem passar pela fila de propostas
+   * não vem do papel, vem do ESCOPO do token — que é o que a issue pede.
+   */
+  requiresRole: "agent",
+  requiresScope: "mcp:write",
+  handler: async (input, ctx) => {
+    const { contact_id, ...campos } = input;
+
+    // Em conversa de atendimento, a ficha DE OUTRA PESSOA não se edita — a
+    // mesma recusa (e o mesmo motivo em texto) de `crm_get_contact` (#2158).
+    if (ctx.contatoDoTurno && contact_id !== ctx.contatoDoTurno) {
+      return {
+        atualizado: false,
+        motivo: "fora_da_conversa",
+        mensagem:
+          "esta conversa é com outra pessoa — a ficha de um cliente que não é o desta conversa " +
+          "não é sua para editar; siga a conversa com quem está falando.",
+      };
+    }
+
+    if (Object.keys(campos).length === 0) {
+      return { atualizado: false, motivo: "sem_campos", mensagem: "informe ao menos um campo para editar." };
+    }
+
+    const a = autorDoAudit(ctx);
+
+    // ── O ESCOPO DECIDE O DESFECHO, e não o papel ──────────────────────────
+    //
+    // `tokenTemEscopo` devolve `false` para `tokenScopes === undefined` — é o
+    // AGENTE DA CASA, e é de propósito: a regra do produto é que o dado ouvido
+    // na conversa seja PROPOSTO, nunca gravado por interpretação de texto. Quem
+    // escreve direto é a integração cujo dono marcou a permissão na tela.
+    if (tokenTemEscopo(ctx.tokenScopes, ESCOPO_CONTATOS_ESCRITA)) {
+      try {
+        const contato = await patchContactHandler(
+          ctx.supabase,
+          {
+            organization_id: ctx.organizationId,
+            actor: ctx.actor,
+            requestId: ctx.requestId,
+            ...(ctx.apiTokenId ? { apiTokenId: ctx.apiTokenId } : {}),
+          },
+          contact_id,
+          campos,
+        );
+        return {
+          atualizado: true,
+          contato: {
+            id: contato.id,
+            name: contato.name,
+            display_name: contato.display_name,
+            email: contato.email,
+            phone_number: contato.phone_number,
+            birthdate: (contato as { birthdate?: string | null }).birthdate ?? null,
+          },
+        };
+      } catch (e) {
+        if (!(e instanceof ApiError)) throw e;
+        return {
+          atualizado: false,
+          motivo: e.code,
+          mensagem:
+            e.status === 404
+              ? "não encontrei esse contato nesta conta — o id sozinho não atravessa organização."
+              : e.status === 403
+                ? "esse contato foi anonimizado; a edição é bloqueada por decisão do titular."
+                : "não consegui gravar agora; o cadastro ficou como estava.",
+        };
+      }
+    }
+
+    // ── SEM O ESCOPO: PROPOSTA, exatamente como hoje ───────────────────────
+    //
+    // É o critério de aceite da issue, e o desfecho de TODO turno do agente da
+    // casa. A ficha não muda; a fila de confirmação ganha a linha.
+    const propostas: Array<{ campo: string; criada: boolean; motivo: string; proposta_id?: string }> = [];
+    const semEscopo: string[] = [];
+
+    for (const [campo, valor] of Object.entries(campos)) {
+      if (valor === undefined || valor === null) continue;
+      if (!(CAMPOS_PROPONIVEIS as readonly string[]).includes(campo)) {
+        semEscopo.push(campo);
+        continue;
+      }
+      const r = await proporDadoDoContato(ctx.supabase, {
+        organizationId: ctx.organizationId,
+        contactId: contact_id,
+        campo: campo as (typeof CAMPOS_PROPONIVEIS)[number],
+        valor: String(valor),
+        agentId: ctx.actor.type === "ai_agent" ? (ctx.actor.agent_id ?? null) : null,
+      });
+      if (r.criada) {
+        await audit({
+          action: "contact.field_proposed",
+          actorUserId: a.actorUserId,
+          organizationId: ctx.organizationId,
+          resourceType: "contact",
+          resourceId: contact_id,
+          requestId: ctx.requestId,
+          metadata: {
+            ...a.metadataActor,
+            proposal_id: r.id,
+            campo,
+            old_value: r.valorAnterior,
+            new_value: String(valor),
+          },
+        });
+        propostas.push({ campo, criada: true, motivo: "aguardando_confirmacao", proposta_id: r.id });
+      } else {
+        propostas.push({ campo, criada: false, motivo: r.motivo });
+      }
+    }
+
+    return {
+      atualizado: false,
+      motivo: "sem_escopo_de_escrita",
+      propostas,
+      ...(semEscopo.length > 0 ? { campos_que_exigem_escrita: semEscopo } : {}),
+      mensagem: ENSINO_SEM_ESCRITA,
+    };
+  },
+};
+
+// ---------------------------------------------------------------------------
+// crm_create_contact — cadastrar SEM mensagem, SEM card e SEM conversa (#5900)
+// ---------------------------------------------------------------------------
+
+const criacaoShape = {
+  name: z.string().min(1).max(200).describe("Nome do cliente."),
+  phone_number: z
+    .string()
+    .regex(/^\+\d{8,15}$/)
+    .optional()
+    .describe("telefone principal em formato internacional (+5511999998888)"),
+  email: z.string().email().optional().describe("e-mail do cliente"),
+  source: z
+    .string()
+    .min(1)
+    .max(80)
+    .optional()
+    .describe('de onde veio o cadastro (ex.: "monde"); omitido, fica "mcp"'),
+};
+
+/** A ficha do contato que já existia — o mínimo para a integração decidir. */
+function recorteDoContatoExistente(contato: {
+  id: string;
+  name: string | null;
+  email: string | null;
+  phone_number: string | null;
+  source: string | null;
+}) {
+  return {
+    id: contato.id,
+    name: contato.name,
+    email: contato.email,
+    phone_number: contato.phone_number,
+    source: contato.source,
+  };
+}
+
+/**
+ * A PORTA QUE NÃO ABRE CONVERSA.
+ *
+ * `createContactHandler` decide se abre conversa pela `porta` que recebe
+ * (`lib/contacts/conversa-ao-criar.ts`): a `manual`, padrão da rota, ABRE. Aqui
+ * isso seria errado por desenho — a rotina copia clientes do ERP em lote, e cada
+ * contato copiado viraria uma conversa vazia na caixa de entrada, sem ninguém do
+ * outro lado e sem ninguém para atender. A porta `prospeccao` é, na regra
+ * `ABRE_CONVERSA`, a que NÃO abre por este caminho — a prospecção abre a dela por
+ * conta própria, e esta ferramenta não abre nenhuma. Não usamos `manual` e não
+ * tocamos em `_handler.ts`/`route.ts`: uma porta dedicada ("integracao") seria
+ * outro recorte.
+ */
+const PORTA_SEM_CONVERSA = { porta: "prospeccao" } as const;
+
+/**
+ * O ESCOPO FINO DECIDE SE CADASTRA.
+ *
+ * `requiresScope: "mcp:write"` é o gate do servidor — o mesmo de toda escrita.
+ * O poder de GRAVAR um cadastro, porém, vem do escopo `contacts:write`, a mesma
+ * escolha separada que a `crm_update_contact` cobra para gravar a ficha direto
+ * (#4517/#5313). Sem ele a ferramenta RECUSA: não existe "proposta de contato
+ * novo", e o agente da casa (`tokenScopes` ausente) não pode cadastrar gente a
+ * partir do texto da conversa. Quem conecta por OAuth recebe `contacts:write`
+ * quando marca a caixa à parte do consentimento (`lib/mcp/oauth/config.ts`).
+ */
+export const crmCreateContact: McpToolDefinition<typeof criacaoShape> = {
+  name: "crm_create_contact",
+  description:
+    "Cadastra um cliente novo no CRM com nome e ao menos telefone ou e-mail. NÃO envia mensagem " +
+    "ao cliente, NÃO cria negócio/card e NÃO abre conversa — é só o cadastro. Se o telefone ou o " +
+    "e-mail já pertence a outro contato desta empresa, nada é criado: retorna criado=false, " +
+    "motivo=ja_existe e o contato existente, para a integração decidir. Exige a permissão de " +
+    "cadastrar contatos (contacts:write) no token; sem ela, recusa.",
+  inputSchema: criacaoShape,
+  category: "write",
+  requiresRole: "agent",
+  requiresScope: "mcp:write",
+  handler: async (input, ctx) => {
+    // ── EM CONVERSA, CADASTRAR É SEMPRE UM TERCEIRO ────────────────────────
+    //
+    // A ferramenta não recebe `contact_id`, então todo cadastro feito durante um
+    // atendimento é de alguém que não é o contato do turno. A recusa é a mesma
+    // da `crm_update_contact`/`crm_get_contact` (#2158): motivo em texto para o
+    // modelo entender e seguir a conversa, em vez de criar um cadastro paralelo
+    // a partir do que ouviu. `ctx.contatoDoTurno` é contexto de CONFIANÇA.
+    if (ctx.contatoDoTurno) {
+      return {
+        criado: false,
+        motivo: "fora_da_conversa",
+        mensagem:
+          "esta conversa é com outra pessoa — cadastrar um cliente novo a partir dela é " +
+          "cadastrar um terceiro; siga a conversa com quem está falando.",
+      };
+    }
+
+    // ── A MESMA RÉGUA DA TELA ──────────────────────────────────────────────
+    //
+    // Sem telefone e sem e-mail o contato não é identificável e a criação vira
+    // lixo sem chave de deduplicação. A tela também exige um dos dois; aqui a
+    // recusa vem antes de qualquer escrita, para não gastar o handler.
+    if (!input.phone_number && !input.email) {
+      return {
+        criado: false,
+        motivo: "sem_identificacao",
+        mensagem:
+          "informe ao menos phone_number ou email — sem um dos dois o contato não pode ser " +
+          "cadastrado (a tela também exige um dos dois).",
+      };
+    }
+
+    if (!tokenTemEscopo(ctx.tokenScopes, ESCOPO_CONTATOS_ESCRITA)) {
+      return {
+        criado: false,
+        motivo: "sem_escopo_de_escrita",
+        mensagem:
+          "o token desta integração não tem a permissão de cadastrar contatos " +
+          "(contacts:write); peça ao responsável pelo token para incluir essa permissão.",
+      };
+    }
+
+    // O `source` ausente NÃO vira "manual": este contato não foi digitado por uma
+    // pessoa. "mcp" é a porta, e quem copia de um sistema manda o nome dele
+    // (ex.: "monde") para o cadastro contar a origem comercial.
+    const alvo: ContactCreate = {
+      name: input.name,
+      ...(input.phone_number ? { phone_number: input.phone_number } : {}),
+      ...(input.email ? { email: input.email } : {}),
+      source: input.source ?? "mcp",
+    };
+    const ctxDoHandler = {
+      organization_id: ctx.organizationId,
+      actor: ctx.actor,
+      requestId: ctx.requestId,
+    };
+
+    try {
+      const { contact } = await createContactHandler(
+        ctx.supabase,
+        ctxDoHandler,
+        alvo,
+        undefined,
+        PORTA_SEM_CONVERSA,
+      );
+      return {
+        criado: true,
+        contato: recorteDoContatoExistente(contact),
+      };
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+
+      // ── DUPLICADO NÃO É ERRO: é uma resposta (#5900) ─────────────────────
+      //
+      // O índice único parcial (`uniq_contacts_org_phone`/`uniq_contacts_org_email`)
+      // é o que decide; o handler traduz o 23505 em 409 `contact_exists` com o
+      // `contact_id` do contato vivo. A integração precisa do id para decidir
+      // (vincular card, atualizar ficha), então devolvemos a ficha em vez de
+      // lançar — e NADA é criado.
+      if (e.status === 409 && e.code === "contact_exists") {
+        const idExistente =
+          typeof e.details?.contact_id === "string" ? e.details.contact_id : null;
+        let existente;
+        if (idExistente) {
+          try {
+            const ficha = await getContactHandler(
+              ctx.supabase,
+              ctxDoHandler,
+              { contactId: idExistente, decryptPurpose: null },
+            );
+            // Mesma regra de `crm_get_contact`: ficha pessoal não sai pelo MCP.
+            if (ficha.is_personal === true) {
+              return {
+                criado: false,
+                motivo: "ja_existe",
+                mensagem:
+                  "já existe um contato com este telefone ou e-mail nesta empresa, marcado como " +
+                  "pessoal — ele está fora da operação; nada foi criado e a ficha não é sua para abrir.",
+              };
+            }
+            existente = recorteDoContatoExistente(ficha);
+          } catch {
+            // A ficha não abriu (anonimizada, por exemplo): o id já basta para
+            // a integração agir, e perder o id por causa da leitura seria pior.
+            existente = { id: idExistente };
+          }
+        }
+        return {
+          criado: false,
+          motivo: "ja_existe",
+          ...(existente ? { contato: existente } : {}),
+          mensagem:
+            "já existe um contato com este telefone ou e-mail nesta empresa — nada foi criado; " +
+            "use o contato devolvido para decidir o próximo passo.",
+        };
+      }
+
+      // Qualquer outro erro do handler (validação, banco) vira resposta legível:
+      // o turno não morre numa exceção e o cadastro fica como estava.
+      return {
+        criado: false,
+        motivo: e.code,
+        mensagem: "não consegui cadastrar agora; o cadastro ficou como estava.",
+      };
+    }
   },
 };

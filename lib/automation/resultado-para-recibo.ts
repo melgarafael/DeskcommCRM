@@ -1,5 +1,6 @@
 import { ApiErrorCodes } from "@/lib/api/errors";
 import { FRASES_DE_FALHA } from "@/lib/channels/frases-de-falha";
+import { MOTIVO_DA_RESPOSTA_PRIVADA } from "./reply-private-comment-motivos";
 import type { ActionResultDetail } from "./types";
 
 /** Vocabulário que os executores produzem, não texto devolvido pelo provedor.
@@ -12,6 +13,7 @@ const CODIGOS_DAS_ACOES = new Set([
   "aguardando_o_canal",
   "ai_decide_desligado_na_empresa",
   "ai_decide_interruptor_ilegivel",
+  "already_archived",
   "banco_do_roteiro_indisponivel",
   "canal_da_equipe_nao_encontrado",
   "canal_nao_suportado",
@@ -25,12 +27,14 @@ const CODIGOS_DAS_ACOES = new Set([
   "config_invalida",
   "consent_declined",
   "contact_blocked",
+  "contato_sempre_humano",
   "conta_de_email_indisponivel",
   "continuacao_exige_outro_funil",
   "conversas_nao_passaram",
   "cross_pipeline_move_not_allowed",
   "custo_de_token_nao_registrado",
   "daily_limit",
+  "destinatario_recusado",
   "data_do_compromisso_ilegivel",
   "dominio_nao_verificado",
   "dono_fora_da_equipe",
@@ -65,6 +69,7 @@ const CODIGOS_DAS_ACOES = new Set([
   "nada_a_tirar",
   "ninguem_disponivel",
   "no_contact",
+  "no_conversation",
   "no_email",
   "no_lead_or_contact",
   "no_phone",
@@ -96,23 +101,38 @@ const CODIGOS_DAS_ACOES = new Set([
   "sem_membro",
   "sem_negocio",
   "sem_negocio_aberto",
+  "sem_negocio_no_evento",
   "sem_numero_de_aviso_cadastrado",
+  "sem_resumo_para_enviar",
   "sem_rodizio",
   "setor_inexistente",
   "setor_manual_preservado",
   "setores_desligados",
   "telefone_da_equipe_invalido",
   "texto_vazio",
+  "titular_recusou_atendimento_automatizado",
   "titulo_vazio",
+  /* #6168 — o arquivamento que espera o turno da IA terminar (adiamento). */
+  "turno_em_curso",
   "uma_vez_por_contato",
   /* #2974, fatia 2 — o motor barra pela JANELA por contato. Sem o código aqui o
      recibo trocaria a razão por uma frase genérica, e a aba Atividade não
      conseguiria dizer qual das duas réguas decidiu. */
   "intervalo_por_contato",
+  /* A ação `request_satisfaction` (pedir nota de 1 a 5): os desfechos do pedido. */
+  "contato_pessoal",
+  "contato_sem_conversa",
+  "ja_pedida",
+  "org_parada",
+  "pergunta_nao_enviada",
   "unknown_action",
   "user_not_in_org",
   "whatsapp_enviado",
   "whatsapp_falhou",
+  /* #5932 — o vocabulário fechado da resposta privada ao comentário. A lista
+     mora num módulo puro para o executor, o provedor e a tela não divergirem;
+     aqui ela entra inteira, senão o recibo troca o motivo por `internal_error`. */
+  ...Object.values(MOTIVO_DA_RESPOSTA_PRIVADA),
 ]);
 const CODIGOS_DE_INFRA = new Set([
   "23502",

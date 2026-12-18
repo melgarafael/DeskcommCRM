@@ -78,9 +78,9 @@ export async function resolverEntradaDaInstalacao(
     if (error) throw new Error(`sessão da conta não lida: ${error.message}`);
     const sessoes = (data ?? []) as SessaoDaEntrada[];
     if (sessoes.length > 1) {
-      // Uma conta em duas organizações ativas não deveria existir (um perfil por
-      // organização, uma conta por perfil). Escolher uma seria entregar a
-      // conversa de um cliente a outro.
+      // Uma conta em duas sessões ativas não deveria existir (o perfil carrega
+      // um WhatsApp só, e a conta é a chave única entre as sessões ativas).
+      // Escolher uma seria entregar a conversa de um cliente a outro.
       logger.warn("[entrada-da-instalacao] conta em mais de uma sessão ativa; evento descartado", {
         sessoes: sessoes.map((s) => s.id),
       });

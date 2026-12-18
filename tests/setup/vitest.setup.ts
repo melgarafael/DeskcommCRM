@@ -99,11 +99,14 @@ const fetchDoAmbiente = globalThis.fetch;
 globalThis.fetch = async (entrada, init) => {
   const url = entrada instanceof Request ? entrada.url : String(entrada);
   if (URL.canParse(url) && new URL(url).host === HOST_DO_PLACEHOLDER) {
-    throw new TypeError("fetch failed", {
+    // PostgREST retries network errors after 1, 2 and 4 seconds. This host
+    // is deliberately blocked, so mark the failure as a canceled request.
+    const blocked = new TypeError("fetch failed", {
       cause: new Error(
-        `${HOST_DO_PLACEHOLDER} é o placeholder do setup de teste (tests/setup/vitest.setup.ts): nenhum teste unitário fala com um Supabase de verdade`,
+        `${HOST_DO_PLACEHOLDER} is the unit test placeholder (tests/setup/vitest.setup.ts). No request was sent.`,
       ),
     });
+    throw Object.assign(blocked, { code: "ABORT_ERR" });
   }
   return fetchDoAmbiente(entrada, init);
 };
@@ -155,12 +158,26 @@ if (typeof globalThis.ResizeObserver === "undefined") {
  * desmonta explicitamente e espera um tique de macrotarefa. Com relógio falso
  * ligado não há o que esperar (o timer também é falso) — e esperar um
  * `setTimeout` falso travaria o hook até o teto do teste.
+ *
+ * A LEITURA QUE A TELA DEIXOU PARA TRÁS TAMBÉM NÃO PASSA DO CASO. Tela
+ * renderizada sem dublê de rede faz leitura real, que falha, e o `apiClient`
+ * repete com espera de ~200 ms e ~400 ms — e cada repetição escreve
+ * `request_retried`. Desmontar não cancela (a leitura não repassa `signal`),
+ * então a última linha às vezes cai com o worker fechando:
+ * `EnvironmentTeardownError: Closing rpc while "onUserConsoleLog" was pending`,
+ * com todos os testes verdes (medido em 20/11/2026: 7 jobs `verify-parte` em
+ * 6 runs, origem em cinco arquivos de tela diferentes). Com a tela já
+ * desmontada ninguém espera essas respostas: cancelar aqui encerra a cadeia
+ * pelo mesmo caminho do `signal`, e o tique abaixo deixa a rejeição assentar
+ * dentro do caso.
  */
 if (typeof document !== "undefined") {
   const { afterEach, vi } = await import("vitest");
   const { cleanup } = await import("@testing-library/react");
+  const { cancelarRequisicoesEmVoo } = await import("@/lib/api/requisicoes-em-voo");
   afterEach(async () => {
     cleanup();
+    cancelarRequisicoesEmVoo("o caso de teste terminou (tests/setup/vitest.setup.ts)");
     if (vi.isFakeTimers()) return;
     await new Promise((resolver) => setTimeout(resolver, 0));
   });

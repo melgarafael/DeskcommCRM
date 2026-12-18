@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { Suspense } from "react";
 
 import { EntrarComGoogle } from "@/components/auth/EntrarComGoogle";
 import { LoginForm } from "@/components/auth/LoginForm";
+import { SeOGoogleNaoEstiverDesligado } from "@/components/auth/SeOGoogleNaoEstiverDesligado";
 import { verifyInviteToken } from "@/lib/auth/invite-token";
 import { marcaDaSaida } from "@/lib/branding/saida";
 import { createClient } from "@/lib/supabase/server";
@@ -36,8 +38,8 @@ export default async function LoginPage({
 
   return (
     <div className="space-y-6">
-      <div className="space-y-1.5 text-center">
-        <h1 className="text-2xl font-semibold tracking-tight">{t("Entrar")}</h1>
+      <div className="space-y-2 text-center">
+        <h1 className="text-2xl font-bold tracking-tight">{t("Entrar")}</h1>
         <p className="text-sm text-muted-foreground">{marca.nome}</p>
       </div>
       {reset === "success" && (
@@ -145,7 +147,14 @@ export default async function LoginPage({
         </div>
       )}
       <LoginForm next={next} email={convite?.email} />
-      <EntrarComGoogle next={next} />
+      {/* O botão some quando o GoTrue diz que o Google está desligado (#5504).
+          A pergunta tem prazo de segundos: dentro do Suspense, só o botão
+          espera — o formulário acima sai na hora. */}
+      <Suspense fallback={null}>
+        <SeOGoogleNaoEstiverDesligado>
+          <EntrarComGoogle next={next} />
+        </SeOGoogleNaoEstiverDesligado>
+      </Suspense>
       <div className="space-y-2 text-center text-sm">
         <p>
           <Link

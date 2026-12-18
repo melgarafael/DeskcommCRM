@@ -128,10 +128,9 @@ export function ReplyReviewPanel({
           </p>
           {barrada?.causa && (
             <p className="text-xs text-muted-foreground">
-              {t("Uma versão anterior desta sugestão foi barrada: {causa}. Confira antes de enviar.").replace(
-                "{causa}",
-                t(barrada.causa),
-              )}
+              {t(
+                "Uma versão anterior desta sugestão foi barrada: {causa}. Confira antes de enviar.",
+              ).replace("{causa}", t(barrada.causa))}
             </p>
           )}
           {body && (
@@ -185,11 +184,21 @@ export function ReplyReviewPanel({
             </>
           )}
           {draft.status === "failed" && (
-            <p className="text-xs">
-              {motivo
-                ? t(motivo.texto)
-                : t("Confira a configuração do agente e tente gerar novamente.")}
-            </p>
+            <div className="space-y-0.5">
+              {/* O TIPO antes da frase (issue #2975): uma frase solta obriga a
+                  procurar o assunto no meio do texto, e é o tipo que responde
+                  "isto é sobre o contato, o texto, o número ou o anexo?". */}
+              {motivo?.tipo && (
+                <p className="text-[10px] tracking-wide text-muted-foreground uppercase">
+                  {t(motivo.tipo)}
+                </p>
+              )}
+              <p className="text-xs">
+                {motivo
+                  ? t(motivo.texto)
+                  : t("Confira a configuração do agente e tente gerar novamente.")}
+              </p>
+            </div>
           )}
         </>
       )}

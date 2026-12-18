@@ -2,13 +2,22 @@ import { confirmedRuntime } from "@/tests/helpers/runtime-confirmation";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
+import { audit } from "@/lib/audit";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { enviarAvisoDeJanelaPerdidaNoWhatsapp } from "@/lib/system/aviso-de-janela-perdida";
 
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/env", () => ({
   env: { INTERNAL_SECRET: "segredo-de-teste", INTERNAL_CRON_SECRET: "" },
 }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
+vi.mock("@/lib/branding/saida", () => ({
+  marcaDaSaida: vi.fn(async () => ({ nome: "Marca Teste" })),
+}));
+vi.mock("@/lib/system/aviso-de-janela-perdida", async (original) => ({
+  ...(await original<typeof import("@/lib/system/aviso-de-janela-perdida")>()),
+  enviarAvisoDeJanelaPerdidaNoWhatsapp: vi.fn(async () => ({ status: "nao_configurado", motivo: "" })),
+}));
 
 const RUN_ID = "33333333-3333-4333-8333-333333333333";
 
@@ -262,6 +271,37 @@ describe("POST /api/v1/system/agent", () => {
       last_step: "banco",
     });
     expect(lastUpdate("system_update_runs")?.status).toBeUndefined();
+  });
+
+  it("run_scheduled grava a hora em que o pedido vai rodar, sem encerrar o run (#4334)", async () => {
+    runRow = { id: RUN_ID, status: "dispatched", dispatched_at: new Date().toISOString() };
+    const epoch = Math.floor(Date.now() / 1000) + 6 * 60 * 60;
+    const { POST } = await import("./route");
+    const res = await POST(req({ kind: "run_scheduled", run_id: RUN_ID, scheduled_for_epoch: epoch }));
+    expect(res.status).toBe(200);
+    expect(lastUpdate("system_update_runs")).toMatchObject({
+      scheduled_for: new Date(epoch * 1000).toISOString(),
+    });
+    expect(lastUpdate("system_update_runs")?.status).toBeUndefined();
+  });
+
+  it("run_scheduled recusa horário além de um dia (seguraria a cerca das extensões)", async () => {
+    runRow = { id: RUN_ID, status: "dispatched", dispatched_at: new Date().toISOString() };
+    const epoch = Math.floor(Date.now() / 1000) + 3 * 24 * 60 * 60;
+    const { POST } = await import("./route");
+    const res = await POST(req({ kind: "run_scheduled", run_id: RUN_ID, scheduled_for_epoch: epoch }));
+    expect(res.status).toBe(422);
+    expect(lastUpdate("system_update_runs")).toBeNull();
+  });
+
+  it("run_scheduled de um run que já terminou → 409", async () => {
+    runRow = { id: RUN_ID, status: "success", dispatched_at: new Date().toISOString() };
+    const { POST } = await import("./route");
+    const res = await POST(
+      req({ kind: "run_scheduled", run_id: RUN_ID, scheduled_for_epoch: Math.floor(Date.now() / 1000) + 60 }),
+    );
+    expect(res.status).toBe(409);
+    expect(lastUpdate("system_update_runs")).toBeNull();
   });
 
   it("run_progress quando o update falha → 500", async () => {
@@ -625,4 +665,41 @@ it("não entrega força já enfileirada ao agente que perdeu a capacidade", asyn
   expect(response.status).toBe(200);
   expect((await response.json()).data.update_requested).toBe(false);
   expect(lastUpdate("system_update_runs")).toMatchObject({ status: "failed" });
+});
+
+describe("POST /api/v1/system/agent — janela perdida (#5562)", () => {
+  const MISSED = {
+    kind: "update_window_missed",
+    run_id: RUN_ID,
+    motivo: "atividade_recente",
+    to_version: "v1.1.0",
+    janela: "*/5 2-5 * * *",
+  };
+
+  it("⭐ envio que falhou ainda responde 200: o fato já está na auditoria e o agente não reenvia", async () => {
+    // Um 500 aqui faz o `post()` do agent.sh devolver vazio, o agente não marca
+    // `avisado` e repete o recado a cada 5 min até a janela seguinte —
+    // auditoria repetida e, se o envio chegou e a resposta caiu, WhatsApp em dobro.
+    runRow = { id: RUN_ID, status: "dispatched", to_version: "v1.1.0" };
+    vi.mocked(enviarAvisoDeJanelaPerdidaNoWhatsapp).mockResolvedValueOnce({
+      status: "falhou",
+      motivo: "envio:timeout",
+    });
+    const { POST } = await import("./route");
+    const res = await POST(req(MISSED));
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.aviso).toBe("falhou");
+    expect(vi.mocked(audit)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(audit).mock.calls[0]?.[0]).toMatchObject({
+      action: "system.update_window_missed",
+    });
+  });
+
+  it("o texto do aviso leva a marca da instalação, não o nome fixo do produto", async () => {
+    runRow = { id: RUN_ID, status: "dispatched", to_version: "v1.1.0" };
+    const { POST } = await import("./route");
+    await POST(req(MISSED));
+    const mensagem = vi.mocked(enviarAvisoDeJanelaPerdidaNoWhatsapp).mock.calls[0]?.[1]?.mensagem ?? "";
+    expect(mensagem.startsWith("Marca Teste — ")).toBe(true);
+  });
 });

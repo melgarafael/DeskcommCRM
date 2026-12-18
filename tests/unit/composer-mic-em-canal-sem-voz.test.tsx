@@ -32,6 +32,7 @@ import {
   CHANNEL_PROVIDER_WAHA,
   PROVIDERS_DE_MENSAGEM,
   recusaNotaDeVoz,
+  recusaOGravadorDoInbox,
 } from "@/lib/channels/capabilities";
 
 vi.mock("@/hooks/inbox/useSendMessage", () => ({
@@ -62,8 +63,16 @@ function renderComposer(props: { recusaNotaDeVoz?: boolean } = {}) {
 }
 
 describe("recusaNotaDeVoz — a matriz decide, canal a canal", () => {
-  it.each([...PROVIDERS_DE_MENSAGEM])("%s: recusa só quando declara voiceNote none", (provider) => {
-    expect(recusaNotaDeVoz(provider)).toBe(CHANNEL_CAPABILITIES[provider].voiceNote === "none");
+  it.each([...PROVIDERS_DE_MENSAGEM])("%s: recusa quando a nota de voz não aceita o ogg/opus do gravador", (provider) => {
+    expect(recusaNotaDeVoz(provider)).toBe(recusaOGravadorDoInbox(CHANNEL_CAPABILITIES[provider].voiceNote));
+  });
+
+  it("o gravador sobe ogg/opus: `none` e `wav-only` recusam, os outros aceitam", () => {
+    // `wav-only` é o Instagram: o AGENTE fala lá (sintetiza WAV), o gravador não.
+    expect(recusaOGravadorDoInbox("none")).toBe(true);
+    expect(recusaOGravadorDoInbox("wav-only")).toBe(true);
+    expect(recusaOGravadorDoInbox("opus-only")).toBe(false);
+    expect(recusaOGravadorDoInbox("server-convert")).toBe(false);
   });
 
   it("a rede social recusa; o WhatsApp por QR não", () => {
@@ -99,10 +108,25 @@ describe("Composer — o microfone só onde a nota de voz chega", () => {
 });
 
 describe("Inbox — a prop vem da capability da conversa aberta", () => {
+  // A conta saiu do InboxLayout para `lib/inbox/travas-do-composer.ts` quando o
+  // chat flutuante do funil passou a montar o MESMO compositor: as duas telas
+  // chamam a mesma função, e a prop vem dela. A guarda segue nos dois elos —
+  // a regra pergunta ao provider DA CONVERSA, e as telas entregam o resultado.
   it("o InboxLayout passa recusaNotaDeVoz(provider da conversa) ao Composer", () => {
     const fonte = readFileSync(join(process.cwd(), "components/inbox/InboxLayout.tsx"), "utf8");
-    expect(fonte).toMatch(
-      /recusaNotaDeVoz=\{recusaNotaDeVoz\(selectedConversation\.channel_sessions\?\.provider\)\}/,
+    expect(fonte).toMatch(/travasDoComposer\(selectedConversation,/);
+    expect(fonte).toMatch(/recusaNotaDeVoz=\{travas\.recusaNotaDeVoz\}/);
+    const regra = readFileSync(join(process.cwd(), "lib/inbox/travas-do-composer.ts"), "utf8");
+    expect(regra).toMatch(/recusaNotaDeVoz: recusaNotaDeVoz\(provider\)/);
+    expect(regra).toMatch(/const provider = conversa\?\.channel_sessions\?\.provider/);
+  });
+
+  it("o chat flutuante do funil passa a MESMA prop ao Composer", () => {
+    const fonte = readFileSync(
+      join(process.cwd(), "components/kanban/chat-flutuante/JanelaDaConversa.tsx"),
+      "utf8",
     );
+    expect(fonte).toMatch(/travasDoComposer\(conversa,/);
+    expect(fonte).toMatch(/recusaNotaDeVoz=\{travas\.recusaNotaDeVoz\}/);
   });
 });

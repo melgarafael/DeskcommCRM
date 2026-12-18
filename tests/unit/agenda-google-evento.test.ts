@@ -478,6 +478,22 @@ describe("doEventoDoGoogle", () => {
     expect(e.ends_at).toBe("2026-09-02T18:00:00.000Z");
   });
 
+  it("keeps the full busy interval when a local start time occurs twice", () => {
+    const event = eventoLido(
+      doEventoDoGoogle(
+        {
+          id: "lisbon-fall-back",
+          start: { dateTime: "2026-10-25T01:30:00", timeZone: "Europe/Lisbon" },
+          end: { dateTime: "2026-10-25T02:30:00", timeZone: "Europe/Lisbon" },
+        },
+        FUSO_DO_CALENDARIO,
+      ),
+    );
+
+    expect(event.starts_at).toBe("2026-10-25T00:30:00.000Z");
+    expect(event.ends_at).toBe("2026-10-25T02:30:00.000Z");
+  });
+
   it("sem `timeZone` no evento, a hora de parede cai no fuso do CALENDÁRIO", () => {
     const e = eventoLido(
       doEventoDoGoogle(

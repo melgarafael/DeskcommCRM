@@ -28,6 +28,12 @@ vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn(async () => null) }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
+// O ramo de sessão desta rota não usa o cliente de sessão (o de token é o admin).
+vi.mock("@/lib/supabase/server", () => ({
+  createClient: vi.fn(async () => {
+    throw new Error("cliente de sessão usado no ramo do token");
+  }),
+}));
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const AUTORA = "99999999-9999-4999-8999-999999999999";
@@ -38,7 +44,8 @@ type Linha = Record<string, unknown>;
 type Banco = {
   agendas: Linha[];
   canal: Linha | null;
-  fuso: string;
+  fuso: string | null;
+  erroFuso?: boolean;
   gravacoes: Array<{ tabela: string; patch: Linha; filtros: Array<[string, unknown]> }>;
 };
 
@@ -108,7 +115,10 @@ function dbFake(banco: Banco) {
       Object.assign(alvo, c.patch);
       return op.unico ? { data: alvo, error: null } : { data: [{ id }], error: null };
     }
-    if (nome === "organizations") return { data: { timezone: banco.fuso }, error: null };
+    if (nome === "organizations") {
+      if (banco.erroFuso) return { data: null, error: { message: "Read failed" } };
+      return { data: banco.fuso === null ? null : { timezone: banco.fuso }, error: null };
+    }
     if (nome === "channel_sessions") {
       const id = String(valor(c, "eq", "id") ?? "");
       return { data: banco.canal && banco.canal.id === id ? { id: banco.canal.id } : null, error: null };
@@ -281,8 +291,21 @@ describe("DELETE /api/v1/channel-schedules/[id]", () => {
 });
 
 describe("GET /api/v1/channel-schedules", () => {
+  it.each([
+    { caso: "leitura falhou", fuso: null, erroFuso: true },
+    { caso: "organização ausente", fuso: null, erroFuso: false },
+    { caso: "fuso inválido", fuso: "America/Invalid", erroFuso: false },
+  ])("recusa a listagem quando o fuso da organização não está disponível ($caso)", async ({ fuso, erroFuso }) => {
+    banco.fuso = fuso;
+    banco.erroFuso = erroFuso;
+
+    const r = await GET(new NextRequest("http://localhost/api/v1/channel-schedules"));
+    expect(r.status).toBe(500);
+    expect(await r.json()).not.toHaveProperty("data.fuso");
+  });
+
   it("devolve o fuso do BANCO e a lista da própria organização (critério 7)", async () => {
-    banco.fuso = "America/Sao_Paulo";
+    banco.fuso = "America/Manaus";
     banco.agendas.push({
       id: JANELA,
       organization_id: ORG,
@@ -294,7 +317,7 @@ describe("GET /api/v1/channel-schedules", () => {
     const r = await GET(new NextRequest("http://localhost/api/v1/channel-schedules"));
     expect(r.status).toBe(200);
     const corpo = (await r.json()) as { data: { fuso: string; agendas: Linha[] } };
-    expect(corpo.data.fuso).toBe("America/Sao_Paulo");
+    expect(corpo.data.fuso).toBe("America/Manaus");
     expect(corpo.data.agendas.map((a) => a.id)).toContain(JANELA);
   });
 });

@@ -34,7 +34,127 @@ Um `POST` com `Content-Type: application/json` e este corpo:
 | `occurred_at` | A hora em que o CRM montou esta entrega (o disparo da automação ou o clique em Reenviar), em ISO-8601 UTC com milissegundos. É o que o campo sempre foi. As retentativas automáticas de um mesmo disparo, segundos depois, repetem o corpo e portanto este valor. Para medir a idade da requisição, prefira o `t` de dentro do `X-Webhook-Signature` (seção 3): ele é a hora do envio de **cada tentativa** e também é coberto pela assinatura. |
 | `happened_at` | A hora em que o **fato** aconteceu (o lead foi criado, a etapa mudou…), em ISO-8601 UTC com milissegundos. É a mesma em todas as tentativas e no Reenviar, e pode ter horas ou dias de idade (uma automação adiada pela janela de envio do WhatsApp, um Reenviar clicado dias depois). Use-o para ordenar os fatos no seu sistema; nunca para recusar requisição velha. |
 | `delivery_id` | O id da entrega — o mesmo valor do cabeçalho `X-Webhook-Delivery`. |
-| `data` | Os dados do evento, com a projeção pública do lead, do contato e do compromisso quando existem. |
+| `data` | Os dados do evento, com a projeção pública do lead, do contato e do compromisso quando existem. O contato pode trazer o bloco `attribution` (seção 1.1). No negócio ganho (`lead.won`), `data.items` traz os itens da venda (comanda) ligada ao negócio, quando ela existe (seção 1.2). |
+
+### 1.1 A origem do anúncio (`contact.attribution`)
+
+Quando o contato tem origem de anúncio gravada, o `data.contact` traz um bloco
+`attribution` com uma lista **fechada** de chaves. Ele é montado dos metadados
+do próprio contato, na entrega — não existe chamada extra à API para isso:
+
+```json
+{
+  "event": "lead.created",
+  "data": {
+    "contact": {
+      "id": "contact-1",
+      "name": "Fulano da Silva",
+      "attribution": {
+        "platform": "google_ads",
+        "click_id": "GCLID-abc123",
+        "click_source": "site",
+        "ad_id": "ad-9",
+        "campaign_id": "camp-7",
+        "campaign_name": "verao-2026"
+      }
+    }
+  }
+}
+```
+
+| Campo do bloco | De onde vem (metadados do contato) | O que é |
+|---|---|---|
+| `platform` | `ad_platform` | A plataforma do anúncio (`meta_ads`, `google_ads`). |
+| `click_id` | `ad_source_id` | O clique que abriu a conversa: `ctwa_clid` no clique-pro-WhatsApp, `fbclid`/`gclid` no lead que veio por formulário. |
+| `click_source` | `ad_click_source` | Presente quando o clique foi capturado na página (`"site"`). |
+| `ad_id` | `ad_id` (ou `google_ad_id`) | O id do anúncio — a peça, não o clique. |
+| `campaign_id` | `google_campaign_id` (ou `campaign_id`) | O id da campanha, quando a captura o trouxe. |
+| `campaign_name` | `utm_campaign` (ou `campaign_name`) | O texto de campanha que veio no link/captura. |
+
+Regras que o receptor pode contar:
+
+- **Só vem quando o contato tem origem.** Contato sem clique, ou com metadados
+  que não têm nenhuma das chaves acima, sai **sem** `attribution` — o `contact`
+  é exatamente o de antes.
+- **Cada chave só aparece se existir.** Um contato que só tem `ad_platform`
+  recebe `attribution` com `platform` e mais nada; nenhum campo é inventado nem
+  preenchido com `null`.
+- **O jsonb cru nunca sai.** `fbc`, `fbp`, `ad_raw` (o payload inteiro do
+  transporte) e ids internos da organização ficam fora do envelope. O bloco é
+  uma lista fechada de chaves, e chave nova só entra em versão nova do CRM.
+- **Aqui só há ids e o texto da campanha.** O `campaign_name` é o que o link
+  carrega, não o nome oficial. Para os nomes de campanha, conjunto e anúncio —
+  e para o dado bruto do contato — use as duas rotas da API, com um token de
+  Admin › Configurações › Tokens de API (`/app/settings/api-tokens`):
+  - `GET /api/v1/contacts/{id}` — o contato, incluindo `source_metadata`;
+  - `GET /api/v1/contacts/{id}/hierarquia-do-anuncio` — os nomes oficiais de
+    campanha, conjunto e anúncio do contato.
+
+### 1.2 Os itens do negócio ganho (`data.items`)
+
+Quando o evento é `lead.won` (gatilho **"Quando um negócio for ganho"**) e o
+negócio tem uma **venda (comanda) ligada** a ele, o `data` traz os itens dessa
+venda em `data.items`:
+
+```json
+{
+  "event": "lead.won",
+  "data": {
+    "lead_id": "lead-1",
+    "value_cents": 6000,
+    "lead": { "id": "lead-1", "title": "Pedido 128", "status": "won", "value_cents": 6000 },
+    "contact": { "id": "contact-1", "name": "Fulano da Silva" },
+    "items": [
+      {
+        "id": "item-1",
+        "description": "Pizza margherita",
+        "quantity": 2,
+        "unit_price_cents": 2600,
+        "discount_cents": 0,
+        "total_cents": 5200
+      },
+      {
+        "id": "item-2",
+        "description": "Refrigerante lata",
+        "quantity": 1,
+        "unit_price_cents": 800,
+        "discount_cents": 0,
+        "total_cents": 800
+      }
+    ]
+  }
+}
+```
+
+De onde vêm e o que pode ser contado:
+
+- **A lista é a da venda ligada ao negócio.** O vínculo mora em
+  `crm_lead_links` (`target_kind = 'order'`, `link_kind = 'comanda_no_ganho'`)
+  — o mesmo que o ganho grava ao abrir a comanda. Os itens são as linhas de
+  `sale_items` dessa venda, na ordem em que foram lançados.
+- **Cada item traz uma lista fechada de campos:** `id`, `description`,
+  `quantity`, `unit_price_cents`, `discount_cents` e `total_cents`. Valores em
+  centavos, inteiros. Ids internos da organização, da venda, do atendente e o
+  percentual de comissão **nunca** saem.
+- **Sem venda, sem item ou sem a leitura, a chave `items` não nasce.** O `data`
+  fica exatamente como antes; o receptor não deve contar com a chave vazia nem
+  com `null`. Trate `Array.isArray(data.items) && data.items.length > 0`.
+- **Hoje `items` só chega no Reenviar (ou num negócio ganho de novo).** O único
+  caminho que liga uma venda ao negócio é a comanda aberta no próprio ganho, e
+  o consumidor que a abre (`comanda_no_ganho`) roda depois das automações do
+  mesmo evento. Na primeira entrega do `lead.won` a venda ainda não existe e a
+  chave `items` não vem. Clique em **Reenviar** depois que a comanda existir
+  para receber o corpo com os itens — o Reenviar remonta o corpo com os dados
+  de agora (seção 4), com o mesmo `X-Webhook-Delivery`.
+- **Pré-requisito:** a comanda do ganho só nasce com o módulo financeiro
+  instalado e a opção **"Abrir comanda ao ganhar um negócio neste funil"**
+  ligada no funil. Sem os dois não há venda ligada, e `items` não vem nem no
+  Reenviar.
+- **A comanda do ganho traz um item só**, com a descrição "Negócio · Funil"
+  (o nome que o funil dá ao negócio e o nome do funil), quantidade 1 e o valor
+  do negócio. Para o pedido sair sozinho na primeira entrega faltam duas coisas
+  que ainda não existem: a venda com itens (#4860) e ela existir antes de a
+  automação disparar.
 
 ## 2. Os cabeçalhos
 
@@ -244,3 +364,75 @@ Para migrar:
 3. Passe a deduplicar pelo `X-Webhook-Delivery`.
 4. Pare de ler o `X-Deskcomm-Signature`. Quando ele for removido, as notas da
    versão avisam com antecedência.
+
+## 9. Receita (ainda não funciona sozinha): imprimir o negócio ganho na cozinha
+
+> **Leia antes de montar.** Hoje o pedido **não** sai sozinho na cozinha. Na
+> primeira entrega do `lead.won` a chave `items` não vem; ela chega quando
+> alguém clica em **Reenviar**, e traz um item só, "Negócio · Funil", com o
+> valor do negócio (seção 1.2). Para o pedido sair sozinho faltam duas coisas
+> que ainda não existem: a venda com itens (#4860) e ela existir antes de a
+> automação disparar. O que segue é o desenho do receptor, que já vale para o
+> formato de `data.items`.
+
+O caso de uso que motivou `data.items` (#5726): um restaurante quer o pedido
+confirmado saindo sozinho na impressora da cozinha. **Nada de impressão mora no
+CRM** — o CRM só avisa; quem fala com a térmica é um programa local do próprio
+restaurante, na rede dele.
+
+1. No CRM, crie uma automação com o gatilho **Quando um negócio for ganho**
+   (`lead.won`), ação **Avisar outro sistema (webhook)** apontando para um
+   endereço público com `https` que chegue ao programa local (ex.:
+   `https://cozinha.example.com/imprimir`, por um túnel ou proxy até a máquina
+   do restaurante) e um segredo longo. O envio recusa endereço de rede local
+   (como `192.168.x.x`) e `http` sem `s`. A automação é opt-in por funil/regra:
+   quem não liga não recebe nada.
+2. O programa local confere a assinatura como nas seções 3, 5 ou 6 — **antes**
+   de olhar o corpo — e recusa o que não veio do CRM.
+3. Deduplica pelo `X-Webhook-Delivery`: retentativa (seções 4) e Reenviar
+   chegam com o mesmo id. Guarde os ids já impressos pelo menos durante a
+   janela de retentativa.
+4. Responda `200` rápido (o CRM espera até 10 s e ainda tenta mais duas vezes)
+   e imprima fora do ciclo da requisição; responder só depois de imprimir faz
+   a retentativa reimprimir o pedido se a térmica estiver lenta.
+5. Imprima `data.items` (`quantity` × `description`, e o total se quiser) e use
+   `data.lead.title` ou `data.lead_id` como número/identificação do pedido. A
+   via da cozinha não precisa de preço unitário; a do caixa pode usar
+   `total_cents`.
+6. Na primeira entrega `items` não vem; ele chega quando alguém clicar em
+   **Reenviar** (seção 1.2). Sem `items`, não imprima e não marque a entrega
+   como impressa: o Reenviar chega com o mesmo `X-Webhook-Delivery`, e quem já
+   tivesse guardado o id descartaria justamente a entrega que traz os itens.
+
+Esboço do programa local com o `verificarWebhook` da seção 5:
+
+```js
+import express from "express";
+
+const app = express();
+const jaImpressos = new Set();
+
+app.post("/imprimir", express.raw({ type: "application/json" }), (req, res) => {
+  if (!verificarWebhook({ segredo: process.env.SEGREDO, cabecalhos: req.headers, corpoCru: req.body })) {
+    return res.sendStatus(401);
+  }
+  const evento = JSON.parse(req.body.toString("utf8"));
+  const entrega = req.headers["x-webhook-delivery"];
+  if (evento.event !== "lead.won") return res.sendStatus(204);
+  if (jaImpressos.has(entrega)) return res.sendStatus(200);
+
+  res.sendStatus(200); // responde antes de imprimir; o CRM não espera a térmica
+  const itens = Array.isArray(evento.data?.items) ? evento.data.items : [];
+  if (itens.length === 0) return;
+  jaImpressos.add(entrega);
+
+  const linhas = [
+    `PEDIDO ${evento.data.lead?.title ?? evento.data.lead_id}`,
+    ...itens.map((item) => `${item.quantity}x ${item.description}`),
+  ];
+  imprimirNaTermica(linhas.join("\n")); // o driver/ESC-POS da sua impressora
+});
+```
+
+O `imprimirNaTermica` é seu: `lp -d cozinha`, o spooler do sistema, ou uma
+biblioteca ESC/POS — o guia não prescreve impressora nem formato de papel.

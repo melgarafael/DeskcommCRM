@@ -12,6 +12,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { test } from "./helpers/test";
+import { abrirConfiguracoesAvancadas } from "./helpers/editor-do-agente";
 
 import { admin, captura, creds, expect, registra, type Creds } from "./qa-l12-comum";
 import { generateTotp, msUntilNextTotpWindow } from "./utils/totp";
@@ -92,6 +93,8 @@ test.describe("Lote 12 — #942 a capacidade na tela do agente", () => {
     await loginComTotp(page, c.users.admin!.email, c.password);
     await page.goto(`/app/ai/agents/${agenteId}`);
     await page.waitForLoadState("networkidle").catch(() => {});
+    // Agente sem ajuste avançado abre no modo simples (doc 434); o campo medido é do avançado.
+    await abrirConfiguracoesAvancadas(page);
 
     const secao = page.getByText("O que o agente pode fazer");
     await expect(secao).toBeVisible({ timeout: 60_000 });

@@ -10,6 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { InputAction } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
 import { guardrailItemSchema, type GuardrailItem, type GuardrailKind } from "@/lib/ai/guardrails-schema";
 import { useT } from "@/hooks/i18n/useT";
@@ -21,11 +22,11 @@ interface Props {
 }
 
 const KIND_LABELS: Record<GuardrailKind, string> = {
-  regex_output_block: "Regex output block",
-  rag_must_hit: "RAG must hit",
-  regex_input_block: "Regex input block",
+  regex_output_block: "Bloqueio de saída por regex",
+  rag_must_hit: "Precisa achar no RAG",
+  regex_input_block: "Bloqueio de entrada por regex",
   window_check: "Janela horária",
-  contact_flag: "Contact flag",
+  contact_flag: "Marca do contato",
 };
 
 function defaultForKind(kind: GuardrailKind, t: (texto: string) => string = (texto) => texto): GuardrailItem {
@@ -83,15 +84,26 @@ export function GuardrailsEditor({ value, onChange, disabled }: Props) {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-end gap-2">
-        <div className="flex-1 space-y-1">
-          <Label className="text-xs">{t("Tipo do novo guardrail")}</Label>
+      {/* O botão desce para baixo do seletor abaixo de `sm`, então nada vaza da
+          tela a 375 px (#5221); de `sm` em diante ele fica na linha do seletor,
+          com o mesmo topo e a mesma altura (`InputAction`). */}
+      <InputAction
+        id="guardrail-tipo-novo"
+        label={t("Tipo do novo guardrail")}
+        labelClassName="text-xs"
+        action={
+          <Button type="button" onClick={add} disabled={disabled} className="shrink-0">
+            {t("Adicionar guardrail")}
+          </Button>
+        }
+      >
+        {({ id }) => (
           <Select
             value={pendingKind}
             onValueChange={(v) => setPendingKind(v as GuardrailKind)}
             disabled={disabled}
           >
-            <SelectTrigger>
+            <SelectTrigger id={id}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -102,11 +114,8 @@ export function GuardrailsEditor({ value, onChange, disabled }: Props) {
               ))}
             </SelectContent>
           </Select>
-        </div>
-        <Button type="button" onClick={add} disabled={disabled}>
-          {t("Adicionar guardrail")}
-        </Button>
-      </div>
+        )}
+      </InputAction>
 
       {value.length === 0 ? (
         <p className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
@@ -176,7 +185,7 @@ function GuardrailFields({
     return (
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         <div className="space-y-1 md:col-span-2">
-          <Label className="text-xs">Pattern (regex)</Label>
+          <Label className="text-xs">{t("Padrão (regex)")}</Label>
           <Input
             value={item.pattern}
             onChange={(e) => onPatch({ pattern: e.target.value } as Partial<GuardrailItem>)}
@@ -185,7 +194,7 @@ function GuardrailFields({
           />
         </div>
         <div className="space-y-1">
-          <Label className="text-xs">Flags</Label>
+          <Label className="text-xs">{t("Opções da regex")}</Label>
           <Input
             value={item.flags ?? "i"}
             onChange={(e) => onPatch({ flags: e.target.value } as Partial<GuardrailItem>)}
@@ -251,7 +260,7 @@ function GuardrailFields({
           />
         </div>
         <div className="space-y-1 md:col-span-2">
-          <Label className="text-xs">Timezone</Label>
+          <Label className="text-xs">{t("Fuso horário")}</Label>
           <Input
             value={item.timezone ?? "America/Sao_Paulo"}
             onChange={(e) => onPatch({ timezone: e.target.value } as Partial<GuardrailItem>)}
