@@ -7,6 +7,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
 import { openSharedContactConversation } from "@/lib/messaging/open-shared-contact-conversation";
 import { audit } from "@/lib/audit";
 import { registrarTrocaDeComando } from "@/lib/inbox/atividade-de-comando";
+import { modoDeVisibilidade } from "@/lib/contacts/conversa-do-criador";
 
 import { POST } from "./route";
 
@@ -90,12 +91,16 @@ const mResolve = vi.mocked(resolveAuthDual);
 const mTeto = vi.mocked(tetoDeEscritaDoToken);
 const mSuporte = vi.mocked(requireSupportWrite);
 const mAbrir = vi.mocked(openSharedContactConversation);
+const mModo = vi.mocked(modoDeVisibilidade);
 
 beforeEach(() => {
   vi.clearAllMocks();
   mSuporte.mockResolvedValue(null);
   mTeto.mockResolvedValue(null);
   mAbrir.mockResolvedValue({ conversation_id: CONV, contact_id: CONTATO });
+  // O caso do #3479: Atendente em "Só os seus". Os casos sem a restrição estão
+  // no bloco "abrir não cala a IA", mais abaixo.
+  mModo.mockResolvedValue("own");
 });
 
 vi.mock("@/lib/api/auth-dual", () => ({
@@ -106,6 +111,10 @@ vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 vi.mock("@/lib/inbox/atividade-de-comando", () => ({ registrarTrocaDeComando: vi.fn(async () => undefined) }));
+vi.mock("@/lib/contacts/conversa-do-criador", async (original) => ({
+  ...(await original<typeof import("@/lib/contacts/conversa-do-criador")>()),
+  modoDeVisibilidade: vi.fn(),
+}));
 vi.mock("@/lib/messaging/open-shared-contact-conversation", () => ({
   openSharedContactConversation: vi.fn(),
 }));
@@ -214,4 +223,39 @@ it("número sem conta volta como 422 com motivo legível, sem assumir conversa",
   expect(response.status).toBe(422);
   expect(await response.json()).toMatchObject({ error: { code: "numero_sem_whatsapp", message: "Este número não tem WhatsApp." } });
   expect(rpcs).toHaveLength(0);
+});
+
+describe("abrir a conversa NÃO assume quando a visibilidade não pede (a IA não é calada)", () => {
+  it("⭐ modo padrão (sem `visibility_mode`): abre sem assumir", async () => {
+    const { cliente, rpcs } = clienteFake({ data: [CONVERSA_DA_ORG], error: null });
+    mResolve.mockResolvedValue(authzDeSessao(cliente));
+    mModo.mockResolvedValue(undefined);
+
+    const res = await POST(requisicao());
+    expect(res.status).toBe(200);
+    expect(rpcs).toHaveLength(0);
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it.each(["all", "own_and_unassigned", "own_and_sector"] as const)(
+    "modo %s: o Atendente já enxerga a conversa sem dono, então não assume",
+    async (modo) => {
+      const { cliente, rpcs } = clienteFake({ data: [CONVERSA_DA_ORG], error: null });
+      mResolve.mockResolvedValue(authzDeSessao(cliente));
+      mModo.mockResolvedValue(modo);
+
+      await POST(requisicao());
+      expect(rpcs).toHaveLength(0);
+    },
+  );
+
+  it("gestor/admin em 'own' não assume: ele enxerga tudo", async () => {
+    const { cliente, rpcs } = clienteFake({ data: [CONVERSA_DA_ORG], error: null });
+    const authz = authzDeSessao(cliente);
+    mResolve.mockResolvedValue({ ...authz, actor: { ...authz.actor, role: "admin" as never } });
+
+    await POST(requisicao());
+    expect(rpcs).toHaveLength(0);
+    expect(mModo).not.toHaveBeenCalled();
+  });
 });

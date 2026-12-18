@@ -20,6 +20,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { assumirConversaComEfeitos } from "@/lib/inbox/assumir-conversa";
+import { donoDaConversaDoCadastro, modoDeVisibilidade } from "@/lib/contacts/conversa-do-criador";
 
 export const dynamic = "force-dynamic";
 
@@ -130,7 +131,20 @@ export async function POST(req: NextRequest): Promise<Response> {
     // #3479: a conversa que o clique abriu nasce de quem clicou. Sem isto, em
     // "Só os seus" o Atendente abre uma conversa que ele não enxerga (dona:
     // ninguém) — ver o bloco de `assumirConversaSeLivre`.
-    if (authz.via === "session" && authz.actor.type === "user") {
+    //
+    // SÓ ONDE A VISIBILIDADE PEDE (a mesma régua do cadastro de contato,
+    // `donoDaConversaDoCadastro`): Atendente (`agent`) em "Só os seus". Fora
+    // disso a conversa sem dono já aparece para quem abriu, e assumir só
+    // CALAVA a IA: `fn_conversation_assign` grava `assignee_kind='user'` e
+    // `bot_silenced_until=infinity`. Medido na Macro (18/12): olhar o card de
+    // um lead pelo funil, minutos antes do disparo da campanha, fez a conversa
+    // nascer assumida e a resposta do lead ao modelo ficou sem ninguém.
+    if (
+      authz.via === "session" &&
+      authz.actor.type === "user" &&
+      authz.actor.role === "agent" &&
+      donoDaConversaDoCadastro(authz.actor, await modoDeVisibilidade(authz.organizationId, requestId))
+    ) {
       await assumirConversaSeLivre({
         supabase: authz.supabase,
         organizationId: authz.organizationId,
