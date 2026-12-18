@@ -8,7 +8,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ArquivoDeNovidades } from "@/lib/novidades/tipos";
 
-import { chaveDasNovidadesVistas, NovidadesModal } from "./NovidadesModal";
+import {
+  __zerarRegistroDasNovidadesParaTeste,
+  chaveDasNovidadesVistas,
+  NovidadesModal,
+} from "./NovidadesModal";
 
 const estado = vi.hoisted(() => ({
   user: { id: "user-1", is_platform_admin: false, support: null as unknown },
@@ -60,7 +64,12 @@ const ARQUIVO: ArquivoDeNovidades = {
 
 function montar(props: Partial<React.ComponentProps<typeof NovidadesModal>> = {}) {
   return render(
-    <NovidadesModal arquivo={ARQUIVO} versaoInstalada="1.5.0" cadastroDeMfaPendente={false} {...props} />,
+    <NovidadesModal
+      arquivo={ARQUIVO}
+      versaoInstalada="1.5.0"
+      cadastroDeMfaPendente={false}
+      {...props}
+    />,
   );
 }
 
@@ -70,6 +79,7 @@ beforeEach(() => {
     toFake: ["Date", "setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"],
   });
   window.localStorage.clear();
+  __zerarRegistroDasNovidadesParaTeste();
   estado.user = { id: "user-1", is_platform_admin: false, support: null };
   estado.activeOrg = { orgId: "org-1", name: "Loja", role: "viewer" };
   estado.idioma = "pt-BR";
@@ -89,6 +99,16 @@ describe("modal de novidades — armazenamento", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("a prova de gravação usa chave própria e nunca regrava a chave real durante a leitura", () => {
+    window.localStorage.setItem(CHAVE, "1.5.0");
+    const gravar = vi.spyOn(Storage.prototype, "setItem");
+    const apagar = vi.spyOn(Storage.prototype, "removeItem");
+    montar();
+    expect(gravar.mock.calls.map(([k]) => k)).toEqual(["novidades-teste-de-gravacao"]);
+    expect(apagar.mock.calls.map(([k]) => k)).toEqual(["novidades-teste-de-gravacao"]);
+    expect(window.localStorage.getItem(CHAVE)).toBe("1.5.0");
+  });
+
   it("localStorage que lê mas não grava: não abre (sem como lembrar, não insiste)", async () => {
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new DOMException("cota", "QuotaExceededError");
@@ -100,12 +120,15 @@ describe("modal de novidades — armazenamento", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it.each(["lixo", "", "1.5", "undefined", "{}"])("registro ilegível (%j) vale como quem nunca viu e é regravado limpo", (cru) => {
-    window.localStorage.setItem(CHAVE, cru);
-    montar();
-    expect(screen.getByRole("dialog")).toBeTruthy();
-    expect(window.localStorage.getItem(CHAVE)).toBe("1.5.0");
-  });
+  it.each(["lixo", "", "1.5", "undefined", "{}"])(
+    "registro ilegível (%j) vale como quem nunca viu e é regravado limpo",
+    (cru) => {
+      window.localStorage.setItem(CHAVE, cru);
+      montar();
+      expect(screen.getByRole("dialog")).toBeTruthy();
+      expect(window.localStorage.getItem(CHAVE)).toBe("1.5.0");
+    },
+  );
 
   it("registro de versão MAIOR que a instalada (downgrade): não abre e não regrava", () => {
     window.localStorage.setItem(CHAVE, "9.9.9");
@@ -178,9 +201,13 @@ describe("modal de novidades — o que aparece na tela", () => {
     const { rerender, unmount } = montar();
     fireEvent.click(screen.getByText("Entendi"));
     expect(screen.queryByRole("dialog")).toBeNull();
-    rerender(<NovidadesModal arquivo={ARQUIVO} versaoInstalada="1.5.0" cadastroDeMfaPendente={false} />);
+    rerender(
+      <NovidadesModal arquivo={ARQUIVO} versaoInstalada="1.5.0" cadastroDeMfaPendente={false} />,
+    );
     expect(screen.queryByRole("dialog")).toBeNull();
     unmount();
+    // Recarregar o documento zera o módulo; o registro é zerado como ele.
+    __zerarRegistroDasNovidadesParaTeste();
     montar();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -188,7 +215,9 @@ describe("modal de novidades — o que aparece na tela", () => {
   it("mudar o idioma depois de aberto não refaz a conta nem fecha o modal", () => {
     const { rerender } = montar();
     estado.idioma = "es";
-    rerender(<NovidadesModal arquivo={ARQUIVO} versaoInstalada="1.5.0" cadastroDeMfaPendente={false} />);
+    rerender(
+      <NovidadesModal arquivo={ARQUIVO} versaoInstalada="1.5.0" cadastroDeMfaPendente={false} />,
+    );
     expect(screen.getByRole("dialog")).toBeTruthy();
   });
 });
@@ -196,7 +225,9 @@ describe("modal de novidades — o que aparece na tela", () => {
 describe("modal de novidades — a trava de MFA", () => {
   it("montada em true e re-renderizada em false: segue sem abrir, mesmo depois de esperar", async () => {
     const { rerender } = montar({ cadastroDeMfaPendente: true });
-    rerender(<NovidadesModal arquivo={ARQUIVO} versaoInstalada="1.5.0" cadastroDeMfaPendente={false} />);
+    rerender(
+      <NovidadesModal arquivo={ARQUIVO} versaoInstalada="1.5.0" cadastroDeMfaPendente={false} />,
+    );
     await act(async () => {
       await Promise.resolve();
     });
@@ -206,7 +237,9 @@ describe("modal de novidades — a trava de MFA", () => {
 
   it("montada em false e re-renderizada em true: o modal já aberto não some por isso", () => {
     const { rerender } = montar({ cadastroDeMfaPendente: false });
-    rerender(<NovidadesModal arquivo={ARQUIVO} versaoInstalada="1.5.0" cadastroDeMfaPendente={true} />);
+    rerender(
+      <NovidadesModal arquivo={ARQUIVO} versaoInstalada="1.5.0" cadastroDeMfaPendente={true} />,
+    );
     expect(screen.getByRole("dialog")).toBeTruthy();
   });
 });

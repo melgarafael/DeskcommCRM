@@ -17,7 +17,12 @@ import type { ArquivoDeNovidades } from "@/lib/novidades/tipos";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
-import { chaveDasNovidadesVistas, NovidadesModal, TETO_DA_ESPERA_MS } from "./NovidadesModal";
+import {
+  __zerarRegistroDasNovidadesParaTeste,
+  chaveDasNovidadesVistas,
+  NovidadesModal,
+  TETO_DA_ESPERA_MS,
+} from "./NovidadesModal";
 
 const sessao = vi.hoisted(() => ({
   user: { id: "user-1", is_platform_admin: false, support: null as unknown },
@@ -80,6 +85,7 @@ beforeEach(() => {
     toFake: ["Date", "setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"],
   });
   window.localStorage.clear();
+  __zerarRegistroDasNovidadesParaTeste();
   sessao.user = { id: "user-1", is_platform_admin: false, support: null };
   sessao.activeOrg = { orgId: "org-1", name: "Loja", role: "viewer" };
 });
@@ -133,6 +139,8 @@ describe("o modal de novidades", () => {
     // Nenhum clique: a pessoa seguiu por um link, ou recarregou a página.
     expect(window.localStorage.getItem(CHAVE)).toBe("1.5.0");
     primeira.unmount();
+    // Recarregar o documento zera o módulo; o registro é zerado como ele.
+    __zerarRegistroDasNovidadesParaTeste();
 
     montar();
     expect(screen.queryByRole("dialog")).toBeNull();

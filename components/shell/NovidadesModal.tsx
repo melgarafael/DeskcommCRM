@@ -22,6 +22,9 @@ import type { ArquivoDeNovidades } from "@/lib/novidades/tipos";
 /** A chave do "já vi": uma por pessoa, porque o navegador pode ser de mais de uma. */
 export const chaveDasNovidadesVistas = (userId: string): string => `novidades-vistas:${userId}`;
 
+/** Chave descartável: só prova, uma vez por carga, que o armazenamento aceita gravação. */
+const CHAVE_DO_TESTE_DE_GRAVACAO = "novidades-teste-de-gravacao";
+
 /** Quanto o modal espera por uma tela livre; depois disso desiste nesta carga de página. */
 export const TETO_DA_ESPERA_MS = 30_000;
 
@@ -91,9 +94,10 @@ class CargaDaPagina {
     const chave = chaveDasNovidadesVistas(this.userId);
     try {
       const vista = window.localStorage.getItem(chave);
-      // Prova que dá para gravar (a gravação de verdade vem ao abrir) sem mudar o valor guardado.
-      window.localStorage.setItem(chave, vista ?? "");
-      if (vista === null) window.localStorage.removeItem(chave);
+      // Prova que dá para gravar (a gravação de verdade vem ao abrir) numa chave
+      // só de teste, sem tocar o "já vi" guardado.
+      window.localStorage.setItem(CHAVE_DO_TESTE_DE_GRAVACAO, "1");
+      window.localStorage.removeItem(CHAVE_DO_TESTE_DE_GRAVACAO);
       return { estado: "pronta", vista, agora: new Date() };
     } catch {
       return SEM_ARMAZENAMENTO;
@@ -103,6 +107,24 @@ class CargaDaPagina {
   // Funções de seta: o React as recebe soltas, sem `this`.
   getSnapshot = (): Carga => (this.memo ??= this.ler());
   getServerSnapshot = (): Carga => PENDENTE;
+}
+
+/**
+ * Registro no escopo do módulo: recarregar o documento zera o módulo, então o
+ * registro dura exatamente uma carga de página, que é a vida da decisão. Quem
+ * obtém um store só cria e guarda o objeto (nada do navegador é lido aqui); as
+ * leituras ficam em `getSnapshot` e `subscribe`, que rodam só no cliente.
+ */
+const cargasPorPessoa = new Map<string, CargaDaPagina>();
+
+function cargaDaPagina(userId: string, habilitada: boolean): CargaDaPagina {
+  let carga = cargasPorPessoa.get(userId);
+  if (!carga) {
+    // `habilitada` vale como estava na primeira renderização: a decisão é uma por carga.
+    carga = new CargaDaPagina(userId, habilitada);
+    cargasPorPessoa.set(userId, carga);
+  }
+  return carga;
 }
 
 type Ocupacao = "ocupada" | "liberada" | "desistiu";
@@ -125,6 +147,12 @@ class EsperaPorTelaLivre {
   private liberada = false;
   private desistiu = false;
   private limite: number | null = null;
+
+  reiniciar(): void {
+    this.liberada = false;
+    this.desistiu = false;
+    this.limite = null;
+  }
 
   private avaliar(): void {
     if (!this.liberada && !this.desistiu && !haDialogoModalAberto()) this.liberada = true;
@@ -179,6 +207,14 @@ class EsperaPorTelaLivre {
   };
 }
 
+const espera = new EsperaPorTelaLivre();
+
+/** Só para teste: esquece o que a carga de página decidiu, como um recarregamento faria. */
+export function __zerarRegistroDasNovidadesParaTeste(): void {
+  cargasPorPessoa.clear();
+  espera.reiniciar();
+}
+
 /** Clique simples: sem ctrl, meta, shift ou alt, e só o botão principal. */
 const cliqueSemModificador = (e: React.MouseEvent): boolean =>
   e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey;
@@ -222,10 +258,7 @@ export function NovidadesModal({
   const { user, activeOrg } = useAuth();
   const [mfaPendente] = useState(() => cadastroDeMfaPendente);
   const [fechou, setFechou] = useState(false);
-  const [{ carga, espera }] = useState(() => ({
-    carga: new CargaDaPagina(user.id, !cadastroDeMfaPendente && !user.support),
-    espera: new EsperaPorTelaLivre(),
-  }));
+  const carga = cargaDaPagina(user.id, !cadastroDeMfaPendente && !user.support);
 
   const leitura = useSyncExternalStore(nuncaMuda, carga.getSnapshot, carga.getServerSnapshot);
 
