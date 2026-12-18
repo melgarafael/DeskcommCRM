@@ -650,6 +650,21 @@ export const listConversationsQuerySchema = z.object({
     })
     .optional(),
   /**
+   * ONDE a busca casa (#6569). Só vale junto com `search`.
+   *
+   *   `contato`  — só as conversas cujo CONTATO casou (nome, nome da agenda,
+   *                telefone principal ou extra), pela `fn_contatos_da_busca`.
+   *   `mensagem` — só as que casaram pelo TEXTO (última mensagem ou corpo de
+   *                qualquer mensagem) e cujo contato NÃO casou: as duas
+   *                respostas não se repetem.
+   *
+   * Ausente = as três de uma vez, numa lista só — o comportamento de antes,
+   * para quem chama a API. A Inbox pede as duas separadas para mostrar o
+   * contato primeiro: misturadas, a conversa em que alguém CITOU o nome vinha
+   * acima da conversa da própria pessoa.
+   */
+  busca_em: z.enum(["contato", "mensagem"]).optional(),
+  /**
    * Só as conversas DESTE contato — e o filtro é do BANCO, não da página (#2184).
    *
    * `crm_list_conversations` vinha filtrando o contato em memória, sobre a
