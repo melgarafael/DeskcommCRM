@@ -615,11 +615,14 @@ describe("compra aprovada do Hotmart (#4901)", () => {
       "o telefone do bloco `data.buyer` não chegou à busca de contato",
     ).toBeDefined();
 
-    // O dado da compra entra no card que já existe — e o nome do comprador
-    // atualiza o título, como no reenvio (#2316).
+    // O dado da compra entra no card que já existe — e o TÍTULO que a equipe
+    // deu ao card da conversa fica: o nome do comprador não o substitui.
     expect(h.atualizarLead.mock.calls[0]?.[2]).toBe(CARD_DA_CONVERSA);
+    expect(
+      (h.atualizarLead.mock.calls[0]?.[3] as Record<string, unknown>).title,
+      "a compra aprovada trocou o título do card reaproveitado pelo nome do comprador",
+    ).toBeUndefined();
     expect(h.atualizarLead.mock.calls[0]?.[3]).toEqual({
-      title: "Comprador De Teste",
       custom_fields: {
         hotmart_event: "PURCHASE_APPROVED",
         hotmart_transaction: "HP00000000000001",
@@ -746,6 +749,28 @@ describe("compra aprovada do Hotmart (#4901)", () => {
       outcome: "recusado",
       rejectReason: "hotmart_evento_sem_card",
     });
+  });
+
+  it("⭐ PURCHASE_COMPLETE da transação já carimbada no card reaproveitado: o título que a equipe deu fica", async () => {
+    m.fonte = { ...FONTE, update_existing_lead_on_capture: true, default_stage_id: "stage-1" };
+    m.porExternalId = {
+      id: "lead-da-compra",
+      contact_id: "contato-1",
+      title: "Curso da Joana",
+      custom_fields: { hotmart_event: "PURCHASE_APPROVED", hotmart_status: "APPROVED" },
+      pipeline_id: "pipe-1",
+      stage_id: "stage-2",
+      source: "webhook",
+      webhook_source_id: "fonte-1",
+      external_id: "hotmart:HP00000000000001",
+    };
+
+    const res = await enviar(eventoDoHotmart("PURCHASE_COMPLETE", "COMPLETE"));
+
+    expect(res.status).toBe(200);
+    const patch = h.atualizarLead.mock.calls[0]?.[3] as Record<string, unknown>;
+    expect(patch.title, "o reenvio da compra trocou o título do card pelo nome do comprador").toBeUndefined();
+    expect(patch.custom_fields).toMatchObject({ hotmart_event: "PURCHASE_COMPLETE" });
   });
 
   it("PURCHASE_COMPLETE continua movendo o card, como a compra aprovada", async () => {

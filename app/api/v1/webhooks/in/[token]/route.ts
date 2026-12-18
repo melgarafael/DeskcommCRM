@@ -792,9 +792,11 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     // O título vem do nome só nos caminhos que usam o mapeador genérico (RD
     // Station e Elementor também): o Respondi tem formato próprio de título,
     // e compará-lo com o nome de hoje faria TODO retry do Respondi virar
-    // "atualizado".
+    // "atualizado". Nem o Hotmart, em evento NENHUM: o card que a transação
+    // alcança pode ser o da conversa, adotado com o título que a equipe deu, e
+    // o nome do comprador não o substitui (lote O da triagem do #4906).
     const tituloMudou =
-      !respondiMapped && !hotmartSoAtualiza && !!mapped.name && mapped.name !== lead.title;
+      !respondiMapped && !hotmartMapped && !!mapped.name && mapped.name !== lead.title;
     const etapaAlvo = hotmartSoAtualiza
       ? null
       : await etapaAlvoDoEnvio(
@@ -1411,8 +1413,11 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     // O título segue a régua da opção irmã: escrito só quando o nome do envio
     // difere do que o card tem, e nunca no Respondi, que tem formato próprio
     // de título ("Empresa — Nome", `respondiLeadTitle`) — compará-lo com o nome
-    // reescreveria o título a cada envio.
-    const tituloMudou = !respondiMapped && !!mapped.name && mapped.name !== cardAberto.title;
+    // reescreveria o título a cada envio. Nem no Hotmart: o card adotado é o
+    // da conversa, e o título que a equipe deu a ele fica — a compra aprovada
+    // traz o nome do comprador, não o nome do negócio.
+    const tituloMudou =
+      !respondiMapped && !hotmartMapped && !!mapped.name && mapped.name !== cardAberto.title;
     // A etapa é a MESMA em que o card novo nasceria (`default_stage_id`), e só
     // para a FRENTE: a etapa da fonte é fixa e chega em todo envio, e um card
     // que a equipe já levou adiante não pode voltar para o começo do funil.
