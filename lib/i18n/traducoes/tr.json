@@ -8504,7 +8504,7 @@
   "Requer atenção": "Dikkat gerektirir",
   "Requisição": "İstek",
   "Requisição inválida. Recarregue e tente de novo.": "Geçersiz istek. Sayfayı yeniden yükleyin ve tekrar deneyin.",
-  "Resend não configurado — link copiável abaixo (DEV).": "Resend ayarlanmadı — kopyalanabilir bağlantı aşağıda (DEV).",
+  "O envio de e-mail ainda não está configurado. Copie o link abaixo e envie por outro canal. Quem administra a instalação configura o envio em Admin › E-mail.": "E-posta gönderimi henüz yapılandırılmadı. Aşağıdaki bağlantıyı kopyalayıp başka bir kanaldan gönderin. Kurulumu yöneten kişi bunu Admin › E-posta bölümünden yapılandırır.",
   "Reserva CRM": "CRM rezervasyonu",
   "Reserva acionada": "Yedek devreye girdi",
   "Reserva da IA de sempre": "Her zamanki AI'nın yedeği",

@@ -12752,7 +12752,7 @@
   "Requisição": "Requête",
   "Requisição inválida. Recarregue e tente de novo.": "Requête invalide. Rechargez et réessayez.",
   "Requisição multipart inválida.": "Requête multipart invalide.",
-  "Resend não configurado — link copiável abaixo (DEV).": "Resend non configuré : lien à copier ci-dessous (DEV).",
+  "O envio de e-mail ainda não está configurado. Copie o link abaixo e envie por outro canal. Quem administra a instalação configura o envio em Admin › E-mail.": "L'envoi d'e-mails n'est pas encore configuré. Copiez le lien ci-dessous et envoyez-le par un autre canal. La personne qui administre l'installation le configure dans Admin › E-mail.",
   "Reserva CRM": "Réservation CRM",
   "Reserva acionada": "Réserve déclenchée",
   "Reserva cancelada em {hotel}": "Réservation annulée à {hotel}",
