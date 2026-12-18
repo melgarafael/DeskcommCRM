@@ -126,3 +126,64 @@ manda, e tocar no aviso para cair na conversa.
   (TWA) sobre esta mesma PWA, numa decisão nova.
 - **O que fica de fora até nova decisão:** várias empresas por aparelho (b), offline de dados,
   app nativo.
+
+---
+
+## Adendo F5 — o app instalado se mantém em dia (2026-12-18)
+
+Contexto: com a PWA no ar (F0 a F4), a issue #6612 apontou quatro lacunas de quem deixa o
+aplicativo instalado por dias: não sabe que o servidor mudou de versão, perde os avisos quando
+o navegador troca a inscrição de push, não tem atalhos no ícone e não acha onde instalar. O
+dono manteve a decisão D4 (sem offline de dados). As decisões abaixo não mudam D1 a D6.
+
+### D7 — Aviso de versão nova por endpoint, sem recarregar sozinho
+
+`GET /api/v1/system/build` devolve `{ data: { version } }` com a `APP_VERSION` da imagem. Exige
+sessão (não é público), não abre o banco e responde `private, no-store`. O layout do app passa a
+versão ao cliente, que a **trava na primeira renderização**: o que se compara é o código que a
+aba de fato carregou, não o que o servidor entregaria agora. A faixa
+`components/app/FaixaDeVersaoNova.tsx` consulta a cada 5 minutos (com a aba à vista), ao voltar
+o foco e depois de um erro de pedaço do aplicativo (`ChunkLoadError`, com espera de 30 s entre
+consultas). Só avisa quando as duas versões são de release (`X.Y.Z`) e **diferentes**, para
+cobrir também a volta de versão. Erro, 401 e 5xx significam "sem notícia". O botão "Recarregar"
+é a única coisa que recarrega: a pessoa pode estar no meio de uma resposta, e a faixa nunca
+rouba o foco.
+
+### D8 — O service worker pode chamar a API do mesmo domínio para renovar o push
+
+O evento `pushsubscriptionchange` em `public/notify-sw.js` confere `GET /api/v1/notifications/push`
+(sem sessão ou com push desligado, para aí), obtém a inscrição nova e a envia por
+`PATCH /api/v1/notifications/push`. O servidor lê a inscrição antiga **do mesmo usuário**, herda
+a empresa e os tipos calados dela, apaga a antiga e audita `notification_prefs.changed` com
+`metadata.motivo: "renovacao"`, sem registrar endpoint nem chaves. Isso não contradiz D4: o SW
+continua sem guardar nenhum dado; só repassa ao servidor uma inscrição que o próprio navegador
+acabou de criar.
+
+### D9 — Atalhos do ícone estáticos e sem marca
+
+O manifest declara três `shortcuts` (Inbox, Agenda e Funis), com o rótulo do catálogo de
+navegação traduzido pelo idioma do aparelho (`Accept-Language`), o ícone do próprio app e
+nenhum nome de marca. São estáticos de propósito: o manifest é público e não conhece a pessoa,
+então não decide por papel nem por módulo; quem não tem acesso a uma tela cai na mesma recusa
+de quem digita o endereço. `id`, `scope` e `start_url` não mudam, para quem já instalou manter
+o mesmo app.
+
+### Alternativas recusadas (F5)
+
+| Alternativa | Por que não |
+| --- | --- |
+| **Recarregar sozinho ao detectar versão nova** | Perde o texto de uma resposta em andamento e o foco. O aviso informa; a pessoa escolhe o momento |
+| **Detectar a versão pelo próprio service worker** (byte a byte) | O SW não muda a cada versão do produto e não enxerga o código que a aba carregou. A comparação precisa ser da versão da aba com a do servidor |
+| **Versão pública em `/api/v1/health`** | Já existe, mas é endpoint de infraestrutura, aberto e sem a regra de "só com sessão". O aviso só interessa a quem está logado |
+| **Atalhos por papel ou módulo** | Exigiria manifest por usuário, e o manifest é público e cacheável pelo navegador |
+| **Faixa permanente de convite para instalar** | Insistência que cansa. A tela fica acessível pelo menu do usuário, que só oferece o item quando há ação direta |
+
+### F5 — O aplicativo instalado se mantém em dia
+
+| Fase | Nome | O que entra |
+| --- | --- | --- |
+| **F5** | Instalado e em dia | Aviso de versão nova (D7); renovação do push pelo SW (D8); atalhos no ícone (D9); tela "Instalar o aplicativo" com cópia para computador e item no menu do usuário nos estados `android-botao`, `iphone` e `iphone-outro-navegador`, que some depois de `appinstalled` |
+
+Prova: testes unitários e de rota; a renovação do push no aparelho real depende de o
+navegador disparar `pushsubscriptionchange`, o que não tem gatilho confiável em teste. Os
+atalhos só aparecem em aparelho real.
