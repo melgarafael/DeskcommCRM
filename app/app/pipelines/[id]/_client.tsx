@@ -50,6 +50,7 @@ import { DotsThree, Plus } from "@/lib/ui/icons";
 import type { LeadFilters } from "@/lib/kanban/filters";
 import { applyFilters, filtersFromParams, filtersToParams } from "@/lib/kanban/filters";
 import type { Pipeline, Stage } from "@/lib/kanban/types";
+import { camposDoFunil } from "@/lib/leads/campos-do-funil";
 import { categoriaDoMotivo } from "@/lib/leads/motivos-de-perda-do-funil";
 import { hrefDaPaginaDoNegocio } from "@/lib/leads/pagina-do-negocio";
 import { ROLE_RANK, type Role } from "@/lib/auth/types";
@@ -253,11 +254,26 @@ export function PipelinePageClient({
     const settings = data?.pipeline.settings;
     return (motivo: string) => categoriaDoMotivo(motivo, settings);
   }, [data?.pipeline.settings]);
+  /**
+   * Os campos do funil que a busca do quadro consulta (#6412, fatia 1): a
+   * definição diz o tipo do campo e os rótulos das opções; o card guarda só o
+   * valor. Lido do mesmo `settings` do funil que o payload do quadro já traz.
+   */
+  const camposDaBusca = useMemo(
+    () => camposDoFunil(data?.pipeline.settings),
+    [data?.pipeline.settings],
+  );
   // `useMemo` (#4788): um array novo a cada render (tecla da busca, clique de
   // seleção) chegava ao quadro como `leads` novo e redesenhava todos os cards.
   const filteredLeads = useMemo(
-    () => (data ? applyFilters(data.leads, filters, { categoriaDo }) : []),
-    [data, filters, categoriaDo],
+    () =>
+      data
+        ? applyFilters(data.leads, filters, {
+            categoriaDo,
+            camposDoFunil: camposDaBusca,
+          })
+        : [],
+    [data, filters, categoriaDo, camposDaBusca],
   );
   // NÃO é a conta do FilterBar: o seletor de filtro lista as três caixas
   // (`marcadoresDoCard`: negócio, contato e conversa), e esta lista, a da tag em
