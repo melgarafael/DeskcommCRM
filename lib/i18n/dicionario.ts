@@ -25464,7 +25464,10 @@ export const DICIONARIO: Traducoes = {
   "Consultar aniversariantes (somente equipe)": { es: "Consultar cumpleaños (solo el equipo)" },
   "Selecione após testar a conexão": { es: "Selecciona tras probar la conexión" },
   "Unidade salva": { es: "Sede guardada" },
-  "Profissional autorizado para marcações automáticas": { es: "Profesional autorizado para citas automáticas" },
+  "Profissional que o agente pode consultar e marcar": { es: "Profesional que el agente puede consultar y agendar" },
+  "Com um profissional escolhido, os horários livres, os dias com vaga e as listas de profissionais que a IA consulta ficam restritos a ele. Sem escolha, ela consulta todos. A equipe continua vendo todos.": {
+    es: "Con un profesional elegido, los horarios libres, los días con cupo y las listas de profesionales que consulta la IA se limitan a él. Sin elección, consulta a todos. El equipo sigue viendo a todos.",
+  },
   "Selecione a unidade e teste a conexão": { es: "Selecciona la sede y prueba la conexión" },
   "Profissional configurado": { es: "Profesional configurado" },
   "Usar Feegow como agenda principal": { es: "Usar Feegow como agenda principal" },
