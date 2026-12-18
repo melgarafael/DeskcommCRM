@@ -25420,8 +25420,8 @@ export const DICIONARIO: Traducoes = {
   "Selecione após testar a conexão": { es: "Selecciona tras probar la conexión" },
   "Unidade salva": { es: "Sede guardada" },
   "Profissional que o agente pode consultar e marcar": { es: "Profesional que el agente puede consultar y agendar" },
-  "Com um profissional escolhido, a IA só vê a agenda dele. Sem escolha, ela vê todos. A equipe continua vendo todos.": {
-    es: "Con un profesional elegido, la IA solo ve su agenda. Sin elección, ve a todos. El equipo sigue viendo a todos.",
+  "Com um profissional escolhido, os horários livres, os dias com vaga e as listas de profissionais que a IA consulta ficam restritos a ele. Sem escolha, ela consulta todos. A equipe continua vendo todos.": {
+    es: "Con un profesional elegido, los horarios libres, los días con cupo y las listas de profesionales que consulta la IA se limitan a él. Sin elección, consulta a todos. El equipo sigue viendo a todos.",
   },
   "Selecione a unidade e teste a conexão": { es: "Selecciona la sede y prueba la conexión" },
   "Profissional configurado": { es: "Profesional configurado" },
