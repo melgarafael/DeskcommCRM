@@ -178,10 +178,10 @@ test("interface por membro atualiza ao vivo, preserva formulário e convite apli
     // Convite já aceito por quem está logado não pede aceite de novo: o link vai direto ao app.
     await guest.goto(link);
     await guest.waitForURL("**/app/products");
-    // A coluna também descreve a seleção para quem só pode consultar a equipe.
+    // A coluna também descreve a seleção para quem consulta a equipe.
     await customize(page, emails[2]!, "Produtos");
     await page.getByRole("combobox", { name: `Papel de ${emails[2]}` }).click();
-    await page.getByRole("option", { name: "Gerente", exact: true }).click();
+    await page.getByRole("option", { name: "Administrador", exact: true }).click();
     await expect(page.getByText("Papel atualizado.", { exact: true })).toBeVisible();
     await other.goto("/app/team");
     await expect(other.getByRole("row").filter({ hasText: emails[2] }).getByText("Personalizada", { exact: true })).toBeVisible();
