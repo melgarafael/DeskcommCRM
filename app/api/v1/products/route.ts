@@ -19,6 +19,7 @@ import { type NextRequest } from "next/server";
 import { audit } from "@/lib/audit";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { fail, ok } from "@/lib/api/wrappers";
+import { roleAtLeast } from "@/lib/auth/types";
 import {
   FAIXA_ALEM_DO_FIM,
   filtroDaBuscaDoCatalogo,
@@ -30,7 +31,7 @@ import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { guardarFotosPorUrl } from "@/lib/catalogo/fotos-por-url";
 import { apagarDoBucket } from "@/lib/catalogo/fotos-no-bucket";
 import { capacidadesDaOrganizacao } from "@/lib/organizacao/capacidades";
-import { COLUNAS_DO_PRODUTO, produtoCreateSchema } from "@/lib/schemas/produtos";
+import { COLUNAS_DO_PRODUTO, COLUNAS_DO_PRODUTO_SEM_CUSTO, produtoCreateSchema } from "@/lib/schemas/produtos";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
 
@@ -70,10 +71,13 @@ export async function GET(req: NextRequest): Promise<Response> {
   }
 
   const supabase = authz.supabase;
+  // Custo é dado de gestão (a régua da proposta): sessão abaixo de `manager`
+  // não recebe a coluna. Token aqui já passou por `tokenRole: "admin"`.
+  const veCusto = authz.via === "token" || roleAtLeast(authz.papelDaSessao, "manager");
 
   let q = supabase
     .from("catalog_products")
-    .select(COLUNAS_DO_PRODUTO, paginado ? { count: "exact" } : undefined)
+    .select(veCusto ? COLUNAS_DO_PRODUTO : COLUNAS_DO_PRODUTO_SEM_CUSTO, paginado ? { count: "exact" } : undefined)
     .eq("organization_id", authz.organizationId);
 
   // A régua do termo (vírgula, parêntese, `%`, termo só de pontuação) mora em
