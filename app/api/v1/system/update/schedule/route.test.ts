@@ -179,6 +179,27 @@ describe("PUT — validação do corpo e do prazo", () => {
     expect((await res.json()).error.message).toMatch(/30 dias/);
   });
 
+  // As bordas na ROTA (o unitário de `recusaDoHorario` cobre o milissegundo exato). A folga de
+  // 30 s absorve o tempo entre `AGORA` e o relógio da rota.
+  it.each([
+    ["29 min 30 s (recusa)", -30_000 + 30 * 60_000, 422],
+    ["30 min 30 s (aceita)", 30_000 + 30 * 60_000, 200],
+    ["30 dias menos 30 s (aceita)", 30 * 24 * 3_600_000 - 30_000, 200],
+    ["30 dias mais 30 s (recusa)", 30 * 24 * 3_600_000 + 30_000, 422],
+    ["no passado (recusa)", -3_600_000, 422],
+  ])("borda do prazo — %s", async (_nome, deslocamentoMs, esperado) => {
+    mocks.respostas["system_update_schedules.insert"] = [{ data: ROW }];
+    const res = await put({ scheduled_at: new Date(Date.now() + deslocamentoMs).toISOString() });
+    expect(res.status).toBe(esperado);
+    if (esperado === 422) {
+      expect((await res.json()).error.code).toBe("validation_failed");
+      // Recusado ANTES de tocar no banco.
+      expect(mocks.chamadas).toHaveLength(0);
+    } else {
+      expect(mudancasNaTabela("insert")).toHaveLength(1);
+    }
+  });
+
   it("aceita o offset de fuso e grava em UTC", async () => {
     const alvo = emHoras(5);
     const comOffset = alvo.toISOString().replace("Z", "+00:00");
