@@ -82,6 +82,15 @@ type PreparoDaGuarda =
   | { ok: true; contactId: string; conversa: ConversaDoPedido | null };
 
 /**
+ * O bloqueio da guarda, nas palavras do recibo. Um ponto só, escrito como
+ * resultado de ação, para a catraca de `tests/unit/motivo-de-parada-tem-frase.test.ts`
+ * ver `guarda.reason` (ela não enxerga o que passa por `pulou(...)`).
+ */
+function recusaDaGuarda(guarda: { reason: string }): PreparoDaGuarda {
+  return { ok: false, resultado: { type: TIPO, status: "skipped", detail: { reason: guarda.reason } } };
+}
+
+/**
  * A guarda do contato + a conversa escolhida. Só o contato com
  * `social_identity` precisa ler a sessão da conversa ANTES de decidir: é nela
  * que a guarda sem telefone passa a valer (#6508). Sem `social_identity`, a
@@ -95,15 +104,15 @@ async function prepararGuardaEConversa(
   const social = typeof ficha?.social_identity === "string" && ficha.social_identity.trim() !== "";
   if (!social) {
     const guarda = checarGuardasDeContato(ctx);
-    if (!guarda.ok) return { ok: false, resultado: pulou(guarda.reason) };
+    if (!guarda.ok) return recusaDaGuarda(guarda);
     const conversa = await conversaDoContato(ctx, guarda.contact.id, numeroDaConfig(config));
     return { ok: true, contactId: guarda.contact.id, conversa };
   }
   const pre = checarGuardasDeContatoSemTelefone(ctx);
-  if (!pre.ok) return { ok: false, resultado: pulou(pre.reason) };
+  if (!pre.ok) return recusaDaGuarda(pre);
   const conversa = await conversaDoContato(ctx, pre.contact.id, numeroDaConfig(config));
   const guarda = await checarGuardasDeContatoNaSessao(ctx, conversa?.channel_session_id ?? null);
-  if (!guarda.ok) return { ok: false, resultado: pulou(guarda.reason) };
+  if (!guarda.ok) return recusaDaGuarda(guarda);
   return { ok: true, contactId: guarda.contact.id, conversa };
 }
 

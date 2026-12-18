@@ -147,11 +147,17 @@ beforeEach(() => {
 
 describe("send_whatsapp_message — guarda do contato na sessão social (#6508)", () => {
   it("contato social sem telefone em sessão social: envia pela sessão social", async () => {
-    const { admin, rpc } = bancoFalso({ provider: CHANNEL_PROVIDER_SOCIAL });
+    const { admin, rpc, idas } = bancoFalso({ provider: CHANNEL_PROVIDER_SOCIAL });
 
     const r = await executar(admin, CONTATO_SOCIAL, SESSAO_SOCIAL);
 
     expect(r).toMatchObject({ type: "send_whatsapp_message", status: "success" });
+    // A sessão que decide a guarda é lida DENTRO da organização da regra.
+    expect(idas).toContainEqual({
+      tabela: "channel_sessions",
+      operacao: "select",
+      filtros: { organization_id: ORG, id: SESSAO_SOCIAL },
+    });
     expect(sendMessageHandler).toHaveBeenCalledTimes(1);
     expect(rpc).toHaveBeenCalledWith(
       "fn_service_event_origin",
