@@ -781,6 +781,26 @@ describe("compra aprovada do Hotmart (#4901)", () => {
     expect(h.moverLead.mock.calls[0]?.[3]).toEqual({ to_stage_id: "stage-2" });
   });
 
+  it("⭐ compra aprovada SEM card aberto (Hotmart ligado direto): o card novo nasce com o nome do comprador", async () => {
+    // Ligado direto, o Hotmart não assina o envio, e a fonte não reaproveita
+    // card: a compra abre um card novo na etapa da fonte. O nome mora em
+    // `data.buyer.name`, dois níveis abaixo da raiz — sem o leitor dedicado, o
+    // card nasceria com o telefone no lugar do nome.
+    m.fonte = { ...FONTE, reuse_open_lead_on_capture: false };
+    m.cardAberto = null;
+
+    const res = await enviar(COMPRA_DO_HOTMART);
+
+    expect(res.status).toBe(200);
+    expect(h.atualizarLead).not.toHaveBeenCalled();
+    const leadInput = h.criarLead.mock.calls[0]?.[2] as Record<string, unknown>;
+    expect(leadInput.title, "o card novo da compra não recebeu o nome do comprador").toBe(
+      "Comprador De Teste",
+    );
+    expect(leadInput.external_id).toBe("hotmart:HP00000000000001");
+    expect(leadInput.custom_fields).toMatchObject({ hotmart_event: "PURCHASE_APPROVED" });
+  });
+
   it("o leitor do Hotmart não rouba a carga plana do caminho genérico", async () => {
     m.fonte = { ...FONTE, reuse_open_lead_on_capture: false };
     m.cardAberto = null;
