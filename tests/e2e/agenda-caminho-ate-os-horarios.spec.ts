@@ -128,11 +128,13 @@ test("um endereço de aba desconhecido cai na aba padrão, não numa tela vazia"
  * jornada: uma que CONTÉM esse instante e outra que não. Esse agora precisa ser
  * o MESMO aqui e na tela, que calcula o selo no navegador (`StatusBadge`).
  *
- * Com o relógio de parede o caso reprovava às 23:59 de Brasília (issue #6582):
- * a jornada "do dia inteiro" é 00:00–23:59 com fim EXCLUSIVO, e o formato HH:MM
- * não tem como escrever 24:00 — nesse minuto ela não contém o agora. O início da
- * hora nunca é 23:59, e por ficar no passado o navegador continua vendo a sessão
- * como válida. Brasília não tem horário de verão: a hora cheia em UTC é a mesma.
+ * Com o relógio de parede o caso reprovava às 23:59 de Brasília (issue #6582),
+ * e ali o defeito era do PRODUTO, não do teste: o fim de janela era exclusivo e
+ * o formato não aceitava 24:00, então quem publicava 00:00–23:59 saía do plantão
+ * às 23h59, todo dia (issue #6584, consertado no PR #6585). O relógio fixo existe
+ * para o teste não depender da hora em que roda: o início da hora é um instante
+ * conhecido, e por ficar no passado o navegador continua vendo a sessão como
+ * válida. Brasília não tem horário de verão: a hora cheia em UTC é a mesma.
  */
 test("o selo de plantão distingue de plantão, fora do horário e desligado", async ({ page }) => {
   const AGORA = new Date(Math.floor(Date.now() / 3_600_000) * 3_600_000);
