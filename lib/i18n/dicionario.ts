@@ -11605,8 +11605,8 @@ export const DICIONARIO: Traducoes = {
   },
   "está como": { es: "está como" },
   "ainda não foi para o ar.": { es: "todavía no está en línea." },
-  "Rascunho não responde mensagem, então não há o que ensaiar. O passo anterior explicou o que falta; você pode resolver depois em IA › Agentes.": {
-    es: "Un borrador no responde mensajes, así que no hay nada que ensayar. El paso anterior explicó qué falta. Puedes resolverlo después en IA › Agentes.",
+  "Rascunho não responde mensagem, então não há o que ensaiar. Você pode resolver o que falta depois, em IA › Agentes.": {
+    es: "Un borrador no responde mensajes, así que no hay nada que ensayar. Puedes resolver lo que falta después, en IA › Agentes.",
   },
   "Escreva como se fosse um cliente": { es: "Escribe como si fueras un cliente" },
   "Ele está pensando...": { es: "Está pensando..." },
