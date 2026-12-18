@@ -15896,5 +15896,8 @@
   "Hora inicial": "Start time",
   "Hora final": "End time",
   "{n} contatos em {numero}: {porDia} por dia, {dias} dia(s), a partir de {inicio}.": "{n} contacts on {numero}: {porDia} per day, {dias} day(s), starting {inicio}.",
-  "Confirmar inscrição": "Confirm enrollment"
+  "Confirmar inscrição": "Confirm enrollment",
+  "(arquivado em Funis)": "(archived in Pipelines)",
+  "Um funil marcado aqui foi excluído e impede salvar o assistente.": "A pipeline marked here was deleted and prevents saving the assistant.",
+  "Funis marcados aqui foram excluídos e impedem salvar o assistente.": "Pipelines marked here were deleted and prevent saving the assistant."
 }
