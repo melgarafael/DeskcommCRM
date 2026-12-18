@@ -97511,6 +97511,84 @@ grant  execute on function public.emit_event(text, text, uuid, jsonb, jsonb, uui
 
 notify pgrst, 'reload schema';
 
+-- ---- o titular desfaz a recusa do atendimento automatizado por um envio novo do formulário (migration 9759) ----
+-- Espelho de supabase/migrations/20261218155448_9759_titular_reconsente_pelo_formulario.sql.
+-- Cria função: fica acima da VARREDURA anon.
+-- Doc de decisão 539, opção A: a recusa do atendimento automatizado é um ato do
+-- titular, e quem a desfaz é ele, respondendo SIM à mesma pergunta num envio NOVO
+-- do formulário de captação. A equipe não tem porta para isso: a função é só do
+-- servidor (a rota de captação a chama depois de conferir a assinatura do envio).
+--
+-- A régua do envio é a da CONCESSÃO de `fn_authorize_ai_form_capture` (fonte
+-- ativa com a opção ligada e segredo, captação `criado` deste pedido há menos de
+-- 5 minutos, envio completo com versão do texto, `external_id` não vazio), mais
+-- uma: o envio chegou DEPOIS da recusa. A resposta mais nova vence; o envio que
+-- recusou não desfaz a própria recusa, nem se for processado fora de ordem.
+-- `declined_at` que não é data legível derruba a chamada inteira: a recusa fica.
+--
+-- A régua da recusa é a de `recusouAtendimentoAutomatizado`
+-- (lib/lgpd/recusa-registrada.ts): com a finalidade presente, só a concessão
+-- explícita (`granted: true`, sem `declined_at`) não é recusa.
+--
+-- O efeito é SÓ o registro: `automated_service` vira a concessão, e a recusa
+-- desfeita fica guardada em `recusa_anterior`. A trava de atendimento humano
+-- (`force_human`) e a autorização de IA não são tocadas: a conversa volta ao
+-- agente pela devolução de sempre (botão, encerramento, prazo), que deixa de
+-- encontrar a recusa. `ai_opt_out` (sempre atendimento humano) segue mandando.
+create or replace function public.fn_reconsentir_atendimento_automatizado(
+  p_organization_id uuid, p_source_id uuid, p_lead_id uuid,
+  p_contact_id uuid, p_request_id uuid
+) returns boolean
+language sql security invoker set search_path = ''
+as $function$
+  with capture as (
+        select w.received_at from public.webhook_sources s
+        join public.crm_leads l on l.organization_id = s.organization_id
+          and l.id = p_lead_id and l.contact_id = p_contact_id
+          and l.pipeline_id = s.default_pipeline_id and l.source = 'webhook'
+          and l.source_metadata ->> 'webhook_source_id' = s.id::text
+          and length(btrim(l.external_id)) > 0
+        join public.crm_pipelines p on p.id = s.default_pipeline_id
+          and p.organization_id = s.organization_id
+        join public.webhook_lead_captures w on w.organization_id = s.organization_id
+          and w.webhook_source_id = s.id and w.lead_id = l.id and w.contact_id = p_contact_id
+        where s.id = p_source_id and s.organization_id = p_organization_id
+          and s.is_active and s.kind = 'lead_capture' and s.authorize_ai_on_capture
+          and s.secret_encrypted is not null
+          and w.outcome = 'criado' and w.request_id = p_request_id
+          and w.received_at > now() - interval '5 minutes'
+          and w.fields ->> 'submission_status' = 'completed'
+          and jsonb_typeof(w.fields -> 'ai_service_consent_version') = 'string'
+          and length(trim(w.fields ->> 'ai_service_consent_version')) between 1 and 120
+          and w.fields -> 'ai_service_consent' = 'true'::jsonb
+  ), reconsented as (
+    update public.contacts c
+    set consent = jsonb_set(c.consent, '{automated_service}', jsonb_build_object(
+          'granted', true, 'granted_at', now(),
+          'source', 'formulario:' || p_source_id::text,
+          'recusa_anterior', c.consent -> 'automated_service'))
+    from capture
+    where c.id = p_contact_id and c.organization_id = p_organization_id
+      and not c.is_anonymized and c.anonymized_at is null
+      and c.is_merged_into is null and c.merged_at is null
+      and jsonb_typeof(c.consent) = 'object'
+      and coalesce(jsonb_typeof(c.consent -> 'automated_service'), 'null') <> 'null'
+      and not (
+        jsonb_typeof(c.consent -> 'automated_service') = 'object'
+        and c.consent -> 'automated_service' -> 'granted' is not distinct from 'true'::jsonb
+        and coalesce(c.consent -> 'automated_service' -> 'declined_at', 'null'::jsonb)
+              in ('null'::jsonb, 'false'::jsonb, '0'::jsonb, '""'::jsonb)
+      )
+      and capture.received_at > case
+        when jsonb_typeof(c.consent #> '{automated_service,declined_at}') = 'string'
+          then (c.consent #>> '{automated_service,declined_at}')::timestamptz
+        else '-infinity'::timestamptz end
+    returning c.id
+  ) select exists(select 1 from reconsented);
+$function$;
+revoke execute on function public.fn_reconsentir_atendimento_automatizado(uuid, uuid, uuid, uuid, uuid) from public, anon, authenticated;
+grant execute on function public.fn_reconsentir_atendimento_automatizado(uuid, uuid, uuid, uuid, uuid) to service_role;
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria

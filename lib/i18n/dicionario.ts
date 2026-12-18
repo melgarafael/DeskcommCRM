@@ -10846,8 +10846,8 @@ export const DICIONARIO: Traducoes = {
   "Este contato recusou o atendimento por IA. A edição do contato não altera essa recusa.": {
     es: "Este contacto rechazó la atención por IA. La edición del contacto no cambia ese rechazo.",
   },
-  "Este contato recusou o atendimento por IA. A conversa continua com a equipe.": {
-    es: "Este contacto rechazó la atención por IA. La conversación sigue con el equipo.",
+  "Este contato recusou o atendimento por IA. A conversa continua com a equipe. Só o cliente desfaz a recusa, aceitando o atendimento por IA num novo envio do formulário.": {
+    es: "Este contacto rechazó la atención por IA. La conversación sigue con el equipo. Solo el cliente puede deshacer el rechazo, aceptando la atención por IA en un nuevo envío del formulario.",
   },
   "Conversa encerrada. A IA não voltou neste contato: ele recusou o atendimento por IA, e a próxima mensagem dele espera a equipe.": {
     es: "Conversación cerrada. La IA no volvió en este contacto: rechazó la atención por IA, y su próximo mensaje espera al equipo.",
@@ -16881,6 +16881,12 @@ export const DICIONARIO: Traducoes = {
   // Nota da autorização por fonte de formulário (#2452).
   "Atendimento por IA autorizado pelo consentimento explícito deste formulário.": {
     es: "Atención por IA autorizada por el consentimiento explícito de este formulario.",
+  },
+  "O cliente aceitou de novo o atendimento por IA neste formulário. A recusa anterior foi retirada, e o atendimento por IA foi autorizado.": {
+    es: "El cliente volvió a aceptar la atención por IA en este formulario. Se retiró el rechazo anterior y se autorizó la atención por IA.",
+  },
+  "O cliente aceitou de novo o atendimento por IA neste formulário. A recusa anterior foi retirada. Se a conversa está com a equipe, ela continua até alguém devolvê-la ao automático.": {
+    es: "El cliente volvió a aceptar la atención por IA en este formulario. Se retiró el rechazo anterior. Si la conversación está con el equipo, sigue con él hasta que alguien la devuelva al automático.",
   },
   "Este envio não concedeu nova autorização de IA. Confira o consentimento e o estado do contato antes de configurar o atendimento.": {
     es: "Este envío no concedió una nueva autorización de IA. Revisa el consentimiento y el estado del contacto antes de configurar la atención.",

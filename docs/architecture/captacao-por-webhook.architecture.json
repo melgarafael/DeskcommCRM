@@ -187,6 +187,14 @@
       "sublabel": "opção desligada por padrão; origem e consentimento explícito"
     },
     {
+      "id": "reconsentir-ia-formulario",
+      "lane": "entendimento",
+      "col": 7,
+      "type": "lib",
+      "label": "fn_reconsentir_atendimento_automatizado",
+      "sublabel": "só o titular desfaz a recusa: envio novo com aceite (doc 539)"
+    },
+    {
       "id": "contato-elegivel-ia",
       "lane": "dados",
       "col": 5,
@@ -393,6 +401,24 @@
       "from": "autorizar-ia-formulario",
       "to": "contato-elegivel-ia",
       "label": "autorização atômica ou recusa; nunca envia mensagem"
+    },
+    {
+      "id": "form-ai-reconsente-entrada",
+      "from": "rota",
+      "to": "reconsentir-ia-formulario",
+      "label": "envio assinado, antes da autorização; audita lgpd.consent_changed"
+    },
+    {
+      "id": "form-ai-reconsente-captura",
+      "from": "captacao",
+      "to": "reconsentir-ia-formulario",
+      "label": "captação nova com aceite, chegada depois da recusa"
+    },
+    {
+      "id": "form-ai-reconsente-saida",
+      "from": "reconsentir-ia-formulario",
+      "to": "contato-elegivel-ia",
+      "label": "retira a recusa; a trava de atendimento humano fica para a devolução"
     },
     {
       "id": "e-meta-1",

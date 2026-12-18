@@ -334,7 +334,7 @@ export async function retomarIaHandler(
           "state_conflict",
           undefined,
           ctx.requestId,
-          "Este contato recusou o atendimento por IA. A conversa continua com a equipe.",
+          "Este contato recusou o atendimento por IA. A conversa continua com a equipe. Só o cliente desfaz a recusa, aceitando o atendimento por IA num novo envio do formulário.",
         );
       }
       if (resultado.erro === "contact_state_unreadable") {

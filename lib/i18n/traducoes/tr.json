@@ -1274,6 +1274,8 @@
   "Atendimento e vendas pelo WhatsApp, com agentes de inteligência artificial.": "WhatsApp üzerinden görüşme ve satış, yapay zeka asistanlarıyla.",
   "Atendimento e vendas pelo WhatsApp, também no celular.": "WhatsApp üzerinden görüşme ve satış, telefonda da.",
   "Atendimento por IA autorizado pelo consentimento explícito deste formulário.": "AI ile görüşme, bu formdaki açık rıza ile yetkilendirilmiştir.",
+  "O cliente aceitou de novo o atendimento por IA neste formulário. A recusa anterior foi retirada, e o atendimento por IA foi autorizado.": "Müşteri bu formda AI ile görüşmeyi yeniden kabul etti. Önceki ret kaldırıldı ve AI ile görüşme yetkilendirildi.",
+  "O cliente aceitou de novo o atendimento por IA neste formulário. A recusa anterior foi retirada. Se a conversa está com a equipe, ela continua até alguém devolvê-la ao automático.": "Müşteri bu formda AI ile görüşmeyi yeniden kabul etti. Önceki ret kaldırıldı. Görüşme ekipteyse, biri onu otomatiğe geri verene kadar ekipte kalır.",
   "Atendimentos com IA": "AI ile görüşmeler",
   "Atendimentos já resolvidos que alguém marcou como aproveitáveis, com os dados pessoais removidos.": "Birinin yararlı olarak işaretlediği, kişisel verileri kaldırılmış çözülmüş görüşmeler.",
   "Atendimentos sem comanda": "Adisyonu olmayan görüşmeler",

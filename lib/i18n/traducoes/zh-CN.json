@@ -5801,6 +5801,8 @@
   "O integrador deve enviar external_id, ai_service_consent: true, submission_status: completed e ai_service_consent_version com a versão do aviso aceito. Aceitar apenas a política de privacidade não autoriza a IA. Sem external_id, o envio não concede nem renova a autorização; reenviar com o mesmo external_id não libera de novo. Uma recusa (false) num envio completo e válido revoga, mesmo sem external_id.": "集成需发送 external_id、ai_service_consent: true、submission_status: completed 和 ai_service_consent_version（已接受声明的版本）。仅接受隐私政策不授权 AI。没有 external_id 的提交不会授予或续期授权；使用相同 external_id 重新发送不会再次授权。完整且有效的提交中的拒绝（false）会撤销授权，即使没有 external_id。",
   "Configure a assinatura da fonte antes de autorizar IA. Para remover a assinatura, desligue primeiro a autorização de IA.": "授权 AI 前请先配置来源签名。移除签名前，请先关闭 AI 授权。",
   "Atendimento por IA autorizado pelo consentimento explícito deste formulário.": "已根据此表单中的明确同意授权 AI 接待。",
+  "O cliente aceitou de novo o atendimento por IA neste formulário. A recusa anterior foi retirada, e o atendimento por IA foi autorizado.": "客户在此表单中再次同意 AI 接待。之前的拒绝已撤销，并已授权 AI 接待。",
+  "O cliente aceitou de novo o atendimento por IA neste formulário. A recusa anterior foi retirada. Se a conversa está com a equipe, ela continua até alguém devolvê-la ao automático.": "客户在此表单中再次同意 AI 接待。之前的拒绝已撤销。如果对话由团队处理，将一直由团队处理，直到有人将其交还给自动接待。",
   "Este envio não concedeu nova autorização de IA. Confira o consentimento e o estado do contato antes de configurar o atendimento.": "此次提交未授予新的 AI 授权。配置接待前，请先核对同意情况和联系人状态。",
   "Uma resposta numérica não estava no formato aceito pelo formulário. Confira se o campo contém apenas números e use o formato BRL na pergunta de moeda.": "数字答案格式不符合表单要求。请确认字段仅包含数字，货币问题请使用巴西雷亚尔格式。",
   "Buscar etiqueta": "搜索标签",
