@@ -1009,7 +1009,6 @@
   "Abra a tarefa e conclua antes do prazo — ou reagende agora, se já dá para ver que não vai caber.": "Ouvrez la tâche et terminez-la avant l'échéance, ou reprogrammez-la maintenant si l'on voit déjà qu'elle ne tiendra pas.",
   "Abra as configurações avançadas para conferir.": "Ouvrez les paramètres avancés pour vérifier.",
   "Abra cada uma e filtre pelo funil antes de continuar.": "Ouvrez chacune et filtrez par pipeline avant de continuer.",
-  "Abra este endereço no celular. No computador, Chrome e Edge instalam pelo ícone na barra de endereço.": "Ouvrez cette adresse sur le téléphone. Sur ordinateur, Chrome et Edge installent via l'icône de la barre d'adresse.",
   "Abra o agente que atende esse número, ligue este fluxo em «follow-ups que arma» e publique a versão.": "Ouvrez l'agent qui répond à ce numéro, activez ce flux dans « relances qu'il arme » et publiez la version.",
   "Abra o atendimento e diga o que fazer: concluir, pedir informação ao cliente ou passar para uma pessoa.": "Ouvrez la conversation et dites quoi faire : terminer, demander une information au client ou la passer à une personne.",
   "Abra o caso para responder. A IA continua atendendo o cliente enquanto isso.": "Ouvrez le cas pour répondre. L'IA continue de s'occuper du client entre-temps.",
@@ -1674,7 +1673,6 @@
   "App ID (ID do aplicativo)": "App ID (ID de l'application)",
   "App OAuth do Google: cliente e segredo para a agenda": "Application OAuth Google : client et secret pour l'agenda",
   "App da Meta: chave secreta e token do webhook do WhatsApp oficial": "Application Meta : clé secrète et jeton du webhook de WhatsApp officiel",
-  "App no celular": "Application sur le téléphone",
   "Aprender e evoluir": "Apprendre et évoluer",
   "Aprendizado adicionado.": "Apprentissage ajouté.",
   "Aprendizado arquivado.": "Apprentissage archivé.",
@@ -7319,7 +7317,6 @@
   "Instalação sem credenciais do Google Ads": "Installation sans identifiants Google Ads",
   "Instalações do app": "Installations de l'application",
   "Instale o app para abrir pelo ícone e receber os avisos.": "Installez l'application pour l'ouvrir depuis son icône et recevoir les alertes.",
-  "Instale o sistema na tela de início do celular e receba os avisos.": "Installez le système sur l'écran d'accueil de votre téléphone et recevez les alertes.",
   "Instale uma vez antes de fechar o head e mantenha o botão normal de WhatsApp. Use apenas um script por número. O visitante precisa enviar a mensagem com o código para a atribuição chegar ao CRM.": "Installez-le une seule fois avant la fermeture de head et conservez le bouton WhatsApp habituel. Utilisez un seul script par numéro. Le visiteur doit envoyer le message avec le code pour que l'attribution arrive dans le CRM.",
   "Instrução (opcional)": "Instruction (facultatif)",
   "Instrução e critérios atualizados. A campanha continua pausada.": "Consigne et critères mis à jour. La campagne reste en pause.",
@@ -17525,5 +17522,10 @@
   "← Hotéis": "← Hôtels",
   "⚠ Com o Meet aberto, quem tiver o link da reunião entra sozinho, sem que ninguém o admita. O link é a porta: não o publique onde circula livremente.": "⚠ Avec Meet ouvert, toute personne qui a le lien de la réunion y entre seule, sans que personne l'admette. Le lien est la porte : ne le publiez pas là où il circule librement.",
   "⚠ Modo teste consome créditos do provider.": "⚠ Le mode test consomme des crédits du fournisseur.",
-  "⚠️ Atenção: o produto ainda não sabe o preço do modelo em uso, então o gasto medido é menor que o real e esta parada pode não disparar.": "⚠️ Attention : le produit ne connaît pas encore le prix du modèle utilisé, donc la dépense mesurée est inférieure à la réelle et cet arrêt peut ne pas se déclencher."
+  "⚠️ Atenção: o produto ainda não sabe o preço do modelo em uso, então o gasto medido é menor que o real e esta parada pode não disparar.": "⚠️ Attention : le produit ne connaît pas encore le prix du modèle utilisé, donc la dépense mesurée est inférieure à la réelle et cet arrêt peut ne pas se déclencher.",
+  "Nova versão do sistema disponível. Recarregue a página quando terminar o que está fazendo.": "Une nouvelle version du système est disponible. Rechargez la page quand vous aurez terminé ce que vous faites.",
+  "Instalar o aplicativo": "Installer l'application",
+  "Não foi possível renovar a inscrição.": "Impossible de renouveler l'abonnement.",
+  "Instale o sistema como aplicativo, no celular ou no computador, e receba os avisos.": "Installez le système comme une application, sur votre téléphone ou votre ordinateur, et recevez les alertes.",
+  "No computador, o Chrome e o Edge instalam pelo ícone na barra de endereço. No celular, abra este endereço no Chrome (Android) ou no Safari (iPhone).": "Sur ordinateur, Chrome et Edge installent l'application depuis l'icône de la barre d'adresse. Sur téléphone, ouvrez cette adresse dans Chrome (Android) ou Safari (iPhone)."
 }
