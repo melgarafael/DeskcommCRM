@@ -10760,6 +10760,7 @@ export const DICIONARIO: Traducoes = {
   "Esta mensagem foi apagada": { es: "Este mensaje fue eliminado" },
   "Esta mensagem foi apagada pelo contato": { es: "Este mensaje fue eliminado por el contacto" },
   "Esta mensagem foi apagada pelo atendente": { es: "Este mensaje fue eliminado por el agente" },
+  "Mensagem apagada · ver": { es: "Mensaje eliminado · ver" },
   "Visível só aqui no CRM": { es: "Visible solo aquí en el CRM" },
   // O TEXTO RETIDO DA APAGADA PELO CONTATO (#4500): o botão, os quatro estados
   // e a tela de permissões. "Retido" aqui é o termo do produto — o corpo que o
@@ -10838,6 +10839,9 @@ export const DICIONARIO: Traducoes = {
     es: "Conversación cerrada. La IA no volvió en este contacto: la conversación es de otro atendente, y solo un gerente puede devolverla al automático.",
   },
   // O titular recusou o atendimento por IA: a devolução não acontece, pelo botão ou ao encerrar.
+  "Este contato recusou o atendimento por IA. A edição do contato não altera essa recusa.": {
+    es: "Este contacto rechazó la atención por IA. La edición del contacto no cambia ese rechazo.",
+  },
   "Este contato recusou o atendimento por IA. A conversa continua com a equipe.": {
     es: "Este contacto rechazó la atención por IA. La conversación sigue con el equipo.",
   },
@@ -11671,6 +11675,32 @@ export const DICIONARIO: Traducoes = {
   "Como funciona": { es: "Cómo funciona" },
   "Finalizando...": { es: "Finalizando..." },
   "Começar a usar": { es: "Empezar a usar" },
+
+  // ─── Onboarding: configuração pronta (#1941, passo opcional) ───
+  "Uma configuração pronta para o seu negócio": {
+    es: "Una configuración lista para tu negocio",
+  },
+  "Separamos algumas respostas rápidas para o WhatsApp de acordo com o seu negócio. Revise, ajuste e só aplique o que fizer sentido.": {
+    es: "Preparamos algunas respuestas rápidas para WhatsApp según tu negocio. Revísalas, ajústalas y aplica solo lo que tenga sentido para ti.",
+  },
+  "Respostas rápidas para o WhatsApp, já ajustadas ao que você contou. Você revisa antes de aplicar.": {
+    es: "Respuestas rápidas para WhatsApp, ya ajustadas a lo que nos contaste. Las revisas antes de aplicar.",
+  },
+  "Montar uma configuração pronta": { es: "Armar una configuración lista" },
+  "Essas respostas entram como respostas rápidas compartilhadas do WhatsApp. Você continua podendo editar ou apagar depois em Respostas rápidas.": {
+    es: "Estas respuestas entran como respuestas rápidas compartidas de WhatsApp. Puedes seguir editándolas o borrándolas después en Respuestas rápidas.",
+  },
+  "Adicionar resposta": { es: "Agregar respuesta" },
+  "respostas é o máximo — mais que isso vira um catálogo, não um começo.": {
+    es: "respuestas es el máximo: más que eso se vuelve un catálogo, no un comienzo.",
+  },
+  "Dê um título e um texto para cada resposta.": {
+    es: "Dale un título y un texto a cada respuesta.",
+  },
+  "Aplicar estas respostas": { es: "Aplicar estas respuestas" },
+  "Esta empresa já tem respostas rápidas compartilhadas. A configuração pronta só é aplicada quando não há nenhuma, para não substituir o que já existe.": {
+    es: "Esta empresa ya tiene respuestas rápidas compartidas. La configuración lista solo se aplica cuando no hay ninguna, para no reemplazar lo que ya existe.",
+  },
 
   // ─── Onboarding: "O que mais tem aqui" (lib/onboarding/o-que-mais-existe.ts) ───
   "As conversas": { es: "Las conversaciones" },
@@ -17072,6 +17102,9 @@ export const DICIONARIO: Traducoes = {
   "Mostra as colunas de um funil na ordem em que aparecem no quadro, para o agente saber onde pode colocar cada negócio.": {
     es: "Muestra las columnas de un embudo en el orden en que aparecen en el tablero, para que el agente sepa dónde puede poner cada negocio.",
   },
+  "Mostra as colunas de um funil na ordem em que aparecem no quadro, com a chance de fechamento e a janela de esfriando de cada uma, para o agente saber onde pode colocar cada negócio e quanto tempo sem movimento ainda é normal. Também diz quais fluxos de follow-up cada etapa arma ao receber um negócio, e avisa quando essa leitura falhou.": {
+    es: "Muestra las columnas de un embudo en el orden en que aparecen en el tablero, con la probabilidad de cierre y la ventana de enfriamiento de cada una, para que el agente sepa dónde puede colocar cada negocio y cuánto tiempo sin movimiento sigue siendo normal. También dice qué flujos de seguimiento arma cada etapa al recibir un negocio, y avisa cuando esa lectura falló.",
+  },
   "Mostra as conversas em andamento, quem está cuidando de cada uma e a posição de cada cliente na fila de espera.": {
     es: "Muestra las conversaciones en curso, quién está a cargo de cada una y la posición de cada cliente en la fila de espera.",
   },
@@ -18891,6 +18924,10 @@ export const DICIONARIO: Traducoes = {
   // mesma via do corte de 24 h do #5793 (`FRASE_DO_PORQUE_DO_AVISO`).
   "A conversa já recebeu o máximo de respostas automáticas da janela":
     { es: "La conversación ya recibió el máximo de respuestas automáticas de la ventana" },
+  // #6498 — a opção do agente que cala a passagem quando chega áudio
+  // (`opcao_audio_sem_aviso`), pela mesma via.
+  "O agente está configurado para não responder quando chega áudio":
+    { es: "El agente está configurado para no responder cuando llega un audio" },
   // O TÍTULO do mesmo aviso, gravado pelos dois motores de passagem
   // (`lib/ai/handoff/orchestrator.ts` e `lib/agent-engine/agent/human-handoff.ts`)
   // pelo mesmo caminho do corpo: traduzido no servidor, no idioma da organização.
@@ -21938,6 +21975,8 @@ export const DICIONARIO: Traducoes = {
   "Última leitura": { es: "Última lectura" },
   "Em atraso desde": { es: "Atrasada desde" },
   "Copiar link de pagamento": { es: "Copiar enlace de pago" },
+  "Copiar link de cadastro": { es: "Copiar enlace de registro" },
+  "Link de cadastro copiado.": { es: "Enlace de registro copiado." },
   "Link copiado. Mande para a empresa pelo WhatsApp.": { es: "Enlace copiado. Envíalo a la empresa por WhatsApp." },
   // ─── cobrança: link de pagamento gerado pelo dono no painel da empresa (D-15); as 4 últimas são frases da rota ───
   "Gerar link de pagamento": { es: "Generar enlace de pago" },
@@ -25869,6 +25908,21 @@ export const DICIONARIO: Traducoes = {
   "Este é o texto mostrado na tela de pareamento. A versão aceita fica guardada na auditoria (SHA-256), então mudar o texto depois não altera o que alguém já aceitou.": { es: "Este es el texto que se muestra en la pantalla de emparejamiento. La versión aceptada queda guardada en la auditoría (SHA-256), así que cambiar el texto después no altera lo que alguien ya aceptó." },
   "Aceite do risco salvo.": { es: "Aceptación del riesgo guardada." },
   "Salvar aceite do risco": { es: "Guardar aceptación del riesgo" },
+  "Parar sem responder quando o cliente mandar áudio": { es: "Detenerse sin responder cuando el cliente envíe un audio" },
+  "Ao chegar um áudio, o agente não envia nenhuma mensagem e a conversa fica para a equipe. Para a IA voltar, clique em Devolver ao automático.": { es: "Cuando llega un audio, el agente no envía ningún mensaje y la conversación queda para el equipo. Para que la IA vuelva, haz clic en Devolver al automático." },
+  // Horário do agente por dia da semana (#6313).
+  "Início e fim valem para os dias sem horário próprio abaixo.": {
+    es: "Inicio y fin valen para los días sin horario propio aquí abajo.",
+  },
+  "Horário por dia da semana": { es: "Horario por día de la semana" },
+  "Mesmo horário em todos os dias": { es: "Mismo horario todos los días" },
+  "termina no dia seguinte": { es: "termina al día siguiente" },
+  "Início e fim daqui não podem passar da meia-noite. Enquanto o fim não vier depois do início, o agente fica sem restrição de horário, mesmo com horários por dia definidos abaixo. Corrija este par e configure a virada no dia em que ela começa, na grade abaixo.": {
+    es: "El inicio y el fin de aquí no pueden pasar de la medianoche. Mientras el fin no venga después del inicio, el agente queda sin restricción de horario, incluso con horarios por día definidos abajo. Corrige este par y configura el cruce en el día en que empieza, en la cuadrícula de abajo.",
+  },
+  "O agente só responde dentro da janela de resposta do número. Ela herda a janela de disparo (7h às 22h); para atender à noite ou no fim de semana, ajuste Conexões → Janela de resposta (horário local) para 0 e 24.": {
+    es: "El agente solo responde dentro de la ventana de respuesta del número. Esta hereda la ventana de envío (7h a 22h); para atender de noche o el fin de semana, ajusta Conexiones → Ventana de respuesta (horario local) a 0 y 24.",
+  },
 };
 
 /**

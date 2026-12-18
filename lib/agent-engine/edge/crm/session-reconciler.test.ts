@@ -420,6 +420,52 @@ describe("redrive × ficha com telefone extra (Spec 31 B1)", () => {
   });
 });
 
+describe("redrive × modo de teste: a lista vale para o destino efetivo", () => {
+  const principal = "+5527999998888";
+  it.each([
+    ["extra fora da lista", "5531988887777@c.us", null, 0],
+    ["@lid que não é o da ficha", "100000000000001@lid", "200000000000002", 0],
+    ["@lid da ficha", "100000000000001@lid", "100000000000001", 1],
+    ["o próprio principal, listado", "5527999998888@c.us", null, 1],
+  ])("%s => %i envio(s)", async (_caso, chatRecebido, waLid, envios) => {
+    const send = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(JSON.stringify({ id: { id: "3EB0NEW" } }), { status: 200 }));
+    send.mockClear();
+    const query = vi.fn(async (sql: string) => {
+      if (/select\s+m\.id/i.test(sql)) {
+        return { rows: [{
+          id: "m-1", organization_id: "org-1", conversation_id: "conv-1", contact_id: "ficha-1",
+          body: "Olá", waha_session_name: "default", wa_identity: null, wa_lid: waLid,
+          phone_number: principal, is_group: false, group_chat_id: null,
+        }] };
+      }
+      if (/from contact_phones/i.test(sql)) return { rows: [{ phone_number: "+5531988887777" }] };
+      if (/direction = 'inbound'/i.test(sql)) {
+        return { rows: [{ external_id: `false_${chatRecebido}_3EB0XYZ` }] };
+      }
+      if (/count\(\*\)/i.test(sql)) return { rows: [{ n: "0" }] };
+      if (/select\s+s\.metadata/i.test(sql)) {
+        return { rows: [{
+          metadata: { ai_gate: "allowlist", ai_gate_mode: "pre_go_live", ai_test_phone_numbers: [principal] },
+          phone_number: principal, operante: true,
+        }] };
+      }
+      return { rows: [] };
+    });
+
+    await redriveQueued({ query } as unknown as pg.Pool, {
+      wahaBaseUrl: "http://127.0.0.1:9999", wahaApiKey: "test-key",
+      intervalMs: 1, redriveMinAgeMs: 0, redriveBatchSize: 10, redriveSpacingMs: 0,
+    }, createLogger());
+
+    expect(send).toHaveBeenCalledTimes(envios);
+    expect(
+      query.mock.calls.some(([sql]) => String(sql).includes("error_code = 'pre_go_live'")),
+    ).toBe(envios === 0);
+  });
+});
+
 // A parada não cancela efeitos já iniciados: impede começar o próximo após await.
 describe("reconciliação durante a parada", () => {
   const cfg = { wahaBaseUrl: "http://127.0.0.1:9999", wahaApiKey: "test-key", intervalMs: 1, redriveMinAgeMs: 0, redriveBatchSize: 1, redriveSpacingMs: 0 };

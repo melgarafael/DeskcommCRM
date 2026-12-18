@@ -11,6 +11,12 @@ organização ativa ficava de fora (salvo checkout dos últimos 30 dias). A linh
 entra agora quando já recebeu o aviso final (`suspende_em_breve`), e a suspensão
 acontece no prazo de sempre.
 
+Depois de atualizar, a partir da primeira rodada da cobrança (de hora em hora,
+até 50 releituras por rodada), as empresas que cancelaram, já passaram do fim do
+período pago e receberam o aviso final há mais de 48 horas são suspensas, mesmo
+que o aviso tenha sido há meses. Se alguma não deveria ser suspensa, "Dar prazo"
+no painel da empresa a reativa na hora.
+
 Quem cancelou durante o teste grátis também não perde mais os dias que faltavam:
 o acesso segue até o fim do teste, a tela mostra a data certa e a troca de plano
 não é mais oferecida sobre uma assinatura que já não existe no provedor.

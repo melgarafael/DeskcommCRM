@@ -71,3 +71,18 @@ export function preservarRecusaDoAtendimentoAutomatizado<T extends Record<string
   if (!recusouAtendimentoAutomatizado(anterior)) return novo;
   return { ...novo, automated_service: (anterior as Record<string, unknown>).automated_service };
 }
+
+/**
+ * O EFEITO DA RECUSA DO ATENDIMENTO AUTOMATIZADO É O MESMO POR ONDE ELA FOR REGISTRADA.
+ *
+ * O formulário de captação (`fn_authorize_ai_form_capture`) registra a recusa e, no mesmo ato, liga a trava de
+ * atendimento humano e retira a autorização de IA do contato. Quem grava `contacts.consent` por outro caminho — a edição
+ * do contato — soma ao que vai gravar o que esta função devolve: os mesmos três campos quando o consentimento a gravar
+ * tem a recusa (a régua é `recusouAtendimentoAutomatizado`), e nada quando não tem.
+ */
+export function efeitoDaRecusaDoAtendimentoAutomatizado(
+  consent: unknown,
+): { force_human: true; ai_authorized_at: null; ai_authorized_reason: null } | Record<string, never> {
+  if (!recusouAtendimentoAutomatizado(consent)) return {};
+  return { force_human: true, ai_authorized_at: null, ai_authorized_reason: null };
+}
