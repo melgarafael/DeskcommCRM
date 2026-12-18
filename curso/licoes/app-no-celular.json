@@ -50,7 +50,7 @@
                 "nome": "^Instalar o aplicativo",
                 "regex": true
               },
-              "rotulo": "Abrir Instalar o aplicativo",
+              "rotulo": "Abrir a tela Instalar o aplicativo",
               "tipo": "caixa"
             }
           ],
@@ -102,7 +102,7 @@
         {
           "id": "p3",
           "titulo": "No computador",
-          "texto": "Num computador cujo navegador não oferece instalação, a caixa diz: \"No computador, o Chrome e o Edge instalam pelo ícone na barra de endereço. No celular, abra este endereço no Chrome (Android) ou no Safari (iPhone).\" Ou seja: para ter o sistema como programa no computador, clique no ícone de instalar; para usar no celular, copie o endereço que está no alto do navegador e abra no celular. Se quiser o sistema como programa no computador, use o Chrome ou o Edge: a caixa mostra o botão \"Instalar app\" ou, se não mostrar, clique no ícone de instalar no canto da barra de endereço.",
+          "texto": "Num computador cujo navegador não oferece instalação, a caixa diz: \"No computador, o Chrome e o Edge instalam pelo ícone na barra de endereço. No celular, abra este endereço no Chrome (Android) ou no Safari (iPhone).\" Ou seja: para instalar no computador, clique no ícone de instalar; para usar no celular, copie o endereço que está no alto do navegador e abra no celular. Se quiser instalar no computador, use o Chrome ou o Edge: a caixa mostra o botão \"Instalar app\" ou, se não mostrar, clique no ícone de instalar no canto da barra de endereço.",
           "dica": "No celular, abra o endereço no Chrome (Android) ou no Safari (iPhone). Se o link veio pelo Instagram ou pelo Facebook, a tela avisa que esse navegador de dentro do aplicativo não instala e ensina a abrir no navegador certo. Se veio pelo WhatsApp e a opção de instalar não aparece, toque em Abrir no Safari ou Abrir no Chrome e repita.",
           "antes": [],
           "destaques": [

@@ -8,8 +8,10 @@
  * dado que já está dentro da imagem.
  *
  * Exige sessão (não é pública), mas só a sessão: confere o JWT com
- * `auth.getUser()` (uma ida ao serviço de autenticação) e não carrega perfil,
- * empresa nem papel, como `loadAuthUser` faria. Roda a cada 5 minutos por aba
+ * `auth.getUser()` pelo cache curto de sessão do projeto (`validarIdentidade`,
+ * #3696/#4326, a mesma chave do `proxy.ts`), então uma sessão já conferida na
+ * janela não volta ao serviço de autenticação. Não carrega perfil, empresa nem
+ * papel, como `loadAuthUser` faria. Roda a cada 5 minutos por aba
  * aberta, então o custo por chamada importa. Nunca fica em cache: uma resposta
  * guardada seria justamente a versão velha que a pergunta quer descobrir. Sem
  * cookie de sessão, quem responde 401 é o `proxy.ts`, antes desta rota; o 401
@@ -18,7 +20,10 @@
  */
 import { randomUUID } from "node:crypto";
 
+import { cookies } from "next/headers";
+
 import { fail, ok } from "@/lib/api/wrappers";
+import { validarIdentidade } from "@/lib/supabase/identidade-validada";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -31,7 +36,7 @@ export async function GET(): Promise<Response> {
   const {
     data: { user },
     error,
-  } = await supabase.auth.getUser();
+  } = await validarIdentidade(() => supabase.auth.getUser(), (await cookies()).getAll());
   if (error || !user) {
     return fail("unauthenticated", "Faça login para continuar.", 401, {
       requestId,

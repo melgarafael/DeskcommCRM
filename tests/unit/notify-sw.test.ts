@@ -393,7 +393,7 @@ describe("pushsubscriptionchange: renova a inscrição no servidor", () => {
     const { sw, subscribe, patches } = cenario({});
     await disparar(sw.handlers.pushsubscriptionchange, { oldSubscription: inscricao(ANTIGA) });
     expect(subscribe).toHaveBeenCalledTimes(1);
-    const [opcoes] = subscribe.mock.calls[0] as [
+    const [opcoes] = subscribe.mock.calls[0] as unknown as [
       { userVisibleOnly: boolean; applicationServerKey: Uint8Array },
     ];
     expect(opcoes.userVisibleOnly).toBe(true);
@@ -479,6 +479,25 @@ describe("pushsubscriptionchange: renova a inscrição no servidor", () => {
     const boa = inscricao(NOVA, CHAVE_ATUAL);
     const { sw, subscribe, patches } = cenario({ getSubscription: async () => boa });
     await disparar(sw.handlers.pushsubscriptionchange, { newSubscription: null });
+    expect(boa.unsubscribe).not.toHaveBeenCalled();
+    expect(subscribe).not.toHaveBeenCalled();
+    expect(patches()).toHaveLength(1);
+  });
+
+  it("newSubscription feita com OUTRA chave: cancela e usa o subscribe novo com a chave atual", async () => {
+    const entregue = inscricao(ANTIGA, [9, 9, 9, 9, 9]);
+    const { sw, subscribe, patches } = cenario({});
+    await disparar(sw.handlers.pushsubscriptionchange, { newSubscription: entregue });
+    expect(entregue.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(subscribe).toHaveBeenCalledTimes(1);
+    const init = patches()[0]?.[1] as { body: string };
+    expect(JSON.parse(init.body).endpoint).toBe(NOVA);
+  });
+
+  it("newSubscription feita com a chave atual: usa como veio, sem cancelar nem inscrever", async () => {
+    const boa = inscricao(NOVA, CHAVE_ATUAL);
+    const { sw, subscribe, patches } = cenario({});
+    await disparar(sw.handlers.pushsubscriptionchange, { newSubscription: boa });
     expect(boa.unsubscribe).not.toHaveBeenCalled();
     expect(subscribe).not.toHaveBeenCalled();
     expect(patches()).toHaveLength(1);

@@ -131,17 +131,21 @@ manda, e tocar no aviso para cair na conversa.
 
 ## Adendo F5 — o app instalado se mantém em dia (2026-12-18)
 
-Contexto: com a PWA no ar (F0 a F4), a issue #6612 apontou quatro lacunas de quem deixa o
-aplicativo instalado por dias: não sabe que o servidor mudou de versão, perde os avisos quando
-o navegador troca a inscrição de push, não tem atalhos no ícone e não acha onde instalar. O
-dono manteve a decisão D4 (sem offline de dados). As decisões abaixo não mudam D1 a D6.
+Status do adendo: proposto no PR da #6612; vale quando o mantenedor aceitar.
+
+Contexto: com a PWA no ar (F0 a F4), a issue #6612 apontou quatro lacunas: quem deixa o
+aplicativo instalado por dias não sabe que o servidor mudou de versão, perde os avisos quando
+o navegador troca a inscrição de push e não tem atalhos no ícone; e quem ainda não instalou não
+encontra onde fazer isso. A D4 (sem offline de dados) continua valendo; este adendo não a muda. As decisões abaixo não mudam D1 a D6.
 
 ### D7 — Aviso de versão nova por endpoint, sem recarregar sozinho
 
 `GET /api/v1/system/versao-em-execucao` devolve `{ data: { version } }` com a `APP_VERSION` da
 imagem. Exige sessão (não é público) e responde `private, no-store`, inclusive no 401. Confere só
-a sessão com `auth.getUser()` (uma ida ao serviço de autenticação, sem perfil, empresa nem papel
-e sem tocar no banco do produto): é um custo real, de uma chamada por aba a cada 5 minutos. O
+a sessão com `auth.getUser()` pelo cache curto de sessão do projeto (`validarIdentidade`, #3696 e
+#4326, a mesma chave do `proxy.ts`), sem perfil, empresa nem papel e sem tocar no banco do
+produto: uma sessão já conferida na janela não volta ao serviço de autenticação, e o custo
+restante é de uma chamada por aba a cada 5 minutos. O
 layout do app passa a versão ao cliente, que a **trava na primeira renderização**: o que se
 compara é o código que a aba de fato carregou, não o que o servidor entregaria agora. A faixa
 `components/app/FaixaDeVersaoNova.tsx` consulta a cada 5 minutos (com a aba à vista), ao voltar
@@ -158,17 +162,16 @@ rouba o foco.
 O evento `pushsubscriptionchange` em `public/notify-sw.js` confere `GET /api/v1/notifications/push`
 (sem sessão ou com push desligado, para aí), obtém a inscrição nova e a envia por
 `PATCH /api/v1/notifications/push`. O servidor lê a inscrição antiga **do mesmo usuário** e herda
-a empresa e os tipos calados dela; se o navegador não informou a antiga ou ela não existe mais,
+a empresa e os tipos silenciados dela; se o navegador não informou a antiga ou ela não existe mais,
 herda da linha do endpoint novo, quando o aparelho já estava inscrito, e só então cai na empresa
-da sessão com nenhum tipo calado. Os tipos herdados são conferidos contra o vocabulário de
+da sessão, sem tipos silenciados. Os tipos herdados são conferidos contra o vocabulário de
 categorias (o que não consta é descartado). Depois grava a nova, apaga a antiga e audita
 `notification_prefs.changed` com `metadata.motivo: "renovacao"`, sem registrar endpoint nem
 chaves. Isso não contradiz D4: o SW continua sem guardar nenhum dado; só repassa ao servidor uma
 inscrição que o próprio navegador acabou de criar.
 
 A renovação é de **melhor esforço**: sem sessão, com push desligado, com a rede fora ou com o
-servidor recusando, o SW desiste sem nova tentativa e a inscrição fica como estava. A preferência de tipos calados é mantida quando o navegador
-informa a inscrição antiga ou quando o aparelho já estava inscrito. Se A sai e B entra no mesmo
+servidor recusando, o SW desiste sem nova tentativa e a inscrição fica como estava. Se A sai e B entra no mesmo
 navegador, a linha de A não é tocada (o PATCH só mexe em linhas do usuário da sessão) e morre no
 primeiro envio que o serviço de push recusar com 404 ou 410.
 

@@ -204,17 +204,15 @@ async function renovarInscricao(event) {
     if (!cfg || !cfg.data || !cfg.data.enabled || !chave) return;
     const gerente = self.registration.pushManager;
     const chaveAtual = bytesDaChave(chave);
-    let nova = event.newSubscription;
-    if (!nova) {
-      nova = await gerente.getSubscription();
-      // Inscrição feita com OUTRA chave (o par do servidor mudou) nunca mais
-      // recebe nada: refaz com a chave atual, como `lib/notifications/push_client.ts`.
-      // Navegador que não informa a chave da inscrição fica com ela como está.
-      const chaveDaInscricao = nova && nova.options && nova.options.applicationServerKey;
-      if (nova && chaveDaInscricao && !mesmosBytes(chaveDaInscricao, chaveAtual)) {
-        await nova.unsubscribe();
-        nova = null;
-      }
+    let nova = event.newSubscription || (await gerente.getSubscription());
+    // Inscrição feita com OUTRA chave (o par do servidor mudou), seja a nova que
+    // o navegador entregou ou a que já existia, nunca mais recebe nada: refaz com
+    // a chave atual, como `lib/notifications/push_client.ts`. Navegador que não
+    // informa a chave da inscrição fica com ela como está.
+    const chaveDaInscricao = nova && nova.options && nova.options.applicationServerKey;
+    if (nova && chaveDaInscricao && !mesmosBytes(chaveDaInscricao, chaveAtual)) {
+      await nova.unsubscribe();
+      nova = null;
     }
     if (!nova) {
       nova = await gerente.subscribe({ userVisibleOnly: true, applicationServerKey: chaveAtual });
@@ -222,7 +220,9 @@ async function renovarInscricao(event) {
     const dados = nova.toJSON();
     if (!dados.endpoint || !dados.keys || !dados.keys.p256dh || !dados.keys.auth) return;
     const antigo = event.oldSubscription && event.oldSubscription.endpoint;
-    const resposta = await fetch("/api/v1/notifications/push", {
+    // Renovação é de melhor esforço (D8): recusa do servidor (4xx/5xx) encerra
+    // aqui, sem nova tentativa; a inscrição fica como estava.
+    await fetch("/api/v1/notifications/push", {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -231,9 +231,6 @@ async function renovarInscricao(event) {
         ...(typeof antigo === "string" && antigo ? { endpoint_antigo: antigo } : {}),
       }),
     });
-    // Renovação é de melhor esforço (D8): recusa do servidor (4xx/5xx) encerra
-    // aqui, sem nova tentativa; a inscrição fica como estava.
-    if (!resposta.ok) return;
   } catch {
     // Sem rede ou navegador recusou: nada a fazer aqui, e nada é gravado pela metade.
   }
