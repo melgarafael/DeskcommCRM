@@ -129,6 +129,15 @@ export const ENTIDADE_ESPERADA_POR_GATILHO = {
   // NÃO carrega valor de campo — e a condição por campo (#1749) foi desenhada
   // sobre os nomes justamente para manter isso (§9: nenhuma PII nova no evento).
   "lead.updated": "crm_lead",
+  // A FAIXA DA NOTA MUDOU (#5354). Não nasce de ação de ninguém: nasce do
+  // recálculo da nota, em `lib/leads/score-writer.ts`, no ponto em que ele já
+  // compara a faixa anterior para carimbar `ai_probability_band_since`. Um
+  // evento por MUDANÇA — recálculo que devolve a mesma faixa não emite, senão
+  // o gatilho seria "a nota foi recalculada" e a regra dispararia a cada turno.
+  // A entidade é o negócio dono da nota (`crm_lead`), como nos demais gatilhos
+  // de lead; a faixa anterior, a nova e a nota viajam no payload
+  // (`lib/automation/gatilho-de-faixa.ts`).
+  "lead.score_band_changed": "crm_lead",
   // A LIGAÇÃO RECEBIDA QUE NINGUÉM ATENDEU (#4365). Nasce do worker de voz
   // (`workers/voice-agent`, via `lib/voip/evento-de-ligacao-perdida.ts`), que é
   // quem encerra a linha `ringing` como `timeout`. A entidade é o CONTATO — é

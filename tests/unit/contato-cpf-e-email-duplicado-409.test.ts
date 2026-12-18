@@ -331,7 +331,13 @@ describe("#5285 — o documento segue o PERFIL DO PAÍS da organização ao grav
         { name: "Ana", cpf: "bi 003525392-la042" },
       ),
     );
-    expect(erro).toMatchObject({ status: 409, code: "contact_exists", details: { contact_id: EXISTENTE } });
+    // O aviso nomeia o documento do perfil: "Outro país" não tem CPF (lote L, 18/12).
+    expect(erro).toMatchObject({
+      status: 409,
+      code: "contact_exists",
+      details: { contact_id: EXISTENTE },
+      message: "Já existe um contato com este documento.",
+    });
   });
 
   it("CONTROLE — o Brasil continua guardando só os dígitos, com o hash de sempre", async () => {

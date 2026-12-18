@@ -622,12 +622,14 @@ async function erroDeConflitoUnico(
     if (hash) {
       const existente = await encontrarContatoPorCpfHash(createAdminClient(), ctx.organization_id, hash);
       if (existente) {
+        // O aviso nomeia o documento do país da organização (#5285): "Outro país" não tem CPF.
+        const { documento } = await perfilDaOrganizacao(supabase, ctx.organization_id);
         return new ApiError(
           409,
           "contact_exists",
           { contact_id: existente.id },
           ctx.requestId,
-          traduzir("Já existe um contato com este CPF.", idioma),
+          traduzir(documento.mensagemRepetido ?? "Já existe um contato com este documento.", idioma),
         );
       }
     }
