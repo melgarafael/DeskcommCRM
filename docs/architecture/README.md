@@ -140,4 +140,4 @@ implementação, com a peça já meio pronta.
 [fronteira-de-imports-de-lib.md](fronteira-de-imports-de-lib.md) escreve a direção de dependência
 entre as pastas de primeiro nível de `lib/`: o núcleo não importa de pasta de módulo opcional
 (`MODULOS_OPCIONAIS`), salvo as exceções declaradas com motivo. A regra é vigiada por
-`tests/invariants/fronteira-de-imports-de-lib.test.ts`, cujo baseline só encolhe.
+`tests/unit/fronteira-de-imports-de-lib.test.ts`, cujo baseline só encolhe.

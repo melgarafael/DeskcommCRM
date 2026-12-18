@@ -4,7 +4,7 @@ Como quem contribui ou revisa decide se um import novo cruza uma fronteira: uma 
 primeiro nível de `lib/` não importa de dentro de um módulo opcional. A regra nasce da spec 30
 (`docs/specs/30-spec-prospeccao-importar-planilha.md`, linha 85: «a prospecção é núcleo; o
 núcleo não deve importar de dentro de um módulo») e passa a ser vigiada por
-`tests/invariants/fronteira-de-imports-de-lib.test.ts`.
+`tests/unit/fronteira-de-imports-de-lib.test.ts`.
 
 ## As três coisas que `lib/` tem, pelo nome da pasta
 
@@ -131,12 +131,12 @@ módulo importa o contrato/serviço do módulo que expõe.
 ## Como conferir
 
 ```bash
-pnpm test:db tests/invariants/fronteira-de-imports-de-lib.test.ts
+npx vitest run tests/unit/fronteira-de-imports-de-lib.test.ts
 ```
 
-(O `tests/invariants/` roda pelo `scripts/test-db.sh` com `vitest.db.config.ts`; `vitest run
---project invariants` não existe neste repositório — os projetos do `vitest.config.ts` são
-`cercas` e `produto`.)
+(O teste só lê `lib/` com o parser do TypeScript: não usa banco, env nem Docker. Ele entra no
+projeto `cercas` do `vitest.config.ts`, e no CI roda no passo de cercas do `verify`. Quando
+reprova, a mensagem diz qual relação cruzou ou sobrou e onde mexer.)
 
 Para declarar uma exceção nova (decisão explícita, nunca atalho): acrescente a linha em
 `EXCECOES` do teste **e** a linha com motivo nesta tabela, no mesmo PR. Ao limpar um arquivo,
