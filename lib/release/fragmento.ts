@@ -19,6 +19,8 @@
  */
 import { z } from "zod";
 
+import { MAXIMO_DO_TEXTO, MINIMO_DO_TEXTO } from "@/lib/novidades/tipos";
+
 /**
  * O que acontece com quem JÁ roda o sistema numa VPS. Os nomes são a pergunta,
  * não a resposta — o número é consequência, e vem de `BUMP_DO_IMPACTO`.
@@ -60,6 +62,16 @@ export interface Fragmento {
   corpo: string;
   /** Presente só quando `impacto: exige_acao`. */
   atencao: string | null;
+  /** A frase que quem USA o sistema vê depois da atualização, e a tela que ela abre. */
+  novidade: NovidadeDoFragmento | null;
+}
+
+/** `novidade` e `tela` andam juntos; `es` e `en` são opcionais. */
+export interface NovidadeDoFragmento {
+  pt: string;
+  es: string | null;
+  en: string | null;
+  tela: string;
 }
 
 const Frontmatter = z.object({
@@ -67,6 +79,84 @@ const Frontmatter = z.object({
   secao: Secao,
   titulo: z.string().trim().min(1, "titulo vazio"),
 });
+
+/** As chaves do frontmatter que carregam a novidade. */
+const CHAVES_DA_NOVIDADE = new Set(["novidade", "novidade_es", "novidade_en", "tela"]);
+
+/**
+ * O que só quem tem o aplicativo inteiro à mão sabe conferir. Este módulo é
+ * importado por testes de cerca (dado puro, sem jsdom), e nem o catálogo de
+ * navegação nem o módulo da marca cabem lá: o primeiro puxa o logger, o segundo
+ * lê o ambiente do navegador. Quem tem os dois (o CLI de corte e o teste do acervo) os entrega.
+ */
+export interface ConferenciasDaNovidade {
+  /** As rotas que um link de novidade pode abrir: as de `NAV_CATALOG`. */
+  telasConhecidas?: ReadonlySet<string>;
+  /** O nome do produto, para a frase não citá-lo (a instalação pode ter outra marca). */
+  nomeDoProduto?: string;
+}
+
+/** Markdown e marcação que não existem numa frase de modal: chegariam crus à tela. */
+const MARCACAO = /[*_`~\[\]<>]|^\s*(?:#|-\s|\+\s)/;
+
+function validarFraseDaNovidade(chave: string, valor: string, nomeDoProduto: string | undefined): void {
+  const n = [...valor].length;
+  if (n < MINIMO_DO_TEXTO || n > MAXIMO_DO_TEXTO) {
+    throw new FragmentoInvalido(`\`${chave}\` tem ${n} caracteres: o modal aceita de ${MINIMO_DO_TEXTO} a ${MAXIMO_DO_TEXTO}`);
+  }
+  if (MARCACAO.test(valor)) {
+    throw new FragmentoInvalido(`\`${chave}\` é texto puro: sem markdown, asterisco, crase, colchete nem lista`);
+  }
+  if (nomeDoProduto && valor.toLowerCase().includes(nomeDoProduto.toLowerCase())) {
+    throw new FragmentoInvalido(`\`${chave}\` cita o nome do produto: a instalação pode ter outra marca`);
+  }
+}
+
+/**
+ * Lê `novidade`, `novidade_es`, `novidade_en` e `tela`. Todos opcionais, mas
+ * `novidade` e `tela` andam juntos, e uma chave que COMEÇA com `novidade` ou
+ * `tela` e não é uma destas reprova: sem isso, `novidade_pt` ou `telas` seriam
+ * ignorados em silêncio e a novidade simplesmente não chegaria a ninguém.
+ *
+ * Que a `tela` EXISTA no catálogo e que a frase não cite o produto só se
+ * confere quando quem chama entrega `ConferenciasDaNovidade`. A forma
+ * `/app/...` é sempre conferida.
+ */
+function lerNovidade(
+  campos: Record<string, string>,
+  { telasConhecidas, nomeDoProduto }: ConferenciasDaNovidade,
+): NovidadeDoFragmento | null {
+  for (const chave of Object.keys(campos)) {
+    if (/^(novidade|tela)/.test(chave) && !CHAVES_DA_NOVIDADE.has(chave)) {
+      throw new FragmentoInvalido(
+        `campo desconhecido \`${chave}\`: os da novidade são \`novidade\`, \`novidade_es\`, \`novidade_en\` e \`tela\``,
+      );
+    }
+  }
+  const pt = campos.novidade?.trim() ?? "";
+  const es = campos.novidade_es?.trim() ?? "";
+  const en = campos.novidade_en?.trim() ?? "";
+  const tela = campos.tela?.trim() ?? "";
+
+  if (!pt && !tela) {
+    if (es || en) throw new FragmentoInvalido("`novidade_es` e `novidade_en` não existem sem `novidade`");
+    // Chave presente e vazia (`novidade:`) também é erro de quem esqueceu o valor.
+    if ("novidade" in campos || "tela" in campos) {
+      throw new FragmentoInvalido("`novidade` e `tela` vazios: preencha os dois ou tire os dois");
+    }
+    return null;
+  }
+  if (!pt) throw new FragmentoInvalido("`tela` sem `novidade`: o link precisa da frase que o explica");
+  if (!tela) throw new FragmentoInvalido("`novidade` sem `tela`: a frase precisa abrir a tela onde a mudança está");
+
+  validarFraseDaNovidade("novidade", pt, nomeDoProduto);
+  if (es) validarFraseDaNovidade("novidade_es", es, nomeDoProduto);
+  if (en) validarFraseDaNovidade("novidade_en", en, nomeDoProduto);
+  if (!/^\/app\/\S*$/.test(tela) || (telasConhecidas && !telasConhecidas.has(tela))) {
+    throw new FragmentoInvalido(`\`tela: ${tela}\` não existe no catálogo de navegação (lib/navigation/catalogo.ts)`);
+  }
+  return { pt, es: es || null, en: en || null, tela };
+}
 
 /**
  * Cada regra abaixo é um comportamento MEDIDO do parser da tela
@@ -136,7 +226,11 @@ function separarFrontmatter(texto: string): { campos: Record<string, string>; co
 /** O bloco de aviso é opcional e marcado por `## Requer atenção` no fragmento. */
 const MARCA_ATENCAO = /^##\s+Requer atenção\s*$/i;
 
-export function parseFragmento(arquivo: string, texto: string): Fragmento {
+export function parseFragmento(
+  arquivo: string,
+  texto: string,
+  conferencias: ConferenciasDaNovidade = {},
+): Fragmento {
   const { campos, corpo } = separarFrontmatter(texto);
 
   const parsed = Frontmatter.safeParse(campos);
@@ -184,7 +278,9 @@ export function parseFragmento(arquivo: string, texto: string): Fragmento {
     );
   }
 
-  return { arquivo, ...parsed.data, corpo: textoCorpo, atencao };
+  const novidade = lerNovidade(campos, conferencias);
+
+  return { arquivo, ...parsed.data, corpo: textoCorpo, atencao, novidade };
 }
 
 /**

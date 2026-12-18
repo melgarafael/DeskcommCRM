@@ -19,12 +19,22 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-import { calcularBump, type Fragmento, parseFragmento, proximaVersao } from "../lib/release/fragmento";
+import { calcularBump, type ConferenciasDaNovidade, type Fragmento, parseFragmento, proximaVersao } from "../lib/release/fragmento";
 import { aplicarNoChangelog, montarSecao } from "../lib/release/montar-secao";
+import {
+  capacidadesSemNovidade,
+  itensDeNovidade,
+  registrarNovidades,
+  serializarNovidades,
+} from "../lib/release/montar-novidades";
+import { DEFAULT_APP_NAME } from "../lib/branding";
+import { NAV_CATALOG } from "../lib/navigation/catalogo";
+import { ARQUIVO_VAZIO, lerArquivoDeNovidades } from "../lib/novidades/tipos";
 
 const RAIZ = path.resolve(__dirname, "..");
 const DIR_FRAGMENTOS = path.join(RAIZ, ".changes");
 const CHANGELOG = path.join(RAIZ, "CHANGELOG.md");
+const NOVIDADES = path.join(RAIZ, "lib", "novidades", "novidades.json");
 const REPO = "melgarafael/DeskcommCRM";
 
 const compararUrl = (de: string, para: string) => `https://github.com/${REPO}/compare/${de}...${para}`;
@@ -38,12 +48,18 @@ export function arquivosDeFragmento(dir: string): string[] {
     .sort();
 }
 
+/** O que a novidade confere e só o aplicativo inteiro sabe: as rotas do menu e o nome do produto. */
+const CONFERENCIAS: ConferenciasDaNovidade = {
+  telasConhecidas: new Set(NAV_CATALOG.map((d) => d.href)),
+  nomeDoProduto: DEFAULT_APP_NAME.replace(/crm$/i, ""),
+};
+
 function lerFragmentos(dir: string): Fragmento[] {
   const problemas: string[] = [];
   const lidos: Fragmento[] = [];
   for (const arquivo of arquivosDeFragmento(dir)) {
     try {
-      lidos.push(parseFragmento(arquivo, fs.readFileSync(path.join(dir, arquivo), "utf8")));
+      lidos.push(parseFragmento(arquivo, fs.readFileSync(path.join(dir, arquivo), "utf8"), CONFERENCIAS));
     } catch (erro) {
       problemas.push(`  ${arquivo}: ${erro instanceof Error ? erro.message : String(erro)}`);
     }
@@ -83,6 +99,12 @@ function maiorTagLocal(): string | null {
   } catch {
     return null;
   }
+}
+
+/** Sem o arquivo, parte do vazio; com ele torto, o corte para (`lerArquivoDeNovidades`). */
+function lerNovidades() {
+  if (!fs.existsSync(NOVIDADES)) return ARQUIVO_VAZIO;
+  return lerArquivoDeNovidades(JSON.parse(fs.readFileSync(NOVIDADES, "utf8")));
 }
 
 function hoje(): string {
@@ -141,12 +163,24 @@ function main(argv: readonly string[]): number {
     process.stdout.write(`  ${f.impacto.padEnd(16)} ${f.secao.padEnd(11)} ${f.titulo}\n`);
   }
 
+  // A novidade é lida ANTES de escrever qualquer coisa: arquivo torto para o
+  // corte inteiro, em vez de deixar o CHANGELOG novo e as novidades velhas.
+  const novidadesAntes = lerNovidades();
+  const itens = itensDeNovidade(fragmentos).length;
+  process.stdout.write(`  novidades para quem usa: ${itens} item(ns)\n`);
+  for (const arquivo of capacidadesSemNovidade(fragmentos)) {
+    process.stdout.write(
+      `  AVISO: ${arquivo} é capacidade_nova sem \`novidade\`/\`tela\`. Se quem usa vê a mudança, diga a ele; se não, ignore.\n`,
+    );
+  }
+
   if (!escrever) {
     process.stdout.write("\n(conferência: nada foi escrito — use --escrever)\n");
     return 0;
   }
 
   fs.writeFileSync(CHANGELOG, aplicarNoChangelog(changelog, secao, base, compararUrl));
+  fs.writeFileSync(NOVIDADES, serializarNovidades(registrarNovidades(novidadesAntes, fragmentos, versao, hoje())));
   for (const f of fragmentos) fs.rmSync(path.join(DIR_FRAGMENTOS, f.arquivo));
   process.stdout.write(`\nCHANGELOG.md atualizado; ${fragmentos.length} fragmento(s) consumido(s).\n`);
   process.stdout.write("A tag NÃO é criada aqui — ela nasce no CI, do merge do PR de release.\n");

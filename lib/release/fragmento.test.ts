@@ -139,3 +139,113 @@ describe("o número é consequência do efeito declarado", () => {
     expect(() => proximaVersao(base, "patch")).toThrow(FragmentoInvalido);
   });
 });
+
+/** Um fragmento válido com campos extras no frontmatter. */
+function comCampos(extra: string[]): string {
+  return [
+    "---",
+    "impacto: capacidade_nova",
+    "secao: adicionado",
+    "titulo: Uma capacidade nova",
+    ...extra,
+    "---",
+    "",
+    "O corpo que o operador lê.",
+  ].join("\n");
+}
+
+describe("fragmento — a novidade para quem usa", () => {
+  const frase = "Agora dá para filtrar as conversas por etiqueta";
+
+  it("fragmento antigo, sem os campos, continua válido e sem novidade", () => {
+    expect(parseFragmento("x.md", bom).novidade).toBeNull();
+  });
+
+  it("lê novidade, as traduções e a tela", () => {
+    const f = parseFragmento(
+      "x.md",
+      comCampos([
+        `novidade: ${frase}`,
+        "novidade_es: Ahora puedes filtrar las conversaciones por etiqueta",
+        "novidade_en: You can now filter conversations by tag",
+        "tela: /app/inbox",
+      ]),
+    );
+    expect(f.novidade).toEqual({
+      pt: frase,
+      es: "Ahora puedes filtrar las conversaciones por etiqueta",
+      en: "You can now filter conversations by tag",
+      tela: "/app/inbox",
+    });
+  });
+
+  it("as traduções são opcionais", () => {
+    const f = parseFragmento("x.md", comCampos([`novidade: ${frase}`, "tela: /app/inbox"]));
+    expect(f.novidade).toMatchObject({ pt: frase, es: null, en: null });
+  });
+
+  it("novidade sem tela é recusada, e tela sem novidade também", () => {
+    expect(() => parseFragmento("x.md", comCampos([`novidade: ${frase}`]))).toThrow(/sem `tela`/);
+    expect(() => parseFragmento("x.md", comCampos(["tela: /app/inbox"]))).toThrow(/sem `novidade`/);
+  });
+
+  it("tradução sem a frase em português é recusada", () => {
+    expect(() => parseFragmento("x.md", comCampos([`novidade_en: ${frase}`]))).toThrow(/não existem sem/);
+  });
+
+  it("campo vazio é recusado: quem esqueceu o valor precisa saber", () => {
+    expect(() => parseFragmento("x.md", comCampos(["novidade:", "tela:"]))).toThrow(/vazios/);
+  });
+
+  it("chave desconhecida que começa com novidade ou tela reprova", () => {
+    for (const chave of ["novidade_pt", "novidades", "telas", "tela_en", "novidade-es"]) {
+      expect(
+        () => parseFragmento("x.md", comCampos([`novidade: ${frase}`, "tela: /app/inbox", `${chave}: x`])),
+        chave,
+      ).toThrow(/campo desconhecido/);
+    }
+  });
+
+  it("chave sem relação com a novidade segue ignorada, como sempre", () => {
+    expect(() => parseFragmento("x.md", comCampos(["autor: alguém"]))).not.toThrow();
+  });
+
+  it("o tamanho da frase vai de 15 a 140 caracteres, contados por caractere", () => {
+    const com = (texto: string) => comCampos([`novidade: ${texto}`, "tela: /app/inbox"]);
+    expect(() => parseFragmento("x.md", com("a".repeat(14)))).toThrow(/14 caracteres/);
+    expect(() => parseFragmento("x.md", com("a".repeat(15)))).not.toThrow();
+    expect(() => parseFragmento("x.md", com("a".repeat(140)))).not.toThrow();
+    expect(() => parseFragmento("x.md", com("a".repeat(141)))).toThrow(/141 caracteres/);
+    // Acento e emoji contam como um caractere, não como bytes.
+    expect(() => parseFragmento("x.md", com("ç".repeat(140)))).not.toThrow();
+  });
+
+  it("o limite vale também para as traduções", () => {
+    expect(() =>
+      parseFragmento("x.md", comCampos([`novidade: ${frase}`, `novidade_es: ${"a".repeat(141)}`, "tela: /app/inbox"])),
+    ).toThrow(/novidade_es/);
+  });
+
+  it("markdown na frase é recusado", () => {
+    for (const ruim of ["Agora dá para **filtrar** por etiqueta", "Veja [a tela](/app/inbox) de conversas", "Use `filtro` nas conversas", "- Agora dá para filtrar as conversas"]) {
+      expect(() => parseFragmento("x.md", comCampos([`novidade: ${ruim}`, "tela: /app/inbox"])), ruim).toThrow(
+        /texto puro/,
+      );
+    }
+  });
+
+  it("o nome do produto na frase é recusado, em qualquer caixa", () => {
+    expect(() =>
+      parseFragmento("x.md", comCampos(["novidade: O Produtox agora filtra por etiqueta", "tela: /app/inbox"]), { nomeDoProduto: "produtox" }),
+    ).toThrow(/nome do produto/);
+  });
+
+  it("a tela precisa ser uma rota /app, e existir no catálogo quando ele é entregue", () => {
+    const catalogo = new Set(["/app/inbox"]);
+    const com = (tela: string) => comCampos([`novidade: ${frase}`, `tela: ${tela}`]);
+    expect(() => parseFragmento("x.md", com("/app/inbox"), { telasConhecidas: catalogo })).not.toThrow();
+    expect(() => parseFragmento("x.md", com("/app/rota-que-nao-existe"), { telasConhecidas: catalogo })).toThrow(/não existe no catálogo/);
+    expect(() => parseFragmento("x.md", com("https://exemplo.test"))).toThrow(/não existe no catálogo/);
+    expect(() => parseFragmento("x.md", com("/login"))).toThrow(/não existe no catálogo/);
+  });
+});
