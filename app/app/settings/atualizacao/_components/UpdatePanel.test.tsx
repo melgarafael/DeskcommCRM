@@ -903,3 +903,69 @@ describe("tela de atualização — o estado 'não sei dizer como terminou' (#51
     expect(screen.queryByRole("button", { name: "Atualizar agora" })).toBeNull();
   });
 });
+
+describe("tela de atualização — agendamento", () => {
+  const AGENDADO = {
+    id: "s1",
+    scheduled_at: "2026-12-25T13:30:00.000Z",
+    to_version: "v1.5.0",
+    status: "scheduled" as const,
+    deferred_reason: null,
+    overdue: false,
+    newer_version_available: false,
+  };
+
+  it("com atualização disponível e nada agendado, oferece 'Agendar atualização' junto de 'Atualizar agora'", () => {
+    renderTela(CHANGELOG_LONGO);
+
+    expect(screen.getByRole("button", { name: "Atualizar agora" })).toBeInTheDocument();
+    expect(screen.getByText("Agendar atualização")).toBeInTheDocument();
+    expect(screen.getByLabelText("Data e hora do início")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Agendar" })).toBeInTheDocument();
+    expect(screen.queryByTestId("atualizacao-marcada")).toBeNull();
+  });
+
+  it("com agendamento pendente mostra o cartão dele e some com o formulário", () => {
+    renderTela({ ...CHANGELOG_LONGO, schedule: AGENDADO });
+
+    expect(screen.getByTestId("atualizacao-marcada")).toHaveTextContent("(versão 1.5.0)");
+    expect(screen.getByRole("button", { name: "Trocar horário" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Atualizar agora" })).toBeInTheDocument();
+    expect(screen.queryByText("Agendar atualização")).toBeNull();
+  });
+
+  it("sem atualização disponível não oferece agendar", () => {
+    renderTela({ ...CHANGELOG_LONGO, update_available: false, latest_version: undefined });
+
+    expect(screen.queryByText("Agendar atualização")).toBeNull();
+  });
+
+  it("com atualização em curso o painel segue o fluxo do run, sem formulário", () => {
+    renderTela({
+      ...CHANGELOG_LONGO,
+      run: {
+        id: "r1",
+        status: "dispatched",
+        last_step: "backup",
+        from_version: "1.0.0",
+        to_version: "1.5.0",
+        log_tail: "",
+      },
+      schedule: { ...AGENDADO, status: "dispatched" },
+    });
+
+    expect(screen.queryByText("Agendar atualização")).toBeNull();
+    expect(screen.queryByTestId("atualizacao-marcada")).toBeNull();
+  });
+
+  it("o agendamento aparece também fora do estado 'disponível' (servidor sem resposta)", () => {
+    renderTela({
+      ...CHANGELOG_LONGO,
+      agent_online: false,
+      schedule: { ...AGENDADO, overdue: true },
+    });
+
+    expect(screen.getByTestId("atualizacao-marcada")).toBeInTheDocument();
+    expect(screen.getByTestId("agendamento-atrasado")).toBeInTheDocument();
+  });
+});

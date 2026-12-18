@@ -511,5 +511,13 @@
   "usuário": "utilizador",
   "usuários": "utilizadores",
   "vínculos de usuário": "vínculos de utilizador",
-  "Áudio salvo": "Áudio guardado"
+  "Áudio salvo": "Áudio guardado",
+  "A atualização começa em até 5 minutos depois do horário escolhido, e todos os usuários serão avisados.": "A atualização começa em até 5 minutos depois do horário escolhido, e todos os utilizadores serão avisados.",
+  "Confira se o servidor está ligado e se a janela de manutenção configurada permite atualizar.": "Verifique se o servidor está ligado e se a janela de manutenção configurada permite atualizar.",
+  "Salvar novo horário": "Guardar novo horário",
+  "A atualização está esperando o servidor confirmar a execução dos serviços.": "A atualização está a aguardar que o servidor confirme a execução dos serviços.",
+  "A atualização está esperando o servidor conseguir comparar a versão instalada com a publicada.": "A atualização está a aguardar que o servidor consiga comparar a versão instalada com a publicada.",
+  "A atualização está esperando outra atualização em andamento terminar.": "A atualização está a aguardar que outra atualização em curso termine.",
+  "A atualização está esperando uma extensão terminar de ser preparada.": "A atualização está a aguardar que uma extensão termine de ser preparada.",
+  "O agendamento mudou enquanto você o editava. Atualize a tela e tente de novo.": "O agendamento mudou enquanto o editava. Atualize o ecrã e tente de novo."
 }
