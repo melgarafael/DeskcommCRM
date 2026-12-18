@@ -14993,6 +14993,9 @@ export const DICIONARIO: Traducoes = {
   "Falha ao carregar conexões/knobs.": { es: "No se pudieron cargar las conexiones/knobs." },
   "Falha ao carregar o caso.": { es: "No se pudo cargar el caso." },
   "Falha ao carregar o radar.": { es: "No se pudo cargar el radar." },
+  "Falha ao carregar a leitura comercial.": {
+    es: "No se pudo cargar la lectura comercial.",
+  },
   "Falha ao carregar os avisos.": { es: "No se pudieron cargar los avisos." },
   "Falha ao carregar os casos.": { es: "No se pudieron cargar los casos." },
   "Falha ao decifrar credential.": { es: "No se pudo descifrar la credencial." },
