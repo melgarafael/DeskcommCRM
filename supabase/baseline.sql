@@ -97526,6 +97526,59 @@ alter table public.ai_purpose_bindings
 comment on column public.ai_purpose_bindings.languages is
   'Idiomas esperados no áudio (ISO-639-1) quando a organização escolhe o serviço compatível com OpenAI deste ponto. Nulo/vazio = detecção automática do serviço. Entra em /v1/audio/transcriptions como language (ou languages[] nos modelos gpt-transcribe).';
 
+-- ---- conteúdo de evento processado esvaziado aos 14 dias, a linha fica (migration 9761) ----
+-- Espelho de supabase/migrations/20261218193623_9761_conteudo_de_eventos_processados.sql
+-- (a narrativa inteira está lá). Chamada em lotes pelo cron `data-retention`. Não apaga
+-- linha: o `event_log` é o livro-razão de idempotência dos gatilhos de tempo.
+create or replace function public.fn_esvaziar_conteudo_de_eventos_processados(
+  p_retencao_dias int default null,
+  p_limite int default null
+) returns int
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_dias int := greatest(coalesce(p_retencao_dias, 14), 14);
+  v_limite int := least(greatest(coalesce(p_limite, 1000), 1), 10000);
+  v_chaves text[] := array['body_preview','phone_number','peer_phone','contact','text','author_id','author_username','title'];
+  v_ids text[] := array['webhook_event_log_id','pedido_id'];
+  v_esvaziadas int;
+begin
+  with vencidos as (
+    select id
+      from public.event_log e
+     where e.status in ('done','dead')
+       and e.created_at < now() - make_interval(days => v_dias)
+       and e.event_type <> 'channel_session.status_changed'
+       and jsonb_typeof(e.payload) = 'object'
+       and (e.payload ?| v_chaves
+            or (e.entity_kind = 'loja_integrada_webhook' and e.payload - v_ids <> '{}'::jsonb))
+     order by e.created_at
+     limit v_limite
+  )
+  update public.event_log e
+     set payload = case
+           when e.entity_kind = 'loja_integrada_webhook' then
+             jsonb_strip_nulls(jsonb_build_object(
+               'webhook_event_log_id', e.payload->>'webhook_event_log_id',
+               'pedido_id', coalesce(e.payload->>'pedido_id', e.payload->>'id',
+                                     e.payload#>>'{data,id}', e.payload#>>'{pedido,id}')))
+           else e.payload - v_chaves
+         end
+    from vencidos v
+   where e.id = v.id
+     and e.status in ('done','dead')
+     and e.created_at < now() - make_interval(days => v_dias);
+  get diagnostics v_esvaziadas = row_count;
+  return v_esvaziadas;
+end;
+$$;
+revoke all     on function public.fn_esvaziar_conteudo_de_eventos_processados(int,int) from public;
+revoke execute on function public.fn_esvaziar_conteudo_de_eventos_processados(int,int) from anon;
+revoke execute on function public.fn_esvaziar_conteudo_de_eventos_processados(int,int) from authenticated;
+grant  execute on function public.fn_esvaziar_conteudo_de_eventos_processados(int,int) to service_role;
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria

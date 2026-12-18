@@ -395,11 +395,11 @@ describe("podarHistorico — o laço de lotes", () => {
     };
     const r = await podarHistorico(db, {});
 
-    // 20 drenos: 18 pelo rpc (o 15º é o aviso de agendamento, 0753; o 16º é o
+    // 21 drenos: 19 pelo rpc (o 15º é o aviso de agendamento, 0753; o 16º é o
     // traço do turno, 0778; o 17º as chaves de idempotência, 9506; o 18º a
-    // identidade do clique Meta, #5391) + a mídia + a décima poda (o DELETE do
-    // admin).
-    expect(r.falhas).toHaveLength(20);
+    // identidade do clique Meta, #5391; o 19º o conteúdo de evento processado,
+    // 9761) + a mídia + a décima poda (o DELETE do admin).
+    expect(r.falhas).toHaveLength(21);
     expect(r.falhas.some((f) => f.includes("conversation_drafts"))).toBe(true);
     expect(r.falhas.some((f) => f.includes("fn_enfileirar_midia_vencida"))).toBe(true);
     expect(r.jobs_apagados).toBe(0);
@@ -453,8 +453,8 @@ describe("podarHistorico — o laço de lotes", () => {
     };
     const r = await podarHistorico(db, {});
 
-    // Só os 18 drenos do rpc falham nesta rodada (mídia e rascunhos vão bem).
-    expect(r.falhas).toHaveLength(18);
+    // Só os 19 drenos do rpc falham nesta rodada (mídia e rascunhos vão bem).
+    expect(r.falhas).toHaveLength(19);
     for (const f of r.falhas) expect(f.length).toBeLessThanOrEqual(300);
   });
 });
@@ -659,6 +659,11 @@ describe("houveEfeito — as duas direções", () => {
     lotes_identidade_do_clique: 0,
     identidade_do_clique_tem_resto: false,
     retencao_identidade_do_clique_dias: RETENCAO_IDENTIDADE_DO_CLIQUE_DIAS_PADRAO,
+    // Conteúdo de evento processado (9761): a linha fica, o conteúdo sai aos 14 dias.
+    conteudo_de_eventos_esvaziado: 0,
+    lotes_conteudo_de_eventos: 0,
+    conteudo_de_eventos_tem_resto: false,
+    retencao_conteudo_de_eventos_dias: 14,
     // Décima oitava etapa (issue #5139): o arquivo órfão da primeira abordagem,
     // removido do Storage. Não é poda de banco — mas é mutação e precisa de
     // trilha como qualquer DELETE (por isso entra em `houveEfeito`).
@@ -762,6 +767,10 @@ describe("houveEfeito — as duas direções", () => {
 
   it("...e redigiu identidade do clique Meta → TAMBÉM audita (#5391)", () => {
     expect(houveEfeito({ ...base, identidade_do_clique_redigida: 1 })).toBe(true);
+  });
+
+  it("...e esvaziou conteúdo de evento processado → TAMBÉM audita (9761)", () => {
+    expect(houveEfeito({ ...base, conteudo_de_eventos_esvaziado: 1 })).toBe(true);
   });
 });
 
