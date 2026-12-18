@@ -12000,6 +12000,8 @@
   "A IA respondeu fora do formato esperado e nada foi executado. Tente de novo em alguns minutos.": "The AI replied in an unexpected format, so nothing was executed. Try again in a few minutes.",
   "A IA respondeu sem dizer qual opção escolher, então nada foi executado. Tente de novo ou corrija a instrução.": "The AI replied without specifying which option to choose, so nothing was executed. Try again or update the instruction.",
   "O aviso à equipe não tem número cadastrado. Cadastre-o em Configurações › Avisos.": "No number is set for team notifications. Add one in Settings › Notifications.",
+  "O evento não trouxe um negócio, então não havia o que resumir para a equipe.": "The event didn’t include a deal, so there was nothing to summarize for the team.",
+  "O negócio não tinha nada para resumir, então a equipe não foi avisada.": "The deal had nothing to summarize, so the team wasn’t notified.",
   "O número cadastrado para avisar a equipe não está mais entre as conexões desta organização.": "The number set for team notifications is no longer among this organization’s connections.",
   "A conexão do número da equipe está sem credencial. Reconecte o número em Conexões.": "The team’s number connection has no credentials. Reconnect the number in Connections.",
   "O telefone cadastrado para avisar a equipe não é válido para este canal. Corrija-o em Configurações › Avisos.": "The phone number set for team notifications is not valid for this channel. Correct it in Settings › Notifications.",

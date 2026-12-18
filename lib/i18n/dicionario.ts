@@ -3144,6 +3144,8 @@ export const DICIONARIO: Traducoes = {
 
   // ─── Aviso à equipe (mensagem para a equipe na virada para ganho) ───
   "O aviso à equipe não tem número cadastrado. Cadastre-o em Configurações › Avisos.": { es: "El aviso al equipo no tiene número registrado. Regístrelo en Configuración › Avisos." },
+  "O evento não trouxe um negócio, então não havia o que resumir para a equipe.": { es: "El evento no trajo un negocio, así que no había nada que resumir para el equipo." },
+  "O negócio não tinha nada para resumir, então a equipe não foi avisada.": { es: "El negocio no tenía nada que resumir, así que el equipo no fue avisado." },
   "O número cadastrado para avisar a equipe não está mais entre as conexões desta organização.": { es: "El número registrado para avisar al equipo ya no está entre las conexiones de esta organización." },
   "A conexão do número da equipe está sem credencial. Reconecte o número em Conexões.": { es: "La conexión del número del equipo está sin credencial. Reconecte el número en Conexiones." },
   "O telefone cadastrado para avisar a equipe não é válido para este canal. Corrija-o em Configurações › Avisos.": { es: "El teléfono registrado para avisar al equipo no es válido para este canal. Corríjalo en Configuración › Avisos." },

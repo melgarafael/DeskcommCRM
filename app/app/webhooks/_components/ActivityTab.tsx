@@ -345,6 +345,8 @@ const MOTIVO_DA_PARADA: Record<string, string> = {
    * bloco abaixo.
    */
   sem_numero_de_aviso_cadastrado: "O aviso à equipe não tem número cadastrado. Cadastre-o em Configurações › Avisos.",
+  sem_negocio_no_evento: "O evento não trouxe um negócio, então não havia o que resumir para a equipe.",
+  sem_resumo_para_enviar: "O negócio não tinha nada para resumir, então a equipe não foi avisada.",
   canal_da_equipe_nao_encontrado: "O número cadastrado para avisar a equipe não está mais entre as conexões desta organização.",
   canal_sem_chave: "A conexão do número da equipe está sem credencial. Reconecte o número em Conexões.",
   telefone_da_equipe_invalido: "O telefone cadastrado para avisar a equipe não é válido para este canal. Corrija-o em Configurações › Avisos.",
