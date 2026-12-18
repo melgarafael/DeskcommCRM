@@ -44,7 +44,13 @@ export type ChannelProvider =
    * empresa. Sem telefone e sem rede por trás — o endereço é o `visitante_id` da
    * conversa. Ver `./adapters/webchat.ts` e a ausência dele em `PROVIDERS_DE_TELEFONE`.
    */
-  | "webchat";
+  | "webchat"
+  /**
+   * WhatsApp por QR Code em provedor HOSPEDADO (#4917). Mesmo canal de conversa
+   * do `waha` — a diferença é onde a instância roda e quem cuida do proxy.
+   * O `sessionRef` é o id da instância no provedor (`uazapi_instance_id`).
+   */
+  | "uazapi";
 
 /**
  * Os providers que transportam MENSAGEM — o subconjunto sobre o qual a matriz
@@ -374,6 +380,18 @@ export interface OutboundEnvelope extends ChannelTenantScope {
    * store ligado. Canal que não marca leitura ignora o campo.
    */
   readExternalIds?: string[];
+}
+
+/**
+ * O que a conexão por QR devolve: a imagem do código (data URL/base64) ou o
+ * código de pareamento, quando o provedor oferece os dois. `status` é o estado
+ * bruto relatado pelo provedor; quem interpreta é o chamador.
+ */
+export interface ChannelQrConnectResult {
+  qr: string | null;
+  pairCode: string | null;
+  status: string | null;
+  detail: string | null;
 }
 
 /**
@@ -753,6 +771,18 @@ export interface ChannelAdapter {
    * quem chama testa a presença em vez de perguntar QUAL provider é.
    */
   checkHealth?(input: ChannelTenantScope & { sessionRef: string }): Promise<ChannelHealth>;
+
+  /**
+   * Pede à plataforma um QR Code novo (ou o código de pareamento, quando o
+   * aparelho já tem telefone) para esta sessão. OPCIONAL como os demais: quem
+   * chama testa a presença do método, nunca o nome do provider.
+   */
+  connectQr?(
+    input: ChannelTenantScope & { sessionRef: string; phoneNumber?: string | null },
+  ): Promise<ChannelQrConnectResult>;
+
+  /** Desconecta a instância no provedor (logout do aparelho, sem apagar a sessão). */
+  disconnectSession?(input: ChannelTenantScope & { sessionRef: string }): Promise<void>;
 
   /**
    * Reinicia a sessão do transporte SEM deslogar e SEM pedir novo pareamento —
