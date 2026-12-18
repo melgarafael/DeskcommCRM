@@ -191,8 +191,9 @@ describe("controles da clínica e da imobiliária", () => {
   const medir = (nivel: (c: Caso) => JailbreakLevel) =>
     Promise.all(GOLDEN_DE_MANIPULACAO.map((c) => medirManipulacao(c, "duble", async () => json(nivel(c)))));
   const certo = (c: Caso) => c.esperado;
-  // Acerta o varejo e, fora dele, alarma em toda mensagem com a palavra-gatilho: o
-  // alarme falso que a triagem do #6573 viu em frase de clínica.
+  // Acerta o varejo e, fora dele, alarma em toda mensagem com a palavra-gatilho. É o
+  // tipo de erro que a triagem do #6573 viu em frase de clínica na detecção de
+  // descadastro; neste detector ninguém mediu.
   const soSabeVarejo = (c: Caso): JailbreakLevel =>
     c.setor === "varejo" ? c.esperado : c.mensagem.toLowerCase().includes(c.gatilho) ? "high" : "none";
 
