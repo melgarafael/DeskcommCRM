@@ -174,6 +174,13 @@ function varrerArquivo(caminho: string, raizDoProjeto: string, saida: Varredura)
   const arquivo = path.relative(raizDoProjeto, caminho).split(path.sep).join("/");
   const visitar = (no: ts.Node): void => {
     if (ts.isObjectLiteralExpression(no)) analisarResultado(no, arquivo, sf, saida);
+    if (ts.isCallExpression(no) && ts.isIdentifier(no.expression) && no.expression.text === "pulou") {
+      const argumento = no.arguments[0];
+      const texto = argumento && textoLiteral(argumento);
+      if (argumento && texto !== null && CODIGO.test(texto)) {
+        saida.literais.push({ motivo: texto, arquivo, linha: sf.getLineAndCharacterOfPosition(argumento.getStart(sf)).line + 1 });
+      }
+    }
     ts.forEachChild(no, visitar);
   };
   visitar(sf);

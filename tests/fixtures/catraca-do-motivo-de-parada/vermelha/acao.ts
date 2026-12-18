@@ -9,6 +9,8 @@
  * Nenhum import: o arquivo é lido por AST, não executado.
  */
 export function acaoDaFixtureVermelha(): { type: string; status: string; detail: unknown } {
+  function pulou(reason: string) { return { type: "fixture", status: "skipped", detail: { reason } }; }
+  return pulou("motivo_inventado_sem_frase");
   const motivoNovoNoDetalhe = {
     type: "fixture",
     status: "skipped",
