@@ -5913,7 +5913,6 @@ async function executarTurnoDoAgente(
                 corpo: string,
                 media?: FotoParaEnvio,
               ): Promise<ChannelSendResult> => {
-                if (await pessoaAssumiuDuranteOTurno()) return ENVIO_ABORTADO_PELA_PESSOA;
                 // #6477 — a conferência de resposta obsoleta do `send_message` roda
                 // antes da cadeia; o cliente também pode escrever DURANTE a cadeia
                 // (guardrails, espera do fail-safe, ritmo) e a resposta já pronta
@@ -5955,6 +5954,9 @@ async function executarTurnoDoAgente(
                   }
                   return ENVIO_ABORTADO_POR_OBSOLETA;
                 }
+                // A guarda da pessoa fica colada no envio, DEPOIS da régua acima: a régua
+                // espera o banco, e uma pessoa pode assumir nesse intervalo.
+                if (await pessoaAssumiuDuranteOTurno()) return ENVIO_ABORTADO_PELA_PESSOA;
                 seq += 1;
                 return liveChannel().send({
                   tenantId,

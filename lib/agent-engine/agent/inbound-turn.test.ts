@@ -427,6 +427,21 @@ describe("o turno em voo descarta antes da 1ª bolha quando o cliente escreve de
     expect(banco.consultas.filter((c) => c.sql.includes("motivo_do_descarte"))).toHaveLength(0);
   });
 
+  it("inbound novo DEPOIS da 1a bolha nao corta a resposta ao meio", async () => {
+    const m1 = mensagem(MENSAGEM, "Onde fica essa clínica?", 60);
+    const m2 = mensagem(MENSAGEM2, "Ponto de referência", 5);
+    const marcas = new Map<string, Date>([[JOB, new Date(AGORA.getTime() - 30_000)]]);
+    const banco = bancoFingido([m1], marcas);
+    // O cliente escreve logo depois de a 1a bolha sair: a resposta já começou.
+    canalFalso.send.mockImplementationOnce(async () => {
+      banco.linhas.push(m2);
+      return { kind: "sent" as const, idempotencyKey: "k", messageId: "m" };
+    });
+    await rodarTurno(banco, jobDoTurno(JOB, MENSAGEM, marcas.get(JOB)!));
+    expect(canalFalso.send.mock.calls.length).toBeGreaterThan(1);
+    expect(banco.consultas.filter((c) => c.sql.includes("motivo_do_descarte"))).toHaveLength(0);
+  });
+
   it("inbound de outra conversa nao descarta", async () => {
     const m1 = mensagem(MENSAGEM, "Onde fica essa clínica?", 60);
     const mOutra = mensagem(MENSAGEM2, "Oi, quero marcar", 5, CONVERSA2);
