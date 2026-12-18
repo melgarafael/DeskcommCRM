@@ -90,7 +90,7 @@ export const O_QUE_FICA = {
   conversations: "as conversas dele: canal, estado e datas",
   messages_count_total: "quantas mensagens ele trocou",
   messages_recent: "as 100 mensagens mais recentes dele",
-  leads: "as oportunidades abertas para ele: título, estado e valor",
+  leads: "as oportunidades abertas para ele: título, descrição, campos personalizados, estado e valor",
   honorarios_contratos: "o contrato de honorários dele (sem a divisão interna do escritório)",
   honorarios_parcelas: "as parcelas que ele paga",
   cadencias_inscricoes: "as sequências de e-mail nas quais foi inscrito, autorização de abertura e descadastro",
