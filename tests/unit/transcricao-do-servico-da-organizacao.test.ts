@@ -57,6 +57,17 @@ vi.mock("@/lib/env", async (importOriginal) => {
   };
 });
 
+/**
+ * O degrau 0b sai pelo transporte de endereço da organização, que resolve o
+ * nome antes de julgar o destino. Por padrão, um IP público; cada caso escolhe
+ * o nome que resolve para dentro.
+ */
+const dns = vi.hoisted(() => ({ mapa: {} as Record<string, string> }));
+vi.mock("node:dns/promises", () => {
+  const lookup = vi.fn(async (nome: string) => [{ address: dns.mapa[nome] ?? "93.184.216.34", family: 4 }]);
+  return { lookup, default: { lookup } };
+});
+
 /** Toda chamada que sai: destino e corpo. */
 let chamadas: { url: string; init: RequestInit }[] = [];
 
@@ -68,6 +79,7 @@ function ultimaChamada() {
 
 beforeEach(() => {
   chamadas = [];
+  dns.mapa = {};
   vi.clearAllMocks();
   vi.stubGlobal(
     "fetch",
@@ -228,5 +240,61 @@ describe("#4713 — controles: o que já funcionava continua no mesmo lugar", ()
       "chave-elevenlabs-de-controle",
     );
     expect(chamadas).toHaveLength(1);
+  });
+});
+
+describe("#4713 — o endereço da organização passa pela régua de destino", () => {
+  /** Um nome que, na hora da chamada, resolve para a rede do servidor. */
+  const NOME_INTERNO = "whisper.rede-do-servidor.example";
+
+  it("endereço que resolve para a rede do servidor não recebe o áudio nem a chave", async () => {
+    dns.mapa[NOME_INTERNO] = "10.9.9.9";
+    const decisao = await decidirTranscricao({
+      servicoCompativelEscolhido: async () => ({ ...PEDIDO_DA_ORGANIZACAO, baseUrl: `https://${NOME_INTERNO}/v1` }),
+      chaveOpenai: async () => null,
+    });
+
+    expect(decisao.origem).toBe("servico_compativel_da_organizacao");
+    await expect(decisao.transcriber!.transcribe(Buffer.from("ogg"), "audio/ogg")).rejects.toThrow(/unsafe_url:/);
+    expect(chamadas, "o áudio e a chave saíram para a rede do servidor").toEqual([]);
+  });
+
+  it("redirect de um endereço público para a rede do servidor não é seguido", async () => {
+    // O dublê segue redirect como o `fetch` de verdade, a menos que o pedido
+    // diga `redirect: "manual"`.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+        const url = String(input);
+        chamadas.push({ url, init });
+        if (new URL(url).host === "gateway.da-organizacao.example") {
+          const destino = "http://10.9.9.9/v1/audio/transcriptions";
+          if (init.redirect === "manual") return new Response(null, { status: 302, headers: { location: destino } });
+          chamadas.push({ url: destino, init });
+        }
+        return new Response(JSON.stringify({ text: "resposta da rede interna" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }),
+    );
+    const decisao = await decidirTranscricao({
+      servicoCompativelEscolhido: async () => ({ ...PEDIDO_DA_ORGANIZACAO }),
+      chaveOpenai: async () => null,
+    });
+
+    await expect(decisao.transcriber!.transcribe(Buffer.from("ogg"), "audio/ogg")).rejects.toThrow();
+    expect(
+      chamadas.map((c) => new URL(c.url).host),
+      "o pedido seguiu o redirect para a rede do servidor",
+    ).toEqual(["gateway.da-organizacao.example"]);
+  });
+
+  it("CONTROLE: a decisão anuncia o endereço da organização ao worker", async () => {
+    const decisao = await decidirTranscricao({
+      servicoCompativelEscolhido: async () => ({ ...PEDIDO_DA_ORGANIZACAO }),
+      chaveOpenai: async () => null,
+    });
+    expect(decisao.enderecoDaOrganizacao).toBe(ENDERECO_DA_ORGANIZACAO);
   });
 });

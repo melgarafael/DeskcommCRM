@@ -1170,25 +1170,23 @@ function buildDeriveDeps(
       return MARCADOR_NAO_LIDA;
     },
   };
-  // O endereço do serviço de transcrição vem do .env da instalação e a chamada
-  // leva a chave no cabeçalho: mesma recusa do endereço da visão, e antes de a
-  // chave sair daqui.
-  const transcriberDeServico = (
+  // O endereço do serviço de transcrição — o do .env da instalação (degrau 1) ou
+  // o que a organização escolheu no ponto (degrau 0b) — leva a chave no
+  // cabeçalho: mesma recusa do endereço da visão, e antes de a chave sair daqui.
+  // A régua é a de QUEM escolheu o endereço: a instalação pode liberar destinos
+  // internos; a organização, não.
+  const transcriberComDestinoConferido = (
     servico: NonNullable<DeriveDeps["transcriber"]>,
+    enderecoDoServico: string | undefined,
+    quemEscolheu: "instalacao" | "organizacao",
+    oQueConferir: string,
   ): DeriveDeps["transcriber"] => ({
     transcribe: async (audio, mime) => {
-      const enderecoDoServico = env.TRANSCRIPTION_BASE_URL;
       const recusa = enderecoDoServico
-        ? await motivoDaRecusaDeDestino(enderecoDoServico, "instalacao")
+        ? await motivoDaRecusaDeDestino(enderecoDoServico, quemEscolheu)
         : null;
       if (recusa) {
-        await avisar(
-          orgId,
-          "áudio",
-          "o endereço configurado para a transcrição não foi aceito como destino, então não enviei o áudio nem a chave para lá — confira TRANSCRIPTION_BASE_URL; se o serviço roda na rede interna, quem administra a instalação libera o endereço em Administração › Destinos internos",
-          undefined,
-          recusa,
-        );
+        await avisar(orgId, "áudio", oQueConferir, undefined, recusa);
         return MARCADOR_NAO_LIDA;
       }
       return servico.transcribe(audio, mime);
@@ -1202,10 +1200,11 @@ function buildDeriveDeps(
   // por `lib/supabase/admin`.
   // ─── O degrau que a ESCADA escolheu, com a recusa onde ela vale ──────────
   //
-  // Só o degrau 1 (o serviço de transcrição do `.env`) aponta para um
-  // endereço configurado à mão — por isso é o único que ainda passa pela
-  // recusa de destino interno antes da chave sair. Os degraus 2, 3 e 4 vão para
-  // o endereço público do provedor com a chave da própria organização.
+  // Só o degrau 1 (o serviço de transcrição do `.env`) e o 0b (o serviço que a
+  // organização escolheu no ponto) apontam para um endereço configurado à mão
+  // — por isso são os que passam pela recusa de destino interno antes da chave
+  // sair. Os degraus 2, 3 e 4 vão para o endereço público do provedor com a
+  // chave da própria organização.
   // `semTranscricao` continua sendo o fallback de quem não é áudio (vídeo e
   // imagem têm o caminho deles), porque o degrau 5 `nada` já foi tratado no
   // corpo do handler — lá em cima, com `failed` + motivo.
@@ -1255,10 +1254,22 @@ function buildDeriveDeps(
   const transcriber: DeriveDeps["transcriber"] = !decisao.transcriber
     ? semTranscricao
     : decisao.origem === "servico_da_instalacao"
-      ? transcriberDeServico(comCusto(decisao.transcriber))
-      : decisao.origem === "modelo_da_organizacao"
-        ? transcriberDoModelo(comCusto(decisao.transcriber))
-        : comCusto(decisao.transcriber);
+      ? transcriberComDestinoConferido(
+          comCusto(decisao.transcriber),
+          env.TRANSCRIPTION_BASE_URL,
+          "instalacao",
+          "o endereço configurado para a transcrição não foi aceito como destino, então não enviei o áudio nem a chave para lá — confira TRANSCRIPTION_BASE_URL; se o serviço roda na rede interna, quem administra a instalação libera o endereço em Administração › Destinos internos",
+        )
+      : decisao.origem === "servico_compativel_da_organizacao"
+        ? transcriberComDestinoConferido(
+            comCusto(decisao.transcriber),
+            decisao.enderecoDaOrganizacao,
+            "organizacao",
+            "o endereço escolhido pela empresa para a transcrição não foi aceito como destino, então não enviei o áudio nem a chave para lá — confira o endereço do serviço de transcrição em Agente de IA e Provedores; endereço escolhido pela empresa não pode apontar para a rede interna do servidor",
+          )
+        : decisao.origem === "modelo_da_organizacao"
+          ? transcriberDoModelo(comCusto(decisao.transcriber))
+          : comCusto(decisao.transcriber);
   return {
     transcriber,
     describeImage,

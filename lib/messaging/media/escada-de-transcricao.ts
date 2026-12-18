@@ -87,6 +87,7 @@ import {
   OPENROUTER_ENDPOINT,
   cabecalhosDeAtribuicaoOpenRouter,
   createDefaultRegistry,
+  fetchDoEnderecoDoProvedor,
   fetchDoProvedor,
 } from "@/lib/agent-engine/edge/llm/providers";
 import { env } from "@/lib/env";
@@ -245,6 +246,13 @@ export interface DecisaoDeTranscricao {
    * ponto.
    */
   recusas: string[];
+  /**
+   * O endereço que o degrau chama quando é escolha da ORGANIZAÇÃO (degrau 0b).
+   * O worker confere o destino antes de a chave sair, como faz com o endereço
+   * da visão, para o operador ver o motivo na Central; o transporte confere
+   * de novo a cada chamada. Ausente nos degraus cujo endereço não é dela.
+   */
+  enderecoDaOrganizacao?: string;
 }
 
 
@@ -388,7 +396,11 @@ export async function decidirTranscricao(entrada: {
           // detecta sozinho, que é o comportamento documentado de
           // `TranscriptionCreds.languages`.
           languages: idiomasDoServicoDaOrganizacao(escolhido.languages),
-        }),
+          // O endereço é escolha da ORGANIZAÇÃO: o transporte é o mesmo de todo
+          // provedor com endereço próprio (`fetchDoEnderecoDoProvedor`), que
+          // julga o destino a cada chamada e não segue redirect.
+        }, fetchDoEnderecoDoProvedor(baseUrl, baseUrl)),
+        enderecoDaOrganizacao: baseUrl,
         motivo: MOTIVOS_DA_TRANSCRICAO.servicoDaOrganizacao,
         anuncio: { provider: "custom", modelId: modelo },
         recusas,
