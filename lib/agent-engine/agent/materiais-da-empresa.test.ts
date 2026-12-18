@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { corpoDoEnvio } from "../edge/crm/send-message";
+import { PASTA_DE_TESTE_DE_MIDIA } from "./fotos-do-produto";
 import {
   descreverMateriais,
   historicoDoMaterial,
@@ -472,6 +473,40 @@ describe("historicoDoMaterial — consulta na organização e na conversa certas
     expect(sql).toContain("metadata->>'material_id'");
     expect(sql).toContain("direction = 'outbound'");
     expect(valores).toEqual([ORG, CONVERSA, MATERIAL]);
+  });
+});
+
+describe("#6422 — o dry-run não consulta o histórico da pasta de teste", () => {
+  const ensaio = () => {
+    const { db, query } = banco(MATERIAL_PRONTO);
+    const copiar = vi.fn(async () => true);
+    const resultado = prepararMaterialDaEmpresa(db, copiar, {
+      tenantId: ORG,
+      agentId: AGENTE,
+      conversationId: PASTA_DE_TESTE_DE_MIDIA,
+      materialId: MATERIAL,
+      canal: "whatsapp",
+      clientePediu: true,
+    });
+    return { resultado, copiar, query };
+  };
+
+  it("a prévia prepara o material sem mandar a pasta de teste ao banco (o 22P02 não volta)", async () => {
+    const { resultado, copiar, query } = ensaio();
+    expect(await resultado).toMatchObject({ ok: true });
+    expect(copiar).toHaveBeenCalledTimes(1);
+    // `messages.conversation_id` é uuid: qualquer parâmetro com a pasta de
+    // teste é o cast que derruba a prévia com 22P02 — o ensaio confere os
+    // parâmetros ENVIADOS, não o texto do SQL.
+    for (const [, valores] of query.mock.calls) {
+      expect(valores).not.toContain(PASTA_DE_TESTE_DE_MIDIA);
+    }
+  });
+
+  it("sem conversa de verdade, a leitura do histórico nem sai", async () => {
+    const { resultado, query } = ensaio();
+    await resultado;
+    expect(query.mock.calls.filter(([sql]) => sql.includes("from messages"))).toEqual([]);
   });
 });
 

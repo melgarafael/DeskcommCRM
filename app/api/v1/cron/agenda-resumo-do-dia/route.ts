@@ -43,11 +43,17 @@ import { autorizaCron } from "@/lib/auth/cron-auth";
 import { logger } from "@/lib/logger";
 import { idsDeOrgsParadas } from "@/lib/organizacao/operante";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { lerPaginado } from "@/lib/supabase/pagina";
 
 export const dynamic = "force-dynamic";
 
-/** Quantas organizações uma rodada atende. O resto fica para a de daqui a 10 min. */
-const TETO_DE_ORGANIZACOES = 200;
+/**
+ * Teto de páginas da leitura (100 × 1.000 organizações). A rodada lê TODAS as
+ * organizações ligadas, em ordem estável (`organization_id`): `.limit(200)` sem
+ * `order` lia sempre as mesmas 200 e deixava as demais sem resumo e sem
+ * lembrete (#6458). Estourar o teto falha alto, não vira corte calado.
+ */
+const PAGINAS_DE_ORGANIZACOES = 100;
 
 async function handle(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
@@ -56,16 +62,24 @@ async function handle(req: NextRequest): Promise<Response> {
   }
 
   const admin = createAdminClient();
-  const { data, error } = await admin
-    .from("config_aviso_de_agendamento")
-    .select("organization_id")
-    .eq("ligado", true)
-    .limit(TETO_DE_ORGANIZACOES);
-  if (error) {
-    logger.error("[agenda-resumo-do-dia] configurações não lidas", { error: error.message, requestId });
+  const leitura = await lerPaginado<{ organization_id: string }>(
+    (inicio, fim, contar) =>
+      admin
+        .from("config_aviso_de_agendamento")
+        .select("organization_id", contar ? { count: "exact" } : undefined)
+        .eq("ligado", true)
+        .order("organization_id")
+        .range(inicio, fim),
+    PAGINAS_DE_ORGANIZACOES,
+  );
+  if (leitura.erro || leitura.truncado) {
+    logger.error("[agenda-resumo-do-dia] configurações não lidas", {
+      error: leitura.erro ?? "leitura truncada",
+      requestId,
+    });
     return fail("internal_error", "Falha ao buscar configurações.", 500, { requestId });
   }
-  const ligadas = ((data ?? []) as Array<{ organization_id: string }>).map((l) => l.organization_id);
+  const ligadas = leitura.linhas.map((l) => l.organization_id);
   if (ligadas.length === 0) return ok({ organizacoes: 0, enviados: 0, desfechos: {} }, { requestId });
 
   // Organização parada (suspensa, redigida, arquivada) não gasta nem fala.

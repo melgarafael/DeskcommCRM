@@ -64,14 +64,14 @@ export function PersonDetailClient({ id }: { id: string }) {
 
   // Mesmos pisos das rotas (issue #3198): ligar telefone é `agent`
   // (PATCH contacts/:id/person); ligar empresa é `agent` (POST company-people, migration 9370);
-  // desligar segue `manager` (DELETE company-people e a RLS de company_people).
+  // desligar também é `agent` desde a migration 9740 (DELETE company-people e a RLS de company_people).
   const souAdminDaPlataforma = Boolean(user.is_platform_admin && !user.support);
   const podeLigarContato =
     souAdminDaPlataforma || Boolean(activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.agent);
   const podeLigarEmpresa =
     souAdminDaPlataforma || Boolean(activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.agent);
   const podeDesligarEmpresa =
-    souAdminDaPlataforma || Boolean(activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.manager);
+    souAdminDaPlataforma || Boolean(activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.agent);
 
   async function ligarEmpresa(empresa: Opcao) {
     const res = await fetch("/api/v1/company-people", {
@@ -252,12 +252,27 @@ export function PersonDetailClient({ id }: { id: string }) {
         </Card>
 
         <Card className="space-y-2 p-4">
-          <div className="flex items-center justify-between gap-2">
+          {/* Em tela estreita os dois botões não cabem ao lado do título. Sem
+              `flex-wrap` a linha não encolhe abaixo de título + botões, e o cartão
+              (item de grade) passava da coluna — 32 px em 390 px. Com ele, os
+              botões descem para a linha de baixo; onde cabem, nada muda. */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-medium">{t("Telefones e e-mails")}</h2>
             {podeLigarContato ? (
-              <Button size="sm" variant="outline" onClick={() => setContatoAberto(true)}>
-                {t("Vincular contato")}
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                {/* A34: criar o contato já ligado à pessoa era só um atalho escondido
+                    dentro de "Vincular contato"; quem chega aqui para cadastrar o
+                    telefone de uma pessoa nova procurava este botão. */}
+                <Button
+                  size="sm"
+                  onClick={() => setNovoContato({ telefone: "", email: emailDaFicha || "" })}
+                >
+                  {t("Adicionar contato")}
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setContatoAberto(true)}>
+                  {t("Vincular contato")}
+                </Button>
+              </div>
             ) : null}
           </div>
           {data.contacts.length === 0 && !emailDaFicha ? (

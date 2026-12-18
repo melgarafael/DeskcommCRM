@@ -1,15 +1,18 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  autorizacaoDoEstadoDoEnvio,
   avisoDeConta,
   contaAlcancadaPelaAutorizacao,
   lerAutorizacaoDeConversao,
   listarContasDeConversao,
+  regraSemAcessoConfirmado,
 } from "@/lib/plataformas-de-anuncio/google/contas-de-conversao";
 
 /** Cliente mínimo: só a leitura da conexão, encadeada como o supabase-js. */
 function adminCom(linha: Record<string, unknown> | null, erro: { message: string } | null = null) {
-  const chamadas: Array<{ tabela: string; filtros: Record<string, unknown>; naoNulo?: string }> = [];
+  const chamadas: Array<{ tabela: string; filtros: Record<string, unknown>; naoNulo?: string }> =
+    [];
   const admin = {
     from: (tabela: string) => {
       const chamada: { tabela: string; filtros: Record<string, unknown>; naoNulo?: string } = {
@@ -82,8 +85,9 @@ describe("autorização de envio de conversões é a fonte da lista", () => {
       contas: [],
     });
     const vazia = { customerId: null, loginCustomerId: null };
-    expect(contaAlcancadaPelaAutorizacao(vazia, { customerId: "1112223333", loginCustomerId: null }))
-      .toBe(false);
+    expect(
+      contaAlcancadaPelaAutorizacao(vazia, { customerId: "1112223333", loginCustomerId: null }),
+    ).toBe(false);
   });
 
   it("conectada é a existência do token, não da conta padrão", async () => {
@@ -116,8 +120,9 @@ describe("o que a autorização de envio alcança", () => {
   const comMcc = { customerId: "1234567890", loginCustomerId: "9999999999" };
 
   it("aceita a própria conta da conexão", () => {
-    expect(contaAlcancadaPelaAutorizacao(direta, { customerId: "1234567890", loginCustomerId: null }))
-      .toBe(true);
+    expect(
+      contaAlcancadaPelaAutorizacao(direta, { customerId: "1234567890", loginCustomerId: null }),
+    ).toBe(true);
     expect(
       contaAlcancadaPelaAutorizacao(comMcc, {
         customerId: "1234567890",
@@ -168,5 +173,64 @@ describe("o que a autorização de envio alcança", () => {
       envio: null,
       mcc: null,
     });
+  });
+});
+
+describe("a marcação por regra usa a autorização de envio (#5359)", () => {
+  const envioDireto = { customerId: "1234567890", loginCustomerId: null };
+  const envioComMcc = { customerId: "1234567890", loginCustomerId: "9999999999" };
+
+  it("normaliza o formato legado da coluna antes de comparar", () => {
+    // A coluna aceita `123-456-7890`; a regra grava 10 dígitos. Sem normalizar,
+    // a conta da própria conexão apareceria como "sem acesso".
+    expect(
+      autorizacaoDoEstadoDoEnvio({ customerId: "123-456-7890", loginCustomerId: null }),
+    ).toEqual({ customerId: "1234567890", loginCustomerId: null });
+    expect(
+      regraSemAcessoConfirmado(
+        autorizacaoDoEstadoDoEnvio({ customerId: "123-456-7890", loginCustomerId: null }),
+        { googleCustomerId: "1234567890", googleLoginCustomerId: null },
+      ),
+    ).toBe(false);
+    expect(autorizacaoDoEstadoDoEnvio({ customerId: "abc", loginCustomerId: "12" })).toEqual({
+      customerId: null,
+      loginCustomerId: null,
+    });
+  });
+
+  it("não marca a conta da conexão nem a filha sob o MCC dela", () => {
+    expect(
+      regraSemAcessoConfirmado(envioDireto, {
+        googleCustomerId: "1234567890",
+        googleLoginCustomerId: null,
+      }),
+    ).toBe(false);
+    expect(
+      regraSemAcessoConfirmado(envioComMcc, {
+        googleCustomerId: "1112223333",
+        googleLoginCustomerId: "9999999999",
+      }),
+    ).toBe(false);
+  });
+
+  it("marca a conta de OUTRA autorização — o caso do #5359", () => {
+    // Conta de relatórios (outro vínculo), com formato impecável de 10 dígitos.
+    expect(
+      regraSemAcessoConfirmado(envioDireto, {
+        googleCustomerId: "1112223333",
+        googleLoginCustomerId: null,
+      }),
+    ).toBe(true);
+    expect(
+      regraSemAcessoConfirmado(envioComMcc, {
+        googleCustomerId: "1112223333",
+        googleLoginCustomerId: "8888888888",
+      }),
+    ).toBe(true);
+  });
+
+  it("regra sem conta explícita não é marcada: ela usa a conta da conexão", () => {
+    expect(regraSemAcessoConfirmado(envioDireto, {})).toBe(false);
+    expect(regraSemAcessoConfirmado(envioDireto, { googleCustomerId: null })).toBe(false);
   });
 });

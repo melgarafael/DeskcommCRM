@@ -273,3 +273,20 @@ describe("(d) etapa de outro provedor não vaza configuração", () => {
     expect(screen.getByTestId("enviar-meta-et1-db")).toBeInTheDocument();
   });
 });
+
+it("explains which contact fields Meta receives and requires in English", () => {
+  render(<RegrasDeConversaoMeta etapas={[ETAPA]} regras={[regraMeta()]} idioma="en" conexaoDireta />);
+
+  const fields = screen.getByTestId("dados-meta-et1");
+  expect(fields).toHaveTextContent("Contact data sent at this stage");
+  expect(fields).toHaveTextContent("No fields are required");
+  expect(enviar("meta-et1", "ph")).toHaveAccessibleName("Send: Contact phone number");
+  expect(exigir("meta-et1", "country")).toHaveAttribute("title", expect.stringContaining("country"));
+  const city = exigir("meta-et1", "ct");
+  expect(city).toHaveAccessibleName("Require: Contact city");
+  expect(city).toHaveAttribute("title", "Select Send before requiring this field.");
+  fireEvent.click(enviar("meta-et1", "ct"));
+  expect(city).toBeEnabled();
+  fireEvent.click(city);
+  expect(city).toBeChecked();
+});

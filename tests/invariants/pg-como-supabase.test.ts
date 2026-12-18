@@ -29,12 +29,15 @@ const pool = new pg.Pool({
 const db = pgComoSupabase(pool);
 
 const ORG = "ada57e00-0000-4000-8000-000000000001";
+const ORG_OR = "ada57e00-0000-4000-8000-000000000318";
 
 beforeAll(async () => {
   await pool.query(
     `insert into organizations (id, slug, legal_name, display_name)
-     values ($1, 'org-adaptador', 'Adaptador LTDA', 'Adaptador') on conflict (id) do nothing`,
-    [ORG],
+     values ($1, 'org-adaptador', 'Adaptador LTDA', 'Adaptador'),
+            ($2, 'org-adaptador-or', 'Adaptador Or LTDA', 'Adaptador Or')
+     on conflict (id) do nothing`,
+    [ORG, ORG_OR],
   );
   // O trigger fn_seed_default_pipeline_for_org já criou "Pedidos". Estes são
   // funis EXTRA, com `position` fora de ordem alfabética de propósito.
@@ -49,7 +52,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await pool.query("delete from organizations where id = $1", [ORG]);
+  await pool.query("delete from organizations where id = any($1::uuid[])", [[ORG, ORG_OR]]);
   await pool.end();
 });
 
@@ -293,6 +296,86 @@ describe("UPDATE — implementado depois, e por pressão do próprio adaptador",
   });
 });
 
+describe("o adaptador COMPÕE `.or()` — duas chamadas são AND, como o PostgREST", () => {
+  // O PostgREST faz `searchParams.append("or", ...)` a cada `.or()` e conjunta
+  // as cláusulas com AND. Guardar só a última transformava o segundo filtro no
+  // único filtro — e um teste de paginação/claim passaria medindo o conjunto
+  // errado. As quatro linhas abaixo cruzam os dois filtros:
+  //   A = description.is.null,description.lt.m
+  //   B = position.is.null,position.lt.25
+  const A = "description.is.null,description.lt.m";
+  const B = "position.is.null,position.lt.25";
+
+  it("`.or(A).or(B)` devolve só quem casa os dois, nas duas ordens e pela atualização", async () => {
+    await pool.query(
+      `insert into crm_pipelines (organization_id, name, slug, is_default, position, description) values
+         ($1, 'Or ambos',  'or-ambos',  false, 11, null),
+         ($1, 'Or só A',   'or-so-a',   false, 31, null),
+         ($1, 'Or só B',   'or-so-b',   false, 16, 'z'),
+         ($1, 'Or nenhum', 'or-nenhum', false, 33, 'z')
+       on conflict (organization_id, slug) do nothing`,
+      [ORG_OR],
+    );
+
+    const nomes = async () => {
+      const { data, error } = await db
+        .from("crm_pipelines")
+        .select("name")
+        .eq("organization_id", ORG_OR)
+        .or(A)
+        .or(B);
+      expect(error).toBeNull();
+      return (data as Array<{ name: string }>).map((x) => x.name).sort();
+    };
+    // Se o segundo `.or()` sobrescreve o primeiro, B sozinho traria "Or só B"
+    // e A sozinho traria "Or só A".
+    expect(await nomes(), "A e depois B").toEqual(["Or ambos"]);
+
+    const { data: invertido, error: erroInvertido } = await db
+      .from("crm_pipelines")
+      .select("name")
+      .eq("organization_id", ORG_OR)
+      .or(B)
+      .or(A);
+    expect(erroInvertido).toBeNull();
+    expect(
+      (invertido as Array<{ name: string }>).map((x) => x.name).sort(),
+      "B e depois A",
+    ).toEqual(["Or ambos"]);
+
+    const tocados = async (marca: string) => {
+      const { rows } = await pool.query<{ name: string }>(
+        "select name from crm_pipelines where organization_id = $1 and description = $2 order by name",
+        [ORG_OR, marca],
+      );
+      return rows.map((r) => r.name);
+    };
+
+    const { error: erroAb } = await db
+      .from("crm_pipelines")
+      .update({ description: "marcado-ab" })
+      .eq("organization_id", ORG_OR)
+      .or(A)
+      .or(B);
+    expect(erroAb).toBeNull();
+    expect(await tocados("marcado-ab"), "update com A e depois B").toEqual(["Or ambos"]);
+
+    // Volta a fixture ao estado inicial para medir a ordem inversa no UPDATE.
+    await pool.query(
+      "update crm_pipelines set description = null where organization_id = $1 and slug = 'or-ambos'",
+      [ORG_OR],
+    );
+    const { error: erroBa } = await db
+      .from("crm_pipelines")
+      .update({ description: "marcado-ba" })
+      .eq("organization_id", ORG_OR)
+      .or(B)
+      .or(A);
+    expect(erroBa).toBeNull();
+    expect(await tocados("marcado-ba"), "update com B e depois A").toEqual(["Or ambos"]);
+  });
+});
+
 describe("rpc — argumentos NOMEADOS, como o PostgREST", () => {
   it("chama a função e devolve o valor", async () => {
     // `emit_event` é o que o handler de contatos usa; sem rpc, ele morria no
@@ -357,6 +440,54 @@ describe("o adaptador FILTRA POR CONJUNTO — `in`", () => {
       "Bravo",
       "Zulu",
     ]);
+  });
+});
+
+describe("caminho JSON — `metadata->a->>b`, como o PostgREST", () => {
+  // Nasceu pelo #5925: a pausa lê e trava por `metadata->ia_retomada->>em`. O
+  // adaptador punha o caminho inteiro entre aspas, e o invariante do eco
+  // vermelhava com `column ... does not exist` — coisa que o PostgREST aceita.
+  it("lê com alias, filtra com `is`/`eq` e trava o UPDATE pelo caminho", async () => {
+    const { rows } = await pool.query<{ id: string }>(
+      `insert into crm_pipelines (organization_id, name, slug, position, settings)
+       values ($1, 'Json A', 'json-a', 40, '{"ia":{"em":"t1"}}'),
+              ($1, 'Json B', 'json-b', 41, '{}')
+       returning id`,
+      [ORG],
+    );
+    const [a, b] = [rows[0]!.id, rows[1]!.id];
+
+    const { data, error } = await db
+      .from("crm_pipelines")
+      .select("id, em:settings->ia->>em")
+      .eq("id", a)
+      .maybeSingle();
+    expect(error).toBeNull();
+    expect(data).toEqual({ id: a, em: "t1" });
+
+    const { data: semMarca } = await db
+      .from("crm_pipelines")
+      .select("id")
+      .eq("organization_id", ORG)
+      .is("settings->ia->>em", null)
+      .in("id", [a, b]);
+    expect((semMarca as Array<{ id: string }>).map((x) => x.id)).toEqual([b]);
+
+    // A trava: só escreve se a marca ainda é a lida. Marca velha → zero linhas.
+    const { data: velha } = await db
+      .from("crm_pipelines")
+      .update({ name: "Json A2" })
+      .eq("id", a)
+      .eq("settings->ia->>em", "t0")
+      .select("id");
+    expect((velha as unknown[]).length).toBe(0);
+    const { data: certa } = await db
+      .from("crm_pipelines")
+      .update({ name: "Json A2" })
+      .eq("id", a)
+      .eq("settings->ia->>em", "t1")
+      .select("id");
+    expect((certa as unknown[]).length).toBe(1);
   });
 });
 

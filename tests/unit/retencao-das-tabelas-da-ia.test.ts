@@ -291,7 +291,7 @@ describe("as guardas moram no corpo das funções do baseline", () => {
 
   it("checkpoints: a fronteira são as MESMAS colunas que latestCheckpoint filtra", () => {
     const c = corpo(BASELINE, "fn_expurgar_checkpoints_superados");
-    const leitor = readFileSync(join(RAIZ, "lib", "agent-engine", "agent", "inbound-turn.ts"), "utf8");
+    const leitor = readFileSync(join(RAIZ, "lib", "agent-engine", "agent", "abertura", "checkpoint.ts"), "utf8");
     // As colunas do recorte do leitor, lidas do PRÓPRIO leitor: se a fronteira
     // ganhar uma coluna lá, este caso exige que a poda a acompanhe.
     const recorte = /and conversation_id=\$3 and service_revision=\$4 and demanda_id is not distinct from \$5::uuid and demanda_revision is not distinct from \$6::bigint/;

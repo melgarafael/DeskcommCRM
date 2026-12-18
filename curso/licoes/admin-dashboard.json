@@ -81,7 +81,7 @@
         {
           "id": "p4",
           "titulo": "Números de WhatsApp com problema",
-          "texto": "O cartão \"LGPD em Risco\" conta os pedidos de clientes sobre os próprios dados (uma cópia ou a exclusão deles) que ainda estão em aberto e cujo prazo vence nos próximos 5 dias ou já venceu. Quando passa de zero, fica vermelho. O cartão \"Budgets IA\" conta as empresas cujo gasto com IA chegou a 80% ou mais do teto que elas definiram. Repare que ele fala em gasto acumulado: esse número não zera na virada do mês e pode somar o gasto de meses anteriores. O cartão \"Alertas WAHA\" deveria contar os números de WhatsApp com problema de conexão. Hoje ele fica sempre em zero. Para saber se o número de uma empresa caiu, abra a página de saúde dela e veja o cartão \"WAHA\", que mostra quantos números estão conectados.",
+          "texto": "O cartão \"LGPD em Risco\" conta os pedidos de clientes sobre os próprios dados (uma cópia ou a exclusão deles) que ainda estão em aberto e cujo prazo vence nos próximos 5 dias ou já venceu. Quando passa de zero, fica vermelho. O cartão \"Budgets IA\" conta as empresas cujo gasto com IA neste mês chegou a 80% ou mais do teto que elas definiram. O cartão \"Alertas WAHA\" deveria contar os números de WhatsApp com problema de conexão. Hoje ele fica sempre em zero. Para saber se o número de uma empresa caiu, abra a página de saúde dela e veja o cartão \"WAHA\", que mostra quantos números estão conectados.",
           "antes": [],
           "destaques": [
             {
@@ -96,7 +96,7 @@
         {
           "id": "p5",
           "titulo": "Prazos da LGPD e gasto com IA",
-          "texto": "O cartão \"LGPD em Risco\" conta os pedidos de clientes sobre os próprios dados (uma cópia ou a exclusão deles) ainda em aberto e cujo prazo vence nos próximos 5 dias ou já venceu. Quando passa de zero, fica vermelho. O cartão \"Budgets IA\" conta as empresas cujo gasto com IA chegou a 80% ou mais do teto que elas definiram, e fica laranja quando passa de zero. Repare que ele fala em gasto acumulado: esse número não zera na virada do mês e pode somar o gasto de meses anteriores.",
+          "texto": "O cartão \"LGPD em Risco\" conta os pedidos de clientes sobre os próprios dados (uma cópia ou a exclusão deles) ainda em aberto e cujo prazo vence nos próximos 5 dias ou já venceu. Quando passa de zero, fica vermelho. O cartão \"Budgets IA\" conta as empresas cujo gasto com IA neste mês chegou a 80% ou mais do teto que elas definiram, e fica laranja quando passa de zero.",
           "dica": "Para ver o gasto do mês de uma empresa, abra a página de saúde dela, como mostra a próxima lição.",
           "antes": [],
           "destaques": [
@@ -220,7 +220,7 @@
         {
           "id": "p5",
           "titulo": "Empresas perto do teto de IA",
-          "texto": "Os alertas \"IA Budget\" aparecem quando o gasto acumulado de uma empresa chega a 80% ou mais do teto. Aqui, a FisioMove está em 92% e a NutriVida em 87%, ambas com \"Atenção\". A FisioMove escolheu só acompanhar; a NutriVida escolheu parar a IA ao atingir o limite. O gasto acumulado do alerta não prova que a IA parou: o limite considera o gasto do mês. Clique na linha da NutriVida para conferir esse número na página de saúde, no próximo passo.",
+          "texto": "Os alertas \"IA Budget\" aparecem quando o gasto de IA no mês chega a 80% ou mais do teto e a empresa escolheu receber um aviso ou parar a IA no limite. Aqui, a FisioMove está em 92% e a NutriVida em 87%, ambas com \"Atenção\". A FisioMove escolheu receber um aviso. A NutriVida escolheu parar a IA ao atingir o limite. Clique na linha da NutriVida para conferir o gasto do mês na página de saúde, no próximo passo.",
           "antes": [],
           "destaques": [
             {
@@ -251,7 +251,7 @@
         {
           "id": "p6",
           "titulo": "Abrindo a empresa do alerta",
-          "texto": "Clicar numa linha leva você à tela com os detalhes do problema. Os alertas de fila e de IA abrem a página de saúde daquela empresa; os de LGPD abrem a tela \"LGPD\" do Admin. Aqui, o cartão \"Orçamento IA\" mostra o gasto do mês, que é o que decide se a IA para. Ele está em 0%: os 87% do alerta eram o gasto acumulado. Os outros cartões em amarelo (\"WAHA\", \"Nuvemshop\" e \"Atraso da auditoria\") só dizem que essa empresa de exemplo ainda não ligou esses canais nem tem atividade registrada; não é defeito. Para voltar ao painel, clique em \"Dashboard\" no menu.",
+          "texto": "Clicar numa linha leva você à tela com os detalhes do problema. Os alertas de fila e de IA abrem a página de saúde daquela empresa; os de LGPD abrem a tela \"LGPD\" do Admin. Aqui, o cartão \"Orçamento IA\" mostra o gasto do mês, que é o que decide se a IA para. A NutriVida usou 87% do teto, o mesmo percentual do alerta. Os outros cartões em amarelo (\"WAHA\", \"Nuvemshop\" e \"Atraso da auditoria\") só dizem que essa empresa de exemplo ainda não ligou esses canais nem tem atividade registrada; não é defeito. Para voltar ao painel, clique em \"Dashboard\" no menu.",
           "antes": [
             {
               "acao": "click",

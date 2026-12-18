@@ -12,6 +12,13 @@ vi.mock("@/lib/auth/server", () => ({ mfaEmDivida: h.mfa }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: h.support }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 vi.mock("@/lib/audit", () => ({ audit: h.audit }));
+// A rota lê a exigência do aceite do risco antes de pedir o código. Sem banco no teste, a
+// leitura fica "não lida" e a rota fecha com 503 (#6397); aqui a instalação foi lida e não exige.
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
+vi.mock("@/lib/instalacao/aceite-do-risco-no-qr-servidor", () => ({
+  lerConfiguracaoDoAceiteDoRiscoNoQr: async () => ({ exigir: false, lida: true, texto: "", textoHash: "" }),
+  aceiteDoRiscoRegistrado: async () => false,
+}));
 vi.mock("@/lib/channels/pairing-code", async (original) => ({
   ...(await original<typeof PairingModule>()),
   requestChannelPairingCode: h.request,
@@ -39,7 +46,9 @@ it("requires admin, uses trusted org, returns no-store and audits without phone 
   const response = await call();
   expect(response.status).toBe(200);
   expect(h.role).toHaveBeenCalledWith("admin", expect.anything());
-  expect(h.request).toHaveBeenCalledWith({}, "trusted-org", id, "5511999991234");
+  expect(h.request).toHaveBeenCalledWith({}, "trusted-org", id, "5511999991234", {
+    confirmarRestrito: false,
+  });
   expect(response.headers.get("cache-control")).toContain("no-store");
   expect(h.audit).toHaveBeenCalledWith(
     expect.objectContaining({ action: "channel.pairing_code_requested", resourceId: id }),

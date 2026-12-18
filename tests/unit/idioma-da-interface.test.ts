@@ -80,11 +80,21 @@ describe("Accept-Language de quem ainda não tem sessão", () => {
 
   it("reconhece a família do idioma, não só a tag exata", () => {
     expect(parseAcceptLanguage("es-MX,es;q=0.9,en;q=0.8")).toBe("es");
-    expect(parseAcceptLanguage("pt-PT,pt;q=0.9")).toBe("pt-BR");
+    // `pt-PT` deixou de cair no `pt-BR` na #6017: a tag inteira casa primeiro,
+    // porque a variante europeia passou a ser um idioma servido. Quem manda `pt`
+    // puro continua na base (`pt-BR`) — ver `i18n-pt-pt-e-variante`.
+    expect(parseAcceptLanguage("pt-PT,pt;q=0.9")).toBe("pt-PT");
+    expect(parseAcceptLanguage("pt,pt-BR;q=0.9")).toBe("pt-BR");
   });
 
   it("sem nenhum idioma suportado na lista, devolve null (cai no padrão depois)", () => {
-    expect(parseAcceptLanguage("fr-FR,de;q=0.9")).toBeNull();
+    // Era `fr-FR` até o francês aparecer (#6273): agora ele é servido.
+    expect(parseAcceptLanguage("de-DE,it;q=0.9")).toBeNull();
+  });
+
+  it("o francês, de qualquer região, cai no `fr`", () => {
+    expect(parseAcceptLanguage("fr-FR,de;q=0.9")).toBe("fr");
+    expect(parseAcceptLanguage("fr-CD,fr;q=0.9")).toBe("fr");
   });
 
   it("cabeçalho ausente ou vazio devolve null", () => {

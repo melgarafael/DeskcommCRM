@@ -4,7 +4,7 @@ import { marcaDaSaida } from "@/lib/branding/saida";
 import { canalDoEventoDesativado } from "@/lib/channels/desativado";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { NOTIFY_KINDS } from "./kinds";
-import { corpoDoAvisoDeMensagem, montarPayloadDeInbound, truncar } from "./push_payload";
+import { corpoDoAvisoDeMensagem, marcaDaOrganizacaoNoPush, montarPayloadDeInbound, truncar } from "./push_payload";
 import {
   enviarPushAoUsuario,
   enviarPushAQuemVeAConversa,
@@ -103,7 +103,11 @@ async function handleInbound(row: EventRow): Promise<HandlerResult> {
     }
   }
   const payload = montarPayloadDeInbound({
-    brand: marca.nome,
+    // A marca só entra no título quando é a da ORGANIZAÇÃO: é o que distingue
+    // dois pushs iguais de empresas diferentes no mesmo aparelho (#5886). Nome
+    // vindo da instalação ou do padrão do produto não distingue nada e por isso
+    // não vira prefixo.
+    brand: marcaDaOrganizacaoNoPush(marca),
     conversationId,
     preview: body,
     contactName,

@@ -1,7 +1,9 @@
 "use client";
+import { CheckboxField } from "@/components/ui/checkbox";
 import * as React from "react";
 import { randomId } from "@/lib/random-id";
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { useT } from "@/hooks/i18n/useT";
@@ -28,6 +30,9 @@ export function ConfiguracaoDoServico({ typeId, name, pessoas, onClose, onEditTy
   const t = useT(); const locale = useTagDeIdioma();
   const days = [t("Domingo"), t("Segunda-feira"), t("Terça-feira"), t("Quarta-feira"), t("Quinta-feira"), t("Sexta-feira"), t("Sábado")];
   const router = useRouter();
+  const qc = useQueryClient();
+  // Bloqueio criado ou retirado muda a faixa da grade da Agenda: o mesmo prefixo que DiasBloqueados invalida.
+  const invalidarGrade = () => qc.invalidateQueries({ queryKey: ["agenda"] });
   const [data, setData] = React.useState<Data | null>(null);
   const panelId = React.useId();
   const [tab, setTab] = React.useState("service");
@@ -63,6 +68,7 @@ export function ConfiguracaoDoServico({ typeId, name, pessoas, onClose, onEditTy
       requires_confirmation: s.requires_confirmation,
       booking_mode: s.booking_mode, service_capacity: s.service_capacity, service_timezone: s.service_timezone,
       destination_calendar_id: s.destination_calendar_id, service_publication_mode: s.service_publication_mode,
+      google_event_uses_slot: Boolean(s.google_event_uses_slot),
       professionals: s.professionals, resources: s.resources, calendar_sources: s.calendar_sources, schedule: s.schedule });
   }
   React.useEffect(() => { void Promise.resolve().then(() => load()).catch((e) => { setLoadError(true); showApiError(e); }); }, [typeId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -73,6 +79,13 @@ export function ConfiguracaoDoServico({ typeId, name, pessoas, onClose, onEditTy
   const change = (patch: Partial<Config>) => setDraft((d) => d ? { ...d, ...patch } : d);
   const rowChange = (i: number, patch: Partial<HorarioDoServico>) => change({ schedule: draft!.schedule.map((r, n) => n === i ? { ...r, ...patch } : r) });
   const toggle = (values: string[], value: string) => values.includes(value) ? values.filter((x) => x !== value) : [...values, value];
+  const mover = (values: string[], de: number, para: number) => {
+    const next = [...values];
+    const [item] = next.splice(de, 1);
+    if (item === undefined) return values;
+    next.splice(para, 0, item);
+    return next;
+  };
   const instanteLocal = (value: FormDataEntryValue | null) => {
     const parts = String(value).match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
     if (!parts || !draft) throw new Error(t("Confira os campos."));
@@ -109,10 +122,22 @@ export function ConfiguracaoDoServico({ typeId, name, pessoas, onClose, onEditTy
     }); }}>
       <fieldset disabled={busy} className="min-w-0 space-y-4 border-0 p-0">
       <div role="tabpanel" id={`${panelId}-service`} aria-labelledby={`${panelId}-tab-service`} data-service-panel="service" hidden={tab !== "service"} className="space-y-4">
-      <label className="flex items-center gap-2"><input type="checkbox" checked={draft.service_enabled} onChange={(e) => change({ service_enabled: e.target.checked })}/>{t("Usar programação de serviço")}</label>
-      {draft.service_enabled && <label className="flex items-center gap-2"><input type="checkbox" checked={draft.is_active !== false} onChange={(e) => change({ is_active: e.target.checked })}/>{t("Ativar reservas deste serviço")}</label>}
+      <CheckboxField
+        checked={draft.service_enabled} onChange={(e) => change({ service_enabled: e.target.checked })}
+        label={t("Usar programação de serviço")}
+      />
+      {draft.service_enabled && (
+        <CheckboxField
+          checked={draft.is_active !== false}
+          onChange={(e) => change({ is_active: e.target.checked })}
+          label={t("Ativar reservas deste serviço")}
+        />
+      )}
       {draft.service_enabled && draft.is_active === false && <p role="status">{t("Rascunho: novas reservas estão desativadas.")}</p>}
-      <label className="flex items-center gap-2"><input type="checkbox" checked={!!draft.requires_confirmation} onChange={(e) => change({ requires_confirmation: e.target.checked })}/>{t("Exigir confirmação humana para este serviço")}</label>
+      <CheckboxField
+        checked={!!draft.requires_confirmation} onChange={(e) => change({ requires_confirmation: e.target.checked })}
+        label={t("Exigir confirmação humana para este serviço")}
+      />
       <p className="text-sm text-text-muted">{t("A reserva ocupa a vaga enquanto aguarda confirmação. Esta opção não envia mensagens.")}</p>
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="block space-y-1">{t("Como reservar")}<select aria-label={t("Como reservar")} className={field} data-config-field="booking_mode" value={draft.booking_mode} onChange={(e) => change({ booking_mode: e.target.value as Config["booking_mode"], schedule: e.target.value === "individual" ? draft.schedule.map((r) => ({ ...r, capacity_rule: "inherit", capacity_limit: null })) : draft.schedule })}>
@@ -122,7 +147,18 @@ export function ConfiguracaoDoServico({ typeId, name, pessoas, onClose, onEditTy
       </div>
       <details className="rounded-md border border-border p-3"><summary className="cursor-pointer font-medium">{t("Opções adicionais")} · {draft.professionals.length} {t("profissionais")} · {draft.resources.length} {t("recursos")}</summary><div className="mt-3 space-y-4">
         <label className="block space-y-1">{t("Fuso do serviço")}<input className={field} data-config-field="service_timezone" value={draft.service_timezone} onChange={(e) => change({ service_timezone: e.target.value })}/></label>
-      <fieldset className="space-y-2"><legend className="font-medium">{t("Profissionais habilitados")}</legend><p className="text-sm text-text-muted">{t("Quando escolhidos, a reserva também respeita a jornada e os conflitos do profissional.")}</p><div className="flex flex-wrap gap-4">{pessoas.map((p) => <label className="flex gap-2" key={p.id}><input type="checkbox" checked={draft.professionals.includes(p.id)} onChange={() => change({ professionals: toggle(draft.professionals, p.id) })}/>{p.nome}</label>)}</div></fieldset>
+      <fieldset className="space-y-2" data-config-field="professionals"><legend className="font-medium">{t("Profissionais habilitados")}</legend><p className="text-sm text-text-muted">{t("Quando escolhidos, a reserva também respeita a jornada e os conflitos do profissional.")}</p><p className="text-sm text-text-muted">{t("A ordem decide quem atende quando mais de um profissional estiver livre. Bloqueios, ocupação e jornada continuam valendo.")}</p>
+        {draft.professionals.length > 0 && <ol aria-label={t("Ordem de preferência")} className="space-y-1">{draft.professionals.map((id, i) => {
+          const pessoa = pessoas.find((p) => p.id === id);
+          const nome = pessoa?.nome ?? id;
+          return <li key={id} className="flex flex-wrap items-center gap-2" data-professional-position={i}><span className="min-w-0 break-words">{i + 1}. {nome}</span>
+            <Button type="button" variant="outline" className="min-h-11" aria-label={`${t("Mover para cima")}: ${nome}`} disabled={busy || i === 0} onClick={() => change({ professionals: mover(draft.professionals, i, i - 1) })}>{t("Mover para cima")}</Button>
+            <Button type="button" variant="outline" className="min-h-11" aria-label={`${t("Mover para baixo")}: ${nome}`} disabled={busy || i === draft.professionals.length - 1} onClick={() => change({ professionals: mover(draft.professionals, i, i + 1) })}>{t("Mover para baixo")}</Button>
+            <Button type="button" variant="ghost" className="min-h-11" aria-label={`${t("Remover")}: ${nome}`} disabled={busy} onClick={() => change({ professionals: draft.professionals.filter((x) => x !== id) })}>{t("Remover")}</Button>
+          </li>;
+        })}</ol>}
+        {pessoas.some((p) => !draft.professionals.includes(p.id)) && <div className="space-y-1"><p className="text-sm text-text-muted">{t("Ainda não habilitados")}</p><div className="flex flex-wrap gap-4">{pessoas.filter((p) => !draft.professionals.includes(p.id)).map((p) => <label className="flex gap-2" key={p.id}><input type="checkbox" checked={false} onChange={() => change({ professionals: [...draft.professionals, p.id] })}/>{p.nome}</label>)}</div></div>}
+      </fieldset>
       <fieldset className="space-y-2"><legend className="font-medium">{t("Recursos opcionais")}</legend>{data.resources.filter((r) => r.is_active || draft.resources.some((s) => s.resource_id === r.id)).map((r) => {
         const selected = draft.resources.find((s) => s.resource_id === r.id);
         return <div className="flex items-center gap-3" key={r.id}><label className="flex gap-2"><input type="checkbox" checked={!!selected} onChange={() => change({ resources: selected ? draft.resources.filter((s) => s.resource_id !== r.id) : [...draft.resources, { resource_id: r.id, units: 1 }] })}/>{r.name}{r.kind === "space" ? <span className="text-xs text-text-muted"> · {t("lugar")}</span> : null}</label>{selected && r.kind !== "space" && <label className="block space-y-1">{t("Unidades necessárias")}<input className={field} type="number" min={1} max={r.capacity} value={selected.units} onChange={(e) => change({ resources: draft.resources.map((s) => s.resource_id === r.id ? { ...s, units: Number(e.target.value) } : s) })}/></label>}</div>;
@@ -153,6 +189,7 @@ export function ConfiguracaoDoServico({ typeId, name, pessoas, onClose, onEditTy
         {draft.service_publication_mode === "service" && <label className="block space-y-1">{t("Calendário de destino")}<select aria-label={t("Calendário de destino")} className={field} data-config-field="destination_calendar_id" value={draft.destination_calendar_id ?? ""} onChange={(e) => change({ destination_calendar_id: e.target.value || null })}><option value="">{t("Escolha uma agenda")}</option>{draft.destination_calendar_id && !data.calendars.some((c) => c.id === draft.destination_calendar_id && c.can_write && c.available) && <option data-config-field="destination_calendar_id" value={draft.destination_calendar_id}>{data.calendars.find((c) => c.id === draft.destination_calendar_id)?.name ?? t("Calendário de destino")} · {t("Não disponível")}</option>}{data.calendars.filter((c) => c.can_write && c.available).map((c) => <option key={c.id} value={c.id}>{c.name} · {c.account_email}</option>)}</select></label>}
         <p className="text-sm text-text-muted">{t("As reservas já publicadas mantêm seu destino. Reserva CRM não comprova publicação Google.")}</p>
         <p>{t("Agendas que bloqueiam este serviço")}</p><p className="text-sm text-text-muted">{t("A capacidade é por serviço. Compartilhar um calendário não cria um limite global.")}</p>{data.calendars.filter((c) => draft.calendar_sources.includes(c.id)).map((c) => <label className="flex items-start gap-2" key={c.id}><input type="checkbox" checked onChange={() => change({ calendar_sources: toggle(draft.calendar_sources, c.id) })}/><span className="min-w-0 break-words">{c.name}<small className="block text-text-muted">{c.account_email}{(!c.can_read || !c.available) && ` · ${t("Não disponível")}`}</small></span></label>)}
+        <label className="flex items-center gap-2"><input type="checkbox" checked={!!draft.google_event_uses_slot} onChange={(e) => change({ google_event_uses_slot: e.target.checked })}/>{t("Cada evento desta agenda ocupa uma vaga")}</label>
         <details><summary className="cursor-pointer py-2">{t("Outras agendas disponíveis")}</summary><div className="space-y-3 py-2">{data.calendars.filter((c) => c.can_read && c.available && !draft.calendar_sources.includes(c.id)).map((c) => <label className="flex items-start gap-2" key={c.id}><input type="checkbox" checked={false} onChange={() => change({ calendar_sources: toggle(draft.calendar_sources, c.id) })}/><span className="min-w-0 break-words">{c.name}<small className="block text-text-muted">{c.account_email}</small></span></label>)}</div></details>
       </fieldset>
       </div>
@@ -179,7 +216,7 @@ export function ConfiguracaoDoServico({ typeId, name, pessoas, onClose, onEditTy
         setBlockImpact({ signature, count: preview.data.existing_reservations_preserved }); return;
       }
       const result = await apiClient.post<{ data: { existing_reservations_preserved: number } }>("/api/v1/agenda/servicos", { action: "block", input });
-      setBlockKey(randomId()); setBlockImpact(null); await load(true); setMessage(`${t("Bloqueio salvo. Reservas existentes preservadas:")} ${result.data.existing_reservations_preserved}`);
+      setBlockKey(randomId()); setBlockImpact(null); void invalidarGrade(); await load(true); setMessage(`${t("Bloqueio salvo. Reservas existentes preservadas:")} ${result.data.existing_reservations_preserved}`);
     }); }}><h3 className="font-medium">{t("Bloquear novas reservas")}</h3><p className="text-sm">{t("O bloqueio impede novas reservas no alcance escolhido. Não cancela reservas nem envia mensagens.")}</p>
       <label className="block space-y-1">{t("Alcance do bloqueio")}<select aria-label={t("Alcance do bloqueio")} className={field} value={blockScope} onChange={(e) => { setBlockScope(e.target.value); setBlockTarget(""); setBlockPublication(false); }}><option value="service">{t("Somente este serviço")}</option><option value="professional">{t("Profissional em todos os serviços")}</option><option value="resource">{t("Recurso em todos os serviços")}</option></select></label>
       {blockScope !== "service" && <select aria-label={t("Alvo do bloqueio")} className={field} required value={blockTarget} onChange={(e) => setBlockTarget(e.target.value)}><option value="">{t("Escolha")}</option>{(blockScope === "professional" ? pessoas.map((p) => ({ id: p.id, name: p.nome })) : data.resources).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>}
@@ -190,7 +227,7 @@ export function ConfiguracaoDoServico({ typeId, name, pessoas, onClose, onEditTy
       {blockImpact && <p role="status">{t("Reservas existentes neste alcance:")} {blockImpact.count}. {t("Serão preservadas. A contagem é conferida novamente ao aplicar.")}</p>}
       <Button type="submit" disabled={busy}>{t(blockImpact ? "Aplicar bloqueio no alcance acima" : "Conferir alcance do bloqueio")}</Button>
     </form>
-    <ul aria-label={t("Bloqueios ativos")}>{data.blocks.filter((b) => b.scope_kind !== "service" || b.event_type_id === typeId).map((b) => <li className="flex flex-wrap items-center justify-between gap-2 border-b py-2" key={b.id}><span>{t(b.scope_kind === "service" ? "Somente este serviço" : b.scope_kind === "professional" ? "Profissional em todos os serviços" : "Recurso em todos os serviços")} · {b.scope_kind === "professional" ? pessoas.find((p) => p.id === b.owner_user_id)?.nome : b.scope_kind === "resource" ? data.resources.find((r) => r.id === b.resource_id)?.name : name} · {new Date(b.starts_at).toLocaleString(locale, { timeZone: draft.service_timezone })} · {b.reason}</span><Button variant="outline" disabled={busy} onClick={() => void execute(async () => { await apiClient.post("/api/v1/agenda/servicos", { action: "unblock", input: { archive_id: b.id, expected_revision: b.revision } }); await load(true); })}>{t("Retirar bloqueio")}</Button></li>)}</ul>
+    <ul aria-label={t("Bloqueios ativos")}>{data.blocks.filter((b) => b.scope_kind !== "service" || b.event_type_id === typeId).map((b) => <li className="flex flex-wrap items-center justify-between gap-2 border-b py-2" key={b.id}><span>{t(b.scope_kind === "service" ? "Somente este serviço" : b.scope_kind === "professional" ? "Profissional em todos os serviços" : "Recurso em todos os serviços")} · {b.scope_kind === "professional" ? pessoas.find((p) => p.id === b.owner_user_id)?.nome : b.scope_kind === "resource" ? data.resources.find((r) => r.id === b.resource_id)?.name : name} · {new Date(b.starts_at).toLocaleString(locale, { timeZone: draft.service_timezone })} · {b.reason}</span><Button variant="outline" disabled={busy} onClick={() => void execute(async () => { await apiClient.post("/api/v1/agenda/servicos", { action: "unblock", input: { archive_id: b.id, expected_revision: b.revision } }); void invalidarGrade(); await load(true); })}>{t("Retirar bloqueio")}</Button></li>)}</ul>
     <details className="rounded-md border border-border p-3"><summary className="cursor-pointer font-medium">{t("Gerenciar recursos")}</summary><div className="mt-3 space-y-3">
     <form className="space-y-2 border-t pt-3" onSubmit={(e) => { e.preventDefault(); const values = new FormData(e.currentTarget); void execute(async () => {
       await apiClient.post("/api/v1/agenda/servicos", { action: "resource", input: { name: values.get("resource_name"), capacity: Number(values.get("resource_capacity")), kind: resourceKind } }); await load(true);

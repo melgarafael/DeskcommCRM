@@ -237,6 +237,19 @@ describe("POST /api/v1/products/feed — dry_run", () => {
 });
 
 describe("POST /api/v1/products/feed — aplicar", () => {
+  it("rejects a CSV cut inside a quoted field before writing even the complete rows", async () => {
+    const { POST } = await import("./route");
+    const conteudo = 'id,nome,preco\nSKU-1,Headphones,50\nSKU-2,"Cable';
+
+    const res = await POST(pedido({ formato: "csv", conteudo, dry_run: false }));
+
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({
+      error: { code: "validation_failed", message: expect.stringContaining("CSV") },
+    });
+    expect(estado.escritas).toEqual([]);
+  });
+
   it("cria, atualiza e DESATIVA (nunca apaga)", async () => {
     const { POST } = await import("./route");
 

@@ -63,6 +63,7 @@ import {
   montarUserDataDaMeta,
   normalizarEscolhidos,
 } from "@/lib/conversoes/identificadores-do-envio";
+import { ehEventoDaPagina } from "@/lib/conversoes/regras-meta";
 import { VERSAO_PADRAO_DA_GRAPH } from "@/lib/graph-version";
 import { logger } from "@/lib/logger";
 
@@ -112,6 +113,68 @@ function classifica4xx(codigo: number | null, mensagem: string): ResultadoDeEnvi
     return { tipo: "transitorio", detalhe: `limite de chamadas (${codigo}): ${mensagem}` };
   }
   return { tipo: "permanente", detalhe: mensagem };
+}
+
+/**
+ * Valores sensíveis enviados no `user_data` que não podem vazar para o
+ * diagnóstico persistido em `ad_conversion_dispatches.detail` (#5391, K9-bis):
+ * `detail` fica fora do expurgo de 90 dias do clique.
+ *
+ * A troca é sempre LITERAL (`replaceAll` de string, nunca `RegExp`): o
+ * navegador carrega `( ) + . /` e outros metacaracteres, e valores ausentes ou
+ * vazios são ignorados antes de entrar na lista para nunca casar `""`.
+ */
+function alvosDeRedacaoDoEnvio(userData: Record<string, unknown>): string[] {
+  const entradas: Array<[unknown, boolean]> = [
+    [userData.client_ip_address, true],
+    [userData.client_user_agent, false],
+    [userData.fbc, false],
+    [userData.fbp, false],
+  ];
+  const vistos = new Set<string>();
+  for (const [bruto, incluirCaixaDoIp] of entradas) {
+    if (typeof bruto !== "string") continue;
+    const limpo = bruto.trim();
+    if (!limpo) continue;
+    const base = incluirCaixaDoIp ? [limpo, limpo.toLowerCase(), limpo.toUpperCase()] : [limpo];
+    for (const item of base) {
+      if (!item) continue;
+      vistos.add(item);
+      // Em erro não-JSON de gateway/WAF, o valor pode voltar URL-encoded
+      // (encodeURIComponent) ou com escape JSON (`\"` / `\\`).
+      try {
+        const codificadoUrl = encodeURIComponent(item);
+        if (codificadoUrl && codificadoUrl !== item) vistos.add(codificadoUrl);
+      } catch {
+        // Um surrogate isolado impede só a variante de URL.
+      }
+      const escapadoJson = JSON.stringify(item).slice(1, -1);
+      if (escapadoJson && escapadoJson !== item) vistos.add(escapadoJson);
+    }
+  }
+  // Maiores primeiro para evitar substituição parcial quando um valor contém outro.
+  return [...vistos].sort((a, b) => b.length - a.length);
+}
+
+/** Troca literalmente toda ocorrência dos identificadores enviados por `[redigido]`. */
+function redigirDiagnostico(texto: string, alvos: readonly string[]): string {
+  let saida = texto;
+  for (const valor of alvos) {
+    if (!valor) continue;
+    saida = saida.replaceAll(valor, "[redigido]");
+  }
+  return saida;
+}
+
+/** Redige e limita o trecho remoto, preservando pares UTF-16 válidos. */
+function prepararDetalheRemoto(texto: string, alvos: readonly string[]): string {
+  const limite = 400;
+  const redigido = redigirDiagnostico(texto, alvos);
+  // Com a flag u, pares válidos são lidos como um ponto de código.
+  const bemFormado = redigido.replace(/[\uD800-\uDFFF]/gu, "\uFFFD");
+  const ultimaUnidade = bemFormado.charCodeAt(limite - 1);
+  const comecaPar = ultimaUnidade >= 0xd800 && ultimaUnidade <= 0xdbff;
+  return bemFormado.slice(0, comecaPar ? limite - 1 : limite);
 }
 
 /**
@@ -238,6 +301,21 @@ async function enviar(
   // venda registrada em sistema, casada pelo `fbc`/`fbp` e/ou pelo telefone em
   // hash.
   const comClique = conversao.cliqueDeOrigem.trim() !== "";
+  // Trava de defesa (#5190): eventos exclusivos da página (`Lead`) nunca saem
+  // para quem veio pelo clique-para-WhatsApp (`business_messaging`).
+  //
+  // O detalhe NÃO manda "escolher outro evento" como se isso destravasse o
+  // registro: ele guarda o evento com que nasceu (o retrato) e a nova tentativa
+  // o respeita; trocar a escolha da etapa só vale para os PRÓXIMOS movimentos.
+  // E ele não diz "nunca": a recusa é DESTA tentativa, pela origem lida agora —
+  // um registro recusado ainda aceita nova tentativa, e com outra origem lida a
+  // mesma linha passaria. Daí "com a origem atual". O texto diz as duas coisas.
+  if (comClique && ehEventoDaPagina(nomeNoFio)) {
+    return {
+      tipo: "permanente",
+      detalhe: `O evento "${nomeNoFio}" só vale para quem veio pela página do anúncio, e este contato veio pelo clique-para-WhatsApp. Este registro não pode ser enviado com a origem atual. A escolha de evento da etapa vale para os próximos movimentos.`,
+    };
+  }
   // ─── A RÉGUA DA IDENTIDADE MUDOU (issue #3149) ────────────────────────────
   //
   // Até aqui valia o que o cabeçalho deste arquivo ainda registrava: no ramo SEM
@@ -269,6 +347,7 @@ async function enviar(
   // A montagem do `user_data` mora numa função só (`montarUserData`), porque a
   // conferência do mínimo da etapa (#5391) pergunta a ELA o que o evento leva.
   const userData = montarUserData(credencial, conversao);
+  const alvosDeRedacao = alvosDeRedacaoDoEnvio(userData);
 
   const customData: Record<string, unknown> = {};
   if (ehCompra && conversao.valorCentavos !== null) {
@@ -311,9 +390,10 @@ async function enviar(
       signal: AbortSignal.timeout(TEMPO_LIMITE_MS),
     });
   } catch (erro) {
+    const detalheRede = erro instanceof Error ? erro.message : "falha de rede";
     return {
       tipo: "transitorio",
-      detalhe: erro instanceof Error ? erro.message : "falha de rede",
+      detalhe: redigirDiagnostico(detalheRede, alvosDeRedacao),
     };
   }
 
@@ -332,30 +412,56 @@ async function enviar(
 
   const texto = await resposta.text().catch(() => "");
   let codigo: number | null = null;
-  let mensagem = texto.slice(0, 400);
+  let mensagem: string;
+  let ehJson = false;
+  let json: unknown = null;
   try {
-    const json = JSON.parse(texto) as {
-      error?: {
-        code?: number;
-        message?: string;
-        error_user_title?: string;
-        error_user_msg?: string;
-      };
-    };
-    if (typeof json.error?.code === "number") codigo = json.error.code;
-    if (json.error?.message) mensagem = json.error.message;
+    json = JSON.parse(texto);
+    ehJson = true;
+  } catch {
+    // Corpo não-JSON num erro é o caso de gateway/WAF no meio. Fica o texto cru.
+  }
+
+  if (ehJson) {
+    // K9-quater (#5391): corpo que é JSON NUNCA vira detalhe bruto — escapes
+    // equivalentes como `\u002e` e `\/` escapariam da troca literal e seriam
+    // reversíveis. Só entram `message`, `error_user_title` e `error_user_msg`
+    // quando forem string (já decodificados pelo JSON.parse), redigidos e
+    // cortados em 400. Sem nenhum campo em texto, sai um diagnóstico local.
+    const erroRemoto =
+      json &&
+      typeof json === "object" &&
+      !Array.isArray(json) &&
+      "error" in json &&
+      json.error &&
+      typeof json.error === "object" &&
+      !Array.isArray(json.error)
+        ? (json.error as Record<string, unknown>)
+        : null;
+    if (typeof erroRemoto?.code === "number" && Number.isFinite(erroRemoto.code)) {
+      codigo = erroRemoto.code;
+    }
+    const msg = typeof erroRemoto?.message === "string" ? erroRemoto.message.trim() : "";
     // A frase QUE A META MOSTRA AO USUÁRIO (#2098). O `message` dela é o
     // "Invalid parameter" que não diz nada — foi exatamente isso que escondeu
     // o page_id faltando por quanto tempo. Com `error_user_title` +
     // `error_user_msg` o `detail` do livro-razão passa a nomear a causa, que é
-    // o que quem opera consegue corrigir. Cortado em 400, como o texto cru.
-    if (json.error?.error_user_msg || json.error?.error_user_title) {
-      const titulo = json.error.error_user_title?.trim();
-      const frase = json.error.error_user_msg?.trim();
-      mensagem = [mensagem, titulo, frase].filter(Boolean).join(" — ").slice(0, 400);
+    // o que quem opera consegue corrigir.
+    const titulo =
+      typeof erroRemoto?.error_user_title === "string" ? erroRemoto.error_user_title.trim() : "";
+    const frase =
+      typeof erroRemoto?.error_user_msg === "string" ? erroRemoto.error_user_msg.trim() : "";
+    const partes = [msg, titulo, frase].filter(Boolean);
+    if (partes.length > 0) {
+      mensagem = prepararDetalheRemoto(partes.join(" — "), alvosDeRedacao);
+    } else {
+      mensagem =
+        codigo !== null
+          ? `A Meta respondeu HTTP ${resposta.status} sem mensagem de texto (código ${codigo})`
+          : `A Meta respondeu HTTP ${resposta.status} sem mensagem de texto`;
     }
-  } catch {
-    // Corpo não-JSON num erro é o caso de gateway/WAF no meio. Fica o texto cru.
+  } else {
+    mensagem = prepararDetalheRemoto(texto, alvosDeRedacao);
   }
 
   logger.warn("[conversoes.meta] envio recusado", {

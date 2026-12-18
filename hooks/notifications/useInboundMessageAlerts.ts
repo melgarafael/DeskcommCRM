@@ -238,5 +238,6 @@ export function useInboundMessageAlerts(): void {
       : undefined,
     onChange,
     enabled: !!orgId,
+    pausarOculta: false,
   });
 }

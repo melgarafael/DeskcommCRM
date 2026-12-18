@@ -7,7 +7,7 @@ import { useT } from "@/hooks/i18n/useT";
 
 interface KPICardProps {
   label: string;
-  value: number;
+  value: number | null;
   subtitle: string;
   Icon: ElementType;
   accent?: boolean;
@@ -35,7 +35,7 @@ function KPICard({ label, value, subtitle, Icon, accent, danger }: KPICardProps)
             <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
               {label}
             </p>
-            <p className={`text-3xl font-bold tabular-nums ${valueColor}`}>{value}</p>
+            <p className={`text-3xl font-bold tabular-nums ${valueColor}`}>{value ?? "—"}</p>
             <p className="text-xs text-muted-foreground">{subtitle}</p>
           </div>
           <Icon className={`h-5 w-5 mt-0.5 shrink-0 ${iconColor}`} />
@@ -89,18 +89,16 @@ export function KPICards({ kpis }: KPICardsProps) {
         Icon={Scales}
         danger={kpis.lgpd_at_risk > 0}
       />
-      {/* "acumulado", e não "no mês": o número vem de
-          `ai_budgets.current_month_consumed_cents`, um contador que o gatilho
-          soma sem olhar a data e que nada zera — ele é o gasto desde a
-          instalação. O rótulo antigo dizia "uso ≥80%" sobre um teto MENSAL, e a
-          divergência cresce com o tempo. Ver o comentário do cálculo em
-          `app/api/v1/admin/dashboard/kpis/route.ts`. */}
       <KPICard
         label={t("Budgets IA")}
         value={kpis.ai_budget_warnings}
-        subtitle={t("tenants com gasto acumulado ≥80% do teto")}
+        subtitle={
+          kpis.ai_budget_warnings === null
+            ? t("indisponível")
+            : t("tenants com gasto no mês ≥80% do teto")
+        }
         Icon={ChartBar}
-        accent={kpis.ai_budget_warnings > 0}
+        accent={(kpis.ai_budget_warnings ?? 0) > 0}
       />
     </div>
   );

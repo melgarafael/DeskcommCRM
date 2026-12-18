@@ -25,6 +25,7 @@ ser fonte sem ninguém decidir isso.
 | `lista-de-espera.architecture.json` | módulo opcional da agenda: vaga que abre, oferta atômica, aviso pelo caminho proativo, aceite pela agenda, recusa e vencimento chamam o próximo |
 | `etiquetas-paginadas.architecture.json` | vocabulário paginado, busca e sugestões nos editores do Inbox |
 | `nomes-internos-das-conexoes.architecture.json` | renomeação interna dos canais — cartões de WhatsApp, parceiro e redes sociais → rota tenant-aware → `channel_sessions.display_name` → cartões e seletores, com auditoria e sem alterar o nome público no provedor |
+| `canal-de-sms.architecture.json` | canal de SMS (#4415) — 14 peças, 17 arestas, 4 faixas; a conexão conferida na conta do fornecedor antes de gravar, a entrada assinada pela URL pública + formulário (sem URL falha fechado), o contato casado pelo telefone sem afirmar WhatsApp, e a desconexão que devolve o recebimento do número |
 | `conversoes-de-anuncios.architecture.json` | Purchase, etapas e LeadSubmitted por clique CTWA; entrega, livro de cliques e reprocessamento |
 | `prospeccao-nativa.architecture.json` | busca comercial, fila gradual, configuração conversacional persistente, sandbox e assistente de voz opcional |
 | `pre-go-live-whatsapp.architecture.json` | modo de teste por canal (issue #573): configuração administrativa, gate compartilhado, releitura no envio e validação pelo Inbox |
@@ -129,3 +130,14 @@ implementação, com a peça já meio pronta.
 ### Módulo opcional Amigo
 
 `amigo-api.architecture.json` liga a configuração e os formulários às ferramentas de IA, aos recibos duráveis, à projeção no CRM, à sincronização e à revalidação de lembretes — tudo atrás do módulo `amigo` (ADR-0002). Operação e limitações em [Amigo](../amigo-api.md).
+
+### Módulo opcional Hotelaria
+
+`hotelaria.architecture.json` liga o sistema do hotel (PMS, n8n) e a API ao webhook, aos adaptadores e ao tradutor, à `processarEntrega` (contato, reserva, negócio, recibo, avisos), ao `event_log` e ao motor de automações que fala com o hóspede pelo WhatsApp; e as leituras: painel do dia, bloco Hospedagem, ferramentas da IA e estadia no turno. Tudo atrás do módulo `hotelaria` (ADR-0002) e da chave da empresa. Guia em [Hotelaria — adaptadores](../integracao/hotelaria-adaptadores.md).
+
+## Regra de fronteira de imports de `lib/`
+
+[fronteira-de-imports-de-lib.md](fronteira-de-imports-de-lib.md) escreve a direção de dependência
+entre as pastas de primeiro nível de `lib/`: o núcleo não importa de pasta de módulo opcional
+(`MODULOS_OPCIONAIS`), salvo as exceções declaradas com motivo. A regra é vigiada por
+`tests/unit/fronteira-de-imports-de-lib.test.ts`, cujo baseline só encolhe.
