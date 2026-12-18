@@ -13410,6 +13410,7 @@
   "Informe o assunto do e-mail.": "Enter the email subject.",
   "Informe o código de 6 dígitos antes de desligar a verificação.": "Enter the 6-digit code before turning off verification.",
   "Informe o endereço do atalho.": "Enter the shortcut address.",
+  "Informe um domínio completo, com ponto (ex.: pedidos.empresa.com).": "Enter a full domain with a dot (e.g. orders.company.com).",
   "Informe o funil e o campo de data.": "Enter the pipeline and the date field.",
   "Informe o preço de venda, o aluguel, ou os dois. Sem um deles a busca não sabe filtrar por preço.": "Enter the sale price, the rent, or both. Without one of them, search can't filter by price.",
   "Informe um Voice ID.": "Enter a Voice ID.",

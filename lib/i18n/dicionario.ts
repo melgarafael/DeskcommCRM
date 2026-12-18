@@ -23827,6 +23827,9 @@ export const DICIONARIO: Traducoes = {
   "O domínio tem de ser fixo: use marcadores só depois da primeira /.": {
     es: "El dominio tiene que ser fijo: usa marcadores solo después de la primera /.",
   },
+  "Informe um domínio completo, com ponto (ex.: pedidos.empresa.com).": {
+    es: "Indica un dominio completo, con punto (p. ej.: pedidos.empresa.com).",
+  },
   "O limite é de seis atalhos por funil.": { es: "El límite es de seis accesos por embudo." },
   // O motivo do botão que NÃO abre (#3487): o atalho existe, o dado é que falta.
   "Falta o campo {campos}": { es: "Falta el campo {campos}" },
