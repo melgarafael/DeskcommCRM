@@ -11675,6 +11675,32 @@ export const DICIONARIO: Traducoes = {
   "Finalizando...": { es: "Finalizando..." },
   "Começar a usar": { es: "Empezar a usar" },
 
+  // ─── Onboarding: configuração pronta (#1941, passo opcional) ───
+  "Uma configuração pronta para o seu negócio": {
+    es: "Una configuración lista para tu negocio",
+  },
+  "Separamos algumas respostas rápidas para o WhatsApp de acordo com o seu negócio. Revise, ajuste e só aplique o que fizer sentido.": {
+    es: "Preparamos algunas respuestas rápidas para WhatsApp según tu negocio. Revísalas, ajústalas y aplica solo lo que tenga sentido para ti.",
+  },
+  "Respostas rápidas para o WhatsApp, já ajustadas ao que você contou. Você revisa antes de aplicar.": {
+    es: "Respuestas rápidas para WhatsApp, ya ajustadas a lo que nos contaste. Las revisas antes de aplicar.",
+  },
+  "Montar uma configuração pronta": { es: "Armar una configuración lista" },
+  "Essas respostas entram como respostas rápidas compartilhadas do WhatsApp. Você continua podendo editar ou apagar depois em Respostas rápidas.": {
+    es: "Estas respuestas entran como respuestas rápidas compartidas de WhatsApp. Puedes seguir editándolas o borrándolas después en Respuestas rápidas.",
+  },
+  "Adicionar resposta": { es: "Agregar respuesta" },
+  "respostas é o máximo — mais que isso vira um catálogo, não um começo.": {
+    es: "respuestas es el máximo: más que eso se vuelve un catálogo, no un comienzo.",
+  },
+  "Dê um título e um texto para cada resposta.": {
+    es: "Dale un título y un texto a cada respuesta.",
+  },
+  "Aplicar estas respostas": { es: "Aplicar estas respuestas" },
+  "Esta empresa já tem respostas rápidas compartilhadas. A configuração pronta só é aplicada quando não há nenhuma, para não substituir o que já existe.": {
+    es: "Esta empresa ya tiene respuestas rápidas compartidas. La configuración lista solo se aplica cuando no hay ninguna, para no reemplazar lo que ya existe.",
+  },
+
   // ─── Onboarding: "O que mais tem aqui" (lib/onboarding/o-que-mais-existe.ts) ───
   "As conversas": { es: "Las conversaciones" },
   "É aqui que as conversas chegam, com você e ele atendendo lado a lado.": {
