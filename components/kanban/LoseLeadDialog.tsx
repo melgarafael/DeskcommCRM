@@ -155,23 +155,37 @@ export function LoseLeadDialog({
         </DialogHeader>
 
         <div className="grid gap-3">
-          <Label>{t("Motivo")}</Label>
-          <div className="grid grid-cols-1 gap-1.5">
-            {opcoes.map((opcao) => (
-              <label
-                key={opcao.valor}
-                className="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm hover:bg-accent"
-              >
-                <input
-                  type="radio"
-                  name="lost-reason"
-                  value={opcao.valor}
-                  checked={reasonCode === opcao.valor}
-                  onChange={(e) => setReasonCode(e.target.value)}
-                />
-                <span>{opcao.doFunil ? opcao.valor : t(rotuloDoMotivoDePerda(opcao.valor))}</span>
-              </label>
-            ))}
+          <Label id="lost-reason-label">{t("Motivo")}</Label>
+          {/*
+            Até uns 12 motivos cabem de uma vez numa grade que quebra linha
+            (issue #6432, fatia 1). A lista com rolagem fazia o vendedor
+            escolher o primeiro motivo visível sem ler o resto. O rótulo longo
+            quebra linha em vez de ser cortado (`whitespace-normal` +
+            `overflow-wrap:anywhere`), e o escolhido fica destacado pelo
+            `aria-pressed` do `Button` (receita `LIGADO`, a mesma dos filtros).
+          */}
+          <div
+            role="group"
+            aria-labelledby="lost-reason-label"
+            className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+          >
+            {opcoes.map((opcao) => {
+              const escolhido = reasonCode === opcao.valor;
+              return (
+                <Button
+                  key={opcao.valor}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-pressed={escolhido}
+                  data-motivo={opcao.valor}
+                  onClick={() => setReasonCode(opcao.valor)}
+                  className="h-auto min-h-11 min-w-0 justify-start py-2 text-left text-sm leading-snug [overflow-wrap:anywhere] whitespace-normal lg:h-auto"
+                >
+                  {opcao.doFunil ? opcao.valor : t(rotuloDoMotivoDePerda(opcao.valor))}
+                </Button>
+              );
+            })}
           </div>
           {reasonCode === OUTRO && (
             <div className="grid gap-1.5">
