@@ -429,10 +429,10 @@ function projectCustomer(rawCustomer: unknown): Record<string, unknown> | undefi
 }
 
 /**
- * Projeta o corpo bruto da Yampi para o `event_log.payload`, mantendo APENAS os
- * campos que o `yampi-order-worker` consome (pedido, pagamento, rastreio,
- * carrinho e id/nome/e-mail/telefone do cliente). Deixa de fora endereço,
- * documento (CPF/CNPJ), notas e demais dados pessoais sem retenção.
+ * Recorta o corpo bruto da Yampi aos campos que o `yampi-order-worker` consome
+ * (pedido, pagamento, rastreio, carrinho e id/nome/e-mail/telefone do cliente).
+ * O worker aplica o recorte ao corpo que lê do arquivo do webhook; nada disto
+ * vai para o `event_log`, que leva só identificadores.
  */
 export function projectYampiWebhookForEventLog(
   webhookBody: Record<string, unknown>,

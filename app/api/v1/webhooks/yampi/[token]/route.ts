@@ -10,8 +10,11 @@
  *     `uniq_webhook_events_log_yampi` `(organization_id, external_id)`
  *     (`WHERE provider = 'yampi' AND external_id IS NOT NULL`). Se bater `23505`,
  *     devolve 200 idempotente SEM chamar `emit_event`.
- *  6. Só quando o INSERT tem sucesso, projeta os campos mínimos (sem endereço/documento)
- *     para `event_log` via `emit_event`.
+ *  6. Só quando o INSERT tem sucesso, emite em `event_log` via `emit_event` um
+ *     evento com SÓ identificadores (a linha do arquivo, o id externo e o tipo).
+ *     O corpo, com os dados do cliente, fica no arquivo do webhook, que a
+ *     retenção esvazia; o `event_log` não tem poda nem anonimização. O worker
+ *     lê o corpo de lá.
  *  7. Responde 200 rápido para a Yampi não desativar o webhook.
  */
 
@@ -22,18 +25,9 @@ import { audit } from "@/lib/audit";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { decryptWebhookSecret } from "@/lib/webhooks/secrets";
-import {
-  isSupportedYampiEvent,
-  YAMPI_PROVIDER,
-  yampiEventToLogType,
-} from "@/lib/yampi/config";
+import { isSupportedYampiEvent, YAMPI_PROVIDER, yampiEventToLogType } from "@/lib/yampi/config";
 import { verifyYampiHmac } from "@/lib/yampi/hmac";
-import {
-  asObject,
-  asText,
-  projectYampiWebhookForEventLog,
-  unwrapData,
-} from "@/lib/yampi/payload";
+import { asObject, asText, unwrapData } from "@/lib/yampi/payload";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -100,10 +94,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     return fail("not_found", "yampi_module_disabled", 404);
   }
 
-  const secret = await decryptWebhookSecret(
-    admin,
-    integration.webhook_secret_encrypted as string,
-  );
+  const secret = await decryptWebhookSecret(admin, integration.webhook_secret_encrypted as string);
   if (!secret) {
     await audit({
       action: "yampi.webhook_invalid_signature",
@@ -114,8 +105,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
   }
 
   const sigHeader =
-    req.headers.get("x-yampi-hmac-sha256") ??
-    req.headers.get("X-Yampi-Hmac-SHA256");
+    req.headers.get("x-yampi-hmac-sha256") ?? req.headers.get("X-Yampi-Hmac-SHA256");
 
   if (!verifyYampiHmac(rawBody, sigHeader, secret)) {
     await audit({
@@ -139,38 +129,41 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     headersJson[key] = value;
   });
 
-  const { error: insertErr } = await admin.from("webhook_events_log").insert({
-    organization_id: integration.organization_id,
-    provider: YAMPI_PROVIDER,
-    http_method: "POST",
-    headers: headersJson,
-    raw_body: rawBody,
-    payload_parsed: body,
-    signature_header: sigHeader ?? null,
-    valid_signature: true,
-    event_type: event,
-    external_id: externalId,
-    status: "received",
-    attempts: 0,
-  });
+  const { data: aviso, error: insertErr } = await admin
+    .from("webhook_events_log")
+    .insert({
+      organization_id: integration.organization_id,
+      provider: YAMPI_PROVIDER,
+      http_method: "POST",
+      headers: headersJson,
+      raw_body: rawBody,
+      payload_parsed: body,
+      signature_header: sigHeader ?? null,
+      valid_signature: true,
+      event_type: event,
+      external_id: externalId,
+      status: "received",
+      attempts: 0,
+    })
+    .select("id")
+    .single();
 
-  if (insertErr) {
-    if (insertErr.code === "23505") {
+  if (insertErr || !aviso) {
+    if (insertErr?.code === "23505") {
       return ok({ accepted: true, idempotent: true });
     }
-    console.error("[yampi.webhook] webhook_events_log insert failed", insertErr.message);
+    console.error("[yampi.webhook] webhook_events_log insert failed", insertErr?.message);
     return fail("internal_error", "webhook_log_failed", 500);
   }
 
   const eventLogType = yampiEventToLogType(event);
   const merchant = asObject(body.merchant);
-  const projectedPayload = projectYampiWebhookForEventLog(body);
 
   const { error: emitErr } = await admin.rpc("emit_event", {
     p_event_type: eventLogType,
     p_entity_kind: "yampi_webhook",
-    p_entity_id: null,
-    p_payload: projectedPayload,
+    p_entity_id: aviso.id,
+    p_payload: { webhook_event_id: aviso.id, external_id: externalId, yampi_event: event },
     p_metadata: {
       external_id: externalId,
       yampi_event: event,

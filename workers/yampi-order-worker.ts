@@ -1,5 +1,6 @@
 /**
- * Consome eventos `yampi.*` do `event_log`:
+ * Consome eventos `yampi.*` do `event_log`. O evento só aponta a linha do
+ * arquivo do webhook (`webhook_events_log`); o corpo da Yampi é lido de lá.
  *  1. Materializa pedidos em `orders` (`external_provider = 'yampi'`, sem PII no `payload`).
  *  2. Resolve (ou cria, se houver telefone E.164) o contato na mesma organização.
  *  3. Dispara eventos canônicos de CRM (`order.created`, `order.paid`,
@@ -8,6 +9,7 @@
  *     recuperar carrinho abandonado e atualizar etapa/rastreio no WhatsApp.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { encontrarOuCriarContato } from "@/lib/contacts/encontrar-ou-criar";
 import type { EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { telefoneE164 } from "@/lib/lgpd/repository";
@@ -15,10 +17,13 @@ import type { GatilhoDeAutomacao } from "@/lib/schemas/webhooks";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { YAMPI_PROVIDER } from "@/lib/yampi/config";
 import {
+  asObject,
+  asText,
   formatBrlFromCents,
   parseYampiAbandonedCart,
   parseYampiOrder,
   parseYampiPaymentRefused,
+  projectYampiWebhookForEventLog,
   type YampiCustomerInfo,
   type YampiOrderStatus,
 } from "@/lib/yampi/payload";
@@ -67,61 +72,19 @@ async function resolveOrCreateYampiContact(
     if (byExt?.id) return byExt.id as string;
   }
 
-  const normalizedEmail = customer.email ? customer.email.trim().toLowerCase() : null;
-  if (normalizedEmail) {
-    const { data: byEmail } = await admin
-      .from("contacts")
-      .select("id")
-      .eq("organization_id", organizationId)
-      .eq("email_normalized", normalizedEmail)
-      .maybeSingle();
-    if (byEmail?.id) return byEmail.id as string;
-  }
-
-  const e164 = telefoneE164(customer.phone);
-  if (e164) {
-    for (const col of ["phone_number", "phone_whatsapp"] as const) {
-      const { data: byPhone } = await admin
-        .from("contacts")
-        .select("id")
-        .eq("organization_id", organizationId)
-        .eq(col, e164)
-        .maybeSingle();
-      if (byPhone?.id) return byPhone.id as string;
-    }
-
-    const { data: created, error: insertErr } = await admin
-      .from("contacts")
-      .insert({
-        organization_id: organizationId,
-        name: customer.name ?? e164,
-        phone_number: e164,
-        phone_whatsapp: e164,
-        email: customer.email,
-        email_normalized: normalizedEmail,
-        source: YAMPI_PROVIDER,
-        source_metadata: customer.externalId
-          ? { yampi_customer_id: customer.externalId }
-          : {},
-      })
-      .select("id")
-      .maybeSingle();
-
-    if (!insertErr && created?.id) {
-      return created.id as string;
-    }
-
-    // Corrida concorrente: tenta reler pelo telefone E.164
-    const { data: retry } = await admin
-      .from("contacts")
-      .select("id")
-      .eq("organization_id", organizationId)
-      .eq("phone_number", e164)
-      .maybeSingle();
-    if (retry?.id) return retry.id as string;
-  }
-
-  return null;
+  // O resto é a régua da casa (`encontrarOuCriarContato`, a mesma da captação e
+  // da hotelaria): procura pelo telefone (variantes e extras) e pelo e-mail, e
+  // só cria com telefone ou e-mail. O insert dela grava apenas colunas
+  // graváveis: `email_normalized` é GERADA e `phone_whatsapp` é a resposta
+  // sim/nao/nao_sei, não um número — gravar as duas recusava o contato inteiro.
+  const { id } = await encontrarOuCriarContato(admin, organizationId, {
+    nome: customer.name,
+    telefone: telefoneE164(customer.phone),
+    email: customer.email ? customer.email.trim() : null,
+    source: YAMPI_PROVIDER,
+    sourceMetadata: customer.externalId ? { yampi_customer_id: customer.externalId } : {},
+  });
+  return id;
 }
 
 async function emitCrmTrigger(
@@ -147,6 +110,28 @@ async function emitCrmTrigger(
   }
 }
 
+/**
+ * O corpo do aviso, lido do arquivo do webhook da MESMA organização. `null` quando
+ * a linha não existe ou a retenção já esvaziou o corpo: aí não há o que gravar.
+ */
+async function corpoDoAviso(
+  admin: SupabaseClient,
+  row: EventRow,
+): Promise<{ corpo: Record<string, unknown> | null; erro?: string }> {
+  const id = asText(asObject(row.payload)?.webhook_event_id);
+  if (!id) return { corpo: null };
+  const { data, error } = await admin
+    .from("webhook_events_log")
+    .select("payload_parsed")
+    .eq("id", id)
+    .eq("organization_id", row.organization_id)
+    .eq("provider", YAMPI_PROVIDER)
+    .maybeSingle();
+  if (error) return { corpo: null, erro: error.message };
+  const bruto = asObject((data as { payload_parsed?: unknown } | null)?.payload_parsed);
+  return { corpo: bruto ? projectYampiWebhookForEventLog(bruto) : null };
+}
+
 export async function processYampiEvent(row: EventRow): Promise<HandlerResult> {
   const consumer_key = YAMPI_ORDER_CONSUMER_KEY;
   if (!(EVENTOS_YAMPI as readonly string[]).includes(row.event_type)) {
@@ -157,7 +142,14 @@ export async function processYampiEvent(row: EventRow): Promise<HandlerResult> {
   if (!(await moduloLigado(admin, "yampi", row.organization_id))) {
     return { consumer_key, status: "skipped", detail: "modulo_desligado" };
   }
-  const body = (row.payload ?? {}) as Record<string, unknown>;
+  const aviso = await corpoDoAviso(admin, row);
+  if (aviso.erro) {
+    return { consumer_key, status: "error", detail: aviso.erro };
+  }
+  if (!aviso.corpo) {
+    return { consumer_key, status: "skipped", detail: "corpo_do_aviso_indisponivel" };
+  }
+  const body = aviso.corpo;
 
   if (row.event_type === "yampi.transaction_payment_refused") {
     const refused = parseYampiPaymentRefused(body);
@@ -193,11 +185,7 @@ export async function processYampiEvent(row: EventRow): Promise<HandlerResult> {
     if (!cart) {
       return { consumer_key, status: "skipped", detail: "carrinho_sem_id" };
     }
-    const contactId = await resolveOrCreateYampiContact(
-      admin,
-      row.organization_id,
-      cart.customer,
-    );
+    const contactId = await resolveOrCreateYampiContact(admin, row.organization_id, cart.customer);
     await emitCrmTrigger(admin, row.organization_id, "cart.abandoned", contactId, {
       provider: YAMPI_PROVIDER,
       cart_id: cart.cartExternalId,
@@ -219,11 +207,7 @@ export async function processYampiEvent(row: EventRow): Promise<HandlerResult> {
     return { consumer_key, status: "skipped", detail: "pedido_sem_id_externo" };
   }
 
-  const contactId = await resolveOrCreateYampiContact(
-    admin,
-    row.organization_id,
-    order.customer,
-  );
+  const contactId = await resolveOrCreateYampiContact(admin, row.organization_id, order.customer);
 
   const { data: existing, error: readErr } = await admin
     .from("orders")
@@ -290,7 +274,13 @@ export async function processYampiEvent(row: EventRow): Promise<HandlerResult> {
   };
 
   if (row.event_type === "yampi.order_created") {
-    await emitCrmTrigger(admin, row.organization_id, "order.created", finalContactId, commonPayload);
+    await emitCrmTrigger(
+      admin,
+      row.organization_id,
+      "order.created",
+      finalContactId,
+      commonPayload,
+    );
     if (finalStatus === "paid") {
       await emitCrmTrigger(admin, row.organization_id, "order.paid", finalContactId, commonPayload);
     }

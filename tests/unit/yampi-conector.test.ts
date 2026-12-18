@@ -17,6 +17,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { decryptWebhookSecret } from "@/lib/webhooks/secrets";
 import { verifyYampiHmac } from "@/lib/yampi/hmac";
 import { POST as yampiWebhookPost } from "@/app/api/v1/webhooks/yampi/[token]/route";
+import { evaluateConditions } from "@/lib/automation/conditions";
 import {
   EVENTOS_YAMPI,
   processYampiEvent,
@@ -57,20 +58,63 @@ function makeFakeAdmin() {
         return [];
       };
 
+      const listFilters: Array<(r: Row) => boolean> = [];
+      const filtradas = () =>
+        tableRows().filter(
+          (r) =>
+            filters.every(([col, val]) => getColValue(r, col) === val) &&
+            listFilters.every((f) => f(r)),
+        );
       const q: Record<string, unknown> = {
         select: () => q,
         eq(col: string, val: unknown) {
           filters.push([col, val]);
           return q;
         },
+        in(col: string, vals: unknown[]) {
+          listFilters.push((r) => vals.includes(r[col]));
+          return q;
+        },
+        is(col: string, val: unknown) {
+          listFilters.push((r) => (r[col] ?? null) === val);
+          return q;
+        },
+        limit: () => q,
+        then: (resolve: (v: { data: Row[]; error: null }) => void) =>
+          resolve({ data: filtradas(), error: null }),
         maybeSingle: async () => {
-          const found =
-            tableRows().find((r) =>
-              filters.every(([col, val]) => getColValue(r, col) === val),
-            ) ?? null;
+          const found = filtradas()[0] ?? null;
           return { data: found, error: null };
         },
         insert: (row: Row) => {
+          // O que o Postgres recusa em `contacts` (medido na prova pela tela):
+          // `email_normalized` é coluna GERADA e `phone_whatsapp` só aceita
+          // sim/nao/nao_sei. O dublê recusa igual, senão o teste passa onde o
+          // banco não deixa.
+          const recusaDoBanco =
+            table === "contacts" && "email_normalized" in row
+              ? {
+                  code: "428C9",
+                  message: 'cannot insert a non-DEFAULT value into column "email_normalized"',
+                }
+              : table === "contacts" &&
+                  row.phone_whatsapp !== undefined &&
+                  !["sim", "nao", "nao_sei", null].includes(row.phone_whatsapp as string | null)
+                ? {
+                    code: "23514",
+                    message: 'violates check constraint "contacts_phone_whatsapp_check"',
+                  }
+                : null;
+          if (recusaDoBanco) {
+            return {
+              select: () => ({
+                maybeSingle: async () => ({ data: null, error: recusaDoBanco }),
+                single: async () => ({ data: null, error: recusaDoBanco }),
+              }),
+              then: (resolve: (v: { error: typeof recusaDoBanco }) => void) =>
+                resolve({ error: recusaDoBanco }),
+            };
+          }
           if (table === "webhook_events_log") {
             const duplicate = webhookLogs.some(
               (r) =>
@@ -79,13 +123,17 @@ function makeFakeAdmin() {
                 r.external_id === row.external_id,
             );
             if (duplicate) {
-              const dupErr = { code: "23505", message: "duplicate key value violates unique constraint" };
+              const dupErr = {
+                code: "23505",
+                message: "duplicate key value violates unique constraint",
+              };
               return {
                 select: () => ({
                   maybeSingle: async () => ({ data: null, error: dupErr }),
                   single: async () => ({ data: null, error: dupErr }),
                 }),
-                then: (resolve: (v: { error: typeof dupErr }) => void) => resolve({ error: dupErr }),
+                then: (resolve: (v: { error: typeof dupErr }) => void) =>
+                  resolve({ error: dupErr }),
               };
             }
           }
@@ -148,6 +196,20 @@ function makeEventRow(eventType: string, payload: Record<string, unknown>): Even
     attempts: 0,
     created_at: new Date().toISOString(),
   };
+}
+
+/**
+ * O aviso como o receptor o deixa: o corpo da Yampi no arquivo do webhook
+ * (`webhook_events_log`, que a retenção esvazia) e, no evento, só o ponteiro.
+ */
+function avisoNoArquivo(
+  eventType: string,
+  corpo: Record<string, unknown> | null,
+  org = "org-1",
+): EventRow {
+  const id = `wel-${webhookLogs.length + 1}`;
+  webhookLogs.push({ id, organization_id: org, provider: "yampi", payload_parsed: corpo });
+  return makeEventRow(eventType, { webhook_event_id: id });
 }
 
 describe("Conector nativo Yampi", () => {
@@ -249,7 +311,7 @@ describe("Conector nativo Yampi", () => {
       },
     };
 
-    const res = await processYampiEvent(makeEventRow("yampi.order_created", webhookBody));
+    const res = await processYampiEvent(avisoNoArquivo("yampi.order_created", webhookBody));
     expect(res).toEqual({
       consumer_key: YAMPI_ORDER_CONSUMER_KEY,
       status: "ok",
@@ -258,6 +320,8 @@ describe("Conector nativo Yampi", () => {
 
     expect(contacts).toHaveLength(1);
     expect(contacts[0]?.phone_number).toBe("+5511988887777");
+    expect(contacts[0]?.source).toBe("yampi");
+    expect(contacts[0]?.source_metadata).toEqual({ yampi_customer_id: "77" });
 
     expect(orders).toHaveLength(1);
     expect(orders[0]?.external_provider).toBe("yampi");
@@ -273,6 +337,16 @@ describe("Conector nativo Yampi", () => {
     expect((eventLogInserts[0]?.payload as Record<string, unknown>)?.pix_code).toBe(
       "00020126580014br.gov.bcb.pix0136chave-pix",
     );
+
+    // A condição "PIX pendente" que a TELA grava é texto ("true"/"false", o
+    // `conditionSchema` só aceita string), e o evento leva booleano. O motor
+    // monta o contexto com `event = payload` (lib/automation/engine.ts).
+    const contexto = { event: eventLogInserts[0]?.payload };
+    const pix = (valor: string) => [
+      { field: "event.is_pix_pending", op: "eq" as const, value: valor },
+    ];
+    expect(evaluateConditions(pix("true"), contexto)).toBe(true);
+    expect(evaluateConditions(pix("false"), contexto)).toBe(false);
   });
 
   it("ingere order.paid e order.status.updated com rastreio sem rebaixar status", async () => {
@@ -283,7 +357,7 @@ describe("Conector nativo Yampi", () => {
     });
 
     const paidRes = await processYampiEvent(
-      makeEventRow("yampi.order_paid", {
+      avisoNoArquivo("yampi.order_paid", {
         event: "order.paid",
         resource: {
           id: 9901,
@@ -300,7 +374,7 @@ describe("Conector nativo Yampi", () => {
 
     // Entrega atrasada de order.created não rebaixa pedido pago
     await processYampiEvent(
-      makeEventRow("yampi.order_created", {
+      avisoNoArquivo("yampi.order_created", {
         event: "order.created",
         resource: {
           id: 9901,
@@ -315,7 +389,7 @@ describe("Conector nativo Yampi", () => {
 
     // Atualização de rastreio dispara order.tracking_updated
     await processYampiEvent(
-      makeEventRow("yampi.order_status_updated", {
+      avisoNoArquivo("yampi.order_status_updated", {
         event: "order.status.updated",
         resource: {
           id: 9901,
@@ -337,7 +411,7 @@ describe("Conector nativo Yampi", () => {
 
   it("ingere transaction.payment.refused e cart.abandoned e dispara eventos no CRM", async () => {
     const refusedRes = await processYampiEvent(
-      makeEventRow("yampi.transaction_payment_refused", {
+      avisoNoArquivo("yampi.transaction_payment_refused", {
         event: "transaction.payment.refused",
         resource: {
           id: 441,
@@ -363,7 +437,7 @@ describe("Conector nativo Yampi", () => {
     );
 
     const cartRes = await processYampiEvent(
-      makeEventRow("yampi.cart_abandoned", {
+      avisoNoArquivo("yampi.cart_abandoned", {
         event: "cart.abandoned",
         resource: {
           id: "cart-abc",
@@ -381,7 +455,11 @@ describe("Conector nativo Yampi", () => {
         },
       }),
     );
-    expect(cartRes.status).toBe("ok");
+    expect(cartRes).toMatchObject({ status: "ok", detail: "carrinho_abandonado_emitido" });
+    expect(contacts.map((c) => c.phone_number).sort()).toEqual([
+      "+5511966665555",
+      "+5511977776666",
+    ]);
     const cartEvt = eventLogInserts.find((e) => e.event_type === "cart.abandoned");
     expect(cartEvt).toBeDefined();
     expect((cartEvt?.payload as Record<string, unknown>)?.checkout_url).toBe(
@@ -408,7 +486,9 @@ describe("Conector nativo Yampi", () => {
     });
     expect(res.status).toBe(404);
 
-    const workerRes = await processYampiEvent(makeEventRow("yampi.order_created", { resource: { id: 1 } }));
+    const workerRes = await processYampiEvent(
+      avisoNoArquivo("yampi.order_created", { resource: { id: 1 } }),
+    );
     expect(workerRes).toEqual({
       consumer_key: YAMPI_ORDER_CONSUMER_KEY,
       status: "skipped",
@@ -416,7 +496,7 @@ describe("Conector nativo Yampi", () => {
     });
   });
 
-  it("projeta event_log.payload sem endereço ou documento (PII mínima)", async () => {
+  it("o evento leva só identificadores; o corpo com os dados do cliente fica no arquivo do webhook", async () => {
     const token = "tok_yampi_1234567890abcdef";
     const payload = JSON.stringify({
       event: "order.created",
@@ -442,10 +522,46 @@ describe("Conector nativo Yampi", () => {
       params: Promise.resolve({ token }),
     });
     expect(res.status).toBe(200);
-    const projected = JSON.stringify(emittedRpcCalls[0]?.params.p_payload);
-    expect(projected).not.toContain("Rua Secreta");
-    expect(projected).not.toContain("12345678900");
-    expect(projected).not.toContain("Portão azul");
-    expect(projected).toContain("maria@exemplo.com");
+    const params = emittedRpcCalls[0]?.params ?? {};
+    expect(Object.keys(params.p_payload as Record<string, unknown>).sort()).toEqual([
+      "external_id",
+      "webhook_event_id",
+      "yampi_event",
+    ]);
+    expect((params.p_payload as Record<string, unknown>).webhook_event_id).toBe(webhookLogs[0]?.id);
+    const noEvento = JSON.stringify([params.p_payload, params.p_metadata]);
+    for (const pessoal of [
+      "Maria",
+      "maria@exemplo.com",
+      "5511999998888",
+      "Rua Secreta",
+      "12345678900",
+      "Portão azul",
+    ]) {
+      expect(noEvento).not.toContain(pessoal);
+    }
+    // O arquivo do webhook continua com o corpo: é de lá que o worker lê.
+    expect(JSON.stringify(webhookLogs[0]?.payload_parsed)).toContain("maria@exemplo.com");
+  });
+
+  it("sem o corpo no arquivo (esvaziado pela retenção) ou de outra organização, o worker não grava nada", async () => {
+    const corpo = {
+      event: "cart.abandoned",
+      resource: { id: 1, customer: { data: { phone: { full_number: "5511977776666" } } } },
+    };
+    const esvaziado = await processYampiEvent(avisoNoArquivo("yampi.cart_abandoned", null));
+    expect(esvaziado).toEqual({
+      consumer_key: YAMPI_ORDER_CONSUMER_KEY,
+      status: "skipped",
+      detail: "corpo_do_aviso_indisponivel",
+    });
+    const deOutra = await processYampiEvent(avisoNoArquivo("yampi.cart_abandoned", corpo, "org-2"));
+    expect(deOutra).toEqual({
+      consumer_key: YAMPI_ORDER_CONSUMER_KEY,
+      status: "skipped",
+      detail: "corpo_do_aviso_indisponivel",
+    });
+    expect(contacts).toHaveLength(0);
+    expect(eventLogInserts).toHaveLength(0);
   });
 });
