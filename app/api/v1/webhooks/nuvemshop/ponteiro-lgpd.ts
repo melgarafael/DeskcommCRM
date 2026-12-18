@@ -16,16 +16,24 @@
  *    abre ciclo novo em vez de ack eterno;
  *  - linha `received` FRESCA (menos de 2min, 40× o timeout de 3s) → a entrega
  *    anterior está EM ANDAMENTO (o Nuvemshop reentrega logo após o timeout) —
- *    ack sem refazer, que é o que impede o pedido duplicado. Passada a graça,
- *    a anterior morreu (crash) — reivindica a linha e refaz o trabalho NELA;
+ *    responde 503 sem refazer, que é o que impede o pedido duplicado. NÃO é
+ *    200: um código de sucesso encerra as tentativas do Nuvemshop, e se a
+ *    anterior falhar ou cair depois disso ninguém volta a entregar (o pedido
+ *    LGPD some). Com 503, no pior caso o Nuvemshop também para (= um 200), e
+ *    no caso que a documentação dá a entender ele tenta de novo (calendário:
+ *    logo após o timeout, depois ~5, 10 e 15 min). A graça conta da
+ *    reivindicação/insert, NÃO da última reentrega: uma entrega que caiu é
+ *    retomada passados 2min mesmo que as tentativas cheguem em sequência.
+ *    Passada a graça, a anterior morreu (crash) — reivindica a linha e refaz
+ *    o trabalho NELA;
  *  - linha `error` → a gravação anterior falhou; reivindica e refaz na MESMA
  *    linha. Reemitir é inofensivo porque o worker é idempotente por `request_id`.
  *
  * A reivindicação é um UPDATE condicional (compare-and-set): só vence quem
  * acertar o `status` e o carimbo que leu — no Postgres a reavaliação sob lock
  * do row devolve 1 linha para o vencedor e 0 para os perdedores, então
- * reentregas simultâneas convergem: uma abre o ciclo, as demais respondem
- * idempotente.
+ * reentregas simultâneas convergem: uma abre o ciclo, as demais respondem 503
+ * (o vencedor está em curso — o mesmo caso da linha `received` fresca).
  *
  * O `23505` no insert (duas entregas simultâneas, o índice cravou a primeira)
  * segue o mesmo contrato: o perdedor lê a linha existente e obedece ao que ela
@@ -70,9 +78,14 @@ export interface LinhaDoPonteiro {
   attempts: number;
 }
 
-/** O que a rota faz com o ponteiro depois da gravação: ack ou abrir ciclo. */
+/**
+ * O que a rota faz com o ponteiro depois da gravação: ack (200), pedir nova
+ * tentativa porque outra entrega da mesma chave está em curso (503), ou abrir
+ * ciclo.
+ */
 export type CicloDoPonteiro =
   | { tipo: "idempotente" }
+  | { tipo: "em_andamento" }
   | { tipo: "ciclo"; id: string | null };
 
 /** 23505 = unique_violation — a reentrega cravada pelo índice parcial. */
@@ -166,7 +179,9 @@ async function reivindicarPonteiroLgpd(
 
 /**
  * Decide o que a entrega faz com o ponteiro que acabou de ser gravado/lido:
- * `idempotente` → a rota responde 200 sem refazer nada; `ciclo` → a rota faz
+ * `idempotente` → a rota responde 200 sem refazer nada; `em_andamento` → a
+ * rota responde 503 sem refazer nada (outra entrega está em curso e pode
+ * ainda falhar); `ciclo` → a rota faz
  * o trabalho (pedido LGPD, sinal, auditoria) e fecha a linha no fim — `id`
  * é a linha a fechar, ou `null` quando a gravação falhou e o ciclo segue
  * sem ponteiro.
@@ -199,24 +214,16 @@ export async function abrirCicloLgpd(
       status,
       ou: `processed_at.is.null,processed_at.lt.${corte}`,
     });
-    return venceu ? { tipo: "ciclo", id } : { tipo: "idempotente" };
+    return venceu ? { tipo: "ciclo", id } : { tipo: "em_andamento" };
   }
 
   if (status === "received") {
     const emAndamento =
       received_at !== null && agora - Date.parse(received_at) < GRACA_EM_ANDAMENTO_MS;
-    if (emAndamento) {
-      // A entrega anterior segue em andamento: refresca o carimbo para a graça
-      // contar da ÚLTIMA entrega da chave (o Nuvemshop reentrega logo após o
-      // timeout de 3s — enquanto a anterior não terminar, ninguém refaz).
-      await admin
-        .from("webhook_events_log")
-        .update({ received_at: new Date().toISOString() })
-        .eq("organization_id", linha.organization_id)
-        .eq("id", id)
-        .eq("status", "received");
-      return { tipo: "idempotente" };
-    }
+    // A entrega anterior segue em andamento: 503, sem refrescar o carimbo —
+    // a graça conta da reivindicação, para que uma entrega que caiu seja
+    // retomada mesmo com tentativas em sequência.
+    if (emAndamento) return { tipo: "em_andamento" };
 
     // Passou a graça: a entrega anterior morreu no meio — reivindica e refaz
     // na MESMA linha (recuperação de crash).
@@ -225,7 +232,7 @@ export async function abrirCicloLgpd(
       status,
       ou: `received_at.is.null,received_at.lt.${corte}`,
     });
-    return venceu ? { tipo: "ciclo", id } : { tipo: "idempotente" };
+    return venceu ? { tipo: "ciclo", id } : { tipo: "em_andamento" };
   }
 
   // `error` (ou qualquer outro status): a gravação anterior falhou —
@@ -233,7 +240,7 @@ export async function abrirCicloLgpd(
   const venceu = await reivindicarPonteiroLgpd(admin, linha.organization_id, id, {
     status: status ?? "error",
   });
-  return venceu ? { tipo: "ciclo", id } : { tipo: "idempotente" };
+  return venceu ? { tipo: "ciclo", id } : { tipo: "em_andamento" };
 }
 
 /**

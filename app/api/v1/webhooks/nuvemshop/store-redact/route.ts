@@ -12,10 +12,12 @@
  *  3. Resolve organization_id from tenant_integrations (NOT from body).
  *  4. Decrypt and verify HMAC SHA256 (timingSafeEqual).
  *  5. Idempotency: pointer on webhook_events_log (unique index 9763) —
- *     `processed` inside the re-delivery window (72h) and `received` fresh
- *     (< 2min, previous delivery still in flight) ack 200 without redoing
- *     work; outside the window / stale / `error` re-opens a cycle on the SAME
- *     row via a conditional claim (see ../ponteiro-lgpd.ts).
+ *     `processed` inside the re-delivery window (72h) acks 200 without
+ *     redoing work; `received` fresh (< 2min, previous delivery still in
+ *     flight) or a lost claim answers 503 so Nuvemshop keeps retrying (a 2xx
+ *     would stop it, and the in-flight delivery may still fail); outside the
+ *     window / stale / `error` re-opens a cycle on the SAME row via a
+ *     conditional claim (see ../ponteiro-lgpd.ts).
  *  6. Count active (non-anonymized) contacts → expected_contacts_count.
  *  7. Insert lgpd_requests (emergency=true, scope='tenant', SLA=15 BR biz days).
  *  8. Emit lgpd.redact_received with tenant-scope payload.
@@ -188,12 +190,18 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     attempts: 0,
   };
 
-  // Linha `processed` dentro da janela ou `received` em andamento: ack sem
-  // refazer. Fora da janela, passada a graça ou `error`: ciclo novo na MESMA
-  // linha (o contrato em ../ponteiro-lgpd.ts explica a janela e a graça).
+  // Linha `processed` dentro da janela: ack sem refazer. `received` em
+  // andamento: 503 sem refazer. Fora da janela, passada a graça ou `error`:
+  // ciclo novo na MESMA linha (o contrato em ../ponteiro-lgpd.ts explica a
+  // janela e a graça).
   const ciclo = await abrirCicloLgpd(admin, linha, await gravarPonteiroLgpd(admin, linha));
   if (ciclo.tipo === "idempotente") {
     return ok({ received: true, idempotent: true });
+  }
+  if (ciclo.tipo === "em_andamento") {
+    // Outra entrega desta chave está em curso e ainda pode falhar: 503 pede
+    // nova tentativa em vez de encerrar as do Nuvemshop com um 200.
+    return fail("unavailable", "lgpd_delivery_in_progress", 503);
   }
 
   const webhookLogId: string | null = ciclo.id;

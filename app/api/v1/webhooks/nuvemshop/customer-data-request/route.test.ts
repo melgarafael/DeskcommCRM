@@ -184,26 +184,40 @@ describe("webhook LGPD customer/data_request do Nuvemshop", () => {
     expect(argumentos(updates().at(-1)!, "update")?.[0]).toMatchObject({ status: "processed" });
   });
 
-  it("⭐ reentrega de linha `received` fresca (a anterior está EM ANDAMENTO): 200 idempotente — é o que impede o pedido duplicado", async () => {
+  it("⭐ reentrega de linha `received` fresca (a anterior está EM ANDAMENTO): 503 sem refazer — um 200 encerraria as tentativas do Nuvemshop", async () => {
     m.duplicado = true;
     m.statusExistente = "received";
     m.recebidoEm = atrasei(5_000); // 5s atrás — graça é de 2min
 
     const res = await pedido(corpo({ pedidoId: 777 }));
 
-    expect(res.status).toBe(200);
-    await expect(res.json()).resolves.toEqual({ data: { received: true, idempotent: true } });
-    expect(h.criarPedido).not.toHaveBeenCalled();
-    // Refresca o carimbo: a graça conta da ÚLTIMA entrega da chave, não da
-    // primeira — e não é reivindicação (sem `count`).
-    expect(argumentos(updates()[0]!, "update")?.[0]).toEqual({
-      received_at: expect.any(String),
+    expect(res.status).toBe(503);
+    await expect(res.json()).resolves.toEqual({
+      error: { code: "unavailable", message: "lgpd_delivery_in_progress" },
     });
-    expect(filtros(updates()[0]!)).toEqual([
-      ["eq", "organization_id", ORG],
-      ["eq", "id", "linha-1"],
-      ["eq", "status", "received"],
-    ]);
+    expect(h.criarPedido).not.toHaveBeenCalled();
+    // Sem refrescar o carimbo: a graça conta da reivindicação, então uma
+    // entrega que caiu é retomada passados 2min mesmo com tentativas seguidas.
+    expect(updates()).toEqual([]);
+  });
+
+  it("⭐ a anterior em curso FALHA depois do 503: a tentativa seguinte reivindica a linha `error` e cria o pedido", async () => {
+    m.duplicado = true;
+    m.statusExistente = "received";
+    m.recebidoEm = atrasei(5_000);
+    expect((await pedido(corpo({ pedidoId: 777 }))).status).toBe(503);
+    expect(h.criarPedido).not.toHaveBeenCalled();
+
+    // A primeira entrega fechou a linha como `error`; o Nuvemshop, que não
+    // recebeu 200, tenta de novo.
+    m.statusExistente = "error";
+    m.processadoEm = atrasei(1_000);
+    const res = await pedido(corpo({ pedidoId: 777 }));
+
+    expect(res.status).toBe(200);
+    expect(h.criarPedido).toHaveBeenCalledTimes(1);
+    expect(filtros(reivindicacoes()[0]!)).toContainEqual(["eq", "status", "error"]);
+    expect(argumentos(updates().at(-1)!, "update")?.[0]).toMatchObject({ status: "processed" });
   });
 
   it("⭐ reentrega de linha `received` velha (a anterior morreu — crash): reivindica e refaz na MESMA linha", async () => {
@@ -225,7 +239,7 @@ describe("webhook LGPD customer/data_request do Nuvemshop", () => {
     expect(argumentos(updates().at(-1)!, "update")?.[0]).toMatchObject({ status: "processed" });
   });
 
-  it("reivindicação perdida (count 0 — outra entrega venceu o CAS): 200 idempotente", async () => {
+  it("reivindicação perdida (count 0 — outra entrega venceu o CAS e está em curso): 503 sem refazer", async () => {
     m.duplicado = true;
     m.statusExistente = "processed";
     m.processadoEm = atrasei(JANELA_MS + 60 * 60 * 1000);
@@ -233,8 +247,10 @@ describe("webhook LGPD customer/data_request do Nuvemshop", () => {
 
     const res = await pedido(corpo({ pedidoId: 777 }));
 
-    expect(res.status).toBe(200);
-    await expect(res.json()).resolves.toEqual({ data: { received: true, idempotent: true } });
+    expect(res.status).toBe(503);
+    await expect(res.json()).resolves.toEqual({
+      error: { code: "unavailable", message: "lgpd_delivery_in_progress" },
+    });
     expect(h.criarPedido).not.toHaveBeenCalled();
   });
 
