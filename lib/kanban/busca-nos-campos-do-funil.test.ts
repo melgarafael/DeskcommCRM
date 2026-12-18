@@ -114,6 +114,30 @@ describe("applyFilters — busca nos campos de texto do funil (#6412, fatia 1)",
     expect(buscar("Negócio", null)).toHaveLength(leads.length);
   });
 
+  describe("busca só de algarismos: dígitos campo a campo, e só em valor com forma de telefone", () => {
+    const buscarEm = (cards: Lead[], search: string) =>
+      applyFilters(cards, { search }, contexto).map((l) => l.id);
+
+    it("não junta números de campos diferentes", () => {
+      const doisCampos = card("dois-campos", {
+        custom_fields: { codigo_interno: "TD-17", observacoes: "05 unidades" },
+      });
+      expect(buscarEm([doisCampos], "1705")).toEqual([]);
+    });
+
+    it("não junta números soltos dentro de um texto livre", () => {
+      const pedido = card("pedido", { custom_fields: { observacoes: "Pedido 1, item 2" } });
+      expect(buscarEm([pedido], "12")).toEqual([]);
+    });
+
+    it("um telefone guardado num campo de texto é achado pelos dígitos", () => {
+      const whats = card("whats-em-texto", { custom_fields: { codigo_interno: "(11) 91234-5678" } });
+      expect(buscarEm([whats], "11912345678")).toEqual(["whats-em-texto"]);
+      expect(buscarEm([whats], "912345678")).toEqual(["whats-em-texto"]);
+      expect(buscarEm([whats], "91234 5678")).toEqual(["whats-em-texto"]);
+    });
+  });
+
   it("contexto sem os campos continua compatível (campo opcional)", () => {
     const soCategoria: ContextoDosFiltros = { categoriaDo: () => undefined };
     expect(buscar("TD-001", soCategoria)).toEqual([]);

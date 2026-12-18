@@ -166,7 +166,8 @@ export interface ContextoDosFiltros {
 }
 
 /**
- * O texto dos campos do funil que entra na busca (#6412, fatia 1).
+ * Os textos dos campos do funil que entram na busca (#6412, fatia 1), um por
+ * valor: separados, para a comparação por dígitos olhar campo a campo.
  *
  * Só os campos do NEGÓCIO, e só os tipos de texto: `text`/`textarea` pelo valor
  * gravado, `select`/`multiselect` pelo RÓTULO das opções cujo `value` casa com
@@ -176,8 +177,8 @@ export interface ContextoDosFiltros {
 function textoDosCamposDoFunil(
   customFields: Record<string, unknown> | null | undefined,
   campos: readonly CustomFieldDef[] | undefined,
-): string {
-  if (!customFields || !campos || campos.length === 0) return "";
+): string[] {
+  if (!customFields || !campos || campos.length === 0) return [];
   const partes: string[] = [];
   for (const campo of campos) {
     if (escopoDoCampo(campo) !== "negocio") continue;
@@ -198,7 +199,19 @@ function textoDosCamposDoFunil(
       if (rotulo) partes.push(rotulo);
     }
   }
-  return partes.join(" ");
+  return partes;
+}
+
+/**
+ * Os dígitos de UM valor de campo, só quando ele tem forma de telefone: tirando
+ * espaço, parênteses, hífen, ponto e `+`, sobram só dígitos, 8 ou mais. Fora
+ * isso, "". A comparação por dígitos é a do telefone; em texto livre, ou com os
+ * campos juntos numa string, números soltos casariam ("Pedido 1, item 2" acharia
+ * `12`; "TD-17" e "05 unidades" achariam `1705`).
+ */
+function digitosDeTelefone(valor: string): string {
+  const semPontuacao = valor.replace(/[\s()+.-]/g, "");
+  return /^\d{8,}$/.test(semPontuacao) ? semPontuacao : "";
 }
 
 export function applyFilters(
@@ -299,13 +312,16 @@ export function applyFilters(
     // `passaMarcador`, lá em cima.
     if (!passaMarcador(l)) return false;
     if (search) {
-      const textoDosCampos = textoDosCamposDoFunil(l.custom_fields, camposDaBusca);
+      const valoresDosCampos = textoDosCamposDoFunil(l.custom_fields, camposDaBusca);
       if (
         !termoSemAcento(
-          `${l.title} ${l.description ?? ""} ${l.contact_phone ?? ""} ${l.contact_label ?? ""} ${l.contact_company_name ?? ""} ${textoDosCampos}`,
+          `${l.title} ${l.description ?? ""} ${l.contact_phone ?? ""} ${l.contact_label ?? ""} ${l.contact_company_name ?? ""} ${valoresDosCampos.join(" ")}`,
         ).includes(search) &&
         !(buscaDeTelefone && (l.contact_phone ?? "").replace(/\D/g, "").includes(buscaDeTelefone)) &&
-        !(buscaDeTelefone && textoDosCampos.replace(/\D/g, "").includes(buscaDeTelefone))
+        !(
+          buscaDeTelefone &&
+          valoresDosCampos.some((valor) => digitosDeTelefone(valor).includes(buscaDeTelefone))
+        )
       )
         return false;
     }
