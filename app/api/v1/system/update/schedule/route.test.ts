@@ -358,7 +358,34 @@ describe("PUT — agendar, reagendar e disputar", () => {
     expect((await res.json()).data.id).toBe("ag-9");
   });
 
-  it("linha despachada entre a leitura e a escrita: 409, sem auditoria", async () => {
+  it("⭐ havia agendamento na leitura e o UPDATE não pegou linha (despachado no meio): 409 e NENHUM INSERT", async () => {
+    mocks.respostas["system_update_schedules.select"] = [
+      { data: { id: "ag-1", scheduled_at: "2026-12-30T03:00:00.000Z", to_version: "1.1.0" } },
+    ];
+    mocks.respostas["system_update_schedules.update"] = [{ data: null }];
+    const res = await put(corpo());
+    expect(res.status).toBe(409);
+    const corpoDaResposta = await res.json();
+    expect(corpoDaResposta.error.code).toBe("state_conflict");
+    expect(corpoDaResposta.error.message).toBe(
+      "O agendamento mudou enquanto você o editava. Atualize a tela e tente de novo.",
+    );
+    expect(mudancasNaTabela("insert")).toHaveLength(0);
+    expect(mocks.audit).not.toHaveBeenCalled();
+    expect(mocks.invalidar).not.toHaveBeenCalled();
+  });
+
+  it("sem agendamento na leitura, o UPDATE vazio é seguido do INSERT (agendar do zero)", async () => {
+    mocks.respostas["system_update_schedules.update"] = [{ data: null }];
+    mocks.respostas["system_update_schedules.insert"] = [
+      { data: { id: "ag-1", scheduled_at: alvo.toISOString(), to_version: "1.1.0" } },
+    ];
+    const res = await put(corpo());
+    expect(res.status).toBe(200);
+    expect(mudancasNaTabela("insert")).toHaveLength(1);
+  });
+
+  it("dois PUT simultâneos e a linha do vencedor despachada antes do 2º UPDATE: 409, sem auditoria", async () => {
     mocks.respostas["system_update_schedules.insert"] = [
       { error: { code: "23505", message: "duplicate key value" } },
     ];

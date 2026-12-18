@@ -37,36 +37,47 @@ function gravarVisto(inicio: string) {
 }
 
 /**
- * O primeiro aviso de uma atualização agendada: uma vez por sessão, por horário.
+ * O primeiro aviso de uma atualização agendada: só na ENTRADA, uma vez por sessão,
+ * por horário.
+ *
+ * "Na entrada" é a primeira resposta bem-sucedida do aviso depois que a página
+ * montou (o login ou um recarregamento). Se o aviso já estava ali, o modal abre
+ * para aquele `inicio_previsto`. Se ele só aparece depois — o admin agendou no meio
+ * do uso, ou o horário foi trocado —, o modal NÃO interrompe o trabalho: fica só a
+ * faixa, e o modal vem na próxima carga de página.
  *
  * Guarda em `sessionStorage` o `inicio_previsto` que a pessoa já viu; o MESMO
- * horário não reabre, e um horário trocado pelo admin (outro `inicio_previsto`)
- * reabre. Só na fase `agendada` — quando a atualização já está começando, a
- * faixa basta e um modal por cima do trabalho seria ruído. Sessão de suporte e
- * impersonação ficam de fora: quem está ali atende o cliente de outra pessoa e
- * não é o público do aviso.
+ * horário não reabre. Só na fase `agendada` — quando a atualização já está
+ * começando, a faixa basta. Sessão de suporte e impersonação ficam de fora: quem
+ * está ali atende o cliente de outra pessoa e não é o público do aviso.
  *
- * Marca como visto ao FECHAR, não ao abrir: recarregar a página com o modal
- * aberto o mostra de novo, que é o erro tolerável (o oposto perderia o aviso).
+ * Erro de refetch ou rede parada não fecham o modal: `data` guarda a última
+ * resposta boa. Marca como visto ao FECHAR, não ao abrir: recarregar a página com
+ * o modal aberto o mostra de novo, que é o erro tolerável (o oposto perderia o aviso).
  */
 export function AtualizacaoAgendadaModal({ suporte }: { suporte: boolean }) {
   const t = useT();
   const horario = useHorarioLocal();
-  const { data, isError, isPaused } = useAtualizacaoAgendada();
+  const { data } = useAtualizacaoAgendada();
   // O componente só desenha depois que a consulta chega (no navegador), então a
   // leitura do storage na montagem não cria diferença de hidratação.
   const [visto, setVisto] = useState<string | null>(lerVisto);
+  // O início do aviso da PRIMEIRA resposta (`null` = ela veio sem aviso); `undefined`
+  // enquanto nenhuma resposta chegou.
+  const [daEntrada, setDaEntrada] = useState<string | null | undefined>(undefined);
+  if (data && daEntrada === undefined) setDaEntrada(data.aviso?.inicio_previsto ?? null);
   const entendi = useRef<HTMLButtonElement>(null);
-
   const aviso = data?.aviso ?? null;
   const quando = horario(aviso?.inicio_previsto);
-  if (!aviso || suporte || isError || isPaused) return null;
-  if (aviso.fase !== "agendada" || !quando) return null;
 
+  if (!aviso || suporte) return null;
+  if (aviso.fase !== "agendada" || !quando) return null;
+  if (daEntrada !== aviso.inicio_previsto) return null;
   const aberto = visto !== aviso.inicio_previsto;
   const texto = t(
     "Atualização do sistema agendada para {quando}, com previsão de 15 a 30 minutos para retorno.",
-  ).replace("{quando}", quando);
+  ).replace("{quando}", () => quando);
+
   const dispensar = () => {
     gravarVisto(aviso.inicio_previsto);
     setVisto(aviso.inicio_previsto);
@@ -82,7 +93,7 @@ export function AtualizacaoAgendadaModal({ suporte }: { suporte: boolean }) {
         }}
       >
         <DialogHeader>
-          <DialogTitle>{t("Atualização do sistema agendada")}</DialogTitle>
+          <DialogTitle>{t("Aviso de manutenção")}</DialogTitle>
           <DialogDescription>{texto}</DialogDescription>
         </DialogHeader>
         <DialogFooter>

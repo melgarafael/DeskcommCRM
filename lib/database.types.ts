@@ -14516,7 +14516,15 @@ export type Database = {
           to_version?: string;
           updated_at?: string;
         };
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: "system_update_schedules_run_id_fkey";
+            columns: ["run_id"];
+            isOneToOne: false;
+            referencedRelation: "system_update_runs";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       system_version: {
         Row: {

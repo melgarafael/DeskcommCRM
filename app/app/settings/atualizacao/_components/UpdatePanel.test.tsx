@@ -928,7 +928,9 @@ describe("tela de atualização — agendamento", () => {
   it("com agendamento pendente mostra o cartão dele e some com o formulário", () => {
     renderTela({ ...CHANGELOG_LONGO, schedule: AGENDADO });
 
-    expect(screen.getByTestId("atualizacao-marcada")).toHaveTextContent("(versão 1.5.0)");
+    expect(screen.getByTestId("atualizacao-marcada")).toHaveTextContent(
+      "Versão 1.5.0 agendada para",
+    );
     expect(screen.getByRole("button", { name: "Trocar horário" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Atualizar agora" })).toBeInTheDocument();
     expect(screen.queryByText("Agendar atualização")).toBeNull();

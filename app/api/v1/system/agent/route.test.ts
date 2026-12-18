@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import { audit } from "@/lib/audit";
+import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { enviarAvisoDeJanelaPerdidaNoWhatsapp } from "@/lib/system/aviso-de-janela-perdida";
 
@@ -26,7 +27,10 @@ vi.mock("@/lib/branding/saida", () => ({
 }));
 vi.mock("@/lib/system/aviso-de-janela-perdida", async (original) => ({
   ...(await original<typeof import("@/lib/system/aviso-de-janela-perdida")>()),
-  enviarAvisoDeJanelaPerdidaNoWhatsapp: vi.fn(async () => ({ status: "nao_configurado", motivo: "" })),
+  enviarAvisoDeJanelaPerdidaNoWhatsapp: vi.fn(async () => ({
+    status: "nao_configurado",
+    motivo: "",
+  })),
 }));
 
 const RUN_ID = "33333333-3333-4333-8333-333333333333";
@@ -287,7 +291,9 @@ describe("POST /api/v1/system/agent", () => {
     runRow = { id: RUN_ID, status: "dispatched", dispatched_at: new Date().toISOString() };
     const epoch = Math.floor(Date.now() / 1000) + 6 * 60 * 60;
     const { POST } = await import("./route");
-    const res = await POST(req({ kind: "run_scheduled", run_id: RUN_ID, scheduled_for_epoch: epoch }));
+    const res = await POST(
+      req({ kind: "run_scheduled", run_id: RUN_ID, scheduled_for_epoch: epoch }),
+    );
     expect(res.status).toBe(200);
     expect(lastUpdate("system_update_runs")).toMatchObject({
       scheduled_for: new Date(epoch * 1000).toISOString(),
@@ -299,7 +305,9 @@ describe("POST /api/v1/system/agent", () => {
     runRow = { id: RUN_ID, status: "dispatched", dispatched_at: new Date().toISOString() };
     const epoch = Math.floor(Date.now() / 1000) + 3 * 24 * 60 * 60;
     const { POST } = await import("./route");
-    const res = await POST(req({ kind: "run_scheduled", run_id: RUN_ID, scheduled_for_epoch: epoch }));
+    const res = await POST(
+      req({ kind: "run_scheduled", run_id: RUN_ID, scheduled_for_epoch: epoch }),
+    );
     expect(res.status).toBe(422);
     expect(lastUpdate("system_update_runs")).toBeNull();
   });
@@ -308,7 +316,11 @@ describe("POST /api/v1/system/agent", () => {
     runRow = { id: RUN_ID, status: "success", dispatched_at: new Date().toISOString() };
     const { POST } = await import("./route");
     const res = await POST(
-      req({ kind: "run_scheduled", run_id: RUN_ID, scheduled_for_epoch: Math.floor(Date.now() / 1000) + 60 }),
+      req({
+        kind: "run_scheduled",
+        run_id: RUN_ID,
+        scheduled_for_epoch: Math.floor(Date.now() / 1000) + 60,
+      }),
     );
     expect(res.status).toBe(409);
     expect(lastUpdate("system_update_runs")).toBeNull();
@@ -709,7 +721,8 @@ describe("POST /api/v1/system/agent — janela perdida (#5562)", () => {
     runRow = { id: RUN_ID, status: "dispatched", to_version: "v1.1.0" };
     const { POST } = await import("./route");
     await POST(req(MISSED));
-    const mensagem = vi.mocked(enviarAvisoDeJanelaPerdidaNoWhatsapp).mock.calls[0]?.[1]?.mensagem ?? "";
+    const mensagem =
+      vi.mocked(enviarAvisoDeJanelaPerdidaNoWhatsapp).mock.calls[0]?.[1]?.mensagem ?? "";
     expect(mensagem.startsWith("Marca Teste — ")).toBe(true);
   });
 });
@@ -764,6 +777,33 @@ describe("heartbeat — agendamento vencido", () => {
     const res = await POST(req(HEARTBEAT));
     expect(res.status).toBe(200);
     expect((await res.json()).data).toMatchObject({ update_requested: false, run_id: null });
+  });
+
+  it("⭐ falha do despacho que NÃO é tabela ausente sobe como `error`; 42P01 segue `warn`", async () => {
+    const erro = vi.spyOn(logger, "error").mockImplementation(() => undefined);
+    const aviso = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+    const alvo = "[system/agent] não consegui despachar o agendamento vencido";
+    const { POST } = await import("./route");
+
+    agendamento.despachar.mockRejectedValueOnce(
+      Object.assign(new Error("connection reset"), { code: "08006" }),
+    );
+    expect((await POST(req(HEARTBEAT))).status).toBe(200);
+    expect(erro.mock.calls.some((c) => c[0] === alvo)).toBe(true);
+    expect(aviso.mock.calls.some((c) => c[0] === alvo)).toBe(false);
+
+    erro.mockClear();
+    aviso.mockClear();
+    agendamento.despachar.mockRejectedValueOnce(
+      Object.assign(new Error('relation "system_update_schedules" does not exist'), {
+        code: "42P01",
+      }),
+    );
+    expect((await POST(req(HEARTBEAT))).status).toBe(200);
+    expect(aviso.mock.calls.some((c) => c[0] === alvo)).toBe(true);
+    expect(erro.mock.calls.some((c) => c[0] === alvo)).toBe(false);
+    erro.mockRestore();
+    aviso.mockRestore();
   });
 
   it("despacho adiado não impede o heartbeat de entregar um pedido manual que já existia", async () => {

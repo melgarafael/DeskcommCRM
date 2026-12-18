@@ -24,6 +24,8 @@ const EM_2H = "2026-12-20T14:00:00.000Z";
 const EM_5MIN = "2026-12-20T12:05:00.000Z";
 const COM_HORARIO =
   /^Atualização do sistema agendada para .*2026.*, com previsão de 15 a 30 minutos para retorno\.$/;
+const EM_ANDAMENTO =
+  "A atualização do sistema está em andamento, com previsão de 15 a 30 minutos para retorno.";
 const EM_INSTANTES =
   "A atualização do sistema vai começar em instantes, com previsão de 15 a 30 minutos para retorno.";
 
@@ -81,20 +83,47 @@ describe("faixa da atualização agendada", () => {
     expect(screen.getByRole("status")).toHaveTextContent(EM_INSTANTES);
   });
 
-  it("sem aviso, com erro ou pausada: nada aparece", () => {
-    estado.data = { aviso: null };
-    const tela = render(<AtualizacaoAgendadaBanner />);
-    expect(screen.queryByRole("status")).toBeNull();
+  it("⭐ em andamento com o início já passado: 'está em andamento', sem prometer horário", () => {
+    avisar("2026-12-20T11:50:00.000Z", "em_andamento");
+    render(<AtualizacaoAgendadaBanner />);
+    expect(screen.getByRole("status")).toHaveTextContent(EM_ANDAMENTO);
+    expect(screen.getByRole("status")).not.toHaveTextContent(/vai começar/);
+  });
 
+  it("o relógio leva a faixa de 'em instantes' a 'em andamento' sem novo poll", () => {
+    avisar(EM_5MIN, "em_andamento");
+    render(<AtualizacaoAgendadaBanner />);
+    expect(screen.getByRole("status")).toHaveTextContent(EM_INSTANTES);
+
+    act(() => {
+      vi.setSystemTime(new Date("2026-12-20T12:05:01.000Z"));
+      vi.advanceTimersByTime(30_000);
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(EM_ANDAMENTO);
+  });
+
+  it("sem aviso nada aparece, e não há relógio correndo à toa", () => {
+    const intervalo = vi.spyOn(globalThis, "setInterval");
+    estado.data = { aviso: null };
+    render(<AtualizacaoAgendadaBanner />);
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(intervalo).not.toHaveBeenCalled();
+    intervalo.mockRestore();
+  });
+
+  it("⭐ erro de refetch ou rede pausada MANTÊM o último aviso conhecido", () => {
     avisar(EM_2H, "agendada");
+    const tela = render(<AtualizacaoAgendadaBanner />);
+    expect(screen.getByRole("status")).toHaveTextContent(COM_HORARIO);
+
     estado.isError = true;
     tela.rerender(<AtualizacaoAgendadaBanner />);
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent(COM_HORARIO);
 
     estado.isError = false;
     estado.isPaused = true;
     tela.rerender(<AtualizacaoAgendadaBanner />);
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent(COM_HORARIO);
   });
 
   it("dispensa por sessão e volta quando o horário ou a fase mudam", () => {

@@ -33,12 +33,16 @@ import {
   type AgendamentoCancelado,
   type AgendamentoCriado,
 } from "@/lib/system/agendamento";
+import {
+  MENSAGEM_AGENDAMENTO_JA_COMECOU,
+  MENSAGEM_AGENDAMENTO_MUDOU,
+  MENSAGEM_AGENDAMENTO_SEM_DATA,
+  MENSAGEM_ATUALIZACAO_EM_ANDAMENTO,
+} from "@/lib/system/agendamento-mensagens";
 import { avaliarElegibilidade } from "@/lib/system/pedido-de-atualizacao";
 import { isRunStale } from "@/lib/system/update-run";
 
 export const dynamic = "force-dynamic";
-
-const EM_ANDAMENTO = "Já existe uma atualização em andamento.";
 
 const corpoDoAgendamento = z
   .object({ scheduled_at: z.string().datetime({ offset: true }) })
@@ -92,7 +96,7 @@ export async function PUT(req: NextRequest): Promise<Response> {
 
   const corpo = corpoDoAgendamento.safeParse(await req.json().catch(() => null));
   if (!corpo.success) {
-    return fail("validation_failed", "Informe a data e a hora do agendamento.", 422, {
+    return fail("validation_failed", MENSAGEM_AGENDAMENTO_SEM_DATA, 422, {
       details: corpo.error.flatten(),
     });
   }
@@ -142,7 +146,7 @@ export async function PUT(req: NextRequest): Promise<Response> {
     });
     return fail("internal_error", "Não consegui ler o estado da atualização.", 500);
   }
-  if (run.emCurso) return fail("state_conflict", EM_ANDAMENTO, 409);
+  if (run.emCurso) return fail("state_conflict", MENSAGEM_ATUALIZACAO_EM_ANDAMENTO, 409);
 
   const horarioIso = horario.toISOString();
   const atualizar = async () =>
@@ -155,6 +159,13 @@ export async function PUT(req: NextRequest): Promise<Response> {
 
   let { data: gravado, error: gravacaoError } = await atualizar();
   let reagendado = Boolean(gravado);
+  // Havia agendamento na leitura e o UPDATE não pegou linha: o heartbeat o despachou
+  // (ou o admin o cancelou) no meio do caminho. NÃO se cria outro no lugar: o admin
+  // editava aquele, e um novo agendamento nasceria à revelia, com a versão antiga.
+  if (!gravacaoError && !gravado && existente) {
+    return fail("state_conflict", MENSAGEM_AGENDAMENTO_MUDOU, 409);
+  }
+  // O INSERT só acontece quando não havia agendamento na leitura.
   if (!gravacaoError && !gravado) {
     const criado = await db
       .from("system_update_schedules")
@@ -176,13 +187,10 @@ export async function PUT(req: NextRequest): Promise<Response> {
     });
     return fail("internal_error", "Não consegui gravar o agendamento.", 500);
   }
-  // O agendamento foi despachado (ou cancelado) entre a leitura e a escrita.
+  // Dois PUT simultâneos sem agendamento prévio, e o do vencedor sumiu antes do
+  // segundo UPDATE (despachado ou cancelado): o mesmo conflito.
   if (!gravado) {
-    return fail(
-      "state_conflict",
-      "O agendamento mudou enquanto você o editava. Atualize a tela e tente de novo.",
-      409,
-    );
+    return fail("state_conflict", MENSAGEM_AGENDAMENTO_MUDOU, 409);
   }
 
   invalidarAvisoDaAtualizacao();
@@ -274,11 +282,7 @@ export async function DELETE(_req: NextRequest): Promise<Response> {
     }
     const ativo = run as { dispatched_at: string; scheduled_for: string | null } | null;
     if (ativo && !isRunStale(ativo.dispatched_at, new Date(), ativo.scheduled_for)) {
-      return fail(
-        "state_conflict",
-        "A atualização agendada já começou e não pode mais ser cancelada.",
-        409,
-      );
+      return fail("state_conflict", MENSAGEM_AGENDAMENTO_JA_COMECOU, 409);
     }
   }
   const resposta: AgendamentoCancelado = { cancelled: false };

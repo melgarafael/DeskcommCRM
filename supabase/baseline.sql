@@ -97270,7 +97270,7 @@ comment on column public.system_update_schedules.to_version is
 comment on column public.system_update_schedules.deferred_reason is
   'Por que o despacho vencido foi adiado (identity_unconfirmed, compare_failed, run_in_progress, extension_preparing). Nulo quando nada o impede.';
 comment on column public.system_update_schedules.reason is
-  'Por que o agendamento foi dispensado sem rodar (update_now, customized, already_installed).';
+  'Por que o agendamento foi dispensado sem rodar (update_now, customized, already_installed, author_revoked).';
 
 -- Um só agendamento pendente por instalação: a garantia de banco contra dois PUT
 -- simultâneos (o check da rota é só otimização, não exclusão mútua).
@@ -97303,10 +97303,16 @@ create trigger trg_system_update_schedules_touch
   for each row
   execute function public.fn_touch_updated_at();
 
--- O despacho atômico. Devolve `{outcome: none|dispatched|deferred, ...}`:
---   none       — nenhum agendamento vencido (ou outro heartbeat já o travou);
+-- O despacho atômico. Devolve `{outcome: none|dispatched|deferred|dismissed, ...}`:
+--   none       — nenhum agendamento na janela de despacho (vencido há no máximo 30 min),
+--                ou outro heartbeat já o travou;
 --   dispatched — o run nasceu; traz `run_id`, `schedule_id`, `created_by`, `to_version`;
---   deferred   — o banco recusou o run; o agendamento segue `scheduled` com `reason`.
+--   deferred   — o banco recusou o run; o agendamento segue `scheduled` com `deferred_reason`;
+--   dismissed  — o autor do agendamento deixou de ser dono pleno da instalação
+--                (`reason = author_revoked`); nenhum run nasce.
+-- O TETO de 30 minutos acompanha `ATRASO_TOLERADO_MS` (lib/system/agendamento-contrato.ts):
+-- os dois valores andam juntos. Vencido além dele, o agendamento segue `scheduled`
+-- (o admin o vê como atrasado e troca o horário ou cancela); o heartbeat não o toca.
 -- `security definer` + `search_path` fixo; execução só do service_role.
 create or replace function public.fn_system_update_dispatch_schedule(p_from_version text)
 returns jsonb
@@ -97318,12 +97324,15 @@ declare
   v_s public.system_update_schedules%rowtype;
   v_run uuid;
   v_motivo text;
+  v_constraint text;
 begin
   select *
     into v_s
     from public.system_update_schedules
    where status = 'scheduled'
      and scheduled_at <= now()
+     -- Teto de atraso: o mesmo `ATRASO_TOLERADO_MS` do TypeScript (30 min).
+     and scheduled_at >= now() - interval '30 minutes'
    order by scheduled_at
    limit 1
      for update skip locked;
@@ -97332,13 +97341,40 @@ begin
     return jsonb_build_object('outcome', 'none');
   end if;
 
+  -- Quem agendou precisa seguir sendo dono pleno da instalação (mesmo molde de
+  -- `fn_extensions_assert_actor`): agendamento de autor revogado, rebaixado a
+  -- `support_readonly` ou apagado (`created_by` nulo) não vira run.
+  if v_s.created_by is null or not exists (
+    select 1
+      from public.platform_admins
+     where user_id = v_s.created_by
+       and revoked_at is null
+       and scope = 'full'
+  ) then
+    update public.system_update_schedules
+       set status = 'dismissed',
+           reason = 'author_revoked',
+           resolved_at = now(),
+           deferred_reason = null,
+           deferred_at = null
+     where id = v_s.id;
+    return jsonb_build_object('outcome', 'dismissed', 'reason', 'author_revoked', 'schedule_id', v_s.id);
+  end if;
+
   begin
     insert into public.system_update_runs (from_version, to_version, status, force_requested, requested_by)
     values (coalesce(p_from_version, ''), v_s.to_version, 'dispatched', false, v_s.created_by)
     returning id into v_run;
   exception
     when unique_violation then
-      v_motivo := 'run_in_progress';
+      get stacked diagnostics v_constraint = constraint_name;
+      -- Só o índice de run em andamento (0090) é "já há atualização rodando";
+      -- qualquer outra violação é defeito e sobe.
+      if v_constraint = 'uniq_system_update_runs_dispatched' then
+        v_motivo := 'run_in_progress';
+      else
+        raise;
+      end if;
     when raise_exception then
       if sqlerrm = 'extension_preparation_in_progress' then
         v_motivo := 'extension_preparing';
@@ -97375,7 +97411,7 @@ end;
 $fn$;
 
 comment on function public.fn_system_update_dispatch_schedule(text) is
-  'Despacha o agendamento de atualização vencido: trava (for update skip locked), insere o run dispatched e marca o agendamento. A recusa do banco (23505, extension_preparation_in_progress) devolve deferred e mantém o agendamento. Chamada só pelo heartbeat do agente (service_role).';
+  'Despacha o agendamento de atualização vencido há no máximo 30 min: trava (for update skip locked), dispensa o de autor sem escopo pleno (author_revoked), insere o run dispatched e marca o agendamento. A recusa do banco (23505 do índice de run em andamento, extension_preparation_in_progress) devolve deferred e mantém o agendamento. Chamada só pelo heartbeat do agente (service_role).';
 
 revoke execute on function public.fn_system_update_dispatch_schedule(text) from public, anon, authenticated;
 grant execute on function public.fn_system_update_dispatch_schedule(text) to service_role;

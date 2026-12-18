@@ -25950,10 +25950,8 @@ export const DICIONARIO: Traducoes = {
   "Escolha um horário entre 30 minutos e 30 dias a partir de agora.": { es: "Elige una hora entre 30 minutos y 30 días a partir de ahora." },
   "A atualização começa em até 5 minutos depois do horário escolhido, e todos os usuários serão avisados.": { es: "La actualización comienza hasta 5 minutos después de la hora elegida, y todos los usuarios serán avisados." },
   "Se o servidor tiver uma janela de manutenção configurada, a atualização só começa quando essa janela abrir.": { es: "Si el servidor tiene una ventana de mantenimiento configurada, la actualización espera a que esa ventana se abra." },
-  "Atualização agendada para {quando} (versão {versao})": { es: "Actualización programada para {quando} (versión {versao})" },
   "Já há uma versão mais nova que a agendada. Para instalá-la, cancele este agendamento e agende de novo.": { es: "Ya hay una versión más nueva que la programada. Para instalarla, cancela esta programación y programa de nuevo." },
   "O horário agendado já passou e a atualização não começou.": { es: "La hora programada ya pasó y la actualización no comenzó." },
-  "Confira se o servidor está ligado e se a janela de manutenção configurada permite atualizar.": { es: "Comprueba que el servidor esté encendido y que la ventana de mantenimiento configurada permita actualizar." },
   "Trocar horário": { es: "Cambiar la hora" },
   "Salvar novo horário": { es: "Guardar la nueva hora" },
   "Cancelar agendamento da atualização": { es: "Cancelar la programación de la actualización" },
@@ -25969,9 +25967,15 @@ export const DICIONARIO: Traducoes = {
   "Agende com no máximo 30 dias de antecedência.": { es: "Programa con 30 días de anticipación como máximo." },
   "O agendamento mudou enquanto você o editava. Atualize a tela e tente de novo.": { es: "La programación cambió mientras la editabas. Actualiza la pantalla e inténtalo de nuevo." },
   "A atualização agendada já começou e não pode mais ser cancelada.": { es: "La actualización programada ya comenzó y ya no se puede cancelar." },
-  "Atualização do sistema agendada": { es: "Actualización del sistema programada" },
   "Atualização do sistema agendada para {quando}, com previsão de 15 a 30 minutos para retorno.": { es: "Actualización del sistema programada para {quando}, con un tiempo estimado de 15 a 30 minutos para la vuelta." },
   "A atualização do sistema vai começar em instantes, com previsão de 15 a 30 minutos para retorno.": { es: "La actualización del sistema comenzará en unos instantes, con un tiempo estimado de 15 a 30 minutos para la vuelta." },
+  "Aviso de manutenção": { es: "Aviso de mantenimiento" },
+  "{data} às {hora} ({fuso})": { es: "{data} a las {hora} ({fuso})" },
+  "A atualização do sistema está em andamento, com previsão de 15 a 30 minutos para retorno.": { es: "La actualización del sistema está en curso, con un tiempo estimado de 15 a 30 minutos para la vuelta." },
+  "Você não tem permissão para agendar a atualização.": { es: "No tienes permiso para programar la actualización." },
+  "Você não tem permissão para cancelar o agendamento da atualização.": { es: "No tienes permiso para cancelar la programación de la actualización." },
+  "Versão {versao} agendada para {quando}.": { es: "Versión {versao} programada para {quando}." },
+  "Ela não começa mais sozinha: escolha um novo horário ou cancele o agendamento.": { es: "Ya no comenzará por sí sola: elige una nueva hora o cancela la programación." },
 };
 
 /**

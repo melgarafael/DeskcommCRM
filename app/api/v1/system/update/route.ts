@@ -42,12 +42,11 @@ import {
   identidadeDoServidor,
 } from "@/lib/system/pedido-de-atualizacao";
 import { invalidarAvisoDaAtualizacao } from "@/lib/system/agendamento";
+import { MENSAGEM_ATUALIZACAO_EM_ANDAMENTO } from "@/lib/system/agendamento-mensagens";
 import { ehVersaoPublicada, isRunStale } from "@/lib/system/update-run";
 import { MOTIVO_FORA_DA_JANELA, textoDoMotivoDeEspera } from "@/lib/system/espera-de-atualizacao";
 
 export const dynamic = "force-dynamic";
-
-const RUN_IN_PROGRESS_MESSAGE = "Já existe uma atualização em andamento.";
 
 /**
  * A resposta ao segundo clique quando o pedido está ESPERANDO A JANELA (#4334).
@@ -68,7 +67,8 @@ const MENSAGEM_AGUARDANDO_SEM_USO =
 function mensagemDeEspera(logTail: string | null | undefined): string {
   const codigo = codigoRegistradoNaEspera(logTail);
   if (!codigo) return MENSAGEM_AGUARDANDO_JANELA;
-  const base = codigo === MOTIVO_FORA_DA_JANELA ? MENSAGEM_AGUARDANDO_JANELA : MENSAGEM_AGUARDANDO_SEM_USO;
+  const base =
+    codigo === MOTIVO_FORA_DA_JANELA ? MENSAGEM_AGUARDANDO_JANELA : MENSAGEM_AGUARDANDO_SEM_USO;
   return `${base} Motivo: ${textoDoMotivoDeEspera(codigo)}.`;
 }
 
@@ -295,7 +295,7 @@ export async function POST(req: NextRequest): Promise<Response> {
           409,
         );
       }
-      return fail("state_conflict", RUN_IN_PROGRESS_MESSAGE, 409);
+      return fail("state_conflict", MENSAGEM_ATUALIZACAO_EM_ANDAMENTO, 409);
     }
     // Run "dispatched" vencido: a janela já abriu (ou não há janela) e o agente
     // do host não reportou o desfecho. Sem isto, o índice único parcial
@@ -362,7 +362,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     // bate na constraint. Isso é o MESMO estado de negócio do check acima
     // (já existe um run em andamento), não uma falha de infraestrutura.
     if (error.code === "23505") {
-      return fail("state_conflict", RUN_IN_PROGRESS_MESSAGE, 409);
+      return fail("state_conflict", MENSAGEM_ATUALIZACAO_EM_ANDAMENTO, 409);
     }
     logger.error("[system/update] insert do run falhou", { error: error.message });
     return fail("internal_error", "Não consegui registrar o pedido de atualização.", 500);

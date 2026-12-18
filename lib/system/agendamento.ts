@@ -26,9 +26,14 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { audit } from "@/lib/audit";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  MENSAGEM_ANTECEDENCIA_MAXIMA,
+  MENSAGEM_ANTECEDENCIA_MINIMA,
+} from "@/lib/system/agendamento-mensagens";
 import { MOTIVO_FORA_DA_JANELA } from "@/lib/system/espera-de-atualizacao";
 import {
   MOTIVO_ADIADO_RUN_EM_CURSO,
+  MOTIVO_DISPENSA_JA_INSTALADA,
   avaliarElegibilidade,
   codigoRegistradoNaEspera,
   motivoDaRecusa,
@@ -205,10 +210,10 @@ export function agendamentoDaTela(
 export function recusaDoHorario(scheduledAt: Date, now: Date): string | null {
   const antecedencia = scheduledAt.getTime() - now.getTime();
   if (antecedencia < ANTECEDENCIA_MINIMA_MS) {
-    return "Agende com pelo menos 30 minutos de antecedência.";
+    return MENSAGEM_ANTECEDENCIA_MINIMA;
   }
   if (antecedencia > ANTECEDENCIA_MAXIMA_MS) {
-    return "Agende com no máximo 30 dias de antecedência.";
+    return MENSAGEM_ANTECEDENCIA_MAXIMA;
   }
   return null;
 }
@@ -270,6 +275,24 @@ export type ResultadoDoDespacho =
   | { resultado: "adiado"; motivo: string }
   | { resultado: "dispensado"; motivo: string };
 
+/** Erro de banco que preserva o `code` do Postgres, para quem decide o nível do log. */
+export class ErroDeBancoDoAgendamento extends Error {
+  constructor(
+    message: string,
+    readonly code: string | undefined,
+  ) {
+    super(message);
+    this.name = "ErroDeBancoDoAgendamento";
+  }
+}
+
+function erroDoBanco(erro: { message: string; code?: string }): ErroDeBancoDoAgendamento {
+  return new ErroDeBancoDoAgendamento(erro.message, erro.code);
+}
+
+/** O motivo da dispensa quando o autor do agendamento deixou de ser dono pleno. */
+export const MOTIVO_DISPENSA_AUTOR_REVOGADO = "author_revoked";
+
 interface AgendamentoVencido {
   id: string;
   scheduled_at: string;
@@ -278,7 +301,7 @@ interface AgendamentoVencido {
   deferred_reason: string | null;
 }
 
-/** Grava o motivo do adiamento só quando ele mudou: o heartbeat bate a cada minuto. */
+/** Grava o motivo do adiamento só quando ele mudou: o heartbeat bate a cada 5 minutos. */
 async function registrarAdiamento(
   db: SupabaseClient,
   vencido: AgendamentoVencido,
@@ -295,6 +318,53 @@ async function registrarAdiamento(
       error: error.message,
     });
   }
+}
+
+/**
+ * Dispensa o agendamento (`dismissed`) e audita. Só o heartbeat chama, então toda
+ * dispensa leva `origin: "heartbeat"` (a do admin, `update_now`, audita na rota).
+ */
+async function dispensar(
+  db: SupabaseClient,
+  vencido: AgendamentoVencido,
+  motivo: string,
+  refusal: string,
+  now: Date,
+): Promise<ResultadoDoDespacho> {
+  const { data: dispensado, error: erroDaDispensa } = await db
+    .from("system_update_schedules")
+    .update({ status: "dismissed", reason: motivo, resolved_at: now.toISOString() })
+    .eq("id", vencido.id)
+    .eq("status", "scheduled")
+    .select("id")
+    .maybeSingle();
+  if (erroDaDispensa) throw erroDoBanco(erroDaDispensa);
+  // Outro heartbeat (ou o admin) resolveu primeiro: não há mais o que fazer.
+  if (!dispensado) return { resultado: "nenhum" };
+  invalidarAvisoDaAtualizacao();
+  await auditarDispensa(vencido, motivo, refusal);
+  return { resultado: "dispensado", motivo };
+}
+
+async function auditarDispensa(
+  vencido: AgendamentoVencido,
+  motivo: string,
+  refusal: string,
+): Promise<void> {
+  await audit({
+    action: "system.update_schedule_dismissed",
+    actorUserId: vencido.created_by,
+    resourceType: "system_update_schedule",
+    resourceId: vencido.id,
+    metadata: {
+      reason: motivo,
+      refusal,
+      origin: "heartbeat",
+      scheduled_at: vencido.scheduled_at,
+      to_version: vencido.to_version,
+    },
+    actingAsPlatformAdmin: true,
+  });
 }
 
 /**
@@ -315,10 +385,15 @@ export async function despacharAgendamentoVencido(
     .select("id, scheduled_at, to_version, created_by, deferred_reason")
     .eq("status", "scheduled")
     .lte("scheduled_at", now.toISOString())
+    // O TETO de atraso: vencido além de `ATRASO_TOLERADO_MS` o agendamento segue
+    // `scheduled` (o admin o vê como atrasado e decide), mas o heartbeat não o
+    // despacha. O mesmo valor mora na função SQL (`interval '30 minutes'`): os dois
+    // andam juntos.
+    .gte("scheduled_at", new Date(now.getTime() - ATRASO_TOLERADO_MS).toISOString())
     .order("scheduled_at", { ascending: true })
     .limit(1)
     .maybeSingle();
-  if (error) throw new Error(error.message);
+  if (error) throw erroDoBanco(error);
   if (!data) return { resultado: "nenhum" };
   const vencido = data as AgendamentoVencido;
 
@@ -334,31 +409,17 @@ export async function despacharAgendamentoVencido(
     }
     // Permanente: a instalação não pode (personalizada) ou não precisa (versão já
     // instalada) atualizar. O agendamento é DISPENSADO com o motivo, para o admin ler.
-    const { data: dispensado, error: erroDaDispensa } = await db
-      .from("system_update_schedules")
-      .update({ status: "dismissed", reason: motivo, resolved_at: now.toISOString() })
-      .eq("id", vencido.id)
-      .eq("status", "scheduled")
-      .select("id")
-      .maybeSingle();
-    if (erroDaDispensa) throw new Error(erroDaDispensa.message);
-    // Outro heartbeat (ou o admin) resolveu primeiro: não há mais o que fazer.
-    if (!dispensado) return { resultado: "nenhum" };
-    invalidarAvisoDaAtualizacao();
-    await audit({
-      action: "system.update_schedule_dismissed",
-      actorUserId: vencido.created_by,
-      resourceType: "system_update_schedule",
-      resourceId: vencido.id,
-      metadata: {
-        reason: motivo,
-        refusal: recusa.codigo,
-        scheduled_at: vencido.scheduled_at,
-        to_version: vencido.to_version,
-      },
-      actingAsPlatformAdmin: true,
-    });
-    return { resultado: "dispensado", motivo };
+    return dispensar(db, vencido, motivo, recusa.codigo, now);
+  }
+
+  // A versão TRAVADA precisa ser mais nova que a instalada, em qualquer status de
+  // identidade (inclusive `legacy`, que a elegibilidade não compara): senão o
+  // heartbeat instalaria um downgrade que ninguém pediu.
+  if (
+    vencido.to_version &&
+    newerOfficialRelease(elegibilidade.current, vencido.to_version) !== true
+  ) {
+    return dispensar(db, vencido, MOTIVO_DISPENSA_JA_INSTALADA, "alvo_nao_mais_novo", now);
   }
 
   // Um run em curso adia o agendamento. O vencido (agente que não reportou o
@@ -371,7 +432,7 @@ export async function despacharAgendamentoVencido(
     .order("dispatched_at", { ascending: false })
     .limit(1)
     .maybeSingle();
-  if (erroDoRun) throw new Error(erroDoRun.message);
+  if (erroDoRun) throw erroDoBanco(erroDoRun);
   if (emCurso) {
     const run = emCurso as { id: string; dispatched_at: string; scheduled_for: string | null };
     if (!isRunStale(run.dispatched_at, now, run.scheduled_for)) {
@@ -388,13 +449,13 @@ export async function despacharAgendamentoVencido(
       })
       .eq("id", run.id)
       .eq("status", "dispatched");
-    if (erroAoFechar) throw new Error(erroAoFechar.message);
+    if (erroAoFechar) throw erroDoBanco(erroAoFechar);
   }
 
   const { data: saida, error: erroDaFuncao } = await db.rpc("fn_system_update_dispatch_schedule", {
     p_from_version: elegibilidade.current,
   });
-  if (erroDaFuncao) throw new Error(erroDaFuncao.message);
+  if (erroDaFuncao) throw erroDoBanco(erroDaFuncao);
   const resposta = (saida ?? {}) as {
     outcome?: string;
     run_id?: string;
@@ -421,6 +482,16 @@ export async function despacharAgendamentoVencido(
       actingAsPlatformAdmin: true,
     });
     return { resultado: "despachado", run_id: resposta.run_id, schedule_id: resposta.schedule_id };
+  }
+  if (resposta.outcome === "dismissed" && resposta.schedule_id) {
+    // A função SQL já gravou `dismissed`/`author_revoked`: aqui só audita.
+    invalidarAvisoDaAtualizacao();
+    await auditarDispensa(
+      { ...vencido, id: resposta.schedule_id },
+      resposta.reason ?? MOTIVO_DISPENSA_AUTOR_REVOGADO,
+      MOTIVO_DISPENSA_AUTOR_REVOGADO,
+    );
+    return { resultado: "dispensado", motivo: resposta.reason ?? MOTIVO_DISPENSA_AUTOR_REVOGADO };
   }
   if (resposta.outcome === "deferred" && resposta.reason) {
     return { resultado: "adiado", motivo: resposta.reason };

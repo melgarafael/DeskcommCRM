@@ -14,8 +14,12 @@ export const ANTECEDENCIA_MINIMA_MS = 30 * 60 * 1000;
 /** Antecedência máxima: um agendamento esquecido por meses vira surpresa. */
 export const ANTECEDENCIA_MAXIMA_MS = 30 * 24 * 60 * 60 * 1000;
 /**
- * Passado este atraso sem despacho (agente parado, janela fechada), o aviso para de
- * prometer o horário — e o admin vê `overdue` na tela dele.
+ * O TETO de atraso do despacho: o heartbeat só despacha entre `scheduled_at` e
+ * `scheduled_at + ATRASO_TOLERADO_MS`. Passado isso sem despacho (agente parado,
+ * janela fechada) o agendamento segue `scheduled`, o aviso para de prometer o horário
+ * e o admin vê `overdue` na tela dele; ele troca o horário ou cancela. O mesmo valor
+ * está na função SQL `fn_system_update_dispatch_schedule` (`interval '30 minutes'`):
+ * os dois andam juntos.
  */
 export const ATRASO_TOLERADO_MS = 30 * 60 * 1000;
 

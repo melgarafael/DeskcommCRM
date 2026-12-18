@@ -33,22 +33,34 @@ e informa qual é; o horário precisa estar entre **30 minutos e 30 dias** a par
   agente do servidor confere os pedidos a cada 5 minutos. Se o `.env` tiver uma janela de manutenção
   (`SYSTEM_UPDATE_WINDOW`), a atualização só começa quando essa janela abrir, e o aviso aos usuários
   passa a mostrar o horário previsto pela janela.
+- **Prazo de 30 minutos.** Se a atualização não começar em até 30 minutos depois do horário escolhido
+  (por exemplo, porque o servidor estava desligado), ela não começa mais sozinha: a tela avisa que o
+  horário passou, e você escolhe um novo horário ou cancela o agendamento. Assim, a atualização nunca
+  acontece num horário diferente do que os usuários viram no aviso.
 - **Qual versão.** A versão disponível no momento do agendamento é a que será instalada. Se sair uma
-  versão mais nova, a tela avisa; para instalá-la, cancele o agendamento e agende de novo.
+  versão mais nova, a tela avisa; para instalá-la, cancele o agendamento e agende de novo. Se, na hora
+  marcada, essa versão já estiver instalada (ou houver outra mais nova instalada), o agendamento é
+  descartado sem atualizar nada.
 - **Trocar ou cancelar.** Enquanto a atualização não começa, **"Trocar horário"** muda só o horário e
   mantém a versão, e **"Cancelar agendamento da atualização"** desfaz o agendamento. Depois que a
   atualização começa, o painel segue o acompanhamento de sempre, e não é mais possível cancelar.
-  **"Atualizar agora"** continua disponível e, se for usado, dispensa o agendamento.
+  Qualquer pedido feito pelos outros botões da tela (**"Atualizar agora"**, **"Voltar para a versão
+  anterior"** ou **"Forçar atualização"**) dispensa o agendamento, para que ele não reinstale depois
+  uma versão que você acabou de deixar para trás.
+- **Quem agendou.** Se a pessoa que agendou deixar de ser administradora da plataforma antes do
+  horário, o agendamento é descartado e fica registrado na auditoria.
 - **Quando algo atrasa.** A tela mostra o motivo quando o início é adiado (o servidor ainda não
   confirmou a execução dos serviços, não conseguiu comparar as versões, há outra atualização em
-  andamento ou uma extensão está sendo preparada) e avisa quando o horário passa sem que a
-  atualização comece. Uma instalação personalizada não pode agendar: antes, ela precisa conciliar as
-  alterações.
-- **O que os usuários veem.** Todos os usuários de todas as organizações veem, uma vez por sessão, o
-  aviso "Atualização do sistema agendada para …, com previsão de 15 a 30 minutos para retorno.", e
-  uma faixa no topo da tela, que cada pessoa pode fechar, permanece até a atualização terminar.
-  Nenhum dos dois mostra a versão nem quem agendou, e ambos somem em cerca de um minuto depois de um
-  cancelamento. Quem está numa sessão de suporte vê só a faixa.
+  andamento ou uma extensão está sendo preparada). Uma instalação personalizada não pode agendar:
+  antes, ela precisa conciliar as alterações.
+- **O que os usuários veem.** Todos os usuários de todas as organizações veem, ao entrar no sistema
+  ou ao recarregar a página, um **"Aviso de manutenção"** com a frase "Atualização do sistema agendada
+  para 18/12/2026 às 12:18 (BRT), com previsão de 15 a 30 minutos para retorno." O aviso aparece uma
+  vez por sessão; quem já está usando o sistema quando o agendamento é criado vê só a faixa. A faixa
+  no topo da tela, que cada pessoa pode fechar, permanece até a atualização terminar e informa quando
+  ela está para começar e quando está em andamento. Nenhum dos dois mostra a versão nem quem agendou,
+  e ambos somem em cerca de um minuto depois de um cancelamento. Quem está numa sessão de suporte vê
+  só a faixa.
 
 ## O que fazer
 

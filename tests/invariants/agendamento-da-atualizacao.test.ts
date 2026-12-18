@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 /**
  * O agendamento da atualização do servidor, medido no banco de verdade.
@@ -16,6 +16,9 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
  *  - no máximo um agendamento pendente;
  *  - a corrida: dois heartbeats concorrentes geram UM run, e o perdedor responde
  *    `none` (não `deferred`);
+ *  - o TETO de atraso: vencido há mais de 30 min não despacha, e segue `scheduled`;
+ *  - o autor precisa seguir sendo dono pleno (`platform_admins.scope = 'full'`, não
+ *    revogado): revogado, nulo ou `support_readonly` é dispensado (`author_revoked`);
  *  - as duas cercas que já existiam (índice único do run em andamento e o
  *    gatilho de extensão em preparo) adiam o despacho sem derrubar o agendamento.
  *
@@ -26,12 +29,45 @@ const pool = new pg.Pool({
   connectionString: `postgresql://postgres:postgres@127.0.0.1:${process.env.TEST_DB_PORT ?? 54329}/postgres`,
   max: 12,
 });
-afterAll(() => pool.end());
+
+// Os autores sintéticos do agendamento: só o DONO (escopo pleno, não revogado) pode ter
+// o agendamento despachado.
+const DONO = "dddddddd-9755-4000-8000-000000000001";
+const REVOGADO = "dddddddd-9755-4000-8000-000000000002";
+const SOMENTE_LEITURA = "dddddddd-9755-4000-8000-000000000003";
+const USUARIOS = [DONO, REVOGADO, SOMENTE_LEITURA];
+
+beforeAll(async () => {
+  await pool.query("delete from public.platform_admins where user_id = any($1::uuid[])", [
+    USUARIOS,
+  ]);
+  await pool.query(
+    `insert into auth.users (id, email)
+     select u, u || '@invariant.test' from unnest($1::uuid[]) as u
+     on conflict (id) do nothing`,
+    [USUARIOS],
+  );
+  await pool.query(
+    `insert into public.platform_admins (user_id, granted_by, scope, mfa_required, reason, revoked_at)
+     values ($1, $1, 'full', false, 'invariante 9755', null),
+            ($2, $1, 'full', false, 'invariante 9755', now()),
+            ($3, $1, 'support_readonly', false, 'invariante 9755', null)`,
+    [DONO, REVOGADO, SOMENTE_LEITURA],
+  );
+});
+afterAll(async () => {
+  await pool.query("delete from public.system_update_schedules");
+  await pool.query("delete from public.platform_admins where user_id = any($1::uuid[])", [
+    USUARIOS,
+  ]);
+  await pool.query("delete from auth.users where id = any($1::uuid[])", [USUARIOS]);
+  await pool.end();
+});
 
 const query = (texto: string, params: unknown[] = []) => pool.query(texto, params);
 
 type Despacho = {
-  outcome: "none" | "dispatched" | "deferred";
+  outcome: "none" | "dispatched" | "deferred" | "dismissed";
   reason?: string;
   run_id?: string;
   schedule_id?: string;
@@ -46,11 +82,13 @@ async function despachar(cliente: pg.Pool | pg.PoolClient = pool, versao = "1.0.
   return r.rows[0].r as Despacho;
 }
 
-/** Insere um agendamento; por padrão já vencido há um minuto. */
+/** Insere um agendamento; por padrão já vencido há um minuto e do DONO da instalação. */
 async function agendar(
   opcoes: { vencidoHa?: string; status?: string; criadoPor?: string | null } = {},
 ) {
-  const { vencidoHa = "1 minute", status = "scheduled", criadoPor = null } = opcoes;
+  const { vencidoHa = "1 minute", status = "scheduled" } = opcoes;
+  // `criadoPor: null` explícito é o autor apagado; sem a chave, é o DONO.
+  const criadoPor = "criadoPor" in opcoes ? opcoes.criadoPor : DONO;
   const r = await query(
     `insert into public.system_update_schedules (scheduled_at, to_version, status, created_by)
      values (now() - $1::interval, '1.1.0', $2, $3) returning id`,
@@ -275,6 +313,11 @@ describe("despacho — o caminho feliz e o que ele grava", () => {
       usuario,
       `${usuario}@invariant.test`,
     ]);
+    await query(
+      `insert into public.platform_admins (user_id, granted_by, scope, mfa_required, reason)
+       values ($1, $1, 'full', false, 'invariante 9755')`,
+      [usuario],
+    );
     try {
       await agendar({ criadoPor: usuario });
       const r = await despachar();
@@ -286,6 +329,7 @@ describe("despacho — o caminho feliz e o que ele grava", () => {
     } finally {
       await query("delete from public.system_update_schedules");
       await query("delete from public.system_update_runs");
+      await query("delete from public.platform_admins where user_id = $1", [usuario]);
       await query("delete from auth.users where id = $1", [usuario]);
     }
   });
@@ -326,6 +370,115 @@ describe("despacho — o caminho feliz e o que ele grava", () => {
     expect((r.rows[0].r as Despacho).outcome).toBe("dispatched");
     const run = await query("select from_version from public.system_update_runs");
     expect(run.rows[0].from_version).toBe("");
+  });
+});
+
+describe("despacho — o teto de atraso (30 min)", () => {
+  it("⭐ vencido há MAIS de 30 minutos: `none`, sem run, e o agendamento segue `scheduled`", async () => {
+    const id = await agendar({ vencidoHa: "31 minutes" });
+    expect(await despachar()).toEqual({ outcome: "none" });
+    expect(await contar("system_update_runs")).toBe(0);
+    const ag = await query(
+      "select status, run_id, deferred_reason, reason, resolved_at from public.system_update_schedules where id = $1",
+      [id],
+    );
+    expect(ag.rows[0]).toEqual({
+      status: "scheduled",
+      run_id: null,
+      deferred_reason: null,
+      reason: null,
+      resolved_at: null,
+    });
+  });
+
+  it("vencido há MENOS de 30 minutos ainda despacha", async () => {
+    await agendar({ vencidoHa: "29 minutes" });
+    expect((await despachar()).outcome).toBe("dispatched");
+  });
+
+  it("o agendamento atrasado não bloqueia: o admin troca o horário e o novo despacha", async () => {
+    const id = await agendar({ vencidoHa: "2 hours" });
+    expect(await despachar()).toEqual({ outcome: "none" });
+    await query(
+      "update public.system_update_schedules set scheduled_at = now() - interval '1 minute' where id = $1",
+      [id],
+    );
+    expect((await despachar()).outcome).toBe("dispatched");
+  });
+});
+
+describe("despacho — o autor precisa seguir sendo dono pleno da instalação", () => {
+  async function dispensado(id: string) {
+    const ag = await query(
+      "select status, reason, deferred_reason, deferred_at, run_id, resolved_at from public.system_update_schedules where id = $1",
+      [id],
+    );
+    return ag.rows[0];
+  }
+
+  it("⭐ autor revogado: `dismissed`/`author_revoked`, sem run", async () => {
+    const id = await agendar({ criadoPor: REVOGADO });
+    expect(await despachar()).toEqual({
+      outcome: "dismissed",
+      reason: "author_revoked",
+      schedule_id: id,
+    });
+    expect(await contar("system_update_runs")).toBe(0);
+    const ag = await dispensado(id);
+    expect(ag).toMatchObject({
+      status: "dismissed",
+      reason: "author_revoked",
+      deferred_reason: null,
+      deferred_at: null,
+      run_id: null,
+    });
+    expect(ag.resolved_at).not.toBeNull();
+    // Dispensado não volta: o próximo heartbeat não acha nada.
+    expect(await despachar()).toEqual({ outcome: "none" });
+  });
+
+  it("⭐ autor nulo (usuário apagado): `dismissed`/`author_revoked`, sem run", async () => {
+    const id = await agendar({ criadoPor: null });
+    expect(await despachar()).toEqual({
+      outcome: "dismissed",
+      reason: "author_revoked",
+      schedule_id: id,
+    });
+    expect(await contar("system_update_runs")).toBe(0);
+  });
+
+  it("⭐ autor `support_readonly` (rebaixado): dispensado, sem run", async () => {
+    const id = await agendar({ criadoPor: SOMENTE_LEITURA });
+    expect((await despachar()).outcome).toBe("dismissed");
+    expect((await dispensado(id)).reason).toBe("author_revoked");
+    expect(await contar("system_update_runs")).toBe(0);
+  });
+
+  it("autor que nunca foi administrador da plataforma: dispensado", async () => {
+    const intruso = randomUUID();
+    await query("insert into auth.users (id, email) values ($1, $2)", [
+      intruso,
+      `${intruso}@invariant.test`,
+    ]);
+    try {
+      await agendar({ criadoPor: intruso });
+      expect((await despachar()).outcome).toBe("dismissed");
+      expect(await contar("system_update_runs")).toBe(0);
+    } finally {
+      await query("delete from public.system_update_schedules");
+      await query("delete from auth.users where id = $1", [intruso]);
+    }
+  });
+
+  it("a revogação vale NA HORA do despacho: o dono revogado depois de agendar é dispensado", async () => {
+    const id = await agendar();
+    await query("update public.platform_admins set revoked_at = now() where user_id = $1", [DONO]);
+    try {
+      expect((await despachar()).outcome).toBe("dismissed");
+      expect((await dispensado(id)).reason).toBe("author_revoked");
+    } finally {
+      await query("update public.platform_admins set revoked_at = null where user_id = $1", [DONO]);
+    }
   });
 });
 
@@ -440,6 +593,32 @@ describe("despacho — as cercas que já existiam adiam, não derrubam", () => {
       run_id: null,
       deferred_reason: "run_in_progress",
     });
+  });
+
+  it("⭐ OUTRA violação de unicidade (não a do run em andamento) NÃO vira `run_in_progress`", async () => {
+    await agendar();
+    // Um índice único alheio sobre `to_version`, mais um run já terminado com o mesmo
+    // alvo: o insert do despacho viola ESSE índice, e não `uniq_system_update_runs_dispatched`.
+    const c = await pool.connect();
+    try {
+      await c.query("begin");
+      await c.query(
+        "create unique index tmp_9755_to_version on public.system_update_runs (to_version)",
+      );
+      await c.query(
+        "insert into public.system_update_runs (status, to_version) values ('failed', '1.1.0')",
+      );
+      await expect(despachar(c)).rejects.toMatchObject({
+        code: "23505",
+        constraint: "tmp_9755_to_version",
+      });
+    } finally {
+      await c.query("rollback");
+      c.release();
+    }
+    // O agendamento ficou intacto: nada foi adiado em silêncio.
+    const ag = await query("select status, deferred_reason from public.system_update_schedules");
+    expect(ag.rows[0]).toEqual({ status: "scheduled", deferred_reason: null });
   });
 
   it("um erro que NÃO é das duas cercas não é engolido", async () => {

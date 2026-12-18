@@ -33,6 +33,9 @@ import {
   type IndicadoresDeUso,
 } from "@/lib/system/espera-de-atualizacao";
 
+/** Código do Postgres para "tabela não existe" (a migration 9755 ainda não rodou). */
+const CODIGO_TABELA_AUSENTE = "42P01";
+
 export const dynamic = "force-dynamic";
 
 const heartbeat = z.object({
@@ -348,9 +351,14 @@ export async function POST(req: NextRequest): Promise<Response> {
         });
       }
     } catch (err) {
-      logger.warn("[system/agent] não consegui despachar o agendamento vencido", {
-        error: err instanceof Error ? err.message : String(err),
-      });
+      // Tabela ausente (42P01) = migration 9755 ainda não rodou: esperado, `warn`.
+      // Qualquer outra falha deixa um agendamento vencido sem despacho: `error`.
+      const detalhes = { error: err instanceof Error ? err.message : String(err) };
+      if ((err as { code?: unknown } | null)?.code === CODIGO_TABELA_AUSENTE) {
+        logger.warn("[system/agent] não consegui despachar o agendamento vencido", detalhes);
+      } else {
+        logger.error("[system/agent] não consegui despachar o agendamento vencido", detalhes);
+      }
     }
 
     // "Há pedido?" tem UMA fonte de verdade: o run em `dispatched`. O flag
@@ -619,7 +627,10 @@ export async function POST(req: NextRequest): Promise<Response> {
     }
     const agendadoMs = payload.scheduled_for_epoch * 1000;
     const agora = Date.now();
-    if (agendadoMs > agora + AGENDAMENTO_MAX_FUTURO_MS || agendadoMs < agora - AGENDAMENTO_MAX_PASSADO_MS) {
+    if (
+      agendadoMs > agora + AGENDAMENTO_MAX_FUTURO_MS ||
+      agendadoMs < agora - AGENDAMENTO_MAX_PASSADO_MS
+    ) {
       return fail("validation_failed", "Horário de agendamento fora do alcance da janela.", 422);
     }
     const { error } = await db

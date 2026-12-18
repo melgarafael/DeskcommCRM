@@ -35,6 +35,8 @@ interface Chamada {
   tabela: string;
   op: string;
   payload?: unknown;
+  /** Os `lte`/`gte` da consulta: `[coluna, valor]`. */
+  limites?: Array<[string, string, unknown]>;
 }
 
 function bancoDeMentira(respostas: Record<string, Resposta[]> = {}) {
@@ -47,15 +49,22 @@ function bancoDeMentira(respostas: Record<string, Resposta[]> = {}) {
     from(tabela: string) {
       let op = "select";
       const q: Record<string, unknown> = {};
+      const limites: Array<[string, string, unknown]> = [];
       const encadeia = () => q;
-      for (const nome of ["select", "in", "eq", "lte", "order", "limit"]) q[nome] = encadeia;
+      for (const nome of ["select", "in", "eq", "order", "limit"]) q[nome] = encadeia;
+      for (const nome of ["lte", "gte"]) {
+        q[nome] = (coluna: string, valor: unknown) => {
+          limites.push([nome, coluna, valor]);
+          return q;
+        };
+      }
       q.update = (payload: unknown) => {
         op = "update";
         chamadas.push({ tabela, op, payload });
         return q;
       };
       q.maybeSingle = async () => {
-        if (op === "select") chamadas.push({ tabela, op });
+        if (op === "select") chamadas.push({ tabela, op, limites });
         return { error: null, ...proxima(`${tabela}.${op}`) };
       };
       return q;
@@ -300,14 +309,18 @@ describe("avisoDaAtualizacao — memo de 30 s com geração", () => {
   });
 
   it("o memo guarda o retrato, não o aviso: o atraso é recalculado com o relógio de agora", async () => {
-    const { db } = bancoDeMentira({ "system_update_schedules.select": [{ data: agendamento() }] });
+    const { db, chamadas } = bancoDeMentira({
+      "system_update_schedules.select": [{ data: agendamento() }],
+    });
     mocks.db = db;
-    const t0 = new Date("2026-12-20T08:20:00.000Z");
+    // O horário é 08:00:00Z e o teto, 30 min depois (08:30:00Z).
+    const t0 = new Date("2026-12-20T08:29:50.000Z");
+    const tarde = new Date("2026-12-20T08:30:01.000Z");
     expect((await avisoDaAtualizacao(t0))?.fase).toBe("agendada");
-    // Dentro do TTL do memo (+20 s), mas já 30 min + 1 s depois do horário.
-    const tarde = new Date(Date.parse("2026-12-20T08:00:00.000Z") + ATRASO_TOLERADO_MS + 1000);
-    expect(tarde.getTime() - t0.getTime()).toBeGreaterThan(0);
+    // 11 s depois (dentro do TTL de 30 s): o retrato do memo, o relógio de agora.
     expect(await avisoDaAtualizacao(tarde)).toBeNull();
+    // A segunda resposta saiu do memo: UMA só leitura do banco.
+    expect(leituras(chamadas)).toBe(1);
   });
 
   it("falha do banco vira sem aviso, é registrada e NÃO entra no memo", async () => {
@@ -577,6 +590,97 @@ describe("despacharAgendamentoVencido", () => {
     );
     expect(r.resultado).toBe("nenhum");
     expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
+  it("⭐ TETO de atraso: só procura agendamento entre o horário e o horário + 30 min", async () => {
+    const { db, chamadas } = bancoDeMentira();
+    await despacharAgendamentoVencido(db as never, servidor(), AGORA);
+    const leitura = chamadas.find((c) => c.tabela === "system_update_schedules");
+    expect(leitura?.limites).toEqual([
+      ["lte", "scheduled_at", "2026-12-20T06:00:00.000Z"],
+      ["gte", "scheduled_at", "2026-12-20T05:30:00.000Z"],
+    ]);
+  });
+
+  it("⭐ toda dispensa do heartbeat audita origin=heartbeat", async () => {
+    const { db } = bancoDeMentira({
+      "system_update_schedules.select": [{ data: vencido() }],
+      "system_update_schedules.update": [{ data: { id: "ag-1" } }],
+    });
+    await despacharAgendamentoVencido(
+      db as never,
+      servidor({ runtime_confirmation: confirmedRuntime("1.0.0", AGORA.toISOString(), true) }),
+      AGORA,
+    );
+    expect(mocks.audit.mock.calls[0]?.[0]).toMatchObject({
+      action: "system.update_schedule_dismissed",
+      metadata: { reason: "customized", origin: "heartbeat" },
+    });
+  });
+
+  it("⭐ alvo travado MENOR que o instalado (downgrade) é dispensado, mesmo em identidade legacy", async () => {
+    // Instalado 1.3.0; o agendamento travou 1.1.0 e a última release é 1.4.0.
+    const { db, chamadas } = bancoDeMentira({
+      "system_update_schedules.select": [{ data: vencido({ to_version: "1.1.0" }) }],
+      "system_update_schedules.update": [{ data: { id: "ag-1" } }],
+    });
+    const r = await despacharAgendamentoVencido(
+      db as never,
+      servidor({ current_version: "1.3.0", latest_version: "1.4.0" }),
+      AGORA,
+    );
+    expect(r).toEqual({ resultado: "dispensado", motivo: "already_installed" });
+    expect(chamadas.some((c) => c.op === "rpc")).toBe(false);
+    expect(mocks.audit.mock.calls[0]?.[0]).toMatchObject({
+      action: "system.update_schedule_dismissed",
+      metadata: { reason: "already_installed", origin: "heartbeat" },
+    });
+  });
+
+  it("alvo travado que não dá para comparar com o instalado também não despacha", async () => {
+    const { db, chamadas } = bancoDeMentira({
+      "system_update_schedules.select": [{ data: vencido() }],
+      "system_update_schedules.update": [{ data: { id: "ag-1" } }],
+    });
+    const r = await despacharAgendamentoVencido(
+      db as never,
+      servidor({ current_version: "dev-build", latest_version: "1.1.0" }),
+      AGORA,
+    );
+    expect(r).toEqual({ resultado: "dispensado", motivo: "already_installed" });
+    expect(chamadas.some((c) => c.op === "rpc")).toBe(false);
+  });
+
+  it("⭐ a função dispensa o autor revogado: o TS só audita, com origin=heartbeat", async () => {
+    const { db, chamadas } = bancoDeMentira({
+      "system_update_schedules.select": [{ data: vencido() }],
+      "rpc.fn_system_update_dispatch_schedule": [
+        { data: { outcome: "dismissed", reason: "author_revoked", schedule_id: "ag-1" } },
+      ],
+    });
+    const r = await despacharAgendamentoVencido(db as never, servidor(), AGORA);
+    expect(r).toEqual({ resultado: "dispensado", motivo: "author_revoked" });
+    // A linha já foi gravada pela função SQL: o TS não faz update nenhum.
+    expect(chamadas.some((c) => c.op === "update")).toBe(false);
+    expect(mocks.audit).toHaveBeenCalledTimes(1);
+    expect(mocks.audit.mock.calls[0]?.[0]).toMatchObject({
+      action: "system.update_schedule_dismissed",
+      resourceId: "ag-1",
+      metadata: { reason: "author_revoked", origin: "heartbeat" },
+    });
+  });
+
+  it("o erro de banco preserva o `code` do Postgres (42P01 = migration ainda não rodou)", async () => {
+    const { db } = bancoDeMentira({
+      "system_update_schedules.select": [
+        { error: { message: "relation does not exist", code: "42P01" } },
+      ],
+    });
+    await expect(despacharAgendamentoVencido(db as never, servidor(), AGORA)).rejects.toMatchObject(
+      {
+        code: "42P01",
+      },
+    );
   });
 
   it("erro de leitura ou da função SQL lança (o heartbeat captura e segue)", async () => {

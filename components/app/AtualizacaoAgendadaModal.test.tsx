@@ -40,7 +40,7 @@ describe("modal da atualização agendada", () => {
     render(<AtualizacaoAgendadaModal suporte={false} />);
 
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
-    expect(screen.getByText("Atualização do sistema agendada")).toBeInTheDocument();
+    expect(screen.getByText("Aviso de manutenção")).toBeInTheDocument();
     expect(
       screen.getByText(
         /^Atualização do sistema agendada para .*2026.*, com previsão de 15 a 30 minutos para retorno\.$/,
@@ -62,7 +62,7 @@ describe("modal da atualização agendada", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("reabre quando o admin troca o horário", async () => {
+  it("⭐ horário trocado no MEIO do uso não reabre o modal: fica a faixa; a próxima carga abre", async () => {
     avisar(INICIO);
     const tela = render(<AtualizacaoAgendadaModal suporte={false} />);
     fireEvent.click(await screen.findByRole("button", { name: "Entendi" }));
@@ -70,7 +70,43 @@ describe("modal da atualização agendada", () => {
 
     avisar(OUTRO_INICIO);
     tela.rerender(<AtualizacaoAgendadaModal suporte={false} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    // Recarregar a página (o componente monta de novo): o novo horário é "da entrada".
+    tela.unmount();
+    render(<AtualizacaoAgendadaModal suporte={false} />);
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("⭐ aviso que só aparece depois da primeira resposta (agendado no meio do uso): nada de modal", () => {
+    estado.data = { aviso: null };
+    const tela = render(<AtualizacaoAgendadaModal suporte={false} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    avisar(INICIO);
+    tela.rerender(<AtualizacaoAgendadaModal suporte={false} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("sem nenhuma resposta ainda: nada de modal", () => {
+    estado.data = null;
+    render(<AtualizacaoAgendadaModal suporte={false} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("⭐ erro de refetch ou rede pausada NÃO fecham o modal aberto", async () => {
+    avisar(INICIO);
+    const tela = render(<AtualizacaoAgendadaModal suporte={false} />);
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+
+    estado.isError = true;
+    tela.rerender(<AtualizacaoAgendadaModal suporte={false} />);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    estado.isError = false;
+    estado.isPaused = true;
+    tela.rerender(<AtualizacaoAgendadaModal suporte={false} />);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
   it("fechar pelo 'X' também conta como visto", async () => {
@@ -89,18 +125,14 @@ describe("modal da atualização agendada", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("não aparece sem aviso, na fase em andamento nem com a consulta falhando", () => {
+  it("não aparece sem aviso nem na fase em andamento", () => {
     estado.data = { aviso: null };
     const tela = render(<AtualizacaoAgendadaModal suporte={false} />);
     expect(screen.queryByRole("dialog")).toBeNull();
+    tela.unmount();
 
     avisar(INICIO, "em_andamento");
-    tela.rerender(<AtualizacaoAgendadaModal suporte={false} />);
-    expect(screen.queryByRole("dialog")).toBeNull();
-
-    avisar(INICIO);
-    estado.isError = true;
-    tela.rerender(<AtualizacaoAgendadaModal suporte={false} />);
+    render(<AtualizacaoAgendadaModal suporte={false} />);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

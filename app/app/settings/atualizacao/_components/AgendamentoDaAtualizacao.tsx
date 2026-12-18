@@ -1,6 +1,6 @@
 "use client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,35 +16,25 @@ import {
   ANTECEDENCIA_MINIMA_MS,
   type AgendamentoDaTela,
 } from "@/lib/system/agendamento-contrato";
+import { isoComOffset, paraCampoLocal } from "@/lib/system/horario-do-agendamento";
 
 const MINUTO_MS = 60_000;
 
-const dois = (n: number) => String(n).padStart(2, "0");
-
-/** O valor que o `<input type="datetime-local">` entende (`2026-12-20T15:30`), no fuso de quem olha. */
-export function paraCampoLocal(d: Date): string {
-  return `${d.getFullYear()}-${dois(d.getMonth() + 1)}-${dois(d.getDate())}T${dois(d.getHours())}:${dois(d.getMinutes())}`;
-}
-
-/**
- * O instante do campo como ISO COM o deslocamento do fuso de quem escolheu
- * (`2026-12-20T15:30:00-03:00`), que é o que a rota exige. `null` quando o campo
- * está vazio ou não é uma data.
- */
-export function isoComOffset(valorDoCampo: string): string | null {
-  const d = new Date(valorDoCampo);
-  if (!valorDoCampo || Number.isNaN(d.getTime())) return null;
-  const deslocamento = -d.getTimezoneOffset();
-  const sinal = deslocamento >= 0 ? "+" : "-";
-  const abs = Math.abs(deslocamento);
-  return `${paraCampoLocal(d)}:00${sinal}${dois(Math.floor(abs / 60))}:${dois(abs % 60)}`;
-}
-
-function mensagemDoErro(err: unknown, t: (texto: string) => string, padrao: string): string | null {
+function mensagemDoErro(
+  err: unknown,
+  t: (texto: string) => string,
+  padrao: string,
+  semPermissao: string,
+): string | null {
   // O código desta sessão venceu: "tente de novo" não resolve; leva ao desafio.
   if (err instanceof ApiError && err.code === "mfa_required") {
     irAoDesafioDeMfa();
     return null;
+  }
+  // 403: o servidor nega a quem não é o dono pleno (ou está só em leitura). A frase
+  // do servidor é genérica; aqui ela diz o que a pessoa tentou fazer.
+  if (err instanceof ApiError && (err.code === "forbidden" || err.code === "forbidden_scope")) {
+    return semPermissao;
   }
   // 409 e 422 são estado de negócio ("já está em dia", "horário fora do limite"):
   // a API já escreveu a frase em português, e ela é a explicação certa.
@@ -81,6 +71,10 @@ export function FormularioDeAgendamento({
 }) {
   const t = useT();
   const invalidar = useInvalidarAtualizacao();
+  const idDoCampo = useId();
+  const idDaAjudaDoFuso = `${idDoCampo}-fuso`;
+  const idDaAjudaDoInicio = `${idDoCampo}-inicio`;
+  const idDoErro = `${idDoCampo}-erro`;
   const [valor, setValor] = useState(() => (inicial ? paraCampoLocal(new Date(inicial)) : ""));
   const [erro, setErro] = useState<string | null>(null);
   // O relógio anda: os limites do campo acompanham em vez de envelhecer na tela.
@@ -91,7 +85,9 @@ export function FormularioDeAgendamento({
   }, []);
 
   const minimo = paraCampoLocal(
-    new Date(Math.ceil((agora + ANTECEDENCIA_MINIMA_MS) / MINUTO_MS) * MINUTO_MS),
+    // 1 minuto de folga sobre os 30: o campo aceita o que o servidor ainda aceitará
+    // quando a pessoa clicar.
+    new Date(Math.ceil((agora + ANTECEDENCIA_MINIMA_MS + MINUTO_MS) / MINUTO_MS) * MINUTO_MS),
   );
   const maximo = paraCampoLocal(
     new Date(Math.floor((agora + ANTECEDENCIA_MAXIMA_MS) / MINUTO_MS) * MINUTO_MS),
@@ -112,6 +108,7 @@ export function FormularioDeAgendamento({
           err,
           t,
           t("Não consegui agendar a atualização. Tente de novo em instantes."),
+          t("Você não tem permissão para agendar a atualização."),
         ),
       ),
   });
@@ -142,11 +139,17 @@ export function FormularioDeAgendamento({
             value={valor}
             min={minimo}
             max={maximo}
-            onChange={(e) => setValor(e.target.value)}
+            aria-describedby={`${idDaAjudaDoFuso} ${idDaAjudaDoInicio}${erro ? ` ${idDoErro}` : ""}`}
+            aria-invalid={erro ? true : undefined}
+            onChange={(e) => {
+              setValor(e.target.value);
+              // Outro horário é outro pedido: libera o botão que o sucesso travou.
+              agendar.reset();
+            }}
             className="w-auto"
           />
         </div>
-        <Button onClick={enviar} disabled={!valor || agendar.isPending}>
+        <Button onClick={enviar} disabled={!valor || agendar.isPending || agendar.isSuccess}>
           {agendar.isPending ? t("Agendando…") : inicial ? t("Salvar novo horário") : t("Agendar")}
         </Button>
         {aoVoltar ? (
@@ -155,11 +158,15 @@ export function FormularioDeAgendamento({
           </Button>
         ) : null}
       </div>
-      <p className="mt-2 text-sm text-muted-foreground" data-testid="fuso-do-agendamento">
+      <p
+        id={idDaAjudaDoFuso}
+        className="mt-2 text-sm text-muted-foreground"
+        data-testid="fuso-do-agendamento"
+      >
         {t("Horário no fuso do seu navegador:")} {fuso}.{" "}
         {t("Escolha um horário entre 30 minutos e 30 dias a partir de agora.")}
       </p>
-      <p className="mt-3 text-sm text-muted-foreground">
+      <p id={idDaAjudaDoInicio} className="mt-3 text-sm text-muted-foreground">
         {t(
           "A atualização começa em até 5 minutos depois do horário escolhido, e todos os usuários serão avisados.",
         )}{" "}
@@ -168,7 +175,7 @@ export function FormularioDeAgendamento({
         )}
       </p>
       {erro && (
-        <p className="mt-3 text-sm text-error-fg" role="alert">
+        <p id={idDoErro} className="mt-3 text-sm text-error-fg" role="alert">
           {erro}
         </p>
       )}
@@ -196,15 +203,17 @@ export function AgendamentoMarcado({ agendamento }: { agendamento: AgendamentoDa
           err,
           t,
           t("Não consegui cancelar o agendamento. Tente de novo em instantes."),
+          t("Você não tem permissão para cancelar o agendamento da atualização."),
         ),
       ),
   });
 
   const versao = agendamento.to_version.replace(/^v/i, "");
   const adiamento = frasesDoAdiamento(agendamento.deferred_reason, t);
-  const titulo = t("Atualização agendada para {quando} (versão {versao})")
-    .replace("{quando}", horario(agendamento.scheduled_at))
-    .replace("{versao}", versao);
+  const quando = horario(agendamento.scheduled_at);
+  const titulo = t("Versão {versao} agendada para {quando}.")
+    .replace("{versao}", () => versao)
+    .replace("{quando}", () => quando);
 
   return (
     <div
@@ -224,10 +233,7 @@ export function AgendamentoMarcado({ agendamento }: { agendamento: AgendamentoDa
       {agendamento.overdue ? (
         <p className="mt-2 font-medium" data-testid="agendamento-atrasado">
           {t("O horário agendado já passou e a atualização não começou.")}{" "}
-          {adiamento ??
-            t(
-              "Confira se o servidor está ligado e se a janela de manutenção configurada permite atualizar.",
-            )}
+          {t("Ela não começa mais sozinha: escolha um novo horário ou cancele o agendamento.")}
         </p>
       ) : adiamento ? (
         <p className="mt-2" data-testid="agendamento-adiado">
