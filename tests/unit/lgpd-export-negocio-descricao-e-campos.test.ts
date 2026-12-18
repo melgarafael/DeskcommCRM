@@ -6,15 +6,17 @@ import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 
 /**
  * OS CAMPOS PERSONALIZADOS DO NEGÓCIO SAEM NA CÓPIA DO TITULAR; A DESCRIÇÃO
- * SEGUE A RÉGUA DAS NOTAS (issue #6578).
+ * NÃO SAI EM PAÍS NENHUM (issue #6578).
  *
  * O passo 5 de `fn_lgpd_cascade_redact_contact` apaga `crm_leads.description` e
  * `crm_leads.custom_fields` ao anonimizar. Os campos personalizados são onde
  * operadores guardam NIF e morada de faturação: saem no `data.json`, nos dois
- * países. A descrição é TEXTO LIVRE da equipe ou da IA (`crm_create_lead`) e
- * pode citar outra pessoa; "a cascata apaga, então sai" não vale para ela, como
- * não vale para as notas. Ela segue `NOTAS_SOBRE_O_TITULAR` (doc 110, 3A):
- * Portugal recebe, o Brasil não. E o PDF não a imprime em país nenhum — campo
+ * países. A descrição é TEXTO LIVRE escrito pela equipe ou pela IA
+ * (`crm_create_lead`/`crm_update_lead` por token), e a linha não guarda quem
+ * escreveu: "a cascata apaga, então sai" não vale para ela. Pela 1A do doc 110
+ * (texto que pode ter sido da IA, sem registro de quem, sai — o precedente é a
+ * passagem `mcp_externo`), ela fica fora do arquivo em todo país, Portugal
+ * incluso (`CAMPOS_DA_EQUIPE`). E o PDF não a imprime em país nenhum — campo
  * que o PDF imprime não pode ser tirado do arquivo (`copia-do-titular.ts`).
  *
  * O banco falso devolve só as colunas pedidas no `select` (#5962): sem as duas
@@ -82,7 +84,7 @@ async function textoDoPdf(bytes: Uint8Array | Buffer): Promise<string> {
   }
 }
 
-describe("LGPD: o negócio do titular — campos personalizados no arquivo, descrição pela régua das notas (#6578)", () => {
+describe("LGPD: o negócio do titular — campos personalizados no arquivo, descrição fora (#6578)", () => {
   it("o coletor pede as duas colunas e o data.json leva os campos personalizados nos dois países", async () => {
     const payload = await collectExportData(request);
     expect(payload.leads).toEqual([
@@ -98,10 +100,9 @@ describe("LGPD: o negócio do titular — campos personalizados no arquivo, desc
     }
   });
 
-  it("a descrição segue a régua das notas: Portugal recebe, o Brasil (e país sem decisão) não", async () => {
+  it("a descrição não sai em país nenhum: Portugal, Brasil e país sem decisão (doc 110, 1A)", async () => {
     const payload = await collectExportData(request);
-    expect(copiaDoTitular(payload, "PT").leads).toEqual([expect.objectContaining({ description: DESCRICAO })]);
-    for (const pais of ["BR", "XI"]) {
+    for (const pais of ["PT", "BR", "XI"]) {
       const [negocio] = copiaDoTitular(payload, pais).leads as Array<Record<string, unknown>>;
       expect(negocio, pais).not.toHaveProperty("description");
       expect(JSON.stringify(copiaDoTitular(payload, pais)), pais).not.toContain(DESCRICAO);

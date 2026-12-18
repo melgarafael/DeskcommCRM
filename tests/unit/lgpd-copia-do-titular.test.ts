@@ -24,7 +24,7 @@
  *   que a chamada de atendente grava, nem pelo caso — ao abri-lo, nas notas e
  *   no encerramento por token, nem pelo assunto da demanda copiado do caso;
  * - 2A: o Brasil recebe TODAS as mensagens e a lista das seções no limite;
- * - 3A: em Portugal as notas da equipe sobre ele voltam (marca `NOTA`),
+ * - 3A: em Portugal as seis notas da equipe sobre ele voltam (marca `NOTA`),
  *   com o texto e a data e sem o nome de quem escreveu; no Brasil, não.
  *
  * O PDF não muda: ele é desenhado do payload inteiro, antes da cópia. Quem o
@@ -46,9 +46,8 @@ import { collectExportData, type ExportPayload } from "@/lib/lgpd/export-collect
 const SECOES_PROIBIDAS = ["conversation_notes", "case_chat_messages", "appointment_notices"];
 
 /**
- * As notas da equipe SOBRE o titular (doc 110, 3A), escritas à mão: fora
+ * As seis notas da equipe SOBRE o titular (doc 110, 3A), escritas à mão: fora
  * no Brasil, dentro em Portugal. `conversation_notes` é seção inteira no Brasil.
- * A descrição do negócio entrou pelo #6578: texto livre da equipe ou da IA.
  */
 const NOTAS: Array<[string, string]> = [
   ["sales", "notes"],
@@ -56,12 +55,12 @@ const NOTAS: Array<[string, string]> = [
   ["contact_field_proposals", "motivo_recusa"],
   ["b2b.pessoa", "notes"],
   ["b2b.vinculos", "notes"],
-  ["leads", "description"],
 ];
 
 /** [seção, campo] que não pode sair de nenhuma linha, em país nenhum. */
 const CAMPOS_PROIBIDOS: Array<[string, string]> = [
   ["activities", "source_module"],
+  ["leads", "description"],
   ["appointments", "google_base_projection"],
   ["appointments", "google_conflict"],
   ["appointments", "google_pending_write"],
@@ -113,7 +112,8 @@ function payloadCheio(): ExportPayload {
         pipeline_id: "SEGREDO-p",
         stage_id: "SEGREDO-s",
         title: "FICA-lead",
-        description: "NOTA-descricao-do-negocio",
+        // #6578: texto livre do negócio, sem registro de quem escreveu (equipe ou IA por token).
+        description: "IA-DIGITOU-descricao-do-negocio",
         custom_fields: { nif: "FICA-campo-do-negocio" },
       },
     ],
@@ -360,7 +360,7 @@ describe("doc 110 — as três respostas do dono", () => {
     },
   );
 
-  it("3A: no Brasil nenhuma das notas da equipe sobre ele sai (doc 103)", () => {
+  it("3A: no Brasil nenhuma das seis notas da equipe sobre ele sai (doc 103)", () => {
     const copia = copiaDoTitular(payloadCheio(), "BR");
     expect(copia).not.toHaveProperty("conversation_notes");
     for (const [secao, campo] of NOTAS)
@@ -368,7 +368,7 @@ describe("doc 110 — as três respostas do dono", () => {
     expect(JSON.stringify(copia).match(/NOTA-[a-z-]+/g) ?? []).toEqual([]);
   });
 
-  it("3A: em Portugal as notas saem com o texto e a data, sem o nome de quem escreveu nem o anexo", () => {
+  it("3A: em Portugal as seis notas saem com o texto e a data, sem o nome de quem escreveu nem o anexo", () => {
     const copia = copiaDoTitular(payloadCheio(), "PT");
     const texto = JSON.stringify(copia);
     for (const nota of JSON.stringify(payloadCheio()).match(/NOTA-[a-z-]+/g)!) expect(texto, nota).toContain(nota);

@@ -37,10 +37,7 @@
  *   (`NOTAS_SOBRE_O_TITULAR`). Pelo RGPD a opinião registrada sobre a pessoa é
  *   dado dela (TJUE, Nowak, 2017), e o art. 15.º, n.º 4 só autoriza proteger
  *   OUTRAS pessoas — o funcionário, não o texto. O Brasil segue sem elas
- *   (doc 103, A). Leitura do mantenedor, não parecer jurídico. A descrição do
- *   negócio (`leads.description`, #6578) entrou depois na mesma lista: é texto
- *   livre da equipe ou da IA (`lib/mcp/tools/leads.ts`) e pode citar outra
- *   pessoa, então não vai ao titular pela régua "a cascata apaga, então sai".
+ *   (doc 103, A). Leitura do mantenedor, não parecer jurídico.
  *
  * TODA seção do payload está classificada em `O_QUE_FICA` ou em
  * `SECOES_DA_EQUIPE`, com o motivo: o `satisfies` faz uma seção nova no
@@ -93,7 +90,7 @@ export const O_QUE_FICA = {
   conversations: "as conversas dele: canal, estado e datas",
   messages_count_total: "quantas mensagens ele trocou",
   messages_recent: "as 100 mensagens mais recentes dele",
-  leads: "as oportunidades abertas para ele: título, campos personalizados, estado e valor (a descrição, em Portugal: `NOTAS_SOBRE_O_TITULAR`)",
+  leads: "as oportunidades abertas para ele: título, campos personalizados, estado e valor",
   honorarios_contratos: "o contrato de honorários dele (sem a divisão interna do escritório)",
   honorarios_parcelas: "as parcelas que ele paga",
   cadencias_inscricoes: "as sequências de e-mail nas quais foi inscrito, autorização de abertura e descadastro",
@@ -176,6 +173,10 @@ export const CAMPOS_DA_EQUIPE: Readonly<Record<string, Readonly<Record<string, s
   },
   meeting_deliveries: { run_after: "quando a fila interna vai tentar de novo" },
   activities: { source_module: "telemetria: qual módulo do sistema registrou a atividade" },
+  leads: {
+    description:
+      "texto livre do negócio, escrito pela equipe ou pela IA (`crm_create_lead`/`crm_update_lead` por token, `lib/mcp/tools/leads.ts`) sem registro de quem: autoria desconhecida, sai em todo país, como a passagem `mcp_externo` (doc 110, 1A; #6578)",
+  },
   appointments: {
     google_base_projection: "estado da sincronização com o Google Agenda",
     google_conflict: "estado da sincronização com o Google Agenda",
@@ -219,10 +220,6 @@ export const CAMPOS_DA_EQUIPE: Readonly<Record<string, Readonly<Record<string, s
 export const NOTAS_SOBRE_O_TITULAR: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   sales: { notes: "anotação que o atendente escreveu na comanda" },
   vendas_registradas: { observacao: "anotação que a equipe escreveu na venda registrada" },
-  leads: {
-    description:
-      "texto livre que a equipe (ou a IA, por `crm_create_lead`) escreve no negócio: pode citar outra pessoa, e o PDF não o imprime (#6578)",
-  },
   "b2b.pessoa": { notes: "anotação da equipe sobre a pessoa na base de empresas" },
   "b2b.vinculos": { notes: "anotação da equipe sobre o vínculo com a empresa" },
   contact_field_proposals: { motivo_recusa: "por que a equipe recusou a proposta de gravar um dado dele" },
@@ -324,7 +321,7 @@ function soOQueAIaFez(toolCalls: unknown): unknown[] {
  * uma regra para a cópia em objeto e outra para o arquivo em stream.
  */
 interface Projecao {
-  /** Doc 110, 3A: as notas da equipe sobre ele (`NOTAS_SOBRE_O_TITULAR`) voltam em Portugal. */
+  /** Doc 110, 3A: as seis notas da equipe sobre ele voltam em Portugal. */
   recebeAsNotas: boolean;
 }
 
