@@ -32,7 +32,17 @@ function janela(caminho: string, visibilityState: Janela["visibilityState"] = "v
   };
 }
 
-function carregar(opcoes: { janelas?: Janela[]; fetch?: (r: unknown) => Promise<unknown>; lingua?: string } = {}) {
+function carregar(
+  opcoes: {
+    janelas?: Janela[];
+    fetch?: (r: unknown, init?: unknown) => Promise<unknown>;
+    lingua?: string;
+    pushManager?: {
+      getSubscription: () => Promise<unknown>;
+      subscribe: (o: unknown) => Promise<unknown>;
+    };
+  } = {},
+) {
   const handlers: Record<string, (event: unknown) => void> = {};
   const showNotification = vi.fn().mockResolvedValue(undefined);
   const fechar = vi.fn();
@@ -43,7 +53,12 @@ function carregar(opcoes: { janelas?: Janela[]; fetch?: (r: unknown) => Promise<
   const self = {
     location: { origin: ORIGEM },
     navigator: { language: opcoes.lingua ?? "pt-BR" },
-    registration: { showNotification, getNotifications, navigationPreload: { enable } },
+    registration: {
+      showNotification,
+      getNotifications,
+      navigationPreload: { enable },
+      pushManager: opcoes.pushManager,
+    },
     clients: {
       matchAll: vi.fn().mockResolvedValue(opcoes.janelas ?? []),
       openWindow,
@@ -54,7 +69,7 @@ function carregar(opcoes: { janelas?: Janela[]; fetch?: (r: unknown) => Promise<
       handlers[tipo] = fn;
     },
   };
-  vm.runInNewContext(FONTE, { self, fetch, Response, URL, String, Promise });
+  vm.runInNewContext(FONTE, { self, fetch, Response, URL, String, Promise, atob });
   return { handlers, showNotification, getNotifications, fechar, openWindow, enable, fetch, self };
 }
 
@@ -283,5 +298,126 @@ describe("clique na notificação", () => {
     const sw = carregar({ janelas: [app] });
     await disparar(sw.handlers.notificationclick, clique("/app/inbox?id=c1"));
     expect(app.postMessage).toHaveBeenCalledWith({ type: "notify-open", href: ORIGEM + "/app/inbox?id=c1" });
+  });
+});
+
+describe("pushsubscriptionchange: renova a inscrição no servidor", () => {
+  const ANTIGA = "https://fcm.googleapis.com/fcm/send/antiga";
+  const NOVA = "https://fcm.googleapis.com/fcm/send/nova";
+  const inscricao = (endpoint: string) => ({
+    endpoint,
+    toJSON: () => ({ endpoint, keys: { p256dh: "k", auth: "a" } }),
+  });
+  const config = (extra: Record<string, unknown> = {}) =>
+    new Response(JSON.stringify({ data: { enabled: true, public_key: "BAUDa_-", ...extra } }), {
+      status: 200,
+    });
+
+  function cenario(opcoes: {
+    leitura?: () => Response | Promise<Response>;
+    patch?: () => Response | Promise<Response>;
+    getSubscription?: () => Promise<unknown>;
+    subscribe?: () => Promise<unknown>;
+  }) {
+    const getSubscription = vi.fn(opcoes.getSubscription ?? (async () => null));
+    const subscribe = vi.fn(opcoes.subscribe ?? (async () => inscricao(NOVA)));
+    const sw = carregar({
+      pushManager: { getSubscription, subscribe },
+      fetch: async (_url, init) => {
+        const metodo = (init as { method?: string } | undefined)?.method ?? "GET";
+        return metodo === "PATCH"
+          ? (opcoes.patch?.() ?? new Response("{}"))
+          : (opcoes.leitura?.() ?? config());
+      },
+    });
+    const patches = () =>
+      sw.fetch.mock.calls.filter(
+        ([, init]) => (init as { method?: string } | undefined)?.method === "PATCH",
+      );
+    return { sw, getSubscription, subscribe, patches };
+  }
+
+  it("com a nova inscrição já entregue pelo navegador, manda PATCH com a antiga", async () => {
+    const { sw, subscribe, patches } = cenario({});
+    await disparar(sw.handlers.pushsubscriptionchange, {
+      newSubscription: inscricao(NOVA),
+      oldSubscription: inscricao(ANTIGA),
+    });
+    expect(subscribe).not.toHaveBeenCalled();
+    expect(patches()).toHaveLength(1);
+    const [url, init] = patches()[0] as [string, { body: string }];
+    expect(url).toBe("/api/v1/notifications/push");
+    expect(JSON.parse(init.body)).toEqual({
+      endpoint: NOVA,
+      keys: { p256dh: "k", auth: "a" },
+      endpoint_antigo: ANTIGA,
+    });
+  });
+
+  it("GET 401 (sem sessão): não inscreve nada e não manda PATCH", async () => {
+    const { sw, subscribe, getSubscription, patches } = cenario({
+      leitura: () => new Response("{}", { status: 401 }),
+    });
+    await disparar(sw.handlers.pushsubscriptionchange, { oldSubscription: inscricao(ANTIGA) });
+    expect(subscribe).not.toHaveBeenCalled();
+    expect(getSubscription).not.toHaveBeenCalled();
+    expect(patches()).toHaveLength(0);
+  });
+
+  it("push desligado na instalação (enabled falso): não inscreve nada", async () => {
+    const { sw, subscribe, patches } = cenario({ leitura: () => config({ enabled: false }) });
+    await disparar(sw.handlers.pushsubscriptionchange, { oldSubscription: inscricao(ANTIGA) });
+    expect(subscribe).not.toHaveBeenCalled();
+    expect(patches()).toHaveLength(0);
+  });
+
+  it("sem oldSubscription: usa a inscrição que o navegador já tem e manda PATCH sem endpoint_antigo", async () => {
+    const { sw, subscribe, patches } = cenario({ getSubscription: async () => inscricao(NOVA) });
+    await disparar(sw.handlers.pushsubscriptionchange, { newSubscription: null });
+    expect(subscribe).not.toHaveBeenCalled();
+    const [, init] = patches()[0] as [string, { body: string }];
+    expect(JSON.parse(init.body)).toEqual({ endpoint: NOVA, keys: { p256dh: "k", auth: "a" } });
+  });
+
+  it("sem nova inscrição nenhuma: cria uma com userVisibleOnly e a chave pública", async () => {
+    const { sw, subscribe, patches } = cenario({});
+    await disparar(sw.handlers.pushsubscriptionchange, { oldSubscription: inscricao(ANTIGA) });
+    expect(subscribe).toHaveBeenCalledTimes(1);
+    const [opcoes] = subscribe.mock.calls[0] as [
+      { userVisibleOnly: boolean; applicationServerKey: Uint8Array },
+    ];
+    expect(opcoes.userVisibleOnly).toBe(true);
+    // "BAUDa_-" em base64url: os bytes da chave (o Uint8Array vem de outro realm do vm).
+    expect(Array.from(opcoes.applicationServerKey)).toEqual([4, 5, 3, 107, 255]);
+    expect(patches()).toHaveLength(1);
+  });
+
+  it("subscribe recusado pelo navegador: termina sem erro e sem PATCH", async () => {
+    const { sw, patches } = cenario({
+      subscribe: async () => Promise.reject(new Error("recusado")),
+    });
+    await expect(
+      disparar(sw.handlers.pushsubscriptionchange, { oldSubscription: inscricao(ANTIGA) }),
+    ).resolves.toBeDefined();
+    expect(patches()).toHaveLength(0);
+  });
+
+  it("PATCH com 5xx: termina sem erro (nada a fazer no SW)", async () => {
+    const { sw, patches } = cenario({ patch: () => new Response("{}", { status: 503 }) });
+    await expect(
+      disparar(sw.handlers.pushsubscriptionchange, {
+        newSubscription: inscricao(NOVA),
+        oldSubscription: inscricao(ANTIGA),
+      }),
+    ).resolves.toBeDefined();
+    expect(patches()).toHaveLength(1);
+  });
+
+  it("inscrição sem as chaves não vira PATCH", async () => {
+    const { sw, patches } = cenario({});
+    await disparar(sw.handlers.pushsubscriptionchange, {
+      newSubscription: { endpoint: NOVA, toJSON: () => ({ endpoint: NOVA, keys: {} }) },
+    });
+    expect(patches()).toHaveLength(0);
   });
 });

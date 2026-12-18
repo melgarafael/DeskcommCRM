@@ -15,6 +15,9 @@ const estado = vi.hoisted(() => ({
   filtros: [] as Array<[string, unknown]>,
   audit: vi.fn(),
   upsert: vi.fn(async () => ({ error: null })),
+  // Linha que a leitura da inscrição antiga (PATCH) devolve; null = não existe.
+  antiga: null as { organization_id: string; tipos_calados: string[] } | null,
+  apagadas: 0,
 }));
 
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
@@ -29,13 +32,20 @@ vi.mock("@/lib/audit", () => ({ audit: estado.audit }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: () => {
+      let apagando = false;
       const q = {
-        delete: () => q,
+        delete: () => {
+          apagando = true;
+          estado.apagadas += 1;
+          return q;
+        },
         eq: (c: string, v: unknown) => {
           estado.filtros.push([c, v]);
           return q;
         },
-        select: async () => ({ data: estado.removidas, error: null }),
+        // Depois de `delete()` o `select` encerra a cadeia; antes dele, a leitura segue.
+        select: () => (apagando ? Promise.resolve({ data: estado.removidas, error: null }) : q),
+        maybeSingle: async () => ({ data: estado.antiga, error: null }),
         upsert: estado.upsert,
       };
       return q;
@@ -48,7 +58,7 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ admin: true
 vi.mock("@/lib/notifications/tela-bloqueada", () => ({ lerTelaBloqueada: telaBloqueada.ler }));
 vi.mock("@/lib/notifications/vapid", () => ({ vapidPronto: () => true, vapidPublica: () => "pub" }));
 
-import { DELETE, GET, PUT } from "./route";
+import { DELETE, GET, PATCH, PUT } from "./route";
 
 function pedido(corpo: unknown) {
   return new NextRequest("http://localhost/api/v1/notifications/push", {
@@ -60,6 +70,8 @@ function pedido(corpo: unknown) {
 beforeEach(() => {
   estado.removidas = [];
   estado.filtros = [];
+  estado.antiga = null;
+  estado.apagadas = 0;
   estado.audit.mockReset();
   estado.upsert.mockClear();
 });
@@ -118,6 +130,91 @@ describe("PUT da inscrição de push", () => {
     const body = (await res.json()) as { error: { code: string } };
     expect(body.error.code).toBe("validation_failed");
     expect(estado.upsert).not.toHaveBeenCalled();
+  });
+});
+
+function renovacao(corpo: unknown) {
+  return new NextRequest("http://localhost/api/v1/notifications/push", {
+    method: "PATCH",
+    body: JSON.stringify(corpo),
+  });
+}
+
+const NOVA = "https://fcm.googleapis.com/fcm/send/nova";
+const ANTIGA = "https://fcm.googleapis.com/fcm/send/antiga";
+const OUTRA_ORG = "33333333-3333-4333-8333-333333333333";
+
+describe("PATCH — renovação da inscrição pelo navegador", () => {
+  const corpo = { endpoint: NOVA, keys: { p256dh: "k2", auth: "a2" }, endpoint_antigo: ANTIGA };
+
+  it("herda a empresa e os tipos calados da antiga, grava a nova e apaga a antiga do mesmo usuário", async () => {
+    estado.antiga = { organization_id: OUTRA_ORG, tipos_calados: ["message", "handoff"] };
+    const res = await PATCH(renovacao(corpo));
+    expect(res.status).toBe(200);
+    expect(gravado()).toMatchObject({
+      endpoint: NOVA,
+      user_id: "u-ana",
+      organization_id: OUTRA_ORG,
+      tipos_calados: ["message", "handoff"],
+      p256dh: "k2",
+      auth: "a2",
+    });
+    // A leitura e a exclusão filtram pelo usuário da sessão e pelo endpoint antigo.
+    expect(estado.filtros).toEqual([
+      ["user_id", "u-ana"],
+      ["endpoint", ANTIGA],
+      ["endpoint", ANTIGA],
+      ["user_id", "u-ana"],
+    ]);
+    expect(estado.apagadas).toBe(1);
+  });
+
+  it("antiga que não é deste usuário (nada devolvido): usa a empresa da sessão e tipos vazios", async () => {
+    const res = await PATCH(renovacao(corpo));
+    expect(res.status).toBe(200);
+    expect(gravado()).toMatchObject({ organization_id: ORG, tipos_calados: [] });
+  });
+
+  it("sem endpoint_antigo: grava com a empresa da sessão e não apaga nada", async () => {
+    const res = await PATCH(renovacao({ endpoint: NOVA, keys: { p256dh: "k2", auth: "a2" } }));
+    expect(res.status).toBe(200);
+    expect(gravado()).toMatchObject({ organization_id: ORG, tipos_calados: [] });
+    expect(estado.apagadas).toBe(0);
+  });
+
+  it("mesmo endpoint (só as chaves mudaram): grava e não apaga", async () => {
+    estado.antiga = { organization_id: ORG, tipos_calados: [] };
+    const res = await PATCH(renovacao({ ...corpo, endpoint_antigo: NOVA }));
+    expect(res.status).toBe(200);
+    expect(estado.apagadas).toBe(0);
+  });
+
+  it("endpoint de serviço desconhecido é 422 push_service_unsupported e não grava", async () => {
+    const res = await PATCH(
+      renovacao({ ...corpo, endpoint: "https://fcm.googleapis.com.evil.tld/x" }),
+    );
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { error: { code: string } };
+    expect(body.error.code).toBe("push_service_unsupported");
+    expect(estado.upsert).not.toHaveBeenCalled();
+    expect(estado.apagadas).toBe(0);
+  });
+
+  it("audita notification_prefs.changed com motivo renovacao e sem endpoint nem chaves", async () => {
+    estado.antiga = { organization_id: ORG, tipos_calados: ["message"] };
+    await PATCH(renovacao(corpo));
+    expect(estado.audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "notification_prefs.changed",
+        actorUserId: "u-ana",
+        organizationId: ORG,
+        metadata: { channel: "web_push", tipos_calados: ["message"], motivo: "renovacao" },
+      }),
+    );
+    const registro = JSON.stringify(estado.audit.mock.calls);
+    expect(registro).not.toContain(NOVA);
+    expect(registro).not.toContain(ANTIGA);
+    expect(registro).not.toContain("k2");
   });
 });
 
