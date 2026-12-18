@@ -445,6 +445,7 @@ export const testeHistoryMessageSchema = z
 export const testRunSchema = z
   .object({
     sample_message: z.string().trim().min(1).max(4000),
+    contact_id: UUID.optional(),
     history: z
       .array(testeHistoryMessageSchema)
       .max(LIMITE_DO_HISTORICO_EM_MENSAGENS)
@@ -463,7 +464,11 @@ export const testRunSchema = z
       .transform((tags) => normalizarTags(tags))
       .optional(),
   })
-  .strict();
+  .strict()
+  .refine(({ contact_id, sample_contact }) => !contact_id || !sample_contact, {
+    path: ["sample_contact"],
+    message: "Escolha um contato cadastrado ou simulado.",
+  });
 
 export const runsListQuerySchema = z
   .object({
