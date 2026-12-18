@@ -3248,6 +3248,7 @@ export const DICIONARIO: Traducoes = {
   "Voltar para Configurações": { es: "Volver a Configuración" },
   // ─── Configurações: hub, perfil e tenant ───
   "Dados inválidos.": { es: "Datos inválidos." },
+  "A janela precisa terminar depois de começar.": { es: "La ventana tiene que terminar después de empezar." },
   "Perfil atualizado.": { es: "Perfil actualizado." },
   "Organização atualizada.": { es: "Organización actualizada." },
   "Salvando…": { es: "Guardando…" },
