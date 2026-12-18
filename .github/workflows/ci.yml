@@ -868,13 +868,12 @@ jobs:
         # UM CONTAINER POR WORKER (`TEST_DB_WORKERS`, #6010/#6014). Em série este
         # passo levava 45–48 min no runner próprio (8 runs da main) e 33–51 min
         # no ubuntu-latest (12 pernas de PR), medidos em 10–18/12/2026.
-        # ubuntu-latest, 4: a VM é só do job (4 vCPU, 16 GB); MEDIDO fora do CI
-        #   numa máquina de 4 núcleos, 2.736 s → 972 s (a issue).
+        # Com o paralelo, MEDIDO no #6613 em 18/12 (pernas verdes: 3 e 6):
+        # ubuntu-latest, 4: a VM é só do job (4 vCPU, 16 GB). Passo em 14,6–18,7 min.
         # runner próprio, 2: a vps-devops tem 4 vCPU e 12 GB sem swap para DOIS
-        #   jobs ao mesmo tempo, mais os agentes. MEDIDO em 18/12 com as duas
-        #   majors em série: ~47% de CPU ociosa e 8,5 GB disponíveis; cada worker
-        #   custa ~450 MB (node ~270 + Postgres ~180). 2 × 2 workers = 4 vCPU.
-        #   O tempo com 2 é PREVISÃO; o deste número é o do PR que o ligou.
+        #   jobs ao mesmo tempo, mais os agentes. Passo em 27,3–29,6 min; com as
+        #   duas majors juntas, carga de pico 8,7 e 6,98 GB livres no mínimo.
+        #   A CPU é o limite, não a memória: N maior ali disputa núcleo.
         env:
           GH_TOKEN: ${{ github.token }}
           TEST_DB_WORKERS: ${{ runner.environment == 'self-hosted' && '2' || '4' }}
