@@ -113,7 +113,15 @@ export function AgentInboxList({ canResolve, podeDisparar = false }: { canResolv
         </div>
       ) : null}
       {update.isError ? <p role="alert" className="text-sm text-destructive">{t("Não foi possível atualizar este aviso. Tente novamente.")}</p> : null}
-      {disparar.isError ? <p role="alert" className="text-sm text-destructive">{t("Não foi possível disparar. O aviso continua aberto se nada saiu; leia o motivo na atividade das automações.")}</p> : null}
+      {disparar.isError ? (
+        <p role="alert" className="text-sm text-destructive">
+          {/* Recusa (409) traz a frase do servidor, que diz POR QUE nada saiu;
+              o genérico fica para o que não veio no envelope da casa. */}
+          {disparar.error instanceof ApiError && disparar.error.status === 409 && !disparar.error.semEnvelope
+            ? disparar.error.message
+            : t("Não foi possível disparar. O aviso continua aberto se nada saiu; leia o motivo na atividade das automações.")}
+        </p>
+      ) : null}
       {/* O lote pode falhar depois de resolver PARTE dos avisos: a mensagem manda
           conferir a lista em vez de afirmar que nada mudou. Sem isto o clique em
           "Marcar todos resolvidos" não deixaria rastro nenhum quando errasse. */}
