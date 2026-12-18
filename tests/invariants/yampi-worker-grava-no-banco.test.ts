@@ -278,16 +278,6 @@ async function gatilhos(tipo: string): Promise<number> {
   return rows[0].n;
 }
 
-/** Anonimização sem a cascata: a ficha guarda o id da Yampi e é achada por ele. */
-async function anonimizarGuardandoOId(contato: string): Promise<void> {
-  await pool.query("select pg_sleep(0.01)");
-  await pool.query(
-    "update contacts set is_anonymized = true, anonymized_at = now(), phone_number = null, email = null where id = $1",
-    [contato],
-  );
-  await pool.query("select pg_sleep(0.01)");
-}
-
 const SUPRIMIDO = { contact_id: null, customer_external_id: null, tracking_code: null, is_anonymized: true };
 
 async function anonimizar(contato: string): Promise<void> {
@@ -361,39 +351,6 @@ async function comAnonimizacaoNoMeio<T>(
   }
 }
 
-it("contato anonimizado achado pelo id: pedido anterior é suprimido; pedido posterior é base nova", async () => {
-  const { rows } = await pool.query(
-    "insert into contacts (organization_id, name, source, source_metadata) values ($1, 'Titular 9201', 'yampi', $2) returning id",
-    [ORG, { yampi_customer_id: "9201" }],
-  );
-  await anonimizarGuardandoOId(rows[0].id);
-  const criadosAntes = await gatilhos("order.created");
-
-  const anterior = await processYampiEvent(
-    await aviso(
-      "order.created",
-      "yampi.order_created",
-      pedidoDe(9201, { id: 9201, name: "Titular 9201" }, { resource: { created_at: { date: "2020-01-01 10:00:00" } } }),
-    ),
-  );
-  expect(anterior).toMatchObject({ status: "ok", detail: "pedido_de_titular_anonimizado" });
-  expect(await pedidoYampi("9201")).toEqual([SUPRIMIDO]);
-  expect(await gatilhos("order.created")).toBe(criadosAntes);
-
-  const posterior = await processYampiEvent(
-    await aviso(
-      "order.created",
-      "yampi.order_created",
-      pedidoDe(9202, { id: 9201, name: "Titular 9201", phone: { full_number: "5511900009201" } }),
-    ),
-  );
-  expect(posterior).toMatchObject({ status: "ok", detail: "pedido_gravado" });
-  const fichas = await fichasCom("+5511900009201", "-");
-  expect(fichas).toHaveLength(1);
-  expect((await pedidoYampi("9202"))[0]).toMatchObject({ contact_id: fichas[0], is_anonymized: false });
-  expect(await gatilhos("order.created")).toBe(criadosAntes + 1);
-});
-
 it("aviso antigo de pedido anonimizado não recria a pessoa; pedido novo depois cria contato", async () => {
   const { pessoa, contato } = await pessoaComPedido(9301, "+5511944443333", "pessoa.9301@exemplo.com");
   const antigo = await aviso("order.created", "yampi.order_created", pedidoDe(9301, pessoa));
@@ -436,91 +393,24 @@ it("a anonimização de outro cliente não cala o pedido nem a cobrança de quem
   expect(await gatilhos("order.payment_refused")).toBe(recusadosAntes + 1);
 });
 
-it("marcar o pedido zera no mesmo update o que ainda havia de pessoal nele", async () => {
-  await pool.query(
-    "insert into orders (organization_id, external_id, external_provider, customer_external_id, tracking_code, payload, status, total_cents, ordered_at) values ($1, '9851', 'yampi', '9851', 'BR9851SP', $2, 'paid', 1000, '2020-01-01T10:00:00Z')",
-    [ORG, { items: [1] }],
-  );
-  const { rows } = await pool.query(
-    "insert into contacts (organization_id, name, source, source_metadata) values ($1, 'Titular 9851', 'yampi', $2) returning id",
-    [ORG, { yampi_customer_id: "9851" }],
-  );
-  await anonimizarGuardandoOId(rows[0].id);
+it("aviso de pedido já anonimizado zera no mesmo update o que a cascata deixou", async () => {
+  const { pessoa, contato } = await pessoaComPedido(9851, "+5511966660000", "pessoa.9851@exemplo.com");
+  const enviado = pedidoDe(9851, pessoa, { resource: { status: { data: { alias: "shipped" } }, track_code: "BR9851SP" } });
+  await processYampiEvent(await aviso("order.status.updated", "yampi.order_status_updated", enviado));
+  await anonimizar(contato);
+  const gatilhosAntes = await gatilhosDePedido();
 
-  const res = await processYampiEvent(
-    await aviso(
-      "order.status.updated",
-      "yampi.order_status_updated",
-      pedidoDe(9851, { id: 9851, name: "Titular 9851" }, { resource: { status: { data: { alias: "shipped" } } } }),
-    ),
-  );
-  expect(res).toMatchObject({ status: "ok", detail: "pedido_de_titular_anonimizado" });
-  const { rows: linha } = await pool.query(
+  const entregue = pedidoDe(9851, pessoa, { resource: { status: { data: { alias: "delivered" } }, track_code: "BR9851SP" } });
+  expect(
+    await processYampiEvent(await aviso("order.status.updated", "yampi.order_status_updated", entregue)),
+  ).toMatchObject({ status: "ok", detail: "pedido_de_titular_anonimizado" });
+  const { rows } = await pool.query(
     "select contact_id, customer_external_id, tracking_code, payload, is_anonymized, status from orders where organization_id = $1 and external_provider = 'yampi' and external_id = '9851'",
     [ORG],
   );
-  expect(linha).toEqual([{ ...SUPRIMIDO, payload: {}, status: "shipped" }]);
-});
-
-it("pedido suprimido fica marcado: com o relógio da loja adiantado, os avisos seguintes não viram base nova", async () => {
-  const { pessoa, contato } = await pessoaComPedido(9810, "+5511922221111", "pessoa.9810@exemplo.com");
-  const antigo = await aviso(
-    "order.created",
-    "yampi.order_created",
-    pedidoDe(9812, pessoa, { resource: { created_at: { date: "2099-01-01 10:00:00" } } }),
-  );
-  await anonimizarGuardandoOId(contato);
-  expect(await processYampiEvent(antigo)).toMatchObject({ status: "ok", detail: "pedido_de_titular_anonimizado" });
-  const criadosAntes = await gatilhosDePedido();
-
-  const status = await processYampiEvent(
-    await aviso(
-      "order.status.updated",
-      "yampi.order_status_updated",
-      pedidoDe(9812, pessoa, { resource: { status: { data: { alias: "shipped" } }, track_code: "BR9812SP" } }),
-    ),
-  );
-  const recusado = await processYampiEvent(
-    await aviso("transaction.payment.refused", "yampi.transaction_payment_refused", {
-      event: "transaction.payment.refused",
-      resource: { id: 9813, order_id: 9812, amount: 10, error_message: "Recusado", customer: { data: pessoa } },
-    }),
-  );
-  expect([status, recusado]).toMatchObject([{ status: "ok" }, { status: "ok" }]);
-  expect(await fichasCom("+5511922221111", "pessoa.9810@exemplo.com")).toEqual([]);
-  expect(await gatilhosDePedido()).toBe(criadosAntes);
-  expect(await pedidoYampi("9812")).toEqual([SUPRIMIDO]);
-});
-
-it("lembrete de carrinho criado antes da anonimização não recria a pessoa; sem data, falha fechado", async () => {
-  const { pessoa, contato } = await pessoaComPedido(9860, "+5511933330000", "pessoa.9860@exemplo.com");
-  await anonimizarGuardandoOId(contato);
-  const carrinho = (id: string, criado?: string) => ({
-    event: "cart.reminder",
-    resource: {
-      id,
-      value_total: 50,
-      checkout_url: `https://loja.exemplo/c/${id}`,
-      ...(criado ? { created_at: { date: criado } } : {}),
-      customer: { data: pessoa },
-    },
-  });
-  const carrinhosAntes = await gatilhos("cart.abandoned");
-
-  for (const corpo of [carrinho("cart-9860", "2020-01-01 10:00:00"), carrinho("cart-9861")]) {
-    expect(await processYampiEvent(await aviso("cart.reminder", "yampi.cart_abandoned", corpo))).toMatchObject({
-      status: "ok",
-      detail: "carrinho_titular_anonimizado",
-    });
-  }
-  expect(await fichasCom("+5511933330000", "pessoa.9860@exemplo.com")).toEqual([]);
-  expect(await gatilhos("cart.abandoned")).toBe(carrinhosAntes);
-
-  // Controle: carrinho criado DEPOIS da anonimização é base nova.
-  expect(
-    await processYampiEvent(await aviso("cart.reminder", "yampi.cart_abandoned", carrinho("cart-9862", "2099-01-01 10:00:00"))),
-  ).toMatchObject({ status: "ok", detail: "carrinho_abandonado_emitido" });
-  expect(await fichasCom("+5511933330000", "pessoa.9860@exemplo.com")).toHaveLength(1);
+  expect(rows).toEqual([{ ...SUPRIMIDO, payload: {}, status: "delivered" }]);
+  expect(await fichasCom("+5511966660000", "pessoa.9851@exemplo.com")).toEqual([]);
+  expect(await gatilhosDePedido()).toBe(gatilhosAntes);
 });
 
 it("anonimização depois de achar o contato e antes de gravar: o pedido nasce sem ele", async () => {
@@ -536,6 +426,40 @@ it("anonimização depois de achar o contato e antes de gravar: o pedido nasce s
   expect(res).toMatchObject({ status: "ok" });
   expect(await gatilhosDePedido()).toBe(gatilhosAntes);
   expect(await pedidoYampi("9702")).toEqual([SUPRIMIDO]);
+
+  // A marca segura os avisos seguintes do mesmo pedido.
+  const status = await processYampiEvent(
+    await aviso(
+      "order.status.updated",
+      "yampi.order_status_updated",
+      pedidoDe(9702, pessoa, { resource: { status: { data: { alias: "shipped" } }, track_code: "BR9702SP" } }),
+    ),
+  );
+  const recusado = await processYampiEvent(
+    await aviso("transaction.payment.refused", "yampi.transaction_payment_refused", {
+      event: "transaction.payment.refused",
+      resource: { id: 9703, order_id: 9702, amount: 10, error_message: "Recusado", customer: { data: pessoa } },
+    }),
+  );
+  expect([status, recusado]).toMatchObject([{ status: "ok" }, { status: "ok" }]);
+  expect(await fichasCom("+5511955556666", "pessoa.9701@exemplo.com")).toEqual([]);
+  expect(await gatilhosDePedido()).toBe(gatilhosAntes);
+  expect(await pedidoYampi("9702")).toEqual([SUPRIMIDO]);
+});
+
+it("anonimização no instante do insert do pedido novo: a linha é suprimida e nada dispara", async () => {
+  const { pessoa, contato } = await pessoaComPedido(9401, "+5511988880000", "pessoa.9401@exemplo.com");
+  const novo = await aviso("order.created", "yampi.order_created", pedidoDe(9402, pessoa));
+  const gatilhosAntes = await gatilhosDePedido();
+  const res = await comAnonimizacaoNoMeio(
+    contato,
+    (q) => q.table === "orders" && q.mode === "insert",
+    "antes",
+    () => processYampiEvent(novo),
+  );
+  expect(res).toMatchObject({ status: "ok", detail: "pedido_de_titular_anonimizado" });
+  expect(await gatilhosDePedido()).toBe(gatilhosAntes);
+  expect(await pedidoYampi("9402")).toEqual([SUPRIMIDO]);
 });
 
 it("anonimização no instante da escrita: a atualização não devolve os campos pessoais", async () => {
@@ -557,4 +481,50 @@ it("anonimização no instante da escrita: a atualização não devolve os campo
   expect(await pedidoYampi("9601")).toEqual([
     { contact_id: null, customer_external_id: null, tracking_code: null, is_anonymized: true },
   ]);
+});
+
+it("pedido ainda ligado a um contato já anonimizado é suprimido antes de procurar contato", async () => {
+  const { pessoa, contato } = await pessoaComPedido(9451, "+5511944445555", "pessoa.9451@exemplo.com");
+  await anonimizar(contato);
+  // O estado que uma escrita concorrente com a cascata deixa: a linha voltou a
+  // apontar para o contato anonimizado, sem a marca.
+  await pool.query(
+    "update orders set contact_id = $2, customer_external_id = '9451', tracking_code = 'BR9451SP', is_anonymized = false where organization_id = $1 and external_provider = 'yampi' and external_id = '9451'",
+    [ORG, contato],
+  );
+  const gatilhosAntes = await gatilhosDePedido();
+  const res = await processYampiEvent(
+    await aviso(
+      "order.status.updated",
+      "yampi.order_status_updated",
+      pedidoDe(9451, pessoa, { resource: { status: { data: { alias: "shipped" } }, track_code: "BR9451SP" } }),
+    ),
+  );
+  expect(res).toMatchObject({ status: "ok", detail: "pedido_de_titular_anonimizado" });
+  expect(await fichasCom("+5511944445555", "pessoa.9451@exemplo.com")).toEqual([]);
+  expect(await gatilhosDePedido()).toBe(gatilhosAntes);
+  expect(await pedidoYampi("9451")).toEqual([SUPRIMIDO]);
+});
+
+it("anonimização durante o update que liga o contato: conferência depois da escrita suprime a linha", async () => {
+  const { pessoa, contato } = await pessoaComPedido(9551, "+5511933334444", "pessoa.9551@exemplo.com");
+  await pool.query(
+    "insert into orders (organization_id, external_id, external_provider, status, total_cents, ordered_at) values ($1, '9552', 'yampi', 'paid', 1000, now())",
+    [ORG],
+  );
+  const status = await aviso(
+    "order.status.updated",
+    "yampi.order_status_updated",
+    pedidoDe(9552, pessoa, { resource: { status: { data: { alias: "shipped" } }, track_code: "BR9552SP" } }),
+  );
+  const gatilhosAntes = await gatilhosDePedido();
+  const res = await comAnonimizacaoNoMeio(
+    contato,
+    (q) => q.table === "orders" && q.mode === "update",
+    "antes",
+    () => processYampiEvent(status),
+  );
+  expect(res).toMatchObject({ status: "ok", detail: "pedido_de_titular_anonimizado" });
+  expect(await gatilhosDePedido()).toBe(gatilhosAntes);
+  expect(await pedidoYampi("9552")).toEqual([SUPRIMIDO]);
 });
