@@ -161,12 +161,11 @@ export interface LeadRow {
    * Os campos personalizados do negócio (#6578): a anonimização os apaga
    * (`fn_lgpd_cascade_redact_contact`, passo 5) e é ali que o operador guarda
    * NIF e morada de faturação, então saem na cópia dele (só no `data.json`). A
-   * descrição é texto livre que a equipe ou a IA (por token) escreve, sem
-   * registro de quem: sai da cópia em todo país (`CAMPOS_DA_EQUIPE`, doc 110,
-   * 1A), e o PDF não a imprime. `lost_reason` não entra: é a avaliação da
-   * equipe sobre a venda, e a cascata não a trata como dado dele.
+   * descrição NÃO é buscada: é texto livre que a equipe ou a IA (por token)
+   * escreve, sem registro de quem, e sairia da cópia em todo país (doc 110, 1A;
+   * `CAMPOS_DA_EQUIPE` segue de guarda). `lost_reason` não entra: é a avaliação
+   * da equipe sobre a venda, e a cascata não a trata como dado dele.
    */
-  description: string | null;
   custom_fields: Record<string, unknown>;
   status: string;
   value_cents: number | null;
@@ -1721,7 +1720,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
   if (contactId) {
     const { data, error } = await admin
       .from("crm_leads")
-      .select("id, pipeline_id, stage_id, title, description, custom_fields, status, value_cents, currency, created_at")
+      .select("id, pipeline_id, stage_id, title, custom_fields, status, value_cents, currency, created_at")
       .eq("organization_id", organizationId)
       .eq("contact_id", contactId)
       .order("created_at", { ascending: false })

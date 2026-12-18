@@ -16,11 +16,12 @@ import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
  * escreveu: "a cascata apaga, então sai" não vale para ela. Pela 1A do doc 110
  * (texto que pode ter sido da IA, sem registro de quem, sai — o precedente é a
  * passagem `mcp_externo`), ela fica fora do arquivo em todo país, Portugal
- * incluso (`CAMPOS_DA_EQUIPE`). E o PDF não a imprime em país nenhum — campo
- * que o PDF imprime não pode ser tirado do arquivo (`copia-do-titular.ts`).
+ * incluso. Como nada a usa, o coletor nem a busca (assim nenhum consumidor de
+ * `payload.leads`, como a prévia, a recebe); `CAMPOS_DA_EQUIPE` segue de guarda.
+ * E o PDF não a imprime em país nenhum.
  *
- * O banco falso devolve só as colunas pedidas no `select` (#5962): sem as duas
- * no `select`, a linha chega sem elas e este teste reprova.
+ * O banco falso devolve só as colunas pedidas no `select` (#5962): sem
+ * `custom_fields` no `select`, a linha chega sem eles e este teste reprova.
  */
 
 const mock = vi.hoisted(() => ({ admin: vi.fn() }));
@@ -85,11 +86,10 @@ async function textoDoPdf(bytes: Uint8Array | Buffer): Promise<string> {
 }
 
 describe("LGPD: o negócio do titular — campos personalizados no arquivo, descrição fora (#6578)", () => {
-  it("o coletor pede as duas colunas e o data.json leva os campos personalizados nos dois países", async () => {
+  it("o coletor pede os campos personalizados, não a descrição, e o data.json os leva nos dois países", async () => {
     const payload = await collectExportData(request);
-    expect(payload.leads).toEqual([
-      expect.objectContaining({ id: "negocio-a", description: DESCRICAO, custom_fields: CAMPOS }),
-    ]);
+    expect(payload.leads).toEqual([expect.objectContaining({ id: "negocio-a", custom_fields: CAMPOS })]);
+    expect(payload.leads[0]).not.toHaveProperty("description");
     // Controle: o recorte do select continua valendo — o que não foi decidido não vaza.
     expect(payload.leads[0]).not.toHaveProperty("lost_reason");
 
