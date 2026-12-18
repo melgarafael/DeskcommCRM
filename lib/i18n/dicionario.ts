@@ -25451,7 +25451,7 @@ export const DICIONARIO: Traducoes = {
   "Locais": { es: "Consultorios" },
   "Profissionais": { es: "Profesionales" },
   "Consultas particulares": { es: "Consultas privadas" },
-  "Procedimentos (consultas particulares)": { es: "Procedimientos (consultas privadas)" },
+  "Procedimentos": { es: "Procedimientos" },
   "Convênios e planos": { es: "Aseguradoras y planes" },
   "Token da API do Feegow": { es: "Token de la API de Feegow" },
   "Limite geral da clínica para o Feegow": { es: "Permisos de la clínica para Feegow" },
