@@ -19,11 +19,10 @@ import { randomUUID } from "node:crypto";
 
 import type { NextRequest } from "next/server";
 
+import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { ok, fail } from "@/lib/api/wrappers";
-import { requireRole } from "@/lib/auth/require-role";
-import { moduloLigado } from "@/lib/instalacao/modulos";
+import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
@@ -39,9 +38,22 @@ export async function GET(req: NextRequest): Promise<Response> {
   // linha ativa as cinco tabelas não existem e a rota não existe. 404,
   // mesmo molde da cobrança desligada (falha fechada, dois lados).
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "financeiro"))) return fail("not_found", "Not found", 404, { requestId });
-  const authz = await requireRole("agent", { requestId, resource: "financeiro" });
+  // Leitura: sessão OU token `mcp:read`. O papel mínimo é o da sessão.
+  const authz = await resolveAuthDual(req, {
+    requestId,
+    resource: "financeiro",
+    role: "agent",
+    scope: "mcp:read",
+  });
   if (!authz.ok) return authz.response;
+  // #5178 — módulo da EMPRESA por cima do teto da instalação: empresa ligada
+  // na instalação e desligada aqui dá 404, a MESMA resposta do módulo ausente.
+  if (!(await moduloDaEmpresaLigado(admin, authz.organizationId, "comandas"))) {
+    return fail("not_found", "Not found", 404, { requestId });
+  }
+  const teto = await tetoDeEscritaDoToken(authz, "financeiro_comandas_pendentes", requestId);
+  if (teto) return teto;
+  const org = authz.organizationId;
 
   const url = new URL(req.url);
   const agora = new Date();
@@ -49,52 +61,60 @@ export async function GET(req: NextRequest): Promise<Response> {
     url.searchParams.get("de") ??
     new Date(agora.getTime() - JANELA_PADRAO_DIAS * 86_400_000).toISOString();
 
-  const supabase = await createClient();
+  const supabase = authz.supabase;
 
+  // #4845 — A EMPRESA ATIVA É O RECORTE, e a RLS não basta. Ela libera todas as
+  // empresas de que a pessoa é membro (`organization_id IN fn_user_org_ids()`) e,
+  // para `calendar_appointments`, todas as empresas quando quem olha é admin da
+  // plataforma (`fn_can_view_appointment` → `fn_is_platform_admin()`). Sem esta
+  // linha, o multiempresa via em "Atendimentos sem comanda" o serviço prestado na
+  // outra empresa — e o botão ao lado dele fatura de verdade.
+  // Sem embed de `calendar_event_types`: o nome e o preço do tipo vêm da consulta
+  // própria abaixo, com a organização (o embed traria a linha de outra organização).
   const { data: agendamentos, error } = await supabase
     .from("calendar_appointments")
-    .select(
-      "id, title, starts_at, contact_id, event_type_id, status, calendar_event_types(name, default_price_cents)",
-    )
+    .select("id, title, starts_at, contact_id, event_type_id, status, sales()")
+    .eq("organization_id", org)
+    // O bloqueio de serviço publicado também é linha confirmada com preço de serviço (#6087).
+    .eq("service_block", false)
     .in("status", ["confirmed", "completed"])
     .gte("starts_at", de)
     .lt("starts_at", agora.toISOString())
+    // Only non-canceled sales from this organization count. Exclude their
+    // appointments before the limit so a full page of past sales cannot hide the queue.
+    .eq("sales.organization_id", org)
+    .neq("sales.status", "cancelled")
+    .is("sales", null)
     .order("starts_at", { ascending: true })
     .limit(TETO);
 
   if (error) return fail("internal_error", error.message, 500, { requestId });
   if (!agendamentos?.length) return ok([], { requestId });
 
-  // Quais já têm comanda. Uma consulta só, e não uma por agendamento: a segunda
-  // forma funciona em desenvolvimento e derruba a tela com trinta atendimentos.
-  const ids = agendamentos.map((a) => a.id);
-  const { data: comandas } = await supabase
-    .from("sales")
-    .select("appointment_id")
-    .in("appointment_id", ids)
-    .neq("status", "cancelled");
+  // Nome e preço padrão dos tipos destes agendamentos, numa consulta só e da organização.
+  const { data: tipos } = await supabase
+    .from("calendar_event_types")
+    .select("id, name, default_price_cents")
+    .eq("organization_id", org)
+    .in(
+      "id",
+      agendamentos.map((a) => a.event_type_id).filter((v): v is string => typeof v === "string"),
+    );
+  const tipoPorId = new Map((tipos ?? []).map((t) => [t.id as string, t] as const));
 
-  const jaFaturados = new Set((comandas ?? []).map((c) => c.appointment_id as string));
-
-  const pendentes = agendamentos
-    .filter((a) => !jaFaturados.has(a.id))
-    .map((a) => {
-      const tipo = Array.isArray(a.calendar_event_types)
-        ? a.calendar_event_types[0]
-        : a.calendar_event_types;
-      return {
-        appointment_id: a.id,
-        title: a.title,
-        starts_at: a.starts_at,
-        contact_id: a.contact_id,
-        event_type_id: a.event_type_id,
-        service_name: tipo?.name ?? null,
-        // Null quando o tipo não tem preço padrão. A tela mostra isso como
-        // "sem preço" e o lote recusa a linha, em vez de faturar um valor
-        // inventado.
-        suggested_price_cents: tipo?.default_price_cents ?? null,
-      };
-    });
+  const pendentes = agendamentos.map((a) => {
+    const tipo = a.event_type_id ? tipoPorId.get(a.event_type_id) : undefined;
+    return {
+      appointment_id: a.id,
+      title: a.title,
+      starts_at: a.starts_at,
+      contact_id: a.contact_id,
+      event_type_id: a.event_type_id,
+      service_name: tipo?.name ?? null,
+      // Keep unpriced services visible so the operator can review them without billing them.
+      suggested_price_cents: tipo?.default_price_cents ?? null,
+    };
+  });
 
   return ok(pendentes, { requestId });
 }

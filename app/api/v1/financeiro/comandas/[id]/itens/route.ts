@@ -21,7 +21,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import { itemSchema, totalDoItem } from "@/lib/financeiro/comanda";
 import { percentualDoItem } from "@/lib/financeiro/comissao-do-item";
 import { requireSupportWrite } from "@/lib/impersonate/support";
-import { moduloLigado } from "@/lib/instalacao/modulos";
+import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -35,12 +35,16 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   // linha ativa as cinco tabelas não existem e a rota não existe. 404,
   // mesmo molde da cobrança desligada (falha fechada, dois lados).
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "financeiro"))) return fail("not_found", "Not found", 404, { requestId });
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
 
   const authz = await requireRole("agent", { requestId, resource: "financeiro" });
   if (!authz.ok) return authz.response;
+  // #5178 — módulo da EMPRESA por cima do teto da instalação: empresa ligada
+  // na instalação e desligada aqui dá 404, a MESMA resposta do módulo ausente.
+  if (!(await moduloDaEmpresaLigado(admin, authz.org.orgId, "comandas"))) {
+    return fail("not_found", "Not found", 404, { requestId });
+  }
 
   const lido = itemSchema.safeParse(await req.json().catch(() => ({})));
   if (!lido.success) {
@@ -57,6 +61,9 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
     .from("sales")
     .select("id, status, number, attendant_user_id, calendar_appointments(owner_user_id)")
     .eq("id", id)
+    // #4845 — o item nasce com `organization_id` DESTA empresa: incluir item numa
+    // comanda da outra empresa criava uma linha da A dentro de uma venda da B.
+    .eq("organization_id", org)
     .maybeSingle();
   if (!comanda) return fail("not_found", "Comanda não encontrada.", 404, { requestId });
   if (comanda.status !== "open") {
@@ -73,10 +80,12 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   const atendente =
     lido.data.attendant_user_id ?? agendamento?.owner_user_id ?? comanda.attendant_user_id ?? null;
 
-  const percent = await percentualDoItem(supabase, org, {
+  const comissao = await percentualDoItem(supabase, org, {
     attendantUserId: atendente,
     eventTypeId: lido.data.event_type_id ?? null,
   });
+  if (!comissao.ok) return fail("internal_error", comissao.error, 500, { requestId });
+  const percent = comissao.percent;
 
   const total = totalDoItem({
     quantidade: lido.data.quantity,
@@ -105,6 +114,8 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
 
   await audit({
     action: "comanda.item_incluido",
+    actorUserId: authz.user.id,
+    organizationId: authz.org.orgId,
     resourceType: "sale",
     resourceId: id,
     requestId,

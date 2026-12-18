@@ -62,3 +62,30 @@ export const MARCADOR_NAO_LIDA = "[o cliente enviou uma mídia que não consegui
  * sem impor essa espera longa.
  */
 export const TETO_DA_ESPERA_DA_DERIVACAO_MS = 120_000;
+
+/**
+ * O áudio que a EQUIPE grava e envia pela Inbox também vira texto.
+ *
+ * Até aqui só a mídia que a ingestão recebe pedia derivação: a do cliente e a
+ * que a equipe manda pelo celular (`external_device`, que volta como eco). O
+ * áudio gravado no CRM nunca passava pelo worker — a conversa ficava com o
+ * lado do lead em texto e o da equipe em player mudo, e quem lia o histórico
+ * (a pessoa analisando o lead, o RAG, o agente no turno seguinte) perdia
+ * metade dela. Pedido de uma instalação real, 02/12/2026.
+ *
+ * Só PESSOA (`sent_via = 'user'`): a nota de voz da IA já nasce com o texto
+ * original (`media_derived_status = 'ready'`), e integração e sistema mandam
+ * arquivo que não é fala da equipe. Sem arquivo no bucket não há o que ler.
+ *
+ * Não atrasa resposta nenhuma: a espera do turno só olha mídia ENTRADA
+ * (`lib/agent-engine/edge/crm/midia-derivavel.ts`), e o aviso de pedido falado
+ * do worker já exclui áudio de atendente.
+ */
+export function pedeTranscricaoDoAudioEnviado(m: {
+  type: string;
+  mediaStoragePath: string | null | undefined;
+  sentVia: string | null | undefined;
+  jaTemTexto: boolean;
+}): boolean {
+  return m.type === "audio" && !!m.mediaStoragePath && m.sentVia === "user" && !m.jaTemTexto;
+}

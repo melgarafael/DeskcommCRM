@@ -32,12 +32,24 @@ export interface EtapaDoFunil {
   win_probability?: number | null;
   /** Negócio que entra aqui abre um aviso na Central (migration 0440). */
   avisar_na_central?: boolean;
+  /** O agente de IA da etapa (A15). `null` = a etapa não troca o agente. */
+  agent_id?: string | null;
   /**
    * Janela de "esfriando" da etapa, em HORAS (issue #1532). `null` = sem
    * janela configurada e o radar cai no padrão de 24 h/72 h. `undefined` em
    * leituras antigas em cache.
    */
   expected_duration_hours?: number | null;
+  /**
+   * A cor da etapa, `#rrggbb` — `null` é o padrão de hoje. `undefined` em
+   * leituras antigas em cache. Item 2 da #4802.
+   */
+  color?: string | null;
+  /**
+   * O CRITÉRIO da etapa (#4836) — quando um negócio entra nela, em texto livre.
+   * `null` (e `undefined` em leitura antiga no cache) = sem critério.
+   */
+  description?: string | null;
   /** Quem mexeu nesta etapa por último (migration 0101). `null` antes dela. */
   last_change_actor_kind?: string | null;
   last_change_at?: string | null;

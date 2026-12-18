@@ -39,10 +39,17 @@ function linhaRecusada() {
   };
 }
 
-/** Cadeia `from().select().eq().eq().order().limit()` que resolve a lista. */
+/**
+ * Cadeia `from().select().eq().eq().order().limit()` que resolve a lista.
+ *
+ * `or` entra porque a exclusão de pessoal é a régua única
+ * (`excluirContatosPessoais` → `contact_id.is.null OR not in (...)`): aqui o
+ * dublê não filtra (a fixture não tem pessoal de verdade — o `contacts` cai na
+ * mesma cadeia), e o que este arquivo mede é o CONTRATO do status.
+ */
 function dubleLista(linhas: Array<Record<string, unknown>>) {
   const cadeia: Record<string, unknown> = {};
-  for (const m of ["select", "eq", "order", "limit", "not"]) {
+  for (const m of ["select", "eq", "order", "limit", "not", "or"]) {
     cadeia[m] = () => cadeia;
   }
   cadeia.then = (ok: (r: unknown) => unknown) =>
@@ -52,8 +59,11 @@ function dubleLista(linhas: Array<Record<string, unknown>>) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // `GET /calls` entra por `resolveAuthDual` (Spec 33, R2): na sessão ele lê
+  // `user.id` e `user.idioma` do que o `requireRole` devolve, como a rota real.
   vi.mocked(requireRole).mockResolvedValue({
     ok: true,
+    user: { id: "11111111-1111-4111-8111-111111111111", idioma: "pt-BR" },
     org: { orgId: ORG, role: "manager" },
   } as never);
 });

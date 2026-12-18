@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { cadastroExigeEscolhaDePlano, lerPlanosDoCadastro } from "@/lib/cobranca/cadastro";
+import { normalizarCodigoDeIndicacao } from "@/lib/cobranca/indicacao";
 import { criarIntencaoDeContratacao } from "@/lib/cobranca/intencao-assinada";
 import {
   signupSchema,
@@ -15,6 +16,8 @@ import {
   type SignupComConviteInput,
 } from "@/lib/auth/schemas";
 import { verifyInviteToken } from "@/lib/auth/invite-token";
+import { validarSenhaComContexto } from "@/lib/auth/senha-contextual";
+import { parseAcceptLanguage } from "@/lib/i18n/idiomas";
 import { criarContaDeConvite, lerConfigPublicaDoGoTrue } from "@/lib/auth/convite-no-gotrue";
 import { modoDeCadastro } from "@/lib/auth/politica-de-cadastro";
 import { audit, hashEmail } from "@/lib/audit";
@@ -78,6 +81,7 @@ export type SignUpResult =
         | "validation_error"
         | "rate_limited"
         | "signup_failed"
+        | "password_too_long"
         | "somente_convite"
         | "conta_ja_existe"
         | "email_indisponivel";
@@ -110,8 +114,19 @@ export async function signUp(
    * idioma servido e fuso que o `Intl` reconhece passam do saneamento.
    */
   pistas?: { idioma?: string; fuso?: string },
+  /**
+   * O código do link de indicação (`?indica=`) por onde este cadastro chegou.
+   * Viaja no `user_metadata` até `/auth/confirm`, onde a empresa NASCE ligada a
+   * quem indicou (`lib/cobranca/indicacao.ts`). Não dá acesso a nada: é
+   * derivado do UUID de quem indica e só serve para atribuir a comissão.
+   */
+  indicacaoCodigo?: string,
 ): Promise<SignUpResult> {
   const temConvite = typeof inviteToken === "string" && inviteToken.trim() !== "";
+  // O código que chega pela URL é entrada externa: só segue para o metadata na
+  // forma canônica de `lib/cobranca/indicacao.ts`; lixo é descartado aqui, não
+  // confiado ao provisionamento.
+  const codigoDeIndicacao = normalizarCodigoDeIndicacao(indicacaoCodigo);
   const parsed = temConvite
     ? signupComConviteSchema.safeParse(input)
     : signupSchema.safeParse(input);
@@ -139,6 +154,7 @@ export async function signUp(
   // aqui não é erro do usuário — é tentativa de entrar em organização alheia
   // colando um token que chegou para outra pessoa.
   let convite: string | null = null;
+  let conviteOrgId: string | null = null;
   if (temConvite && inviteToken) {
     const payload = verifyInviteToken(inviteToken);
     if (!payload) {
@@ -148,6 +164,7 @@ export async function signUp(
       return { ok: false, error: "validation_error", details: { invite: ["email_divergente"] } };
     }
     convite = inviteToken;
+    conviteOrgId = payload.organization_id;
   }
 
   // ── A AUTORIDADE da política de cadastro ──────────────────────────────────
@@ -164,6 +181,16 @@ export async function signUp(
       userAgent,
     });
     return { ok: false, error: "somente_convite" };
+  }
+
+  const erroDeContexto = await validarSenhaComContexto({
+    senha: parsed.data.password,
+    email: parsed.data.email,
+    organizationId: conviteOrgId,
+    idioma: pistas?.idioma ?? parseAcceptLanguage(hdrs.get("accept-language")),
+  });
+  if (erroDeContexto) {
+    return { ok: false, error: "validation_error", details: { password: [erroDeContexto] } };
   }
 
   const planoEscolhido = !convite && "cobranca_plan_id" in parsed.data ? parsed.data.cobranca_plan_id : undefined;
@@ -268,6 +295,9 @@ export async function signUp(
         : {
             org_name: (parsed.data as SignupInput).org_name,
             ...(planoEscolhido ? { cobranca_plan_id: planoEscolhido } : {}),
+            // O link de indicação (`?indica=`) segue até o provisionamento, que
+            // grava a atribuição no cadastro da empresa nova.
+            ...(codigoDeIndicacao ? { indicacao_codigo: codigoDeIndicacao } : {}),
             ...metadadosDasPistas(pistas),
           },
     },
@@ -308,6 +338,27 @@ export async function signUp(
         userAgent,
       });
       return { ok: false, error: "conta_ja_existe" };
+    }
+
+    // ── A SENHA LONGA DEMAIS TAMBÉM TEM CAUSA PRÓPRIA ─────────────────────
+    //
+    // O schema já recusa acima de 72 bytes (#4313), mas a régua daqui e a do
+    // GoTrue podem divergir numa versão futura — e aí a tela voltaria a dizer
+    // "Não foi possível criar a conta. Tente novamente.", que não diz o que
+    // corrigir. Causa conhecida tem código próprio: `password_too_long`, a
+    // mesma frase de campo que a tela de nova senha mostra.
+    if (/cannot be longer than 72 characters/i.test(error.message)) {
+      await audit({
+        action: "auth.signup_failed",
+        metadata: {
+          email_hash: hashEmail(parsed.data.email),
+          reason: "senha_longa_demais",
+        },
+        requestId,
+        ip,
+        userAgent,
+      });
+      return { ok: false, error: "password_too_long" };
     }
 
     await audit({

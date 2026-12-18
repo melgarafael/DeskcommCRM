@@ -62,7 +62,15 @@ export const ORIGEM_DO_WHATSAPP_OPERADOR: OrigemDoNascimento = {
   motivo: "primeira mensagem enviada pelo celular",
 };
 
+/** SMS (#4415): canal próprio, fora do catálogo de redes do parceiro. */
+export const ORIGEM_DO_SMS: OrigemDoNascimento = {
+  rotulo: "SMS",
+  source: "sms",
+  motivo: "primeira mensagem recebida por SMS",
+};
+
 export function origemDoNegocioPeloCanal(canal: string | null | undefined): OrigemDoNascimento {
+  if (canal === "sms") return ORIGEM_DO_SMS;
   // O bot do Telegram não está no catálogo do parceiro (lá o Telegram é rede do
   // intermediário, com `inbox: false`), então ele tem origem própria e
   // explícita — o mesmo cuidado que fez o Instagram parar de virar `whatsapp`.
@@ -71,6 +79,15 @@ export function origemDoNegocioPeloCanal(canal: string | null | undefined): Orig
       rotulo: "Telegram",
       source: "telegram",
       motivo: "primeira mensagem recebida no Telegram",
+    };
+  }
+  // O chat no site (Spec 36) não está em `SOCIAL_NETWORKS`: sem este ramo, o
+  // negócio que ele abre nasceria como WhatsApp.
+  if (canal === "webchat") {
+    return {
+      rotulo: "Chat no site",
+      source: "webchat",
+      motivo: "primeira mensagem recebida no chat do site",
     };
   }
   const rede = SOCIAL_NETWORKS.find((r) => r.inbox && r.id === canal);

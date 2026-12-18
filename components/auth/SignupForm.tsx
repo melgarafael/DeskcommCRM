@@ -12,6 +12,7 @@ import { fusoDoNavegador } from "@/lib/tempo/fuso-do-navegador";
 import {
   signupSchema,
   signupComConviteSchema,
+  SENHA_LONGA_DEMAIS,
   type SignupInput,
   type SignupComConviteInput,
 } from "@/lib/auth/schemas";
@@ -40,11 +41,18 @@ export function SignupForm({
   convite,
   planos = [],
   planoInicial,
+  indicacao,
 }: {
   convite?: ConviteDoSignup;
   planos?: readonly PlanoDoCadastro[];
   /** O plano padrão quando ele é oferecido — "sem mexer, vale o padrão" —, senão o primeiro. */
   planoInicial?: string;
+  /**
+   * O código do link de indicação (`?indica=`) que trouxe esta pessoa. Vai até
+   * a action, que o leva no `user_metadata` até o provisionamento — é lá que a
+   * empresa nova nasce ligada a quem indicou (`lib/cobranca/indicacao.ts`).
+   */
+  indicacao?: string;
 }) {
   const t = useT();
   const idioma = useIdioma();
@@ -99,7 +107,7 @@ export function SignupForm({
       : { ...values, continuar_pagamento: planoSelecionado?.trial_dias === 0 };
     // O idioma desta tela e o fuso do navegador: a empresa nasce com eles
     // quando o e-mail for confirmado (`lib/auth/perfil-da-empresa-nova.ts`).
-    void enviar(() => signUp(entrada, convite?.token, { idioma, fuso: fusoDoNavegador() }), (res) => {
+    void enviar(() => signUp(entrada, convite?.token, { idioma, fuso: fusoDoNavegador() }, indicacao), (res) => {
       if (res.ok) {
         /**
          * ⚠️ O PROVEDOR JÁ DEIXOU A PESSOA ENTRAR — não existe e-mail para ela
@@ -129,16 +137,15 @@ export function SignupForm({
       if (res.error === "rate_limited") {
         setServerError(t("Muitas tentativas. Aguarde alguns minutos."));
       } else if (res.error === "validation_error") {
-        // As recusas do plano dizem o que fazer: "confira os campos" não diz.
+        // As recusas do plano e da senha dizem o que corrigir: "confira os campos" não diz.
         const recusaDoPlano = (res.details?.cobranca_plan_id as string[] | undefined)?.[0];
+        const recusaDaSenha = (res.details?.password as string[] | undefined)?.[0];
         setServerError(
-          t(
-            recusaDoPlano === "plano_indisponivel"
-              ? "Esse plano não está mais disponível. Recarregue a página e escolha outro."
-              : recusaDoPlano === "plano_obrigatorio"
-                ? "Não foi possível carregar os planos agora. Recarregue a página e escolha um plano."
-                : "Dados inválidos. Confira os campos.",
-          ),
+          recusaDoPlano === "plano_indisponivel"
+            ? t("Esse plano não está mais disponível. Recarregue a página e escolha outro.")
+            : recusaDoPlano === "plano_obrigatorio"
+              ? t("Não foi possível carregar os planos agora. Recarregue a página e escolha um plano.")
+              : recusaDaSenha ?? t("Dados inválidos. Confira os campos."),
         );
       } else if (res.error === "conta_ja_existe" && convite) {
         // Ramo próprio porque o `else` mandava "Tente novamente" — e tentar de
@@ -147,6 +154,11 @@ export function SignupForm({
         // não na tela inicial (que, para quem foi revogado, é a tela de acesso
         // revogado, com um botão Sair e mais nada).
         setContaExistente(true);
+      } else if (res.error === "password_too_long") {
+        // O GoTrue recusou por tamanho depois do schema (defesa em
+        // profundidade): a frase é a mesma do erro de campo, em vez do
+        // "Tente novamente" que nunca ia funcionar.
+        setServerError(t(SENHA_LONGA_DEMAIS));
       } else if (res.error === "somente_convite") {
         // Ramo próprio porque o `else` diria "Tente novamente", e aqui tentar
         // de novo nunca vai funcionar — é política, não falha transitória.
@@ -202,7 +214,7 @@ export function SignupForm({
   }
 
   return (
-    <form method="post" onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+    <form method="post" onSubmit={handleSubmit(onSubmit)} className="space-y-5" noValidate>
       {/*
         Só no modo CONVITE. Quem abre a própria empresa dá o nome no onboarding;
         quem é convidado pula o onboarding e ficava sem nome para sempre —
@@ -210,7 +222,7 @@ export function SignupForm({
         nomeia (medido no diálogo de transferir conversa, em produção).
       */}
       {convite && (
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           <Label htmlFor="full_name">{t("Seu nome")}</Label>
           <Input
             id="full_name"
@@ -226,7 +238,7 @@ export function SignupForm({
         </div>
       )}
       {!convite && (
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           <Label htmlFor="org_name">{t("Nome da empresa")}</Label>
           <Input
             id="org_name"
@@ -242,7 +254,7 @@ export function SignupForm({
         </div>
       )}
       {!convite && planos.length > 0 && (
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           <Label htmlFor="cobranca_plan_id">{t("Plano")}</Label>
           <select id="cobranca_plan_id" className="h-10 w-full rounded-md border bg-background px-3 text-sm" {...register("cobranca_plan_id")}>
             {planos.map((plano) => (
@@ -264,7 +276,7 @@ export function SignupForm({
           )}
         </div>
       )}
-      <div className="space-y-1.5">
+      <div className="space-y-2">
         <Label htmlFor="email">{t("Email")}</Label>
         <Input
           id="email"
@@ -280,7 +292,7 @@ export function SignupForm({
           <p className="text-xs text-destructive">{t(errors.email.message ?? "")}</p>
         )}
       </div>
-      <div className="space-y-1.5">
+      <div className="space-y-2">
         <Label htmlFor="password">{t("Senha")}</Label>
         <div className="relative">
           <Input
@@ -307,7 +319,7 @@ export function SignupForm({
         )}
         <PasswordStrength password={password} />
       </div>
-      <div className="space-y-1.5">
+      <div className="space-y-2">
         <Label htmlFor="password_confirm">{t("Confirmar senha")}</Label>
         <div className="relative">
           <Input

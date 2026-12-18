@@ -17,6 +17,11 @@
  *     normalmente. "Atendido e não registrado" não existe hoje.
  *  3. **Não usa jargão.** Nada de "escopo" nem de nome de coluna: o dono do
  *     negócio lê "mexer em negócio", que é o que de fato acontece.
+ *  4. **Devolve à tela o funil marcado que saiu da lista (issue #6594).** A
+ *     lista só traz funis vivos. O EXCLUÍDO que ficou em `pipeline_ids` faz o
+ *     salvar recusar a versão, e sem caixinha o dono ficava preso; o ARQUIVADO
+ *     passa na validação, mas sumia da tela. Os dois aparecem, com o desmarcar a
+ *     um clique — nunca saem da marcação em silêncio (o mesmo do #774).
  */
 import Link from "next/link";
 import * as React from "react";
@@ -31,19 +36,49 @@ export interface CoberturaPorFunil {
   [pipelineId: string]: { traduzidos: number; total: number; mudo: boolean };
 }
 
+/**
+ * Um número que este assistente atende (o que ele escolheu e o do roteador em
+ * que ele está), com o funil de entrada que o número escolheu (#4921).
+ */
+export interface NumeroDoAgente {
+  id: string;
+  nome: string;
+  /** `channel_sessions.entry_pipeline_id`. Nulo = o funil padrão da organização. */
+  funilDeEntradaId: string | null;
+}
+
 interface Props {
   funis: FunilDaResposta[];
+  /**
+   * Opcional: quando ausente (ou vazio), o funil de entrada é o padrão da
+   * organização, como antes do #4921.
+   */
+  numeros?: NumeroDoAgente[];
   /**
    * Opcional: quando ausente, a tela não fala de tradução nenhuma. É melhor
    * calar do que exibir "0 de 5" para todo funil só porque o dado não chegou.
    */
   cobertura?: CoberturaPorFunil;
+  /**
+   * Funis ARQUIVADOS que estão marcados neste assistente (#6594). Vêm à parte
+   * de `funis` de propósito: `funis` é a régua do funil de entrada e da
+   * cobertura, e funil arquivado ali seria destino que não existe mais.
+   */
+  arquivados?: FunilDaResposta[];
   value: string[];
   onChange: (ids: string[]) => void;
   disabled?: boolean;
 }
 
-export function FunisDoAgente({ funis, value, onChange, cobertura, disabled = false }: Props) {
+export function FunisDoAgente({
+  funis,
+  arquivados = [],
+  value,
+  onChange,
+  cobertura,
+  numeros,
+  disabled = false,
+}: Props) {
   const t = useT();
   const marcados = new Set(value);
 
@@ -54,18 +89,37 @@ export function FunisDoAgente({ funis, value, onChange, cobertura, disabled = fa
     onChange([...proximo]);
   }
 
-  const funilDeEntrada = funis.find((f) => f.is_default);
   // O aviso mais importante desta tela, e o menos óbvio: o funil de entrada é
   // onde o sistema cria um card por conversa nova (spec 17 passo 1). Se ele
   // ficar de fora, o assistente conversa e os cards se acumulam sem que ele
   // possa tocá-los.
-  const entradaDeFora = Boolean(funilDeEntrada && !marcados.has(funilDeEntrada.id) && value.length > 0);
+  //
+  // Desde o #4921 cada número escolhe o seu funil de entrada. A régua é a de
+  // `lib/leads/nascimento-do-lead.ts`: vale o funil que o número escolheu se ele
+  // ainda existe (a lista só traz funis não arquivados); senão, o padrão.
+  const entradas = funisDeEntrada(funis, numeros);
+  const entradasDeFora = value.length > 0 ? entradas.filter((e) => !marcados.has(e.funil.id)) : [];
+  const ehEntrada = new Set(entradas.map((e) => e.funil.id));
 
   // Funis que o assistente cuida e não sabe percorrer: promessa que não se
   // cumpre. O dono marcou achando que ele ia organizar, e ele não vai.
   const mudosMarcados = funis
     .filter((f) => marcados.has(f.id) && cobertura?.[f.id]?.mudo)
     .map((f) => f.name);
+
+  // Marcado e fora da lista viva (#6594). Arquivado só volta à lista quando está
+  // MARCADO — é o que devolve ao dono a caixinha para desmarcar; desmarcado, ele
+  // sai, como o arquivado que ninguém marcou. O que não está em lista nenhuma
+  // foi EXCLUÍDO: não tem nome para mostrar, e é ele que faz o salvar recusar.
+  const vivos = new Set(funis.map((f) => f.id));
+  const arquivadosMarcados = arquivados.filter((f) => marcados.has(f.id) && !vivos.has(f.id));
+  const naTela = new Set([...vivos, ...arquivadosMarcados.map((f) => f.id)]);
+  const excluidos = value.filter((id) => !naTela.has(id));
+
+  function desmarcarExcluidos(): void {
+    const fora = new Set(excluidos);
+    onChange(value.filter((id) => !fora.has(id)));
+  }
 
   return (
     <Card className="space-y-3 p-4">
@@ -82,9 +136,10 @@ export function FunisDoAgente({ funis, value, onChange, cobertura, disabled = fa
         <p className="text-xs text-muted-foreground">
           {t("Você ainda não tem nenhum funil. Crie um em Funis para poder liberar o assistente.")}
         </p>
-      ) : (
+      ) : null}
+      {funis.length > 0 || arquivadosMarcados.length > 0 ? (
         <div className="space-y-2" data-testid="agente-funis">
-          {funis.map((f) => (
+          {[...funis, ...arquivadosMarcados].map((f) => (
             <div key={f.id} className="flex items-center gap-2">
               {/* `input` nativo, como o ToolPicker ao lado: o repo não tem
                   componente de checkbox, e introduzir um só para esta tela
@@ -101,7 +156,15 @@ export function FunisDoAgente({ funis, value, onChange, cobertura, disabled = fa
               />
               <Label htmlFor={`funil-${f.id}`} className="text-sm font-normal">
                 {f.name}
-                {f.is_default ? (
+                {!vivos.has(f.id) ? (
+                  <span
+                    data-testid={`funil-${f.id}-arquivado`}
+                    className="ml-2 text-xs text-muted-foreground"
+                  >
+                    {t("(arquivado em Funis)")}
+                  </span>
+                ) : null}
+                {ehEntrada.has(f.id) ? (
                   <span className="ml-2 text-xs text-muted-foreground">
                     {t("(é para cá que vão as conversas novas)")}
                   </span>
@@ -121,7 +184,24 @@ export function FunisDoAgente({ funis, value, onChange, cobertura, disabled = fa
             </div>
           ))}
         </div>
-      )}
+      ) : null}
+
+      {excluidos.length > 0 ? (
+        <p data-testid="agente-funil-excluido" className="text-xs text-warning-fg">
+          {excluidos.length === 1
+            ? t("Um funil marcado aqui foi excluído e impede salvar o assistente.")
+            : t("Funis marcados aqui foram excluídos e impedem salvar o assistente.")}{" "}
+          <button
+            type="button"
+            data-testid="agente-funil-excluido-desmarcar"
+            className="font-medium text-foreground underline underline-offset-4"
+            onClick={desmarcarExcluidos}
+            disabled={disabled}
+          >
+            {t("Desmarque para voltar a salvar.")}
+          </button>
+        </p>
+      ) : null}
 
       {value.length === 0 ? (
         <p data-testid="agente-sem-funil" className="text-xs text-muted-foreground">
@@ -151,12 +231,51 @@ export function FunisDoAgente({ funis, value, onChange, cobertura, disabled = fa
         </p>
       ) : null}
 
-      {entradaDeFora ? (
-        <p data-testid="agente-entrada-de-fora" className="text-xs text-warning-fg">
-          {t("As conversas novas viram negócio em")} <strong>{funilDeEntrada?.name}</strong>
-          {t(", que não está marcado. O assistente vai atender e os negócios vão se acumular ali sem que ele possa organizá-los.")}
-        </p>
+      {entradasDeFora.length > 0 ? (
+        <div data-testid="agente-entrada-de-fora" className="space-y-1">
+          {entradasDeFora.map(({ funil, numerosQueEscolheram }) => (
+            <p key={funil.id} className="text-xs text-warning-fg">
+              {numerosQueEscolheram.length > 0 ? (
+                <>
+                  {t("As conversas novas do número")} <strong>{numerosQueEscolheram.join(", ")}</strong>{" "}
+                  {t("viram negócio em")} <strong>{funil.name}</strong>
+                </>
+              ) : (
+                <>
+                  {t("As conversas novas viram negócio em")} <strong>{funil.name}</strong>
+                </>
+              )}
+              {t(", que não está marcado. O assistente vai atender e os negócios vão se acumular ali sem que ele possa organizá-los.")}
+            </p>
+          ))}
+        </div>
       ) : null}
     </Card>
   );
+}
+
+/**
+ * Os funis onde nascem os cards das conversas novas deste assistente.
+ *
+ * Sem números conhecidos, é o padrão da organização (o comportamento de antes do
+ * #4921). Com números, é o funil que cada um escolheu, ou o padrão para quem não
+ * escolheu ou escolheu um funil que não existe mais. `numerosQueEscolheram` só
+ * leva quem escolheu de propósito: é o que a frase do aviso nomeia.
+ */
+function funisDeEntrada(
+  funis: FunilDaResposta[],
+  numeros: NumeroDoAgente[] | undefined,
+): Array<{ funil: FunilDaResposta; numerosQueEscolheram: string[] }> {
+  const padrao = funis.find((f) => f.is_default);
+  if (!numeros || numeros.length === 0) return padrao ? [{ funil: padrao, numerosQueEscolheram: [] }] : [];
+  const porFunil = new Map<string, { funil: FunilDaResposta; numerosQueEscolheram: string[] }>();
+  for (const numero of numeros) {
+    const escolhido = numero.funilDeEntradaId ? funis.find((f) => f.id === numero.funilDeEntradaId) : undefined;
+    const funil = escolhido ?? padrao;
+    if (!funil) continue;
+    const item = porFunil.get(funil.id) ?? { funil, numerosQueEscolheram: [] };
+    if (escolhido && !item.numerosQueEscolheram.includes(numero.nome)) item.numerosQueEscolheram.push(numero.nome);
+    porFunil.set(funil.id, item);
+  }
+  return [...porFunil.values()];
 }

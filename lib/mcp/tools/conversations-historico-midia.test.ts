@@ -6,7 +6,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const createSignedUrl = vi.fn();
-const from = vi.fn(() => ({ createSignedUrl }));
+const info = vi.fn();
+const from = vi.fn(() => ({ createSignedUrl, info }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: vi.fn(() => ({ storage: { from } })),
 }));
@@ -52,6 +53,8 @@ const msg = (o: Record<string, unknown>) => ({
 
 beforeEach(() => {
   createSignedUrl.mockReset();
+  // O objeto guardado é o áudio que as linhas de teste descrevem.
+  info.mockReset().mockResolvedValue({ data: { contentType: "audio/ogg" }, error: null });
   from.mockClear();
   vi.mocked(createAdminClient).mockClear();
   mockedList.mockReset();
@@ -70,6 +73,7 @@ describe("resolverMidiasDoHistorico", () => {
       msg({
         id: "audio",
         media_storage_path: "org/conv/a.ogg",
+        media_mime: "audio/ogg",
         media_url: "https://gateway.exemplo/a",
       }),
       msg({ id: "novo", media_url: "https://gateway.exemplo/b" }),
@@ -80,7 +84,15 @@ describe("resolverMidiasDoHistorico", () => {
     expect(r.has("texto")).toBe(false);
     expect(from).toHaveBeenCalledWith("whatsapp-media");
     expect(createSignedUrl).toHaveBeenCalledTimes(1);
-    expect(createSignedUrl).toHaveBeenCalledWith("org/conv/a.ogg", VALIDADE_DO_LINK_DE_MIDIA_S);
+    expect(createSignedUrl).toHaveBeenCalledWith("org/conv/a.ogg", VALIDADE_DO_LINK_DE_MIDIA_S, undefined);
+  });
+
+  it("tipo fora da lista de exibição em linha: o link sai como download", async () => {
+    createSignedUrl.mockResolvedValue({ data: { signedUrl: "https://s/x?token=1&download=" }, error: null });
+    await resolverMidiasDoHistorico([
+      msg({ id: "svg", type: "document", media_storage_path: "org/conv/a.svg", media_mime: "image/svg+xml" }),
+    ]);
+    expect(createSignedUrl).toHaveBeenCalledWith("org/conv/a.svg", VALIDADE_DO_LINK_DE_MIDIA_S, { download: true });
   });
 
   it("falha ao assinar nunca derruba o histórico: vira pending", async () => {
@@ -106,6 +118,25 @@ describe("resolverMidiasDoHistorico", () => {
       msg({ id: "texto", body: "oi", metadata: {} }),
     ]);
     expect(r.get("podada")).toEqual({ status: "expired", signedUrl: null });
+    expect(r.has("texto")).toBe(false);
+    expect(createAdminClient).not.toHaveBeenCalled();
+  });
+
+  it("mídia cujo download falhou de vez sai failed, sem tocar no storage", async () => {
+    const r = await resolverMidiasDoHistorico([
+      msg({
+        id: "falhou",
+        media_url: "https://gateway.exemplo/pdf",
+        metadata: { media_status: "failed" },
+      }),
+      msg({
+        id: "falhou_sem_url",
+        metadata: { media_status: "failed" },
+      }),
+      msg({ id: "texto", body: "oi", metadata: {} }),
+    ]);
+    expect(r.get("falhou")).toEqual({ status: "failed", signedUrl: null });
+    expect(r.get("falhou_sem_url")).toEqual({ status: "failed", signedUrl: null });
     expect(r.has("texto")).toBe(false);
     expect(createAdminClient).not.toHaveBeenCalled();
   });
@@ -196,6 +227,32 @@ describe("crm_get_conversation_history", () => {
       media_signed_url: null,
     });
     expect(createSignedUrl).not.toHaveBeenCalled();
+  });
+
+  it("devolve media_status failed e media_signed_url null quando a mídia falhou de vez", async () => {
+    mockedList.mockResolvedValue({
+      messages: [
+        msg({
+          id: "m_failed",
+          type: "document",
+          media_url: "https://gateway.exemplo/doc.pdf",
+          metadata: { media_status: "failed" },
+        }),
+      ],
+      cursor: null,
+      has_more: false,
+    } as never);
+    const out = (await crmGetConversationHistory.handler(
+      { conversation_id: CONVERSATION_ID, limit: 20 } as never,
+      ctx,
+    )) as {
+      messages: Record<string, unknown>[];
+    };
+    expect(out.messages[0]).toMatchObject({
+      id: "m_failed",
+      media_status: "failed",
+      media_signed_url: null,
+    });
   });
 });
 

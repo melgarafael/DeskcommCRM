@@ -33,9 +33,9 @@ ss -tlnp | grep -E ':(80|443|8000) '
 
 ## O dono da conta
 
-Sem preparo, o instalador cria o dono como `admin@<domínio>` com senha aleatória e mostra as duas no
-fim. Para o dono nascer com o e-mail da pessoa, crie antes o arquivo que o instalador lê
-(`.runtime/admin-credentials`, modo 600):
+Sem preparo, o instalador cria o dono como `admin@<domínio>` com senha aleatória. No fim, mostra o
+e-mail e indica onde encontrar a senha em `OWNER_PASSWORD`. Para usar o e-mail da pessoa, crie
+antes o arquivo que o instalador lê (`.runtime/admin-credentials`, modo 600):
 
 ```bash
 mkdir -p .runtime && chmod 700 .runtime
@@ -47,8 +47,12 @@ mkdir -p .runtime && chmod 700 .runtime
 ```bash
 git clone https://github.com/melgarafael/DeskcommCRM.git deskcommcrm   # se ainda não clonou
 cd deskcommcrm
-bash hostgator-setup-kit/install-single-server.sh --domain crm.empresa.com.br
+APP_LOCALE=pt-BR bash hostgator-setup-kit/install-single-server.sh --domain crm.empresa.com.br
 ```
+
+`APP_LOCALE` é o idioma do sistema (`pt-BR`, `es` ou `en`), e decide também o idioma dos e-mails de
+acesso. Passe sempre o que a pessoa escolheu: sem ele (nem no ambiente nem no `.env`), o instalador
+pergunta o idioma mesmo com `--domain`.
 
 O que ele faz, na ordem: confere as imagens; baixa o `setup.sh` oficial do Supabase na ref fixada
 e **confere o SHA-256**; gera todos os segredos em `.runtime/supabase/.env` (a saída completa, com
@@ -60,8 +64,9 @@ instalação do zero ainda não foi cronometrada. Interrompeu?
 Rode de novo: com `.runtime/supabase/.env` presente ele não gera segredos novos.
 
 **Rodando por um agente, sem terminal interativo:** um `nohup … &` comum morre junto com a sessão
-SSH. Use `setsid nohup bash hostgator-setup-kit/install-single-server.sh --domain … </dev/null > install.log 2>&1 &`
-e acompanhe o log. Ao mandar um script para a VPS, use `scp` e compare o `sha256sum` dos dois
+SSH. Use `APP_LOCALE=<pt-BR|es|en> setsid nohup bash hostgator-setup-kit/install-single-server.sh --domain … </dev/null > install.log 2>&1 &`
+e acompanhe o log. O `APP_LOCALE` vem **antes** do `setsid`, para chegar ao instalador pelo ambiente: com
+`</dev/null` a pergunta do idioma recebe resposta vazia, e a instalação nasce em português. Ao mandar um script para a VPS, use `scp` e compare o `sha256sum` dos dois
 lados — `ssh host 'cat > arquivo' < arquivo` já entregou arquivo vazio sem erro.
 
 ## Depois de instalar
@@ -116,7 +121,8 @@ do Supabase e o Caddy volta ao `Caddyfile` sem as rotas do login — o site abre
 ## Migrar uma instalação que já usa o Supabase da nuvem
 
 Não use o `install-single-server.sh` por cima de uma instalação com dados: ele grava um dono novo e
-roda o `install.sh`, e o banco local nasceria vazio. A migração (subir o Supabase local isolado,
-restaurar o backup, copiar os arquivos anexados, trocar as chaves do `.env` e religar o CRM com o
-overlay) tem passos que o `restore.sh` não cobre hoje — **peça ajuda antes** (mesma orientação de
-`references/supabase.md`, seção "Trocar de projeto ou restaurar").
+roda o `install.sh`, e o `restore.sh` recusa o backup num banco que já tem o schema. A migração
+é feita à mão, pelo runbook [`docs/runbooks/migrar-para-supabase-local.md`](../../../../docs/runbooks/migrar-para-supabase-local.md):
+subir o Supabase local sem o `install.sh`, trocar as chaves do `.env`, restaurar o backup, religar o
+CRM com o overlay, subir os arquivos anexados da nuvem e, se der errado, voltar atrás. Siga o
+runbook na ordem e confira cada passo antes do próximo; as sessões caem e as senhas continuam.

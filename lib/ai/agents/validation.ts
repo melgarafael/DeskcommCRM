@@ -26,6 +26,17 @@ export const PROVIDERS = IDS_DE_PROVEDOR;
 export type Provider = (typeof PROVIDERS)[number];
 
 const UUID = z.string().uuid();
+const HHMM = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+
+/**
+ * Horário próprio de um dia da semana dentro de `horario_por_dia` (#6313).
+ * `end <= start` é válido: a janela termina no dia seguinte e pertence ao dia
+ * em que começa (`00:00–00:00` = dia inteiro).
+ */
+const horarioDoDiaSchema = z.object({
+  start: z.string().regex(HHMM),
+  end: z.string().regex(HHMM),
+});
 
 const triggerConfigSchema = z
   .object({
@@ -41,6 +52,15 @@ const triggerConfigSchema = z
             start: z.string(),
             end: z.string(),
             weekdays: z.array(z.number().int().min(0).max(6)),
+            // Horário próprio por dia da semana (#6313), opcional. Sem esta
+            // linha o Zod DESCARTA a chave ao salvar (o objeto de schema faz
+            // strip), e a grade de 7 dias nunca chegaria ao motor. Chave = dia
+            // 0–6; dia ausente usa `start`/`end`. A leitura que falha aberta
+            // (formato torto = sem janela) mora em `janela-de-atendimento.ts`.
+            horario_por_dia: z
+              .record(z.string().regex(/^[0-6]$/), horarioDoDiaSchema)
+              .nullable()
+              .optional(),
             // Aviso de fora do horário (#1926). Sem esta linha o Zod descarta o
             // campo ao salvar e o aviso nunca liga pela tela. O teto é o mesmo
             // de TAMANHO_MAXIMO_DO_TEXTO em aviso-fora-do-horario.ts.
@@ -89,12 +109,18 @@ const triggerConfigSchema = z
         exclude_sources: [],
       }),
     concurrency: z.enum(["one_per_conversation", "one_per_contact"]).default("one_per_conversation"),
+    // Retomar ao devolver: quando a equipe devolve o atendimento ao automático
+    // e a última fala é dela, o agente continua NA HORA, sem esperar o cliente
+    // escrever (lib/escalacao/retomada-ao-devolver.ts). Opcional e sem default
+    // de propósito: versão antiga sem o campo lê como desligado, e salvar uma
+    // versão não grava a chave em quem nunca mexeu.
+    resume_on_handback: z.boolean().optional(),
+    // Áudio do cliente para a IA sem mensagem (`agent/pausa-por-audio.ts`).
+    pausar_em_audio: z.boolean().optional(),
   })
   .strict();
 
 export type TriggerConfig = z.infer<typeof triggerConfigSchema>;
-
-const HHMM = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 
 /**
  * Janela PROATIVA do follow-up. O fuso não é configurável aqui: quem executa
@@ -267,10 +293,13 @@ const versionShapeSchema = z
     // não se liga por acidente.
     voz_enabled: z.boolean().default(false),
     // `quando_pede` (#4345) é o quarto comportamento: espelhar o áudio do
-    // cliente OU falar quando ele pedir por escrito / avisar que não lê. Os
-    // três valores antigos continuam com o mesmo significado — o default segue
-    // `espelhar`, então nenhuma versão existente muda de comportamento.
-    voz_quando: z.enum(["nunca", "espelhar", "sempre", "quando_pede"]).default("espelhar"),
+    // cliente OU falar quando ele pedir por escrito / avisar que não lê.
+    // `agente_decide` (#4228) é o quinto: a voz fica pronta no turno e o
+    // modelo escolhe, envio a envio, com `falar: true` no `send_message` —
+    // o áudio do cliente continua espelhado. Os valores antigos continuam com
+    // o mesmo significado, e o default segue `espelhar`, então nenhuma versão
+    // existente muda de comportamento.
+    voz_quando: z.enum(["nunca", "espelhar", "sempre", "quando_pede", "agente_decide"]).default("espelhar"),
     operator_enabled: z.boolean().default(false),
     // `.nullable()` e não opcional: null é o valor que SIGNIFICA "herda o modelo
     // do Conversador". Omitir seria indistinguível de "ainda não decidi".

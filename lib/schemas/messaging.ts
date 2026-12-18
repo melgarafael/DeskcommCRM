@@ -6,11 +6,13 @@
  * (quando o payload entra na pipeline pós-verificação HMAC).
  */
 import { z } from "zod";
+import { JID_DE_MENCAO, MAXIMO_DE_MENCOES } from "@/lib/grupos/mencao-no-envio";
 import { COMANDOS_DO_BANCO, type ComandoDoBanco } from "@/lib/inbox/comando-da-conversa";
 import {
   MAXIMO_DE_ETIQUETAS_NO_FILTRO,
   MODOS_DE_ETIQUETA,
 } from "@/lib/inbox/marcador-da-conversa";
+import { telefoneWhatsappSchema } from "@/lib/schemas/contacts";
 import { PISO_DA_BUSCA, buscaValeConsulta } from "@/lib/inbox/termo-de-busca";
 import { NOME_DE_ARQUIVO_MAX } from "@/lib/messaging/media/nome-de-arquivo";
 
@@ -102,6 +104,12 @@ const camposDoEnvio = z.object({
   media_filename: z.string().min(1).max(NOME_DE_ARQUIVO_MAX).optional(),
   media_mime: z.string().optional(),
   media_size_bytes: z.number().int().positive().optional(),
+  /**
+   * Vídeo como NOTA DE VÍDEO (o "vídeo bolinha"). Só vale com `type = 'video'`
+   * e só no canal que declara `notaDeVideo`; fora disso o vídeo sai comum
+   * (`tipoDoEnvioNoCanal`). A figurinha não precisa de campo: é `type = 'sticker'`.
+   */
+  como_nota_de_video: z.boolean().optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
   /** Só em `type: "template"`. Nome exato aprovado na Meta. */
   template_name: z.string().min(1).max(512).optional(),
@@ -123,6 +131,18 @@ const camposDoEnvio = z.object({
    */
   reply_to_message_id: z.string().uuid().optional(),
   /**
+   * Quem esta mensagem MENCIONA, em conversa de GRUPO (#5879): o JID de cada
+   * participante (`<dígitos>@lid` ou `<dígitos>@c.us`), com o `@<dígitos>`
+   * correspondente já no `body` — ou `@todos` com a lista inteira.
+   *
+   * Opcional e sem default: quem não manda não ganha chave nova no corpo
+   * validado, e o hash da idempotência de quem já integra não muda. Fora de
+   * grupo, ou em mensagem que não é texto, o campo é ignorado — a menção nunca
+   * é motivo de recusa. Quem grava `metadata.mentions` é o servidor, a partir
+   * desta lista: a mesma chave vinda no `metadata` do cliente é descartada.
+   */
+  mentions: z.array(z.string().regex(JID_DE_MENCAO)).max(MAXIMO_DE_MENCOES).optional(),
+  /**
    * Quem DECIDIU este envio, quando quem aperta é um token (#1613).
    *
    * O token é da organização, não de uma pessoa: sem este campo, a conversa
@@ -133,6 +153,12 @@ const camposDoEnvio = z.object({
    * linha do token e o membership, no banco.
    */
   on_behalf_of_user_id: z.string().uuid().optional(),
+  /**
+   * Classificação explícita do disparo pelo token (`operational` = padrão atual;
+   * `institutional` = aviso/lembrete/comunicado sem efeitos colaterais no
+   * atendimento). Sem default para manter intacto o hash legado de idempotência.
+   */
+  dispatch_mode: z.enum(["operational", "institutional"]).optional(),
 });
 
 /**
@@ -217,6 +243,22 @@ export const sendMessagePorTelefoneSchema = camposDoEnvio
      * normaliza nada, para o corpo validado continuar sendo o que chegou.
      */
     phone_number: z.string().min(8).max(32).optional(),
+    /**
+     * ─── DE QUAL NÚMERO A MENSAGEM SAI (#5028) ─────────────────────────────
+     *
+     * Com mais de um número conectado, a porta por telefone mandava pelo
+     * primeiro canal que disca — quem chama não tinha como escolher. Este campo
+     * é o "por ESTE número", e é OPCIONAL por decisão do mantenedor: sem ele
+     * nada muda (nem no caminho `phone_number`, nem no `conversation_id`).
+     *
+     * Aqui é só a forma: uuid, ou ausente. Que a sessão seja DA ORGANIZAÇÃO
+     * resolvida pela autenticação e esteja conectada é pergunta do helper que
+     * abre a conversa (`openSharedContactConversation`, que já consulta
+     * `channel_sessions` com `organization_id`). A recusa nomeada é da rota —
+     * 422 `validation_error` com `campo: "channel_session_id"`, que não
+     * distingue "não existe aqui" de "existe em outra organização".
+     */
+    channel_session_id: z.string().uuid().optional(),
   })
   .refine(conteudoObrigatorio, {
     message:
@@ -306,6 +348,10 @@ export const bulkConversationActionSchema = z.discriminatedUnion("action", [
     ids: z.array(z.string().uuid()).min(1),
   }),
   z.object({
+    action: z.literal("mark-unread"),
+    ids: z.array(z.string().uuid()).min(1),
+  }),
+  z.object({
     action: z.literal("pause-ai"),
     ids: z.array(z.string().uuid()).min(1),
   }),
@@ -332,6 +378,9 @@ export const openConversationWithContactSchema = z
     contact_id: z.string().uuid().optional(),
     phone_number: z.string().min(8).max(32).optional(),
     name: z.string().trim().min(1).max(200).optional(),
+    // O número tem WhatsApp? Vale só para a ficha que a chamada CRIA; ausente,
+    // ela nasce `nao_sei` (DES-1950). Ficha existente não é tocada.
+    phone_whatsapp: telefoneWhatsappSchema.optional(),
   })
   .refine((d) => !!d.contact_id || !!d.phone_number?.trim(), {
     message: "Informe contact_id ou phone_number.",
@@ -471,6 +520,16 @@ export const listConversationsQuerySchema = z.object({
    */
   exclude_finished: z.boolean().optional(),
   /**
+   * Esconde SÓ as arquivadas (#5619).
+   *
+   * A aba "Todas" é o fluxo vivo: a conversa arquivada tem aba própria
+   * ("Arquivadas") e some daqui. Não é `exclude_finished`, que também esconde
+   * as fechadas — fechada continua em Todas, porque é histórico de atendimento,
+   * não descarte. Filtro próprio para a tela não precisar listar status no
+   * cliente e para o recorte acontecer no BANCO, junto com a paginação.
+   */
+  exclude_archived: z.boolean().optional(),
+  /**
    * Só as conversas encerradas a partir deste instante (`service_closed_at`).
    * A ordem da lista é por última mensagem: sem o recorte no banco, a conversa
    * fechada hoje com mensagem antiga ficaria fora dos 100 do Painel de atendimento.
@@ -537,6 +596,31 @@ export const listConversationsQuerySchema = z.object({
    */
   is_group: z.enum(["true", "false"]).optional(),
   /**
+   * A aba "Pessoal" (#4434). `"true"`/`"false"` como STRING, pelo MESMO motivo de
+   * `is_group` logo acima: `z.coerce.boolean()` transformaria `"false"` em `true`
+   * e a aba mostraria o oposto do pedido, sem erro nenhum.
+   *
+   * Ausente = o padrão de SEMPRE (pessoal fora da lista de trabalho). Presente e
+   * `true` = SÓ o pessoal de quem chama: a exclusão da spec 21 é invertida, e a
+   * régua passa a ser a titularidade da marca (`personal_owner_user_id`), nunca o
+   * papel — `admin` e `manager` não veem o pessoal de outra pessoa.
+   *
+   * Aceita boolean de verdade porque as tools MCP chamam o schema direto, sem
+   * URL no meio. SEM `.transform()` de propósito: transform troca o TIPO DE SAÍDA
+   * para `boolean` obrigatório, e a tool que monta os filtros a partir de
+   * `z.infer` passaria a exigir `pessoais` em toda chamada. Quem normaliza é o
+   * handler, uma vez.
+   */
+  pessoais: z.union([z.boolean(), z.enum(["true", "false"])]).optional(),
+  /**
+   * A ORDEM DA FILA. `espera` (padrão do schema) = quem espera há mais tempo
+   * primeiro, a fila de banco. `recentes` = a conversa que acabou de chegar em
+   * cima — sem isso, numa Fila com dezenas de esperas antigas o contato novo
+   * caía depois da primeira página (50) e ninguém o via. Só vale na Fila; nas
+   * outras visões a ordem é sempre a da última mensagem.
+   */
+  ordem_fila: z.enum(["espera", "recentes"]).optional(),
+  /**
    * Só as que têm mensagem não lida para o dono.
    *
    * NASCEU FORA DO CONTRATO E POR ISSO FORA DE TODO MECANISMO. Era `onlyUnread`,
@@ -565,6 +649,21 @@ export const listConversationsQuerySchema = z.object({
       message: `A busca precisa de pelo menos ${PISO_DA_BUSCA} caracteres.`,
     })
     .optional(),
+  /**
+   * ONDE a busca casa (#6569). Só vale junto com `search`.
+   *
+   *   `contato`  — só as conversas cujo CONTATO casou (nome, nome da agenda,
+   *                telefone principal ou extra), pela `fn_contatos_da_busca`.
+   *   `mensagem` — só as que casaram pelo TEXTO (última mensagem ou corpo de
+   *                qualquer mensagem) e cujo contato NÃO casou: as duas
+   *                respostas não se repetem.
+   *
+   * Ausente = as três de uma vez, numa lista só — o comportamento de antes,
+   * para quem chama a API. A Inbox pede as duas separadas para mostrar o
+   * contato primeiro: misturadas, a conversa em que alguém CITOU o nome vinha
+   * acima da conversa da própria pessoa.
+   */
+  busca_em: z.enum(["contato", "mensagem"]).optional(),
   /**
    * Só as conversas DESTE contato — e o filtro é do BANCO, não da página (#2184).
    *

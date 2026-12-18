@@ -4,20 +4,22 @@
  * §5.3): só são alocados no envio (Tarefa 14), para rascunho descartado não
  * queimar número.
  */
+import { z } from "zod";
+import { intervalosDaPaginaPrioritaria } from "@/lib/propostas/paginacao-da-lista";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
-import { requireRole } from "@/lib/auth/require-role";
+import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
+import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { resolverItensDaProposta } from "@/lib/propostas/itens";
 import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { resolverPadroesDaProposta } from "@/lib/propostas/padroes-da-organizacao";
 import { propostaCreateSchema } from "@/lib/schemas/propostas";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { fusoDaOrganizacao, somarDiasNoFuso } from "@/lib/propostas/data-no-fuso";
 import { sePropostasDesligadas } from "@/lib/propostas/porta";
@@ -26,18 +28,121 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
-  const authz = await requireRole("viewer", { requestId, resource: "crm_proposals" });
+  const authz = await resolveAuthDual(req, {
+    requestId,
+    resource: "crm_proposals",
+    role: "viewer",
+    scope: "mcp:read",
+  });
   if (!authz.ok) return authz.response;
-  const desligada = await sePropostasDesligadas(authz.org.orgId, requestId);
+  const teto = await tetoDeEscritaDoToken(authz, "proposals_colecao", requestId);
+  if (teto) return teto;
+  const desligada = await sePropostasDesligadas(authz.organizationId, requestId);
   if (desligada) return desligada;
 
-  const supabase = await createClient();
+  const supabase = authz.supabase;
+  if (req.nextUrl.searchParams.has("page")) {
+    const parsed = z
+      .object({
+        page: z.coerce.number().int().min(1).max(100000),
+        limit: z.coerce.number().int().min(1).max(100).default(20),
+        order_by: z
+          .enum(["prioridade", "titulo", "status", "total_cents", "created_at"])
+          .default("prioridade"),
+        order_dir: z.enum(["asc", "desc"]).default("asc"),
+        status: z.string().max(40).optional(),
+        lead_id: z.uuid().optional(),
+      })
+      .safeParse(Object.fromEntries(req.nextUrl.searchParams));
+    if (!parsed.success)
+      return fail("validation_failed", "Dados inválidos.", 422, {
+        requestId,
+        details: { issues: parsed.error.issues },
+      });
+    const {
+      page,
+      limit,
+      order_by: ordem,
+      order_dir: direcao,
+      status,
+      lead_id: leadId,
+    } = parsed.data;
+    const colunas =
+      "id, lead_id, titulo, status, total_cents, moeda, numero, ano, versao, valid_until, created_at, drafted_by_agent_id";
+    const base = (contar: boolean) => {
+      let query = supabase
+        .from("crm_proposals")
+        .select(colunas, contar ? { count: "exact", head: true } : undefined)
+        .eq("organization_id", authz.organizationId);
+      if (status) query = query.eq("status", status);
+      if (leadId) query = query.eq("lead_id", leadId);
+      return query;
+    };
+    const prioritaria = <T extends ReturnType<typeof base>>(q: T) =>
+      q.eq("status", "rascunho").not("drafted_by_agent_id", "is", null);
+    const restante = <T extends ReturnType<typeof base>>(q: T) =>
+      q.or("status.neq.rascunho,drafted_by_agent_id.is.null");
+    if (ordem === "prioridade") {
+      const [p, r] = await Promise.all([prioritaria(base(true)), restante(base(true))]);
+      if (p.error || r.error)
+        return fail("internal_error", "Falha ao listar propostas.", 500, { requestId });
+      const totalP = p.count ?? 0;
+      const total = totalP + (r.count ?? 0);
+      if ((page - 1) * limit >= total) {
+        return ok([], { requestId, meta: { total, page, page_size: limit, has_more: false } });
+      }
+      const intervalos = intervalosDaPaginaPrioritaria(page, limit, totalP);
+      const consultar = (tipo: "p" | "r", intervalo: readonly [number, number] | null) => {
+        if (!intervalo) return Promise.resolve({ data: [], error: null });
+        const q = tipo === "p" ? prioritaria(base(false)) : restante(base(false));
+        return q
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(...intervalo);
+      };
+      const [primeiros, outros] = await Promise.all([
+        consultar("p", intervalos.prioritarias),
+        consultar("r", intervalos.restantes),
+      ]);
+      if (primeiros.error || outros.error)
+        return fail("internal_error", "Falha ao listar propostas.", 500, { requestId });
+      return ok([...(primeiros.data ?? []), ...(outros.data ?? [])], {
+        requestId,
+        meta: { total, page, page_size: limit, has_more: page * limit < total },
+      });
+    }
+    const inicio = (page - 1) * limit;
+    let query = supabase
+      .from("crm_proposals")
+      .select(colunas, { count: "exact" })
+      .eq("organization_id", authz.organizationId);
+    if (status) query = query.eq("status", status);
+    if (leadId) query = query.eq("lead_id", leadId);
+    const { data, count, error } = await query
+      .order(ordem, { ascending: direcao === "asc", nullsFirst: false })
+      .order("id", { ascending: true })
+      .range(inicio, inicio + limit - 1);
+    if (error?.code === "PGRST103") {
+      const { count: total, error: falha } = await base(true);
+      if (falha || total === null)
+        return fail("internal_error", "Falha ao contar propostas.", 500, { requestId });
+      return ok([], { requestId, meta: { total, page, page_size: limit, has_more: false } });
+    }
+    if (error) return fail("internal_error", "Falha ao listar propostas.", 500, { requestId });
+    const total = count ?? 0;
+    return ok(data ?? [], {
+      requestId,
+      meta: { total, page, page_size: limit, has_more: page * limit < total },
+    });
+  }
   const status = req.nextUrl.searchParams.get("status");
   const leadId = req.nextUrl.searchParams.get("lead_id");
   let q = supabase
     .from("crm_proposals")
-    .select("id, lead_id, titulo, status, total_cents, moeda, numero, ano, versao, valid_until, created_at, drafted_by_agent_id")
-    .eq("organization_id", authz.org.orgId)
+    .select(
+      "id, lead_id, titulo, status, total_cents, pricing_status, moeda, numero, ano, versao, valid_until, created_at, drafted_by_agent_id",
+    )
+    .eq("organization_id", authz.organizationId)
     .order("created_at", { ascending: false })
     .limit(500);
   if (status) q = q.eq("status", status);
@@ -59,18 +164,28 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (supportDenied) return supportDenied;
 
   const requestId = randomUUID();
-  const authz = await requireRole("agent", { requestId, resource: "crm_proposals" });
+  const authz = await resolveAuthDual(req, {
+    requestId,
+    resource: "crm_proposals",
+    role: "agent",
+    scope: "mcp:write",
+  });
   if (!authz.ok) return authz.response;
-  const desligada = await sePropostasDesligadas(authz.org.orgId, requestId);
+  const teto = await tetoDeEscritaDoToken(authz, "proposals_colecao", requestId);
+  if (teto) return teto;
+  const desligada = await sePropostasDesligadas(authz.organizationId, requestId);
   if (desligada) return desligada;
-  const t = (texto: string) => traduzir(texto, authz.user.idioma);
+  const t = (texto: string) => traduzir(texto, authz.idioma ?? IDIOMA_PADRAO);
 
   const parsed = propostaCreateSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
-    return fail("validation_failed", t("Campos inválidos."), 422, { requestId, details: parsed.error.flatten() });
+    return fail("validation_failed", t("Campos inválidos."), 422, {
+      requestId,
+      details: parsed.error.flatten(),
+    });
   }
   const input = parsed.data;
-  const supabase = await createClient();
+  const supabase = authz.supabase;
 
   // O lead_id do body nunca é confiado sozinho: confirma que pertence à
   // organização ativa ANTES de gravar qualquer coisa vinculada a ele
@@ -78,10 +193,11 @@ export async function POST(req: NextRequest): Promise<Response> {
   const { data: lead } = await supabase
     .from("crm_leads")
     .select("id, contact_id")
-    .eq("organization_id", authz.org.orgId)
+    .eq("organization_id", authz.organizationId)
     .eq("id", input.lead_id)
     .maybeSingle();
-  if (!lead) return fail("not_found", t("Negócio não encontrado nesta organização."), 404, { requestId });
+  if (!lead)
+    return fail("not_found", t("Negócio não encontrado nesta organização."), 404, { requestId });
 
   // crm_proposals.contact_id é NOT NULL (baseline.sql), e crm_leads.contact_id
   // é opcional — um negócio sem contato vinculado quebraria o INSERT com um
@@ -101,7 +217,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   const { data: rascunhoExistente } = await supabase
     .from("crm_proposals")
     .select("id")
-    .eq("organization_id", authz.org.orgId)
+    .eq("organization_id", authz.organizationId)
     .eq("lead_id", input.lead_id)
     .eq("status", "rascunho")
     .maybeSingle();
@@ -116,18 +232,27 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   // D11 — a proposta nasce na moeda da organização; item de catálogo em
   // moeda diferente é recusado dentro do resolvedor, nunca convertido.
-  const moeda = await moedaDaOrganizacao(supabase, authz.org.orgId);
-  const resolvido = await resolverItensDaProposta(supabase, authz.org.orgId, input.itens, moeda);
+  const moeda = await moedaDaOrganizacao(supabase, authz.organizationId);
+  const resolvido = await resolverItensDaProposta(
+    supabase,
+    authz.organizationId,
+    input.itens,
+    moeda,
+  );
   if (!resolvido.ok) {
     return fail("validation_failed", t(resolvido.motivo), 422, { requestId });
   }
 
-  const { data: org } = await supabase.from("organizations").select("settings").eq("id", authz.org.orgId).single();
+  const { data: org } = await supabase
+    .from("organizations")
+    .select("settings")
+    .eq("id", authz.organizationId)
+    .single();
   const padroes = resolverPadroesDaProposta((org as { settings?: unknown } | null)?.settings);
 
   let validUntil = input.valid_until;
   if (validUntil === undefined) {
-    const fuso = await fusoDaOrganizacao(supabase, authz.org.orgId);
+    const fuso = await fusoDaOrganizacao(supabase, authz.organizationId);
     validUntil = somarDiasNoFuso(new Date(), padroes.defaultValidDays, fuso);
   }
   const condicoes = input.condicoes ?? padroes.defaultConditions;
@@ -135,7 +260,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   const { data: proposta, error: propErr } = await supabase
     .from("crm_proposals")
     .insert({
-      organization_id: authz.org.orgId,
+      organization_id: authz.organizationId,
       lead_id: input.lead_id,
       contact_id: lead.contact_id,
       titulo: input.titulo,
@@ -152,7 +277,18 @@ export async function POST(req: NextRequest): Promise<Response> {
     // 23505 = a corrida que a pré-checagem acima não pegou (dois cliques
     // quase simultâneos) — o índice único do banco é quem decide de verdade.
     if ((propErr as { code?: string }).code === "23505") {
-      return fail("validation_failed", t("Este negócio já tem um rascunho de proposta aberto."), 409, { requestId });
+      // O id vai na recusa, como na pré-checagem: é com ele que a tela oferece abrir.
+      const { data: vencedor } = await supabase
+        .from("crm_proposals")
+        .select("id")
+        .eq("organization_id", authz.organizationId)
+        .eq("lead_id", input.lead_id)
+        .eq("status", "rascunho")
+        .maybeSingle();
+      return fail("validation_failed", t("Este negócio já tem um rascunho de proposta aberto."), 409, {
+        requestId,
+        ...(vencedor ? { details: { rascunho_aberto_id: vencedor.id } } : {}),
+      });
     }
     return fail("internal_error", t("Falha ao criar a proposta."), 500, { requestId });
   }
@@ -162,7 +298,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     const { error: itensErr } = await supabase.from("crm_proposal_items").insert(
       resolvido.itens.map((it) => ({
         proposal_id: proposta.id,
-        organization_id: authz.org.orgId,
+        organization_id: authz.organizationId,
         product_id: it.product_id,
         descricao: it.descricao,
         quantidade: it.quantidade,
@@ -180,7 +316,11 @@ export async function POST(req: NextRequest): Promise<Response> {
       // proposta (descartar é de `manager`, e enviada ninguém apaga — 0464).
       // Seguro com service role porque o alvo é a linha que ESTA requisição
       // acabou de criar, na organização da sessão.
-      await createAdminClient().from("crm_proposals").delete().eq("organization_id", authz.org.orgId).eq("id", proposta.id);
+      await createAdminClient()
+        .from("crm_proposals")
+        .delete()
+        .eq("organization_id", authz.organizationId)
+        .eq("id", proposta.id);
       return fail("internal_error", t("Falha ao gravar os itens."), 500, { requestId });
     }
   }
@@ -189,20 +329,21 @@ export async function POST(req: NextRequest): Promise<Response> {
   // escritor canônico (lib/leads/activity-emitter.ts) — mesmo caminho que o
   // resto do CRM usa para gravar em crm_lead_activities, nunca um insert cru.
   await emitLeadActivity(supabase, {
-    organizationId: authz.org.orgId,
+    organizationId: authz.organizationId,
     leadId: input.lead_id,
     contactId: lead.contact_id,
     type: "proposal_drafted",
     sourceModule: "proposals",
     sourceId: proposta.id,
-    actor: { type: "user", id: authz.user.id },
+    actor: authz.actor,
     reason: `Rascunho de proposta criado: ${input.titulo}`,
   });
 
   void audit({
     action: "proposal.drafted",
-    actorUserId: authz.user.id,
-    organizationId: authz.org.orgId,
+    actorUserId: authz.actor.type === "user" ? authz.actor.id : null,
+    actorApiTokenId: authz.apiTokenId ?? null,
+    organizationId: authz.organizationId,
     resourceType: "crm_proposals",
     resourceId: proposta.id,
     requestId,

@@ -685,17 +685,63 @@ describe('#1943 — turno descartado como resposta obsoleta não emite a pergunt
 
   it('fiado no turno: a guarda liga o descarte e o enviar do roteiro veta por ele', () => {
     const src = readFileSync(join(process.cwd(), 'lib/agent-engine/agent/inbound-turn.ts'), 'utf8');
-    const guarda = src.indexOf("code: 'resposta_obsoleta'");
     // Uso no `enviar` do roteiro — o import (com `} perguntaDoRoteiroPodeSair,`)
     // vem antes da guarda e enganaria um `indexOf` simples no nome.
     const enviaRoteiro = src.indexOf('!perguntaDoRoteiroPodeSair(');
-    const marcaDescarte = src.indexOf('turnoDescartado = true');
-    expect(marcaDescarte).toBeGreaterThan(0);
-    // Uma só atribuição, e DENTRO da guarda: depois da chamada da régua.
-    expect(src.split('turnoDescartado = true').length - 1).toBe(1);
-    expect(marcaDescarte).toBeGreaterThan(src.indexOf('await respostaFicouObsoleta('));
-    expect(marcaDescarte).toBeLessThan(guarda); // liga ANTES de devolver resposta_obsoleta
-    expect(enviaRoteiro).toBeGreaterThan(guarda); // o enviar do roteiro lê o descarte
+    // Exatamente QUATRO atribuições, cada uma num dono nomeado — nenhuma solta:
+    //  1. `pessoaAssumiuDuranteOTurno` (uma pessoa assumiu no meio do turno), que
+    //     descarta pelo MESMO mecanismo, e só depois de `iaVetadaNoEnvio` confirmar;
+    //  2. a guarda da resposta obsoleta em `send_template` (#6124), depois da régua;
+    //  3. a guarda da resposta obsoleta em `send_message` (#1943), depois da régua;
+    //  4. a mesma régua repetida no `send` do `send_message`, antes da 1ª bolha
+    //     (#6477), para o inbound que chega durante a cadeia não repetir a resposta.
+    // Uma quinta, em qualquer lugar, reprova.
+    const atribuicoes: number[] = [];
+    for (let p = src.indexOf('turnoDescartado = true'); p !== -1; p = src.indexOf('turnoDescartado = true', p + 1)) {
+      atribuicoes.push(p);
+    }
+    expect(atribuicoes.length).toBe(4);
+
+    const corpoDaPessoa = src.indexOf('const pessoaAssumiuDuranteOTurno = async');
+    expect(corpoDaPessoa).toBeGreaterThan(0);
+    const fimDaPessoa = src.indexOf('\n  };', corpoDaPessoa);
+    const vetoDaPessoa = src.indexOf('await iaVetadaNoEnvio(', corpoDaPessoa);
+    expect(vetoDaPessoa).toBeGreaterThan(corpoDaPessoa);
+    expect(vetoDaPessoa).toBeLessThan(fimDaPessoa);
+    const marcaPessoa = atribuicoes.find((p) => p > vetoDaPessoa && p < fimDaPessoa) ?? -1;
+    expect(marcaPessoa).toBeGreaterThan(vetoDaPessoa);
+
+    const inicioTemplate = src.indexOf('send_template: tool({');
+    const inicioMensagem = src.indexOf('send_message: tool({', inicioTemplate);
+    expect(inicioTemplate).toBeGreaterThan(0);
+    expect(inicioMensagem).toBeGreaterThan(inicioTemplate);
+
+    const reguaTemplate = src.indexOf('await respostaFicouObsoleta(', inicioTemplate);
+    const retornoTemplate = src.indexOf('return ERRO_RESPOSTA_OBSOLETA;', reguaTemplate);
+    expect(reguaTemplate).toBeGreaterThan(inicioTemplate);
+    expect(reguaTemplate).toBeLessThan(inicioMensagem);
+    const marcaTemplate = atribuicoes.find((p) => p > reguaTemplate && p < retornoTemplate) ?? -1;
+    expect(marcaTemplate).toBeGreaterThan(reguaTemplate);
+
+    const reguaMensagem = src.indexOf('await respostaFicouObsoleta(', inicioMensagem);
+    const retornoMensagem = src.indexOf('return ERRO_RESPOSTA_OBSOLETA;', reguaMensagem);
+    expect(reguaMensagem).toBeGreaterThan(inicioMensagem);
+    const marcaMensagem = atribuicoes.find((p) => p > reguaMensagem && p < retornoMensagem) ?? -1;
+    expect(marcaMensagem).toBeGreaterThan(reguaMensagem);
+
+    // #6477: a quarta é a régua repetida dentro do `send` do send_message, depois
+    // da cadeia e antes da 1ª bolha — não é uma atribuição solta.
+    const inicioEnvioMensagem = src.indexOf('send: (finalBody: string, saldo?: SaldoDoEnvio) => {', inicioMensagem);
+    expect(inicioEnvioMensagem).toBeGreaterThan(inicioMensagem);
+    const reguaAntesDaBolha = src.indexOf('await respostaFicouObsoleta(', inicioEnvioMensagem);
+    const retornoAntesDaBolha = src.indexOf('return ENVIO_ABORTADO_POR_OBSOLETA;', reguaAntesDaBolha);
+    expect(reguaAntesDaBolha).toBeGreaterThan(inicioEnvioMensagem);
+    expect(retornoAntesDaBolha).toBeGreaterThan(reguaAntesDaBolha);
+    const marcaBolha = atribuicoes.find((p) => p > reguaAntesDaBolha && p < retornoAntesDaBolha) ?? -1;
+    expect(marcaBolha).toBeGreaterThan(reguaAntesDaBolha);
+
+    expect(new Set([marcaPessoa, marcaTemplate, marcaMensagem, marcaBolha]).size).toBe(4);
+    expect(enviaRoteiro).toBeGreaterThan(retornoMensagem); // o enviar do roteiro lê o descarte
     const tornoDoEnviar = src.slice(enviaRoteiro, enviaRoteiro + 200);
     expect(tornoDoEnviar).toContain('turnoDescartado');
   });
@@ -711,14 +757,17 @@ describe('ordem no turno (achado 5 da prova do #1130)', () => {
       'agentConfig.pausedAt',
       'detectHumanHandoffRequest(texto)',
       'detectAmbiguousOptOut(texto)',
-      // O 4º argumento (`conversationId`, #4146) entra depois: o que se pina aqui
-      // é a CHAMADA, não a lista de parâmetros.
-      'isLeadInHandoff(pool, tenantId, leadId,',
+      // #636, recorte 5: a pausa mora em `portoes/entrada.ts`; o turno a chama aqui.
+      'if (await pessoaNaConversa(turnoNaEntrada)) return;',
     ]) {
       const posicao = src.indexOf(trava);
       expect(posicao, trava).toBeGreaterThan(0);
       expect(posicao, trava).toBeLessThan(chamada);
     }
+    // O 4º argumento (`conversationId`, #4146) entra depois: o que se pina aqui
+    // é a CHAMADA, não a lista de parâmetros.
+    const entrada = readFileSync(join(process.cwd(), 'lib/agent-engine/agent/portoes/entrada.ts'), 'utf8');
+    expect(entrada).toContain('isLeadInHandoff(pool, tenantId, leadId,');
   });
 
   it('e nunca para contato bloqueado, nem fora do turno de inbound', () => {

@@ -81,6 +81,7 @@ e a ordem **não** é instalar e depois restaurar — o instalador aplica o sche
 Restaurar um backup em outro projeto: crie o projeto Supabase novo, **não** rode o instalador nele,
 troque no `.env` a conexão e as chaves do Supabase pelas do projeto novo, rode
 `bash hostgator-setup-kit/restore.sh backups/db-<data>.sql.gz` e reinicie o app. O restore num
-Supabase recém-criado foi medido (`rc=0`, 110 tabelas); a troca do `.env` não foi. Na dúvida, ou
-num Supabase que roda no próprio servidor (single-server), peça ajuda antes.
+Supabase recém-criado foi medido (`rc=0`, 110 tabelas); a troca do `.env` não foi. Na dúvida, peça
+ajuda antes. Para ir da nuvem para o Supabase no próprio servidor (single-server), siga
+[`docs/runbooks/migrar-para-supabase-local.md`](../../../../docs/runbooks/migrar-para-supabase-local.md).
 O WhatsApp é pareado de novo por QR se o volume do WAHA não foi restaurado.

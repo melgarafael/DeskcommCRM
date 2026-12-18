@@ -94,6 +94,8 @@ describe("o sinal de presença (lib/atendimento/presenca)", () => {
       papel: "agent" as const,
       disponivel: true,
       capacidade: 5,
+      capacidadeSemLimite: false,
+      onlineAQualquerHora: false,
       agenda: jornada,
       atualizadoEm: null,
       cargaAtual: 0,

@@ -17,6 +17,7 @@ const h = vi.hoisted(() => {
     disconnect: vi.fn(),
     unlink: vi.fn(),
     resync: vi.fn(),
+    estados: vi.fn(),
   };
 });
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: h.role }));
@@ -38,6 +39,10 @@ vi.mock("@/lib/channels/social/client", async (original) => ({
   ...(await original<typeof SocialClient>()),
   listSocialAccounts: h.accounts,
 }));
+// O cálculo do estado tem suíte própria; a rota é provada com ele dublado.
+vi.mock("@/lib/channels/social/estado-do-webhook", () => ({
+  estadoDosWebhooksSociais: h.estados,
+}));
 import { GET, POST } from "./route";
 const call = (body: unknown) =>
   POST(new Request("https://crm.test/api", { method: "POST", body: JSON.stringify(body) }));
@@ -49,6 +54,7 @@ beforeEach(() => {
   h.limit.mockResolvedValue({ allowed: true });
   h.read.mockResolvedValue({ key: "hidden-key", profileId: "profile" });
   h.channels.mockResolvedValue([]);
+  h.estados.mockResolvedValue(new Map());
   h.accounts.mockResolvedValue([
     { _id: "account", platform: "instagram", username: "brand", isActive: true },
   ]);

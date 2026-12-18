@@ -11,6 +11,7 @@
  * Nunca lança. Uma fonte que falha vira `null`, e o catálogo a mostra como
  * "Não consegui ler agora" — nunca como "desligado".
  */
+import { microsoftEstaConfigurada } from "@/lib/agenda/microsoft/config";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { googleEstaConfigurado } from "@/lib/agenda/google/config";
@@ -46,6 +47,7 @@ export async function detectarServidor(): Promise<Record<string, boolean | null>
   const pares = await Promise.all([
     detectar("email", emailConfigurado),
     detectar("google_agenda", googleEstaConfigurado),
+    detectar("microsoft_agenda", microsoftEstaConfigurada),
     detectar("meta", async () => {
       const app = await appDaMeta();
       return Boolean(app.appSecret && app.verifyToken);
@@ -72,7 +74,9 @@ export async function fontesDaEmpresa(db: SupabaseClient, organizationId: string
     // ponytail: `modulosLigados` falha fechada (erro de banco = nenhum módulo) e não
     // distingue "desligado" de "não li". Para a tela que só informa, isso vira
     // "desligado"; separar os dois pede mudar o contrato dele, e não é deste PR.
-    modulosLigados(db),
+    // #3868: com a organização, a tela da empresa mostra o que vale PARA ELA — a
+    // exceção dela, não o interruptor largo da instalação.
+    modulosLigados(db, organizationId),
     (async (): Promise<FontesDeEstado["settings"]> => {
       try {
         const { data, error } = await db

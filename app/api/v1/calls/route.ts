@@ -25,6 +25,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
+import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { ok, fail } from "@/lib/api/wrappers";
 import { ApiError } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
@@ -33,7 +34,19 @@ import { createCallSchema, listCallsQuerySchema } from "@/lib/schemas/calls";
 import { validateRequest } from "@/lib/schemas/_validate";
 import { createClient } from "@/lib/supabase/server";
 import { originateCall } from "@/lib/voip/ariClient";
+import {
+  NUMERO_DE_SAIDA_EXIGE_TRONCO_DA_ORGANIZACAO,
+  NUMERO_DE_SAIDA_INVALIDO,
+  numeroElegivel,
+  numerosDaOrganizacao,
+} from "@/lib/voip/numero-de-saida";
+import {
+  TRONCO_NAO_CONFIGURADO,
+  troncoDaOrganizacao,
+  troncoSalvoDaOrganizacao,
+} from "@/lib/voip/tronco-da-organizacao";
 import { idsDeContatosPessoais } from "@/app/api/v1/conversations/_handler";
+import { excluirContatosPessoais } from "@/lib/contacts/excluir-pessoais";
 
 export const dynamic = "force-dynamic";
 
@@ -76,12 +89,28 @@ export function mapStatusParaApi(status: string, endReason: string | null): stri
  * GET /api/v1/calls — lista chamadas SIP da org ativa, mais recente primeiro.
  * `provider=eq.sip` sempre: chamada de WhatsApp (WaCalls) tem tela própria
  * (app/api/v1/voice/calls/*), não entra aqui.
+ *
+ * Sessão OU token (Spec 33, R2): `manager` na sessão; no token, `mcp:read` e
+ * papel `manager` na linha dele. A organização sai da sessão ou da LINHA DO
+ * TOKEN. No ramo do token o cliente é a service role e a RLS não protege mais:
+ * o `.eq("organization_id", …)` das duas consultas (as chamadas e os contatos
+ * pessoais) é a única barreira. O POST desta rota segue só de sessão (originar
+ * ligação é efeito sobre o cliente): `requireRole` recusa o token sem cookie.
  */
 export async function GET(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
-  const authz = await requireRole("manager", { requestId, resource: "voice_calls" });
+  const authz = await resolveAuthDual(req, {
+    requestId,
+    resource: "voice_calls",
+    role: "manager",
+    scope: "mcp:read",
+  });
   if (!authz.ok) return authz.response;
-  const { org: activeOrg } = authz;
+  // Está em PUBLIC_PATHS: o Bearer chega aqui sem estrangulamento a montante, e
+  // o teto por token e por organização é o único que conta as chamadas.
+  const teto = await tetoDeEscritaDoToken(authz, "voice_calls", requestId);
+  if (teto) return teto;
+  const organizationId = authz.organizationId;
 
   const params = Object.fromEntries(new URL(req.url).searchParams.entries());
   const parsed = listCallsQuerySchema.safeParse(params);
@@ -89,28 +118,59 @@ export async function GET(req: NextRequest): Promise<Response> {
     return fail("validation_failed", "Query inválida.", 422, { requestId, details: parsed.error.flatten() });
   }
   const q = parsed.data;
+  // O status apresentado é derivado de status + end_reason, após a consulta.
+  // Não ofereça um total paginado incorreto para esse filtro.
+  if (q.page !== undefined && q.status) {
+    return fail("validation_failed", "O filtro de status não está disponível na paginação.", 422, {
+      requestId,
+    });
+  }
 
-  const supabase = await createClient();
+  const supabase = authz.supabase;
   let query = supabase
     .from("voice_calls")
-    .select(LIST_COLS)
-    .eq("organization_id", activeOrg.orgId)
-    .eq("provider", "sip")
-    .order("started_at", { ascending: false })
-    .limit(q.limit);
+    .select(LIST_COLS, q.page !== undefined ? { count: "exact" } : undefined)
+    .eq("organization_id", organizationId)
+    .eq("provider", "sip");
+  if (q.page !== undefined) {
+    const inicio = (q.page - 1) * q.limit;
+    query = query
+      .order("started_at", { ascending: q.order_dir === "asc", nullsFirst: false })
+      .order("id", { ascending: true })
+      .range(inicio, inicio + q.limit - 1);
+  } else {
+    query = query.order("started_at", { ascending: false }).limit(q.limit);
+  }
 
   // Chamada de pessoal fica ESCONDIDA (spec 21, etapa 14): some do histórico e
   // só volta ao desmarcar. A de bloqueado continua aparecendo como recusada
   // (`contact_blocked` → `canceled` em `mapStatusParaApi`) — por isso o filtro
   // é só de pessoal, pela mesma primitiva de ids da lista do inbox.
-  const pessoais = await idsDeContatosPessoais(supabase, activeOrg.orgId);
-  if (pessoais.length > 0) {
-    query = query.not("contact_id", "in", `(${pessoais.join(",")})`);
-  }
+  //
+  // A EXCLUSÃO é a régua única (`excluirContatosPessoais`): `not in` sozinho
+  // descartaria também a chamada sem contato (`NULL NOT IN (...)` = NULL), que
+  // é o caso de todo número que ainda não virou contato (#6013).
+  const pessoais = await idsDeContatosPessoais(supabase, organizationId);
+  query = excluirContatosPessoais(query, pessoais);
 
   if (q.direction) query = query.eq("direction", q.direction);
 
-  const { data, error } = await query;
+  const { data, error, count } = await query;
+  if (q.page !== undefined && error?.code === "PGRST103") {
+    let contagem = supabase
+      .from("voice_calls")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", organizationId)
+      .eq("provider", "sip");
+    contagem = excluirContatosPessoais(contagem, pessoais);
+    if (q.direction) contagem = contagem.eq("direction", q.direction);
+    const { count: total, error: falha } = await contagem;
+    if (falha || total === null)
+      return fail("internal_error", falha?.message ?? "Falha ao contar chamadas.", 500, {
+        requestId,
+      });
+    return ok([], { requestId, meta: { total, page: q.page, page_size: q.limit } });
+  }
   if (error) return fail("internal_error", error.message, 500, { requestId });
 
   const rows = (data ?? []).map((row) => {
@@ -137,7 +197,12 @@ export async function GET(req: NextRequest): Promise<Response> {
   // banco) — aplicado aqui em vez de no query builder acima.
   const filtered = q.status ? rows.filter((r) => r.status === q.status) : rows;
 
-  return ok(filtered, { requestId });
+  return ok(filtered, {
+    requestId,
+    ...(q.page !== undefined
+      ? { meta: { total: count ?? 0, page: q.page, page_size: q.limit } }
+      : {}),
+  });
 }
 
 export async function POST(req: NextRequest): Promise<Response> {
@@ -201,20 +266,45 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   // Trunk da organização (Configurações > Trunk SIP) — fallback pro env pra
   // quem ainda não cadastrou nada na tela.
-  const { data: trunkConfig } = await supabase
-    .from("voip_trunk_settings")
-    .select("endpoint_name, is_active")
-    .eq("organization_id", activeOrg.orgId)
-    .maybeSingle();
-  const trunkEndpoint =
-    trunkConfig && trunkConfig.is_active ? trunkConfig.endpoint_name : process.env.VOIP_TRUNK_ENDPOINT;
+  const trunkEndpoint = await troncoDaOrganizacao(supabase, activeOrg.orgId);
   if (!trunkEndpoint) {
-    return fail(
-      "trunk_not_configured",
-      "Nenhum trunk SIP configurado para esta organização (Configurações > Trunk SIP).",
-      422,
-      { requestId },
-    );
+    return fail(TRONCO_NAO_CONFIGURADO.code, TRONCO_NAO_CONFIGURADO.message, TRONCO_NAO_CONFIGURADO.status, {
+      requestId,
+    });
+  }
+
+  // Número de saída (caller ID). Até aqui era sempre o da INSTALAÇÃO, em
+  // `VOIP_DEFAULT_CALLER_ID`, mesmo com a organização cadastrando os próprios
+  // DIDs. Quem liga pode pedir um número da organização (`fromNumberId`); o
+  // número em si nunca vem do corpo — sai de `phone_numbers`, com o escopo da
+  // organização, e número inativo ou de outra organização é recusado ANTES de
+  // criar a linha em `voice_calls` (nenhuma chamada órfã, nenhum originate).
+  // Sem pedido, o env continua valendo: instalação que já configurou o caller
+  // ID por env não muda de comportamento.
+  let callerId = process.env.VOIP_DEFAULT_CALLER_ID;
+  let numeroDeSaidaId: string | null = null;
+  if (input.fromNumberId) {
+    // Só no tronco da própria organização. No da instalação (fallback do env)
+    // o pedido é recusado e o caller ID segue sendo o do operador.
+    if ((await troncoSalvoDaOrganizacao(supabase, activeOrg.orgId)) !== trunkEndpoint) {
+      const r = NUMERO_DE_SAIDA_EXIGE_TRONCO_DA_ORGANIZACAO;
+      return fail(r.code, r.message, r.status, { requestId });
+    }
+    const numeros = await numerosDaOrganizacao(supabase, activeOrg.orgId);
+    if (!numeros) {
+      return fail("internal_error", "Falha ao ler os números da organização.", 500, { requestId });
+    }
+    const escolhido = numeroElegivel(numeros, input.fromNumberId);
+    if (!escolhido) {
+      return fail(
+        NUMERO_DE_SAIDA_INVALIDO.code,
+        NUMERO_DE_SAIDA_INVALIDO.message,
+        NUMERO_DE_SAIDA_INVALIDO.status,
+        { requestId },
+      );
+    }
+    callerId = escolhido.number;
+    numeroDeSaidaId = escolhido.id;
   }
 
   // Gerado ANTES do insert e passado como `channelId` pro ARI (originateCall):
@@ -249,7 +339,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   try {
     const channel = await originateCall({
       toNumber: input.toNumber,
-      fromNumber: process.env.VOIP_DEFAULT_CALLER_ID,
+      fromNumber: callerId,
       trunkEndpoint,
       callerLabel: input.mode,
       channelId,
@@ -262,7 +352,12 @@ export async function POST(req: NextRequest): Promise<Response> {
       resourceType: "voice_calls",
       resourceId: callRow.id,
       requestId,
-      metadata: { direction: "outbound", mode: input.mode, to_number: input.toNumber },
+      metadata: {
+        direction: "outbound",
+        mode: input.mode,
+        to_number: input.toNumber,
+        ...(numeroDeSaidaId ? { from_number_id: numeroDeSaidaId } : {}),
+      },
     });
 
     return ok({ callId: callRow.id, channelId: channel.id }, { status: 201, requestId });

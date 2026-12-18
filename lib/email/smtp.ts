@@ -15,7 +15,7 @@ interface SendArgs {
   headers?: Record<string, string>;
 }
 export type EmailDeliveryError =
-  "not_configured" | "send_failed" | "rate_limited" | "sender_rejected";
+  "not_configured" | "send_failed" | "rate_limited" | "sender_rejected" | "recipient_rejected";
 interface SendResult {
   ok: boolean;
   id?: string;
@@ -65,9 +65,12 @@ function getTransport(config: SmtpConfig) {
   return transporter;
 }
 function classify(error: unknown): EmailDeliveryError {
-  const value = error as { code?: string; responseCode?: number };
+  const value = error as { code?: string; responseCode?: number; command?: string };
   if (value.responseCode === 429 || value.code === "ETIMEDOUT") return "rate_limited";
-  if (value.responseCode === 550 || value.responseCode === 553) return "sender_rejected";
+  if (value.responseCode === 550 || value.responseCode === 553) {
+    if (value.command === "MAIL FROM") return "sender_rejected";
+    if (value.command === "RCPT TO") return "recipient_rejected";
+  }
   return "send_failed";
 }
 

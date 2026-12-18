@@ -31,18 +31,35 @@ describe("saída configurável ligada nos envios automáticos", () => {
     expect(trecho).toContain("preview ? null");
     // A intenção (job, seq da 1ª mensagem física) é o que faz a contagem valer
     // uma vez por mensagem: sem ela o reprocesso conta de novo.
-    expect(trecho).toContain("mensagem: { jobId: preview ? \"\" : liveJob().id, seq: seq + 1 }");
+    //
+    // O `seq` é `seqDoEnvio`, e não `seq + 1` escrito no lugar: desde a #4370 a
+    // MESMA âncora é a fronteira do envio no `send_ledger` (`envio_seq`), e ela
+    // nasce uma vez por `send_message` (`const seqDoEnvio = seq + 1`), antes das
+    // bolhas. Duas expressões seriam duas réguas para o mesmo número.
+    expect(trecho).toContain(
+      "mensagem: { jobId: preview ? \"\" : liveJob().id, seq: seqDoEnvio }",
+    );
+    expect(src).toContain("const seqDoEnvio = seq + 1;");
+    expect(src).toContain("envioSeq: seqDoEnvio,");
+    expect(src).toContain("enviarVoz(texto, seqDoEnvio)");
   });
 
   it("followup-turn usa enviarComSaidaConfiguravel com modelo === undefined", () => {
     const src = fonte("lib/agent-engine/agent/followup-turn.ts");
     const idx = src.indexOf("enviarComSaidaConfiguravel(");
     expect(idx).toBeGreaterThan(-1);
-    const trecho = src.slice(idx, idx + 900);
+    // #5277 — a janela cresceu junto com o miolo: o passo passou a montar as
+    // bolhas (texto + mídia da Resposta rápida) entre a chamada e o `channel.send`.
+    const trecho = src.slice(idx, idx + 2400);
     expect(trecho).toContain("modelo === undefined ? conversationId : null");
     // A MESMA intenção do `channel.send` (seq: 1): o `queued` re-tenta o job.
     expect(trecho).toContain("mensagem: { jobId: job.id, seq: 1 }");
-    expect(trecho).toContain("jobId: job.id, jobClaim: claimOfJob(job), seq: 1,");
+    // #5277 — o `channel.send` virou um laço: cada bolha leva o `seq` dela na
+    // MESMA identidade `(job_id, seq)`. A intenção do `seq: 1` continua a mesma —
+    // a PRIMEIRA bolha é a do índice 0; trocar `indice + 1` por `indice` faria a
+    // primeira nascer com seq 0 e a contagem de envio deixaria de bater.
+    expect(trecho).toContain("jobId: job.id, jobClaim: claimOfJob(job), seq: indice + 1,");
+    expect(trecho).toContain("for (let indice = 0; indice < bolhas.length; indice += 1)");
   });
 
   it("saida-configuravel.ts: enviarComSaidaConfiguravel chama contarEnvioAutomatico, comSaida, desfazerContagem e audita", () => {

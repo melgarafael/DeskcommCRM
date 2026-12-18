@@ -9,7 +9,7 @@
  * NESTE navegador — o mesmo marcador que o layout de `/app` escreve a partir do
  * banco —, então o sistema inteiro em volta (menu, topo, fundo, cartões) já
  * aparece como ficaria. Nada é gravado até "Salvar"; sair da tela devolve o
- * marcador ao que está salvo. O CSS dos dez templates está na página
+ * marcador ao que está salvo. O CSS dos templates do catálogo está na página
  * (`page.tsx`), escopado pelo id, e só pinta o id que o marcador carregar.
  *
  * ── O modo claro/escuro é de cada pessoa ───────────────────────────────────
@@ -88,6 +88,7 @@ const RAIOS: { valor: Raio | null; rotulo: string }[] = [
   { valor: "arredondado", rotulo: "Arredondado" },
 ];
 const DENSIDADES: { valor: Densidade; rotulo: string }[] = [
+  { valor: "espacosa", rotulo: "Espaçosa" },
   { valor: "confortavel", rotulo: "Confortável" },
   { valor: "compacta", rotulo: "Compacta" },
 ];
@@ -306,7 +307,7 @@ export function GaleriaDeAparencia({
             />
           </Campo>
 
-          <Campo rotulo={t("Densidade")} ajuda={t("Compacta mostra mais informação por tela.")}>
+          <Campo rotulo={t("Densidade")} ajuda={t("Espaçosa dá mais respiro entre blocos; compacta mostra mais informação por tela.")}>
             <Segmentos
               rotulo={t("Densidade")}
               opcoes={DENSIDADES.map((d) => ({ valor: d.valor, rotulo: t(d.rotulo) }))}

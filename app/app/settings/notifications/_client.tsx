@@ -4,6 +4,7 @@ import { useT } from "@/hooks/i18n/useT";
 
 import { useState, useSyncExternalStore } from "react";
 
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { useNotificationPermission } from "@/hooks/notifications/useNotificationPermission";
@@ -62,11 +63,20 @@ export function NotificationPrefsClient() {
    * desta tabela, o cartão "Nesta instalação, os avisos só aparecem com o site
    * aberto", com o porquê e como conseguir as chaves. Uma segunda frase aqui
    * repetiria aquela.
+   *
+   * `sem_rede` e `indisponivel` não afirmam o que a tela não mediu (#3116): o
+   * servidor não disse que recusou, e a inscrição anterior pode continuar de pé.
+   * Por isso a frase fala do que NÃO deu para confirmar e manda tentar de novo,
+   * em vez de anunciar uma recusa que não houve.
    */
   function textoDaInscricao(r: ResultadoDaInscricao): string | null {
     if (r.situacao === "sem_rede")
       return t(
-        "Não consegui falar com o servidor, então este aparelho não foi inscrito: confira a internet e ligue o Push de novo.",
+        "Não consegui falar com o servidor, então não sei se este aparelho ficou inscrito: confira a internet e ligue o Push de novo.",
+      );
+    if (r.situacao === "indisponivel")
+      return t(
+        "O servidor não conseguiu gravar a inscrição deste aparelho agora, então os avisos podem não chegar: tente de novo em instantes.",
       );
     if (r.situacao === "recusado")
       return t(
@@ -89,6 +99,24 @@ export function NotificationPrefsClient() {
           "O navegador recusou criar a inscrição de Push deste aparelho, então os avisos não vão chegar: o interruptor voltou a ficar desligado.",
         );
     }
+  }
+
+  /**
+   * O CAMINHO DE AÇÃO DA INSCRIÇÃO RECUSADA (issue #3116).
+   *
+   * A inscrição que este navegador tem pode ser ANTIGA, de um serviço de push
+   * que a rota não aceita mais: reaproveitá-la repete a mesma recusa para
+   * sempre, e a pessoa nunca mais liga os alertas. Aqui a inscrição velha é
+   * desfeita e outra nasce — o navegador emite o endpoint do serviço que ele
+   * usa hoje. Se a recusa for de outra natureza, o resultado volta recusado e o
+   * interruptor cai de novo; nada fica prometido sem prova.
+   */
+  async function refazerInscricao(category: NotifyCategory) {
+    if (!algumPushLigado(gravarCanal(category, "push", true))) return;
+    const resultado = await syncPushSubscription({ refazer: true });
+    setLinhaDaRecusa(category);
+    if (pushNaoEntrega(resultado)) gravarCanal(category, "push", false);
+    setRecusaDoPush(resultado && textoDaInscricao(resultado) ? resultado : null);
   }
 
   async function onToggle(category: NotifyCategory, channel: NotifyChannelPref, on: boolean) {
@@ -126,9 +154,9 @@ export function NotificationPrefsClient() {
         <thead className="border-b">
           <tr>
             <th className="px-4 py-3 text-left font-medium">{t("Categoria")}</th>
-            <th className="px-4 py-3 text-center font-medium">Email</th>
-            <th className="px-4 py-3 text-center font-medium">In-app</th>
-            <th className="px-4 py-3 text-center font-medium">Push</th>
+            <th className="px-4 py-3 text-center font-medium">{t("Email")}</th>
+            <th className="px-4 py-3 text-center font-medium">{t("In-app")}</th>
+            <th className="px-4 py-3 text-center font-medium">{t("Push")}</th>
           </tr>
         </thead>
         <tbody>
@@ -157,11 +185,32 @@ export function NotificationPrefsClient() {
                         ? recusaDoPush.motivo
                         : recusaDoPush.situacao
                     }
+                    data-codigo={recusaDoPush.situacao === "recusado" ? recusaDoPush.codigo : undefined}
                     role={pushNaoEntrega(recusaDoPush) ? "alert" : "status"}
                   >
                     <p>{textoDaInscricao(recusaDoPush)}</p>
-                    {recusaDoPush.situacao === "recusado" && recusaDoPush.motivo ? (
+                    {/*
+                      A FRASE DO SERVIDOR, e não "Campos inválidos." (#3116): é
+                      ela que diz POR QUE este aparelho não foi aceito. Quando a
+                      recusa é de serviço de push, o caminho de ação vem junto —
+                      refazer a inscrição resolve a inscrição antiga de host que
+                      a instalação não entrega mais.
+                    */}
+                    {(recusaDoPush.situacao === "recusado" ||
+                      recusaDoPush.situacao === "indisponivel") &&
+                    recusaDoPush.motivo ? (
                       <p className="mt-0.5">{recusaDoPush.motivo}</p>
+                    ) : null}
+                    {recusaDoPush.situacao === "recusado" &&
+                    recusaDoPush.codigo === "push_service_unsupported" ? (
+                      <Button
+                        variant="link"
+                        size="sm"
+                        className="mt-1"
+                        onClick={() => void refazerInscricao(linhaDaRecusa)}
+                      >
+                        {t("Refazer a inscrição deste aparelho")}
+                      </Button>
                     ) : null}
                   </div>
                 ) : null}
@@ -185,7 +234,11 @@ export function NotificationPrefsClient() {
               </td>
               <td className="px-4 py-3 text-center">
                 <Switch
-                  checked={pushEfetivo(prefs, cat, "push")}
+                  // Sem permissão concedida neste aparelho, nenhum aviso sai do
+                  // Push — e a inscrição só nasce no toque que pede a permissão.
+                  // Mostrar "ligado" aqui (o padrão das preferências) era dizer
+                  // que o celular avisa quando ele nunca foi inscrito.
+                  checked={permission === "granted" && pushEfetivo(prefs, cat, "push")}
                   disabled={denied || unsupported}
                   onCheckedChange={(on) => void onToggle(cat, "push", on)}
                   aria-label={`${t(LABELS[cat])} via push`}

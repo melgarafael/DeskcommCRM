@@ -16,6 +16,7 @@ import {
   createSupabaseFollowupGateDb,
   resolveAgentForAutomaticTrigger,
 } from "@/lib/followup/agent-followup-gate";
+import { resolverNegocioDaFronteira } from "@/lib/followup/elegibilidade-do-negocio";
 import { flowGraphSchema } from "@/lib/followup/graph-schema";
 
 /**
@@ -40,6 +41,13 @@ export type EnrollFollowupInput = {
   agentId?: string;
   actorUserId: string | null;
   requestId: string;
+  /**
+   * #5349 — início AGENDADO, só para a inscrição em lote (`inscricao-em-lote.ts`).
+   * Ausente, a inscrição individual continua imediata: `default now()` da coluna
+   * (migration 0147) resolve com o relógio do banco. Presente, precisa ser
+   * FUTURO — é o ritmo por número que impede a rajada de primeiras mensagens.
+   */
+  nextEvalAt?: Date;
 };
 
 export type EnrollFollowupOk = { ok: true; enrollment: Record<string, unknown> };
@@ -161,6 +169,12 @@ export async function enrollFollowupFlow(
     };
   }
 
+  // #4191: a inscrição passa a carregar o NEGÓCIO (não só o contato). Sem isto a
+  // guarda de cobrança não teria como distinguir o card marcado como não
+  // comercial do outro negócio aberto da mesma pessoa, e a única saída seria
+  // calar o contato — que é justamente o que a issue proíbe.
+  const negocioId = await resolverNegocioDaFronteira(supabase, boundary);
+
   const { data: created, error: insErr } = await supabase
     .from("followup_enrollments")
     .insert({
@@ -168,10 +182,14 @@ export async function enrollFollowupFlow(
       pointer_id: pointerId,
       version_id: pointer.active_version_id,
       contact_id: contactId,
+      lead_id: negocioId,
       current_node_id: triggerNode.id,
       status: "active",
-      // next_eval_at omite: default now() do banco (migration 0147). new Date()
-      // do processo fica 17–34 ms à frente e o claim `<= now()` pula o tick.
+      // Sem `nextEvalAt`, next_eval_at omite: default now() do banco (migration
+      // 0147). new Date() do processo fica 17–34 ms à frente e o claim `<= now()`
+      // pula o tick. Com `nextEvalAt` (lote), o instante é FUTURO por construção,
+      // então o desvio do relógio do processo é irrelevante.
+      ...(input.nextEvalAt ? { next_eval_at: input.nextEvalAt.toISOString() } : {}),
       agent_id: agentId,
       service_boundary: boundary,
       conversation_id: boundary.conversation_id,

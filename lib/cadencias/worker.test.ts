@@ -90,4 +90,18 @@ describe("assuntoDaResposta", () => {
     const passos: Passo[] = [{ id: "e1", tipo: "email", assunto: "", corpo: "x", mesmaConversa: true }];
     expect(assuntoDaResposta(passos, "e1")).toBe("Re:");
   });
+
+  it("passo anterior que JÁ nasce com Re: não vira Re: Re: (o defeito que a #1121 expôs)", () => {
+    const passos: Passo[] = [
+      { id: "e1", tipo: "email", assunto: "Re: Proposta comercial", corpo: "x", mesmaConversa: true },
+    ];
+    expect(assuntoDaResposta(passos, "e1")).toBe("Re: Proposta comercial");
+  });
+
+  it("marca estrangeira do passo anterior é normalizada para Re:", () => {
+    const passos: Passo[] = [
+      { id: "e1", tipo: "email", assunto: "ENC: Proposta", corpo: "x", mesmaConversa: true },
+    ];
+    expect(assuntoDaResposta(passos, "e1")).toBe("Re: Proposta");
+  });
 });

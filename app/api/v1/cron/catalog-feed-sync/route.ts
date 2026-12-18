@@ -36,6 +36,13 @@
  * não só para esta rota. Desligada, nenhuma fonte é lida — nem a de quem
  * configurou o feed antes de o dono do servidor desligar.
  *
+ * A chave é perguntada DUAS vezes desde o #4871: uma sem empresa, que é o TETO
+ * da instalação e sai da rodada inteira; e outra por fonte, com o
+ * `organization_id` dela (`organization_modules`). Numa instalação que hospeda
+ * várias empresas, a que desligou o módulo não pode continuar tendo o feed
+ * buscado e o preço reescrito — e a que não desligou tem de rodar na MESMA
+ * batida. Empresa sem linha herda a instalação; leitura ilegível fecha.
+ *
  * ─── Falha repetida não fica muda ───────────────────────────────────────────
  *
  * Toda rodada grava o desfecho na própria fonte (`ultimo_resumo`,
@@ -59,16 +66,17 @@ import { audit } from "@/lib/audit";
 import { fail, ok } from "@/lib/api/wrappers";
 import { autorizaCron } from "@/lib/auth/cron-auth";
 import {
+  FORMATOS_DO_FEED,
   lerFeed,
   type FormatoDoFeed,
   planejarRodada,
-  type ProdutoDoCatalogo,
   resumoDoPlano,
 } from "@/lib/catalogo/feed";
 import { aplicarPlano, type BancoDoFeed, type CamposDoUpdate, type LinhaDoProduto } from "@/lib/catalogo/feed-aplicacao";
 import { REF_DO_AVISO } from "@/lib/catalogo/fonte-do-feed";
 import { buscarFeedDaUrl } from "@/lib/catalogo/feed-remoto";
 import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
+import { lerProdutosDoFeed } from "@/lib/catalogo/produtos-do-feed";
 import { recursoOcioso } from "@/lib/cron/piso-ocioso";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { idsDeOrgsParadas } from "@/lib/organizacao/operante";
@@ -122,7 +130,10 @@ export interface ResultadoDaFonte {
 export async function sincronizarFontes(
   admin: ReturnType<typeof createAdminClient>,
 ): Promise<ResultadoDaFonte[] | null> {
-  // O PORTÃO DO MÓDULO, antes de ler qualquer fonte. `null` = desligado.
+  // O TETO, antes de ler qualquer fonte. `null` = a INSTALAÇÃO não tem o módulo,
+  // e a rodada inteira sai sem consultar nada. A exceção da empresa é perguntada
+  // no laço, com o `organization_id` da própria fonte — o servidor é teto, a
+  // linha da empresa tira (a mesma ordem de `modulosLigados`).
   if (!(await moduloLigado(admin, "catalogo_por_feed"))) return null;
 
   const { data: fontes, error } = await admin
@@ -154,6 +165,23 @@ export async function sincronizarFontes(
       });
       continue;
     }
+    // A EMPRESA que desligou o módulo (#4871): a fonte dela não é lida, nada sai
+    // para a internet e nenhum campo da fonte é tocado — nem `ultima_leitura_em`,
+    // nem `falhas_seguidas`. Não é falha da origem; é a chave desligada, e o
+    // resumo da rodada diz isso. Leitura ilegível da empresa também fecha aqui:
+    // `moduloLigado` responde `false` quando a camada por empresa não respondeu.
+    if (!(await moduloLigado(admin, "catalogo_por_feed", fonte.organization_id))) {
+      resultados.push({
+        organization_id: fonte.organization_id,
+        criados: 0,
+        atualizados: 0,
+        desativados: 0,
+        inalterados: 0,
+        erros: 0,
+        falhou: "modulo_desligado_na_empresa",
+      });
+      continue;
+    }
     const resumo: ResultadoDaFonte = {
       organization_id: fonte.organization_id,
       criados: 0,
@@ -167,29 +195,27 @@ export async function sincronizarFontes(
       const remoto = await buscarFeedDaUrl(fonte.url);
       if (!remoto.ok) throw new Error(remoto.motivo);
 
-      const leitura = lerFeed(remoto.texto, fonte.formato === "csv" ? "csv" : "json");
+      // A fonte grava o que a rota validou; o que o código não conhece cai no JSON,
+      // o formato de antes do campo existir.
+      const formato = FORMATOS_DO_FEED.find((conhecido) => conhecido === fonte.formato) ?? "json";
+      const leitura = lerFeed(remoto.texto, formato);
       if (!leitura.ok) throw new Error(leitura.motivo);
 
-      const { data: lidos, error: erroLeitura } = await admin
-        .from("catalog_products")
-        .select("id,id_externo,nome,descricao,preco_cents,fotos,quantidade,ativo")
-        .eq("organization_id", fonte.organization_id);
-      if (erroLeitura) throw new Error(erroLeitura.message);
+      const catalogo = await lerProdutosDoFeed(admin, fonte.organization_id);
+      if (!catalogo.ok) throw new Error(catalogo.erro);
 
-      const existentes = ((lidos ?? []) as unknown as ProdutoDoCatalogo[]).filter(
-        (produto) => produto.id_externo !== null,
-      );
+      const moeda = await moedaDaOrganizacao(admin, fonte.organization_id);
 
       const plano = planejarRodada(leitura.registros, {
-        existentes,
+        existentes: catalogo.produtos,
         mapeamento: fonte.mapeamento ?? {},
+        formato: leitura.formato,
+        moeda,
       });
       // Trava da desativação (feed sem item reconhecível, ou mais da metade fora
       // de linha): nada é aplicado e a rodada é FALHA — conta para o aviso.
       if (plano.recusa) throw new Error(plano.recusa);
       const contagem = resumoDoPlano(plano);
-
-      const moeda = await moedaDaOrganizacao(admin, fonte.organization_id);
 
       const banco: BancoDoFeed = {
         criar: async (linha: LinhaDoProduto) => {

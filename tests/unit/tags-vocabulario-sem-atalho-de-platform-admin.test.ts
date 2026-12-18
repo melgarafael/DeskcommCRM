@@ -50,6 +50,8 @@ vi.mock("@/lib/auth/server", () => ({
   mfaEmDivida: async () => false,
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc, from }) }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
+vi.mock("@/lib/ai/dispatcher/rate-limit", () => ({ checkRateLimit: vi.fn() }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn() }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
 vi.mock("next/navigation", () => ({ redirect: redirecionar, useRouter: () => ({ refresh: vi.fn() }) }));
@@ -157,6 +159,19 @@ describe("CONTROLE: com papel de gerente a porta abre — senão os casos acima 
     const resposta = await postar(corpo);
     expect(resposta.status, await resposta.clone().text()).toBe(422);
     expect(chamadas()).not.toContain("fn_vocabulario_de_tags_operar");
+  });
+
+  it("busca o intervalo correto na ordem inversa sem ordenar apenas a página", async () => {
+    rpc.mockImplementation(async (fn: string) => {
+      if (fn === "fn_vocabulario_de_tags_pagina") return { data: { items: [], total: 47 }, error: null };
+      return { data: null, error: null };
+    });
+    await TagsPage({ searchParams: Promise.resolve({ page: "2", tamanho: "20", ordem: "desc", busca: "vip" }) });
+    const consultas = rpc.mock.calls.filter(([fn]) => fn === "fn_vocabulario_de_tags_pagina");
+    expect(consultas).toEqual([
+      ["fn_vocabulario_de_tags_pagina", { p_org: ORG, p_busca: "vip", p_offset: 0, p_limit: 1 }],
+      ["fn_vocabulario_de_tags_pagina", { p_org: ORG, p_busca: "vip", p_offset: 7, p_limit: 20 }],
+    ]);
   });
 
   it("a página lê o vocabulário sem redirecionar", async () => {

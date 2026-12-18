@@ -60,10 +60,17 @@ describe("o catálogo da loja chega ao acervo", () => {
   });
 
   it("⭐ o indexador procura a loja por um status que a tabela aceita", () => {
+    // A leitura da integração saiu do worker para `lib/nuvemshop/credenciais.ts`
+    // (#5435) para catálogo e pedido usarem a MESMA régua. A cerca segue a
+    // chamada: exige o arquivo onde ela mora E que o indexador use o helper —
+    // senão o worker poderia voltar a ter uma cópia própria sem ninguém ver.
     const worker = ler("workers/rag-indexer.ts");
-    expect(worker).toContain('.eq("status", "healthy")');
+    const credenciais = ler("lib/nuvemshop/credenciais.ts");
+    expect(worker).toContain("credenciaisDaLoja");
+    expect(credenciais).toContain('.eq("status", "healthy")');
     // `active` nunca esteve no CHECK de tenant_integrations: connecting,
     // healthy, token_expired, scope_missing, disconnected, rate_limited, error.
+    expect(credenciais).not.toContain('.eq("status", "active")');
     expect(worker).not.toContain('.eq("status", "active")');
   });
 
@@ -98,17 +105,24 @@ describe("o catálogo da loja chega ao acervo", () => {
    */
 
   it("⭐ a credencial é decifrada com o argumento que a função tem", () => {
+    // A decifragem mora em `lib/nuvemshop/credenciais.ts` desde o #5435 (o
+    // `rag-indexer` passou a importar o helper). As asserções são as mesmas —
+    // a cerca só passa a ler o arquivo onde a chamada está.
     const worker = ler("workers/rag-indexer.ts");
+    const credenciais = ler("lib/nuvemshop/credenciais.ts");
     // `fn_decrypt_oauth(ciphertext bytea)` — um argumento. Pedia-se
     // `p_organization_id`/`p_integration_id`, que não existem em assinatura
     // nenhuma: a credencial voltava nula e o catálogo ficava vazio em silêncio.
-    expect(worker).toContain('rpc("fn_decrypt_oauth", {');
-    expect(worker).toContain("ciphertext: cifrado");
+    expect(credenciais).toContain('rpc("fn_decrypt_oauth", {');
+    expect(credenciais).toContain("ciphertext: cifrado");
     // `p_integration_id:` com dois-pontos é sintaxe de objeto: o comentário
     // que explica o bug pode citar o nome, a CHAMADA não pode usá-lo.
-    expect(worker).not.toContain("p_integration_id:");
+    expect(credenciais).not.toContain("p_integration_id:");
     // E o select precisa trazer o que vai ser decifrado.
-    expect(worker).toContain("oauth_access_token_encrypted");
+    expect(credenciais).toContain("oauth_access_token_encrypted");
+    // O indexador usa o helper: sem isto a cerca do arquivo novo ficaria verde
+    // mesmo se o worker voltasse a ter uma cópia própria.
+    expect(worker).toContain("credenciaisDaLoja");
   });
 
   // Esta cerca já nasceu mentindo uma vez: dizia "em workers/" e lia UM

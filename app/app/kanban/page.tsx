@@ -29,8 +29,22 @@ export const metadata: Metadata = { title: "Funis" };
  * `podeGerenciar` usa o MESMO critério delas (o papel na organização ativa, sem
  * atalho de platform admin, que as rotas não concedem por padrão): mostrar um
  * botão que o servidor recusaria seria prometer o que não se cumpre.
+ *
+ * ⚠️ COM UM FUNIL SÓ, ESTA ROTA ENTREGA O QUADRO (#5769). A lista existe para
+ * ESCOLHER; numa instalação de um funil ela tem um item, e o único caminho até
+ * o quadro custava um clique a mais. O desvio é daqui, do servidor, e não de um
+ * efeito no cliente: `useEffect` que troca de rota depois de pintar mostraria a
+ * lista por um quadro. A régua é a QUANTIDADE de funis não arquivados — com
+ * dois vivos, um deles `is_default`, a tela continua sendo a lista. E
+ * `?lista=1` é a porta de volta, porque é aqui que se cria, reordena, arquiva e
+ * importa funil: o cabeçalho do quadro oferece "Todos os funis" a quem gerencia
+ * apontando para ela.
  */
-export default async function KanbanPickerPage() {
+export default async function KanbanPickerPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ lista?: string }>;
+}) {
   const user = await requireAuth();
   const activeOrg = await resolveActiveOrg(user);
   if (!activeOrg) redirect("/app");
@@ -53,6 +67,14 @@ export default async function KanbanPickerPage() {
 
   const todos = (data ?? []) as Array<FunilDaLista & { is_archived: boolean }>;
   const funis = todos.filter((f) => !f.is_archived);
+  // A DECISÃO DE QUAL TELA ESTA ROTA ENTREGA (#5769). Depois da partição, e não
+  // antes: arquivado não conta para a quantidade — um funil vivo e um na gaveta
+  // é o caso de um funil só. `?lista=1` vence a contagem porque a lista é onde
+  // se cria o segundo funil (e se tira o arquivado da gaveta).
+  const pediuALista = (await searchParams)?.lista === "1";
+  const funilUnico = funis.length === 1 ? (funis[0] ?? null) : null;
+  if (funilUnico && !pediuALista) redirect(`/app/pipelines/${funilUnico.id}`);
+
   const podeGerenciar = ROLE_RANK[activeOrg.role] >= ROLE_RANK.manager;
   // O arquivo só vai para quem pode mexer nele: tirar do arquivo e excluir são
   // `requireRole("manager")` nas rotas, e mostrar a gaveta a quem receberia 403

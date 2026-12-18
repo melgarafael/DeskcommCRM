@@ -70,6 +70,8 @@ export async function emitirMudancaVindaDoGoogle(
   organizationId: string,
   antes: EstadoDoCompromisso,
   depois: EstadoDoCompromisso,
+  /** Quem mexeu lá fora. O Outlook (#1754) usa o mesmo caminho de aviso. */
+  origem: "google" | "outlook" = "google",
 ): Promise<void> {
   const transicao = transicaoVindaDoGoogle(antes, depois);
   if (!transicao) return;
@@ -126,13 +128,13 @@ export async function emitirMudancaVindaDoGoogle(
         },
         tipo: (tipo as { slug?: string; name?: string } | null) ?? null,
         leadIds: ((links ?? []) as Array<{ lead_id: string }>).map((l) => l.lead_id),
-        autor: "google",
+        autor: origem,
       }),
-      p_metadata: { origem: "google_sync" },
+      p_metadata: { origem: `${origem}_sync` },
     } as never);
     if (error) throw new Error(error.message);
   } catch (err) {
-    logger.error("[agenda-google] mudança vinda do Google não virou evento", {
+    logger.error(`[agenda-${origem}] mudança vinda de fora não virou evento`, {
       organization_id: organizationId,
       appointment_id: depois.id,
       gatilho,

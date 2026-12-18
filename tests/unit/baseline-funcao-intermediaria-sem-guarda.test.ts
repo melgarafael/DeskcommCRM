@@ -144,6 +144,12 @@ const SEM_GUARDA_DECLARADAS = new Map<string, string>([
   ["fn_conversation_assign #5", "sem `fn_support_write_allowed`; a guarda nasceu depois (linha 18687)"],
   ["emit_event #1", "sem `fn_support_write_allowed`; a guarda nasceu depois (linha 18687)"],
   ["fn_mesclar_contatos #1", "sem `fn_support_write_allowed`; a guarda nasceu depois (linha 18687)"],
+  [
+    "fn_set_channel_routing #1",
+    "sem `fn_is_platform_admin_full`; ali o reset de gestor não existia (p_reset sempre apagava a linha), " +
+      "então na #5381 a `_full` não é portão de acesso e sim o ESCOPO do reset — o portão " +
+      "(manager + `fn_support_write_allowed` + `fn_session_mfa_proven`) é o mesmo da final",
+  ],
   ["fn_agenda_settings #1", "sem `fn_session_mfa_proven`; a guarda nasceu depois (linha 21931)"],
   ["fn_appointment_change_core #1", "sem `fn_session_mfa_proven`; a guarda nasceu depois (linha 21931)"],
   ["fn_google_selection #1", "sem `fn_session_mfa_proven`; a guarda nasceu depois (linha 21931)"],

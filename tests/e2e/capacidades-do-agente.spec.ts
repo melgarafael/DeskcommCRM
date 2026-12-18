@@ -25,6 +25,7 @@ import { test, expect, type Page } from "./helpers/test";
 import { TETO_TOOLS_POR_AGENTE } from "@/lib/mcp/tools/selecao-por-pacote";
 
 import { loginComoAdmin } from "./helpers/login-admin";
+import { abrirConfiguracoesAvancadas } from "./helpers/editor-do-agente";
 
 const CREDS_PATH = path.join(process.cwd(), ".e2e-creds.json");
 // Versionada de propósito: `.superpowers/evidence/` está no `.gitignore`, e o
@@ -135,6 +136,8 @@ async function abrirConfiguracao(page: Page): Promise<void> {
   await page.goto(`/app/ai/agents/${AGENTE}`);
   // A primeira renderização desta rota em `next start` leva dezenas de
   // segundos (medido: >30s no primeiro acesso, 4s nos seguintes).
+  // As capacidades ficam no modo avançado (doc 434).
+  await abrirConfiguracoesAvancadas(page);
   await page.getByTestId("tool-picker").waitFor({ state: "visible", timeout: 90_000 });
 }
 

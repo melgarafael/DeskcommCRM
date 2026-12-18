@@ -5,6 +5,7 @@ import { NavHub } from "@/components/shell/NavHub";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { modulosLigados } from "@/lib/instalacao/modulos";
+import { capacidadesDaOrganizacao } from "@/lib/organizacao/capacidades";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -32,7 +33,7 @@ export default async function SettingsHubPage() {
   const activeOrg = await resolveActiveOrg(user);
   const idioma = user.idioma;
 
-  const ligados = await modulosLigados(createAdminClient());
+  const ligados = await modulosLigados(createAdminClient(), activeOrg?.orgId);
   const agencia =
     ligados.includes("agencias") &&
     activeOrg &&
@@ -54,6 +55,10 @@ export default async function SettingsHubPage() {
         interfaceSettings={activeOrg?.interface_settings}
         // A porta do banco externo mora neste hub, e só existe com o módulo ligado.
         modulosLigados={ligados}
+        // Modelos de proposta moram neste hub, e só existem com a capacidade ligada.
+        capacidadesLigadas={
+          activeOrg ? await capacidadesDaOrganizacao(createAdminClient(), activeOrg.orgId) : []
+        }
         title={traduzir("Configurações", idioma)}
         subtitle={traduzir("Sua conta, os dados da empresa e quem tem acesso ao quê.", idioma)}
         locale={idioma}

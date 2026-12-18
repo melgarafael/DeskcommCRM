@@ -1,3 +1,5 @@
+import { FORMATOS_DO_FEED, type FormatoDoFeed } from "@/lib/catalogo/feed";
+
 /**
  * A FONTE DO CATÁLOGO POR FEED vista de fora (#3587, PR #4179; módulo
  * `catalogo_por_feed`, doc 322 A): o que a rota, o cron e a tela de Produtos
@@ -42,7 +44,7 @@ export function resumoDaFonte(bruto: unknown): ResumoDaFonte | null {
 export interface FonteDoFeedNaTela {
   /** Inteira para `manager`+; abaixo disso, só o host (`loja.com.br/…`). */
   url: string;
-  formato: "json" | "csv";
+  formato: FormatoDoFeed;
   /** Já formatada no idioma de quem lê; `null` = nunca leu. */
   ultimaLeitura: string | null;
   resumo: ResumoDaFonte | null;
@@ -82,7 +84,9 @@ export function fonteDoFeedNaTela(
 ): FonteDoFeedNaTela {
   return {
     url: opcoes.podeVerUrl ? linha.url : urlMascarada(linha.url),
-    formato: linha.formato === "csv" ? "csv" : "json",
+    formato: FORMATOS_DO_FEED.includes(linha.formato as FormatoDoFeed)
+      ? (linha.formato as FormatoDoFeed)
+      : "json",
     ultimaLeitura: linha.ultima_leitura_em ? opcoes.formatarData(linha.ultima_leitura_em) : null,
     resumo: resumoDaFonte(linha.ultimo_resumo),
     falhasSeguidas: linha.falhas_seguidas,

@@ -15,9 +15,15 @@ import { observeServiceOrigin } from "@/lib/atendimento/origem";
 import { ApiError } from "@/lib/api/types";
 import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
 import { audit } from "@/lib/audit";
+import { metadataDoModulo } from "@/lib/audit/ator-modulo";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
 import { roleAtLeast } from "@/lib/auth/types";
+import {
+  efeitoDaRecusaDoAtendimentoAutomatizado,
+  preservarRecusaDoAtendimentoAutomatizado,
+  recusouAtendimentoAutomatizado,
+} from "@/lib/lgpd/recusa-registrada";
 import { ehRecusaSemInteresse } from "@/lib/lgpd/sem-interesse";
 import { canonicalPhoneBR, phoneLookupVariants } from "@/lib/channels/phone-variants";
 import { encontrarContatoPorTelefone } from "@/lib/channels/contato-por-telefone";
@@ -29,8 +35,13 @@ import {
   nomeDoIndiceUnico,
 } from "@/lib/contacts/conflito-unico";
 import { camposCpfParaGravar, hashCpf } from "@/lib/contacts/cpf";
+import { perfilDaOrganizacao } from "@/lib/legal/perfil-do-pais";
 import type { Contact } from "@/lib/types/contacts";
-import { abrirConversaDoContatoNovo, type PortaDaCriacao } from "@/lib/contacts/conversa-ao-criar";
+import {
+  abrirConversaDoContatoNovo,
+  type DesfechoDaConversa,
+  type PortaDaCriacao,
+} from "@/lib/contacts/conversa-ao-criar";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { listaLegivel } from "@/lib/leads/activity-vocabulary";
 import { registraFalhaDeAtividade } from "@/lib/leads/activity-write-failure";
@@ -60,7 +71,7 @@ import { testaComPrazo } from "@/lib/leads/padrao-do-campo-no-servidor";
 type SB = SupabaseClient;
 
 const SELECT_COLS =
-  "id, organization_id, name, display_name, address_book_name, zip_code, street, number, complement, district, city, state, email, email_normalized, phone_number, cpf_encrypted, birthdate, is_blocked, blocked_reason, is_personal, contact_type, ai_opt_out, is_anonymized, anonymized_at, is_merged_into, merged_at, consent, tags, source, source_metadata, custom_fields, created_at, updated_at, last_activity_at, first_service_at";
+  "id, organization_id, name, display_name, address_book_name, zip_code, street, number, complement, district, city, state, email, email_normalized, phone_number, cpf_encrypted, birthdate, is_blocked, blocked_reason, is_personal, contact_type, ai_opt_out, is_anonymized, anonymized_at, is_merged_into, merged_at, consent, tags, source, source_metadata, custom_fields, created_at, updated_at, last_activity_at, first_service_at, avatar_source, avatar_updated_at";
 
 /**
  * A linha como o banco devolve. `cpf_encrypted` é interno a este módulo e só diz
@@ -123,19 +134,26 @@ function decodeCursor(raw: string): CursorPayload | null {
 
 function actorAuditPayload(actor: Actor): {
   actorUserId: string | null;
+  /** O token de integração por trás da ação, quando houver (`api_tokens.id`). */
+  actorApiTokenId: string | null;
   metadataActor: Record<string, unknown>;
 } {
   if (actor.type === "user") {
-    return { actorUserId: actor.id, metadataActor: { actor_type: "user" } };
+    return { actorUserId: actor.id, actorApiTokenId: null, metadataActor: { actor_type: "user" } };
   }
   return {
     actorUserId: null,
+    // Token de servidor sem escopo de agente (`api_token`): o `id` do ator É o
+    // id da linha do token. No agente de IA, o token vem em `api_token_id`.
+    actorApiTokenId:
+      actor.type === "api_token" ? actor.id : actor.type === "ai_agent" ? (actor.api_token_id ?? null) : null,
     metadataActor: {
       actor_type: actor.type,
       actor_id: actor.id,
       ...(actor.type === "ai_agent" && actor.api_token_id
         ? { actor_api_token_id: actor.api_token_id }
         : {}),
+      ...metadataDoModulo(actor),
     },
   };
 }
@@ -274,6 +292,18 @@ export async function listContactsHandler(
       // cliente mandou ou o número do identificador de chamadas.
       `email.ilike.*${s}*`,
       `phone_number.ilike.*${s}*`,
+      // ─── O ENDEREÇO TAMBÉM ACHA A PESSOA (#3494) ─────────────────────────
+      //
+      // A ficha guarda rua, bairro, cidade e CEP desde a #3494, e quem atende
+      // recebe o endereço antes do telefone ("o cliente da Rua XV"). Sem esta
+      // linha, o dado estava gravado e invisível para a única porta que a tela
+      // usa para procurar.
+      //
+      // A coluna é GERADA e sem acento pela mesma régua do nome (migration
+      // 9649): `ilike` na `street` crua repetiria o defeito da #3924 — "sao
+      // paulo" não acharia "São Paulo". Número, complemento e UF ficam fora da
+      // coluna (ruído textual); o CEP entra abaixo, pelos dígitos.
+      `endereco_sem_acento.like.*${s}*`,
     ];
     if (digits.length >= 8) {
       // 10/11 dígitos sem DDI: no Brasil é DDD+local. Sem o 55, `3284793302`
@@ -316,6 +346,18 @@ export async function listContactsHandler(
       const idsPorCpf = await idsDeContatosPorCpf(ctx, digits);
       if (idsPorCpf.length > 0) orParts.push(`id.in.(${idsPorCpf.join(",")})`);
     }
+    if (digits.length === 8) {
+      // ─── CEP DIGITADO: 8 dígitos também são endereço (#3494) ─────────────
+      //
+      // `contacts.zip_code` é TEXTO LIVRE — o produto atende fora do Brasil e a
+      // 9041 não impôs formato. Na prática o operador grava as duas formas:
+      // `80000-000` (o que o ViaCEP/BrasilAPI devolve) e `80000000` (o que sai
+      // do teclado numérico). Uma variante só acharia metade da base, então as
+      // duas vão no OR.
+      orParts.push(`zip_code.ilike.*${digits}*`);
+      const comMascara = `${digits.slice(0, 5)}-${digits.slice(5)}`;
+      if (comMascara !== digits) orParts.push(`zip_code.ilike.*${comMascara}*`);
+    }
     query = query.or(orParts.join(","));
   }
   // ⚠️ E/OU (#1274). E e OU viraram DOIS textos, e o que os separa e o
@@ -339,6 +381,7 @@ export async function listContactsHandler(
   // opt-out. Só o opt-out: exclusão de campanha e anonimizados não entram aqui.
   if (q.blocked) query = query.eq("is_blocked", q.blocked === "yes");
   if (soContato) query = query.eq("id", soContato);
+  if (q.ids?.length) query = query.in("id", q.ids);
   // Pessoal fora da lista por padrão; `?pessoais=true` lista SÓ pessoais
   // (spec 21, etapa 13 — a tela do filtro e o desmarcar). Sem esta linha a
   // lista de Contatos furava pelo outro lado o esconderijo que o inbox
@@ -499,28 +542,20 @@ export async function getContactHandler(
     if (!roleAtLeast(role, "manager")) {
       cpfDecryptDenied = true;
     } else {
+      // (9423) O propósito vai como PARÂMETRO: o PostgREST abre a transação dele,
+      // e o GUC `app.decrypt_purpose` não tem como ser fixado na mesma transação
+      // desta chamada. A trilha da LEITURA é a linha `contact.cpf_decrypted`, e é
+      // ela que passa a carregar o motivo — antes o motivo ia para uma linha
+      // `contact.updated`, que anunciava uma atualização de ficha que não houve.
       const { data: dec, error: decErr } = await supabase.rpc("decrypt_cpf", {
         p_contact_id: input.contactId,
+        p_purpose: input.decryptPurpose,
       });
       if (decErr) {
         console.warn("[contacts.get] decrypt_cpf RPC unavailable", decErr.message);
       } else if (typeof dec === "string") {
         cpfDecrypted = dec;
       }
-      const a = actorAuditPayload(ctx.actor);
-      await audit({
-        action: "contact.updated",
-        actorUserId: a.actorUserId,
-        organizationId: contact.organization_id,
-        resourceType: "contact",
-        resourceId: contact.id,
-        requestId: ctx.requestId,
-        metadata: {
-          ...a.metadataActor,
-          decrypt_purpose: input.decryptPurpose,
-          success: !!cpfDecrypted,
-        },
-      });
     }
   }
 
@@ -642,6 +677,12 @@ async function erroDeConflitoUnico(
 export interface CreateContactResult {
   contact: Contact;
   action: "created";
+  /**
+   * O que aconteceu com a conversa da ficha manual (#5335): aberta, ou não — e
+   * por quê (`sem_whatsapp` quando o canal respondeu que o número não existe).
+   * A rota devolve isto a quem cadastrou; o `contact` continua sendo o mesmo.
+   */
+  conversa: DesfechoDaConversa;
 }
 
 export interface CreateContactOptions {
@@ -712,7 +753,8 @@ export async function createContactHandler(
     // #2522: os DOIS campos ou NENHUM — o CHECK `contacts_cpf_consistency`
     // recusa a linha inteira se só o hash for gravado. Sem cifra disponível
     // (RPC ausente ou chave não semeada) o contato nasce SEM CPF.
-    Object.assign(insertRow, await camposCpfParaGravar(supabase, input.cpf));
+    const { documento } = await perfilDaOrganizacao(supabase, ctx.organization_id);
+    Object.assign(insertRow, await camposCpfParaGravar(supabase, input.cpf, documento));
   }
 
   const { data: created, error: insErr } = linkedLeadId
@@ -852,7 +894,7 @@ export async function createContactHandler(
       metadata: { ...a.metadataActor, from: { contact_id: null }, to: { contact_id: contact.id } },
     });
   }
-  return { contact, action: "created" };
+  return { contact, action: "created", conversa };
 }
 
 // ---------------------------------------------------------------------------
@@ -1006,14 +1048,37 @@ export async function patchContactHandler(
         ),
       );
     }
-    patch.consent = { ...anterior, ...input.consent };
+    // A recusa do atendimento automatizado permanece (`lib/lgpd/recusa-registrada.ts`). O pedido que
+    // marca concessão nessa finalidade para quem a recusou é respondido com o motivo, como a recusa
+    // "sem interesse" logo acima, e nada do pedido é gravado. Reenviar a recusa passa.
+    if (
+      "automated_service" in input.consent &&
+      recusouAtendimentoAutomatizado(anterior) &&
+      !recusouAtendimentoAutomatizado(input.consent)
+    ) {
+      throw new ApiError(
+        409,
+        "state_conflict",
+        { campo: "consent.automated_service" },
+        ctx.requestId,
+        traduzir(
+          "Este contato recusou o atendimento por IA. A edição do contato não altera essa recusa.",
+          ctx.idioma ?? "pt-BR",
+        ),
+      );
+    }
+    patch.consent = preservarRecusaDoAtendimentoAutomatizado(anterior, { ...anterior, ...input.consent });
+    // A recusa marcada pela edição do contato tem o efeito da recusa pelo formulário: liga a trava
+    // de atendimento humano e retira a autorização de IA. Sem recusa no que vai ser gravado, nada entra.
+    Object.assign(patch, efeitoDaRecusaDoAtendimentoAutomatizado(patch.consent));
   }
   if (input.cpf !== undefined) {
     // Mesma regra do create (#2522): os DOIS campos ou NENHUM. Quando a cifra
     // falha aqui, o par ANTIGO permanece intacto (hash e texto continuam do
     // mesmo CPF) — apagar só um dos dois seria a corrupção silenciosa que o
     // CHECK existe para impedir.
-    Object.assign(patch, await camposCpfParaGravar(supabase, input.cpf));
+    const { documento } = await perfilDaOrganizacao(supabase, ctx.organization_id);
+    Object.assign(patch, await camposCpfParaGravar(supabase, input.cpf, documento));
   }
 
   if (Object.keys(patch).length === 0) {
@@ -1182,6 +1247,8 @@ export async function patchContactHandler(
   await audit({
     action: "contact.updated",
     actorUserId: a.actorUserId,
+    // Só quando há token: a sessão segue com o objeto de sempre.
+    ...(a.actorApiTokenId ? { actorApiTokenId: a.actorApiTokenId } : {}),
     organizationId: contact.organization_id,
     resourceType: "contact",
     resourceId: contact.id,
@@ -1235,9 +1302,36 @@ function throwOnDbError(
  * Tabela nova com RESTRICT para `contacts` entra aqui como uma linha, e o
  * teste que acompanha este handler (`tests/unit/contato-delete.test.ts`)
  * exercita a contagem com filtro de organização.
+ *
+ * `barraSe` é o recorte do que a exclusão NÃO resolve sozinha, num filtro `or`
+ * do PostgREST. Ele tem de dizer o MESMO que `fn_apagar_contato_com_historico`
+ * faz por dentro: a função desvincula o compromisso CANCELADO que não é reserva
+ * de serviço (migration 9405, achado A9 de `curso/ACHADOS.md`), então só barra o
+ * que não está cancelado ou o que é reserva de serviço. Contar a mais faz a tela
+ * pedir um gesto impossível ("cancele" o que já está cancelado); contar a menos
+ * faz a pré-checagem dizer "pode excluir" e a FK recusar depois.
  */
-const VINCULOS_RESTRICT_NAO_APAGADOS: ReadonlyArray<{ tabela: string; rotulo: string }> = [
-  { tabela: "calendar_appointments", rotulo: "compromisso(s) na agenda" },
+const VINCULOS_RESTRICT_NAO_APAGADOS: ReadonlyArray<{
+  tabela: string;
+  rotulo: string;
+  barraSe?: string;
+}> = [
+  {
+    tabela: "calendar_appointments",
+    rotulo: "compromisso(s) na agenda",
+    barraSe: "status.neq.cancelled,service_occurrence_id.not.is.null",
+  },
+  // A6: o card ABERTO não é fechado pela exclusão (fechar como perdido lançaria
+  // a perda na métrica do dono e dispararia `lead.lost` — automações, push e
+  // webhooks — para um contato que some em seguida). Quem exclui fecha ou move
+  // cada negócio com o motivo real, e só então a ficha sai. Card ganho ou perdido
+  // é histórico de venda e não barra. `crm_leads.contact_id` é `on delete set
+  // null`: sem esta barra, o card aberto ficaria solto no Kanban.
+  {
+    tabela: "crm_leads",
+    rotulo: "negócio(s) aberto(s) no funil",
+    barraSe: "status.eq.open",
+  },
 ];
 
 /**
@@ -1286,11 +1380,12 @@ async function contarVinculosRestrict(
   // (texto em pt-BR) segue igual ao da auditoria.
   const por_tabela: Record<string, number> = {};
   for (const vinculo of VINCULOS_RESTRICT_NAO_APAGADOS) {
-    const { count, error } = await supabase
+    const consulta = supabase
       .from(vinculo.tabela)
       .select("id", { count: "exact", head: true })
       .eq("contact_id", contactId)
       .eq("organization_id", ctx.organization_id);
+    const { count, error } = await (vinculo.barraSe ? consulta.or(vinculo.barraSe) : consulta);
     if (error) {
       // Falha da CONTAGEM não autoriza seguir apagando: seguir aqui é cair no
       // defeito que esta pré-checagem existe para impedir (histórico

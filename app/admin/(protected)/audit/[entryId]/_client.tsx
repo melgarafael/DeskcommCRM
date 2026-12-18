@@ -132,22 +132,21 @@ export function AuditDetailClient({ entryId }: AuditDetailClientProps) {
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Metadata JSON viewer */}
         <div className="space-y-3">
-          <h2 className="text-sm font-medium">Metadata</h2>
+          <h2 className="text-sm font-medium">{t("Metadados")}</h2>
           <pre className="overflow-auto rounded-md border bg-muted/40 p-4 text-xs leading-relaxed">
             {JSON.stringify(entry.metadata, null, 2)}
           </pre>
 
           {/* Extra entry fields */}
           <div className="rounded-md border p-4 space-y-2 text-sm">
-            <Row label="Request ID" value={entry.request_id ?? "—"} mono />
-            <Row label="Resource Type" value={entry.resource_type ?? "—"} />
-            <Row label="Resource ID" value={entry.resource_id ?? "—"} mono />
-            <Row label="Bypassed RLS" value={entry.bypassed_rls ? t("Sim") : t("Não")} />
-            <Row label="Actor IP" value={entry.actor_ip ?? "—"} mono />
+            <Row label={t("ID da requisição")} value={entry.request_id ?? "—"} mono />
+            <Row label={t("Tipo de recurso")} value={entry.resource_type ?? "—"} />
+            <Row label={t("ID do recurso")} value={entry.resource_id ?? "—"} mono />
+            <Row label={t("Ignorou o RLS")} value={entry.bypassed_rls ? t("Sim") : t("Não")} />
+            <Row label={t("IP de quem fez")} value={entry.actor_ip ?? "—"} mono />
             <Row
-              label="User Agent"
+              label={t("Navegador")}
               value={entry.actor_user_agent ?? "—"}
-              truncate
             />
           </div>
         </div>
@@ -156,11 +155,11 @@ export function AuditDetailClient({ entryId }: AuditDetailClientProps) {
         <div className="space-y-4">
           {/* Actor card */}
           <div className="rounded-md border p-4 space-y-2">
-            <h2 className="text-sm font-medium">Actor</h2>
+            <h2 className="text-sm font-medium">{t("Quem fez")}</h2>
             {actor ? (
               <div className="space-y-1 text-sm">
-                <Row label="User ID" value={actor.id} mono />
-                <Row label="Email" value={maskEmail(actor.email)} />
+                <Row label={t("ID do usuário")} value={actor.id} mono />
+                <Row label={t("E-mail")} value={maskEmail(actor.email)} />
               </div>
             ) : (
               <p className="text-sm text-muted-foreground">

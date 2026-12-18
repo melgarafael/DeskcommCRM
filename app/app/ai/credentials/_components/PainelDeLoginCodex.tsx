@@ -8,6 +8,7 @@ import {
 } from "@/app/actions/settings/conectarLoginCodex";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { InputAction } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useT } from "@/hooks/i18n/useT";
@@ -126,6 +127,14 @@ export function PainelDeLoginCodex({
 
   const jaConectado = (conectado && !conectouAgora) || conectouAgora;
 
+  /**
+   * O nome que a tela de consentimento da OpenAI vai trazer preenchido no campo
+   * "Nome" (#5343). Lido do próprio link: só a primeira conexão, sem client_id,
+   * leva a sugestão, e quem instala com marca própria precisa saber que pode
+   * trocá-la antes de continuar.
+   */
+  const nomeSugerido = URL.canParse(url) ? new URL(url).searchParams.get("agent_name_hint") : null;
+
   return (
     <Card data-testid="painel-login-codex">
       <CardHeader>
@@ -142,26 +151,33 @@ export function PainelDeLoginCodex({
             {t("Link de acesso")}
           </Label>
           <Input id="codex-link" readOnly value={url} onFocus={(e) => e.currentTarget.select()} />
+          {nomeSugerido && (
+            <p className="text-sm text-muted-foreground" data-testid="aviso-nome-sugerido-codex">
+              {t(
+                "A OpenAI pode sugerir “{nome}” no campo “Nome”. Se quiser outro nome, troque no próprio campo antes de continuar.",
+              ).replace("{nome}", nomeSugerido)}
+            </p>
+          )}
         </div>
 
-        <div className="flex items-end gap-3">
-          <div className="flex-1 space-y-1">
-            <Label htmlFor="codex-codigo" className="text-base">
-              {t("Endereço em que o navegador parou")}
-            </Label>
-            <Input
-              id="codex-codigo"
-              value={codigo}
-              onChange={(e) => setCodigo(e.target.value)}
-              disabled={pendente}
-              autoComplete="off"
-              spellCheck={false}
-            />
-          </div>
-          <Button onClick={conectar} disabled={pendente || codigo.trim() === ""}>
-            {t("Conectar")}
-          </Button>
-        </div>
+        <InputAction
+          label={t("Endereço em que o navegador parou")}
+          labelClassName="text-base"
+          action={
+            <Button onClick={conectar} disabled={pendente || codigo.trim() === ""}>
+              {t("Conectar")}
+            </Button>
+          }
+        >
+          <Input
+            id="codex-codigo"
+            value={codigo}
+            onChange={(e) => setCodigo(e.target.value)}
+            disabled={pendente}
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </InputAction>
 
         <div
           className="space-y-2 rounded-lg border border-amber-500/50 bg-amber-500/10 p-4 text-sm"

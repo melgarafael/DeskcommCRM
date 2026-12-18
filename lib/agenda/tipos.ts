@@ -57,6 +57,7 @@ export const LOCAIS_DE_AGENDAMENTO = [
   "whatsapp",
   "video_link",
   "google_meet",
+  "microsoft_teams",
 ] as const;
 export type LocalDeAgendamento = (typeof LOCAIS_DE_AGENDAMENTO)[number];
 
@@ -66,6 +67,7 @@ export const ROTULO_DO_LOCAL: Record<LocalDeAgendamento, string> = {
   whatsapp: "WhatsApp",
   video_link: "Link de vídeo",
   google_meet: "Google Meet",
+  microsoft_teams: "Microsoft Teams",
 };
 
 /** O que cada local exige que a pessoa preencha ao marcar. */
@@ -75,6 +77,7 @@ export const CAMPO_EXIGIDO_PELO_LOCAL: Record<LocalDeAgendamento, "endereco" | "
   whatsapp: null,
   video_link: "url",
   google_meet: null,
+  microsoft_teams: null,
 };
 
 /**
@@ -234,7 +237,7 @@ export const CONEXOES_QUE_NAO_CONTAM: readonly SituacaoDaConexao[] =
   SITUACOES_DA_CONEXAO.filter((s) => !CONEXAO_CONTA_COMO_OCUPACAO[s]);
 
 /** Quem fornece a agenda conectada. */
-export const PROVEDORES_DE_AGENDA = ["google_calendar"] as const;
+export const PROVEDORES_DE_AGENDA = ["google_calendar", "microsoft_calendar"] as const;
 export type ProvedorDeAgenda = (typeof PROVEDORES_DE_AGENDA)[number];
 
 /**
@@ -256,6 +259,7 @@ export type ProvedorDeAgenda = (typeof PROVEDORES_DE_AGENDA)[number];
  * não estava em nenhum dos dois — estava no literal dentro do `.eq()`.
  */
 export const PROVEDOR_GOOGLE: ProvedorDeAgenda = "google_calendar";
+export const PROVEDOR_MICROSOFT: ProvedorDeAgenda = "microsoft_calendar";
 
 /** O que o Google diz sobre um evento ocupar ou não a hora. */
 export const TRANSPARENCIAS_EXTERNAS = ["opaque", "transparent"] as const;

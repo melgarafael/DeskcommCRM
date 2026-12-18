@@ -76,7 +76,7 @@ São dois caminhos, e os dois são do kit:
 | | Supabase na nuvem (`install.sh`) | Supabase no próprio servidor (`install-single-server.sh`) |
 |---|---|---|
 | servidor | 4 GB de RAM bastam | **mínimo 4 GB, recomendado 8 GB**, e uns 40 GB livres de disco (as imagens do Supabase são grandes, da ordem de 9 GB; depois de instalar, `docker system df` mostra o real) |
-| o que a pessoa entrega | conta na Supabase (token ou 4 cópias do painel) | só o domínio |
+| o que a pessoa entrega | conta na Supabase (token ou 4 cópias do painel) | o domínio e o idioma do sistema (`APP_LOCALE`) |
 | distância até o banco | a região do projeto: fora de São Paulo, cada consulta atravessa o continente | dentro do servidor |
 | limites | os do plano: no grátis, 500 MB de banco, 1 GB de arquivos e uma cota de leitura e escrita em disco que uma importação grande esgota | os do disco do servidor |
 | backup | o grátis não faz; o `backup.sh` cobre banco e WhatsApp | o `backup.sh` cobre banco, WhatsApp **e arquivos anexados** — e passa a ser a única cópia |
@@ -92,8 +92,11 @@ banco no `healthcheck.sh` caiu de ~150 ms (projeto grátis nos EUA) para 17 ms.
 **Single-server:** siga `references/supabase-local.md`. Do caminho abaixo, o passo 2 não se aplica:
 o instalador não pergunta a IA, que nasce desligada e se cadastra depois em IA › Credenciais. Faça
 o passo 4 (o domínio aponta para a VPS antes) e, no passo 5, rode
-`bash hostgator-setup-kit/install-single-server.sh --domain <domínio>` no lugar do `install.sh`.
-Com `--domain` ele não faz nenhuma pergunta. **Só em instalação nova:** num CRM que já tem dados na nuvem, **não** rode o
+`APP_LOCALE=<pt-BR|es|en> bash hostgator-setup-kit/install-single-server.sh --domain <domínio>` no
+lugar do `install.sh`. **Passe sempre o `APP_LOCALE`** com o idioma que a pessoa escolheu: sem ele
+(nem no ambiente nem no `.env`), o instalador pergunta o idioma mesmo com `--domain`, e numa execução
+sem terminal (`</dev/null`) a resposta vazia cai em português, e a instalação inteira nasce em
+português quando devia ser em inglês ou espanhol. **Só em instalação nova:** num CRM que já tem dados na nuvem, **não** rode o
 `install-single-server.sh` (ele grava um dono novo e o banco local nasce vazio); peça ajuda antes.
 
 **Nuvem — prefira o token.** Peça **primeiro** o token de acesso pessoal do Supabase (supabase.com/dashboard/account/tokens).
@@ -133,8 +136,9 @@ Se precisar do modo sem perguntas (`--yes` com `.env` pronto), duas armadilhas m
   `.env.hostgator.example` — elas apontam para o canal móvel `stable`, e a instalação deve ficar
   presa a uma versão numerada. Deixe ausentes; o instalador põe a última versão publicada.
 - telemetria não é consentida por automação: se `SENTRY_DSN` estiver ausente, `--yes` grava
-  `SENTRY_DSN=off`. Só deixe `SENTRY_DSN=` vazio quando a pessoa já tiver aceitado explicitamente
-  o Sentry da comunidade; nas reexecuções essa escolha é preservada.
+  `SENTRY_DSN=off`. Para aceitar o Sentry do projeto escreva `SENTRY_DSN=comunidade` no `.env`
+  antes de rodar — o campo VAZIO significa **desligado** (issue #4936), e a escolha registrada é
+  preservada nas reexecuções (o `update.sh` converte sozinho o vazio de quem aceitou antes).
 
 A chave de IA é **opcional** (issue #670, resolvida): dá para instalar sem conta em provedor de IA
 e cadastrar depois em IA › Credenciais — a tela final da instalação lembra quem pulou, com o

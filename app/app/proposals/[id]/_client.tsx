@@ -3,12 +3,24 @@
 import { useEffect, useRef, useState } from "react";
 
 import { showApiError } from "@/components/feedback/ApiErrorToast";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
 import type { ApiSuccess } from "@/lib/api/wrappers";
-import { formatCents } from "@/lib/money";
+import { formatCents, separadoresDaMoeda } from "@/lib/money";
+import { calcularMargem, formatarPontosBase } from "@/lib/propostas/margem";
 import type { ProposalStatus } from "@/lib/propostas/tipos";
 import { AssistantPanel } from "./_components/AssistantPanel";
 import { DocumentoCanvas } from "./_components/DocumentoCanvas";
@@ -23,6 +35,11 @@ interface ProposalItem {
   position: number;
   /** N4 — preço ATUAL do catálogo (só quando product_id não é nulo). */
   preco_catalogo_atual_cents?: number | null;
+  /**
+   * Custo ATUAL do catálogo, para a margem. Só chega a quem vê custo (gestor+);
+   * ausente ou null = custo desconhecido, nunca zero.
+   */
+  custo_catalogo_cents?: number | null;
 }
 
 interface Proposta {
@@ -51,6 +68,7 @@ interface Produto {
   categoria: string;
   preco_cents: number;
   moeda: string;
+  custo_cents?: number | null;
 }
 
 /**
@@ -131,7 +149,18 @@ function camposRecusados(details: Record<string, unknown> | undefined): string[]
   return Object.keys(mapa).map(campoRecusado);
 }
 
-export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { id: string; podeEditar: boolean; podeRevisar?: boolean }) {
+export function ProposalEditorClient({
+  id,
+  podeEditar,
+  podeRevisar = false,
+  podeVerMargem = false,
+}: {
+  id: string;
+  podeEditar: boolean;
+  podeRevisar?: boolean;
+  /** Gestor+ — o mesmo papel que vê o custo na tela de Produtos. */
+  podeVerMargem?: boolean;
+}) {
   const t = useT();
   const [proposta, setProposta] = useState<Proposta | null>(null);
   const [salvando, setSalvando] = useState(false);
@@ -197,11 +226,21 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
 
   if (!proposta) return <div className="p-6">{t("Carregando…")}</div>;
 
+  const temPrecoADefinir = proposta.itens.some((it) => it.preco_unitario_cents === null);
   const total = proposta.itens.reduce((acc, it) => {
     if (it.preco_unitario_cents === null) return acc;
     const subtotal = Math.round(it.quantidade * it.preco_unitario_cents);
     return acc + Math.max(0, subtotal - it.desconto_cents);
   }, 0);
+
+  // Margem bruta do rascunho na tela, para quem vê custo. É do EDITOR: não
+  // entra no documento, na prévia nem no PDF, que montam os itens sem custo.
+  const margem = podeVerMargem
+    ? calcularMargem(
+        proposta.itens.map((it) => ({ ...it, custo_unitario_cents: it.custo_catalogo_cents ?? null })),
+      )
+    : null;
+  const decimalDaMoeda = separadoresDaMoeda(proposta.moeda).decimal;
 
   // N4 — itens de catálogo cujo preço mudou desde que entraram na proposta.
   // Item manual (sem product_id) nunca participa; produto apagado
@@ -251,6 +290,8 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
             preco_unitario_cents: produto.preco_cents,
             desconto_cents: 0,
             position: (p.itens.at(-1)?.position ?? 0) + 1000,
+            // Produto em outra moeda é recusado ao salvar (D11); aqui, custo desconhecido.
+            custo_catalogo_cents: produto.moeda === p.moeda ? (produto.custo_cents ?? null) : null,
           },
         ],
       },
@@ -290,15 +331,15 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
           itens,
         },
       );
-      // A tabela passa a refletir EXATAMENTE o que foi gravado — a linha
-      // descartada some de vez, e `sujo` (que compara com isto) volta a falso.
+      // Track the submitted snapshot. An edit during the request creates a
+      // new item array, which must stay dirty for the next save or send.
       ultimaGravacao.current = assinaturaDoRascunho({ ...proposta, itens });
       setProposta((p) =>
         p && {
           ...p,
           revision: res.data.revision,
           total_cents: res.data.total_cents,
-          itens,
+          itens: p.itens === proposta.itens ? itens : p.itens,
         },
       );
       setVersaoDoDocumento((n) => n + 1);
@@ -331,7 +372,6 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
   }
 
   async function descartar() {
-    if (!window.confirm(t("Descartar este rascunho? A proposta anterior (se houver) não é afetada."))) return;
     setSalvando(true);
     setErro(null);
     try {
@@ -683,10 +723,53 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
         </div>
       )}
 
-      <div className="flex items-center justify-between rounded-lg border bg-muted p-4">
-        <div className="text-lg font-semibold">{t("Total")}</div>
-        <div className="text-2xl font-bold tabular-nums">{formatCents(total, proposta.moeda)}</div>
-      </div>
+      {proposta.itens.length > 0 && (
+        <div className="flex items-center justify-between rounded-lg border bg-muted p-4">
+          <div className="text-lg font-semibold">{t("Total")}</div>
+          {/* Com qualquer item sem preço, `total` soma só os outros: mostrá-lo
+              seria um total falso. Mesma regra do PDF (`[a definir]`) e do
+              painel do negócio (não mostra R$ 0,00). */}
+          <div className="text-2xl font-bold tabular-nums">
+            {temPrecoADefinir ? t("A definir") : formatCents(total, proposta.moeda)}
+          </div>
+        </div>
+      )}
+
+      {margem && proposta.itens.length > 0 && (
+        <section
+          aria-label={t("Margem bruta")}
+          data-testid="margem-da-proposta"
+          className="rounded-lg border border-dashed p-4 text-sm"
+        >
+          <div className="flex items-center justify-between gap-4">
+            <div className="font-medium">
+              {t("Margem bruta")}
+              {margem.itensSemCusto > 0 && margem.itensComCusto > 0 ? ` (${t("parcial")})` : ""}
+            </div>
+            <div className="text-lg font-semibold tabular-nums">
+              {margem.itensComCusto === 0
+                ? "—"
+                : `${formatCents(margem.margemCents, proposta.moeda)} · ${
+                    margem.margemPontosBase === null ? "—" : formatarPontosBase(margem.margemPontosBase, decimalDaMoeda)
+                  }`}
+            </div>
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {margem.itensComCusto === 0
+              ? t("Nenhum item tem custo cadastrado no catálogo.")
+              : margem.itensSemCusto > 0
+                ? t("Calculada só sobre {n} de {total} itens: os outros não têm custo cadastrado.")
+                    .replace("{n}", String(margem.itensComCusto))
+                    .replace("{total}", String(margem.itensComCusto + margem.itensSemCusto))
+                : margem.margemPontosBase === null
+                  ? t("Sem receita depois dos descontos: não há percentual.")
+                  : t("Receita {receita} − custo {custo}, pelo custo atual do catálogo.")
+                      .replace("{receita}", formatCents(margem.receitaComCustoCents, proposta.moeda))
+                      .replace("{custo}", formatCents(margem.custoCents, proposta.moeda))}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">{t("Só a sua equipe vê. Não vai para o cliente.")}</p>
+        </section>
+      )}
 
       {proposta.status === "rascunho" && proposta.ultima_falha_envio && (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
@@ -709,9 +792,25 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
           <Button onClick={enviar} disabled={salvando || !proposta.template_slug} className="flex-1">
             {t("Enviar ao cliente")}
           </Button>
-          <Button onClick={descartar} disabled={salvando} variant="outline">
-            {t("Descartar rascunho")}
-          </Button>
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button disabled={salvando} variant="outline">
+                {t("Descartar rascunho")}
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>{t("Descartar rascunho")}</AlertDialogTitle>
+                <AlertDialogDescription>
+                  {t("Descartar este rascunho? A proposta anterior (se houver) não é afetada.")}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>{t("Cancelar")}</AlertDialogCancel>
+                <AlertDialogAction onClick={() => void descartar()}>{t("Descartar rascunho")}</AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         </div>
       )}
       {/* C2 — a prévia é leitura: serve em qualquer status, e o arquivo sai da

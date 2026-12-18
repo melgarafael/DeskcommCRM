@@ -9,7 +9,7 @@
 import { z } from "zod";
 
 import { ehHexValido } from "@/lib/branding/rampa";
-import { normalizarTags } from "@/lib/contacts/tag-normalizada";
+import { normalizarTag, normalizarTags } from "@/lib/contacts/tag-normalizada";
 import { IDIOMAS } from "@/lib/i18n/idiomas";
 import { DIAS_MAXIMO_DO_RECORTE } from "@/lib/kanban/recorte-de-encerrados";
 import { DIAS_MAXIMO_PARA_REABRIR } from "@/lib/leads/janela-do-perdido";
@@ -26,6 +26,7 @@ import {
   MAX_CATEGORIAS_DE_PERDA,
 } from "@/lib/schemas/leads";
 import { MOEDAS_SERVIDAS } from "@/lib/money";
+import { lerIdPublicoDoAvatar, ROTA_DO_AVATAR } from "@/lib/profile/avatar";
 
 import { conversationTagSchema } from "./messaging";
 import { mostrarQuandoSchema } from "./mostrar-quando";
@@ -33,8 +34,6 @@ import { mostrarQuandoSchema } from "./mostrar-quando";
 /**
  * Os idiomas que a interface REALMENTE serve.
  *
- * `en-US` saiu: esteve na lista desde sempre e nunca teve uma linha de
- * tradução — escolhê-lo não mudava nada. Espanhol entrou quando passou a mudar.
  * A fonte é `lib/i18n/idiomas`, para a validação e o dicionário não divergirem:
  * um idioma aceito aqui e desconhecido lá cairia no padrão em silêncio.
  */
@@ -81,12 +80,28 @@ export const profileSchema = z.object({
   locale: z.enum([...LOCALES, SEM_PREFERENCIA_DE_IDIOMA]),
   timezone: z.string().min(1).max(64),
   avatar_url: z
-    .string()
-    .url()
-    .max(2048)
+    .union([
+      // O link colado à mão continua valendo — é a porta antiga, e quem já tem
+      // URL não perde nada.
+      z.string().url().max(2048),
+      // E o arquivo ENVIADO pelo Perfil grava a URL SAME-ORIGIN da própria
+      // instalação (`/api/v1/profile/avatar/<usuário>.<arquivo>`), que não é uma
+      // URL absoluta. Sem este ramo, o «Salvar» do formulário — que reenvia o
+      // `avatar_url` já gravado — recusaria com `validation_failed` a foto que a
+      // própria tela acabou de subir.
+      z
+        .string()
+        .max(2048)
+        .refine(
+          (valor) =>
+            valor.startsWith(ROTA_DO_AVATAR) &&
+            lerIdPublicoDoAvatar(valor.slice(ROTA_DO_AVATAR.length)) !== null,
+          { message: "avatar_url_invalido" },
+        ),
+    ])
+    .or(z.literal("").transform(() => null))
     .nullable()
-    .optional()
-    .or(z.literal("").transform(() => null)),
+    .optional(),
 });
 export type ProfileInput = z.infer<typeof profileSchema>;
 
@@ -334,11 +349,39 @@ export const customFieldSchema = z.object({
    * da conversa (negócio), nunca campos do contato nem de outra organização.
    */
   mostrar_no_resumo_da_passagem: z.boolean().optional(),
+  /**
+   * A IA PODE LER ESTE CAMPO? (issue #4669)
+   *
+   * LIGADO, o valor deste campo pode chegar ao modelo: o bloco do negócio do
+   * follow-up escrito por IA (`lib/agent-engine/agent/negocio-do-followup.ts`)
+   * e a leitura `crm_get_lead` DENTRO de um turno de agente
+   * (`lib/mcp/tools/leads.ts`) o devolvem. DESLIGADO, o valor fica no card e
+   * não vai para o modelo por nenhum destes dois caminhos — documento, dado de
+   * saúde, observação interna.
+   *
+   * A AUSÊNCIA é DESMARCADO, e isso é a decisão desta fatia, não um detalhe:
+   * um campo que ninguém marcou NÃO está autorizado a ir para o modelo.
+   * `null` numa caixa de consentimento não é `sim` — e é o que o dono do funil
+   * espera ao ver a caixa vazia. Consequência declarada: as definições que já
+   * existem (sem a chave) param de ir ao modelo até alguém marcá-las; é o
+   * mesmo sentido dos outros booleanos opcionais daqui (`multiple`,
+   * `allow_new`, `mostrar_no_resumo_da_passagem`), cuja ausência também é
+   * "desligado". O interruptor mora na mesma fatia, na tela do funil
+   * (`app/app/settings/tenant/pipelines/_client.tsx`), e desmarcá-lo APAGA a
+   * chave — é o que faz da ausência o desmarcado também no que a tela grava.
+   *
+   * Sem `.default(false)` de propósito, igual a `escopo`: o `handleSave`
+   * regrava `fields` inteiro, e gravar a chave em cima de toda definição
+   * existente mudaria a forma do funil no primeiro salvamento. Quem lê só o
+   * `true` explícito — `campoLiberadoParaIa` em `lib/leads/campos-do-funil.ts` —
+   * é a régua única dos dois caminhos.
+   */
+  ia_pode_ler: z.boolean().optional(),
 });
 export type CustomFieldDef = z.infer<typeof customFieldSchema>;
 
 /**
- * A COTA DE CAMPOS DO NEGÓCIO por funil (issue #3111).
+ * A COTA DE CAMPOS DO NEGÓCIO por funil (issues #3111 e #4780).
  *
  * O teto de 50 nasceu quando TODO campo do funil era do NEGÓCIO. Desde a #2791
  * os campos do CONTATO também são declarados no funil padrão (`escopo:
@@ -346,17 +389,24 @@ export type CustomFieldDef = z.infer<typeof customFieldSchema>;
  * campos do negócio + 20 do contato, chegava a 40 de 50 e travava antes de
  * cobrir o negócio.
  *
- * A cota continua 50, e passa a valer SÓ para o NEGÓCIO. O campo do contato não
- * aparece no card e o valor dele mora em `contacts.custom_fields`, não em
- * `crm_leads.custom_fields` — não é um campo do funil na conta que importa.
- * Não há cota própria do contato: nada no produto limita quantos campos uma
- * ficha de contato pode declarar.
+ * A cota vale SÓ para o NEGÓCIO. O campo do contato não aparece no card e o
+ * valor dele mora em `contacts.custom_fields`, não em `crm_leads.custom_fields`
+ * — não é um campo do funil na conta que importa. Não há cota própria do
+ * contato: nada no produto limita quantos campos uma ficha de contato pode
+ * declarar.
  *
- * A régua do NEGÓCIO NÃO afrouxou: a ausência de `escopo` lê como `negocio`
- * (mesma leitura de `lib/leads/campos-do-funil.ts`), então toda definição que já
- * existe continua contando e 51 campos do negócio seguem recusados.
+ * O NÚMERO subiu de 50 para 100 na #4780: uma agência de viagens precisava de
+ * +5 campos condicionais no funil e batia no teto. É a saída 1 da issue
+ * ("aumentar o limite, ex.: 100"), a única que esta entrega faz — contar
+ * condicionais à parte e agrupar por produto (saídas 2 e 3) são decisão de
+ * produto do mantenedor. A régua de CONTAGEM não mudou com isso.
+ *
+ * A régua do NEGÓCIO NÃO afrouxou além do número: a ausência de `escopo` lê
+ * como `negocio` (mesma leitura de `lib/leads/campos-do-funil.ts`), então toda
+ * definição que já existe continua contando e 101 campos do negócio seguem
+ * recusados.
  */
-export const MAX_CAMPOS_DO_NEGOCIO = 50;
+export const MAX_CAMPOS_DO_NEGOCIO = 100;
 
 /** A recusa do teto, legível: diz o número e o que não entra na conta. */
 export const MENSAGEM_DO_TETO_DE_CAMPOS_DO_NEGOCIO = `O funil aceita no máximo ${MAX_CAMPOS_DO_NEGOCIO} campos do negócio. Os campos do contato não entram nesta conta.`;
@@ -835,6 +885,18 @@ export const crmSettingsSchema = z
      */
     avisar_transferencia_no_whatsapp: z.boolean().catch(true),
     /**
+     * `aviso_transferencia_com_nome`: o aviso de transferência também leva o
+     * PRIMEIRO nome do cliente, além do link.
+     *
+     * ⚠️ NASCE DESLIGADA, ao contrário da vizinha `avisar_transferencia_no_whatsapp`:
+     * a mensagem padrão é mínima por decisão de privacidade. Só o booleano `true` liga.
+     *
+     * Só o nome, nunca o "resumo" (doc 372 = A, que segue o doc 176): texto escrito
+     * pela IA chega à equipe com a cara da empresa, e na maioria das passagens o
+     * `last_handoff_reason` nem é resumo — é código interno (`requested_human`).
+     */
+    aviso_transferencia_com_nome: z.boolean().catch(false),
+    /**
      * `cliente_pela_venda` (#3644): quem JÁ COMPROU (tem negócio `won` e nenhum
      * aberto) volta pelo funil de clientes, e não pelo de captação.
      *
@@ -876,6 +938,37 @@ export const crmSettingsSchema = z
      * conferência, e juntar continua sendo um clique de gestor.
      */
     duplicados_por_nome: z.boolean().catch(false),
+    /**
+     * `esconder_contatos_de_outros_vendedores` (#4381): no modo "Só os seus",
+     * a lista de Contatos também passa a esconder as fichas que já são de outro
+     * vendedor.
+     *
+     * ⚠️ NASCE DESLIGADA em toda organização — e a régua é a das vizinhas: só
+     * o booleano `true` liga. Ausente, `false`, a string `"true"` ou lixo é
+     * DESLIGADO; quem atualiza o produto não vê a lista de contatos mudar sem
+     * alguém marcar a caixa.
+     *
+     * A opção só age quando as DUAS condições valem: `visibility_mode = 'own'`
+     * E a chave é `true`. Nos outros modos ela é inerte. A decisão de quem é o
+     * "contato do vendedor" mora na RLS (`fn_contact_scope()`, migration
+     * 9696): criador da ficha, responsável por algum negócio do contato ou
+     * responsável por alguma conversa dele. Contato sem dono continua visível.
+     *
+     * Lida pela tela/rota de Distribuição de atendimento
+     * (`esconderContatosDeOutrosVendedoresLigado`) e pelo banco na policy de
+     * leitura de `contacts`; as duas pontas usam a mesma régua.
+     */
+    esconder_contatos_de_outros_vendedores: z.boolean().catch(false),
+    /**
+     * `tag_de_contato_novo` (doc 436, opção B; ideia do #5441): a etiqueta que
+     * a ficha recebe ao NASCER de uma conversa ou importação. Quem a aplica é o
+     * banco, no ramo de INSERT de `fn_upsert_wa_contact` (migration 9611), que
+     * lê esta chave com a mesma régua de `normalizarTag`.
+     *
+     * NASCE DESLIGADA: ausente, vazia ou que não é texto = nenhuma tag, o
+     * comportamento de antes. Ficha que já existe nunca é tocada.
+     */
+    tag_de_contato_novo: z.string().optional().catch(undefined),
   })
   .catch({
     cliente_pela_agenda: false,
@@ -884,9 +977,12 @@ export const crmSettingsSchema = z
     telefone_de_ficha_vazia: false,
     nome_informado_no_atendimento: false,
     avisar_transferencia_no_whatsapp: true,
+    aviso_transferencia_com_nome: false,
     cliente_pela_venda: false,
     pos_venda_dias: 0,
     duplicados_por_nome: false,
+    esconder_contatos_de_outros_vendedores: false,
+    tag_de_contato_novo: undefined,
   });
 
 /**
@@ -905,11 +1001,36 @@ export const CONTEUDO_NA_TELA_BLOQUEADA_PADRAO: ConteudoNaTelaBloqueada = "nome"
 
 export const conteudoNaTelaBloqueadaWriteSchema = z.enum(CONTEUDOS_NA_TELA_BLOQUEADA);
 
+/**
+ * `organizations.settings.notificacoes.cor_por_canal` — o aviso de mensagem
+ * nova sai na cor da rede ou no neutro de sempre (#4094).
+ *
+ * Mora no MESMO nó `notificacoes` que a opção da tela bloqueada: é uma escolha
+ * da empresa sobre os avisos, não uma preferência de aparelho, e uma tabela
+ * nova para um booleano seria mais superfície (RLS, migration, backup) do que
+ * a decisão pede. `true` é o padrão: quem já usa o produto recebe a cor sem
+ * mexer em nada, e quem não gosta desliga num interruptor.
+ */
+export const COR_POR_CANAL_PADRAO = true;
+
 export const notificacoesSettingsSchema = z
   .object({
     conteudo_na_tela_bloqueada: conteudoNaTelaBloqueadaWriteSchema.catch(CONTEUDO_NA_TELA_BLOQUEADA_PADRAO),
+    cor_por_canal: z.boolean().catch(COR_POR_CANAL_PADRAO),
   })
-  .catch({ conteudo_na_tela_bloqueada: CONTEUDO_NA_TELA_BLOQUEADA_PADRAO });
+  .catch({
+    conteudo_na_tela_bloqueada: CONTEUDO_NA_TELA_BLOQUEADA_PADRAO,
+    cor_por_canal: COR_POR_CANAL_PADRAO,
+  });
+
+/** A cor por canal está ligada nesta organização? Nunca lança. */
+export function corPorCanalLigada(settings: unknown): boolean {
+  const notificacoes =
+    settings && typeof settings === "object" && !Array.isArray(settings)
+      ? (settings as Record<string, unknown>).notificacoes
+      : undefined;
+  return notificacoesSettingsSchema.parse(notificacoes ?? {}).cor_por_canal;
+}
 
 /** O que aparece com a tela bloqueada nesta organização. Nunca lança. */
 export function conteudoNaTelaBloqueada(settings: unknown): ConteudoNaTelaBloqueada {
@@ -956,6 +1077,20 @@ export function tagsDaEquipeDaOrg(settings: unknown): string[] {
       ? (settings as Record<string, unknown>).crm
       : undefined;
   return normalizarTags(crmSettingsSchema.parse(crm ?? {}).team_contact_tags);
+}
+
+/**
+ * A tag que a ficha nova recebe nesta organização (doc 436), já normalizada, ou
+ * `null` quando a opção está desligada. Nunca lança: ausente, vazia ou lixo no
+ * jsonb é `null`, a mesma leitura que o banco faz em `fn_upsert_wa_contact`.
+ */
+export function tagDeContatoNovoDaOrg(settings: unknown): string | null {
+  const crm =
+    settings && typeof settings === "object" && !Array.isArray(settings)
+      ? (settings as Record<string, unknown>).crm
+      : undefined;
+  const tag = normalizarTag(crmSettingsSchema.parse(crm ?? {}).tag_de_contato_novo ?? "");
+  return tag === "" ? null : tag;
 }
 
 /**
@@ -1038,6 +1173,28 @@ export function duplicadosPorNomeLigado(settings: unknown): boolean {
 }
 
 /**
+ * A OPÇÃO "ESCONDER TAMBÉM OS CONTATOS DE OUTROS VENDEDORES" está ligada nesta
+ * organização? **Desligada por padrão**, e nunca lança (#4381).
+ *
+ * A régua é a mesma das outras chaves de `settings.crm`: só o booleano `true`
+ * liga. Ausente — toda organização que já existia antes desta opção —, `false`,
+ * a string `"true"` ou lixo é DESLIGADO, e a leitura de `contacts` continua
+ * sendo a da organização inteira.
+ *
+ * A opção só AGE quando o `visibility_mode` é `'own'`; quem decide isso é a
+ * policy (`fn_contact_scope()`, migration 9696), que lê a MESMA chave no
+ * banco. Esta função serve à tela e à rota, para as duas mostrarem o estado que
+ * a RLS pratica.
+ */
+export function esconderContatosDeOutrosVendedoresLigado(settings: unknown): boolean {
+  const crm =
+    settings && typeof settings === "object" && !Array.isArray(settings)
+      ? (settings as Record<string, unknown>).crm
+      : undefined;
+  return crmSettingsSchema.parse(crm ?? {}).esconder_contatos_de_outros_vendedores === true;
+}
+
+/**
  * A OPÇÃO "ATENDENTES PODEM MEXER NA AGENDA DOS COLEGAS" (migration 0343,
  * issue #978) — a agenda como opção POR ORGANIZAÇÃO, LIGADA POR PADRÃO.
  *
@@ -1114,6 +1271,15 @@ export function avisoDeTransferenciaLigado(settings: unknown): boolean {
       ? (settings as Record<string, unknown>).crm
       : undefined;
   return crmSettingsSchema.parse(crm ?? {}).avisar_transferencia_no_whatsapp;
+}
+
+/** Ausente DESLIGA; só o booleano `true` põe o primeiro nome no aviso de transferência. */
+export function avisoDeTransferenciaComNomeLigado(settings: unknown): boolean {
+  const crm =
+    settings && typeof settings === "object" && !Array.isArray(settings)
+      ? (settings as Record<string, unknown>).crm
+      : undefined;
+  return crmSettingsSchema.parse(crm ?? {}).aviso_transferencia_com_nome === true;
 }
 
 /**
@@ -1213,6 +1379,45 @@ export function ouvidoriaLigada(settings: unknown): boolean {
 }
 
 /**
+ * O MÓDULO HOTELARIA POR EMPRESA (migration 9636) — `settings.hotelaria.ativa`.
+ *
+ * A instalação instala o módulo (ADR-0002, `modulos_instalados`); a EMPRESA
+ * ainda decide usá-lo. Numa instalação de agência, o cliente que não é hotel
+ * não vê menu, gatilho, ferramenta da IA, bloco da conversa nem rota da
+ * hotelaria. As duas decisões se somam em `capacidadesLigadas`
+ * (`lib/organizacao/capacidades.ts`) e em `hotelariaLigada`
+ * (`lib/hotelaria/modulo.ts`), nunca em cada consumidor.
+ *
+ * Mesma régua de `ouvidoria`: só o `true` EXPLÍCITO liga; ausente, `false`,
+ * `"true"` ou lixo é desligado, e a leitura nunca lança (o jsonb pode ter sido
+ * escrito por fora, sem passar pelo zod de escrita).
+ */
+export const HOTELARIA_CHAVE = "hotelaria";
+
+export const hotelariaSchema = z
+  .object({
+    /** Ausente/`false`/lixo = desligado. */
+    ativa: z.boolean().catch(false),
+  })
+  .catch({ ativa: false });
+
+export type HotelariaDaOrganizacao = z.infer<typeof hotelariaSchema>;
+
+/** O bloco lido de `organizations.settings`. Nunca lança. */
+export function hotelariaDeclarada(settings: unknown): HotelariaDaOrganizacao {
+  const raiz =
+    settings && typeof settings === "object" && !Array.isArray(settings)
+      ? (settings as Record<string, unknown>)
+      : undefined;
+  return hotelariaSchema.parse(raiz?.[HOTELARIA_CHAVE] ?? {});
+}
+
+/** A chave da EMPRESA, sozinha. O módulo da instalação é somado por quem chama. */
+export function hotelariaAtivaNaEmpresa(settings: unknown): boolean {
+  return hotelariaDeclarada(settings).ativa === true;
+}
+
+/**
  * A RECORRÊNCIA DO NEGÓCIO GANHO (#3602, doc 312 = A) —
  * `settings.financeiro.recorrencia_no_ganho`.
  *
@@ -1222,8 +1427,9 @@ export function ouvidoriaLigada(settings: unknown): boolean {
  * EXPLÍCITO liga (a régua de `ouvidoriaLigada`); ausente, `"true"` ou lixo é
  * desligado. Nunca lança: roda no fecho do negócio.
  *
- * ponytail: ainda sem porta de escrita — o interruptor na tela chega com o
- * #4264, quando todas as portas de ganho e de perda passarem pela mesma regra.
+ * ponytail: ainda sem porta de escrita — o interruptor na tela chega na fatia
+ * seguinte ao #4264 (issue #3602), que pôs todas as portas de ganho e de perda
+ * na mesma regra.
  */
 export function recorrenciaNoGanhoLigada(settings: unknown): boolean {
   const raiz =

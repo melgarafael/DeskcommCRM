@@ -5,7 +5,8 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 import { localeDeData, tagDeIdioma } from "@/lib/i18n/datas";
-import { IDIOMAS } from "@/lib/i18n/idiomas";
+import { IDIOMAS, normalizarIdioma } from "@/lib/i18n/idiomas";
+import { ehVariante, idiomaBaseDe } from "@/lib/i18n/registro";
 
 /**
  * A DATA SEGUE QUEM ESTÁ LENDO — e ninguém volta a fixar o idioma dela.
@@ -186,16 +187,40 @@ describe("a camada de data traduz de verdade", () => {
     );
   });
 
-  it("a data REALMENTE muda de idioma — não é só um objeto diferente", async () => {
+  it("a data REALMENTE muda de idioma — e a variante escreve como a base", async () => {
     const { format } = await import("date-fns");
     const dia = new Date("2026-03-05T12:00:00Z");
-    const saidas = IDIOMAS.map((i) => format(dia, "EEEE, d 'de' MMMM", { locale: localeDeData(i) }));
+    const formato = "EEEE, d 'de' MMMM";
+
+    // ─── Por que a variante fica fora da contagem de saídas distintas ────────
+    //
+    // `pt-PT` e `pt-BR` escrevem o MESMO dia ("quinta-feira, 5 de março"): a
+    // diferença entre os dois é vocabulário, não calendário. Cobrar saídas
+    // distintas deles seria cobrar uma diferença que a língua não tem — e o
+    // teste passaria a exigir uma data inventada só para ficar verde. A
+    // distinção continua cobrada de todo idioma que tem Locale próprio, e a
+    // variante ganha uma asserção mais forte: escreve como a base (#6017).
+    const naoVariantes = IDIOMAS.filter((idioma) => !ehVariante(idioma));
+    const saidas = naoVariantes.map((i) => format(dia, formato, { locale: localeDeData(i) }));
     expect(new Set(saidas).size, `os idiomas renderizaram a mesma data: ${saidas.join(" | ")}`).toBe(
-      IDIOMAS.length,
+      naoVariantes.length,
     );
     // E o português continua o que era — a camada acrescenta idioma, não muda o
     // que quem já usava enxerga.
     expect(saidas[0]).toBe("quinta-feira, 5 de março");
+
+    const variantes = IDIOMAS.filter((idioma) => ehVariante(idioma));
+    expect(variantes.length, "nenhuma variante no registro: esta asserção não mediu nada").toBeGreaterThan(
+      0,
+    );
+    for (const variante of variantes) {
+      const base = idiomaBaseDe(variante);
+      expect(base, `${variante} é variante e não declara base`).toBeTruthy();
+      expect(
+        format(dia, formato, { locale: localeDeData(variante) }),
+        `${variante} não escreve a data como ${base?.codigo}`,
+      ).toBe(format(dia, formato, { locale: localeDeData(normalizarIdioma(base?.codigo)) }));
+    }
   });
 
   it("a etiqueta BCP-47 é distinta por idioma", () => {

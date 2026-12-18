@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Instala CRM + Supabase self-hosted na mesma VPS. A unica resposta humana e o
-# dominio; todo segredo e a conta inicial sao gerados localmente.
+# Instala CRM + Supabase self-hosted na mesma VPS. As respostas humanas sao o
+# dominio e o idioma da instalacao (APP_LOCALE); todo segredo e a conta inicial
+# sao gerados localmente.
 
 set -Eeuo pipefail
 
@@ -13,6 +14,14 @@ readonly CREDENTIALS_FILE="$RUNTIME_DIR/admin-credentials"
 # reporta ~3.735.000 KB e não pode ser recusada. 8 GB seguem RECOMENDADOS.
 # Vigiado por tests/shell/single-server-installer.test.sh.
 readonly RAM_MINIMA_KB=3500000
+# Piso de disco do modo single-server: o runbook pede "uns 40 GB livres"
+# (.agents/skills/deskcomm-instalar/references/supabase-local.md:17), porque só
+# as imagens do Supabase passam de 9 GB e o `docker pull` grava as camadas antes
+# de o disco antigo ser liberado. Abaixo do piso o instalador AVISA e segue (ver
+# `avisar_se_falta_disco`): o número é orientação do runbook, não uma recusa —
+# uma VPS enxuta que já tem as imagens não pode ser barrada por ele.
+# Vigiado por tests/shell/single-server-installer.test.sh.
+readonly DISCO_MINIMO_KB=41943040
 
 # shellcheck source=_common.sh
 source "$KIT_DIR/_common.sh"
@@ -30,21 +39,43 @@ SINGLE_SERVER_NETWORK="$(nome_do_projeto_atual)_supabase"
 usage() {
   cat <<'EOF'
 Uso: bash hostgator-setup-kit/install-single-server.sh [--domain DOMINIO]
+                                                    [--substituir-supabase-da-nuvem]
 
 Instala na mesma VPS:
   - Supabase self-hosted oficial (Postgres 17, Auth, REST, Realtime e Storage);
   - app, worker, scheduler, WAHA, Redis/SRH e Caddy;
   - HTTPS e roteamento por um unico dominio.
 
-Sem --domain, pergunta somente o dominio. Administrador, senha e todos os
+Sem --domain, pergunta o dominio. O idioma da instalacao sai de APP_LOCALE no
+ambiente ou no .env; se nao houver, pergunta 1) Portugues 2) Espanol
+3) English 4) Francais (Enter = Portugues). Administrador, senha e todos os
 segredos sao gerados automaticamente. A IA nasce desativada e pode ser
 configurada depois pela interface.
+
+Se o .env desta pasta ja aponta para um Supabase da nuvem (*.supabase.co), o
+instalador para: seguir ligaria o CRM a um banco novo e vazio nesta VPS. Para
+levar os dados, siga a migracao da issue #5433. Para descartar de proposito o
+Supabase da nuvem e comecar do zero, use --substituir-supabase-da-nuvem (ou
+SUBSTITUIR_SUPABASE_NUVEM=1).
 EOF
 }
 
 validar_dominio() {
   local dominio="$1"
   [[ "$dominio" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$ ]]
+}
+
+# A escolha do idioma → o código que o produto reconhece. A tabela é a MESMA do
+# `install.sh` (`codigo_do_idioma` de lá): os códigos são os do registro
+# (`pt-BR`, `es`, `en`, `fr`), e quem acrescentar idioma acrescenta nas duas pontas.
+codigo_do_idioma() {  # codigo_do_idioma <''|1|2|3|4|pt-BR|es|en|fr> → pt-BR|es|en|fr
+  case "$1" in
+    ''|1|pt-BR) printf 'pt-BR' ;;
+    2|es)       printf 'es' ;;
+    3|en)       printf 'en' ;;
+    4|fr)       printf 'fr' ;;
+    *) return 1 ;;
+  esac
 }
 
 ler_env() {
@@ -56,13 +87,50 @@ ler_env() {
   printf '%s' "$linha"
 }
 
+# #5531: devolve 0 se o NEXT_PUBLIC_SUPABASE_URL do .env é um projeto da nuvem
+# (host *.supabase.co). Compara o HOST, não um pedaço da URL: um domínio próprio
+# como supabase.company.com.br não é nuvem.
+supabase_da_nuvem_no_env() {
+  local arquivo="$1" url host
+  [[ -f "$arquivo" ]] || return 1
+  url="$(ler_env "$arquivo" NEXT_PUBLIC_SUPABASE_URL)"
+  host="${url#*://}"; host="${host%%/*}"; host="${host%%:*}"
+  host="$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')"
+  [[ "$host" == *.supabase.co ]]
+}
+
+# Avisa sobre o disco ANTES de o primeiro `docker pull` acontecer (#5459): quem
+# descobre a falta no meio dos ~9 GB de imagens do Supabase perde o download
+# inteiro. Mede com `espaco_livre_kb`/`kb_em_gb` (_common.sh) e diz os dois
+# números, no estilo da mensagem de RAM.
+#
+# Só avisa, nunca aborta — e `df` quebrado também não aborta, pelo mesmo motivo
+# de `checar_espaco_para_atualizacao` (_common.sh): trocar um risco por uma
+# instalação garantidamente recusada é pior. Vigiado por
+# tests/shell/single-server-installer.test.sh.
+avisar_se_falta_disco() {  # 0 sempre; aviso na tela quando mede e falta
+  local livre
+  if ! livre="$(espaco_livre_kb "$ROOT_DIR")"; then
+    c_ylw "⚠ não consegui medir o espaço livre em disco (df falhou) — sigo sem a checagem de espaço."
+    return 0
+  fi
+  if (( livre < DISCO_MINIMO_KB )); then
+    c_ylw "⚠ O modo single-server baixa cerca de 9 GB de imagens do Supabase e recomenda uns $(kb_em_gb "$DISCO_MINIMO_KB") livres em disco. Esta VPS tem aproximadamente $(kb_em_gb "$livre"). Sigo assim mesmo; se o download falhar, libere espaço antes de repetir."
+  fi
+  return 0
+}
+
 domain="${DOMAIN:-}"
+substituir_nuvem="${SUBSTITUIR_SUPABASE_NUVEM:-0}"
 while (($#)); do
   case "$1" in
     --domain)
       shift
       (($#)) || die "--domain exige um dominio."
       domain="$1"
+      ;;
+    --substituir-supabase-da-nuvem)
+      substituir_nuvem=1
       ;;
     -h|--help)
       usage
@@ -73,11 +141,40 @@ while (($#)); do
   shift
 done
 
+# #5531 — ANTES de perguntar o domínio e de criar qualquer coisa (.runtime,
+# Supabase local, credenciais): numa pasta cujo .env usa o Supabase da nuvem, o
+# fim deste script troca NEXT_PUBLIC_SUPABASE_URL pelo Supabase local, que nasce
+# vazio — o CRM subiria sem nenhum dado. Só segue com a saída explícita.
+if [[ "$substituir_nuvem" != "1" ]] && supabase_da_nuvem_no_env "$ROOT_DIR/.env"; then
+  die "Esta instalação usa o Supabase da nuvem ($(ler_env "$ROOT_DIR/.env" NEXT_PUBLIC_SUPABASE_URL)): os seus dados estão lá.
+Seguir com o instalador single-server ligaria o CRM a um banco NOVO e VAZIO nesta VPS.
+Para trazer os dados para esta VPS, siga a migração: https://github.com/melgarafael/DeskcommCRM/issues/5433
+Para descartar o Supabase da nuvem e começar do zero, rode de novo com --substituir-supabase-da-nuvem (ou SUBSTITUIR_SUPABASE_NUVEM=1).
+Nada foi alterado."
+fi
+
 if [[ -z "$domain" ]]; then
   read -r -p "Dominio do CRM (ex: crm.suaempresa.com.br): " domain
 fi
 domain="$(printf '%s' "$domain" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
 validar_dominio "$domain" || die "Dominio invalido. Informe somente o host, sem https:// nem caminho."
+
+# ── O idioma da instalação (#6284) ──────────────────────────────────────────
+# Antes o `.env` recebia `APP_LOCALE pt-BR` fixo: uma instalação single-server
+# não tinha como nascer em espanhol nem em inglês, nem por variável de
+# ambiente. A escolha segue a do install.sh — mesma tabela (`codigo_do_idioma`)
+# e o ambiente/.env já preenchido manda, para a reexecução preservar o idioma.
+# Sem valor, pergunta o menu; sem terminal, o `read` vazio cai em pt-BR.
+idioma_do_ambiente="${APP_LOCALE:-}"
+if [[ -z "$idioma_do_ambiente" && -f "$ROOT_DIR/.env" ]]; then
+  idioma_do_ambiente="$(ler_env "$ROOT_DIR/.env" APP_LOCALE)"
+fi
+if [[ -z "$idioma_do_ambiente" ]]; then
+  printf 'Idioma do sistema — 1) Português  2) Español  3) English  4) Français (Enter = Português): ' >&2
+  read -r idioma_do_ambiente || true
+fi
+APP_LOCALE="$(codigo_do_idioma "${idioma_do_ambiente:-}")" || APP_LOCALE="pt-BR"
+unset idioma_do_ambiente
 # A porta do gateway do Supabase no host (loopback). O padrão da ref é 8000, que
 # num Coolify é a do painel. Validada aqui, antes de baixar qualquer coisa; é
 # gravada no .env do Supabase mais abaixo, porque o dc_supabase roda com `env -i`
@@ -97,6 +194,12 @@ mem_kb="$(awk '/MemTotal:/ {print $2}' /proc/meminfo)"
 if [[ "${mem_kb:-0}" -lt "$RAM_MINIMA_KB" && "${SINGLE_SERVER_ALLOW_LOW_MEMORY:-0}" != "1" ]]; then
   die "O modo single-server exige pelo menos 4 GB de RAM e recomenda 8 GB. Esta VPS tem aproximadamente $((mem_kb / 1024)) MB."
 fi
+
+# Disco depois da RAM e ANTES do primeiro download de imagem (o `dc_supabase up`
+# mais abaixo puxa os ~9 GB do Supabase). Fica aqui, e não lá embaixo, porque o
+# aviso só é útil antes de o operador esperar o download inteiro. Vigiado por
+# tests/shell/single-server-installer.test.sh.
+avisar_se_falta_disco
 
 # Cloudflare Tunnel não combina com o Supabase self-hosted: neste modo é o Caddy
 # que publica as seis APIs do Supabase (Auth, REST, Realtime, Storage...) pelo
@@ -178,7 +281,13 @@ set_env_var "$supabase_env" ADDITIONAL_REDIRECT_URLS "https://${domain}/auth/con
 # `dc_supabase up -d --wait` de baixo: no primeiro boot o auth já nasce
 # configurado, e numa re-execução o compose recria o contêiner cujo ambiente
 # mudou.
-gravar_modelos_do_gotrue "$supabase_env" "$BASE_INTERNA_DO_APP"
+# `gravar_modelos_do_gotrue` lê `APP_LOCALE` do .env do app para escolher o
+# assunto dos e-mails de acesso: o arquivo precisa existir e já estar no idioma
+# escolhido antes desta chamada (#6284).
+[[ -f "$ROOT_DIR/.env" ]] || { umask 077; : > "$ROOT_DIR/.env"; chmod 600 "$ROOT_DIR/.env"; }
+app_env="$ROOT_DIR/.env"
+set_env_var "$app_env" APP_LOCALE "$APP_LOCALE"
+gravar_modelos_do_gotrue "$supabase_env" "$BASE_INTERNA_DO_APP" "$app_env"
 # Confirmacao de e-mail fica LIGADA: sem ela qualquer pessoa cria conta com
 # um e-mail que nao e dela. Fixada aqui, e nao herdada do default do Supabase,
 # para que um bump do SUPABASE_REF nao a desligue calado. Vigiado por
@@ -267,7 +376,6 @@ else
 fi
 
 [[ -f "$ROOT_DIR/.env" ]] || { umask 077; : > "$ROOT_DIR/.env"; chmod 600 "$ROOT_DIR/.env"; }
-app_env="$ROOT_DIR/.env"
 set_env_var "$app_env" DOMAIN "$domain"
 set_env_var "$app_env" ACME_EMAIL "admin@${domain}"
 # #2099: quem ja tem um proxy reverso proprio nas portas 80/443 (a topologia
@@ -289,7 +397,7 @@ set_env_var "$app_env" SUPABASE_DB_URL "postgresql://postgres:${postgres_passwor
 set_env_var "$app_env" OWNER_EMAIL "$owner_email"
 set_env_var "$app_env" OWNER_PASSWORD "$owner_password"
 set_env_var "$app_env" APP_NAME DeskcommCRM
-set_env_var "$app_env" APP_LOCALE pt-BR
+set_env_var "$app_env" APP_LOCALE "$APP_LOCALE"
 # IA: nenhuma chave e gravada, entao ela nasce sem credencial (desligada) e o
 # fim do install.sh aponta o caminho em IA > Credenciais. Chaves NAO sao
 # zeradas: re-rodar este script nao pode apagar uma chave posta depois.
@@ -331,8 +439,7 @@ cat <<EOF
 
 Credenciais iniciais (arquivo protegido com permissao 600):
   usuario: ${owner_email}
-  senha:   ${owner_password}
-  arquivo: ${CREDENTIALS_FILE}
+  arquivo: ${CREDENTIALS_FILE} (OWNER_PASSWORD)
 
 Supabase, banco, Auth, APIs, CRM, WhatsApp, Redis e proxy estao nesta VPS.
 A IA inicia desativada; configure um provedor depois em Agente de IA.

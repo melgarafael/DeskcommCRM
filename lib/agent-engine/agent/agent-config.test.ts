@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type pg from 'pg';
 
+import { versionCreateSchema } from '@/lib/ai/agents/validation';
+
 import { escolherAgenteDoNumero, loadPublishedAgentConfig, loadPublishedAgentConfigById } from './agent-config';
 
 const baseRow = {
@@ -24,6 +26,18 @@ describe('loadPublishedAgentConfig — campos de RAG', () => {
     expect(cfg?.activeKbVersionId).toBe('kb-1');
     expect(cfg?.ragTopK).toBe(7);
     expect(cfg?.ragSimilarityThreshold).toBe(0.8);
+  });
+
+  it('expõe o `ai_agents.config` cru para a consulta obrigatória (#4358)', async () => {
+    const cfg = await loadPublishedAgentConfig(
+      poolWith({ ...baseRow, config: { consultar_base_sempre: true } }),
+      'org1',
+      'cs1',
+    );
+    expect(
+      cfg?.config?.consultar_base_sempre,
+      'o config do agente não chega ao turno: `consultar_base_sempre` gravaria e o modelo responderia sem consultar',
+    ).toBe(true);
   });
 
   // 0.40 e não 0.72: o limiar foi CALIBRADO com medição na migration 0097
@@ -444,5 +458,31 @@ describe('público por origem — prospecção e atendimento no mesmo número', 
     const escolha = await escolherAgenteDoNumero(pool, 'org1', NUMERO, CONTATO);
     expect(escolha.config?.agentId).toBe('atendimento');
     expect(escolha.motivo).toBe('publico_liberou');
+  });
+});
+
+describe('pausar em áudio — a leitura da opção do gatilho (#6498)', () => {
+  const ler = async (trigger_config: unknown) =>
+    (await loadPublishedAgentConfig(poolWith({ ...baseRow, trigger_config }), 'org1', 'cs1'))?.pausarEmAudio;
+
+  it('só `true` booleano liga; ausente, nulo, falso e texto ficam desligados', async () => {
+    expect(await ler({ pausar_em_audio: true })).toBe(true);
+    // jsonb livre: "true" em texto NÃO é a escolha de ninguém na tela, e esta
+    // opção cala o agente — na dúvida, ele continua respondendo.
+    expect(await ler({ pausar_em_audio: 'true' })).toBe(false);
+    expect(await ler({ pausar_em_audio: 1 })).toBe(false);
+    expect(await ler({ pausar_em_audio: false })).toBe(false);
+    expect(await ler({})).toBe(false);
+    expect(await ler(null)).toBe(false);
+    expect(await ler(undefined)).toBe(false);
+  });
+
+  it('o schema da versão aceita a chave como booleano e recusa texto', () => {
+    const gatilho = versionCreateSchema.shape.trigger_config;
+    expect(gatilho.safeParse({ pausar_em_audio: true }).success).toBe(true);
+    expect(gatilho.safeParse({ pausar_em_audio: 'true' }).success).toBe(false);
+    // CONTROLE: o schema é `.strict()` — chave que ele não conhece é recusada,
+    // então o `true` acima não é o schema aceitando qualquer coisa.
+    expect(gatilho.safeParse({ pausar_em_audios: true }).success).toBe(false);
   });
 });

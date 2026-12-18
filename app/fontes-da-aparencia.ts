@@ -71,7 +71,23 @@ export const fonteJetbrainsMono = localFont({
   variable: "--fonte-jetbrains-mono",
 });
 
-/** As classes que declaram as sete custom properties no `<html>`. */
+export const fonteSora = localFont({
+  src: "./fonts/sora-100-800-latin.woff2",
+  weight: "100 800",
+  display: "swap",
+  preload: false,
+  variable: "--fonte-sora",
+});
+
+export const fonteInter = localFont({
+  src: "./fonts/inter-100-900-latin.woff2",
+  weight: "100 900",
+  display: "swap",
+  preload: false,
+  variable: "--fonte-inter",
+});
+
+/** As classes que declaram as nove custom properties no `<html>`. */
 export const VARIAVEIS_DAS_FONTES_DA_APARENCIA = [
   fonteManrope,
   fonteJakarta,
@@ -80,6 +96,8 @@ export const VARIAVEIS_DAS_FONTES_DA_APARENCIA = [
   fonteSourceSerif,
   fonteFraunces,
   fonteJetbrainsMono,
+  fonteSora,
+  fonteInter,
 ]
   .map((f) => f.variable)
   .join(" ");

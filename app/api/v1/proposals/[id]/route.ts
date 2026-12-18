@@ -2,15 +2,17 @@ import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 import { z } from "zod";
 
+import type { Json } from "@/lib/database.types";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
-import { requireRole } from "@/lib/auth/require-role";
+import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
+import { roleAtLeast } from "@/lib/auth/types";
+import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { resolverItensDaProposta } from "@/lib/propostas/itens";
 import { propostaItemSchema } from "@/lib/schemas/propostas";
 import { resolverAvisoDeRevisaoSeProntaOuEncerrada } from "@/lib/propostas/aviso-de-revisao";
-import { createClient } from "@/lib/supabase/server";
 import { sePropostasDesligadas } from "@/lib/propostas/porta";
 
 export const dynamic = "force-dynamic";
@@ -28,23 +30,25 @@ const patchSchema = z.object({
 
 type Ctx = { params: Promise<{ id: string }> };
 
-export async function GET(_req: NextRequest, ctx: Ctx): Promise<Response> {
+export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
   const requestId = randomUUID();
-  const authz = await requireRole("viewer", { requestId, resource: "crm_proposals" });
+  const authz = await resolveAuthDual(req, { requestId, resource: "crm_proposals", role: "viewer", scope: "mcp:read" });
   if (!authz.ok) return authz.response;
-  const desligada = await sePropostasDesligadas(authz.org.orgId, requestId);
+  const teto = await tetoDeEscritaDoToken(authz, "proposals_detalhe", requestId);
+  if (teto) return teto;
+  const desligada = await sePropostasDesligadas(authz.organizationId, requestId);
   if (desligada) return desligada;
-  const t = (texto: string) => traduzir(texto, authz.user.idioma);
+  const t = (texto: string) => traduzir(texto, authz.idioma ?? IDIOMA_PADRAO);
   const params = paramsSchema.safeParse(await ctx.params);
   if (!params.success) {
     return fail("validation_failed", t("Campos inválidos."), 422, { requestId, details: params.error.flatten() });
   }
   const { id } = params.data;
-  const supabase = await createClient();
+  const supabase = authz.supabase;
   const { data: proposta, error: propostaError } = await supabase
     .from("crm_proposals")
     .select("*")
-    .eq("organization_id", authz.org.orgId)
+    .eq("organization_id", authz.organizationId)
     .eq("id", id)
     .maybeSingle();
 
@@ -54,7 +58,7 @@ export async function GET(_req: NextRequest, ctx: Ctx): Promise<Response> {
   const { data: itens, error: itensError } = await supabase
     .from("crm_proposal_items")
     .select("*")
-    .eq("organization_id", authz.org.orgId)
+    .eq("organization_id", authz.organizationId)
     .eq("proposal_id", id)
     .order("position", { ascending: true });
 
@@ -63,21 +67,39 @@ export async function GET(_req: NextRequest, ctx: Ctx): Promise<Response> {
   // N4 — preço ATUAL do catálogo junto do item, para o editor detectar drift.
   // Uma consulta em lote (não N): item manual (product_id nulo) nunca participa;
   // produto apagado desde então contribui com null, sem quebrar.
+  //
+  // Custo do catálogo vem na MESMA consulta, para a margem do editor — mas só
+  // para quem já vê custo na tela de Produtos: o campo de custo mora no
+  // formulário de gestor+ (`podeEditar` em app/app/products/page.tsx). Token de
+  // servidor não recebe a chave: a rota de produtos exige token admin para
+  // devolver custo, e esta aceita qualquer token de leitura. Produto em outra
+  // moeda conta como custo desconhecido (D11 — nunca converte).
+  const podeVerCusto = authz.via === "session" && roleAtLeast(authz.papelDaSessao, "manager");
   const idsDeProduto = [...new Set((itens ?? []).map((it) => it.product_id).filter((pid): pid is string => pid !== null))];
   const precoAtualPorProduto = new Map<string, number>();
+  const custoPorProduto = new Map<string, number | null>();
   if (idsDeProduto.length > 0) {
     const { data: produtos } = await supabase
       .from("catalog_products")
-      .select("id, preco_cents")
-      .eq("organization_id", authz.org.orgId)
+      .select(podeVerCusto ? "id, preco_cents, custo_cents, moeda" : "id, preco_cents")
+      .eq("organization_id", authz.organizationId)
       .in("id", idsDeProduto);
-    for (const p of (produtos ?? []) as Array<{ id: string; preco_cents: number }>) {
+    for (const p of (produtos ?? []) as unknown as Array<{
+      id: string;
+      preco_cents: number;
+      custo_cents?: number | null;
+      moeda?: string;
+    }>) {
       precoAtualPorProduto.set(p.id, p.preco_cents);
+      if (podeVerCusto) custoPorProduto.set(p.id, p.moeda === proposta.moeda ? (p.custo_cents ?? null) : null);
     }
   }
   const itensComDrift = (itens ?? []).map((it) => ({
     ...it,
     preco_catalogo_atual_cents: it.product_id ? (precoAtualPorProduto.get(it.product_id) ?? null) : null,
+    ...(podeVerCusto
+      ? { custo_catalogo_cents: it.product_id ? (custoPorProduto.get(it.product_id) ?? null) : null }
+      : {}),
   }));
 
   return ok({ ...proposta, itens: itensComDrift }, { requestId });
@@ -88,11 +110,13 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   if (supportDenied) return supportDenied;
 
   const requestId = randomUUID();
-  const authz = await requireRole("agent", { requestId, resource: "crm_proposals" });
+  const authz = await resolveAuthDual(req, { requestId, resource: "crm_proposals", role: "agent", scope: "mcp:write" });
   if (!authz.ok) return authz.response;
-  const desligada = await sePropostasDesligadas(authz.org.orgId, requestId);
+  const teto = await tetoDeEscritaDoToken(authz, "proposals_editar", requestId);
+  if (teto) return teto;
+  const desligada = await sePropostasDesligadas(authz.organizationId, requestId);
   if (desligada) return desligada;
-  const t = (texto: string) => traduzir(texto, authz.user.idioma);
+  const t = (texto: string) => traduzir(texto, authz.idioma ?? IDIOMA_PADRAO);
   const params = paramsSchema.safeParse(await ctx.params);
   if (!params.success) {
     return fail("validation_failed", t("Campos inválidos."), 422, { requestId, details: params.error.flatten() });
@@ -103,7 +127,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     return fail("validation_failed", t("Campos inválidos."), 422, { requestId, details: parsed.error.flatten() });
   }
   const input = parsed.data;
-  const supabase = await createClient();
+  const supabase = authz.supabase;
   // D11 — a edição não muda a moeda da proposta (fora de escopo); os itens
   // são resolvidos contra a moeda JÁ GRAVADA. A leitura que falta devolve o
   // MESMO 409 ambíguo do UPDATE abaixo (convenção desta rota: nunca vazar a
@@ -112,7 +136,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   const { data: propostaAtual } = await supabase
     .from("crm_proposals")
     .select("moeda")
-    .eq("organization_id", authz.org.orgId)
+    .eq("organization_id", authz.organizationId)
     .eq("id", id)
     .maybeSingle();
   if (!propostaAtual) {
@@ -123,31 +147,40 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
       { requestId },
     );
   }
-  const resolvido = await resolverItensDaProposta(supabase, authz.org.orgId, input.itens, (propostaAtual as { moeda: string }).moeda);
+  const resolvido = await resolverItensDaProposta(supabase, authz.organizationId, input.itens, (propostaAtual as { moeda: string }).moeda);
   if (!resolvido.ok) {
     return fail("validation_failed", t(resolvido.motivo), 422, { requestId });
   }
-  const { data: proposta, error } = await supabase
-    .from("crm_proposals")
-    .update({
-      ...(input.titulo !== undefined ? { titulo: input.titulo } : {}),
-      ...(input.condicoes !== undefined ? { condicoes: input.condicoes } : {}),
-      ...(input.valid_until !== undefined ? { valid_until: input.valid_until } : {}),
-      ...(input.prazo_dias_uteis !== undefined ? { prazo_dias_uteis: input.prazo_dias_uteis } : {}),
-      ...(input.pagamento !== undefined ? { pagamento: input.pagamento === "" ? null : input.pagamento } : {}),
-      total_cents: resolvido.totalCents,
-      pricing_status: resolvido.pricingStatus,
-      revision: input.revision + 1,
-    })
-    .eq("organization_id", authz.org.orgId)
-    .eq("id", id)
-    .eq("revision", input.revision)
-    .eq("status", "rascunho")
-    .select("id, revision")
-    .maybeSingle();
+  const campos: { [key: string]: Json | undefined } = {};
+  if (input.titulo !== undefined) campos.titulo = input.titulo;
+  if (input.condicoes !== undefined) campos.condicoes = input.condicoes;
+  if (input.valid_until !== undefined) campos.valid_until = input.valid_until;
+  if (input.prazo_dias_uteis !== undefined) campos.prazo_dias_uteis = input.prazo_dias_uteis;
+  if (input.pagamento !== undefined) campos.pagamento = input.pagamento === "" ? null : input.pagamento;
+
+  // Cabeçalho (revision/total/campos), remoção dos itens antigos e inserção dos
+  // substitutos na MESMA transação do banco (#6259): uma falha no meio não
+  // deixa revisão nova órfã nem proposal sem itens, e a mesma revision pode ser
+  // reenviada para repetir a edição.
+  const { data: novaRevision, error } = await supabase.rpc("fn_proposta_substitui_itens", {
+    p_org: authz.organizationId,
+    p_proposal: id,
+    p_revision: input.revision,
+    p_campos: campos,
+    p_total_cents: resolvido.totalCents,
+    p_pricing_status: resolvido.pricingStatus,
+    p_itens: resolvido.itens.map((it) => ({
+      product_id: it.product_id,
+      descricao: it.descricao,
+      quantidade: it.quantidade,
+      preco_unitario_cents: it.preco_unitario_cents,
+      desconto_cents: it.desconto_cents,
+      position: it.position,
+    })),
+  });
 
   if (error) return fail("internal_error", t("Falha ao editar a proposta."), 500, { requestId });
-  if (!proposta) {
+  if (novaRevision === null || novaRevision === undefined) {
     return fail(
       "proposal_context_stale",
       t("A proposta mudou (ou não está mais em rascunho). Recarregue antes de editar."),
@@ -156,41 +189,21 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     );
   }
 
-  const { error: deleteError } = await supabase
-    .from("crm_proposal_items")
-    .delete()
-    .eq("organization_id", authz.org.orgId)
-    .eq("proposal_id", id);
-  if (deleteError) return fail("internal_error", t("Falha ao remover os itens anteriores."), 500, { requestId });
+  const revision = Number(novaRevision);
 
-  if (input.itens.length > 0) {
-    const { error: insertError } = await supabase.from("crm_proposal_items").insert(
-      resolvido.itens.map((it) => ({
-        organization_id: authz.org.orgId,
-        proposal_id: id,
-        product_id: it.product_id,
-        descricao: it.descricao,
-        quantidade: it.quantidade,
-        preco_unitario_cents: it.preco_unitario_cents,
-        desconto_cents: it.desconto_cents,
-        position: it.position,
-      })),
-    );
-    if (insertError) return fail("internal_error", t("Falha ao gravar os itens."), 500, { requestId });
-  }
-
-  void resolverAvisoDeRevisaoSeProntaOuEncerrada(supabase, authz.org.orgId, id);
+  void resolverAvisoDeRevisaoSeProntaOuEncerrada(supabase, authz.organizationId, id);
 
   void audit({
     action: "proposal.edited",
-    actorUserId: authz.user.id,
-    organizationId: authz.org.orgId,
+    actorUserId: authz.actor.type === "user" ? authz.actor.id : null,
+    actorApiTokenId: authz.apiTokenId ?? null,
+    organizationId: authz.organizationId,
     resourceType: "crm_proposals",
     resourceId: id,
     requestId,
   });
 
-  return ok({ id, revision: proposta.revision, total_cents: resolvido.totalCents }, { requestId });
+  return ok({ id, revision, total_cents: resolvido.totalCents }, { requestId });
 }
 
 /**
@@ -202,26 +215,28 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
  * Nunca apaga: vira `cancelada` (a v1, se houver, não é tocada — ela só sai
  * de `enviada` quando uma v2 é EFETIVAMENTE enviada, send/route.ts).
  */
-export async function DELETE(_req: NextRequest, ctx: Ctx): Promise<Response> {
+export async function DELETE(req: NextRequest, ctx: Ctx): Promise<Response> {
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
 
   const requestId = randomUUID();
-  const authz = await requireRole("manager", { requestId, resource: "crm_proposals" });
+  const authz = await resolveAuthDual(req, { requestId, resource: "crm_proposals", role: "manager", scope: "mcp:write" });
   if (!authz.ok) return authz.response;
-  const desligada = await sePropostasDesligadas(authz.org.orgId, requestId);
+  const teto = await tetoDeEscritaDoToken(authz, "proposals_descartar", requestId);
+  if (teto) return teto;
+  const desligada = await sePropostasDesligadas(authz.organizationId, requestId);
   if (desligada) return desligada;
-  const t = (texto: string) => traduzir(texto, authz.user.idioma);
+  const t = (texto: string) => traduzir(texto, authz.idioma ?? IDIOMA_PADRAO);
   const params = paramsSchema.safeParse(await ctx.params);
   if (!params.success) {
     return fail("validation_failed", t("Campos inválidos."), 422, { requestId, details: params.error.flatten() });
   }
   const { id } = params.data;
-  const supabase = await createClient();
+  const supabase = authz.supabase;
   const { data: proposta, error } = await supabase
     .from("crm_proposals")
     .update({ status: "cancelada" })
-    .eq("organization_id", authz.org.orgId)
+    .eq("organization_id", authz.organizationId)
     .eq("id", id)
     .eq("status", "rascunho")
     .select("id")
@@ -237,12 +252,13 @@ export async function DELETE(_req: NextRequest, ctx: Ctx): Promise<Response> {
     );
   }
 
-  void resolverAvisoDeRevisaoSeProntaOuEncerrada(supabase, authz.org.orgId, id, { forcar: true });
+  void resolverAvisoDeRevisaoSeProntaOuEncerrada(supabase, authz.organizationId, id, { forcar: true });
 
   void audit({
     action: "proposal.discarded",
-    actorUserId: authz.user.id,
-    organizationId: authz.org.orgId,
+    actorUserId: authz.actor.type === "user" ? authz.actor.id : null,
+    actorApiTokenId: authz.apiTokenId ?? null,
+    organizationId: authz.organizationId,
     resourceType: "crm_proposals",
     resourceId: id,
     requestId,

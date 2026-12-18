@@ -1,6 +1,7 @@
 // lib/propostas/documento/documento-da-proposta.ts
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { fusoDaOrganizacao } from "../data-no-fuso";
 import { resolverModelo, type ModeloResolvido } from "../modelos/resolver";
 import { montarDadosDoDocumento, type ContatoParaDocumento, type DadosDaPropostaParaDocumento } from "./montar-dados";
 import { lerNegocioDoDocumento } from "./negocio-do-documento";
@@ -41,6 +42,8 @@ export function lerSecoesEditadas(valor: unknown): Record<string, string> {
   }
   return saida;
 }
+
+const CAMINHO_DO_TOTAL = "investment.total_formatted";
 
 function camposFaltandoDe(
   secoes: SecaoDoDocumento[],
@@ -90,17 +93,23 @@ export async function montarDocumentoDaProposta(
 
   // A leitura do card é de APOIO: `null` (sem `lead_id`, sem linha, banco
   // recusando) devolve o documento de antes, com as três fontes de sempre.
-  const negocio = await lerNegocioDoDocumento(db, organizationId, proposta.lead_id ?? null, proposta.moeda);
+  const [negocio, fuso] = await Promise.all([
+    lerNegocioDoDocumento(db, organizationId, proposta.lead_id ?? null, proposta.moeda),
+    proposta.valid_until ? fusoDaOrganizacao(db, organizationId) : undefined,
+  ]);
 
   const renderizado = renderizarDocumento(
     modelo,
-    montarDadosDoDocumento(proposta, contato, negocio?.dados ?? null),
+    montarDadosDoDocumento(proposta, contato, negocio?.dados ?? null, fuso),
   );
   const editadas = lerSecoesEditadas(proposta.secoes_editadas);
+  // Modelo que dispensa a tabela de itens aceita proposta sem preço: o total
+  // não é campo a preencher, e cobrá-lo travaria o envio que o modelo permite.
+  const exigido = (caminho: string) => modelo.mostrarItens !== false || caminho !== CAMINHO_DO_TOTAL;
   const secoes: SecaoDoDocumento[] = renderizado.secoes.map((s) =>
     editadas[s.id] !== undefined
       ? { ...s, body: editadas[s.id]!, faltantes: [], editada: true }
-      : { ...s, editada: false },
+      : { ...s, faltantes: s.faltantes.filter(exigido), editada: false },
   );
 
   return {

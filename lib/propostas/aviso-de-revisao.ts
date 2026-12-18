@@ -2,6 +2,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
+import { traduzir } from "@/lib/i18n/dicionario";
+import { idiomaDoAviso, preencher } from "@/lib/i18n/idioma-do-aviso";
+import type { Idioma } from "@/lib/i18n/idiomas";
 import { logger } from "@/lib/logger";
 import { montarDocumentoDaProposta, type PropostaParaDocumento } from "./documento/documento-da-proposta";
 import type { ContatoParaDocumento } from "./documento/montar-dados";
@@ -17,9 +20,13 @@ export const EVENTO_PROPOSTA_PRONTA_PARA_REVISAO = "proposal.ready_for_review";
 
 const TITULO_MAXIMO = 80;
 
-export function tituloDoAviso(titulo: string | null, cliente: string | null): string {
-  const nome = (titulo ?? "").trim().slice(0, TITULO_MAXIMO) || "sem título";
-  return cliente ? `Proposta «${nome}» de ${cliente} está pronta para revisão` : `Proposta «${nome}» está pronta para revisão`;
+export function tituloDoAviso(titulo: string | null, cliente: string | null, idioma: Idioma = "pt-BR"): string {
+  // No idioma da organização (a Central mostra o texto como foi gravado); o
+  // título da proposta e o nome do cliente são dado e entram sem tradução.
+  const nome = (titulo ?? "").trim().slice(0, TITULO_MAXIMO) || traduzir("sem título", idioma);
+  return cliente
+    ? preencher(traduzir("Proposta «{proposta}» de {cliente} está pronta para revisão", idioma), { proposta: nome, cliente })
+    : preencher(traduzir("Proposta «{proposta}» está pronta para revisão", idioma), { proposta: nome });
 }
 
 async function contatoDaProposta(
@@ -68,13 +75,17 @@ export async function avisarQuePropostaPrecisaDeRevisao(
       .maybeSingle();
     const proposta = linha as { titulo: string | null; lead_id: string | null; contact_id: string | null } | null;
     const cliente = nomeDoContato(await contatoDaProposta(supabase, organizationId, proposta?.contact_id ?? null));
+    const idioma = await idiomaDoAviso(supabase, organizationId);
 
     const { error } = await supabase.from("agent_inbox_items").insert({
       organization_id: organizationId,
       kind: "proposta_pronta_para_revisao",
       severity: "warn",
-      title: tituloDoAviso(proposta?.titulo ?? null, cliente),
-      body: "A IA rascunhou esta proposta. Confirme o modelo, preencha o que falta no documento e confira os preços antes de enviar.",
+      title: tituloDoAviso(proposta?.titulo ?? null, cliente, idioma),
+      body: traduzir(
+        "A IA rascunhou esta proposta. Confirme o modelo, preencha o que falta no documento e confira os preços antes de enviar.",
+        idioma,
+      ),
       ref_kind: "proposal",
       ref_id: propostaId,
       status: "open",
@@ -124,11 +135,21 @@ export async function resolverAvisoDeRevisaoSeProntaOuEncerrada(
         .eq("id", propostaId)
         .maybeSingle();
       const proposta = data as (PropostaParaDocumento & { pricing_status: string; contact_id: string | null }) | null;
-      if (!proposta || proposta.template_slug === null || proposta.pricing_status === "missing") return;
+      if (!proposta || proposta.template_slug === null) return;
 
       const contato = await contatoDaProposta(supabase, organizationId, proposta.contact_id);
       const documento = await montarDocumentoDaProposta(supabase, organizationId, proposta, contato);
       if (!documento || documento.camposFaltando.length > 0) return;
+      if (proposta.pricing_status === "missing") {
+        if (documento.modelo.mostrarItens !== false) return;
+        const { data: itens, error } = await supabase
+          .from("crm_proposal_items")
+          .select("id")
+          .eq("organization_id", organizationId)
+          .eq("proposal_id", propostaId)
+          .limit(1);
+        if (error || !itens || itens.length > 0) return;
+      }
     }
 
     const { error } = await supabase

@@ -34,6 +34,7 @@ import {
   type AvisoDeps,
 } from "@/lib/escalacao/aviso-ao-suporte";
 import type { EventRow } from "@/lib/event-log/dispatcher";
+import { ingestaoLeCitacaoDoAviso } from "@/lib/channels/capabilities";
 
 const AGORA = new Date("2026-09-18T02:30:00.000Z"); // 23h30 em São Paulo: fora da janela
 const ORG = "11111111-1111-4111-8111-111111111111";
@@ -649,12 +650,37 @@ describe("aviso ao suporte — RESPONDER/PERGUNTAR só para o número da empresa
     expect(estado.enviados[0]?.body).toContain("Responder aqui não chega ao cliente");
   });
 
-  it("aviso para o número da empresa continua ensinando o comando", async () => {
+  it("aviso para o número da empresa continua ensinando o comando, sem id (#5377)", async () => {
     const { deps, estado } = comResposta("fixo");
     const r = await aplicaAvisoDeCaso(deps, evento());
     expect(r.status).toBe("ok");
     expect(estado.enviados[0]?.to).toBe("5531998966398@c.us");
-    expect(estado.enviados[0]?.body).toContain(`RESPONDER ${CASO}`);
+    expect(estado.enviados[0]?.body).toContain(
+      "Sem citação, envie RESPONDER #2222 e a orientação, ou PERGUNTAR #2222 e a pergunta ao cliente.",
+    );
+    // O caso é nomeado pelo código curto; o UUID fica fora do corpo porque o
+    // comando digitado não o carrega mais — a resolução é pela entrega do aviso.
+    expect(estado.enviados[0]?.body).toContain("Caso: #2222");
+    // A LINHA DO COMANDO é a que importa: o UUID ainda vive no link
+    // (`?caso=`), o que não pode voltar é o id dentro do comando digitado.
+    const instrucao = estado.enviados[0]?.body.split("\n").find((l) => l.includes("envie RESPONDER")) ?? "";
+    expect(instrucao.length).toBeGreaterThan(0);
+    expect(instrucao).not.toContain(CASO);
+  });
+
+  it("só ensina a citar o aviso quando a ingestão da conexão lê a citação (#5257)", async () => {
+    const linha = "Responda citando esta mensagem, só com a orientação.";
+    for (const [leCitacao, ensina] of [[true, true], [false, false], [undefined, false]] as const) {
+      const { deps, estado } = comResposta("fixo");
+      estado.canal = { ...estado.canal, leCitacao };
+      await aplicaAvisoDeCaso(deps, evento());
+      expect(estado.enviados[0]?.body.includes(linha), `leCitacao=${String(leCitacao)}`).toBe(ensina);
+    }
+    // A régua da conexão: hoje só a ingestão por QR repassa a citação.
+    expect(ingestaoLeCitacaoDoAviso("waha")).toBe(true);
+    expect(ingestaoLeCitacaoDoAviso("meta_cloud")).toBe(false);
+    expect(ingestaoLeCitacaoDoAviso("zernio")).toBe(false);
+    expect(ingestaoLeCitacaoDoAviso(null)).toBe(false);
   });
 
   describe("no aviso da resposta do cliente (migration 9240)", () => {
@@ -698,8 +724,8 @@ describe("aviso ao suporte — RESPONDER/PERGUNTAR só para o número da empresa
       expect(estado.enviados[0]?.body).toContain("Responder aqui não chega ao cliente");
     });
 
-    it("sem responsável com número, recua ao número da empresa e ensina o comando preso à resposta", async () => {
-      const { deps, estado } = comRetorno("responsavel");
+    it("sem responsável com número, recua ao número da empresa e ensina o comando sem id (#5377)", async () => {
+      const { deps, estado, reivindicadas } = comRetorno("responsavel");
       deps.db.carregaMundoDoAviso = async () => ({
         conversa: { assigned_to_user_id: null, assignee_kind: null },
         negocio: null,
@@ -708,14 +734,37 @@ describe("aviso ao suporte — RESPONDER/PERGUNTAR só para o número da empresa
       });
       expect((await aplicaAvisoDeCaso(deps, retorno())).status).toBe("ok");
       expect(estado.enviados[0]?.to).toBe("5531998966398@c.us");
-      expect(estado.enviados[0]?.body).toContain(`RESPONDER ${CASO} ATUALIZACAO ${RESPOSTA}`);
+      // #5377: o corpo não carrega mais o UUID. O caso continua respondível —
+      // quem responde é o destinatário e o caso é o do último aviso entregue a
+      // ele, então a IDENTIFICAÇÃO mudou de lugar: está na entrega, não no texto.
+      expect(estado.enviados[0]?.body).toContain(
+        "Sem citação, envie RESPONDER #2222 e a orientação, ou PERGUNTAR #2222 e a pergunta ao cliente.",
+      );
+      expect(estado.enviados[0]?.body).toContain("Caso: #2222");
+      // A LINHA DO COMANDO é a que importa: o UUID ainda vive no link
+      // (`?caso=`), o que não pode voltar é o id dentro do comando digitado.
+      const instrucao = estado.enviados[0]?.body.split("\n").find((l) => l.includes("envie RESPONDER")) ?? "";
+      expect(instrucao.length).toBeGreaterThan(0);
+      expect(instrucao).not.toContain(CASO);
+      // A entrega nasce com o id do evento do ciclo: é dela que
+      // `comandoPeloCodigoDoAviso` lê o `update_event_id` que a RPC exige.
+      expect(reivindicadas).toMatchObject([{ caseEventId: RESPOSTA }]);
     });
 
-    it("no modo fixo vai ao número da empresa com o comando preso à resposta", async () => {
-      const { deps, estado } = comRetorno("fixo");
+    it("no modo fixo vai ao número da empresa com o comando sem id (#5377)", async () => {
+      const { deps, estado, reivindicadas } = comRetorno("fixo");
       expect((await aplicaAvisoDeCaso(deps, retorno())).status).toBe("ok");
       expect(estado.enviados[0]?.to).toBe("5531998966398@c.us");
-      expect(estado.enviados[0]?.body).toContain(`PERGUNTAR ${CASO} ATUALIZACAO ${RESPOSTA}`);
+      expect(estado.enviados[0]?.body).toContain(
+        "Sem citação, envie RESPONDER #2222 e a orientação, ou PERGUNTAR #2222 e a pergunta ao cliente.",
+      );
+      expect(estado.enviados[0]?.body).toContain("Caso: #2222");
+      // A LINHA DO COMANDO é a que importa: o UUID ainda vive no link
+      // (`?caso=`), o que não pode voltar é o id dentro do comando digitado.
+      const instrucao = estado.enviados[0]?.body.split("\n").find((l) => l.includes("envie RESPONDER")) ?? "";
+      expect(instrucao.length).toBeGreaterThan(0);
+      expect(instrucao).not.toContain(CASO);
+      expect(reivindicadas).toMatchObject([{ caseEventId: RESPOSTA }]);
     });
 
     it("destino trocado durante o preparo cancela a entrega antes da rede", async () => {

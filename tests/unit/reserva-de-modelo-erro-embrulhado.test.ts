@@ -76,4 +76,53 @@ describe("a reserva assume com o erro embrulhado", () => {
     const { http_status: status, error_message: detalhe } = normalizarErro(embrulhada(400, "Bad Request"));
     expect(decidirQuedaDoModeloDeReserva({ reserva: RESERVA, status, detalhe, jaCaiuParaAReserva: false })).toBeNull();
   });
+
+  // #5873: o 400 da conta vazia é o ÚNICO 400 que cai, e só porque a frase do
+  // corpo o distingue — embrulhado, a frase continua no texto da mensagem.
+  it("400 embrulhado com a frase de saldo ⇒ cai como sem_saldo", () => {
+    const { http_status: status, error_message: detalhe } = normalizarErro(
+      embrulhada(
+        400,
+        "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.",
+      ),
+    );
+    const decisao = decidirQuedaDoModeloDeReserva({
+      reserva: RESERVA,
+      status,
+      detalhe,
+      jaCaiuParaAReserva: false,
+    });
+    expect(decisao?.motivo).toBe("sem_saldo");
+  });
+
+  // O SDK pode embrulhar de um jeito que perde a frase do topo e a guarda só na
+  // causa: é por isso que o seam consulta `provedorSemSaldo(falha)`.
+  it("400 embrulhado com a frase só na CAUSA também cai (leitura por `provedorSemSaldo`)", () => {
+    const embrulhadaSemFraseNoTopo = new RetryError({
+      message: "Failed after 3 attempts.",
+      reason: "maxRetriesExceeded",
+      errors: [
+        new Error("400 invalid_request_error", {
+          cause: new Error(
+            "Your credit balance is too low to access the Anthropic API.",
+          ),
+        }),
+      ],
+    });
+    const { http_status: status, error_message: detalhe } = normalizarErro(embrulhadaSemFraseNoTopo);
+    // O texto do topo não tem a frase...
+    expect(detalhe).not.toMatch(/credit balance/i);
+    // ...e o caminho sem o sinal extra não cairia.
+    expect(decidirQuedaDoModeloDeReserva({ reserva: RESERVA, status, detalhe, jaCaiuParaAReserva: false })).toBeNull();
+    // Com a leitura da causa (o que o seam faz), cai.
+    expect(
+      decidirQuedaDoModeloDeReserva({
+        reserva: RESERVA,
+        status,
+        detalhe,
+        semSaldo: true,
+        jaCaiuParaAReserva: false,
+      })?.motivo,
+    ).toBe("sem_saldo");
+  });
 });

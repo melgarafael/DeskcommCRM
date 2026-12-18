@@ -121,7 +121,15 @@ function clienteFalso(estado: Estado) {
         }
         // Respostas são snapshots independentes, como no HTTP do PostgREST.
         const data = aplica()[0] ?? null;
-        if (tabela === "conversations" && colunas === "assigned_to_user_id") {
+        // A instrumentação pegava a consulta de UMA coluna que a rota fazia
+        // (`select("assigned_to_user_id")`) para decidir o dono. O handler
+        // extraído (#4517) já lê a conversa inteira em `lerConversa`, e essa
+        // leitura traz o dono junto: o gancho passou a valer para QUALQUER
+        // leitura de conversa que traga `assigned_to_user_id`, senão ele fica
+        // cego e os dois casos abaixo devolvem 200 sem medir nada. O que os
+        // casos provam continua o mesmo — erro na leitura não vira conversa
+        // vaga, e troca de dono entre leitura e releitura não é atropelada.
+        if (tabela === "conversations" && colunas.includes("assigned_to_user_id")) {
           if (estado.erroNaLeituraDoDono) return { data: null, error: { message: "indisponível" } };
           estado.aposLeituraDoDono?.();
         }
@@ -155,6 +163,18 @@ function clienteFalso(estado: Estado) {
   return {
     from: builder,
     rpc: async (nome: string, params: Linha) => {
+      if (nome === "fn_conversation_patch") {
+        // A marca da retomada é gravada por chave (#6117): o dublê mergeia como a
+        // função e fica fora de `rpcs`, que conta os efeitos de sucesso.
+        const conv = (estado.tabelas.conversations ?? []).find(
+          (c) => c.id === params.p_conversation_id && c.organization_id === params.p_organization_id,
+        );
+        if (!conv) return { data: null, error: null };
+        const metadata: Linha = { ...((conv.metadata as Linha | undefined) ?? {}), ...(params.p_metadata_set as Linha) };
+        for (const chave of params.p_metadata_remove as string[]) delete metadata[chave];
+        conv.metadata = metadata;
+        return { data: { ...conv }, error: null };
+      }
       estado.rpcs.push({ nome, params });
       if (nome === "fn_conversation_assign") {
         // Contrato da função do banco: casa `id` E `organization_id`; sem linha,
