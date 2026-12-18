@@ -49,7 +49,7 @@ fonte só (`lib/onboarding/passos.ts`) — eram três listas que discordavam. Ga
 | J1.4 | Welcome: nome da org + timezone salvos | grava `display_name`/`timezone`, avança pro WhatsApp; o seletor continua funcionando se a tradução do navegador substituir o texto selecionado (`components/ui/select.test.tsx`, `tests/e2e/vps-fresh-onboarding.spec.ts`). Evidência local com tradução simulada e dados sintéticos: `evidence/select-traducao-do-navegador/localizacao-selecionada.png` |
 | J1.5 | Connect WhatsApp: WAHA ativo → QR aparece | sessão criada, QR renderiza via proxy, poll de status roda |
 | J1.6 | Connect WhatsApp: "Pular por enquanto" | avança pro step correto (setup-ai quando Nuvemshop off) |
-| J1.7 | Setup IA: criar agente default | `ai_agents` criado **e a versão publicada aponta para o provedor que a instalação escolheu**, com o modelo curado DAQUELE provedor; avança. **Sem chave de IA** (o `install.sh` deixa pular, e é o ambiente da VPS fresca no CI): o agente nasce rascunho, sem versão, o aviso nomeia o provedor e "Continuar sem publicar" avança para "Onde ele organiza" (`tests/e2e/vps-fresh-onboarding.spec.ts`) |
+| J1.7 | Setup IA: criar agente default | `ai_agents` criado **e a versão publicada aponta para o provedor que a instalação escolheu**, com o modelo curado DAQUELE provedor; avança. **Sem chave de IA** (o `install.sh` deixa pular, e é o ambiente da VPS fresca no CI): o agente nasce rascunho, sem versão, o aviso nomeia o provedor e "Continuar sem publicar" avança para "Onde ele organiza" (`tests/e2e/vps-fresh-onboarding.spec.ts`). **O aviso depende de um número conectado:** o spec o vê porque o WAHA ativo deixa o J1.5 criar a sessão ao abrir o QR. **Sem número** (a pessoa pulou o WhatsApp), `publishFirstVersion` devolve `no_channel` antes de olhar a chave, e o passo avança direto, sem aviso, com o agente em rascunho — de propósito (a14930d736). "Veja ele atender" então mostra o quadro de rascunho sem dizer que o passo anterior explicou algo (#6590; `tests/unit/onboarding-rascunho-sem-numero-frase-verdadeira.test.tsx`) |
 | J1.8 | Invite team: enviar convite SEM Resend configurado (realidade da VPS fresca) | UI **não mente**: mostra que email não saiu + oferece `accept_url` copiável |
 | J1.9 | Done: "Ir para o Inbox" | seta `onboarded_at`, cai no `/app/inbox` |
 | J1.10 | Gate MFA pós-onboarding | blocker aparece; enrolar TOTP + ver/salvar recovery codes funciona de ponta a ponta |
@@ -349,6 +349,22 @@ O verificador de links do Outlook/Hotmail abre o link do e-mail antes da pessoa 
 - `evidence/2026-10-03-link-resiste-a-verificador/01-confirmar-acesso.png` — a tela que o link abre, depois que o verificador já seguiu o link;
 - `evidence/2026-10-03-link-resiste-a-verificador/02-definir-nova-senha.png` — o Continuar leva à definição de senha com o token ainda válido;
 - `evidence/2026-10-03-link-resiste-a-verificador/03-confirmar-acesso-celular.png` — a mesma tela no celular.
+
+### J5.17 `[P1]` — O código Pix copia e cola sai sem o nome do atendente (#6441)
+
+Com **Assinar as mensagens dos atendentes** ligada (Configurações › Atendimento), a mensagem que é só um código Pix válido vai ao WhatsApp sem a linha `*Nome*` na frente: o cliente copia a mensagem inteira e o código cola no aplicativo do banco. Texto comum continua assinado, e código acompanhado de outra frase também. A assinatura não é gravada na mensagem, então o balão do Inbox é igual nos dois casos; a prova lê o que chega ao canal.
+
+| Caso | Esperado | Onde é provado |
+|---|---|---|
+| Ligar a assinatura pela tela e mandar, pela caixa do Inbox, um texto comum, só o código Pix e outro texto comum | o canal recebe `*Nome*` + texto no primeiro e no terceiro envios (controles) e o código idêntico ao digitado no segundo | `tests/e2e/codigo-pix-sem-assinatura.spec.ts` (SPECS_PARTE_8), com receptor HTTP no endereço do WAHA |
+| O reconhecimento do código (começo, fim e CRC) e o caminho do envio até o corpo entregue ao canal | código com caractere trocado, CRC errado ou frase junto continua assinado | `lib/messaging/codigo-pix.test.ts`, `lib/messaging/assinatura.test.ts`, `tests/unit/assinatura-nas-mensagens.test.ts` |
+
+Evidência da primeira execução (CI, run 49985705494, commit `044d9f5524`; `64 passed` na parte 8):
+
+- `evidence/codigo-pix-sem-assinatura/conversa-com-o-codigo-pix.png` — a conversa depois dos três envios: os balões mostram o que foi digitado, sem a linha do nome;
+- `evidence/codigo-pix-sem-assinatura/o-que-o-canal-recebeu.json` — o corpo que o receptor recebeu em cada envio.
+
+**Não coberto:** WhatsApp de verdade (o receptor é HTTP local) e código emitido por gateway; o vetor é o exemplo de Pix estático do manual do Banco Central.
 
 ## J6 — Webhooks: receber, automatizar, provar `[P0]`
 
@@ -1838,7 +1854,7 @@ Contexto: ADR-0006, fase F1 ("Instala e avisa"). O app do atendente no celular �
 a PWA do mesmo Next: manifest com `id`, cores e ícone `maskable`; ícone e título
 do iPhone; um service worker escrito à mão que mostra TODO push e responde uma
 página neutra quando a navegação cai sem rede; e a tela **Configurações › Sua
-conta › App no celular** (`app/app/settings/aplicativo/`), que guia a instalação
+conta › Instalar o aplicativo** (`app/app/settings/aplicativo/`), que guia a instalação
 por aparelho. Por que P0: é a primeira coisa que o atendente faz no celular, e a
 decisão (c) do dono manda a tela dizer a verdade em `http://IP` em vez de
 oferecer botão que não funciona.

@@ -514,3 +514,86 @@ describe("ProposalEditorClient — descartar e total", () => {
     expect(screen.queryByText("Total")).not.toBeInTheDocument();
   });
 });
+
+describe("ProposalEditorClient — margem bruta (só no editor)", () => {
+  const PRODUTO = "77777777-7777-4777-8777-777777777777";
+  const deCatalogo = {
+    id: "i1",
+    product_id: PRODUTO,
+    descricao: "Licença",
+    quantidade: 2,
+    preco_unitario_cents: 10000,
+    desconto_cents: 0,
+    position: 1000,
+    preco_catalogo_atual_cents: 10000,
+    custo_catalogo_cents: 6000,
+  };
+
+  it("gestor vê receita, custo e margem: 2 × R$ 100 com custo R$ 60 dá R$ 80,00 · 40,0%", async () => {
+    responderProposta({ data: { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: null, itens: [deCatalogo] } });
+    render(<ProposalEditorClient id="p1" podeEditar={true} podeVerMargem={true} />);
+    const bloco = await screen.findByTestId("margem-da-proposta");
+    expect(bloco).toHaveTextContent(/80,00 · 40,0%/);
+    expect(bloco).toHaveTextContent(/200,00/);
+    expect(bloco).toHaveTextContent(/120,00/);
+    expect(bloco).not.toHaveTextContent("parcial");
+  });
+
+  it("desconto na linha muda a margem na hora: R$ 50 de desconto dá R$ 30,00 · 20,0%", async () => {
+    responderProposta({ data: { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: null, itens: [deCatalogo] } });
+    render(<ProposalEditorClient id="p1" podeEditar={true} podeVerMargem={true} />);
+    const linha = (await screen.findByDisplayValue("Licença")).closest("tr")!;
+    const [, , desconto] = within(linha).getAllByRole("spinbutton");
+    fireEvent.change(desconto!, { target: { value: "50" } });
+    expect(screen.getByTestId("margem-da-proposta")).toHaveTextContent(/30,00 · 20,0%/);
+  });
+
+  it("item à mão deixa a margem PARCIAL e calculada só sobre os itens com custo, nunca 100%", async () => {
+    responderProposta({
+      data: {
+        ...PROPOSTA_BASE,
+        status: "rascunho",
+        ultima_falha_envio: null,
+        itens: [
+          deCatalogo,
+          { id: "i2", product_id: null, descricao: "Instalação", quantidade: 1, preco_unitario_cents: 10000, desconto_cents: 0, position: 2000 },
+        ],
+      },
+    });
+    render(<ProposalEditorClient id="p1" podeEditar={true} podeVerMargem={true} />);
+    const bloco = await screen.findByTestId("margem-da-proposta");
+    expect(bloco).toHaveTextContent("Margem bruta (parcial)");
+    expect(bloco).toHaveTextContent(/80,00 · 40,0%/);
+    expect(bloco).toHaveTextContent(/1 de 2 itens/);
+    expect(bloco).not.toHaveTextContent("100,0%");
+  });
+
+  it("produto sem custo cadastrado: nenhum percentual inventado", async () => {
+    responderProposta({
+      data: { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: null, itens: [{ ...deCatalogo, custo_catalogo_cents: null }] },
+    });
+    render(<ProposalEditorClient id="p1" podeEditar={true} podeVerMargem={true} />);
+    const bloco = await screen.findByTestId("margem-da-proposta");
+    expect(bloco).toHaveTextContent("Nenhum item tem custo cadastrado no catálogo.");
+    expect(bloco).not.toHaveTextContent("%");
+  });
+
+  it("desconto do tamanho do preço: margem negativa em reais e percentual indefinido", async () => {
+    responderProposta({
+      data: { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: null, itens: [{ ...deCatalogo, desconto_cents: 20000 }] },
+    });
+    render(<ProposalEditorClient id="p1" podeEditar={true} podeVerMargem={true} />);
+    const bloco = await screen.findByTestId("margem-da-proposta");
+    expect(bloco).toHaveTextContent(/-R\$\s?120,00 · —/);
+    expect(bloco).toHaveTextContent("Sem receita depois dos descontos: não há percentual.");
+    expect(bloco).not.toHaveTextContent(/NaN|Infinity|∞/);
+  });
+
+  it("quem não vê custo (abaixo de gestor) não vê margem, mesmo se o custo chegasse", async () => {
+    responderProposta({ data: { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: null, itens: [deCatalogo] } });
+    render(<ProposalEditorClient id="p1" podeEditar={true} />);
+    await screen.findByDisplayValue("Licença");
+    expect(screen.queryByTestId("margem-da-proposta")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Margem bruta/)).not.toBeInTheDocument();
+  });
+});

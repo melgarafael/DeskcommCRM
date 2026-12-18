@@ -70,6 +70,10 @@ export const AUDIT_ACTIONS = [
   "nuvemshop.oauth_failed",
   "nuvemshop.webhook_received",
   "nuvemshop.webhook_invalid_signature",
+  "yampi.connected",
+  "yampi.disconnected",
+  "yampi.webhook_received",
+  "yampi.webhook_invalid_signature",
   "lead.created",
   "lead.updated",
   "lead.deleted",
@@ -1917,6 +1921,14 @@ export const AUDIT_ACTIONS = [
   // código de pareamento. Topo: ator, organização e a sessão de canal em
   // `resource_id`; metadata: o texto aceito e a versão (SHA-256) dele.
   "channel.qr_risk_accepted",
+  // #1941 — o passo OPCIONAL de configuração pronta aplicou o blueprint que a
+  // pessoa aprovou na tela: ator, organização, id do blueprint, quantidade e
+  // títulos aplicados. Quem aplicou o quê fica respondível sem abrir a tabela.
+  "onboarding.blueprint_aplicado",
+  // Pular o passo opcional também é decisão (mesma razão de
+  // `onboarding.quadro_pulado`: sem rastro ninguém explica por que uma
+  // configuração pronta não foi aplicada).
+  "onboarding.blueprint_pulado",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

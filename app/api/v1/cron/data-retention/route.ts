@@ -77,6 +77,7 @@ import {
   RETENCAO_FILA_DIAS_PADRAO,
   RETENCAO_FILA_DIAS_PISO,
   RETENCAO_IDENTIDADE_DO_CLIQUE_DIAS_PADRAO,
+  RETENCAO_CONTEUDO_DE_EVENTOS_DIAS_PADRAO,
   RETENCAO_MIDIA_DIAS_PISO,
   RETENCAO_OBSERVACOES_DO_JEV_DIAS_PADRAO,
   RETENCAO_OBSERVACOES_DO_JEV_DIAS_PISO,
@@ -123,6 +124,15 @@ export const TAMANHO_DO_LOTE = 1000;
  * transação do último lote para o servidor abortar sozinho.
  */
 export const MAX_LOTES = 20;
+
+/**
+ * Lote do conteúdo de evento processado (migration 9761). Maior que o das
+ * irmãs porque o `event_log` é a tabela de maior volume e a função anda por um
+ * índice parcial: medido numa VPS com 1 milhão de eventos (605 MB), o lote de
+ * 10000 custa ~0,2–0,3 s, e 20 × 1000 por dia não alcançaria o volume de uma
+ * instalação grande. 10000 é o teto que o corpo da função aceita.
+ */
+export const TAMANHO_DO_LOTE_DO_CONTEUDO_DE_EVENTOS = 10000;
 
 export interface ResultadoDaRetencao {
   historicos_canvas_apagados?: number;
@@ -235,6 +245,11 @@ export interface ResultadoDaRetencao {
   lotes_identidade_do_clique: number;
   identidade_do_clique_tem_resto: boolean;
   retencao_identidade_do_clique_dias: number;
+  /** Conteúdo de evento processado esvaziado aos 14 dias; a linha fica (migration 9761). */
+  conteudo_de_eventos_esvaziado: number;
+  lotes_conteudo_de_eventos: number;
+  conteudo_de_eventos_tem_resto: boolean;
+  retencao_conteudo_de_eventos_dias: number;
   /**
    * O recibo de entrega da hotelaria (módulo opcional, decisão L8). Opcional no
    * relatório: sem o módulo instalado a poda nem é chamada, e o relatório
@@ -310,7 +325,8 @@ export interface PodaDb {
       | "fn_expurgar_copias_enviadas_vencidas"
       | "fn_expurgar_checkpoints_superados"
       | "fn_expurgar_traco_do_turno_vencido"
-      | "fn_expurgar_identidade_do_clique_vencida",
+      | "fn_expurgar_identidade_do_clique_vencida"
+      | "fn_esvaziar_conteudo_de_eventos_processados",
     args: { p_retencao_dias: number; p_limite: number },
   ): Promise<{ data: number | null; error: { message: string } | null }>;
   /**
@@ -391,15 +407,17 @@ async function drenar(
     | "fn_expurgar_copias_enviadas_vencidas"
     | "fn_expurgar_checkpoints_superados"
     | "fn_expurgar_traco_do_turno_vencido"
-    | "fn_expurgar_identidade_do_clique_vencida",
+    | "fn_expurgar_identidade_do_clique_vencida"
+    | "fn_esvaziar_conteudo_de_eventos_processados",
   dias: number,
+  lote: number = TAMANHO_DO_LOTE,
 ): Promise<{ apagadas: number; lotes: number; temResto: boolean }> {
   let apagadas = 0;
   let lotes = 0;
   for (let i = 0; i < MAX_LOTES; i += 1) {
     const { data, error } = await db.rpc(nome, {
       p_retencao_dias: dias,
-      p_limite: TAMANHO_DO_LOTE,
+      p_limite: lote,
     });
     if (error) {
       throw new DrenoInterrompido(`${nome}: ${error.message}`, { apagadas, lotes, temResto: false });
@@ -409,7 +427,7 @@ async function drenar(
     apagadas += n;
     // Lote incompleto = a ponta velha acabou. Encerra sem gastar mais uma ida
     // ao banco só para ouvir zero.
-    if (n < TAMANHO_DO_LOTE) return { apagadas, lotes, temResto: false };
+    if (n < lote) return { apagadas, lotes, temResto: false };
   }
   return { apagadas, lotes, temResto: true };
 }
@@ -771,7 +789,8 @@ export async function podarHistorico(
   // anti-repetição nas cópias, o último checkpoint da fronteira e o de job vivo
   // — moram no CORPO das funções, como o piso. `event_log` não entra: é o
   // livro-razão de idempotência dos gatilhos de tempo, e podá-lo reenviaria
-  // WhatsApp.
+  // WhatsApp. (O CONTEÚDO dele tem prazo — a linha não: ver
+  // `fn_esvaziar_conteudo_de_eventos_processados` mais abaixo.)
   const telemetriaDrenada = await executarDreno(falhas, "fn_expurgar_telemetria_de_ia_vencida", () => drenar(db, "fn_expurgar_telemetria_de_ia_vencida", telemetriaDeIa.dias), zerado);
   // O traço do turno (migration 9021, issue #3201): a tabela que a 0721 passou a
   // alimentar uma vez por execução do agente e que não aparecia em poda nenhuma.
@@ -796,6 +815,22 @@ export async function podarHistorico(
         db,
         "fn_expurgar_identidade_do_clique_vencida",
         RETENCAO_IDENTIDADE_DO_CLIQUE_DIAS_PADRAO,
+      ),
+    zerado,
+  );
+  // O conteúdo de evento processado (migration 9761): aos 14 dias as chaves de
+  // conteúdo saem do `payload` e a LINHA fica — o `event_log` segue sendo o
+  // livro-razão dos gatilhos de tempo. Prazo fixo, piso no corpo da função;
+  // lote próprio (ver TAMANHO_DO_LOTE_DO_CONTEUDO_DE_EVENTOS).
+  const conteudoDeEventos = await executarDreno(
+    falhas,
+    "fn_esvaziar_conteudo_de_eventos_processados",
+    () =>
+      drenar(
+        db,
+        "fn_esvaziar_conteudo_de_eventos_processados",
+        RETENCAO_CONTEUDO_DE_EVENTOS_DIAS_PADRAO,
+        TAMANHO_DO_LOTE_DO_CONTEUDO_DE_EVENTOS,
       ),
     zerado,
   );
@@ -908,6 +943,10 @@ export async function podarHistorico(
     lotes_identidade_do_clique: identidadeDoClique.lotes,
     identidade_do_clique_tem_resto: identidadeDoClique.temResto,
     retencao_identidade_do_clique_dias: RETENCAO_IDENTIDADE_DO_CLIQUE_DIAS_PADRAO,
+    conteudo_de_eventos_esvaziado: conteudoDeEventos.apagadas,
+    lotes_conteudo_de_eventos: conteudoDeEventos.lotes,
+    conteudo_de_eventos_tem_resto: conteudoDeEventos.temResto,
+    retencao_conteudo_de_eventos_dias: RETENCAO_CONTEUDO_DE_EVENTOS_DIAS_PADRAO,
     ...(recebimentosDrenados
       ? {
           recebimentos_da_hotelaria_apagados: recebimentosDrenados.apagadas,
@@ -1033,6 +1072,8 @@ export function houveEfeito(resultado: ResultadoDaRetencao): boolean {
     // #5391: redigir IP, navegador e fbc/fbp de cliques vencidos altera dado
     // pessoal e precisa deixar rastro na trilha de retenção.
     resultado.identidade_do_clique_redigida > 0 ||
+    // Esvaziar o conteúdo de evento processado (9761) altera linha: tem trilha.
+    resultado.conteudo_de_eventos_esvaziado > 0 ||
     // O recibo de entrega da hotelaria (L8), pela mesma razão: poda sem trilha
     // é encolhimento silencioso.
     (resultado.recebimentos_da_hotelaria_apagados ?? 0) > 0

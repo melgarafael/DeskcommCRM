@@ -19,7 +19,8 @@ import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
 import type { ApiSuccess } from "@/lib/api/wrappers";
-import { formatCents } from "@/lib/money";
+import { formatCents, separadoresDaMoeda } from "@/lib/money";
+import { calcularMargem, formatarPontosBase } from "@/lib/propostas/margem";
 import type { ProposalStatus } from "@/lib/propostas/tipos";
 import { AssistantPanel } from "./_components/AssistantPanel";
 import { DocumentoCanvas } from "./_components/DocumentoCanvas";
@@ -34,6 +35,11 @@ interface ProposalItem {
   position: number;
   /** N4 — preço ATUAL do catálogo (só quando product_id não é nulo). */
   preco_catalogo_atual_cents?: number | null;
+  /**
+   * Custo ATUAL do catálogo, para a margem. Só chega a quem vê custo (gestor+);
+   * ausente ou null = custo desconhecido, nunca zero.
+   */
+  custo_catalogo_cents?: number | null;
 }
 
 interface Proposta {
@@ -62,6 +68,7 @@ interface Produto {
   categoria: string;
   preco_cents: number;
   moeda: string;
+  custo_cents?: number | null;
 }
 
 /**
@@ -142,7 +149,18 @@ function camposRecusados(details: Record<string, unknown> | undefined): string[]
   return Object.keys(mapa).map(campoRecusado);
 }
 
-export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { id: string; podeEditar: boolean; podeRevisar?: boolean }) {
+export function ProposalEditorClient({
+  id,
+  podeEditar,
+  podeRevisar = false,
+  podeVerMargem = false,
+}: {
+  id: string;
+  podeEditar: boolean;
+  podeRevisar?: boolean;
+  /** Gestor+ — o mesmo papel que vê o custo na tela de Produtos. */
+  podeVerMargem?: boolean;
+}) {
   const t = useT();
   const [proposta, setProposta] = useState<Proposta | null>(null);
   const [salvando, setSalvando] = useState(false);
@@ -215,6 +233,15 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
     return acc + Math.max(0, subtotal - it.desconto_cents);
   }, 0);
 
+  // Margem bruta do rascunho na tela, para quem vê custo. É do EDITOR: não
+  // entra no documento, na prévia nem no PDF, que montam os itens sem custo.
+  const margem = podeVerMargem
+    ? calcularMargem(
+        proposta.itens.map((it) => ({ ...it, custo_unitario_cents: it.custo_catalogo_cents ?? null })),
+      )
+    : null;
+  const decimalDaMoeda = separadoresDaMoeda(proposta.moeda).decimal;
+
   // N4 — itens de catálogo cujo preço mudou desde que entraram na proposta.
   // Item manual (sem product_id) nunca participa; produto apagado
   // (preco_catalogo_atual_cents null) também não.
@@ -263,6 +290,8 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
             preco_unitario_cents: produto.preco_cents,
             desconto_cents: 0,
             position: (p.itens.at(-1)?.position ?? 0) + 1000,
+            // Produto em outra moeda é recusado ao salvar (D11); aqui, custo desconhecido.
+            custo_catalogo_cents: produto.moeda === p.moeda ? (produto.custo_cents ?? null) : null,
           },
         ],
       },
@@ -704,6 +733,42 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
             {temPrecoADefinir ? t("A definir") : formatCents(total, proposta.moeda)}
           </div>
         </div>
+      )}
+
+      {margem && proposta.itens.length > 0 && (
+        <section
+          aria-label={t("Margem bruta")}
+          data-testid="margem-da-proposta"
+          className="rounded-lg border border-dashed p-4 text-sm"
+        >
+          <div className="flex items-center justify-between gap-4">
+            <div className="font-medium">
+              {t("Margem bruta")}
+              {margem.itensSemCusto > 0 && margem.itensComCusto > 0 ? ` (${t("parcial")})` : ""}
+            </div>
+            <div className="text-lg font-semibold tabular-nums">
+              {margem.itensComCusto === 0
+                ? "—"
+                : `${formatCents(margem.margemCents, proposta.moeda)} · ${
+                    margem.margemPontosBase === null ? "—" : formatarPontosBase(margem.margemPontosBase, decimalDaMoeda)
+                  }`}
+            </div>
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {margem.itensComCusto === 0
+              ? t("Nenhum item tem custo cadastrado no catálogo.")
+              : margem.itensSemCusto > 0
+                ? t("Calculada só sobre {n} de {total} itens: os outros não têm custo cadastrado.")
+                    .replace("{n}", String(margem.itensComCusto))
+                    .replace("{total}", String(margem.itensComCusto + margem.itensSemCusto))
+                : margem.margemPontosBase === null
+                  ? t("Sem receita depois dos descontos: não há percentual.")
+                  : t("Receita {receita} − custo {custo}, pelo custo atual do catálogo.")
+                      .replace("{receita}", formatCents(margem.receitaComCustoCents, proposta.moeda))
+                      .replace("{custo}", formatCents(margem.custoCents, proposta.moeda))}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">{t("Só a sua equipe vê. Não vai para o cliente.")}</p>
+        </section>
       )}
 
       {proposta.status === "rascunho" && proposta.ultima_falha_envio && (
