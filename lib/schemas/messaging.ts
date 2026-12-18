@@ -122,6 +122,22 @@ const camposDoEnvio = z.object({
    */
   template_values: z.record(z.string(), z.string()).optional(),
   /**
+   * Botões de resposta rápida (#5147): em `type: "text"`, viram mensagem
+   * interativa no canal que os suporta (o texto do corpo continua em `body`).
+   * Em `type: "template"`, os `id` viram o `payload` dinâmico dos botões de
+   * resposta rápida do modelo, na ordem. Canal sem suporte ignora e manda o
+   * `body`/o modelo sem botões.
+   */
+  buttons: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(256),
+        title: z.string().trim().min(1).max(20),
+      }),
+    )
+    .max(3)
+    .optional(),
+  /**
    * A mensagem que esta responde — o id da NOSSA linha, não o do provider.
    *
    * Quem envia conhece o que está na tela, e na tela está o nosso id. A

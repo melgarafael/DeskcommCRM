@@ -105658,3 +105658,40 @@ $canal_de_sms$;
 
 notify pgrst, 'reload schema';
 
+-- ---- confirmação de presença no lembrete (migration 9736, issue #5147) ----
+-- Coluna nova em tabela existente, com default seguro: `reminder_confirm_presence`
+-- nasce desligada; `presence_confirmation` nasce `sem_resposta` e a constraint
+-- nomeada diz o vocabulário fechado. Presença ≠ status do compromisso.
+alter table public.calendar_event_types
+  add column if not exists reminder_confirm_presence boolean not null default false;
+
+alter table public.calendar_appointments
+  add column if not exists presence_confirmation text not null default 'sem_resposta';
+
+alter table public.calendar_appointments
+  add column if not exists presence_confirmation_at timestamptz;
+
+alter table public.calendar_appointments
+  drop constraint if exists calendar_appointments_presence_confirmation_check;
+
+alter table public.calendar_appointments
+  add constraint calendar_appointments_presence_confirmation_check
+  check (presence_confirmation in ('sem_resposta', 'aguardando', 'confirmada', 'recusada'));
+
+do $presenca_no_lembrete$
+begin
+  if to_regclass('public.calendar_event_types') is not null then
+    comment on column public.calendar_event_types.reminder_confirm_presence is
+      '#5147: o lembrete deste tipo sai com os botões de confirmação de presença ("Confirmo" / "Não vou poder ir"). Desligado de fábrica.';
+  end if;
+  if to_regclass('public.calendar_appointments') is not null then
+    comment on column public.calendar_appointments.presence_confirmation is
+      '#5147: resposta do cliente ao lembrete — sem_resposta (padrão), aguardando (lembrete com botões saiu), confirmada, recusada. Presença ≠ status do compromisso.';
+    comment on column public.calendar_appointments.presence_confirmation_at is
+      '#5147: instante em que o cliente respondeu ao lembrete de presença.';
+  end if;
+end
+$presenca_no_lembrete$;
+
+notify pgrst, 'reload schema';
+

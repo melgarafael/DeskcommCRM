@@ -130,6 +130,13 @@ export const camposDoTipo = {
    */
   reminder_meta_template_id: z.string().uuid().nullish(),
   /**
+   * #5147: o lembrete deste tipo pergunta presença com os dois botões
+   * ("Confirmo" / "Não vou poder ir") e a resposta grava
+   * `calendar_appointments.presence_confirmation`. Nasce desligado (default da
+   * coluna, migration 9736): só o dono do negócio liga quando quer perguntar.
+   */
+  reminder_confirm_presence: z.boolean().optional(),
+  /**
    * O PREÇO PADRÃO do serviço, em centavos.
    *
    * Opcional e sem default: nem todo negócio tem preço fixo, e obrigar um número

@@ -3135,6 +3135,8 @@ export type Database = {
           owner_user_id: string | null;
           participant_key: string | null;
           participant_name: string | null;
+          presence_confirmation: string;
+          presence_confirmation_at: string | null;
           reminder_sent_at: string | null;
           reminder_sent_offsets_minutes: number[];
           rescheduled_from_id: string | null;
@@ -3224,6 +3226,8 @@ export type Database = {
           owner_user_id?: string | null;
           participant_key?: string | null;
           participant_name?: string | null;
+          presence_confirmation?: string;
+          presence_confirmation_at?: string | null;
           reminder_sent_at?: string | null;
           reminder_sent_offsets_minutes?: number[];
           rescheduled_from_id?: string | null;
@@ -3312,6 +3316,8 @@ export type Database = {
           owner_user_id?: string | null;
           participant_key?: string | null;
           participant_name?: string | null;
+          presence_confirmation?: string;
+          presence_confirmation_at?: string | null;
           reminder_sent_at?: string | null;
           reminder_sent_offsets_minutes?: number[];
           rescheduled_from_id?: string | null;
@@ -3823,6 +3829,7 @@ export type Database = {
           reminder_bodies: NonNullable<Json>;
           reminder_body: string | null;
           reminder_channel_session_id: string | null;
+          reminder_confirm_presence: boolean;
           reminder_enabled: boolean;
           reminder_extra_offsets_minutes: number[];
           reminder_sem_link_offsets_minutes: number[];
@@ -3871,6 +3878,7 @@ export type Database = {
           reminder_bodies?: NonNullable<Json>;
           reminder_body?: string | null;
           reminder_channel_session_id?: string | null;
+          reminder_confirm_presence?: boolean;
           reminder_enabled?: boolean;
           reminder_extra_offsets_minutes?: number[];
           reminder_sem_link_offsets_minutes?: number[];
@@ -3918,6 +3926,7 @@ export type Database = {
           reminder_bodies?: NonNullable<Json>;
           reminder_body?: string | null;
           reminder_channel_session_id?: string | null;
+          reminder_confirm_presence?: boolean;
           reminder_enabled?: boolean;
           reminder_extra_offsets_minutes?: number[];
           reminder_sem_link_offsets_minutes?: number[];
@@ -15395,6 +15404,8 @@ export type Database = {
           owner_user_id: string | null;
           participant_key: string | null;
           participant_name: string | null;
+          presence_confirmation: string;
+          presence_confirmation_at: string | null;
           reminder_sent_at: string | null;
           reminder_sent_offsets_minutes: number[];
           rescheduled_from_id: string | null;

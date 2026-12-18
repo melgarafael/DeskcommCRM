@@ -15,6 +15,7 @@
  * / 132012 depois de aceitar a chamada. Descobrir no erro custa dinheiro e tempo do
  * lead — e é exatamente o estado que esta fase inteira existe para sair.
  */
+import { botoesDeRespostaRapidaDoModelo } from "@/lib/agenda/confirmacao-de-presenca";
 import { buildComponents, missingSlots, type MetaSendComponent } from "./build-components";
 import {
   bindingState,
@@ -51,6 +52,13 @@ export interface SendTemplateInput {
    * o envio nomeado falha com `meta_100: Parameter name is missing or empty`.
    */
   current: (CurrentTemplate & { components: unknown; parameter_format?: string | null }) | null;
+  /**
+   * `payload` dinâmico dos botões QUICK_REPLY do modelo (#5147), na ordem: o
+   * botão aprovado passa a carregar o ID do compromisso em vez do payload fixo
+   * que a Meta guardou. Sem dois botões de resposta rápida no modelo, é ignorado
+   * — mandar o componente faria a Graph recusar o envio inteiro.
+   */
+  buttonPayloads?: string[];
 }
 
 /**
@@ -103,6 +111,21 @@ export async function sendTemplate(input: SendTemplateInput): Promise<SendTempla
   let components: MetaSendComponent[];
   try {
     components = buildComponents(contrato, input.binding.values);
+    if (
+      input.buttonPayloads?.length &&
+      botoesDeRespostaRapidaDoModelo(input.current?.components) >= input.buttonPayloads.length
+    ) {
+      // Os botões de resposta rápida aprovados no modelo, com o payload deste
+      // envio (`agenda:presenca:<id>:sim|nao`). Índice = ordem no modelo.
+      input.buttonPayloads.slice(0, 2).forEach((payload, index) => {
+        components.push({
+          type: "button",
+          sub_type: "quick_reply",
+          index: String(index),
+          parameters: [{ type: "payload", payload }],
+        });
+      });
+    }
   } catch (err) {
     // Chegar aqui com `missingSlots` vazio significa defeito NOSSO de derivação, não
     // erro do operador — por isso não vira `missing_values`.
