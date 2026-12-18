@@ -12,22 +12,35 @@
  *
  * ─── A regra ────────────────────────────────────────────────────────────────
  *
- * Quando o contato excluído era o ÚLTIMO da pessoa e quem o excluiu PODE excluir
- * pessoa, a pessoa sai junto (os vínculos caem em cascata). Contato já fundido em outro (`is_merged_into`) não
+ * Quando o contato excluído era o ÚLTIMO da pessoa e quem o excluiu leva a pessoa
+ * junto (ver "Quem apaga"), a pessoa sai junto (os vínculos caem em cascata).
+ * Contato já fundido em outro (`is_merged_into`) não
  * conta como "contato da pessoa". Pessoa que NUNCA teve contato (cadastrada só
  * com o nome) não passa por aqui: a regra só roda a partir da exclusão de um
  * contato que apontava para ela.
  *
  * ─── Quem apaga ─────────────────────────────────────────────────────────────
  *
- * Excluir pessoa é do gerente e do administrador (policy `people_delete`); o
- * atendente cria pessoa e vínculo, mas não apaga. A limpeza segue essa MESMA
- * regra: pergunta ao banco, pela função que a policy usa
- * (`fn_role_at_least(org, 'manager')`), se quem está agindo pode excluir pessoa,
- * e roda com o cliente da SESSÃO de quem age, nunca com o cliente de serviço.
- * Quando o atendente exclui o último contato, o contato sai e a pessoa fica;
- * quem a remove é o gerente, pelo botão "Excluir pessoa" da ficha. Sessão sem
- * identidade (cliente de serviço, token de integração) recebe "não pode".
+ * Excluir pessoa é do gerente e do administrador (policy `people_delete`, doc
+ * 353); o atendente cria pessoa e vínculo, mas não apaga. A limpeza segue essa
+ * MESMA regra: pergunta ao banco, pela função que a policy usa
+ * (`fn_role_at_least`), o papel de quem está agindo, com o cliente da SESSÃO.
+ *
+ *   - Gerente e administrador: a pessoa sai pela sessão deles (a RLS deixa).
+ *   - Atendente: a pessoa fica, SALVO quando a empresa ligou a opção
+ *     "Atendente pode remover a pessoa que ficou sem contato"
+ *     (`settings.crm.atendente_remove_pessoa_sem_contato`, desligada de
+ *     fábrica; doc 544, opção B). Ligada, a pessoa sai pelo cliente de
+ *     serviço, porque a RLS não deixa o atendente apagar pessoa, e SÓ por
+ *     aqui: a contagem e a exclusão filtram a organização da sessão e a pessoa
+ *     do contato que acabou de sair. A opção não abre ao atendente nenhum
+ *     outro caminho de excluir pessoa (a rota `DELETE /people/:id` segue com
+ *     piso de gerente). A contagem desse caminho também é de serviço: com
+ *     "Só os seus" e a opção de esconder os contatos de outros vendedores, a
+ *     sessão do atendente não enxerga o contato do colega, e contar pela
+ *     sessão apagaria a pessoa que ainda tem contato.
+ *   - Visualizador, sessão sem identidade (cliente de serviço, token de
+ *     integração): a pessoa fica.
  *
  * Melhor esforço: a falha aqui não desfaz a exclusão do contato, que já foi
  * confirmada; ela só deixa um aviso no log (ids, nada de nome ou e-mail) e a
@@ -40,6 +53,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { audit } from "@/lib/audit";
 import { logger } from "@/lib/logger";
+import { atendenteRemovePessoaSemContatoLigado } from "@/lib/schemas/settings";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 type SB = SupabaseClient;
 
@@ -66,24 +81,48 @@ export async function contarContatosDaPessoa(
   return count ?? 0;
 }
 
-/**
- * Quem está agindo pode excluir pessoa? A pergunta vai à MESMA função da policy
- * `people_delete`, com a identidade da sessão de `db`: uma régua só, a do
- * banco. Erro na consulta responde `false` ("não sei" não apaga nem avisa).
- */
-export async function podeExcluirPessoa(db: SB, organizationId: string): Promise<boolean> {
-  const { data, error } = await db.rpc("fn_role_at_least", {
-    p_org: organizationId,
-    p_min: "manager",
-  });
+/** O papel de quem está agindo é pelo menos `minimo`? Erro responde `false`. */
+async function papelNoMinimo(db: SB, organizationId: string, minimo: "agent" | "manager"): Promise<boolean> {
+  const { data, error } = await db.rpc("fn_role_at_least", { p_org: organizationId, p_min: minimo });
   return !error && data === true;
+}
+
+/** A empresa ligou "Atendente pode remover a pessoa que ficou sem contato"? Erro é "não". */
+async function opcaoDoAtendenteLigada(servico: SB, organizationId: string): Promise<boolean> {
+  const { data, error } = await servico
+    .from("organizations")
+    .select("settings")
+    .eq("id", organizationId)
+    .maybeSingle();
+  return !error && atendenteRemovePessoaSemContatoLigado(data?.settings);
+}
+
+/** Quem leva a pessoa junto e com que cliente; `null` quando a pessoa fica. */
+interface QuemApaga {
+  db: SB;
+  /** `true` quando é o atendente, pela opção da empresa (vai para a auditoria). */
+  pelaOpcaoDaEmpresa: boolean;
+}
+
+/**
+ * Quem está agindo leva a pessoa junto? Gerente e administrador pela própria
+ * sessão; atendente só com a opção da empresa ligada, pelo cliente de serviço.
+ * As perguntas de papel vão à MESMA função das policies, com a identidade da
+ * sessão de `db`. Qualquer erro responde `null` ("não sei" não apaga nem avisa).
+ */
+async function quemApagaAPessoa(db: SB, organizationId: string): Promise<QuemApaga | null> {
+  if (await papelNoMinimo(db, organizationId, "manager")) return { db, pelaOpcaoDaEmpresa: false };
+  if (!(await papelNoMinimo(db, organizationId, "agent"))) return null;
+  const servico = createAdminClient();
+  if (!(await opcaoDoAtendenteLigada(servico, organizationId))) return null;
+  return { db: servico, pelaOpcaoDaEmpresa: true };
 }
 
 /**
  * Antes de apagar: a pessoa sairia junto? Alimenta o aviso do diálogo "Excluir
  * contato?". Responde `false` para contato sem pessoa, para quem não pode
  * excluir pessoa (com ele a pessoa fica) e quando a contagem falha (a tela só
- * avisa do que tem certeza).
+ * avisa do que tem certeza). A régua é a mesma da exclusão (`quemApagaAPessoa`).
  */
 export async function pessoaSairiaJunto(
   db: SB,
@@ -92,8 +131,9 @@ export async function pessoaSairiaJunto(
   contactId: string,
 ): Promise<boolean> {
   if (!personId) return false;
-  if (!(await podeExcluirPessoa(db, organizationId))) return false;
-  const restantes = await contarContatosDaPessoa(db, organizationId, personId, contactId);
+  const quem = await quemApagaAPessoa(db, organizationId);
+  if (!quem) return false;
+  const restantes = await contarContatosDaPessoa(quem.db, organizationId, personId, contactId);
   return restantes === 0;
 }
 
@@ -109,9 +149,9 @@ export interface ApagarPessoaVaziaEntrada {
 }
 
 /**
- * Depois de apagar o contato: se a pessoa ficou sem nenhum e quem agiu pode
- * excluir pessoa, apaga a pessoa. `db` é o cliente da SESSÃO de quem excluiu o
- * contato. Devolve `true` só quando a pessoa foi de fato removida.
+ * Depois de apagar o contato: se a pessoa ficou sem nenhum e quem agiu leva a
+ * pessoa junto (`quemApagaAPessoa`), apaga a pessoa. `db` é o cliente da SESSÃO
+ * de quem excluiu o contato. Devolve `true` só quando a pessoa foi de fato removida.
  */
 export async function apagarPessoaSeFicouVazia(
   db: SB,
@@ -119,11 +159,12 @@ export async function apagarPessoaSeFicouVazia(
 ): Promise<boolean> {
   const { organizationId, personId, contactId } = entrada;
   try {
-    if (!(await podeExcluirPessoa(db, organizationId))) return false;
-    const restantes = await contarContatosDaPessoa(db, organizationId, personId);
+    const quem = await quemApagaAPessoa(db, organizationId);
+    if (!quem) return false;
+    const restantes = await contarContatosDaPessoa(quem.db, organizationId, personId);
     if (restantes === null || restantes > 0) return false;
 
-    const { data, error } = await db
+    const { data, error } = await quem.db
       .from("people")
       .delete()
       .eq("organization_id", organizationId)
@@ -152,6 +193,7 @@ export async function apagarPessoaSeFicouVazia(
         ...(entrada.metadataActor ?? {}),
         motivo: "ultimo_contato_excluido",
         contact_id: contactId,
+        ...(quem.pelaOpcaoDaEmpresa ? { pela_opcao_da_empresa: true } : {}),
       },
     });
     return true;

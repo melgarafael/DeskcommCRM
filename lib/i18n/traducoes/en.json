@@ -15945,5 +15945,9 @@
   "Excluir pessoa": "Delete person",
   "Excluir pessoa?": "Delete person?",
   "Isso remove a pessoa e os vínculos dela com empresas. Os contatos, as conversas e os negócios dela continuam, só deixam de estar ligados a esta pessoa. Esta ação não pode ser desfeita.": "This removes the person and their links to companies. Their contacts, conversations and deals stay, they just stop being linked to this person. This action cannot be undone.",
-  "Não foi possível excluir a pessoa.": "Could not delete the person."
+  "Não foi possível excluir a pessoa.": "Could not delete the person.",
+  "Atendente pode remover a pessoa que ficou sem contato": "Agents can remove a person left without contacts",
+  "Quando alguém exclui o último contato de uma pessoa, a pessoa fica sem telefone nem e-mail. Gerente e administrador sempre a removem junto, com os vínculos dela com empresas, e o diálogo de exclusão avisa antes. Ligada, o atendente também a remove nesse caso: serve para a equipe em que ninguém é gerente. Desligada, o atendente exclui só o contato, e a pessoa fica até um gerente ou administrador usar \"Excluir pessoa\" na ficha dela.": "When someone deletes a person's last contact, the person is left with no phone or email. Managers and administrators always remove the person too, along with their links to companies, and the delete dialog warns first. On, agents also remove the person in that case: it is meant for teams where no one is a manager. Off, agents delete only the contact, and the person stays until a manager or administrator uses \"Delete person\" on their record.",
+  "Ligado: o atendente que exclui o último contato de uma pessoa remove a pessoa junto.": "On: an agent who deletes a person's last contact removes the person too.",
+  "Desligado: só gerente e administrador removem a pessoa junto com o último contato dela.": "Off: only managers and administrators remove the person along with their last contact."
 }

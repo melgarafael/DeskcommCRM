@@ -3,15 +3,16 @@ import type { HandlerCtx } from "@/lib/api/handlers/types";
 
 /**
  * A33 — excluir o ÚLTIMO contato de uma pessoa apaga a pessoa (e, em cascata, os
- * vínculos dela com empresas) QUANDO quem exclui pode excluir pessoa: gerente e
- * administrador. Com o atendente o contato sai e a pessoa fica. A pessoa que
- * ainda tem outro contato, o contato sem pessoa e a pessoa que nunca teve
- * contato não são tocados.
+ * vínculos dela com empresas) QUANDO quem exclui leva a pessoa junto: gerente e
+ * administrador sempre; o atendente só quando a empresa ligou a opção
+ * "Atendente pode remover a pessoa que ficou sem contato" (doc 544, opção B).
+ * Sem a opção, com o atendente o contato sai e a pessoa fica. A pessoa que ainda
+ * tem outro contato e o contato sem pessoa não são tocados.
  *
- * A limpeza roda no cliente da SESSÃO e pergunta ao banco pela função da policy
- * `people_delete` (`fn_role_at_least(org, 'manager')`). O cliente de serviço não
- * participa. A resposta real da função e da policy, por papel, é medida em
- * `tests/invariants/companies-people-rls.test.ts`.
+ * O papel é perguntado ao banco pela função das policies (`fn_role_at_least`),
+ * com o cliente da SESSÃO. Gerente apaga pela sessão; o atendente com a opção,
+ * pelo cliente de serviço (a RLS não o deixa). A resposta real da função e da
+ * policy, por papel, é medida em `tests/invariants/companies-people-rls.test.ts`.
  */
 
 const auditSpy = vi.fn(async (_entrada: Record<string, unknown>) => undefined);
@@ -30,15 +31,10 @@ vi.mock("@/lib/logger", () => ({
   logger: { warn: (...a: unknown[]) => loggerWarn(...a), error: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
 
-/** O cliente de SERVIÇO não lê nem apaga nada nesta regra: a lista fica vazia. */
+/** Tudo o que o cliente de SERVIÇO recebeu (só o caminho do atendente com a opção o usa). */
 const tabelasNoServico: string[] = [];
 vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({
-    from: (tabela: string) => {
-      tabelasNoServico.push(tabela);
-      throw new Error("o cliente de serviço não participa da limpeza da pessoa");
-    },
-  }),
+  createAdminClient: () => clienteDeServico(),
 }));
 
 const ORG = "a33a0000-0000-4000-8000-000000000001";
@@ -55,11 +51,19 @@ interface Chamada {
 
 /** Tudo o que o cliente da SESSÃO (RLS de quem chama) recebeu. */
 const chamadas: Chamada[] = [];
+/** Contagens e exclusões feitas pelo cliente de SERVIÇO. */
+const chamadasNoServico: Chamada[] = [];
+
+const NIVEL = { viewer: 1, agent: 2, manager: 3, admin: 4 } as const;
+type Papel = keyof typeof NIVEL;
 
 const cfg: {
   personId: string | null;
-  /** A resposta do banco a `fn_role_at_least(org, 'manager')`: gerente/admin = true. */
-  podeExcluirPessoa: boolean;
+  /** O papel de quem chama, como `fn_role_at_least` o enxerga. */
+  papel: Papel;
+  /** `settings.crm.atendente_remove_pessoa_sem_contato` da empresa. */
+  opcao: unknown;
+  erroNaOpcao: boolean;
   erroNoPapel: boolean;
   /** Contatos da pessoa (fora o que está saindo, na prévia). */
   restantes: number;
@@ -68,7 +72,9 @@ const cfg: {
   deleteAchou: boolean;
 } = {
   personId: PESSOA,
-  podeExcluirPessoa: true,
+  papel: "manager",
+  opcao: undefined,
+  erroNaOpcao: false,
   erroNoPapel: false,
   restantes: 0,
   erroContagem: false,
@@ -76,10 +82,14 @@ const cfg: {
   deleteAchou: true,
 };
 
-function cadeia(tabela: string, op: "count" | "delete"): Record<string, unknown> {
+function cadeia(
+  tabela: string,
+  op: "count" | "delete",
+  destino: Chamada[] = chamadas,
+): Record<string, unknown> {
   const filtros: Array<[string, unknown]> = [];
   const c: Record<string, unknown> = {};
-  const registra = () => chamadas.push({ tabela, op, filtros });
+  const registra = () => destino.push({ tabela, op, filtros });
   c.eq = (col: string, v: unknown) => (filtros.push([col, v]), c);
   c.neq = (col: string, v: unknown) => (filtros.push([`neq:${col}`, v]), c);
   c.is = (col: string, v: unknown) => (filtros.push([`is:${col}`, v]), c);
@@ -126,11 +136,42 @@ function clienteDaSessao(): unknown {
       if (nome === "fn_apagar_contato_com_historico") return { data: true, error: null };
       if (nome === "fn_role_at_least") {
         chamadas.push({ tabela: nome, op: "papel", filtros: Object.entries(args ?? {}) });
+        const minimo = args?.p_min as Papel;
         return cfg.erroNoPapel
           ? { data: null, error: { message: "fora do ar" } }
-          : { data: cfg.podeExcluirPessoa, error: null };
+          : { data: NIVEL[cfg.papel] >= NIVEL[minimo], error: null };
       }
       return { data: null, error: null };
+    },
+  };
+}
+
+function clienteDeServico(): unknown {
+  return {
+    from: (tabela: string) => {
+      tabelasNoServico.push(tabela);
+      if (tabela === "organizations") {
+        return {
+          select: () => ({
+            eq: (col: string, v: unknown) => {
+              expect([col, v]).toEqual(["id", ORG]);
+              return {
+                maybeSingle: async () =>
+                  cfg.erroNaOpcao
+                    ? { data: null, error: { message: "fora do ar" } }
+                    : {
+                        data: { settings: { crm: { atendente_remove_pessoa_sem_contato: cfg.opcao } } },
+                        error: null,
+                      },
+              };
+            },
+          }),
+        };
+      }
+      return {
+        select: () => cadeia(tabela, "count", chamadasNoServico),
+        delete: () => cadeia(tabela, "delete", chamadasNoServico),
+      };
     },
   };
 }
@@ -144,14 +185,18 @@ function auditoriasDe(acao: string): Array<Record<string, unknown>> {
 }
 
 const apagouPessoa = () => chamadas.some((c) => c.tabela === "people" && c.op === "delete");
+const apagouPeloServico = () => chamadasNoServico.some((c) => c.tabela === "people" && c.op === "delete");
 
 function zera(): void {
   auditSpy.mockClear();
   loggerWarn.mockClear();
   chamadas.length = 0;
+  chamadasNoServico.length = 0;
   tabelasNoServico.length = 0;
   cfg.personId = PESSOA;
-  cfg.podeExcluirPessoa = true;
+  cfg.papel = "manager";
+  cfg.opcao = undefined;
+  cfg.erroNaOpcao = false;
   cfg.erroNoPapel = false;
   cfg.restantes = 0;
   cfg.erroContagem = false;
@@ -160,6 +205,7 @@ function zera(): void {
 }
 
 import { deleteContactHandler, vinculosDoContatoHandler } from "@/app/api/v1/contacts/_handler";
+import { atendenteRemovePessoaSemContatoLigado } from "@/lib/schemas/settings";
 
 describe("A33 — excluir o último contato apaga a pessoa, para quem pode excluir pessoa", () => {
   beforeEach(zera);
@@ -188,8 +234,8 @@ describe("A33 — excluir o último contato apaga a pessoa, para quem pode exclu
     expect(a[0]?.metadata).toMatchObject({ motivo: "ultimo_contato_excluido", contact_id: CONTATO });
   });
 
-  it("atendente exclui o último contato: o contato sai e a pessoa FICA", async () => {
-    cfg.podeExcluirPessoa = false;
+  it("atendente, sem a opção da empresa, exclui o último contato: o contato sai e a pessoa FICA", async () => {
+    cfg.papel = "agent";
 
     await expect(deleteContactHandler(clienteDaSessao() as never, ctx(), CONTATO)).resolves.toEqual({
       id: CONTATO,
@@ -312,8 +358,8 @@ describe("A33 — a prévia do diálogo 'Excluir contato?' avisa que a pessoa sa
     ]);
   });
 
-  it("atendente, último contato da pessoa: pessoa_sai_junto = false (com ele a pessoa fica)", async () => {
-    cfg.podeExcluirPessoa = false;
+  it("atendente sem a opção, último contato da pessoa: pessoa_sai_junto = false (com ele a pessoa fica)", async () => {
+    cfg.papel = "agent";
 
     const out = await vinculosDoContatoHandler(clienteDaSessao() as never, ctx(), CONTATO);
 
@@ -335,5 +381,150 @@ describe("A33 — a prévia do diálogo 'Excluir contato?' avisa que a pessoa sa
 
     expect(out.pessoa_sai_junto).toBe(false);
     expect(chamadas.some((c) => c.tabela === "contacts")).toBe(false);
+  });
+});
+
+describe("doc 544 (B) — a opção da empresa deixa o atendente levar a pessoa junto", () => {
+  beforeEach(() => {
+    zera();
+    cfg.papel = "agent";
+    cfg.opcao = true;
+  });
+
+  it("a opção só liga com o booleano true; ausente, false, a string \"true\" e lixo são desligado", () => {
+    expect(atendenteRemovePessoaSemContatoLigado({ crm: { atendente_remove_pessoa_sem_contato: true } })).toBe(true);
+    for (const valor of [undefined, false, "true", 1, null, {}]) {
+      expect(atendenteRemovePessoaSemContatoLigado({ crm: { atendente_remove_pessoa_sem_contato: valor } })).toBe(false);
+    }
+    expect(atendenteRemovePessoaSemContatoLigado(null)).toBe(false);
+    expect(atendenteRemovePessoaSemContatoLigado({ crm: "lixo" })).toBe(false);
+  });
+
+  it("atendente com a opção ligada exclui o último contato: a pessoa sai, pelo serviço, filtrada pela organização", async () => {
+    await expect(deleteContactHandler(clienteDaSessao() as never, ctx(), CONTATO)).resolves.toEqual({
+      id: CONTATO,
+    });
+
+    // A sessão do atendente não apaga nada em `people` (a RLS não deixaria).
+    expect(apagouPessoa()).toBe(false);
+    const apagou = chamadasNoServico.find((c) => c.tabela === "people" && c.op === "delete");
+    expect(apagou?.filtros).toEqual([
+      ["organization_id", ORG],
+      ["id", PESSOA],
+    ]);
+    // A contagem também é do serviço: a sessão pode não enxergar o contato do colega.
+    expect(chamadasNoServico.find((c) => c.tabela === "contacts" && c.op === "count")?.filtros).toEqual([
+      ["organization_id", ORG],
+      ["person_id", PESSOA],
+      ["is:is_merged_into", null],
+    ]);
+    expect(JSON.stringify(chamadasNoServico)).not.toContain(OUTRA_ORG);
+
+    const a = auditoriasDe("people.deleted");
+    expect(a).toHaveLength(1);
+    expect(a[0]).toMatchObject({ organizationId: ORG, actorUserId: USUARIO, resourceId: PESSOA });
+    expect(a[0]?.metadata).toMatchObject({
+      motivo: "ultimo_contato_excluido",
+      contact_id: CONTATO,
+      pela_opcao_da_empresa: true,
+    });
+  });
+
+  it("os papéis são perguntados à função das policies, gerente primeiro, na organização de quem chama", async () => {
+    await deleteContactHandler(clienteDaSessao() as never, ctx(), CONTATO);
+
+    expect(chamadas.filter((c) => c.op === "papel").map((c) => c.filtros)).toEqual([
+      [
+        ["p_org", ORG],
+        ["p_min", "manager"],
+      ],
+      [
+        ["p_org", ORG],
+        ["p_min", "agent"],
+      ],
+    ]);
+  });
+
+  it("atendente com a opção ligada, mas a pessoa ainda tem outro contato: a pessoa fica", async () => {
+    cfg.restantes = 1;
+
+    await deleteContactHandler(clienteDaSessao() as never, ctx(), CONTATO);
+
+    expect(apagouPeloServico()).toBe(false);
+    expect(auditoriasDe("people.deleted")).toHaveLength(0);
+    expect(auditoriasDe("contact.deleted")).toHaveLength(1);
+  });
+
+  it.each([
+    ["desligada", false],
+    ["ausente", undefined],
+    ["a string \"true\"", "true"],
+  ])("atendente com a opção %s: a pessoa fica e o serviço só lê a opção", async (_nome, valor) => {
+    cfg.opcao = valor;
+
+    await deleteContactHandler(clienteDaSessao() as never, ctx(), CONTATO);
+
+    expect(apagouPessoa()).toBe(false);
+    expect(apagouPeloServico()).toBe(false);
+    expect(tabelasNoServico).toEqual(["organizations"]);
+    expect(auditoriasDe("people.deleted")).toHaveLength(0);
+  });
+
+  it("se a leitura da opção falha, a pessoa fica", async () => {
+    cfg.erroNaOpcao = true;
+
+    await deleteContactHandler(clienteDaSessao() as never, ctx(), CONTATO);
+
+    expect(apagouPeloServico()).toBe(false);
+    expect(auditoriasDe("people.deleted")).toHaveLength(0);
+    expect(auditoriasDe("contact.deleted")).toHaveLength(1);
+  });
+
+  it("visualizador, mesmo com a opção ligada: a pessoa fica e o serviço nem é consultado", async () => {
+    cfg.papel = "viewer";
+
+    await deleteContactHandler(clienteDaSessao() as never, ctx(), CONTATO);
+
+    expect(apagouPessoa()).toBe(false);
+    expect(apagouPeloServico()).toBe(false);
+    expect(tabelasNoServico).toEqual([]);
+  });
+
+  it("gerente, com a opção ligada: continua apagando pela própria sessão, sem o serviço", async () => {
+    cfg.papel = "manager";
+
+    await deleteContactHandler(clienteDaSessao() as never, ctx(), CONTATO);
+
+    expect(apagouPessoa()).toBe(true);
+    expect(tabelasNoServico).toEqual([]);
+    expect(auditoriasDe("people.deleted")[0]?.metadata).not.toHaveProperty("pela_opcao_da_empresa");
+  });
+
+  it("prévia: atendente com a opção ligada, último contato: pessoa_sai_junto = true, contado pelo serviço", async () => {
+    const out = await vinculosDoContatoHandler(clienteDaSessao() as never, ctx(), CONTATO);
+
+    expect(out.pessoa_sai_junto).toBe(true);
+    expect(chamadasNoServico.find((c) => c.tabela === "contacts")?.filtros).toEqual([
+      ["organization_id", ORG],
+      ["person_id", PESSOA],
+      ["is:is_merged_into", null],
+      ["neq:id", CONTATO],
+    ]);
+  });
+
+  it("prévia: atendente com a opção desligada: pessoa_sai_junto = false", async () => {
+    cfg.opcao = false;
+
+    const out = await vinculosDoContatoHandler(clienteDaSessao() as never, ctx(), CONTATO);
+
+    expect(out.pessoa_sai_junto).toBe(false);
+  });
+
+  it("prévia: visualizador com a opção ligada: pessoa_sai_junto = false", async () => {
+    cfg.papel = "viewer";
+
+    const out = await vinculosDoContatoHandler(clienteDaSessao() as never, ctx(), CONTATO);
+
+    expect(out.pessoa_sai_junto).toBe(false);
   });
 });

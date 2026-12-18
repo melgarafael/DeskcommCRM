@@ -1429,7 +1429,8 @@ export async function vinculosDoContatoHandler(
   const { person_id } = await contatoExistente(supabase, ctx, contactId);
   const contagem = await contarVinculosRestrict(supabase, ctx, contactId);
   // Aviso do diálogo (A33): este é o último contato da pessoa, e ela sai junto.
-  // Só é `true` para quem pode excluir pessoa; com os demais a pessoa fica.
+  // Só é `true` para quem leva a pessoa junto (gerente, administrador, e o
+  // atendente com a opção da empresa ligada); com os demais a pessoa fica.
   // É só informação: o que barra a exclusão continua sendo `vinculos`.
   const pessoa_sai_junto = await pessoaSairiaJunto(supabase, ctx.organization_id, person_id, contactId);
   return { ...contagem, pessoa_sai_junto };
@@ -1562,9 +1563,9 @@ export async function deleteContactHandler(
   });
 
   // A pessoa que perdeu o ÚLTIMO contato sai junto (A33) quando quem excluiu
-  // pode excluir pessoa. Depois da exclusão confirmada e do evento, e com o
-  // cliente da SESSÃO: a limpeza segue a regra de `people_delete` (gerente e
-  // administrador). Ver `pessoa-vazia.ts`.
+  // leva a pessoa junto: gerente e administrador (regra de `people_delete`), ou
+  // o atendente quando a empresa ligou a opção (doc 544). Depois da exclusão
+  // confirmada e do evento. Quem decide é `pessoa-vazia.ts`, a partir da sessão.
   if (pessoaDoContato) {
     await apagarPessoaSeFicouVazia(supabase, {
       organizationId: ctx.organization_id,
