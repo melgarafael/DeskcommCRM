@@ -84,7 +84,7 @@ describe("Prospecção: chave da Apify (InputAction)", () => {
     const campo = await screen.findByLabelText("Chave da Apify");
     await userEvent.type(campo, "apify_api_via_enter{Enter}");
     await waitFor(() => expect(api.post).toHaveBeenCalled());
-    expect(api.post.mock.calls[0][1]).toMatchObject({ action: "configure", api_key: "apify_api_via_enter" });
+    expect(api.post.mock.calls[0]![1]).toMatchObject({ action: "configure", api_key: "apify_api_via_enter" });
   });
 
   it("chave com menos de 10 caracteres não chama a ação (minLength do navegador)", async () => {
