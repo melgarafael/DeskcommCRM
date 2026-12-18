@@ -5479,6 +5479,8 @@
   "Alerta": "Alert",
   "solicitação": "request",
   "solicitações": "requests",
+  "solicitação no total (sem filtro de SLA)": "request in total (without the SLA filter)",
+  "solicitações no total (sem filtro de SLA)": "requests in total (without the SLA filter)",
   "Sujeito": "Subject",
   "Vence": "Due",
   "Erro ao carregar solicitações.": "Error loading requests.",

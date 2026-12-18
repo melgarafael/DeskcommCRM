@@ -153,11 +153,11 @@ export function RequestsTable({
   const rotuloDoContador =
     meta?.total === 1
       ? slaBucket
-        ? "solicitação no total (sem filtro de SLA)"
-        : "solicitação"
+        ? t("solicitação no total (sem filtro de SLA)")
+        : t("solicitação")
       : slaBucket
-        ? "solicitações no total (sem filtro de SLA)"
-        : "solicitações";
+        ? t("solicitações no total (sem filtro de SLA)")
+        : t("solicitações");
 
   return (
     <div className="flex flex-col gap-4">
@@ -243,7 +243,7 @@ export function RequestsTable({
             className="ml-auto text-xs text-muted-foreground"
             data-testid="contador-de-solicitacoes"
           >
-            {meta.total} {t(rotuloDoContador)}
+            {meta.total} {rotuloDoContador}
           </span>
         )}
       </div>
