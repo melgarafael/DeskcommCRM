@@ -97523,8 +97523,10 @@ notify pgrst, 'reload schema';
 -- ativa com a opção ligada e segredo, captação `criado` deste pedido há menos de
 -- 5 minutos, envio completo com versão do texto, `external_id` não vazio), mais:
 --
--- 1. O TELEFONE do envio (`captured_phone`) é o telefone cadastrado do contato.
---    Envio sem telefone ou com outro número não desfaz. Isto garante que o envio
+-- 1. O TELEFONE do envio (`captured_phone`) é o telefone cadastrado do contato,
+--    e a rota casou o contato POR ESSE TELEFONE, que ele já tinha antes do envio
+--    (`p_casou_pelo_telefone`). Casado pelo e-mail — inclusive quando o envio
+--    acabou de gravar o telefone na ficha — não desfaz. Isto garante que o envio
 --    fala do MESMO número, não que quem preencheu é o dono do número.
 -- 2. A HORA DO ACEITE vem no corpo assinado (`ai_service_consent_at`, data e
 --    hora com fuso): recente (5 minutos para trás, 1 para a frente, folga de
@@ -97545,7 +97547,7 @@ notify pgrst, 'reload schema';
 -- encontrar a recusa. `ai_opt_out` (sempre atendimento humano) segue mandando.
 create or replace function public.fn_reconsentir_atendimento_automatizado(
   p_organization_id uuid, p_source_id uuid, p_lead_id uuid,
-  p_contact_id uuid, p_request_id uuid
+  p_contact_id uuid, p_request_id uuid, p_casou_pelo_telefone boolean
 ) returns boolean
 language sql security invoker set search_path = ''
 as $function$
@@ -97593,6 +97595,7 @@ as $function$
         and coalesce(c.consent -> 'automated_service' -> 'declined_at', 'null'::jsonb)
               in ('null'::jsonb, 'false'::jsonb, '0'::jsonb, '""'::jsonb)
       )
+      and p_casou_pelo_telefone is true
       and capture.captured_phone = c.phone_number
       and capture.aceite_em between now() - interval '5 minutes' and now() + interval '1 minute'
       and capture.aceite_em > case
@@ -97604,8 +97607,8 @@ as $function$
     returning c.id
   ) select exists(select 1 from reconsented);
 $function$;
-revoke execute on function public.fn_reconsentir_atendimento_automatizado(uuid, uuid, uuid, uuid, uuid) from public, anon, authenticated;
-grant execute on function public.fn_reconsentir_atendimento_automatizado(uuid, uuid, uuid, uuid, uuid) to service_role;
+revoke execute on function public.fn_reconsentir_atendimento_automatizado(uuid, uuid, uuid, uuid, uuid, boolean) from public, anon, authenticated;
+grant execute on function public.fn_reconsentir_atendimento_automatizado(uuid, uuid, uuid, uuid, uuid, boolean) to service_role;
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --

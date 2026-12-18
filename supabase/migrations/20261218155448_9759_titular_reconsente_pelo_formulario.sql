@@ -1,4 +1,4 @@
--- manifest: **Só o titular desfaz a recusa do atendimento automatizado, por um envio novo do formulário (doc 539, opção A).** Função nova `fn_reconsentir_atendimento_automatizado` (security invoker, só `service_role`), chamada pela rota de captação depois de conferir a assinatura: um envio NOVO da fonte com autorização de IA ligada, completo, com versão do texto, `external_id`, `ai_service_consent: true`, o MESMO telefone cadastrado do contato e a hora do aceite assinada no corpo (`ai_service_consent_at`, recente e POSTERIOR à `declined_at` da recusa), troca `consent.automated_service` pela concessão e guarda a recusa desfeita em `recusa_anterior`. Recusa sem hora utilizável (`{ granted: false }`, data ilegível) não é desfeita: falha fechada. Não toca `force_human` nem a autorização de IA: a conversa volta ao agente pela devolução de sempre, que deixa de encontrar a recusa. Sem dado reescrito, sem constraint. Idempotente (`create or replace`); espelho no apêndice do `supabase/baseline.sql`, antes da VARREDURA anon.
+-- manifest: **Só o titular desfaz a recusa do atendimento automatizado, por um envio novo do formulário (doc 539, opção A).** Função nova `fn_reconsentir_atendimento_automatizado` (security invoker, só `service_role`), chamada pela rota de captação depois de conferir a assinatura: um envio NOVO da fonte com autorização de IA ligada, completo, com versão do texto, `external_id`, `ai_service_consent: true`, o MESMO telefone que o contato já tinha (a rota o casou por esse telefone, `p_casou_pelo_telefone`) e a hora do aceite assinada no corpo (`ai_service_consent_at`, recente e POSTERIOR à `declined_at` da recusa), troca `consent.automated_service` pela concessão e guarda a recusa desfeita em `recusa_anterior`. Recusa sem hora utilizável (`{ granted: false }`, data ilegível) não é desfeita: falha fechada. Não toca `force_human` nem a autorização de IA: a conversa volta ao agente pela devolução de sempre, que deixa de encontrar a recusa. Sem dado reescrito, sem constraint. Idempotente (`create or replace`); espelho no apêndice do `supabase/baseline.sql`, antes da VARREDURA anon.
 --
 -- Doc de decisão 539, opção A: a recusa do atendimento automatizado é um ato do
 -- titular, e quem a desfaz é ele, respondendo SIM à mesma pergunta num envio NOVO
@@ -9,8 +9,10 @@
 -- ativa com a opção ligada e segredo, captação `criado` deste pedido há menos de
 -- 5 minutos, envio completo com versão do texto, `external_id` não vazio), mais:
 --
--- 1. O TELEFONE do envio (`captured_phone`) é o telefone cadastrado do contato.
---    Envio sem telefone ou com outro número não desfaz. Isto garante que o envio
+-- 1. O TELEFONE do envio (`captured_phone`) é o telefone cadastrado do contato,
+--    e a rota casou o contato POR ESSE TELEFONE, que ele já tinha antes do envio
+--    (`p_casou_pelo_telefone`). Casado pelo e-mail — inclusive quando o envio
+--    acabou de gravar o telefone na ficha — não desfaz. Isto garante que o envio
 --    fala do MESMO número, não que quem preencheu é o dono do número.
 -- 2. A HORA DO ACEITE vem no corpo assinado (`ai_service_consent_at`, data e
 --    hora com fuso): recente (5 minutos para trás, 1 para a frente, folga de
@@ -31,7 +33,7 @@
 -- encontrar a recusa. `ai_opt_out` (sempre atendimento humano) segue mandando.
 create or replace function public.fn_reconsentir_atendimento_automatizado(
   p_organization_id uuid, p_source_id uuid, p_lead_id uuid,
-  p_contact_id uuid, p_request_id uuid
+  p_contact_id uuid, p_request_id uuid, p_casou_pelo_telefone boolean
 ) returns boolean
 language sql security invoker set search_path = ''
 as $function$
@@ -79,6 +81,7 @@ as $function$
         and coalesce(c.consent -> 'automated_service' -> 'declined_at', 'null'::jsonb)
               in ('null'::jsonb, 'false'::jsonb, '0'::jsonb, '""'::jsonb)
       )
+      and p_casou_pelo_telefone is true
       and capture.captured_phone = c.phone_number
       and capture.aceite_em between now() - interval '5 minutes' and now() + interval '1 minute'
       and capture.aceite_em > case
@@ -90,5 +93,5 @@ as $function$
     returning c.id
   ) select exists(select 1 from reconsented);
 $function$;
-revoke execute on function public.fn_reconsentir_atendimento_automatizado(uuid, uuid, uuid, uuid, uuid) from public, anon, authenticated;
-grant execute on function public.fn_reconsentir_atendimento_automatizado(uuid, uuid, uuid, uuid, uuid) to service_role;
+revoke execute on function public.fn_reconsentir_atendimento_automatizado(uuid, uuid, uuid, uuid, uuid, boolean) from public, anon, authenticated;
+grant execute on function public.fn_reconsentir_atendimento_automatizado(uuid, uuid, uuid, uuid, uuid, boolean) to service_role;

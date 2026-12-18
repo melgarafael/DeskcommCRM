@@ -89,8 +89,11 @@ export async function reconsentirPorFormulario(
     leadId: string;
     contactId: string;
     requestId: string;
+    /** A rota casou o contato pelo telefone que ele JÁ tinha (não pelo e-mail, nem por um telefone gravado agora). */
+    casouPeloTelefone: boolean;
   },
 ): Promise<boolean> {
+  if (!input.casouPeloTelefone) return false;
   try {
     const { data, error } = await admin.rpc("fn_reconsentir_atendimento_automatizado", {
       p_organization_id: input.organizationId,
@@ -98,6 +101,7 @@ export async function reconsentirPorFormulario(
       p_lead_id: input.leadId,
       p_contact_id: input.contactId,
       p_request_id: input.requestId,
+      p_casou_pelo_telefone: input.casouPeloTelefone,
     });
     if (error) throw error;
     return data === true;
