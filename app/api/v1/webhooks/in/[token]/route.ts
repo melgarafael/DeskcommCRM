@@ -53,7 +53,7 @@ import { ipDoClienteParaInet } from "@/lib/http/ip-do-cliente";
 import { decryptWebhookSecret } from "@/lib/webhooks/secrets";
 import { cardAbertoQueACaptacaoReusa } from "@/lib/automation/captacao-reusa-card-aberto";
 import { ApiError } from "@/lib/api/types";
-import { autorizarCaptacaoParaIA, camposDaCaptacao } from "@/lib/ai/elegibilidade/formulario";
+import { autorizarCaptacaoParaIA, camposDaCaptacao, reconsentirPorFormulario } from "@/lib/ai/elegibilidade/formulario";
 import { autorizarContatoParaIA } from "@/lib/ai/elegibilidade/autorizacao";
 import { preservarRecusaDoAtendimentoAutomatizado } from "@/lib/lgpd/recusa-registrada";
 import { kickLocalPipeline } from "@/lib/dev/kick-local-pipeline";
@@ -517,7 +517,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
   /** O que o formulário trouxe, do jeito que a tela de histórico mostra. */
   // O aceite é evidência de captação, não resposta comercial no card.
   if (source.authorize_ai_on_capture) {
-    for (const key of ["ai_service_consent", "submission_status", "ai_service_consent_version"]) {
+    for (const key of ["ai_service_consent", "submission_status", "ai_service_consent_version", "ai_service_consent_at"]) {
       delete mapped.custom_fields[key];
     }
   }
@@ -1647,18 +1647,37 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     respondiMapped.consent.detectedVia !== "not_found" &&
     !respondiMapped.consent.granted;
   if (source.authorize_ai_on_capture && contactId) {
-    const autorizou = sourceSecret !== null && await autorizarCaptacaoParaIA(admin, {
+    const envio = {
       organizationId: source.organization_id, sourceId: source.id,
       leadId: String(lead.id), contactId, requestId,
-    });
+    };
+    // Só o titular desfaz a recusa do atendimento automatizado (doc 539, opção A): um envio novo em que
+    // ele aceita retira a recusa. Vem ANTES da autorização, que não concede a quem tem recusa registrada.
+    const reconsentiu = sourceSecret !== null && await reconsentirPorFormulario(admin, envio);
+    if (reconsentiu) {
+      await audit({
+        action: "lgpd.consent_changed",
+        organizationId: source.organization_id,
+        resourceType: "contact",
+        resourceId: contactId,
+        requestId,
+        bypassedRls: true,
+        metadata: { finalidade: "automated_service", consentimento: "concedido", origem: "formulario", webhook_source_id: source.id },
+      });
+    }
+    const autorizou = sourceSecret !== null && await autorizarCaptacaoParaIA(admin, envio);
     const atividadeIA = await emitLeadActivity(admin, {
       organizationId: source.organization_id, leadId: String(lead.id), contactId,
       type: "note", sourceModule: "webhook", sourceId: source.id,
       actor: { type: "webhook_source", id: source.id },
-      reason: autorizou
-        ? "Atendimento por IA autorizado pelo consentimento explícito deste formulário."
-        : "Este envio não concedeu nova autorização de IA. Confira o consentimento e o estado do contato antes de configurar o atendimento.",
-      payload: { webhook_source_id: source.id, request_id: requestId, ai_authorized: autorizou },
+      reason: reconsentiu
+        ? autorizou
+          ? "O cliente aceitou de novo o atendimento por IA neste formulário. A recusa anterior foi retirada, e o atendimento por IA foi autorizado."
+          : "O cliente aceitou de novo o atendimento por IA neste formulário. A recusa anterior foi retirada. Se a conversa está com a equipe, ela continua até alguém devolvê-la ao automático."
+        : autorizou
+          ? "Atendimento por IA autorizado pelo consentimento explícito deste formulário."
+          : "Este envio não concedeu nova autorização de IA. Confira o consentimento e o estado do contato antes de configurar o atendimento.",
+      payload: { webhook_source_id: source.id, request_id: requestId, ai_authorized: autorizou, ai_reconsent: reconsentiu },
     });
     if (!atividadeIA.ok) {
       logger.warn("[webhooks.inbound] autorização por formulário sem atividade", {

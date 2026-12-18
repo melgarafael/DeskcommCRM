@@ -52,24 +52,70 @@ export function recusouAtendimentoAutomatizado(consent: unknown): boolean {
 }
 
 /**
- * REGRAVAR O CONSENTIMENTO NÃO REMOVE A RECUSA DO ATENDIMENTO AUTOMATIZADO.
+ * REGRAVAR O CONSENTIMENTO NÃO REMOVE A RECUSA DO ATENDIMENTO AUTOMATIZADO, E A RECUSA NOVA LEVA A HORA DO SERVIDOR.
  *
- * Quem regrava `contacts.consent` por outro motivo — o envio seguinte de um formulário, que só afirma `marketing`, e a
- * edição do contato — devolve por aqui o objeto que vai gravar: havendo recusa no consentimento ANTERIOR, a finalidade
- * `automated_service` sai como estava, e as demais saem como o chamador mandou.
+ * Quem regrava `contacts.consent` — o envio seguinte de um formulário, que só afirma `marketing`, e a edição do
+ * contato — devolve por aqui o objeto que vai gravar:
  *
- * A régua é a MESMA da devolução ao agente (`recusouAtendimentoAutomatizado`, a dura): o que lá conta como recusa é o
- * que aqui permanece, formato inesperado incluído.
+ * - havendo recusa no consentimento ANTERIOR e nenhuma recusa NOVA no que veio, `automated_service` sai como estava;
+ * - a recusa NOVA (o que veio é recusa e difere do registro anterior) é gravada com `declined_at` = agora, a hora do
+ *   SERVIDOR, nunca a de quem mandou, e com `declined_phone` = o telefone da ficha nesse momento: são esses dois que
+ *   o reaceite do titular pelo formulário (`fn_reconsentir_atendimento_automatizado`) confere. Uma recusa nova com a
+ *   data velha perderia para um aceite assinado antes dela; sem o telefone, o formulário não a desfaz;
+ * - com as duas, a anterior sem hora utilizável vence sempre (falha fechada: o formulário não desfaz recusa sem hora);
+ *   com hora, a recusa nova avança `declined_at` e mantém o `declined_phone` da ANTERIOR — o telefone é o da primeira
+ *   recusa e não muda depois, nem quando era nulo ou ausente. Recusar de novo depois de trocar o telefone não pode
+ *   abrir o reaceite para o número novo.
  *
- * Sem a finalidade no anterior, ou com a concessão explícita, devolve `novo` intocado: é o contato de toda instalação
- * que nunca fez a pergunta.
+ * A régua da recusa é a MESMA da devolução ao agente (`recusouAtendimentoAutomatizado`, a dura).
+ *
+ * Sem recusa no anterior nem no que veio, devolve `novo` intocado: é o contato de toda instalação que nunca fez a
+ * pergunta.
  */
+const HORA_UTILIZAVEL = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}(:?\d{2})?)$/;
+
+function horaDaRecusa(finalidade: unknown): number | null {
+  if (!finalidade || typeof finalidade !== "object") return null;
+  const d = (finalidade as Record<string, unknown>).declined_at;
+  if (typeof d !== "string" || !HORA_UTILIZAVEL.test(d)) return null;
+  const t = Date.parse(d);
+  return Number.isFinite(t) ? t : null;
+}
+
 export function preservarRecusaDoAtendimentoAutomatizado<T extends Record<string, unknown>>(
   anterior: unknown,
   novo: T,
+  telefoneDaFicha: string | null = null,
+  agora: Date = new Date(),
 ): T {
-  if (!recusouAtendimentoAutomatizado(anterior)) return novo;
-  return { ...novo, automated_service: (anterior as Record<string, unknown>).automated_service };
+  const recusaAnterior = recusouAtendimentoAutomatizado(anterior)
+    ? (anterior as Record<string, unknown>).automated_service
+    : undefined;
+  const veio = novo.automated_service;
+  if (!recusouAtendimentoAutomatizado(novo) || JSON.stringify(veio) === JSON.stringify(recusaAnterior)) {
+    return recusaAnterior === undefined ? novo : { ...novo, automated_service: recusaAnterior };
+  }
+  // O que veio é uma recusa NOVA. `declined_phone` mandado por quem chama nunca vale.
+  const veioSemTelefone: Record<string, unknown> =
+    veio && typeof veio === "object" && !Array.isArray(veio) ? { ...(veio as Record<string, unknown>) } : { granted: false };
+  delete veioSemTelefone.declined_phone;
+  if (recusaAnterior === undefined) {
+    return {
+      ...novo,
+      automated_service: { ...veioSemTelefone, declined_at: agora.toISOString(), declined_phone: telefoneDaFicha },
+    };
+  }
+  const horaAnterior = horaDaRecusa(recusaAnterior);
+  if (horaAnterior === null || horaAnterior > agora.getTime()) return { ...novo, automated_service: recusaAnterior };
+  const anterior_ = recusaAnterior as Record<string, unknown>;
+  return {
+    ...novo,
+    automated_service: {
+      ...veioSemTelefone,
+      declined_at: agora.toISOString(),
+      ...("declined_phone" in anterior_ ? { declined_phone: anterior_.declined_phone } : {}),
+    },
+  };
 }
 
 /**

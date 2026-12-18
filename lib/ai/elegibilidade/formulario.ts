@@ -13,6 +13,11 @@ export function camposDeAutorizacaoDoFormulario(payload: Record<string, unknown>
       payload.ai_service_consent_version.length <= 120
         ? payload.ai_service_consent_version
         : "",
+    // A hora do aceite que o formulário assina no corpo. Só o reconsentimento a usa (doc 539): a assinatura
+    // cobre o corpo e não a chegada, então é ela que ordena o aceite contra a recusa.
+    ...(typeof payload.ai_service_consent_at === "string" && payload.ai_service_consent_at.length <= 40
+      ? { ai_service_consent_at: payload.ai_service_consent_at }
+      : {}),
   };
 }
 
@@ -59,6 +64,45 @@ export async function autorizarCaptacaoParaIA(
     return data === true;
   } catch {
     logger.warn("[elegibilidade] autorização por formulário não gravada", {
+      organization_id: input.organizationId,
+      source_id: input.sourceId,
+      request_id: input.requestId,
+    });
+    return false;
+  }
+}
+
+/**
+ * SÓ O TITULAR DESFAZ A RECUSA DO ATENDIMENTO AUTOMATIZADO (doc de decisão 539, opção A).
+ *
+ * O gesto é um envio NOVO do formulário em que ele aceita o atendimento automatizado; quem confere o envio e
+ * retira a recusa, num ato só, é o banco (`fn_reconsentir_atendimento_automatizado`). A trava de atendimento humano
+ * fica: a conversa volta ao agente pela devolução de sempre, que deixa de encontrar a recusa.
+ *
+ * Falha devolve `false`: a recusa permanece, que é o lado seguro.
+ */
+export async function reconsentirPorFormulario(
+  admin: SupabaseClient,
+  input: {
+    organizationId: string;
+    sourceId: string;
+    leadId: string;
+    contactId: string;
+    requestId: string;
+  },
+): Promise<boolean> {
+  try {
+    const { data, error } = await admin.rpc("fn_reconsentir_atendimento_automatizado", {
+      p_organization_id: input.organizationId,
+      p_source_id: input.sourceId,
+      p_lead_id: input.leadId,
+      p_contact_id: input.contactId,
+      p_request_id: input.requestId,
+    });
+    if (error) throw error;
+    return data === true;
+  } catch {
+    logger.warn("[elegibilidade] reconsentimento por formulário não gravado", {
       organization_id: input.organizationId,
       source_id: input.sourceId,
       request_id: input.requestId,

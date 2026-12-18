@@ -17311,6 +17311,16 @@ export type Database = {
         Args: { p_contact: string; p_emitir: boolean; p_org: string };
         Returns: string;
       };
+      fn_reconsentir_atendimento_automatizado: {
+        Args: {
+          p_contact_id: string;
+          p_lead_id: string;
+          p_organization_id: string;
+          p_request_id: string;
+          p_source_id: string;
+        };
+        Returns: boolean;
+      };
       fn_registrar_jid_do_aviso: { Args: { p_jid: string; p_org: string }; Returns: undefined };
       fn_relatorio_financeiro: {
         Args: { p_ate: string; p_de: string; p_org: string };

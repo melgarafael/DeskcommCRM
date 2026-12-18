@@ -410,6 +410,9 @@ export function SourceDetail({ source, open, onOpenChange }: Props) {
             <p className="text-sm text-muted-foreground">
               {t("O integrador deve enviar external_id, ai_service_consent: true, submission_status: completed e ai_service_consent_version com a versão do aviso aceito. Aceitar apenas a política de privacidade não autoriza a IA. Sem external_id, o envio não concede nem renova a autorização; reenviar com o mesmo external_id não libera de novo. Uma recusa (false) num envio completo e válido revoga, mesmo sem external_id.")}
             </p>
+            <p className="text-sm text-muted-foreground">
+              {t("O reaceite pelo formulário só vale para quem recusou já tendo este telefone cadastrado. Depois de uma recusa, só o próprio cliente a desfaz: um envio novo com ai_service_consent: true, o mesmo telefone que o contato tinha ao recusar e ai_service_consent_at (data e hora do aceite, com fuso, posterior à recusa). Isso garante que o envio fala do mesmo número; não garante que quem preencheu o formulário é o dono do número.")}
+            </p>
           </section>
 
           <section className="space-y-2 rounded-sm border border-border p-3">

@@ -227,6 +227,15 @@ function fakeAdminClient(): SupabaseClient {
             return { data: null, error: { message: (err as Error).message } };
           }
         }
+        // As funções do formulário de captação (autorização e reaceite do titular), pelo banco real.
+        if (name === "fn_authorize_ai_form_capture" || name === "fn_reconsentir_atendimento_automatizado") {
+          const args = Object.values(params).map((v) => sqlLiteral(v)).join(", ");
+          try {
+            return { data: sql(`select public.${name}(${args});`).trim() === "t", error: null };
+          } catch (err) {
+            return { data: null, error: { message: (err as Error).message } };
+          }
+        }
         if (name !== "emit_event") {
           throw new Error(`fakeAdminClient: unsupported rpc ${name}`);
         }
@@ -1562,5 +1571,80 @@ describe("POST /api/v1/webhooks/in/[token] — Elementor Pro (fields[id][value])
     expect(cf).not.toHaveProperty("__refer");
     expect(cf).not.toHaveProperty("__form_id");
     expect(cf).not.toHaveProperty("__is_ajax");
+  });
+});
+
+/**
+ * DOC 539 (opção A) — SÓ O TITULAR DESFAZ A RECUSA, E SÓ PELO TELEFONE QUE O CONTATO JÁ TINHA.
+ *
+ * A rota real, com a fonte assinada e a autorização de IA ligada: o contato que recusou só com e-mail recebe um envio
+ * com o MESMO e-mail e um telefone NOVO. A rota grava o telefone na ficha (o contato casou pelo e-mail), e a régua do
+ * telefone, sozinha, passaria. A recusa tem de permanecer. O controle é o mesmo envio para quem já tinha o telefone.
+ */
+describe("POST /api/v1/webhooks/in/[token] — reaceite do titular (doc 539)", () => {
+  const TOKEN_IA = "wh-in-ia-token-1234";
+  const WHIN_SOURCE_IA = "dddddddd-5555-4000-8000-000000009759";
+  const assinado = (corpo: Record<string, unknown>) => {
+    const bruto = JSON.stringify(corpo);
+    return new NextRequest(`http://localhost/api/v1/webhooks/in/${TOKEN_IA}`, {
+      method: "POST",
+      body: bruto,
+      headers: { "content-type": "application/json", "x-deskcomm-signature": createHmac("sha256", SECRET).update(bruto).digest("hex") },
+    });
+  };
+  const aceite = { submission_status: "completed", ai_service_consent_version: "aviso-v1" };
+  const recusaDoContato = (id: string) =>
+    rows(`select consent -> 'automated_service' as a, force_human from public.contacts where id = '${id}'`)[0]!;
+
+  beforeAll(() => {
+    sql(`
+      select set_config('app.nuvemshop_oauth_key', 'test-guc-key-0123456789abcdef0123456789abcdef', false);
+      insert into public.webhook_sources
+        (id, organization_id, name, path_token, default_pipeline_id, default_stage_id, secret_encrypted, authorize_ai_on_capture)
+        values ('${WHIN_SOURCE_IA}', '${GOV_ORG}', 'Formulário com IA', '${TOKEN_IA}', '${GOV_PIPELINE}', '${GOV_STAGE}', public.fn_encrypt_oauth('${SECRET}'), true)
+        on conflict do nothing;
+    `);
+  });
+
+  it("recusou só com e-mail; envio com o mesmo e-mail e telefone NOVO, duas vezes: a recusa permanece", async () => {
+    const email = "titular.so.email+9759@example.com";
+    const r1 = await POST(assinado({ nome: "Titular Só Email", email, external_id: "reaceite-9759-a", ai_service_consent: false, ...aceite }), reqCtx(TOKEN_IA));
+    expect(r1.status).toBe(200);
+    const contato = rows(`select id from public.contacts where organization_id = '${GOV_ORG}' and email_normalized = '${email}'`)[0]!.id as string;
+    const antes = recusaDoContato(contato);
+    expect((antes.a as Record<string, unknown>).declined_at, "controle positivo: a recusa foi gravada").toBeTruthy();
+
+    const r2 = await POST(
+      assinado({ nome: "Titular Só Email", email, telefone: "11955559759", external_id: "reaceite-9759-b", ai_service_consent: true, ai_service_consent_at: new Date().toISOString(), ...aceite }),
+      reqCtx(TOKEN_IA),
+    );
+    expect(r2.status).toBe(200);
+    const depois = rows(`select phone_number, consent -> 'automated_service' as a from public.contacts where id = '${contato}'`)[0]!;
+    expect(depois.phone_number, "o envio gravou o telefone novo na ficha (o caminho que a régua do telefone não vê)").toBe("+5511955559759");
+    expect(depois.a).toEqual(antes.a);
+
+    // A 2ª rodada: o telefone agora É o da ficha, e o envio casa por ele. A recusa foi registrada sem telefone.
+    const r3 = await POST(
+      assinado({ nome: "Titular Só Email", email, telefone: "11955559759", external_id: "reaceite-9759-b2", ai_service_consent: true, ai_service_consent_at: new Date().toISOString(), ...aceite }),
+      reqCtx(TOKEN_IA),
+    );
+    expect(r3.status).toBe(200);
+    expect(recusaDoContato(contato).a).toEqual(antes.a);
+  });
+
+  it("CONTROLE — recusou com o telefone; envio novo com o MESMO telefone e o aceite: a recusa sai", async () => {
+    const telefone = "11955550975";
+    const r1 = await POST(assinado({ nome: "Titular Com Telefone", telefone, external_id: "reaceite-9759-c", ai_service_consent: false, ...aceite }), reqCtx(TOKEN_IA));
+    expect(r1.status).toBe(200);
+    const contato = rows(`select id from public.contacts where organization_id = '${GOV_ORG}' and phone_number = '+55${telefone}'`)[0]!.id as string;
+    expect((recusaDoContato(contato).a as Record<string, unknown>).declined_at).toBeTruthy();
+
+    const r2 = await POST(
+      assinado({ nome: "Titular Com Telefone", telefone, external_id: "reaceite-9759-d", ai_service_consent: true, ai_service_consent_at: new Date().toISOString(), ...aceite }),
+      reqCtx(TOKEN_IA),
+    );
+    expect(r2.status).toBe(200);
+    expect(recusaDoContato(contato).a).toMatchObject({ granted: true });
+    expect(rows(`select count(*)::int as n from public.api_audit_log where organization_id = '${GOV_ORG}' and action = 'lgpd.consent_changed' and resource_id = '${contato}'`)[0]!.n).toBe(1);
   });
 });

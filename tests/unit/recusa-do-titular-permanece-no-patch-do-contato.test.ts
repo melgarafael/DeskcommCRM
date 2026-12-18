@@ -142,23 +142,65 @@ describe("PATCH de contato e a recusa do atendimento automatizado", () => {
     expect(gravado).toBeNull();
   });
 
-  it.each([
-    ["a mesma recusa", RECUSA],
-    ["objeto vazio", {}],
-    ["granted: false", { granted: false }],
-  ])("reenviar a recusa (%s) passa, e o registro fica como estava", async (_nome, valor) => {
-    const consent = await patch({ consent: { automated_service: valor } });
+  it("reenviar a MESMA recusa passa, e o registro fica como estava", async () => {
+    const consent = await patch({ consent: { automated_service: RECUSA } });
 
     expect(consent.automated_service).toEqual(RECUSA);
+  });
+
+  // Doc 539: o reaceite do titular pelo formulário é comparado com `declined_at`. A recusa NOVA que devolvesse o
+  // registro anterior ficaria com a data velha, e um aceite assinado antes dela venceria.
+  it.each([
+    ["objeto vazio", {}],
+    ["granted: false", { granted: false }],
+    ["com data mandada pelo cliente", { granted: false, declined_at: "2020-01-01T00:00:00.000Z" }],
+  ])("recusa NOVA (%s) em quem já recusou: grava a hora do servidor, a mais nova", async (_nome, valor) => {
+    const antes = Date.now();
+    const consent = await patch({ consent: { automated_service: valor } });
+
+    const gravada = consent.automated_service as Record<string, unknown>;
     expect(recusouAtendimentoAutomatizado(consent)).toBe(true);
+    expect(Date.parse(String(gravada.declined_at))).toBeGreaterThanOrEqual(antes);
+    // O telefone é o da PRIMEIRA recusa: a anterior não tinha, e a repetida não o acrescenta.
+    expect(gravada).not.toHaveProperty("declined_phone");
+  });
+
+  it.each([
+    ["um telefone", "+5585999999999"],
+    ["telefone nulo", null],
+  ])("recusa repetida num PATCH que troca o telefone: o declined_phone da primeira recusa (%s) não muda", async (_nome, primeiro) => {
+    estadoAtual.consent = { automated_service: { ...RECUSA, declined_phone: primeiro } };
+
+    const consent = await patch({ phone_number: "+5511977776666", consent: { automated_service: { granted: false, declined_phone: "+5511977776666" } } });
+
+    expect((consent.automated_service as Record<string, unknown>).declined_phone).toBe(primeiro);
+  });
+
+  it("recusa nova em contato SEM telefone: guarda o telefone nulo (o formulário não a desfaz)", async () => {
+    estadoAtual.consent = {};
+    estadoAtual.phone_number = null;
+
+    const consent = await patch({ consent: { automated_service: { granted: false } } });
+
+    expect(consent.automated_service).toMatchObject({ granted: false, declined_phone: null });
+  });
+
+  it("recusa anterior SEM hora utilizável vence a recusa nova (falha fechada)", async () => {
+    estadoAtual.consent = { automated_service: { granted: false } };
+
+    const consent = await patch({ consent: { automated_service: { declined_at: "agora", source: "ficha" } } });
+
+    expect(consent.automated_service).toEqual({ granted: false });
   });
 
   it("CONTROLE — quem concedeu pode registrar a recusa pela ficha", async () => {
     estadoAtual.consent = { automated_service: { granted: true } };
 
+    const antes = Date.now();
     const consent = await patch({ consent: { automated_service: { granted: false } } });
 
-    expect(consent.automated_service).toEqual({ granted: false });
+    expect(consent.automated_service).toMatchObject({ granted: false, declined_phone: "+5585999999999" });
+    expect(Date.parse(String((consent.automated_service as Record<string, unknown>).declined_at))).toBeGreaterThanOrEqual(antes);
   });
 
   it("gravar outra finalidade passa e mantém a recusa", async () => {
