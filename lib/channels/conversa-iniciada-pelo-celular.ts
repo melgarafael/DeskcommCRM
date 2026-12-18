@@ -54,3 +54,29 @@ export async function marcarConversaIniciadaPeloCelular(
   }
   return true;
 }
+
+/**
+ * Tira a marca depois que o card nasceu por ela. A conversa do WhatsApp é a
+ * mesma para sempre: sem isto, o contato que voltar sozinho meses depois de o
+ * card ser fechado abriria outro card como `whatsapp_operador`. Best-effort: o
+ * card já nasceu, e a falha só deixa a origem da próxima demanda imprecisa.
+ */
+export async function desmarcarConversaIniciadaPeloCelular(
+  db: SupabaseClient,
+  organizationId: string,
+  conversationId: string,
+): Promise<void> {
+  const resultado = await patchDaConversa(db, {
+    organizationId,
+    conversationId,
+    remover: [CHAVE_DA_CONVERSA_INICIADA_PELO_CELULAR],
+  });
+  if (!resultado.ok) {
+    logger.warn("[conversa-iniciada-pelo-celular] marca não removida (a próxima demanda desta conversa nasceria como do operador)", {
+      organization_id: organizationId,
+      conversation_id: conversationId,
+      motivo: resultado.motivo,
+      ...(resultado.motivo === "falha" ? { detail: resultado.mensagem.slice(0, 120) } : {}),
+    });
+  }
+}

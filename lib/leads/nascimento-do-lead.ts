@@ -57,6 +57,7 @@ import { entradaDoInboxDeclarada } from "@/lib/leads/entrada-do-inbox";
 
 import { logger } from "@/lib/logger";
 import { conversaAbreNegocio } from "@/lib/channels/negocio-da-conversa";
+import { desmarcarConversaIniciadaPeloCelular } from "@/lib/channels/conversa-iniciada-pelo-celular";
 import { ORIGEM_DO_WHATSAPP, ORIGEM_DO_WHATSAPP_OPERADOR } from "@/lib/channels/origem-do-negocio";
 
 import { lerRegrasDeCliente } from "@/lib/contacts/regras-de-cliente";
@@ -841,6 +842,12 @@ export async function garantirLeadDaConversa(
     return { criado: false, motivo: "ja_existe" };
   }
   const lead = { id: novoId as string };
+  // #6462: a marca da conversa iniciada pelo celular já serviu — este card é o
+  // que ela esperava. Sai agora, para a próxima demanda da mesma conversa nascer
+  // com a origem de quem chegar.
+  if (decisaoDaConexao.iniciadaPeloCelular) {
+    await desmarcarConversaIniciadaPeloCelular(db, organizationId, conversationId);
+  }
 
   // 5 · o registro, pelo EMISSOR CANÔNICO — não por insert cru.
   //

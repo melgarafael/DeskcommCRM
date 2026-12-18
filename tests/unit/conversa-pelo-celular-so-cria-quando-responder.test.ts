@@ -26,9 +26,12 @@
  *      `whatsapp_operador`;
  *   4. a conversa RECEBIDA (anúncio, orgânico) não é afetada por nenhum dos
  *      dois valores;
- *   5. a chave principal `conversa_nova_cria_negocio` continua valendo por cima;
+ *   5. a chave principal `conversa_nova_cria_negocio` continua valendo por cima
+ *      — inclusive com o banco ainda sem a coluna nova (migration pendente);
  *   6. o DDL nasce com `default 'na_hora'` e o CHECK do vocabulário, na
- *      migration e no espelho do baseline.
+ *      migration e no espelho do baseline;
+ *   7. a marca sai da conversa quando o card nasce por ela: a demanda seguinte
+ *      da mesma conversa nasce com a origem de quem chegou.
  *
  * Comando:
  *     pnpm vitest run tests/unit/conversa-pelo-celular-so-cria-quando-responder.test.ts
@@ -103,7 +106,11 @@ function adminFake(c: Cena) {
     const filtros: Record<string, unknown> = {};
     const chain: Record<string, unknown> = {};
     const passa = () => chain;
-    chain.select = passa;
+    let colunas = "";
+    chain.select = (lista?: string) => {
+      colunas = lista ?? "";
+      return chain;
+    };
     chain.order = passa;
     chain.limit = passa;
     chain.is = passa;
@@ -118,7 +125,9 @@ function adminFake(c: Cena) {
     chain.maybeSingle = () => {
       if (nome === "contacts") return Promise.resolve({ data: { ...CONTATO_BASE }, error: null });
       if (nome === "conversations") {
-        if (c.semColunaNova) {
+        // O banco sem a migration só recusa a consulta que NOMEIA a coluna nova;
+        // a releitura só com a chave principal responde normalmente.
+        if (c.semColunaNova && colunas.includes("conversa_pelo_celular_cria_negocio")) {
           return Promise.resolve({
             data: null,
             error: {
@@ -131,10 +140,12 @@ function adminFake(c: Cena) {
           data: {
             channel_session_id: "sess-6462",
             metadata: c.metadata,
-            channel_sessions: {
-              conversa_nova_cria_negocio: c.ligado,
-              conversa_pelo_celular_cria_negocio: c.modo,
-            },
+            channel_sessions: c.semColunaNova
+              ? { conversa_nova_cria_negocio: c.ligado }
+              : {
+                  conversa_nova_cria_negocio: c.ligado,
+                  conversa_pelo_celular_cria_negocio: c.modo,
+                },
           },
           error: null,
         });
@@ -154,6 +165,15 @@ function adminFake(c: Cena) {
       c.rpcs.push({ nome: fn, args: args ?? {} });
       if (fn === "fn_nascer_lead_da_conversa" || fn === "fn_nascer_lead_da_mensagem") {
         return { data: "lead-novo", error: null };
+      }
+      // `fn_conversation_patch` (#6122): aplica no `metadata` da cena o que o
+      // banco aplicaria — grava as chaves pedidas e remove as listadas.
+      if (fn === "fn_conversation_patch") {
+        const atual = { ...(c.metadata ?? {}) };
+        Object.assign(atual, (args?.p_metadata_set ?? {}) as Record<string, unknown>);
+        for (const chave of (args?.p_metadata_remove ?? []) as string[]) delete atual[chave];
+        c.metadata = atual;
+        return { data: { id: CONVERSA, metadata: atual }, error: null };
       }
       return { data: null, error: null };
     },
@@ -216,6 +236,19 @@ describe("#6462 · a porta do celular na conexão", () => {
     expect(r).toMatchObject({ criado: true });
     expect(nascimentos(c)).toHaveLength(1);
   });
+
+  it("banco sem a coluna nova + chave principal DESLIGADA: a chave continua valendo e o card NÃO nasce", async () => {
+    // Sem a migration, a consulta das duas colunas volta 42703. A decisão da
+    // #4670 não pode cair junto: na main, esta conexão não cria card.
+    for (const origem of [ORIGEM_DO_WHATSAPP_OPERADOR, ORIGEM_DO_WHATSAPP]) {
+      const c = novaCena({ semColunaNova: true, ligado: false });
+
+      const r = await garantirLeadDaConversa(adminFake(c), dados(origem));
+
+      expect(r, origem.source).toEqual({ criado: false, motivo: "conexao_nao_cria_negocio" });
+      expect(nascimentos(c), origem.source).toHaveLength(0);
+    }
+  });
 });
 
 describe("#6462 · a resposta do contato mantém a origem do operador", () => {
@@ -231,6 +264,22 @@ describe("#6462 · a resposta do contato mantém a origem do operador", () => {
     expect(atividadeEmitida).toHaveBeenCalledWith(
       expect.objectContaining({ reason: "primeira mensagem enviada pelo celular" }),
     );
+  });
+
+  it("a marca sai quando o card nasce: a demanda SEGUINTE da mesma conversa nasce `whatsapp`", async () => {
+    const c = novaCena({ modo: "quando_responder", metadata: { iniciada_pelo_celular: true, outro_modulo: "x" } });
+
+    const primeira = await garantirLeadDaConversa(adminFake(c), dados(ORIGEM_DO_WHATSAPP));
+    expect(primeira).toMatchObject({ criado: true });
+    expect(nascimentos(c)[0]!.args).toMatchObject({ p_source: "whatsapp_operador" });
+    // Só a chave deste módulo sai; o resto do `metadata` fica.
+    expect(c.metadata).toEqual({ outro_modulo: "x" });
+
+    // O card foi fechado e, meses depois, o contato volta sozinho pela mesma
+    // conversa (o dublê de `crm_leads` não tem aberto): a origem é a de quem chegou.
+    const segunda = await garantirLeadDaConversa(adminFake(c), dados(ORIGEM_DO_WHATSAPP));
+    expect(segunda).toMatchObject({ criado: true });
+    expect(nascimentos(c)[1]!.args).toMatchObject({ p_source: "whatsapp" });
   });
 
   it("CONTROLE: sem a marca, a resposta do contato nasce com a origem normal (`whatsapp`)", async () => {

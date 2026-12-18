@@ -111,9 +111,17 @@ function ehColunaAusente(error: { code?: string | null; message?: string | null 
   if (!COLUNA_AUSENTE.has(error.code ?? "")) return false;
   const mensagem = error.message ?? "";
   // A consulta lê as duas colunas (a chave principal e a opção do celular): se
-  // qualquer uma delas ainda não existe, a migration está pendente e vale o
-  // comportamento de hoje — `na_hora` e a chave ligada.
+  // qualquer uma delas ainda não existe, a migration está pendente.
   return mensagem.includes(COLUNA_DA_CHAVE) || mensagem.includes(COLUNA_DO_MODO_DO_CELULAR);
+}
+
+/**
+ * Só a coluna da #6462 falta (a migration dela está pendente, a da #4670 não).
+ * Aí a chave principal EXISTE e continua decidindo: uma conexão desligada não
+ * pode voltar a criar card só porque a opção nova ainda não chegou ao banco.
+ */
+function faltaSoAColunaDoCelular(error: { code?: string | null; message?: string | null }): boolean {
+  return ehColunaAusente(error) && !(error.message ?? "").includes(COLUNA_DA_CHAVE);
 }
 
 /**
@@ -130,22 +138,27 @@ export async function conversaAbreNegocio(
   conversationId: string,
   opcoes?: { porta?: PortaDaConversa },
 ): Promise<DecisaoDaConexao> {
-  const { data, error } = await db
-    .from("conversations")
-    // Embutida (many-to-one) numa ida só ao banco, e pela COLUNA da chave
+  const ler = (colunasDaConexao: string) =>
+    db
+      .from("conversations")
+      // Embutida (many-to-one) numa ida só ao banco, e pela COLUNA da chave
     // estrangeira (`channel_sessions:channel_session_id`), que é a forma que o
     // resto do repo já usa no caminho de envio — e a que o dublê de `pg` dos
     // invariantes entende (`tests/pg-como-supabase.ts`).
     //
-    // As DUAS chaves da conexão (#4670 e #6462) e o `metadata` da conversa (a
-    // marca de que ela começou pelo celular) vêm na MESMA leitura: o caminho
-    // quente da ingestão não paga ida a mais para decidir a porta do celular.
-    .select(
-      `channel_session_id, metadata, channel_sessions:channel_session_id(${COLUNA_DA_CHAVE}, ${COLUNA_DO_MODO_DO_CELULAR})`,
-    )
-    .eq("organization_id", organizationId)
-    .eq("id", conversationId)
-    .maybeSingle();
+      // As DUAS chaves da conexão (#4670 e #6462) e o `metadata` da conversa (a
+      // marca de que ela começou pelo celular) vêm na MESMA leitura: o caminho
+      // quente da ingestão não paga ida a mais para decidir a porta do celular.
+      .select(`channel_session_id, metadata, channel_sessions:channel_session_id(${colunasDaConexao})`)
+      .eq("organization_id", organizationId)
+      .eq("id", conversationId)
+      .maybeSingle();
+
+  let { data, error } = await ler(`${COLUNA_DA_CHAVE}, ${COLUNA_DO_MODO_DO_CELULAR}`);
+  // Banco sem a coluna do celular: relê só a chave principal (o modo fica no
+  // padrão `na_hora`, que é o que a coluna ausente significa). Mesma releitura
+  // de `lerOpcoesDoCanal` para a tela.
+  if (error && faltaSoAColunaDoCelular(error)) ({ data, error } = await ler(COLUNA_DA_CHAVE));
 
   if (error) {
     if (ehColunaAusente(error)) return { cria: true, colunaAusente: true };
