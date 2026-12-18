@@ -193,7 +193,10 @@ export async function previewGateContext(
     disclosure = await loadDisclosureTemplate(db, org);
   const first = p.contactId ? (await countPriorAcceptedSends(db, org, p.contactId)) === 0 : true;
   let lastInbound: Date | null = null;
-  if (p.contactId && channel) {
+  // O teste com contato cadastrado (#4951) tem `contactId` sem conversa: a janela
+  // vem do cenário, senão a busca por `id=null` deixava a janela fechada e o
+  // canal com janela de 24h vetava toda resposta do teste.
+  if (p.contactId && channel && p.context.context.conversation_id) {
     const { rows } = await db.query<{ last_inbound_at: Date | null }>(
       'select last_inbound_at from conversations where organization_id=$1 and id=$2 and contact_id=$3 and channel_session_id=$4',
       [org, p.context.context.conversation_id, p.contactId, channel],
