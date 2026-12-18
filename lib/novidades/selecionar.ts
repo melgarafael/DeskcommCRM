@@ -8,26 +8,26 @@
  *   mostrar o que a imagem em execução ainda não tem (arquivo à frente do
  *   código); a de baixo, repetir o que a pessoa já viu. As duas são
  *   ESTRITAS/INCLUSIVAS de propósito: versão igual à vista não mostra de novo.
- * - Sem registro de "já vi" (primeiro acesso, navegador novo), só a release mais
- *   nova, e só se tiver até 14 dias. Quem acabou de ser convidado não precisa
- *   do que mudou antes de ele chegar; despejar 20 releases seria ruído.
+ * - Sem registro de "já vi" (primeiro acesso, navegador novo), SÓ a release cuja
+ *   versão é igual à instalada, se existir no arquivo, sem limite de dias. Quem
+ *   acabou de chegar não precisa do que mudou antes; despejar 20 releases seria
+ *   ruído. Instalações próprias atualizam com semanas de atraso: uma janela de
+ *   dias faria quase ninguém ver a primeira novidade. Se a versão instalada não
+ *   tem novidades, não aparece nada.
  * - Versão instalada MENOR OU IGUAL à vista (downgrade): nada. Mostrar o que
  *   "mudou" numa versão mais velha seria mentira.
  * - Versão que não é `X.Y.Z` (SHA, `dev`, `desconhecido`): nada, sem tentar
  *   adivinhar.
- * - O item só aparece se a tela está no menu DESTA pessoa (`destinos`, o mesmo
+ * - O item só aparece se a tela estiver no menu DESTA pessoa (`destinos`, o mesmo
  *   filtro da Ajuda): link para tela que a empresa escondeu ou que o papel não
  *   alcança é um beco.
  * - No máximo 8 itens, as releases mais novas primeiro.
  *
- * Módulo PURO: o relógio e o idioma entram por parâmetro.
+ * Módulo PURO: o idioma entra por parâmetro.
  */
 import { type ArquivoDeNovidades, compararVersoes, numerosDaVersaoCompleta } from "./tipos";
 
 export const MAXIMO_DE_ITENS = 8;
-export const DIAS_DE_QUEM_NUNCA_VIU = 14;
-
-const MS_POR_DIA = 24 * 60 * 60 * 1000;
 
 export interface DestinoVisivel {
   href: string;
@@ -56,7 +56,6 @@ export interface EntradaDaSelecao {
   versaoInstalada: string | null | undefined;
   /** O que o navegador guardou, ou `null` se nunca abriu o modal. */
   vistaAte: string | null;
-  agora: Date;
   /** Código do idioma da interface (`es`, `en`, `pt-BR`…). */
   idioma: string;
   destinos: readonly DestinoVisivel[];
@@ -113,16 +112,8 @@ export function selecionarNovidades(entrada: EntradaDaSelecao): NovidadesParaMos
     )
     .sort((a, b) => compararVersoes(b.versao, a.versao));
 
-  if (!vista) {
-    const nova = candidatas[0];
-    if (!nova) return null;
-    // A data da release não tem hora: conta dias inteiros, para "14 dias" valer o dia todo.
-    const idade = Math.floor(
-      (entrada.agora.getTime() - Date.parse(`${nova.data}T00:00:00Z`)) / MS_POR_DIA,
-    );
-    if (!(idade <= DIAS_DE_QUEM_NUNCA_VIU)) return null;
-    candidatas = [nova];
-  }
+  // Sem registro: só a release da versão instalada (o filtro acima já a limita a ela).
+  if (!vista) candidatas = candidatas.filter((r) => compararVersoes(r.versao, instalada) === 0);
 
   const rotulos = new Map(entrada.destinos.map((d) => [d.href, d.label]));
   const itens: ItemParaMostrar[] = [];

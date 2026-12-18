@@ -1,12 +1,13 @@
 /**
  * Bordas da seleção de novidades que `selecionar.test.ts` não cobre: dado
  * torto que fura o schema (data impossível, versão ilegível dentro do arquivo),
- * relógio no limite do dia, destinos vazios, leitura tolerante do arquivo.
+ * a regra de quem nunca viu (só a versão instalada, sem janela de dias),
+ * destinos vazios, leitura estrita do arquivo.
  */
 import { describe, expect, it } from "vitest";
 
 import { MAXIMO_DE_ITENS, selecionarNovidades } from "./selecionar";
-import { type ArquivoDeNovidades, lerArquivoDeNovidadesOuVazio } from "./tipos";
+import { type ArquivoDeNovidades, type ItemDeNovidade, lerArquivoDeNovidades } from "./tipos";
 
 const DESTINOS = [
   { href: "/app/inbox", label: "Inbox" },
@@ -16,48 +17,62 @@ const DESTINOS = [
 
 const item = (tela: string, texto = `Novidade em ${tela} para quem usa`) => ({ texto, tela });
 
-function arq(...releases: { versao: string; data: string; itens: ReturnType<typeof item>[] }[]): ArquivoDeNovidades {
+function arq(
+  ...releases: { versao: string; data: string; itens: ItemDeNovidade[] }[]
+): ArquivoDeNovidades {
   return { formato: 1, releases };
 }
 
-function sel(over: Partial<Parameters<typeof selecionarNovidades>[0]> & { arquivo: ArquivoDeNovidades }) {
+function sel(
+  over: Partial<Parameters<typeof selecionarNovidades>[0]> & { arquivo: ArquivoDeNovidades },
+) {
   return selecionarNovidades({
     versaoInstalada: "1.157.0",
     vistaAte: null,
-    agora: new Date("2026-12-20T12:00:00Z"),
     idioma: "pt-BR",
     destinos: DESTINOS,
     ...over,
   });
 }
 
-describe("novidades — janela de 14 dias no limite do relógio", () => {
-  const a = arq({ versao: "1.157.0", data: "2026-12-06", itens: [item("/app/inbox")] });
-
-  it("23:59 do 14º dia ainda mostra; 00:00 do 15º já não", () => {
-    expect(sel({ arquivo: a, agora: new Date("2026-12-20T23:59:59Z") })).not.toBeNull();
-    expect(sel({ arquivo: a, agora: new Date("2026-12-21T00:00:00Z") })).toBeNull();
+describe("novidades — quem nunca viu recebe só a versão instalada", () => {
+  it("release instalada com meses de idade ainda aparece (sem janela de dias)", () => {
+    const velha = arq({ versao: "1.157.0", data: "2025-01-01", itens: [item("/app/inbox")] });
+    expect(sel({ arquivo: velha })?.itens).toHaveLength(1);
   });
 
-  it("release com data no futuro (relógio atrasado) ainda aparece", () => {
+  it("release com data no futuro ou impossível não importa: vale a versão", () => {
     const futura = arq({ versao: "1.157.0", data: "2027-01-10", itens: [item("/app/inbox")] });
-    expect(sel({ arquivo: futura })).not.toBeNull();
-  });
-
-  it("data impossível que passa na regex (2026-13-45) não derruba: quem nunca viu fica sem modal", () => {
     const torta = arq({ versao: "1.157.0", data: "2026-13-45", itens: [item("/app/inbox")] });
+    expect(sel({ arquivo: futura })).not.toBeNull();
     expect(() => sel({ arquivo: torta })).not.toThrow();
-    expect(sel({ arquivo: torta })).toBeNull();
+    expect(sel({ arquivo: torta })).not.toBeNull();
   });
 
-  it("a janela de 14 dias NÃO vale para quem já tem registro", () => {
+  it("versão instalada sem novidades: nada, mesmo com release mais velha no arquivo", () => {
+    const a = arq({ versao: "1.156.0", data: "2026-12-19", itens: [item("/app/inbox")] });
+    expect(sel({ arquivo: a })).toBeNull();
+  });
+
+  it("com várias releases, só a da versão instalada", () => {
+    const a = arq(
+      { versao: "1.156.0", data: "2026-12-18", itens: [item("/app/agenda")] },
+      { versao: "1.157.0", data: "2026-12-19", itens: [item("/app/inbox")] },
+    );
+    expect(sel({ arquivo: a })?.itens.map((i) => i.tela)).toEqual(["/app/inbox"]);
+  });
+
+  it("quem já tem registro recebe tudo desde o registro, de qualquer idade", () => {
     const velha = arq({ versao: "1.157.0", data: "2026-01-01", itens: [item("/app/inbox")] });
     expect(sel({ arquivo: velha, vistaAte: "1.156.0" })?.itens).toHaveLength(1);
   });
 
-  it("registro ilegível + release velha: vale como quem nunca viu, e nada aparece", () => {
-    const velha = arq({ versao: "1.157.0", data: "2026-01-01", itens: [item("/app/inbox")] });
-    expect(sel({ arquivo: velha, vistaAte: "lixo" })).toBeNull();
+  it("registro ilegível vale como quem nunca viu: só a versão instalada", () => {
+    const a = arq(
+      { versao: "1.156.0", data: "2026-01-01", itens: [item("/app/agenda")] },
+      { versao: "1.157.0", data: "2026-01-02", itens: [item("/app/inbox")] },
+    );
+    expect(sel({ arquivo: a, vistaAte: "lixo" })?.itens.map((i) => i.tela)).toEqual(["/app/inbox"]);
   });
 });
 
@@ -86,7 +101,9 @@ describe("novidades — dado torto dentro do arquivo", () => {
   });
 
   it("exatamente 8 itens passam todos; o 9º é cortado", () => {
-    const itens = Array.from({ length: MAXIMO_DE_ITENS + 1 }, (_, n) => item("/app/inbox", `Frase número ${n + 1} da release`));
+    const itens = Array.from({ length: MAXIMO_DE_ITENS + 1 }, (_, n) =>
+      item("/app/inbox", `Frase número ${n + 1} da release`),
+    );
     const r = sel({ arquivo: arq({ versao: "1.157.0", data: "2026-12-19", itens }) });
     expect(r?.itens).toHaveLength(8);
     expect(r?.itens.at(-1)?.texto).toBe("Frase número 8 da release");
@@ -96,18 +113,29 @@ describe("novidades — dado torto dentro do arquivo", () => {
     const a = arq({
       versao: "1.157.0",
       data: "2026-12-19",
-      itens: [{ texto: "Agora dá para filtrar por etiqueta", en: "You can now filter by tag", tela: "/app/inbox" }],
+      itens: [
+        {
+          texto: "Agora dá para filtrar por etiqueta",
+          en: "You can now filter by tag",
+          tela: "/app/inbox",
+        },
+      ],
     });
-    expect(sel({ arquivo: a, idioma: "es" })?.itens[0]?.texto).toBe("Agora dá para filtrar por etiqueta");
+    expect(sel({ arquivo: a, idioma: "es" })?.itens[0]?.texto).toBe(
+      "Agora dá para filtrar por etiqueta",
+    );
     expect(sel({ arquivo: a, idioma: "en" })?.itens[0]?.texto).toBe("You can now filter by tag");
   });
 });
 
-describe("novidades — o arquivo lido em produção", () => {
-  const bom = { formato: 1, releases: [{ versao: "1.157.0", data: "2026-12-19", itens: [item("/app/inbox")] }] };
+describe("novidades — a leitura estrita do arquivo", () => {
+  const bom = {
+    formato: 1,
+    releases: [{ versao: "1.157.0", data: "2026-12-19", itens: [item("/app/inbox")] }],
+  };
 
   it("arquivo válido passa inteiro", () => {
-    expect(lerArquivoDeNovidadesOuVazio(bom).releases).toHaveLength(1);
+    expect(lerArquivoDeNovidades(bom).releases).toHaveLength(1);
   });
 
   it.each([
@@ -117,11 +145,19 @@ describe("novidades — o arquivo lido em produção", () => {
     ["formato futuro", { ...bom, formato: 2 }],
     ["sem releases", { formato: 1 }],
     ["versão repetida", { formato: 1, releases: [bom.releases[0], bom.releases[0]] }],
-    ["tela fora de /app", { formato: 1, releases: [{ ...bom.releases[0], itens: [item("/login")] }] }],
-    ["frase curta", { formato: 1, releases: [{ ...bom.releases[0], itens: [{ texto: "curta", tela: "/app/inbox" }] }] }],
+    [
+      "tela fora de /app",
+      { formato: 1, releases: [{ ...bom.releases[0], itens: [item("/login")] }] },
+    ],
+    [
+      "frase curta",
+      {
+        formato: 1,
+        releases: [{ ...bom.releases[0], itens: [{ texto: "curta", tela: "/app/inbox" }] }],
+      },
+    ],
     ["release sem itens", { formato: 1, releases: [{ ...bom.releases[0], itens: [] }] }],
-  ])("ilegível (%s) vira 'sem novidades', nunca exceção", (_nome, cru) => {
-    expect(() => lerArquivoDeNovidadesOuVazio(cru)).not.toThrow();
-    expect(lerArquivoDeNovidadesOuVazio(cru).releases).toEqual([]);
+  ])("ilegível (%s) é recusado com erro explícito", (_nome, cru) => {
+    expect(() => lerArquivoDeNovidades(cru)).toThrow(/novidades\.json inválido/);
   });
 });

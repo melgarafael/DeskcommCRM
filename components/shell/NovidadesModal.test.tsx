@@ -46,8 +46,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-// Relógio e data FIXOS: a janela de 14 dias de quem nunca abriu não pode
-// depender do dia em que a suíte roda.
+// Relógio e data FIXOS: nada na suíte deve depender do dia em que ela roda.
 const AGORA = new Date("2026-12-20T15:00:00Z");
 const hoje = "2026-12-20";
 

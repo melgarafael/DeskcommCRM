@@ -55,7 +55,7 @@ export type ItemDeNovidade = z.infer<typeof ItemDeNovidade>;
 
 export const ReleaseDeNovidades = z.object({
   versao: z.string().regex(/^\d+\.\d+\.\d+$/, "a versão é X.Y.Z"),
-  /** Data do corte, `AAAA-MM-DD`. Serve à janela de 14 dias de quem nunca abriu. */
+  /** Data do corte, `AAAA-MM-DD`. Informativa: a seleção usa a versão, não a data. */
   data: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, "a data é AAAA-MM-DD")
@@ -104,17 +104,4 @@ export function lerArquivoDeNovidades(cru: unknown): ArquivoDeNovidades {
     throw new Error("novidades.json inválido → versão repetida");
   }
   return r.data;
-}
-
-/**
- * Para quem LÊ em produção: arquivo ilegível vira "sem novidades", nunca uma
- * exceção na casca do aplicativo. Quem barra o arquivo torto é o corte de
- * release e o teste do acervo, antes de ele chegar à imagem.
- */
-export function lerArquivoDeNovidadesOuVazio(cru: unknown): ArquivoDeNovidades {
-  try {
-    return lerArquivoDeNovidades(cru);
-  } catch {
-    return ARQUIVO_VAZIO;
-  }
 }

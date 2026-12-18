@@ -1,14 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  DIAS_DE_QUEM_NUNCA_VIU,
-  MAXIMO_DE_ITENS,
-  selecionarNovidades,
-  versaoNormalizada,
-} from "./selecionar";
+import { MAXIMO_DE_ITENS, selecionarNovidades, versaoNormalizada } from "./selecionar";
 import type { ArquivoDeNovidades } from "./tipos";
 
-const AGORA = new Date("2026-12-20T12:00:00Z");
 const DESTINOS = [
   { href: "/app/inbox", label: "Inbox" },
   { href: "/app/agenda", label: "Agenda" },
@@ -32,7 +26,6 @@ function selecionar(
   return selecionarNovidades({
     versaoInstalada: "1.5.0",
     vistaAte: "1.0.0",
-    agora: AGORA,
     idioma: "pt-BR",
     destinos: DESTINOS,
     ...over,
@@ -136,33 +129,34 @@ describe("novidades — a janela de versões", () => {
 });
 
 describe("novidades — quem nunca abriu o modal", () => {
-  it("vê só a release mais nova, não o acumulado", () => {
+  it("vê só a release da versão instalada, não o acumulado", () => {
     const r = selecionar({ vistaAte: null, arquivo: arquivo(release("1.5.0"), release("1.4.0")) });
     expect(versoes(r)).toEqual(["Novidade da 1.5.0 em /app/inbox"]);
   });
 
-  it("e só se ela tiver até 14 dias", () => {
-    const dias = (n: number) =>
-      new Date(AGORA.getTime() - n * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-    expect(DIAS_DE_QUEM_NUNCA_VIU).toBe(14);
-    const com = (n: number) =>
-      selecionar({ vistaAte: null, arquivo: arquivo(release("1.5.0", dias(n))) });
-    expect(com(13)).not.toBeNull();
-    expect(com(14)).not.toBeNull();
-    expect(com(15)).toBeNull();
-    expect(com(60)).toBeNull();
+  it("de qualquer idade: a data da release não entra na conta", () => {
+    for (const data of ["2026-12-19", "2026-06-01", "2024-01-01"]) {
+      const r = selecionar({ vistaAte: null, arquivo: arquivo(release("1.5.0", data)) });
+      expect(versoes(r)).toEqual(["Novidade da 1.5.0 em /app/inbox"]);
+    }
   });
 
-  it("a mais nova velha não é trocada por outra mais antiga e mais fresca", () => {
-    // 1.5.0 (a mais nova) tem 30 dias; a 1.4.0 teria 2 — mas é a mais nova que vale.
+  it("instalação atrasada: a instalada é a 1.4.0, a 1.5.0 do arquivo não aparece", () => {
     const r = selecionar({
       vistaAte: null,
-      arquivo: arquivo(release("1.5.0", "2026-11-20"), release("1.4.0", "2026-12-18")),
+      versaoInstalada: "1.4.0",
+      arquivo: arquivo(release("1.5.0"), release("1.4.0")),
     });
-    expect(r).toBeNull();
+    expect(versoes(r)).toEqual(["Novidade da 1.4.0 em /app/inbox"]);
   });
 
-  it("sem release instalada na janela, nada", () => {
+  it("se a versão instalada não tem novidades, nada, mesmo havendo uma anterior", () => {
+    expect(
+      selecionar({ vistaAte: null, versaoInstalada: "1.5.0", arquivo: arquivo(release("1.4.0")) }),
+    ).toBeNull();
+  });
+
+  it("sem release da versão instalada no arquivo, nada", () => {
     expect(
       selecionar({ vistaAte: null, versaoInstalada: "1.0.0", arquivo: arquivo(release("1.5.0")) }),
     ).toBeNull();

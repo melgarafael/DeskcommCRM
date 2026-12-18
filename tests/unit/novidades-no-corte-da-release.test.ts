@@ -83,9 +83,9 @@ describe("as novidades chegam à imagem junto com o CHANGELOG", () => {
     expect(nomeDoProduto).toBe("Deskcomm");
   });
 
-  // O arquivo versionado hoje está vazio, então um teste que só o percorre passa
-  // sem exercitar nada. Este vale a partir do primeiro corte que o preencher: a
-  // `tela` de cada item precisa estar no menu, ou o link do modal é um beco.
+  // Não amarramos o histórico inteiro de `novidades.json` ao menu: renomear uma rota
+  // futura não pode quebrar o PR sem explicação, e em runtime o filtro de destinos
+  // já esconde o item órfão. Aqui só se prova que a conferência funciona.
   /** As telas de itens que o menu não tem, com a versão da release de cada uma. */
   const telasForaDoCatalogo = (arquivo: ReturnType<typeof lerArquivoDeNovidades>): string[] => {
     const telas = new Set<string>(NAV_CATALOG.map((d) => d.href));
@@ -93,11 +93,6 @@ describe("as novidades chegam à imagem junto com o CHANGELOG", () => {
       r.itens.filter((i) => !telas.has(i.tela)).map((i) => `${r.versao}: ${i.tela}`),
     );
   };
-
-  it("toda `tela` de lib/novidades/novidades.json existe no catálogo de navegação", () => {
-    const cru = JSON.parse(fs.readFileSync(path.join(RAIZ, ARQUIVO), "utf8")) as unknown;
-    expect(telasForaDoCatalogo(lerArquivoDeNovidades(cru))).toEqual([]);
-  });
 
   it("a conferência do acervo está viva: pega uma tela fora do menu num arquivo que não está vazio", () => {
     const real = NAV_CATALOG[0]!.href;

@@ -103,10 +103,16 @@ export interface ConferenciasDaNovidade {
  */
 const MARCACAO = /[*_`~\[\]<]|^\s*(?:#|>|-\s|\+\s)/;
 
-function validarFraseDaNovidade(chave: string, valor: string, nomeDoProduto: string | undefined): void {
+function validarFraseDaNovidade(
+  chave: string,
+  valor: string,
+  nomeDoProduto: string | undefined,
+): void {
   const n = [...valor].length;
   if (n < MINIMO_DO_TEXTO || n > MAXIMO_DO_TEXTO) {
-    throw new FragmentoInvalido(`\`${chave}\` tem ${n} caracteres: o modal aceita de ${MINIMO_DO_TEXTO} a ${MAXIMO_DO_TEXTO}`);
+    throw new FragmentoInvalido(
+      `\`${chave}\` tem ${n} caracteres: o modal aceita de ${MINIMO_DO_TEXTO} a ${MAXIMO_DO_TEXTO}`,
+    );
   }
   const marcacao = MARCACAO.exec(valor);
   if (marcacao) {
@@ -116,7 +122,9 @@ function validarFraseDaNovidade(chave: string, valor: string, nomeDoProduto: str
     );
   }
   if (nomeDoProduto && valor.toLowerCase().includes(nomeDoProduto.toLowerCase())) {
-    throw new FragmentoInvalido(`\`${chave}\` cita o nome do produto: a instalação pode ter outra marca`);
+    throw new FragmentoInvalido(
+      `\`${chave}\` cita o nome do produto: a instalação pode ter outra marca`,
+    );
   }
 }
 
@@ -147,15 +155,24 @@ function lerNovidade(
   const tela = campos.tela?.trim() ?? "";
 
   if (!pt && !tela) {
-    if (es || en) throw new FragmentoInvalido("`novidade_es` e `novidade_en` não existem sem `novidade`");
+    if (es || en)
+      throw new FragmentoInvalido("`novidade_es` e `novidade_en` não existem sem `novidade`");
     // Chave presente e vazia (`novidade:`) também é erro de quem esqueceu o valor.
-    if ("novidade" in campos || "tela" in campos) {
-      throw new FragmentoInvalido("`novidade` e `tela` vazios: preencha os dois ou tire os dois");
+    const vazios = (["novidade", "tela"] as const).filter((k) => k in campos);
+    if (vazios.length === 2) {
+      throw new FragmentoInvalido("`novidade` e `tela` vazios: preencha os dois ou remova os dois");
+    }
+    if (vazios.length === 1) {
+      throw new FragmentoInvalido(`\`${vazios[0]}\` vazio: preencha o campo ou remova-o`);
     }
     return null;
   }
-  if (!pt) throw new FragmentoInvalido("`tela` sem `novidade`: o link precisa da frase que o explica");
-  if (!tela) throw new FragmentoInvalido("`novidade` sem `tela`: informe a tela onde a mudança está, para o link funcionar");
+  if (!pt)
+    throw new FragmentoInvalido("`tela` sem `novidade`: o link precisa da frase que o explica");
+  if (!tela)
+    throw new FragmentoInvalido(
+      "`novidade` sem `tela`: informe a tela onde a mudança está, para o link funcionar",
+    );
 
   validarFraseDaNovidade("novidade", pt, nomeDoProduto);
   if (es) validarFraseDaNovidade("novidade_es", es, nomeDoProduto);
@@ -165,7 +182,9 @@ function lerNovidade(
   }
   // Só sai quando o catálogo foi entregue e conferido (veja `ConferenciasDaNovidade`).
   if (telasConhecidas && !telasConhecidas.has(tela)) {
-    throw new FragmentoInvalido(`\`tela: ${tela}\` não está no catálogo de navegação (lib/navigation/catalogo.ts)`);
+    throw new FragmentoInvalido(
+      `\`tela: ${tela}\` não está no catálogo de navegação (lib/navigation/catalogo.ts)`,
+    );
   }
   return { pt, es: es || null, en: en || null, tela };
 }
@@ -183,9 +202,15 @@ function lerNovidade(
  *   aparece crua na tela.
  */
 const PROIBIDO: ReadonlyArray<{ re: RegExp; porque: string }> = [
-  { re: /^#/, porque: "heading no corpo corta a seção na tela (VERSION_HEADING / findAttentionRange)" },
+  {
+    re: /^#/,
+    porque: "heading no corpo corta a seção na tela (VERSION_HEADING / findAttentionRange)",
+  },
   { re: /⚠/, porque: "o heading de atenção é do gerador; um segundo aqui desloca o bloco" },
-  { re: /^\s*\[[^\]]+\]:\s+https?:\/\//, porque: "referência de link fora do fim do arquivo aparece crua na tela" },
+  {
+    re: /^\s*\[[^\]]+\]:\s+https?:\/\//,
+    porque: "referência de link fora do fim do arquivo aparece crua na tela",
+  },
 ];
 
 /** Campos cujo valor é uma palavra de uma lista: só neles ` #` inicia comentário. */
@@ -193,7 +218,7 @@ const VOCABULARIO_FECHADO = new Set(["impacto", "secao"]);
 
 /** `**` precisa fechar na MESMA linha: a regex do renderizador é single-line. */
 function negritoAberto(linha: string): boolean {
-  return ((linha.match(/\*\*/g)?.length ?? 0) % 2) !== 0;
+  return (linha.match(/\*\*/g)?.length ?? 0) % 2 !== 0;
 }
 
 export class FragmentoInvalido extends Error {}
@@ -214,7 +239,8 @@ function separarFrontmatter(texto: string): { campos: Record<string, string>; co
     if (sep === -1) throw new FragmentoInvalido(`linha de frontmatter sem \`:\` → ${linha.trim()}`);
     const chave = linha.slice(0, sep).trim();
     // A segunda ocorrência venceria a primeira em silêncio: reprova.
-    if (Object.hasOwn(campos, chave)) throw new FragmentoInvalido(`chave duplicada \`${chave}\` no frontmatter`);
+    if (Object.hasOwn(campos, chave))
+      throw new FragmentoInvalido(`chave duplicada \`${chave}\` no frontmatter`);
     // Comentário à direita só existe em campo de vocabulário FECHADO. Em
     // `titulo`, que é texto livre, ` #` é conteúdo: metade dos títulos deste
     // repo cita uma issue (`conserta o #351`), e comer isso silenciosamente
@@ -234,7 +260,13 @@ function separarFrontmatter(texto: string): { campos: Record<string, string>; co
     const aspas = /^(["'])([\s\S]*)\1$/.exec(valor);
     campos[chave] = aspas ? aspas[2]! : valor;
   }
-  return { campos, corpo: linhas.slice(fim + 1).join("\n").trim() };
+  return {
+    campos,
+    corpo: linhas
+      .slice(fim + 1)
+      .join("\n")
+      .trim(),
+  };
 }
 
 /** O bloco de aviso é opcional e marcado por `## Requer atenção` no fragmento. */
@@ -264,7 +296,8 @@ export function parseFragmento(
 
   for (const [n, linha] of [...linhasCorpo, ...linhasAtencao].entries()) {
     for (const { re, porque } of PROIBIDO) {
-      if (re.test(linha)) throw new FragmentoInvalido(`linha ${n + 1}: ${porque} → ${linha.trim()}`);
+      if (re.test(linha))
+        throw new FragmentoInvalido(`linha ${n + 1}: ${porque} → ${linha.trim()}`);
     }
     if (negritoAberto(linha)) {
       throw new FragmentoInvalido(

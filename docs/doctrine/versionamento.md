@@ -209,8 +209,10 @@ No corte, `scripts/cortar-release.ts` grava as frases em `lib/novidades/novidade
 (formato 1: mais recente primeiro, no máximo 20 releases, sem versão repetida), no MESMO commit
 do CHANGELOG, e o `release.yml` o inclui no `git add`. O app lê a versão em execução de
 `APP_VERSION` e mostra, uma vez a cada pessoa, o modal "Novidades" com as releases entre a última
-que ela viu e a instalada (`lib/novidades/selecionar.ts`). Quem nunca viu o modal recebe só a
-release mais nova, e só se tiver até 14 dias. Cada item aparece só se a tela está no menu da
+que ela viu e a instalada (`lib/novidades/selecionar.ts`). Quem nunca viu o modal (primeiro acesso,
+navegador novo) recebe só a release cuja versão é igual à instalada, se ela existir no arquivo,
+sem limite de dias: instalações próprias atualizam com semanas de atraso. Se a versão instalada
+não tem novidades, nada aparece. Cada item aparece só se a tela estiver no menu da
 pessoa, o mesmo filtro da Ajuda.
 
 **Custo novo no PR de release:** como `lib/novidades/novidades.json` entra na imagem, o PR de

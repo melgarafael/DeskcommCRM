@@ -63,17 +63,17 @@ const nuncaMuda = (): (() => void) => () => {};
 type Carga =
   | { estado: "pendente" }
   | { estado: "sem-armazenamento" }
-  | { estado: "pronta"; vista: string | null; agora: Date };
+  | { estado: "pronta"; vista: string | null };
 
 /** Snapshot do servidor (e da hidratação): o navegador ainda não foi consultado. */
 const PENDENTE: Carga = { estado: "pendente" };
 const SEM_ARMAZENAMENTO: Carga = { estado: "sem-armazenamento" };
 
 /**
- * O "já vi" e o relógio, memoizados: a decisão é UMA por carga. Refazer a conta
+ * O "já vi", memoizado: a decisão é UMA por carga. Refazer a conta
  * depois seria um defeito: o "já vi" gravado ao abrir faria a segunda leitura
- * devolver nada, e o modal sumiria da frente de quem está lendo. O que muda
- * depois (o idioma, o menu) vale na próxima carga.
+ * devolver nada, e o modal sumiria da frente de quem está lendo. Só o "já vi"
+ * é fixo: a seleção reage na hora ao idioma e ao menu (`useMemo` abaixo).
  *
  * `habilitada` é falsa em sessão de suporte e diante do cadastro de MFA: nesses
  * casos o armazenamento nem é tocado.
@@ -104,7 +104,7 @@ class CargaDaPagina {
       // só de teste, sem tocar o "já vi" guardado.
       window.localStorage.setItem(CHAVE_DO_TESTE_DE_GRAVACAO, "1");
       window.localStorage.removeItem(CHAVE_DO_TESTE_DE_GRAVACAO);
-      return { estado: "pronta", vista, agora: new Date() };
+      return { estado: "pronta", vista };
     } catch {
       return SEM_ARMAZENAMENTO;
     }
@@ -116,7 +116,7 @@ class CargaDaPagina {
 }
 
 /**
- * Registro no escopo do módulo: recarregar o documento zera o módulo, então o
+ * Registro no escopo do módulo: no navegador, recarregar o documento zera o módulo, então o
  * registro dura exatamente uma carga de página, que é a vida da decisão. Quem
  * obtém um store só cria e guarda o objeto (nada do navegador é lido aqui); as
  * leituras ficam em `getSnapshot` e `subscribe`, que rodam só no cliente.
@@ -124,6 +124,9 @@ class CargaDaPagina {
 const cargasPorPessoa = new Map<string, CargaDaPagina>();
 
 function cargaDaPagina(userId: string, habilitada: boolean): CargaDaPagina {
+  // No servidor (SSR) nada é guardado: um store novo por chamada não acumula
+  // entradas no processo Node, que vive muito além de uma carga de página.
+  if (typeof window === "undefined") return new CargaDaPagina(userId, habilitada);
   let carga = cargasPorPessoa.get(userId);
   if (!carga) {
     // `habilitada` vale como estava na primeira renderização: a decisão é uma por carga.
@@ -242,7 +245,7 @@ const cliqueSemModificador = (e: React.MouseEvent): boolean =>
  *    cadastrado" no meio do fluxo — sem a trava o modal abriria por cima da
  *    tela de códigos de recuperação.
  *
- * Sem `setState` em efeito: o "já vi" e o relógio vêm de um store externo
+ * Sem `setState` em efeito: o "já vi" vem de um store externo
  * memoizado por carga, a seleção é um `useMemo`, a espera é outro store, e o
  * único efeito só grava o "já vi". `fechou` muda só por ação da pessoa e fica
  * guardado no store da carga, para um remonte não reabrir o aviso.
@@ -264,7 +267,10 @@ export function NovidadesModal({
   const idioma = useIdioma();
   const { user, activeOrg } = useAuth();
   const [mfaPendente] = useState(() => cadastroDeMfaPendente);
-  const carga = cargaDaPagina(user.id, !cadastroDeMfaPendente && !user.support);
+  const carga = cargaDaPagina(
+    user.id,
+    !cadastroDeMfaPendente && !user.support && arquivo.releases.length > 0,
+  );
   // O fechamento vale pela carga inteira (fica no store do módulo): remontar o
   // componente sem recarregar o documento não devolve o aviso.
   const [fechou, setFechou] = useState(carga.foiFechada);
@@ -299,7 +305,6 @@ export function NovidadesModal({
       arquivo,
       versaoInstalada,
       vistaAte: leitura.vista,
-      agora: leitura.agora,
       idioma,
       destinos,
     });
