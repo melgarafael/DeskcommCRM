@@ -81,7 +81,7 @@ jobs:
           git config user.name  'deskcomm-release[bot]'
           git config user.email '${{ steps.token.outputs.app-slug }}[bot]@users.noreply.github.com'
           git checkout -b "release/${VERSAO}"
-          git add CHANGELOG.md .changes
+          git add CHANGELOG.md .changes lib/novidades/novidades.json
           git commit -m "release(${VERSAO}): a versão montada a partir dos fragmentos declarados"
           git push origin "release/${VERSAO}"
           {

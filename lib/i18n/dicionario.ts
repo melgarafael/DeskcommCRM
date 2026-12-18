@@ -25969,6 +25969,10 @@ export const DICIONARIO: Traducoes = {
   "O agente só responde dentro da janela de resposta do número. Ela herda a janela de disparo (7h às 22h); para atender à noite ou no fim de semana, ajuste Conexões → Janela de resposta (horário local) para 0 e 24.": {
     es: "El agente solo responde dentro de la ventana de respuesta del número. Esta hereda la ventana de envío (7h a 22h); para atender de noche o el fin de semana, ajusta Conexiones → Ventana de respuesta (horario local) a 0 y 24.",
   },
+  // Novidades da versão: o modal que aparece uma vez depois da atualização.
+  "Novidades": { es: "Novedades" },
+  "O que mudou na versão instalada.": { es: "Lo que cambió en la versión instalada." },
+  "Abrir {tela}": { es: "Abrir {tela}" },
 };
 
 /**
