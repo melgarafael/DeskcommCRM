@@ -1,5 +1,6 @@
 "use client";
 
+import { CheckboxField } from "@/components/ui/checkbox";
 import { useT } from "@/hooks/i18n/useT";
 import { useTaxasDasEtapas } from "@/hooks/pipelines/useWinRates";
 import Link from "next/link";
@@ -1472,25 +1473,21 @@ function PipelineEditor({
             "Sem motivos cadastrados o motivo de ganho é texto livre. Com a lista, só o que está nela é aceito.",
           )}
         </p>
-        <label className="flex items-center gap-2 text-xs">
-          <input
-            type="checkbox"
-            checked={wonRequired}
-            onChange={(e) => setWonRequired(e.target.checked)}
-          />
-          {t("Exigir motivo de ganho ao fechar como ganho")}
-        </label>
+        <CheckboxField
+          className="text-xs"
+          checked={wonRequired}
+          onChange={(e) => setWonRequired(e.target.checked)}
+          label={t("Exigir motivo de ganho ao fechar como ganho")}
+        />
       </div>
 
       <div className="space-y-1">
-        <label className="flex items-center gap-2 text-xs">
-          <input
-            type="checkbox"
-            checked={retomaComoNovo}
-            onChange={(e) => setRetomaComoNovo(e.target.checked)}
-          />
-          {t("Negócio encerrado que volta abre um negócio novo")}
-        </label>
+        <CheckboxField
+          className="text-xs"
+          checked={retomaComoNovo}
+          onChange={(e) => setRetomaComoNovo(e.target.checked)}
+          label={t("Negócio encerrado que volta abre um negócio novo")}
+        />
         <p className="text-xs text-muted-foreground">
           {t(
             "Desligado, arrastar um negócio perdido ou ganho para uma etapa aberta reabre o mesmo negócio. Ligado, o encerrado fica como está e o quadro oferece criar uma nova tentativa com o mesmo contato.",
@@ -1518,14 +1515,12 @@ function PipelineEditor({
           funil sobre "encerrado que volta", e as duas não podem valer juntas. */}
       {(pipeline.is_default === true || pipeline.is_client_pipeline === true) && (
         <div className="space-y-1">
-          <label className="flex items-center gap-2 text-xs">
-            <input
-              type="checkbox"
-              checked={reabrePerdido}
-              onChange={(e) => setReabrePerdido(e.target.checked)}
-            />
-            {t("Reabrir o negócio perdido quando o contato volta a escrever")}
-          </label>
+          <CheckboxField
+            className="text-xs"
+            checked={reabrePerdido}
+            onChange={(e) => setReabrePerdido(e.target.checked)}
+            label={t("Reabrir o negócio perdido quando o contato volta a escrever")}
+          />
           <label className="flex flex-wrap items-center gap-2 text-xs">
             {t("Reabrir o negócio perdido há menos de")}
             <Input
@@ -1675,14 +1670,12 @@ function PipelineEditor({
           está, e o consumidor também confere o módulo. */}
       {comandaDisponivel && (
         <div className="space-y-1">
-          <label className="flex items-center gap-2 text-xs">
-            <input
-              type="checkbox"
-              checked={comandaNoGanho}
-              onChange={(e) => setComandaNoGanho(e.target.checked)}
-            />
-            {t("Abrir comanda ao ganhar um negócio neste funil")}
-          </label>
+          <CheckboxField
+            className="text-xs"
+            checked={comandaNoGanho}
+            onChange={(e) => setComandaNoGanho(e.target.checked)}
+            label={t("Abrir comanda ao ganhar um negócio neste funil")}
+          />
           <p className="text-xs text-muted-foreground">
             {t(
               "Desligado, ganhar não mexe no financeiro: loja com checkout, infoproduto e imobiliária não vivem de conta a receber. Ligado, o arrasto para a etapa de ganho e o botão Ganhar abrem uma comanda com o valor e o contato do negócio.",

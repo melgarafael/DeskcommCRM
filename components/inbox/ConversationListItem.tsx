@@ -569,7 +569,8 @@ export function ConversationListItem({
               className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-accent-soft px-1 text-[10px] font-medium tabular-nums text-accent"
               aria-label={`${t("Posição")} ${queuePosition} ${t("na fila")}`}
             >
-              {queuePosition}º
+              {queuePosition}
+              {localeDaData?.code === "fr" ? (queuePosition === 1 ? "er" : "e") : "º"}
             </span>
             <span className="text-[11px] text-text-muted">
               {waitingLabel(conversation, t, localeDaData)}

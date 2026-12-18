@@ -301,7 +301,7 @@ function casasDaMoeda(moeda: string): number {
  */
 const separadoresPorMoeda = new Map<string, { decimal: string; grupo: string }>();
 
-function separadoresDaMoeda(moeda: string): { decimal: string; grupo: string } {
+export function separadoresDaMoeda(moeda: string): { decimal: string; grupo: string } {
   const cacheado = separadoresPorMoeda.get(moeda);
   if (cacheado) return cacheado;
 

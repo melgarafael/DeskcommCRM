@@ -17,6 +17,7 @@
  * (CPF pelo hash, e-mail por `lower(trim(...))`, telefone pela forma canônica)
  * na MESMA organização estoura; em outra organização, passa.
  */
+import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { canonicalPhoneBR } from "@/lib/channels/phone-variants";
@@ -59,6 +60,8 @@ interface OpcoesFake {
   falhaDoInsert?: { code: string; message: string } | null;
   /** Erro cru do UPDATE do PATCH, no lugar do simulador dos índices. */
   falhaDoUpdate?: { code: string; message: string } | null;
+  /** `organizations.country`; ausente = sem país declarado (o Brasil). */
+  pais?: string;
 }
 
 type Filtro = [string, unknown];
@@ -81,6 +84,8 @@ interface Cadeia {
 const buscas: Array<{ quem: Quem; filtros: Filtro[] }> = [];
 const inserts: Array<Record<string, unknown>> = [];
 const updates: Array<Record<string, unknown>> = [];
+/** O texto que cada chamada à RPC `encrypt_cpf` recebeu — é o que a ficha lê de volta. */
+const cifrados: unknown[] = [];
 
 /** Cadeia de qualquer tabela que não seja `contacts`: responde vazio. */
 function cadeiaQualquer(tabela: string): Cadeia {
@@ -234,16 +239,24 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => doServidor }))
 
 function clienteFalso(opts: OpcoesFake = {}): unknown {
   const cliente = (quem: Quem) => ({
-    from: (tabela: string) =>
-      tabela === "contacts" ? cadeiaDeContatos(opts, quem) : cadeiaQualquer(tabela),
+    from: (tabela: string) => {
+      if (tabela === "contacts") return cadeiaDeContatos(opts, quem);
+      const cadeia = cadeiaQualquer(tabela);
+      if (tabela === "organizations" && opts.pais) {
+        cadeia.maybeSingle = async () => ({ data: { country: opts.pais }, error: null });
+      }
+      return cadeia;
+    },
     // `encrypt_cpf` devolve um ciphertext para o par cpf_hash/cpf_encrypted
     // existir (#2522); os demais RPCs (emit_event) só precisam não falhar.
-    rpc: (nome: string) => ({
-      then: (r: (v: unknown) => unknown) =>
-        r({
+    rpc: (nome: string, args?: Record<string, unknown>) => ({
+      then: (r: (v: unknown) => unknown) => {
+        if (nome === "encrypt_cpf") cifrados.push(args?.p_plaintext);
+        return r({
           data: nome === "encrypt_cpf" ? new Uint8Array([1, 2, 3]) : null,
           error: null,
-        }),
+        });
+      },
     }),
   });
   doServidor = cliente("servidor");
@@ -282,6 +295,50 @@ beforeEach(() => {
   buscas.length = 0;
   inserts.length = 0;
   updates.length = 0;
+  cifrados.length = 0;
+});
+
+describe("#5285 — o documento segue o PERFIL DO PAÍS da organização ao gravar", () => {
+  // Prova pela tela (lote J): com "Outro país", `BI 003525392LA042` era gravado
+  // como `003525392042`. O handler é o ponto de create e patch da REST, do MCP,
+  // do cartão do negócio, da prospecção e do B2B.
+  const DOC = "BI 003525392LA042";
+  const HASH_DOC = createHash("sha256").update("BI003525392LA042").digest("hex");
+
+  it("Outro país: o POST cifra o documento como digitado, com as letras", async () => {
+    await criar(clienteFalso({ pais: "XX" }), { name: "Ana", cpf: `  ${DOC} ` });
+    expect(cifrados).toEqual([DOC]);
+    expect(inserts[0]?.cpf_hash).toBe(HASH_DOC);
+    expect(inserts[0]?.cpf_hash).not.toBe(hashCpf(DOC));
+  });
+
+  it("Outro país: o PATCH cifra o documento como digitado", async () => {
+    await editar(
+      clienteFalso({ pais: "XX", contatos: [{ id: EXISTENTE, organization_id: ORG }] }),
+      { cpf: DOC },
+    );
+    expect(cifrados).toEqual([DOC]);
+    expect(updates[0]?.cpf_hash).toBe(HASH_DOC);
+  });
+
+  it("Outro país: o mesmo documento redigitado com outro espaçamento e caixa vira 409", async () => {
+    const erro = await erroDe(
+      criar(
+        clienteFalso({
+          pais: "XX",
+          contatos: [{ id: EXISTENTE, organization_id: ORG, cpf_hash: HASH_DOC }],
+        }),
+        { name: "Ana", cpf: "bi 003525392-la042" },
+      ),
+    );
+    expect(erro).toMatchObject({ status: 409, code: "contact_exists", details: { contact_id: EXISTENTE } });
+  });
+
+  it("CONTROLE — o Brasil continua guardando só os dígitos, com o hash de sempre", async () => {
+    await criar(clienteFalso(), { name: "Ana", cpf: "123.456.789-09" });
+    expect(cifrados).toEqual(["12345678909"]);
+    expect(inserts[0]?.cpf_hash).toBe(hashCpf("12345678909"));
+  });
 });
 
 describe("#3084 — POST com CPF repetido vira 409 contact_exists", () => {
