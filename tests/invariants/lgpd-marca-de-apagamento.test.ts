@@ -238,3 +238,105 @@ describe("a marca cobre todos os telefones da ficha (migration 9241)", () => {
     expect(marcasDe(ORG_C)).toBe("5");
   });
 });
+
+describe("a marca cobre o e-mail, o telefone sem DDI e responde desde quando (migration 9762)", () => {
+  const ORG_E = "0741a000-0000-4000-8000-00000000000e";
+  const ORG_F = "0741a000-0000-4000-8000-00000000000f";
+  const COM_EMAIL = "0741a000-2222-4000-8000-000000000008";
+  const MESMO_EMAIL_EM_F = "0741a000-2222-4000-8000-000000000009";
+
+  function desde(org: string, referencia: string, telefone: string | null, email: string | null): string {
+    const t = telefone === null ? "null" : `'${telefone}'`;
+    const e = email === null ? "null" : `'${email}'`;
+    return sql(`select public.fn_lgpd_titular_apagado_desde('${org}', ${referencia}, ${t}, ${e});`);
+  }
+
+  beforeAll(() => {
+    sql(`
+      insert into public.organizations (id, slug, legal_name, display_name) values
+        ('${ORG_E}', 'marca-apagamento-e', 'Marca E', 'Marca E'),
+        ('${ORG_F}', 'marca-apagamento-f', 'Marca F', 'Marca F')
+        on conflict (id) do nothing;
+      insert into public.contacts (id, organization_id, name, phone_number, email) values
+        ('${COM_EMAIL}', '${ORG_E}', 'Bia Email', '+5511955443322', 'Bia.Email@Exemplo.com'),
+        ('${MESMO_EMAIL_EM_F}', '${ORG_F}', 'Bia em F', null, 'bia.email@exemplo.com')
+        on conflict (id) do nothing;
+    `);
+    sql(`select public.fn_lgpd_cascade_redact_contact('${ORG_E}', '${COM_EMAIL}', gen_random_uuid());`);
+  });
+
+  it("uma marca pelo telefone e uma pelo e-mail, sem nenhum dos dois em claro", () => {
+    expect(marcasDe(ORG_E)).toBe("2");
+    expect(
+      sql(`
+        select count(marca_email) = 1 and count(marca_telefone) = 1
+           and bool_and(position(convert_to('bia.email', 'UTF8') in coalesce(marca_email, ''::bytea)) = 0)
+          from public.lgpd_marcas_de_apagamento where organization_id = '${ORG_E}';
+      `),
+    ).toBe("t");
+  });
+
+  it("o e-mail casa sem caixa e sem espaço; outro e-mail e outra empresa não", () => {
+    expect(desde(ORG_E, "null", null, "  BIA.EMAIL@exemplo.com ")).toBe("t");
+    expect(desde(ORG_E, "null", null, "bia.email2@exemplo.com")).toBe("f");
+    expect(desde(ORG_F, "null", null, "bia.email@exemplo.com")).toBe("f");
+  });
+
+  it("o telefone sem DDI (o ddd+number da Yampi) casa, com ou sem máscara", () => {
+    expect(desde(ORG_E, "null", "11955443322", null)).toBe("t");
+    expect(desde(ORG_E, "null", "(11) 95544-3322", null)).toBe("t");
+    expect(desde(ORG_E, "null", "+5511955443322", null)).toBe("t");
+    expect(desde(ORG_E, "null", "11955443323", null)).toBe("f");
+  });
+
+  it("a data da marca é o fim do dia em UTC, e a pergunta compara com >=", () => {
+    expect(
+      sql(`
+        select bool_and(created_at = date_trunc('day', now(), 'UTC') + interval '1 day')
+          from public.lgpd_marcas_de_apagamento where organization_id = '${ORG_E}';
+      `),
+    ).toBe("t");
+    // Aviso de antes, do próprio dia (falha fechada) e do fim exato do dia: anterior.
+    expect(desde(ORG_E, "now() - interval '30 days'", "11955443322", null)).toBe("t");
+    expect(desde(ORG_E, "now() + interval '1 minute'", null, "bia.email@exemplo.com")).toBe("t");
+    expect(desde(ORG_E, "date_trunc('day', now(), 'UTC') + interval '1 day'", "11955443322", null)).toBe("t");
+    // Aviso do dia seguinte: compra nova.
+    expect(desde(ORG_E, "date_trunc('day', now(), 'UTC') + interval '1 day 1 second'", "11955443322", null)).toBe("f");
+  });
+
+  it("a anonimização trava a organização ANTES de alterar a ficha", () => {
+    expect(
+      sql(`
+        select tgtype & 2 = 2 from pg_trigger
+         where tgname = 'trg_lgpd_trava_marca_de_apagamento' and tgrelid = 'public.contacts'::regclass;
+      `),
+    ).toBe("t");
+  });
+
+  it("as funções novas são só do servidor: nem anon nem authenticated as executam", () => {
+    const funcoes = [
+      "public.fn_lgpd_titular_apagado_desde(uuid,timestamptz,text,text)",
+      "public.fn_lgpd_criar_contato_fora_da_marca(uuid,timestamptz,text,text,text,text,jsonb)",
+      "public.fn_yampi_gravar_pedido(uuid,text,timestamptz,text,text,uuid,jsonb,jsonb)",
+      "public.fn_lgpd_telefone_da_marca(text)",
+      "public.fn_lgpd_chave_da_marca(uuid)",
+    ];
+    for (const f of funcoes) {
+      expect(
+        sql(`
+          select not has_function_privilege('anon', '${f}', 'EXECUTE')
+             and not has_function_privilege('authenticated', '${f}', 'EXECUTE')
+             and has_function_privilege('service_role', '${f}', 'EXECUTE');
+        `),
+      ).toBe("t");
+    }
+    for (const f of ["public.fn_lgpd_trava_marca_de_apagamento()", "public.fn_lgpd_guardar_marca_de_apagamento()"]) {
+      expect(
+        sql(`
+          select not has_function_privilege('anon', '${f}', 'EXECUTE')
+             and not has_function_privilege('authenticated', '${f}', 'EXECUTE');
+        `),
+      ).toBe("t");
+    }
+  });
+});
