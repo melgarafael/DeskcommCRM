@@ -40,6 +40,7 @@
  * três casos que continuam verdes nas duas sabotagens são os de anti-vacuidade
  * — sem eles, uma ação que nunca enviasse nada satisfaria o arquivo inteiro.
  */
+import { CHANNEL_PROVIDER_META, CHANNEL_PROVIDER_SOCIAL } from "@/lib/channels/capabilities";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ActionCtx, ActionResultDetail } from "@/lib/automation/types";
@@ -108,7 +109,13 @@ function canalEmTeste(numeros: string[]): Record<string, unknown> {
  * Dublê do cliente admin. Registra toda ida ao banco para o teste poder afirmar
  * o que NÃO foi escrito — que é o que a guarda promete.
  */
-function bancoFalso(canal: { metadata?: unknown; existe?: boolean; erro?: string; origemObsoleta?: boolean }) {
+function bancoFalso(canal: {
+  metadata?: unknown;
+  existe?: boolean;
+  erro?: string;
+  origemObsoleta?: boolean;
+  provider?: string;
+}) {
   const idas: EscritaNoBanco[] = [];
   const from = (tabela: string) => {
     let operacao: "select" | "update" = "select";
@@ -126,7 +133,10 @@ function bancoFalso(canal: { metadata?: unknown; existe?: boolean; erro?: string
       if (tabela === "organizations") return { data: { settings: {} }, error: null };
       if (tabela !== "channel_sessions") return { data: { id: "contato-1" }, error: null };
       if (canal.erro) return { data: null, error: { message: canal.erro } };
-      return { data: canal.existe === false ? null : { metadata: canal.metadata }, error: null };
+      return {
+        data: canal.existe === false ? null : { metadata: canal.metadata, provider: canal.provider ?? CHANNEL_PROVIDER_META },
+        error: null,
+      };
     };
     encadeavel.single = encadeavel.maybeSingle;
     encadeavel.then = (resolve: (value: unknown) => unknown) => {
@@ -442,5 +452,48 @@ describe("send_ai_message — a recusa do atendimento automatizado e o sempre hu
       expect(mapa.get(motivo)?.trim().length ?? 0, motivo).toBeGreaterThan(20);
       expect(erroTecnicoConhecido(motivo), motivo).toBe(true);
     }
+  });
+});
+
+/**
+ * A guarda por sessão (#6508): contato de rede social sem telefone só passa
+ * quando a sessão configurada é a sessão social (`CHANNEL_PROVIDER_SOCIAL`).
+ */
+describe("send_ai_message — guarda do contato na sessão social (#6508)", () => {
+  const SOCIAL = {
+    id: "contato-1",
+    phone_number: null,
+    social_identity: "instagram:0123456789abcdef01234567:participante-1",
+  };
+  const comSocial = (): Partial<ActionCtx> => ({ context: { contact: SOCIAL } });
+
+  it("contato social sem telefone em sessão social: a mensagem sai", async () => {
+    const { cliente } = bancoFalso({
+      metadata: { ai_gate: "open", ai_test_phone_numbers: [] },
+      provider: CHANNEL_PROVIDER_SOCIAL,
+    });
+
+    const r = await executar(cliente, "", comSocial());
+
+    expect(r.status).toBe("success");
+    expect(gerarAbordagemDeFormulario).toHaveBeenCalledTimes(1);
+    expect(sendMessageHandler).toHaveBeenCalledTimes(1);
+  });
+
+  it("sessão de WhatsApp com contato social sem telefone: no_phone", async () => {
+    const { cliente } = bancoFalso({
+      metadata: { ai_gate: "open", ai_test_phone_numbers: [] },
+      provider: CHANNEL_PROVIDER_META,
+    });
+
+    const r = await executar(cliente, "", comSocial());
+
+    expect(r).toEqual({
+      type: "send_ai_message",
+      status: "skipped",
+      detail: { reason: "no_phone" },
+    });
+    expect(gerarAbordagemDeFormulario).not.toHaveBeenCalled();
+    expect(sendMessageHandler).not.toHaveBeenCalled();
   });
 });

@@ -120,8 +120,15 @@ vi.mock("@/lib/automation/guarda-do-contato", () => {
     ok: true,
     contact: { id: "contato-1", name: "Fulano", phone_number: "+5511999998888" },
   });
-  // As duas portas: a comum e a da mensagem escrita pela IA (`send_ai_message`).
-  return { checarGuardasDeContato: liberado, checarGuardasDeContatoParaIA: liberado };
+  // As duas portas: a comum e a da mensagem escrita pela IA (`send_ai_message`),
+  // com as versões por sessão usadas pelas ações desde o #6508.
+  return {
+    checarGuardasDeContato: liberado,
+    checarGuardasDeContatoParaIA: liberado,
+    checarGuardasDeContatoNaSessao: liberado,
+    checarGuardasDeContatoParaIANaSessao: liberado,
+    checarGuardasDeContatoSemTelefone: liberado,
+  };
 });
 vi.mock("@/lib/ai/elegibilidade/consulta-pre-go-live", () => ({
   decidirPreGoLiveDoCanalViaSupabase: (...args: unknown[]) =>
