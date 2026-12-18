@@ -861,3 +861,34 @@ describe("unirFaixas — a correção na origem, medida sem passar pelo motor", 
     expect(unirFaixas([f(540, 660), f(600, 780), f(760, 900)])).toEqual([f(540, 900)]);
   });
 });
+
+describe("o fim do dia na agenda: 23:59 e 24:00 cobrem até a meia-noite (#6584)", () => {
+  // A MESMA leitura do selo de plantão e do roteamento (`minutoDoFimDaJanela`):
+  // a tela grava "até o fim do dia" como 23:59, porque o campo de horário não
+  // escreve 24:00. Lido como 1439, a consulta de 1h das 23:00 não cabia.
+  for (const fim of ["23:59", "24:00"]) {
+    it(`janela 22:00–${fim}: a consulta de 1h das 23:00 cabe`, () => {
+      const slots = horariosLivres({
+        jornada: { timezone: SP, windows: [{ dow: 1, start: "22:00", end: fim }] },
+        excecoes: [],
+        ocupados: [],
+        tipo: CONSULTA_DE_1H,
+        ...oDiaDe("2026-03-09"),
+        agora: new Date("2026-03-01T12:00:00Z"),
+      });
+      expect(horas(slots)).toEqual(["22:00", "23:00"]);
+    });
+  }
+
+  it("os outros fins seguem exclusivos: 22:00–23:58 não comporta a consulta das 23:00", () => {
+    const slots = horariosLivres({
+      jornada: { timezone: SP, windows: [{ dow: 1, start: "22:00", end: "23:58" }] },
+      excecoes: [],
+      ocupados: [],
+      tipo: CONSULTA_DE_1H,
+      ...oDiaDe("2026-03-09"),
+      agora: new Date("2026-03-01T12:00:00Z"),
+    });
+    expect(horas(slots)).toEqual(["22:00"]);
+  });
+});
