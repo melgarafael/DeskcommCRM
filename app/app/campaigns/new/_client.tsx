@@ -44,6 +44,7 @@ import type { MidiaDaAbordagem } from "@/lib/prospecting/midia-da-abordagem";
 
 import { JanelaDeEnvio, janelaIncompleta } from "../_components/JanelaDeEnvio";
 import { ConteudoDoEmail } from "../_components/ConteudoDoEmail";
+import { EtiquetasDoPublico } from "../_components/EtiquetasDoPublico";
 import {
   ModeloDaCampanha,
   variaveisIncompletas,
@@ -488,20 +489,20 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="com-tags">{t("Com alguma destas etiquetas")}</Label>
-            <Input
+            <EtiquetasDoPublico
               id="com-tags"
               value={comAlgumaTag}
-              onChange={(e) => setComAlgumaTag(e.target.value)}
-              placeholder={t("separe por vírgula")}
+              onChange={setComAlgumaTag}
+              rotulo={t("Com alguma destas etiquetas")}
             />
           </div>
           <div className="space-y-2">
             <Label htmlFor="sem-tags">{t("Sem nenhuma destas etiquetas")}</Label>
-            <Input
+            <EtiquetasDoPublico
               id="sem-tags"
               value={semTags}
-              onChange={(e) => setSemTags(e.target.value)}
-              placeholder={t("separe por vírgula")}
+              onChange={setSemTags}
+              rotulo={t("Sem nenhuma destas etiquetas")}
             />
           </div>
           <div className="space-y-2">

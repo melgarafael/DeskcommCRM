@@ -7,7 +7,7 @@
  * para o operador. Sem este teste o campo viaja do banco até aqui sem ninguém
  * conferir a última ponta — e a prévia volta a cortar calada.
  */
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NovaCampanha } from "./_client";
@@ -53,6 +53,21 @@ vi.mock("@/hooks/campanhas/useDestinoDaCampanha", () => ({
 vi.mock("@/components/contacts/ImportContactsDialog", () => ({
   ImportContactsDialog: () => null,
 }));
+
+const vocabulario = vi.hoisted(() => ({
+  data: ["vip", "cliente ouro", "são paulo"] as string[],
+  isError: false,
+}));
+
+vi.mock("@/hooks/contacts/useContactTagVocabulary", () => ({
+  useContactTagVocabulary: (_orgId: string | null, _busca?: string) => vocabulario,
+}));
+
+function informarEtiqueta(rotulo: string, valor: string) {
+  const campo = screen.getByLabelText(rotulo);
+  fireEvent.change(campo, { target: { value: valor } });
+  fireEvent.keyDown(campo, { key: "Enter" });
+}
 
 const AVISO = /bateu o teto de 20\.000 negócios desta prévia/;
 
@@ -122,7 +137,7 @@ describe("a recusa da rota ao salvar não escapa como rejeição não tratada", 
     fireEvent.change(screen.getByLabelText("Nome da campanha"), { target: { value: "Campanha recusada" } });
     fireEvent.change(screen.getByLabelText("Enviar pelo número"), { target: { value: "num-1" } });
     fireEvent.change(screen.getByLabelText("Texto da mensagem"), { target: { value: "Olá!" } });
-    fireEvent.change(screen.getByLabelText("Com alguma destas etiquetas"), { target: { value: "etiqueta" } });
+    informarEtiqueta("Com alguma destas etiquetas", "etiqueta");
 
     // Com o defeito, o flush da cadeia de promessas aqui solta a rejeição não
     // tratada e derruba esta suíte.
@@ -143,7 +158,7 @@ describe("daily sending hours", () => {
     fireEvent.change(screen.getByLabelText("Nome da campanha"), { target: { value: "Demo" } });
     fireEvent.change(screen.getByLabelText("Enviar pelo número"), { target: { value: "num-1" } });
     fireEvent.change(screen.getByLabelText("Texto da mensagem"), { target: { value: "Hello" } });
-    fireEvent.change(screen.getByLabelText("Com alguma destas etiquetas"), { target: { value: "demo" } });
+    informarEtiqueta("Com alguma destas etiquetas", "demo");
   });
 
   it("requires both hours or neither and preserves midnight", async () => {
@@ -167,6 +182,54 @@ describe("daily sending hours", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Salvar rascunho" })); });
     expect(criarCampanha.mutateAsync).toHaveBeenCalledWith(
       expect.objectContaining({ janela_inicio_hora: null, janela_fim_hora: null }),
+    );
+  });
+});
+
+/**
+ * #6404 — o público por etiqueta escolhe chips do vocabulário da organização em
+ * vez de copiar e colar nomes separados por vírgula. O valor SALVO continua a
+ * lista de nomes; o texto livre que ainda não existe continua aceito.
+ */
+describe("público por etiquetas: seletor de chips nas duas pontas (#6404)", () => {
+  beforeEach(() => {
+    router.push.mockClear();
+    criarCampanha.mutateAsync.mockReset().mockResolvedValue({ id: "draft" });
+    canais.data = [{ id: "num-1", display_name: "Número 1" }];
+  });
+
+  it("os dois campos são seletor com chips e busca, não input livre", () => {
+    render(<NovaCampanha />);
+    expect(screen.queryByPlaceholderText("separe por vírgula")).not.toBeInTheDocument();
+    for (const id of ["com-tags", "sem-tags"]) {
+      const campo = screen.getByTestId(`campo-${id}`);
+      expect(within(campo).getByPlaceholderText("Digite para buscar etiquetas…")).toBeInTheDocument();
+      expect(within(campo).getByTestId("sugestao-sao paulo")).toBeInTheDocument();
+    }
+  });
+
+  it("escolher chip e digitar etiqueta nova salva a mesma lista separada por vírgula", async () => {
+    render(<NovaCampanha />);
+    fireEvent.change(screen.getByLabelText("Nome da campanha"), { target: { value: "Onda 6404" } });
+    fireEvent.change(screen.getByLabelText("Enviar pelo número"), { target: { value: "num-1" } });
+    fireEvent.change(screen.getByLabelText("Texto da mensagem"), { target: { value: "Olá!" } });
+
+    const com = screen.getByTestId("campo-com-tags");
+    fireEvent.click(within(com).getByTestId("sugestao-vip"));
+    expect(within(com).getByText("vip")).toBeInTheDocument();
+
+    informarEtiqueta("Sem nenhuma destas etiquetas", "Cliente Novo");
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Salvar rascunho" }));
+    });
+    expect(criarCampanha.mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        audience_filter: expect.objectContaining({
+          com_alguma_tag: ["vip"],
+          sem_tags: ["cliente novo"],
+        }),
+      }),
     );
   });
 });
