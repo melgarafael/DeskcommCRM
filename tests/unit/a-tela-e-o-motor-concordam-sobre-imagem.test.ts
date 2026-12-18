@@ -53,6 +53,20 @@ describe("a capacidade em vigor é a do motor", () => {
         .toBe(modelCapabilities(p, m).image);
     }
   });
+
+  it("a assinatura do ChatGPT enxerga imagem mesmo com a coluna dizendo que não (#6296)", async () => {
+    expect(
+      enxergaImagem({ provider: "openai-assinatura", modelId: "gpt-5.6-sol", doCatalogo: CATALOGO_ERRADO }),
+    ).toBe(true);
+    const r = await visaoEmVigor({
+      provider: "openai-assinatura",
+      modelId: "gpt-5.6-sol",
+      catalogo: async () => {
+        throw new Error("o provedor direto não pode consultar o catálogo");
+      },
+    });
+    expect(r).toEqual({ enxerga: true, sabemos: true });
+  });
 });
 
 describe("o que o motor NÃO conhece continua vindo do catálogo", () => {
