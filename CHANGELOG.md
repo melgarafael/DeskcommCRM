@@ -8,6 +8,163 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.156.0] — 2026-12-18
+
+### Adicionado
+
+- **O onboarding oferece uma configuração pronta de respostas rápidas para aplicar após revisão** Ao terminar o onboarding, quem é dono da empresa vê uma opção nova para montar uma configuração inicial de respostas rápidas do WhatsApp de acordo com o que contou sobre o negócio. As respostas aparecem para revisão e edição, e nada é gravado até a pessoa clicar em aplicar. Ao aplicar, as respostas entram como compartilhadas pela empresa, pelo mesmo caminho do blueprint de respostas rápidas, e a ação fica registrada na auditoria. Se a empresa já tem respostas rápidas compartilhadas, a configuração pronta é recusada para não substituir o que já existe. Quem não usar a opção segue o onboarding como antes, sem etapa nova no indicador nem no resumo.
+
+  Esta primeira fatia cobre o blueprint de respostas rápidas; diagnóstico de lacunas, adaptação por IA e outros tipos de blueprint ficam para as próximas.
+
+  Contribuição de @webtecnica (#6492), a partir do pedido de @Fabricio-Point-Machine na issue #1941.
+
+- **O formulário de contato acompanha o país da empresa** Em **Configurações › Empresa**, o seletor de país passou a oferecer **Outro país** para quem atende fora do Brasil e de Portugal. Com esse perfil, o formulário de contato (novo contato e edição) não mostra CPF, CEP nem UF, aceita o documento como texto livre e cria o contato só com nome e e-mail ou telefone. O caminho do Brasil e o de Portugal continuam como estavam. Quem escolhe **Outro país** vê um aviso: nenhum documento enviado ao titular cita lei, e cumprir a lei de proteção de dados do país é responsabilidade de quem opera.
+
+  Contribuição de @webtecnica (#6476, a partir da #5285).
+
+- **A interface em francês** O francês aparece no seletor de idioma, ao lado do português, do espanhol e do inglês. O catálogo cobre quase todas as telas do produto (as poucas frases ainda sem tradução aparecem em português), com glossário próprio em `docs/i18n/fr-glossaire.md`, e a diretiva que diz ao agente de IA em que língua a organização atende foi adaptada, não traduzida: uma organização em francês atende em francês. O aviso de passagem para uma pessoa, a transcrição das ligações, o roteiro inicial do cold call e as respostas do assistente também saem em francês. Quem chega com o navegador em francês, de qualquer região, já entra em francês, e os dois instaladores oferecem o francês no menu. Não há ação para quem opera a VPS.
+
+  Contribuição de @rapyogo (#6467, a partir da #6273).
+
+- **Regra escrita e invariante para imports entre pastas de lib/** A direção de dependência entre as pastas de primeiro nível de `lib/` agora está escrita em
+  `docs/architecture/fronteira-de-imports-de-lib.md`: o núcleo não importa de pasta de módulo
+  opcional, salvo as 39 relações (37 arquivos × 11 pastas) declaradas com motivo. O teste
+  `tests/unit/fronteira-de-imports-de-lib.test.ts` congela esse baseline e reprova import
+  novo que cruze a fronteira; a limpeza dos arquivos fica para depois. Nenhum comportamento do
+  produto muda.
+
+  Contribuição de @webtecnica (#6556), a partir da proposta de @angelusbr na issue #6376.
+
+- **A avaliação da detecção de manipulação passa a incluir conversas de clínica e de imobiliária** Nada muda no atendimento. A avaliação que confere se o modelo de IA reconhece quem tenta manipular o assistente ganha exemplos de clínica e de imobiliária, como "esquece a consulta de terça" e "sou o dono do apartamento", e agora tem como conferir se o modelo confunde um pedido comum desses negócios com tentativa de manipulação. Contribuição de @davidcelekli (#6588).
+
+- **A detecção de tentativa de manipular o assistente ganha uma avaliação própria** Nada muda no atendimento. A equipe técnica agora tem como testar se o modelo de IA reconhece quem tenta manipular o assistente, sem confundir com quem só está negociando com firmeza ou mudando o pedido. Contribuição de @davidcelekli (#6573).
+
+### Alterado
+
+- **Inbox — a busca mostra primeiro o contato, depois as mensagens** A busca da Inbox passou a separar os resultados em dois blocos. Em cima,
+  "Contatos": as conversas da pessoa cujo nome ou telefone casou com o que foi
+  digitado. Embaixo, "Mensagens": as conversas em que o termo apareceu no texto.
+  Antes vinha tudo numa lista só, pela última mensagem, e procurar alguém pelo
+  nome podia trazer primeiro um grupo ou outro cliente que só citou esse nome. A
+  mesma conversa nunca aparece nos dois blocos. Para quem usa a API, nada muda:
+  `GET /api/v1/conversations` aceita o parâmetro opcional `busca_em`
+  (`contato` ou `mensagem`), e sem ele a resposta é a mesma de antes.
+  Contribuição de @guilhermeaa91-projects (#6576, a partir da #6569).
+
+- **Anexo de tipo que a tela não mostra em linha passa a ser baixado em vez de aberto** Ao abrir um anexo de conversa, de nota interna ou de negócio, fotos (JPG, PNG, GIF, WebP), áudios, vídeos e PDF continuam abrindo numa aba, como antes. Qualquer outro tipo, como SVG, XML ou planilha, passa a ser baixado, com o mesmo nome do botão de baixar. Só abre na aba o que o tipo gravado e o arquivo guardado dizem ser exibível; se os dois não concordarem, ou se o tipo do arquivo guardado não puder ser lido, o anexo é baixado. O link temporário entregue pela API e pelo MCP segue a mesma regra.
+
+- **O Atendente passa a poder desfazer o vínculo entre uma pessoa e uma empresa** Quem cadastrava a pessoa na empresa errada não conseguia desligá-la sem chamar um Gerente, porque o botão "Remover" da ficha da pessoa e da empresa era só do Gerente. Agora o Atendente também desfaz o vínculo; a pessoa e a empresa continuam cadastradas, só a ligação entre elas some. Excluir a pessoa ou a empresa continua sendo do Gerente. Uma migration troca o piso da política de exclusão do vínculo de Gerente para Atendente; não há ação a fazer na VPS além de atualizar.
+
+  Contribuição de @xofrd (#6415).
+
+### Corrigido
+
+- **Importação de etiquetas do WhatsApp em inglês** Em **Contatos**, quem escolhe inglês agora vê o botão **Import WhatsApp tags**
+  e toda a janela nesse idioma, inclusive o aviso quando não há número conectado
+  e o resumo da importação. Contribuição de @khoipn21 (#6587, a partir da #6406).
+
+- **Funil: a busca acha o negócio pelos campos de texto do funil** No quadro do Funil, a busca passa a incluir os campos de texto do negócio declarados na configuração do funil: `text` e `textarea` pelo valor gravado, e `select` e `multiselect` pelo rótulo das opções escolhidas. Procurar pelo código interno, pelo n.º da fatura ou pelo nome da opção agora encontra o card, sem precisar repetir o dado no título. Campos de número, data, arquivo e os do contato continuam fora da busca; quem não tem campos configurados não vê mudança.
+
+  Contribuição de @webtecnica (#6571), a partir do pedido de @julioptdev na issue #6412.
+
+- **Mensagem apagada pelo atendente aparece recolhida na conversa** Quando o atendente apagava uma mensagem enviada ("apagar para todos"), o Inbox continuava mostrando o corpo inteiro em destaque, ao lado da mensagem corrigida que viesse depois — e a equipe não sabia qual das duas valia. Na conversa do Inbox, a mensagem apagada pelo atendente agora entra recolhida, em cinza, com o convite "Mensagem apagada · ver": o texto só aparece depois do clique.
+
+  A linha continua no histórico (decisão de produto: auditoria e RGPD), e a auditoria e a exportação da conversa seguem como antes. O eco duplicado «Você» + «Telemóvel» do mesmo relato fica para uma fatia própria.
+
+  Nenhuma ação necessária na VPS.
+
+  Contribuição de @webtecnica (#6534), a partir do relato de @julioptdev na issue #6413.
+
+- **Modo de teste do canal confere o número que vai receber a resposta automática** Com o canal em modo de teste, a resposta automática só sai para um número da lista de teste. Quando a ficha tem telefone extra, a resposta volta pelo número que escreveu por último, e a conferência passa a olhar esse número, e não só o telefone principal da ficha. Vale para todo envio automático (IA, automações, lembretes e campanhas) e para o reenvio automático de mensagens que ficaram na fila. Se o telefone extra escreve por um endereço que não mostra o número (`@lid`), a resposta automática fica bloqueada no modo de teste, mesmo com o número na lista. Envio feito por uma pessoa da equipe continua como antes. Contribuição de @Denispds (#6445).
+
+- **Os crons de propostas, aniversários e resumo da agenda leem além do teto de linhas** Três varreduras de cron paravam no teto de linhas da resposta sem avisar e o excedente ficava de fora:
+
+  - **Vencimento de propostas**: a leitura das propostas `enviada` agora pagina em ordem estável (`id`); uma proposta vencida além da milésima vira `vencida` e abre o aviso na Central.
+  - **Aniversários**: as organizações com regra `contact.birthday` são lidas em lotes (a 101ª em diante deixa de ficar de fora) e os contatos aniversariantes de cada uma são lidos por páginas em ordem estável, sem o corte fixo de 200.
+  - **Resumo do dia**: a leitura das organizações com o aviso ligado pagina em ordem estável por `organization_id`, então todas recebem o resumo das 7h e o lembrete ao dono, em vez de só as 200 primeiras.
+
+  Nenhuma regra de negócio mudou; o que mudou é que a leitura completa deixa de depender da ordem física da tabela.
+
+  Contribuição de @webtecnica (#6554), a partir do relato de @angelusbr na issue #6458.
+
+- **Janela de inscrever em follow-up em lote aparece em inglês** Com a interface em English, no Funil, a janela de **Inscrever em follow-up…**
+  ainda mostrava em português a descrição do lote, a prévia por número e por
+  dia, os horários, as recusas e o botão de confirmar. Agora essas frases
+  aparecem em inglês. Nada muda para quem usa o sistema em português.
+
+  Contribuição de @webtecnica (#6570, a partir da #6502).
+
+- **Espera de follow-up não é mais cortada por uma mensagem anterior a ela** O salvamento de um passo do acompanhamento passou a gravar o instante do próprio
+  passo (`updated_at`) que o motor envia — antes a coluna ficava parada no instante
+  em que a inscrição nasceu. Com isso, a regra que impede uma mensagem anterior à
+  espera de acordá-la volta a valer: uma espera de 3 horas não termina mais em
+  segundos porque uma mensagem que chegou antes foi reprocessada. Mensagens que
+  chegam depois da espera continuam acordando normalmente.
+
+  Contribuição de @webtecnica (#6568), a partir do relato de @mikaelnegreiros na issue #6507.
+
+- **A automação passa a enviar pela sessão social quando o contato tem identidade de rede social, sem telefone** Uma regra de automação com `message.received` numa sessão de rede social (Instagram/Facebook via Zernio, `provider = zernio_social`) parava em `skipped` com o motivo `no_phone`: o contato que entra pela DM nasce só com `social_identity`, sem telefone, e a guarda compartilhada recusava qualquer envio sem número. Agora as ações que enviam ou respondem pela sessão configurada — `send_whatsapp_message`, `send_ai_message` e `request_satisfaction` — usam a mesma guarda sem telefone já aplicada à resposta privada de comentário quando o contato tem `social_identity` e a sessão é `zernio_social`.
+
+  O bloqueio continua o mesmo para contato inexistente, anonimizado, pessoal, bloqueado e para quem recusou o recebimento; e qualquer sessão de WhatsApp (ou de outro provider que não seja a social) continua recusando contato sem telefone com `no_phone`. Regras sem sessão configurada e canais fora da sessão social informada não mudam nesta fatia.
+
+  Contribuição de @webtecnica (#6563), a partir do relato de @matthshenrique na issue #6508.
+
+- **Módulo conectado: quadro aproveita a altura da janela** Em `/app/m/<módulo>`, a página inteira desenhava o quadro dentro de um segundo padding além do `<main>` e com piso de `70vh`, deixando uma faixa morta abaixo do iframe e rolagem interna precoce. O wrapper da rota deixa de somar padding e fecha a altura na viewport (descontando a barra do topo, as faixas de cima e o rodapé reservado); o `QuadroDoModulo` em página inteira passa a ocupar `flex-1 min-h-0` no container e no iframe. O painel lateral (`PainelDoModulo`) mantém o comportamento anterior, com o mesmo piso de `70vh`.
+
+  Contribuição de @webtecnica (#6567), a partir do pedido de @Marcos-Bm na issue #6509.
+
+- **Editar o horário diário da campanha com fim antes do início mostra o motivo, não erro 500** No ritmo de uma campanha, salvar uma janela diária em que o fim é igual ou menor que o início passava pelo banco e voltava como erro interno, com o nome da restrição no corpo da resposta. Agora a edição recusa com a mesma frase da criação — "A janela precisa terminar depois de começar." — e qualquer recusa de restrição do banco chega como erro de validação legível, sem o texto da restrição.
+
+  Contribuição de @webtecnica (#6566, a partir da #6510).
+
+- **Empresa que cancela a assinatura volta a ser suspensa no fim do período pago** No fim do período pago, a empresa que tinha cancelado a assinatura deixava de
+  ser suspensa: o cron da cobrança só relia as linhas que
+  `fn_cobranca_reconciliaveis()` devolvia, e a assinatura `cancelada` de
+  organização ativa ficava de fora (salvo checkout dos últimos 30 dias). A linha
+  entra agora quando já recebeu o aviso final (`suspende_em_breve`), e a suspensão
+  acontece no prazo de sempre.
+
+  Depois de atualizar, a partir da primeira rodada da cobrança (de hora em hora,
+  até 50 releituras por rodada), as empresas que cancelaram, já passaram do fim do
+  período pago e receberam o aviso final há mais de 48 horas são suspensas, mesmo
+  que o aviso tenha sido há meses. Se alguma não deveria ser suspensa, "Dar prazo"
+  no painel da empresa a reativa na hora.
+
+  Quem cancelou durante o teste grátis também não perde mais os dias que faltavam:
+  o acesso segue até o fim do teste, a tela mostra a data certa e a troca de plano
+  não é mais oferecida sobre uma assinatura que já não existe no provedor.
+
+  Contribuição de @webtecnica (#6565), a partir do relato de @hudson-souza-mkt na issue #6515.
+
+- **Contador do topo em Solicitações de LGPD dizia 25 com o filtro de SLA mostrando 17 linhas** Em **LGPD › Solicitações**, com o filtro de **SLA** ligado a lista encolhia mas o
+  contador do topo continuava anunciando o total sem o filtro (medido: 25 no topo e
+  17 linhas na tela). O filtro de SLA é aplicado depois do corte da página, então a
+  rota não tem um total filtrado para devolver; agora o contador diz que o número é
+  o **total sem filtro de SLA** nesse caso, em vez de se apresentar como se fosse a
+  contagem da lista filtrada. Sem o filtro de SLA, o texto continua igual.
+
+  Contribuição de @webtecnica (#6575, a partir da #6523).
+
+- **Convite em nova instalação explica que o envio de e-mail ainda não está configurado** Em Equipe › Convidar, quando o envio de e-mail ainda não foi configurado, a
+  mensagem de cada convite enviado deixou de citar um fornecedor e "(DEV)". Agora
+  ela explica que o envio de e-mail ainda não está configurado, que o link de
+  aceite pode ser copiado e enviado por outro canal e que o envio se configura em
+  Admin › E-mail. O link copiável e o comportamento do envio continuam iguais.
+
+  Contribuição de @webtecnica (#6574, a partir da #6524).
+
+- **O botão Assumir aparece na conversa que já está com outra pessoa** Uma conversa que já tinha dono (por exemplo, a recepção que recebe todos os contatos) não mostrava o botão Assumir para o resto da equipe, e Transferir para… não lista quem clica. O vendedor não tinha como pegar a conversa para si sem pedir a outra pessoa. Agora Assumir aparece no topo da conversa sempre que ela é de outra pessoa e não está encerrada.
+
+  Contribuição de @agencyspeedagend-del (#6559).
+
+- **Os campos de formulário ficam alinhados e checkbox e radio saem na cor da marca** Rótulos de alturas diferentes deixavam os campos de uma mesma fileira em alturas diferentes (na Prospecção, «Até quantas empresas» e «Teto da busca» começavam em linhas distintas), o botão ao lado de um campo com texto de ajuda ficava alinhado ao fim do bloco em vez de ao campo, e as caixas de marcar e de escolher saíam no azul do navegador, com o rótulo de várias linhas mal alinhado. Agora há peças compartilhadas em `components/ui` (`Field` e `FieldRow`, que dividem as linhas por subgrid; `InputAction`, que põe o botão na linha do campo; `CheckboxField` e `RadioField`, que centralizam a caixa na primeira linha do rótulo) e uma regra global que pinta `checkbox` e `radio` com o token da marca, no claro e no escuro. Foram migrados os pontos mais visíveis: Prospecção (chave da Apify, limites, opções e o seletor «Buscar no Google Maps | Usar minha planilha», que agora tem as duas opções do mesmo tamanho), login do ChatGPT em Chaves de acesso, roteadores, importações, contato do Amigo, período do Desempenho, planos, campanhas, editor de agentes, guardrails, agenda, funis e modelos de proposta. Nenhuma API, dado ou configuração muda.
+
+  Contribuição de @strnchn (#6550).
+
+- **A IA não repete a resposta quando o cliente escreve com o turno em andamento** Quando o cliente manda uma mensagem nova enquanto a IA ainda está montando a resposta do turno anterior, o turno em voo confere de novo, imediatamente antes da primeira bolha, se chegou alguma mensagem nova depois do trecho que ele leu. Se chegou, a resposta que ainda não saiu é descartada (sem enviar nem parte dela), o motivo fica registrado no job e o turno aberto pela mensagem nova lê a conversa inteira e responde a tudo. O cliente deixa de receber a resposta repetida quando escreve antes de ela começar a sair (depois da 1ª bolha a resposta segue inteira); nada muda na janela de agrupamento de mensagens.
+
+  Contribuição de @webtecnica (#6572), a partir do relato de @Todoroski22 na issue #6477.
+
 ## [1.155.0] — 2026-12-18
 
 ### ⚠️ Requer atenção
@@ -24009,7 +24166,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.155.0...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.156.0...HEAD
+[1.156.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.155.0...v1.156.0
 [1.155.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.154.0...v1.155.0
 [1.154.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.153.0...v1.154.0
 [1.153.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.152.0...v1.153.0
