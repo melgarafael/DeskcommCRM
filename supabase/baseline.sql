@@ -75831,71 +75831,9 @@ do $crm_lead_links_select$ begin
     );
 end $crm_lead_links_select$;
 
--- ── Módulo OPCIONAL de cadências (9249): as tabelas só existem depois de
--- `fn_cadencias_provisionar()`. Instalação sem o módulo não tem o que reescrever
--- (o `to_regclass` é null), e a que já provisionou entra aqui. Sem esta guarda o
--- `update.sh` desta migration quebraria toda instalação que não usa cadências.
-do $cadencia_escopo$ begin
-  if to_regclass('public.email_cadence_enrollments') is null then
-    return;
-  end if;
-
-  drop policy if exists email_cadence_enrollments_select on public.email_cadence_enrollments;
-  create policy email_cadence_enrollments_select
-    on public.email_cadence_enrollments
-    for select to authenticated using (
-      ((organization_id in (select public.fn_user_org_ids())) or public.fn_is_platform_admin())
-      and exists (
-        select 1 from public.crm_leads l
-         where l.id = email_cadence_enrollments.lead_id
-           and l.organization_id = email_cadence_enrollments.organization_id
-           and (
-             (select public.fn_is_platform_admin())
-             or l.organization_id in (
-                  select s.organization_id from public.fn_lead_scope() s where s.org_wide_read
-                )
-             or (
-                  l.owner_user_id = auth.uid()
-                  and l.organization_id in (select s.organization_id from public.fn_lead_scope() s)
-                )
-             or (
-                  l.owner_user_id is null
-                  and l.organization_id in (
-                       select s.organization_id from public.fn_lead_scope() s where s.sees_unassigned
-                     )
-                )
-           )
-      )
-    );
-
-  drop policy if exists email_cadence_events_select on public.email_cadence_events;
-  create policy email_cadence_events_select
-    on public.email_cadence_events
-    for select to authenticated using (
-      ((organization_id in (select public.fn_user_org_ids())) or public.fn_is_platform_admin())
-      and exists (
-        select 1 from public.crm_leads l
-         where l.id = email_cadence_events.lead_id
-           and l.organization_id = email_cadence_events.organization_id
-           and (
-             (select public.fn_is_platform_admin())
-             or l.organization_id in (
-                  select s.organization_id from public.fn_lead_scope() s where s.org_wide_read
-                )
-             or (
-                  l.owner_user_id = auth.uid()
-                  and l.organization_id in (select s.organization_id from public.fn_lead_scope() s)
-                )
-             or (
-                  l.owner_user_id is null
-                  and l.organization_id in (
-                       select s.organization_id from public.fn_lead_scope() s where s.sees_unassigned
-                     )
-                )
-           )
-      )
-    );
-end $cadencia_escopo$;
+-- ── Módulo OPCIONAL de cadências: as duas policies de leitura (inscrições e
+-- eventos) saíram daqui no #6553. A forma final mora no provisionador da 9750,
+-- que `fn_reaplicar_modulos_instalados()` reaplica em quem já provisionou.
 
 -- ── O provisionador do módulo RECRIA as duas policies a cada instalação do
 -- módulo, então ele também passa a nascer na forma nova: sem isto, quem
@@ -76100,62 +76038,6 @@ create policy email_cadences_select
   on public.email_cadences
   for select to authenticated using (
     (organization_id in (select public.fn_user_org_ids())) or public.fn_is_platform_admin()
-  );
-
-drop policy if exists email_cadence_enrollments_select on public.email_cadence_enrollments;
-create policy email_cadence_enrollments_select
-  on public.email_cadence_enrollments
-  for select to authenticated using (
-    ((organization_id in (select public.fn_user_org_ids())) or public.fn_is_platform_admin())
-    and exists (
-      select 1 from public.crm_leads l
-       where l.id = email_cadence_enrollments.lead_id
-         and l.organization_id = email_cadence_enrollments.organization_id
-         and (
-           (select public.fn_is_platform_admin())
-           or l.organization_id in (
-                select s.organization_id from public.fn_lead_scope() s where s.org_wide_read
-              )
-           or (
-                l.owner_user_id = auth.uid()
-                and l.organization_id in (select s.organization_id from public.fn_lead_scope() s)
-              )
-           or (
-                l.owner_user_id is null
-                and l.organization_id in (
-                     select s.organization_id from public.fn_lead_scope() s where s.sees_unassigned
-                   )
-              )
-         )
-    )
-  );
-
-drop policy if exists email_cadence_events_select on public.email_cadence_events;
-create policy email_cadence_events_select
-  on public.email_cadence_events
-  for select to authenticated using (
-    ((organization_id in (select public.fn_user_org_ids())) or public.fn_is_platform_admin())
-    and exists (
-      select 1 from public.crm_leads l
-       where l.id = email_cadence_events.lead_id
-         and l.organization_id = email_cadence_events.organization_id
-         and (
-           (select public.fn_is_platform_admin())
-           or l.organization_id in (
-                select s.organization_id from public.fn_lead_scope() s where s.org_wide_read
-              )
-           or (
-                l.owner_user_id = auth.uid()
-                and l.organization_id in (select s.organization_id from public.fn_lead_scope() s)
-              )
-           or (
-                l.owner_user_id is null
-                and l.organization_id in (
-                     select s.organization_id from public.fn_lead_scope() s where s.sees_unassigned
-                   )
-              )
-         )
-    )
   );
 
 revoke all on public.email_cadences from anon, authenticated;
