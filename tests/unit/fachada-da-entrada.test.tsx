@@ -7,10 +7,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MarcaDeSaida } from "@/lib/branding/saida";
 
 /**
- * A FACHADA EM DUAS COLUNAS — contratos que a reorganização do layout não pode
- * quebrar: o contêiner do logo some quando não há logo, o título da página
- * continua sendo o único `<h1>` (o painel usa `<h2>`) e o painel não carrega
- * nome de marca em idioma nenhum.
+ * A FACHADA DAS TELAS DE ACESSO — contratos que o reajuste do layout não pode
+ * quebrar: o contêiner do logo some quando não há logo, o logo do revendedor
+ * continua centrado e com teto de 80 px, o título da página continua sendo o
+ * único `<h1>`, e a casca não acrescenta texto próprio ao lado do formulário
+ * (doc 549, letra B: a primeira tela de toda instalação mostra só a marca dela).
  */
 
 const mocks = vi.hoisted(() => ({
@@ -45,7 +46,7 @@ function conteinerDoLogo(html: string): string {
   return achado![1] ?? "";
 }
 
-describe("a casca em duas colunas", () => {
+describe("a casca das telas de acesso", () => {
   beforeEach(() => {
     vi.resetModules();
     mocks.marcaDaSaida.mockReset();
@@ -96,21 +97,23 @@ describe("a casca em duas colunas", () => {
     expect(html).toContain("dark:bg-white");
   });
 
-  it("monta exatamente um painel, depois do formulário, e só um <h1> (o da página)", async () => {
+  it("a casca não escreve texto próprio: logo centrado, teto de 80 px, e só o <h1> da página", async () => {
     const html = await fachada(
-      MARCA_PERSONALIZADA,
+      { ...MARCA_PERSONALIZADA, logoUrl: "https://cdn.exemplo.test/claro.png" },
       <div>
         <h1>Entrar</h1>
       </div>,
     );
 
-    expect(html.match(/<aside\b/g)).toHaveLength(1);
-    expect(html).toMatch(/<aside\b[^>]*aria-labelledby="/);
-    expect(html.indexOf("<h1>Entrar</h1>")).toBeGreaterThan(-1);
-    expect(html.indexOf("<h1>Entrar</h1>")).toBeLessThan(html.indexOf("painel-da-fachada"));
-    // O título do painel é <h2> (nome da região), para a página ter um só <h1>.
+    // Tirando as tags, o único texto visível é o da página: nenhuma frase fixa ao
+    // lado do formulário (o `alt` do logo é atributo, não texto).
+    expect(html.replace(/<[^>]+>/g, "")).toBe("Entrar");
+    expect(html).not.toMatch(/<aside\b|<h2\b/);
     expect(html.match(/<h1\b/g)).toHaveLength(1);
-    expect(html.match(/<h2\b/g)).toHaveLength(1);
+    // O teto do logo do revendedor é o que `tests/e2e/marca-logo.spec.ts` mede (80 px).
+    expect(html).toMatch(/data-testid="logo-da-fachada"[^>]*class="[^"]*\bmax-h-20\b/);
+    expect(html).not.toMatch(/max-h-14|lg:absolute/);
+    expect(html).toMatch(/\bempty:hidden"><div class="flex justify-center">/);
   });
 
   it("a tela de login inteira (casca + página) tem um único <h1>", async () => {
@@ -129,21 +132,9 @@ describe("a casca em duas colunas", () => {
     expect(html.indexOf("/login/forgot")).toBeGreaterThan(html.indexOf("</form>"));
     expect(html).toContain('href="/signup"');
   });
-
-  it("o painel, em nenhum idioma, escreve o nome de uma marca", async () => {
-    const { IDIOMAS: idiomas } = await import("@/lib/i18n/idiomas");
-    const { PainelDeApresentacao } = await import("@/components/auth/PainelDeApresentacao");
-
-    for (const idioma of idiomas) {
-      const html = renderToStaticMarkup(<PainelDeApresentacao idioma={idioma} />);
-      expect(html, idioma).not.toMatch(/deskcomm|whitelabel|vendas turbo/i);
-      expect(html, idioma).toContain("<h2");
-      expect(html, idioma).not.toContain("<h1");
-    }
-  });
 });
 
-describe("as páginas públicas mantêm um título (h1) próprio e não importam o painel", () => {
+describe("as páginas públicas mantêm um título (h1) próprio", () => {
   const PAGINAS = [
     "login/page.tsx",
     "login/forgot/page.tsx",
@@ -156,11 +147,11 @@ describe("as páginas públicas mantêm um título (h1) próprio e não importam
   ];
 
   for (const arquivo of PAGINAS) {
-    it(`${arquivo}: tem <h1> e não monta o painel nem um <aside> próprio`, () => {
+    it(`${arquivo}: tem <h1> e não monta um <aside> próprio`, () => {
       const fonte = readFileSync(join(process.cwd(), "app/(public)", arquivo), "utf8");
 
       expect(fonte).toMatch(/<h1\b/);
-      expect(fonte).not.toMatch(/PainelDeApresentacao|<aside\b/);
+      expect(fonte).not.toMatch(/<aside\b/);
     });
   }
 });

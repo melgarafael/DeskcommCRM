@@ -20530,19 +20530,6 @@ export const DICIONARIO: Traducoes = {
   // ── Entrada com Google (issue #1388) ──────────────────────────────────────
   ou: { es: "o" },
   "Entrar com Google": { es: "Entrar con Google" },
-  "Atendimento pelo WhatsApp, organizado": { es: "Atención por WhatsApp, organizada" },
-  "Todas as conversas num só lugar": { es: "Todas las conversaciones en un solo lugar" },
-  "Equipe e agentes de IA atendem pelo mesmo número.": {
-    es: "El equipo y los agentes de IA atienden desde el mismo número.",
-  },
-  "Um funil que acompanha a conversa": { es: "Un embudo que acompaña la conversación" },
-  "Cada cliente vira um cartão que avança com o atendimento.": {
-    es: "Cada cliente se convierte en una tarjeta que avanza con la atención.",
-  },
-  "Agentes de IA que atendem por você": { es: "Agentes de IA que atienden por ti" },
-  "Respondem, qualificam e chamam uma pessoa quando precisa.": {
-    es: "Responden, califican y llaman a una persona cuando hace falta.",
-  },
   "Abrindo o Google...": { es: "Abriendo Google..." },
   "O Google não está habilitado nesta instalação. Entre com e-mail e senha, ou peça a quem administra para habilitá-lo.":
     {

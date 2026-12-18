@@ -32,7 +32,7 @@ export default async function MfaChallengePage({
 
   return (
     <div className="space-y-6">
-      <div className="space-y-2 text-center lg:text-left">
+      <div className="space-y-2 text-center">
         <h1 className="text-2xl font-bold tracking-tight">{t("Verificação em duas etapas")}</h1>
         <p className="text-sm text-muted-foreground">
           {t("Digite o código de 6 dígitos do seu autenticador.")}
