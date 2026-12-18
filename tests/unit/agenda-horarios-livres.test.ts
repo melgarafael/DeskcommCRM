@@ -866,6 +866,8 @@ describe("o fim do dia na agenda: 23:59 e 24:00 cobrem até a meia-noite (#6584)
   // A MESMA leitura do selo de plantão e do roteamento (`minutoDoFimDaJanela`):
   // a tela grava "até o fim do dia" como 23:59, porque o campo de horário não
   // escreve 24:00. Lido como 1439, a consulta de 1h das 23:00 não cabia.
+  // Segunda 09/03/2026, 21:00 → terça 00:30 em São Paulo (UTC-03).
+  const NOITE_DE_SEGUNDA = { de: new Date("2026-03-10T00:00:00Z"), ate: new Date("2026-03-10T03:30:00Z") };
   for (const fim of ["23:59", "24:00"]) {
     it(`janela 22:00–${fim}: a consulta de 1h das 23:00 cabe`, () => {
       const slots = horariosLivres({
@@ -873,7 +875,7 @@ describe("o fim do dia na agenda: 23:59 e 24:00 cobrem até a meia-noite (#6584)
         excecoes: [],
         ocupados: [],
         tipo: CONSULTA_DE_1H,
-        ...oDiaDe("2026-03-09"),
+        ...NOITE_DE_SEGUNDA,
         agora: new Date("2026-03-01T12:00:00Z"),
       });
       expect(horas(slots)).toEqual(["22:00", "23:00"]);
@@ -886,7 +888,7 @@ describe("o fim do dia na agenda: 23:59 e 24:00 cobrem até a meia-noite (#6584)
       excecoes: [],
       ocupados: [],
       tipo: CONSULTA_DE_1H,
-      ...oDiaDe("2026-03-09"),
+      ...NOITE_DE_SEGUNDA,
       agora: new Date("2026-03-01T12:00:00Z"),
     });
     expect(horas(slots)).toEqual(["22:00"]);
