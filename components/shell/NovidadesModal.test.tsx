@@ -152,6 +152,15 @@ describe("o modal de novidades", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("fechado nesta carga, um componente remontado SEM recarregar não reabre", () => {
+    const primeira = montar();
+    fireEvent.click(screen.getByRole("button", { name: "Entendi" }));
+    primeira.unmount();
+    // Sem zerar o registro: é o mesmo documento, só o componente foi remontado.
+    montar();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("o 'já vi' é de cada pessoa: outra conta no mesmo navegador ainda vê", () => {
     window.localStorage.setItem(chaveDasNovidadesVistas("outra-pessoa"), "1.5.0");
     montar();

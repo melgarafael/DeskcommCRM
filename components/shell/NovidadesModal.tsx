@@ -83,6 +83,12 @@ const SEM_ARMAZENAMENTO: Carga = { estado: "sem-armazenamento" };
  */
 class CargaDaPagina {
   private memo: Carga | null = null;
+  /** A pessoa fechou o aviso nesta carga: um componente remontado não o reabre. */
+  private fechadaNestaCarga = false;
+  foiFechada = (): boolean => this.fechadaNestaCarga;
+  marcarFechada = (): void => {
+    this.fechadaNestaCarga = true;
+  };
 
   constructor(
     private readonly userId: string,
@@ -238,7 +244,8 @@ const cliqueSemModificador = (e: React.MouseEvent): boolean =>
  *
  * Sem `setState` em efeito: o "já vi" e o relógio vêm de um store externo
  * memoizado por carga, a seleção é um `useMemo`, a espera é outro store, e o
- * único efeito só grava o "já vi". `fechou` muda só por ação da pessoa.
+ * único efeito só grava o "já vi". `fechou` muda só por ação da pessoa e fica
+ * guardado no store da carga, para um remonte não reabrir o aviso.
  *
  * Quem monta decide o resto: em impersonação e em sessão de suporte ele nem é
  * montado (quem está olhando é a equipe, e gravar "visto" por outra pessoa seria
@@ -257,8 +264,14 @@ export function NovidadesModal({
   const idioma = useIdioma();
   const { user, activeOrg } = useAuth();
   const [mfaPendente] = useState(() => cadastroDeMfaPendente);
-  const [fechou, setFechou] = useState(false);
   const carga = cargaDaPagina(user.id, !cadastroDeMfaPendente && !user.support);
+  // O fechamento vale pela carga inteira (fica no store do módulo): remontar o
+  // componente sem recarregar o documento não devolve o aviso.
+  const [fechou, setFechou] = useState(carga.foiFechada);
+  const fechar = () => {
+    carga.marcarFechada();
+    setFechou(true);
+  };
 
   const leitura = useSyncExternalStore(nuncaMuda, carga.getSnapshot, carga.getServerSnapshot);
 
@@ -315,7 +328,7 @@ export function NovidadesModal({
   if (!selecao) return null;
 
   return (
-    <Dialog open={aberto} onOpenChange={(abrir) => !abrir && setFechou(true)}>
+    <Dialog open={aberto} onOpenChange={(abrir) => !abrir && fechar()}>
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>{t("Novidades")}</DialogTitle>
@@ -330,7 +343,7 @@ export function NovidadesModal({
                 onClick={(e) => {
                   // Ctrl/Cmd/Shift/Alt abrem a tela em outra aba ou janela: o modal
                   // fica onde está, porque quem clicou ainda está lendo.
-                  if (cliqueSemModificador(e)) setFechou(true);
+                  if (cliqueSemModificador(e)) fechar();
                 }}
                 // `min-h-11 lg:min-h-0`: 44 px de alvo de toque no celular, como os campos.
                 className="inline-flex min-h-11 w-fit items-center text-sm font-medium text-primary underline-offset-4 hover:underline lg:min-h-0"
@@ -341,7 +354,7 @@ export function NovidadesModal({
           ))}
         </ul>
         <DialogFooter>
-          <Button onClick={() => setFechou(true)}>{t("Entendi")}</Button>
+          <Button onClick={fechar}>{t("Entendi")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
