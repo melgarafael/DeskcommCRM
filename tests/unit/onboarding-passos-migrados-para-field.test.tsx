@@ -22,6 +22,11 @@ vi.mock("@/app/actions/onboarding/createDefaultAgent", () => ({
   skipAi: m.pular,
 }));
 vi.mock("@/app/actions/onboarding/chaveDaIa", () => ({ salvarChaveDaIa: m.guardar }));
+// O fuso marcado vem do navegador (`fusoDoNavegador`), e no jsdom isso é o `TZ`
+// da máquina: o runner do CI está em UTC, que é uma opção legítima do passo
+// ("Outro (horário universal)"), igual na main. Fixar a pista torna o teste
+// independente da máquina e permite exigir o valor exato que foi marcado.
+vi.mock("@/lib/tempo/fuso-do-navegador", () => ({ fusoDoNavegador: () => "America/Recife" }));
 vi.mock("sonner", () => ({
   toast: { error: m.erro, warning: m.aviso, success: vi.fn() },
 }));
@@ -67,7 +72,7 @@ describe("welcome: formulário migrado para Field", () => {
     expect(fd.get("display_name")).toBe("Clínica Bem Viver");
     expect(fd.get("o_que_faz")).toBe("Clínica odontológica");
     expect(fd.get("organization_id")).toBe(ORG);
-    expect(String(fd.get("timezone"))).toMatch(/^[A-Za-z_]+\/[A-Za-z_]+/);
+    expect(fd.get("timezone")).toBe("America/Recife");
   });
 
   it("exige o aceite dos termos: sem ele o botão fica desabilitado e nada é enviado", async () => {
