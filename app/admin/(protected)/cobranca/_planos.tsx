@@ -6,6 +6,7 @@ import { useState, type ChangeEvent, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
+import { CopiarLinkDeCadastroDePlano } from "@/components/cobranca/CopiarLinkDeCadastroDePlano";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -239,6 +240,10 @@ export function PlanosDaInstalacao({ planos }: { planos: readonly PlanoDaTela[] 
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
+                  {/* O cadastro só aceita plano oferecido e não arquivado
+                      (`lerPlanosDoCadastro`); o link de outro plano cai no
+                      aviso "O plano deste link não está disponível". */}
+                  {p.oferecido_ao_cliente && !p.arquivado_em && <CopiarLinkDeCadastroDePlano planoId={p.id} />}
                   <Button size="sm" variant="outline" onClick={() => { setEditando(p.id); setCampos(camposDe(p)); }}>
                     {t("Editar")}
                   </Button>

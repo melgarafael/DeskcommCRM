@@ -13,6 +13,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { localeDeData } from "@/lib/i18n/datas";
+import { paginasVisiveis } from "@/lib/paginacao/paginas-visiveis";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
 import type { CanalDaOuvidoria, StatusDaOuvidoria } from "@/lib/ouvidoria/registro";
@@ -179,7 +180,7 @@ export function TabelaDeManifestacoes({
                       {t(STATUS_ROTULO[m.status] ?? m.status)}
                     </Badge>
                   </TableCell>
-                  <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+                  <TableCell className="text-xs whitespace-nowrap text-muted-foreground">
                     {dataLegivel(m.createdAt, idioma)}
                   </TableCell>
                   <TableCell>
@@ -194,28 +195,88 @@ export function TabelaDeManifestacoes({
         </Table>
       </Card>
 
-      {!erro && (pagina > 1 || temMais) && (
-        <div className="flex items-center justify-between text-sm">
-          <Button asChild={pagina > 1} variant="outline" size="sm" disabled={pagina <= 1}>
-            {pagina > 1 ? (
-              <Link href={enderecoDaLista(statusFiltro, pagina - 1)}>{t("Anterior")}</Link>
-            ) : (
-              <span>{t("Anterior")}</span>
-            )}
-          </Button>
-          <span className="text-xs text-muted-foreground">
-            {t("Página")} {pagina}
-            {" · "}
-            {MANIFESTACOES_POR_PAGINA} {t("por página")}
+      {!erro && total > 0 && (
+        <nav
+          aria-label={t("Paginação")}
+          className="flex flex-wrap items-center justify-between gap-3 text-sm"
+        >
+          <span className="text-text-muted">
+            {t("Mostrando {inicio}–{fim} de {total}")
+              .replace(
+                "{inicio}",
+                String(manifestacoes.length ? (pagina - 1) * MANIFESTACOES_POR_PAGINA + 1 : 0),
+              )
+              .replace(
+                "{fim}",
+                String(
+                  manifestacoes.length
+                    ? (pagina - 1) * MANIFESTACOES_POR_PAGINA + manifestacoes.length
+                    : 0,
+                ),
+              )
+              .replace("{total}", String(total))}
           </span>
-          <Button asChild={temMais} variant="outline" size="sm" disabled={!temMais}>
-            {temMais ? (
-              <Link href={enderecoDaLista(statusFiltro, pagina + 1)}>{t("Próxima")}</Link>
-            ) : (
-              <span>{t("Próxima")}</span>
+          <div className="flex items-center gap-1">
+            <Button
+              asChild={pagina > 1}
+              variant="ghost"
+              size="sm"
+              disabled={pagina <= 1}
+              aria-label={t("Primeira página")}
+            >
+              {pagina > 1 ? <Link href={enderecoDaLista(statusFiltro, 1)}>«</Link> : <span>«</span>}
+            </Button>
+            <Button
+              asChild={pagina > 1}
+              variant="ghost"
+              size="sm"
+              disabled={pagina <= 1}
+              aria-label={t("Página anterior")}
+            >
+              {pagina > 1 ? (
+                <Link href={enderecoDaLista(statusFiltro, pagina - 1)}>‹</Link>
+              ) : (
+                <span>‹</span>
+              )}
+            </Button>
+            <span className="px-2 text-text-muted sm:hidden">
+              {pagina} / {Math.max(1, Math.ceil(total / MANIFESTACOES_POR_PAGINA))}
+            </span>
+            {paginasVisiveis(pagina, Math.max(1, Math.ceil(total / MANIFESTACOES_POR_PAGINA))).map(
+              (n, i) =>
+                n === "…" ? (
+                  <span key={`r${i}`} className="max-sm:hidden" aria-hidden>
+                    …
+                  </span>
+                ) : (
+                  <Button
+                    key={n}
+                    asChild
+                    variant={n === pagina ? "outline" : "ghost"}
+                    size="sm"
+                    className="max-sm:hidden"
+                    aria-label={`${t("Página")} ${n}`}
+                    aria-current={n === pagina ? "page" : undefined}
+                  >
+                    <Link href={enderecoDaLista(statusFiltro, n)}>{n}</Link>
+                  </Button>
+                ),
             )}
-          </Button>
-        </div>
+            <Button
+              asChild={temMais}
+              variant="ghost"
+              size="sm"
+              disabled={!temMais}
+              aria-label={t("Próxima página")}
+            >
+              {temMais ? (
+                <Link href={enderecoDaLista(statusFiltro, pagina + 1)}>›</Link>
+              ) : (
+                <span>›</span>
+              )}
+            </Button>
+          </div>
+        </nav>
       )}
     </div>
   );

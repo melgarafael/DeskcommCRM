@@ -14,6 +14,10 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { z } from "zod";
 
+import { assertDestinoResolvidoSeguro } from "@/lib/automation/outbound-ip";
+import { assertSafeOutboundUrl } from "@/lib/automation/outbound-url";
+import { MAX_MEDIA_BYTES, MediaTooLargeError, type FetchedMedia } from "@/lib/messaging/media/types";
+
 const API_BASE = "https://api.twilio.com/2010-04-01";
 
 /** Teto de espera: um fornecedor que pendura a conexão pendura o turno do agente junto. */
@@ -200,6 +204,157 @@ export async function consultarNumero(
   return { estado: "inalcancavel", detalhe };
 }
 
+/** Uma linha do uso do mês: quantas mensagens e quanto a conta cobrou por elas. */
+export interface LinhaDeUso {
+  mensagens: number;
+  preco: number;
+}
+
+/**
+ * O uso de mensagens da conta de SMS no mês corrente, como a própria conta
+ * cobra (Usage Records, `ThisMonth`). É o que deixa quem opera dizer ao cliente
+ * quanto o canal custou, sem somar mensagem por mensagem: o preço de cada uma
+ * chega atrasado e o aviso de status não o traz.
+ *
+ * - `sms` e `mms`: mensagens enviadas e recebidas. O preço já conta as partes
+ *   cobradas; a contagem é de mensagens, não de partes.
+ * - `taxasDasOperadoras`: as taxas das operadoras dos EUA, que a conta lança
+ *   numa categoria própria.
+ * - `registroA2p`: as taxas do registro de remetente (A2P 10DLC).
+ *
+ * O total é da CONTA, não do número: se a mesma conta atende outros números
+ * ou outros sistemas, eles entram na soma. A tela diz isso.
+ */
+export interface UsoDoMes {
+  inicio: string | null;
+  fim: string | null;
+  atualizadoEm: string | null;
+  moeda: string | null;
+  sms: LinhaDeUso;
+  mms: LinhaDeUso;
+  taxasDasOperadoras: number;
+  registroA2p: number;
+  total: number;
+}
+
+// Limite conhecido: a documentação lista `sms` e `sms-messages-carrierfees` como
+// categorias separadas, mas ninguém conferiu numa conta real se o `price` de
+// `sms` já traz as taxas das operadoras. Se trouxer, a fatia das taxas entra
+// duas vezes no total (erro para cima, do tamanho de `taxasDasOperadoras`).
+const CATEGORIAS_DO_USO = ["sms", "mms", "sms-messages-carrierfees", "mms-messages-carrierfees", "a2p-registration-fees"];
+
+function numeroDoUso(valor: unknown): number {
+  const n = typeof valor === "number" ? valor : typeof valor === "string" ? Number(valor) : NaN;
+  // O sinal do preço não é documentado; o que importa é o valor cobrado.
+  return Number.isFinite(n) ? Math.abs(n) : 0;
+}
+
+/** Soma em dinheiro sem o resto do ponto flutuante (o fornecedor cobra em até 5 casas). */
+function somaDoUso(...valores: number[]): number {
+  return Math.round(valores.reduce((t, v) => t + v, 0) * 1e5) / 1e5;
+}
+
+export async function usoDoMes(
+  creds: SmsCredentials,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ ok: true; uso: UsoDoMes } | { ok: false; detalhe: string }> {
+  if (!ACCOUNT_SID.test(creds.accountSid)) return { ok: false, detalhe: "identificador da conta fora do formato" };
+  // Sem `Category`, a conta devolve uma linha por categoria; `PageSize` largo
+  // para a página trazer todas e a leitura ser uma chamada só.
+  const url = `${API_BASE}/Accounts/${creds.accountSid}/Usage/Records/ThisMonth.json?PageSize=1000`;
+  let res: Response;
+  try {
+    res = await fetchImpl(url, {
+      method: "GET",
+      headers: { Authorization: autorizacao(creds) },
+      signal: AbortSignal.timeout(TETO_DE_ESPERA_MS),
+    });
+  } catch (err) {
+    return { ok: false, detalhe: err instanceof Error ? err.message.slice(0, 200) : "erro" };
+  }
+  const json = (await res.json().catch(() => null)) as {
+    usage_records?: Array<Record<string, unknown>>;
+    message?: unknown;
+  } | null;
+  if (!res.ok || !Array.isArray(json?.usage_records)) {
+    return { ok: false, detalhe: `${res.status} ${typeof json?.message === "string" ? json.message : ""}`.trim() };
+  }
+
+  const porCategoria = new Map<string, Record<string, unknown>>();
+  for (const r of json.usage_records) {
+    if (typeof r.category === "string" && CATEGORIAS_DO_USO.includes(r.category)) porCategoria.set(r.category, r);
+  }
+  const linha = (categoria: string): LinhaDeUso => ({
+    mensagens: numeroDoUso(porCategoria.get(categoria)?.count),
+    preco: numeroDoUso(porCategoria.get(categoria)?.price),
+  });
+  const preco = (categoria: string) => numeroDoUso(porCategoria.get(categoria)?.price);
+  const texto = (campo: string): string | null => {
+    for (const r of json.usage_records ?? []) if (typeof r[campo] === "string" && r[campo]) return r[campo] as string;
+    return null;
+  };
+
+  const sms = linha("sms");
+  const mms = linha("mms");
+  const taxasDasOperadoras = somaDoUso(preco("sms-messages-carrierfees"), preco("mms-messages-carrierfees"));
+  const registroA2p = preco("a2p-registration-fees");
+  const moeda = [...porCategoria.values()].map((r) => r.price_unit).find((m) => typeof m === "string" && m);
+  return {
+    ok: true,
+    uso: {
+      inicio: texto("start_date"),
+      fim: texto("end_date"),
+      atualizadoEm: texto("as_of"),
+      moeda: typeof moeda === "string" ? moeda.toUpperCase() : null,
+      sms,
+      mms,
+      taxasDasOperadoras,
+      registroA2p,
+      total: somaDoUso(sms.preco, mms.preco, taxasDasOperadoras, registroA2p),
+    },
+  };
+}
+
+export type RecebimentoDoNumero = "apontado" | "outro_endereco" | "sem_resposta";
+
+/**
+ * Para onde o número entrega o SMS que chega (`sms_url`)? A tela de conexão
+ * pergunta isso ao abrir, porque o resultado do `apontarRecebimentoDoNumero` só
+ * existe na resposta da conexão: depois de recarregar a página, sem esta
+ * leitura, o cartão afirmaria que o número aponta para cá sem saber.
+ *
+ * - `apontado`: o `sms_url` do número é a URL deste CRM.
+ * - `outro_endereco`: a conta respondeu, e o número entrega noutro lugar (ou
+ *   em lugar nenhum).
+ * - `sem_resposta`: não deu para perguntar (rede, chave recusada, número que
+ *   sumiu). A tela não afirma nada nesse caso.
+ *
+ * Limite: número dentro de um Messaging Service recebe pela configuração do
+ * serviço, que esta leitura não vê; a tela segue dizendo isso no texto.
+ */
+export async function recebimentoDoNumero(
+  creds: SmsCredentials,
+  numeroId: string,
+  urlEsperada: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<RecebimentoDoNumero> {
+  if (!ACCOUNT_SID.test(creds.accountSid) || !NUMERO_ID.test(numeroId)) return "sem_resposta";
+  let res: Response;
+  try {
+    res = await fetchImpl(`${API_BASE}/Accounts/${creds.accountSid}/IncomingPhoneNumbers/${numeroId}.json`, {
+      method: "GET",
+      headers: { Authorization: autorizacao(creds) },
+      signal: AbortSignal.timeout(TETO_DE_ESPERA_MS),
+    });
+  } catch {
+    return "sem_resposta";
+  }
+  if (!res.ok) return "sem_resposta";
+  const json = (await res.json().catch(() => null)) as { sms_url?: unknown } | null;
+  if (!json) return "sem_resposta";
+  return typeof json.sms_url === "string" && json.sms_url.trim() === urlEsperada ? "apontado" : "outro_endereco";
+}
+
 export type AchadoDoNumero =
   | { ok: true; numeroId: string; numero: string; nome: string | null }
   | { ok: false; motivo: "credencial" | "numero_fora_da_conta" | "inalcancavel"; detalhe: string };
@@ -358,6 +513,26 @@ const SmsRecebidoSchema = z.object({
   NumMedia: z.coerce.number().int().min(0).default(0),
 });
 
+/** Teto de mídias num MMS, pela documentação do fornecedor. */
+const MAX_MIDIAS_POR_MMS = 10;
+
+const ID_DA_MIDIA = /^ME[0-9a-f]{32}$/i;
+const ID_DA_MENSAGEM = /^(SM|MM)[0-9a-f]{32}$/i;
+const URL_DA_MIDIA = /^https:\/\/api\.twilio\.com\/2010-04-01\/Accounts\/(AC[0-9a-f]{32})\/Messages\/((?:SM|MM)[0-9a-f]{32})\/Media\/(ME[0-9a-f]{32})$/i;
+
+/**
+ * Uma mídia de MMS que chegou. Guarda só os ids, nunca a URL do payload: o
+ * download remonta o endereço sobre a API do fornecedor e a conta DA CONEXÃO
+ * (`baixarMidiaDoSms`), então um webhook forjado não escolhe para onde a chave
+ * da conta vai.
+ */
+export interface MidiaRecebida {
+  mensagemId: string;
+  midiaId: string;
+  /** O tipo anunciado no webhook. Dica: quem manda é o `content-type` do download. */
+  mime: string | null;
+}
+
 /** Um SMS que chegou, já no vocabulário do CRM. */
 export interface SmsRecebido {
   /** Id do fornecedor — a chave do `unique (org, external_id)` em `messages`. */
@@ -368,7 +543,10 @@ export interface SmsRecebido {
   /** O número da empresa que recebeu (E.164) — tem de ser o da conexão. */
   para: string;
   texto: string;
+  /** Quantas mídias o fornecedor disse que vieram (`NumMedia`). */
   quantidadeDeMidias: number;
+  /** As mídias que passaram na conferência (conta e mensagem iguais às do SMS). */
+  midias: MidiaRecebida[];
 }
 
 export type LeituraDoSms =
@@ -412,8 +590,98 @@ export function lerSmsRecebido(params: Record<string, string>): LeituraDoSms {
       para: r.data.To,
       texto: r.data.Body,
       quantidadeDeMidias: r.data.NumMedia,
+      midias: midiasDoWebhook(params, r.data.NumMedia, r.data.AccountSid, r.data.MessageSid),
     },
   };
+}
+
+/**
+ * As mídias do MMS (`MediaUrl0…`, `MediaContentType0…`). Entra só a URL que é
+ * da API do fornecedor, desta conta e desta mensagem; o resto fica de fora e
+ * aparece na contagem (`quantidadeDeMidias` maior que `midias.length`).
+ */
+function midiasDoWebhook(
+  params: Record<string, string>,
+  quantidade: number,
+  contaId: string,
+  mensagemId: string,
+): MidiaRecebida[] {
+  const midias: MidiaRecebida[] = [];
+  for (let i = 0; i < Math.min(quantidade, MAX_MIDIAS_POR_MMS); i++) {
+    const m = URL_DA_MIDIA.exec(params[`MediaUrl${i}`] ?? "");
+    if (!m) continue;
+    if (m[1]!.toLowerCase() !== contaId.toLowerCase() || m[2]!.toLowerCase() !== mensagemId.toLowerCase()) continue;
+    const mime = (params[`MediaContentType${i}`] ?? "").split(";")[0]!.trim().toLowerCase();
+    midias.push({ mensagemId: m[2]!, midiaId: m[3]!, mime: /^[a-z]+\/[a-z0-9.+-]+$/.test(mime) ? mime : null });
+  }
+  return midias;
+}
+
+const PREFIXO_DA_MIDIA = "sms-media:";
+
+/** O que vai em `messages.media_url`: uma referência, não um endereço. */
+export function referenciaDaMidia(midia: Pick<MidiaRecebida, "mensagemId" | "midiaId">): string {
+  return `${PREFIXO_DA_MIDIA}${midia.mensagemId}/${midia.midiaId}`;
+}
+
+/** Lê a referência de volta, ou `null` quando não é uma referência de mídia de SMS. */
+export function lerReferenciaDaMidia(ref: string): Pick<MidiaRecebida, "mensagemId" | "midiaId"> | null {
+  if (!ref.startsWith(PREFIXO_DA_MIDIA)) return null;
+  const [mensagemId, midiaId, ...resto] = ref.slice(PREFIXO_DA_MIDIA.length).split("/");
+  if (resto.length > 0 || !mensagemId || !midiaId) return null;
+  if (!ID_DA_MENSAGEM.test(mensagemId) || !ID_DA_MIDIA.test(midiaId)) return null;
+  return { mensagemId, midiaId };
+}
+
+/** `image`, `video`, `audio` ou `document`, o vocabulário de `messages.type`. */
+export function tipoDaMidia(mime: string | null): "image" | "video" | "audio" | "document" {
+  const base = (mime ?? "").split("/")[0];
+  return base === "image" || base === "video" || base === "audio" ? base : "document";
+}
+
+/**
+ * Baixa uma mídia de MMS. O primeiro pedido vai à API do fornecedor, na conta
+ * da conexão, com a chave; ela responde com um redirecionamento para onde o
+ * arquivo mora. O segundo pedido vai SEM a chave, e só depois de o destino
+ * passar pelas guardas de rede do repositório (esquema, faixa privada, DNS).
+ * Seguir o redirecionamento no automático levaria o cabeçalho de autorização
+ * junto num runtime que não o derrube.
+ */
+export async function baixarMidiaDoSms(
+  creds: SmsCredentials,
+  ref: string,
+  hintMime: string | null = null,
+  fetchImpl: typeof fetch = fetch,
+): Promise<FetchedMedia> {
+  if (!ACCOUNT_SID.test(creds.accountSid)) throw new Error("sms_media_conta_invalida");
+  const ids = lerReferenciaDaMidia(ref);
+  if (!ids) throw new Error("sms_media_referencia_invalida");
+
+  const url = `${API_BASE}/Accounts/${creds.accountSid}/Messages/${ids.mensagemId}/Media/${ids.midiaId}`;
+  const primeira = await fetchImpl(url, {
+    headers: { Authorization: autorizacao(creds) },
+    redirect: "manual",
+    signal: AbortSignal.timeout(TETO_DE_ESPERA_MS),
+  });
+
+  let resposta = primeira;
+  if (primeira.status >= 300 && primeira.status < 400) {
+    const destino = primeira.headers.get("location");
+    if (!destino) throw new Error(`sms_media_${primeira.status}_sem_destino`);
+    const absoluto = new URL(destino, url).toString();
+    assertSafeOutboundUrl(absoluto);
+    await assertDestinoResolvidoSeguro(new URL(absoluto).hostname);
+    resposta = await fetchImpl(absoluto, { redirect: "error", signal: AbortSignal.timeout(TETO_DE_ESPERA_MS) });
+  }
+  if (!resposta.ok) throw new Error(`sms_media_${resposta.status}`);
+
+  const declarado = Number(resposta.headers.get("content-length") ?? "0");
+  if (declarado > MAX_MEDIA_BYTES) throw new MediaTooLargeError();
+  const buffer = Buffer.from(await resposta.arrayBuffer());
+  if (buffer.byteLength > MAX_MEDIA_BYTES) throw new MediaTooLargeError();
+
+  const mime = resposta.headers.get("content-type")?.split(";")[0]?.trim() || hintMime || "application/octet-stream";
+  return { buffer, mime };
 }
 
 const AvisoDeStatusSchema = z.object({

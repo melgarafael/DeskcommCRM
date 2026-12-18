@@ -117,7 +117,7 @@ import { nomeDoAgenteDeIA } from "@/lib/messaging/nome-do-agente-de-ia";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { enderecoDaUltimaRecebida } from "@/lib/channels/endereco-da-ultima-recebida";
+import { enderecoDaUltimaRecebida, telefoneDoDestino } from "@/lib/channels/endereco-da-ultima-recebida";
 import { anotarDefeitoDoEnvio, defeitoDoNumero } from "@/lib/channels/health";
 import type { Message } from "@/lib/types/messaging";
 import { jidsDeMencao, participanteDoJid } from "@/lib/grupos/mencao-no-envio";
@@ -1638,8 +1638,16 @@ export async function sendMessageHandler(
   const acessoAtual = ctx.actor.type === "user" ? null : await decidirPreGoLiveDoCanalViaSupabase(supabase, {
     organizationId: ctx.organization_id,
     channelSessionId: c.channel_session_id,
-    contactPhoneNumber: c.contacts?.phone_number ?? "",
-    contactSocialIdentity: c.contacts?.social_identity ?? null,
+    // A lista vale para o DESTINO do envio. Com telefone extra, o destino é o chat
+    // da última recebida, que pode não ser o principal; sem telefone comprovável,
+    // a lista nega, e a identidade social não cobre um destino de WhatsApp.
+    contactPhoneNumber: ultimoRecebidoChatId
+      ? (telefoneDoDestino(ultimoRecebidoChatId, {
+          phoneNumber: c.contacts?.phone_number,
+          waLid: c.contacts?.wa_lid,
+        }) ?? "")
+      : (c.contacts?.phone_number ?? ""),
+    contactSocialIdentity: ultimoRecebidoChatId ? null : (c.contacts?.social_identity ?? null),
   }).catch(() => ({ permite: false, motivo: "pre_go_live_indisponivel" }));
   if (acessoAtual && !acessoAtual.permite) {
     const { data: updated, error } = await supabase.from("messages").update({

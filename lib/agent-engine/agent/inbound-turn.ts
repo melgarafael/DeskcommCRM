@@ -432,6 +432,7 @@ import {
   criarParadaAposEnvioFinal,
   type ModoDaParada,
 } from './parada-apos-envio';
+import { passarAudioParaEquipe, temAudioSemResposta } from './pausa-por-audio';
 
 /**
  * A descrição da ferramenta `request_human_handoff` nos DOIS lados da chave por
@@ -939,6 +940,14 @@ export const DEFAULT_MAX_SENDS_PER_TURN = 3;
  * (desfecho correto, nada a re-tentar).
  */
 export const MOTIVO_PESSOA_ASSUMIU_NO_TURNO = 'pessoa_assumiu_a_conversa';
+
+/**
+ * O `reason` do `unavailable` que a guarda do envio devolve quando o cliente
+ * escreveu de novo entre a conferência da cadeia e a 1ª bolha (#6477). Mesmo
+ * motivo do descarte `resposta_obsoleta`: o job encerra sem retry e o turno da
+ * mensagem nova lê a conversa inteira e responde a tudo.
+ */
+export const MOTIVO_RESPOSTA_OBSOLETA_NO_ENVIO = 'resposta_obsoleta';
 
 // Shape que o drain (F2-05) grava no payload do job — organization/lead vêm da
 // ROW do job (fonte confiável), nunca daqui; o payload só carrega ponteiros do CRM.
@@ -4106,6 +4115,23 @@ async function executarTurnoDoAgente(
     await adiarPeloIntervaloMinimo(turnoNoPortao);
   }
 
+  // ÁUDIO PAUSA A IA (`pausa-por-audio.ts`): opção do agente. Depois dos portões que
+  // decidem se o agente atende e antes de qualquer envio.
+  if (
+    agentConfig?.pausarEmAudio === true &&
+    !preview &&
+    liveJob().kind === 'inbound_turn' &&
+    (await temAudioSemResposta(pool, tenantId, input.conversationId))
+  ) {
+    await passarAudioParaEquipe(
+      pool,
+      { tenantId, leadId, conversationId: input.conversationId },
+      { idioma: idiomaDaOrg, log: runLog },
+    );
+    runLog.info('áudio do cliente — conversa passada para a equipe sem mensagem');
+    return;
+  }
+
   // ROTEIRO DE ATENDIMENTO (módulo opcional `fluxos_atendimento`, #1130). Entra
   // AQUI, depois de tudo que silencia o turno — handoff humano, pausa, pedido de
   // humano, opt-out ambíguo — e nunca para contato bloqueado. Na prova prática,
@@ -4344,6 +4370,10 @@ async function executarTurnoDoAgente(
   const ENVIO_ABORTADO_PELA_PESSOA: ChannelSendResult = {
     kind: 'unavailable',
     reason: MOTIVO_PESSOA_ASSUMIU_NO_TURNO,
+  };
+  const ENVIO_ABORTADO_POR_OBSOLETA: ChannelSendResult = {
+    kind: 'unavailable',
+    reason: MOTIVO_RESPOSTA_OBSOLETA_NO_ENVIO,
   };
   const ERRO_PESSOA_ASSUMIU = {
     ok: false as const,
@@ -5883,6 +5913,49 @@ async function executarTurnoDoAgente(
                 corpo: string,
                 media?: FotoParaEnvio,
               ): Promise<ChannelSendResult> => {
+                // #6477 — a conferência de resposta obsoleta do `send_message` roda
+                // antes da cadeia; o cliente também pode escrever DURANTE a cadeia
+                // (guardrails, espera do fail-safe, ritmo) e a resposta já pronta
+                // sairia repetida pelo turno da mensagem nova. A mesma régua é
+                // repetida AQUI, imediatamente antes da 1ª bolha física, ainda com
+                // `seq === 0`: se houver inbound posterior a `ultima_inbound_vista_em`
+                // (o marco que este turno leu), NADA sai — nem parcial do split — e
+                // o job encerra registrando o motivo. O turno seguinte lê o histórico
+                // completo e responde a tudo. Depois da 1ª bolha a resposta já
+                // começou e não se corta a meio (item 2 da issue).
+                if (
+                  !preview &&
+                  seq === 0 &&
+                  (await respostaFicouObsoleta(
+                    pool,
+                    { organizationId: tenantId, conversationId: input.conversationId, jobId: liveJob().id },
+                    deps.knobs.respostaObsoletaTetoMs ?? 0,
+                  ))
+                ) {
+                  turnoDescartado = true;
+                  motivoDoDescarte ??= 'resposta_obsoleta';
+                  runLog.info('resposta descartada — o cliente escreveu de novo antes da 1ª bolha', {
+                    job_id: liveJob().id,
+                    conversation_id: input.conversationId,
+                    motivo: 'resposta_obsoleta',
+                  });
+                  try {
+                    await pool.query(
+                      `update job_queue
+                          set payload = payload || jsonb_build_object('motivo_do_descarte', $3::text)
+                        where organization_id = $1 and id = $2`,
+                      [tenantId, liveJob().id, 'resposta_obsoleta'],
+                    );
+                  } catch (err) {
+                    runLog.warn('motivo do descarte não registrado no job (segue)', {
+                      job_id: liveJob().id,
+                      error: (err instanceof Error ? err.message : String(err)).slice(0, 120),
+                    });
+                  }
+                  return ENVIO_ABORTADO_POR_OBSOLETA;
+                }
+                // A guarda da pessoa fica colada no envio, DEPOIS da régua acima: a régua
+                // espera o banco, e uma pessoa pode assumir nesse intervalo.
                 if (await pessoaAssumiuDuranteOTurno()) return ENVIO_ABORTADO_PELA_PESSOA;
                 seq += 1;
                 return liveChannel().send({
@@ -6328,6 +6401,9 @@ async function executarTurnoDoAgente(
               // não é falha do canal, não há o que re-tentar — re-tentar só rodaria
               // de novo um turno que o gate do começo já vai pular.
               if (outcome.reason === MOTIVO_PESSOA_ASSUMIU_NO_TURNO) return ERRO_PESSOA_ASSUMIU;
+              // #6477 — o cliente escreveu de novo antes da 1ª bolha: o turno já foi
+              // marcado como descartado e NÃO retenta (não é indisponibilidade de canal).
+              if (outcome.reason === MOTIVO_RESPOSTA_OBSOLETA_NO_ENVIO) return ERRO_RESPOSTA_OBSOLETA;
               // transiente (transporte/tool do canal): ensina o modelo a parar; o
               // job re-tenta com a MESMA idempotency_key (ledger ficou 'requested').
               noteRunError(
@@ -8142,6 +8218,7 @@ async function executarTurnoDoAgente(
             traduzir('O turno terminou sem mensagem para o cliente e a correção automática da IA gastou todas as etapas em consultas, sem chegar a responder.', idioma),
         }[desfechoTerminal],
       });
+      let aberturaDoCasoLancou = false;
       if (agentConfig?.casesEnabled === true && !estadoDoTurno.openedCaseThisTurn && !haCasoAberto) {
         try {
           const caso = await openCase(
@@ -8173,8 +8250,12 @@ async function executarTurnoDoAgente(
             job_id: job?.id ?? null,
             error: (err instanceof Error ? err.message : String(err)).slice(0, 160),
           });
+          aberturaDoCasoLancou = true;
         }
-      } else if (agentConfig?.casesEnabled !== true) {
+      }
+      // #6470: o caso que LANÇOU (fronteira do atendimento obsoleta, erro de banco)
+      // cai no mesmo aviso dos casos desligados — sem isto a equipe não fica sabendo.
+      if (agentConfig?.casesEnabled !== true || aberturaDoCasoLancou) {
         // #4665: com casos desligados (o padrão) o log de erro acima era o único
         // rastro — o cliente sem resposta e ninguém na Central sabendo. O aviso
         // leva o MESMO texto do caso, no idioma da organização, e aponta para a

@@ -145,7 +145,7 @@ describe("Field: ligação rótulo, descrição e erro", () => {
 
   it("função-filha recebe id, describedby e invalid, e o chamador os aplica", () => {
     render(
-      <Field label="Escolha" description="Ajuda" error="Erro">
+      <Field id="escolha" label="Escolha" description="Ajuda" error="Erro">
         {(p) => <input data-testid="x" {...p} />}
       </Field>,
     );
@@ -305,7 +305,7 @@ describe("Checkbox, Radio e react-hook-form", () => {
     await userEvent.type(screen.getByLabelText("Nome"), "Ana");
     await userEvent.click(screen.getByRole("button", { name: "Enviar" }));
     expect(onValido).toHaveBeenCalledTimes(1);
-    expect(onValido.mock.calls[0][0]).toEqual({
+    expect(onValido.mock.calls[0]![0]).toEqual({
       aceita: false,
       extra: true,
       plano: "a",
