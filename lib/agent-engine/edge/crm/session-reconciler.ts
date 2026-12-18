@@ -28,7 +28,7 @@
 import type pg from 'pg';
 
 import { canonicalWahaExternalId, chatIdFromWaMessageId, parseWahaMessageId, wahaEchoExternalIds } from '@/lib/waha/message-id';
-import { chatIndividualDaMensagem, chatSegueNaFicha } from '@/lib/waha/ultima-recebida';
+import { chatIndividualDaMensagem, chatSegueNaFicha, telefoneDoDestino } from '@/lib/waha/ultima-recebida';
 import { lerNumerosDeTeste, numeroPodeTestar, preGoLiveAtivo } from '@/lib/ai/elegibilidade/pre-go-live';
 import { canalDesativado } from '@/lib/channels/desativado';
 import {
@@ -633,7 +633,8 @@ export async function redriveQueued(
     // o recibo; só o próximo item é recusado, e a mensagem recusada continua
     // `queued` para o tique do processo que subir depois.
     if (signal?.aborted) break;
-    const chatId = chatIdOf(m, await ultimaRecebidaDaFicha(pool, m, log));
+    const ultimoRecebido = await ultimaRecebidaDaFicha(pool, m, log);
+    const chatId = chatIdOf(m, ultimoRecebido);
     if (chatId === null || m.body === null) {
       log.warn('watchdog: queued sem destino/corpo — pulada', { message_id: m.id });
       continue;
@@ -712,7 +713,11 @@ export async function redriveQueued(
         log.info('watchdog: reenvio bloqueado — canal pausado', { message_id: m.id });
         continue;
       }
-      if (preGoLiveAtivo(atual.metadata) && !numeroPodeTestar(atual.phone_number ?? '', lerNumerosDeTeste(atual.metadata))) {
+      // A lista vale para o destino do reenvio (`chatId`), não só para o principal.
+      const telefoneConferido = ultimoRecebido
+        ? telefoneDoDestino(ultimoRecebido, { phoneNumber: atual.phone_number, waLid: m.wa_lid })
+        : atual.phone_number;
+      if (preGoLiveAtivo(atual.metadata) && !numeroPodeTestar(telefoneConferido ?? '', lerNumerosDeTeste(atual.metadata))) {
         await pool.query(
           `update messages set status = 'failed', error_code = 'pre_go_live',
              error_message = 'Envio automático bloqueado pelo modo de teste do canal.'
