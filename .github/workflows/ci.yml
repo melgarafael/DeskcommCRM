@@ -796,7 +796,7 @@ jobs:
     # (vale para os jobs NOVOS; os que já estão na fila do runner próprio têm de
     # ser cancelados e reexecutados). Para desfazer de vez: `runs-on: ubuntu-latest`
     # aqui e ajustar tests/unit/executor-proprio-so-roda-o-que-e-nosso.test.ts.
-    runs-on: ${{ vars.RUNNER_PROPRIO == 'ligado' && !endsWith(github.actor, '[bot]') && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","deskcomm-vps"]') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest  # MEDIÇÃO: branch descartável, não mesclar
     needs: [invariants-alcance]
     concurrency:
       group: ${{ github.workflow }}-invariants-majors-pg${{ matrix.pg }}-${{ github.event.pull_request.number || github.ref }}${{ github.event_name == 'pull_request' && github.run_attempt != '1' && format('-reentrada-{0}', github.event.pull_request.head.sha) || '' }}${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt != '1' && format('-reentrada-{0}', github.sha) || '' }}
