@@ -300,6 +300,9 @@ interface InboxLayoutProps {
    * O painel do contato começa recolhido? Vem do cookie lido no SERVIDOR
    * (`app/app/inbox/page.tsx`), como `sidebar_collapsed` no layout da casca: é o
    * que evita o painel nascer aberto e pular para trilho depois da hidratação.
+   *
+   * `undefined` = a pessoa nunca escolheu (cookie ausente) — só aí a disposição
+   * da extensão decide. Quem abriu ou recolheu pelo botão manda (#5977).
    */
   painelRecolhidoInicial?: boolean;
   /**
@@ -333,7 +336,7 @@ export function InboxLayout(props: InboxLayoutProps = {}) {
 function InboxNoEscopo({
   initialSelectedId = null,
   rascunho = null,
-  painelRecolhidoInicial = false,
+  painelRecolhidoInicial,
   layoutDeExtensao = null,
   modulosDaLateral,
   abasDaInbox,
@@ -461,7 +464,9 @@ function InboxNoEscopo({
    * sem ele o painel só reagiria depois da volta ao servidor.
    */
   const [painelRecolhido, setPainelRecolhido] = useState(
-    painelRecolhidoInicial ||
+    // A escolha da PESSOA vence a da empresa: o layout da extensão só é o ponto
+    // de partida de quem ainda não mexeu no botão (doc 535, opção A).
+    painelRecolhidoInicial ??
       disposicaoDaTela(layoutDeExtensao, "inbox") === "inbox-em-trilho",
   );
   const alternarPainelDoContato = useCallback(() => {

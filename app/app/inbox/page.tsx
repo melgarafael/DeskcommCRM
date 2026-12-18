@@ -47,7 +47,12 @@ export default async function InboxPage({
   // mesmo motivo do `sidebar_collapsed` (`app/app/layout.tsx`): sem isto o
   // primeiro render traz o painel aberto e a grade só se ajusta depois da
   // hidratação — a conversa nasce estreita e pula para larga.
-  const painelRecolhido = (await cookies()).get("inbox_painel_recolhido")?.value === "1";
+  //
+  // Três estados, não dois: "1" recolheu, "0" abriu, ausente = nunca escolheu.
+  // Só o ausente deixa a disposição da extensão decidir (#5977); ler apenas o
+  // "1" fazia o layout da empresa fechar de novo a ficha de quem a abriu.
+  const cookieDoPainel = (await cookies()).get("inbox_painel_recolhido")?.value;
+  const painelRecolhido = cookieDoPainel === undefined ? undefined : cookieDoPainel === "1";
   // A LATERAL DESTA PESSOA (#3008): quais módulos e em que ordem. Vem do
   // metadata da própria pessoa, lido no servidor pela mesma razão do recolhido
   // acima — a lateral não pode nascer completa e "pular" para a escolhida

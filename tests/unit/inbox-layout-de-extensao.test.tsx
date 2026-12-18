@@ -157,13 +157,14 @@ beforeAll(() => {
   window.HTMLElement.prototype.scrollIntoView = vi.fn();
 });
 
-function montar(layoutDeExtensao: LayoutDeExtensao | null) {
+function montar(layoutDeExtensao: LayoutDeExtensao | null, painelRecolhidoInicial?: boolean) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
       <InboxLayout
         initialSelectedId={CONVERSA}
         layoutDeExtensao={layoutDeExtensao}
+        painelRecolhidoInicial={painelRecolhidoInicial}
       />
     </QueryClientProvider>,
   );
@@ -195,6 +196,18 @@ describe("Inbox em trilho — layout de extensão aplicado na tela (#5977)", () 
     expect(grade().className).toContain(trilhaDaFicha);
     expect(grade().className).not.toContain(trilhaDoTrilho);
     expect(grade().hasAttribute("data-layout-de-extensao")).toBe(false);
+  });
+
+  // A escolha da PESSOA vence a da empresa (doc 535, opção A). O cookie
+  // `inbox_painel_recolhido` vale "0" depois que ela abre a ficha pelo botão; a
+  // página passa isso como `false`, e o layout não pode fechar a ficha de novo.
+  it("quem abriu a ficha pelo botão a encontra aberta, mesmo com o layout ligado", async () => {
+    montar("inbox-em-trilho", false);
+    expect(await screen.findByTestId("inbox-demandas")).toBeTruthy();
+    expect(screen.queryByTestId("inbox-painel-recolhido")).toBeNull();
+    expect(grade().className).toContain(trilhaDaFicha);
+    // A disposição da empresa segue em vigor; só não passa por cima da pessoa.
+    expect(grade().getAttribute("data-layout-de-extensao")).toBe("inbox-em-trilho");
   });
 
   it("não muda cores: a grade não ganha cor, fundo nem folha de estilo", async () => {
