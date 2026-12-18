@@ -58,6 +58,25 @@ import { describe, expect, it } from "vitest";
 
 const RAIZ = join(__dirname, "..", "..");
 const LIB = join(RAIZ, "lib");
+const ESTE_TESTE = relative(RAIZ, __filename).split(sep).join("/");
+const DOC = "docs/architecture/fronteira-de-imports-de-lib.md";
+
+/** O que fazer quando o vermelho vem — para quem leva a falha não precisar abrir este arquivo. */
+const SE_CRUZOU = [
+  "O núcleo de lib/ passou a importar pasta de módulo opcional (relações listadas abaixo, arquivo -> pasta).",
+  "Duas saídas:",
+  "  1. mova o código usado para uma pasta de núcleo e importe de lá;",
+  `  2. se a dependência é intencional, declare a exceção com motivo, no mesmo PR: a linha em EXCECOES de ${ESTE_TESTE}`,
+  `     E a linha com o motivo na tabela de ${DOC}.`,
+  "     Se a pasta de origem é código de um módulo opcional com outro nome (ex.: lib/pagamentos = módulo",
+  "     link_de_pagamento), a relação é módulo -> módulo: declare a exceção com esse motivo, sem mover código.",
+  "",
+].join("\n");
+const SE_SOBROU = [
+  "Estas exceções não existem mais em lib/ (o import saiu — ótimo).",
+  `Apague a linha de EXCECOES em ${ESTE_TESTE} e a linha correspondente da tabela de ${DOC}.`,
+  "",
+].join("\n");
 
 /** Uma relação congelada: `arquivo` (relativo à raiz, com `lib/`) → `pasta` do módulo. */
 type Excecao = `${string} -> ${string}`;
@@ -195,7 +214,7 @@ function declaracaoSoDeTipo(no: ts.ImportDeclaration | ts.ExportDeclaration): bo
 
 /**
  * Os especificadores que carregam valor em execução, lidos pelo parser do TypeScript.
- * Exportado para o teste sintético do instrumento abaixo; a varredura real parte daqui.
+ * Usado pelo teste sintético do instrumento abaixo e pela varredura real.
  */
 function especificadoresDeValor(fonte: string, arquivo: string): string[] {
   const sf = ts.createSourceFile(
@@ -223,13 +242,9 @@ function especificadoresDeValor(fonte: string, arquivo: string): string[] {
       ts.isStringLiteral(no.moduleReference.expression)
     ) {
       specs.push(no.moduleReference.expression.text);
-    } else if (
-      ts.isCallExpression(no) &&
-      no.expression.kind === ts.SyntaxKind.ImportKeyword &&
-      no.arguments.length > 0 &&
-      ts.isStringLiteral(no.arguments[0])
-    ) {
-      specs.push(no.arguments[0].text);
+    } else if (ts.isCallExpression(no) && no.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      const alvo = no.arguments[0];
+      if (alvo !== undefined && ts.isStringLiteral(alvo)) specs.push(alvo.text);
     }
     ts.forEachChild(no, visitar);
   };
@@ -297,18 +312,21 @@ describe("fronteira de imports de lib/ — núcleo não importa módulo opcional
     expect(modulos.has("revisao-por-km")).toBe(true);
     expect(pastasDePrimeiroNivel(LIB).filter((p) => !modulos.has(p)).length).toBeGreaterThan(50);
     expect(arquivosDeLib().length).toBeGreaterThan(1000);
-    expect(atuais.length).toBe(EXCECOES.length);
+    expect(atuais.length).toBeGreaterThan(0);
+    // As comparações abaixo são por conjunto e não veem linha repetida em EXCECOES.
+    const repetidas = EXCECOES.filter((relacao, i) => EXCECOES.indexOf(relacao) !== i);
+    expect(repetidas, `linha repetida em EXCECOES de ${ESTE_TESTE}: apague a repetição`).toEqual([]);
   });
 
   it("nenhum arquivo do núcleo importa pasta de módulo opcional fora do baseline", () => {
     const declaradas = new Set<string>(EXCECOES);
     const novas = violacoesAtuais().filter((relacao) => !declaradas.has(relacao));
-    expect(novas).toEqual([]);
+    expect(novas, SE_CRUZOU).toEqual([]);
   });
 
   it("o baseline não guarda exceção sobrando — a lista só encolhe", () => {
     const atuais = new Set<string>(violacoesAtuais());
     const sobrando = [...EXCECOES].filter((relacao) => !atuais.has(relacao)).sort();
-    expect(sobrando).toEqual([]);
+    expect(sobrando, SE_SOBROU).toEqual([]);
   });
 });
