@@ -8,4 +8,4 @@ Em Integrações > Feegow, o profissional escolhido para a IA passou a valer par
 
 ## Requer atenção
 
-Se a clínica escolheu um profissional para a IA e ela oferecia horários de outros médicos, ela deixa de fazer isso. Para voltar a consultar todos, deixe o campo do profissional vazio. Crédito: contribuição da comunidade.
+Se a clínica escolheu um profissional para a IA e ela oferecia horários de outros médicos, ela deixa de fazer isso. Para voltar a consultar todos, deixe o campo do profissional vazio. Contribuição de @LukasWyver (#6618).

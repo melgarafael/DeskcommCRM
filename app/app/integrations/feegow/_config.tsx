@@ -224,7 +224,7 @@ export function ConfiguracaoFeegow({
           ]}
         />
         <p className="text-sm text-muted-foreground lg:col-span-2">
-          {t("A IA só vê a agenda deste profissional. A equipe continua vendo todos.")}
+          {t("Com um profissional escolhido, a IA só vê a agenda dele. Sem escolha, ela vê todos. A equipe continua vendo todos.")}
         </p>
       </div>
       <label className="flex items-start gap-3 rounded-md border p-4 text-sm">
