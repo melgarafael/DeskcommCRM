@@ -633,7 +633,6 @@
   "Abra a conversa: o cartão no fim do fio diz por que a IA passou, o que ela já tentou e se o cliente foi avisado.": "Konuşmayı açın: akışın sonundaki kart AI'nın neden aktardığını, neler denediğini ve müşterinin bilgilendirilip bilgilendirilmediğini söyler.",
   "Abra a integração Asaas, encontre a cobrança pelo nome do cliente e vincule-a a uma empresa ou a um contato.": "Asaas entegrasyonunu açın, ödemeyi müşteri adıyla bulun ve bir şirkete veya kişiye bağlayın.",
   "Abra a tarefa e conclua antes do prazo — ou reagende agora, se já dá para ver que não vai caber.": "Görevi açın ve süre dolmadan tamamlayın — ya da zaten yetişmeyeceği görülüyorsa şimdi yeniden planlayın.",
-  "Abra este endereço no celular. No computador, Chrome e Edge instalam pelo ícone na barra de endereço.": "Bu adresi telefonda açın. Bilgisayarda Chrome ve Edge, adres çubuğundaki simgeyle kurar.",
   "Abra o agente que atende esse número, ligue este fluxo em «follow-ups que arma» e publique a versão.": "Bu numaraya yanıt veren asistanı açın, «kurduğu takip mesajları» bölümünde bu akışı açın ve sürümü yayınlayın.",
   "Abra o atendimento e diga o que fazer: concluir, pedir informação ao cliente ou passar para uma pessoa.": "Görüşmeyi açın ve ne yapılacağını söyleyin: tamamlamak, müşteriden bilgi istemek veya bir çalışana aktarmak.",
   "Abra o caso para responder. A IA continua atendendo o cliente enquanto isso.": "Yanıt vermek için talebi açın. Bu sırada AI müşteriye yanıt vermeye devam eder.",
@@ -1094,7 +1093,6 @@
   "Aplicar regras de atendimento": "Görüşme kurallarını uygula",
   "Aplicar um plano de tarefas ao negócio": "Fırsata bir görev planı uygula",
   "Aplique etiquetas às conversas ou aumente o período — é por etiqueta que se vê qual assunto ocupa a operação.": "Konuşmalara etiket uygulayın veya dönemi uzatın — operasyonu hangi konunun meşgul ettiği etiketle görülür.",
-  "App no celular": "Telefonda uygulama",
   "Aprender e evoluir": "Öğrenme ve gelişim",
   "Aprendizado adicionado.": "Öğrenilen bilgi eklendi.",
   "Aprendizado arquivado.": "Öğrenilen bilgi arşivlendi.",
@@ -4818,7 +4816,6 @@
   "Alterar relatórios e análises.": "Raporları ve analizleri değiştirme.",
   "Instalações do app": "Uygulama kurulumları",
   "Instale o app para abrir pelo ícone e receber os avisos.": "Simgeyle açmak ve bildirimleri almak için uygulamayı kurun.",
-  "Instale o sistema na tela de início do celular e receba os avisos.": "Sistemi telefonun ana ekranına kurun ve bildirimleri alın.",
   "Instale uma vez antes de fechar o head e mantenha o botão normal de WhatsApp. Use apenas um script por número. O visitante precisa enviar a mensagem com o código para a atribuição chegar ao CRM.": "Bir kez, head kapanmadan önce kurun ve normal WhatsApp düğmesini koruyun. Numara başına yalnızca bir betik kullanın. Ziyaretçinin atfın CRM'e ulaşması için kodu içeren mesajı göndermesi gerekir.",
   "Instrução (opcional)": "Talimat (isteğe bağlı)",
   "Instrução para a IA": "AI için talimat",
@@ -11746,5 +11743,9 @@
   "O agente está configurado para não responder quando chega áudio": "Temsilci, ses geldiğinde yanıt vermeyecek şekilde ayarlanmış",
   "(arquivado em Funis)": "(Huniler'de arşivlendi)",
   "Um funil marcado aqui foi excluído e impede salvar o assistente.": "Burada işaretlenen bir huni silindi ve asistanın kaydedilmesini engelliyor.",
-  "Funis marcados aqui foram excluídos e impedem salvar o assistente.": "Burada işaretlenen huniler silindi ve asistanın kaydedilmesini engelliyor."
+  "Funis marcados aqui foram excluídos e impedem salvar o assistente.": "Burada işaretlenen huniler silindi ve asistanın kaydedilmesini engelliyor.",
+  "Instalar o aplicativo": "Uygulamayı yükle",
+  "Instale o sistema como aplicativo, no celular ou no computador, e receba os avisos.": "Sistemi telefonunuza veya bilgisayarınıza uygulama olarak kurun ve bildirimleri alın.",
+  "No computador, o Chrome e o Edge instalam pelo ícone na barra de endereço. No celular, abra este endereço no Chrome (Android) ou no Safari (iPhone).": "Bilgisayarda Chrome ve Edge, adres çubuğundaki simgeyle kurar. Telefonda bu adresi Chrome (Android) veya Safari (iPhone) ile açın.",
+  "Nova versão do sistema disponível. Recarregue a página quando terminar o que está fazendo.": "Sistemin yeni bir sürümü mevcut. Yaptığınız işi bitirdiğinizde sayfayı yeniden yükleyin."
 }

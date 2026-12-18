@@ -207,6 +207,14 @@ export const ENTIDADE_ESPERADA_POR_GATILHO = {
   // com esta palavra" mora em `trigger_config` e é aplicado por
   // `lib/automation/recorte-do-gatilho.ts`.
   "instagram.comment": "contact",
+  // Eventos de e-commerce/checkout (Yampi, Nuvemshop, etc.) com entidade `contact`
+  // para hidratar `context.contact` e `context.lead` no motor de automação:
+  // permitem recuperar PIX pendente, abandonar carrinho e avisar etapa/rastreio no WhatsApp.
+  "order.created": "contact",
+  "order.paid": "contact",
+  "order.payment_refused": "contact",
+  "order.tracking_updated": "contact",
+  "cart.abandoned": "contact",
 } as const;
 
 export type GatilhoDeAutomacao = keyof typeof ENTIDADE_ESPERADA_POR_GATILHO;
