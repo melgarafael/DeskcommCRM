@@ -123,12 +123,20 @@ test("um endereço de aba desconhecido cai na aba padrão, não numa tela vazia"
  *
  * A chave "Disponível", sim, é clicada — ela é a entrada do estado que o selo lê.
  *
- * ═══ Sem relógio mockado ═════════════════════════════════════════════════════
- * A janela é calculada A PARTIR DE AGORA, no fuso da jornada: uma que CONTÉM
- * este instante e outra que não. Assim o caso é determinístico a qualquer hora
- * do dia, sem `clock.install()` — e exercita o mesmo `Intl` que o produto usa.
+ * ═══ O relógio do navegador é FIXADO, no início da hora corrente ═══════════
+ * As janelas são calculadas a partir de um "agora" do próprio teste, no fuso da
+ * jornada: uma que CONTÉM esse instante e outra que não. Esse agora precisa ser
+ * o MESMO aqui e na tela, que calcula o selo no navegador (`StatusBadge`).
+ *
+ * Com o relógio de parede o caso reprovava às 23:59 de Brasília (issue #6582):
+ * a jornada "do dia inteiro" é 00:00–23:59 com fim EXCLUSIVO, e o formato HH:MM
+ * não tem como escrever 24:00 — nesse minuto ela não contém o agora. O início da
+ * hora nunca é 23:59, e por ficar no passado o navegador continua vendo a sessão
+ * como válida. Brasília não tem horário de verão: a hora cheia em UTC é a mesma.
  */
 test("o selo de plantão distingue de plantão, fora do horário e desligado", async ({ page }) => {
+  const AGORA = new Date(Math.floor(Date.now() / 3_600_000) * 3_600_000);
+  await page.clock.setFixedTime(AGORA);
   const creds = lerCreds();
   await entrar(page, creds);
   await page.goto("/app/team?aba=atendimento");
@@ -149,7 +157,7 @@ test("o selo de plantão distingue de plantão, fora do horário e desligado", a
     weekday: "short",
     hour: "2-digit",
     hourCycle: "h23",
-  }).formatToParts(new Date());
+  }).formatToParts(AGORA);
   const DIAS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const dow = DIAS.indexOf(partes.find((x) => x.type === "weekday")!.value);
   const hora = Number(partes.find((x) => x.type === "hour")!.value);
