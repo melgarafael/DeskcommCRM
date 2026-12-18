@@ -105,7 +105,7 @@ function validarFraseDaNovidade(chave: string, valor: string, nomeDoProduto: str
     throw new FragmentoInvalido(`\`${chave}\` tem ${n} caracteres: o modal aceita de ${MINIMO_DO_TEXTO} a ${MAXIMO_DO_TEXTO}`);
   }
   if (MARCACAO.test(valor)) {
-    throw new FragmentoInvalido(`\`${chave}\` é texto puro: sem markdown, asterisco, crase, colchete nem lista`);
+    throw new FragmentoInvalido(`\`${chave}\` precisa ser texto puro: sem markdown, asterisco, crase, colchete nem lista`);
   }
   if (nomeDoProduto && valor.toLowerCase().includes(nomeDoProduto.toLowerCase())) {
     throw new FragmentoInvalido(`\`${chave}\` cita o nome do produto: a instalação pode ter outra marca`);
@@ -147,7 +147,7 @@ function lerNovidade(
     return null;
   }
   if (!pt) throw new FragmentoInvalido("`tela` sem `novidade`: o link precisa da frase que o explica");
-  if (!tela) throw new FragmentoInvalido("`novidade` sem `tela`: a frase precisa abrir a tela onde a mudança está");
+  if (!tela) throw new FragmentoInvalido("`novidade` sem `tela`: informe a tela onde a mudança está, para o link funcionar");
 
   validarFraseDaNovidade("novidade", pt, nomeDoProduto);
   if (es) validarFraseDaNovidade("novidade_es", es, nomeDoProduto);

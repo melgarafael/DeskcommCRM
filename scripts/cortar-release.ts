@@ -170,7 +170,7 @@ function main(argv: readonly string[]): number {
   process.stdout.write(`  novidades para quem usa: ${itens} item(ns)\n`);
   for (const arquivo of capacidadesSemNovidade(fragmentos)) {
     process.stdout.write(
-      `  AVISO: ${arquivo} é capacidade_nova sem \`novidade\`/\`tela\`. Se quem usa vê a mudança, diga a ele; se não, ignore.\n`,
+      `  AVISO: ${arquivo} é capacidade_nova sem \`novidade\`/\`tela\`. Se a mudança aparece para quem usa, descreva-a nesses campos; se não, ignore este aviso.\n`,
     );
   }
 

@@ -173,9 +173,9 @@ o montador, uma vez só.
 
 ### A novidade para quem usa
 
-O CHANGELOG fala com quem instala e opera. Quem USA o sistema (atendente, gestor) não lê
+O CHANGELOG fala com quem instala e opera. Quem USA o sistema (atendente, gestor) não lê o
 CHANGELOG, e a mudança que o afeta chega sem aviso. O fragmento pode carregar, além do texto
-do operador, uma frase para ele e a tela onde a mudança está:
+do operador, uma frase para quem usa e a tela onde a mudança está:
 
 ```markdown
 novidade: Agora dá para filtrar as conversas por etiqueta    # 15 a 140 caracteres
@@ -188,7 +188,7 @@ tela: /app/inbox                                              # rota do catálog
   são opcionais e só existem com `novidade`.
 - **Texto puro, uma linha, sem o nome do produto.** Markdown chegaria cru ao modal, e a marca
   da instalação pode ser outra.
-- **A `tela` existe**: tem de ser uma rota `/app/...` de `NAV_CATALOG` (`lib/navigation/catalogo.ts`).
+- **A `tela` precisa existir**: tem de ser uma rota `/app/...` de `NAV_CATALOG` (`lib/navigation/catalogo.ts`).
 - **Chave desconhecida que comece com `novidade` ou `tela` reprova.** Sem isso, `novidade_pt` ou
   `telas` seriam ignorados em silêncio e a novidade não chegaria a ninguém.
 - **`capacidade_nova` sem `novidade` não reprova**: `pnpm release:conferir` só avisa. Uma
