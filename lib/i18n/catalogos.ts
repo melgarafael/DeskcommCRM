@@ -24,6 +24,7 @@ export type Catalogo = Readonly<Record<string, string>>;
 /** Um `import()` por idioma: cada um vira um arquivo separado no navegador. */
 const CARREGADORES: Partial<Record<Idioma, () => Promise<{ default: Catalogo }>>> = {
   en: () => import("./traducoes/en.json"),
+  fr: () => import("./traducoes/fr.json"),
   "pt-PT": () => import("./traducoes/pt-PT.json"),
 };
 
