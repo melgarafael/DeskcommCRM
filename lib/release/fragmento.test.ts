@@ -244,8 +244,51 @@ describe("fragmento — a novidade para quem usa", () => {
     const catalogo = new Set(["/app/inbox"]);
     const com = (tela: string) => comCampos([`novidade: ${frase}`, `tela: ${tela}`]);
     expect(() => parseFragmento("x.md", com("/app/inbox"), { telasConhecidas: catalogo })).not.toThrow();
-    expect(() => parseFragmento("x.md", com("/app/rota-que-nao-existe"), { telasConhecidas: catalogo })).toThrow(/não existe no catálogo/);
-    expect(() => parseFragmento("x.md", com("https://exemplo.test"))).toThrow(/não existe no catálogo/);
-    expect(() => parseFragmento("x.md", com("/login"))).toThrow(/não existe no catálogo/);
+    expect(() => parseFragmento("x.md", com("/app/rota-que-nao-existe"), { telasConhecidas: catalogo })).toThrow(
+      /`tela: \/app\/rota-que-nao-existe` não está no catálogo de navegação/,
+    );
+    expect(() => parseFragmento("x.md", com("https://exemplo.test"))).toThrow(/`tela` precisa ser uma rota `\/app\/\.\.\.`/);
+    expect(() => parseFragmento("x.md", com("/login"))).toThrow(/`tela` precisa ser uma rota/);
+  });
+
+  it("sem catálogo, rota /app bem formada passa: a mensagem de catálogo só sai quando ele foi conferido", () => {
+    const com = (tela: string) => comCampos([`novidade: ${frase}`, `tela: ${tela}`]);
+    expect(() => parseFragmento("x.md", com("/app/rota-que-nao-existe"))).not.toThrow();
+    expect(() => parseFragmento("x.md", com("/login"))).not.toThrow(/catálogo/);
+  });
+
+  it("a mensagem de marcação cita o caractere encontrado", () => {
+    const com = (texto: string) => comCampos([`novidade: ${texto}`, "tela: /app/inbox"]);
+    expect(() => parseFragmento("x.md", com("Agora dá para **filtrar** por etiqueta"))).toThrow(
+      "o caractere `*` não é aceito (sem markdown, lista nem marcação)",
+    );
+    expect(() => parseFragmento("x.md", com("Use `filtro` nas conversas"))).toThrow("o caractere ``` não é aceito");
+  });
+
+  it("`>` no meio da frase é permitido; `>` que abre a linha (citação) reprova", () => {
+    const com = (texto: string) => comCampos([`novidade: ${texto}`, "tela: /app/inbox"]);
+    expect(() => parseFragmento("x.md", com("Configurações > Equipe agora mostra o cargo"))).not.toThrow();
+    expect(() => parseFragmento("x.md", com("> Agora dá para filtrar as conversas"))).toThrow(
+      "o caractere `>` não é aceito",
+    );
+    expect(() => parseFragmento("x.md", com("Agora há <b>filtro</b> nas conversas"))).toThrow(
+      "o caractere `<` não é aceito",
+    );
+  });
+
+  it("chave da novidade com outra caixa (`Novidade`, `TELA`) reprova como desconhecida", () => {
+    for (const chave of ["Novidade", "TELA", "Novidade_ES", "Tela_en"]) {
+      expect(
+        () => parseFragmento("x.md", comCampos([`novidade: ${frase}`, "tela: /app/inbox", `${chave}: x`])),
+        chave,
+      ).toThrow(/campo desconhecido/);
+    }
+  });
+
+  it("chave repetida no frontmatter reprova, em vez de a última vencer em silêncio", () => {
+    expect(() => parseFragmento("x.md", comCampos([`novidade: ${frase}`, "tela: /app/inbox", "tela: /app/contatos"]))).toThrow(
+      /chave duplicada `tela`/,
+    );
+    expect(() => parseFragmento("x.md", comCampos(["autor: a", "autor: b"]))).toThrow(/chave duplicada `autor`/);
   });
 });

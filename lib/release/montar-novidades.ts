@@ -9,7 +9,7 @@
  * Módulo PURO: recebe dado, devolve dado. Quem lê e grava o arquivo é o CLI.
  */
 import {
-  type ArquivoDeNovidades,
+  ArquivoDeNovidades,
   compararVersoes,
   FORMATO_DAS_NOVIDADES,
   type ItemDeNovidade,
@@ -53,7 +53,9 @@ export function registrarNovidades(
       return Number.isNaN(d) ? 0 : d;
     })
     .slice(0, MAXIMO_DE_RELEASES);
-  return { formato: FORMATO_DAS_NOVIDADES, releases };
+  // `parse`, e não confiança no que se montou: o arquivo que sai do corte passa
+  // pelo mesmo schema que o app usa para ler (limites de texto e de data inclusive).
+  return ArquivoDeNovidades.parse({ formato: FORMATO_DAS_NOVIDADES, releases });
 }
 
 /** O texto exato do arquivo: dois espaços, quebra de linha final. */

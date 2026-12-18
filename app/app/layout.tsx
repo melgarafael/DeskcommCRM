@@ -52,8 +52,25 @@ import { VoiceCallProvider } from "@/components/voice/VoiceCallContext";
 import { ProvedorDaOcupacaoDoRodape } from "@/lib/ui/rodape-ocupado";
 import { acessoFoiRevogado } from "@/lib/auth/vinculo-revogado";
 import { NovidadesModal } from "@/components/shell/NovidadesModal";
-import { lerArquivoDeNovidadesOuVazio } from "@/lib/novidades/tipos";
+import { releasesAteAVersao } from "@/lib/novidades/selecionar";
+import { ARQUIVO_VAZIO, lerArquivoDeNovidades } from "@/lib/novidades/tipos";
 import novidadesDaVersao from "@/lib/novidades/novidades.json";
+
+/**
+ * O arquivo de novidades é lido e validado UMA vez, quando o módulo carrega, e
+ * não a cada renderização do layout. Arquivo torto vira "sem novidades" (a casca
+ * nunca cai por causa dele) e deixa o aviso no log, para quem opera ver.
+ */
+const ARQUIVO_DE_NOVIDADES = (() => {
+  try {
+    return lerArquivoDeNovidades(novidadesDaVersao);
+  } catch (erro) {
+    logger.warn("app: novidades.json ilegível — sem modal de novidades", {
+      erro: erro instanceof Error ? erro.message : String(erro),
+    });
+    return ARQUIVO_VAZIO;
+  }
+})();
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await loadAuthUser();
@@ -463,7 +480,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             Impersonação e sessão de suporte não montam (ver o componente). */}
         {!user.support && (
           <NovidadesModal
-            arquivo={lerArquivoDeNovidadesOuVazio(novidadesDaVersao)}
+            arquivo={releasesAteAVersao(ARQUIVO_DE_NOVIDADES, process.env.APP_VERSION)}
             versaoInstalada={process.env.APP_VERSION}
             cadastroDeMfaPendente={needsMfaGate && !enrolled}
           />

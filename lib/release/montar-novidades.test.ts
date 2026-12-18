@@ -161,3 +161,27 @@ describe("novidades — o aviso de capacidade sem novidade", () => {
     expect(avisos).toEqual(["a.md"]);
   });
 });
+
+describe("novidades — o arquivo que sai do corte passa pelo schema", () => {
+  it("o resultado é o do `parse`: data que não existe no calendário reprova no corte", () => {
+    expect(() =>
+      registrarNovidades(ARQUIVO_VAZIO, [comNovidade()], "1.2.0", "2026-02-31"),
+    ).toThrow();
+    expect(() =>
+      registrarNovidades(ARQUIVO_VAZIO, [comNovidade()], "1.2.0", "10/12/2026"),
+    ).toThrow();
+  });
+
+  it("emoji nos dois lados: a frase que o fragmento aceita é a que o arquivo aceita", () => {
+    // 140 emojis = 280 unidades UTF-16: passa no fragmento (pontos de código) e
+    // precisa passar no schema; 15 emojis = 30 unidades, idem no mínimo.
+    for (const n of [15, 140]) {
+      const f = comNovidade("a.md", "😀".repeat(n));
+      const novo = registrarNovidades(ARQUIVO_VAZIO, [f], "1.2.0", "2026-12-10");
+      expect(novo.releases[0]?.itens[0]?.texto, String(n)).toBe("😀".repeat(n));
+    }
+    // E o mesmo corte nos dois lados: 141 e 14 reprovam já no fragmento.
+    expect(() => comNovidade("a.md", "😀".repeat(141))).toThrow(/141 caracteres/);
+    expect(() => comNovidade("a.md", "😀".repeat(14))).toThrow(/14 caracteres/);
+  });
+});

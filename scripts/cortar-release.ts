@@ -27,8 +27,6 @@ import {
   registrarNovidades,
   serializarNovidades,
 } from "../lib/release/montar-novidades";
-import { DEFAULT_APP_NAME } from "../lib/branding";
-import { NAV_CATALOG } from "../lib/navigation/catalogo";
 import { ARQUIVO_VAZIO, lerArquivoDeNovidades } from "../lib/novidades/tipos";
 
 const RAIZ = path.resolve(__dirname, "..");
@@ -48,18 +46,12 @@ export function arquivosDeFragmento(dir: string): string[] {
     .sort();
 }
 
-/** O que a novidade confere e só o aplicativo inteiro sabe: as rotas do menu e o nome do produto. */
-const CONFERENCIAS: ConferenciasDaNovidade = {
-  telasConhecidas: new Set(NAV_CATALOG.map((d) => d.href)),
-  nomeDoProduto: DEFAULT_APP_NAME.replace(/crm$/i, ""),
-};
-
-function lerFragmentos(dir: string): Fragmento[] {
+function lerFragmentos(dir: string, conferencias: ConferenciasDaNovidade): Fragmento[] {
   const problemas: string[] = [];
   const lidos: Fragmento[] = [];
   for (const arquivo of arquivosDeFragmento(dir)) {
     try {
-      lidos.push(parseFragmento(arquivo, fs.readFileSync(path.join(dir, arquivo), "utf8"), CONFERENCIAS));
+      lidos.push(parseFragmento(arquivo, fs.readFileSync(path.join(dir, arquivo), "utf8"), conferencias));
     } catch (erro) {
       problemas.push(`  ${arquivo}: ${erro instanceof Error ? erro.message : String(erro)}`);
     }
@@ -104,7 +96,14 @@ function maiorTagLocal(): string | null {
 /** Sem o arquivo, parte do vazio; com ele torto, o corte para (`lerArquivoDeNovidades`). */
 function lerNovidades() {
   if (!fs.existsSync(NOVIDADES)) return ARQUIVO_VAZIO;
-  return lerArquivoDeNovidades(JSON.parse(fs.readFileSync(NOVIDADES, "utf8")));
+  let cru: unknown;
+  try {
+    cru = JSON.parse(fs.readFileSync(NOVIDADES, "utf8"));
+  } catch (erro) {
+    const causa = erro instanceof Error ? erro.message : String(erro);
+    throw new Error(`${path.relative(RAIZ, NOVIDADES)} não é um JSON legível → ${causa}`);
+  }
+  return lerArquivoDeNovidades(cru);
 }
 
 function hoje(): string {
@@ -115,7 +114,7 @@ function hoje(): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
-function main(argv: readonly string[]): number {
+export async function main(argv: readonly string[]): Promise<number> {
   const escrever = argv.includes("--escrever");
   const soAVersao = argv.includes("--versao-do-changelog");
   const pedidoMajor = argv.includes("--major");
@@ -134,7 +133,10 @@ function main(argv: readonly string[]): number {
     return 0;
   }
 
-  const fragmentos = lerFragmentos(DIR_FRAGMENTOS);
+  // O catálogo de navegação e a marca só entram aqui: `--versao-do-changelog`,
+  // que o `release.yml` roda no job de tag, não carrega o grafo do aplicativo.
+  const { conferenciasDoApp } = await import("../lib/release/conferencias-do-app");
+  const fragmentos = lerFragmentos(DIR_FRAGMENTOS, conferenciasDoApp());
   const changelog = fs.readFileSync(CHANGELOG, "utf8");
   const base = versaoBase(changelog);
 
@@ -156,16 +158,20 @@ function main(argv: readonly string[]): number {
 
   const bump = calcularBump(fragmentos.map((f) => f.impacto), pedidoMajor);
   const versao = proximaVersao(base, bump);
-  const secao = montarSecao(fragmentos, versao, hoje());
+  const data = hoje();
+  const secao = montarSecao(fragmentos, versao, data);
 
   process.stdout.write(`${base} + ${bump} = ${versao}  (${fragmentos.length} fragmento(s))\n`);
   for (const f of fragmentos) {
     process.stdout.write(`  ${f.impacto.padEnd(16)} ${f.secao.padEnd(11)} ${f.titulo}\n`);
   }
 
-  // A novidade é lida ANTES de escrever qualquer coisa: arquivo torto para o
-  // corte inteiro, em vez de deixar o CHANGELOG novo e as novidades velhas.
+  // Tudo o que vai ser gravado é calculado ANTES do primeiro `writeFileSync`:
+  // arquivo de novidades torto, ou release que o schema recusa, para o corte
+  // inteiro em vez de deixar o CHANGELOG novo e as novidades velhas.
   const novidadesAntes = lerNovidades();
+  const changelogNovo = aplicarNoChangelog(changelog, secao, base, compararUrl);
+  const novidadesNovas = serializarNovidades(registrarNovidades(novidadesAntes, fragmentos, versao, data));
   const itens = itensDeNovidade(fragmentos).length;
   process.stdout.write(`  novidades para quem usa: ${itens} item(ns)\n`);
   for (const arquivo of capacidadesSemNovidade(fragmentos)) {
@@ -179,8 +185,8 @@ function main(argv: readonly string[]): number {
     return 0;
   }
 
-  fs.writeFileSync(CHANGELOG, aplicarNoChangelog(changelog, secao, base, compararUrl));
-  fs.writeFileSync(NOVIDADES, serializarNovidades(registrarNovidades(novidadesAntes, fragmentos, versao, hoje())));
+  fs.writeFileSync(CHANGELOG, changelogNovo);
+  fs.writeFileSync(NOVIDADES, novidadesNovas);
   for (const f of fragmentos) fs.rmSync(path.join(DIR_FRAGMENTOS, f.arquivo));
   process.stdout.write(`\nCHANGELOG.md atualizado; ${fragmentos.length} fragmento(s) consumido(s).\n`);
   process.stdout.write("A tag NÃO é criada aqui — ela nasce no CI, do merge do PR de release.\n");
@@ -188,10 +194,11 @@ function main(argv: readonly string[]): number {
 }
 
 if (require.main === module) {
-  try {
-    process.exit(main(process.argv.slice(2)));
-  } catch (erro) {
-    process.stderr.write(`${erro instanceof Error ? erro.message : String(erro)}\n`);
-    process.exit(1);
-  }
+  main(process.argv.slice(2)).then(
+    (codigo) => process.exit(codigo),
+    (erro: unknown) => {
+      process.stderr.write(`${erro instanceof Error ? erro.message : String(erro)}\n`);
+      process.exit(1);
+    },
+  );
 }

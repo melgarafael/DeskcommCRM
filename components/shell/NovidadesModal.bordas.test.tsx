@@ -33,7 +33,10 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-const hoje = new Date().toISOString().slice(0, 10);
+// Relógio e data FIXOS: a janela de 14 dias de quem nunca abriu não pode
+// depender do dia em que a suíte roda.
+const AGORA = new Date("2026-12-20T15:00:00Z");
+const hoje = "2026-12-20";
 const CHAVE = chaveDasNovidadesVistas("user-1");
 
 const ARQUIVO: ArquivoDeNovidades = {
@@ -62,6 +65,10 @@ function montar(props: Partial<React.ComponentProps<typeof NovidadesModal>> = {}
 }
 
 beforeEach(() => {
+  vi.useFakeTimers({
+    now: AGORA,
+    toFake: ["Date", "setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"],
+  });
   window.localStorage.clear();
   estado.user = { id: "user-1", is_platform_admin: false, support: null };
   estado.activeOrg = { orgId: "org-1", name: "Loja", role: "viewer" };
@@ -70,6 +77,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe("modal de novidades — armazenamento", () => {
@@ -122,8 +130,19 @@ describe("modal de novidades — idioma", () => {
     expect(screen.getByText("Só existe em português por enquanto")).toBeTruthy();
   });
 
-  it("idioma sem campo próprio lê o português", () => {
-    estado.idioma = "fr";
+  it("idioma sem campo próprio (fr, tr, zh-CN) lê o inglês, depois o espanhol, depois o português", () => {
+    for (const idioma of ["fr", "tr", "zh-CN"]) {
+      estado.idioma = idioma;
+      const { unmount } = montar();
+      expect(screen.getByText("You can now filter conversations by tag"), idioma).toBeTruthy();
+      expect(screen.getByText("Só existe em português por enquanto"), idioma).toBeTruthy();
+      unmount();
+      window.localStorage.clear();
+    }
+  });
+
+  it("pt-PT lê o português, mesmo havendo tradução", () => {
+    estado.idioma = "pt-PT";
     montar();
     expect(screen.getByText("Agora dá para filtrar as conversas por etiqueta")).toBeTruthy();
   });

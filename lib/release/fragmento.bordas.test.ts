@@ -65,7 +65,7 @@ describe("fragmento — bordas da novidade", () => {
   it("tela com espaço, sem barra no fim da raiz ou fora de /app é recusada", () => {
     for (const tela of ["/app", "/app/inbox extra", "app/inbox", "//evil.example/app/x", "/apps/inbox", "/APP/inbox"]) {
       expect(() => parseFragmento("x.md", comCampos([`novidade: ${frase}`, `tela: ${tela}`])), tela).toThrow(
-        /não existe no catálogo/,
+        /`tela` precisa ser uma rota `\/app\/\.\.\.`/,
       );
     }
   });
@@ -75,7 +75,7 @@ describe("fragmento — bordas da novidade", () => {
       parseFragmento("x.md", comCampos([`novidade: ${frase}`, "tela: /app/inbox/"]), {
         telasConhecidas: new Set(["/app/inbox"]),
       }),
-    ).toThrow(/não existe no catálogo/);
+    ).toThrow(/`tela: \/app\/inbox\/` não está no catálogo de navegação/);
   });
 
   it("frase só com espaços conta como vazia, não como frase", () => {

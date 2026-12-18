@@ -178,19 +178,29 @@ CHANGELOG, e a mudança que o afeta chega sem aviso. O fragmento pode carregar, 
 do operador, uma frase para quem usa e a tela onde a mudança está:
 
 ```markdown
-novidade: Agora dá para filtrar as conversas por etiqueta    # 15 a 140 caracteres
-novidade_es: Ahora puedes filtrar las conversaciones por etiqueta   # opcional
-novidade_en: You can now filter conversations by tag               # opcional
-tela: /app/inbox                                              # rota do catálogo de navegação
+novidade: Agora dá para filtrar as conversas por etiqueta
+novidade_es: Ahora puedes filtrar las conversaciones por etiqueta
+novidade_en: You can now filter conversations by tag
+tela: /app/inbox
 ```
+
+`novidade` é a frase em pt-BR, de 15 a 140 caracteres. `novidade_es` e `novidade_en` são as
+traduções, ambas opcionais. `tela` é a rota do catálogo de navegação que o link do modal abre.
+Os campos vão no frontmatter, um por linha e sem comentário: o que está acima pode ser copiado
+e colado como está.
 
 - **`novidade` e `tela` andam juntos**; um sem o outro reprova. `novidade_es` e `novidade_en`
   são opcionais e só existem com `novidade`.
 - **Texto puro, uma linha, sem o nome do produto.** Markdown chegaria cru ao modal, e a marca
-  da instalação pode ser outra.
+  da instalação pode ser outra. Um `>` no meio da frase vale ("Configurações > Equipe"); no
+  começo da linha, não, porque vira citação. A recusa diz qual caractere foi encontrado.
 - **A `tela` precisa existir**: tem de ser uma rota `/app/...` de `NAV_CATALOG` (`lib/navigation/catalogo.ts`).
-- **Chave desconhecida que comece com `novidade` ou `tela` reprova.** Sem isso, `novidade_pt` ou
-  `telas` seriam ignorados em silêncio e a novidade não chegaria a ninguém.
+- **Chave desconhecida que comece com `novidade` ou `tela` reprova**, em qualquer caixa
+  (`Novidade` também). Sem isso, `novidade_pt` ou `telas` seriam ignorados em silêncio e a
+  novidade não chegaria a ninguém. **Chave repetida** no frontmatter também reprova.
+- **O idioma do modal**: pt-BR e pt-PT leem `novidade`; `es` lê `novidade_es` e, se faltar, o
+  português; os demais idiomas (en, fr, tr, zh-CN) leem `novidade_en`, depois `novidade_es`,
+  depois o português.
 - **`capacidade_nova` sem `novidade` não reprova**: `pnpm release:conferir` só avisa. Uma
   integração ou uma opção de instalação é capacidade nova que quem usa nunca vê.
 - Fragmento sem os campos continua válido, como sempre foi.
@@ -202,6 +212,10 @@ do CHANGELOG, e o `release.yml` o inclui no `git add`. O app lê a versão em ex
 que ela viu e a instalada (`lib/novidades/selecionar.ts`). Quem nunca viu o modal recebe só a
 release mais nova, e só se tiver até 14 dias. Cada item aparece só se a tela está no menu da
 pessoa, o mesmo filtro da Ajuda.
+
+**Custo novo no PR de release:** como `lib/novidades/novidades.json` entra na imagem, o PR de
+release que o altera passa a acionar o build das imagens e as partes do e2e
+(`scripts/pr-mexe-na-imagem.sh`), o que um PR de release só com `CHANGELOG.md` não fazia.
 
 Para conferir o que os fragmentos de agora produziriam, sem escrever nada:
 

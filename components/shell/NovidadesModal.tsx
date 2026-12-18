@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -22,13 +22,166 @@ import type { ArquivoDeNovidades } from "@/lib/novidades/tipos";
 /** A chave do "já vi": uma por pessoa, porque o navegador pode ser de mais de uma. */
 export const chaveDasNovidadesVistas = (userId: string): string => `novidades-vistas:${userId}`;
 
-/** Qualquer diálogo aberto da aplicação, o do agendador inclusive. */
-const DIALOGO_ABERTO =
-  '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]';
+/** Quanto o modal espera por uma tela livre; depois disso desiste nesta carga de página. */
+export const TETO_DA_ESPERA_MS = 30_000;
 
-function haOutroDialogoAberto(): boolean {
-  return document.querySelector(DIALOGO_ABERTO) !== null;
+/**
+ * Diálogo aberto, de qualquer tipo. Quais deles SEGURAM o modal é decidido por
+ * `ehModal`: o `DialogContent` do Radix não põe `aria-modal`, e o `Popover` do
+ * mesmo Radix também tem `role="dialog"`.
+ */
+const DIALOGOS_ABERTOS =
+  '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]';
+/** Todo conteúdo posicionado do Radix (Popover, Select, Dropdown…) mora dentro deste invólucro. */
+const INVOLUCRO_DE_POPPER = "[data-radix-popper-content-wrapper]";
+
+/**
+ * Um diálogo MODAL: o `alertdialog`, o que declara `aria-modal="true"` e o
+ * `Dialog` do Radix (que não declara, mas também não mora num invólucro de
+ * popper). O `Popover` aberto tem `role="dialog"` e NÃO trava a tela: segurar o
+ * modal por causa dele adiaria a novidade para sempre.
+ */
+function ehModal(el: Element): boolean {
+  if (el.getAttribute("role") === "alertdialog") return true;
+  const declarado = el.getAttribute("aria-modal");
+  if (declarado === "true") return true;
+  if (declarado === "false") return false;
+  return el.closest(INVOLUCRO_DE_POPPER) === null;
 }
+
+function haDialogoModalAberto(): boolean {
+  return Array.from(document.querySelectorAll(DIALOGOS_ABERTOS)).some(ehModal);
+}
+
+/** `subscribe` de quem nunca muda: o snapshot é fixo pela carga da página. */
+const nuncaMuda = (): (() => void) => () => {};
+
+/** O que o navegador guardou, lido UMA vez por carga de página. */
+type Carga =
+  | { estado: "pendente" }
+  | { estado: "sem-armazenamento" }
+  | { estado: "pronta"; vista: string | null; agora: Date };
+
+/** Snapshot do servidor (e da hidratação): o navegador ainda não foi consultado. */
+const PENDENTE: Carga = { estado: "pendente" };
+const SEM_ARMAZENAMENTO: Carga = { estado: "sem-armazenamento" };
+
+/**
+ * O "já vi" e o relógio, memoizados: a decisão é UMA por carga. Refazer a conta
+ * depois seria um defeito: o "já vi" gravado ao abrir faria a segunda leitura
+ * devolver nada, e o modal sumiria da frente de quem está lendo. O que muda
+ * depois (o idioma, o menu) vale na próxima carga.
+ *
+ * `habilitada` é falsa em sessão de suporte e diante do cadastro de MFA: nesses
+ * casos o armazenamento nem é tocado.
+ *
+ * Armazenamento que não lê ou não grava vale como "sem como lembrar": melhor
+ * não abrir do que abrir a cada carga.
+ */
+class CargaDaPagina {
+  private memo: Carga | null = null;
+
+  constructor(
+    private readonly userId: string,
+    private readonly habilitada: boolean,
+  ) {}
+
+  private ler(): Carga {
+    if (!this.habilitada) return SEM_ARMAZENAMENTO;
+    const chave = chaveDasNovidadesVistas(this.userId);
+    try {
+      const vista = window.localStorage.getItem(chave);
+      // Prova que dá para gravar (a gravação de verdade vem ao abrir) sem mudar o valor guardado.
+      window.localStorage.setItem(chave, vista ?? "");
+      if (vista === null) window.localStorage.removeItem(chave);
+      return { estado: "pronta", vista, agora: new Date() };
+    } catch {
+      return SEM_ARMAZENAMENTO;
+    }
+  }
+
+  // Funções de seta: o React as recebe soltas, sem `this`.
+  getSnapshot = (): Carga => (this.memo ??= this.ler());
+  getServerSnapshot = (): Carga => PENDENTE;
+}
+
+type Ocupacao = "ocupada" | "liberada" | "desistiu";
+
+/**
+ * A espera por uma tela livre. Outro diálogo modal aberto (o do agendador, uma
+ * confirmação) ganha a vez: dois modais empilhados roubariam o foco um do outro.
+ *
+ * O `subscribe` cria o `MutationObserver` só enquanto há o que esperar, e o
+ * desliga ao liberar, ao desmontar e ao estourar o teto de 30 s. As checagens
+ * são agrupadas por quadro de animação: um diálogo que anima dispara dezenas de
+ * mutações. `childList` só no `body` (os portais do Radix são filhos diretos
+ * dele); só `data-state` é observado nos atributos.
+ *
+ * O snapshot é uma TRAVA que só anda para frente: liberada uma vez, fica
+ * liberada, e depois do teto fica desistida. Sem isso, um diálogo que abrisse
+ * por cima do modal já aberto o fecharia, e ele reabriria ao fechar o outro.
+ */
+class EsperaPorTelaLivre {
+  private liberada = false;
+  private desistiu = false;
+  private limite: number | null = null;
+
+  private avaliar(): void {
+    if (!this.liberada && !this.desistiu && !haDialogoModalAberto()) this.liberada = true;
+  }
+
+  getSnapshot = (): Ocupacao => {
+    this.avaliar();
+    return this.liberada ? "liberada" : this.desistiu ? "desistiu" : "ocupada";
+  };
+
+  getServerSnapshot = (): Ocupacao => "ocupada";
+
+  subscribe = (avisar: () => void): (() => void) => {
+    this.avaliar();
+    if (this.liberada || this.desistiu) return () => {};
+
+    // O prazo é contado da primeira espera, e não de cada nova assinatura.
+    this.limite ??= Date.now() + TETO_DA_ESPERA_MS;
+    let quadro: number | null = null;
+
+    const encerrar = () => {
+      observador.disconnect();
+      window.clearTimeout(teto);
+      if (quadro !== null) window.cancelAnimationFrame(quadro);
+      quadro = null;
+    };
+    const observador = new MutationObserver(() => {
+      if (quadro !== null) return;
+      quadro = window.requestAnimationFrame(() => {
+        quadro = null;
+        this.avaliar();
+        if (this.liberada) encerrar();
+        avisar();
+      });
+    });
+    const teto = window.setTimeout(
+      () => {
+        this.desistiu = true;
+        encerrar();
+        avisar();
+      },
+      Math.max(0, this.limite - Date.now()),
+    );
+
+    observador.observe(document.body, { childList: true });
+    observador.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-state"],
+      subtree: true,
+    });
+    return encerrar;
+  };
+}
+
+/** Clique simples: sem ctrl, meta, shift ou alt, e só o botão principal. */
+const cliqueSemModificador = (e: React.MouseEvent): boolean =>
+  e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey;
 
 /**
  * O que mudou depois da atualização, mostrado UMA vez a cada pessoa.
@@ -39,14 +192,17 @@ function haOutroDialogoAberto(): boolean {
  * 1. O "já vi" é gravado AO ABRIR, não ao fechar. Gravar ao fechar faz o modal
  *    voltar a cada recarga de quem navegou direto pelo link, sem clicar em
  *    "Entendi", e é exatamente quem mais vê a tela de novo.
- * 2. Só abre com a tela livre. Outro diálogo aberto (o do agendador, uma
- *    confirmação) ganha a vez; um `MutationObserver` reavalia quando ele fecha.
- *    Dois modais empilhados roubariam o foco um do outro.
+ * 2. Só abre com a tela livre. Outro diálogo modal aberto ganha a vez; o
+ *    `useSyncExternalStore` da espera reavalia quando ele fecha.
  * 3. Não abre diante do cadastro obrigatório de MFA: a pessoa ainda não entrou.
  *    O `cadastroDeMfaPendente` é TRAVADO na primeira renderização, porque a Server
  *    Action do cadastro revalida a rota e o servidor passa a dizer "já
  *    cadastrado" no meio do fluxo — sem a trava o modal abriria por cima da
  *    tela de códigos de recuperação.
+ *
+ * Sem `setState` em efeito: o "já vi" e o relógio vêm de um store externo
+ * memoizado por carga, a seleção é um `useMemo`, a espera é outro store, e o
+ * único efeito só grava o "já vi". `fechou` muda só por ação da pessoa.
  *
  * Quem monta decide o resto: em impersonação e em sessão de suporte ele nem é
  * montado (quem está olhando é a equipe, e gravar "visto" por outra pessoa seria
@@ -65,91 +221,84 @@ export function NovidadesModal({
   const idioma = useIdioma();
   const { user, activeOrg } = useAuth();
   const [mfaPendente] = useState(() => cadastroDeMfaPendente);
-  const [selecao, setSelecao] = useState<NovidadesParaMostrar | null>(null);
-  const [aberto, setAberto] = useState(false);
+  const [fechou, setFechou] = useState(false);
+  const [{ carga, espera }] = useState(() => ({
+    carga: new CargaDaPagina(user.id, !cadastroDeMfaPendente && !user.support),
+    espera: new EsperaPorTelaLivre(),
+  }));
 
-  const destinos = destinosDaInterface(
-    activeOrg?.interface_settings,
-    user.is_platform_admin && !user.support,
-    activeOrg?.role ?? null,
-    activeOrg?.modulos_ligados ?? [],
-    activeOrg?.capacidades_ligadas ?? [],
+  const leitura = useSyncExternalStore(nuncaMuda, carga.getSnapshot, carga.getServerSnapshot);
+
+  const ehAdminDaPlataforma = user.is_platform_admin && !user.support;
+  const interfaceDaOrg = activeOrg?.interface_settings;
+  const papel = activeOrg?.role ?? null;
+  const modulos = activeOrg?.modulos_ligados;
+  const capacidades = activeOrg?.capacidades_ligadas;
+  const destinos = useMemo(
+    () =>
+      destinosDaInterface(
+        interfaceDaOrg,
+        ehAdminDaPlataforma,
+        papel,
+        modulos ?? [],
+        capacidades ?? [],
+      ),
+    [interfaceDaOrg, ehAdminDaPlataforma, papel, modulos, capacidades],
   );
-  const jaDecidiu = useRef(false);
-  // Abre no máximo uma vez por carga: fechar não pode devolver o modal.
-  const jaAbriu = useRef(false);
 
-  // Decide UMA vez, quando a página carrega. Refazer a conta depois seria um
-  // defeito: o "já vi" gravado ao abrir faria a segunda leitura devolver nada, e
-  // o modal sumiria da frente de quem está lendo. O que muda depois (o idioma, o
-  // menu) vale na próxima carga.
+  const semSuporte = !user.support;
+  const selecao = useMemo<NovidadesParaMostrar | null>(() => {
+    if (leitura.estado !== "pronta" || mfaPendente || !semSuporte) return null;
+    return selecionarNovidades({
+      arquivo,
+      versaoInstalada,
+      vistaAte: leitura.vista,
+      agora: leitura.agora,
+      idioma,
+      destinos,
+    });
+  }, [leitura, mfaPendente, semSuporte, arquivo, versaoInstalada, idioma, destinos]);
+
+  // Só há o que esperar (e o observador só existe) quando há o que mostrar.
+  const ocupacao = useSyncExternalStore(
+    selecao ? espera.subscribe : nuncaMuda,
+    // Sem o que mostrar, nem se consulta a tela: a trava não pode soltar à toa.
+    selecao ? espera.getSnapshot : espera.getServerSnapshot,
+    espera.getServerSnapshot,
+  );
+  const aberto = selecao !== null && ocupacao === "liberada" && !fechou;
+
+  // Gravar ao ABRIR (e não ao fechar): ver o item 1 acima.
+  const versaoAGravar = selecao?.versao ?? null;
   useEffect(() => {
-    if (jaDecidiu.current || mfaPendente || user.support) return;
-    jaDecidiu.current = true;
-    let vista: string | null;
+    if (!aberto || versaoAGravar === null) return;
     try {
-      vista = window.localStorage.getItem(chaveDasNovidadesVistas(user.id));
+      window.localStorage.setItem(chaveDasNovidadesVistas(user.id), versaoAGravar);
     } catch {
-      return; // Armazenamento bloqueado: sem como lembrar, melhor não insistir.
+      // A carga já provou que dá para gravar; se falhar agora, só se perde o "já vi".
     }
-    setSelecao(
-      selecionarNovidades({
-        arquivo,
-        versaoInstalada,
-        vistaAte: vista,
-        agora: new Date(),
-        idioma,
-        destinos,
-      }),
-    );
-  }, [arquivo, versaoInstalada, user.id, user.support, mfaPendente, idioma, destinos]);
-
-  useEffect(() => {
-    if (!selecao || jaAbriu.current) return;
-
-    const tentar = (): boolean => {
-      if (haOutroDialogoAberto()) return false;
-      try {
-        window.localStorage.setItem(chaveDasNovidadesVistas(user.id), selecao.versao);
-      } catch {
-        return true; // Não dá para lembrar: não abre, e não fica tentando.
-      }
-      jaAbriu.current = true;
-      setAberto(true);
-      return true;
-    };
-
-    if (tentar()) return;
-    const observador = new MutationObserver(() => {
-      if (tentar()) observador.disconnect();
-    });
-    observador.observe(document.body, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      attributeFilter: ["data-state", "role"],
-    });
-    return () => observador.disconnect();
-  }, [selecao, user.id]);
+  }, [aberto, versaoAGravar, user.id]);
 
   if (!selecao) return null;
 
   return (
-    <Dialog open={aberto} onOpenChange={setAberto}>
+    <Dialog open={aberto} onOpenChange={(abrir) => !abrir && setFechou(true)}>
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>{t("Novidades")}</DialogTitle>
-          <DialogDescription>
-            {t("O que mudou na versão que acabou de ser instalada.")}
-          </DialogDescription>
+          <DialogDescription>{t("O que mudou na versão instalada.")}</DialogDescription>
         </DialogHeader>
         <ul className="grid gap-3">
           {selecao.itens.map((item) => (
-            <li key={`${item.tela}:${item.texto}`} className="grid gap-1 text-sm">
+            <li key={`${item.versao}:${item.tela}:${item.texto}`} className="grid gap-1 text-sm">
               <span>{item.texto}</span>
               <Link
                 href={item.tela}
-                onClick={() => setAberto(false)}
+                onClick={(e) => {
+                  // Ctrl/Cmd/Shift/Alt abrem a tela em outra aba ou janela: o modal
+                  // fica onde está, porque quem clicou ainda está lendo.
+                  if (cliqueSemModificador(e)) setFechou(true);
+                }}
                 // `min-h-11 lg:min-h-0`: 44 px de alvo de toque no celular, como os campos.
                 className="inline-flex min-h-11 w-fit items-center text-sm font-medium text-primary underline-offset-4 hover:underline lg:min-h-0"
               >
@@ -159,7 +308,7 @@ export function NovidadesModal({
           ))}
         </ul>
         <DialogFooter>
-          <Button onClick={() => setAberto(false)}>{t("Entendi")}</Button>
+          <Button onClick={() => setFechou(true)}>{t("Entendi")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

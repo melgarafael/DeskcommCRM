@@ -21,7 +21,27 @@ export const MAXIMO_DE_RELEASES = 20;
 export const MINIMO_DO_TEXTO = 15;
 export const MAXIMO_DO_TEXTO = 140;
 
-const Texto = z.string().min(MINIMO_DO_TEXTO).max(MAXIMO_DO_TEXTO);
+/**
+ * Conta PONTOS DE CÓDIGO, como o fragmento (`validarFraseDaNovidade`): o `length`
+ * do Zod conta unidades UTF-16, e um emoji (dois deles) passaria ou reprovaria
+ * aqui de forma diferente de como passou ou reprovou no corte.
+ */
+const pontosDeCodigo = (s: string): number => [...s].length;
+
+const Texto = z
+  .string()
+  .refine((s) => pontosDeCodigo(s) >= MINIMO_DO_TEXTO, {
+    message: `o texto tem menos de ${MINIMO_DO_TEXTO} caracteres`,
+  })
+  .refine((s) => pontosDeCodigo(s) <= MAXIMO_DO_TEXTO, {
+    message: `o texto tem mais de ${MAXIMO_DO_TEXTO} caracteres`,
+  });
+
+/** `AAAA-MM-DD` que existe no calendário: `2026-02-31` não passa. */
+function dataExiste(s: string): boolean {
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(s);
+}
 
 export const ItemDeNovidade = z.object({
   /** pt-BR: o texto de referência, que sempre existe. */
@@ -36,7 +56,10 @@ export type ItemDeNovidade = z.infer<typeof ItemDeNovidade>;
 export const ReleaseDeNovidades = z.object({
   versao: z.string().regex(/^\d+\.\d+\.\d+$/, "a versão é X.Y.Z"),
   /** Data do corte, `AAAA-MM-DD`. Serve à janela de 14 dias de quem nunca abriu. */
-  data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "a data é AAAA-MM-DD"),
+  data: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "a data é AAAA-MM-DD")
+    .refine(dataExiste, "a data não existe no calendário"),
   itens: z.array(ItemDeNovidade).min(1),
 });
 export type ReleaseDeNovidades = z.infer<typeof ReleaseDeNovidades>;

@@ -36,6 +36,8 @@ export interface DestinoVisivel {
 }
 
 export interface ItemParaMostrar {
+  /** A release de onde o item vem: junto da tela, identifica o item. */
+  versao: string;
   texto: string;
   tela: string;
   /** Rótulo da tela em pt-BR, como está no catálogo. */
@@ -70,9 +72,29 @@ function textoNoIdioma(
   item: { texto: string; es?: string | undefined; en?: string | undefined },
   idioma: string,
 ): string {
-  if (idioma === "es" && item.es) return item.es;
-  if (idioma === "en" && item.en) return item.en;
-  return item.texto;
+  // pt-BR e pt-PT leem o texto de referência. `es` lê o espanhol e cai no
+  // português. Todos os demais (en, fr, tr, zh-CN) preferem o inglês, que é a
+  // língua franca, depois o espanhol, e só então o português.
+  if (idioma.startsWith("pt")) return item.texto;
+  if (idioma === "es") return item.es || item.texto;
+  return item.en || item.es || item.texto;
+}
+
+/**
+ * Só as releases que a imagem em execução já tem (`versao <= instalada`). É o
+ * que o servidor entrega ao modal: o navegador não recebe o texto de uma versão
+ * que ainda não está instalada.
+ */
+export function releasesAteAVersao(
+  arquivo: ArquivoDeNovidades,
+  versaoInstalada: string | null | undefined,
+): ArquivoDeNovidades {
+  const instalada = versaoNormalizada(versaoInstalada);
+  if (!instalada) return { ...arquivo, releases: [] };
+  return {
+    ...arquivo,
+    releases: arquivo.releases.filter((r) => compararVersoes(r.versao, instalada) <= 0),
+  };
 }
 
 export function selecionarNovidades(entrada: EntradaDaSelecao): NovidadesParaMostrar | null {
@@ -108,7 +130,12 @@ export function selecionarNovidades(entrada: EntradaDaSelecao): NovidadesParaMos
     for (const item of release.itens) {
       const rotulo = rotulos.get(item.tela);
       if (rotulo === undefined) continue;
-      itens.push({ texto: textoNoIdioma(item, entrada.idioma), tela: item.tela, rotulo });
+      itens.push({
+        versao: release.versao,
+        texto: textoNoIdioma(item, entrada.idioma),
+        tela: item.tela,
+        rotulo,
+      });
       if (itens.length === MAXIMO_DE_ITENS) return { versao: instalada, itens };
     }
   }

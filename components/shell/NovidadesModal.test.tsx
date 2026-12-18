@@ -15,7 +15,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ArquivoDeNovidades } from "@/lib/novidades/tipos";
 
-import { chaveDasNovidadesVistas, NovidadesModal } from "./NovidadesModal";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+
+import { chaveDasNovidadesVistas, NovidadesModal, TETO_DA_ESPERA_MS } from "./NovidadesModal";
 
 const sessao = vi.hoisted(() => ({
   user: { id: "user-1", is_platform_admin: false, support: null as unknown },
@@ -39,7 +41,10 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-const hoje = new Date().toISOString().slice(0, 10);
+// Relógio e data FIXOS: a janela de 14 dias de quem nunca abriu não pode
+// depender do dia em que a suíte roda.
+const AGORA = new Date("2026-12-20T15:00:00Z");
+const hoje = "2026-12-20";
 
 /** `/app/inbox` o viewer alcança; `/app/agenda/avisos` pede admin. */
 const ARQUIVO: ArquivoDeNovidades = {
@@ -70,6 +75,10 @@ function montar(props: Partial<React.ComponentProps<typeof NovidadesModal>> = {}
 const CHAVE = chaveDasNovidadesVistas("user-1");
 
 beforeEach(() => {
+  vi.useFakeTimers({
+    now: AGORA,
+    toFake: ["Date", "setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"],
+  });
   window.localStorage.clear();
   sessao.user = { id: "user-1", is_platform_admin: false, support: null };
   sessao.activeOrg = { orgId: "org-1", name: "Loja", role: "viewer" };
@@ -88,7 +97,17 @@ function dialogoPostico(role: "dialog" | "alertdialog"): HTMLElement {
 afterEach(() => {
   cleanup();
   for (const el of postiços.splice(0)) el.remove();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
+
+/** Deixa o observador avisar e o quadro de animação rodar. */
+async function passarUmQuadro(ms = 20) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
 
 describe("o modal de novidades", () => {
   it("abre com os itens e um link para cada tela, no rótulo do menu", () => {
@@ -159,10 +178,8 @@ describe("o modal e os outros diálogos", () => {
     expect(screen.queryByText("Novidades")).toBeNull();
     expect(window.localStorage.getItem(CHAVE)).toBeNull();
 
-    await act(async () => {
-      outro.setAttribute("data-state", "closed");
-      await Promise.resolve();
-    });
+    outro.setAttribute("data-state", "closed");
+    await passarUmQuadro();
     expect(screen.getByText("Novidades")).toBeTruthy();
     expect(window.localStorage.getItem(CHAVE)).toBe("1.5.0");
   });
@@ -171,6 +188,171 @@ describe("o modal e os outros diálogos", () => {
     dialogoPostico("alertdialog");
     montar();
     expect(screen.queryByText("Novidades")).toBeNull();
+  });
+
+  it('um diálogo que declara aria-modal="true" segura o modal', () => {
+    dialogoPostico("dialog").setAttribute("aria-modal", "true");
+    montar();
+    expect(screen.queryByText("Novidades")).toBeNull();
+  });
+
+  it("um Popover aberto (role=dialog, sem aria-modal) NÃO segura o modal", () => {
+    // O Popover do Radix é um `role="dialog"` aberto que não trava a tela: se
+    // segurasse, a novidade ficaria adiada enquanto houvesse um seletor aberto.
+    render(
+      <Popover open>
+        <PopoverTrigger>abrir seletor</PopoverTrigger>
+        <PopoverContent>conteúdo do seletor</PopoverContent>
+      </Popover>,
+    );
+    const popover = screen.getByText("conteúdo do seletor").closest('[role="dialog"]');
+    expect(popover?.getAttribute("data-state")).toBe("open");
+    expect(popover?.getAttribute("aria-modal")).toBeNull();
+
+    montar();
+    expect(screen.getByText("Novidades")).toBeTruthy();
+    expect(window.localStorage.getItem(CHAVE)).toBe("1.5.0");
+  });
+
+  it('um role=dialog solto com aria-modal="false" também não segura', () => {
+    dialogoPostico("dialog").setAttribute("aria-modal", "false");
+    montar();
+    expect(screen.getByText("Novidades")).toBeTruthy();
+  });
+});
+
+/**
+ * Troca o `MutationObserver` por um que anota o que cada instância observou e
+ * quando foi desligada. O Radix cria os seus próprios observadores, então só
+ * contam os que observam o `documentElement`: são os da espera do modal.
+ */
+function espiarObservadores() {
+  const Original = MutationObserver;
+  const instancias: {
+    daEspera: boolean;
+    chamadas: Array<[Node, MutationObserverInit | undefined]>;
+    desligou: number;
+  }[] = [];
+  class Espiao extends Original {
+    registro = {
+      daEspera: false,
+      chamadas: [] as Array<[Node, MutationObserverInit | undefined]>,
+      desligou: 0,
+    };
+    constructor(cb: MutationCallback) {
+      super(cb);
+      instancias.push(this.registro);
+    }
+    observe(alvo: Node, opcoes?: MutationObserverInit) {
+      if (alvo === document.documentElement) this.registro.daEspera = true;
+      this.registro.chamadas.push([alvo, opcoes]);
+      super.observe(alvo, opcoes);
+    }
+    disconnect() {
+      this.registro.desligou += 1;
+      super.disconnect();
+    }
+  }
+  vi.stubGlobal("MutationObserver", Espiao);
+  return { daEspera: () => instancias.filter((i) => i.daEspera) };
+}
+
+describe("o observador da espera", () => {
+  it("só existe enquanto há o que esperar: tela livre não cria observador", () => {
+    const obs = espiarObservadores();
+    montar();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(obs.daEspera()).toHaveLength(0);
+  });
+
+  it("observa só o body (childList) e o data-state, e se desliga (disconnect) ao abrir", async () => {
+    const obs = espiarObservadores();
+    const outro = dialogoPostico("dialog");
+    montar();
+    const [espera] = obs.daEspera();
+    expect(obs.daEspera()).toHaveLength(1);
+    expect(espera?.chamadas).toEqual([
+      [document.body, { childList: true }],
+      [
+        document.documentElement,
+        { attributes: true, attributeFilter: ["data-state"], subtree: true },
+      ],
+    ]);
+    expect(espera?.desligou).toBe(0);
+
+    outro.setAttribute("data-state", "closed");
+    await passarUmQuadro();
+    expect(screen.getByText("Novidades")).toBeTruthy();
+    expect(espera?.desligou).toBeGreaterThan(0);
+  });
+
+  it("se desliga (disconnect) ao desmontar, sem abrir", () => {
+    const obs = espiarObservadores();
+    dialogoPostico("dialog");
+    const { unmount } = montar();
+    const [espera] = obs.daEspera();
+    expect(espera?.desligou).toBe(0);
+    unmount();
+    expect(espera?.desligou).toBeGreaterThan(0);
+  });
+
+  it("agrupa várias mutações num só quadro de animação", async () => {
+    const quadro = vi.spyOn(window, "requestAnimationFrame");
+    const outro = dialogoPostico("dialog");
+    montar();
+    quadro.mockClear(); // o que o React ou o Radix tenham pedido até aqui não conta
+    for (let n = 0; n < 5; n++) outro.setAttribute("data-state", n % 2 ? "open" : "closed");
+    outro.setAttribute("data-state", "open");
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(quadro).toHaveBeenCalledTimes(1);
+  });
+
+  it("depois de 30 s desiste (disconnect) e não abre mais nesta carga, nem quando o diálogo sai", async () => {
+    const obs = espiarObservadores();
+    const outro = dialogoPostico("dialog");
+    montar();
+    const [espera] = obs.daEspera();
+
+    await passarUmQuadro(TETO_DA_ESPERA_MS - 1);
+    expect(espera?.desligou).toBe(0);
+    await passarUmQuadro(2);
+    expect(espera?.desligou).toBeGreaterThan(0);
+
+    outro.setAttribute("data-state", "closed");
+    await passarUmQuadro(100);
+    expect(screen.queryByText("Novidades")).toBeNull();
+    expect(window.localStorage.getItem(CHAVE)).toBeNull();
+  });
+
+  it("abrir dentro do teto não deixa o relógio de 30 s ligado", async () => {
+    const outro = dialogoPostico("dialog");
+    montar();
+    outro.setAttribute("data-state", "closed");
+    await passarUmQuadro();
+    expect(screen.getByText("Novidades")).toBeTruthy();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("o link do item", () => {
+  it("clique simples fecha o modal", () => {
+    montar();
+    fireEvent.click(screen.getAllByRole("link")[0]!);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it.each([
+    ["ctrl", { ctrlKey: true }],
+    ["meta", { metaKey: true }],
+    ["shift", { shiftKey: true }],
+    ["alt", { altKey: true }],
+    ["botão do meio", { button: 1 }],
+  ])("clique com %s não fecha o modal", (_nome, init) => {
+    montar();
+    fireEvent.click(screen.getAllByRole("link")[0]!, init);
+    expect(screen.getByRole("dialog")).toBeTruthy();
   });
 });
 

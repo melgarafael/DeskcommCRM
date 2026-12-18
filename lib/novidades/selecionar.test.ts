@@ -226,18 +226,57 @@ describe("novidades — o idioma", () => {
       "Ahora puedes filtrar por etiqueta",
       "Só em português por enquanto",
     ]);
-    // `en` não foi escrita em nenhum item: tudo em pt-BR.
+    // `en` não foi escrita em nenhum item: o inglês cai no espanhol e, sem ele, no português.
     expect(versoes(selecionar({ idioma: "en", arquivo: dados }))).toEqual([
-      "Agora dá para filtrar por etiqueta",
+      "Ahora puedes filtrar por etiqueta",
       "Só em português por enquanto",
     ]);
   });
 
-  it("idiomas sem campo próprio leem o português", () => {
-    for (const idioma of ["pt-BR", "pt-PT", "fr", "tr", "zh-CN"]) {
-      expect(versoes(selecionar({ idioma, arquivo: dados }))?.[0], idioma).toBe(
+  it("pt-BR e pt-PT leem sempre o português, mesmo havendo es e en", () => {
+    const completo: ArquivoDeNovidades = {
+      formato: 1,
+      releases: [
+        {
+          versao: "1.5.0",
+          data: "2026-12-19",
+          itens: [
+            {
+              texto: "Agora dá para filtrar por etiqueta",
+              es: "Ahora puedes filtrar por etiqueta",
+              en: "You can now filter by tag",
+              tela: "/app/inbox",
+            },
+          ],
+        },
+      ],
+    };
+    for (const idioma of ["pt-BR", "pt-PT"]) {
+      expect(versoes(selecionar({ idioma, arquivo: completo }))?.[0], idioma).toBe(
         "Agora dá para filtrar por etiqueta",
       );
     }
+    expect(versoes(selecionar({ idioma: "es", arquivo: completo }))?.[0]).toBe(
+      "Ahora puedes filtrar por etiqueta",
+    );
+    // en, fr, tr e zh-CN: inglês primeiro.
+    for (const idioma of ["en", "fr", "tr", "zh-CN"]) {
+      expect(versoes(selecionar({ idioma, arquivo: completo }))?.[0], idioma).toBe(
+        "You can now filter by tag",
+      );
+    }
+  });
+
+  it("os idiomas sem campo próprio (fr, tr, zh-CN) caem no espanhol e só então no português", () => {
+    for (const idioma of ["fr", "tr", "zh-CN"]) {
+      expect(versoes(selecionar({ idioma, arquivo: dados })), idioma).toEqual([
+        "Ahora puedes filtrar por etiqueta",
+        "Só em português por enquanto",
+      ]);
+    }
+  });
+
+  it("o item carrega a versão da release de onde veio", () => {
+    expect(selecionar({ arquivo: dados })?.itens.every((i) => i.versao === "1.5.0")).toBe(true);
   });
 });

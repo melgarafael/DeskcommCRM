@@ -2,9 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { parseFragmento } from "@/lib/release/fragmento";
-import { DEFAULT_APP_NAME } from "@/lib/branding";
 import { NAV_CATALOG } from "@/lib/navigation/catalogo";
+import { conferenciasDoApp } from "@/lib/release/conferencias-do-app";
+import { FragmentoInvalido, parseFragmento } from "@/lib/release/fragmento";
 import { lerArquivoDeNovidades } from "@/lib/novidades/tipos";
 
 /**
@@ -36,15 +36,84 @@ describe("as novidades chegam à imagem junto com o CHANGELOG", () => {
     // O gate de forma (`fragmentos-de-release`) não importa o catálogo, para
     // continuar sendo cerca. Quem confere a EXISTÊNCIA da rota é este teste e o
     // CLI de corte, ambos com o conjunto de `NAV_CATALOG`.
-    const conferencias = {
-      telasConhecidas: new Set<string>(NAV_CATALOG.map((d) => d.href)),
-      nomeDoProduto: DEFAULT_APP_NAME.replace(/crm$/i, ""),
-    };
+    const conferencias = conferenciasDoApp();
     const dir = path.join(RAIZ, ".changes");
     const arquivos = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith(".md")) : [];
     for (const arquivo of arquivos) {
       const texto = fs.readFileSync(path.join(dir, arquivo), "utf8");
       expect(() => parseFragmento(arquivo, texto, conferencias), arquivo).not.toThrow();
     }
+  });
+
+  // Caso SINTÉTICO, exigido pela regra de `fragmentos-de-release.test.ts`: com
+  // `.changes/` vazio o caso acima não exercita validação nenhuma, e um gate que
+  // só reprova quando alguém já acertou não é gate. Aqui o catálogo é o real.
+  it("com o catálogo real, uma `tela` inexistente reprova e uma real passa", () => {
+    const conferencias = conferenciasDoApp();
+    const frag = (tela: string) =>
+      parseFragmento(
+        "x.md",
+        [
+          "---",
+          "impacto: capacidade_nova",
+          "secao: adicionado",
+          "titulo: Um titulo",
+          "novidade: Agora dá para filtrar as conversas por etiqueta",
+          `tela: ${tela}`,
+          "---",
+          "",
+          "Corpo.",
+        ].join("\n"),
+        conferencias,
+      );
+
+    const real = NAV_CATALOG[0]?.href;
+    expect(real, "o catálogo de navegação está vazio").toBeTruthy();
+    expect(frag(real!).novidade?.tela).toBe(real);
+
+    expect(() => frag("/app/rota-que-nao-existe-no-menu")).toThrow(FragmentoInvalido);
+    expect(() => frag("/app/rota-que-nao-existe-no-menu")).toThrow(
+      /não está no catálogo de navegação/,
+    );
+  });
+
+  it("conferenciasDoApp entrega as rotas do menu e o nome do produto sem o `CRM`", () => {
+    const { telasConhecidas, nomeDoProduto } = conferenciasDoApp();
+    expect(telasConhecidas?.size).toBe(new Set(NAV_CATALOG.map((d) => d.href)).size);
+    expect(nomeDoProduto).toBe("Deskcomm");
+  });
+
+  // O arquivo versionado hoje está vazio, então um teste que só o percorre passa
+  // sem exercitar nada. Este vale a partir do primeiro corte que o preencher: a
+  // `tela` de cada item precisa estar no menu, ou o link do modal é um beco.
+  /** As telas de itens que o menu não tem, com a versão da release de cada uma. */
+  const telasForaDoCatalogo = (arquivo: ReturnType<typeof lerArquivoDeNovidades>): string[] => {
+    const telas = new Set<string>(NAV_CATALOG.map((d) => d.href));
+    return arquivo.releases.flatMap((r) =>
+      r.itens.filter((i) => !telas.has(i.tela)).map((i) => `${r.versao}: ${i.tela}`),
+    );
+  };
+
+  it("toda `tela` de lib/novidades/novidades.json existe no catálogo de navegação", () => {
+    const cru = JSON.parse(fs.readFileSync(path.join(RAIZ, ARQUIVO), "utf8")) as unknown;
+    expect(telasForaDoCatalogo(lerArquivoDeNovidades(cru))).toEqual([]);
+  });
+
+  it("a conferência do acervo está viva: pega uma tela fora do menu num arquivo que não está vazio", () => {
+    const real = NAV_CATALOG[0]!.href;
+    const arquivo = lerArquivoDeNovidades({
+      formato: 1,
+      releases: [
+        {
+          versao: "1.2.0",
+          data: "2026-12-10",
+          itens: [
+            { texto: "Uma novidade de teste qualquer", tela: real },
+            { texto: "Outra novidade de teste qualquer", tela: "/app/rota-que-nao-existe-no-menu" },
+          ],
+        },
+      ],
+    });
+    expect(telasForaDoCatalogo(arquivo)).toEqual(["1.2.0: /app/rota-que-nao-existe-no-menu"]);
   });
 });

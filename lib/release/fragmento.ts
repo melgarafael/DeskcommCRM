@@ -96,16 +96,24 @@ export interface ConferenciasDaNovidade {
   nomeDoProduto?: string;
 }
 
-/** Markdown e marcação que não existem numa frase de modal: chegariam crus à tela. */
-const MARCACAO = /[*_`~\[\]<>]|^\s*(?:#|-\s|\+\s)/;
+/**
+ * Markdown e marcação que não existem numa frase de modal: chegariam crus à
+ * tela. O `>` no MEIO da frase é permitido ("Configurações > Equipe" é como se
+ * fala de menu); só o `>` que abre a linha (citação) reprova.
+ */
+const MARCACAO = /[*_`~\[\]<]|^\s*(?:#|>|-\s|\+\s)/;
 
 function validarFraseDaNovidade(chave: string, valor: string, nomeDoProduto: string | undefined): void {
   const n = [...valor].length;
   if (n < MINIMO_DO_TEXTO || n > MAXIMO_DO_TEXTO) {
     throw new FragmentoInvalido(`\`${chave}\` tem ${n} caracteres: o modal aceita de ${MINIMO_DO_TEXTO} a ${MAXIMO_DO_TEXTO}`);
   }
-  if (MARCACAO.test(valor)) {
-    throw new FragmentoInvalido(`\`${chave}\` precisa ser texto puro: sem markdown, asterisco, crase, colchete nem lista`);
+  const marcacao = MARCACAO.exec(valor);
+  if (marcacao) {
+    const caractere = marcacao[0].trim().charAt(0);
+    throw new FragmentoInvalido(
+      `\`${chave}\` precisa ser texto puro: o caractere \`${caractere}\` não é aceito (sem markdown, lista nem marcação)`,
+    );
   }
   if (nomeDoProduto && valor.toLowerCase().includes(nomeDoProduto.toLowerCase())) {
     throw new FragmentoInvalido(`\`${chave}\` cita o nome do produto: a instalação pode ter outra marca`);
@@ -127,7 +135,7 @@ function lerNovidade(
   { telasConhecidas, nomeDoProduto }: ConferenciasDaNovidade,
 ): NovidadeDoFragmento | null {
   for (const chave of Object.keys(campos)) {
-    if (/^(novidade|tela)/.test(chave) && !CHAVES_DA_NOVIDADE.has(chave)) {
+    if (/^(novidade|tela)/i.test(chave) && !CHAVES_DA_NOVIDADE.has(chave)) {
       throw new FragmentoInvalido(
         `campo desconhecido \`${chave}\`: os da novidade são \`novidade\`, \`novidade_es\`, \`novidade_en\` e \`tela\``,
       );
@@ -152,8 +160,12 @@ function lerNovidade(
   validarFraseDaNovidade("novidade", pt, nomeDoProduto);
   if (es) validarFraseDaNovidade("novidade_es", es, nomeDoProduto);
   if (en) validarFraseDaNovidade("novidade_en", en, nomeDoProduto);
-  if (!/^\/app\/\S*$/.test(tela) || (telasConhecidas && !telasConhecidas.has(tela))) {
-    throw new FragmentoInvalido(`\`tela: ${tela}\` não existe no catálogo de navegação (lib/navigation/catalogo.ts)`);
+  if (!/^\/app\/\S*$/.test(tela)) {
+    throw new FragmentoInvalido("`tela` precisa ser uma rota `/app/...`");
+  }
+  // Só sai quando o catálogo foi entregue e conferido (veja `ConferenciasDaNovidade`).
+  if (telasConhecidas && !telasConhecidas.has(tela)) {
+    throw new FragmentoInvalido(`\`tela: ${tela}\` não está no catálogo de navegação (lib/navigation/catalogo.ts)`);
   }
   return { pt, es: es || null, en: en || null, tela };
 }
@@ -201,6 +213,8 @@ function separarFrontmatter(texto: string): { campos: Record<string, string>; co
     const sep = linha.indexOf(":");
     if (sep === -1) throw new FragmentoInvalido(`linha de frontmatter sem \`:\` → ${linha.trim()}`);
     const chave = linha.slice(0, sep).trim();
+    // A segunda ocorrência venceria a primeira em silêncio: reprova.
+    if (Object.hasOwn(campos, chave)) throw new FragmentoInvalido(`chave duplicada \`${chave}\` no frontmatter`);
     // Comentário à direita só existe em campo de vocabulário FECHADO. Em
     // `titulo`, que é texto livre, ` #` é conteúdo: metade dos títulos deste
     // repo cita uma issue (`conserta o #351`), e comer isso silenciosamente

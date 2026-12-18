@@ -205,11 +205,15 @@ o opera? Acrescente ao frontmatter a frase curta e a tela onde ela está. Depois
 cada pessoa vê uma vez um modal com essas frases e um link para a tela:
 
 ```markdown
-novidade: Agora dá para filtrar as conversas por etiqueta   # pt-BR, 15 a 140 caracteres
-novidade_es: Ahora puedes filtrar las conversaciones por etiqueta   # opcional
-novidade_en: You can now filter conversations by tag               # opcional
-tela: /app/inbox                # rota que existe em lib/navigation/catalogo.ts
+novidade: Agora dá para filtrar as conversas por etiqueta
+novidade_es: Ahora puedes filtrar las conversaciones por etiqueta
+novidade_en: You can now filter conversations by tag
+tela: /app/inbox
 ```
+
+`novidade` é a frase em pt-BR, de 15 a 140 caracteres; `novidade_es` e `novidade_en` são as
+traduções, opcionais; `tela` é uma rota que existe em `lib/navigation/catalogo.ts`. Os campos vão
+no frontmatter, um por linha e sem comentário: o exemplo acima pode ser copiado como está.
 
 `novidade` e `tela` andam juntos. A frase é uma linha de texto puro: sem markdown e sem o nome do
 produto (a instalação pode ter outra marca). Chave que comece com `novidade` ou `tela` e não seja
