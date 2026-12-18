@@ -161,8 +161,19 @@ describe("PATCH de contato e a recusa do atendimento automatizado", () => {
     const gravada = consent.automated_service as Record<string, unknown>;
     expect(recusouAtendimentoAutomatizado(consent)).toBe(true);
     expect(Date.parse(String(gravada.declined_at))).toBeGreaterThanOrEqual(antes);
-    // O telefone da ficha no momento da recusa: é com ele que o reaceite pelo formulário é conferido.
-    expect(gravada.declined_phone).toBe("+5585999999999");
+    // O telefone é o da PRIMEIRA recusa: a anterior não tinha, e a repetida não o acrescenta.
+    expect(gravada).not.toHaveProperty("declined_phone");
+  });
+
+  it.each([
+    ["um telefone", "+5585999999999"],
+    ["telefone nulo", null],
+  ])("recusa repetida num PATCH que troca o telefone: o declined_phone da primeira recusa (%s) não muda", async (_nome, primeiro) => {
+    estadoAtual.consent = { automated_service: { ...RECUSA, declined_phone: primeiro } };
+
+    const consent = await patch({ phone_number: "+5511977776666", consent: { automated_service: { granted: false, declined_phone: "+5511977776666" } } });
+
+    expect((consent.automated_service as Record<string, unknown>).declined_phone).toBe(primeiro);
   });
 
   it("recusa nova em contato SEM telefone: guarda o telefone nulo (o formulário não a desfaz)", async () => {
@@ -188,7 +199,7 @@ describe("PATCH de contato e a recusa do atendimento automatizado", () => {
     const antes = Date.now();
     const consent = await patch({ consent: { automated_service: { granted: false } } });
 
-    expect(consent.automated_service).toMatchObject({ granted: false });
+    expect(consent.automated_service).toMatchObject({ granted: false, declined_phone: "+5585999999999" });
     expect(Date.parse(String((consent.automated_service as Record<string, unknown>).declined_at))).toBeGreaterThanOrEqual(antes);
   });
 

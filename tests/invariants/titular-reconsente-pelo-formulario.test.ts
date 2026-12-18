@@ -337,6 +337,18 @@ describe("só o titular desfaz a recusa do atendimento automatizado, por um envi
     expect(await contato()).toEqual(antes);
   });
 
+  it("recusa só com e-mail → recusa de novo com telefone novo → aceite com esse telefone: a recusa permanece", async () => {
+    await pool.query(`update public.contacts set phone_number = null where id = $1`, [CONTACT]);
+    await recusaPeloFormulario();
+    await pool.query(`update public.contacts set phone_number = $2 where id = $1`, [CONTACT, TELEFONE]);
+    await recusaPeloFormulario();
+    const antes = await contato();
+    expect(antes.consent, "o telefone da primeira recusa (nenhum) não muda").toMatchObject({ automated_service: { declined_phone: null } });
+    await envio(REQUEST_2, true);
+    expect(await reconsente(REQUEST_2, LEAD_2)).toBe(false);
+    expect(await contato()).toEqual(antes);
+  });
+
   it("recusa sem o telefone gravado (as anteriores a esta versão): falha fechada", async () => {
     await recusaPeloFormulario();
     await pool.query(`update public.contacts set consent = consent #- '{automated_service,declined_phone}' where id = $1`, [CONTACT]);
