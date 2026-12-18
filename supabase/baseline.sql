@@ -96879,6 +96879,39 @@ end; $$;
 revoke all on function public.fn_followup_patch(uuid,uuid,bigint,jsonb) from public,anon,authenticated;
 grant execute on function public.fn_followup_patch(uuid,uuid,bigint,jsonb) to service_role;
 
+-- ---- a cancelada com aviso final volta a ser reconciliada (migration 9753, #6515) ----
+-- Espelho de supabase/migrations/20261217205500_9753_reconciliacao_rele_cancelada_com_aviso_final.sql.
+-- O porquê inteiro está no cabeçalho da migration. `fn_cobranca_reconciliaveis()`
+-- ganha o ramo `(o.status = 'active' and a.ultimo_aviso = 'suspende_em_breve')`
+-- no `where`: a cancelada de org ativa que já recebeu o aviso final entra e o
+-- `precisa_reler` existente a relê a cada hora; a cancelada antiga sem aviso
+-- continua fora. Cria função: fica antes da VARREDURA anon.
+create or replace function public.fn_cobranca_reconciliaveis()
+returns table (organization_id uuid, relida_em timestamptz, precisa_reler boolean)
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  select a.organization_id,
+         a.relida_em,
+         (a.relida_em is null
+          or a.relida_em < now() - interval '6 hours'
+          or (o.status = 'active'
+              and a.ultimo_aviso = 'suspende_em_breve'
+              and a.relida_em < now() - interval '1 hour')) as precisa_reler
+    from public.cobranca_assinaturas a
+    join public.organizations o on o.id = a.organization_id
+   where a.provedor is not null
+     and (a.estado <> 'cancelada'
+          or (o.status = 'suspended' and o.suspended_kind = 'cobranca')
+          or a.checkout_expira_em > now() - interval '30 days'
+          or (o.status = 'active' and a.ultimo_aviso = 'suspende_em_breve'));
+$$;
+
+revoke execute on function public.fn_cobranca_reconciliaveis() from public, anon, authenticated;
+grant execute on function public.fn_cobranca_reconciliaveis() to service_role;
+
 -- ---- o negócio do setor: visibilidade pelo DONO em own_and_sector (migration 9750, #6431) ----
 -- Espelho da migration 9750. Cria funções, então mora ACIMA da VARREDURA anon.
 -- O corpo de `fn_can_view_lead` é plpgsql porque `attendant_sector_members` só

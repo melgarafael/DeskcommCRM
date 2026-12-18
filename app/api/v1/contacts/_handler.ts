@@ -35,6 +35,7 @@ import {
   nomeDoIndiceUnico,
 } from "@/lib/contacts/conflito-unico";
 import { camposCpfParaGravar, hashCpf } from "@/lib/contacts/cpf";
+import { perfilDaOrganizacao } from "@/lib/legal/perfil-do-pais";
 import type { Contact } from "@/lib/types/contacts";
 import {
   abrirConversaDoContatoNovo,
@@ -752,7 +753,8 @@ export async function createContactHandler(
     // #2522: os DOIS campos ou NENHUM — o CHECK `contacts_cpf_consistency`
     // recusa a linha inteira se só o hash for gravado. Sem cifra disponível
     // (RPC ausente ou chave não semeada) o contato nasce SEM CPF.
-    Object.assign(insertRow, await camposCpfParaGravar(supabase, input.cpf));
+    const { documento } = await perfilDaOrganizacao(supabase, ctx.organization_id);
+    Object.assign(insertRow, await camposCpfParaGravar(supabase, input.cpf, documento));
   }
 
   const { data: created, error: insErr } = linkedLeadId
@@ -1075,7 +1077,8 @@ export async function patchContactHandler(
     // falha aqui, o par ANTIGO permanece intacto (hash e texto continuam do
     // mesmo CPF) — apagar só um dos dois seria a corrupção silenciosa que o
     // CHECK existe para impedir.
-    Object.assign(patch, await camposCpfParaGravar(supabase, input.cpf));
+    const { documento } = await perfilDaOrganizacao(supabase, ctx.organization_id);
+    Object.assign(patch, await camposCpfParaGravar(supabase, input.cpf, documento));
   }
 
   if (Object.keys(patch).length === 0) {

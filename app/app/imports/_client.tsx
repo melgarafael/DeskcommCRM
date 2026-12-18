@@ -13,6 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { InputAction } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { useActiveOrg, useUser } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
@@ -227,9 +228,16 @@ export function ImportsListClient() {
         </p>
       </div>
 
-      <Card className="flex flex-wrap items-end gap-3 p-4">
-        <div className="grid gap-1.5">
-          <label className="text-sm font-medium">{t("Arquivo")}</label>
+      <Card className="flex flex-wrap gap-3 p-4">
+        <InputAction
+          className="w-full max-w-xl"
+          label={t("Arquivo")}
+          action={
+            <Button disabled={!file || uploading} onClick={() => void enviar("previa")} data-testid="conferir-importacao">
+              {uploading && !previa ? t("Conferindo…") : t("Conferir arquivo")}
+            </Button>
+          }
+        >
           <Input
             type="file"
             accept=".csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
@@ -238,14 +246,7 @@ export function ImportsListClient() {
               setPrevia(null); // outro arquivo, outra conferência
             }}
           />
-        </div>
-        <Button
-          disabled={!file || uploading}
-          onClick={() => void enviar("previa")}
-          data-testid="conferir-importacao"
-        >
-          {uploading && !previa ? t("Conferindo…") : t("Conferir arquivo")}
-        </Button>
+        </InputAction>
         {message ? <p className="w-full text-sm text-muted-foreground">{message}</p> : null}
       </Card>
 
