@@ -18,9 +18,9 @@ vi.mock("sonner", () => ({
 }));
 
 const FRASE_PT =
-  "O envio de e-mail ainda não está configurado. Copie o link abaixo e envie por outro canal. Para configurar, acesse Admin › E-mail.";
+  "O envio de e-mail ainda não está configurado. Copie o link abaixo e envie por outro canal. Quem administra a instalação configura o envio em Admin › E-mail.";
 const FRASE_ES =
-  "El envío de correo aún no está configurado. Copia el enlace de abajo y envíalo por otro canal. Para configurarlo, accede a Admin › Correo.";
+  "El envío de correo aún no está configurado. Copia el enlace de abajo y envíalo por otro canal. Quien administra la instalación configura el envío en Admin › Correo.";
 
 beforeEach(() => {
   mocks.mutateAsync.mockReset();
