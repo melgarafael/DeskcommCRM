@@ -119,7 +119,7 @@ export async function atribuirConversaDoCadastroAoCriador(
  * degrada para "não sei o modo" — que não dá dono a ninguém e NUNCA derruba o
  * cadastro (mesma régua da rota de leads, #2547).
  */
-export async function modoDeVisibilidade(
+async function modoDeVisibilidade(
   organizationId: string,
   requestId: string,
 ): Promise<VisibilityMode | undefined> {

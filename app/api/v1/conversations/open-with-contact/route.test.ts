@@ -7,7 +7,6 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
 import { openSharedContactConversation } from "@/lib/messaging/open-shared-contact-conversation";
 import { audit } from "@/lib/audit";
 import { registrarTrocaDeComando } from "@/lib/inbox/atividade-de-comando";
-import { modoDeVisibilidade } from "@/lib/contacts/conversa-do-criador";
 
 import { POST } from "./route";
 
@@ -43,30 +42,51 @@ const CONVERSA_DA_ORG = { id: CONV, organization_id: ORG_A, contact_id: CONTATO 
 
 type Rpc = { nome: string; params: Record<string, unknown> };
 
-/** O dublê do cliente: registra os RPC e responde o que o caso pedir. */
-function clienteFake(resposta: { data: unknown; error: { message: string } | null }): {
+/**
+ * O dublê do cliente: registra os RPC e responde o que o caso pedir.
+ * `leitura` é o que a RLS devolve à sessão ao ler a conversa aberta: por
+ * padrão nada (o Atendente em "Só os seus" não enxerga a conversa sem dono).
+ */
+function clienteFake(
+  resposta: { data: unknown; error: { message: string } | null },
+  leitura: { data: unknown; error: { message: string } | null } = { data: null, error: null },
+): {
   cliente: SupabaseClient;
   rpcs: Rpc[];
+  leituras: string[];
 } {
   const rpcs: Rpc[] = [];
+  const leituras: string[] = [];
   const cliente = {
+    from: (tabela: string) => {
+      leituras.push(tabela);
+      const consulta = {
+        select: () => consulta,
+        eq: () => consulta,
+        maybeSingle: async () => leitura,
+      };
+      return consulta;
+    },
     rpc: async (nome: string, params: Record<string, unknown>) => {
       rpcs.push({ nome, params });
       if (nome === "emit_event") return { data: null, error: null };
       return resposta;
     },
   } as unknown as SupabaseClient;
-  return { cliente, rpcs };
+  return { cliente, rpcs, leituras };
 }
 
 function authzDeSessao(cliente: SupabaseClient) {
   return {
     ok: true as const,
     organizationId: ORG_A,
-    actor: { type: "user" as const, id: USER, role: "agent" as const },
+    // Como `resolveAuthDual` monta a sessão de verdade: o ator NÃO traz
+    // `role`; o papel vem em `papelDaSessao`.
+    actor: { type: "user" as const, id: USER },
     supabase: cliente,
     idioma: "pt-BR" as const,
     via: "session" as const,
+    papelDaSessao: "agent" as const,
   };
 }
 
@@ -75,6 +95,7 @@ function authzDeToken(cliente: SupabaseClient) {
     ...authzDeSessao(cliente),
     actor: { type: "api_token" as const, id: "aaaaaaaa-7777-4000-8000-000000000001", role: "agent" as const },
     via: "token" as const,
+    papelDaSessao: undefined,
     scopes: ["mcp:write"],
   };
 }
@@ -91,16 +112,12 @@ const mResolve = vi.mocked(resolveAuthDual);
 const mTeto = vi.mocked(tetoDeEscritaDoToken);
 const mSuporte = vi.mocked(requireSupportWrite);
 const mAbrir = vi.mocked(openSharedContactConversation);
-const mModo = vi.mocked(modoDeVisibilidade);
 
 beforeEach(() => {
   vi.clearAllMocks();
   mSuporte.mockResolvedValue(null);
   mTeto.mockResolvedValue(null);
   mAbrir.mockResolvedValue({ conversation_id: CONV, contact_id: CONTATO });
-  // O caso do #3479: Atendente em "Só os seus". Os casos sem a restrição estão
-  // no bloco "abrir não cala a IA", mais abaixo.
-  mModo.mockResolvedValue("own");
 });
 
 vi.mock("@/lib/api/auth-dual", () => ({
@@ -111,10 +128,6 @@ vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 vi.mock("@/lib/inbox/atividade-de-comando", () => ({ registrarTrocaDeComando: vi.fn(async () => undefined) }));
-vi.mock("@/lib/contacts/conversa-do-criador", async (original) => ({
-  ...(await original<typeof import("@/lib/contacts/conversa-do-criador")>()),
-  modoDeVisibilidade: vi.fn(),
-}));
 vi.mock("@/lib/messaging/open-shared-contact-conversation", () => ({
   openSharedContactConversation: vi.fn(),
 }));
@@ -225,37 +238,52 @@ it("número sem conta volta como 422 com motivo legível, sem assumir conversa",
   expect(rpcs).toHaveLength(0);
 });
 
-describe("abrir a conversa NÃO assume quando a visibilidade não pede (a IA não é calada)", () => {
-  it("⭐ modo padrão (sem `visibility_mode`): abre sem assumir", async () => {
-    const { cliente, rpcs } = clienteFake({ data: [CONVERSA_DA_ORG], error: null });
+describe("abrir a conversa NÃO assume quem já enxerga (a IA não é calada)", () => {
+  it("⭐ a RLS mostra a conversa à sessão: abre sem assumir", async () => {
+    // Todo modo em que a conversa sem dono já aparece (padrão, "Todas",
+    // setor do Atendente, gestor/admin): a leitura pela sessão devolve a linha.
+    const { cliente, rpcs, leituras } = clienteFake(
+      { data: [CONVERSA_DA_ORG], error: null },
+      { data: { id: CONV }, error: null },
+    );
     mResolve.mockResolvedValue(authzDeSessao(cliente));
-    mModo.mockResolvedValue(undefined);
 
     const res = await POST(requisicao());
     expect(res.status).toBe(200);
+    expect(leituras).toEqual(["conversations"]);
     expect(rpcs).toHaveLength(0);
     expect(audit).not.toHaveBeenCalled();
   });
 
-  it.each(["all", "own_and_unassigned", "own_and_sector"] as const)(
-    "modo %s: o Atendente já enxerga a conversa sem dono, então não assume",
-    async (modo) => {
-      const { cliente, rpcs } = clienteFake({ data: [CONVERSA_DA_ORG], error: null });
-      mResolve.mockResolvedValue(authzDeSessao(cliente));
-      mModo.mockResolvedValue(modo);
-
-      await POST(requisicao());
-      expect(rpcs).toHaveLength(0);
-    },
-  );
-
-  it("gestor/admin em 'own' não assume: ele enxerga tudo", async () => {
-    const { cliente, rpcs } = clienteFake({ data: [CONVERSA_DA_ORG], error: null });
-    const authz = authzDeSessao(cliente);
-    mResolve.mockResolvedValue({ ...authz, actor: { ...authz.actor, role: "admin" as never } });
+  it("sessão real (papel em `papelDaSessao`, ator sem `role`) que não enxerga: assume", async () => {
+    const { cliente, rpcs, leituras } = clienteFake({ data: [CONVERSA_DA_ORG], error: null });
+    mResolve.mockResolvedValue(authzDeSessao(cliente));
 
     await POST(requisicao());
-    expect(rpcs).toHaveLength(0);
-    expect(mModo).not.toHaveBeenCalled();
+    expect(leituras).toEqual(["conversations"]);
+    expect(rpcs[0]?.nome).toBe("fn_conversation_assign");
+    expect(audit).toHaveBeenCalledOnce();
+  });
+
+  it("erro ao ler pela sessão conta como 'não enxerga': assume, como no #3479", async () => {
+    const erro = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { cliente, rpcs } = clienteFake(
+      { data: [CONVERSA_DA_ORG], error: null },
+      { data: null, error: { message: "boom" } },
+    );
+    mResolve.mockResolvedValue(authzDeSessao(cliente));
+
+    const res = await POST(requisicao());
+    expect(res.status).toBe(200);
+    expect(rpcs[0]?.nome).toBe("fn_conversation_assign");
+    erro.mockRestore();
+  });
+
+  it("token de servidor nem lê a conversa", async () => {
+    const { cliente, leituras } = clienteFake({ data: [CONVERSA_DA_ORG], error: null });
+    mResolve.mockResolvedValue(authzDeToken(cliente));
+
+    await POST(requisicao());
+    expect(leituras).toHaveLength(0);
   });
 });
