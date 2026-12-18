@@ -190,9 +190,23 @@ export function TenantForm({ initial, onSave, onSaved }: Props) {
             </Select>
             <p className="text-xs text-muted-foreground">
               {t(
-                "De onde saem o documento do contato, a lei citada no documento de acesso e o prazo em dias úteis. Só aparecem países com a lei revisada — a lista é curta de propósito.",
+                "De onde saem o documento do contato, a lei citada no documento de acesso e o prazo em dias úteis. Cada país da lista tem a lei revisada, menos “Outro país”, que não cita lei nenhuma.",
               )}
             </p>
+            {/* "Outro país" não cita lei (doc 530): quem opera precisa saber
+                que nenhum texto ao titular traz lei, e que a conformidade com
+                a lei local fica com ele. */}
+            {perfil.generico && (
+              <p
+                role="note"
+                data-testid="aviso-pais-sem-lei"
+                className="rounded-md border border-warning bg-warning-bg p-3 text-xs text-warning-fg"
+              >
+                {t(
+                  "“Outro país” não cita lei nenhuma: os documentos enviados ao titular dos dados saem sem citação de lei. Cumprir a lei de proteção de dados do país onde a empresa atende é responsabilidade de quem opera o sistema.",
+                )}
+              </p>
+            )}
             {/* Quem responde pelo documento precisa saber que a revisão foi
                 feita por IA (doc 88). O texto fala de Portugal: só o perfil PT
                 declara `revisadaPorIa`, e um teste prende isso. */}

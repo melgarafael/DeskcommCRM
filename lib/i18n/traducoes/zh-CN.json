@@ -3294,7 +3294,7 @@
   "Sem ninguém treinado, não há o que testar. Dá para voltar ao passo anterior agora ou fazer isso depois, em IA › Agentes.": "没有训练好的 AI 员工，就没什么可测试的。现在可以返回上一步，或之后在 AI › 智能体中完成。",
   "está como": "状态为",
   "ainda não foi para o ar.": "尚未上线。",
-  "Rascunho não responde mensagem, então não há o que ensaiar. O passo anterior explicou o que falta; você pode resolver depois em IA › Agentes.": "草稿不会回复消息，所以没什么可演练的。上一步已说明缺少什么；你可以稍后在 AI › 智能体中解决。",
+  "Rascunho não responde mensagem, então não há o que ensaiar. Você pode resolver o que falta depois, em IA › Agentes.": "草稿不会回复消息，所以没什么可演练的。你可以稍后在 AI › 智能体中补上缺少的部分。",
   "Escreva como se fosse um cliente": "像客户一样写",
   "Ele está pensando...": "他正在思考...",
   "Mandar mensagem": "发送消息",
@@ -3919,7 +3919,7 @@
   "Enviar convites": "发送邀请",
   "Enviados": "已发送",
   "Email enviado.": "邮件已发送。",
-  "Resend não configurado — link copiável abaixo (DEV).": "未配置 Resend — 下方为可复制链接（DEV）。",
+  "O envio de e-mail ainda não está configurado. Copie o link abaixo e envie por outro canal. Quem administra a instalação configura o envio em Admin › E-mail.": "邮件发送尚未配置。请复制下方链接并通过其他渠道发送。由本实例的管理员在 Admin › 邮箱 中配置。",
   "Falhas": "失败",
   "Resultados aparecerão aqui após o envio.": "发送后结果将显示在此处。",
   "Erro ao carregar membros.": "加载成员时出错。",
@@ -6225,5 +6225,9 @@
   "Entrada repetida.": "条目重复。",
   "Use até 20 entradas, cada uma com um texto.": "最多使用 20 个条目，每个条目包含一段文本。",
   "Não foi possível salvar a lista. Verifique se o banco está atualizado.": "无法保存列表。请确认数据库已更新。",
-  "A OpenAI pode sugerir “{nome}” no campo “Nome”. Se quiser outro nome, troque no próprio campo antes de continuar.": "OpenAI 可能会在“名称”字段中建议“{nome}”。如果想用其他名称，请在继续之前直接在该字段中修改。"
+  "A OpenAI pode sugerir “{nome}” no campo “Nome”. Se quiser outro nome, troque no próprio campo antes de continuar.": "OpenAI 可能会在“名称”字段中建议“{nome}”。如果想用其他名称，请在继续之前直接在该字段中修改。",
+  "Parar sem responder quando o cliente mandar áudio": "客户发送语音时停止且不回复",
+  "Ao chegar um áudio, o agente não envia nenhuma mensagem e a conversa fica para a equipe. Para a IA voltar, clique em Devolver ao automático.": "收到语音时，智能体不发送任何消息，对话交给团队处理。要让 AI 继续，请点击“交还自动处理”。",
+  "O cliente mandou um áudio. A IA parou sem responder.": "客户发送了语音。AI 未回复即已停止。",
+  "O agente está configurado para não responder quando chega áudio": "该智能体已设置为收到语音时不回复"
 }

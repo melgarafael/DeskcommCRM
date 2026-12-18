@@ -1218,7 +1218,7 @@
         {
           "nome": "listConversationsQuerySchema",
           "origem": "@/lib/schemas",
-          "hash": "f305ef4191df4bf6"
+          "hash": "f84120ef8f9ac93b"
         }
       ],
       "resposta": []

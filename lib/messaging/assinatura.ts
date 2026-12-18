@@ -43,6 +43,8 @@
  */
 import { z } from "zod";
 
+import { ehCodigoPix } from "./codigo-pix";
+
 export interface ConfigAssinatura {
   /** Assina as mensagens de atendentes humanos quando `true`. */
   humanos: boolean;
@@ -123,12 +125,17 @@ export function linhaDeAssinatura(
  * Aplica a linha de assinatura sobre o texto que sai ao canal. Com assinatura
  * ausente ou texto vazio/nulo devolve o texto como veio — uma mídia sem legenda
  * não ganha uma linha de nome solta.
+ *
+ * **Código Pix não é assinado (#6441).** Quando a mensagem é só um código Pix
+ * copia e cola, o cliente a copia inteira: com o nome na primeira linha, o
+ * código não cola no banco. A regra mora AQUI porque esta função é o único
+ * ponto por onde a assinatura entra — no envio e na edição da mensagem.
  */
 export function aplicarAssinatura(
   assinatura: string | null,
   texto: string | null | undefined,
 ): string | null | undefined {
-  if (!assinatura || !texto) return texto;
+  if (!assinatura || !texto || ehCodigoPix(texto)) return texto;
   return assinatura + texto;
 }
 
