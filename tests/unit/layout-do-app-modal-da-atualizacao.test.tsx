@@ -2,8 +2,9 @@
  * O MODAL DA ATUALIZAÇÃO AGENDADA E O PORTÃO DE MFA.
  *
  * O `AppLayout` monta `<AtualizacaoAgendadaModal />` para todo usuário do `/app`,
- * MENOS para quem está diante do cadastro obrigatório de MFA (`needsMfaGate`): o
- * modal ficaria entre a pessoa e a tela que ela precisa concluir. A faixa
+ * MENOS para quem está diante do cadastro obrigatório de MFA ainda não feito
+ * (`needsMfaGate` sem `enrolled`): o modal ficaria entre a pessoa e a tela que ela
+ * precisa concluir. Quem exige MFA e JÁ cadastrou vê o modal normalmente. A faixa
  * (`AtualizacaoAgendadaBanner`) continua montada nos dois casos, e o modal recebe
  * `suporte` verdadeiro em sessão de suporte.
  *
@@ -52,6 +53,7 @@ const USER_ID = "11111111-1111-4111-8111-111111111111";
 
 const estado = vi.hoisted(() => ({
   exigeMfa: false,
+  mfaCadastrado: false,
   suporte: null as null | Record<string, unknown>,
 }));
 
@@ -65,7 +67,7 @@ vi.mock("@/lib/auth/server", () => ({
   }),
   // Sem organização ativa: o layout cai no ramo curto, que só pergunta pelo MFA.
   resolveActiveOrg: async () => null,
-  isMfaEnrolled: async () => false,
+  isMfaEnrolled: async () => estado.mfaCadastrado,
   exigirProvaDeMfa: async () => {},
   requiresMfa: async () => estado.exigeMfa,
 }));
@@ -90,6 +92,7 @@ async function montar() {
 beforeEach(() => {
   vi.clearAllMocks();
   estado.exigeMfa = false;
+  estado.mfaCadastrado = false;
   estado.suporte = null;
   vi.mocked(createClient).mockResolvedValue({
     from: () => ({
@@ -112,6 +115,14 @@ describe("AppLayout — o modal da atualização agendada", () => {
     estado.exigeMfa = true;
     const arvore = await montar();
     expect(arvore.some((e) => e.type === AtualizacaoAgendadaModal)).toBe(false);
+    expect(arvore.some((e) => e.type === AtualizacaoAgendadaBanner)).toBe(true);
+  });
+
+  it("papel que exige MFA e JÁ cadastrou (o admin da plataforma): o modal aparece", async () => {
+    estado.exigeMfa = true;
+    estado.mfaCadastrado = true;
+    const arvore = await montar();
+    expect(arvore.some((e) => e.type === AtualizacaoAgendadaModal)).toBe(true);
     expect(arvore.some((e) => e.type === AtualizacaoAgendadaBanner)).toBe(true);
   });
 
