@@ -67,6 +67,7 @@ export type DonoDoCampo =
 export const ESCOPO_DAS_ESCRITAS: Readonly<Record<string, Readonly<Record<string, DonoDoCampo>>>> = {
   // Amigo não usa escritaDelegadaAoContato. A ponte confere vínculos atuais;
   // o handler repete a autorização no domínio antes de acessar o provedor.
+  crm_feegow_marcar_consulta: { contact_id: "contato", connection_id: "configuracao" },
   crm_amigo_patient_create: { connection_id: "configuracao", contact_id: "contato", insurance_id: "recurso_amigo" },
   crm_amigo_patient_update: { connection_id: "configuracao", contact_id: "contato", patientId: "paciente_amigo", insurance_id: "recurso_amigo" },
   crm_amigo_link_patient: { connection_id: "configuracao", contact_id: "contato", patient_id: "selecao_amigo", lead_id: "negocio_do_contato" },
@@ -144,6 +145,10 @@ export const ESCOPO_DAS_ESCRITAS: Readonly<Record<string, Readonly<Record<string
     owner_agent_id: "configuracao",
   },
   crm_move_lead_stage: { lead_id: "negocio", to_stage_id: "configuracao" },
+  // #1506 F3 — o vínculo de PESSOA ao negócio. O `lead_id` é o negócio do
+  // turno; o `contact_id` é a pessoa (o dono `contato` exige que seja a do
+  // turno, e a checagem de organização do ALVO fica no módulo compartilhado).
+  crm_link_contact_to_lead: { lead_id: "negocio", contact_id: "contato" },
   crm_retomar_lead: { lead_id: "negocio", stage_id: "configuracao" },
   crm_close_demand: { lead_id: "negocio" },
   crm_propose_reactivation: { lead_id: "negocio" },
@@ -186,6 +191,9 @@ export const ESCOPO_DAS_ESCRITAS: Readonly<Record<string, Readonly<Record<string
 
   // ---- sem registro de cliente ----
   crm_save_org_memory: {},
+  // #5900 — cadastra contato NOVO: não recebe id de registro nenhum, e a própria
+  // ferramenta recusa no turno (`fora_da_conversa`) — cadastrar ali é cadastrar terceiro.
+  crm_create_contact: {},
 };
 
 export type VereditoDaEscrita =

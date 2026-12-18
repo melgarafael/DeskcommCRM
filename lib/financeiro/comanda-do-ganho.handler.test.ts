@@ -109,7 +109,7 @@ function comparar(a: unknown, b: unknown): number {
  * o `event_log` não guarda quem fez. É a ponte que permite testar caminho,
  * port e retry com a função real dos dois botões.
  */
-function montarBanco(cenario: { funil: Row; lead?: Row; moedaOrg?: string }) {
+function montarBanco(cenario: { funil: Row; lead?: Row; moedaOrg?: string; settingsOrg?: Row }) {
   const tabelas: Record<string, Row[]> = {
     crm_leads: [
       {
@@ -165,7 +165,7 @@ function montarBanco(cenario: { funil: Row; lead?: Row; moedaOrg?: string }) {
     sales: [],
     sale_items: [],
     commission_rules: [],
-    organizations: [{ id: ORG, currency: cenario.moedaOrg ?? "BRL" }],
+    organizations: [{ id: ORG, currency: cenario.moedaOrg ?? "BRL", settings: cenario.settingsOrg ?? {} }],
   };
 
   const eventos: EventRow[] = [];
@@ -687,6 +687,28 @@ describe("(g) sem o módulo financeiro instalado (#1907)", () => {
         consumer_key: COMANDA_DO_GANHO_KEY,
         status: "skipped",
         detail: "modulo_financeiro_nao_instalado",
+      }),
+    );
+    expect(banco.escritasFinanceiras()).toHaveLength(0);
+  });
+});
+
+describe("(h) a empresa desligou as Comandas (#5178)", () => {
+  it("módulo instalado e funil com a opção ligada, mas a empresa desligou: pula e NADA é escrito no financeiro", async () => {
+    estado.financeiroInstalado = true;
+    const banco = montarBanco({
+      funil: { comanda_no_ganho: true },
+      settingsOrg: { financeiro: { ativa: false } },
+    });
+
+    await fecharPeloArrasto(banco);
+    const r = await dispatchEvent(eventoDoGanho(banco), { orgParada: false });
+
+    expect(r).toContainEqual(
+      expect.objectContaining({
+        consumer_key: COMANDA_DO_GANHO_KEY,
+        status: "skipped",
+        detail: "comandas_desligadas_na_empresa",
       }),
     );
     expect(banco.escritasFinanceiras()).toHaveLength(0);

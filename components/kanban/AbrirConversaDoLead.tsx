@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { useT } from "@/hooks/i18n/useT";
 import { ArrowRight, ChatCircle } from "@/lib/ui/icons";
 import { cn } from "@/lib/utils";
+import { useChatFlutuante } from "./chat-flutuante/contexto";
 
 /**
  * A ação "Abrir conversa" — a porta que faltava para o lead sem conversa
@@ -43,6 +44,13 @@ import { cn } from "@/lib/utils";
  * Enquanto a rota não responde o botão some do teclado e do mouse (padrão da
  * tabela de contatos): sem isso um duplo clique — o gesto natural de quem está
  * ansioso pelo lead novo — pediria duas conversas.
+ *
+ * ─── No card do funil, a conversa abre na janela flutuante ──────────────────
+ *
+ * Com o chat flutuante por perto (a tela do funil), a conversa recém-aberta
+ * aparece na janela sobre o quadro em vez de levar ao Inbox — é o mesmo gesto
+ * da prévia do card. O dossiê continua indo ao Inbox: ele já é um painel
+ * lateral, e a janela no mesmo canto disputaria o espaço com ele.
  */
 interface Props {
   contactId?: string | null;
@@ -64,6 +72,7 @@ export function AbrirConversaDoLead({ contactId, phone, variante = "card" }: Pro
   const t = useT();
   const router = useRouter();
   const qc = useQueryClient();
+  const chat = useChatFlutuante();
   const [abrindo, setAbrindo] = useState(false);
 
   const telefone = phone?.trim() ?? "";
@@ -102,7 +111,8 @@ export function AbrirConversaDoLead({ contactId, phone, variante = "card" }: Pro
       // O quadro é a fonte do card E do dossiê: sem invalidar, a linha continuaria
       // oferecendo "Abrir conversa" sobre uma conversa que acabou de nascer.
       await qc.invalidateQueries({ queryKey: ["board"] });
-      router.push(`/app/inbox?id=${json.data.conversation_id}`);
+      if (chat && variante === "card") chat.abrir(json.data.conversation_id);
+      else router.push(`/app/inbox?id=${json.data.conversation_id}`);
     } catch (err) {
       toast.error(err instanceof Error ? t(err.message) : t("Não foi possível abrir a conversa."));
     } finally {
@@ -157,7 +167,7 @@ export function AbrirConversaDoLead({ contactId, phone, variante = "card" }: Pro
       onPointerDown={(e) => e.stopPropagation()}
       disabled={!podeAbrir || abrindo}
       aria-busy={abrindo}
-      title={podeAbrir ? t("Abrir conversa no Inbox") : semTelefone}
+      title={podeAbrir ? (chat ? t("Abrir conversa aqui, sem sair do funil") : t("Abrir conversa no Inbox")) : semTelefone}
       className={cn(
         "group/conversa mt-1 flex w-full items-center gap-1.5 rounded-md px-1 py-0.5 text-left text-[11px]",
         "transition-colors",

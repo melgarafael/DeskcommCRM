@@ -2,9 +2,10 @@
  * GET/POST /api/v1/phone-numbers — números/DID de voz da org ativa.
  *
  * Espelha app/api/v1/calls/route.ts: `manager`+, RLS-scoped (createClient,
- * não admin), audit no create. `trunk_endpoint` nunca vem do body — é infra
- * compartilhada (mesmo Asterisk pra toda a plataforma hoje), não escolha da
- * organização; grava o valor de VOIP_TRUNK_ENDPOINT.
+ * não admin), audit no create. `trunk_endpoint` nunca vem do body: grava o
+ * tronco que a organização usa (`troncoDaOrganizacao` — o salvo em
+ * Configurações › Trunk SIP, senão `VOIP_TRUNK_ENDPOINT`), a mesma resposta
+ * que `app/api/v1/calls/route.ts` usa para ligar.
  */
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { randomUUID } from "node:crypto";
@@ -17,6 +18,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import { createPhoneNumberSchema } from "@/lib/schemas/phone-numbers";
 import { validateRequest } from "@/lib/schemas/_validate";
 import { createClient } from "@/lib/supabase/server";
+import { TRONCO_NAO_CONFIGURADO, troncoDaOrganizacao } from "@/lib/voip/tronco-da-organizacao";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { autorDe, existeNaOrganizacao } from "@/lib/api/token-operacao";
 import { extractBearer } from "@/lib/mcp/auth";
@@ -128,9 +130,11 @@ async function criarPeloToken(req: NextRequest, requestId: string): Promise<Resp
     throw err;
   }
 
-  const trunkEndpoint = process.env.VOIP_TRUNK_ENDPOINT;
+  const trunkEndpoint = await troncoDaOrganizacao(authz.supabase, organizationId);
   if (!trunkEndpoint) {
-    return fail("voip_nao_configurado", "Troncal de voz não configurado no servidor.", 500, { requestId });
+    return fail(TRONCO_NAO_CONFIGURADO.code, TRONCO_NAO_CONFIGURADO.message, TRONCO_NAO_CONFIGURADO.status, {
+      requestId,
+    });
   }
   const agenteId = input.default_ai_agent_id;
   if (agenteId && !(await existeNaOrganizacao(authz.supabase, "ai_agents", organizationId, agenteId))) {
@@ -200,12 +204,13 @@ export async function POST(req: NextRequest): Promise<Response> {
     throw err;
   }
 
-  const trunkEndpoint = process.env.VOIP_TRUNK_ENDPOINT;
-  if (!trunkEndpoint) {
-    return fail("voip_nao_configurado", "Troncal de voz não configurado no servidor.", 500, { requestId });
-  }
-
   const supabase = await createClient();
+  const trunkEndpoint = await troncoDaOrganizacao(supabase, activeOrg.orgId);
+  if (!trunkEndpoint) {
+    return fail(TRONCO_NAO_CONFIGURADO.code, TRONCO_NAO_CONFIGURADO.message, TRONCO_NAO_CONFIGURADO.status, {
+      requestId,
+    });
+  }
   const { data: row, error } = await supabase
     .from("phone_numbers")
     .insert({

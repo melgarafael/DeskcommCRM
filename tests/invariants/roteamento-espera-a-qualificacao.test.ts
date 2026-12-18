@@ -36,6 +36,7 @@
 import { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { runRoutingWorker } from "@/lib/routing/worker";
 
@@ -404,5 +405,141 @@ describe("#3966 — a porta da opção (fn_set_channel_ai_wait)", () => {
     expect(
       (await query("select count(*)::int n from channel_routing_policies where organization_id=$1", [org])).rows,
     ).toEqual([{ n: 0 }]);
+  });
+});
+
+/**
+ * #6020 — UM PEDIDO QUE CHEGA DURANTE O PROCESSAMENTO.
+ *
+ * A mensagem do cliente chama `fn_request_channel_routing`, e o `on conflict`
+ * alcança a linha em `processing`: o `set` não muda nada, mas o
+ * `trg_event_log_touch` reescreve o `updated_at`. O fechamento cercado só por
+ * esse `updated_at` não achava a linha, sem erro: o evento ficava `processing`
+ * até o reaper, e o `metadata` do processamento (a marca do aviso de espera
+ * vencida) se perdia — o aviso saía de novo.
+ *
+ * O ajudante abaixo chama `fn_request_channel_routing` — o que a mensagem faz —
+ * no ponto do processamento que `quando` escolhe, uma vez.
+ */
+const rodarWorkerComPedidoNoMeio = async (
+  daquiAMs: number,
+  quando: (tabela: string, dados: Record<string, unknown> | undefined) => boolean,
+  acao: () => Promise<unknown> = () => query("select fn_request_channel_routing($1,$2)", [org, conv]),
+) => {
+  const adapter = routingPgSupabase(pool);
+  const client = adapter.client as unknown as { from: (t: string) => unknown };
+  const from = client.from.bind(client);
+  const estado = { injetou: false, statusNoMomento: "" };
+  const injetar = async () => {
+    estado.injetou = true;
+    estado.statusNoMomento = (
+      await query(
+        "select status from event_log where organization_id=$1 and entity_id=$2 and event_type='conversation.routing_requested'",
+        [org, conv],
+      )
+    ).rows.map((x) => (x as { status: string }).status).join(",");
+    await acao();
+  };
+  type Consulta = PromiseLike<unknown> & { insert: (d: Record<string, unknown>) => Consulta };
+  /** Depois que a consulta responde, e antes de o worker receber a resposta, injeta a ação uma vez. */
+  const depois = (r: Consulta, tabela: string, dados?: Record<string, unknown>): Consulta => {
+    const original = r.then.bind(r);
+    Object.assign(r, {
+      then: (ok?: (v: unknown) => unknown, err?: (e: unknown) => unknown) =>
+        original(async (res: unknown) => {
+          if (!estado.injetou && quando(tabela, dados)) await injetar();
+          return res;
+        }).then(ok, err),
+    });
+    return r;
+  };
+  client.from = (t: string) => {
+    const q = from(t) as Consulta;
+    const insert = q.insert.bind(q);
+    q.insert = (d: Record<string, unknown>) => depois(insert(d), t, d);
+    return t === "conversations" ? depois(q, t) : q;
+  };
+  vi.mocked(createAdminClient).mockReturnValue(adapter.client as never);
+  const result = await runRoutingWorker({ now: new Date(Date.now() + daquiAMs) });
+  expect(adapter.errors).toEqual([]);
+  return { result, ...estado };
+};
+
+/** Os avisos do worker com esta mensagem e este desfecho (markDone | requeue). */
+const avisosDoWorker = (mensagem: string, desfecho: string) =>
+  vi
+    .mocked(logger.warn)
+    .mock.calls.filter(
+      ([m, ctx]) => String(m).includes(mensagem) && (ctx as { desfecho?: string } | undefined)?.desfecho === desfecho,
+    ).length;
+
+describe("#6020 — um pedido que chega DURANTE o processamento", () => {
+  beforeEach(() => vi.mocked(logger.warn).mockClear());
+
+  it("⭐ espera vencida: o aviso sai UMA vez e o pedido não fica preso", async () => {
+    await esperaDoNumero(60);
+    await limparPedidos();
+    await publicarAgente();
+    await query("select fn_request_channel_routing($1,$2)", [org, conv]);
+    expect((await rodarWorker()).outcomes.waiting_ia_qualificando).toBe(1);
+    await query("update attendant_availability set is_available = false where organization_id = $1 and user_id = $2", [org, ana]);
+    expect((await rodarWorker()).outcomes.assigned).toBe(0);
+
+    // A mensagem chega logo depois do aviso, antes do fechamento.
+    const meio = await rodarWorkerComPedidoNoMeio(61 * MINUTO, (t, d) => t === "agent_inbox_items" && d?.kind === "routing_ia_wait_expired");
+    expect(meio.injetou, JSON.stringify(meio.result)).toBe(true);
+    expect(meio.statusNoMomento).toBe("processing");
+    expect(await avisosDoPrazo()).toHaveLength(1);
+    // Não ficou preso: voltou à fila, vencido, com a marca do aviso.
+    const depois = await pedidos();
+    expect(depois.map((p) => [p.status, (p.metadata?.espera_pela_ia as { avisada?: boolean })?.avisada])).toEqual([["pending", true]]);
+    // O metadata é o que o requeue gravaria (a tentativa sem elegível), não o de antes.
+    expect(depois[0]?.metadata?.last_requeue).toMatchObject({ reason: expect.any(String) });
+    expect(avisosDoWorker("pedido novo durante o processamento", "requeue")).toBe(1);
+
+    // O tique seguinte reavalia e não avisa de novo.
+    await rodarWorker(120 * MINUTO);
+    expect(await avisosDoPrazo()).toHaveLength(1);
+  });
+
+  it("⭐ atribuição: a conversa ganha dono, o pedido volta à fila em vez de ficar preso, e o tique seguinte o conclui", async () => {
+    await query("select fn_request_channel_routing($1,$2)", [org, conv]);
+    // A mensagem chega logo depois de o worker ler a conversa.
+    const meio = await rodarWorkerComPedidoNoMeio(5_000, (t) => t === "conversations");
+    expect(meio.injetou).toBe(true);
+    expect(meio.statusNoMomento).toBe("processing");
+    expect(meio.result.outcomes.assigned, JSON.stringify(meio.result)).toBe(1);
+    expect(await donoDaConversa()).toBe(ana);
+    expect((await pedidos()).map((p) => p.status)).toEqual(["pending"]);
+    expect(avisosDoWorker("pedido novo durante o processamento", "markDone")).toBe(1);
+
+    const seguinte = await rodarWorker();
+    expect(seguinte.outcomes.skipped_already_assigned, JSON.stringify(seguinte)).toBe(1);
+    expect((await pedidos()).map((p) => p.status)).toEqual(["done"]);
+  });
+
+  it("a linha tomada no meio (reaper de outro tique) não é sobrescrita, e o fechamento deixa rastro", async () => {
+    await query("select fn_request_channel_routing($1,$2)", [org, conv]);
+    // No meio do processamento, outro tique devolveu a linha (o reaper grava pending e um next_attempt_at novo).
+    const meio = await rodarWorkerComPedidoNoMeio(5_000, (t) => t === "conversations", () =>
+      query(
+        `update event_log set status='pending', next_attempt_at = now() + interval '1 hour'
+          where organization_id=$1 and entity_id=$2 and event_type='conversation.routing_requested'`,
+        [org, conv],
+      ),
+    );
+    expect(meio.injetou).toBe(true);
+    expect(meio.result.outcomes.assigned, JSON.stringify(meio.result)).toBe(1);
+    // O fechamento não achou a linha deste processamento e não gravou nada por cima.
+    const linhas = await pedidos();
+    expect(linhas.map((p) => [p.status, (p.metadata as { outcome?: string } | null)?.outcome ?? null])).toEqual([["pending", null]]);
+    expect(avisosDoWorker("fechamento sem efeito", "markDone")).toBe(1);
+  });
+
+  it("controle: sem pedido no meio, a atribuição conclui o evento no mesmo tique", async () => {
+    await query("select fn_request_channel_routing($1,$2)", [org, conv]);
+    const result = await rodarWorker();
+    expect(result.outcomes.assigned).toBe(1);
+    expect((await pedidos()).map((p) => p.status)).toEqual(["done"]);
   });
 });

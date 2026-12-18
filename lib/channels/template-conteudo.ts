@@ -203,8 +203,10 @@ export function montarComponents(input: {
   const midia = input.cabecalho?.midiaUrl?.trim();
   const tituloTexto = input.cabecalho?.texto?.trim();
   if (midia) {
-    // `header_handle` é o campo do contrato para mídia, e pede URL PÚBLICA —
-    // a plataforma baixa o arquivo na revisão. Link autenticado é recusado.
+    // `header_handle` é o campo do contrato para mídia. Daqui sai o LINK do
+    // nosso storage, que o parceiro aceita; a Graph direta quer o handle do
+    // Resumable Upload, e quem troca um pelo outro é o binding do canal oficial
+    // (`lib/channels/meta/midia-do-modelo.ts`, #6177) — a tela não sabe a fonte.
     components.push({
       type: "HEADER",
       format: "IMAGE",

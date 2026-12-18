@@ -39,6 +39,10 @@ export async function idiomaDaOrganizacao(
  */
 export const IDIOMA_DA_CONVERSA: Record<Idioma, string> = {
   "pt-BR": "português do Brasil",
+  // Ao MODELO, não à tela: "de Portugal" é o que evita o agente da campanha
+  // tratar a lead portuguesa por "você" e escrever "contato" (#6017).
+  "pt-PT": "português de Portugal",
   es: "espanhol",
   en: "inglês",
+  fr: "francês",
 };

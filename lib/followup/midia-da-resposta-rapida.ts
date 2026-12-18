@@ -36,6 +36,7 @@
  * sendo a régua única do Inbox (`lib/inbox/resposta-rapida.ts`), importada, não
  * recopiada.
  */
+import { midiaAceitaLegenda, type TipoDaMidiaEnviada } from "@/lib/messaging/media/enviar-como";
 import { lerRespostaRapidaGravada } from "@/lib/inbox/resposta-rapida";
 import type { TipoDeMidiaComLegenda } from "@/lib/messaging/media/midia-com-legenda";
 import {
@@ -60,7 +61,14 @@ export const VALIDADE_DA_URL_DA_MIDIA_DA_RESPOSTA_RAPIDA_S = 60 * 60 * 24;
  * tipo é o MESMO vocabulário do passo com mídia (#2734/#2972), para o
  * `ChannelSendInput.media` receber o valor sem conversão.
  */
-export type MidiaDoPasso = { url: string; type: TipoDeMidiaComLegenda; mime: string };
+export type MidiaDoPasso = {
+  url: string;
+  /** `sticker` só no passo que pediu figurinha (`aplicarEnviarComo`). */
+  type: TipoDaMidiaEnviada;
+  mime: string;
+  /** Vídeo como nota de vídeo — sem legenda, como o áudio. */
+  comoNotaDeVideo?: true;
+};
 
 /** Assina um caminho do bucket privado; `null` = o arquivo não está lá. */
 export type AssinadorDeMidiaDaResposta = (caminho: string) => Promise<string | null>;
@@ -181,7 +189,8 @@ export function bolhasDoPasso(
   textoAntesDoAudio = false,
 ): BolhaDoPasso[] {
   if (midias.length === 0) return [{ body: texto }];
-  const indiceDaLegenda = midias.findIndex((midia) => midia.type !== "audio");
+  // Áudio, figurinha e nota de vídeo não levam legenda (`midiaAceitaLegenda`).
+  const indiceDaLegenda = midias.findIndex((midia) => midiaAceitaLegenda(midia));
   if (indiceDaLegenda === -1 && !textoAntesDoAudio) {
     return midias.map((media, indice) => ({ body: indice === 0 ? texto : "", media }));
   }

@@ -182,7 +182,15 @@ function supabaseFake(
     return q;
   };
 
-  return { cliente: { from } as never, escritas };
+  // O card do clone é gravado por `fn_criar_lead_com_anexos` (#4544): o dublê
+  // registra a escrita como o INSERT de antes e devolve o card novo, para as
+  // asserções de "nenhum negócio é gravado" continuarem valendo.
+  const rpc = async (_nome: string, args: { p_linha: Record<string, unknown> }) => {
+    escritas.push({ tabela: "crm_leads", metodo: "insert", linha: args.p_linha });
+    return { data: { ...args.p_linha, id: LEAD_NOVO }, error: null };
+  };
+
+  return { cliente: { from, rpc } as never, escritas };
 }
 
 function responde(

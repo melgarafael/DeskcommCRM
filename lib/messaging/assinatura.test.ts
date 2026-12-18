@@ -88,6 +88,22 @@ describe("aplicarAssinatura", () => {
     expect(aplicarAssinatura("*Carlos*\n", null)).toBeNull();
     expect(aplicarAssinatura("*Carlos*\n", "")).toBe("");
   });
+
+  // #6441: o cliente copia a mensagem inteira; com o nome na primeira linha o
+  // código não cola no banco. O exemplo é o do manual do Banco Central.
+  const PIX =
+    "00020126580014br.gov.bcb.pix0136123e4567-e12b-12d1-a456-4266554400005204000053039865802BR5913Fulano de Tal6008BRASILIA62070503***63041D3D";
+
+  it("não assina a mensagem que é só um código Pix válido (#6441)", () => {
+    expect(aplicarAssinatura("*Carlos*\n", PIX)).toBe(PIX);
+    expect(aplicarAssinatura("*Assistente Virtual*\n", `${PIX}\n`)).toBe(`${PIX}\n`);
+  });
+
+  it("continua assinando quando o código vem junto de outra frase, ou não confere", () => {
+    expect(aplicarAssinatura("*Carlos*\n", `Segue o Pix: ${PIX}`)).toBe(`*Carlos*\nSegue o Pix: ${PIX}`);
+    const adulterado = PIX.replace("Fulano de Tal", "Fulano de Tao");
+    expect(aplicarAssinatura("*Carlos*\n", adulterado)).toBe(`*Carlos*\n${adulterado}`);
+  });
 });
 describe("semAssinatura — a volta do que aplicarAssinatura pôs (#2079)", async () => {
   const { semAssinatura } = await import("./assinatura");

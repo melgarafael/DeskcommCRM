@@ -135,11 +135,21 @@ export async function resolverAvisoDeRevisaoSeProntaOuEncerrada(
         .eq("id", propostaId)
         .maybeSingle();
       const proposta = data as (PropostaParaDocumento & { pricing_status: string; contact_id: string | null }) | null;
-      if (!proposta || proposta.template_slug === null || proposta.pricing_status === "missing") return;
+      if (!proposta || proposta.template_slug === null) return;
 
       const contato = await contatoDaProposta(supabase, organizationId, proposta.contact_id);
       const documento = await montarDocumentoDaProposta(supabase, organizationId, proposta, contato);
       if (!documento || documento.camposFaltando.length > 0) return;
+      if (proposta.pricing_status === "missing") {
+        if (documento.modelo.mostrarItens !== false) return;
+        const { data: itens, error } = await supabase
+          .from("crm_proposal_items")
+          .select("id")
+          .eq("organization_id", organizationId)
+          .eq("proposal_id", propostaId)
+          .limit(1);
+        if (error || !itens || itens.length > 0) return;
+      }
     }
 
     const { error } = await supabase

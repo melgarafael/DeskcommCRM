@@ -1,4 +1,4 @@
-<!-- traduzido-de: docs/white-label.md@5592c8edde86 -->
+<!-- traduzido-de: docs/white-label.md@bd1a0ad881fd -->
 
 [🇧🇷 Português](white-label.md) · 🇺🇸 English · [🇪🇸 Español](white-label.es.md)
 
@@ -119,8 +119,11 @@ The boundary, which is deliberate:
 | Inside the system (`/app/...`), after signing in | The **organization's**, if it has one; otherwise the installation's |
 | Access e-mails (account confirmation, password recovery) | The **installation's** |
 | Team invite, LGPD e-mails | The **organization's** that sent them |
+| OpenAI consent screen (AI › Credentials › Connect the ChatGPT subscription) | The **organization's**, if it has one; otherwise the installation's |
 
 The reason login is left out is not a limitation: **before the person signs in, the system does not know which organization they belong to.** Painting the login with the color of one of them would be picking one in the dark.
+
+**The suggested name in the ChatGPT subscription login also follows the brand** — and it is still only a suggestion. The “Name” field on OpenAI's consent screen opens with your brand's name (the organization's, if it has one; otherwise the installation's), and whoever connects can change it right there before continuing. The connection panel shows the name that will appear and says it can be edited.
 
 This does not make the dedicated installation obsolete — see the comparison below, which still holds on infrastructure, isolation and sales pitch.
 
@@ -134,7 +137,6 @@ Straight to the point, so that you do not find out in front of the client. Each 
 - **The LGPD data-subject report does not carry your brand — and that is on purpose.** See its own section below.
 - **The AI budget alarm** still goes out with our brand. It is the only known leak, and it stays: today that alarm has no schedule wired to it at all, so fixing its brand would change nothing anyone sees. It goes out when the alarm gets a real cron.
 - **Two technical names do not change**: the `X-Deskcomm-Signature` header of outbound webhooks and the session cookie. The first is a contract with third-party systems that already check that name; renaming it would break a client's integration **silently** — the receiver raises no error, it merely stops recognizing.
-- **The suggested name in the ChatGPT subscription login.** In AI › Credentials › Connect the ChatGPT subscription, OpenAI's consent screen comes with the “Name” field filled in with “DeskcommCRM”. It is only a suggestion: whoever connects can change it to your brand's name in the field itself, before continuing. The connection panel says so right below the link.
 
 ---
 

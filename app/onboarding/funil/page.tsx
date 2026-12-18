@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
-import { dadosDoPasso } from "@/app/actions/onboarding/montarQuadro";
+import { dadosDoPasso } from "@/lib/onboarding/quadro-do-passo";
 import { QuadroClient } from "./_client";
 import { traduzir } from "@/lib/i18n/dicionario";
 
@@ -29,8 +29,8 @@ export default async function FunilPage() {
 
   return (
     <div className="space-y-6">
-      <header>
-        <h2 className="text-2xl font-semibold tracking-tight">
+      <header className="space-y-1">
+        <h2 className="text-2xl font-bold tracking-tight">
           {traduzir("Onde ele organiza seus clientes", idioma)}
         </h2>
         <p className="text-sm text-muted-foreground">

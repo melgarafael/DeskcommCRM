@@ -52,18 +52,18 @@ describe("#5464 o primeiro nó nasce fora da faixa do painel de zoom", () => {
     // tela curta a faixa do painel sobe e o cartão entra nela.
     const comDefeito = [300, 360, 420].map((altura) => {
       const t = tela(altura);
-      return seSobrepoem(retanguloDoPrimeiroNo(t, { maxZoom: 2, padding: 0.2 }), faixaDoPainelDeZoom(t));
+      return seSobrepoem(retanguloDoPrimeiroNo(t, { maxZoom: 2, padding: "8%" }), faixaDoPainelDeZoom(t));
     });
     expect(comDefeito, "o layout antigo (2x) tem de cruzar o painel — senão este teste não mede nada").toContain(true);
   });
 
   it("só o teto de 1:1, com a folga simétrica, ainda cruzava o painel — medido pela tela em 01/12", () => {
-    // A prova de tela da rodada 3 (vps-aulas, banco fresco): com `padding: 0.2`
+    // A prova de tela da rodada 3 (vps-aulas, banco fresco): com `padding: 0.2` (v12; "8%" no @xyflow 13)
     // nos quatro lados o cartão ficava centrado no canvas e começava em x=32
     // (tela 320), 52 (360) e 59,5 (375), antes do fim da coluna do painel (61).
     for (const larguraDaTela of [320, 360, 375]) {
       const t = tela(300, larguraDaTela);
-      const cartao = retanguloDoPrimeiroNo(t, { maxZoom: 1, padding: 0.2 });
+      const cartao = retanguloDoPrimeiroNo(t, { maxZoom: 1, padding: "8%" });
       expect(seSobrepoem(cartao, faixaDoPainelDeZoom(t)), `tela ${larguraDaTela}`).toBe(true);
     }
   });
@@ -103,7 +103,7 @@ describe("#5464 o primeiro nó nasce fora da faixa do painel de zoom", () => {
     // Canvas medido a 1280 px na prova de tela: 768 × 547. Lá a coluna do
     // painel está longe, e a folga da esquerda não move o cartão.
     const desktop = { largura: 768, altura: 547 };
-    expect(retanguloDoPrimeiroNo(desktop)).toEqual(retanguloDoPrimeiroNo(desktop, { padding: 0.2 }));
+    expect(retanguloDoPrimeiroNo(desktop)).toEqual(retanguloDoPrimeiroNo(desktop, { padding: "8%" }));
   });
 
   it("o teto do enquadramento é 1:1 — acima disso o cartão volta a crescer para cima do painel", () => {

@@ -23,6 +23,14 @@
  * of truth é o anti-pattern nº 2 do `CLAUDE.md`, e aqui ele cairia justo no
  * número em que a proteção se apoia.
  *
+ * No #5021 a régua ganhou o segundo argumento (`p_agora`, default `now()`) e o
+ * corte do mês deixou de ser `date_trunc('month', now())` — o fuso da sessão,
+ * UTC em qualquer VPS, que fazia o mês virar às 21h do último dia no Brasil — e
+ * passou a ser `fn_mes_de_custo(p_org, p_agora)`, no fuso da organização. A
+ * definição comparada abaixo é a da migration 9711; o controle positivo passou a
+ * cobrar `fn_mes_de_custo` E a ausência de `date_trunc` no corpo, para a volta do
+ * UTC não passar por "simplificação".
+ *
  * ## O proxy, declarado
  *
  * A pergunta "este código calcula gasto mensal por conta própria?" não é
@@ -57,7 +65,7 @@ import { join, posix } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const RAIZ = process.cwd();
-const MIGRATION = join(RAIZ, "supabase", "migrations", "20260814210000_0159_o_teto_que_vincula.sql");
+const MIGRATION = join(RAIZ, "supabase", "migrations", "20261213151200_9711_mes_de_custo_no_fuso_da_organizacao.sql");
 const BASELINE = join(RAIZ, "supabase", "baseline.sql");
 const ORCAMENTO = "lib/agent-engine/edge/llm/orcamento.ts";
 
@@ -96,9 +104,14 @@ function calculaGastoMensalInline(fonte: string): boolean {
 function definicaoDaFuncao(sql: string): string | null {
   const inicio = sql.search(new RegExp(`^create\\s+or\\s+replace\\s+function\\s+public\\.${FUNCAO}\\b`, "im"));
   if (inicio === -1) return null;
-  const fim = sql.indexOf("$$;", inicio);
+  // O delimitador pode ser `$$` ou nomeado (`$fn$`): o extrator antigo só
+  // conhecia `$$`, e a régua passou a usar `$fn$` no #5021.
+  const corpo = /\$([a-z_]*)\$/i.exec(sql.slice(inicio));
+  if (!corpo) return null;
+  const abertura = corpo[0];
+  const fim = sql.indexOf(abertura, inicio + corpo.index + abertura.length);
   if (fim === -1) return null;
-  return sql.slice(inicio, fim + 3);
+  return sql.slice(inicio, fim + abertura.length);
 }
 
 function ocorrencias(texto: string, agulha: string): number {
@@ -149,7 +162,11 @@ describe("uma régua só de gasto de IA", () => {
       const corpo = definicaoDaFuncao(migration) ?? "";
       expect(corpo).toMatch(/sum\(\s*cost_cents\s*\)/i);
       expect(corpo).toMatch(/from\s+public\.llm_calls/i);
-      expect(corpo).toMatch(/created_at\s*>=\s*date_trunc\(\s*'month',\s*now\(\)\s*\)/i);
+      // O mês é o da ORGANIZAÇÃO (#5021): o corte vem de `fn_mes_de_custo`, e
+      // não de `date_trunc` no fuso da sessão. Esta é a linha que impede a
+      // volta do UTC por "simplificação".
+      expect(corpo).toMatch(/fn_mes_de_custo\(\s*p_org\s*,\s*p_agora\s*\)/i);
+      expect(corpo).not.toMatch(/date_trunc/i);
     });
 
     it("a função é revogada de public, anon e authenticated nos dois artefatos", () => {
@@ -163,7 +180,7 @@ describe("uma régua só de gasto de IA", () => {
         ["baseline.sql", baseline],
       ] as const) {
         expect(texto, `revoke ausente em ${nome}`).toMatch(
-          new RegExp(`revoke\\s+execute\\s+on\\s+function\\s+public\\.${FUNCAO}\\(uuid\\)\\s*\\n?\\s*from\\s+public,\\s*anon,\\s*authenticated;`, "i"),
+          new RegExp(`revoke\\s+execute\\s+on\\s+function\\s+public\\.${FUNCAO}\\(uuid,\\s*timestamptz\\)\\s*\\n?\\s*from\\s+public,\\s*anon,\\s*authenticated;`, "i"),
         );
       }
     });

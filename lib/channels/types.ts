@@ -31,6 +31,15 @@ export type ChannelProvider =
    */
   | "telegram"
   /**
+   * SMS (#4415). O provider é o FORNECEDOR (como `waha` e `datafy`), não o
+   * canal: a conversa que ele abre é do canal sms (sem aspas aqui: o teste
+   * de vocabulário lê as aspas deste bloco como provider), e um segundo
+   * fornecedor de SMS entra depois como outra linha, sem renomear nada. O
+   * endereço é o telefone, então ele está em `PROVIDERS_DE_TELEFONE` e o
+   * contato é o mesmo do WhatsApp. Ver `./adapters/twilio.ts`.
+   */
+  | "twilio"
+  /**
    * Chat no site (Spec 36): o widget que o visitante abre no próprio site da
    * empresa. Sem telefone e sem rede por trás — o endereço é o `visitante_id` da
    * conversa. Ver `./adapters/webchat.ts` e a ausência dele em `PROVIDERS_DE_TELEFONE`.
@@ -173,6 +182,38 @@ export interface ChannelCapabilities {
    * trabalho jogado fora no caminho da resposta.
    */
   marcaLidasPorMensagem: boolean;
+  /**
+   * O canal grava o `ack` de entrega POR MENSAGEM na linha de `messages`?
+   *
+   * É a coluna que `lib/channels/sinal-do-envio-sem-ack.ts` lê para saber se um
+   * envio foi confirmado. Num canal que não a preenche (o `ack` fica nulo para
+   * sempre), todo envio pareceria sem confirmação: o sinal daria falso alarme em
+   * massa e o operador aprenderia a ignorá-lo. Por isso o detector pergunta
+   * isto em vez de perguntar QUAL é o canal (invariante 1 da doutrina).
+   *
+   * Medido: só o transporte com aparelho pareado devolve `ack` por mensagem
+   * (`lib/waha/ingest.ts`, `handleAck`). Os canais oficiais confirmam entrega
+   * por outro caminho (`delivered_at`), que este sinal não usa.
+   */
+  confirmaAckPorMensagem: boolean;
+  /**
+   * O adapter deste canal entrega uma imagem como FIGURINHA (`type = 'sticker'`):
+   * solta, sem balão e sem legenda, do jeito que o WhatsApp mostra.
+   *
+   * Medido no transporte com aparelho pareado: o WAHA tem `POST /api/sendSticker`
+   * e o motor NOWEB o implementa (`session.noweb.core.js`, `sendSticker`). Canal
+   * sem a capacidade recebe o mesmo arquivo como IMAGEM comum
+   * (`tipoDoEnvioNoCanal`, `lib/messaging/media/enviar-como.ts`) — nunca uma
+   * recusa: o operador pediu para o arquivo chegar, e ele chega.
+   */
+  figurinha: boolean;
+  /**
+   * O adapter deste canal entrega um vídeo como NOTA DE VÍDEO (o "vídeo
+   * bolinha": recortado em círculo, sem legenda). No WAHA é a flag `asNote` do
+   * `sendVideo` (vira `ptv` no NOWEB). Canal sem a capacidade recebe o vídeo
+   * comum, com a mesma regra de `figurinha`.
+   */
+  notaDeVideo: boolean;
 }
 
 /**
@@ -714,6 +755,22 @@ export interface ChannelAdapter {
   checkHealth?(input: ChannelTenantScope & { sessionRef: string }): Promise<ChannelHealth>;
 
   /**
+   * Reinicia a sessão do transporte SEM deslogar e SEM pedir novo pareamento —
+   * o gesto que destrava a sessão que diz `WORKING` e está muda (#5557).
+   *
+   * Existe no seam pela mesma razão que `checkHealth`: QUANDO reiniciar é
+   * decisão do vigia, mas COMO reiniciar é conhecimento do transporte, e
+   * nomeá-lo fora de `lib/channels/` é o que o lint de canal proíbe. Só quem
+   * tem sessão viva para reiniciar implementa; quem chama testa a presença do
+   * método em vez de perguntar QUAL provider é.
+   *
+   * LANÇA quando o transporte recusa — quem chamou acabou de decidir que a
+   * sessão está muda, e devolver "nada aconteceu" faria o teto contar um
+   * restart que nunca chegou.
+   */
+  restartSession?(input: ChannelTenantScope & { sessionRef: string }): Promise<void>;
+
+  /**
    * Uma PÁGINA da agenda de contatos do APARELHO pareado — o que o número da
    * empresa salvou no celular (`limit`/`offset`, com ordenação fixa lá dentro
    * para o offset não pular nem repetir linha).
@@ -754,6 +811,17 @@ export interface ChannelAdapter {
 
   /** Liga/desliga o recebimento de grupos na sessão; `true` só com a troca confirmada. */
   setGroupIntake?(input: { sessionRef: string; receive: boolean }): Promise<boolean>;
+
+  /**
+   * O filtro de grupos da sessão, só para LEITURA. `ignoreGroups: true`
+   * explica uma lista vazia sem que o número esteja fora de grupo nenhum
+   * (#5365). `null` = não deu para ler — e aí não se declara causa.
+   *
+   * Opcional como os demais: canal que não expõe config não implementa.
+   */
+  lerFiltroDeGrupos?(input: {
+    sessionRef: string;
+  }): Promise<{ ignoreGroups: boolean; storeEnabled: boolean } | null>;
 
   /**
    * Envia uma DEFINIÇÃO APROVADA — o único caminho de volta quando a janela de

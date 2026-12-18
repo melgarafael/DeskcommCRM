@@ -3,6 +3,7 @@ import type { CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 import type { InterfaceSettings } from "@/lib/navigation/interface";
 import Link from "next/link";
 
+import { AvisoSemOrganizacao } from "@/components/shell/AvisoSemOrganizacao";
 import { Card } from "@/components/ui/card";
 import type { Role } from "@/lib/auth/types";
 import { permissaoDaCapacidade } from "@/lib/extensions/capacidades";
@@ -22,8 +23,13 @@ interface NavHubProps {
    * módulo desligado — o clique dava 404 (revisão do #1573, B1).
    */
   modulosLigados: readonly ModuloOpcional[];
-  /** Capacidades que a organização ligou. Ausente = o hub não filtra por capacidade. */
-  capacidadesLigadas?: readonly CapacidadeDaOrganizacao[];
+  /**
+   * Capacidades que a organização ligou. OBRIGATÓRIO pelo mesmo motivo de
+   * `modulosLigados`: opcional, o hub da Análise não a passava e mostrava a porta
+   * de Honorários a uma empresa que o desligou — o clique dava 404 (prova de tela
+   * do #5811).
+   */
+  capacidadesLigadas: readonly CapacidadeDaOrganizacao[];
   group: NavGroupId;
   isPlatformAdmin: boolean;
   role: Role | null;
@@ -93,6 +99,15 @@ export function NavHub({
         <h1 className="text-2xl font-semibold tracking-tight">{traduzir(title, locale)}</h1>
         {subtitle && <p className="text-sm text-muted-foreground">{traduzir(subtitle, locale)}</p>}
       </header>
+
+      {/* Sem organização, `role` é null e nenhuma seção sobra: sem isto o hub
+          fica só com o título, sem dizer o que falta nem onde ligar (#6449). */}
+      {role === null && (
+        <AvisoSemOrganizacao
+          idioma={locale}
+          className="flex flex-col items-start gap-3 text-sm text-muted-foreground"
+        />
+      )}
 
       {secoes.map(({ section, items }) => (
         <section

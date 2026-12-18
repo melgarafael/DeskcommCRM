@@ -24,8 +24,17 @@ import {
 } from "@/lib/waha/message-id";
 import { consultarNomeDaAgenda } from "@/lib/contacts/nome-da-agenda";
 import { marcarConversaComoLida, resolveWahaChatId } from "@/lib/waha/send";
+import {
+  CODIGO_DO_CAPPING,
+  CODIGO_DO_TIMELOCK,
+  lerRestricaoDoNumero,
+} from "@/lib/waha/restricao-do-numero";
 import type { FetchedMedia } from "@/lib/messaging/media/types";
 import { DETALHE_CREDENCIAL_RECUSADA } from "../health";
+import { PREFIXO_ENVIO_RESTRITO } from "../defeito-do-numero";
+import { FalhaDeEnvioDoCanal } from "../falha-de-envio";
+import { fraseDaFalhaDeCanal } from "../frases-de-falha";
+import { RecusaDoEnvioDoWhatsapp } from "@/lib/waha/client";
 import type { ChannelAdapter, ChannelHealth, OutboundEnvelope, PublishStatusInput, RecipientInput } from "../types";
 
 /**
@@ -48,6 +57,53 @@ export function statusHttpDoErroWaha(msg: string): number | null {
 }
 
 /**
+ * A recusa do envio que é RESTRIÇÃO DO NÚMERO — 463 (Reachout Timelock) e 475
+ * (Message Capping) —, traduzida para o desfecho que o CRM já sabe propagar.
+ *
+ * ─── O defeito que isto conserta (#5891) ────────────────────────────────────
+ *
+ * O WAHA responde HTTP 500 com o código do WhatsApp no CORPO, e o cliente
+ * lançava só `waha_500`. O handler classificava como `waha_error` e a bolha
+ * dizia "Não conseguimos falar com o serviço de WhatsApp. Confira se ele está
+ * no ar." — o motivo ERRADO, e o único que levaria alguém a reconectar a sessão,
+ * que é justamente o que o WhatsApp pede para NÃO fazer durante o bloqueio.
+ *
+ * ─── Por que `permanente` ──────────────────────────────────────────────────
+ *
+ * A mensagem não tem nada de errado: repetir o MESMO envio a um contato novo
+ * falha de novo e ainda conta contra o número. `permanente` é o desfecho que o
+ * motor lê para NÃO re-tentar o turno (`../falha-de-envio.ts`) — "sem reenvio",
+ * como a issue pede. Quem já está na conversa continua recebendo normalmente,
+ * porque o bloqueio é só para contato novo: por isso o status segue `WORKING`.
+ *
+ * Qualquer outro erro do transporte passa intacto: classificar por adivinhação
+ * trocaria "erro de serviço" por uma restrição que não existe.
+ */
+export function restricaoDaRecusaDoEnvio(erro: unknown): FalhaDeEnvioDoCanal | null {
+  if (!(erro instanceof RecusaDoEnvioDoWhatsapp) || erro.codigo === null) return null;
+  const codigo = String(erro.codigo);
+  if (codigo !== CODIGO_DO_TIMELOCK && codigo !== CODIGO_DO_CAPPING) return null;
+  const detalhe = `${PREFIXO_ENVIO_RESTRITO}${codigo}`;
+  return new FalhaDeEnvioDoCanal(
+    // O texto é o MESMO da bolha da conversa (`FRASES_DE_FALHA`): uma frase só,
+    // traduzida na borda da tela.
+    fraseDaFalhaDeCanal(detalhe) ?? `waha_${erro.httpStatus}`,
+    "permanente",
+    erro.httpStatus,
+    detalhe,
+  );
+}
+
+/** O envio, com a restrição a contatos novos classificada antes de propagar. */
+async function envioComRestricaoClassificada<T>(fazer: () => Promise<T>): Promise<T> {
+  try {
+    return await fazer();
+  } catch (erro) {
+    throw restricaoDaRecusaDoEnvio(erro) ?? erro;
+  }
+}
+
+/**
  * O envio NOWEB grava só a cauda do id; o webhook grava o id completo. Quando o
  * completo existe, ele também preserva o @lid original do chat — por isso ele
  * vence o endereço resolvido a partir do contato.
@@ -55,7 +111,11 @@ export function statusHttpDoErroWaha(msg: string): number | null {
 function enderecoDaMensagem(input: { recipient: string | null; externalId: string }) {
   const client = getWahaClient();
   if (!client) throw new Error("waha_not_configured");
-  const chatId = chatIdFromWaMessageId(input.externalId) ?? input.recipient;
+  // O id de GRUPO pode ter um 4º segmento, o participante
+  // (`true_<grupo>@g.us_<msg>_<participante>`), e `chatIdFromWaMessageId` devolve
+  // então `<grupo>@g.us_<msg>` colados. O chat é o primeiro trecho: nenhum chat
+  // tem `_` (ver `bareWaMessageId`).
+  const chatId = chatIdFromWaMessageId(input.externalId)?.split("_")[0] ?? input.recipient;
   if (!chatId) throw new Error("recipient_unavailable");
   return { client, chatId, messageId: idCompletoDaMensagem(input.externalId, chatId) };
 }
@@ -255,6 +315,18 @@ export const wahaAdapter: ChannelAdapter = {
   },
 
   /**
+   * O restart que NÃO desloga (#5557): a credencial mora no volume do
+   * transporte, então a sessão sobe de novo sem novo pareamento. É o gesto do
+   * vigia para a sessão que diz `WORKING` e está muda; QUANDO fazê-lo é do
+   * vigia, não daqui — este método só sabe COMO.
+   */
+  async restartSession(input: { sessionRef: string }): Promise<void> {
+    const client = getWahaClient();
+    if (!client) throw new Error("waha_not_configured");
+    await client.restartSession(input.sessionRef);
+  },
+
+  /**
    * Pergunta ao transporte se a conexão está de pé.
    *
    * Três desfechos, e a diferença entre eles é o que o operador vai FAZER:
@@ -273,7 +345,20 @@ export const wahaAdapter: ChannelAdapter = {
     if (!client) return { reachable: false, status: null, detail: "transporte_nao_configurado" };
     try {
       const r = await client.getSessionQr(input.sessionRef);
-      return { reachable: true, status: r.status ?? null, detail: null };
+      // De pé, mas restrito a contatos NOVOS (#5891): o WhatsApp sombreou o
+      // número (463, Reachout Timelock) ou a cota do ciclo acabou (475, Message
+      // Capping). A sessão segue `WORKING` — responder quem já está na conversa
+      // funciona —, então o fato vai no DETALHE, no mesmo vocabulário do número
+      // oficial (`envio_restrito_<código>`), e quem o transforma em aviso é
+      // `../health.ts`. Sem nenhum dos dois campos, `semMedida`: esta sonda não
+      // pode fechar o aviso que o webhook ou o próprio envio abriram.
+      const restricao = lerRestricaoDoNumero(r.me);
+      return {
+        reachable: true,
+        status: r.status ?? null,
+        detail: restricao.detalhe,
+        ...(restricao.semMedida ? { defeitosSemMedida: ["envio_restrito" as const] } : {}),
+      };
     } catch (err) {
       const msg = err instanceof Error ? err.message : "erro_desconhecido";
       const http = statusHttpDoErroWaha(msg);
@@ -348,6 +433,12 @@ export const wahaAdapter: ChannelAdapter = {
     const client = getWahaClient();
     if (!client) return false;
     return client.definirRecebimentoDeGrupos(input.sessionRef, input.receive);
+  },
+
+  async lerFiltroDeGrupos(input: { sessionRef: string }) {
+    const client = getWahaClient();
+    if (!client) return null;
+    return client.lerFiltroDeGrupos(input.sessionRef);
   },
 
   /**
@@ -446,26 +537,31 @@ export const wahaAdapter: ChannelAdapter = {
         resolvedId ?? envelope.contact.whatsappId,
       );
       await envelope.beforeSend?.();
-      res = await client.sendContactVcard(envelope.sessionRef, to, [contact]);
+      res = await envioComRestricaoClassificada(() =>
+        client.sendContactVcard(envelope.sessionRef, to, [contact]),
+      );
     } else if (envelope.media) {
+      // `midia` numa const antes do callback: o estreitamento de `envelope.media`
+      // não atravessa a função passada adiante.
+      const midia = envelope.media;
       await envelope.beforeSend?.();
-      res = await client.sendMedia(
-        envelope.sessionRef,
-        to,
-        wahaSendPlanFor(envelope.kind, envelope.media),
+      res = await envioComRestricaoClassificada(() =>
+        client.sendMedia(envelope.sessionRef, to, wahaSendPlanFor(envelope.kind, midia)),
       );
     } else {
       await envelope.beforeSend?.();
-      res = await client.sendMessage(
-        envelope.sessionRef,
-        to,
-        envelope.body ?? "",
-        // A citação é enfeite da conversa, nunca condição de envio: quando não
-        // há, o envio segue igual. Ver `OutboundEnvelope.replyToExternalId`.
-        envelope.replyToExternalId ? idCompletoDaMensagem(envelope.replyToExternalId, to) : null,
-        // A menção em grupo (#5879): a mesma régua da citação — sem lista, o
-        // pedido sai igual ao de antes. Ver `OutboundEnvelope.mentions`.
-        envelope.mentions?.length ? envelope.mentions : null,
+      res = await envioComRestricaoClassificada(() =>
+        client.sendMessage(
+          envelope.sessionRef,
+          to,
+          envelope.body ?? "",
+          // A citação é enfeite da conversa, nunca condição de envio: quando não
+          // há, o envio segue igual. Ver `OutboundEnvelope.replyToExternalId`.
+          envelope.replyToExternalId ? idCompletoDaMensagem(envelope.replyToExternalId, to) : null,
+          // A menção em grupo (#5879): a mesma régua da citação — sem lista, o
+          // pedido sai igual ao de antes. Ver `OutboundEnvelope.mentions`.
+          envelope.mentions?.length ? envelope.mentions : null,
+        ),
       );
     }
 
