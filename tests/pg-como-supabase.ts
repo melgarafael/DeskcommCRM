@@ -557,6 +557,12 @@ class AtualizacaoPg<T> implements PromiseLike<RespostaFalsa<unknown>> {
     private readonly pool: pg.Pool,
     private readonly tabela: string,
     private readonly patch: Record<string, unknown>,
+    /**
+     * `update(patch, { count: "exact" })` — a reivindicação condicional
+     * (compare-and-set) lê `count` para saber se venceu. Ignorar a opção
+     * devolvia `count` ausente, e todo CAS sob o adaptador "perdia".
+     */
+    private readonly opcoes?: { count?: "exact" },
   ) {}
 
   eq(coluna: string, valor: unknown): this {
@@ -665,11 +671,16 @@ class AtualizacaoPg<T> implements PromiseLike<RespostaFalsa<unknown>> {
     aoRejeitar?: ((r: unknown) => R2 | PromiseLike<R2>) | null,
   ): PromiseLike<R1 | R2> {
     const pediuRetorno = this.colunasDeVolta !== null;
+    const pediuContagem = this.opcoes?.count === "exact";
     return this.montar()
       .then(({ texto, valores }) => this.pool.query(texto, valores))
       .then(
         (r) =>
-          ({ data: pediuRetorno ? r.rows : null, error: null }) as RespostaFalsa<unknown>,
+          ({
+            data: pediuRetorno ? r.rows : null,
+            error: null,
+            ...(pediuContagem ? { count: r.rowCount ?? 0 } : {}),
+          }) as RespostaFalsa<unknown>,
       )
       .catch((e: unknown) => ({ data: null, error: erroDe(e) }) as RespostaFalsa<unknown>)
       .then(aoResolver, aoRejeitar);
@@ -727,7 +738,8 @@ export function pgComoSupabase(pool: pg.Pool): SupabaseClient {
       return {
         select: (colunas = "*", opcoes?: { count?: "exact"; head?: boolean }) => new ConsultaPg(pool, tabela, colunas, opcoes),
         insert: (linha: Record<string, unknown>) => new InsercaoPg(pool, tabela, linha),
-        update: (patch: Record<string, unknown>) => new AtualizacaoPg(pool, tabela, patch),
+        update: (patch: Record<string, unknown>, opcoes?: { count?: "exact" }) =>
+          new AtualizacaoPg(pool, tabela, patch, opcoes),
         delete: () => naoImplementado("delete"),
         upsert: () => naoImplementado("upsert"),
       };
