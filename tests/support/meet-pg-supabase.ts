@@ -51,6 +51,10 @@ export function meetPgSupabase(pool: pg.Pool) {
       this.conditions.push([k, "<>", v]);
       return this;
     }
+    gte(k: string, v: unknown) {
+      this.conditions.push([k, ">=", v]);
+      return this;
+    }
     is(k: string, v: unknown) {
       this.conditions.push([k, "is", v]);
       return this;
@@ -95,7 +99,9 @@ export function meetPgSupabase(pool: pg.Pool) {
         const values: unknown[] = [];
         const param = (v: unknown) => {
           values.push(
-            typeof v === "object" && v !== null && !Array.isArray(v) ? JSON.stringify(v) : v,
+            typeof v === "object" && v !== null && !Array.isArray(v) && !(v instanceof Date)
+              ? JSON.stringify(v)
+              : v,
           );
           return `$${values.length}`;
         };

@@ -194,19 +194,49 @@ async function emitCrmTrigger(
 async function corpoDoAviso(
   admin: SupabaseClient,
   row: EventRow,
-): Promise<{ corpo: Record<string, unknown> | null; erro?: string }> {
+): Promise<{ corpo: Record<string, unknown> | null; recebidoEm?: string | null; erro?: string }> {
   const id = asText(asObject(row.payload)?.webhook_event_id);
   if (!id) return { corpo: null };
   const { data, error } = await admin
     .from("webhook_events_log")
-    .select("payload_parsed")
+    .select("payload_parsed, received_at")
     .eq("id", id)
     .eq("organization_id", row.organization_id)
     .eq("provider", YAMPI_PROVIDER)
     .maybeSingle();
   if (error) return { corpo: null, erro: error.message };
-  const bruto = asObject((data as { payload_parsed?: unknown } | null)?.payload_parsed);
-  return { corpo: bruto ? projectYampiWebhookForEventLog(bruto) : null };
+  const linha = data as { payload_parsed?: unknown; received_at?: string | null } | null;
+  const bruto = asObject(linha?.payload_parsed);
+  return {
+    corpo: bruto ? projectYampiWebhookForEventLog(bruto) : null,
+    recebidoEm: linha?.received_at ?? null,
+  };
+}
+
+/**
+ * O aviso chegou ANTES de alguma anonimização da organização? A cascata da
+ * LGPD apaga o id da Yampi, o telefone e o e-mail do contato, então um aviso
+ * antigo (reentrega, replay, fila atrasada) não acha mais a ficha e criaria
+ * um contato NOVO com os dados da pessoa. Depois da cascata não há como saber
+ * de quem era o aviso: a régua vale para a organização inteira e falha
+ * fechada — sem hora de chegada, qualquer anonimização conta.
+ * ponytail: régua por organização; um aviso antigo de outro cliente também
+ * fica sem contato. Afinar exige guardar o que a cascata apaga (supressão).
+ */
+async function avisoAnteriorAAnonimizacao(
+  admin: SupabaseClient,
+  organizationId: string,
+  recebidoEm: string | null,
+): Promise<{ anterior: boolean; erro?: string }> {
+  let consulta = admin
+    .from("contacts")
+    .select("id")
+    .eq("organization_id", organizationId)
+    .eq("is_anonymized", true);
+  if (recebidoEm) consulta = consulta.gte("anonymized_at", recebidoEm);
+  const { data, error } = await consulta.limit(1).maybeSingle();
+  if (error) return { anterior: true, erro: error.message };
+  return { anterior: Boolean(data) };
 }
 
 export async function processYampiEvent(row: EventRow): Promise<HandlerResult> {
@@ -227,6 +257,14 @@ export async function processYampiEvent(row: EventRow): Promise<HandlerResult> {
     return { consumer_key, status: "skipped", detail: "corpo_do_aviso_indisponivel" };
   }
   const body = aviso.corpo;
+  const anonimizacao = await avisoAnteriorAAnonimizacao(
+    admin,
+    row.organization_id,
+    aviso.recebidoEm ?? null,
+  );
+  if (anonimizacao.erro) {
+    return { consumer_key, status: "error", detail: anonimizacao.erro };
+  }
 
   if (row.event_type === "yampi.transaction_payment_refused") {
     const refused = parseYampiPaymentRefused(body);
@@ -241,6 +279,9 @@ export async function processYampiEvent(row: EventRow): Promise<HandlerResult> {
       if (lido.pedido?.is_anonymized === true) {
         return { consumer_key, status: "ok", detail: "pagamento_recusado_titular_anonimizado" };
       }
+    }
+    if (anonimizacao.anterior) {
+      return { consumer_key, status: "ok", detail: "aviso_anterior_a_anonimizacao" };
     }
     const contato = await resolveOrCreateYampiContact(admin, row.organization_id, refused.customer);
     if (contato.anonimizado) {
@@ -270,6 +311,9 @@ export async function processYampiEvent(row: EventRow): Promise<HandlerResult> {
     const cart = parseYampiAbandonedCart(body);
     if (!cart) {
       return { consumer_key, status: "skipped", detail: "carrinho_sem_id" };
+    }
+    if (anonimizacao.anterior) {
+      return { consumer_key, status: "ok", detail: "aviso_anterior_a_anonimizacao" };
     }
     const { id: contactId } = await resolveOrCreateYampiContact(
       admin,
@@ -306,24 +350,23 @@ export async function processYampiEvent(row: EventRow): Promise<HandlerResult> {
   const previous = lido.pedido;
 
   const contato: ContatoDoAviso =
-    previous?.is_anonymized === true
+    previous?.is_anonymized === true || anonimizacao.anterior
       ? { id: null, anonimizado: true }
       : await resolveOrCreateYampiContact(admin, row.organization_id, order.customer);
-  const semDadosPessoais = previous?.is_anonymized === true || contato.anonimizado;
+  const semDadosPessoais = contato.anonimizado;
 
-  const finalContactId = semDadosPessoais ? null : (contato.id ?? previous?.contact_id ?? null);
+  const finalContactId = contato.id ?? previous?.contact_id ?? null;
   const finalStatus = statusSemVoltar(previous?.status ?? null, order.status);
   const finalTrackingCode = order.trackingCode ?? previous?.tracking_code ?? null;
 
   // Mesma régua do worker da Loja Integrada: reentrega depois da anonimização
-  // atualiza o operacional (status, total), mas sem contato, sem id do cliente
-  // e sem `payload`/`tracking_code` — o que a cascata gravou fica.
+  // atualiza o operacional (status, total), mas contato, id do cliente,
+  // `payload` e `tracking_code` nem entram no upsert — o que a cascata gravou
+  // fica, e pedido novo nasce com eles nulos.
   const linha: TablesInsert<"orders"> = {
     organization_id: row.organization_id,
     external_id: order.externalId,
     external_provider: YAMPI_PROVIDER,
-    customer_external_id: semDadosPessoais ? null : order.customer.externalId,
-    contact_id: finalContactId,
     status: finalStatus,
     total_cents: order.totalCents,
     currency: order.currency,
@@ -334,6 +377,8 @@ export async function processYampiEvent(row: EventRow): Promise<HandlerResult> {
     updated_at: new Date().toISOString(),
   };
   if (!semDadosPessoais) {
+    linha.customer_external_id = order.customer.externalId;
+    linha.contact_id = finalContactId;
     linha.payload = order.payload ?? {};
     linha.tracking_code = finalTrackingCode;
   }
