@@ -43,6 +43,8 @@ export interface YampiParsedOrder {
   currency: string;
   orderedAt: string;
   updatedAtRemote: string | null;
+  /** `created_at` da Yampi no fuso dela; `null` quando não veio ou não se lê (o `orderedAt` cai em "agora"). */
+  createdAtRemote: string | null;
   payload: Json;
 }
 
@@ -56,10 +58,14 @@ export interface YampiParsedPaymentRefused {
   retryUrl: string | null;
   totalCents: number;
   currency: string;
+  /** `created_at` do PEDIDO, quando o aviso o traz; `null` senão. */
+  createdAtRemote: string | null;
 }
 
 export interface YampiParsedAbandonedCart {
   cartExternalId: string;
+  /** `created_at` da Yampi; `null` quando não veio. */
+  createdAtRemote: string | null;
   customer: YampiCustomerInfo;
   checkoutUrl: string | null;
   totalCents: number;
@@ -120,6 +126,82 @@ export function formatBrlFromCents(cents: number): string {
     style: "currency",
     currency: "BRL",
   }).format(cents / 100);
+}
+
+/** Deslocamento do fuso `fuso` (IANA) no instante `instante`, em ms; `null` se o nome não é um fuso. */
+function deslocamentoDoFuso(fuso: string, instante: number): number | null {
+  let partes: Intl.DateTimeFormatPart[];
+  try {
+    partes = new Intl.DateTimeFormat("en-US", {
+      timeZone: fuso,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    }).formatToParts(new Date(instante));
+  } catch {
+    return null;
+  }
+  const n = (tipo: string) => Number(partes.find((p) => p.type === tipo)?.value);
+  const parede = Date.UTC(n("year"), n("month") - 1, n("day"), n("hour"), n("minute"), n("second"));
+  return parede - Math.floor(instante / 1000) * 1000;
+}
+
+/**
+ * A data da Yampi como veio, no fuso que veio junto (`{ date, timezone }`), em
+ * ISO UTC. `null` quando falta, quando não se lê ou quando o fuso é desconhecido:
+ * quem usa a data para decidir (a régua da LGPD no worker) falha fechado, em vez
+ * de trocar a data que faltou por "agora" ou pela hora do servidor.
+ */
+export function dataDaYampi(value: unknown): string | null {
+  const obj = asObject(value);
+  const bruto = asText(obj?.date) ?? asText(value);
+  if (!bruto) return null;
+  const texto = bruto.trim().replace(" ", "T").replace(/(\.\d{3})\d+/, "$1");
+  if (/(Z|[+-]\d{2}:?\d{2})$/i.test(texto)) {
+    const absoluto = Date.parse(texto);
+    return Number.isNaN(absoluto) ? null : new Date(absoluto).toISOString();
+  }
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/.exec(texto);
+  const fuso = asText(obj?.timezone);
+  if (!m || !fuso) return null;
+  const parede = Date.UTC(
+    Number(m[1]),
+    Number(m[2]) - 1,
+    Number(m[3]),
+    Number(m[4]),
+    Number(m[5]),
+    Number(m[6] ?? 0),
+    Number((m[7] ?? "0").padEnd(3, "0")),
+  );
+  const fixo = /^([+-])(\d{2}):?(\d{2})$/.exec(fuso);
+  if (fixo) {
+    const minutos = Number(fixo[2]) * 60 + Number(fixo[3]);
+    return new Date(parede - (fixo[1] === "-" ? -1 : 1) * minutos * 60_000).toISOString();
+  }
+  // Duas passadas: o deslocamento é o do instante real, não o da hora de parede.
+  const primeiro = deslocamentoDoFuso(fuso, parede);
+  if (primeiro === null) return null;
+  const segundo = deslocamentoDoFuso(fuso, parede - primeiro);
+  if (segundo === null) return null;
+  return new Date(parede - segundo).toISOString();
+}
+
+/**
+ * O telefone do cliente em E.164 do Brasil. O `ddd+number` da Yampi chega sem
+ * o 55: número de 10 ou 11 dígitos sem `+` é brasileiro. A MESMA regra de
+ * `fn_lgpd_telefone_da_marca`, que grava e compara a marca de apagamento.
+ */
+export function telefoneDoClienteYampi(bruto: string | null): string | null {
+  if (!bruto) return null;
+  const comMais = bruto.trim().startsWith("+");
+  let digitos = bruto.replace(/\D/g, "");
+  if (!comMais) digitos = digitos.replace(/^0+/, "");
+  if (!comMais && /^[1-9][1-9]\d{8,9}$/.test(digitos)) digitos = `55${digitos}`;
+  return digitos.length >= 10 && digitos.length <= 15 ? `+${digitos}` : null;
 }
 
 function parseYampiDate(value: unknown, fallbackIso: string): string {
@@ -269,8 +351,6 @@ export function yampiOrderPayloadWithoutPii(
   extras: {
     orderNumber: string | null;
     statusAlias: string | null;
-    trackingCode: string | null;
-    trackingUrl: string | null;
     isPixPending: boolean;
   },
 ): Json {
@@ -281,8 +361,9 @@ export function yampiOrderPayloadWithoutPii(
   if (id) out.id = id;
   if (extras.orderNumber) out.number = extras.orderNumber;
   if (extras.statusAlias) out.status_alias = extras.statusAlias;
-  if (extras.trackingCode) out.tracking_code = extras.trackingCode;
-  if (extras.trackingUrl) out.tracking_url = extras.trackingUrl;
+  // O rastreio NÃO entra: ele mora só na coluna `tracking_code`, que o pedido
+  // suprimido não recebe e que `trg_lgpd_pedido_sem_rastreio`
+  // (migration 9762) zera em todo pedido anonimizado.
   out.is_pix_pending = extras.isPixPending;
   return out;
 }
@@ -336,13 +417,14 @@ export function parseYampiOrder(
     paymentUrl: tx.paymentUrl,
     totalCents: toCents(resource.value_total ?? resource.total ?? resource.amount),
     currency: currency && currency.length === 3 ? currency : "BRL",
+    // A data gravada segue a leitura de sempre; `dataDaYampi` (que recusa a hora
+    // sem fuso) é só a referência da régua da LGPD, em `createdAtRemote`.
     orderedAt: parseYampiDate(resource.created_at, nowIso),
+    createdAtRemote: dataDaYampi(resource.created_at),
     updatedAtRemote: resource.updated_at ? parseYampiDate(resource.updated_at, nowIso) : null,
     payload: yampiOrderPayloadWithoutPii(resource, {
       orderNumber,
       statusAlias,
-      trackingCode,
-      trackingUrl,
       isPixPending,
     }),
   };
@@ -373,6 +455,7 @@ export function parseYampiPaymentRefused(
       resource.amount ?? resource.value ?? orderObj?.value_total ?? orderObj?.total,
     ),
     currency: currency && currency.length === 3 ? currency : "BRL",
+    createdAtRemote: dataDaYampi(orderObj?.created_at),
   };
 }
 
@@ -395,6 +478,7 @@ export function parseYampiAbandonedCart(
 
   return {
     cartExternalId,
+    createdAtRemote: dataDaYampi(resource.created_at),
     customer: extractCustomer(resource),
     checkoutUrl:
       asText(resource.checkout_url) ??

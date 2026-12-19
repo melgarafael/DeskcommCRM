@@ -44,6 +44,43 @@ function getColValue(row: Row, col: string): unknown {
 function makeFakeAdmin() {
   return {
     rpc: async (fn: string, params: Record<string, unknown>) => {
+      // A marca de apagamento mora no banco; aqui ninguém foi apagado, e a
+      // criação guardada pela marca grava o contato como o insert direto.
+      if (fn === "fn_lgpd_titular_apagado_desde") return { data: false, error: null };
+      if (fn === "fn_lgpd_criar_contato_fora_da_marca") {
+        const id = `contacts-${contacts.length + 1}`;
+        contacts.push({
+          id,
+          organization_id: params.p_org,
+          name: params.p_nome,
+          phone_number: params.p_telefone,
+          email: params.p_email,
+          source: params.p_source,
+          source_metadata: params.p_source_metadata,
+        });
+        return { data: id, error: null };
+      }
+      if (fn === "fn_yampi_gravar_pedido") {
+        const previo = orders.find(
+          (o) => o.organization_id === params.p_org && o.external_provider === "yampi" && o.external_id === params.p_external_id,
+        );
+        const pessoal = params.p_pessoal !== null && previo?.is_anonymized !== true;
+        const linha = {
+          ...(params.p_operacional as Row),
+          ...(pessoal ? { ...(params.p_pessoal as Row), contact_id: params.p_contato } : {}),
+        };
+        if (previo) Object.assign(previo, linha);
+        else
+          orders.push({
+            id: `order-${orders.length + 1}`,
+            organization_id: params.p_org,
+            external_provider: "yampi",
+            external_id: params.p_external_id,
+            is_anonymized: false,
+            ...linha,
+          });
+        return { data: { pessoal, previo: Boolean(previo) }, error: null };
+      }
       emittedRpcCalls.push({ fn, params });
       return { data: "evt-rpc-1", error: null };
     },
@@ -59,6 +96,7 @@ function makeFakeAdmin() {
       };
 
       const listFilters: Array<(r: Row) => boolean> = [];
+      let patch: Row | null = null;
       const filtradas = () =>
         tableRows().filter(
           (r) =>
@@ -80,8 +118,16 @@ function makeFakeAdmin() {
           return q;
         },
         limit: () => q,
-        then: (resolve: (v: { data: Row[]; error: null }) => void) =>
-          resolve({ data: filtradas(), error: null }),
+        order: () => q,
+        update(row: Row) {
+          patch = row;
+          return q;
+        },
+        then: (resolve: (v: { data: Row[]; error: null }) => void) => {
+          const linhas = filtradas();
+          if (patch) for (const linha of linhas) Object.assign(linha, patch);
+          resolve({ data: linhas, error: null });
+        },
         maybeSingle: async () => {
           const found = filtradas()[0] ?? null;
           return { data: found, error: null };
@@ -138,7 +184,7 @@ function makeFakeAdmin() {
             }
           }
           const id = `${table}-${tableRows().length + 1}`;
-          const saved = { id, ...row };
+          const saved = { id, ...(table === "orders" ? { is_anonymized: false } : {}), ...row };
           tableRows().push(saved);
           const result = {
             select: () => ({
@@ -563,5 +609,85 @@ describe("Conector nativo Yampi", () => {
     });
     expect(contacts).toHaveLength(0);
     expect(eventLogInserts).toHaveLength(0);
+  });
+});
+
+describe("data e telefone da Yampi como vieram", () => {
+  it("lê a data no fuso que vem junto; sem fuso ou sem data, nula", async () => {
+    const { dataDaYampi } = await import("@/lib/yampi/payload");
+    expect(
+      dataDaYampi({ date: "2026-12-18 10:00:00.000000", timezone_type: 3, timezone: "America/Sao_Paulo" }),
+    ).toBe("2026-12-18T13:00:00.000Z");
+    expect(dataDaYampi({ date: "2026-12-18 10:00:00.000000", timezone_type: 1, timezone: "-03:00" })).toBe(
+      "2026-12-18T13:00:00.000Z",
+    );
+    expect(dataDaYampi({ date: "2026-12-18 10:00:00", timezone: "UTC" })).toBe("2026-12-18T10:00:00.000Z");
+    expect(dataDaYampi("2026-12-18T10:00:00-03:00")).toBe("2026-12-18T13:00:00.000Z");
+    expect(dataDaYampi("2026-12-18T10:00:00.123456Z")).toBe("2026-12-18T10:00:00.123Z");
+    // Hora de parede sem fuso: não se chuta o do servidor.
+    expect(dataDaYampi({ date: "2026-12-18 10:00:00" })).toBeNull();
+    expect(dataDaYampi("2026-12-18 10:00:00")).toBeNull();
+    expect(dataDaYampi({ date: "2026-12-18 10:00:00", timezone: "Fuso/Inventado" })).toBeNull();
+    expect(dataDaYampi(undefined)).toBeNull();
+    expect(dataDaYampi({ date: "lixo", timezone: "UTC" })).toBeNull();
+  });
+
+  it("o payload do pedido não leva o rastreio (ele mora só na coluna, que a supressão zera)", async () => {
+    const { parseYampiOrder } = await import("@/lib/yampi/payload");
+    const pedido = parseYampiOrder(
+      {
+        event: "order.status.updated",
+        resource: { id: 1, status: { data: { alias: "shipped" } }, track_code: "BR1SP", track_url: "https://r.exemplo/BR1SP" },
+      },
+      "yampi.order_status_updated",
+    );
+    expect(pedido?.trackingCode).toBe("BR1SP");
+    expect(pedido?.payload).not.toHaveProperty("tracking_code");
+    expect(pedido?.payload).not.toHaveProperty("tracking_url");
+  });
+
+  it("a data gravada do pedido segue a leitura de sempre; a data sem fuso só fica de fora da referência", async () => {
+    const { parseYampiOrder } = await import("@/lib/yampi/payload");
+    const pedido = parseYampiOrder(
+      { event: "order.created", resource: { id: 2, created_at: { date: "2026-01-01 10:00:00.000000" } } },
+      "yampi.order_created",
+    );
+    expect(pedido?.orderedAt).toBe(new Date("2026-01-01T10:00:00.000").toISOString());
+    expect(pedido?.createdAtRemote).toBeNull();
+  });
+
+  it("o telefone sem DDI ganha o 55; com + fica como veio", async () => {
+    const { telefoneDoClienteYampi } = await import("@/lib/yampi/payload");
+    expect(telefoneDoClienteYampi("11987654321")).toBe("+5511987654321");
+    expect(telefoneDoClienteYampi("(11) 98765-4321")).toBe("+5511987654321");
+    expect(telefoneDoClienteYampi("011987654321")).toBe("+5511987654321");
+    expect(telefoneDoClienteYampi("1133334444")).toBe("+551133334444");
+    expect(telefoneDoClienteYampi("5511987654321")).toBe("+5511987654321");
+    expect(telefoneDoClienteYampi("+12125551234")).toBe("+12125551234");
+    expect(telefoneDoClienteYampi("123")).toBeNull();
+    expect(telefoneDoClienteYampi(null)).toBeNull();
+  });
+
+  it("pedido com o ddd e o número separados vira contato com o 55", async () => {
+    webhookLogs = [];
+    orders = [];
+    contacts = [];
+    eventLogInserts = [];
+    vi.mocked(createAdminClient).mockReturnValue(
+      makeFakeAdmin() as unknown as ReturnType<typeof createAdminClient>,
+    );
+    vi.mocked(moduloLigado).mockResolvedValue(true);
+    await processYampiEvent(
+      avisoNoArquivo("yampi.order_created", {
+        event: "order.created",
+        resource: {
+          id: 7001,
+          value_total: 10,
+          status: { data: { alias: "waiting_payment" } },
+          customer: { data: { id: 7001, name: "Sem DDI", phone: { ddd: "11", number: "987650001" } } },
+        },
+      }),
+    );
+    expect(contacts.map((c) => c.phone_number)).toEqual(["+5511987650001"]);
   });
 });
