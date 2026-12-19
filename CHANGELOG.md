@@ -8,6 +8,62 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.159.0] — 2026-12-19
+
+### ⚠️ Requer atenção
+
+- **A IA só consulta a agenda do profissional autorizado no Feegow** Se a clínica escolheu um profissional para a IA e ela oferecia horários de outros médicos, ela deixa de fazer isso. Para voltar a consultar todos, deixe o campo do profissional vazio. Contribuição de @LukasWyver (#6618).
+
+### Adicionado
+
+- **A Yampi entra como módulo opcional, com pedidos que viram linhas em Pedidos e cinco gatilhos de automação (pedido criado, pago, pagamento recusado, rastreio e carrinho abandonado)** Quem vende pelo checkout da Yampi pode ligar o módulo "Conector nativo Yampi" em Painel da plataforma → Recursos opcionais (e, numa instalação com várias empresas, na própria empresa). Ligado, a empresa ganha a tela de integração da Yampi, onde o administrador salva a chave secreta do webhook e copia a URL que cola na Yampi. Cada aviso da Yampi passa pela conferência da assinatura, e o mesmo aviso reenviado não é processado duas vezes. Pedido criado, pago ou com rastreio atualizado vira (ou atualiza) a linha em Pedidos. Pagamento recusado e carrinho abandonado não criam pedido: eles só disparam o gatilho de automação. As automações ganham cinco gatilhos: pedido criado (com a condição "PIX pendente"), pedido pago, pagamento recusado, rastreio atualizado e carrinho abandonado. O módulo nasce desligado: quem não usa Yampi não vê a tela nem os gatilhos, e o endereço do webhook responde 404.
+
+  Contribuição de @DevZcastle (#5853).
+
+- **O aplicativo avisa quando há versão nova, mantém as notificações funcionando e ganha atalhos no ícone** Quem usa o sistema como aplicativo (ou deixa a aba aberta por dias) passa a ver uma faixa no topo quando o servidor é atualizado, com o botão "Recarregar". A faixa só informa: a página nunca recarrega sozinha, e o aviso só aparece entre versões publicadas.
+
+  Quando o navegador troca por conta própria a inscrição de notificações de um aparelho, o sistema agora a renova no servidor, e o aparelho continua recebendo os avisos. A empresa e os tipos de aviso que a pessoa tinha silenciado são mantidos sempre que o navegador informa a inscrição anterior ou o aparelho já estava inscrito. O ícone do aplicativo ganha atalhos para Inbox, Agenda e Funis, com os nomes no idioma do aparelho.
+
+  A tela "App no celular" passa a se chamar "Instalar o aplicativo", com orientação para computador e celular, e o menu do usuário ganha o item "Instalar o aplicativo" nos aparelhos em que há um jeito direto de instalar. Nenhuma ação é necessária na VPS.
+
+  Contribuição de @strnchn (a partir da #6612).
+
+- **Teste o agente com um contato cadastrado** O painel de teste do agente permite escolher um contato cadastrado da própria empresa. Com ele, as ferramentas de leitura (dados do contato, histórico, notas) respondem com o que está no cadastro, em vez de ficarem de fora do teste. Nada é enviado e nada é gravado no contato: o run continua registrado como teste. Contato bloqueado, anonimizado ou de outra empresa não pode ser escolhido. Contribuição de @ararquitetura.
+
+### Alterado
+
+- **Eventos internos passam a levar só identificadores, e o conteúdo dos processados tem prazo** O aviso de pedido da Loja Integrada continua virando pedido do mesmo jeito; por dentro, o evento que o sistema usa para processá-lo passou a apontar para o registro do aviso, que já tem prazo de guarda, em vez de carregar o pedido inteiro. Os eventos internos já processados ficam guardados como antes, mas o texto que viajava neles sai depois de 14 dias, pela rotina diária de retenção. Nada muda na tela nem na configuração.
+
+- **O catálogo do Feegow usa o nome Procedimentos** Em Integrações > Feegow > Catálogos, a categoria que lista os procedimentos do Feegow passou a se chamar "Procedimentos". O identificador técnico continua sendo o mesmo usado para consultar e marcar uma consulta. Crédito: contribuição da comunidade.
+
+### Corrigido
+
+- **A conferência de campo personalizado passa a ocultar NIF, IBAN e código postal de Portugal** Quando a conferência de campo personalizado está ligada, as mensagens do cliente que ela lê passam a ter NIF, IBAN e código postal de Portugal ocultados, como já acontecia no restante do sistema. O valor que está sendo conferido (por exemplo, o CEP que o cliente digitou) continua aparecendo como ele escreveu, e a conferência continua aceitando esse valor. Nenhuma ação é necessária na VPS.
+
+- **Mensagens de erro e telas de integração que ainda apareciam em português agora aparecem em francês** Com a tela em francês, 247 frases que ainda não tinham tradução francesa apareciam em português: mensagens de erro devolvidas pelas rotas (propostas, conversas, campanhas, bancos externos, produtos, contatos), as descrições de módulos em Admin › Sistema (Loja Integrada, Yampi, recebimento pela InfinitePay), a tela da Yampi, os avisos da conexão com o Google Agenda e o Google Ads, a conexão da conta ChatGPT e os avisos da Nuvemshop. Todas passaram a ter tradução francesa, seguindo `docs/i18n/fr-glossaire.md`. Nada muda para quem usa a tela em outro idioma, nem para quem opera a VPS.
+
+  Contribuição de @rapyogo (#6273).
+
+- **As 68 frases que chegaram depois da interface em francês agora aparecem em francês** Com a tela em francês, frases de recursos que entraram depois do francês ainda apareciam em português, como "Horário por dia da semana" ao lado do horário de atendimento do agente, a configuração pronta de respostas rápidas do WhatsApp, a escada de transcrição dos áudios e a margem bruta. As 68 passaram a ter tradução francesa, seguindo o glossário em `docs/i18n/fr-glossaire.md`. Nada muda para quem usa a tela em outro idioma, nem para quem opera a VPS.
+
+  Contribuição de @rapyogo (#6273).
+
+- **A reentrega de um aviso de LGPD da Nuvemshop não cria mais um segundo pedido de titular** A Nuvemshop reenvia o mesmo aviso de LGPD (apagar os dados de um cliente, apagar os dados da loja ou pedir os dados de um cliente) até receber resposta, por até 48 horas. Cada reenvio criava um pedido LGPD novo para o mesmo titular e disparava de novo o apagamento. Agora o reenvio é reconhecido: se o primeiro aviso já virou pedido, a resposta é de sucesso e nada se repete; se o primeiro ainda está sendo processado, a resposta pede nova tentativa, para que o pedido não se perca caso o primeiro falhe; se o primeiro falhou, o reenvio refaz o trabalho. Um pedido novo e legítimo do mesmo cliente ou da mesma loja, depois de 72 horas, continua virando pedido. Quem atualiza e já tinha avisos repetidos gravados tem as repetições limpas na atualização (fica o primeiro de cada aviso). Nada muda na tela nem na configuração.
+
+  Contribuição de @tadatrolai (#6504), sobre o relato de @angelusbr na #6446. O caso do reenvio que chega com o primeiro ainda em processamento e o teste contra o banco real vieram de @webtecnica (#6529).
+
+- **Funis: atalho do card com domínio sem ponto é recusado já ao salvar** Em Configurações › Funis, um atalho do card com endereço http:// ou https:// cujo domínio não tem ponto (por exemplo https://pedidos/?cliente={{erp_id}} ou http://localhost:3000/) era aceito ao salvar, mas nunca virava botão no card. Agora a linha do atalho mostra "Informe um domínio completo, com ponto (ex.: pedidos.empresa.com)." e o funil só salva depois de o endereço ser corrigido; a gravação no servidor recusa o mesmo endereço. Endereço com IP, como http://192.168.0.10/, continua aceito. Um funil que já tinha um atalho assim gravado vai pedir a correção desse endereço na próxima vez que suas configurações forem salvas. Nenhuma ação é necessária na VPS.
+
+  Contribuição de @webinstudio-plugins (a partir da #6598).
+
+- **A IA só consulta a agenda do profissional autorizado no Feegow** Em Integrações > Feegow, o profissional escolhido para a IA passou a valer para toda consulta que ela faz: horários livres, dias com vaga, profissionais disponíveis e lista de profissionais. A equipe continua vendo a agenda de todos na tela.
+
+- **Quem pediu exclusão não volta a ser cadastrado por avisos antigos da Yampi** Ao anonimizar um contato, o sistema já guardava uma impressão irreversível do telefone. Agora guarda também a do e-mail. Um aviso da Yampi de compra, carrinho ou pagamento feito antes da exclusão não recria o contato nem manda mensagem. Uma compra feita depois da exclusão segue normal. O telefone que chega sem o 55 passa a ser cadastrado como número do Brasil. Um pedido da Yampi sem telefone e sem e-mail do cliente, e sem contato no CRM, passa a ser gravado sem o código do cliente e sem o código de rastreio.
+
+- **Propostas: a margem bruta diz por que cada item ficou fora da conta** No editor de proposta, a nota da margem bruta dizia sempre que os itens fora da conta não tinham custo cadastrado, mesmo quando o que faltava era o preço ("A definir") ou quando o produto estava em outra moeda. Agora a nota conta os itens por motivo, por exemplo "Calculada só sobre 1 de 4 itens. Fora da conta: 1 sem custo cadastrado, 1 com preço a definir, 1 em outra moeda.". Um item sem preço e sem custo conta como sem custo, porque dar preço a ele não o traria para a conta. Quando todos os itens de fora só não têm custo, a frase é a mesma de antes. O valor da margem não muda, ela continua visível só para gestor ou administrador e não entra no documento, na prévia, no PDF nem no envio ao cliente.
+
+- **O conector da Yampi segue a mesma régua dos outros conectores para contato mesclado e cliente anonimizado** Pedido da Yampi de um cliente cuja ficha foi mesclada passa a entrar na ficha que ficou. Pedido de um cliente já anonimizado continua atualizando status e valor, mas não volta a ligar contato nem dispara mensagem. Na cópia de dados de um titular pedida pela Nuvemshop entram só os pedidos da Nuvemshop.
+
 ## [1.158.0] — 2026-12-18
 
 ### Adicionado
@@ -24293,7 +24349,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.158.0...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.159.0...HEAD
+[1.159.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.158.0...v1.159.0
 [1.158.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.157.0...v1.158.0
 [1.157.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.156.0...v1.157.0
 [1.156.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.155.0...v1.156.0
