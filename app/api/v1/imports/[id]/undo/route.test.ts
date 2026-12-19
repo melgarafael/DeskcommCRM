@@ -111,6 +111,8 @@ describe("/api/v1/imports/[id]/undo", () => {
     h.desfazer.mockRejectedValue(new DesfazerImportacaoErro("ja_desfeito", "Esta importação já foi desfeita."));
     const res = await POST(req("POST"), ctx);
     expect(res.status).toBe(409);
+    // Código estável para a tela traduzir (a mensagem é em português).
+    expect((await res.json()).error.details).toEqual({ codigo: "ja_desfeito" });
     expect(h.audit).not.toHaveBeenCalled();
   });
 });

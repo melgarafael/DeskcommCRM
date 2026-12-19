@@ -44,7 +44,9 @@ beforeEach(() => {
         return {
           ok: false,
           status: 409,
-          json: async () => ({ error: { code: "state_conflict", message: "Esta importação já foi desfeita." } }),
+          json: async () => ({
+            error: { code: "state_conflict", message: "Esta importação já foi desfeita.", details: { codigo: "ja_desfeito" } },
+          }),
         };
       }
       if (url.includes("/undo")) {

@@ -31,7 +31,8 @@ const STATUS_DO_ERRO = {
 function respostaDoErro(e: unknown, requestId: string): Response {
   if (e instanceof DesfazerImportacaoErro) {
     const codigo = e.codigo === "nao_encontrado" ? "not_found" : e.codigo === "falha" ? "internal_error" : "state_conflict";
-    return fail(codigo, e.message, STATUS_DO_ERRO[e.codigo], { requestId });
+    // `details.codigo` é estável: a tela traduz por ele (a mensagem é em português).
+    return fail(codigo, e.message, STATUS_DO_ERRO[e.codigo], { requestId, details: { codigo: e.codigo } });
   }
   return handleRouteError(e, requestId);
 }

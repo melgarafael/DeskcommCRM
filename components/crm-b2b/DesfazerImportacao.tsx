@@ -27,6 +27,17 @@ const MOTIVOS: Record<string, string> = {
   fundido: "foi fundido com outra ficha",
 };
 
+/** O 409 da rota traz `details.codigo`; a frase sai daqui, no idioma da tela. */
+const FRASE_DO_CONFLITO: Record<string, string> = {
+  ja_desfeito: "Esta importação já foi desfeita.",
+  em_andamento: "A importação ainda não terminou.",
+};
+
+function codigoDoConflito(json: unknown): string | null {
+  const codigo = (json as { error?: { details?: { codigo?: unknown } } } | null)?.error?.details?.codigo;
+  return typeof codigo === "string" && codigo in FRASE_DO_CONFLITO ? codigo : null;
+}
+
 /**
  * "Desfazer importação" (A24): só o administrador. Mostra a PRÉVIA do que sairia e do que ficaria
  * (`GET .../undo`, que não apaga nada) e só apaga depois da confirmação (`POST .../undo`).
@@ -53,9 +64,10 @@ export function DesfazerImportacao({
     try {
       const res = await fetch(`/api/v1/imports/${batchId}/undo`);
       const json = await res.json();
-      // 409 (já desfeita, ainda não terminou): a frase do servidor diz o que houve; nada falhou.
-      if (res.status === 409 && json?.error?.message) {
-        setErro(json.error.message as string);
+      // 409 (já desfeita, ainda não terminou): diz o que houve, no idioma da tela; nada falhou.
+      const conflito = res.status === 409 ? codigoDoConflito(json) : null;
+      if (conflito) {
+        setErro(t(FRASE_DO_CONFLITO[conflito] as string));
         return;
       }
       if (!res.ok) throw new Error(json?.error?.message ?? "falha");
@@ -73,9 +85,11 @@ export function DesfazerImportacao({
     try {
       const res = await fetch(`/api/v1/imports/${batchId}/undo`, { method: "POST" });
       if (res.status === 409) {
-        const json = await res.json().catch(() => null);
-        if (json?.error?.message) {
-          setErro(json.error.message as string);
+        const conflito = codigoDoConflito(await res.json().catch(() => null));
+        if (conflito) {
+          setErro(t(FRASE_DO_CONFLITO[conflito] as string));
+          // Outra aba já desfez: a lista se atualiza e passa a mostrar "Importação desfeita".
+          if (conflito === "ja_desfeito") onDesfeita();
           return;
         }
       }
@@ -83,7 +97,7 @@ export function DesfazerImportacao({
       setAberto(false);
       onDesfeita();
     } catch {
-      setErro(t("Não foi possível desfazer a importação. Nada além do que já saiu foi apagado."));
+      setErro(t("Não foi possível desfazer a importação. Nada foi apagado."));
     } finally {
       setAplicando(false);
     }

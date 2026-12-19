@@ -17846,5 +17846,8 @@
   "Usa somente o contexto já selecionado desta conversa, com aceite separado e opcional.": "Utilise uniquement le contexte déjà sélectionné de cette conversation, avec un accord séparé et facultatif.",
   "Contexto opcional desta conversa": "Contexte facultatif de cette conversation",
   "Sem esta autorização, a coleta usa apenas as respostas atuais do cliente.": "Sans cette autorisation, la collecte utilise uniquement les réponses actuelles du client.",
-  "Autorizar contexto desta conversa": "Autoriser le contexte de cette conversation"
+  "Autorizar contexto desta conversa": "Autoriser le contexte de cette conversation",
+  "Não foi possível desfazer a importação. Nada foi apagado.": "Impossible d'annuler l'importation. Rien n'a été supprimé.",
+  "Esta importação já foi desfeita.": "Cette importation a déjà été annulée.",
+  "A importação ainda não terminou.": "L'importation n'est pas encore terminée."
 }
