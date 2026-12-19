@@ -28,9 +28,23 @@ const h = vi.hoisted(() => ({
   enviados: 0,
   /** Roda depois de cada leitura do pedido pelo worker: segura duas execuções lado a lado. */
   depoisDeLer: null as null | (() => Promise<void>),
+  /** Roda antes do `emit_event`: o worker assumindo o pedido entre a transição e o evento. */
+  antesDoEvento: null as null | (() => Promise<void>),
 }));
 
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => database }));
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    ...database,
+    rpc: async (nome: string, args: Record<string, unknown>) => {
+      const gancho = nome === "emit_event" ? h.antesDoEvento : null;
+      if (gancho) {
+        h.antesDoEvento = null;
+        await gancho();
+      }
+      return database.rpc(nome as never, args as never);
+    },
+  }),
+}));
 vi.mock("@/lib/lgpd/repository", async (orig) => {
   const real = await orig<typeof import("@/lib/lgpd/repository")>();
   return {
@@ -250,6 +264,7 @@ afterEach(async () => {
   h.antesDoPerfil = null;
   h.duranteOEnvio = null;
   h.depoisDeLer = null;
+  h.antesDoEvento = null;
   h.audit.length = 0;
   await pool.query("drop trigger if exists teste_emit_falha on public.event_log");
 });
@@ -417,6 +432,60 @@ describe("reprocessar pelo operador (rota de aprovação)", () => {
     expect(rows[0]?.n).toBe(0);
   });
 
+  it("o evento automático antigo roda depois do reprocessar e esgota as tentativas: o pedido termina em revisão", async () => {
+    const titular = await contato(LOJA_REPROCESSA);
+    const id = await pedidoLgpd({
+      org: LOJA_REPROCESSA,
+      escopo: "contact",
+      status: "pending_review",
+      attempts: 3,
+      contato: titular,
+    });
+    await quebrarContato(titular);
+
+    expect((await post(id)).status).toBe(200);
+    // O evento que já estava na fila, sem marca nenhuma de aprovação, ganha a corrida três vezes.
+    for (let i = 0; i < 3; i++) await processLgpdRedact(evento(id, LOJA_REPROCESSA, "contact"));
+
+    const pedido = await lerPedido(id);
+    expect(pedido).toMatchObject({ status: "pending_review", attempts: 3 });
+    expect(pedido.error_message).toContain("contato quebrado de proposito");
+  });
+
+  it("aprovado à mão e preso em 'processing' além do teto: volta à revisão, não vira 'failed'", async () => {
+    const id = await pedidoLgpd({
+      org: LOJA_REPROCESSA,
+      escopo: "contact",
+      status: "processing",
+      attempts: 3,
+      errorMessage: "queda no meio da passada",
+      payload: { store_id: "123", aprovacao_manual: true },
+    });
+
+    await processLgpdRedact(evento(id, LOJA_REPROCESSA, "contact"));
+
+    expect(await lerPedido(id)).toMatchObject({ status: "pending_review", error_message: "queda no meio da passada" });
+  });
+
+  it("evento que não sai depois de o worker já ter assumido o pedido: a volta não o puxa de volta", async () => {
+    const id = await pedidoLgpd({ org: LOJA_REPROCESSA, escopo: "tenant", status: "pending_review", attempts: 3 });
+    await pool.query(`
+      create or replace function public.teste_emit_falha() returns trigger language plpgsql as $$
+      begin raise exception 'fila fora do ar de proposito'; end $$`);
+    await pool.query(
+      `create trigger teste_emit_falha before insert on public.event_log for each row
+       when (new.entity_id = '${id}'::uuid) execute function public.teste_emit_falha()`,
+    );
+    // O evento automático antigo assume o pedido entre a transição e o emit.
+    h.antesDoEvento = async () => {
+      await pool.query("update lgpd_requests set attempts = 1 where id = $1 and status = 'processing'", [id]);
+    };
+
+    expect((await post(id)).status).toBe(503);
+
+    expect(await lerPedido(id)).toMatchObject({ status: "processing", attempts: 1 });
+  });
+
   it("pedido concluído: 409, nada reaberto e nenhum evento", async () => {
     const id = await pedidoLgpd({ org: LOJA_REPROCESSA, escopo: "tenant", status: "completed" });
 
@@ -459,10 +528,17 @@ describe("guardas de estado do worker: a execução atrasada não reescreve o pe
 
   it("aprovado à mão e esgotado por exceção: volta à revisão com o motivo, não vira 'failed'", async () => {
     const titular = await contato(ORG);
-    const id = await pedidoLgpd({ org: ORG, escopo: "contact", status: "processing", attempts: 2, contato: titular });
+    const id = await pedidoLgpd({
+      org: ORG,
+      escopo: "contact",
+      status: "processing",
+      attempts: 2,
+      contato: titular,
+      payload: { store_id: "123", aprovacao_manual: true },
+    });
     await quebrarContato(titular);
 
-    const r = await processLgpdRedact(evento(id, ORG, "contact", { manually_approved: true }));
+    const r = await processLgpdRedact(evento(id, ORG, "contact"));
 
     expect(r.detail).toBe("redact_failed_terminal");
     const pedido = await lerPedido(id);

@@ -46,7 +46,7 @@ const VARIANT_LABELS: Record<LgpdRequestType, { button: string; title: string; d
     button: "Aprovar anonimização (tenant)",
     title: "Aprovar anonimização de tenant",
     description:
-      "Ao confirmar, todos os dados pessoais do tenant serão anonimizados (irreversível). Esta ação afeta todos os contatos do tenant.",
+      "Ao confirmar, os dados pessoais dos contatos que já existiam quando o pedido chegou são anonimizados (irreversível). Concluída a exclusão, a organização deixa de operar.",
   },
 };
 

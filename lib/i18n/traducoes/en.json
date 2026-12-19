@@ -5549,7 +5549,7 @@
   "Ao confirmar, todos os dados pessoais do titular serão anonimizados (irreversível). O histórico de timestamps é preservado.": "Once confirmed, all of the data subject's personal data will be anonymized (irreversible). The timestamp history is preserved.",
   "Aprovar anonimização (tenant)": "Approve anonymization (tenant)",
   "Aprovar anonimização de tenant": "Approve tenant anonymization",
-  "Ao confirmar, todos os dados pessoais do tenant serão anonimizados (irreversível). Esta ação afeta todos os contatos do tenant.": "Once confirmed, all of the tenant's personal data will be anonymized (irreversible). This action affects all of the tenant's contacts.",
+  "Ao confirmar, os dados pessoais dos contatos que já existiam quando o pedido chegou são anonimizados (irreversível). Concluída a exclusão, a organização deixa de operar.": "Once confirmed, the personal data of the contacts that already existed when the request arrived will be anonymized (irreversible). Once the deletion is complete, the organization stops operating.",
   "Aprovação registrada — request mudou para processing": "Approval recorded — request moved to processing",
   "Falha ao aprovar a solicitação. Tente novamente.": "Failed to approve the request. Try again.",
   "Justificativa": "Justification",

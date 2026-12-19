@@ -292,15 +292,23 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
       detail: "pending_review_aguarda_operador",
     };
   }
+  // Uma pessoa aprovou este pedido (a marca mora no pedido, gravada pela rota
+  // de aprovação): esgotadas as tentativas, ele volta à revisão com o motivo,
+  // em vez de virar `failed` — qualquer que seja o evento que chegou aqui.
+  const aprovadoAMao = req.request_payload?.["aprovacao_manual"] === true;
   if (nextAttempts > MAX_ATTEMPTS) {
     await admin
       .from("lgpd_requests")
-      .update({
-        status: "failed",
-        error_message: "max_attempts_exceeded",
-        // `failed` é terminal (o worker não o reabre): e-mail e telefone saem.
-        ...payloadSemContatoDoTitular(await payloadAtual(admin, orgId, requestId)),
-      })
+      .update(
+        aprovadoAMao
+          ? { status: "pending_review", error_message: req.error_message ?? "max_attempts_exceeded" }
+          : {
+              status: "failed",
+              error_message: "max_attempts_exceeded",
+              // `failed` é terminal (o worker não o reabre): e-mail e telefone saem.
+              ...payloadSemContatoDoTitular(await payloadAtual(admin, orgId, requestId)),
+            },
+      )
       .eq("organization_id", orgId)
       .eq("id", requestId)
       .eq("status", req.status);
@@ -310,7 +318,7 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
       organizationId: orgId,
       resourceType: "lgpd_request",
       resourceId: requestId,
-      metadata: { reason: "max_attempts_exceeded", attempts: req.attempts },
+      metadata: { reason: "max_attempts_exceeded", attempts: req.attempts, pending_review: aprovadoAMao },
       bypassedRls: true,
     });
 
@@ -848,7 +856,7 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
     // revisão com o motivo (o operador já está no circuito e pode reprocessar);
     // sem aprovação, `failed` é terminal como antes.
     const terminal = nextAttempts >= MAX_ATTEMPTS;
-    const voltaARevisao = terminal && event.payload?.["manually_approved"] === true;
+    const voltaARevisao = terminal && aprovadoAMao;
     await admin
       .from("lgpd_requests")
       .update({

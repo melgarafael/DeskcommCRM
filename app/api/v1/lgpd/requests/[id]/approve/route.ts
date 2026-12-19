@@ -194,13 +194,17 @@ export async function POST(
       updated_at: new Date().toISOString(),
       // As 3 tentativas automáticas já foram gastas; quem reprocessa é a pessoa.
       ...(reprocessar ? { attempts: 0 } : {}),
-      ...(geraAtestado
+      // Na exclusão, a marca da aprovação manual mora no PEDIDO, gravada junto
+      // da transição: o worker a lê de lá, e nem um evento automático antigo
+      // nem uma queda no meio da última tentativa levam o pedido a `failed`.
+      ...(request.request_type !== "data_request"
         ? {
             request_payload: {
               ...(typeof request.request_payload === "object" && request.request_payload !== null
                 ? (request.request_payload as Record<string, unknown>)
                 : {}),
-              execucao: evidenciaDaExecucao,
+              aprovacao_manual: true,
+              ...(geraAtestado ? { execucao: evidenciaDaExecucao } : {}),
             },
           }
         : {}),
@@ -250,7 +254,10 @@ export async function POST(
       .update({ status: request.status, attempts: request.attempts, updated_at: new Date().toISOString() })
       .eq("organization_id", orgId)
       .eq("id", id)
-      .eq("status", "processing");
+      .eq("status", "processing")
+      // As tentativas que ESTA aprovação gravou: se o worker já assumiu o pedido
+      // (pelo evento antigo), ele não é puxado de volta no meio da passada.
+      .eq("attempts", reprocessar ? 0 : request.attempts);
     if (voltaErr) {
       logger.error("[lgpd-approve] revert after emit failure failed", { request_id: id, error: voltaErr.message });
     }

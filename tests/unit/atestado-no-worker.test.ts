@@ -403,7 +403,7 @@ describe("a evidência do ato é capturada onde ela existe: na requisição", ()
     // sentidos está em `atestado-evidencia-so-onde-ha-papel.test.ts`.
     expect(rotaAprovar).toContain("exclusaoForaDoBrasil(request.request_type, perfil.codigo)");
     expect(rotaAprovar).toContain("user_id: authUser.id,");
-    expect(rotaAprovar).toContain("execucao: evidenciaDaExecucao,");
+    expect(rotaAprovar).toContain("execucao: evidenciaDaExecucao");
     // O IP é dado de pessoa identificável: entra no pedido, e NÃO na trilha.
     expect(rotaAprovar).not.toContain("ip: ipDoCliente(req.headers)\n    },\n    metadata");
   });

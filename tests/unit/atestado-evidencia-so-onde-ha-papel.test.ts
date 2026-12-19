@@ -122,13 +122,13 @@ describe("a rota de aprovação grava quem aprovou só quando vai virar atestado
     expect(Object.prototype.hasOwnProperty.call(payload.execucao, "user_agent")).toBe(false);
   });
 
-  it("exclusão no Brasil: não grava quem aprovou nem de qual IP", async () => {
+  it("exclusão no Brasil: não grava quem aprovou nem de qual IP, só a marca da aprovação", async () => {
     h.estado.pais = "BR";
     h.estado.tipo = "redact";
 
     const update = await aprovar();
 
-    expect(Object.prototype.hasOwnProperty.call(update, "request_payload")).toBe(false);
+    expect(update.request_payload).toEqual({ origem: "painel", aprovacao_manual: true });
   });
 
   it("pedido de dados em Portugal: nunca gera atestado, então também não grava", async () => {
