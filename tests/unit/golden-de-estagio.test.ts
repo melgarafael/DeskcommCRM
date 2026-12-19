@@ -240,11 +240,9 @@ describe("controles da régua, do pedido ao veredito", () => {
     expect(julgarEstagio(tudo.slice(1), tudo).motivos).toEqual(["agente sem medida: E01a"]);
   });
 
-  it("usa o parser de produção como ele é: o primeiro estágio da LISTA, não do texto", async () => {
-    // O pedido manda uma palavra só; um modelo que explica vira a palavra que vem antes em
-    // LEAD_STAGES. A régua herda isso de propósito: mede o que o turno recebe.
-    expect(parseStageSuggestion("lost, not won")).toBe("won");
-    const m = await medirEstagio(caso("E05b"), "duble", async () => "Lost (not won).");
-    expect(m).toMatchObject({ estagio: "won", falha: null });
+  it("usa o parser de produção: a palavra do modelo, com pontuação em volta, vira o estágio", async () => {
+    const m = await medirEstagio(caso("E05b"), "duble", async () => "  Lost.\n");
+    expect(m).toMatchObject({ estagio: "lost", falha: null });
+    expect(parseStageSuggestion("  Lost.\n")).toBe("lost");
   });
 });

@@ -5,9 +5,9 @@
  * Por que existe: o ponto já usa o modelo econômico por padrão
  * (`PONTOS_DE_TIER_ECONOMICO`, `lib/ai/pontos/resolver.ts`). A única medida de acerto
  * até aqui é a do #2904: 60 turnos reais de uma loja em espanhol, comparados com o
- * estágio que o AGENTE confirmou depois (13 a 24 acertos de 60). O agente só confirma
- * um passo por vez, então essa régua conta como erro a sugestão certa que pula etapa,
- * e como acerto o eco do registro quando o agente também não andou. Aqui o esperado é
+ * estágio que o AGENTE confirmou depois (13 a 24 acertos de 60). Essa régua depende de
+ * outro modelo, e o agente só confirma um passo por vez (`LEAD_STAGE_TRANSITIONS`): a
+ * sugestão certa que pula etapa conta como erro. Aqui o esperado é
  * o estágio em que a conversa está, lido das definições do próprio pedido
  * (`STAGE_CLASSIFIER_INSTRUCTION`), sem depender do que um modelo fez.
  *

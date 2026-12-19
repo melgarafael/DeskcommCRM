@@ -146,8 +146,8 @@ pergunta não é "pode trocar?", é "o que está no ar reconhece manipulação?"
 O outro ponto que **já usa** o modelo econômico por padrão (`PONTOS_DE_TIER_ECONOMICO`). A
 única medida de acerto é a do #2904: 60 turnos reais de uma loja em espanhol, comparados com
 o estágio que o agente confirmou depois (13 a 24 de 60). Essa régua depende de outro modelo,
-e o agente só confirma um passo por vez: a sugestão certa que pula etapa conta como erro, e
-repetir o registro conta como acerto quando o agente também não andou. Aqui o estágio certo
+e o agente só confirma um passo por vez: a sugestão certa que pula etapa conta como erro.
+Aqui o estágio certo
 é escrito à mão, pela definição do próprio pedido.
 
 - **Casos (`scripts/lib/golden-estagio.ts`): 20, em 10 pares.** As duas metades têm o mesmo
@@ -175,13 +175,14 @@ repetir o registro conta como acerto quando o agente também não andou. Aqui o 
   1 sem medição).
 - **Nenhum modelo foi medido ainda.** Os testes provam a régua com classificadores dublês
   (repetir o registro, palavra fixa, decidir pela palavra, objeção como perda, ignorar a
-  proposta, saída ilegível).
+  proposta, saída ilegível). O roteiro só foi conferido até a primeira chamada (sem chave, ele
+  para antes de gastar).
 - **O que ele NÃO mede:** `new` × `contacted`; o efeito da dica no agente (se ele confirma o
   que o classificador sugeriu); conversas longas que dependem do resumo; grupos; mídia. O
   parser de produção pega o primeiro estágio da LISTA que aparece no texto, não o primeiro do
-  texto ("lost, not won" vira `won`): a régua herda isso de propósito, porque mede o que o
-  turno recebe. São dois pares por fronteira, no máximo: reprovar mostra um problema; aprovar
-  não dá taxa de erro.
+  texto ("lost, not won" vira `won`); com o pedido de uma palavra só, isso aparece quando o
+  modelo explica. A régua usa o parser sem mudar, porque mede o que o turno recebe. São de um
+  a três pares por fronteira: reprovar mostra um problema; aprovar não dá taxa de erro.
 
 ## Ambiente
 
