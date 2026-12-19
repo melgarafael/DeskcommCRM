@@ -25,6 +25,14 @@ import { horaNoFuso } from "./relogio";
 
 export interface RitmoDaCampanha {
   intervaloSegundos: number | null;
+  /**
+   * A27: o intervalo MÁXIMO. Com ele, a espera de cada envio fica entre `intervaloSegundos` (o
+   * mínimo) e este valor, para a lista não sair em ritmo de metrônomo. `null`/ausente = o
+   * intervalo fixo de sempre. Só vale com `intervaloSegundos` preenchido e maior ou igual.
+   */
+  intervaloMaxSegundos?: number | null;
+  /** Fixa o sorteio da espera por campanha (o id dela): duas campanhas não andam no mesmo compasso. */
+  semente?: string;
   janelaInicioHora: number | null;
   janelaFimHora: number | null;
   tetoDiario: number | null;
@@ -48,6 +56,54 @@ export type VetoDeRitmo =
 
 /** A hora local (0-23) do instante, no fuso dado. Reexportada por conveniência. */
 export { horaNoFuso as horaLocal };
+
+/** FNV-1a de 32 bits com mistura final (murmur3): sem dependência de Node. */
+function hash32(texto: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < texto.length; i += 1) {
+    h ^= texto.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+
+/**
+ * O par mínimo/máximo é válido? (A27) Devolve a mensagem para o operador, ou `null`.
+ * Máximo sem mínimo não tem de onde partir; máximo abaixo do mínimo inverte a faixa.
+ */
+export function conferirIntervalo(
+  minimo: number | null | undefined,
+  maximo: number | null | undefined,
+): string | null {
+  if (maximo === null || maximo === undefined) return null;
+  if (minimo === null || minimo === undefined) return "Para usar o intervalo máximo, preencha também o mínimo.";
+  if (maximo < minimo) return "O intervalo máximo não pode ser menor que o mínimo.";
+  return null;
+}
+
+/**
+ * A espera, em segundos, depois do envio que saiu em `ultimoEnvio` (A27).
+ *
+ * Sem máximo (ou máximo menor ou igual ao mínimo) é o mínimo, como sempre foi. Com máximo, a
+ * espera sai de um hash da campanha e do INSTANTE do último envio: a decisão "pode mandar agora?"
+ * roda a cada rodada de 1 minuto para o mesmo destinatário, e um sorteio novo a cada vez
+ * deixaria a espera sem fim certo. Fixa por envio, ela muda só quando um envio novo sai.
+ * A rodada anda em passos de 1 minuto, então a espera real é essa, arredondada para cima ao
+ * próximo tique.
+ */
+export function esperaDestaVez(ritmo: RitmoDaCampanha, ultimoEnvio: Date): number {
+  const minimo = ritmo.intervaloSegundos;
+  if (minimo === null) return 0;
+  const maximo = ritmo.intervaloMaxSegundos ?? null;
+  if (maximo === null || maximo <= minimo) return minimo;
+  const amplitude = maximo - minimo + 1;
+  return minimo + (hash32(`${ritmo.semente ?? ""}:${ultimoEnvio.getTime()}`) % amplitude);
+}
 
 /**
  * Pode mandar agora?
@@ -95,8 +151,9 @@ export function podeMandarAgora(
 
   if (ritmo.intervaloSegundos !== null && estado.ultimoEnvio) {
     const decorrido = (agora.getTime() - estado.ultimoEnvio.getTime()) / 1000;
-    if (decorrido < ritmo.intervaloSegundos) {
-      const faltam = Math.ceil(ritmo.intervaloSegundos - decorrido);
+    const espera = esperaDestaVez(ritmo, estado.ultimoEnvio);
+    if (decorrido < espera) {
+      const faltam = Math.ceil(espera - decorrido);
       return { pode: false, motivo: "intervalo", detalhe: `Faltam ${faltam}s para o próximo envio.` };
     }
   }

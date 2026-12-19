@@ -92,6 +92,7 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
   /** #5310: a mídia do número por QR — referência devolvida pela rota de upload. */
   const [midia, setMidia] = useState<MidiaDaAbordagem | undefined>(undefined);
   const [intervalo, setIntervalo] = useState("");
+  const [intervaloMax, setIntervaloMax] = useState("");
   const [janela, setJanela] = useState({ inicio: "", fim: "" });
   const [tetoDiario, setTetoDiario] = useState("");
   const [tetoHorario, setTetoHorario] = useState("");
@@ -258,6 +259,8 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
         // broadcast a tela não oferece os máximos da campanha: a lista sai inteira,
         // e quem freia é o teto diário do número (`tetoDaTransmissao`).
         intervalo_segundos: intervalo && velocidadeEfetiva === "gradual" ? Number(intervalo) : null,
+        intervalo_max_segundos:
+          intervalo && intervaloMax && velocidadeEfetiva === "gradual" ? Number(intervaloMax) : null,
         velocidade: velocidadeEfetiva,
         janela_inicio_hora: !canalDeEmail && janela.inicio ? Number(janela.inicio) : null,
         janela_fim_hora: !canalDeEmail && janela.fim ? Number(janela.fim) : null,
@@ -740,6 +743,21 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
                 value={intervalo}
                 onChange={(e) => setIntervalo(e.target.value)}
               />
+            </div>
+          )}
+          {velocidadeEfetiva === "gradual" && (
+            <div className="space-y-2">
+              <Label htmlFor="intervalo-max">{t("Intervalo máximo (segundos, opcional)")}</Label>
+              <Input
+                id="intervalo-max"
+                type="number"
+                min={1}
+                value={intervaloMax}
+                onChange={(e) => setIntervaloMax(e.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">
+                {t("Com o máximo, cada envio espera um tempo entre o mínimo e o máximo, para a lista não sair em ritmo de metrônomo. Em branco, a espera é sempre o mínimo.")}
+              </p>
             </div>
           )}
           {!emBroadcast && (

@@ -16036,5 +16036,9 @@
   "Usa somente o contexto já selecionado desta conversa, com aceite separado e opcional.": "Uses only the context already selected from this conversation, with a separate, optional approval.",
   "Contexto opcional desta conversa": "Optional context from this conversation",
   "Sem esta autorização, a coleta usa apenas as respostas atuais do cliente.": "Without this authorization, the collection uses only the customer's current replies.",
-  "Autorizar contexto desta conversa": "Authorize context from this conversation"
+  "Autorizar contexto desta conversa": "Authorize context from this conversation",
+  "Intervalo máximo (segundos, opcional)": "Maximum interval (seconds, optional)",
+  "Com o máximo, cada envio espera um tempo entre o mínimo e o máximo, para a lista não sair em ritmo de metrônomo. Em branco, a espera é sempre o mínimo.": "With a maximum, each send waits a time between the minimum and the maximum, so the list does not go out at a metronome pace. Left blank, the wait is always the minimum.",
+  "Para usar o intervalo máximo, preencha também o mínimo.": "To use the maximum interval, fill in the minimum too.",
+  "O intervalo máximo não pode ser menor que o mínimo.": "The maximum interval cannot be smaller than the minimum."
 }

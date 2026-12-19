@@ -75,6 +75,7 @@ function Padroes() {
   const salvar = useSalvarConfiguracao();
   const [atribuicao, setAtribuicao] = useState("");
   const [intervalo, setIntervalo] = useState("");
+  const [intervaloMax, setIntervaloMax] = useState("");
   const [tetoDia, setTetoDia] = useState("");
   const [tetoHora, setTetoHora] = useState("");
   const [janela, setJanela] = useState({ inicio: "", fim: "" });
@@ -85,6 +86,7 @@ function Padroes() {
     if (!c || carregado) return;
     setAtribuicao(String(c.atribuicao_horas));
     setIntervalo(txt(c.intervalo_segundos));
+    setIntervaloMax(txt(c.intervalo_max_segundos));
     setTetoDia(txt(c.teto_diario));
     setTetoHora(txt(c.teto_horario));
     setJanela({ inicio: txt(c.janela_inicio_hora), fim: txt(c.janela_fim_hora) });
@@ -119,6 +121,7 @@ function Padroes() {
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Campo id="p-intervalo" rotulo={t("Intervalo mínimo entre mensagens (segundos)")} valor={intervalo} onChange={setIntervalo} />
+        <Campo id="p-intervalo-max" rotulo={t("Intervalo máximo (segundos, opcional)")} valor={intervaloMax} onChange={setIntervaloMax} />
         <Campo id="p-dia" rotulo={t("Máximo por dia")} valor={tetoDia} onChange={setTetoDia} />
         <Campo id="p-hora" rotulo={t("Máximo por hora")} valor={tetoHora} onChange={setTetoHora} />
         <div />
@@ -141,6 +144,7 @@ function Padroes() {
             salvar.mutate({
               atribuicao_horas: Number(atribuicao) || 72,
               intervalo_segundos: num(intervalo),
+              intervalo_max_segundos: num(intervalo) !== null ? num(intervaloMax) : null,
               teto_diario: num(tetoDia),
               teto_horario: num(tetoHora),
               janela_inicio_hora: num(janela.inicio),

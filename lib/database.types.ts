@@ -4830,6 +4830,7 @@ export type Database = {
           failure_code: string | null;
           failure_detail: string | null;
           id: string;
+          intervalo_max_segundos: number | null;
           intervalo_segundos: number | null;
           janela_fim_hora: number | null;
           janela_inicio_hora: number | null;
@@ -4879,6 +4880,7 @@ export type Database = {
           failure_code?: string | null;
           failure_detail?: string | null;
           id?: string;
+          intervalo_max_segundos?: number | null;
           intervalo_segundos?: number | null;
           janela_fim_hora?: number | null;
           janela_inicio_hora?: number | null;
@@ -4927,6 +4929,7 @@ export type Database = {
           failure_code?: string | null;
           failure_detail?: string | null;
           id?: string;
+          intervalo_max_segundos?: number | null;
           intervalo_segundos?: number | null;
           janela_fim_hora?: number | null;
           janela_inicio_hora?: number | null;
