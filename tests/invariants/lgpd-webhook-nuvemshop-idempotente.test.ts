@@ -212,6 +212,35 @@ describe("webhooks LGPD da Nuvemshop — a reentrega não duplica o pedido", () 
     expect(segunda.body.data).toEqual({ received: true, idempotent: true });
   });
 
+  // Minimização (migration 9768): o pedido de exclusão não guarda o contato do
+  // titular. Roda depois da contagem acima, que é a única que olha ORG_REDACT.
+  it("customer/redact: o pedido gravado guarda só o id do titular, sem e-mail, telefone nem documento", async () => {
+    const res = await entregar("customer-redact", postCustomerRedact, {
+      store_id: STORE_REDACT,
+      event_id: "minimizacao-9768",
+      customer: {
+        id: 7009,
+        email: "titular.minimo@exemplo.test",
+        phone: "+55 (11) 98888-7777",
+        identification: "123.456.789-09",
+      },
+      orders_to_redact: [9001],
+    });
+    expect(res.status).toBe(200);
+
+    const { rows } = await pool.query<{ request_payload: Record<string, unknown> }>(
+      "select request_payload from public.lgpd_requests where organization_id = $1 and id = $2",
+      [ORG_REDACT, res.body.data?.request_id],
+    );
+    const payload = rows[0]?.request_payload;
+    expect(payload?.customer).toEqual({ id: 7009 });
+    expect(payload?.orders_to_redact).toEqual([9001]);
+    const texto = JSON.stringify(payload);
+    for (const dado of ["titular.minimo@exemplo.test", "98888", "123.456.789-09"]) {
+      expect(texto).not.toContain(dado);
+    }
+  });
+
   it("customer/data_request: a reentrega é idempotente, mas outro data_request.id é pedido novo", async () => {
     const corpo = {
       store_id: STORE_DATA,

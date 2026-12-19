@@ -98345,6 +98345,24 @@ $conversa_pelo_celular$;
 comment on column public.channel_sessions.conversa_pelo_celular_cria_negocio is
   'Issue #6462: a conversa iniciada pelo celular desta conexão cria negócio na hora? na_hora (DEFAULT, e o estado de toda instalação de antes) = sim, a primeira fala do operador pelo celular abre o card, como desde a #2448. quando_responder = a fala do operador não faz nascer card; o contato, a conversa e o Inbox seguem, e o card nasce pelo caminho normal na primeira mensagem do contato (origem whatsapp_operador). A conversa recebida (anúncio, orgânico) não é afetada por nenhum dos valores; a chave conversa_nova_cria_negocio continua valendo por cima.';
 
+-- ---- pedido de exclusão concluído guarda só o id do titular na loja (migration 9768) ----
+-- Espelho da 9768; o porquê está no cabeçalho da migration. A rota
+-- `customer-redact` grava só `customer: { id }`; aqui os pedidos `redact` JÁ
+-- concluídos perdem o resto do objeto (e-mail, telefone, documento). Reaplicada
+-- a cada `update.sh`, alcança também o pedido antigo que concluir depois.
+-- Idempotente: a linha já reduzida não casa o filtro.
+update public.lgpd_requests
+   set request_payload = jsonb_set(
+         request_payload,
+         '{customer}',
+         case when request_payload->'customer' ? 'id'
+              then jsonb_build_object('id', request_payload->'customer'->'id')
+              else 'null'::jsonb end)
+ where request_type = 'redact'
+   and status = 'completed'
+   and jsonb_typeof(request_payload->'customer') = 'object'
+   and (request_payload->'customer') - 'id' <> '{}'::jsonb;
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
