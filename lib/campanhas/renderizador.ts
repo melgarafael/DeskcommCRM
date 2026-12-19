@@ -46,6 +46,7 @@
  * jsonb do banco — `{{lead.__proto__}}` não atravessa protótipo.
  */
 
+import { aplicarVariacoes } from "@/lib/campanhas/variacoes-no-texto";
 import { variavelDoCatalogo, variaveisDe } from "@/lib/variaveis/catalogo";
 import {
   MARCACAO_DE_VARIAVEL,
@@ -101,9 +102,13 @@ export function renderizar(
   template: string,
   valores: ValoresDoDestinatario,
   quando?: { agora: Date; fuso: string },
+  /** O id do destinatário: fixa qual opção de cada `{a|b}` sai (re-tentar não troca a frase). */
+  semente?: string,
 ): TextoRenderizado {
+  // A26: a variação `{a|b}` é sorteada só NO ENVIO (`quando`), e ANTES de trocar as variáveis.
+  const comVariacao = quando ? aplicarVariacoes(template, semente) : template;
   const resolvido = resolverVariaveis(
-    template,
+    comVariacao,
     {
       nome: valores.nome,
       camposDoNegocio: valores.lead ?? null,

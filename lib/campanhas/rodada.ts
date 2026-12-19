@@ -796,7 +796,7 @@ async function rodarUmaCampanha(
   }
   const corpo = comModelo
     ? congelado
-    : renderizar(congelado, { nome: nomeDoContato(contato) }, { agora, fuso: knobs.timezone }).texto;
+    : renderizar(congelado, { nome: nomeDoContato(contato) }, { agora, fuso: knobs.timezone }, alvo.id).texto;
   // ─── A mídia da campanha por QR (#5310) ───
   // A URL é assinada por destinatário (validade de 24 h), o arquivo é o mesmo
   // para a lista inteira. Falha de preparo FALHA o destinatário: entregar a

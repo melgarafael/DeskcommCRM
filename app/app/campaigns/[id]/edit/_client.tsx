@@ -560,6 +560,7 @@ export function EditarCampanha({ id }: { id: string }) {
               onInserir={(token) => setTexto((atual) => `${atual}${token}`)}
             />
             <p className="text-sm text-muted-foreground">{t('Para não depender do dado, ponha um texto de reserva: {{primeiro_nome|"aluno"}}.')}</p>
+            <p className="text-sm text-muted-foreground">{t("Para variar a frase, escreva as opções entre chaves, separadas por barra: {olá|oi|e aí}. Cada pessoa recebe uma delas.")}</p>
           </>
         )}
       </Card>
