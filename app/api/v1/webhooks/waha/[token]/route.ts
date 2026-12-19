@@ -20,6 +20,7 @@ import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { conferirContratoWaha, lerRoteamentoWahaPorToken } from "@/lib/waha/envelope";
 import { processarEventoWaha, REENTREGA_EM_SEGUNDOS } from "@/lib/waha/desfecho-do-webhook";
+import { contencaoDeReplicaUnica, ehEventoDeMensagem, MENSAGEM_AGUARDANDO_INGESTAO } from "@/lib/waha/controle-de-ingestao";
 import { esquecerSessaoDoWebhook, sessaoDoWebhook } from "@/lib/waha/sessao-do-webhook";
 import { authenticateWahaWebhook } from "@/lib/waha/webhook-auth";
 
@@ -174,7 +175,10 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
   // falhar) em que a recusa fica com a mesma palavra de um evento que deu certo.
   const contrato = conferirContratoWaha(roteado);
 
-  const { data: arquivo } = await admin.from("webhook_events_log").insert({
+  // Mensagens nascem recuperaveis ANTES do dispatch: se o app cair,
+  // o replay existente encontra a linha, sem depender de um UPDATE posterior.
+  const mensagem = contencaoDeReplicaUnica() && ehEventoDeMensagem(eventType);
+  const { data: arquivo, error: erroDoArquivo } = await admin.from("webhook_events_log").insert({
     organization_id: session.organization_id,
     channel_session_id: session.id,
     provider: "waha",
@@ -187,9 +191,9 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     valid_signature: validSignature,
     event_type: eventType,
     external_id: externalId,
-    status: contrato.ok ? "received" : "error",
+    status: contrato.ok && !mensagem ? "received" : "error",
     // Só os NOMES dos campos: o valor recusado é dado de cliente.
-    error_message: contrato.ok ? null : `${contrato.motivo}: ${contrato.campos.join(", ")}`,
+    error_message: contrato.ok ? (mensagem ? MENSAGEM_AGUARDANDO_INGESTAO : null) : `${contrato.motivo}: ${contrato.campos.join(", ")}`,
     attempts: 0,
   }).select("id").maybeSingle();
 
@@ -211,6 +215,12 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
   // `unique (organization_id, external_id)` faz o `23505` virar dedup. Se as
   // reentregas do WAHA também não bastarem, o cron `webhook-replay` reprocessa o
   // arquivo. Ver `lib/waha/desfecho-do-webhook.ts`.
+  // Nao confirmar uma mensagem se sua entrada duravel nao foi gravada.
+  if (mensagem && (erroDoArquivo || !(arquivo as { id?: string } | null)?.id)) {
+    return fail("upstream_unavailable", "arquivo indisponível — reentregue o evento", 503, {
+      requestId, headers: { "Retry-After": String(REENTREGA_EM_SEGUNDOS) },
+    });
+  }
   const desfecho = await processarEventoWaha(
     admin,
     session,
@@ -225,5 +235,6 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     });
   }
 
+  if (desfecho === "adiado") return ok({ accepted: true, deferred: true }, { requestId });
   return ok({ accepted: true }, { requestId });
 }
