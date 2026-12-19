@@ -259,6 +259,8 @@ describe("inbox — conversa de canal desativado não lista (quarentena)", () =>
   function linha(id: string, canal: string) {
     return {
       id, organization_id: "org-1", channel_session_id: canal, status: "open",
+      // Campo calculado 9765: o eq `contato_pessoal=false` da lista tem de casar.
+      contato_pessoal: false, contato_dono_pessoal: null,
       comando_da_conversa: "aguardando", last_message_at: "2026-10-04T10:00:00Z",
       awaiting_since: "2026-10-04T10:00:00Z", last_inbound_at: "2026-10-04T10:00:00Z",
       created_at: "2026-10-04T09:00:00Z",

@@ -19,6 +19,11 @@ import { metadataDoModulo } from "@/lib/audit/ator-modulo";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
 import { roleAtLeast } from "@/lib/auth/types";
+import {
+  efeitoDaRecusaDoAtendimentoAutomatizado,
+  preservarRecusaDoAtendimentoAutomatizado,
+  recusouAtendimentoAutomatizado,
+} from "@/lib/lgpd/recusa-registrada";
 import { ehRecusaSemInteresse } from "@/lib/lgpd/sem-interesse";
 import { canonicalPhoneBR, phoneLookupVariants } from "@/lib/channels/phone-variants";
 import { encontrarContatoPorTelefone } from "@/lib/channels/contato-por-telefone";
@@ -30,6 +35,7 @@ import {
   nomeDoIndiceUnico,
 } from "@/lib/contacts/conflito-unico";
 import { camposCpfParaGravar, hashCpf } from "@/lib/contacts/cpf";
+import { perfilDaOrganizacao } from "@/lib/legal/perfil-do-pais";
 import type { Contact } from "@/lib/types/contacts";
 import {
   abrirConversaDoContatoNovo,
@@ -616,12 +622,14 @@ async function erroDeConflitoUnico(
     if (hash) {
       const existente = await encontrarContatoPorCpfHash(createAdminClient(), ctx.organization_id, hash);
       if (existente) {
+        // O aviso nomeia o documento do país da organização (#5285): "Outro país" não tem CPF.
+        const { documento } = await perfilDaOrganizacao(supabase, ctx.organization_id);
         return new ApiError(
           409,
           "contact_exists",
           { contact_id: existente.id },
           ctx.requestId,
-          traduzir("Já existe um contato com este CPF.", idioma),
+          traduzir(documento.mensagemRepetido ?? "Já existe um contato com este documento.", idioma),
         );
       }
     }
@@ -747,7 +755,8 @@ export async function createContactHandler(
     // #2522: os DOIS campos ou NENHUM — o CHECK `contacts_cpf_consistency`
     // recusa a linha inteira se só o hash for gravado. Sem cifra disponível
     // (RPC ausente ou chave não semeada) o contato nasce SEM CPF.
-    Object.assign(insertRow, await camposCpfParaGravar(supabase, input.cpf));
+    const { documento } = await perfilDaOrganizacao(supabase, ctx.organization_id);
+    Object.assign(insertRow, await camposCpfParaGravar(supabase, input.cpf, documento));
   }
 
   const { data: created, error: insErr } = linkedLeadId
@@ -1041,14 +1050,37 @@ export async function patchContactHandler(
         ),
       );
     }
-    patch.consent = { ...anterior, ...input.consent };
+    // A recusa do atendimento automatizado permanece (`lib/lgpd/recusa-registrada.ts`). O pedido que
+    // marca concessão nessa finalidade para quem a recusou é respondido com o motivo, como a recusa
+    // "sem interesse" logo acima, e nada do pedido é gravado. Reenviar a recusa passa.
+    if (
+      "automated_service" in input.consent &&
+      recusouAtendimentoAutomatizado(anterior) &&
+      !recusouAtendimentoAutomatizado(input.consent)
+    ) {
+      throw new ApiError(
+        409,
+        "state_conflict",
+        { campo: "consent.automated_service" },
+        ctx.requestId,
+        traduzir(
+          "Este contato recusou o atendimento por IA. A edição do contato não altera essa recusa.",
+          ctx.idioma ?? "pt-BR",
+        ),
+      );
+    }
+    patch.consent = preservarRecusaDoAtendimentoAutomatizado(anterior, { ...anterior, ...input.consent });
+    // A recusa marcada pela edição do contato tem o efeito da recusa pelo formulário: liga a trava
+    // de atendimento humano e retira a autorização de IA. Sem recusa no que vai ser gravado, nada entra.
+    Object.assign(patch, efeitoDaRecusaDoAtendimentoAutomatizado(patch.consent));
   }
   if (input.cpf !== undefined) {
     // Mesma regra do create (#2522): os DOIS campos ou NENHUM. Quando a cifra
     // falha aqui, o par ANTIGO permanece intacto (hash e texto continuam do
     // mesmo CPF) — apagar só um dos dois seria a corrupção silenciosa que o
     // CHECK existe para impedir.
-    Object.assign(patch, await camposCpfParaGravar(supabase, input.cpf));
+    const { documento } = await perfilDaOrganizacao(supabase, ctx.organization_id);
+    Object.assign(patch, await camposCpfParaGravar(supabase, input.cpf, documento));
   }
 
   if (Object.keys(patch).length === 0) {

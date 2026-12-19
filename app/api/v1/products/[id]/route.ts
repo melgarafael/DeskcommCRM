@@ -14,6 +14,7 @@ import { audit } from "@/lib/audit";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { fail, ok } from "@/lib/api/wrappers";
 import { removeCatalogPresentationAudio } from "@/lib/catalogo/apresentacao-no-bucket";
+import { comCustoDoCatalogo } from "@/lib/catalogo/custo-do-produto";
 import { apagarDoBucket } from "@/lib/catalogo/fotos-no-bucket";
 import { guardarFotosPorUrl } from "@/lib/catalogo/fotos-por-url";
 import { MODULO_SERVICOS, sinaisFixosQueTravamPreco } from "@/lib/catalogo/servicos-supabase";
@@ -181,7 +182,12 @@ export async function PATCH(
     requestId,
   });
 
-  return ok(data, { requestId });
+  // PATCH exige `manager`: o custo volta, lido pelo servidor (a sessão não
+  // tem SELECT na coluna — migration 9764).
+  const [comCusto] =
+    (await comCustoDoCatalogo(authz.organizationId, [data as unknown as { id: string }])) ?? [];
+  if (!comCusto) return fail("internal_error", "Erro ao salvar o produto.", 500, { requestId });
+  return ok(comCusto, { requestId });
 }
 
 export async function DELETE(

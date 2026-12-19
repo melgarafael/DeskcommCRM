@@ -19,6 +19,7 @@ import { type NextRequest } from "next/server";
 import { audit } from "@/lib/audit";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { fail, ok } from "@/lib/api/wrappers";
+import { roleAtLeast } from "@/lib/auth/types";
 import {
   FAIXA_ALEM_DO_FIM,
   filtroDaBuscaDoCatalogo,
@@ -29,6 +30,7 @@ import {
 import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { guardarFotosPorUrl } from "@/lib/catalogo/fotos-por-url";
 import { apagarDoBucket } from "@/lib/catalogo/fotos-no-bucket";
+import { comCustoDoCatalogo } from "@/lib/catalogo/custo-do-produto";
 import { capacidadesDaOrganizacao } from "@/lib/organizacao/capacidades";
 import { COLUNAS_DO_PRODUTO, produtoCreateSchema } from "@/lib/schemas/produtos";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
@@ -70,6 +72,10 @@ export async function GET(req: NextRequest): Promise<Response> {
   }
 
   const supabase = authz.supabase;
+  // Custo é dado de gestão (a régua da proposta): só gestor ou acima recebe, e
+  // pelo servidor — a sessão não tem SELECT na coluna (migration 9764). Token
+  // aqui já passou por `tokenRole: "admin"`.
+  const veCusto = authz.via === "token" || roleAtLeast(authz.papelDaSessao, "manager");
 
   let q = supabase
     .from("catalog_products")
@@ -98,9 +104,13 @@ export async function GET(req: NextRequest): Promise<Response> {
     });
   }
   if (error) return fail("internal_error", "Erro ao listar os produtos.", 500, { requestId });
-  if (!paginado) return ok(data ?? [], { requestId });
+  const produtos = veCusto
+    ? await comCustoDoCatalogo(authz.organizationId, (data ?? []) as unknown as Array<{ id: string }>)
+    : (data ?? []);
+  if (!produtos) return fail("internal_error", "Erro ao listar os produtos.", 500, { requestId });
+  if (!paginado) return ok(produtos, { requestId });
   const total = count ?? null;
-  return ok(data ?? [], {
+  return ok(produtos, {
     requestId,
     meta: {
       total,
@@ -226,5 +236,10 @@ export async function POST(req: NextRequest): Promise<Response> {
     requestId,
   });
 
-  return ok(data, { requestId, status: 201 });
+  // O custo recém-gravado volta ao gestor que o gravou (POST exige `manager`):
+  // é o valor do insert, sem reler uma coluna que a sessão não lê.
+  return ok({ ...(data as unknown as Record<string, unknown>), custo_cents: campos.custo_cents ?? null }, {
+    requestId,
+    status: 201,
+  });
 }

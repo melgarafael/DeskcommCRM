@@ -42,10 +42,9 @@ function linhaRecusada() {
 /**
  * Cadeia `from().select().eq().eq().order().limit()` que resolve a lista.
  *
- * `or` entra porque a exclusão de pessoal é a régua única
- * (`excluirContatosPessoais` → `contact_id.is.null OR not in (...)`): aqui o
- * dublê não filtra (a fixture não tem pessoal de verdade — o `contacts` cai na
- * mesma cadeia), e o que este arquivo mede é o CONTRATO do status.
+ * O corte de pessoal hoje é o eq do campo calculado `contato_pessoal=false`
+ * (migration 9765): aqui o dublê não filtra (a fixture não tem pessoal de
+ * verdade), e o que este arquivo mede é o CONTRATO do status.
  */
 function dubleLista(linhas: Array<Record<string, unknown>>) {
   const cadeia: Record<string, unknown> = {};

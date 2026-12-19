@@ -16,7 +16,12 @@ import type { Situacao } from "@/lib/cobranca/provedores/contrato";
 import type { ErroDeLeitura, EstadoDaAssinatura } from "@/lib/cobranca/vocabulario";
 
 export function traduzirSituacao(s: Situacao, trialAte: Date | null, agora: Date): EstadoDaAssinatura {
-  if (s.cancelada && !s.cancelaNoFim) return "cancelada";
+  if (s.cancelada && !s.cancelaNoFim) {
+    // Cancelou no teste grátis: o DELETE apaga a 1ª cobrança no provedor, mas os
+    // dias que faltam do teste continuam valendo até `trial_ate` (não os perde).
+    if (!s.jaPagou && trialAte !== null && trialAte > agora) return "trial";
+    return "cancelada";
+  }
   if (s.existe) return s.emAtraso ? "em_atraso" : "ativa";
   if (s.jaPagou) return "cancelada";
   if (s.emTesteNoProvedorAte !== null && s.emTesteNoProvedorAte > agora) return "trial";

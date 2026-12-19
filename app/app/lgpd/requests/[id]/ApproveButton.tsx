@@ -43,10 +43,10 @@ const VARIANT_LABELS: Record<LgpdRequestType, { button: string; title: string; d
       "Ao confirmar, todos os dados pessoais do titular serão anonimizados (irreversível). O histórico de timestamps é preservado.",
   },
   store_redact: {
-    button: "Aprovar anonimização (tenant)",
-    title: "Aprovar anonimização de tenant",
+    button: "Aprovar exclusão (loja)",
+    title: "Aprovar exclusão dos dados da loja",
     description:
-      "Ao confirmar, todos os dados pessoais do tenant serão anonimizados (irreversível). Esta ação afeta todos os contatos do tenant.",
+      "Ao confirmar, os pedidos que vieram da Nuvemshop são anonimizados e a integração é desconectada, com o token de acesso apagado (irreversível). Os contatos, os pedidos de outras lojas e a organização continuam como estão.",
   },
 };
 
@@ -56,8 +56,9 @@ export function ApproveButton({ requestId, requestType, status, titular }: Appro
   const [open, setOpen] = useState(false);
   const { mutate, isPending } = useApproveLgpdRequest();
 
-  // Only show if status is 'received'
-  if (status !== "received") return null;
+  // 'received' aprova; exclusão em 'pending_review' reprocessa (a mesma rota).
+  const reprocessa = status === "pending_review" && requestType !== "data_request";
+  if (status !== "received" && !reprocessa) return null;
 
   const labels = VARIANT_LABELS[requestType];
   const isValid = reason.trim().length >= 10;
