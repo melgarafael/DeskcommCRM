@@ -89,6 +89,23 @@ async function tryNuvemshopCallback(
   return { called: false, status: "not_implemented" };
 }
 
+/**
+ * Ao fechar o pedido (`completed` ou `failed`), `customer` volta a ser só o id
+ * na loja: o pedido fechado não guarda o contato de quem pediu para ser
+ * apagado (mesma regra da migration 9768). Sem nada a tirar, não regrava o
+ * payload. Vai no MESMO update que fecha o pedido, sob guarda de estado: se
+ * outra execução fechou antes, nenhuma linha casa e nada é regravado.
+ */
+function payloadSemContatoDoTitular(
+  payload: Record<string, unknown> | null | undefined,
+): { request_payload?: Record<string, unknown> } {
+  const cliente = payload?.["customer"];
+  if (typeof cliente !== "object" || cliente === null) return {};
+  const campos = cliente as Record<string, unknown>;
+  if (Object.keys(campos).every((chave) => chave === "id")) return {};
+  return { request_payload: { ...payload, customer: "id" in campos ? { id: campos["id"] } : null } };
+}
+
 type PedidoParaLimpar = { id: string; payload: Record<string, unknown> | null };
 
 /**
@@ -267,9 +284,15 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
   if (nextAttempts > MAX_ATTEMPTS) {
     await admin
       .from("lgpd_requests")
-      .update({ status: "failed", error_message: "max_attempts_exceeded" })
+      .update({
+        status: "failed",
+        error_message: "max_attempts_exceeded",
+        // `failed` é terminal (o worker não o reabre): e-mail e telefone saem.
+        ...payloadSemContatoDoTitular(req.request_payload),
+      })
       .eq("organization_id", orgId)
-      .eq("id", requestId);
+      .eq("id", requestId)
+      .eq("status", req.status);
 
     await audit({
       action: "lgpd.redact_failed",
@@ -409,12 +432,14 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
           .update({
             status: "completed",
             completed_at: new Date().toISOString(),
+            ...payloadSemContatoDoTitular(req.request_payload),
             result: { already_anonymized: true, contact_id: contactId, orders_unlinked: pedidosDaLoja },
             error_message: null,
             cascaded_to: {},
           })
           .eq("organization_id", orgId)
-          .eq("id", requestId);
+          .eq("id", requestId)
+          .eq("status", "processing");
 
         await audit({
           action: "lgpd.redact_skipped_already_anonymized",
@@ -529,6 +554,7 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
         .update({
           status: "completed",
           completed_at: new Date().toISOString(),
+          ...payloadSemContatoDoTitular(req.request_payload),
           result: {
             contact_id: contactId,
             cascaded_to: cascade.counts,
@@ -547,7 +573,8 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
           error_message: null,
         })
         .eq("organization_id", orgId)
-        .eq("id", requestId);
+        .eq("id", requestId)
+        .eq("status", "processing");
 
       // Domain event — applied (consumed by SLA monitor / dashboards).
       await admin.rpc("emit_event" as never, {
@@ -783,9 +810,11 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
       .update({
         status: nextAttempts >= MAX_ATTEMPTS ? "failed" : "received",
         error_message: detail.slice(0, 500),
+        ...(nextAttempts >= MAX_ATTEMPTS ? payloadSemContatoDoTitular(req.request_payload) : {}),
       })
       .eq("organization_id", orgId)
-      .eq("id", requestId);
+      .eq("id", requestId)
+      .eq("status", "processing");
 
     try {
       await admin.rpc("emit_event" as never, {

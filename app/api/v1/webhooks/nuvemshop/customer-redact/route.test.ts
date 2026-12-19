@@ -17,11 +17,12 @@ const h = vi.hoisted(() => ({
   banco: undefined as unknown as BancoFalso,
   auditoria: vi.fn(),
   criarPedido: vi.fn(),
+  acharContato: vi.fn(),
 }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => h.banco.cliente }));
 vi.mock("@/lib/lgpd/repository", () => ({
   createLgpdRequest: h.criarPedido,
-  findContactByExternalId: async () => null,
+  findContactByExternalId: h.acharContato,
 }));
 vi.mock("@/lib/audit", () => ({ audit: h.auditoria }));
 vi.mock("@/lib/logger", () => ({ logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }));
@@ -124,6 +125,7 @@ beforeEach(() => {
     claimVence: true,
   };
   h.criarPedido.mockResolvedValue({ id: "req-1", due_at: "2027-01-30" });
+  h.acharContato.mockResolvedValue(null);
   h.banco = bancoFalso(responder, (nome) => (nome === "fn_decrypt_oauth" ? { data: SEGUNDO } : { data: "ev-1" }));
 });
 
@@ -352,5 +354,41 @@ describe("webhook LGPD customer/redact do Nuvemshop", () => {
     m.duplicado = false;
     await pedido(corpo({ lancamento: 1740000000 }));
     expect(gravado()!.external_id).toBe(`customer/redact:${LOJA}:456:1740000000`);
+  });
+});
+
+describe("minimização: o pedido de exclusão não guarda o contato do titular", () => {
+  const corpoCompleto = (cliente: Record<string, unknown>) =>
+    JSON.stringify({ store_id: LOJA, event_id: "evt-min", customer: cliente, orders_to_redact: [] });
+  const TITULAR = {
+    id: 456,
+    email: "titular@daloja.com.br",
+    phone: "+55 (11) 98888-7777",
+    identification: "123.456.789-09",
+  };
+  const payloadGravado = () =>
+    (h.criarPedido.mock.calls[0]![0] as { payload: Record<string, unknown> }).payload;
+
+  it.each([
+    ["achado", { id: "contato-1" }],
+    ["não achado", null],
+  ])("⭐ contato %s: o payload guarda só o id, nunca e-mail, telefone nem documento", async (_caso, contato) => {
+    h.acharContato.mockResolvedValue(contato);
+
+    expect((await pedido(corpoCompleto(TITULAR))).status).toBe(200);
+
+    expect(h.acharContato).toHaveBeenCalledWith(ORG, "456", TITULAR.email);
+    expect(h.criarPedido.mock.calls[0]![0]).toMatchObject({ contactId: contato?.id ?? null });
+    expect(payloadGravado().customer).toEqual({ id: 456 });
+    const texto = JSON.stringify(payloadGravado());
+    for (const dado of [TITULAR.email, "98888", TITULAR.identification]) expect(texto).not.toContain(dado);
+  });
+
+  it("sem id na loja: a busca não muda (só por id) e o customer fica nulo", async () => {
+    await pedido(corpoCompleto({ email: TITULAR.email, phone: TITULAR.phone, identification: TITULAR.identification }));
+
+    expect(h.acharContato).not.toHaveBeenCalled();
+    expect(h.criarPedido.mock.calls[0]![0]).toMatchObject({ contactId: null, externalCustomerId: null });
+    expect(payloadGravado().customer).toBeNull();
   });
 });

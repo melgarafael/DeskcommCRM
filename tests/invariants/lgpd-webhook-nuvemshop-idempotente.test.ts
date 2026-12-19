@@ -13,7 +13,7 @@
  * gravar o log não pode deixar o log órfão, senão a reentrega responde
  * `idempotent` e o pedido some.
  */
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import pg from "pg";
 import { NextRequest } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -26,6 +26,7 @@ vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 vi.mock("@/lib/logger", () => ({
   logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
+vi.mock("@/lib/email/roteador", () => ({ sendEmail: vi.fn(async () => ({ ok: true, id: "m1" })) }));
 
 if (!process.env.TEST_DB_CONTAINER) {
   throw new Error("TEST_DB_CONTAINER not set — rode via `pnpm test:db` (scripts/test-db.sh)");
@@ -63,6 +64,8 @@ const database = {
 import { POST as postCustomerDataRequest } from "@/app/api/v1/webhooks/nuvemshop/customer-data-request/route";
 import { POST as postCustomerRedact } from "@/app/api/v1/webhooks/nuvemshop/customer-redact/route";
 import { POST as postStoreRedact } from "@/app/api/v1/webhooks/nuvemshop/store-redact/route";
+import type { EventRow } from "@/lib/event-log/dispatcher";
+import { processLgpdRedact } from "@/workers/lgpd-redact-worker";
 
 const ORG_REDACT = "0644c600-0000-4000-8000-000000000001";
 const ORG_DATA = "0644c600-0000-4000-8000-000000000002";
@@ -210,6 +213,134 @@ describe("webhooks LGPD da Nuvemshop — a reentrega não duplica o pedido", () 
       await contarEventos(ORG_REDACT),
     ]).toEqual([1, 1, 1]);
     expect(segunda.body.data).toEqual({ received: true, idempotent: true });
+  });
+
+  // Minimização (migration 9768), com a rota e o worker reais. Rodam depois da
+  // contagem acima, que é a única que olha ORG_REDACT.
+  const titularMinimo = (id: number) => ({
+    id,
+    email: `titular.${id}@exemplo.test`,
+    phone: "+55 (11) 98888-7777",
+    identification: "123.456.789-09",
+  });
+  type Titular = ReturnType<typeof titularMinimo>;
+  async function lerPedido(pedidoId: string) {
+    const { rows } = await pool.query<{
+      status: string;
+      request_payload: Record<string, unknown>;
+      result: Record<string, unknown> | null;
+    }>(
+      "select status, request_payload, result from public.lgpd_requests where organization_id = $1 and id = $2",
+      [ORG_REDACT, pedidoId],
+    );
+    return rows[0]!;
+  }
+  const rodarWorker = (pedidoId: string) =>
+    processLgpdRedact({
+      id: randomUUID(),
+      organization_id: ORG_REDACT,
+      event_type: "lgpd.redact_received",
+      entity_kind: "lgpd_request",
+      entity_id: pedidoId,
+      payload: { request_id: pedidoId, scope: "contact" },
+      metadata: {},
+      consumed_by: [],
+      attempts: 0,
+    } as unknown as EventRow);
+  /** Pedido gravado ANTES deste PR: o objeto do cliente inteiro, ainda aberto. */
+  async function pedidoAntigo(titular: Titular): Promise<string> {
+    const id = randomUUID();
+    await pool.query(
+      `insert into public.lgpd_requests
+         (id, organization_id, request_type, source, external_customer_id, status, received_at, due_at,
+          request_payload, scope)
+       values ($1, $2, 'redact', 'nuvemshop', $3, 'received', now(), now() + interval '15 days', $4::jsonb, 'contact')`,
+      [id, ORG_REDACT, String(titular.id), JSON.stringify({ customer: titular, store_id: STORE_REDACT, orders_to_redact: [9001] })],
+    );
+    return id;
+  }
+  async function contatoDaLoja(idNaLoja: number, anonimizado = false): Promise<string> {
+    const { rows } = await pool.query<{ id: string }>(
+      `insert into public.contacts (organization_id, name, display_name, source, source_metadata, is_anonymized, anonymized_at)
+       values ($1, 'Titular', 'Titular', 'nuvemshop', jsonb_build_object('nuvemshop_customer_id', $2::text),
+               $3, case when $3 then now() end)
+       returning id`,
+      [ORG_REDACT, String(idNaLoja), anonimizado],
+    );
+    return rows[0]!.id;
+  }
+  const soOId = (payload: Record<string, unknown>, titular: Titular) => {
+    expect(payload.customer).toEqual({ id: titular.id });
+    const texto = JSON.stringify(payload);
+    for (const dado of [titular.email, "98888", titular.identification]) expect(texto).not.toContain(dado);
+  };
+
+  it("customer/redact pela rota, sem contato no CRM: o pedido nasce só com o id do titular", async () => {
+    const titular = titularMinimo(7009);
+    const res = await entregar("customer-redact", postCustomerRedact, {
+      store_id: STORE_REDACT,
+      event_id: "minimizacao-9768",
+      customer: titular,
+      orders_to_redact: [9001],
+    });
+    expect(res.status).toBe(200);
+    const criado = await lerPedido(res.body.data?.request_id as string);
+    soOId(criado.request_payload, titular);
+    expect(criado.request_payload.orders_to_redact).toEqual([9001]);
+  });
+
+  it("pedido antigo concluído pelo worker: o update que fecha deixa só o id", async () => {
+    const titular = titularMinimo(7010);
+    const pedidoId = await pedidoAntigo(titular);
+    await contatoDaLoja(titular.id);
+
+    await rodarWorker(pedidoId);
+
+    const concluido = await lerPedido(pedidoId);
+    expect(concluido.status).toBe("completed");
+    soOId(concluido.request_payload, titular);
+    expect(concluido.request_payload.orders_to_redact).toEqual([9001]);
+  });
+
+  it("pedido antigo de contato já anonimizado (alreadyAnonymized): conclui e deixa só o id", async () => {
+    const titular = titularMinimo(7011);
+    const pedidoId = await pedidoAntigo(titular);
+    await contatoDaLoja(titular.id, true);
+
+    expect((await rodarWorker(pedidoId)).detail).toBe("already_anonymized");
+
+    const concluido = await lerPedido(pedidoId);
+    expect(concluido.status).toBe("completed");
+    expect(concluido.result).toMatchObject({ already_anonymized: true });
+    soOId(concluido.request_payload, titular);
+  });
+
+  it("pedido antigo cuja cascata lança até esgotar as tentativas: ao virar `failed`, fica só o id", async () => {
+    const titular = titularMinimo(7012);
+    const pedidoId = await pedidoAntigo(titular);
+    const contato = await contatoDaLoja(titular.id);
+    await pool.query(`
+      create or replace function public.fn_falha_9768() returns trigger language plpgsql as $$
+      begin raise exception 'cascata_quebrada_9768'; end $$`);
+    await pool.query(
+      `create trigger trg_falha_9768 before update on public.contacts
+       for each row when (old.id = '${contato}'::uuid) execute function public.fn_falha_9768()`,
+    );
+    try {
+      // Tentativas 1 e 2: voltam a `received` (o payload não é tocado).
+      for (const tentativa of [1, 2]) {
+        expect([tentativa, (await rodarWorker(pedidoId)).detail]).toEqual([tentativa, "redact_failed_will_retry"]);
+        expect((await lerPedido(pedidoId)).status).toBe("received");
+      }
+      // Tentativa 3: `failed`, terminal.
+      expect((await rodarWorker(pedidoId)).detail).toBe("redact_failed_terminal");
+      const falhou = await lerPedido(pedidoId);
+      expect(falhou.status).toBe("failed");
+      soOId(falhou.request_payload, titular);
+    } finally {
+      await pool.query("drop trigger if exists trg_falha_9768 on public.contacts");
+      await pool.query("drop function if exists public.fn_falha_9768()");
+    }
   });
 
   it("customer/data_request: a reentrega é idempotente, mas outro data_request.id é pedido novo", async () => {

@@ -238,8 +238,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       receivedAt: now,
       slaDays: 15,
       payload: {
-        // Store customer object for worker — PII stays here, not in audit log
-        customer: body.customer ?? null,
+        // Minimização: só o id na loja. O worker acha o contato por `contact_id`
+        // e `external_customer_id` e não lê e-mail, telefone nem documento;
+        // o e-mail serve só à busca acima, em memória (migration 9768 limpa os antigos).
+        customer: customerId !== null ? { id: body.customer?.id } : null,
         store_id: storeId,
         orders_to_redact: body.orders_to_redact ?? [],
         webhook_log_id: webhookLogId,
