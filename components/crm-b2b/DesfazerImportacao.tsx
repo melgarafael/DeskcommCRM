@@ -23,7 +23,6 @@ const MOTIVOS: Record<string, string> = {
   editado_depois: "foi editado depois da importação",
   tem_contato: "ainda tem contato ligado",
   tem_pessoa: "ainda tem pessoa ligada",
-  tem_integracao: "tem integração ligada",
   vinculo_novo: "ganhou um vínculo novo depois",
   fundido: "foi fundido com outra ficha",
 };

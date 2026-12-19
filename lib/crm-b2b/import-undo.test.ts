@@ -24,8 +24,10 @@ const DEPOIS = "2026-12-18T10:00:00.000Z";
 
 type Linha = Record<string, unknown>;
 type Tabelas = Record<string, Linha[]>;
+type ErroDoBanco = { code: string; message: string };
 
-function banco(tabelas: Tabelas) {
+/** `erros`: `tabela` (leitura) ou `tabela:delete` / `tabela:update` → o erro que o banco devolve. */
+function banco(tabelas: Tabelas, erros: Record<string, ErroDoBanco> = {}) {
   const consultas: Array<{ tabela: string; filtros: Array<[string, unknown]>; op: string }> = [];
   const dados: Tabelas = JSON.parse(JSON.stringify(tabelas));
   const admin = {
@@ -76,6 +78,8 @@ function banco(tabelas: Tabelas) {
         },
         then: (resolve: (v: unknown) => unknown) => {
           consultas.push({ tabela, filtros: [...filtros], op });
+          const erro = erros[op === "select" ? tabela : `${tabela}:${op}`];
+          if (erro) return Promise.resolve({ data: null, error: erro }).then(resolve);
           const achadas = aplica();
           if (op === "delete") {
             dados[tabela] = (dados[tabela] ?? []).filter((l) => !achadas.includes(l));
@@ -269,6 +273,80 @@ describe("desfazer importação", () => {
     });
     const plano = await planejarDesfazer(admin, { organizationId: ORG, batchId: LOTE });
     expect(plano.mantidos).toEqual([{ tipo: "pessoa", id: "p1", motivo: "vinculo_novo" }]);
+  });
+
+  it("tabela de módulo não instalado (42P01 / PGRST205) conta como nenhuma linha", async () => {
+    const { admin, dados } = banco(
+      {
+        import_batches: [lote()],
+        import_rows: [linha(2, { contact_id: "c1" })],
+        contacts: [contatoNovo("c1")],
+      },
+      {
+        sales: { code: "PGRST205", message: "Could not find the table 'public.sales' in the schema cache" },
+        calendar_waitlist: { code: "42P01", message: 'relation "public.calendar_waitlist" does not exist' },
+        email_cadence_enrollments: { code: "PGRST205", message: "Could not find the table" },
+        ouvidoria_manifestacoes: { code: "42P01", message: "relation does not exist" },
+      },
+    );
+    const plano = await planejarDesfazer(admin, { organizationId: ORG, batchId: LOTE });
+    expect(plano.contatos).toEqual(["c1"]);
+    await desfazerImportacao(admin, { organizationId: ORG, batchId: LOTE, userId: AUTOR });
+    expect(dados.contacts).toEqual([]);
+  });
+
+  it("outro erro numa tabela da lista continua sendo falha (não vira 'nenhuma linha')", async () => {
+    const { admin, dados } = banco(
+      {
+        import_batches: [lote()],
+        import_rows: [linha(2, { contact_id: "c1" })],
+        contacts: [contatoNovo("c1")],
+      },
+      { orders: { code: "42703", message: 'column "contact_id" does not exist' } },
+    );
+    await expect(
+      desfazerImportacao(admin, { organizationId: ORG, batchId: LOTE, userId: AUTOR }),
+    ).rejects.toMatchObject({ codigo: "falha" });
+    expect(dados.contacts).toHaveLength(1);
+  });
+
+  it("a empresa criada pelo lote sai sem consultar coluna que não existe (amigo_connections)", async () => {
+    const { admin, dados, consultas } = banco(
+      {
+        import_batches: [lote()],
+        import_rows: [linha(2, { company_id: "e1" })],
+        companies: [empresaNova("e1")],
+      },
+      // Como o banco real responde: a tabela não tem `company_id` (e só existe com o módulo Amigo).
+      { amigo_connections: { code: "42703", message: "column amigo_connections.company_id does not exist" } },
+    );
+    const plano = await planejarDesfazer(admin, { organizationId: ORG, batchId: LOTE });
+    expect(plano.empresas).toEqual(["e1"]);
+    await desfazerImportacao(admin, { organizationId: ORG, batchId: LOTE, userId: AUTOR });
+    expect(dados.companies).toEqual([]);
+    expect(consultas.some((c) => c.tabela === "amigo_connections")).toBe(false);
+  });
+
+  it("falha no meio do DELETE leva no erro o que já saiu, e o lote não é marcado", async () => {
+    const { admin, dados } = banco(
+      {
+        import_batches: [lote()],
+        import_rows: [linha(2, { company_id: "e1", person_id: "p1", contact_id: "c1" })],
+        contacts: [contatoNovo("c1", { person_id: "p1" })],
+        people: [pessoaNova("p1")],
+        companies: [empresaNova("e1")],
+        company_people: [{ organization_id: ORG, company_id: "e1", person_id: "p1", created_at: DENTRO }],
+      },
+      { "people:delete": { code: "57014", message: "canceling statement due to statement timeout" } },
+    );
+    const erro = await desfazerImportacao(admin, { organizationId: ORG, batchId: LOTE, userId: AUTOR }).catch(
+      (e: unknown) => e,
+    );
+    expect(erro).toBeInstanceOf(DesfazerImportacaoErro);
+    expect(erro).toMatchObject({ codigo: "falha", apagados: { contatos: 1, pessoas: 0, empresas: 0 } });
+    expect(dados.contacts).toEqual([]);
+    expect(dados.people).toHaveLength(1);
+    expect(dados.import_batches?.[0]?.undone_at).toBeNull();
   });
 
   it("recusa lote em andamento, já desfeito ou de outra organização", async () => {

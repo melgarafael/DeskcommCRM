@@ -1,7 +1,7 @@
 import { type NextRequest } from "next/server";
 
 import { audit } from "@/lib/audit";
-import { resolveAuthDual } from "@/lib/api/auth-dual";
+import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import {
   DesfazerImportacaoErro,
   desfazerImportacao,
@@ -93,9 +93,12 @@ export async function POST(req: NextRequest, { params }: Ctx): Promise<Response>
     scope: "mcp:write",
   });
   if (!authz.ok) return authz.response;
+  const teto = await tetoDeEscritaDoToken(authz, "imports", requestId);
+  if (teto) return teto;
   if (authz.actor.type !== "user") {
     return fail("forbidden", "Só um administrador, pela sessão, desfaz uma importação.", 403, { requestId });
   }
+  const actorUserId = authz.actor.type === "user" ? authz.actor.id : null;
   const { id } = await params;
   try {
     const resultado = await desfazerImportacao(createAdminClient(), {
@@ -105,7 +108,7 @@ export async function POST(req: NextRequest, { params }: Ctx): Promise<Response>
     });
     await audit({
       organizationId: authz.organizationId,
-      actorUserId: authz.actor.id,
+      actorUserId,
       action: "imports.undone",
       resourceType: "import_batches",
       resourceId: id,
@@ -121,6 +124,18 @@ export async function POST(req: NextRequest, { params }: Ctx): Promise<Response>
     });
     return ok(resultado, { requestId });
   } catch (e) {
+    // Falhou no meio do DELETE: o que já saiu é mutação e também vai para a auditoria.
+    if (e instanceof DesfazerImportacaoErro && e.apagados && Object.values(e.apagados).some((n) => n > 0)) {
+      await audit({
+        organizationId: authz.organizationId,
+        actorUserId,
+        action: "imports.undone",
+        resourceType: "import_batches",
+        resourceId: id,
+        requestId,
+        metadata: { apagados: e.apagados, parcial: true },
+      });
+    }
     return respostaDoErro(e, requestId);
   }
 }

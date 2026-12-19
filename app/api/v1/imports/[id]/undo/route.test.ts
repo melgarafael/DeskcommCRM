@@ -25,6 +25,7 @@ vi.mock("@/lib/crm-b2b/route-helpers", async (original) => ({
   seModuloB2bDesligado: vi.fn(async () => null),
 }));
 vi.mock("@/lib/api/auth-dual", () => ({
+  tetoDeEscritaDoToken: vi.fn(async () => null),
   resolveAuthDual: vi.fn(async (_req: unknown, opts: { role: string }) => {
     h.papelPedido.push(opts.role);
     return { ok: true, organizationId: "22222222-2222-4222-8222-222222222222", actor: h.ator, idioma: "pt-BR" };
@@ -96,6 +97,30 @@ describe("/api/v1/imports/[id]/undo", () => {
       mantidos: 1,
       motivos: { tem_atividade: 1 },
     });
+  });
+
+  it("o desfazer que falha no meio audita o que já saiu, marcado como parcial", async () => {
+    const { DesfazerImportacaoErro } = await import("@/lib/crm-b2b/import-undo");
+    h.desfazer.mockRejectedValue(
+      new DesfazerImportacaoErro("falha", "people: timeout", { contatos: 3, pessoas: 0, empresas: 0 }),
+    );
+    const res = await POST(req("POST"), ctx);
+    expect(res.status).toBe(500);
+    expect(h.audit).toHaveBeenCalledTimes(1);
+    const entrada = h.audit.mock.calls[0]?.[0] as { action: string; metadata: Record<string, unknown> };
+    expect(entrada.action).toBe("imports.undone");
+    expect(entrada.metadata).toEqual({ apagados: { contatos: 3, pessoas: 0, empresas: 0 }, parcial: true });
+  });
+
+  it("falha antes de apagar qualquer coisa não audita (não houve mutação)", async () => {
+    const { DesfazerImportacaoErro } = await import("@/lib/crm-b2b/import-undo");
+    h.desfazer.mockRejectedValueOnce(new DesfazerImportacaoErro("falha", "orders: erro"));
+    expect((await POST(req("POST"), ctx)).status).toBe(500);
+    h.desfazer.mockRejectedValueOnce(
+      new DesfazerImportacaoErro("falha", "contacts: erro", { contatos: 0, pessoas: 0, empresas: 0 }),
+    );
+    expect((await POST(req("POST"), ctx)).status).toBe(500);
+    expect(h.audit).not.toHaveBeenCalled();
   });
 
   it("lote já desfeito vira 409 e não audita", async () => {

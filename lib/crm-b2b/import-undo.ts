@@ -10,8 +10,8 @@
  *    e o fim, com folga) e pelo mesmo autor (`created_by`). Uma empresa mais antiga que o lote
  *    foi reaproveitada e nunca é apagada.
  *
- * E mesmo o que o lote criou só sai se NÃO teve atividade depois: sem conversa, mensagem,
- * negócio, tarefa, proposta, agendamento etc. (`TABELAS_COM_ATIVIDADE_DO_CONTATO`), sem edição
+ * E mesmo o que o lote criou só sai se NÃO teve atividade depois: nenhuma linha em tabela que
+ * aponta para o contato (`TABELAS_COM_ATIVIDADE_DO_CONTATO`), sem edição
  * posterior, sem contato de outro lote na pessoa ou na empresa, sem vínculo novo. O que fica é
  * devolvido em `mantidos`, com o motivo, para a tela mostrar.
  *
@@ -29,10 +29,17 @@ export const FOLGA_DO_LOTE_MS = 60_000;
 const TAMANHO_DO_LOTE = 200;
 
 /**
- * Toda tabela que guarda um registro do contato (coluna `contact_id`). Existir uma linha em
- * qualquer uma delas = o contato teve vida depois da importação e NÃO é apagado.
- * `tests/unit/import-undo-tabelas.test.ts` confere que cada nome existe no `baseline.sql`
- * com a coluna `contact_id`.
+ * Toda tabela com chave estrangeira para `contacts` na coluna `contact_id`. Existir uma linha em
+ * qualquer uma delas = o contato teve vida depois da importação e NÃO é apagado. O critério não
+ * abre exceção: registro técnico (`llm_calls`, `job_queue`) também segura o contato.
+ *
+ * Tabela de módulo (`sales`, `loyalty_ledger`, `hotelaria_reservas`…) só existe quando o módulo é
+ * instalado; numa instalação sem ele, a consulta conta como "nenhuma linha" (`idsComLinha`).
+ *
+ * A lista é cercada nos dois sentidos: `tests/unit/import-undo-tabelas.test.ts` compara com toda
+ * FK para `contacts` escrita no `baseline.sql`, e `tests/invariants/desfazer-importacao-delete-real.test.ts`
+ * compara com o catálogo do Postgres, com e sem os módulos instalados. FK nova para `contacts`
+ * entra aqui ou em `FKS_DO_CONTATO_TRATADAS_A_PARTE`, com o motivo.
  */
 export const TABELAS_COM_ATIVIDADE_DO_CONTATO = [
   "conversations",
@@ -55,7 +62,51 @@ export const TABELAS_COM_ATIVIDADE_DO_CONTATO = [
   "contact_field_proposals",
   "contact_phones",
   "prospecting_candidates",
+  "agent_case_chat_messages",
+  "ai_agent_runs",
+  "amigo_patient_links",
+  "automation_rule_contact_claims",
+  "automation_rule_runs",
+  "before_send_traces",
+  "campaign_suppressions",
+  "channel_comments",
+  "channel_session_groups",
+  "contact_identities",
+  "contato_mcp_credenciais",
+  "crm_lead_activities",
+  "cron_jobs",
+  "email_cadence_recipients",
+  "email_cadence_suppressions",
+  "feegow_cadastros",
+  "feegow_recibos",
+  "followup_enrollments",
+  "google_ads_click_refs",
+  "hotelaria_reservas",
+  "job_queue",
+  "lead_checkpoints",
+  "lead_notes",
+  "lead_state",
+  "lead_state_transitions",
+  "lgpd_requests",
+  "llm_calls",
+  "loyalty_ledger",
+  "mcp_oauth_pedidos",
+  "meta_ads_click_refs",
+  "meta_ctwa_click_dispatches",
+  "orders",
+  "send_ledger",
+  "vendas_registradas",
+  "webhook_lead_captures",
 ] as const;
+
+/**
+ * As FKs para `contacts` que NÃO entram em `TABELAS_COM_ATIVIDADE_DO_CONTATO`, cada uma com o
+ * motivo. Chave = `tabela.coluna`.
+ */
+export const FKS_DO_CONTATO_TRATADAS_A_PARTE: Readonly<Record<string, string>> = {
+  "import_rows.contact_id": "é o próprio lote: toda linha dele aponta para o contato que criou",
+  "contacts.is_merged_into": "consultada à parte em planejarDesfazer (outra ficha juntada a esta)",
+};
 
 export type TipoDoItem = "contato" | "pessoa" | "empresa";
 
@@ -65,7 +116,6 @@ export type MotivoDeManter =
   | "editado_depois"
   | "tem_contato"
   | "tem_pessoa"
-  | "tem_integracao"
   | "vinculo_novo"
   | "fundido";
 
@@ -82,10 +132,18 @@ export interface PlanoDeDesfazer {
   mantidos: ItemMantido[];
 }
 
+export interface ContagemApagada {
+  contatos: number;
+  pessoas: number;
+  empresas: number;
+}
+
 export class DesfazerImportacaoErro extends Error {
   constructor(
     readonly codigo: "nao_encontrado" | "em_andamento" | "ja_desfeito" | "falha",
     mensagem: string,
+    /** Só na falha no meio do DELETE: o que já tinha saído quando a etapa falhou. */
+    readonly apagados?: ContagemApagada,
   ) {
     super(mensagem);
   }
@@ -114,6 +172,9 @@ function unicos(itens: Array<string | null | undefined>): string[] {
  * Quais dos `ids` têm ao menos uma linha em `tabela.coluna`. Uma consulta devolve no máximo
  * `LIMITE` linhas; os ids já achados saem da lista e a consulta repete até não achar mais —
  * assim um contato com milhares de mensagens não esconde a atividade dos outros.
+ *
+ * Tabela que não existe (módulo não instalado: `42P01` no Postgres, `PGRST205` no PostgREST) não
+ * tem linha nenhuma. Qualquer outro erro continua sendo falha: o desfazer fecha em vez de apagar.
  */
 async function idsComLinha(
   admin: SB,
@@ -128,6 +189,7 @@ async function idsComLinha(
     let consulta = admin.from(tabela).select(coluna).in(coluna, pendentes).limit(1000);
     if (organizationId) consulta = consulta.eq("organization_id", organizationId);
     const { data, error } = await consulta;
+    if (error?.code === "42P01" || error?.code === "PGRST205") return achados;
     if (error) throw new DesfazerImportacaoErro("falha", `${tabela}: ${error.message}`);
     const linhas = (data ?? []) as unknown as Array<Record<string, string | null>>;
     const novos = unicos(linhas.map((l) => l[coluna])).filter((id) => !achados.has(id));
@@ -338,12 +400,10 @@ export async function planejarDesfazer(
     for (const l of (ligados ?? []) as Array<{ id: string; company_id: string }>) {
       if (!contatosQueSaem.has(l.id)) comContato.add(l.company_id);
     }
-    const comIntegracao = await idsComLinha(admin, "amigo_connections", "company_id", ids, organizationId);
     for (const e of pedaco) {
       if (!nasceuNoLote(e, lote)) manter("empresa", e.id, "ja_existia");
       else if (comPessoa.has(e.id)) manter("empresa", e.id, "tem_pessoa");
       else if (comContato.has(e.id)) manter("empresa", e.id, "tem_contato");
-      else if (comIntegracao.has(e.id)) manter("empresa", e.id, "tem_integracao");
       else plano.empresas.push(e.id);
     }
   }
@@ -352,14 +412,15 @@ export async function planejarDesfazer(
 }
 
 export interface ResultadoDoDesfazer {
-  apagados: { contatos: number; pessoas: number; empresas: number };
+  apagados: ContagemApagada;
   mantidos: ItemMantido[];
 }
 
 /**
  * Apaga o que `planejarDesfazer` aprovou, na ordem contatos, pessoas, empresas, e marca o lote.
  * Cada DELETE repete `organization_id`. Se uma etapa falha, o que já saiu continua fora e o lote
- * NÃO é marcado: refazer recalcula o plano, que agora é só o que sobrou.
+ * NÃO é marcado: refazer recalcula o plano, que agora é só o que sobrou. O erro leva em
+ * `apagados` o que já saiu, para a rota auditar o desfazer parcial.
  */
 export async function desfazerImportacao(
   admin: SB,
@@ -368,33 +429,32 @@ export async function desfazerImportacao(
   const { organizationId, batchId, userId } = opts;
   const plano = await planejarDesfazer(admin, { organizationId, batchId });
 
-  const apagar = async (tabela: "contacts" | "people" | "companies", ids: string[]) => {
+  const apagados: ContagemApagada = { contatos: 0, pessoas: 0, empresas: 0 };
+  const apagar = async (
+    tabela: "contacts" | "people" | "companies",
+    tipo: keyof ContagemApagada,
+    ids: string[],
+  ) => {
     for (const pedaco of emPedacos(ids)) {
       const { error } = await admin
         .from(tabela)
         .delete()
         .eq("organization_id", organizationId)
         .in("id", pedaco);
-      if (error) throw new DesfazerImportacaoErro("falha", `${tabela}: ${error.message}`);
+      if (error) throw new DesfazerImportacaoErro("falha", `${tabela}: ${error.message}`, { ...apagados });
+      apagados[tipo] += pedaco.length;
     }
   };
-  await apagar("contacts", plano.contatos);
-  await apagar("people", plano.pessoas);
-  await apagar("companies", plano.empresas);
+  await apagar("contacts", "contatos", plano.contatos);
+  await apagar("people", "pessoas", plano.pessoas);
+  await apagar("companies", "empresas", plano.empresas);
 
   const { error } = await admin
     .from("import_batches")
     .update({ undone_at: new Date().toISOString(), undone_by: userId })
     .eq("organization_id", organizationId)
     .eq("id", batchId);
-  if (error) throw new DesfazerImportacaoErro("falha", error.message);
+  if (error) throw new DesfazerImportacaoErro("falha", error.message, { ...apagados });
 
-  return {
-    apagados: {
-      contatos: plano.contatos.length,
-      pessoas: plano.pessoas.length,
-      empresas: plano.empresas.length,
-    },
-    mantidos: plano.mantidos,
-  };
+  return { apagados, mantidos: plano.mantidos };
 }

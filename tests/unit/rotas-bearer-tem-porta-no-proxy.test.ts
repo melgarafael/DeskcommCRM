@@ -44,6 +44,9 @@ export const SO_SESSAO_POR_DESENHO: Record<string, string> = {
   // escopo de canal que ainda não existe; até lá, só a sessão da tela.
   "app/api/v1/contacts/import/etiquetas-do-whatsapp/route.ts":
     "aciona o número conectado: fica só para a sessão da tela (403 para token) até existir escopo de canal para a porta",
+  // #6656: desfazer uma importação apaga em massa; só o administrador, pela tela.
+  "app/api/v1/imports/[id]/undo/route.ts":
+    "desfazer uma importação apaga contatos, pessoas e empresas: só o administrador pela sessão da tela (403 para token)",
 };
 
 const UUID_DE_AMOSTRA = "00000000-0000-4000-8000-000000000000";

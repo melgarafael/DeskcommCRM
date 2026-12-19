@@ -19913,7 +19913,6 @@ export const DICIONARIO: Traducoes = {
   "foi editado depois da importação": { es: "se editó después de la importación" },
   "ainda tem contato ligado": { es: "todavía tiene un contacto vinculado" },
   "ainda tem pessoa ligada": { es: "todavía tiene una persona vinculada" },
-  "tem integração ligada": { es: "tiene una integración vinculada" },
   "ganhou um vínculo novo depois": { es: "ganó un vínculo nuevo después" },
   "foi fundido com outra ficha": { es: "se fusionó con otra ficha" },
   "Vincular contato": { es: "Vincular contacto" },
