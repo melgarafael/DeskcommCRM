@@ -46,7 +46,7 @@ const coletaReal = noReal("lib/agent-engine/agent/inbound-turn.ts",
     ts.isArrowFunction(no.initializer) && no.initializer.getText(fonte).includes("enviarTextoSemModelo"));
 const sinkReal = noReal("lib/agent-engine/edge/crm/send-message.ts",
   (no) => ts.isFunctionDeclaration(no) && no.name?.text === "sendTurnMessage");
-const fronteiraReal = ["readCurrentServiceBoundary", "requireCurrentServiceBoundary", "requireCurrentAutonomousTurn"]
+const fronteiraReal = ["readCurrentServiceBoundary", "regraDaFronteiraDoJob", "requireCurrentServiceBoundary", "requireCurrentAutonomousTurn"]
   .map(nome => noReal("lib/atendimento/fronteira-server.ts", no => ts.isFunctionDeclaration(no) && no.name?.text === nome)).join("\n");
 const sqlDaFronteira = noReal("lib/atendimento/fronteira-server.ts",
   no => ts.isVariableStatement(no) && no.declarationList.declarations.some(d => d.name.getText() === "SERVICE_BOUNDARY_SQL"));
