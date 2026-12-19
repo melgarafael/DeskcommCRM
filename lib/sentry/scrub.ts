@@ -122,29 +122,48 @@ function aplicarPadroesDoPerfil(texto: string, fase: "antes" | "depois"): string
 }
 
 /**
- * O telefone brasileiro. O segundo é o mesmo padrão como era antes do #2418
- * (separador depois do `55` só espaço), usado só com `perfisDePais: false`.
+ * O telefone brasileiro. O separador depois do `55` é `[\s.-]`, não só espaço
+ * (#2418).
  */
 const TELEFONE_BR =
   /(^|[^\w-])(?:\+?55[\s.-]?)?(?:\(?\d{2}\)?[-.\s]?)?(?:9[-.\s]?\d{4}|\d{4,5})[-.\s]?\d{4}(?![\w-])/g;
-const TELEFONE_BR_ANTES_DO_2418 =
-  /(^|[^\w-])(?:\+?55\s?)?(?:\(?\d{2}\)?[-.\s]?)?(?:9[-.\s]?\d{4}|\d{4,5})[-.\s]?\d{4}(?![\w-])/g;
 
 /**
- * `perfisDePais: false` devolve a saída de ANTES do #2418: sem os padrões dos
- * perfis e com o `+55` aceitando só espaço depois dele. Existe para UM chamador,
- * a conferência de campo personalizado (`lib/mcp/conferencia-de-campos.ts`), que
- * não é telemetria — ela pergunta ao Jev se o valor CRU que a IA quer gravar
- * ("CEP é 01310-100?") foi dito nas mensagens que saem daqui. Lá, máscara a mais
- * não protege nada (o valor vai ao Jev pela pergunta de qualquer jeito) e faz a
- * conferência recusar o CEP ou o telefone que o cliente acabou de digitar.
- * Telemetria (Sentry e os demais textos do Jev) usa o padrão, com todos os perfis.
+ * `poupar` existe para UM chamador, a conferência de campo personalizado
+ * (`lib/mcp/conferencia-de-campos.ts`), que não é telemetria: ela pergunta ao
+ * Jev se o valor CRU que a IA quer gravar ("CEP é 01310-100?") foi dito nas
+ * mensagens que saem daqui. Com `[CEP]` no lugar dele, a conferência recusaria
+ * o CEP que o cliente acabou de digitar. Poupa-se SÓ o trecho igual a um desses
+ * valores, e inteiro: ele já vai ao Jev pela pergunta de qualquer jeito. O resto
+ * da mensagem passa por todos os perfis, como a telemetria (#2418).
+ *
+ * "Inteiro" é sem letra nem dígito colado dos lados, e sem outro bloco de
+ * dígitos logo depois de um separador: o valor `5678` dentro de
+ * `PT50 0002 0123 1234 5678 9015 4` não é o trecho dito, é pedaço do IBAN, e
+ * poupá-lo partiria o IBAN em pedaços que nenhum padrão reconhece mais.
  */
 export interface OpcoesDoScrub {
-  perfisDePais?: boolean;
+  poupar?: readonly string[];
 }
 
-export function scrubMessage(input: string, { perfisDePais = true }: OpcoesDoScrub = {}): string {
+const escaparRegex = (texto: string) => texto.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+export function scrubMessage(input: string, { poupar = [] }: OpcoesDoScrub = {}): string {
+  const valores = [...new Set(poupar.map((v) => v.trim()).filter((v) => v !== ""))];
+  if (valores.length === 0) return scrubTexto(input);
+  // O mais longo primeiro, para um valor que contém outro não sair partido.
+  const alternativas = valores.sort((x, y) => y.length - x.length).map(escaparRegex).join("|");
+  const poupados = new RegExp(
+    `(?<![\\p{L}\\p{N}])(?<!\\p{N}[\\s.,/-])(${alternativas})(?![\\p{L}\\p{N}])(?![\\s.,/-]\\p{N})`,
+    "u",
+  );
+  return input
+    .split(poupados)
+    .map((trecho, i) => (i % 2 === 1 ? trecho : scrubTexto(trecho)))
+    .join("");
+}
+
+function scrubTexto(input: string): string {
   return input
     // Chave do Jev (`apikey_<hex>_<hex>`) solta no texto. PRIMEIRO, porque os
     // padrões de CPF e telefone abaixo comeriam pedaços numéricos dela e
@@ -162,14 +181,14 @@ export function scrubMessage(input: string, { perfisDePais = true }: OpcoesDoScr
     // endereço e deixar o resto dele passar.
     .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, "[EMAIL]")
     .split(UUID)
-    .map((trecho, i) => (i % 2 === 1 ? trecho : apagarCpfETelefone(trecho, perfisDePais)))
+    .map((trecho, i) => (i % 2 === 1 ? trecho : apagarCpfETelefone(trecho)))
     .join("");
 }
 
-function apagarCpfETelefone(trecho: string, perfisDePais: boolean): string {
+function apagarCpfETelefone(trecho: string): string {
   // O IBAN (e o que mais o `PERFIL_VEM_ANTES` declarar) primeiro: a cadeia de
   // telefone comeria os blocos de 4 dígitos dele por dentro.
-  const comIban = perfisDePais ? aplicarPadroesDoPerfil(trecho, "antes") : trecho;
+  const comIban = aplicarPadroesDoPerfil(trecho, "antes");
   const aposCadeia = comIban
     // Números em formato internacional (+DDI), ANTES de tudo: sem esta
     // passada o `+351912345678` caía no padrão de CPF e saía como
@@ -189,7 +208,7 @@ function apagarCpfETelefone(trecho: string, perfisDePais: boolean): string {
       // padrões de baixo seguem pegando o número colado em outro texto.
       // O separador depois do `55` é `[\s.-]`, não `\s`: sem isso `+55-11-98765-4321`
       // saía inteiro e `+55.11.98765.4321` saía `+55.[PHONE]` (#2418).
-      .replace(perfisDePais ? TELEFONE_BR : TELEFONE_BR_ANTES_DO_2418, "$1[PHONE]")
+      .replace(TELEFONE_BR, "$1[PHONE]")
       // CPF com qualquer separador entre os blocos (ponto, espaço, hífen ou nada):
       // `123 456 789 09` e `123.456.789.09` também são CPF de quem digita rápido.
       .replace(/\d{3}[.\s-]?\d{3}[.\s-]?\d{3}[.\s-]?\d{2}/g, "[CPF]")
@@ -204,7 +223,7 @@ function apagarCpfETelefone(trecho: string, perfisDePais: boolean): string {
   // DEPOIS é o que preserva o resultado de antes — o NIF sem prefixo e o
   // `+351 912 345 678` já saíram `[PHONE]` acima, e o perfil não acha mais
   // dígito nenhum para trocar.
-  return perfisDePais ? aplicarPadroesDoPerfil(aposCadeia, "depois") : aposCadeia;
+  return aplicarPadroesDoPerfil(aposCadeia, "depois");
 }
 
 /**
