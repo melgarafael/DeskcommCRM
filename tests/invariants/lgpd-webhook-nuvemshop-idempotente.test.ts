@@ -13,7 +13,7 @@
  * gravar o log não pode deixar o log órfão, senão a reentrega responde
  * `idempotent` e o pedido some.
  */
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import pg from "pg";
 import { NextRequest } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -215,24 +215,29 @@ describe("webhooks LGPD da Nuvemshop — a reentrega não duplica o pedido", () 
     expect(segunda.body.data).toEqual({ received: true, idempotent: true });
   });
 
-  // Minimização (migration 9768), de ponta a ponta com o worker real. Rodam
-  // depois da contagem acima, que é a única que olha ORG_REDACT.
+  // Minimização (migration 9768), com a rota e o worker reais. Rodam depois da
+  // contagem acima, que é a única que olha ORG_REDACT.
   const titularMinimo = (id: number) => ({
     id,
     email: `titular.${id}@exemplo.test`,
     phone: "+55 (11) 98888-7777",
     identification: "123.456.789-09",
   });
+  type Titular = ReturnType<typeof titularMinimo>;
   async function lerPedido(pedidoId: string) {
-    const { rows } = await pool.query<{ status: string; request_payload: Record<string, unknown> }>(
-      "select status, request_payload from public.lgpd_requests where organization_id = $1 and id = $2",
+    const { rows } = await pool.query<{
+      status: string;
+      request_payload: Record<string, unknown>;
+      result: Record<string, unknown> | null;
+    }>(
+      "select status, request_payload, result from public.lgpd_requests where organization_id = $1 and id = $2",
       [ORG_REDACT, pedidoId],
     );
     return rows[0]!;
   }
   const rodarWorker = (pedidoId: string) =>
     processLgpdRedact({
-      id: `ev-${pedidoId}-${Date.now()}`,
+      id: randomUUID(),
       organization_id: ORG_REDACT,
       event_type: "lgpd.redact_received",
       entity_kind: "lgpd_request",
@@ -242,59 +247,77 @@ describe("webhooks LGPD da Nuvemshop — a reentrega não duplica o pedido", () 
       consumed_by: [],
       attempts: 0,
     } as unknown as EventRow);
-  async function pedidoSemContato(titular: ReturnType<typeof titularMinimo>): Promise<string> {
-    const res = await entregar("customer-redact", postCustomerRedact, {
-      store_id: STORE_REDACT,
-      event_id: `minimizacao-9768-${titular.id}`,
-      customer: titular,
-      orders_to_redact: [9001],
-    });
-    expect(res.status).toBe(200);
-    const pedidoId = res.body.data?.request_id as string;
-    // Sem contato no CRM: o documento nunca entra; e-mail e telefone ficam.
-    const criado = await lerPedido(pedidoId);
-    expect(criado.request_payload.customer).toEqual({ id: titular.id, email: titular.email, phone: titular.phone });
-    expect(JSON.stringify(criado.request_payload)).not.toContain(titular.identification);
-    return pedidoId;
+  /** Pedido gravado ANTES deste PR: o objeto do cliente inteiro, ainda aberto. */
+  async function pedidoAntigo(titular: Titular): Promise<string> {
+    const id = randomUUID();
+    await pool.query(
+      `insert into public.lgpd_requests
+         (id, organization_id, request_type, source, external_customer_id, status, received_at, due_at,
+          request_payload, scope)
+       values ($1, $2, 'redact', 'nuvemshop', $3, 'received', now(), now() + interval '15 days', $4::jsonb, 'contact')`,
+      [id, ORG_REDACT, String(titular.id), JSON.stringify({ customer: titular, store_id: STORE_REDACT, orders_to_redact: [9001] })],
+    );
+    return id;
   }
-  async function contatoDaLoja(idNaLoja: number): Promise<string> {
+  async function contatoDaLoja(idNaLoja: number, anonimizado = false): Promise<string> {
     const { rows } = await pool.query<{ id: string }>(
-      `insert into public.contacts (organization_id, name, display_name, source, source_metadata)
-       values ($1, 'Titular', 'Titular', 'nuvemshop', jsonb_build_object('nuvemshop_customer_id', $2::text))
+      `insert into public.contacts (organization_id, name, display_name, source, source_metadata, is_anonymized, anonymized_at)
+       values ($1, 'Titular', 'Titular', 'nuvemshop', jsonb_build_object('nuvemshop_customer_id', $2::text),
+               $3, case when $3 then now() end)
        returning id`,
-      [ORG_REDACT, String(idNaLoja)],
+      [ORG_REDACT, String(idNaLoja), anonimizado],
     );
     return rows[0]!.id;
   }
-  const semContatoDoTitular = (payload: Record<string, unknown>, titular: ReturnType<typeof titularMinimo>) => {
+  const soOId = (payload: Record<string, unknown>, titular: Titular) => {
     expect(payload.customer).toEqual({ id: titular.id });
-    expect(payload.orders_to_redact).toEqual([9001]);
     const texto = JSON.stringify(payload);
     for (const dado of [titular.email, "98888", titular.identification]) expect(texto).not.toContain(dado);
   };
 
-  it("customer/redact sem contato achado: e-mail e telefone ficam enquanto o pedido está aberto e saem quando ele conclui", async () => {
+  it("customer/redact pela rota, sem contato no CRM: o pedido nasce só com o id do titular", async () => {
     const titular = titularMinimo(7009);
-    const pedidoId = await pedidoSemContato(titular);
-
-    // Ainda sem contato: `pending_review`, e os identificadores seguem lá.
-    await rodarWorker(pedidoId);
-    const emRevisao = await lerPedido(pedidoId);
-    expect(emRevisao.status).toBe("pending_review");
-    expect(emRevisao.request_payload.customer).toEqual({ id: titular.id, email: titular.email, phone: titular.phone });
-
-    // O contato da loja aparece (a busca é a de sempre, pelo id na loja): o
-    // worker conclui e o pedido fica só com o id.
-    await contatoDaLoja(titular.id);
-    await rodarWorker(pedidoId);
-    const concluido = await lerPedido(pedidoId);
-    expect(concluido.status).toBe("completed");
-    semContatoDoTitular(concluido.request_payload, titular);
+    const res = await entregar("customer-redact", postCustomerRedact, {
+      store_id: STORE_REDACT,
+      event_id: "minimizacao-9768",
+      customer: titular,
+      orders_to_redact: [9001],
+    });
+    expect(res.status).toBe(200);
+    const criado = await lerPedido(res.body.data?.request_id as string);
+    soOId(criado.request_payload, titular);
+    expect(criado.request_payload.orders_to_redact).toEqual([9001]);
   });
 
-  it("customer/redact cuja cascata lança até esgotar as tentativas: ao virar `failed`, o pedido fica só com o id", async () => {
+  it("pedido antigo concluído pelo worker: o update que fecha deixa só o id", async () => {
     const titular = titularMinimo(7010);
-    const pedidoId = await pedidoSemContato(titular);
+    const pedidoId = await pedidoAntigo(titular);
+    await contatoDaLoja(titular.id);
+
+    await rodarWorker(pedidoId);
+
+    const concluido = await lerPedido(pedidoId);
+    expect(concluido.status).toBe("completed");
+    soOId(concluido.request_payload, titular);
+    expect(concluido.request_payload.orders_to_redact).toEqual([9001]);
+  });
+
+  it("pedido antigo de contato já anonimizado (alreadyAnonymized): conclui e deixa só o id", async () => {
+    const titular = titularMinimo(7011);
+    const pedidoId = await pedidoAntigo(titular);
+    await contatoDaLoja(titular.id, true);
+
+    expect((await rodarWorker(pedidoId)).detail).toBe("already_anonymized");
+
+    const concluido = await lerPedido(pedidoId);
+    expect(concluido.status).toBe("completed");
+    expect(concluido.result).toMatchObject({ already_anonymized: true });
+    soOId(concluido.request_payload, titular);
+  });
+
+  it("pedido antigo cuja cascata lança até esgotar as tentativas: ao virar `failed`, fica só o id", async () => {
+    const titular = titularMinimo(7012);
+    const pedidoId = await pedidoAntigo(titular);
     const contato = await contatoDaLoja(titular.id);
     await pool.query(`
       create or replace function public.fn_falha_9768() returns trigger language plpgsql as $$
@@ -304,18 +327,16 @@ describe("webhooks LGPD da Nuvemshop — a reentrega não duplica o pedido", () 
        for each row when (old.id = '${contato}'::uuid) execute function public.fn_falha_9768()`,
     );
     try {
-      // Tentativas 1 e 2: voltam a `received`, e e-mail e telefone seguem lá.
+      // Tentativas 1 e 2: voltam a `received` (o payload não é tocado).
       for (const tentativa of [1, 2]) {
-        expect((await rodarWorker(pedidoId)).detail).toBe("redact_failed_will_retry");
-        const aberto = await lerPedido(pedidoId);
-        expect([tentativa, aberto.status]).toEqual([tentativa, "received"]);
-        expect(aberto.request_payload.customer).toEqual({ id: titular.id, email: titular.email, phone: titular.phone });
+        expect([tentativa, (await rodarWorker(pedidoId)).detail]).toEqual([tentativa, "redact_failed_will_retry"]);
+        expect((await lerPedido(pedidoId)).status).toBe("received");
       }
       // Tentativa 3: `failed`, terminal.
       expect((await rodarWorker(pedidoId)).detail).toBe("redact_failed_terminal");
       const falhou = await lerPedido(pedidoId);
       expect(falhou.status).toBe("failed");
-      semContatoDoTitular(falhou.request_payload, titular);
+      soOId(falhou.request_payload, titular);
     } finally {
       await pool.query("drop trigger if exists trg_falha_9768 on public.contacts");
       await pool.query("drop function if exists public.fn_falha_9768()");

@@ -369,31 +369,26 @@ describe("minimização: o pedido de exclusão não guarda o contato do titular"
   const payloadGravado = () =>
     (h.criarPedido.mock.calls[0]![0] as { payload: Record<string, unknown> }).payload;
 
-  it("⭐ contato achado na criação: guarda só o id, sem e-mail, telefone nem documento", async () => {
-    h.acharContato.mockResolvedValue({ id: "contato-1" });
+  it.each([
+    ["achado", { id: "contato-1" }],
+    ["não achado", null],
+  ])("⭐ contato %s: o payload guarda só o id, nunca e-mail, telefone nem documento", async (_caso, contato) => {
+    h.acharContato.mockResolvedValue(contato);
 
     expect((await pedido(corpoCompleto(TITULAR))).status).toBe(200);
 
     expect(h.acharContato).toHaveBeenCalledWith(ORG, "456", TITULAR.email);
-    expect(h.criarPedido.mock.calls[0]![0]).toMatchObject({ contactId: "contato-1" });
+    expect(h.criarPedido.mock.calls[0]![0]).toMatchObject({ contactId: contato?.id ?? null });
     expect(payloadGravado().customer).toEqual({ id: 456 });
     const texto = JSON.stringify(payloadGravado());
     for (const dado of [TITULAR.email, "98888", TITULAR.identification]) expect(texto).not.toContain(dado);
   });
 
-  it("⭐ contato NÃO achado: guarda id, e-mail e telefone enquanto o pedido está aberto, e nunca o documento", async () => {
-    expect((await pedido(corpoCompleto(TITULAR))).status).toBe(200);
-
-    expect(h.criarPedido.mock.calls[0]![0]).toMatchObject({ contactId: null });
-    expect(payloadGravado().customer).toEqual({ id: 456, email: TITULAR.email, phone: TITULAR.phone });
-    expect(JSON.stringify(payloadGravado())).not.toContain(TITULAR.identification);
-  });
-
-  it("sem id na loja: a busca não muda (só por id), e e-mail e telefone ficam sem o documento", async () => {
+  it("sem id na loja: a busca não muda (só por id) e o customer fica nulo", async () => {
     await pedido(corpoCompleto({ email: TITULAR.email, phone: TITULAR.phone, identification: TITULAR.identification }));
 
     expect(h.acharContato).not.toHaveBeenCalled();
     expect(h.criarPedido.mock.calls[0]![0]).toMatchObject({ contactId: null, externalCustomerId: null });
-    expect(payloadGravado().customer).toEqual({ email: TITULAR.email, phone: TITULAR.phone });
+    expect(payloadGravado().customer).toBeNull();
   });
 });
