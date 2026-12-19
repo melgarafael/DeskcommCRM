@@ -934,7 +934,7 @@ caminhos que já existiam.
 pixel clicado. A tela passaria a oferecer instantes que a disponibilidade
 publicada não tem — 422 `agenda_disponibilidade_invalida` na cara de quem
 clicou, e a agenda discordando do agente sobre o que está livre. A defesa é de
-construção: a grade **pergunta** a `GET /api/v1/agenda/horarios-livres` (a mesma
+construção: na agenda local, a grade **pergunta** a `GET /api/v1/agenda/horarios-livres` (a mesma
 rota do painel e do agente) e um bloco só é clicável quando existe horário
 publicado ali. Ela não tem de onde tirar um instante que a regra não deu.
 
@@ -946,6 +946,7 @@ publicado ali. Ela não tem de onde tirar um instante que a regra não deu.
 | J15.4 | Arrastar para fora da disponibilidade é recusado com o motivo, **nenhum PATCH sai**, e o card volta ao lugar (medido por `boundingBox`) | **PASS** — mesma spec. Evidência: `evidence/calendario/grade-arraste-recusado.png` |
 | J15.5 | Geometria por ferramenta: o topo do card remarcado contra o topo da faixa daquela hora, tolerância de 2px | **PASS** — mesma spec |
 | J15.6 | Remarcar pelo **teclado** (`Alt+↑/↓` salta de vaga em vaga, `Enter` confirma, `Esc` desfaz) pelo mesmo mecanismo do arraste | **PASS** — `tests/unit/agenda-grade-aceita-clique.test.tsx` (jsdom — o arraste por ponteiro precisa de geometria real e fica no Playwright) |
+| J15.7 [P0] | Com Feegow como agenda principal, a grade indica onde consultar horários sem chamar a rota local. Gestão recebe o link, atendimento recebe orientação. Ao voltar para a agenda local, a consulta é retomada | **PASS** em Playwright com baseline fresco e clínica fictícia. Evidências: [antes](../../evidence/agenda-grade-externa/antes.png), [gerente](../../evidence/agenda-grade-externa/gerente.png), [atendente](../../evidence/agenda-grade-externa/atendente.png) e [volta à agenda local](../../evidence/agenda-grade-externa/agenda-local.png) |
 
 **As asserções foram provadas vermelhas antes**, e não só escritas depois:
 
@@ -1854,7 +1855,7 @@ Contexto: ADR-0006, fase F1 ("Instala e avisa"). O app do atendente no celular �
 a PWA do mesmo Next: manifest com `id`, cores e ícone `maskable`; ícone e título
 do iPhone; um service worker escrito à mão que mostra TODO push e responde uma
 página neutra quando a navegação cai sem rede; e a tela **Configurações › Sua
-conta › App no celular** (`app/app/settings/aplicativo/`), que guia a instalação
+conta › Instalar o aplicativo** (`app/app/settings/aplicativo/`), que guia a instalação
 por aparelho. Por que P0: é a primeira coisa que o atendente faz no celular, e a
 decisão (c) do dono manda a tela dizer a verdade em `http://IP` em vez de
 oferecer botão que não funciona.

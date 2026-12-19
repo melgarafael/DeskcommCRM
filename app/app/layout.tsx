@@ -41,6 +41,7 @@ import { ConexaoCaidaBanner } from "@/components/app/ConexaoCaidaBanner";
 import { AtualizacaoAgendadaBanner } from "@/components/app/AtualizacaoAgendadaBanner";
 import { AtualizacaoAgendadaModal } from "@/components/app/AtualizacaoAgendadaModal";
 import { SaldoDaIaBanner } from "@/components/app/SaldoDaIaBanner";
+import { FaixaDeVersaoNova } from "@/components/app/FaixaDeVersaoNova";
 import { FaixaDaCobranca } from "@/components/cobranca/FaixaDaCobranca";
 import { FaixasDeCima } from "@/components/shell/FaixasDeCima";
 import { faixaDaCobranca, type FaixaDaCobranca as Faixa } from "@/lib/cobranca/faixa";
@@ -450,6 +451,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <SaldoDaIaBanner />
           <AtualizacaoAgendadaBanner />
           {faixa !== null && <FaixaDaCobranca faixa={faixa} fuso={orgFuso} />}
+          {/* Sempre a ÚLTIMA: não disputa o topo com os avisos de cobrança e de conexão. */}
+          <FaixaDeVersaoNova versaoCarregada={process.env.APP_VERSION ?? ""} />
         </FaixasDeCima>
         {/* Sempre montado: quem tem o cadastro obrigatório de MFA por fazer não
             recebe o modal (a faixa já avisa), e o modal TRAVA essa decisão no

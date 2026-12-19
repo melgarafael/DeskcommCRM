@@ -1986,6 +1986,7 @@ export type Database = {
           credential_id: string | null;
           id: string;
           is_enabled: boolean;
+          languages: string[] | null;
           model_id: string;
           organization_id: string;
           provider: string;
@@ -1999,6 +2000,7 @@ export type Database = {
           credential_id?: string | null;
           id?: string;
           is_enabled?: boolean;
+          languages?: string[] | null;
           model_id: string;
           organization_id: string;
           provider: string;
@@ -2011,6 +2013,7 @@ export type Database = {
           credential_id?: string | null;
           id?: string;
           is_enabled?: boolean;
+          languages?: string[] | null;
           model_id?: string;
           organization_id?: string;
           provider?: string;
@@ -11099,6 +11102,7 @@ export type Database = {
         Row: {
           created_at: string;
           id: string;
+          marca_email: string | null;
           marca_lid: string | null;
           marca_telefone: string | null;
           organization_id: string;
@@ -11108,6 +11112,7 @@ export type Database = {
         Insert: {
           created_at?: string;
           id?: string;
+          marca_email?: string | null;
           marca_lid?: string | null;
           marca_telefone?: string | null;
           organization_id: string;
@@ -11116,6 +11121,7 @@ export type Database = {
         Update: {
           created_at?: string;
           id?: string;
+          marca_email?: string | null;
           marca_lid?: string | null;
           marca_telefone?: string | null;
           organization_id?: string;
@@ -16026,6 +16032,10 @@ export type Database = {
         Args: { p_importacao: string; p_limite: number; p_org: string };
         Returns: number;
       };
+      fn_esvaziar_conteudo_de_eventos_processados: {
+        Args: { p_limite?: number; p_retencao_dias?: number };
+        Returns: number;
+      };
       fn_historico_analise_candidatos: {
         Args: { p_importacao: string; p_org: string };
         Returns: {
@@ -16040,6 +16050,27 @@ export type Database = {
       fn_historico_analise_motivo_para_pular: {
         Args: { p_contato: string; p_importacao: string; p_org: string };
         Returns: string;
+      };
+      fn_lgpd_criar_contato_fora_da_marca: {
+        Args: {
+          p_email: string | null;
+          p_nome: string | null;
+          p_org: string;
+          p_referencia: string | null;
+          p_source: string;
+          p_source_metadata: Json;
+          p_telefone: string | null;
+        };
+        Returns: string | null;
+      };
+      fn_lgpd_titular_apagado_desde: {
+        Args: {
+          p_email: string | null;
+          p_org: string;
+          p_referencia: string | null;
+          p_telefone: string | null;
+        };
+        Returns: boolean;
       };
       fn_microsoft_appointment_apply: {
         Args: {
@@ -17735,6 +17766,19 @@ export type Database = {
       };
       fn_wake_channel_routing: { Args: { p_channel?: string; p_org: string }; Returns: undefined };
       midpoint: { Args: { p_next: number; p_prev: number }; Returns: number };
+      fn_yampi_gravar_pedido: {
+        Args: {
+          p_contato: string | null;
+          p_email: string | null;
+          p_external_id: string;
+          p_operacional: Json;
+          p_org: string;
+          p_pessoal: Json | null;
+          p_referencia: string | null;
+          p_telefone: string | null;
+        };
+        Returns: Json;
+      };
       retrieve_top_k_chunks: {
         Args: {
           p_embedding: string;

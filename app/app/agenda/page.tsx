@@ -1,8 +1,7 @@
 import { tituloDaAgenda } from "@/lib/agenda/apresentacao";
-import { traduzir } from "@/lib/i18n/dicionario";
-import Link from "next/link";
 import { redirect } from "next/navigation";
-import { agendaAuthority, FEEGOW_AGENDA_PATH } from "@/lib/amigo/agenda";
+import { agendaAuthority } from "@/lib/amigo/agenda";
+import { OrientacaoDaAgendaExterna } from "@/components/agenda/OrientacaoDaAgendaExterna";
 import { headers } from "next/headers";
 
 import {
@@ -102,6 +101,8 @@ export default async function AgendaPage() {
   // mostrando os espelhos (e remarcar/cancelar por ela vai ao Amigo), mas marcar
   // de novo é pela tela do Amigo, com paciente, unidade e médico escolhidos.
   const provedorDaAgenda = (await agendaAuthority(supabase, activeOrg.orgId)).provider;
+  const agendaExterna = provedorDaAgenda === "local" ? null : provedorDaAgenda;
+  const podeAbrirFeegow = ROLE_RANK[activeOrg.role] >= ROLE_RANK.manager;
 
   /**
    * O RELÓGIO É DA ORGANIZAÇÃO — decisão do dono do produto (2026-09-20, #1350):
@@ -343,24 +344,9 @@ export default async function AgendaPage() {
 
   return (
     <>
-    {provedorDaAgenda === "feegow" && (
+    {agendaExterna && (
       <p className="px-6 pt-4 text-sm text-muted-foreground">
-        {traduzir("Novas consultas são feitas no Feegow.", user.idioma)}{" "}
-        {ROLE_RANK[activeOrg.role] >= ROLE_RANK.manager ? (
-          <Link href={FEEGOW_AGENDA_PATH} className="underline">
-            {traduzir("Abrir agenda Feegow", user.idioma)}
-          </Link>
-        ) : (
-          traduzir("Consulte a equipe responsável pela agenda da clínica.", user.idioma)
-        )}
-      </p>
-    )}
-    {provedorDaAgenda === "amigo" && (
-      <p className="px-6 pt-4 text-sm text-muted-foreground">
-        {traduzir("A agenda desta clínica está no Amigo: as consultas daqui espelham as de lá.", user.idioma)}{" "}
-        <Link href="/app/integrations/amigo?aba=agenda" className="underline">
-          {traduzir("Marcar uma consulta no Amigo", user.idioma)}
-        </Link>
+        <OrientacaoDaAgendaExterna agenda={agendaExterna} podeAbrirFeegow={podeAbrirFeegow} noTopo />
       </p>
     )}
     <AgendaClient
@@ -411,7 +397,9 @@ export default async function AgendaPage() {
       // O piso da rota de marcar é `agent`; `viewer` — e o acompanhamento só de
       // leitura, que `resolveActiveOrg` resolve como `viewer` — levaria 403. A
       // tela esconder é cortesia: quem decide segue sendo a rota.
-      podeMarcar={provedorDaAgenda === "local" && ROLE_RANK[activeOrg.role] >= ROLE_RANK.agent}
+      agendaExterna={agendaExterna}
+      podeAbrirFeegow={podeAbrirFeegow}
+      podeMarcar={!agendaExterna && ROLE_RANK[activeOrg.role] >= ROLE_RANK.agent}
       tiposIniciais={(tipos ?? []).map((t) => ({
         id: t.id,
         nome: t.name,

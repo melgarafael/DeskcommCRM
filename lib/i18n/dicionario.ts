@@ -1438,6 +1438,18 @@ export const DICIONARIO: Traducoes = {
     {
       es: "Activado, el valor de este campo puede llegar al asistente de IA: en el seguimiento escrito por IA y en la lectura que el agente hace del negocio. Desactivado, el valor queda solo en la tarjeta. Desactivado por defecto.",
     },
+  // ─── CAMPO DO CARD QUE A IA PREENCHE (issue #5317) ───
+  "A IA preenche este campo": { es: "La IA rellena este campo" },
+  "Quando e como preencher": { es: "Cuándo y cómo rellenar" },
+  "Ex.: quando o cliente disser o bairro da obra": { es: "Ej.: cuando el cliente diga el barrio de la obra" },
+  "Ligado, o assistente recebe a instrução de gravar neste campo o que o cliente contar na conversa. Ele vê a chave, o tipo, as opções e o valor atual — inclusive quando o campo está vazio — e é orientado a não sobrescrever o que uma pessoa da equipe escreveu; essa regra é instrução ao modelo, não uma trava no banco. Desligado por padrão.":
+    {
+      es: "Activado, el asistente recibe la instrucción de guardar en este campo lo que el cliente cuente en la conversación. Ve la clave, el tipo, las opciones y el valor actual —incluso cuando el campo está vacío— y recibe la orientación de no sobrescribir lo que haya escrito una persona del equipo; esa regla es una instrucción al modelo, no una traba en la base. Desactivado por defecto.",
+    },
+  "Só tem efeito quando a versão publicada do agente já traz a ferramenta crm_update_lead; esta opção não acrescenta ferramenta ao agente.":
+    {
+      es: "Solo tiene efecto cuando la versión publicada del agente ya incluye la herramienta crm_update_lead; esta opción no agrega herramientas al agente.",
+    },
   "Este funil exige alguns dados antes de mover o negócio. Preencha o que falta para continuar.": {
     es: "Este embudo exige algunos datos antes de mover el negocio. Completa lo que falta para continuar.",
   },
@@ -6590,8 +6602,41 @@ export const DICIONARIO: Traducoes = {
   "Transforma o áudio que o cliente mandou em texto que o agente lê.": {
     es: "Transforma el audio que envió el cliente en texto que el agente lee.",
   },
-  "Este ponto não tem modelo escolhido no painel: quem ouve o áudio é a escada de transcrição, e ela decide a cada nota de voz. Primeiro o serviço desta instalação (TRANSCRIPTION_API_KEY); na falta dele, a chave OpenAI com o modelo de transcrição de sempre (whisper-1, ou o que TRANSCRIPTION_MODEL trouxer); se a conversa da organização for OpenRouter, a própria OpenRouter transcreve com a mesma chave; e quando não há chave OpenAI nenhuma, o modelo de conversa da organização — desde que ele declare a capacidade de áudio, que é como uma organização só com Gemini transcreve. Sem nenhum dos quatro, o áudio não vira texto, e o motivo aparece aqui. Por isso fixar um provedor aqui apagaria os degraus seguintes. A única escolha é usar o ElevenLabs (Scribe) antes de todos eles, com a chave do ElevenLabs da organização; sem essa chave, vale a ordem acima.": {
-    es: "Este punto no tiene un modelo elegido en el panel: quien escucha el audio es la escalera de transcripción, y decide en cada nota de voz. Primero el servicio de esta instalación (TRANSCRIPTION_API_KEY); si no, la clave de OpenAI con el modelo de transcripción de siempre (whisper-1, o lo que traiga TRANSCRIPTION_MODEL); si la conversación de la organización es OpenRouter, la propia OpenRouter transcribe con la misma clave; y cuando no hay ninguna clave de OpenAI, el modelo de conversación de la organización — siempre que declare la capacidad de audio, que es como una organización solo con Gemini transcribe. Sin ninguno de los cuatro, el audio no se convierte en texto, y el motivo aparece aquí. Por eso fijar un proveedor aquí borraría los escalones siguientes. La única elección es usar ElevenLabs (Scribe) antes que todos ellos, con la clave de ElevenLabs de la organización; sin esa clave, vale el orden anterior.",
+    "Quem ouve o áudio é a escada de transcrição, e ela decide a cada nota de voz — não há um modelo único a fixar aqui. Primeiro o serviço desta instalação (TRANSCRIPTION_API_KEY); na falta dele, a chave OpenAI com o modelo de transcrição de sempre (whisper-1, ou o que TRANSCRIPTION_MODEL trouxer); se a conversa da organização for OpenRouter, a própria OpenRouter transcreve com a mesma chave; e quando não há chave OpenAI nenhuma, o modelo de conversa da organização — desde que ele declare a capacidade de áudio, que é como uma organização só com Gemini transcreve. Sem nenhum dos quatro, o áudio não vira texto, e o motivo aparece aqui. Por isso fixar um provedor aqui apagaria os degraus seguintes. O painel deixa escolher dois serviços antes de todos eles: o ElevenLabs (Scribe), com a chave do ElevenLabs da organização, e um serviço compatível com OpenAI com endereço, modelo, chave e idioma da própria organização, que passa a vencer o serviço desta instalação. Sem essas chaves, vale a ordem acima.": {
+    es: "Quien escucha el audio es la escalera de transcripción, y decide en cada nota de voz — no hay un modelo único que fijar aquí. Primero el servicio de esta instalación (TRANSCRIPTION_API_KEY); si no, la clave de OpenAI con el modelo de transcripción de siempre (whisper-1, o lo que traiga TRANSCRIPTION_MODEL); si la conversación de la organización es OpenRouter, la propia OpenRouter transcribe con la misma clave; y cuando no hay ninguna clave de OpenAI, el modelo de conversación de la organización — siempre que declare la capacidad de audio, que es como una organización solo con Gemini transcribe. Sin ninguno de los cuatro, el audio no se convierte en texto, y el motivo aparece aquí. Por eso fijar un proveedor aquí borraría los escalones siguientes. El panel deja elegir dos servicios antes que todos ellos: ElevenLabs (Scribe), con la clave de ElevenLabs de la organización, y un servicio compatible con OpenAI con dirección, modelo, clave e idioma de la propia organización, que pasa a vencer el servicio de esta instalación. Sin esas claves, vale el orden anterior.",
+  },
+  "a organização escolheu o serviço compatível com OpenAI deste ponto, e ele ouve os áudios com o endereço, o modelo e a chave dela": {
+    es: "la organización eligió el servicio compatible con OpenAI de este punto, y él escucha los audios con la dirección, el modelo y la clave de ella",
+  },
+  "a organização escolheu um serviço compatível com OpenAI para ouvir os áudios, mas o endereço (base URL) do serviço não está preenchido — a escolha não foi usada e a escada seguiu": {
+    es: "la organización eligió un servicio compatible con OpenAI para escuchar los audios, pero la dirección (base URL) del servicio no está rellenada — la elección no se usó y la escalera siguió",
+  },
+  "a organização escolheu um serviço compatível com OpenAI para ouvir os áudios, mas o modelo do serviço não está preenchido — a escolha não foi usada e a escada seguiu": {
+    es: "la organización eligió un servicio compatible con OpenAI para escuchar los audios, pero el modelo del servicio no está rellenado — la elección no se usó y la escalera siguió",
+  },
+  "Serviço compatível com OpenAI": {
+    es: "Servicio compatible con OpenAI",
+  },
+  "Endereço do serviço (base URL)": {
+    es: "Dirección del servicio (base URL)",
+  },
+  "O endereço que fala a API de transcrição da OpenAI — o gateway da sua empresa, um LiteLLM, um Whisper próprio. A chave sai da credencial escolhida acima.": {
+    es: "La dirección que habla la API de transcripción de OpenAI — la puerta de enlace de tu empresa, un LiteLLM, un Whisper propio. La clave sale de la credencial elegida arriba.",
+  },
+  "Modelo do serviço": {
+    es: "Modelo del servicio",
+  },
+  "Idioma do áudio (opcional)": {
+    es: "Idioma del audio (opcional)",
+  },
+  "Os idiomas que chegam nos áudios desta organização, como pt ou es, pt. Em branco, o serviço detecta sozinho — o idioma desta instalação não vale para cá.": {
+    es: "Los idiomas que llegan en los audios de esta organización, como pt o es, pt. En blanco, el servicio detecta solo — el idioma de esta instalación no vale aquí.",
+  },
+  "Informe o endereço do serviço para salvar esta escolha.": {
+    es: "Informa la dirección del servicio para guardar esta elección.",
+  },
+  "o serviço compatível com OpenAI precisa do endereço (base URL) para onde o áudio vai — sem ele a escolha não pode ser cumprida e o áudio continua no serviço desta instalação": {
+    es: "el servicio compatible con OpenAI necesita la dirección (base URL) a la que va el audio — sin ella la elección no se puede cumplir y el audio sigue en el servicio de esta instalación",
   },
   "o serviço de transcrição configurado nesta instalação (TRANSCRIPTION_API_KEY) é o que ouve os áudios": {
     es: "el servicio de transcripción configurado en esta instalación (TRANSCRIPTION_API_KEY) es el que escucha los audios",
@@ -13894,6 +13939,7 @@ export const DICIONARIO: Traducoes = {
   "O lembrete não pode sair mais de 7 dias (10080 minutos) antes.": { es: "El recordatorio no puede salir con más de 7 días (10080 minutos) de anticipación." },
   "Ação contém": { es: "La acción contiene" },
   "Ator": { es: "Actor" },
+  "Ator (ID do usuário)": { es: "Actor (ID de usuario)" },
   "Metadados": { es: "Metadatos" },
   "ID da requisição": { es: "ID de la solicitud" },
   "Nenhum log no período.": { es: "Ningún registro en el período." },
@@ -20817,6 +20863,11 @@ export const DICIONARIO: Traducoes = {
   "Margem bruta": {"es": "Margen bruto"},
   "Nenhum item tem custo cadastrado no catálogo.": {"es": "Ningún ítem tiene costo registrado en el catálogo."},
   "Calculada só sobre {n} de {total} itens: os outros não têm custo cadastrado.": {"es": "Calculado solo sobre {n} de {total} ítems: los demás no tienen costo registrado."},
+  "Calculada só sobre {n} de {total} itens. Fora da conta: {motivos}.": {"es": "Calculado solo sobre {n} de {total} ítems. Fuera del cálculo: {motivos}."},
+  "Nenhum item entra na conta: {motivos}.": {"es": "Ningún ítem entra en el cálculo: {motivos}."},
+  "{n} sem custo cadastrado": {"es": "{n} sin costo registrado"},
+  "{n} com preço a definir": {"es": "{n} con precio a definir"},
+  "{n} em outra moeda": {"es": "{n} en otra moneda"},
   "Sem receita depois dos descontos: não há percentual.": {"es": "Sin ingreso después de los descuentos: no hay porcentaje."},
   "Receita {receita} − custo {custo}, pelo custo atual do catálogo.": {"es": "Ingreso {receita} − costo {custo}, según el costo actual del catálogo."},
   "Só a sua equipe vê. Não vai para o cliente.": {"es": "Solo tu equipo lo ve. No se envía al cliente."},
@@ -23106,8 +23157,6 @@ export const DICIONARIO: Traducoes = {
     es: "El navegador rechazó crear la inscripción de Push de este dispositivo, así que los avisos no van a llegar: el interruptor volvió a quedar desactivado.",
   },
   // ─── app no celular (ADR-0006, F1; app/app/settings/aplicativo/_client.tsx) ───
-  "App no celular": { es: "App en el celular" },
-  "Instale o sistema na tela de início do celular e receba os avisos.": { es: "Instala el sistema en la pantalla de inicio del celular y recibe los avisos." },
   "Receber no celular: instalar o app": { es: "Recibir en el celular: instalar la app" },
   "Ligar os avisos em Notificações": { es: "Activar los avisos en Notificaciones" },
   "Esta instalação não tem app no celular.": { es: "Esta instalación no tiene app en el celular." },
@@ -23130,7 +23179,6 @@ export const DICIONARIO: Traducoes = {
   "Depois, abra pelo ícone novo e ligue os avisos em Notificações.": { es: "Después, abre desde el ícono nuevo y activa los avisos en Notificaciones." },
   "Não achou a opção? Se o link foi aberto por outro aplicativo (como o WhatsApp), toque em Abrir no Safari e repita.": { es: "¿No encontraste la opción? Si el enlace se abrió desde otra aplicación (como WhatsApp), toca Abrir en Safari y repite." },
   "Não achou a opção? Se o link foi aberto por outro aplicativo (como o WhatsApp), toque no menu (⋮), escolha Abrir no Chrome e repita.": { es: "¿No encontraste la opción? Si el enlace se abrió desde otra aplicación (como WhatsApp), toca el menú (⋮), elige Abrir en Chrome y repite." },
-  "Abra este endereço no celular. No computador, Chrome e Edge instalam pelo ícone na barra de endereço.": { es: "Abre esta dirección en el celular. En la computadora, Chrome y Edge instalan desde el ícono en la barra de direcciones." },
   // Prospecção: estratégia, problemas e motivo do score na tela (#2711).
   "o site responde com erro ({codigo})": { es: "el sitio responde con error ({codigo})" },
   "feito em construtor pronto ({nome}) — mesma cara de milhares de outros": { es: "hecho con un constructor de sitios ({nome}) — la misma cara que miles de otros" },
@@ -23778,6 +23826,9 @@ export const DICIONARIO: Traducoes = {
   "Depois do esquema, escreva // e o endereço.": { es: "Después del esquema, escribe // y la dirección." },
   "O domínio tem de ser fixo: use marcadores só depois da primeira /.": {
     es: "El dominio tiene que ser fijo: usa marcadores solo después de la primera /.",
+  },
+  "Informe um domínio completo, com ponto (ex.: pedidos.empresa.com).": {
+    es: "Indica un dominio completo, con punto (p. ej.: pedidos.empresa.com).",
   },
   "O limite é de seis atalhos por funil.": { es: "El límite es de seis accesos por embudo." },
   // O motivo do botão que NÃO abre (#3487): o atalho existe, o dado é que falta.
@@ -25072,6 +25123,13 @@ export const DICIONARIO: Traducoes = {
   "é o destinatário responsável por este atendimento.": { es: "es el destinatario responsable de esta atención." },
   "é o paciente correto e que": { es: "es el paciente correcto y que" },
   "Chegou": { es: "Llegó" },
+  "Consultar um contato cadastrado (opcional)": { es: "Consultar un contacto registrado (opcional)", en: "Look up a saved contact (optional)" },
+  "Ao selecionar, este teste pode ler os dados desse contato. Nenhuma mensagem é enviada. Nome e telefone de amostra não autorizam essa consulta.": { es: "Al seleccionarlo, esta prueba puede leer los datos de ese contacto. No se envía ningún mensaje. El nombre y teléfono de ejemplo no autorizan esta consulta.", en: "Once selected, this test can read that contact's data. No message is sent. The sample name and phone do not authorize this lookup." },
+  "Remover contato do teste": { es: "Quitar contacto de la prueba", en: "Remove contact from the test" },
+  "Digite pelo menos três caracteres para buscar": { es: "Escribe al menos tres caracteres para buscar", en: "Type at least three characters to search" },
+  "Buscando contatos…": { es: "Buscando contactos…", en: "Searching contacts…" },
+  "Não foi possível buscar os contatos. Tente novamente.": { es: "No se pudieron buscar los contactos. Inténtalo de nuevo.", en: "Could not search contacts. Try again." },
+  "Contato não disponível para este teste.": { es: "Contacto no disponible para esta prueba.", en: "Contact not available for this test." },
   // #4864 — tela inicial (Configurações › Empresa › Menu lateral, e a interface
   // do membro em Equipe). O nome da porta NÃO entra aqui: vem do catálogo e é
   // traduzido por `entradaDoCatalogo`, que já tem espanhol para toda porta.
@@ -25408,6 +25466,7 @@ export const DICIONARIO: Traducoes = {
   "Locais": { es: "Consultorios" },
   "Profissionais": { es: "Profesionales" },
   "Consultas particulares": { es: "Consultas privadas" },
+  "Procedimentos": { es: "Procedimientos" },
   "Convênios e planos": { es: "Aseguradoras y planes" },
   "Token da API do Feegow": { es: "Token de la API de Feegow" },
   "Limite geral da clínica para o Feegow": { es: "Permisos de la clínica para Feegow" },
@@ -25418,7 +25477,10 @@ export const DICIONARIO: Traducoes = {
   "Consultar aniversariantes (somente equipe)": { es: "Consultar cumpleaños (solo el equipo)" },
   "Selecione após testar a conexão": { es: "Selecciona tras probar la conexión" },
   "Unidade salva": { es: "Sede guardada" },
-  "Profissional autorizado para marcações automáticas": { es: "Profesional autorizado para citas automáticas" },
+  "Profissional que o agente pode consultar e marcar": { es: "Profesional que el agente puede consultar y agendar" },
+  "Com um profissional escolhido, os horários livres, os dias com vaga e as listas de profissionais que a IA consulta ficam restritos a ele. Sem escolha, ela consulta todos. A equipe continua vendo todos.": {
+    es: "Con un profesional elegido, los horarios libres, los días con cupo y las listas de profesionales que consulta la IA se limitan a él. Sin elección, consulta a todos. El equipo sigue viendo a todos.",
+  },
   "Selecione a unidade e teste a conexão": { es: "Selecciona la sede y prueba la conexión" },
   "Profissional configurado": { es: "Profesional configurado" },
   "Usar Feegow como agenda principal": { es: "Usar Feegow como agenda principal" },
@@ -25438,6 +25500,7 @@ export const DICIONARIO: Traducoes = {
   "Não foi possível buscar pacientes.": { es: "No se pudo buscar a los pacientes." },
   "ID no Feegow": { es: "ID en Feegow" },
   "Novas consultas são feitas no Feegow.": { es: "Las nuevas citas se programan en Feegow." },
+  "Os horários desta clínica ficam no Feegow.": { es: "Los horarios de esta clínica se consultan en Feegow." },
   "Abrir agenda Feegow": { es: "Abrir la agenda de Feegow" },
   "Consulte a equipe responsável pela agenda da clínica.": { es: "Consulta con el equipo responsable de la agenda de la clínica." },
   "Consultar locais de atendimento": { es: "Consultar consultorios" },
@@ -25746,6 +25809,58 @@ export const DICIONARIO: Traducoes = {
   "Não consegui salvar o material. Recarregue a página e confira antes de tentar de novo.": {
     es: "No pude guardar el material. Recarga la página y compruébalo antes de volver a intentarlo.",
   },
+  Yampi: { es: "Yampi" },
+  "Conector nativo de checkout Yampi (pedidos, PIX pendente, rastreio e carrinho abandonado).": {
+    es: "Conector nativo de checkout Yampi (pedidos, PIX pendiente, seguimiento y carrito abandonado).",
+  },
+  "Quando um pedido for criado no checkout": {
+    es: "Cuando se cree un pedido en el checkout",
+  },
+  "Quando um pedido for pago no checkout": {
+    es: "Cuando se pague un pedido en el checkout",
+  },
+  "Quando um pagamento for recusado no checkout": {
+    es: "Cuando se rechace un pago en el checkout",
+  },
+  "Quando o rastreio do pedido for atualizado": {
+    es: "Cuando se actualice el seguimiento del pedido",
+  },
+  "Quando um carrinho for abandonado no checkout": {
+    es: "Cuando se abandone un carrito en el checkout",
+  },
+  "Conector nativo para checkout Yampi: ingere pedidos, pagamentos, recusas e carrinhos abandonados em tempo real para recuperar PIX pendente e avisar etapa/rastreio no WhatsApp via": {
+    es: "Conector nativo para checkout Yampi: ingiere pedidos, pagos, rechazos y carritos abandonados en tiempo real para recuperar PIX pendiente y avisar etapa/seguimiento por WhatsApp mediante",
+  },
+  "Configuração do Webhook": { es: "Configuración del Webhook" },
+  "Assinatura validada com HMAC-SHA256 via cabeçalho": {
+    es: "Firma validada con HMAC-SHA256 mediante el encabezado",
+  },
+  "Somente administradores podem configurar integrações.": {
+    es: "Solo los administradores pueden configurar integraciones.",
+  },
+  "URL do Webhook na Yampi": { es: "URL del Webhook en Yampi" },
+  "Cole esta URL em": { es: "Pega esta URL en" },
+  "Yampi › Configurações › Webhooks": { es: "Yampi › Configuración › Webhooks" },
+  "e marque os eventos": { es: "y marca los eventos" },
+  "Alias da loja na Yampi (opcional)": { es: "Alias de la tienda en Yampi (opcional)" },
+  "ex.: minha-loja": { es: "ej.: mi-tienda" },
+  "Chave Secreta do Webhook": { es: "Clave Secreta del Webhook" },
+  "Digite para atualizar a chave secreta": { es: "Escribe para actualizar la clave secreta" },
+  "Cole a secret key gerada na Yampi": { es: "Pega la secret key generada en Yampi" },
+  "Atualizar chave": { es: "Actualizar clave" },
+  "Ativar conector Yampi": { es: "Activar conector Yampi" },
+  "Erro ao salvar integração Yampi:": { es: "Error al guardar la integración Yampi:" },
+  "Integração Yampi salva! Copie a URL do webhook abaixo.": {
+    es: "¡Integración Yampi guardada! Copia la URL del webhook abajo.",
+  },
+  "Erro ao desconectar Yampi:": { es: "Error al desconectar Yampi:" },
+  "Integração Yampi desconectada.": { es: "Integración Yampi desconectada." },
+  "URL do webhook copiada!": { es: "¡URL del webhook copiada!" },
+  "Não foi possível copiar a URL.": { es: "No fue posible copiar la URL." },
+  "Conector nativo Yampi": { es: "Conector nativo Yampi" },
+  "Recebe webhooks da Yampi (pedidos, PIX pendente, pagamento recusado, rastreio e carrinho abandonado) e dispara automações no CRM e WhatsApp.": {
+    es: "Recibe webhooks de Yampi (pedidos, PIX pendiente, pago rechazado, seguimiento y carrito abandonado) y dispara automatizaciones en el CRM y WhatsApp.",
+  },
 
   // #4916 — proxy de saída por número e padrão por empresa.
   "Proxy salvo. Vale na próxima reconexão deste número.": { es: "Proxy guardado. Se aplica en la próxima reconexión de este número." },
@@ -25968,6 +26083,11 @@ export const DICIONARIO: Traducoes = {
   "O agente só responde dentro da janela de resposta do número. Ela herda a janela de disparo (7h às 22h); para atender à noite ou no fim de semana, ajuste Conexões → Janela de resposta (horário local) para 0 e 24.": {
     es: "El agente solo responde dentro de la ventana de respuesta del número. Esta hereda la ventana de envío (7h a 22h); para atender de noche o el fin de semana, ajusta Conexiones → Ventana de respuesta (horario local) a 0 y 24.",
   },
+  "Nova versão do sistema disponível. Recarregue a página quando terminar o que está fazendo.": { es: "Nueva versión del sistema disponible. Recarga la página cuando termines lo que estás haciendo." },
+  "Instalar o aplicativo": { es: "Instalar la aplicación" },
+  "Não foi possível renovar a inscrição.": { es: "No se pudo renovar la suscripción." },
+  "Instale o sistema como aplicativo, no celular ou no computador, e receba os avisos.": { es: "Instala el sistema como aplicación, en el celular o en la computadora, y recibe los avisos." },
+  "No computador, o Chrome e o Edge instalam pelo ícone na barra de endereço. No celular, abra este endereço no Chrome (Android) ou no Safari (iPhone).": { es: "En la computadora, Chrome y Edge instalan desde el ícono en la barra de direcciones. En el celular, abre esta dirección en Chrome (Android) o en Safari (iPhone)." },
   // Agendamento da atualização (#5562).
   "Agendar atualização": { es: "Programar actualización" },
   "Data e hora do início": { es: "Fecha y hora de inicio" },

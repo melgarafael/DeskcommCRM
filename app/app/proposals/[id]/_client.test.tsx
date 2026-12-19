@@ -589,6 +589,79 @@ describe("ProposalEditorClient — margem bruta (só no editor)", () => {
     expect(bloco).not.toHaveTextContent(/NaN|Infinity|∞/);
   });
 
+  describe("a frase diz POR QUE cada item ficou fora da conta", () => {
+    const aDefinir = { ...deCatalogo, id: "i2", descricao: "Suporte", preco_unitario_cents: null, position: 2000 };
+    const emDolar = {
+      ...deCatalogo,
+      id: "i3",
+      descricao: "Plugin",
+      custo_catalogo_cents: null,
+      custo_catalogo_outra_moeda: true,
+      position: 3000,
+    };
+    const aMao = { id: "i4", product_id: null, descricao: "Instalação", quantidade: 1, preco_unitario_cents: 10000, desconto_cents: 0, position: 4000 };
+
+    async function blocoCom(itens: unknown[]) {
+      responderProposta({ data: { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: null, itens } });
+      render(<ProposalEditorClient id="p1" podeEditar={true} podeVerMargem={true} />);
+      return screen.findByTestId("margem-da-proposta");
+    }
+
+    it("item com custo e preço 'A definir': o que falta é o preço", async () => {
+      const bloco = await blocoCom([deCatalogo, aDefinir]);
+      expect(bloco).toHaveTextContent("Calculada só sobre 1 de 2 itens. Fora da conta: 1 com preço a definir.");
+      expect(bloco).toHaveTextContent(/80,00 · 40,0%/);
+      expect(bloco).not.toHaveTextContent("custo cadastrado");
+    });
+
+    it("único item com preço 'A definir': nenhum item entra, pelo preço", async () => {
+      const bloco = await blocoCom([aDefinir]);
+      expect(bloco).toHaveTextContent("Nenhum item entra na conta: 1 com preço a definir.");
+      expect(bloco).not.toHaveTextContent("Nenhum item tem custo cadastrado");
+    });
+
+    it("produto em outra moeda vindo da leitura: o motivo é a moeda", async () => {
+      const bloco = await blocoCom([deCatalogo, emDolar]);
+      expect(bloco).toHaveTextContent("Calculada só sobre 1 de 2 itens. Fora da conta: 1 em outra moeda.");
+    });
+
+    it("motivos misturados, cada um com a sua contagem", async () => {
+      const bloco = await blocoCom([deCatalogo, aMao, aDefinir, emDolar]);
+      expect(bloco).toHaveTextContent("Margem bruta (parcial)");
+      expect(bloco).toHaveTextContent(
+        "Calculada só sobre 1 de 4 itens. Fora da conta: 1 sem custo cadastrado, 1 com preço a definir, 1 em outra moeda.",
+      );
+      expect(bloco).toHaveTextContent(/80,00 · 40,0%/);
+    });
+
+    it("produto em dólar adicionado pela busca: a frase diz a moeda, não falta de custo", async () => {
+      const proposta = { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: null, itens: [deCatalogo] };
+      get.mockImplementation(async (url: string) => {
+        if (url.includes("/settings/proposal-templates")) return { data: [{ slug: "site_institucional", nome: "Site institucional" }] };
+        if (url.startsWith("/api/v1/products")) {
+          return {
+            data: [
+              { id: "88888888-8888-4888-8888-888888888888", codigo: "US-1", nome: "Plugin US", descricao: "", marca: "", categoria: "", preco_cents: 2000, moeda: "USD", custo_cents: 900 },
+            ],
+          };
+        }
+        return { data: proposta };
+      });
+      render(<ProposalEditorClient id="p1" podeEditar={true} podeVerMargem={true} />);
+      await screen.findByDisplayValue("Licença");
+      fireEvent.change(screen.getByPlaceholderText("Buscar produto no catálogo…"), { target: { value: "plugin" } });
+      fireEvent.click(await screen.findByText("Plugin US"));
+      const bloco = screen.getByTestId("margem-da-proposta");
+      expect(bloco).toHaveTextContent("Calculada só sobre 1 de 2 itens. Fora da conta: 1 em outra moeda.");
+      expect(bloco).not.toHaveTextContent("custo cadastrado");
+    });
+
+    it("só falta de custo continua com a frase de antes", async () => {
+      const bloco = await blocoCom([deCatalogo, aMao]);
+      expect(bloco).toHaveTextContent("Calculada só sobre 1 de 2 itens: os outros não têm custo cadastrado.");
+    });
+  });
+
   it("quem não vê custo (abaixo de gestor) não vê margem, mesmo se o custo chegasse", async () => {
     responderProposta({ data: { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: null, itens: [deCatalogo] } });
     render(<ProposalEditorClient id="p1" podeEditar={true} />);
