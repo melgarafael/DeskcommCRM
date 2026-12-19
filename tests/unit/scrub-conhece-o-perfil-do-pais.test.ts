@@ -99,8 +99,8 @@ describe("poupar — o valor em conferência fica, o resto passa pelos perfis (#
     ["iban PT50 0002 0123 1234 5678 9015 4", ["PT50"], "iban [IBAN]"],
     ["nif 123 456 789 ok", ["456"], "nif [PHONE] ok"],
     ["tel +351 912 345 678", ["912"], "tel [PHONE]"],
-    // Nem dentro de um e-mail: poupar o pedaço partiria o endereço, e ele
-    // sairia inteiro, sem máscara.
+    // Nem dentro de um e-mail ou de um telefone: a máscara cobre o dado
+    // inteiro, e o trecho dela não é igual ao valor.
     ["email joao@gmail.com", ["joao"], "email [EMAIL]"],
     ["email maria.1985@gmail.com", ["1985"], "email [EMAIL]"],
     ["email maria_1985@gmail.com", ["1985"], "email [EMAIL]"],
@@ -108,6 +108,20 @@ describe("poupar — o valor em conferência fica, o resto passa pelos perfis (#
     ["email joao@gmail.com", ["gmail.com"], "email [EMAIL]"],
     ["email maria.souza@empresa.com.br", ["souza"], "email [EMAIL]"],
     ["email maria@empresa.com.br", ["com.br"], "email [EMAIL]"],
+    ["tel +1 (415) 555-2671", ["1"], "tel [PHONE]"],
+    ["tel +1 (415) 555-2671", ["415"], "tel [PHONE]"],
+    ["tel +351 (912) 345 678", ["351"], "tel [PHONE]"],
+    ["tel +351 (912) 345 678", ["912"], "tel [PHONE]"],
+    // O valor que É o dado inteiro volta ao original.
+    ["email joao@gmail.com", ["joao@gmail.com"], "email joao@gmail.com"],
+    ["tel +1 (415) 555-2671", ["+1 (415) 555-2671"], "tel +1 (415) 555-2671"],
+    ["tel +351 (912) 345 678 ok", ["+351 (912) 345 678"], "tel +351 (912) 345 678 ok"],
+    ["cpf 123.456.789-09, cep 01310-100", ["123.456.789-09"], "cpf 123.456.789-09, cep [CEP]"],
+    [
+      "iban PT50 0002 0123 1234 5678 9015 4 e cep 01310-100",
+      ["PT50 0002 0123 1234 5678 9015 4"],
+      "iban PT50 0002 0123 1234 5678 9015 4 e cep [CEP]",
+    ],
     // Solto na frase, com pontuação comum, ele segue poupado.
     ["nasci em 1985, email maria@gmail.com", ["1985"], "nasci em 1985, email [EMAIL]"],
     ["meu cep é 01310-100.", ["01310-100"], "meu cep é 01310-100."],
