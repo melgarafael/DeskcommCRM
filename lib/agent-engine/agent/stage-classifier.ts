@@ -129,17 +129,21 @@ export function pedidoDoEstagio(context: LeadContext, currentStage: LeadStage, r
   } satisfies Pick<RunModelCallInput, 'reasoning' | 'messages'>;
 }
 
+/** Um estágio como palavra solta, com a negação (`not`/`não`/`nao`) que vier logo antes. */
+const ESTAGIO_NO_TEXTO = new RegExp(`(?:\\b(not|não|nao)\\s+)?\\b(${LEAD_STAGES.join('|')})\\b`, 'g');
+
 /**
  * Extrai o estágio sugerido do texto do modelo (tolerante a prosa/pontuação em volta):
- * o PRIMEIRO estágio de LEAD_STAGES que aparece como palavra. Sem estágio reconhecível →
- * null (sem sugestão neste turno) — SEM ecoar o texto do modelo (pode carregar PII).
+ * o estágio que aparece PRIMEIRO NO TEXTO, como palavra. Até aqui valia o primeiro da
+ * lista LEAD_STAGES, e "lost, not won" virava `won` porque `won` vem antes na lista.
+ * Estágio negado logo antes ("not won", "não won") é pulado: a resposta "not won, lost"
+ * sugere `lost`. Só essas três negações contam — "no" fica de fora porque, em português,
+ * "está no won" afirma o estágio. Sem estágio reconhecível → null (sem sugestão neste
+ * turno) — SEM ecoar o texto do modelo (pode carregar PII).
  */
 export function parseStageSuggestion(text: string): LeadStage | null {
-  const norm = text.toLowerCase();
-  for (const stage of LEAD_STAGES) {
-    if (new RegExp(`\\b${stage}\\b`).test(norm)) {
-      return stage;
-    }
+  for (const [, negacao, stage] of text.toLowerCase().matchAll(ESTAGIO_NO_TEXTO)) {
+    if (negacao === undefined) return stage as LeadStage;
   }
   return null;
 }
