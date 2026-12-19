@@ -741,7 +741,7 @@ async function rodarUmaCampanha(
     disponiveis.push({
       sessionId,
       folgaDoDia:
-        linha.daily_message_limit === null
+        !canalTemRiscoDeBanimento(linha.provider) || linha.daily_message_limit === null
           ? null
           : Math.max(0, linha.daily_message_limit - estadoDoNumero.sentToday),
       // `allow` com `waitMs > 0` é "ainda não": falta o intervalo do número.

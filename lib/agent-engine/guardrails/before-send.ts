@@ -1434,6 +1434,9 @@ const spinningGate: Gate = {
     // entre "não vetou" e "nem chegou a olhar" é esta linha no trace (a mesma
     // disciplina do `messagingWindowGate` com canal sem janela).
     if (ctx.spinningEnforced === false) return { pass: true, skipped: 'not_applicable' };
+    // Canal oficial (sem risco de banimento): sem trava de repeticao - modelo
+    // aprovado igual em massa e o uso normal da API oficial (decisao 19/12/2026).
+    if (!capabilitiesOf(ctx.provider).banRisk) return { pass: true, skipped: 'not_applicable' };
     const decision = decideSpinning({
       // #5475 — no passo de áudio o texto do passo não é enviado; quem colide
       // com a janela é o ARQUIVO (ver `GateContext.chaveDeRepeticao`).
