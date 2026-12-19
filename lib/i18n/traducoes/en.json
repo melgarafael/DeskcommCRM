@@ -16004,5 +16004,7 @@
   "O roteador decide": "The router decides",
   "Vale nos números com roteador de agentes que mantém o agente da conversa, para agentes que fazem parte dele.": "Applies to numbers with an agent router that keeps the conversation's agent, for agents that are part of it.",
   "O critério da etapa vai até {teto} caracteres.": "The stage criterion is limited to {teto} characters.",
-  "Ex.: entra aqui quando o cliente aprova o orçamento e pede o link de pagamento.": "E.g.: it lands here when the customer approves the quote and asks for the payment link."
+  "Ex.: entra aqui quando o cliente aprova o orçamento e pede o link de pagamento.": "E.g.: it lands here when the customer approves the quote and asks for the payment link.",
+  "Critério da etapa (quando um negócio entra aqui)": "Stage criterion (when a deal lands here)",
+  "O assistente lê este texto para decidir quando mover o negócio para esta etapa.": "The assistant reads this text to decide when to move the deal to this stage."
 }
