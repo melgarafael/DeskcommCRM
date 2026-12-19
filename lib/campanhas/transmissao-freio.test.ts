@@ -273,7 +273,7 @@ describe("o teto do número e da campanha vale para a lista inteira", () => {
     const t = mundoCom(300, tres());
     mundo.ops = provedor().ops;
     const r = await rodarCampanhaEmTransmissao(fakeAdmin(t), { ...CAMPANHA, teto_diario: 2 }, AGORA);
-    expect(r.detalhe).toBe("transmissao:sending:3");
+    expect(r.detalhe).toBe("pausada:transmissao_acima_do_teto:3>2");
     expect(t.campaigns[0]!.failure_detail).toBe(DETALHE_ACIMA_DO_TETO_DA_CAMPANHA);
   });
 
@@ -565,7 +565,7 @@ describe("quem saiu da lista depois que os telefones subiram", () => {
     const { ops, chamadas } = provedor();
     mundo.ops = ops;
     const r = await rodarCampanhaEmTransmissao(fakeAdmin(t), { ...CAMPANHA, provider_broadcast_id: "b1" }, AGORA);
-    expect(r.detalhe).toBe("transmissao:sending:3");
+    expect(r.detalhe).toBe("pausada:transmissao_acima_do_teto:3>2");
     expect(chamadas.descartar).toEqual([]);
     expect(chamadas.enviar).toBe(1);
   });
@@ -716,7 +716,7 @@ describe("quem saiu da lista depois que os telefones subiram", () => {
     };
     t.campaigns[0]!.status = "running";
     const r = await rodarCampanhaEmTransmissao(fakeAdmin(t), { ...CAMPANHA, provider_broadcast_id: "b1" }, AGORA);
-    expect(r.detalhe).toBe("transmissao:sending:3");
+    expect(r.detalhe).toBe("pausada:transmissao_acima_do_teto:3>2");
     expect(p.enviados.map((e) => e.id)).toEqual(["b1"]);
   });
 
@@ -1282,7 +1282,7 @@ describe("o máximo da campanha desconta o que ela já mandou", () => {
     const { ops, chamadas } = provedor();
     mundo.ops = ops;
     const r = await rodarCampanhaEmTransmissao(fakeAdmin(t), { ...CAMPANHA, teto_diario: 5 }, AGORA);
-    expect(r.detalhe).toBe("transmissao:sending:3");
+    expect(r.detalhe).toBe("pausada:transmissao_acima_do_teto:3>2");
     expect(t.campaigns[0]!.failure_detail).toBe(DETALHE_ACIMA_DO_TETO_DA_CAMPANHA);
   });
 
@@ -1294,7 +1294,7 @@ describe("o máximo da campanha desconta o que ela já mandou", () => {
     const recente = mundoCom(null, [...enviadas(1, HA_MEIA_HORA), ...tres()]);
     mundo.ops = provedor().ops;
     const r = await rodarCampanhaEmTransmissao(fakeAdmin(recente), { ...CAMPANHA, teto_horario: 3 }, AGORA);
-    expect(r.detalhe).toBe("transmissao:sending:3");
+    expect(r.detalhe).toBe("pausada:transmissao_acima_do_teto:3>2");
   });
 
   it("ontem não conta: o máximo por dia é do dia de hoje", async () => {
@@ -1308,7 +1308,7 @@ describe("o máximo da campanha desconta o que ela já mandou", () => {
     const t = mundoCom(null, [...enviadas(1_200, HOJE_CEDO), ...tres()]);
     mundo.ops = provedor().ops;
     const r = await rodarCampanhaEmTransmissao(fakeAdmin(t), { ...CAMPANHA, teto_diario: 1_202 }, AGORA);
-    expect(r.detalhe).toBe("transmissao:sending:3");
+    expect(r.detalhe).toBe("pausada:transmissao_acima_do_teto:3>2");
   });
 
   it("a regra pura desconta o dia e a hora, e nunca devolve livre negativo", () => {
