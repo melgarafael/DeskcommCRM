@@ -11,7 +11,14 @@
 -- A lista vem de `pg_attribute`, não é escrita aqui: reaplicado pelo
 -- `update.sh`, o bloco alcança coluna que outro bloco tenha criado. Coluna
 -- criada DEPOIS deste bloco numa instalação nova nasceria sem SELECT para a
--- sessão; quem vigia é `tests/invariants/custo-do-produto-por-coluna.test.ts`.
+-- sessão.
+--
+-- ⚠️ REGRA PARA QUEM VEM DEPOIS: toda coluna nova em `catalog_products` leva,
+-- na MESMA migration (e no mesmo bloco do baseline),
+--     grant select (<coluna>) on public.catalog_products to authenticated;
+-- Exceção: coluna de custo ou de outro dado restrito ao gestor fica SEM o
+-- grant, e entra na lista de exceções da cerca
+-- `tests/unit/coluna-nova-do-catalogo-tem-grant.test.ts`.
 do $$
 declare
   colunas text;
