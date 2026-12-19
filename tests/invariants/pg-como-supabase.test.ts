@@ -526,7 +526,7 @@ describe("o que NÃO está implementado estoura", () => {
   });
 });
 
-describe("upsert e range — nasceram pelo redact de LGPD da Nuvemshop", () => {
+describe("upsert — nasceu pelo redact de LGPD da Nuvemshop", () => {
   it("`upsert` insere e, na colisão do `onConflict`, atualiza só as colunas enviadas", async () => {
     const chave = { organization_id: ORG, external_provider: "nuvemshop", external_id: "adaptador-1" };
     const primeiro = await db
@@ -548,15 +548,24 @@ describe("upsert e range — nasceram pelo redact de LGPD da Nuvemshop", () => {
     );
     expect(rows).toEqual([{ total_cents: 250, currency: "USD" }]);
   });
+});
 
-  it("`range(de, ate)` é inclusivo nas duas pontas, como o PostgREST", async () => {
-    const { data } = await db
+describe("limites do PostgREST, opcionais — nasceram pelo redact de LGPD da Nuvemshop", () => {
+  const limitado = pgComoSupabase(pool, { maxLinhas: 2, maxItensNoIn: 2 });
+
+  it("`maxLinhas` corta a resposta em silêncio, sem erro", async () => {
+    const { data, error } = await limitado.from("crm_pipelines").select("name").eq("organization_id", ORG);
+    expect(error).toBeNull();
+    expect(data).toHaveLength(2);
+  });
+
+  it("`.in()` acima de `maxItensNoIn` vira `{error}` 414", async () => {
+    const { data, error } = await limitado
       .from("crm_pipelines")
       .select("name")
       .eq("organization_id", ORG)
-      .in("name", ["Alfa", "Bravo", "Zulu"])
-      .order("name", { ascending: true })
-      .range(1, 2);
-    expect((data as Array<{ name: string }>).map((x) => x.name)).toEqual(["Bravo", "Zulu"]);
+      .in("name", ["Alfa", "Bravo", "Zulu"]);
+    expect(data).toBeNull();
+    expect(error?.code).toBe("414");
   });
 });

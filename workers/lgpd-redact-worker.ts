@@ -39,6 +39,8 @@ import { payloadSemDadoPessoal } from "@/workers/nuvemshop-order-worker";
 
 const MAX_ATTEMPTS = 3;
 const TENANT_BATCH_SIZE = 100;
+/** Pedidos lidos por vez no redact do titular, e ids por `.in()`. */
+const PEDIDOS_POR_LOTE = 200;
 
 function sha256(s: string): string {
   return createHash("sha256").update(s).digest("hex");
@@ -50,7 +52,13 @@ function shortId(id: string): string {
 
 interface TenantProgress {
   processed: number;
-  batch_offset: number;
+  /**
+   * Último contato lido, em ordem de id. A leitura filtra `is_anonymized =
+   * false`, e cada contato limpo sai desse filtro: um deslocamento numérico
+   * pulava o lote seguinte inteiro. Checkpoint antigo (`batch_offset`) recomeça
+   * do início, o que é seguro porque os já limpos não voltam ao filtro.
+   */
+  last_id: string | null;
   failed_contacts: string[];
 }
 
@@ -58,7 +66,7 @@ function readTenantProgress(payload: Record<string, unknown> | null | undefined)
   const raw = (payload?.["progress"] ?? null) as Record<string, unknown> | null;
   return {
     processed: typeof raw?.["processed"] === "number" ? (raw["processed"] as number) : 0,
-    batch_offset: typeof raw?.["batch_offset"] === "number" ? (raw["batch_offset"] as number) : 0,
+    last_id: typeof raw?.["last_id"] === "string" ? (raw["last_id"] as string) : null,
     failed_contacts: Array.isArray(raw?.["failed_contacts"])
       ? ((raw["failed_contacts"] as unknown[]).filter((x) => typeof x === "string") as string[])
       : [],
@@ -133,19 +141,34 @@ async function anonimizarPedidosDaLoja(
       .select("id, payload")
       .eq("organization_id", orgId)
       .eq("external_provider", "nuvemshop");
-  const consultas = [
-    ...(externalCustomerId ? [daLoja().eq("customer_external_id", externalCustomerId)] : []),
-    ...(listados.length > 0 ? [daLoja().in("external_id", listados)] : []),
-  ];
-
-  const pedidos = new Map<string, PedidoParaLimpar>();
-  for (const consulta of consultas) {
-    const { data, error } = await consulta;
+  const limpos = new Set<string>();
+  const limpar = async (data: unknown[] | null, error: { message: string } | null) => {
     if (error) throw new Error(`orders_lookup_failed: ${error.message}`);
-    for (const p of (data ?? []) as PedidoParaLimpar[]) pedidos.set(p.id, p);
+    const pedidos = (data ?? []) as PedidoParaLimpar[];
+    await limparPedidos(admin, orgId, pedidos);
+    for (const p of pedidos) limpos.add(p.id);
+    return pedidos;
+  };
+
+  // Em lotes: a resposta do PostgREST tem teto de linhas e corta em silêncio.
+  if (externalCustomerId) {
+    let ultimo: string | null = null;
+    while (true) {
+      let consulta = daLoja().eq("customer_external_id", externalCustomerId);
+      if (ultimo) consulta = consulta.gt("id", ultimo);
+      const { data, error } = await consulta.order("id", { ascending: true }).limit(PEDIDOS_POR_LOTE);
+      const pedidos = await limpar(data, error);
+      if (pedidos.length === 0) break;
+      ultimo = pedidos[pedidos.length - 1]!.id;
+    }
   }
-  await limparPedidos(admin, orgId, pedidos.values());
-  return pedidos.size;
+  // A lista vai na URL do `.in()`: em blocos. Cada bloco devolve no máximo um
+  // pedido por id, pela chave única (organização, provedor, id na loja).
+  for (let i = 0; i < listados.length; i += PEDIDOS_POR_LOTE) {
+    const { data, error } = await daLoja().in("external_id", listados.slice(i, i + PEDIDOS_POR_LOTE));
+    await limpar(data, error);
+  }
+  return limpos.size;
 }
 
 /**
@@ -574,17 +597,18 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
       const progress = readTenantProgress(req.request_payload);
       const aggregate = { contacts: 0, conversations: 0, messages: 0 };
 
-      // Loop until empty batch — each iteration checkpoints progress.
-      // Uses keyset-style ordering by id with offset (small batches, full table
-      // is bounded by tenant size).
+      // Lotes pela chave (`id > último lido`), com checkpoint a cada lote. O
+      // contato que falha continua no filtro, mas fica para trás do cursor.
       while (true) {
-        const { data: batch, error: batchErr } = await admin
+        let consulta = admin
           .from("contacts")
           .select("id")
           .eq("organization_id", orgId)
-          .eq("is_anonymized", false)
+          .eq("is_anonymized", false);
+        if (progress.last_id) consulta = consulta.gt("id", progress.last_id);
+        const { data: batch, error: batchErr } = await consulta
           .order("id", { ascending: true })
-          .range(progress.batch_offset, progress.batch_offset + TENANT_BATCH_SIZE - 1);
+          .limit(TENANT_BATCH_SIZE);
 
         if (batchErr) {
           throw new Error(`tenant_batch_select_failed: ${batchErr.message}`);
@@ -618,7 +642,7 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
           }
         }
 
-        progress.batch_offset += rows.length;
+        progress.last_id = rows[rows.length - 1]!.id;
 
         // Persist checkpoint.
         const updatedPayload = {

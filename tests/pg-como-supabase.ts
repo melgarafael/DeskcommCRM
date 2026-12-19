@@ -246,12 +246,23 @@ function ouTemporal(expressao: string): { coluna: string; operador: string; valo
   return { coluna: m[1]!, operador: m[2] === "lt" ? "<" : "<=", valor: m[3]! };
 }
 
+/**
+ * Limites que o PostgREST impõe e o Postgres direto não: `maxLinhas` é o teto
+ * de linhas por resposta (`db-max-rows`, 1000 no Supabase), que corta EM
+ * SILÊNCIO; `maxItensNoIn` aproxima o limite de tamanho da URL, que um `.in()`
+ * longo estoura. Sem eles, código que esquece de paginar passa no teste.
+ * Opcionais: quem não pede mede como antes.
+ */
+export interface LimitesDoPostgrest {
+  maxLinhas?: number;
+  maxItensNoIn?: number;
+}
+
 class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
   /** [operador, coluna, valor] — o operador entra porque `.lt`/`.gt` existem. */
   private filtros: Array<[string, string, unknown]> = [];
   private ordem: { coluna: string; asc: boolean } | null = null;
   private teto: number | null = null;
-  private salto: number | null = null;
   /** Uma cláusula por `.or()` — o PostgREST conjunta chamadas seguidas com AND. */
   private ous: Array<ReturnType<typeof ouTemporal>> = [];
   private fkReversa: ReadonlyMap<string, string> = new Map();
@@ -261,6 +272,7 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
     private readonly tabela: string,
     private readonly colunas: string,
     private readonly opcoes?: { count?: "exact"; head?: boolean },
+    private readonly limites: LimitesDoPostgrest = {},
   ) {}
 
   eq(coluna: string, valor: unknown): this {
@@ -353,20 +365,6 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
   }
 
   /**
-   * `range(de, ate)` — inclusivo nas duas pontas, como o PostgREST. Nasceu pelo
-   * ramo `tenant` do worker de redact, que pagina os contatos assim. Os números
-   * entram no SQL como texto, então só inteiro não negativo passa.
-   */
-  range(de: number, ate: number): this {
-    if (!Number.isInteger(de) || !Number.isInteger(ate) || de < 0 || ate < de) {
-      return naoImplementado(`range(${de}, ${ate})`);
-    }
-    this.salto = de;
-    this.teto = ate - de + 1;
-    return this;
-  }
-
-  /**
    * `in` — QUINTA vez que o `naoImplementado` se paga, e desta vez o estouro
    * veio de um PR de contribuidor: a cascata de LGPD passou a cancelar a régua
    * do contato anonimizado com `.in("status", STATUS_DA_REGUA_VIVA)`
@@ -414,12 +412,16 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
     if (projecao.temEmbed) texto += " linha";
     if (onde.length > 0) texto += ` where ${onde.join(" and ")}`;
     if (this.ordem && !contagem) texto += ` order by "${this.ordem.coluna}" ${this.ordem.asc ? "asc" : "desc"}`;
-    if (this.teto !== null && !contagem) texto += ` limit ${this.teto}`;
-    if (this.salto !== null && !contagem) texto += ` offset ${this.salto}`;
+    const teto = Math.min(this.teto ?? Infinity, this.limites.maxLinhas ?? Infinity);
+    if (Number.isFinite(teto) && !contagem) texto += ` limit ${teto}`;
     return { texto, valores };
   }
 
   private async linhas(): Promise<{ rows: T[]; error: ErroPg | null }> {
+    const maxIn = this.limites.maxItensNoIn;
+    if (maxIn !== undefined && this.filtros.some(([op, , v]) => op.endsWith("= any") && (v as unknown[]).length > maxIn)) {
+      return { rows: [], error: { message: "URI Too Long", code: "414" } };
+    }
     this.fkReversa = await fksReversas(this.pool, this.tabela, this.colunas);
     const { texto, valores } = this.montar();
     try {
@@ -764,11 +766,12 @@ async function chamarRpc(
  * tipo real tem dezenas de membros que este objeto não tem, e listá-los como
  * `undefined` só esconderia a mesma verdade com mais texto.
  */
-export function pgComoSupabase(pool: pg.Pool): SupabaseClient {
+export function pgComoSupabase(pool: pg.Pool, limites: LimitesDoPostgrest = {}): SupabaseClient {
   return {
     from(tabela: string) {
       return {
-        select: (colunas = "*", opcoes?: { count?: "exact"; head?: boolean }) => new ConsultaPg(pool, tabela, colunas, opcoes),
+        select: (colunas = "*", opcoes?: { count?: "exact"; head?: boolean }) =>
+          new ConsultaPg(pool, tabela, colunas, opcoes, limites),
         insert: (linha: Record<string, unknown>) => new InsercaoPg(pool, tabela, linha),
         update: (patch: Record<string, unknown>, opcoes?: { count?: "exact" }) =>
           new AtualizacaoPg(pool, tabela, patch, opcoes),

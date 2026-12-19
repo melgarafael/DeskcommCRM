@@ -42,7 +42,8 @@ const pool = new pg.Pool({
   database: "postgres",
   max: 4,
 });
-const database = pgComoSupabase(pool);
+// Com os limites do PostgREST: busca sem lote seria cortada ou recusada aqui como lá.
+const database = pgComoSupabase(pool, { maxLinhas: 1000, maxItensNoIn: 500 });
 
 import type { EventRow } from "@/lib/event-log/dispatcher";
 import { processLgpdRedact } from "@/workers/lgpd-redact-worker";
@@ -58,6 +59,11 @@ const PEDIDO_DA_LOJA = "0a7d0000-2222-4000-8000-000000000003";
 const PEDIDO_COM_FICHA = "0a7d0000-2222-4000-8000-000000000001";
 const PEDIDO_SEM_FICHA = "0a7d0000-2222-4000-8000-000000000002";
 const PEDIDO_DE_NOVO = "0a7d0000-2222-4000-8000-000000000004";
+const PEDIDO_GRANDE = "0a7d0000-2222-4000-8000-000000000005";
+const LOJA_QUEBRADA = "0a7d0000-0000-4000-8000-000000000004";
+const PEDIDO_DA_QUEBRADA = "0a7d0000-2222-4000-8000-000000000006";
+/** Ids listados pela loja no redact grande: acima de um `.in()` só. */
+const LISTADOS_GRANDE = Array.from({ length: 600 }, (_, i) => 50001 + i);
 const RECEBIDO = "2026-12-01T12:00:00.000Z";
 const DUE = "2026-12-22T00:00:00.000Z";
 
@@ -130,8 +136,10 @@ function evento(pedidoId: string, org = ORG, escopo = "contact"): EventRow {
 beforeAll(async () => {
   await pool.query(
     `insert into organizations(id, slug, legal_name, display_name)
-     values ($1, $2, 'Loja', 'Loja'), ($3, $4, 'Vizinha', 'Vizinha'), ($5, $6, 'Inteira', 'Inteira')`,
-    [ORG, `loja-${ORG}`, VIZINHA, `vizinha-${VIZINHA}`, LOJA_INTEIRA, `inteira-${LOJA_INTEIRA}`],
+     values ($1, $2, 'Loja', 'Loja'), ($3, $4, 'Vizinha', 'Vizinha'), ($5, $6, 'Inteira', 'Inteira'),
+            ($7, $8, 'Quebrada', 'Quebrada')`,
+    [ORG, `loja-${ORG}`, VIZINHA, `vizinha-${VIZINHA}`, LOJA_INTEIRA, `inteira-${LOJA_INTEIRA}`,
+      LOJA_QUEBRADA, `quebrada-${LOJA_QUEBRADA}`],
   );
   await pool.query(
     `insert into contacts(id, organization_id, name, display_name, email)
@@ -144,6 +152,44 @@ beforeAll(async () => {
   await pedidoDaLoja(LOJA_INTEIRA, "2", null, CONTATO_DA_LOJA);
   await pedidoDaLoja(LOJA_INTEIRA, "3", null, null);
   await pedidoLgpd(PEDIDO_DA_LOJA, null, "0", [], LOJA_INTEIRA, "store_redact", "tenant");
+  // Mais lotes do que os três filtros de pedidos cobrem com um lote cada (350 > 3 × 100), e 250 contatos.
+  await pool.query(
+    `insert into orders (organization_id, external_id, external_provider, customer_external_id,
+                         status, total_cents, ordered_at, payload)
+     select $1::uuid, 'lote-' || g, 'nuvemshop', 'cliente-' || g, 'paid', 100, now(), '{}'::jsonb
+       from generate_series(1, 350) g`,
+    [LOJA_INTEIRA],
+  );
+  await pool.query(
+    `insert into contacts (organization_id, name, display_name)
+     select $1::uuid, 'Contato ' || g, 'Contato ' || g from generate_series(1, 249) g`,
+    [LOJA_INTEIRA],
+  );
+  // Loja cuja exclusão falha num lote de pedidos.
+  await pedidoDaLoja(LOJA_QUEBRADA, "q1", "77", null);
+  await pedidoDaLoja(LOJA_QUEBRADA, "quebra", "77", null);
+  await pedidoLgpd(PEDIDO_DA_QUEBRADA, null, "0", [], LOJA_QUEBRADA, "store_redact", "tenant");
+  // Titular 777: mais pedidos do que uma resposta do PostgREST traz, e uma
+  // lista da loja maior do que um `.in()` aguenta.
+  await pool.query(
+    `insert into orders (organization_id, external_id, external_provider, customer_external_id,
+                         status, total_cents, ordered_at, payload)
+     select $1::uuid, 'g-' || g, 'nuvemshop', '777', 'paid', 100, now(), '{}'::jsonb
+       from generate_series(1, 1001) g
+     union all
+     select $1::uuid, g::text, 'nuvemshop', null, 'paid', 100, now(), '{}'::jsonb
+       from generate_series(50001, 50600) g`,
+    [ORG],
+  );
+  await pedidoLgpd(PEDIDO_GRANDE, null, "777", LISTADOS_GRANDE);
+  // Outras plataformas com o mesmo id de cliente: não são da Nuvemshop.
+  await pool.query(
+    `insert into orders (organization_id, external_id, external_provider, customer_external_id,
+                         status, total_cents, ordered_at, payload)
+     values ($1, 'sh-1', 'shopify', '456', 'paid', 100, now(), '{}'::jsonb),
+            ($1, 'vt-1', 'vtex', '456', 'paid', 100, now(), '{}'::jsonb)`,
+    [ORG],
+  );
   // Titular 456, com ficha: um pedido ligado ao contato, um que chegou antes da
   // ficha (sem contact_id) e um listado pela loja sem o id do cliente.
   await pedidoDaLoja(ORG, "213", "456", CONTATO);
@@ -160,7 +206,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  const orgs = [ORG, VIZINHA, LOJA_INTEIRA];
+  const orgs = [ORG, VIZINHA, LOJA_INTEIRA, LOJA_QUEBRADA];
   await pool.query("delete from orders where organization_id = any($1)", [orgs]);
   await pool.query("delete from lgpd_requests where organization_id = any($1)", [orgs]);
   await pool.query("delete from storage_redaction_queue where organization_id = any($1)", [orgs]);
@@ -247,9 +293,22 @@ describe("customers/redact da Nuvemshop: os pedidos do titular", () => {
     });
   });
 
-  it("controles: outro cliente e outra organização ficam intactos", async () => {
+  it("muitos pedidos: mais de uma resposta do PostgREST e lista maior que um `.in()`", async () => {
+    await processLgpdRedact(evento(PEDIDO_GRANDE));
+
+    const { rows } = await pool.query(
+      `select count(*)::int as n from orders
+        where organization_id = $1 and (customer_external_id = '777' or (external_id = any($2) and not is_anonymized))`,
+      [ORG, LISTADOS_GRANDE.map(String)],
+    );
+    expect(rows[0]?.n).toBe(0);
+  });
+
+  it("controles: outro cliente, outra organização e outras plataformas ficam intactos", async () => {
     expect(await pedido(ORG, "999")).toMatchObject({ customer_external_id: "888", is_anonymized: false });
     expect(await pedido(VIZINHA, "3415")).toMatchObject({ customer_external_id: "456", is_anonymized: false });
+    expect(await pedido(ORG, "sh-1")).toMatchObject({ customer_external_id: "456", is_anonymized: false });
+    expect(await pedido(ORG, "vt-1")).toMatchObject({ customer_external_id: "456", is_anonymized: false });
   });
 });
 
@@ -267,5 +326,43 @@ describe("store/redact: a loja inteira", () => {
     }
     const { rows } = await pool.query("select status from organizations where id = $1", [LOJA_INTEIRA]);
     expect(rows[0]?.status).toBe("redacted");
+  });
+
+  it("mais de um lote: os 353 pedidos e os 250 contatos são limpos", async () => {
+    const { rows } = await pool.query(
+      `select
+         (select count(*)::int from orders where organization_id = $1
+            and (customer_external_id is not null or contact_id is not null or not is_anonymized)) as pedidos,
+         (select count(*)::int from contacts where organization_id = $1 and not is_anonymized) as contatos,
+         (select count(*)::int from contacts where organization_id = $1) as total`,
+      [LOJA_INTEIRA],
+    );
+    expect(rows[0]).toEqual({ pedidos: 0, contatos: 0, total: 250 });
+  });
+
+  it("erro num lote de pedidos: o pedido de LGPD fica em revisão e a organização não vira 'redacted'", async () => {
+    await pool.query(`
+      create function public.teste_quebra_pedido() returns trigger language plpgsql as $$
+      begin raise exception 'lote quebrado de proposito'; end $$`);
+    await pool.query(
+      `create trigger teste_quebra_pedido before update on public.orders for each row
+       when (old.organization_id = '${LOJA_QUEBRADA}'::uuid and old.external_id = 'quebra')
+       execute function public.teste_quebra_pedido()`,
+    );
+    try {
+      const r = await processLgpdRedact(evento(PEDIDO_DA_QUEBRADA, LOJA_QUEBRADA, "tenant"));
+      expect(r.detail).toBe("partial_failure");
+    } finally {
+      await pool.query("drop trigger teste_quebra_pedido on public.orders");
+      await pool.query("drop function public.teste_quebra_pedido()");
+    }
+
+    const { rows } = await pool.query(
+      `select (select status from lgpd_requests where id = $2) as pedido,
+              (select status from organizations where id = $1) as organizacao`,
+      [LOJA_QUEBRADA, PEDIDO_DA_QUEBRADA],
+    );
+    expect(rows[0]?.pedido).toBe("pending_review");
+    expect(rows[0]?.organizacao).not.toBe("redacted");
   });
 });
