@@ -38,6 +38,7 @@ import {
   type ExtensionManifest,
 } from "@/lib/extensions/manifest";
 import { portasLegiveis, type PermissaoDeArea } from "@/lib/extensions/portas-legiveis";
+import type { LayoutDeExtensao } from "@/lib/extensions/layout";
 import type { PaletaDeTema } from "@/lib/extensions/tema";
 import type { InstalledExtensionView } from "@/lib/extensions/view";
 import { BookOpen, CircleNotch, Lightbulb, ListChecks } from "@/lib/ui/icons";
@@ -68,6 +69,14 @@ function rotuloDaPaleta(paleta: PaletaDeTema, t: (chave: string) => string): str
       return t("Ameixa");
     case "olive":
       return t("Oliva");
+  }
+}
+
+/** O nome de cada disposição de layout na tela (#5977). Literal em `t()` pelo mesmo motivo. */
+function rotuloDoLayout(layout: LayoutDeExtensao, t: (chave: string) => string): string {
+  switch (layout) {
+    case "inbox-em-trilho":
+      return t("Inbox em trilho");
   }
 }
 
@@ -147,13 +156,25 @@ export function InstalledExtensionCard({
       ? paletaOferecida
       : null;
   const [theme, setTheme] = useState<PaletaDeTema | null>(paletaEfetiva);
+  const layoutOferecido = extension.layout_offered;
+  /**
+   * A disposição que está VALENDO: só quando a gravada é a que o manifesto
+   * declara — a igualdade que `layoutAplicavel` exige. Disposição gravada de
+   * outra versão aparece como "Nenhuma" e continua guardada até a pessoa mexer.
+   */
+  const layoutEfetivo =
+    layoutOferecido !== null && extension.configuration.layout === layoutOferecido
+      ? layoutOferecido
+      : null;
+  const [layout, setLayout] = useState<LayoutDeExtensao | null>(layoutEfetivo);
   const changed =
     enabled !== extension.enabled ||
     density !== extension.configuration.density ||
     showDescription !== extension.configuration.show_description ||
     // Só conta como mudança quando a tela EDITA o tema: extensão sem tema no manifesto
     // não tem campo, e o que está gravado não pode virar "alteração pendente".
-    (paletaOferecida !== null && theme !== paletaEfetiva);
+    (paletaOferecida !== null && theme !== paletaEfetiva) ||
+    (layoutOferecido !== null && layout !== layoutEfetivo);
 
   async function save() {
     // O merge é a regra do cartão (issue #3792): o corpo do PUT leva o que está gravado
@@ -169,8 +190,10 @@ export function InstalledExtensionCard({
           show_description: showDescription,
           // Campo intocado não vira escrita: `undefined` é "não editei".
           theme: theme === paletaEfetiva ? undefined : { escolha: theme },
+          layout: layout === layoutEfetivo ? undefined : { escolha: layout },
         },
         paletaOferecida,
+        layoutOferecido,
       ),
     );
   }
@@ -409,6 +432,39 @@ export function InstalledExtensionCard({
                   </Select>
                   <p className="text-xs text-muted-foreground">
                     {t("Pinta o produto com as cores desta extensão, só nesta organização.")}
+                  </p>
+                </div>
+              ) : null}
+              {layoutOferecido !== null ? (
+                // A disposição vem do MANIFESTO desta versão (`layout_offered`),
+                // como a paleta: oferecer outra seria prometer o que o host recusa.
+                <div className="space-y-2 sm:col-span-2">
+                  <Label htmlFor={`layout-${extension.id}`}>{t("Disposição da extensão")}</Label>
+                  <Select
+                    value={layout ?? "none"}
+                    disabled={actionsDisabled}
+                    onValueChange={(value) =>
+                      setLayout(value === "none" ? null : (value as LayoutDeExtensao))
+                    }
+                  >
+                    <SelectTrigger
+                      id={`layout-${extension.id}`}
+                      data-testid={`extension-layout-${extension.id}`}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">{t("Nenhuma (padrão do produto)")}</SelectItem>
+                      <SelectItem
+                        value={layoutOferecido}
+                        data-testid={`extension-layout-${extension.id}-${layoutOferecido}`}
+                      >
+                        {rotuloDoLayout(layoutOferecido, t)}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">
+                    {t("Muda a disposição desta tela, sem trocar as cores.")}
                   </p>
                 </div>
               ) : null}

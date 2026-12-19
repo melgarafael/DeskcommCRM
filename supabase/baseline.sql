@@ -17935,7 +17935,8 @@ create policy catalog_products_delete on public.catalog_products
 -- TODA tabela criada depois dele — inclusive esta. Sem o revoke, o catálogo
 -- inteiro fica legível pela anon key, que vai para o browser.
 revoke all on public.catalog_products from anon;
-grant select, insert, update, delete on public.catalog_products to authenticated;
+-- SELECT sai daqui: é concedido coluna a coluna, sem o custo, no bloco da 9764.
+grant insert, update, delete on public.catalog_products to authenticated;
 grant all on public.catalog_products to service_role;
 
 drop trigger if exists trg_catalog_products_updated_at on public.catalog_products;
@@ -69672,14 +69673,14 @@ create or replace function public.fn_extensions_permissoes_validas(p_permissions
 returns boolean language sql immutable set search_path = public, pg_temp as $$
   select p_permissions is not null
     and jsonb_typeof(p_permissions) = 'array'
-    and jsonb_array_length(p_permissions) between 1 and 30
+    and jsonb_array_length(p_permissions) between 1 and 31
     and not exists (
       select 1 from jsonb_array_elements(p_permissions) e
       where jsonb_typeof(e.value) <> 'string'
          or e.value #>> '{}' not in (
               'navigation.tasks', 'navigation.inbox', 'navigation.kanban',
               'navigation.contacts', 'navigation.agenda', 'navigation.radar',
-              'theme.apply', 'dados.proprios',
+              'theme.apply', 'layout.apply', 'dados.proprios',
               'area.contatos.leitura', 'area.contatos.escrita',
               'area.negocios.leitura', 'area.negocios.escrita',
               'area.conversas.leitura', 'area.conversas.escrita',
@@ -69849,7 +69850,8 @@ begin
          or p_manifest->'data' is distinct from '{"mode":"none"}'::jsonb
          or p_manifest->'configuration' ? 'density'
          or p_manifest->'contributions' ? 'crm_cards'
-         or p_manifest->'contributions' ? 'theme'))
+         or p_manifest->'contributions' ? 'theme'
+         or p_manifest->'contributions' ? 'layout'))
     or (p_manifest->>'profile' <> 'connected'
          and exists (select 1 from jsonb_array_elements_text(p_manifest->'permissions') perm where perm like 'area.%')) then
     raise exception using errcode='P0001',message='extension_artifact_mismatch';
@@ -70212,10 +70214,11 @@ begin
   end if;
   v_config := coalesce(p_configuration,v_link.configuration,v_manifest->'configuration');
   if v_config is null or jsonb_typeof(v_config) <> 'object'
-    or not (v_config ?& array['density','show_description']) or v_config - array['density','show_description','theme'] <> '{}'::jsonb
+    or not (v_config ?& array['density','show_description']) or v_config - array['density','show_description','theme','layout'] <> '{}'::jsonb
     or v_config->>'density' is null or v_config->>'density' not in ('comfortable','compact')
     or jsonb_typeof(v_config->'show_description') is distinct from 'boolean'
-    or (v_config ? 'theme' and (v_config->>'theme' is null or v_config->>'theme' not in ('sage','clay','mist','plum','olive'))) then
+    or (v_config ? 'theme' and (v_config->>'theme' is null or v_config->>'theme' not in ('sage','clay','mist','plum','olive')))
+    or (v_config ? 'layout' and (v_config->>'layout' is null or v_config->>'layout' not in ('inbox-em-trilho'))) then
     raise exception using errcode='P0001',message='extension_invalid_input';
   end if;
   if p_enabled and not coalesce(v_link.enabled,false) and
@@ -97726,6 +97729,564 @@ $nuvemshop_lgpd$;
 comment on index public.uniq_webhook_events_log_nuvemshop is
   'Idempotência dos webhooks LGPD do Nuvemshop (#6446): a reentrega de linha `processed` na janela é ack (200); com a entrega anterior em curso, 503; fora disso refaz o trabalho na mesma linha.';
 
+-- ---- a marca de apagamento cobre o e-mail e responde desde quando (migration 9762) ----
+-- Espelho de supabase/migrations/20261218215800_9762_marca_de_apagamento_email_e_data.sql.
+-- Cria função: fica ANTES da VARREDURA anon. Redefine `fn_lgpd_guardar_marca_de_apagamento`,
+-- que tem de ser a ÚLTIMA definição dela no arquivo.
+-- manifest: **A marca de apagamento passa a cobrir o e-mail e a responder "desde quando".** `lgpd_marcas_de_apagamento` ganha `marca_email` (HMAC com sal próprio por linha, do `email_normalized` da ficha), a restrição `alguma_marca` passa a aceitá-la (troca num bloco `do`), e a data de cada marca fica arredondada para o fim do dia em UTC (a coluna, o padrão e as linhas já gravadas). O telefone da marca é gravado e comparado na forma brasileira canônica (`fn_lgpd_telefone_da_marca`: número de 10 ou 11 dígitos sem `+` ganha o 55, celular antigo ganha o nono dígito). Três funções novas, só do servidor: `fn_lgpd_titular_apagado_desde` (houve apagamento, depois da referência, de quem tem este telefone ou este e-mail?), `fn_lgpd_criar_contato_fora_da_marca` (confere e cria o contato numa só transação) e `fn_yampi_gravar_pedido` (confere e grava o pedido da Yampi, na forma pessoal ou na suprimida, sob a trava do contato e a da organização). Todas tomam a trava consultiva da organização em modo compartilhado; a virada de `is_anonymized` a toma em modo exclusivo, num gatilho BEFORE, antes de gravar a marca. Funções novas revogadas de `public`, `anon` e `authenticated`. Idempotente; espelho no apêndice do `supabase/baseline.sql`, antes da VARREDURA anon. Pedido anonimizado deixa de guardar rastreio (`tracking_code` e as chaves `tracking_code`/`tracking_url` do `payload`): gatilho no estado em `orders` e uma passada idempotente nos já anonimizados. Prova em `tests/invariants/lgpd-marca-de-apagamento.test.ts` e `tests/invariants/yampi-worker-grava-no-banco.test.ts`.
+--
+-- A data arredondada: comparar a marca com a data de um aviso pede só o dia.
+-- Com a hora exata, a marca era a mesma do `anonymized_at` da ficha. O
+-- arredondamento é para CIMA, e a pergunta usa `>=`: um aviso do próprio dia
+-- da anonimização conta como anterior a ela (falha fechada).
+--
+-- A trava: a pergunta e a criação do contato rodam DEPOIS de tomar a trava
+-- compartilhada, em comando próprio (função volátil: cada comando lê o estado
+-- confirmado naquele instante). Uma anonimização em andamento segura a
+-- exclusiva desde ANTES de alterar a ficha até o commit: quem cria espera e,
+-- ao seguir, já enxerga a marca. A exclusiva é tomada antes de tocar a ficha
+-- para que quem cria nunca espere por uma linha que a anonimização já alterou.
+
+alter table public.lgpd_marcas_de_apagamento add column if not exists marca_email bytea;
+
+do $marca_email$
+begin
+  alter table public.lgpd_marcas_de_apagamento
+    drop constraint if exists lgpd_marcas_de_apagamento_alguma_marca,
+    add constraint lgpd_marcas_de_apagamento_alguma_marca
+      check (num_nonnulls(marca_telefone, marca_lid, marca_email) >= 1);
+end
+$marca_email$;
+
+alter table public.lgpd_marcas_de_apagamento
+  alter column created_at set default (date_trunc('day', now(), 'UTC') + interval '1 day');
+-- Só a linha que ainda não está na virada do dia: reaplicar não empurra a data.
+update public.lgpd_marcas_de_apagamento
+   set created_at = date_trunc('day', created_at, 'UTC') + interval '1 day'
+ where created_at <> date_trunc('day', created_at, 'UTC');
+
+create index if not exists lgpd_marcas_de_apagamento_org_data
+  on public.lgpd_marcas_de_apagamento (organization_id, created_at);
+
+-- O telefone na forma em que a marca o guarda: só dígitos, com o 55 quando o
+-- número veio sem DDI (10 ou 11 dígitos, sem `+`, como o `ddd+number` da
+-- Yampi) e com o nono dígito no celular antigo, a mesma regra de
+-- `fn_telefone_canonico`. Número com `+` é tomado como veio.
+create or replace function public.fn_lgpd_telefone_da_marca(p_telefone text)
+returns text
+language sql
+immutable
+parallel safe
+set search_path = ''
+as $$
+  select case
+    when x.d = '' then null
+    when x.d ~ '^55[1-9][0-9][6-9][0-9]{7}$'
+      then '55' || substr(x.d, 3, 2) || '9' || substr(x.d, 5)
+    else x.d
+  end
+  from (
+    select case
+      when s.mais or s.d !~ '^[1-9][1-9][0-9]{8,9}$' then s.d
+      else '55' || s.d
+    end as d
+    from (
+      select pg_catalog.ltrim(pg_catalog.regexp_replace(coalesce(p_telefone, ''), '\D', '', 'g'), '0') as d,
+             pg_catalog.btrim(coalesce(p_telefone, '')) like '+%' as mais
+    ) as s
+  ) as x;
+$$;
+revoke execute on function public.fn_lgpd_telefone_da_marca(text) from public, anon, authenticated;
+grant execute on function public.fn_lgpd_telefone_da_marca(text) to service_role;
+
+-- A chave da trava consultiva da organização, num lugar só.
+create or replace function public.fn_lgpd_chave_da_marca(p_org uuid)
+returns bigint
+language sql
+immutable
+parallel safe
+set search_path = ''
+as $$
+  select pg_catalog.hashtextextended('lgpd_marca_de_apagamento:' || p_org::text, 0);
+$$;
+revoke execute on function public.fn_lgpd_chave_da_marca(uuid) from public, anon, authenticated;
+grant execute on function public.fn_lgpd_chave_da_marca(uuid) to service_role;
+
+create or replace function public.fn_lgpd_trava_marca_de_apagamento()
+returns trigger language plpgsql security definer
+set search_path = public, pg_temp as $$
+begin
+  perform pg_advisory_xact_lock(public.fn_lgpd_chave_da_marca(new.organization_id));
+  return new;
+end $$;
+revoke execute on function public.fn_lgpd_trava_marca_de_apagamento() from public, anon, authenticated, service_role;
+
+drop trigger if exists trg_lgpd_trava_marca_de_apagamento on public.contacts;
+create trigger trg_lgpd_trava_marca_de_apagamento before update of is_anonymized on public.contacts
+  for each row when (new.is_anonymized and not old.is_anonymized)
+  execute function public.fn_lgpd_trava_marca_de_apagamento();
+
+-- A marca: uma linha por telefone (principal e extras, com o lid de cada um) e
+-- uma pelo e-mail, cada uma com sal próprio, todas com a data do fim do dia.
+create or replace function public.fn_lgpd_guardar_marca_de_apagamento()
+returns trigger language plpgsql security definer
+set search_path = public, extensions, pg_temp as $$
+declare
+  v_alvo record;
+  v_sal bytea;
+  v_dia timestamptz := date_trunc('day', now(), 'UTC') + interval '1 day';
+  v_email text := nullif(lower(btrim(coalesce(old.email, ''))), '');
+begin
+  for v_alvo in
+    select distinct public.fn_lgpd_telefone_da_marca(a.telefone) as telefone, a.lid
+      from (
+        select old.phone_number as telefone, old.wa_lid as lid
+        union all
+        select t.phone_number, t.wa_lid
+          from public.contact_phones t
+         where t.organization_id = new.organization_id and t.contact_id = new.id
+      ) as a
+  loop
+    continue when v_alvo.telefone is null and v_alvo.lid is null;
+    v_sal := gen_random_bytes(32);
+    insert into public.lgpd_marcas_de_apagamento (organization_id, sal, marca_telefone, marca_lid, created_at)
+    values (
+      new.organization_id,
+      v_sal,
+      case when v_alvo.telefone is null then null else hmac(convert_to(v_alvo.telefone, 'UTF8'), v_sal, 'sha256') end,
+      case when v_alvo.lid is null then null else hmac(convert_to(v_alvo.lid, 'UTF8'), v_sal, 'sha256') end,
+      v_dia
+    );
+  end loop;
+  if v_email is not null then
+    v_sal := gen_random_bytes(32);
+    insert into public.lgpd_marcas_de_apagamento (organization_id, sal, marca_email, created_at)
+    values (new.organization_id, v_sal, hmac(convert_to(v_email, 'UTF8'), v_sal, 'sha256'), v_dia);
+  end if;
+  return null;
+end $$;
+revoke execute on function public.fn_lgpd_guardar_marca_de_apagamento() from public, anon, authenticated, service_role;
+
+-- A pergunta. Volátil e em plpgsql: a consulta roda DEPOIS da trava, num
+-- comando que lê o estado confirmado agora. Referência nula = qualquer data.
+create or replace function public.fn_lgpd_titular_apagado_desde(
+  p_org uuid,
+  p_referencia timestamptz,
+  p_telefone text,
+  p_email text
+)
+returns boolean language plpgsql volatile
+set search_path = public, extensions, pg_temp as $$
+declare
+  v_telefone text := public.fn_lgpd_telefone_da_marca(p_telefone);
+  v_email text := nullif(lower(btrim(coalesce(p_email, ''))), '');
+begin
+  if v_telefone is null and v_email is null then
+    return false;
+  end if;
+  perform pg_advisory_xact_lock_shared(public.fn_lgpd_chave_da_marca(p_org));
+  return exists (
+    select 1
+      from public.lgpd_marcas_de_apagamento m
+     where m.organization_id = p_org
+       and (p_referencia is null or m.created_at >= p_referencia)
+       and (
+         (v_telefone is not null and m.marca_telefone is not null and exists (
+            select 1 from unnest(public.fn_telefone_variantes(v_telefone)) as v(digitos)
+             where m.marca_telefone = hmac(convert_to(v.digitos, 'UTF8'), m.sal, 'sha256')))
+         or (v_email is not null and m.marca_email is not null
+             and m.marca_email = hmac(convert_to(v_email, 'UTF8'), m.sal, 'sha256'))
+       )
+  );
+end $$;
+revoke execute on function public.fn_lgpd_titular_apagado_desde(uuid, timestamptz, text, text) from public, anon, authenticated;
+grant execute on function public.fn_lgpd_titular_apagado_desde(uuid, timestamptz, text, text) to service_role;
+
+-- Conferir e criar na mesma transação, com a trava compartilhada tomada pela
+-- pergunta e segura até o commit. Devolve o id novo, ou nulo quando a marca
+-- casa. Colisão de telefone ou e-mail sobe como 23505, igual ao insert direto.
+create or replace function public.fn_lgpd_criar_contato_fora_da_marca(
+  p_org uuid,
+  p_referencia timestamptz,
+  p_nome text,
+  p_telefone text,
+  p_email text,
+  p_source text,
+  p_source_metadata jsonb
+)
+returns uuid language plpgsql volatile
+set search_path = public, pg_temp as $$
+declare
+  v_id uuid;
+begin
+  if public.fn_lgpd_titular_apagado_desde(p_org, p_referencia, p_telefone, p_email) then
+    return null;
+  end if;
+  insert into public.contacts (organization_id, name, phone_number, email, source, source_metadata)
+  values (p_org, p_nome, p_telefone, p_email, p_source, coalesce(p_source_metadata, '{}'::jsonb))
+  returning id into v_id;
+  return v_id;
+end $$;
+revoke execute on function public.fn_lgpd_criar_contato_fora_da_marca(uuid, timestamptz, text, text, text, text, jsonb) from public, anon, authenticated;
+grant execute on function public.fn_lgpd_criar_contato_fora_da_marca(uuid, timestamptz, text, text, text, text, jsonb) to service_role;
+
+-- A escrita do pedido da Yampi, sob as MESMAS travas da anonimização e na
+-- mesma ordem dela: a do contato (`fn_service_lock`, a primeira coisa que a
+-- cascata toma) e depois a da organização. Com as travas na mão, confere a
+-- marca de apagamento, o contato e o pedido, e grava na forma pessoal ou na
+-- suprimida. O `payload` da Yampi já chega sem dado pessoal e é operacional:
+-- o pedido suprimido o mantém, como qualquer pedido sem contato. `p_pessoal`
+-- (id do cliente e rastreio) nulo = quem chama já decidiu suprimir. Devolve
+-- `pessoal` (os gatilhos podem sair) e `previo` (a linha já existia).
+create or replace function public.fn_yampi_gravar_pedido(
+  p_org uuid,
+  p_external_id text,
+  p_referencia timestamptz,
+  p_telefone text,
+  p_email text,
+  p_contato uuid,
+  p_operacional jsonb,
+  p_pessoal jsonb
+)
+returns jsonb language plpgsql volatile
+set search_path = public, pg_temp as $$
+declare
+  v_pedido public.orders;
+  v_op public.orders := jsonb_populate_record(null::public.orders, coalesce(p_operacional, '{}'::jsonb));
+  v_pe public.orders := jsonb_populate_record(null::public.orders, coalesce(p_pessoal, '{}'::jsonb));
+  v_pessoal boolean;
+  v_vinculo_apagado boolean;
+  v_sobrevivente uuid := p_contato;
+  v_acima uuid;
+begin
+  -- Ficha absorvida: a trava da SOBREVIVENTE vem antes da dela, a ordem da
+  -- cascata (que trava a sobrevivente, vira a ficha e só então, na recursão,
+  -- trava as absorvidas). Na ordem inversa, as duas esperariam uma à outra.
+  for v_i in 1..5 loop
+    select c.is_merged_into into v_acima
+      from public.contacts c
+     where c.organization_id = p_org and c.id = v_sobrevivente;
+    exit when v_acima is null;
+    v_sobrevivente := v_acima;
+  end loop;
+  if v_sobrevivente is not null and v_sobrevivente is distinct from p_contato then
+    perform public.fn_service_lock(p_org, v_sobrevivente);
+  end if;
+  if p_contato is not null then
+    perform public.fn_service_lock(p_org, p_contato);
+  end if;
+  perform pg_advisory_xact_lock_shared(public.fn_lgpd_chave_da_marca(p_org));
+
+  select * into v_pedido from public.orders
+   where organization_id = p_org and external_provider = 'yampi' and external_id = p_external_id
+   for update;
+
+  v_pessoal := p_pessoal is not null
+    and not coalesce(v_pedido.is_anonymized, false)
+    and not public.fn_lgpd_titular_apagado_desde(p_org, p_referencia, p_telefone, p_email)
+    and (p_contato is null or exists (
+      select 1 from public.contacts c
+       where c.organization_id = p_org and c.id = p_contato and not c.is_anonymized));
+
+  if v_pedido.id is null then
+    insert into public.orders (
+      organization_id, external_provider, external_id, status, total_cents, currency,
+      payment_method, fulfillment_status, ordered_at, updated_at_remote,
+      contact_id, customer_external_id, payload, tracking_code)
+    values (
+      p_org, 'yampi', p_external_id, v_op.status, v_op.total_cents, coalesce(v_op.currency, 'BRL'),
+      v_op.payment_method, v_op.fulfillment_status, v_op.ordered_at, v_op.updated_at_remote,
+      case when v_pessoal then p_contato end,
+      case when v_pessoal then v_pe.customer_external_id end,
+      coalesce(v_op.payload, '{}'::jsonb),
+      case when v_pessoal then v_pe.tracking_code end);
+  elsif v_pessoal then
+    update public.orders set
+      status = v_op.status, total_cents = v_op.total_cents, currency = coalesce(v_op.currency, currency),
+      payment_method = v_op.payment_method, fulfillment_status = v_op.fulfillment_status,
+      ordered_at = v_op.ordered_at, updated_at_remote = v_op.updated_at_remote, updated_at = now(),
+      payload = coalesce(v_op.payload, payload),
+      contact_id = p_contato, customer_external_id = v_pe.customer_external_id,
+      tracking_code = v_pe.tracking_code
+     where id = v_pedido.id;
+  else
+    -- Suprimido: o operacional muda. A linha sem contato perde o pessoal e não
+    -- ganha marca (é um pedido sem contato como os outros). A linha ainda ligada
+    -- a um contato já anonimizado (a cascata não a alcançou) é tratada como a
+    -- cascata a trataria: perde o pessoal e é marcada. A ligada a outro contato
+    -- vivo não é tocada no pessoal.
+    v_vinculo_apagado := v_pedido.contact_id is not null and exists (
+      select 1 from public.contacts c
+       where c.organization_id = p_org and c.id = v_pedido.contact_id and c.is_anonymized);
+    update public.orders set
+      status = v_op.status, total_cents = v_op.total_cents, currency = coalesce(v_op.currency, currency),
+      payment_method = v_op.payment_method, fulfillment_status = v_op.fulfillment_status,
+      ordered_at = v_op.ordered_at, updated_at_remote = v_op.updated_at_remote, updated_at = now(),
+      payload = coalesce(v_op.payload, payload),
+      is_anonymized = is_anonymized or v_vinculo_apagado,
+      contact_id = case when v_pedido.contact_id is null or v_vinculo_apagado then null else contact_id end,
+      customer_external_id = case when v_pedido.contact_id is null or v_vinculo_apagado then null else customer_external_id end,
+      tracking_code = case when v_pedido.contact_id is null or v_vinculo_apagado then null else tracking_code end
+     where id = v_pedido.id;
+  end if;
+
+  return jsonb_build_object('pessoal', v_pessoal, 'previo', v_pedido.id is not null);
+end $$;
+revoke execute on function public.fn_yampi_gravar_pedido(uuid, text, timestamptz, text, text, uuid, jsonb, jsonb) from public, anon, authenticated;
+grant execute on function public.fn_yampi_gravar_pedido(uuid, text, timestamptz, text, text, uuid, jsonb, jsonb) to service_role;
+
+-- Pedido anonimizado não guarda rastreio. A cascata (passo 6) tira do pedido o
+-- contato, o id do cliente e as chaves de pessoa do `payload`, mas deixava o
+-- `tracking_code` e as chaves de rastreio do `payload`, que levam ao endereço
+-- de entrega na transportadora. Gatilho NO ESTADO, e não um passo copiado para
+-- dentro da cascata: alcança a cascata, `fn_yampi_gravar_pedido` e qualquer
+-- caminho que marque o pedido, e vale também para quem regravar a linha depois.
+-- O nome fala do PEDIDO: a cerca `lgpd-exporta-o-que-redige` lê `new.<coluna> :=`
+-- de função com "anonimiz" no nome como coluna de `contacts`.
+create or replace function public.fn_lgpd_pedido_sem_rastreio()
+returns trigger language plpgsql
+set search_path = public, pg_temp as $$
+begin
+  new.tracking_code := null;
+  new.payload := coalesce(new.payload, '{}'::jsonb) - 'tracking_code' - 'tracking_url';
+  return new;
+end $$;
+revoke execute on function public.fn_lgpd_pedido_sem_rastreio() from public, anon, authenticated, service_role;
+
+drop trigger if exists trg_lgpd_pedido_sem_rastreio on public.orders;
+create trigger trg_lgpd_pedido_sem_rastreio before insert or update on public.orders
+  for each row when (new.is_anonymized)
+  execute function public.fn_lgpd_pedido_sem_rastreio();
+
+-- Os pedidos já anonimizados: uma passada só, que reaplicar não repete (a
+-- condição só pega linha que ainda tem rastreio).
+update public.orders
+   set tracking_code = null,
+       payload = coalesce(payload, '{}'::jsonb) - 'tracking_code' - 'tracking_url'
+ where is_anonymized
+   and (tracking_code is not null or payload ? 'tracking_code' or payload ? 'tracking_url');
+
+-- ---- agendamento da atualização do servidor (migration 9755) ----
+-- Espelho de supabase/migrations/20261218091500_9755_agendamento_da_atualizacao.sql.
+-- O porquê inteiro está no cabeçalho da migration: a tabela `system_update_schedules`
+-- guarda a intenção (horário + versão travada) e `fn_system_update_dispatch_schedule`
+-- cria o run no heartbeat do agente, de forma atômica. Cria função: fica antes da
+-- VARREDURA anon. O `create table` leva `revoke` de anon/authenticated e `grant` ao
+-- service_role no próprio bloco (grants explícitos do apêndice, migration 9037).
+create table if not exists public.system_update_schedules (
+  id uuid primary key default gen_random_uuid(),
+  scheduled_at timestamptz not null,
+  -- Versão-alvo travada no momento de agendar (de `system_version.latest_version`).
+  to_version text not null default '',
+  status text not null default 'scheduled',
+  -- Quem agendou ou, se remarcou, quem remarcou por último: é o autor que o
+  -- despacho confere (sem escopo pleno, o agendamento é dispensado).
+  created_by uuid references auth.users (id) on delete set null,
+  cancelled_by uuid references auth.users (id) on delete set null,
+  -- O run que nasceu deste agendamento (preenchido no despacho).
+  run_id uuid references public.system_update_runs (id) on delete set null,
+  -- Por que o despacho foi adiado (agendamento ainda `scheduled`); vocabulário aberto.
+  deferred_reason text,
+  deferred_at timestamptz,
+  -- Por que o agendamento foi dispensado (`dismissed`); vocabulário aberto.
+  reason text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  resolved_at timestamptz,
+  constraint system_update_schedules_status_check
+    check (status in ('scheduled', 'dispatched', 'cancelled', 'dismissed'))
+);
+
+comment on table public.system_update_schedules is
+  'Agendamento da atualização do servidor (instalação, não tenant). No máximo UM `scheduled`; o run nasce no heartbeat do agente, em fn_system_update_dispatch_schedule, quando scheduled_at <= now(). Lida e escrita só server-side por service_role. Ver lib/system/agendamento.ts.';
+comment on column public.system_update_schedules.to_version is
+  'Versão-alvo travada no momento de agendar; trocar o horário não a troca.';
+comment on column public.system_update_schedules.deferred_reason is
+  'Por que o despacho vencido foi adiado (identity_unconfirmed, compare_failed, run_in_progress, extension_preparing). Nulo quando nada o impede.';
+comment on column public.system_update_schedules.reason is
+  'Por que o agendamento foi dispensado sem rodar (update_now, customized, already_installed, author_revoked).';
+
+-- Um só agendamento pendente por instalação: a garantia de banco contra dois PUT
+-- simultâneos (o check da rota é só otimização, não exclusão mútua).
+create unique index if not exists uniq_system_update_schedules_scheduled
+  on public.system_update_schedules (status)
+  where status = 'scheduled';
+
+-- O heartbeat acha o agendamento do run pendente por `run_id` (para pular a
+-- espera por uso); sem este índice a FK `on delete set null` também varreria a tabela.
+create index if not exists system_update_schedules_run_id_idx
+  on public.system_update_schedules (run_id)
+  where run_id is not null;
+
+-- ZERO POLICIES, DE PROPÓSITO — mesma decisão de `platform_config` (0341): a
+-- linha não pertence a organização nenhuma, então não há predicado de tenant que
+-- isole. RLS ligada sem policy = ninguém alcança pela REST; quem lê e escreve é o
+-- service_role, que bypassa, e só do servidor.
+alter table public.system_update_schedules enable row level security;
+
+-- DUAS origens de grant: (A) o `alter default privileges ... on tables anon` do
+-- baseline alcança toda tabela criada depois dele; (B) o grant que o Postgres dá
+-- ao dono. Revogar de `anon` e `authenticated` fecha as duas; o `service_role` é
+-- concedido por nome.
+revoke all on public.system_update_schedules from anon, authenticated;
+grant select, insert, update, delete on public.system_update_schedules to service_role;
+
+drop trigger if exists trg_system_update_schedules_touch on public.system_update_schedules;
+create trigger trg_system_update_schedules_touch
+  before update on public.system_update_schedules
+  for each row
+  execute function public.fn_touch_updated_at();
+
+-- O despacho atômico. Devolve `{outcome: none|dispatched|deferred|dismissed, ...}`:
+--   none       — nenhum agendamento na janela de despacho (vencido há no máximo 30 min),
+--                ou outro heartbeat já o travou;
+--   dispatched — o run nasceu; traz `run_id`, `schedule_id`, `created_by`, `to_version`;
+--   deferred   — o banco recusou o run; o agendamento segue `scheduled` com `deferred_reason`;
+--   dismissed  — o autor do agendamento deixou de ser dono pleno da instalação
+--                (`reason = author_revoked`); nenhum run nasce.
+-- O TETO de 30 minutos acompanha `ATRASO_TOLERADO_MS` (lib/system/agendamento-contrato.ts):
+-- os dois valores andam juntos. Vencido além dele, o agendamento segue `scheduled`
+-- (o admin o vê como atrasado e troca o horário ou cancela); o heartbeat não o toca.
+-- `security definer` + `search_path` fixo; execução só do service_role.
+create or replace function public.fn_system_update_dispatch_schedule(p_from_version text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+declare
+  v_s public.system_update_schedules%rowtype;
+  v_run uuid;
+  v_motivo text;
+  v_constraint text;
+begin
+  select *
+    into v_s
+    from public.system_update_schedules
+   where status = 'scheduled'
+     and scheduled_at <= now()
+     -- Teto de atraso: o mesmo `ATRASO_TOLERADO_MS` do TypeScript (30 min).
+     and scheduled_at >= now() - interval '30 minutes'
+   order by scheduled_at
+   limit 1
+     for update skip locked;
+
+  if not found then
+    return jsonb_build_object('outcome', 'none');
+  end if;
+
+  -- Quem agendou precisa seguir sendo dono pleno da instalação (mesmo molde de
+  -- `fn_extensions_assert_actor`): agendamento de autor revogado, rebaixado a
+  -- `support_readonly` ou apagado (`created_by` nulo) não vira run.
+  if v_s.created_by is null or not exists (
+    select 1
+      from public.platform_admins
+     where user_id = v_s.created_by
+       and revoked_at is null
+       and scope = 'full'
+  ) then
+    update public.system_update_schedules
+       set status = 'dismissed',
+           reason = 'author_revoked',
+           resolved_at = now(),
+           deferred_reason = null,
+           deferred_at = null
+     where id = v_s.id;
+    return jsonb_build_object('outcome', 'dismissed', 'reason', 'author_revoked', 'schedule_id', v_s.id);
+  end if;
+
+  begin
+    insert into public.system_update_runs (from_version, to_version, status, force_requested, requested_by)
+    values (coalesce(p_from_version, ''), v_s.to_version, 'dispatched', false, v_s.created_by)
+    returning id into v_run;
+  exception
+    when unique_violation then
+      get stacked diagnostics v_constraint = constraint_name;
+      -- Só o índice de run em andamento (0090) é "já há atualização rodando";
+      -- qualquer outra violação é defeito e sobe.
+      if v_constraint = 'uniq_system_update_runs_dispatched' then
+        v_motivo := 'run_in_progress';
+      else
+        raise;
+      end if;
+    when raise_exception then
+      if sqlerrm = 'extension_preparation_in_progress' then
+        v_motivo := 'extension_preparing';
+      else
+        raise;
+      end if;
+  end;
+
+  if v_motivo is not null then
+    update public.system_update_schedules
+       set deferred_reason = v_motivo,
+           deferred_at = now()
+     where id = v_s.id
+       and deferred_reason is distinct from v_motivo;
+    return jsonb_build_object('outcome', 'deferred', 'reason', v_motivo, 'schedule_id', v_s.id);
+  end if;
+
+  update public.system_update_schedules
+     set status = 'dispatched',
+         run_id = v_run,
+         deferred_reason = null,
+         deferred_at = null,
+         resolved_at = now()
+   where id = v_s.id;
+
+  return jsonb_build_object(
+    'outcome', 'dispatched',
+    'run_id', v_run,
+    'schedule_id', v_s.id,
+    'created_by', v_s.created_by,
+    'to_version', v_s.to_version
+  );
+end;
+$fn$;
+
+comment on function public.fn_system_update_dispatch_schedule(text) is
+  'Despacha o agendamento de atualização vencido há no máximo 30 min: trava (for update skip locked), dispensa o de autor sem escopo pleno (author_revoked), insere o run dispatched e marca o agendamento. A recusa do banco (23505 do índice de run em andamento, extension_preparation_in_progress) devolve deferred e mantém o agendamento. Chamada só pelo heartbeat do agente (service_role).';
+
+revoke execute on function public.fn_system_update_dispatch_schedule(text) from public, anon, authenticated;
+grant execute on function public.fn_system_update_dispatch_schedule(text) to service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- a conexão decide se a conversa iniciada pelo celular cria negócio na hora ou quando o contato responder (migration 9766) ----
+-- Espelho da 9766 (issue #6462); o porquê inteiro está no cabeçalho da migration.
+-- Coluna com CHECK ao lado da chave principal (#4670): `na_hora` (DEFAULT, e o
+-- estado de toda instalação de antes) = a primeira fala do operador pelo celular
+-- abre o card, como desde a #2448; `quando_responder` = a fala do operador não
+-- cria card, e ele nasce pelo caminho normal na primeira mensagem do contato,
+-- com origem `whatsapp_operador` (marcador em `conversations.metadata`).
+-- A conversa recebida (anúncio, orgânico) não muda por nenhum dos dois valores;
+-- a chave principal continua valendo por cima.
+--
+-- ⚠️ `default 'na_hora'` é o que torna a atualização invisível. Reaplicável: a
+-- coluna por `add column if not exists`, e a restrição num bloco `do` que só a
+-- cria quando ela ainda não existe. Sem `drop constraint` solto: o `update.sh`
+-- reaplica o apêndice sem ON_ERROR_STOP e em autocommit, e um `add` que falhasse
+-- depois do `drop` deixaria a coluna sem guarda (lição do #2670).
+alter table public.channel_sessions
+  add column if not exists conversa_pelo_celular_cria_negocio text not null default 'na_hora';
+
+do $conversa_pelo_celular$
+begin
+  if not exists (
+    select 1 from pg_constraint
+     where conname = 'channel_sessions_conversa_pelo_celular_modo_valido'
+       and conrelid = 'public.channel_sessions'::regclass
+  ) then
+    alter table public.channel_sessions
+      add constraint channel_sessions_conversa_pelo_celular_modo_valido
+      check (conversa_pelo_celular_cria_negocio in ('na_hora', 'quando_responder'));
+  end if;
+end
+$conversa_pelo_celular$;
+
+comment on column public.channel_sessions.conversa_pelo_celular_cria_negocio is
+  'Issue #6462: a conversa iniciada pelo celular desta conexão cria negócio na hora? na_hora (DEFAULT, e o estado de toda instalação de antes) = sim, a primeira fala do operador pelo celular abre o card, como desde a #2448. quando_responder = a fala do operador não faz nascer card; o contato, a conversa e o Inbox seguem, e o card nasce pelo caminho normal na primeira mensagem do contato (origem whatsapp_operador). A conversa recebida (anúncio, orgânico) não é afetada por nenhum dos valores; a chave conversa_nova_cria_negocio continua valendo por cima.';
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
@@ -99956,13 +100517,17 @@ alter table public.organization_extensions
   check (
     jsonb_typeof(configuration) = 'object'
     and configuration ?& array['density','show_description']
-    and configuration - array['density','show_description','theme'] = '{}'::jsonb
+    and configuration - array['density','show_description','theme','layout'] = '{}'::jsonb
     and configuration->>'density' is not null
     and configuration->>'density' in ('comfortable','compact')
     and jsonb_typeof(configuration->'show_description') = 'boolean'
     and (
       not (configuration ? 'theme')
       or configuration->>'theme' in ('sage','clay','mist','plum','olive')
+    )
+    and (
+      not (configuration ? 'layout')
+      or configuration->>'layout' in ('inbox-em-trilho')
     )
   );
 
@@ -105873,3 +106438,46 @@ $canal_de_sms$;
 
 notify pgrst, 'reload schema';
 
+-- ---- custo do produto lido pelo servidor (migration 9764) ----
+-- Espelho de supabase/migrations/20261218225451_9764_custo_do_produto_lido_pelo_servidor.sql.
+-- No FIM do arquivo de propósito: a lista de colunas sai do catálogo, e colunas
+-- de catalog_products ainda são criadas por blocos abaixo da VARREDURA anon.
+-- O CUSTO DO PRODUTO É LIDO PELO SERVIDOR, NÃO PELA SESSÃO.
+--
+-- A régua (gestor ou acima vê o custo) é a da margem da proposta. A RLS de
+-- `catalog_products` decide LINHA, e o custo é COLUNA: a régua só vale no
+-- banco com privilégio por coluna. Revogar só a coluna não basta enquanto
+-- houver SELECT na tabela, e o REVOKE da tabela leva junto os SELECT por
+-- coluna — por isso a ordem é revogar a tabela e conceder coluna a coluna.
+--
+-- A lista vem de `pg_attribute`, não é escrita aqui: reaplicado pelo
+-- `update.sh`, o bloco alcança coluna que outro bloco tenha criado. Coluna
+-- criada DEPOIS deste bloco numa instalação nova nasceria sem SELECT para a
+-- sessão.
+--
+-- ⚠️ REGRA PARA QUEM VEM DEPOIS: toda coluna nova em `catalog_products` leva,
+-- na MESMA migration (e no mesmo bloco do baseline),
+--     grant select (<coluna>) on public.catalog_products to authenticated;
+-- Exceção: coluna de custo ou de outro dado restrito ao gestor fica SEM o
+-- grant, e entra na lista de exclusão deste bloco (`array[...]` abaixo) e em
+-- `RESTRITAS_AO_GESTOR` da cerca `tests/unit/coluna-nova-do-catalogo-tem-grant.test.ts`.
+-- Fora do array, a reaplicação deste bloco pelo update.sh concederia a coluna.
+do $$
+declare
+  colunas text;
+begin
+  if to_regrole('authenticated') is null then
+    return;
+  end if;
+  select string_agg(quote_ident(a.attname), ', ' order by a.attnum)
+    into colunas
+    from pg_attribute a
+   where a.attrelid = 'public.catalog_products'::regclass
+     and a.attnum > 0
+     and not a.attisdropped
+     -- Coluna restrita ao gestor entra NESTA lista (e em RESTRITAS_AO_GESTOR da
+     -- cerca): este bloco roda a cada update.sh e concede todo o resto.
+     and a.attname <> all (array['custo_cents']);
+  revoke select on public.catalog_products from authenticated;
+  execute format('grant select (%s) on public.catalog_products to authenticated', colunas);
+end $$;
