@@ -295,6 +295,7 @@ afterEach(async () => {
 
 afterAll(async () => {
   await pool.query("delete from orders where organization_id = any($1)", [ORGS]);
+  await pool.query("delete from tenant_integrations where organization_id = any($1)", [ORGS]);
   await pool.query("delete from event_log where organization_id = any($1)", [ORGS]);
   await pool.query("delete from idempotency_keys where organization_id = any($1)", [ORGS]);
   await pool.query("delete from lgpd_requests where organization_id = any($1)", [ORGS]);
@@ -355,7 +356,23 @@ describe("exclusão da loja: o pedido da loja que falhou por motivo passageiro",
       [LOJA_SEGUIU, id],
     );
 
+    // E a reconectou: a credencial nova (OAuth depois do pedido) não é objeto dele.
+    await pool.query(
+      `insert into tenant_integrations (organization_id, provider, oauth_access_token_encrypted, status,
+         store_metadata, webhook_secret_encrypted, last_sync_at)
+       values ($1, 'nuvemshop', '\\xc0ffee'::bytea, 'healthy', '{"store_id":"123"}'::jsonb, '\\x5e'::bytea,
+               (select received_at from lgpd_requests where id = $2) + interval '1 minute')`,
+      [LOJA_SEGUIU, id],
+    );
+
     expect((await processLgpdRedact(evento(id, LOJA_SEGUIU, "tenant"))).detail).toBe("tenant_completed");
+
+    const { rows: conexao } = await pool.query(
+      `select status, encode(oauth_access_token_encrypted, 'hex') as token
+         from tenant_integrations where organization_id = $1`,
+      [LOJA_SEGUIU],
+    );
+    expect(conexao).toEqual([{ status: "healthy", token: "c0ffee" }]);
 
     const { rows } = await pool.query(
       "select external_id, is_anonymized from orders where organization_id = $1 order by external_id",
