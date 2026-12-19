@@ -68,7 +68,7 @@ function responder(c: Cadeia): Resposta {
   if (c.tabela === "tenant_integrations") {
     return { data: { id: "int-1", organization_id: ORG, webhook_secret_encrypted: "cript" } };
   }
-  if (c.tabela === "contacts") {
+  if (c.tabela === "orders") {
     return { data: null, count: 3 };
   }
   return {};
@@ -131,8 +131,11 @@ describe("webhook LGPD store/redact do Nuvemshop", () => {
       requestType: "store_redact",
       emergency: true,
       scope: "tenant",
-      payload: { webhook_log_id: "linha-1", expected_contacts_count: 3 },
+      payload: { webhook_log_id: "linha-1", expected_orders_count: 3 },
     });
+    // O que se espera apagar são os pedidos da loja, não os contatos da organização.
+    expect(daTabela("contacts", "select")).toEqual([]);
+    expect(filtros(daTabela("orders", "select")[0]!)).toContainEqual(["eq", "external_provider", "nuvemshop"]);
     expect(emits()).toHaveLength(1);
     expect(emits()[0]!.args).toMatchObject({ p_event_type: "lgpd.redact_received" });
     expect(argumentos(updates()[0]!, "update")?.[0]).toMatchObject({ status: "processed" });
