@@ -27,6 +27,7 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { logger } from "@/lib/logger";
 import { ipDoCliente } from "@/lib/http/ip-do-cliente";
 import { perfilDaOrganizacao } from "@/lib/legal/perfil-do-pais";
 import { exclusaoForaDoBrasil } from "@/lib/lgpd/atestado-de-anonimizacao";
@@ -122,7 +123,7 @@ export async function POST(
   const { data: request, error: reqErr } = await admin
     .from("lgpd_requests")
     .select(
-      "id, organization_id, request_type, status, contact_id, external_customer_id, due_at, request_payload",
+      "id, organization_id, request_type, status, attempts, contact_id, external_customer_id, due_at, request_payload",
     )
     .eq("organization_id", orgId)
     .eq("id", id)
@@ -239,8 +240,23 @@ export async function POST(
   });
 
   if (emitErr) {
-    console.error("[lgpd-approve] emit_event failed", emitErr.message);
-    // Non-blocking — worker can recover via cron
+    // Sem evento, nada leva o pedido adiante (não há varredura de 'processing'
+    // parado): ele volta ao estado e às tentativas de antes, e quem aprovou vê o
+    // erro. Sem auditoria de aprovação e sem idempotência — a nova tentativa é
+    // uma aprovação nova.
+    logger.error("[lgpd-approve] emit_event failed", { request_id: id, error: emitErr.message });
+    const { error: voltaErr } = await admin
+      .from("lgpd_requests")
+      .update({ status: request.status, attempts: request.attempts, updated_at: new Date().toISOString() })
+      .eq("organization_id", orgId)
+      .eq("id", id)
+      .eq("status", "processing");
+    if (voltaErr) {
+      logger.error("[lgpd-approve] revert after emit failure failed", { request_id: id, error: voltaErr.message });
+    }
+    return fail("internal_error", "Não foi possível enfileirar o processamento. Tente de novo.", 503, {
+      requestId,
+    });
   }
 
   // Audit — fire-and-forget

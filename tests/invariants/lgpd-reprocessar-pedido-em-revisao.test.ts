@@ -26,9 +26,22 @@ const h = vi.hoisted(() => ({
   /** Roda durante o envio do e-mail do art. 12.º: a janela entre a leitura e a gravação da rota. */
   duranteOEnvio: null as null | (() => Promise<void>),
   enviados: 0,
+  /** Roda depois de cada leitura do pedido pelo worker: segura duas execuções lado a lado. */
+  depoisDeLer: null as null | (() => Promise<void>),
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => database }));
+vi.mock("@/lib/lgpd/repository", async (orig) => {
+  const real = await orig<typeof import("@/lib/lgpd/repository")>();
+  return {
+    ...real,
+    findLgpdRequest: vi.fn(async (...args: Parameters<typeof real.findLgpdRequest>) => {
+      const lido = await real.findLgpdRequest(...args);
+      if (h.depoisDeLer) await h.depoisDeLer();
+      return lido;
+    }),
+  };
+});
 vi.mock("@/lib/audit", () => ({
   audit: vi.fn(async (a: { action: string; metadata?: Record<string, unknown> }) => {
     h.audit.push(a);
@@ -89,7 +102,8 @@ const ORG = "0a7e0000-0000-4000-8000-000000000001";
 const LOJA_RETENTA = "0a7e0000-0000-4000-8000-000000000002";
 const LOJA_REPROCESSA = "0a7e0000-0000-4000-8000-000000000003";
 const ORG_PT = "0a7e0000-0000-4000-8000-000000000004";
-const ORGS = [ORG, LOJA_RETENTA, LOJA_REPROCESSA, ORG_PT];
+const LOJA_SEGUIU = "0a7e0000-0000-4000-8000-000000000005";
+const ORGS = [ORG, LOJA_RETENTA, LOJA_REPROCESSA, ORG_PT, LOJA_SEGUIU];
 const QUEBRADO_RETENTA = "0a7e0000-1111-4000-8000-000000000002";
 const QUEBRADO_REPROCESSA = "0a7e0000-1111-4000-8000-000000000003";
 const RECEBIDO = "2026-12-01T12:00:00.000Z";
@@ -117,7 +131,7 @@ async function pedidoLgpd(campos: {
     `insert into lgpd_requests
        (id, organization_id, request_type, source, contact_id, external_customer_id, status, attempts,
         error_message, received_at, due_at, request_payload, scope)
-     values ($1, $2, $3, 'nuvemshop', $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12)`,
+     values ($1, $2, $3, 'nuvemshop', $4, $5, $6, $7, $8, now(), $9, $10::jsonb, $11)`,
     [
       id,
       campos.org,
@@ -127,7 +141,6 @@ async function pedidoLgpd(campos: {
       campos.status ?? "received",
       campos.attempts ?? 0,
       campos.errorMessage ?? null,
-      RECEBIDO,
       DUE,
       JSON.stringify(campos.payload ?? { store_id: "123" }),
       campos.escopo,
@@ -236,7 +249,9 @@ afterEach(async () => {
   await pool.query("drop trigger if exists teste_outra_execucao on public.orders");
   h.antesDoPerfil = null;
   h.duranteOEnvio = null;
+  h.depoisDeLer = null;
   h.audit.length = 0;
+  await pool.query("drop trigger if exists teste_emit_falha on public.event_log");
 });
 
 afterAll(async () => {
@@ -286,6 +301,26 @@ describe("loja inteira: o contato que falhou por motivo passageiro", () => {
 
     expect(r.detail).toBe("pending_review_aguarda_operador");
     expect(await lerPedido(id)).toMatchObject({ status: "pending_review", error_message: "partial_failure", attempts: 3 });
+  });
+
+  it("contato criado DEPOIS do pedido não é alcançado pela passada", async () => {
+    const antigo = await contato(LOJA_SEGUIU);
+    const id = await pedidoLgpd({ org: LOJA_SEGUIU, escopo: "tenant" });
+    // A organização seguiu atendendo: um contato novo, depois do pedido.
+    const novo = await contato(LOJA_SEGUIU);
+    await pool.query(
+      "update contacts set created_at = (select received_at from lgpd_requests where id = $2) + interval '1 minute' where id = $1",
+      [novo, id],
+    );
+
+    expect((await processLgpdRedact(evento(id, LOJA_SEGUIU, "tenant"))).detail).toBe("tenant_completed");
+
+    const { rows } = await pool.query(
+      "select id, is_anonymized from contacts where id = any($1)",
+      [[antigo, novo]],
+    );
+    const anonimizado = Object.fromEntries(rows.map((r: { id: string; is_anonymized: boolean }) => [r.id, r.is_anonymized]));
+    expect(anonimizado).toEqual({ [antigo]: true, [novo]: false });
   });
 
   it("pedido preso em processamento além do teto vira 'failed' por max_attempts_exceeded, sem o contato do titular", async () => {
@@ -356,6 +391,32 @@ describe("reprocessar pelo operador (rota de aprovação)", () => {
     expect(rows[0]?.status).toBe("redacted");
   });
 
+  it("evento que não sai: o pedido volta à revisão com as tentativas de antes, 503, sem auditoria nem idempotência", async () => {
+    const id = await pedidoLgpd({
+      org: LOJA_REPROCESSA,
+      escopo: "tenant",
+      status: "pending_review",
+      attempts: 3,
+      errorMessage: "partial_failure",
+    });
+    await pool.query(`
+      create or replace function public.teste_emit_falha() returns trigger language plpgsql as $$
+      begin raise exception 'fila fora do ar de proposito'; end $$`);
+    await pool.query(
+      `create trigger teste_emit_falha before insert on public.event_log for each row
+       when (new.entity_id = '${id}'::uuid) execute function public.teste_emit_falha()`,
+    );
+
+    expect((await post(id)).status).toBe(503);
+
+    expect(await lerPedido(id)).toMatchObject({ status: "pending_review", attempts: 3, error_message: "partial_failure" });
+    expect(h.audit.filter((a) => a.action === "lgpd.manually_approved")).toEqual([]);
+    const { rows } = await pool.query("select count(*)::int as n from idempotency_keys where endpoint = $1", [
+      `/api/v1/lgpd/requests/${id}/approve`,
+    ]);
+    expect(rows[0]?.n).toBe(0);
+  });
+
   it("pedido concluído: 409, nada reaberto e nenhum evento", async () => {
     const id = await pedidoLgpd({ org: LOJA_REPROCESSA, escopo: "tenant", status: "completed" });
 
@@ -377,6 +438,38 @@ describe("reprocessar pelo operador (rota de aprovação)", () => {
 });
 
 describe("guardas de estado do worker: a execução atrasada não reescreve o pedido", () => {
+  it("duas execuções que leram o mesmo pedido em 'processing': só uma o assume", async () => {
+    const id = await pedidoLgpd({ org: ORG, escopo: "contact", status: "processing", cliente: "5100" });
+    let leram = 0;
+    let soltar!: () => void;
+    const asDuasLeram = new Promise<void>((r) => (soltar = r));
+    h.depoisDeLer = async () => {
+      if (++leram === 2) soltar();
+      await asDuasLeram;
+    };
+
+    const resultados = await Promise.all([
+      processLgpdRedact(evento(id, ORG, "contact")),
+      processLgpdRedact(evento(id, ORG, "contact")),
+    ]);
+
+    expect(resultados.map((r) => r.detail).sort()).toEqual(["pending_review_no_local_footprint", "status_changed"]);
+    expect((await lerPedido(id)).attempts).toBe(1);
+  });
+
+  it("aprovado à mão e esgotado por exceção: volta à revisão com o motivo, não vira 'failed'", async () => {
+    const titular = await contato(ORG);
+    const id = await pedidoLgpd({ org: ORG, escopo: "contact", status: "processing", attempts: 2, contato: titular });
+    await quebrarContato(titular);
+
+    const r = await processLgpdRedact(evento(id, ORG, "contact", { manually_approved: true }));
+
+    expect(r.detail).toBe("redact_failed_terminal");
+    const pedido = await lerPedido(id);
+    expect(pedido.status).toBe("pending_review");
+    expect(pedido.error_message).toContain("contato quebrado de proposito");
+  });
+
   it("contato já anonimizado: o pedido que outra execução fechou como 'failed' não vira 'completed'", async () => {
     await contatoDaLoja("5001", true);
     await pedidoDaLoja("g-5001", "5001");
@@ -435,32 +528,6 @@ describe("guardas de estado do worker: a execução atrasada não reescreve o pe
       art12: { kind: "extension" },
       last_alarm_at: "2026-12-10T00:00:00.000Z",
     });
-  });
-});
-
-describe("contato não achado pelo id da loja", () => {
-  it("com e-mail ou telefone no webhook: motivo próprio, e nenhuma busca por telefone", async () => {
-    // Mesmo telefone de outra pessoa da loja: a busca automática apagaria ela.
-    const outraPessoa = await contato(ORG, { telefone: "+5511988887777" });
-    const id = await pedidoLgpd({
-      org: ORG,
-      escopo: "contact",
-      cliente: "6001",
-      payload: { customer: { id: 6001 }, store_id: "123", identificadores_alem_do_id: ["telefone"] },
-    });
-
-    const r = await processLgpdRedact(evento(id, ORG, "contact"));
-
-    expect(r.detail).toBe("pending_review_identificador_nao_buscado");
-    expect(await lerPedido(id)).toMatchObject({ status: "pending_review", error_message: "identificador_nao_buscado" });
-    const { rows } = await pool.query("select is_anonymized from contacts where id = $1", [outraPessoa]);
-    expect(rows[0]?.is_anonymized).toBe(false);
-  });
-
-  it("sem nenhum identificador além do id: segue no_local_footprint", async () => {
-    const id = await pedidoLgpd({ org: ORG, escopo: "contact", cliente: "6002" });
-
-    expect((await processLgpdRedact(evento(id, ORG, "contact"))).detail).toBe("pending_review_no_local_footprint");
   });
 });
 

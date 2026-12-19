@@ -7,13 +7,13 @@
  *   3. attempts++ (cap 3 → status='failed').
  *   4. Branch by scope:
  *      - 'contact': resolve contactId (req.contact_id || external_customer_id);
- *        if absent → status='pending_review' (L-03 no local footprint, ou
- *        `identificador_nao_buscado` quando a loja mandou e-mail/telefone).
+ *        if absent → status='pending_review' (L-03 no local footprint).
  *        Else call RPC fn_lgpd_cascade_redact_contact (atomic TX).
  *      - 'tenant' (emergency=true, store-level uninstall): batch loop of 100
- *        contacts, cursor por id. Cada passada começa do início: os contatos
- *        já limpos saem do filtro, e os que falharam são tentados de novo. On
- *        finish: organizations.status='redacted' + redacted_at=now().
+ *        contacts que já existiam quando o pedido chegou, cursor por id. Cada
+ *        passada começa do início: os contatos já limpos saem do filtro, e os
+ *        que falharam são tentados de novo. On finish:
+ *        organizations.status='redacted' + redacted_at=now().
  *   5. Mark status='completed' (or 'partial_failure' for tenant).
  *   6. Try Nuvemshop callback (stub when adapter missing).
  *   7. Emit lgpd.redact_applied (success) or lgpd.redact_failed (error).
@@ -321,15 +321,30 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
     };
   }
 
-  // Sob guarda do estado lido: se outra execução (ou a aprovação) mudou o
-  // pedido nesse meio-tempo, nenhuma linha casa e esta execução não o reabre.
-  const { data: assumido } = await admin
+  // Sob guarda do estado E das tentativas lidos: se outra execução (ou a
+  // aprovação) mudou o pedido nesse meio-tempo, nenhuma linha casa e esta
+  // execução não o reabre. As tentativas excluem uma execução da outra quando
+  // as duas leram 'processing' (o estado que a aprovação deixa).
+  const { data: assumido, error: erroAoAssumir } = await admin
     .from("lgpd_requests")
     .update({ status: "processing", attempts: nextAttempts })
     .eq("organization_id", orgId)
     .eq("id", requestId)
     .eq("status", req.status)
+    .eq("attempts", req.attempts)
     .select("id");
+  if (erroAoAssumir) {
+    // Erro de banco não é corrida perdida: o evento volta para a fila.
+    logger.warn("[lgpd-redact-worker] claim failed", {
+      request_id: shortId(requestId),
+      error_hash: sha256(erroAoAssumir.message),
+    });
+    return {
+      consumer_key: "lgpd-redact-worker.v1",
+      status: "error",
+      detail: "claim_failed",
+    };
+  }
   if (!assumido?.length) {
     return {
       consumer_key: "lgpd-redact-worker.v1",
@@ -362,20 +377,12 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
 
       if (!contactId) {
         // L-03: no local footprint — request stays as record but nothing to anonymise.
-        // Se a loja mandou e-mail ou telefone, o motivo é outro: o worker não
-        // busca por eles (coincidência de telefone apagaria outra pessoa), e
-        // cabe ao operador uma busca manual.
-        const recebidos = req.request_payload?.["identificadores_alem_do_id"];
-        const reason =
-          Array.isArray(recebidos) && recebidos.length > 0
-            ? "identificador_nao_buscado"
-            : "no_local_footprint";
         await admin
           .from("lgpd_requests")
           .update({
             status: "pending_review",
-            error_message: reason,
-            result: { reason, orders_unlinked: pedidosDaLoja },
+            error_message: "no_local_footprint",
+            result: { reason: "no_local_footprint", orders_unlinked: pedidosDaLoja },
           })
           .eq("organization_id", orgId)
           .eq("id", requestId)
@@ -386,14 +393,14 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
           organizationId: orgId,
           resourceType: "lgpd_request",
           resourceId: requestId,
-          metadata: { external_customer_id_present: Boolean(req.external_customer_id), reason },
+          metadata: { external_customer_id_present: Boolean(req.external_customer_id) },
           bypassedRls: true,
         });
 
         return {
           consumer_key: "lgpd-redact-worker.v1",
           status: "ok",
-          detail: `pending_review_${reason}`,
+          detail: "pending_review_no_local_footprint",
         };
       }
 
@@ -663,12 +670,17 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
 
       // Lotes pela chave (`id > último lido`): um deslocamento numérico pularia
       // o lote seguinte inteiro, porque cada contato limpo sai do filtro.
+      //
+      // Só quem já existia quando o pedido chegou: a retentativa e o reprocessar
+      // rodam dias depois, e a organização pode ter seguido atendendo (WhatsApp,
+      // outra loja). Esses contatos não são objeto do pedido.
       while (true) {
         let consulta = admin
           .from("contacts")
           .select("id")
           .eq("organization_id", orgId)
-          .eq("is_anonymized", false);
+          .eq("is_anonymized", false)
+          .lte("created_at", req.received_at);
         if (progress.last_id) consulta = consulta.gt("id", progress.last_id);
         const { data: batch, error: batchErr } = await consulta
           .order("id", { ascending: true })
@@ -832,12 +844,17 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
       attempts: nextAttempts,
     });
 
+    // Esgotadas as tentativas de um pedido que uma pessoa aprovou, ele volta à
+    // revisão com o motivo (o operador já está no circuito e pode reprocessar);
+    // sem aprovação, `failed` é terminal como antes.
+    const terminal = nextAttempts >= MAX_ATTEMPTS;
+    const voltaARevisao = terminal && event.payload?.["manually_approved"] === true;
     await admin
       .from("lgpd_requests")
       .update({
-        status: nextAttempts >= MAX_ATTEMPTS ? "failed" : "received",
+        status: voltaARevisao ? "pending_review" : terminal ? "failed" : "received",
         error_message: detail.slice(0, 500),
-        ...(nextAttempts >= MAX_ATTEMPTS
+        ...(terminal && !voltaARevisao
           ? payloadSemContatoDoTitular(await payloadAtual(admin, orgId, requestId))
           : {}),
       })

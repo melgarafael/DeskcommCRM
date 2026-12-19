@@ -242,12 +242,6 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         // e `external_customer_id` e não lê e-mail, telefone nem documento;
         // o e-mail serve só à busca acima, em memória (migration 9768 limpa os antigos).
         customer: customerId !== null ? { id: body.customer?.id } : null,
-        // Só QUAIS identificadores vieram, nunca o valor: sem contato achado,
-        // o worker grava `identificador_nao_buscado` e o operador busca à mão.
-        identificadores_alem_do_id: [
-          ...(customerEmail?.trim() ? ["email"] : []),
-          ...(typeof body.customer?.phone === "string" && body.customer.phone.trim() ? ["telefone"] : []),
-        ],
         store_id: storeId,
         orders_to_redact: body.orders_to_redact ?? [],
         webhook_log_id: webhookLogId,

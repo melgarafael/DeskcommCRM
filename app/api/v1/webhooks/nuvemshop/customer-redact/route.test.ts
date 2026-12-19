@@ -384,18 +384,6 @@ describe("minimização: o pedido de exclusão não guarda o contato do titular"
     for (const dado of [TITULAR.email, "98888", TITULAR.identification]) expect(texto).not.toContain(dado);
   });
 
-  it("guarda QUAIS identificadores vieram além do id, sem o valor deles", async () => {
-    h.acharContato.mockResolvedValue(null);
-    await pedido(corpoCompleto(TITULAR));
-    expect(payloadGravado().identificadores_alem_do_id).toEqual(["email", "telefone"]);
-  });
-
-  it("só o id: nenhum identificador além dele", async () => {
-    h.acharContato.mockResolvedValue(null);
-    await pedido(corpoCompleto({ id: 456 }));
-    expect(payloadGravado().identificadores_alem_do_id).toEqual([]);
-  });
-
   it("sem id na loja: a busca não muda (só por id) e o customer fica nulo", async () => {
     await pedido(corpoCompleto({ email: TITULAR.email, phone: TITULAR.phone, identification: TITULAR.identification }));
 

@@ -212,6 +212,11 @@ beforeAll(async () => {
 
   await pedidoLgpd(PEDIDO_COM_FICHA, CONTATO, "456", [213, 3415, 21515]);
   await pedidoLgpd(PEDIDO_SEM_FICHA, null, "555", []);
+  // A loja inteira só alcança quem já existia quando o pedido chegou (RECEBIDO).
+  await pool.query("update contacts set created_at = $2::timestamptz - interval '1 day' where organization_id = any($1)", [
+    [LOJA_INTEIRA, LOJA_CONTATO_QUEBRADO],
+    RECEBIDO,
+  ]);
 });
 
 afterAll(async () => {
