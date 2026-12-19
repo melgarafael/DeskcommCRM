@@ -674,8 +674,11 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
         });
       }
 
-      // Tenant fully processed → flip organizations.status='redacted'.
-      const { error: orgUpdateErr } = pedidosFalharam
+      // Só a loja inteiramente limpa vira 'redacted': contato ou pedido que
+      // falhou deixa a organização como está e o pedido em revisão.
+      const failedCount = progress.failed_contacts.length;
+      const parcial = failedCount > 0 || pedidosFalharam;
+      const { error: orgUpdateErr } = parcial
         ? { error: null }
         : await admin
             .from("organizations")
@@ -691,8 +694,6 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
 
       const callback = await tryNuvemshopCallback(orgId, req.request_payload ?? {});
 
-      const failedCount = progress.failed_contacts.length;
-      const parcial = failedCount > 0 || pedidosFalharam;
       const finalStatus = parcial ? "pending_review" : "completed";
 
       await admin
@@ -708,7 +709,7 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
             orders_unlinked: pedidosLimpos,
             ...(pedidosFalharam ? { orders_failed: true } : {}),
             callback_status: callback.status,
-            organization_status: pedidosFalharam ? null : "redacted",
+            organization_status: parcial ? null : "redacted",
           },
           cascaded_to: aggregate,
           error_message: parcial ? "partial_failure" : null,

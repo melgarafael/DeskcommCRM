@@ -61,6 +61,9 @@ const PEDIDO_SEM_FICHA = "0a7d0000-2222-4000-8000-000000000002";
 const PEDIDO_DE_NOVO = "0a7d0000-2222-4000-8000-000000000004";
 const PEDIDO_GRANDE = "0a7d0000-2222-4000-8000-000000000005";
 const LOJA_QUEBRADA = "0a7d0000-0000-4000-8000-000000000004";
+const LOJA_CONTATO_QUEBRADO = "0a7d0000-0000-4000-8000-000000000005";
+const CONTATO_QUEBRADO = "0a7d0000-1111-4000-8000-000000000005";
+const PEDIDO_DO_CONTATO_QUEBRADO = "0a7d0000-2222-4000-8000-000000000007";
 const PEDIDO_DA_QUEBRADA = "0a7d0000-2222-4000-8000-000000000006";
 /** Ids listados pela loja no redact grande: acima de um `.in()` só. */
 const LISTADOS_GRANDE = Array.from({ length: 600 }, (_, i) => 50001 + i);
@@ -137,9 +140,9 @@ beforeAll(async () => {
   await pool.query(
     `insert into organizations(id, slug, legal_name, display_name)
      values ($1, $2, 'Loja', 'Loja'), ($3, $4, 'Vizinha', 'Vizinha'), ($5, $6, 'Inteira', 'Inteira'),
-            ($7, $8, 'Quebrada', 'Quebrada')`,
+            ($7, $8, 'Quebrada', 'Quebrada'), ($9, $10, 'Contato quebrado', 'Contato quebrado')`,
     [ORG, `loja-${ORG}`, VIZINHA, `vizinha-${VIZINHA}`, LOJA_INTEIRA, `inteira-${LOJA_INTEIRA}`,
-      LOJA_QUEBRADA, `quebrada-${LOJA_QUEBRADA}`],
+      LOJA_QUEBRADA, `quebrada-${LOJA_QUEBRADA}`, LOJA_CONTATO_QUEBRADO, `contato-quebrado-${LOJA_CONTATO_QUEBRADO}`],
   );
   await pool.query(
     `insert into contacts(id, organization_id, name, display_name, email)
@@ -166,6 +169,12 @@ beforeAll(async () => {
     [LOJA_INTEIRA],
   );
   // Loja cuja exclusão falha num lote de pedidos.
+  // Loja cuja exclusão falha num contato.
+  await pool.query(
+    `insert into contacts(id, organization_id, name, display_name) values ($1, $2, 'Quebrado', 'Quebrado')`,
+    [CONTATO_QUEBRADO, LOJA_CONTATO_QUEBRADO],
+  );
+  await pedidoLgpd(PEDIDO_DO_CONTATO_QUEBRADO, null, "0", [], LOJA_CONTATO_QUEBRADO, "store_redact", "tenant");
   await pedidoDaLoja(LOJA_QUEBRADA, "q1", "77", null);
   await pedidoDaLoja(LOJA_QUEBRADA, "quebra", "77", null);
   await pedidoLgpd(PEDIDO_DA_QUEBRADA, null, "0", [], LOJA_QUEBRADA, "store_redact", "tenant");
@@ -206,7 +215,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  const orgs = [ORG, VIZINHA, LOJA_INTEIRA, LOJA_QUEBRADA];
+  const orgs = [ORG, VIZINHA, LOJA_INTEIRA, LOJA_QUEBRADA, LOJA_CONTATO_QUEBRADO];
   await pool.query("delete from orders where organization_id = any($1)", [orgs]);
   await pool.query("delete from lgpd_requests where organization_id = any($1)", [orgs]);
   await pool.query("delete from storage_redaction_queue where organization_id = any($1)", [orgs]);
@@ -363,6 +372,33 @@ describe("store/redact: a loja inteira", () => {
       [LOJA_QUEBRADA, PEDIDO_DA_QUEBRADA],
     );
     expect(rows[0]?.pedido).toBe("pending_review");
+    expect(rows[0]?.organizacao).not.toBe("redacted");
+  });
+
+  it("erro num contato: o pedido de LGPD fica em revisão e a organização não vira 'redacted'", async () => {
+    await pool.query(`
+      create function public.teste_quebra_contato() returns trigger language plpgsql as $$
+      begin raise exception 'contato quebrado de proposito'; end $$`);
+    await pool.query(
+      `create trigger teste_quebra_contato before update on public.contacts for each row
+       when (old.id = '${CONTATO_QUEBRADO}'::uuid)
+       execute function public.teste_quebra_contato()`,
+    );
+    try {
+      const r = await processLgpdRedact(evento(PEDIDO_DO_CONTATO_QUEBRADO, LOJA_CONTATO_QUEBRADO, "tenant"));
+      expect(r.detail).toBe("partial_failure");
+    } finally {
+      await pool.query("drop trigger teste_quebra_contato on public.contacts");
+      await pool.query("drop function public.teste_quebra_contato()");
+    }
+
+    const { rows } = await pool.query(
+      `select (select status from lgpd_requests where id = $2) as pedido,
+              (select status from organizations where id = $1) as organizacao,
+              (select is_anonymized from contacts where id = $3) as anonimizado`,
+      [LOJA_CONTATO_QUEBRADO, PEDIDO_DO_CONTATO_QUEBRADO, CONTATO_QUEBRADO],
+    );
+    expect(rows[0]).toMatchObject({ pedido: "pending_review", anonimizado: false });
     expect(rows[0]?.organizacao).not.toBe("redacted");
   });
 });
