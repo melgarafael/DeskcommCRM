@@ -24,8 +24,8 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   leitura separadamente. Sem essa autorização, usa as respostas atuais. Ela não
   consulta resultados nem informa prazo ou status de exame.
 
-  Contribuições de @webtecnica, Surya (@sprakashsurya-debug) e @guptasp82-jpg nos
-  pedidos #3474, #3076 e #3063.
+  Contribuições de @webtecnica e Surya (@sprakashsurya-debug) no #3474 e de
+  @guptasp82-jpg no #3063, a partir da #3076; adaptado no #5578.
 
 ### Alterado
 
@@ -43,6 +43,8 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 ### Corrigido
 
 - **A busca de telefone respeita o intervalo de três dias quando o número já está em outra ficha** Quando o canal informava um número já cadastrado em outra ficha, o sistema repetia a consulta a cada 30 minutos e atrasava a busca dos demais contatos. Agora ele registra a tentativa, aguarda três dias para consultar a ficha de novo e conta esses casos separadamente das consultas sem resposta.
+
+  Contribuição de @webinstudio-plugins (#6652, a partir do relato de @hudson-souza-mkt na #6606).
 
 - **A atualização preserva a compatibilidade das extensões já instaladas** Os pacotes já publicados continuam sendo aceitos. A Consulta de laudos declara
   o contrato novo de que precisa, sem mudar os três pacotes anteriores nem suas
