@@ -204,6 +204,117 @@ export async function consultarNumero(
   return { estado: "inalcancavel", detalhe };
 }
 
+/** Uma linha do uso do mês: quantas mensagens e quanto a conta cobrou por elas. */
+export interface LinhaDeUso {
+  mensagens: number;
+  preco: number;
+}
+
+/**
+ * O uso de mensagens da conta de SMS no mês corrente, como a própria conta
+ * cobra (Usage Records, `ThisMonth`). É o que deixa quem opera dizer ao cliente
+ * quanto o canal custou, sem somar mensagem por mensagem: o preço de cada uma
+ * chega atrasado e o aviso de status não o traz.
+ *
+ * - `sms` e `mms`: mensagens enviadas e recebidas. O preço já conta as partes
+ *   cobradas; a contagem é de mensagens, não de partes.
+ * - `taxasDasOperadoras`: as taxas das operadoras dos EUA, que a conta lança
+ *   numa categoria própria.
+ * - `registroA2p`: as taxas do registro de remetente (A2P 10DLC).
+ *
+ * O total é da CONTA, não do número: se a mesma conta atende outros números
+ * ou outros sistemas, eles entram na soma. A tela diz isso.
+ */
+export interface UsoDoMes {
+  inicio: string | null;
+  fim: string | null;
+  atualizadoEm: string | null;
+  moeda: string | null;
+  sms: LinhaDeUso;
+  mms: LinhaDeUso;
+  taxasDasOperadoras: number;
+  registroA2p: number;
+  total: number;
+}
+
+// Limite conhecido: a documentação lista `sms` e `sms-messages-carrierfees` como
+// categorias separadas, mas ninguém conferiu numa conta real se o `price` de
+// `sms` já traz as taxas das operadoras. Se trouxer, a fatia das taxas entra
+// duas vezes no total (erro para cima, do tamanho de `taxasDasOperadoras`).
+const CATEGORIAS_DO_USO = ["sms", "mms", "sms-messages-carrierfees", "mms-messages-carrierfees", "a2p-registration-fees"];
+
+function numeroDoUso(valor: unknown): number {
+  const n = typeof valor === "number" ? valor : typeof valor === "string" ? Number(valor) : NaN;
+  // O sinal do preço não é documentado; o que importa é o valor cobrado.
+  return Number.isFinite(n) ? Math.abs(n) : 0;
+}
+
+/** Soma em dinheiro sem o resto do ponto flutuante (o fornecedor cobra em até 5 casas). */
+function somaDoUso(...valores: number[]): number {
+  return Math.round(valores.reduce((t, v) => t + v, 0) * 1e5) / 1e5;
+}
+
+export async function usoDoMes(
+  creds: SmsCredentials,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ ok: true; uso: UsoDoMes } | { ok: false; detalhe: string }> {
+  if (!ACCOUNT_SID.test(creds.accountSid)) return { ok: false, detalhe: "identificador da conta fora do formato" };
+  // Sem `Category`, a conta devolve uma linha por categoria; `PageSize` largo
+  // para a página trazer todas e a leitura ser uma chamada só.
+  const url = `${API_BASE}/Accounts/${creds.accountSid}/Usage/Records/ThisMonth.json?PageSize=1000`;
+  let res: Response;
+  try {
+    res = await fetchImpl(url, {
+      method: "GET",
+      headers: { Authorization: autorizacao(creds) },
+      signal: AbortSignal.timeout(TETO_DE_ESPERA_MS),
+    });
+  } catch (err) {
+    return { ok: false, detalhe: err instanceof Error ? err.message.slice(0, 200) : "erro" };
+  }
+  const json = (await res.json().catch(() => null)) as {
+    usage_records?: Array<Record<string, unknown>>;
+    message?: unknown;
+  } | null;
+  if (!res.ok || !Array.isArray(json?.usage_records)) {
+    return { ok: false, detalhe: `${res.status} ${typeof json?.message === "string" ? json.message : ""}`.trim() };
+  }
+
+  const porCategoria = new Map<string, Record<string, unknown>>();
+  for (const r of json.usage_records) {
+    if (typeof r.category === "string" && CATEGORIAS_DO_USO.includes(r.category)) porCategoria.set(r.category, r);
+  }
+  const linha = (categoria: string): LinhaDeUso => ({
+    mensagens: numeroDoUso(porCategoria.get(categoria)?.count),
+    preco: numeroDoUso(porCategoria.get(categoria)?.price),
+  });
+  const preco = (categoria: string) => numeroDoUso(porCategoria.get(categoria)?.price);
+  const texto = (campo: string): string | null => {
+    for (const r of json.usage_records ?? []) if (typeof r[campo] === "string" && r[campo]) return r[campo] as string;
+    return null;
+  };
+
+  const sms = linha("sms");
+  const mms = linha("mms");
+  const taxasDasOperadoras = somaDoUso(preco("sms-messages-carrierfees"), preco("mms-messages-carrierfees"));
+  const registroA2p = preco("a2p-registration-fees");
+  const moeda = [...porCategoria.values()].map((r) => r.price_unit).find((m) => typeof m === "string" && m);
+  return {
+    ok: true,
+    uso: {
+      inicio: texto("start_date"),
+      fim: texto("end_date"),
+      atualizadoEm: texto("as_of"),
+      moeda: typeof moeda === "string" ? moeda.toUpperCase() : null,
+      sms,
+      mms,
+      taxasDasOperadoras,
+      registroA2p,
+      total: somaDoUso(sms.preco, mms.preco, taxasDasOperadoras, registroA2p),
+    },
+  };
+}
+
 export type RecebimentoDoNumero = "apontado" | "outro_endereco" | "sem_resposta";
 
 /**

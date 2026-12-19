@@ -62,6 +62,7 @@ import { mediaPersistHandler } from "@/workers/media-persist-worker.handler";
 import { ragIndexerHandler } from "@/workers/rag-indexer.handler";
 import { lojaIntegradaOrderHandler } from "@/workers/loja-integrada-order.handler";
 import { nuvemshopOrderHandler } from "@/workers/nuvemshop-order.handler";
+import { yampiOrderHandler } from "@/workers/yampi-order.handler";
 
 const RODA: EventHandler[] = [
   followupReactivityHandler,
@@ -92,6 +93,9 @@ const RODA: EventHandler[] = [
   // nunca voltaria — a Nuvemshop não reenvia o webhook e a reativação não
   // reprocessa (spec §1.3).
   nuvemshopOrderHandler,
+  // Conector nativo da Yampi: entrada do webhook materializada em `orders`,
+  // mesma regra da Nuvemshop (sem saída para o cliente).
+  yampiOrderHandler,
 ];
 
 const PULA: EventHandler[] = [

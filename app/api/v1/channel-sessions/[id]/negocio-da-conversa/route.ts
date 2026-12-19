@@ -24,7 +24,7 @@ type Context = { params: Promise<{ id: string }> };
  * nasce na hora ou só quando o contato responder (#6462)?
  *
  * Os padrões são os do banco (`not null default true` e `not null default
- * 'na_hora'`, migrations 9459 e 9747): a rota não decide nada quando a coluna
+ * 'na_hora'`, migrations 9459 e 9766): a rota não decide nada quando a coluna
  * não veio — só a ausência de leitura vira erro.
  *
  * Mesma porta de admin da tela de conexões (`ai-access`, `acervo`): leitura para

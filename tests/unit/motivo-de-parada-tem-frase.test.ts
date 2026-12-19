@@ -350,6 +350,7 @@ describe("dente da catraca: a fixture prova os dois lados", () => {
     });
     const faltando = cobrarFrases(varredura, mapa, [], RAIZ).faltando;
     expect(faltando.map((o) => o.motivo).sort()).toEqual([
+      "motivo_inventado_sem_frase",
       "motivo_novo_sem_frase",
       "outro_motivo_sem_frase",
     ]);
