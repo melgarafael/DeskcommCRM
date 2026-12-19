@@ -10,9 +10,10 @@
  *        if absent → status='pending_review' (L-03 no local footprint).
  *        Else call RPC fn_lgpd_cascade_redact_contact (atomic TX).
  *      - 'tenant' (emergency=true, store-level uninstall): batch loop of 100
- *        contacts with checkpointed offset persisted in
- *        request_payload.progress. On finish: organizations.status='redacted'
- *        + redacted_at=now().
+ *        contacts que já existiam quando o pedido chegou, cursor por id. Cada
+ *        passada começa do início: os contatos já limpos saem do filtro, e os
+ *        que falharam são tentados de novo. On finish:
+ *        organizations.status='redacted' + redacted_at=now().
  *   5. Mark status='completed' (or 'partial_failure' for tenant).
  *   6. Try Nuvemshop callback (stub when adapter missing).
  *   7. Emit lgpd.redact_applied (success) or lgpd.redact_failed (error).
@@ -50,27 +51,26 @@ function shortId(id: string): string {
   return id.slice(0, 8);
 }
 
-interface TenantProgress {
-  processed: number;
-  /**
-   * Último contato lido, em ordem de id. A leitura filtra `is_anonymized =
-   * false`, e cada contato limpo sai desse filtro: um deslocamento numérico
-   * pulava o lote seguinte inteiro. Checkpoint antigo (`batch_offset`) recomeça
-   * do início, o que é seguro porque os já limpos não voltam ao filtro.
-   */
-  last_id: string | null;
-  failed_contacts: string[];
-}
-
-function readTenantProgress(payload: Record<string, unknown> | null | undefined): TenantProgress {
-  const raw = (payload?.["progress"] ?? null) as Record<string, unknown> | null;
-  return {
-    processed: typeof raw?.["processed"] === "number" ? (raw["processed"] as number) : 0,
-    last_id: typeof raw?.["last_id"] === "string" ? (raw["last_id"] as string) : null,
-    failed_contacts: Array.isArray(raw?.["failed_contacts"])
-      ? ((raw["failed_contacts"] as unknown[]).filter((x) => typeof x === "string") as string[])
-      : [],
-  };
+/**
+ * O payload como está AGORA na linha, para regravá-lo. A rota do art. 12.º
+ * (`art12`) e o alarme de SLA (`last_alarm_at`) gravam chaves próprias nele
+ * enquanto o worker roda; espalhar o payload lido no início as apagaria.
+ * ponytail: sobra a janela entre esta leitura e o update; fechá-la pede uma
+ * função SQL que mescle a chave no banco (mudança de schema, fora deste worker).
+ */
+async function payloadAtual(
+  admin: ReturnType<typeof createAdminClient>,
+  orgId: string,
+  requestId: string,
+): Promise<Record<string, unknown> | null> {
+  const { data, error } = await admin
+    .from("lgpd_requests")
+    .select("request_payload")
+    .eq("organization_id", orgId)
+    .eq("id", requestId)
+    .maybeSingle();
+  if (error) throw new Error(`request_payload_reread_failed: ${error.message}`);
+  return ((data as { request_payload?: Record<string, unknown> | null } | null)?.request_payload ?? null);
 }
 
 async function tryNuvemshopCallback(
@@ -281,15 +281,34 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
 
   // 2. attempts cap + transition to processing.
   const nextAttempts = req.attempts + 1;
+  if (nextAttempts > MAX_ATTEMPTS && req.status === "pending_review") {
+    // A revisão já é o lugar do humano: o pedido fica nela, com o motivo real
+    // (`partial_failure`, `no_local_footprint`…), e o operador o reprocessa
+    // pela rota de aprovação, que devolve as tentativas a zero. Virar `failed`
+    // aqui apagava o motivo e fechava a porta do reprocessar.
+    return {
+      consumer_key: "lgpd-redact-worker.v1",
+      status: "skipped",
+      detail: "pending_review_aguarda_operador",
+    };
+  }
+  // Uma pessoa aprovou este pedido (a marca mora no pedido, gravada pela rota
+  // de aprovação): esgotadas as tentativas, ele volta à revisão com o motivo,
+  // em vez de virar `failed` — qualquer que seja o evento que chegou aqui.
+  const aprovadoAMao = req.request_payload?.["aprovacao_manual"] === true;
   if (nextAttempts > MAX_ATTEMPTS) {
     await admin
       .from("lgpd_requests")
-      .update({
-        status: "failed",
-        error_message: "max_attempts_exceeded",
-        // `failed` é terminal (o worker não o reabre): e-mail e telefone saem.
-        ...payloadSemContatoDoTitular(req.request_payload),
-      })
+      .update(
+        aprovadoAMao
+          ? { status: "pending_review", error_message: req.error_message ?? "max_attempts_exceeded" }
+          : {
+              status: "failed",
+              error_message: "max_attempts_exceeded",
+              // `failed` é terminal (o worker não o reabre): e-mail e telefone saem.
+              ...payloadSemContatoDoTitular(await payloadAtual(admin, orgId, requestId)),
+            },
+      )
       .eq("organization_id", orgId)
       .eq("id", requestId)
       .eq("status", req.status);
@@ -299,7 +318,7 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
       organizationId: orgId,
       resourceType: "lgpd_request",
       resourceId: requestId,
-      metadata: { reason: "max_attempts_exceeded", attempts: req.attempts },
+      metadata: { reason: "max_attempts_exceeded", attempts: req.attempts, pending_review: aprovadoAMao },
       bypassedRls: true,
     });
 
@@ -310,11 +329,37 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
     };
   }
 
-  await admin
+  // Sob guarda do estado E das tentativas lidos: se outra execução (ou a
+  // aprovação) mudou o pedido nesse meio-tempo, nenhuma linha casa e esta
+  // execução não o reabre. As tentativas excluem uma execução da outra quando
+  // as duas leram 'processing' (o estado que a aprovação deixa).
+  const { data: assumido, error: erroAoAssumir } = await admin
     .from("lgpd_requests")
     .update({ status: "processing", attempts: nextAttempts })
     .eq("organization_id", orgId)
-    .eq("id", requestId);
+    .eq("id", requestId)
+    .eq("status", req.status)
+    .eq("attempts", req.attempts)
+    .select("id");
+  if (erroAoAssumir) {
+    // Erro de banco não é corrida perdida: o evento volta para a fila.
+    logger.warn("[lgpd-redact-worker] claim failed", {
+      request_id: shortId(requestId),
+      error_hash: sha256(erroAoAssumir.message),
+    });
+    return {
+      consumer_key: "lgpd-redact-worker.v1",
+      status: "error",
+      detail: "claim_failed",
+    };
+  }
+  if (!assumido?.length) {
+    return {
+      consumer_key: "lgpd-redact-worker.v1",
+      status: "skipped",
+      detail: "status_changed",
+    };
+  }
 
   const scope = req.scope ?? scopeFromEvent;
 
@@ -348,7 +393,8 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
             result: { reason: "no_local_footprint", orders_unlinked: pedidosDaLoja },
           })
           .eq("organization_id", orgId)
-          .eq("id", requestId);
+          .eq("id", requestId)
+          .eq("status", "processing");
 
         await audit({
           action: "lgpd.redact_no_local_footprint",
@@ -432,7 +478,7 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
           .update({
             status: "completed",
             completed_at: new Date().toISOString(),
-            ...payloadSemContatoDoTitular(req.request_payload),
+            ...payloadSemContatoDoTitular(await payloadAtual(admin, orgId, requestId)),
             result: { already_anonymized: true, contact_id: contactId, orders_unlinked: pedidosDaLoja },
             error_message: null,
             cascaded_to: {},
@@ -554,7 +600,7 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
         .update({
           status: "completed",
           completed_at: new Date().toISOString(),
-          ...payloadSemContatoDoTitular(req.request_payload),
+          ...payloadSemContatoDoTitular(await payloadAtual(admin, orgId, requestId)),
           result: {
             contact_id: contactId,
             cascaded_to: cascade.counts,
@@ -621,17 +667,28 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
     // TENANT scope (store-level uninstall)
     // ---------------------------------------------------------------------
     if (scope === "tenant") {
-      const progress = readTenantProgress(req.request_payload);
+      // O cursor vale só DENTRO da passada: o contato que falha continua no
+      // filtro `is_anonymized = false`, e sem o cursor o lote o leria de novo
+      // para sempre. Entre passadas ele não serve — os limpos já saem do
+      // filtro —, e guardá-lo deixava o contato que falhou atrás do cursor em
+      // toda retentativa: a loja nunca virava 'redacted'. Cada passada (a
+      // retentativa do evento e o reprocessar do operador) começa do início.
+      const progress = { processed: 0, last_id: null as string | null, failed_contacts: [] as string[] };
       const aggregate = { contacts: 0, conversations: 0, messages: 0 };
 
-      // Lotes pela chave (`id > último lido`), com checkpoint a cada lote. O
-      // contato que falha continua no filtro, mas fica para trás do cursor.
+      // Lotes pela chave (`id > último lido`): um deslocamento numérico pularia
+      // o lote seguinte inteiro, porque cada contato limpo sai do filtro.
+      //
+      // Só quem já existia quando o pedido chegou: a retentativa e o reprocessar
+      // rodam dias depois, e a organização pode ter seguido atendendo (WhatsApp,
+      // outra loja). Esses contatos não são objeto do pedido.
       while (true) {
         let consulta = admin
           .from("contacts")
           .select("id")
           .eq("organization_id", orgId)
-          .eq("is_anonymized", false);
+          .eq("is_anonymized", false)
+          .lte("created_at", req.received_at);
         if (progress.last_id) consulta = consulta.gt("id", progress.last_id);
         const { data: batch, error: batchErr } = await consulta
           .order("id", { ascending: true })
@@ -670,17 +727,6 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
         }
 
         progress.last_id = rows[rows.length - 1]!.id;
-
-        // Persist checkpoint.
-        const updatedPayload = {
-          ...(req.request_payload as Record<string, unknown>),
-          progress,
-        };
-        await admin
-          .from("lgpd_requests")
-          .update({ request_payload: updatedPayload })
-          .eq("organization_id", orgId)
-          .eq("id", requestId);
 
         // If the page was short-read we're done.
         if (rows.length < TENANT_BATCH_SIZE) break;
@@ -742,7 +788,8 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
           error_message: parcial ? "partial_failure" : null,
         })
         .eq("organization_id", orgId)
-        .eq("id", requestId);
+        .eq("id", requestId)
+        .eq("status", "processing");
 
       await admin.rpc("emit_event" as never, {
         p_event_type: "lgpd.redact_applied",
@@ -805,12 +852,19 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
       attempts: nextAttempts,
     });
 
+    // Esgotadas as tentativas de um pedido que uma pessoa aprovou, ele volta à
+    // revisão com o motivo (o operador já está no circuito e pode reprocessar);
+    // sem aprovação, `failed` é terminal como antes.
+    const terminal = nextAttempts >= MAX_ATTEMPTS;
+    const voltaARevisao = terminal && aprovadoAMao;
     await admin
       .from("lgpd_requests")
       .update({
-        status: nextAttempts >= MAX_ATTEMPTS ? "failed" : "received",
+        status: voltaARevisao ? "pending_review" : terminal ? "failed" : "received",
         error_message: detail.slice(0, 500),
-        ...(nextAttempts >= MAX_ATTEMPTS ? payloadSemContatoDoTitular(req.request_payload) : {}),
+        ...(terminal && !voltaARevisao
+          ? payloadSemContatoDoTitular(await payloadAtual(admin, orgId, requestId))
+          : {}),
       })
       .eq("organization_id", orgId)
       .eq("id", requestId)

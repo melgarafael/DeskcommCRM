@@ -46,7 +46,7 @@ const VARIANT_LABELS: Record<LgpdRequestType, { button: string; title: string; d
     button: "Aprovar anonimização (tenant)",
     title: "Aprovar anonimização de tenant",
     description:
-      "Ao confirmar, todos os dados pessoais do tenant serão anonimizados (irreversível). Esta ação afeta todos os contatos do tenant.",
+      "Ao confirmar, os dados pessoais dos contatos que já existiam quando o pedido chegou são anonimizados (irreversível). Concluída a exclusão, a organização deixa de operar.",
   },
 };
 
@@ -56,8 +56,9 @@ export function ApproveButton({ requestId, requestType, status, titular }: Appro
   const [open, setOpen] = useState(false);
   const { mutate, isPending } = useApproveLgpdRequest();
 
-  // Only show if status is 'received'
-  if (status !== "received") return null;
+  // 'received' aprova; exclusão em 'pending_review' reprocessa (a mesma rota).
+  const reprocessa = status === "pending_review" && requestType !== "data_request";
+  if (status !== "received" && !reprocessa) return null;
 
   const labels = VARIANT_LABELS[requestType];
   const isValid = reason.trim().length >= 10;

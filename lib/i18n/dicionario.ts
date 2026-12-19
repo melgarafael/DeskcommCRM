@@ -12893,8 +12893,8 @@ export const DICIONARIO: Traducoes = {
   },
   "Aprovar anonimização (tenant)": { es: "Aprobar anonimización (tenant)" },
   "Aprovar anonimização de tenant": { es: "Aprobar anonimización de tenant" },
-  "Ao confirmar, todos os dados pessoais do tenant serão anonimizados (irreversível). Esta ação afeta todos os contatos do tenant.": {
-    es: "Al confirmar, se anonimizarán todos los datos personales del tenant (irreversible). Esta acción afecta a todos los contactos del tenant.",
+  "Ao confirmar, os dados pessoais dos contatos que já existiam quando o pedido chegou são anonimizados (irreversível). Concluída a exclusão, a organização deixa de operar.": {
+    es: "Al confirmar, se anonimizarán los datos personales de los contactos que ya existían cuando llegó la solicitud (irreversible). Una vez concluida la eliminación, la organización deja de operar.",
   },
   "Aprovação registrada — request mudou para processing": {
     es: "Aprobación registrada — la solicitud pasó a estado Procesando",
