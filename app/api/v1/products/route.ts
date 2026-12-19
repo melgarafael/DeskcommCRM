@@ -137,8 +137,15 @@ export async function POST(req: NextRequest): Promise<Response> {
   }
 
   const supabase = authz.supabase;
+  // A chave `capacidade_do_produto` é a MESMA que liga o campo `capacidade` e o
+  // catálogo datado (#5149): desligada, a API recusa `inicio_em`/`fim_em` com
+  // 422, como já faz com `capacidade`, para não gravar data que ninguém vê.
+  const mandaCapacidadeOuData =
+    Boolean(parsed.data.capacidade) ||
+    parsed.data.inicio_em !== undefined ||
+    parsed.data.fim_em !== undefined;
   if (
-    parsed.data.capacidade &&
+    mandaCapacidadeOuData &&
     !(await capacidadesDaOrganizacao(supabase, authz.organizationId)).includes("capacidade_do_produto")
   ) {
     return fail("validation_failed", t("A capacidade do produto está desligada nesta empresa."), 422, { requestId });

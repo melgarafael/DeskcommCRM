@@ -8,9 +8,16 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { catalogEntry, deCapacidadeDesligada } from "@/lib/mcp/tools/catalog";
 import { crmListDatedItems } from "@/lib/mcp/tools/comercio";
 import { produtoCreateSchema, produtoPatchSchema } from "@/lib/schemas/produtos";
 import type { McpContext } from "@/lib/mcp/types";
+
+const capacidadesDaLoja = vi.hoisted(() => ({ ligadas: [] as string[] }));
+
+vi.mock("@/lib/organizacao/capacidades", () => ({
+  capacidadesDaOrganizacao: vi.fn(async () => capacidadesDaLoja.ligadas),
+}));
 
 interface Chamada {
   metodo: string;
@@ -59,7 +66,11 @@ const RODA_DE_SAMBA: Linha = {
   inicio_em: "2026-12-20T18:00:00-03:00",
 };
 
-function montarMundo(opcoes: { timezone?: string | null; locale?: string | null; linhas?: Linha[] } = {}) {
+function montarMundo(
+  opcoes: { timezone?: string | null; locale?: string | null; linhas?: Linha[]; capacidadeLigada?: boolean } = {},
+) {
+  capacidadesDaLoja.ligadas =
+    opcoes.capacidadeLigada === false ? [] : ["capacidade_do_produto"];
   const chamadas: Chamada[] = [];
   let colunasOrg = "";
 
@@ -114,8 +125,10 @@ function listar(ctx: McpContext, input: EntradaDaLista) {
     intervalo?: { de: string; ate: string; rotulo: string };
     fuso?: string;
     itens: Array<{ codigo: string; quando: string; preco: string; disponivel: boolean }>;
+    tem_mais?: boolean;
     mensagem?: string;
     motivo?: string;
+    error?: string;
   }>;
 }
 
@@ -204,6 +217,29 @@ describe("crm_list_dated_items — os quatro períodos no fuso da organização"
     expect(r.mensagem).toContain("16/12");
   });
 
+  it("avisa quando cortou no limite de 50: tem_mais true só quando sobrou item", async () => {
+    const muitos: Linha[] = Array.from({ length: 60 }, (_, i) => ({
+      ...SHOW,
+      id: `prod-${i}`,
+      codigo: `SHOW-${String(i).padStart(2, "0")}`,
+      nome: `Show ${i}`,
+    }));
+    const { ctx } = montarMundo({ linhas: muitos });
+    const cortado = await listar(ctx, { periodo: "fim_de_semana" });
+    expect(cortado.itens).toHaveLength(50);
+    expect(cortado.tem_mais).toBe(true);
+
+    const { ctx: ctxCinquenta } = montarMundo({ linhas: muitos.slice(0, 50) });
+    const exato = await listar(ctxCinquenta, { periodo: "fim_de_semana" });
+    expect(exato.itens).toHaveLength(50);
+    expect(exato.tem_mais).toBe(false);
+
+    const { ctx: ctxPoucos } = montarMundo({ linhas: [SHOW, RODA_DE_SAMBA] });
+    const pouco = await listar(ctxPoucos, { periodo: "fim_de_semana" });
+    expect(pouco.itens).toHaveLength(2);
+    expect(pouco.tem_mais).toBe(false);
+  });
+
   it("o schema exige periodo do vocabulário fechado", () => {
     const shape = crmListDatedItems.inputSchema;
     expect(() => shape.periodo.parse(undefined)).toThrow();
@@ -229,6 +265,50 @@ describe("produto aceita a data (#5149)", () => {
     expect(editado.fim_em).toBe("2027-01-06T23:00:00-03:00");
   });
 
+  it("recusa fim_em antes de inicio_em com 422 no schema (criação e edição)", () => {
+    const caixa = { codigo: "SHOW-3", nome: "Show invertido", preco_cents: 5000 };
+    const criado = produtoCreateSchema.safeParse({
+      ...caixa,
+      inicio_em: "2026-12-20T21:00:00-03:00",
+      fim_em: "2026-12-19T21:00:00-03:00",
+    });
+    expect(criado.success).toBe(false);
+    if (!criado.success) {
+      expect(criado.error.issues.some((i) => i.path.join(".") === "fim_em")).toBe(true);
+    }
+
+    const editado = produtoPatchSchema.safeParse({
+      inicio_em: "2026-12-20T21:00:00-03:00",
+      fim_em: "2026-12-19T21:00:00-03:00",
+    });
+    expect(editado.success).toBe(false);
+    if (!editado.success) {
+      expect(editado.error.issues.some((i) => i.path.join(".") === "fim_em")).toBe(true);
+    }
+  });
+
+  it("aceita fim_em igual ou depois do início e o PATCH que manda só uma ponta", () => {
+    const base = { codigo: "SHOW-4", nome: "Show certinho", preco_cents: 5000 };
+    expect(
+      produtoCreateSchema.safeParse({
+        ...base,
+        inicio_em: "2026-12-19T21:00:00-03:00",
+        fim_em: "2026-12-19T21:00:00-03:00",
+      }).success,
+    ).toBe(true);
+    expect(
+      produtoCreateSchema.safeParse({
+        ...base,
+        inicio_em: "2026-12-19T21:00:00-03:00",
+        fim_em: "2026-12-20T21:00:00-03:00",
+      }).success,
+    ).toBe(true);
+    // Uma ponta só não tem par no corpo: o PATCH precisa passar pelo `23514`
+    // do banco e virar 422 na rota.
+    expect(produtoPatchSchema.safeParse({ fim_em: "2026-12-19T21:00:00-03:00" }).success).toBe(true);
+    expect(produtoPatchSchema.safeParse({ inicio_em: "2026-12-19T21:00:00-03:00" }).success).toBe(true);
+  });
+
   it("recusa data sem fuso (instante precisa dizer em que relógio)", () => {
     const r = produtoCreateSchema.safeParse({
       codigo: "SHOW-2",
@@ -237,5 +317,27 @@ describe("produto aceita a data (#5149)", () => {
       inicio_em: "2026-12-19T21:00:00",
     });
     expect(r.success).toBe(false);
+  });
+});
+
+describe("crm_list_dated_items — nasce desligada por empresa (#5149)", () => {
+  it("a entrada está na chave capacidade_do_produto e fora de atender", () => {
+    const entrada = catalogEntry("crm_list_dated_items");
+    expect(entrada?.capacidade).toBe("capacidade_do_produto");
+    expect(entrada?.pacotes).toEqual(["vender"]);
+    expect(entrada?.pacotes).not.toContain("atender");
+  });
+
+  it("a chave desligada tira a ferramenta da tela de capacidades e do agente", () => {
+    expect(deCapacidadeDesligada("crm_list_dated_items", [])).toBe(true);
+    expect(deCapacidadeDesligada("crm_list_dated_items", ["capacidade_do_produto"])).toBe(false);
+  });
+
+  it("o handler confere de novo e recusa quando a chave está desligada", async () => {
+    const { ctx, chamadas } = montarMundo({ capacidadeLigada: false });
+    const r = await listar(ctx, { periodo: "hoje" });
+    expect(r.error).toContain("desligad");
+    expect(r.itens).toBeUndefined();
+    expect(chamadas).toHaveLength(0);
   });
 });

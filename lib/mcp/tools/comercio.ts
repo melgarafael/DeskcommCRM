@@ -540,6 +540,16 @@ export const crmListDatedItems: McpToolDefinition<typeof itensDatadosInputShape>
   requiresRole: "agent",
   requiresScope: "mcp:read",
   handler: async (input, ctx) => {
+    // Nasce DESLIGADA por empresa (chave `capacidade_do_produto`): a tela de
+    // capacidades, o agente e o MCP externo filtram pelo catálogo, mas o handler
+    // confere de novo — é a última porta, e falha fechada se `settings` não ler.
+    if (
+      !(await capacidadesDaOrganizacao(ctx.supabase, ctx.organizationId)).includes(
+        "capacidade_do_produto",
+      )
+    ) {
+      return { error: "Os itens com data do catálogo estão desligados nesta organização." };
+    }
     const fuso = await fusoDaOrganizacao(ctx.supabase, ctx.organizationId);
     const agora = new Date();
     const resolvido = resolverPeriodoDoCatalogo(
@@ -596,6 +606,9 @@ export const crmListDatedItems: McpToolDefinition<typeof itensDatadosInputShape>
         rotulo: resolvido.rotulo,
       },
       fuso,
+      // O teto de 50 é o padrão desta leitura: sem este aviso, um mês com 60
+      // itens seria apresentado como a programação inteira.
+      tem_mais: filtradas.length > topo.length,
       itens: topo.map((produto) => ({
         codigo: produto.codigo,
         nome: produto.nome,

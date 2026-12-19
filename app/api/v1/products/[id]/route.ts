@@ -63,8 +63,13 @@ export async function PATCH(
   const { fotos, ...campos } = parsed.data;
 
   const supabase = authz.supabase;
+  // A chave `capacidade_do_produto` também governa o item datado (#5149):
+  // desligada, mandar `inicio_em` ou `fim_em` é 422 — como já era para
+  // `capacidade`, sem gravar data que a tela e o agente não mostram.
+  const mandaCapacidadeOuData =
+    Boolean(campos.capacidade) || campos.inicio_em !== undefined || campos.fim_em !== undefined;
   if (
-    campos.capacidade &&
+    mandaCapacidadeOuData &&
     !(await capacidadesDaOrganizacao(supabase, authz.organizationId)).includes("capacidade_do_produto")
   ) {
     return fail("validation_failed", t("A capacidade do produto está desligada nesta empresa."), 422, { requestId });
@@ -141,6 +146,14 @@ export async function PATCH(
     if (caminhos?.length) await apagarDoBucket(authz.organizationId, id, caminhos, requestId);
     if (error.code === "23505") {
       return fail("conflict", t("Já existe um produto com esse código."), 409, { requestId });
+    }
+    // 23514 = o `check` de coerência das datas recusou o PATCH que mandou só
+    // uma ponta (a outra veio da linha guardada): é corpo inválido, não 500.
+    if (error.code === "23514") {
+      return fail("validation_failed", t("O fim não pode ser antes do início."), 422, {
+        requestId,
+        details: { fim_em: [t("O fim não pode ser antes do início.")] },
+      });
     }
     return fail("internal_error", "Erro ao salvar o produto.", 500, { requestId });
   }

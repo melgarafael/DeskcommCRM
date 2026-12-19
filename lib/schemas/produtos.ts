@@ -145,7 +145,20 @@ const fotos = z
     });
   });
 
-export const produtoCreateSchema = z.object({
+/**
+ * `fim_em` antes de `inicio_em` é corpo inválido, não erro do banco (#5149).
+ * O `check` do banco também recusa o par (e cobre o PATCH que manda só uma
+ * ponta contra a linha guardada); aqui a recusa sai como 422 com o campo
+ * nomeado, sem depender de o banco responder `23514`.
+ */
+const MENSAGEM_FIM_ANTES_DO_INICIO = "O fim não pode ser antes do início.";
+
+function fimDepoisDoInicio(d: { inicio_em?: string | null; fim_em?: string | null }): boolean {
+  if (!d.inicio_em || !d.fim_em) return true;
+  return new Date(d.fim_em).getTime() >= new Date(d.inicio_em).getTime();
+}
+
+const produtoBaseSchema = z.object({
   codigo,
   nome,
   descricao: z.string().trim().max(2000).optional(),
@@ -183,6 +196,11 @@ export const produtoCreateSchema = z.object({
   fotos: fotos.optional(),
 });
 
+export const produtoCreateSchema = produtoBaseSchema.refine(fimDepoisDoInicio, {
+  path: ["fim_em"],
+  message: MENSAGEM_FIM_ANTES_DO_INICIO,
+});
+
 /**
  * Tudo opcional: o PATCH muda o que veio e não encosta no resto.
  *
@@ -191,11 +209,14 @@ export const produtoCreateSchema = z.object({
  * `ativo: true`, zerando o estoque e reativando o produto. Os campos com default
  * são redeclarados aqui, sem ele.
  */
-export const produtoPatchSchema = produtoCreateSchema.partial().extend({
-  controla_estoque: z.boolean().optional(),
-  quantidade: z.number().int().min(0).optional(),
-  ativo: z.boolean().optional(),
-});
+export const produtoPatchSchema = produtoBaseSchema
+  .partial()
+  .extend({
+    controla_estoque: z.boolean().optional(),
+    quantidade: z.number().int().min(0).optional(),
+    ativo: z.boolean().optional(),
+  })
+  .refine(fimDepoisDoInicio, { path: ["fim_em"], message: MENSAGEM_FIM_ANTES_DO_INICIO });
 
 export type ProdutoCreate = z.infer<typeof produtoCreateSchema>;
 export type ProdutoPatch = z.infer<typeof produtoPatchSchema>;
