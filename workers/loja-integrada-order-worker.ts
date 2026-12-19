@@ -347,14 +347,40 @@ export async function processLojaIntegradaOrderCreated(row: EventRow): Promise<H
     return { consumer_key, status: "skipped", detail: "evento_nao_consumido" };
   }
 
-  const pedido = pedidoDoEvento(row);
+  const admin = createAdminClient();
+
+  // O evento só aponta para a linha do aviso; o corpo mora lá, numa tabela com
+  // retenção. Evento sem o ponteiro é do formato antigo e traz o corpo no
+  // próprio payload.
+  // ponytail: o ramo antigo existe para os eventos pendentes na hora da
+  // atualização; some quando nenhuma instalação puder ter um.
+  const idDoAviso = texto(row.payload?.webhook_event_log_id);
+  let corpo = row.payload ?? {};
+  if (idDoAviso) {
+    const { data: aviso, error: erroAviso } = await admin
+      .from("webhook_events_log")
+      .select("payload_parsed")
+      .eq("id", idDoAviso)
+      .eq("organization_id", row.organization_id)
+      .maybeSingle();
+    if (erroAviso) return { consumer_key, status: "error", detail: erroAviso.message };
+    const guardado = objeto(aviso?.payload_parsed);
+    // Corpo esvaziado pela retenção (ou aviso de outra organização): não há o
+    // que gravar, e reentregar não traz o corpo de volta. Erro PERMANENTE e
+    // não `skipped`: o dreno marca o evento `dead` na hora e abre `event_dead`
+    // na Central — um pedido que não entrou não pode sumir calado.
+    if (!guardado) {
+      return { consumer_key, status: "error", permanent: true, detail: "aviso_sem_corpo" };
+    }
+    corpo = guardado;
+  }
+
+  const pedido = pedidoDoEvento({ ...row, payload: corpo });
   if (!pedido) {
     // Lacuna declarada: sem `id` não há chave natural. Melhor não ter pedido
     // do que ter dois.
     return { consumer_key, status: "skipped", detail: "pedido_sem_id_externo" };
   }
-
-  const admin = createAdminClient();
 
   // Leitura do que já existe SÓ para preservar `contact_id`, não rebaixar
   // status e enxergar a linha já anonimizada. A escrita continua sendo um

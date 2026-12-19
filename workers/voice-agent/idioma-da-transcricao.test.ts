@@ -58,8 +58,12 @@ describe("idiomaDaTranscricao: locale da organização → código do Whisper", 
     expect(idiomaDaTranscricao("en-US")).toBe("en");
   });
 
-  it("idioma desconhecido (fr-FR) cai no reserva: pt", () => {
-    expect(idiomaDaTranscricao("fr-FR")).toBe("pt");
+  it("fr-CA vira fr", () => {
+    expect(idiomaDaTranscricao("fr-CA")).toBe("fr");
+  });
+
+  it("idioma desconhecido (de-DE) cai no reserva: pt", () => {
+    expect(idiomaDaTranscricao("de-DE")).toBe("pt");
   });
 
   it("string vazia cai no reserva: pt", () => {

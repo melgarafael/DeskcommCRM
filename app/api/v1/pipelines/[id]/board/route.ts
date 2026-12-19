@@ -67,7 +67,6 @@ import { logger } from "@/lib/logger";
 import { buscaEmLotes } from "@/lib/supabase/em-lotes";
 import { lerPaginado, lerPaginadoEmLotes } from "@/lib/supabase/pagina";
 import { createClient } from "@/lib/supabase/server";
-import { idsDeContatosPessoais } from "@/app/api/v1/conversations/_handler";
 import type { BoardData, Pipeline, Stage } from "@/lib/kanban/types";
 import type { Lead } from "@/lib/types/leads";
 import { ocultarProvaMetaNaResposta } from "@/lib/leads/prova-meta-lead-submitted";
@@ -885,6 +884,10 @@ async function responder(
       .eq("organization_id", orgId)
       .eq("pipeline_id", pipelineId)
       .neq("status", "archived")
+      // Pessoal não entra no quadro (spec 21, etapa 8) via campo calculado
+      // (migration 9765); o coalesce preserva negócio sem contato. No banco,
+      // para o count/cursor paginado descreverem o conjunto visível.
+      .eq("contato_pessoal", false)
       .order("position_in_stage")
       .order("id");
     if (filtroDoCursor) consulta = consulta.or(filtroDoCursor);
@@ -924,20 +927,11 @@ async function responder(
   }
   const leads = leituraDosLeads.linhas;
 
-  // Contato pessoal some do board mas a linha continua no banco (spec 21, etapa
-  // 8, decisão 2 — critério 4): o card não é listado e volta ao desmarcar, com
-  // o histórico intacto. Filtro em memória sobre a lista já lida: o board não
-  // pagina, então nada se perde por filtrar depois de ler. NUNCA `delete`.
-  const pessoais = await idsDeContatosPessoais(
-    supabase,
-    (pipeline as Pipeline).organization_id,
-  );
-  const leadsVisiveis =
-    pessoais.length > 0
-      ? ((leads ?? []) as Lead[]).filter(
-          (l) => l.contact_id === null || !pessoais.includes(l.contact_id),
-        )
-      : ((leads ?? []) as Lead[]);
+  // Contato pessoal já foi excluído no BANCO pela query do quadro
+  // (`contato_pessoal = false`, migration 9765), sem lista de ids/limite; a
+  // linha continua no banco (spec 21, etapa 8 — critério 4) e volta ao
+  // desmarcar. NUNCA `delete`.
+  const leadsVisiveis = (leads ?? []) as Lead[];
 
   // ─── O RECORTE DE ENCERRADOS ANTIGOS (#2995) ────────────────────────────
   // A opção é POR FUNIL (`crm_pipelines.settings.ocultar_encerrados_dias`,

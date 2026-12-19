@@ -5,14 +5,48 @@ import { montarPainelDeVendas, type NegocioDoPainel, type VendaRegistradaDoPaine
 export const origens = ["meta", "google", "outras", "sem_origem"] as const;
 export type Origem = (typeof origens)[number];
 
-// Expressão fixa para consultas que leem source_metadata de public.contacts.
-export const origemDoContatoSql = `case
-  when source_metadata->>'ad_platform' = 'meta_ads' then 'meta'
-  when source_metadata->>'ad_platform' = 'google_ads' then 'google'
+// Origem de um contato como ela era no instante `instante` (expressão SQL da data da entrada).
+// O primeiro toque de anúncio é gravado depois (ad_captured_at); um toque posterior à entrada
+// não pode reescrever a origem de um período já fechado. Tolerância de 5 min cobre o carimbo
+// gravado no mesmo nascimento do contato (nascimento-do-lead.ts), atrasado só pelo processamento.
+// Sem ad_captured_at (gravado antes do campo existir) vale como hoje.
+// A comparação é por texto ISO em UTC (o carimbo é `toISOString()`), sem cast: um valor
+// malformado não derruba o relatório, só deixa de contar como anúncio da entrada.
+export const origemDoContatoSql = (instante: string) => {
+  const limite = `to_char((${instante}) at time zone 'UTC' + interval '5 minutes', 'YYYY-MM-DD"T"HH24:MI:SS')`;
+  const anuncioAteAEntrada = `(left(coalesce(source_metadata->>'ad_captured_at', ''), 19) <= ${limite})`;
+  const plataforma = `(case when ${anuncioAteAEntrada} then source_metadata->>'ad_platform' end)`;
+  return `case
+  when ${plataforma} = 'meta_ads' then 'meta'
+  when ${plataforma} = 'google_ads' then 'google'
   when nullif(trim(source_metadata->>'utm_source'), '') is not null
-    or nullif(trim(source_metadata->>'ad_platform'), '') is not null then 'outras'
+    or nullif(trim(${plataforma}), '') is not null then 'outras'
   else 'sem_origem'
 end`;
+};
+
+// Leads por origem (app/app/analise/leads/page.tsx): parâmetros $1 org, $2 início, $3 fim,
+// $4 filtro de origem ('todas' ou uma origem), $5 limite, $6 deslocamento.
+export const sqlDeLeadsPorOrigem = `with contatos as (
+        select id, created_at as criado_em,
+          coalesce(nullif(display_name, ''), nullif(name, '')) as nome,
+          ${origemDoContatoSql("created_at")} as origem,
+          nullif(trim(source_metadata->>'utm_source'), '') as fonte,
+          nullif(trim(source_metadata->>'utm_campaign'), '') as campanha,
+          coalesce(nullif(source_metadata->>'ad_title', ''), nullif(source_metadata->>'utm_ad', ''),
+            nullif(source_metadata->>'ad_id', '')) as anuncio,
+          nullif(trim(source_metadata->>'utm_adset'), '') as conjunto
+        from public.contacts
+        where organization_id = $1 and created_at >= $2 and created_at < $3
+          and kind = 'person' and contact_type = 'cliente' and not is_anonymized and is_merged_into is null
+      ), totais as (
+        select origem, count(*)::int as total from contatos group by origem
+      ), pagina as (
+        select * from contatos where $4 = 'todas' or origem = $4
+        order by criado_em desc, id desc limit $5 offset $6
+      )
+      select coalesce((select jsonb_object_agg(origem, total) from totais), '{}') as totais,
+        coalesce((select jsonb_agg(p order by criado_em desc, id desc) from pagina p), '[]') as leads`;
 
 type LinhaDeConversas = {
   dia: string;
@@ -29,7 +63,7 @@ type Negocio = NegocioDoPainel & { id: string; origem: Origem; tem_venda_registr
 type VendaRegistrada = VendaRegistradaDoPainel & { origem: Origem };
 
 const conversasDoPeriodoSql = `
-  select v.contact_id, v.created_at, ${origemDoContatoSql} as origem
+  select v.contact_id, v.created_at, ${origemDoContatoSql("v.created_at")} as origem
   from public.conversations v
   join public.contacts c on c.organization_id = v.organization_id and c.id = v.contact_id
   where v.organization_id = $1 and v.created_at >= $2 and v.created_at < $3
