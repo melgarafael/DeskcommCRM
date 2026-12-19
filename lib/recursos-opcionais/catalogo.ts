@@ -244,6 +244,11 @@ const TEXTO_DO_MODULO: Record<ModuloOpcional, { nome: string; oQueFaz: string }>
     nome: "Loja Integrada",
     oQueFaz: "Os pedidos da Loja Integrada entram no CRM e mudam de status quando a loja avisa que foram pagos, enviados ou cancelados.",
   },
+  yampi: {
+    nome: "Conector nativo Yampi",
+    oQueFaz:
+      "Recebe webhooks da Yampi (pedidos, PIX pendente, pagamento recusado, rastreio e carrinho abandonado) e dispara automações no CRM e WhatsApp.",
+  },
 };
 
 /**

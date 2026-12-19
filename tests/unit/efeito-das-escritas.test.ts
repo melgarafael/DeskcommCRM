@@ -208,9 +208,19 @@ describe("a fiação do predicado (quem responde × quem pergunta)", () => {
     expect(fonte.match(/criarEfeitoDasEscrituras\(\)/g) ?? []).toHaveLength(1);
     // a ponte recebe o coletor nos DOIS modos (prévia e produção)
     // (a ponte também recebe as nativas do turno — `duplicata-nativa-some-do-turno-mcp.test.ts`)
+    //
+    // #5317 — a opção "A IA preenche este campo" pôs `camposDaFicha` no MESMO
+    // objeto da ponte. A decisão aqui foi de CERCA, não de código: o alvo do
+    // funil viaja junto do coletor, e a escrita da ficha continua sendo a de
+    // sempre (`crm_update_lead`), anotada pelo MESMO `efeitosDoTurno` — a ponte
+    // não ganhou um segundo caminho de escrita, então o código do PR está certo.
+    // O que esta linha protege é o coletor único nos DOIS modos; por isso ela
+    // passou a nomear o campo novo (em vez de virar um `.*` que aceitaria
+    // qualquer coisa) e a exigir que o alvo venha do carregador do turno.
     expect(fonte).toMatch(
-      /preview\s*\?\s*\{ readOnly: true, efeitos: efeitosDoTurno, nativasDoTurno \}\s*:\s*\{ readOnly: false, efeitos: efeitosDoTurno, nativasDoTurno \}/,
+      /preview\s*\?\s*\{ readOnly: true, efeitos: efeitosDoTurno, nativasDoTurno, camposDaFicha \}\s*:\s*\{ readOnly: false, efeitos: efeitosDoTurno, nativasDoTurno, camposDaFicha \}/,
     );
+    expect(fonte).toMatch(/const camposDaFicha = await carregarCamposDaFichaDoTurno\(/);
     // o before-send recebe a leitura do MESMO coletor
     expect(fonte).toMatch(/registro: registroDoTurno\(\),/);
     // a prévia arma igual ao turno real (o motivo escrito em `preview.ts` para a agenda)

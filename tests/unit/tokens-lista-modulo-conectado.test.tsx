@@ -92,3 +92,20 @@ describe("lista de tokens com token de módulo", () => {
     expect(h.toastOk).toHaveBeenCalledWith("Token revogado.");
   });
 });
+
+describe("paginação de tokens", () => {
+  it("ordena os tokens antes de dividi-los em páginas", async () => {
+    h.tokens = Array.from({ length: 25 }, (_, i) => ({
+      ...COMUM,
+      id: `t-${i}`,
+      name: `Token ${String(24 - i).padStart(2, "0")}`,
+    }));
+    render(<ApiTokensClient />);
+    expect(screen.getByText("Token 24")).toBeTruthy();
+    expect(screen.queryByText("Token 00")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /Nome/ }));
+    expect(screen.getByText("Token 00")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Próxima página" }));
+    expect(screen.getByText("Token 24")).toBeTruthy();
+  });
+});

@@ -1,5 +1,5 @@
 {
-  "host_api_version": 2,
+  "host_api_version": 3,
   "areas": [
     "contatos",
     "negocios",
@@ -698,7 +698,7 @@
         {
           "nome": "testRunSchema",
           "origem": "@/lib/ai/agents/validation",
-          "hash": "41e23329e62f2637"
+          "hash": "0866ce10cc536a4d"
         }
       ],
       "resposta": []
@@ -1218,7 +1218,7 @@
         {
           "nome": "listConversationsQuerySchema",
           "origem": "@/lib/schemas",
-          "hash": "f305ef4191df4bf6"
+          "hash": "f84120ef8f9ac93b"
         }
       ],
       "resposta": []

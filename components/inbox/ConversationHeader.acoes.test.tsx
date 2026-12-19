@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { ConversationHeader } from "./ConversationHeader";
@@ -430,4 +430,27 @@ describe("#3003 — a guia de Liberar não promete o automático quando ele não
       expect(screen.getByRole("button", { name: "Liberar" }).getAttribute("title")).toBe(caso.guia);
     });
   }
+});
+
+describe("#5756 — comentário do YouTube não volta ao automático", () => {
+  const calada = {
+    assigned_to_user_id: "u1",
+    assignee_kind: "user",
+    bot_silenced_until: "infinity",
+  };
+
+  it("conversa de comentário calada não oferece Devolver ao automático; a mesma conversa de mensagem oferece", async () => {
+    montar({ nome: "controle", conversa: calada, esperadas: [] });
+    await abrirOMenu();
+    expect(naArea("Devolver ao automático")).toBe(true);
+    cleanup();
+
+    montar({
+      nome: "comentário",
+      conversa: { ...calada, metadata: { origem_da_conversa: "comentario_do_youtube" } },
+      esperadas: [],
+    });
+    await abrirOMenu();
+    expect(naArea("Devolver ao automático")).toBe(false);
+  });
 });
