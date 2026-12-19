@@ -16042,5 +16042,17 @@
   "ainda tem pessoa ligada": "still has a linked person",
   "tem integração ligada": "has a linked integration",
   "ganhou um vínculo novo depois": "gained a new link afterwards",
-  "foi fundido com outra ficha": "was merged with another record"
+  "foi fundido com outra ficha": "was merged with another record",
+  "Falta o seu aceite": "Your approval is missing",
+  "O que ela pede:": "What it asks for:",
+  "Enquanto você não aceitar, ela não responde ao cliente.": "Until you approve, it does not reply to the customer.",
+  "Autorizar": "Authorize",
+  "Peça a um administrador da organização para autorizar.": "Ask an organization admin to authorize it.",
+  "Responde ao cliente no seu lugar, com aceite próprio.": "Replies to the customer on your behalf, with its own approval.",
+  "Responde ao cliente no seu lugar e passa a conversa para uma pessoa, com aceite próprio.": "Replies to the customer on your behalf and hands the conversation to a person, with its own approval.",
+  "Passa a conversa para uma pessoa, com aceite próprio.": "Hands the conversation to a person, with its own approval.",
+  "Usa somente o contexto já selecionado desta conversa, com aceite separado e opcional.": "Uses only the context already selected from this conversation, with a separate, optional approval.",
+  "Contexto opcional desta conversa": "Optional context from this conversation",
+  "Sem esta autorização, a coleta usa apenas as respostas atuais do cliente.": "Without this authorization, the collection uses only the customer's current replies.",
+  "Autorizar contexto desta conversa": "Authorize context from this conversation"
 }

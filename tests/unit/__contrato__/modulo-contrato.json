@@ -1,5 +1,5 @@
 {
-  "host_api_version": 2,
+  "host_api_version": 3,
   "areas": [
     "contatos",
     "negocios",
