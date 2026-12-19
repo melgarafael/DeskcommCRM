@@ -466,6 +466,13 @@ export const MODULOS_NA_TELA: ReadonlyArray<{
     foraDoMenu: "Não cria porta no menu do CRM: ele libera uma aba em",
     painelEm: "/app/connections",
   },
+  {
+    modulo: "yampi",
+    id: "modulo-yampi",
+    rotulo: "Conector nativo Yampi",
+    descricao:
+      "Ligado, libera a tela de integração da Yampi, o receptor de webhooks e os gatilhos de pedidos, PIX pendente, pagamento recusado, rastreio e carrinho abandonado nas automações. Desligado, quem não usa Yampi não vê a tela nem os gatilhos, e o receptor recusa webhooks com 404.",
+  },
 ];
 
 /**

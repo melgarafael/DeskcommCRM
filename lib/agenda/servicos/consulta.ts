@@ -12,6 +12,8 @@ const dadosDoServicoSchema = z.object({
   duration_minutes: z.number().int().positive(), slot_interval_minutes: z.number().int().positive().nullable(),
   service_revision: z.number().int().positive(), requires_confirmation: z.boolean(), destination_calendar_id: z.uuid().nullable(),
   service_publication_mode: z.enum(["none", "service", "professional"]),
+  /** Ligada, cada evento opaco de agenda Google consome uma vaga; desligada (padrão), bloqueia o serviço. */
+  google_event_uses_slot: z.boolean().default(false),
   schedule: z.array(horarioDoServicoSchema), professionals: z.array(z.uuid()),
   /** `kind='space'` é lugar reservável (capacidade em pessoas); `resource` é exigência com unidades. */
   resources: z.array(z.object({

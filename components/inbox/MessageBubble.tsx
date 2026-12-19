@@ -251,6 +251,10 @@ export function MessageBubble({
   podeReenviarDeOutros = false,
 }: Props) {
   const [editando, setEditando] = useState(false);
+  // #6413: a apagada pelo atendente entra recolhida na conversa — o corpo só
+  // aparece depois do clique em "ver", para a equipe não confundir a bolha
+  // riscada com a mensagem corrigida que veio em seguida.
+  const [verApagada, setVerApagada] = useState(false);
   const [texto, setTexto] = useState(message.body ?? "");
   const [apagando, setApagando] = useState(false);
   const [ocultando, setOcultando] = useState(false);
@@ -801,23 +805,43 @@ export function MessageBubble({
           </div>
         ) : apagada ? (
           <div className="space-y-1">
-            <p className="italic leading-snug opacity-80">{t(marcadorDaApagada(message.direction))}</p>
-            {/* O WhatsApp revoga o envio; o CRM conserva o corpo para auditoria
-                interna. Não revelamos texto de uma mensagem apagada pelo cliente
-                (`textoDaApagadaApareceNaInbox`). */}
-            {textoApagadoVisivel && message.body && (
-              <div className="border-t border-current/20 pt-1">
-                <p className="text-[10px] opacity-70">{t("Visível só aqui no CRM")}</p>
-                <p className="whitespace-pre-wrap wrap-anywhere leading-snug"><TextoComLinks texto={message.body} /></p>
-              </div>
-            )}
-            {/* Apagada pelo CONTATO: o corpo não vem no payload (#4500). Quem
-                decide se ele aparece é o servidor, ao clique — e o aviso de
-                exclusão CONTINUA acima, porque a mensagem segue apagada. O
-                botão só existe com `texto_retido`: o servidor só manda o sinal
-                quando há corpo guardado E a empresa autorizou algum perfil. */}
-            {!textoApagadoVisivel && message.texto_retido === true && (
-              <TextoRetidoDaMensagem mensagemId={message.id} />
+            {/* Apagada pelo ATENDENTE (#6413): a linha continua no histórico,
+                mas a conversa a mostra recolhida — só o convite "ver", em cinza
+                e pequeno. O conteúdo escondido por padrão é o que impede a
+                equipe de confundir a bolha apagada com a mensagem corrigida
+                que a substituiu. Auditoria e exportação seguem como antes. */}
+            {textoApagadoVisivel ? (
+              verApagada ? (
+                <>
+                  <p className="italic leading-snug opacity-80">{t(marcadorDaApagada(message.direction))}</p>
+                  {message.body && (
+                    <div className="border-t border-current/20 pt-1">
+                      <p className="text-[10px] opacity-70">{t("Visível só aqui no CRM")}</p>
+                      <p className="whitespace-pre-wrap wrap-anywhere leading-snug"><TextoComLinks texto={message.body} /></p>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setVerApagada(true)}
+                  className="text-left text-[11px] italic leading-snug text-muted-foreground underline-offset-2 hover:underline"
+                >
+                  {t("Mensagem apagada · ver")}
+                </button>
+              )
+            ) : (
+              <>
+                <p className="italic leading-snug opacity-80">{t(marcadorDaApagada(message.direction))}</p>
+                {/* Apagada pelo CONTATO: o corpo não vem no payload (#4500). Quem
+                    decide se ele aparece é o servidor, ao clique — e o aviso de
+                    exclusão CONTINUA acima, porque a mensagem segue apagada. O
+                    botão só existe com `texto_retido`: o servidor só manda o sinal
+                    quando há corpo guardado E a empresa autorizou algum perfil. */}
+                {message.texto_retido === true && (
+                  <TextoRetidoDaMensagem mensagemId={message.id} />
+                )}
+              </>
             )}
           </div>
         ) : ocultaNoCrm ? (

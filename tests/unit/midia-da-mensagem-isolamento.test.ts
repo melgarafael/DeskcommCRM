@@ -39,7 +39,14 @@ vi.mock("@/lib/auth/require-role", () => ({
 }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
-    storage: { from: () => ({ createSignedUrl: estado.assinar, download: estado.baixar }) },
+    storage: {
+      from: () => ({
+        createSignedUrl: estado.assinar,
+        download: estado.baixar,
+        // O objeto guardado tem o tipo gravado na linha.
+        info: async () => ({ data: { contentType: estado.mensagem.media_mime as string | undefined }, error: null }),
+      }),
+    },
     from: () => {
       const query = {
         select: () => query,

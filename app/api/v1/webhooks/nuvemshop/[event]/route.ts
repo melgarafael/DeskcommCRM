@@ -107,8 +107,9 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
 
   const externalId = externalIdFor(event, body);
 
-  // Idempotent log insert. webhook_events_log doesn't have a unique constraint
-  // on (provider, external_id) yet, so we manually check for an existing row.
+  // Idempotent log insert. The manual pre-check avoids relying on the insert
+  // failing; the partial unique index `uniq_webhook_events_log_nuvemshop`
+  // (migration 9763) is what guards the race between simultaneous deliveries.
   const { data: existing } = await admin
     .from("webhook_events_log")
     .select("id")
@@ -145,6 +146,12 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
   });
 
   if (insertErr) {
+    // 23505 = corrida entre duas entregas simultâneas: o índice parcial cravou
+    // a primeira e esta é a duplicata — ack, não 500 (o Nuvemshop reentregaria
+    // por mais 48h).
+    if ((insertErr as { code?: string }).code === "23505") {
+      return ok({ accepted: true, idempotent: true });
+    }
     // Don't block on log insert failures — still emit the event.
     console.error("[nuvemshop.webhook] webhook_events_log insert failed", insertErr.message);
   }

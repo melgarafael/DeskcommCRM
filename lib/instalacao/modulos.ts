@@ -113,6 +113,7 @@ export const MODULOS_OPCIONAIS = [
   // de terceiro em toda instalação, sem ninguém ter pedido.
   "loja_integrada",
   "canal_sms",
+  "yampi",
   "amigo",
   "feegow",
   // Migration 9636: hotéis, resorts e pousadas. Módulo de TABELA — as três
@@ -159,6 +160,7 @@ export const MODULOS_OPCIONAIS_POR_FLAG = [
   "catalogo_por_feed",
   "loja_integrada",
   "canal_sms",
+  "yampi",
 ] as const satisfies readonly ModuloOpcional[];
 
 /**
@@ -200,6 +202,7 @@ export const MODULOS_POR_EMPRESA = [
   // O SMS (#4415) entra pela mesma razão do chat no site: numa instalação com
   // várias empresas, a que não usa SMS não vê a aba nem a rota de conexão.
   "canal_sms",
+  "yampi",
 ] as const satisfies readonly (typeof MODULOS_OPCIONAIS_POR_FLAG)[number][];
 export type ModuloPorEmpresa = (typeof MODULOS_POR_EMPRESA)[number];
 
@@ -326,6 +329,7 @@ export const CHAVE_DO_MODULO: Record<(typeof MODULOS_OPCIONAIS_POR_FLAG)[number]
   // Conexões some e conectar responde 404; um número já conectado segue
   // atendendo até a empresa desconectá-lo.
   canal_sms: "MODULO_CANAL_SMS",
+  yampi: "MODULO_YAMPI",
 };
 
 const LIGADO = "ligado";

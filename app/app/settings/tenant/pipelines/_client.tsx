@@ -1,5 +1,6 @@
 "use client";
 
+import { CheckboxField } from "@/components/ui/checkbox";
 import { useT } from "@/hooks/i18n/useT";
 import { useTaxasDasEtapas } from "@/hooks/pipelines/useWinRates";
 import Link from "next/link";
@@ -50,6 +51,7 @@ import { EditorDeAtalhos } from "./_atalhos-do-card";
 import { useMoedaDaOrgAtiva } from "@/hooks/auth/AuthProvider";
 import { MOEDA_PADRAO } from "@/lib/money";
 import {
+  aplicarIaPodeLer,
   camposDoFunilPatchSchema,
   customFieldSchema,
   MAX_CAMPOS_DO_NEGOCIO,
@@ -1472,25 +1474,21 @@ function PipelineEditor({
             "Sem motivos cadastrados o motivo de ganho é texto livre. Com a lista, só o que está nela é aceito.",
           )}
         </p>
-        <label className="flex items-center gap-2 text-xs">
-          <input
-            type="checkbox"
-            checked={wonRequired}
-            onChange={(e) => setWonRequired(e.target.checked)}
-          />
-          {t("Exigir motivo de ganho ao fechar como ganho")}
-        </label>
+        <CheckboxField
+          className="text-xs"
+          checked={wonRequired}
+          onChange={(e) => setWonRequired(e.target.checked)}
+          label={t("Exigir motivo de ganho ao fechar como ganho")}
+        />
       </div>
 
       <div className="space-y-1">
-        <label className="flex items-center gap-2 text-xs">
-          <input
-            type="checkbox"
-            checked={retomaComoNovo}
-            onChange={(e) => setRetomaComoNovo(e.target.checked)}
-          />
-          {t("Negócio encerrado que volta abre um negócio novo")}
-        </label>
+        <CheckboxField
+          className="text-xs"
+          checked={retomaComoNovo}
+          onChange={(e) => setRetomaComoNovo(e.target.checked)}
+          label={t("Negócio encerrado que volta abre um negócio novo")}
+        />
         <p className="text-xs text-muted-foreground">
           {t(
             "Desligado, arrastar um negócio perdido ou ganho para uma etapa aberta reabre o mesmo negócio. Ligado, o encerrado fica como está e o quadro oferece criar uma nova tentativa com o mesmo contato.",
@@ -1518,14 +1516,12 @@ function PipelineEditor({
           funil sobre "encerrado que volta", e as duas não podem valer juntas. */}
       {(pipeline.is_default === true || pipeline.is_client_pipeline === true) && (
         <div className="space-y-1">
-          <label className="flex items-center gap-2 text-xs">
-            <input
-              type="checkbox"
-              checked={reabrePerdido}
-              onChange={(e) => setReabrePerdido(e.target.checked)}
-            />
-            {t("Reabrir o negócio perdido quando o contato volta a escrever")}
-          </label>
+          <CheckboxField
+            className="text-xs"
+            checked={reabrePerdido}
+            onChange={(e) => setReabrePerdido(e.target.checked)}
+            label={t("Reabrir o negócio perdido quando o contato volta a escrever")}
+          />
           <label className="flex flex-wrap items-center gap-2 text-xs">
             {t("Reabrir o negócio perdido há menos de")}
             <Input
@@ -1675,14 +1671,12 @@ function PipelineEditor({
           está, e o consumidor também confere o módulo. */}
       {comandaDisponivel && (
         <div className="space-y-1">
-          <label className="flex items-center gap-2 text-xs">
-            <input
-              type="checkbox"
-              checked={comandaNoGanho}
-              onChange={(e) => setComandaNoGanho(e.target.checked)}
-            />
-            {t("Abrir comanda ao ganhar um negócio neste funil")}
-          </label>
+          <CheckboxField
+            className="text-xs"
+            checked={comandaNoGanho}
+            onChange={(e) => setComandaNoGanho(e.target.checked)}
+            label={t("Abrir comanda ao ganhar um negócio neste funil")}
+          />
           <p className="text-xs text-muted-foreground">
             {t(
               "Desligado, ganhar não mexe no financeiro: loja com checkout, infoproduto e imobiliária não vivem de conta a receber. Ligado, o arrasto para a etapa de ganho e o botão Ganhar abrem uma comanda com o valor e o contato do negócio.",
@@ -2019,10 +2013,7 @@ function PipelineEditor({
                     checked={f.ia_pode_ler === true}
                     onChange={(ev) => {
                       const next = [...fields];
-                      const { ia_pode_ler: _apagada, ...semOpcao } = f;
-                      next[i] = ev.target.checked
-                        ? { ...f, ia_pode_ler: true }
-                        : (semOpcao as CustomFieldDef);
+                      next[i] = aplicarIaPodeLer(f, ev.target.checked);
                       setFields(next);
                     }}
                   />
@@ -2031,6 +2022,69 @@ function PipelineEditor({
                 <p className="text-xs text-muted-foreground">
                   {t(
                     "Ligado, o valor deste campo pode chegar ao assistente de IA: no follow-up escrito por IA e na leitura que o agente faz do negócio. Desligado, o valor fica só no card. Desligado por padrão.",
+                  )}
+                </p>
+              </div>
+            )}
+            {/* ── A IA PREENCHE ESTE CAMPO (issue #5317) ─────────────────────
+                A OPÇÃO que a issue pede: por campo do NEGÓCIO, ao lado de
+                "A IA pode ler". Ligada, o campo entra no turno como ALVO — a
+                descrição da ferramenta declara a chave e o `system` recebe o
+                gatilho, MAS SÓ quando a versão publicada já traz
+                `crm_update_lead` (#5456, item 3): a caixa não acrescenta
+                ferramenta de escrita ao agente, e a tela avisa isso. Mesma
+                disciplina das irmãs: desmarcar APAGA as chaves (`ia_preenche`
+                e a orientação), porque ausência é o desmarcado; funil que
+                ninguém tocou continua idêntico ao de antes. Só campo do
+                NEGÓCIO (é o `crm_leads.custom_fields` que o agente grava) e
+                fora dos tipos que a régua do servidor recusa (`file`,
+                `currency`). */}
+            {escopoDoCampo(f) === "negocio" && f.type !== "file" && f.type !== "currency" && (
+              <div className="space-y-1 lg:col-span-4">
+                <label className="flex items-center gap-1 text-xs">
+                  <input
+                    type="checkbox"
+                    aria-label={`${t("A IA preenche este campo")} — ${f.label || i + 1}`}
+                    checked={f.ia_preenche === true}
+                    onChange={(ev) => {
+                      const next = [...fields];
+                      const {
+                        ia_preenche: _apagada,
+                        ia_preenche_quando: _orientacao,
+                        ...semOpcao
+                      } = f;
+                      next[i] = ev.target.checked
+                        ? { ...f, ia_preenche: true, ia_pode_ler: true }
+                        : (semOpcao as CustomFieldDef);
+                      setFields(next);
+                    }}
+                  />
+                  {t("A IA preenche este campo")}
+                </label>
+                {f.ia_preenche === true && (
+                  <input
+                    className="w-full rounded-md border px-2 py-1 text-xs"
+                    aria-label={`${t("Quando e como preencher")} — ${f.label || i + 1}`}
+                    placeholder={t("Ex.: quando o cliente disser o bairro da obra")}
+                    value={f.ia_preenche_quando ?? ""}
+                    onChange={(ev) => {
+                      const next = [...fields];
+                      const texto = ev.target.value;
+                      next[i] = texto.trim()
+                        ? { ...f, ia_preenche_quando: texto }
+                        : { ...f, ia_preenche_quando: undefined };
+                      setFields(next);
+                    }}
+                  />
+                )}
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    "Ligado, o assistente recebe a instrução de gravar neste campo o que o cliente contar na conversa. Ele vê a chave, o tipo, as opções e o valor atual — inclusive quando o campo está vazio — e é orientado a não sobrescrever o que uma pessoa da equipe escreveu; essa regra é instrução ao modelo, não uma trava no banco. Desligado por padrão.",
+                  )}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    "Só tem efeito quando a versão publicada do agente já traz a ferramenta crm_update_lead; esta opção não acrescenta ferramenta ao agente.",
                   )}
                 </p>
               </div>

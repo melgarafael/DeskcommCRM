@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
-import Link from "next/link";
 import { loadAuthUser, resolveActiveOrg } from "@/lib/auth/server";
 import { InboxLayout } from "@/components/inbox/InboxLayout";
-import { traduzir } from "@/lib/i18n/dicionario";
+import { AvisoSemOrganizacao } from "@/components/shell/AvisoSemOrganizacao";
 import { createClient } from "@/lib/supabase/server";
 import { lerRascunho, type AvisoDeRascunho } from "@/lib/inbox/rascunho-sugerido";
 import { carregarModulosDaLateral } from "@/app/actions/inbox/modulosDaLateral";
@@ -23,23 +22,11 @@ export default async function InboxPage({
   if (!user) redirect("/login");
   const activeOrg = await resolveActiveOrg(user);
   if (!activeOrg) {
-    const idioma = user.idioma;
-    // As duas saídas que a frase anterior oferecia — "aceite um convite" e
-    // "contate o admin" — não existem para quem INSTALOU o sistema: não há
-    // convite e o admin é ele. Este é o estado terminal do primeiro acesso que
-    // falhou, e o link é a única porta para fora dele.
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-sm text-muted-foreground">
-        <p>
-          {traduzir(
-            "Você não tem nenhuma organização ativa. Configure sua organização ou aceite um convite.",
-            idioma,
-          )}
-        </p>
-        <Link className="text-primary underline underline-offset-4" href="/get-started">
-          {traduzir("Configurar minha organização", idioma)}
-        </Link>
-      </div>
+      <AvisoSemOrganizacao
+        idioma={user.idioma}
+        className="flex h-full flex-col items-center justify-center gap-3 text-center text-sm text-muted-foreground"
+      />
     );
   }
   const { id, rascunho } = await searchParams;

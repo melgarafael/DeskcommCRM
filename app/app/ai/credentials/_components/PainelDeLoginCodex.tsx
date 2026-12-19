@@ -8,6 +8,7 @@ import {
 } from "@/app/actions/settings/conectarLoginCodex";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { InputAction } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useT } from "@/hooks/i18n/useT";
@@ -159,24 +160,24 @@ export function PainelDeLoginCodex({
           )}
         </div>
 
-        <div className="flex items-end gap-3">
-          <div className="flex-1 space-y-1">
-            <Label htmlFor="codex-codigo" className="text-base">
-              {t("Endereço em que o navegador parou")}
-            </Label>
-            <Input
-              id="codex-codigo"
-              value={codigo}
-              onChange={(e) => setCodigo(e.target.value)}
-              disabled={pendente}
-              autoComplete="off"
-              spellCheck={false}
-            />
-          </div>
-          <Button onClick={conectar} disabled={pendente || codigo.trim() === ""}>
-            {t("Conectar")}
-          </Button>
-        </div>
+        <InputAction
+          label={t("Endereço em que o navegador parou")}
+          labelClassName="text-base"
+          action={
+            <Button onClick={conectar} disabled={pendente || codigo.trim() === ""}>
+              {t("Conectar")}
+            </Button>
+          }
+        >
+          <Input
+            id="codex-codigo"
+            value={codigo}
+            onChange={(e) => setCodigo(e.target.value)}
+            disabled={pendente}
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </InputAction>
 
         <div
           className="space-y-2 rounded-lg border border-amber-500/50 bg-amber-500/10 p-4 text-sm"

@@ -16,6 +16,7 @@ import { useCloseConversation } from "@/hooks/inbox/useCloseConversation";
 import { useMarkAsRead } from "@/hooks/inbox/useMarkAsRead";
 import { gravarFiltrosLembrados, lerFiltrosLembrados } from "@/lib/inbox/filtros-lembrados";
 import {
+  useContatosDaBusca,
   useConversationsRealtime,
   type ConversationsFilters,
   type ConversationWithContact,
@@ -567,6 +568,9 @@ function InboxNoEscopo({
       search: buscaValeConsulta(filterValue.search)
         ? filterValue.search
         : undefined,
+      // Com busca, a lista é o bloco MENSAGENS (#6569): o contato que casou pelo
+      // nome ou telefone vem à parte, em cima (`useContatosDaBusca`).
+      busca_em: buscaValeConsulta(filterValue.search) ? "mensagem" : undefined,
       channel_session_id: filterValue.channel_session_id,
       // A FILA (#3876): o seletor da barra vira o mesmo `sector_id` que a rota
       // lê. Sem esta linha o controle existiria e a lista não mudaria — a
@@ -621,6 +625,8 @@ function InboxNoEscopo({
   // We need the selected conversation object for header / composer / side panel.
   // Source it from the same query the list uses to avoid an extra request.
   const listaBruta = useConversationsRealtime(filters, orgId, !filaEsperaOFatoDaOrg);
+  // O bloco CONTATOS da busca (#6569). Só consulta com busca ativa.
+  const contatosBrutos = useContatosDaBusca(filters, !!orgId && !filaEsperaOFatoDaOrg);
   const conversaRef = useRef<HTMLDivElement | null>(null);
   const guardarAncora = useCallback(() => {
     const scroller = conversaRef.current?.querySelector<HTMLElement>("[data-paginas-do-historico]");
@@ -649,13 +655,33 @@ function InboxNoEscopo({
   const dadosDaLista = useMemo(() => filtrarListaProtegida(listaBruta.data, linhaPermitida),
     [listaBruta.data, linhaPermitida]);
   const listQ = { ...listaBruta, data: dadosDaLista };
+  // A MESMA régua de proteção da lista vale para o bloco de contatos.
+  const dadosDosContatos = useMemo(
+    () => (filters.search ? filtrarListaProtegida(contatosBrutos.data, linhaPermitida) : undefined),
+    [filters.search, contatosBrutos.data, linhaPermitida],
+  );
+  const contatosQ = { ...contatosBrutos, data: dadosDosContatos };
+  /** Os dois blocos, contatos primeiro, sem repetir conversa. */
+  const todasDaTela = useMemo(() => {
+    const vistas = new Set<string>();
+    const todas: ConversationWithContact[] = [];
+    for (const c of [
+      ...(dadosDosContatos?.pages.flatMap((p) => p.data) ?? []),
+      ...(dadosDaLista?.pages.flatMap((p) => p.data) ?? []),
+    ]) {
+      if (vistas.has(c.id)) continue;
+      vistas.add(c.id);
+      todas.push(c);
+    }
+    return todas;
+  }, [dadosDosContatos, dadosDaLista]);
   const recuperando = estado === "verificando" || estado === "falhou";
   const acessoEncerrado = estado === "sem-acesso" || estado === "sessao-expirada";
   if (acessoEncerrado && rascunhoVivo) setRascunhoVivo(null);
-  const inList = useMemo(() => {
-    const all = dadosDaLista?.pages.flatMap((p) => p.data) ?? [];
-    return all.find((c) => c.id === selectedId) ?? null;
-  }, [dadosDaLista, selectedId]);
+  const inList = useMemo(
+    () => todasDaTela.find((c) => c.id === selectedId) ?? null,
+    [todasDaTela, selectedId],
+  );
 
   // Deep-link para conversa fora do filtro atual (ou fora do escopo do agent):
   // busca única RLS-scoped. 404/vazio ⇒ inacessível ⇒ estado vazio claro (GAP D),
@@ -807,10 +833,7 @@ function InboxNoEscopo({
   // um POST que reusa o caminho de envio do Inbox (ver o hook).
   const encaminhar = useEncaminharMensagem();
   // As conversas já carregadas são o universo de destinos — sem busca nova.
-  const conversasDaLista = useMemo(
-    () => dadosDaLista?.pages.flatMap((p) => p.data) ?? [],
-    [dadosDaLista],
-  );
+  const conversasDaLista = todasDaTela;
 
   // LOTE (#2484, F1): a seleção múltipla e a barra de ações da Inbox. A
   // permissão de ESCRITA continua sendo a do `usePermission` — quem tem
@@ -1277,6 +1300,7 @@ function InboxNoEscopo({
         <div className="min-h-0 flex-1 overflow-hidden">
           <ConversationList
             listQuery={listQ}
+            contatosDaBusca={filters.search ? contatosQ : undefined}
             filters={filters}
             selectedId={selectedId}
             onSelect={handleSelect}
@@ -1299,7 +1323,7 @@ function InboxNoEscopo({
               podeAgirEmLote
                 ? () =>
                     selecao.selecionarTodos(
-                      (dadosDaLista?.pages.flatMap((p) => p.data) ?? []).map((c) => c.id).filter(podeAgir),
+                      todasDaTela.map((c) => c.id).filter(podeAgir),
                     )
                 : undefined
             }
