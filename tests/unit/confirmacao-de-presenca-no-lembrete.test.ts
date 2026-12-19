@@ -195,7 +195,7 @@ describe("lembrete de agendamento com botões de presença (#5147)", () => {
     expect(banco.estado(COMPROMISSO_A)).toBe("aguardando");
   });
 
-  it("resposta repetida não sobrescreve a primeira nem grava de novo", async () => {
+  it("resposta repetida não sobrescreve nem grava de novo; a resposta contrária vale (mudou de ideia)", async () => {
     const banco = bancoDeMentira([compromisso(COMPROMISSO_A)]);
 
     const primeira = await registrarRespostaDePresenca(banco.repo, {
@@ -218,19 +218,73 @@ describe("lembrete de agendamento com botões de presença (#5147)", () => {
       respondidoEm: new Date(AGORA.getTime() + 20 * 60_000),
     });
 
-    expect(primeira.capturada).toBe(true);
+    expect(primeira).toEqual({
+      capturada: true,
+      compromissoId: COMPROMISSO_A,
+      estado: "confirmada",
+    });
     expect(repetida).toEqual({
       capturada: false,
       motivo: "resposta_repetida",
       estado: "confirmada",
     });
     expect(contraria).toEqual({
-      capturada: false,
-      motivo: "resposta_repetida",
+      capturada: true,
+      compromissoId: COMPROMISSO_A,
+      estado: "recusada",
+      mudouDeIdeia: true,
+    });
+    expect(banco.estado(COMPROMISSO_A)).toBe("recusada");
+    expect(banco.gravacoes).toHaveLength(2);
+  });
+
+  it("tipo com mais de um degrau: o lembrete seguinte preserva a resposta, e mudar de ideia vale nos dois sentidos", async () => {
+    const banco = bancoDeMentira([compromisso(COMPROMISSO_A, { presenceConfirmation: "sem_resposta" })]);
+
+    // 1º degrau: sai o lembrete com botões; o estado vira aguardando.
+    const aposPrimeiro = estadoAposEnviarLembreteComBotoes("sem_resposta");
+    expect(aposPrimeiro).toBe("aguardando");
+    // Cliente confirma.
+    expect(
+      await registrarRespostaDePresenca(banco.repo, {
+        organizationId: ORG,
+        contactId: CONTATO,
+        payload: botoesDoLembrete(COMPROMISSO_A)[0]!.id,
+        respondidoEm: AGORA,
+      }),
+    ).toEqual({ capturada: true, compromissoId: COMPROMISSO_A, estado: "confirmada" });
+    // 2º degrau: o lembrete sai de novo, mas não apaga a resposta já dada.
+    expect(estadoAposEnviarLembreteComBotoes("confirmada")).toBe("confirmada");
+    // No 2º lembrete o cliente muda de ideia: "Não vou poder ir" vale.
+    expect(
+      await registrarRespostaDePresenca(banco.repo, {
+        organizationId: ORG,
+        contactId: CONTATO,
+        payload: botoesDoLembrete(COMPROMISSO_A)[1]!.id,
+        respondidoEm: new Date(AGORA.getTime() + 20 * 60_000),
+      }),
+    ).toEqual({
+      capturada: true,
+      compromissoId: COMPROMISSO_A,
+      estado: "recusada",
+      mudouDeIdeia: true,
+    });
+    // E volta atrás de novo, no sentido contrário.
+    expect(
+      await registrarRespostaDePresenca(banco.repo, {
+        organizationId: ORG,
+        contactId: CONTATO,
+        payload: botoesDoLembrete(COMPROMISSO_A)[0]!.id,
+        respondidoEm: new Date(AGORA.getTime() + 25 * 60_000),
+      }),
+    ).toEqual({
+      capturada: true,
+      compromissoId: COMPROMISSO_A,
       estado: "confirmada",
+      mudouDeIdeia: true,
     });
     expect(banco.estado(COMPROMISSO_A)).toBe("confirmada");
-    expect(banco.gravacoes).toHaveLength(1);
+    expect(banco.gravacoes).toHaveLength(3);
   });
 
   it("não grava se o compromisso é de outro contato, de outra org, já encerrou ou já começou", async () => {

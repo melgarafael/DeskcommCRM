@@ -11,8 +11,9 @@
  *   - o estado vive em `calendar_appointments.presence_confirmation`
  *     (`sem_resposta` → `aguardando` → `confirmada`/`recusada`), separado de
  *     `status` (presença ≠ cancelamento do compromisso);
- *   - a primeira resposta vence: botão tocado de novo (ou reentrega do webhook)
- *     não reescreve nem dispara efeito duas vezes.
+ *   - a resposta mais recente vale, inclusive quando o cliente muda de ideia
+ *     depois de um lembrete seguinte; tocar o MESMO botão de novo (reentrega ou
+ *     toque duplo) não reescreve nem dispara efeito duas vezes.
  *
  * Sem imports de propósito: é aqui que mora a decisão, e assim o teste do
  * fluxo roda como cerca, sem banco nem transporte.
@@ -153,16 +154,23 @@ export type MotivoSemCaptura =
   | "resposta_repetida";
 
 export type DesfechoDePresenca =
-  | { capturada: true; compromissoId: string; estado: "confirmada" | "recusada" }
+  | {
+      capturada: true;
+      compromissoId: string;
+      estado: "confirmada" | "recusada";
+      /** `true` quando já havia resposta terminal e esta a substituiu. */
+      mudouDeIdeia?: boolean;
+    }
   | { capturada: false; motivo: MotivoSemCaptura; estado?: EstadoDePresenca };
 
 /**
  * Decide e grava a resposta de presença no compromisso certo.
  *
  * Ordem das recusas: payload → compromisso da organização → do mesmo contato →
- * ainda aberto → ainda não começou → ainda sem resposta. O `de`/`para` vai no
- * UPDATE (CAS): duas entregas simultâneas do mesmo botão não gravam duas vezes,
- * e quem perde a corrida recebe `resposta_repetida` sem efeito.
+ * ainda aberto → ainda não começou → mesma resposta já gravada. O `de`/`para`
+ * vai no UPDATE (CAS): duas entregas simultâneas não gravam duas vezes, e quem
+ * perde a corrida recebe `resposta_repetida` sem efeito. Resposta terminal
+ * diferente da nova NÃO é recusa: o cliente mudou de ideia e a nova vale.
  */
 export async function registrarRespostaDePresenca(
   repo: RepositorioDePresenca,
@@ -189,11 +197,12 @@ export async function registrarRespostaDePresenca(
   }
 
   const atual = compromisso.presenceConfirmation;
-  if (atual === "confirmada" || atual === "recusada") {
+  const para = lido.resposta === "sim" ? "confirmada" : "recusada";
+  const terminal = atual === "confirmada" || atual === "recusada";
+  if (terminal && atual === para) {
     return { capturada: false, motivo: "resposta_repetida", estado: atual };
   }
 
-  const para = lido.resposta === "sim" ? "confirmada" : "recusada";
   const gravou = await repo.gravarResposta({
     organizationId: input.organizationId,
     appointmentId: compromisso.id,
@@ -203,10 +212,15 @@ export async function registrarRespostaDePresenca(
     respondidoEm: input.respondidoEm,
   });
   if (!gravou) {
-    // Alguém gravou entre a leitura e o UPDATE: a primeira resposta venceu.
+    // Alguém gravou entre a leitura e o UPDATE: a resposta concorrente venceu.
     return { capturada: false, motivo: "resposta_repetida" };
   }
-  return { capturada: true, compromissoId: compromisso.id, estado: para };
+  return {
+    capturada: true,
+    compromissoId: compromisso.id,
+    estado: para,
+    ...(terminal ? { mudouDeIdeia: true } : {}),
+  };
 }
 
 /** Linha do banco (texto) → estado conhecido; valor inesperado cai em `sem_resposta`. */
