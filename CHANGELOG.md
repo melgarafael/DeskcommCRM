@@ -8,6 +8,30 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.161.0] — 2026-12-19
+
+### Adicionado
+
+- **O comentário do YouTube vira conversa na Inbox, com a IA desligada** O canal do YouTube, que já estava no catálogo de Redes sociais pela porta intermediada, agora entrega **comentários de um vídeo como conversas na Inbox**. Em **Redes sociais**, o canal de comentários ganha o campo para colar o link ou o id do vídeo e a ação **Ler comentários do vídeo**: cada comentário lido vira um contato do autor, uma conversa do canal `youtube` e uma mensagem de entrada no histórico — o mesmo desenho de mensagem direta que o atendente já usa no Inbox. Reler o mesmo vídeo não duplica conversa nem mensagem.
+
+  As travas do desenho social vêm gravadas na própria conversa: a **IA nasce desligada** (`bot_silenced_until = 'infinity'`), como em atendimento humano, e a regra de **publicação pública fica com gerente para cima** — atendente, observador e operador de IA não publicam em nome da empresa em público. O compositor de mensagem direta reconhece a conversa de comentário e explica o motivo em vez de tentar enviar.
+
+  Para a leitura ter onde acontecer, conectar uma conta do YouTube em **Redes sociais** cria o canal com a **identidade do canal** (`youtube_channel_id`, vindo do id da conta na plataforma) gravada na própria sessão — antes, ninguém gravava essa chave e toda sessão real era recusada. O canal do YouTube nasce como canal de **comentário**: não assina webhook, não recebe mensagem direta e não aparece como destino de mensagem no seletor de canal do agente. Sessão de YouTube criada antes desta versão é consertada ao reconectar a conta; enquanto não for, a leitura recusa dizendo que o id do canal não está gravado e que é preciso reconectar em Redes sociais.
+
+  O comentário lido também ganha marca e cor próprias na Inbox (logo do YouTube no cabeçalho e na lista) e a Inbox aceita `youtube` em `conversations.channel` (migration 9769). A leitura é **sob demanda** e usa a chave da API do YouTube (`YOUTUBE_API_KEY`); sem a chave, a chamada não sai e a frase diz o que configurar, em vez de um erro genérico do Google.
+
+  Continuam fora desta fatia: publicar a resposta em público (o transporte da ação), avisar quando chega comentário novo por webhook ou polling, e conectar o canal por OAuth. Crédito: @webtecnica.
+
+- **Cliente que volta — o negócio retomado devolve a conversa calada à IA e passa ao agente da etapa (opção por funil, desligada de fábrica)** Quando um negócio perdido ou ganho era retomado como novo negócio, o card novo nascia na etapa de retorno, mas a conversa do contato continuava calada desde a passagem para uma pessoa, e a IA só voltava a falar se alguém lembrasse de "Devolver ao automático". O agente da etapa também não assumia, porque ele só reage a quem muda de etapa, e o card retomado já nasce nela. Agora cada funil tem a opção **Cliente que volta: devolver a conversa à IA e passar ao agente da etapa**, em Configurações › Funis, desligada de fábrica. Ligada, a retomada devolve ao automático a conversa que estava calada sem ninguém no comando, inclusive a que a IA passou para a equipe, e passa a conversa ao agente da etapa. Contato marcado como sempre atendimento humano, contato que recusou o atendimento automatizado e conversa com uma pessoa no comando nunca são devolvidos, e quem não ligar a opção não nota nada. Se o agente da etapa tiver "Continuar a conversa assim que a equipe devolver ao automático" ligada, ele também responde à mensagem que o cliente mandou enquanto a conversa estava calada.
+
+  Contribuição de @xofrd.
+
+### Corrigido
+
+- **Fechar, liberar ou ligar "IA com o dono" num comentário do YouTube não religa mais a IA** O comentário do YouTube vira conversa na Inbox com a IA desligada, porque ali não existe mensagem direta para ela responder. Três ações tiravam esse silêncio: **Fechar** a conversa (quando ela nunca tinha sido escalada), **Liberar** de volta para a fila e ligar **"IA com o dono"**. Agora o próprio banco mantém a IA desligada em toda conversa de comentário, qualquer que seja a ação ou o caminho (tela, API, MCP ou automação), e conversas de comentário que já tinham perdido o silêncio voltam a ficar caladas ao atualizar (migration 9770). As conversas de WhatsApp e dos demais canais continuam voltando ao automático como antes.
+
+- **O pedido de exclusão de cliente vindo da Nuvemshop guarda só o identificador do cliente na loja** Ao receber da Nuvemshop o pedido de exclusão de um cliente, o registro do pedido guardava os dados que vieram junto (e-mail, telefone e documento) e os mantinha depois da exclusão. Agora ele guarda só o identificador do cliente na loja, que é o que o processamento usa. Na atualização, os pedidos de exclusão já registrados, em qualquer situação, têm esses dados removidos do registro.
+
 ## [1.160.1] — 2026-12-19
 
 ### Corrigido
@@ -24399,7 +24423,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.160.1...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.161.0...HEAD
+[1.161.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.160.1...v1.161.0
 [1.160.1]: https://github.com/melgarafael/DeskcommCRM/compare/v1.160.0...v1.160.1
 [1.160.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.159.0...v1.160.0
 [1.159.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.158.0...v1.159.0
