@@ -1517,7 +1517,7 @@ function PipelineEditor({
         </label>
         <p className="text-xs text-muted-foreground">
           {t(
-            "Ligado, quando um negócio é retomado (Retomar como novo negócio) e a conversa do contato está calada sem ninguém no comando, ela volta ao automático e o agente da etapa assume. Contato marcado como sempre humano nunca é devolvido. Desligado, a conversa segue como está até alguém devolver.",
+            "Ligado, quando um negócio é retomado (Retomar como novo negócio) e a conversa do contato está calada sem ninguém no comando, inclusive a que a IA passou para a equipe, ela volta ao automático e o agente da etapa assume. Contato marcado como sempre atendimento humano, ou que recusou o atendimento automatizado, nunca é devolvido. Desligado, a conversa segue como está até alguém devolver.",
           )}
         </p>
       </div>
