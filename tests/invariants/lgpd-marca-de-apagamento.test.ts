@@ -372,8 +372,8 @@ describe("pedido de quem foi anonimizado não guarda rastreio (migration 9762)",
   it("o gatilho do rastreio não é executável por ninguém de fora", () => {
     expect(
       sql(`
-        select not has_function_privilege('anon', 'public.fn_lgpd_pedido_anonimizado_sem_rastreio()', 'EXECUTE')
-           and not has_function_privilege('authenticated', 'public.fn_lgpd_pedido_anonimizado_sem_rastreio()', 'EXECUTE');
+        select not has_function_privilege('anon', 'public.fn_lgpd_pedido_sem_rastreio()', 'EXECUTE')
+           and not has_function_privilege('authenticated', 'public.fn_lgpd_pedido_sem_rastreio()', 'EXECUTE');
       `),
     ).toBe("t");
   });

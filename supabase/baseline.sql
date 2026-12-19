@@ -97962,7 +97962,9 @@ grant execute on function public.fn_yampi_gravar_pedido(uuid, text, timestamptz,
 -- de entrega na transportadora. Gatilho NO ESTADO, e não um passo copiado para
 -- dentro da cascata: alcança a cascata, `fn_yampi_gravar_pedido` e qualquer
 -- caminho que marque o pedido, e vale também para quem regravar a linha depois.
-create or replace function public.fn_lgpd_pedido_anonimizado_sem_rastreio()
+-- O nome fala do PEDIDO: a cerca `lgpd-exporta-o-que-redige` lê `new.<coluna> :=`
+-- de função com "anonimiz" no nome como coluna de `contacts`.
+create or replace function public.fn_lgpd_pedido_sem_rastreio()
 returns trigger language plpgsql
 set search_path = public, pg_temp as $$
 begin
@@ -97970,12 +97972,12 @@ begin
   new.payload := coalesce(new.payload, '{}'::jsonb) - 'tracking_code' - 'tracking_url';
   return new;
 end $$;
-revoke execute on function public.fn_lgpd_pedido_anonimizado_sem_rastreio() from public, anon, authenticated, service_role;
+revoke execute on function public.fn_lgpd_pedido_sem_rastreio() from public, anon, authenticated, service_role;
 
-drop trigger if exists trg_lgpd_pedido_anonimizado_sem_rastreio on public.orders;
-create trigger trg_lgpd_pedido_anonimizado_sem_rastreio before insert or update on public.orders
+drop trigger if exists trg_lgpd_pedido_sem_rastreio on public.orders;
+create trigger trg_lgpd_pedido_sem_rastreio before insert or update on public.orders
   for each row when (new.is_anonymized)
-  execute function public.fn_lgpd_pedido_anonimizado_sem_rastreio();
+  execute function public.fn_lgpd_pedido_sem_rastreio();
 
 -- Os pedidos já anonimizados: uma passada só, que reaplicar não repete (a
 -- condição só pega linha que ainda tem rastreio).
