@@ -11,6 +11,7 @@ import "@testing-library/jest-dom/vitest";
 
 const auth = vi.hoisted(() => ({ role: "admin" }));
 const lote = vi.hoisted(() => ({ undone_at: null as string | null }));
+const desfazer = vi.hoisted(() => ({ conflito: false }));
 
 vi.mock("@/hooks/auth/AuthProvider", () => ({
   useAuth: () => ({
@@ -33,13 +34,22 @@ function montar() {
 beforeEach(() => {
   auth.role = "admin";
   lote.undone_at = null;
+  desfazer.conflito = false;
   chamadas.length = 0;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: { method?: string }) => {
       chamadas.push({ url, metodo: init?.method ?? "GET" });
+      if (url.includes("/undo") && desfazer.conflito) {
+        return {
+          ok: false,
+          status: 409,
+          json: async () => ({ error: { code: "state_conflict", message: "Esta importação já foi desfeita." } }),
+        };
+      }
       if (url.includes("/undo")) {
         return {
+          status: 200,
           ok: true,
           json: async () => ({
             data: {
@@ -81,6 +91,8 @@ describe("Desfazer importação na tela", () => {
     montar();
     fireEvent.click(await screen.findByRole("button", { name: "Desfazer importação" }));
     expect(await screen.findByText(/3 contatos/)).toBeInTheDocument();
+    // Singular com 1: "1 empresa", nunca "1 empresas".
+    expect(screen.getByText(/2 pessoas · 1 empresa$/)).toBeInTheDocument();
     expect(screen.getByText(/já existia antes desta importação/)).toBeInTheDocument();
     expect(chamadas.filter((c) => c.url.includes("/undo")).map((c) => c.metodo)).toEqual(["GET"]);
 
@@ -92,6 +104,15 @@ describe("Desfazer importação na tela", () => {
         "POST",
       ]),
     );
+  });
+
+  it("409 (outra aba já desfez) mostra a frase do servidor, não a de falha no meio", async () => {
+    montar();
+    desfazer.conflito = true;
+    fireEvent.click(await screen.findByRole("button", { name: "Desfazer importação" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Esta importação já foi desfeita.");
+    expect(screen.queryByText(/Nada além do que já saiu/)).toBeNull();
+    expect(screen.queryByText(/Não foi possível/)).toBeNull();
   });
 
   it.each(["manager", "agent", "viewer"])("%s não vê o botão", async (papel) => {

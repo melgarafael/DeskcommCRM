@@ -53,6 +53,11 @@ export function DesfazerImportacao({
     try {
       const res = await fetch(`/api/v1/imports/${batchId}/undo`);
       const json = await res.json();
+      // 409 (já desfeita, ainda não terminou): a frase do servidor diz o que houve; nada falhou.
+      if (res.status === 409 && json?.error?.message) {
+        setErro(json.error.message as string);
+        return;
+      }
       if (!res.ok) throw new Error(json?.error?.message ?? "falha");
       setPrevia(json.data as Previa);
     } catch {
@@ -67,6 +72,13 @@ export function DesfazerImportacao({
     setErro(null);
     try {
       const res = await fetch(`/api/v1/imports/${batchId}/undo`, { method: "POST" });
+      if (res.status === 409) {
+        const json = await res.json().catch(() => null);
+        if (json?.error?.message) {
+          setErro(json.error.message as string);
+          return;
+        }
+      }
       if (!res.ok) throw new Error("falha");
       setAberto(false);
       onDesfeita();
@@ -104,9 +116,10 @@ export function DesfazerImportacao({
           {previa && (
             <div className="flex flex-col gap-2 text-sm">
               <p>
-                {t("Vão sair")}: {previa.apagaria.contatos} {t("contatos")} ·{" "}
-                {previa.apagaria.pessoas} {t("pessoas")} · {previa.apagaria.empresas}{" "}
-                {t("empresas")}
+                {t("Vão sair")}: {previa.apagaria.contatos}{" "}
+                {previa.apagaria.contatos === 1 ? t("contato") : t("contatos")} ·{" "}
+                {previa.apagaria.pessoas} {previa.apagaria.pessoas === 1 ? t("pessoa") : t("pessoas")} ·{" "}
+                {previa.apagaria.empresas} {previa.apagaria.empresas === 1 ? t("empresa") : t("empresas")}
               </p>
               {porMotivo.size > 0 && (
                 <div>

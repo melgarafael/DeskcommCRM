@@ -78,7 +78,8 @@ export async function GET(req: NextRequest, { params }: Ctx): Promise<Response> 
 
 /**
  * POST /api/v1/imports/[id]/undo — desfaz a importação: apaga o que o lote CRIOU e que não teve
- * atividade depois, mantém o resto e marca o lote (`undone_at`). Só administrador.
+ * uso depois, mantém o resto e marca o lote (`undone_at`), numa transação só. Só administrador.
+ * A auditoria conta as linhas que o DELETE realmente apagou.
  */
 export async function POST(req: NextRequest, { params }: Ctx): Promise<Response> {
   const requestId = requestIdOf(req);
@@ -124,18 +125,7 @@ export async function POST(req: NextRequest, { params }: Ctx): Promise<Response>
     });
     return ok(resultado, { requestId });
   } catch (e) {
-    // Falhou no meio do DELETE: o que já saiu é mutação e também vai para a auditoria.
-    if (e instanceof DesfazerImportacaoErro && e.apagados && Object.values(e.apagados).some((n) => n > 0)) {
-      await audit({
-        organizationId: authz.organizationId,
-        actorUserId,
-        action: "imports.undone",
-        resourceType: "import_batches",
-        resourceId: id,
-        requestId,
-        metadata: { apagados: e.apagados, parcial: true },
-      });
-    }
+    // O desfazer é uma transação só: se falhou, nada saiu e não há o que auditar.
     return respostaDoErro(e, requestId);
   }
 }

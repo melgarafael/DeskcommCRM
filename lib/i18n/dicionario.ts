@@ -19902,6 +19902,7 @@ export const DICIONARIO: Traducoes = {
   "Desfazer esta importação?": { es: "¿Deshacer esta importación?" },
   "Só sai o que esta importação criou e que ainda não foi usado. O que já existia antes, ou teve conversa, negócio ou edição depois, fica.": { es: "Solo se elimina lo que esta importación creó y aún no se usó. Lo que ya existía antes, o tuvo conversación, negocio o edición después, se queda." },
   "Vão sair": { es: "Se eliminarán" },
+  pessoa: { es: "persona" },
   "Ficam, e por quê": { es: "Se quedan, y por qué" },
   "Nada a desfazer neste lote.": { es: "Nada que deshacer en este lote." },
   "Desfazendo…": { es: "Deshaciendo…" },

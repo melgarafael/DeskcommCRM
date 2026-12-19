@@ -16031,6 +16031,14 @@ export type Database = {
       };
     };
     Functions: {
+      fn_importacao_desfazer: {
+        Args: { p_apagar: boolean; p_ator: string | null; p_lote: string; p_org: string };
+        Returns: Json;
+      };
+      fn_importacao_uso_por_fk: {
+        Args: { p_alvo: unknown; p_excluir: string[]; p_ref: string };
+        Returns: string;
+      };
       fn_criar_lead_com_anexos: {
         Args: { p_anexos: Json; p_linha: Json; p_org: string };
         Returns: Json;
