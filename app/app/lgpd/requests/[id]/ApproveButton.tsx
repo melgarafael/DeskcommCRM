@@ -43,10 +43,10 @@ const VARIANT_LABELS: Record<LgpdRequestType, { button: string; title: string; d
       "Ao confirmar, todos os dados pessoais do titular serão anonimizados (irreversível). O histórico de timestamps é preservado.",
   },
   store_redact: {
-    button: "Aprovar anonimização (tenant)",
-    title: "Aprovar anonimização de tenant",
+    button: "Aprovar exclusão (loja)",
+    title: "Aprovar exclusão dos dados da loja",
     description:
-      "Ao confirmar, os dados pessoais dos contatos que já existiam quando o pedido chegou são anonimizados (irreversível). Concluída a exclusão, a organização deixa de operar.",
+      "Ao confirmar, os pedidos que vieram da Nuvemshop são anonimizados e a integração é desconectada, com o token de acesso apagado (irreversível). Os contatos, os pedidos de outras lojas e a organização continuam como estão.",
   },
 };
 

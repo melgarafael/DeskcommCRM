@@ -10165,6 +10165,8 @@ export type Database = {
           status: string;
           successful_rows: number;
           total_rows: number;
+          undone_at: string | null;
+          undone_by: string | null;
           updated_at: string;
         };
         ComputedFields: never;
@@ -10183,6 +10185,8 @@ export type Database = {
           status?: string;
           successful_rows?: number;
           total_rows?: number;
+          undone_at?: string | null;
+          undone_by?: string | null;
           updated_at?: string;
         };
         Update: {
@@ -10200,6 +10204,8 @@ export type Database = {
           status?: string;
           successful_rows?: number;
           total_rows?: number;
+          undone_at?: string | null;
+          undone_by?: string | null;
           updated_at?: string;
         };
         Relationships: [
@@ -16028,6 +16034,14 @@ export type Database = {
       };
     };
     Functions: {
+      fn_importacao_desfazer: {
+        Args: { p_apagar: boolean; p_ator: string | null; p_lote: string; p_org: string };
+        Returns: Json;
+      };
+      fn_importacao_uso_por_fk: {
+        Args: { p_alvo: unknown; p_excluir: string[]; p_ref: string };
+        Returns: string;
+      };
       fn_criar_lead_com_anexos: {
         Args: { p_anexos: Json; p_linha: Json; p_org: string };
         Returns: Json;

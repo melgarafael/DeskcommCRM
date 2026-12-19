@@ -12930,10 +12930,10 @@ export const DICIONARIO: Traducoes = {
   "Ao confirmar, todos os dados pessoais do titular serão anonimizados (irreversível). O histórico de timestamps é preservado.": {
     es: "Al confirmar, se anonimizarán todos los datos personales del titular (irreversible). Se conserva el historial de marcas de tiempo.",
   },
-  "Aprovar anonimização (tenant)": { es: "Aprobar anonimización (tenant)" },
-  "Aprovar anonimização de tenant": { es: "Aprobar anonimización de tenant" },
-  "Ao confirmar, os dados pessoais dos contatos que já existiam quando o pedido chegou são anonimizados (irreversível). Concluída a exclusão, a organização deixa de operar.": {
-    es: "Al confirmar, se anonimizarán los datos personales de los contactos que ya existían cuando llegó la solicitud (irreversible). Una vez concluida la eliminación, la organización deja de operar.",
+  "Aprovar exclusão (loja)": { es: "Aprobar eliminación (tienda)" },
+  "Aprovar exclusão dos dados da loja": { es: "Aprobar eliminación de los datos de la tienda" },
+  "Ao confirmar, os pedidos que vieram da Nuvemshop são anonimizados e a integração é desconectada, com o token de acesso apagado (irreversível). Os contatos, os pedidos de outras lojas e a organização continuam como estão.": {
+    es: "Al confirmar, los pedidos que vinieron de Nuvemshop se anonimizan y la integración se desconecta, con el token de acceso eliminado (irreversible). Los contactos, los pedidos de otras tiendas y la organización siguen como están.",
   },
   "Aprovação registrada — request mudou para processing": {
     es: "Aprobación registrada — la solicitud pasó a estado Procesando",
@@ -19902,6 +19902,26 @@ export const DICIONARIO: Traducoes = {
   "Com o máximo, cada envio espera um tempo entre o mínimo e o máximo, para a lista não sair em ritmo de metrônomo. Em branco, a espera é sempre o mínimo.": { es: "Con el máximo, cada envío espera un tiempo entre el mínimo y el máximo, para que la lista no salga con ritmo de metrónomo. En blanco, la espera es siempre el mínimo." },
   "Para usar o intervalo máximo, preencha também o mínimo.": { es: "Para usar el intervalo máximo, rellena también el mínimo." },
   "O intervalo máximo não pode ser menor que o mínimo.": { es: "El intervalo máximo no puede ser menor que el mínimo." },
+  "Desfazer importação": { es: "Deshacer importación" },
+  "Desfazer esta importação?": { es: "¿Deshacer esta importación?" },
+  "Só sai o que esta importação criou e que ainda não foi usado. O que já existia antes, ou teve conversa, negócio ou edição depois, fica.": { es: "Solo se elimina lo que esta importación creó y aún no se usó. Lo que ya existía antes, o tuvo conversación, negocio o edición después, se queda." },
+  "Vão sair": { es: "Se eliminarán" },
+  pessoa: { es: "persona" },
+  "Ficam, e por quê": { es: "Se quedan, y por qué" },
+  "Nada a desfazer neste lote.": { es: "Nada que deshacer en este lote." },
+  "Desfazendo…": { es: "Deshaciendo…" },
+  "Importação desfeita": { es: "Importación deshecha" },
+  "Não foi possível calcular o que seria desfeito.": { es: "No se pudo calcular qué se deshacería." },
+  "Não foi possível desfazer a importação. Nada foi apagado.": { es: "No se pudo deshacer la importación. No se eliminó nada." },
+  "Esta importação já foi desfeita.": { es: "Esta importación ya se deshizo." },
+  "A importação ainda não terminou.": { es: "La importación aún no ha terminado." },
+  "já existia antes desta importação": { es: "ya existía antes de esta importación" },
+  "teve conversa, negócio ou outro registro depois": { es: "tuvo conversación, negocio u otro registro después" },
+  "foi editado depois da importação": { es: "se editó después de la importación" },
+  "ainda tem contato ligado": { es: "todavía tiene un contacto vinculado" },
+  "ainda tem pessoa ligada": { es: "todavía tiene una persona vinculada" },
+  "ganhou um vínculo novo depois": { es: "ganó un vínculo nuevo después" },
+  "foi fundido com outra ficha": { es: "se fusionó con otra ficha" },
   "Vincular contato": { es: "Vincular contacto" },
   // O vínculo do NEGÓCIO feito e desfeito pelo dossiê (#852). Separado do
   // bloco da empresa acima: lá se liga um contato a um cadastro de empresa.
