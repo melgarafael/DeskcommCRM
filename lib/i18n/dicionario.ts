@@ -12891,10 +12891,10 @@ export const DICIONARIO: Traducoes = {
   "Ao confirmar, todos os dados pessoais do titular serão anonimizados (irreversível). O histórico de timestamps é preservado.": {
     es: "Al confirmar, se anonimizarán todos los datos personales del titular (irreversible). Se conserva el historial de marcas de tiempo.",
   },
-  "Aprovar anonimização (tenant)": { es: "Aprobar anonimización (tenant)" },
-  "Aprovar anonimização de tenant": { es: "Aprobar anonimización de tenant" },
-  "Ao confirmar, os dados pessoais dos contatos que já existiam quando o pedido chegou são anonimizados (irreversível). Concluída a exclusão, a organização deixa de operar.": {
-    es: "Al confirmar, se anonimizarán los datos personales de los contactos que ya existían cuando llegó la solicitud (irreversible). Una vez concluida la eliminación, la organización deja de operar.",
+  "Aprovar exclusão (loja)": { es: "Aprobar eliminación (tienda)" },
+  "Aprovar exclusão dos dados da loja": { es: "Aprobar eliminación de los datos de la tienda" },
+  "Ao confirmar, os pedidos que vieram da Nuvemshop são anonimizados e a integração é desconectada, com o token de acesso apagado (irreversível). Os contatos, os pedidos de outras lojas e a organização continuam como estão.": {
+    es: "Al confirmar, los pedidos que vinieron de Nuvemshop se anonimizan y la integración se desconecta, con el token de acceso eliminado (irreversible). Los contactos, los pedidos de otras tiendas y la organización siguen como están.",
   },
   "Aprovação registrada — request mudou para processing": {
     es: "Aprobación registrada — la solicitud pasó a estado Procesando",

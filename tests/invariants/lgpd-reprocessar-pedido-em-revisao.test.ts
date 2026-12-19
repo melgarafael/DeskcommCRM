@@ -1,6 +1,6 @@
 /**
  * O pedido de exclusão em revisão (`pending_review`): a retentativa tenta de novo
- * o contato que falhou, o operador o reprocessa pela rota de aprovação, e as
+ * o que falhou (o contato, ou o pedido da loja no `store/redact`), o operador o reprocessa pela rota de aprovação, e as
  * guardas de estado impedem que uma gravação atrasada reabra ou suje um pedido
  * que outra execução já mudou.
  *
@@ -118,8 +118,6 @@ const LOJA_REPROCESSA = "0a7e0000-0000-4000-8000-000000000003";
 const ORG_PT = "0a7e0000-0000-4000-8000-000000000004";
 const LOJA_SEGUIU = "0a7e0000-0000-4000-8000-000000000005";
 const ORGS = [ORG, LOJA_RETENTA, LOJA_REPROCESSA, ORG_PT, LOJA_SEGUIU];
-const QUEBRADO_RETENTA = "0a7e0000-1111-4000-8000-000000000002";
-const QUEBRADO_REPROCESSA = "0a7e0000-1111-4000-8000-000000000003";
 const RECEBIDO = "2026-12-01T12:00:00.000Z";
 const DUE = "2026-12-22T00:00:00.000Z";
 
@@ -229,13 +227,38 @@ async function outraExecucaoMuda(externalId: string, pedidoLgpdId: string, statu
   );
 }
 
-async function pedidoDaLoja(externalId: string, cliente: string) {
+async function pedidoDaLoja(externalId: string, cliente: string, org = ORG) {
   await pool.query(
     `insert into orders (organization_id, external_id, external_provider, customer_external_id,
                          status, total_cents, ordered_at, payload)
      values ($1, $2, 'nuvemshop', $3, 'paid', 100, now(), '{}'::jsonb)`,
-    [ORG, externalId, cliente],
+    [org, externalId, cliente],
   );
+}
+
+/** O `store/redact` falha neste pedido da loja até `consertarPedido`. */
+async function quebrarPedido(org: string, externalId: string) {
+  await pool.query(`
+    create or replace function public.teste_quebra_pedido() returns trigger language plpgsql as $$
+    begin raise exception 'pedido quebrado de proposito'; end $$`);
+  await pool.query(
+    `create trigger teste_quebra_pedido before update on public.orders for each row
+     when (old.organization_id = '${org}'::uuid and old.external_id = '${externalId}')
+     execute function public.teste_quebra_pedido()`,
+  );
+}
+
+async function consertarPedido() {
+  await pool.query("drop trigger if exists teste_quebra_pedido on public.orders");
+}
+
+/** Pedidos da Nuvemshop da organização que ainda não foram anonimizados. */
+async function pedidosDaLojaVivos(org: string): Promise<number> {
+  const { rows } = await pool.query(
+    "select count(*)::int as n from orders where organization_id = $1 and external_provider = 'nuvemshop' and not is_anonymized",
+    [org],
+  );
+  return rows[0].n as number;
 }
 
 /** Contato com o id da loja `cliente`, para o worker achá-lo pelo `external_customer_id`. */
@@ -260,6 +283,7 @@ beforeAll(async () => {
 
 afterEach(async () => {
   await consertarContato();
+  await consertarPedido();
   await pool.query("drop trigger if exists teste_outra_execucao on public.orders");
   h.antesDoPerfil = null;
   h.duranteOEnvio = null;
@@ -280,26 +304,27 @@ afterAll(async () => {
   await pool.end();
 });
 
-describe("loja inteira: o contato que falhou por motivo passageiro", () => {
-  it("a retentativa do evento tenta de novo o contato que falhou, e a loja vira 'redacted'", async () => {
+describe("exclusão da loja: o pedido da loja que falhou por motivo passageiro", () => {
+  it("a retentativa do evento tenta de novo o pedido que falhou; contatos e organização ficam", async () => {
     await contato(LOJA_RETENTA);
-    await contato(LOJA_RETENTA, { id: QUEBRADO_RETENTA });
-    await contato(LOJA_RETENTA);
+    await pedidoDaLoja("r1", "1", LOJA_RETENTA);
+    await pedidoDaLoja("r2", "2", LOJA_RETENTA);
     const id = await pedidoLgpd({ org: LOJA_RETENTA, escopo: "tenant" });
 
-    await quebrarContato(QUEBRADO_RETENTA);
+    await quebrarPedido(LOJA_RETENTA, "r2");
     expect((await processLgpdRedact(evento(id, LOJA_RETENTA, "tenant"))).detail).toBe("partial_failure");
     expect(await lerPedido(id)).toMatchObject({ status: "pending_review", error_message: "partial_failure" });
 
-    await consertarContato();
+    await consertarPedido();
     expect((await processLgpdRedact(evento(id, LOJA_RETENTA, "tenant"))).detail).toBe("tenant_completed");
 
     const { rows } = await pool.query(
       `select (select status from organizations where id = $1) as organizacao,
-              (select count(*)::int from contacts where organization_id = $1 and not is_anonymized) as sobrou`,
+              (select count(*)::int from contacts where organization_id = $1 and not is_anonymized) as contatos`,
       [LOJA_RETENTA],
     );
-    expect(rows[0]).toEqual({ organizacao: "redacted", sobrou: 0 });
+    expect(rows[0]).toEqual({ organizacao: "active", contatos: 1 });
+    expect(await pedidosDaLojaVivos(LOJA_RETENTA)).toBe(0);
     expect((await lerPedido(id)).status).toBe("completed");
   });
 
@@ -318,24 +343,30 @@ describe("loja inteira: o contato que falhou por motivo passageiro", () => {
     expect(await lerPedido(id)).toMatchObject({ status: "pending_review", error_message: "partial_failure", attempts: 3 });
   });
 
-  it("contato criado DEPOIS do pedido não é alcançado pela passada", async () => {
+  it("pedido da loja criado DEPOIS do pedido não é alcançado, e nenhum contato é tocado", async () => {
     const antigo = await contato(LOJA_SEGUIU);
+    await pedidoDaLoja("s1", "1", LOJA_SEGUIU);
     const id = await pedidoLgpd({ org: LOJA_SEGUIU, escopo: "tenant" });
-    // A organização seguiu atendendo: um contato novo, depois do pedido.
-    const novo = await contato(LOJA_SEGUIU);
+    // A loja foi reinstalada: um pedido novo, depois do pedido de exclusão.
+    await pedidoDaLoja("s2", "2", LOJA_SEGUIU);
     await pool.query(
-      "update contacts set created_at = (select received_at from lgpd_requests where id = $2) + interval '1 minute' where id = $1",
-      [novo, id],
+      `update orders set created_at = (select received_at from lgpd_requests where id = $2) + interval '1 minute'
+        where organization_id = $1 and external_id = 's2'`,
+      [LOJA_SEGUIU, id],
     );
 
     expect((await processLgpdRedact(evento(id, LOJA_SEGUIU, "tenant"))).detail).toBe("tenant_completed");
 
     const { rows } = await pool.query(
-      "select id, is_anonymized from contacts where id = any($1)",
-      [[antigo, novo]],
+      "select external_id, is_anonymized from orders where organization_id = $1 order by external_id",
+      [LOJA_SEGUIU],
     );
-    const anonimizado = Object.fromEntries(rows.map((r: { id: string; is_anonymized: boolean }) => [r.id, r.is_anonymized]));
-    expect(anonimizado).toEqual({ [antigo]: true, [novo]: false });
+    expect(rows).toEqual([
+      { external_id: "s1", is_anonymized: true },
+      { external_id: "s2", is_anonymized: false },
+    ]);
+    const { rows: ficha } = await pool.query("select is_anonymized from contacts where id = $1", [antigo]);
+    expect(ficha[0]?.is_anonymized).toBe(false);
   });
 
   it("pedido preso em processamento além do teto vira 'failed' por max_attempts_exceeded, sem o contato do titular", async () => {
@@ -376,14 +407,14 @@ describe("reprocessar pelo operador (rota de aprovação)", () => {
     return rows as Array<{ id: string; payload: Record<string, unknown> }>;
   }
 
-  it("ponta a ponta: em revisão com as tentativas gastas, o reprocessar refaz a passada e a loja vira 'redacted'", async () => {
-    await contato(LOJA_REPROCESSA, { id: QUEBRADO_REPROCESSA });
-    await contato(LOJA_REPROCESSA);
+  it("ponta a ponta: em revisão com as tentativas gastas, o reprocessar refaz a passada e a organização segue 'active'", async () => {
+    await pedidoDaLoja("p1", "1", LOJA_REPROCESSA);
+    await pedidoDaLoja("p2", "2", LOJA_REPROCESSA);
     const id = await pedidoLgpd({ org: LOJA_REPROCESSA, escopo: "tenant" });
-    await quebrarContato(QUEBRADO_REPROCESSA);
+    await quebrarPedido(LOJA_REPROCESSA, "p1");
     expect((await processLgpdRedact(evento(id, LOJA_REPROCESSA, "tenant"))).detail).toBe("partial_failure");
     await pool.query("update lgpd_requests set attempts = 3 where id = $1", [id]);
-    await consertarContato();
+    await consertarPedido();
 
     const res = await post(id);
 
@@ -402,8 +433,9 @@ describe("reprocessar pelo operador (rota de aprovação)", () => {
 
     expect(r.detail).toBe("tenant_completed");
     expect((await lerPedido(id)).status).toBe("completed");
+    expect(await pedidosDaLojaVivos(LOJA_REPROCESSA)).toBe(0);
     const { rows } = await pool.query("select status from organizations where id = $1", [LOJA_REPROCESSA]);
-    expect(rows[0]?.status).toBe("redacted");
+    expect(rows[0]?.status).toBe("active");
   });
 
   it("evento que não sai: o pedido volta à revisão com as tentativas de antes, 503, sem auditoria nem idempotência", async () => {
