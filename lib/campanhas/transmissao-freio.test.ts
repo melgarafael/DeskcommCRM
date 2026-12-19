@@ -565,7 +565,7 @@ describe("quem saiu da lista depois que os telefones subiram", () => {
     const { ops, chamadas } = provedor();
     mundo.ops = ops;
     const r = await rodarCampanhaEmTransmissao(fakeAdmin(t), { ...CAMPANHA, provider_broadcast_id: "b1" }, AGORA);
-    expect(r.detalhe).toBe("pausada:transmissao_acima_do_teto:3>2");
+    expect(r.detalhe).toBe("transmissao:sending:3");
     expect(chamadas.descartar).toEqual([]);
     expect(chamadas.enviar).toBe(1);
   });
@@ -716,7 +716,7 @@ describe("quem saiu da lista depois que os telefones subiram", () => {
     };
     t.campaigns[0]!.status = "running";
     const r = await rodarCampanhaEmTransmissao(fakeAdmin(t), { ...CAMPANHA, provider_broadcast_id: "b1" }, AGORA);
-    expect(r.detalhe).toBe("pausada:transmissao_acima_do_teto:3>2");
+    expect(r.detalhe).toBe("transmissao:sending:3");
     expect(p.enviados.map((e) => e.id)).toEqual(["b1"]);
   });
 
