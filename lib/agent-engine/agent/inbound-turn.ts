@@ -1028,7 +1028,7 @@ export async function loadInboundForJob(
   db: Queryable,
   input: { tenantId: string; conversationId: string; inboundMessageId: string },
   verImagens = true,
-): Promise<{ body: string; sender: RemetenteDeGrupo | null } | null> {
+): Promise<{ body: string; sender: RemetenteDeGrupo | null; type: string } | null> {
   const result = await db.query<CorpoDaMensagemRow & { metadata: unknown }>(
     `select type, body, media_url, media_storage_path, media_derived_text, metadata
        from messages
@@ -1041,7 +1041,8 @@ export async function loadInboundForJob(
   );
   const row = result.rows[0];
   if (row === undefined) return null;
-  return { body: corpoDaMensagem(row, verImagens), sender: lerRemetenteDeGrupo(row.metadata) };
+  // `type` sai junto: o gancho de extensão decide mídia pelo tipo, nunca pela forma do corpo (#3063).
+  return { body: corpoDaMensagem(row, verImagens), sender: lerRemetenteDeGrupo(row.metadata), type: row.type };
 }
 
 /**
@@ -4340,6 +4341,7 @@ async function executarTurnoDoAgente(
         contactId: leadId,
         conversationId: input.conversationId,
         texto: currentInboundText,
+        tipo: inboundDoJob === null ? null : inboundDoJob.type,
         messageId: input.inboundMessageId ?? null,
         agora: clock(),
       },

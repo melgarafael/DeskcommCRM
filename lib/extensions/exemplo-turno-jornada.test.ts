@@ -7,6 +7,8 @@ import { checkCompatibility, parseCatalog, parseManifest } from "./manifest";
 import { ExtensionError } from "./errors";
 import { aceitePendente, motivoDeRecusaDoTurno } from "./aceite-do-turno";
 import { decidirDoFluxo, type EstadoDoFluxo, type FluxoDoTurno } from "./fluxo-do-turno";
+import { frameMediaBody } from "@/lib/agent-engine/edge/crm/moldura-de-midia";
+import { MARCADOR_NAO_LIDA } from "@/lib/messaging/media/derivable";
 
 // Consumidor real de #3076, preservando os ramos de #3063 (@guptasp82-jpg). As jornadas
 // estão em pt-BR: o turno serve só os idiomas `completo` do registro (pt-BR e es), e o
@@ -19,8 +21,8 @@ const manifest = parseManifest(bytes);
 const fluxo = manifest.contributions.turn_flow as FluxoDoTurno;
 const identidade = `${manifest.publisher}/${manifest.name}`;
 const agora = "2026-10-26T12:00:00Z";
-const decidir = (texto: string | null, estado: EstadoDoFluxo | null = null) =>
-  decidirDoFluxo(fluxo, identidade, estado, { texto, agora });
+const decidir = (texto: string | null, estado: EstadoDoFluxo | null = null, tipo: string | null = "text") =>
+  decidirDoFluxo(fluxo, identidade, estado, { texto, tipo, agora });
 function jornada(textos: Array<string | null>) {
   let estado: EstadoDoFluxo | null = null;
   const bolhas: string[] = [];
@@ -148,9 +150,56 @@ describe("idiomas, intenção e saídas sem prender a conversa", () => {
     expect(decidir("obrigado", aberta.estado)).toEqual({ acao: "devolver", porque: "fora_do_fluxo" });
   });
 
-  it("três mensagens sem progresso levam à equipe e mídia posterior volta à IA", () => {
+  it("turno sem mensagem pinada (texto nulo) conta como sem progresso; três levam à equipe", () => {
     const { ultimo } = jornada(["Onde está o laudo da biópsia?", null, null, null]);
     expect(ultimo).toMatchObject({ acao: "passar", porque: "teto", campos: { categoria: "biopsia" } });
     expect(decidir(null)).toEqual({ acao: "devolver", porque: "mensagem_vazia" });
+  });
+});
+
+// #3063/#3076 — o critério de @guptasp82-jpg: mídia se decide pelo TIPO da mensagem, nunca pela
+// forma do corpo. Os corpos abaixo são os que o host compõe de verdade (`corpoDaMensagem`):
+// `[image]` sem derivação, a moldura com a descrição, a moldura com `MARCADOR_NAO_LIDA`.
+describe("mídia no meio da coleta: repete a pergunta, preserva o estado e não vira valor", () => {
+  const aberta = () => {
+    const d = decidir("Onde está o laudo da biópsia?");
+    if (d.acao !== "perguntar") throw new Error("coleta esperada");
+    return d.estado;
+  };
+
+  it.each([
+    ["image", "[image]"],
+    ["image", frameMediaBody("image", null, "Pessoa Sintética")],
+    ["audio", frameMediaBody("audio", null, "Pessoa Sintética")],
+    ["document", frameMediaBody("document", null, MARCADOR_NAO_LIDA)],
+    ["image", "Pessoa Sintética"],
+  ])("%s com corpo %j", (tipo, corpo) => {
+    const estado = aberta();
+    const d = decidir(corpo, estado, tipo);
+    expect(d).toMatchObject({ acao: "perguntar", porque: "repetiu", texto: "Qual é o nome do paciente, como no registro?" });
+    if (d.acao !== "perguntar") throw new Error("pergunta esperada");
+    expect(d.estado.campos).toEqual(estado.campos);
+    expect(d.estado.sem_progresso).toBe(estado.sem_progresso + 1);
+  });
+
+  it("controle: o mesmo nome como TEXTO avança", () => {
+    const d = decidir("Pessoa Sintética", aberta(), "text");
+    expect(d).toMatchObject({ acao: "perguntar", porque: "avancou" });
+    if (d.acao === "perguntar") expect(d.estado.campos).toMatchObject({ nome: "Pessoa Sintética" });
+  });
+
+  it("mídia repetida chega ao teto e passa para a equipe com o que já foi coletado", () => {
+    let estado: EstadoDoFluxo = aberta();
+    let d = decidir("[image]", estado, "image");
+    for (let i = 0; i < 5 && d.acao === "perguntar"; i += 1) {
+      estado = d.estado;
+      d = decidir("[image]", estado, "image");
+    }
+    expect(d).toMatchObject({ acao: "passar", porque: "teto", campos: { categoria: "biopsia" } });
+    if (d.acao === "passar") expect(Object.values(d.campos)).not.toContain("[image]");
+  });
+
+  it("mídia nunca começa um fluxo, nem com legenda que casaria o gatilho", () => {
+    expect(decidir("Onde está o laudo da biópsia?", null, "image")).toEqual({ acao: "devolver", porque: "mensagem_vazia" });
   });
 });

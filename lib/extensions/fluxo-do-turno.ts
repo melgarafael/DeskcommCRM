@@ -539,6 +539,21 @@ function tetoDoFluxo(fluxo: FluxoDoTurno): number {
 }
 
 /**
+ * O texto que o fluxo LÊ de uma mensagem: só a de TEXTO responde campo ou dispara gatilho.
+ *
+ * O corpo de uma mídia é composto pelo host — `[image]` sem derivação, a moldura
+ * `[Mídia do cliente: …]` com transcrição, visão ou `MARCADOR_NAO_LIDA`. Lido como texto, o
+ * `[image]` virava o nome do paciente e a moldura reprovava toda cerca e apagava a coleta.
+ * Classificar a mídia pela FORMA do texto foi o defeito; a régua é o TIPO da mensagem
+ * (critério de @guptasp82-jpg no #3063/#3076). Mídia volta como "sem texto": no meio da
+ * coleta repete a pergunta e conta para o teto, e nunca começa um fluxo.
+ */
+export function textoQueOFluxoLe(texto: string | null, tipo: string | null): string {
+  if (texto === null || (tipo !== null && tipo !== "text")) return "";
+  return texto.trim();
+}
+
+/**
  * A DECISÃO da extensão para UMA mensagem. Função pura: sem banco, sem canal,
  * sem relógio — e é por isso que o teste dela consegue cobrir cada ramo sem
  * dublê de infraestrutura.
@@ -548,15 +563,22 @@ function tetoDoFluxo(fluxo: FluxoDoTurno): number {
  * caminho que não é resposta DEVOLVE (a IA responde) e ENCERRA o estado — menos
  * a mídia sem texto, que repete a pergunta e conta como turno sem progresso.
  *
- * `texto === null` = a mensagem não tem texto legível (foto, áudio sem legenda).
+ * `texto === null` = a mensagem não tem texto legível. `tipo` é o `messages.type` da
+ * mensagem: o que não é `text` é mídia e cai no mesmo ramo (`textoQueOFluxoLe`).
  */
 export function decidirDoFluxo(
   fluxo: FluxoDoTurno,
   extensao: string,
   estado: EstadoDoFluxo | null,
-  entrada: { texto: string | null; agora: string; camposIniciais?: Readonly<Record<string, string>> },
+  entrada: {
+    texto: string | null;
+    /** `messages.type`; ausente ou nulo = turno sem mensagem pinada, vale o texto. */
+    tipo?: string | null;
+    agora: string;
+    camposIniciais?: Readonly<Record<string, string>>;
+  },
 ): ResultadoDoFluxo {
-  const texto = entrada.texto === null ? "" : entrada.texto.trim();
+  const texto = textoQueOFluxoLe(entrada.texto, entrada.tipo ?? null);
   const idioma = idiomaDaMensagem(texto);
 
   if (estado === null) {
@@ -602,8 +624,8 @@ export function decidirDoFluxo(
     return { acao: "devolver", porque: "idioma_fora" };
   }
 
-  // Mídia sem texto (foto do laudo, áudio sem transcrição): a conversa não fica
-  // calada nem presa. Repete a pergunta pendente e conta turno sem progresso —
+  // Mídia (foto do laudo, áudio — transcrito ou não): a conversa não fica
+  // calada nem presa, e o estado não se perde. Repete a pergunta pendente e conta turno sem progresso —
   // o teto abaixo garante a saída.
   if (texto === "") {
     const seguinte = clonar(estado);

@@ -52,8 +52,9 @@
  *    ganha a atividade de "devolver" (`extension_turn_returned`). A de "assumir"
  *    (`extension_turn_assumed`) nasce quando a coleta começa. Sem as duas, quem
  *    lê a timeline vê a conversa mudar de dono sem nada explicando.
- * 4. **Mídia sem texto não prende nem cala a conversa**: a pergunta pendente é
- *    repetida e o turno conta como sem progresso — o teto do item 3 escala.
+ * 4. **Mídia não prende nem cala a conversa**: decidida pelo TIPO da mensagem,
+ *    nunca pela forma do corpo; a pergunta pendente é repetida e o turno conta
+ *    como sem progresso — o teto do item 3 escala com os campos já coletados.
  *
  * ─── Envio e passagem são do NÚCLEO (item 6) ───────────────────────────────
  *
@@ -80,6 +81,7 @@ import {
   textoNoIdioma,
   idiomaDaMensagem,
   contemTermoLiteral,
+  textoQueOFluxoLe,
   type EstadoDoFluxo,
   type FluxoDoTurno,
 } from "@/lib/extensions/fluxo-do-turno";
@@ -180,6 +182,8 @@ export interface TurnoDoGancho {
   conversationId: string | null;
   /** A mensagem que ESTE turno responde (pinada no job). */
   texto: string | null;
+  /** O `messages.type` dela: mídia nunca vira valor de campo nem gatilho (`textoQueOFluxoLe`). */
+  tipo: string | null;
   messageId: string | null;
   /** O relógio do turno — nunca `new Date()`: o teste fixa a hora. */
   agora: Date;
@@ -360,7 +364,7 @@ export async function prepararGanchoDoTurno(
   // reversão morando no caminho de produção, e não só no teste.
   const alvo: FluxoAtivoDaOrganizacao | null =
     estado === null
-      ? escolherPorGatilho(fluxos, t.texto, deps.log)
+      ? escolherPorGatilho(fluxos, textoQueOFluxoLe(t.texto, t.tipo), deps.log)
       : (fluxos.find((f) => f.extensao === estado!.extensao && f.fluxo.id === estado!.fluxo) ??
         null);
 
@@ -401,6 +405,7 @@ export async function prepararGanchoDoTurno(
 
   const resultado = decidirDoFluxo(alvo.fluxo, alvo.extensao, estado, {
     texto: t.texto,
+    tipo: t.tipo,
     agora: t.agora.toISOString(),
     ...(estado === null ? { camposIniciais: opcaoDoContexto(deps, t, alvo) } : {}),
   });

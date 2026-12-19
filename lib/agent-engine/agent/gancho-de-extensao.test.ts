@@ -127,12 +127,13 @@ function dependencias(pool: never, over: Partial<Parameters<typeof prepararGanch
   return { deps, enviadas, passagens, atividades, log };
 }
 
-function turno(texto: string | null, messageId: string | null = MSG) {
+function turno(texto: string | null, messageId: string | null = MSG, tipo: string | null = "text") {
   return {
     organizationId: ORG,
     contactId: CONTATO,
     conversationId: CONVERSA,
     texto,
+    tipo,
     messageId,
     agora: new Date("2026-10-26T12:00:00Z"),
   };
@@ -315,6 +316,23 @@ describe("reversão: desligar/desinstalar devolve o turno à IA (exigência 4)",
         motivo: "extensao_nao_dirige_mais",
       },
     ]);
+  });
+
+  it("foto no meio da coleta: o tipo da mensagem decide — repete a pergunta e o estado fica", async () => {
+    // #3063 (@guptasp82-jpg): o corpo composto de uma foto é `[image]` ou a moldura, e lido como
+    // texto virava o nome do paciente ou apagava a coleta. O host passa `tipo` e o núcleo decide.
+    const { pool, estado } = bancoDeMentira({
+      extensoes: [EXTENSAO],
+      estado: {
+        extensao: EXTENSAO.extensao, fluxo: "laudo", revisao: "1:1", idioma: "pt-BR", etapa: 1,
+        campos: { exame: "sangue" }, sem_progresso: 0, mensagens: [], iniciado_em: "2026-10-26T11:00:00Z",
+      },
+    });
+    const { deps, enviadas, atividades } = dependencias(pool as never);
+    expect((await prepararGanchoDoTurno(deps, turno("[image]", "foto", "image"))).tipo).toBe("assumido");
+    expect(estado.valor).toMatchObject({ campos: { exame: "sangue" }, sem_progresso: 1 });
+    expect(enviadas).toHaveLength(1);
+    expect(atividades).toEqual([]);
   });
 
   it("nenhuma extensão ativa (desligada/removida): a IA responde e não há escrita", async () => {
