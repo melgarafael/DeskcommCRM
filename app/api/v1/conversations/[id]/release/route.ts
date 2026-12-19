@@ -23,6 +23,7 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import { patchDaConversa } from "@/lib/conversations/patch-da-conversa";
 import { conversaSemMensagemDireta } from "@/lib/inbox/travas-do-composer";
 import { logger } from "@/lib/logger";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
 
@@ -64,34 +65,6 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
 
   const conv = row as unknown as Conversation;
 
-  // Liberar NÃO passa por `devolverAtendimentoAoAgente`: o `fn_conversation_assign`
-  // limpa `bot_silenced_until` sozinho quando não houve escalação. Numa conversa
-  // sem mensagem direta (comentário do YouTube, #5756) a IA não tem por onde
-  // responder, então o silêncio volta na hora. Nada emite turno entre as duas
-  // escritas (`ai.handoff_resolved` só nasce na devolução, que este caminho não
-  // chama). Se regravar falhar, a resposta diz — não é sucesso calado.
-  if (conversaSemMensagemDireta(conv as { metadata?: Record<string, unknown> | null })) {
-    const calada = await patchDaConversa(supabase, {
-      organizationId: authz.org.orgId,
-      conversationId: conv.id,
-      colunas: { bot_silenced_until: "infinity" },
-    });
-    if (!calada.ok) {
-      logger.error("[conversations.release] comentário do YouTube liberado sem o silêncio da IA", {
-        conversation_id: conv.id,
-        organization_id: authz.org.orgId,
-        motivo: calada.motivo,
-        requestId,
-      });
-      return fail(
-        "internal_error",
-        t("A conversa foi liberada, mas não consegui manter a IA desligada neste comentário do YouTube. Use Pausar o automático na conversa."),
-        500,
-        { requestId },
-      );
-    }
-  }
-
   await audit({
     action: "conversation.released",
     actorUserId: user.id,
@@ -115,6 +88,41 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
     // bloco "vocabulario de dominio persistido" em `lib/i18n/dicionario.ts`.
     motivo: "Liberou a conversa de volta para a fila",
   });
+
+  // Liberar NÃO passa por `devolverAtendimentoAoAgente`: o `fn_conversation_assign`
+  // limpa `bot_silenced_until` na própria RPC quando não houve escalação. Numa
+  // conversa sem mensagem direta (comentário do YouTube, #5756) a IA não tem por
+  // onde responder, então o silêncio volta logo depois — nada emite turno entre
+  // as duas escritas (`ai.handoff_resolved` só nasce na devolução).
+  //
+  // Pelo client ADMIN, e não o do request: com `visibility_mode = 'own'` a
+  // conversa liberada deixa de ser visível para o agente que a liberou, e a RLS
+  // recusaria o patch — a liberação já gravada, a IA religada (falha aberta).
+  // O escopo vem da autorização e do resultado da RPC (que casou `id` do path
+  // com a organização ativa), nunca do body. Auditoria e linha do tempo já foram
+  // gravadas acima: a falha abaixo não apaga o rastro do que aconteceu.
+  if (conversaSemMensagemDireta(conv as { metadata?: Record<string, unknown> | null })) {
+    const calada = await patchDaConversa(createAdminClient(), {
+      organizationId: authz.org.orgId,
+      conversationId: conv.id,
+      colunas: { bot_silenced_until: "infinity" },
+    });
+    if (!calada.ok) {
+      logger.error("[conversations.release] comentário do YouTube liberado sem o silêncio da IA", {
+        conversation_id: conv.id,
+        organization_id: authz.org.orgId,
+        motivo: calada.motivo,
+        requestId,
+      });
+      return fail(
+        "internal_error",
+        t("A conversa foi liberada, mas não consegui manter a IA desligada neste comentário do YouTube. Use Pausar o automático na conversa."),
+        500,
+        { requestId },
+      );
+    }
+    return ok({ ...conv, bot_silenced_until: "infinity" }, { requestId });
+  }
 
   return ok(conv, { requestId });
 }

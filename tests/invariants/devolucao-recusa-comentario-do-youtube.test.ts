@@ -53,7 +53,7 @@ function devolver(conversationId: string) {
 
 async function estado(conversationId: string) {
   const { rows } = await pool.query<{ silenciada: boolean; retomada_em: string | null; sinais: string }>(
-    `select conv.bot_silenced_until = 'infinity' as silenciada,
+    `select coalesce(conv.bot_silenced_until = 'infinity', false) as silenciada,
             conv.metadata -> 'ia_retomada' ->> 'em' as retomada_em,
             (select count(*) from public.event_log e
               where e.organization_id = conv.organization_id
