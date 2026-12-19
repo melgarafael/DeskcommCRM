@@ -438,15 +438,21 @@ const SQL_DOS_LEADS = `
        and fe.status = any($4::text[])
        and fe.next_eval_at > $3
   ),
+  -- O em desta CTE é timestamptz, e NÃO em::text as em: no Postgres o nome
+  -- no ORDER BY prioritiza o alias da saída, então em::text as em fazia o
+  -- DISTINCT ON ordenar pelo TEXTO da data. Em fuso com horário de verão
+  -- (ex.: Europe/Lisbon no fim do DST) a ordem lexicográfica inverte a
+  -- cronológica e o "primeiro retorno" escolhido era o errado. O cast para
+  -- texto fica só na projeção final, onde o consumidor espera string.
   proximo_retorno as (
     select distinct on (contact_id)
            contact_id,
-           em::text as em,
+           em,
            tabela,
            campo,
            registro_id
       from retornos
-     order by contact_id, em asc
+     order by contact_id, retornos.em asc
   )
   select l.id, l.title, l.contact_id, l.stage_id, l.status,
          l.last_activity_at::text, l.created_at::text,
@@ -454,7 +460,7 @@ const SQL_DOS_LEADS = `
          ck.id as checkpoint_id, ck.commitments, ck.objections,
          ls.qualification, ls.next_action,
          sc.ai_probability_band as band_anterior,
-         pr.em as retorno_em, pr.tabela as retorno_tabela,
+         pr.em::text as retorno_em, pr.tabela as retorno_tabela,
          pr.campo as retorno_campo, pr.registro_id as retorno_registro_id,
          cv.id as conversa_id
     from crm_leads l
