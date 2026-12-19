@@ -37,9 +37,18 @@
 -- `false` — um fail-open que deixaria o pessoal alheio passar no filtro. Com
 -- definer o flag é calculado de forma fiel para qualquer client (admin/service
 -- role OU usuário autenticado); a função só devolve um booleano/uuid escalar
--- amarrado à FK da própria linha, sem expor dados do contato. Mesmo molde de
--- `fn_contact_visivel_por_dono` (também definer). `set search_path = public`
--- fecha o caminho de search-path. As duas origens de EXECUTE são revogadas
+-- amarrado à FK da própria linha, sem expor dados do contato.
+--
+-- Definer que recebe a organização pela linha confere quem pergunta (regra da
+-- 0149, a mesma de `fn_contact_visivel_por_dono`). A resposta verdadeira vai a
+-- quem não fala como usuário (`service_role`, worker com conexão direta), a
+-- membro ativo da organização da linha e a platform admin (suporte incluído);
+-- para qualquer outro a função falha FECHADO: `contato_pessoal` diz `true`
+-- (esconde) e `contato_dono_pessoal` diz `null`. A busca no contato também
+-- amarra `k.organization_id` à organização da linha. A conferência é um
+-- `exists` no índice único de `user_organizations (user_id, organization_id)`:
+-- `fn_user_org_ids()` por linha custou 70× mais na medição (120 mil conversas).
+-- `set search_path = public` fecha o caminho de search-path. As duas origens de EXECUTE são revogadas
 -- (`public` da criação e `anon`), e só `authenticated`/`service_role` recebem.
 --
 -- Idempotente: `create or replace` + revoke/grant repetíveis. Não cria índice:
@@ -53,7 +62,16 @@ create or replace function public.contato_pessoal(c public.conversations)
   stable
   set search_path = public
 as $$
-  select coalesce((select k.is_personal from public.contacts k where k.id = c.contact_id), false)
+  select case
+    when current_setting('role') not in ('authenticated', 'anon')
+      or exists (select 1 from public.user_organizations u
+                  where u.user_id = auth.uid() and u.organization_id = c.organization_id
+                    and u.revoked_at is null)
+      or public.fn_is_platform_admin()
+    then coalesce((select k.is_personal from public.contacts k
+                    where k.id = c.contact_id and k.organization_id = c.organization_id), false)
+    else true
+  end
 $$;
 
 comment on function public.contato_pessoal(public.conversations) is
@@ -69,9 +87,15 @@ create or replace function public.contato_dono_pessoal(c public.conversations)
   stable
   set search_path = public
 as $$
-  select k.personal_owner_user_id
-  from public.contacts k
-  where k.id = c.contact_id and k.is_personal
+  select case
+    when current_setting('role') not in ('authenticated', 'anon')
+      or exists (select 1 from public.user_organizations u
+                  where u.user_id = auth.uid() and u.organization_id = c.organization_id
+                    and u.revoked_at is null)
+      or public.fn_is_platform_admin()
+    then (select k.personal_owner_user_id from public.contacts k
+           where k.id = c.contact_id and k.organization_id = c.organization_id and k.is_personal)
+  end
 $$;
 
 comment on function public.contato_dono_pessoal(public.conversations) is
@@ -87,7 +111,16 @@ create or replace function public.contato_pessoal(l public.crm_leads)
   stable
   set search_path = public
 as $$
-  select coalesce((select k.is_personal from public.contacts k where k.id = l.contact_id), false)
+  select case
+    when current_setting('role') not in ('authenticated', 'anon')
+      or exists (select 1 from public.user_organizations u
+                  where u.user_id = auth.uid() and u.organization_id = l.organization_id
+                    and u.revoked_at is null)
+      or public.fn_is_platform_admin()
+    then coalesce((select k.is_personal from public.contacts k
+                    where k.id = l.contact_id and k.organization_id = l.organization_id), false)
+    else true
+  end
 $$;
 
 comment on function public.contato_pessoal(public.crm_leads) is
@@ -103,7 +136,16 @@ create or replace function public.contato_pessoal(v public.voice_calls)
   stable
   set search_path = public
 as $$
-  select coalesce((select k.is_personal from public.contacts k where k.id = v.contact_id), false)
+  select case
+    when current_setting('role') not in ('authenticated', 'anon')
+      or exists (select 1 from public.user_organizations u
+                  where u.user_id = auth.uid() and u.organization_id = v.organization_id
+                    and u.revoked_at is null)
+      or public.fn_is_platform_admin()
+    then coalesce((select k.is_personal from public.contacts k
+                    where k.id = v.contact_id and k.organization_id = v.organization_id), false)
+    else true
+  end
 $$;
 
 comment on function public.contato_pessoal(public.voice_calls) is
@@ -119,6 +161,13 @@ notify pgrst, 'reload schema';
 -- A 9672 recebeu as listas de ids do TypeScript, capadas por limit/URL. Agora
 -- usa os campos calculados acima a partir de p_usuario. A aridade muda (16 -> 14
 -- params), então derruba a assinatura antiga antes de criar a nova.
+--
+-- Cada campo calculado é chamado UMA vez por linha, no `base`: o pessoal de
+-- outra pessoa entra no `base` mas não conta em aba nenhuma — `pessoal_excluida`
+-- o tira das abas de trabalho e `pessoal_proprio` só casa com o dono. Filtrá-lo
+-- também no `where` chamaria as duas funções de novo para cada linha, e cada
+-- chamada confere quem pergunta (ver o cabeçalho): medido em 120 mil conversas,
+-- as chamadas repetidas eram a maior parte do custo da contagem.
 drop function if exists public.fn_inbox_contagens(
   uuid, uuid, uuid, uuid, boolean, uuid, uuid[], text[], boolean, text[], text[],
   uuid[], uuid[], uuid[], uuid[], integer
@@ -169,8 +218,6 @@ with base as materialized (
     and (not p_so_nao_lidas or c.unread_count_for_assignee > 0)
     and (coalesce(array_length(p_desativados, 1), 0) = 0
          or not (c.channel_session_id = any(p_desativados)))
-    and (not public.contato_pessoal(c)
-         or public.contato_dono_pessoal(c) = p_usuario)
 ), agregado as (
   select
     grouping(b.sector_id) = 1 as total,

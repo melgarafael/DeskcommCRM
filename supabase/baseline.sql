@@ -32932,6 +32932,10 @@ notify pgrst, 'reload schema';
 -- flag de pessoal é fronteira de privacidade: com INVOKER um chamador de
 -- escopo estrito de contatos poderia ter o contato alheio oculto pela RLS e o
 -- coalesce voltaria false (fail-open). Só devolve booleano/uuid escalar.
+-- Definer que recebe a organização pela linha confere quem pergunta (regra da
+-- 0149): responde de verdade a service_role/conexão direta, a membro ativo da
+-- organização da linha e a platform admin; para os demais falha fechado
+-- (`contato_pessoal` = true, `contato_dono_pessoal` = null).
 -- Antes da varredura de anon, como toda função nova do apêndice.
 create or replace function public.contato_pessoal(c public.conversations)
   returns boolean
@@ -32940,7 +32944,16 @@ create or replace function public.contato_pessoal(c public.conversations)
   security definer
   set search_path = public
 as $$
-  select coalesce((select k.is_personal from public.contacts k where k.id = c.contact_id), false)
+  select case
+    when current_setting('role') not in ('authenticated', 'anon')
+      or exists (select 1 from public.user_organizations u
+                  where u.user_id = auth.uid() and u.organization_id = c.organization_id
+                    and u.revoked_at is null)
+      or public.fn_is_platform_admin()
+    then coalesce((select k.is_personal from public.contacts k
+                    where k.id = c.contact_id and k.organization_id = c.organization_id), false)
+    else true
+  end
 $$;
 
 comment on function public.contato_pessoal(public.conversations) is
@@ -32956,9 +32969,15 @@ create or replace function public.contato_dono_pessoal(c public.conversations)
   security definer
   set search_path = public
 as $$
-  select k.personal_owner_user_id
-  from public.contacts k
-  where k.id = c.contact_id and k.is_personal
+  select case
+    when current_setting('role') not in ('authenticated', 'anon')
+      or exists (select 1 from public.user_organizations u
+                  where u.user_id = auth.uid() and u.organization_id = c.organization_id
+                    and u.revoked_at is null)
+      or public.fn_is_platform_admin()
+    then (select k.personal_owner_user_id from public.contacts k
+           where k.id = c.contact_id and k.organization_id = c.organization_id and k.is_personal)
+  end
 $$;
 
 comment on function public.contato_dono_pessoal(public.conversations) is
@@ -32974,7 +32993,16 @@ create or replace function public.contato_pessoal(l public.crm_leads)
   security definer
   set search_path = public
 as $$
-  select coalesce((select k.is_personal from public.contacts k where k.id = l.contact_id), false)
+  select case
+    when current_setting('role') not in ('authenticated', 'anon')
+      or exists (select 1 from public.user_organizations u
+                  where u.user_id = auth.uid() and u.organization_id = l.organization_id
+                    and u.revoked_at is null)
+      or public.fn_is_platform_admin()
+    then coalesce((select k.is_personal from public.contacts k
+                    where k.id = l.contact_id and k.organization_id = l.organization_id), false)
+    else true
+  end
 $$;
 
 comment on function public.contato_pessoal(public.crm_leads) is
@@ -32990,7 +33018,16 @@ create or replace function public.contato_pessoal(v public.voice_calls)
   security definer
   set search_path = public
 as $$
-  select coalesce((select k.is_personal from public.contacts k where k.id = v.contact_id), false)
+  select case
+    when current_setting('role') not in ('authenticated', 'anon')
+      or exists (select 1 from public.user_organizations u
+                  where u.user_id = auth.uid() and u.organization_id = v.organization_id
+                    and u.revoked_at is null)
+      or public.fn_is_platform_admin()
+    then coalesce((select k.is_personal from public.contacts k
+                    where k.id = v.contact_id and k.organization_id = v.organization_id), false)
+    else true
+  end
 $$;
 
 comment on function public.contato_pessoal(public.voice_calls) is
@@ -90040,6 +90077,9 @@ grant execute on function public.fn_attendant_metrics(uuid, timestamptz, timesta
 -- banco pelos campos calculados `contato_pessoal`/`contato_dono_pessoal` (9765)
 -- a partir de p_usuario — sem listas de ids. Com etiqueta escolhida a rota NÃO
 -- usa esta função (a régua do marcador não é reescrita em SQL).
+-- Cada campo calculado é chamado UMA vez por linha, no `base`: o pessoal de
+-- outra pessoa entra no `base` mas não conta em aba nenhuma (`pessoal_excluida`
+-- o tira das abas de trabalho e `pessoal_proprio` só casa com o dono).
 --
 -- A 9765 tirou `p_pessoais`/`p_pessoais_visiveis` (16 -> 14 parâmetros). Para
 -- quem ATUALIZA, o `create or replace` abaixo não substitui a assinatura antiga:
@@ -90101,11 +90141,6 @@ with base as materialized (
     and (not p_so_nao_lidas or c.unread_count_for_assignee > 0)
     and (coalesce(array_length(p_desativados, 1), 0) = 0
          or not (c.channel_session_id = any(p_desativados)))
-    -- O pessoal do PRÓPRIO usuário entra para ser contado na aba "Pessoal" e sai
-    -- de todas as outras por `pessoal_excluida`; o pessoal de outra pessoa não
-    -- entra de jeito nenhum. O flag/dono vêm dos campos calculados (9765).
-    and (not public.contato_pessoal(c)
-         or public.contato_dono_pessoal(c) = p_usuario)
 ), agregado as (
   select
     grouping(b.sector_id) = 1 as total,

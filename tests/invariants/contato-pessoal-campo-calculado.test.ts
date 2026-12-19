@@ -5,8 +5,10 @@ import { pgComoSupabase } from "../pg-como-supabase";
 import {
   GOV_AGENT_A,
   GOV_AGENT_B,
+  GOV_CONTACT_1,
   GOV_ORG,
   GOV_SESSION,
+  lastLine,
   seedGov,
   sql,
 } from "./gov-helpers";
@@ -206,5 +208,73 @@ describe("campo calculado contato_pessoal (#6473)", () => {
     } finally {
       await pool.end();
     }
+  });
+});
+
+/**
+ * Quem pergunta é da organização da linha (regra da 0149 para definer que
+ * recebe a organização pela linha). As quatro funções são `security definer`
+ * e recebem a LINHA inteira: a resposta verdadeira vai a membro da organização
+ * dela (e a service_role / conexão direta, como nos casos acima); para quem é
+ * de outra organização a resposta é CONSTANTE — `true` e `null` —, seja o
+ * contato pessoal ou não.
+ *
+ * SABOTAGEM: tirar a conferência de quem pergunta de qualquer uma das quatro
+ * funções faz o caso "de outra organização" devolver `false` para o contato
+ * comum e o uuid do dono para o pessoal.
+ */
+describe("o campo calculado só responde a quem é da organização da linha", () => {
+  const ORG_FORA = "cccccccc-0000-4000-8000-0000000000f1";
+  const USUARIO_FORA = "cccccccc-1111-4000-8000-0000000000f1";
+  let pessoalDeA = "";
+
+  beforeAll(() => {
+    sql(`
+      insert into auth.users (id, email) values ('${USUARIO_FORA}', 'pessoal-fora@invariant.test')
+        on conflict do nothing;
+      insert into public.organizations (id, slug, legal_name, display_name)
+        values ('${ORG_FORA}', 'pessoal-fora', 'Pessoal Fora', 'Pessoal Fora')
+        on conflict do nothing;
+      insert into public.user_organizations (user_id, organization_id, role, accepted_at)
+        values ('${USUARIO_FORA}', '${ORG_FORA}', 'admin', now())
+        on conflict do nothing;
+    `);
+    pessoalDeA = sql(`
+      select id from public.contacts
+       where organization_id = '${GOV_ORG}' and is_personal and personal_owner_user_id = '${GOV_AGENT_A}'
+       order by id limit 1;
+    `);
+  });
+
+  /** A linha forjada como o PostgREST montaria de um JSON: organização + contato. */
+  const linha = (tabela: string, contato: string) =>
+    `json_populate_record(null::public.${tabela}, json_build_object('organization_id', '${GOV_ORG}', 'contact_id', '${contato}'))`;
+
+  const perguntaComo = (usuario: string, expressao: string) =>
+    lastLine(
+      sql(`
+        set role authenticated;
+        select set_config('request.jwt.claims', '{"sub":"${usuario}","role":"authenticated"}', false);
+        select coalesce((${expressao})::text, 'null');
+      `),
+    );
+
+  it("membro da organização recebe a verdade (controle)", () => {
+    expect(pessoalDeA).toMatch(/^[0-9a-f-]{36}$/);
+    expect(perguntaComo(GOV_AGENT_A, `public.contato_pessoal(${linha("conversations", pessoalDeA)})`)).toBe("true");
+    expect(perguntaComo(GOV_AGENT_A, `public.contato_pessoal(${linha("conversations", GOV_CONTACT_1)})`)).toBe("false");
+    expect(perguntaComo(GOV_AGENT_A, `public.contato_dono_pessoal(${linha("conversations", pessoalDeA)})`)).toBe(GOV_AGENT_A);
+  });
+
+  it.each(["conversations", "crm_leads", "voice_calls"])(
+    "de outra organização, %s responde o mesmo para contato pessoal e comum",
+    (tabela) => {
+      expect(perguntaComo(USUARIO_FORA, `public.contato_pessoal(${linha(tabela, pessoalDeA)})`)).toBe("true");
+      expect(perguntaComo(USUARIO_FORA, `public.contato_pessoal(${linha(tabela, GOV_CONTACT_1)})`)).toBe("true");
+    },
+  );
+
+  it("de outra organização, o dono do pessoal não sai", () => {
+    expect(perguntaComo(USUARIO_FORA, `public.contato_dono_pessoal(${linha("conversations", pessoalDeA)})`)).toBe("null");
   });
 });
