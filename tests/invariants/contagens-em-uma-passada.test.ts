@@ -462,3 +462,89 @@ describe("a RLS continua valendo na função (security invoker)", () => {
     expect(doAgente.novo.mine as number).toBeGreaterThanOrEqual(1);
   });
 });
+
+/**
+ * O Automático com atendente escolhido (9765). A reescrita da 9765 chegou a
+ * perder o `b.do_atendente` de `n_automatico`, e nenhum caso acima reprovava:
+ * o cenário principal não tem agente de IA no ar, então nenhuma conversa é
+ * `automatico` e o número é zero dos dois lados. Aqui há um agente publicado
+ * no número, e a conversa sem dono É `automatico` (controle positivo); com um
+ * atendente escolhido no filtro, a aba conta só o que é dele — e o automático
+ * não tem dono, então conta zero, como a régua antiga.
+ */
+describe("Automático respeita o atendente escolhido (9765)", () => {
+  const ORG_C = "eeee0000-0000-4000-8000-000000000003";
+  const GERENTE_C = "eeee0000-1111-4000-8000-000000000005";
+  const ATENDENTE_C = "eeee0000-1111-4000-8000-000000000006";
+  const SESSAO_C = "eeee0000-2222-4000-8000-000000000004";
+  const AGENTE_IA_C = "eeee0000-9999-4000-8000-000000000001";
+  const VERSAO_C = "eeee0000-9999-4000-8000-000000000002";
+
+  beforeAll(() => {
+    sql(`
+      insert into public.organizations (id, slug, legal_name, display_name, settings)
+        values ('${ORG_C}', 'inv-inbox-3', 'Inv Inbox 3', 'Inv Inbox 3',
+                '{"visibility_mode":"own_and_unassigned"}'::jsonb)
+        on conflict do nothing;
+      insert into auth.users (id, email) values
+        ('${GERENTE_C}', 'inbox-gerente-c@invariant.test'),
+        ('${ATENDENTE_C}', 'inbox-atendente-c@invariant.test')
+        on conflict do nothing;
+      insert into public.user_organizations (user_id, organization_id, role, accepted_at) values
+        ('${GERENTE_C}', '${ORG_C}', 'manager', now()),
+        ('${ATENDENTE_C}', '${ORG_C}', 'agent', now())
+        on conflict do nothing;
+      do $inv$ begin
+        insert into public.channel_sessions
+          (id, organization_id, provider, waha_session_name, webhook_secret_encrypted, status, display_name, metadata)
+          values ('${SESSAO_C}', '${ORG_C}', 'waha', 'inv-inbox-c', '\\x00'::bytea, 'WORKING', 'Inv C',
+                  '{"ai_gate":"open"}'::jsonb);
+      exception when unique_violation then null; end $inv$;
+      insert into public.contacts (id, organization_id, display_name, phone_number) values
+        ('eeee0000-4444-4000-8000-00000000000b', '${ORG_C}', 'Inv C IA', '+5511911119001'),
+        ('eeee0000-4444-4000-8000-00000000000c', '${ORG_C}', 'Inv C dono', '+5511911119002')
+        on conflict do nothing;
+      insert into public.ai_agents (id, organization_id, name, system_prompt)
+        values ('${AGENTE_IA_C}', '${ORG_C}', 'Inv agente C', 'x')
+        on conflict (id) do nothing;
+      insert into public.ai_agent_versions
+        (id, organization_id, agent_id, version_number, system_prompt, provider, model, channel_session_id, status)
+        values ('${VERSAO_C}', '${ORG_C}', '${AGENTE_IA_C}', 1, 'x', 'anthropic', 'm', '${SESSAO_C}', 'published')
+        on conflict (id) do nothing;
+      update public.ai_agents set published_version_id = '${VERSAO_C}' where id = '${AGENTE_IA_C}';
+      insert into public.conversations
+        (id, organization_id, contact_id, channel_session_id, status, assigned_to_user_id)
+        values
+          ('eeee0000-6666-4000-8000-00000000000d', '${ORG_C}', 'eeee0000-4444-4000-8000-00000000000b',
+           '${SESSAO_C}', 'open', null),
+          ('eeee0000-6666-4000-8000-00000000000e', '${ORG_C}', 'eeee0000-4444-4000-8000-00000000000c',
+           '${SESSAO_C}', 'open', '${ATENDENTE_C}')
+        on conflict do nothing;
+    `);
+  });
+
+  it("sem atendente escolhido, a conversa sem dono conta no Automático (controle)", () => {
+    const { velho, novo } = comparar({
+      nome: "automatico sem atendente",
+      usuario: GERENTE_C,
+      org: ORG_C,
+      canal: SESSAO_C,
+      comandos: COMANDOS_COM_AUTOMATICO,
+    });
+    expect(velho.automatico).toBe(1);
+    expect(novo.automatico).toBe(1);
+  });
+
+  it("com atendente escolhido, o Automático conta só o dele: zero", () => {
+    const { velho, novo } = comparar({
+      nome: "automatico com atendente",
+      usuario: GERENTE_C,
+      org: ORG_C,
+      canal: SESSAO_C,
+      atendente: ATENDENTE_C,
+      comandos: COMANDOS_COM_AUTOMATICO,
+    });
+    expect(velho.automatico).toBe(0);
+    expect(novo.automatico, "n_automatico ignorou o atendente escolhido").toBe(0);
+  });
+});
