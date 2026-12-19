@@ -417,7 +417,9 @@ export function parseYampiOrder(
     paymentUrl: tx.paymentUrl,
     totalCents: toCents(resource.value_total ?? resource.total ?? resource.amount),
     currency: currency && currency.length === 3 ? currency : "BRL",
-    orderedAt: dataDaYampi(resource.created_at) ?? nowIso,
+    // A data gravada segue a leitura de sempre; `dataDaYampi` (que recusa a hora
+    // sem fuso) é só a referência da régua da LGPD, em `createdAtRemote`.
+    orderedAt: parseYampiDate(resource.created_at, nowIso),
     createdAtRemote: dataDaYampi(resource.created_at),
     updatedAtRemote: resource.updated_at ? parseYampiDate(resource.updated_at, nowIso) : null,
     payload: yampiOrderPayloadWithoutPii(resource, {

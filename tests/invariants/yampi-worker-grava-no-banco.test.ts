@@ -795,3 +795,79 @@ it("corrida com a cascata aberta: a gravação do pedido espera o commit e grava
   expect(resultado.pessoal).toBe(false);
   expect(await pedidoYampi("9932")).toEqual([SUPRIMIDO]);
 });
+
+/** O pid da conexão, lido ANTES de ela ficar ocupada (o cliente enfileira as consultas). */
+async function pidDe(c: pg.Client): Promise<number> {
+  const { rows } = await c.query("select pg_backend_pid() pid");
+  return rows[0].pid as number;
+}
+
+/** Espera até a conexão de `pid` estar parada esperando uma trava. */
+async function esperandoTrava(pid: number): Promise<void> {
+  for (let i = 0; i < 100; i++) {
+    const { rows: r } = await pool.query("select wait_event_type from pg_stat_activity where pid = $1", [pid]);
+    if (r[0]?.wait_event_type === "Lock") return;
+    await new Promise((ok) => setTimeout(ok, 50));
+  }
+  throw new Error("a conexão não chegou a esperar a trava");
+}
+
+it("o worker já com a trava quando a cascata chega: a cascata espera e o pedido sai limpo, sem deadlock", async () => {
+  const { contato } = await pessoaComPedido(9941, "+5511944009941", "p9941@exemplo.com");
+  const [worker, cascata] = [await conexao(), await conexao()];
+  const pidDaCascata = await pidDe(cascata);
+  try {
+    await worker.query("begin");
+    await worker.query(
+      `select public.fn_yampi_gravar_pedido($1, '9942', null, '+5511944009941', null, $2,
+         '{"status":"pending","total_cents":100,"currency":"BRL","ordered_at":"2026-01-01T00:00:00Z"}',
+         '{"customer_external_id":"9941","tracking_code":"BR9942SP"}')`,
+      [ORG, contato],
+    );
+    const anonimizar = cascata.query("select public.fn_lgpd_cascade_redact_contact($1, $2, gen_random_uuid())", [ORG, contato]);
+    await esperandoTrava(pidDaCascata);
+    await worker.query("commit");
+    await anonimizar;
+  } finally {
+    await worker.end();
+    await cascata.end();
+  }
+  expect(await pedidoYampi("9942")).toEqual([ANONIMIZADO]);
+});
+
+it("pedido de ficha absorvida enquanto a sobrevivente é anonimizada: as travas na ordem da cascata, sem deadlock", async () => {
+  const { contato: absorvida } = await pessoaComPedido(9961, "+5511944009961", "p9961@exemplo.com");
+  const { rows } = await pool.query(
+    "insert into contacts (organization_id, name, phone_number) values ($1, 'Sobrevivente 9961', '+5511944009962') returning id",
+    [ORG],
+  );
+  const sobrevivente = rows[0].id as string;
+  await pool.query("update contacts set is_merged_into = $2, merged_at = now() where id = $1", [absorvida, sobrevivente]);
+
+  const [cascata, worker] = [await conexao(), await conexao()];
+  const pidDoWorker = await pidDe(worker);
+  const erros: string[] = [];
+  try {
+    // A cascata da sobrevivente: a trava da ficha, a da organização (na virada) e,
+    // depois, a da absorvida (a recursão) — nessa ordem.
+    await cascata.query("begin");
+    await cascata.query("select public.fn_service_lock($1, $2)", [ORG, sobrevivente]);
+    await cascata.query("update contacts set is_anonymized = true, anonymized_at = now() where id = $1", [sobrevivente]);
+    const gravar = worker
+      .query(
+        `select public.fn_yampi_gravar_pedido($1, '9963', null, null, null, $2,
+           '{"status":"pending","total_cents":100,"currency":"BRL","ordered_at":"2026-01-01T00:00:00Z"}',
+           '{"customer_external_id":"9961"}')`,
+        [ORG, absorvida],
+      )
+      .catch((e: Error) => erros.push(e.message));
+    await esperandoTrava(pidDoWorker);
+    await cascata.query("select public.fn_service_lock($1, $2)", [ORG, absorvida]).catch((e: Error) => erros.push(e.message));
+    await cascata.query("commit").catch((e: Error) => erros.push(e.message));
+    await gravar;
+  } finally {
+    await cascata.end();
+    await worker.end();
+  }
+  expect(erros).toEqual([]);
+});

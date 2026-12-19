@@ -221,7 +221,22 @@ declare
   v_pe public.orders := jsonb_populate_record(null::public.orders, coalesce(p_pessoal, '{}'::jsonb));
   v_pessoal boolean;
   v_vinculo_apagado boolean;
+  v_sobrevivente uuid := p_contato;
+  v_acima uuid;
 begin
+  -- Ficha absorvida: a trava da SOBREVIVENTE vem antes da dela, a ordem da
+  -- cascata (que trava a sobrevivente, vira a ficha e só então, na recursão,
+  -- trava as absorvidas). Na ordem inversa, as duas esperariam uma à outra.
+  for v_i in 1..5 loop
+    select c.is_merged_into into v_acima
+      from public.contacts c
+     where c.organization_id = p_org and c.id = v_sobrevivente;
+    exit when v_acima is null;
+    v_sobrevivente := v_acima;
+  end loop;
+  if v_sobrevivente is not null and v_sobrevivente is distinct from p_contato then
+    perform public.fn_service_lock(p_org, v_sobrevivente);
+  end if;
   if p_contato is not null then
     perform public.fn_service_lock(p_org, p_contato);
   end if;
@@ -309,7 +324,8 @@ create trigger trg_lgpd_pedido_anonimizado_sem_rastreio before insert or update 
 -- Os pedidos já anonimizados: uma passada só, que reaplicar não repete (a
 -- condição só pega linha que ainda tem rastreio).
 update public.orders
-   set tracking_code = null
+   set tracking_code = null,
+       payload = coalesce(payload, '{}'::jsonb) - 'tracking_code' - 'tracking_url'
  where is_anonymized
    and (tracking_code is not null or payload ? 'tracking_code' or payload ? 'tracking_url');
 

@@ -646,6 +646,16 @@ describe("data e telefone da Yampi como vieram", () => {
     expect(pedido?.payload).not.toHaveProperty("tracking_url");
   });
 
+  it("a data gravada do pedido segue a leitura de sempre; a data sem fuso só fica de fora da referência", async () => {
+    const { parseYampiOrder } = await import("@/lib/yampi/payload");
+    const pedido = parseYampiOrder(
+      { event: "order.created", resource: { id: 2, created_at: { date: "2026-01-01 10:00:00.000000" } } },
+      "yampi.order_created",
+    );
+    expect(pedido?.orderedAt).toBe(new Date("2026-01-01T10:00:00.000").toISOString());
+    expect(pedido?.createdAtRemote).toBeNull();
+  });
+
   it("o telefone sem DDI ganha o 55; com + fica como veio", async () => {
     const { telefoneDoClienteYampi } = await import("@/lib/yampi/payload");
     expect(telefoneDoClienteYampi("11987654321")).toBe("+5511987654321");

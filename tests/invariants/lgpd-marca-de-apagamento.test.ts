@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { sql } from "./gov-helpers";
@@ -371,6 +374,42 @@ describe("pedido de quem foi anonimizado não guarda rastreio (migration 9762)",
       sql(`
         select not has_function_privilege('anon', 'public.fn_lgpd_pedido_anonimizado_sem_rastreio()', 'EXECUTE')
            and not has_function_privilege('authenticated', 'public.fn_lgpd_pedido_anonimizado_sem_rastreio()', 'EXECUTE');
+      `),
+    ).toBe("t");
+  });
+});
+
+describe("a limpeza do rastreio dos pedidos que já estavam anonimizados (migration 9762)", () => {
+  const ORG_H = "0741a000-0000-4000-8000-000000000011";
+
+  /** O `update` da limpeza como a migration o traz. */
+  function limpeza(): string {
+    const texto = readFileSync(
+      join(process.cwd(), "supabase", "migrations", "20261218215800_9762_marca_de_apagamento_email_e_data.sql"),
+      "utf8",
+    );
+    const inicio = texto.indexOf("update public.orders\n   set tracking_code");
+    expect(inicio).toBeGreaterThan(-1);
+    return texto.slice(inicio, texto.indexOf(";", inicio) + 1);
+  }
+
+  it("converge sozinha, sem o gatilho: coluna nula e payload sem as chaves de rastreio", () => {
+    // O pedido que já existia antes da migration: gravado sem passar pelo gatilho.
+    sql(`
+      insert into public.organizations (id, slug, legal_name, display_name)
+        values ('${ORG_H}', 'marca-apagamento-h', 'Marca H', 'Marca H') on conflict (id) do nothing;
+      set session_replication_role = replica;
+      insert into public.orders (organization_id, external_id, external_provider, status, total_cents, ordered_at, is_anonymized, tracking_code, payload)
+        values ('${ORG_H}', 'antigo-1', 'nuvemshop', 'shipped', 1000, now(), true, 'BR0011SP',
+                '{"number":"11","tracking_code":"BR0011SP","tracking_url":"https://rastreio.exemplo/BR0011SP"}');
+      set session_replication_role = origin;
+    `);
+    sql(`set session_replication_role = replica; ${limpeza()} set session_replication_role = origin;`);
+    expect(
+      sql(`
+        select tracking_code is null and not (payload ? 'tracking_code') and not (payload ? 'tracking_url')
+               and payload->>'number' = '11'
+          from public.orders where organization_id = '${ORG_H}' and external_id = 'antigo-1';
       `),
     ).toBe("t");
   });
