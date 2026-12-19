@@ -196,9 +196,18 @@ export async function aplicarEfeitosPosEntrada(
   // ── #5147: A CONFIRMAÇÃO DE PRESENÇA DO LEMBRETE ────────────────────────
   //
   // O botão "Confirmo" / "Não vou poder ir" carrega o ID do compromisso no
-  // payload; a resposta vira `calendar_appointments.presence_confirmation` e a
-  // mensagem NÃO acorda o agente — é resposta de lembrete, não conversa nova.
-  // Rótulo de botão de outro fluxo não tem esse formato e segue o caminho normal.
+  // payload; a resposta vira `calendar_appointments.presence_confirmation`.
+  //
+  //  - "Confirmo": a conversa e a demanda que o toque reabriu voltam a encerrar
+  //    (mesma porta da nota de satisfação), o follow-up anda e o agente NÃO é
+  //    despachado — a IA não acorda para responder a um "Confirmo".
+  //  - "Não vou poder ir": o follow-up anda e o atendimento segue o caminho
+  //    normal; a demanda fica aberta, com a equipe, para remarcar ou ligar.
+  //
+  // Toque repetido da MESMA resposta não reescreve o banco (o CAS recusa), mas
+  // também não cai no agente: se já estava confirmada, a conversa reaberta pelo
+  // lembrete seguinte volta a encerrar. Resposta diferente depois de um degrau
+  // novo é mudança de ideia e vale.
   if (entrada.buttonPayload) {
     const desfechoDaPresenca = await capturarRespostaDePresenca(admin, {
       organizationId: entrada.organizationId,
@@ -206,15 +215,38 @@ export async function aplicarEfeitosPosEntrada(
       payload: entrada.buttonPayload,
       respondidoEm: new Date(),
     });
-    if (desfechoDaPresenca.capturada) {
+    const estadoDaPresenca = desfechoDaPresenca.capturada
+      ? desfechoDaPresenca.estado
+      : desfechoDaPresenca.motivo === "resposta_repetida"
+        ? desfechoDaPresenca.estado
+        : null;
+    if (estadoDaPresenca === "confirmada") {
+      await acelerarFollowupDoInbound(admin, {
+        organizationId: entrada.organizationId,
+        contactId: entrada.contactId,
+        messageId: entrada.messageId,
+        texto: entrada.texto,
+      });
+      const reencerrada = await devolverAoEncerramentoDepoisDaResposta(admin, entrada, {
+        motivo: "confirmacao_de_presenca",
+        ator: "confirmacao-de-presenca",
+        requestIdPrefixo: "confirmacao-de-presenca",
+      });
       logger.info("[pos-entrada] confirmação de presença gravada", {
+        organizationId: entrada.organizationId,
+        compromissoId: desfechoDaPresenca.capturada ? desfechoDaPresenca.compromissoId : null,
+        estado: estadoDaPresenca,
+        reencerrada,
+      });
+      return;
+    }
+    if (desfechoDaPresenca.capturada) {
+      logger.info("[pos-entrada] presença recusada: a demanda fica aberta com a equipe", {
         organizationId: entrada.organizationId,
         compromissoId: desfechoDaPresenca.compromissoId,
         estado: desfechoDaPresenca.estado,
       });
-      return;
-    }
-    if (desfechoDaPresenca.motivo !== "payload_invalido") {
+    } else if (desfechoDaPresenca.motivo !== "payload_invalido") {
       logger.info("[pos-entrada] resposta de presença ignorada", {
         organizationId: entrada.organizationId,
         motivo: desfechoDaPresenca.motivo,
@@ -238,7 +270,11 @@ export async function aplicarEfeitosPosEntrada(
     enviadaEm: new Date(),
   });
   if (notaDaPesquisa.capturada) {
-    const reencerrada = await devolverAoEncerramentoDepoisDaNota(admin, entrada);
+    const reencerrada = await devolverAoEncerramentoDepoisDaResposta(admin, entrada, {
+      motivo: "nota_da_pesquisa_de_satisfacao",
+      ator: "pesquisa-de-satisfacao",
+      requestIdPrefixo: "satisfacao",
+    });
     logger.info("[pos-entrada] nota da pesquisa de satisfação gravada", {
       organizationId: entrada.organizationId,
       conversationId: entrada.conversationId,
@@ -335,9 +371,14 @@ export async function aplicarEfeitosPosEntrada(
  * NUNCA lança: a nota já foi gravada; falhar aqui deixa a conversa aberta, que
  * é o comportamento de antes.
  */
-async function devolverAoEncerramentoDepoisDaNota(
+async function devolverAoEncerramentoDepoisDaResposta(
   admin: Admin,
   entrada: EntradaDeMensagem,
+  contexto: {
+    motivo: "nota_da_pesquisa_de_satisfacao" | "confirmacao_de_presenca";
+    ator: string;
+    requestIdPrefixo: string;
+  },
 ): Promise<boolean> {
   if (!entrada.messageId) return false;
   try {
@@ -369,7 +410,7 @@ async function devolverAoEncerramentoDepoisDaNota(
       p_expected: c.service_revision,
     });
     if (erroAoEncerrar) {
-      logger.warn("[pos-entrada] a conversa reaberta pela nota não voltou a ser encerrada", {
+      logger.warn("[pos-entrada] a conversa reaberta pela resposta não voltou a ser encerrada", {
         organization_id: entrada.organizationId,
         conversation_id: entrada.conversationId,
         code: erroAoEncerrar.code,
@@ -378,10 +419,12 @@ async function devolverAoEncerramentoDepoisDaNota(
       return false;
     }
 
-    if (c.current_demanda_id) await encerrarDemandaAbertaPelaNota(admin, entrada, c.current_demanda_id);
+    if (c.current_demanda_id) {
+      await encerrarDemandaAbertaPelaResposta(admin, entrada, c.current_demanda_id, contexto);
+    }
     return true;
   } catch (err) {
-    logger.error("[pos-entrada] reencerrar depois da nota falhou (a conversa segue aberta)", {
+    logger.error("[pos-entrada] reencerrar depois da resposta falhou (a conversa segue aberta)", {
       organization_id: entrada.organizationId,
       conversation_id: entrada.conversationId,
       detail: err instanceof Error ? err.message.slice(0, 160) : "desconhecido",
@@ -390,11 +433,16 @@ async function devolverAoEncerramentoDepoisDaNota(
   }
 }
 
-/** A demanda que a nota abriu fecha pela porta do botão "encerrar" (`fn_demanda_encerrar`). */
-async function encerrarDemandaAbertaPelaNota(
+/** A demanda que a resposta abriu fecha pela porta do botão "encerrar" (`fn_demanda_encerrar`). */
+async function encerrarDemandaAbertaPelaResposta(
   admin: Admin,
   entrada: EntradaDeMensagem,
   demandaId: string,
+  contexto: {
+    motivo: "nota_da_pesquisa_de_satisfacao" | "confirmacao_de_presenca";
+    ator: string;
+    requestIdPrefixo: string;
+  },
 ): Promise<void> {
   const { data: demanda } = await admin
     .from("demandas")
@@ -413,7 +461,7 @@ async function encerrarDemandaAbertaPelaNota(
     p_actor: null as unknown as string,
   });
   if (error) {
-    logger.warn("[pos-entrada] a demanda aberta pela nota não foi encerrada", {
+    logger.warn("[pos-entrada] a demanda aberta pela resposta não foi encerrada", {
       organization_id: entrada.organizationId,
       conversation_id: entrada.conversationId,
       demanda_id: d.id,
@@ -426,13 +474,13 @@ async function encerrarDemandaAbertaPelaNota(
     organizationId: entrada.organizationId,
     resourceType: "demanda",
     resourceId: d.id,
-    requestId: entrada.requestId ?? `satisfacao:${entrada.conversationId}`,
+    requestId: entrada.requestId ?? `${contexto.requestIdPrefixo}:${entrada.conversationId}`,
     metadata: {
       desfecho: "nao_procede",
-      motivo: "nota_da_pesquisa_de_satisfacao",
+      motivo: contexto.motivo,
       contact_id: entrada.contactId,
       actor_type: "system",
-      actor_id: "pesquisa-de-satisfacao",
+      actor_id: contexto.ator,
     },
   });
 }
