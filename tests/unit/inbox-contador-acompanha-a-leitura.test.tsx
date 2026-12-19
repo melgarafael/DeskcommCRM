@@ -5,7 +5,7 @@
  *
  * O contador é uma consulta própria — `useConversationCounts`, chave
  * `["conversation-counts", orgId, sufixo]`, onde o sufixo é o filtro que a barra
- * tem ligado. Quem marca a leitura (`useMarkAsRead`) avisava só
+ * tem ligado. Quem marca a leitura (hoje `useMarcarLeitura`) avisava só
  * `["conversations"]` e `["conversation", id]`, e o casamento por prefixo do
  * React Query compara elemento a elemento: nenhuma das duas chaves alcança a do
  * contador — ele nunca repergunta, e o número fica velho na tela.
@@ -20,13 +20,13 @@
  * qualquer sufixo que esteja na tela).
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { InboxFilters, type InboxFiltersValue } from "@/components/inbox/InboxFilters";
 import { useConversationCounts } from "@/hooks/inbox/useConversationCounts";
-import { useMarkAsRead } from "@/hooks/inbox/useMarkAsRead";
+import { useMarcarLeitura } from "@/hooks/inbox/useMarcarLeitura";
 import { useResumeAiAttendance } from "@/hooks/inbox/useResumeAiAttendance";
 import type { ActiveOrg } from "@/lib/auth/types";
 import type * as CanaisModule from "@/hooks/channels/useChannelSessions";
@@ -91,8 +91,20 @@ function Tela({
   naoLidas: number;
   barra: InboxFiltersValue;
 }) {
-  useMarkAsRead(conversa, naoLidas);
-  return <InboxFilters value={barra} onChange={() => {}} />;
+  // Desde 18/12 abrir não marca como lida: a leitura é o GESTO (botão do
+  // cabeçalho ou menu da linha). A tela de teste tem o botão.
+  const leitura = useMarcarLeitura();
+  return (
+    <>
+      <button
+        disabled={!conversa || naoLidas <= 0}
+        onClick={() => conversa && leitura.mutate({ id: conversa, naoLida: false })}
+      >
+        Marcar como lida
+      </button>
+      <InboxFilters value={barra} onChange={() => {}} />
+    </>
+  );
 }
 
 const BARRA_SO_NAO_LIDAS: InboxFiltersValue = { tab: "all", search: "", onlyUnread: true };
@@ -122,6 +134,10 @@ function contadorDaAbaTodas(): string | null {
   return aba.querySelector('[data-testid="contador-da-aba"]')?.textContent ?? null;
 }
 
+function marcarComoLida() {
+  fireEvent.click(screen.getByRole("button", { name: "Marcar como lida" }));
+}
+
 function perguntasDe(url: string): string[] {
   return servidor.consultas.filter((u) => u === url);
 }
@@ -144,8 +160,9 @@ describe("#998 — o contador de não lidas acompanha a leitura", () => {
 
     // A barra desenha a contagem da visão de não lidos: 3.
     await waitFor(() => expect(contadorDaAbaTodas()).toBe("3"));
+    marcarComoLida();
 
-    // O operador fica na conversa e a leitura é registrada (debounce de 1,5s).
+    // O operador clica em "Marcar como lida" e a leitura é registrada.
     // Sem o conserto o número fica em "3" aqui — e é isso que o operador via
     // como "contador parado" até recarregar a página (o `refetchInterval` da
     // contagem é de 30s, muito depois de qualquer espera razoável na tela).
@@ -159,6 +176,7 @@ describe("#998 — o contador de não lidas acompanha a leitura", () => {
     montar(BARRA_SEM_FILTRO);
 
     await waitFor(() => expect(contadorDaAbaTodas()).toBe("8"));
+    marcarComoLida();
 
     // A leitura acontece de verdade (o POST some da fila) e o número continua 8.
     await waitFor(() => expect(perguntasDe(URL_DA_CONTAGEM).length).toBeGreaterThan(0));
@@ -179,6 +197,7 @@ describe("#998 — o contador de não lidas acompanha a leitura", () => {
 
     await waitFor(() => expect(contadorDaAbaTodas()).toBe("8"));
     expect(perguntasDe(URL_DA_CONTAGEM)).toHaveLength(1);
+    marcarComoLida();
 
     await waitFor(() => expect(perguntasDe(URL_DA_CONTAGEM)).toHaveLength(2), { timeout: 8_000 });
     expect(contadorDaAbaTodas()).toBe("8");

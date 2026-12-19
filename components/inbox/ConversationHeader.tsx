@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { JanelaSelo } from "@/components/inbox/JanelaSelo";
 import { ChannelLogo } from "@/components/inbox/ChannelLogo";
-import { Phone, MagnifyingGlass, DotsThree, Pause, Archive, EyeSlash, UserCircle, UsersThree, Robot, Check, DownloadSimple, CalendarCheck, IdentificationCard } from "@/lib/ui/icons";
+import { Phone, MagnifyingGlass, DotsThree, Pause, Archive, EyeSlash, UserCircle, UsersThree, Robot, Check, DownloadSimple, CalendarCheck, IdentificationCard, EnvelopeSimple, EnvelopeSimpleOpen } from "@/lib/ui/icons";
 import { useAuth } from "@/hooks/auth/AuthProvider";
 import { NovaTarefaDaConversa } from "@/components/inbox/NovaTarefaDaConversa";
 import { useClaimConversation } from "@/hooks/inbox/useClaimConversation";
@@ -83,6 +83,14 @@ interface Props {
   onAbrirFicha?: (porta: HTMLElement) => void;
   /** Se a gaveta está aberta — vira o `aria-expanded` da porta. */
   fichaAberta?: boolean;
+  /**
+   * MARCAR COMO LIDA / NÃO LIDA (18/12). Abrir a conversa não a marca mais como
+   * lida: o gesto mora aqui. Opcional pelo mesmo motivo da ficha — quem tem a
+   * mutação é o `InboxLayout` (`useMarcarLeitura`); sem a prop o botão não nasce.
+   * `naoLida` é o estado DESEJADO.
+   */
+  onMarcarLeitura?: (id: string, naoLida: boolean) => void;
+  marcandoLeitura?: boolean;
 }
 
 /**
@@ -119,6 +127,8 @@ export function ConversationHeader({
   botaoBuscaRef,
   onAbrirFicha,
   fichaAberta,
+  onMarcarLeitura,
+  marcandoLeitura,
 }: Props) {
   const t = useT();
   const { user, activeOrg } = useAuth();
@@ -128,6 +138,7 @@ export function ConversationHeader({
   const reopen = useReopenConversation();
   const arquivar = useArchiveConversation();
   const retomar = useResumeAiAttendance();
+  const naoLida = (conversation.unread_count_for_assignee ?? 0) > 0;
   const pausar = usePauseAiAttendance();
   const iaComDono = useIaComDono();
   // "Existe automático nesta org?" — sem isto o selo afirmava que o robô estava
@@ -500,6 +511,27 @@ export function ConversationHeader({
             aria-expanded={buscaAberta}
           >
             <MagnifyingGlass size={16} aria-hidden />
+          </Button>
+        )}
+        {/* LIDA / NÃO LIDA (18/12). Abrir a conversa não a marca mais como lida —
+            o negrito só sai com resposta humana ou com este gesto. Só ícone,
+            pelo mesmo motivo da busca: a barra já quebrou em 1280px. */}
+        {onMarcarLeitura && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="w-11 px-0 lg:w-8"
+            disabled={marcandoLeitura}
+            onClick={() => onMarcarLeitura(conversation.id, !naoLida)}
+            aria-label={naoLida ? t("Marcar como lida") : t("Marcar como não lida")}
+            title={naoLida ? t("Marcar como lida") : t("Marcar como não lida")}
+            data-testid="marcar-leitura"
+          >
+            {naoLida ? (
+              <EnvelopeSimpleOpen size={16} aria-hidden />
+            ) : (
+              <EnvelopeSimple size={16} aria-hidden />
+            )}
           </Button>
         )}
         {/* QUEM MAIS ESTÁ AQUI (#2542) fica na BARRA, e só a PRESENÇA (#3003).

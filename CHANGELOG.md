@@ -8,6 +8,10 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+### Alterado
+
+- **Abrir a conversa não marca mais como lida** No Inbox, a conversa só deixa de aparecer como não lida quando alguém da equipe responde (pela tela ou por envio "em nome de" uma pessoa) ou clica em "Marcar como lida". Antes, bastava ficar 1,5 s com ela aberta, e quem abria e se distraía perdia o lead de vista. A resposta da IA, de automações e de integrações não marca como lida: a conversa segue em negrito para alguém da equipe olhar. O cabeçalho da conversa ganhou o botão "Marcar como lida" / "Marcar como não lida", e a barra de ações em lote ganhou "Marcar como não lida" em "Mais ações", além do botão direito na linha, que já existia. O contador e o filtro de não lidas seguem a mesma regra. Assumir ou transferir a conversa continua zerando o contador para o novo responsável, como antes.
+
 ## [1.143.0] — 2026-12-10
 
 ### Adicionado

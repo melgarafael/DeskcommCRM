@@ -62,6 +62,8 @@ export {
   BellSlash,
   DeviceMobile,
   EnvelopeSimple,
+  // Marcar como lida no cabeçalho da conversa (18/12): envelope aberto = ler.
+  EnvelopeSimpleOpen,
   PaperPlaneTilt,
   Smiley,
   Fire,

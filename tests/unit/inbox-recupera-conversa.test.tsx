@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api/types";
 import { InboxLayout } from "@/components/inbox/InboxLayout";
 
-const { orgId, id, vizinha, eventos, get, post, lista, lida } = vi.hoisted(() => ({
+const { orgId, id, vizinha, eventos, get, post, lista } = vi.hoisted(() => ({
   orgId: "00000000-0000-4000-8000-000000000450",
   id: "00000000-0000-4000-8000-000000000458",
   vizinha: "00000000-0000-4000-8000-000000000459",
@@ -15,7 +15,6 @@ const { orgId, id, vizinha, eventos, get, post, lista, lida } = vi.hoisted(() =>
   post: vi.fn(async () => ({ data: {} })),
   get: vi.fn<(url: string, opts?: { signal?: AbortSignal }) => Promise<unknown>>(),
   lista: { data: { pages: [{ data: [] as LinhaDaLista[], consultaIniciadaEm: 0 }], pageParams: [undefined] } },
-  lida: vi.fn(),
 }));
 
 type LinhaDaLista = {
@@ -63,7 +62,6 @@ vi.mock("@/hooks/auth/AuthProvider", () => ({
   usePermission: () => true,
 }));
 vi.mock("@/hooks/inbox/useConversationsRealtime", () => ({ useConversationsRealtime: () => lista }));
-vi.mock("@/hooks/inbox/useMarkAsRead", () => ({ useMarkAsRead: lida }));
 vi.mock("@/components/inbox/ConversationList", () => ({
   ConversationList: ({ listQuery, onSelect, onVisibleChange }: {
     listQuery: typeof lista;
@@ -114,7 +112,6 @@ beforeEach(() => {
   lista.data.pages[0]!.data = [antiga, conversa(vizinha, "Outra conversa")];
   lista.data.pages[0]!.consultaIniciadaEm = 0;
   eventos.clear();
-  lida.mockClear();
   get.mockReset();
   post.mockClear();
   get.mockImplementation(async (url) => {
@@ -206,7 +203,8 @@ describe("Inbox depois de reassinar as participações (#4508)", () => {
     await waitFor(() => expect(get.mock.calls.some(([url]) => url.startsWith(`${detalhe}/messages`))).toBe(true));
     expect(screen.queryByText("Fio da conversa aberta")).toBeNull();
     expect(screen.queryByRole("textbox", { name: "Resposta" })).toBeNull();
-    expect(lida.mock.lastCall?.[0]).toBeNull();
+    // Abrir não marca como lida (18/12): nenhuma leitura sai sozinha.
+    expect((post.mock.calls as unknown[][]).some(([url]) => String(url).includes("/mark-read"))).toBe(false);
     await act(async () => responderHistorico());
 
     expect(await screen.findByText(semAcesso)).toBeVisible();

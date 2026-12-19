@@ -17,7 +17,7 @@ import { JanelaFechadaAviso } from "@/components/inbox/JanelaFechadaAviso";
 import { NumeroForaDoAr } from "@/components/inbox/NumeroForaDoAr";
 import { useClaimConversation } from "@/hooks/inbox/useClaimConversation";
 import { useCloseConversation } from "@/hooks/inbox/useCloseConversation";
-import { useMarkAsRead } from "@/hooks/inbox/useMarkAsRead";
+import { useMarcarLeitura } from "@/hooks/inbox/useMarcarLeitura";
 import { gravarFiltrosLembrados, lerFiltrosLembrados } from "@/lib/inbox/filtros-lembrados";
 import {
   useConversationsRealtime,
@@ -818,12 +818,10 @@ function InboxNoEscopo({
     [lote, selecao, podeAgir],
   );
 
-  // A leitura da conversa aberta é do upstream e fica: sem ela o contador de
-  // não-lidas nunca zera para quem abre a conversa.
-  useMarkAsRead(
-    selectedConversation?.id ?? null,
-    selectedConversation?.unread_count_for_assignee ?? 0,
-  );
+  // ABRIR NÃO MARCA COMO LIDA (18/12). A conversa só vira lida com a resposta
+  // humana (`messages/_handler.ts`) ou com o gesto "Marcar como lida" — aqui no
+  // menu da linha e no cabeçalho. Ver `useMarcarLeitura`.
+  const leitura = useMarcarLeitura();
 
   // Aceita `null`: é o VOLTAR do celular, que limpa a seleção e devolve a lista.
   // É um SUPERCONJUNTO do `handleSelect` do upstream — o tipo dele não aceita
@@ -866,12 +864,11 @@ function InboxNoEscopo({
   const handleVisibleChange = useCallback((ids: string[]) => setVisibleIds(ids), []);
   const marcarLeitura = useCallback(
     (id: string, naoLida: boolean) => {
-      // A conversa aberta é marcada como lida sozinha (`useMarkAsRead`): sem
-      // fechá-la, o "não lida" duraria um segundo e meio.
-      if (naoLida && id === selectedId) handleSelect(null);
-      lote.mutate({ ids: [id], action: naoLida ? "mark-unread" : "mark-read" });
+      // Abrir não marca mais como lida: a conversa aberta pode voltar a "não
+      // lida" sem ser fechada.
+      leitura.mutate({ id, naoLida });
     },
-    [lote, selectedId, handleSelect],
+    [leitura],
   );
   const handleFocusReply = useCallback(() => composerRef.current?.focus(), []);
   const handleClaim = useCallback(() => {
@@ -1206,6 +1203,7 @@ function InboxNoEscopo({
             onFechar={() => rodarLote("close")}
             onArquivar={() => rodarLote("archive")}
             onMarcarComoLida={() => rodarLote("mark-read")}
+            onMarcarComoNaoLida={() => rodarLote("mark-unread")}
             onPausarIa={() => rodarLote("pause-ai")}
             onDevolverAoAutomatico={() => rodarLote("reactivate-bot")}
             onTransferir={(toUserId, reason) => rodarLote("transfer", toUserId, reason)}
@@ -1389,6 +1387,8 @@ function InboxNoEscopo({
               botaoBuscaRef={botaoBuscaRef}
               onAbrirFicha={abrirFicha}
               fichaAberta={fichaAberta}
+              onMarcarLeitura={podeAgirEmLote ? marcarLeitura : undefined}
+              marcandoLeitura={leitura.isPending}
             />
             {buscaAberta && (
               <div className="flex items-center gap-2 border-b border-border px-4 py-1.5">

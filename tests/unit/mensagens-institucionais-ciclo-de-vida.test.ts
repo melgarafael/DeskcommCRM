@@ -32,7 +32,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function dbEcoWaha(opts: { institucional: boolean; texto: string }) {
+function dbEcoWaha(opts: { institucional: boolean; texto: string; emNomeDe?: string }) {
   const rpcCalls: Array<{ fn: string; params: Record<string, unknown> }> = [];
   const conversa = {
     id: "conversa-1",
@@ -48,6 +48,7 @@ function dbEcoWaha(opts: { institucional: boolean; texto: string }) {
       direction: "outbound",
       status: "queued",
       sent_via: "system",
+      sent_on_behalf_of_user_id: opts.emNomeDe ?? null,
       body: opts.texto,
       type: "chat",
       updated_at: new Date().toISOString(),
@@ -168,7 +169,9 @@ describe("Ciclo de vida institucional (PR 02)", () => {
     expect(inst.rpcCalls.some((c) => c.fn === "fn_mark_conversation_message")).toBe(false);
     expect(inst.conversa.bot_silenced_until).toBeNull();
 
-    const op = dbEcoWaha({ institucional: false, texto });
+    // Controle operacional: envio "em nome de" uma pessoa é resposta HUMANA e
+    // carimba a saída (que zera as não lidas, desde 18/12 só para gente).
+    const op = dbEcoWaha({ institucional: false, texto, emNomeDe: "pessoa-1" });
     await dispatchWahaEvent(
       op.admin as never,
       { id: "sess-1", organization_id: "org-1" } as never,
@@ -178,6 +181,18 @@ describe("Ciclo de vida institucional (PR 02)", () => {
 
     expect(op.rpcCalls.some((c) => c.fn === "fn_mark_conversation_message")).toBe(true);
     expect(op.conversa.bot_silenced_until).toBeNull();
+
+    // 18/12: o operacional SEM "em nome de" (automação por token) não conta como
+    // leitura — o eco não chama o carimbo que zeraria as não lidas.
+    const auto = dbEcoWaha({ institucional: false, texto });
+    await dispatchWahaEvent(
+      auto.admin as never,
+      { id: "sess-1", organization_id: "org-1" } as never,
+      envelope,
+      "req-auto",
+    );
+    expect(auto.rpcCalls.some((c) => c.fn === "fn_mark_conversation_message")).toBe(false);
+    expect(auto.conversa.bot_silenced_until).toBeNull();
   });
 
   it("session-reconciler (redriveQueued): falha linha institucional se conversa encerrou e reenvia se continuar aberta", async () => {

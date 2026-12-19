@@ -2145,11 +2145,12 @@ export async function sendMessageHandler(
   }
 
   if (!ctx.approvedReply && !ehInstitucional) {
+  const respostaHumana = ctx.actor.type === "user" || Boolean(ctx.onBehalfOf);
   const conversationUpdate: {
     last_outbound_at: string;
     last_message_at: string;
     last_message_preview: string;
-    unread_count_for_assignee: number;
+    unread_count_for_assignee?: number;
     bot_silenced_until?: string;
     awaiting_since: string | null;
   } = {
@@ -2166,9 +2167,6 @@ export async function sendMessageHandler(
       media_storage_path: input.media_storage_path,
       type: input.type,
     }),
-    // Resposta humana/CRM zera pendências — espelha fn_mark_conversation_message
-    // outbound, que o envio pelo CRM não chama (só atualiza colunas à mão).
-    unread_count_for_assignee: 0,
     // E zera a ESPERA da Fila (issue #990): a régua é `awaiting_since`, e o valor
     // que a resposta produz é o que `fn_reply_record_receipt` grava —
     // `awaiting_since = last_inbound_at`, isto é, "a resposta cobre a última
@@ -2184,7 +2182,13 @@ export async function sendMessageHandler(
   // pessoa quem decidiu" que o `actor.type === "user"` tem. Mesmo carimbo,
   // mesma janela, mesma régua de quem lê `bot_silenced_until`; quem NÃO traz
   // `onBehalfOf` (automação, integração pura, agente) continua de fora.
-  if (ctx.actor.type === "user" || ctx.onBehalfOf) {
+  // LIDA SÓ COM RESPOSTA HUMANA (18/12). Abrir a conversa não marca mais como
+  // lida; quem marca é a pessoa respondendo (pela tela ou "em nome de") ou o
+  // botão "Marcar como lida". A resposta da IA, da automação e das integrações
+  // NÃO zera o contador: a ideia é o humano não perder o lead — se só a IA
+  // falou, a conversa continua em negrito na Fila de quem precisa olhar.
+  if (respostaHumana) conversationUpdate.unread_count_for_assignee = 0;
+  if (respostaHumana) {
     const remetenteUserId = ctx.actor.type === "user" ? ctx.actor.id : ctx.onBehalfOf?.userId;
     const ehResponsavel = Boolean(
       remetenteUserId &&

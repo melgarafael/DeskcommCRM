@@ -60,6 +60,12 @@ export interface EntradaDeGrupo {
    * "Baixar" saía com o nome gerado. Ausente ou vazio, a chave não entra.
    */
   nomeDoArquivo?: string | null;
+  /**
+   * LIDA SÓ COM RESPOSTA HUMANA (18/12). Para a SAÍDA: diz se ela é o eco de uma
+   * fala nossa que não foi de gente (IA, automação). Aí o carimbo não zera as
+   * não lidas. Ausente = saída humana (o celular), como sempre foi.
+   */
+  ecoDeFalaNaoHumana?: (conversationId: string, messageId: string | null) => Promise<boolean>;
 }
 
 export interface IngestDeGrupoDb {
@@ -143,6 +149,7 @@ export interface IngestDeGrupoDb {
     preview: string,
     quando: string,
     direction: "inbound" | "outbound",
+    contaComoLeitura?: boolean,
   ): Promise<void>;
   /**
    * #2729 — o turno do agente para o grupo que liberou a IA. É o MESMO evento
@@ -231,7 +238,12 @@ export async function gravarMensagemDeGrupo(
   // contato do CRM → palavra de reserva. A prévia é desnormalizada e não conhece
   // idioma de tela, então a palavra sai em pt.
   const preview = previaDaMensagem(textoComMencoesResolvidas(e.body, mencoes), e.type);
-  await db.marcarConversa(e.organizationId, conversationId, preview, e.sentAt, e.direction);
+  const contaComoLeitura =
+    e.direction !== "outbound" ||
+    !e.ecoDeFalaNaoHumana ||
+    !(await e.ecoDeFalaNaoHumana(conversationId, resultado.messageId ?? null));
+  if (contaComoLeitura) await db.marcarConversa(e.organizationId, conversationId, preview, e.sentAt, e.direction);
+  else await db.marcarConversa(e.organizationId, conversationId, preview, e.sentAt, e.direction, false);
   // ── #2729 — a chave POR GRUPO, por último ────────────────────────────────
   //
   // Só para mensagem RECEBIDA (eco do celular é a própria operação humana) e
@@ -473,7 +485,7 @@ export function criarIngestDeGrupoDb(admin: SupabaseClient): IngestDeGrupoDb {
       }
     },
 
-    async marcarConversa(org, conversationId, preview, quando, direction) {
+    async marcarConversa(org, conversationId, preview, quando, direction, contaComoLeitura) {
       await marcarConversaComMensagem(admin, {
         organizationId: org,
         conversationId,
@@ -481,6 +493,7 @@ export function criarIngestDeGrupoDb(admin: SupabaseClient): IngestDeGrupoDb {
         preview,
         at: quando,
         canal: "grupo",
+        contaComoLeitura,
       });
     },
 

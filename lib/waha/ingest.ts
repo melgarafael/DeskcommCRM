@@ -178,12 +178,33 @@ const STATUS_DE_ENVIO_NOSSO = ["queued", "sending", "sent", "delivered", "read"]
  * `lib/waha/ingest-eco-carimbado-no-meio.test.ts` é a catraca, e ele carimba o id
  * depois de CADA leitura da janela, não num ponto só.
  */
+/**
+ * O que a ingestão precisa saber do envio NOSSO que o eco espelha.
+ *
+ * `humano` (18/12): só a resposta de GENTE marca a conversa como lida. O eco de
+ * uma fala da IA, da automação ou de integração que escapa do dedup (a corrida
+ * com o envio, #3165) chegava ao carimbo de saída e zerava as não lidas por uma
+ * mensagem que nenhum humano escreveu.
+ */
+interface EstadoDoEco {
+  institucional: boolean;
+  humano?: boolean;
+}
+
+function anotarEco(
+  estado: EstadoDoEco,
+  l: { metadata?: unknown; sent_via?: string | null; sent_on_behalf_of_user_id?: string | null },
+): void {
+  estado.institucional = ehMensagemInstitucional(l.metadata);
+  estado.humano = l.sent_via === "user" || l.sent_on_behalf_of_user_id != null;
+}
+
 async function ehEcoDeEnvioNosso(
   admin: Admin,
   organizationId: string,
   conversationId: string,
   p: WahaPayload,
-  estado?: { institucional: boolean },
+  estado?: EstadoDoEco,
   /**
    * O id da linha que ESTA ingestão acabou de gravar, quando já a gravou. Uma linha
    * `automation` (a do aviso ignorado pela lista do canal) tem o mesmo corpo e o mesmo
@@ -196,7 +217,7 @@ async function ehEcoDeEnvioNosso(
   const desde = new Date(Date.now() - JANELA_DO_ECO_MS).toISOString();
   let consulta = admin
     .from("messages")
-    .select("id, body, type, external_id, status, metadata")
+    .select("id, body, type, external_id, status, metadata, sent_via, sent_on_behalf_of_user_id")
     .eq("organization_id", organizationId)
     .eq("conversation_id", conversationId)
     .eq("direction", "outbound")
@@ -261,6 +282,8 @@ async function ehEcoDeEnvioNosso(
       external_id?: string | null;
       status?: string | null;
       metadata?: unknown;
+      sent_via?: string | null;
+      sent_on_behalf_of_user_id?: string | null;
     };
 
     // ── MARCA 2 (#3165): o CARIMBO do envio já está NESTA linha, com o id do
@@ -273,7 +296,7 @@ async function ehEcoDeEnvioNosso(
     // cair no meio da ingestão aparece aqui, e não escapa para o lado de fora da
     // janela como escapava quando o filtro era `.is("external_id", null)` no SQL.
     if (l.external_id != null && idsDaMensagem.includes(l.external_id)) {
-      if (estado) estado.institucional = ehMensagemInstitucional(l.metadata);
+      if (estado) anotarEco(estado, l);
       return true;
     }
 
@@ -287,7 +310,7 @@ async function ehEcoDeEnvioNosso(
       // Mídia: sem corpo para comparar, a existência do envio em voo é a prova
       // possível. Mais fraco, e escrito para ninguém supor o contrário.
       if ((l.type ?? "chat") !== "chat") {
-        if (estado) estado.institucional = ehMensagemInstitucional(l.metadata);
+        if (estado) anotarEco(estado, l);
         return true;
       }
       continue;
@@ -297,7 +320,7 @@ async function ehEcoDeEnvioNosso(
     // assinado seria lido como digitação no celular e calaria a IA.
     const gravado = (l.body ?? "").trim();
     if (corpo.length > 0 && (gravado === corpo || gravado === semAssinatura(corpo).trim())) {
-      if (estado) estado.institucional = ehMensagemInstitucional(l.metadata);
+      if (estado) anotarEco(estado, l);
       return true;
     }
   }
@@ -901,6 +924,23 @@ async function ingerirMensagemDeGrupo(
       // também tem as menções que o celular escreveu.
       mencoes: mencoesDoGrupo(p),
       rawType: p.type ?? null,
+      // 18/12: o eco de uma fala da IA/automação no grupo não marca como lida.
+      ...(direction === "outbound"
+        ? {
+            ecoDeFalaNaoHumana: async (conversationId: string, messageId: string | null) => {
+              const estado: EstadoDoEco = { institucional: false };
+              const eco = await ehEcoDeEnvioNosso(
+                admin,
+                session.organization_id,
+                conversationId,
+                p,
+                estado,
+                messageId ?? undefined,
+              );
+              return eco && !estado.humano;
+            },
+          }
+        : {}),
     });
   } catch (err) {
     logger.error("waha.ingest: mensagem de grupo não gravada", {
@@ -1964,7 +2004,7 @@ async function handleOutboundFromUserPhone(
   // Fica ANTES da guarda porque só é preenchido DENTRO dela; nada aqui decide nada.
   let pausaPulada: string | null = null;
   let comandoAplicado: typeof comando = null;
-  const ecoEstado = { institucional: false };
+  const ecoEstado: EstadoDoEco = { institucional: false };
   const ehEco = await ehEcoDeEnvioNosso(admin, session.organization_id, conversationId, p, ecoEstado, insertedOutbound?.id);
   if (!ehEco) {
     let revogar = true;
@@ -2033,7 +2073,11 @@ async function handleOutboundFromUserPhone(
   // `last_outbound_at` — que a carência antes do modelo lê como "já houve 1º contato" e a
   // espera de saldo lê como "já respondida". O aviso não respondeu ninguém. Ele fica no
   // histórico da conversa; a prévia segue sendo a da última mensagem de verdade.
-  if (!aparelhoIgnorado && !(ehEco && ecoEstado.institucional)) {
+  //
+  // E o ECO de uma fala que não foi de gente (IA, automação, integração) também
+  // não carimba (18/12): o envio pelo CRM já gravou a saída, e o carimbo daqui
+  // zeraria as não lidas — a conversa só vira lida com resposta HUMANA.
+  if (!aparelhoIgnorado && !(ehEco && (ecoEstado.institucional || !ecoEstado.humano))) {
     await markConversation(admin, session.organization_id, conversationId, "outbound", previewFromMessage(p), now);
   }
 

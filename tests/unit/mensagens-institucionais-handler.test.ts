@@ -475,9 +475,12 @@ describe("Mensagens institucionais no sendMessageHandler (PR 02)", () => {
     );
 
     expect((capturas.patches.conversations ?? []).length).toBeGreaterThan(0);
+    // O operacional segue carimbando a saída. Desde 18/12 o token SEM "em nome
+    // de" não zera as não lidas (só resposta humana marca como lida).
     expect((capturas.patches.conversations ?? [])[0]).toMatchObject({
-      unread_count_for_assignee: 0,
+      last_outbound_at: expect.any(String),
     });
+    expect((capturas.patches.conversations ?? [])[0]).not.toHaveProperty("unread_count_for_assignee");
     expect((capturas.patches.contacts ?? []).length).toBeGreaterThan(0);
     expect(
       (mensagens[0]!.metadata as Record<string, unknown>)[CHAVE_DO_MODO_DE_ENVIO],

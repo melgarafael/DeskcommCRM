@@ -1,6 +1,6 @@
 /**
- * Envio pelo CRM zera unread_count_for_assignee na conversa — espelha outbound
- * da fn_mark_conversation_message, que o handler não chama.
+ * Envio pelo CRM zera unread_count_for_assignee na conversa — mas só a resposta
+ * HUMANA (tela ou "em nome de"), desde 18/12. IA e automação não marcam lida.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -101,5 +101,82 @@ describe("sendMessageHandler — unread zera ao responder", () => {
     expect(capturas.patches.conversations?.at(-1)).toMatchObject({
       awaiting_since: ULTIMO_INBOUND,
     });
+  });
+
+  // ── 18/12: LIDA SÓ COM RESPOSTA HUMANA ──────────────────────────────────────
+  // Abrir não marca mais como lida, e a resposta da IA/automação também não: a
+  // conversa só perde o negrito quando GENTE responde (ou clica no botão).
+  function conversaComNaoLidas() {
+    return criarDubleDoHandler({
+      conversation: {
+        id: CONV,
+        organization_id: ORG,
+        contact_id: CONTACT,
+        channel_session_id: SESSION,
+        is_group: false,
+        group_chat_id: null,
+        unread_count_for_assignee: 3,
+        contacts: { phone_number: "+5531999998888", wa_identity: null, is_blocked: false },
+        channel_sessions: { provider: "waha", waha_session_name: "default", status: "WORKING", archived_at: null },
+      },
+    });
+  }
+
+  it("⭐ resposta HUMANA marca como lida (unread = 0)", async () => {
+    vi.stubEnv("WAHA_API_BASE_URL", "http://localhost:3030");
+    vi.stubEnv("WAHA_API_KEY", "hash123");
+    const { supabase, capturas } = conversaComNaoLidas();
+
+    await sendMessageHandler(supabase, ctx, { conversation_id: CONV, type: "text", body: "oi" } as SendMessageInput);
+
+    expect(capturas.patches.conversations?.at(-1)).toMatchObject({ unread_count_for_assignee: 0 });
+  });
+
+  it("⭐ envio EM NOME DE uma pessoa também é resposta humana", async () => {
+    vi.stubEnv("WAHA_API_BASE_URL", "http://localhost:3030");
+    vi.stubEnv("WAHA_API_KEY", "hash123");
+    const { supabase, capturas } = conversaComNaoLidas();
+
+    await sendMessageHandler(
+      supabase,
+      { organization_id: ORG, actor: { type: "api_token", id: "tok-1" }, onBehalfOf: { userId: USER }, requestId: "req-3" },
+      { conversation_id: CONV, type: "text", body: "oi" } as SendMessageInput,
+    );
+
+    expect(capturas.patches.conversations?.at(-1)).toMatchObject({ unread_count_for_assignee: 0 });
+  });
+
+  it("⭐ resposta da IA NÃO marca como lida", async () => {
+    vi.stubEnv("WAHA_API_BASE_URL", "http://localhost:3030");
+    vi.stubEnv("WAHA_API_KEY", "hash123");
+    const { supabase, capturas } = conversaComNaoLidas();
+
+    await sendMessageHandler(
+      supabase,
+      { organization_id: ORG, actor: { type: "ai_agent", id: "run-1", role: "agent" }, requestId: "req-2" },
+      { conversation_id: CONV, type: "text", body: "oi" } as SendMessageInput,
+    );
+
+    const patch = capturas.patches.conversations?.at(-1);
+    // A saída é carimbada (a conversa sobe na lista e a espera da Fila zera)…
+    expect(patch).toMatchObject({ last_outbound_at: expect.any(String) });
+    // …mas o contador de não lidas fica como estava.
+    expect(patch).not.toHaveProperty("unread_count_for_assignee");
+  });
+
+  it("⭐ envio de integração/automação (token sem 'em nome de') NÃO marca como lida", async () => {
+    vi.stubEnv("WAHA_API_BASE_URL", "http://localhost:3030");
+    vi.stubEnv("WAHA_API_KEY", "hash123");
+    const { supabase, capturas } = conversaComNaoLidas();
+
+    await sendMessageHandler(
+      supabase,
+      { organization_id: ORG, actor: { type: "api_token", id: "tok-1" }, requestId: "req-4" },
+      { conversation_id: CONV, type: "text", body: "oi" } as SendMessageInput,
+    );
+
+    const patch = capturas.patches.conversations?.at(-1);
+    expect(patch).toMatchObject({ last_outbound_at: expect.any(String) });
+    expect(patch).not.toHaveProperty("unread_count_for_assignee");
   });
 });

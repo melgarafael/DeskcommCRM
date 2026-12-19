@@ -55,15 +55,70 @@ export async function marcarConversaComMensagem(
     at: string;
     /** Nome do canal, só para o log da segunda linha de defesa. */
     canal: string;
+    /**
+     * LIDA SÓ COM RESPOSTA HUMANA (18/12). `false` numa SAÍDA que não foi de
+     * gente (eco de fala da IA/automação, transmissão): o carimbo segue movendo
+     * `last_outbound_at`, a prévia e a espera da Fila, mas o contador de não
+     * lidas volta ao que era. Padrão `true` — o comportamento de sempre.
+     */
+    contaComoLeitura?: boolean;
   },
 ): Promise<void> {
+  const preservarNaoLidas = args.direction === "outbound" && args.contaComoLeitura === false;
+  // Lido ANTES do carimbo, sem trava: travar a conversa aqui inverteria a ordem
+  // única de locks (contato → conversa, 0681). A devolução abaixo só escreve se
+  // o contador ainda está em 0 (ninguém escreveu depois do carimbo).
+  //
+  // ⚠️ Não é atômico. Janela de milissegundos entre a leitura e a devolução:
+  //   - inbound ANTES do RPC: o RPC o zera junto e a devolução grava o valor
+  //     lido (N, não N+1); se N era 0, a mensagem fica como lida — o
+  //     comportamento de antes desta opção;
+  //   - leitura humana entre o RPC e a devolução: a devolução a desfaz.
+  // O conserto completo é a flag DENTRO de `fn_mark_conversation_message`
+  // (mesmo UPDATE, mesma trava) — exige migration; ficou para depois.
+  let naoLidasAntes = 0;
+  if (preservarNaoLidas) {
+    try {
+      const { data } = await admin
+        .from("conversations")
+        .select("unread_count_for_assignee")
+        .eq("id", args.conversationId)
+        .eq("organization_id", args.organizationId)
+        .maybeSingle();
+      naoLidasAntes = (data as { unread_count_for_assignee?: number } | null)?.unread_count_for_assignee ?? 0;
+    } catch (err) {
+      // Não derruba a ingestão (ver acima): no pior caso a saída zera como antes.
+      logger.warn("[canais] leitura das não lidas antes do carimbo falhou", {
+        canal: args.canal,
+        conversa: args.conversationId,
+        erro: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
   const { error } = await admin.rpc("fn_mark_conversation_message" as never, {
     p_conv: args.conversationId,
     p_direction: args.direction,
     p_preview: args.preview,
     p_at: args.at,
   } as never);
-  if (!error) return;
+  if (!error) {
+    if (preservarNaoLidas && naoLidasAntes > 0) {
+      const { error: erroDevolucao } = await admin
+        .from("conversations")
+        .update({ unread_count_for_assignee: naoLidasAntes })
+        .eq("id", args.conversationId)
+        .eq("organization_id", args.organizationId)
+        .eq("unread_count_for_assignee", 0);
+      if (erroDevolucao) {
+        logger.warn("[canais] devolver as não lidas depois do carimbo falhou", {
+          canal: args.canal,
+          conversa: args.conversationId,
+          erro: erroDevolucao.message,
+        });
+      }
+    }
+    return;
+  }
 
   const { error: erroAviso } = await admin.rpc("emit_event" as never, {
     p_event_type: "whatsapp.conversation_mark_failed",

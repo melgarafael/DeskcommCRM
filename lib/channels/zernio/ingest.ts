@@ -648,6 +648,10 @@ async function marcarConversa(
     // chegou — numa reentrega atrasada as duas diferem por horas.
     at: msg.sentAt ?? new Date().toISOString(),
     canal: "zernio",
+    // Só a resposta de GENTE marca como lida (18/12): a transmissão e o envio
+    // pela API (o eco do próprio CRM, que pode ser fala da IA) não zeram o
+    // contador. A régua é a mesma que decide a pausa da IA.
+    contaComoLeitura: msg.direction !== "outbound" || ehRespostaManual(msg),
   });
 
 }
