@@ -98399,6 +98399,11 @@ update public.conversations
  where metadata ->> 'origem_da_conversa' = 'comentario_do_youtube'
    and bot_silenced_until is distinct from 'infinity'::timestamptz;
 
+-- ---- desfazer uma importação: o lote desfeito fica marcado (migration 9772) ----
+-- Espelho da 9772: só duas colunas opcionais em `import_batches`.
+alter table public.import_batches add column if not exists undone_at timestamptz;
+alter table public.import_batches add column if not exists undone_by uuid references auth.users(id) on delete set null;
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria

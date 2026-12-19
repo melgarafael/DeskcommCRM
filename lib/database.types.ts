@@ -10162,6 +10162,8 @@ export type Database = {
           status: string;
           successful_rows: number;
           total_rows: number;
+          undone_at: string | null;
+          undone_by: string | null;
           updated_at: string;
         };
         ComputedFields: never;
@@ -10180,6 +10182,8 @@ export type Database = {
           status?: string;
           successful_rows?: number;
           total_rows?: number;
+          undone_at?: string | null;
+          undone_by?: string | null;
           updated_at?: string;
         };
         Update: {
@@ -10197,6 +10201,8 @@ export type Database = {
           status?: string;
           successful_rows?: number;
           total_rows?: number;
+          undone_at?: string | null;
+          undone_by?: string | null;
           updated_at?: string;
         };
         Relationships: [
