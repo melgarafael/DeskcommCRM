@@ -284,6 +284,34 @@ describe("UPDATE — implementado depois, e por pressão do próprio adaptador",
     expect(data).toBeNull();
   });
 
+  it("`update(patch, { count: \"exact\" })` devolve quantas linhas mudou — 1 para quem vence o CAS, 0 para quem perde", async () => {
+    // A reivindicação dos webhooks LGPD da Nuvemshop (#6504) é um UPDATE
+    // condicional sem `.select()` que lê só `count`. Sem a opção, o adaptador
+    // devolvia `count` ausente e todo CAS "perdia" — o teste em Postgres real
+    // passaria verde medindo o caminho errado.
+    const { rows } = await pool.query<{ id: string }>(
+      `insert into crm_pipelines (organization_id, name, slug, position)
+       values ($1, 'Cas', 'cas-com-contagem', 98) returning id`,
+      [ORG],
+    );
+    const venceu = await db
+      .from("crm_pipelines")
+      .update({ name: "Cas Vencido" }, { count: "exact" })
+      .eq("id", rows[0]!.id)
+      .eq("name", "Cas");
+    expect(venceu.error).toBeNull();
+    expect(venceu.data).toBeNull();
+    expect(venceu.count, "o CAS que vence conta 1 linha").toBe(1);
+
+    const perdeu = await db
+      .from("crm_pipelines")
+      .update({ name: "Outro Cas" }, { count: "exact" })
+      .eq("id", rows[0]!.id)
+      .eq("name", "Cas"); // já não é mais
+    expect(perdeu.error).toBeNull();
+    expect(perdeu.count, "o CAS que perde conta 0, não ausente").toBe(0);
+  });
+
   it("filtro que não casa devolve `data: null` SEM erro", async () => {
     const { data, error } = await db
       .from("crm_pipelines")
