@@ -1,5 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import pg from "pg";
 
+import { pgComoSupabase } from "../pg-como-supabase";
 import {
   GOV_AGENT_A,
   GOV_AGENT_B,
@@ -154,5 +156,55 @@ describe("campo calculado contato_pessoal (#6473)", () => {
     expect(sql(`select has_function_privilege('service_role', 'public.contato_pessoal(public.conversations)', 'EXECUTE');`)).toBe("t");
     expect(sql(`select has_function_privilege('anon', 'public.contato_pessoal(public.conversations)', 'EXECUTE');`)).toBe("f");
     expect(sql(`select has_function_privilege('anon', 'public.contato_dono_pessoal(public.conversations)', 'EXECUTE');`)).toBe("f");
+  });
+
+  // O `pgComoSupabase` é o adaptador que roda o código de rotas contra o Postgres
+  // real. Coluna calculada não existe como coluna física: sem emular `f(linha)`,
+  // o `.eq("contato_pessoal", ...)` vira `column ... does not exist` e o teste
+  // de rota passa a medir erro. Este caso trava a emulação nas três tabelas, com
+  // os dois lados do predicado (pessoal e não-pessoal/sem-contato) e o dono.
+  it("o adaptador pgComoSupabase emula as colunas calculadas f(linha)", async () => {
+    const port = Number(process.env.TEST_DB_PORT ?? 54329);
+    const pool = new pg.Pool({
+      connectionString: `postgresql://postgres:postgres@127.0.0.1:${port}/postgres`,
+      max: 2,
+    });
+    const db = pgComoSupabase(pool);
+    try {
+      const casos = [
+        { tabela: "conversations", pessoais: TOTAL_PESSOAIS, visiveis: 3 },
+        { tabela: "crm_leads", pessoais: TOTAL_PESSOAIS, visiveis: 2 },
+        { tabela: "voice_calls", pessoais: TOTAL_PESSOAIS, visiveis: 1 },
+      ] as const;
+
+      for (const c of casos) {
+        const pessoais = await db
+          .from(c.tabela)
+          .select("id", { count: "exact", head: true })
+          .eq("organization_id", GOV_ORG)
+          .eq("contato_pessoal", true);
+        expect(pessoais.error, `${c.tabela}: .eq(contato_pessoal,true) não deve falhar`).toBeNull();
+        expect(pessoais.count, `${c.tabela}: pessoais`).toBe(c.pessoais);
+
+        const visiveis = await db
+          .from(c.tabela)
+          .select("id", { count: "exact", head: true })
+          .eq("organization_id", GOV_ORG)
+          .eq("contato_pessoal", false);
+        expect(visiveis.error, `${c.tabela}: .eq(contato_pessoal,false) não deve falhar`).toBeNull();
+        expect(visiveis.count, `${c.tabela}: visíveis (false)`).toBe(c.visiveis);
+      }
+
+      const doA = await db
+        .from("conversations")
+        .select("id", { count: "exact", head: true })
+        .eq("organization_id", GOV_ORG)
+        .eq("contato_pessoal", true)
+        .eq("contato_dono_pessoal", GOV_AGENT_A);
+      expect(doA.error, "contato_dono_pessoal não deve falhar").toBeNull();
+      expect(doA.count, "pessoais do dono A via adaptador").toBe(POR_DONO);
+    } finally {
+      await pool.end();
+    }
   });
 });

@@ -103,6 +103,23 @@ function colunaSql(coluna: string): string {
 }
 
 /**
+ * Colunas calculadas do PostgREST — funções `f(tabela)` (migration 9765) que
+ * não existem como coluna física. O PostgREST as expõe como coluna e aceita
+ * `.eq("contato_pessoal", false)`; aqui é preciso emitir a chamada da função
+ * sobre a linha, senão o Postgres responde "column ... does not exist".
+ * Chave = tabela; valor = nomes das funções (iguais ao nome da coluna).
+ */
+const COLUNAS_CALCULADAS: Readonly<Record<string, ReadonlySet<string>>> = {
+  conversations: new Set(["contato_pessoal", "contato_dono_pessoal"]),
+  crm_leads: new Set(["contato_pessoal"]),
+  voice_calls: new Set(["contato_pessoal"]),
+};
+
+function nomeBaseDaColuna(coluna: string): string {
+  return coluna.trim().split(/(->>?)/)[0]!;
+}
+
+/**
  * Item de projeção — `coluna`, `alias:coluna` ou `alias:metadata->a->>b`.
  * Sem alias, o caminho JSON se chama pela última chave, como no PostgREST.
  */
@@ -377,26 +394,37 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
 
   private montar(contagem = false): { texto: string; valores: unknown[] } {
     const valores: unknown[] = [];
+    const projecao = projecaoSql(this.colunas, "linha", this.fkReversa);
+    // Coluna calculada é função f(linha): precisa do alias da linha.
+    const temCalculada = this.filtros.some(
+      ([, c]) => COLUNAS_CALCULADAS[this.tabela]?.has(nomeBaseDaColuna(c)) ?? false,
+    );
+    const aliasLinha = projecao.temEmbed || temCalculada;
+    const referenciaLinha = aliasLinha ? "linha" : `public."${this.tabela}"`;
+    const colunaRef = (c: string): string => {
+      const base = nomeBaseDaColuna(c);
+      if (COLUNAS_CALCULADAS[this.tabela]?.has(base)) return `public.${base}(${referenciaLinha})`;
+      return colunaSql(c);
+    };
     const onde = this.filtros.map(([op, c, v]) => {
       // `is` não gasta placeholder: a palavra entra inline.
-      if (op === "is") return `${colunaSql(c)} is ${literalDeIs(v)}`;
-      if (op === "is not") return `${colunaSql(c)} is not ${literalDeIs(v)}`;
+      if (op === "is") return `${colunaRef(c)} is ${literalDeIs(v)}`;
+      if (op === "is not") return `${colunaRef(c)} is not ${literalDeIs(v)}`;
       valores.push(v);
       // `= any` recebe o array inteiro num placeholder só; os demais operadores
       // são infixos comuns.
-      if (op === "= any") return `${colunaSql(c)} = any($${valores.length})`;
-      if (op === "not = any") return `not (${colunaSql(c)} = any($${valores.length}))`;
-      return `${colunaSql(c)} ${op} $${valores.length}`;
+      if (op === "= any") return `${colunaRef(c)} = any($${valores.length})`;
+      if (op === "not = any") return `not (${colunaRef(c)} = any($${valores.length}))`;
+      return `${colunaRef(c)} ${op} $${valores.length}`;
     });
     for (const ou of this.ous) {
       valores.push(ou.valor);
       onde.push(`("${ou.coluna}" is null or "${ou.coluna}" ${ou.operador} $${valores.length})`);
     }
-    const projecao = projecaoSql(this.colunas, "linha", this.fkReversa);
     let texto = `select ${contagem ? "count(*)::int as quantidade" : projecao.sql} from public."${this.tabela}"`;
-    // O alias só entra quando há embed: a subquery precisa apontar para a
-    // coluna de FK DA LINHA EXTERNA, e sem alias a referência seria ambígua.
-    if (projecao.temEmbed) texto += " linha";
+    // O alias entra com embed (subquery aponta para a FK da linha externa) ou
+    // quando um filtro usa coluna calculada f(linha).
+    if (aliasLinha) texto += " linha";
     if (onde.length > 0) texto += ` where ${onde.join(" and ")}`;
     if (this.ordem && !contagem) texto += ` order by "${this.ordem.coluna}" ${this.ordem.asc ? "asc" : "desc"}`;
     if (this.teto !== null && !contagem) texto += ` limit ${this.teto}`;
