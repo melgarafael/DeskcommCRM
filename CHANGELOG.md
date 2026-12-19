@@ -16,17 +16,17 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   Todos os usuários de todas as organizações são avisados. Ao entrar no sistema ou recarregar a página, uma vez por sessão, aparece um "Aviso de manutenção" com a frase "Atualização do sistema agendada para {data} às {hora} ({fuso}), com previsão de 15 a 30 minutos para retorno.", e uma faixa no topo da tela, que cada pessoa pode fechar, permanece até a atualização terminar. Nenhum dos dois mostra a versão nem quem agendou. Quem entra pelo acesso de suporte vê só a faixa. O aviso e a faixa refletem o cancelamento ou a troca de horário em cerca de um minuto, e os textos estão disponíveis em português, espanhol, inglês, francês e português de Portugal.
 
-  Contribuição de @strnchn (a partir da #5562).
+  Contribuição de @strnchn (#6610, a partir do pedido de @alziromoraes na #5562).
 
-- **Extensões podem oferecer uma disposição pronta de tela, como a Inbox em trilho** Uma extensão declarativa agora pode declarar uma disposição de tela de uma lista fechada do produto e a organização escolhe aplicá-la, sem manter fork. O primeiro exemplo é **Inbox em trilho**: a ficha do contato nasce recolhida no trilho estreito e a conversa ganha o espaço, como a Inbox já sabe fazer. A escolha vale só para a organização que escolheu, mora na configuração da extensão e sai pelo mesmo lugar — escolher "Nenhuma" ou desativar a extensão devolve o padrão do produto. O layout muda apenas a disposição: cores continuam por conta do tema e da marca da empresa. A disposição é só o ponto de partida: quem abrir ou recolher a ficha pelo botão encontra a tela como deixou, mesmo com a disposição da empresa ligada. O repositório traz uma extensão de exemplo que usa o recurso (`extensoes/exemplos/deskcomm/inbox-em-trilho-1.0.0.json`); ela não entra no catálogo oficial da loja. Quem não instala extensão não vê diferença. Contribuição de @webtecnica.
+- **Extensões podem oferecer uma disposição pronta de tela, como a Inbox em trilho** Uma extensão declarativa agora pode declarar uma disposição de tela de uma lista fechada do produto e a organização escolhe aplicá-la, sem manter fork. O primeiro exemplo é **Inbox em trilho**: a ficha do contato nasce recolhida no trilho estreito e a conversa ganha o espaço, como a Inbox já sabe fazer. A escolha vale só para a organização que escolheu, mora na configuração da extensão e sai pelo mesmo lugar — escolher "Nenhuma" ou desativar a extensão devolve o padrão do produto. O layout muda apenas a disposição: cores continuam por conta do tema e da marca da empresa. A disposição é só o ponto de partida: quem abrir ou recolher a ficha pelo botão encontra a tela como deixou, mesmo com a disposição da empresa ligada. O repositório traz uma extensão de exemplo que usa o recurso (`extensoes/exemplos/deskcomm/inbox-em-trilho-1.0.0.json`); ela não entra no catálogo oficial da loja. Quem não instala extensão não vê diferença. Contribuição de @webtecnica (#6488, a partir da #5977).
 
 - **Conexão pode adiar o negócio da conversa iniciada pelo celular até o contato responder** Em **Conexões**, cada número do WhatsApp ganhou a opção **Conversa iniciada pelo celular**. Em `Na hora (como hoje)` — o padrão de toda instalação existente — a primeira fala do operador pelo celular continua abrindo o card na hora, como desde a #2448. Em `Só quando o contato responder`, essa fala não cria o card: a conversa e o contato nascem e ficam no Inbox, e o card nasce na primeira resposta do contato, pela etapa de entrada e com a origem `whatsapp_operador` dizendo que a conversa começou pelo operador.
 
   A opção vale só para esta porta. A conversa recebida (anúncio, orgânico) não muda por nenhum dos valores, e o interruptor **Conversas novas criam negócio no funil** continua valendo por cima: desligado, nenhuma porta cria card. Nenhuma ação necessária na VPS.
 
-  Pedido da comunidade (#6462).
+  Contribuição de @webtecnica (#6540, a partir do pedido de @LukasWyver na #6462).
 
-- **A sugestão de etapa do funil feita pela IA ganha uma avaliação própria** Nada muda no atendimento. A equipe técnica agora tem como testar se o modelo de IA que sugere em que etapa do funil a conversa está acerta a etapa pelo que o cliente confirmou — verba, quem decide, prazo, aceite ou desistência — e não pelo que a loja fez, sem confundir uma objeção de preço com uma desistência. Contribuição de @davidcelekli.
+- **A sugestão de etapa do funil feita pela IA ganha uma avaliação própria** Nada muda no atendimento. A equipe técnica agora tem como testar se o modelo de IA que sugere em que etapa do funil a conversa está acerta a etapa pelo que o cliente confirmou — verba, quem decide, prazo, aceite ou desistência — e não pelo que a loja fez, sem confundir uma objeção de preço com uma desistência. Contribuição de @davidcelekli (#6640).
 
 ### Alterado
 
@@ -34,11 +34,11 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ### Corrigido
 
-- **A Agenda indica onde consultar horários quando a clínica usa Feegow ou Amigo** Quando o Feegow ou o Amigo é a agenda principal, a grade do CRM informa onde consultar os horários em vez de mostrar uma falha. A agenda local e os avisos de falhas reais continuam funcionando como antes. Crédito: @LukasWyver.
+- **A Agenda indica onde consultar horários quando a clínica usa Feegow ou Amigo** Quando o Feegow ou o Amigo é a agenda principal, a grade do CRM informa onde consultar os horários em vez de mostrar uma falha. A agenda local e os avisos de falhas reais continuam funcionando como antes. Contribuição de @LukasWyver (#6636).
 
 - **O formulário Cadastrar hotel aparece em inglês quando o idioma da tela é English** Com o idioma em English, o formulário de Hotelaria › Hotéis › Cadastrar hotel, o botão "Cadastrando…" e a mensagem "Hotel cadastrado" deixam de aparecer em português. Os demais idiomas não mudam. Contribuição de @openagents-bot (#6644, a partir da #6602).
 
-- **A sugestão de etapa da IA não troca mais "perdido" por "ganho" quando o modelo explica a resposta** Antes de cada resposta, a IA sugere ao agente em que etapa do funil a conversa está. Quando o modelo respondia com mais de uma etapa no texto, por exemplo "lost, not won", valia a etapa que vinha primeiro na lista do funil, e a dica dizia "ganho" para uma conversa perdida. Agora vale a primeira etapa que aparece na resposta, e uma etapa negada logo antes ("not won") é ignorada. Quando o modelo responde só com a etapa, nada muda. Contribuição de @davidcelekli.
+- **A sugestão de etapa da IA não troca mais "perdido" por "ganho" quando o modelo explica a resposta** Antes de cada resposta, a IA sugere ao agente em que etapa do funil a conversa está. Quando o modelo respondia com mais de uma etapa no texto, por exemplo "lost, not won", valia a etapa que vinha primeiro na lista do funil, e a dica dizia "ganho" para uma conversa perdida. Agora vale a primeira etapa que aparece na resposta, e uma etapa negada logo antes ("not won") é ignorada. Quando o modelo responde só com a etapa, nada muda. Contribuição de @davidcelekli (#6643).
 
 ## [1.159.0] — 2026-12-19
 
