@@ -496,8 +496,12 @@ export function formatSomaPorMoeda(
  * zona euro. É o caso que a maximização não resolve (ver
  * `LOCALE_DA_MOEDA_SEM_PAIS`): sem a exceção, `formatCents(24990, "EUR")`
  * sairia `€249.90`, e a varredura de degradação deixaria passar.
+ *
+ * `PEN` (sol, Peru) entrou no fork para quem opera lá. A maximização resolve
+ * sem exceção: `und-PE` vira `es-PE`, e `formatCents(123450, "PEN")` →
+ * `"S/ 1,234.50"`, com 2 casas — a régua de centavos vale.
  */
-export const MOEDAS_SERVIDAS = ["AOA", "BRL", "EUR", "MXN", "USD"] as const;
+export const MOEDAS_SERVIDAS = ["AOA", "BRL", "EUR", "MXN", "PEN", "USD"] as const;
 export type MoedaServida = (typeof MOEDAS_SERVIDAS)[number];
 
 /** O que o `default` da coluna grava quando ninguém escolheu. */

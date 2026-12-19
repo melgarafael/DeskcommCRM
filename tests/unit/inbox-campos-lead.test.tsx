@@ -180,6 +180,8 @@ describe("painel do inbox — o botão diz o que faz (issue #908)", () => {
     get.mockResolvedValue({ data: RESPOSTA });
     renderPainel();
 
+    // O botão mora no módulo Contato, que fica no desplegable "Contato e anúncio".
+    await userEvent.click(await screen.findByRole("button", { name: /Contato e anúncio/ }));
     const botao = await screen.findByRole("button", { name: "Novo negócio" });
     expect(screen.queryByRole("button", { name: "Lead" })).toBeNull();
 

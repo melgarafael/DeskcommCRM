@@ -62,11 +62,8 @@ describe("agent-inbox-copy — rótulos leigos dos avisos do runtime", () => {
    * estava sem `es` antes desta cerca: ela só encolhe.
    */
   it("todo rótulo tem tradução em espanhol", () => {
-    const AINDA_SEM_ES = new Set([
-      "appointment_outcome_required",
-      "appointment_recovery_review",
-      "proposal_expired_notice",
-    ]);
+    // Fork: os três que ficavam aqui ganharam `es` em 16/12/2026.
+    const AINDA_SEM_ES = new Set<string>([]);
     const semEs = Object.entries(KIND_LABEL)
       .filter(([, rotulo]) => !DICIONARIO[rotulo]?.es)
       .map(([k]) => k);

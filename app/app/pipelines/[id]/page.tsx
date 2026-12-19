@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import type { Pipeline, Stage } from "@/lib/kanban/types";
 import { createClient } from "@/lib/supabase/server";
+import { VistaDaPagina } from "@/components/inbox/VistaDaPagina";
 import { PipelinePageClient } from "./_client";
 
 export const dynamic = "force-dynamic";
@@ -54,13 +55,15 @@ export default async function PipelinePage({ params }: { params: Promise<{ id: s
     .eq("is_archived", false)
     .order("position");
   return (
-    <PipelinePageClient
-      pipelineId={id}
-      initialName={pipeline.name}
-      role={activeOrg.role}
-      funis={funis ?? []}
-      funilInicial={pipeline as Pipeline}
-      etapasIniciais={(etapas ?? []) as Stage[]}
-    />
+    <VistaDaPagina>
+      <PipelinePageClient
+        pipelineId={id}
+        initialName={pipeline.name}
+        role={activeOrg.role}
+        funis={funis ?? []}
+        funilInicial={pipeline as Pipeline}
+        etapasIniciais={(etapas ?? []) as Stage[]}
+      />
+    </VistaDaPagina>
   );
 }

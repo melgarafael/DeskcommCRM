@@ -82,25 +82,25 @@ function faixa(): HTMLElement {
 }
 
 describe("faixa da Inbox — quebra em vez de esconder aba (#2745)", () => {
-  it("a faixa tem `flex-wrap` — sem ele ela ROLA e a ponta direita fica atrás da seta", () => {
+  it("a faixa é UMA linha que se desloca por dentro (fork: sem filas empilhadas)", () => {
     render(<InboxFilters value={VALUE} onChange={() => {}} />);
     // A regressão que esta catraca existe para pegar: `flex-wrap` removido
     // devolve o corte medido — 191px de rolagem na coluna de 272px, com
     // "Fechadas" cortada e "Arquivadas" escondida.
     expect(
       faixa().className.split(/\s+/),
-      "`flex-wrap` sumiu da faixa: as abas voltam a rolar para fora da coluna em 1280px (#2745)",
-    ).toContain("flex-wrap");
+      "a faixa deixou de ser uma linha só que rola por dentro",
+    ).toContain("flex-nowrap");
   });
 
-  it("`gap-x-1` acompanha — é o que deixa 272px em 2 linhas em vez de 3", () => {
+  it("a faixa rola por dentro (`overflow-x-auto`), então a página nunca ganha rolagem lateral", () => {
     render(<InboxFilters value={VALUE} onChange={() => {}} />);
     // Sem a folga de 4px, a coluna de 272px (o PADRÃO em 1280) quebra em 3
     // linhas / 106px; com ela, 2 linhas / 68px. Medido na sonda.
     expect(
       faixa().className.split(/\s+/),
-      "`gap-x-1` sumiu: a faixa padrão em 1280px ganha uma terceira linha de abas (#2745)",
-    ).toContain("gap-x-1");
+      "`overflow-x-auto` sumiu: a faixa passa a empurrar a coluna para o lado",
+    ).toContain("overflow-x-auto");
   });
 
   it("as SETE abas estão na faixa, com os rótulos inteiros", () => {

@@ -286,6 +286,7 @@ describe("desfecho — rascunho atravessa somente lacuna transitória do mesmo c
 it("mostra enriquecimento do contato e esconde ao trocar para outra conversa", async () => {
   get.mockResolvedValue({ data: { ...RESPOSTA, enrichment: { name: "Empresa enriquecida", category: "Clínica", address: "Rua Exemplo", website: "https://example.com", maps_url: "javascript:alert(1)", rating: 4.9, reviews: 123, emails: ["comercial@example.com"], socials: ["https://instagram.com/exemplo", "javascript:alert(1)"], collected_at: "2026-09-16T12:00:00Z" } } });
   const view = renderPainel();
+  await userEvent.click(await screen.findByRole("button", { name: /Contato e anúncio/ }));
   expect(await screen.findByText("Empresa enriquecida")).toBeTruthy();
   expect(screen.getByRole("link", { name: "example.com" }).getAttribute("href")).toBe("https://example.com/");
   expect(screen.queryByRole("link", { name: "Ver no Google Maps" })).toBeNull();

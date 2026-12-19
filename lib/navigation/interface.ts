@@ -5,6 +5,7 @@ import type { ModuloOpcional } from "@/lib/instalacao/modulos";
 import type { CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 import { NAV_CATALOG, type NavMetadata, type NavDestinationId } from "./catalogo";
 import { esquemaDaListaDeFerramentasExternas } from "./ferramentas-externas";
+import { vistaDoInboxSchema } from "@/lib/inbox/vista";
 
 const ids = NAV_CATALOG.map((d) => d.href);
 /**
@@ -76,6 +77,12 @@ export const interfaceSettingsSchema = z
      * não alcança. Sem a chave, a navegação é exatamente a de antes.
      */
     ferramentas_externas: esquemaDaListaDeFerramentasExternas.optional(),
+    /**
+     * VISTA SIMPLES / COMPLETA do Inbox e de Mi día (fork): o padrão da empresa
+     * e o que a vista simples mostra. Mesmo jsonb, sem schema novo; ausente =
+     * vista completa, como sempre foi. Ver `lib/inbox/vista.ts`.
+     */
+    vistaDoInbox: vistaDoInboxSchema.optional(),
   })
   .strict();
 export type InterfaceSettings = z.infer<typeof interfaceSettingsSchema>;
@@ -198,6 +205,11 @@ export function lerInterface(raw: unknown): {
     // sem esta linha `lerInterface` a descartaria e a organização que ligou a
     // opção a veria desligada depois de qualquer releitura.
     ...(value.bloquearAteAssumir === true ? { bloquearAteAssumir: true } : {}),
+    // Vista simples/completa (fork): viaja no mesmo objeto, pelo mesmo motivo da
+    // trava acima — sem esta linha a releitura a descartaria.
+    ...(vistaDoInboxSchema.safeParse(value.vistaDoInbox).success
+      ? { vistaDoInbox: value.vistaDoInbox }
+      : {}),
   });
   if (!parsed.success) return { settings: INTERFACE_COMPLETA, needsAdjustment: true };
   return {

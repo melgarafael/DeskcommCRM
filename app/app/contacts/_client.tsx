@@ -3,9 +3,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { useT } from "@/hooks/i18n/useT";
+import { useVista } from "@/components/inbox/vista-context";
 import {
   Plus,
   DownloadSimple,
+  DotsThree,
   MagnifyingGlass,
   UploadSimple,
   UsersThree,
@@ -70,6 +72,9 @@ const PAGE_SIZE_OPTIONS = [20, 50, 100] as const;
 
 export function ContactsListClient() {
   const t = useT();
+  // Vista simples (fork): um botão principal (Novo contato); o resto, num menu "Mais".
+  const { vista } = useVista();
+  const vistaSimples = vista === "simples";
   const orgAtiva = useActiveOrg();
   const clientesLigado = orgAtiva?.cliente_pela_agenda === true;
   const [searchInput, setSearchInput] = useState("");
@@ -297,6 +302,31 @@ export function ContactsListClient() {
             descobre olhando a lista, e a barra lateral não precisa crescer para
             um trabalho que se faz de vez em quando.
           */}
+          {vistaSimples ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" className="min-h-11" aria-label={t("Mais ações")}>
+                  <DotsThree size={16} weight="bold" aria-hidden />
+                  <span>{t("Mais")}</span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => setDuplicadosOpen(true)}>{t("Duplicados")}</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setImportOpen(true)}>{t("Importar CSV")}</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setSyncOpen(true)}>{t("Sincronizar agenda")}</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setImportEtiquetasOpen(true)}>
+                  {t("Importar etiquetas do WhatsApp")}
+                </DropdownMenuItem>
+                {podeExportar && (
+                  <>
+                    <DropdownMenuItem onSelect={() => exportar("csv")}>{t("Exportar CSV")}</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => exportar("vcf")}>{t("Exportar vCard")}</DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : (
+            <>
           <Button variant="outline" onClick={() => setDuplicadosOpen(true)}>
             <UsersThree size={16} weight="bold" aria-hidden />
             <span>{t("Duplicados")}</span>
@@ -348,6 +378,8 @@ export function ContactsListClient() {
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+          )}
+            </>
           )}
           <Button onClick={() => setCreateOpen(true)}>
             <Plus size={16} weight="bold" aria-hidden />

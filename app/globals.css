@@ -770,6 +770,42 @@
   }
 }
 
+/* Mesma área de 44px para o controle que SÓ existe à vista na seleção em lote
+   (as caixas da lista do Inbox). Ele fica com `opacity: 0` fora do modo seleção
+   e continua recebendo toque — por isso a área extra só nasce quando a caixa
+   aparece: com a lista em `data-selecionando`, ou no tablet (`md` com toque),
+   onde a caixa fica sempre à vista. No celular em repouso vale o tamanho de
+   antes, e o toque no cartão continua abrindo a conversa. */
+.ds-alvo-44-na-selecao {
+  position: relative;
+}
+
+@media (width < 64rem) {
+  [data-selecionando] .ds-alvo-44-na-selecao::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    translate: -50% -50%;
+    z-index: 1;
+    width: max(100%, 2.75rem);
+    height: max(100%, 2.75rem);
+  }
+}
+
+@media (48rem <= width < 64rem) and (pointer: coarse) {
+  .ds-alvo-44-na-selecao::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    translate: -50% -50%;
+    z-index: 1;
+    width: max(100%, 2.75rem);
+    height: max(100%, 2.75rem);
+  }
+}
+
 /* ---- O X do aviso (sonner) -------------------------------------------------
    O botão de fechar do toast mede **20×20** — medido em 360px, e ele aparece em
    TODA tela do produto, porque `closeButton` está ligado no `app/layout.tsx`.
@@ -1671,4 +1707,32 @@
 
 @media (prefers-reduced-motion: reduce) {
   .cc-ondas-ativa .cc-onda { animation: none; }
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   Fork · base visual do Inbox e do Mi día (redesenho de dez/2026)
+   Nenhuma cor nova: tudo sai dos tokens acima. A ação principal usa
+   `--color-accent`, que o branding da empresa define (Configurações › Marca);
+   o azul #2F6BFF da proposta se escolhe ali, não aqui.
+   O que esta camada faz: texto de apoio nunca abaixo de 14 px e um pouco mais
+   de contraste. É escopada em `.vista-legivel` para não mexer nas outras
+   telas, e não apaga nada: só aumenta a letra.
+   ───────────────────────────────────────────────────────────────────────── */
+.vista-legivel {
+  --muted-foreground: color-mix(in srgb, var(--color-text) 82%, var(--color-surface));
+}
+.vista-legivel :is(.text-xs, .text-\[10px\], .text-\[11px\], .text-\[12px\], .text-\[0\.7rem\], .text-\[0\.75rem\]) {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+/* Fork · Inbox no computador: botões da barra do chat com 40 px de alto e letra de
+   14 px. Só do `lg` para cima — abaixo disso o alvo de toque segue em 44 px. */
+@media (min-width: 1024px) {
+  .vista-legivel [data-testid="barra-de-acoes-do-chat"] button {
+    min-height: 2.5rem;
+    height: 2.5rem;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+  }
 }

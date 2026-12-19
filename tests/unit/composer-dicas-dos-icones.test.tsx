@@ -168,7 +168,7 @@ describe("a dica não muda a linha de ações do compositor", () => {
         type="button"
         size="icon"
         variant="ghost"
-        className="h-9 w-9 shrink-0"
+        className="ds-alvo-44 h-9 w-9 shrink-0"
         aria-label="referência"
       />,
     );

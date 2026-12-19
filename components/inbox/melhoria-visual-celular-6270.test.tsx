@@ -127,7 +127,8 @@ describe("o botão Nova conversa e a folga no fim da lista (#6270, #5583)", () =
       'style={{ bottom: "calc(env(safe-area-inset-bottom) + var(--rodape-ocupado, 0px) + 1rem)" }}',
     );
     expect(painel).toContain('data-testid="nova-conversa-no-celular"');
-    // A faixa larga do topo continua só no computador (`max-md:hidden`).
-    expect(painel).toContain('className="flex px-3 pt-2 pb-1 max-md:hidden"');
+    // No computador o comando é o ícone da linha da busca (auditoria de design,
+    // G1) — e continua só no computador (`max-md:hidden`).
+    expect(painel).toContain('className="h-9 w-9 shrink-0 max-md:hidden"');
   });
 });

@@ -388,6 +388,10 @@ export function BotaoIniciarConversa() {
         COMPACTO no computador, FLUTUANTE no celular — as duas metades de
         #5472 e #5465, que não se sobrepõem.
 
+        AUDITORIA DE DESIGN (G1): no computador o botão passou a ÍCONE na linha
+        da busca (`acaoDaBusca` de `InboxFilters`) — a faixa própria gastava 44 px
+        de topo. O nome acessível e a dica seguem "Iniciar conversa".
+
         #5472: o botão ocupava a linha inteira acima da busca e dos filtros e
         pesava mais que a própria lista; a ação secundária virava o elemento
         mais visível da coluna. `flex` + `size="sm"` mantêm o alvo de toque do
@@ -399,18 +403,18 @@ export function BotaoIniciarConversa() {
         `--rodape-ocupado`/safe-area descontam a barra de baixo, pelo mesmo
         motivo que a camada da conversa desconta.
       */}
-      <div className="flex px-3 pt-2 pb-1 max-md:hidden">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="gap-1.5"
-          onClick={() => setAberto(true)}
-        >
-          <ChatCircle size={16} weight="regular" aria-hidden />
-          {t("Iniciar conversa")}
-        </Button>
-      </div>
+      <Button
+        type="button"
+        variant="outline"
+        size="icon"
+        data-testid="iniciar-conversa-no-computador"
+        className="h-9 w-9 shrink-0 max-md:hidden"
+        aria-label={t("Iniciar conversa")}
+        title={t("Iniciar conversa")}
+        onClick={() => setAberto(true)}
+      >
+        <ChatCircle size={16} weight="regular" aria-hidden />
+      </Button>
       <Button
         type="button"
         variant="outline"

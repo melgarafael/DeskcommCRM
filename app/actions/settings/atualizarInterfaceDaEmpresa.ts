@@ -18,6 +18,7 @@ import {
   lerInterface,
   type InterfaceSettings,
 } from "@/lib/navigation/interface";
+import { vistaDoInboxSchema, type VistaDoInbox } from "@/lib/inbox/vista";
 
 export type InterfaceDaEmpresaResult = { ok: true } | { ok: false; error: string };
 
@@ -60,11 +61,17 @@ export async function atualizarInterfaceDaEmpresa(input: InterfaceSettings): Pro
   // desligaria a trava em silêncio (o editor do menu monta o objeto do zero) ou a
   // religaria depois de alguém tê-la desligado no cartão do Inbox. Por isso o
   // valor do input é descartado SEMPRE, presente ou ausente, e o gravado fica.
-  const { bloquearAteAssumir: _doInput, ...menu } = parsed.data;
-  return gravarInterface(activeOrg.orgId, authUser.id, (gravada) => ({
-    ...menu,
-    ...(travaGravada(gravada) ? { bloquearAteAssumir: true } : {}),
-  }));
+  // A vista do Inbox (fork) tem o MESMO tratamento: é o cartão do Inbox que a
+  // grava, e o menu só preserva o que está lá.
+  const { bloquearAteAssumir: _doInput, vistaDoInbox: _vistaDoInput, ...menu } = parsed.data;
+  return gravarInterface(activeOrg.orgId, authUser.id, (gravada) => {
+    const { vistaDoInbox } = lerInterface(gravada).settings;
+    return {
+      ...menu,
+      ...(travaGravada(gravada) ? { bloquearAteAssumir: true } : {}),
+      ...(vistaDoInbox ? { vistaDoInbox } : {}),
+    };
+  });
 }
 
 /**
@@ -94,6 +101,31 @@ export async function atualizarBloqueioAteAssumir(ligado: boolean): Promise<Inte
     const { bloquearAteAssumir: _anterior, ...menu } = lerInterface(gravada).settings;
     return entrada.data ? { ...menu, bloquearAteAssumir: true } : menu;
   });
+}
+
+/**
+ * Grava a vista do Inbox da EMPRESA (fork): o padrão e o que a vista simples
+ * mostra. Irmã de `atualizarBloqueioAteAssumir`, com os mesmos gates, e troca só
+ * a sua chave dentro do que está gravado.
+ */
+export async function atualizarVistaDaEmpresa(input: VistaDoInbox): Promise<InterfaceDaEmpresaResult> {
+  const parsed = vistaDoInboxSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "validation_failed" };
+
+  const authUser = await loadAuthUser();
+  if (!authUser) return { ok: false, error: "unauthenticated" };
+  if (supportWriteError(authUser.support)) return { ok: false, error: "forbidden" };
+  const activeOrg = await resolveActiveOrg(authUser);
+  if (!activeOrg) return { ok: false, error: "forbidden_tenant" };
+  if (!podeAdministrarEmpresa(authUser, activeOrg)) {
+    return { ok: false, error: "forbidden_role" };
+  }
+  if (await mfaEmDivida()) return { ok: false, error: "mfa_required" };
+
+  return gravarInterface(activeOrg.orgId, authUser.id, (gravada) => ({
+    ...lerInterface(gravada).settings,
+    vistaDoInbox: parsed.data,
+  }));
 }
 
 /**

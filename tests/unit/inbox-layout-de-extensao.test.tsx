@@ -178,7 +178,7 @@ function grade(): HTMLElement {
   return el;
 }
 
-const trilhaDaFicha = "xl:grid-cols-[272px_1fr_296px]";
+const trilhaDaFicha = "xl:grid-cols-[272px_1fr_280px]";
 const trilhaDoTrilho = "xl:grid-cols-[272px_1fr_2.75rem]";
 
 describe("Inbox em trilho — layout de extensão aplicado na tela (#5977)", () => {

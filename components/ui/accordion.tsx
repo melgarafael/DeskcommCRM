@@ -72,6 +72,7 @@ export function AccordionItem({
   children,
   className,
   contentClassName,
+  mantenerMontado = false,
 }: {
   /** Identidade do item dentro do `Accordion` — o id da linha, não o índice. */
   value: string;
@@ -80,6 +81,13 @@ export function AccordionItem({
   children: React.ReactNode;
   className?: string;
   contentClassName?: string;
+  /**
+   * Com `true`, o corpo continua na árvore quando fechado, só escondido
+   * (`hidden`). Para o que carrega dados ao montar (a ficha do cliente): fechar
+   * o desplegable não pode cancelar leitura nem perder estado do bloco.
+   * Padrão `false` = o comportamento de sempre (o corpo só existe aberto).
+   */
+  mantenerMontado?: boolean;
 }) {
   const { aberto, alternar } = useAcordeao();
   // `useId` e não `${value}`: o id do DOM não pode colidir com outro acordeão
@@ -107,11 +115,12 @@ export function AccordionItem({
           )}
         />
       </button>
-      {expandido ? (
+      {expandido || mantenerMontado ? (
         <div
           id={idDoPainel}
           role="region"
           aria-labelledby={idDoBotao}
+          hidden={!expandido}
           className={cn("flex flex-col gap-2 border-t border-border/60 p-3", contentClassName)}
         >
           {children}

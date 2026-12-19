@@ -219,13 +219,29 @@ export function BarraDeRecursos({
     </>
   );
 
+  // CELULAR (fork): a fileira de botões come a altura do compositor. No celular ela
+  // dá lugar a UM botão "Respostas" que abre a lista inteira; do `md` para cima
+  // nada muda. As respostas são as MESMAS e o gesto é o mesmo (prepara no
+  // compositor, a pessoa revisa e envia).
+  const noCelular = (
+    <RespostasEmBotao
+      recursos={daBarra}
+      grupos={grupos}
+      disabled={disabled}
+      dica={dica}
+      onEscolher={onEscolher}
+    />
+  );
+
   if (secoes) {
     return (
+      <>
+        {noCelular}
       <div
         data-testid="barra-de-recursos"
         role="toolbar"
         aria-label={t("Respostas rápidas")}
-        className={CLASSE_DA_BARRA}
+        className={`${CLASSE_DA_BARRA} max-md:hidden`}
       >
         {secoes
           .filter((secao) => secao.respostas.length > 0)
@@ -256,15 +272,18 @@ export function BarraDeRecursos({
           )}
         {controles}
       </div>
+      </>
     );
   }
 
   return (
+    <>
+    {noCelular}
     <div
       data-testid="barra-de-recursos"
       role="toolbar"
       aria-label={t("Respostas rápidas")}
-      className={CLASSE_DA_BARRA}
+      className={`${CLASSE_DA_BARRA} max-md:hidden`}
     >
       {visiveis.map((recurso) => (
         <BotaoDeRecurso
@@ -277,6 +296,78 @@ export function BarraDeRecursos({
       ))}
       {controles}
     </div>
+    </>
+  );
+}
+
+/**
+ * O BOTÃO ÚNICO DO CELULAR (fork): "Respostas" abre a lista de todas as respostas
+ * rápidas, agrupadas como no computador. Fica fora do `md` para cima.
+ */
+function RespostasEmBotao({
+  recursos,
+  grupos,
+  disabled,
+  dica,
+  onEscolher,
+}: {
+  recursos: Recurso[];
+  grupos: GrupoDeRespostas[] | null;
+  disabled: boolean;
+  dica?: string;
+  onEscolher: (recurso: Recurso) => void;
+}) {
+  const t = useT();
+  const [aberto, setAberto] = useState(false);
+  const secoes = secoesDeRespostas(recursos, grupos) ?? [{ grupo: null, respostas: recursos }];
+  const escolher = (recurso: Recurso) => {
+    setAberto(false);
+    onEscolher(recurso);
+  };
+  return (
+    <Popover open={aberto} onOpenChange={setAberto} modal={false}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          data-testid="respostas-no-celular"
+          disabled={disabled}
+          title={dica}
+          className="inline-flex min-h-11 shrink-0 items-center gap-1 self-start rounded-full border border-border bg-card px-4 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50 md:hidden"
+        >
+          {t("Respostas rápidas")}
+          <span aria-hidden className="rounded-full bg-muted px-1.5 text-sm tabular-nums text-muted-foreground">
+            {recursos.length}
+          </span>
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        side="top"
+        sideOffset={6}
+        aria-label={t("Respostas rápidas")}
+        className="max-h-[min(24rem,60dvh)] w-[min(22rem,calc(100vw-2rem))] overflow-y-auto p-1"
+      >
+        {secoes
+          .filter((secao) => secao.respostas.length > 0)
+          .map((secao) => (
+            <div key={secao.grupo?.id ?? "soltas"} className="space-y-0.5 pb-1">
+              {secao.grupo && (
+                <p className="px-2 pb-1 pt-0.5 text-sm font-medium text-muted-foreground">{secao.grupo.name}</p>
+              )}
+              {secao.respostas.map((recurso) => (
+                <BotaoDeRecurso
+                  key={recurso.id}
+                  recurso={recurso}
+                  disabled={disabled}
+                  dica={dica}
+                  bloco
+                  onEscolher={escolher}
+                />
+              ))}
+            </div>
+          ))}
+      </PopoverContent>
+    </Popover>
   );
 }
 

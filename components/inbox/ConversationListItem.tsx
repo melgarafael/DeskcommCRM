@@ -13,6 +13,8 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { RotuloDoCanal } from "@/components/channels/RotuloDoCanal";
 import { ChipDeEtiqueta } from "@/components/tags/ChipDeEtiqueta";
+import { ehEtiquetaInterna } from "@/lib/inbox/vista";
+import { useVista } from "./vista-context";
 import { useCoresDasEtiquetas } from "@/components/tags/CoresDasEtiquetas";
 import { OwnerBadge } from "@/components/kanban/OwnerBadge";
 import {
@@ -257,8 +259,13 @@ export function ConversationListItem({
    * `lib/inbox/etiquetas-da-lista.ts` porque ela é do produto, não da linha.
    */
   const coresDasEtiquetas = useCoresDasEtiquetas();
+  // Vista simples (fork): as etiquetas internas do bot ficam fora da lista. Seguem
+  // na ficha e na vista completa.
+  const { vista, etiquetasInternas } = useVista();
   const tags = ordenarEtiquetasDaLista(
-    [...new Set([...(c?.tags ?? []), ...(conversation.tags ?? [])])],
+    [...new Set([...(c?.tags ?? []), ...(conversation.tags ?? [])])].filter(
+      (tag) => vista !== "simples" || !ehEtiquetaInterna(tag, etiquetasInternas),
+    ),
     coresDasEtiquetas,
   );
   const visibleTags = tags.slice(0, LIMITE_DE_TAGS_NA_LISTA);
@@ -469,7 +476,7 @@ export function ConversationListItem({
           data-testid={`selecao-em-lote-${conversation.id}`}
           onClick={() => onAlternarSelecao(conversation.id)}
           className={cn(
-            "mt-3 ml-2 flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border transition-[opacity,background-color]",
+            "ds-alvo-44-na-selecao mt-3 ml-2 flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border transition-[opacity,background-color]",
             // SÓ AO PASSAR O PONTEIRO OU NO MODO SELEÇÃO (#5472, revisto no
             // #5589): a caixa em todo cartão de celular dava à lista o peso de
             // formulário que a fatia 2 tirou. As saídas continuam sendo foco de
@@ -514,7 +521,7 @@ export function ConversationListItem({
         onPointerLeave={cancelarToqueLongo}
         onPointerCancel={cancelarToqueLongo}
         className={cn(
-          "group relative flex min-w-0 flex-1 items-start gap-3 px-3 py-2 text-left transition-colors hover:bg-surface-elevated",
+          "group relative flex min-w-0 flex-1 items-start gap-3 px-3 py-2 text-left lg:py-1.5 transition-colors hover:bg-surface-elevated",
           "focus-visible:outline-hidden focus-visible:bg-surface-elevated",
           // `accent-soft`, e não um degrau fixo da rampa: os degraus têm o MESMO
           // hex nos dois temas, e o `accent-50` (quase branco) no escuro deixava o
@@ -534,7 +541,7 @@ export function ConversationListItem({
         <span className="absolute inset-y-0 left-0 w-0.5 bg-accent" aria-hidden />
       )}
       <div className="relative shrink-0">
-        <Avatar className="h-10 w-10">
+        <Avatar className="h-10 w-10 lg:h-9 lg:w-9">
           {/* Só monta a <img> quando existe arquivo: sem isso o browser pediria
               a rota para TODO contato da lista e levaria 404 em cada um sem
               foto — que é a maioria. O AvatarFallback do Radix já cobre o caso
@@ -564,7 +571,7 @@ export function ConversationListItem({
 
       <div className="min-w-0 flex-1">
         {naFila && (
-          <div className="mb-1 flex items-center gap-1.5">
+          <div className="mb-0.5 flex min-w-0 items-center gap-1.5">
             <span
               className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-accent-soft px-1 text-[10px] font-medium tabular-nums text-accent"
               aria-label={`${t("Posição")} ${queuePosition} ${t("na fila")}`}
@@ -572,7 +579,7 @@ export function ConversationListItem({
               {queuePosition}
               {localeDaData?.code === "fr" ? (queuePosition === 1 ? "er" : "e") : "º"}
             </span>
-            <span className="text-[11px] text-text-muted">
+            <span className="min-w-0 truncate text-[11px] text-text-muted">
               {waitingLabel(conversation, t, localeDaData)}
             </span>
           </div>
@@ -693,7 +700,7 @@ export function ConversationListItem({
         ) : null}
 
         {temSelos && (
-          <div className="mt-1.5 flex flex-wrap items-center gap-1">
+          <div className="mt-1 flex flex-wrap items-center gap-1">
             {/* O SELO DO EXEMPLO vem ANTES das etiquetas de propósito: a faixa
                 mostra no máximo `LIMITE_DE_TAGS_NA_LISTA` etiquetas (juntando
                 contato e conversa, #5212) e as que sobram viram "+N". Um

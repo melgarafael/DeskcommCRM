@@ -1,6 +1,6 @@
 "use client";
 import { useT } from "@/hooks/i18n/useT";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CaretDown, CaretLeft, CaretRight, DotsThree, Funnel, MagnifyingGlass, X } from "@/lib/ui/icons";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
@@ -40,6 +40,7 @@ import { useConversationCounts } from "@/hooks/inbox/useConversationCounts";
 import { useDepoisDeMontar } from "@/hooks/ui/useDepoisDeMontar";
 import { roleAtLeast, type Role, type VisibilityMode } from "@/lib/auth/types";
 import { SeletorDeAtendente } from "@/components/inbox/SeletorDeAtendente";
+import { InterruptorDeVista } from "@/components/inbox/InterruptorDeVista";
 import { DialogoDasAbas } from "@/components/inbox/DialogoDasAbas";
 import type { Sector } from "@/hooks/team/useSectors";
 import { abasPadrao, faixaDaPessoa, type AbaDaPessoa } from "@/lib/inbox/abas-da-inbox";
@@ -262,9 +263,15 @@ interface Props {
    * = o padrão, que é a faixa de hoje.
    */
   abasIniciais?: AbaDaPessoa[];
+  /**
+   * Uma ação que mora NA LINHA DA BUSCA no computador (auditoria de design,
+   * G1): "Iniciar conversa" deixou de ter faixa própria acima dos filtros — a
+   * coluna de 272 px gastava 44 px de topo num comando de uma vez por sessão.
+   */
+  acaoDaBusca?: ReactNode;
 }
 
-export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasIniciais }: Props) {
+export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasIniciais, acaoDaBusca }: Props) {
   const t = useT();
   const [abasDaPessoa, setAbasDaPessoa] = useState<AbaDaPessoa[]>(() => abasIniciais ?? abasPadrao());
   const [organizandoAbas, setOrganizandoAbas] = useState(false);
@@ -954,7 +961,7 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
               coluna; no celular o botão «Filtros» segue ao lado porque o
               `basis-full` só vale a partir de `md`. */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative min-w-0 flex-1 md:basis-full">
+            <div className="relative min-w-0 flex-1">
               <MagnifyingGlass
                 size={15}
                 weight="regular"
@@ -981,9 +988,9 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                 }}
                 placeholder={t("Buscar por nome, telefone ou texto das mensagens…")}
                 className={cn(
-                  "h-9 rounded-full border-transparent bg-surface-elevated pl-9 shadow-none focus-visible:border-border focus-visible:bg-background",
+                  "h-9 rounded-full border-transparent bg-surface-elevated pl-9 pr-11 shadow-none focus-visible:border-border focus-visible:bg-background lg:pr-10",
                   // Espaço para o X: sem ele o texto passa por baixo do botão.
-                  searchInput !== "" && "pr-9 pointer-coarse:pr-11",
+                  searchInput !== "" && "pr-20 lg:pr-[4.5rem]",
                 )}
                 aria-label={t("Buscar conversas")}
               />
@@ -1001,52 +1008,15 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                   }}
                   aria-label={t("Limpar busca")}
                   title={t("Limpar busca")}
-                  className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 pointer-coarse:right-0 pointer-coarse:size-11 items-center justify-center rounded-full text-text-subtle transition-colors hover:bg-surface-elevated hover:text-text-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                  className="absolute right-11 top-1/2 flex h-7 w-7 -translate-y-1/2 lg:right-9 pointer-coarse:right-11 pointer-coarse:size-11 items-center justify-center rounded-full text-text-subtle transition-colors hover:bg-surface-elevated hover:text-text-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <X size={14} aria-hidden />
                 </button>
               )}
+              {/* Vista simples/completa: ícone pequeno no fim do campo de busca. */}
+              <InterruptorDeVista compacto className="absolute right-0 top-1/2 -translate-y-1/2" />
             </div>
-            {/* No computador os dois chips descem para a linha de baixo da
-                busca (#6051); no celular eles moram na gaveta (abaixo),
-                porque a linha passa a dividir o espaço com o botão "Filtros"
-                (#5465). */}
-            <div className="hidden shrink-0 items-center gap-2 md:flex">
-            {/* Botão pressionável em vez de Switch: o filtro vive na mesma linha
-                da busca, e o Switch com rótulo pedia uma linha inteira só para
-                si numa coluna de 280px. */}
-            <button
-              type="button"
-              aria-pressed={value.onlyUnread}
-              onClick={() => onChange({ ...value, onlyUnread: !value.onlyUnread })}
-              className={cn(
-                "h-9 shrink-0 rounded-full border px-3 text-xs font-medium transition-colors",
-                "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-                value.onlyUnread
-                  ? "border-accent bg-accent text-accent-foreground"
-                  : "border-border bg-transparent text-text-muted hover:bg-surface-elevated",
-              )}
-            >
-              {t("Não lidos")}
-            </button>
-            {/* MESMO PADRÃO do botão acima: filtro auxiliar pressionável, na
-                mesma linha. "Grupos" manda `is_group=true` na listagem — sem ele
-                a aba mostra tudo, individual e grupo misturados, como hoje. */}
-            <button
-              type="button"
-              aria-pressed={value.onlyGroups ?? false}
-              onClick={() => onChange({ ...value, onlyGroups: !value.onlyGroups })}
-              className={cn(
-                "h-9 shrink-0 rounded-full border px-3 text-xs font-medium transition-colors",
-                "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-                value.onlyGroups
-                  ? "border-accent bg-accent text-accent-foreground"
-                  : "border-border bg-transparent text-text-muted hover:bg-surface-elevated",
-              )}
-            >
-              {t("Grupos")}
-            </button>
-            </div>
+            {acaoDaBusca}
             {/* A PORTA DA GAVETA (#5465). O número é o que impede a porta cega:
                 com três filtros ligados e escondidos, a lista vazia parecia
                 defeito. É o `SheetTrigger` da gaveta: ele dá `aria-haspopup`,
@@ -1058,7 +1028,7 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                 type="button"
                 data-testid="abrir-filtros"
                 className={cn(
-                  "flex h-9 shrink-0 items-center gap-1 rounded-full border px-3 text-xs font-medium transition-colors md:hidden",
+                  "ds-alvo-44 flex h-9 shrink-0 items-center gap-1 rounded-full border px-3 text-xs font-medium transition-colors md:hidden",
                   "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                   filtrosAtivos > 0
                     ? "border-accent bg-accent text-accent-foreground"
@@ -1078,7 +1048,54 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
 
           {/* OS SELETORES NO COMPUTADOR — o bloco estático de sempre, logo abaixo
               da busca. No celular eles moram na gaveta (abaixo, `Sheet`). */}
-          {temSeletoresDeFiltro && <div className="space-y-2 max-md:hidden">{seletoresDeFiltro}</div>}
+          {/* UMA FILA SÓ no computador (fork): chips «Não lidos»/«Grupos» e os seletores,
+              numa linha que se desloca por dentro; nada empilha. */}
+          <div
+            data-testid="fila-de-filtros"
+            className="hidden w-full min-w-0 flex-nowrap items-center gap-2 overflow-x-auto [scrollbar-width:none] md:flex [&>div]:flex-none [&>div]:flex-nowrap [&_[role=combobox]]:w-44 [&_[role=combobox]]:flex-none"
+          >
+            {/* No computador os dois chips descem para a linha de baixo da
+                busca (#6051); no celular eles moram na gaveta (abaixo),
+                porque a linha passa a dividir o espaço com o botão "Filtros"
+                (#5465). */}
+            <div className="hidden shrink-0 items-center gap-2 md:flex">
+            {/* Botão pressionável em vez de Switch: o filtro vive na mesma linha
+                da busca, e o Switch com rótulo pedia uma linha inteira só para
+                si numa coluna de 280px. */}
+            <button
+              type="button"
+              aria-pressed={value.onlyUnread}
+              onClick={() => onChange({ ...value, onlyUnread: !value.onlyUnread })}
+              className={cn(
+                "h-9 shrink-0 rounded-full border px-3 text-xs font-medium transition-colors md:pointer-fine:h-8",
+                "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+                value.onlyUnread
+                  ? "border-accent bg-accent text-accent-foreground"
+                  : "border-border bg-transparent text-text-muted hover:bg-surface-elevated",
+              )}
+            >
+              {t("Não lidos")}
+            </button>
+            {/* MESMO PADRÃO do botão acima: filtro auxiliar pressionável, na
+                mesma linha. "Grupos" manda `is_group=true` na listagem — sem ele
+                a aba mostra tudo, individual e grupo misturados, como hoje. */}
+            <button
+              type="button"
+              aria-pressed={value.onlyGroups ?? false}
+              onClick={() => onChange({ ...value, onlyGroups: !value.onlyGroups })}
+              className={cn(
+                "h-9 shrink-0 rounded-full border px-3 text-xs font-medium transition-colors md:pointer-fine:h-8",
+                "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+                value.onlyGroups
+                  ? "border-accent bg-accent text-accent-foreground"
+                  : "border-border bg-transparent text-text-muted hover:bg-surface-elevated",
+              )}
+            >
+              {t("Grupos")}
+            </button>
+            </div>
+            {temSeletoresDeFiltro && seletoresDeFiltro}
+          </div>
 
           {/* A GAVETA DO CELULAR (#5465) — o `Sheet` do repo (Radix Dialog), e não
               um painel feito à mão: é ele que dá Esc para fechar, foco preso
@@ -1167,7 +1184,7 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
               type="button"
               onClick={() => moveTab(-1)}
               aria-label={t("Aba anterior")}
-              className="flex w-4 shrink-0 items-center justify-center text-text-muted hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:hidden"
+              className="ds-alvo-44 flex w-4 shrink-0 items-center justify-center text-text-muted hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:hidden"
             >
               <CaretLeft size={13} aria-hidden />
             </button>
@@ -1188,7 +1205,7 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                Com `justify-between` cada aba ocupa o que o rótulo pede e a
                sobra vira espaço entre elas. `flex-nowrap` vence o `flex-wrap`
                abaixo do `md`; do `md` para cima nada mudou. */
-            className="h-auto min-w-0 flex-1 flex-wrap justify-between gap-x-1 gap-y-2 rounded-none bg-transparent p-0 [scrollbar-width:none] max-md:flex-nowrap max-md:gap-x-0.5 max-md:overflow-visible"
+            className="h-auto min-w-0 flex-1 flex-nowrap justify-start gap-x-4 overflow-x-auto rounded-none bg-transparent p-0 [scrollbar-width:none] max-md:justify-between max-md:gap-x-0.5 max-md:overflow-visible"
           >
             {tabs.map((tab) => {
               const meta = INBOX_TABS.find((t) => t.value === tab)!;
@@ -1239,7 +1256,7 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
               type="button"
               onClick={() => moveTab(1)}
               aria-label={t("Próxima aba")}
-              className="flex w-4 shrink-0 items-center justify-center text-text-muted hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:hidden"
+              className="ds-alvo-44 flex w-4 shrink-0 items-center justify-center text-text-muted hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:hidden"
             >
               <CaretRight size={13} aria-hidden />
             </button>
@@ -1334,7 +1351,7 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                   ativaForaDaLinha ? `${rotuloDaAba(value.tab)} · ${t("Situação e abas")}` : t("Situação e abas")
                 }
                 className={cn(
-                  "flex h-9 shrink-0 items-center justify-center gap-0.5 rounded-full text-xs font-medium text-text-muted hover:bg-surface-elevated focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring md:hidden",
+                  "ds-alvo-44 flex h-9 shrink-0 items-center justify-center gap-0.5 rounded-full text-xs font-medium text-text-muted hover:bg-surface-elevated focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring md:hidden",
                   // Só os três pontos: 32 px de alvo, dos quais 4 avançam
                   // sobre o respiro da borda — cada pixel daqui é rótulo.
                   ativaForaDaLinha ? "px-2 text-accent" : "-mr-1 w-8",

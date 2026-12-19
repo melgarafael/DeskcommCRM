@@ -194,6 +194,19 @@ export const NAV_CATALOG = [
     contador: "fila",
   },
   {
+    // Fork: "Mi día" — tarefas de hoje, quem respondeu e o que está por cair, numa
+    // tela só. Porta nova, ao lado do Inbox, que é de onde o atendente sai para
+    // responder. Lê as mesmas rotas do Inbox e de Tarefas: nenhum dado novo.
+    href: "/app/mi-dia",
+    label: "Meu dia",
+    description: "O que fazer hoje: tarefas do dia, clientes que responderam e conversas por cair.",
+    icon: "CalendarBlank",
+    group: "atendimento",
+    // Fora do sidebar de propósito: o menu já está no teto da dobra a 1280x900
+    // (15 itens, vigiado por interface-por-empresa.test.ts). Chega-se pelo ⌘K e
+    // pelo menu "Mais" do celular; promover ao sidebar é decisão do dono do produto.
+  },
+  {
     href: "/app/radar",
     label: "Radar",
     description: "Quem esfriou e ainda está aberto — o que corre risco de morrer sem resposta.",

@@ -1,4 +1,5 @@
 "use client";
+import { useVista } from "@/components/inbox/vista-context";
 import { Droppable } from "@hello-pangea/dnd";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useT } from "@/hooks/i18n/useT";
@@ -138,6 +139,8 @@ export function StageColumn({
         );
 
   const idsVisiveis = useMemo(() => leads.map((l) => l.id), [leads]);
+  const { vista } = useVista();
+  const etapaVaziaEstreita = vista === "simples" && leads.length === 0;
   const selecionadosAqui = idsVisiveis.filter((id) => selectedLeadIds?.has(id)).length;
   const todosSelecionados = idsVisiveis.length > 0 && selecionadosAqui === idsVisiveis.length;
 
@@ -204,7 +207,12 @@ export function StageColumn({
         coluna de etapa não vira painel. De `md` para cima volta o `w-80` de
         sempre, onde a graça é justamente ver várias etapas ao mesmo tempo.
       */
-      className="bg-surface-elevated/40 flex min-h-full w-[85vw] max-w-80 shrink-0 snap-center flex-col rounded-lg border border-border md:w-80"
+      className={cn(
+        "bg-surface-elevated/40 flex min-h-full shrink-0 snap-center flex-col rounded-lg border border-border",
+        // Vista simples (fork): etapa SEM cards fica estreita. Continua uma coluna
+        // inteira (alvo de arrastar, mesmo cabeçalho) — só ocupa menos largura.
+        etapaVaziaEstreita ? "w-[44vw] max-w-44 md:w-48" : "w-[85vw] max-w-80 md:w-80",
+      )}
       // Com `corNaColuna`, a cor da etapa pinta a coluna em tom pastel (a bolinha continua).
       style={corNaColuna ? { ...fundoDaColuna(stage.color), ...bordaDaColuna(stage.color) } : undefined}
       data-etapa-do-quadro={stage.id}

@@ -37,6 +37,8 @@ import { RetentionNotice } from "./RetentionNotice";
 import { AvisoDeRitmo } from "./AvisoDeRitmo";
 import { VagaDoAssistente } from "@/components/assistente-gerencial/VagaDoAssistente";
 import { CRMSidePanel } from "./CRMSidePanel";
+import { VistaProvider } from "./vista-context";
+import type { Vista, VistaDaEmpresa } from "@/lib/inbox/vista";
 import { ColunaDaInbox } from "./ColunaDaInbox";
 import { gradeDoDesktop } from "@/lib/inbox/hierarquia-da-inbox";
 import { disposicaoDaTela, type LayoutDeExtensao } from "@/lib/extensions/layout";
@@ -50,7 +52,15 @@ import { EncaminharDialog } from "./EncaminharDialog";
 import { useEncaminharMensagem } from "@/hooks/inbox/useEncaminharMensagem";
 import { OpenConversationProvider } from "@/hooks/notifications/OpenConversationContext";
 // ADR-05: ícone de feature sai do mapa canônico, nunca do pacote direto.
-import { CaretLeft, ChatCircle, IdentificationCard, MagnifyingGlass, X } from "@/lib/ui/icons";
+import {
+  CaretLeft,
+  ChatCircle,
+  ClockCounterClockwise,
+  Hourglass,
+  IdentificationCard,
+  MagnifyingGlass,
+  X,
+} from "@/lib/ui/icons";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
@@ -306,6 +316,8 @@ interface InboxLayoutProps {
    * da extensão decide. Quem abriu ou recolheu pelo botão manda (#5977).
    */
   painelRecolhidoInicial?: boolean;
+  /** Fork: a pessoa nunca escolheu (sem cookie). Abaixo de 1536 px o painel nasce recolhido; um botão o abre. */
+  painelSemPreferencia?: boolean;
   /**
    * A disposição de layout escolhida pela organização numa extensão (#5977).
    * `null` = nenhuma (o padrão do produto). Vem do SERVIDOR (`app/app/inbox/page.tsx`)
@@ -327,17 +339,25 @@ interface InboxLayoutProps {
    * (`carregarAbasDaInbox`), pela mesma razão dos módulos acima.
    */
   abasDaInbox?: AbaDaPessoa[];
+  /** Vista simples ou completa desta pessoa, e o padrão da empresa (fork). Vêm do SERVIDOR. */
+  vistaInicial?: Vista;
+  vistaDaEmpresa?: VistaDaEmpresa;
 }
 
 export function InboxLayout(props: InboxLayoutProps = {}) {
   const { user, activeOrg } = useAuth();
-  return <InboxNoEscopo key={JSON.stringify([user.id, activeOrg?.orgId, user.support?.id, user.support?.access_mode])} {...props} />;
+  return (
+    <VistaProvider inicial={props.vistaInicial} empresa={props.vistaDaEmpresa}>
+      <InboxNoEscopo key={JSON.stringify([user.id, activeOrg?.orgId, user.support?.id, user.support?.access_mode])} {...props} />
+    </VistaProvider>
+  );
 }
 
 function InboxNoEscopo({
   initialSelectedId = null,
   rascunho = null,
   painelRecolhidoInicial,
+  painelSemPreferencia = false,
   layoutDeExtensao = null,
   modulosDaLateral,
   abasDaInbox,
@@ -470,6 +490,12 @@ function InboxNoEscopo({
     painelRecolhidoInicial ??
       disposicaoDaTela(layoutDeExtensao, "inbox") === "inbox-em-trilho",
   );
+  useEffect(() => {
+    // Sem escolha gravada, em tela de laptop (< 1536 px), o painel começa recolhido para a
+    // lista e a conversa terem mais espaço. Não grava cookie: é só o ponto de partida.
+    if (painelSemPreferencia && window.matchMedia("(max-width: 1535px)").matches) setPainelRecolhido(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const alternarPainelDoContato = useCallback(() => {
     const proximo = !painelRecolhido;
     setPainelRecolhido(proximo);
@@ -1184,14 +1210,14 @@ function InboxNoEscopo({
     <div
       ref={gradeRef}
       className={cn(
-        "grid relative h-[calc(100dvh-var(--faixas-de-cima,0px)-3.5rem-var(--space-6)-max(var(--space-6),var(--rodape-ocupado,0px)))] w-full grid-cols-1 md:grid-cols-[300px_1fr]",
+        "vista-legivel grid relative h-[calc(100dvh-var(--faixas-de-cima,0px)-3.5rem-var(--space-6)-max(var(--space-6),var(--rodape-ocupado,0px)))] w-full grid-cols-1 md:grid-cols-[300px_1fr]",
         // Recolhido (issue #3004), a terceira trilha vira o trilho estreito do
         // botão de expandir e a conversa fica com o que era da ficha. Duas
         // listas em vez de uma classe com valor em variável: o Tailwind precisa
         // do literal para gerar o CSS.
         painelRecolhido
-          ? "xl:grid-cols-[272px_1fr_2.75rem] 2xl:grid-cols-[300px_1fr_2.75rem]"
-          : "xl:grid-cols-[272px_1fr_296px] 2xl:grid-cols-[300px_1fr_320px]",
+          ? "xl:grid-cols-[272px_1fr_2.75rem] 2xl:grid-cols-[clamp(300px,24vw,520px)_1fr_2.75rem]"
+          : "xl:grid-cols-[272px_1fr_280px] 2xl:grid-cols-[clamp(300px,24vw,520px)_1fr_clamp(280px,22vw,320px)]",
       )}
       style={estiloDaGrade}
       /*
@@ -1242,8 +1268,10 @@ function InboxNoEscopo({
           colunas.lista,
         )}
       >
-        <BotaoIniciarConversa />
+        {/* Celular deitado: o cabeçalho da lista rola dentro de ~45% da altura, para a lista de conversas continuar visível. */}
+        <div className="shrink-0 [@media(max-height:600px)]:max-h-[45%] [@media(max-height:600px)]:overflow-y-auto">
         <InboxFilters
+          acaoDaBusca={<BotaoIniciarConversa />}
           value={filterValue}
           onChange={setFilterValue}
           filas={filasDaOrganizacao?.data ?? []}
@@ -1264,39 +1292,53 @@ function InboxNoEscopo({
         )}
         {filterValue.tab === "unassigned" && (
           <div
-            className="flex flex-wrap items-center gap-1 border-b border-border px-3 py-1.5 text-xs"
+            className="@container flex flex-nowrap items-center gap-1 border-b border-border px-3 py-px text-xs"
             role="group"
             aria-label={t("Ordem da fila")}
             data-testid="ordem-da-fila"
           >
-            <span className="mr-1 text-text-muted">{t("Ordem:")}</span>
+            {/* Auditoria de design (G2): numa linha só, 32 px de botão. O rótulo
+                "Ordem:" some da vista e fica para o leitor de tela — o próprio
+                grupo já se chama "Ordem da fila".
+
+                Na coluna estreita (272 px) os dois rótulos juntos medem ~300 px e
+                não cabem: a opção ATIVA mostra o rótulo inteiro e a outra vira
+                ícone (o nome acessível e a dica seguem inteiros). Com a coluna
+                larga (≥ 336 px, o `2xl`) os dois rótulos aparecem. */}
+            <span className="sr-only">{t("Ordem:")}</span>
             {(
               [
-                ["recentes", t("Mais recentes")],
-                ["espera", t("Esperando há mais tempo")],
+                ["recentes", t("Mais recentes"), ClockCounterClockwise],
+                ["espera", t("Esperando há mais tempo"), Hourglass],
               ] as const
-            ).map(([valor, rotulo]) => (
+            ).map(([valor, rotulo, Icone]) => (
               <button
                 key={valor}
                 type="button"
                 aria-pressed={ordemDaFila === valor}
+                aria-label={rotulo}
+                title={rotulo}
                 data-testid={`ordem-da-fila-${valor}`}
                 onClick={() => escolherOrdemDaFila(valor)}
                 className={cn(
-                  // Mesma altura de toque dos chips "Não lidos"/"Grupos" (32 px);
-                  // o rótulo não quebra — quem quebra é a faixa, entre os botões.
-                  "h-8 shrink-0 whitespace-nowrap rounded-full px-3 transition-colors",
+                  // Mesma altura dos chips "Não lidos"/"Grupos" (32 px); o rótulo
+                  // nunca quebra de linha.
+                  "inline-flex h-8 min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2 transition-colors",
                   "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                   ordemDaFila === valor
                     ? "bg-accent-soft font-medium text-accent"
                     : "text-text-muted hover:bg-surface-elevated hover:text-text",
                 )}
               >
-                {rotulo}
+                <Icone size={14} aria-hidden />
+                <span className={ordemDaFila === valor ? undefined : "hidden @[21rem]:inline"}>
+                  {rotulo}
+                </span>
               </button>
             ))}
           </div>
         )}
+        </div>
         <div className="min-h-0 flex-1 overflow-hidden">
           <ConversationList
             listQuery={listQ}

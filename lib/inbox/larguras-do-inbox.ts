@@ -70,7 +70,20 @@ export const FAIXAS: readonly Faixa[] = [
 /** Abaixo do `md` o inbox é uma coluna por vez e não tem divisória nenhuma. */
 export function faixaDaLargura(largura: number): Faixa | null {
   if (!Number.isFinite(largura) || largura <= 0) return null;
-  return FAIXAS.find((f) => largura >= f.min) ?? null;
+  const achada = FAIXAS.find((f) => largura >= f.min) ?? null;
+  // No `2xl` o padrão ACOMPANHA o monitor (auditoria de design, 4 e 5): lista em
+  // ~24% da janela, ficha em ~22% com teto de 320. É a mesma conta do
+  // `clamp()` do `grid-cols` em `InboxLayout` — a alça da divisória lê estes
+  // números, e se eles divergissem do CSS ela ficaria fora da borda. Em 1366
+  // (`xl`) nada muda: a ficha fica nos 280 do CSS.
+  if (achada?.id === "2xl") {
+    return {
+      ...achada,
+      lista: limitar(Math.round(largura * 0.24), achada.lista, LIMITES_LISTA.max),
+      ficha: limitar(Math.round(largura * 0.22), 280, 320),
+    };
+  }
+  return achada;
 }
 
 export function largurasPadrao(faixa: Faixa): LargurasDoInbox {

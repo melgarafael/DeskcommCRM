@@ -74,11 +74,23 @@ const LATERAL_DE_HOJE = [
 /** O que o diálogo oferece a uma empresa SEM a capacidade `hotelaria`. */
 const OFERECIDOS_SEM_HOTELARIA = LATERAL_DE_HOJE.filter((id) => id !== "hospedagem");
 
-const DESENHO_NO_DOM = ["carteira", ...LATERAL_DE_HOJE.filter((id) => id !== "carteira")];
+// Fork: a ficha é uma pilha de desplegables (lib/inbox/secoes-da-ficha.ts). A ordem
+// no DOM é a da seção, e dentro de cada uma a do catálogo: carteira no topo, depois
+// Negócio, Notas, Tarefas, Etiquetas, Contato, Automação e Histórico.
+const DESENHO_NO_DOM = [
+  "carteira",
+  "demandas", "leads", "compras", "pedidos",
+  "anotacoes",
+  "tarefas",
+  "tags",
+  "contato", "anuncio", "perfil-enriquecido", "hospedagem",
+  "followup", "memoria", "roteiros",
+  "atividade", "acervo",
+].filter((id) => id === "carteira" || LATERAL_DE_HOJE.includes(id as never));
 
-/** Os módulos desenhados DENTRO de uma aba, na ordem do DOM. */
-const modulosNaAba = (aba: string) =>
-  Array.from(document.querySelectorAll(`[data-aba="${aba}"] [data-modulo]`)).map((el) =>
+/** Os módulos desenhados DENTRO de uma seção da ficha, na ordem do DOM. */
+const modulosNaAba = (secao: string) =>
+  Array.from(document.querySelectorAll(`[data-secao="${secao}"] [data-modulo]`)).map((el) =>
     el.getAttribute("data-modulo"),
   );
 
@@ -339,14 +351,14 @@ describe("#3008 — reordenar persiste", () => {
     // Desde as abas (#5472) a ordem é a da aba: três módulos da aba Negócio,
     // gravados de trás para frente, têm de sair nessa ordem lá dentro.
     h.gravado = normalizarModulos([
-      { id: "memoria", visivel: true },
-      { id: "demandas", visivel: true },
+      { id: "pedidos", visivel: true },
+      { id: "compras", visivel: true },
       { id: "leads", visivel: true },
     ]);
     montar();
 
     await screen.findByTestId("inbox-contato");
-    expect(modulosNaAba("negocio").slice(0, 3)).toEqual(["memoria", "demandas", "leads"]);
+    expect(modulosNaAba("negocio").slice(0, 3)).toEqual(["pedidos", "compras", "leads"]);
     // Nada foi perdido na ida e volta pelo metadata.
     const naTela = modulosNaTela();
     expect(naTela).toHaveLength(MODULOS_DA_LATERAL.length);
@@ -495,11 +507,11 @@ describe("Hotelaria T7 — o bloco \"Hospedagem\" só existe para quem tem a hot
     expect(enviado.map((m) => m.id)).toEqual(LATERAL_DE_HOJE);
   });
 
-  it("com a capacidade `hotelaria`, o bloco aparece na aba Negócio e o diálogo o oferece", async () => {
+  it("com a capacidade `hotelaria`, o bloco aparece em Contato e anúncio e o diálogo o oferece", async () => {
     h.capacidades = ["hotelaria"];
     montar();
     const bloco = await screen.findByTestId("hospedagem-do-contato");
-    expect(bloco.closest("[data-aba]")?.getAttribute("data-aba")).toBe("negocio");
+    expect(bloco.closest("[data-secao]")?.getAttribute("data-secao")).toBe("contato");
     expect(h.get.mock.calls.some(([url]) => String(url).startsWith("/api/v1/hotelaria/reservas?contato_id="))).toBe(true);
 
     const { dialogo } = await abrirDialogo();

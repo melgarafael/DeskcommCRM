@@ -1010,10 +1010,14 @@ function PipelineEditor({
   // O tipo moeda diz a moeda da organização (« Moeda (EUR) »), não « (BRL) » em duro.
   const moeda = useMoedaDaOrgAtiva() ?? MOEDA_PADRAO;
   const v = pipeline.vocabulary ?? {};
-  const [lead, setLead] = useState(v.lead ?? "Contato");
-  const [deal, setDeal] = useState(v.deal ?? "Negócio");
-  const [won, setWon] = useState(v.won ?? "Ganho");
-  const [lost, setLost] = useState(v.lost ?? "Perdido");
+  // Fork: o DEFAULT da coluna grava o vocabulário de fábrica em português
+  // (migration 9080), então quase todo funil TEM valor salvo. Passar o valor
+  // salvo por t() mostra o de fábrica no idioma de quem lê; um nome próprio
+  // ("Matrícula") não é chave do dicionário e sai como foi escrito.
+  const [lead, setLead] = useState(t(v.lead ?? "Contato"));
+  const [deal, setDeal] = useState(t(v.deal ?? "Negócio"));
+  const [won, setWon] = useState(t(v.won ?? "Ganho"));
+  const [lost, setLost] = useState(t(v.lost ?? "Perdido"));
   const [reasonsText, setReasonsText] = useState(readLostReasons(pipeline.settings).join(", "));
   const [wonReasonsText, setWonReasonsText] = useState(readWonReasons(pipeline.settings).join(", "));
   const [categorias, setCategorias] = useState<Record<string, string>>(() =>

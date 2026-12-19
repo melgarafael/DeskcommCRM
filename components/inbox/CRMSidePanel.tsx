@@ -46,7 +46,8 @@ import { TarefasDaDemanda } from "./TarefasDaDemanda";
 import { NovaTarefaDaConversa } from "./NovaTarefaDaConversa";
 import { FollowupDoContato } from "./FollowupDoContato";
 import { DialogoDosModulos } from "./DialogoDosModulos";
-import { PainelDoContatoAbas } from "./painel-do-contato-abas";
+import { PainelDoContatoDesplegables } from "./painel-do-contato-desplegables";
+import { useVista } from "./vista-context";
 import {
   modulosPadrao,
   type IdModuloDaLateral,
@@ -515,6 +516,7 @@ function InboxLeadEditor({
   onTrocouDeNegocio: () => void;
 }) {
   const t = useT();
+  const { vista: vistaDoPainel } = useVista();
   const ativo = leads.find((l) => l.id === selecionadoId) ?? leads[0]!;
   const status = (l: LeadRow) => t(STATUS_DO_LEAD[l.status] ?? l.status);
   /**
@@ -576,10 +578,13 @@ function InboxLeadEditor({
           {/* O valor do negócio — único e recorrente — também no caso de UM só
               negócio, que antes não mostrava valor nenhum no painel (fatia 1
               da #3602: quem atende precisa ver o contrato sem abrir o quadro). */}
-          <p data-testid="inbox-lead-unico-valor">
-            {formatMoney(ativo.value_cents, ativo.currency)}
-            {recorrenteDoNegocio(ativo) && <> + {recorrenteDoNegocio(ativo)}</>}
-          </p>
+          {/* Vista simples (fork): negócio sem valor não mostra a linha "—". */}
+          {(ativo.value_cents != null || vistaDoPainel !== "simples") && (
+            <p data-testid="inbox-lead-unico-valor">
+              {formatMoney(ativo.value_cents, ativo.currency)}
+              {recorrenteDoNegocio(ativo) && <> + {recorrenteDoNegocio(ativo)}</>}
+            </p>
+          )}
           <p className={CLASSES_DE_ONDE_ESTA} title={ondeEstaOLead(ativo)}>
             {ondeEstaOLead(ativo)}
           </p>
@@ -666,6 +671,7 @@ function NegocioEmDestaque({
   onMovido: () => void;
 }) {
   const t = useT();
+  const { vista: vistaDoPainel } = useVista();
   return (
     <section
       data-testid="inbox-negocio-em-destaque"
@@ -673,9 +679,11 @@ function NegocioEmDestaque({
     >
       <div className="flex items-baseline justify-between gap-2">
         <h3 className="text-xs font-semibold text-text">{t("Negócio em destaque")}</h3>
-        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-          {formatMoney(lead.value_cents, lead.currency ?? moeda)}
-        </span>
+        {(lead.value_cents != null || vistaDoPainel !== "simples") && (
+          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+            {formatMoney(lead.value_cents, lead.currency ?? moeda)}
+          </span>
+        )}
       </div>
       <p className="mt-1 truncate text-sm font-medium" title={lead.title}>
         {lead.title}
@@ -1903,9 +1911,16 @@ export function CRMSidePanel({
 
     leads: (
       <section data-testid="inbox-campos-lead">
-        <h3 className="text-xs font-semibold text-text">
-          {t("Negócios recentes")}
-        </h3>
+        {/* Auditoria de design (M4): "Sem negócios." na linha do título, menor,
+            em vez de uma linha própria. */}
+        <div className="flex items-baseline gap-2">
+          <h3 className="text-xs font-semibold text-text">
+            {t("Negócios recentes")}
+          </h3>
+          {!sectionsLoading && !erro && !(leads && leads.length > 0) && (
+            <span className="text-[13px] text-muted-foreground max-lg:text-xs">{t("Sem negócios.")}</span>
+          )}
+        </div>
         {sectionsLoading ? (
           <Skeleton className="mt-2 h-14 w-full" />
         ) : leads && leads.length > 0 ? (
@@ -1927,13 +1942,13 @@ export function CRMSidePanel({
             onTrocouDeNegocio={aoTrocarDeNegocio}
           /></fieldset>
           </>
-        ) : (
+        ) : erro ? (
           <SemLista
             vazio={t("Sem negócios.")}
             erro={erro}
             onTentarDeNovo={() => setTentativa((n) => n + 1)}
           />
-        )}
+        ) : null}
       </section>
     ),
 
@@ -1957,9 +1972,14 @@ export function CRMSidePanel({
     pedidos: (
       <>
         <section data-testid="inbox-pedidos">
-          <h3 className="text-xs font-semibold text-text">
-            {t("Pedidos recentes")}
-          </h3>
+          <div className="flex items-baseline gap-2">
+            <h3 className="text-xs font-semibold text-text">
+              {t("Pedidos recentes")}
+            </h3>
+            {!sectionsLoading && !erro && !(orders && orders.length > 0) && (
+              <span className="text-[13px] text-muted-foreground max-lg:text-xs">{t("Sem pedidos.")}</span>
+            )}
+          </div>
           {sectionsLoading ? (
             <Skeleton className="mt-2 h-14 w-full" />
           ) : orders && orders.length > 0 ? (
@@ -1981,9 +2001,9 @@ export function CRMSidePanel({
                 </li>
               ))}
             </ul>
-          ) : (
+          ) : erro ? (
             <SemLista vazio="Sem pedidos." erro={erro} onTentarDeNovo={() => setTentativa((n) => n + 1)} />
-          )}
+          ) : null}
         </section>
         <Separator />
       </>
@@ -2071,7 +2091,7 @@ export function CRMSidePanel({
         `components/inbox/painel-do-contato-abas.tsx` e o mapa em
         `lib/inbox/abas-do-contato.ts`.
       */}
-      <PainelDoContatoAbas
+      <PainelDoContatoDesplegables
         topo={
           <div
             className="flex items-center justify-between gap-2 border-b border-border py-1"
@@ -2137,15 +2157,15 @@ export function CRMSidePanel({
         }
         modulos={modulos}
         conteudo={conteudo}
-        destaques={{
-          resumo: negocioAtivo ? (
+        destaque={
+          negocioAtivo ? (
             <NegocioEmDestaque
               lead={negocioAtivo}
               moeda={activeOrg?.currency ?? MOEDA_PADRAO}
               onMovido={recarregar}
             />
-          ) : null,
-        }}
+          ) : null
+        }
       />
 
       {/* Montado sempre, fora da ordem: o botão que o abre mora no módulo

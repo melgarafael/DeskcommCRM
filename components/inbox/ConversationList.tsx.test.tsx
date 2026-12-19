@@ -73,17 +73,19 @@ describe("busca da lista na coluna padrão (#6051)", () => {
       "a linha da busca não quebra: os chips voltam a dividir a largura com o campo",
     ).toContain("flex-wrap");
 
-    // `md:basis-full` faz o campo pedir a linha inteira a partir de `md`;
-    // os chips, sem espaço ao lado, descem para a linha de baixo.
+    // Auditoria de design (G1): o campo ocupa o que sobra da linha (`flex-1`) ao
+    // lado do ícone de "Iniciar conversa"; os chips seguem na linha de baixo.
     expect(
       classes(involucro),
-      "o campo de busca perdeu a largura inteira no computador (#6051)",
-    ).toContain("md:basis-full");
+      "o campo de busca perdeu a largura da linha no computador (#6051)",
+    ).toContain("flex-1");
 
     // O invólucro do campo e o dos chips são irmãos distintos na mesma linha
     // que quebra — os chips não estão dentro do campo.
     expect(chips).not.toBe(involucro);
-    expect(chips.parentElement).toBe(linha);
+    // Fork: os chips moram na fila única de filtros (junto dos seletores), logo
+    // abaixo da busca, e essa fila rola por dentro.
+    expect(chips.parentElement!.parentElement).toBe(linha.parentElement);
     expect(classes(chips)).toContain("md:flex");
     expect(classes(chips)).toContain("hidden");
 
@@ -103,6 +105,6 @@ describe("busca da lista na coluna padrão (#6051)", () => {
     expect(
       classes(campo),
       "o campo perdeu o respiro à direita para o X: o texto volta a passar por baixo",
-    ).toContain("pr-9");
+    ).toContain("pr-20");
   });
 });

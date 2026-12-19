@@ -1,5 +1,6 @@
 "use client";
 
+import { useVista } from "@/components/inbox/vista-context";
 import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 
@@ -75,6 +76,9 @@ export function TarefasClient({
    * lista do painel do Inbox, sem abrir card.
    */
   const [modo, setModo] = useState<"lista" | "calendario" | "quadro" | "cards">("lista");
+  const { vista } = useVista();
+  const vistaSimples = vista === "simples";
+  const [filtrosAbertos, setFiltrosAbertos] = useState(false);
   const [situacao, setSituacao] = useState<FiltroDeSituacao>("aberto");
   const [responsavel, setResponsavel] = useState<FiltroDeResponsavel>(filtroInicial);
   // A gravação da preferência vai numa transição: trocar o filtro não pode
@@ -208,6 +212,22 @@ export function TarefasClient({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* Vista simples (fork), no celular: os filtros ficam recolhidos atrás de um
+              botão "Filtros". Nada some — um toque os abre; do `md` para cima
+              aparecem como sempre. */}
+          {vistaSimples && (
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11 md:hidden"
+              aria-expanded={filtrosAbertos}
+              data-testid="tarefas-filtros-alternar"
+              onClick={() => setFiltrosAbertos((v) => !v)}
+            >
+              {t("Filtros")}
+            </Button>
+          )}
+          <div className={vistaSimples && !filtrosAbertos ? "hidden md:contents" : "contents"}>
           {/* No QUADRO o filtro de situação não aparece: as colunas SÃO as
               situações, e filtrar por uma delas deixaria três colunas vazias
               ao lado da única escolhida. Os outros filtros continuam valendo. */}
@@ -293,6 +313,8 @@ export function TarefasClient({
               </SelectContent>
             </Select>
           )}
+
+          </div>
 
           {/* O calendário tem 7 colunas e o quadro tem colunas de 320px: a
               390px nenhum dos dois cabe, e no celular fica a lista. Os três

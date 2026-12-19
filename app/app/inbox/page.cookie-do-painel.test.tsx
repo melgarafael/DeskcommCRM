@@ -38,6 +38,9 @@ vi.mock("@/app/actions/inbox/modulosDaLateral", () => ({
 vi.mock("@/app/actions/inbox/abasDaInbox", () => ({
   carregarAbasDaInbox: async () => ({ abas: [] }),
 }));
+vi.mock("@/app/actions/inbox/vistaDaPessoa", () => ({
+  carregarVistaDoInbox: async () => ({ vista: "completa", empresa: "completa" }),
+}));
 vi.mock("@/lib/extensions/layout-da-organizacao", () => ({
   lerLayoutDaExtensaoDaOrganizacao: async () => "inbox-em-trilho",
 }));
