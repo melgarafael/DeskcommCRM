@@ -216,12 +216,25 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     body.customer?.id !== undefined ? String(body.customer.id) : null;
   const customerEmail =
     typeof body.customer?.email === "string" ? body.customer.email : null;
+  const customerPhone =
+    typeof body.customer?.phone === "string" ? body.customer.phone : null;
 
   let contactId: string | null = null;
-  if (customerId) {
-    const contact = await findContactByExternalId(orgId, customerId, customerEmail);
+  if (customerId || customerEmail || customerPhone) {
+    const contact = await findContactByExternalId(orgId, customerId, customerEmail, customerPhone);
     contactId = contact?.id ?? null;
   }
+
+  // Minimização: com o contato achado, o pedido guarda só o id na loja. Sem
+  // contato, e-mail e telefone ficam para o worker tentar de novo enquanto o
+  // pedido está aberto; ele os tira ao concluir (migration 9768 limpa os
+  // antigos). Documento e o resto do objeto nunca são gravados.
+  const identificadores = {
+    ...(customerId !== null ? { id: body.customer?.id } : {}),
+    ...(contactId === null && customerEmail !== null ? { email: customerEmail } : {}),
+    ...(contactId === null && customerPhone !== null ? { phone: customerPhone } : {}),
+  };
+  const customer = Object.keys(identificadores).length > 0 ? identificadores : null;
 
   // 7. Insert lgpd_requests (SLA = 15 BR business days per L-04)
   const now = new Date();
@@ -238,11 +251,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       receivedAt: now,
       slaDays: 15,
       payload: {
-        // Só o id na loja: o worker acha o contato por `contact_id` /
-        // `external_customer_id`, e o e-mail já serviu à busca acima. E-mail,
-        // telefone e documento do titular não ficam no registro do pedido que
-        // manda apagá-los (migration 9768 limpa os antigos).
-        customer: customerId !== null ? { id: body.customer?.id } : null,
+        customer,
         store_id: storeId,
         orders_to_redact: body.orders_to_redact ?? [],
         webhook_log_id: webhookLogId,

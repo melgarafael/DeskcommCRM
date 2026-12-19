@@ -26,6 +26,7 @@ vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 vi.mock("@/lib/logger", () => ({
   logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
+vi.mock("@/lib/email/roteador", () => ({ sendEmail: vi.fn(async () => ({ ok: true, id: "m1" })) }));
 
 if (!process.env.TEST_DB_CONTAINER) {
   throw new Error("TEST_DB_CONTAINER not set — rode via `pnpm test:db` (scripts/test-db.sh)");
@@ -63,6 +64,8 @@ const database = {
 import { POST as postCustomerDataRequest } from "@/app/api/v1/webhooks/nuvemshop/customer-data-request/route";
 import { POST as postCustomerRedact } from "@/app/api/v1/webhooks/nuvemshop/customer-redact/route";
 import { POST as postStoreRedact } from "@/app/api/v1/webhooks/nuvemshop/store-redact/route";
+import type { EventRow } from "@/lib/event-log/dispatcher";
+import { processLgpdRedact } from "@/workers/lgpd-redact-worker";
 
 const ORG_REDACT = "0644c600-0000-4000-8000-000000000001";
 const ORG_DATA = "0644c600-0000-4000-8000-000000000002";
@@ -212,33 +215,67 @@ describe("webhooks LGPD da Nuvemshop — a reentrega não duplica o pedido", () 
     expect(segunda.body.data).toEqual({ received: true, idempotent: true });
   });
 
-  // Minimização (migration 9768): o pedido de exclusão não guarda o contato do
-  // titular. Roda depois da contagem acima, que é a única que olha ORG_REDACT.
-  it("customer/redact: o pedido gravado guarda só o id do titular, sem e-mail, telefone nem documento", async () => {
+  // Minimização (migration 9768), de ponta a ponta com o worker real. Roda
+  // depois da contagem acima, que é a única que olha ORG_REDACT.
+  it("customer/redact sem contato achado: e-mail e telefone ficam enquanto o pedido está aberto e saem quando ele conclui", async () => {
+    const TITULAR = {
+      id: 7009,
+      email: "titular.minimo@exemplo.test",
+      phone: "+55 (11) 98888-7777",
+      identification: "123.456.789-09",
+    };
     const res = await entregar("customer-redact", postCustomerRedact, {
       store_id: STORE_REDACT,
       event_id: "minimizacao-9768",
-      customer: {
-        id: 7009,
-        email: "titular.minimo@exemplo.test",
-        phone: "+55 (11) 98888-7777",
-        identification: "123.456.789-09",
-      },
+      customer: TITULAR,
       orders_to_redact: [9001],
     });
     expect(res.status).toBe(200);
+    const pedidoId = res.body.data?.request_id as string;
+    const lerPedido = async () =>
+      (
+        await pool.query<{ status: string; request_payload: Record<string, unknown> }>(
+          "select status, request_payload from public.lgpd_requests where organization_id = $1 and id = $2",
+          [ORG_REDACT, pedidoId],
+        )
+      ).rows[0]!;
+    const rodarWorker = () =>
+      processLgpdRedact({
+        id: `ev-${Date.now()}`,
+        organization_id: ORG_REDACT,
+        event_type: "lgpd.redact_received",
+        entity_kind: "lgpd_request",
+        entity_id: pedidoId,
+        payload: { request_id: pedidoId, scope: "contact" },
+        metadata: {},
+        consumed_by: [],
+        attempts: 0,
+      } as unknown as EventRow);
 
-    const { rows } = await pool.query<{ request_payload: Record<string, unknown> }>(
-      "select request_payload from public.lgpd_requests where organization_id = $1 and id = $2",
-      [ORG_REDACT, res.body.data?.request_id],
+    // Sem contato no CRM: o documento nunca entra; e-mail e telefone ficam.
+    const criado = await lerPedido();
+    expect(criado.request_payload.customer).toEqual({ id: 7009, email: TITULAR.email, phone: TITULAR.phone });
+    expect(JSON.stringify(criado.request_payload)).not.toContain(TITULAR.identification);
+
+    // Ainda sem contato: `pending_review`, e os identificadores seguem lá.
+    await rodarWorker();
+    const emRevisao = await lerPedido();
+    expect(emRevisao.status).toBe("pending_review");
+    expect(emRevisao.request_payload.customer).toEqual(criado.request_payload.customer);
+
+    // O contato aparece só com o e-mail: a nova tentativa o acha por ele, conclui
+    // e o pedido fica só com o id.
+    await pool.query(
+      "insert into public.contacts (organization_id, name, display_name, email) values ($1, 'Titular', 'Titular', $2)",
+      [ORG_REDACT, TITULAR.email],
     );
-    const payload = rows[0]?.request_payload;
-    expect(payload?.customer).toEqual({ id: 7009 });
-    expect(payload?.orders_to_redact).toEqual([9001]);
-    const texto = JSON.stringify(payload);
-    for (const dado of ["titular.minimo@exemplo.test", "98888", "123.456.789-09"]) {
-      expect(texto).not.toContain(dado);
-    }
+    await rodarWorker();
+    const concluido = await lerPedido();
+    expect(concluido.status).toBe("completed");
+    expect(concluido.request_payload.customer).toEqual({ id: 7009 });
+    expect(concluido.request_payload.orders_to_redact).toEqual([9001]);
+    const texto = JSON.stringify(concluido.request_payload);
+    for (const dado of [TITULAR.email, "98888", TITULAR.identification]) expect(texto).not.toContain(dado);
   });
 
   it("customer/data_request: a reentrega é idempotente, mas outro data_request.id é pedido novo", async () => {

@@ -98347,9 +98347,10 @@ comment on column public.channel_sessions.conversa_pelo_celular_cria_negocio is
 
 -- ---- pedido de exclusão concluído guarda só o id do titular na loja (migration 9768) ----
 -- Espelho da 9768; o porquê está no cabeçalho da migration. A rota
--- `customer-redact` grava só `customer: { id }`; aqui os pedidos `redact` JÁ
--- concluídos perdem o resto do objeto (e-mail, telefone, documento). Reaplicada
--- a cada `update.sh`, alcança também o pedido antigo que concluir depois.
+-- `customer-redact` não grava mais o documento, e o worker reduz `customer` a
+-- `{ id }` ao fechar o pedido; aqui os pedidos `redact` JÁ concluídos perdem o
+-- resto do objeto (e-mail, telefone, documento). Reaplicada a cada `update.sh`,
+-- alcança também o pedido antigo que concluir depois.
 -- Idempotente: a linha já reduzida não casa o filtro.
 update public.lgpd_requests
    set request_payload = jsonb_set(
@@ -98360,8 +98361,11 @@ update public.lgpd_requests
               else 'null'::jsonb end)
  where request_type = 'redact'
    and status = 'completed'
-   and jsonb_typeof(request_payload->'customer') = 'object'
-   and (request_payload->'customer') - 'id' <> '{}'::jsonb;
+   -- CASE, não AND: o SQL não garante a ordem do AND, e `- 'id'` num
+   -- `customer` nulo (o que a própria limpeza grava) é erro.
+   and case when jsonb_typeof(request_payload->'customer') = 'object'
+            then (request_payload->'customer') - 'id' <> '{}'::jsonb
+            else false end;
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
