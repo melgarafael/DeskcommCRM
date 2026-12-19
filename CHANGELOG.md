@@ -8,6 +8,18 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.162.1] — 2026-12-19
+
+### Corrigido
+
+- **A lista de Relatórios do dia aparece em inglês para quem usa o sistema nesse idioma** Com o idioma em inglês, a lista em Operação › Relatórios do dia mostrava em português o título, o texto de apresentação, o aviso de lista vazia e os nomes das colunas. Agora esses textos aparecem em inglês. Crédito: @felipetmasiero.
+
+- **As bibliotecas do sistema sobem de versão, incluindo o Next.js 16.5.2** Trinta e três bibliotecas sobem de versão dentro do mesmo número maior. A principal é o Next.js 16.5.2, com as correções de segurança publicadas pelo próprio projeto Next. Nada muda no uso do sistema e a atualização não pede nenhuma ação de quem opera a instalação. (#6660)
+
+- **A aba Pacientes do Feegow aparece em inglês quando o idioma da tela é English** Com o idioma em English, a aba Pacientes de Integrações › Feegow (título, instrução de busca, campos, botão, avisos de erro, de conexão e de lista vazia, e o rótulo do ID) deixa de aparecer em português. Os demais idiomas não mudam. Contribuição de @openagents-bot (#6657, a partir da #6600).
+
+- **Desinstalar o app da Nuvemshop apaga só os dados que vieram da loja, e a organização continua funcionando** Quando o lojista desinstalava o app da Nuvemshop, o aviso de exclusão que a Nuvemshop envia anonimizava todos os contatos da organização (inclusive quem só falou pelo WhatsApp), os pedidos de todas as lojas e deixava a organização parada, sem botão para reativá-la. Agora esse aviso anonimiza só os pedidos que vieram da Nuvemshop e desconecta a integração, apagando o token de acesso. Os contatos, as conversas, os pedidos de outras lojas (Yampi, VTEX, Shopify) e a organização continuam como estavam, e o pedido de LGPD registra o que foi apagado. Apagar a organização inteira continua possível pela exclusão na administração da plataforma. Organizações que já foram paradas por esse aviso antes desta versão não são reativadas automaticamente.
+
 ## [1.162.0] — 2026-12-19
 
 ### Adicionado
@@ -24467,7 +24479,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.162.0...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.162.1...HEAD
+[1.162.1]: https://github.com/melgarafael/DeskcommCRM/compare/v1.162.0...v1.162.1
 [1.162.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.161.0...v1.162.0
 [1.161.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.160.1...v1.161.0
 [1.160.1]: https://github.com/melgarafael/DeskcommCRM/compare/v1.160.0...v1.160.1
