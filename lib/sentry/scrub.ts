@@ -219,8 +219,11 @@ function emRastreado(): Escrita<Rastreado> {
         while (k < troca.length && k < m[0].length && troca[k] === m[0][k]) k += 1;
         partes.push(fatia(r, pos, ini + k));
         const coberto = fatia(r, ini + k, fim);
-        const de = coberto.de.length > 0 ? Math.min(...coberto.de) : 0;
-        const ate = coberto.ate.length > 0 ? Math.max(...coberto.ate) : 0;
+        // As posições crescem ao longo do texto: o primeiro `de` e o último `ate`
+        // são o trecho inteiro. `Math.min(...)` estouraria a pilha num trecho
+        // mascarado gigante.
+        const de = coberto.de[0] ?? 0;
+        const ate = coberto.ate.at(-1) ?? 0;
         ultimaMarca += 1;
         const resto = troca.slice(k);
         partes.push({

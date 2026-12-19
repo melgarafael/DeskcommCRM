@@ -137,4 +137,38 @@ describe("poupar — o valor em conferência fica, o resto passa pelos perfis (#
   it("sem `poupar`, a telemetria segue com todos os perfis", () => {
     expect(scrubMessage("cep 01310-100, nif PT123456789")).toBe("cep [CEP], nif [NIF]");
   });
+
+  it("valor que não aparece na mensagem: a saída é a da telemetria", () => {
+    const mensagens = [
+      "cep 01310-100, nif PT123456789",
+      "email maria.1985@gmail.com, tel +1 (415) 555-2671",
+      "iban PT50 0002 0123 1234 5678 9015 4 e cpf 123.456.789-09",
+      "id 2a7f3c1e-9b4d-4e2a-8f6c-1d3e5b7a9c0f, zap +55-11-98765-4321",
+      "chave apikey_0123456789abcdef_0123456789abcdef e sk_live_abcdefgh123",
+    ];
+    for (const m of mensagens) expect(scrubMessage(m, { poupar: ["valor-ausente"] })).toBe(scrubMessage(m));
+  });
+
+  it("UUID em maiúsculas passa intacto também quando há valor poupado", () => {
+    const entrada = "id 2A7F3C1E-9B4D-4E2A-8F6C-1D3E5B7A9C0F tel 11 98765-4321 cep 01310-100";
+    const esperado = "id 2A7F3C1E-9B4D-4E2A-8F6C-1D3E5B7A9C0F tel [PHONE] cep 01310-100";
+    expect(scrubMessage(entrada, { poupar: ["01310-100"] })).toBe(esperado);
+    expect(scrubMessage(entrada, { poupar: ["valor-ausente"] })).toBe(scrubMessage(entrada));
+  });
+
+  it("vários valores poupados ao mesmo tempo", () => {
+    expect(
+      scrubMessage("cep 01310-100, cpf 123.456.789-09, tel +1 (415) 555-2671, email joao@gmail.com", {
+        poupar: ["01310-100", "123.456.789-09", "joao", "415"],
+      }),
+    ).toBe("cep 01310-100, cpf 123.456.789-09, tel [PHONE], email [EMAIL]");
+  });
+
+  it("trecho mascarado de 300 mil caracteres não estoura a pilha", () => {
+    const email = `${"a".repeat(300_000)}@gmail.com`;
+    expect(scrubMessage(`email ${email} cep 01310-100`, { poupar: ["01310-100"] })).toBe(
+      "email [EMAIL] cep 01310-100",
+    );
+    expect(scrubMessage(`email ${email}`, { poupar: [email] })).toBe(`email ${email}`);
+  });
 });
