@@ -65,6 +65,18 @@ export interface TravasDoComposer {
   recusaNotaDeVoz: boolean;
 }
 
+/**
+ * Conversa sem mensagem direta: o comentário público do YouTube (#5756). Nada
+ * sai por ela — nem do atendente (o composer trava) nem do automático (o
+ * cabeçalho não oferece devolvê-la a ele: o turno gastaria o modelo e o envio
+ * seria recusado no adapter, deixando um balão vermelho).
+ */
+export function conversaSemMensagemDireta(
+  conversa: Pick<ConversaDasTravas, "metadata"> | null | undefined,
+): boolean {
+  return conversa?.metadata?.origem_da_conversa === "comentario_do_youtube";
+}
+
 export function travasDoComposer(
   conversa: ConversaDasTravas | null | undefined,
   ctx: ContextoDasTravas,
@@ -72,7 +84,7 @@ export function travasDoComposer(
   const provider = conversa?.channel_sessions?.provider ?? null;
   // O comentário do YouTube não tem mensagem direta: o texto livre fica
   // bloqueado com o motivo, em vez de sair pelo envio e falhar depois.
-  const comentarioDoYoutube = conversa?.metadata?.origem_da_conversa === "comentario_do_youtube";
+  const comentarioDoYoutube = conversaSemMensagemDireta(conversa);
   // A janela de 24h fecha o composer, e o motivo DIZ há quanto tempo fechou.
   const janela = estadoDaJanela(provider, conversa?.last_inbound_at ?? null, ctx.agora);
   return {
