@@ -99,6 +99,18 @@ describe("poupar — o valor em conferência fica, o resto passa pelos perfis (#
     ["iban PT50 0002 0123 1234 5678 9015 4", ["PT50"], "iban [IBAN]"],
     ["nif 123 456 789 ok", ["456"], "nif [PHONE] ok"],
     ["tel +351 912 345 678", ["912"], "tel [PHONE]"],
+    // Nem dentro de um e-mail: poupar o pedaço partiria o endereço, e ele
+    // sairia inteiro, sem máscara.
+    ["email joao@gmail.com", ["joao"], "email [EMAIL]"],
+    ["email maria.1985@gmail.com", ["1985"], "email [EMAIL]"],
+    ["email maria_1985@gmail.com", ["1985"], "email [EMAIL]"],
+    ["email maria-1985@gmail.com", ["1985"], "email [EMAIL]"],
+    ["email joao@gmail.com", ["gmail.com"], "email [EMAIL]"],
+    ["email maria.souza@empresa.com.br", ["souza"], "email [EMAIL]"],
+    ["email maria@empresa.com.br", ["com.br"], "email [EMAIL]"],
+    // Solto na frase, com pontuação comum, ele segue poupado.
+    ["nasci em 1985, email maria@gmail.com", ["1985"], "nasci em 1985, email [EMAIL]"],
+    ["meu cep é 01310-100.", ["01310-100"], "meu cep é 01310-100."],
     // Nada a poupar: a saída é a da telemetria.
     ["meu cep é 01310-100", [], "meu cep é [CEP]"],
     ["meu cep é 01310-100", ["  "], "meu cep é [CEP]"],

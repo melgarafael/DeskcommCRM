@@ -137,10 +137,14 @@ const TELEFONE_BR =
  * valores, e inteiro: ele já vai ao Jev pela pergunta de qualquer jeito. O resto
  * da mensagem passa por todos os perfis, como a telemetria (#2418).
  *
- * "Inteiro" é sem letra nem dígito colado dos lados, e sem outro bloco de
- * dígitos logo depois de um separador: o valor `5678` dentro de
- * `PT50 0002 0123 1234 5678 9015 4` não é o trecho dito, é pedaço do IBAN, e
- * poupá-lo partiria o IBAN em pedaços que nenhum padrão reconhece mais.
+ * "Inteiro" é sem letra, dígito, `_` ou `@` colado dos lados, sem `.`, `+` ou
+ * `-` entre ele e outra letra ou dígito, e sem outro bloco de dígitos logo
+ * depois de um separador. O valor `5678` dentro de
+ * `PT50 0002 0123 1234 5678 9015 4` não é o trecho dito, é pedaço do IBAN; o
+ * `1985` de `maria.1985@gmail.com` é pedaço do e-mail. Poupá-los partiria o IBAN
+ * ou o e-mail em pedaços que nenhum padrão reconhece mais, e o resto sairia cru.
+ * O custo aceito: o valor colado numa palavra por ponto ou hífen
+ * (`01310-100.Obrigado`) não é poupado, e a conferência recusa em vez de vazar.
  */
 export interface OpcoesDoScrub {
   poupar?: readonly string[];
@@ -154,7 +158,8 @@ export function scrubMessage(input: string, { poupar = [] }: OpcoesDoScrub = {})
   // O mais longo primeiro, para um valor que contém outro não sair partido.
   const alternativas = valores.sort((x, y) => y.length - x.length).map(escaparRegex).join("|");
   const poupados = new RegExp(
-    `(?<![\\p{L}\\p{N}])(?<!\\p{N}[\\s.,/-])(${alternativas})(?![\\p{L}\\p{N}])(?![\\s.,/-]\\p{N})`,
+    `(?<![\\p{L}\\p{N}_@])(?<!\\p{N}[\\s.,/-])(?<![\\p{L}\\p{N}_][.+-])(${alternativas})` +
+      `(?![\\p{L}\\p{N}_@])(?![\\s.,/-]\\p{N})(?![.+-][\\p{L}\\p{N}_])`,
     "u",
   );
   return input
