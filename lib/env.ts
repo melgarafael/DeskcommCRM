@@ -301,6 +301,17 @@ const schema = z.object({
   // é `canalGraphParceiroLigado()` em `lib/channels/graph-parceiro/credentials.ts`.
   DATAFY_ENABLED: z.string().optional().default(""),
 
+  // ─── Canal por QR em provedor hospedado (#4917) — OPCIONAL, DESLIGADO POR PADRÃO ───
+  //
+  // Só `true` liga, no molde do DATAFY_ENABLED. Vazio = a instalação não oferece
+  // o canal: o webhook recusa a entrega e o envio desiste sem tocar na rede.
+  // Quem lê é `canalUazapiLigado()` em `lib/channels/uazapi/credentials.ts`.
+  UAZAPI_ENABLED: z.string().optional().default(""),
+
+  // Endereço do servidor do provedor hospedado (não é segredo; o token é da
+  // organização, cifrado na sessão). Vazio = canal não configurado.
+  UAZAPI_SERVER_URL: z.string().optional().default(""),
+
   // ─── Número oficial com um clique (migration 9093) — OPCIONAL ───
   //
   // Chave da conta do provedor parceiro DA INSTALAÇÃO. Vazia = a tela de

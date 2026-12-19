@@ -391,6 +391,19 @@ const DO_SERVIDOR: RecursoOpcional[] = [
     ler: peloServidor("graph_parceiro"),
   },
   {
+    id: "whatsapp_qr_hospedado",
+    nome: "WhatsApp por QR em provedor hospedado",
+    oQueFaz:
+      "Conectar o WhatsApp por QR Code numa instância fora da VPS. Os dados da conversa passam por servidor de terceiro: a instância do WhatsApp roda no provedor hospedado, fora da VPS.",
+    nivel: "servidor",
+    padrao: "desligado",
+    quemDecide: "dono_do_servidor",
+    href: null,
+    comoLigar:
+      "No arquivo de ambiente do servidor, ligue o canal de QR hospedado (bloco dele no .env.example) e reinicie o app. Sem isso o canal não existe; a conexão pela tela entra na próxima fatia.",
+    ler: peloServidor("whatsapp_qr_hospedado"),
+  },
+  {
     id: "voz_whatsapp",
     nome: "Chamada de voz pelo WhatsApp",
     oQueFaz: "Fazer e receber chamada de voz pelo número. Depois, cada empresa aceita o risco e liga.",

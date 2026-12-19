@@ -83,13 +83,9 @@ import {
   type ZernioInboundMessage,
 } from "./zernio/webhook";
 import type { ChannelProvider } from "./types";
+import { canalUazapiLigado } from "./uazapi/credentials";
 import { ingerirMensagemUazapi } from "./uazapi/ingest";
-import {
-  instanciaDoPayloadUazapi,
-  lerEventoUazapi,
-  UAZAPI_SIGNATURE_HEADER,
-  verifyUazapiSignature,
-} from "./uazapi/webhook";
+import { lerEventoUazapi, verifyUazapiOrigin } from "./uazapi/webhook";
 
 /** Curto demais para ser segredo — placeholder ou lixo de decrypt. */
 const MIN_SECRET_LEN = 16;
@@ -159,12 +155,14 @@ export function acceptsInboundWebhook(provider: string): boolean {
   // O canal Datafy é opcional da instalação: desligado, a entrada dele não
   // existe — nem para quem tem o token de uma sessão gravada antes.
   if (provider === CHANNEL_PROVIDER_DATAFY) return canalGraphParceiroLigado();
+  // O provedor hospedado de QR (#4917) também é módulo opcional: desligado, a
+  // entrada dele não existe, mesmo para uma sessão gravada antes.
+  if (provider === CHANNEL_PROVIDER_UAZAPI) return canalUazapiLigado();
   return (
     provider === CHANNEL_PROVIDER_ZERNIO ||
     provider === CHANNEL_PROVIDER_SOCIAL ||
     provider === CHANNEL_PROVIDER_TELEGRAM ||
-    provider === CHANNEL_PROVIDER_TWILIO ||
-    provider === CHANNEL_PROVIDER_UAZAPI
+    provider === CHANNEL_PROVIDER_TWILIO
   );
 }
 
@@ -196,9 +194,10 @@ export function verifyInboundWebhookSignature(
   if (provider === CHANNEL_PROVIDER_TELEGRAM) {
     return verifyTelegramSecretToken(headers.get(TELEGRAM_SECRET_HEADER), secret);
   }
-  // Provedor hospedado de QR (#4917): HMAC-SHA256 do corpo cru no cabeçalho dele.
+  // Provedor hospedado de QR (#4917): não há cabeçalho de assinatura publicado;
+  // a prova é o token da instância que o provedor repete no corpo do envelope.
   if (provider === CHANNEL_PROVIDER_UAZAPI) {
-    return verifyUazapiSignature(raw, headers.get(UAZAPI_SIGNATURE_HEADER), secret);
+    return verifyUazapiOrigin(raw, secret);
   }
   return verifyZernioSignature(raw, headers.get("x-zernio-signature"), secret);
 }
@@ -238,21 +237,11 @@ export async function inboundPayloadBelongsToSession(admin: SupabaseClient, inpu
     return socialPayloadBelongsToSession(admin, input.session.organization_id, input.session.id, input.rawBody);
   }
   if (input.session.provider === CHANNEL_PROVIDER_UAZAPI) {
-    // O webhook do provedor hospedado é por INSTÂNCIA. A assinatura prova que
-    // veio de quem tem o segredo; o id da instância prova que o evento é DESTA
-    // sessão, e não de outra instância da mesma conta.
-    const instanciaDoEvento = instanciaDoPayloadUazapi(input.rawBody);
-    if (!instanciaDoEvento) return false;
-    const { data, error } = await admin
-      .from("channel_sessions")
-      .select("uazapi_instance_id")
-      .eq("organization_id", input.session.organization_id)
-      .eq("id", input.session.id)
-      .maybeSingle();
-    if (error) throw new Error("uazapi_session_lookup_failed");
-    const instanciaDaSessao =
-      (data as { uazapi_instance_id?: string | null } | null)?.uazapi_instance_id ?? null;
-    return instanciaDaSessao !== null && instanciaDoEvento === instanciaDaSessao;
+    // O envelope publicado não traz o id da instância: quem o identifica é o
+    // `token` da raiz, que é o próprio token da instância e já foi comparado
+    // em tempo constante com o segredo cifrado desta sessão. Repetimos a
+    // comparação aqui para blindar quem chama o handler sem passar pela rota.
+    return verifyUazapiOrigin(input.rawBody, input.secret ?? null);
   }
   if (input.session.provider === CHANNEL_PROVIDER_ZERNIO) {
     const { evento, conta: contaDoEvento } = cabecalhoDoEventoZernio(input.rawBody);
@@ -919,9 +908,10 @@ async function smsStatusInbound(
 }
 
 /**
- * Provedor hospedado de QR (#4917). Confere a assinatura de novo (o handler
- * também serve a quem não passou pela rota HTTP), lê o evento, confirma que a
- * INSTÂNCIA é a desta sessão e entrega à ingestão por telefone.
+ * Provedor hospedado de QR (#4917). Confere a prova de origem de novo (o
+ * handler também serve a quem não passou pela rota HTTP), lê o evento e
+ * entrega à ingestão por telefone. A prova já é o token da instância, que o
+ * envelope repete na raiz; não há id de instância separado no formato publicado.
  */
 async function uazapiInbound(
   admin: SupabaseClient,
@@ -950,19 +940,6 @@ async function uazapiInbound(
     };
   }
   const { mensagem } = leitura;
-
-  const { data, error } = await admin
-    .from("channel_sessions")
-    .select("uazapi_instance_id")
-    .eq("organization_id", input.session.organization_id)
-    .eq("id", input.session.id)
-    .maybeSingle();
-  if (error) throw new Error("uazapi_session_lookup_failed");
-  const sessao = data as { uazapi_instance_id: string | null } | null;
-
-  if (!sessao || sessao.uazapi_instance_id !== mensagem.instanceId) {
-    return { ok: true, body: { status: "ignored", reason: "outra_instancia" } };
-  }
 
   const r = await ingerirMensagemUazapi(admin, {
     organizationId: input.session.organization_id,

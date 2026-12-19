@@ -1,38 +1,38 @@
 /**
- * Webhook do provedor hospedado de QR (#4917, fatia F1): assinatura e leitura.
+ * Webhook do provedor hospedado de QR (#4917, fatia F1): origem, leitura e
+ * redação do corpo que vai para o arquivo.
  *
- * O provedor assina o corpo cru com HMAC-SHA256 usando o segredo da sessão, no
- * cabeçalho `x-uazapi-signature` (aceita o prefixo `sha256=`). A verificação é
- * falha fechada e mora aqui, como nos outros canais, para a rota genérica de
- * webhook continuar sem saber de quem é o payload.
+ * ─── A prova de origem é o token que o provedor repete no corpo ─────────────
  *
- * O parser é PURO e devolve só o que interessa a uma mensagem de TEXTO recebida
- * de pessoa (não grupo, não eco do nosso envio). Mídia, grupo, reação, edição e
- * aviso de status ficam fora desta fatia e são ignorados com 200 — o provedor
- * não deve reentregar evento que este recorte nunca vai processar.
+ * A documentação pública do provedor (referência de webhooks e `POST /webhook`)
+ * NÃO publica cabeçalho de assinatura: o que ele envia é o envelope
+ * `{ EventType, owner, token, BaseUrl, instanceName, message }`, com o token da
+ * INSTÂNCIA repetido na raiz. O recorte F1 supunha um `x-uazapi-signature` que
+ * não existe em nenhuma página — isso era invenção. A prova agora é a que o
+ * provedor de fato oferece: o token do corpo comparado em tempo constante com
+ * o token cifrado da sessão desta organização. Como o token é por instância,
+ * ele autentica a entrega E diz de qual instância ela veio; o caminho da rota
+ * ainda carrega o token aleatório da sessão (`webhook_path_token`).
+ *
+ * ─── O token do corpo NÃO pode ficar guardado ───────────────────────────────
+ *
+ * O envelope traz `token` em texto puro. O arquivo de webhook guarda o corpo
+ * cru para investigação; por isso `sanitizarCorpoUazapi` remove esse campo
+ * antes de qualquer persistência. Sem isso, quem lesse `webhook_events_log`
+ * teria a credencial da instância.
+ *
+ * ─── Dois envelopes, o publicado e o antigo `event`/`data` ───────────────────
+ *
+ * O exemplo de "mensagem de texto recebida" da documentação publica o conteúdo
+ * em `message.chatid`, `message.messageid`, `message.text` na raiz, com
+ * `EventType: "messages"`. O parser cobre esse envelope (é o contrato do
+ * provedor) e continua aceitando o formato `event`/`data` que o recorte antigo
+ * exercitava, para não quebrar quem já tenha tráfego nesse dialeto.
  */
-import { createHmac, timingSafeEqual } from "node:crypto";
-
-export const UAZAPI_SIGNATURE_HEADER = "x-uazapi-signature";
-
-export function verifyUazapiSignature(
-  rawBody: string,
-  assinatura: string | null,
-  secret: string | null,
-): boolean {
-  if (!assinatura || !secret) return false;
-  const esperada = createHmac("sha256", secret).update(rawBody, "utf8").digest("hex");
-  const recebida = assinatura.replace(/^sha256=/i, "").trim().toLowerCase();
-  if (recebida.length !== esperada.length) return false;
-  try {
-    return timingSafeEqual(Buffer.from(recebida, "hex"), Buffer.from(esperada, "hex"));
-  } catch {
-    return false;
-  }
-}
+import { timingSafeEqual } from "node:crypto";
 
 export interface UazapiMensagemRecebida {
-  /** Id da instância no provedor — tem de casar com `channel_sessions.uazapi_instance_id`. */
+  /** Id/nome da instância no provedor (`instanceName`/`owner` no envelope publicado). */
   instanceId: string;
   /** Id da mensagem no provedor; é o `messages.external_id`. */
   externalId: string;
@@ -60,9 +60,74 @@ function texto(v: unknown): string | null {
 }
 
 /** Eventos que trazem mensagem recebida neste provedor. */
-const EVENTOS_DE_MENSAGEM = new Set(["message", "messages.upsert", "message.upsert", "message.received"]);
+const EVENTOS_DE_MENSAGEM = new Set([
+  "messages",
+  "message",
+  "messages.upsert",
+  "message.upsert",
+  "message.received",
+]);
 
-/** Instância que originou o evento — usada para casar o payload com a sessão. */
+/**
+ * A entrega veio de quem tem o token desta instância?
+ *
+ * O provedor não assina o corpo; ele repete o token da instância em `token` na
+ * raiz do envelope. Comparação em tempo constante, falha fechada. Sem token no
+ * corpo ou sem segredo da sessão, recusa.
+ */
+export function verifyUazapiOrigin(rawBody: string, secret: string | null): boolean {
+  if (!secret) return false;
+  let payload: unknown;
+  try {
+    payload = JSON.parse(rawBody);
+  } catch {
+    return false;
+  }
+  const raiz = objeto(payload);
+  if (!raiz) return false;
+  const token = typeof raiz.token === "string" && raiz.token.length > 0 ? raiz.token : null;
+  if (!token) return false;
+  const recebido = Buffer.from(token, "utf8");
+  const esperado = Buffer.from(secret, "utf8");
+  if (recebido.length !== esperado.length) return false;
+  try {
+    return timingSafeEqual(recebido, esperado);
+  } catch {
+    return false;
+  }
+}
+
+const CHAVES_DE_SEGREDO = /^(token|admintoken|admin_token|authorization)$/i;
+
+function redigirSegredos(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(redigirSegredos);
+  const obj = objeto(v);
+  if (!obj) return v;
+  const out: Record<string, unknown> = {};
+  for (const [chave, valor] of Object.entries(obj)) {
+    out[chave] = CHAVES_DE_SEGREDO.test(chave) ? "[removido]" : redigirSegredos(valor);
+  }
+  return out;
+}
+
+/**
+ * Corpo que pode ser persistido: o `token` da raiz (e qualquer campo de
+ * credencial) sai antes de ir para `webhook_events_log`. Corpo que não é JSON
+ * de objeto volta como veio — não há campo estruturado a redigir.
+ */
+export function sanitizarCorpoUazapi(rawBody: string): string {
+  let payload: unknown;
+  try {
+    payload = JSON.parse(rawBody);
+  } catch {
+    return rawBody;
+  }
+  const raiz = objeto(payload);
+  if (!raiz) return rawBody;
+  return JSON.stringify(redigirSegredos(raiz));
+}
+
+/** Instância que originou o evento (para diagnósticos; a prova é o token). */
 export function instanciaDoPayloadUazapi(rawBody: string): string | null {
   let payload: unknown;
   try {
@@ -73,7 +138,14 @@ export function instanciaDoPayloadUazapi(rawBody: string): string | null {
   const raiz = objeto(payload);
   if (!raiz) return null;
   const data = objeto(raiz.data);
-  return texto(raiz.instance) ?? texto(raiz.instanceId) ?? texto(data?.instance) ?? null;
+  return (
+    texto(raiz.instanceName) ??
+    texto(raiz.instance) ??
+    texto(raiz.instanceId) ??
+    texto(raiz.owner) ??
+    texto(data?.instance) ??
+    null
+  );
 }
 
 /** Timestamp em segundos, milissegundos ou nanossegundos vira ISO; nunca lança. */
@@ -104,26 +176,36 @@ export function lerEventoUazapi(payload: unknown): LeituraDoEventoUazapi {
   const raiz = objeto(payload);
   if (!raiz) return { ok: false, motivo: "contrato_violado", campos: ["payload"] };
 
-  const evento = texto(raiz.event) ?? texto(raiz.type);
+  const evento = texto(raiz.EventType) ?? texto(raiz.event) ?? texto(raiz.type);
   if (!evento || !EVENTOS_DE_MENSAGEM.has(evento.toLowerCase())) {
     return { ok: false, motivo: "evento_sem_interesse" };
   }
 
+  // Envelope publicado: `message` na raiz. Dialeto antigo: `data`.
   const data = objeto(raiz.data);
-  if (!data) return { ok: false, motivo: "contrato_violado", campos: ["data"] };
+  const message = objeto(raiz.message) ?? data;
+  if (!message) return { ok: false, motivo: "contrato_violado", campos: ["message"] };
 
-  const key = objeto(data.key);
-  if (data.fromMe === true || key?.fromMe === true) return { ok: false, motivo: "evento_sem_interesse" };
+  const key = objeto(message.key);
+  if (message.fromMe === true || key?.fromMe === true) return { ok: false, motivo: "evento_sem_interesse" };
+  if (message.wasSentByApi === true) return { ok: false, motivo: "evento_sem_interesse" };
+  if (message.isGroup === true) return { ok: false, motivo: "evento_sem_interesse" };
 
-  const instanceId = texto(raiz.instance) ?? texto(raiz.instanceId) ?? texto(data.instance);
+  const instanceId =
+    texto(raiz.instanceName) ??
+    texto(raiz.instance) ??
+    texto(raiz.instanceId) ??
+    texto(raiz.owner) ??
+    texto(message.instance);
   const externalId =
-    texto(data.id) ?? texto(data.messageid) ?? texto(data.messageId) ?? texto(key?.id);
+    texto(message.messageid) ?? texto(message.messageId) ?? texto(message.id) ?? texto(key?.id);
   const chatIdBruto =
-    texto(data.chatid) ??
-    texto(data.chatId) ??
+    texto(message.chatid) ??
+    texto(message.chatId) ??
     texto(key?.remoteJid) ??
-    texto(data.from) ??
-    texto(data.remoteJid);
+    texto(message.from) ??
+    texto(message.remoteJid) ??
+    texto(message.sender);
 
   if (!instanceId || !externalId || !chatIdBruto) {
     const campos: string[] = [];
@@ -136,29 +218,31 @@ export function lerEventoUazapi(payload: unknown): LeituraDoEventoUazapi {
   const digitos = telefoneDoChat(chatIdBruto);
   if (!digitos) return { ok: false, motivo: "evento_sem_interesse" };
 
-  const mensagem = objeto(data.message);
-  const extended = objeto(mensagem?.extendedTextMessage);
+  const conteudo = objeto(message.message);
+  const extended = objeto(conteudo?.extendedTextMessage);
   const body =
-    texto(data.text) ??
-    texto(data.body) ??
-    texto(data.content) ??
-    texto(data.caption) ??
-    texto(mensagem?.conversation) ??
+    texto(message.text) ??
+    texto(message.body) ??
+    (typeof message.content === "string" ? texto(message.content) : null) ??
+    texto(message.caption) ??
+    texto(conteudo?.conversation) ??
     texto(extended?.text);
 
   if (!body) {
     // Mensagem sem texto (mídia, reação, localização) fica fora da F1. Se o
     // objeto nem parece mensagem, é contrato violado — a diferença importa para
     // quem investiga o fio.
+    const tipo = texto(message.messageType);
     const temMidia =
-      objeto(data.media) !== null ||
-      objeto(mensagem?.imageMessage) !== null ||
-      objeto(mensagem?.videoMessage) !== null ||
-      objeto(mensagem?.audioMessage) !== null ||
-      objeto(mensagem?.documentMessage) !== null ||
-      objeto(mensagem?.stickerMessage) !== null ||
-      texto(data.mediaType) !== null ||
-      texto(data.mediaUrl) !== null;
+      objeto(message.media) !== null ||
+      objeto(conteudo?.imageMessage) !== null ||
+      objeto(conteudo?.videoMessage) !== null ||
+      objeto(conteudo?.audioMessage) !== null ||
+      objeto(conteudo?.documentMessage) !== null ||
+      objeto(conteudo?.stickerMessage) !== null ||
+      (tipo !== null && !/^(conversation|extendedtextmessage|text)$/i.test(tipo)) ||
+      texto(message.mediaType) !== null ||
+      texto(message.mediaUrl) !== null;
     if (temMidia) return { ok: false, motivo: "evento_sem_interesse" };
     return { ok: false, motivo: "contrato_violado", campos: ["texto"] };
   }
@@ -170,9 +254,11 @@ export function lerEventoUazapi(payload: unknown): LeituraDoEventoUazapi {
       externalId,
       telefone: `+${digitos}`,
       chatId: `${digitos}@c.us`,
-      nome: texto(data.senderName) ?? texto(data.pushName) ?? texto(data.name),
+      nome: texto(message.senderName) ?? texto(message.pushName) ?? texto(message.name),
       texto: body,
-      sentAt: dataDoTimestamp(data.messageTimestamp ?? data.timestamp ?? data.momment ?? data.date),
+      sentAt: dataDoTimestamp(
+        message.messageTimestamp ?? message.timestamp ?? message.momment ?? message.date,
+      ),
     },
   };
 }

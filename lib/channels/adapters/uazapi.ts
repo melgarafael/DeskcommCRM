@@ -8,9 +8,12 @@
  *
  * Fatia F1 só TEXTO. Mídia, grupo, edição e reação ficam para as próximas
  * fatias; a matriz de capabilities já declara essas ausências para a tela
- * esconder o gesto. Credencial nesta fatia é da instalação, pelo ambiente;
- * F2 a move para credencial cifrada por sessão/organização.
+ * esconder o gesto. A credencial é da ORGANIZAÇÃO, cifrada na sessão (como no
+ * Datafy e no SMS) — não há token de ambiente. Com `UAZAPI_ENABLED` desligado,
+ * nenhum método toca na rede.
  */
+import { createAdminClient } from "@/lib/supabase/admin";
+
 import { toE164Digits } from "./meta-cloud";
 import type {
   ChannelAdapter,
@@ -28,7 +31,7 @@ import {
   mapearStatusUazapi,
   UazapiRecusado,
 } from "../uazapi/client";
-import { credenciaisUazapiDoAmbiente } from "../uazapi/credentials";
+import { canalUazapiLigado, resolveUazapiCreds } from "../uazapi/credentials";
 
 const CODES = {
   notConfigured: "uazapi_not_configured",
@@ -36,6 +39,13 @@ const CODES = {
   unknownError: "uazapi_unknown",
   throttled: "uazapi_throttled",
 } as const;
+
+async function credsDaSessao(input: ChannelTenantScope & { sessionRef: string }) {
+  return resolveUazapiCreds(createAdminClient(), {
+    organizationId: input.organizationId,
+    sessionRef: input.sessionRef,
+  });
+}
 
 export const uazapiAdapter: ChannelAdapter = {
   provider: "uazapi",
@@ -49,11 +59,17 @@ export const uazapiAdapter: ChannelAdapter = {
     return digitos.length > 0 ? digitos : null;
   },
 
+  /** Módulo da instalação: desligado, o canal não existe (credencial é por sessão). */
   isConfigured(): boolean {
-    return credenciaisUazapiDoAmbiente() !== null;
+    return canalUazapiLigado();
   },
 
   async send(envelope: OutboundEnvelope): Promise<{ externalId: string | null }> {
+    if (!canalUazapiLigado()) {
+      throw new Error(
+        `${CODES.notConfigured}: o canal está desligado nesta instalação (UAZAPI_ENABLED).`,
+      );
+    }
     if (envelope.kind !== "text") {
       throw new Error(`${CODES.sendFailed}: este canal ainda não envia ${envelope.kind} (só texto na F1, #4917).`);
     }
@@ -66,9 +82,9 @@ export const uazapiAdapter: ChannelAdapter = {
       throw new Error(`${CODES.sendFailed}: destinatário sem telefone válido.`);
     }
 
-    const creds = credenciaisUazapiDoAmbiente();
+    const creds = await credsDaSessao(envelope);
     if (!creds) {
-      throw new Error(`${CODES.notConfigured}: servidor ou token do provedor ausente no ambiente.`);
+      throw new Error(`${CODES.notConfigured}: nenhuma credencial gravada para esta sessão.`);
     }
 
     await envelope.beforeSend?.();
@@ -90,7 +106,10 @@ export const uazapiAdapter: ChannelAdapter = {
   },
 
   async checkHealth(input: ChannelTenantScope & { sessionRef: string }): Promise<ChannelHealth> {
-    const creds = credenciaisUazapiDoAmbiente();
+    if (!canalUazapiLigado()) {
+      return { reachable: false, status: null, detail: "canal_desligado_na_instalacao" };
+    }
+    const creds = await credsDaSessao(input);
     if (!creds) return { reachable: false, status: null, detail: "sem_credencial_para_a_sessao" };
 
     const r = await estadoDaInstanciaUazapi(creds);
@@ -105,9 +124,14 @@ export const uazapiAdapter: ChannelAdapter = {
   async connectQr(
     input: ChannelTenantScope & { sessionRef: string; phoneNumber?: string | null },
   ): Promise<ChannelQrConnectResult> {
-    const creds = credenciaisUazapiDoAmbiente();
+    if (!canalUazapiLigado()) {
+      throw new Error(
+        `${CODES.notConfigured}: o canal está desligado nesta instalação (UAZAPI_ENABLED).`,
+      );
+    }
+    const creds = await credsDaSessao(input);
     if (!creds) {
-      throw new Error(`${CODES.notConfigured}: servidor ou token do provedor ausente no ambiente.`);
+      throw new Error(`${CODES.notConfigured}: nenhuma credencial gravada para esta sessão.`);
     }
     try {
       const r = await conectarQrUazapi(creds, { telefone: input.phoneNumber ?? null });
@@ -130,9 +154,14 @@ export const uazapiAdapter: ChannelAdapter = {
   },
 
   async disconnectSession(input: ChannelTenantScope & { sessionRef: string }): Promise<void> {
-    const creds = credenciaisUazapiDoAmbiente();
+    if (!canalUazapiLigado()) {
+      throw new Error(
+        `${CODES.notConfigured}: o canal está desligado nesta instalação (UAZAPI_ENABLED).`,
+      );
+    }
+    const creds = await credsDaSessao(input);
     if (!creds) {
-      throw new Error(`${CODES.notConfigured}: servidor ou token do provedor ausente no ambiente.`);
+      throw new Error(`${CODES.notConfigured}: nenhuma credencial gravada para esta sessão.`);
     }
     try {
       await desconectarInstanciaUazapi(creds);
